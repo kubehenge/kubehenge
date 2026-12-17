@@ -12,7 +12,6 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
 )
 
-// A change to a paused cluster says it waits for the cluster to be resumed.
 func TestPlanWarnsOfAPausedCluster(t *testing.T) {
 	t.Parallel()
 	paused := &clusterv1.Cluster{}
@@ -25,8 +24,6 @@ func TestPlanWarnsOfAPausedCluster(t *testing.T) {
 	}
 }
 
-// planPatches feed pod security to the control plane, logs to the workers and the load balancer
-// to both, and leave monitoring to the controller.
 func planPatches() []clusterv1.ClusterClassPatch {
 	template := func(t string) []clusterv1.JSONPatch {
 		return []clusterv1.JSONPatch{{Op: "add", Path: "/spec/template/spec/files/-", ValueFrom: &clusterv1.JSONPatchValue{Template: t}}}
@@ -70,7 +67,6 @@ func TestPlanSaysWhatAChangeReplacesWithoutMakingIt(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &plan); err != nil {
 		t.Fatal(err)
 	}
-	// The version stays as it is, so it plans nothing.
 	want := []plannedChange{
 		{Setting: "workerPools", Effect: effectScales},
 		{Setting: "loadBalancer", Effect: effectAll},
@@ -84,7 +80,6 @@ func TestPlanSaysWhatAChangeReplacesWithoutMakingIt(t *testing.T) {
 	if plan.Cluster.WorkerPools[0].Replicas != 3 || string(plan.Cluster.Variables["podSecurity"]) != `{"level":"restricted"}` {
 		t.Errorf("the planned cluster = %+v, want 3 workers and restricted pods", plan.Cluster)
 	}
-	// The cluster has one control plane, which pod security replaces.
 	if !slices.Equal(plan.Warnings, []string{provisioner.SingleControlPlaneRoll}) {
 		t.Errorf("warnings = %q, want the single control plane's", plan.Warnings)
 	}
@@ -106,7 +101,6 @@ func TestPlanSaysWhatAChangeReplacesWithoutMakingIt(t *testing.T) {
 		t.Errorf("the plan changed the cluster: %+v", kept.Spec.Topology)
 	}
 
-	// What the change would refuse, the plan refuses the same way.
 	expect(t, b.do("POST", "/api/clusters/default/one/plan", `{"variables":{"cni":"cilium"}}`), http.StatusUnprocessableEntity)
 	viewer := h.browser()
 	viewer.signIn("viewer@pve")

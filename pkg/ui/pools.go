@@ -12,8 +12,6 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
 )
 
-// poolNamed is the pool a name given in a change stands for: a pool of that name, or the default
-// pool for its label in any case, so that "workers" works where the interface shows "Workers".
 func poolNamed(c *clusterv1.Cluster, given string) string {
 	pools := provisioner.TopologyPools(c)
 	if !slices.Contains(pools, given) && strings.EqualFold(given, provisioner.DefaultPoolLabel) &&
@@ -23,8 +21,6 @@ func poolNamed(c *clusterv1.Cluster, given string) string {
 	return given
 }
 
-// poolsNamed is a change's pools by the names of the pools they stand for. It adds each name given
-// to the names spelt, by the pool it stands for.
 func poolsNamed[V any](c *clusterv1.Cluster, given map[string]V, spelt map[string][]string) map[string]V {
 	if given == nil {
 		return nil
@@ -40,9 +36,6 @@ func poolsNamed[V any](c *clusterv1.Cluster, given map[string]V, spelt map[strin
 	return out
 }
 
-// namePools turns every pool a change names into the pool's own name, or says what is wrong. A
-// change that names one pool in two ways is refused, since which of its values was meant cannot be
-// told.
 func namePools(c *clusterv1.Cluster, req *changeRequest) string {
 	if problem := addedPoolsProblem(c, req.Pools); problem != "" {
 		return problem
@@ -53,7 +46,6 @@ func namePools(c *clusterv1.Cluster, req *changeRequest) string {
 	req.Pools = poolsNamed(c, req.Pools, spelt)
 	for _, pool := range slices.Sorted(maps.Keys(spelt)) {
 		if names := spelt[pool]; len(names) > 1 {
-			// The pool's own name first, then the others as given.
 			slices.SortFunc(names, func(a, b string) int {
 				switch {
 				case a == pool:
@@ -69,9 +61,6 @@ func namePools(c *clusterv1.Cluster, req *changeRequest) string {
 	return ""
 }
 
-// addedPoolsProblem says what is wrong with the pools a change adds, or returns "". A pool added
-// takes a name of its own: not an existing pool's, and not the default pool's label, which would
-// otherwise change the default pool.
 func addedPoolsProblem(c *clusterv1.Cluster, pools map[string]*poolChange) string {
 	existing := provisioner.TopologyPools(c)
 	for _, name := range slices.Sorted(maps.Keys(pools)) {
@@ -87,25 +76,14 @@ func addedPoolsProblem(c *clusterv1.Cluster, pools map[string]*poolChange) strin
 	return ""
 }
 
-// poolChange adds a worker pool or changes one: its workers, and its size, which JSON null sets
-// back to the cluster's workerMachine. A pool the cluster lacks is added, and needs its workers.
 type poolChange struct {
-	// Add says the change means to add the pool, so that a name standing for an existing pool is
-	// refused rather than changing that pool.
-	Add      bool            `json:"add,omitempty"`
-	Replicas *int32          `json:"replicas"`
-	Machine  json.RawMessage `json:"machine"`
-	// Timeouts sets the pool's waits for a removed machine's node. It replaces all three, and a
-	// timeout it leaves out is the class's.
+	Add      bool                      `json:"add,omitempty"`
+	Replicas *int32                    `json:"replicas"`
+	Machine  json.RawMessage           `json:"machine"`
 	Timeouts *provisioner.NodeTimeouts `json:"timeouts"`
-	// Nodes is the pool's own labels and taints, which JSON null sets back to the cluster's
-	// workerNodes.
-	Nodes json.RawMessage `json:"nodes"`
+	Nodes    json.RawMessage           `json:"nodes"`
 }
 
-// applyPools adds, changes and removes worker pools as a change asks, by name, a null removing one.
-// It says what is wrong with the change, or returns "". The API server checks the names and sizes
-// as it checks a cluster applied with kubectl.
 func applyPools(c *clusterv1.Cluster, pools map[string]*poolChange) string {
 	workers := &c.Spec.Topology.Workers
 	for _, name := range slices.Sorted(maps.Keys(pools)) {
@@ -134,8 +112,6 @@ func applyPools(c *clusterv1.Cluster, pools map[string]*poolChange) string {
 	return ""
 }
 
-// applyPool sets what a change gives one existing pool, or says what is wrong with it, naming the
-// pool as people know it among pools.
 func applyPool(md *clusterv1.MachineDeploymentTopology, change *poolChange, pools []string) string {
 	if n := change.Replicas; n != nil {
 		if !provisioner.ValidWorkers(*n) {
@@ -161,12 +137,10 @@ func applyPool(md *clusterv1.MachineDeploymentTopology, change *poolChange, pool
 	return ""
 }
 
-// poolOverride is the index of a pool's own value of a variable, or -1 when it takes the cluster's.
 func poolOverride(md *clusterv1.MachineDeploymentTopology, name string) int {
 	return slices.IndexFunc(md.Variables.Overrides, func(v clusterv1.ClusterVariable) bool { return v.Name == name })
 }
 
-// setPoolOverride sets a pool's own value of a variable, or with JSON null drops it.
 func setPoolOverride(md *clusterv1.MachineDeploymentTopology, name string, value json.RawMessage) {
 	overrides := &md.Variables.Overrides
 	i := poolOverride(md, name)
@@ -181,9 +155,6 @@ func setPoolOverride(md *clusterv1.MachineDeploymentTopology, name string, value
 	}
 }
 
-// poolsEffect is what a change of pools does to the machines: a new size, or new labels or taints,
-// replace the pool's workers. Adding or removing a pool, or setting its workers, only adds or
-// removes some.
 func poolsEffect(before *clusterv1.Cluster, pools map[string]*poolChange) string {
 	if timeoutsOnly(pools) {
 		return effectNone
@@ -204,8 +175,6 @@ func poolsEffect(before *clusterv1.Cluster, pools map[string]*poolChange) string
 	return effectScales
 }
 
-// poolOverrideChanged tells whether a change sets a pool's own value of a variable to something
-// other than it has. A change that leaves the variable out (nil) keeps it.
 func poolOverrideChanged(md *clusterv1.MachineDeploymentTopology, name string, value json.RawMessage) bool {
 	if value == nil {
 		return false

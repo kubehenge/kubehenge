@@ -36,8 +36,6 @@ func TestParseTrustedProxies(t *testing.T) {
 	}
 }
 
-// requestFrom is a request from a peer with the X-Forwarded-For lines given, answered with the
-// address the interface counts it under.
 func requestFrom(t *testing.T, h *harness, peer string, forwarded ...string) string {
 	t.Helper()
 	var seen string
@@ -86,7 +84,6 @@ func TestClientAddressBehindTrustedProxies(t *testing.T) {
 	}
 }
 
-// Without trusted proxies a forwarding header changes nothing.
 func TestClientAddressIgnoresForwardingByDefault(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
@@ -95,7 +92,6 @@ func TestClientAddressIgnoresForwardingByDefault(t *testing.T) {
 	}
 }
 
-// Behind a proxy, one person's typos lock out themselves and not everyone the proxy serves.
 func TestFailedSignInsBehindAProxyHoldBackTheirClient(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)

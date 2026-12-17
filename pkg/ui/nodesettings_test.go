@@ -35,7 +35,6 @@ func TestAPoolCarriesItsLabelsAndTaints(t *testing.T) {
 	if pools := poolsOf(t, h); len(pools[0].Variables.Overrides) != 1 || pools[0].Variables.Overrides[0].Name != workerNodesVariable {
 		t.Fatalf("the pool = %+v", pools[0])
 	}
-	// A pool added with them, and the pool back on the cluster's.
 	expect(t, b.do("PATCH", "/api/clusters/default/one", `{"pools":{"db":{"replicas":1,"nodes":`+teamNodes+`}}}`), http.StatusOK)
 	expect(t, b.do("PATCH", "/api/clusters/default/one", `{"pools":{"md-0":{"nodes":null}}}`), http.StatusOK)
 	if pools := poolsOf(t, h); len(pools[0].Variables.Overrides) != 0 || len(pools[1].Variables.Overrides) != 1 {
@@ -91,8 +90,6 @@ func TestCISMayBeSwitchedOnLater(t *testing.T) {
 	expect(t, b.do("PATCH", "/api/clusters/default/one", `{"variables":{"cis":true}}`), http.StatusOK)
 }
 
-// The roll is the cluster's webhook, which shows in the integration tier: the interface only lets
-// the variable through.
 func TestLabelsAndTaintsAreListedAsChangeable(t *testing.T) {
 	t.Parallel()
 	for _, name := range []string{workerNodesVariable, cisVariable} {
@@ -139,12 +136,9 @@ func TestHealthNotesATaintThePoolDoesNotSet(t *testing.T) {
 	}
 	m := &managementRead{machines: []clusterv1.Machine{workerMachine("one-md-0-a", "w1"), workerMachine("one-md-0-b", "w2"), workerMachine("one-md-0-c", "w3")}}
 	wl := &workloadRead{nodes: []corev1.Node{
-		// By hand: a taint the pool lacks, beside the scheduler's own, which are not listed.
 		nodeWith("w1", corev1.Taint{Key: "dedicated", Value: "db", Effect: corev1.TaintEffectNoSchedule}, corev1.Taint{Key: "gpu", Effect: corev1.TaintEffectNoExecute},
 			corev1.Taint{Key: "node.kubernetes.io/unschedulable", Effect: corev1.TaintEffectNoSchedule}),
-		// As the pool sets it.
 		nodeWith("w2", corev1.Taint{Key: "dedicated", Value: "db", Effect: corev1.TaintEffectNoSchedule}),
-		// Taken off by hand.
 		nodeWith("w3"),
 	}}
 	var a attention
@@ -200,10 +194,10 @@ func TestHealthNotesAClockOffTheControllers(t *testing.T) {
 	wl := &workloadRead{
 		nodes: []corev1.Node{nodeWith("w1"), nodeWith("w2"), nodeWith("w3"), notReadyNode("w4")},
 		leases: leaseRenewals([]coordinationv1.Lease{
-			lease("w1", now.Add(-3*time.Minute)), // behind
+			lease("w1", now.Add(-3*time.Minute)),
 			lease("w2", now.Add(-25*time.Second)),
-			lease("w3", now.Add(90*time.Second)), // ahead
-			lease("w4", now.Add(-time.Hour)),     // not ready: its own finding
+			lease("w3", now.Add(90*time.Second)),
+			lease("w4", now.Add(-time.Hour)),
 		}),
 	}
 	var a attention
@@ -218,7 +212,6 @@ func TestHealthNotesAClockOffTheControllers(t *testing.T) {
 		!strings.Contains(skewed["one-md-0-c"], "off by 1m30s") || !strings.Contains(skewed["one-md-0-c"], "ahead of the controller's") {
 		t.Errorf("clock notes %v", skewed)
 	}
-	// A cluster whose leases cannot be read shows no skew.
 	wl.leases = nil
 	a = nil
 	nodesSection(c, m, wl, now, &a)

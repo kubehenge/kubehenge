@@ -17,19 +17,12 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
 )
 
-// podSecurityExemptKey is where the chart lists, in the interface's ConfigMap, the namespaces Pod
-// Security Admission leaves alone in every cluster, as a JSON list.
 const podSecurityExemptKey = "podSecurityExempt"
 
-// refusedPodsLimit bounds the pods a check lists.
 const refusedPodsLimit = 500
 
-// podSecurityCheck is what the restricted Pod Security level would refuse of the pods a cluster
-// runs now.
 type podSecurityCheck struct {
-	// Checked counts the pods looked at, those of exempt namespaces and finished ones left out.
-	Checked int `json:"checked"`
-	// Truncated says the cluster has more pods than were read, or more refused than are listed.
+	Checked   int          `json:"checked"`
 	Truncated bool         `json:"truncated"`
 	Refused   []refusedPod `json:"refused"`
 	Skipped   string       `json:"skipped,omitempty"`
@@ -41,7 +34,6 @@ type refusedPod struct {
 	Reasons   string `json:"reasons"`
 }
 
-// exemptNamespaces reads the namespaces the chart exempts from Pod Security Admission.
 func (s *Server) exemptNamespaces(ctx context.Context, kube client.Client) ([]string, error) {
 	cm := &corev1.ConfigMap{}
 	err := kube.Get(ctx, client.ObjectKey{Namespace: s.ClassNamespace, Name: interfaceConfigMap}, cm)
@@ -62,9 +54,6 @@ func (s *Server) exemptNamespaces(ctx context.Context, kube client.Client) ([]st
 	return exempt, nil
 }
 
-// checkPodSecurity answers which running pods the restricted Pod Security level would refuse, for
-// the dialog that switches CIS hardening on. The pods are read as the cluster's health identity, and
-// judged by Kubernetes' own checks.
 func (s *Server) checkPodSecurity(w http.ResponseWriter, r *http.Request, u user) {
 	c, _, ok := s.cluster(w, r, u)
 	if !ok {
@@ -100,9 +89,6 @@ func (s *Server) checkPodSecurity(w http.ResponseWriter, r *http.Request, u user
 	writeJSON(w, http.StatusOK, check)
 }
 
-// restrictedCheck judges pods by the restricted level at the newest version, as the cluster's
-// admission does with CIS hardening on. Pods in the exempt namespaces and finished pods are left
-// out.
 func restrictedCheck(pods []corev1.Pod, exempt []string) (podSecurityCheck, error) {
 	evaluator, err := policy.NewEvaluator(policy.DefaultChecks(), nil)
 	if err != nil {

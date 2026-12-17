@@ -28,8 +28,6 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/pve"
 )
 
-// fakeTofu is the appliance package's stand-in for OpenTofu, built once for these tests: the state
-// opens only with the passphrase below.
 var fakeTofu string
 
 const statePassphrase = "correct horse battery staple"
@@ -67,8 +65,6 @@ func moduleVersions(t *testing.T, module, talos string) {
 	}
 }
 
-// withManagementCluster gives the harness an appliance whose management cluster 0.1.0 applied,
-// with Talos v1.14.4.
 func withManagementCluster(t *testing.T, h *harness) *appliance.Appliance {
 	t.Helper()
 	module := filepath.Join(t.TempDir(), "management-cluster")
@@ -100,7 +96,6 @@ func withManagementCluster(t *testing.T, h *harness) *appliance.Appliance {
 	if j := jobEnded(t, a); j.State != "succeeded" {
 		t.Fatalf("the first apply: %+v", j)
 	}
-	// The fake tofu writes no state. The real one does.
 	if err := os.WriteFile(filepath.Join(a.Dir, "management", "terraform.tfstate"), []byte("{}"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -109,13 +104,10 @@ func withManagementCluster(t *testing.T, h *harness) *appliance.Appliance {
 	controlPlane(t, h.kube, "")
 	h.server.Appliance = a
 	h.server.NewKube = func([]byte) (client.Client, error) { return h.kube, nil }
-	// Registered after the directories, so it runs before they are removed.
 	t.Cleanup(h.server.finishing.Wait)
 	return a
 }
 
-// controlPlane puts three control-plane nodes in the management cluster, each with a ready
-// kube-apiserver pod, except that the node named down is not ready.
 func controlPlane(t *testing.T, kube client.Client, down string) {
 	t.Helper()
 	for _, name := range []string{"kubehenge-cp-0", "kubehenge-cp-1", "kubehenge-cp-2"} {
@@ -142,8 +134,6 @@ func controlPlane(t *testing.T, kube client.Client, down string) {
 	}
 }
 
-// A node of the management cluster that does not answer holds the automatic run back, without
-// recording the release as followed. Once every node answers, the same release starts.
 func TestAutomaticManagementUpgradeWaitsForNodes(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
@@ -173,7 +163,6 @@ func TestAutomaticManagementUpgradeWaitsForNodes(t *testing.T) {
 	}
 }
 
-// A wait shown for an earlier minute does not outlive a minute that returns before the wait check.
 func TestManagementWaitClearsOnEarlyReturn(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
@@ -196,8 +185,6 @@ func jobEnded(t *testing.T, a *appliance.Appliance) *appliance.JobView {
 	}
 }
 
-// upgraded has the appliance run a newer release, 0.2.0, which carries Talos v1.15.0, as one whose
-// management cluster the interface has already tried to follow.
 func upgraded(t *testing.T, a *appliance.Appliance) {
 	t.Helper()
 	released(t, a)
@@ -206,7 +193,6 @@ func upgraded(t *testing.T, a *appliance.Appliance) {
 	}
 }
 
-// released is upgraded for a release no start has been tried for.
 func released(t *testing.T, a *appliance.Appliance) {
 	t.Helper()
 	a.Release = "0.2.0"
@@ -242,7 +228,6 @@ func TestManagementClusterBehindTheAppliance(t *testing.T) {
 		t.Fatalf("after an upgrade: %+v", got)
 	}
 
-	// Those who may not set it up see nothing of it.
 	d := h.browser()
 	d.signIn("dev@pve")
 	if got := setupUpgrade(t, d); got != nil {
@@ -297,7 +282,6 @@ func managementView(t *testing.T, b *browser) *managementAutomatic {
 	return v.Management
 }
 
-// applyAs applies the saved settings again as an apply from the interface does, as admin@pve.
 func applyAs(t *testing.T, a *appliance.Appliance, s *Server) *appliance.JobView {
 	t.Helper()
 	return applyWith(t, a, s, "admin@pve", a.SavedSettings())
@@ -312,9 +296,6 @@ func applyWith(t *testing.T, a *appliance.Appliance, s *Server, user string, set
 	return jobEnded(t, a)
 }
 
-// The first apply by an administrator switches automatic upgrades on: a user of their own with the
-// upgrader's roles, never Administrator, and its token kept. An apply whose session may not make
-// the user leaves them off, saying why, and the next apply tries again.
 func TestAnApplySwitchesAutomaticUpgradesOn(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
@@ -367,8 +348,6 @@ func TestAnApplySwitchesAutomaticUpgradesOn(t *testing.T) {
 	}
 }
 
-// Replacing the token makes a new one beside the old, keeps it and deletes the old only then. A new
-// token that does not sign in leaves the old one kept and in use.
 func TestReplacingTheUpgradeToken(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
@@ -401,8 +380,6 @@ func TestReplacingTheUpgradeToken(t *testing.T) {
 	}
 }
 
-// An apply or upgrade may use the old token, so a replacement waits until it has ended, and the
-// view says why.
 func TestReplacingTheUpgradeTokenWaitsForARun(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
@@ -441,8 +418,6 @@ func TestReplacingTheUpgradeTokenWaitsForARun(t *testing.T) {
 	expect(t, b.do("POST", "/api/appliance/upgrades/management/token", ""), http.StatusOK)
 }
 
-// A token of the new name left by a replacement whose deletion failed is unused, so it is deleted
-// and does not block the next one.
 func TestAnUpgradeTokenLeftOverDoesNotBlockTheNext(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
@@ -461,9 +436,6 @@ func TestAnUpgradeTokenLeftOverDoesNotBlockTheNext(t *testing.T) {
 	}
 }
 
-// A host whose libpve-access-control is too old keeps automatic upgrades off, with the update
-// named and no user made. The next apply after the hosts are updated switches them on, and an
-// explicit off stays off.
 func TestAnOldHostKeepsAutomaticUpgradesOff(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
@@ -501,8 +473,6 @@ func TestAnOldHostKeepsAutomaticUpgradesOff(t *testing.T) {
 	}
 }
 
-// Switched off, automatic upgrades stay off across applies. Switching off deletes the passphrase,
-// the user with its token, then the key.
 func TestSwitchedOffStaysOff(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
@@ -533,7 +503,6 @@ func TestSwitchedOffStaysOff(t *testing.T) {
 		t.Fatalf("switched on again by an apply: %+v, %v", got, h.accounts.users)
 	}
 
-	// Switched on again by hand, with no passphrase where none is required.
 	expect(t, d.do("PUT", "/api/appliance/upgrades/management", "{}"), http.StatusForbidden)
 	expect(t, b.do("PUT", "/api/appliance/upgrades/management", "{}"), http.StatusOK)
 	if got := managementView(t, b); !got.On || a.UnattendedChoice().Off {
@@ -541,7 +510,6 @@ func TestSwitchedOffStaysOff(t *testing.T) {
 	}
 }
 
-// Where the state requires a passphrase, switching on by hand checks it and keeps it.
 func TestSwitchingOnWithARequiredPassphrase(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
@@ -564,8 +532,6 @@ func TestSwitchingOnWithARequiredPassphrase(t *testing.T) {
 	}
 }
 
-// A switch-off cut short after the passphrase went leaves a token that the next minute's check
-// revokes with itself. A session that may not delete the user has the token revoke itself too.
 func TestSwitchOffLeavesNoLiveToken(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
@@ -599,7 +565,6 @@ func TestSwitchOffLeavesNoLiveToken(t *testing.T) {
 	}
 }
 
-// A switch-off whose roles Proxmox VE refuses to delete names them in the answer.
 func TestSwitchOffNamesTheRolesLeft(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
@@ -618,8 +583,6 @@ func TestSwitchOffNamesTheRolesLeft(t *testing.T) {
 	}
 }
 
-// A grant that fails for another reason than a missing user leaves the user and its token as they
-// are. A user that is gone is made anew.
 func TestAFailedGrantKeepsTheUpgraderUser(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
@@ -650,7 +613,6 @@ func TestAFailedGrantKeepsTheUpgraderUser(t *testing.T) {
 	}
 }
 
-// A restore without the key is mended by switching on again, one click, which makes the user anew.
 func TestRenewingAfterTheKeyIsLost(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
@@ -671,8 +633,6 @@ func TestRenewingAfterTheKeyIsLost(t *testing.T) {
 	}
 }
 
-// A token an administrator deleted or disabled shows as refused, with the Renew path open, and
-// switching on again makes a new one. A failure that is no refusal replaces nothing.
 func TestRefusedUpgraderTokenIsRenewed(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
@@ -700,15 +660,12 @@ func TestRefusedUpgraderTokenIsRenewed(t *testing.T) {
 		t.Fatalf("refused: %+v", got)
 	}
 	expect(t, b.do("PUT", "/api/appliance/upgrades/management", "{}"), http.StatusOK)
-	// The fake makes the same secret again, which a read kept for the interval still holds refused.
 	h.clock = h.clock.Add(provisioner.TokenCheckInterval + time.Minute)
 	if got := managementView(t, b); !got.On || got.Refused || h.accounts.upgradersMade != made+1 {
 		t.Fatalf("after renewing: %+v, made %d", got, h.accounts.upgradersMade)
 	}
 }
 
-// A user made before, with Administrator on /, holds the upgrader's roles alone after the next
-// apply, by hand or automatic.
 func TestTheUpgraderMadeBeforeIsNarrowed(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
@@ -743,7 +700,6 @@ func TestTheUpgraderMadeBeforeIsNarrowed(t *testing.T) {
 	}
 }
 
-// upgradeHour sets the appliance's upgrade hour to 04:00 UTC, with its own automatic upgrades off.
 func upgradeHour(t *testing.T, up *Upgrades) {
 	t.Helper()
 	if err := os.WriteFile(up.SettingsPath, []byte(`{"policy":"off","hour":4,"timeZone":"UTC"}`), 0o600); err != nil {
@@ -760,7 +716,6 @@ func TestAutomaticManagementUpgrade(t *testing.T) {
 	upgradeHour(t, up)
 	h.clock = time.Date(2026, 10, 14, 4, 0, 0, 0, time.UTC)
 
-	// Behind, in its hour, but not switched on.
 	upgraded(t, a)
 	h.server.applyDueManagement()
 	if j := a.Current(); j.Automatic || !j.Started.Equal(manual) {
@@ -773,7 +728,6 @@ func TestAutomaticManagementUpgrade(t *testing.T) {
 	if !h.server.unattendedOn() {
 		t.Fatal("not on once kept")
 	}
-	// An upgrade of the appliance asked for and not yet begun goes first.
 	pending := filepath.Join(string(up.Spool), "requests", "upgrade.json")
 	if err := os.WriteFile(pending, []byte(`{"policy":"patch"}`), 0o600); err != nil {
 		t.Fatal(err)
@@ -803,7 +757,6 @@ func TestAutomaticManagementUpgrade(t *testing.T) {
 		t.Fatalf("after the automatic run: %+v", got)
 	}
 
-	// Once up to date, nothing more runs, in this hour or the next day's.
 	h.clock = time.Date(2026, 10, 15, 4, 1, 0, 0, time.UTC)
 	h.server.applyDueManagement()
 	if got := a.Current(); !got.Started.Equal(j.Started) {
@@ -811,7 +764,6 @@ func TestAutomaticManagementUpgrade(t *testing.T) {
 	}
 }
 
-// A failed automatic run leaves its record, and is tried again in the next day's hour, not before.
 func TestFailedAutomaticManagementUpgradeWaitsADay(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
@@ -819,7 +771,6 @@ func TestFailedAutomaticManagementUpgradeWaitsADay(t *testing.T) {
 	a := withManagementCluster(t, h)
 	upgradeHour(t, up)
 	upgraded(t, a)
-	// The state no longer opens with what was kept, as after the passphrase was changed.
 	requireStatePassphrase(t, a)
 	if err := a.KeepUnattended(appliance.Unattended{Passphrase: "a passphrase of the past", Token: upgraderUser + "!apply=5ec2e7"}); err != nil {
 		t.Fatal(err)
@@ -847,7 +798,6 @@ func TestFailedAutomaticManagementUpgradeWaitsADay(t *testing.T) {
 			t.Fatalf("tried again at %s: %+v", at, got)
 		}
 	}
-	// A restart remembers the attempt.
 	restarted := &Upgrades{SettingsPath: up.SettingsPath, Now: up.Now}
 	if restarted.managementDue(false) {
 		t.Fatal("due again after a restart")
@@ -860,8 +810,6 @@ func TestFailedAutomaticManagementUpgradeWaitsADay(t *testing.T) {
 	}
 }
 
-// An apply on a state older than the management cluster's is refused. An administrator with the
-// passphrase takes the cluster over, and the next apply goes ahead.
 func TestTakingTheManagementClusterOver(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
@@ -901,8 +849,6 @@ func TestTakingTheManagementClusterOver(t *testing.T) {
 	}
 }
 
-// A build still running in the template pool, as one whose refresh was cut off leaves, is stopped
-// before the removal deletes it, as Proxmox VE destroys no running VM.
 func TestRemovalStopsAnUnfinishedBuild(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
@@ -927,11 +873,9 @@ func TestRemovalStopsAnUnfinishedBuild(t *testing.T) {
 	}
 }
 
-// Removing the management cluster takes automatic upgrades with it, the Proxmox VE user included.
 func TestRemovalSwitchesAutomaticUpgradesOff(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
-	// The removal runs on a renewed ticket, which lasts two hours from the harness's clock.
 	h.clock = time.Now()
 	withUpgrades(t, h)
 	a := withManagementCluster(t, h)

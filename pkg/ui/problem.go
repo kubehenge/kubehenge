@@ -19,17 +19,13 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/release"
 )
 
-// problemRequest is a failure to report: the step that failed and its error.
 type problemRequest struct {
 	Step  string `json:"step"`
 	Error string `json:"error"`
 }
 
-// problemErrorMost bounds the error a request carries. The address cuts it further.
 const problemErrorMost = 20000
 
-// clusterProblem answers a failure of a cluster: the cause, when a check knows it, else the bug
-// form prefilled. Kubehenge sends nothing itself.
 func (s *Server) clusterProblem(w http.ResponseWriter, r *http.Request, u user) {
 	c, _, ok := s.cluster(w, r, u)
 	if !ok {
@@ -47,7 +43,6 @@ func (s *Server) clusterProblem(w http.ResponseWriter, r *http.Request, u user) 
 	writeJSON(w, http.StatusOK, diagnose.Outcome{URL: s.report(r.Context(), u, dist, req).URL()})
 }
 
-// setupProblem is clusterProblem for a run or upgrade of the management cluster or the appliance.
 func (s *Server) setupProblem(w http.ResponseWriter, r *http.Request, u user) {
 	if !s.require(w, r, u, "/", setupPrivileges...) {
 		return
@@ -61,7 +56,6 @@ func (s *Server) setupProblem(w http.ResponseWriter, r *http.Request, u user) {
 		writeJSON(w, http.StatusOK, diagnose.Outcome{Cause: cause})
 		return
 	}
-	// A finding the run's error does not name stands beside the report, never in place of it.
 	writeJSON(w, http.StatusOK, diagnose.Outcome{Cause: cause, URL: s.report(r.Context(), u, "", req).URL()})
 }
 
@@ -76,9 +70,6 @@ func (s *Server) report(ctx context.Context, u user, distribution string, req pr
 	}
 }
 
-// settingsCause is the first thing the setup's own checks refuse in the saved settings: an address
-// taken, a name that does not resolve, a full storage, a Site CA that does not hold. Named tells
-// whether the failed run's error holds it, so that it is the run's cause.
 func (s *Server) settingsCause(ctx context.Context, u user, runError string) (*diagnose.Cause, bool) {
 	if s.Appliance == nil {
 		return nil, false
@@ -107,9 +98,6 @@ func namedCause(findings []string, runError string) (*diagnose.Cause, bool) {
 	return &diagnose.Cause{What: "The saved settings also fail a check: " + findings[0], Fix: fix}, false
 }
 
-// nodeAddressCause finds a node address of the cluster that another machine holds: a Proxmox VE
-// node, the appliance or the management cluster, or a host that answers while no node of the
-// cluster has it.
 func (s *Server) nodeAddressCause(ctx context.Context, u user, c *clusterv1.Cluster) *diagnose.Cause {
 	check := nodeAddressList(c)
 	own, ok := ownAddresses(ctx, u, c)
@@ -133,8 +121,6 @@ func (s *Server) nodeAddressCause(ctx context.Context, u user, c *clusterv1.Clus
 		return nil
 	}
 	for _, a := range slices.SortedFunc(maps.Keys(s.probe(ctx, unclaimed)), netip.Addr.Compare) {
-		// Only a MAC that is not one of the cluster's VMs names another machine. A cluster's own VM
-		// that booted and did not join answers too, and no MAC known, off this layer 2, says nothing.
 		if mac := s.neighbourMAC(a); mac != "" && !slices.Contains(ownMACs, mac) {
 			return addressCause(fmt.Sprintf("%s answers, and no node of %s has it. Another machine holds it", a, c.Name))
 		}
@@ -149,8 +135,6 @@ func (s *Server) neighbourMAC(a netip.Addr) string {
 	return appliance.NeighbourMAC(a)
 }
 
-// clusterMACs are the MAC addresses of the cluster's VMs' network cards, read from Proxmox VE. It
-// is not ok when they cannot be read, as then no address can be told from the cluster's own.
 func (s *Server) clusterMACs(ctx context.Context, u user, c *clusterv1.Cluster) ([]string, bool) {
 	pool, err := s.poolPath(c.Namespace, c.Name)
 	if err != nil {
@@ -177,7 +161,6 @@ func addressCause(what string) *diagnose.Cause {
 	return &diagnose.Cause{What: what, Fix: "Give the cluster's nodes free addresses, or stop the other machine, then create the nodes again."}
 }
 
-// nodeAddressList are the addresses the cluster's nodes are given, as many as a check reads.
 func nodeAddressList(c *clusterv1.Cluster) []netip.Addr {
 	spans, err := provisioner.NodeAddresses(c)
 	if err != nil {
@@ -192,7 +175,6 @@ func nodeAddressList(c *clusterv1.Cluster) []netip.Addr {
 	return check
 }
 
-// ownAddresses are the addresses the cluster's machines report.
 func ownAddresses(ctx context.Context, u user, c *clusterv1.Cluster) (map[string]bool, bool) {
 	var machines clusterv1.MachineList
 	if err := u.kube.List(ctx, &machines, client.InNamespace(c.Namespace), client.MatchingLabels{clusterv1.ClusterNameLabel: c.Name}); err != nil {
@@ -207,9 +189,6 @@ func ownAddresses(ctx context.Context, u user, c *clusterv1.Cluster) (map[string
 	return own, true
 }
 
-// managementBundle hands out the management cluster's support bundle: the run's log, why the
-// cluster is not ready, the warnings and the logs. It holds the logs whole, so it needs what the
-// setup does.
 func (s *Server) managementBundle(w http.ResponseWriter, r *http.Request, u user) {
 	if !s.require(w, r, u, "/", setupPrivileges...) {
 		return

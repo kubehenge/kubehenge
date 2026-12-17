@@ -14,15 +14,11 @@ import (
 	"golang.org/x/net/ipv6"
 )
 
-// probePorts are ports hosts on a server network commonly listen on: SSH, HTTP, HTTPS, and the
-// Kubernetes, Proxmox VE and Talos APIs. A host that takes or refuses a connection on one, or
-// answers ping, is there. One that ignores them all looks free, to the controller too.
 var probePorts = []string{"22", "80", "443", "6443", "8006", "50000"}
 
 const (
-	probeWait  = time.Second
-	probeDials = 256
-	// The protocol numbers of ICMP for IPv4 and of ICMPv6.
+	probeWait      = time.Second
+	probeDials     = 256
 	icmpProtocol   = 1
 	icmp6Protocol  = 58
 	echoSize       = 1500
@@ -34,8 +30,6 @@ const (
 	echoSocketIPv6 = "udp6"
 )
 
-// dialNetwork is the network to dial an address on: its own family, so a host is never reached
-// over the other one.
 func dialNetwork(a netip.Addr) string {
 	if a.Is4() {
 		return dialNetworkV4
@@ -43,7 +37,6 @@ func dialNetwork(a netip.Addr) string {
 	return dialNetworkV6
 }
 
-// probeAddresses tells which of the addresses a host answers on within probeWait.
 func probeAddresses(ctx context.Context, addrs []netip.Addr, log *slog.Logger) map[netip.Addr]bool {
 	ctx, cancel := context.WithTimeout(ctx, probeWait)
 	defer cancel()
@@ -87,14 +80,11 @@ func probeAddresses(ctx context.Context, addrs []netip.Addr, log *slog.Logger) m
 	return answering
 }
 
-// answered tells whether a connection attempt reached a host: it connected, or the host refused it.
 func answered(err error) bool {
 	return err == nil || errors.Is(err, errRefused)
 }
 
-// echoReplies sends each address an ICMP echo request and returns those that reply before ctx
-// ends. It needs ICMP sockets without privileges (net.ipv4.ping_group_range), which the chart
-// gives the interface's pod. Where none opens, it finds no one.
+// Needs ICMP sockets without privileges (net.ipv4.ping_group_range), which the chart gives the pod.
 func echoReplies(ctx context.Context, addrs []netip.Addr, log *slog.Logger) []netip.Addr {
 	var v4, v6 []netip.Addr
 	for _, a := range addrs {
@@ -107,8 +97,6 @@ func echoReplies(ctx context.Context, addrs []netip.Addr, log *slog.Logger) []ne
 	return append(echoFamily(ctx, v4, ipv4Echo, log), echoFamily(ctx, v6, ipv6Echo, log)...)
 }
 
-// echo is what differs between ping over IPv4 and over IPv6: the socket, the ICMP protocol number
-// and the message types.
 type echo struct {
 	socket, listen string
 	protocol       int
@@ -120,7 +108,6 @@ var (
 	ipv6Echo = echo{echoSocketIPv6, listenAnyIPv6, icmp6Protocol, ipv6.ICMPTypeEchoRequest, ipv6.ICMPTypeEchoReply}
 )
 
-// echoFamily pings addresses of one family over its own unprivileged socket.
 func echoFamily(ctx context.Context, addrs []netip.Addr, e echo, log *slog.Logger) []netip.Addr {
 	if len(addrs) == 0 {
 		return nil

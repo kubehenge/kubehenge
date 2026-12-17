@@ -14,40 +14,27 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
 )
 
-// What a change does to the cluster's machines.
 const (
-	// effectNone replaces no machine: an add-on or a setting Kubehenge's controller reads.
-	effectNone = "none"
-	// effectScales adds or removes machines and leaves the others as they are.
-	effectScales = "scales"
-	// effectControlPlane and effectWorkers replace those machines one at a time. effectAll both.
+	effectNone         = "none"
+	effectScales       = "scales"
 	effectControlPlane = "control-plane"
 	effectWorkers      = "workers"
 	effectAll          = "all"
 )
 
-// plannedChange is one setting a change sets anew, and what that does to the machines.
 type plannedChange struct {
-	// Setting is a variable's name, or version, controlPlaneReplicas, workerPools, pools or
-	// autoscaling.
 	Setting string `json:"setting"`
 	Effect  string `json:"effect"`
 }
 
-// planView is a change as it would land: the cluster as it would be, and what each setting does.
 type planView struct {
-	Cluster clusterView     `json:"cluster"`
-	Changes []plannedChange `json:"changes"`
-	// Warnings are what to know before applying the change, such as a roll of the only control
-	// plane. kubectl gets the same from the admission webhook.
-	Warnings []string `json:"warnings,omitempty"`
+	Cluster  clusterView     `json:"cluster"`
+	Changes  []plannedChange `json:"changes"`
+	Warnings []string        `json:"warnings,omitempty"`
 }
 
-// PausedWarning is said of a change to a paused cluster, which Cluster API leaves undone until it is
-// resumed. The CLI says it too.
 const PausedWarning = "The cluster is paused. This change waits until you resume it."
 
-// planWarnings are the warnings of a change to a cluster as it would be after it.
 func planWarnings(after *clusterv1.Cluster, changes []plannedChange) []string {
 	var out []string
 	if ptr.Deref(after.Spec.Paused, false) {
@@ -69,8 +56,6 @@ func planWarnings(after *clusterv1.Cluster, changes []plannedChange) []string {
 	return out
 }
 
-// planCluster checks a change as changeCluster would make it, the API server's admission included,
-// without making it, and says what each of its settings does to the machines.
 func (s *Server) planCluster(w http.ResponseWriter, r *http.Request, u user) {
 	ch, ok := s.writeChange(r.Context(), w, r, u, func(ctx context.Context, ch *changed) error {
 		return u.kube.Update(ctx, ch.c, client.DryRunAll)
@@ -92,7 +77,6 @@ func (s *Server) planCluster(w http.ResponseWriter, r *http.Request, u user) {
 	})
 }
 
-// plannedOf is what each setting of a change does to the cluster's machines, by its class.
 func plannedOf(ctx context.Context, u user, ch *changed) ([]plannedChange, error) {
 	class := &clusterv1.ClusterClass{}
 	ref := ch.before.Spec.Topology.ClassRef
@@ -102,7 +86,6 @@ func plannedOf(ctx context.Context, u user, ch *changed) ([]plannedChange, error
 	return planned(ch, provisioner.VariableReach(class)), nil
 }
 
-// classNamespace is where a cluster's class lives: the reference's namespace, else the cluster's.
 func classNamespace(ref, cluster string) string {
 	if ref != "" {
 		return ref
@@ -110,13 +93,10 @@ func classNamespace(ref, cluster string) string {
 	return cluster
 }
 
-// settingVersion names the change of Kubernetes version among a change's settings.
 const settingVersion = "version"
 
-// settingPaused names the pause or resume of a cluster among a change's settings.
 const settingPaused = "paused"
 
-// planned are the settings a change sets to something new, in the order the request names them.
 func planned(ch *changed, reach map[string]provisioner.MachineReach) []plannedChange {
 	out := []plannedChange{}
 	before := ch.before.Spec.Topology

@@ -11,8 +11,6 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/pve"
 )
 
-// serveLocalhostAt answers every A query with 10.9.9.9 and every other query with no records, on a
-// loopback UDP port it returns.
 func serveLocalhostAt(t *testing.T) string {
 	t.Helper()
 	c, err := (&net.ListenConfig{}).ListenPacket(context.Background(), "udp", "127.0.0.1:0")
@@ -47,9 +45,6 @@ func serveLocalhostAt(t *testing.T) string {
 	return port
 }
 
-// The appliance's own resolution of the URL's host is read whether or not the user may read the
-// firewall, so the check can tell that the cluster's DNS servers disagree with it. The user here
-// may not read it.
 func TestSetupCheckComparesTheServersAnswerWithTheAppliancesOwn(t *testing.T) {
 	t.Parallel()
 	h, b := preflightHarness(t)

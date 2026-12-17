@@ -13,11 +13,8 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/pve"
 )
 
-// settingsError is a problem with the settings themselves, which the user fixes on the setup page.
 type settingsError struct{ error }
 
-// setupPreflight reads what the settings depend on in Proxmox VE with the user's session and checks
-// them against it, so a run that would fail halfway is refused before it starts.
 func (s *Server) setupPreflight(ctx context.Context, u user, settings *appliance.Settings) (appliance.Findings, error) {
 	a := s.Appliance
 	if err := a.Check(settings); err != nil {
@@ -31,8 +28,6 @@ func (s *Server) setupPreflight(ctx context.Context, u user, settings *appliance
 	return settings.Preflight(inv, owned), nil //nolint:contextcheck // Preflight takes no context, and each DNS lookup in it has a deadline of its own
 }
 
-// inventory reads Proxmox VE. What the user may not read is left nil, and the checks that need it
-// stay out, as Proxmox VE itself judges the run then.
 func (s *Server) inventory(ctx context.Context, u user, settings *appliance.Settings, owned bool) (*appliance.Inventory, error) { //nolint:revive // owned picks which reads apply, not a mode of one
 	inv := &appliance.Inventory{ProxmoxURL: s.Appliance.ProxmoxURL, DNSPort: s.DNSPort}
 	if saved := s.Appliance.SavedSettings(); saved != nil {
@@ -57,8 +52,6 @@ func (s *Server) inventory(ctx context.Context, u user, settings *appliance.Sett
 	if inv.Networks, err = s.readNetworks(ctx, u, settings); err != nil {
 		return nil, err
 	}
-	// A cluster reports each node's address, which a node's bridges may not show. A node on its own
-	// reports none.
 	if reported, err := s.Accounts.NodeAddresses(ctx, u.ticket); err == nil {
 		for node, text := range reported {
 			if ip, err := netip.ParseAddr(text); err == nil {
@@ -66,7 +59,6 @@ func (s *Server) inventory(ctx context.Context, u user, settings *appliance.Sett
 			}
 		}
 	}
-	// A user without Sys.Audit on / cannot read the firewall, and Proxmox VE then judges the run.
 	if reach, err := s.Accounts.APIReach(ctx, u.ticket); err == nil {
 		inv.APIReach = reach
 	}
@@ -86,8 +78,7 @@ func (s *Server) inventory(ctx context.Context, u user, settings *appliance.Sett
 	return inv, nil
 }
 
-// readHDDs finds the nodes whose management VM datastore sits on hard disks alone. It asks only
-// online nodes and active storages, since a call to anything else can wait out its timeout.
+// Only online nodes and active storages are asked, since a call to anything else can wait out its timeout.
 func (s *Server) readHDDs(ctx context.Context, u user, settings *appliance.Settings, inv *appliance.Inventory) {
 	online := map[string]bool{}
 	for _, n := range inv.Nodes {
@@ -113,7 +104,6 @@ func (s *Server) readHDDs(ctx context.Context, u user, settings *appliance.Setti
 	}
 }
 
-// managementRuns tells whether a management cluster runs here. What the user may not read counts as absent.
 func (s *Server) managementRuns(ctx context.Context, u user) (bool, error) {
 	runs, err := s.Accounts.ManagementRuns(ctx, u.ticket)
 	if err != nil && !errors.Is(err, pve.ErrForbidden) {
@@ -122,8 +112,6 @@ func (s *Server) managementRuns(ctx context.Context, u user) (bool, error) {
 	return runs, nil
 }
 
-// readVMIDs reads the datacenter's next-id range and the IDs in use. A user who may not read the
-// range gets the default one, as the run does, and the check then sees only the IDs the user sees.
 func (s *Server) readVMIDs(ctx context.Context, u user, inv *appliance.Inventory) error {
 	next, err := s.Accounts.NextID(ctx, u.ticket)
 	if err != nil && !errors.Is(err, pve.ErrForbidden) {
@@ -141,8 +129,6 @@ func (s *Server) readVMIDs(ctx context.Context, u user, inv *appliance.Inventory
 	return nil
 }
 
-// readBridges fills in each online node's bridges and the addresses it has on them. A node whose
-// bridges the user may not read is left out.
 func (s *Server) readBridges(ctx context.Context, u user, inv *appliance.Inventory) error {
 	inv.Bridges = map[string][]pve.Bridge{}
 	inv.NodeAddresses = map[string][]netip.Addr{}
@@ -170,8 +156,6 @@ func (s *Server) readBridges(ctx context.Context, u user, inv *appliance.Invento
 	return nil
 }
 
-// readNetworks looks up where Proxmox VE has each bridge the settings name. A VNet the user may not
-// read is left out, and Proxmox VE decides at the first clone.
 func (s *Server) readNetworks(ctx context.Context, u user, settings *appliance.Settings) (map[string]pve.Network, error) {
 	networks := map[string]pve.Network{}
 	for _, ref := range append([]string{settings.Bridge}, settings.WorkloadBridges...) {
@@ -191,7 +175,6 @@ func (s *Server) readNetworks(ctx context.Context, u user, settings *appliance.S
 	return networks, nil
 }
 
-// setupAddresses are the addresses the management cluster takes: its nodes' and its API's.
 func setupAddresses(settings *appliance.Settings) []netip.Addr {
 	var out []netip.Addr
 	for _, text := range slices.Concat([]string{settings.APIAddress}, settings.NodeAddresses, settings.NodeAddressesIPv6) {
@@ -203,9 +186,6 @@ func setupAddresses(settings *appliance.Settings) []netip.Addr {
 	return out
 }
 
-// setupCheck answers what the setup would run into, without starting it: errors that stop the run,
-// and warnings that do not. The chains of the hosts the nodes reach are checked against the pasted
-// authorities as the save checks them.
 func (s *Server) setupCheck(w http.ResponseWriter, r *http.Request, u user) {
 	if s.Appliance == nil {
 		writeError(w, http.StatusNotFound, "this interface does not manage its management cluster")
@@ -233,8 +213,6 @@ func (s *Server) setupCheck(w http.ResponseWriter, r *http.Request, u user) {
 	writeJSON(w, http.StatusOK, findings)
 }
 
-// writeSetupError answers a settings problem as the user's to fix, and a failed read of Proxmox VE as
-// Proxmox VE's.
 func (s *Server) writeSetupError(w http.ResponseWriter, r *http.Request, err error) {
 	if _, invalid := errors.AsType[settingsError](err); invalid {
 		writeError(w, http.StatusUnprocessableEntity, err.Error())

@@ -9,8 +9,6 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
-// A plan of more control planes shows them as the cluster's, though its status still counts the
-// machines it has.
 func TestPlanShowsTheControlPlanesAsked(t *testing.T) {
 	t.Parallel()
 	c := cluster("default", "one")
@@ -30,7 +28,6 @@ func TestPlanShowsTheControlPlanesAsked(t *testing.T) {
 	}
 }
 
-// A cluster is paused and resumed through a change, as the interface and the CLI send it.
 func TestChangePausesAndResumesACluster(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, cluster("default", "one"))
