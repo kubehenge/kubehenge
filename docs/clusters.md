@@ -98,7 +98,7 @@ The **Name prefix** (`nodeNamePrefix`) replaces the cluster's name at the start 
 | Cluster AS number, Routers, Router ID | With BGP: the cluster's AS number, each router's address and AS number, and the router id. |
 | Use a BGP password | With BGP: one TCP-MD5 password for every router. |
 | Pod network | The CNI, [below](#pod-network). |
-| Pod range, Service range | Optional, under **Pod and service ranges**. |
+| Pod range, Service range | Optional, under **Advanced**. |
 
 #### Interface MTU and queues
 
@@ -338,14 +338,14 @@ Kubehenge refuses a cluster short of that room on creation and when an add-on or
 
 | Add-on | Pods' memory | Pods' requested memory | Each control plane, kubeadm, RKE2 and Talos | Each control plane, k3s | Pods' CPU |
 | --- | --- | --- | --- | --- | --- |
-| Headlamp | 64 MiB | 64 MiB | 8 MiB | none | 10 millicores |
-| Monitoring | 1536 MiB | 752 MiB | 32 MiB | 616 MiB | 300 millicores |
-| Logs | 512 MiB | 464 MiB | 56 MiB | none | 75 millicores |
+| Headlamp | 64 MiB | 64 MiB | 24 MiB | 24 MiB | 10 millicores |
+| Monitoring | 1536 MiB | 752 MiB | 480 MiB | 616 MiB | 300 millicores |
+| Logs | 512 MiB | 464 MiB | 192 MiB | 192 MiB | 75 millicores |
 | Backups | 384 MiB | 192 MiB | 184 MiB | 24 MiB | 70 millicores |
-| Kyverno | 640 MiB | 448 MiB | 552 MiB | 520 MiB | 500 millicores |
-| Istio | 488 MiB | 484 MiB | 288 MiB | 504 MiB | 400 millicores |
+| Kyverno | 640 MiB | 448 MiB | 880 MiB | 880 MiB | 500 millicores |
+| Istio | 488 MiB | 484 MiB | 520 MiB | 520 MiB | 400 millicores |
 | Cilium Cluster Mesh | 128 MiB | 128 MiB | none | none | 30 millicores |
-| Load balancer | 128 MiB | 128 MiB | none | none | 60 millicores |
+| Load balancer | 128 MiB | 128 MiB | 96 MiB | 96 MiB | 60 millicores |
 | frr-k8s, added where the load balancer announces over BGP | 176 MiB | 176 MiB | none | none | 45 millicores |
 | GitOps with Argo CD | 512 MiB | 352 MiB | 432 MiB | 360 MiB | 90 millicores |
 | GitOps with Flux | 384 MiB | 320 MiB | none | none | 50 millicores |
@@ -355,7 +355,7 @@ Kubehenge refuses a cluster short of that room on creation and when an add-on or
 
 ##### Memory per node
 
-A worker counts 448 MiB for itself on k3s and 704 MiB on kubeadm, RKE2 and Talos. A control plane counts 1848 MiB on k3s, 2392 MiB on Talos, 3120 MiB on RKE2 and 3376 MiB on kubeadm before any add-on. With every add-on but Rancher it needs 3872 MiB on k3s, 3992 MiB on Talos, 4720 MiB on RKE2 and 4976 MiB on kubeadm.
+A worker counts 448 MiB for itself on k3s and 704 MiB on kubeadm, RKE2 and Talos. A control plane counts 1848 MiB on k3s, 2392 MiB on Talos, 3120 MiB on RKE2 and 3376 MiB on kubeadm before any add-on. With every add-on but Rancher it needs 4560 MiB on k3s, 5248 MiB on Talos, 5976 MiB on RKE2 and 6232 MiB on kubeadm.
 
 A CNI other than the class's default adds to each control plane, once the cluster has an add-on.
 
@@ -366,7 +366,7 @@ A CNI other than the class's default adds to each control plane, once the cluste
 | RKE2 | 504 MiB | 144 MiB |
 | Talos | 520 MiB | 384 MiB |
 
-With every add-on but Rancher, a k3s control plane needs 5032 MiB with Cilium and 5680 MiB with Calico.
+With every add-on but Rancher, a k3s control plane needs 5720 MiB with Cilium and 6368 MiB with Calico.
 
 ##### What the default machines hold
 
