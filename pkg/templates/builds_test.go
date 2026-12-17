@@ -161,7 +161,6 @@ func TestRemoveLeftoversLeavesABuildUnderWay(t *testing.T) {
 	stale, underWay := vm(101, now.Add(-5*time.Hour), 5*time.Hour), vm(102, now.Add(-time.Hour), time.Hour)
 	finished := buildVM(t, &line, 103, now.Add(-24*time.Hour))
 	finished["meta"] = fmt.Sprintf("ctime=%d", now.Add(-24*time.Hour).Unix())
-	// Left by a run that stopped between creating the VM and tagging it.
 	untagged := vm(104, now.Add(-4*time.Hour), 4*time.Hour)
 	untagged["tags"] = ""
 	configs := configsOf(stale, underWay, finished, untagged)
@@ -180,8 +179,6 @@ func TestRemoveLeftoversLeavesABuildUnderWay(t *testing.T) {
 	}
 }
 
-// A Talos template has one name for every build, so a run that died leaves an unfinished VM
-// that checkNotInProgress would refuse for good.
 func TestRemoveLeftoversClearsAnUnfinishedTalosTemplate(t *testing.T) {
 	t.Parallel()
 	line, err := Plan(&Request{Distribution: Talos, TalosVersion: "v1.14.4"})
@@ -206,8 +203,6 @@ func TestRemoveLeftoversClearsAnUnfinishedTalosTemplate(t *testing.T) {
 	}
 }
 
-// The VM's creation time is the node's clock. A node three hours behind the caller makes a build
-// that has run for an hour look four hours old to it, so the node's own clock times it.
 func TestRemoveLeftoversTimesABuildByTheNodesClock(t *testing.T) {
 	t.Parallel()
 	line, _ := rke2(t)
@@ -229,8 +224,6 @@ func TestRemoveLeftoversTimesABuildByTheNodesClock(t *testing.T) {
 	}
 }
 
-// Proxmox VE refuses tags on a new VM to a builder whose rights come from the template pool alone,
-// so the VM is created in the pool without them and tagged as a build under way once it is there.
 func TestANewVMIsTaggedOnceInThePool(t *testing.T) {
 	t.Parallel()
 	line, _ := rke2(t)
@@ -238,7 +231,6 @@ func TestANewVMIsTaggedOnceInThePool(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The second recipe is a Talos bake, which writes the template's disk and never boots it.
 	for _, tc := range []struct {
 		name   string
 		recipe *Recipe
@@ -265,7 +257,6 @@ func TestANewVMIsTaggedOnceInThePool(t *testing.T) {
 			if len(created) != 1 || created[0]["pool"] != testPool || created[0]["name"] != build.Name {
 				t.Fatalf("created %v; want one VM named %s in %s", created, build.Name, testPool)
 			}
-			// The template's own disk starts empty, and the family's image boots beside it.
 			if created[0]["scsi0"] != fmt.Sprintf("local-lvm:%d,backup=0,discard=on,ssd=1", tc.disk) ||
 				created[0]["scsi1"] != "local-lvm:0,import-from=local:import/almalinux.qcow2,backup=0,discard=on,ssd=1" ||
 				created[0]["boot"] != "order=scsi1" || fmt.Sprint(created[0]["memory"]) != "4096" {
@@ -291,7 +282,6 @@ func TestANewVMIsTaggedOnceInThePool(t *testing.T) {
 	}
 }
 
-// A VM in the template pool that is not tagged yet may be a build another run has just created.
 func TestCheckNotInProgressSeesABuildNotTaggedYet(t *testing.T) {
 	t.Parallel()
 	line, _ := rke2(t)

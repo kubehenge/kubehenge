@@ -14,20 +14,14 @@ import (
 )
 
 const (
-	// seedLabel is the volume label cloud-init's NoCloud source looks for.
 	seedLabel    = "cidata"
 	isoBlockSize = 2048
 	privateDir   = 0o700
 	privateFile  = 0o600
-	// publicDir and publicFile are for what the build's package manager reads.
-	publicDir  = 0o755
-	publicFile = 0o644
+	publicDir    = 0o755
+	publicFile   = 0o644
 )
 
-// attachSeed uploads a NoCloud seed holding files (user-data, meta-data, network-config) to the
-// storage and attaches it to vm as device, a CD-ROM. go-proxmox's VirtualMachine.CloudInit does the
-// same but gives the upload 5 seconds and the change 2, which a busy node overruns. Here both wait
-// as long as the builder's other tasks.
 func attachSeed(ctx context.Context, node *proxmox.Node, storageName string, vm *proxmox.VirtualMachine, device string, files map[string]string) error {
 	storage := node.StorageRef(storageName)
 	if err := storage.Ping(ctx); err != nil {
@@ -43,9 +37,7 @@ func attachSeed(ctx context.Context, node *proxmox.Node, storageName string, vm 
 	if err = writeSeed(iso, files); err != nil {
 		return err
 	}
-	// No checksum: Proxmox VE's proxy takes an upload's form fields only in the order content,
-	// checksum-algorithm, checksum, and go-proxmox writes them in a map's order, so an upload with
-	// a checksum is refused at random.
+	// No checksum: the proxy takes form fields in a fixed order, which go-proxmox's map order breaks.
 	task, err := storage.UploadWithName("iso", iso, name)
 	if err = waitTask(ctx, task, err, shortTaskTimeout); err != nil {
 		return fmt.Errorf("uploading the cloud-init ISO: %w", err)
@@ -57,8 +49,6 @@ func attachSeed(ctx context.Context, node *proxmox.Node, storageName string, vm 
 	return nil
 }
 
-// writeSeed writes files into a new ISO image at path, labelled for cloud-init. The image is built
-// in a working directory beside it, which must not hold the image itself.
 func writeSeed(path string, files map[string]string) (err error) {
 	failed := func(err error) error { return fmt.Errorf("making the cloud-init ISO: %w", err) }
 	work := filepath.Join(filepath.Dir(path), "work")
@@ -96,8 +86,6 @@ func writeSeed(path string, files map[string]string) (err error) {
 	return nil
 }
 
-// addFile writes a file at the image's root. Its size is recorded when it is closed, which has to
-// come before the image is written.
 func addFile(fs *iso9660.FileSystem, name, content string) error {
 	w, err := fs.OpenFile("/"+name, os.O_CREATE|os.O_RDWR)
 	if err != nil {

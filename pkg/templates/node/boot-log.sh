@@ -1,26 +1,13 @@
 #!/bin/sh
-# Copies the end of the journals of the units a node boots and joins its cluster with into one plain
-# file, which the QEMU guest agent hands out to Kubehenge with no more than VM.GuestAgent.FileRead:
-# the journal itself is binary, and reading it otherwise takes running commands in the VM.
-# kubehenge-boot-log.timer runs it from boot on. Each journal follows a line of its own, the mark
-# and the journal's name, as Kubehenge's controller splits them. While the node boots and joins it
-# copies every run. Once cloud-init has finished and the cluster's agent runs, it copies at most
-# every five minutes within one boot, and the first run of each boot always copies. Any check that
-# fails or is unsure copies.
-#
-#   boot-log.sh [<directory>]
 set -eu
 
 dir=${1:-/var/log/kubehenge}
 mark='--- kubehenge boot log: '
 lines=200
-# Lines are cut to this many bytes, so the file stays within one read through the agent, however
-# long a unit's lines are, and the file is replaced whole rather than grown, so it needs no rotation.
 width=1024
 
 umask 077
 mkdir -p "${dir}"
-# joined: boot has finished and the node's agent runs.
 joined() {
     systemctl is-active --quiet cloud-final.service || return 1
     for unit in kubelet rke2-server rke2-agent k3s k3s-agent; do
@@ -30,7 +17,6 @@ joined() {
     done
     return 1
 }
-# The marker holds the boot id of the last copy made once joined, and is written only after a copy.
 marker=${dir}/.boot.log.joined
 bootid=$(cat /proc/sys/kernel/random/boot_id 2> /dev/null || true)
 slow=false
@@ -42,7 +28,6 @@ if joined 2> /dev/null; then
     fi
 fi
 next=${dir}/.boot.log.next
-# journal <name> <journalctl's unit options>...
 journal() {
     name=$1
     shift

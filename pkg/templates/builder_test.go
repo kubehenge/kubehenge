@@ -24,35 +24,22 @@ import (
 
 const testPool = "kubehenge-templates"
 
-// fakeCluster serves the parts of the Proxmox VE API the template lookups and Delete read. Its
-// resource view answers with each of views in turn and then keeps to the last, the way Proxmox
-// VE's lagging view can disagree from one request to the next. configs holds each VM's
-// configuration by VM ID, which is always current, and a VM without one does not exist.
 type fakeCluster struct {
-	t       *testing.T
-	mu      sync.Mutex
-	views   [][]map[string]any
-	configs map[int]map[string]any
-	served  []time.Time // when each answer of the resource view was given
-	deleted []int
-	// deleteQueries holds the query of each delete, and failDeletes how many of the first ones the
-	// task of which fails.
+	t             *testing.T
+	mu            sync.Mutex
+	views         [][]map[string]any
+	configs       map[int]map[string]any
+	served        []time.Time
+	deleted       []int
 	deleteQueries []string
 	failDeletes   int
-	created       []map[string]any // the parameters of each VM created, in turn
-	nextIDs       []int            // what /cluster/nextid answers, in turn
-	// unstarted are VM IDs whose create task Proxmox VE kills before it runs, leaving the VM
-	// locked for creation.
-	unstarted map[int]bool
-	// unreachable are VM IDs on a node that pveproxy cannot reach: the answer to their
-	// configuration is a 595, whatever the resource view says.
-	unreachable map[int]bool
-	reads       int // configuration reads served
-	// late are VM IDs that /cluster/nextid?vmid= still calls free although a VM holds them, as when
-	// another client takes the ID between the check and the create.
-	late map[int]bool
-	// nodeTime is what the node's clock reads, as /nodes/pve1/time answers.
-	nodeTime time.Time
+	created       []map[string]any
+	nextIDs       []int
+	unstarted     map[int]bool
+	unreachable   map[int]bool
+	reads         int
+	late          map[int]bool
+	nodeTime      time.Time
 }
 
 func (f *fakeCluster) configReads() int {
@@ -84,7 +71,6 @@ func (f *fakeCluster) client() *proxmox.Client {
 	f.t.Cleanup(srv.Close)
 	return proxmox.NewClient(srv.URL+"/api2/json", proxmox.WithHTTPClient(&http.Client{Transport: roundTrip(func(r *http.Request) (*http.Response, error) {
 		resp, err := http.DefaultTransport.RoundTrip(r)
-		// pve.Connect's client fails on a 595 with this error, which go-proxmox would not.
 		if err == nil && resp.StatusCode == 595 {
 			_ = resp.Body.Close()
 			return nil, &pve.APIError{Method: r.Method, Path: r.URL.Path, Status: resp.Status}
@@ -93,8 +79,6 @@ func (f *fakeCluster) client() *proxmox.Client {
 	})}))
 }
 
-// memoryClient reaches the fake without a network, for tests run in a synctest bubble, where time
-// moves only while every goroutine waits: a socket would hold that up.
 func (f *fakeCluster) memoryClient() *proxmox.Client {
 	return proxmox.NewClient("http://fake/api2/json", proxmox.WithHTTPClient(&http.Client{Transport: roundTrip(func(r *http.Request) (*http.Response, error) {
 		w := httptest.NewRecorder()
@@ -107,8 +91,6 @@ type roundTrip func(*http.Request) (*http.Response, error)
 
 func (rt roundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return rt(r) }
 
-// handle records each delete's query, and refuses the first failDeletes of them as Proxmox VE does
-// when a storage is offline.
 func (f *fakeCluster) handle(w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodDelete {
 		f.mu.Lock()
@@ -139,7 +121,6 @@ func (f *fakeCluster) serve(w http.ResponseWriter, r *http.Request) {
 	case path == "/cluster/nextid" && r.URL.Query().Get("vmid") != "":
 		id, _ := strconv.Atoi(r.URL.Query().Get("vmid"))
 		if _, taken := f.configs[id]; taken && !f.late[id] {
-			// As Proxmox VE answers: 400, with the fault under the parameter.
 			w.WriteHeader(http.StatusBadRequest)
 			_, _ = fmt.Fprintf(w, `{"data":null,"errors":{"vmid":"VM %d already exists"},"message":"Parameter verification failed."}`, id)
 			return
@@ -198,7 +179,6 @@ func (f *fakeCluster) serve(w http.ResponseWriter, r *http.Request) {
 			data = c
 		case m[2] == "/status/current":
 			status := map[string]any{"vmid": vmid, "name": c["name"], "status": "stopped"}
-			// Proxmox VE names the flag only for a template.
 			if c["template"] == 1 || c["template"] == float64(1) {
 				status["template"] = 1
 			}
@@ -224,8 +204,6 @@ func (f *fakeCluster) body(r *http.Request) map[string]any {
 	return params
 }
 
-// missing answers as Proxmox VE does for a VM without a configuration: a 500 whose status line,
-// not its body, says why.
 func (f *fakeCluster) missing(w http.ResponseWriter, vmid int) {
 	f.refuse(w, fmt.Sprintf("Configuration file 'nodes/pve1/qemu-server/%d.conf' does not exist", vmid))
 }
@@ -246,7 +224,6 @@ func (f *fakeCluster) refuse(w http.ResponseWriter, reason string) {
 	}
 }
 
-// clusterVMs serves a resource view that always shows vms, each with a configuration that agrees.
 func clusterVMs(t *testing.T, vms ...map[string]any) *proxmox.Client {
 	t.Helper()
 	return (&fakeCluster{t: t, views: [][]map[string]any{vms}, configs: configsOf(vms...)}).client()
@@ -272,7 +249,6 @@ func template(vmid int, name, tags, pool string) map[string]any {
 	return vm
 }
 
-// shownAs is vm as a lagging resource view may show it, with another name and template flag.
 func shownAs(vm map[string]any, name string, template int) map[string]any {
 	out := maps.Clone(vm)
 	out["name"] = name
@@ -388,8 +364,6 @@ func TestDiskStorage(t *testing.T) {
 	}
 }
 
-// The resource view shows a template converted a moment ago as no template at all, and under a
-// name it no longer has. Its configuration says what it is.
 func TestLookupsTakeATemplateFromItsConfiguration(t *testing.T) {
 	t.Parallel()
 	tmpl, tags := rke2(t)
@@ -417,8 +391,6 @@ func TestLookupsTakeATemplateFromItsConfiguration(t *testing.T) {
 	}
 }
 
-// After a VM ID is reused, the view shows the new VM with the removed template's name and flag
-// until the node's next status round.
 func TestLookupsSeeThroughAReusedVMID(t *testing.T) {
 	t.Parallel()
 	tmpl, tags := rke2(t)
@@ -441,7 +413,6 @@ func TestLookupsSeeThroughAReusedVMID(t *testing.T) {
 	}
 }
 
-// A VM removed between listing and reading its configuration is no template and no build.
 func TestLookupsSkipAVMRemovedSinceTheListing(t *testing.T) {
 	t.Parallel()
 	tmpl, tags := rke2(t)
@@ -466,15 +437,11 @@ func TestLookupsSkipAVMRemovedSinceTheListing(t *testing.T) {
 	}
 }
 
-// Successive answers of the view showed a new template, then not, then again. Each Create must
-// find the one template rather than build a second.
 func TestCreateFindsATemplateTheViewFlaps(t *testing.T) {
 	t.Parallel()
 	tmpl, tags := rke2(t)
 	converted := template(101, tmpl.Name, tags, testPool)
 	views := [][]map[string]any{{converted}, {shownAs(converted, tmpl.Name, 0)}, {converted}}
-	// Sources that can reach nothing, so a Create that went on to build fails rather than
-	// downloads.
 	b := &Builder{
 		Client:  (&fakeCluster{t: t, views: views, configs: configsOf(converted)}).client(),
 		Sources: &Sources{HTTP: &http.Client{}},
@@ -490,7 +457,6 @@ func TestCreateFindsATemplateTheViewFlaps(t *testing.T) {
 func TestCreateFreshTakesAnotherVMIDWhenTheOfferedOneIsTaken(t *testing.T) {
 	t.Parallel()
 	tmpl, tags := rke2(t)
-	// VM 100 is created by another build between this build's nextid and its create.
 	other := template(100, "kubehenge-k3s-build", tags, testPool)
 	f := &fakeCluster{t: t, views: [][]map[string]any{{other}}, configs: configsOf(other), nextIDs: []int{100, 101}}
 	client := f.client()
@@ -514,11 +480,9 @@ func TestCreateFreshTakesAnotherVMIDWhenTheOfferedOneIsTaken(t *testing.T) {
 	if f.configs[100]["name"] != "kubehenge-k3s-build" {
 		t.Errorf("the other build's VM 100 is now %v", f.configs[100])
 	}
-	// Clones take onboot over from the template, so the nodes start again with their host.
 	if f.created[0]["onboot"] != float64(1) {
 		t.Errorf("the template's onboot is %v, want 1", f.created[0]["onboot"])
 	}
-	// A datacenter backup job that includes every VM leaves the nodes alone.
 	if disk, ok := f.created[0]["scsi0"].(string); !ok || !strings.Contains(disk, ",backup=0,") {
 		t.Errorf("the template's disk is %v, want backup=0", f.created[0]["scsi0"])
 	}
@@ -527,8 +491,6 @@ func TestCreateFreshTakesAnotherVMIDWhenTheOfferedOneIsTaken(t *testing.T) {
 	}
 }
 
-// A create whose task Proxmox VE killed before it ran leaves its VM ID locked. The build goes on
-// under the next one and names the locked VM.
 func TestCreateFreshTakesAnotherVMIDWhenItsCreateNeverStarted(t *testing.T) {
 	t.Parallel()
 	tmpl, _ := rke2(t)
@@ -559,8 +521,6 @@ func TestCreateFreshTakesAnotherVMIDWhenItsCreateNeverStarted(t *testing.T) {
 	}
 }
 
-// A listed template whose VM ID another VM has taken since is left alone, and so is the template
-// itself once it is the one under the ID.
 func TestDeleteBuildDeletesOnlyTheTemplateListed(t *testing.T) {
 	t.Parallel()
 	_, tags := rke2(t)
@@ -662,9 +622,6 @@ func TestWaitSelectableWaitsForTheViewToSettle(t *testing.T) {
 	tmpl, tags := rke2(t)
 	converted := template(101, tmpl.Name, tags, testPool)
 	stale := shownAs(converted, tmpl.Name, 0)
-	// Long against the poll, so that only a view showing the template throughout can last it. Both
-	// run on synctest's clock: on the real one, a test machine stalling for the settle window
-	// between two answers would rightly count as a view that showed the template throughout.
 	const settle = 200 * time.Millisecond
 	newBuilder := func(f *fakeCluster) *Builder {
 		return &Builder{Client: f.memoryClient(), Pool: testPool, selectableSettle: settle, selectablePoll: time.Millisecond}
@@ -691,8 +648,6 @@ func TestWaitSelectableWaitsForTheViewToSettle(t *testing.T) {
 	t.Run("keeps flapping", func(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
-			// More answers than the polls that fit in the context's time, each third without the
-			// template.
 			views := make([][]map[string]any, 2000)
 			for i := range views {
 				views[i] = []map[string]any{converted}
@@ -720,8 +675,6 @@ func TestWaitSelectableWaitsForTheViewToSettle(t *testing.T) {
 
 	t.Run("a pool the caller may not audit", func(t *testing.T) {
 		t.Parallel()
-		// Proxmox VE's resource view leaves out the pool of a VM in a pool the caller lacks
-		// Pool.Audit on.
 		hidden := template(101, tmpl.Name, tags, "")
 		f := &fakeCluster{t: t, views: [][]map[string]any{{hidden}}, configs: configsOf(hidden)}
 		if err := newBuilder(f).waitSelectable(t.Context(), &tmpl, 101); err == nil || !strings.Contains(err.Error(), "Pool.Audit on /pool/"+testPool) {
