@@ -18,7 +18,6 @@ output "proxmox_objects" {
     pools         = [proxmox_virtual_environment_pool.management.pool_id, proxmox_virtual_environment_pool.workload.pool_id, proxmox_virtual_environment_pool.templates.pool_id]
     workload_pool = proxmox_virtual_environment_pool.workload.pool_id
     template_pool = proxmox_virtual_environment_pool.templates.pool_id
-    # Where the weekly build puts the templates' disks.
     template_storage = local.template_builder.storage
     roles = concat([
       proxmox_virtual_environment_role.audit.role_id,
@@ -55,9 +54,7 @@ output "proxmox_objects" {
     )
     groups = concat([proxmox_virtual_environment_group.clusters.group_id, proxmox_virtual_environment_group.tokens.group_id], proxmox_virtual_environment_group.clusters_audit[*].group_id)
     vm_ids = proxmox_virtual_environment_vm.node[*].vm_id
-    # The protected backup volume's VM, which a destroy refuses until its protection is lifted.
     backups_vm_id = proxmox_virtual_environment_vm.backups.vm_id
-    # The Talos image downloaded to each node, by node.
     images = { for node, d in proxmox_download_file.talos : node => d.id }
   }
 }

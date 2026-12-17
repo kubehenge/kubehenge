@@ -8,10 +8,7 @@ import (
 	"strings"
 )
 
-// Files is a request as command-line flags give it. The HMAC key, the DNS credentials and the
-// directory's CA come from files, since a process list shows every argument.
 type Files struct {
-	// Directory is letsencrypt, letsencrypt-staging or an https address.
 	Directory          string   `json:"directory"`
 	Email              string   `json:"email,omitempty"`
 	Proof              string   `json:"proof,omitempty"`
@@ -24,7 +21,6 @@ type Files struct {
 	Resolvers          []string `json:"resolvers,omitempty"`
 }
 
-// Request reads the files into the request the interface takes.
 func (f *Files) Request() (*Request, error) {
 	req := &Request{
 		Directory: f.Directory, Email: f.Email, Proof: f.Proof, Profile: f.Profile, DNSProvider: f.DNSProvider, Resolvers: f.Resolvers,
@@ -66,7 +62,6 @@ func read(file string) ([]byte, error) {
 	return raw, nil
 }
 
-// ParseCredentials reads NAME=value lines. Blank lines and lines that start with # are skipped.
 func ParseCredentials(raw []byte) (map[string]string, error) {
 	out := map[string]string{}
 	sc := bufio.NewScanner(bytes.NewReader(raw))

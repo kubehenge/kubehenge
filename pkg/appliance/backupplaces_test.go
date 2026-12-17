@@ -16,8 +16,6 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
 )
 
-// A bucket set to a day apart keeps its two snapshots a day apart, while the volume backs up every
-// 6 hours beside it.
 func TestABucketKeepsItsOwnScheduleBesideTheVolume(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
@@ -45,10 +43,8 @@ func TestABucketKeepsItsOwnScheduleBesideTheVolume(t *testing.T) {
 	}
 }
 
-// backupsOf is the removal that deletes the backup volume, or keeps it, as the tests' cases say.
 var backupsOf = map[bool]BackupsOnRemove{false: KeepBackups, true: DeleteBackups}
 
-// removed is a with its management cluster removed, the backup volume kept or deleted with it.
 func removed(t *testing.T, a *Appliance, deleteVolume bool) {
 	t.Helper()
 	if err := a.Remove(passphrase, backupsOf[deleteVolume], ticket(), func(context.Context, *Job) error { return nil }, func() {}); err != nil {
@@ -59,7 +55,6 @@ func removed(t *testing.T, a *Appliance, deleteVolume bool) {
 	}
 }
 
-// Once the management cluster is removed, no backup of it is due or taken.
 func TestRemoveStopsTheVolumeBackups(t *testing.T) {
 	t.Parallel()
 	now := time.Date(2027, 3, 1, 12, 0, 0, 0, time.UTC)
@@ -81,8 +76,6 @@ func TestRemoveStopsTheVolumeBackups(t *testing.T) {
 	}
 }
 
-// The appliance's copy goes with the backup volume. Kept, it is never restored onto a cluster set
-// up after the one it is of.
 func TestRemoveDeletesOrFencesTheAppliancesCopy(t *testing.T) {
 	t.Parallel()
 	for _, deleteVolume := range []bool{false, true} {
@@ -102,7 +95,6 @@ func TestRemoveDeletesOrFencesTheAppliancesCopy(t *testing.T) {
 			if deleteVolume != (left == 0) {
 				t.Fatalf("the copy holds %d bytes after a removal that deleted the volume: %v", left, deleteVolume)
 			}
-			// A setup a month later, whose volume holds nothing yet.
 			now = now.Add(30 * 24 * time.Hour)
 			if err = os.WriteFile(filepath.Join(a.workdir(), "terraform.tfstate"), []byte("{}"), 0o600); err != nil {
 				t.Fatal(err)
@@ -132,8 +124,6 @@ func TestRemoveDeletesOrFencesTheAppliancesCopy(t *testing.T) {
 	}
 }
 
-// The copy's cap counts all it holds, the export included, and a copy over it never replaces the
-// last that fit.
 func TestTheCopyCapCountsItsExport(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
@@ -148,7 +138,6 @@ func TestTheCopyCapCountsItsExport(t *testing.T) {
 	if err != nil || len(exports) != 1 {
 		t.Fatalf("the copy holds exports %v (%v)", exports, err)
 	}
-	// A cap the snapshot fits, but not the copy whole.
 	a.CopyCap = whole - 1
 	if int64(len(etcdDatabase())) >= a.CopyCap {
 		t.Fatal("the snapshot alone does not fit the cap")
@@ -172,7 +161,6 @@ func TestTheCopyCapCountsItsExport(t *testing.T) {
 	}
 }
 
-// A crash between the two renames of a swap leaves the copy it replaced, which the start puts back.
 func TestCleanUpPutsBackTheCopyACrashLeftAside(t *testing.T) {
 	t.Parallel()
 	now := time.Date(2027, 3, 1, 12, 0, 0, 0, time.UTC)
@@ -202,8 +190,6 @@ func TestCleanUpPutsBackTheCopyACrashLeftAside(t *testing.T) {
 	}
 }
 
-// heldTalos sends the first bytes of a snapshot, says so on sending, then holds the rest until the
-// snapshot's context ends.
 type heldTalos struct {
 	*fakeManagementTalos
 
@@ -221,7 +207,6 @@ func (h *heldTalos) Snapshot(ctx context.Context, _ []byte, _ []string) (io.Read
 	return r, nil
 }
 
-// plainFiles lists the unencrypted snapshots anywhere on the appliance's disk.
 func plainFiles(t *testing.T, a *Appliance) []string {
 	t.Helper()
 	var found []string
@@ -237,8 +222,6 @@ func plainFiles(t *testing.T, a *Appliance) []string {
 	return found
 }
 
-// An unencrypted snapshot lives only in the plain folder, only while a backup reads it: a backup
-// cut off removes it, and the start clears what a crash left.
 func TestNoPlainSnapshotOutlivesItsBackup(t *testing.T) {
 	t.Parallel()
 	now := time.Date(2027, 3, 1, 12, 0, 0, 0, time.UTC)
@@ -270,7 +253,6 @@ func TestNoPlainSnapshotOutlivesItsBackup(t *testing.T) {
 		t.Fatalf("a backup cut off left %q", left)
 	}
 
-	// A crash leaves the file. The next start removes it.
 	if err := os.WriteFile(filepath.Join(a.plainDir(), "etcd-snapshot-1.db"), etcdDatabase(), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -282,7 +264,6 @@ func TestNoPlainSnapshotOutlivesItsBackup(t *testing.T) {
 	}
 }
 
-// Switching the bucket's backups off leaves the volume's backups their own credential.
 func TestStoppingTheBucketKeepsTheVolumeBackups(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()

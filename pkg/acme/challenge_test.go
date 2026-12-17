@@ -9,8 +9,6 @@ import (
 	"time"
 )
 
-// The port 80 listener sends every request that is no challenge to the same path on https, with the
-// host and no port, and refuses a challenge nobody is waiting for.
 func TestPort80RedirectsToHTTPSAndAnswersOnlyPendingChallenges(t *testing.T) {
 	t.Parallel()
 	m := newManager(t, "")
@@ -36,7 +34,6 @@ func TestPort80RedirectsToHTTPSAndAnswersOnlyPendingChallenges(t *testing.T) {
 	}
 }
 
-// With no challenge pending the manager adds nothing to a handshake.
 func TestNoChallengeCertificateWhileNothingIsPending(t *testing.T) {
 	t.Parallel()
 	m := newManager(t, "")
@@ -46,7 +43,6 @@ func TestNoChallengeCertificateWhileNothingIsPending(t *testing.T) {
 	}
 }
 
-// negotiated is the protocol a client that offers protos and names host agrees with the listener.
 func negotiated(t *testing.T, m *Manager, host string, protos ...string) (string, error) {
 	t.Helper()
 	other, _, _ := selfSignedPair(t)
@@ -83,8 +79,6 @@ func selfSignedPair(t *testing.T) (tls.Certificate, []byte, []byte) {
 	return pair, certPEM, keyPEM
 }
 
-// acme-tls/1 is negotiated only while a tls-alpn-01 challenge is pending for the name asked for, so
-// the interface's own clients negotiate what they would without ACME.
 func TestACMEProtocolIsOfferedOnlyWhileAChallengeIsPending(t *testing.T) {
 	t.Parallel()
 	m := newManager(t, "")
