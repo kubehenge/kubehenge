@@ -5,7 +5,7 @@
 
 ### Changed
 
-- **Setup:** the proxy exceptions hint names the management nodes' network, and the docs say workload cluster networks must be listed.
+- **Setup:** the proxy exceptions hint names the management nodes' network, and the docs say cluster networks must be listed.
 - **Docs:** the release mirror, the Talos image factory, the cert-manager chart and template build sources are said to need GitHub or the proxy, and an upgrade without either uses the shell.
 
 ### Fixed

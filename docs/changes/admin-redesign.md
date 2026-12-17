@@ -1,12 +1,12 @@
 ### Changed
 
 - **Administration layout:** every tab keeps forms and facts at one width with the action beside the value. Only tables use the full width.
-- **Management settings:** Edit settings is its own page at `/administration/management/edit`, with a section list and Apply always in view. A node that does not answer is named under that node.
+- **Management settings:** Edit settings is its own page, `/administration/management/edit`, with a section list and Apply always in view. A node that does not answer is named under that node.
 - **Management health:** the first fault has a primary Fix button. A reboot blocker shows once instead of on every node.
 - **Templates:** builds are grouped by distribution and node OS, with their state, the clusters using them and one action per row.
 - **Certificates:** the new source is one select with its description beneath.
 - **Backups:** a disabled Save names the first problem. Buttons that open a form no longer end in dots.
-- **Notifications:** the page lists the events it notifies on.
+- **Notifications:** the page names the events it notifies on.
 - **Activity:** empty lists say so in one line.
 - **Administration tabs:** the Management tab shows the cluster's state, and the Appliance tab is hidden off an appliance. The side rail is compact on these pages.
 - **Backups:** one state line gives the schedule, the last snapshot and the next run. Backup targets are edited on this tab and identity providers on Management, each with its own Apply.
@@ -25,11 +25,11 @@
 - Apply again names the Proxmox VE node that is not reachable, as the edit form does, and that form shows only the cure under the node.
 - The two S3 keys on Backups are named apart, and the set-up dialog's fields carry their units in the label.
 - The demo says it once beside the admin credential downloads.
-- Disclosures such as All settings and Fingerprint and chain show a marker.
+- Collapsible sections such as All settings and Fingerprint and chain show a marker.
 - Fix buttons on Management health are named by what they fix, such as Fix pve3 or Fix etcd. A node that does not answer is shown once.
 - The Pod and Service ranges no longer hang below the edit form, and its section headings sit above their groups.
 - The edit form drops its "fixed after creation" hints and names its advanced groups. The Apply reason is short.
-- Notifications is one sentence instead of a list. The schedule form shows Save only once something changed.
+- **Notifications:** the events are named in one sentence instead of a list. The schedule form shows Save only once something changed.
 - Apply again has an info mark that says what it does. A backup target reads "name: bucket at host" and its button says Delete.
 - Fact labels sit on the baseline of their values, and the Templates hardware row has even room.
 - Changing the public address shows Save only once the address differs. A certificate source's description sits behind its info mark.
