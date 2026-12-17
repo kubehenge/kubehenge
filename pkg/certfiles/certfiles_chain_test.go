@@ -82,8 +82,6 @@ func TestKeyBelongsToNoCertificate(t *testing.T) {
 func TestChainFollowsSignatures(t *testing.T) {
 	t.Parallel()
 	p := newPKI(t, "p256")
-	// The impostor has the intermediate's name and a key of its own, so only a signature check
-	// tells it from the real issuer.
 	impostorKey := genKey(t, "p256")
 	impostor := issue(t, "Example Intermediate", x509.KeyUsageCertSign, impostorKey.Public(), nil, impostorKey)
 	files := []File{

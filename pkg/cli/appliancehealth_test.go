@@ -24,7 +24,6 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/release"
 )
 
-// fakeClock moves only when the check waits, so no test waits for real.
 type fakeClock struct {
 	mu sync.Mutex
 	at time.Time
@@ -45,16 +44,12 @@ func (c *fakeClock) after(d time.Duration) <-chan time.Time {
 	return ch
 }
 
-// healthRun is one run of "kubehenge appliance health" against a fake interface.
 type healthRun struct {
 	stdout, stderr string
 	err            error
 	address        string
 }
 
-// runHealth runs the command against a server that answers each request with status(n), the
-// n-th request from 1, on a terminal or not. The certificate the command expects is the
-// server's unless other, the DER of another certificate, is set.
 func runHealth(t *testing.T, terminal bool, status func(n int) int, other []byte, args ...string) healthRun {
 	t.Helper()
 	savedTerminal := isTerminal
@@ -92,7 +87,6 @@ func runHealth(t *testing.T, terminal bool, status func(n int) int, other []byte
 	return healthRun{stdout: stdout.String(), stderr: stderr.String(), err: err, address: address}
 }
 
-// otherCertificate is a self-signed certificate that names the host the check asks for.
 func otherCertificate(t *testing.T) []byte {
 	t.Helper()
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
@@ -110,7 +104,6 @@ func otherCertificate(t *testing.T) []byte {
 	return der
 }
 
-// answerAfter answers 502 to the first n requests and 204 after.
 func answerAfter(n int) func(int) int {
 	return func(i int) int {
 		if i <= n {

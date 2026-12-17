@@ -22,8 +22,6 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
 )
 
-// sleepingStore is the store on a node's own storage, asleep, with its token and the token that
-// reads where the management VMs run.
 func sleepingStore() []runtime.Object {
 	var none int32
 	return []runtime.Object{
@@ -40,7 +38,6 @@ func sleepingStore() []runtime.Object {
 	}
 }
 
-// onPVE1 stands in for Proxmox VE, where the one management VM runs on pve1.
 func onPVE1(_ context.Context, token string) (*VMIndex, error) {
 	if token != "zones" {
 		return nil, errors.New("not the zones token")
@@ -57,9 +54,6 @@ func replicasOf(t *testing.T, kube *fake.Clientset) int32 {
 	return *d.Spec.Replicas
 }
 
-// The controller wakes the sleeping store itself, with no appliance: it points the node's zone at
-// where its VM runs, starts the store, reaches it once its pod is ready, and puts it back to sleep
-// when done. The store says how much room the volume has.
 func TestTheControllerWakesTheVolume(t *testing.T) {
 	t.Parallel()
 	srv := httptest.NewServer((&Server{Dir: t.TempDir(), Token: "secret", DiskUse: func(string) (uint64, uint64, error) {
@@ -100,7 +94,6 @@ func TestTheControllerWakesTheVolume(t *testing.T) {
 	if err != nil || free != 5<<30 || size != 20<<30 {
 		t.Fatalf("room %d of %d: %v", free, size, err)
 	}
-	// The interface's own request outlives the controller's.
 	ui := &Volume{Kube: kube, Base: srv.URL, Annotation: InterfaceWakeAnnotation, Now: v.Now}
 	if _, err = ui.Open(ctx, holder); err != nil {
 		t.Fatal(err)
@@ -119,8 +112,6 @@ func TestTheControllerWakesTheVolume(t *testing.T) {
 	}
 }
 
-// The store's status changes between a Done's read and its scale, and the scale conflicts. Done
-// reads the store again and lets it sleep. A holder that asked in between keeps it awake.
 func TestDoneReadsTheStoreAgainOnAConflict(t *testing.T) {
 	t.Parallel()
 	for name, asks := range map[string]bool{"a status write": false, "another holder's request": true} {
@@ -169,8 +160,6 @@ func TestDoneReadsTheStoreAgainOnAConflict(t *testing.T) {
 	}
 }
 
-// A request its holder never took away runs out, and the next holder's Done puts the store back to
-// sleep. A client that cannot read where the VMs run says so, and leaves the store asleep.
 func TestALeftRequestRunsOut(t *testing.T) {
 	t.Parallel()
 	now := time.Date(2026, 11, 15, 12, 0, 0, 0, time.UTC)
@@ -196,8 +185,6 @@ func TestALeftRequestRunsOut(t *testing.T) {
 	}
 }
 
-// A holder that never lets go, as a look at the snapshots, holds the store while its request is in
-// force. Sleeper puts the store back to sleep once it ran out, with no holder's Done.
 func TestTheSleeperPutsALeftStoreToSleep(t *testing.T) {
 	t.Parallel()
 	start := time.Date(2026, 11, 15, 12, 0, 0, 0, time.UTC)
@@ -222,7 +209,6 @@ func TestTheSleeperPutsALeftStoreToSleep(t *testing.T) {
 	}
 }
 
-// unzoned is sleepingStore with its node joined without a zone label, as the machine config makes it.
 func unzoned(t *testing.T) []runtime.Object {
 	t.Helper()
 	objects := sleepingStore()
@@ -234,7 +220,6 @@ func unzoned(t *testing.T) []runtime.Object {
 	return objects
 }
 
-// sleepFor runs a Sleeper on v for a moment, ticking every millisecond.
 func sleepFor(t *testing.T, v *Volume) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
@@ -253,7 +238,6 @@ func zoneOf(t *testing.T, kube *fake.Clientset, name string) string {
 	return n.Labels[corev1.LabelTopologyZone]
 }
 
-// The CSI node plugin exits on a node without a zone label, so the Sleeper sets one with no wake.
 func TestTheSleeperLabelsANodeWithoutAZone(t *testing.T) {
 	t.Parallel()
 	kube := fake.NewClientset(unzoned(t)...)
@@ -263,7 +247,6 @@ func TestTheSleeperLabelsANodeWithoutAZone(t *testing.T) {
 	}
 }
 
-// A labelled node keeps the label a wake set, and costs no call to Proxmox VE.
 func TestTheSleeperReadsNoVMsWhileEveryNodeHasAZone(t *testing.T) {
 	t.Parallel()
 	kube := fake.NewClientset(sleepingStore()...)
@@ -282,7 +265,6 @@ func TestTheSleeperReadsNoVMsWhileEveryNodeHasAZone(t *testing.T) {
 	}
 }
 
-// awake starts the store in objects, as a holder left it, with no request in force.
 func awake(t *testing.T, objects []runtime.Object) []runtime.Object {
 	t.Helper()
 	d, ok := objects[0].(*appsv1.Deployment)
@@ -294,8 +276,6 @@ func awake(t *testing.T, objects []runtime.Object) []runtime.Object {
 	return objects
 }
 
-// Proxmox VE not answering keeps the node unlabelled and says so on each tick. The store goes to
-// sleep before the read, which gets no longer than a tick.
 func TestTheSleeperStillSleepsWhenZonesFail(t *testing.T) {
 	t.Parallel()
 	kube := fake.NewClientset(awake(t, unzoned(t))...)
@@ -319,15 +299,12 @@ func TestTheSleeperStillSleepsWhenZonesFail(t *testing.T) {
 	if got := replicasOf(t, kube); got != 0 {
 		t.Fatalf("the store kept %d replicas", got)
 	}
-	// The tick the test ends in may read and then stay quiet, since its context is done.
 	warned := strings.Count(log.String(), "no route to host")
 	if warned != reads && warned != reads-1 {
 		t.Fatalf("%d failed reads logged %d warnings:\n%s", reads, warned, log.String())
 	}
 }
 
-// A tick already due when the Sleeper is stopped does nothing. Either of the two may win the
-// Sleeper's select, so the stop is tried until a wrong pick is all but certain to show.
 func TestTheSleeperStopsWithItsContext(t *testing.T) {
 	t.Parallel()
 	for range 20 {
@@ -347,8 +324,6 @@ func TestTheSleeperStopsWithItsContext(t *testing.T) {
 	}
 }
 
-// A controller that may not read the zones Secret, or a storage chart that makes none, has no node
-// to label, and the Sleeper says nothing of it.
 func TestTheSleeperSaysNothingWhereItMayNotLabel(t *testing.T) {
 	t.Parallel()
 	for what, forbid := range map[string]bool{"forbidden": true, "not found": false} {
@@ -374,7 +349,6 @@ func TestTheSleeperSaysNothingWhereItMayNotLabel(t *testing.T) {
 	}
 }
 
-// A node the Secret names that has not joined yet is no node without a zone, and fails nothing.
 func TestTheSleeperPassesOverANodeNotJoined(t *testing.T) {
 	t.Parallel()
 	for what, objects := range map[string][]runtime.Object{"labelled": sleepingStore(), "unlabelled": unzoned(t)} {
@@ -403,7 +377,6 @@ func TestTheSleeperPassesOverANodeNotJoined(t *testing.T) {
 	}
 }
 
-// A zones Secret that names no joined node says so, and leaves the store asleep.
 func TestAWakeWithNoNamedNodeSaysSo(t *testing.T) {
 	t.Parallel()
 	for what, nodes := range map[string][]byte{"no nodes key": nil, "an empty list": {}, "a renamed node": []byte("mgmt-old-0")} {
@@ -427,7 +400,6 @@ func TestAWakeWithNoNamedNodeSaysSo(t *testing.T) {
 	}
 }
 
-// A look's request runs out LookLife after the page last asked, and a restore's lives on.
 func TestALookRunsOutLongBeforeARestore(t *testing.T) {
 	t.Parallel()
 	start := time.Date(2026, 11, 15, 12, 0, 0, 0, time.UTC)
@@ -451,8 +423,6 @@ func TestALookRunsOutLongBeforeARestore(t *testing.T) {
 	}
 }
 
-// A restore asks for the store once and uses it to its end. Another holder's Done in its last
-// minutes leaves the store awake for it.
 func TestARestoreOutlivesAnotherHoldersDone(t *testing.T) {
 	t.Parallel()
 	start := time.Date(2026, 11, 15, 12, 0, 0, 0, time.UTC)
@@ -473,8 +443,6 @@ func TestARestoreOutlivesAnotherHoldersDone(t *testing.T) {
 	}
 }
 
-// Holders that overlap each hold the store: a snapshot ending leaves it awake for a restore still
-// running, and it sleeps once the last holder is done.
 func TestTheVolumeSleepsOnceNoHolderIsLeft(t *testing.T) {
 	t.Parallel()
 	now := time.Date(2026, 11, 15, 12, 0, 0, 0, time.UTC)

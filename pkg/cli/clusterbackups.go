@@ -12,7 +12,6 @@ import (
 	"sigs.k8s.io/yaml"
 )
 
-// backupListed is one backup in the interface's answer.
 type backupListed struct {
 	Name      string `json:"name"`
 	Phase     string `json:"phase"`
@@ -22,8 +21,6 @@ type backupListed struct {
 	From      string `json:"from"`
 }
 
-// backupsCommand lists a cluster's Velero backups, as the interface's Backups view does, so that a
-// restore can name one.
 func (o *clusterOptions) backupsCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "backups",

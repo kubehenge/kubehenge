@@ -19,7 +19,6 @@ import (
 
 const certificatePath = "/api/appliance/certificate"
 
-// certificateAnswer is what the interface says of the certificate it serves.
 type certificateAnswer struct {
 	Source             string     `json:"source"`
 	Subject            string     `json:"subject"`
@@ -41,15 +40,12 @@ type certificateAnswer struct {
 	ApplianceCA        *caAnswer  `json:"applianceCA"`
 }
 
-// caAnswer is the appliance's own CA.
 type caAnswer struct {
 	Fingerprint string   `json:"fingerprint"`
 	Permits     []string `json:"permits"`
 	PEM         string   `json:"pem"`
 }
 
-// certificateCommand shows and changes the certificate the interface serves, as its Administration
-// page does.
 func (o *applianceOptions) certificateCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "certificate",
@@ -217,8 +213,6 @@ func yesFlag(cmd *cobra.Command, yes *bool) {
 	cmd.Flags().BoolVar(yes, "yes", false, "replace the certificate without asking")
 }
 
-// confirmReplace asks before the interface's certificate is replaced, as browsers see the change from
-// the next request on. --yes skips the question.
 func confirmReplace(cmd *cobra.Command, yes bool, question string) error { //nolint:revive // flag-parameter: yes is the user's answer, not a mode
 	if yes {
 		return nil
@@ -229,7 +223,6 @@ func confirmReplace(cmd *cobra.Command, yes bool, question string) error { //nol
 	return nil
 }
 
-// changeCertificate asks for a change and prints the certificate served after it.
 func (o *applianceOptions) changeCertificate(ctx context.Context, cmd *cobra.Command, s *applianceSession, method, path string, body any) error {
 	var v certificateAnswer
 	raw, err := s.call(ctx, method, path, body, &v)
@@ -242,7 +235,6 @@ func (o *applianceOptions) changeCertificate(ctx context.Context, cmd *cobra.Com
 	return printCertificate(cmd, &v)
 }
 
-// uploadBody is the files and the passphrase as the interface takes them.
 func uploadBody(paths []string, passphrase string) (formBody, error) {
 	var buf bytes.Buffer
 	w := multipart.NewWriter(&buf)

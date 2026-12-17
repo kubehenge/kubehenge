@@ -17,8 +17,6 @@ func checkValidity(cert *x509.Certificate, file string, now time.Time) error {
 	return nil
 }
 
-// leafIndex finds the certificate for the key. When a renewed certificate keeps its key, the one
-// that expires last is the leaf.
 func (m *material) leafIndex() int {
 	pub, ok := m.key.Public().(interface {
 		Equal(other crypto.PublicKey) bool
@@ -35,8 +33,6 @@ func (m *material) leafIndex() int {
 	return leaf
 }
 
-// buildChain follows signatures upwards from the leaf. A self-signed root is marked used but left
-// out of the chain, and rooted says the walk ended on one (or on a self-signed leaf).
 func (m *material) buildChain(leaf int) ([]int, map[int]bool, bool) {
 	used := map[int]bool{leaf: true}
 	chain := []int{leaf}
@@ -62,14 +58,12 @@ func (m *material) buildChain(leaf int) ([]int, map[int]bool, bool) {
 	return chain, used, true
 }
 
-// selfSigned checks the signature rather than the names, as chain building does.
 func selfSigned(cert *x509.Certificate) bool {
 	return cert.CheckSignature(cert.SignatureAlgorithm, cert.RawTBSCertificate, cert.Signature) == nil
 }
 
-// trusted reports whether a certificate in roots signed cert. A nil pool means no roots, where
-// Verify would fall back to the system's.
 func trusted(cert *x509.Certificate, roots *x509.CertPool, now time.Time) bool {
+	// A nil pool would make Verify fall back to the system roots.
 	if roots == nil {
 		return false
 	}

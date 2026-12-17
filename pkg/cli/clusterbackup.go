@@ -9,7 +9,6 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// backupCommand is the interface's Back up now.
 func (o *clusterOptions) backupCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "backup NAME",
@@ -32,7 +31,7 @@ backup schedule backs up, which Velero makes in the background. Backups must be 
 			var made struct {
 				Name string `json:"name"`
 			}
-			_ = json.Unmarshal(body, &made) // a description that does not read only costs the name
+			_ = json.Unmarshal(body, &made)
 			if made.Name == "" {
 				_, _ = fmt.Fprintf(cmd.OutOrStdout(), "backup of %s started\n", args[0])
 				return nil
@@ -45,7 +44,6 @@ backup schedule backs up, which Velero makes in the background. Backups must be 
 	return cmd
 }
 
-// restoreCommand is the interface's Restore on the Backups view.
 func (o *clusterOptions) restoreCommand() *cobra.Command {
 	var backup string
 	var namespaces, skipNamespaces, kinds, skipKinds []string

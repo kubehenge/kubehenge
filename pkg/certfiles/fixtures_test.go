@@ -17,10 +17,8 @@ import (
 	"time"
 )
 
-// testNow sits inside every fixture's validity.
 var testNow = time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC)
 
-// pki is a root, an intermediate below it and a leaf below that.
 type pki struct {
 	root, inter, leaf *x509.Certificate
 	leafKey           crypto.Signer
@@ -52,8 +50,6 @@ func genKey(t *testing.T, kind string) crypto.Signer {
 	return key
 }
 
-// issue signs a certificate for pub, self-signed when parent is nil. A usage of KeyUsageCertSign
-// makes a CA.
 func issue(t *testing.T, cn string, usage x509.KeyUsage, pub crypto.PublicKey, parent *x509.Certificate, signer crypto.Signer) *x509.Certificate {
 	t.Helper()
 	tmpl := &x509.Certificate{
@@ -80,7 +76,6 @@ func issue(t *testing.T, cn string, usage x509.KeyUsage, pub crypto.PublicKey, p
 	return cert
 }
 
-// newPKI makes a chain whose leaf key is of the given kind.
 func newPKI(t *testing.T, leafKind string) *pki {
 	t.Helper()
 	rootKey := genKey(t, "p256")
@@ -101,7 +96,6 @@ func rsaKeyOf(t *testing.T, p *pki) *rsa.PrivateKey {
 	return key
 }
 
-// sec1DER is the leaf's ECDSA key in SEC1 form.
 func sec1DER(t *testing.T, p *pki) []byte {
 	t.Helper()
 	key, ok := p.leafKey.(*ecdsa.PrivateKey)
@@ -141,7 +135,6 @@ func join(parts ...[]byte) []byte {
 	return out
 }
 
-// mustRead reads files and checks what every successful read promises: the pair loads in crypto/tls.
 func mustRead(t *testing.T, files []File, passphrase string, roots *x509.CertPool) *Bundle {
 	t.Helper()
 	bundle, err := Read(files, passphrase, roots, testNow)
@@ -154,7 +147,6 @@ func mustRead(t *testing.T, files []File, passphrase string, roots *x509.CertPoo
 	return bundle
 }
 
-// wantChain checks the leaf and the intermediate come out, in that order, with no root.
 func wantChain(t *testing.T, bundle *Bundle, p *pki) {
 	t.Helper()
 	if len(bundle.Chain) != 2 || !bundle.Leaf.Equal(p.leaf) || !bundle.Chain[0].Equal(p.leaf) || !bundle.Chain[1].Equal(p.inter) {

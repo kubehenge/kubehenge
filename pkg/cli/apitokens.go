@@ -10,7 +10,6 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// apiTokensAnswer is the interface's list of the signed-in user's own Proxmox VE API tokens.
 type apiTokensAnswer struct {
 	User     string        `json:"user"`
 	ReadOnly string        `json:"readOnly"`
@@ -26,7 +25,6 @@ type apiTokenRow struct {
 
 const tokenCommandName = "token"
 
-// defaultTokenDays is how long a token lasts unless told otherwise, as in the interface.
 const defaultTokenDays = 365
 
 func newTokenCommand() *cobra.Command {

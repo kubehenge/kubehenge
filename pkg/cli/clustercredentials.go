@@ -122,8 +122,6 @@ func (o *clusterOptions) credentialDeleteCommand() *cobra.Command {
 	return cmd
 }
 
-// credentialValues reads the values of the --from-file flags. A flag without a KEY is the value of
-// the only key a known purpose holds.
 func credentialValues(stdin io.Reader, purpose string, specs []string) (map[string]string, error) {
 	if len(specs) == 0 {
 		return nil, errors.New("give each value with --from-file [KEY=]FILE")

@@ -32,7 +32,6 @@ func TestPassphraseErrors(t *testing.T) {
 			t.Parallel()
 			files := []File{f, chain}
 			if name == "pfx-empty" {
-				// A passphrase that the file does not need must not get in the way.
 				wantChain(t, mustRead(t, files, secret, nil), p)
 				return
 			}
@@ -47,8 +46,6 @@ func TestPassphraseErrors(t *testing.T) {
 	}
 }
 
-// A legacy key block that decrypts to something that is no key reads as a wrong passphrase, since
-// that is how a wrong passphrase mostly shows.
 func TestLegacyKeyThatDecryptsToGarbage(t *testing.T) {
 	t.Parallel()
 	//nolint:staticcheck // the OpenSSL header form has no replacement in the standard library
@@ -113,8 +110,6 @@ func TestGarbageInput(t *testing.T) {
 	}
 }
 
-// TestTruncatedInputsDoNotPanic cuts every format short. It only runs the reader, since a cut file
-// may still be readable.
 func TestTruncatedInputsDoNotPanic(t *testing.T) {
 	t.Parallel()
 	p := newPKI(t, "p256")

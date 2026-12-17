@@ -18,19 +18,14 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/release"
 )
 
-// healthReporter shows the stages of the health check on standard error. On a terminal the stage
-// that waits is one line redrawn with the time left, and it gives way to the line that ends it.
-// Elsewhere each stage is one plain line.
 type healthReporter struct {
-	w    io.Writer
-	live bool
-	// started is the waiting stage whose plain start line was printed last.
+	w       io.Writer
+	live    bool
 	started appliance.HealthStage
 	printed bool
 	drawn   bool
 }
 
-// clearLine returns to the start of the line and erases it.
 const clearLine = "\r\x1b[K"
 
 func (r *healthReporter) report(e appliance.HealthEvent) {
@@ -49,7 +44,6 @@ func (r *healthReporter) report(e appliance.HealthEvent) {
 	}
 }
 
-// wait shows a stage that takes time. Plainly it prints its start once, and live it redraws.
 func (r *healthReporter) wait(stage appliance.HealthStage, start, tick string) {
 	if r.live {
 		r.print(clearLine + tick)
@@ -67,7 +61,6 @@ func (r *healthReporter) line(text string) {
 	r.print(text + "\n")
 }
 
-// finish erases a line that is still counting down.
 func (r *healthReporter) finish() {
 	if r.drawn {
 		r.print(clearLine)
@@ -77,10 +70,8 @@ func (r *healthReporter) finish() {
 
 func (r *healthReporter) print(s string) { _, _ = io.WriteString(r.w, s) }
 
-// secondsPerMinute is where span switches to minutes.
 const secondsPerMinute = 60
 
-// span writes a duration in whole seconds, rounded up, with minutes from a minute on.
 func span(d time.Duration) string {
 	secs := int(math.Ceil(d.Seconds()))
 	switch {
@@ -92,7 +83,6 @@ func span(d time.Duration) string {
 	return fmt.Sprintf("%d min %d s", secs/secondsPerMinute, secs%secondsPerMinute)
 }
 
-// healthVerdict is what --output prints.
 type healthVerdict struct {
 	Healthy              bool    `json:"healthy"`
 	Address              string  `json:"address"`
@@ -103,7 +93,6 @@ type healthVerdict struct {
 	Next                 string  `json:"next,omitempty"`
 }
 
-// healthError is the check's error with the one thing to do about it.
 type healthError struct {
 	err  error
 	next string
@@ -114,7 +103,6 @@ func (f *healthError) Error() string {
 }
 func (f *healthError) Unwrap() error { return f.err }
 
-// nextStep is what to do about a failed check.
 func nextStep(err error) string {
 	if _, ok := errors.AsType[*appliance.CertificateError](err); ok {
 		return "Check that --cert and --stored-cert name the certificate the interface should serve"
@@ -122,8 +110,6 @@ func nextStep(err error) string {
 	return "Read the interface's log with journalctl -u kubehenge.service"
 }
 
-// runHealth runs the check and tells the user how it went: the stages on standard error, the
-// verdict on standard output.
 func (o *applianceOptions) runHealth(cmd *cobra.Command) error {
 	check := o.check
 	if _, err := os.Stat(check.CertFile); errors.Is(err, fs.ErrNotExist) {

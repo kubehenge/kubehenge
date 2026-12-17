@@ -24,7 +24,6 @@ func TestPrintSettingsWarnsOfAProxyWithCredentials(t *testing.T) {
 	}
 }
 
-// field reads a string out of a decoded request body, empty when it is not one.
 func field(m map[string]any, name string) string {
 	s, ok := m[name].(string)
 	if !ok {
@@ -33,7 +32,6 @@ func field(m map[string]any, name string) string {
 	return s
 }
 
-// savedBody is the settings object of the last save the fake interface got.
 func savedBody(f *fakeInterface) map[string]any {
 	settings, ok := f.bodies["POST /api/setup"]["settings"].(map[string]any)
 	if !ok {
@@ -77,9 +75,6 @@ func TestApplianceSettingsRefuseWhatTheInterfaceRefuses(t *testing.T) {
 	}
 }
 
-// TestApplianceSettingsSetNamesTheFaultsOfTheSiteCAChain sends the Site CA to the interface, whose
-// save runs the chain check, and prints what it names. A bundle derived from an earlier Site CA is
-// not sent along.
 func TestApplianceSettingsSetNamesTheFaultsOfTheSiteCAChain(t *testing.T) {
 	t.Parallel()
 	f := newFakeInterface(t)
@@ -93,8 +88,6 @@ func TestApplianceSettingsSetNamesTheFaultsOfTheSiteCAChain(t *testing.T) {
 	}
 }
 
-// TestApplianceSettingsSetAddsTheRootsTheHostsPresentOnlyWhenAsked names the flag that adds the roots
-// a refused save names, and with it adds them to the site CA and applies again.
 func TestApplianceSettingsSetAddsTheRootsTheHostsPresentOnlyWhenAsked(t *testing.T) {
 	t.Parallel()
 	f := newFakeInterface(t)
@@ -131,7 +124,6 @@ func TestApplianceSettingsSetAndClearTheVMIDRange(t *testing.T) {
 	if _, err := f.run(f.args("admin@pve", "settings", "set", "--vm-id-range", "2000-1000")...); err == nil || !strings.Contains(err.Error(), "starts above its end") {
 		t.Errorf("an inverted range: %v", err)
 	}
-	// The fake's saved settings hold no range, so something else must change for a save to be sent.
 	if _, err := f.run(f.args("admin@pve", "settings", "set", "--vm-id-range", "", "--proxmox-ha")...); err != nil {
 		t.Fatal(err)
 	}
@@ -140,7 +132,6 @@ func TestApplianceSettingsSetAndClearTheVMIDRange(t *testing.T) {
 	}
 }
 
-// A set that leaves the saved settings as they are still applies them, as Setup does, so that a rerun after a failed apply works.
 func TestApplianceSettingsSetWithNothingChangedStillApplies(t *testing.T) {
 	t.Parallel()
 	f := newFakeInterface(t)
@@ -200,7 +191,6 @@ func TestApplianceSettingsGetAndApplyRoundTrip(t *testing.T) {
 	if err != nil || !strings.Contains(asJSON, `"passwordSet":true`) {
 		t.Fatalf("get json: %v\n%s", err, asJSON)
 	}
-	// An unchanged file, in either format, differs by nothing in a dry run, which sends nothing.
 	for _, text := range []string{out, asJSON} {
 		got, applyErr := f.run("appliance", "settings", "apply", "-f", writeTemp(t, text), "--dry-run")
 		if applyErr != nil || !strings.Contains(got, "No changes") {
@@ -210,7 +200,6 @@ func TestApplianceSettingsGetAndApplyRoundTrip(t *testing.T) {
 	if sent := f.bodies["POST /api/setup"]; sent != nil {
 		t.Fatalf("an unchanged file sent %v", sent)
 	}
-	// Without it the file is applied again, so that a rerun after a failed apply works.
 	if got, applyErr := f.run("appliance", "settings", "apply", "-f", writeTemp(t, out)); applyErr != nil || !strings.Contains(got, "Applying the settings") || f.bodies["POST /api/setup"] == nil {
 		t.Fatalf("apply unchanged: %v\n%s", applyErr, got)
 	}
