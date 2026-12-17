@@ -132,6 +132,9 @@ const shownLines = 500
 // ErrBusy is a job already running.
 var ErrBusy = errors.New("the management cluster is being applied or removed. Try again once that has finished")
 
+// ErrSettingsChanged is a save made from settings that someone has saved over since.
+var ErrSettingsChanged = errors.New("the management settings changed meanwhile. Reload and try again")
+
 // ErrUpgrading is the appliance's software being replaced or checked, which restarts the interface
 // and would cut a run off.
 var ErrUpgrading = errors.New("the appliance upgrade is finishing its checks. Try again in a minute or two")

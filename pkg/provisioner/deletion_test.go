@@ -39,20 +39,27 @@ type flakyCloud struct {
 	failures int
 }
 
-func (f *flakyCloud) Remove(ctx context.Context, names Names, held Credentials, storage string) error {
+func (f *flakyCloud) Remove(ctx context.Context, names Names, held Credentials, storages []string, force bool) ([]string, error) {
 	if f.failures > 0 {
 		f.failures--
-		return errors.New("node pve2 is offline")
+		return nil, errors.New("node pve2 is offline")
 	}
-	return f.fakeCloud.Remove(ctx, names, held, storage)
+	return f.fakeCloud.Remove(ctx, names, held, storages, force)
 }
 
 // failingCloud cannot remove a cluster's Proxmox VE objects, as when a node holding its volumes is
 // down.
 type failingCloud struct{ fakeCloud }
 
-func (*failingCloud) Remove(context.Context, Names, Credentials, string) error {
-	return errors.New("node pve2 is offline")
+func (*failingCloud) Remove(context.Context, Names, Credentials, []string, bool) ([]string, error) {
+	return nil, errors.New("node pve2 is offline")
+}
+
+// offlineNodeCloud cannot remove the volumes the owner VM 100 has on the offline node pve2.
+type offlineNodeCloud struct{ fakeCloud }
+
+func (*offlineNodeCloud) Remove(context.Context, Names, Credentials, []string, bool) ([]string, error) {
+	return nil, &volumesHeldError{vmid: 100, node: "pve2", msg: "node pve2 is offline"}
 }
 
 type deletionFixture struct {
@@ -281,6 +288,25 @@ func TestDeletionSaysKubehengesOwnWait(t *testing.T) {
 	stalled := meta.FindStatusCondition(c.Status.Conditions, DeletionStalledCondition)
 	if stalled == nil || !strings.Contains(stalled.Message, "Abandoning leaves behind: the volume owner VM with the cluster's volumes") {
 		t.Errorf("stalled condition %+v; want it to say what abandoning leaves behind", stalled)
+	}
+}
+
+// A deletion held only by the removal of the etcd snapshots on the backup volume says so once it
+// has stalled, with the error that keeps failing.
+func TestDeletionNamesTheSnapshotRemoval(t *testing.T) {
+	t.Parallel()
+	f := newDeletionFixture(t, &fakeCloud{}, func(c *clusterv1.Cluster) {
+		c.Annotations = map[string]string{runtimev1.OkToDeleteAnnotation: ""}
+		c.Finalizers = []string{EtcdSnapshotsFinalizer}
+		c.Status.Conditions = []metav1.Condition{{
+			Type: EtcdSnapshotCondition, Status: metav1.ConditionFalse, Reason: EtcdSnapshotsNotDeletedReason, Message: "deleting x: permission denied",
+		}}
+	})
+	f.now = deletedAt.Add(DefaultStallAfter)
+	f.reconcile()
+	stalled := meta.FindStatusCondition(f.cluster().Status.Conditions, DeletionStalledCondition)
+	if stalled == nil || !strings.Contains(stalled.Message, "etcd snapshots on the backup volume: deleting x: permission denied") {
+		t.Errorf("stalled condition %+v", stalled)
 	}
 }
 
@@ -515,6 +541,27 @@ func TestAbandonedDeletionWithoutVMsRecordsAFailedRemoval(t *testing.T) {
 	}
 	if got := strings.Join(f.drained(), "\n"); !strings.Contains(got, "Left behind: Pool kubehenge/team-a.web and user") {
 		t.Errorf("events:\n%s", got)
+	}
+}
+
+// An abandoned removal that fails on a node's volumes names the owner VM and the node, and the
+// attempts before the grace is up warn once with the error.
+func TestAbandonedDeletionNamesTheVolumesOnAnOfflineNode(t *testing.T) {
+	t.Parallel()
+	f := newDeletionFixture(t, &offlineNodeCloud{}, abandoning)
+	f.drop(proxmoxMachineGVK, "web-md-0-a")
+	for range 5 {
+		f.reconcile()
+	}
+	f.now = f.now.Add(AbandonGrace)
+	if !f.reconcileUntilGone(5) {
+		t.Fatal("the cluster is still there after the grace")
+	}
+	got := strings.Join(f.drained(), "\n")
+	for _, want := range []string{"RemovingProxmoxFailed", "node pve2 is offline", "left behind by the abandoned deletion: Volumes of VM 100 on pve2"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("events lack %q:\n%s", want, got)
+		}
 	}
 }
 

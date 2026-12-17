@@ -1,9 +1,11 @@
 package cli
 
 import (
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -17,6 +19,8 @@ type parityAPI struct {
 	mu    sync.Mutex
 	sent  []string
 	reads int
+	// never keeps the boot log's ask unanswered.
+	never bool
 }
 
 func (p *parityAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -39,7 +43,7 @@ func (p *parityAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "GET /api/clusters/clusters/web/machines/m1/boot-log":
 		p.mu.Lock()
 		p.reads++
-		asked := p.reads < 2
+		asked := p.never || p.reads < 2
 		p.mu.Unlock()
 		if asked && strings.Contains(strings.Join(p.log(), "\n"), "POST") {
 			_, _ = io.WriteString(w, `{"asked":true}`)
@@ -156,6 +160,46 @@ func TestClusterBackupScheduleKeepsTheRest(t *testing.T) {
 	}
 }
 
+// A command changes a variable it read, so a change made to the cluster after the read is refused.
+func TestClusterAddonSwitchIsRefusedWhenTheClusterChangedAfterTheRead(t *testing.T) {
+	t.Parallel()
+	for _, changedMeanwhile := range []bool{false, true} {
+		var mu sync.Mutex
+		generation, sent := 7, ""
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			mu.Lock()
+			defer mu.Unlock()
+			switch r.Method + " " + r.URL.Path {
+			case "GET /api/clusters/clusters/web":
+				_, _ = fmt.Fprintf(w, `{"generation":%d,"variables":{"headlamp":{"enabled":false}}}`, generation)
+				if changedMeanwhile {
+					generation++
+				}
+			case "PATCH /api/clusters/clusters/web":
+				sent = r.Header.Get("X-Kubehenge-Generation")
+				if sent != strconv.Itoa(generation) {
+					w.WriteHeader(http.StatusPreconditionFailed)
+					_, _ = io.WriteString(w, `{"error":"the cluster changed meanwhile. Reload and try again"}`)
+					return
+				}
+				_, _ = io.WriteString(w, `{}`)
+			case "GET /api/clusters":
+				_, _ = io.WriteString(w, `[{"namespace":"clusters","name":"web"}]`)
+			default:
+				_, _ = io.WriteString(w, `{}`)
+			}
+		}))
+		t.Cleanup(srv.Close)
+		_, err := runCluster(t, srv.URL, parityToken, "addon", "enable", "web", "headlamp")
+		switch {
+		case changedMeanwhile && (err == nil || !strings.Contains(err.Error(), "the cluster changed meanwhile")):
+			t.Errorf("a change after the read: err = %v, want the cluster changed meanwhile", err)
+		case !changedMeanwhile && (err != nil || sent != "7"):
+			t.Errorf("an unchanged cluster: err = %v, generation sent %q, want 7", err, sent)
+		}
+	}
+}
+
 func TestClusterPoolSetSizesMachinesFromTheirCurrentSize(t *testing.T) {
 	t.Parallel()
 	_, api, err := parityRun(t, "pool", "set", "web", "gpu", "--cores", "8", "--memory-gib", "16")
@@ -188,8 +232,7 @@ func TestClusterPoolSetSizesMachinesFromTheirCurrentSize(t *testing.T) {
 	}
 }
 
-func TestClusterMachineBootLog(t *testing.T) {
-	t.Parallel()
+func TestClusterMachineBootLog(t *testing.T) { //nolint:paralleltest // shortens bootLogPoll, which other tests read
 	out, api, err := parityRun(t, "machine", "boot-log", "web", "m1")
 	if err != nil {
 		t.Fatal(err)
@@ -211,5 +254,17 @@ func TestClusterMachineBootLog(t *testing.T) {
 	}
 	if got := api.changes(); len(got) != 1 || !strings.HasPrefix(got[0], "POST /api/clusters/clusters/web/machines/m1/boot-log") {
 		t.Errorf("refresh sent %v", got)
+	}
+}
+
+// A refresh the controller never answers fails, since the log it would print is an old one.
+func TestClusterBootLogRefreshFailsWhenTheControllerDoesNotAnswer(t *testing.T) {
+	t.Parallel()
+	api := &parityAPI{never: true}
+	srv := httptest.NewServer(api)
+	t.Cleanup(srv.Close)
+	out, err := runCluster(t, srv.URL, parityToken, "machine", "boot-log", "web", "m1", "--refresh", "--timeout", "1ms")
+	if err == nil || !strings.Contains(err.Error(), "did not read the boot log within 1ms") || strings.Contains(out, "Boot log of") {
+		t.Errorf("refresh = %q, %v", out, err)
 	}
 }

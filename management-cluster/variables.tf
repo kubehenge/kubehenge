@@ -3,6 +3,29 @@ variable "proxmox_endpoint" {
   type        = string
 }
 
+variable "proxmox_fallback_endpoints" {
+  description = "Further URLs of the Proxmox VE API, one for each other node of the Proxmox VE cluster, as https://host[:port], which Kubehenge's components move to when the one in use gives no connection. Kubehenge's appliance sets it. Empty on a Proxmox VE of one node, where nothing changes."
+  type        = list(string)
+  default     = []
+  nullable    = false
+
+  validation {
+    condition     = alltrue([for u in var.proxmox_fallback_endpoints : can(regex("^https://[^/?#@[:space:]]+$", u))])
+    error_message = "Every proxmox_fallback_endpoints entry must be https://host[:port]."
+  }
+
+  validation {
+    condition     = !contains(var.proxmox_fallback_endpoints, var.proxmox_endpoint)
+    error_message = "proxmox_fallback_endpoints must not list proxmox_endpoint."
+  }
+}
+
+variable "proxmox_apply_endpoint" {
+  description = "URL of the Proxmox VE API this configuration's own Proxmox VE provider uses, where proxmox_endpoint does not answer now. Kubehenge's appliance sets it before each run to an endpoint that answers. Null uses proxmox_endpoint."
+  type        = string
+  default     = null
+}
+
 variable "proxmox_api_token" {
   description = "API token this configuration signs in with, as user@realm!name=secret. It creates users, roles, pools and VMs, so it needs administrator rights. Null signs in with a user's session instead, from PROXMOX_VE_AUTH_TICKET and PROXMOX_VE_CSRF_PREVENTION_TOKEN, as Kubehenge's appliance does; a session lasts two hours, so an apply has to finish within that."
   type        = string
@@ -408,6 +431,12 @@ variable "workload_pool" {
     condition     = can(regex("^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)?$", var.workload_pool))
     error_message = "The workload pool is a Proxmox VE pool name, nested at most one level (parent/child)."
   }
+
+  validation {
+    # The clusters' Proxmox VE user IDs, <pool>.<16 characters>@pve, are limited to 64.
+    condition     = length(var.workload_pool) <= 43
+    error_message = "The workload pool is at most 43 characters, so that the clusters' Proxmox VE user IDs fit in 64."
+  }
 }
 
 variable "template_pool" {
@@ -462,13 +491,14 @@ variable "cluster_oidc" {
     groups_prefix         = optional(string, "oidc:")
     scopes                = optional(list(string), ["email", "profile"])
     certificate_authority = optional(string)
+    public_issuer         = optional(bool, false)
   }))
   default  = []
   nullable = false
 
   validation {
-    condition     = length(var.cluster_oidc) <= 8 && alltrue([for p in var.cluster_oidc : startswith(p.issuer_url, "https://") && p.client_id != ""])
-    error_message = "At most eight providers, each with an https:// issuer_url and a client_id."
+    condition     = length(var.cluster_oidc) <= 8 && alltrue([for p in var.cluster_oidc : can(regex("^https://[^/?#@]+(/[^?#]*)?$", p.issuer_url)) && length(p.issuer_url) <= 2048 && p.client_id != "" && can(regex("^[^\\],\\s]*$", p.username_claim)) && can(regex("^[^\\],\\s]*$", p.groups_claim))])
+    error_message = "At most eight providers, each with an https:// issuer_url without query, fragment or user, a client_id, and claim names without ], comma or white space."
   }
 }
 
@@ -488,9 +518,9 @@ variable "backup_targets" {
 
   validation {
     condition = length(var.backup_targets) <= 16 && length(distinct([for t in var.backup_targets : t.name])) == length(var.backup_targets) && alltrue([
-      for t in var.backup_targets : can(regex("^[a-z0-9]([-a-z0-9]*[a-z0-9])?$", t.name)) && t.bucket != "" && (t.endpoint == null || startswith(coalesce(t.endpoint, "-"), "https://"))
+      for t in var.backup_targets : can(regex("^[a-z0-9]([-a-z0-9]*[a-z0-9])?$", t.name)) && t.bucket != "" && (t.endpoint == null || (can(regex("^https://[^/?#@]+(/[^?#]*)?$", coalesce(t.endpoint, "-"))) && length(coalesce(t.endpoint, "-")) <= 2048)) && (t.prefix == null || can(regex("^[A-Za-z0-9!_*'()-][A-Za-z0-9!_.*'()-]*(/[A-Za-z0-9!_*'()-][A-Za-z0-9!_.*'()-]*)*$", coalesce(t.prefix, "-"))))
     ])
-    error_message = "At most 16 targets, each with its own name of lower-case letters, digits and dashes, a bucket, and an https:// endpoint or none."
+    error_message = "At most 16 targets, each with its own name of lower-case letters, digits and dashes, a bucket, an https:// endpoint without query, fragment or user, or none, and a prefix of folders that do not start with a dot."
   }
 }
 

@@ -717,7 +717,7 @@ case ${distribution} in
 esac
 
 step "the cluster's own Proxmox VE pool, user and volume owner"
-creds=$(kubectl -n "${ns}" get secret "${name}-proxmox-token" -o json | jq -c '.data | map_values(@base64d)')
+creds=$(kubectl -n "${ns}" get secret "${name}.proxmox-token" -o json | jq -c '.data | map_values(@base64d)')
 owner=$(printf '%s' "${creds}" | jq -r .volumeOwner)
 user=$(printf '%s' "${creds}" | jq -r '.tokenID | split("!")[0]')
 pool=$(pve_get pools | jq -r --arg n "${ns}.${name}" '.data[] | select(.poolid | endswith("/" + $n)) | .poolid')
@@ -1099,12 +1099,12 @@ echo "none of the cluster's ${known} secrets the test knows is in the bundle"
 
 step "Kubehenge's controller: its health check, and its metrics for those allowed them alone"
 controller_pod=$(kubectl -n kubehenge-system get pods -l app.kubernetes.io/name=kubehenge-controller -o jsonpath='{.items[0].metadata.name}')
-metrics_port=$((20000 + $(od -An -N2 -tu2 /dev/urandom | tr -d ' ') % 10000))
-health_port=$((metrics_port + 1))
 # Its NetworkPolicy keeps every other pod, the API server's proxy among them, from the health port;
 # a port-forward reaches it from the pod's own network, as the kubelet's probes do.
-kubectl -n kubehenge-system port-forward "pod/${controller_pod}" "${health_port}:8081" > "${work}/health-forward.log" 2>&1 &
+kubectl -n kubehenge-system port-forward "pod/${controller_pod}" 0:8081 > "${work}/health-forward.log" 2>&1 &
 health_pid=$!
+await_forward "${work}/health-forward.log" "${health_pid}"
+health_port=${forward_port}
 healthy() {
     answer=$(curl -sS --max-time 10 "http://127.0.0.1:${health_port}/healthz" 2> /dev/null) || return 1
     [ "${answer}" = ok ]
@@ -1113,8 +1113,10 @@ until_true 60 "the controller's /healthz answering ok" healthy
 kill "${health_pid}"
 health_pid=
 kubectl -n kubehenge-system get secret kubehenge-extension-tls -o jsonpath='{.data.ca\.crt}' | base64 -d > "${work}/metrics-ca.crt"
-kubectl -n kubehenge-system port-forward service/kubehenge-controller-metrics "${metrics_port}:8443" > "${work}/metrics-forward.log" 2>&1 &
+kubectl -n kubehenge-system port-forward service/kubehenge-controller-metrics 0:8443 > "${work}/metrics-forward.log" 2>&1 &
 metrics_pid=$!
+await_forward "${work}/metrics-forward.log" "${metrics_pid}"
+metrics_port=${forward_port}
 metrics_host='kubehenge-controller-metrics.kubehenge-system.svc'
 # metrics_status [curl options...]: the HTTP status the metrics endpoint answers with, verified
 # against the controller's CA under the Service's name; its body in ${work}/metrics.
@@ -1457,13 +1459,28 @@ gateway_api_chart_holds() {
     for gateway_api_object in ${gateway_api_objects}; do
         printf '%s\n' "${gateway_api_shipping}" | awk -v r="kube-system/${gateway_api_chart}" -v k="${gateway_api_object%%/*}" -v n="${gateway_api_object#*/}" \
             '$1 == r && $2 == k && $3 == n { found = 1 } END { exit !found }' || {
-            # The release's revisions and their status tell a job that never ran from a chart without the object.
-            # shellcheck disable=SC2310 # polled with set -e off, so a failed read only leaves the note empty.
-            gateway_api_revisions=$(wl -n kube-system get secret -l "owner=helm,name=${gateway_api_chart}" -o json 2> /dev/null |
-                jq -r '[.items[].metadata.labels] | sort_by(.version | tonumber) | map("v\(.version) \(.status)") | join(", ")' 2> /dev/null) || gateway_api_revisions=
-            gateway_api_say "the latest revision of ${gateway_api_chart} is not deployed, or does not ship ${gateway_api_object} (revisions: ${gateway_api_revisions:-none read})"
-            return 1
-        }
+                # The release's revisions and their status tell a job that never ran from a chart without the object.
+                # shellcheck disable=SC2310 # polled with set -e off, so a failed read only leaves the note empty.
+                gateway_api_revisions=$(wl -n kube-system get secret -l "owner=helm,name=${gateway_api_chart}" -o json 2> /dev/null |
+                    jq -r '[.items[].metadata.labels] | sort_by(.version | tonumber) | map("v\(.version) \(.status)") | join(", ")' 2> /dev/null) || gateway_api_revisions=
+                gateway_api_say "the latest revision of ${gateway_api_chart} is not deployed, or does not ship ${gateway_api_object} (revisions: ${gateway_api_revisions:-none read})"
+                return 1
+            }
+    done
+}
+# gateway_api_chart_job: the chart's install Job and the logs of its pods, which tell why a release
+# that is not deployed failed or why its Job never ran.
+gateway_api_chart_job() {
+    printf '\n%s:\n' "helm-install-${gateway_api_chart}"
+    # shellcheck disable=SC2310 # best effort: what can be read is printed, a failed read too.
+    wl -n kube-system get job "helm-install-${gateway_api_chart}" -o yaml 2>&1 || true
+    for job_pod in $(wl -n kube-system get pods -l "job-name=helm-install-${gateway_api_chart}" -o name 2> /dev/null); do
+        printf '\n%s:\n' "${job_pod}"
+        # shellcheck disable=SC2310 # best effort, as above.
+        wl -n kube-system logs "${job_pod}" 2>&1 || true
+        printf '\n%s, previous:\n' "${job_pod}"
+        # shellcheck disable=SC2310 # a pod that never restarted has no previous log.
+        wl -n kube-system logs "${job_pod}" --previous 2>&1 || true
     done
 }
 gateway_programmed() {
@@ -2011,14 +2028,16 @@ EOF
     copy_vmid=$(kubectl -n "${ns}" get proxmoxmachines -o jsonpath='{.items[0].spec.virtualMachineID}')
     # shellcheck disable=SC2310 # a failed read fails the test with the reason.
     proxy_pod=$(csi_controller_pod) || fail "no CSI plugin controller with the proxy"
-    wl -n kube-system port-forward "pod/${proxy_pod}" 18006:8006 > /dev/null 2>&1 &
+    wl -n kube-system port-forward "pod/${proxy_pod}" 0:8006 > "${work}/proxy-forward.log" 2>&1 &
     forward=$!
-    proxy_answers() { curl -s -o /dev/null "http://127.0.0.1:18006/api2/json/version"; }
+    await_forward "${work}/proxy-forward.log" "${forward}"
+    proxy_port=${forward_port}
+    proxy_answers() { curl -s -o /dev/null "http://127.0.0.1:${proxy_port}/api2/json/version"; }
     until_true 60 "the proxy reached through a port-forward" proxy_answers
     # A node VM's disk is in the cluster's pool, but not one the plugin's volumes are copied from.
     refusal=$(curl -s -w '\n%{http_code}' -H "${token_auth}" -X POST \
         --data-urlencode "target=vm-${owner}-e2e-foreign" \
-        "http://127.0.0.1:18006/api2/json/nodes/${copy_node}/storage/${KUBEHENGE_E2E_STORAGE}/content/vm-${copy_vmid}-disk-0") || true
+        "http://127.0.0.1:${proxy_port}/api2/json/nodes/${copy_node}/storage/${KUBEHENGE_E2E_STORAGE}/content/vm-${copy_vmid}-disk-0") || true
     kill "${forward}" 2> /dev/null || true
     refusal_status=$(printf '%s\n' "${refusal}" | tail -n 1)
     if [ "${refusal_status}" != 403 ] || ! printf '%s\n' "${refusal}" | grep -q "is not one of the cluster's own"; then
@@ -2238,7 +2257,7 @@ if [ "${restores_etcd}" = true ]; then
     }
     until_true 2400 "etcd restored" etcd_restored
     until_true 1200 "cluster ${name} available after the restore" available_or_failed
-    wl wait --for=condition=Ready nodes --all --timeout=10m
+    until_true 600 "nodes Ready after the restore" wl wait --for=condition=Ready nodes --all --timeout=10s
     until_true 300 "the ConfigMap made before the snapshot back" wl -n default get configmap e2e-before-snapshot
     # shellcheck disable=SC2310 # absent's answer is what is checked.
     absent wl -n default get configmap e2e-after-snapshot || fail "a ConfigMap made after the snapshot outlived the restore"
@@ -2283,6 +2302,8 @@ if [ "${restores_etcd}" = true ]; then
 
     step "etcd snapshots: one taken onto the management cluster's backup volume"
     set_variable etcdSnapshots "{\"enabled\":true,\"keep\":2,\"schedule\":\"${etcd_schedule}\"}"
+    # On RKE2 the change replaces the only control plane, so the workload API is gone for a while.
+    until_true 1500 "nothing rolling out, every machine up to date and Ready for ${roll_stable}s" cluster_rolled
     volume_marker=$(head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n')
     wl -n default create configmap e2e-before-volume-snapshot --from-literal=marker="${volume_marker}"
     now=$(date -u +%Y-%m-%dT%H:%M:%SZ)
@@ -2328,7 +2349,7 @@ if [ "${restores_etcd}" = true ]; then
         until_true 900 "every control plane a member of the etcd restored from the volume" etcd_rejoined
     fi
     until_true 1200 "cluster ${name} available after the restore from the volume" available_or_failed
-    wl wait --for=condition=Ready nodes --all --timeout=10m
+    until_true 600 "nodes Ready after the restore" wl wait --for=condition=Ready nodes --all --timeout=10s
     until_true 300 "the ConfigMap made before the volume snapshot back" wl -n default get configmap e2e-before-volume-snapshot
     # shellcheck disable=SC2310 # absent's answer is what is checked.
     absent wl -n default get configmap e2e-after-volume-snapshot ||
@@ -2874,9 +2895,10 @@ EOF
         wl -n monitoring rollout status "${grafana_deployment}" --timeout=10m
         grafana_user=$(wl -n monitoring get secret kube-prometheus-stack-grafana -o jsonpath='{.data.admin-user}' | base64 -d)
         grafana_password=$(wl -n monitoring get secret kube-prometheus-stack-grafana -o jsonpath='{.data.admin-password}' | base64 -d)
-        grafana_port=$((20000 + $(od -An -N2 -tu2 /dev/urandom | tr -d ' ') % 10000))
-        KUBECONFIG="${work}/workload" kubectl -n monitoring port-forward "${grafana_deployment}" "${grafana_port}:3000" > "${work}/grafana-forward.log" 2>&1 &
+        KUBECONFIG="${work}/workload" kubectl -n monitoring port-forward "${grafana_deployment}" 0:3000 > "${work}/grafana-forward.log" 2>&1 &
         grafana_pid=$!
+        await_forward "${work}/grafana-forward.log" "${grafana_pid}"
+        grafana_port=${forward_port}
         # grafana <path> [curl options...]: Grafana's API, as its admin.
         grafana() {
             grafana_path=$1
@@ -3235,7 +3257,7 @@ sys.exit(1 if "x-amz-server-side-encryption-customer-key" in params or os.enviro
     if on certManager; then
         step "certificates switched on, from the cluster's own CA"
         set_variable certificates '{"enabled":true,"issuer":"ca","domain":"e2e.test"}'
-        ingress_ca=${name}-ingress-ca
+        ingress_ca=${name}.ingress-ca
         until_true 300 "the cluster's CA beside it" sh -c "kubectl -n ${ns} get secret ${ingress_ca} >/dev/null 2>&1"
         ca_domain=$(kubectl -n "${ns}" get secret "${ingress_ca}" -o jsonpath='{.metadata.annotations.kubehenge\.dev/ingress-ca-domain}')
         [ "${ca_domain}" = e2e.test ] || fail "the cluster's CA records the domain '${ca_domain}', not e2e.test"
@@ -4173,8 +4195,10 @@ if [ "${replaces_machines}" = true ]; then
     fi
     wl delete namespace e2e-lb --wait --timeout=5m
 
+    # A worker being removed still holds its VM's memory, so the count includes Machines being deleted:
+    # the next step's second control plane must not boot beside it.
     workers_ready() {
-        until_true 1800 "$1 worker nodes ready" sh -c "[ \"\$(KUBECONFIG=${work}/workload kubectl get nodes -l '!node-role.kubernetes.io/control-plane' -o json | jq '[.items[] | select(any(.status.conditions[]; .type == \"Ready\" and .status == \"True\"))] | length')\" = $1 ] && [ \"\$(kubectl -n ${ns} get machines -l cluster.x-k8s.io/deployment-name -o json | jq '[.items[] | select(.metadata.deletionTimestamp == null)] | length')\" = $1 ]"
+        until_true 1800 "$1 worker nodes ready" sh -c "[ \"\$(KUBECONFIG=${work}/workload kubectl get nodes -l '!node-role.kubernetes.io/control-plane' -o json | jq '[.items[] | select(any(.status.conditions[]; .type == \"Ready\" and .status == \"True\"))] | length')\" = $1 ] && [ \"\$(kubectl -n ${ns} get machines -l cluster.x-k8s.io/deployment-name -o json | jq '.items | length')\" = $1 ]"
     }
     workers() {
         webhook_retried kubectl -n "${ns}" patch "cluster/${name}" --type=json \
@@ -4397,7 +4421,11 @@ if [ "${replaces_machines}" = true ]; then
     # The distribution's own Gateway API chart takes over what its Traefik CRD chart shipped before
     # and brings its own policy, without Kubehenge applying anything beside it.
     if [ -n "${gateway_api_chart}" ]; then
-        until_true 300 "${gateway_api_chart} holds the Gateway API after the upgrade" gateway_api_chart_holds
+        # shellcheck disable=SC2310 # until_true exits its subshell on a timeout, so the Job is dumped first.
+        (until_true 300 "${gateway_api_chart} holds the Gateway API after the upgrade" gateway_api_chart_holds) || {
+            gateway_api_chart_job >&2
+            exit 1
+        }
     fi
     until_true 300 "the Gateway API's objects after the upgrade, each held once" gateway_api_held
     until_true 300 "Traefik's Gateway is programmed after the upgrade" gateway_programmed
@@ -4533,8 +4561,12 @@ EOF
     # The class's 300 s before an unreachable node counts as dead only adds waiting here, so Unknown, which
     # a stopped VM shows, gets 60 s. Ready=False stays at the class's 300 s, since a replacement worker
     # reports it for longer than 60 s while its CNI starts. The integration tier pins the classes' own
-    # checks. The override has to repeat the class's remediation, or it would drop it.
-    webhook_retried kubectl -n "${ns}" patch "cluster/${name}" --type=json -p '[{"op": "add", "path": "/spec/topology/workers/machineDeployments/0/healthCheck", "value": {
+    # checks. The override has to repeat the class's remediation, or it would drop it. A stopped VM is
+    # held from replacement for hostOutageGraceMinutes, so the step sets it to its least, 5. The whole
+    # variables list is replaced, since a cluster that already sets it refuses a second entry.
+    grace_vars=$(kubectl -n "${ns}" get "cluster/${name}" -o json |
+        jq -c '[.spec.topology.variables // [] | .[] | select(.name != "hostOutageGraceMinutes")] + [{name: "hostOutageGraceMinutes", value: 5}]')
+    webhook_retried kubectl -n "${ns}" patch "cluster/${name}" --type=json -p '[{"op": "add", "path": "/spec/topology/variables", "value": '"${grace_vars}"'}, {"op": "add", "path": "/spec/topology/workers/machineDeployments/0/healthCheck", "value": {
   "checks": {"nodeStartupTimeoutSeconds": 1200, "unhealthyNodeConditions": [
     {"type": "Ready", "status": "Unknown", "timeoutSeconds": 60}, {"type": "Ready", "status": "False", "timeoutSeconds": 300}]},
   "remediation": {"maxInFlight": 1}}}]'
@@ -4548,8 +4580,66 @@ EOF
     node=$(kubectl -n "${ns}" get proxmoxmachine "${infra}" -o jsonpath='{.status.proxmoxNode}')
     printf 'stopping VM %s (%s) on %s\n' "${vmid}" "${machine}" "${node}"
     pve -X POST "${KUBEHENGE_PROXMOX_URL}/api2/json/nodes/${node}/qemu/${vmid}/status/stop" > /dev/null
-    until_true 1800 "machine ${machine} replaced" absent kubectl -n "${ns}" get machine "${machine}"
+    vm_stopped_held() {
+        kubectl -n "${ns}" get "cluster/${name}" -o json |
+            jq -e '.status.conditions // [] | any(.type == "RemediationHeld" and .status == "True" and .reason == "VMStopped")' > /dev/null
+    }
+    until_true 300 "the Cluster holds the stopped VM's replacement" vm_stopped_held
+    until_true 1200 "machine ${machine} replaced once the hold ends" absent kubectl -n "${ns}" get machine "${machine}"
     workers 1
+
+    step "a worker the management cluster forgot keeps its address"
+    # The state a restore leaves: the VM runs, and no object of the management cluster names it.
+    worker=$(kubectl -n "${ns}" get machines -l "cluster.x-k8s.io/cluster-name=${name},!cluster.x-k8s.io/control-plane" -o json | jq -r '[.items[] | select(.metadata.deletionTimestamp == null)][0].metadata.name // empty')
+    [ -n "${worker}" ] || fail "no worker machine to forget"
+    infra=$(kubectl -n "${ns}" get machine "${worker}" -o jsonpath='{.spec.infrastructureRef.name}')
+    vmid=$(kubectl -n "${ns}" get proxmoxmachine "${infra}" -o jsonpath='{.spec.virtualMachineID}')
+    node=$(kubectl -n "${ns}" get proxmoxmachine "${infra}" -o jsonpath='{.status.proxmoxNode}')
+    kept_claim=$(kubectl -n "${ns}" get ipaddressclaims.ipam.cluster.x-k8s.io -l "cluster.x-k8s.io/cluster-name=${name}" -o json |
+        jq -r --arg i "${infra}" '[.items[] | select(.metadata.name | startswith($i) | not)][0].metadata.name // empty')
+    [ -n "${kept_claim}" ] || fail "no other claim of ${name} to ask an address for"
+    address_json=$(kubectl -n "${ns}" get ipaddresses.ipam.cluster.x-k8s.io -o json |
+        jq -c --arg i "${infra}" '[.items[] | select(.spec.claimRef.name | startswith($i))][0] // empty')
+    [ -n "${address_json}" ] || fail "no address of ${infra}"
+    forgotten=$(printf '%s' "${address_json}" | jq -r '.spec.address')
+    printf 'forgetting %s (VM %s on %s, %s)\n' "${worker}" "${vmid}" "${node}" "${forgotten}"
+    webhook_retried kubectl -n "${ns}" patch "cluster/${name}" --type merge -p '{"spec":{"paused":true}}'
+    for object in "ipaddresses.ipam.cluster.x-k8s.io/$(printf '%s' "${address_json}" | jq -r '.metadata.name')" \
+        "ipaddressclaims.ipam.cluster.x-k8s.io/$(printf '%s' "${address_json}" | jq -r '.spec.claimRef.name')" \
+        "proxmoxmachine/${infra}" "machine/${worker}"; do
+        kubectl -n "${ns}" patch "${object}" --type merge -p '{"metadata":{"finalizers":null}}' > /dev/null
+        kubectl -n "${ns}" delete "${object}" --wait=false --ignore-not-found > /dev/null
+    done
+    webhook_retried kubectl -n "${ns}" patch "cluster/${name}" --type merge -p '{"spec":{"paused":false}}'
+    forged=$(printf '%s' "${address_json}" | jq -c --arg c "${kept_claim}" '{apiVersion, kind, metadata: {name: "e2e-forgotten", namespace: .metadata.namespace},
+        spec: (.spec | .claimRef.name = $c)}')
+    set +e
+    refusal=$(printf '%s' "${forged}" | kubectl create -f - 2>&1)
+    refused=$?
+    set -e
+    [ "${refused}" -ne 0 ] || fail "an address a VM the management cluster forgot has was handed out"
+    case "${refusal}" in
+        *"VM ${vmid}"*) ;;
+        *) fail "the refusal does not name VM ${vmid}: ${refusal}" ;;
+    esac
+    held() { kubectl -n "${ns}" get ipaddresses.ipam.cluster.x-k8s.io -l "kubehenge.dev/held-for-vm=${vmid}" -o json | jq -e --arg a "${forgotten}" 'any(.items[]; .spec.address == $a)' > /dev/null; }
+    until_true 60 "the address held for VM ${vmid}" held
+    # The forgotten VM's node still counts as a ready worker, so the replacement's address is waited for.
+    replacement_address() {
+        new_worker=$(kubectl -n "${ns}" get machines -l "cluster.x-k8s.io/cluster-name=${name},!cluster.x-k8s.io/control-plane" -o json | jq -r '[.items[] | select(.metadata.deletionTimestamp == null)][0].metadata.name // empty')
+        [ -n "${new_worker}" ] || return 1
+        new_infra=$(kubectl -n "${ns}" get machine "${new_worker}" -o jsonpath='{.spec.infrastructureRef.name}')
+        new_address=$(kubectl -n "${ns}" get ipaddresses.ipam.cluster.x-k8s.io -o json |
+            jq -r --arg i "${new_infra}" '[.items[] | select(.spec.claimRef.name | startswith($i))][0].spec.address // empty')
+        [ -n "${new_address}" ]
+    }
+    until_true 600 "the replacement worker has an address" replacement_address
+    [ "${new_address}" != "${forgotten}" ] || fail "the replacement worker has the forgotten VM's address, ${forgotten}"
+    pve -X POST "${KUBEHENGE_PROXMOX_URL}/api2/json/nodes/${node}/qemu/${vmid}/status/stop" > /dev/null
+    until_true 120 "VM ${vmid} stopped" sh -c "curl -sS --fail ${curl_ca} -H 'Authorization: PVEAPIToken=${KUBEHENGE_PROXMOX_TOKEN}' '${KUBEHENGE_PROXMOX_URL}/api2/json/nodes/${node}/qemu/${vmid}/status/current' | jq -e '.data.status == \"stopped\"' > /dev/null"
+    pve -X DELETE "${KUBEHENGE_PROXMOX_URL}/api2/json/nodes/${node}/qemu/${vmid}?purge=1&destroy-unreferenced-disks=1" > /dev/null
+    wl delete node "${worker}" --ignore-not-found > /dev/null
+    until_true 120 "the hold on ${forgotten} gone" sh -c "! kubectl -n ${ns} get ipaddresses.ipam.cluster.x-k8s.io -l kubehenge.dev/held-for-vm=${vmid} -o name | grep -q ."
 fi
 
 step "the logs and events of both clusters hold nothing a healthy run does not"
@@ -4647,7 +4737,9 @@ if [ -n "${KUBEHENGE_E2E_NAMESPACE:-}" ]; then
     # which carry no label of the cluster. A failed request is not an empty list.
     secrets_gone() {
         secrets=$(kubectl -n "${ns}" get secrets -o json) || return 1
-        printf '%s' "${secrets}" | jq -e --arg n "${name}" '[.items[] | select(.metadata.name | startswith($n + "-"))] | length == 0' > /dev/null
+        # until_true's timeout names what stayed, with its owners' kinds.
+        seen=$(printf '%s' "${secrets}" | jq -r --arg n "${name}" '[.items[] | select(.metadata.name | startswith($n + "-")) | .metadata.name + " (owners: " + ([.metadata.ownerReferences[]?.kind] | join(",")) + ")"] | join(", ")')
+        [ -z "${seen}" ]
     }
     until_true 300 "the cluster's Secrets in ${ns} removed" secrets_gone
 fi

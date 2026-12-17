@@ -14,6 +14,10 @@ dir=${1:?usage: $0 <directory> [tool...]}
 shift
 only=" $* "
 mkdir -p "${dir}"
+dir=$(cd "${dir}" && pwd)
+# Go, uv and the other tools installed here come before the system's own for what is built below.
+PATH=${dir}:${PATH}
+export PATH
 here=$(dirname "$0")
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
@@ -81,36 +85,75 @@ tree() {
     done
 }
 
-# Each tag sits on the line above its SHA-256, so Renovate moves the two together. Go, Node, Helm
-# and kubectl publish their downloads outside GitHub, so Renovate moves only their version, and
-# their SHA-256 is taken from the checksum list beside the download.
+# gobuild <name> <package>: a program built from the module in scripts/<name>, whose go.sum and
+# Go's checksum database verify every source file, so Renovate moves it with that module.
+gobuild() {
+    # shellcheck disable=SC2310 # wanted only matches a word, nothing in it can fail.
+    wanted "$1" || return 0
+    (cd "${here}/$1" && CGO_ENABLED=0 GOFLAGS='' go build -trimpath -ldflags '-s -w' -o "${dir}/$1" "$2") || {
+        echo "tools: could not build $1" >&2
+        exit 1
+    }
+}
+
+# image <name> <reference> <path in the image>: a program copied out of a container image that
+# docker pulls by the digest in <reference>, which it checks.
+image() {
+    # shellcheck disable=SC2310
+    wanted "$1" || return 0
+    container=$(docker create --platform linux/amd64 "$2") || {
+        echo "tools: could not pull $2" >&2
+        exit 1
+    }
+    docker cp "${container}:$3" "${dir}/$1" || {
+        echo "tools: could not copy $3 out of $2" >&2
+        exit 1
+    }
+    docker rm "${container}" > /dev/null
+}
+
+# lock <name> <program>: a Python program installed from the lock file in scripts/<name>, with
+# every file's hash checked, into <directory>/lib/<name>. It uses the system's Python, which
+# stays where the cached directory is restored.
+lock() {
+    # shellcheck disable=SC2310
+    wanted "$2" || return 0
+    UV_PROJECT_ENVIRONMENT=${dir}/lib/$1 uv sync --locked --no-dev --no-install-project \
+        --python-preference only-system --project "${here}/$1" || {
+            echo "tools: could not install $1" >&2
+            exit 1
+        }
+    ln -sfn "lib/$1/bin/$2" "${dir}/$2"
+}
+
+# Each tag sits on the line above its SHA-256, so Renovate moves the two together. Go and Node
+# publish their checksums beside the download, which Renovate reads from their own lists (the
+# custom datasources in renovate.json). Helm and mitmproxy come from a module and a lock file of
+# their own, and kubectl from its image by digest.
 
 # Go finds its own tree through the link, and the workflows hold it to this release
 # (GOTOOLCHAIN=local) rather than download the one go.mod names.
-# renovate: datasource=golang-version depName=go
-GO=1.27.4
-GO_SHA256=7226736c2339719cda28fbf3a54d71aa63bcefe376e98cef00034268dab24840
+# renovate: datasource=custom.go-linux-amd64 depName=go
+GO=1.27.5
+GO_SHA256=174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91
 tree go "https://go.dev/dl/go${GO}.linux-amd64.tar.gz" "${GO_SHA256}" bin go gofmt
 
-# renovate: datasource=node-version depName=node
-NODE=26.13.1
-NODE_SHA256=518674de2b621728a5e4486f5fb3b7d2900bb3cc4aa97969edaa463db99f9778
+# renovate: datasource=custom.node-linux-x64 depName=node
+NODE=26.15.0
+NODE_SHA256=a531f5c08156828506cb0db029ef0ed4c4411482a2961763bcb1408ff2dbc0c0
 tree node "https://nodejs.org/dist/v${NODE}/node-v${NODE}-linux-x64.tar.gz" "${NODE_SHA256}" bin node npm npx
 
 # renovate: datasource=github-release-attachments depName=astral-sh/uv
-UV=0.13.10
-UV_SHA256=bf65ac1a0af10f92c522d91ac096c7c0a39657647b155577e7836c2cbbb4526c
+UV=0.13.14
+UV_SHA256=7102a7a85acbd33cd847451ead0b1e955ce28029e17ddb6bcc2bbc35f8fa2595
 tree uv "https://github.com/astral-sh/uv/releases/download/${UV}/uv-x86_64-unknown-linux-gnu.tar.gz" "${UV_SHA256}" . uv
 
 # renovate: datasource=github-release-attachments depName=opentofu/opentofu
-TOFU=v1.13.10
-TOFU_SHA256=f606b6117ee03177374806d56d580bde7b512aff69f86d2b9f3148dced4ca375
+TOFU=v1.13.11
+TOFU_SHA256=a1a6709a90d0e83a8ad8108df9a1aeec7e9d33127670e5a4ccbe244125a79e44
 release tofu opentofu/opentofu "${TOFU}" "tofu_${TOFU#v}_linux_amd64.tar.gz" "${TOFU_SHA256}" tofu
 
-# renovate: datasource=github-releases depName=helm/helm
-HELM=v4.3.2
-HELM_SHA256=d1c0278d46beab79582d7e50f5b3dc206944ba8e577cde618513fd07daa53983
-tool helm "https://get.helm.sh/helm-${HELM}-linux-amd64.tar.gz" "${HELM_SHA256}" linux-amd64/helm
+gobuild helm helm.sh/helm/v4/cmd/helm
 
 # renovate: datasource=github-release-attachments depName=terraform-linters/tflint
 TFLINT=v0.66.0
@@ -119,21 +162,20 @@ release tflint terraform-linters/tflint "${TFLINT}" tflint_linux_amd64.zip "${TF
     tflint.zip
 
 # renovate: datasource=github-release-attachments depName=golangci/golangci-lint
-GOLANGCI_LINT=v2.15.0
-GOLANGCI_LINT_SHA256=9b7fe6a6bf6334b98decf8d86b11415ea7889afdabdd1959fdce23af2a9ebcea
+GOLANGCI_LINT=v2.16.0
+GOLANGCI_LINT_SHA256=9bb2f6f4a1d527a30f4dbf185efcb6435e86578f3bef62eb0a476467ca15e758
 release golangci-lint golangci/golangci-lint "${GOLANGCI_LINT}" \
     "golangci-lint-${GOLANGCI_LINT#v}-linux-amd64.tar.gz" "${GOLANGCI_LINT_SHA256}" \
     "golangci-lint-${GOLANGCI_LINT#v}-linux-amd64/golangci-lint"
 
-# renovate: datasource=github-releases depName=kubernetes/kubernetes
-KUBECTL=v1.37.3
-KUBECTL_SHA256=9a1b55af2795b25dd288dbef62387db9b5530087ab918d28c6ad067f2e3cb07c
-tool kubectl "https://dl.k8s.io/release/${KUBECTL}/bin/linux/amd64/kubectl" "${KUBECTL_SHA256}"
+# renovate: datasource=docker depName=registry.k8s.io/kubectl
+KUBECTL=v1.37.4@sha256:ffa73f706fa1bd37dee6b5300670334b0275a8754ac263f7623b1ff51e219c21
+image kubectl "registry.k8s.io/kubectl:${KUBECTL}" /bin/kubectl
 
 # The end-to-end tests reach Talos nodes through their API with it.
 # renovate: datasource=github-release-attachments depName=siderolabs/talos
-TALOSCTL=v1.14.7
-TALOSCTL_SHA256=823deb86e20d79f08d000b266e63e4bffc772ee80364ce405bad5659bcacfb18
+TALOSCTL=v1.14.8
+TALOSCTL_SHA256=cb13f4841d9c41763bf5e95a8a069bfac5d5e914bb99d4d0f3d53ce3b63a7ece
 release talosctl siderolabs/talos "${TALOSCTL}" talosctl-linux-amd64 "${TALOSCTL_SHA256}"
 
 # renovate: datasource=github-release-attachments depName=rhysd/actionlint
@@ -144,19 +186,19 @@ release actionlint rhysd/actionlint "${ACTIONLINT}" \
 
 # The distribution's ShellCheck is older, and every release adds optional checks.
 # renovate: datasource=github-release-attachments depName=koalaman/shellcheck
-SHELLCHECK=v0.11.0
-SHELLCHECK_SHA256=b7af85e41cc99489dcc21d66c6d5f3685138f06d34651e6d34b42ec6d54fe6f6
+SHELLCHECK=v0.12.0
+SHELLCHECK_SHA256=11b3672390576d2dc9d7172d52d51a90f917100b07e0f840a1a96bcc6bc9294e
 release shellcheck koalaman/shellcheck "${SHELLCHECK}" \
     "shellcheck-${SHELLCHECK}.linux.x86_64.tar.gz" "${SHELLCHECK_SHA256}" "shellcheck-${SHELLCHECK}/shellcheck"
 
 # renovate: datasource=github-release-attachments depName=mvdan/sh
-SHFMT=v3.14.1
-SHFMT_SHA256=76e77641faa025814b77f153b29796b8e6fa2fca03e0c76a691608b86c7ea7bf
+SHFMT=v3.15.0
+SHFMT_SHA256=f2492d84c0608cccadabf7b1f94f0b669352f17c5d19ecac5f1418b6835f5e41
 release shfmt mvdan/sh "${SHFMT}" "shfmt_${SHFMT}_linux_amd64" "${SHFMT_SHA256}"
 
 # renovate: datasource=github-release-attachments depName=hadolint/hadolint
-HADOLINT=v2.15.1
-HADOLINT_SHA256=c7187db94eeeeca956519a6af171adc31453941a1e777961f6e680f697c8c507
+HADOLINT=v2.16.1
+HADOLINT_SHA256=a61d39d96e6567f80066a978f37374116392ebae7024f1e09130eb1c96402244
 release hadolint hadolint/hadolint "${HADOLINT}" hadolint-linux-x86_64 "${HADOLINT_SHA256}"
 
 # renovate: datasource=github-release-attachments depName=crate-ci/typos
@@ -167,8 +209,8 @@ release typos crate-ci/typos "${TYPOS}" "typos-${TYPOS}-x86_64-unknown-linux-mus
 # `alloy validate` proves that the Alloy configurations the controller generates parse, and that
 # their components and arguments exist. It is the release the charts run: TestAlloyToolIsTheChartsRelease holds the two together.
 # renovate: datasource=github-release-attachments depName=grafana/alloy
-ALLOY=v1.22.0
-ALLOY_SHA256=62d177feb18c9b6ffd636c8273aa82a6afc75a507d096ff951749df23c3176f9
+ALLOY=v1.22.1
+ALLOY_SHA256=e4217fa90d5030aa2a1d4ea2b4300b0a4b54f9a11f5e81f2c83e6f1c80376e57
 release alloy grafana/alloy "${ALLOY}" alloy-linux-amd64.zip "${ALLOY_SHA256}" alloy-linux-amd64.zip
 
 # The nightly link check runs it (make links).
@@ -190,10 +232,5 @@ SYFT=v1.57.2
 SYFT_SHA256=ad92bd3ec1b94a3df01d4d0aec199afa9c42b72e86da436ff5f837914d32706b
 release syft anchore/syft "${SYFT}" "syft_${SYFT#v}_linux_amd64.tar.gz" "${SYFT_SHA256}" syft
 
-# The end-to-end lanes behind TLS inspection and a proxy run it (test/e2e/ci/egress.sh). The GitHub
-# release has no assets and no checksum list, so Renovate moves the version and the SHA-256 is taken
-# from the download.
-# renovate: datasource=github-releases depName=mitmproxy/mitmproxy
-MITMPROXY=v12.3.1
-MITMPROXY_SHA256=f7b4237f5702f6cd21357fe6e4680a7e905f8f9b816b872230d018ea696c34d5
-tool mitmdump "https://downloads.mitmproxy.org/${MITMPROXY#v}/mitmproxy-${MITMPROXY#v}-linux-x86_64.tar.gz" "${MITMPROXY_SHA256}" mitmdump
+# The end-to-end lanes behind TLS inspection and a proxy run it (test/e2e/ci/egress.sh).
+lock mitmproxy mitmdump

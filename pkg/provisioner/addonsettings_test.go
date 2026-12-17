@@ -2,6 +2,7 @@ package provisioner
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -16,6 +17,7 @@ import (
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 	"sigs.k8s.io/yaml"
 )
 
@@ -208,6 +210,116 @@ func TestMonitoringAndKyvernoRefuseTheirDefinitionsToo(t *testing.T) {
 	w.apply()
 	if len(w.addons.conflicts) != 2 {
 		t.Fatalf("conflicts %v", w.addons.conflicts)
+	}
+}
+
+// Switching monitoring off labels the definitions its chart's job applied without a Helm annotation,
+// so that switching it on again installs over them.
+func TestMonitoringComesBackOverItsOwnDefinitions(t *testing.T) {
+	t.Parallel()
+	crdName := "prometheuses.monitoring.coreos.com"
+	w := newRollout(t, outsideWindow)
+	w.addons.Monitoring.Enabled = true
+	workload := w.inside(crd(crdName, nil), crd("servicemonitors.monitoring.coreos.com", nil))
+	proxy := newProxyObject()
+	proxy.SetName(monitoringProxy(w.cluster))
+	proxy.SetNamespace(w.cluster.Namespace)
+	if err := w.kube.Create(context.Background(), proxy); err != nil {
+		t.Fatal(err)
+	}
+	if waiting, err := w.r.keepMonitoringCRDs(context.Background(), w.cluster); waiting || err != nil {
+		t.Fatalf("waiting %v, %v", waiting, err)
+	}
+	for _, name := range []string{crdName, "servicemonitors.monitoring.coreos.com"} {
+		got := crd(name, nil)
+		if err := workload.Get(context.Background(), client.ObjectKey{Name: name}, got); err != nil || got.Labels[addonLabel] != monitoringAddon {
+			t.Fatalf("%s labels %v, %v", name, got.Labels, err)
+		}
+	}
+	if err := w.kube.Delete(context.Background(), proxy); err != nil {
+		t.Fatal(err)
+	}
+	w.apply()
+	setCertManagerReady(t, w.kube, w.cluster)
+	w.apply()
+	if len(w.addons.conflicts) != 0 || w.version(monitoringAddon) != testCharts.Monitoring.Version {
+		t.Errorf("conflicts %v, monitoring at %q", w.addons.conflicts, w.version(monitoringAddon))
+	}
+}
+
+func TestMonitoringLabelsOnlyItsOwnDefinitions(t *testing.T) {
+	t.Parallel()
+	w := newRollout(t, outsideWindow)
+	foreign := "prometheuses.monitoring.coreos.com"
+	outside := "podmonitors.monitoring.coreos.com"
+	workload := w.inside(crd(foreign, map[string]string{helmReleaseNameAnnotation: "other"}), crd(outside, nil))
+	proxy := newProxyObject()
+	proxy.SetName(monitoringProxy(w.cluster))
+	proxy.SetNamespace(w.cluster.Namespace)
+	if err := w.kube.Create(context.Background(), proxy); err != nil {
+		t.Fatal(err)
+	}
+	if waiting, err := w.r.keepMonitoringCRDs(context.Background(), w.cluster); waiting || err != nil {
+		t.Fatalf("waiting %v, %v", waiting, err)
+	}
+	for _, name := range []string{foreign, outside} {
+		got := crd(name, nil)
+		if err := workload.Get(context.Background(), client.ObjectKey{Name: name}, got); err != nil || got.Labels[addonLabel] != "" {
+			t.Errorf("%s labels %v, %v", name, got.Labels, err)
+		}
+	}
+}
+
+func TestMonitoringRemovalWaitsForTheClusterToLabelItsDefinitions(t *testing.T) {
+	t.Parallel()
+	w := newRollout(t, outsideWindow)
+	proxy := newProxyObject()
+	proxy.SetName(monitoringProxy(w.cluster))
+	proxy.SetNamespace(w.cluster.Namespace)
+	if err := w.kube.Create(context.Background(), proxy); err != nil {
+		t.Fatal(err)
+	}
+	w.r.Remotes = &Remotes{}
+	if waiting, err := w.r.keepMonitoringCRDs(context.Background(), w.cluster); !waiting || err != nil {
+		t.Errorf("waiting %v, %v", waiting, err)
+	}
+}
+
+func TestMonitoringRemovalWaitsForAClusterThatDoesNotAnswer(t *testing.T) {
+	t.Parallel()
+	w := newRollout(t, outsideWindow)
+	proxy := newProxyObject()
+	proxy.SetName(monitoringProxy(w.cluster))
+	proxy.SetNamespace(w.cluster.Namespace)
+	if err := w.kube.Create(context.Background(), proxy); err != nil {
+		t.Fatal(err)
+	}
+	down := interceptor.NewClient(fake.NewClientBuilder().WithScheme(newRemoteScheme()).Build(), interceptor.Funcs{
+		List: func(context.Context, client.WithWatch, client.ObjectList, ...client.ListOption) error {
+			return errors.New("context deadline exceeded")
+		},
+	})
+	w.r.Remotes = &Remotes{byCluster: map[string]remote{remoteKey(w.cluster): {client: down, until: time.Now().Add(time.Hour)}}}
+	if waiting, err := w.r.keepMonitoringCRDs(context.Background(), w.cluster); !waiting || err != nil {
+		t.Errorf("waiting %v, %v", waiting, err)
+	}
+}
+
+func TestGitOpsRemovalWaitsForTheClusterInsteadOfDroppingTheEngine(t *testing.T) {
+	t.Parallel()
+	w := newRollout(t, outsideWindow)
+	proxy := newProxyObject()
+	proxy.SetName(gitOpsProxy(w.cluster, argoCD))
+	proxy.SetNamespace(w.cluster.Namespace)
+	if err := w.kube.Create(context.Background(), proxy); err != nil {
+		t.Fatal(err)
+	}
+	w.r.Remotes = &Remotes{}
+	if waiting, err := w.r.removeGitOps(context.Background(), w.cluster, argoCD); !waiting || err != nil {
+		t.Fatalf("waiting %v, %v", waiting, err)
+	}
+	if err := w.kube.Get(context.Background(), client.ObjectKeyFromObject(proxy), newProxyObject()); err != nil {
+		t.Errorf("the proxy went: %v", err)
 	}
 }
 

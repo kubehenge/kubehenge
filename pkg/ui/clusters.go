@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"net"
 	"net/http"
 	"net/url"
 	"reflect"
@@ -163,7 +164,7 @@ func nodeOSChoices(c *clusterv1.ClusterClass, dist string) []nodeOSChoice {
 		}
 		choice := nodeOSChoice{NodeOSInfo: info}
 		if info.Unreleased == "" {
-			choice.NoTemplate = missingTemplate(c, dist, "", info.NodeOS)
+			choice.NoTemplate = provisioner.MissingTemplate(c, dist, "", info.NodeOS)
 		}
 		out = append(out, choice)
 	}
@@ -205,7 +206,7 @@ func (s *Server) classes(w http.ResponseWriter, r *http.Request, u user) {
 func (s *Server) classView(ctx context.Context, c *clusterv1.ClusterClass, dist string) classView {
 	v := classView{
 		Name: c.Name, Distribution: dist, Variables: []classVariable{}, Versions: &regexpDescription{Pattern: provisioner.VersionFormats[templates.Distribution(dist)].String()},
-		NoTemplate: missingTemplate(c, dist, "", templates.DefaultNodeOS), NodeOSes: nodeOSChoices(c, dist),
+		NoTemplate: provisioner.MissingTemplate(c, dist, "", templates.DefaultNodeOS), NodeOSes: nodeOSChoices(c, dist),
 		ControlPlaneTimeouts: classControlPlaneTimeouts(c), WorkerTimeouts: classWorkerTimeouts(c),
 	}
 	for i := range c.Spec.Variables {
@@ -320,6 +321,10 @@ type clusterView struct {
 	// Blocked are the actions that cannot start now, each with why (clusterBlocks).
 	Blocked  map[string]block `json:"blocked,omitempty"`
 	Machines []machineView    `json:"machines,omitempty"`
+	// Silenced is set while the cluster is silenced as a whole.
+	Silenced *silenceView `json:"silenced,omitempty"`
+	// Changing tells a change run is under way, which a silence may last for.
+	Changing bool `json:"changing,omitempty"`
 	// Hosts are the Proxmox VE nodes the cluster's VMs run on now, for the fleet list.
 	Hosts []string `json:"hosts,omitempty"`
 	// VolumeNodes are the Proxmox VE nodes that hold the cluster's volumes on storage local to each
@@ -336,6 +341,8 @@ type clusterView struct {
 	Stalled string `json:"stalled,omitempty"`
 	// Headlamp names the cluster in the shared Headlamp, which offers the interface's namespace.
 	Headlamp string `json:"headlamp,omitempty"`
+	// WebInterfaces are the add-ons' web interfaces served at a host name.
+	WebInterfaces []webLink `json:"webInterfaces,omitempty"`
 	// Mesh is how each peer stands that the cluster lists for Cluster Mesh, while it is on.
 	Mesh []provisioner.MeshPeer `json:"mesh,omitempty"`
 	// NodeImage is which template builds the nodes run and when they next move, but for Talos.
@@ -413,6 +420,8 @@ type conditionView struct {
 	Reason  string    `json:"reason,omitempty"`
 	Message string    `json:"message,omitempty"`
 	Since   time.Time `json:"since"`
+	// Expected tells a change under way explains it, so it is no fault.
+	Expected bool `json:"expected,omitempty"`
 }
 
 type replicasView struct {
@@ -455,7 +464,9 @@ type machineView struct {
 	Name string `json:"name"`
 	// Blocked holds the actions on the machine that cannot start now, each with its reason.
 	Blocked map[string]block `json:"blocked,omitempty"`
-	Node    string           `json:"node,omitempty"`
+	// Silenced is set while the machine's node is silenced, by itself or with its cluster.
+	Silenced *silenceView `json:"silenced,omitempty"`
+	Node     string       `json:"node,omitempty"`
 	// ProxmoxNode is the Proxmox VE node its VM runs on, where the user may see the VM.
 	ProxmoxNode string `json:"proxmoxNode,omitempty"`
 	// VM is the state Proxmox VE gives the VM (running, stopped), where the user may see it.
@@ -493,14 +504,12 @@ type machineView struct {
 
 // view describes a cluster to a user with privs on its pool. The interface changes clusters only in
 // the namespaces it manages, so elsewhere nothing is allowed whatever the privileges.
-// runningVersion is the version a cluster still runs while it upgrades, when the change that
-// started the upgrade says it.
+// runningVersion is the version a cluster runs while it is not the one its spec asks for.
 func runningVersion(c *clusterv1.Cluster) string {
-	if !provisioner.UpgradeRunning(c) {
-		return ""
+	if v := provisioner.RunningVersion(c); v != c.Spec.Topology.Version {
+		return v
 	}
-	rec, _ := changeOf(c)
-	return rec.From
+	return ""
 }
 
 func (s *Server) view(c *clusterv1.Cluster, pool string, privs pve.Privileges, managed managedNamespaces) clusterView {
@@ -543,7 +552,7 @@ func (s *Server) view(c *clusterv1.Cluster, pool string, privs pve.Privileges, m
 	if e := c.Spec.ControlPlaneEndpoint; e.Host != "" {
 		v.Endpoint = e.Host
 		if e.Port != 0 {
-			v.Endpoint += ":" + strconv.Itoa(int(e.Port))
+			v.Endpoint = net.JoinHostPort(e.Host, strconv.Itoa(int(e.Port)))
 		}
 	}
 	for _, cond := range c.Status.Conditions {
@@ -568,6 +577,7 @@ func (s *Server) view(c *clusterv1.Cluster, pool string, privs pve.Privileges, m
 	for _, cv := range c.Spec.Topology.Variables {
 		v.Variables[cv.Name] = json.RawMessage(cv.Value.Raw)
 	}
+	v.WebInterfaces = addonLinksOf(v.Variables)
 	if provisioner.RefreshesNodes(c) {
 		v.NodeOS = nodeOSInfo(c)
 	}
@@ -909,6 +919,25 @@ func (s *Server) cluster(w http.ResponseWriter, r *http.Request, u user, privs .
 	return c, poolAccess{path: pool, held: held}, true
 }
 
+// liveCluster is cluster for a handler that changes the cluster: one being deleted is refused, as
+// its view blocks those actions.
+func (s *Server) liveCluster(w http.ResponseWriter, r *http.Request, u user, privs ...string) (*clusterv1.Cluster, bool) {
+	c, _, ok := s.cluster(w, r, u, privs...)
+	if ok && refuseDeleting(w, c) {
+		return nil, false
+	}
+	return c, ok
+}
+
+// refuseDeleting answers a request to change a cluster that is being deleted.
+func refuseDeleting(w http.ResponseWriter, c *clusterv1.Cluster) bool {
+	if c.DeletionTimestamp.IsZero() {
+		return false
+	}
+	writeError(w, http.StatusConflict, block{Why: beingDeleted}.refusal())
+	return true
+}
+
 // addExtras adds what the cluster's page shows beside the cluster itself: its Cluster Mesh peers,
 // its node images and its GitOps keys. Each is an addition, so the cluster shows without the ones
 // that cannot be read.
@@ -955,8 +984,11 @@ func (s *Server) getCluster(w http.ResponseWriter, r *http.Request, u user) {
 		reboot:  access.held.Has(privPower) && u.namespaces.has(c.Namespace),
 		talos:   v.Talos != nil,
 	})
+	sil := silencesOf(c, machines.Items, s.now())
+	v.Silenced, v.Changing = sil.cluster, provisioner.ChangeRunning(machines.Items, s.now())
 	for i := range v.Machines {
 		v.Machines[i].Blocked = machineBlocks(c, v.Machines[i].Role, s.now())
+		v.Machines[i].Silenced = sil.machines[v.Machines[i].Name]
 	}
 	slices.SortFunc(v.Machines, func(a, b machineView) int {
 		switch a.Role {
@@ -1231,7 +1263,7 @@ func (s *Server) createClass(w http.ResponseWriter, r *http.Request, u user, req
 			return nil, false
 		}
 	}
-	if missing := missingTemplate(class, dist, version, nodeOS); missing != "" {
+	if missing := provisioner.MissingTemplate(class, dist, version, nodeOS); missing != "" {
 		writeError(w, http.StatusConflict, missing)
 		return nil, false
 	}
@@ -1598,8 +1630,14 @@ func (s *Server) prepareChange(w http.ResponseWriter, r *http.Request, u user, r
 	if !unchangedSince(w, r, c) {
 		return nil, false
 	}
+	// The restore pauses the cluster until it is done, so a resume would let a roll start on etcd it is still restoring.
+	if req.Paused != nil && !*req.Paused && provisioner.RestoreInProgress(c) {
+		writeError(w, http.StatusConflict, provisioner.BusyRefusal(provisioner.RestoreRunning))
+		return nil, false
+	}
 	// Pausing is how a cluster that is rolling out is stopped, so it is the one change that waits for nothing.
-	if !onlyPauses(req) && s.refuseWhileChanging(w, c) {
+	// A stuck upgrade is the other change that waits for nothing: its version may be fixed or taken back.
+	if !onlyPauses(req) && (!onlyVersion(req) || !provisioner.UpgradeStuck(c)) && s.refuseWhileChanging(w, c) {
 		return nil, false
 	}
 	before := c.DeepCopy()
@@ -1700,6 +1738,13 @@ func onlyPauses(req *changeRequest) bool {
 	return reflect.DeepEqual(rest, changeRequest{})
 }
 
+// onlyVersion tells whether a change asks for nothing but a version.
+func onlyVersion(req *changeRequest) bool {
+	rest := *req
+	rest.Version = nil
+	return req.Version != nil && reflect.DeepEqual(rest, changeRequest{})
+}
+
 // applyTopology sets the version and the replicas a change asks for, or says what is wrong with
 // them.
 func applyTopology(c *clusterv1.Cluster, req *changeRequest) string {
@@ -1738,10 +1783,7 @@ func checkUpgrade(c *clusterv1.Cluster, version string) string {
 	if msg := provisioner.VersionRule(templates.Distribution(dist), version); msg != "" {
 		return msg
 	}
-	if version != c.Spec.Topology.Version && provisioner.UpgradeRunning(c) {
-		return provisioner.UpgradeRunningRule
-	}
-	return provisioner.UpgradeRule(c.Spec.Topology.Version, version)
+	return provisioner.VersionMoveRule(c, version)
 }
 
 // setWorkerReplicas sets the replicas of the worker pool name. It tells whether the cluster has it.
@@ -1816,7 +1858,7 @@ func (s *Server) allowNodeOS(w http.ResponseWriter, r *http.Request, u user, c *
 		s.kubeError(w, r, err)
 		return false
 	}
-	if missing := missingTemplate(class, dist, c.Spec.Topology.Version, nodeOS); missing != "" {
+	if missing := provisioner.MissingTemplate(class, dist, c.Spec.Topology.Version, nodeOS); missing != "" {
 		writeError(w, http.StatusConflict, missing)
 		return false
 	}
@@ -1882,7 +1924,7 @@ func confirmed(w http.ResponseWriter, c *clusterv1.Cluster, typed string) bool {
 }
 
 func (s *Server) deleteCluster(w http.ResponseWriter, r *http.Request, u user) {
-	c, _, ok := s.cluster(w, r, u, privChange)
+	c, ok := s.liveCluster(w, r, u, privChange)
 	if !ok {
 		return
 	}
@@ -1895,21 +1937,87 @@ func (s *Server) deleteCluster(w http.ResponseWriter, r *http.Request, u user) {
 	}
 	// The typed name confirms the deletion as the annotation does for kubectl, so the chart's
 	// deletion guard is lifted here rather than asked of the user again.
-	allow := client.MergeFrom(c.DeepCopy())
-	metav1.SetMetaDataAnnotation(&c.ObjectMeta, provisioner.AllowDeletionAnnotation, u.ticket.Username)
-	if req.DeleteEtcdSnapshots {
-		metav1.SetMetaDataAnnotation(&c.ObjectMeta, provisioner.DeleteEtcdSnapshotsAnnotation, "true")
-	}
-	if err := u.kube.Patch(r.Context(), c, allow); err != nil && !apierrors.IsNotFound(err) {
+	// The cluster the user confirmed is the one deleted: a controller's write is read again, while
+	// one that is another cluster of the name, or already going, is not touched.
+	var deleting bool
+	var busy string
+	var added []string
+	ctx := r.Context()
+	err := retry.RetryOnConflict(retry.DefaultRetry, func() error {
+		fresh := &clusterv1.Cluster{}
+		if err := u.kube.Get(ctx, client.ObjectKeyFromObject(c), fresh); err != nil {
+			return err //nolint:wrapcheck // kubeError answers as the API server did
+		}
+		if fresh.UID != c.UID {
+			return apierrors.NewConflict(clusterv1.GroupVersion.WithResource("clusters").GroupResource(), c.Name, errors.New("the cluster was made again"))
+		}
+		if deleting = !fresh.DeletionTimestamp.IsZero(); deleting {
+			return nil
+		}
+		if busy = provisioner.Busy(fresh); busy != "" {
+			return nil
+		}
+		allow := client.MergeFromWithOptions(fresh.DeepCopy(), client.MergeFromWithOptimisticLock{})
+		added = liftDeletionGuard(fresh, deletionAnnotations(u.ticket.Username, &req))
+		return u.kube.Patch(ctx, fresh, allow)
+	})
+	switch {
+	case apierrors.IsNotFound(err):
+		w.WriteHeader(http.StatusAccepted)
+		return
+	case err != nil:
 		s.kubeError(w, r, err)
 		return
+	case deleting:
+		writeError(w, http.StatusConflict, block{Why: beingDeleted}.refusal())
+		return
+	case busy != "":
+		writeError(w, http.StatusConflict, provisioner.BusyRefusal(busy))
+		return
 	}
-	if err := u.kube.Delete(r.Context(), c, client.PropagationPolicy(metav1.DeletePropagationBackground)); err != nil && !apierrors.IsNotFound(err) {
+	if err := u.kube.Delete(r.Context(), c, client.PropagationPolicy(metav1.DeletePropagationBackground), client.Preconditions{UID: &c.UID}); err != nil && !apierrors.IsNotFound(err) {
+		s.withdrawDeletion(ctx, u, c, added)
 		s.kubeError(w, r, err)
 		return
 	}
 	s.Log.InfoContext(r.Context(), "deleted cluster", "user", u.ticket.Username, "cluster", c.Namespace+"/"+c.Name)
 	w.WriteHeader(http.StatusAccepted)
+}
+
+// deletionAnnotations are what lets a cluster be deleted, and what the request asks to go with it.
+func deletionAnnotations(username string, req *confirmRequest) map[string]string {
+	set := map[string]string{provisioner.AllowDeletionAnnotation: username}
+	if req.DeleteEtcdSnapshots {
+		set[provisioner.DeleteEtcdSnapshotsAnnotation] = "true"
+	}
+	return set
+}
+
+// liftDeletionGuard sets the annotations that let c be deleted, and returns those that were not there.
+func liftDeletionGuard(c *clusterv1.Cluster, set map[string]string) []string {
+	var added []string
+	for key, value := range set {
+		if _, had := c.Annotations[key]; !had {
+			added = append(added, key)
+		}
+		metav1.SetMetaDataAnnotation(&c.ObjectMeta, key, value)
+	}
+	return added
+}
+
+// withdrawDeletion takes off the annotations that deleteCluster added, as the delete was refused: left
+// on, they would let a later delete of the cluster by kubectl skip the guard.
+func (s *Server) withdrawDeletion(ctx context.Context, u user, c *clusterv1.Cluster, added []string) {
+	if len(added) == 0 {
+		return
+	}
+	was := c.DeepCopy()
+	for _, key := range added {
+		metav1.SetMetaDataAnnotation(&was.ObjectMeta, key, "")
+	}
+	if err := u.kube.Patch(ctx, c.DeepCopy(), client.MergeFrom(was)); err != nil && !apierrors.IsNotFound(err) {
+		s.Log.ErrorContext(ctx, "taking the deletion annotation off a cluster whose delete was refused", "cluster", c.Namespace+"/"+c.Name, "error", err)
+	}
 }
 
 func (s *Server) kubeconfig(w http.ResponseWriter, r *http.Request, u user) {
@@ -1961,7 +2069,7 @@ func (s *Server) talosconfig(w http.ResponseWriter, r *http.Request, u user) {
 // retryTalosUpgrade takes back the failure that holds a Talos cluster's node upgrades, so that the
 // controller tries again.
 func (s *Server) retryTalosUpgrade(w http.ResponseWriter, r *http.Request, u user) {
-	c, _, ok := s.cluster(w, r, u, privChange)
+	c, ok := s.liveCluster(w, r, u, privChange)
 	if !ok {
 		return
 	}
@@ -1990,7 +2098,7 @@ func addonChangesOf(c *clusterv1.Cluster) *provisioner.AddonChangesStatus {
 // applyAddonChanges asks the controller to apply the add-on changes that wait for the cluster's
 // window now, as a security fix needs.
 func (s *Server) applyAddonChanges(w http.ResponseWriter, r *http.Request, u user) {
-	c, _, ok := s.cluster(w, r, u, privChange)
+	c, ok := s.liveCluster(w, r, u, privChange)
 	if !ok {
 		return
 	}
@@ -2025,6 +2133,6 @@ func (s *Server) kubeError(w http.ResponseWriter, r *http.Request, err error) {
 		writeError(w, http.StatusUnprocessableEntity, status.Status().Message)
 	default:
 		s.Log.ErrorContext(r.Context(), "management cluster request failed", "error", err)
-		writeError(w, http.StatusBadGateway, "the management cluster did not answer")
+		writeError(w, http.StatusBadGateway, kubeCause(err))
 	}
 }

@@ -524,6 +524,14 @@ mapi() {
         ${3:+--data "$3"} "${management_api}$2")
     [ "${code}" -lt 300 ] || fail_with_body "$1 $2 answered ${code}"
 }
+
+# One node: no fallback addresses, so no relay.
+if pct exec "${ctid}" -- test -e /var/lib/kubehenge/proxmox-fallbacks.json; then
+    fail "the appliance saved fallback addresses on a Proxmox VE of one node"
+fi
+mapi GET /api/v1/pods
+jq -e '[.items[].spec | (.containers + (.initContainers // []))[] | select(.name == "kubehenge-pve-relay")] | length == 0' "${work}/body" > /dev/null ||
+    fail "a pod of the management cluster runs the Proxmox VE relay on a Proxmox VE of one node"
 store_deployment=/apis/apps/v1/namespaces/kubehenge-system/deployments/kubehenge-backup-store
 store_ready() {
     mapi GET "${store_deployment}"
@@ -554,13 +562,8 @@ volume_snapshots() {
         --client-certificate "${work}/management.crt" --client-key "${work}/management.key" \
         -n kubehenge-system port-forward deployment/kubehenge-backup-store 0:8080 > "${work}/store-forward" 2>&1 &
     forward_pid=$!
-    forwarded() {
-        seen=$(tr '\n' ' ' < "${work}/store-forward")
-        kill -0 "${forward_pid}" 2> /dev/null || fail "kubectl port-forward to the backup volume's store ended: ${seen}"
-        grep -q '^Forwarding from 127.0.0.1:' "${work}/store-forward"
-    }
-    until_true 60 "a port-forward to the backup volume's store" forwarded
-    port=$(sed -n 's/^Forwarding from 127\.0\.0\.1:\([0-9]*\) .*/\1/p' "${work}/store-forward" | head -n 1)
+    await_forward "${work}/store-forward" "${forward_pid}"
+    port=${forward_port}
     listed=true
     curl -sS --fail -H "X-Kubehenge-Store-Token: ${store_token}" -o "${work}/volume-list" \
         "http://127.0.0.1:${port}/list?prefix=management%2F" || listed=false
@@ -621,37 +624,42 @@ body_has "a node lacks topology.kubernetes.io/region=kubehenge or its Proxmox VE
     --slurpfile s "${settings}" '.items | length > 0 and all(.[]; .metadata.labels["topology.kubernetes.io/region"] == "kubehenge"
         and (.metadata.labels["topology.kubernetes.io/zone"] as $z | $s[0].nodes | index($z) != null))'
 
+# Nothing here depends on the way out or on a recreation, so the plain lane alone runs it.
 step "a management VM deleted and made again: the backup volume keeps its snapshots"
-jq -r '[.[].key | select(startswith("management/etcd/"))] | sort | .[]' "${work}/volume-list" > "${work}/volume-before"
-pvesh get /cluster/resources --type vm --output-format json |
-    jq '[.[] | select((.tags // "" | split(";")) as $t | ($t | index("management")) and ($t | index("backups") | not))] | sort_by(.vmid)' > "${work}/management-vms"
-lost=$(jq -r 'last | "\(.node) \(.vmid)"' "${work}/management-vms")
-[ -n "${lost}" ] && [ "${lost}" != "null null" ] || fail "no management node VM to delete"
-lost_node=${lost% *} lost_vmid=${lost#* }
-# The store the step before sent back to sleep may still be detaching its volume.
-until_true 300 "the backup volume's attachment, settled" volume_settled
-lift_management_protection "${lost_node}" "${lost_vmid}"
-pvesh create "/nodes/${lost_node}/qemu/${lost_vmid}/status/stop" > /dev/null
-delete_management_vm "${lost_node}" "${lost_vmid}"
-# Two members left keep etcd's quorum, so an apply makes the VM again and it rejoins. A cluster of
-# fewer nodes lost etcd, which only a recovery from a snapshot brings back.
-management_vms=$(jq length "${work}/management-vms")
-if [ "${management_vms}" -ge 3 ]; then
-    expect 202 "applying again after the loss" post "${work}/admin.jar" "${admin_csrf}" "${ui}/api/setup" "${setup}"
-    until_true 3600 "the apply after the loss to end" job_ended
-    job_was apply succeeded true
+if [ -n "${KUBEHENGE_E2E_EGRESS:-}${KUBEHENGE_E2E_RECREATE:-}" ]; then
+    echo "skipped: the plain appliance lane covers it, and this lane's way out or recreation does not change it"
 else
-    recover_body=$(jq -n --arg p "${passphrase}" '{passphrase: $p}')
-    expect 202 "recovering after the loss" post "${work}/admin.jar" "${admin_csrf}" "${ui}/api/appliance/etcd-backups/recover" "${recover_body}"
-    until_true 3600 "the recovery after the loss to end" job_ended
-    job_was recover succeeded true
-fi
-volume_snapshots
-jq -r '[.[].key | select(startswith("management/etcd/"))] | sort | .[]' "${work}/volume-list" > "${work}/volume-after"
-# Newer snapshots may join. Every one from before stays.
-if grep -qvxFf "${work}/volume-after" "${work}/volume-before"; then
-    diff "${work}/volume-before" "${work}/volume-after" >&2
-    fail "the backup volume lost snapshots when a management VM was deleted and made again"
+    jq -r '[.[].key | select(startswith("management/etcd/"))] | sort | .[]' "${work}/volume-list" > "${work}/volume-before"
+    pvesh get /cluster/resources --type vm --output-format json |
+        jq '[.[] | select((.tags // "" | split(";")) as $t | ($t | index("management")) and ($t | index("backups") | not))] | sort_by(.vmid)' > "${work}/management-vms"
+    lost=$(jq -r 'last | "\(.node) \(.vmid)"' "${work}/management-vms")
+    [ -n "${lost}" ] && [ "${lost}" != "null null" ] || fail "no management node VM to delete"
+    lost_node=${lost% *} lost_vmid=${lost#* }
+    # The store the step before sent back to sleep may still be detaching its volume.
+    until_true 300 "the backup volume's attachment, settled" volume_settled
+    lift_management_protection "${lost_node}" "${lost_vmid}"
+    pvesh create "/nodes/${lost_node}/qemu/${lost_vmid}/status/stop" > /dev/null
+    delete_management_vm "${lost_node}" "${lost_vmid}"
+    # Two members left keep etcd's quorum, so an apply makes the VM again and it rejoins. A cluster of
+    # fewer nodes lost etcd, which only a recovery from a snapshot brings back.
+    management_vms=$(jq length "${work}/management-vms")
+    if [ "${management_vms}" -ge 3 ]; then
+        expect 202 "applying again after the loss" post "${work}/admin.jar" "${admin_csrf}" "${ui}/api/setup" "${setup}"
+        until_true 3600 "the apply after the loss to end" job_ended
+        job_was apply succeeded true
+    else
+        recover_body=$(jq -n --arg p "${passphrase}" '{passphrase: $p}')
+        expect 202 "recovering after the loss" post "${work}/admin.jar" "${admin_csrf}" "${ui}/api/appliance/etcd-backups/recover" "${recover_body}"
+        until_true 3600 "the recovery after the loss to end" job_ended
+        job_was recover succeeded true
+    fi
+    volume_snapshots
+    jq -r '[.[].key | select(startswith("management/etcd/"))] | sort | .[]' "${work}/volume-list" > "${work}/volume-after"
+    # Newer snapshots may join. Every one from before stays.
+    if grep -qvxFf "${work}/volume-after" "${work}/volume-before"; then
+        diff "${work}/volume-before" "${work}/volume-after" >&2
+        fail "the backup volume lost snapshots when a management VM was deleted and made again"
+    fi
 fi
 
 step "the shared Headlamp behind the interface's sign-in"
@@ -834,6 +842,19 @@ body_has "the updater did not upgrade to ${newer_version}" --arg v "${newer_vers
     '.status.state == "succeeded" and .version == $v and (.status.rolledBack | not)'
 runs "${newer_version}"
 
+# followed <release>: whether the management cluster's upgrade to <release> has ended, failing at once
+# when an automatic one failed.
+followed() {
+    setup_status
+    if jq -e '.job.kind == "apply" and .job.automatic and .job.state == "failed"' "${work}/body" > /dev/null; then
+        job_was apply succeeded true
+    fi
+    jq -e --arg new "$1" '.job.state != "running" and .upgrade.applied == $new' "${work}/body" > /dev/null
+}
+# Automatic upgrades start the management cluster's upgrade to ${newer_version} within a minute of the
+# updater's, and install.sh --upgrade refuses while that holds the appliance.
+until_true 3600 "the management cluster to follow to ${newer_version}" followed "${newer_version}"
+
 step "install.sh --upgrade: a release that does not start rolled back, then one that does, with the management cluster up"
 upgrade_rolled_back "${broken}" "${newer_version}"
 upgrade "${newest}"
@@ -849,15 +870,6 @@ until_true 120 "the interface to find the management cluster again" ready_again
 upgrade_refused "${release}" 'newer than'
 
 step "the management cluster's upgrade follows the appliance's on its own"
-# followed <release>: whether the management cluster's upgrade to <release> has ended, failing at once
-# when an automatic one failed.
-followed() {
-    setup_status
-    if jq -e '.job.kind == "apply" and .job.automatic and .job.state == "failed"' "${work}/body" > /dev/null; then
-        job_was apply succeeded true
-    fi
-    jq -e --arg new "$1" '.job.state != "running" and .upgrade.applied == $new' "${work}/body" > /dev/null
-}
 # Automatic upgrades are on, so the upgrader starts it once the appliance's checks end. An earlier
 # follow to an intermediate release may still run, which the wait outlasts.
 until_true 3600 "the management cluster to follow to ${version}" followed "${version}"
@@ -893,10 +905,19 @@ lose_management_vms() {
 management_back() {
     expect 200 "the ClusterClasses after the recreation" request "${work}/admin.jar" "${ui}/api/classes"
     body_is '[.[].name] | contains(["kubehenge-kubeadm", "kubehenge-rke2", "kubehenge-k3s"])' "the recreated management cluster lost its ClusterClasses"
+    until_true 600 "the recreated management nodes Ready" management_nodes_ready
+    until_true 600 "the Kubehenge Deployments ready after the recreation" management_deployments_ready
+}
+# The restored API answers before the nodes' kubelets have reported again.
+management_nodes_ready() {
     mapi GET /api/v1/nodes
-    body_is '.items | length > 0 and all(.[]; any(.status.conditions[]; .type == "Ready" and .status == "True"))' "a recreated management node is not Ready"
+    seen=$(head -c 300 "${work}/body")
+    jq -e '.items | length > 0 and all(.[]; any(.status.conditions[]; .type == "Ready" and .status == "True"))' "${work}/body" > /dev/null
+}
+management_deployments_ready() {
     mapi GET /apis/apps/v1/namespaces/kubehenge-system/deployments
-    body_is '.items | length > 0 and all(.[]; (.status.readyReplicas // 0) >= (.spec.replicas // 1))' "a Kubehenge Deployment is not ready after the recreation"
+    seen=$(head -c 300 "${work}/body")
+    jq -e '.items | length > 0 and all(.[]; (.status.readyReplicas // 0) >= (.spec.replicas // 1))' "${work}/body" > /dev/null
 }
 recreate_body=$(jq -n --arg p "${passphrase}" '{passphrase: $p}')
 case "${KUBEHENGE_E2E_RECREATE:-}" in

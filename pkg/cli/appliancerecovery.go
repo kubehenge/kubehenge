@@ -19,6 +19,10 @@ const (
 	privateFileMode os.FileMode = 0o600
 	// passphraseField is the request field that carries the state passphrase.
 	passphraseField = "passphrase"
+	// confirmField is the request field that confirms a destructive action.
+	confirmField = "confirm"
+	// actionRestore is the name of a restore, in the API and in the CLI.
+	actionRestore = "restore"
 )
 
 const exportPassphraseUsage = "file holding the passphrase the export is encrypted with, else KUBEHENGE_EXPORT_PASSPHRASE holds it"
@@ -28,8 +32,8 @@ func (o *applianceOptions) exportCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "export",
 		Short: "Save the appliance's state, encrypted, for a new appliance to restore the management cluster",
-		Long: `Save what a new appliance needs to restore the management cluster's etcd from the backup target: the
-admin talosconfig, the state, the settings and the target's access key. The file is encrypted with the
+		Long: `Save what a new appliance needs to restore the management cluster: the admin talosconfig, the state, the
+settings and the target's access key, or the backup volume's keys when there is no target. The file is encrypted with the
 export passphrase, which you set. A passphrase the appliance requires comes from --passphrase-file or KUBEHENGE_PASSPHRASE.`,
 		Args: noArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -66,7 +70,8 @@ func (o *applianceOptions) importCommand() *cobra.Command {
 		Use:   "import FILE",
 		Short: "Restore the appliance's state from an export, in a new appliance",
 		Long: `Restore the appliance's state from an export of "kubehenge appliance export", in a new appliance.
-Then restore the management cluster from an etcd snapshot and apply the settings once.`,
+Then restore the management cluster from an etcd snapshot, or from the backup volume when there is no
+target, and apply the settings once.`,
 		Args: argsSay(cobra.ExactArgs(1), "give the export file"),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			export, err := secretFrom(exportFile, "KUBEHENGE_EXPORT_PASSPHRASE")
@@ -83,8 +88,16 @@ Then restore the management cluster from an etcd snapshot and apply the settings
 			}
 			return o.signedIn(cmd, func(ctx context.Context, s *applianceSession) error {
 				req := map[string]any{"bundle": bundle, "exportPassphrase": export}
-				if _, err := s.call(ctx, http.MethodPost, "/api/appliance/import", req, nil); err != nil {
+				var res struct {
+					SpecWarning string `json:"specWarning"`
+				}
+				if _, err := s.call(ctx, http.MethodPost, "/api/appliance/import", req, &res); err != nil {
 					return err
+				}
+				if res.SpecWarning != "" {
+					if err := say(cmd, res.SpecWarning); err != nil {
+						return err
+					}
 				}
 				return say(cmd, "Imported. Restore a snapshot next.")
 			})
@@ -128,7 +141,8 @@ type snapshotRun struct {
 }
 
 func (o *applianceOptions) snapshotRunCommand(spec *snapshotRun) *cobra.Command {
-	wait := true
+	wait, yes := true, false
+	timeout := restoreWait
 	var passphraseFile string
 	takes := argsSay(cobra.ExactArgs(1), "give the snapshot's name")
 	if spec.own {
@@ -150,13 +164,13 @@ func (o *applianceOptions) snapshotRunCommand(spec *snapshotRun) *cobra.Command 
 				name = args[0]
 			}
 			return o.signedIn(cmd, func(ctx context.Context, s *applianceSession) error {
-				if _, err := s.call(ctx, http.MethodPost, path, map[string]string{passphraseField: passphrase}, nil); err != nil {
+				if _, err := s.call(ctx, http.MethodPost, path, map[string]any{passphraseField: passphrase, confirmField: yes}, nil); err != nil {
 					return err
 				}
 				if !wait {
 					return say(cmd, spec.started+name)
 				}
-				if err := s.untilJobEnds(ctx, cmd.OutOrStdout()); err != nil {
+				if err := s.untilJobEnds(ctx, cmd.ErrOrStderr(), timeout); err != nil {
 					return err
 				}
 				return say(cmd, spec.done+name)
@@ -164,7 +178,11 @@ func (o *applianceOptions) snapshotRunCommand(spec *snapshotRun) *cobra.Command 
 		},
 	}
 	cmd.Flags().BoolVar(&wait, "wait", true, "wait until the run ends, printing its log")
+	cmd.Flags().DurationVar(&timeout, "timeout", restoreWait, "how long to wait before failing, while the run goes on in the appliance")
 	cmd.Flags().StringVar(&passphraseFile, "passphrase-file", "", passphraseFileUsage)
+	if spec.action == actionRestore {
+		cmd.Flags().BoolVar(&yes, "yes", false, "restore although clusters are busy, which loses their changes since the snapshot")
+	}
 	return cmd
 }
 

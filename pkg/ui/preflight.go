@@ -35,6 +35,9 @@ func (s *Server) setupPreflight(ctx context.Context, u user, settings *appliance
 // stay out, as Proxmox VE itself judges the run then.
 func (s *Server) inventory(ctx context.Context, u user, settings *appliance.Settings, owned bool) (*appliance.Inventory, error) { //nolint:revive // owned picks which reads apply, not a mode of one
 	inv := &appliance.Inventory{ProxmoxURL: s.Appliance.ProxmoxURL, DNSPort: s.DNSPort}
+	if saved := s.Appliance.SavedSettings(); saved != nil {
+		inv.SavedWorkload = saved.WorkloadDatastores
+	}
 	var err error
 	if inv.Storages, err = s.Accounts.Storages(ctx, u.ticket); err != nil {
 		return nil, fmt.Errorf("reading the storages: %w", err)
@@ -42,6 +45,7 @@ func (s *Server) inventory(ctx context.Context, u user, settings *appliance.Sett
 	if inv.Nodes, err = s.Accounts.Nodes(ctx, u.ticket); err != nil {
 		return nil, fmt.Errorf("reading the nodes: %w", err)
 	}
+	inv.NodeVersions = s.Accounts.NodeVersions(ctx, u.ticket, inv.Nodes)
 	names, err := s.Accounts.AccessNames(ctx, u.ticket)
 	if err != nil {
 		return nil, fmt.Errorf("reading the pools, roles, users and groups: %w", err)
@@ -66,14 +70,56 @@ func (s *Server) inventory(ctx context.Context, u user, settings *appliance.Sett
 	if reach, err := s.Accounts.APIReach(ctx, u.ticket); err == nil {
 		inv.APIReach = reach
 	}
+	s.readHDDs(ctx, u, settings, inv)
 	inv.Route = appliance.RouteToAPI(ctx, s.Appliance.ProxmoxURL)
 	if !owned {
 		inv.Answering = s.probe(ctx, setupAddresses(settings))
 		if idErr := s.readVMIDs(ctx, u, inv); idErr != nil {
 			return nil, idErr
 		}
+		runs, runsErr := s.managementRuns(ctx, u)
+		if runsErr != nil {
+			return nil, runsErr
+		}
+		inv.ManagementRuns = runs
 	}
 	return inv, nil
+}
+
+// readHDDs finds the nodes whose management VM datastore sits on hard disks alone. It asks only
+// online nodes and active storages, since a call to anything else can wait out its timeout.
+func (s *Server) readHDDs(ctx context.Context, u user, settings *appliance.Settings, inv *appliance.Inventory) {
+	online := map[string]bool{}
+	for _, n := range inv.Nodes {
+		online[n.Node] = n.Online
+	}
+	for _, node := range settings.Nodes {
+		if !online[node] {
+			continue
+		}
+		for i := range inv.Storages {
+			st := inv.Storages[i]
+			if st.Storage != settings.VMDatastore || st.Node != node || !st.Active || !s.Accounts.OnHDD(ctx, u.ticket, node, st.Type, st.Backing) {
+				continue
+			}
+			if inv.HDDOnly == nil {
+				inv.HDDOnly = map[string]map[string]bool{}
+			}
+			if inv.HDDOnly[node] == nil {
+				inv.HDDOnly[node] = map[string]bool{}
+			}
+			inv.HDDOnly[node][st.Storage] = true
+		}
+	}
+}
+
+// managementRuns tells whether a management cluster runs here. What the user may not read counts as absent.
+func (s *Server) managementRuns(ctx context.Context, u user) (bool, error) {
+	runs, err := s.Accounts.ManagementRuns(ctx, u.ticket)
+	if err != nil && !errors.Is(err, pve.ErrForbidden) {
+		return false, fmt.Errorf("reading the VMs: %w", err)
+	}
+	return runs, nil
 }
 
 // readVMIDs reads the datacenter's next-id range and the IDs in use. A user who may not read the
@@ -182,6 +228,7 @@ func (s *Server) setupCheck(w http.ResponseWriter, r *http.Request, u user) {
 	site := s.Appliance.CheckSite(r.Context(), &req.Settings)
 	findings.Errors = append(findings.Errors, site.Errors...)
 	findings.Warnings = append(findings.Warnings, site.Warnings...)
+	findings.Warnings = append(findings.Warnings, req.Settings.EgressWarnings()...)
 	findings.MissingRoots = site.MissingRoots
 	writeJSON(w, http.StatusOK, findings)
 }

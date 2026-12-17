@@ -9,6 +9,7 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -17,6 +18,7 @@ import (
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 )
 
 // fakeCloud stands in for Proxmox VE: it records a volume owner before "creating" it, and can be
@@ -26,16 +28,18 @@ type fakeCloud struct {
 	created         int
 	removed         []Names
 	removedHeld     []Credentials
+	removedStorages [][]string
 	access          Access
 	// holderNodes are the nodes the last call asked holder VMs on, and emptied counts the calls that
 	// removed the empty ones.
 	holderNodes []string
 	emptied     int
+	holderErr   error
 }
 
 func (f *fakeCloud) EnsureVolumeHolders(_ context.Context, _ Names, nodes []string) error {
 	f.holderNodes = nodes
-	return nil
+	return f.holderErr
 }
 
 func (f *fakeCloud) RemoveEmptyVolumeHolders(context.Context, Names) error {
@@ -63,10 +67,11 @@ func (f *fakeCloud) Ensure(_ context.Context, n Names, access Access, held Crede
 	return c, nil
 }
 
-func (f *fakeCloud) Remove(_ context.Context, n Names, held Credentials, _ string) error {
+func (f *fakeCloud) Remove(_ context.Context, n Names, held Credentials, storages []string, _ bool) ([]string, error) {
 	f.removed = append(f.removed, n)
 	f.removedHeld = append(f.removedHeld, held)
-	return nil
+	f.removedStorages = append(f.removedStorages, storages)
+	return nil, nil
 }
 
 func newReconciler(t *testing.T, cloud Cloud, objs ...client.Object) (*Reconciler, client.Client) {
@@ -280,7 +285,7 @@ func TestReconcileAppliesTheRestWhileRancherIsBeingRemoved(t *testing.T) {
 		t.Errorf("Rancher's proxy is gone while its clusters are still registered: %v", err)
 	}
 	creds := &corev1.Secret{}
-	if err := kube.Get(context.Background(), client.ObjectKey{Namespace: "team-a", Name: "web-proxmox-token"}, creds); err != nil || !isReady(creds) {
+	if err := kube.Get(context.Background(), client.ObjectKey{Namespace: "team-a", Name: "web.proxmox-token"}, creds); err != nil || !isReady(creds) {
 		t.Errorf("the cluster was not marked ready while Rancher's removal waited: %v", err)
 	}
 	hcp := &unstructured.Unstructured{}
@@ -317,7 +322,7 @@ func TestReconcileProvisionsAndMarksReadyLast(t *testing.T) {
 		t.Errorf("finalizers %v", got.Finalizers)
 	}
 	creds := &corev1.Secret{}
-	if err := kube.Get(context.Background(), client.ObjectKey{Namespace: "team-a", Name: "web-proxmox-token"}, creds); err != nil {
+	if err := kube.Get(context.Background(), client.ObjectKey{Namespace: "team-a", Name: "web.proxmox-token"}, creds); err != nil {
 		t.Fatal(err)
 	}
 	if !isReady(creds) || string(creds.Data["tokenSecret"]) != "s3cret" || string(creds.Data["volumeOwner"]) != "4242" {
@@ -354,7 +359,7 @@ func TestReconcileNeverCreatesASecondVolumeOwner(t *testing.T) {
 		t.Fatal("no error from a failed creation")
 	}
 	creds := &corev1.Secret{}
-	if err := kube.Get(context.Background(), client.ObjectKey{Namespace: "team-a", Name: "web-proxmox-token"}, creds); err != nil {
+	if err := kube.Get(context.Background(), client.ObjectKey{Namespace: "team-a", Name: "web.proxmox-token"}, creds); err != nil {
 		t.Fatal(err)
 	}
 	if isReady(creds) || string(creds.Data["volumeOwner"]) != "4242" {
@@ -366,6 +371,36 @@ func TestReconcileNeverCreatesASecondVolumeOwner(t *testing.T) {
 	}
 	if cloud.created != 1 {
 		t.Errorf("volume owner created %d times", cloud.created)
+	}
+}
+
+func TestRemoveProxmoxFromAStaleCopyKeepsTheOtherFinalizersOff(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	c := storageCluster()
+	c.Finalizers = []string{Finalizer, clusterv1.ClusterFinalizer}
+	now := metav1.Now()
+	c.DeletionTimestamp = &now
+	recorded := credentialsSecret(c, Credentials{VolumeOwner: 4242, VolumeOwnerNode: "pve"}, true)
+	r, kube := newReconciler(t, &fakeCloud{}, c, recorded)
+	stale := &clusterv1.Cluster{}
+	if err := kube.Get(ctx, client.ObjectKeyFromObject(c), stale); err != nil {
+		t.Fatal(err)
+	}
+	fresh := stale.DeepCopy()
+	controllerutil.RemoveFinalizer(fresh, clusterv1.ClusterFinalizer)
+	if err := kube.Update(ctx, fresh); err != nil {
+		t.Fatal(err)
+	}
+
+	if waiting, err := r.removeProxmox(ctx, stale); err != nil || waiting {
+		t.Fatalf("from the stale copy: waiting %v, error %v", waiting, err)
+	}
+	if err := kube.Get(ctx, client.ObjectKeyFromObject(c), &clusterv1.Cluster{}); !apierrors.IsNotFound(err) {
+		t.Errorf("the cluster is still there, so the stale copy put a finalizer back: %v", err)
+	}
+	if waiting, err := r.removeProxmox(ctx, stale); err != nil || waiting {
+		t.Errorf("once the cluster is gone: waiting %v, error %v", waiting, err)
 	}
 }
 

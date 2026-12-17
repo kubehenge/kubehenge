@@ -70,12 +70,30 @@ func (s *Sources) verifyImages(ctx context.Context, refs []string) error {
 		// reads only the referrers once it finds one, so it is told to read the tag.
 		cmd := exec.CommandContext(ctx, cosign, "verify", "--new-bundle-format=false", "--trusted-root", root, "--certificate-identity", releaseIdentity, //nolint:gosec // a pinned binary, checked by its sum
 			"--certificate-oidc-issuer", releaseIssuer, ref)
-		cmd.Env = append(os.Environ(), "HOME="+dir)
+		env, err := s.cosignEnv("HOME=" + dir)
+		if err != nil {
+			return err
+		}
+		cmd.Env = env
 		if out, err := cmd.CombinedOutput(); err != nil {
 			return fmt.Errorf("%s has no signature of Kubernetes' release: %w: %s", ref, err, strings.TrimSpace(string(out)))
 		}
 	}
 	return nil
+}
+
+// cosignEnv is the process environment with extra, and with Outbound's variables over it, so that
+// cosign reaches Sigstore through the proxy and trusts the Site CA the service has saved.
+func (s *Sources) cosignEnv(extra ...string) ([]string, error) {
+	env := os.Environ()
+	if s.Outbound != nil {
+		out, err := s.Outbound()
+		if err != nil {
+			return nil, fmt.Errorf("reading the proxy settings for cosign: %w", err)
+		}
+		env = append(env, out...)
+	}
+	return append(env, extra...), nil
 }
 
 // fetchCosign downloads the pinned cosign to name and checks its sum.
@@ -128,12 +146,16 @@ func sigstoreRoot(ctx context.Context, s *Sources, cosign, dir string) (string, 
 		if err := os.Mkdir(tuf, privateDir); err != nil {
 			return "", fmt.Errorf("making cosign's root folder: %w", err)
 		}
+		env, err := s.cosignEnv("HOME="+dir, "TUF_ROOT="+tuf)
+		if err != nil {
+			return "", err
+		}
 		tctx, cancel := context.WithTimeout(ctx, sigstoreFetchLimit)
 		cmd := exec.CommandContext(tctx, cosign, "initialize") //nolint:misspell // the name of cosign's subcommand // spellchecker:disable-line
-		cmd.Env = append(os.Environ(), "HOME="+dir, "TUF_ROOT="+tuf)
+		cmd.Env = env
 		var out bytes.Buffer
 		cmd.Stdout, cmd.Stderr = &out, &out
-		err := cmd.Run()
+		err = cmd.Run()
 		timedOut := tctx.Err() != nil
 		cancel()
 		if err == nil {

@@ -6,7 +6,7 @@ import { Console } from "./Console";
 import { FleetProvider } from "./fleet";
 import { RoutePage, routeAt } from "./Pages";
 import { Link, usePath } from "./router";
-import { Booting, SignIn } from "./SignIn";
+import { Booting, SignIn, SignInDialog } from "./SignIn";
 import type { Session, SetupStatus } from "./types";
 import { dateOnly, DemoNotice, ErrorBoundary, Skeleton, StatePassphrase, errorMessage } from "./ui";
 
@@ -19,13 +19,17 @@ const setupRetry = 5000;
 const firstServerError = 500;
 
 // What shows while the setup status is not read: the clusters, without the administrators' pages.
-const unreadSetup: SetupStatus = { appliance: false, ready: true, allowed: false };
+const unreadSetup: SetupStatus = {
+  appliance: false,
+  ready: true,
+  allowed: false,
+};
 
 export function App(): JSX.Element {
   // undefined while the session is being looked up, null when signed out.
   const [session, setSession] = useState<Session | null>();
-  // Why the sign-in page shows again, when it was not the user's own doing.
-  const [notice, setNotice] = useState<string>();
+  // Set when the session ended while the page was open: the page stays and the sign-in shows over it.
+  const [ended, setEnded] = useState(false);
   // Why the session is not read, while the server does not answer, and when it is asked again.
   const [unanswered, setUnanswered] = useState<string>();
   const nextLookup = useRef(0);
@@ -58,12 +62,8 @@ export function App(): JSX.Element {
   const lookFirst = useEffectEvent(reloadLook);
   useEffect(() => {
     setSignedOutHandler(() => {
-      setSession((was) => {
-        if (was) {
-          setNotice("Session ended. Sign in again.");
-        }
-        return null;
-      });
+      setEnded(true);
+      setSession((was) => was ?? null);
     });
     // oxlint-disable-next-line react/set-state-in-effect -- the read sets state once the server answers
     lookFirst();
@@ -80,7 +80,13 @@ export function App(): JSX.Element {
     return (
       <Booting
         read={
-          unanswered === undefined ? undefined : { error: unanswered, next: () => nextLookup.current, reload: lookUp }
+          unanswered === undefined
+            ? undefined
+            : {
+                error: unanswered,
+                next: () => nextLookup.current,
+                reload: lookUp,
+              }
         }
       />
     );
@@ -88,24 +94,39 @@ export function App(): JSX.Element {
   if (session === null) {
     return (
       <SignIn
-        notice={notice}
+        over={false}
         onSignedIn={(s) => {
-          setNotice(undefined);
+          setEnded(false);
           setSession(s);
         }}
       />
     );
   }
   return (
-    <Shell
-      user={session.user}
-      headlamp={session.headlamp}
-      version={session.version}
-      canCreate={session.canCreate}
-      canTrust={session.canTrust}
-      namespaces={session.namespaces ?? (session.namespace === undefined ? [] : [session.namespace])}
-      onSignOut={() => setSession(null)}
-    />
+    <>
+      <Shell
+        key={session.user}
+        user={session.user}
+        headlamp={session.headlamp}
+        version={session.version}
+        canCreate={session.canCreate}
+        canTrust={session.canTrust}
+        namespaces={session.namespaces ?? (session.namespace === undefined ? [] : [session.namespace])}
+        onSignOut={() => {
+          setEnded(false);
+          setSession(null);
+        }}
+      />
+      {ended && (
+        <SignInDialog
+          notice="Session ended. Sign in again."
+          onSignedIn={(s) => {
+            setEnded(false);
+            setSession(s);
+          }}
+        />
+      )}
+    </>
   );
 }
 
@@ -222,7 +243,11 @@ function Shell({
 
   // Whether this user administers the appliance is not known until the setup status is read.
   const unread = setup === unreadSetup;
-  const setupRead = { error: unread ? setupError : undefined, next: () => setupNext.current, reload: loadSetup };
+  const setupRead = {
+    error: unread ? setupError : undefined,
+    next: () => setupNext.current,
+    reload: loadSetup,
+  };
   const { route, title, key: pageKey } = routeAt(path, needsSetup, unread ? undefined : canManage);
 
   useEffect(() => {

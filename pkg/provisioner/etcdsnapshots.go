@@ -25,6 +25,7 @@ import (
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/tools/events"
+	"k8s.io/client-go/util/retry"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/builder"
@@ -314,15 +315,29 @@ func ListEtcdSnapshots(ctx context.Context, store ObjectStore, folder string) ([
 	return out, nil
 }
 
-// PruneEtcdSnapshots deletes all but the newest keep snapshots and tells how many went.
-func PruneEtcdSnapshots(ctx context.Context, store ObjectStore, folder string, keep int) (int, error) {
+// PruneEtcdSnapshots deletes all but the newest keep snapshots and tells how many went. One dated
+// after now, from a clock that ran ahead, is neither counted nor deleted: it would otherwise take
+// the place of a real one. One with no checksum is no snapshot: it is not counted, and goes once
+// no upload of it can still run.
+func PruneEtcdSnapshots(ctx context.Context, store ObjectStore, folder string, keep int, now time.Time) (int, error) {
 	snapshots, err := ListEtcdSnapshots(ctx, store, folder)
-	if err != nil || len(snapshots) <= keep {
+	if err != nil {
 		return 0, err
 	}
 	var errs []error
-	removed := 0
-	for i := keep; i < len(snapshots); i++ {
+	removed, kept := 0, 0
+	for i := range snapshots {
+		future := snapshots[i].Time.After(now)
+		if snapshots[i].SHA256 == "" {
+			if snapshots[i].Time.After(now.Add(-EtcdSnapshotTimeout)) {
+				continue
+			}
+		} else if future || kept < keep {
+			if !future {
+				kept++
+			}
+			continue
+		}
 		key := folder + "/" + snapshots[i].Name
 		if err := errors.Join(store.Remove(ctx, key), store.Remove(ctx, key+EtcdSnapshotInfoSuffix)); err != nil {
 			errs = append(errs, err)
@@ -508,11 +523,11 @@ func (s *EtcdSnapshotter) Reconcile(ctx context.Context, req ctrl.Request) (ctrl
 		return ctrl.Result{}, err
 	}
 	if !requested && now.Before(next) {
-		return ctrl.Result{RequeueAfter: next.Sub(now)}, nil
+		return ctrl.Result{RequeueAfter: lookAgain(cluster, next.Sub(now))}, nil
 	}
 	tctx, cancel := context.WithTimeout(ctx, EtcdSnapshotTimeout)
 	defer cancel()
-	t, err := s.openForSnapshot(tctx, cluster, settings.Target)
+	t, err := s.openForSnapshot(tctx, cluster, settings.Target, settings.Keep)
 	if errors.Is(err, ErrVolumeAsleep) {
 		return ctrl.Result{RequeueAfter: etcdSnapshotWait}, s.condition(ctx, cluster, &metav1.Condition{
 			Type: EtcdSnapshotCondition, Status: metav1.ConditionFalse, Reason: EtcdSnapshotWaitingForVolume,
@@ -530,12 +545,23 @@ func (s *EtcdSnapshotter) Reconcile(ctx context.Context, req ctrl.Request) (ctrl
 			reason = EtcdSnapshotVolumeFull
 		}
 		s.failure(ctx, cluster, err)
-		return ctrl.Result{RequeueAfter: etcdSnapshotRetry}, s.record(ctx, cluster, nil, &metav1.Condition{
+		return ctrl.Result{RequeueAfter: etcdSnapshotRetry}, s.record(ctx, cluster, cluster.Annotations[EtcdSnapshotRequestAnnotation], nil, &metav1.Condition{
 			Type: EtcdSnapshotCondition, Status: metav1.ConditionFalse, Reason: reason, Message: err.Error(),
 		})
 	}
-	_, pruneErr := PruneEtcdSnapshots(tctx, t.Store, t.Folder, settings.Keep)
+	pruneErr := s.prune(tctx, t, settings.Keep)
 	return s.succeeded(ctx, cluster, &settings, &taken, pruneErr)
+}
+
+// prune deletes the cluster's snapshots beyond keep, and on the backup volume the removed clusters'.
+func (s *EtcdSnapshotter) prune(ctx context.Context, t *ClusterTarget, keep int) error {
+	_, err := PruneEtcdSnapshots(ctx, t.Store, t.Folder, keep, s.now())
+	if t.OnVolume() {
+		if _, rerr := PruneRemovedClusters(ctx, s.Reader, t.Store, s.now()); rerr != nil {
+			ctrl.LoggerFrom(ctx).Info("pruning removed clusters' etcd snapshots failed", "error", rerr.Error())
+		}
+	}
+	return err
 }
 
 // succeeded records a snapshot taken, and says when the next is due.
@@ -545,13 +571,13 @@ func (s *EtcdSnapshotter) succeeded(ctx context.Context, cluster *clusterv1.Clus
 	s.mu.Unlock()
 	ctrl.LoggerFrom(ctx).Info("took an etcd snapshot", "snapshot", taken.Name, "bytes", taken.Size)
 	s.eventf(cluster, corev1.EventTypeNormal, "EtcdSnapshotTaken", "took etcd snapshot %s, %d bytes", taken.Name, taken.Size)
-	message := "Took " + taken.Name + "."
+	message := "Took " + taken.Name + " at " + taken.Time.UTC().Format(time.RFC3339) + "."
 	if pruneErr != nil {
 		s.eventf(cluster, corev1.EventTypeWarning, "EtcdSnapshotsNotPruned", "deleting the oldest etcd snapshots: %v", pruneErr)
 		message += " Deleting the oldest failed: " + pruneErr.Error()
 	}
 	cond := &metav1.Condition{Type: EtcdSnapshotCondition, Status: metav1.ConditionTrue, Reason: "Taken", Message: message}
-	if err := s.record(ctx, cluster, taken, cond); err != nil {
+	if err := s.record(ctx, cluster, cluster.Annotations[EtcdSnapshotRequestAnnotation], taken, cond); err != nil {
 		return ctrl.Result{}, err
 	}
 	next, err := s.nextSnapshot(cluster, settings)
@@ -581,7 +607,7 @@ func (s *EtcdSnapshotter) snapshotsWaitForKey(ctx context.Context, cluster *clus
 // answer, and the condition. The last snapshot stays recorded.
 func (s *EtcdSnapshotter) off(ctx context.Context, cluster *clusterv1.Cluster) error {
 	if _, requested := cluster.Annotations[EtcdSnapshotRequestAnnotation]; requested {
-		patch := client.MergeFrom(cluster.DeepCopy())
+		patch := client.MergeFromWithOptions(cluster.DeepCopy(), client.MergeFromWithOptimisticLock{})
 		delete(cluster.Annotations, EtcdSnapshotRequestAnnotation)
 		if err := s.Client.Patch(ctx, cluster, patch); err != nil {
 			return fmt.Errorf("taking the snapshot request away: %w", err)
@@ -603,9 +629,16 @@ func (s *EtcdSnapshotter) nextSnapshot(cluster *clusterv1.Cluster, settings *Etc
 	}
 	base := cluster.CreationTimestamp.Time
 	if last, ok := LastEtcdSnapshot(cluster); ok {
+		// A last snapshot dated ahead of this clock would hold the next one back until it caught up.
 		base = last.Time
+		if now := s.now(); base.After(now) {
+			base = now
+		}
 	}
 	next := schedule.Next(base).Add(jitter(string(cluster.UID), etcdSnapshotJitter))
+	if minorRolledOut(cluster) {
+		next = s.now()
+	}
 	s.mu.Lock()
 	failed, ok := s.failed[string(cluster.UID)]
 	s.mu.Unlock()
@@ -613,6 +646,17 @@ func (s *EtcdSnapshotter) nextSnapshot(cluster *clusterv1.Cluster, settings *Etc
 		next = failed.Add(etcdSnapshotRetry)
 	}
 	return next, nil
+}
+
+// EtcdSnapshotInterval is the time between a cluster's snapshots: the gap between two runs of its
+// schedule after the given time.
+func EtcdSnapshotInterval(s *EtcdSnapshots, after time.Time) (time.Duration, error) {
+	schedule, err := parseSchedule(etcdSnapshotsVariable, s.Schedule, s.TimeZone)
+	if err != nil {
+		return 0, err
+	}
+	first := schedule.Next(after)
+	return schedule.Next(first).Sub(first), nil
 }
 
 // jitter is a cluster's own offset within spread, the same every time.
@@ -635,6 +679,54 @@ func LastEtcdSnapshot(c *clusterv1.Cluster) (EtcdSnapshot, bool) {
 	return last, true
 }
 
+// oldestControlPlaneVersion is the oldest Kubernetes version a control plane machine runs, which is what a
+// snapshot holds the objects of while an upgrade rolls out. It is the desired version when no
+// machine reports one.
+func oldestControlPlaneVersion(c *clusterv1.Cluster) string {
+	oldest := c.Spec.Topology.Version
+	if cp := c.Status.ControlPlane; cp != nil && len(cp.Versions) > 0 {
+		oldest = cp.Versions[0].Version
+		for _, sv := range cp.Versions[1:] {
+			if a, ok := parseKubeVersion(sv.Version); ok {
+				if b, ok := parseKubeVersion(oldest); !ok || a.less(b) {
+					oldest = sv.Version
+				}
+			}
+		}
+	}
+	return oldest
+}
+
+// minorPending tells whether the cluster's Kubernetes minor is another than its last snapshot's.
+// It reads both off the cluster, so it holds across a restart, and ends once a snapshot of the
+// new minor is recorded.
+func minorPending(c *clusterv1.Cluster) bool {
+	last, ok := LastEtcdSnapshot(c)
+	if !ok {
+		return false
+	}
+	was, ok := kubernetesMinor(last.KubernetesVersion)
+	want, known := kubernetesMinor(c.Spec.Topology.Version)
+	return ok && known && was != want
+}
+
+// minorRolledOut tells whether a pending minor runs on every control plane machine.
+func minorRolledOut(c *clusterv1.Cluster) bool {
+	cp := c.Status.ControlPlane
+	want, _ := kubernetesMinor(c.Spec.Topology.Version)
+	running, ok := kubernetesMinor(oldestControlPlaneVersion(c))
+	return minorPending(c) && cp != nil && len(cp.Versions) > 0 && ok && running == want
+}
+
+// lookAgain is how long until a cluster not yet due is looked at. A minor upgrade rolling out
+// changes the status only, which nothing here watches, so it is polled.
+func lookAgain(c *clusterv1.Cluster, until time.Duration) time.Duration {
+	if minorPending(c) {
+		return min(until, etcdSnapshotWait)
+	}
+	return until
+}
+
 // take snapshots the cluster's etcd into its target.
 func (s *EtcdSnapshotter) take(ctx context.Context, cluster *clusterv1.Cluster, t *ClusterTarget) (EtcdSnapshot, error) {
 	return takeEtcdSnapshot(ctx, s.Etcd, s.now(), cluster, t)
@@ -651,9 +743,10 @@ func takeEtcdSnapshot(ctx context.Context, etcd EtcdSource, at time.Time, cluste
 		return EtcdSnapshot{}, fmt.Errorf("reaching etcd: %w", err)
 	}
 	defer func() { _ = stream.Close() }()
+	version := oldestControlPlaneVersion(cluster)
 	taken := EtcdSnapshot{
-		Name:              EtcdSnapshotName(at, cluster.Spec.Topology.Version),
-		KubernetesVersion: cluster.Spec.Topology.Version,
+		Name:              EtcdSnapshotName(at, version),
+		KubernetesVersion: version,
 		Distribution:      string(distributionOf(cluster)),
 		Revision:          stream.Revision,
 		EtcdVersion:       stream.Version,
@@ -730,8 +823,8 @@ type ClusterTarget struct {
 }
 
 // EtcdIdentity is the age identity the cluster's snapshots are encrypted to.
-func (t *ClusterTarget) EtcdIdentity() (*age.X25519Identity, error) {
-	identity, err := age.ParseX25519Identity(strings.TrimSpace(string(t.Keys.Data[BackupKeysKeyEtcd])))
+func (t *ClusterTarget) EtcdIdentity() (*age.HybridIdentity, error) {
+	identity, err := age.ParseHybridIdentity(strings.TrimSpace(string(t.Keys.Data[BackupKeysKeyEtcd])))
 	if err != nil {
 		return nil, fmt.Errorf("the cluster's etcd snapshot key: %w", err)
 	}
@@ -762,9 +855,9 @@ func (t *ClusterTarget) OpenEtcdSnapshot(ctx context.Context, name string) (io.R
 // DecryptEtcdSnapshot decrypts a snapshot with the age identity of the cluster's backup keys into
 // w, checks etcd's own checksum at its end, and returns the SHA-256 and size of what it wrote.
 func DecryptEtcdSnapshot(r io.Reader, identity string, w io.Writer) (string, int64, error) {
-	id, err := age.ParseX25519Identity(strings.TrimSpace(identity))
+	id, err := age.ParseHybridIdentity(strings.TrimSpace(identity))
 	if err != nil {
-		return "", 0, errors.New("the identity holds no age secret key (AGE-SECRET-KEY-1...)")
+		return "", 0, errors.New("the identity holds no age secret key (AGE-SECRET-KEY-PQ-1...)")
 	}
 	plain, err := age.Decrypt(r, id)
 	if err != nil {
@@ -846,21 +939,38 @@ func (s *EtcdSnapshotter) eventf(cluster *clusterv1.Cluster, kind, reason, forma
 
 // record sets the condition, then takes the request away and records the snapshot taken, if any, as
 // the last. The condition is a write of its own, to the status, so it goes first: whoever asked
-// reads the request gone as the answer, and the condition then says how it went.
-func (s *EtcdSnapshotter) record(ctx context.Context, cluster *clusterv1.Cluster, taken *EtcdSnapshot, cond *metav1.Condition) error {
+// reads the request gone as the answer, and the condition then says how it went. Only the request
+// this run answered goes: one made while it ran stays for the next run.
+func (s *EtcdSnapshotter) record(ctx context.Context, cluster *clusterv1.Cluster, answered string, taken *EtcdSnapshot, cond *metav1.Condition) error {
 	if err := s.condition(ctx, cluster, cond); err != nil {
 		return err
 	}
-	patch := client.MergeFrom(cluster.DeepCopy())
-	delete(cluster.Annotations, EtcdSnapshotRequestAnnotation)
+	var raw []byte
 	if taken != nil {
-		raw, err := json.Marshal(taken)
-		if err != nil {
+		var err error
+		if raw, err = json.Marshal(taken); err != nil {
 			return fmt.Errorf("recording the snapshot: %w", err)
 		}
-		metav1.SetMetaDataAnnotation(&cluster.ObjectMeta, EtcdSnapshotAnnotation, string(raw))
 	}
-	if err := s.Client.Patch(ctx, cluster, patch); err != nil {
+	err := retry.RetryOnConflict(retry.DefaultRetry, func() error {
+		fresh := &clusterv1.Cluster{}
+		if err := s.Reader.Get(ctx, client.ObjectKeyFromObject(cluster), fresh); err != nil {
+			return fmt.Errorf("reading the cluster: %w", err)
+		}
+		patch := client.MergeFromWithOptions(fresh.DeepCopy(), client.MergeFromWithOptimisticLock{})
+		if answered != "" && fresh.Annotations[EtcdSnapshotRequestAnnotation] == answered {
+			delete(fresh.Annotations, EtcdSnapshotRequestAnnotation)
+		}
+		if taken != nil {
+			metav1.SetMetaDataAnnotation(&fresh.ObjectMeta, EtcdSnapshotAnnotation, string(raw))
+		}
+		if err := s.Client.Patch(ctx, fresh, patch); err != nil {
+			return fmt.Errorf("patching the cluster: %w", err)
+		}
+		fresh.DeepCopyInto(cluster)
+		return nil
+	})
+	if err != nil {
 		return fmt.Errorf("recording the snapshot: %w", err)
 	}
 	return nil

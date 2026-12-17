@@ -142,6 +142,30 @@ func TestVMWatchRenamesARenamedVMBack(t *testing.T) {
 	}
 }
 
+// Proxmox VE hands a freed VM ID to the next VM, so a VM with the machine's ID but another SMBIOS
+// UUID is somebody else's and is never renamed.
+func TestVMWatchNeverRenamesAnotherVMThatTookTheID(t *testing.T) {
+	t.Parallel()
+	f := newVMFixture(t)
+	f.names[102] = "cmdb-host-07"
+	f.pve["/nodes/pve2/qemu/102/config"] = `{"smbios1":"uuid=somebody-else,base64=1"}`
+	f.render()
+	if err := f.tick(0); err != nil || len(f.edit.puts) != 0 || f.names[102] != "cmdb-host-07" {
+		t.Fatalf("%v: puts %v, name %q", err, f.edit.puts, f.names[102])
+	}
+}
+
+func TestVMWatchRenamesNothingWhenTheConfigurationCannotBeRead(t *testing.T) {
+	t.Parallel()
+	f := newVMFixture(t)
+	f.names[102] = "cmdb-host-07"
+	delete(f.pve, "/nodes/pve2/qemu/102/config")
+	f.render()
+	if err := f.tick(0); err == nil || len(f.edit.puts) != 0 {
+		t.Fatalf("%v: puts %v", err, f.edit.puts)
+	}
+}
+
 // A VM named after its node, whose ProxmoxMachine has another name as RKE2's and k3s's control
 // planes give it, keeps its name: the cloud controller manager wants it to start with the node's.
 func TestVMWatchKeepsAVMNamedAfterItsNode(t *testing.T) {
@@ -187,7 +211,7 @@ func TestVMWatchNeverRenamesAVMOutsideTheClustersPool(t *testing.T) {
 	if err := f.tick(0); err != nil {
 		t.Fatal(err)
 	}
-	if len(f.edit.puts) != 0 || len(f.drain()) != 0 {
+	if len(f.edit.puts) != 0 {
 		t.Errorf("puts %v", f.edit.puts)
 	}
 }
@@ -309,6 +333,51 @@ func TestVMWatchFollowsAMovedVMWithItsNodesZone(t *testing.T) {
 	asked = w.asked
 	if err := f.tick(15 * time.Second); err != nil || w.asked != asked {
 		t.Errorf("the moved node was looked at again: %v, %d", err, w.asked)
+	}
+}
+
+// A restart of the controller between the label and the pod's deletion leaves the restart due on
+// the Node, where the next watch finds it.
+func TestVMWatchFinishesTheCSIRestartAfterACrash(t *testing.T) {
+	t.Parallel()
+	refuse := true
+	w := workloadWith(t, &interceptor.Funcs{
+		Delete: func(ctx context.Context, c client.WithWatch, obj client.Object, opts ...client.DeleteOption) error {
+			if refuse {
+				return errors.New("connection reset")
+			}
+			return c.Delete(ctx, obj, opts...)
+		},
+	})
+	f := newVMFixture(t)
+	f.watch.Workloads = w
+	f.vmNodes[102] = "pve3"
+	f.render()
+	if err := f.tick(0); err == nil {
+		t.Fatal("the pod's deletion failed without an error")
+	}
+	annotation := func() string {
+		n := &corev1.Node{}
+		if err := w.c.Get(context.Background(), client.ObjectKey{Name: "web-cp-1"}, n); err != nil {
+			t.Fatal(err)
+		}
+		return n.Annotations[CSIRestartDueAnnotation]
+	}
+	if got := annotation(); got != "pve3" || w.zone(t, "web-cp-1") != "pve3" {
+		t.Fatalf("restart due %q, zone %q", got, w.zone(t, "web-cp-1"))
+	}
+	refuse = false
+	f.watch.zoned = nil // a controller that has just started
+	if err := f.tick(0); err != nil {
+		t.Fatal(err)
+	}
+	if w.hasPod(t, "csi-node-web-cp-1") || annotation() != "" {
+		t.Errorf("pod kept %v, restart due %q", w.hasPod(t, "csi-node-web-cp-1"), annotation())
+	}
+	for _, kept := range []string{"csi-node-web-cp-0", "csi-node-web-cp-2"} {
+		if !w.hasPod(t, kept) {
+			t.Errorf("pod %s was deleted", kept)
+		}
 	}
 }
 

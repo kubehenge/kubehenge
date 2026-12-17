@@ -109,6 +109,7 @@ function SwitchForm({
         void submit();
       }}
     >
+      <p>The old key still opens older exports and backups.</p>
       {current && (
         <PasswordField label="State passphrase" value={passphrase} onChange={setPassphrase} auto="current-password" />
       )}

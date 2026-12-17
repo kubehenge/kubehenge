@@ -7,6 +7,10 @@ import (
 	"testing"
 	"time"
 
+	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
+
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
 )
 
@@ -116,5 +120,45 @@ func TestEtcdQuotaChangesAfterCreation(t *testing.T) {
 	t.Parallel()
 	if !changeableVariables[etcdVariable] {
 		t.Error("the etcd quota cannot be raised on a cluster")
+	}
+}
+
+func TestHealthShowsEtcdSnapshotsFailingAfterOneInterval(t *testing.T) {
+	t.Parallel()
+	since := time.Date(2026, 1, 1, 6, 0, 0, 0, time.UTC)
+	cluster := func(status metav1.ConditionStatus, vars ...clusterv1.ClusterVariable) *clusterv1.Cluster {
+		c := &clusterv1.Cluster{}
+		c.Spec.Topology.Variables = vars
+		c.Status.Conditions = []metav1.Condition{{
+			Type: provisioner.EtcdSnapshotCondition, Status: status, Reason: "Failed", Message: "the volume is offline",
+			LastTransitionTime: metav1.NewTime(since),
+		}}
+		return c
+	}
+	off := clusterv1.ClusterVariable{Name: "etcdSnapshots", Value: apiextensionsv1.JSON{Raw: []byte(`{"enabled":false}`)}}
+	for _, c := range []struct {
+		name    string
+		cluster *clusterv1.Cluster
+		now     time.Time
+		shown   bool
+	}{
+		{"within the interval", cluster(metav1.ConditionFalse), since.Add(11 * time.Hour), false},
+		{"after the interval", cluster(metav1.ConditionFalse), since.Add(13 * time.Hour), true},
+		{"taken again", cluster(metav1.ConditionTrue), since.Add(13 * time.Hour), false},
+		{"switched off", cluster(metav1.ConditionFalse, off), since.Add(13 * time.Hour), false},
+		{"no condition yet", &clusterv1.Cluster{}, since.Add(13 * time.Hour), false},
+	} {
+		var a attention
+		etcdSnapshotAttention(c.cluster, c.now, &a)
+		got := a.sorted()
+		if !c.shown {
+			if len(got) != 0 {
+				t.Errorf("%s: %+v", c.name, got)
+			}
+			continue
+		}
+		if len(got) != 1 || got[0].What != "etcd snapshots failing" || got[0].Message != "the volume is offline" || got[0].Severity != severityWarning {
+			t.Errorf("%s: %+v", c.name, got)
+		}
 	}
 }

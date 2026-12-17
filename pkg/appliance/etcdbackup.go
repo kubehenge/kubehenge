@@ -31,6 +31,10 @@ const (
 	// etcdBackupCredentialTTL is how long the talosconfig the snapshots are taken with lasts. Every
 	// apply and every save of the settings makes a new one.
 	etcdBackupCredentialTTL = 365 * 24 * time.Hour
+	// etcdBackupRenewWithin is how near its end the talosconfig is made again, and etcdBackupRenewEvery
+	// how often a failed renewal is tried again.
+	etcdBackupRenewWithin = 30 * 24 * time.Hour
+	etcdBackupRenewEvery  = 24 * time.Hour
 	// etcdBackupTimeout bounds one snapshot, taken and stored.
 	etcdBackupTimeout = 30 * time.Minute
 )
@@ -106,6 +110,8 @@ func (a *Appliance) stopEtcdSnapshot(ctx context.Context, j *Job) error {
 type TalosAccess interface {
 	BackupConfig(ctx context.Context, admin []byte, address string, ttl time.Duration) ([]byte, error)
 	Snapshot(ctx context.Context, talosconfig []byte, nodes []string) (io.ReadCloser, error)
+	// EtcdData tells whether any node holds etcd's data on its disk, whatever state etcd is in.
+	EtcdData(ctx context.Context, admin []byte, nodes []string) (bool, error)
 	Restore(ctx context.Context, admin []byte, nodes []string, open func() (io.ReadCloser, error), log func(string)) error
 	StartFirstEtcd(ctx context.Context, admin []byte, nodes []string, starts map[string]provisioner.EtcdStart, record func() error, log func(string))
 }
@@ -142,8 +148,8 @@ func (s *EtcdBackupSettings) Validate(targets []BackupTarget) error {
 		errs = append(errs, fmt.Errorf("specRecipients: at most %d keys", maxSpecRecipients))
 	}
 	for i, key := range s.SpecRecipients {
-		if _, err := age.ParseX25519Recipient(key); err != nil {
-			errs = append(errs, fmt.Errorf("specRecipients: %q is not an age public key (age1...)", key))
+		if _, err := age.ParseHybridRecipient(key); err != nil {
+			errs = append(errs, fmt.Errorf("specRecipients: %q is not an age public key (age1pq1...)", key))
 		} else if slices.Contains(s.SpecRecipients[:i], key) {
 			errs = append(errs, fmt.Errorf("specRecipients: %s is given twice", key))
 		}
@@ -169,6 +175,8 @@ type EtcdBackupStatus struct {
 	// SpecKey is set once the appliance holds the recovery key that opens the stored specs' Secrets.
 	// Only an export carries it.
 	SpecKey bool `json:"specKey,omitempty"`
+	// SpecKeyPending is set while a replaced recovery key waits for the last spec to be re-sealed.
+	SpecKeyPending bool `json:"specKeyPending,omitempty"`
 	// Volume is how the backups on the management cluster's own volume go, which need no settings.
 	Volume *VolumeBackupStatus `json:"volume,omitempty"`
 	// Where sums up where the backups are, when the last ran and why one failed.
@@ -212,7 +220,7 @@ func writeJSONFile(path string, v any) error {
 	if err != nil {
 		return fmt.Errorf("encoding %s: %w", path, err)
 	}
-	return writeFileAtomic(path, raw)
+	return WriteFileAtomic(path, raw)
 }
 
 // EtcdBackups returns the backups' settings and how the last snapshot went.
@@ -223,7 +231,7 @@ func (a *Appliance) EtcdBackups() *EtcdBackupStatus {
 		st.Last, st.Error, st.Failed = rec.Last, rec.Error, rec.Failed
 	}
 	if st.Settings != nil {
-		next := nextEtcdBackup(st)
+		next := nextEtcdBackup(st, a.now())
 		st.Next = &next
 	}
 	a.mu.Lock()
@@ -234,16 +242,22 @@ func (a *Appliance) EtcdBackups() *EtcdBackupStatus {
 	st.ExportDue, st.ExportedAt = a.exportDue(st)
 	_, keyErr := os.Stat(a.specKeyFile())
 	st.SpecKey = keyErr == nil
+	_, st.SpecKeyPending = a.retiringSpecIdentity()
 	if sum := st.Summary(); len(sum.Where) > 0 {
 		st.Where = sum
 	}
 	return st
 }
 
-func nextEtcdBackup(st *EtcdBackupStatus) time.Time {
+func nextEtcdBackup(st *EtcdBackupStatus, now time.Time) time.Time {
 	next := st.Settings.Since
 	if st.Last != nil {
-		next = st.Last.Time.Add(time.Duration(st.Settings.EveryHours) * time.Hour)
+		// A last snapshot dated ahead of this clock would hold the next one back until it caught up.
+		last := st.Last.Time
+		if last.After(now) {
+			last = now
+		}
+		next = last.Add(time.Duration(st.Settings.EveryHours) * time.Hour)
 	}
 	if st.Failed != nil && (st.Last == nil || st.Failed.After(st.Last.Time)) {
 		next = later(next, st.Failed.Add(etcdBackupRetry))
@@ -277,7 +291,12 @@ func (a *Appliance) ConfigureEtcdBackups(ctx context.Context, s *EtcdBackupSetti
 	if err := s.Validate(saved.BackupTargets); err != nil {
 		return err
 	}
+	// Pasted keys often end in a newline, which breaks the S3 signature.
+	accessKeyID, secretAccessKey = strings.TrimSpace(accessKeyID), strings.TrimSpace(secretAccessKey)
+	a.keysMu.Lock()
+	defer a.keysMu.Unlock()
 	old, _ := readJSONFile[etcdBackupKeys](a.etcdBackupFile("keys.json"))
+	was := a.SpecRecipients()
 	if accessKeyID == "" && secretAccessKey == "" && old != nil {
 		accessKeyID, secretAccessKey = old.AccessKeyID, old.SecretAccessKey
 	}
@@ -307,16 +326,43 @@ func (a *Appliance) ConfigureEtcdBackups(ctx context.Context, s *EtcdBackupSetti
 		return err
 	}
 	keys.Recipient = identity.Recipient().String()
-	if err := os.MkdirAll(a.etcdBackupDir(), privateDir); err != nil {
+	if err = os.MkdirAll(a.etcdBackupDir(), privateDir); err != nil {
 		return fmt.Errorf("keeping the backups' settings: %w", err)
 	}
-	if err := writeFileAtomic(a.etcdBackupFile(talosconfigName), talosconfig); err != nil {
+	if err = WriteFileAtomic(a.etcdBackupFile(talosconfigName), talosconfig); err != nil {
 		return err
 	}
-	if err := writeJSONFile(a.etcdBackupFile("keys.json"), keys); err != nil {
+	if err = writeJSONFile(a.etcdBackupFile("keys.json"), keys); err != nil {
 		return err
 	}
-	return writeJSONFile(a.etcdBackupFile("settings.json"), s)
+	reseal, err := a.markSpecReseal(was, s.SpecRecipients)
+	if err != nil {
+		return err
+	}
+	if err = writeJSONFile(a.etcdBackupFile("settings.json"), s); err != nil {
+		return err
+	}
+	if !reseal {
+		return nil
+	}
+	if _, err = a.resealSpecs(ctx); err != nil {
+		return fmt.Errorf("a removed recipient still opens stored specs, send the request again or rotate the recovery key to finish: %w", err)
+	}
+	if err := os.Remove(a.etcdBackupFile("spec-reseal.pending")); err != nil {
+		return fmt.Errorf("finishing the re-seal: %w", err)
+	}
+	return nil
+}
+
+// markSpecReseal writes a marker where a recipient is removed, or one is still there. The marker
+// outlives a failed re-seal, so sending the same request again finishes it.
+func (a *Appliance) markSpecReseal(was, now []string) (bool, error) {
+	pending := a.etcdBackupFile("spec-reseal.pending")
+	_, err := os.Stat(pending)
+	if err != nil && !slices.ContainsFunc(was, func(k string) bool { return !slices.Contains(now, k) }) {
+		return false, nil
+	}
+	return true, WriteFileAtomic(pending, nil)
 }
 
 // etcdBackupCredential reads the control-plane nodes from the admin talosconfig into keys, and has
@@ -344,6 +390,8 @@ func (a *Appliance) etcdBackupCredential(ctx context.Context, admin []byte, keys
 // renewEtcdBackupCredential makes the snapshots' talosconfig again after an apply, which may have
 // changed the nodes, when backups are set up.
 func (a *Appliance) renewEtcdBackupCredential(ctx context.Context, admin []byte) error {
+	a.keysMu.Lock()
+	defer a.keysMu.Unlock()
 	keys, err := readJSONFile[etcdBackupKeys](a.etcdBackupFile("keys.json"))
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
@@ -355,10 +403,64 @@ func (a *Appliance) renewEtcdBackupCredential(ctx context.Context, admin []byte)
 	if err != nil {
 		return err
 	}
-	if err := writeFileAtomic(a.etcdBackupFile(talosconfigName), talosconfig); err != nil {
+	if err := WriteFileAtomic(a.etcdBackupFile(talosconfigName), talosconfig); err != nil {
 		return err
 	}
 	return writeJSONFile(a.etcdBackupFile("keys.json"), keys)
+}
+
+// EtcdBackupCredentialExpires is when the snapshots' talosconfig runs out, zero when there is none.
+func (a *Appliance) EtcdBackupCredentialExpires() time.Time {
+	raw, _ := os.ReadFile(a.etcdBackupFile(talosconfigName)) // none read gives the zero time
+	return CredentialsExpire(nil, raw)
+}
+
+// volumeBackupCredentialExpires is when the volume snapshots' talosconfig runs out, zero when there
+// is none.
+func (a *Appliance) volumeBackupCredentialExpires() time.Time {
+	raw, _ := os.ReadFile(a.etcdBackupFile(volumeTalosconfig)) // none read gives the zero time
+	return CredentialsExpire(nil, raw)
+}
+
+// renewEtcdBackupWhenDue makes the bucket's and the volume's snapshot talosconfigs again once less
+// than etcdBackupRenewWithin of one remains, at most once a day, while no run is going. A failure
+// leaves the old one in place. A required passphrase leaves it to the owner's next apply.
+func (a *Appliance) renewEtcdBackupWhenDue(ctx context.Context, now time.Time) error {
+	due := func(expires time.Time) bool {
+		return !expires.IsZero() && expires.Sub(now) < etcdBackupRenewWithin
+	}
+	bucketDue, volumeDue := due(a.EtcdBackupCredentialExpires()), due(a.volumeBackupCredentialExpires())
+	if !bucketDue && !volumeDue {
+		return nil
+	}
+	if a.Idle() != nil || a.PassphraseNeeded() {
+		return nil //nolint:nilerr // a run is going or the owner holds the passphrase: nothing to try now
+	}
+	a.mu.Lock()
+	tooSoon := now.Sub(a.etcdRenewTried) < etcdBackupRenewEvery
+	if !tooSoon {
+		a.etcdRenewTried = now
+	}
+	a.mu.Unlock()
+	if tooSoon {
+		return nil
+	}
+	key, err := a.statePassphrase(ctx, "")
+	if err != nil {
+		return err
+	}
+	admin, err := a.stateCredential(ctx, key, talosconfigName)
+	if err != nil {
+		return err
+	}
+	var errs []error
+	if bucketDue {
+		errs = append(errs, a.renewEtcdBackupCredential(ctx, admin))
+	}
+	if volumeDue {
+		errs = append(errs, a.renewVolumeBackupCredential(ctx, admin))
+	}
+	return errors.Join(errs...)
 }
 
 // EtcdBackupKeysStored tells whether an access key for the backups is kept.
@@ -386,19 +488,24 @@ func targetOf(targets []BackupTarget, name string) BackupTarget {
 	return targets[i]
 }
 
+// OpenTarget reaches a backup target the way the saved settings say: through the proxy, trusting the
+// site CA and the target's own.
+func (a *Appliance) OpenTarget(t *provisioner.BackupTarget, credential map[string][]byte) (provisioner.ObjectStore, error) { //nolint:ireturn // an OpenStore
+	if a.Dir == "" {
+		return provisioner.OpenTarget(t, credential) //nolint:wrapcheck // the target's own errors name it
+	}
+	return provisioner.OpenTargetVia(&SavedTransport{Dir: a.Dir, ProxmoxURL: a.ProxmoxURL, ExtraCA: t.CACertificate}, t, credential) //nolint:wrapcheck // as above
+}
+
 func (a *Appliance) openEtcdStore(t *BackupTarget, keys *etcdBackupKeys) (provisioner.ObjectStore, error) { //nolint:ireturn // the store OpenStore makes
 	open := a.OpenStore
 	if open == nil {
-		open = provisioner.OpenTarget
+		open = a.OpenTarget
 	}
 	checksums := !t.NoChecksums
-	ca := t.CACertificate
-	if ca == "" && t.Endpoint != "" {
-		ca = a.siteCA()
-	}
 	store, err := open(&provisioner.BackupTarget{
 		Name: t.Name, Endpoint: t.Endpoint, Bucket: t.Bucket, Region: t.Region, Prefix: t.Prefix,
-		CACertificate: ca, Checksums: &checksums,
+		CACertificate: t.CACertificate, Checksums: &checksums,
 	}, map[string][]byte{"accessKeyID": []byte(keys.AccessKeyID), "secretAccessKey": []byte(keys.SecretAccessKey)})
 	if err != nil {
 		return nil, fmt.Errorf("target %s: %w", t.Name, err)
@@ -409,7 +516,7 @@ func (a *Appliance) openEtcdStore(t *BackupTarget, keys *etcdBackupKeys) (provis
 // etcdIdentity opens the identity the target keeps for the management cluster's snapshots with the
 // passphrase, or makes one and stores it there, encrypted with the passphrase at scrypt's work
 // factor, age's own when 0.
-func etcdIdentity(ctx context.Context, store provisioner.ObjectStore, prefix, passphrase string, workFactor int) (*age.X25519Identity, error) {
+func etcdIdentity(ctx context.Context, store provisioner.ObjectStore, prefix, passphrase string, workFactor int) (*age.HybridIdentity, error) {
 	key := provisioner.ManagementEtcdIdentity(prefix)
 	r, err := store.Get(ctx, key)
 	switch {
@@ -419,7 +526,7 @@ func etcdIdentity(ctx context.Context, store provisioner.ObjectStore, prefix, pa
 	case !errors.Is(err, provisioner.ErrNoObject):
 		return nil, fmt.Errorf("reading the snapshots' key: %w", err)
 	}
-	identity, err := age.GenerateX25519Identity()
+	identity, err := age.GenerateHybridIdentity()
 	if err != nil {
 		return nil, fmt.Errorf("making the snapshots' key: %w", err)
 	}
@@ -434,7 +541,7 @@ func etcdIdentity(ctx context.Context, store provisioner.ObjectStore, prefix, pa
 }
 
 // sealIdentity encrypts identity with the passphrase at scrypt's work factor, age's own when 0.
-func sealIdentity(identity *age.X25519Identity, passphrase string, workFactor int) ([]byte, error) {
+func sealIdentity(identity *age.HybridIdentity, passphrase string, workFactor int) ([]byte, error) {
 	to, err := age.NewScryptRecipient(passphrase)
 	if err != nil {
 		return nil, fmt.Errorf("encrypting the snapshots' key: %w", err)
@@ -456,7 +563,7 @@ func sealIdentity(identity *age.X25519Identity, passphrase string, workFactor in
 	return sealed.Bytes(), nil
 }
 
-func openIdentity(r io.Reader, passphrase string) (*age.X25519Identity, error) {
+func openIdentity(r io.Reader, passphrase string) (*age.HybridIdentity, error) {
 	with, err := age.NewScryptIdentity(passphrase)
 	if err != nil {
 		return nil, fmt.Errorf("opening the snapshots' key: %w", err)
@@ -469,7 +576,7 @@ func openIdentity(r io.Reader, passphrase string) (*age.X25519Identity, error) {
 	if err != nil {
 		return nil, fmt.Errorf("reading the snapshots' key: %w", err)
 	}
-	identity, err := age.ParseX25519Identity(strings.TrimSpace(string(raw)))
+	identity, err := age.ParseHybridIdentity(strings.TrimSpace(string(raw)))
 	if err != nil {
 		return nil, fmt.Errorf("reading the snapshots' key: %w", err)
 	}
@@ -688,16 +795,16 @@ func (a *Appliance) backUpToTarget(ctx context.Context, b *backupSetup, berr err
 		a.etcdBackupFailed(berr)
 		return nil, berr
 	}
-	stored, err := storeEtcdSnapshot(ctx, b, file, taken)
+	stored, err := storeEtcdSnapshot(ctx, b, file, taken, a.now())
 	if err != nil {
 		if !snapshotStopped(ctx) {
 			a.etcdBackupFailed(err)
 		}
-		return stored, err
+		return nil, err
 	}
 	rec := a.etcdBackupRecord()
-	rec.Last, rec.Error, rec.Failed = stored, "", nil
-	return stored, writeJSONFile(a.etcdBackupFile("status.json"), rec)
+	rec.Last, rec.Error, rec.Failed = stored.snap, pruneWarning(stored.pruneErr), nil
+	return stored.snap, writeJSONFile(a.etcdBackupFile("status.json"), rec)
 }
 
 func (a *Appliance) etcdBackupRecord() *etcdBackupRecord {
@@ -719,21 +826,38 @@ func (a *Appliance) etcdBackupFailed(err error) {
 	}
 }
 
-func storeEtcdSnapshot(ctx context.Context, b *backupSetup, file string, taken *provisioner.EtcdSnapshot) (*provisioner.EtcdSnapshot, error) {
+// pruneWarning is what a snapshot that was stored shows when the older ones could not be deleted.
+func pruneWarning(pruneErr error) string {
+	if pruneErr == nil {
+		return ""
+	}
+	return "The snapshot was taken, but " + pruneErr.Error()
+}
+
+// storedSnapshot is a snapshot that was stored, and why the older ones could not be deleted.
+type storedSnapshot struct {
+	snap     *provisioner.EtcdSnapshot
+	pruneErr error
+}
+
+// storeEtcdSnapshot stores the snapshot. A failure to delete the older ones is returned apart, as
+// the snapshot is stored.
+func storeEtcdSnapshot(ctx context.Context, b *backupSetup, file string, taken *provisioner.EtcdSnapshot, now time.Time) (storedSnapshot, error) {
 	// The bucket fills in its own record of the snapshot.
 	snap := *taken
-	to, err := age.ParseX25519Recipient(b.keys.Recipient)
+	to, err := age.ParseHybridRecipient(b.keys.Recipient)
 	if err != nil {
-		return nil, fmt.Errorf("the snapshots' key: %w", err)
+		return storedSnapshot{}, fmt.Errorf("the snapshots' key: %w", err)
 	}
 	folder := provisioner.ManagementEtcdFolder(b.target.Prefix)
 	if err = storeFile(ctx, b.store, folder, &snap, file, to); err != nil {
-		return nil, fmt.Errorf("storing the snapshot: %w", err)
+		return storedSnapshot{}, fmt.Errorf("storing the snapshot: %w", err)
 	}
-	if _, err = provisioner.PruneEtcdSnapshots(ctx, b.store, folder, b.settings.Keep); err != nil {
-		return &snap, fmt.Errorf("deleting older snapshots: %w", err)
+	var pruneErr error
+	if _, err = provisioner.PruneEtcdSnapshots(ctx, b.store, folder, b.settings.Keep, now); err != nil {
+		pruneErr = fmt.Errorf("deleting older snapshots: %w", err)
 	}
-	return &snap, nil
+	return storedSnapshot{&snap, pruneErr}, nil
 }
 
 // ListEtcdSnapshots lists the management cluster's snapshots in the target, newest first.

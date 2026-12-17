@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -119,8 +120,15 @@ type EtcdRestoreStatus struct {
 	Message  string     `json:"message,omitempty"`
 	Started  time.Time  `json:"started"`
 	Finished *time.Time `json:"finished,omitempty"`
-	// Paused is set when the restore paused the cluster, and so unpauses it.
+	// Recovered says what recovery did to a restore that failed: "restored" when it finished the
+	// restore, "unchanged" when it put the nodes back as they were. Empty when it did neither.
+	Recovered string `json:"recovered,omitempty"`
+	// Paused is set before the restore pauses the cluster, and so unpauses it.
 	Paused bool `json:"paused,omitempty"`
+	// OwnCopy and OwnSHA256 are the file and checksum of a Talos reset's copy of the kept node's
+	// etcd, so that a restarted controller can go on with it.
+	OwnCopy   string `json:"ownCopy,omitempty"`
+	OwnSHA256 string `json:"ownSHA256,omitempty"`
 }
 
 // RestoreInProgress tells whether a cluster is being restored.
@@ -209,6 +217,9 @@ type EtcdRestorer struct {
 	Events events.EventRecorder
 	Now    func() time.Time
 
+	scratchMu      sync.Mutex
+	scratchCleared bool
+
 	endedMu sync.Mutex
 	// unrecorded are the restores this process ended but could not record yet, by cluster.
 	unrecorded map[client.ObjectKey]EtcdRestoreStatus
@@ -229,6 +240,9 @@ func (r *EtcdRestorer) SetupWithManager(mgr ctrl.Manager) error {
 
 // Reconcile implements reconcile.Reconciler.
 func (r *EtcdRestorer) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
+	if err := r.clearScratch(ctx); err != nil {
+		return ctrl.Result{}, err
+	}
 	cluster := &clusterv1.Cluster{}
 	if err := r.Reader.Get(ctx, req.NamespacedName, cluster); err != nil {
 		if apierrors.IsNotFound(err) {
@@ -261,6 +275,7 @@ func (r *EtcdRestorer) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Re
 			return ctrl.Result{}, run.saveFinal(ctx)
 		}
 		// The controller stopped during this restore, so what it did is finished or undone now.
+		defer run.dropOwn()
 		err := run.recover(ctx, errors.New("the controller restarted during the restore"))
 		return ctrl.Result{}, run.finish(ctx, err)
 	}
@@ -371,7 +386,7 @@ func (run *restoreRun) prepare(ctx context.Context) error {
 			return fmt.Errorf("no control-plane VM of the cluster exists in Proxmox VE (missing: %s), so there is no node to restore etcd on. Rebuild it from its saved file with `kubehenge cluster create --from <file>`",
 				strings.Join(run.status.Missing, ", "))
 		}
-		return errors.New("no control-plane VM of the cluster runs")
+		return errors.New("no control-plane VM of the cluster runs. Start it in Proxmox VE and ask again")
 	}
 	run.status.Machine, run.status.Node = run.nodes[0].Machine, run.nodes[0].Node
 	for _, n := range run.nodes[1:] {
@@ -475,6 +490,13 @@ func (run *restoreRun) reach(ctx context.Context, n *RestoreNode) error {
 		return nil
 	}
 	if _, err := run.r.Guests.Run(ctx, n.VMID, "true\n", guestCheckTimeout); err != nil {
+		if !run.reset() {
+			// Its etcd cannot be stopped, and the restored one has a cluster ID its member cannot join,
+			// so the machine is replaced as one whose VM is off.
+			ctrl.LoggerFrom(ctx).Info("replacing a node whose guest agent does not answer", "machine", n.Machine, "error", err)
+			run.status.Replaced = append(run.status.Replaced, n.Machine)
+			return nil
+		}
 		return fmt.Errorf("the guest agent of %s does not run commands, so its etcd cannot be stopped: %w", n.Machine, err)
 	}
 	run.nodes = append(run.nodes, *n)
@@ -549,11 +571,12 @@ func (run *restoreRun) pause(ctx context.Context) error {
 	if ptr.Deref(run.cluster.Spec.Paused, false) {
 		return nil
 	}
-	if err := run.setPaused(ctx, new(true)); err != nil {
+	// The intent is saved first, so that a restart between the two writes still unpauses.
+	run.status.Paused = true
+	if err := run.save(ctx); err != nil {
 		return err
 	}
-	run.status.Paused = true
-	return run.save(ctx)
+	return run.setPaused(ctx, new(true))
 }
 
 // saveBefore snapshots etcd as it is into the restore's target, so that a restore from the wrong
@@ -819,6 +842,21 @@ func (run *restoreRun) replace(ctx context.Context) error {
 	return errors.Join(errs...)
 }
 
+// What recovery did to a failed restore (EtcdRestoreStatus.Recovered).
+const (
+	recoveredRestored  = "restored"
+	recoveredUnchanged = "unchanged"
+)
+
+// recovered joins the errors of a recovery, whose first is the cause, and records what it did when
+// nothing else failed.
+func (run *restoreRun) recovered(outcome string, errs []error) error {
+	if errors.Join(errs[1:]...) == nil {
+		run.status.Recovered = outcome
+	}
+	return errors.Join(errs...)
+}
+
 // recover finishes or undoes what a restore that failed did, by the phase it got to: before etcd
 // was restored, it starts every control-plane node again as it was. After, it finishes the
 // restore, since the other nodes' etcd would take back the cluster from before. Past a reset of
@@ -830,7 +868,7 @@ func (run *restoreRun) recover(ctx context.Context, cause error) error {
 	errs := []error{cause, run.removeTranscoded(ctx)}
 	if run.status.Phase == RestorePreparing {
 		run.status.Replaced = nil
-		return errors.Join(append(errs, run.unpause(ctx))...)
+		return run.recovered(recoveredUnchanged, append(errs, run.unpause(ctx)))
 	}
 	if err := run.knowNodes(ctx); err != nil {
 		return errors.Join(append(errs, err, errors.New("control-plane nodes left unchanged. Restore by hand as the steps say"))...)
@@ -839,18 +877,20 @@ func (run *restoreRun) recover(ctx context.Context, cause error) error {
 	switch run.status.Phase {
 	case RestoreFetching:
 		run.status.Replaced = nil
-		errs = append(errs, run.on(ctx, run.nodes[0], "removing the fetched snapshot", run.scripts.Clean))
-		return errors.Join(append(errs, run.unpause(ctx))...)
+		errs = append(errs, run.dropReceivers(ctx), run.on(ctx, run.nodes[0], "removing the fetched snapshot", run.scripts.Clean))
+		return run.recovered(recoveredUnchanged, append(errs, run.unpause(ctx)))
 	case RestoreRestoring:
-		_, err := run.r.Guests.Run(ctx, run.nodes[0].VMID, run.scripts.Restored, guestCheckTimeout)
+		_, err := run.r.Guests.Run(ctx, run.nodes[0].VMID, run.scripts.Restored, guestStepTimeout)
 		restored = err == nil
 	case RestoreStarting, RestoreReplacing:
 		restored = true
 	case RestorePreparing, RestoreStopping, RestoreSucceeded, RestoreFailed:
 	}
+	outcome := ""
 	switch {
 	case restored:
 		errs = append(errs, run.finishRestored(ctx)...)
+		outcome = recoveredRestored
 	case run.status.Alone:
 		errs = append(errs, run.keepAlone(ctx)...)
 	default:
@@ -858,8 +898,9 @@ func (run *restoreRun) recover(ctx context.Context, cause error) error {
 		for _, n := range run.nodes {
 			errs = append(errs, run.on(ctx, n, "starting the control plane as it was", run.scripts.StartNoWait))
 		}
+		outcome = recoveredUnchanged
 	}
-	return errors.Join(append(errs, run.unpause(ctx))...)
+	return run.recovered(outcome, append(errs, run.unpause(ctx)))
 }
 
 // finishRestored starts the restored node's control plane, if it may not be running, and replaces
@@ -960,6 +1001,12 @@ func (run *restoreRun) finish(ctx context.Context, err error) error {
 	if err != nil {
 		run.status.FailedIn = run.status.Phase
 		run.status.Phase, run.status.Message = RestoreFailed, err.Error()
+		switch run.status.Recovered {
+		case recoveredRestored:
+			run.status.Message = strings.TrimSuffix(run.status.Message, ".") + ". etcd was restored, the cluster runs again."
+		case recoveredUnchanged:
+			run.status.Message = strings.TrimSuffix(run.status.Message, ".") + ". etcd was not changed, every control plane runs as before."
+		}
 		kind, reason = corev1.EventTypeWarning, "EtcdRestoreFailed"
 		if run.reset() {
 			reason = "ControlPlaneRecoveryFailed"
@@ -1018,7 +1065,7 @@ func (run *restoreRun) succeededMessage() string {
 	if ptr.Deref(run.cluster.Spec.Paused, false) && !s.Paused {
 		m += " The cluster was paused before the restore and stays paused until it is unpaused."
 	}
-	return m
+	return m + " Volume data is not restored, and disks and volumes made after the snapshot stay as they are."
 }
 
 // The restorer writes only what it owns of the cluster, with no read first: the status annotation,
@@ -1146,4 +1193,38 @@ func (r *EtcdRestorer) now() time.Time {
 		return r.Now()
 	}
 	return time.Now()
+}
+
+// clearScratch removes, once per process, the files restores of an earlier one left in
+// ScratchDir, except the copy an unfinished restore's status names.
+func (r *EtcdRestorer) clearScratch(ctx context.Context) error {
+	r.scratchMu.Lock()
+	defer r.scratchMu.Unlock()
+	if r.scratchCleared {
+		return nil
+	}
+	var clusters clusterv1.ClusterList
+	if err := r.Reader.List(ctx, &clusters); err != nil {
+		return fmt.Errorf("listing the clusters to clear old restore files: %w", err)
+	}
+	keep := map[string]bool{}
+	for i := range clusters.Items {
+		if s, ok := EtcdRestoreStatusOf(&clusters.Items[i]); ok && s.Finished == nil && s.OwnCopy != "" {
+			keep[filepath.Clean(s.OwnCopy)] = true
+		}
+	}
+	dir := r.ScratchDir
+	if dir == "" {
+		dir = os.TempDir()
+	}
+	for _, pattern := range []string{ownCopyPattern, scratchSnapshotPattern} {
+		old, _ := filepath.Glob(filepath.Join(dir, pattern))
+		for _, name := range old {
+			if !keep[filepath.Clean(name)] {
+				_ = os.Remove(name)
+			}
+		}
+	}
+	r.scratchCleared = true
+	return nil
 }

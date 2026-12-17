@@ -2,6 +2,8 @@ package ui
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"sync"
 	"time"
@@ -24,9 +26,11 @@ type Workload struct {
 	Dynamic dynamic.Interface
 	// Readyz answers the API server's verbose readiness check, with any failed checks.
 	Readyz func(ctx context.Context) (string, error)
-	// Alerts answers what fires in the monitoring add-on's Alertmanager and is neither silenced nor
-	// inhibited, as its API's JSON.
+	// Alerts answers what fires in the monitoring add-on's Alertmanager, silenced alerts included but
+	// not inhibited ones, as its API's JSON.
 	Alerts func(ctx context.Context) ([]byte, error)
+	// NodeMetrics answers metrics.k8s.io's node usage as its JSON. It may be nil.
+	NodeMetrics func(ctx context.Context) ([]byte, error)
 	// Metrics opens the API server's /metrics, for the deprecated APIs in use. It may be nil.
 	Metrics provisioner.MetricsSource
 	// Close lets go of its idle connections. It may be nil.
@@ -75,12 +79,15 @@ func connectWorkload(server string, ca []byte, token string) (*Workload, error) 
 		Alerts: func(ctx context.Context) ([]byte, error) {
 			body, err := kube.CoreV1().RESTClient().Get().
 				AbsPath("/api/v1/namespaces", provisioner.MonitoringNamespace, "services", provisioner.AlertmanagerProxyName, "proxy/api/v2/alerts").
-				Param("active", "true").Param("silenced", "false").Param("inhibited", "false").
+				Param("active", "true").Param("silenced", "true").Param("inhibited", "false").
 				DoRaw(ctx)
 			if err != nil {
 				return nil, fmt.Errorf("asking Alertmanager: %w", err)
 			}
 			return body, nil
+		},
+		NodeMetrics: func(ctx context.Context) ([]byte, error) {
+			return kube.CoreV1().RESTClient().Get().AbsPath("/apis/metrics.k8s.io/v1beta1/nodes").DoRaw(ctx)
 		},
 		Metrics: provisioner.KubeMetrics(kube),
 		Close:   hc.CloseIdleConnections,
@@ -133,7 +140,9 @@ func (s *Server) reach(ctx context.Context, kube client.Client, c *clusterv1.Clu
 	if !now.Before(expires) {
 		return nil, expires, nil
 	}
-	key := c.Namespace + "/" + c.Name + "/" + string(c.UID) + "/" + string(id)
+	// The address and CA are in the key, so that a connection to an endpoint that moved is not reused.
+	endpoint := sha256.Sum256(append([]byte(server+"\x00"), ca...))
+	key := c.Namespace + "/" + c.Name + "/" + string(c.UID) + "/" + string(id) + "/" + hex.EncodeToString(endpoint[:])
 	wc := &s.workloads
 	wc.mu.Lock()
 	defer wc.mu.Unlock()

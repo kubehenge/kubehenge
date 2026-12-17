@@ -14,12 +14,12 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-
-	"k8s.io/apimachinery/pkg/util/validation"
+	"unicode"
 
 	"github.com/kubehenge/kubehenge/pkg/acme"
 	"github.com/kubehenge/kubehenge/pkg/appliance"
 	"github.com/kubehenge/kubehenge/pkg/certfiles"
+	"github.com/kubehenge/kubehenge/pkg/provisioner"
 )
 
 // PublicAddress is the address users reach the interface at: the one an administrator set on the
@@ -101,7 +101,16 @@ func addressHost(name string) (string, bool) {
 	if addr, err := netip.ParseAddr(strings.Trim(name, "[]")); err == nil {
 		return addr.Unmap().String(), addr.Zone() == ""
 	}
-	return name, name != "" && len(validation.IsDNS1123Subdomain(name)) == 0
+	return name, provisioner.ValidHostName(name) && !strings.HasSuffix(name, ".")
+}
+
+func isASCII(s string) bool {
+	for _, r := range s {
+		if r > unicode.MaxASCII {
+			return false
+		}
+	}
+	return true
 }
 
 // schemeHTTPS is the scheme of every address the interface gives out or takes.
@@ -165,8 +174,16 @@ func (s *Server) setPublicAddress(w http.ResponseWriter, r *http.Request, u user
 	}
 	host, ok := addressHost(req.Name)
 	if !ok {
+		hint := ""
+		if !isASCII(req.Name) {
+			hint = ". Write other letters in punycode, such as xn--mnchen-3ya.example"
+		}
 		writeCertificateError(w, http.StatusUnprocessableEntity, "bad-address",
-			fmt.Sprintf("Not a DNS name or an IP address: %q. Give one, such as kubehenge.example.org", req.Name), nil)
+			fmt.Sprintf("Not a DNS name or an IP address: %q. Give one, such as kubehenge.example.org%s", req.Name, hint), nil)
+		return
+	}
+	if bad, status := acmeAddressRefusal(c, host); bad != nil {
+		writeCertificateError(w, status, bad.Code, bad.Message, nil)
 		return
 	}
 	if !lockChange(w, c) {
@@ -197,6 +214,18 @@ func (s *Server) setPublicAddress(w http.ResponseWriter, r *http.Request, u user
 	}
 	s.Log.InfoContext(r.Context(), "interface public address changed", "user", u.ticket.Username, "address", next)
 	writeJSON(w, http.StatusOK, s.certificateViewOf(r.Context(), c))
+}
+
+// acmeAddressRefusal is why ACME, when it is on, orders no certificate for host, with the status to
+// answer: an IP address conflicts with ACME, and a name without a dot is not one it orders for.
+func acmeAddressRefusal(c *InterfaceCertificate, host string) (*acme.RefusalError, int) {
+	if c.acme == nil || c.acme.View() == nil {
+		return nil, 0
+	}
+	if _, err := netip.ParseAddr(host); err == nil {
+		return acme.NoPublicName(), http.StatusConflict
+	}
+	return acme.CheckName(host), http.StatusUnprocessableEntity
 }
 
 // addressNotChanged answers a change cut short, with the address files, Headlamp's included, and

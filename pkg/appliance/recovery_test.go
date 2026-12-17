@@ -14,6 +14,12 @@ import (
 	"time"
 
 	"filippo.io/age"
+	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/client-go/kubernetes"
+	"k8s.io/client-go/kubernetes/fake"
+
+	"github.com/kubehenge/kubehenge/pkg/provisioner"
 )
 
 const exportPassphrase = "an export passphrase of its own"
@@ -139,6 +145,33 @@ func TestExportIsDueUntilTakenAndAfterEachChange(t *testing.T) {
 	}
 }
 
+func TestExportIsDueAfterAnAppliedSettingsChange(t *testing.T) {
+	t.Parallel()
+	a, _, now := backedUp(t)
+	ctx := context.Background()
+	configure(t, a, *now)
+	if _, err := a.TakeEtcdSnapshot(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.ExportState(ctx, passphrase, exportPassphrase); err != nil {
+		t.Fatal(err)
+	}
+	saved := a.SavedSettings()
+	if err := writeJSONFile(filepath.Join(a.workdir(), "settings.json"), saved); err != nil {
+		t.Fatal(err)
+	}
+	if a.EtcdBackups().ExportDue {
+		t.Fatal("an apply with unchanged settings makes the export due")
+	}
+	saved.Nodes = append(saved.Nodes, "pve2")
+	if err := writeJSONFile(filepath.Join(a.workdir(), "settings.json"), saved); err != nil {
+		t.Fatal(err)
+	}
+	if !a.EtcdBackups().ExportDue {
+		t.Fatal("a changed applied setting leaves the export current")
+	}
+}
+
 func TestExportIsDueAtOnceWhenTheRecoveryKeyIsMade(t *testing.T) {
 	t.Parallel()
 	a, _, now := backedUp(t)
@@ -163,11 +196,11 @@ func TestExportIsDueAtOnceWhenTheRecoveryKeyIsMade(t *testing.T) {
 func TestSpecsAreSealedToTheExtraRecipientsAndOpenOffline(t *testing.T) {
 	t.Parallel()
 	a, _, now := backedUp(t)
-	offline, err := age.GenerateX25519Identity()
+	offline, err := age.GenerateHybridIdentity()
 	if err != nil {
 		t.Fatal(err)
 	}
-	stranger, err := age.GenerateX25519Identity()
+	stranger, err := age.GenerateHybridIdentity()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -200,7 +233,7 @@ func distinctKeys(t *testing.T, n int) []string {
 	t.Helper()
 	keys := make([]string, n)
 	for i := range keys {
-		id, err := age.GenerateX25519Identity()
+		id, err := age.GenerateHybridIdentity()
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -211,14 +244,14 @@ func distinctKeys(t *testing.T, n int) []string {
 
 func TestSpecRecipientsAreValidated(t *testing.T) {
 	t.Parallel()
-	id, err := age.GenerateX25519Identity()
+	id, err := age.GenerateHybridIdentity()
 	if err != nil {
 		t.Fatal(err)
 	}
 	good := id.Recipient().String()
 	for name, keys := range map[string][]string{
 		"a secret key":    {id.String()},
-		"not a key":       {"age1nonsense"},
+		"not a key":       {"age1pq1nonsense"},
 		"empty":           {""},
 		"a duplicate":     {good, good},
 		"too many":        distinctKeys(t, maxSpecRecipients+1),
@@ -256,13 +289,13 @@ func TestImportRestoresWhatTheExportCarried(t *testing.T) {
 	if _, err = fresh.OpenSpecSecret(sealedSecret); !errors.Is(err, ErrNoSpecKey) {
 		t.Fatalf("a new appliance without the key opened a Secret: %v", err)
 	}
-	if err = fresh.ImportState(ctx, bundle, "not the export passphrase"); !errors.Is(err, ErrExportPassphrase) {
+	if _, err = fresh.ImportState(ctx, bundle, "not the export passphrase"); !errors.Is(err, ErrExportPassphrase) {
 		t.Fatalf("wrong export passphrase: %v", err)
 	}
 	if fresh.HasState() || fresh.SavedSettings() != nil {
 		t.Fatal("a refused import left files behind")
 	}
-	if err = fresh.ImportState(ctx, bundle, exportPassphrase); err != nil {
+	if _, err = fresh.ImportState(ctx, bundle, exportPassphrase); err != nil {
 		t.Fatal(err)
 	}
 	if !fresh.HasState() || fresh.SavedSettings() == nil || fresh.EtcdBackups().Settings == nil || fresh.EtcdBackups().ExportDue {
@@ -281,7 +314,7 @@ func TestImportRestoresWhatTheExportCarried(t *testing.T) {
 	if j := waitFor(t, fresh); j.State != "succeeded" || !bytes.Equal(talos.restored, etcdDatabase()) {
 		t.Fatalf("restore on the imported appliance: %+v", j)
 	}
-	if err = fresh.ImportState(ctx, bundle, exportPassphrase); !errors.Is(err, ErrHasState) {
+	if _, err = fresh.ImportState(ctx, bundle, exportPassphrase); !errors.Is(err, ErrHasState) {
 		t.Fatalf("import over a state: %v", err)
 	}
 }
@@ -297,7 +330,7 @@ func TestExportCarriesTheStateKey(t *testing.T) {
 		t.Fatal(err)
 	}
 	fresh, _ := freshAppliance(t, store)
-	if err = fresh.ImportState(ctx, bundle, exportPassphrase); err != nil {
+	if _, err = fresh.ImportState(ctx, bundle, exportPassphrase); err != nil {
 		t.Fatal(err)
 	}
 	if kept, readErr := os.ReadFile(fresh.stateKeyPath()); readErr != nil || string(kept) != passphrase || fresh.PassphraseNeeded() {
@@ -311,7 +344,7 @@ func TestExportCarriesTheStateKey(t *testing.T) {
 		t.Fatal(err)
 	}
 	fresh, _ = freshAppliance(t, store)
-	if err = fresh.ImportState(ctx, bundle, exportPassphrase); err != nil {
+	if _, err = fresh.ImportState(ctx, bundle, exportPassphrase); err != nil {
 		t.Fatal(err)
 	}
 	if _, statErr := os.Stat(fresh.stateKeyPath()); !errors.Is(statErr, os.ErrNotExist) || !fresh.PassphraseRequired() {
@@ -319,6 +352,34 @@ func TestExportCarriesTheStateKey(t *testing.T) {
 	}
 	if _, err = fresh.Credential(ctx, hardened, "talosconfig"); err != nil {
 		t.Fatalf("the imported sealed key: %v", err)
+	}
+}
+
+// An import that fails after the keys leaves no state, so a retry is not refused.
+func TestImportWritesTheStateLast(t *testing.T) {
+	t.Parallel()
+	a, store, now := backedUp(t)
+	ctx := context.Background()
+	configure(t, a, *now)
+	bundle, err := a.ExportState(ctx, passphrase, exportPassphrase)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fresh, _ := freshAppliance(t, store)
+	if err = os.MkdirAll(fresh.exportFile(), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = fresh.ImportState(ctx, bundle, exportPassphrase); err == nil {
+		t.Fatal("the import succeeded over a blocked export record")
+	}
+	if fresh.HasState() {
+		t.Fatal("a failed import left a state, which refuses the retry")
+	}
+	if err = os.Remove(fresh.exportFile()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = fresh.ImportState(ctx, bundle, exportPassphrase); err != nil {
+		t.Fatalf("the retry: %v", err)
 	}
 }
 
@@ -339,7 +400,7 @@ func TestImportRefusesATamperedOrForeignFile(t *testing.T) {
 		"header":  flip(bundle, 100),
 	} {
 		fresh, _ := freshAppliance(t, store)
-		if err := fresh.ImportState(ctx, mangled, exportPassphrase); !errors.Is(err, ErrExportDamaged) {
+		if _, err := fresh.ImportState(ctx, mangled, exportPassphrase); !errors.Is(err, ErrExportDamaged) {
 			t.Errorf("%s: %v", name, err)
 		}
 		if fresh.HasState() {
@@ -388,6 +449,48 @@ func appliesIn(log string) []string {
 	return out
 }
 
+// leasedTalos puts the management cluster's lease back at a generation when it restores etcd.
+type leasedTalos struct {
+	fakeManagementTalos
+
+	cluster *fake.Clientset
+}
+
+func (f *leasedTalos) Restore(ctx context.Context, admin []byte, nodes []string, open func() (io.ReadCloser, error), log func(string)) error {
+	cm := &corev1.ConfigMap{Name: leaseConfigMap, Namespace: interfaceNamespace, Data: map[string]string{"generation": "3"}}
+	if _, err := f.cluster.CoreV1().ConfigMaps(interfaceNamespace).Create(ctx, cm, metav1.CreateOptions{}); err != nil {
+		return err
+	}
+	return f.fakeManagementTalos.Restore(ctx, admin, nodes, open, log)
+}
+
+func TestRecreateAdoptsTheRestoredClustersLease(t *testing.T) {
+	t.Parallel()
+	a, _, now := backedUp(t)
+	ctx := context.Background()
+	configure(t, a, *now)
+	taken, err := a.TakeEtcdSnapshot(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cluster := fake.NewClientset()
+	a.ManagementClient = func([]byte) (kubernetes.Interface, error) { return cluster, nil }
+	a.Talos = &leasedTalos{cluster: cluster}
+	if err = os.Remove(a.leasePath()); err != nil && !errors.Is(err, os.ErrNotExist) {
+		t.Fatal(err)
+	}
+	var ready bool
+	if err = a.RecreateManagement(ctx, taken.Name, passphrase, ticket(), func(context.Context, []byte) error { ready = true; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if j := waitFor(t, a); j.State != "succeeded" || !ready {
+		t.Fatalf("recreate %+v, ready %v", j, ready)
+	}
+	if local, remote := a.localGeneration(), clusterGeneration(t, cluster); local != 4 || remote != 4 {
+		t.Fatalf("generations: local %d, cluster %d, want both 4", local, remote)
+	}
+}
+
 func TestRecreateMakesTheVMsBeforeTheRestoreAndAppliesWholeAfter(t *testing.T) {
 	t.Parallel()
 	a, _, now := backedUp(t)
@@ -423,5 +526,110 @@ func TestRecreateMakesTheVMsBeforeTheRestoreAndAppliesWholeAfter(t *testing.T) {
 	all := appliesIn(traced.tofuLog)
 	if len(all) != 2 || strings.Contains(all[1], "-target") {
 		t.Fatalf("applies in all: %q, want the targeted one, then a whole one", all)
+	}
+}
+
+func TestExportIsDueAfterTheStatePassphraseChanges(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	a, _, now := backedUp(t)
+	configure(t, a, *now)
+	if _, err := a.TakeEtcdSnapshot(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.ExportState(ctx, passphrase, exportPassphrase); err != nil {
+		t.Fatal(err)
+	}
+	steps := []struct {
+		name string
+		do   func() error
+	}{
+		{"required", func() error { return a.RequirePassphrase(ctx, "", hardened) }},
+		{"removed", func() error { return a.KeepStateKey(ctx, hardened) }},
+	}
+	for _, s := range steps {
+		if a.EtcdBackups().ExportDue {
+			t.Fatalf("an export is due before the passphrase is %s", s.name)
+		}
+		if err := s.do(); err != nil {
+			t.Fatal(err)
+		}
+		if !a.EtcdBackups().ExportDue {
+			t.Fatalf("the export stays current after the passphrase is %s", s.name)
+		}
+		if _, err := a.ExportState(ctx, hardened, exportPassphrase); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// An install with only the backup volume exports and imports like one with a target, and the new
+// appliance recovers from the volume.
+func TestVolumeOnlyInstallExportsAndImportsAndRecovers(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	now := time.Date(2027, 3, 1, 12, 0, 0, 0, time.UTC)
+	a, vol, bucket := volumeAppliance(t, &now)
+	if _, err := a.TakeEtcdSnapshot(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if !a.EtcdBackups().ExportDue {
+		t.Fatal("the export is not due for an install with only the volume")
+	}
+	if err := a.setLocalGeneration(5); err != nil {
+		t.Fatal(err)
+	}
+	bundle, err := a.ExportState(ctx, passphrase, exportPassphrase)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Contains(bundle, []byte(a.volumeBackupKeys().Recipient)) {
+		t.Fatal("the bundle is not encrypted")
+	}
+	if a.EtcdBackups().ExportDue {
+		t.Fatal("the export is still due after it was taken")
+	}
+	fresh, talos := freshAppliance(t, bucket)
+	fresh.OpenVolume = func(context.Context) (provisioner.ObjectStore, error) { return vol, nil }
+	fresh.Now = func() time.Time { return now }
+	if _, err = fresh.ImportState(ctx, bundle, exportPassphrase); err != nil {
+		t.Fatal(err)
+	}
+	if fresh.volumeBackupKeys() == nil || fresh.localGeneration() != 5 {
+		t.Fatalf("imported volume keys %v, generation %d", fresh.volumeBackupKeys(), fresh.localGeneration())
+	}
+	if err = fresh.RecoverManagement(passphrase, ticket(), func(context.Context, []byte) error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if j := waitFor(t, fresh); j.State != StateSucceeded || !bytes.Equal(talos.restored, etcdDatabase()) {
+		t.Fatalf("recovery %s: %s", j.State, j.Error)
+	}
+}
+
+// The import writes the lease, so the apply the docs name next is not refused as stale.
+func TestImportWritesTheLeaseSoTheNextApplyIsNotRefused(t *testing.T) {
+	t.Parallel()
+	a, store, now := backedUp(t)
+	ctx := t.Context()
+	configure(t, a, *now)
+	if err := a.setLocalGeneration(3); err != nil {
+		t.Fatal(err)
+	}
+	bundle, err := a.ExportState(ctx, passphrase, exportPassphrase)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fresh, _ := freshAppliance(t, store)
+	if err = os.Remove(fresh.leasePath()); err != nil && !errors.Is(err, os.ErrNotExist) {
+		t.Fatal(err)
+	}
+	if fresh.localGeneration() != 0 {
+		t.Fatal("a new appliance starts with a generation")
+	}
+	if _, err = fresh.ImportState(ctx, bundle, exportPassphrase); err != nil {
+		t.Fatal(err)
+	}
+	if g := fresh.localGeneration(); g != 3 {
+		t.Fatalf("the imported generation is %d, so an apply against a cluster at 3 is refused as stale", g)
 	}
 }

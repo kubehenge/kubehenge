@@ -127,7 +127,7 @@ func TestCheckAddresses(t *testing.T) {
 		},
 		"no addresses of its own, switched off": {cluster: cluster(), others: []*clusterv1.Cluster{web(onAt(`"10.0.0.100-10.0.0.120"`))}},
 		"no addresses of its own, switched on":  {cluster: withAddons(cluster(), map[string]string{loadBalancerVariable: onAt(`"10.0.0.100"`)}), want: "network"},
-		"nodes off the network":                 {cluster: lbCluster("web", 0, "10.0.1.10-10.0.1.20", "10.0.0.5", ""), want: "node addresses 10.0.1.10-10.0.1.20 are outside the network 10.0.0.0/24"},
+		"nodes off the network":                 {cluster: lbCluster("web", 0, "10.0.1.10-10.0.1.20", "10.0.0.5", ""), want: "node addresses 10.0.1.10-10.0.1.20 are outside the network 10.0.0.0/24 of the gateway 10.0.0.1"},
 		"node addresses that don't read":        {cluster: lbCluster("web", 0, "10.0.0.10-", "10.0.0.5", ""), want: "network.addresses"},
 		"the endpoint among the nodes":          {cluster: lbCluster("web", 0, "10.0.0.0/24", "10.0.0.5", ""), want: "control-plane endpoint 10.0.0.5 is inside node addresses 10.0.0.0-10.0.0.255"},
 		"the endpoint off the network":          {cluster: lbCluster("web", 0, "10.0.0.10-10.0.0.20", "10.0.1.5", ""), want: "control-plane endpoint 10.0.1.5 is outside the network"},
@@ -222,7 +222,7 @@ func TestMetalLBAnswersFromEveryNodeOnLayer2(t *testing.T) {
 			t.Errorf("MetalLB's %s requests no CPU", workload)
 		}
 	}
-	if _, _, found := proxyValues(t, proxies, "web-load-balancer-addresses"); found {
+	if _, _, found := proxyValues(t, proxies, "web-load-balancer-ips"); found {
 		t.Error("MetalLB got kube-vip's cloud provider")
 	}
 }
@@ -248,7 +248,7 @@ func TestKubeVipAnnouncesWhatItsCloudProviderHandsOut(t *testing.T) {
 		image["tag"] != "v1.3.1@sha256:"+testCharts.KubeVipImage.Digest {
 		t.Errorf("kube-vip's image %v", image)
 	}
-	spec, values, found = proxyValues(t, proxies, "web-load-balancer-addresses")
+	spec, values, found = proxyValues(t, proxies, "web-load-balancer-ips")
 	if !found || spec["chartName"] != "kube-vip-cloud-provider" || spec["namespace"] != metav1.NamespaceSystem {
 		t.Fatalf("the cloud provider's proxy: %v", spec)
 	}
@@ -576,14 +576,14 @@ func TestReconcileSwitchesTheLoadBalancer(t *testing.T) {
 	if err := reconcile(t, r, c); err != nil {
 		t.Fatal(err)
 	}
-	if !exists("web-load-balancer") || exists("web-load-balancer-addresses") || workload.pool() == nil {
+	if !exists("web-load-balancer") || exists("web-load-balancer-ips") || workload.pool() == nil {
 		t.Error("MetalLB is not the load balancer")
 	}
 
 	workload.uninstall()
 	workload.install()
 	set(`{"enabled":true,"implementation":"kube-vip","addresses":["10.0.0.100-10.0.0.120"]}`)
-	if !exists("web-load-balancer") || !exists("web-load-balancer-addresses") {
+	if !exists("web-load-balancer") || !exists("web-load-balancer-ips") {
 		t.Error("kube-vip is not the load balancer")
 	}
 	if workload.pool() != nil {
@@ -591,12 +591,12 @@ func TestReconcileSwitchesTheLoadBalancer(t *testing.T) {
 	}
 
 	set(`{"enabled":true,"implementation":"metallb","addresses":["10.0.0.100-10.0.0.120"]}`)
-	if !exists("web-load-balancer") || exists("web-load-balancer-addresses") {
+	if !exists("web-load-balancer") || exists("web-load-balancer-ips") {
 		t.Error("kube-vip's cloud provider stayed beside MetalLB")
 	}
 
 	set(`{"enabled":false}`)
-	if exists("web-load-balancer") || exists("web-load-balancer-addresses") {
+	if exists("web-load-balancer") || exists("web-load-balancer-ips") {
 		t.Error("the load balancer stayed after it was switched off")
 	}
 }

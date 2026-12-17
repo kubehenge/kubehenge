@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
@@ -74,8 +75,8 @@ func printSettings(cmd *cobra.Command, s *appliance.Settings) error {
 		proxy = s.Proxy.URL
 	}
 	oidc := make([]string, 0, len(s.ClusterOIDC))
-	for _, p := range s.ClusterOIDC {
-		oidc = append(oidc, p.IssuerURL)
+	for i := range s.ClusterOIDC {
+		oidc = append(oidc, s.ClusterOIDC[i].IssuerURL)
 	}
 	targets := make([]string, 0, len(s.BackupTargets))
 	for _, t := range s.BackupTargets {
@@ -128,6 +129,11 @@ func printSettings(cmd *cobra.Command, s *appliance.Settings) error {
 			return err
 		}
 	}
+	for _, w := range s.EgressWarnings() {
+		if err := say(cmd, "Warning: "+w); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 
@@ -147,27 +153,37 @@ func siteCASummary(pem string) string {
 
 // savedSettings reads the settings of the last apply as the interface shows them.
 func savedSettings(ctx context.Context, s *applianceSession) (*appliance.Settings, []byte, error) {
-	var view struct {
-		Appliance bool            `json:"appliance"`
-		Allowed   bool            `json:"allowed"`
-		Settings  json.RawMessage `json:"settings"`
-	}
+	settings, view, err := readSetup(ctx, s)
+	return settings, view.Settings, err
+}
+
+// setupView is what the interface's setup page reads.
+type setupView struct {
+	Appliance    bool            `json:"appliance"`
+	Allowed      bool            `json:"allowed"`
+	Settings     json.RawMessage `json:"settings"`
+	BusyClusters []string        `json:"busyClusters"`
+}
+
+// readSetup reads the saved settings and the rest of the setup page, such as the clusters busy now.
+func readSetup(ctx context.Context, s *applianceSession) (*appliance.Settings, setupView, error) {
+	var view setupView
 	if _, err := s.call(ctx, http.MethodGet, "/api/setup", nil, &view); err != nil {
-		return nil, nil, err
+		return nil, view, err
 	}
 	switch {
 	case !view.Appliance:
-		return nil, nil, errNoAppliance
+		return nil, view, errNoAppliance
 	case !view.Allowed:
-		return nil, nil, errSetupNotAllowed
+		return nil, view, errSetupNotAllowed
 	case len(view.Settings) == 0 || string(view.Settings) == "null":
-		return nil, nil, errNotSetUp
+		return nil, view, errNotSetUp
 	}
 	var settings appliance.Settings
 	if err := json.Unmarshal(view.Settings, &settings); err != nil {
-		return nil, nil, fmt.Errorf("the interface's settings: %w", err)
+		return nil, view, fmt.Errorf("the interface's settings: %w", err)
 	}
-	return &settings, view.Settings, nil
+	return &settings, view, nil
 }
 
 // settingsChange is what settings set changes in the saved settings. A setting it does not set keeps
@@ -178,6 +194,9 @@ type settingsChange struct {
 	// addRoots adds the roots a refusal names as presented by the hosts and lacking from the site CA,
 	// and applies again.
 	addRoots bool
+	// noWait returns once the apply is started, else it is followed for timeout.
+	noWait  bool
+	timeout time.Duration
 }
 
 // missingRootsError is a save the interface refused over roots the Proxmox VE nodes presented and the site CA
@@ -200,10 +219,15 @@ func rootNames(roots []appliance.MissingRoot) string {
 
 // apply sends the saved settings with the change to the route Setup saves through, which checks them.
 // It returns the roots it added to the site CA.
-func (c *settingsChange) apply(ctx context.Context, s *applianceSession) ([]appliance.MissingRoot, error) {
-	settings, _, err := savedSettings(ctx, s)
+func (c *settingsChange) apply(ctx context.Context, cmd *cobra.Command, s *applianceSession) ([]appliance.MissingRoot, error) {
+	settings, view, err := readSetup(ctx, s)
 	if err != nil {
 		return nil, err
+	}
+	if busy := view.BusyClusters; len(busy) > 0 {
+		if err = say(cmd, fmt.Sprintf("Warning: %d clusters are busy and may be disturbed: %s", len(busy), strings.Join(busy, ", "))); err != nil {
+			return nil, err
+		}
 	}
 	for _, edit := range c.edits {
 		edit(settings)
@@ -229,16 +253,22 @@ func (c *settingsChange) apply(ctx context.Context, s *applianceSession) ([]appl
 
 // applyAndSay applies the change and says which roots it added to the site CA.
 func (c *settingsChange) applyAndSay(ctx context.Context, cmd *cobra.Command, s *applianceSession) error {
-	added, err := c.apply(ctx, s)
+	added, err := c.apply(ctx, cmd, s)
 	if err != nil {
 		return err
 	}
 	if len(added) > 0 {
-		if err := say(cmd, "Added "+rootNames(added)+" to the site CA"); err != nil {
+		if err = say(cmd, "Added "+rootNames(added)+" to the site CA"); err != nil {
 			return err
 		}
 	}
-	return say(cmd, "Applying the settings")
+	if err = say(cmd, "Applying the settings"); err != nil || c.noWait {
+		return err
+	}
+	if err = s.untilJobEnds(ctx, cmd.ErrOrStderr(), c.timeout); err != nil {
+		return err
+	}
+	return say(cmd, "Applied the settings")
 }
 
 // listFlags are the settings that are lists, by flag, each with its label and where it lives.
@@ -342,7 +372,8 @@ func (v *settingsFlags) scalarEdits(f *pflag.FlagSet) ([]func(*appliance.Setting
 
 func (o *applianceOptions) settingsSetCommand() *cobra.Command {
 	var passphraseFile string
-	var addRoots bool
+	var addRoots, noWait bool
+	timeout := restoreWait
 	v := &settingsFlags{lists: make([][]string, len(listFlags)), onOff: make([]bool, len(onOffFlags))}
 	cmd := &cobra.Command{
 		Use:   "set",
@@ -365,7 +396,7 @@ it, a few at a time and inside their upgrade windows. Where the Proxmox VE nodes
 			if len(edits) == 0 {
 				return errNothingToSet
 			}
-			change := settingsChange{addRoots: addRoots, edits: edits}
+			change := settingsChange{addRoots: addRoots, edits: edits, noWait: noWait, timeout: timeout}
 			if change.passphrase, err = secretFrom(passphraseFile, "KUBEHENGE_PASSPHRASE"); err != nil {
 				return err
 			}
@@ -385,5 +416,6 @@ it, a few at a time and inside their upgrade windows. Where the Proxmox VE nodes
 	}
 	f.StringVar(&passphraseFile, "passphrase-file", "", passphraseFileUsage)
 	f.BoolVar(&addRoots, "add-missing-roots", false, "add the roots the Proxmox VE nodes present that the site CA lacks, and apply again")
+	waitFlags(f, &noWait, &timeout, restoreWait)
 	return cmd
 }

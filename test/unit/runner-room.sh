@@ -64,9 +64,9 @@ management=$(sed -n 's/.*KUBEHENGE_E2E_MANAGEMENT_MEMORY_MIN:-\([0-9]*\)}.*/\1/p
 management_nominal=4096
 [ -n "${node_control_plane}" ] && [ -n "${node_worker}" ] && [ -n "${load_balancer}" ] && [ -n "${rancher_agent}" ] &&
     [ -n "${least_control_plane}" ] && [ -n "${least_worker}" ] && [ -n "${management}" ] || {
-    echo "FAIL: a sizing figure was not found in the chart or run.sh"
-    exit 1
-}
+        echo "FAIL: a sizing figure was not found in the chart or run.sh"
+        exit 1
+    }
 
 # These tests run no add-on, so a node needs its own use and the load balancer and Rancher's agent
 # on a worker.
@@ -93,8 +93,38 @@ fits() {
         failures=$((failures + 1))
     fi
 }
+# use_class <template>: sizes and floors of the nodes of that class's cluster, with the CNI that adds
+# the most.
+use_class() {
+    class_cp=$(figure node-memory controlPlane "$1")
+    class_worker=$(figure node-memory worker "$1")
+    cni_cp=$(sed -n "s/^ *kubehenge.dev\/cni-control-plane-memory: '\(.*\)'\$/\1/p" "$1" | jq '[.[]] | max')
+    cni_worker=$(sed -n "s/^ *kubehenge.dev\/cni-memory: '\(.*\)'\$/\1/p" "$1" | jq '[.[]] | max // 0')
+    class_least_worker=$(sed -n 's/.*"workerMinMemoryMiB" \([0-9]*\).*/\1/p' "$1")
+    worker_need=$((class_worker + cni_worker + load_balancer + rancher_agent))
+    worker=$((worker_need > class_least_worker ? worker_need : class_least_worker))
+    control_plane_need=$((class_cp + cni_cp))
+    control_plane=$((control_plane_need > least_control_plane ? control_plane_need : least_control_plane))
+    balloon_floor "${worker_need}" "${worker}"
+    worker_floor=${floor}
+    balloon_floor "${control_plane_need}" "${control_plane}"
+    control_plane_floor=${floor}
+}
+rke2_sizes="${worker_need} ${worker} ${worker_floor} ${control_plane} ${control_plane_floor}"
 for balloon_test in ${balloon_tests}; do
+    # shellcheck disable=SC2086 # the five figures split on purpose.
+    set -- ${rke2_sizes}
+    worker_need=$1 worker=$2 worker_floor=$3 control_plane=$4 control_plane_floor=$5
     case ${balloon_test} in
+        talos)
+            use_class "${repo}/charts/kubehenge/templates/talos.yaml"
+            fits "${balloon_test}, a control plane replaced" 2 1
+            ;;
+        kubeadm)
+            # Calico's control plane needs its whole size, so only the workers give memory back.
+            use_class "${repo}/charts/kubehenge/templates/kubeadm.yaml"
+            at_most "kubeadm's workers' floors are below their size" "${worker}" "${worker_floor}"
+            ;;
         rke2-etcd) fits "${balloon_test}, a control plane replaced" 2 1 ;;
         rke2-machines)
             fits "${balloon_test}, a control plane replaced" 2 1
@@ -115,6 +145,21 @@ for balloon_test in ${balloon_tests}; do
             ;;
     esac
 done
+
+# A scale-down waits until the removed worker's Machine is gone, so its VM's memory is free before the
+# upgrade boots a second control plane.
+workers_ready=$(sed -n '/^    workers_ready() {/,/^    }/p' "${repo}/test/e2e/workload-cluster.sh")
+case ${workers_ready} in
+    *deletionTimestamp*)
+        echo "FAIL: workers_ready skips Machines being deleted, so a removed worker's VM may outlive the scale-down"
+        failures=$((failures + 1))
+        ;;
+    *machines*) passes=$((passes + 1)) ;;
+    *)
+        echo "FAIL: workers_ready was not found in workload-cluster.sh"
+        failures=$((failures + 1))
+        ;;
+esac
 
 # guests.sh sets a floor once per guest that a pattern names, and none for the management node.
 bin=${root}/bin

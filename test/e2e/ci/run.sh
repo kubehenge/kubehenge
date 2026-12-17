@@ -14,7 +14,8 @@
 # k3s, talos, the halves of rke2 and k3s rke2-etcd, rke2-machines, k3s-etcd and k3s-machines, their
 # add-on parts kubeadm-addons-a, -b and -c, rke2-addons-a to -d, k3s-addons-a and -b and
 # talos-addons-a, -b and -c, rancher,
-# cluster-mesh, node-image-refresh, autoscaler, control-plane-ha or two-nodes (which first joins a
+# cluster-mesh, node-image-refresh, autoscaler, control-plane-ha, change-mix (which draws its
+# distribution and changes from KUBEHENGE_E2E_CHANGE_SEED or the day, change-mix-draw.sh) or two-nodes (which first joins a
 # second Proxmox VE node, test/e2e/ci/second-node.sh), which first apply the management cluster and
 # create the templates they need, and leave it up. The workload tests and their add-on halves take
 # options after their name, each after a +: the cluster's CNI, its node OS, or cis-off
@@ -90,7 +91,7 @@ case "${test}" in
     rke2-addons-a | rke2-addons-b | rke2-addons-c | rke2-addons-d) ;;
     k3s-addons-a | k3s-addons-b | talos-addons-a | talos-addons-b | talos-addons-c) ;;
     rancher | cluster-mesh | node-image-refresh | autoscaler) ;;
-    control-plane-ha | two-nodes) ;;
+    control-plane-ha | two-nodes | change-mix) ;;
     offline-templates | templates-talos | templates-os-a | templates-os-b) ;;
     *)
         echo "unknown test ${test}" >&2
@@ -107,6 +108,10 @@ if [ "${test}" = two-nodes ]; then
     : "${KUBEHENGE_E2E_NODES:?}" "${KUBEHENGE_E2E_SHARED_STORAGE:?}"
     TF_VAR_proxmox_nodes=$(printf '%s' "${KUBEHENGE_E2E_NODES}" | jq -Rc 'split(",")')
     export TF_VAR_proxmox_nodes TF_VAR_datastore="${KUBEHENGE_E2E_SHARED_STORAGE}"
+    # The second node's address, which its certificate lists and the cluster's CA signs once it has joined.
+    export KUBEHENGE_E2E_API_FALLBACK_URL=https://172.21.99.4:8006
+    TF_VAR_proxmox_fallback_endpoints=$(jq -cn --arg u "${KUBEHENGE_E2E_API_FALLBACK_URL}" '[$u]')
+    export TF_VAR_proxmox_fallback_endpoints
 fi
 : "${KUBEHENGE_PROXMOX_URL:?}" "${KUBEHENGE_PROXMOX_TOKEN:?}" "${KUBEHENGE_PROXMOX_CA:?}" "${KUBEHENGE_E2E_NODE:?}" "${KUBEHENGE_E2E_ADDRESS:?}"
 : "${KUBEHENGE_E2E_GATEWAY:?}" "${KUBEHENGE_E2E_DNS:?}" "${KUBEHENGE_E2E_REGISTRY:?}"
@@ -148,6 +153,17 @@ fi
 # shellcheck source=templates.sh
 . "${repo}/test/e2e/ci/templates.sh"
 kubernetes_versions "${repo}"
+# shellcheck source=change-mix-draw.sh
+. "${repo}/test/e2e/ci/change-mix-draw.sh"
+# The lane reads the seed back, so that it draws what the templates and releases were made for
+# when the run crosses midnight.
+if [ "${test}" = change-mix ]; then
+    change_mix_seed
+    change_mix_draw "${mix_seed}"
+    KUBEHENGE_E2E_CHANGE_SEED=${mix_seed}
+    export KUBEHENGE_E2E_CHANGE_SEED
+    echo "change-mix: seed ${mix_seed}, ${mix_distribution}, changes: ${mix_changes}"
+fi
 # What test/e2e/ci/build.sh built for the run, when it ran: the binary, and the images up.sh's
 # registry already serves.
 built=false
@@ -163,15 +179,15 @@ pinned() {
     awk -v minor="${2%.*}." -v build="+$1" \
         'index($1, minor) == 1 && index($1, build) { print $1 }' "${repo}/pkg/provisioner/releasepins.txt" |
         sort -V | tail -n 1 | grep . || {
-        echo "pkg/provisioner/releasepins.txt pins no $1 release of $2's minor version" >&2
-        return 1
-    }
+            echo "pkg/provisioner/releasepins.txt pins no $1 release of $2's minor version" >&2
+            return 1
+        }
 }
 rke2_from=$(pinned rke2 "${from}")
 rke2_to=$(pinned rke2 "${to}")
 k3s_from=$(pinned k3s "${from}")
 k3s_to=$(pinned k3s "${to}")
-if [ "${test%-addons-?}" = talos ]; then
+if [ "${test%-addons-?}" = talos ] || [ "${mix_distribution:-}" = talos ]; then
     talos_to=$(sed -n 's/^\(const \)\{0,1\}[[:space:]]*DefaultTalosVersion = "\(v[^"]*\)".*/\2/p' "${repo}/pkg/templates/plan.go")
     [ -n "${talos_to}" ] || {
         echo "pkg/templates/plan.go names no DefaultTalosVersion" >&2
@@ -240,6 +256,9 @@ templates=
 case "${test}" in
     talos | talos-addons-?) boot_log_builds=0 ;;
     kubeadm) boot_log_builds=2 ;;
+    change-mix)
+        if [ "${mix_distribution}" = talos ]; then boot_log_builds=0; else boot_log_builds=1; fi
+        ;;
     *) boot_log_builds=1 ;;
 esac
 # node-image-refresh's test makes its Rocky Linux template, its second, only once the refresh's runs
@@ -248,7 +267,7 @@ if [ "${test}" = node-image-refresh ]; then
     export KUBEHENGE_E2E_ROCKY_TEMPLATE="sh '${repo}/test/e2e/ci/templates.sh' made '${work}' 2 k3s --node-os rocky-10"
 fi
 case "${test}" in
-    rke2* | k3s* | kubeadm* | talos* | rancher | cluster-mesh | node-image-refresh | autoscaler | control-plane-ha | two-nodes)
+    rke2* | k3s* | kubeadm* | talos* | rancher | cluster-mesh | node-image-refresh | autoscaler | control-plane-ha | two-nodes | change-mix)
         [ "${built}" = true ] || make -s -C "${repo}" build
         {
             waited=0
@@ -301,6 +320,44 @@ templates_made() {
         exit 1
     fi
     sed 's/ *$//' "${work}/templates.txt" >> "${work}/templates-made"
+    # The controller offers a template made here, outside it, only at its next look, and the API server
+    # refuses a cluster on a template it does not offer yet. node-image-refresh makes its second later.
+    while read -r options; do
+        case "${KUBEHENGE_E2E_ROCKY_TEMPLATE:-}" in *" ${options}") continue ;; *) ;; esac
+        waited=0
+        # shellcheck disable=SC2086,SC2310 # one option or argument per word, a failed read is a retry
+        until offered ${options}; do
+            if [ "${waited}" -ge 180 ]; then
+                echo "the class does not offer the template ${options} after 3 minutes" >&2
+                exit 1
+            fi
+            sleep 5
+            waited=$((waited + 5))
+        done
+    done < "${work}/templates.txt"
+}
+
+# offered <distribution> [<flag> <value>]...: whether the distribution's class offers the template
+# made with those options, on the class's default node OS unless --node-os names another.
+offered() {
+    offered_class=kubehenge-$1 offered_os='' offered_version=''
+    shift
+    while [ "$#" -ge 2 ]; do
+        case "$1" in
+            --node-os) offered_os=$2 ;;
+            --kubernetes-version | --talos-version) offered_version=${2#v} ;;
+            *) ;;
+        esac
+        shift 2
+    done
+    kubectl -n kubehenge-system get clusterclass "${offered_class}" -o json 2> /dev/null |
+        jq -e --arg os "${offered_os}" --arg v "${offered_version}" '
+            ([.spec.variables[]? | select(.name == "nodeOS") | .schema.openAPIV3Schema.default | "\(.family)-\(.release)"] | first // "") as $default
+            | (if $os == "" then $default else $os end) as $os
+            | .metadata.annotations // {}
+            | if .["kubehenge.dev/kubeadm-versions"] then .["kubehenge.dev/kubeadm-versions"] | fromjson | .[$os] // [] | map(ltrimstr("v")) | index($v)
+              elif .["kubehenge.dev/talos-templates"] then .["kubehenge.dev/talos-templates"] | split(",") | map(ltrimstr("v")) | if $v == "" then length > 0 else index($v) end
+              else .["kubehenge.dev/node-os-templates"] // "" | split(",") | index($os) end' > /dev/null
 }
 
 if [ "${built}" = true ]; then
@@ -441,7 +498,7 @@ case "${test}" in
         docker exec -e KUBEHENGE_E2E_LOG_SCAN -e KUBEHENGE_E2E_APPLIANCE_ID=900 -e KUBEHENGE_E2E_APPLIANCE_ADDRESS=172.20.99.40/24 \
             -e KUBEHENGE_E2E_GATEWAY="${KUBEHENGE_E2E_GATEWAY}" -e KUBEHENGE_E2E_DNS="${KUBEHENGE_E2E_DNS}" \
             -e KUBEHENGE_E2E_STORAGE=local -e KUBEHENGE_E2E_S3_ADDRESS=172.20.99.1 \
-            -e KUBEHENGE_E2E_RECREATE="${KUBEHENGE_E2E_RECREATE:-}" \
+            -e KUBEHENGE_E2E_RECREATE="${KUBEHENGE_E2E_RECREATE:-}" -e KUBEHENGE_E2E_EGRESS="${egress}" \
             -e KUBEHENGE_E2E_SITE_CA_LATER="${later_ca}" -e KUBEHENGE_E2E_STORE_CA="${store_ca}" \
             -e KUBEHENGE_E2E_RELEASE_KEY=/root/kubehenge/release.key \
             -e KUBEHENGE_E2E_KEEP=/root/kubehenge/management \
@@ -736,12 +793,26 @@ case "${test}" in
         export KUBEHENGE_E2E_VERSION="${from}+k3s1"
         e2e e2e-control-plane-ha
         ;;
+    change-mix)
+        # In one of main.tf's extra_cluster_namespaces, created with the interface's own account.
+        export KUBEHENGE_E2E_NAMESPACE=e2e-team
+        case "${mix_distribution}" in
+            rke2) export KUBEHENGE_E2E_VERSION="${rke2_from}" ;;
+            k3s) export KUBEHENGE_E2E_VERSION="${k3s_from}" ;;
+            kubeadm) export KUBEHENGE_E2E_VERSION="${from}" ;;
+            *) export KUBEHENGE_E2E_VERSION="${from}" KUBEHENGE_E2E_TALOS_VERSION="${talos_from}" ;;
+        esac
+        e2e e2e-change-mix
+        ;;
     two-nodes)
         export KUBEHENGE_E2E_VERSION="${from}+k3s1"
         # pve2 leaves the cluster's membership with its services stopped, VMs and network kept, and
         # pve alone keeps the quorum it would lose with one vote of two.
         export KUBEHENGE_E2E_DOWN='docker exec kubehenge-e2e-pve2 systemctl stop pve-ha-lrm pve-ha-crm pvestatd pveproxy pvedaemon pve-cluster corosync && docker exec kubehenge-e2e-pve pvecm expected 1'
         export KUBEHENGE_E2E_UP='docker exec kubehenge-e2e-pve2 systemctl start corosync pve-cluster pvedaemon pveproxy pvestatd'
+        # A drop looks like a node that is rebooting, and pve2 still forwards calls for pve's VMs.
+        export KUBEHENGE_E2E_API_DOWN='docker exec kubehenge-e2e-pve iptables-nft -I INPUT -p tcp --dport 8006 ! -s 172.21.99.4 ! -i lo -j DROP'
+        export KUBEHENGE_E2E_API_UP='docker exec kubehenge-e2e-pve iptables-nft -D INPUT -p tcp --dport 8006 ! -s 172.21.99.4 ! -i lo -j DROP'
         e2e e2e-two-nodes
         ;;
     # Checked before anything was built.

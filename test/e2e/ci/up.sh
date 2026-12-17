@@ -28,7 +28,7 @@ work=${1:?usage: $0 <work directory>}
 script=$(readlink -f "$0")
 here=$(dirname "${script}")
 # renovate: datasource=docker depName=registry
-REGISTRY_IMAGE=registry:3.1.2@sha256:82f6ff4a7f982960c8aa51617fea3aabc485df6e55cce80d22deb1de36f1bc3c
+REGISTRY_IMAGE=registry:3.1.4@sha256:638d463b27fba27db23aede408d3460dbf887a5062d5035d05cfeea5505df1e7
 
 mkdir -p "${work}/vz"
 work=$(readlink -f "${work}")
@@ -39,9 +39,12 @@ if [ "${KUBEHENGE_E2E_PVE_BUILT:-}" != 1 ]; then
     fi
     # A failed apt-get says why only in the build's own output, which -q leaves out. Debian's
     # mirrors hand out cut-short files while they sync, so a failed build is tried again a minute
-    # later, as e2e-image.yml does.
+    # later, as e2e-image.yml does. The last try pulls the base image from Google's mirror of Docker
+    # Hub, by the same digest, for when Docker Hub refuses the pull.
+    base=$(sed -n 's/^ARG BASE_IMAGE=//p' "${here}/../pve/Dockerfile")
     for try in 1 2 3; do
-        docker build --progress=plain --build-arg PVE_VERSION="${KUBEHENGE_E2E_PVE_VERSION}" -t kubehenge-e2e-pve "${here}/../pve" > "${work}/pve-build.log" 2>&1 && break
+        [ "${try}" -lt 3 ] || base=mirror.gcr.io/library/debian@${base#*@}
+        docker build --progress=plain --build-arg PVE_VERSION="${KUBEHENGE_E2E_PVE_VERSION}" --build-arg BASE_IMAGE="${base}" -t kubehenge-e2e-pve "${here}/../pve" > "${work}/pve-build.log" 2>&1 && break
         tail -n 80 "${work}/pve-build.log" >&2
         [ "${try}" -lt 3 ] || exit 1
         echo "building Proxmox VE's image failed (try ${try} of 3), trying again in 60 s" >&2
@@ -71,6 +74,9 @@ docker run -d --name kubehenge-e2e-pve --hostname pve --privileged --cgroupns=pr
     -v /sys/kernel/security:/sys/kernel/security -v "${work}/vz:/var/lib/vz" kubehenge-e2e-pve > /dev/null
 # Its storage holds the images test/e2e/ci/build.sh built for the run, when it ran.
 mkdir -p "${work}/build/registry"
+# shellcheck source=test/e2e/ci/pull-registry.sh
+. "${here}/pull-registry.sh"
+pull_registry_image
 docker run -d --name kubehenge-e2e-registry --network kubehenge-e2e --ip 172.21.99.3 \
     -v "${work}/build/registry:/var/lib/registry" -e OTEL_TRACES_EXPORTER=none "${REGISTRY_IMAGE}" > /dev/null
 

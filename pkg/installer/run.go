@@ -136,7 +136,7 @@ const stateDir = "/var/lib/kubehenge"
 // seconds, so such a mirror still costs about 90 seconds per index file.
 const aptTimeouts = "-o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20"
 
-const units = "kubehenge.service kubehenge-update.service kubehenge-update.path kubehenge-headlamp.service kubehenge-headlamp.socket kubehenge-headlamp-proxy.service"
+const units = "kubehenge.service kubehenge-update.service kubehenge-update.path kubehenge-headlamp.service kubehenge-headlamp.socket kubehenge-headlamp-proxy.service kubehenge-headlamp-env.path kubehenge-headlamp-env.service"
 
 // Steps lists the steps of this run, in order.
 func (r *Runner) Steps() []StepInfo {
@@ -203,6 +203,9 @@ func (r *Runner) Run(ctx context.Context) (*Result, error) {
 			}
 		}
 	}
+	if r.S.Node.ManagementRuns(ctx) {
+		r.warnings = append(r.warnings, "a Kubehenge management cluster already runs here. Do not remove it. Restore it with Restore export in the appliance's setup, or with: kubehenge appliance import <file>")
+	}
 	public := r.public()
 	res := &Result{
 		CTID: r.S.Cfg.CTID, URL: "https://" + urlHost(public) + "/", Address: r.address, Name: r.S.Cfg.Name,
@@ -235,6 +238,7 @@ func urlHost(h string) string {
 }
 
 var (
+	cfgMACRE = regexp.MustCompile(`(?m)^net0: (?:.*,)?hwaddr=([0-9A-Fa-f:]{17})`)
 	cfgIP4RE = regexp.MustCompile(`(?m)^net0: (?:.*,)?ip=([0-9.]+)/`)
 	cfgIP6RE = regexp.MustCompile(`(?m)^net0: (?:.*,)?ip6=([0-9A-Fa-f:]+)/`)
 )
@@ -279,7 +283,7 @@ install -d -o root -g root -m 0755 /var/lib/kubehenge-update
 install -d -o root -g kubehenge -m 0770 /var/lib/kubehenge-update/requests
 chown kubehenge:kubehenge /etc/kubehenge/tls.key
 systemctl daemon-reload
-systemctl enable --now kubehenge-update.path >/dev/null 2>&1
+systemctl enable --now kubehenge-update.path kubehenge-headlamp-env.path >/dev/null 2>&1
 systemctl enable --now kubehenge.service >/dev/null 2>&1
 `
 
@@ -443,7 +447,21 @@ func (r *Runner) Cleanup(ctx context.Context) {
 	id := r.S.Cfg.CTID
 	_, _ = r.pct(ctx, "unlock", id)
 	_, _ = r.pct(ctx, "stop", id)
+	// Only a container that got an address has an entry on the node.
+	conf := ""
+	if r.address != "" {
+		conf, _ = r.pct(ctx, "config", id)
+	}
+	// A create cut off half way can leave a disk the config does not list, so the first try looks for
+	// one. That scan fails on one broken storage, so the retry leaves it out.
 	_, err := r.pct(ctx, "destroy", id, "--purge", "--destroy-unreferenced-disks", "1")
+	if err != nil && ctx.Err() == nil {
+		if oe, ok := r.Exec.(*OSExec); ok {
+			oe.logf("destroying container %s failed: %v. Retrying without the search for unreferenced disks, which may leave some of container %s\n", id, err, id)
+		}
+		_, err = r.pct(ctx, "destroy", id, "--purge")
+	}
+	r.forgetNeighbour(ctx, conf)
 	// A cancelled create is removed by Proxmox VE itself, so the destroy finds nothing. A fresh read
 	// decides whether anything is left. Its empty /var/lib/lxc/<id>/rootfs is Proxmox VE's own, and a
 	// later create works over it.
@@ -455,6 +473,23 @@ func (r *Runner) Cleanup(ctx context.Context) {
 	for _, s := range []string{"create", "start", "address", "network", "certificate", "install", "service", "updates", "entry"} {
 		delete(r.done, s)
 	}
+}
+
+// forgetNeighbour drops the node's neighbour entry for the removed container's address, so a retry
+// does not find the address held. An entry with another MAC belongs to a real host and stays. A failed
+// delete is only in the install log, which OSExec writes.
+func (r *Runner) forgetNeighbour(ctx context.Context, conf string) {
+	mac := cfgMACRE.FindStringSubmatch(conf)
+	addr := r.address
+	if r.S.Facts == nil || r.S.Facts.Device == "" || mac == nil || addr == "" {
+		return
+	}
+	dev := r.S.Facts.Device
+	out, err := r.Exec.Run(ctx, "ip", "neigh", "show", addr, "dev", dev)
+	if err != nil || !strings.Contains(strings.ToLower(out), "lladdr "+strings.ToLower(mac[1])) {
+		return
+	}
+	_, _ = r.Exec.Run(ctx, "ip", "neigh", "del", addr, "dev", dev)
 }
 
 // logGaveUp writes into the install log why the run stopped at a step. It comes before any removal
@@ -603,7 +638,7 @@ func (r *Runner) stepTemplate(ctx context.Context) error {
 		return nil
 	}
 	dir := filepath.Dir(file)
-	if err := os.MkdirAll(dir, permExec); err != nil {
+	if err := os.MkdirAll(dir, permExec); err != nil { //nolint:gosec // Proxmox VE services other than this one read the template storage
 		return fmt.Errorf("mkdir all: %w", err)
 	}
 	if err := r.needSpace(ctx, dir, templateKiB, "the container template", "Free space on storage "+r.S.Cfg.TemplateStorage+", or name another with --template-storage"); err != nil {
@@ -1063,6 +1098,9 @@ func (r *Runner) stepInstall(ctx context.Context) error {
 	if r.S.Facts != nil && len(r.S.Facts.TimeServers) > 0 {
 		env += "KUBEHENGE_TIME_SERVERS=" + strings.Join(r.S.Facts.TimeServers, ",") + "\n"
 	}
+	if r.Proxy != "" {
+		env += "KUBEHENGE_HOST_PROXY=" + ProxyLabel(r.Proxy) + "\n"
+	}
 	if err := r.pushData(ctx, "appliance.env", []byte(env), "/etc/kubehenge/appliance.env", "0644"); err != nil {
 		return err
 	}
@@ -1134,9 +1172,13 @@ func (r *Runner) stepUpdates(ctx context.Context) error {
 	}
 	_, err := r.inCT(ctx, "sh", "-c", "apt-get -q "+aptTimeouts+" update && DEBIAN_FRONTEND=noninteractive apt-get -q "+aptTimeouts+" -y install unattended-upgrades")
 	if err != nil {
-		r.warnings = append(r.warnings, "container "+r.S.Cfg.CTID+" could not install unattended-upgrades from Debian's mirrors ("+err.Error()+"). Update it with: pct exec "+r.S.Cfg.CTID+" -- sh -c 'apt-get update && apt-get -y upgrade'")
+		via := "Debian's mirrors"
+		if r.Proxy != "" {
+			via += " through the proxy " + ProxyLabel(r.Proxy)
+		}
+		r.warnings = append(r.warnings, "container "+r.S.Cfg.CTID+" could not install unattended-upgrades from "+via+" ("+err.Error()+"). Update it with: pct exec "+r.S.Cfg.CTID+" -- sh -c 'apt-get update && apt-get -y upgrade'")
 		r.emit(Event{Step: stepUpdatesName, State: StepSkipped, Detail: "not installed"})
-		return nil //nolint:nilerr // the appliance works without automatic updates, so this is a warning.
+		return nil // the appliance works without automatic updates, so this is a warning.
 	}
 	_ = r.pushData(ctx, "auto-upgrades.conf", []byte("APT::Periodic::Update-Package-Lists \"1\";\nAPT::Periodic::Unattended-Upgrade \"1\";\n"), "/etc/apt/apt.conf.d/20auto-upgrades", "0644")
 	r.finish("updates", "daily")

@@ -313,6 +313,29 @@ func TestCleanupAfterCreate(t *testing.T) {
 	}
 }
 
+func TestCleanupRetriesTheDestroyOnceWithoutTheStorageScan(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, opts{})
+	h.exec.failWith("pct destroy 991 --purge --destroy-unreferenced-disks 1", "storage 'broken' is not online")
+	r := h.runner(h.session(Config{CTID: "991"}), nil)
+	r.created = true
+	r.Cleanup(context.Background())
+	if h.exec.count("pct destroy") != 2 || h.exec.count("pct destroy 991 --purge\n") != 0 || h.exec.last("pct destroy") != "pct destroy 991 --purge" {
+		t.Errorf("destroys %q, want the scan once and then purge alone", h.exec.calls)
+	}
+}
+
+func TestCleanupDestroysOnceWhenTheFirstTrySucceeds(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, opts{})
+	r := h.runner(h.session(Config{CTID: "991"}), nil)
+	r.created = true
+	r.Cleanup(context.Background())
+	if h.exec.count("pct destroy") != 1 {
+		t.Errorf("%d destroys, want 1", h.exec.count("pct destroy"))
+	}
+}
+
 func TestPlainSuccessKeepsTheContainer(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, opts{dhcp: true})
@@ -565,6 +588,17 @@ func TestNetworkDetection(t *testing.T) {
 	}
 }
 
+func TestNetworksOfferOnlyAppliedVNetsOfZonesReachingTheNode(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, opts{})
+	h.exec.on("pvesh get /cluster/sdn/vnets", `[{"vnet":"ok","zone":"all"},{"vnet":"other","zone":"elsewhere"},{"vnet":"pending","zone":"all"},{"vnet":"here","zone":"some"}]`)
+	h.exec.on("pvesh get /cluster/sdn/vnets --running", `[{"vnet":"ok","zone":"all"},{"vnet":"other","zone":"elsewhere"},{"vnet":"here","zone":"some"}]`)
+	h.exec.on("pvesh get /cluster/sdn/zones", `[{"zone":"all"},{"zone":"elsewhere","nodes":"pve2,pve3"},{"zone":"some","nodes":"pve3, pve1"}]`)
+	if got := strings.Join(networkNames(h.node.networks(context.Background())), ", "); got != "here, ok, vmbr0" {
+		t.Errorf("networks: %s, want here, ok, vmbr0", got)
+	}
+}
+
 func TestRefusedBridgeAndLoopbackDNS(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, opts{})
@@ -587,7 +621,7 @@ func upgradeHarness(t *testing.T) (*harness, *Runner, *bytes.Buffer) {
 	h := newHarness(t, opts{})
 	h.exec.on("pvesh get /cluster/resources", `[{"type":"lxc","vmid":100,"node":"pve1","tags":"kubehenge"}]`)
 	h.exec.on("pct status 100", "status: running\n")
-	h.exec.on("pct exec 100 -- cat /usr/local/share/kubehenge/VERSION", "0.1.0\n")
+	h.exec.on("pct exec 100 -- sh -c a=/usr/local/share/.kubehenge-rollback", "0.1.0\n")
 	h.exec.on("pct config 100", "hostname: kubehenge\nrootfs: local-lvm:vm-100-disk-0,size=8G\nmp0: local-lvm:vm-100-disk-1,mp=/var/lib/kubehenge-keys,backup=0\ntags: kubehenge\n")
 	h.exec.on("pct exec 100 -- cat /etc/kubehenge/appliance.env", "KUBEHENGE_PROXMOX_URL=https://pve1.example.com:8006\n")
 	h.exec.on("pct exec 100 -- df", "Filesystem 1K-blocks Used Available Use% Mounted\n/dev 9 9 900000 1% /\n")
@@ -625,7 +659,7 @@ func TestUpgradeRoads(t *testing.T) {
 		}
 	}
 	h, r, out = upgradeHarness(t)
-	h.exec.on("pct exec 100 -- cat /usr/local/share/kubehenge/VERSION", "99.0.0\n")
+	h.exec.on("pct exec 100 -- sh -c a=/usr/local/share/.kubehenge-rollback", "99.0.0\n")
 	if _, err := r.Upgrade(ctx, out); err == nil || !strings.Contains(err.Error(), "runs Kubehenge 99.0.0, newer than 9.9.9") {
 		t.Errorf("an older release: %v", err)
 	}

@@ -54,7 +54,7 @@ locals {
 }
 
 provider "proxmox" {
-  endpoint  = var.proxmox_endpoint
+  endpoint  = coalesce(var.proxmox_apply_endpoint, var.proxmox_endpoint)
   api_token = var.proxmox_api_token
   insecure  = var.proxmox_insecure
 

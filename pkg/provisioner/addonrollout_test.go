@@ -36,6 +36,8 @@ type rollout struct {
 	cluster *clusterv1.Cluster
 	addons  *Addons
 	now     time.Time
+	// waiting is whether the last apply waits.
+	waiting bool
 }
 
 func newRollout(t *testing.T, now time.Time, variables ...clusterv1.ClusterVariable) *rollout {
@@ -61,7 +63,7 @@ func (w *rollout) apply() []AddonChange {
 	if err != nil {
 		w.t.Fatal(err)
 	}
-	if _, err = w.r.applyProxies(context.Background(), w.cluster, proxies, w.addons); err != nil {
+	if w.waiting, err = w.r.applyProxies(context.Background(), w.cluster, proxies, w.addons); err != nil {
 		w.t.Fatal(err)
 	}
 	return w.addons.pending
@@ -102,6 +104,68 @@ func TestAddonChangeWaitsForTheClosedWindow(t *testing.T) {
 	w.apply()
 	if got := w.version("headlamp"); got != was {
 		t.Errorf("headlamp moved to %s on the next look", got)
+	}
+}
+
+// headlampProxy reads the cluster's HelmChartProxy of Headlamp.
+func (w *rollout) headlampProxy() *unstructured.Unstructured {
+	w.t.Helper()
+	p := &unstructured.Unstructured{}
+	p.SetGroupVersionKind(helmChartProxyGVK)
+	if err := w.kube.Get(context.Background(), client.ObjectKey{Namespace: w.cluster.Namespace, Name: w.cluster.Name + "-headlamp"}, p); err != nil {
+		w.t.Fatal(err)
+	}
+	return p
+}
+
+func TestAddonSwitchedOnDuringItsRemovalWaitsForIt(t *testing.T) {
+	t.Parallel()
+	w := newRollout(t, outsideWindow)
+	w.apply()
+	p := w.headlampProxy()
+	p.SetFinalizers([]string{"addons.cluster.x-k8s.io"})
+	if err := w.kube.Update(context.Background(), p); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.kube.Delete(context.Background(), p); err != nil {
+		t.Fatal(err)
+	}
+	was := w.headlampProxy().GetResourceVersion()
+	w.newRelease()
+	w.apply()
+	if got := w.headlampProxy(); !w.waiting || got.GetResourceVersion() != was || w.version("headlamp") != testCharts.Headlamp.Version {
+		t.Errorf("a proxy being removed: waiting %v, version %s, resource version %s want %s", w.waiting, w.version("headlamp"), got.GetResourceVersion(), was)
+	}
+	p = w.headlampProxy()
+	p.SetFinalizers(nil)
+	if err := w.kube.Update(context.Background(), p); err != nil {
+		t.Fatal(err)
+	}
+	w.apply()
+	if got := w.version("headlamp"); got != "9.9.9" {
+		t.Errorf("once the proxy is gone, headlamp is at %s, want 9.9.9", got)
+	}
+}
+
+func TestAddonFixIsNotHeldBehindAFailedRelease(t *testing.T) {
+	t.Parallel()
+	for name, ready := range map[string]string{"ready": "True", "failed": "False"} {
+		w := newRollout(t, outsideWindow, variableJSON("upgrades", closedWindowPolicy))
+		w.apply()
+		p := w.headlampProxy()
+		_ = unstructured.SetNestedSlice(p.Object, []any{map[string]any{"type": "Ready", "status": ready}}, "status", "conditions")
+		if err := w.kube.Update(context.Background(), p); err != nil {
+			t.Fatal(err)
+		}
+		w.newRelease()
+		held := w.apply()
+		wantHeld, wantVersion := ready == "True", testCharts.Headlamp.Version
+		if !wantHeld {
+			wantVersion = "9.9.9"
+		}
+		if (len(held) == 1) != wantHeld || w.version("headlamp") != wantVersion {
+			t.Errorf("%s: held %v, headlamp at %s, want held %v at %s", name, held, w.version("headlamp"), wantHeld, wantVersion)
+		}
 	}
 }
 
@@ -192,6 +256,21 @@ func TestAddonChangeFromTheClustersOwnSettingsAppliesAtOnce(t *testing.T) {
 	}
 }
 
+func TestAnotherAddonsSettingLeavesAHeldChartHeld(t *testing.T) {
+	t.Parallel()
+	w := newRollout(t, outsideWindow, variableJSON("upgrades", closedWindowPolicy))
+	was := testCharts.Headlamp.Version
+	w.apply()
+	w.newRelease()
+	w.cluster.Spec.Topology.Variables = append(w.cluster.Spec.Topology.Variables, variableJSON(monitoringAddon, `{"enabled":false}`))
+	if err := w.kube.Update(context.Background(), w.cluster); err != nil {
+		t.Fatal(err)
+	}
+	if held := w.apply(); len(held) != 1 || w.version("headlamp") != was {
+		t.Errorf("held %v, headlamp at %s", held, w.version("headlamp"))
+	}
+}
+
 func TestAddonSwitchedOnInsideAClosedWindowInstallsAtOnce(t *testing.T) {
 	t.Parallel()
 	w := newRollout(t, outsideWindow, variableJSON("upgrades", closedWindowPolicy))
@@ -205,6 +284,26 @@ func TestAddonSwitchedOnInsideAClosedWindowInstallsAtOnce(t *testing.T) {
 	}
 	if got := w.version(monitoringAddon); got != testCharts.Monitoring.Version {
 		t.Errorf("monitoring at %q", got)
+	}
+}
+
+func TestAddonSettingReachesTheKyvernoPoliciesInAClosedWindow(t *testing.T) {
+	t.Parallel()
+	w := newRollout(t, outsideWindow, variableJSON("upgrades", closedWindowPolicy))
+	w.addons.PodSecurity.Kyverno = "baseline"
+	w.apply()
+	setProxyReady(t, w.kube, kyvernoProxy(w.cluster))
+	w.apply()
+	w.newRelease()
+	w.r.Charts.KyvernoPolicies.Version = "9.9.9"
+	w.cluster.Spec.Topology.Variables = append(w.cluster.Spec.Topology.Variables, variableJSON(monitoringAddon, `{"enabled":true}`))
+	if err := w.kube.Update(context.Background(), w.cluster); err != nil {
+		t.Fatal(err)
+	}
+	w.addons.Monitoring.Enabled = true
+	w.apply()
+	if got := w.version(kyvernoPolicies); got != "9.9.9" {
+		t.Errorf("kyverno-policies at %q", got)
 	}
 }
 

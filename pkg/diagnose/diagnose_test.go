@@ -7,6 +7,8 @@ import (
 	"context"
 	"errors"
 	"io"
+	"io/fs"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -240,6 +242,96 @@ func TestWriteTakesTheAppliancesJournal(t *testing.T) {
 	got := untar(t, buf.Bytes())["logs/appliance/kubehenge.log"]
 	if !strings.Contains(got, `"team-a/web"`) || strings.Contains(got, "web-2") {
 		t.Errorf("journal = %s", got)
+	}
+}
+
+func TestWriteLeavesTheUpdaterOutOfAClusterBundle(t *testing.T) {
+	t.Parallel()
+	src := newSource(t)
+	src.ProxmoxVE = "9.0.3"
+	src.UpdateJournal = func(context.Context) ([]byte, error) { return []byte("update failed\n"), nil }
+	src.UpdateStatus = func() ([]byte, error) { return []byte(`{"error":"release 0.2.0 refused"}`), nil }
+	var buf bytes.Buffer
+	if err := Write(context.Background(), &buf, src, "team-a", "web"); err != nil {
+		t.Fatal(err)
+	}
+	files := untar(t, buf.Bytes())
+	for _, name := range []string{"logs/appliance/kubehenge-update.log", "logs/appliance/update-status.json"} {
+		if _, ok := files[name]; ok {
+			t.Errorf("a cluster's bundle holds %s", name)
+		}
+	}
+	if m := files["manifest.txt"]; !strings.Contains(m, "Proxmox VE 9.0.3") || !strings.Contains(m, "Kubehenge ") {
+		t.Errorf("manifest = %s", m)
+	}
+}
+
+func TestNewestKeepsTheEndOfALogFromALineStart(t *testing.T) {
+	t.Parallel()
+	line := strings.Repeat("x", 1023) + "\n"
+	raw := []byte("oldest\n" + strings.Repeat(line, logBytes/len(line)) + "newest\n")
+	got := newest(raw)
+	if len(got) > logBytes || !bytes.HasSuffix(got, []byte("\nnewest\n")) || !bytes.HasPrefix(got, []byte("xxx")) || bytes.Contains(got, []byte("oldest")) {
+		t.Errorf("kept %d bytes, from %q", len(got), got[:8])
+	}
+	if short := []byte("a\nb\n"); !bytes.Equal(newest(short), short) {
+		t.Errorf("a short log was cut: %q", newest(short))
+	}
+}
+
+func TestWriteManagementTakesTheUpdater(t *testing.T) {
+	t.Parallel()
+	src := newSource(t)
+	src.UpdateJournal = func(context.Context) ([]byte, error) { return []byte("update failed: token: abc\n"), nil }
+	src.UpdateStatus = func() ([]byte, error) { return []byte(`{"error":"release 0.2.0 refused"}`), nil }
+	var buf bytes.Buffer
+	if err := WriteManagement(context.Background(), &buf, src); err != nil {
+		t.Fatal(err)
+	}
+	files := untarManagement(t, buf.Bytes())
+	got := files["logs/appliance/kubehenge-update.log"]
+	if !strings.Contains(got, "update failed") || strings.Contains(got, "abc") {
+		t.Errorf("updater journal = %q", got)
+	}
+	if got := files["logs/appliance/update-status.json"]; !strings.Contains(got, "release 0.2.0 refused") {
+		t.Errorf("status.json = %q", got)
+	}
+}
+
+func TestWriteManagementSaysWhenTheUpdaterCannotBeRead(t *testing.T) {
+	t.Parallel()
+	src := newSource(t)
+	src.UpdateJournal = func(context.Context) ([]byte, error) { return nil, errors.New("journalctl: exit 1") }
+	src.UpdateStatus = func() ([]byte, error) { return nil, fs.ErrNotExist }
+	var buf bytes.Buffer
+	if err := WriteManagement(context.Background(), &buf, src); err != nil {
+		t.Fatal(err)
+	}
+	files := untarManagement(t, buf.Bytes())
+	if m := files["manifest.txt"]; !strings.Contains(m, "reading the updater's journal") || strings.Contains(m, "status.json") || !strings.Contains(m, "version not read") {
+		t.Errorf("manifest = %s", m)
+	}
+}
+
+func TestWriteReadsEveryProvidersLog(t *testing.T) {
+	t.Parallel()
+	src := newSource(t)
+	var asked []string
+	cs, ok := src.Clientset.(*kubefake.Clientset)
+	if !ok {
+		t.Fatal("the source has no fake clientset")
+	}
+	cs.PrependReactor("list", "pods", func(a k8stesting.Action) (bool, runtime.Object, error) {
+		asked = append(asked, a.GetNamespace())
+		return false, nil, nil
+	})
+	if err := Write(context.Background(), io.Discard, src, "team-a", "web"); err != nil {
+		t.Fatal(err)
+	}
+	for _, ns := range []string{"capi-system", "kubeadm-bootstrap-system", "rke2-control-plane-system", "talos-bootstrap-system", "in-cluster-ipam-system"} {
+		if !slices.Contains(asked, ns) {
+			t.Errorf("no log read in %s, only %v", ns, asked)
+		}
 	}
 }
 

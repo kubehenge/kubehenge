@@ -9,8 +9,9 @@
       "type": "string"
     },
     "workloadPool": {
-      "description": "Proxmox VE pool the management cluster's Cluster API token manages, nested at most one level.",
+      "description": "Proxmox VE pool the management cluster's Cluster API token manages, nested at most one level. At most 43 characters, so that the clusters' Proxmox VE user IDs fit in 64.",
       "type": "string",
+      "maxLength": 43,
       "pattern": "^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)?$"
     },
     "providerNamespaces": {
@@ -77,7 +78,8 @@
           "groupsClaim": { "type": "string", "minLength": 1 },
           "groupsPrefix": { "$ref": "#/$defs/oidcPrefix" },
           "scopes": { "type": "array", "items": { "type": "string", "minLength": 1 } },
-          "certificateAuthority": { "type": "string", "pattern": "-----BEGIN CERTIFICATE-----" }
+          "certificateAuthority": { "type": "string", "pattern": "-----BEGIN CERTIFICATE-----" },
+          "publicIssuer": { "type": "boolean" }
         }
       }
     },
@@ -94,7 +96,7 @@
           "endpoint": { "type": "string", "pattern": "^https://[^/?#@]+(/[^?#]*)?$", "maxLength": 2048 },
           "bucket": { "type": "string", "pattern": "^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$" },
           "region": { "type": "string", "pattern": "^[a-z0-9-]+$", "maxLength": 64 },
-          "prefix": { "type": "string", "pattern": "^[A-Za-z0-9!_.*'()-]+(/[A-Za-z0-9!_.*'()-]+)*$", "maxLength": 256 },
+          "prefix": { "type": "string", "pattern": "^[A-Za-z0-9!_*'()-][A-Za-z0-9!_.*'()-]*(/[A-Za-z0-9!_*'()-][A-Za-z0-9!_.*'()-]*)*$", "maxLength": 256 },
           "caCertificate": { "type": "string", "pattern": "-----BEGIN CERTIFICATE-----" },
           "checksums": { "type": "boolean" }
         }
@@ -130,6 +132,7 @@
         "secret": { "type": "string" },
         "ca": { "type": "boolean" },
         "caSecret": { "type": "string" },
+        "hash": { "type": "string" },
         "clusterDefault": {
           "description": "The management side's proxy, which the nodes of a cluster without an egressProxy of its own take.",
           "type": "object",
@@ -287,8 +290,18 @@
       "required": ["url", "insecure", "secret", "clusterGroup", "clusterRole", "volumeOwnerNode", "region", "ha", "datastoreAllocate", "sysAuditGroup", "etcdRestore", "bootLogs"],
       "properties": {
         "url": { "type": "string", "pattern": "^https://[^/]+" },
+        "fallbackUrls": {
+          "description": "Further addresses of the same Proxmox VE API, one for each other node of the cluster.",
+          "type": "array",
+          "items": { "type": "string", "pattern": "^https://[^/]+$" },
+          "uniqueItems": true
+        },
         "insecure": { "type": "boolean" },
         "secret": { "$ref": "#/$defs/name" },
+        "trustHash": {
+          "description": "A hash of the Proxmox VE CA and the controller's token, which the management cluster's module passes. A change rolls the controller, which reads both once.",
+          "type": "string"
+        },
         "capmoxSecret": {
           "description": "<namespace>/<name> of the Secret with Cluster API's Proxmox VE provider token, which the controller tests. Empty means it is not tested.",
           "type": "string",

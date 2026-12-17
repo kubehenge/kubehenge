@@ -84,6 +84,26 @@ describe("the management cluster behind the appliance", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   });
 
+  it("names the busy clusters before an upgrade", async () => {
+    window.history.replaceState(null, "", "/administration/management");
+    fakeServer(
+      administrationPage({
+        appliance: true,
+        ready: true,
+        allowed: true,
+        settings: saved,
+        upgrade: behind,
+        busyClusters: ["db", "web"],
+      }),
+    );
+    const user = userEvent.setup({ delay: null });
+    render(<App />);
+
+    await user.click(await screen.findByRole("button", { name: "Upgrade…" }));
+    const dialog = within(screen.getByRole("dialog", { name: "Upgrade management cluster" }));
+    expect(dialog.getByText("Busy clusters: db, web. This may disturb them.")).toBeInTheDocument();
+  });
+
   it("says nothing while it runs what this appliance carries", async () => {
     window.history.replaceState(null, "", "/administration/management");
     fakeServer(
@@ -262,6 +282,92 @@ describe("automatic upgrades of the management cluster", () => {
     expect(screen.getByLabelText("Management cluster")).toHaveValue("on");
     await user.click(screen.getByRole("button", { name: "Renew" }));
     await waitFor(() => expect(calls.map((c) => c.key)).toContain("PUT /api/appliance/upgrades/management"));
+  });
+
+  it("replace their token in one click, and show a refusal", async () => {
+    const on = {
+      possible: true,
+      on: true,
+      by: "root@pam",
+      since: "2026-10-22T09:00:00Z",
+      user: "kubehenge-upgrader@pve",
+    };
+    const replace = "POST /api/appliance/upgrades/management/token";
+    const routes: Record<string, Route> = {
+      "GET /api/appliance/upgrades": upgrades(on, "patch"),
+      [replace]: () => {
+        routes[replace] = { body: on };
+        return { status: 502, body: { error: "the new API token does not sign in" } };
+      },
+    };
+    const calls = fakeServer(routes);
+    const user = userEvent.setup({ delay: null });
+    render(<ApplianceUpgrades />);
+    await user.click(await screen.findByRole("button", { name: "New token" }));
+    await expect(screen.findByText(/does not sign in/u)).resolves.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "New token" }));
+    await waitFor(() =>
+      expect(calls.filter((c) => c.key === "POST /api/appliance/upgrades/management/token")).toHaveLength(2),
+    );
+    await waitFor(() => expect(screen.queryByText(/does not sign in/u)).not.toBeInTheDocument());
+  });
+
+  it("keep their token while a run may use it, and say why", async () => {
+    fakeServer({
+      "GET /api/appliance/upgrades": upgrades(
+        {
+          possible: true,
+          on: true,
+          by: "root@pam",
+          since: "2026-10-22T09:00:00Z",
+          user: "kubehenge-upgrader@pve",
+          tokenBlocked: "The management cluster is being applied or removed.",
+        },
+        "patch",
+      ),
+    });
+    render(<ApplianceUpgrades />);
+    await expect(screen.findByRole("button", { name: "New token" })).resolves.toBeDisabled();
+    expect(screen.getByText("The management cluster is being applied or removed.")).toBeInTheDocument();
+  });
+
+  it("renew in one click when Proxmox VE refuses their token", async () => {
+    const failed = "Automatic upgrades token is refused by Proxmox VE (authentication failure).";
+    const calls = fakeServer({
+      "GET /api/appliance/upgrades": upgrades(
+        { possible: true, on: true, user: "kubehenge-upgrader@pve", refused: true, failed },
+        "patch",
+      ),
+      "PUT /api/appliance/upgrades/management": { body: { possible: true, on: true, user: "kubehenge-upgrader@pve" } },
+    });
+    const user = userEvent.setup({ delay: null });
+    render(
+      <StatePassphrase value={false}>
+        <ApplianceUpgrades />
+      </StatePassphrase>,
+    );
+    await expect(screen.findByText(failed)).resolves.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Renew" }));
+    await waitFor(() => expect(calls.map((c) => c.key)).toContain("PUT /api/appliance/upgrades/management"));
+  });
+
+  it("say why a due run has not started", async () => {
+    const waiting = "Waits until every management node answers: kubehenge-cp-1 does not.";
+    fakeServer({
+      "GET /api/appliance/upgrades": upgrades(
+        {
+          possible: true,
+          on: true,
+          by: "root@pam",
+          since: "2026-10-22T09:00:00Z",
+          user: "kubehenge-upgrader@pve",
+          waiting,
+        },
+        "patch",
+      ),
+    });
+    render(<ApplianceUpgrades />);
+    await expect(screen.findByText(waiting)).resolves.toBeInTheDocument();
   });
 
   it("are not offered before there is a management cluster", async () => {

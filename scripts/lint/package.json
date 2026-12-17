@@ -3,11 +3,13 @@
   "private": true,
   "description": "The Node linters `make lint` runs, installed from package-lock.json with every package's hash checked.",
   "devDependencies": {
-    "renovate": "45.7.0"
+    "renovate": "45.28.5"
   },
   "overrides": {
     "glob@>=9.0.0 <14.0.2": "^14.0.2",
-    "minimatch@>=7.0.0 <11.0.1": "^11.0.1"
+    "minimatch@>=7.0.0 <11.0.10": "^11.0.10",
+    "css-what": "^8.1.0",
+    "tar": "^8.1.8"
   },
   "allowScripts": {
     "re2": true,

@@ -312,7 +312,7 @@ func TestIntegrationClusterLifecycle(t *testing.T) { //nolint:paralleltest // st
 		t.Fatalf("finalizers %v", got.Finalizers)
 	}
 	creds := &corev1.Secret{}
-	if err := c.Get(ctx, client.ObjectKey{Namespace: "team-a", Name: "web-proxmox-token"}, creds); err != nil {
+	if err := c.Get(ctx, client.ObjectKey{Namespace: "team-a", Name: "web.proxmox-token"}, creds); err != nil {
 		t.Fatal(err)
 	}
 	if !isReady(creds) || len(creds.OwnerReferences) != 1 || creds.OwnerReferences[0].UID != got.UID {
@@ -394,8 +394,8 @@ func serveAdmission(t *testing.T, w *envtest.WebhookInstallOptions, handlers map
 func TestIntegrationClusterValidator(t *testing.T) { //nolint:paralleltest // starts an API server and ends every child process of the binary after it
 	c, w := startValidatingAPI(t)
 	ctx := context.Background()
-	hooks := &Hooks{Reader: c, ClassNamespace: classNamespace, RancherKubernetes: KubernetesMinors{Min: 34, Max: 37}}
-	serveAdmission(t, w, AdmissionWebhooks(c.Scheme(), hooks))
+	hooks := &Hooks{Reader: c, Client: c, ClassNamespace: classNamespace, RancherKubernetes: KubernetesMinors{Min: 34, Max: 37}}
+	serveAdmission(t, w, AdmissionWebhooks(c.Scheme(), hooks, nil))
 
 	rancherCluster := func(name, controlPlane string) *clusterv1.Cluster {
 		vars := []clusterv1.ClusterVariable{{Name: "rancher", Value: apiextensionsv1.JSON{Raw: []byte(`{"install":true,"hostname":"rancher.example.org"}`)}}}

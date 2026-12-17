@@ -2,6 +2,7 @@ package templates
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -47,7 +48,9 @@ func (p *preflightPVE) client(t *testing.T) *proxmox.Client {
 		default:
 			t.Errorf("unexpected %s", r.URL.Path)
 		}
-		_ = json.NewEncoder(w).Encode(map[string]any{"data": data})
+		if err := json.NewEncoder(w).Encode(map[string]any{"data": data}); err != nil {
+			t.Error(err)
+		}
 	}))
 	t.Cleanup(srv.Close)
 	return proxmox.NewClient(srv.URL + "/api2/json")
@@ -94,6 +97,13 @@ func TestPreflightRefusesStoragesTheBuildCannotUseBeforeDownloading(t *testing.T
 			writable,
 			Builder{},
 			"storage local-lvm does not take images content",
+		},
+		{
+			"a disk storage that is not active",
+			[]map[string]any{storageOf("local", "import,iso"), {"storage": "local-lvm", "content": "images", "enabled": 1, "active": 0}},
+			writable,
+			Builder{},
+			"storage local-lvm is not active on node pve1",
 		},
 		{
 			"an import storage the token cannot write",
@@ -277,7 +287,9 @@ func TestPickNodeSkipsAnOnlineNodeThatAnswers596AndSaysWhy(t *testing.T) {
 		path := strings.TrimPrefix(r.URL.Path, "/api2/json")
 		switch path {
 		case "/nodes":
-			_ = json.NewEncoder(w).Encode(map[string]any{"data": []map[string]any{{"node": "pve1", "status": "online"}, {"node": "pve2", "status": "online"}}})
+			if encErr := json.NewEncoder(w).Encode(map[string]any{"data": []map[string]any{{"node": "pve1", "status": "online"}, {"node": "pve2", "status": "online"}}}); encErr != nil {
+				t.Error(encErr)
+			}
 		case "/nodes/pve1/status":
 			conn, _, hijackErr := http.NewResponseController(w).Hijack()
 			if hijackErr != nil {
@@ -287,7 +299,9 @@ func TestPickNodeSkipsAnOnlineNodeThatAnswers596AndSaysWhy(t *testing.T) {
 			defer func() { _ = conn.Close() }()
 			_, _ = io.WriteString(conn, "HTTP/1.1 596 certificate verify failed\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
 		default:
-			_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"cpuinfo": map[string]any{"flags": strings.Join(slices.Concat(cpuLevelFlags[2], cpuLevelFlags[3]), " ")}}})
+			if encErr := json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"cpuinfo": map[string]any{"flags": strings.Join(slices.Concat(cpuLevelFlags[2], cpuLevelFlags[3]), " ")}}}); encErr != nil {
+				t.Error(encErr)
+			}
 		}
 	}))
 	t.Cleanup(srv.Close)
@@ -319,7 +333,9 @@ func TestPickNodeTakesTheFirstOnlineNodeThatRunsTheNodeOS(t *testing.T) {
 		case strings.HasSuffix(path, "/status"):
 			data = map[string]any{"cpuinfo": map[string]any{"flags": flags[strings.Split(path, "/")[2]]}}
 		}
-		_ = json.NewEncoder(w).Encode(map[string]any{"data": data})
+		if encErr := json.NewEncoder(w).Encode(map[string]any{"data": data}); encErr != nil {
+			t.Error(encErr)
+		}
 	}))
 	t.Cleanup(srv.Close)
 	b := &Builder{Client: proxmox.NewClient(srv.URL + "/api2/json"), Candidates: []string{"pve1", "pve2", "pve3"}, Node: "pve1"}
@@ -329,5 +345,44 @@ func TestPickNodeTakesTheFirstOnlineNodeThatRunsTheNodeOS(t *testing.T) {
 	b.Candidates = []string{"pve1", "pve2"}
 	if err = b.pickNode(t.Context(), &tmpl); err == nil || !strings.Contains(err.Error(), "pve2 is not online") {
 		t.Errorf("pickNode = %v, want why no candidate builds", err)
+	}
+}
+
+func TestPickNodeSkipsNodesOutsideTheBuildStorage(t *testing.T) {
+	t.Parallel()
+	tmpl, err := Plan(&Request{Distribution: RKE2, NodeOS: NodeOS{Family: "rocky", Release: "10"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		path := strings.TrimPrefix(r.URL.Path, "/api2/json")
+		var data any
+		switch {
+		case path == "/nodes":
+			data = []map[string]any{{"node": "pve1", "status": "online"}, {"node": "pve2", "status": "online"}}
+		case strings.HasSuffix(path, "/status"):
+			data = map[string]any{"cpuinfo": map[string]any{"flags": strings.Join(slices.Concat(cpuLevelFlags[2], cpuLevelFlags[3]), " ")}}
+		case path == "/nodes/pve1/storage":
+			data = []map[string]any{{"storage": "local", "content": "iso,images", "active": 1, "enabled": 1}}
+		case path == "/nodes/pve2/storage":
+			data = []map[string]any{{"storage": "tank", "content": "images", "active": 1, "enabled": 1}}
+		}
+		if encErr := json.NewEncoder(w).Encode(map[string]any{"data": data}); encErr != nil {
+			t.Error(encErr)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	var logged []string
+	b := &Builder{Client: proxmox.NewClient(srv.URL + "/api2/json"), Candidates: []string{"pve1", "pve2"}, Node: "pve1", Storage: "tank"}
+	b.Log = func(format string, args ...any) { logged = append(logged, fmt.Sprintf(format, args...)) }
+	if err = b.pickNode(t.Context(), &tmpl); err != nil || b.Node != "pve2" {
+		t.Fatalf("pickNode = %v with node %q; want pve2, the only node with storage tank", err, b.Node)
+	}
+	if !slices.ContainsFunc(logged, func(l string) bool { return strings.Contains(l, "skipping node pve1: does not have storage tank") }) {
+		t.Errorf("log %q does not say why pve1 was skipped", logged)
+	}
+	b.Candidates, b.Storage = []string{"pve1"}, "tank"
+	if err = b.pickNode(t.Context(), &tmpl); err == nil || !strings.Contains(err.Error(), "pve1 does not have storage tank") {
+		t.Errorf("pickNode = %v, want the node and storage named", err)
 	}
 }

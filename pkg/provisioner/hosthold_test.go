@@ -230,6 +230,43 @@ func TestHoldLiftsAtTheCeilingAndDoesNotReturnForTheSameOutage(t *testing.T) {
 	wantHeld(t, f.heldMachines(), heldSecond)
 }
 
+func TestHoldWaitsWhileThereIsNoQuorum(t *testing.T) {
+	t.Parallel()
+	f := newVMFixture(t)
+	f.pve["/cluster/status"] = `[{"type":"cluster","name":"lab","quorate":0}]`
+	f.nodes([]string{"pve2"})
+	cond := f.look(0, RemediationHeldCondition)
+	if cond == nil || !strings.Contains(cond.Message, "Proxmox VE has no quorum on the node Kubehenge talks to") {
+		t.Fatalf("condition %+v", cond)
+	}
+	if cond := f.look(defaultCeiling+time.Hour, RemediationHeldCondition); cond == nil {
+		t.Fatal("released at the ceiling while the cluster has no quorum")
+	}
+	wantHeld(t, f.heldMachines(), heldSecond)
+	// A failed read of the flag changes nothing, so the ceiling lifts the hold as before.
+	delete(f.pve, "/cluster/status")
+	if cond := f.look(time.Minute, RemediationHeldCondition); cond != nil {
+		t.Fatalf("held past the ceiling when the quorum read failed: %+v", cond)
+	}
+	wantHeld(t, f.heldMachines())
+}
+
+func TestHoldCountsItsCeilingAgainOnceQuorumReturns(t *testing.T) {
+	t.Parallel()
+	f := newVMFixture(t)
+	f.pve["/cluster/status"] = `[{"type":"cluster","name":"lab","quorate":0}]`
+	f.nodes([]string{"pve2"})
+	f.look(0, RemediationHeldCondition)
+	f.pve["/cluster/status"] = `[{"type":"cluster","name":"lab","quorate":1}]`
+	cond := f.look(time.Minute, RemediationHeldCondition)
+	if cond == nil || !strings.Contains(cond.Message, "Proxmox VE node pve2 is offline") {
+		t.Fatalf("condition %+v", cond)
+	}
+	if cond := f.look(defaultCeiling, RemediationHeldCondition); cond != nil {
+		t.Fatalf("held past the ceiling counted from the start: %+v", cond)
+	}
+}
+
 func TestHoldLeavesAnAdministratorsSkipAlone(t *testing.T) {
 	t.Parallel()
 	f := newVMFixture(t)
@@ -319,6 +356,18 @@ func TestStorageOfNodesWithoutTheClustersVMsIsLeftAlone(t *testing.T) {
 	f.storages(`[{"storage":"local-lvm","node":"pve1","status":"available"},{"storage":"local-lvm","node":"pve4","status":"unknown"},{"storage":"other","node":"pve2","status":"unknown"}]`)
 	if cond := f.look(0, StorageUnavailableCondition); cond != nil {
 		t.Errorf("condition %+v", cond)
+	}
+	wantHeld(t, f.heldMachines())
+}
+
+func TestStorageMissingFromProxmoxVE(t *testing.T) {
+	t.Parallel()
+	f := newVMFixture(t)
+	f.allReady()
+	f.storages(`[{"storage":"other","node":"pve1","status":"available"}]`)
+	cond := f.look(0, StorageUnavailableCondition)
+	if cond == nil || cond.Reason != StorageMissingReason || MessageHead(cond.Message) != "Storage local-lvm is not in Proxmox VE" || !strings.Contains(cond.Message, "same ID") {
+		t.Fatalf("condition %+v", cond)
 	}
 	wantHeld(t, f.heldMachines())
 }

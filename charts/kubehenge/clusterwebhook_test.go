@@ -20,8 +20,24 @@ type webhookConfiguration struct {
 	Webhooks []webhook `json:"webhooks"`
 }
 
+// nameOf is the metadata name of an object, or "" when it has none.
+func nameOf(object map[string]any) string {
+	if meta, ok := object["metadata"].(map[string]any); ok {
+		if name, ok := meta["name"].(string); ok {
+			return name
+		}
+	}
+	return ""
+}
+
 // clusterWebhook renders the chart and finds the webhook that checks Kubehenge's clusters.
 func clusterWebhook(t *testing.T) webhook {
+	t.Helper()
+	return webhookNamed(t, "clusters.kubehenge.dev")
+}
+
+// webhookNamed renders the chart and finds a validating webhook by name.
+func webhookNamed(t *testing.T, name string) webhook {
 	t.Helper()
 	for _, doc := range controllerDocuments(t) {
 		var c webhookConfiguration
@@ -32,12 +48,12 @@ func clusterWebhook(t *testing.T) webhook {
 			continue
 		}
 		for _, w := range c.Webhooks {
-			if w.Name == "clusters.kubehenge.dev" {
+			if w.Name == name {
 				return w
 			}
 		}
 	}
-	t.Fatal("the chart has no clusters.kubehenge.dev webhook")
+	t.Fatalf("the chart has no %s webhook", name)
 	return webhook{}
 }
 
@@ -61,7 +77,8 @@ func called(t *testing.T, w webhook, operation string, object, oldObject map[str
 		if oldObject == nil {
 			old = nil
 		}
-		got, _, err := program.Eval(map[string]any{"object": object, "oldObject": old, "request": map[string]any{"operation": operation}})
+		name := nameOf(object)
+		got, _, err := program.Eval(map[string]any{"object": object, "oldObject": old, "request": map[string]any{"operation": operation, "name": name}})
 		if err != nil {
 			t.Fatalf("%s: %v", m.Expression, err)
 		}
@@ -125,6 +142,15 @@ func TestClusterWebhookSkipsUpdatesItDoesNotCheck(t *testing.T) {
 		"the Cilium id removed":     {"UPDATE", webhookCluster("v1.36.5", map[string]string{}, nil, nil), before, true},
 		"the Cilium id set":         {"UPDATE", before, webhookCluster("v1.36.5", nil, nil, nil), true},
 		"abandon added, even empty": {"UPDATE", webhookCluster("v1.36.5", with(map[string]string{abandon: ""}), nil, nil), before, true},
+		"a restore asked":           {"UPDATE", webhookCluster("v1.36.5", with(map[string]string{"kubehenge.dev/etcd-restore": "{}"}), nil, nil), before, true},
+		"a rollout asked":           {"UPDATE", webhookCluster("v1.36.5", with(map[string]string{"kubehenge.dev/node-image-rollout": "build-1"}), nil, nil), before, true},
+		"an idle cluster deleted":   {"DELETE", nil, before, false},
+		"a restoring cluster deleted": {
+			"DELETE", nil, webhookCluster("v1.36.5", with(map[string]string{"kubehenge.dev/etcd-restore": "{}"}), nil, nil), true,
+		},
+		"an upgrading cluster deleted": {
+			"DELETE", nil, webhookCluster("v1.36.5", with(map[string]string{"kubehenge.dev/talos-upgrading": "x"}), nil, nil), true,
+		},
 	} {
 		if got := called(t, w, tc.operation, tc.object, tc.old); got != tc.called {
 			t.Errorf("%s: webhook called %v, want %v", name, got, tc.called)
@@ -174,5 +200,33 @@ func TestTheDeletionPolicyReadsOneVersion(t *testing.T) {
 		if !slices.Equal(r.APIVersions, []string{"v1beta2"}) {
 			t.Errorf("the policy matches versions %s, want v1beta2 alone", strings.Join(r.APIVersions, ","))
 		}
+	}
+}
+
+// The release pins' webhook is called for the one ConfigMap and no other.
+func TestReleasePinsWebhookIsCalledForItsConfigMapAlone(t *testing.T) {
+	t.Parallel()
+	w := webhookNamed(t, "release-pins.kubehenge.dev")
+	for name, want := range map[string]bool{"kubehenge-release-pins": true, "kubehenge-ha-rules": false} {
+		object := map[string]any{"metadata": map[string]any{"name": name}}
+		if got := called(t, w, "UPDATE", object, object); got != want {
+			t.Errorf("%s: webhook called %v, want %v", name, got, want)
+		}
+	}
+}
+
+// The address webhook is called for the IPAddress that fulfils a claim, never for a hold, which has
+// no claim: the controller creates holds while the webhook refuses.
+func TestAddressWebhookIsCalledForAClaimsAddressOnly(t *testing.T) {
+	t.Parallel()
+	w := webhookNamed(t, "addresses.kubehenge.dev")
+	address := func(spec map[string]any) map[string]any {
+		return map[string]any{"metadata": map[string]any{"name": "a", "namespace": "clusters"}, "spec": spec}
+	}
+	if !called(t, w, "CREATE", address(map[string]any{"address": "10.0.0.31", "claimRef": map[string]any{"name": "c"}}), nil) {
+		t.Error("not called for an address that fulfils a claim")
+	}
+	if called(t, w, "CREATE", address(map[string]any{"address": "10.0.0.31"}), nil) {
+		t.Error("called for a hold")
 	}
 }

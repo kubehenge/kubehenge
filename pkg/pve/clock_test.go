@@ -55,11 +55,13 @@ func TestARefusedFreshTicketBlamesTheNodesClocks(t *testing.T) {
 		ticket *Ticket
 		want   error
 	}{
-		"fresh":               {&Ticket{Username: "alice@pve", Ticket: "PVE:alice@pve:2", Issued: time.Now()}, ErrNodesDisagree},
-		"nine seconds":        {&Ticket{Username: "alice@pve", Ticket: "PVE:alice@pve:2", Issued: time.Now().Add(-9 * time.Second)}, ErrNodesDisagree},
-		"eleven seconds":      {&Ticket{Username: "alice@pve", Ticket: "PVE:alice@pve:2", Issued: time.Now().Add(-11 * time.Second)}, ErrAuthentication},
-		"an hour":             {&Ticket{Username: "alice@pve", Ticket: "PVE:alice@pve:2", Issued: time.Now().Add(-time.Hour)}, ErrAuthentication},
-		"a token, so no node": {&Ticket{Username: "alice@pve!t", Token: "alice@pve!t=x", Issued: time.Now()}, ErrAuthentication},
+		"fresh":                {&Ticket{Username: "alice@pve", Ticket: "PVE:alice@pve:2", Issued: time.Now()}, ErrNodesDisagree},
+		"nine seconds":         {&Ticket{Username: "alice@pve", Ticket: "PVE:alice@pve:2", Issued: time.Now().Add(-9 * time.Second)}, ErrNodesDisagree},
+		"eleven seconds":       {&Ticket{Username: "alice@pve", Ticket: "PVE:alice@pve:2", Issued: time.Now().Add(-11 * time.Second)}, ErrAuthentication},
+		"renewed four minutes": {&Ticket{Username: "alice@pve", Ticket: "PVE:alice@pve:2", Issued: time.Now().Add(-4 * time.Minute), Renewed: true}, ErrNodesDisagree},
+		"renewed six minutes":  {&Ticket{Username: "alice@pve", Ticket: "PVE:alice@pve:2", Issued: time.Now().Add(-6 * time.Minute), Renewed: true}, ErrAuthentication},
+		"an hour":              {&Ticket{Username: "alice@pve", Ticket: "PVE:alice@pve:2", Issued: time.Now().Add(-time.Hour)}, ErrAuthentication},
+		"a token, so no node":  {&Ticket{Username: "alice@pve!t", Token: "alice@pve!t=x", Issued: time.Now()}, ErrAuthentication},
 	} {
 		_, err := a.Privileges(ctx, c.ticket, "/")
 		if !errors.Is(err, c.want) {

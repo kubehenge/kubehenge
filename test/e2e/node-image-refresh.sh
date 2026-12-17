@@ -70,6 +70,13 @@ builds_are() {
 }
 machine_name() { kubectl -n "${ns}" get machines -o jsonpath='{.items[0].metadata.name}'; }
 
+# listed [<os>]: whether the k3s class lists a template on the node OS, the default one unless
+# given, without which the API server refuses it. The controller looks at the pool every 30 seconds.
+listed() {
+    system get clusterclass/kubehenge-k3s -o json |
+        jq -e --arg os "${1:-${default_os}}" '.metadata.annotations["kubehenge.dev/node-os-templates"] // "" | split(",") | index($os)' > /dev/null
+}
+
 # offered <build>: whether the controller lists the build to the k3s class, which is when clusters
 # may move to it.
 offered() {
@@ -150,6 +157,7 @@ case "${first}" in
 esac
 
 step "a one-node k3s cluster on it, its window closed"
+until_true 120 "the k3s class lists the template on ${default_os}" listed
 kubectl create namespace "${ns}"
 # Twelve hours from now, so the window is closed for the whole test.
 hour=$(date -u +%H)
@@ -241,6 +249,7 @@ step "the node OS changed to Rocky Linux 10 replaces the node, which enforces SE
 # Made only now, the refresh's runs build no Rocky Linux template of their own.
 [ -z "${KUBEHENGE_E2E_ROCKY_TEMPLATE:-}" ] || sh -c "${KUBEHENGE_E2E_ROCKY_TEMPLATE}"
 until_true 60 "the template pool holds a build of k3s on Rocky Linux 10" has_builds rocky-10
+until_true 120 "the k3s class lists the template on Rocky Linux 10" listed rocky-10
 machine=$(machine_name)
 vars=$(kubectl -n "${ns}" get cluster/node-image -o json |
     jq -c '[.spec.topology.variables[] | select(.name != "nodeOS")] + [{name: "nodeOS", value: {family: "rocky", release: "10"}}]')

@@ -337,6 +337,9 @@ func (b *Builder) Create(ctx context.Context, t *Template) (_ int, err error) {
 	case !errors.Is(err, ErrNoTemplate):
 		return 0, err
 	}
+	if err = EnsurePool(ctx, b.Client, b.Pool); err != nil {
+		return 0, err
+	}
 	if err = b.pickNode(ctx, t); err != nil {
 		return 0, err
 	}
@@ -390,6 +393,25 @@ func (b *Builder) Create(ctx context.Context, t *Template) (_ int, err error) {
 	}
 	b.logf("template %s is VM %d (%s)", strings.Join(t.Tags, ";"), vmid, hw.Describe())
 	return vmid, nil
+}
+
+// EnsurePool creates the pool unless it exists, so that a build in it does not fail with a 403 that
+// reads like a missing right. An empty pool is no pool.
+func EnsurePool(ctx context.Context, c *proxmox.Client, pool string) error {
+	if pool == "" {
+		return nil
+	}
+	pools, err := c.Pools(ctx)
+	if err != nil {
+		return fmt.Errorf("listing the pools to find pool %s: %w", pool, err)
+	}
+	if slices.ContainsFunc(pools, func(p *proxmox.Pool) bool { return p.PoolID == pool }) {
+		return nil
+	}
+	if err = c.NewPool(ctx, pool, "Kubehenge templates"); err != nil {
+		return fmt.Errorf("pool %s is missing and creating it takes Pool.Allocate on /: %w", pool, err)
+	}
+	return nil
 }
 
 // Built is one build of a line in the builder's pool.
@@ -473,6 +495,9 @@ func (b *Builder) RemoveLeftovers(ctx context.Context, line *Template, olderThan
 		if !building(c, line) || !known || now.Sub(made) < olderThan {
 			continue
 		}
+		if !b.oldOnItsNode(ctx, r, made, olderThan) {
+			continue
+		}
 		id, err := VMID(r)
 		if err != nil {
 			return removed, err
@@ -506,7 +531,7 @@ func (b *Builder) DeleteBuild(ctx context.Context, r *proxmox.ClusterResource) e
 	if vm.Name != r.Name || !bool(vm.Template) {
 		return fmt.Errorf("VM %d is no longer the template %s; nothing was deleted", id, r.Name)
 	}
-	task, err := vm.Delete(ctx, &proxmox.VirtualMachineDeleteOptions{Purge: true, DestroyUnreferencedDisks: true})
+	task, err := vm.Delete(ctx, &proxmox.VirtualMachineDeleteOptions{Purge: true})
 	return waitTask(ctx, task, err, longTaskTimeout)
 }
 
@@ -1568,9 +1593,15 @@ func (b *Builder) discard(ctx context.Context, node *proxmox.Node, vm *proxmox.V
 			b.logf("could not stop VM %d: %v", vm.VMID, stopErr)
 		}
 	}
+	// A build cut off half way can leave a disk the config does not list, so the first try looks for
+	// one. That scan fails on one broken storage, so the retry leaves it out.
 	task, err := vm.Delete(ctx, &proxmox.VirtualMachineDeleteOptions{Purge: true, DestroyUnreferencedDisks: true})
 	if err = waitTask(ctx, task, err, shortTaskTimeout); err != nil {
-		b.logf("could not remove VM %d from %s: %v", vm.VMID, node.Name, err)
+		b.logf("could not remove VM %d from %s: %v. Retrying without the search for unreferenced disks (it fails while the first try still runs), which may leave some of VM %d", vm.VMID, node.Name, err, vm.VMID)
+		task, err = vm.Delete(ctx, &proxmox.VirtualMachineDeleteOptions{Purge: true})
+		if err = waitTask(ctx, task, err, shortTaskTimeout); err != nil {
+			b.logf("could not remove VM %d from %s: %v", vm.VMID, node.Name, err)
+		}
 	}
 }
 
@@ -1648,4 +1679,18 @@ func NetworkConfig(mac string, n *Network) string {
 		fmt.Fprintf(&sb, "    nameservers:\n      addresses: [%s]\n", strings.Join(dns, ", "))
 	}
 	return sb.String()
+}
+
+// oldOnItsNode tells whether a VM made at made is older than olderThan by its node's own clock,
+// which made is read from and which may differ from the caller's by hours. A node whose clock
+// cannot be read leaves the VM alone.
+func (b *Builder) oldOnItsNode(ctx context.Context, r *proxmox.ClusterResource, made time.Time, olderThan time.Duration) bool {
+	var clock struct {
+		Time int64 `json:"time"`
+	}
+	if err := b.Client.Get(ctx, "/nodes/"+r.Node+"/time", &clock); err != nil {
+		b.logf("VM %d on node %s: cannot read the node's clock (%v); leaving it alone", r.VMID, r.Node, err)
+		return false
+	}
+	return time.Unix(clock.Time, 0).Sub(made) >= olderThan
 }

@@ -1215,7 +1215,7 @@ Add-ons Kubehenge's controller installs into a cluster, the same for every distr
             email:
               type: string
               format: email
-              description: The ACME account's contact, told of certificates about to expire.
+              description: The ACME account's contact, for the certificate authority's notices about the account.
             server:
               type: string
               pattern: "^https://"
@@ -1415,13 +1415,13 @@ Add-ons Kubehenge's controller installs into a cluster, the same for every distr
             revision:
               type: string
               maxLength: 255
-              pattern: "^[A-Za-z0-9._/-]+$"
+              pattern: "^[^\\p{Cc} ~^:?*\\[\\\\]+$"
               default: main
               description: A branch, or a full ref such as refs/tags/v1.
             path:
               type: string
               maxLength: 1024
-              pattern: "^[A-Za-z0-9._/-]+$"
+              pattern: "^\\P{Cc}+$"
               default: "."
               description: >-
                 The directory synced, with plain manifests or a kustomization; the repository's
@@ -1440,6 +1440,8 @@ Add-ons Kubehenge's controller installs into a cluster, the same for every distr
               message: The authority is one or more PEM certificates.
             - rule: "!self.url.matches('^https://[^/]*@')"
               message: A token goes into the cluster's gitops credential, not into the URL.
+            - rule: "!has(self.revision) || !self.revision.matches('(^|/)[.]|[.]lock(/|$)|[.][.]|//|@[{]|^/|[/.]$|^@$')"
+              message: The revision is a name git takes for a branch or tag, as git check-ref-format says.
             - rule: "!has(self.path) || !self.path.matches('(^|/)[.][.](/|$)')"
               message: The path stays inside the repository.
         auth:
@@ -1489,7 +1491,7 @@ Add-ons Kubehenge's controller installs into a cluster, the same for every distr
             type: string
             minLength: 1
             maxLength: 256
-            pattern: "^[^,\\s]+$"
+            pattern: "^[^\\p{Cc}\"]+$"
         signIn:
           type: object
           description: >-
@@ -1679,8 +1681,8 @@ root context: the default is the chart's clusterOIDC.
       {{- with .Values.clusterOIDC }}
       {{- $providers := list }}
       {{- range . }}
-      {{- $provider := deepCopy . }}
-      {{- if and $.Values.siteCA (not .certificateAuthority) }}
+      {{- $provider := omit (deepCopy .) "publicIssuer" }}
+      {{- if and $.Values.siteCA (not .certificateAuthority) (not .publicIssuer) }}
       {{- $_ := set $provider "certificateAuthority" $.Values.siteCA }}
       {{- end }}
       {{- $providers = append $providers $provider }}
@@ -1704,6 +1706,7 @@ root context: the default is the chart's clusterOIDC.
             description: The client sign-in tools use; tokens must be issued to it.
           usernameClaim:
             type: string
+            pattern: "^[^\\],\\s]*$"
             default: email
           usernamePrefix:
             type: string
@@ -1713,6 +1716,7 @@ root context: the default is the chart's clusterOIDC.
             {{- include "kubehenge.notSystem" . | nindent 12 }}
           groupsClaim:
             type: string
+            pattern: "^[^\\],\\s]*$"
             default: groups
           groupsPrefix:
             type: string
@@ -1960,7 +1964,7 @@ carry nothing a shell would read.
                 #!/bin/sh
                 set -eu
                 nmcli -t -f UUID,DEVICE,TYPE connection show --active | while IFS=: read -r uuid device type; do
-                  [ "$type" = 802-3-ethernet ] || continue
+                  [ "$type" = 802-3-ethernet ] || [ "$type" = ethernet ] || continue
                   nmcli connection modify "$uuid"{{ `{{ range (.network.ipFamilies | default (list "IPv4")) }} {{ lower . }}.dns-search "{{ join " " $.network.searchDomains }}"{{ end }}` }}
                   nmcli device reapply "$device"
                 done
@@ -2254,7 +2258,7 @@ admission refuses the same.
 */}}
 {{- define "kubehenge.workerNodesVariable" -}}
 {{- $name := "[A-Za-z0-9]([-A-Za-z0-9_.]*[A-Za-z0-9])?" }}
-{{- $key := printf "^([a-z0-9]([-a-z0-9.]*[a-z0-9])?/)?%s$" $name }}
+{{- $key := printf "^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*/)?%s$" $name }}
 {{- $value := printf "^(%s)?$" $name }}
 - name: workerNodes
   required: false
@@ -2624,13 +2628,6 @@ Call with the root context.
       jsonPatches:
         - op: remove
           path: /spec/template/spec/ipv4Config
-# The controller names the nodes capmox may use, the allowed ones that are online: capmox clones
-# onto the template's node when given none, and places no VM while a node it is given is down. On
-# RKE2 and k3s it also has every node install its release from files checked against the checksums
-# recorded when a cluster first used the release, as neither project signs them.
-- name: controller
-  external:
-    generatePatchesExtension: generate-patches.kubehenge
 - name: proxmox-machines
   definitions:
     - selector:
@@ -2666,7 +2663,8 @@ Call with the root context.
     {{- end }}
 # Cluster API copies the machine template's annotations onto each ProxmoxMachine, where Kubehenge's
 # capmox build reads the prefix it names each VM and its host with in place of the cluster's name,
-# after the VM's Machine. A ProxmoxMachine is named after its template by RKE2's and k3s's control
+# after the VM's Machine. The DNS servers are carried here too, since capmox renders them into a
+# node's network configuration only as it creates the VM: a change replaces the nodes. A ProxmoxMachine is named after its template by RKE2's and k3s's control
 # planes, the Machine after the control plane, so only the Machine's name is shared. The
 # ProxmoxMachine takes the prefix as it is made, so a prefix that changes replaces the nodes.
 # The VM's firewall is not part of the machine: Kubehenge's controller writes it to each VM and
@@ -2687,6 +2685,7 @@ Call with the root context.
             template: |
               annotations:
                 kubehenge.dev/vm-name-prefix: {{ `{{ .nodeNamePrefix | default .builtin.cluster.name | quote }}` }}
+                kubehenge.dev/dns-servers: {{ `{{ .network.dnsServers | toJson | quote }}` }}
 - name: proxmox-storage
   definitions:
     - selector:
@@ -2740,6 +2739,19 @@ Call with the root context.
           valueFrom:
             variable: {{ $role }}Machine.diskGiB
 {{- end }}
+{{- end -}}
+
+{{/*
+The controller's patch: it names the nodes capmox may use, the allowed ones that are online (capmox
+clones onto the template's node when given none, and places no VM while a node it is given is down).
+On RKE2 and k3s it also has every node install its release from files checked against the checksums
+recorded when a cluster first used the release, as neither project signs them. That download needs
+the node's proxy and CA, so those two classes place it after the node-site patches.
+*/}}
+{{- define "kubehenge.controllerPatch" -}}
+- name: controller
+  external:
+    generatePatchesExtension: generate-patches.kubehenge
 {{- end -}}
 
 {{/*
@@ -2964,6 +2976,15 @@ public hosts stay trusted. Call each with the chart's root context.
 envFrom:
   - secretRef:
       name: {{ . }}
+{{- end }}
+{{- end -}}
+
+{{- define "kubehenge.proxmoxEnv" -}}
+- name: KUBEHENGE_PROXMOX_URL
+  value: {{ required "proxmox.url is required" .Values.proxmox.url | quote }}
+{{- with .Values.proxmox.fallbackUrls }}
+- name: KUBEHENGE_PROXMOX_FALLBACK_URLS
+  value: {{ join "," . | quote }}
 {{- end }}
 {{- end -}}
 

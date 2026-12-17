@@ -33,6 +33,21 @@ var setupPrivileges = []string{
 	"Datastore.AllocateSpace", "Datastore.AllocateTemplate", "SDN.Audit", "SDN.Use", "Sys.AccessNetwork",
 }
 
+// runPrivileges are what a run needs of its user: the module's, plus those of the optional
+// features it switches on or has to take down.
+func runPrivileges(ha, etcdRestore bool) []string {
+	privileges := slices.Clone(setupPrivileges)
+	for _, optional := range []struct {
+		on        bool
+		privilege string
+	}{{ha, haPrivilege}, {etcdRestore, restorePrivilege}} {
+		if optional.on {
+			privileges = append(privileges, optional.privilege)
+		}
+	}
+	return privileges
+}
+
 type setupView struct {
 	// Appliance tells whether the interface runs in the appliance, which sets up the management
 	// cluster. Otherwise it was given one.
@@ -45,6 +60,8 @@ type setupView struct {
 	Blocked  map[string]block    `json:"blocked,omitempty"`
 	Job      *appliance.JobView  `json:"job,omitempty"`
 	Settings *appliance.Settings `json:"settings,omitempty"`
+	// SettingsStamp names the saved settings, for a save to say which ones it was made from.
+	SettingsStamp string `json:"settingsStamp,omitempty"`
 	// Backup tells whether a Proxmox VE backup job includes the appliance, which holds the only
 	// copy of the management cluster's state. Unset when that is not known.
 	Backup *bool `json:"backup,omitempty"`
@@ -70,6 +87,9 @@ type setupView struct {
 	// Upgrade tells which release last applied the management cluster, and what applying the
 	// appliance's own would change.
 	Upgrade *managementUpgrade `json:"upgrade,omitempty"`
+	// BusyClusters are the clusters being upgraded, changed or restored now, which an apply or upgrade
+	// of the management cluster would disturb.
+	BusyClusters []string `json:"busyClusters,omitempty"`
 	// ActivityFollows tells that the interface reads every API server's log as it is written, so
 	// a change made now reaches Activity.
 	ActivityFollows bool `json:"activityFollows,omitempty"`
@@ -80,6 +100,9 @@ type setupView struct {
 	// TimeServers are those of the Proxmox VE host, which the management cluster takes while the
 	// settings name none.
 	TimeServers []string `json:"timeServers,omitempty"`
+	// HostProxy is the Proxmox VE host's proxy address, without credentials, which the proxy field
+	// offers while no setting is saved.
+	HostProxy string `json:"hostProxy,omitempty"`
 }
 
 func (s *Server) setupStatus(w http.ResponseWriter, r *http.Request, u user) {
@@ -107,10 +130,13 @@ func (s *Server) applianceStatus(w http.ResponseWriter, r *http.Request, u user,
 	}
 	v.Blocked = s.applianceBlocks(v.Ready)
 	v.Job, v.Settings, v.TimeServers = a.Current(), a.SavedSettings().Redacted(), a.HostTimeServers
+	v.SettingsStamp = a.SettingsStamp()
+	v.HostProxy = a.HostProxy
 	v.Resumes = !v.Ready && a.HasState()
 	v.Passphrase, v.PassphraseRequired = a.PassphraseNeeded(), a.PassphraseRequired()
 	if v.Ready {
 		v.Upgrade = s.managementUpgrade()
+		v.BusyClusters = s.busyClusters(r.Context())
 		v.ActivityFollows = s.followsAuditLog()
 		if last := a.LastApplied(); last != nil && !last.CredentialsExpire.IsZero() {
 			v.CredentialsExpire = &last.CredentialsExpire
@@ -499,6 +525,12 @@ func (s *Server) remove(w http.ResponseWriter, r *http.Request, u user) {
 	writeJSON(w, http.StatusAccepted, a.Current())
 }
 
+// settingsHeader carries the stamp of the saved settings a save was made against.
+const settingsHeader = "X-Kubehenge-Settings"
+
+// settingsChanged answers a save made against settings someone has saved over since.
+const settingsChanged = "the management settings changed meanwhile. Reload and try again"
+
 func (s *Server) setup(w http.ResponseWriter, r *http.Request, u user) {
 	a := s.Appliance
 	if a == nil {
@@ -515,14 +547,7 @@ func (s *Server) setup(w http.ResponseWriter, r *http.Request, u user) {
 	// The interface never had the proxy's password, so it comes back empty unless typed anew.
 	req.Settings.KeepsProxySecret(a.SavedSettings())
 	releasing := a.ReleasesHA(&req.Settings)
-	privileges := setupPrivileges
-	if req.Settings.ProxmoxHA || releasing {
-		privileges = append(slices.Clone(privileges), haPrivilege)
-	}
-	if req.Settings.EtcdRestore {
-		privileges = append(slices.Clone(privileges), restorePrivilege)
-	}
-	if !s.require(w, r, u, "/", privileges...) {
+	if !s.require(w, r, u, "/", runPrivileges(req.Settings.ProxmoxHA || releasing, req.Settings.EtcdRestore)...) {
 		return
 	}
 	findings, err := s.setupPreflight(r.Context(), u, &req.Settings)
@@ -540,7 +565,14 @@ func (s *Server) setup(w http.ResponseWriter, r *http.Request, u user) {
 		s.proxmoxError(w, r, err)
 		return
 	}
-	err = a.Apply(&req.Settings, req.Passphrase, ticket, s.applied(ticket, req.Passphrase)) //nolint:contextcheck // the job outlives the request on purpose
+	// A save sets the whole of the settings from what its user was shown, so without the stamp the
+	// second of two administrators would undo the first's change unseen. A request without the
+	// header is checked against nothing.
+	err = a.ApplyFrom(r.Header.Get(settingsHeader), &req.Settings, req.Passphrase, ticket, s.applied(ticket, req.Passphrase)) //nolint:contextcheck // the job outlives the request on purpose
+	if errors.Is(err, appliance.ErrSettingsChanged) {
+		writeError(w, http.StatusPreconditionFailed, settingsChanged)
+		return
+	}
 	if faults, ok := errors.AsType[appliance.SiteChainError](err); ok {
 		writeJSON(w, http.StatusUnprocessableEntity, setupRefusal{Error: err.Error(), MissingRoots: faults.Roots, RequestID: w.Header().Get(requestIDHeader)})
 		return
@@ -638,7 +670,7 @@ func (s *Server) applied(ticket *pve.Ticket, passphrase string) func(ctx context
 			}
 		}
 		s.upgradesAfterApply(ctx, ticket, passphrase)
-		return nil
+		return a.UpgradesSettled()
 	}
 }
 

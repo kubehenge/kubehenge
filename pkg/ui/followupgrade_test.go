@@ -1,6 +1,9 @@
 package ui
 
 import (
+	"encoding/json"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -156,5 +159,51 @@ func TestManagementUpgradeIsNotFollowedForAToken(t *testing.T) {
 	time.Sleep(50 * time.Millisecond)
 	if a.Followed() != "" || !a.Current().Started.Equal(before) {
 		t.Fatalf("a token request started it: %q, %+v", a.Followed(), a.Current())
+	}
+}
+
+// A user who lacks a right the saved settings need is left alone, with nothing recorded, and the
+// next user who holds every right starts it.
+func TestManagementUpgradeWaitsForAUserWithEveryRight(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	withUpgrades(t, h)
+	a := withManagementCluster(t, h)
+	before := a.Current().Started
+	released(t, a)
+	path := filepath.Join(a.Dir, "management", "settings.json")
+	raw, err := os.ReadFile(path) //nolint:gosec // the test's own temporary directory
+	if err != nil {
+		t.Fatal(err)
+	}
+	var settings map[string]any
+	if err = json.Unmarshal(raw, &settings); err != nil {
+		t.Fatal(err)
+	}
+	settings["proxmoxHA"] = true
+	if raw, err = json.Marshal(settings); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h.accounts.mu.Lock()
+	h.accounts.passwords["root@pve"] = "secret"
+	h.accounts.grants["root@pve"] = map[string][]string{"/": append(append([]string{}, h.accounts.grants["admin@pve"]["/"]...), haPrivilege)}
+	h.accounts.mu.Unlock()
+
+	admin := h.browser()
+	admin.signIn("admin@pve")
+	expect(t, admin.do("GET", "/api/setup", ""), 200)
+	time.Sleep(50 * time.Millisecond)
+	if a.Followed() != "" || !a.Current().Started.Equal(before) {
+		t.Fatalf("started without the HA right: %q, %+v", a.Followed(), a.Current())
+	}
+
+	root := h.browser()
+	root.signIn("root@pve")
+	expect(t, root.do("GET", "/api/setup", ""), 200)
+	if j := followed(t, a, before); j.User != "root@pve" || a.Followed() != "0.2.0" {
+		t.Fatalf("the run: %+v, followed %q", j, a.Followed())
 	}
 }

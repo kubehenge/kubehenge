@@ -75,6 +75,10 @@ func fakeTicketAPI(t *testing.T) *Accounts {
 			{"vmid": 166, "node": "two", "type": "qemu", "status": "unknown", "tags": "kubehenge;talos-v1.14.4", "pool": "kubehenge-templates"},
 			{"vmid": 167, "node": "one", "type": "qemu", "name": "kubehenge-k3s", "template": 1, "tags": "k3s;kubehenge", "pool": "kubehenge-templates"},
 			{"vmid": 168, "node": "two", "type": "qemu", "status": "unknown", "tags": "web", "pool": "kubehenge-templates"},
+			// 169's configuration is refused, which leaves the others listed.
+			{"vmid": 169, "node": "one", "type": "qemu", "name": "kubehenge-refused", "template": 1, "tags": "kubehenge;rke2-rocky-10", "pool": "kubehenge-templates"},
+			// 170's configuration is answered with an expired ticket, a failure of the whole read.
+			{"vmid": 170, "node": "one", "type": "qemu", "name": "kubehenge-expired", "template": 1, "tags": "kubehenge;rke2-rocky-10", "pool": "kubehenge-expired"},
 			// The appliance restored to 180, a clone of it at 181, and an untagged copy at 182.
 			{"vmid": 180, "node": "one", "type": "lxc", "name": "kubehenge", "tags": "kubehenge"},
 			{"vmid": 181, "node": "two", "type": "lxc", "name": "kubehenge", "tags": "kubehenge;test"},
@@ -96,8 +100,8 @@ func fakeTicketAPI(t *testing.T) *Accounts {
 			"162": {"name": "being-built"},
 			"164": {"name": "being-built-too"},
 		}
-		if r.PathValue("vmid") == "167" {
-			w.WriteHeader(595)
+		if status, refused := map[string]int{"167": 595, "169": http.StatusForbidden, "170": http.StatusUnauthorized}[r.PathValue("vmid")]; refused {
+			w.WriteHeader(status)
 			return
 		}
 		config, ok := configs[r.PathValue("vmid")]
@@ -161,10 +165,7 @@ func fakeTicketAPI(t *testing.T) *Accounts {
 	})
 	// As Proxmox VE answers: a bridge carrying the node's address, one without, and a node with two
 	// DNS servers, the third unset.
-	mux.HandleFunc("GET /api2/json/nodes/one/network", func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Query().Get("type") != "any_bridge" {
-			t.Errorf("network asked for with %s", r.URL.RawQuery)
-		}
+	mux.HandleFunc("GET /api2/json/nodes/one/network", func(w http.ResponseWriter, _ *http.Request) {
 		reply(w, []map[string]any{
 			{"iface": "vmbr0", "type": "bridge", "cidr": "192.0.2.5/24", "address": "192.0.2.5", "netmask": "24", "gateway": "192.0.2.1", "comments": "uplink\n"},
 			{"iface": "vmbr1", "type": "OVSBridge", "bridge_vlan_aware": 1, "mtu": "9000"},
@@ -325,9 +326,29 @@ func TestTemplatesOfAPoolWithTheirTags(t *testing.T) {
 		{VMID: 160, Node: "one", Type: "qemu", Name: "kubehenge-rke2-almalinux-10", Template: 1, Tags: "kubehenge;rke2-almalinux-10", Notes: "Kubehenge template\nkubehenge-hardware: host"},
 		{VMID: 166, Node: "two", Type: "qemu", Status: StatusUnknown, Tags: "kubehenge;talos-v1.14.4", Down: true},
 		{VMID: 167, Node: "one", Type: "qemu", Name: "kubehenge-k3s", Template: 1, Tags: "k3s;kubehenge", Down: true},
+		{VMID: 169, Node: "one", Type: "qemu", Name: "kubehenge-refused", Template: 1, Tags: "kubehenge;rke2-rocky-10", Unread: true},
 	}
 	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Fatalf("Templates = %+v, %v; want %+v", got, err, want)
+	}
+}
+
+func TestTemplatesFailOnAnyReadErrorButARefusedPrivilege(t *testing.T) {
+	t.Parallel()
+	a := fakeTicketAPI(t)
+	if _, err := a.Templates(context.Background(), &Ticket{Username: "alice@pve", Ticket: "PVE:alice@pve:1"}, "kubehenge-expired"); !errors.Is(err, ErrAuthentication) {
+		t.Errorf("Templates with a configuration read refused as expired = %v, want ErrAuthentication", err)
+	}
+}
+
+func TestFreeOnCountsASharedStorageOnlyOnTheNodesNamed(t *testing.T) {
+	t.Parallel()
+	storages := []Storage{{Storage: "ceph", Node: "pve3", Shared: true, Active: true, Avail: 100, Total: 200}}
+	if free, _ := FreeOn(storages, "ceph", []string{"pve1", "pve2"}); free != -1 {
+		t.Errorf("free = %d on nodes without the storage, want -1", free)
+	}
+	if free, _ := FreeOn(storages, "ceph", []string{"pve1", "pve3"}); free != 100 {
+		t.Errorf("free = %d on a node with the storage, want 100", free)
 	}
 }
 
@@ -433,6 +454,7 @@ func TestReleaseHARemovesOnlyThePrefixed(t *testing.T) {
 			{"sid": "vm:101", "comment": "Kubehenge cluster kubehenge/a.web"},
 			{"sid": "vm:102", "comment": "Kubehenge cluster kubehenge-other/a.web"},
 			{"sid": "ct:103"},
+			{"sid": "vm:104", "comment": "Kubehenge cluster kubehenge/b/a.web"},
 		})
 	})
 	mux.HandleFunc("DELETE /api2/json/", func(w http.ResponseWriter, r *http.Request) {

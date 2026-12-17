@@ -157,6 +157,27 @@ func newVelero(t *testing.T, h *harness, objects ...runtime.Object) *veleroClust
 	return v
 }
 
+const (
+	runningBackup  = "velero-scheduled-20261013020000"
+	runningRestore = "velero-scheduled-20261012020000-a"
+)
+
+// without removes what veleroObjects holds of a resource, such as the backup or the restore under
+// way, which a new backup or restore is refused beside.
+func (v *veleroCluster) without(t *testing.T, resource schema.GroupVersionResource, name string) {
+	t.Helper()
+	if err := v.client.Resource(resource).Namespace(provisioner.VeleroNamespace).Delete(t.Context(), name, metav1.DeleteOptions{}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// settled is without the backup and the restore under way.
+func (v *veleroCluster) settled(t *testing.T) {
+	t.Helper()
+	v.without(t, veleroBackups, runningBackup)
+	v.without(t, veleroRestores, runningRestore)
+}
+
 func backupsHarness(t *testing.T) (*harness, *veleroCluster) {
 	t.Helper()
 	h := newHarness(t, backingUp(time.Date(2026, 10, 13, 10, 0, 0, 0, time.UTC))...)
@@ -309,6 +330,7 @@ func TestClusterBackupsOnceTheTokenRanOut(t *testing.T) {
 func TestBackUpNow(t *testing.T) {
 	t.Parallel()
 	h, v := backupsHarness(t)
+	v.without(t, veleroBackups, runningBackup)
 	b := h.browser()
 	b.signIn("dev@pve")
 	rec := b.do("POST", "/api/clusters/default/one/backups", "")
@@ -377,6 +399,7 @@ func TestDeleteBackup(t *testing.T) {
 func TestRestore(t *testing.T) {
 	t.Parallel()
 	h, v := backupsHarness(t)
+	v.without(t, veleroRestores, runningRestore)
 	b := h.browser()
 	b.signIn("dev@pve")
 	for body, status := range map[string]int{
@@ -472,7 +495,8 @@ func TestRestore(t *testing.T) {
 // data where the cluster's Velero cannot read it.
 func TestRestoreAnotherClustersBackup(t *testing.T) {
 	t.Parallel()
-	h, _ := backupsHarness(t)
+	h, v := backupsHarness(t)
+	v.settled(t)
 	h.accounts.passwords["ops@pve"] = "secret"
 	h.accounts.grants["ops@pve"] = map[string][]string{"/pool/kubehenge/default.one": {"VM.Audit", "Sys.Modify"}}
 	ops := h.browser()
@@ -500,7 +524,7 @@ func TestRestoreAnotherClustersBackup(t *testing.T) {
 	shared := newHarness(t, backingUp(time.Date(2026, 10, 13, 10, 0, 0, 0, time.UTC))...)
 	objects := veleroObjects()
 	objects[1] = location("cluster-shop", "shop", true)
-	newVelero(t, shared, objects...)
+	newVelero(t, shared, objects...).settled(t)
 	sb := shared.browser()
 	sb.signIn("dev@pve")
 	expect(t, sb.do("POST", "/api/clusters/default/one/restores", `{"backup":"shop-20261011"}`), http.StatusCreated)
@@ -508,7 +532,7 @@ func TestRestoreAnotherClustersBackup(t *testing.T) {
 	foreign := newHarness(t, backingUp(time.Date(2026, 10, 13, 10, 0, 0, 0, time.UTC))...)
 	objects = veleroObjects()
 	objects[1] = location("cluster-shop", "", false)
-	newVelero(t, foreign, objects...)
+	newVelero(t, foreign, objects...).settled(t)
 	fb := foreign.browser()
 	fb.signIn("dev@pve")
 	rec = fb.do("POST", "/api/clusters/default/one/restores", `{"backup":"shop-20261011","volumeData":false}`)

@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -97,7 +96,7 @@ func (s *Server) importManagement(w http.ResponseWriter, r *http.Request, u user
 	if !ok {
 		return
 	}
-	err := s.Appliance.ImportState(r.Context(), req.Bundle, req.ExportPassphrase)
+	unreadable, err := s.Appliance.ImportState(r.Context(), req.Bundle, req.ExportPassphrase)
 	done(errors.Is(err, appliance.ErrExportPassphrase))
 	switch {
 	case errors.Is(err, appliance.ErrExportPassphrase):
@@ -110,8 +109,10 @@ func (s *Server) importManagement(w http.ResponseWriter, r *http.Request, u user
 		writeError(w, http.StatusUnprocessableEntity, err.Error())
 		return
 	}
-	s.Log.Warn("management cluster state imported", "user", u.ticket.Username)
-	writeJSON(w, http.StatusOK, s.managementBackupsOf())
+	s.Log.Warn("management cluster state imported", "user", u.ticket.Username, "unreadableSpecs", unreadable)
+	v := s.managementBackupsOf()
+	v.SpecWarning = specsOlderThanImport(unreadable)
+	writeJSON(w, http.StatusOK, v)
 }
 
 // recreateManagement makes the management cluster's VMs again and restores a snapshot into them.
@@ -148,14 +149,7 @@ func (s *Server) recreationTicket(w http.ResponseWriter, r *http.Request, u user
 		writeError(w, http.StatusConflict, "there is no management cluster to recreate")
 		return nil, nil, false
 	}
-	privileges := slices.Clone(setupPrivileges)
-	if saved.ProxmoxHA {
-		privileges = append(privileges, haPrivilege)
-	}
-	if saved.EtcdRestore {
-		privileges = append(privileges, restorePrivilege)
-	}
-	if !s.require(w, r, u, "/", privileges...) {
+	if !s.require(w, r, u, "/", runPrivileges(saved.ProxmoxHA, saved.EtcdRestore)...) {
 		return nil, nil, false
 	}
 	done, ok := s.reservePassphrase(w, u)
@@ -305,12 +299,10 @@ func (s *Server) storeSpecsOnce(ctx context.Context, stored map[string]string) {
 		if stored[key] == sum {
 			continue
 		}
-		raw, err := provisioner.ClusterSpecYAML(c, objects, s.specSealer())
-		if err != nil {
-			s.Log.Warn("sealing a cluster's spec", "cluster", key, "error", err)
-			continue
+		build := func(seal provisioner.SecretSealer) ([]byte, error) {
+			return provisioner.ClusterSpecYAML(c, objects, seal)
 		}
-		if err := s.Appliance.StoreClusterSpec(ctx, c.Namespace, c.Name, raw); err != nil {
+		if err := s.Appliance.StoreClusterSpec(ctx, c.Namespace, c.Name, build); err != nil {
 			s.Log.Warn("storing a cluster's spec", "cluster", key, "error", err)
 			continue
 		}

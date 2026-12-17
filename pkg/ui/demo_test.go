@@ -149,6 +149,8 @@ var demoAnswers = map[string]int{
 	"/api/clusters/clusters/web/talosconfig":            http.StatusNotFound,
 	"/api/clusters/clusters/web/certificates/ca":        http.StatusNotFound,
 	"/api/clusters/clusters/web/control-plane-recovery": http.StatusUnprocessableEntity,
+	// The interface asks for the key only where GitOps reads its repository with one, which no demo cluster does.
+	"/api/clusters/clusters/web/gitops/key": http.StatusConflict,
 	// A backup's log is fetched through a Velero download request, which nothing in the demo serves.
 	"/api/clusters/clusters/web/backups/before-ingress-change/log": http.StatusGatewayTimeout,
 }
@@ -598,6 +600,31 @@ func TestDemoHoldsOneMachinesReplacement(t *testing.T) {
 	decodeDemo(t, b.do("GET", "/api/clusters/"+demoNamespace+"/platform/health", ""), &health)
 	if !slices.ContainsFunc(health.Attention, func(a attentionView) bool { return a.What == "Replacement waits" }) {
 		t.Errorf("platform's health: %+v", health.Attention)
+	}
+}
+
+// One demo cluster has a silenced node, which its health still lists, flagged and below the rest.
+func TestDemoSilencesOneNode(t *testing.T) {
+	t.Parallel()
+	_, b := newDemo(t)
+	b.signIn()
+	var detail struct {
+		Machines []machineView `json:"machines"`
+	}
+	decodeDemo(t, b.do("GET", "/api/clusters/"+demoNamespace+"/staging", ""), &detail)
+	silenced := ""
+	for _, m := range detail.Machines {
+		if m.Silenced != nil {
+			silenced = m.Name
+		}
+	}
+	if silenced == "" {
+		t.Fatalf("no machine is silenced: %+v", detail.Machines)
+	}
+	var health healthView
+	decodeDemo(t, b.do("GET", "/api/clusters/"+demoNamespace+"/staging/health", ""), &health)
+	if !slices.ContainsFunc(health.Nodes.Items, func(n nodeView) bool { return n.Machine == silenced && n.Silenced != nil }) {
+		t.Errorf("staging's nodes do not show %s silenced: %+v", silenced, health.Nodes.Items)
 	}
 }
 

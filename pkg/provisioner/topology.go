@@ -3,6 +3,7 @@ package provisioner
 import (
 	"fmt"
 	"regexp"
+	"slices"
 
 	"k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/apimachinery/pkg/util/validation"
@@ -61,8 +62,8 @@ var (
 // cluster's name.
 const NodeNamePrefixVariable = "nodeNamePrefix"
 
-// nodeNamePrefix is the cluster's node name prefix, or "" where it sets none.
-func nodeNamePrefix(c *clusterv1.Cluster) string {
+// NodeNamePrefix is the cluster's node name prefix, or "" where it sets none.
+func NodeNamePrefix(c *clusterv1.Cluster) string {
 	p, _, err := optionalVariable[string](c, NodeNamePrefixVariable)
 	if err != nil {
 		return ""
@@ -71,8 +72,8 @@ func nodeNamePrefix(c *clusterv1.Cluster) string {
 }
 
 // PoolNameProblem says what is wrong with pool as the name of a worker pool of the cluster named
-// cluster, or returns "".
-func PoolNameProblem(cluster, pool string) string {
+// cluster, with the node name prefix where it sets one, or returns "".
+func PoolNameProblem(cluster, prefix, pool string) string {
 	switch {
 	case len(validation.IsDNS1035Label(pool)) != 0:
 		return PoolNameRule
@@ -80,6 +81,8 @@ func PoolNameProblem(cluster, pool string) string {
 		return PoolReservedRule
 	case len(cluster)+len(pool) > MaxPoolNames:
 		return PoolLengthRule
+	case prefix != "" && len(prefix)+len(pool) > MaxPoolNames:
+		return PrefixPoolRule
 	}
 	return ""
 }
@@ -115,10 +118,83 @@ func UpgradeRule(from, to string) string {
 	if !ok {
 		return ""
 	}
-	if now.Minor > was.Minor+1 || now.less(was) {
+	if now.less(was) {
+		return fmt.Sprintf("Kubernetes version: from %s, go up one minor version at most, never down. Kubernetes cannot go back, restore a backup to return to the older version", from)
+	}
+	if now.Minor > was.Minor+1 {
 		return fmt.Sprintf("Kubernetes version: from %s, go up one minor version at most, never down", from)
 	}
 	return ""
+}
+
+// machineVersions are the Kubernetes versions Cluster API reports for the cluster's control plane
+// and Machines.
+func machineVersions(c *clusterv1.Cluster) ([]string, []string) {
+	var controlPlane []string
+	if cp := c.Status.ControlPlane; cp != nil {
+		for _, v := range cp.Versions {
+			controlPlane = append(controlPlane, v.Version)
+		}
+	}
+	all := slices.Clone(controlPlane)
+	if w := c.Status.Workers; w != nil {
+		for _, v := range w.Versions {
+			all = append(all, v.Version)
+		}
+	}
+	return controlPlane, all
+}
+
+// lowestVersion is the lowest of versions, or "" when there are none or one has no known form.
+func lowestVersion(versions []string) string {
+	lowest, found := kubeVersion{}, ""
+	for _, v := range versions {
+		p, ok := parseKubeVersion(v)
+		if !ok {
+			return ""
+		}
+		if found == "" || p.less(lowest) {
+			lowest, found = p, v
+		}
+	}
+	return found
+}
+
+// RunningVersion is what a cluster runs: the lowest Kubernetes version among its control plane and
+// Machines, as Cluster API reports it. It is "" while none is reported.
+func RunningVersion(c *clusterv1.Cluster) string {
+	_, all := machineVersions(c)
+	return lowestVersion(all)
+}
+
+// VersionMoveRule says what is wrong with moving the cluster to version, judged against what it
+// runs as well as its spec, or returns "".
+func VersionMoveRule(c *clusterv1.Cluster, version string) string {
+	spec := c.Spec.Topology.Version
+	if version == spec {
+		return ""
+	}
+	cpVersions, _ := machineVersions(c)
+	if UpgradeRunning(c) {
+		// A stuck upgrade may be fixed forward by a valid step, or taken back to what the control plane runs.
+		if UpgradeStuck(c) && (UpgradeRule(spec, version) == "" || version == lowestVersion(cpVersions)) {
+			return ""
+		}
+		return UpgradeRunningRule
+	}
+	if msg := UpgradeRule(spec, version); msg != "" {
+		return msg
+	}
+	if cp := lowestVersion(cpVersions); cp != "" && UpgradeRule(cp, version) != "" {
+		return fmt.Sprintf("Kubernetes version: the control plane still runs %s, wait until it reaches %s before the next step", cp, spec)
+	}
+	return ""
+}
+
+// UpgradeStuck tells whether the upgrade the cluster is rolling out has stalled or is held back.
+func UpgradeStuck(c *clusterv1.Cluster) bool {
+	return UpgradeRunning(c) && (meta.IsStatusConditionTrue(c.Status.Conditions, MachinesStalledCondition) ||
+		meta.IsStatusConditionTrue(c.Status.Conditions, UpgradeHeldCondition))
 }
 
 // UpgradeRunning tells whether the cluster is rolling out a new Kubernetes version.
@@ -127,7 +203,7 @@ func UpgradeRunning(c *clusterv1.Cluster) bool {
 	return cond != nil && cond.Reason == clusterv1.ClusterTopologyReconciledClusterUpgradingReason
 }
 
-// UpgradeRunningRule is what a version change gets while an upgrade is still rolling out.
+// UpgradeRunningRule is what a version change gets while an upgrade is still rolling out and not stuck.
 const UpgradeRunningRule = "Kubernetes version: an upgrade is running, wait until it is done"
 
 // validateTopology holds a cluster's name, version and sizes to what the interface offers, so that
@@ -150,7 +226,7 @@ func validateTopology(old, c *clusterv1.Cluster) field.ErrorList {
 }
 
 // versionChangeRule is what refuses a cluster's version, as it is set or changed: a form it does
-// not have, a jump of more than one minor version, or a second upgrade while one runs.
+// not have, a jump of more than one minor version, or a second step while one is not done.
 func versionChangeRule(old, c *clusterv1.Cluster) string {
 	if old != nil && old.Spec.Topology.Version == c.Spec.Topology.Version {
 		return ""
@@ -158,18 +234,15 @@ func versionChangeRule(old, c *clusterv1.Cluster) string {
 	if msg := VersionRule(distributionOf(c), c.Spec.Topology.Version); msg != "" || old == nil {
 		return msg
 	}
-	if UpgradeRunning(old) {
-		return UpgradeRunningRule
-	}
-	return UpgradeRule(old.Spec.Topology.Version, c.Spec.Topology.Version)
+	return VersionMoveRule(old, c.Spec.Topology.Version)
 }
 
 // validateNamePrefix holds a node name prefix, as it is set or changed, to the rules of a cluster's
 // name, and to the length a cluster's name may have beside each pool's: the prefix stands in for the
 // cluster's name in its VMs' and nodes' names.
 func validateNamePrefix(old, c *clusterv1.Cluster, path *field.Path) field.ErrorList {
-	p := nodeNamePrefix(c)
-	if p == "" || (old != nil && nodeNamePrefix(old) == p) {
+	p := NodeNamePrefix(c)
+	if p == "" || (old != nil && NodeNamePrefix(old) == p) {
 		return nil
 	}
 	if !ValidClusterName(p) {
@@ -201,10 +274,7 @@ func validatePools(old, c *clusterv1.Cluster, pools *field.Path) field.ErrorList
 		errs = append(errs, NodeTimeoutsOfPool(&md.Deletion).errors(pools.Index(i).Child("deletion"))...)
 		problem := ""
 		if !had[md.Name] {
-			problem = PoolNameProblem(c.Name, md.Name)
-			if p := nodeNamePrefix(c); problem == "" && p != "" && len(p)+len(md.Name) > MaxPoolNames {
-				problem = PrefixPoolRule
-			}
+			problem = PoolNameProblem(c.Name, NodeNamePrefix(c), md.Name)
 		}
 		switch {
 		case problem != "":

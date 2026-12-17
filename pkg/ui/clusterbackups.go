@@ -69,6 +69,18 @@ func veleroFinished(phase string) bool {
 	return slices.Contains([]string{veleroCompleted, veleroPartiallyFailed, veleroFailed, veleroInvalid}, phase)
 }
 
+// unfinished names the first of a Velero list's backups or restores that has not ended, or "".
+// A phase in also does not count: a backup being deleted is not running.
+func unfinished(items []unstructured.Unstructured, also ...string) string {
+	for i := range items {
+		phase, _, _ := unstructured.NestedString(items[i].Object, "status", "phase")
+		if !veleroFinished(phase) && !slices.Contains(also, phase) {
+			return items[i].GetName()
+		}
+	}
+	return ""
+}
+
 // backupView is a backup as the view lists it.
 type backupView struct {
 	Name      string     `json:"name"`
@@ -481,7 +493,9 @@ func restoreOf(o *unstructured.Unstructured, volumes []unstructured.Unstructured
 	}
 	for i := range volumes {
 		pv := &volumes[i]
-		if pv.GetLabels()["velero.io/restore-name"] != o.GetName() {
+		// Velero cuts the name label at 63 characters, so the UID label matches too.
+		labels, uid := pv.GetLabels(), string(o.GetUID())
+		if labels["velero.io/restore-name"] != o.GetName() && (uid == "" || labels["velero.io/restore-uid"] != uid) {
 			continue
 		}
 		view.Volumes++
@@ -496,7 +510,7 @@ func restoreOf(o *unstructured.Unstructured, volumes []unstructured.Unstructured
 
 // backUp starts a backup at once, as the schedule would make one.
 func (s *Server) backUp(w http.ResponseWriter, r *http.Request, u user) {
-	c, _, ok := s.cluster(w, r, u, privChange)
+	c, ok := s.liveCluster(w, r, u, privChange)
 	if !ok {
 		return
 	}
@@ -511,6 +525,15 @@ func (s *Server) backUp(w http.ResponseWriter, r *http.Request, u user) {
 	defer cancel()
 	v, ok := s.openVelero(ctx, w, r, u, c, provisioner.IdentityBackups)
 	if !ok {
+		return
+	}
+	backups, err := v.Resource(veleroBackups).Namespace(provisioner.VeleroNamespace).List(ctx, metav1.ListOptions{Limit: veleroListLimit})
+	if err != nil {
+		s.veleroError(w, r, c, err)
+		return
+	}
+	if name := unfinished(backups.Items, veleroDeleting); name != "" {
+		writeError(w, http.StatusConflict, fmt.Sprintf("backup %s is still running. Back up again once it has finished", name))
 		return
 	}
 	schedule, err := v.Resource(veleroSchedule).Namespace(provisioner.VeleroNamespace).Get(ctx, provisioner.VeleroSchedule, metav1.GetOptions{})
@@ -542,7 +565,7 @@ type deleteRequest struct {
 // holds in the target, through a DeleteBackupRequest, as Velero's CLI does. It needs VM.Allocate on
 // the cluster's pool, as deleting the cluster does.
 func (s *Server) deleteBackup(w http.ResponseWriter, r *http.Request, u user) {
-	c, _, ok := s.cluster(w, r, u, privChange)
+	c, ok := s.liveCluster(w, r, u, privChange)
 	if !ok {
 		return
 	}
@@ -607,6 +630,20 @@ func (s *Server) deletableBackup(ctx context.Context, w http.ResponseWriter, r *
 		why = fmt.Sprintf("backup %s is being deleted already", name)
 	case !veleroFinished(view.Phase):
 		why = fmt.Sprintf("backup %s is still running. Delete it once it has finished", name)
+	}
+	if why == "" {
+		restores, err := v.Resource(veleroRestores).Namespace(ns).List(ctx, metav1.ListOptions{Limit: veleroListLimit})
+		if err != nil {
+			s.veleroError(w, r, c, err)
+			return nil, backupView{}, false
+		}
+		reading := slices.DeleteFunc(slices.Clone(restores.Items), func(x unstructured.Unstructured) bool {
+			from, _, _ := unstructured.NestedString(x.Object, "spec", "backupName")
+			return from != name
+		})
+		if restore := unfinished(reading); restore != "" {
+			why = fmt.Sprintf("backup %s is being restored by %s. Delete it once the restore has finished", name, restore)
+		}
 	}
 	if why != "" {
 		writeError(w, http.StatusConflict, why)

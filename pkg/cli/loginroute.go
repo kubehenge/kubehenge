@@ -26,9 +26,20 @@ type directWay string
 
 func directOf(cmd *cobra.Command) directWay { return directWay(cmd.Annotations[directFlagKey]) }
 
+// markDirect records that flag sent a signed-in command the direct way.
+func markDirect(cmd *cobra.Command, flag string) {
+	if cmd.Annotations == nil {
+		cmd.Annotations = map[string]string{}
+	}
+	cmd.Annotations[directFlagKey] = flag
+}
+
 func (d directWay) noToken() string {
-	if d == "" {
+	switch d {
+	case "":
 		return "Not signed in. Run kubehenge login URL, or give a Proxmox VE API token in --token-file or KUBEHENGE_PROXMOX_TOKEN."
+	case "node":
+		return "Building on several nodes at once needs a Proxmox VE API token. Give one in --token-file or KUBEHENGE_PROXMOX_TOKEN, or give one --node."
 	}
 	return "--" + string(d) + " needs a Proxmox VE API token. Give one in --token-file or KUBEHENGE_PROXMOX_TOKEN, or leave out --" + string(d) + "."
 }
@@ -49,10 +60,7 @@ func viaLogin(cmd *cobra.Command, direct ...string) (*interfaceClient, error) {
 	for _, name := range direct {
 		if cmd.Flags().Changed(name) {
 			if _, err := readLogin(cmd.Context()); err == nil {
-				if cmd.Annotations == nil {
-					cmd.Annotations = map[string]string{}
-				}
-				cmd.Annotations[directFlagKey] = name
+				markDirect(cmd, name)
 			}
 			return nil, nil //nolint:nilnil // nil is the direct way
 		}

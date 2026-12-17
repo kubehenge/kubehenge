@@ -48,7 +48,9 @@ func TestKubeadmTemplateVersionsRecordedOnTheClass(t *testing.T) {
 		} else if strings.HasPrefix(r.URL.Path, "/api2/json/nodes/pve1/qemu/") && strings.HasSuffix(r.URL.Path, "/config") {
 			data = map[string]any{"template": 1, "scsi0": "ceph:base-9000-disk-0,size=30G", "ide2": "none,media=cdrom"}
 		}
-		_ = json.NewEncoder(w).Encode(map[string]any{"data": data})
+		if err := json.NewEncoder(w).Encode(map[string]any{"data": data}); err != nil {
+			t.Error(err)
+		}
 	}))
 	t.Cleanup(srv.Close)
 	scheme := runtime.NewScheme()
@@ -131,7 +133,9 @@ func TestBuiltTemplateIsOfferedAtOnce(t *testing.T) {
 		} else if strings.HasPrefix(r.URL.Path, "/api2/json/nodes/pve1/qemu/") && strings.HasSuffix(r.URL.Path, "/config") {
 			data = map[string]any{"template": 1, "scsi0": "ceph:base-9000-disk-0,size=30G", "ide2": "none,media=cdrom"}
 		}
-		_ = json.NewEncoder(w).Encode(map[string]any{"data": data})
+		if err := json.NewEncoder(w).Encode(map[string]any{"data": data}); err != nil {
+			t.Error(err)
+		}
 	}))
 	t.Cleanup(srv.Close)
 	scheme := runtime.NewScheme()

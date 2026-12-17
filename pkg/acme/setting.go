@@ -236,6 +236,8 @@ func dnsOf(req *Request, old, set *Setting) *RefusalError {
 		set.DNSCredentials = maps.Clone(old.DNSCredentials)
 	}
 	for name, value := range req.DNSCredentials {
+		// A pasted token often ends in a newline, which the provider's header refuses.
+		value = strings.TrimSpace(value)
 		if !credentialName.MatchString(name) {
 			return refuse(CodeDNSCredential, "%q is not the name of a variable. Give names such as CLOUDFLARE_DNS_API_TOKEN", name)
 		}
@@ -316,8 +318,8 @@ type State struct {
 	FailingSince time.Time `json:"failingSince,omitzero"`
 	Attempts     int       `json:"attempts,omitempty"`
 	NextAttempt  time.Time `json:"nextAttempt,omitzero"`
-	// GivenUp is set after a day of failures, and stays until the setting is saved again or an order
-	// is asked for.
+	// GivenUp is set after a day of failures, and stays until an order succeeds, the setting is saved
+	// again or an order is asked for.
 	GivenUp     bool      `json:"givenUp,omitempty"`
 	LastSuccess time.Time `json:"lastSuccess,omitzero"`
 	// RenewalFor is the fingerprint of the certificate NextRenewal is for. A restart that finds

@@ -4,10 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"regexp"
+	"math"
 	"slices"
-	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
@@ -88,6 +88,36 @@ func ReadEtcdHealth(ctx context.Context, r client.Reader, namespace string) (Etc
 // EtcdHealthStale is how old the record may be before a host reboot waits for a newer one: three of
 // the watch's looks.
 const EtcdHealthStale = 3 * time.Minute
+
+// EtcdHealthUnseen is the age of a record the reader has not yet seen change: unknown, so never fresh.
+const EtcdHealthUnseen = time.Duration(math.MaxInt64)
+
+// EtcdHealthSeen ages the record on the reader's own clock. The record's time is the writer's, and
+// the two hosts' clocks may differ by more than EtcdHealthStale, so the age counts from when the
+// reader saw the time in it change. A record the reader has not yet seen change may be a dead
+// controller's, so it counts as stale: after a restart a reboot waits for the next write, at most
+// one watch interval (30 seconds) later.
+type EtcdHealthSeen struct {
+	mu      sync.Mutex
+	checked time.Time
+	seen    time.Time
+	changed bool
+}
+
+// Age is how long the record has stood unchanged, as of now. Until a change is seen it is
+// EtcdHealthUnseen.
+func (s *EtcdHealthSeen) Age(record EtcdHealth, now time.Time) time.Duration {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !record.Checked.Equal(s.checked) || s.seen.IsZero() {
+		s.changed = !s.seen.IsZero()
+		s.checked, s.seen = record.Checked, now
+	}
+	if !s.changed {
+		return EtcdHealthUnseen
+	}
+	return max(now.Sub(s.seen), 0)
+}
 
 // majority is how many of n etcd members make its quorum.
 func majority(n int) int { return n/2 + 1 }
@@ -174,8 +204,9 @@ type RebootReadiness struct {
 
 // ReadyForReboot answers, from the workload clusters' record and the management cluster's members,
 // whether a host reboot may begin. It is the one answer the CLI, the interface and its guard share.
-// A record older than EtcdHealthStale, or none, blocks every node.
-func ReadyForReboot(record EtcdHealth, haveRecord bool, management *EtcdSet, now time.Time) RebootReadiness {
+// A record older than EtcdHealthStale, or none, blocks every node. age is how long the record is
+// old, by the reader's own clock (EtcdHealthSeen).
+func ReadyForReboot(record *EtcdHealth, haveRecord bool, management *EtcdSet, age time.Duration) RebootReadiness {
 	r := RebootReadiness{Checked: record.Checked}
 	nodes := slices.Clone(record.Nodes)
 	sets := slices.Clone(record.Clusters)
@@ -192,8 +223,13 @@ func ReadyForReboot(record EtcdHealth, haveRecord bool, management *EtcdSet, now
 	switch {
 	case !haveRecord:
 		unknown = "The clusters' etcd members are not recorded yet."
-	case now.Sub(record.Checked) > EtcdHealthStale:
-		unknown = "The clusters' etcd members were last checked " + ageWords(now.Sub(record.Checked)) + " ago. Rebooting waits for a fresh check."
+	case age == EtcdHealthUnseen:
+		unknown = "Waiting for a fresh check of the etcd members."
+	case age > EtcdHealthStale:
+		unknown = "The clusters' etcd members were last checked " + ageWords(age) + " ago. Rebooting waits for a fresh check."
+	}
+	if unknown == "" && management != nil && slices.ContainsFunc(management.Members, func(m EtcdMemberHealth) bool { return m.Node == "" }) {
+		unknown = "Proxmox VE does not list every management control-plane VM for the signed-in user, who may not see the management pool."
 	}
 	fleet := unknown
 	if fleet == "" {
@@ -245,6 +281,14 @@ func (r *RebootReadiness) Unanswering(nodes []string) {
 	}
 }
 
+// Refuse makes every node and the whole not ready, for a reason that stops the check itself.
+func (r *RebootReadiness) Refuse(why string) {
+	r.Ready, r.Blocker = false, why
+	for i := range r.Nodes {
+		r.Nodes[i] = RebootAnswer{Node: r.Nodes[i].Node, Blocker: why, Unknown: true}
+	}
+}
+
 // For picks the answer for one node. A node outside the cluster is refused.
 func (r *RebootReadiness) For(node string) RebootAnswer {
 	if node == "" {
@@ -257,15 +301,12 @@ func (r *RebootReadiness) For(node string) RebootAnswer {
 	return r.Nodes[i]
 }
 
-// managementNameIndex reads the number a management node's name ends in: the module names its VMs
-// <cluster>-cp-<i>, and puts VM i on the i-th of its Proxmox VE nodes, taken in turn.
-var managementNameIndex = regexp.MustCompile(`-cp-(\d+)$`)
-
 // ManagementEtcd reads the management cluster's etcd members from its control-plane nodes. Talos
 // runs etcd as a service, so a member counts as healthy when its node is Ready and its kube-apiserver
 // pod is Ready, whose readiness probe includes the etcd check of the member that apiserver is
-// connected to. pveNodes are the Proxmox VE nodes the module's VMs take in turn.
-func ManagementEtcd(ctx context.Context, r client.Reader, pveNodes []string) (EtcdSet, error) {
+// connected to. placed says where each VM runs, by name. A member
+// whose VM it lacks has no node.
+func ManagementEtcd(ctx context.Context, r client.Reader, placed map[string]string) (EtcdSet, error) {
 	var nodes corev1.NodeList
 	if err := r.List(ctx, &nodes, client.HasLabels{"node-role.kubernetes.io/control-plane"}); err != nil {
 		return EtcdSet{}, fmt.Errorf("listing the management cluster's control-plane nodes: %w", err)
@@ -279,11 +320,7 @@ func ManagementEtcd(ctx context.Context, r client.Reader, pveNodes []string) (Et
 	set := EtcdSet{Cluster: ManagementEtcdName}
 	for i := range nodes.Items {
 		n := &nodes.Items[i]
-		m := EtcdMemberHealth{Machine: n.Name}
-		if at := managementNameIndex.FindStringSubmatch(n.Name); at != nil && len(pveNodes) > 0 {
-			index, _ := strconv.Atoi(at[1])
-			m.Node = pveNodes[index%len(pveNodes)]
-		}
+		m := EtcdMemberHealth{Machine: n.Name, Node: placed[n.Name]}
 		m.Healthy, m.Reason = managementMemberHealth(n, pods.Items)
 		set.Members = append(set.Members, m)
 	}

@@ -15,7 +15,7 @@ Then [create clusters](clusters.md).
 
 - **Proxmox VE 9 on x86-64.** The installer refuses any other release.
   - Kubehenge has no build for other architectures.
-  - A Proxmox VE cluster that runs two major versions at once needs [care](upgrading.md#upgrading-proxmox-ve).
+  - A Proxmox VE cluster that runs two major versions at once needs [care](upgrading.md#upgrading-proxmox-ve). The installer and the management cluster's setup refuse while any online node runs an older release.
 - **Root in the shell of one node** to run the installer.
 - **An administrator** to set up the management cluster, a user with the Administrator role on `/` ([what it needs](#who-may-set-it-up)).
 
@@ -59,7 +59,7 @@ Kubehenge gives every node of every cluster a static address, with no DHCP serve
 
 Every part reaches hosts on the internet. [Hosts each part reaches](architecture.md#hosts-each-part-reaches) lists them for the firewall.
 
-A site that blocks them sets up a [proxy](clusters.md#behind-a-proxy), registry mirrors ([setup](#network), Site), [chart mirrors](clusters.md#mirroring-the-charts) and, for RKE2 and k3s, a [release mirror](clusters.md#mirroring-the-releases).
+A site that blocks them sets up a [proxy](clusters.md#behind-a-proxy), registry mirrors ([setup](#network), Site), [chart mirrors](clusters.md#mirroring-the-charts) and, for RKE2 and k3s, a [release mirror](clusters.md#mirroring-the-releases). Setup tries each host the first apply needs and warns of one that does not answer, naming the setting that would cover it. A host a saved mirror covers is not tried.
 
 ### Sizes
 
@@ -193,7 +193,7 @@ Certificate SHA-256 fingerprint: …
 Valid until: …
 Browsers warn until they trust the Proxmox VE CA. Compare the SHA-256 they show with the one above.
 Point kubehenge.example.org at 192.0.2.40 in your DNS.
-Also at https://192.0.2.40/
+Also reachable at https://192.0.2.40/
 Sign in with a Proxmox VE administrator to create the management cluster.
 Log: /var/log/kubehenge-install-20261119-134128-2706524411.log
 ```
@@ -203,6 +203,8 @@ Each run writes the commands' output to a log of its own, `/var/log/kubehenge-in
 ### The Proxmox VE API
 
 The appliance, the management cluster and every cluster reach the Proxmox VE API at one URL and check the certificate it serves. Without `--proxmox-url`, the installer reads the names and addresses in this node's API certificate (`/etc/pve/local/pveproxy-ssl.pem`, else `pve-ssl.pem`). It keeps an address only if it belongs to one of this cluster's nodes. It keeps a name only if every address it resolves to belongs to one. A wildcard name counts for this node's own name (`hostname -f`) where it covers it.
+
+On a Proxmox VE cluster of several nodes, the appliance also keeps the other nodes' addresses and applies them as fallbacks. Kubehenge's own calls, the management cluster's Cluster API provider and CSI plugin, and every workload cluster's cloud controller manager and CSI plugin then move to another node when one gives no connection. A relay in a sidecar beside each does that, on a loopback address: the pod's own, except for the cloud controller manager, whose pod shares its node's network and so listens on port 18006 there. A Proxmox VE of one node has no relay.
 
 Where the certificate is valid for none of the cluster's names and addresses, the installer asks for a URL it is valid for. Without a terminal it stops, and `--proxmox-url` gives that URL.
 
@@ -273,7 +275,7 @@ Sign in with a Proxmox VE account of any realm: Proxmox VE, PAM, LDAP, Active Di
 
 ### Realms and second factors
 
-- **Realm and password.** Choose the realm.
+- **Realm and password.** Choose the realm. A user name with an @ of its own, such as `alice@example.org`, gets it too, unless the name ends in a realm.
 - **Second factor.** An account with TOTP, Yubico OTP or recovery keys is asked for one.
   - WebAuthn keys are bound to Proxmox VE's own address and do not work here. Their users choose **Use API token** and give a Proxmox VE API token (`user@realm!name` and its secret).
 - **OpenID realms** return from the identity provider to `https://<appliance>/api/openid/callback`, which the provider needs as a redirect URL. Install with `--name`, since many providers refuse a bare IP.
@@ -354,11 +356,11 @@ They also bring the warnings about the [backup](install-settings.md#back-up-the-
 | Time servers | NTP servers the nodes keep their clocks with, as host names or addresses separated by commas. Filled with the Proxmox VE host's own chrony servers and pools when it has any besides Debian's. Empty keeps Talos's default public servers. |
 | Site: Registry mirrors | `registry=endpoint`, one per line, such as `ghcr.io=https://mirror.example.org:5000`. The management cluster's nodes try them before the registry itself. They cover images, not charts. |
 | Site: Chart mirrors, Chart mirror certificate | `host=address`, one per line, such as `ghcr.io=oci://registry.example.org/ghcr`. Clusters fetch that host's charts from the address, and trust the certificate authority (PEM) for it. See [Mirroring the charts](clusters.md#mirroring-the-charts). |
-| Site: Site CA | PEM certificates. The management cluster's nodes and downloads (OpenTofu, providers, charts, template builds) trust it, with or without a proxy. Other clusters' nodes, the release mirror, backup targets and identity providers trust it unless they name another. Proxmox VE downloads the Talos image and the templates' base images with each node's own trust store, so add the CA to every Proxmox VE node. Paste the root of an inspection device. Setup and save read the chain each host presents and name any certificate that breaks it. The hosts are the Talos image factory, the registries (or their https mirrors), Sigstore's TUF repository and an https release mirror with no CA of its own. A chain counts as public only when one of the public roots Talos ships signs it. The appliance container's own trust store does not count, so a root your organisation installed there still has to be in the Site CA. The message names the root the chain ends at with its SHA-256 fingerprint, and Setup adds a presented root to the field on one click. The nodes also get a copy of the root and of any intermediate under the name the certificate gives it, so clients that compare names byte by byte accept the chain. A copy of an intermediate expires with the root. The saved Site CA stays as pasted. The proxy's certificate gets the same check. Under the row, Setup lists where the saved Site CA is in force (the appliance, the management nodes and the workload clusters), each "In use" or waiting for the next apply or roll. It also names a management node that refused a host's certificate in the last failed run. `kubehenge appliance status` prints the same. |
+| Site: Site CA | PEM certificates. The management cluster's nodes and downloads (OpenTofu, providers, charts, template builds) trust it, with or without a proxy. Other clusters' nodes, the release mirror, backup targets and identity providers trust it unless they name another. Proxmox VE downloads the Talos image and the templates' base images with each node's own trust store, so add the CA to every Proxmox VE node. Paste the root of an inspection device. Setup and save read the chain each host presents and name any certificate that breaks it. The hosts are the Talos image factory, GitHub (for the Cluster API providers), the registries (or their https mirrors), Sigstore's TUF repository and an https release mirror with no CA of its own. A chain counts as public only when one of the public roots Talos ships signs it. The appliance container's own trust store does not count, so a root your organisation installed there still has to be in the Site CA. The message names the root the chain ends at with its SHA-256 fingerprint, and Setup adds a presented root to the field on one click. The nodes also get a copy of the root and of any intermediate under the name the certificate gives it, so clients that compare names byte by byte accept the chain. A copy of an intermediate expires with the root. The saved Site CA stays as pasted. The proxy's certificate gets the same check. Under the row, Setup lists where the saved Site CA is in force (the appliance, the management nodes and the workload clusters), each "In use" or waiting for the next apply or roll. It also names a management node that refused a host's certificate in the last failed run. `kubehenge appliance status` prints the same. |
 | Site: Time zone | An IANA time zone, such as `Europe/Berlin`. Schedules and upgrade windows that name none use it. It starts as the first Proxmox VE node's time zone. Empty leaves them in UTC. |
 | Site: VM ID range | Such as `100000-100999`. New clusters' VMs and the VM templates take their IDs from it. The first run fills a free block of 1000 IDs from 100000 up, which no guest holds, and which you may change. Empty takes Proxmox VE's next free ID. Keep it clear of the management VMs' IDs ([details](install-settings.md#management-cluster-vm-ids)). |
 | Site: Release mirror, Release mirror certificate | An `https://` or `http://` address, such as `https://mirror.example.org/github`. RKE2 and k3s nodes download their release from it in place of GitHub, and trust the certificate authority (PEM) for it. See [Mirroring the releases](clusters.md#mirroring-the-releases). |
-| Site: Proxy address, Proxy user, Proxy password, Proxy exceptions, Proxy certificate | The proxy every download goes through. The address has no credentials, so write `http://proxy.example:3128` and put the user and password in their fields. A saved password shows as set, and the page can replace or remove it but never shows it. See [Behind a proxy](clusters.md#behind-a-proxy). |
+| Site: Proxy address, Proxy user, Proxy password, Proxy exceptions, Proxy certificate | The proxy every download goes through. The address has no credentials, so write `http://proxy.example:3128` and put the user and password in their fields. A saved password shows as set, and the page can replace or remove it but never shows it. The appliance's own downloads, ACME directory, backup targets and Headlamp's sign-in use it too. Clusters reach the internet only through a cluster proxy that needs no credentials, so Setup warns when this one has any. Put internal mirror hosts in the exceptions. See [Behind a proxy](clusters.md#behind-a-proxy). |
 | Advanced: Pod ranges, Service ranges | The management cluster's own, one per family. When empty, `10.244.0.0/16` and `10.96.0.0/12`, and `fd5e:4b1c:9a20::/56` and `fd5e:4b1c:9a21::/112` for IPv6. Where those overlap the nodes' network, the API address or the gateway, the first clear one of a few other private ranges. |
 
 #### Clusters
@@ -405,6 +407,8 @@ The appliance keeps the module's other settings at their defaults:
 - Its nodes have 4 vCPUs, 4 GiB of memory and a 32 GB disk.
 - It creates the pools `kubehenge` (clusters), `kubehenge-templates` (VM templates) and `kubehenge-management` (its own VMs).
 
+Because the names are fixed, one Proxmox VE cluster holds one Kubehenge install. A second one is refused in the setup review.
+
 ### The state's key
 
 The management cluster's state holds its secrets, among them its admin kubeconfig and talosconfig. The appliance encrypts it with a random key it makes at setup. It keeps the key beside the state, readable by root alone, so the appliance's own backups hold it too. Every apply, admin credentials download and removal opens the state with it. Proxmox VE privileges are then the only check.
@@ -421,7 +425,7 @@ A lost passphrase cannot be recovered. The management cluster and every cluster 
 
 ### The management cluster's credentials
 
-The management cluster's admin kubeconfig and talosconfig hold client certificates that last a year. Only an apply in their last month renews them. The interface warns administrators 30 days before they run out. Apply the settings in **Administration** to renew them.
+The management cluster's admin kubeconfig and talosconfig hold client certificates that last a year. Only an apply in their last month renews them. The interface warns administrators 30 days before they run out. Apply the settings in **Administration** to renew them. Notifications and `kubehenge appliance status` tell the date too.
 
 ### While it runs
 
@@ -443,7 +447,7 @@ Every cluster's nodes are clones of a VM template that `kubehenge template creat
 | --- | --- |
 | RKE2, k3s | one each per node OS: `kubehenge template create rke2 --node pve1`, `kubehenge template create k3s --node-os rocky-10 --node pve1` |
 | kubeadm | one per node OS and Kubernetes version: `kubehenge template create kubeadm --kubernetes-version v1.36.5 --node pve1` |
-| Talos | one per Talos release, Talos being its own OS: `kubehenge template create talos --talos-version v1.14.5 --node pve1` |
+| Talos | one per Talos release, Talos being its own OS: `kubehenge template create talos --node pve1`, for the default release or one named with `--talos-version` |
 
 Create them after the management cluster, which makes their pool, `kubehenge-templates`. A kubeadm cluster can only be created at, or upgraded to, a version that has a template on its node OS. A Talos cluster can only be created on a Talos release that has one.
 
@@ -453,7 +457,7 @@ Under **Administration**, **Templates**, **VM templates** lists them, each with 
 
 | Field | What it is |
 | --- | --- |
-| Distribution | RKE2, k3s, kubeadm with its Kubernetes version, such as `v1.36.5`, or Talos with its release, such as `v1.14.5`. A Talos template is baked by a build VM from Sidero's pinned images. The node OS field does not apply to it. |
+| Distribution | RKE2, k3s, kubeadm with its Kubernetes version, such as `v1.36.5`, or Talos with its release, the default unless another is typed. A Talos template is baked by a build VM from Sidero's pinned images. The node OS field does not apply to it. |
 | Node OS | The operating system of the nodes, AlmaLinux 10 unless chosen otherwise ([templates.md](templates.md#node-oses)). |
 | Proxmox VE node | The node the image is prepared on. For a node OS above `x86-64-v2`, one whose CPU reaches its level. |
 | Template disk | Where the template's disk goes. Shared storage, listed first, lets clones start on any node of a Proxmox VE cluster. |
@@ -472,7 +476,7 @@ Below the list, **Automatic builds** shows when the weekly build next runs and h
 
 ### Building from the command line
 
-The same is possible from any Linux machine that reaches the Proxmox VE API, with `kubehenge template create` and an API token ([templates.md](templates.md#requirements) lists its privileges). `--node`, the Proxmox VE node the template is built on, is required. Keep the default of `--pool` there, because Cluster API may clone only from the template pool.
+The same is possible from any Linux machine that reaches the Proxmox VE API, with `kubehenge template create` and an API token ([templates.md](templates.md#requirements) lists its privileges). `--node`, the Proxmox VE node the template is built on, is required. Run it in the appliance (`pct exec <CTID> -- kubehenge ...`) after `kubehenge login`, or from the archive's `bin/` with `KUBEHENGE_PROXMOX_URL`, `KUBEHENGE_PROXMOX_CA` and `KUBEHENGE_PROXMOX_TOKEN` set. Keep the default of `--pool` there, because Cluster API may clone only from the template pool.
 
 ## Alternative: Terraform/OpenTofu
 

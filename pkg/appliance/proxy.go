@@ -5,6 +5,7 @@ import (
 	"crypto/x509"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/netip"
 	"net/url"
@@ -40,6 +41,10 @@ var alwaysNoProxy = []string{"localhost", "127.0.0.1", ".svc", ".cluster.local"}
 
 // noProxyEntry is a host name, domain suffix, address or network, optionally with a port.
 var noProxyEntry = regexp.MustCompile(`^[A-Za-z0-9*._:/\[\]-]+$`)
+
+// proxyHost is the host the node templates carry (management-cluster/proxy.tf): a name that starts
+// and ends with a letter or digit, or an IPv6 address.
+var proxyHost = regexp.MustCompile(`^([A-Za-z0-9]([-A-Za-z0-9.]*[A-Za-z0-9])?|[0-9A-Fa-f:]+)$`)
 
 // Proxy is the HTTP(S) proxy every download from the management side goes through, for a site
 // without direct internet access.
@@ -152,6 +157,8 @@ func checkProxySetting(p *Proxy, pr *problems) {
 	switch {
 	case err != nil || (u.Scheme != schemeHTTP && u.Scheme != schemeHTTPS) || u.Hostname() == "":
 		pr.addf("Proxy address: an http:// or https:// URL with a host, such as http://proxy.example.com:3128")
+	case !proxyHost.MatchString(u.Hostname()):
+		pr.addf("Proxy address: a host of letters, digits, dots and hyphens, with no underscore or trailing dot")
 	case (u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.Fragment != "":
 		pr.addf("Proxy address: no path, query or fragment")
 	case u.User != nil:
@@ -188,16 +195,18 @@ func checkProxyExceptions(p *Proxy, pr *problems) {
 }
 
 // NoProxyList is everything that bypasses the proxy: the machine and the cluster's own names, the
-// Proxmox VE API host, the management nodes' network, the build VM's network, the management
+// Proxmox VE API hosts, the management nodes' network, the build VM's network, the management
 // cluster's pod and service ranges, and then the administrator's own entries. Workload clusters'
 // node networks are not known here, so the administrator lists those.
-func (s *Settings) NoProxyList(proxmoxURL string) []string {
+func (s *Settings) NoProxyList(proxmoxURLs ...string) []string {
 	if !s.Proxy.Enabled() {
 		return nil
 	}
 	list := slices.Clone(alwaysNoProxy)
-	if u, err := url.Parse(proxmoxURL); err == nil && u.Hostname() != "" {
-		list = append(list, u.Hostname())
+	for _, raw := range proxmoxURLs {
+		if u, err := url.Parse(raw); err == nil && u.Hostname() != "" {
+			list = append(list, u.Hostname())
+		}
 	}
 	for _, a := range slices.Concat(s.NodeAddresses, s.NodeAddressesIPv6) {
 		if prefix, err := netip.ParsePrefix(a); err == nil {
@@ -220,6 +229,29 @@ func (s *Settings) NoProxyList(proxmoxURL string) []string {
 		seen[e] = true
 		return dup
 	})
+}
+
+// EgressWarnings are what the proxy settings cost the clusters, one line each: the clusters' nodes do
+// not carry the proxy's credentials, and mirrors that look internal are not among the exceptions.
+func (s *Settings) EgressWarnings() []string {
+	if !s.Proxy.Enabled() {
+		return nil
+	}
+	var out []string
+	if s.Proxy.User != "" {
+		out = append(out, "The proxy needs credentials, so clusters reach the internet only through a cluster proxy that needs none.")
+	}
+	var addresses []string
+	for _, registry := range slices.Sorted(maps.Keys(s.RegistryMirrors)) {
+		addresses = append(addresses, s.RegistryMirrors[registry]...)
+	}
+	if s.ReleaseMirror != nil {
+		addresses = append(addresses, s.ReleaseMirror.URL)
+	}
+	if line := provisioner.MirrorProxyWarning(provisioner.MirrorsViaProxy(addresses, s.NoProxyList(""))); line != "" {
+		out = append(out, line)
+	}
+	return out
 }
 
 // Env is the proxy as the standard environment variables, in both spellings, for programs that
@@ -281,6 +313,8 @@ type SavedTransport struct {
 	// ProxmoxURL is added to the exceptions, since the proxy must never stand between the appliance
 	// and Proxmox VE.
 	ProxmoxURL string
+	// ExtraCA is a PEM authority trusted beside the saved ones, for a destination with its own.
+	ExtraCA string
 
 	mu    sync.Mutex
 	stamp time.Time
@@ -297,6 +331,20 @@ func (t *SavedTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	return rt.RoundTrip(r) //nolint:wrapcheck // the transport's own errors
 }
 
+// Clone is a copy of the transport the saved settings call for, for a caller that sets its own
+// timeouts and trust on top of it.
+func (t *SavedTransport) Clone() (*http.Transport, error) {
+	rt, err := t.current()
+	if err != nil {
+		return nil, err
+	}
+	base, ok := rt.(*http.Transport)
+	if !ok {
+		return nil, errors.New("the saved transport is not an http.Transport")
+	}
+	return base.Clone(), nil
+}
+
 func (t *SavedTransport) current() (http.RoundTripper, error) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -309,7 +357,7 @@ func (t *SavedTransport) current() (http.RoundTripper, error) {
 	var p *Proxy
 	var noProxy []string
 	if saved != nil {
-		p, noProxy = saved.Proxy, saved.NoProxyList(t.ProxmoxURL)
+		p, noProxy = saved.Proxy, saved.NoProxyList((&Appliance{Dir: t.Dir, ProxmoxURL: t.ProxmoxURL}).Endpoints()...)
 	}
 	transport, err := p.Transport(noProxy)
 	if err != nil {
@@ -326,6 +374,9 @@ func (t *SavedTransport) current() (http.RoundTripper, error) {
 		if err = trustSiteCA(transport, saved.siteTrust()); err != nil {
 			return nil, fmt.Errorf("the saved site CA: %w", err)
 		}
+	}
+	if err = trustSiteCA(transport, t.ExtraCA); err != nil {
+		return nil, err
 	}
 	t.rt = transport
 	if statErr == nil {

@@ -107,9 +107,10 @@ rules:
   - apiGroups: [infrastructure.cluster.x-k8s.io]
     resources: [proxmoxmachines, proxmoxclusters]
     verbs: [list, patch, delete]
+  # The address holds (pkg/provisioner's AddressHolds) are IPAddresses with no claim.
   - apiGroups: [ipam.cluster.x-k8s.io]
     resources: [ipaddressclaims, ipaddresses]
-    verbs: [list, patch, delete]
+    verbs: [get, list, create, patch, delete]
   - apiGroups: [addons.cluster.x-k8s.io]
     resources: [helmreleaseproxies]
     verbs: [list, patch, delete]
@@ -118,6 +119,17 @@ rules:
     resources: [extensionconfigs]
     resourceNames: [kubehenge]
     verbs: [patch]
+  # The CA of its own webhook configurations is followed by one more write (pkg/provisioner's
+  # WebhookRefresh). The reads are limited by name too: the controller lists and watches with a field
+  # selector on metadata.name, which the API server authorises against resourceNames.
+  - apiGroups: [admissionregistration.k8s.io]
+    resources: [validatingwebhookconfigurations]
+    resourceNames: [kubehenge]
+    verbs: [get, list, watch, patch]
+  - apiGroups: [admissionregistration.k8s.io]
+    resources: [mutatingwebhookconfigurations]
+    resourceNames: [00-kubehenge]
+    verbs: [get, list, watch, patch]
   # The metrics endpoint asks the API server who calls it and whether they may get /metrics.
   - apiGroups: [authentication.k8s.io]
     resources: [tokenreviews]
@@ -363,14 +375,20 @@ spec:
     metadata:
       labels:
         {{- toYaml $labels | nindent 8 }}
-      {{- if or .Values.releaseMirror.caBundle .Values.siteCA }}
+      {{- if or .Values.releaseMirror.caBundle .Values.siteCA .Values.proxy.hash .Values.proxmox.trustHash }}
       annotations:
-        # The controller reads the authorities once, as it starts.
+        # The controller reads the authorities and its API token once, as it starts.
+        {{- if .Values.proxmox.trustHash }}
+        kubehenge.dev/proxmox-trust: {{ .Values.proxmox.trustHash | quote }}
+        {{- end }}
         {{- if .Values.releaseMirror.caBundle }}
         kubehenge.dev/release-mirror-ca: {{ .Values.releaseMirror.caBundle | sha256sum }}
         {{- end }}
         {{- if .Values.siteCA }}
         kubehenge.dev/site-ca: {{ .Values.siteCA | sha256sum }}
+        {{- end }}
+        {{- if .Values.proxy.hash }}
+        kubehenge.dev/proxy: {{ .Values.proxy.hash | quote }}
         {{- end }}
       {{- end }}
     spec:
@@ -501,8 +519,7 @@ spec:
               valueFrom:
                 fieldRef:
                   fieldPath: metadata.name
-            - name: KUBEHENGE_PROXMOX_URL
-              value: {{ required "proxmox.url is required" .Values.proxmox.url | quote }}
+            {{- include "kubehenge.proxmoxEnv" . | nindent 12 }}
             - name: KUBEHENGE_PROXMOX_TOKEN
               valueFrom:
                 secretKeyRef:
@@ -690,6 +707,8 @@ spec:
 # which only the controller carries out anyway.
 # An update that leaves the spec and the annotations the check reads as they were never calls it,
 # so a cluster can take kubehenge.dev/allow-deletion, and be deleted, while the controller is away.
+# A deletion calls it only for a cluster that carries a note of a restore or a Talos upgrade, which
+# the check refuses it for.
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingWebhookConfiguration
 metadata:
@@ -704,17 +723,21 @@ webhooks:
     matchConditions:
       - name: not-being-deleted-or-abandoned
         expression: >-
-          !has(object.metadata.deletionTimestamp) || object.spec != oldObject.spec ||
+          request.operation == 'DELETE' || !has(object.metadata.deletionTimestamp) || object.spec != oldObject.spec ||
           (has(object.metadata.annotations) && 'kubehenge.dev/abandon-deletion' in object.metadata.annotations &&
           !(has(oldObject.metadata.annotations) && 'kubehenge.dev/abandon-deletion' in oldObject.metadata.annotations &&
           oldObject.metadata.annotations['kubehenge.dev/abandon-deletion'] == object.metadata.annotations['kubehenge.dev/abandon-deletion']))
       - name: spec-or-checked-annotations-changed
         expression: >-
           request.operation != 'UPDATE' || object.spec != oldObject.spec ||
-          ['kubehenge.dev/abandon-deletion', 'kubehenge.dev/cilium-cluster-id'].filter(k, has(object.metadata.annotations) &&
+          ['kubehenge.dev/abandon-deletion', 'kubehenge.dev/cilium-cluster-id', 'kubehenge.dev/etcd-restore', 'kubehenge.dev/node-image-rollout', 'kubehenge.dev/silence', 'kubehenge.dev/auto-silence'].filter(k, has(object.metadata.annotations) &&
           k in object.metadata.annotations).map(k, k + '=' + object.metadata.annotations[k]) !=
-          ['kubehenge.dev/abandon-deletion', 'kubehenge.dev/cilium-cluster-id'].filter(k, has(oldObject.metadata.annotations) &&
+          ['kubehenge.dev/abandon-deletion', 'kubehenge.dev/cilium-cluster-id', 'kubehenge.dev/etcd-restore', 'kubehenge.dev/node-image-rollout', 'kubehenge.dev/silence', 'kubehenge.dev/auto-silence'].filter(k, has(oldObject.metadata.annotations) &&
           k in oldObject.metadata.annotations).map(k, k + '=' + oldObject.metadata.annotations[k])
+      - name: busy-when-deleted
+        expression: >-
+          request.operation != 'DELETE' || (has(oldObject.metadata.annotations) &&
+          ['kubehenge.dev/etcd-restore', 'kubehenge.dev/talos-upgrading'].exists(k, k in oldObject.metadata.annotations))
     timeoutSeconds: 5
     clientConfig:
       service:
@@ -725,8 +748,76 @@ webhooks:
     rules:
       - apiGroups: [cluster.x-k8s.io]
         apiVersions: [v1beta2]
-        operations: [CREATE, UPDATE]
+        operations: [CREATE, UPDATE, DELETE]
         resources: [clusters]
+  # The release pins an administrator added (pkg/provisioner's PinsAdmission) are held to what the
+  # interface and the CLI refuse: a line that does not read, a Talos pin, and the loss of a pin a
+  # cluster runs, by an edit or by deleting the ConfigMap. It fails open, since nothing here may hold
+  # up the removal of the release.
+  - name: release-pins.kubehenge.dev
+    admissionReviewVersions: [v1]
+    sideEffects: None
+    failurePolicy: Ignore
+    matchConditions:
+      - name: release-pins
+        expression: request.name == 'kubehenge-release-pins'
+    timeoutSeconds: 5
+    clientConfig:
+      service:
+        name: {{ $extension }}
+        namespace: {{ .Release.Namespace }}
+        path: /validate-release-pins
+        port: 443
+    rules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE, DELETE]
+        resources: [configmaps]
+  # The end time of a silence on a Machine, which the Cluster's webhook holds to the same rules.
+  - name: machines.kubehenge.dev
+    admissionReviewVersions: [v1]
+    sideEffects: None
+    failurePolicy: Fail
+    matchConditions:
+      - name: silence-changed
+        expression: >-
+          ['kubehenge.dev/silence', 'kubehenge.dev/auto-silence'].filter(k, has(object.metadata.annotations) &&
+          k in object.metadata.annotations).map(k, k + '=' + object.metadata.annotations[k]) !=
+          ['kubehenge.dev/silence', 'kubehenge.dev/auto-silence'].filter(k, request.operation == 'UPDATE' &&
+          has(oldObject.metadata.annotations) && k in oldObject.metadata.annotations).map(k, k + '=' + oldObject.metadata.annotations[k])
+    timeoutSeconds: 5
+    clientConfig:
+      service:
+        name: {{ $extension }}
+        namespace: {{ .Release.Namespace }}
+        path: /validate-machine
+        port: 443
+    rules:
+      - apiGroups: [cluster.x-k8s.io]
+        apiVersions: [v1beta2]
+        operations: [CREATE, UPDATE]
+        resources: [machines]
+  # An address of a cluster's range that a VM no machine owns has (a restored or forgotten VM) goes to
+  # no machine: the controller refuses it and holds it instead. A hold has no claim, so it skips this.
+  - name: addresses.kubehenge.dev
+    admissionReviewVersions: [v1]
+    sideEffects: NoneOnDryRun
+    failurePolicy: Fail
+    matchConditions:
+      - name: fulfils-a-claim
+        expression: has(object.spec.claimRef)
+    timeoutSeconds: 10
+    clientConfig:
+      service:
+        name: {{ $extension }}
+        namespace: {{ .Release.Namespace }}
+        path: /hold-address
+        port: 443
+    rules:
+      - apiGroups: [ipam.cluster.x-k8s.io]
+        apiVersions: [v1beta2]
+        operations: [CREATE]
+        resources: [ipaddresses]
 ---
 # The controller gives a new Kubehenge cluster the pod and service ranges it names none of
 # (pkg/provisioner's ClusterDefaulter), as the interface's clusters get them: the distributions read
@@ -771,7 +862,7 @@ webhooks:
         apiVersions: [v1beta2]
         operations: [CREATE, UPDATE]
         resources: [clusters]
-  # A new worker of a cluster on storage local to each node goes to a node whose volumes have no
+  # A new worker, or a new control plane of a cluster without workers, on storage local to each node goes to a node whose volumes have no
   # worker (pkg/provisioner's WorkerPlacement). While the controller is away a worker goes where
   # capmox puts it, which is better than none.
   - name: worker-placement.kubehenge.dev
@@ -783,7 +874,7 @@ webhooks:
     matchConditions:
       - name: worker
         expression: >-
-          has(object.metadata.labels) && 'cluster.x-k8s.io/deployment-name' in object.metadata.labels
+          has(object.metadata.labels) && ('cluster.x-k8s.io/deployment-name' in object.metadata.labels || 'cluster.x-k8s.io/control-plane' in object.metadata.labels)
     clientConfig:
       service:
         name: {{ $extension }}

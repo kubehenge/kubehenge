@@ -1,10 +1,22 @@
 import { useState, type JSX } from "react";
 
+import { api } from "./api";
 import { Submit } from "./blocked";
 import { CredentialField } from "./CredentialField";
-import { list } from "./network";
-import type { Cluster, GitOpsKeys } from "./types";
-import { Dialog, ErrorBox, Field, Info, filled, stageLabel, useChange, useInline } from "./ui";
+import type { Cluster } from "./types";
+import {
+  Dialog,
+  ErrorBox,
+  Field,
+  Info,
+  errorMessage,
+  filled,
+  pollIdle,
+  stageLabel,
+  useChange,
+  useInline,
+  usePoll,
+} from "./ui";
 import { flag, oneOf, record, text, texts } from "./values";
 
 /** The engines a cluster chooses from, by their names in its gitops variable; "" is none. */
@@ -69,7 +81,7 @@ export function gitOpsOf(v: unknown): GitOpsChoice {
     knownHosts: text(r["knownHosts"]) ?? "",
     caBundle: text(repo["caBundle"]) ?? "",
     hostname: text(r["hostname"]) ?? "",
-    admins: (texts(r["admins"]) ?? []).join(", "),
+    admins: (texts(r["admins"]) ?? []).join("\n"),
     clientSecret: oneOf(clientSecrets, secret) ? secret : "none",
     clientSecretName: text(signIn["existingSecret"]) ?? "",
     ui: flag(r["ui"]) === true,
@@ -102,7 +114,10 @@ export function gitOpsVariable(g: GitOpsChoice, held?: Record<string, unknown>):
   if (filled(g.hostname)) {
     v["hostname"] = g.hostname;
   }
-  const admins = list(g.admins);
+  const admins = g.admins
+    .split("\n")
+    .map((x) => x.trim())
+    .filter(Boolean);
   if (g.engine === "argocd" && admins.length > 0) {
     v["admins"] = admins;
   }
@@ -146,7 +161,10 @@ export type GitOpsField = (typeof gitOpsFields)[number];
 // The schema's limit on the repository's caBundle, in characters, with its closing newline.
 const maxCABundle = 65_536;
 
-const refPattern = /^[A-Za-z0-9._/-]+$/u;
+// git check-ref-format's rules for a branch or tag name, as the chart holds the variable to them.
+const revisionPattern = /^[^\p{Cc} ~^:?*[\\]+$/u;
+const revisionRefused = /(?:^|\/)\.|\.lock(?:\/|$)|\.\.|\/\/|@\{|^\/|[/.]$|^@$/u;
+const pathPattern = /^\P{Cc}+$/u;
 
 // urlProblem says what is wrong with the repository's URL, for the way it is read.
 function urlProblem(g: GitOpsChoice): string | undefined {
@@ -190,6 +208,9 @@ function caBundleProblem(g: GitOpsChoice): string | undefined {
     : undefined;
 }
 
+const goodRevision = (s: string): boolean => revisionPattern.test(s) && !revisionRefused.test(s);
+const goodPath = (s: string): boolean => pathPattern.test(s) && !/(?:^|\/)\.\.(?:\/|$)/u.test(s);
+
 /** gitOpsProblems says, by field, what is wrong with a choice. The server checks the same. */
 export function gitOpsProblems(g: GitOpsChoice): Partial<Record<GitOpsField, string>> {
   const p: Partial<Record<GitOpsField, string>> = {};
@@ -200,11 +221,10 @@ export function gitOpsProblems(g: GitOpsChoice): Partial<Record<GitOpsField, str
   if (url !== undefined) {
     p.url = url;
   }
-  if (!refPattern.test(g.revision.trim() || "main")) {
+  if (!goodRevision(g.revision.trim() || "main")) {
     p.revision = "Enter a branch or ref, such as main";
   }
-  const path = g.path.trim() || ".";
-  if (!refPattern.test(path) || /(?:^|\/)\.\.(?:\/|$)/u.test(path)) {
+  if (!goodPath(g.path.trim() || ".")) {
     p.path = "Enter a directory in the repository, such as clusters/web";
   }
   if (g.auth === "existingSecret" && !filled(g.existingSecret.trim())) {
@@ -430,11 +450,13 @@ export function GitOpsFields({
               {g.engine === "argocd" && (
                 <Field
                   label="Admin groups"
-                  hint="Separated by commas"
+                  hint="One per line"
                   info="Groups from the cluster's first identity provider. Nobody else has rights in Argo CD."
                   error={problems.admins}
                 >
-                  {(id) => <input id={id} value={g.admins} onChange={(e) => set("admins", e.target.value)} />}
+                  {(id) => (
+                    <textarea id={id} rows={3} value={g.admins} onChange={(e) => set("admins", e.target.value)} />
+                  )}
                 </Field>
               )}
               <Field label="Client secret">
@@ -482,37 +504,17 @@ export function GitOpsFields({
 }
 
 /** DeployKey shows what the controller made for the cluster: the key to add and the host keys it trusts. */
-function DeployKey({ keys, auth, url }: { keys: GitOpsKeys | undefined; auth: RepoAuth; url: string }): JSX.Element {
-  const [copied, setCopied] = useState(false);
-  const deployKey = keys?.deployKey;
-  const copy = async (key: string): Promise<void> => {
-    await navigator.clipboard.writeText(key);
-    setCopied(true);
-  };
+function DeployKey({ cluster, auth, url }: { cluster: Cluster; auth: RepoAuth; url: string }): JSX.Element {
+  const keys = cluster.gitops;
+  const deployKey = keys?.deployKeyUrl === url ? keys.deployKey : undefined;
   return (
     <fieldset className="group">
       <legend>Keys</legend>
       {auth === "deployKey" &&
         (filled(deployKey) ? (
-          <>
-            <p className="hint">Add this to the repository as a read-only deploy key.</p>
-            <p className="key" aria-label="Deploy key">
-              {deployKey}
-            </p>
-            <p className="hint">Fingerprint {keys?.deployKeyFingerprint}</p>
-            <div className="actions">
-              <button
-                type="button"
-                onClick={() => {
-                  void copy(deployKey);
-                }}
-              >
-                {copied ? "Copied" : "Copy deploy key"}
-              </button>
-            </div>
-          </>
+          <DeployKeyPanel cluster={cluster} />
         ) : (
-          <p className="muted">Deploy key shown here once saved</p>
+          <p className="muted">{keys?.keyState ?? "Deploy key shown here once saved"}</p>
         ))}
       {url.startsWith("ssh://") &&
         ((keys?.hostKeys ?? []).length > 0 ? (
@@ -528,6 +530,100 @@ function DeployKey({ keys, auth, url }: { keys: GitOpsKeys | undefined; auth: Re
           <p className="muted">Host keys shown here once saved</p>
         ))}
     </fieldset>
+  );
+}
+
+const keyStates = { accepted: "Accepted", waiting: "Waiting for the forge", unknown: "Unknown" } as const;
+const keyWaitPoll = 5000;
+
+/** DeployKeyPanel shows the deploy key with whether the repository takes it, and replaces it. */
+function DeployKeyPanel({ cluster: c }: { cluster: Cluster }): JSX.Element {
+  const read = usePoll(
+    async () => api.deployKeyState(c.namespace, c.name),
+    (d) => (d?.state === "waiting" ? keyWaitPoll : pollIdle),
+  );
+  const { put } = read;
+  const [copied, setCopied] = useState(false);
+  const [confirming, setConfirming] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+  const deployKey = read.data?.deployKey ?? c.gitops?.deployKey ?? "";
+  const fingerprint = read.data?.deployKeyFingerprint ?? c.gitops?.deployKeyFingerprint;
+  const copy = async (): Promise<void> => {
+    await navigator.clipboard.writeText(deployKey);
+    setCopied(true);
+  };
+  const replace = async (): Promise<void> => {
+    setBusy(true);
+    setError(undefined);
+    try {
+      const made = await api.rotateDeployKey(c.namespace, c.name);
+      put(() => made);
+      setCopied(false);
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setConfirming(false);
+      setBusy(false);
+    }
+  };
+  return (
+    <>
+      <p className="hint">Add this to the repository as a read-only deploy key.</p>
+      <p className="key" aria-label="Deploy key">
+        {deployKey}
+      </p>
+      <p className="hint">Fingerprint {fingerprint}</p>
+      {read.data !== undefined && (
+        <p className="muted">
+          {keyStates[read.data.state]}
+          {read.data.state === "unknown" && read.data.problem !== undefined ? `: ${read.data.problem}` : ""}
+        </p>
+      )}
+      <ErrorBox message={error} />
+      <div className="actions">
+        <button
+          type="button"
+          onClick={() => {
+            void copy();
+          }}
+        >
+          {copied ? "Copied" : "Copy deploy key"}
+        </button>
+        {confirming ? (
+          <>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => {
+                void replace();
+              }}
+            >
+              Replace key
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => {
+                setConfirming(false);
+              }}
+            >
+              Keep key
+            </button>
+          </>
+        ) : (
+          <button
+            type="button"
+            disabled={!c.allowed.kubeconfig}
+            onClick={() => {
+              setConfirming(true);
+            }}
+          >
+            New key
+          </button>
+        )}
+      </div>
+    </>
   );
 }
 
@@ -567,7 +663,7 @@ export function GitOpsDialog({ cluster: c, onClose }: { cluster: Cluster; onClos
       {!off && <GitOpsFields value={value} onChange={setValue} problems={problems} locked={locked} />}
       {locked && !off && <p className="hint">{gitOpsTrustHint}</p>}
       {value.engine !== "" && (value.auth === "deployKey" || value.url.startsWith("ssh://")) && (
-        <DeployKey keys={c.gitops} auth={value.auth} url={value.url} />
+        <DeployKey cluster={c} auth={value.auth} url={value.url} />
       )}
       {value.engine !== "" && value.auth === "token" && (
         <CredentialField

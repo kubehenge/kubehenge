@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/kubehenge/kubehenge/pkg/appliance"
+	"github.com/kubehenge/kubehenge/pkg/notify"
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
 	"github.com/kubehenge/kubehenge/pkg/pve"
 	"github.com/kubehenge/kubehenge/pkg/release"
@@ -31,6 +32,9 @@ const (
 type Upgraders interface {
 	CheckAccessControl(ctx context.Context, t *pve.Ticket) error
 	CreateUpgrader(ctx context.Context, t *pve.Ticket, u *pve.Upgrader) (string, error)
+	ReplaceUpgraderToken(ctx context.Context, t *pve.Ticket, u *pve.Upgrader) (string, error)
+	ListTokens(ctx context.Context, t *pve.Ticket, userid string) ([]pve.APIToken, error)
+	DeleteToken(ctx context.Context, t *pve.Ticket, userid, name string) error
 	GrantUpgrader(ctx context.Context, t *pve.Ticket, u *pve.Upgrader) error
 	RevokeToken(ctx context.Context, token string) error
 	DeleteUser(ctx context.Context, t *pve.Ticket, userid string) error
@@ -137,14 +141,21 @@ type managementAutomatic struct {
 	User string `json:"user"`
 	// KeyLost tells that the runs cannot open what was kept, as after a restore, until renewed.
 	KeyLost bool `json:"keyLost,omitempty"`
+	// Refused tells that Proxmox VE no longer takes the kept token, as after an administrator deleted
+	// or disabled it. Switching on again makes a new one.
+	Refused bool `json:"refused,omitempty"`
 	// Failed says why the last apply could not switch them on.
 	Failed string `json:"failed,omitempty"`
+	// Waiting says why a due run has not started: a management node does not answer.
+	Waiting string `json:"waiting,omitempty"`
 	// ImageStorage is the storage whose files the user may delete, beyond the management cluster's
 	// own VMs.
 	ImageStorage string `json:"imageStorage,omitempty"`
+	// TokenBlocked says why the token cannot be replaced now, while an apply or upgrade may use it.
+	TokenBlocked string `json:"tokenBlocked,omitempty"`
 }
 
-func (s *Server) managementAutomatic() *managementAutomatic {
+func (s *Server) managementAutomatic(ctx context.Context) *managementAutomatic {
 	a := s.Appliance
 	if a == nil {
 		return nil
@@ -155,16 +166,55 @@ func (s *Server) managementAutomatic() *managementAutomatic {
 	}
 	if kept := a.UnattendedOn(); kept != nil && !a.UnattendedChoice().Off {
 		v.On, v.By, v.Since, v.User, v.KeyLost, v.Failed = true, kept.By, &kept.Since, kept.User, kept.KeyLost, ""
+		if err := a.Idle(); err != nil {
+			v.TokenBlocked = err.Error()
+		} else {
+			v.TokenBlocked = a.Holding()
+		}
+		if s.upgraderTokenRefused(ctx, false) {
+			v.Refused, v.Failed = true, upgraderTokenState().Message()
+		}
+		if w, mu := s.upgradeWait.Load(), s.managementUpgrade(); w != nil && mu != nil && mu.Behind {
+			v.Waiting = w.nodes
+		}
 	}
 	return v
+}
+
+// upgraderTokenState is the failed test of the kept token, worded as Health words the other tokens.
+func upgraderTokenState() *provisioner.TokenState {
+	return &provisioner.TokenState{Name: "Automatic upgrades", Problem: provisioner.TokenRefused, Error: pve.ErrAuthentication.Error()}
+}
+
+// upgraderTokenRefused tells whether Proxmox VE refuses the token automatic upgrades keep. Any
+// other failure, or a token that cannot be opened, is no refusal, so that nothing is replaced for
+// a network fault. A read is kept for the interval the controller tests its tokens at, unless fresh.
+func (s *Server) upgraderTokenRefused(ctx context.Context, fresh bool) bool { //nolint:revive // flag-parameter: fresh is when the answer is wanted, not a mode
+	a := s.Appliance
+	if a == nil || s.Accounts == nil || a.UnattendedOn() == nil {
+		return false
+	}
+	token, err := a.UnattendedToken()
+	if err != nil {
+		return false
+	}
+	ask := func(ctx context.Context) bool {
+		_, askErr := s.Accounts.TokenUser(ctx, token)
+		return errors.Is(askErr, pve.ErrAuthentication)
+	}
+	if fresh {
+		return ask(ctx)
+	}
+	refused, err := s.upgraderToken.get(ctx, token, provisioner.TokenCheckInterval, s.now, ask)
+	return err == nil && refused
 }
 
 // switchOnUpgrades makes the user automatic upgrades act as, with the administrator's session, and
 // keeps its token, and the passphrase where the state requires one. It does nothing before every
 // node of Proxmox VE has a libpve-access-control that keeps a group's user-modifiers from making
 // tokens that act as its members. A user kept already is given
-// the upgrader's grants alone, as one made with Administrator on / needs. One whose key is lost is
-// made anew.
+// the upgrader's grants alone, as one made with Administrator on / needs. One that is gone, or
+// whose key is lost, is made anew. Any other failure leaves the user and its token as they are.
 func (s *Server) switchOnUpgrades(ctx context.Context, t *pve.Ticket, passphrase string) error {
 	a := s.Appliance
 	saved := a.SavedSettings()
@@ -175,19 +225,15 @@ func (s *Server) switchOnUpgrades(ctx context.Context, t *pve.Ticket, passphrase
 		return fmt.Errorf("checking the access control package: %w", err)
 	}
 	spec := upgraderOf(saved)
-	if kept := a.UnattendedOn(); kept != nil && !kept.KeyLost {
+	if kept := a.UnattendedOn(); kept != nil && !kept.KeyLost && !s.upgraderTokenRefused(ctx, true) {
 		err := s.Accounts.GrantUpgrader(ctx, t, spec)
-		if err == nil && kept.Narrow {
-			return nil
+		switch {
+		case err == nil:
+			return s.markNarrow(kept)
+		case !pve.IsNoSuchUser(err):
+			return fmt.Errorf("giving %s its grants: %w", upgraderUser, err)
 		}
-		if err == nil {
-			if markErr := a.MarkUnattendedNarrow(); markErr != nil {
-				return fmt.Errorf("recording the narrowed upgrader: %w", markErr)
-			}
-			return nil
-		}
-		// The user is gone or refuses, so it is made anew.
-		s.Log.WarnContext(ctx, "the automatic upgrades' Proxmox VE user is made anew", "error", err)
+		s.Log.WarnContext(ctx, "the automatic upgrades' Proxmox VE user is gone and is made anew", "error", err)
 	}
 	token, err := s.Accounts.CreateUpgrader(ctx, t, spec)
 	if err != nil {
@@ -196,6 +242,17 @@ func (s *Server) switchOnUpgrades(ctx context.Context, t *pve.Ticket, passphrase
 	err = a.KeepUnattended(appliance.Unattended{Passphrase: passphrase, Token: token, By: t.Username, Since: s.now(), Narrow: true})
 	if err != nil {
 		return errors.Join(err, s.Accounts.DeleteUser(ctx, t, upgraderUser))
+	}
+	return nil
+}
+
+// markNarrow records that the kept user holds the upgrader's grants alone.
+func (s *Server) markNarrow(kept *appliance.UnattendedInfo) error {
+	if kept.Narrow {
+		return nil
+	}
+	if err := s.Appliance.MarkUnattendedNarrow(); err != nil {
+		return fmt.Errorf("recording the narrowed upgrader: %w", err)
 	}
 	return nil
 }
@@ -274,7 +331,74 @@ func (s *Server) keepUnattended(w http.ResponseWriter, r *http.Request, u user) 
 	}
 	s.Log.InfoContext(r.Context(), "automatic upgrades of the management cluster switched on", "user", u.ticket.Username, "proxmoxUser", upgraderUser)
 	up.wake()
-	writeJSON(w, http.StatusOK, s.managementAutomatic())
+	writeJSON(w, http.StatusOK, s.managementAutomatic(r.Context()))
+}
+
+// replaceUnattendedToken replaces the token automatic upgrades act with, without switching them
+// off: the new token is made beside the old one and checked, then kept, and only then is the old one
+// deleted. A failure before the keeping leaves the old token in use. It is refused while an apply or
+// upgrade runs, which may use the old token, and the lock keeps one from starting meanwhile.
+func (s *Server) replaceUnattendedToken(w http.ResponseWriter, r *http.Request, u user) {
+	a, up := s.Appliance, s.Upgrades
+	if a == nil || up == nil {
+		writeError(w, http.StatusNotFound, "Automatic upgrades run only on the appliance, and this is not running on one.")
+		return
+	}
+	if !s.require(w, r, u, "/", setupPrivileges...) {
+		return
+	}
+	saved, kept := a.SavedSettings(), a.UnattendedOn()
+	if saved == nil || kept == nil || kept.KeyLost || a.UnattendedChoice().Off {
+		writeError(w, http.StatusConflict, "automatic upgrades are not on, or lost their key. Switch them on first")
+		return
+	}
+	// The follow-up of an interrupted apply may switch automatic upgrades on with a token of its own.
+	s.finishMu.Lock()
+	defer s.finishMu.Unlock()
+	unlock, err := appliance.LockJobs(a.Dir)
+	if err != nil {
+		writeError(w, http.StatusConflict, err.Error())
+		return
+	}
+	defer unlock()
+	old, err := a.UnattendedToken()
+	if err != nil {
+		s.Log.ErrorContext(r.Context(), "opening the automatic upgrades' token", "error", err)
+		writeError(w, http.StatusInternalServerError, "the automatic upgrades' token could not be opened")
+		return
+	}
+	id, _, _ := strings.Cut(old, "=")
+	user, oldName, _ := strings.Cut(id, "!")
+	spec := upgraderOf(saved)
+	spec.Token = upgraderTokenName
+	if oldName == spec.Token {
+		spec.Token += "-2"
+	}
+	// A token of the new name left by an earlier replacement is unused, since the kept one has the other name.
+	if err = s.dropToken(r.Context(), u.ticket, user, spec.Token); err != nil {
+		s.proxmoxChangeError(w, r, err)
+		return
+	}
+	token, err := s.Accounts.ReplaceUpgraderToken(r.Context(), u.ticket, spec)
+	if err != nil {
+		s.proxmoxChangeError(w, r, err)
+		return
+	}
+	if err := a.ReplaceUnattendedToken(token); err != nil {
+		s.Log.ErrorContext(r.Context(), "keeping the automatic upgrades' new token", "error", err)
+		if delErr := s.Accounts.DeleteToken(r.Context(), u.ticket, user, spec.Token); delErr != nil {
+			s.Log.ErrorContext(r.Context(), "deleting the automatic upgrades' unused token", "error", delErr)
+		}
+		writeError(w, http.StatusInternalServerError, "the new token could not be kept. The old one is still in use")
+		return
+	}
+	s.Log.InfoContext(r.Context(), "automatic upgrades of the management cluster have a new token", "user", u.ticket.Username, "proxmoxUser", upgraderUser)
+	if err := s.Accounts.DeleteToken(r.Context(), u.ticket, user, oldName); err != nil {
+		s.Log.ErrorContext(r.Context(), "deleting the automatic upgrades' old token", "error", err)
+		writeError(w, http.StatusBadGateway, "automatic upgrades use the new token. The old token "+oldName+" of "+user+" is left. Delete it in Proxmox VE: "+err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, s.managementAutomatic(r.Context()))
 }
 
 // forgetUnattended switches automatic upgrades of the management cluster off for good: the choice
@@ -300,25 +424,48 @@ func (s *Server) forgetUnattended(w http.ResponseWriter, r *http.Request, u user
 	var left *upgraderLeftError
 	switch {
 	case errors.As(err, &left):
-		s.Log.ErrorContext(r.Context(), "deleting the automatic upgrades' Proxmox VE user", "error", err)
-		writeError(w, http.StatusBadGateway, "automatic upgrades are off, but user "+upgraderUser+" is left. Delete it in Proxmox VE: "+left.err.Error())
+		s.Log.ErrorContext(r.Context(), "deleting what the automatic upgrades left in Proxmox VE", "error", err)
+		writeError(w, http.StatusBadGateway, "automatic upgrades are off, but "+left.what()+" left. Delete them in Proxmox VE: "+left.Error())
 		return
 	case err != nil:
 		s.Log.ErrorContext(r.Context(), "revoking the automatic upgrades' token", "error", err)
 		writeError(w, http.StatusBadGateway, "automatic upgrades are off. Their token is revoked within a minute: "+err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, s.managementAutomatic())
+	writeJSON(w, http.StatusOK, s.managementAutomatic(r.Context()))
 }
 
-// upgraderLeftError is a switch-off that left the upgrader's user, without its token.
-type upgraderLeftError struct{ err error }
+// upgraderLeftError is a switch-off that left the upgrader's user, its roles or both, without its
+// token.
+type upgraderLeftError struct{ userErr, rolesErr error }
+
+// upgraderRoleNames are the roles of the upgrader, sorted.
+func upgraderRoleNames() []string { return slices.Sorted(maps.Keys(provisioner.UpgraderRoles)) }
 
 func (e *upgraderLeftError) Error() string {
-	return "deleting the user " + upgraderUser + ": " + e.err.Error()
+	var parts []string
+	if e.userErr != nil {
+		parts = append(parts, "deleting the user "+upgraderUser+": "+e.userErr.Error())
+	}
+	if e.rolesErr != nil {
+		parts = append(parts, "deleting the roles: "+e.rolesErr.Error())
+	}
+	return strings.Join(parts, "; ")
 }
 
-func (e *upgraderLeftError) Unwrap() error { return e.err }
+func (e *upgraderLeftError) Unwrap() []error { return []error{e.userErr, e.rolesErr} }
+
+// what names what is left, in the words of a sentence that continues with "left".
+func (e *upgraderLeftError) what() string {
+	roles := "the roles " + strings.Join(upgraderRoleNames(), ", ") + " are"
+	switch {
+	case e.userErr == nil:
+		return roles
+	case e.rolesErr == nil:
+		return "user " + upgraderUser + " is"
+	}
+	return "user " + upgraderUser + " and " + roles
+}
 
 // forgetUpgrader deletes what automatic upgrades keep and what they act as: the passphrase, then
 // the token in Proxmox VE, then the key and the sealed token. The key goes after the token, so that a
@@ -349,12 +496,11 @@ func (s *Server) forgetUpgrader(ctx context.Context, t *pve.Ticket) error {
 		return fmt.Errorf("deleting the kept token and its key: %w", err)
 	}
 	if userErr != nil {
-		return &upgraderLeftError{userErr}
+		return &upgraderLeftError{userErr: userErr}
 	}
-	// The roles go with their user. Left, they grant nothing, so a failure is only logged.
 	if t != nil {
-		if err := s.Accounts.DeleteRoles(ctx, t, slices.Sorted(maps.Keys(provisioner.UpgraderRoles))); err != nil {
-			s.Log.ErrorContext(ctx, "deleting the automatic upgrades' Proxmox VE roles", "error", err)
+		if err := s.Accounts.DeleteRoles(ctx, t, upgraderRoleNames()); err != nil {
+			return &upgraderLeftError{rolesErr: err}
 		}
 	}
 	return nil
@@ -370,7 +516,7 @@ func (s *Server) finishSwitchOff(ctx context.Context) {
 		s.Log.ErrorContext(ctx, "finishing switching automatic upgrades of the management cluster off", "error", err)
 		return
 	}
-	s.Log.InfoContext(ctx, "automatic upgrades of the management cluster: their token is revoked, and user "+upgraderUser+" is left without one")
+	s.Log.InfoContext(ctx, "automatic upgrades of the management cluster: their token is revoked, and user "+upgraderUser+" and the roles "+strings.Join(upgraderRoleNames(), ", ")+" are left")
 }
 
 // narrowUpgrader moves a user made with Administrator on / to the upgrader's grants alone, with its
@@ -417,9 +563,55 @@ func (s *Server) dropUpgrader(ctx context.Context, t *pve.Ticket, j *appliance.J
 	return nil
 }
 
+// managementNodesWait says why the management cluster's nodes are not all ready for an upgrade
+// that reboots them one by one, or is "" when they are. The module's reboots check no etcd quorum.
+func (s *Server) managementNodesWait() string {
+	kube := s.currentKube()
+	if kube == nil {
+		return "Waits until the management cluster answers."
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), managementHealthTimeout)
+	defer cancel()
+	set, err := provisioner.ManagementEtcd(ctx, kube, nil)
+	if err != nil || len(set.Members) == 0 {
+		s.Log.Warn("reading the management cluster's nodes before its automatic upgrade", "error", err)
+		return "Waits until the management cluster answers."
+	}
+	var down []string
+	for _, m := range set.Members {
+		if !m.Healthy {
+			down = append(down, m.Machine)
+		}
+	}
+	if len(down) == 0 {
+		return ""
+	}
+	s.Log.Warn("automatic management-cluster upgrade waits for its nodes", "nodes", down)
+	verb := " does not."
+	if len(down) > 1 {
+		verb = " do not."
+	}
+	return "Waits until every management node answers: " + strings.Join(down, ", ") + verb
+}
+
+// waitForManagementUpgrade records and tells whether busy clusters or the management nodes hold the
+// automatic upgrade back. A wait is not a try: the release stays due and the next minute looks again.
+func (s *Server) waitForManagementUpgrade() bool {
+	if busy := s.busyClusters(context.Background()); len(busy) > 0 {
+		s.Log.Info("automatic management-cluster upgrade waits for busy clusters", "clusters", strings.Join(busy, ", "))
+		s.upgradeWait.Store(&upgradeWait{clusters: busy, at: s.now()})
+		return true
+	}
+	if wait := s.managementNodesWait(); wait != "" {
+		s.upgradeWait.Store(&upgradeWait{nodes: wait, at: s.now()})
+		return true
+	}
+	return false
+}
+
 // applyDueManagement starts an automatic apply of the management cluster when it is due: switched
 // on, behind the appliance's release, never beside another job or an upgrade of the appliance asked
-// for and not yet begun. The first for a release starts at once, later ones in the upgrade hour,
+// for and not yet begun, and while every management node answers. The first for a release starts at once, later ones in the upgrade hour,
 // once a day. A run that fails is tried again the next day, not before.
 func (s *Server) applyDueManagement() {
 	a, up := s.Appliance, s.Upgrades
@@ -427,6 +619,7 @@ func (s *Server) applyDueManagement() {
 		return
 	}
 	s.finishSwitchOff(context.Background())
+	s.upgradeWait.Store(nil)
 	if a.UnattendedOn() == nil || a.UnattendedChoice().Off {
 		return
 	}
@@ -434,6 +627,9 @@ func (s *Server) applyDueManagement() {
 	first := a.Followed() != a.Release
 	due := first && !s.applying() || up.managementDue(s.applying())
 	if mu == nil || !mu.Behind || up.Spool.Pending() || !due {
+		return
+	}
+	if s.waitForManagementUpgrade() {
 		return
 	}
 	if first {
@@ -447,7 +643,7 @@ func (s *Server) applyDueManagement() {
 			return err
 		}
 		s.narrowUpgrader(ctx)
-		return nil
+		return a.UpgradesSettled()
 	})
 	switch {
 	case jobConflict(err):
@@ -465,4 +661,42 @@ func (s *Server) applyDueManagement() {
 		s.Log.Info("automatic management-cluster upgrade started", "from", mu.Applied, "to", mu.Carried)
 	}
 	up.managementStarted()
+}
+
+// upgradeWait is what the automatic management-cluster upgrade last waited for, and when: busy
+// clusters, or why the management nodes are not ready.
+type upgradeWait struct {
+	clusters []string
+	nodes    string
+	at       time.Time
+}
+
+// findUpgradeWait adds the problem that the automatic management-cluster upgrade waits for busy
+// clusters. The upgrade looks once a minute within its hour, so a wait older than that is over.
+func (s *Server) findUpgradeWait(found *notifyFound) {
+	w := s.upgradeWait.Load()
+	if w == nil || len(w.clusters) == 0 || s.now().Sub(w.at) > 2*time.Minute {
+		return
+	}
+	found.problems = append(found.problems, notify.Notice{
+		Key: notifyUpgradeWaitKey, Severity: notify.Warning, Title: "Management cluster upgrade is waiting",
+		Text: "Busy: " + strings.Join(w.clusters, ", ") + ". Each is upgrading or restoring, or is paused or holds a stale annotation. " +
+			"Unpause it, or remove " + provisioner.TalosUpgradingAnnotation + " or " + provisioner.EtcdRestoreAnnotation + " if none runs.",
+		Link: s.notifyLink("/administration/management"),
+	})
+}
+
+// dropToken deletes the user's token of the name, if there is one.
+func (s *Server) dropToken(ctx context.Context, ticket *pve.Ticket, user, name string) error {
+	listed, err := s.Accounts.ListTokens(ctx, ticket, user)
+	if err != nil {
+		return fmt.Errorf("listing the tokens of %s: %w", user, err)
+	}
+	if !slices.ContainsFunc(listed, func(t pve.APIToken) bool { return t.Name == name }) {
+		return nil
+	}
+	if err = s.Accounts.DeleteToken(ctx, ticket, user, name); err != nil {
+		return fmt.Errorf("deleting the unused token %s: %w", name, err)
+	}
+	return nil
 }

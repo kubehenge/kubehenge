@@ -125,7 +125,7 @@ The Cluster's conditions, also on the cluster's page, say what holds it up. Kube
 
 - **The Cluster's events** (`kubectl -n clusters describe cluster prod`) record what the controller did, held back or could not do, and why. The cluster's **Health** view lists the warnings among them.
 - **Machines and ProxmoxMachines** say, per node, whether the VM was cloned, started and joined.
-- **HelmChartProxies and HelmReleaseProxies** are the add-ons: the cloud controller manager, the CSI plugin, a CNI that Kubehenge installs, Headlamp and Rancher.
+- **HelmChartProxies and HelmReleaseProxies** are the add-ons: the cloud controller manager, the CSI plugin, a CNI that Kubehenge installs, Headlamp and Rancher. The controller owns the HelmChartProxies and puts back any edit made to one. Change an add-on through the cluster's settings instead.
 - **The Secret `<name>-proxmox-token`** holds the Proxmox VE token and volume owner VM the controller made for the cluster. Its `ready` key turns `true` once everything it made for the cluster exists.
 
 ### Inside a cluster
@@ -133,6 +133,8 @@ The Cluster's conditions, also on the cluster's page, say what holds it up. Kube
 The cluster's **Health** view is the first place to look. When it says Kubehenge's read-only access is not set up or has run out, the controller has not reached the cluster's API server. The controller's log names the cluster and the reason, under the controller `workload-identities`.
 
 ![A degraded cluster's Health view: a crash-looping pod, the alert it fires, and each node's load](images/health.webp)
+
+`kubehenge cluster health NAME` prints the same from the CLI: the verdict the Health page gives, everything that needs attention, the cluster's failed runs and its warning events. It exits 0 for a healthy cluster, 2 for any other and 1 when the command fails. **Report a problem** on the Health view bundles it for a cluster that is degraded or stuck.
 
 With the cluster's admin kubeconfig ([clusters.md](clusters.md#download-a-kubeconfig)), look at the cloud controller manager and the CSI plugin's controller. They run in `kube-system`, on the control-plane nodes.
 
@@ -150,10 +152,12 @@ kubectl -n clusters annotate cluster prod kubehenge.dev/boot-log-request=prod-cp
 kubectl -n clusters get configmap prod-boot-logs -o jsonpath='{.data.prod-cp-abcde}'
 ```
 
+`kubehenge cluster machine boot-log NAME MACHINE --refresh` asks for a fresh read and waits for it. It exits with an error when the controller has not answered within `--timeout` (2 minutes), instead of printing the old log.
+
 #### What the boot log holds
 
 - **kubeadm, RKE2 and k3s.** The log is the end of `/var/log/cloud-init-output.log`, and of the journals of cloud-init, `containerd`, `kubelet`, `rke2-server`, `rke2-agent`, `k3s` and `k3s-agent`, whichever the node has.
-  - The journals come from the node's copy in `/var/log/kubehenge/boot.log`, a few seconds old at most. Older templates give cloud-init's output alone.
+  - The journals come from the node's copy in `/var/log/kubehenge/boot.log`, a few seconds old while the node boots, and five minutes old at most once it has joined. Older templates give cloud-init's output alone.
   - The log says so when the VM is off, its guest agent does not answer, or **Nodes' boot logs** is off in the setup (`node_boot_logs`, [details](install-settings.md#nodes-boot-logs)).
 - **Talos.** The log is the kernel messages and the logs of `machined`, `apid`, `kubelet` and, on control planes, `trustd` and `etcd`, read through the node's Talos API.
   - A node without an address or configuration cannot be reached that way. Its VM's console in Proxmox VE shows its boot.
@@ -187,18 +191,23 @@ kubehenge diagnose prod -n clusters --kubeconfig management.kubeconfig
 - `objects/` holds the Cluster and every object of Cluster API and its providers that belongs to it, never a Secret. That takes in machines, VMs, bootstrap configurations, control plane, IP addresses and add-on releases.
 - `events.yaml` holds their events, oldest first.
 - `boot-logs.yaml` holds the boot logs read for its machines, if any were asked for.
-- `logs/` holds the recent log lines of Kubehenge's controller, capmox and the Add-on Provider for Helm that name one of its objects.
-  - A bundle written on the appliance, as the interface's is, also holds the interface journal's.
+- `logs/` holds the recent log lines of Kubehenge's controller and of the Cluster API core, bootstrap, control plane, IPAM, capmox and Add-on Provider for Helm controllers that name one of its objects.
+  - A bundle written on the appliance, as the interface's is, also holds the interface journal's lines that name one of its objects.
+  - The management cluster's bundle holds the newest 32 MiB of the upgrade journal (`logs/appliance/kubehenge-update.log`) and of the upgrade's `update-status.json`. A cluster's bundle holds neither.
   - From the node's shell, run `pct exec <ctid> -- kubehenge diagnose prod -n clusters --kubeconfig /var/lib/kubehenge/interface.kubeconfig -f /root/prod.tar.gz`.
-- `manifest.txt` says what the bundle holds, and what could not be read and why.
+- `manifest.txt` says the Kubehenge and Proxmox VE versions, what the bundle holds, and what could not be read and why.
 
-Fields and lines that hold tokens, passwords, keys or a talosconfig are replaced by `[REDACTED]`. The bundle holds nothing about other clusters. Read it before you share it.
+Secrets are left out, and fields and lines that hold tokens, passwords, keys or a talosconfig are replaced by `[REDACTED]`. A log can still hold a secret the redaction misses, so read the bundle before you share it. It holds nothing about other clusters.
 
 ### Proxmox VE
 
 The task log shows what each Kubehenge account did. In an appliance's management cluster, Cluster API acts as `kubehenge-cluster-api@pve` and Kubehenge's controller as `kubehenge-provisioner@pve`. Each cluster's own user is named after its workload pool, namespace and name, such as `kubehenge.clusters.prod@pve`.
 
 ## Common problems
+
+### Calls to Proxmox VE fail while one node is down
+
+On a Proxmox VE of several nodes, a pod's `kubehenge-pve-relay` container logs each call it could not pass on, with the address it tried. The relay answers `502` when no address answers. Check the `proxmox-fallbacks.json` file in the appliance's directory, which lists the other nodes' addresses, and that the certificate authority covers each address. The relay is absent on a Proxmox VE of one node.
 
 ### Installation fails
 
@@ -207,8 +216,11 @@ The task log shows what each Kubehenge account did. In an appliance's management
 | Message | Cause | Fix |
 | --- | --- | --- |
 | "run this as root on a Proxmox VE node", "this is not a Proxmox VE node" or "Kubehenge needs Proxmox VE 9" | The script ran as the wrong user or on the wrong node. | Run it as root, in the shell of a Proxmox VE 9 node. |
+| "node … runs Proxmox VE 8…", "Upgrade that node to Proxmox VE 9 first", or "Node … runs Proxmox VE 8… Upgrade it to Proxmox VE 9 first." in the setup's checks | A node of the Proxmox VE cluster runs an older major version than 9. Its guest agent rights differ, so VMs on it would stall. | Upgrade that node to Proxmox VE 9 ([upgrading.md](upgrading.md#upgrading-proxmox-ve)), then run the installer or the setup again. An offline node is not checked. |
 | `"no enabled, active storage here takes container disks (content rootdir)"` | No storage allows containers. | Allow the `rootdir` content type on an enabled storage of the node ([install.md](install.md#storage)), or name one with `--storage`. The same goes for `vztmpl` and `--template-storage`, where the container template goes. |
 | "could not download … (curl exit …, HTTP status …)" | The node cannot reach GitHub, which it needs for Kubehenge's release and OpenTofu. The installer has already tried eight more times. Status 404 is a missing file and 407 a proxy that wants credentials. | Let the node reach GitHub ([architecture.md](architecture.md#hosts-each-part-reaches)). |
+| "could not download … (curl exit 60 …)" | The certificate of GitHub or the proxy is not trusted, as a proxy that inspects TLS re-signs it. | Check the proxy and its CA, and add the company CA to the node's trust store. |
+| "could not download … (HTTP status 407)" | The proxy wants credentials the installer's proxy address does not carry. | Put the user and password in the proxy address. |
 | "… does not match its checksum" | The file is not the one this `install.sh` names. Nothing of it was installed. | Check that nothing between the node and GitHub changes downloads. Fetch `install.sh` again from the release you mean to install. With `--release <file>`, check the file and the checksum given with `--sha256`. |
 | "Proxmox VE's certificate is valid for …, not …" | The URL's name or address is not in the API's certificate. The installer stops before it creates anything. | Give `--proxmox-url` with a name or address the message lists, or [have the certificate list yours](install.md#an-address-the-certificate-lacks). |
 | The API's CA is not trusted | The installer stops before it creates anything. | Give the CA with `--proxmox-ca` ([install.md](install.md#the-ca)). |
@@ -216,10 +228,13 @@ The task log shows what each Kubehenge account did. In an appliance's management
 | "container … runs on node …" | The cluster's appliance is on another node. | Run the same command on that node. |
 | "this cluster has several Kubehenge appliances" | `--upgrade`, `--certificate` and a plain `install.sh` cannot tell which one you mean. | Name one of those listed with `--ctid`. |
 | "this cluster has no Kubehenge appliance" | `--upgrade` and `--certificate` have nothing to change. | Run `install.sh` without them to install one. |
+| "container … holds no Kubehenge software, so an install of it was cut off" | An earlier `install.sh` was killed, or the node rebooted, after it made the container. | If the container holds nothing you need, run the `pct unlock` and `pct destroy … --purge` the message names, then run `install.sh` again. |
+| "--pve-entry is ignored" | The cluster already has its appliance, so this run was an upgrade, which does not add the Proxmox VE entry. | Add the entry with its own installer ([install.md](install.md#the-proxmox-ve-interface-entry)). |
+| "an upgrade by install.sh was cut off in the middle" | `install.sh --upgrade` was killed, or the node rebooted, while it swapped the software. The interface asks for no upgrade until it is undone. | Run `install.sh --upgrade` again, which undoes it first. |
 | "this node has no quorum" | Proxmox VE refuses container changes without it. | Start the other nodes of the cluster. |
 | "… is no bridge, Open vSwitch bridge or SDN VNet of this node" | The name given is none of those. | Name one of those the message lists with `--bridge`. |
 | "container … got no IPv4 address" | With `--ip dhcp`, no DHCP server on the bridge answered within two minutes. | Check `--vlan` and `--bridge`, or give a static `--ip` with `--gateway`. |
-| "container … cannot reach its gateway …" | The container has its address. Its gateway does not answer a ping. | Check that `--vlan` is the network the address belongs to. Check that `--gateway` is on that network. |
+| "container … cannot reach gateway …" | The container has its address. Its gateway does not answer a ping. | Check that `--vlan` is the network the address belongs to. Check that `--gateway` is on that network. |
 | "the container cannot resolve any name of the Proxmox VE API …" | No name server the container uses answers for the API's name. | Name working ones with `--dns`, or give an address with `--proxmox-url`. |
 | "container … cannot connect to the Proxmox VE API at … on port …" | The container resolves the API but cannot open a connection to it. | Check the node's firewall for port 8006 and `LISTEN_IP` in `/etc/default/pveproxy`. Without a default route in the container, give `--gateway`. |
 | "the service did not start" | The interface stopped right after it started. The installer writes the interface's last log lines to the log file the message names, then removes the container. | Read the end of that file. If it does not help, [report the problem](#reporting-a-problem) with the installer's output. |
@@ -234,6 +249,7 @@ The task log shows what each Kubehenge account did. In an appliance's management
 | "`<user>` needs `<privilege>` on `<path>`" | The message names exactly what to grant ([clusters.md](clusters.md#who-may-do-what)). |
 | No bridges to choose from | Proxmox VE lists a node's bridges only with `Sys.Audit` on the node. Type the bridge's name instead. A bridge marked "no SDN.Use" needs that privilege on `/sdn/zones/localnetwork/<bridge>`, or on `/sdn/zones/<zone>/<vnet>` for a VNet. |
 | "`<user>` needs `Pool.Audit` on `<pool>`" | Proxmox VE lists a pool's VMs only to a user with `Pool.Audit` on it. Without it a cluster shows no nodes, console links or reboot. `PVEPoolUser` and `PVEAuditor` hold it. A role of your own needs it added. |
+| "Proxmox VE has no quorum. Changes wait" | The Proxmox VE node Kubehenge talks to is in a cluster without quorum, so it refuses every change. Machines of offline nodes stay held, and a stalled machine deletion says so. Start the other nodes of the cluster. |
 | "Proxmox VE refused: …" | Proxmox VE answered. The reason after the colon is its own, such as "VM is locked (backup)" or "cluster not ready - no quorum?". Fix that first. |
 | "Proxmox VE did not answer" | No connection, a timeout or a certificate error. Check that the appliance reaches the Proxmox VE API on port 8006 and trusts its certificate ([install.md](install.md#the-proxmox-ve-api)). |
 | "Proxmox VE's certificate is valid for …, not …" | The API's certificate no longer lists the address the appliance reaches it at, such as after Proxmox VE renewed it. [Have it list the address again](install.md#an-address-the-certificate-lacks), or move the appliance to one it lists with `install.sh --upgrade --proxmox-url <URL>`. |
@@ -242,6 +258,7 @@ The task log shows what each Kubehenge account did. In an appliance's management
 | "Wrong code, a locked factor or a cluster without quorum" | Eight wrong TOTP codes lock TOTP until a recovery key is used. Proxmox VE says nothing of it. Sign in with a recovery key. Without one, an administrator resets the user's factors. A cluster without quorum refuses every code, a right one too, because Proxmox VE records each use in its cluster files. Sign in on a node's console until quorum returns. |
 | "Wrong recovery key, or the cluster has no quorum" | A recovery key is written to Proxmox VE's cluster files, which a cluster without quorum cannot change. Sign in on a node's console until quorum returns. |
 | `"Session ended. Sign in again."` | Proxmox VE no longer accepts the session. A browser session lasts 8 h at most, and a `kubehenge login` password sign-in 7 days. |
+| Signed in, but every management cluster read fails after a restore | The backup is older than the interface's token for the management cluster, which lasts 30 days. The appliance's log says "The token ran out while the appliance was off". Apply the management cluster again on the Administration page. |
 | Sign-in refused after several tries | Five failures within 15 minutes lock a user out from that address until the 15 minutes are up. Twenty failures from one address, whichever users they name, lock the address out. |
 | Everyone is locked out after one person's typos | Behind a reverse proxy, every sign-in counts under the proxy's address. List the proxy with `--trusted-proxy` ([architecture.md](architecture.md#behind-a-reverse-proxy)). |
 | "Security keys work only in Proxmox VE" | A WebAuthn key answers only on Proxmox VE's own page. Choose **Use API token** and give one of that user's Proxmox VE API tokens. |
@@ -274,15 +291,18 @@ A run needs these:
 | "Site CA: … Chain ends at …", "… Add … to the Site CA", "… Have the device send …", "… expired on …", "… is signed with …", "… is no CA", "… is not for servers", "… is signed by a new …" | The appliance read the chain a host presents, and the nodes would refuse it. The message names the hosts and the certificate that breaks the chain. "Chain ends at" names a root the host presents and the Site CA lacks, with its SHA-256 fingerprint. The check trusts only the public roots the nodes ship with and the Site CA, so a root your organisation installed in the appliance container still counts as missing. Setup offers an **Add** button beside the field for each such root. `kubehenge appliance settings set --add-missing-roots` adds them, and `POST /api/setup/check` and a refused save return them in `missingRoots`. "Add … to the Site CA" names an issuer that neither the host nor the Site CA holds: a root or an intermediate the device leaves out. Adding either works. "Have the device send …" names an intermediate between the host's certificate and a root the Site CA holds. A chain that leads to a public root gets no such advice. Its message names the fault, such as "is not for servers". Add what the message names, paste the device's new root, renew the expired certificate, or reissue it on the device. A message that opens with "Proxy certificate:" is the same fault in a chain checked against the proxy's CA. A host that did not answer, or that the proxy would not reach, is listed in the run's log as not checked. A run that changes neither the Site CA nor the proxy's certificate keeps the last run's certificates and shows the fault as a warning. |
 | "… encodes its issuer's name … differently" | A certificate names its intermediate in other bytes than the intermediate's own name, and a certificate above that intermediate limits names or the path length. The nodes get a copy of the intermediate under the other name, which cannot carry those limits, so the appliance refuses the chain. Reissue that certificate on the device. |
 | "Node … refused …'s certificate" | A node's log holds an `x509` error for that host. "Add its root" names, with its fingerprint, the self-signed root the host presents that none of the public roots, the Site CA or the proxy's CA holds. "Signed by a new …" names a root that no longer signs, as after the device made its root again. Paste the new one. "Check the Site CA" means the appliance found no root to add. The node may meet another chain than the one the appliance reads, or lack the saved Site CA. A line without Site CA advice gives Go's reason, such as an expired certificate. Apply again once it is fixed. |
-| "Node …: no route to host on port 50000", "… no answer on port 50000 …", "Node … refused a connection on port 50000" | After a run failed to reach a node, the appliance tried each node's Talos port once. "Refused" means the host answers and Talos is not up yet, or the port is blocked. "No route to host" means nothing answers on the appliance's network, or a router says so. "No answer" means traffic is dropped on the way. "Nothing answers ARP … the network between guests seems to block it" means the VM runs but its address is silent on the appliance's own network. Check the switch or firewall for isolation between VMs, such as a private VLAN. |
+| "Node …: no route to host on port 50000", "… no answer on port 50000 …", "Node … answers, but port 50000 is closed …" | After a run failed to reach a node, the appliance tried each node's Talos port once. "Port 50000 is closed" means the host answers and Talos is not up yet, or the port is blocked. "No route to host" means nothing answers on the appliance's network, or a router says so. "No answer" means traffic is dropped on the way. "Nothing answers ARP … the network between guests seems to block it" means the VM runs but its address is silent on the appliance's own network. Check the switch or firewall for isolation between VMs, such as a private VLAN. |
 | "Bridge … has MTU …" | The MTU is above the bridge's. Its larger frames never pass. Use the bridge's MTU or less, or raise the bridge's under System, Network. |
 | "context deadline exceeded" for a `helm_release` | The release's pods did not get ready in time. After a failed run, the log ends with why, when the management cluster's API answers: "What the management cluster's pods wait for" names each pod and why, such as too little memory on the nodes. "The hook Jobs" gives the last 50 log lines of each Job that failed or still runs, "The providers that are not ready" gives each Cluster API provider's version and conditions, and "The latest warnings" the newest Warning events of those namespaces. The error line names the provider or condition that held the run up. When the API does not answer within a few seconds, the log says so in one line and adds nothing else. |
 | "The management cluster is being applied or removed" or "the appliance upgrade is finishing its checks" | A run is going on. Wait for that to finish. |
 | A wrong passphrase, where one is required | An apply cannot read the state. The admin credentials and removal answer "the passphrase does not open the management cluster's state". The passphrase has to be the one set when it was required. After five wrong ones within 15 minutes, the admin credentials refuse further tries until those 15 minutes are up. A lost passphrase cannot be recovered ([what still works, and how to start over](install.md#losing-the-passphrase)). |
+| "the state file … does not parse" or "is empty" | The file `terraform.tfstate` in the appliance's management folder was cut short, as by a full disk. The passphrase is not the problem. Where the message gives a `cp` line, OpenTofu's previous copy parses: run that line, then try again. Else import an [export](install-settings.md#export-for-a-new-appliance). |
+| "a removal of the management cluster did not finish. Remove it again to finish it …" | A removal was cut off or failed after it began. An apply waits until it has ended, since it could make a second backup volume. Remove again, which also clears what a removal cut off after its destroy left. |
 | "The appliance stopped during the run" | The appliance restarted while a run was going on. Apply again. |
 | "got no worker upid - start worker failed" | Proxmox VE did not start a task, as happens when another task ends at that moment. A download runs again by itself, up to three runs. For a VM, remove the VM it left locked with `qm destroy <id>`, then apply again. |
 | `failed calling webhook` with `no route to host` or `connection refused` | The webhook's pod was not serving yet, as after a node restart. The apply runs again by itself, up to three runs. If the last one fails the same way, `kubectl get pods -A` shows which pod does not get ready. |
 | "this appliance's state is from apply N, and the management cluster is at apply M" | A newer state changed the cluster since this one was saved. A snapshot rollback, an older backup or a second appliance does that. Restore the newest backup instead, or use the appliance that applied last. To go ahead with this state, [take the cluster over](install-settings.md#a-state-older-than-the-management-cluster). The next apply undoes the newer changes. |
+| "the management cluster was last applied by Kubehenge X, and this appliance runs Y" | An appliance restored from an older backup meets a management cluster that a newer release made. Applying or taking over from it would lower the chart, the ClusterClasses and the provider versions, so both are refused. Upgrade the appliance with `install.sh --upgrade`, then apply again. |
 | "another appliance started applying the management cluster at the same time" | Two appliances act on one cluster. Stop one of them, then apply again from the other. |
 | "job wait-for-providers failed" after ten minutes | A provider was not installed or did not roll out. `kubectl -n capi-operator-system logs job/wait-for-providers` names each one with the Cluster API Operator's reason. A lowered version is a case of its own ([below](#a-provider-version-was-lowered)). |
 | "job provider-manifests failed" | A provider's files could not be downloaded within ten minutes, or one did not match its digest. `kubectl -n capi-operator-system logs job/provider-manifests` names the file. A mismatch means the release's file is not the one the tested set names. Nothing of it was installed. |
@@ -319,6 +339,7 @@ The management cluster's Health shows the failure, and **Administration, Backups
 The interface refuses a cluster whose template the controller does not find in the template pool. A cluster made with kubectl, or whose template was deleted after it was made, has machines that stay provisioning. The cluster's **Machines** view shows under each what it waits for, such as `VM template not found`.
 
 - RKE2 and k3s need a build of their distribution's template for every node OS the clusters' `nodeOS` names. Build it with **Build template** on the Administration page (Distribution: RKE2 or k3s, with that Node OS), or `kubehenge template create rke2 --node-os <node OS>` (`almalinux-10` unless set).
+- A cluster whose Health shows "Template refresh off" (condition `TemplateMissing`, reason `RefreshOff`) waits for a template the pool has no build of, and the template refresh that would build it is switched off. Build it with **Build template** on the Administration page or the `kubehenge template create` command below, for the template named in the message.
 - kubeadm needs a build of the template of the cluster's exact Kubernetes version on its node OS, to create the cluster and to upgrade it (`kubehenge template create kubeadm --kubernetes-version <version> --node-os <node OS>`).
 - Talos needs the template of the release in the cluster's `kubehenge.dev/talos-image` annotation (**Build template**, Distribution: Talos, or `kubehenge template create talos --talos-version <release>`).
   - The weekly build keeps every release a cluster boots or upgrades to. A missing one was deleted by hand or never made.
@@ -381,6 +402,16 @@ A build from the interface or the weekly build is tried three times, 2 and then 
 | "the publisher keeps … in none of its folders" | Neither the publisher's mirror nor its vault holds the cloud image this Kubehenge release pins ([templates.md](templates.md#image-checks)). Check that the appliance reaches both, then try again. If they answer and the image is gone, update Kubehenge. |
 | A command in the build VM failed, such as the package manager, with the end of the build's log below the error | The VM has no network. Its packages come from the disk the appliance made, so a package that is missing there names the dependency the appliance could not resolve. A package whose signature does not check out stops the build the same way. A Talos build's VM has to reach the addresses the build needs ([architecture.md](architecture.md#hosts-each-part-reaches)), by DHCP on its bridge or its static address. |
 
+### An address is held for a VM no machine owns
+
+A new machine is refused an address, or an address is missing from the range, with the event `AddressHeld` on the cluster. A VM that the management cluster forgot (after a restore, say) still answers on it, so the controller holds it instead of giving it to a new machine. List the holds:
+
+```sh
+kubectl get ipaddresses.ipam.cluster.x-k8s.io -A -l kubehenge.dev/held-for-vm
+```
+
+The label is the VM's ID. Drain and delete the VM's node and delete the VM in Proxmox VE. The hold goes within a minute, with no second step. Holds need **Nodes' boot logs** on ([install-settings.md](install-settings.md#nodes-boot-logs)).
+
 ### Node addresses run out
 
 A machine stays pending without an address. Every node takes one address from the cluster's node addresses. An upgrade, a scale-up or a node replacement creates a new node before an old one goes. The IP pools show what is taken:
@@ -417,7 +448,7 @@ Nodes keep the taint `node.cloudprovider.kubernetes.io/uninitialized`. Pods stay
 - The cluster's nodes must reach the Proxmox VE API at the address the management cluster uses.
   - In the appliance, this is the installing node's address on the appliance's bridge, port 8006. With Terraform/OpenTofu, it is `proxmox_endpoint`.
 - Look at the cloud controller manager's pods and logs in `kube-system`, on the control-plane nodes.
-- Check that the cluster's pool, user and token exist on Proxmox VE (`<name>-proxmox-token` reads `ready`). Check that its VMs are in its pool.
+- Check that the cluster's pool, user and token exist on Proxmox VE (`<name>.proxmox-token` reads `ready`). Check that its VMs are in its pool.
 
 Persistent volumes that stay pending point the same way. The CSI plugin's controller uses the same address and token.
 
@@ -496,7 +527,7 @@ A Proxmox VE node that shows online but does not answer forwarded calls is left 
 
 A cluster is refused when none of the nodes it may use has its storage or bridge, or can clone its template. The message names the storage, bridge or template and the fix. A storage outside the management cluster's `workload_datastores` is refused too, because the clusters' tokens hold no rights there.
 
-A VNet counts as present on the nodes where its zone is applied. Where Kubehenge's token cannot see the zone, it counts the VNet as present on every node.
+A VNet counts as present on the nodes where its zone is applied. Where Kubehenge's token cannot see the zone, it counts the VNet as present on every node. A message saying "VNet … is saved but not applied" says it is in Proxmox VE's SDN configuration only. Apply the SDN configuration under Datacenter, SDN in Proxmox VE, then try again.
 
 #### A node is online but not reachable
 
@@ -708,6 +739,7 @@ Kubehenge's controller holds a cluster's backups back, neither installing nor re
 | `BackupsInvalid` | The backup settings are ones Velero would not take, such as a schedule it cannot read. The event says which. Correct them under **Options**, or in the `backups` variable. |
 | `BackupCredentialMissing`, `"no credential of the cluster's own for the backup target, for which the one for every cluster never stands in: type one in for it in the interface, or name a Secret of the cluster's velero namespace in existingSecret"` | Store the cluster's own key, or name such a Secret. Backups wait until then. |
 | "Secret … holds no accessKeyID and secretAccessKey" | The credential named lacks one or both of its keys. Store it again. |
+| Condition `BackupKeysGone` | The cluster's `<cluster>-backup-keys` Secret was deleted after the keys were made. Kubehenge makes no new ones, since its backups and etcd snapshots could not be read with them, and writes no new data meanwhile. Put the Secret back, from the cluster's stored spec with `kubehenge cluster create --from <file>` ([clusters.md](clusters.md)). The condition clears on the next reconcile. |
 
 A create that carries a backup key can answer "another create of cluster … is under way". An earlier create of that name was cut short. Create again once 30 seconds have passed.
 
@@ -767,6 +799,7 @@ Component names are `out_<name>`, with hyphens as underscores. Alloy drops what 
 - **`EtcdRestoreFailed`**, "restore from …: …", means the restore stopped, for the reason that follows, which the **Backups** view shows too.
   - One that failed before etcd was restored started every control plane again as it was. One that failed after finished the restore ([clusters.md](clusters.md#restore-etcd)).
   - "… control-plane nodes left unchanged. Restore by hand as the steps say" means you should follow the steps **Restore…** lists for the snapshot.
+  - "another restore script still runs on this node" means an earlier restore step is still working on the node. The controller starts nothing under it. Wait for it to end, then restore again.
   - "control-plane machine … has no VM yet. Restore once all are running" means you should wait until every control-plane machine has its VM, then restore again.
 
 ### HA writes and restore steps
@@ -793,7 +826,7 @@ Shut that VM down in Proxmox VE before the node goes down. Start it again once t
 | `TalosInstallRetry`, "node … to Talos …, try … of 4 at …: …" | The installer's pull or install stalled, or the node did not answer. The controller tries again at the time named, and after the fourth try fails as above. Check that the node reaches factory.talos.dev. |
 | `TalosUpgradeWaiting`, "the upgrade of node … waits for etcd: …" | Another etcd member is unhealthy, a learner or not answering, and rebooting the node would cost etcd its quorum. The upgrade goes on by itself once every other member is healthy. Check the member the event names with `talosctl etcd status`. |
 | `TalosUpgradeAbandoned`, "node … to Talos …: its machine is being deleted" | The cluster scaled down or replaced the node while it was upgraded. Nothing to do. Its successor is upgraded as any other node. |
-| `TalosDrainBlocked`, "node … is held while it drains: Pod … cannot evict pod …" | A PodDisruptionBudget keeps a pod on the node and the upgrade waits. The text names the pod and the budget. **Upgrade held by** on the cluster shows it too. `kubectl get pdb -A` shows why the budget allows no disruption. A workload short of ready replicas explains most. Once it is healthy the pod leaves and the upgrade goes on. A budget that can never be met, such as `minAvailable` equal to a single replica, holds until the drain timeout. Lower the budget, or shorten the drain timeout of the control plane or the pool under **Machines**, **Timeouts…**. |
+| `TalosDrainBlocked`, "node … is held while it drains: Pod … cannot evict pod …" | Pods have refused to leave for 5 minutes. A PodDisruptionBudget keeps a pod on the node and the upgrade waits. The text names the pod and the budget. **Upgrade held by** on the cluster shows it too. `kubectl get pdb -A` shows why the budget allows no disruption. A workload short of ready replicas explains most. Once it is healthy the pod leaves and the upgrade goes on. A budget that can never be met, such as `minAvailable` equal to a single replica, holds until the drain timeout. Lower the budget, or shorten the drain timeout of the control plane or the pool under **Machines**, **Timeouts…**. |
 | `TalosStatefulSetsWaiting`, "node … waits to drain: StatefulSet … replicas ready" | A StatefulSet with a ready pod on the node is short of replicas. Bring it back, or wait for the drain timeout (`TalosStatefulSetsNotReady`). |
 | `TalosDrain`, "node … reboots without all its pods moved: the drain timeout of … ran out" | The pods named were still on the node at the timeout. It rebooted anyway. `kubectl get pdb -A` shows what held them. Raise the drain timeout if they only needed longer ([clusters.md](clusters.md#node-timeouts)). |
 
@@ -890,9 +923,15 @@ A Helm error such as `admission webhook … denied the request` in an add-on's n
 
 ### GitOps
 
+- **The repository does not sync.** Health shows "Repository not synced" once the engine has failed for 10 minutes, with the engine's message. The engine's own status gives the full story.
+  - Argo CD: `kubectl -n argocd get application kubehenge -o jsonpath='{.status.conditions}'`.
+  - Flux: `kubectl -n flux-system get gitrepositories,kustomizations`.
+  - An authentication error means the repository does not hold the cluster's deploy key or token. A new URL gets a new deploy key, so add the key shown after saving the new URL.
+  - A host key mismatch means the forge changed its keys. Put its new keys in `gitops.knownHosts`.
+  - An unknown revision or path means the branch, ref or directory does not exist in the repository.
 - **`GitOpsWaiting`**, "GitOps waits for …", means the engine syncs nothing until it has what follows.
   - "the deploy key". Kubehenge makes it once the cluster exists.
-  - "the repository's token, stored as the cluster's gitops credential". Store the user name and token under the cluster's **Options**.
+  - "the repository's token, Secret `<cluster>.gitops`". Store the user name and token under the cluster's **Options**.
   - For Flux's web interface the message reads "a client secret, which Flux's web interface signs in with" and the like. Syncing goes on meanwhile.
     - Store the client secret under **Options**, or create the Secret the message names.
 
@@ -907,11 +946,25 @@ A Helm error such as `admission webhook … denied the request` in an add-on's n
   - With Flux and `existingSecret`, `ca.crt` goes into your own Secret, and `caBundle` is refused.
 - **`caBundle: holds no PEM certificate`**, when saving, means the text is no certificate. Give the authority's certificate, not its key, as `-----BEGIN CERTIFICATE-----` blocks.
 
+### An add-on's release is failed or stuck
+
+The Health view shows **Add-on `<name>` failed** with Helm's message, or **being installed** for good, after a hook timed out or an image could not be pulled. Add-ons that depend on it show `waits for <name> to be deployed`.
+
+The Add-on Provider for Helm tries the release again on its own, about every 10 minutes. After repeated errors it can wait up to about 17 minutes. A `pending-install` or `pending-upgrade` release is marked `failed` first and tried on the next attempt. It never rolls a release back. So once the cause is fixed, the next attempt installs it. The cause shows in the workload cluster:
+
+```sh
+kubectl -n <namespace> describe helmreleaseproxy <name>
+kubectl --kubeconfig prod.kubeconfig -n <release-namespace> get pods,events
+helm --kubeconfig prod.kubeconfig -n <release-namespace> history <release>
+```
+
+A release that keeps failing on what an earlier attempt left behind is installed fresh by `kubectl -n <namespace> delete helmreleaseproxy <name>`, which uninstalls it and has it made again. Never do this for the CNI, the CSI plugin or the cloud controller manager, which the cluster needs to keep running.
+
 ### Add-ons behind a proxy
 
 - **A dial timeout** keeps Certificates `Pending`, Velero's `BackupStorageLocation` `Unavailable` or Argo CD at `ComparisonError`.
   - Check **Proxy** under the cluster's Options. With the default, the management side needs a proxy ([clusters.md](clusters.md#behind-a-proxy)).
-  - A `ProxyNotPassedOn` Warning event on the cluster means the management side's proxy holds a user name or password in its address, so the add-ons and nodes go direct. Set an own proxy address on the cluster, without credentials.
+  - A `ProxyNotPassedOn` Warning event on the cluster means the management side's proxy holds a user name or password in its address, so the add-ons and nodes go direct. Set an own proxy address on the cluster, one that lets the nodes' addresses through without credentials.
   - `kubectl -n <namespace> get pod <pod> -o yaml` shows `HTTPS_PROXY` and `NO_PROXY` when the setting reached the pod.
 - **A host inside the network times out or answers 503 from the proxy.** The proxy was asked for something it cannot reach. Add the host to the cluster's proxy **Exceptions** (`egressProxy.noProxy`).
 - **`x509` errors from an add-on that goes through the proxy.** The proxy re-signs TLS with an authority the add-ons' pods do not trust. Use a proxy that tunnels, or add the hosts to the exceptions.
@@ -940,7 +993,11 @@ The condition's reason says where renewal stands:
 | `Renewing` | The machines holding them are being replaced, which renews them. kubeadm's control plane does so itself. For RKE2 and k3s the controller rolls the workers' pool, and rolls k3s's control plane through its `rolloutAfter`. An RKE2 control plane of three or more machines is replaced one machine at a time, through its health check. An event `RenewingCertificates` names the machines. `CertificatesRenewed` says when nothing runs out within 60 days any more. |
 | `Paused` | The cluster is paused (`spec.paused`). Nothing replaces the machines. Resume it and the controller renews them. A cluster paused for a week or more also shows **Paused since** on its Health page. |
 | `RestartNeeded` | An RKE2 control plane of fewer than three machines cannot be replaced one at a time without stopping the cluster. Restart `rke2-server` on the node the message names (`systemctl restart rke2-server`). RKE2 renews certificates on a restart once they are within 120 days of running out. |
-| `NotRenewed` | They run out within 30 days and nothing renewed them. The message says how to fix each. Replace a machine whose replacement stalled, once the rest of the cluster is healthy. Look at the control-plane provider's log for a kubeconfig or talosconfig it did not renew. Rotate the cluster's CAs as the distribution documents. |
+| `NotRenewed` | They run out within 30 days and nothing renewed them. The message says how to fix each. Replace a machine whose replacement stalled, once the rest of the cluster is healthy. Look at the control-plane provider's log for a kubeconfig or talosconfig it did not renew. Rotate the cluster's CAs as the distribution documents. A control plane of fewer than three machines is restarted (`rke2-server`, `k3s`) or renewed in place (`kubeadm certs renew all`), never deleted, since its machine holds etcd's only copy. |
+
+#### The default certificate is not issued
+
+- **Health shows "Certificate not issued"** when cert-manager has not made the default certificate for 10 minutes. The message is cert-manager's reason. `kubectl describe certificate kubehenge-ingress -n kube-system` in the workload cluster gives the full story, with the failing order and challenge. Usual causes are a DNS token for another zone or without edit rights, a domain outside the zone, an ACME server the cluster cannot reach, and a rate limit.
 
 #### The certificates add-on's issuer
 
@@ -974,10 +1031,12 @@ A warning event of the condition's name records each start and change. `VMsRunni
   - The Machines row shows the same text. Free the address or replace the machine with another range. The condition goes once the VM has its address or its node joins.
   - The controller reads the VM's addresses through its guest agent once, and again every 5 minutes while the condition stays. It needs `node_boot_logs`.
 - **`VMsNotRunning`** (**VM disk error**, **VM crashed**, **VM stopped** or **VM paused**) means a VM has not run for 3 minutes. The message names each machine, its VM and node, with the worst reason.
+  - For a stopped VM, the message also says when the bridge of its first network card is no longer on its node. Add the bridge again or give the VM another one.
   - Suspend-mode backups, migrations, reboots and locks for a backup, migration, snapshot or clone do not count.
   - `IOError` means QEMU paused the VM after a failed disk write, usually on a full storage. Free space, or fix the disk, then resume the VM (`qm resume <vmid>`).
   - `Panicked` means the guest's kernel crashed. Reset the VM (`qm reset <vmid>`), or delete its Machine.
   - `Stopped` means the VM was stopped. Start it (`qm start <vmid>`), or delete its Machine.
+    - The message says when the machine is replaced unless the VM runs again: `hostOutageGraceMinutes` after the stop, 30 minutes by default ([machines whose replacement waits](#machines-whose-replacement-waits-for-a-host)).
   - `Paused` means someone paused or suspended the VM. Resume it.
 
 #### Storage nearly full
@@ -987,6 +1046,14 @@ A warning event of the condition's name records each start and change. `VMsRunni
   - A thin storage can run out while every disk still has room. QEMU then pauses each VM whose write finds none.
 
 #### A VM renamed or moved
+
+- **`VMLeftPool`** means a VM of the cluster is in another pool, or in none. The message names the VM and the pool it left.
+  - Move the VM back into the pool under Datacenter, Permissions, Pools. Until then its machine is held like one on a lost host, for `hostOutageGraceMinutes`.
+  - Only a VM the controller's token lists is named.
+- **`TemplateDuplicate`** means two VM templates carry the same Kubehenge tags, so Cluster API's provider finds two and new machines of the line fail. The message names both VMs. Remove the tags from the copy, in any pool.
+- **`VMDrift`** means a VM has other cores, memory or a bigger boot disk than its machine's settings, because someone changed it in Proxmox VE. The message names the VM and what differs.
+  - It is a notice. Nothing is held or undone, and the change works until the machine is replaced. A rolling update, a replacement or a node image refresh then builds the VM from the cluster's settings and the change is lost.
+  - Change the cores, memory or disk in the cluster's settings to keep it.
 
 - **`VMRenamedBack`** means someone renamed a cluster's VM. Kubehenge set the name back, because the cloud controller manager deletes the node of a VM whose name does not start with the node's name.
   - The event repeating means a naming or inventory script renames the VMs. Leave the Kubehenge pools out of that script.
@@ -1023,7 +1090,9 @@ Shared storage avoids the problem.
 A node that reboots or sits in HA maintenance is down longer than the five minutes after which the health check replaces a node. Kubehenge holds the replacement back.
 
 - **Replacement waits** in **Health** and **Replacement held** in **Machines** mean a machine's VM sits on a node that is offline or in HA maintenance. They also show for a node without the cluster's storage.
-- The Cluster has the condition `RemediationHeld`, with the reason `NodeOffline`, `NodeMaintenance`, `StorageUnavailable` or `NodeRecovering`.
+- The Cluster has the condition `RemediationHeld`, with the reason `NodeOffline`, `NodeMaintenance`, `StorageUnavailable`, `VMMoved`, `VMLocked`, `VMStopped` or `NodeRecovering`.
+  - `VMLocked` is a VM under a backup, restore, migration, snapshot or clone, which can take longer than the 5 minutes. `VMStopped` is a VM stopped by hand. `VMMoved` is a VM that left its cluster's pool.
+  - A machine Cluster API is already deleting is never held.
 - The Machine carries `cluster.x-k8s.io/skip-remediation`, which keeps the health check off it.
   - `kubehenge.dev/remediation-hold` says why. `kubehenge.dev/remediation-hold-since` is when it began.
 - `kubehenge cluster get <name>` prints `held` and `heldUntil` for each machine.
@@ -1037,6 +1106,7 @@ The hold ends in three cases:
   - The same outage never holds the machine twice.
   - A server that needs longer than 30 minutes to start needs a higher value. 0 waits for the node for ever ([clusters.md](clusters.md#variables)).
 - The host was removed from the Proxmox VE cluster, since it will not come back.
+- For a VM that is locked, stopped or out of its pool, the lock ends, the VM runs or returns to its pool.
 
 A skip annotation without Kubehenge's two is yours. Kubehenge leaves it alone.
 
@@ -1058,7 +1128,7 @@ A machine being deleted keeps its VM until Cluster API's Proxmox VE provider des
 
 #### Forgetting a machine stuck in deletion
 
-A machine that has been deleting for 20 minutes gets the condition `MachineDeletionStalled`, with the reason in its message. The reason is an offline node, a node in maintenance, an unlisted VM, or a VM capmox leaves though its node answers.
+A machine that has been deleting for 20 minutes gets the condition `MachineDeletionStalled`, with the reason in its message. The reason is an offline node, a node in maintenance, an unlisted VM, a lock on the VM such as a backup holds, or a VM capmox leaves though its node answers.
 
 To release such a machine without waiting for its node, forget it. Its VM stays in Proxmox VE, so remove it there if it is still listed.
 
@@ -1073,6 +1143,8 @@ All three set the same annotation. The controller refuses a request in the first
 **Storage unavailable** in **Health** and the condition `StorageUnavailable` mean the cluster's `storage` is not available on a node that runs one of its VMs. The message names the nodes. Check `pvesm status` on them and bring the storage back.
 
 The machines on it are held meanwhile, since a replacement would clone onto the same missing storage.
+
+The reason `Missing` means Proxmox VE does not list the storage at all, for example after it was deleted or renamed. Add it again under the same ID. Machines are not held for it.
 
 #### No node for a new VM
 
@@ -1102,11 +1174,14 @@ kubectl -n <namespace> get cluster <name> -o jsonpath='{.metadata.annotations.ku
 | ProxmoxMachine … "protection flag set" | The VM has Proxmox VE's protection flag, which stops anyone destroying it. Kubehenge never clears an administrator's lock. Run `qm set <vmid> --protection 0` on the node. The deletion carries on within seconds. |
 | ProxmoxMachine … "named …, not …" | A VM of another name holds the machine's VM ID and nothing proves it is not the machine's own. Rename it to the name given, or remove the ProxmoxMachine's finalizer if the machine's VM is gone. |
 | Cluster … removing the Proxmox VE objects, with an offline node | An offline node carries a storage the cluster used. The reason names the node and the storage. Its volumes are deleted once the node is online. Nodes and storages the cluster never used do not block. |
+| Cluster … removing the Proxmox VE objects, "removed from the Proxmox VE cluster" | The volume owner VM was on a node taken out with `pvecm delnode`. Run the `mv` command the reason gives on a live node, which moves the VM's configuration there. That needs its disks on shared storage. Otherwise abandon the deletion. |
 | Cluster … removing the Proxmox VE objects, other reasons | Proxmox VE refuses to delete the pool, user or volume owner VM. The reason is Proxmox VE's. |
 
 The `DeletionStalled` message ends with what abandoning leaves behind. For an offline node that is the volume owner VM with its volumes, the pool and the user.
 
 Someone who deleted the volume owner VM by hand raises the warning event `VolumeOwnerMissing` with its old VMID. The volumes named `vm-<VMID>-…` stay on the storage without an owner. Restore a VM with that VMID from a backup to own them again.
+
+A volume owner VM that was renamed or moved out of the cluster's pool is not lost. The controller puts it back and raises the normal event `VolumeOwnerRestored`. It does that only for a VM that still carries the tags `kubehenge` and `volumes`, or still has the owner's name.
 
 The Cluster gets the condition `DeletionStalled` and a warning event of the same name once the deletion has waited 20 minutes (the module's `watch.stall_minutes`). The fleet and the cluster's **Health** view list it.
 
@@ -1137,16 +1212,16 @@ kubectl -n <namespace> get events --field-selector reason=LeftBehind
 | The last upgrade failed | The reason is on the Administration page, and in `journalctl -u kubehenge-update` inside the appliance. The release installed before runs again in every case but one, below. |
 | `"release … did not start: …; rolled back to …"` | The new release was installed, but its interface did not answer within 2 minutes, or stopped and was restarted soon after. The updater, or `install.sh --upgrade`, put the old release back. `journalctl -u kubehenge` shows why the new one did not start. Report it with that log ([below](#reporting-a-problem)). |
 | `"…. Rolling back to … failed too"`, or the interface does not come back after an upgrade | Neither release serves. See `journalctl -u kubehenge`, and upgrade or reinstall the release from the shell with `install.sh --upgrade` ([upgrading.md](upgrading.md#from-the-proxmox-ve-shell)). |
-| "Appliance disk N % full" or "the upgrade needs M MiB" | The container's disk is too small. Grow it on the Proxmox VE node with `pct resize <id> rootfs +4G`, while it runs. |
+| "Appliance disk N % full", "the upgrade needs M MiB" or "OpenTofu needs M MiB" | The container's disk is too small. Grow it on the Proxmox VE node with `pct resize <id> rootfs +4G`, while it runs. |
 | "Distribution: not installed on the management cluster" or "Cluster class … has no setting …" when creating a cluster | The upgraded appliance offers a distribution or setting whose ClusterClass the management cluster does not have yet. Apply the management cluster again (**Upgrade…** at the top of the Administration page) to install the new release's ClusterClasses ([upgrading.md](upgrading.md#in-the-appliance)). |
 
 ### Management cluster etcd backups
 
-**Administration, Backups** shows the last snapshot's error, as does `kubehenge appliance etcd-backups` in the appliance's shell. The appliance tries again 15 minutes later. `journalctl -u kubehenge` inside the appliance logs each one.
+**Administration, Backups** shows the last snapshot's error, as does `kubehenge appliance etcd-backups` in the appliance's shell. After a failure the appliance tries again 15 minutes later. `journalctl -u kubehenge` inside the appliance logs each one.
 
 - **"reaching etcd: … etcd snapshot: …"** or **"reaching the Talos API of …"** means no control-plane node's Talos API (port 50000), or etcd behind it, answered. Check that the VMs run and that port 50000 is open from the appliance.
 - **"the snapshots' talosconfig: …"** or a refusal by the Talos API means the talosconfig kept for snapshots expired or no longer matches the management cluster's CA. Apply the management cluster again, which makes a new one, or **Change…** the backups.
-- **"target …: …"** or **"deleting older snapshots: …"** means the target refused the access key, or the key may not delete there. In the second case the snapshot was taken and only the removal of the oldest failed.
+- **"target …: …"** or **"deleting older snapshots: …"** means the target refused the access key, or the key may not delete there. In the second case the snapshot counts as taken, the next follows at the usual interval and only the removal of the oldest failed.
 - **"the passphrase does not open the target's key for the management cluster's snapshots"** means the target holds a key stored under another state's passphrase. See [details](install-settings.md#management-cluster-etcd-backups).
 
 #### A restore of the management cluster fails
@@ -1168,7 +1243,7 @@ The management cluster's **Health** and your notification targets name each toke
 
 The problem is one of these:
 
-- **Refused.** The token expired, was disabled, or lost its user. Make a new token, or apply the management cluster again.
+- **Refused.** The token expired, was disabled, or lost its user. Make a new token, or apply the management cluster again. The management cluster's own tokens have no expiry date: revoke a leaked one by deleting it in Proxmox VE (Datacenter, Permissions, API Tokens), then apply the management cluster again. A cluster's token that was made again by hand is made again by Kubehenge itself, once an hour at most, and the message says when. A cluster's user that is disabled stays so: enable it in Proxmox VE, or delete it for Kubehenge to make it again.
 - **Certificate.** The API's certificate is from another CA ([below](#the-proxmox-ve-certificate-or-ca-changed)).
 - **Unreachable.** The API did not answer, or the Secret with the token cannot be read.
 - **Privileges.** For example `Controller token lacks Realm.AllocateUser on /access/realm/pve.` Give the token's user that privilege on that path, or apply the management cluster again.
@@ -1193,28 +1268,59 @@ Clusters changed since the snapshot go back to then, and the controller [lists w
 After a restore of the management cluster, and then daily, the controller compares every cluster with the VMs in its pool.
 
 - **VMs missing** on a cluster's Health means none of its VMs exists, as for a cluster deleted since the snapshot. Delete the cluster, or create it again with `kubehenge cluster create --from <spec>` after restoring its VMs.
-- **Unowned VMs** on the management cluster's Health means VMs in Kubehenge's pools that no cluster owns, as for a cluster created since the snapshot. Delete them in Proxmox VE when you are sure.
+- **Unowned VMs** on the management cluster's Health means VMs in Kubehenge's pools that no cluster owns, as for a cluster created since the snapshot. Delete them in Proxmox VE when you are sure. Their addresses are held meanwhile ([below](#an-address-is-held-for-a-vm-no-machine-owns)).
 - The token that lists the VMs must see them. A list with no VM at all is taken as a token that sees nothing, and marks no cluster.
 
 `kubehenge cluster create --from` restores the spec's Secrets with the appliance's recovery key, which an export carries. It names any Secret it cannot open. `--without-secrets` goes on without them.
 
 ### The Proxmox VE certificate or CA changed
 
-The appliance, the management cluster and every cluster check the Proxmox VE API's certificate against the CA chosen when the appliance was installed ([install.md](install.md#the-proxmox-ve-api)). A new certificate from the same CA, such as one Proxmox VE renewed, needs nothing. One from another CA, such as your organisation's replacing Proxmox VE's own, fails those checks. Sign-in fails. The appliance's log (`journalctl -u kubehenge`) and the clusters' cloud controller managers report a certificate error.
+The appliance, the management cluster and every cluster check the Proxmox VE API's certificate against the CA chosen when the appliance was installed ([install.md](install.md#the-proxmox-ve-api)). A new certificate from the same CA, such as one Proxmox VE renewed, needs nothing. If Health notes that the certificate is pinned, the saved CA is the API's own certificate, so any renewal needs the step below. One from another CA, such as your organisation's replacing Proxmox VE's own, fails those checks. Sign-in fails. The appliance's log (`journalctl -u kubehenge`) and the clusters' cloud controller managers report a certificate error.
 
 - Give the appliance the new CA with `install.sh --upgrade --proxmox-ca <file>` ([upgrading.md](upgrading.md#from-the-proxmox-ve-shell)). It stops, changing nothing, unless the API's certificate is one that CA signed for the URL the appliance uses.
 - Then apply the management cluster again, so that it and the clusters check against the new CA too.
 - The new certificate has to be valid for the same name or address the appliance reaches the API at.
 
+### A cluster's admin kubeconfig leaked
+
+A cluster's admin kubeconfig and talosconfig hold client certificates that Kubernetes cannot revoke. A copy works until the certificate expires, or until the CA that signed it is replaced. Replacing the CA is the only cure, and no Kubehenge screen or command does it. Run the steps for the cluster's distribution on its control-plane nodes. Every kubeconfig and talosconfig then needs reissuing, and pods may need a restart to trust the new CA.
+
+- **Talos:** `talosctl -n <control plane> rotate-ca --dry-run=false --talos=true --kubernetes=false`, then the same with `--talos=false --kubernetes=true`, then `talosctl kubeconfig` ([Talos CA rotation](https://docs.siderolabs.com/talos/v1.14/security/ca-rotation)). Run each with `--dry-run=true` first and keep the output, which holds the new talosconfig.
+- **kubeadm:** rotate the CA by hand and, as the last step, drop the old CA from every bundle. While it stays in one, the leaked copy works ([Manual rotation of CA certificates](https://kubernetes.io/docs/tasks/tls/manual-rotation-of-ca-certificates/)).
+- **RKE2:** make a CA with a new root with the page's `generate-custom-ca-certs.sh` and load it with `rke2 certificate rotate-ca --force --path=<directory>`. Give every node the new token, then restart `rke2-server` on the servers and `rke2-agent` on the agents ([RKE2 certificates](https://docs.rke2.io/security/certificates)). A CA cross-signed by the old one keeps the leaked copy valid.
+- **k3s:** the same, with `k3s certificate rotate-ca --force --path=<directory>` and the `k3s` service ([K3s certificate rotation](https://docs.k3s.io/cli/certificate)).
+
+To avoid handing out the admin identity, sign in to a cluster with an [identity provider](clusters.md#identity-providers). Each person then has their own identity, which a role change ends without touching the CA.
+
+### The spec recovery key leaked, or a recipient left
+
+A leaked recovery key opens every stored spec's Secrets, and a removed recipient still opens specs sealed before it was removed. Run `kubehenge appliance spec-key rotate`. It makes a new key and re-seals every stored spec to it and the remaining recipients. Removing a recipient in the backup settings does the same re-seal. Export again afterwards: older exports carry the old key, and copies of the specs taken earlier stay open to it.
+
+### A module token leaked
+
+The module's Proxmox VE API tokens have no expiry. To revoke a leaked one, delete it in Proxmox VE, then apply the management cluster again. The apply notices the missing token and makes a new one.
+
+### The management cluster's talosconfig or kubeconfig leaked
+
+The copy opens the management cluster until its certificate expires, up to a year after the last apply. The state's passphrase and the Proxmox VE privileges guard only the download, not a copy. Kubehenge does not rotate the management cluster's CAs itself. The module creates them once, so applying again renews the certificates but keeps the CA.
+
+Rotate the CAs yourself with `talosctl`, as for a workload cluster running Talos ([Talos CA rotation](https://docs.siderolabs.com/talos/v1.14/security/ca-rotation)). Take the talosconfig from **Administration**, **Admin credentials**. Kubehenge has not been tested against a rotated CA, so check that the interface still reaches the management cluster afterwards. Rebuilding the management cluster is the other full cure.
+
 ### The interface is unreachable
 
 - Check the container runs (`pct status <ctid>`) and the service is active (`pct exec <ctid> -- systemctl status kubehenge`).
 - The interface's certificate and its sign-in redirects name the address (or `--name`) it was given. After a DHCP change, give it back that address or make a certificate for the new one ([upgrading.md](upgrading.md#the-interfaces-certificate)).
-- **"The appliance stopped during the upgrade"** means a reboot or a migration cut the upgrade off. The old release is back.
+- **"The appliance stopped during the upgrade"** means a reboot, a migration or a kill of the updater cut the upgrade off. The old release is back.
   - Ask for the upgrade again, or run `install.sh --upgrade` again.
+- **An `install.sh --upgrade` was cut off**, such as by a dropped SSH session. Only running `install.sh --upgrade` again undoes it, and the appliance refuses its own upgrades until then.
 - **The browser says the certificate expired.** Renew it with `install.sh --certificate` ([upgrading.md](upgrading.md#the-interfaces-certificate)). The interface warns administrators 30 days ahead.
-- The interface keeps working while the management cluster is unwell. Pages that need it say the management cluster did not answer.
-  - Use **Admin credentials**, or apply the management cluster again from the Administration page.
+- The interface keeps working while the management cluster is unwell. Pages that need it say why it did not answer, in the interface and in the CLI.
+  - **Refused the connection:** its API server is down. Check that its VMs run.
+  - **Certificate not trusted:** check its CA and the appliance's clock.
+  - **Refused the credential:** it expired or was replaced. Use **Admin credentials** or apply it again.
+  - **Denied the account:** its RBAC lacks a right. Reinstall the controller chart.
+  - **Timed out:** check that its VMs run and the appliance reaches them.
+  - Otherwise use **Admin credentials**, or apply the management cluster again from the Administration page.
 
 ## Reporting a problem
 

@@ -74,6 +74,8 @@ export interface CreatedApiToken {
 export interface StoredCredential {
   purpose: string;
   set: boolean;
+  /** The stored version, which a replacement names so that it never undoes another's. */
+  resourceVersion?: string;
   /** The Proxmox VE user who last stored it, and when. */
   setBy?: string;
   setAt?: string;
@@ -179,6 +181,8 @@ export interface AddonChanges {
 export interface Condition {
   type: string;
   status: string;
+  /** A change under way explains it, so it is no fault. */
+  expected?: boolean;
   reason?: string;
   message?: string;
   since: string;
@@ -254,6 +258,7 @@ export interface PodSecurityCheck {
 
 export interface Machine {
   name: string;
+  silenced?: Silence;
   /** What keeps an action on the machine from starting now, by action. */
   blocked?: Blocked;
   node?: string;
@@ -301,8 +306,17 @@ export interface HealthSection<T> {
 
 export type Severity = "error" | "warning" | "progress";
 
+/** A silence on a cluster or node: its end time, or for the change run under way. */
+export interface Silence {
+  until?: string;
+  change?: boolean;
+  auto?: boolean;
+}
+
 export interface Attention {
   severity: Severity;
+  /** Set when the item is about a silenced cluster or node, so it counts for nothing. */
+  silenced?: Silence;
   /** The part of the page with the details. */
   section: string;
   what: string;
@@ -334,13 +348,22 @@ export interface HealthVM {
   load?: (number | null)[];
 }
 
+/** A node's memory in use and where the figure comes from. */
+export interface MemoryUse {
+  used: number;
+  max: number;
+  source: string;
+}
+
 export interface HealthNode {
   name: string;
+  silenced?: Silence;
   machine?: string;
   role: "control-plane" | "worker";
   pool?: string;
   /** Whether the node was read inside the cluster. The fields up to pods need it. */
   joined: boolean;
+  memoryUse?: MemoryUse;
   ready: boolean;
   /** Not ready for longer than starting or rebooting takes: a fault, not work under way. */
   down?: boolean;
@@ -350,6 +373,8 @@ export interface HealthNode {
   message?: string;
   pressure?: string[];
   unschedulable?: boolean;
+  /** Its machine is being deleted, so its cordon and going down are expected. */
+  leaving?: boolean;
   taints?: string[];
   kubelet?: string;
   /** Millicores the pods on it ask for, of what it offers. */
@@ -402,6 +427,8 @@ export interface PoolState {
   rollingOut: boolean;
   message?: string;
   autoscaling?: Autoscaling;
+  /** Set when the autoscaler of an autoscaled pool does not run, with why. */
+  autoscalerDown?: string;
 }
 
 export interface HealthCheck {
@@ -415,15 +442,19 @@ export interface HealthCheck {
 }
 
 export interface HealthEvent {
-  source: "workload" | "management";
+  source: "workload" | "management" | "mixed";
   type: string;
   reason: string;
   message: string;
   object: string;
   count: number;
+  /** When the event was first seen, which is where it stands in a run's events. */
+  first?: string;
   last: string;
   /** What the reporter was doing, as Kubehenge's controller names its runs. */
   action?: string;
+  /** The events of a settling node that this line stands for, newest first. */
+  folded?: HealthEvent[];
 }
 
 /** One thing a user did, or tried, through the interface. */
@@ -454,8 +485,11 @@ export interface FleetHealth {
   workload?: string;
   /** The worst few items needing attention, the worst first. */
   attention: Attention[];
+  silenced?: Silence;
   /** How many more there are. */
   more?: number;
+  /** How many warnings and errors there are in all. */
+  problems?: number;
 }
 
 /** A piece of work that runs on its own once started, with how far it is or what went wrong. */
@@ -521,6 +555,25 @@ export interface RunStep {
   detail?: string;
   /** When the step was done, if it says. */
   at?: string;
+  /** In what order the step takes its machines. */
+  how?: string;
+  /** The machines the step concerns. */
+  machines?: RunMachine[];
+}
+
+/** A machine a step of a change concerns, new or left from before it. */
+export interface RunMachine {
+  name: string;
+  role: "control-plane" | "worker";
+  pool?: string;
+  /** The Proxmox VE node and VM ID of its VM, where the user may see the VM. */
+  proxmoxNode?: string;
+  vmid?: number;
+  console?: string;
+  state: string;
+  /** What keeps it from being ready, or from being gone. */
+  waiting?: string;
+  since: string;
 }
 
 /** An alert firing in a cluster's Alertmanager, neither silenced nor inhibited. */
@@ -532,6 +585,8 @@ export interface FiringAlert {
   namespace?: string;
   summary?: string;
   since: string;
+  /** Alertmanager holds it back under a silence, whoever made it. */
+  silenced?: boolean;
 }
 
 export interface ClusterHealth {
@@ -545,6 +600,7 @@ export interface ClusterHealth {
   volumes: HealthSection<PendingVolume>;
   addons: HealthSection<AddonRelease>;
   pools: HealthSection<PoolState>;
+  clusterConditions: Condition[];
   controlPlane: { kind?: string; conditions: Condition[]; error?: string };
   healthChecks: HealthSection<HealthCheck>;
   events: HealthSection<HealthEvent>;
@@ -601,6 +657,10 @@ export interface Cluster {
   generation: number;
   /** Cluster API has stopped reconciling it: nothing upgrades, renews certificates or replaces machines. */
   paused?: boolean;
+  /** Set while the whole cluster is silenced. */
+  silenced?: Silence;
+  /** A change run is under way, which a silence may last for. */
+  changing?: boolean;
   created: string;
   createdBy?: string;
   autoUpgraded?: string;
@@ -632,6 +692,8 @@ export interface Cluster {
   volumeNodes?: string[];
   /** The cluster's name in the shared Headlamp. */
   headlamp?: string;
+  /** The add-ons' web interfaces served at a host name. */
+  webInterfaces?: { name: string; url: string }[];
   /** How each peer the cluster lists for Cluster Mesh stands, while it is on. */
   mesh?: MeshPeer[];
   /** Which template builds the nodes run and when they next move. Absent for Talos. */
@@ -738,7 +800,18 @@ export interface NodeImage {
 export interface GitOpsKeys {
   deployKey?: string;
   deployKeyFingerprint?: string;
+  /** The repository URL the deploy key was made for. */
+  deployKeyUrl?: string;
   hostKeys?: string[];
+  keyState?: string;
+}
+
+/** A cluster's deploy key and whether the repository's host takes it: accepted, waiting or unknown. */
+export interface DeployKeyState {
+  deployKey: string;
+  deployKeyFingerprint: string;
+  state: "accepted" | "waiting" | "unknown";
+  problem?: string;
 }
 
 /** A cluster another lists to link with in a Cluster Mesh. refused says why the two are not linked. */
@@ -1140,6 +1213,10 @@ export interface ManagementBackupSettings {
 
 /** The management cluster's etcd backups, and the targets they may go to. */
 export interface ManagementBackups {
+  /** specWarning is set by an import whose export is older than the last spec key replacement. */
+  specWarning?: string;
+  /** unreadableSpecs are the stored specs a key replacement left alone because no known key opens them. */
+  unreadableSpecs?: string[];
   settings?: ManagementBackupSettings;
   last?: EtcdSnapshot;
   next?: string;
@@ -1155,6 +1232,8 @@ export interface ManagementBackups {
   exportedAt?: string;
   /** Set once the appliance holds the recovery key that opens the specs' Secrets. */
   specKey?: boolean;
+  /** Set while a replaced recovery key waits for the last spec to be re-sealed. */
+  specKeyPending?: boolean;
   /** The backups on the management cluster's own volume, which need no settings. */
   volume?: {
     claim: string;
@@ -1391,6 +1470,9 @@ export interface InterfaceCertificateReplaced extends InterfaceCertificate {
 export interface StaleState {
   local: number;
   cluster: number;
+  /** The releases that wrote this state and the cluster's lease, set when both are known and differ. */
+  localRelease?: string;
+  clusterRelease?: string;
 }
 
 export interface SetupStatus {
@@ -1401,6 +1483,8 @@ export interface SetupStatus {
   /** The appliance's actions that cannot start now, each with why. */
   blocked?: Blocked;
   settings?: ManagementSettings;
+  /** Names the saved settings, which a save sends back so another's change is not undone unseen. */
+  settingsStamp?: string;
   /** Whether a Proxmox VE backup job includes the appliance. Absent when not known. */
   backup?: boolean;
   /** When the interface's certificate runs out. For administrators only. */
@@ -1434,6 +1518,10 @@ export interface SetupStatus {
   siteFault?: string;
   /** The Proxmox VE host's time servers, which the management cluster takes while the settings name none. */
   timeServers?: string[];
+  /** The clusters being upgraded, changed or restored now, which an apply or restore would disturb. */
+  busyClusters?: string[];
+  /** The Proxmox VE host's proxy address, without credentials, offered as the proxy's default. */
+  hostProxy?: string;
 }
 
 export interface SitePlace {
@@ -1458,6 +1546,8 @@ export interface ManagementHealth {
     blind?: string;
     /** The nodes online in the cluster that do not answer calls forwarded to them, each with Proxmox VE's reason. */
     unreachable?: { node: string; reason: string }[];
+    /** Set while the node the controller talks to is in a cluster without quorum. */
+    noQuorum?: boolean;
     /** The tokens that are refused, cannot verify the API's certificate or lack a privilege. */
     tokens?: {
       name: string;
@@ -1468,6 +1558,8 @@ export interface ManagementHealth {
   };
   /** How many of its control-plane nodes' etcd members are healthy. Unset where they cannot be read. */
   etcd?: { healthy: number; members: number };
+  /** Information, not a fault: the saved Proxmox VE CA is the API's own certificate, so a renewal breaks the connection. */
+  proxmoxNote?: string;
   /** Set while etcd's requests on the management cluster are often slower than a second: its storage is too slow. */
   slowStorage?: { share: number };
   /** VMs in Kubehenge's pools that no cluster owns. Nothing deletes them. */
@@ -1563,10 +1655,16 @@ export interface ManagementAutomatic {
   user: string;
   /** The runs cannot open what was kept, as after a restore, until switched on again. */
   keyLost?: boolean;
+  /** Proxmox VE no longer takes the kept token. Switching on again makes a new one. */
+  refused?: boolean;
   /** Why the last apply could not switch them on. */
   failed?: string;
+  /** Why a due run has not started. */
+  waiting?: string;
   /** The storage the runs may write VM templates on, beyond the management cluster's own VMs. */
   imageStorage?: string;
+  /** Why the token cannot be replaced now. */
+  tokenBlocked?: string;
 }
 
 export type UpgradePolicy = "off" | "patch" | "minor";
@@ -1658,6 +1756,8 @@ export interface DownTemplate {
 export interface Templates {
   templates: VMTemplate[];
   down?: DownTemplate[];
+  /** Templates whose configuration could not be read. */
+  unread?: DownTemplate[];
   /** The last template build. */
   job?: Job;
   /** The appliance's actions that cannot start now, each with why. */
@@ -1750,6 +1850,8 @@ export interface Upgrades {
   version: string;
   available: string[];
   error?: string;
+  /** Why the saved automatic upgrade settings could not be read, when they could not. */
+  settingsError?: string;
   /** When the releases were last looked for, whether that worked or not. */
   checked?: string;
   /** The parts of an upgrade in order. status.step is one of them. */

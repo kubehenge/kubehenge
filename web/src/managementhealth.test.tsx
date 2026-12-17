@@ -223,6 +223,29 @@ describe("the management cluster's health", () => {
     expect(screen.getByText("Give the token the Sys.Audit on / privilege.")).toBeInTheDocument();
   });
 
+  it("shows the pinned certificate note without calling the cluster degraded", async () => {
+    show({
+      answers: true,
+      verdict: "Healthy",
+      nodes: [ready("mgmt-1")],
+      controllers: [],
+      proxmoxNote: "Proxmox VE certificate pinned: renewal breaks the connection.",
+    });
+    await expect(screen.findByText("Healthy")).resolves.toBeInTheDocument();
+    expect(screen.getByText("Proxmox VE certificate pinned: renewal breaks the connection.")).toBeInTheDocument();
+  });
+
+  it("says when Proxmox VE has no quorum", async () => {
+    show({
+      answers: true,
+      verdict: "Degraded",
+      nodes: [ready("mgmt-1")],
+      controllers: [],
+      proxmox: { ok: true, noQuorum: true, checked: "2026-01-02T12:00:00Z" },
+    });
+    await expect(screen.findByText("No Proxmox VE quorum")).resolves.toBeInTheDocument();
+  });
+
   it("counts the etcd members and calls the cluster degraded when one is not healthy", async () => {
     show({
       answers: true,

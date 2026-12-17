@@ -29,3 +29,13 @@ func TestShutdownSignalsAndHangUp(t *testing.T) {
 		t.Errorf("SIGTERM dropped with SIGHUP ignored: %v", catches(true))
 	}
 }
+
+// A script reads 130 after Ctrl+C and 143 after SIGTERM, as a shell gives for a command a signal ended.
+func TestStoppedCodeIsTheShellsForInterruptAndTerminate(t *testing.T) {
+	t.Parallel()
+	for sig, want := range map[os.Signal]int{os.Interrupt: 130, syscall.SIGTERM: 143} {
+		if got := stoppedCode(sig); got != want {
+			t.Errorf("stoppedCode(%v) = %d, want %d", sig, got, want)
+		}
+	}
+}

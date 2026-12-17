@@ -1,6 +1,16 @@
-import { useEffectEvent, useId, useLayoutEffect, useRef, useState, type JSX, type KeyboardEvent } from "react";
+import {
+  useEffect,
+  useEffectEvent,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type JSX,
+  type KeyboardEvent,
+} from "react";
 
 import { giveFocusBack } from "./focus";
+import { shortcutsOn } from "./shortcut-setting";
 import { Dialog } from "./ui";
 
 /** Something the palette can do: go to a page, or start an action. */
@@ -84,6 +94,14 @@ export function Palette({ commands, onClose }: { commands: Command[]; onClose: (
   const found = matches(commands, query);
   const shown = found.slice(0, shownMatches);
   const chosen = shown[Math.min(active, shown.length - 1)];
+
+  // The list scrolls, so the highlighted option is kept in view as the arrow keys move it.
+  const chosenId = chosen === undefined ? undefined : `${listId}-${chosen.id}`;
+  useEffect(() => {
+    if (chosenId !== undefined) {
+      document.querySelector(`#${CSS.escape(chosenId)}`)?.scrollIntoView({ block: "nearest" });
+    }
+  }, [chosenId]);
 
   useLayoutEffect(() => {
     const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -176,7 +194,9 @@ export function Palette({ commands, onClose }: { commands: Command[]; onClose: (
           </div>
         ))}
       </div>
-      {shown.length === 0 && <p className="palette-none">No matches</p>}
+      <output className={shown.length === 0 ? "palette-none" : "visually-hidden"}>
+        {shown.length === 0 ? "No matches" : `${String(found.length)} ${found.length === 1 ? "match" : "matches"}`}
+      </output>
       {found.length > shown.length && (
         <p className="palette-none">{found.length - shown.length} more. Type to narrow the list</p>
       )}
@@ -218,7 +238,7 @@ const sequenceWait = 1500;
 
 /**
  * useShortcuts runs the page's keys: Ctrl K (or ⌘ K) opens the palette from anywhere, the others
- * only where nothing else takes them, outside fields and with no dialog open. Keys that leave the
+ * only where nothing else takes them, outside fields and with no dialog open, and not when switched off. Keys that leave the
  * page or change its layout are two-key sequences ("g c"), so a stray key does neither.
  */
 export function useShortcuts(openPalette: () => void, shortcuts: Shortcut[]): void {
@@ -232,7 +252,7 @@ export function useShortcuts(openPalette: () => void, shortcuts: Shortcut[]): vo
       }
       return;
     }
-    if (e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented || typing(e.target)) {
+    if (!shortcutsOn() || e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented || typing(e.target)) {
       return;
     }
     if (document.querySelector("dialog[open]") !== null) {

@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -21,9 +22,12 @@ import (
 type fakeUsersAPI struct {
 	mu        sync.Mutex
 	users     map[string]bool
+	comments  map[string]string
 	acl       []map[string]any
 	changes   []string
 	failToken bool
+	// failSignIn has a token's calls refused.
+	failSignIn bool
 }
 
 func (f *fakeUsersAPI) accounts(t *testing.T) *Accounts {
@@ -52,7 +56,7 @@ func (f *fakeUsersAPI) accounts(t *testing.T) *Accounts {
 			return
 		}
 		switch {
-		case r.Method == http.MethodDelete && strings.HasPrefix(path, "/access/users/"):
+		case (r.Method == http.MethodDelete || r.Method == http.MethodGet) && strings.HasPrefix(path, "/access/users/"):
 			user := strings.TrimPrefix(path, "/access/users/")
 			if !f.users[user] {
 				// Proxmox VE puts its message in the status line, which net/http cannot write.
@@ -65,10 +69,18 @@ func (f *fakeUsersAPI) accounts(t *testing.T) *Accounts {
 				_, _ = io.WriteString(conn, "HTTP/1.1 500 no such user ('"+user+"')\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
 				return
 			}
+			if r.Method == http.MethodGet {
+				reply(w, map[string]any{"comment": f.comments[user]})
+				return
+			}
 			delete(f.users, user)
 			reply(w, nil)
 		case r.Method == http.MethodPost && path == "/access/users":
 			f.users[r.PostForm.Get("userid")] = true
+			if f.comments == nil {
+				f.comments = map[string]string{}
+			}
+			f.comments[r.PostForm.Get("userid")] = r.PostForm.Get("comment")
 			reply(w, nil)
 		case r.Method == http.MethodPut && path == "/access/acl":
 			reply(w, nil)
@@ -96,8 +108,10 @@ func (f *fakeUsersAPI) accounts(t *testing.T) *Accounts {
 // itself, the roles with one of the upgrader's there from before, the ACL, role and group changes.
 func (f *fakeUsersAPI) listOrAccept(method, path string, token bool) (any, bool) {
 	switch {
-	case method == http.MethodDelete && token && strings.Contains(path, "/token/"):
+	case method == http.MethodDelete && strings.Contains(path, "/token/"):
 		return nil, true
+	case method == http.MethodGet && path == "/access/permissions" && token && !f.failSignIn:
+		return map[string]any{}, true
 	case method == http.MethodGet && path == "/access/roles":
 		return []map[string]any{{"roleid": "KubehengeUpgrader"}, {"roleid": "Administrator"}}, true
 	case method == http.MethodGet && path == "/access/acl":
@@ -131,6 +145,7 @@ func TestCreateUpgrader(t *testing.T) {
 		t.Fatalf("token = %q", got)
 	}
 	want := []string{
+		"GET /access/users/upgrader@pve",
 		"DELETE /access/users/upgrader@pve",
 		"POST /access/users comment=for+upgrades&groups=kubehenge-tokens&userid=upgrader%40pve",
 		"GET /access/roles",
@@ -160,6 +175,28 @@ func TestCreateUpgrader(t *testing.T) {
 	}
 	if err := a.DeleteUser(t.Context(), alice, "upgrader@pve"); err != nil {
 		t.Fatalf("deleting a user that is gone: %v", err)
+	}
+}
+
+// A user of that ID that Kubehenge did not make is refused and left, one it made is replaced.
+func TestCreateUpgraderRefusesAForeignUser(t *testing.T) {
+	t.Parallel()
+	f := &fakeUsersAPI{users: map[string]bool{"upgrader@pve": true}, comments: map[string]string{"upgrader@pve": "someone's"}}
+	a := f.accounts(t)
+	_, err := a.CreateUpgrader(t.Context(), alice, testUpgrader)
+	if err == nil || !strings.Contains(err.Error(), "upgrader@pve exists and is not Kubehenge's") {
+		t.Fatalf("err = %v", err)
+	}
+	if !f.users["upgrader@pve"] || slices.ContainsFunc(f.changes, func(c string) bool { return strings.HasPrefix(c, "DELETE") }) {
+		t.Fatalf("the user was touched: %v", f.changes)
+	}
+
+	f.comments["upgrader@pve"] = testUpgrader.Comment
+	if _, err := a.CreateUpgrader(t.Context(), alice, testUpgrader); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(f.changes, "DELETE /access/users/upgrader@pve") {
+		t.Fatalf("changes = %v", f.changes)
 	}
 }
 
@@ -219,6 +256,35 @@ func TestRevokeToken(t *testing.T) {
 	}
 }
 
+func newAccountsFor(t *testing.T, srv *httptest.Server) *Accounts {
+	t.Helper()
+	ca := filepath.Join(t.TempDir(), "ca.pem")
+	if err := os.WriteFile(ca, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: srv.Certificate().Raw}), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	a, err := NewAccounts(Config{URL: srv.URL, CAFile: ca})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return a
+}
+
+// A token that is gone is refused as unauthenticated, which counts as revoked. A refusal of
+// privileges does not.
+func TestRevokeTokenAlreadyGone(t *testing.T) {
+	t.Parallel()
+	for status, wantErr := range map[int]bool{http.StatusUnauthorized: false, http.StatusForbidden: true} {
+		srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			http.Error(w, "refused", status)
+		}))
+		t.Cleanup(srv.Close)
+		a := newAccountsFor(t, srv)
+		if err := a.RevokeToken(t.Context(), "upgrader@pve!apply=5ec2e7"); (err != nil) != wantErr {
+			t.Errorf("status %d: %v", status, err)
+		}
+	}
+}
+
 // A user creates its own token with the ticket its password gets. A node that refuses that ticket
 // at once runs a clock apart from the node that issued it.
 func TestCreateOwnToken(t *testing.T) {
@@ -230,14 +296,18 @@ func TestCreateOwnToken(t *testing.T) {
 			http.Error(w, "authentication failure", http.StatusUnauthorized)
 			return
 		}
-		_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"username": "web@pve", "ticket": "PVE:web@pve:1", "CSRFPreventionToken": "csrf"}})
+		if err := json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"username": "web@pve", "ticket": "PVE:web@pve:1", "CSRFPreventionToken": "csrf"}}); err != nil {
+			t.Error(err)
+		}
 	})
 	mux.HandleFunc("POST /api2/json/access/users/web@pve/token/cluster", func(w http.ResponseWriter, r *http.Request) {
 		if refuse.Load() || r.Header.Get("Cookie") != "PVEAuthCookie=PVE:web@pve:1" || r.Header.Get("Csrfpreventiontoken") != "csrf" || r.FormValue("privsep") != "0" {
 			http.Error(w, "authentication failure", http.StatusUnauthorized)
 			return
 		}
-		_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"value": "5ec2e7"}})
+		if err := json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"value": "5ec2e7"}}); err != nil {
+			t.Error(err)
+		}
 	})
 	srv := httptest.NewTLSServer(mux)
 	t.Cleanup(srv.Close)
@@ -258,6 +328,33 @@ func TestCreateOwnToken(t *testing.T) {
 	}
 	if _, err := a.CreateOwnToken(t.Context(), "web@pve", "wrong", "cluster", "c"); !errors.Is(err, ErrAuthentication) || errors.Is(err, ErrNodesDisagree) {
 		t.Errorf("a refused sign-in: %v", err)
+	}
+}
+
+// A replacement token is made beside the others and checked by signing in with it. One that does not
+// sign in is deleted again.
+func TestReplaceUpgraderToken(t *testing.T) {
+	t.Parallel()
+	f := &fakeUsersAPI{users: map[string]bool{"upgrader@pve": true}}
+	a := f.accounts(t)
+	spec := *testUpgrader
+	spec.Token = "apply-2"
+	got, err := a.ReplaceUpgraderToken(t.Context(), alice, &spec)
+	if err != nil || got != "upgrader@pve!apply-2=5ec2e7" {
+		t.Fatalf("token = %q, %v", got, err)
+	}
+	want := []string{"POST /access/users/upgrader@pve/token/apply-2 comment=for+upgrades&privsep=0", "GET /access/permissions"}
+	if !slices.Equal(f.changes, want) {
+		t.Fatalf("calls = %q", f.changes)
+	}
+
+	f = &fakeUsersAPI{users: map[string]bool{"upgrader@pve": true}, failSignIn: true}
+	a = f.accounts(t)
+	if _, err := a.ReplaceUpgraderToken(t.Context(), alice, &spec); err == nil {
+		t.Fatal("a token that does not sign in was returned")
+	}
+	if last := f.changes[len(f.changes)-1]; last != "DELETE /access/users/upgrader@pve/token/apply-2" {
+		t.Fatalf("calls = %q", f.changes)
 	}
 }
 

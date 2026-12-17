@@ -27,8 +27,9 @@ const (
 // since a whole apply waits out the health read on nodes whose etcd is lost. It then restores the
 // newest snapshot of the volume and the appliance's copy, says which in the log and why, and
 // applies the module whole. The volume is read through the management cluster's own store, so it
-// answers only where etcd survived. With every VM lost the appliance's copy is restored, and the
-// whole apply brings the volume back to the new nodes. ready is called as for Apply.
+// answers only where etcd survived. With every VM lost no node holds etcd's data, the wait for the
+// volume is skipped and the appliance's copy is restored, and the whole apply brings the volume back
+// to the new nodes. ready is called as for Apply.
 func (a *Appliance) RecoverManagement(passphrase string, ticket *pve.Ticket, ready func(ctx context.Context, kubeconfig []byte) error) error {
 	if a.Talos == nil {
 		return errors.New("this appliance does not reach Talos nodes")
@@ -72,7 +73,7 @@ func (a *Appliance) RecoverManagement(passphrase string, ticket *pve.Ticket, rea
 		if err := a.applyVMs(ctx, j, vms); err != nil {
 			return err
 		}
-		if err := a.restoreNewest(ctx, j, identity, passphrase, admin, nodes); err != nil {
+		if err := a.restoreNewest(ctx, j, vms, identity, passphrase, admin, nodes); err != nil {
 			return err
 		}
 		j.Add("Applying the management cluster whole")
@@ -89,8 +90,8 @@ func (a *Appliance) RecoverManagement(passphrase string, ticket *pve.Ticket, rea
 
 // restoreNewest restores the newest snapshot of the volume and the appliance's copy onto the nodes
 // the talosconfig admin reaches.
-func (a *Appliance) restoreNewest(ctx context.Context, j *Job, identity *age.X25519Identity, passphrase string, admin []byte, nodes []string) error {
-	read, err := a.newestBackup(ctx, j, identity, passphrase)
+func (a *Appliance) restoreNewest(ctx context.Context, j *Job, vms *recreation, identity *age.HybridIdentity, passphrase string, admin []byte, nodes []string) error {
+	read, err := a.newestBackup(ctx, j, identity, passphrase, admin, nodes)
 	if err != nil {
 		return err
 	}
@@ -103,7 +104,7 @@ func (a *Appliance) restoreNewest(ctx context.Context, j *Job, identity *age.X25
 	if err = a.Talos.Restore(ctx, admin, nodes, open, j.Add); err != nil {
 		return fmt.Errorf("restoring etcd: %w", err)
 	}
-	return nil
+	return a.adoptRestoredLease(ctx, j, vms)
 }
 
 const (
@@ -123,10 +124,20 @@ type readBackup struct {
 
 // newestBackup decrypts the newest snapshot of the backup volume and the appliance's copy into a
 // file, and says which it read and why. It waits for the volume's store first, so that a store not
-// started yet never hands the restore to an older copy.
-func (a *Appliance) newestBackup(ctx context.Context, j *Job, identity *age.X25519Identity, passphrase string) (readBackup, error) {
+// started yet never hands the restore to an older copy. Only where every node answers that it holds
+// no etcd data is the wait skipped, since the store then cannot start.
+func (a *Appliance) newestBackup(ctx context.Context, j *Job, identity *age.HybridIdentity, passphrase string, admin []byte, nodes []string) (readBackup, error) {
 	folder := provisioner.ManagementEtcdFolder("")
-	store, onVolume, volErr := a.waitForVolume(ctx, j, folder)
+	var (
+		store    provisioner.ObjectStore
+		onVolume *provisioner.EtcdSnapshot
+		volErr   error
+	)
+	if held, err := a.Talos.EtcdData(ctx, admin, nodes); err == nil && !held {
+		volErr = errors.New("no node holds etcd data, so the volume's store cannot start")
+	} else {
+		store, onVolume, volErr = a.waitForVolume(ctx, j, folder)
+	}
 	copied := a.applianceCopy()
 	var inCopy *provisioner.EtcdSnapshot
 	copyErr := a.checkCopyOwner(ctx, identity.Recipient().String())
@@ -201,7 +212,7 @@ func newestIn(ctx context.Context, store provisioner.ObjectStore, folder string)
 // decryptWithKeys decrypts snapshot newest in store into a file of the appliance's and checks its
 // checksum. It opens it with identity, or with a key the store keeps that the passphrase opens,
 // which an earlier appliance left.
-func (a *Appliance) decryptWithKeys(ctx context.Context, store provisioner.ObjectStore, folder string, newest *provisioner.EtcdSnapshot, identity *age.X25519Identity, passphrase string) (string, error) {
+func (a *Appliance) decryptWithKeys(ctx context.Context, store provisioner.ObjectStore, folder string, newest *provisioner.EtcdSnapshot, identity *age.HybridIdentity, passphrase string) (string, error) {
 	ids := []string{identity.String()}
 	if keys, err := newestFirst(ctx, store, "management/identities"); err == nil {
 		for _, k := range keys {

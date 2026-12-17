@@ -151,6 +151,7 @@ const quietHealth: ClusterHealth = {
   volumes: { items: [] },
   addons: { items: [] },
   pools: { items: [] },
+  clusterConditions: [],
   controlPlane: { conditions: [] },
   healthChecks: { items: [] },
   events: { items: [] },
@@ -255,7 +256,7 @@ describe("sign-in", () => {
   });
 
   it("shows Proxmox VE's refusal", async () => {
-    fakeServer({
+    const calls = fakeServer({
       "GET /api/session": () => ({ status: 401 }),
       "GET /api/realms": () => ({ body: [{ realm: "pve", type: "pve" }] }),
       "POST /api/session": () => ({
@@ -270,12 +271,16 @@ describe("sign-in", () => {
     const name = await screen.findByLabelText("User name");
     expect(name).toHaveFocus();
     await user.type(name, "alice@pve");
-    expect(screen.getByLabelText("Realm")).toBeDisabled();
+    expect(screen.getByLabelText("Realm")).toBeEnabled();
     await user.type(screen.getByLabelText("Password"), "wrong");
     await user.click(screen.getByRole("button", { name: "Sign in" }));
     await expect(screen.findByRole("alert")).resolves.toHaveTextContent(
       "Sign-in failed. Check the user name, password and realm, or set up the required second factor.",
     );
+    expect(calls.findLast((c) => c.key === "POST /api/session")?.body).toMatchObject({
+      username: "alice@pve",
+      realm: "pve",
+    });
   });
 
   it("signs in with an API token for a user whose second factor is a security key", async () => {
@@ -436,6 +441,86 @@ describe("sign-in", () => {
       kind: "recovery",
       code: "abcd-efgh",
     });
+  });
+});
+
+const typeName = async (user: UserEvent): Promise<HTMLElement> => {
+  window.history.replaceState(null, "", "/clusters/new");
+  render(<App />);
+  const name = await screen.findByLabelText("Name");
+  await user.type(name, "half-done");
+  return name;
+};
+const endSession = async (routes: Record<string, Route>): Promise<HTMLElement> => {
+  routes["GET /api/clusters"] = { status: 401, body: { error: "not signed in" } };
+  await expect(api.clusters()).rejects.toThrow("not signed in");
+  return screen.findByRole("dialog", { name: "Sign in" });
+};
+const signIn = async (user: UserEvent, dialog: HTMLElement): Promise<void> => {
+  await user.type(within(dialog).getByLabelText("User name"), "alice");
+  await user.type(within(dialog).getByLabelText("Password"), "secret");
+  await waitFor(() => expect(within(dialog).getByLabelText("Realm")).toHaveValue("pve"));
+  await user.click(within(dialog).getByRole("button", { name: "Sign in" }));
+};
+
+describe("a session that ends under an open page", () => {
+  const realms = { body: [{ realm: "pve", type: "pve", default: true }] };
+  // The session lookup answers as the current user, and "POST /api/session" signs in as that user.
+  const setup = (signingInAs: string): Record<string, Route> => ({
+    "GET /api/session": () => ({ body: { user: "alice@pve", csrf: "c1" } }),
+    "GET /api/realms": realms,
+    "POST /api/session": () => ({ body: { user: signingInAs, csrf: "c2" } }),
+    "GET /api/classes": () => ({ body: [rke2] }),
+    "GET /api/clusters": () => ({ body: [] }),
+  });
+
+  it("keeps what was typed when the same user signs in again", async () => {
+    const routes = setup("alice@pve");
+    fakeServer(routes);
+    const user = userEvent.setup({ delay: null });
+    await typeName(user);
+    const dialog = await endSession(routes);
+    expect(within(dialog).getByText("Session ended. Sign in again.")).toBeInTheDocument();
+    expect(screen.getByLabelText("Name", { selector: "input" })).toHaveValue("half-done");
+    expect(within(dialog).getByLabelText("User name")).toHaveFocus();
+
+    await signIn(user, dialog);
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Sign in" })).not.toBeInTheDocument());
+    expect(screen.getByLabelText("Name")).toHaveValue("half-done");
+  });
+
+  it("keeps one dialog when more requests fail while it is open", async () => {
+    const routes = setup("alice@pve");
+    fakeServer(routes);
+    const user = userEvent.setup({ delay: null });
+    await typeName(user);
+    await endSession(routes);
+    await expect(api.clusters()).rejects.toThrow("not signed in");
+    expect(screen.getAllByRole("dialog", { name: "Sign in" })).toHaveLength(1);
+  });
+
+  it("starts the page again when another user signs in", async () => {
+    const routes = setup("bob@pve");
+    fakeServer(routes);
+    const user = userEvent.setup({ delay: null });
+    await typeName(user);
+    const dialog = await endSession(routes);
+    await signIn(user, dialog);
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Sign in" })).not.toBeInTheDocument());
+    expect(screen.getByLabelText("Name")).toHaveValue("");
+    expect(screen.getByText("bob@pve", { selector: ".user" })).toBeInTheDocument();
+  });
+
+  it("shows the plain sign-in page after Sign out", async () => {
+    const routes = setup("alice@pve");
+    routes["DELETE /api/session"] = { status: 204 };
+    fakeServer(routes);
+    const user = userEvent.setup({ delay: null });
+    await typeName(user);
+    await user.click(screen.getByRole("button", { name: "Sign out" }));
+    await expect(screen.findByRole("heading", { name: "Kubehenge" })).resolves.toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Name")).not.toBeInTheDocument();
   });
 });
 
@@ -772,6 +857,38 @@ describe("clusters", () => {
     }
   });
 
+  it("links a cluster to its add-ons' web interfaces", async () => {
+    window.history.replaceState(null, "", "/clusters/default/web");
+    const webInterfaces = [
+      { name: "Grafana", url: "https://grafana.example.org" },
+      { name: "Argo CD", url: "https://argo.example.org" },
+    ];
+    fakeServer({
+      ...signedIn,
+      "GET /api/clusters/default/web": () => ({ body: { ...web, webInterfaces } }),
+    });
+    render(<App />);
+    await screen.findByRole("button", { name: "Scale" });
+    expect(screen.getByText("Web interfaces")).toBeInTheDocument();
+    for (const { name, url } of webInterfaces) {
+      const a = screen.getByRole("link", { name });
+      expect(screen.getByText(new URL(url).host)).toBeInTheDocument();
+      expect(a).toHaveAttribute("href", url);
+      expect(a).toHaveAttribute("target", "_blank");
+      expect(a).toHaveAttribute("rel", "noopener noreferrer");
+    }
+  });
+
+  it("shows no web interface links for a cluster without any", async () => {
+    window.history.replaceState(null, "", "/clusters/default/web");
+    fakeServer({ ...signedIn, "GET /api/clusters/default/web": () => ({ body: web }) });
+    render(<App />);
+    await screen.findByRole("button", { name: "Scale" });
+    expect(screen.queryByText("Web interfaces")).toBeNull();
+    expect(screen.queryByRole("link", { name: "Grafana" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Argo CD" })).toBeNull();
+  });
+
   it("shows machines in their own view, and says when the cluster is gone", async () => {
     window.history.replaceState(null, "", "/clusters/default/web/machines");
     const routes: Record<string, Route> = {
@@ -782,7 +899,12 @@ describe("clusters", () => {
           conditions: [{ type: "ControlPlaneAvailable", status: "False", since: new Date().toISOString() }],
         },
       },
-      "GET /api/clusters/default/web/health": { body: quietHealth },
+      "GET /api/clusters/default/web/health": {
+        body: {
+          ...quietHealth,
+          clusterConditions: [{ type: "ControlPlaneAvailable", status: "False", since: new Date().toISOString() }],
+        },
+      },
     };
     fakeServer(routes);
     vi.useFakeTimers({ shouldAdvanceTime: true });

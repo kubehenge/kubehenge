@@ -1,8 +1,10 @@
 package ui
 
 import (
+	"cmp"
 	"net/http"
 	"slices"
+	"strings"
 	"time"
 )
 
@@ -11,7 +13,7 @@ import (
 const runEventsKept = runsFailedShown
 
 // runEvents answers with the management cluster's events about the cluster's objects since the
-// time the query's since names, oldest first, repeats counted once. They are the log of the runs
+// time the query's since names, in the order each was first seen, repeats counted once. They are the log of the runs
 // that keep none of their own: etcd snapshots and restores, and changes.
 func (s *Server) runEvents(w http.ResponseWriter, r *http.Request, u user) {
 	c, _, ok := s.cluster(w, r, u)
@@ -39,9 +41,14 @@ func (s *Server) runEvents(w http.ResponseWriter, r *http.Request, u user) {
 	}
 	list := make([]eventView, 0, len(merged))
 	for _, e := range merged {
+		// A repeat keeps its line: events stand in the order they were first seen, whatever
+		// their count and last time do afterwards.
+		e.First = later(e.First, since)
 		list = append(list, *e)
 	}
-	slices.SortFunc(list, func(x, y eventView) int { return x.Last.Compare(y.Last) })
+	slices.SortFunc(list, func(x, y eventView) int {
+		return cmp.Or(x.First.Compare(y.First), strings.Compare(x.Object, y.Object), strings.Compare(x.Message, y.Message))
+	})
 	if len(list) > eventsShown {
 		list = list[len(list)-eventsShown:]
 	}

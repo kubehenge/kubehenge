@@ -28,16 +28,28 @@ var _ provisioner.ObjectStore = Dir{}
 // maxKey is the longest key in bytes, as S3 allows.
 const maxKey = 1024
 
+const (
+	metaSuffix = ".json"
+	// maxFileName is the longest file name in bytes that common file systems take.
+	maxFileName = 255
+)
+
+// tempPrefix starts the name of the hidden file an upload is written to.
+const tempPrefix = ".put-"
+
 // privateDir is the mode of the store's folders, which only its own process reads.
 const privateDir = 0o700
 
 // ValidKey tells whether key names an object: slash-separated names, none empty, and none starting
-// with a dot, which the store's own files do.
+// with a dot, which the store's own files do, and none so long that its .json file name passes the
+// 255 bytes a file name may have.
 func ValidKey(key string) bool {
 	if key == "" || len(key) > maxKey || strings.ContainsAny(key, "\\\x00") {
 		return false
 	}
-	return !slices.ContainsFunc(strings.Split(key, "/"), func(part string) bool { return part == "" || strings.HasPrefix(part, ".") })
+	return !slices.ContainsFunc(strings.Split(key, "/"), func(part string) bool {
+		return part == "" || strings.HasPrefix(part, ".") || len(part)+len(metaSuffix) > maxFileName
+	})
 }
 
 func checkKey(key string) error {
@@ -61,6 +73,7 @@ func (d Dir) Put(ctx context.Context, key string, r io.Reader, metadata map[stri
 		_, err = writeAtomic(ctx, d.metaPath(key), strings.NewReader(string(raw)))
 	}
 	if err != nil {
+		_ = os.Remove(d.objectPath(key))
 		return 0, fmt.Errorf("storing %s's metadata: %w", key, err)
 	}
 	return size, nil
@@ -72,7 +85,7 @@ func writeAtomic(ctx context.Context, name string, r io.Reader) (int64, error) {
 	if err := os.MkdirAll(filepath.Dir(name), privateDir); err != nil {
 		return 0, err //nolint:wrapcheck // the caller names the object
 	}
-	f, err := os.CreateTemp(filepath.Dir(name), ".put-*")
+	f, err := os.CreateTemp(filepath.Dir(name), tempPrefix+"*")
 	if err != nil {
 		return 0, err //nolint:wrapcheck // the caller names the object
 	}
@@ -125,11 +138,42 @@ func (d Dir) Get(_ context.Context, key string) (io.ReadCloser, error) {
 	return d.open(key)
 }
 
-// Remove deletes an object. One that is gone already is no error.
+// staleTemp is how old a hidden upload file must be to be left over from a process that died: far
+// beyond any upload's length.
+const staleTemp = time.Hour
+
+// SweepTemp removes the upload files that a process killed mid-upload left under dir, or under Root
+// when dir is empty, once they are older than staleTemp.
+func (d Dir) SweepTemp(dir string, now time.Time) error {
+	if dir == "" {
+		dir = d.Root
+	}
+	err := filepath.WalkDir(dir, func(name string, e fs.DirEntry, walkErr error) error {
+		if walkErr != nil || e.IsDir() || !strings.HasPrefix(e.Name(), tempPrefix) {
+			return walkErr
+		}
+		info, err := e.Info()
+		if err == nil && now.Sub(info.ModTime()) > staleTemp {
+			err = os.Remove(name) //nolint:gosec // G122: only unlinks a stale temp file of the store's own folder
+		}
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil
+		}
+		return err //nolint:wrapcheck // reported below
+	})
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("removing old upload files: %w", err)
+	}
+	return nil
+}
+
+// Remove deletes an object. One that is gone already is no error. Deleting is how snapshots are
+// pruned, so it also clears the old upload files beside the object.
 func (d Dir) Remove(_ context.Context, key string) error {
 	if err := checkKey(key); err != nil {
 		return err
 	}
+	_ = d.SweepTemp(filepath.Dir(d.objectPath(key)), time.Now())
 	for _, name := range []string{d.objectPath(key), d.metaPath(key)} {
 		if err := os.Remove(name); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return fmt.Errorf("deleting %s: %w", key, err)
@@ -193,7 +237,7 @@ func (d Dir) objectPath(key string) string {
 }
 
 func (d Dir) metaPath(key string) string {
-	return filepath.Join(d.Root, "metadata", filepath.FromSlash(key)+".json")
+	return filepath.Join(d.Root, "metadata", filepath.FromSlash(key)+metaSuffix)
 }
 
 func (d Dir) open(key string) (*os.File, error) {

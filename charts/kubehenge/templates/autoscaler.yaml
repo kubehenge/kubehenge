@@ -73,6 +73,12 @@ rules:
     resources: [configmaps]
     resourceNames: [{{ $name }}]
     verbs: [patch]
+  # The controller's cache of the policy's ConfigMap, which its reconciler answers the deletion of.
+  # A list and a watch are held to a name by their field selector.
+  - apiGroups: [""]
+    resources: [configmaps]
+    resourceNames: [{{ $name }}]
+    verbs: [get, list, watch]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding

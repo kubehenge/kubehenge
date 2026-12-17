@@ -34,8 +34,8 @@ fi
 # Not v3.1.6: it verifies only signatures of cosign's own predicate type, so it refuses the ones
 # Kubernetes' release signs its images with.
 # renovate: datasource=github-release-attachments depName=sigstore/cosign
-COSIGN=v3.1.4
-COSIGN_SHA256=424e2c97d0b45fd7a6b608a87f090f35633f4c23ece5f092d48bba11aaf4bbfa
+COSIGN=v3.1.5
+COSIGN_SHA256=912502def4baf810eaf36b210a4f51e1da214f9f6d664e2a9a2154cfc67ee0d6
 
 work=$(mktemp -d -p /var/tmp)
 trap 'rm -rf "${work}"' EXIT
@@ -43,20 +43,20 @@ trap 'rm -rf "${work}"' EXIT
 # The API's limit without a token is 60 requests an hour per address, which is why it comes second.
 curl --fail --silent --show-error --location --proto '=https' --retry 2 --retry-all-errors \
     --output "${work}/cosign" "https://github.com/sigstore/cosign/releases/download/${COSIGN}/cosign-linux-amd64" || {
-    api=https://api.github.com/repos/sigstore/cosign/releases
-    curl --fail --silent --show-error --location --proto '=https' --retry 8 --retry-all-errors \
-        --output "${work}/release.json" "${api}/tags/${COSIGN}"
-    # The pretty-printed answer lists each asset's "url" before its "name".
-    id=$(awk '
+        api=https://api.github.com/repos/sigstore/cosign/releases
+        curl --fail --silent --show-error --location --proto '=https' --retry 8 --retry-all-errors \
+            --output "${work}/release.json" "${api}/tags/${COSIGN}"
+        # The pretty-printed answer lists each asset's "url" before its "name".
+        id=$(awk '
         /releases\/assets\/[0-9]+"/ { id = $0; sub(/.*releases\/assets\//, "", id); sub(/".*/, "", id) }
         $1 == "\"name\":" && $2 == "\"cosign-linux-amd64\"," { print id; exit }' "${work}/release.json")
-    [ -n "${id}" ] || {
-        echo "kubehenge-images: cosign ${COSIGN} has no asset cosign-linux-amd64" >&2
-        exit 1
+        [ -n "${id}" ] || {
+            echo "kubehenge-images: cosign ${COSIGN} has no asset cosign-linux-amd64" >&2
+            exit 1
+        }
+        curl --fail --silent --show-error --location --proto '=https' --retry 8 --retry-all-errors \
+            --header 'Accept: application/octet-stream' --output "${work}/cosign" "${api}/assets/${id}"
     }
-    curl --fail --silent --show-error --location --proto '=https' --retry 8 --retry-all-errors \
-        --header 'Accept: application/octet-stream' --output "${work}/cosign" "${api}/assets/${id}"
-}
 echo "${COSIGN_SHA256}  ${work}/cosign" | sha256sum --check --strict --quiet
 chmod 0755 "${work}/cosign"
 
@@ -69,18 +69,37 @@ HOME="${work}" PATH="${work}:${PATH}" "$(dirname "$0")/sigstore-root.sh" "${trus
     exit 1
 }
 
+# A pull or a verify is tried up to five times, 5 s longer apart each time (50 s in all). Only a
+# failed connection or a busy registry is tried again: a signature that does not match never is.
+attempts=5
+network='dial tcp|i/o timeout|connection refused|connection reset|no such host|network is unreachable|TLS handshake timeout|Client\.Timeout|unexpected EOF|: EOF$|proxyconnect|(http|unexpected) status code:? (429|5[0-9][0-9])|TOOMANYREQUESTS'
+
 images=$(kubeadm config images list --kubernetes-version "${version}")
 for image in ${images}; do
-    crictl pull "${image}" > /dev/null
+    attempt=1
+    until crictl pull "${image}" > /dev/null; do
+        echo "kubehenge-images: pulling ${image} failed, attempt ${attempt} of ${attempts}" >&2
+        [ "${attempt}" -lt "${attempts}" ] || exit 1
+        sleep $((attempt * 5))
+        attempt=$((attempt + 1))
+    done
     pulled=$(crictl inspecti --output go-template --template '{{range .status.repoDigests}}{{println .}}{{end}}' "${image}" | grep -m 1 -F "${image%:*}@sha256:")
     # The release's signature is the image's .sig tag. cosign reads only the OCI referrers once it
     # finds one, and newer images carry a verification summary there, signed by another account.
-    HOME="${work}" "${work}/cosign" verify --new-bundle-format=false --trusted-root "${trusted_root}" --certificate-identity krel-trust@k8s-releng-prod.iam.gserviceaccount.com \
-        --certificate-oidc-issuer https://accounts.google.com "${pulled}" > /dev/null || {
+    attempt=1
+    until HOME="${work}" "${work}/cosign" verify --new-bundle-format=false --trusted-root "${trusted_root}" --certificate-identity krel-trust@k8s-releng-prod.iam.gserviceaccount.com \
+        --certificate-oidc-issuer https://accounts.google.com "${pulled}" > /dev/null 2> "${work}/verify.log"; do
+        cat "${work}/verify.log" >&2
+        if grep -q -E "${network}" "${work}/verify.log" && [ "${attempt}" -lt "${attempts}" ]; then
+            echo "kubehenge-images: verifying ${pulled} failed, attempt ${attempt} of ${attempts}" >&2
+            sleep $((attempt * 5))
+            attempt=$((attempt + 1))
+            continue
+        fi
         crictl rmi "${image}" > /dev/null
-        echo "kubehenge-images: ${pulled} has no signature of Kubernetes' release" >&2
+        echo "kubehenge-images: ${pulled} has no signature of Kubernetes' release (attempt ${attempt} of ${attempts})" >&2
         exit 1
-    }
+    done
 done
 
 pause=$(printf '%s\n' "${images}" | grep -m 1 /pause:)

@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/kubehenge/kubehenge/pkg/acme"
 	"github.com/kubehenge/kubehenge/pkg/appliance"
 )
 
@@ -150,6 +151,27 @@ func TestTheAddressTakesNamesAndAddressesOnly(t *testing.T) {
 	if said.Error == "" || said.Error[0] < 'A' || said.Error[0] > 'Z' {
 		t.Errorf("the refusal %q does not start with a capital", said.Error)
 	}
+}
+
+// With ACME set, a name without a dot is refused, and a name in other letters is told to use punycode.
+func TestTheAddressOfACMEHasADotAndIsASCII(t *testing.T) {
+	t.Parallel()
+	r := administeredWithACME(t)
+	acmeView(t, r.a.do("PUT", "/api/appliance/certificate/acme", stagingRequest), http.StatusAccepted)
+	refusal(t, r.a.do("PUT", "/api/appliance/certificate/address", `{"name":"kubehenge"}`), http.StatusUnprocessableEntity, acme.CodeNoPublicName)
+	rec := r.a.do("PUT", "/api/appliance/certificate/address", `{"name":"münchen.example"}`)
+	refusal(t, rec, http.StatusUnprocessableEntity, "bad-address")
+	if !strings.Contains(rec.Body.String(), "punycode") {
+		t.Errorf("no punycode hint: %s", rec.Body)
+	}
+}
+
+// ACME is refused for a name without a dot that was set before it.
+func TestACMERefusesAnAddressWithoutADot(t *testing.T) {
+	t.Parallel()
+	r := administeredWithACME(t)
+	moveTo(t, r.a, "kubehenge-2")
+	refusal(t, r.a.do("PUT", "/api/appliance/certificate/acme", stagingRequest), http.StatusConflict, acme.CodeNoPublicName)
 }
 
 // A certificate that cannot be kept leaves the address as it was.

@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import { fakeServer, held, reads, type Route } from "./fake-server";
 import { standing } from "./fleet";
 import { HealthView } from "./Health";
-import type { Cluster, ClusterHealth, FleetHealth, UnwellPod } from "./types";
+import type { Cluster, ClusterHealth, FleetHealth, HealthNode, UnwellPod } from "./types";
 import { localDates } from "./ui";
 
 const minutesAgo = (n: number): string => new Date(Date.now() - n * 60_000).toISOString();
@@ -85,6 +85,7 @@ const degraded: ClusterHealth = {
         cpu: { requested: 950, allocatable: 2000 },
         memory: { requested: 1_073_741_824, allocatable: 4_294_967_296 },
         pods: 14,
+        memoryUse: { used: 2_147_483_648, max: 4_294_967_296, source: "Proxmox VE" },
         vm: {
           id: 101,
           node: "pve1",
@@ -151,6 +152,7 @@ const degraded: ClusterHealth = {
       },
     ],
   },
+  clusterConditions: [],
   controlPlane: {
     kind: "KubeadmControlPlane",
     conditions: [{ type: "EtcdClusterHealthy", status: "True", since: minutesAgo(80) }],
@@ -177,6 +179,26 @@ const degraded: ClusterHealth = {
         object: "MachineSet web-md-0-x",
         count: 1,
         last: minutesAgo(40),
+      },
+      {
+        source: "mixed",
+        type: "Normal",
+        reason: "Start-up",
+        message: "23 start-up events, settled",
+        object: "Node web-md-0-b",
+        count: 23,
+        last: minutesAgo(9),
+        folded: [
+          {
+            source: "workload",
+            type: "Warning",
+            reason: "NetworkNotReady",
+            message: "cni plugin not ready",
+            object: "Node web-md-0-b",
+            count: 23,
+            last: minutesAgo(9),
+          },
+        ],
       },
     ],
   },
@@ -216,6 +238,16 @@ const machineOnly = (name: string, role: "control-plane" | "worker") => ({
   role,
   joined: false,
   ready: false,
+});
+
+const controlPlaneNode = (name: string, extra: object): HealthNode => ({
+  name,
+  machine: name,
+  role: "control-plane",
+  joined: true,
+  ready: true,
+  pods: 1,
+  ...extra,
 });
 
 describe("health page", () => {
@@ -259,6 +291,7 @@ describe("health page", () => {
     expect(pod.getByText("Read its log for why it keeps exiting.")).toBeInTheDocument();
     expect(screen.getByText("Memory pressure")).toBeInTheDocument();
     expect(screen.getByLabelText("web-cp-a's memory use")).toHaveAttribute("value", "2147483648");
+    expect(screen.getByTitle("From Proxmox VE")).toBeInTheDocument();
     expect(pod.getByRole("link", { name: "Headlamp" })).toHaveAttribute(
       "href",
       "https://pve.home.arpa:8444/c/default.web/pods/shop/api-7d9f",
@@ -266,7 +299,10 @@ describe("health page", () => {
 
     await user.click(pod.getByRole("button", { name: "Logs" }));
     const dialog = within(await screen.findByRole("dialog", { name: "Logs of api-7d9f" }));
-    await expect(dialog.findByLabelText("Log of api")).resolves.toHaveTextContent("panic: no database");
+    const api = await dialog.findByLabelText("Log of api");
+    expect(api).toHaveTextContent("panic: no database");
+    expect(api).toHaveAttribute("role", "region");
+    expect(api).toHaveAttribute("tabindex", "0");
     expect(dialog.getByText("Previous run")).toBeInTheDocument();
     await user.selectOptions(dialog.getByLabelText("Container"), "sidecar");
     await expect(dialog.findByLabelText("Log of sidecar")).resolves.toHaveTextContent("No lines yet");
@@ -520,6 +556,53 @@ describe("health page", () => {
     expect(screen.queryByRole("heading", { name: "Alerts" })).not.toBeInTheDocument();
   });
 
+  it("counts a change under way as no fault in the tiles and the conditions", async () => {
+    fakeServer({
+      [healthPath]: {
+        body: {
+          ...degraded,
+          verdict: "changing",
+          nodes: {
+            items: [
+              controlPlaneNode("web-cp-a", {}),
+              controlPlaneNode("web-cp-b", { unschedulable: true, leaving: true }),
+            ],
+          },
+          pods: { items: [] },
+          attention: [],
+          clusterConditions: [{ type: "RollingOut", status: "True", since: minutesAgo(1), expected: true }],
+          controlPlane: {
+            kind: "KubeadmControlPlane",
+            conditions: [
+              { type: "EtcdClusterHealthy", status: "False", since: minutesAgo(1), expected: true },
+              { type: "ScalingDown", status: "True", since: minutesAgo(1), expected: true },
+            ],
+          },
+        },
+      },
+    });
+    render(<HealthView cluster={cluster} headlamp={undefined} />);
+
+    const glance = within(await screen.findByRole("list", { name: "At a glance" }));
+    expect(
+      glance.getByRole("link", { name: /Control plane\s*1 of 1 ready, 1 leaving\s*etcd changing/u }),
+    ).toBeInTheDocument();
+    expect(glance.getByRole("link", { name: /Node pressure\s*None/u })).toBeInTheDocument();
+    expect(screen.queryByText("Needs attention:")).not.toBeInTheDocument();
+  });
+
+  it("names the cluster's metrics as the source of a node's memory bar", async () => {
+    const [first, ...rest] = degraded.nodes.items;
+    const node = { ...first, memoryUse: { used: 2_147_483_648, max: 8_589_934_592, source: "Kubernetes metrics" } };
+    fakeServer({ [healthPath]: { body: { ...degraded, nodes: { items: [node, ...rest] } } } });
+    render(<HealthView cluster={cluster} />);
+
+    const bar = await screen.findByLabelText("web-cp-a's memory use");
+    expect(bar).toHaveAttribute("value", "2147483648");
+    expect(bar).toHaveAttribute("max", "8589934592");
+    expect(screen.getByTitle("From Kubernetes metrics")).toBeInTheDocument();
+  });
+
   it("reads no node's readiness off a cluster that does not answer", async () => {
     fakeServer({
       [healthPath]: {
@@ -618,13 +701,13 @@ describe("health page", () => {
   });
 
   it("writes the dates of the raw conditions as the warning above them does", async () => {
-    fakeServer({ [healthPath]: { body: degraded } });
     const message = "Certificates run out on 2026-11-20, last requested 2026-10-12.";
-    render(
-      <HealthView
-        cluster={{ ...cluster, conditions: [{ type: "Paused", status: "True", message, since: minutesAgo(80) }] }}
-      />,
-    );
+    fakeServer({
+      [healthPath]: {
+        body: { ...degraded, clusterConditions: [{ type: "Paused", status: "True", message, since: minutesAgo(80) }] },
+      },
+    });
+    render(<HealthView cluster={cluster} />);
     await screen.findByRole("list", { name: "At a glance" });
     expect(screen.getByText(localDates(message))).toBeInTheDocument();
     expect(screen.queryByText(/2026-11-20/u)).not.toBeInTheDocument();
@@ -658,6 +741,25 @@ describe("health page", () => {
         name: /Workers\s*None\s*Autoscaled from 0/u,
       }),
     ).toBeInTheDocument();
+  });
+
+  it("says on the pool's line that its autoscaler does not run, and why", async () => {
+    const pool = { name: "md-0", desired: 1, ready: 1, available: 1, upToDate: 1, rollingOut: false };
+    fakeServer({
+      [healthPath]: {
+        body: {
+          ...degraded,
+          pools: {
+            items: [
+              { ...pool, autoscaling: { min: 0, max: 3 }, autoscalerDown: "Autoscaler not running: ImagePullBackOff" },
+            ],
+          },
+        },
+      },
+    });
+    render(<HealthView cluster={cluster} />);
+
+    await expect(screen.findByText("Autoscaler not running: ImagePullBackOff")).resolves.toBeInTheDocument();
   });
 
   it("says of a node not ready what the machines say: on its way, down, or not reporting", async () => {
@@ -712,6 +814,26 @@ describe("health page", () => {
     await act(() => vi.advanceTimersByTimeAsync(10_000));
     expect(reads(calls, healthPath)).toBe(4);
     vi.useRealTimers();
+  });
+
+  it("offers Report a problem for an unwell cluster, with its first failure, and not for a healthy one", async () => {
+    const calls = fakeServer({
+      [healthPath]: { body: degraded },
+      "POST /api/clusters/default/web/problem": { body: { url: "https://example.test/new" } },
+    });
+    const user = userEvent.setup({ delay: null });
+    const { unmount } = render(<HealthView cluster={cluster} />);
+    await user.click(await screen.findByRole("button", { name: "Report a problem" }));
+    await expect(screen.findByRole("link", { name: "Open the report form" })).resolves.toBeInTheDocument();
+    expect(calls.find((c) => c.key === "POST /api/clusters/default/web/problem")?.body).toStrictEqual({
+      step: "Health: degraded",
+      error: "Pod shop/api-7d9f: CrashLoopBackOff: Exited with code 1, 4 minutes ago.",
+    });
+    unmount();
+    fakeServer({ [healthPath]: { body: { ...degraded, verdict: "healthy", attention: [] } } });
+    render(<HealthView cluster={cluster} />);
+    await expect(screen.findByText("Available", { selector: ".verdict *" })).resolves.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Report a problem" })).not.toBeInTheDocument();
   });
 
   it("gives the verdict the cluster's badge gives, also where only the controller has failed", async () => {
@@ -787,5 +909,19 @@ describe("health page", () => {
     await user.click(screen.getByRole("button", { name: "Cluster API" }));
     expect(screen.queryByText("Back-off restarting failed container api")).not.toBeInTheDocument();
     expect(screen.getByText("Created machine web-md-0-a")).toBeInTheDocument();
+  });
+
+  it("folds a settling node's events into one line that opens", async () => {
+    fakeServer({ [healthPath]: { body: degraded } });
+    const user = userEvent.setup({ delay: null });
+    render(<HealthView cluster={cluster} />);
+
+    const line = await screen.findByRole("button", { name: "23 start-up events, settled" });
+    expect(line).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByText("cni plugin not ready")).not.toBeInTheDocument();
+    await user.click(line);
+    expect(screen.getByText("cni plugin not ready")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Cluster API" }));
+    expect(screen.getByRole("button", { name: "23 start-up events, settled" })).toBeInTheDocument();
   });
 });

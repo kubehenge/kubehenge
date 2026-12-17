@@ -17,8 +17,8 @@ set -eu
 KUBEHENGE_VERSION=0.1.0
 KUBEHENGE_SHA256=
 # renovate: datasource=github-release-attachments depName=opentofu/opentofu
-TOFU_TAG=v1.13.10
-TOFU_SHA256=f606b6117ee03177374806d56d580bde7b512aff69f86d2b9f3148dced4ca375
+TOFU_TAG=v1.13.11
+TOFU_SHA256=a1a6709a90d0e83a8ad8108df9a1aeec7e9d33127670e5a4ccbe244125a79e44
 # The unpacked release needs 1 GiB beside the downloaded archive.
 work_kib=1048576
 
@@ -88,7 +88,10 @@ fetch() {
         [ "${http}" != 000 ] || http=''
         also=''
         [ -z "${github}" ] || also=", nor through GitHub's API"
-        fail "could not download $1 (curl exit ${rc}${http:+, HTTP status ${http}})${also}"
+        hint=''
+        [ "${rc}" -ne 60 ] || hint=". The certificate is not trusted: check the proxy's CA"
+        [ "${http}" != 407 ] || hint=". The proxy wants credentials: check the proxy's user and password"
+        fail "could not download $1 (curl exit ${rc}${http:+, HTTP status ${http}})${also}${hint}"
     fi
     echo "$3  $2" | sha256sum -c --quiet - || fail "$1 does not match its checksum"
     echo "$4: checksum verified"

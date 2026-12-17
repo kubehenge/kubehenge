@@ -21,6 +21,18 @@ describe("identity providers", () => {
     expect(changes.at(-1)?.[0]?.scopes).toStrictEqual(["email", "groups"]);
   });
 
+  it("refuses claim names with a bracket, comma or space, and takes URLs and dashes", () => {
+    const issuerURL = "https://sso.example";
+    expect(
+      oidcProblems([
+        { issuerURL, clientID: "a", usernameClaim: "https://sso.example/user", groupsClaim: "realm-roles" },
+      ]),
+    ).toStrictEqual([]);
+    for (const groupsClaim of ["a]b", "a,b", "my groups"]) {
+      expect(oidcProblems([{ issuerURL, clientID: "a", groupsClaim }])).toHaveLength(1);
+    }
+  });
+
   it("parses scopes and finds the same issuer twice, spaces or not", () => {
     expect(parseScopes(" email,profile  groups ")).toStrictEqual(["email", "profile", "groups"]);
     expect(

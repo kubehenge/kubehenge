@@ -113,7 +113,7 @@ A node OS template is built by a VM of its own, which boots the family's cloud i
 
 A Talos template is baked by the same kind of VM. It runs Sidero's pinned imager and writes the disk the imager makes onto the template's own. That disk is never booted. Baking takes about 2 to 4 minutes.
 
-The machine that runs the command, or the appliance, reaches the package repositories and registries, through the proxy given to it. The disk that holds them is written once, straight from the downloads, and removed afterwards, and so is a half-made one if the build fails. An RKE2 template on AlmaLinux needs about 0.4 GiB of free space where the runner works, a kubeadm one about 0.7 GiB. The build checks the room first and refuses with the figure it needs. `--bridge`, `--vlan` and the `--build-*` flags are refused for a build with no network. A Talos template's VM is the exception: it has a network card on `--bridge`, with DHCP or the static address given with `--build-address`, `--build-gateway` and `--build-dns`. It reaches `ghcr.io` and `pkg-containers.githubusercontent.com`, where `ghcr.io` redirects its downloads.
+The machine that runs the command, or the appliance, reaches the package repositories and registries, through the proxy given to it. Template build sources cannot be mirrored, so a site needs direct or proxy access to them. The disk that holds them is written once, straight from the downloads, and removed afterwards, and so is a half-made one if the build fails. An RKE2 template on AlmaLinux needs about 0.4 GiB of free space where the runner works, a kubeadm one about 0.7 GiB. The build checks the room first and refuses with the figure it needs. `--bridge`, `--vlan` and the `--build-*` flags are refused for a build with no network. A Talos template's VM is the exception: it has a network card on `--bridge`, with DHCP or the static address given with `--build-address`, `--build-gateway` and `--build-dns`. It reaches `ghcr.io` and `pkg-containers.githubusercontent.com`, where `ghcr.io` redirects its downloads.
 
 Behind a proxy or TLS inspection, set `HTTPS_PROXY` and `NO_PROXY`, and point `KUBEHENGE_PROXY_CA_FILE` at a PEM file with the root CA you give the appliance. The command adds the copy of the root that Go-based tools such as podman need, as the appliance does.
 
@@ -231,7 +231,7 @@ A cluster creator's request names a Talos template as `talos-v1.14.5`.
 
 ### Storage and nodes
 
-- In a Proxmox VE cluster, templates should go on shared storage, so that clones can start on any node. Without `--storage`, the command takes the shared storage with the most room that allows disk images, and asks for `--storage` when there is none.
+- In a Proxmox VE cluster, templates should go on shared storage, so that clones can start on any node. Without `--storage`, the command takes the shared storage with the most room that allows disk images, and asks for `--storage` when there is none. On a one-node cluster it falls back to the node's own storage with the most room.
   - On storage that is not shared, the command says so. Clusters then run only on the template's node.
 - The storage given with `--import-storage` (`local` by default) must allow the `import` content type.
 - The ISO storage must allow `iso`. Without `--iso-storage` it is the first one the token can write to.

@@ -100,6 +100,9 @@ func newVMFixture(t *testing.T) *vmFixture {
 			m.Name, m.Status.NodeRef = "web-md-0", clusterv1.MachineNodeReference{}
 		}
 		pm.SetLabels(map[string]string{clusterv1.ClusterNameLabel: "web"})
+		if err := unstructured.SetNestedField(pm.Object, providerIDOf(int64(101+i)), "spec", "providerID"); err != nil {
+			t.Fatal(err)
+		}
 		objs = append(objs, m, pm)
 	}
 	kube := fake.NewClientBuilder().WithScheme(scheme).WithObjects(objs...).WithStatusSubresource(&clusterv1.Cluster{}, &clusterv1.Machine{}, proxmoxClusterObject()).Build()
@@ -108,6 +111,9 @@ func newVMFixture(t *testing.T) *vmFixture {
 		names:   map[int64]string{101: "web-cp-0", 102: "web-cp-1", 103: "web-cp-2", 104: "web-cp-3"},
 		pools:   map[int64]string{101: webPool, 102: webPool, 103: webPool, 104: webPool},
 		vmNodes: map[int64]string{101: "pve1", 102: "pve2", 103: "pve3", 104: "pve1"},
+	}
+	for vmid, node := range f.vmNodes {
+		f.pve[fmt.Sprintf("/nodes/%s/qemu/%d/config", node, vmid)] = fmt.Sprintf(`{"smbios1":"uuid=%s,base64=1"}`, uuidOf(vmid))
 	}
 	f.edit = &editingProxmox{fakeProxmox: f.pve, f: f}
 	f.watch = &VMWatch{
@@ -119,6 +125,11 @@ func newVMFixture(t *testing.T) *vmFixture {
 	f.nodes(nil)
 	return f
 }
+
+// uuidOf is the SMBIOS UUID of a fixture's VM, and providerIDOf its machine's provider ID.
+func uuidOf(vmid int64) string { return fmt.Sprintf("0000-%d", vmid) }
+
+func providerIDOf(vmid int64) string { return "proxmox://" + uuidOf(vmid) }
 
 // nodes sets which of pve1 to pve4 are offline in the resource list and which the HA manager has in
 // maintenance. No VM of web runs on pve4.
@@ -248,11 +259,14 @@ func TestVMWatchSaysWhichVMsDoNotRun(t *testing.T) {
 	if cond := f.look(time.Minute, VMsCondition); cond != nil {
 		t.Fatalf("within the grace: %+v", cond)
 	}
+	heldAt := f.now
+	f.drain()
 	cond := f.look(vmStateGrace, VMsCondition)
 	if cond == nil || cond.Reason != VMsIOError {
 		t.Fatalf("condition %+v", cond)
 	}
-	want := "web-cp-0 (VM 101 on pve1) paused: disk error; web-cp-1 (VM 102 on pve2) paused; web-cp-2 (VM 103 on pve3) stopped"
+	want := "web-cp-0 (VM 101 on pve1) paused: disk error; web-cp-1 (VM 102 on pve2) paused; web-cp-2 (VM 103 on pve3) stopped, replaced at " +
+		heldAt.Add(defaultCeiling).UTC().Format(holdClockLayout) + " unless started"
 	if MessageHead(cond.Message) != want {
 		t.Errorf("head %q\nwant %q", MessageHead(cond.Message), want)
 	}
@@ -367,6 +381,45 @@ func TestStorageNearlyFull(t *testing.T) {
 	}
 }
 
+func TestStorageNearlyFullCoversTheExtraStorageClasses(t *testing.T) {
+	t.Parallel()
+	f := newVMFixture(t)
+	c := &clusterv1.Cluster{}
+	if err := f.kube.Get(context.Background(), webKey, c); err != nil {
+		t.Fatal(err)
+	}
+	c.Spec.Topology.Variables = append(c.Spec.Topology.Variables, variableOf(StorageClassesVariable, `[{"name":"fast","storage":"nvme"}]`))
+	if err := f.kube.Update(context.Background(), c); err != nil {
+		t.Fatal(err)
+	}
+	f.storages(`[
+		{"storage":"local-lvm","node":"pve1","status":"available","disk":10737418240,"maxdisk":107374182400},
+		{"storage":"nvme","node":"pve1","status":"available","disk":96636764160,"maxdisk":107374182400}
+	]`)
+	cond := f.look(time.Minute, StorageCondition)
+	if cond == nil || MessageHead(cond.Message) != "Storage nvme is 90% full on pve1 (90 of 100 GiB)" {
+		t.Fatalf("condition %+v", cond)
+	}
+}
+
+func TestStorageNearlyFullNamesAStorageOnce(t *testing.T) {
+	t.Parallel()
+	f := newVMFixture(t)
+	c := &clusterv1.Cluster{}
+	if err := f.kube.Get(context.Background(), webKey, c); err != nil {
+		t.Fatal(err)
+	}
+	c.Spec.Topology.Variables = append(c.Spec.Topology.Variables, variableOf(StorageClassesVariable, `[{"name":"fast","storage":"local-lvm"}]`))
+	if err := f.kube.Update(context.Background(), c); err != nil {
+		t.Fatal(err)
+	}
+	f.storages(`[{"storage":"local-lvm","node":"pve1","status":"available","disk":96636764160,"maxdisk":107374182400}]`)
+	cond := f.look(time.Minute, StorageCondition)
+	if cond == nil || strings.Count(cond.Message, "Storage local-lvm is") != 1 {
+		t.Fatalf("condition %+v", cond)
+	}
+}
+
 // A cluster being restored has its VMs stopped on purpose.
 func TestVMWatchLeavesARestore(t *testing.T) {
 	t.Parallel()
@@ -383,5 +436,22 @@ func TestVMWatchLeavesARestore(t *testing.T) {
 	f.look(0, VMsCondition)
 	if cond := f.look(vmStateGrace, VMsCondition); cond != nil {
 		t.Fatalf("condition %+v", cond)
+	}
+}
+
+func TestVMWatchNamesAMissingBridge(t *testing.T) {
+	t.Parallel()
+	f := newVMFixture(t)
+	f.vms(map[int64]string{101: "running", 102: "running", 103: "stopped", 104: "running"})
+	f.pve["/nodes/pve3/qemu/103/config"] = `{"net0":"virtio=BC:24:11:00:00:01,bridge=vmbr9,tag=5"}`
+	f.pve["/nodes/pve3/network?type=any_bridge"] = `[{"iface":"vmbr0"}]`
+	f.look(time.Minute, VMsCondition)
+	cond := f.look(vmStateGrace, VMsCondition)
+	if cond == nil || !strings.Contains(cond.Message, "Bridge vmbr9 of VM 103 is missing on pve3. Add it there, or give the VM another bridge.") {
+		t.Fatalf("condition %+v", cond)
+	}
+	f.pve["/nodes/pve3/network?type=any_bridge"] = `[{"iface":"vmbr9"}]`
+	if cond = f.look(time.Minute, VMsCondition); cond == nil || strings.Contains(cond.Message, "Bridge") {
+		t.Errorf("a bridge the node has was named: %+v", cond)
 	}
 }

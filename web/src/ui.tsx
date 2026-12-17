@@ -21,7 +21,8 @@ import { docsLink } from "./docs";
 import { giveFocusBack } from "./focus";
 import { keepCache } from "./poll-cache";
 import { useStaging } from "./staging-context";
-import type { ChangeRequest, Cluster, ClusterClass } from "./types";
+import type { ChangeRequest, Cluster, ClusterClass, Silence } from "./types";
+import { useWriteSinceMount } from "./writes";
 
 // minPassphrase is the fewest characters the appliance takes for the state passphrase.
 export const minPassphrase = 16;
@@ -379,6 +380,8 @@ const negativePolarity = new Set([
   "CertificatesExpiring",
   "VMsNotRunning",
   "VMsMissing",
+  "VMLeftPool",
+  "TemplateDuplicate",
   "StorageNearlyFull",
   "TemplateNodeDown",
   "TemplateMissing",
@@ -423,6 +426,18 @@ export function Status({ state, text }: { state: Health | "idle" | "warning"; te
   return <span className={`status status-${state}`}>{text}</span>;
 }
 
+const clockOf = (d: Date): string => d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+
+/** silenceText says how long a silence lasts: "Silenced until 10:30", with the day when it is not today. */
+export function silenceText(s: Silence, now: Date = new Date()): string {
+  if (s.change === true || s.until === undefined) {
+    return "Silenced for the change";
+  }
+  const end = new Date(s.until);
+  const day = end.toDateString() === now.toDateString() ? "" : `${end.toLocaleDateString([], { weekday: "short" })} `;
+  return `Silenced until ${day}${clockOf(end)}`;
+}
+
 /**
  * Problem is one thing wrong: how bad, what, a short cause and the steps to take. A command goes on
  * a line of its own, to copy. Actions are the buttons and links that go with the steps.
@@ -443,6 +458,8 @@ export interface Problem {
   scope?: ReactNode;
   /** When it began, as a time. */
   since?: string | undefined;
+  /** What its silence says, for an item that counts for nothing. */
+  silenced?: string | undefined;
 }
 
 // plain drops the backticks that mark a command in the server's text, for a line that cannot show code.
@@ -483,16 +500,29 @@ const faultButtonClass = (fix: boolean, lead: boolean): string => {
   return lead ? "fault-fix primary" : "fault-fix";
 };
 
+const hasSteps = (p: Problem): boolean =>
+  filled(p.detail) || filled(p.remedy) || p.command !== undefined || p.actions !== undefined;
+
+// faultWords is the Fix or Details button's text, and its name where the text alone does not say which.
+const faultWords = (p: Problem, fix: boolean): { text: string; name: string | undefined } => {
+  const verb = fix ? "Fix" : "Details";
+  return p.subject === undefined
+    ? { text: verb, name: `${verb} ${p.title}` }
+    : { text: fix ? `Fix ${p.subject}` : verb, name: undefined };
+};
+
 function Fault({ p, lead = false }: { p: Problem; lead?: boolean }): JSX.Element {
   const [open, setOpen] = useState(false);
   const id = useId();
   // A step to carry out is a Fix. Only a cause to read is Details.
   const fix = p.command !== undefined || p.acts === true;
-  const steps = filled(p.detail) || filled(p.remedy) || p.command !== undefined || p.actions !== undefined;
+  const steps = hasSteps(p);
+  const words = faultWords(p, fix);
   return (
-    <li className={`problem problem-${p.severity}`}>
+    <li className={`problem problem-${p.severity}${p.silenced === undefined ? "" : " silenced"}`}>
       <div className="fault-line">
-        <Status state={p.severity} text={p.title} />
+        <Status state={p.silenced === undefined ? p.severity : "idle"} text={p.title} />
+        {p.silenced !== undefined && <span className="muted">{p.silenced}</span>}
         {p.scope}
         {filled(p.detail) && !open && <span className="fault-cause muted">{firstSentence(plain(p.detail))}</span>}
         {filled(p.since) && (
@@ -506,10 +536,10 @@ function Fault({ p, lead = false }: { p: Problem; lead?: boolean }): JSX.Element
             className={faultButtonClass(fix, lead)}
             aria-expanded={open}
             aria-controls={id}
-            aria-label={p.subject === undefined ? `${fix ? "Fix" : "Details"} ${p.title}` : undefined}
+            aria-label={words.name}
             onClick={() => setOpen(!open)}
           >
-            {fix ? `Fix${p.subject === undefined ? "" : ` ${p.subject}`}` : "Details"}
+            {words.text}
           </button>
         )}
       </div>
@@ -1509,7 +1539,7 @@ export const logLines = 60;
 
 // firstField is the dialog body's first control that takes the focus. Of a radio group, the chosen
 // radio, where the arrow keys move from.
-function firstField(d: HTMLDialogElement): HTMLElement | null {
+function firstField(d: HTMLElement): HTMLElement | null {
   const first = d.querySelector<HTMLElement>(
     ".dialog-body :is(input, select, textarea, button):not(:disabled, [type='hidden'])",
   );
@@ -1561,7 +1591,8 @@ const noCleanup = (): void => undefined;
 
 // Dialog is a modal window. Its body and actions are a form: Enter submits it through onSubmit,
 // which the primary action triggers as the form's submit button. Closing it, by Cancel, Escape or
-// the close button, gives the focus back to what had it before it opened.
+// the close button, gives the focus back to what had it before it opened. While a write made from it
+// runs, none of those closes it.
 export function Dialog({
   title,
   onClose,
@@ -1579,14 +1610,37 @@ export function Dialog({
   actions: ReactNode;
 }): JSX.Element {
   const ref = useRef<HTMLDialogElement>(null);
+  const formRef = useRef<HTMLFormElement>(null);
   const titleId = useId();
   const docs = docsLink(title);
   const inline = useInline() !== null;
-  useLayoutEffect(() => {
-    if (inline) {
+  const busy = useWriteSinceMount();
+  useEffect(() => {
+    if (!busy) {
       return noCleanup;
     }
+    const held = [
+      ...(ref.current?.querySelectorAll<HTMLButtonElement>(".dialog-actions button[type=button]") ?? []),
+    ].filter((b) => !b.disabled);
+    for (const b of held) {
+      b.disabled = true;
+    }
+    return () => {
+      for (const b of held) {
+        b.disabled = false;
+      }
+    };
+  }, [busy]);
+  useLayoutEffect(() => {
     const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    if (inline) {
+      // Under its row the form takes the focus in and gives it back, like the window does.
+      const f = formRef.current;
+      if (f !== null) {
+        (firstField(f) ?? f).focus();
+      }
+      return () => giveFocusBack(opener, null);
+    }
     const d = ref.current;
     if (d && !d.open) {
       d.showModal();
@@ -1597,9 +1651,18 @@ export function Dialog({
   }, [inline]);
   if (inline) {
     return (
+      // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- Escape from any field closes the form
       <form
+        ref={formRef}
+        tabIndex={-1}
         className="inline-form"
         aria-label={title}
+        onKeyDown={(e) => {
+          if (e.key === "Escape" && !busy) {
+            e.stopPropagation();
+            onClose();
+          }
+        }}
         onSubmit={(e) => {
           e.preventDefault();
           onSubmit?.();
@@ -1618,7 +1681,9 @@ export function Dialog({
       aria-labelledby={titleId}
       onCancel={(e) => {
         e.preventDefault();
-        onClose();
+        if (!busy) {
+          onClose();
+        }
       }}
     >
       <div className="dialog-title">
@@ -1628,7 +1693,7 @@ export function Dialog({
             Docs
           </a>
         )}
-        <button type="button" className="dialog-close" aria-label="Close" onClick={onClose}>
+        <button type="button" className="dialog-close" aria-label="Close" disabled={busy} onClick={onClose}>
           ×
         </button>
       </div>

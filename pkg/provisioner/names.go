@@ -15,8 +15,12 @@ import (
 )
 
 const (
-	// Proxmox VE's limit on the part of a user ID before the realm.
-	maxUserName = 64
+	// Proxmox VE's limit on a whole user ID, realm included.
+	maxUserID = 64
+	// userRealm ends every user ID the controller makes.
+	userRealm = "@pve"
+	// A user name is <workload pool>.<digest>, the digest being the longest the fallback takes.
+	userDigestLen = 16
 	// A VM name is a DNS name. One label keeps it valid.
 	maxVMName = 63
 )
@@ -44,12 +48,19 @@ func (n Names) VolumeHolders() string {
 	return strings.TrimSuffix(n.VolumeOwner, volumeOwnerSuffix) + "-copies"
 }
 
+// MaxWorkloadPool is the longest workload pool that leaves room for a user ID of the digest form:
+// <pool>.<digest>@pve. The chart's schema and the module's variable carry the same number.
+const MaxWorkloadPool = maxUserID - len(userRealm) - 1 - userDigestLen
+
 // Proxmox VE nests pools three deep. Each cluster's pool takes the last level.
 const maxWorkloadPoolDepth = 2
 
 // ValidWorkloadPool tells whether pool can hold the clusters' pools: a pool name, nested at most
 // one level.
 func ValidWorkloadPool(pool string) error {
+	if len(pool) > MaxWorkloadPool {
+		return fmt.Errorf("workload pool %q is %d characters; at most %d, since the clusters' Proxmox VE user IDs are limited to %d", pool, len(pool), MaxWorkloadPool, maxUserID)
+	}
 	segments := strings.Split(pool, "/")
 	if len(segments) > maxWorkloadPoolDepth {
 		return fmt.Errorf("workload pool %q is nested %d deep; Proxmox VE leaves room for the clusters' pools under at most %d", pool, len(segments), maxWorkloadPoolDepth)
@@ -102,10 +113,10 @@ func NamesFor(workloadPool, namespace, name string) (Names, error) {
 	// management clusters on one Proxmox VE, never give their clusters the same users.
 	prefix := strings.ReplaceAll(workloadPool, "/", "~")
 	user := prefix + "." + id
-	if len(user) > maxUserName {
-		user = prefix + "." + digest[:16]
+	if len(user)+len(userRealm) > maxUserID {
+		user = prefix + "." + digest[:userDigestLen]
 	}
-	if len(user) > maxUserName || !userName.MatchString(user) {
+	if len(user)+len(userRealm) > maxUserID || !userName.MatchString(user) {
 		return Names{}, fmt.Errorf("workload pool %q cannot name the clusters' Proxmox VE users", workloadPool)
 	}
 	// The owner is recognised by its name, so the name carries the whole cluster identity: two
@@ -114,7 +125,7 @@ func NamesFor(workloadPool, namespace, name string) (Names, error) {
 	suffix := "-" + digest[:8] + volumeOwnerSuffix
 	return Names{
 		Pool:        workloadPool + "/" + id,
-		User:        user + "@pve",
+		User:        user + userRealm,
 		Token:       "cluster",
 		VolumeOwner: name[:min(len(name), maxVMName-len(suffix))] + suffix,
 	}, nil

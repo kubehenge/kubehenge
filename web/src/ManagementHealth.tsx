@@ -84,6 +84,14 @@ function proxmoxProblems(h: ManagementHealth, clusters: readonly Cluster[] | und
       remedy: "Check that Proxmox VE answers and that the API token is valid.",
     });
   }
+  if (p?.noQuorum === true) {
+    found.push({
+      key: "quorum",
+      severity: "warning",
+      title: "No Proxmox VE quorum",
+      detail: "Changes wait until it is back.",
+    });
+  }
   for (const n of p?.unreachable ?? []) {
     found.push(unreachableProblem(n.node, n.reason, clusters));
   }
@@ -248,7 +256,7 @@ export function FleetFaults(): JSX.Element | null {
           severity: "error",
           title: "Management cluster not answering",
           detail: h.error,
-          remedy: "Check that its VMs run in Proxmox VE.",
+          remedy: "Start its VMs in Proxmox VE. If they cannot come back, restore or recreate it under Backups.",
         },
       ];
   if (found.length === 0) {
@@ -428,6 +436,12 @@ function AnsweringHealth({
             <dd>
               <ProxmoxReach proxmox={h.proxmox} />
             </dd>
+          </>
+        )}
+        {filled(h.proxmoxNote) && (
+          <>
+            <dt>Proxmox VE certificate</dt>
+            <dd>{h.proxmoxNote}</dd>
           </>
         )}
         {h.backups !== undefined && !filled(h.backups.error) && (

@@ -21,6 +21,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
+	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 
@@ -98,7 +99,7 @@ func loadBalancerProxy(cluster *clusterv1.Cluster) string {
 
 // kubeVipProviderProxy names the proxy of kube-vip's cloud provider, which hands out its addresses.
 func kubeVipProviderProxy(cluster *clusterv1.Cluster) string {
-	return cluster.Name + "-load-balancer-addresses"
+	return cluster.Name + "-load-balancer-ips"
 }
 
 // loadBalancerCharts are the charts of the cluster's load balancer: MetalLB, or kube-vip announcing
@@ -117,7 +118,7 @@ func loadBalancerCharts(charts *Charts, lb LoadBalancer) ([]chartProxy, error) {
 	}
 	return []chartProxy{
 		{"load-balancer", kubeVip, metav1.NamespaceSystem, charts.KubeVip, withImage(kubeVipValues(), charts.KubeVipImage)},
-		{"load-balancer-addresses", "kube-vip-cloud-provider", metav1.NamespaceSystem, charts.KubeVipCloudProvider, map[string]any{
+		{"load-balancer-ips", "kube-vip-cloud-provider", metav1.NamespaceSystem, charts.KubeVipCloudProvider, map[string]any{
 			"cm": map[string]any{"data": map[string]any{"range-global": strings.Join(ranges, ",")}},
 			// The chart takes its arguments as a map of flag to value.
 			extraArgsKey: map[string]any{
@@ -335,6 +336,7 @@ func applyMetalLBPool(ctx context.Context, workload client.Client, spans []addre
 	for _, o := range objects {
 		err := workload.Apply(ctx, client.ApplyConfigurationFromUnstructured(o), client.FieldOwner(fieldOwner), client.ForceOwnership)
 		if meta.IsNoMatchError(err) || apierrors.IsInternalError(err) {
+			ctrl.LoggerFrom(ctx).Info("waiting for MetalLB's custom resource definitions and webhook to answer", "error", err.Error())
 			return true, nil
 		}
 		if err != nil {
@@ -401,6 +403,9 @@ func (r *Reconciler) afterKubeVip(ctx context.Context, cluster *clusterv1.Cluste
 	}
 	if !running {
 		waiting, err := r.releaseKubeVipServices(ctx, cluster)
+		if waiting {
+			ctrl.LoggerFrom(ctx).Info("waiting for kube-vip's cloud provider to go from the cluster")
+		}
 		if err != nil || waiting {
 			return waiting, err
 		}
@@ -646,7 +651,7 @@ func (a *clusterAddresses) problems() []string {
 	var problems []string
 	for _, m := range a.machines {
 		if n, ok := subnetOf(a.subnets, m.first); ok && (!n.prefix.Contains(m.first) || !n.prefix.Contains(m.last)) {
-			problems = append(problems, fmt.Sprintf("node addresses %s are outside the network %s", m, n.prefix))
+			problems = append(problems, fmt.Sprintf("node addresses %s are outside the network %s of the gateway %s. Check the gateway and the prefix", m, n.prefix, n.gateway))
 		}
 		if m.overlaps(a.endpoint) {
 			problems = append(problems, fmt.Sprintf("control-plane endpoint %s is inside node addresses %s", a.endpoint, m))
@@ -850,6 +855,12 @@ func checkBGP(c *clusterv1.Cluster) error {
 	return nil
 }
 
+// sameAddress reports whether text is an address equal to a, however either is written.
+func sameAddress(text string, a netip.Addr) bool {
+	e, err := netip.ParseAddr(strings.TrimSpace(text))
+	return err == nil && e.Unmap() == a.Unmap()
+}
+
 // bgpSettingProblems are where the autonomous systems and routers a cluster's BGP names are no use.
 func bgpSettingProblems(c *clusterv1.Cluster, lb *LoadBalancer) []string {
 	if lb.BGP == nil {
@@ -882,7 +893,7 @@ func bgpSettingProblems(c *clusterv1.Cluster, lb *LoadBalancer) []string {
 		if !slices.Contains(families, familyOf(a)) {
 			problems = append(problems, fmt.Sprintf("router %s is %s, which the cluster's nodes do not have", a, familyOf(a)))
 		}
-		announced := func(a netip.Addr) bool { return endpoint == a.String() || (lb.Enabled && inSpans(pool, a.String())) }
+		announced := func(a netip.Addr) bool { return sameAddress(endpoint, a) || (lb.Enabled && inSpans(pool, a.String())) }
 		problems = append(problems, peerProblems(a, p.ASN, seen, announced)...)
 		seen[a] = true
 	}

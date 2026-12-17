@@ -173,10 +173,11 @@ locals {
 # The plugin's configuration and the backup volume's PersistentVolume and claim. The volume and its
 # claim are kept when the release goes, so that an uninstall of the release never touches them.
 resource "helm_release" "storage" {
-  name      = "kubehenge-storage"
-  namespace = local.storage_secret.namespace
-  chart     = "${path.module}/charts/storage"
-  replace   = true
+  name        = "kubehenge-storage"
+  namespace   = local.storage_secret.namespace
+  chart       = "${path.module}/charts/storage"
+  replace     = true
+  max_history = 10
   # The backup store becomes ready only once the plugin, installed after this release, attaches
   # the volume. The plugin's release waits for its own pods instead.
   wait = false
@@ -189,7 +190,7 @@ resource "helm_release" "storage" {
     value = base64encode(yamlencode({
       features = { provider = "capmox", controllerVMID = proxmox_virtual_environment_vm.backups.vm_id }
       clusters = [{
-        url          = "${trimsuffix(var.proxmox_endpoint, "/")}/api2/json"
+        url          = local.pve_relay ? "http://127.0.0.1:8006/api2/json" : "${trimsuffix(var.proxmox_endpoint, "/")}/api2/json"
         insecure     = var.proxmox_insecure
         token_id     = proxmox_user_token.management_csi.id
         token_secret = reverse(split("=", proxmox_user_token.management_csi.value))[0]
@@ -207,6 +208,10 @@ resource "helm_release" "storage" {
 }
 
 locals {
+  # The plugin's controller reads its token and the CA through mounts that never refresh, so a
+  # change in either rolls it.
+  csi_trust_hash = nonsensitive(sha256(jsonencode([var.proxmox_ca_certificate, proxmox_user_token.management_csi.value, var.proxmox_endpoint, var.proxmox_insecure])))
+
   # The controller lifts a node VM's protection to detach a volume, which only Kubehenge's build of
   # it does (proxmox_csi_build in versions.tf), at the release the workload clusters pin.
   csi_controller_upstream = local.csi_plugin.values.controller
@@ -221,17 +226,18 @@ locals {
 }
 
 resource "helm_release" "proxmox_csi" {
-  name       = "proxmox-csi"
-  namespace  = local.storage_secret.namespace
-  repository = local.csi_plugin.repository
-  chart      = "${local.csi_plugin.chart}@sha256:${split("@sha256:", local.csi_plugin.version)[1]}"
-  version    = split("@sha256:", local.csi_plugin.version)[0]
-  replace    = true
-  wait       = true
-  timeout    = 900
+  name        = "proxmox-csi"
+  namespace   = local.storage_secret.namespace
+  repository  = local.csi_plugin.repository
+  chart       = "${local.csi_plugin.chart}@sha256:${split("@sha256:", local.csi_plugin.version)[1]}"
+  version     = split("@sha256:", local.csi_plugin.version)[0]
+  replace     = true
+  max_history = 10
+  wait        = true
+  timeout     = 900
 
   values = [yamlencode(merge(local.csi_plugin.values, {
-    controller              = local.csi_controller
+    controller              = merge(local.csi_controller, { podAnnotations = { "kubehenge.dev/proxmox-trust" = local.csi_trust_hash } })
     existingConfigSecret    = local.storage_secret.name
     existingConfigSecretKey = "config.yaml"
     # The chart has no CA setting. The plugin talks to Proxmox VE and the in-cluster API, which
@@ -244,7 +250,9 @@ resource "helm_release" "proxmox_csi" {
       reclaimPolicy = "Retain"
       fstype        = "ext4"
     }]
-  }))]
+    }, local.pve_relay ? {
+    initContainers = [local.pve_relay_container]
+  } : {}))]
 
   depends_on = [helm_release.storage]
 }

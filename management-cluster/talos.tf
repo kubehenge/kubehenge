@@ -40,6 +40,14 @@ locals {
     heartbeat-interval = "500"
     election-timeout   = "5000"
   }
+
+  # The same quota and compaction as the workload clusters' etcd (charts/kubehenge etcdQuotaBytes),
+  # against etcd's 2 GiB default that stops all writes once full.
+  etcd_space_args = {
+    quota-backend-bytes       = tostring(8 * 1024 * 1024 * 1024)
+    auto-compaction-mode      = "periodic"
+    auto-compaction-retention = "1h"
+  }
 }
 
 resource "talos_image_factory_schematic" "this" {
@@ -188,12 +196,13 @@ data "talos_machine_configuration" "node" {
       # The same MTU as the Proxmox VE interface, on the link by its alias, so it holds whatever
       # the guest driver negotiates.
       var.mtu == null ? [] : [yamlencode({ apiVersion = "v1alpha1", kind = "LinkConfig", name = "lan", mtu = var.mtu })],
-      # The nameservers stay the platform's: only search domains are set.
-      length(var.search_domains) == 0 ? [] : [yamlencode({
-        apiVersion    = "v1alpha1"
-        kind          = "ResolverConfig"
-        searchDomains = { domains = var.search_domains }
-      })],
+      # In the machine configuration, a change of servers or search domains reaches running nodes with
+      # an apply. With no servers set, the nameservers stay the platform's.
+      length(var.dns_servers) == 0 && length(var.search_domains) == 0 ? [] : [yamlencode(merge(
+        { apiVersion = "v1alpha1", kind = "ResolverConfig" },
+        length(var.dns_servers) == 0 ? {} : { nameservers = [for s in var.dns_servers : { address = s }] },
+        length(var.search_domains) == 0 ? {} : { searchDomains = { domains = var.search_domains } },
+      ))],
       # etcd's own timings fit a LAN with SSDs. It fails a request after 5 s plus two election
       # timeouts, 7 s by default, and storage under load (HDD-backed LVM, NFS, a busy Ceph pool)
       # holds a sync longer than that. With these it waits 15 s. A dead leader is replaced after 5 s
@@ -201,7 +210,7 @@ data "talos_machine_configuration" "node" {
       # VIP or an address of the other family.
       [yamlencode({
         cluster = { etcd = merge(
-          { extraArgs = local.etcd_timing_args },
+          { extraArgs = merge(local.etcd_timing_args, local.etcd_space_args) },
           local.has_ipv6 ? { advertisedSubnets = local.node_networks[0] } : {},
         ) }
       })],

@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/ed25519"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"os"
 	"slices"
@@ -63,8 +64,6 @@ const (
 	// shownIndexAge is how old an index may be to show what is available. One to act on is always
 	// fetched afresh.
 	shownIndexAge = time.Minute
-	// privateFile is the mode of the files only the interface's own user reads.
-	privateFile os.FileMode = 0o600
 	// oncePerDay is the least time between two automatic runs of a kind: a day, less what the hour
 	// they start in allows.
 	oncePerDay = 20 * time.Hour
@@ -77,12 +76,23 @@ const (
 	watchUpgradeEvery = 2 * time.Second
 )
 
-func (u *Upgrades) settings() UpgradeSettings {
-	s := UpgradeSettings{Policy: release.PolicyOff, Hour: defaultUpgradeHour, TimeZone: "UTC"}
-	if raw, err := os.ReadFile(u.SettingsPath); err == nil {
-		_ = json.Unmarshal(raw, &s)
+// settings reads the policy. A missing file is the default, which is off. A file that does not
+// parse gives the default too, with the error for the caller to show, so the policy is never off
+// unseen.
+func (u *Upgrades) settings() (UpgradeSettings, error) {
+	s := defaultUpgradeSettings()
+	raw, err := os.ReadFile(u.SettingsPath)
+	if err != nil {
+		return s, nil //nolint:nilerr // no file is a policy nobody has set
 	}
-	return s
+	if err = json.Unmarshal(raw, &s); err != nil {
+		return defaultUpgradeSettings(), fmt.Errorf("the saved upgrade settings cannot be read, so automatic upgrades are off until they are saved again: %w", err)
+	}
+	return s, nil
+}
+
+func defaultUpgradeSettings() UpgradeSettings {
+	return UpgradeSettings{Policy: release.PolicyOff, Hour: defaultUpgradeHour, TimeZone: "UTC"}
 }
 
 // location is the settings' time zone, UTC when it no longer loads.
@@ -122,9 +132,11 @@ type upgradesView struct {
 	// Checked is when the releases were last looked for, whether that worked or not.
 	Checked time.Time `json:"checked,omitzero"`
 	// Steps are the parts of an upgrade in order, which status.step names one of.
-	Steps    []string                `json:"steps"`
-	Settings UpgradeSettings         `json:"settings"`
-	Status   *appliance.UpdateStatus `json:"status,omitempty"`
+	Steps    []string        `json:"steps"`
+	Settings UpgradeSettings `json:"settings"`
+	// SettingsError is why the saved settings could not be read, when they could not.
+	SettingsError string                  `json:"settingsError,omitempty"`
+	Status        *appliance.UpdateStatus `json:"status,omitempty"`
 	// Management is whether the management cluster follows the appliance's upgrades on its own.
 	Management *managementAutomatic `json:"management,omitempty"`
 }
@@ -150,9 +162,14 @@ func (s *Server) upgradesStatus(w http.ResponseWriter, r *http.Request, u user) 
 	if !s.require(w, r, u, "/", setupPrivileges...) {
 		return
 	}
+	settings, settingsProblem := up.settings()
+	settingsErr := ""
+	if settingsProblem != nil {
+		settingsErr = settingsProblem.Error()
+	}
 	v := upgradesView{
-		Appliance: true, Version: up.Current, Available: []string{}, Steps: appliance.UpdateSteps, Settings: up.settings(), Status: aboutRelease(up.Spool.Status(), up.Current),
-		Management: s.managementAutomatic(),
+		Appliance: true, Version: up.Current, Available: []string{}, Steps: appliance.UpdateSteps, Settings: settings, SettingsError: settingsErr, Status: aboutRelease(up.Spool.Status(), up.Current),
+		Management: s.managementAutomatic(r.Context()),
 	}
 	ix, errText := up.index(r.Context(), shownIndexAge)
 	v.Error = errText
@@ -356,7 +373,7 @@ func (s *Server) upgradeSettings(w http.ResponseWriter, r *http.Request, u user)
 	}
 	raw, err := json.Marshal(req)
 	if err == nil {
-		err = os.WriteFile(up.SettingsPath, raw, privateFile)
+		err = appliance.WriteFileAtomic(up.SettingsPath, raw)
 	}
 	if err != nil {
 		s.Log.ErrorContext(r.Context(), "upgrade settings", "error", err)
@@ -456,7 +473,7 @@ func (s *Server) unattendedOn() bool {
 // untilHour is how long until the chosen hour starts, 0 within it. Not on while the policy is off,
 // unless the management cluster's automatic upgrades are on (management).
 func (u *Upgrades) untilHour(now time.Time, management bool) (time.Duration, bool) { //nolint:revive // flag-parameter: management is a state the decision reads, not a mode
-	st := u.settings()
+	st, _ := u.settings() // an unreadable file is shown by upgradesStatus, and acts as off here
 	if st.Policy == release.PolicyOff && !management {
 		return 0, false
 	}
@@ -485,7 +502,7 @@ func (u *Upgrades) changes() chan struct{} {
 // due returns the automatic request to make now, if any: in the chosen hour, once a day, never
 // during an apply.
 func (u *Upgrades) due(applying bool) (appliance.UpdateRequest, bool) { //nolint:revive // flag-parameter: applying is the state the decision reads, not a mode
-	st := u.settings()
+	st, _ := u.settings() // an unreadable file is shown by upgradesStatus, and acts as off here
 	now := u.Now().In(st.location())
 	u.mu.Lock()
 	defer u.mu.Unlock()
@@ -500,7 +517,7 @@ func (u *Upgrades) due(applying bool) (appliance.UpdateRequest, bool) { //nolint
 	}
 	u.lastRun = now
 	if raw, err := now.MarshalText(); err == nil {
-		_ = os.WriteFile(u.SettingsPath+".last", raw, privateFile)
+		_ = appliance.WriteFileAtomic(u.SettingsPath+".last", raw)
 	}
 	return appliance.UpdateRequest{Policy: st.Policy}, true
 }
@@ -512,7 +529,7 @@ func (u *Upgrades) managementPath() string { return u.SettingsPath + ".managemen
 // managementDue tells whether an automatic apply of the management cluster may start now: in the
 // chosen hour, once a day, never beside another job.
 func (u *Upgrades) managementDue(applying bool) bool {
-	st := u.settings()
+	st, _ := u.settings() // an unreadable file is shown by upgradesStatus, and acts as off here
 	now := u.Now().In(st.location())
 	u.mu.Lock()
 	defer u.mu.Unlock()
@@ -531,6 +548,6 @@ func (u *Upgrades) managementStarted() {
 	defer u.mu.Unlock()
 	u.lastManagement = u.Now()
 	if raw, err := u.lastManagement.MarshalText(); err == nil {
-		_ = os.WriteFile(u.managementPath(), raw, privateFile)
+		_ = appliance.WriteFileAtomic(u.managementPath(), raw)
 	}
 }

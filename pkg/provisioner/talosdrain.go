@@ -25,6 +25,9 @@ import (
 const (
 	// drainRetryDelay is the wait before the pods a disruption budget held are evicted again.
 	drainRetryDelay = 5 * time.Second
+	// drainHeldWarnAfter is how long pods must have refused to leave before the hold is a warning.
+	// A disruption budget often holds an eviction for seconds during a healthy upgrade.
+	drainHeldWarnAfter = 5 * time.Minute
 	// listedPods is how many pods a message names before it counts the rest.
 	listedPods = 3
 	// listedReasons is how many different reasons a message gives before it stops.
@@ -300,6 +303,8 @@ type nodeWait struct {
 	held string
 	// told is whether the wait has had its event.
 	told bool
+	// heldSince is when pods began to refuse eviction, zero while none does.
+	heldSince time.Time
 	// failed is the last drain error an event reported.
 	failed string
 }
@@ -313,6 +318,9 @@ func (u *TalosUpgrader) drainNode(ctx context.Context, c *clusterv1.Cluster, s *
 		return err
 	}
 	w := &nodeWait{u: u, c: c, node: s.node, timeout: time.Duration(seconds) * time.Second}
+	if node, since, ok := strings.Cut(c.Annotations[TalosHeldSinceAnnotation], " "); ok && node == s.node {
+		w.heldSince, _ = time.Parse(time.RFC3339, since)
+	}
 	defer w.clear(ctx)
 	w.begin()
 	if err := w.statefulSets(ctx); err != nil {
@@ -370,9 +378,11 @@ func (w *nodeWait) drain(ctx context.Context) error {
 		err := w.u.Nodes.Drain(ctx, w.c, w.node, DrainOptions{Timeout: w.remaining(), Blocked: w.blocked(ctx)})
 		switch {
 		case err == nil:
+			w.release(ctx)
 			w.u.eventf(w.c, corev1.EventTypeNormal, "TalosDrained", "node %s drained before its reboot", w.node)
 			return nil
 		case errors.Is(err, ErrDrainTimeout):
+			w.release(ctx)
 			w.timedOut()
 			return nil
 		case ctx.Err() != nil:
@@ -386,6 +396,7 @@ func (w *nodeWait) drain(ctx context.Context) error {
 			return err
 		}
 	}
+	w.release(ctx)
 	w.timedOut()
 	return nil
 }
@@ -403,10 +414,33 @@ func (w *nodeWait) blocked(ctx context.Context) func(string, bool) {
 	return func(held string, refused bool) {
 		w.held = held
 		w.say(ctx, fmt.Sprintf("Draining %s: %s", w.node, held))
-		if refused && !w.told {
+		if !refused {
+			w.release(ctx)
+			return
+		}
+		if w.heldSince.IsZero() {
+			w.heldSince = w.u.Now()
+			value := w.node + " " + w.heldSince.UTC().Format(time.RFC3339)
+			if err := w.u.annotate(ctx, w.c, map[string]any{TalosHeldSinceAnnotation: value}); err != nil {
+				ctrl.LoggerFrom(ctx).WithName("talos-upgrader").Error(err, "recording since when the node is held", "cluster", client.ObjectKeyFromObject(w.c), "node", w.node)
+			}
+		}
+		if !w.told && w.u.Now().Sub(w.heldSince) >= drainHeldWarnAfter {
 			w.told = true
 			w.u.eventf(w.c, corev1.EventTypeWarning, "TalosDrainBlocked", "node %s is held while it drains: %s", w.node, held)
 		}
+	}
+}
+
+// release ends a hold, so that the next one has its own clock and its own warning.
+func (w *nodeWait) release(ctx context.Context) {
+	w.told = false
+	if w.heldSince.IsZero() {
+		return
+	}
+	w.heldSince = time.Time{}
+	if err := w.u.annotate(context.WithoutCancel(ctx), w.c, map[string]any{TalosHeldSinceAnnotation: nil}); err != nil {
+		ctrl.LoggerFrom(ctx).WithName("talos-upgrader").Error(err, "clearing since when the node was held", "cluster", client.ObjectKeyFromObject(w.c), "node", w.node)
 	}
 }
 

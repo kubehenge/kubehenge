@@ -85,6 +85,7 @@ export function ManagementBehind({
           title="Upgrade management cluster"
           action="Upgrade"
           settings={settings}
+          busy={status.busyClusters}
           onClose={() => setOpen(false)}
           onStarted={() => {
             setOpen(false);
@@ -120,11 +121,15 @@ export function AutomaticManagement({
   if (!m.possible && !m.on) {
     return null;
   }
-  const change = async (on: boolean): Promise<void> => {
+  const change = async (on: boolean | "token"): Promise<void> => {
     setBusy(true);
     setError(undefined);
     try {
-      await (on ? api.automaticManagement(passphrase) : api.stopAutomaticManagement());
+      if (on === "token") {
+        await api.replaceUpgradeToken();
+      } else {
+        await (on ? api.automaticManagement(passphrase) : api.stopAutomaticManagement());
+      }
       setAsking(false);
       setPassphrase("");
     } catch (err) {
@@ -165,7 +170,7 @@ export function AutomaticManagement({
           </select>
         )}
       </Field>
-      {m.on && m.imageStorage !== undefined && <p className="muted">Also writes VM templates on {m.imageStorage}.</p>}
+      <ManagementNotes management={m} />
       {asking && (
         <Field label="State passphrase" hint={`At least ${minPassphrase} characters`}>
           {(id) => (
@@ -193,7 +198,7 @@ export function AutomaticManagement({
       <ErrorBox
         message={error ?? (m.keyLost === true ? "Its key is gone, as after a restore. Renew the key." : m.failed)}
       />
-      {m.on && m.keyLost === true && !asking && (
+      {m.on && (m.keyLost === true || m.refused === true) && !asking && (
         <button
           type="button"
           disabled={busy}
@@ -208,6 +213,46 @@ export function AutomaticManagement({
           Renew
         </button>
       )}
+      {m.on && m.keyLost !== true && m.refused !== true && !asking && (
+        <NewToken
+          blocked={m.tokenBlocked}
+          busy={busy}
+          onClick={() => {
+            void change("token");
+          }}
+        />
+      )}
+    </>
+  );
+}
+
+function ManagementNotes({ management: m }: { management: ManagementAutomatic }): JSX.Element | null {
+  if (!m.on) {
+    return null;
+  }
+  return (
+    <>
+      {m.imageStorage !== undefined && <p className="muted">Also writes VM templates on {m.imageStorage}.</p>}
+      {m.waiting !== undefined && <p className="muted">{m.waiting}</p>}
+    </>
+  );
+}
+
+function NewToken({
+  blocked,
+  busy,
+  onClick,
+}: {
+  blocked: string | undefined;
+  busy: boolean;
+  onClick: () => void;
+}): JSX.Element {
+  return (
+    <>
+      <button type="button" disabled={busy || blocked !== undefined} onClick={onClick}>
+        New token
+      </button>
+      {blocked !== undefined && <p className="muted">{blocked}</p>}
     </>
   );
 }

@@ -3,6 +3,8 @@ package ui
 import (
 	"cmp"
 	"context"
+	"crypto/x509"
+	"encoding/pem"
 	"fmt"
 	"net/http"
 	"slices"
@@ -41,6 +43,9 @@ type managementHealthView struct {
 	Backups *appliance.BackupSummary `json:"backups,omitempty"`
 	// SlowStorage stands while etcd's requests on the management cluster are often slower than a second.
 	SlowStorage *slowStorageView `json:"slowStorage,omitempty"`
+	// ProxmoxNote is information, never a fault: the saved Proxmox VE CA is the API's own certificate, so
+	// a renewal breaks the connection.
+	ProxmoxNote string `json:"proxmoxNote,omitempty"`
 	// Verdict is the one word for the whole: Healthy, Degraded, Down or Not answering. The interface
 	// and the CLI both show it, so they never disagree.
 	Verdict string `json:"verdict"`
@@ -119,6 +124,7 @@ func (s *Server) managementHealth(w http.ResponseWriter, r *http.Request, u user
 		v.SlowStorage = s.slowStorage(ctx)
 	}
 	if s.Appliance != nil {
+		v.ProxmoxNote = pinnedLeafNote(s.Appliance.ProxmoxCA)
 		st := s.Appliance.EtcdBackups()
 		v.BackupWarning = st.Warning
 		if sum := st.Summary(); len(sum.Where) > 0 {
@@ -129,10 +135,24 @@ func (s *Server) managementHealth(w http.ResponseWriter, r *http.Request, u user
 	writeJSON(w, http.StatusOK, v)
 }
 
+// pinnedLeafNote is the note for a saved CA whose first certificate is not a CA, so the connection
+// trusts the one certificate the API served. It is empty for a CA, which survives a renewal.
+func pinnedLeafNote(caPEM string) string {
+	block, _ := pem.Decode([]byte(caPEM))
+	if block == nil {
+		return ""
+	}
+	cert, err := x509.ParseCertificate(block.Bytes)
+	if err != nil || cert.IsCA {
+		return ""
+	}
+	return "Proxmox VE certificate pinned: renewal breaks the connection. Run install.sh --upgrade --proxmox-ca."
+}
+
 // managementMembers counts the management cluster's healthy etcd members. It is nil where they
 // cannot be read, so the card shows nothing rather than a wrong figure.
 func (s *Server) managementMembers(ctx context.Context, kube client.Client) *etcdMembersView {
-	set, err := provisioner.ManagementEtcd(ctx, kube, s.managementHosts())
+	set, err := provisioner.ManagementEtcd(ctx, kube, nil)
 	if err != nil {
 		s.Log.WarnContext(ctx, "reading the management cluster's etcd members", "error", err)
 		return nil
@@ -155,12 +175,14 @@ type proxmoxReachView struct {
 	// Unreachable are the nodes that are online in the cluster and do not answer calls forwarded to
 	// them, each with Proxmox VE's reason.
 	Unreachable []provisioner.NodeFault `json:"unreachable,omitempty"`
-	Checked     time.Time               `json:"checked"`
+	// NoQuorum is set while the node the controller talks to is in a cluster without quorum.
+	NoQuorum bool      `json:"noQuorum,omitempty"`
+	Checked  time.Time `json:"checked"`
 }
 
 // short says whether the management cluster's view of Proxmox VE is missing anything.
 func (p *proxmoxReachView) short() bool {
-	return p != nil && (!p.OK || p.Blind != "" || len(p.Tokens) > 0 || len(p.Unreachable) > 0)
+	return p != nil && (!p.OK || p.Blind != "" || len(p.Tokens) > 0 || len(p.Unreachable) > 0 || p.NoQuorum)
 }
 
 // tokenProblemView is a Proxmox VE token that is refused, cannot verify the API or lacks privileges.
@@ -199,7 +221,11 @@ func (s *Server) proxmoxReach(ctx context.Context, kube client.Client) *proxmoxR
 		s.Log.WarnContext(ctx, "reading whether the controller reaches Proxmox VE", "error", err)
 		return nil
 	}
-	return &proxmoxReachView{OK: r.OK, Error: r.Error, Blind: r.Blind, Tokens: tokenProblems(r.Tokens), Unreachable: r.Unreachable, Checked: r.Checked}
+	// The appliance holds the upgrader's token, so the controller cannot test it.
+	if s.upgraderTokenRefused(ctx, false) {
+		r.Tokens = append(r.Tokens, *upgraderTokenState())
+	}
+	return &proxmoxReachView{OK: r.OK, Error: r.Error, Blind: r.Blind, Tokens: tokenProblems(r.Tokens), Unreachable: r.Unreachable, NoQuorum: r.NoQuorum, Checked: r.Checked}
 }
 
 func readManagementHealth(ctx context.Context, kube client.Client) (managementHealthView, error) {

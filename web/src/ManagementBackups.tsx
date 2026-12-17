@@ -91,11 +91,14 @@ const recipientLines = (text: string): string[] =>
 export function ManagementBackups({
   blocked,
   targetsEditor,
+  busy: busyClusters,
   sharedKey = false,
 }: {
   blocked?: Blocked | undefined;
   /** The backup targets, which are edited where they are listed. */
   targetsEditor?: ReactNode;
+  /** The clusters being changed now, which a restore would take back to the snapshot. */
+  busy?: string[] | undefined;
   /** The backup targets have a key shared by all clusters, shown here. */
   sharedKey?: boolean;
 }): JSX.Element {
@@ -170,7 +173,7 @@ export function ManagementBackups({
         <Toast what="Backup action failed" message={actionError} onDismiss={() => setActionError(undefined)} />
         <ReadError read={read} />
       </div>
-      {b.settings !== undefined && <Snapshots blocked={blocked} />}
+      {b.settings !== undefined && <Snapshots blocked={blocked} busy={busyClusters} />}
       {targetsEditor}
       {sharedKey && <SharedBackupKey />}
       {editing && (
@@ -323,7 +326,7 @@ function StateLine({
   );
 }
 
-function Snapshots({ blocked }: { blocked: Blocked | undefined }): JSX.Element {
+function Snapshots({ blocked, busy }: { blocked: Blocked | undefined; busy: string[] | undefined }): JSX.Element {
   const restoreWhy = reasonOf(blocked, "managementRestore");
   const read = usePoll(api.managementSnapshots, pollIdle);
   const { data: v, error } = read;
@@ -391,7 +394,7 @@ function Snapshots({ blocked }: { blocked: Blocked | undefined }): JSX.Element {
         </tbody>
       </table>
       {restoring !== undefined && (
-        <ManagementRestoreDialog snapshot={restoring} onClose={() => setRestoring(undefined)} />
+        <ManagementRestoreDialog snapshot={restoring} busy={busy} onClose={() => setRestoring(undefined)} />
       )}
       {recreating !== undefined && <RecreateDialog snapshot={recreating} onClose={() => setRecreating(undefined)} />}
     </div>
@@ -604,10 +607,13 @@ function SetUpDialog({
 /** ManagementRestoreDialog restores the management cluster's etcd; onStarted, where given, takes over once it has begun. */
 export function ManagementRestoreDialog({
   snapshot: s,
+  busy: busyNames,
   onClose,
   onStarted,
 }: {
   snapshot: EtcdSnapshot;
+  /** The clusters being changed now. The restore waits for the user's confirmation while there are any. */
+  busy?: string[] | undefined;
   onClose: () => void;
   onStarted?: () => void;
 }): JSX.Element {
@@ -615,8 +621,10 @@ export function ManagementRestoreDialog({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const [started, setStarted] = useState(false);
+  const [anyway, setAnyway] = useState(false);
+  const busyClusters = busyNames ?? [];
   const ask = useStatePassphrase();
-  const short = ask && passphraseShort(passphrase);
+  const short = (ask && passphraseShort(passphrase)) || (busyClusters.length > 0 && !anyway);
   const submit = async (): Promise<void> => {
     if (short) {
       return;
@@ -624,7 +632,7 @@ export function ManagementRestoreDialog({
     setBusy(true);
     setError(undefined);
     try {
-      await api.restoreManagement(s.name, passphrase);
+      await api.restoreManagement(s.name, passphrase, anyway);
       if (onStarted === undefined) {
         setStarted(true);
       } else {
@@ -675,6 +683,14 @@ export function ManagementRestoreDialog({
         Wipes etcd on every control-plane node and restores it to {when(s.time)}. Clusters and every change since go
         back to then.
       </p>
+      {busyClusters.length > 0 && (
+        <>
+          <p className="warning">Busy clusters: {busyClusters.join(", ")}. They lose their changes.</p>
+          <label>
+            <input type="checkbox" checked={anyway} onChange={(e) => setAnyway(e.target.checked)} /> Restore anyway
+          </label>
+        </>
+      )}
       {ask && (
         <Field label="State passphrase">
           {(id) => (

@@ -3,6 +3,8 @@ package provisioner
 import (
 	"cmp"
 	"context"
+	"errors"
+	"fmt"
 	"reflect"
 	"slices"
 	"time"
@@ -11,6 +13,7 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/util/validation/field"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 )
 
@@ -45,8 +48,16 @@ func (v *ClusterValidator) ValidateUpdate(ctx context.Context, old, c *clusterv1
 	return v.validate(ctx, old, c)
 }
 
-// ValidateDelete implements admission.Validator.
-func (*ClusterValidator) ValidateDelete(context.Context, *clusterv1.Cluster) (admission.Warnings, error) {
+// ValidateDelete implements admission.Validator. A cluster that is busy is not deleted, whatever
+// kubehenge.dev/allow-deletion says. The chart's webhook asks only for clusters that carry a note
+// of what keeps them busy, so a deletion needs no controller otherwise.
+func (v *ClusterValidator) ValidateDelete(_ context.Context, c *clusterv1.Cluster) (admission.Warnings, error) {
+	if !Owns(c, v.Hooks.ClassNamespace) || !c.DeletionTimestamp.IsZero() {
+		return nil, nil
+	}
+	if why := Busy(c); why != "" {
+		return nil, apierrors.NewForbidden(clusterv1.GroupVersion.WithResource("clusters").GroupResource(), c.Name, errors.New(BusyRefusal(why))) //nolint:wrapcheck // made here, not passed on
+	}
 	return nil, nil
 }
 
@@ -64,8 +75,20 @@ func (v *ClusterValidator) validateOf(ctx context.Context, old, c *clusterv1.Clu
 	if errs := validateDeleteSnapshots(c); len(errs) > 0 {
 		return nil, invalid(c, errs)
 	}
+	if errs := validateClusterSilence(old, c, v.Hooks.now()); len(errs) > 0 {
+		return nil, invalid(c, errs)
+	}
+	if errs := validateRestoreOverRestore(old, c); len(errs) > 0 {
+		return nil, invalid(c, errs)
+	}
 	if !c.DeletionTimestamp.IsZero() {
 		return nil, validateDeleting(ctx, old, c, classOf)
+	}
+	if err := validateRestoring(ctx, old, c, v.Hooks.ClassNamespace); err != nil {
+		return nil, err
+	}
+	if err := validateRestoreRequest(old, c); err != nil {
+		return nil, err
 	}
 	if err := validateRolloutRequest(ctx, old, c, classOf); err != nil {
 		return nil, err
@@ -75,7 +98,7 @@ func (v *ClusterValidator) validateOf(ctx context.Context, old, c *clusterv1.Clu
 	// starts with an annotation. Pausing or unpausing is no change to check either, and it must work
 	// when Proxmox VE does not answer: the rest of the spec is compared with paused set equal.
 	if old != nil && equality.Semantic.DeepEqual(specWithPaused(&old.Spec, c.Spec.Paused), c.Spec) {
-		return nil, invalid(c, validateCiliumClusterID(old, c))
+		return nil, invalid(c, append(validateCiliumClusterID(old, c), v.validateCiliumClusterIDFree(ctx, old, c)...))
 	}
 	r, err := rancherOf(c)
 	if err != nil {
@@ -93,8 +116,21 @@ func (v *ClusterValidator) validateOf(ctx context.Context, old, c *clusterv1.Clu
 		warnings = append(warnings, NoWorkersLeft)
 	}
 	warnings = append(warnings, upgradeWarnings(old, c)...)
+	warnings = append(warnings, v.Hooks.mirrorProxyWarnings(old, c)...)
+	warnings = append(warnings, v.Hooks.sshSkipsProxy(c)...)
 	more, err := v.check(ctx, old, c, class, r)
 	return append(warnings, more...), err
+}
+
+// validateRestoreOverRestore refuses a different etcd restore request while one is unfinished, as the
+// interface does: the controller would start the new one with a fresh status and lose what the
+// first one paused. Taking the request away, as the controller does at the end, is no new request.
+func validateRestoreOverRestore(old, c *clusterv1.Cluster) field.ErrorList {
+	next := c.Annotations[EtcdRestoreAnnotation]
+	if old == nil || next == "" || next == old.Annotations[EtcdRestoreAnnotation] || !RestoreInProgress(old) {
+		return nil
+	}
+	return field.ErrorList{field.Forbidden(field.NewPath("metadata", "annotations").Key(EtcdRestoreAnnotation), "an etcd restore is already running")}
 }
 
 // specWithPaused is spec with its paused field set to paused.
@@ -107,19 +143,18 @@ func specWithPaused(spec *clusterv1.ClusterSpec, paused *bool) clusterv1.Cluster
 // check holds a cluster to every rule it can be checked against at admission.
 // It returns, as warnings, what it judges without refusing.
 func (v *ClusterValidator) check(ctx context.Context, old, c *clusterv1.Cluster, class *clusterv1.ClusterClass, r Rancher) (admission.Warnings, error) {
-	var errs field.ErrorList
+	errs := slices.Concat(validateTopology(old, c), v.validatePinned(ctx, old, c))
 	topology := field.NewPath("spec", "topology")
-	errs = append(errs, validateTopology(old, c)...)
-	errs = append(errs, v.validatePinned(ctx, old, c)...)
 	// One budget and one set of reads for every check of Proxmox VE, inside the webhook's timeout.
 	pveCtx, cancel := v.Hooks.admissionContext(ctx)
 	defer cancel()
 	reads := v.Hooks.reads()
 	errs = append(errs, v.validateNodeNIC(pveCtx, old, c)...)
-	errs = append(errs, v.validateFirewall(pveCtx, old, c)...)
-	errs = append(errs, v.validateNodeOS(pveCtx, reads, old, c)...)
+	firewallErrs, firewallWarnings := v.validateFirewall(pveCtx, old, c)
+	errs = append(errs, firewallErrs...)
+	errs = append(errs, v.validateNodeOSTemplatesAndFits(pveCtx, reads, old, c, class)...)
 	errs = append(errs, v.validateNUMA(pveCtx, reads, old, c, class)...)
-	warnings := v.Hooks.memoryShort(pveCtx, reads, old, c, class)
+	warnings := slices.Concat(firewallWarnings, v.Hooks.memoryShort(pveCtx, reads, old, c, class))
 	errs = append(errs, v.validateSettings(pveCtx, reads, old, c, class)...)
 	if err := checkControlPlaneSize(old, c, class); err != nil {
 		errs = append(errs, field.Forbidden(topology, err.Error()))
@@ -130,7 +165,7 @@ func (v *ClusterValidator) check(ctx context.Context, old, c *clusterv1.Cluster,
 	if r.Install {
 		errs = append(errs, v.validateRancher(ctx, old, c, class)...)
 	}
-	errs = append(errs, validateClusterMesh(old, c)...)
+	errs = append(errs, append(validateClusterMesh(old, c), v.validateCiliumClusterIDFree(ctx, old, c)...)...)
 	errs = append(errs, validateFamilies(old, c)...)
 	errs = append(errs, validateRanges(old, c, class)...)
 	errs = append(errs, v.validateVMIDRange(pveCtx, reads, old, c, class)...)
@@ -145,7 +180,7 @@ func (v *ClusterValidator) check(ctx context.Context, old, c *clusterv1.Cluster,
 	}
 	errs = append(errs, validateCertificates(c)...)
 	errs = append(errs, validateMonitoring(c)...)
-	errs = append(errs, validateGitOps(c)...)
+	errs = append(errs, slices.Concat(validateOIDC(c), validateGitOps(c), v.validateGitOpsRight(ctx, old, c))...)
 	errs = append(errs, validateEgress(c)...)
 	errs = append(errs, validateNodeSite(old, c, time.Now())...)
 	errs = append(errs, validateUpgradeWindow(old, c)...)
@@ -376,6 +411,26 @@ func validateCiliumClusterID(old, c *clusterv1.Cluster) field.ErrorList {
 	return nil
 }
 
+// validateCiliumClusterIDFree refuses a Cilium cluster id, given on creation or added later, that
+// another cluster of the namespace holds, since Cluster Mesh would refuse the pair for good.
+func (v *ClusterValidator) validateCiliumClusterIDFree(ctx context.Context, old, c *clusterv1.Cluster) field.ErrorList {
+	id, ok := c.Annotations[CiliumClusterIDAnnotation]
+	if !ok || old != nil && old.Annotations[CiliumClusterIDAnnotation] == id {
+		return nil
+	}
+	path := field.NewPath("metadata", "annotations").Key(CiliumClusterIDAnnotation)
+	list := &clusterv1.ClusterList{}
+	if err := v.Hooks.Reader.List(ctx, list, client.InNamespace(c.Namespace)); err != nil {
+		return field.ErrorList{field.InternalError(path, fmt.Errorf("listing the clusters of namespace %s: %w", c.Namespace, err))}
+	}
+	for i := range list.Items {
+		if other := &list.Items[i]; other.Name != c.Name && other.Annotations[CiliumClusterIDAnnotation] == id {
+			return field.ErrorList{field.Forbidden(path, fmt.Sprintf("cluster %s already has Cilium cluster id %s", other.Name, id))}
+		}
+	}
+	return nil
+}
+
 // validateEgress holds a cluster's egressProxy to checkEgress.
 func validateEgress(c *clusterv1.Cluster) field.ErrorList {
 	path := field.NewPath("spec", "topology", "variables").Key(egressVariable)
@@ -387,6 +442,26 @@ func validateEgress(c *clusterv1.Cluster) field.ErrorList {
 		return field.ErrorList{field.Invalid(path, nil, err.Error())}
 	}
 	return nil
+}
+
+// SSHSkipsProxy warns that Git over SSH goes direct, as an HTTP proxy does not carry it.
+const SSHSkipsProxy = "the GitOps repository is read over SSH, which does not go through the proxy the cluster's add-ons use, so the forge has to be reachable directly"
+
+// sshSkipsProxy warns, without refusing, when a proxy applies to the cluster and its GitOps
+// repository is an ssh:// one.
+func (h *Hooks) sshSkipsProxy(c *clusterv1.Cluster) admission.Warnings {
+	g, _, err := optionalVariable[GitOps](c, gitopsVariable)
+	if err != nil || !g.Enabled || !g.sshURL() {
+		return nil
+	}
+	proxy, _, err := optionalVariable[EgressProxy](c, egressVariable)
+	if err != nil {
+		return nil
+	}
+	if env, _ := h.Egress.resolve(c, &proxy); !env.on() {
+		return nil
+	}
+	return admission.Warnings{SSHSkipsProxy}
 }
 
 // validateGitOps holds a cluster's GitOps to the host keys of its repository, which a repository
@@ -410,6 +485,11 @@ func validateGitOps(c *clusterv1.Cluster) field.ErrorList {
 	if g.Enabled && g.Repository.CABundle != "" {
 		if caErr := g.checkRepositoryCA(); caErr != nil {
 			return field.ErrorList{field.Invalid(path.Child("repository", "caBundle"), nil, caErr.Error())}
+		}
+	}
+	if g.Enabled {
+		if errs := g.checkSecretNames(path); len(errs) > 0 {
+			return errs
 		}
 	}
 	if !g.Enabled || (!g.UI && len(g.Admins) == 0) {

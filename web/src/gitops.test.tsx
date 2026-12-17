@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 
 import { App } from "./App";
 import { addonMemory, fieldProblems, newForm, request, summary } from "./create-form";
-import { applyStaged, fakeServer } from "./fake-server";
+import { applyStaged, fakeServer, type Route } from "./fake-server";
 import { GitOpsFields, gitOpsOf, gitOpsProblems, gitOpsVariable, newGitOps, type GitOpsChoice } from "./GitOps";
 import type { Cluster, ClusterClass } from "./types";
 
@@ -23,7 +23,7 @@ const choice = (over: Partial<GitOpsChoice>): GitOpsChoice => ({
 
 describe("the GitOps settings", () => {
   it("write the variable the class takes, and read it back", () => {
-    const g = choice({ path: "clusters/web", hostname: "argo.example.org", admins: "platform, ops" });
+    const g = choice({ path: "clusters/web", hostname: "argo.example.org", admins: "platform\nPlatform Admins, EU" });
     const v = gitOpsVariable(g);
     expect(v).toStrictEqual({
       enabled: true,
@@ -31,10 +31,10 @@ describe("the GitOps settings", () => {
       repository: { url: repo, revision: "main", path: "clusters/web" },
       auth: "none",
       hostname: "argo.example.org",
-      admins: ["platform", "ops"],
+      admins: ["platform", "Platform Admins, EU"],
       signIn: { clientSecret: "none" },
     });
-    expect(gitOpsOf(v)).toStrictEqual({ ...g, admins: "platform, ops" });
+    expect(gitOpsOf(v)).toStrictEqual({ ...g, admins: "platform\nPlatform Admins, EU" });
     // Switched off, what the cluster had stays, for switching on again.
     expect(gitOpsVariable({ ...g, engine: "" }, { enabled: true, repository: { url: repo } })).toStrictEqual({
       enabled: false,
@@ -53,6 +53,12 @@ describe("the GitOps settings", () => {
     expect(gitOpsProblems(choice({ auth: "deployKey" })).url).toMatch(/deploy key/u);
     expect(gitOpsProblems(choice({ url: "ssh://git@git.example.org/a.git" })).url).toMatch(/https:\/\//u);
     expect(gitOpsProblems(choice({ path: "../other" })).path).toBeDefined();
+    expect(gitOpsProblems(choice({ path: "clusters/my prod" })).path).toBeUndefined();
+    expect(gitOpsProblems(choice({ path: "clusters/zürich" })).path).toBeUndefined();
+    expect(gitOpsProblems(choice({ revision: "release+hotfix" })).revision).toBeUndefined();
+    for (const revision of ["my branch", "a..b", "a~1", ".hidden", "a.lock", "a//b", "a/", "@", "a@{b"]) {
+      expect(gitOpsProblems(choice({ revision })).revision).toBeDefined();
+    }
     expect(gitOpsProblems(choice({ auth: "existingSecret" })).existingSecret).toBeDefined();
     expect(gitOpsProblems(choice({ engine: "flux", ui: true })).ui).toMatch(/host name and a client secret/u);
     expect(gitOpsProblems(choice({ engine: "flux", ui: true, clientSecret: "stored" })).ui).toBe(
@@ -189,11 +195,49 @@ const cluster: Cluster = {
   gitops: {
     deployKey: "ssh-ed25519 AAAAC3Nza kubehenge clusters/web",
     deployKeyFingerprint: "SHA256:abc",
+    deployKeyUrl: "ssh://git@git.example.org/platform/clusters.git",
     hostKeys: ["ssh-ed25519 SHA256:def"],
   },
 };
 
+const newKey = {
+  deployKey: "ssh-ed25519 AAAAC3Nza kubehenge clusters/web",
+  deployKeyFingerprint: "SHA256:abc",
+};
+
 describe("a cluster's GitOps options", () => {
+  it("replace the deploy key and show it waiting for the forge, or why not", async () => {
+    window.history.replaceState(null, "", "/clusters/clusters/web/options");
+    const replaced = { deployKey: "ssh-ed25519 AAAANEW kubehenge clusters/web", deployKeyFingerprint: "SHA256:new" };
+    const rotate = "POST /api/clusters/clusters/web/gitops/rotate-key";
+    const routes: Record<string, Route> = {
+      "GET /api/session": { body: { user: "dev@pve", csrf: "c" } },
+      "GET /api/clusters/clusters/web": { body: cluster },
+      "GET /api/clusters/clusters/web/gitops/key": { body: { ...newKey, state: "accepted" } },
+      [rotate]: () => {
+        routes[rotate] = { body: { ...replaced, state: "waiting" } };
+        return { status: 409, body: { error: "the cluster has no deploy key yet" } };
+      },
+    };
+    const calls = fakeServer(routes);
+    const user = userEvent.setup({ delay: null });
+    render(<App />);
+    await user.click(await screen.findByRole("button", { name: "Edit GitOps" }));
+    const dialog = screen.getByRole("form", { name: "Edit GitOps" });
+    await expect(within(dialog).findByText("Accepted")).resolves.toBeInTheDocument();
+
+    await user.click(within(dialog).getByRole("button", { name: "New key" }));
+    await user.click(within(dialog).getByRole("button", { name: "Replace key" }));
+    await expect(within(dialog).findByText(/no deploy key yet/u)).resolves.toBeInTheDocument();
+    expect(within(dialog).getByLabelText("Deploy key")).toHaveTextContent("AAAAC3Nza");
+
+    await user.click(within(dialog).getByRole("button", { name: "New key" }));
+    await user.click(within(dialog).getByRole("button", { name: "Replace key" }));
+    await expect(within(dialog).findByText("Waiting for the forge")).resolves.toBeInTheDocument();
+    expect(within(dialog).getByLabelText("Deploy key")).toHaveTextContent("AAAANEW");
+    expect(calls.filter((c) => c.key === "POST /api/clusters/clusters/web/gitops/rotate-key")).toHaveLength(2);
+  });
+
   it("show the deploy key to copy and save a change", async () => {
     window.history.replaceState(null, "", "/clusters/clusters/web/options");
     const calls = fakeServer({
@@ -201,6 +245,7 @@ describe("a cluster's GitOps options", () => {
       "GET /api/clusters/clusters/web": { body: cluster },
       "PATCH /api/clusters/clusters/web": { body: cluster },
       "GET /api/clusters/clusters/web/credentials/gitops": { body: { purpose: "gitops", set: false, canChange: true } },
+      "GET /api/clusters/clusters/web/gitops/key": { body: { ...newKey, state: "accepted" } },
     });
     const user = userEvent.setup({ delay: null });
     render(<App />);
@@ -249,11 +294,31 @@ describe("a cluster's GitOps options", () => {
     });
   });
 
+  it("hide the deploy key once another repository URL is typed", async () => {
+    window.history.replaceState(null, "", "/clusters/clusters/web/options");
+    fakeServer({
+      "GET /api/session": { body: { user: "dev@pve", csrf: "c" } },
+      "GET /api/clusters/clusters/web": { body: cluster },
+      "GET /api/clusters/clusters/web/credentials/gitops": { body: { purpose: "gitops", set: false, canChange: true } },
+    });
+    const user = userEvent.setup({ delay: null });
+    render(<App />);
+
+    await user.click(await screen.findByRole("button", { name: "Edit GitOps" }));
+    const dialog = screen.getByRole("form", { name: "Edit GitOps" });
+    expect(within(dialog).getByLabelText("Deploy key")).toBeInTheDocument();
+    await user.clear(within(dialog).getByLabelText("URL"));
+    await user.type(within(dialog).getByLabelText("URL"), "ssh://git@git.example.org/other.git");
+    expect(within(dialog).queryByLabelText("Deploy key")).not.toBeInTheDocument();
+    expect(within(dialog).getByText("Deploy key shown here once saved")).toBeInTheDocument();
+  });
+
   it("let only those who may take the kubeconfig choose a repository", async () => {
     window.history.replaceState(null, "", "/clusters/clusters/web/options");
     const calls = fakeServer({
       "GET /api/session": { body: { user: "dev@pve", csrf: "c" } },
       "GET /api/clusters/clusters/web": { body: { ...cluster, allowed: { change: true, kubeconfig: false } } },
+      "GET /api/clusters/clusters/web/gitops/key": { body: { ...newKey, state: "waiting" } },
       "PATCH /api/clusters/clusters/web": { body: cluster },
     });
     const user = userEvent.setup({ delay: null });

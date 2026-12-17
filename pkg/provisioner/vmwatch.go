@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/url"
 	"slices"
 	"strings"
 	"time"
@@ -17,6 +18,8 @@ import (
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	"github.com/kubehenge/kubehenge/pkg/pve"
 )
 
 // VMsCondition is true on a Cluster while a VM of one of its machines does not run although its
@@ -122,13 +125,13 @@ type VMWatch struct {
 	// may read them (node_boot_logs), it also has the watch ask a machine's VM for its addresses
 	// (watchAddresses).
 	Files GuestFiles
+	// Holds, when set, is released at every look (addresshold.go).
+	Holds *AddressHolds
 
 	// seen is when each VM was first found in the state it is in, while that is not running.
 	seen map[int64]vmSeen
 	// zoned is the Proxmox VE node each VM's Kubernetes node was last found labelled with.
 	zoned map[int64]string
-	// restartDue holds the VMs whose zone label changed and whose CSI node plugin has not restarted.
-	restartDue map[int64]bool
 	// reported is the last warning told on a Cluster for each VM and reason, so that a retry that
 	// fails the same way says nothing again.
 	reported map[reportKey]string
@@ -157,6 +160,18 @@ type pveGuest struct {
 	Uptime int64 `json:"uptime"`
 }
 
+// pveResource is a guest with the fields only the template check reads, which Template is 1 for a VM template.
+type pveResource struct {
+	pveGuest
+
+	Tags     string `json:"tags"`
+	Template int    `json:"template"`
+	// MaxCPU, MaxMem and MaxDisk are the VM's sockets times cores, its memory in bytes and its boot disk in bytes.
+	MaxCPU  int64 `json:"maxcpu"`
+	MaxMem  int64 `json:"maxmem"`
+	MaxDisk int64 `json:"maxdisk"`
+}
+
 // pveStorageUse is a storage on one node as Proxmox VE's resource list shows it.
 type pveStorageUse struct {
 	Storage string `json:"storage"`
@@ -177,6 +192,12 @@ type vmLook struct {
 	maintenance map[string]bool
 	// gone is the nodes that have left the cluster for good, which no wait can bring back.
 	gone map[string]bool
+	// copies are the template lines whose identical tags more than one VM template carries, by line.
+	copies []templateCopies
+	// hardware is the cores, memory and boot disk of each VM, by VM ID.
+	hardware map[int64]vmHardware
+	// noQuorum is set while the node Kubehenge talks to has lost quorum. It is read on every look.
+	noQuorum bool
 }
 
 // NeedLeaderElection implements manager.LeaderElectionRunnable.
@@ -190,6 +211,11 @@ func (w *VMWatch) Start(ctx context.Context) error {
 			ctrl.LoggerFrom(ctx).WithName("vm-watch").Error(err, "reading Proxmox VE")
 			return
 		}
+		if w.Holds != nil {
+			if err := w.Holds.release(ctx, look.guests); err != nil {
+				ctrl.LoggerFrom(ctx).WithName("vm-watch").Error(err, "releasing the address holds")
+			}
+		}
 		eachCluster(ctx, w.Client, w.ClassNamespace, "vm-watch", func(ctx context.Context, c *clusterv1.Cluster) error {
 			return w.watch(ctx, c, look)
 		})
@@ -200,11 +226,11 @@ func (w *VMWatch) Start(ctx context.Context) error {
 func (w *VMWatch) read(ctx context.Context) (*vmLook, error) {
 	ctx, cancel := context.WithTimeout(ctx, watchReadTimeout)
 	defer cancel()
-	var guests []pveGuest
+	var guests []pveResource
 	if err := w.Proxmox.Get(ctx, "/cluster/resources?type=vm", &guests); err != nil {
 		return nil, fmt.Errorf("listing the VMs: %w", err)
 	}
-	look := &vmLook{guests: map[int64]pveGuest{}, down: map[int64]string{}}
+	look := &vmLook{guests: map[int64]pveGuest{}, hardware: map[int64]vmHardware{}, down: map[int64]string{}}
 	if err := w.Proxmox.Get(ctx, "/cluster/resources?type=storage", &look.storages); err != nil {
 		return nil, fmt.Errorf("listing the storages: %w", err)
 	}
@@ -216,11 +242,14 @@ func (w *VMWatch) read(ctx context.Context) (*vmLook, error) {
 	for _, n := range nodes {
 		look.nodes[n.Node] = n.Status
 	}
-	for _, g := range guests {
-		if g.Type == qemuType {
-			look.guests[g.VMID] = g
+	for i := range guests {
+		if g := &guests[i]; g.Type == qemuType {
+			look.guests[g.VMID] = g.pveGuest
+			look.hardware[g.VMID] = vmHardware{cpus: g.MaxCPU, memory: g.MaxMem, disk: g.MaxDisk}
 		}
 	}
+	look.copies = templateCopiesOf(guests)
+	look.noQuorum = noQuorum(ctx, w.Proxmox)
 	look.maintenance, look.gone = hostFactsOf(ctx, w.Proxmox, look.guests, &w.haErr)
 	w.settle(look)
 	w.forgetGone(look)
@@ -287,26 +316,38 @@ func (w *VMWatch) watch(ctx context.Context, c *clusterv1.Cluster, look *vmLook)
 	if err != nil {
 		return errors.Join(lostErr, err)
 	}
+	names, namesErr := NamesFor(w.WorkloadPool, c.Namespace, c.Name)
+	ceiling, graceErr := hostOutageGrace(c)
+	if namesErr != nil || graceErr != nil {
+		return errors.Join(lostErr, namesErr, graceErr)
+	}
+	vmsDown := vmsCondition(vms, look, ceiling, w.now())
+	if vmsDown != nil {
+		vmsDown.Message += w.missingBridges(ctx, vms, look)
+	}
 	vmsErr := errors.Join(
 		lostErr,
 		w.keepIdentity(ctx, c, vms, look),
-		w.mark(ctx, c, VMsCondition, vmsCondition(vms, look), "VMsRunning", "every VM of the cluster runs"),
+		w.mark(ctx, c, VMsCondition, vmsDown, "VMsRunning", "every VM of the cluster runs"),
+		w.mark(ctx, c, VMLeftPoolCondition, vmLeftPoolCondition(vms, names.Pool, look), "VMBackInPool", "every VM of the cluster is back in its pool"),
+		w.mark(ctx, c, VMDriftCondition, vmDriftCondition(vms, look), "VMMatchesSettings", "every VM of the cluster has the hardware its settings give"),
+		w.mark(ctx, c, TemplateDuplicateCondition, templateDuplicateCondition(c, look), "TemplateUnique", "no VM template copies another's tags"),
 		w.watchAddresses(ctx, c, look),
 	)
 	storage, _, err := optionalVariable[string](c, "storage")
-	ceiling, graceErr := hostOutageGrace(c)
-	if graceErr != nil {
-		return errors.Join(vmsErr, graceErr)
-	}
-	held, holdErr := w.holdMachines(ctx, vms, storage, look, ceiling)
+	held, holdErr := w.holdMachines(ctx, vms, storage, names.Pool, look, ceiling)
 	errs := errors.Join(vmsErr, err, holdErr,
 		w.mark(ctx, c, RemediationHeldCondition, held, "RemediationReleased", "replacement of the cluster's machines is no longer held"))
+	storages, storagesErr := clusterStorages(c)
+	errs = errors.Join(errs, storagesErr)
+	if storagesErr == nil {
+		errs = errors.Join(errs, w.mark(ctx, c, StorageCondition, storagesCondition(storages, vms, look), "StorageFreed",
+			fmt.Sprintf("storage %s is below %d%% full", strings.Join(storages, " and "), storageWarnPercent)))
+	}
 	if err != nil || storage == "" {
 		return errs
 	}
 	return errors.Join(errs,
-		w.mark(ctx, c, StorageCondition, storageCondition(storage, vms, look), "StorageFreed",
-			fmt.Sprintf("storage %s is below %d%% full", storage, storageWarnPercent)),
 		w.mark(ctx, c, StorageUnavailableCondition, storageUnavailableCondition(storage, vms, look, ceiling), "StorageAvailable",
 			fmt.Sprintf("storage %s is available again", storage)))
 }
@@ -319,7 +360,11 @@ type clusterVM struct {
 	vmName string
 	// node is the machine's Kubernetes node.
 	node string
-	m    *clusterv1.Machine
+	// providerID is the ProxmoxMachine's, proxmox://<SMBIOS UUID of its VM>.
+	providerID string
+	m          *clusterv1.Machine
+	// spec is the hardware the machine's ProxmoxMachine asks for.
+	spec *vmSpec
 }
 
 // clusterVMs lists the VMs of the cluster's machines that joined and are not being deleted.
@@ -333,9 +378,13 @@ func (w *VMWatch) clusterVMs(ctx context.Context, c *clusterv1.Cluster) ([]clust
 		return nil, fmt.Errorf("listing the cluster's ProxmoxMachines: %w", err)
 	}
 	ids := map[string]int64{}
+	providerIDs := map[string]string{}
+	specs := map[string]*vmSpec{}
 	for i := range pms.Items {
 		if vmid, found, _ := unstructured.NestedInt64(pms.Items[i].Object, "spec", "virtualMachineID"); found {
 			ids[pms.Items[i].GetName()] = vmid
+			providerIDs[pms.Items[i].GetName()], _, _ = unstructured.NestedString(pms.Items[i].Object, "spec", "providerID")
+			specs[pms.Items[i].GetName()] = vmSpecOf(&pms.Items[i])
 		}
 	}
 	var vms []clusterVM
@@ -345,14 +394,19 @@ func (w *VMWatch) clusterVMs(ctx context.Context, c *clusterv1.Cluster) ([]clust
 		if !ok || m.Status.NodeRef.Name == "" {
 			continue
 		}
-		vms = append(vms, clusterVM{machine: m.Name, vmid: vmid, vmName: m.Status.NodeRef.Name, node: m.Status.NodeRef.Name, m: m})
+		vms = append(vms, clusterVM{
+			machine: m.Name, vmid: vmid, vmName: m.Status.NodeRef.Name, node: m.Status.NodeRef.Name,
+			providerID: providerIDs[m.Spec.InfrastructureRef.Name], m: m, spec: specs[m.Spec.InfrastructureRef.Name],
+		})
 	}
 	slices.SortFunc(vms, func(a, b clusterVM) int { return int(a.vmid - b.vmid) })
 	return vms, nil
 }
 
 // vmsCondition says which of the cluster's VMs do not run, nil when all do.
-func vmsCondition(vms []clusterVM, look *vmLook) *metav1.Condition {
+// A stopped VM's machine is held for ceiling from when the hold began, so its entry says when the
+// machine is replaced unless the VM starts.
+func vmsCondition(vms []clusterVM, look *vmLook, ceiling time.Duration, now time.Time) *metav1.Condition {
 	var down []string
 	found := map[string]bool{}
 	for _, vm := range vms {
@@ -361,7 +415,11 @@ func vmsCondition(vms []clusterVM, look *vmLook) *metav1.Condition {
 			continue
 		}
 		found[reason] = true
-		down = append(down, fmt.Sprintf("%s (VM %d on %s) %s", vm.machine, vm.vmid, look.guests[vm.vmid].Node, vmStateWords[reason]))
+		entry := fmt.Sprintf("%s (VM %d on %s) %s", vm.machine, vm.vmid, look.guests[vm.vmid].Node, vmStateWords[reason])
+		if reason == VMsStopped {
+			entry += replacementNote(vm.m, ceiling, now)
+		}
+		down = append(down, entry)
 	}
 	if len(down) == 0 {
 		return nil
@@ -380,6 +438,77 @@ func vmsCondition(vms []clusterVM, look *vmLook) *metav1.Condition {
 		Status: metav1.ConditionTrue, Reason: worst,
 		Message: strings.Join(down, "; ") + ". " + strings.Join(advice, " "),
 	}
+}
+
+// missingBridges names the bridge of each stopped VM's first network device that its node no longer
+// has, as sentences to follow the condition's message. It reads Proxmox VE afresh, and what it cannot
+// read it leaves out.
+func (w *VMWatch) missingBridges(ctx context.Context, vms []clusterVM, look *vmLook) string {
+	ctx, cancel := context.WithTimeout(ctx, watchReadTimeout)
+	defer cancel()
+	have := map[string][]string{}
+	var out strings.Builder
+	for _, vm := range vms {
+		g := look.guests[vm.vmid]
+		if look.down[vm.vmid] != VMsStopped || look.nodes[g.Node] != nodeOnline {
+			continue
+		}
+		var config map[string]any
+		if err := w.Proxmox.Get(ctx, fmt.Sprintf("/nodes/%s/qemu/%d/config", url.PathEscape(g.Node), vm.vmid), &config); err != nil {
+			continue
+		}
+		bridge := bridgeOf(fmt.Sprint(config["net0"]))
+		if bridge == "" {
+			continue
+		}
+		if _, read := have[g.Node]; !read {
+			var ifaces []pve.NetworkIface
+			if err := w.Proxmox.Get(ctx, "/nodes/"+url.PathEscape(g.Node)+"/network?type=any_bridge", &ifaces); err != nil {
+				continue
+			}
+			have[g.Node] = []string{}
+			for _, i := range ifaces {
+				have[g.Node] = append(have[g.Node], i.Iface)
+			}
+		}
+		if !slices.Contains(have[g.Node], bridge) {
+			fmt.Fprintf(&out, " Bridge %s of VM %d is missing on %s. Add it there, or give the VM another bridge.", bridge, vm.vmid, g.Node)
+		}
+	}
+	return out.String()
+}
+
+// bridgeOf is the bridge a network device setting such as "virtio=AA:BB,bridge=vmbr0,tag=5" names.
+func bridgeOf(net string) string {
+	for field := range strings.SplitSeq(net, ",") {
+		if bridge, ok := strings.CutPrefix(field, "bridge="); ok {
+			return bridge
+		}
+	}
+	return ""
+}
+
+// storagesCondition is the storageCondition of each of the cluster's storages in one condition, as
+// full as its fullest.
+func storagesCondition(storages []string, vms []clusterVM, look *vmLook) *metav1.Condition {
+	var out *metav1.Condition
+	var parts []string
+	for _, s := range storages {
+		c := storageCondition(s, vms, look)
+		if c == nil {
+			continue
+		}
+		parts = append(parts, StorageSummary(c.Message))
+		if out == nil || c.Reason == StorageFull {
+			out = c
+		}
+	}
+	if out == nil {
+		return nil
+	}
+	merged := *out
+	merged.Message = strings.Join(parts, " ") + storageWhy
+	return &merged
 }
 
 // storageCondition says on which nodes the cluster's storage is nearly full: those its VMs run on,

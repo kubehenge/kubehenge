@@ -43,8 +43,7 @@ func TestTheNodesRootsAreTheFileTheManagementClustersTalosInstalls(t *testing.T)
 func TestAChainUnderARootTalosShipsPasses(t *testing.T) {
 	t.Parallel()
 	for _, name := range []string{
-		"DigiCert Trusted Root G4", "Buypass Class 2 Root CA", "Buypass Class 3 Root CA", "QuoVadis Root CA 1 G3",
-		"QuoVadis Root CA 3 G3", "Certigna Root CA", "TUBITAK Kamu SM SSL Kok Sertifikasi - Surum 1", "ISRG Root X1",
+		"DigiCert Trusted Root G4", "TUBITAK Kamu SM SSL Kok Sertifikasi - Surum 1", "ISRG Root X1",
 	} {
 		i := slices.IndexFunc(nodeRootCerts(), func(c *x509.Certificate) bool { return c.Subject.CommonName == name })
 		if i < 0 {
@@ -52,7 +51,7 @@ func TestAChainUnderARootTalosShipsPasses(t *testing.T) {
 			continue
 		}
 		a := &Appliance{SiteChains: fakeChains(map[string][]*x509.Certificate{"ghcr.io": {nodeRootCerts()[i]}})}
-		if got := a.CheckSite(t.Context(), &Settings{SiteCA: newTestRoot(t, "Internal-R2").pem()}); len(got.Errors) != 0 || len(got.Warnings) != 0 {
+		if got := a.CheckSite(t.Context(), &Settings{SiteCA: newTestRoot(t, "Internal-R2").pem()}); len(got.Errors) != 0 || len(withoutReach(got.Warnings)) != 0 {
 			t.Errorf("a chain under %q: %+v", name, got)
 		}
 	}

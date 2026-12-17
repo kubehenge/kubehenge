@@ -88,6 +88,7 @@ type serveOptions struct {
 func newServeCommand(conn *pve.Config) *cobra.Command {
 	o := &serveOptions{}
 	s, a := &o.s, &o.a
+	var useFallbacks func() error
 	cmd := &cobra.Command{
 		Use:   "serve",
 		Short: "Serve Kubehenge's web interface",
@@ -104,12 +105,15 @@ interface.extraNamespaces adds. --demo refuses every change and, without --tls-c
 on a loopback address only.`,
 		Args: noArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			if err := useFallbacks(); err != nil {
+				return err
+			}
 			o.listenChanged = cmd.Flags().Changed("listen")
 			return o.run(cmd.Context(), conn)
 		},
 	}
 	f := cmd.Flags()
-	proxmoxFlags(f, conn)
+	useFallbacks = proxmoxFlags(f, conn)
 	f.StringVar(&o.listen, "listen", ":8443", "address to serve on")
 	f.StringVar(&o.httpListen, "http-listen", "", "with --appliance-dir, an address to serve HTTP on, such as :80")
 	f.StringVar(&o.certFile, "tls-cert", "", "PEM file with the interface's certificate and intermediates")
@@ -126,6 +130,8 @@ on a loopback address only.`,
 		"address or CIDR range of a reverse proxy in front of the interface, repeatable (env KUBEHENGE_TRUSTED_PROXIES)")
 	f.StringSliceVar(&o.a.HostTimeServers, "time-server", timeServersDefault(),
 		"with --appliance-dir, a time server of the Proxmox VE host, repeatable (env KUBEHENGE_TIME_SERVERS)")
+	f.StringVar(&o.a.HostProxy, "host-proxy", os.Getenv("KUBEHENGE_HOST_PROXY"),
+		"with --appliance-dir, the proxy address of the Proxmox VE host, without credentials (env KUBEHENGE_HOST_PROXY)")
 	f.StringVar(&a.Dir, "appliance-dir", "", "run as Kubehenge's appliance, keeping its state in this directory")
 	f.StringVar(&a.KeyDir, "key-dir", "", "with --appliance-dir, a directory on a volume that backups leave out, for the keys")
 	f.StringVar(&o.headlampListen, "headlamp-listen", "", "address to serve the shared Headlamp on, behind the interface's sign-in, or empty for none")
@@ -134,7 +140,7 @@ on a loopback address only.`,
 	f.IntVar(&s.ApplianceVMID, "appliance-vmid", applianceVMIDDefault(), "the appliance's guest ID in Proxmox VE (env KUBEHENGE_APPLIANCE_VMID)")
 	f.StringVar(&a.Module, "module", "/usr/share/kubehenge/management-cluster", "the management-cluster module the appliance applies")
 	f.StringVar(&a.Tofu, "tofu", "/usr/local/bin/tofu", "the OpenTofu binary the appliance runs")
-	f.StringVar(&o.updateSpool, "update-spool", "/var/lib/kubehenge-update", "the appliance updater's spool, where upgrades are requested")
+	f.StringVar(&o.updateSpool, "update-spool", defaultUpdateSpool, "the appliance updater's spool, where upgrades are requested")
 	f.StringVar(&o.releaseIndex, "release-index", releaseIndexDefault(), "URL of the signed index of Kubehenge's releases (env KUBEHENGE_RELEASE_INDEX)")
 	f.BoolVar(&o.demo, "demo", false, "serve sample clusters, with no Proxmox VE or management cluster behind them")
 	f.StringVar(&o.demoTime, "demo-time", "", "with --demo, stop the demo's clock at this RFC 3339 time, for screenshots that come out the same every run")
@@ -195,6 +201,7 @@ func (o *serveOptions) run(ctx context.Context, conn *pve.Config) error {
 		return newClient(cfg, scheme)
 	}
 	s.Accounts, s.Assets, s.ProxmoxURL = accounts, ui.Frontend(), conn.URL
+	s.NotifyClient = savedProxyClient(o.a.Dir, conn.URL, 0)
 	s.Releases = &provisioner.ChannelServer{
 		HTTP: savedProxyClient(o.a.Dir, conn.URL, releaseChannelTimeout), URLs: provisioner.DefaultChannelURLs, Pins: provisioner.DefaultReleasePins(),
 		Store: &provisioner.PinStore{Reader: s.ManagementReader(), Namespace: s.ClassNamespace},
@@ -340,19 +347,31 @@ func newClient(cfg *rest.Config, scheme *runtime.Scheme) (client.Client, error) 
 	return c, nil
 }
 
+// readProxmoxCA reads the CA the appliance needs, which the management cluster verifies the API with.
+func readProxmoxCA(conn *pve.Config) ([]byte, error) {
+	if conn.CAFile == "" {
+		return nil, errors.New("--proxmox-ca is required in the appliance: the management cluster verifies the Proxmox VE API with it")
+	}
+	ca, err := os.ReadFile(conn.CAFile)
+	if err != nil {
+		return nil, fmt.Errorf("--proxmox-ca: %w", err)
+	}
+	return ca, nil
+}
+
 // setUpAppliance makes the interface the appliance's, which sets up the management cluster, builds
 // templates and upgrades itself.
 func (o *serveOptions) setUpAppliance(conn *pve.Config) error {
 	s, a := &o.s, &o.a
-	if conn.CAFile == "" {
-		return errors.New("--proxmox-ca is required in the appliance: the management cluster verifies the Proxmox VE API with it")
-	}
-	ca, err := os.ReadFile(conn.CAFile)
+	ca, err := readProxmoxCA(conn)
 	if err != nil {
-		return fmt.Errorf("--proxmox-ca: %w", err)
+		return err
 	}
 	a.ProxmoxURL, a.ProxmoxCA, a.ProxmoxCAFile, a.ProxmoxInsecure, a.Log, a.Release = conn.URL, string(ca), conn.CAFile, conn.Insecure, s.Log, release.Version
 	s.ProxmoxInsecure = conn.Insecure
+	if err = a.UseFallbacks(); err != nil {
+		return fmt.Errorf("the saved Proxmox VE fallbacks: %w", err)
+	}
 	a.InterfaceKubeconfig = appliance.InterfaceKubeconfig
 	if s.Accounts != nil {
 		a.NextID = s.Accounts.NextID
@@ -386,25 +405,7 @@ func (o *serveOptions) setUpAppliance(conn *pve.Config) error {
 		return newClientset(cfg)
 	}
 	pveConfig := *conn
-	s.MakeTemplate = func(ctx context.Context, t *pve.Ticket, b templates.Builder, tpl *templates.Template) (int, error) {
-		session, connErr := pve.ConnectSession(pveConfig, t)
-		if connErr != nil {
-			return 0, fmt.Errorf("connecting to Proxmox VE as %s: %w", t.Username, connErr)
-		}
-		b.Client, b.Sources, b.Proxy = session, templates.DefaultSources(provisioner.DefaultReleasePins().Talos()), savedGuestProxy(a)
-		b.Sources.HTTP = savedProxyClient(a.Dir, pveConfig.URL, b.Sources.HTTP.Timeout)
-		if saved := a.SavedSettings(); saved != nil && saved.WorkloadVMIDRange != nil {
-			b.FirstVMID, b.LastVMID = int(saved.WorkloadVMIDRange.Start), int(saved.WorkloadVMIDRange.End)
-		}
-		return b.Create(ctx, tpl)
-	}
-	s.OfferTemplates = func(ctx context.Context, kube client.Client, t *pve.Ticket) error {
-		session, connErr := pve.ConnectSession(pveConfig, t)
-		if connErr != nil {
-			return fmt.Errorf("connecting to Proxmox VE as %s: %w", t.Username, connErr)
-		}
-		return (&provisioner.TemplateVersions{Client: kube, ClassNamespace: s.ClassNamespace, Proxmox: session}).PublishOffered(ctx)
-	}
+	setUpTemplates(s, a, pveConfig)
 	s.Upgrades = &ui.Upgrades{
 		Spool:        appliance.Spool(o.updateSpool),
 		Index:        o.releaseIndex,
@@ -415,6 +416,46 @@ func (o *serveOptions) setUpAppliance(conn *pve.Config) error {
 		Keys:         release.PublicKeys(),
 	}
 	return nil
+}
+
+// setUpTemplates lets the interface build, list and offer templates as the signed-in user.
+func setUpTemplates(s *ui.Server, a *appliance.Appliance, pveConfig pve.Config) {
+	s.MakeTemplate = func(ctx context.Context, t *pve.Ticket, b templates.Builder, tpl *templates.Template) (int, error) {
+		session, connErr := pve.ConnectSession(pveConfig, t)
+		if connErr != nil {
+			return 0, fmt.Errorf("connecting to Proxmox VE as %s: %w", t.Username, connErr)
+		}
+		b.Client, b.Sources, b.Proxy = session, templates.DefaultSources(provisioner.DefaultReleasePins().Talos()), savedGuestProxy(a)
+		b.Sources.HTTP = savedProxyClient(a.Dir, pveConfig.URL, b.Sources.HTTP.Timeout)
+		b.Sources.Outbound = a.OutboundEnv
+		if saved := a.SavedSettings(); saved != nil && saved.WorkloadVMIDRange != nil {
+			b.FirstVMID, b.LastVMID = int(saved.WorkloadVMIDRange.Start), int(saved.WorkloadVMIDRange.End)
+		}
+		return b.Create(ctx, tpl)
+	}
+	s.Sites = func(ctx context.Context, t *pve.Ticket) (*provisioner.Sites, error) {
+		return readSites(ctx, pveConfig, t)
+	}
+	s.OfferTemplates = func(ctx context.Context, kube client.Client, t *pve.Ticket) error {
+		session, connErr := pve.ConnectSession(pveConfig, t)
+		if connErr != nil {
+			return fmt.Errorf("connecting to Proxmox VE as %s: %w", t.Username, connErr)
+		}
+		return (&provisioner.TemplateVersions{Client: kube, ClassNamespace: s.ClassNamespace, Proxmox: session}).PublishOffered(ctx)
+	}
+}
+
+// readSites reads where the storages and templates can be used, as the signed-in user.
+func readSites(ctx context.Context, conn pve.Config, t *pve.Ticket) (*provisioner.Sites, error) {
+	session, err := pve.ConnectSession(conn, t)
+	if err != nil {
+		return nil, fmt.Errorf("connecting to Proxmox VE as %s: %w", t.Username, err)
+	}
+	sites, err := (&provisioner.Proxmox{Client: session}).Sites(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("reading the Proxmox VE sites: %w", err)
+	}
+	return sites, nil
 }
 
 // setUpHeadlamp puts the shared Headlamp behind the interface's sign-in, when asked for.
@@ -437,6 +478,7 @@ func (o *serveOptions) setUpHeadlamp() error {
 	if err != nil {
 		return fmt.Errorf("--listen: %w", err)
 	}
+	o.a.HeadlampDir = filepath.Dir(o.headlampKubeconfig)
 	o.s.Headlamp = &ui.Headlamp{Upstream: up, Kubeconfig: o.headlampKubeconfig, Port: port, InterfacePort: interfacePort}
 	return nil
 }
@@ -451,6 +493,7 @@ func (o *serveOptions) loadCertificate(now time.Time) error {
 	}
 	if o.a.Dir != "" {
 		m := acme.New(o.a.Dir)
+		m.Transport = (&appliance.SavedTransport{Dir: o.a.Dir, ProxmoxURL: o.s.ProxmoxURL}).Clone
 		m.Log, m.HTTPListening = o.s.Log, o.httpListen != ""
 		m.Name = func() string {
 			u, err := url.Parse(o.s.PublicAddress())

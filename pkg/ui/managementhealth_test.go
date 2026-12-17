@@ -106,6 +106,15 @@ func TestManagementHealthSaysWhenHostMaintenanceIsNotVisible(t *testing.T) {
 	}
 }
 
+func TestManagementHealthIsDegradedWithoutQuorum(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, reachMap(`{"ok":true,"noQuorum":true,"checked":"2026-01-02T12:00:00Z"}`))
+	got := readHealth(t, h, "admin@pve", http.StatusOK)
+	if got.Proxmox == nil || !got.Proxmox.NoQuorum || got.Verdict != managementDegraded {
+		t.Fatalf("health %+v, verdict %q, want degraded with no quorum", got.Proxmox, got.Verdict)
+	}
+}
+
 func TestManagementHealthNamesTheNodesThatDoNotAnswerForwardedCalls(t *testing.T) {
 	t.Parallel()
 	raw := `{"ok":true,"checked":"2026-01-02T12:00:00Z","unreachable":[{"node":"pve2","reason":"HTTP 596: certificate verify failed"}]}`
@@ -180,6 +189,20 @@ func TestManagementVerdictIsDegradedByAnyShortfall(t *testing.T) {
 	} {
 		if got := tc.v.verdictOf(); got != tc.want {
 			t.Errorf("%s: %s, want %s", name, got, tc.want)
+		}
+	}
+}
+
+func TestPinnedLeafNoteSaysSoOnlyForALeaf(t *testing.T) {
+	t.Parallel()
+	ca := issueSiteCert(t, "root", nil, true)
+	leaf := issueSiteCert(t, "pve.internal", &ca, false)
+	if got := pinnedLeafNote(leaf.pem()); !strings.Contains(got, "--proxmox-ca") {
+		t.Errorf("a pinned leaf gave note %q, want the remedy", got)
+	}
+	for name, pem := range map[string]string{"a CA": ca.pem(), "nothing": "", "garbage": "not a certificate"} {
+		if got := pinnedLeafNote(pem); got != "" {
+			t.Errorf("%s gave note %q, want none", name, got)
 		}
 	}
 }

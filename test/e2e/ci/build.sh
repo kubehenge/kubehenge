@@ -16,13 +16,16 @@ script=$(readlink -f "$0")
 here=$(dirname "${script}")
 repo=$(readlink -f "${here}/../../..")
 # The registry up.sh runs, pinned there.
-image=$(sed -n 's/^REGISTRY_IMAGE=//p' "${here}/up.sh")
-[ -n "${image}" ]
+REGISTRY_IMAGE=$(sed -n 's/^REGISTRY_IMAGE=//p' "${here}/up.sh")
+[ -n "${REGISTRY_IMAGE}" ]
+# shellcheck source=test/e2e/ci/pull-registry.sh
+. "${here}/pull-registry.sh"
+pull_registry_image
 
 mkdir -p "${out}/registry"
 out=$(readlink -f "${out}")
 docker run -d --name kubehenge-e2e-build-registry -p 127.0.0.1:5000:5000 \
-    -v "${out}/registry:/var/lib/registry" -e OTEL_TRACES_EXPORTER=none "${image}" > /dev/null
+    -v "${out}/registry:/var/lib/registry" -e OTEL_TRACES_EXPORTER=none "${REGISTRY_IMAGE}" > /dev/null
 trap 'docker rm -f kubehenge-e2e-build-registry > /dev/null' EXIT
 registry=127.0.0.1:5000
 

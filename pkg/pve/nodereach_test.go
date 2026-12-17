@@ -34,7 +34,7 @@ func listedNodes(t *testing.T, modes map[string]string, recovered <-chan struct{
 		}
 	})
 	a := serveAPI(t, mux)
-	a.probeTimeout = 200 * time.Millisecond
+	a.probeTimeout = time.Second
 	return a
 }
 

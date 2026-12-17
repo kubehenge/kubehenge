@@ -34,8 +34,11 @@ func (r *Reconciler) reconcileGitOps(ctx context.Context, cluster *clusterv1.Clu
 		}
 		waiting = waiting || w
 	}
-	if !g.Enabled || waiting {
-		return waiting, nil
+	if !g.Enabled {
+		return waiting, r.setGitOpsSync(ctx, cluster, nil)
+	}
+	if waiting {
+		return true, nil
 	}
 	workload, found, err := r.Remotes.get(ctx, cluster)
 	if err != nil || !found {
@@ -45,12 +48,19 @@ func (r *Reconciler) reconcileGitOps(ctx context.Context, cluster *clusterv1.Clu
 	if err != nil {
 		r.Remotes.forget(cluster)
 	}
-	return waiting, err
+	if err != nil || waiting {
+		return waiting, err
+	}
+	young, err := r.keepGitOpsSync(ctx, cluster, workload.client, g)
+	if err != nil {
+		r.Remotes.forget(cluster)
+	}
+	return young, err
 }
 
 // removeGitOps removes an engine the cluster no longer runs, leaving what it deployed running:
 // first what would have the engine delete it, or hold its CRDs back, then its chart. It reports
-// whether it waits for the engine to let go.
+// whether it waits for the engine to let go, or for the cluster to answer.
 func (r *Reconciler) removeGitOps(ctx context.Context, cluster *clusterv1.Cluster, engine string) (bool, error) {
 	proxy := gitOpsProxy(cluster, engine)
 	there, err := r.anyProxy(ctx, cluster, proxy)
@@ -58,23 +68,21 @@ func (r *Reconciler) removeGitOps(ctx context.Context, cluster *clusterv1.Cluste
 		return false, err
 	}
 	workload, found, err := r.Remotes.get(ctx, cluster)
-	if err != nil {
-		return false, err
+	if err != nil || !found {
+		return true, err
 	}
-	if found {
-		release := releaseArgoCD
-		if engine == flux {
-			release = releaseFlux
-		}
-		done, err := release(ctx, workload.client)
-		if err != nil {
-			r.Remotes.forget(cluster)
-			return false, fmt.Errorf("removing %s: %w", addonNames[engine], err)
-		}
-		if !done {
-			ctrl.LoggerFrom(ctx).Info("waiting for the GitOps engine to let go of what it deployed before removing it", "engine", engine)
-			return true, nil
-		}
+	release := releaseArgoCD
+	if engine == flux {
+		release = releaseFlux
+	}
+	done, err := release(ctx, workload.client)
+	if err != nil {
+		r.Remotes.forget(cluster)
+		return false, fmt.Errorf("removing %s: %w", addonNames[engine], err)
+	}
+	if !done {
+		ctrl.LoggerFrom(ctx).Info("waiting for the GitOps engine to let go of what it deployed before removing it", "engine", engine)
+		return true, nil
 	}
 	return false, r.removeProxies(ctx, cluster, proxy)
 }
@@ -307,7 +315,7 @@ func (r *Reconciler) repositoryAuth(ctx context.Context, cluster *clusterv1.Clus
 	case gitAuthToken:
 		stored, ok, err := r.credential(ctx, cluster, gitOpsPurpose)
 		if err != nil || !ok {
-			return nil, "the repository's token, stored as the cluster's " + gitOpsPurpose + " credential", err
+			return nil, "the repository's token, Secret " + CredentialName(cluster.Name, gitOpsPurpose), err
 		}
 		creds := map[string][]byte{usernameKey: stored[usernameKey], passwordKey: stored[passwordKey]}
 		return creds, "", nil

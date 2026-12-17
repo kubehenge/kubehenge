@@ -116,3 +116,31 @@ func TestOpenVSwitchTaggedInternalPortNeedsTheSameVLAN(t *testing.T) {
 		}
 	}
 }
+
+// A default route on an Open vSwitch internal port is the port's bridge and tag, as vmbr0.20 is for a
+// Linux bridge.
+func TestOpenVSwitchDefaultRouteOnInternalPort(t *testing.T) {
+	t.Parallel()
+	for tag, want := range map[string]string{"20": "20", "": ""} {
+		port := `{"type":"OVSIntPort","iface":"vlan20","ovs_bridge":"vmbr0"`
+		if tag != "" {
+			port += `,"ovs_tag":` + tag
+		}
+		h := newHarness(t, opts{})
+		h.exec.on("pvesh get /nodes/pve1/network", `[{"type":"OVSBridge","iface":"vmbr0"},`+port+`}]`)
+		h.exec.on("pvesh get /nodes/pve1/network/vmbr0", `{"iface":"vmbr0","type":"OVSBridge"}`)
+		h.exec.on("ip -4 route show default", "default via 10.20.0.254 dev vlan20\n")
+		h.exec.on("ip -4 -o addr show dev vmbr0", "")
+		h.exec.on("ip -4 -o addr show dev vlan20", "9: vlan20    inet 10.20.0.1/24 scope global vlan20\n")
+		h.exec.on("ip -4 route show default dev vlan20", "default via 10.20.0.254 dev vlan20\n")
+		s := h.session(Config{})
+		if err := s.Prepare(context.Background()); err != nil {
+			t.Fatalf("tag %q: %v", tag, err)
+		}
+		f := s.Facts
+		if f.DefaultBridge != "vmbr0" || f.DefaultVLAN != want || s.Cfg.VLAN != want || f.Device != "vlan20" ||
+			f.Prefix.String() != "10.20.0.1/24" || f.Gateway != "10.20.0.254" {
+			t.Errorf("tag %q: bridge %q, vlan %q/%q, device %q, prefix %v, gateway %q", tag, f.DefaultBridge, f.DefaultVLAN, s.Cfg.VLAN, f.Device, f.Prefix, f.Gateway)
+		}
+	}
+}

@@ -159,6 +159,8 @@ function StoredCredentialField({
   const { data: stored, error: readError, put } = read;
   // The values being typed. None while the field only shows what is stored.
   const [values, setValues] = useState<Record<string, string> | undefined>(opened(startOpen));
+  // The stored version the form was opened against, which a poll meanwhile does not change.
+  const [openedOn, setOpenedOn] = useState<string>();
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
@@ -201,7 +203,7 @@ function StoredCredentialField({
 
   const save = (): void => {
     if (values !== undefined && complete) {
-      void run(async () => api.storeCredential(purpose, values, refOf(namespace, name)));
+      void run(async () => api.storeCredential(purpose, { values, resourceVersion: openedOn }, refOf(namespace, name)));
     }
   };
 
@@ -297,7 +299,13 @@ function StoredCredentialField({
               Delete
             </button>
           )}
-          <button type="button" onClick={() => setValues({})}>
+          <button
+            type="button"
+            onClick={() => {
+              setOpenedOn(stored.resourceVersion);
+              setValues({});
+            }}
+          >
             {stored.set ? "Replace" : "Set"}
           </button>
         </div>

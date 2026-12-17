@@ -45,3 +45,24 @@ func TestSavedTransportTrustsTheSiteCA(t *testing.T) {
 		t.Error("a server no authority signs was reached without a site CA")
 	}
 }
+
+func TestSavedTransportTrustsTheExtraCA(t *testing.T) {
+	t.Parallel()
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) }))
+	t.Cleanup(server.Close)
+	own := string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw}))
+
+	reach := func(extra string) error {
+		resp, err := (&http.Client{Transport: &SavedTransport{Dir: t.TempDir(), ExtraCA: extra}, Timeout: 10 * time.Second}).Get(server.URL) //nolint:noctx // a test server
+		if err == nil {
+			_ = resp.Body.Close()
+		}
+		return err
+	}
+	if err := reach(own); err != nil {
+		t.Errorf("a server the extra CA signs: %v", err)
+	}
+	if err := reach(""); err == nil {
+		t.Error("a server no authority signs was reached without the extra CA")
+	}
+}

@@ -1,6 +1,9 @@
 package ui
 
 import (
+	"fmt"
+	"regexp"
+	"strings"
 	"time"
 
 	"k8s.io/apimachinery/pkg/api/meta"
@@ -38,6 +41,7 @@ func watchAttention(c *clusterv1.Cluster, a *attention) {
 		a.add(severity, sectionClusterAPI, what, cond.Message, cond.LastTransitionTime.Time)
 	}
 	templateAttention(c, a)
+	talosFailedAttention(c, a)
 	addonWaitAttention(c, a)
 	if cond := trueCondition(c, provisioner.NodeCustomisationCondition); cond != nil {
 		a.add(severityWarning, sectionClusterAPI, "Node customisation misses a reference", cond.Message, cond.LastTransitionTime.Time)
@@ -54,6 +58,9 @@ func watchAttention(c *clusterv1.Cluster, a *attention) {
 		a.add(severityWarning, sectionControlPlane, "etcd disk slow", provisioner.EtcdLatencySummary(cond.Message), cond.LastTransitionTime.Time)
 	}
 	vmAttention(c, a)
+	if cond := meta.FindStatusCondition(c.Status.Conditions, provisioner.EtcdSnapshotCondition); cond != nil && cond.Status == metav1.ConditionFalse {
+		a.add(severityWarning, sectionBackups, "etcd snapshot failing", cond.Message, cond.LastTransitionTime.Time)
+	}
 	if cond := trueCondition(c, provisioner.StorageCondition); cond != nil {
 		severity, what := severityWarning, "Storage nearly full"
 		if cond.Reason == provisioner.StorageFull {
@@ -62,6 +69,12 @@ func watchAttention(c *clusterv1.Cluster, a *attention) {
 		a.add(severity, sectionVolumes, what, provisioner.StorageSummary(cond.Message), cond.LastTransitionTime.Time)
 	}
 }
+
+// ingressCertificateDocs is the troubleshooting entry for a default certificate cert-manager does not issue.
+const ingressCertificateDocs = "https://kubehenge.dev/troubleshooting#the-default-certificate-is-not-issued"
+
+// gitOpsDocs is the troubleshooting entry for a repository that does not sync.
+const gitOpsDocs = "https://kubehenge.dev/troubleshooting#gitops"
 
 // addonWaitAttention adds the add-ons the controller holds back: those another install of their
 // software blocks, and those that wait, with every line of what they wait for.
@@ -82,6 +95,14 @@ func addonWaitAttention(c *clusterv1.Cluster, a *attention) {
 			severity, what = severityWarning, "Add-ons wait for a credential"
 		}
 		a.add(severity, sectionAddons, what, cond.Message, cond.LastTransitionTime.Time)
+	}
+	if cond := trueCondition(c, provisioner.IngressCertificateNotReadyCondition); cond != nil {
+		a.add(severityWarning, sectionAddons, "Certificate not issued", cond.Message, cond.LastTransitionTime.Time)
+		(*a)[len(*a)-1].Docs = ingressCertificateDocs
+	}
+	if cond := trueCondition(c, provisioner.GitOpsNotSyncedCondition); cond != nil {
+		a.add(severityWarning, sectionAddons, "Repository not synced", cond.Message, cond.LastTransitionTime.Time)
+		(*a)[len(*a)-1].Docs = gitOpsDocs
 	}
 	stepAttention(c, a, provisioner.GatewayAPIReadyCondition, "Gateway API")
 	stepAttention(c, a, provisioner.RancherRegisteredCondition, "Rancher registration")
@@ -129,6 +150,8 @@ func templateAttention(c *clusterv1.Cluster, a *attention) {
 			what = "Template waits to build"
 		case provisioner.HealFailed:
 			severity, what = severityWarning, "Template build failed"
+		case provisioner.HealOff:
+			severity, what = severityWarning, "Template refresh off"
 		}
 		a.add(severity, sectionNodes, what, cond.Message, cond.LastTransitionTime.Time)
 	}
@@ -194,4 +217,24 @@ func trueCondition(c *clusterv1.Cluster, kind string) *metav1.Condition {
 		return nil
 	}
 	return cond
+}
+
+// talosFailedFormat reads the annotation of a failed Talos node upgrade: "<node> to <release> at
+// <time>: <why>".
+var talosFailedFormat = regexp.MustCompile(`(?s)^(\S+) to (\S+) at (\S+): (.*)$`)
+
+// talosFailedAttention adds a failed Talos node upgrade, which holds the cluster's other nodes.
+func talosFailedAttention(c *clusterv1.Cluster, a *attention) {
+	text, failed := c.Annotations[provisioner.TalosUpgradeFailedAnnotation]
+	if !failed {
+		return
+	}
+	var since time.Time
+	message := text
+	if g := talosFailedFormat.FindStringSubmatch(text); g != nil {
+		since, _ = time.Parse(time.RFC3339, g[3])
+		message = fmt.Sprintf("Node %s did not take Talos %s: %s.", g[1], g[2], strings.TrimSuffix(g[4], "."))
+	}
+	a.add(severityWarning, sectionNodes, "Talos upgrade failed",
+		message+" No node upgrades until Try again on the cluster's Summary, or until kubectl removes the annotation "+provisioner.TalosUpgradeFailedAnnotation+".", since)
 }

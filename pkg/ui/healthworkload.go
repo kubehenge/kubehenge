@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -16,6 +17,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
+	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
@@ -68,6 +70,8 @@ type workloadRead struct {
 	monitored bool
 	alerts    []alertmanagerAlert
 	alertsErr error
+	// memoryUsed is each node's memory in use by metrics-server, by node name. None where it is missing.
+	memoryUsed map[string]int64
 }
 
 // unreachable tells whether the cluster was to be read and did not answer.
@@ -139,6 +143,17 @@ func (s *Server) readWorkload(ctx context.Context, kube client.Client, c *cluste
 		}
 		return err //nolint:wrapcheck // as above
 	})
+	var metricsErr error
+	read(&metricsErr, func(ctx context.Context) error {
+		if w.NodeMetrics == nil {
+			return nil
+		}
+		body, err := w.NodeMetrics(ctx)
+		if err == nil {
+			wl.memoryUsed = nodeMemoryUsed(body)
+		}
+		return err
+	})
 	read(&wl.claimsErr, func(ctx context.Context) error {
 		l, err := core.PersistentVolumeClaims(metav1.NamespaceAll).List(ctx, list)
 		if err == nil {
@@ -159,6 +174,38 @@ func (s *Server) readWorkload(ctx context.Context, kube client.Client, c *cluste
 	wg.Wait()
 	s.readTalosClocks(ctx, kube, c, &wl)
 	return wl
+}
+
+type nodeMetricsList struct {
+	Items []nodeMetrics `json:"items"`
+}
+
+type nodeMetrics struct {
+	Metadata nodeMetricsName  `json:"metadata"`
+	Usage    nodeMetricsUsage `json:"usage"`
+}
+
+type nodeMetricsName struct {
+	Name string `json:"name"`
+}
+
+type nodeMetricsUsage struct {
+	Memory string `json:"memory"`
+}
+
+// nodeMemoryUsed reads metrics.k8s.io's node list, by node name. What does not parse is left out.
+func nodeMemoryUsed(body []byte) map[string]int64 {
+	var list nodeMetricsList
+	used := map[string]int64{}
+	if json.Unmarshal(body, &list) != nil {
+		return used
+	}
+	for _, item := range list.Items {
+		if q, err := resource.ParseQuantity(item.Usage.Memory); err == nil {
+			used[item.Metadata.Name] = q.Value()
+		}
+	}
+	return used
 }
 
 // readExtras starts the reads that depend on what the cluster has switched on: backups, alerts and
@@ -244,6 +291,9 @@ func podsSection(wl *workloadRead, now time.Time, a *attention) section[podView]
 			break
 		}
 		what := "Pod " + v.Namespace + "/" + v.Name + ": " + v.Reason
+		if v.Reason == "Starting" {
+			what = "Pod " + v.Namespace + "/" + v.Name + " starting"
+		}
 		if v.Restarts > 0 {
 			what += fmt.Sprintf(", %d restarts", v.Restarts)
 		}
@@ -269,7 +319,11 @@ func podProblem(p *corev1.Pod, now time.Time) (podView, bool) {
 		}
 	}
 	if unwell == "" && !phaseProblem(p, statuses, &v, now) {
-		return podView{}, false
+		if !starting(p, now) {
+			return podView{}, false
+		}
+		// phaseProblem may have filled in a warning it then withheld.
+		v.Severity, v.Reason, v.Message = severityProgress, "Starting", ""
 	}
 	// Only a container that has run has a log, so one still waiting for its image or a node offers none.
 	ran := map[string]bool{}
@@ -289,6 +343,27 @@ func podProblem(p *corev1.Pod, now time.Time) (podView, bool) {
 		}
 	}
 	return v, true
+}
+
+// starting tells a pod that is not ready yet and still has its startup grace. A Job's pod runs to
+// completion and often has no readiness, so it never counts.
+func starting(p *corev1.Pod, now time.Time) bool {
+	if !p.DeletionTimestamp.IsZero() || now.Sub(p.CreationTimestamp.Time) >= startupGrace {
+		return false
+	}
+	if owner := metav1.GetControllerOf(p); owner != nil && owner.Kind == "Job" {
+		return false
+	}
+	switch p.Status.Phase {
+	case corev1.PodPending:
+		return true
+	case corev1.PodRunning:
+		ready := podCondition(p, corev1.PodReady)
+		return ready != nil && ready.Status != corev1.ConditionTrue
+	case corev1.PodSucceeded, corev1.PodFailed, corev1.PodUnknown:
+		return false
+	}
+	return false
 }
 
 // containerProblem fills in what keeps a container from running, or what stopped it lately.
@@ -336,7 +411,9 @@ func phaseProblem(p *corev1.Pod, statuses []corev1.ContainerStatus, v *podView, 
 		return failedProblem(p, statuses, v)
 	case corev1.PodRunning:
 		ready := podCondition(p, corev1.PodReady)
-		if ready == nil || ready.Status == corev1.ConditionTrue || now.Sub(ready.LastTransitionTime.Time) < settling {
+		// A pod inside its startup grace is still starting, however long its readiness has been false.
+		young := now.Sub(p.CreationTimestamp.Time) < startupGrace
+		if ready == nil || ready.Status == corev1.ConditionTrue || young || now.Sub(ready.LastTransitionTime.Time) < settling {
 			return false
 		}
 		v.Severity, v.Reason, v.Since = severityWarning, "NotReady", ready.LastTransitionTime.Time
@@ -385,6 +462,11 @@ func volumesSection(wl *workloadRead, now time.Time, a *attention) section[volum
 	}
 	for i := range wl.claims {
 		pvc := &wl.claims[i]
+		for _, c := range pvc.Status.Conditions {
+			if (c.Type == corev1.PersistentVolumeClaimControllerResizeError || c.Type == corev1.PersistentVolumeClaimNodeResizeError) && c.Status == corev1.ConditionTrue {
+				a.add(severityWarning, sectionVolumes, "Volume claim "+pvc.Namespace+"/"+pvc.Name+" resize failed", c.Message, c.LastTransitionTime.Time)
+			}
+		}
 		since := pvc.CreationTimestamp.Time
 		if pvc.Status.Phase != corev1.ClaimPending || now.Sub(since) < settling {
 			continue
@@ -393,7 +475,13 @@ func volumesSection(wl *workloadRead, now time.Time, a *attention) section[volum
 		if pvc.Spec.StorageClassName != nil {
 			v.StorageClass = *pvc.Spec.StorageClassName
 		}
-		a.add(severityWarning, sectionVolumes, "Volume claim "+v.Namespace+"/"+v.Name+" waiting for a volume", "", since)
+		failed := &corev1.EventList{}
+		for j := range wl.events {
+			if wl.events[j].Namespace == pvc.Namespace {
+				failed.Items = append(failed.Items, wl.events[j])
+			}
+		}
+		a.add(severityWarning, sectionVolumes, "Volume claim "+v.Namespace+"/"+v.Name+" waiting for a volume", provisioner.ProvisioningFailure(failed, pvc), since)
 		s.Items = append(s.Items, v)
 	}
 	return s

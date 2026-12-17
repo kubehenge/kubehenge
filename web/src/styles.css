@@ -34,6 +34,7 @@
   /* A form reads down one column this wide, however wide the page: no control runs on for a
      whole screen. */
   --form-width: 820px;
+  --wide-form-width: 1240px;
 
   /* One content width for every page: the page is centred in what the rail leaves and grows with
      the window up to this, so tables keep their cells on one line. Forms keep --form-width. */
@@ -192,7 +193,7 @@ a.button[aria-disabled="true"] {
   color: var(--text);
   white-space: normal;
 
-  background: var(--panel);
+  background: var(--surface);
   box-shadow: 0 2px 8px rgb(0 0 0 / 20%);
 }
 
@@ -201,7 +202,7 @@ select,
 textarea {
   inline-size: 100%;
   padding: 4px 8px;
-  border: 1px solid var(--line-strong);
+  border: 1px solid var(--dim);
   border-radius: 5px;
 
   font: inherit;
@@ -559,6 +560,10 @@ output.notice {
 }
 
 /* The account controls sit in the bar. Only on narrow screens are they a popover. */
+.topbar a {
+  white-space: nowrap;
+}
+
 .account {
   position: static;
   inset: auto;
@@ -579,13 +584,24 @@ output.notice {
   background: none;
 }
 
-.account > a {
+/* A control that cannot shrink below its words keeps them on one line. */
+.account > * {
   white-space: nowrap;
 }
 
 .account-toggle,
 .rail-toggle {
   display: none;
+}
+
+.shortcuts-toggle {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+
+  font-size: 12px;
+  color: var(--dim);
+  white-space: nowrap;
 }
 
 .theme-label {
@@ -1169,6 +1185,20 @@ button.go {
   .runs-now-text {
     max-inline-size: 20ch;
   }
+
+  /* The bar has no room for the words. The checkbox keeps its name for screen readers and as a tooltip. */
+  .shortcuts-label {
+    position: absolute;
+
+    overflow: hidden;
+
+    inline-size: 1px;
+    block-size: 1px;
+
+    white-space: nowrap;
+
+    clip-path: inset(50%);
+  }
 }
 
 @media (width < 1300px) {
@@ -1370,6 +1400,8 @@ button.go {
 }
 
 .menu-group {
+  display: grid;
+
   min-inline-size: 0;
   margin: 0;
   padding: 0;
@@ -1720,6 +1752,19 @@ button.go {
 .step-state {
   font-size: 12px;
   color: var(--dim);
+}
+
+.step-machines {
+  grid-column: 2 / -1;
+  min-inline-size: 0;
+  font-size: 12.5px;
+}
+
+.machine-events {
+  margin: 0;
+  padding-inline-start: 16px;
+  font-family: var(--mono);
+  font-size: 12px;
 }
 
 .step-detail {
@@ -2663,6 +2708,7 @@ fieldset.choices .check:has(+ .info-toggle) {
   border-radius: 8px;
 
   color: inherit;
+  text-align: start;
 
   background: var(--surface);
   box-shadow: var(--shadow);
@@ -2750,6 +2796,14 @@ fieldset.choices .check:has(+ .info-toggle) {
 
 .grid tr.focused {
   background: var(--hover);
+}
+
+.grid tr.nested {
+  background: var(--hover);
+}
+
+.grid tr.nested td:first-child {
+  padding-inline-start: 24px;
 }
 
 .grid td.message,
@@ -3920,7 +3974,12 @@ form.box > *,
   background: var(--surface);
 }
 
-.signin .field {
+.signin-over {
+  padding: 16px;
+}
+
+.signin .field,
+.signin-over .field {
   grid-template-columns: 100px 1fr;
 }
 
@@ -4096,7 +4155,7 @@ form.box > *,
    box of fields or a row of buttons takes the whole width. */
 @media (width >= 1600px) {
   :root {
-    --form-width: 1240px;
+    --form-width: var(--wide-form-width);
   }
 
   /* The wizard runs to the right edge the other pages' content does. */
@@ -4112,6 +4171,13 @@ form.box > *,
   .setup-section > .group {
     column-count: 2;
     column-gap: 32px;
+  }
+
+  /* A short value, an address, a number or a choice, stays a short box however wide the card is. */
+  .field > :is(select, input:not([type="checkbox"], [type="radio"])),
+  .field-control > :is(select, input:not([type="checkbox"], [type="radio"])),
+  .address-row > input {
+    max-inline-size: 28rem;
   }
 
   /* A step reads down in one column, in the order its fields come, as wide as on a narrower screen. */
@@ -4137,6 +4203,12 @@ form.box > *,
   .group > :not(.field, legend) {
     column-span: all;
   }
+}
+
+/* An Administration page is as wide as a wide form: its border, banners and boxes share one width. */
+.page:has(> nav[aria-label="Administration pages"]) {
+  max-inline-size: var(--wide-form-width);
+  margin-inline: auto;
 }
 
 /* A notification target's last sending, inside its box. */
@@ -4192,6 +4264,11 @@ details.advanced > summary {
   white-space: pre-wrap;
 
   background: var(--surface-2);
+}
+
+.log.log-follow {
+  overflow-y: auto;
+  max-block-size: 24rem;
 }
 
 /* Dark enough, and blurred, that the page behind reads as under the dialog in both colour schemes. */
@@ -4475,8 +4552,9 @@ input:read-only:not([type="checkbox"], [type="radio"]) {
     white-space: nowrap;
   }
 
-  /* A backup's outcome and the nodes' requests wrap under their figures, so every column stays in the card. */
+  /* A backup's outcome, a silence's end and the nodes' requests wrap under their figures, so every column stays in the card. */
   .grid.stack-wide.backups td > .hint,
+  .grid.stack-wide td > .hint.silenced,
   .grid.stack-wide.nodes-table td > .hint,
   .grid.stack-wide.nodes-table .use + .hint {
     white-space: normal;
@@ -5071,8 +5149,8 @@ output.notice.callout {
   text-decoration: underline;
 }
 
-.glance-stale {
-  opacity: 0.7;
+.glance-stale .glance-item {
+  border-block-end: 1px dashed var(--dim);
 }
 
 .segmented {
@@ -5117,7 +5195,7 @@ details.support > summary {
 
   color: var(--text);
 
-  background: var(--panel);
+  background: var(--surface);
 }
 
 .skip-link:focus {
@@ -5154,6 +5232,11 @@ div.check-row > .check + .info-toggle + .info-text {
 
 .actions > .action-reason {
   margin-inline-start: 4px;
+}
+
+/* The templates' actions column sizes to its longest reason, which stays on one line. */
+.grid.templates .row-action > .action-reason {
+  white-space: nowrap;
 }
 
 /* A figure that is not current says so beside the state it qualifies. */
@@ -5401,6 +5484,18 @@ fieldset.group > .actions:not(:has(.primary)) {
   margin-block-start: 8px;
 }
 
+/* A page's buttons sit with the row they act on, not at the far edge of a wide box. */
+.page:has(> nav[aria-label="Administration pages"]) .actions:not(.actions-sticky, dialog *) {
+  justify-content: flex-start;
+}
+
+/* In a form of labelled fields they start under the controls, where the row they act on is. */
+@media (width > 600px) {
+  .page:has(> nav[aria-label="Administration pages"]) form:has(> .field) > .actions:not(.actions-sticky, dialog *) {
+    padding-inline-start: 200px;
+  }
+}
+
 /* The Options list: values wrap in their own column, so a button never drops under a long value. */
 .grid.options .option-body > button,
 .grid.options .option-body > .staged-value {
@@ -5476,7 +5571,7 @@ button.side-link[aria-current="true"]:hover:not(:disabled) {
 
 /* The create wizard: a numbered rail of steps beside one column of headed groups. */
 .panel:has(> .wizard.create) {
-  max-inline-size: 1000px;
+  max-inline-size: var(--form-width);
   margin-inline: auto;
   padding-block-end: 0;
 }
@@ -5826,11 +5921,12 @@ fieldset.plain {
 /* An add-on is a row: its switch, its cost in a column at the right edge, its settings under it. */
 .wizard.create .addon-cards {
   display: block;
+  max-inline-size: 52rem;
   margin: 0 0 8px;
 }
 
 .wizard.create .addon-card {
-  padding: 6px 0 8px;
+  padding: 6px 0 8px 14px;
   border: none;
   border-block-end: 1px solid var(--line);
   border-radius: 0;
@@ -5868,7 +5964,6 @@ fieldset.plain {
 }
 
 .wizard.create .addon-card.chosen {
-  padding-inline-start: 14px;
   box-shadow: inset 3px 0 0 var(--accent-fill);
 }
 
@@ -5963,4 +6058,21 @@ fieldset.plain {
 .admin-view .box .group:not(.node-row) {
   padding-inline: 0;
   border: none;
+}
+
+.silenced,
+.problem.silenced .fault-line,
+.silence-line {
+  color: var(--dim);
+}
+
+.problem.silenced {
+  border-inline-start-color: var(--line);
+  color: var(--dim);
+}
+
+.silence-line {
+  display: flex;
+  gap: 0.5em;
+  align-items: center;
 }

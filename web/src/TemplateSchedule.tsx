@@ -90,6 +90,9 @@ function ScheduleForm({
           )}
         </Field>
       )}
+      {(status.busyClusters?.length ?? 0) > 0 && (
+        <p className="warning">Busy clusters: {status.busyClusters?.join(", ")}. This may disturb them.</p>
+      )}
       <ErrorBox message={error} />
       <div className="actions">
         <button type="button" onClick={onClose}>

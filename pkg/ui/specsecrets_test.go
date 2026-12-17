@@ -38,7 +38,7 @@ var typedSecrets = map[string]string{ //nolint:gosec // fixed test values
 var (
 	controllerSecrets = map[string]string{
 		"web-gitops": "deploy-key-value", "web-backup-keys": "backup-keys-value",
-		"web-encryption": "etcd-encryption-key-value", "web-ingress-ca": "ingress-ca-key-value",
+		"web-encryption": "etcd-encryption-key-value", "web.ingress-ca": "ingress-ca-key-value",
 	}
 	regenerated = map[string]string{ //nolint:gosec // fixed test values
 		"web-kubeconfig": "kubeconfig-value", "web-credentials": "pve-token-value",
@@ -141,7 +141,7 @@ func TestSpecSecretsOpenOfflineWithAnExtraRecipientsKey(t *testing.T) {
 	dev.signIn("dev@pve")
 	expect(t, dev.do("POST", "/api/clusters", createBody), http.StatusCreated)
 	ctx := t.Context()
-	offline, err := age.GenerateX25519Identity()
+	offline, err := age.GenerateHybridIdentity()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -186,7 +186,7 @@ func TestSpecSecretsOpenOfflineWithAnExtraRecipientsKey(t *testing.T) {
 	}
 
 	// Another recipient rewrites the spec, though no value changed.
-	second, err := age.GenerateX25519Identity()
+	second, err := age.GenerateHybridIdentity()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -316,7 +316,7 @@ func TestSpecSecretsAreSealedStoredAndRestoredWithTheCluster(t *testing.T) {
 	want := map[string]string{
 		"web.backup": "backup-secret-value", "web.gitops": "gitops-token-value", "web.oidc-client": "oidc-secret-value",
 		"web-gitops": "deploy-key-value", "web-backup-keys": "backup-keys-value",
-		"web-encryption": "etcd-encryption-key-value", "web-ingress-ca": "ingress-ca-key-value",
+		"web-encryption": "etcd-encryption-key-value", "web.ingress-ca": "ingress-ca-key-value",
 	}
 	checkRestored(t, h, want)
 
@@ -329,7 +329,7 @@ func TestSpecSecretsAreSealedStoredAndRestoredWithTheCluster(t *testing.T) {
 	}
 
 	// Another appliance's key, and no key at all, refuse and name the Secrets.
-	other, err := age.GenerateX25519Identity()
+	other, err := age.GenerateHybridIdentity()
 	if err != nil {
 		t.Fatal(err)
 	}

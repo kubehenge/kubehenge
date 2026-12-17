@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 
 	"github.com/kubehenge/kubehenge/pkg/templates"
@@ -116,6 +117,48 @@ func TestClusterValidatorHoldsUpgradesToOneMinorUp(t *testing.T) {
 	}
 }
 
+func TestAGoingBackIsRefusedAndASecondStepWaits(t *testing.T) {
+	t.Parallel()
+	h, _ := hooksFor(t)
+	v := &ClusterValidator{Hooks: h}
+	old := cluster()
+	running, spec := "v1.36.4+rke2r1", "v1.37.1+rke2r1"
+	old.Spec.Topology.Version = spec
+	setMachines := func(cp, workers string) {
+		old.Status.ControlPlane = &clusterv1.ClusterControlPlaneStatus{Versions: []clusterv1.StatusVersion{{Version: cp}}}
+		old.Status.Workers = &clusterv1.WorkersStatus{Versions: []clusterv1.StatusVersion{{Version: workers}}}
+	}
+	ask := func(version string) error {
+		c := old.DeepCopy()
+		c.Spec.Topology.Version = version
+		_, err := v.ValidateUpdate(context.Background(), old, c)
+		return err
+	}
+	setMachines(running, running)
+	if got := RunningVersion(old); got != running {
+		t.Errorf("running = %q, want %q", got, running)
+	}
+	if err := ask(running); err == nil || !strings.Contains(err.Error(), "restore a backup") {
+		t.Errorf("going back before any new machine: %v", err)
+	}
+	if err := ask("v1.38.0+rke2r1"); err == nil || !strings.Contains(err.Error(), "control plane still runs "+running) {
+		t.Errorf("a second step while the control plane lags: %v", err)
+	}
+	if err := ask("v1.37.2+rke2r1"); err != nil {
+		t.Errorf("a patch of the version asked for: %v", err)
+	}
+	setMachines(spec, running)
+	if got := RunningVersion(old); got != running {
+		t.Errorf("running with the control plane up = %q, want %q", got, running)
+	}
+	if err := ask(running); err == nil || !strings.Contains(err.Error(), "restore a backup") {
+		t.Errorf("going back after a new machine: %v", err)
+	}
+	if err := ask("v1.38.0+rke2r1"); err != nil {
+		t.Errorf("a second step with the control plane up: %v", err)
+	}
+}
+
 func TestVersionRulesMatchEachDistribution(t *testing.T) {
 	t.Parallel()
 	for d, good := range map[templates.Distribution]string{
@@ -129,6 +172,45 @@ func TestVersionRulesMatchEachDistribution(t *testing.T) {
 		}
 		if msg := VersionRule(d, VersionExample(d)); msg != "" {
 			t.Errorf("%s's own example: %s", d, msg)
+		}
+	}
+}
+
+func TestAStuckUpgradeMayBeFixedForwardOrTakenBack(t *testing.T) {
+	t.Parallel()
+	running := func(stuck string) *clusterv1.Cluster {
+		c := cluster()
+		c.Spec.Topology.Version = "v1.37.2+rke2r1"
+		c.Status.ControlPlane = &clusterv1.ClusterControlPlaneStatus{Versions: []clusterv1.StatusVersion{{Version: "v1.37.1+rke2r1"}}}
+		c.Status.Conditions = []metav1.Condition{{
+			Type: clusterv1.ClusterTopologyReconciledCondition, Status: metav1.ConditionFalse,
+			Reason: clusterv1.ClusterTopologyReconciledClusterUpgradingReason,
+		}}
+		if stuck != "" {
+			c.Status.Conditions = append(c.Status.Conditions, metav1.Condition{Type: stuck, Status: metav1.ConditionTrue})
+		}
+		return c
+	}
+	for _, tc := range []struct {
+		name, stuck, to string
+		refused         bool
+	}{
+		{"forward fix while stalled", MachinesStalledCondition, "v1.37.3+rke2r1", false},
+		{"forward fix while held", UpgradeHeldCondition, "v1.37.3+rke2r1", false},
+		{"back to the running version while stalled", MachinesStalledCondition, "v1.37.1+rke2r1", false},
+		{"below the running version while stalled", MachinesStalledCondition, "v1.37.0+rke2r1", true},
+		{"between the two while stalled", MachinesStalledCondition, "v1.37.1+rke2r2", true},
+		{"forward fix while running", "", "v1.37.3+rke2r1", true},
+		{"back while running", "", "v1.37.1+rke2r1", true},
+	} {
+		old, next := running(tc.stuck), running(tc.stuck)
+		next.Spec.Topology.Version = tc.to
+		got := versionChangeRule(old, next)
+		if refused := got != ""; refused != tc.refused {
+			t.Errorf("%s: answered %q", tc.name, got)
+		}
+		if got := VersionMoveRule(old, tc.to); (got != "") != tc.refused {
+			t.Errorf("%s: VersionMoveRule answered %q", tc.name, got)
 		}
 	}
 }

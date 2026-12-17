@@ -23,6 +23,9 @@ import (
 // diagnoseTimeout bounds the reading of a bundle, the providers' logs being the most of it.
 const diagnoseTimeout = 5 * time.Minute
 
+// defaultUpdateSpool is where the appliance updater keeps its requests and status.json.
+const defaultUpdateSpool = "/var/lib/kubehenge-update"
+
 // bundleMode keeps a bundle to its writer: its logs may hold what the redaction misses.
 const bundleMode = 0o600
 
@@ -182,7 +185,11 @@ func writeDirect(ctx context.Context, cfg *rest.Config, classNamespace, output s
 	if err != nil {
 		return fmt.Errorf("--file: %w", err)
 	}
-	src := &diagnose.Source{Kube: kube, Clientset: cs, ControllerNamespace: classNamespace, Journal: diagnose.ApplianceJournal}
+	src := &diagnose.Source{
+		Kube: kube, Clientset: cs, ControllerNamespace: classNamespace,
+		Journal: diagnose.ApplianceJournal, UpdateJournal: diagnose.ApplianceUpdateJournal,
+		UpdateStatus: func() ([]byte, error) { return os.ReadFile(appliance.Spool(defaultUpdateSpool).StatusPath()) },
+	}
 	err = errors.Join(write(ctx, f, src), f.Close())
 	if err != nil {
 		_ = os.Remove(output)

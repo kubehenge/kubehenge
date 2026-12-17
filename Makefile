@@ -152,7 +152,7 @@ screenshots: web gateway-api
 
 # The interface's flow tests (web/flows): `kubehenge serve --demo` in a headless Chromium, the one
 # Playwright pins in web/package-lock.json. FLOWS names the specs to run, such as
-# FLOWS=flows/sign-in.flow.ts. SHARD=2/6 runs the second of six shares of the tests, as CI does.
+# FLOWS=flows/sign-in.flow.ts. SHARD=2/3 runs the second of three shares of the tests, as CI does.
 # A failed run leaves its report and traces in dist/ui-flows.
 .PHONY: ui-flows
 ui-flows: web gateway-api
@@ -176,7 +176,7 @@ HEADLAMP_TAG := v0.46.0
 HEADLAMP_SHA256 := 1747c5de63963be925ded64dc2a5308144d260e43452855169bc771f03846434
 HEADLAMP_VERSION := $(HEADLAMP_TAG:v%=%)
 HEADLAMP_TARBALL := dist/cache/Headlamp-$(HEADLAMP_VERSION)-linux-x64.tar.gz
-UNITS := kubehenge.service kubehenge-update.service kubehenge-update.path kubehenge-headlamp.service kubehenge-headlamp.socket kubehenge-headlamp-proxy.service
+UNITS := kubehenge.service kubehenge-update.service kubehenge-update.path kubehenge-headlamp.service kubehenge-headlamp.socket kubehenge-headlamp-proxy.service kubehenge-headlamp-env.path kubehenge-headlamp-env.service
 .PHONY: dist
 dist: web gateway-api capi-operator-chart
 	rm -rf dist/stage && mkdir -p dist/stage/bin dist/stage/share/kubehenge/appliance dist/stage/share/kubehenge/headlamp/plugins dist/cache
@@ -388,7 +388,8 @@ lint-helm:
 
 .PHONY: lint-shell
 lint-shell:
-	shellcheck -x -P SCRIPTDIR -o all -S style $(SHELL_SCRIPTS)
+	@# SC2312 is off: from ShellCheck 0.12 it reads sh as having pipefail, which the runners' dash lacks.
+	shellcheck -x -P SCRIPTDIR -o all -e SC2312 -S style $(SHELL_SCRIPTS)
 	shfmt $(SHFMT_FLAGS) -d $(SHELL_SCRIPTS)
 	@# A checkout on a file system without modes records none, and the workflows run scripts directly.
 	@git ls-files -s '*.sh' | awk '$$1 != "100755" { print $$4 ": not executable in git; git update-index --chmod=+x " $$4; bad = 1 } END { exit bad }'
@@ -537,6 +538,11 @@ e2e-autoscaler:
 .PHONY: e2e-control-plane-ha
 e2e-control-plane-ha:
 	test/e2e/control-plane-ha.sh
+
+# Against the management cluster in KUBECONFIG; settings in test/e2e/change-mix.sh.
+.PHONY: e2e-change-mix
+e2e-change-mix:
+	test/e2e/change-mix.sh
 
 # Against the management cluster in KUBECONFIG on a Proxmox VE cluster of two nodes; settings in
 # test/e2e/two-nodes.sh.

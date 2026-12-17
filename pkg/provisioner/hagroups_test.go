@@ -142,7 +142,7 @@ func TestUserJoinsTheSysAuditGroupWhileAccessAsks(t *testing.T) {
 	n := webNames
 	secret := ""
 	ensureUser := func(access Access) error {
-		got, err := p.ensureUser(ctx, n, access, secret)
+		got, _, err := p.ensureUser(ctx, n, access, secret)
 		if err == nil {
 			secret = got
 		}
