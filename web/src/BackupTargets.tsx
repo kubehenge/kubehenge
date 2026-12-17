@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type JSX, type KeyboardEvent } from "react";
 
 import type { BackupTarget } from "./types";
-import { Field, filled, sentence } from "./ui";
+import { Field, filled, revealed, sentence } from "./ui";
 
 export const maxTargets = 16;
 
@@ -108,7 +108,7 @@ export function targetSummary(t: BackupTarget): string {
   if (filled(t.endpoint)) {
     where = URL.canParse(t.endpoint) ? new URL(t.endpoint).host : t.endpoint;
   }
-  return `${t.name} (${t.bucket}${filled(t.prefix) ? `/${t.prefix}` : ""} at ${where})`;
+  return `${t.name}: ${t.bucket}${filled(t.prefix) ? `/${t.prefix}` : ""} at ${where}`;
 }
 
 const blank = (): BackupTarget => ({ name: "", bucket: "" });
@@ -188,14 +188,14 @@ export function BackupTargets({
                 Edit {target.name}
               </button>
               <button type="button" onClick={() => change(targets.filter((_, j) => j !== i))}>
-                Remove {target.name}
+                Delete {target.name}
               </button>
             </li>
           ))}
         </ul>
       )}
       {draft !== undefined && (
-        <fieldset className="group">
+        <fieldset ref={revealed} className="group">
           <legend>New backup target</legend>
           <Field label="Name" error={error("name")}>
             {(id) => (
@@ -271,6 +271,7 @@ export function BackupTargets({
             <button type="button" disabled={!complete} onClick={add}>
               Add target
             </button>
+            {!complete && <span className="action-reason">Enter a name and a bucket</span>}
             <button type="button" onClick={() => setDraft(undefined)}>
               Discard
             </button>

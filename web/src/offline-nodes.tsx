@@ -68,6 +68,7 @@ export function unreachableProblem(node: string, reason: string, clusters?: read
     key: `unreachable/${node}`,
     severity: "error",
     title: `${node} not answering`,
+    subject: node,
     detail: reason,
     remedy: cert ? "Run this on the node:" : `Check that ${node} answers the other nodes.`,
     ...(cert ? { command: nodeCommand } : {}),

@@ -31,7 +31,7 @@ describe("credential field", () => {
     );
 
     await expect(screen.findByText("Not set")).resolves.toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Set…" }));
+    await user.click(screen.getByRole("button", { name: "Set" }));
     const store = screen.getByRole("button", { name: "Save" });
     expect(store).toHaveAttribute("aria-disabled", "true");
     expect(screen.getByLabelText("Access key ID")).toHaveAttribute("type", "text");
@@ -50,7 +50,7 @@ describe("credential field", () => {
     expect(calls.at(-1)?.body).not.toHaveProperty("resourceVersion");
     // The values do not linger in the page once the server has them.
     expect(screen.queryByLabelText("Secret access key")).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Replace…" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Replace" })).toBeInTheDocument();
   });
 
   it("replaces the version it was opened against, and shows the refusal of a stale one", async () => {
@@ -68,7 +68,7 @@ describe("credential field", () => {
         keys={s3}
       />,
     );
-    await user.click(await screen.findByRole("button", { name: "Replace…" }));
+    await user.click(await screen.findByRole("button", { name: "Replace" }));
     await user.type(screen.getByLabelText("Access key ID"), "AKIA1");
     await user.type(screen.getByLabelText("Secret access key"), "s3cr3t{Enter}");
 
@@ -87,11 +87,11 @@ describe("credential field", () => {
         keys={s3}
       />,
     );
-    await user.click(await screen.findByRole("button", { name: "Set…" }));
+    await user.click(await screen.findByRole("button", { name: "Set" }));
     expect(screen.getByLabelText("Access key ID")).toHaveFocus();
     await user.keyboard("{Escape}");
     expect(screen.queryByLabelText("Access key ID")).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Set…" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Set" })).toBeInTheDocument();
   });
 
   it("replaces and removes, and shows a refusal", async () => {
@@ -105,7 +105,7 @@ describe("credential field", () => {
     const user = userEvent.setup({ delay: null });
     render(<CredentialField label="Backup target keys" purpose="backup" keys={s3} />);
 
-    await user.click(await screen.findByRole("button", { name: "Replace…" }));
+    await user.click(await screen.findByRole("button", { name: "Replace" }));
     await user.type(screen.getByLabelText("Access key ID"), "AKIA2");
     await user.type(screen.getByLabelText("Secret access key"), "x");
     await user.click(screen.getByRole("button", { name: "Save" }));
@@ -113,10 +113,10 @@ describe("credential field", () => {
     await user.click(screen.getByRole("button", { name: "Cancel" }));
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: "Delete…" }));
+    await user.click(screen.getByRole("button", { name: "Delete" }));
     await user.click(screen.getByRole("button", { name: "Keep" }));
     expect(calls.filter((c) => c.key === "DELETE /api/credentials/backup")).toHaveLength(0);
-    await user.click(screen.getByRole("button", { name: "Delete…" }));
+    await user.click(screen.getByRole("button", { name: "Delete" }));
     await user.click(screen.getByRole("button", { name: "Delete" }));
     await expect(screen.findByText("Not set")).resolves.toBeInTheDocument();
     expect(calls.at(-1)?.key).toBe("DELETE /api/credentials/backup");

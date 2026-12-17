@@ -42,6 +42,13 @@ function runsChip(runs: Run[]): {
   return { running, chip, also, managing };
 }
 
+// Administration shows the management cluster's state in its own tab, so the bar's mark joins in only for a run.
+const markShown = (canManage: boolean, path: string, managing: Run | undefined): boolean =>
+  canManage && (!path.startsWith("/administration") || managing !== undefined);
+
+// An administrator has the tokens in Administration, so the account area links them only for others.
+const tokensLinked = (settingUp: boolean, canManage: boolean): boolean => !settingUp && !canManage;
+
 export function TopBar({
   user,
   version,
@@ -127,7 +134,7 @@ export function TopBar({
               </Link>
             )}
           </nav>
-          {canManage && <ManagementMark run={managing} />}
+          {markShown(canManage, path, managing) && <ManagementMark run={managing} />}
           <button type="button" className="go" onClick={() => onPalette()}>
             <svg className="go-icon" viewBox="0 0 16 16" aria-hidden="true">
               <path
@@ -174,7 +181,7 @@ export function TopBar({
             Headlamp
           </a>
         )}
-        {!settingUp && <Link to="/tokens">API tokens</Link>}
+        {tokensLinked(settingUp, canManage) && <Link to="/tokens">API tokens</Link>}
         <ThemeButton />
         <ShortcutsToggle />
         {version !== undefined && (

@@ -1,0 +1,37 @@
+### Changed
+
+- **Administration layout:** every tab keeps forms and facts at one width with the action beside the value. Only tables use the full width.
+- **Management settings:** Edit settings is its own page at `/administration/management/edit`, with a section list and Apply always in view. A node that does not answer is named under that node.
+- **Management health:** the first fault has a primary Fix button. A reboot blocker shows once instead of on every node.
+- **Templates:** builds are grouped by distribution and node OS, with their state, the clusters using them and one action per row.
+- **Certificates:** the new source is one select with its description beneath.
+- **Backups:** a disabled Save names the first problem. Buttons that open a form no longer end in dots.
+- **Notifications:** the page lists the events it notifies on.
+- **Activity:** empty lists say so in one line.
+- **Administration tabs:** the Management tab shows the cluster's state, and the Appliance tab is hidden off an appliance. The side rail is compact on these pages.
+- **Backups:** one state line gives the schedule, the last snapshot and the next run. Backup targets are edited on this tab and identity providers on Management, each with its own Apply.
+- **Backups:** a stored key shows Replace instead of empty fields.
+- **Settings:** options that switch something on are switches. A disabled Save names the first field to fill in.
+- **Templates:** deleting a template needs its VM ID typed.
+- **Certificates:** the page leads with Valid until and a one-line CA status. The fingerprint and chain are folded away, and the public address and DNS-01 credential are edited in place.
+- **Templates:** the build schedule is edited in place, Build now is one action, and a release is pinned from one Pin release field. Its digests are checked first and shown once pinned.
+- **Notifications:** targets are listed once set and added from one Add target list with a type select.
+- **Dialogs:** the state passphrase and deleting a credential are edited in place.
+- **API tokens:** an Administration tab for administrators. Other users keep the link in the account menu.
+- Administration pages share one centred width, and a form's boxes keep one readable length on every screen.
+- The version stays in the top bar from 1300 px wide.
+- The Templates page opens with Build template, and a blocked Roll out or Unpin shows its reason beside the button.
+- A list of backup targets or identity providers shows Apply only once it has changed. Adding a target says what is missing.
+- Apply again names the Proxmox VE node that is not reachable, as the edit form does, and that form shows only the cure under the node.
+- The two S3 keys on Backups are named apart, and the set-up dialog's fields carry their units in the label.
+- The demo says it once beside the admin credential downloads.
+- Disclosures such as All settings and Fingerprint and chain show a marker.
+- Fix buttons on Management health are named by what they fix, such as Fix pve3 or Fix etcd. A node that does not answer is shown once.
+- The Pod and Service ranges no longer hang below the edit form, and its section headings sit above their groups.
+- The edit form drops its "fixed after creation" hints and names its advanced groups. The Apply reason is short.
+- Notifications is one sentence instead of a list. The schedule form shows Save only once something changed.
+- Apply again has an info mark that says what it does. A backup target reads "name: bucket at host" and its button says Delete.
+- Fact labels sit on the baseline of their values, and the Templates hardware row has even room.
+- Changing the public address shows Save only once the address differs. A certificate source's description sits behind its info mark.
+- The activity period joins the other filters. An empty API tokens list sits beside Create token.
+- A form that opens in place scrolls into view. Cards on these pages run to one edge, so every action column ends together.

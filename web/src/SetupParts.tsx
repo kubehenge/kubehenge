@@ -1,4 +1,4 @@
-import { useId, useState, type JSX, type ReactNode, type RefObject } from "react";
+import { useEffect, useId, useState, type JSX, type ReactNode, type RefObject } from "react";
 
 import { Info } from "./ui";
 
@@ -46,6 +46,64 @@ export function StepBar({
           </button>
         );
       })}
+    </nav>
+  );
+}
+
+/**
+ * SectionNav lists the sections of a form that shows them all at once and follows the scroll. A section
+ * with a problem is marked.
+ */
+export function SectionNav({
+  sections,
+}: {
+  sections: readonly { id: string; label: string; bad: boolean }[];
+}): JSX.Element {
+  const [active, setActive] = useState(sections[0]?.id);
+  const ids = sections.map((s) => s.id).join(" ");
+  useEffect(() => {
+    const inView = new Set<string>();
+    const seen = new IntersectionObserver(
+      (entries) => {
+        for (const e of entries) {
+          if (e.isIntersecting) {
+            inView.add(e.target.id);
+          } else {
+            inView.delete(e.target.id);
+          }
+        }
+        const first = ids.split(" ").find((id) => inView.has(id));
+        if (first !== undefined) {
+          setActive(first);
+        }
+      },
+      { rootMargin: "-90px 0px -60% 0px" },
+    );
+    for (const id of ids.split(" ")) {
+      const el = document.querySelector(`#${CSS.escape(id)}`);
+      if (el !== null) {
+        seen.observe(el);
+      }
+    }
+    return () => seen.disconnect();
+  }, [ids]);
+  return (
+    <nav className="section-nav" aria-label="Sections">
+      {sections.map((s) => (
+        <button
+          key={s.id}
+          type="button"
+          className={s.id === active ? "section-link active" : "section-link"}
+          data-state={s.bad ? "error" : undefined}
+          aria-current={s.id === active ? "location" : undefined}
+          onClick={() => {
+            setActive(s.id);
+            document.querySelector(`#${CSS.escape(s.id)}`)?.scrollIntoView({ block: "start" });
+          }}
+        >
+          {s.label}
+        </button>
+      ))}
     </nav>
   );
 }
