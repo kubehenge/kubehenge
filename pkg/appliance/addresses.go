@@ -111,6 +111,7 @@ func (a *Appliance) addresses() ([]string, map[string]string, error) {
 	if err != nil {
 		return nil, nil, err
 	}
+	// The module takes no null for a list.
 	v4, v6 := []string{}, []string{}
 	holders := map[string]string{}
 	for _, name := range slices.Sorted(maps.Keys(byInterface)) {
@@ -158,6 +159,7 @@ func (a *Appliance) OwnAddresses() []string {
 }
 
 func sourceAddresses(addrs []net.Addr) []string {
+	// The module takes no null for a list.
 	v4, v6 := []string{}, []string{}
 	for _, addr := range addrs {
 		n, ok := addr.(*net.IPNet)

@@ -1,4 +1,5 @@
 terraform {
+  # Ephemeral resources and write-only arguments need 1.11.
   required_version = ">= 1.11"
 
   required_providers {
@@ -37,6 +38,8 @@ locals {
     ipam_in_cluster = "v1.1.1"
     # renovate: datasource=github-releases depName=kubernetes-sigs/cluster-api-addon-provider-helm
     helm_addon = "v0.6.6"
+    # Talos's providers come from Kubehenge's forks: upstream's are on Cluster API's removed v1beta1
+    # contract, and its control-plane provider has no TalosControlPlaneTemplate.
     # renovate: datasource=github-releases depName=kubehenge/cluster-api-bootstrap-provider-talos
     talos_bootstrap = "v0.7.0"
     # renovate: datasource=github-releases depName=kubehenge/cluster-api-control-plane-provider-talos
@@ -60,6 +63,7 @@ locals {
     }
   }
   capi_operator = {
+    # Helm checks no archive against a repository's index, so the module checks this chart's SHA-256 itself.
     # renovate: datasource=github-release-attachments depName=kubernetes-sigs/cluster-api-operator
     chart        = "v0.30.1"
     chart_sha256 = "4caf236c5f917a0b68c79fbff6d1be5f735c7d119d970be2d3feb69e1ed8d51f"
@@ -148,6 +152,8 @@ locals {
     "ControlPlaneProvider/talos" = "ghcr.io/kubehenge/cluster-api-control-plane-provider-talos:v0.6.0@sha256:fdd30ae41424e6f36b30c5aa4ab13f46bf159050b365ed2d0194c053523c7bd2"
   }
 
+  # scripts/capmox-patches fixes capmox: Proxmox VE 9.2.31 and later report a taken VM ID as "guest ID
+  # is already in use", which go-proxmox does not match. It applies only while capmox is at `release`.
   capmox_build = {
     upstream = "ionos-cloud/cluster-api-provider-proxmox"
     package  = "./cmd"
@@ -159,6 +165,8 @@ locals {
     tests = "./pkg/proxmox/goproxmox/ ./internal/service/vmservice/"
   }
 
+  # When the provider's cache lags it creates a second HelmReleaseProxy, and every reconcile then fails.
+  # scripts/helm-addon-patches waits for the cache. It applies only while the provider is at `release`.
   helm_addon_build = {
     upstream = "kubernetes-sigs/cluster-api-addon-provider-helm"
     package  = "."
@@ -169,6 +177,8 @@ locals {
     image      = "ghcr.io/kubehenge/cluster-api-addon-provider-helm@sha256:f2fb36fc8e40ce61ebd709890c9abdd3101b4f381060bca91853fb7169cfff43"
   }
 
+  # Proxmox VE refuses to remove a drive from a protected VM, so scripts/proxmox-csi-patches lifts the
+  # protection for each detach. It applies only while the workload clusters pin the controller at `release`.
   proxmox_csi_build = {
     upstream = "sergelogvinov/proxmox-csi-plugin"
     package  = "./cmd/controller"
@@ -177,6 +187,7 @@ locals {
     go         = "go1.26.12"
     base_image = "gcr.io/distroless/static:nonroot@sha256:e2e927ec666bae08560abb3c55d0659eceabb657f56b6782ab500a9fc7f555e3"
     image      = "ghcr.io/kubehenge/proxmox-csi-controller@sha256:b9db806b6be119628f05c7c46aa27b9b133543a44345da3ffee60519e34e86c5"
+    # They build on Linux only.
     tests = "./pkg/csi/"
   }
 }

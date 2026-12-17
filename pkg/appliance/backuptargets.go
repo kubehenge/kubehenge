@@ -15,7 +15,8 @@ type BackupTarget struct {
 	Region        string `json:"region,omitempty"`
 	Prefix        string `json:"prefix,omitempty"`
 	CACertificate string `json:"caCertificate,omitempty"`
-	NoChecksums   bool   `json:"noChecksums,omitempty"`
+	// NoChecksums keeps the AWS SDK from sending the checksums some stores refuse.
+	NoChecksums bool `json:"noChecksums,omitempty"`
 }
 
 const MaxBackupTargets = 16

@@ -11,6 +11,8 @@ import (
 	"time"
 )
 
+// RFC 4861 section 10 caps unsolicited neighbour advertisements at three, spaced by the one-second
+// retransmission timer. IPv4 follows the same schedule.
 const (
 	announceRepeat = 3
 	announceEvery  = time.Second
@@ -37,6 +39,7 @@ type Announcer struct {
 	warn sync.Once
 }
 
+// An IPv6 address in duplicate address detection cannot send yet. The kernel reports it again once it can.
 var errAddressNotReady = errors.New("the address cannot send yet")
 
 func (a *Appliance) AnnounceAddresses(ctx context.Context) {
@@ -157,6 +160,7 @@ const (
 	naLen         = 32
 )
 
+// gratuitousARP is the ARP announcement of RFC 5227 section 2.3.
 func gratuitousARP(mac net.HardwareAddr, ip netip.Addr) []byte {
 	f := make([]byte, arpFrameLen)
 	for i := range 6 {
@@ -175,6 +179,8 @@ func gratuitousARP(mac net.HardwareAddr, ip netip.Addr) []byte {
 	return f
 }
 
+// The unsolicited neighbour advertisement of RFC 4861 section 7.2.6. The checksum is left zero, which the
+// kernel fills in on a raw ICMPv6 socket.
 func unsolicitedNA(mac net.HardwareAddr, ip netip.Addr) []byte {
 	p := make([]byte, naLen)
 	p[0] = icmpv6NA

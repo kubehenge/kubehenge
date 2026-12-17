@@ -47,6 +47,7 @@ func neighbourIn(table string, address netip.Addr) neighbour {
 		if len(fields) < 3 || fields[0] != address.String() {
 			continue
 		}
+		// INCOMPLETE and FAILED entries show flags 0x0, one the kernel has an answer for 0x2.
 		if fields[2] == "0x0" {
 			return neighbourSilent
 		}

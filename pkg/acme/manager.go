@@ -23,10 +23,11 @@ import (
 const SourceACME = "acme"
 
 const (
-	retryFirst   = time.Minute
-	retryCap     = time.Hour
-	giveUpAfter  = 24 * time.Hour
-	retryLate    = 24 * time.Hour
+	retryFirst  = time.Minute
+	retryCap    = time.Hour
+	giveUpAfter = 24 * time.Hour
+	retryLate   = 24 * time.Hour
+	// RFC 9773 recommends asking for renewal information again about every six hours.
 	ariEvery     = 6 * time.Hour
 	orderTimeout = 30 * time.Minute
 )

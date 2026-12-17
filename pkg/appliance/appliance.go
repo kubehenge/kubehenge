@@ -28,6 +28,8 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/pve"
 )
 
+// The interface runs as its own user and reads the module and charts, and systemd reads its units, so
+// the software the appliance installs is world-readable.
 const (
 	privateDir       = 0o700
 	privateFile      = 0o600
@@ -328,6 +330,8 @@ func (a *Appliance) Credential(ctx context.Context, passphrase, name string) ([]
 	if err != nil {
 		return nil, err
 	}
+	// Until the first install has succeeded the state gives no talosconfig while a run holds it or after one
+	// that failed, and the copy the first run kept does.
 	if name == talosconfigName && !a.Ready() {
 		if talosconfig, found, err := a.keptTalosconfig(key); found {
 			return talosconfig, err

@@ -6,6 +6,7 @@ locals {
   outbound_has_ca    = local.outbound_ca != ""
   outbound_secret_on = local.proxy_enabled || local.outbound_has_ca
 
+  # The providers chart keys secrets by name alone, so the Add-on Provider for Helm gets its own name.
   proxy_secret_name       = "kubehenge-proxy"
   proxy_addon_secret_name = "kubehenge-proxy-addon"
   proxy_secrets = {
@@ -64,6 +65,7 @@ locals {
     local.proxy_enabled ? { (local.proxy_annotation) = local.proxy_hash } : {},
   )
 
+  # A for expression, since the keys have different types and a conditional between them and {} has no common type.
   capi_operator_proxy_values = { for k, v in {
     podAnnotations = local.proxy_pod_annotations
     env = { manager = concat(
@@ -73,6 +75,7 @@ locals {
       }] : [],
       local.outbound_has_ca ? [{ name = "SSL_CERT_FILE", value = local.proxy_ca_path }] : [],
     ) }
+    # The chart's own volume holds the webhook certificate, so it is listed again.
     volumes = concat(
       [{ name = "cert", secret = { defaultMode = 420, secretName = "capi-operator-webhook-service-cert" } }],
       local.outbound_has_ca ? [{ name = "proxy-ca", secret = { secretName = local.proxy_secret_name, items = [{ key = "ca.crt", path = "ca.crt" }] } }] : [],

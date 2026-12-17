@@ -65,6 +65,7 @@ func newFakeDNS(t *testing.T) *fakeDNS {
 		}
 		f.Addr = pc.LocalAddr().String()
 		secrets := map[string]string{f.tsigName: f.tsigSecret}
+		// The library refuses dynamic updates unless the server accepts every message.
 		accept := func(dns.Header) dns.MsgAcceptAction { return dns.MsgAccept }
 		udp := &dns.Server{PacketConn: pc, Handler: dns.HandlerFunc(f.serve), TsigSecret: secrets, MsgAcceptFunc: accept}
 		tcp := &dns.Server{Listener: l, Handler: dns.HandlerFunc(f.serve), TsigSecret: secrets, MsgAcceptFunc: accept}
@@ -180,6 +181,7 @@ func startACMEServer(t *testing.T, o acmeOptions) *acmeServer {
 type testLog struct{ t *testing.T }
 
 func (l *testLog) Write(p []byte) (int, error) {
+	// A server can log after its test ended.
 	defer func() { _ = recover() }()
 	l.t.Log(strings.TrimSpace(string(p)))
 	return len(p), nil

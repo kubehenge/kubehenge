@@ -1,8 +1,11 @@
 locals {
+  # Talos upgrades leave the contract as it is. Changing it regenerates every node's configuration.
   talos_config_contract = "v1.14"
 
   talos_image = data.talos_image_factory_urls.this.urls.installer
 
+  # Talos pulls these only with their publishers' keyless signatures: the Image Factory's builds of a
+  # release differ in their bytes, so no digest of its installer stays valid.
   image_signatures = [
     { image = "factory.talos.dev/*", keyless = { issuer = "https://accounts.google.com", subject = "image-factory-signing@talos-production.iam.gserviceaccount.com" } },
     { image = "ghcr.io/siderolabs/*", keyless = { issuer = "https://accounts.google.com", subjectRegex = "^(releasemgr-svc@talos-production\\.iam\\.gserviceaccount\\.com|[^@]+@siderolabs\\.com)$" } },
@@ -22,6 +25,7 @@ locals {
     leader-elect-retry-period   = local.patient_leases.leaderElection.retryPeriod
   }
 
+  # In milliseconds. The election timeout stays ten heartbeats, as etcd's tuning guide asks.
   etcd_timing_args = {
     heartbeat-interval = "500"
     election-timeout   = "5000"
@@ -72,6 +76,7 @@ data "talos_machine_configuration" "node" {
   talos_version      = local.talos_config_contract
   kubernetes_version = local.versions.kubernetes
 
+  # Patches apply in order: the first removes generated documents the second replaces.
   config_patches = [
     join("---\n", [
       yamlencode({ apiVersion = "v1alpha1", kind = "HostnameConfig", "$patch" = "delete" }),
@@ -93,6 +98,7 @@ data "talos_machine_configuration" "node" {
         serviceSubnets = local.service_subnets
       }),
       yamlencode({ apiVersion = "v1alpha1", kind = "KubeFlannelCNIConfig", kubeNetworkPoliciesEnabled = true }),
+      # Talos refuses .machine.kubelet and .machine.nodeLabels beside this document.
       yamlencode(merge({
         apiVersion = "v1alpha1"
         kind       = "KubeNodeConfig"
@@ -120,6 +126,7 @@ data "talos_machine_configuration" "node" {
         apiVersion = "v1alpha1"
         kind       = "LinkAliasConfig"
         name       = "lan"
+        # The VM's mac_addresses come from the guest agent and start with the loopback's, so they cannot name the link.
         selector = { match = "link.driver == \"virtio_net\"" }
       }),
       yamlencode({
@@ -169,6 +176,8 @@ ephemeral "talos_cluster_kubeconfig" "this" {
   machine_secrets = talos_machine_secrets.this.machine_secrets
 }
 
+# One block per possible node, each waiting for the one before, so an upgrade reboots one node at a
+# time whatever -parallelism the apply runs with.
 module "talos_node_0" {
   source = "./modules/talos-node"
 
@@ -266,6 +275,8 @@ data "talos_cluster_health" "this" {
     read = "15m"
   }
 
+  # The nodes too: a data source is read at plan time unless something it depends on directly changes,
+  # and a Talos upgrade changes the nodes alone.
   depends_on = [talos_cluster.this, module.talos_node_0, module.talos_node_1, module.talos_node_2, module.talos_node_3, module.talos_node_4]
 }
 

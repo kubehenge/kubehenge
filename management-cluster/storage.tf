@@ -1,5 +1,6 @@
 locals {
   csi_plugin = yamldecode(file("${path.module}/../charts/kubehenge/values.yaml")).addons.csiPlugin
+  # The plugin matches the nodes' topology.kubernetes.io/region label against this name.
   csi_region = "kubehenge"
   storage_class = "kubehenge-management"
   storage_secret = {
@@ -10,6 +11,7 @@ locals {
     claim     = "kubehenge-backups"
     namespace = local.kubehenge_namespace
     node      = local.nodes[0].proxmox_node
+    # Shared storage attaches the disk on any node. Its handle names no zone, the plugin's form for shared volumes.
     shared = coalesce(var.backup_volume.shared, try(data.proxmox_datastores.backup_volume.datastores[0].shared, false), false)
   }
   backup_volume_zone = local.backup_volume.shared ? "" : local.backup_volume.node
@@ -30,6 +32,7 @@ resource "proxmox_virtual_environment_role" "management_csi" {
   privileges = ["VM.Audit", "VM.Config.Disk"]
 }
 
+# Proxmox VE refuses to remove a drive from a protected VM, so the plugin lifts the protection for each detach.
 resource "proxmox_virtual_environment_role" "management_csi_protection" {
   role_id    = "${var.cluster_name}-management-csi-protection"
   privileges = ["VM.Config.Options"]
@@ -93,6 +96,8 @@ resource "proxmox_acl" "management_zones" {
   propagate = true
 }
 
+# The backup volume is the one disk of a VM that never starts. Proxmox VE deletes a disk with a VM
+# only when the VM owns it, so losing every node VM leaves it.
 resource "proxmox_virtual_environment_vm" "backups" {
   name        = "${var.cluster_name}-backups"
   description = "The backup volume of Kubehenge management cluster ${var.cluster_name}: etcd snapshots and exports. Protected, kept when the management cluster is removed."
@@ -149,10 +154,13 @@ resource "helm_release" "storage" {
   chart       = "${path.module}/charts/storage"
   replace     = true
   max_history = 10
+  # The backup store becomes ready only once the plugin, installed after this release, attaches
+  # the volume.
   wait = false
 
   values = [yamlencode(local.storage_values)]
 
+  # Base64, which Helm's --set parsing leaves as it is.
   set_sensitive = [{
     name = "encodedConfig"
     value = base64encode(yamlencode({
@@ -176,8 +184,10 @@ resource "helm_release" "storage" {
 }
 
 locals {
+  # The plugin's controller reads its token and the CA through mounts that never refresh, so a change rolls it.
   csi_trust_hash = nonsensitive(sha256(jsonencode([var.proxmox_ca_certificate, proxmox_user_token.management_csi.value, var.proxmox_endpoint, var.proxmox_insecure])))
 
+  # Only Kubehenge's build of the controller lifts a node VM's protection to detach a volume (proxmox_csi_build).
   csi_controller_upstream = local.csi_plugin.values.controller
   csi_controller = startswith(local.csi_controller_upstream.plugin.image.tag, "${local.proxmox_csi_build.release}@") ? merge(local.csi_controller_upstream, {
     plugin = merge(local.csi_controller_upstream.plugin, {
@@ -204,6 +214,7 @@ resource "helm_release" "proxmox_csi" {
     controller              = merge(local.csi_controller, { podAnnotations = { "kubehenge.dev/proxmox-trust" = local.csi_trust_hash } })
     existingConfigSecret    = local.storage_secret.name
     existingConfigSecretKey = "config.yaml"
+    # The chart has no CA setting, so the Proxmox VE CA takes the image's trust store's place.
     extraVolumes      = [{ name = "proxmox-ca", secret = { secretName = local.storage_secret.name, items = [{ key = "ca.crt", path = "ca.crt" }] } }]
     extraVolumeMounts = [{ name = "proxmox-ca", mountPath = "/etc/ssl/certs/ca-certificates.crt", subPath = "ca.crt", readOnly = true }]
     storageClass = [{

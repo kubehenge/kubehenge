@@ -39,6 +39,7 @@ func TestAddressesFailureLoggedOnceUntilItRecovers(t *testing.T) {
 	}
 }
 
+// Go lists a machine's interfaces over a netlink socket, which the interface's unit must allow.
 func TestServiceUnitAllowsNetlink(t *testing.T) {
 	t.Parallel()
 	unit, err := os.ReadFile(filepath.Join("..", "..", "appliance", "kubehenge.service"))

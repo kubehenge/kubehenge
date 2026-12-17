@@ -14,6 +14,8 @@ import (
 	"golang.org/x/sys/unix"
 )
 
+// arp_notify and ndisc_notify cannot replace the frames: they act only when a device comes up, and the
+// service's kernel tunables are read-only. Raw sockets need CAP_NET_RAW.
 func systemAnnouncer(ctx context.Context, log *slog.Logger) *Announcer {
 	n := &Announcer{Log: log, List: announceable, Send: sendAnnouncement}
 	changes, err := watchAddresses(ctx)
@@ -116,6 +118,7 @@ func sendNA(a Announcement) error {
 	return nil
 }
 
+// The kernel refuses a tentative address (EADDRNOTAVAIL), so an address in duplicate address detection is not ready.
 func senderError(ip netip.Addr, err error) error {
 	if errors.Is(err, unix.EADDRNOTAVAIL) {
 		return fmt.Errorf("use %s as the sender: %w: %w", ip, errAddressNotReady, err)
@@ -123,6 +126,7 @@ func senderError(ip netip.Addr, err error) error {
 	return fmt.Errorf("use %s as the sender: %w", ip, err)
 }
 
+// Hosts check for a hop limit of 255 to know a neighbour discovery message came from the link.
 const neighbourHopLimit = 255
 
 func htons(v uint16) uint16 { return v<<8 | v>>8 }

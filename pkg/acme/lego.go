@@ -54,6 +54,8 @@ func providerNames() []string {
 
 var providerAliases = []string{"acme-dns", "rfc2136", "domainnameshop", "fastdns", "linodev4", "webnames"}
 
+// Lego providers read their credentials from the environment, so each is set while it is built.
+//
 //nolint:ireturn // lego builds each provider as its own type, known only by this interface
 func legoProvider(name string, credentials map[string]string) (challenge.Provider, error) {
 	if !slices.Contains(providerNames(), name) {
@@ -268,6 +270,7 @@ func (m *Manager) legoObtain(ctx context.Context, set *Setting, name string, rep
 
 const cleanupTimeout = time.Minute
 
+// Lego cleans up with the order's own context, and a cancelled one leaves the record behind.
 type cleaner struct{ challenge.Provider }
 
 func (c cleaner) CleanUp(ctx context.Context, domain, token, keyAuth string) error {
