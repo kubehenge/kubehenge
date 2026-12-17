@@ -161,6 +161,9 @@ linters:
         # Asks for named results, which nonamedreturns refuses.
         - name: confusing-results
           disabled: true
+        # Demands a doc comment on every exported name, which the repository's comment rule leaves out.
+        - name: exported
+          disabled: true
         # A default branch in a switch exhaustive checks would hide a case left out.
         - name: enforce-switch-style
           arguments:
