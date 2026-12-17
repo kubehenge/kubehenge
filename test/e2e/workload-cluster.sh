@@ -1175,12 +1175,12 @@ gateway_api_chart_holds() {
     for gateway_api_object in ${gateway_api_objects}; do
         printf '%s\n' "${gateway_api_shipping}" | awk -v r="kube-system/${gateway_api_chart}" -v k="${gateway_api_object%%/*}" -v n="${gateway_api_object#*/}" \
             '$1 == r && $2 == k && $3 == n { found = 1 } END { exit !found }' || {
-            # shellcheck disable=SC2310 # polled with set -e off, so a failed read only leaves the note empty.
-            gateway_api_revisions=$(wl -n kube-system get secret -l "owner=helm,name=${gateway_api_chart}" -o json 2> /dev/null |
-                jq -r '[.items[].metadata.labels] | sort_by(.version | tonumber) | map("v\(.version) \(.status)") | join(", ")' 2> /dev/null) || gateway_api_revisions=
-            gateway_api_say "the latest revision of ${gateway_api_chart} is not deployed, or does not ship ${gateway_api_object} (revisions: ${gateway_api_revisions:-none read})"
-            return 1
-        }
+                # shellcheck disable=SC2310 # polled with set -e off, so a failed read only leaves the note empty.
+                gateway_api_revisions=$(wl -n kube-system get secret -l "owner=helm,name=${gateway_api_chart}" -o json 2> /dev/null |
+                    jq -r '[.items[].metadata.labels] | sort_by(.version | tonumber) | map("v\(.version) \(.status)") | join(", ")' 2> /dev/null) || gateway_api_revisions=
+                gateway_api_say "the latest revision of ${gateway_api_chart} is not deployed, or does not ship ${gateway_api_object} (revisions: ${gateway_api_revisions:-none read})"
+                return 1
+            }
     done
 }
 gateway_api_chart_job() {
