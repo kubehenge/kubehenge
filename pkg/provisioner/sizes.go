@@ -7,8 +7,6 @@ import (
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 )
 
-// ControlPlaneSizesAnnotation on a ClusterClass is its distribution's server sizing guide: the least
-// vCPUs and memory its control planes need from a number of workers on, in rising order.
 const ControlPlaneSizesAnnotation = "kubehenge.dev/control-plane-sizes"
 
 type controlPlaneSize struct {
@@ -17,22 +15,16 @@ type controlPlaneSize struct {
 	MemoryMiB int   `json:"memoryMiB"`
 }
 
-// covers reports whether nodes of size s are at least need.
 func (s controlPlaneSize) covers(need controlPlaneSize) bool {
 	return s.Cores >= need.Cores && s.MemoryMiB >= need.MemoryMiB
 }
 
-// machineSize is the part of a machine variable that sizes its nodes.
 type machineSize struct {
 	Cores     *int `json:"cores,omitempty"`
 	MemoryMiB *int `json:"memoryMiB,omitempty"`
 	DiskGiB   *int `json:"diskGiB,omitempty"`
 }
 
-// checkControlPlaneSize refuses a cluster whose control planes are smaller than its class's sizing
-// guide gives for its workers. Updating a cluster that was already short is refused only when the
-// update makes it shorter, so that it can still be changed in other ways once a newer class asks for
-// more.
 func checkControlPlaneSize(old, cluster *clusterv1.Cluster, class *clusterv1.ClusterClass) error {
 	need, have, err := controlPlaneFit(cluster, class)
 	if err != nil || have.covers(need) {
@@ -52,15 +44,10 @@ func checkControlPlaneSize(old, cluster *clusterv1.Cluster, class *clusterv1.Clu
 		have.Workers, need.Cores, need.MemoryMiB, have.Cores, have.MemoryMiB)
 }
 
-// controlPlaneFit is what the class's sizing guide asks of the cluster's control planes, and what
-// they have, with the cluster's number of workers. A class without a guide asks nothing. The guides
-// size servers whose workloads run on workers. Without workers the control planes run them too
-// (TaintReconciler), so they need the class's least worker on top.
 func controlPlaneFit(cluster *clusterv1.Cluster, class *clusterv1.ClusterClass) (controlPlaneSize, controlPlaneSize, error) {
 	var need, have controlPlaneSize
 	topology := cluster.Spec.Topology
 	for i := range topology.Workers.MachineDeployments {
-		// An autoscaled pool may grow to its most, which the control planes have to serve.
 		have.Workers += workerRange(&topology.Workers.MachineDeployments[i]).most
 	}
 	guide, ok := class.Annotations[ControlPlaneSizesAnnotation]
@@ -86,8 +73,6 @@ func controlPlaneFit(cluster *clusterv1.Cluster, class *clusterv1.ClusterClass) 
 	return need, have, err
 }
 
-// nodeSize is the vCPUs and memory a machine variable gives its nodes: from a machine deployment's
-// or the control plane's override, else the cluster's value, else the class's default.
 func nodeSize(cluster *clusterv1.Cluster, class *clusterv1.ClusterClass, name string, overrides []clusterv1.ClusterVariable) (int, int, error) {
 	set, err := nodeShape(cluster, class, name, overrides)
 	if err != nil {
@@ -96,8 +81,6 @@ func nodeSize(cluster *clusterv1.Cluster, class *clusterv1.ClusterClass, name st
 	return *set.Cores, *set.MemoryMiB, nil
 }
 
-// nodeShape is what nodeSize reads, with the boot disk's size where the variable or the class gives
-// one. Its vCPUs and memory are always set.
 func nodeShape(cluster *clusterv1.Cluster, class *clusterv1.ClusterClass, name string, overrides []clusterv1.ClusterVariable) (machineSize, error) {
 	var set machineSize
 	for _, vars := range [][]clusterv1.ClusterVariable{overrides, cluster.Spec.Topology.Variables} {
@@ -140,8 +123,6 @@ func variableNamed(vars []clusterv1.ClusterVariable, name string) *clusterv1.Clu
 	return nil
 }
 
-// classMinimumSize is the least vCPUs and memory a class's machine variable lets a node have, zero
-// where its schema sets no minimum.
 func classMinimumSize(class *clusterv1.ClusterClass, name string) controlPlaneSize {
 	var size controlPlaneSize
 	for i := range class.Spec.Variables {
@@ -158,8 +139,6 @@ func classMinimumSize(class *clusterv1.ClusterClass, name string) controlPlaneSi
 	return size
 }
 
-// classDefaultSize is the vCPUs and memory a class's machine variable defaults to: each field's own
-// default, else the variable's.
 func classDefaultSize(class *clusterv1.ClusterClass, name string) (machineSize, error) {
 	var size machineSize
 	for i := range class.Spec.Variables {

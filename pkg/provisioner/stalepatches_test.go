@@ -15,8 +15,6 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 )
 
-// racing wraps kube so that the first patch of a Cluster whose body holds marker is preceded by
-// race, a write from another writer.
 func racing(t *testing.T, kube client.Client, marker string, race func(c client.Client)) client.Client {
 	t.Helper()
 	w, ok := kube.(client.WithWatch)
@@ -40,8 +38,7 @@ func TestFinalizerPatchesKeepAFinalizerAnotherWriterAdded(t *testing.T) {
 	t.Parallel()
 	const other = "kubehenge.dev/other"
 	for name, c := range map[string]struct {
-		held []string
-		// retried: the change reads the cluster again on a conflict, so it ends without one.
+		held    []string
 		retried bool
 		run     func(kube client.Client, cluster *clusterv1.Cluster) error
 	}{

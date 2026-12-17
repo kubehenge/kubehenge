@@ -31,7 +31,6 @@ type fakeSites struct {
 
 func (f fakeSites) Sites(context.Context) (*Sites, error) { return f.sites, f.err }
 
-// templateSiteOf is the newest build of the cluster's RKE2 line, on node and storages.
 func templateSiteOf(t *testing.T, c *clusterv1.Cluster, node, cpu string, storages ...string) TemplateSite {
 	t.Helper()
 	lines, err := ClusterLines(c)
@@ -131,7 +130,6 @@ func TestSitesTakeTheCPULevelFromTheTemplate(t *testing.T) {
 			t.Errorf("a template with cpu %q gives hosts %v, want %v", tc.cpu, got, tc.want)
 		}
 	}
-	// The same check refuses a cluster none of whose allowed nodes reaches the template's level.
 	h := &Hooks{Nodes: &fakeNodes{online: []string{"pve1"}, levels: map[string]int{"pve1": 3}}, Sites: fakeSites{sites: &Sites{Templates: []TemplateSite{templateSiteOf(t, c, "pve1", "x86-64-v4")}}}}
 	if err := h.checkNodeOS(t.Context(), h.reads(), c); err == nil || !strings.Contains(err.Error(), "no allowed node (pve1)") {
 		t.Errorf("checkNodeOS = %v, want a refusal for a v4 template on a v3 node", err)
@@ -160,14 +158,12 @@ func TestHooksRefuseAClusterNoNodeCanCloneForOrStoreOn(t *testing.T) {
 		t.Errorf("the validator let the cluster in: %v", err)
 	}
 
-	// Without a node restriction the template's node is enough.
 	open := storedCluster("team-a", "open", "ceph")
 	if errs := (&ClusterValidator{Hooks: h}).validatePlacement(t.Context(), h.reads(), nil, open, &clusterv1.ClusterClass{}); len(errs) > 0 {
 		t.Errorf("the validator refused a cluster the template's node can host: %v", errs)
 	}
 }
 
-// lateSites answers after the context is done, as a Proxmox VE that does not answer in time.
 type lateSites struct{}
 
 func (lateSites) Sites(ctx context.Context) (*Sites, error) {
@@ -175,7 +171,6 @@ func (lateSites) Sites(ctx context.Context) (*Sites, error) {
 	return nil, ctx.Err()
 }
 
-// onceBroken fails its first look and then answers with sites.
 type onceBroken struct {
 	sites *Sites
 	asked int
@@ -215,7 +210,6 @@ func TestAdmissionAdmitsAClusterWhenProxmoxVECannotBeReadInTime(t *testing.T) {
 			t.Errorf("%s: admission took %s, past its budget", name, took)
 		}
 	}
-	// Nodes that cannot be read are the same.
 	h, _ := hooksFor(t)
 	h.Nodes, h.Sites = &fakeNodes{err: errors.New("connection refused")}, fakeSites{sites: &Sites{}}
 	if errs := (&ClusterValidator{Hooks: h}).validatePlacement(t.Context(), h.reads(), nil, web, class); len(errs) > 0 {
@@ -223,7 +217,6 @@ func TestAdmissionAdmitsAClusterWhenProxmoxVECannotBeReadInTime(t *testing.T) {
 	}
 }
 
-// lateNodes answers after the context is done.
 type lateNodes struct{ asked int }
 
 func (l *lateNodes) OnlineNodes(ctx context.Context) ([]Node, error) {
@@ -240,12 +233,9 @@ func TestAdmissionSpendsOneBudgetOnAllItsChecksOfProxmoxVE(t *testing.T) {
 	nodes := &lateNodes{}
 	h.Nodes, h.Sites, h.AdmissionBudget = nodes, lateSites{}, budget
 	start := time.Now()
-	// The cluster's size is refused for its own reasons. Neither check of Proxmox VE may refuse it.
 	if _, err := (&ClusterValidator{Hooks: h}).ValidateCreate(t.Context(), web); err != nil && strings.Contains(err.Error(), "spec.topology.variables") {
 		t.Fatalf("a Proxmox VE that never answers refused the cluster: %v", err)
 	}
-	// The node OS check and the placement check each wait for the nodes. Separate budgets would
-	// take twice the one.
 	if took := time.Since(start); took >= budget*3/2 {
 		t.Errorf("admission took %s, want one budget of %s", took, budget)
 	}
@@ -303,7 +293,6 @@ func TestPlacementPatchFollowsTheSites(t *testing.T) {
 	if err != nil || !slices.Equal(got, []string{"pve2"}) {
 		t.Errorf("onlineNodes = %v, %v; want only the template's node", got, err)
 	}
-	// The template's node in maintenance leaves no node, and the cluster says why.
 	h.Nodes = &fakeNodes{online: []string{"pve1", "pve2"}, maintenance: []string{"pve2"}}
 	got, blocked, err := h.onlineNodes(t.Context(), c, []string{"pve2"})
 	if err != nil || len(got) != 0 || !strings.Contains(blocked, "pve2 is in maintenance") {
@@ -375,8 +364,6 @@ func TestOnlineNodesSkipsANodeWhoseStatusCannotBeRead(t *testing.T) {
 	}
 }
 
-// Only the storage configuration tells a dir storage that preallocates, or a ZFS pool that is not
-// sparse, from one that allocates on write.
 func TestSitesReadsEachStoragesFreeSpaceAndHowItAllocates(t *testing.T) {
 	t.Parallel()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

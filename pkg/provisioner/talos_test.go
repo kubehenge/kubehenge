@@ -17,7 +17,6 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/templates"
 )
 
-// sharedKubernetes is a Kubernetes release both Talos releases run.
 func sharedKubernetes(t *testing.T, a, b string) string {
 	t.Helper()
 	minorsA, err := templates.TalosKubernetesMinors(a)
@@ -45,7 +44,6 @@ func TestCheckTalosHoldsTheReleaseToTalosRules(t *testing.T) {
 		return c
 	}
 	both := sharedKubernetes(t, "v1.13.5", "v1.14.4")
-	// The refusal names the release and the pins' newest of each minor.
 	unpinned := "v1.14.99. Its nodes install only releases whose checksums or digests it carries. The newest it pins of each minor version: " +
 		strings.Join(DefaultReleasePins().offered(talosRelease), ", ")
 	for _, tc := range []struct {
@@ -142,8 +140,6 @@ func TestNewTalosClustersWaitForTheirReleasesTemplate(t *testing.T) {
 	t.Parallel()
 	c := talosCluster("web", "v1.14.4")
 	h, kube := talosHooks(t, c)
-	// Cluster API's patch at creation clears what its copy of the cluster lacks, so the cluster
-	// waits until the copy it is given carries the record.
 	waiting, retry, err := h.talosImageReady(context.Background(), c, talosClass("v1.14.3", "v1.14.4"))
 	if err != nil || !strings.Contains(waiting, "recording") || retry != 1 {
 		t.Errorf("before Cluster API has read the record: %q, %d, %v", waiting, retry, err)

@@ -15,8 +15,6 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
-// drainCluster is a Talos cluster to upgrade to v1.14.4 whose control plane and pool md-0 set the
-// drain timeouts given, nil for none.
 func drainCluster(controlPlane, pool *int32) *clusterv1.Cluster {
 	c := talosCluster("web", "v1.14.4")
 	c.Spec.Topology.ControlPlane.Deletion.NodeDrainTimeoutSeconds = controlPlane
@@ -25,7 +23,6 @@ func drainCluster(controlPlane, pool *int32) *clusterv1.Cluster {
 	return c
 }
 
-// talosClassOf is the class of drainCluster, with the drain timeouts given for its control plane and workers.
 func talosClassOf(controlPlane, workers *int32) *clusterv1.ClusterClass {
 	cc := &clusterv1.ClusterClass{Namespace: "kubehenge-system", Name: ClassPrefix + "talos"}
 	cc.Spec.ControlPlane.Deletion.NodeDrainTimeoutSeconds = controlPlane
@@ -34,15 +31,12 @@ func talosClassOf(controlPlane, workers *int32) *clusterv1.ClusterClass {
 	return cc
 }
 
-// drainPoolMachine is a Ready worker of pool md-0 on a Talos release.
 func drainPoolMachine(name, address, release string) *clusterv1.Machine {
 	m := talosMachine(name, address, release)
 	m.Labels[clusterv1.ClusterTopologyMachineDeploymentNameLabel] = "md-0"
 	return m
 }
 
-// upgradeBoth upgrades the control plane's node and then the worker, each to the end, and returns
-// the timeouts their drains were given.
 func upgradeBoth(t *testing.T, objects ...client.Object) []time.Duration {
 	t.Helper()
 	r := newTalosRig(t, append(objects, talosMachine("web-cp-0", "192.0.2.10", "v1.14.3"), drainPoolMachine("web-md-0", "192.0.2.20", "v1.14.3"))...)
@@ -60,8 +54,6 @@ func upgradeBoth(t *testing.T, objects ...client.Object) []time.Duration {
 	return r.drainer.timeouts
 }
 
-// The control plane's nodes drain for the control plane's timeout and a pool's nodes for the pool's,
-// whatever the class says.
 func TestTalosDrainUsesTheTimeoutOfTheNodesPlace(t *testing.T) {
 	t.Parallel()
 	got := upgradeBoth(t, drainCluster(new(int32(120)), new(int32(7200))), talosClassOf(new(int32(5)), new(int32(6))))
@@ -70,8 +62,6 @@ func TestTalosDrainUsesTheTimeoutOfTheNodesPlace(t *testing.T) {
 	}
 }
 
-// Without a timeout of its own a node takes its class's, then the one the shipped classes set. A
-// timeout of 0 is its own and waits for ever.
 func TestTalosDrainTimeoutFallsBackToTheClassThenTheDefault(t *testing.T) {
 	t.Parallel()
 	hour := time.Duration(DefaultNodeDrainTimeoutSeconds) * time.Second
@@ -109,7 +99,6 @@ func TestTalosDrainTimeoutFallsBackToTheClassThenTheDefault(t *testing.T) {
 	}
 }
 
-// waiting is what cluster web says its node waits for.
 func (r *talosRig) waiting(t *testing.T) string {
 	t.Helper()
 	c := &clusterv1.Cluster{}
@@ -119,7 +108,6 @@ func (r *talosRig) waiting(t *testing.T) string {
 	return c.Annotations[TalosWaitingAnnotation]
 }
 
-// allEvents are the events recorded so far.
 func (r *talosRig) allEvents() []string {
 	var got []string
 	for {
@@ -134,8 +122,6 @@ func (r *talosRig) allEvents() []string {
 
 const heldByBudget = "Pod apps/db-0: cannot evict pod as it would violate the pod's disruption budget. The disruption budget db-pdb needs 2 healthy pods and has 2 currently"
 
-// A drain a disruption budget holds is on the cluster page and in one event while it waits, with the
-// pod and the budget, and both are gone once the drain is done.
 func TestTalosDrainHeldByABudgetIsReportedWithItsName(t *testing.T) {
 	t.Parallel()
 	r := newTalosRig(t, talosCluster("web", "v1.14.4"), talosMachine("web-cp-0", "192.0.2.10", "v1.14.3"))
@@ -167,12 +153,10 @@ func TestTalosDrainHeldByABudgetIsReportedWithItsName(t *testing.T) {
 	}
 }
 
-// blockedEvents are the TalosDrainBlocked events recorded so far.
 func (r *talosRig) blockedEvents() []string {
 	return slices.DeleteFunc(r.allEvents(), func(e string) bool { return !strings.Contains(e, " TalosDrainBlocked ") })
 }
 
-// A hold of seconds leaves no warning, and the record of it is gone with the hold.
 func TestTalosDrainHeldBrieflyGivesNoWarning(t *testing.T) {
 	t.Parallel()
 	r := newTalosRig(t, talosCluster("web", "v1.14.4"), talosMachine("web-cp-0", "192.0.2.10", "v1.14.3"))
@@ -192,7 +176,6 @@ func TestTalosDrainHeldBrieflyGivesNoWarning(t *testing.T) {
 	}
 }
 
-// A hold warns once, 5 minutes after it began, and the next hold has its own clock.
 func TestTalosDrainHeldPastTheLimitWarnsOnce(t *testing.T) {
 	t.Parallel()
 	r := newTalosRig(t, talosCluster("web", "v1.14.4"), talosMachine("web-cp-0", "192.0.2.10", "v1.14.3"))
@@ -221,7 +204,6 @@ func TestTalosDrainHeldPastTheLimitWarnsOnce(t *testing.T) {
 	r.run(t)
 }
 
-// A watcher that starts during a hold counts from the hold's start, not from its own.
 func TestTalosDrainRestartKeepsTheHoldStart(t *testing.T) {
 	t.Parallel()
 	c := talosCluster("web", "v1.14.4")
@@ -243,8 +225,6 @@ func TestTalosDrainRestartKeepsTheHoldStart(t *testing.T) {
 	r.run(t)
 }
 
-// At its timeout a held drain goes on as a Cluster API Machine's deletion does: the node reboots, the
-// pods left stop with it, and the upgrade is no failure.
 func TestTalosDrainTimeoutRebootsWithThePodsLeft(t *testing.T) {
 	t.Parallel()
 	r := newTalosRig(t, drainCluster(new(int32(60)), nil), talosMachine("web-cp-0", "192.0.2.10", "v1.14.3"))
@@ -274,8 +254,6 @@ func TestTalosDrainTimeoutRebootsWithThePodsLeft(t *testing.T) {
 	}
 }
 
-// A drain that fails for another reason is tried again until the timeout, as Cluster API requeues a
-// Machine's, and then the node reboots as at any timeout.
 func TestTalosDrainErrorsAreRetriedUntilTheTimeout(t *testing.T) {
 	t.Parallel()
 	r := newTalosRig(t, drainCluster(new(int32(60)), nil), talosMachine("web-cp-0", "192.0.2.10", "v1.14.3"))
@@ -303,8 +281,6 @@ func TestTalosDrainErrorsAreRetriedUntilTheTimeout(t *testing.T) {
 	}
 }
 
-// Before it drains a node the upgrade waits until no StatefulSet is short of ready replicas, says so
-// on the cluster page, and drains once they are back.
 func TestTalosStatefulSetWaitHoldsThenReleases(t *testing.T) {
 	t.Parallel()
 	r := newTalosRig(t, talosCluster("web", "v1.14.4"), talosMachine("web-cp-0", "192.0.2.10", "v1.14.3"))
@@ -332,7 +308,6 @@ func TestTalosStatefulSetWaitHoldsThenReleases(t *testing.T) {
 	if looksAtDrain != 4 {
 		t.Errorf("drained after %d looks, want 4", looksAtDrain)
 	}
-	// A look reads the page before it writes, so the first sees nothing.
 	if want := "Waiting to drain web-cp-0: " + short; len(seen) != 3 || seen[0] != "" || seen[1] != want || seen[2] != want {
 		t.Errorf("the cluster page said %q", seen)
 	}
@@ -349,7 +324,6 @@ func TestTalosStatefulSetWaitHoldsThenReleases(t *testing.T) {
 	}
 }
 
-// The wait for StatefulSets ends at the node's drain timeout, with a warning, and the drain goes on.
 func TestTalosStatefulSetWaitEndsAtTheTimeout(t *testing.T) {
 	t.Parallel()
 	r := newTalosRig(t, drainCluster(new(int32(600)), nil), talosMachine("web-cp-0", "192.0.2.10", "v1.14.3"))
@@ -372,7 +346,6 @@ func TestTalosStatefulSetWaitEndsAtTheTimeout(t *testing.T) {
 	}
 }
 
-// A timeout of 0 waits for the StatefulSets for ever.
 func TestTalosStatefulSetWaitWithoutATimeoutWaitsForEver(t *testing.T) {
 	t.Parallel()
 	r := newTalosRig(t, drainCluster(new(int32(0)), nil), talosMachine("web-cp-0", "192.0.2.10", "v1.14.3"))
@@ -389,8 +362,6 @@ func TestTalosStatefulSetWaitWithoutATimeoutWaitsForEver(t *testing.T) {
 	}
 }
 
-// With one node there is no next node to hold back, and nothing else runs: the node is waited for,
-// drained and rebooted, and the upgrade ends with nothing left on the cluster page.
 func TestTalosSingleNodeClusterWaitsDrainsAndFinishes(t *testing.T) {
 	t.Parallel()
 	r := newTalosRig(t, talosCluster("web", "v1.14.4"), talosMachine("web-cp-0", "192.0.2.10", "v1.14.3"))
