@@ -86,6 +86,19 @@
         "Run `make capmox-image` and `make helm-addon-image`. Each refuses the image and names the digest it built. Put those digests into `capmox_build` and `helm_addon_build` in `management-cluster/versions.tf`."
       ]
     },    {
+      "description": "scripts/tools.sh validates the Alloy configuration with the release the chart runs, which a unit test holds them to, so the validator moves with the chart.",
+      "matchDepNames": ["grafana/alloy"],
+      "groupName": "Bundled add-ons"
+    },
+    {
+      "description": "A new Kubernetes minor of the Go modules builds only once controller-runtime and Cluster API release for it, so those minors come in a pull request of their own and the other libraries are not held up.",
+      "matchManagers": ["gomod"],
+      "matchFileNames": ["go.mod"],
+      "matchPackageNames": ["k8s.io/**", "sigs.k8s.io/controller-runtime", "sigs.k8s.io/cluster-api", "sigs.k8s.io/cluster-api/**"],
+      "matchUpdateTypes": ["major", "minor"],
+      "groupName": "Kubernetes libraries"
+    },
+    {
       "description": "Lock file maintenance stays a pull request of its own, whatever the file's group.",
       "matchUpdateTypes": ["lockFileMaintenance"],
       "groupName": null
