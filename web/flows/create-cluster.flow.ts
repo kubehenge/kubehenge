@@ -2,7 +2,6 @@ import type { Page } from "@playwright/test";
 
 import { cluster, expect, expectOff, sent, test, written } from "./fixture.ts";
 
-// What each step shows that no other step does.
 const steps = [
   ["Network", "Bridge"],
   ["Machines", "Storage"],
@@ -10,8 +9,6 @@ const steps = [
   ["Policies", "Upgrade automatically"],
 ] as const;
 
-// What the wizard sends for a copy of ci named fresh: the name, the version and the 3 workers the
-// test sets or keeps, and the demo's own defaults for the rest.
 const freshCluster = {
   name: "fresh",
   class: "kubehenge-k3s",
@@ -80,10 +77,8 @@ test("creates a cluster through each step to the confirmation", async ({ page })
     await page.getByRole("button", { name: "Next" }).click();
     await expect(stepButton(page, step)).toHaveAttribute("aria-current", "step");
     await expect(page.getByText(shows).first()).toBeVisible();
-    // Each step opens with the card's heading in view.
     await expect(page.getByRole("heading", { name: "Create cluster" })).toBeInViewport();
     if (step === "Network") {
-      // Next holds until the free addresses are in and the API address is picked.
       await expect(page.getByLabel("API address")).toHaveValue("10.20.70.61");
     }
   }
@@ -107,7 +102,6 @@ test("creates a cluster through each step to the confirmation", async ({ page })
     await expect(summary.getByText(value, { exact: true }).first()).toBeVisible();
   }
 
-  // The demo refuses the creation itself, so the page stays on the confirmation and nothing is listed.
   await expectOff(page.getByRole("button", { name: "Create", exact: true }));
   await expect(stepButton(page, "Confirm")).toHaveAttribute("aria-current", "step");
   expect(await cluster(page, "fresh")).toBeUndefined();

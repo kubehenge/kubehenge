@@ -28,7 +28,6 @@ const fixedOrAutoscaled = (
   </>
 );
 
-/** WorkerFields are the create wizard's workers: a fixed number, or the fewest and the most the cluster autoscaler keeps. */
 export function WorkerFields({
   form,
   set,
@@ -93,11 +92,9 @@ export function WorkerFields({
   );
 }
 
-/** poolText is how a worker pool stands: its workers, and for an autoscaled one its bounds. */
 export const poolText = (p: WorkerPool): string =>
   p.autoscaling ? `${p.replicas} of ${p.autoscaling.min} to ${p.autoscaling.max}, autoscaled` : String(p.replicas);
 
-/** A pool as the Scale dialog edits it, its numbers kept as typed. */
 export interface PoolEntry {
   autoscale: boolean;
   replicas: string;
@@ -105,7 +102,6 @@ export interface PoolEntry {
   max: string;
 }
 
-// A pool switched to autoscaling starts able to double.
 const growth = 2;
 
 export const poolEntry = (p: WorkerPool): PoolEntry => ({
@@ -121,12 +117,8 @@ const entryMost = (e: PoolEntry): number => number(e.autoscale ? e.max : e.repli
 
 const entryLeast = (e: PoolEntry): number => number(e.autoscale ? e.min : e.replicas);
 
-/** poolMost is the most workers a pool may run: an autoscaled pool may grow to its most. */
 export const poolMost = (p: WorkerPool): number => p.autoscaling?.max ?? p.replicas;
 
-// The add-ons that use memory on the nodes by the classes' figures, read from the variables. The
-// server counts them exactly and refuses what they leave no room for. Logs need monitoring, and
-// Rancher's agent holds no worker up.
 function runsAddons(c: Cluster): boolean {
   const on = (name: string): boolean => flag(record(c.variables[name])["enabled"]) === true;
   const kyverno = text(record(c.variables["podSecurity"])["kyverno"]);
@@ -144,11 +136,9 @@ function runsAddons(c: Cluster): boolean {
   );
 }
 
-/** addressRoom is how many node addresses the cluster's network gives, unknown where it does not read. */
 export function addressRoom(c: Cluster): number | undefined {
   const n = record(c.variables["network"]);
   const v6 = record(n["ipv6"]);
-  // Each node takes one address of every family, so the family with the fewest addresses decides.
   const rooms = (
     [
       [texts(n["addresses"]) ?? [], text(n["gateway"]) ?? "", quantity(n["prefix"])],
@@ -164,7 +154,6 @@ export function addressRoom(c: Cluster): number | undefined {
   return known.length === 0 || known.length < rooms.length ? undefined : Math.min(...known);
 }
 
-/** A pool's problem in the Scale dialog, on its fewest (or its fixed number) or its most. */
 export interface PoolProblem {
   least?: string;
   most?: string;
@@ -197,20 +186,13 @@ function entryProblem(s: Scaling, e: PoolEntry, kept: boolean): PoolProblem | un
   const need = s.controlPlane + 1 + Object.values(s.entries).reduce((n, x) => n + entryMost(x), 0);
   const wasNeed = (s.c.controlPlane.desired || 1) + 1 + s.c.workerPools.reduce((n, p) => n + poolMost(p), 0);
   const have = addressRoom(s.c);
-  // As the server: a change may keep a shortage the cluster has, but not make it worse.
   if (have !== undefined && need > have && need > wasNeed) {
     const why = `Needs ${need} node addresses, but there are ${have}. Enter a lower number.`;
-    // A fixed pool has one field, which holds the workers.
     return e.autoscale ? { most: why } : { least: why };
   }
   return undefined;
 }
 
-/**
- * poolProblems says, by pool, what keeps the Scale dialog's entries from being sent: numbers out of
- * range, an autoscaled pool that may go down to none under the add-ons, and, as the server checks
- * it, node addresses too few for every pool at its most.
- */
 export function poolProblems(s: Scaling): Record<string, PoolProblem> {
   const kept = Object.values(s.entries).some((e) => entryLeast(e) > 0);
   const problems: Record<string, PoolProblem> = {};
@@ -223,7 +205,6 @@ export function poolProblems(s: Scaling): Record<string, PoolProblem> {
   return problems;
 }
 
-/** roomFor is how many workers the node addresses leave each pool, with the others as entered. */
 export function roomFor(s: Scaling): Record<string, number> {
   const have = addressRoom(s.c);
   const all = Object.values(s.entries).reduce((n, e) => n + entryMost(e), 0);
@@ -241,12 +222,10 @@ function poolDiff(p: WorkerPool, e: PoolEntry): { replicas?: number; autoscaling
     const bounds = { min: number(e.min), max: number(e.max) };
     return p.autoscaling?.min === bounds.min && p.autoscaling.max === bounds.max ? {} : { autoscaling: bounds };
   }
-  // Switched off, the pool keeps the workers it runs, unless another number was typed.
   const typed = e.replicas === String(p.replicas) ? {} : { replicas: number(e.replicas) };
   return p.autoscaling ? { autoscaling: null, ...typed } : typed;
 }
 
-/** poolChange is the change the Scale dialog's entries ask for, pool by pool, of what differs. Empty for none. */
 export function poolChange(
   pools: WorkerPool[],
   entries: Record<string, PoolEntry>,
@@ -269,7 +248,6 @@ export function poolChange(
   };
 }
 
-/** freeMemory is the memory the nodes a cluster may use have free, in bytes, unknown without figures. */
 export function freeMemory(c: Cluster, nodes: PveNode[]): number | undefined {
   const allowed = texts(c.variables["allowedNodes"]);
   const usable = nodes.filter((n) => n.online && (allowed === undefined || allowed.includes(n.node)));
@@ -279,21 +257,14 @@ export function freeMemory(c: Cluster, nodes: PveNode[]): number | undefined {
   return usable.reduce((sum, n) => sum + Math.max(0, (n.maxMemory ?? 0) - (n.memory ?? 0)), 0);
 }
 
-/** addedWorkers is how many more workers pool p of a changed cluster may run than it could before. */
 export function addedWorkers(before: Cluster, p: WorkerPool): number {
   const was = before.workerPools.find((x) => x.name === p.name);
   return Math.max(0, poolMost(p) - (was === undefined ? 0 : poolMost(was)));
 }
 
-/** addedWorkersMiB is the memory the workers pool p of a changed cluster may add need, in MiB. */
 export const addedWorkersMiB = (before: Cluster, after: Cluster, p: WorkerPool): number =>
   addedWorkers(before, p) * (poolSize(after, p)?.memoryMiB ?? 0);
 
-/**
- * roomWarning warns when the workers an autoscaled pool may add by a change need more memory than
- * the nodes the cluster may use have free. It counts as the Memory check does, for the one pool. It
- * is advice: memory frees and fills as other VMs come and go.
- */
 export function roomWarning(
   { before, after }: { before: Cluster; after: Cluster },
   pool: string,
@@ -312,7 +283,6 @@ export function roomWarning(
   return `${added} more ${added === 1 ? "worker needs" : "workers need"} ${bytes(wanted)}, the nodes have ${bytes(free)} free`;
 }
 
-/** PoolFields edit one worker pool in the Scale dialog: a fixed number of workers, or autoscaled between two. */
 export function PoolFields({
   pool: p,
   pools,
@@ -323,7 +293,6 @@ export function PoolFields({
   onChange,
 }: {
   pool: WorkerPool;
-  /** Every pool of the cluster, which decide how the pool is named. */
   pools: readonly WorkerPool[];
   entry: PoolEntry;
   problem: PoolProblem | undefined;
@@ -402,7 +371,6 @@ export function PoolFields({
   );
 }
 
-/** usePveNodes reads the Proxmox VE nodes for the room warning. */
 export function usePveNodes(): PveNode[] {
   const [nodes, setNodes] = useState<PveNode[]>([]);
   useEffect(() => {
@@ -410,8 +378,6 @@ export function usePveNodes(): PveNode[] {
       try {
         setNodes(await api.nodes());
       } catch {
-        // The warning is advice. Without the nodes the dialog gives none, and the cluster still
-        // shows a VM that found no room.
       }
     }
     void load();
@@ -440,7 +406,6 @@ function settingsOf(v: unknown): Required<AutoscalerSettings> {
   };
 }
 
-/** autoscalerText sums up how the cluster autoscaler runs, for the Options view. */
 export function autoscalerText(c: Cluster): string {
   const s = settingsOf(c.variables["autoscaler"]);
   const where = s.placement === "workload" ? "Control planes" : "Management cluster";
@@ -477,7 +442,6 @@ function MinutesField({
   );
 }
 
-/** AutoscalerDialog tunes the cluster autoscaler and chooses where it runs. */
 export function AutoscalerDialog({ cluster: c, onClose }: { cluster: Cluster; onClose: () => void }): JSX.Element {
   const current = settingsOf(c.variables["autoscaler"]);
   const [value, setValue] = useState(current);
@@ -562,11 +526,6 @@ export function AutoscalerDialog({ cluster: c, onClose }: { cluster: Cluster; on
   );
 }
 
-/**
- * scaledCluster is the cluster as the Scale dialog's entries leave it, in the shape the server's plan
- * gives, so that the dialog and Review plan check the same pools. An autoscaled pool keeps the
- * workers it runs and takes the bounds entered.
- */
 export function scaledCluster(c: Cluster, controlPlane: number, entries: Record<string, PoolEntry>): Cluster {
   const workerPools = c.workerPools.map((p): WorkerPool => {
     const e = entries[p.name] ?? poolEntry(p);
@@ -591,7 +550,6 @@ function submitReason(invalid: boolean, changed: boolean): string | undefined {
   return changed ? undefined : "Change a number first";
 }
 
-// StagedNote marks a value a staged change has already set, beside the value as it is.
 function StagedNote({ now, staged }: { now: string; staged: string }): JSX.Element | null {
   return now === staged ? null : (
     <p className="staged-value">
@@ -600,7 +558,6 @@ function StagedNote({ now, staged }: { now: string; staged: string }): JSX.Eleme
   );
 }
 
-/** ScaleDialog sets a cluster's control-plane nodes and, for each worker pool, its workers or its autoscaling bounds. */
 export function ScaleDialog({
   cluster: c,
   onClose,
@@ -609,14 +566,11 @@ export function ScaleDialog({
 }: {
   cluster: Cluster;
   onClose: () => void;
-  /** The checks of the cluster as the entries would leave it, as Review plan lists them. */
   renderChecks: (after: Cluster) => ReactNode;
-  /** The cluster as it is, where the dialog starts from a staged change of it. */
   live?: Cluster;
 }): JSX.Element {
   const current = c.controlPlane.desired || 1;
   const [controlPlane, setControlPlane] = useState(current);
-  // Kept as typed, so a cleared field stays empty instead of turning into 0.
   const [pools, setPools] = useState<Record<string, PoolEntry>>(
     Object.fromEntries(c.workerPools.map((p) => [p.name, poolEntry(p)])),
   );

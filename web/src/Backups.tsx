@@ -53,7 +53,6 @@ import { oneOf, quantity, record, records, text, texts } from "./values";
 
 const backupsCache = pollCache<ClusterBackups>();
 
-/** The chart's defaults for a cluster's backups. */
 export const defaultSchedule = "0 2 * * *";
 export const defaultRetentionDays = 7;
 const maxRetentionDays = 3650;
@@ -63,10 +62,8 @@ const maxBackupSources = 10;
 export const backupVolumeChoices = ["all", "annotated"] as const;
 export type BackupVolumes = (typeof backupVolumeChoices)[number];
 
-/** The class annotation that lists the targets an administrator set. */
 export const backupTargetsAnnotation = "kubehenge.dev/backup-targets";
 
-/** The keys of a backup credential, as the interface stores them. */
 export const backupKeys: CredentialKey[] = [
   { key: "accessKeyID", label: "Access key ID", plain: true },
   { key: "secretAccessKey", label: "Secret access key" },
@@ -74,7 +71,6 @@ export const backupKeys: CredentialKey[] = [
 
 export const backupsHint = "Everything except system and add-on workloads, with volume data";
 
-/** backupCredentialHint names the folder of the bucket that a cluster's backups and etcd snapshots are written to, beneath the target's prefix. */
 export function backupCredentialHint(namespace: string | undefined, name: string, target?: OfferedTarget): string {
   const prefix = target?.prefix?.replaceAll(/^\/+|\/+$/gu, "");
   const own = `${filled(namespace) ? namespace : "<namespace>"}.${filled(name) ? name : "<name>"}/`;
@@ -83,7 +79,6 @@ export function backupCredentialHint(namespace: string | undefined, name: string
 
 export const noTargets = "No backup targets until an administrator adds one";
 
-/** A cluster's backups variable. */
 export interface BackupsValue {
   enabled: boolean;
   target?: string;
@@ -92,11 +87,9 @@ export interface BackupsValue {
   retentionDays?: number;
   volumes?: BackupVolumes;
   existingSecret?: string;
-  /** The clusters of its namespace whose backups the cluster's Velero lists beside its own. */
   readFrom?: string[];
 }
 
-/** backupsOf reads a cluster's backups variable. Unset, backups are off. */
 export function backupsOf(v: unknown): BackupsValue {
   const r = record(v);
   const out: BackupsValue = { enabled: r["enabled"] === true };
@@ -120,22 +113,18 @@ export function backupsOf(v: unknown): BackupsValue {
   return out;
 }
 
-/** A target as a class offers it. */
 export interface OfferedTarget {
   name: string;
   bucket: string;
   endpoint?: string;
-  /** The folder every cluster's own folder sits beneath. */
   prefix?: string;
 }
 
-/** classTargets lists the backup targets a class offers. */
 export function classTargets(c: ClusterClass | undefined): OfferedTarget[] {
   let listed: unknown;
   try {
     listed = JSON.parse(c?.annotations?.[backupTargetsAnnotation] ?? "[]");
   } catch {
-    // The controller refuses backups of such a class with the reason.
     return [];
   }
   return records(listed).flatMap((r) => {
@@ -157,7 +146,6 @@ export function classTargets(c: ClusterClass | undefined): OfferedTarget[] {
   });
 }
 
-/** targetText says where a target keeps the backups. */
 export function targetText(t: OfferedTarget): string {
   if (!filled(t.endpoint)) {
     return `bucket ${t.bucket} in AWS S3`;
@@ -165,10 +153,6 @@ export function targetText(t: OfferedTarget): string {
   return `bucket ${t.bucket} at ${URL.canParse(t.endpoint) ? new URL(t.endpoint).host : t.endpoint}`;
 }
 
-/**
- * useClassTargets reads the targets an existing cluster's class offers, undefined until known, with
- * the read of the classes for its error.
- */
 export function useClassTargets(className: string): {
   targets: OfferedTarget[] | undefined;
   read: Poll<ClusterClass[]>;
@@ -195,7 +179,6 @@ const descriptors: Record<string, string> = {
 
 const twoDigits = (n: number): string => String(n).padStart(2, "0");
 
-/** scheduleText says in words when a cron schedule runs, for the forms people mostly write. */
 export function scheduleText(schedule: string): string {
   const s = schedule.trim().replaceAll(/\s+/gu, " ");
   const named = descriptors[s];
@@ -227,7 +210,6 @@ export function scheduleText(schedule: string): string {
   return `Cron ${s}`;
 }
 
-/** scheduleProblem says what Velero would refuse in a schedule. The server checks it in full. */
 export function scheduleProblem(schedule: string): string | undefined {
   const s = schedule.trim();
   if (!s) {
@@ -250,13 +232,11 @@ export function scheduleProblem(schedule: string): string | undefined {
   return undefined;
 }
 
-/** scheduleHint reads a valid schedule back in words, or names cron's fields. */
 export function scheduleHint(schedule: string): string {
   const read = scheduleText(schedule);
   return scheduleProblem(schedule) === undefined && !read.startsWith("Cron ") ? read : "minute hour day month weekday";
 }
 
-/** The backup settings as typed. */
 export interface BackupFields {
   target: string;
   schedule: string;
@@ -266,7 +246,6 @@ export interface BackupFields {
   readFrom: string[];
 }
 
-/** newBackupFields are a new cluster's settings: daily at 02:00 in the site's time zone, kept a week. */
 export const newBackupFields = (zone = browserZone()): BackupFields => ({
   target: "",
   schedule: defaultSchedule,
@@ -276,12 +255,10 @@ export const newBackupFields = (zone = browserZone()): BackupFields => ({
   readFrom: [],
 });
 
-/** backupFieldsOf are the fields of a cluster's settings. What it leaves unset is the chart's default. */
 export function backupFieldsOf(b: BackupsValue, zone = browserZone(), inEffect = "UTC"): BackupFields {
   return {
     target: b.target ?? "",
     schedule: b.schedule ?? defaultSchedule,
-    // What is in effect: inEffect when backups name none. Backups switched on start in zone.
     timeZone: b.timeZone ?? (b.enabled ? inEffect : zone),
     retention: String(b.retentionDays ?? defaultRetentionDays),
     volumes: b.volumes ?? "all",
@@ -289,16 +266,11 @@ export function backupFieldsOf(b: BackupsValue, zone = browserZone(), inEffect =
   };
 }
 
-/** withTarget chooses the one target there is, until another is chosen. */
 export const withTarget = (f: BackupFields, targets: OfferedTarget[]): BackupFields =>
   filled(f.target) ? f : { ...f, target: sole(targets.map((t) => t.name)) ?? "" };
 
 export type BackupField = "target" | "schedule" | "timeZone" | "retention";
 
-/**
- * backupProblems says, by field, what Kubehenge would refuse. A target an administrator has since
- * taken away stays allowed for the cluster that names it, as the controller allows it.
- */
 export function backupProblems(
   f: BackupFields,
   targets: OfferedTarget[],
@@ -326,7 +298,6 @@ export function backupProblems(
   return p;
 }
 
-/** targetProblem says what Kubehenge would refuse in the target chosen. kept is the one set already. */
 export function targetProblem(target: string, targets: OfferedTarget[], kept?: string): string | undefined {
   if (targets.length === 0 && !filled(kept)) {
     return noTargets;
@@ -340,7 +311,6 @@ export function targetProblem(target: string, targets: OfferedTarget[], kept?: s
   return undefined;
 }
 
-/** backupsVariable is the variable the fields set. It keeps a Secret the cluster names for the keys. */
 export function backupsVariable(f: BackupFields, existingSecret?: string): BackupsValue {
   const v: BackupsValue = {
     enabled: true,
@@ -361,7 +331,6 @@ export function backupsVariable(f: BackupFields, existingSecret?: string): Backu
 
 const daysText = (n: number): string => (n === 1 ? "1 day" : `${n} days`);
 
-/** backupsText sums up a cluster's backups. */
 export function backupsText(b: BackupsValue): string {
   if (!b.enabled) {
     return "Off";
@@ -371,10 +340,6 @@ export function backupsText(b: BackupsValue): string {
   return `${scheduleText(f.schedule)} (${f.timeZone}), kept ${daysText(Number(f.retention))}, to ${f.target}${reads}`;
 }
 
-/**
- * BackupSourcesField chooses the clusters whose backups a cluster's Velero lists beside its own,
- * to restore them into it: those of its namespace that back up to the same target.
- */
 export function BackupSourcesField({
   namespace,
   self,
@@ -387,7 +352,6 @@ export function BackupSourcesField({
   self: string;
   target: string;
   value: string[];
-  /** Whether the cluster is new, and so can share the first one's repository key. */
   creating: boolean;
   onChange: (sources: string[]) => void;
 }): JSX.Element {
@@ -447,7 +411,6 @@ export function BackupSourcesField({
   );
 }
 
-// schedulePresets are the schedules most clusters need. Any other is typed as cron.
 const schedulePresets: [string, string][] = [
   ["0 */12 * * *", "Every 12 hours"],
   ["0 2 * * 0", "Weekly, Sunday at 02:00"],
@@ -455,7 +418,6 @@ const schedulePresets: [string, string][] = [
 const customPreset = "custom";
 const dailyPreset = "daily";
 
-/** dailyTime is the HH:MM of a schedule that runs once a day, or undefined for any other. */
 export function dailyTime(schedule: string): string | undefined {
   const at = /^(?<m>\d{1,2}) (?<h>\d{1,2}) \* \* \*$/u.exec(schedule.trim().replaceAll(/\s+/gu, " "))?.groups;
   if (at === undefined || Number(at["m"]) > lastMinute || Number(at["h"]) > lastHour) {
@@ -470,17 +432,10 @@ interface ScheduledTarget {
   timeZone: string;
 }
 
-/**
- * volumeTarget is a target field's value for the management cluster's backup volume, which a
- * variable names by leaving its target out. No backup target's name can be it. An empty field is
- * one not chosen yet.
- */
 export const volumeTarget = "@volume";
 
-/** volumeName is what the interface calls the management cluster's backup volume. */
 export const volumeName = "Backup volume";
 
-/** TargetScheduleFields edits where a cluster's runs go and when they start. */
 export function TargetScheduleFields({
   value,
   update,
@@ -492,11 +447,9 @@ export function TargetScheduleFields({
   update: (patch: Partial<ScheduledTarget>) => void;
   targets: OfferedTarget[];
   problems: { target?: string | undefined; schedule?: string | undefined; timeZone?: string | undefined };
-  /** volume offers the management cluster's backup volume beside the targets. */
   volume?: boolean;
 }): JSX.Element {
   const listed = targets.some((t) => t.name === value.target) || (volume && value.target === volumeTarget);
-  // A schedule that is no preset shows its cron field, and so does one chosen as Custom.
   const daily = dailyTime(value.schedule);
   const [custom, setCustom] = useState(
     daily === undefined && !schedulePresets.some(([cron]) => cron === value.schedule),
@@ -583,7 +536,6 @@ export function TargetScheduleFields({
   );
 }
 
-/** BackupFieldset edits a cluster's backup settings. problems are those to show. */
 export function BackupFieldset({
   value,
   onChange,
@@ -632,7 +584,6 @@ export function BackupFieldset({
   );
 }
 
-/** BackupsDialog switches a cluster's backups on or off and changes how they run. */
 export function BackupsDialog({ cluster: c, onClose }: { cluster: Cluster; onClose: () => void }): JSX.Element {
   const read = useClasses();
   return (
@@ -650,12 +601,10 @@ export function BackupsDialog({ cluster: c, onClose }: { cluster: Cluster; onClo
   );
 }
 
-// Backups with no stored access key would send nothing, so the form waits for the key.
 function submitReason(s: { enabled: boolean; stored: boolean; keySet: boolean | undefined }): string | undefined {
   return s.enabled && !s.stored && s.keySet === false ? "Store the access key first" : undefined;
 }
 
-// BackupsMaster is the switch of backups in their dialog, off while the class offers no target.
 function BackupsMaster({
   checked,
   none,
@@ -704,17 +653,13 @@ function BackupsForm({
   onClose: () => void;
 }): JSX.Element {
   const current = backupsOf(c.variables["backups"]);
-  // Setting up starts with backups ticked where there is a target to send them to.
   const inline = useInline();
   const [enabled, setEnabled] = useState(inline?.on ?? (current.enabled || targets.length > 0));
   const [typed, setTyped] = useState<BackupFields>(() => backupFieldsOf(current, zone.start, zone.inEffect));
   const { busy, error, send } = useChange(c, onClose);
-  // Whether the access key is stored, once read. Backups with no key would send nothing.
   const [keySet, setKeySet] = useState<boolean>();
   const fields = withTarget(typed, targets);
   const kept = current.enabled ? current.target : undefined;
-  // The etcd snapshots share the access key, so they share the store. A cluster already on two
-  // targets is refused only once it changes one of them.
   const etcd = record(c.variables["etcdSnapshots"]);
   const snapshots = etcd["enabled"] === true && fields.target !== kept ? text(etcd["target"]) : undefined;
   const problems = enabled ? backupProblems(fields, targets, { kept, snapshots }) : {};
@@ -770,8 +715,6 @@ function BackupsForm({
   );
 }
 
-// BackupKey is where Velero's access key comes from: a Secret of the owner's own in the cluster, or
-// the one stored for it.
 function BackupKey({
   cluster: c,
   existingSecret,
@@ -801,7 +744,6 @@ function BackupKey({
 
 const poolName = (pool: string): string => pool.replace(/^\/pool\//u, "");
 
-/** readersOf are the clusters that read a cluster's backups, which it can be restored into too. */
 function readersOf(c: Cluster, clusters: Cluster[] | null | undefined): string[] {
   return (clusters ?? [])
     .filter((o) => {
@@ -812,15 +754,11 @@ function readersOf(c: Cluster, clusters: Cluster[] | null | undefined): string[]
     .toSorted();
 }
 
-// gate is the server's block on an action, else a reason of the user's own, as a block.
 const gate = (block: Block | undefined, why: string | undefined): Block | undefined =>
   block ?? (why === undefined ? undefined : { why });
 
-// unreadBackups is why nothing is done with the backups while their read fails.
 const unreadBackups = "Backups not read.";
 
-// BackupsOff is the view of a cluster without backups: how to set them up, where its class offers a
-// target to send them to, and its spec.
 function BackupsOff({
   cluster: c,
   can,
@@ -845,7 +783,6 @@ function BackupsOff({
   );
 }
 
-/** BackupsView lists a cluster's backups and restores, and starts either. */
 export function BackupsView({
   cluster: c,
   can,
@@ -882,7 +819,6 @@ export function BackupsView({
     return <BackupsOff cluster={c} can={can} onEdit={onEdit} />;
   }
 
-  // What waits on the cluster, then on Velero's answering.
   const waits = { ...v.blocked, ...c.blocked };
   const refused = refusals(v, poolName(c.pool), waits);
   const { noRestore, noDelete } = refused;
@@ -890,7 +826,6 @@ export function BackupsView({
   const backUpBlock = gate(waits["backUp"], noBackUp ?? (v.reachable ? undefined : "Waiting for Velero"));
   const restoreBlock = gate(waits["restore"], noRestore);
   const deleteBlock = gate(waits["deleteBackup"], noDelete);
-  // What Velero's message says beyond the reason the actions show.
   const more = filled(v.message) && v.message.replace(/\.$/u, "") !== backUpBlock?.why;
   const backUp = async (): Promise<void> => {
     setBusy(true);
@@ -987,7 +922,6 @@ export function BackupsView({
   );
 }
 
-// refusals say what the user may not do with the backups, and the privilege it needs.
 function refusals(
   v: ClusterBackups,
   pool: string,
@@ -1002,12 +936,9 @@ function refusals(
   };
 }
 
-// volumeDataOf tells whether the cluster's Velero reads a backup's volumes' data: its own always,
-// another cluster's where the two share a repository key.
 const volumeDataOf = (v: ClusterBackups, b: BackupRun): boolean =>
   b.from === undefined || v.sources.some((s) => s.cluster === b.from && s.volumeData);
 
-// sourceState is how Velero's location for another cluster's backups stands.
 function sourceState(s: BackupSource): "ok" | "error" | "progress" {
   if (s.phase === "Available") {
     return "ok";
@@ -1015,7 +946,6 @@ function sourceState(s: BackupSource): "ok" | "error" | "progress" {
   return s.phase === "Unavailable" ? "error" : "progress";
 }
 
-// BackupsSummary says where a cluster's backups go, how they run, and whose others it reads.
 function BackupsSummary({
   view: v,
   settings,
@@ -1025,10 +955,8 @@ function BackupsSummary({
   view: ClusterBackups;
   settings: BackupsValue;
   readers: string[];
-  /** A later read failed. */
   unread: boolean;
 }): JSX.Element {
-  // Without Velero or this read, none taken is not known.
   let last = v.reachable && !unread ? "None yet" : "Unknown";
   if (v.lastBackup !== undefined) {
     last = `${when(v.lastBackup)} (${age(v.lastBackup)} ago)`;
@@ -1082,7 +1010,6 @@ function BackupsSummary({
   );
 }
 
-// BackupsTable lists backups: the cluster's own, which may be deleted, or another cluster's.
 function BackupsTable({
   title,
   view: v,
@@ -1098,16 +1025,12 @@ function BackupsTable({
   backups: BackupRun[];
   restoreBlock: Block | undefined;
   deleteBlock?: Block | undefined;
-  /** The list's last read failed, so what it shows may be gone: none of it is restored or deleted. */
   unread: boolean;
   onRestore: (backup: BackupRun) => void;
-  /** Unset for another cluster's backups, which are deleted where they are made. */
   onDelete?: (backup: BackupRun) => void;
 }): JSX.Element {
-  // why says why a backup's button is off: the list unread, the cluster's refusal, or the backup unfinished.
   const why = (refusal: Block | undefined, done: boolean): string | undefined =>
     unread ? unreadBackups : (refusal?.why ?? (done ? undefined : "Backup not finished"));
-  // Once, beside the buttons, what keeps them all off.
   const standing = unread ? undefined : (restoreBlock ?? deleteBlock);
   return (
     <div className="box scroll">
@@ -1201,8 +1124,6 @@ function BackupsTable({
   );
 }
 
-// DeleteBackupDialog has Velero delete one of the cluster's backups, from the target too, once it is
-// confirmed. The server asks everyone for the backup's name, which this sends for the one chosen.
 function DeleteBackupDialog({
   cluster: c,
   backup: b,

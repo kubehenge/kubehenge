@@ -2,8 +2,6 @@ import type { Page } from "@playwright/test";
 
 import { expect, expectOff, refusal, sent, test, written } from "./fixture.ts";
 
-// Each state the demo can show, as its page renders it. The demo's clusters are in pkg/ui/demo-fleet.json.
-
 const severityClass = { Error: /problem-error/u, Warning: /problem-warning/u, "In progress": /problem-progress/u };
 
 interface Attention {
@@ -16,14 +14,12 @@ async function needsAttention(page: Page, { severity, what, message }: Attention
   const row = page.getByRole("list", { name: "Needs attention" }).getByRole("listitem").filter({ hasText: what });
   await expect(row).toHaveCount(1);
   await expect(row).toHaveClass(severityClass[severity]);
-  // The steps hold the whole cause, which the line shortens to its first sentence.
   await row.getByRole("button", { name: /^(?:Fix|Details)\b/u }).click();
   await expect(row).toContainText(message);
 }
 
 test("the fleet sorts the clusters by what needs the owner", async ({ page }) => {
   await page.goto("/");
-  // The cluster's row in the list, which says why it stands where it does.
   const row = (cluster: string): ReturnType<Page["getByRole"]> =>
     page.getByRole("row").filter({ has: page.getByRole("link", { name: cluster, exact: true }) });
   await expect(page.getByRole("button", { name: "Needs you 3" })).toBeVisible();
@@ -34,7 +30,6 @@ test("the fleet sorts the clusters by what needs the owner", async ({ page }) =>
   await expect(row("staging")).toContainText("Automatic upgrade waiting and 2 more");
   await expect(row("edge")).toContainText("Upgrading to v1.37.1");
 
-  // The default order puts what needs the owner first, then the running work, then the healthy.
   const needs = ["legacy", "payments", "staging"];
   const names = await page.locator("td.fleet-name a").allTextContents();
   expect(names.slice(0, needs.length).toSorted()).toEqual(needs);
@@ -100,7 +95,6 @@ test("staging shows a tainted worker, a skipped upgrade and a node that is not r
   });
   await expect(page.getByText("pvecm updatecerts --force")).toBeVisible();
 
-  // Accepting the removed APIs is a change, which the demo refuses where the page shows it.
   await page.getByRole("button", { name: "Upgrade anyway" }).click();
   const ask = page.getByRole("dialog", { name: /^Upgrade to /u });
   await expectOff(ask.getByRole("button", { name: "Upgrade anyway" }));

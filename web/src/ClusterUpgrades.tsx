@@ -27,10 +27,6 @@ export type UpgradeMode = (typeof upgradeModes)[number];
 
 export interface UpgradePolicy {
   mode?: UpgradeMode | undefined;
-  /**
-   * The nodes move to new builds of their VM template inside the window, or on Talos to the newest
-   * patch release of their Talos minor version. Unset means on.
-   */
   nodeImages?: boolean | undefined;
   window?:
     | {
@@ -43,7 +39,6 @@ export interface UpgradePolicy {
     | undefined;
 }
 
-/** upgradePolicy reads a cluster's upgrades variable. */
 export function upgradePolicy(v: unknown): UpgradePolicy {
   const p = record(v);
   const { mode, nodeImages } = p;
@@ -61,26 +56,20 @@ export function upgradePolicy(v: unknown): UpgradePolicy {
   };
 }
 
-/** The window a policy names none of: every day from 02:00 for four hours. */
 export const defaultStart = "02:00";
 export const defaultMinutes = 240;
 
 const minutesPerHour = 60;
 const hoursPerDay = 24;
 const lastMonthDay = 31;
-// Windows are whole half hours, from one half hour to a day.
 const stepMinutes = 30;
 const shortestHours = 0.5;
 
-/** refreshesNodes tells whether a policy moves the nodes to new template builds, or Talos patch releases: on unless it says off. */
 export const refreshesNodes = (p: UpgradePolicy): boolean => p.nodeImages !== false;
 
-// Talos nodes take their updates as Talos patch releases, upgraded in place, where the others are
-// replaced with clones of new template builds.
 const nodeUpdates = (distribution: string): string =>
   distribution === "talos" ? "Talos patch releases" : "node images";
 
-/** ModeSelect chooses an automatic upgrade policy's mode, for the dialog and the create wizard. */
 export function ModeSelect({
   id,
   value,
@@ -108,12 +97,9 @@ export function ModeSelect({
   );
 }
 
-/** inZone is a policy whose window names the zone it runs in: its own, else zone, the site's. */
 export const inZone = (p: UpgradePolicy, zone: string | undefined): UpgradePolicy =>
   zone === undefined ? p : { ...p, window: { ...p.window, timeZone: p.window?.timeZone ?? zone } };
 
-// describe says in words when a policy upgrades a cluster, and moves its nodes to new template
-// builds, or Talos patch releases, when nodeImages says the cluster's nodes may be.
 export function describe(p: UpgradePolicy, nodeImages = false, distribution = ""): string {
   const upgrades = p.mode !== undefined && p.mode !== "off";
   if (!upgrades && !nodeImages) {
@@ -126,7 +112,6 @@ export function describe(p: UpgradePolicy, nodeImages = false, distribution = ""
     ...(monthDays.length > 0 ? [`day ${monthDays.join(", ")}`] : []),
   ];
   const hours = (w.durationMinutes ?? defaultMinutes) / minutesPerHour;
-  // Beside Talos's own releases, Kubernetes' are named as such.
   const kubernetes = `${distribution === "talos" ? "Kubernetes " : ""}${p.mode === "patch" ? "patch releases" : "patch and minor releases"}`;
   const phrase = [...(upgrades ? [kubernetes] : []), ...(nodeImages ? [nodeUpdates(distribution)] : [])].join(" and ");
   const what = phrase.charAt(0).toUpperCase() + phrase.slice(1);
@@ -136,7 +121,6 @@ export function describe(p: UpgradePolicy, nodeImages = false, distribution = ""
 
 const splitDays = (monthDays: string): string[] => monthDays.split(/[\s,]+/u).filter(Boolean);
 
-// windowProblems checks a window as the class's schema will: days 1 to 31, 30 minutes to a day.
 export function windowProblems(monthDays: string, hours: string): { monthDays?: string; hours?: string } {
   const p: { monthDays?: string; hours?: string } = {};
   if (splitDays(monthDays).some((d) => !/^\d+$/u.test(d) || Number(d) < 1 || Number(d) > lastMonthDay)) {
@@ -149,7 +133,6 @@ export function windowProblems(monthDays: string, hours: string): { monthDays?: 
   return p;
 }
 
-// PolicyFields are the dialog's fields, as typed.
 interface PolicyFields {
   mode: UpgradeMode;
   nodeImages: boolean;
@@ -171,15 +154,12 @@ export function fieldsOf(current: UpgradePolicy, zone = browserZone(), inEffect 
     monthDays: (w.monthDays ?? []).join(", "),
     start: w.start ?? defaultStart,
     hours: String((w.durationMinutes ?? defaultMinutes) / minutesPerHour),
-    // What is in effect: inEffect when a policy names none. A new policy starts in zone.
     timeZone: w.timeZone ?? (active ? inEffect : zone),
   };
 }
 
-// windowed tells whether the fields need a window: something happens in it.
 const windowed = (f: Pick<PolicyFields, "mode" | "nodeImages">): boolean => f.mode !== "off" || f.nodeImages;
 
-// policyOf is the policy the fields save. nodeImages is written only when off, as on is the default.
 function policyOf(f: PolicyFields): UpgradePolicy {
   const off = f.nodeImages ? {} : { nodeImages: false };
   if (!windowed(f)) {

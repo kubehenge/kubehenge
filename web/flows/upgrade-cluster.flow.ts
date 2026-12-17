@@ -30,7 +30,6 @@ test("shows the upgrade's checks and applies the waiting add-on changes now", as
   await upgrade.getByRole("button", { name: "Cancel" }).click();
   await expect(upgrade).toBeHidden();
 
-  // The waiting add-on changes are on the cluster's page.
   await expect(page.getByText("monitoring: kube-prometheus-stack 84.3.0 to 85.0.1")).toBeVisible();
   await expect(page.getByText("headlamp: headlamp 0.40.1 to 0.41.0")).toBeVisible();
   await expect(page.getByText("Applies at 17 Oct, 00:00, when the upgrade window opens.")).toBeVisible();
@@ -51,8 +50,6 @@ test("upgrades a cluster through Add to plan and Review plan", async ({ page }) 
   await staged.getByRole("button", { name: "Review plan" }).click();
   const review = page.getByRole("dialog", { name: "Review plan" });
   await expect(review.getByRole("row", { name: /Kubernetes version v1.37.1\+rke2r1 v1.37.3\+rke2r1/u })).toBeVisible();
-  // The demo's webhook is a risk, and the upgrade goes ahead once the admin accepts it. The box shows
-  // only after the server's checks, so the flow waits for it.
   await review.getByLabel("Accept the risks").check();
 
   await expectOff(review.getByRole("button", { name: "Apply" }));

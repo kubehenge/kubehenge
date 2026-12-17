@@ -23,7 +23,6 @@ import { Link } from "./router";
 import type { Cluster, FleetHealth } from "./types";
 import { dateTime, ReadError, Skeleton, Status, age, distributionName, filled, shortVersion, unknownCount } from "./ui";
 
-// The privilege creating a cluster needs, as Proxmox VE names it.
 const createNeeds = "Creating clusters needs VM.Allocate on the workload pool.";
 
 export function ClusterList({
@@ -34,7 +33,6 @@ export function ClusterList({
   canManage?: boolean;
 }): JSX.Element {
   const fleet = useFleet();
-  // Opening the list shows the fleet as it is now, not as the console last read it.
   const readBefore = useRef(fleet?.clusters !== undefined);
   const reload = fleet?.reload;
   useEffect(() => {
@@ -42,7 +40,6 @@ export function ClusterList({
       void reload?.();
     }
   }, [reload]);
-  // The console reads the fleet for the rail beside the list. On its own the list reads it itself.
   return fleet === null ? (
     <FleetProvider>
       <FleetList canCreate={canCreate} canManage={canManage} />
@@ -70,7 +67,6 @@ function FleetList({ canCreate, canManage }: { canCreate: boolean | undefined; c
         <Clusters clusters={shown} found={fleet?.health} failed={fleet?.healthRead.error !== undefined} />
       </>
     );
-  // Without the clusters, administrators get the management cluster's page, which works without them.
   const body = (): JSX.Element | null => {
     if (clusters !== undefined) {
       return listed(clusters);
@@ -84,7 +80,6 @@ function FleetList({ canCreate, canManage }: { canCreate: boolean | undefined; c
     }
     return <Skeleton rows={6} />;
   };
-  // What the tab kept from before a refresh shows greyed until it is read again.
   const kept = fleet?.kept === true && clusters !== undefined;
   return (
     <section className={kept ? "panel fleet-kept" : "panel"} aria-busy={kept}>
@@ -112,7 +107,6 @@ interface Sort {
   descending: boolean;
 }
 
-// The list's filter, group and order live in the address, so a filtered fleet can be shared.
 function readView(): { query: string; show: Group | ""; sort: Sort } {
   const p = new URLSearchParams(window.location.search);
   const show = groups.find((g) => g.group === p.get("show"))?.group ?? "";
@@ -140,21 +134,18 @@ function writeView(query: string, show: Group | "", sort: Sort): void {
 
 const byVersion = new Intl.Collator(undefined, { numeric: true });
 
-// hostsOf is the Proxmox VE hosts a cluster's VMs run on, by name.
 function hostsOf(c: Cluster): string[] {
   return (c.hosts ?? []).toSorted((a, b) => byVersion.compare(a, b));
 }
 
 const hostsShown = 2;
 
-// shownHosts puts the hosts the filter matches first, so that a match is never hidden behind "+N".
 function shownHosts(hosts: string[], query: string): { names: string[]; more: number } {
   const hit = (h: string): boolean => query !== "" && score(query, h) >= 0;
   const ordered = [...hosts.filter((h) => hit(h)), ...hosts.filter((h) => !hit(h))];
   return { names: ordered.slice(0, hostsShown), more: Math.max(0, ordered.length - hostsShown) };
 }
 
-// rowText is what the filter searches: only words the row shows, so that a match can always be seen.
 function rowText(c: Cluster, s: Standing): string {
   return [
     `${c.namespace}/${c.name}`,
@@ -253,7 +244,6 @@ function Clusters({
 
   const silenced = new Set([...(found?.entries() ?? [])].filter(([, h]) => h.silenced !== undefined).map(([k]) => k));
 
-  // The group's own button counts what it shows. A typed filter needs the count said.
   const narrowed = query !== "";
   const result =
     narrowed || rows.shown.length === 0 ? `${String(rows.shown.length)} of ${String(rows.total)} clusters` : "";
@@ -309,14 +299,8 @@ function Clusters({
   );
 }
 
-// A long fleet is drawn a page of rows at a time, the next as the end of the last comes near, so
-// the first draw and every read of the fleet after it stay quick however many clusters there are.
 const tablePage = 100;
 
-/**
- * scrollerOf is the element that scrolls el up and down, or null for the page itself. One that
- * scrolls only sideways reads as auto both ways, so what counts is content taller than the box.
- */
 export function scrollerOf(el: HTMLElement): HTMLElement | null {
   for (let up = el.parentElement; up !== null; up = up.parentElement) {
     if (/auto|scroll/u.test(getComputedStyle(up).overflowY) && up.scrollHeight > up.clientHeight) {
@@ -326,7 +310,6 @@ export function scrollerOf(el: HTMLElement): HTMLElement | null {
   return null;
 }
 
-// useTablePages is how many rows to draw, and the element whose coming into view draws more.
 function useTablePages(total: number): {
   drawn: number;
   more: () => void;
@@ -369,7 +352,6 @@ function ClusterTable({
 }): JSX.Element {
   const { drawn, more, end } = useTablePages(rows.length);
   const label = useClusterLabel();
-  // Where clusters live in more than one namespace, each row says which.
   const namespaced = new Set(rows.map((r) => r.cluster.namespace)).size > 1;
   const left = rows.length - drawn;
   return (

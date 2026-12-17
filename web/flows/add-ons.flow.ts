@@ -4,7 +4,6 @@ import { cluster, expect, expectOff, isRecord, sent, test, written } from "./fix
 
 const staged = (page: Page): Locator => page.getByRole("region", { name: "Plan" });
 
-// Opens the plan, where Apply is off in the demo, and keeps the plan.
 async function reviewStaged(page: Page): Promise<void> {
   await staged(page).getByRole("button", { name: "Review plan" }).click();
   const review = page.getByRole("dialog", { name: "Review plan" });

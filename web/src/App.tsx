@@ -12,13 +12,10 @@ import { dateOnly, DemoNotice, ErrorBoundary, Skeleton, StatePassphrase, errorMe
 
 const mibPerGiB = 1024;
 
-// A setup status that could not be read is asked for again after this long.
 const setupRetry = 5000;
 
-// Answers from this status on are the server's own failures, which pass.
 const firstServerError = 500;
 
-// What shows while the setup status is not read: the clusters, without the administrators' pages.
 const unreadSetup: SetupStatus = {
   appliance: false,
   ready: true,
@@ -26,17 +23,12 @@ const unreadSetup: SetupStatus = {
 };
 
 export function App(): JSX.Element {
-  // undefined while the session is being looked up, null when signed out.
   const [session, setSession] = useState<Session | null>();
-  // Set when the session ended while the page was open: the page stays and the sign-in shows over it.
   const [ended, setEnded] = useState(false);
-  // Why the session is not read, while the server does not answer, and when it is asked again.
   const [unanswered, setUnanswered] = useState<string>();
   const nextLookup = useRef(0);
   const lookupTimer = useRef<number>(undefined);
 
-  // lookUp reads the session. A server that does not answer is asked again, so a page opened while
-  // it was down recovers by itself. Any other refusal means no session.
   const lookUp = useCallback(async function look(): Promise<void> {
     window.clearTimeout(lookupTimer.current);
     try {
@@ -130,7 +122,6 @@ export function App(): JSX.Element {
   );
 }
 
-// useNewerRelease is the newest release the appliance could upgrade to, once its updater knows of one.
 function useNewerRelease(on: boolean): string | undefined {
   const [newer, setNewer] = useState<string>();
   useEffect(() => {
@@ -142,7 +133,6 @@ function useNewerRelease(on: boolean): string | undefined {
         const { available } = await api.upgrades();
         setNewer(available.at(-1));
       } catch {
-        // Without the appliance's updater there is no newer release to show.
       }
     })();
   }, [on]);
@@ -169,17 +159,13 @@ function Shell({
   const path = usePath();
   const [setup, setSetup] = useState<SetupStatus>();
   const [setupError, setSetupError] = useState<string>();
-  // When the setup status is read again after it failed.
   const setupNext = useRef(0);
   const [certificate, setCertificate] = useState<Expiry>();
   const [credentials, setCredentials] = useState<Expiry>();
   const [upgradedTo, setUpgradedTo] = useState<string>();
   const retry = useRef<number>(undefined);
-  // Counts the reads, so only the newest one's answer shows, and none after sign-out.
   const reading = useRef(0);
 
-  // loadSetup reads the setup status: at the start, on readiness, after a removal, and again after
-  // a passing failure.
   const loadSetup = useCallback(async function load(): Promise<void> {
     window.clearTimeout(retry.current);
     reading.current += 1;
@@ -191,8 +177,6 @@ function Shell({
       if (read !== reading.current) {
         return;
       }
-      // The clusters show meanwhile, and the administrators' link and warnings come back once it
-      // answers.
       setSetup((was) => was ?? unreadSetup);
       setSetupError(errorMessage(err));
       setupNext.current = Date.now();
@@ -225,11 +209,8 @@ function Shell({
     };
   }, []);
 
-  // undefined until known. The appliance's first run sets up the management cluster.
   const needsSetup = setup === undefined ? undefined : setup.appliance && !setup.ready;
-  // Administrators of an appliance look after it and the management cluster from their own page.
   const canManage = setup?.appliance === true && setup.allowed;
-  // The demo has no updater, so it asks none.
   const newer = useNewerRelease(canManage && needsSetup === false && !isDemo());
   const settingUp = needsSetup === true;
 
@@ -241,7 +222,6 @@ function Shell({
     }
   };
 
-  // Whether this user administers the appliance is not known until the setup status is read.
   const unread = setup === unreadSetup;
   const setupRead = {
     error: unread ? setupError : undefined,
@@ -254,8 +234,6 @@ function Shell({
     document.title = title === "Kubehenge" ? title : `${title} · Kubehenge`;
   }, [title]);
 
-  // After moving to another page the focus moves to its content, so a screen reader starts there
-  // instead of staying on the link that was followed.
   const main = useRef<HTMLElement>(null);
   const shownPath = useRef(path);
   useLayoutEffect(() => {
@@ -323,7 +301,6 @@ function Shell({
       {page}
     </Console>
   );
-  // The fleet is read once the appliance is set up, for every page alike.
   return (
     <StatePassphrase value={setup?.passphrase === true}>
       <FleetProvider reads={needsSetup === false}>{frame}</FleetProvider>
@@ -336,8 +313,6 @@ interface Expiry {
   expired: boolean;
 }
 
-// ApplianceWarnings are what administrators of the appliance have to act on: its backup, its
-// address, its disk and the credentials running out. The server sends each only to them.
 function ApplianceWarnings({
   setup,
   settingUp,
@@ -387,8 +362,6 @@ function ApplianceWarnings({
   );
 }
 
-// BackupWarning says that no Proxmox VE backup job includes the appliance, which holds the only copy
-// of the management cluster's state, and adds the job the installer adds with the user's rights.
 function BackupWarning({ ctid, onAdded }: { ctid: number | string; onAdded: () => void }): JSX.Element {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
@@ -421,8 +394,6 @@ function BackupWarning({ ctid, onAdded }: { ctid: number | string; onAdded: () =
   );
 }
 
-// certificateWarning is the warning about a certificate or credentials running out within
-// certificateWarningDays, or having.
 function certificateWarning(expiry: string | undefined): { expires: Date; expired: boolean } | undefined {
   if (expiry === undefined || expiry === "") {
     return undefined;

@@ -63,8 +63,6 @@ import {
 } from "./ui";
 import { AdvancedGroup } from "./WizardGroup.tsx";
 
-// HeadlampAddOn installs Headlamp, at a host name of its own if one is given, and read-only for
-// everyone if asked.
 function HeadlampAddOn({ form, set, shown }: Pick<StepProps, "form" | "set" | "shown">): JSX.Element {
   return (
     <>
@@ -103,7 +101,6 @@ function HeadlampAddOn({ form, set, shown }: Pick<StepProps, "form" | "set" | "s
   );
 }
 
-// LogsAddOn keeps logs, offered only beside monitoring, whose Grafana reads them.
 function LogsAddOn({
   form,
   set,
@@ -137,8 +134,6 @@ function LogsAddOn({
   );
 }
 
-// BackupsChoice switches a new cluster's backups on, with their settings and the access key it
-// gets. A key of its own is stored once the cluster exists, which needs Sys.Modify on the pool.
 function BackupsChoice({
   form,
   set,
@@ -217,8 +212,6 @@ function BackupsChoice({
 const backupFieldKeys: FieldKey[] = ["backupTarget", "backupSchedule", "backupTimeZone", "backupRetention"];
 const etcdFieldKeys: FieldKey[] = ["etcdTarget", "etcdSchedule", "etcdKeep"];
 
-// keyHint is the access key's hint: where an own key is optional, what leaving it empty does, and
-// otherwise the folder to limit it to.
 function keyHint(optional: boolean, waitText: string | undefined, folder: string): string {
   if (!optional) {
     return folder;
@@ -226,8 +219,6 @@ function keyHint(optional: boolean, waitText: string | undefined, folder: string
   return waitText === undefined ? "Empty uses the key stored for every cluster" : "Enter one to take snapshots at once";
 }
 
-// AccessKey takes the S3 access key that backups and etcd snapshots are both written with. It is
-// stored once the cluster exists, which needs Sys.Modify on the pool.
 function AccessKey({
   form,
   set,
@@ -241,13 +232,9 @@ function AccessKey({
 }: StepProps & {
   canTrust: boolean | undefined;
   namespace: string | undefined;
-  /** The target the key is for, whose prefix the folder sits beneath. */
   target: OfferedTarget | undefined;
-  /** The cluster does without a key of its own, taking the one stored for every cluster. */
   optional?: boolean;
-  /** What happens to snapshots while no key exists at all. Unset where one does. */
   waitText?: string | undefined;
-  /** The wait ends with the key stored for every cluster, which is set in Administration. */
   sharedKeyHere?: boolean;
 }): JSX.Element {
   const own = form.storeBackupKey && canTrust !== false;
@@ -283,8 +270,6 @@ function AccessKey({
   );
 }
 
-// EtcdSnapshotsChoice switches a new cluster's etcd snapshots on, as they are its way back from lost
-// state. It takes the access key only when backups, which ask for it in their own block, are off.
 function EtcdSnapshotsChoice({
   form,
   set,
@@ -336,12 +321,8 @@ function EtcdSnapshotsChoice({
   );
 }
 
-// A credential of the new cluster's reaches as far into what it runs as its admin kubeconfig,
-// which Sys.Modify on its pool grants.
 const tokenRefusal = "Needs Sys.Modify on the workload pool";
 
-// CertificatesAddOn sets the certificates up, with the DNS provider's credential typed in here for
-// the new cluster.
 function CertificatesAddOn({
   form,
   set,
@@ -403,8 +384,6 @@ function CertificatesAddOn({
   );
 }
 
-// GitOpsChoices are the wizard's GitOps settings. The credentials they name are stored once the
-// cluster exists, in its options.
 function GitOpsChoices({ form, set, shown, canTrust }: StepProps & { canTrust: boolean | undefined }): JSX.Element {
   return (
     <>
@@ -460,7 +439,6 @@ function RancherAddOn({ form, set, shown, canTrust }: StepProps & { canTrust: bo
           )}
         </Field>
       ) : (
-        // Shown where no Rancher is seen too: the user may not see the cluster that runs it.
         <>
           <label className="check">
             <input
@@ -477,10 +455,6 @@ function RancherAddOn({ form, set, shown, canTrust }: StepProps & { canTrust: bo
   );
 }
 
-/**
- * AddonRoom says what keeps the add-ons chosen from running, or else how much memory and CPU they
- * take from the machines that carry them.
- */
 export function AddonRoom({
   form,
   cls,
@@ -517,7 +491,6 @@ export function AddonRoom({
   );
 }
 
-// PendingSecret takes the values of a credential for the new cluster, stored once it exists.
 function PendingSecret({
   form,
   set,
@@ -625,11 +598,8 @@ function MeshAddOn({
   );
 }
 
-// memoryText is an amount of memory as it is read at a glance, in GiB.
 const memoryText = gibText;
 
-// AddonCard is one add-on of the wizard: its switch, the memory its pods take, and its settings once chosen.
-// A card that opens on its settings rather than a box to tick keeps its cost on a line of its own.
 function AddonCard({
   mib,
   on,
@@ -656,7 +626,6 @@ type AddOnsProps = StepProps & {
   showAll?: boolean;
 };
 
-// AddonCards are the add-ons a class offers, each a card with what it costs in memory.
 function AddonCards({
   step: { form, set, shown, cls, canTrust, namespace, showAll },
 }: {
@@ -713,7 +682,6 @@ function AddonCards({
   );
 }
 
-// AdvancedAddons are the add-ons few clusters want.
 function AdvancedAddons({ step: { form, set, cls, namespace } }: { step: AddOnsProps }): JSX.Element | null {
   const cost = (key: AddonKey): number => addonCostMiB(cls, [key]);
   const istio = variable(cls, "istio") !== undefined;
@@ -753,7 +721,6 @@ export function AddOnsStep(step: AddOnsProps): JSX.Element {
   );
 }
 
-/** PoliciesStep holds what every node and workload of the cluster is held to: the proxy, hardening, pod security and upgrades. */
 export function PoliciesStep(props: AddOnsProps & { advanced?: ReactNode }): JSX.Element {
   const { form, set, cls, shown, advanced } = props;
   return (

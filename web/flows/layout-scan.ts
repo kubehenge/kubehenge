@@ -1,8 +1,5 @@
 /* eslint-disable -- one self-contained function that runs inside the page, written for the browser and read like a script, not like the app's code. */
-// The layout check's page-side half: what in the page overlaps or is cut off. Playwright runs
-// inspectPage() inside the page, so it uses nothing from outside itself.
 
-/** One fault: its kind, the element, the other element it meets and the numbers that show it. */
 export interface Finding {
   kind:
     | "controls overlap"
@@ -16,18 +13,15 @@ export interface Finding {
   detail?: string;
 }
 
-/** What one pass found: the page as it is, and what each button it pressed opened that was not there before. */
 export interface Pass {
   base: Finding[];
   opened: Finding[];
-  /** The button to carry on from, when the page was left somewhere the pass could not close. */
   next: number | undefined;
 }
 
 export async function inspectPage({ press, from }: { press: boolean; from: number }): Promise<Pass> {
   const scan = (): Finding[] => {
     const found: Finding[] = [];
-    // The page does not change during a scan, so each element's style and box are read once.
     const styles = new WeakMap<Element, CSSStyleDeclaration>();
     const getStyle = (el: Element): CSSStyleDeclaration => {
       let st = styles.get(el);
@@ -46,7 +40,6 @@ export async function inspectPage({ press, from }: { press: boolean; from: numbe
       }
       return r;
     };
-    // A rectangle that overlaps another by a pixel or less is a shared border, not an overlap.
     const slack = 1.5;
     const interactive = "button, a, input, select, textarea, [role=button], [role=tab]";
     const isVisible = (el: Element): boolean =>
@@ -71,7 +64,6 @@ export async function inspectPage({ press, from }: { press: boolean; from: numbe
       return path.join(" > ") + (name === "" ? "" : ' "' + name.slice(0, 50) + '"');
     };
 
-    // The part of a box that its ancestors that cut off or scroll their content leave showing.
     interface Box {
       left: number;
       top: number;
@@ -119,11 +111,9 @@ export async function inspectPage({ press, from }: { press: boolean; from: numbe
       return w > slack && h > slack ? Math.round(w) + "x" + Math.round(h) + "px" : undefined;
     };
 
-    // An open dialog or menu covers the page on purpose, so it is checked alone.
     const open =
       document.querySelector("dialog[open]") ??
       [...document.querySelectorAll("[popover]")].find((e) => e.matches(":popover-open")) ??
-      // The runs drawer covers the page's whole width on a narrow window, as a sheet does.
       [...document.querySelectorAll("aside.runs")].find((e) => e.getBoundingClientRect().left <= 1);
     const root: ParentNode = open ?? document;
     if (open !== undefined) {
@@ -137,7 +127,6 @@ export async function inspectPage({ press, from }: { press: boolean; from: numbe
       }
     }
 
-    // A bar that sticks to the window's edge lies over what scrolls beneath it, on purpose.
     const sticks = (el: Element): boolean => {
       for (let a: Element | null = el; a !== null; a = a.parentElement) {
         const p = getStyle(a).position;
@@ -175,7 +164,6 @@ export async function inspectPage({ press, from }: { press: boolean; from: numbe
       }
     }
 
-    // Text is measured by its own line boxes, so a control beside a paragraph is not over it.
     const words = document.createTreeWalker(root instanceof Document ? document.body : root, NodeFilter.SHOW_TEXT);
     const range = document.createRange();
     for (let n = words.nextNode(); n !== null; n = words.nextNode()) {
@@ -215,8 +203,6 @@ export async function inspectPage({ press, from }: { press: boolean; from: numbe
       }
     }
 
-    // A box that scrolls its content sideways hides some of it, such as the last column's buttons, with
-    // nothing to tell the person. Code and logs scroll on purpose.
     for (const el of (root instanceof Document ? document.body : (root as Element)).querySelectorAll("*")) {
       const s = getStyle(el);
       if (
@@ -235,10 +221,8 @@ export async function inspectPage({ press, from }: { press: boolean; from: numbe
       }
     }
 
-    // A box that cuts its content off at the side, other than by an ellipsis, hides what is there.
     for (const el of (root instanceof Document ? document.body : (root as Element)).querySelectorAll("*")) {
       const s = getStyle(el);
-      // Text hidden for all but screen readers is cut off on purpose.
       const hidden = s.clip !== "auto" || s.clipPath !== "none";
       if (
         (s.overflowX !== "hidden" && s.overflowX !== "clip") ||
@@ -264,7 +248,6 @@ export async function inspectPage({ press, from }: { press: boolean; from: numbe
         detail: document.documentElement.scrollWidth + "px in " + document.documentElement.clientWidth + "px",
       });
     }
-    // The same pair seen twice, such as one text over one control in two lines, is one fault.
     const seen = new Set<string>();
     return found.filter((f) => {
       const key = f.kind + "|" + f.a + "|" + (f.b ?? "");
@@ -278,8 +261,6 @@ export async function inspectPage({ press, from }: { press: boolean; from: numbe
     return { base, opened, next: undefined };
   }
   const known = new Set(base.map((f) => f.kind + "|" + f.a + "|" + (f.b ?? "")));
-  // A click's handler has run by now and React has flushed it, so one frame is enough for the page to show it.
-  // A frame that never comes, as when the page's rendering is held, must not hang the pass: a timer ends the wait.
   const pause = async (): Promise<void> =>
     new Promise((r) => {
       requestAnimationFrame(() => r());
@@ -295,7 +276,6 @@ export async function inspectPage({ press, from }: { press: boolean; from: numbe
       b.getBoundingClientRect().width > 0 &&
       !/sign out/iu.test(b.innerText + (b.getAttribute("aria-label") ?? "")),
   );
-  // Rows of one table have the same buttons, so one of each is pressed.
   const done = new Set<string>();
   const watch = new MutationObserver(() => undefined);
   watch.observe(document.body, { subtree: true, childList: true, attributes: true, characterData: true });
@@ -307,7 +287,6 @@ export async function inspectPage({ press, from }: { press: boolean; from: numbe
     watch.takeRecords();
     b.click();
     await pause();
-    // A press that changed nothing in the page and opened nothing leaves the page as it was scanned.
     const changed =
       watch.takeRecords().length > 0 ||
       document.querySelector("dialog[open], aside.runs") !== null ||
@@ -320,12 +299,10 @@ export async function inspectPage({ press, from }: { press: boolean; from: numbe
         opened.push(f);
       }
     }
-    // Back to the page: the dialog's close button, the menu's toggle once more, the drawer's fold.
     const dialog = document.querySelector<HTMLDialogElement>("dialog[open]");
     const popover = [...document.querySelectorAll("[popover]")].find((e) => e.matches(":popover-open"));
     if (dialog !== null) {
       dialog.querySelector<HTMLButtonElement>(".dialog-close")?.click();
-      // A dialog without that button, such as the command palette, closes as Escape closes it.
       if (dialog.open) {
         dialog.close();
       }
