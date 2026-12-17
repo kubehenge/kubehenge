@@ -23,21 +23,13 @@ import (
 )
 
 const (
-	// ManifestsLabel names the provider a ConfigMap of manifests is for, as its kind and name in
-	// lower case. With the operator's version label, it is what the provider's fetchConfig selects.
-	ManifestsLabel = "kubehenge.dev/provider-manifests"
-	// manifestsVersionLabel is the operator's: it reads the provider version a ConfigMap holds from it.
+	ManifestsLabel        = "kubehenge.dev/provider-manifests"
 	manifestsVersionLabel = "provider.cluster.x-k8s.io/version"
-	// Cluster API's core components, the largest, are about a megabyte.
-	maxManifest = 16 << 20
+	maxManifest           = 16 << 20
 )
 
-// errDigest is a download that arrived whole and does not match its digest, which trying again
-// cannot change.
 var errDigest = errors.New("does not match its digest")
 
-// ProviderManifests names the files the Cluster API operator installs a provider from, each as
-// <https URL>@sha256:<digest>.
 type ProviderManifests struct {
 	Kind       string `json:"kind"`
 	Name       string `json:"name"`
@@ -47,16 +39,10 @@ type ProviderManifests struct {
 	Components string `json:"components"`
 }
 
-// ManifestsSelector is the value of ManifestsLabel for a provider.
 func ManifestsSelector(kind, name string) string {
 	return strings.ToLower(kind) + "-" + name
 }
 
-// StoreProviderManifests downloads each provider's files, checks them against their digests and
-// stores them in the ConfigMap the provider's fetchConfig selects, then removes the ConfigMaps of
-// the provider's other versions. The operator would otherwise fetch them itself, from a release
-// address it checks nothing against. A download that fails is tried again every interval until ctx
-// ends. A file that does not match its digest fails at once.
 func StoreProviderManifests(ctx context.Context, c client.Client, hc *http.Client, providers []ProviderManifests, interval time.Duration) error {
 	for i := range providers {
 		p := &providers[i]
@@ -86,8 +72,7 @@ func StoreProviderManifests(ctx context.Context, c client.Client, hc *http.Clien
 	return nil
 }
 
-// manifestsConfigMap is the ConfigMap the operator reads a provider from. The components go in
-// gzipped, as the operator itself stores them: Cluster API's core alone is past a ConfigMap's limit.
+// The components go in gzipped, as the operator stores them: Cluster API's core alone is past a ConfigMap's limit.
 func manifestsConfigMap(p *ProviderManifests, metadata, components []byte) (*unstructured.Unstructured, error) {
 	var gz bytes.Buffer
 	w, err := gzip.NewWriterLevel(&gz, gzip.BestCompression)
@@ -113,7 +98,6 @@ func manifestsConfigMap(p *ProviderManifests, metadata, components []byte) (*uns
 	return cm, nil
 }
 
-// otherVersions selects a provider's ConfigMaps of every version but its own.
 func otherVersions(p *ProviderManifests) (client.MatchingLabelsSelector, error) {
 	provider, err := labels.NewRequirement(ManifestsLabel, selection.Equals, []string{ManifestsSelector(p.Kind, p.Name)})
 	if err != nil {
@@ -126,8 +110,6 @@ func otherVersions(p *ProviderManifests) (client.MatchingLabelsSelector, error) 
 	return client.MatchingLabelsSelector{Selector: labels.NewSelector().Add(*provider, *version)}, nil
 }
 
-// downloadManifest fetches a file named as <https URL>@sha256:<digest> and checks it, trying again
-// every interval while the download fails.
 func downloadManifest(ctx context.Context, hc *http.Client, ref string, interval time.Duration) ([]byte, error) {
 	url, digest, ok := strings.Cut(ref, "@sha256:")
 	if !ok || !strings.HasPrefix(url, "https://") || !isDigest(digest) {

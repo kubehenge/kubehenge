@@ -15,7 +15,6 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 )
 
-// One request that keeps failing holds up no other, and is answered after a few tries.
 func TestNamespaceRequestThatKeepsFailing(t *testing.T) {
 	t.Parallel()
 	asked := &corev1.ConfigMap{

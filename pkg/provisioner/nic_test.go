@@ -14,7 +14,6 @@ import (
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 )
 
-// fakeBridges answers every bridge with one MTU, or none where unreadable.
 type fakeBridges struct {
 	mtu      int
 	readable bool
@@ -26,7 +25,6 @@ func (f *fakeBridges) BridgeMTU(_ context.Context, bridge string, nodes []string
 	return f.mtu, f.readable
 }
 
-// withNIC gives a networkCluster's nodes these interface options, as the JSON of the variable.
 func withNIC(c *clusterv1.Cluster, options string) *clusterv1.Cluster {
 	for i := range c.Spec.Topology.Variables {
 		if v := &c.Spec.Topology.Variables[i]; v.Name == "network" {
@@ -126,7 +124,6 @@ func TestValidatorHoldsARunningClusterToTheNodeInterfaceOnlyWhenItChanges(t *tes
 	bridges := &fakeBridges{mtu: 1500, readable: true}
 	hooks.Bridges = bridges
 	v := &ClusterValidator{Hooks: hooks}
-	// A cluster made before the bridge's MTU was lowered is not refused for an unrelated edit.
 	running := withNIC(networkCluster("192.168.1.1", 24), `,"mtu":9000`)
 	edited := running.DeepCopy()
 	edited.Labels = map[string]string{"edited": "yes"}
@@ -157,7 +154,6 @@ func TestBridgeMTUIsTheSmallestOnTheOnlineNodes(t *testing.T) {
 		case "/api2/json/nodes/pve3/network":
 			body = `[{"iface":"vmbr0","type":"bridge","mtu":"1280"}]`
 		default:
-			// pve4's network is not the controller's to read.
 			http.Error(w, "permission denied", http.StatusForbidden)
 			return
 		}
@@ -175,9 +171,7 @@ func TestBridgeMTUIsTheSmallestOnTheOnlineNodes(t *testing.T) {
 		{"vmbr0", []string{"pve1"}, 9000, true},
 		{"vmbr0", []string{"pve3"}, 0, false},
 		{"vmbr0", []string{"pve4"}, 0, false},
-		// Proxmox VE lists no MTU for a bridge that has the kernel's 1500.
 		{"vmbr1", nil, 1500, true},
-		// With none of its own, a bridge takes its ports'.
 		{"vmbr2", []string{"pve1"}, 9000, true},
 		{"vmbr9", nil, 0, false},
 	} {
@@ -192,10 +186,10 @@ func TestBridgeMTUOfAVNetIsItsZones(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
 		name  string
-		zones string // empty where the SDN config cannot be read
+		zones string
 		mtu   int
 		ok    bool
-		want  map[int]bool // interface MTU to whether it is refused
+		want  map[int]bool
 	}{
 		{"vxlan with no MTU", `[{"zone":"z","type":"vxlan"}]`, 1450, true, map[int]bool{1500: true, 1450: false}},
 		{"evpn with no MTU", `[{"zone":"z","type":"evpn"}]`, 1450, true, map[int]bool{1500: true, 1450: false}},

@@ -16,15 +16,12 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/templates"
 )
 
-// downBuildOf is the template of the cluster's line built at a time, on a node that is down.
 func downBuildOf(t *testing.T, at time.Time) DownTemplate {
 	t.Helper()
 	tags := templates.NormaliseTags(append(slices.Clone(cloudLine(t)), templates.BuildTag(at)))
 	return DownTemplate{VMID: 9000 + at.Day(), Node: "pve2", Tags: tags}
 }
 
-// refreshWith is a cluster whose node image time is the 9th, with the class recording builds and
-// the templates down, and the upgrader to refresh it inside its window on the 20th.
 func refreshWith(t *testing.T, builds []time.Time, down ...DownTemplate) (*clusterv1.Cluster, client.Client, *Upgrader) {
 	t.Helper()
 	c, class := refreshCluster(t, "web", map[string]string{"upgrades": `{"mode":"off","window":{"start":"02:00","durationMinutes":240}}`})
@@ -79,7 +76,6 @@ func TestRefreshDoesNotMoveOntoABuildOnADownNodeAndGoesOnWhenItIsBack(t *testing
 		t.Errorf("condition %+v; want NodeImageHeld naming the build and node", cond)
 	}
 
-	// The node is back: the class no longer lists the template.
 	class := &clusterv1.ClusterClass{}
 	if err := kube.Get(ctx, client.ObjectKey{Namespace: "kubehenge-system", Name: "kubehenge-rke2"}, class); err != nil {
 		t.Fatal(err)
@@ -98,8 +94,6 @@ func TestRefreshDoesNotMoveOntoABuildOnADownNodeAndGoesOnWhenItIsBack(t *testing
 	}
 }
 
-// A build newer than the cluster's but older than the newest is on a node that is up: the cluster
-// moves to it, with the node image time set to when that build was first offered.
 func TestRefreshMovesToTheNewestBuildOnAnUpNode(t *testing.T) {
 	t.Parallel()
 	c, kube, u := refreshWith(t, []time.Time{day(1), day(8), day(12), day(15)}, downBuildOf(t, day(15)))
@@ -127,8 +121,6 @@ func mustTime(t *testing.T, s string) time.Time {
 	return at
 }
 
-// With the cluster's own build on a down node too, it is stuck either way: the refresh goes on as
-// before, and TemplateNodeDown reports it.
 func TestRefreshGoesOnWhenTheClustersOwnBuildIsDownToo(t *testing.T) {
 	t.Parallel()
 	c, kube, u := refreshWith(t, []time.Time{day(1), day(8), day(15)}, downBuildOf(t, day(8)), downBuildOf(t, day(15)))

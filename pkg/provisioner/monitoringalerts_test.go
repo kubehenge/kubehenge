@@ -41,8 +41,6 @@ func storedCredentials(purposes ...string) monitoringState {
 	return s
 }
 
-// monitoringOf are the values and proxies of a cluster whose monitoring is m, with the credentials
-// stored.
 func monitoringOf(t *testing.T, m *Monitoring, stored ...string) (map[string]any, string) {
 	t.Helper()
 	enabled := *m
@@ -62,8 +60,6 @@ func TestMonitoringSelectsEveryMonitorAndRule(t *testing.T) {
 			t.Errorf("%s is true: Prometheus reads only what is labelled for the release", key)
 		}
 	}
-	// What Kubehenge brings is read once: the chart's monitors carry the release label the
-	// selectors no longer need, and nothing else is added to scrape the same targets.
 	for name, m := range manifests(t, values) {
 		kind, _, _ := strings.Cut(name, "/")
 		if slices.Contains([]string{"ServiceMonitor", "PodMonitor", "Probe", "ScrapeConfig", "PrometheusRule"}, kind) {
@@ -90,14 +86,12 @@ func TestMonitoringUpgradesTheChartsCRDs(t *testing.T) {
 	if err = yaml.Unmarshal(raw, &chart); err != nil {
 		t.Fatal(err)
 	}
-	// As the controller renders them: the chart's values beneath Kubehenge's.
 	base := lookup[map[string]any](t, chart, "addons", "monitoring", "values")
 	rendered := overlay(base, monitoringValues(templates.Kubeadm, testCharts.KubeRBACProxy, &Addons{Monitoring: Monitoring{Enabled: true}}))
 	job := lookup[map[string]any](t, rendered, "crds", "upgradeJob")
 	if !lookup[bool](t, job, "enabled") {
 		t.Error("the chart's CRD upgrade job is off: a newer operator meets the CRDs of the release before")
 	}
-	// The chart reads the digest from its tag: its own digest keys are not looked at.
 	pinned := regexp.MustCompile(`^[A-Za-z0-9._-]+@sha256:[0-9a-f]{64}$`)
 	for _, name := range []string{"busybox", "kubectl"} {
 		tag := lookup[string](t, job, "image", name, "tag")
@@ -174,7 +168,6 @@ func TestMonitoringRoutesAlertsToEveryReceiver(t *testing.T) {
 	if secrets := lookup[[]any](t, values, "alertmanager", "alertmanagerSpec", "secrets"); len(secrets) != 1 || secrets[0] != alertmanagerSecret {
 		t.Errorf("secrets %v", secrets)
 	}
-	// Values are plain text in the management cluster. A secret is a file in the workload cluster.
 	for _, secret := range []string{hookValue, "XXXXSECRETXXXX", mailValue, "hook-token-XXXX"} {
 		if strings.Contains(raw, secret) {
 			t.Errorf("the values hold the secret %q", secret)
@@ -188,7 +181,6 @@ func TestMonitoringReceiverWaitsForItsCredential(t *testing.T) {
 		{Type: alertEmail, Smarthost: "mail.example.org:25", From: "alerts@example.org", To: []string{"ops@example.org"}},
 		{Type: alertSlack},
 	}}
-	// An email receiver that signs in to nothing needs no credential. The others wait.
 	state := storedCredentials()
 	got := state.active(&m)
 	if len(got) != 1 || got[0].Type != alertEmail {
@@ -205,7 +197,6 @@ func TestMonitoringReceiverWaitsForItsCredential(t *testing.T) {
 	if _, there := lookup[map[string]any](t, values, "alertmanager")["config"]; there {
 		t.Error("a Slack receiver without its URL is configured")
 	}
-	// No file to read means nothing to mount, or the pod waits on a Secret that never comes.
 	values, _ = monitoringOf(t, &Monitoring{AlertReceivers: []AlertReceiver{
 		{Type: alertEmail, Smarthost: "mail.example.org:25", From: "alerts@example.org", To: []string{"ops@example.org"}},
 	}})
@@ -260,7 +251,6 @@ func TestMonitoringRemoteWriteAndExternalAlertmanagers(t *testing.T) {
 		t.Error("an open remote write signs in")
 	}
 
-	// A target that signs in waits for its credential rather than sending without it.
 	values, _ = monitoringOf(t, &m)
 	spec = lookup[map[string]any](t, values, prometheus, "prometheusSpec")
 	for _, key := range []string{"remoteWrite", "additionalAlertManagerConfigs", "secrets"} {
@@ -300,7 +290,6 @@ func TestValidateMonitoring(t *testing.T) {
 			t.Errorf("%s: %v, want %q", tc.name, got, tc.want)
 		}
 	}
-	// Nothing in the error repeats what the URL held.
 	c := withAddons(storageCluster(), map[string]string{monitoringAddon: `{"enabled":true,"remoteWrite":{"url":"https://user:` + "hunter2" + `@mimir.example.org/push"}}`})
 	if err := validateMonitoring(c).ToAggregate(); err == nil || strings.Contains(err.Error(), "hunter2") {
 		t.Errorf("error %v", err)
@@ -310,8 +299,6 @@ func TestValidateMonitoring(t *testing.T) {
 	}
 }
 
-// monitoringReconcile is a cluster with monitoring on and its credentials stored in the management
-// cluster, with a stand-in for its workload cluster.
 type monitoringRig struct {
 	r        *Reconciler
 	kube     client.Client
@@ -366,7 +353,6 @@ func TestMonitoringKeepsItsCredentialsInTheWorkloadCluster(t *testing.T) {
 		monitoringCredential(purposeAlertsWebhook, map[string][]byte{urlKey: []byte("https://hook"), tokenKey: []byte("tok")}),
 		monitoringCredential(purposeAlertsSlack, map[string][]byte{urlKey: []byte("https://slack")}),
 		monitoringCredential(purposeRemoteWrite, map[string][]byte{secretKey: []byte("w")}),
-		// A Secret of this name that is no credential is never taken for one.
 		&corev1.Secret{Namespace: "team-a", Name: CredentialName("web", purposeExternalAlertmanager), Data: map[string][]byte{secretKey: []byte("planted")}},
 	)
 	r, kube, c, workload := rig.r, rig.kube, rig.c, rig.workload
@@ -378,7 +364,6 @@ func TestMonitoringKeepsItsCredentialsInTheWorkloadCluster(t *testing.T) {
 		t.Fatalf("missing %v", got)
 	}
 
-	// The chart creates the namespace: until it is there, the controller waits.
 	waiting, err := r.reconcileMonitoringSecrets(ctx, c, &addons)
 	if err != nil || !waiting {
 		t.Fatalf("before the namespace: %v, %v", waiting, err)
@@ -403,7 +388,6 @@ func TestMonitoringKeepsItsCredentialsInTheWorkloadCluster(t *testing.T) {
 		t.Error("the cluster is not marked as holding monitoring's Secrets")
 	}
 
-	// A receiver dropped from the variable takes its value out of the Secret.
 	c = current
 	addons.Monitoring.AlertReceivers = addons.Monitoring.AlertReceivers[:1]
 	if _, err = r.reconcileMonitoringSecrets(ctx, c, &addons); err != nil {
@@ -413,7 +397,6 @@ func TestMonitoringKeepsItsCredentialsInTheWorkloadCluster(t *testing.T) {
 		t.Errorf("Alertmanager's Secret after dropping Slack: %v", alertmanager)
 	}
 
-	// Monitoring switched off takes both Secrets, and the mark, away.
 	addons.Monitoring.Enabled = false
 	if _, err = r.reconcileMonitoringSecrets(ctx, c, &addons); err != nil {
 		t.Fatal(err)
@@ -429,7 +412,6 @@ func TestMonitoringKeepsItsCredentialsInTheWorkloadCluster(t *testing.T) {
 	if _, marked := current.Annotations[monitoringSecretsAnnotation]; marked {
 		t.Error("the cluster is still marked as holding monitoring's Secrets")
 	}
-	// Nothing to do once they are gone.
 	workload.deleted = nil
 	if _, err = r.reconcileMonitoringSecrets(ctx, current, &addons); err != nil || len(workload.deleted) != 0 {
 		t.Errorf("reached again: %v, %v", workload.deleted, err)

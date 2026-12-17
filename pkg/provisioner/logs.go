@@ -16,39 +16,29 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/templates"
 )
 
-// Logs is a cluster's logs variable.
 type Logs struct {
-	Enabled bool `json:"enabled"`
-	// Collector is node, Alloy on every node reading the host's logs, or api, one Alloy reading
-	// the pods' logs through the Kubernetes API.
-	Collector     string `json:"collector,omitempty"`
-	RetentionDays int    `json:"retentionDays,omitempty"`
-	SizeGiB       int    `json:"sizeGiB,omitempty"`
-	// Outputs are destinations every log also goes to, beside Loki, which stays on with logs.
-	Outputs []LogOutput `json:"outputs,omitempty"`
+	Enabled       bool        `json:"enabled"`
+	Collector     string      `json:"collector,omitempty"`
+	RetentionDays int         `json:"retentionDays,omitempty"`
+	SizeGiB       int         `json:"sizeGiB,omitempty"`
+	Outputs       []LogOutput `json:"outputs,omitempty"`
 }
 
 const (
-	logsAddon = "logs"
-	// The collectors a cluster chooses from.
-	collectorNode = "node"
-	collectorAPI  = "api"
-	// The defaults the class's variable gives, for a variable written without them.
+	logsAddon            = "logs"
+	collectorNode        = "node"
+	collectorAPI         = "api"
 	defaultRetentionDays = 7
 	defaultLogsSizeGiB   = 10
 
-	// logsNamespace holds Loki and the Alloy that reads the API. logsNodeNamespace holds the Alloy
-	// on every node apart from them, as only Pod Security's privileged level allows host paths.
 	logsNamespace     = "logging"
 	logsNodeNamespace = "logging-node"
 	lokiRelease       = "loki"
 	alloyRelease      = "alloy"
 	alloyNodeRelease  = "alloy-node"
 
-	// Who Alloy and Grafana are to Loki's proxy, by their client certificates.
-	alloyUser   = "kubehenge:alloy"
-	grafanaUser = "kubehenge:grafana"
-	// lokiClientSecret holds a client's certificate, in Alloy's namespaces and in Grafana's.
+	alloyUser        = "kubehenge:alloy"
+	grafanaUser      = "kubehenge:grafana"
 	lokiClientSecret = "kubehenge-loki-client" //nolint:gosec // a Secret's name, not a credential
 	lokiClientPath   = "/etc/kubehenge/loki-client"
 	lokiClientVolume = "loki-client"
@@ -58,19 +48,14 @@ const (
 	lokiHost         = lokiRelease + "." + logsNamespace + ".svc"
 	lokiURL          = "https://" + lokiHost + ":3100"
 
-	// lokiStore keeps Loki's chunks, index and delete requests on its volume.
-	lokiStore = "filesystem"
-	// The ClusterRoles that let Alloy push to Loki, Grafana read it, and Alloy read the API.
+	lokiStore    = "filesystem"
 	lokiPushRole = "kubehenge-loki-push"
 	lokiReadRole = "kubehenge-loki-read"
 	alloyRole    = "kubehenge-alloy"
 
-	// Alloy's stability levels, by the flag that admits components of that level and above.
 	stabilityPublicPreview = "public-preview"
 
-	// The Alloy image's own unprivileged user, for the Alloy that needs nothing of the host.
-	alloyImageUser = 473
-	// alloyNodeStorage keeps how far each node's Alloy has read, so that a restart sends nothing twice.
+	alloyImageUser   = 473
 	alloyNodeStorage = "/var/lib/alloy"
 )
 
@@ -95,14 +80,10 @@ func (l Logs) sizeGiB() int {
 	return l.SizeGiB
 }
 
-// logsOn reports whether the cluster gets Loki and Alloy: logs switched on beside monitoring,
-// whose Grafana is where they are read.
 func (a *Addons) logsOn() bool {
 	return a.Logs.Enabled && a.Monitoring.Enabled
 }
 
-// checkLogs refuses logs without monitoring, whose Grafana is where they are read and whose CA
-// Loki and its clients take their certificates from.
 func checkLogs(cluster *clusterv1.Cluster) error {
 	a, err := addonsOf(cluster)
 	if err != nil || !a.Logs.Enabled {
@@ -117,13 +98,10 @@ func checkLogs(cluster *clusterv1.Cluster) error {
 	return errors.New("logs need monitoring. Switch monitoring on, or logs off")
 }
 
-// lokiProxy, alloyProxy and alloyNodeProxy name the cluster's logs proxies, which go again when
-// logs are switched off. alloyNodeProxy goes too when the collector is the API.
 func lokiProxy(cluster *clusterv1.Cluster) string      { return cluster.Name + "-" + lokiRelease }
 func alloyProxy(cluster *clusterv1.Cluster) string     { return cluster.Name + "-" + alloyRelease }
 func alloyNodeProxy(cluster *clusterv1.Cluster) string { return cluster.Name + "-" + alloyNodeRelease }
 
-// logsOff names the logs proxies the cluster does not run.
 func logsOff(cluster *clusterv1.Cluster, addons *Addons) []string {
 	if !addons.logsOn() {
 		return []string{lokiProxy(cluster), alloyProxy(cluster), alloyNodeProxy(cluster)}
@@ -134,9 +112,6 @@ func logsOff(cluster *clusterv1.Cluster, addons *Addons) []string {
 	return nil
 }
 
-// logsCharts are Loki, the Alloy in its namespace that reads the cluster's events, and the pods'
-// logs through the API too with the api collector, and with the node collector, the Alloy on
-// every node.
 func logsCharts(charts *Charts, distribution templates.Distribution, logs Logs) []chartProxy {
 	out := []chartProxy{
 		{lokiRelease, lokiRelease, logsNamespace, charts.Loki, lokiValues(charts.KubeRBACProxy, logs)},
@@ -148,13 +123,6 @@ func logsCharts(charts *Charts, distribution templates.Distribution, logs Logs) 
 	return out
 }
 
-// lokiValues run Loki as one process on a volume of its own, listening on loopback only, behind a
-// kube-rbac-proxy that takes only clients it authenticates: Alloy may push and Grafana may read,
-// each by its client certificate, and so may any user RBAC lets get or create those paths. Loki
-// itself checks nobody, so it has one tenant. The volume is Kubehenge's rather than the
-// StatefulSet's, so that it can grow, and stays when logs are switched off, as Prometheus's does.
-// Loki's own Service, readiness and liveness go through the proxy, which lets the probes' two
-// paths by unauthenticated.
 func lokiValues(proxy Image, logs Logs) map[string]any {
 	const (
 		grpcPort = "9095"
@@ -202,8 +170,6 @@ func lokiValues(proxy Image, logs Logs) map[string]any {
 			"extraContainers": []any{lokiProxyContainer(proxy)},
 			"extraVolumes":    []any{corev1.Volume{Name: "tls", Secret: &corev1.SecretVolumeSource{SecretName: lokiTLS}}},
 		},
-		// Rules come from no ConfigMaps. The caches, the gateway, the canary and the scalable
-		// targets belong to a Loki of many processes.
 		"sidecar":           map[string]any{"rules": off},
 		"gateway":           off,
 		"chunksCache":       off,
@@ -219,7 +185,6 @@ func lokiValues(proxy Image, logs Logs) map[string]any {
 	}
 }
 
-// lokiProxyContainer is the kube-rbac-proxy beside Loki, on the pod's address and Loki's port.
 func lokiProxyContainer(image Image) corev1.Container {
 	port := strconv.Itoa(lokiPort)
 	no, yes := false, true
@@ -249,9 +214,6 @@ func lokiProxyContainer(image Image) corev1.Container {
 	}
 }
 
-// lokiManifests are what Loki's chart does not bring: its volume, its proxy's certificate and
-// rights, who may push and read, and a policy that lets only Alloy and Grafana reach it. The
-// certificates come from monitoring's CA, which logs need beside them.
 func lokiManifests(logs Logs) []any {
 	tcp := corev1.ProtocolTCP
 	user := func(name string) []rbacv1.Subject {
@@ -266,7 +228,6 @@ func lokiManifests(logs Logs) []any {
 	return []any{
 		&corev1.PersistentVolumeClaim{
 			APIVersion: "v1", Kind: "PersistentVolumeClaim", Name: lokiStorage, Namespace: logsNamespace,
-			// Helm leaves it when logs are switched off, and takes it up again when they are back.
 			Annotations: map[string]string{"helm.sh/resource-policy": "keep"},
 			Spec: corev1.PersistentVolumeClaimSpec{
 				AccessModes: []corev1.PersistentVolumeAccessMode{corev1.ReadWriteOnce},
@@ -316,13 +277,10 @@ func lokiManifests(logs Logs) []any {
 	}
 }
 
-// lokiClient is the client certificate a namespace's Alloy or Grafana shows Loki's proxy.
 func lokiClient(namespace, user string) map[string]any {
 	return certificate(namespace, lokiClientSecret, metricsIssuer, clientCertificate(user))
 }
 
-// lokiDataSource is Loki in monitoring's Grafana, reached with Grafana's client certificate,
-// which grafanaLokiMount puts where the data source reads it.
 func lokiDataSource() map[string]any {
 	file := func(name string) string { return "$__file{" + lokiClientPath + "/" + name + "}" }
 	return map[string]any{
@@ -336,7 +294,6 @@ func grafanaLokiMount() map[string]any {
 	return map[string]any{"name": lokiClientVolume, "secretName": lokiClientSecret, "mountPath": lokiClientPath, "readOnly": true}
 }
 
-// alloyWrite is where every Alloy sends what it collects.
 const alloyWrite = `loki.write "loki" {
   endpoint {
     url = "` + lokiURL + `/loki/api/v1/push"
@@ -350,15 +307,13 @@ const alloyWrite = `loki.write "loki" {
 }
 `
 
-// alloyEvents reads the cluster's events, which outlive no hour in the API.
 const alloyEvents = `loki.source.kubernetes_events "events" {
   job_name   = "events"
   forward_to = [@events]
 }
 `
 
-// alloyAPIPods reads every container's log through the API, labelled as alloyNodePods labels
-// them. Discovery gives a container once for each port, and the tailer takes each container once.
+// Discovery gives a container once for each port, and the tailer takes each container once.
 const alloyAPIPods = `discovery.kubernetes "pods" {
   role = "pod"
 }
@@ -393,8 +348,6 @@ loki.source.kubernetes "pods" {
 }
 `
 
-// alloyNodePods reads the node's container logs from the files the kubelet writes, those of pods
-// gone again within seconds too. The path names the namespace, the pod and the container.
 const alloyNodePods = `local.file_match "pods" {
   path_targets = [{"__path__" = "/var/log/pods/*/*/*.log", "job" = "pods", "node" = sys.env("K8S_NODE_NAME")}]
   sync_period  = "5s"
@@ -461,21 +414,13 @@ loki.process "audit" {
 }
 `
 
-// talosLogsPort is where the node's Alloy takes the logs of Talos's services and kernel, on the
-// node's own link-local address the Talos ClusterClass names as its log destination
-// (kubehenge.talosCommonPatches).
 const talosLogsPort = 5170
 
-// The keys of a port in charts' values and Gateway listeners.
 const (
 	hostPortKey = "hostPort"
 	protocolKey = "protocol"
 )
 
-// alloyTalos takes in what a Talos node's services and kernel log, which Talos keeps in memory
-// alone and sends as JSON lines to its log destination, and labels it as alloyJournal labels the
-// journal: the service as the unit, and the kernel's as kernel. otelcol.receiver.tcplog is the one
-// component of Alloy that reads lines off TCP. The OTLP log it makes carries the line as its body.
 const alloyTalos = `otelcol.receiver.tcplog "talos" {
   listen_address = "0.0.0.0:TALOS_LOGS_PORT"
   output {
@@ -519,7 +464,6 @@ loki.process "talos" {
 }
 `
 
-// alloyJournal reads the node's journal, which every distribution but Talos keeps (alloyTalos).
 const alloyJournal = `loki.relabel "journal" {
   forward_to = []
   rule {
@@ -536,8 +480,6 @@ loki.source.journal "journal" {
 }
 `
 
-// auditLog is the directory the distribution's API server writes its audit log into, on the
-// control planes, and the log's name there.
 func auditLog(distribution templates.Distribution) (string, string) {
 	const name = "audit.log"
 	switch distribution {
@@ -552,11 +494,6 @@ func auditLog(distribution templates.Distribution) (string, string) {
 	return "/var/log/kubernetes/audit", name
 }
 
-// alloyCommon are the values of both Alloys: the image by digest alone, since the chart puts its
-// tag into a label. The configuration is in a ConfigMap whose checksum restarts Alloy when it changes,
-// so there is no reloader beside it. Its interface is on loopback only. It has no Service, CRDs or reporting.
-// The chart's own rules read far more than either Alloy does, Secrets among them. The second map
-// is the values' alloy section, which each Alloy completes.
 func alloyCommon(image Image, config, namespace string, objects ...any) (map[string]any, map[string]any) {
 	off := map[string]any{"enabled": false}
 	alloy := map[string]any{
@@ -578,9 +515,8 @@ func alloyCommon(image Image, config, namespace string, objects ...any) (map[str
 	return values, alloy
 }
 
-// talosLogsPolicy lets no one reach the node Alloys on Talos, whose host port takes the node's logs
-// from any address: a NetworkPolicy always lets the pod's own node through, which is where Talos
-// sends from, so another node or pod cannot pass lines off as the node's.
+// A NetworkPolicy always lets the pod's own node through, which is where Talos sends from,
+// so no other node or pod can pass lines off as the node's.
 func talosLogsPolicy() *networkingv1.NetworkPolicy {
 	return &networkingv1.NetworkPolicy{
 		APIVersion: networkingv1.SchemeGroupVersion.String(), Kind: "NetworkPolicy", Name: alloyNodeRelease, Namespace: logsNodeNamespace,
@@ -591,15 +527,11 @@ func talosLogsPolicy() *networkingv1.NetworkPolicy {
 	}
 }
 
-// clientVolume mounts a namespace's Loki client certificate.
 func clientVolume() (corev1.Volume, corev1.VolumeMount) {
 	return corev1.Volume{Name: lokiClientVolume, Secret: &corev1.SecretVolumeSource{SecretName: lokiClientSecret}},
 		corev1.VolumeMount{Name: lokiClientVolume, MountPath: lokiClientPath, ReadOnly: true}
 }
 
-// alloyValues run the Alloy in Loki's namespace, unprivileged and without anything of the host:
-// one replica that reads the cluster's events, and with the api collector every pod's log too,
-// with only the rights to read those.
 func alloyValues(image Image, collector string, outputs []LogOutput) map[string]any {
 	config := alloyEvents + "\n" + alloyWrite
 	rules := []rbacv1.PolicyRule{{APIGroups: []string{""}, Resources: []string{"events"}, Verbs: []string{"get", "list", "watch"}}}
@@ -645,11 +577,6 @@ func alloyValues(image Image, collector string, outputs []LogOutput) map[string]
 	return values
 }
 
-// alloyNodeValues run Alloy on every node, the control planes too, reading the node's container
-// logs, its journal or on Talos what Talos sends it and, on the control planes, the API server's audit log. It runs as root to read
-// those, which root owns, but with no capability but Talos's one, so it reads nothing else root's
-// alone, and mounts each read-only. It writes only where it keeps how far it has read. It needs nothing of the
-// API, so it gets no token. On workers, which have no audit log, its directory is an empty one.
 func alloyNodeValues(image Image, distribution templates.Distribution, outputs []LogOutput) map[string]any {
 	audit, auditFile := auditLog(distribution)
 	config := strings.Replace(alloyNodePods, "AUDIT_LOG", audit+"/"+auditFile, 1)
@@ -666,8 +593,6 @@ func alloyNodeValues(image Image, distribution templates.Distribution, outputs [
 		alloy["stabilityLevel"] = stabilityPublicPreview
 	}
 	if !journal {
-		// Talos dials the port on an address of its node's own, which the CNI's portmap plugin
-		// carries to the pod on that node. otelcol.receiver.tcplog is still experimental in Alloy.
 		alloy["stabilityLevel"] = "experimental"
 		alloy["extraPorts"] = []any{map[string]any{
 			"name": "talos-logs", "port": talosLogsPort, "targetPort": talosLogsPort, hostPortKey: talosLogsPort, protocolKey: "TCP",
@@ -682,7 +607,7 @@ func alloyNodeValues(image Image, distribution templates.Distribution, outputs [
 	capabilities := &corev1.Capabilities{Drop: []corev1.Capability{"ALL"}}
 	if distribution == templates.Talos {
 		// Talos keeps the audit log in a directory only the API server's own user may enter.
-		// Reading past that is all the capability grants, and only in what is mounted here.
+		// Reading past that is all the capability grants.
 		capabilities.Add = []corev1.Capability{"DAC_READ_SEARCH"}
 	}
 	alloy["securityContext"] = corev1.SecurityContext{

@@ -13,7 +13,6 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/templates"
 )
 
-// extraObjects are a release's extraObjects, by kind and name.
 func extraObjects(t *testing.T, values map[string]any) map[string]map[string]any {
 	t.Helper()
 	out := map[string]map[string]any{}

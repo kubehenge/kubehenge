@@ -17,51 +17,33 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/templates"
 )
 
-// Monitoring is a cluster's monitoring variable.
 type Monitoring struct {
-	Enabled   bool   `json:"enabled"`
-	Hostname  string `json:"hostname,omitempty"`
-	TLSSecret string `json:"tlsSecret,omitempty"`
-	// AlertReceivers are where Alertmanager sends what fires, one entry per type. The secrets of
-	// each are stored credentials.
-	AlertReceivers []AlertReceiver `json:"alertReceivers,omitempty"`
-	// RemoteWrite sends every sample Prometheus takes to another store.
-	RemoteWrite *RemoteWrite `json:"remoteWrite,omitempty"`
-	// ExternalAlertmanagers get Prometheus's alerts besides the cluster's own Alertmanager.
+	Enabled               bool                   `json:"enabled"`
+	Hostname              string                 `json:"hostname,omitempty"`
+	TLSSecret             string                 `json:"tlsSecret,omitempty"`
+	AlertReceivers        []AlertReceiver        `json:"alertReceivers,omitempty"`
+	RemoteWrite           *RemoteWrite           `json:"remoteWrite,omitempty"`
 	ExternalAlertmanagers *ExternalAlertmanagers `json:"externalAlertmanagers,omitempty"`
 }
 
 const (
-	monitoringAddon   = "monitoring"
-	monitoringRelease = "kube-prometheus-stack"
-	// alertmanagerPort names Alertmanager's port in its Service, which the chart names
-	// <release>-alertmanager.
-	alertmanagerPort = "http-web"
-	// MonitoringNamespace holds the monitoring add-on in a workload cluster.
-	MonitoringNamespace = monitoringAddon
-	// AlertmanagerProxyName is Alertmanager's Service and port, as the API server's proxy names
-	// them in a request and RBAC matches them.
+	monitoringAddon       = "monitoring"
+	monitoringRelease     = "kube-prometheus-stack"
+	alertmanagerPort      = "http-web"
+	MonitoringNamespace   = monitoringAddon
 	AlertmanagerProxyName = monitoringRelease + "-alertmanager:" + alertmanagerPort
-	// nodeExporterNamespace holds node-exporter apart from the rest: it reads the host's namespaces
-	// and file system, which only Pod Security's privileged level allows.
 	nodeExporterNamespace = "node-exporter"
 	nodeExporter          = "node-exporter"
 
-	// metricsUser is who Prometheus is to the metrics proxies, by its client certificate. A bearer
-	// token would do too, but whoever receives one can replay it.
-	metricsUser = "kubehenge:prometheus"
-	// metricsIssuer signs the metrics proxies' serving certificates and Prometheus's client
-	// certificates, and nothing else, so the proxies trust no other client.
-	metricsIssuer       = "kubehenge-metrics"
-	metricsClientSecret = "kubehenge-metrics-client" //nolint:gosec // a Secret's name, not a credential
-	metricsProxyTLS     = "kubehenge-metrics-proxy-tls"
-	metricsProxyAccount = "kubehenge-metrics-proxy"
-	etcdMetrics         = "kubehenge-etcd-metrics"
-	kubeProxyMetrics    = "kubehenge-kube-proxy-metrics"
-	controllerMetrics   = "kubehenge-kube-controller-manager-metrics"
-	schedulerMetrics    = "kubehenge-kube-scheduler-metrics"
-	// The ports the components serve metrics on, on the loopback interface. Their proxies take the
-	// same port on the node's address.
+	metricsUser           = "kubehenge:prometheus"
+	metricsIssuer         = "kubehenge-metrics"
+	metricsClientSecret   = "kubehenge-metrics-client" //nolint:gosec // a Secret's name, not a credential
+	metricsProxyTLS       = "kubehenge-metrics-proxy-tls"
+	metricsProxyAccount   = "kubehenge-metrics-proxy"
+	etcdMetrics           = "kubehenge-etcd-metrics"
+	kubeProxyMetrics      = "kubehenge-kube-proxy-metrics"
+	controllerMetrics     = "kubehenge-kube-controller-manager-metrics"
+	schedulerMetrics      = "kubehenge-kube-scheduler-metrics"
 	etcdMetricsPort       = 2381
 	kubeProxyMetricsPort  = 10249
 	controllerMetricsPort = 10257
@@ -69,38 +51,28 @@ const (
 	coreDNSMetricsPort    = 9153
 
 	coreDNSMetricsPolicy = "kubehenge-coredns-metrics"
-	// prometheus names Prometheus in the charts' values, and its pods by their app label.
-	prometheus = "prometheus"
+	prometheus           = "prometheus"
 
-	// The kube-rbac-proxy image's own user.
-	proxyUser = 65532
-	// What Prometheus keeps: the chart's ten days, within a volume of prometheusStorage.
+	proxyUser           = 65532
 	prometheusStorage   = "20Gi"
 	prometheusRetention = "18GB"
 	alertmanagerStorage = "1Gi"
 
-	// appName is the label the proxies' pods are selected by.
-	appName = "app.kubernetes.io/name"
-	// appComponent is the label that tells a chart's pods of one release apart.
+	appName           = "app.kubernetes.io/name"
 	appComponent      = "app.kubernetes.io/component"
 	certManagerAPI    = "cert-manager.io/v1"
 	clusterIssuerKind = "ClusterIssuer"
-	// keyBits is the size of every metrics key, ECDSA's P-256.
-	keyBits = 256
+	keyBits           = 256
 )
 
-// monitoringProxy names the cluster's kube-prometheus-stack proxy, which goes again when
-// monitoring is switched off.
 func monitoringProxy(cluster *clusterv1.Cluster) string {
 	return cluster.Name + "-" + monitoringAddon
 }
 
-// Image is a container image named by its tag and pinned by its digest.
 type Image struct {
 	Registry, Repository, Tag, Digest string
 }
 
-// ParseImage reads <registry>/<repository>:<tag>@sha256:<digest>.
 func ParseImage(s string) (Image, error) {
 	name, digest, ok := strings.Cut(s, "@sha256:")
 	registry, path, ok2 := strings.Cut(name, "/")
@@ -115,13 +87,6 @@ func (i Image) String() string {
 	return i.Registry + "/" + i.Repository + ":" + i.Tag + "@sha256:" + i.Digest
 }
 
-// monitoringValues install kube-prometheus-stack so that every scrape is authenticated and its
-// server verified. etcd, kube-proxy, the controller manager and the scheduler serve their metrics
-// on loopback only, as the CIS benchmark asks of the last two, so each gets a kube-rbac-proxy on
-// the node's address that takes only Prometheus's client certificate. On k3s every component runs
-// in the one process whose kubelet already serves all their metrics, as Rancher scrapes it, so the
-// chart's rules look for them in the kubelet's job. The chart's long-lived token goes only where a
-// component asks for one, never over plain HTTP. With logs on, Grafana reads Loki too.
 func monitoringValues(distribution templates.Distribution, proxy Image, addons *Addons) map[string]any {
 	m := addons.Monitoring
 	values := map[string]any{
@@ -134,11 +99,8 @@ func monitoringValues(distribution templates.Distribution, proxy Image, addons *
 		"prometheus-node-exporter": map[string]any{
 			"fullnameOverride":  nodeExporter,
 			"namespaceOverride": nodeExporterNamespace,
-			// It reads the host's processes and file systems. Helm merges this into the chart's own
-			// pod settings.
-			securityKey: map[string]any{seLinuxKey: hostSELinux()},
-			"resources": reserved(cpu10m, "32Mi"),
-			// node-exporter itself listens on loopback only, behind the proxy.
+			securityKey:         map[string]any{seLinuxKey: hostSELinux()},
+			"resources":         reserved(cpu10m, "32Mi"),
 			"kubeRBACProxy": map[string]any{
 				"resources":                reserved(cpu10m, "16Mi"),
 				"enabled":                  true,
@@ -151,8 +113,6 @@ func monitoringValues(distribution templates.Distribution, proxy Image, addons *
 				"scheme": schemeHTTPS, "tlsConfig": clientTLS(nodeExporter + "." + nodeExporterNamespace + ".svc"),
 			}},
 		},
-		// cert-manager is there for the proxies already. It renews the webhook's certificate
-		// instead of the chart's one-off Jobs.
 		"prometheusOperator": map[string]any{
 			"admissionWebhooks":        map[string]any{"certManager": map[string]any{"enabled": true}},
 			"resources":                reserved("50m", memory64Mi),
@@ -162,9 +122,7 @@ func monitoringValues(distribution templates.Distribution, proxy Image, addons *
 		"alertmanager":       alertmanagerValues(&addons.Monitoring, &addons.monitoringFound),
 		"kube-state-metrics": map[string]any{"resources": reserved(cpu10m, memory64Mi)},
 		"extraManifests":     metricsManifests(distribution, proxy, addons),
-		// Helm leaves a chart's CRDs as they were installed. The chart's own job applies the new
-		// ones before the operator that needs them rolls out, with the images the chart's values
-		// pin.
+		// Helm leaves a chart's CRDs as they were installed. The chart's own job applies the new ones.
 		"crds": map[string]any{"upgradeJob": map[string]any{"enabled": true, "resources": reserved(cpu10m, "32Mi")}},
 	}
 	switch distribution {
@@ -174,10 +132,8 @@ func monitoringValues(distribution templates.Distribution, proxy Image, addons *
 		values["kubeControllerManager"], values["kubeScheduler"], values["kubeProxy"] = inKubelet, inKubelet, inKubelet
 	case templates.Talos:
 		if !addons.talosServing {
-			// Until Talos gives the controller manager and the scheduler a certificate of the
-			// cluster CA, they serve one they sign themselves, which Talos keeps inside their pods
-			// and offers no way to replace, so no proxy could verify them. They go unscraped, their
-			// alerts with them.
+			// Until Talos gives the controller manager and the scheduler a certificate of the cluster CA,
+			// they serve a self-signed one no proxy could verify, so they go unscraped.
 			off := map[string]any{"enabled": false}
 			values["kubeControllerManager"], values["kubeScheduler"] = off, off
 		}
@@ -204,16 +160,10 @@ func monitoringValues(distribution templates.Distribution, proxy Image, addons *
 	return values
 }
 
-// reserved requests a container its share of a node. A chart that requests nothing leaves its pods
-// the least CPU weight a node gives: on a node every add-on starting at once kept busy, Prometheus's
-// operator and MetalLB's speakers went unscheduled for long enough that their liveness probes
-// restarted them.
 func reserved(cpu, memory string) map[string]any {
 	return map[string]any{requestsKey: map[string]any{cpuKey: cpu, memoryKey: memory}}
 }
 
-// proxied scrapes a component through its metrics proxy, with the chart's own way of saying
-// HTTPS for it, and without the chart's token.
 func proxied(proxy string, port int, httpsKey string, https any) map[string]any {
 	return map[string]any{
 		"service": map[string]any{"selector": map[string]any{appName: proxy}, "port": port, "targetPort": port},
@@ -223,8 +173,6 @@ func proxied(proxy string, port int, httpsKey string, https any) map[string]any 
 	}
 }
 
-// ingressTLS is an Ingress's TLS for hostname, with the certificate in secret, or the ingress
-// controller's own default without one.
 func ingressTLS(hostname, secret string) map[string]any {
 	tls := map[string]any{"hosts": []any{hostname}}
 	if secret != "" {
@@ -233,8 +181,6 @@ func ingressTLS(hostname, secret string) map[string]any {
 	return tls
 }
 
-// clientTLS is how Prometheus reaches a metrics proxy: with its client certificate, trusting only
-// the metrics CA, for the name the proxy's certificate carries.
 func clientTLS(serverName string) map[string]any {
 	key := func(k string) map[string]any { return map[string]any{"name": metricsClientSecret, "key": k} }
 	return map[string]any{
@@ -253,20 +199,14 @@ func claim(size string) map[string]any {
 	}}}
 }
 
-// serverCertificate is a certificate for a server's names, from the metrics CA.
 func serverCertificate(names ...string) map[string]any {
 	return map[string]any{"dnsNames": names, "usages": []any{"server auth", "digital signature"}}
 }
 
-// clientCertificate is a certificate a client shows a kube-rbac-proxy, which names it user.
 func clientCertificate(user string) map[string]any {
 	return map[string]any{"commonName": user, "usages": []any{"client auth", "digital signature"}}
 }
 
-// metricsManifests are what the chart does not bring: the metrics CA and certificates, the
-// proxies and their rights, and node-exporter's privileged namespace. They are part of the
-// release, so they go when monitoring does. Until cert-manager serves, the release fails and the
-// Add-on Provider for Helm tries it again.
 func metricsManifests(distribution templates.Distribution, proxy Image, addons *Addons) []any {
 	privileged := map[string]string{}
 	for _, mode := range []string{"enforce", "audit", "warn"} {
@@ -276,8 +216,7 @@ func metricsManifests(distribution templates.Distribution, proxy Image, addons *
 	out := []any{
 		&corev1.Namespace{APIVersion: "v1", Kind: "Namespace", Name: nodeExporterNamespace, Labels: privileged},
 		issuer(metricsIssuer+"-root", map[string]any{"selfSigned": map[string]any{}}),
-		// Long-lived: cert-manager renews a CA with a new key, which every certificate it signed
-		// would have to follow at once.
+		// Long-lived: cert-manager renews a CA with a new key, which every certificate it signed would have to follow at once.
 		certificate(certManagerAddon, metricsIssuer+"-ca", metricsIssuer+"-root", map[string]any{
 			"isCA": true, "commonName": metricsIssuer, "duration": "87600h",
 		}),
@@ -298,8 +237,6 @@ func metricsManifests(distribution templates.Distribution, proxy Image, addons *
 			RoleRef:  rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: "ClusterRole", Name: metricsIssuer},
 			Subjects: user,
 		},
-		// node-exporter's chart has its proxy ask whether the client may get its Service's
-		// node-exporter subresource.
 		&rbacv1.Role{
 			APIVersion: rbacv1.SchemeGroupVersion.String(), Kind: roleKind, Name: metricsIssuer, Namespace: nodeExporterNamespace,
 			Rules: []rbacv1.PolicyRule{{
@@ -312,7 +249,6 @@ func metricsManifests(distribution templates.Distribution, proxy Image, addons *
 			Subjects: user,
 		},
 		&corev1.ServiceAccount{APIVersion: "v1", Kind: "ServiceAccount", Name: metricsProxyAccount, Namespace: metav1.NamespaceSystem},
-		// The proxies ask the API server who a client is and what it may do.
 		&rbacv1.ClusterRoleBinding{
 			APIVersion: rbacv1.SchemeGroupVersion.String(), Kind: "ClusterRoleBinding", Name: metricsProxyAccount,
 			RoleRef:  rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: "ClusterRole", Name: "system:auth-delegator"},
@@ -341,8 +277,7 @@ func metricsManifests(distribution templates.Distribution, proxy Image, addons *
 			metricsProxy(schedulerMetrics, schedulerMetricsPort, "https", &controlPlaneAffinity, proxy),
 		)
 	}
-	// RKE2's CIS profile lets only kube-system's own pods reach the pods there, CoreDNS's metrics
-	// among them. Only there: where no policy isolates CoreDNS, this one would, to its metrics.
+	// RKE2's CIS profile lets only kube-system's own pods reach the pods there, CoreDNS's metrics among them.
 	if distribution == templates.RKE2 && addons.CIS {
 		tcp := corev1.ProtocolTCP
 		out = append(out, &networkingv1.NetworkPolicy{
@@ -367,7 +302,6 @@ func issuer(name string, spec map[string]any) map[string]any {
 	return map[string]any{apiVersionKey: certManagerAPI, "kind": clusterIssuerKind, "metadata": map[string]any{"name": name, labelsKey: servedBy()}, "spec": spec}
 }
 
-// certificate is a cert-manager Certificate of a key of its own, in a Secret of its own name.
 func certificate(namespace, name, issuer string, spec map[string]any) map[string]any {
 	spec["secretName"] = name
 	spec["privateKey"] = map[string]any{"algorithm": "ECDSA", "size": keyBits}
@@ -378,21 +312,14 @@ func certificate(namespace, name, issuer string, spec map[string]any) map[string
 	}
 }
 
-// controlPlaneAffinity keeps a pod to the control-plane nodes.
 var controlPlaneAffinity = corev1.Affinity{NodeAffinity: &corev1.NodeAffinity{
 	RequiredDuringSchedulingIgnoredDuringExecution: &corev1.NodeSelector{NodeSelectorTerms: []corev1.NodeSelectorTerm{{
 		MatchExpressions: []corev1.NodeSelectorRequirement{{Key: controlPlaneRole, Operator: corev1.NodeSelectorOpExists}},
 	}}},
 }}
 
-// metricsProxy is a kube-rbac-proxy on every node affinity allows, in front of a component's
-// metrics on loopback. It listens on the node's address and the component's own port, so that the
-// component serving there itself would keep it from starting rather than sit beside it
-// unauthenticated. It declares no port: the scheduler books a host network port for the whole node,
-// so it would find the component's static pod, whose probes declare the same port on loopback, in
-// the way. It opens no other port either: probes would need one of their own on the host. A
-// component whose scheme is https is verified against the cluster CA, under the name its serving
-// certificate carries on every distribution.
+// It declares no port: the scheduler books a host network port for the whole node, so it would
+// find the component's static pod, whose probes declare the same port on loopback, in the way.
 func metricsProxy(name string, port int32, scheme string, affinity *corev1.Affinity, image Image) *appsv1.DaemonSet {
 	p := strconv.Itoa(int(port))
 	labels := map[string]string{appName: name}

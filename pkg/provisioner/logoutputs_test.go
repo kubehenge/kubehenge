@@ -44,7 +44,6 @@ var allOutputs = []LogOutput{
 	{Name: "cloud", Kind: logOutputLoki, Endpoint: "https://loki.example.com/loki/api/v1/push", Auth: logAuthBasic},
 }
 
-// blockOf is the Alloy block that starts at header, up to the next block at the margin.
 func blockOf(t *testing.T, config, header string) string {
 	t.Helper()
 	_, rest, ok := strings.Cut(config, header)
@@ -276,7 +275,6 @@ func TestLogOutputsSecretFollowsTheCredentials(t *testing.T) {
 	reach := func() {
 		r.Remotes = &Remotes{byCluster: map[string]remote{remoteKey(c): {client: workload, until: time.Now().Add(time.Hour)}}}
 	}
-	// An unreachable cluster fails any call that needs it, which proves a call that does not.
 	unreachable := func() { r.Remotes = &Remotes{} }
 	outputs := Logs{Collector: collectorNode, Outputs: []LogOutput{{Name: "splunk", Kind: logOutputOTLP, Endpoint: "https://o.example.com", Auth: logAuthBearer}}}
 	held := func(namespace string) (string, bool) {
@@ -339,7 +337,6 @@ func TestLogOutputsSecretFollowsTheCredentials(t *testing.T) {
 	wait(Logs{})
 }
 
-// A missing credential holds Alloy back from nothing, and is said as a waiting line.
 func TestLogOutputsMissingCredentialWritesNothing(t *testing.T) {
 	t.Parallel()
 	c := cluster()

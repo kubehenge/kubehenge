@@ -26,24 +26,14 @@ import (
 )
 
 const (
-	// NodeCustomisationRevisionVariable holds, per role, a digest of the Secrets and the ConfigMap
-	// that nodeCustomisation names for that role. Only Kubehenge's controller sets it: a new digest
-	// changes the files the class patches into that role's bootstrap template alone, so Cluster API
-	// replaces only those nodes. Cluster API passes nothing else of a Cluster, such as an
-	// annotation, into a bootstrap template. Worker pools share the variable, so they roll together.
+	// Cluster API passes nothing else of a Cluster, such as an annotation, into a bootstrap template.
 	NodeCustomisationRevisionVariable = "nodeCustomisationRevision"
 
-	// NodeCustomisationCondition is true on a Cluster while nodeCustomisation names a Secret or a
-	// ConfigMap that is missing or unusable, so that the nodes keep what they have.
 	NodeCustomisationCondition = "NodeCustomisationInvalid"
-	// NodeCustomisationMissing is the reason of NodeCustomisationCondition.
-	NodeCustomisationMissing = "MissingReference"
+	NodeCustomisationMissing   = "MissingReference"
 
-	// nodeSourcesAnnotation records, per role, the digest of each source behind the revision, to
-	// name the one that changed.
 	nodeSourcesAnnotation = "kubehenge.dev/node-customisation-sources"
 
-	// NodeCustomisationChangedReason is the reason of the event that says why nodes are replaced.
 	NodeCustomisationChangedReason = "NodeCustomisationChanged"
 
 	revisionHexLen = 16
@@ -58,9 +48,6 @@ var (
 	roleNames        = map[string]string{roleControlPlane: "control planes", roleWorker: "workers"}
 )
 
-// sources are the Secrets and the ConfigMap that nodeCustomisation names, each with the roles whose
-// nodes read it and the function that reads its content. The audit webhook and the audit policy are
-// read by control planes alone. Talos reads none.
 func (n *NodeCustomisation) sources(namespace string) []nodeSource {
 	var out []nodeSource
 	for _, f := range n.Files {
@@ -95,8 +82,6 @@ func (n *NodeCustomisation) sources(namespace string) []nodeSource {
 	return out
 }
 
-// NodeCustomisationRolls is what a plan says of a cluster whose customisation names a Secret or a
-// ConfigMap, for the roles that read one.
 func NodeCustomisationRolls(roles []string) string {
 	names := make([]string, 0, len(roles))
 	for _, r := range roles {
@@ -105,12 +90,10 @@ func NodeCustomisationRolls(roles []string) string {
 	return "The " + strings.Join(names, " and ") + " are also replaced, one at a time, whenever a Secret or ConfigMap that node customisation names for them changes."
 }
 
-// NodeCustomisationOf reads a Cluster's nodeCustomisation variable.
 func NodeCustomisationOf(c *clusterv1.Cluster) (NodeCustomisation, bool, error) {
 	return optionalVariable[NodeCustomisation](c, NodeCustomisationVariable)
 }
 
-// ReferenceRoles are the roles whose nodes read a Secret or a ConfigMap of the customisation.
 func (n *NodeCustomisation) ReferenceRoles() []string {
 	sources := n.sources("")
 	var out []string
@@ -128,7 +111,6 @@ type nodeSource struct {
 	read  func(context.Context, client.Reader) ([]byte, error)
 }
 
-// checkFileNotEmpty refuses what is plainly wrong for every file. The rest of a file is the user's.
 func checkFileNotEmpty(data []byte) error {
 	if len(data) == 0 {
 		return errors.New("is empty")
@@ -136,7 +118,6 @@ func checkFileNotEmpty(data []byte) error {
 	return nil
 }
 
-// checkAuditWebhookKubeconfig refuses a kubeconfig the API server could not start with.
 func checkAuditWebhookKubeconfig(data []byte) error {
 	cfg, err := clientcmd.Load(data)
 	if err != nil {
@@ -168,10 +149,8 @@ func secretSource(namespace, name, key, label string, roles []string, check func
 	}}
 }
 
-// roleDigests maps a role to the digest of each source it reads, by label.
 type roleDigests map[string]map[string]string
 
-// nodeDigests reads every source. A source that cannot be read is a problem, and has no digest.
 func nodeDigests(ctx context.Context, r client.Reader, sources []nodeSource) (roleDigests, []string) {
 	digests := roleDigests{}
 	var problems []string
@@ -192,7 +171,6 @@ func nodeDigests(ctx context.Context, r client.Reader, sources []nodeSource) (ro
 	return digests, problems
 }
 
-// revisionsOf is one digest of the sources' digests for each role that reads any.
 func revisionsOf(digests roleDigests) map[string]string {
 	out := map[string]string{}
 	for role, labels := range digests {
@@ -209,11 +187,6 @@ func revisionsOf(digests roleDigests) map[string]string {
 	return out
 }
 
-// ensureNodeCustomisation keeps what nodeCustomisation names in step with the nodes. It mirrors a
-// ConfigMap policy into the Secret the bootstrap reads, marks the Cluster while a reference is
-// missing, and writes the digest of the referenced content into nodeCustomisationRevision, which
-// replaces the nodes that read it when it changes: a rotated token or an edited audit policy
-// reaches them.
 func (r *Reconciler) ensureNodeCustomisation(ctx context.Context, cluster *clusterv1.Cluster) error {
 	if distributionOf(cluster) == templates.Talos {
 		return nil
@@ -247,8 +220,6 @@ func (r *Reconciler) ensureNodeCustomisation(ctx context.Context, cluster *clust
 	return r.writeRevision(ctx, key, digests)
 }
 
-// writeRevision sets the revision variable and the record of its sources on the Cluster, or takes
-// both away once nothing is referenced, and says in an event which source changed for which role.
 func (r *Reconciler) writeRevision(ctx context.Context, key client.ObjectKey, digests roleDigests) error {
 	var changed map[string][]string
 	err := retry.RetryOnConflict(retry.DefaultRetry, func() error {
@@ -280,8 +251,6 @@ func (r *Reconciler) writeRevision(ctx context.Context, key client.ObjectKey, di
 	return nil
 }
 
-// setRevision puts the revision and the record of its sources on the Cluster, or takes both away
-// once nothing is referenced. It returns the sources that changed and whether the Cluster differs.
 func setRevision(live *clusterv1.Cluster, digests roleDigests) (map[string][]string, bool, error) {
 	want := revisionsOf(digests)
 	had, _, _ := optionalVariable[map[string]string](live, NodeCustomisationRevisionVariable)
@@ -313,8 +282,6 @@ func setRevision(live *clusterv1.Cluster, digests roleDigests) (map[string][]str
 	return changedSources(before, digests), true, nil
 }
 
-// changedSources are, per role, the sources whose content differs from the record, by label.
-// Nothing is named the first time, when there is no record to differ from.
 func changedSources(before, now roleDigests) map[string][]string {
 	if len(before) == 0 {
 		return nil

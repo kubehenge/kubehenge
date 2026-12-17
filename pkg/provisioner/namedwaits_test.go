@@ -19,7 +19,6 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 )
 
-// drained is the events recorded so far.
 func drained(recorder *events.FakeRecorder) []string {
 	var got []string
 	for {
@@ -32,7 +31,6 @@ func drained(recorder *events.FakeRecorder) []string {
 	}
 }
 
-// Every add-on whose chart waits says what for, in a line of its own.
 func TestEveryChartWaitSaysWhatFor(t *testing.T) {
 	t.Parallel()
 	c := storageCluster()
@@ -40,7 +38,6 @@ func TestEveryChartWaitSaysWhatFor(t *testing.T) {
 	kubeadm := storageCluster()
 	kubeadm.Spec.Topology.ClassRef.Name = ClassPrefix + "kubeadm"
 	r, kube := newReconciler(t, &fakeCloud{}, c, readyCertManager(c))
-	// The cluster has no kubeconfig yet.
 	r.Remotes = &Remotes{Reader: kube}
 	bare := storageCluster()
 	for _, tc := range []struct {
@@ -66,7 +63,6 @@ func TestEveryChartWaitSaysWhatFor(t *testing.T) {
 	}
 }
 
-// proxyNamed is a bare HelmChartProxy of the cluster.
 func proxyNamed(c *clusterv1.Cluster, name string) *unstructured.Unstructured {
 	p := &unstructured.Unstructured{}
 	p.SetGroupVersionKind(helmChartProxyGVK)
@@ -75,7 +71,6 @@ func proxyNamed(c *clusterv1.Cluster, name string) *unstructured.Unstructured {
 	return p
 }
 
-// A missing log output credential is a waiting line, and Alloy is applied all the same.
 func TestLogOutputCredentialIsAWaitingLine(t *testing.T) {
 	t.Parallel()
 	c := storageCluster()
@@ -92,8 +87,6 @@ func TestLogOutputCredentialIsAWaitingLine(t *testing.T) {
 	}
 }
 
-// The waiting lines go into AddonsWaiting with one Warning event when they change, none while they
-// hold, and the condition goes once nothing waits. A fine cluster carries neither.
 func TestAddonsWaitingSaysEveryLineAndWarnsOnChange(t *testing.T) {
 	t.Parallel()
 	c := storageCluster()
@@ -155,7 +148,6 @@ func TestAddonsWaitingSaysEveryLineAndWarnsOnChange(t *testing.T) {
 	}
 }
 
-// cert-manager's own wait for the Gateway API is said once, in its users' line.
 func TestCertManagersOwnWaitIsSaidOnce(t *testing.T) {
 	t.Parallel()
 	c := withAddons(storageCluster(), map[string]string{"monitoring": formMonitoring})
@@ -170,8 +162,6 @@ func TestCertManagersOwnWaitIsSaidOnce(t *testing.T) {
 	}
 }
 
-// Without the DNS provider's credential the DNS-01 issuer is not applied, and the waiting line names
-// the Secret to store.
 func TestDNS01IssuerWaitsForItsCredential(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -192,7 +182,6 @@ func TestDNS01IssuerWaitsForItsCredential(t *testing.T) {
 	if err != nil || len(waits) != 1 || waits[0].line != want || waits[0].reason != AddonsWaitingCredentialMissing {
 		t.Errorf("waits %+v, %v", waits, err)
 	}
-	// A reconcile puts the line into AddonsWaiting.
 	r, kube := newReconciler(t, &fakeCloud{}, c)
 	if err := reconcile(t, r, c); err != nil {
 		t.Fatal(err)
@@ -202,7 +191,6 @@ func TestDNS01IssuerWaitsForItsCredential(t *testing.T) {
 	}
 }
 
-// The Gateway API reconciler says what it waits for on the cluster, and the release once recorded.
 func TestGatewayAPIReadySaysWhatItWaitsFor(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -239,8 +227,6 @@ func TestGatewayAPIReadySaysWhatItWaitsFor(t *testing.T) {
 	}
 }
 
-// A cluster that registers with Rancher says what registration waits for, and that it is
-// registered once Rancher has it ready.
 func TestRancherRegisteredSaysWhatRegistrationWaitsFor(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -266,7 +252,6 @@ func TestRancherRegisteredSaysWhatRegistrationWaitsFor(t *testing.T) {
 	}
 }
 
-// A serving certificate request left pending for an address that is not its node's is said once.
 func TestPendingServingCertificateIsWarnedOnce(t *testing.T) {
 	t.Parallel()
 	c := cluster()
@@ -289,7 +274,6 @@ func TestPendingServingCertificateIsWarnedOnce(t *testing.T) {
 	}
 }
 
-// A reconcile of the approver warns of a request it leaves pending.
 func TestServingCertApproverWarnsOfAPendingRequest(t *testing.T) {
 	t.Parallel()
 	c := cluster()
@@ -320,8 +304,6 @@ func TestServingCertApproverWarnsOfAPendingRequest(t *testing.T) {
 	}
 }
 
-// BeforeClusterCreate says what the controller last said of the cluster, and the fixed text only
-// where nothing else says why.
 func TestBeforeClusterCreateSaysWhyItHolds(t *testing.T) {
 	t.Parallel()
 	c := cluster()
