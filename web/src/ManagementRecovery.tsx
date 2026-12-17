@@ -154,8 +154,8 @@ export function ExportBox({
       {b.specKeyPending === true && <p className="warning">Re-seal unfinished. Replace the key again.</p>}
       {skipped > 0 && (
         <p className="warning">
-          {skipped} stored {skipped === 1 ? "spec" : "specs"} cannot be opened, so{" "}
-          {skipped === 1 ? "it was" : "they were"} not re-sealed.
+          Did not re-seal {skipped} stored {skipped === 1 ? "spec" : "specs"}.{" "}
+          {skipped === 1 ? "It cannot" : "They cannot"} be opened.
         </p>
       )}
       <ErrorBox message={error} />
@@ -534,7 +534,7 @@ function TakeOverDialog({
       </p>
       {(stale.localRelease ?? "") !== "" && (stale.clusterRelease ?? "") !== "" && (
         <p>
-          This appliance runs Kubehenge {stale.localRelease}, the cluster was last applied by {stale.clusterRelease}.
+          This appliance runs Kubehenge {stale.localRelease}. The cluster was last applied by {stale.clusterRelease}.
         </p>
       )}
       {ask && (

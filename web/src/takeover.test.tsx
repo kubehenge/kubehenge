@@ -38,7 +38,7 @@ describe("taking the management cluster over", () => {
     );
     await user.click(screen.getByRole("button", { name: "Take over…" }));
     expect(screen.getByRole("dialog")).toHaveTextContent(
-      "This appliance runs Kubehenge 0.2.0, the cluster was last applied by 0.1.0.",
+      "This appliance runs Kubehenge 0.2.0. The cluster was last applied by 0.1.0.",
     );
   });
 

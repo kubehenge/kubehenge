@@ -129,8 +129,8 @@ describe("management cluster backups", () => {
     const dialog = screen.getByRole("dialog");
     expect(within(dialog).queryByLabelText("Access key ID")).not.toBeInTheDocument();
     expect(within(dialog).getByRole("button", { name: "Replace" })).toBeInTheDocument();
-    await user.clear(within(dialog).getByLabelText("Keep, newest backups"));
-    await user.type(within(dialog).getByLabelText("Keep, newest backups"), "10");
+    await user.clear(within(dialog).getByLabelText("Backups to keep"));
+    await user.type(within(dialog).getByLabelText("Backups to keep"), "10");
     await user.type(within(dialog).getByLabelText("State passphrase"), `${passphrase}{Enter}`);
     await waitFor(() => expect(calls.map((c) => c.key)).toContain("PUT /api/appliance/etcd-backups"));
     expect(calls.find((c) => c.key === "PUT /api/appliance/etcd-backups")?.body).toMatchObject({
@@ -191,7 +191,7 @@ describe("management cluster backups", () => {
 
   it("says how many specs a key replacement could not re-seal", async () => {
     await replaceKey(["a", "b"]);
-    expect(screen.getByText("2 stored specs cannot be opened, so they were not re-sealed.")).toBeInTheDocument();
+    expect(screen.getByText("Did not re-seal 2 stored specs. They cannot be opened.")).toBeInTheDocument();
   });
 
   it("warns for an install with only the backup volume, and offers its export", async () => {
