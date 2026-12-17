@@ -9,9 +9,8 @@ import (
 )
 
 const (
-	ntpNetwork = `{"controlPlaneEndpoint": "192.0.2.10", "cni": "flannel", "network": {"bridge": "vmbr0", "ntp": ["ntp1.example.org", "192.0.2.5"]}}`
-	bareNet    = `{"controlPlaneEndpoint": "192.0.2.10", "cni": "flannel", "network": {"bridge": "vmbr0"}}`
-	// waitClockCommand is the first bootstrap command of every node but Talos's.
+	ntpNetwork       = `{"controlPlaneEndpoint": "192.0.2.10", "cni": "flannel", "network": {"bridge": "vmbr0", "ntp": ["ntp1.example.org", "192.0.2.5"]}}`
+	bareNet          = `{"controlPlaneEndpoint": "192.0.2.10", "cni": "flannel", "network": {"bridge": "vmbr0"}}`
 	waitClockCommand = "/etc/kubehenge/wait-clock.sh || exit 1"
 )
 
@@ -30,7 +29,6 @@ func TestTalosNodesGetTimeSyncWithTheClusterServersAndABoundedWait(t *testing.T)
 	}
 }
 
-// clockCase is where a distribution's templates keep the files and the first commands of a node.
 type clockCase struct {
 	file, kind, commands string
 	files                []string
@@ -81,7 +79,6 @@ func TestAgentAndKubeadmNodesWaitForTheClockAndTakeTheClusterServers(t *testing.
 			if !strings.Contains(script, "chronyc waitsync 18") || !strings.Contains(script, "clock not synced") {
 				t.Errorf("%s: wait-clock.sh is %q", name, script)
 			}
-			// Stratum 5 keeps the host clock behind any time server that answers.
 			if want := "makestep 1.0 3\n" + servers + "refclock PHC /dev/ptp0 poll 2 stratum 5 refid KVM\n"; dropin != want {
 				t.Errorf("%s: chrony drop-in %q, want %q", name, dropin, want)
 			}

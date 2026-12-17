@@ -1,9 +1,6 @@
 ---
 name: scorecard
 
-# OpenSSF Scorecard: branch protection, pinned dependencies, token permissions and the rest,
-# checked from outside and published, so the result is the same answer anyone can fetch. A change
-# to a ruleset changes the score, so it runs then too.
 on:
   branch_protection_rule:
   push:
@@ -24,10 +21,10 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 20
     permissions:
-      security-events: write # Uploads the result to code scanning.
-      actions: read # Scorecard scores the CI checks from the workflow run history.
-      contents: read # Reads the repository it is scoring.
-      id-token: write # Signs the published result, so nothing but this workflow can forge it.
+      security-events: write
+      actions: read
+      contents: read
+      id-token: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

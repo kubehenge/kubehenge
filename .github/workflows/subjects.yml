@@ -1,7 +1,6 @@
 ---
 name: subjects
 
-# A workflow of its own, so editing a pull request's title re-runs this check and nothing else.
 on:
   pull_request:
     types: [opened, edited, synchronize, reopened, ready_for_review]
@@ -17,15 +16,13 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # The title stays within 64 characters, so the squash commit with " (#N)" fits 72 on main. Every
-  # commit subject stays within 72, so each reads whole in git's one-line log and GitHub's lists.
   subjects:
     name: Subjects
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     permissions:
-      contents: read # to read the commits
-      pull-requests: read # to read the title of a dispatched run's pull request
+      contents: read
+      pull-requests: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

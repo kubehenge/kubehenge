@@ -1,11 +1,5 @@
-// Adds a Kubernetes entry to Proxmox VE's interface that leads to Kubehenge's appliance: a button
-// beside Create VM and Create CT, and an item under Datacenter. Loaded right after
-// pvemanagerlib.js, so these overrides are in place before the workspace is built. The appliance
-// opens in a tab of its own: it refuses to be framed, and stays a separate origin from Proxmox VE.
-// Not strict mode: ExtJS's callParent finds the overridden method through the caller chain, which
-// strict functions do not expose, and the workspace would fail to render.
+// Not strict mode: ExtJS's callParent needs the caller chain, which strict functions hide.
 (function kubehengeEntry() {
-  // Set by the installer.
   const applianceURL = "@APPLIANCE_URL@";
 
   function open() {

@@ -27,8 +27,6 @@ type policyRole struct {
 	Meta  policyMeta   `json:"metadata"`
 }
 
-// The controller's cache lists and watches the admission policy's ConfigMap in the autoscaler
-// namespace, and a cache that is forbidden to never syncs, which has the controller exit.
 func TestControllerMayWatchTheAutoscalerPolicy(t *testing.T) {
 	t.Parallel()
 	for doc := range strings.SplitSeq(helmTemplate(t, "templates/autoscaler.yaml"), "\n---") {

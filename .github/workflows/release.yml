@@ -1,17 +1,12 @@
 ---
 name: release
 
-# A version tag builds, signs and publishes a release (docs/releasing.md). Building, testing, the
-# SBOMs and the signing all happen in release-build.yml, so that the identity Sigstore certifies is
-# those build steps rather than this file's.
 on:
   push:
     tags: ['v[0-9]+.[0-9]+.[0-9]+']
 
 permissions: {}
 
-# Two tags pushed together release one after the other, never at once: each index is made from the
-# one before it.
 concurrency:
   group: release
   cancel-in-progress: false
@@ -23,35 +18,31 @@ jobs:
     # A called workflow gets no more than its caller is given, and a job inside it that asks for
     # more stops the whole run before a single step.
     permissions:
-      contents: read # The build reads the tagged source.
-      checks: read # Only the gate job uses it, to read the checks the release commit passed.
-      pull-requests: read # Only the gate job uses it, to find the commit's pull request.
-      packages: write # Only the build and attest jobs use it, to push the images and signatures.
-      id-token: write # Only the attest job uses it, to sign.
-      attestations: write # Only the attest job uses it, to store the attestations.
+      contents: read
+      checks: read
+      pull-requests: read
+      packages: write
+      id-token: write
+      attestations: write
     uses: ./.github/workflows/release-build.yml # zizmor: ignore[self-repository]
     secrets:
       RELEASE_KEY: ${{ secrets.RELEASE_KEY }}
       RELEASE_KEY_NEXT: ${{ secrets.RELEASE_KEY_NEXT }}
 
-  # What will ship has to verify the way a user verifies it, from the files alone, naming
-  # release-build.yml at this tag as the builder; otherwise it only looks like proof. A job of its
-  # own, holding nothing that can write.
   verify:
     name: verify
     needs: build
     runs-on: ubuntu-26.04
     timeout-minutes: 15
     permissions:
-      contents: read # Fetches scripts/tools.sh, to install cosign by its checksum.
-      packages: read # Reads the images and their signatures, private on ghcr.io until made public.
+      contents: read
+      packages: read
     env:
       VERSION: ${{ needs.build.outputs.version }}
       CONTROLLER: ${{ needs.build.outputs.controller }}
       CAPMOX: ${{ needs.build.outputs.capmox }}
       HELM_ADDON: ${{ needs.build.outputs.helm-addon }}
       PROXMOX_CSI: ${{ needs.build.outputs.proxmox-csi }}
-      # The workflow that signed everything, as the certificates name it.
       SIGNER: ${{ github.repository }}/.github/workflows/release-build.yml
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -68,7 +59,6 @@ jobs:
         run: |
           scripts/tools.sh "$RUNNER_TEMP/bin" cosign
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
-      # One trusted root for every gh and cosign verify below, so none dials Sigstore's TUF server.
       - name: Sigstore's trusted root
         run: pkg/templates/node/sigstore-root.sh "$RUNNER_TEMP/trusted_root.json"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -136,8 +126,8 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 15
     permissions:
-      contents: write # Creates the release, uploads its files and publishes it.
-      actions: write # Starts the website's workflow, which publishes the index appliances read.
+      contents: write
+      actions: write
     env:
       VERSION: ${{ needs.build.outputs.version }}
       GH_TOKEN: ${{ github.token }}
@@ -188,7 +178,5 @@ jobs:
             "sbom/kubehenge_${VERSION}_linux_amd64.spdx.json" \
             "dist/kubehenge_${VERSION}.intoto.jsonl"
 
-      # Appliances read the index from kubehenge.dev, which the website's workflow signs again from
-      # the latest release; it runs now so that they see this release at once.
       - name: Index
         run: gh workflow run website.yml --ref main

@@ -1,10 +1,6 @@
 ---
 name: renovate
 
-# On Renovate's branches: the pins and test fixtures an update leaves stale, refreshed and
-# committed, then the required checks started again, since a push with GITHUB_TOKEN starts no
-# workflow. The refresh runs the code the update brings in, so it holds a read-only token and hands
-# its result as a patch to a job that runs nothing from the branch.
 on:
   push:
     branches: ['renovate/**']
@@ -21,8 +17,8 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 30
     permissions:
-      contents: read # to check out the branch and main, which the e2e scope compares against
-      pull-requests: read # to find whether the branch's pull request is a draft
+      contents: read
+      pull-requests: read
     env:
       GOTOOLCHAIN: local
       GOPROXY: https://proxy.golang.org|direct
@@ -53,8 +49,6 @@ jobs:
       - run: scripts/renovate-refresh.sh
         env:
           GITHUB_TOKEN: ${{ github.token }}
-      # The e2e tests are those a ready pull request's run would pick for the refreshed tree
-      # (test/e2e/ci/scope.sh), "none" when it needs none, and nothing for a draft, which runs none.
       - id: diff
         env:
           GH_TOKEN: ${{ github.token }}
@@ -86,9 +80,6 @@ jobs:
           path: ${{ runner.temp }}/refresh.patch
           retention-days: 1
 
-  # Runs nothing from the branch: it applies the patch to the same commit and refuses one that
-  # touches anything but the refreshed files. GitHub's API makes the commit, which the ruleset's
-  # signature rule needs, and refuses it once the branch has moved on from the refreshed commit.
   commit:
     name: Commit
     needs: refresh
@@ -96,8 +87,8 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     permissions:
-      contents: write # to commit the refreshed files to the branch
-      actions: write # to start the workflows of the required checks on the branch
+      contents: write
+      actions: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

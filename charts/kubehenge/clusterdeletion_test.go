@@ -40,7 +40,6 @@ type admissionPolicy struct {
 	Spec policySpec `json:"spec"`
 }
 
-// controllerDocuments renders the chart's controller.yaml into its YAML documents.
 func controllerDocuments(t *testing.T) []string {
 	t.Helper()
 	cmd := exec.CommandContext(t.Context(), "helm", "template", "kubehenge", ".", "--namespace", "kubehenge-system",
@@ -54,7 +53,6 @@ func controllerDocuments(t *testing.T) []string {
 	return strings.Split(string(out), "\n---")
 }
 
-// deletionPolicy renders the chart and finds its policy on deleting clusters.
 func deletionPolicy(t *testing.T) admissionPolicy {
 	t.Helper()
 	for _, doc := range controllerDocuments(t) {
@@ -75,14 +73,11 @@ func deletionPolicy(t *testing.T) admissionPolicy {
 	return admissionPolicy{}
 }
 
-// deletedCluster is the cluster a delete request is for. Unset, it is in the clusters namespace and
-// its class in kubehenge-system.
 type deletedCluster struct {
 	namespace, class, classNamespace string
-	// noClassNamespace leaves classRef without a namespace, and noTopology the spec without topology.
-	noClassNamespace, noTopology bool
-	annotations                  map[string]any
-	deleting                     bool
+	noClassNamespace, noTopology     bool
+	annotations                      map[string]any
+	deleting                         bool
 }
 
 func (d *deletedCluster) ns() string {
@@ -92,7 +87,6 @@ func (d *deletedCluster) ns() string {
 	return d.namespace
 }
 
-// object is the cluster as the policy reads it in oldObject.
 func (d *deletedCluster) object() map[string]any {
 	meta := map[string]any{"name": "web", "namespace": d.ns()}
 	if d.annotations != nil {
@@ -115,7 +109,6 @@ func (d *deletedCluster) object() map[string]any {
 	return map[string]any{"metadata": meta, "spec": map[string]any{"topology": map[string]any{"classRef": ref}}}
 }
 
-// eval runs one of the policy's expressions against the cluster being deleted.
 func eval(t *testing.T, expression string, d *deletedCluster) any {
 	t.Helper()
 	env, err := cel.NewEnv(cel.Variable("oldObject", cel.DynType), cel.Variable("request", cel.DynType))
@@ -137,7 +130,6 @@ func eval(t *testing.T, expression string, d *deletedCluster) any {
 	return got.Value()
 }
 
-// holds tells whether every expression is true for the cluster.
 func holds(t *testing.T, expressions []policyExpression, d *deletedCluster) bool {
 	t.Helper()
 	for _, e := range expressions {
@@ -152,9 +144,6 @@ func holds(t *testing.T, expressions []policyExpression, d *deletedCluster) bool
 	return true
 }
 
-// A Kubehenge cluster is deleted only once it carries the annotation that lifts the guard, or while
-// its deletion already runs. Clusters of other classes, those of a class named like Kubehenge's in
-// another namespace included, are left alone.
 func TestDeletingAKubehengeClusterNeedsTheAnnotation(t *testing.T) {
 	t.Parallel()
 	p := deletionPolicy(t)
@@ -192,12 +181,8 @@ func TestDeletingAKubehengeClusterNeedsTheAnnotation(t *testing.T) {
 	}
 }
 
-// kubectlDelete is a kubectl command that deletes clusters, or a namespace that may hold them.
 var kubectlDelete = regexp.MustCompile(`kubectl\b.*\bdelete (namespace|cluster|clusters)\b`)
 
-// Every delete the e2e failure hints, the docs and the website print is one the guard lets through:
-// the annotate step comes first, on the line itself or the one before. A bare one is refused, or
-// leaves its namespace Terminating.
 func TestEveryPrintedClusterDeleteAnnotatesFirst(t *testing.T) {
 	t.Parallel()
 	repository := os.DirFS("../..")
@@ -218,9 +203,6 @@ func TestEveryPrintedClusterDeleteAnnotatesFirst(t *testing.T) {
 		previous, number := "", 0
 		for line := range strings.SplitSeq(string(text), "\n") {
 			number++
-			// A script's own deletes are checked by running it, so only what it prints is a hint. A
-			// doc's commands are its code blocks' lines. Its tables name add-on namespaces, which
-			// hold no clusters.
 			printed := strings.Contains(line, "printf ")
 			switch path.Ext(file) {
 			case ".md":

@@ -1,14 +1,6 @@
 ---
 name: e2e try
 
-# One try at an end-to-end test (e2e-lane.yml), on a runner of its own, or handed back for the next
-# try when the runner's KVM lacks pause-loop exiting. Without it a vCPU spinning on a lock whose
-# holder lost its CPU keeps spinning, so guests that outnumber the runner's CPUs starve each other,
-# whatever their sizes. A runner that loads Proxmox VE's image several times slower than the others
-# is handed back too: its guests run as slowly, past the tests' timeouts. A runner is assigned at
-# random, so the next try likely gets a sound one; the last try runs wherever it lands, with
-# restarts reported instead of failing. A test that a registry's or download host's outage ended is
-# handed back too.
 on:
   workflow_call:
     inputs:
@@ -41,29 +33,20 @@ on:
 permissions:
   contents: read
 
-# Go as scripts/tools.sh installs it, never a toolchain go.mod would have it download. Go does not
-# retry a module download the proxy breaks off, so it fetches from the source then; go.sum and the
-# checksum database still check every module.
+# Go comes from scripts/tools.sh, never a toolchain go.mod downloads. Go does not retry a module
+# download the proxy breaks off, so it then fetches from the source.
 env:
   GOTOOLCHAIN: local
   GOPROXY: https://proxy.golang.org|direct
-  # A log scan finding (test/e2e/log-scan.sh) that test/e2e/log-allow.txt does not name fails the
-  # lane. In a pull request it only goes to the log and the job summary, so a harmless new line
-  # costs no round.
   KUBEHENGE_E2E_LOG_SCAN: ${{ github.event_name == 'pull_request' && 'warn' || 'fail' }}
 
 jobs:
-  # Proxmox VE runs in a container on the runner (test/e2e/pve) and starts the clusters' VMs on the
-  # runner's KVM.
   test:
     name: ${{ inputs.test }}
     runs-on: ubuntu-26.04
     permissions:
       contents: read
-      checks: write # The runner's beacon (test/e2e/ci/beacon.sh) keeps its record in a check run.
-    # node-image-refresh, eight template builds from the families' mirrors, has taken from 63 to 112
-    # minutes when it passed. A build can wait another hour for a publisher's cache
-    # (signedPairBudget in pkg/templates/sources.go).
+      checks: write
     timeout-minutes: 220
     outputs:
       handed-back: >-
@@ -95,10 +78,6 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # The image of Proxmox VE as the nightly run or a change on main (e2e-image.yml) last built
-      # it. Its packages are a day old at most. The nightly run builds it afresh.
-      # It is named by its files' hash and the newest pve-manager version of the repository, so a
-      # release made since it was built finds no entry and builds it afresh.
       - id: pve
         if: env.E2E_RUN == 'true'
         env:
@@ -114,7 +93,6 @@ jobs:
           path: ${{ runner.temp }}/pve-image.tar.zst
           key: ${{ steps.pve.outputs.prefix }}${{ github.run_id }}
           restore-keys: ${{ steps.pve.outputs.prefix }}
-      # Sound runners load it in 10 to 20 seconds, whatever their CPU.
       - name: Load Proxmox VE's image
         id: load
         if: env.E2E_RUN == 'true' && steps.pve-cache.outputs.cache-matched-key != ''
@@ -133,10 +111,6 @@ jobs:
             echo E2E_RUN=false >> "$GITHUB_ENV"
             echo handed-back=true >> "$GITHUB_OUTPUT"
           fi
-      # Go's and npm's caches as the nightly build job saved them (e2e.yml), for the lanes that
-      # still run Go here: the appliance's releases, the management cluster's volumes test, the
-      # templates' test and the egress helpers. The others use the build job's binary. After the
-      # image, whose load time can hand the try back: this restore takes up to a minute.
       - id: go-cache
         if: >-
           env.E2E_RUN == 'true' && (contains(inputs.test, 'appliance')
@@ -173,8 +147,6 @@ jobs:
           key: ${{ steps.tools.outputs.cache-primary-key }}
       - if: env.E2E_RUN == 'true'
         run: echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
-      # The binary and images the run's build job made (test/e2e/ci/build.sh), which up.sh's
-      # registry serves and run.sh uses instead of building them.
       - if: env.E2E_RUN == 'true'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -188,14 +160,6 @@ jobs:
           zstd -dc "$RUNNER_TEMP/e2e-build/e2e-build.tar.zst" | tar -C "$build" -xf -
           rm -rf "$RUNNER_TEMP/e2e-build"
           echo "controller image $(cat "$build/controller-digest")"
-      # The templates of kubeadm, RKE2 and k3s the test bakes, each kept in the cache under a hash
-      # of its bake's inputs (test/e2e/ci/templates.sh). Kept from a nightly run, on main, every
-      # branch and pull request reads them. The nightly run, and a dispatch asked to,
-      # bakes every template afresh from the mirrors and only looks the keys up, keeping a template
-      # whose key the cache lacks.
-      # Every template is kept under the one path vz/template-1, whatever its slot, as e2e-image.yml
-      # bakes it: an entry's version covers its path, and one saved under another path is never
-      # found. The second slot's is restored first and moved to vz/template-2.
       - name: Template keys
         id: templates
         if: env.E2E_RUN == 'true'
@@ -209,7 +173,6 @@ jobs:
           path: ${{ runner.temp }}/e2e/vz/template-1
           key: ${{ steps.templates.outputs.key2 }}
           lookup-only: ${{ inputs.fresh }}
-      # A lookup alone restores nothing to move.
       - name: The second template's slot
         if: steps.template-2.outputs.cache-hit == 'true'
         run: |
@@ -222,8 +185,6 @@ jobs:
           path: ${{ runner.temp }}/e2e/vz/template-1
           key: ${{ steps.templates.outputs.key1 }}
           lookup-only: ${{ inputs.fresh }}
-      # Only the nightly run and a dispatch keep templates: a pull request's cache would
-      # serve no other run.
       - name: Templates to keep
         if: >-
           env.E2E_RUN == 'true'
@@ -240,9 +201,6 @@ jobs:
           [ -z "$KEY2" ] || [ "$HIT2" = true ] || keep="$keep 2"
           echo "templates to keep: ${keep:- none}"
           echo "KUBEHENGE_E2E_KEEP_TEMPLATES=${keep# }" >> "$GITHUB_ENV"
-      # The RKE2 and k3s releases the lane's guests install, which run.sh serves them as their
-      # release mirror, kept under a key of their pins (test/e2e/ci/releases.sh). run.sh downloads
-      # what the cache lacks, and the nightly run and a dispatch keep it.
       - name: Release key
         id: releases
         if: env.E2E_RUN == 'true'
@@ -279,14 +237,6 @@ jobs:
           echo 1 | sudo tee /sys/module/zswap/parameters/enabled >/dev/null
           grep -H . /sys/module/zswap/parameters/*
           nproc && grep -m1 'model name' /proc/cpuinfo && free -m && df -h / /mnt
-      # The guests' vCPUs outnumber the runner's, so a failure may come from the runner itself: its
-      # load, each VM's share of its CPUs and memory, and how often and why the guests leave for its
-      # KVM, which costs more on some CPUs. The guests' memory outgrows the runner's at the workload
-      # tests' peaks, so the runner's agent is first kept out of the OOM killer's choice and out of
-      # reclaim, which the recorders inherit, and a guard ends the test once the runner nears the
-      # end of its memory, swap or disk, while it can still report: a runner starved or killed
-      # instead keeps neither log nor artifacts. The guard's samples also hold the management node's
-      # own memory once run.sh has left its talosconfig there.
       - name: Record the runner's load
         if: env.E2E_RUN == 'true'
         run: |
@@ -320,7 +270,6 @@ jobs:
           KUBEHENGE_E2E_IPV6: ${{ contains(inputs.test, '+ipv6-first') && '1' || '' }}
           KUBEHENGE_E2E_PVE_VERSION: ${{ steps.pve.outputs.version }}
         run: test/e2e/ci/up.sh "$RUNNER_TEMP/e2e"
-      # One nightly job keeps what the others read: the lane of the management cluster's test.
       - name: Keep Proxmox VE's image
         if: >-
           env.E2E_RUN == 'true' && github.event_name == 'schedule'
@@ -333,9 +282,6 @@ jobs:
         with:
           path: ${{ runner.temp }}/pve-image.tar.zst
           key: ${{ steps.pve.outputs.prefix }}${{ github.run_id }}
-      # Under the job's limit, so that a test past it fails and Collect still runs; a job stopped at
-      # its own limit keeps neither its log nor its artifacts. In a session of its own, which the
-      # guard ends.
       - name: ${{ inputs.test }}
         id: test
         if: env.E2E_RUN == 'true'
@@ -349,9 +295,6 @@ jobs:
         run: >-
           test/e2e/ci/guard.sh run "$RUNNER_TEMP/test.pid" "$RUNNER_TEMP/guard.txt"
           test/e2e/ci/run.sh "$RUNNER_TEMP/e2e" "$TEST" 2>&1 | tee "$RUNNER_TEMP/test.log"
-      # What the run's logs and events hold that a healthy run does not (test/e2e/log-scan.sh). It
-      # does for what a lane leaves, the journals above all. The lanes scan their clusters
-      # themselves before their teardown. KUBEHENGE_E2E_LOG_SCAN (the workflow's env) is the switch.
       - name: The log scan
         if: ${{ !cancelled() && env.E2E_RUN == 'true' }}
         env:
@@ -373,9 +316,6 @@ jobs:
           # Its last report and the check run's end take a few seconds.
           timeout 60 tail --pid="$pid" -f /dev/null || true
           cat "$RUNNER_TEMP/beacon.log"
-      # A registry or download host that answered 5xx ended the test, which says nothing of the
-      # code (test/e2e/ci/outage.sh): the next try runs it again. The last try reports the failure
-      # as it is, and says so.
       - name: An outside outage
         id: outage
         if: failure() && steps.test.outcome == 'failure'
@@ -390,7 +330,6 @@ jobs:
             echo "handed back for the next try: an outside outage: $reason"
             echo handed-back=true >> "$GITHUB_OUTPUT"
           fi
-      # The test that failed, which in a lane of two (test/e2e/ci/scope.sh) run.sh names.
       - name: The failed test
         id: failed
         if: failure() && env.E2E_RUN == 'true' && steps.outage.outputs.handed-back != 'true'
@@ -402,8 +341,6 @@ jobs:
           echo "::error title=${failed} failed::${failed} failed, in the lane ${TEST}"
           echo "${failed} failed, in the lane ${TEST}." >> "$GITHUB_STEP_SUMMARY"
           echo "test=${failed}" >> "$GITHUB_OUTPUT"
-      # Each KVM counter's average per second over the job, to set one runner's CPU against
-      # another's.
       - name: The guests' exits
         if: ${{ !cancelled() && env.E2E_RUN == 'true' }}
         run: |
@@ -423,14 +360,9 @@ jobs:
           else
             head -60 "$kvm"
           fi
-      # What each step of the test asked of the runner, VM by VM, from the start of Proxmox VE on;
-      # the test's own steps say when each began.
       - name: The guests' load
         if: ${{ !cancelled() && env.E2E_RUN == 'true' }}
         run: test/e2e/ci/guests.sh summary "$RUNNER_TEMP/guests.txt"
-      # The management cluster's etcd on this runner's disk, pass or fail: its slow syncs and slow
-      # requests, to judge its timing against the disk's load. A lane that removed the cluster has
-      # nothing to read.
       - name: The management cluster's etcd
         if: ${{ !cancelled() && env.E2E_RUN == 'true' }}
         run: |
@@ -449,7 +381,6 @@ jobs:
           path: ${{ runner.temp }}/etcd.txt
           if-no-files-found: ignore
           retention-days: 7
-      # How near the guard's floors the test came, which is where to look before they are moved.
       - name: The runner's room
         if: ${{ !cancelled() && env.E2E_RUN == 'true' }}
         run: test/e2e/ci/guard.sh peaks "$RUNNER_TEMP/guard.txt"
@@ -468,16 +399,12 @@ jobs:
         with:
           path: ${{ runner.temp }}/e2e/releases
           key: ${{ steps.releases.outputs.key }}
-      # run.sh backs up only a template that passed its bake's checks.
       - if: >-
           !cancelled() && contains(format(' {0} ', env.KUBEHENGE_E2E_KEEP_TEMPLATES), ' 1 ')
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/e2e/vz/template-1
           key: ${{ steps.templates.outputs.key1 }}
-      # The second slot's goes under the first's path too, which the first's entry no longer needs.
-      # Proxmox VE wrote both as root. A test that failed before backing the second up leaves the
-      # path empty, and the save below then keeps nothing.
       - name: The second template for the cache
         if: >-
           !cancelled() && contains(format(' {0} ', env.KUBEHENGE_E2E_KEEP_TEMPLATES), ' 2 ')
@@ -761,17 +688,12 @@ jobs:
           name: e2e-${{ inputs.test }}
           path: ${{ runner.temp }}/artifacts
           retention-days: 7
-      # A runner that GitHub stops or loses runs no further step, not even one that always runs, so
-      # this output tells a lost runner from a test that failed (e2e-lane.yml).
       - name: The try's end
         id: ended
         if: always()
         env:
           LAST: ${{ inputs.last }}
           FAILED: ${{ steps.failed.outputs.test }}
-        # A test that failed on a runner the guard saw starved of memory says nothing of the
-        # product, so the next try runs it again, as after a lost runner. The failed try stays a
-        # failed job with its own log, so every failure can still be root-caused.
         run: |
           if [ "$LAST" != true ] && [ -n "$FAILED" ] &&
             why=$(test/e2e/ci/guard.sh starved "$RUNNER_TEMP/guard.txt"); then

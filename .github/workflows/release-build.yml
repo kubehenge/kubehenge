@@ -1,19 +1,6 @@
 ---
 name: release build
 
-# Everything that makes a release's files and images, and the signatures over them, in one reusable
-# workflow. That is what SLSA Build Level 3 asks of GitHub Actions: the certificate Sigstore issues
-# names this file as the builder, so a verifier that insists on it (`gh attestation verify
-# --signer-workflow`, `cosign verify --certificate-identity`) insists on these steps, which no
-# caller can change. release.yml decides when a release happens and publishes what comes out.
-#
-# Building and signing are separate jobs. A job granted `id-token: write` exposes the token to every
-# step it runs, and building runs npm's packages and every Go module's code; only the attest job,
-# which runs cosign and the attest action over bytes it has checked, can mint one.
-#
-# No build caches: a cache written by another workflow's run could reach what is released. Each
-# artefact is overwritten when a job runs again, as re-running a failed job does, since a name is
-# taken for the whole run.
 on:
   workflow_call:
     outputs:
@@ -44,33 +31,27 @@ on:
 
 permissions: {}
 
-# Go as scripts/tools.sh installs it, never a toolchain go.mod would have it download. Go does not
-# retry a module download the proxy breaks off, so it fetches from the source then; go.sum and the
-# checksum database still check every module.
+# Go comes from scripts/tools.sh, never a toolchain go.mod downloads. Go does not retry a module
+# download the proxy breaks off, so it then fetches from the source.
 env:
   GOTOOLCHAIN: local
   GOPROXY: https://proxy.golang.org|direct
-  # Where the images go; the Makefile's defaults name the same, and the providers' digests are
-  # checked against management-cluster/versions.tf.
   CONTROLLER_REPOSITORY: ghcr.io/kubehenge/kubehenge
   CAPMOX_REPOSITORY: ghcr.io/kubehenge/cluster-api-provider-proxmox
   HELM_ADDON_REPOSITORY: ghcr.io/kubehenge/cluster-api-addon-provider-helm
   PROXMOX_CSI_REPOSITORY: ghcr.io/kubehenge/proxmox-csi-controller
 
 jobs:
-  # Nothing is built until the commit has shown it is one to release: a signed tag on a signed
-  # commit of main that passed every check main requires, and whose tree the newest nightly run
-  # passed, end-to-end tests included, which nothing here runs again.
   gate:
     name: gate
     if: github.repository == 'kubehenge/kubehenge'
     runs-on: ubuntu-26.04
     timeout-minutes: 30
     permissions:
-      contents: read # Reads the tagged source, the tag, and the signatures GitHub verified.
-      checks: read # Reads the checks the release commit's pull request passed.
-      actions: read # Reads the nightly end-to-end run.
-      pull-requests: read # Finds the pull request that landed the release commit.
+      contents: read
+      checks: read
+      actions: read
+      pull-requests: read
     outputs:
       version: ${{ steps.version.outputs.version }}
     steps:
@@ -105,10 +86,6 @@ jobs:
           [ "$commit" = "${GITHUB_SHA}" ] ||
             fail "${GITHUB_REF_NAME} names $commit, not ${GITHUB_SHA}"
 
-      # Read from the pull request that landed the commit. The squash commit is new, so the checks
-      # sit on the pull request's head, and the ruleset's up-to-date rule makes the two trees equal:
-      # the same tree passed every check main requires. Only GitHub Actions' own check runs count:
-      # any app with access to checks could post one by the same name.
       - name: Checks the commit passed
         env:
           GH_TOKEN: ${{ github.token }}
@@ -160,12 +137,6 @@ jobs:
           done < "${RUNNER_TEMP}/required"
           [ "${missing}" = 0 ] || fail "${head} has not passed every check main requires"
 
-      # The release pull request runs no end-to-end lane. The newest finished run of e2e.yml on
-      # main that qualifies must have passed, on the tagged commit or on an earlier one that the
-      # release commit changes only by its version, changelog and fragments. A run the schedule
-      # started qualifies. A run dispatched by hand qualifies only if it ran the lanes of the newest
-      # scheduled run, so a late nightly cannot hold a release but a partial run cannot pass for
-      # one.
       - name: Nightly run
         env:
           GH_TOKEN: ${{ github.token }}
@@ -237,17 +208,13 @@ jobs:
           retention-days: 1
           overwrite: true
 
-  # Only what can change without a commit: a vulnerability published since the merge, in a Go
-  # module or an action, fails here before anything ships with it. The gate has shown that the pull
-  # request ran every lint, unit and integration test on this tree, with a warm build cache this
-  # job may not use.
   test:
     name: test
     needs: gate
     runs-on: ubuntu-26.04
     timeout-minutes: 20
     permissions:
-      contents: read # Reads the tagged source.
+      contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -264,16 +231,14 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GITHUB_TOKEN: ${{ github.token }}
 
-  # The images, pushed to ghcr.io, and the appliance archive, whose chart runs the controller image
-  # by digest, with install.sh and the index to sign.
   build:
     name: build
     needs: [gate, test]
     runs-on: ubuntu-26.04
     timeout-minutes: 45
     permissions:
-      contents: read # Reads the tagged source and the previous release's index.
-      packages: write # Pushes the controller's and the providers' images.
+      contents: read
+      packages: write
     outputs:
       controller: ${{ steps.images.outputs.controller }}
       capmox: ${{ steps.images.outputs.capmox }}
@@ -292,8 +257,6 @@ jobs:
           scripts/tools.sh "$RUNNER_TEMP/bin"
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
 
-      # Each is passed on by its digest alone: ko names what it pushed by tag and digest, and a tag
-      # can be moved.
       - name: Images
         id: images
         env:
@@ -349,10 +312,6 @@ jobs:
           retention-days: 1
           overwrite: true
 
-  # The only job of a release that holds the release key (the release environment's secret,
-  # deployable from version tags alone). It checks out nothing and runs no code but the kubehenge
-  # binary of the archive it has checked, which signs only with the release keys that binary trusts.
-  # While the key is rotated, the key replacing it signs a line of its own beside it.
   sign:
     name: sign
     needs: [gate, build]
@@ -393,15 +352,14 @@ jobs:
           retention-days: 1
           overwrite: true
 
-  # SPDX SBOMs of the archive and of each image, each checked to list what ships (scripts/sbom.sh).
   sbom:
     name: sbom
     needs: [gate, build]
     runs-on: ubuntu-26.04
     timeout-minutes: 20
     permissions:
-      contents: read # Reads the SBOM script, syft's settings and the lock files at the tag.
-      packages: read # Pulls the images, which ghcr.io keeps private until they are made public.
+      contents: read
+      packages: read
     env:
       VERSION: ${{ needs.gate.outputs.version }}
       CONTROLLER: ${{ needs.build.outputs.controller }}
@@ -457,10 +415,10 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 20
     permissions:
-      contents: read # Fetches scripts/tools.sh at the tag, to install cosign by its checksum.
-      packages: write # Pushes the images' signatures and attestations beside them.
-      id-token: write # Sigstore signs against this token.
-      attestations: write # Stores the attestations on the repository.
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
     env:
       VERSION: ${{ needs.gate.outputs.version }}
       CONTROLLER: ${{ needs.build.outputs.controller }}
@@ -468,8 +426,6 @@ jobs:
       HELM_ADDON: ${{ needs.build.outputs.helm-addon }}
       PROXMOX_CSI: ${{ needs.build.outputs.proxmox-csi }}
     steps:
-      # The files of the repository this job runs: they install cosign, check its digest and fetch
-      # Sigstore's trust material.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -497,7 +453,6 @@ jobs:
           name: release-signature
           path: dist
 
-      # Signed only if the bytes that arrived are those the checksums were written over.
       - name: Checksums
         run: (cd dist && sha256sum --check --strict "kubehenge_${VERSION}_SHA256SUMS")
 
@@ -586,10 +541,6 @@ jobs:
           sbom-path: sbom/proxmox-csi-controller.spdx.json
           push-to-registry: true
 
-      # The attestations are stored on the repository too, but only a verifier with GitHub's API
-      # reaches them there. A copy beside the archive verifies from the file alone
-      # (`gh attestation verify --bundle`), and it is the form OpenSSF Scorecard counts as a signed
-      # release. The images' attestations travel with them in the registry.
       - name: Gather the files' attestations
         env:
           PROVENANCE: ${{ steps.provenance.outputs.bundle-path }}
