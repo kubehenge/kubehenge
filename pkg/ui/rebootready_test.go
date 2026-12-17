@@ -18,7 +18,6 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/pve"
 )
 
-// controlPlaneNode is a management cluster node with its kube-apiserver pod, which is ready or not.
 func controlPlaneNode(name string, status corev1.ConditionStatus) []client.Object {
 	node := managementNodeObject(name, corev1.ConditionTrue, "")
 	node.Labels = map[string]string{"node-role.kubernetes.io/control-plane": ""}
@@ -29,7 +28,6 @@ func controlPlaneNode(name string, status corev1.ConditionStatus) []client.Objec
 	return []client.Object{node, pod}
 }
 
-// etcdRecord is the controller's record, taken at checked, with the clusters' members.
 func etcdRecord(t *testing.T, checked time.Time, clusters ...provisioner.EtcdSet) *corev1.ConfigMap {
 	t.Helper()
 	raw, err := json.Marshal(provisioner.EtcdHealth{Checked: checked, Nodes: []string{"pve1", "pve2", "pve3"}, Clusters: clusters})
@@ -39,14 +37,12 @@ func etcdRecord(t *testing.T, checked time.Time, clusters ...provisioner.EtcdSet
 	return &corev1.ConfigMap{Namespace: "kubehenge-system", Name: provisioner.EtcdHealthName, Data: map[string]string{provisioner.EtcdHealthKey: string(raw)}}
 }
 
-// placeManagement has Proxmox VE list the management VMs kubehenge-cp-0 and on, each on its node.
 func placeManagement(h *harness, nodes ...string) {
 	for i, node := range nodes {
 		h.accounts.members = append(h.accounts.members, pve.Member{VMID: 100 + i, Node: node, Type: "qemu", Name: "kubehenge-cp-" + strconv.Itoa(i), Status: "running"})
 	}
 }
 
-// webMembers is cluster web's members on pve1 to pve3, each healthy or not.
 func webMembers(healthy ...bool) provisioner.EtcdSet {
 	s := provisioner.EtcdSet{Cluster: "default/web"}
 	for i, ok := range healthy {
@@ -59,7 +55,6 @@ func webMembers(healthy ...bool) provisioner.EtcdSet {
 	return s
 }
 
-// managementNodes are the management cluster's control-plane nodes, whose kube-apiserver pods are ready or not.
 func managementNodes(apiserverReady ...bool) []client.Object {
 	out := make([]client.Object, 0, 2*len(apiserverReady))
 	for i, ok := range apiserverReady {
@@ -72,8 +67,6 @@ func managementNodes(apiserverReady ...bool) []client.Object {
 	return out
 }
 
-// watchEtcd has the reader see the record change when it was written, as a reader that has been up
-// since then would.
 func watchEtcd(t *testing.T, h *harness) {
 	t.Helper()
 	record, found, err := provisioner.ReadEtcdHealth(t.Context(), h.kube, h.server.ClassNamespace)
@@ -160,7 +153,6 @@ func TestRebootReady(t *testing.T) {
 	}
 }
 
-// Every node is answered for itself, and the whole answer is the all-healthy one.
 func TestRebootReadyAnswersEachNode(t *testing.T) {
 	t.Parallel()
 	solo := provisioner.EtcdSet{Cluster: "default/solo", Members: []provisioner.EtcdMemberHealth{{Machine: "solo-cp-0", Node: "pve3", Healthy: true}}}
@@ -182,8 +174,6 @@ func TestRebootReadyAnswersEachNode(t *testing.T) {
 	}
 }
 
-// A management VM that Proxmox VE moved is counted on the node it runs on now, not the one its name
-// suggests.
 func TestRebootReadyFollowsMovedManagementVMs(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, append(managementNodes(true, true, true), etcdRecord(t, time.Date(2026, 10, 13, 8, 59, 0, 0, time.UTC)))...)
@@ -197,7 +187,6 @@ func TestRebootReadyFollowsMovedManagementVMs(t *testing.T) {
 	}
 }
 
-// A user who cannot see the management VMs gets no answer, since no member can be placed.
 func TestRebootReadyRefusesWithoutManagementVMs(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, append(managementNodes(true, true, true), etcdRecord(t, time.Date(2026, 10, 13, 8, 59, 0, 0, time.UTC)))...)
@@ -225,8 +214,6 @@ func TestManagementHealthCountsEtcdMembers(t *testing.T) {
 	}
 }
 
-// loseQuorum marks cluster one as the controller does when its API is silent and a majority of its
-// control-plane machines do not run.
 func (h *etcdHarness) loseQuorum() {
 	h.t.Helper()
 	c := h.cluster()

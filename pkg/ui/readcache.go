@@ -8,14 +8,10 @@ import (
 )
 
 const (
-	// readCacheKeep is how long a read stays kept: longer than any caller takes one as fresh.
 	readCacheKeep = time.Minute
-	// clusterReads is how many clusters are read at once for a page about all of them.
-	clusterReads = 4
+	clusterReads  = 4
 )
 
-// readCache keeps each cluster's last read of one kind, and makes one read at a time per cluster
-// however many look, so ten viewers cost one round of reads.
 type readCache[T any] struct {
 	mu        sync.Mutex
 	byCluster map[string]*cachedRead[T]
@@ -28,8 +24,6 @@ type cachedRead[T any] struct {
 	at       time.Time
 }
 
-// get answers with a read younger than fresh. It waits for one in flight or starts one. The read
-// runs on past a viewer who leaves, for the others waiting on it.
 func (rc *readCache[T]) get(ctx context.Context, key string, fresh time.Duration, now func() time.Time, read func(context.Context) T) (T, error) {
 	rc.mu.Lock()
 	r, ok := rc.byCluster[key]
@@ -65,8 +59,6 @@ func (rc *readCache[T]) get(ctx context.Context, key string, fresh time.Duration
 	}
 }
 
-// forget drops the key's finished read when failed says it failed, so the next look reads again
-// rather than taking the failure as fresh.
 func (rc *readCache[T]) forget(key string, failed func(T) bool) {
 	rc.mu.Lock()
 	defer rc.mu.Unlock()

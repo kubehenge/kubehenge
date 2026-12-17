@@ -13,7 +13,6 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
 )
 
-// The remove dialog's choice reaches the controller as the annotation kubectl sets.
 func TestDeleteClusterWithItsSnapshots(t *testing.T) {
 	t.Parallel()
 	h, _ := onTheVolume(t)
@@ -30,8 +29,6 @@ func TestDeleteClusterWithItsSnapshots(t *testing.T) {
 	}
 }
 
-// A cluster removed with its snapshots kept shows in the Backups view, and they and its backup
-// keys are deleted there on the typed name.
 func TestRemovedClustersSnapshots(t *testing.T) {
 	t.Parallel()
 	h, vol := onTheVolume(t)
@@ -39,7 +36,6 @@ func TestRemovedClustersSnapshots(t *testing.T) {
 	b.signIn("dev@pve")
 	exists := b.do("DELETE", "/api/removed-etcd-snapshots/default/one", `{"confirm":"one"}`)
 	expect(t, exists, http.StatusConflict)
-	// The refusal names the cluster, the rule and the way to delete its snapshots.
 	if msg := exists.Body.String(); !strings.Contains(msg, "cluster one still exists. Delete it with its etcd snapshots instead") {
 		t.Errorf("refused with %s", msg)
 	}

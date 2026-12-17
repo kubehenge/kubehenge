@@ -10,8 +10,6 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/appliance"
 )
 
-// An administrator's save made from settings another has saved over since is refused. One made
-// without a stamp, as the CLI makes it, is checked against nothing.
 func TestSetupRefusesASaveMadeFromSettingsChangedMeanwhile(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
@@ -26,7 +24,6 @@ func TestSetupRefusesASaveMadeFromSettingsChangedMeanwhile(t *testing.T) {
 	if status.SettingsStamp == "" {
 		t.Fatal("the status carries no stamp of the saved settings")
 	}
-	// Documentation addresses, which no server answers, so the setup's DNS check only warns.
 	save := func(dns string) *httptest.ResponseRecorder {
 		s := status.Settings
 		s.DNSServers = []string{dns}

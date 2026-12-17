@@ -19,7 +19,6 @@ import (
 
 const pinnedK3s = "v1.99.9+k3s1"
 
-// releaseServer publishes the checksum file and install script of pinnedK3s.
 func releaseServer(t *testing.T) *httptest.Server {
 	t.Helper()
 	sum := strings.Repeat("c", 64)
@@ -65,7 +64,6 @@ func TestAdministratorPinsAReleaseAfterSeeingItsDigests(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &listed); err != nil || len(listed.Pins) != 1 || listed.Pins[0].By != "admin@pve" || listed.Pins[0].Version != pinnedK3s {
 		t.Fatalf("pins listed: %s", rec.Body)
 	}
-	// The change reaches the activity log through the user the line is logged with.
 	if out := logs.String(); !strings.Contains(out, "pinned a release") || !strings.Contains(out, "user=admin@pve") {
 		t.Errorf("log: %s", out)
 	}

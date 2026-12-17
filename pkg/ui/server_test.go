@@ -33,88 +33,55 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/templates"
 )
 
-// fakeAccounts is Proxmox VE with password users, TOTP for some, and privileges granted on paths
-// and inherited below them.
 type fakeAccounts struct {
-	mu        sync.Mutex
-	passwords map[string]string
-	totp      map[string]string
-	grants    map[string]map[string][]string // user -> path -> privileges
-	// acls are paths with ACL entries besides the grants, such as a cluster's pool with its own
-	// user's. privilegeCalls counts the questions about privileges.
-	acls []string
-	// storages, when set, replace the storages listed. names are the pools, roles, users and groups
-	// that exist.
-	storages       []pve.Storage
-	reach          *pve.APIReach
-	reachErr       error
-	names          pve.Names
-	privilegeCalls int
-	backupChecks   int
-	// backedUp are the guests the interface added a backup job for.
-	backedUp []int
-	// applianceLookups counts the searches for the appliance's guest ID.
-	applianceLookups int
-	renewals         int
-	tokenChecks      int
-	// apiTokens are the users' own tokens, by user ID.
-	apiTokens map[string][]pve.APIToken
-	// tokenGrants are the privileges of tokens with privilege separation, by token ID and path.
-	// Such a token holds only what its user holds as well. revoked are the token IDs Proxmox VE no
-	// longer takes.
-	tokenGrants map[string]map[string][]string
-	revoked     map[string]bool
-	now         func() time.Time
-	// nodeSkew is how far each Proxmox VE node's clock is from now.
-	nodeSkew map[string]time.Duration
-	// nodes, when set, replace the Proxmox VE nodes listed.
-	nodes []pve.Node
-	// members are every pool's guests. deleted and stopped record the VMs deleted and stopped.
-	members []pve.Member
-	// macs are the MAC addresses of the VMs' network cards, by ID.
-	macs    map[int][]string
-	deleted []int
-	stopped []int
-	// listed, when set, runs after each listing of the templates.
-	listed func()
-	// released records the prefixes of the HA objects removed.
-	released []string
-	// loadReads records the VMs whose load was read.
-	loadReads []int
-	// users are the users made with a token, by ID, and upgrader the last upgrader made or granted.
-	// revokedTokens are the tokens that revoked themselves. refuseDelete has deleting users fail.
-	// roles are the roles the upgraders made.
-	users         map[string]string
-	upgrader      *pve.Upgrader
-	revokedTokens []string
-	refuseDelete  bool
-	// refuseReplace has making the upgrader's new token fail. deletedUpgraderTokens are the upgrader's tokens deleted.
+	mu                    sync.Mutex
+	passwords             map[string]string
+	totp                  map[string]string
+	grants                map[string]map[string][]string
+	acls                  []string
+	storages              []pve.Storage
+	reach                 *pve.APIReach
+	reachErr              error
+	names                 pve.Names
+	privilegeCalls        int
+	backupChecks          int
+	backedUp              []int
+	applianceLookups      int
+	renewals              int
+	tokenChecks           int
+	apiTokens             map[string][]pve.APIToken
+	tokenGrants           map[string]map[string][]string
+	revoked               map[string]bool
+	now                   func() time.Time
+	nodeSkew              map[string]time.Duration
+	nodes                 []pve.Node
+	members               []pve.Member
+	macs                  map[int][]string
+	deleted               []int
+	stopped               []int
+	listed                func()
+	released              []string
+	loadReads             []int
+	users                 map[string]string
+	upgrader              *pve.Upgrader
+	revokedTokens         []string
+	refuseDelete          bool
 	refuseReplace         bool
 	deletedUpgraderTokens []string
-	// upgraderTokens are the names of the upgrader's tokens that exist.
-	upgraderTokens []string
-	refuseRoles    bool
-	roles          map[string]bool
-	rebooted       []int
-	// bridgeList, when set, replaces the default bridges.
-	bridgeList []pve.Bridge
-	// viaPool are privileges a user holds on a path only through a pool's members, which Proxmox VE
-	// lists for the path but which reach nothing below it.
-	viaPool map[string]map[string][]string
-	// nextID is the datacenter's next-id option and vmids the IDs in use. nextIDForbidden has the
-	// option refuse a user without Sys.Audit on /.
-	nextID pve.NextID
-	vmids  []int
-	// managementRuns is what ManagementRuns finds.
-	managementRuns  bool
-	nextIDForbidden bool
-	// tokenUserErr is what checking a token answers instead, and upgradersMade counts the upgraders made.
-	tokenUserErr  error
-	upgradersMade int
-	// accessControlErr is what the check of libpve-access-control on the nodes answers.
-	accessControlErr error
-	// nodeReads counts the listings of the nodes.
-	nodeReads int
+	upgraderTokens        []string
+	refuseRoles           bool
+	roles                 map[string]bool
+	rebooted              []int
+	bridgeList            []pve.Bridge
+	viaPool               map[string]map[string][]string
+	nextID                pve.NextID
+	vmids                 []int
+	managementRuns        bool
+	nextIDForbidden       bool
+	tokenUserErr          error
+	upgradersMade         int
+	accessControlErr      error
+	nodeReads             int
 }
 
 func (f *fakeAccounts) CheckAccessControl(context.Context, *pve.Ticket) error {
@@ -153,7 +120,6 @@ func (f *fakeAccounts) ReplaceUpgraderToken(_ context.Context, t *pve.Ticket, u 
 	return f.users[u.User], nil
 }
 
-// withRoles is roles with the upgrader's added.
 func withRoles(roles map[string]bool, u *pve.Upgrader) map[string]bool {
 	if roles == nil {
 		roles = map[string]bool{}
@@ -207,8 +173,6 @@ func (f *fakeAccounts) DeleteRoles(_ context.Context, _ *pve.Ticket, ids []strin
 	return nil
 }
 
-// TokenUser takes a token whose secret is "secret" for any user with a password, as acting with
-// that user's privileges, a token without privilege separation.
 func (f *fakeAccounts) TokenUser(_ context.Context, token string) (*pve.Ticket, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -266,8 +230,6 @@ func (*fakeAccounts) Version(context.Context, *pve.Ticket) (string, error) {
 	return "9.0.3", nil
 }
 
-// AllPrivileges lists, as Proxmox VE does, the top-level paths and every path with an ACL entry,
-// anyone's, each where the user holds a privilege.
 func (f *fakeAccounts) AllPrivileges(_ context.Context, t *pve.Ticket) (map[string]pve.Privileges, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -297,9 +259,7 @@ func (*fakeAccounts) Realms(context.Context) ([]pve.Realm, error) {
 	return []pve.Realm{{Realm: "pve", Type: "pve", Default: true}, {Realm: "sso", Type: "openid"}}, nil
 }
 
-// The identity provider of realm sso: code "good" signs in sso-user@sso.
 func (*fakeAccounts) OpenIDAuthURL(_ context.Context, realm, redirect string) (string, error) {
-	// Proxmox VE's state holds quotes, as here.
 	return "https://idp.example/auth?state=" + url.QueryEscape(`"st-`+realm+`"`) + "&redirect_uri=" + url.QueryEscape(redirect), nil
 }
 
@@ -345,7 +305,6 @@ func (f *fakeAccounts) AccessNames(context.Context, *pve.Ticket) (pve.Names, err
 	return f.names, nil
 }
 
-// APIReach answers with the firewalls a test sets, or the datacenter firewall off.
 func (f *fakeAccounts) APIReach(context.Context, *pve.Ticket) (*pve.APIReach, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -377,8 +336,6 @@ func (f *fakeAccounts) VMIDs(context.Context, *pve.Ticket) ([]int, error) {
 	return f.vmids, nil
 }
 
-// NodeAffinityRules answers those with Sys.Audit on / with a rule keeping to pve2, one keeping off
-// it, and one naming only a node nobody sees.
 func (f *fakeAccounts) NodeAffinityRules(_ context.Context, t *pve.Ticket) ([]pve.HARule, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -425,8 +382,6 @@ func (*fakeAccounts) NodeTimeZone(context.Context, *pve.Ticket, string) (string,
 	return "Europe/Zurich", nil
 }
 
-// NodeTime answers the time of the fake's clock-skewed nodes, or Proxmox VE's refusal for a user
-// without Sys.Audit on the node.
 func (f *fakeAccounts) NodeTime(_ context.Context, t *pve.Ticket, node string) (time.Time, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -436,7 +391,6 @@ func (f *fakeAccounts) NodeTime(_ context.Context, t *pve.Ticket, node string) (
 	return f.now().Add(f.nodeSkew[node]), nil
 }
 
-// PoolMembers answers as Proxmox VE does, without the tags.
 func (f *fakeAccounts) PoolMembers(context.Context, *pve.Ticket, string) ([]pve.Member, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -453,14 +407,12 @@ func (f *fakeAccounts) ManagementRuns(context.Context, *pve.Ticket) (bool, error
 	return f.managementRuns, nil
 }
 
-// VMMACs answers the MACs the test set for the VM.
 func (f *fakeAccounts) VMMACs(_ context.Context, _ *pve.Ticket, _ string, vmid int) ([]string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.macs[vmid], nil
 }
 
-// VMLoad answers a load of a quarter for every VM.
 func (f *fakeAccounts) VMLoad(_ context.Context, _ *pve.Ticket, _ string, vmid int) ([]pve.LoadPoint, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -484,7 +436,6 @@ func (f *fakeAccounts) Templates(context.Context, *pve.Ticket, string) ([]pve.Me
 	return list, nil
 }
 
-// DeleteVM refuses a running VM, as Proxmox VE does.
 func (f *fakeAccounts) DeleteVM(_ context.Context, _ *pve.Ticket, _ string, vmid int) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -509,8 +460,6 @@ func (f *fakeAccounts) StopVM(_ context.Context, _ *pve.Ticket, _ string, vmid i
 	return nil
 }
 
-// RebootVM reboots for those with VM.PowerMgmt on the cluster pools, as Proxmox VE checks it on
-// the VM.
 func (f *fakeAccounts) RebootVM(_ context.Context, t *pve.Ticket, _ string, vmid int) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -521,7 +470,6 @@ func (f *fakeAccounts) RebootVM(_ context.Context, t *pve.Ticket, _ string, vmid
 	return nil
 }
 
-// BackupCovers knows guest 150 as backed up, and those a job was added for.
 func (f *fakeAccounts) BackupCovers(_ context.Context, _ *pve.Ticket, vmid int) (bool, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -529,7 +477,6 @@ func (f *fakeAccounts) BackupCovers(_ context.Context, _ *pve.Ticket, vmid int) 
 	return vmid == 150 || slices.Contains(f.backedUp, vmid), nil
 }
 
-// AddApplianceBackup adds a job for those with Sys.Modify on /, as Proxmox VE checks it.
 func (f *fakeAccounts) AddApplianceBackup(_ context.Context, t *pve.Ticket, vmid int) (string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -540,8 +487,6 @@ func (f *fakeAccounts) AddApplianceBackup(_ context.Context, t *pve.Ticket, vmid
 	return "local", nil
 }
 
-// ApplianceID knows the appliance as guest 150, with the MAC address bc:24:11:00:01:50 on its first
-// card and a second card on vmbr0.
 func (f *fakeAccounts) ApplianceID(_ context.Context, _ *pve.Ticket, _ int, macs []string) (int, map[string]string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -556,8 +501,6 @@ func (f *fakeAccounts) ApplianceID(_ context.Context, _ *pve.Ticket, _ int, macs
 	return 0, nil, pve.ErrNoAppliance
 }
 
-// Network knows two SDN VNets: tenants in the evpn zone and corp in the VLAN zone vlanz.
-// Everything else is a plain bridge.
 func (*fakeAccounts) Network(_ context.Context, _ *pve.Ticket, bridge string) (pve.Network, error) {
 	switch bridge {
 	case "tenants":
@@ -614,8 +557,6 @@ func newHarness(t *testing.T, objects ...client.Object) *harness {
 			t.Fatal(err)
 		}
 	}
-	// The kinds the interface reads only as unstructured objects: the add-on releases, and the
-	// control plane of whichever provider, which it finds through the RESTMapper.
 	proxmoxMachine := schema.GroupVersionKind{Group: "infrastructure.cluster.x-k8s.io", Version: "v1alpha2", Kind: "ProxmoxMachine"}
 	mapper := meta.NewDefaultRESTMapper([]schema.GroupVersion{rke2ControlPlane.GroupVersion(), proxmoxMachine.GroupVersion()})
 	for _, gvk := range []schema.GroupVersionKind{helmReleaseProxyList.GroupVersion().WithKind("HelmReleaseProxy"), rke2ControlPlane, proxmoxMachine} {
@@ -722,25 +663,16 @@ func cluster(namespace, name string) *clusterv1.Cluster {
 	}
 }
 
-// browser is one signed-in browser: it keeps the session cookie and the CSRF token.
 type browser struct {
-	h      *harness
-	cookie string
-	csrf   string
-	// address is where the browser connects from. Unset, 192.0.2.10. host, when set, is the host
-	// it reached the interface by.
-	address string
-	host    string
-	// generation, when set, is sent with each request as the cluster's generation a change was
-	// made against.
-	generation string
-	// settingsStamp, when set, is sent with each request as the stamp of the management settings a
-	// save was made against.
+	h             *harness
+	cookie        string
+	csrf          string
+	address       string
+	host          string
+	generation    string
 	settingsStamp string
-	// token, when set, is sent with each request as a Proxmox VE API token, as a script would.
-	token string
-	// cli, when set, says with each request that it comes from the kubehenge CLI.
-	cli bool
+	token         string
+	cli           bool
 }
 
 func (h *harness) browser() *browser { return &browser{h: h} }
@@ -838,7 +770,6 @@ func TestSignInWithRealm(t *testing.T) {
 	expect(t, b.do("POST", "/api/session", `{"username":"admin","realm":"pve","password":"secret"}`), http.StatusOK)
 }
 
-// Active Directory users often type their principal name, whose domain is no realm.
 func TestSignInWithAPrincipalNameTakesTheChosenRealm(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
@@ -849,7 +780,6 @@ func TestSignInWithAPrincipalNameTakesTheChosenRealm(t *testing.T) {
 	if !strings.Contains(rec.Body.String(), `"user":"anna@corp.example@pve"`) {
 		t.Errorf("signed in as %s", rec.Body)
 	}
-	// A name that ends in a realm keeps it, whichever realm is chosen.
 	expect(t, h.browser().do("POST", "/api/session", `{"username":"admin@pve","realm":"sso","password":"secret"}`), http.StatusOK)
 }
 
@@ -865,8 +795,6 @@ func TestFailedSignInsAreLimited(t *testing.T) {
 	expect(t, b.do("POST", "/api/session", `{"username":"admin@pve","password":"secret"}`), http.StatusOK)
 }
 
-// Failed sign-ins hold back their address, not the user everywhere: nobody can lock an
-// administrator out from elsewhere.
 func TestFailedSignInsHoldBackTheirAddress(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
@@ -878,7 +806,6 @@ func TestFailedSignInsHoldBackTheirAddress(t *testing.T) {
 	expect(t, attacker.do("POST", "/api/session", `{"username":"admin@pve","password":"secret"}`), http.StatusTooManyRequests)
 	h.browser().signIn("admin@pve")
 
-	// Other users from the same address are held back only once the address has used up its own.
 	for i := failuresAllowed; i < addressFailuresAllowed; i++ {
 		expect(t, attacker.do("POST", "/api/session", fmt.Sprintf(`{"username":"user%d@pve","password":"wrong"}`, i)), http.StatusUnauthorized)
 	}
@@ -886,7 +813,6 @@ func TestFailedSignInsHoldBackTheirAddress(t *testing.T) {
 	h.browser().signIn("dev@pve")
 }
 
-// Guesses still being checked count as failures, so parallel requests get no more than the limit.
 func TestLimiterCountsGuessesInFlight(t *testing.T) {
 	t.Parallel()
 	l := newLimiter(time.Minute)
@@ -919,7 +845,6 @@ func TestLimiterCountsGuessesInFlight(t *testing.T) {
 	}
 }
 
-// slowRenewals holds every ticket renewal until released, as a Proxmox VE that is slow to answer.
 type slowRenewals struct {
 	*fakeAccounts
 
@@ -933,8 +858,6 @@ func (f *slowRenewals) Renew(ctx context.Context, t *pve.Ticket) (*pve.Ticket, e
 	return f.fakeAccounts.Renew(ctx, t)
 }
 
-// A renewal waits for Proxmox VE without a lock: other users' requests, the same session's and the
-// pruning go on meanwhile, and the session's ticket is renewed once.
 func TestSlowRenewalHoldsUpNobodyElse(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
@@ -1099,7 +1022,6 @@ func TestListShowsOnlyVisibleClusters(t *testing.T) {
 		views[2].Pool != "/pool/kubehenge/team-a.three" || !views[0].Allowed.Change || views[2].Allowed.Change || views[2].Allowed.Kubeconfig {
 		t.Fatalf("admin sees %s", rec.Body)
 	}
-	// The interface changes only the clusters in its own namespace, whatever the user may do.
 	expect(t, a.do("DELETE", "/api/clusters/team-a/three", ""), http.StatusForbidden)
 	expect(t, a.do("GET", "/api/clusters/team-a/three", ""), http.StatusOK)
 	expect(t, a.do("GET", "/api/clusters/default/foreign", ""), http.StatusNotFound)
@@ -1108,7 +1030,6 @@ func TestListShowsOnlyVisibleClusters(t *testing.T) {
 func TestListAsksAboutEveryClusterAtOnce(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, cluster("team-a", "three"), cluster("default", "one"), cluster("default", "two"), cluster("default", "new"))
-	// Every pool but the new one has its cluster's user's ACL entry by now.
 	h.accounts.acls = []string{"/pool/kubehenge/default.two", "/pool/kubehenge/team-a.three"}
 	list := func(b *browser) ([]string, int) {
 		before := h.accounts.privilegeCalls
@@ -1129,8 +1050,6 @@ func TestListAsksAboutEveryClusterAtOnce(t *testing.T) {
 	if names, calls := list(v); !slices.Equal(names, []string{"one"}) || calls != 1 {
 		t.Fatalf("viewer sees %v after %d questions, want one after one", names, calls)
 	}
-	// Holding privileges on / , the administrator may inherit some on the pool without an ACL entry,
-	// which only a question about that pool tells.
 	a := h.browser()
 	a.signIn("admin@pve")
 	if names, calls := list(a); !slices.Equal(names, []string{"new", "one", "two", "three"}) || calls != 2 {
@@ -1167,7 +1086,6 @@ func TestCreate(t *testing.T) {
 	expect(t, b.do("POST", "/api/clusters", tagged), http.StatusCreated)
 }
 
-// withKey is createBody with a backup key.
 func withKey(values string) string {
 	return strings.Replace(createBody, `"variables":`, `"backupKey":`+values+`,"variables":`, 1)
 }
@@ -1179,9 +1097,6 @@ func readSecret(h *harness, name string) (*corev1.Secret, error) {
 	return s, h.kube.Get(context.Background(), client.ObjectKey{Namespace: "default", Name: name}, s)
 }
 
-// A key sent with a create request is stored before the cluster, which then owns it. Storing it
-// takes Sys.Modify on the cluster's pool, as the credential endpoint does. One that does not read,
-// or a cluster that exists already, leaves nothing behind and the live cluster's key alone.
 func TestCreateStoresTheKeyAhead(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
@@ -1220,8 +1135,6 @@ func TestCreateStoresTheKeyAhead(t *testing.T) {
 	}
 }
 
-// A credential made with kubectl ahead of its cluster is the user's: a create with a key of its own
-// is refused and leaves it as it is.
 func TestCreateLeavesAKubectlKeyAlone(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
@@ -1244,8 +1157,6 @@ func TestCreateLeavesAKubectlKeyAlone(t *testing.T) {
 	}
 }
 
-// Two creates of one name: the one that loses keeps its hands off the winner's key, whichever
-// step it loses at.
 func TestCreateRaceLeavesTheWinnersKey(t *testing.T) {
 	t.Parallel()
 	for _, step := range []string{"key", "cluster"} {
@@ -1262,7 +1173,6 @@ func TestCreateRaceLeavesTheWinnersKey(t *testing.T) {
 			Type: provisioner.CredentialType, Data: map[string][]byte{"accessKeyID": []byte("WIN"), "secretAccessKey": []byte("S")},
 		}
 		landed := false
-		// The winner's key and Cluster land between the loser's look for the name and its writes.
 		land := func(ctx context.Context) {
 			if landed {
 				return
@@ -1303,7 +1213,6 @@ func TestCreateRaceLeavesTheWinnersKey(t *testing.T) {
 				t.Errorf("lost at the key: the winner's key %+v, %v", s, err)
 			}
 		case "cluster":
-			// The winner made its cluster without a key: the loser's own is gone, nothing else is.
 			if err == nil {
 				t.Errorf("lost at the cluster: the loser's key stayed: %+v", s)
 			}
@@ -1311,8 +1220,6 @@ func TestCreateRaceLeavesTheWinnersKey(t *testing.T) {
 	}
 }
 
-// A machine no node it may use could hold, or disks beyond a thick storage, are refused as
-// admission's own figures say, for the interface and any client of the endpoint alike.
 func TestCreateRefusesMachinesThatNeverFit(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
@@ -1348,9 +1255,6 @@ func TestCreateRefusesMachinesThatNeverFit(t *testing.T) {
 	}
 }
 
-// The interface refuses what a cluster starts with when thick storage cannot hold it, as the
-// controller's StorageLacksSpace says of it. An autoscaled maximum it cannot hold is accepted: the
-// autoscaler may never grow that far.
 func TestCreateWeighsAnAutoscaledPoolAtItsMinimum(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
@@ -1362,7 +1266,6 @@ func TestCreateWeighsAnAutoscaledPoolAtItsMinimum(t *testing.T) {
 		Storage: "local-lvm", Node: "pve1", Type: "lvm", Content: []string{"images"}, Active: true, Avail: 60 << 30, Total: 200 << 30,
 	}}
 	h.accounts.mu.Unlock()
-	// Three control planes of 10 GiB and workers of 10 GiB, on 60 GiB free.
 	sized := strings.Replace(createBody, `"variables":{`,
 		`"variables":{"controlPlaneMachine":{"cores":2,"memoryMiB":4096,"diskGiB":10},"workerMachine":{"cores":2,"memoryMiB":4096,"diskGiB":10},`, 1)
 	scaled := func(name string, least int) string {
@@ -1378,8 +1281,6 @@ func TestCreateWeighsAnAutoscaledPoolAtItsMinimum(t *testing.T) {
 	}
 }
 
-// The disks are counted on the nodes the cluster's template can be cloned to: node-local template
-// storage on pve1 keeps clones there, so pve2's free space is no room.
 func TestCreateCountsDiskRoomOnlyWhereTheTemplateClones(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
@@ -1416,7 +1317,6 @@ func TestCreateCountsDiskRoomOnlyWhereTheTemplateClones(t *testing.T) {
 	}
 }
 
-// sizeMachines gives the harness's class machine sizes of 40 GiB disks and 4 GiB memory.
 func sizeMachines(t *testing.T, h *harness) {
 	t.Helper()
 	class := &clusterv1.ClusterClass{}
@@ -1515,11 +1415,10 @@ func TestCreateChecksProxmoxPrivileges(t *testing.T) {
 		"bridge":   {"dev@pve", strings.Replace(createBody, `"vmbr0"`, `"vmbr2"`, 1)},
 		"vlan":     {"dev@pve", strings.Replace(createBody, `"bridge":"vmbr0"`, `"bridge":"vmbr1","vlan":30`, 1)},
 		"untagged": {"dev@pve", strings.Replace(createBody, `"bridge":"vmbr0"`, `"bridge":"vmbr1"`, 1)},
-		// The grant on localnetwork does not cover a VNet of that name in another zone.
-		"vnet":    {"dev@pve", strings.Replace(createBody, `"bridge":"vmbr0"`, `"bridge":"tenants"`, 1)},
-		"rancher": {"dev@pve", strings.Replace(createBody, `"storage":`, `"rancher":{"install":true,"hostname":"rancher.example"},"storage":`, 1)},
-		"csi":     {"dev@pve", strings.Replace(createBody, `"storage":`, `"csi":{"datastoreAllocate":true},"storage":`, 1)},
-		"viewer":  {"viewer@pve", createBody},
+		"vnet":     {"dev@pve", strings.Replace(createBody, `"bridge":"vmbr0"`, `"bridge":"tenants"`, 1)},
+		"rancher":  {"dev@pve", strings.Replace(createBody, `"storage":`, `"rancher":{"install":true,"hostname":"rancher.example"},"storage":`, 1)},
+		"csi":      {"dev@pve", strings.Replace(createBody, `"storage":`, `"csi":{"datastoreAllocate":true},"storage":`, 1)},
+		"viewer":   {"viewer@pve", createBody},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -1535,7 +1434,6 @@ func TestCreateChecksProxmoxPrivileges(t *testing.T) {
 	}
 }
 
-// A VLAN zone's VNet tags its traffic, so a tag on the cluster's devices would be a second one.
 func TestCreateRefusesAVLANOnAVLANZone(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
@@ -1546,14 +1444,10 @@ func TestCreateRefusesAVLANOnAVLANZone(t *testing.T) {
 	if !strings.Contains(rec.Body.String(), "VNet corp is in a VLAN zone and tags already") {
 		t.Errorf("answer = %s", rec.Body)
 	}
-	// Untagged, the same VNet is created, on the grant in its own zone.
 	untagged := strings.Replace(strings.Replace(createBody, `"web"`, `"corp-web"`, 1), `"bridge":"vmbr0"`, `"bridge":"corp"`, 1)
 	expect(t, b.do("POST", "/api/clusters", untagged), http.StatusCreated)
 }
 
-// The interface passes the ranges asked for as they are and leaves the others to the controller's
-// admission, which chooses and checks them for kubectl's clusters alike (provisioner's
-// ClusterDefaulter, and the integration tier through a real API server).
 func TestCreateLeavesRangesToTheController(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
@@ -1590,7 +1484,6 @@ func TestOIDCNeedsTheKubeconfigRight(t *testing.T) {
 	own := `[{"issuerURL":"https://mine.example","clientID":"k8s","groupsPrefix":""}]`
 	dev := h.browser()
 	dev.signIn("dev@pve")
-	// The class's providers, some of them or none let nobody new in.
 	expect(t, dev.do("POST", "/api/clusters", withOIDC("a", `[{"clientID":"lab","issuerURL":"https://lab.example"}]`)), http.StatusCreated)
 	expect(t, dev.do("POST", "/api/clusters", withOIDC("b", `[]`)), http.StatusCreated)
 	rec := dev.do("POST", "/api/clusters", withOIDC("c", own))
@@ -1614,15 +1507,12 @@ func TestOIDCNeedsTheKubeconfigRight(t *testing.T) {
 		})
 	}
 
-	// dev holds Sys.Modify on one's pool, not on two's.
 	change := `{"variables":{"oidc":` + own + `}}`
 	expect(t, dev.do("PATCH", "/api/clusters/default/one", change), http.StatusOK)
 	expect(t, dev.do("PATCH", "/api/clusters/default/two", change), http.StatusForbidden)
 	expect(t, dev.do("PATCH", "/api/clusters/default/two", `{"variables":{"oidc":[]}}`), http.StatusOK)
 	expect(t, dev.do("PATCH", "/api/clusters/default/two", `{"variables":{"oidc":null}}`), http.StatusOK)
 
-	// Dropping one of a cluster's own providers lets nobody new in, so it needs no Sys.Modify.
-	// Bringing it back once dropped does.
 	both := `[{"issuerURL":"https://mine.example","clientID":"k8s","groupsPrefix":""},{"clientID":"lab","issuerURL":"https://lab.example"}]`
 	expect(t, admin.do("PATCH", "/api/clusters/default/two", `{"variables":{"oidc":`+both+`}}`), http.StatusOK)
 	expect(t, dev.do("PATCH", "/api/clusters/default/two", `{"variables":{"oidc":`+own+`}}`), http.StatusOK)
@@ -1729,8 +1619,6 @@ func TestHARulesOfferPlaces(t *testing.T) {
 	}
 }
 
-// The wizard learns whether the datacenter firewall is on through the user's own session, and a user
-// who may not read it learns that it is unknown.
 func TestDatacenterFirewallState(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -1780,7 +1668,6 @@ func TestHARulesOfferedToThoseWhoMayPlaceAClusterWithoutSysAudit(t *testing.T) {
 		return strings.TrimSpace(rec.Body.String())
 	}
 
-	// Only the name and the nodes come through, and only nodes the user sees.
 	offered := `{"readable":true,"offered":true,"rules":[{"rule":"fast","nodes":["pve2"],"allowed":["pve2"]}]}`
 	for _, user := range []string{"dev@pve", "owner@pve"} {
 		if got := rules(user); got != offered {
@@ -1792,7 +1679,6 @@ func TestHARulesOfferedToThoseWhoMayPlaceAClusterWithoutSysAudit(t *testing.T) {
 			t.Errorf("%s, who may place no cluster, got %s", user, got)
 		}
 	}
-	// Whoever may read the rules reads them in full, from Proxmox VE.
 	var view haRulesView
 	if err := json.Unmarshal([]byte(rules("admin@pve")), &view); err != nil {
 		t.Fatal(err)
@@ -1871,7 +1757,6 @@ func TestChangeMovesWhereNewVMsGo(t *testing.T) {
 	change := func(nodes string) *httptest.ResponseRecorder {
 		return b.do("PATCH", "/api/clusters/default/one", `{"variables":{"allowedNodes":`+nodes+`}}`)
 	}
-	// A node the cluster has stays, whether the user sees it or not.
 	expect(t, change(`["pve9","pve1"]`), http.StatusOK)
 	got := &clusterv1.Cluster{}
 	if err := h.kube.Get(t.Context(), client.ObjectKeyFromObject(c), got); err != nil {
@@ -1925,7 +1810,6 @@ func TestChangeSetsTheHostOutageGrace(t *testing.T) {
 	}
 }
 
-// Datastore.Allocate on a cluster's storage takes the user's own, there.
 func TestDatastoreAllocateNeedsTheUsersOwn(t *testing.T) {
 	t.Parallel()
 	c := cluster("default", "one")
@@ -1959,8 +1843,6 @@ func TestDatastoreAllocateNeedsTheUsersOwn(t *testing.T) {
 	expect(t, b.do("POST", "/api/clusters", strings.Replace(noStorage, `"web"`, `"bare"`, 1)), http.StatusUnprocessableEntity)
 }
 
-// Sys.Audit on / for a cluster's token reads only the Proxmox VE cluster's configuration, so the HA
-// group labels take no right of the user's own: Kubehenge's administrator decides on them.
 func TestHAGroupLabelsTakeNoRightOfTheUsersOwn(t *testing.T) {
 	t.Parallel()
 	c := cluster("default", "one")
@@ -1981,8 +1863,6 @@ func TestHAGroupLabelsTakeNoRightOfTheUsersOwn(t *testing.T) {
 	expect(t, b.do("POST", "/api/clusters", created), http.StatusCreated)
 }
 
-// Volume snapshots copy only the cluster's own volumes onto its own storage, so switching them on
-// takes no right of the user's beyond changing the cluster.
 func TestVolumeSnapshotsTakeNoRightOfTheUsersOwn(t *testing.T) {
 	t.Parallel()
 	c := cluster("default", "one")
@@ -2021,7 +1901,6 @@ func TestClusterShowsWhereItsVMsRun(t *testing.T) {
 	waiting := "* InfrastructureReady:\n  * VirtualMachineProvisioned: VM template not found"
 	worker.Status.Conditions = []metav1.Condition{{Type: clusterv1.MachineReadyCondition, Status: metav1.ConditionFalse, Message: waiting}}
 	h := newHarness(t, cluster("default", "one"), cp, worker)
-	// The provider names a VM after its infrastructure machine, not after the Machine.
 	h.accounts.members = []pve.Member{{VMID: 201, Node: "pve2", Type: "qemu", Name: "one-cp-a-x1", Status: "stopped"}, {VMID: 202, Node: "pve1", Type: "qemu", Name: "one-cp-a"}}
 	h.server.ProxmoxURL = "https://pve.example.org:8006"
 	view := func(username string) clusterView {
@@ -2039,16 +1918,13 @@ func TestClusterShowsWhereItsVMsRun(t *testing.T) {
 	if len(admin.Machines) != 2 || admin.Machines[0].ProxmoxNode != "pve2" || admin.Machines[0].VM != "stopped" || admin.Machines[1].ProxmoxNode != "" || admin.Machines[1].VM != "" {
 		t.Fatalf("machines = %+v", admin.Machines)
 	}
-	// The console opens in Proxmox VE's own web interface, for a VM it named.
 	if c := admin.Machines[0].Console; c != "https://pve.example.org:8006/?cmd=&console=kvm&node=pve2&novnc=1&resize=off&vmid=201&vmname=one-cp-a-x1" || admin.Machines[1].Console != "" {
 		t.Fatalf("consoles = %q, %q", c, admin.Machines[1].Console)
 	}
-	// Without VM.Console there is no console to offer.
 	if viewer := view("viewer@pve"); len(viewer.Machines) != 2 || viewer.Machines[0].Console != "" {
 		t.Fatalf("viewer's machines = %+v", viewer.Machines)
 	}
 	machines := admin.Machines
-	// What keeps a machine waiting is shown, and only while it waits.
 	if !machines[0].Ready || machines[0].Waiting != "" || machines[1].Waiting != waiting {
 		t.Fatalf("waiting = %q, %q", machines[0].Waiting, machines[1].Waiting)
 	}
@@ -2080,8 +1956,6 @@ func TestChange(t *testing.T) {
 	}
 }
 
-// A change made against a cluster someone has changed since is refused, its plan too, rather than
-// undoing the other change unseen. A change status alone made since goes through.
 func TestChangeAgainstAnOlderGeneration(t *testing.T) {
 	t.Parallel()
 	one := cluster("default", "one")
@@ -2102,7 +1976,6 @@ func TestChangeAgainstAnOlderGeneration(t *testing.T) {
 		}
 		return c
 	}
-	// The fake client leaves the generation to its writers. The API server counts it.
 	c := read()
 	c.Generation = 4
 	c.Spec.Topology.Variables = append(c.Spec.Topology.Variables, clusterv1.ClusterVariable{Name: "headlamp", Value: apiextensionsv1.JSON{Raw: []byte(`{"enabled":true}`)}})
@@ -2123,7 +1996,6 @@ func TestChangeAgainstAnOlderGeneration(t *testing.T) {
 	b.generation = "three"
 	expect(t, b.do("PATCH", "/api/clusters/default/one", `{"variables":{"headlamp":{"enabled":false}}}`), http.StatusBadRequest)
 
-	// Metadata and status leave the generation as it is.
 	c = read()
 	c.Annotations = map[string]string{"example.org/touched": "yes"}
 	if err := h.kube.Update(t.Context(), c); err != nil {
@@ -2194,11 +2066,9 @@ func TestDeleteAndKubeconfig(t *testing.T) {
 		Namespace: "default", Name: "one-kubeconfig",
 		Data: map[string][]byte{"value": []byte("apiVersion: v1\nkind: Config\n")},
 	}
-	// A finalizer keeps the deleted cluster readable, as Cluster API's does.
 	one := cluster("default", "one")
 	one.Finalizers = []string{clusterv1.ClusterFinalizer}
 	h := newHarness(t, one, cluster("default", "two"), secret)
-	// The deletion policy refuses a delete before the annotation, as the API server does.
 	h.admitClusters()
 	b := h.browser()
 	b.signIn("dev@pve")
@@ -2208,7 +2078,6 @@ func TestDeleteAndKubeconfig(t *testing.T) {
 		t.Fatalf("kubeconfig: %v %s", rec.Header(), rec.Body)
 	}
 	expect(t, b.do("GET", "/api/clusters/default/two/kubeconfig", ""), http.StatusForbidden)
-	// A deletion names the cluster it is for, as the dialog has its user type it.
 	expect(t, b.do("DELETE", "/api/clusters/default/one", ""), http.StatusUnsupportedMediaType)
 	expect(t, b.do("DELETE", "/api/clusters/default/one", `{}`), http.StatusUnprocessableEntity)
 	expect(t, b.do("DELETE", "/api/clusters/default/one", `{"confirm":"two"}`), http.StatusUnprocessableEntity)
@@ -2242,8 +2111,6 @@ func TestProxmoxResources(t *testing.T) {
 	rec := b.do("GET", "/api/proxmox/storages", "")
 	expect(t, rec, http.StatusOK)
 	var storages []storageView
-	// Every storage comes with its content, for the setup's image and ISO storages. Only one that
-	// takes VM disks is usable for a cluster's.
 	if err := json.Unmarshal(rec.Body.Bytes(), &storages); err != nil || len(storages) != 3 || !storages[0].Usable || storages[1].Usable ||
 		storages[2].Storage.Storage != "local" || storages[2].Usable {
 		t.Fatalf("storages = %s", rec.Body)
@@ -2253,7 +2120,6 @@ func TestProxmoxResources(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &bridges); err != nil || len(bridges) != 4 || !bridges[0].Usable || bridges[1].Usable {
 		t.Fatalf("bridges = %s", rec.Body)
 	}
-	// A VNet is usable by the grant on its own zone, never by one on localnetwork under its name.
 	if corp, tenants := bridges[2], bridges[3]; corp.Ref() != "vlanz/corp" || !corp.Usable || tenants.Ref() != "evpn/tenants" || tenants.Usable {
 		t.Fatalf("VNets = %s", rec.Body)
 	}
@@ -2289,7 +2155,6 @@ func TestClasses(t *testing.T) {
 		c.Annotations["kubehenge.dev/default-pods"] != "10.42.0.0/16" || len(c.NodeOSes) != len(templates.NodeOSes()) {
 		t.Fatalf("class = %s", rec.Body)
 	}
-	// Leap waits for its release. What the interface may offer, the page is told.
 	for _, o := range classes[0].NodeOSes {
 		if (o.Unreleased != "") != (o.Family == "leap") || o.Default != (o.NodeOS == templates.DefaultNodeOS) || o.MAC != templates.SELinux {
 			t.Errorf("node OS %+v", o)
@@ -2383,7 +2248,6 @@ func TestAssetsPrecompressedAndValidated(t *testing.T) {
 			t.Errorf("Accept-Encoding %q: %d %q, headers %v", accept, rec.Code, rec.Body, rec.Header())
 		}
 	}
-	// The page itself is checked on every load, and answered without a body while unchanged.
 	first := get("/")
 	tag := first.Header().Get("ETag")
 	if tag == "" || first.Header().Get("Content-Length") != "15" {

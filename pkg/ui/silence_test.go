@@ -65,7 +65,6 @@ func TestSilencingNeedsTheRightToChangeAndIsCheckedHere(t *testing.T) {
 		t.Error("the silence stays after unsilencing")
 	}
 
-	// A machine's node, reached only through its own cluster.
 	expect(t, dev.do("PUT", "/api/clusters/default/one/machines/one-cp-1/silence", in(time.Hour)), http.StatusNoContent)
 	if _, ok := annotationOf(t, h, machine); !ok {
 		t.Error("the machine is not silenced")
@@ -136,19 +135,16 @@ func TestSilencedItemsStayButCountForNothing(t *testing.T) {
 		t.Errorf("the fleet carries %+v, more %d, problems %d", fleet.Attention, fleet.More, fleet.Problems)
 	}
 
-	// Only the silenced node is unwell: the cluster is healthy.
 	v = healthView{Verdict: verdictDegraded, Attention: []attentionView{attentionOf("one-w-1")}}
 	sil.apply(c, &v)
 	if v.Verdict != verdictHealthy || len(v.Attention) != 1 {
 		t.Errorf("verdict %s, attention %+v", v.Verdict, v.Attention)
 	}
 
-	// A silence that ended counts for nothing.
 	if s := silencesOf(c, []clusterv1.Machine{*m}, now.Add(2*time.Hour)); !s.none() {
 		t.Errorf("an ended silence is still on: %+v", s)
 	}
 
-	// The whole cluster, unreachable included.
 	c.Annotations = map[string]string{provisioner.SilenceAnnotation: now.Add(time.Hour).Format(time.RFC3339)}
 	v = healthView{Verdict: verdictUnreachable, unreachable: true, Attention: []attentionView{{Severity: severityError, Section: sectionPods, What: "x"}}}
 	silencesOf(c, nil, now).apply(c, &v)
