@@ -13,9 +13,6 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
 )
 
-// backupHeld starts a backup that waits at its first open of the volume until release is closed or
-// its context ends. Later opens answer at once. It returns once the backup waits there, with the
-// channel its result arrives on.
 func backupHeld(t *testing.T, a *Appliance, vol provisioner.ObjectStore) (chan struct{}, chan error) {
 	t.Helper()
 	entered, release := make(chan struct{}), make(chan struct{})
@@ -42,21 +39,17 @@ func backupHeld(t *testing.T, a *Appliance, vol provisioner.ObjectStore) (chan s
 	return release, result
 }
 
-// A backup is under way when the management cluster is removed. The removal stops it first, so
-// that nothing it writes outlives the removal, and no snapshot starts beside the removal.
 func TestARemovalStopsTheBackupUnderWayFirst(t *testing.T) {
 	t.Parallel()
 	for _, deleteVolume := range []bool{false, true} {
 		now := time.Date(2027, 3, 1, 12, 0, 0, 0, time.UTC)
 		a, vol, _ := volumeAppliance(t, &now)
-		// The first snapshot fills the copy and the record, which the removal then clears.
 		if _, err := a.TakeEtcdSnapshot(t.Context()); err != nil {
 			t.Fatal(err)
 		}
 		release, backup := backupHeld(t, a, vol)
 		var beside error
 		before := func(ctx context.Context, _ *Job) error {
-			// A snapshot let through would wait for the volume until the removal ends, so it gives up.
 			ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 			defer cancel()
 			_, beside = a.TakeEtcdSnapshot(ctx)
@@ -66,7 +59,6 @@ func TestARemovalStopsTheBackupUnderWayFirst(t *testing.T) {
 			t.Fatal(err)
 		}
 		j := waitFor(t, a)
-		// A backup the removal did not stop goes on now, after the removal.
 		close(release)
 		if err := <-backup; err == nil {
 			t.Errorf("delete %v: the backup under way went on past the removal", deleteVolume)
@@ -88,7 +80,6 @@ func TestARemovalStopsTheBackupUnderWayFirst(t *testing.T) {
 	}
 }
 
-// A removal refused for its passphrase deletes nothing, so it leaves the backup under way to finish.
 func TestARefusedRemovalLeavesTheBackupUnderWay(t *testing.T) {
 	t.Parallel()
 	now := time.Date(2027, 3, 1, 12, 0, 0, 0, time.UTC)
@@ -107,7 +98,6 @@ func TestARefusedRemovalLeavesTheBackupUnderWay(t *testing.T) {
 	}
 }
 
-// stallingTalos holds every etcd snapshot until its context ends.
 type stallingTalos struct {
 	TalosAccess
 
@@ -121,8 +111,6 @@ func (s *stallingTalos) Snapshot(ctx context.Context, _ []byte, _ []string) (io.
 	return nil, ctx.Err()
 }
 
-// A recreation stops the backup into the bucket under way. The bucket's status keeps the last
-// snapshot taken, with no error.
 func TestABucketBackupARecreationStopsIsNoFailure(t *testing.T) {
 	t.Parallel()
 	a, _, now := backedUp(t)
@@ -153,8 +141,6 @@ func TestABucketBackupARecreationStopsIsNoFailure(t *testing.T) {
 	}
 }
 
-// A recovery stops the backup under way. That backup did not fail, so after the recovery the
-// backups' status still shows the last one that was taken, with no error.
 func TestABackupARecoveryStopsIsNoFailure(t *testing.T) {
 	t.Parallel()
 	now := time.Date(2027, 3, 1, 12, 0, 0, 0, time.UTC)

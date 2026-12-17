@@ -18,35 +18,18 @@ import (
 )
 
 const (
-	// storeStopTimeout bounds waiting for the backup volume's store to stop and its volume to
-	// detach before a destroy.
-	storeStopTimeout = 5 * time.Minute
-	// storeDetachTimeout bounds what follows that wait: the last look at the store, the appliance's
-	// own detach and starting the store again.
+	storeStopTimeout   = 5 * time.Minute
 	storeDetachTimeout = 2 * time.Minute
 )
 
-// storeAttachment is the backup volume's attachment to a node, as the CSI plugin left it.
 type storeAttachment struct {
-	// Node is the Kubernetes node.
-	Node string
-	// SystemUUID is the node's SMBIOS UUID, which its VM's smbios1 holds.
+	Node       string
 	SystemUUID string
-	// Volume is the plugin's volume handle: region/zone/storage/disk.
-	Volume string
+	Volume     string
 }
 
-// volumeHandleParts are a handle's region, zone, storage and disk. A disk on file storage holds a
-// slash itself (9000/vm-9000-disk-0.raw), so the handle splits into at most four, as the plugin
-// splits it.
 const volumeHandleParts = 4
 
-// stopBackupStore stops the backup volume's store before a destroy of the module and waits until
-// no pod of it is left and the volume is detached. The destroy uninstalls the CSI plugin and
-// deletes its token before the namespace the store runs in, and a pod still mounting the volume
-// then never terminates, which holds that namespace, and the release that made it, past its
-// timeout. A management cluster out of reach, or without a store, is passed by. A volume the
-// plugin does not detach in time the appliance detaches itself with the ticket.
 func (a *Appliance) stopBackupStore(ctx context.Context, j *Job, env []string, t *pve.Ticket) error {
 	kube, err := a.clusterOf(ctx, env)
 	if err != nil || kube == nil {
@@ -57,9 +40,6 @@ func (a *Appliance) stopBackupStore(ctx context.Context, j *Job, env []string, t
 	})
 }
 
-// stopStore scales the store to zero and waits for it to go. When only the volume's attachment is
-// left, detach takes the volume off the node's VM. A store that does not stop is started again,
-// with the replicas it had, so that a failed removal leaves the backups as they were.
 func stopStore(ctx context.Context, j *Job, kube kubernetes.Interface, timeout time.Duration, detach func(context.Context, storeAttachment) error) error {
 	d, err := kube.AppsV1().Deployments(backupstore.Namespace).Get(ctx, backupstore.Service, metav1.GetOptions{})
 	if apierrors.IsNotFound(err) {
@@ -99,9 +79,6 @@ func scaleStore(ctx context.Context, kube kubernetes.Interface, replicas int32) 
 	return err //nolint:wrapcheck // the callers say which change failed
 }
 
-// waitStoreGone polls until nothing of the store is left. Once timeout passes it looks once more,
-// with a context of its own, since the deadline may have cut off a look in flight, and detaches a
-// volume that is all that is left.
 func waitStoreGone(ctx context.Context, kube kubernetes.Interface, selector string, timeout time.Duration, j *Job, detach func(context.Context, storeAttachment) error) error {
 	if storeGone(ctx, kube, selector, timeout) {
 		return nil
@@ -111,7 +88,6 @@ func waitStoreGone(ctx context.Context, kube kubernetes.Interface, selector stri
 	return detachLeft(last, kube, selector, j, detach)
 }
 
-// storeGone polls until nothing of the store is left, or reports false once timeout passes.
 func storeGone(ctx context.Context, kube kubernetes.Interface, selector string, timeout time.Duration) bool {
 	wait, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
@@ -141,8 +117,6 @@ func detachLeft(ctx context.Context, kube kubernetes.Interface, selector string,
 	return fmt.Errorf("the backup volume's store did not stop, so the removal would hang deleting its namespace: %w", err)
 }
 
-// storeLeft names what of the stopped store is still there: a pod, or the volume's attachment,
-// which it also returns. Empty means nothing.
 func storeLeft(ctx context.Context, kube kubernetes.Interface, selector string) (string, *storeAttachment, error) {
 	pods, err := kube.CoreV1().Pods(backupstore.Namespace).List(ctx, metav1.ListOptions{LabelSelector: selector})
 	if err != nil {
@@ -181,11 +155,6 @@ func storeLeft(ctx context.Context, kube kubernetes.Interface, selector string) 
 	return "", nil, nil
 }
 
-// detachVolume takes the volume off the node's VM as the CSI plugin does. The plugin, in the
-// management cluster's capmox mode, knows the VM by its SMBIOS UUID alone, since the nodes carry
-// no provider ID, so the VM is the one whose smbios1 holds the node's UUID, whatever its name.
-// An unlink of a disk another VM owns only removes it from the configuration (qemu-server), so the
-// backups stay.
 func (a *Appliance) detachVolume(ctx context.Context, t *pve.Ticket, at storeAttachment) error {
 	parts := strings.SplitN(at.Volume, "/", volumeHandleParts)
 	if len(parts) != volumeHandleParts || parts[2] == "" || parts[3] == "" {
@@ -213,10 +182,6 @@ func (a *Appliance) detachVolume(ctx context.Context, t *pve.Ticket, at storeAtt
 	return nil
 }
 
-// unlinkVolume unlinks disk from vm. A protected VM's protection is lifted for the unlink alone.
-// On every path after the lift is sent, its answer lost included, the configuration is read again
-// and the protection set again where it is off without the CSI plugin's marker. A marked VM is the
-// plugin's, which sets it again itself.
 func unlinkVolume(ctx context.Context, c *proxmox.Client, vm backupstore.VM, disk string) (err error) {
 	var config map[string]any
 	if err = c.Get(ctx, vm.Path()+"/config", &config); err != nil {
@@ -250,8 +215,6 @@ func unlinkVolume(ctx context.Context, c *proxmox.Client, vm backupstore.VM, dis
 	return nil
 }
 
-// protectUnlessMarked sets vm's protection again where its configuration has it off and carries
-// no CSI marker.
 func protectUnlessMarked(ctx context.Context, c *proxmox.Client, vm backupstore.VM) error {
 	var config struct {
 		Protection  int    `json:"protection"`
@@ -269,8 +232,6 @@ func protectUnlessMarked(ctx context.Context, c *proxmox.Client, vm backupstore.
 	return nil
 }
 
-// driveKey says whether a configuration key names a SCSI drive, the only bus the CSI plugin
-// attaches volumes on.
 func driveKey(key string) bool {
 	n, ok := strings.CutPrefix(key, "scsi")
 	return ok && n != "" && strings.Trim(n, "0123456789") == ""

@@ -19,35 +19,22 @@ import (
 
 const (
 	defaultDNSTimeout = 3 * time.Second
-	// maxUDPReply is the largest reply read over UDP. Larger ones come truncated, and are asked again
-	// over TCP.
-	maxUDPReply = 4096
+	maxUDPReply       = 4096
 )
 
-// dnsAnswer is what one DNS server said of the Proxmox VE URL's host.
 type dnsAnswer struct {
-	server string
-	addrs  []netip.Addr
-	// known is false when the server gave no usable answer to any name asked, so that it said nothing
-	// of the host.
-	known bool
-	// problem is empty for an answer. Otherwise it says what the server did.
+	server  string
+	addrs   []netip.Addr
+	known   bool
 	problem string
 }
 
-// dnsTopic words the findings for one host the management VMs must resolve.
 type dnsTopic struct {
-	// label starts a sentence about the host, as in "The proxy host x".
-	label string
-	// effect says what fails once setup is done when the name does not resolve.
+	label  string
 	effect string
-	// useIP says what to do instead of a name.
-	useIP string
+	useIP  string
 }
 
-// checkURLResolves checks that the DNS servers the management VMs use resolve the Proxmox VE URL's
-// host. The appliance may know a name from its own hosts file or resolver, while Cluster API, the
-// cloud controller manager and the CSI plugin resolve it with these servers only.
 func (s *Settings) checkURLResolves(inv *Inventory, f *Findings) {
 	u, err := url.Parse(inv.ProxmoxURL)
 	if err != nil {
@@ -64,8 +51,6 @@ func (s *Settings) checkURLResolves(inv *Inventory, f *Findings) {
 	}
 }
 
-// checkProxyResolves is the same check for the proxy's host name, which the management VMs resolve
-// to reach the proxy.
 func (s *Settings) checkProxyResolves(inv *Inventory, f *Findings) {
 	if s.Proxy == nil || s.Proxy.URL == "" {
 		return
@@ -82,9 +67,6 @@ func (s *Settings) checkProxyResolves(inv *Inventory, f *Findings) {
 	})
 }
 
-// checkHostResolves asks every DNS server of the settings for host and files what it finds. It returns
-// the addresses the servers gave. A name that is an IP address, or settings without servers, need no
-// check.
 func (s *Settings) checkHostResolves(inv *Inventory, f *Findings, host string, t dnsTopic) []netip.Addr {
 	if host == "" || len(s.DNSServers) == 0 {
 		return nil
@@ -122,8 +104,6 @@ func (s *Settings) checkHostResolves(inv *Inventory, f *Findings, host string, t
 		return got
 	}
 	if len(silent) > 0 {
-		// The appliance may sit on a network the servers do not answer, or behind a firewall that drops
-		// its queries, while the management VMs reach them.
 		known := ""
 		if len(denied) > 0 {
 			known = " " + strings.Join(denied, ", ") + "."
@@ -144,8 +124,6 @@ func joinAddrs(addrs []netip.Addr) string {
 	return strings.Join(out, ", ")
 }
 
-// dnsCandidates are the names a management VM's resolver may try for the host: the name as given and
-// then with each search domain of the settings.
 func (s *Settings) dnsCandidates(host string) []string {
 	names := []string{host}
 	for _, d := range s.SearchDomains {
@@ -156,20 +134,14 @@ func (s *Settings) dnsCandidates(host string) []string {
 	return names
 }
 
-// outcome is what a server did with one query.
 type outcome int
 
 const (
-	// found is an answer with addresses.
 	found outcome = iota
-	// absent is NXDOMAIN, or an answer without addresses.
 	absent
-	// failed is silence, an error or a SERVFAIL or REFUSED, which say nothing of the name.
 	failed
 )
 
-// askDNS asks one server for every candidate name, which are asked at once. The first candidate with
-// addresses wins. The server does not know the host only when it said so of every candidate.
 func (inv *Inventory) askDNS(server string, names []string) dnsAnswer {
 	results := make([]dnsAnswer, len(names))
 	outcomes := make([]outcome, len(names))
@@ -189,8 +161,6 @@ func (inv *Inventory) askDNS(server string, names []string) dnsAnswer {
 	return dnsAnswer{server: server, known: true, problem: "does not know it"}
 }
 
-// askDNSName asks for a name's A and AAAA records at once. The resolver of the appliance is left
-// out, as its hosts file and search list are not the VMs'.
 func (inv *Inventory) askDNSName(server, name string) (dnsAnswer, outcome) {
 	var results [2]struct {
 		addrs []netip.Addr
@@ -212,7 +182,6 @@ func (inv *Inventory) askDNSName(server, name string) (dnsAnswer, outcome) {
 	}
 }
 
-// queryDNS sends one query over UDP, and over TCP when the reply is truncated.
 func (inv *Inventory) queryDNS(server, name string, qtype dnsmessage.Type) ([]netip.Addr, outcome) {
 	port, timeout := inv.DNSPort, inv.DNSTimeout
 	if port == "" {
@@ -267,9 +236,6 @@ func (inv *Inventory) queryDNS(server, name string, qtype dnsmessage.Type) ([]ne
 	return addrs, found
 }
 
-// exchange sends a packet and reads the reply, over TCP with the two-byte length that stream
-// transport adds.
-// ok is false for any failure, which the check files as a server that did not answer.
 func exchange(ctx context.Context, network, address string, packet []byte, query *dnsmessage.Message) (dnsmessage.Message, bool) {
 	var d net.Dialer
 	conn, err := d.DialContext(ctx, network, address)
@@ -291,8 +257,6 @@ func exchange(ctx context.Context, network, address string, packet []byte, query
 	return m, true
 }
 
-// repliesTo tells whether a reply is to the query: the same ID and question. The question's name is
-// compared without regard to case, as a server may change it.
 func repliesTo(reply, query *dnsmessage.Message) bool {
 	if !reply.Response || reply.ID != query.ID || len(reply.Questions) != 1 {
 		return false
@@ -301,8 +265,6 @@ func repliesTo(reply, query *dnsmessage.Message) bool {
 	return got.Type == want.Type && got.Class == want.Class && strings.EqualFold(got.Name.String(), want.Name.String())
 }
 
-// exchangeDatagram keeps reading until the reply to the query arrives or the deadline passes, since a
-// stray datagram on the socket is not the server's answer.
 func exchangeDatagram(conn net.Conn, packet []byte, query *dnsmessage.Message) (dnsmessage.Message, bool) {
 	if _, err := conn.Write(packet); err != nil {
 		return dnsmessage.Message{}, false

@@ -16,7 +16,6 @@ import (
 	"testing"
 )
 
-// providerPackage is a provider's package as the registry serves it: a zip of its binary.
 func providerPackage(t *testing.T, binary string) []byte {
 	t.Helper()
 	var b bytes.Buffer
@@ -34,8 +33,6 @@ func providerPackage(t *testing.T, binary string) []byte {
 	return b.Bytes()
 }
 
-// The appliance's OpenTofu, the real one, installs the module's providers from the release's own
-// copies beside the module, checked against the module's lock file, and from nowhere else.
 func TestInitInstallsTheProvidersTheReleaseCarries(t *testing.T) {
 	t.Parallel()
 	tofu, err := exec.LookPath("tofu")
@@ -56,7 +53,6 @@ func TestInitInstallsTheProvidersTheReleaseCarries(t *testing.T) {
 	if err = os.WriteFile(pkg, shipped, privateFile); err != nil {
 		t.Fatal(err)
 	}
-	// setUp has the module require the providers and pin each to its package's checksum.
 	a := &Appliance{Dir: t.TempDir(), Module: module, Tofu: tofu, Log: slog.New(slog.DiscardHandler)}
 	setUp := func(pins map[string][]byte) {
 		t.Helper()

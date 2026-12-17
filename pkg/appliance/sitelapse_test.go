@@ -15,8 +15,6 @@ import (
 	"time"
 )
 
-// saveLapsedSiteCA applies settings with no site CA and then has the saved ones carry a site CA
-// that has since expired, as a site CA does that nobody replaced.
 func saveLapsedSiteCA(t *testing.T, a *Appliance, ready chan []byte) *Settings {
 	t.Helper()
 	a.Release = "0.1.0"
@@ -65,7 +63,6 @@ func TestCheckAcceptsTheSavedSiteCAThatHasLapsedAndRefusesANewOne(t *testing.T) 
 	}
 }
 
-// lapsedAuthority is a CA certificate that expired a minute ago.
 func lapsedAuthority(t *testing.T) string {
 	t.Helper()
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)

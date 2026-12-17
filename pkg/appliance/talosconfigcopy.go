@@ -13,20 +13,12 @@ import (
 	"filippo.io/age"
 )
 
-// machineSecretsAddress is the module's Talos machine secrets, which its client configuration is made from.
 const machineSecretsAddress = moduleAddress + "talos_machine_secrets.this"
 
-// talosconfigCopyPath is the admin talosconfig as the first run's early step kept it, sealed with the
-// state's key. A running or failed apply leaves the state unreadable, and the talosconfig is what
-// repairs a stuck first install.
 func (a *Appliance) talosconfigCopyPath() string {
 	return filepath.Join(a.workdir(), "talosconfig.age")
 }
 
-// keepTalosconfig applies only the resources the admin talosconfig needs, which touch no Proxmox VE
-// resource, and keeps the talosconfig the state then holds. It runs before the full apply of a
-// management cluster that is not up yet. A run on the same secrets finds the same talosconfig, and a
-// failure only leaves the last copy, since the full apply goes on without it.
 func (a *Appliance) keepTalosconfig(ctx context.Context, j *Job, env []string, key string) {
 	if a.Ready() {
 		return
@@ -69,7 +61,6 @@ func (a *Appliance) sealTalosconfig(talosconfig []byte, key string) error {
 	return WriteFileAtomic(a.talosconfigCopyPath(), sealed.Bytes())
 }
 
-// keptTalosconfig opens the kept copy with the state's key. found is false where none is kept.
 func (a *Appliance) keptTalosconfig(key string) ([]byte, bool, error) {
 	sealed, err := os.ReadFile(a.talosconfigCopyPath())
 	switch {

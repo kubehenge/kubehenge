@@ -20,24 +20,15 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/pve"
 )
 
-// fakeDNS is a DNS server on a loopback address. It answers the names in records, says NXDOMAIN to
-// any other, and never answers when silent.
 type fakeDNS struct {
-	records map[string][]netip.Addr
-	silent  bool
-	// servfail names get SERVFAIL.
+	records  map[string][]netip.Addr
+	silent   bool
 	servfail []string
-	// truncate has UDP replies carry no answers and the truncation flag, so that a client asks again
-	// over TCP.
 	truncate bool
-	// strays has each answer preceded by a reply with another ID and one to another question.
-	strays bool
-	// asked counts the queries, when set.
-	asked *atomic.Int32
+	strays   bool
+	asked    *atomic.Int32
 }
 
-// serveDNS starts the fakes on 127.0.0.1, 127.0.0.2 and so on, all on one port, and returns that port
-// and the addresses.
 func serveDNS(t *testing.T, fakes ...fakeDNS) (string, []string) {
 	t.Helper()
 	port := "0"
@@ -87,7 +78,6 @@ func (d fakeDNS) serveTCP(l net.Listener) {
 	}
 }
 
-// answer is the reply to a query.
 func (d fakeDNS) answer(q *dnsmessage.Message) *dnsmessage.Message {
 	if d.asked != nil {
 		d.asked.Add(1)
@@ -117,7 +107,6 @@ func (d fakeDNS) answer(q *dnsmessage.Message) *dnsmessage.Message {
 	return &reply
 }
 
-// listenUDP listens on a loopback address and closes the socket when the test ends.
 func listenUDP(t *testing.T, address string) net.PacketConn {
 	t.Helper()
 	c, err := (&net.ListenConfig{}).ListenPacket(context.Background(), "udp", address)
@@ -128,8 +117,6 @@ func listenUDP(t *testing.T, address string) net.PacketConn {
 	return c
 }
 
-// sendStrays sends two replies that are not the answer, each with 10.9.9.9: one with another ID and
-// one to another question.
 func sendStrays(c net.PacketConn, to net.Addr, q *dnsmessage.Message) {
 	for _, other := range []bool{false, true} {
 		var stray dnsmessage.Message
@@ -183,7 +170,6 @@ func knows(addrs ...string) fakeDNS {
 	return d
 }
 
-// dnsCase runs the preflight against fake servers and returns its findings.
 func dnsCase(t *testing.T, url string, fakes ...fakeDNS) Findings {
 	t.Helper()
 	port, servers := serveDNS(t, fakes...)
@@ -252,7 +238,6 @@ func TestPreflightDNSAServerThatDeniesTheNameAfterOneThatKnowsItIsFine(t *testin
 	}
 }
 
-// proxyCase checks a proxy host name, with the Proxmox VE URL an IP address.
 func proxyCase(t *testing.T, proxyURL string, fakes ...fakeDNS) Findings {
 	t.Helper()
 	port, servers := serveDNS(t, fakes...)
@@ -284,7 +269,6 @@ func TestPreflightDNSEverySilentServerWarnsInsteadOfRefusing(t *testing.T) {
 	mentions(t, f.Warnings, "Could not check from the appliance", "pve.example.org", "127.0.0.1, 127.0.0.2", "cannot reach Proxmox VE")
 }
 
-// shortNameCase asks for the name pvevip with the search domain corp.example.
 func shortNameCase(t *testing.T, fake fakeDNS) Findings {
 	t.Helper()
 	port, servers := serveDNS(t, fake)
@@ -309,7 +293,6 @@ func TestPreflightDNSShortNameResolvingNowhereIsRefused(t *testing.T) {
 	mentions(t, f.Errors, "pvevip does not resolve", "127.0.0.1 does not know it")
 }
 
-// hostsFileName is a dotted name this machine's hosts file holds, or empty.
 func hostsFileName() string {
 	path := "/etc/hosts"
 	if runtime.GOOS == "windows" {
@@ -449,8 +432,6 @@ func TestPreflightDNSDualStackServerList(t *testing.T) {
 	}
 }
 
-// isoCase returns the warnings for storages: disks and cloud-init images, shared or not, on the
-// nodes.
 func isoCase(vmShared, isoShared bool, nodes ...string) []string {
 	s := bucketed(nodes[0])
 	s.Nodes = nodes

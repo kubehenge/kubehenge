@@ -13,8 +13,6 @@ import (
 	"testing"
 )
 
-// tofuConfig is what the root config the appliance writes and the module it calls declare, read
-// from their files, so that an address the fake OpenTofu takes is checked as the real one checks it.
 type tofuConfig struct {
 	rootVars, moduleVars, resources, modules map[string]bool
 }
@@ -81,7 +79,6 @@ func readTofuConfig(t *testing.T) tofuConfig {
 	return c
 }
 
-// address tells why addr names nothing in the root config's state, or "" when it names something.
 func (c tofuConfig) address(addr string) string {
 	rest, ok := strings.CutPrefix(addr, moduleAddress)
 	if !ok {
@@ -100,7 +97,6 @@ func (c tofuConfig) address(addr string) string {
 	return ""
 }
 
-// check returns what in one call's arguments OpenTofu would refuse, or match nothing with.
 func (c tofuConfig) check(args []string) []string {
 	var bad []string
 	for i, arg := range args {
@@ -123,8 +119,6 @@ func (c tofuConfig) check(args []string) []string {
 	return bad
 }
 
-// appliedPlans lists, in order, the plans among calls that an apply of their saved plan followed,
-// each by its arguments. A plan that no apply ran is left out.
 func appliedPlans(calls [][]string) [][]string {
 	var out [][]string
 	var pending []string
@@ -140,7 +134,6 @@ func appliedPlans(calls [][]string) [][]string {
 	return out
 }
 
-// destroyApplied fails the test unless calls hold exactly one applied plan, and that a destroy.
 func destroyApplied(t *testing.T, calls [][]string) {
 	t.Helper()
 	if plans := appliedPlans(calls); len(plans) != 1 || !slices.Contains(plans[0], "-destroy") {
@@ -173,8 +166,6 @@ func tofuCalls(t *testing.T, a *Appliance) [][]string {
 	return calls
 }
 
-// Every address and variable the appliance hands OpenTofu names something the root config it
-// writes declares: Remove, with the backup volume kept or deleted, and the recreation's targets.
 func TestTofuAddressesNameTheRootConfig(t *testing.T) {
 	t.Parallel()
 	c := readTofuConfig(t)
@@ -225,8 +216,6 @@ func TestTofuAddressesNameTheRootConfig(t *testing.T) {
 	}
 }
 
-// A setup that stopped before the backups VM leaves a state without it. Removing that cluster with
-// its backups runs no apply, which would make the VM only for the destroy to delete it.
 func TestRemovingAPartMadeClusterAppliesNothing(t *testing.T) {
 	t.Parallel()
 	a, ready := newAppliance(t)
@@ -249,7 +238,6 @@ func TestRemovingAPartMadeClusterAppliesNothing(t *testing.T) {
 	if j := waitFor(t, a); j.State != StateSucceeded {
 		t.Fatalf("remove: %+v", j)
 	}
-	// The destroy is the one plan, and the one apply runs it.
 	destroyApplied(t, tofuCalls(t, a)[applied:])
 	for _, args := range tofuCalls(t, a)[applied:] {
 		if args[0] == "plan" && !slices.Contains(args, "-destroy") || args[0] == "apply" && args[len(args)-1] != planFile {

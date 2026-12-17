@@ -11,7 +11,6 @@ import (
 
 const hardened = "a passphrase only the admin knows"
 
-// setUp applies a first time with no passphrase and writes the state the real tofu would.
 func setUp(t *testing.T) *Appliance {
 	t.Helper()
 	a, _ := newAppliance(t)
@@ -27,7 +26,6 @@ func setUp(t *testing.T) *Appliance {
 	return a
 }
 
-// requirePassphrase makes the test's passphrase required, so that a wrong one is refused.
 func requirePassphrase(t *testing.T, a *Appliance) {
 	t.Helper()
 	if err := a.RequirePassphrase(t.Context(), passphrase, passphrase); err != nil {
@@ -100,7 +98,6 @@ func TestRequiredPassphrase(t *testing.T) {
 	}
 }
 
-// An appliance set up with a passphrase keeps it as the key once an action opens the state with it.
 func TestAPassphraseStateKeepsItsKey(t *testing.T) {
 	t.Parallel()
 	a, _ := newAppliance(t)
@@ -133,7 +130,6 @@ func TestAPassphraseStateKeepsItsKey(t *testing.T) {
 	}
 }
 
-// What automatic upgrades keep holds the passphrase only while one is required.
 func TestUnattendedKeepsThePassphraseOnlyWhenRequired(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()

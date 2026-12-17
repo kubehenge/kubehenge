@@ -23,9 +23,6 @@ func TestSiteCAIsSavedAsTheChartAndModuleTakeIt(t *testing.T) {
 	}
 }
 
-// TestProxyAndChartMirrorAuthoritiesAreSavedAsCertificatesAlone holds the two authorities to the
-// site CA's rule: what lies between the blocks, such as a key's text commented out, never reaches
-// the management nodes' trust roots or the proxy add-on's secret.
 func TestProxyAndChartMirrorAuthoritiesAreSavedAsCertificatesAlone(t *testing.T) {
 	t.Parallel()
 	lf := validAuthority(t)
@@ -48,7 +45,6 @@ func TestProxyAndChartMirrorAuthoritiesAreSavedAsCertificatesAlone(t *testing.T)
 			t.Errorf("the module's %s authority holds the text between the blocks: %v", what, v)
 		}
 	}
-	// A refused authority stays as given, for the form to show it again with its problem.
 	damaged := strings.Replace(lf, "-----BEGIN", "----BEGIN", 1)
 	refused := settings("pve1")
 	refused.Proxy = &Proxy{URL: "http://proxy.example.com:3128", CABundle: damaged}
@@ -56,7 +52,6 @@ func TestProxyAndChartMirrorAuthoritiesAreSavedAsCertificatesAlone(t *testing.T)
 	if err := refused.Validate(); err == nil || refused.Proxy.CABundle != damaged || refused.ChartRepositories.CABundle != damaged {
 		t.Errorf("a damaged authority: %v, proxy %q, chart mirror %q, want it refused and left as given", err, refused.Proxy.CABundle, refused.ChartRepositories.CABundle)
 	}
-	// Without a mirror the chart authority has one problem, whatever its text, and stays as given.
 	for _, bundle := range []string{damaged, messy} {
 		var p problems
 		alone := &ChartRepositories{CABundle: bundle}
