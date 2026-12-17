@@ -529,7 +529,7 @@ function TakeOverDialog({
       }
     >
       <p>
-        This state is from apply {stale.local}, the cluster at apply {stale.cluster}. The next apply undoes the newer
+        The cluster is at apply {stale.cluster} and this state at apply {stale.local}. The next apply undoes the newer
         changes.
       </p>
       {(stale.localRelease ?? "") !== "" && (stale.clusterRelease ?? "") !== "" && (
