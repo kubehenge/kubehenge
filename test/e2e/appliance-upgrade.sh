@@ -59,6 +59,8 @@ finish() {
         pct exec "${ctid}" -- journalctl -u kubehenge.service -n 100 --no-pager >&2 || true
     fi
     [ "${status}" -eq 0 ] || stuck_state
+    # shellcheck disable=SC2310 # the cleanup goes on whatever the patch does
+    [ -z "${pool_paused:-}" ] || pool_pause false || true
     pvesh delete "/access/users/${admin}" > /dev/null 2>&1 || true
     rm -rf "${work}"
 }
@@ -140,20 +142,22 @@ attention_clear() {
     [ -z "${seen}" ]
 }
 
-# roll_done: whether the workload cluster's control plane has finished rolling: every Machine up to
-# date and none deleting, and its replicas equal to the ready and the up to date ones. The reads go
-# to the management cluster. What it finds is in seen, which the timeout's failure carries.
+# roll_done: whether the workload cluster's control plane has finished rolling: none of the control
+# plane Machines of cp-before is left (the roll may not have started when this is first asked), every
+# control plane Machine up to date and none deleting, and its replicas equal to the ready and the up to date ones.
+# The reads go to the management cluster. What it finds is in seen, which the timeout's failure carries.
 # shellcheck disable=SC2310 # a failed read is the poll's answer
 roll_done() {
     roll_ns=${cluster_path#/api/clusters/}
     roll_ns=${roll_ns%/*}
     management_get "/apis/cluster.x-k8s.io/v1beta2/namespaces/${roll_ns}/clusters/${cluster_name}" > "${work}/roll-cluster.json" &&
-        management_get "/apis/cluster.x-k8s.io/v1beta2/namespaces/${roll_ns}/machines?labelSelector=cluster.x-k8s.io%2Fcluster-name%3D${cluster_name}" > "${work}/roll-machines.json" || return 1
+        management_get "/apis/cluster.x-k8s.io/v1beta2/namespaces/${roll_ns}/machines?labelSelector=cluster.x-k8s.io%2Fcluster-name%3D${cluster_name},cluster.x-k8s.io%2Fcontrol-plane" > "${work}/roll-machines.json" || return 1
     seen=$(jq -rs '.[0].status.controlPlane as $c | "control plane \($c.replicas // 0) replicas, \($c.readyReplicas // 0) ready, \($c.upToDateReplicas // 0) up to date; machines " +
         ([.[1].items[] | "\(.metadata.name)\(if .metadata.deletionTimestamp then " deleting" else "" end)\(if any(.status.conditions[]?; .type == "UpToDate" and .status == "True") then "" else " not up to date" end)"] | join(", "))' \
         "${work}/roll-cluster.json" "${work}/roll-machines.json")
-    jq -es '.[0].status.controlPlane as $c | ($c.replicas // 0) > 0 and $c.replicas == $c.readyReplicas and $c.replicas == $c.upToDateReplicas and (.[1].items | length) > 0 and
-        all(.[1].items[]; (.metadata.deletionTimestamp | not) and any(.status.conditions[]?; .type == "UpToDate" and .status == "True"))' \
+    jq -es --rawfile old "${work}/cp-before" '.[0].status.controlPlane as $c | ($old | split("\n")) as $before |
+        ($c.replicas // 0) > 0 and $c.replicas == $c.readyReplicas and $c.replicas == $c.upToDateReplicas and (.[1].items | length) > 0 and
+        all(.[1].items[]; (.metadata.deletionTimestamp | not) and (.metadata.name as $n | $before | index($n) | not) and any(.status.conditions[]?; .type == "UpToDate" and .status == "True"))' \
         "${work}/roll-cluster.json" "${work}/roll-machines.json" > /dev/null
 }
 
@@ -165,6 +169,26 @@ worker_md() {
 # worker_roll_in_place: whether that MachineDeployment replaces a worker in place, with no extra machine.
 worker_roll_in_place() {
     worker_md | jq -e '.spec.rollout.strategy.rollingUpdate | .maxSurge == 0 and .maxUnavailable == 1' > /dev/null
+}
+
+# pool_pause <true|false>: sets or clears the paused annotation on the pool's MachineDeployment.
+# A paused one keeps its MachineSet while the topology controller still updates its spec.
+pool_pause() {
+    if [ "$1" = true ]; then value='"true"'; else value=null; fi
+    curl -sS --fail-with-body --cacert "${work}/management-ca.crt" --cert "${work}/management.crt" --key "${work}/management.key" -o /dev/null \
+        -X PATCH -H 'Content-Type: application/merge-patch+json' -d "{\"metadata\":{\"annotations\":{\"cluster.x-k8s.io/paused\":${value}}}}" \
+        "${management_api}/apis/cluster.x-k8s.io/v1beta2/namespaces/${roll_ns}/machinedeployments/${pool_md}"
+}
+
+# worker_rolled: whether none of the worker Machines of wk-before is left and every one now is up to
+# date and not deleting. What it finds is in seen, which the timeout's failure carries.
+# shellcheck disable=SC2310 # a failed read is the poll's answer
+worker_rolled() {
+    management_get "/apis/cluster.x-k8s.io/v1beta2/namespaces/${roll_ns}/machines?labelSelector=cluster.x-k8s.io%2Fcluster-name%3D${cluster_name},!cluster.x-k8s.io%2Fcontrol-plane" > "${work}/roll-workers.json" || return 1
+    seen=$(jq -r '[.items[] | "\(.metadata.name)\(if .metadata.deletionTimestamp then " deleting" else "" end)\(if any(.status.conditions[]?; .type == "UpToDate" and .status == "True") then "" else " not up to date" end)"] | join(", ")' "${work}/roll-workers.json")
+    jq -e --rawfile old "${work}/wk-before" '($old | split("\n")) as $before | (.items | length) > 0 and
+        all(.items[]; (.metadata.deletionTimestamp | not) and (.metadata.name as $n | $before | index($n) | not) and any(.status.conditions[]?; .type == "UpToDate" and .status == "True"))' \
+        "${work}/roll-workers.json" > /dev/null
 }
 
 # template_gone <vmid>: whether the template is no longer listed.
@@ -284,6 +308,19 @@ curl -sS --fail-with-body --cacert "${work}/management-ca.crt" --cert "${work}/m
     -X PATCH -H 'Content-Type: application/json-patch+json' -d "${patch}" \
     "${management_api}/apis/cluster.x-k8s.io/v1beta2/namespaces/${roll_ns}/clusters/${cluster_name}" || fail "setting the worker rollout failed"
 until_true 300 "the worker rollout to reach the MachineDeployment" worker_roll_in_place
+management_get "/apis/cluster.x-k8s.io/v1beta2/namespaces/${roll_ns}/machines?labelSelector=cluster.x-k8s.io%2Fcluster-name%3D${cluster_name},cluster.x-k8s.io%2Fcontrol-plane" |
+    jq -r '.items[].metadata.name' > "${work}/cp-before"
+[ -s "${work}/cp-before" ] || fail "the cluster has no control plane Machine"
+management_get "/apis/cluster.x-k8s.io/v1beta2/namespaces/${roll_ns}/machines?labelSelector=cluster.x-k8s.io%2Fcluster-name%3D${cluster_name},!cluster.x-k8s.io%2Fcontrol-plane" |
+    jq -r '.items[].metadata.name' > "${work}/wk-before"
+[ -s "${work}/wk-before" ] || fail "the cluster has no worker Machine"
+# The new worker booting beside the rolling control plane is the memory peak, so the pool
+# waits until the control plane has rolled.
+# shellcheck disable=SC2310 # a failed read fails the test
+pool_md=$(worker_md | jq -r '.metadata.name') || fail "the pool's MachineDeployment is not there"
+pool_paused=1
+# shellcheck disable=SC2310 # a failed patch fails the test
+pool_pause true || fail "pausing the worker pool failed"
 
 step "upgrade the management cluster to what ${new} carries"
 # The tree under test's controller image is in no release, so the apply names it, as a release
@@ -316,6 +353,11 @@ step "the cluster's control plane has finished rolling onto this release's templ
 until_true 900 "the control plane of ${cluster_name} to finish rolling" roll_done
 # shellcheck disable=SC2310 # a failed read fails the test
 worker_roll_in_place || fail "the topology reverted the worker rollout during the roll"
+step "the worker pool rolls onto this release's templates"
+# shellcheck disable=SC2310 # a failed patch fails the test
+pool_pause false || fail "resuming the worker pool failed"
+pool_paused=
+until_true 900 "the worker of ${cluster_name} to finish rolling" worker_rolled
 # The old node's pods outlive it until the garbage collector removes them, and show as not ready or
 # Failed meanwhile, so the checks start once the Needs-attention list has emptied.
 step "the old node's pods have left the Needs-attention list"
