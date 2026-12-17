@@ -59,7 +59,7 @@ const maxWorkloadPoolDepth = 2
 // one level.
 func ValidWorkloadPool(pool string) error {
 	if len(pool) > MaxWorkloadPool {
-		return fmt.Errorf("workload pool %q is %d characters; at most %d, since the clusters' Proxmox VE user IDs are limited to %d", pool, len(pool), MaxWorkloadPool, maxUserID)
+		return fmt.Errorf("workload pool %q is %d characters. The most allowed is %d, since the clusters' Proxmox VE user IDs are limited to %d", pool, len(pool), MaxWorkloadPool, maxUserID)
 	}
 	segments := strings.Split(pool, "/")
 	if len(segments) > maxWorkloadPoolDepth {

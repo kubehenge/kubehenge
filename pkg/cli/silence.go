@@ -126,7 +126,7 @@ func newUnsilenceCommand() *cobra.Command {
 			if _, err := o.call(cmd.Context(), http.MethodDelete, path, nil); err != nil {
 				return err
 			}
-			_, _ = fmt.Fprintf(cmd.OutOrStdout(), "%s no longer silenced\n", subjectOf(args[0], machine))
+			_, _ = fmt.Fprintf(cmd.OutOrStdout(), "%s unsilenced\n", subjectOf(args[0], machine))
 			return nil
 		},
 	}

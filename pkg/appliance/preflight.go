@@ -366,7 +366,7 @@ func (s *Settings) warnHDD(inv *Inventory, f *Findings) {
 		}
 	}
 	if len(nodes) > 0 {
-		f.Warnings = append(f.Warnings, fmt.Sprintf("Datastore %s sits on hard disks on %s. etcd needs SSD or NVMe, so installs may time out. Choose an SSD-backed datastore.", s.VMDatastore, strings.Join(nodes, ", ")))
+		f.Warnings = append(f.Warnings, fmt.Sprintf("Storage %s sits on hard disks on %s. etcd needs SSD or NVMe, so installs may time out. Choose SSD-backed storage.", s.VMDatastore, strings.Join(nodes, ", ")))
 	}
 }
 

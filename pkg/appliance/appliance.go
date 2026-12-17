@@ -161,7 +161,7 @@ var ErrPassphrase = errors.New("the passphrase does not open the management clus
 var errAlreadyDestroyed = errors.New("the management cluster is destroyed already")
 
 // ErrRemovalUnfinished is an apply refused while a removal that began has not ended.
-var ErrRemovalUnfinished = errors.New("a removal of the management cluster did not finish. Remove it again to finish it, since an apply now would make a second backup volume")
+var ErrRemovalUnfinished = errors.New("a removal of the management cluster did not finish. Remove it again to finish it, before applying again")
 
 // KubeconfigPath is the interface's kubeconfig for the management cluster.
 func (a *Appliance) KubeconfigPath() string { return filepath.Join(a.Dir, "interface.kubeconfig") }
