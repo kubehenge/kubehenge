@@ -145,7 +145,7 @@ jobs:
     uses: ./.github/workflows/e2e-lane.yml # zizmor: ignore[self-repository]
     permissions:
       contents: read
-      checks: write
+      checks: write # Each try's runner beacon (test/e2e/ci/beacon.sh).
     with:
       test: ${{ matrix.test }}
       fresh: ${{ github.event_name == 'schedule' || inputs.fresh == true }}
@@ -159,7 +159,7 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     permissions:
-      actions: read
+      actions: read # to read each lane's own verdict
     steps:
       - env:
           SCOPE: ${{ needs.scope.result }}

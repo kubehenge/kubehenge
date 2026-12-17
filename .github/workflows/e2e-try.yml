@@ -46,7 +46,7 @@ jobs:
     runs-on: ubuntu-26.04
     permissions:
       contents: read
-      checks: write
+      checks: write # The runner's beacon (test/e2e/ci/beacon.sh) keeps its record in a check run.
     timeout-minutes: 220
     outputs:
       handed-back: >-

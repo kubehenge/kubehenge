@@ -56,10 +56,10 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 30
     permissions:
-      contents: read
-      checks: read
-      actions: read
-      pull-requests: read
+      contents: read # Reads the tagged source, the tag, and the signatures GitHub verified.
+      checks: read # Reads the checks the release commit's pull request passed.
+      actions: read # Reads the nightly end-to-end run.
+      pull-requests: read # Finds the pull request that landed the release commit.
     outputs:
       version: ${{ steps.version.outputs.version }}
     steps:
@@ -213,7 +213,7 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 20
     permissions:
-      contents: read
+      contents: read # Reads the tagged source.
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -236,8 +236,8 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 45
     permissions:
-      contents: read
-      packages: write
+      contents: read # Reads the tagged source and the previous release's index.
+      packages: write # Pushes the controller's and the providers' images.
     outputs:
       controller: ${{ steps.images.outputs.controller }}
       capmox: ${{ steps.images.outputs.capmox }}
@@ -357,8 +357,8 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 20
     permissions:
-      contents: read
-      packages: read
+      contents: read # Reads the SBOM script, syft's settings and the lock files at the tag.
+      packages: read # Pulls the images, which ghcr.io keeps private until they are made public.
     env:
       VERSION: ${{ needs.gate.outputs.version }}
       CONTROLLER: ${{ needs.build.outputs.controller }}
@@ -414,10 +414,10 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 20
     permissions:
-      contents: read
-      packages: write
-      id-token: write
-      attestations: write
+      contents: read # Fetches scripts/tools.sh at the tag, to install cosign by its checksum.
+      packages: write # Pushes the images' signatures and attestations beside them.
+      id-token: write # Sigstore signs against this token.
+      attestations: write # Stores the attestations on the repository.
     env:
       VERSION: ${{ needs.gate.outputs.version }}
       CONTROLLER: ${{ needs.build.outputs.controller }}

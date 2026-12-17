@@ -21,10 +21,10 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 20
     permissions:
-      security-events: write
-      actions: read
-      contents: read
-      id-token: write
+      security-events: write # Uploads the result to code scanning.
+      actions: read # Scorecard scores the CI checks from the workflow run history.
+      contents: read # Reads the repository it is scoring.
+      id-token: write # Signs the published result, so nothing but this workflow can forge it.
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

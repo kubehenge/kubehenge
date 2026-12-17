@@ -84,7 +84,7 @@ jobs:
     timeout-minutes: 10
     environment: release-index
     permissions:
-      contents: read
+      contents: read # Downloads the latest release's files.
     outputs:
       signed: ${{ steps.sign.outputs.signed }}
       tag: ${{ steps.sign.outputs.tag }}
@@ -285,8 +285,8 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     permissions:
-      pages: write
-      id-token: write
+      pages: write # publishes the built site
+      id-token: write # proves to Pages that this workflow built it
     environment:
       name: github-pages
       url: ${{ steps.deploy.outputs.page_url }}

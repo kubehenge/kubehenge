@@ -24,7 +24,7 @@ jobs:
     uses: ./.github/workflows/e2e-try.yml # zizmor: ignore[self-repository]
     permissions:
       contents: read
-      checks: write
+      checks: write # The try's runner beacon (test/e2e/ci/beacon.sh).
     with:
       test: ${{ inputs.test }}
       fresh: ${{ inputs.fresh }}
@@ -37,7 +37,7 @@ jobs:
     uses: ./.github/workflows/e2e-try.yml # zizmor: ignore[self-repository]
     permissions:
       contents: read
-      checks: write
+      checks: write # The try's runner beacon (test/e2e/ci/beacon.sh).
     with:
       test: ${{ inputs.test }}
       fresh: ${{ inputs.fresh }}
@@ -50,7 +50,7 @@ jobs:
     uses: ./.github/workflows/e2e-try.yml # zizmor: ignore[self-repository]
     permissions:
       contents: read
-      checks: write
+      checks: write # The try's runner beacon (test/e2e/ci/beacon.sh).
     with:
       test: ${{ inputs.test }}
       fresh: ${{ inputs.fresh }}
@@ -63,7 +63,7 @@ jobs:
     uses: ./.github/workflows/e2e-try.yml # zizmor: ignore[self-repository]
     permissions:
       contents: read
-      checks: write
+      checks: write # The try's runner beacon (test/e2e/ci/beacon.sh).
     with:
       test: ${{ inputs.test }}
       fresh: ${{ inputs.fresh }}

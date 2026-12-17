@@ -20,12 +20,12 @@ jobs:
     # A called workflow gets no more than its caller is given, and a job inside it that asks for
     # more stops the whole run before a single step.
     permissions:
-      contents: read
-      checks: read
-      pull-requests: read
-      packages: write
-      id-token: write
-      attestations: write
+      contents: read # The build reads the tagged source.
+      checks: read # Only the gate job uses it, to read the checks the release commit passed.
+      pull-requests: read # Only the gate job uses it, to find the commit's pull request.
+      packages: write # Only the build and attest jobs use it, to push the images and signatures.
+      id-token: write # Only the attest job uses it, to sign.
+      attestations: write # Only the attest job uses it, to store the attestations.
     uses: ./.github/workflows/release-build.yml # zizmor: ignore[self-repository]
     secrets:
       RELEASE_KEY: ${{ secrets.RELEASE_KEY }}
@@ -37,8 +37,8 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 15
     permissions:
-      contents: read
-      packages: read
+      contents: read # Fetches scripts/tools.sh, to install cosign by its checksum.
+      packages: read # Reads the images and their signatures, private on ghcr.io until made public.
     env:
       VERSION: ${{ needs.build.outputs.version }}
       CONTROLLER: ${{ needs.build.outputs.controller }}
@@ -129,8 +129,8 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 15
     permissions:
-      contents: write
-      actions: write
+      contents: write # Creates the release, uploads its files and publishes it.
+      actions: write # Starts the website's workflow, which publishes the index appliances read.
     env:
       VERSION: ${{ needs.build.outputs.version }}
       GH_TOKEN: ${{ github.token }}

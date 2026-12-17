@@ -36,8 +36,8 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 45
     permissions:
-      contents: read
-      security-events: write
+      contents: read # Reads the source it analyses.
+      security-events: write # Uploads the findings to code scanning.
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

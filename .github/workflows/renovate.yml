@@ -18,8 +18,8 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 30
     permissions:
-      contents: read
-      pull-requests: read
+      contents: read # to check out the branch and main, which the e2e scope compares against
+      pull-requests: read # to find whether the branch's pull request is a draft
     env:
       GOTOOLCHAIN: local
       GOPROXY: https://proxy.golang.org|direct
@@ -89,8 +89,8 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     permissions:
-      contents: write
-      actions: write
+      contents: write # to commit the refreshed files to the branch
+      actions: write # to start the workflows of the required checks on the branch
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

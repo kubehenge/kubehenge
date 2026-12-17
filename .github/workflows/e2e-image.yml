@@ -115,7 +115,7 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     permissions:
-      actions: read
+      actions: read # lists the cache's entries
       contents: read
     outputs:
       missing: ${{ steps.missing.outputs.missing }}
@@ -219,7 +219,7 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     permissions:
-      actions: write
+      actions: write # deletes cache entries
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
