@@ -46,7 +46,6 @@ func TestAMachineIsCordonedAndUncordoned(t *testing.T) {
 	}
 	expect(t, dev.do("PUT", "/api/clusters/default/one/machines/one-gone/cordon", ""), http.StatusNotFound)
 
-	// Without the identity's token, the interface says so.
 	if err := h.kube.Delete(context.Background(), &corev1.Secret{Namespace: "default", Name: provisioner.IdentitySecretName("one", provisioner.IdentityNodes)}); err != nil {
 		t.Fatal(err)
 	}

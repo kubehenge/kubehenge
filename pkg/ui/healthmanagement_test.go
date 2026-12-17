@@ -16,8 +16,6 @@ import (
 	ctrlfake "sigs.k8s.io/controller-runtime/pkg/client/fake"
 )
 
-// A management cluster without a control-plane provider serves none of its kinds. The health read
-// carries on without that object instead of failing the control-plane section.
 func TestReadControlPlaneSkipsAKindNoProviderServes(t *testing.T) {
 	t.Parallel()
 	scheme := runtime.NewScheme()
@@ -202,7 +200,6 @@ func TestControlPlaneFalseBecauseAMachineIsLeavingIsProgress(t *testing.T) {
 	if got := whatsOf(controlPlaneItems(t, []clusterv1.Machine{rolloutMachine("a", metav1.ConditionTrue), joining}, etcd)); len(got) != 0 {
 		t.Errorf("a machine joining gives %q, want nothing", got)
 	}
-	// A new machine with its node, not ready yet, is still joining until settling has passed.
 	joined := rolloutMachine("c", metav1.ConditionFalse)
 	joined.Status.Conditions[0].LastTransitionTime = metav1.NewTime(rolloutNow.Add(-time.Minute))
 	if got := whatsOf(controlPlaneItems(t, []clusterv1.Machine{rolloutMachine("a", metav1.ConditionTrue), deletedMachine("b", metav1.ConditionTrue), joined}, etcd)); len(got) != 0 {

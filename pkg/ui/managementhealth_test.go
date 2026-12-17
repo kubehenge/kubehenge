@@ -150,8 +150,6 @@ func TestManagementHealthIsForThoseWhoMaySetUp(t *testing.T) {
 	readHealth(t, h, "dev@pve", http.StatusForbidden)
 }
 
-// A management cluster that does not answer is reported, not failed: the page that repairs it
-// has to keep working.
 func TestManagementHealthSaysWhenTheClusterDoesNotAnswer(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)

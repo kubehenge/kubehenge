@@ -10,7 +10,6 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
 )
 
-// A default certificate cert-manager does not issue is a warning with its reason and the docs.
 func TestHealthSaysTheDefaultCertificateIsNotIssued(t *testing.T) {
 	t.Parallel()
 	c := &clusterv1.Cluster{Name: "web", Status: clusterv1.ClusterStatus{Conditions: []metav1.Condition{{

@@ -11,8 +11,6 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 )
 
-// admissionDenial returns the message of a policy's denial, which arrives as a 403 like an RBAC
-// refusal but is the policy's own answer. It is empty for any other error.
 func admissionDenial(err error) string {
 	var status apierrors.APIStatus
 	if !errors.As(err, &status) {
@@ -26,9 +24,6 @@ func admissionDenial(err error) string {
 	return ""
 }
 
-// kubeCause names why a request to the management cluster failed and the next step, for the
-// interface and, through its answers, the CLI. Other causes keep the plain "did not answer", with
-// the real error in the journal under the reference id.
 func kubeCause(err error) string {
 	var unknownCA x509.UnknownAuthorityError
 	var invalid x509.CertificateInvalidError

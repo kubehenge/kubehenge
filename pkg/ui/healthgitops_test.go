@@ -10,7 +10,6 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
 )
 
-// A repository the GitOps engine does not sync is a warning with the engine's message and the docs.
 func TestHealthSaysTheRepositoryIsNotSynced(t *testing.T) {
 	t.Parallel()
 	c := &clusterv1.Cluster{Name: "web", Status: clusterv1.ClusterStatus{Conditions: []metav1.Condition{{

@@ -66,7 +66,6 @@ func TestMachinesAreMarkedForReplacementAndKept(t *testing.T) {
 		t.Error("the mark stays after taking it back")
 	}
 
-	// A machine is reached only through its own cluster.
 	expect(t, dev.do("PUT", "/api/clusters/default/one/machines/two-cp-1/replacement", ""), http.StatusNotFound)
 	expect(t, dev.do("PUT", "/api/clusters/default/one/machines/one-cp-9/replacement", ""), http.StatusNotFound)
 	if marked(theirs) {
@@ -109,7 +108,6 @@ func TestReplacingAndDeletingMachinesIsRefusedWhereItCannotWork(t *testing.T) {
 	refused("PUT", "/api/clusters/default/rolling/machines/rolling-cp-1/replacement", "Upgrading to")
 	refused("DELETE", "/api/clusters/default/rolling/machines/rolling-w-1", "Upgrading to")
 	refused("PUT", "/api/clusters/default/lone/machines/lone-cp-1/replacement", "Scale the control plane up first")
-	// A worker has no etcd to keep, and a view says what each machine may not do.
 	expect(t, dev.do("PUT", "/api/clusters/default/lone/machines/lone-w-1/replacement", ""), http.StatusNoContent)
 	for name, want := range map[string]string{"paused": actionReplace, "lone": actionReplace} {
 		rec := dev.do("GET", "/api/clusters/default/"+name, "")
@@ -202,7 +200,6 @@ func TestAWorkerIsDeletedAndItsPoolShrinks(t *testing.T) {
 		t.Errorf("md-0 has %d workers, want %d", n, before-1)
 	}
 
-	// A control plane is replaced, not deleted, and an autoscaled pool's workers are the autoscaler's.
 	expect(t, dev.do("DELETE", "/api/clusters/default/one/machines/one-cp-1", ""), http.StatusConflict)
 	expect(t, dev.do("DELETE", "/api/clusters/default/two/machines/two-md-0-a", ""), http.StatusConflict)
 	expect(t, dev.do("DELETE", "/api/clusters/default/one/machines/two-md-0-a", ""), http.StatusNotFound)
@@ -279,7 +276,6 @@ func TestAMarkedMachineSaysWhatHoldsItsReplacementBack(t *testing.T) {
 	}
 }
 
-// A machine whose VM's firewall cannot be written says so in the row's waiting text, ready or not.
 func TestMachineRowSaysTheFirewallIsNotWritten(t *testing.T) {
 	t.Parallel()
 	m := clusterMachine("one", "one-cp-0")
@@ -296,8 +292,6 @@ func TestMachineRowSaysTheFirewallIsNotWritten(t *testing.T) {
 	}
 }
 
-// A machine whose VM runs without its address shows why in the row's waiting text, and one that is
-// ready shows nothing of it.
 func TestMachineRowSaysTheAddressIsUnavailable(t *testing.T) {
 	t.Parallel()
 	m := clusterMachine("one", "one-cp-0")

@@ -22,7 +22,6 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/pve"
 )
 
-// machineOf describes one of a cluster's machines, on the Proxmox VE node its VM runs on.
 func machineOf(m *clusterv1.Machine, proxmoxNode string) machineView {
 	mv := machineView{
 		Name:        m.Name,
@@ -42,7 +41,6 @@ func machineOf(m *clusterv1.Machine, proxmoxNode string) machineView {
 	mv.Waiting = waitingOn(m)
 	if _, marked := m.Annotations[clusterv1.RemediateMachineAnnotation]; marked {
 		mv.Replacing = true
-		// What holds the replacement back, such as a control plane that would lose etcd's majority.
 		if owner := meta.FindStatusCondition(m.Status.Conditions, clusterv1.MachineOwnerRemediatedCondition); owner != nil && owner.Message != "" {
 			mv.Waiting = owner.Message
 		}
@@ -65,8 +63,6 @@ func machineOf(m *clusterv1.Machine, proxmoxNode string) machineView {
 	return mv
 }
 
-// waitingOn says what holds a machine back: what its Ready condition waits for, the address it
-// lacks, or a firewall the controller cannot write.
 func waitingOn(m *clusterv1.Machine) string {
 	ready := meta.IsStatusConditionTrue(m.Status.Conditions, clusterv1.MachineReadyCondition)
 	waiting := ""
@@ -82,10 +78,6 @@ func waitingOn(m *clusterv1.Machine) string {
 	return waiting
 }
 
-// machineBlocks are the actions on one machine that cannot start now. A paused cluster does not
-// replace or delete machines, so those would only queue. A rolling upgrade has its own machine
-// swaps in hand. A lone control-plane node has no second one to keep etcd's majority, and Cluster
-// API refuses to remediate it. Rebooting, keeping and cordoning go through whatever the cluster does.
 func machineBlocks(c *clusterv1.Cluster, role string, now time.Time) map[string]block {
 	b := map[string]block{}
 	moving, rolling := changing(c, now)
@@ -108,10 +100,6 @@ func machineBlocks(c *clusterv1.Cluster, role string, now time.Time) map[string]
 	return b
 }
 
-// replaceMachine marks one of a cluster's machines for its health check to replace, as
-// `kubectl annotate machine <name> cluster.x-k8s.io/remediate-machine=` does. Cluster API then
-// replaces it as it would a node that stays not ready: workers one at a time, and a control plane
-// only while etcd keeps its majority.
 func (s *Server) replaceMachine(w http.ResponseWriter, r *http.Request, u user) {
 	c, m, ok := s.liveMachine(w, r, u, privChange)
 	if !ok {
@@ -128,19 +116,14 @@ func (s *Server) replaceMachine(w http.ResponseWriter, r *http.Request, u user) 
 	s.annotateMachine(w, r, u, c, m, fmt.Appendf(nil, `{"metadata":{"annotations":{%q:""}}}`, clusterv1.RemediateMachineAnnotation))
 }
 
-// keepMachine takes the mark back, for a machine Cluster API has not begun to replace.
 func (s *Server) keepMachine(w http.ResponseWriter, r *http.Request, u user) {
 	s.patchMachine(w, r, u, fmt.Appendf(nil, `{"metadata":{"annotations":{%q:null}}}`, clusterv1.RemediateMachineAnnotation))
 }
 
-// forgetRequest confirms by the machine's name which machine to let go of.
 type forgetRequest struct {
 	Confirm string `json:"confirm"`
 }
 
-// forgetMachine asks Kubehenge to let go of a machine that cannot finish deleting, without destroying
-// its VM, as `kubectl annotate machine <name> kubehenge.dev/forget-machine=<name>` does. The controller
-// holds the guard that refuses a machine whose VM still runs on a node that answers.
 func (s *Server) forgetMachine(w http.ResponseWriter, r *http.Request, u user) {
 	c, m, ok := s.clusterMachine(w, r, u, privKubeconfig)
 	if !ok {
@@ -166,18 +149,14 @@ func (s *Server) forgetMachine(w http.ResponseWriter, r *http.Request, u user) {
 	w.WriteHeader(http.StatusAccepted)
 }
 
-// cordonMachine keeps new pods off a machine's node, as `kubectl cordon` does.
 func (s *Server) cordonMachine(w http.ResponseWriter, r *http.Request, u user) {
 	s.cordon(w, r, u, true)
 }
 
-// uncordonMachine lets pods onto a machine's node again, as `kubectl uncordon` does.
 func (s *Server) uncordonMachine(w http.ResponseWriter, r *http.Request, u user) {
 	s.cordon(w, r, u, false)
 }
 
-// cordon sets whether pods may be scheduled on a machine's node, as the cluster's nodes identity,
-// which may change nothing else of a node.
 func (s *Server) cordon(w http.ResponseWriter, r *http.Request, u user, cordoned bool) {
 	c, m, ok := s.liveMachine(w, r, u, privChange)
 	if !ok {
@@ -216,8 +195,6 @@ func (s *Server) cordon(w http.ResponseWriter, r *http.Request, u user, cordoned
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// rebootMachine reboots a machine's VM in Proxmox VE as the user, who needs VM.PowerMgmt on it.
-// Proxmox VE shuts the guest down and starts it again. The request does not wait for that.
 func (s *Server) rebootMachine(w http.ResponseWriter, r *http.Request, u user) {
 	c, m, ok := s.liveMachine(w, r, u, privPower)
 	if !ok {
@@ -250,9 +227,6 @@ func (s *Server) rebootMachine(w http.ResponseWriter, r *http.Request, u user) {
 	w.WriteHeader(http.StatusAccepted)
 }
 
-// deleteMachine deletes one of a cluster's workers and shrinks its pool by one, as
-// `kubectl annotate machine <name> cluster.x-k8s.io/delete-machine=` and lowering the pool's
-// replicas in the Cluster do: Cluster API then drains and deletes that machine before any other.
 func (s *Server) deleteMachine(w http.ResponseWriter, r *http.Request, u user) {
 	c, m, ok := s.liveMachine(w, r, u, privChange)
 	if !ok {
@@ -268,8 +242,6 @@ func (s *Server) deleteMachine(w http.ResponseWriter, r *http.Request, u user) {
 		return
 	}
 	ctx := r.Context()
-	// Marked first: a pool that shrank before would delete whichever machine it picks. Only the
-	// request that wins the mark shrinks the pool, so a repeated or racing one never shrinks it twice.
 	won, err := markToDelete(ctx, u.kube, client.ObjectKeyFromObject(m))
 	if err != nil {
 		s.kubeError(w, r, err)
@@ -300,9 +272,6 @@ func (s *Server) deleteMachine(w http.ResponseWriter, r *http.Request, u user) {
 
 const machineBeingDeleted = "The machine is already being deleted."
 
-// markToDelete marks a worker with the delete-machine annotation, and says whether this call made
-// the mark: one that is marked or deleting already is not marked again. The write carries the
-// version read, so of two requests at once only one wins it, and the other reads again.
 func markToDelete(ctx context.Context, kube client.Client, key client.ObjectKey) (bool, error) {
 	won := false
 	err := retry.RetryOnConflict(retry.DefaultRetry, func() error {
@@ -325,8 +294,6 @@ func markToDelete(ctx context.Context, kube client.Client, key client.ObjectKey)
 	return won, err //nolint:wrapcheck // kubeError answers as the API server did
 }
 
-// deletablePool finds the index of the worker pool a machine of it may be deleted from, or says
-// why it may not.
 func deletablePool(c *clusterv1.Cluster, pool string) (int, string) {
 	i := slices.IndexFunc(c.Spec.Topology.Workers.MachineDeployments, func(md clusterv1.MachineDeploymentTopology) bool { return md.Name == pool })
 	switch {
@@ -338,9 +305,6 @@ func deletablePool(c *clusterv1.Cluster, pool string) (int, string) {
 	return i, ""
 }
 
-// shrinkPool lowers the replicas of a cluster's worker pool by one. Controllers update a cluster
-// all the time, so a conflicting write is made again from a fresh read, which lowers the pool by
-// one once however often it is tried. It returns why the pool cannot shrink, or "".
 func shrinkPool(ctx context.Context, kube client.Client, key client.ObjectKey, pool string) (string, error) {
 	refused := ""
 	err := retry.RetryOnConflict(retry.DefaultRetry, func() error {
@@ -363,8 +327,6 @@ func shrinkPool(ctx context.Context, kube client.Client, key client.ObjectKey, p
 	return refused, err //nolint:wrapcheck // kubeError answers as the API server did
 }
 
-// liveMachine is clusterMachine for a handler that changes the machine: a cluster being deleted
-// is refused.
 func (s *Server) liveMachine(w http.ResponseWriter, r *http.Request, u user, privs ...string) (*clusterv1.Cluster, *clusterv1.Machine, bool) {
 	c, m, ok := s.clusterMachine(w, r, u, privs...)
 	if ok && refuseDeleting(w, c) {
@@ -373,8 +335,6 @@ func (s *Server) liveMachine(w http.ResponseWriter, r *http.Request, u user, pri
 	return c, m, ok
 }
 
-// clusterMachine reads the cluster the request names, for a user who holds privs on it, and the
-// machine it names, which must be one of the cluster's.
 func (s *Server) clusterMachine(w http.ResponseWriter, r *http.Request, u user, privs ...string) (*clusterv1.Cluster, *clusterv1.Machine, bool) {
 	c, _, ok := s.cluster(w, r, u, privs...)
 	if !ok {
@@ -393,7 +353,6 @@ func (s *Server) clusterMachine(w http.ResponseWriter, r *http.Request, u user, 
 	return c, m, true
 }
 
-// patchMachine applies patch to the machine the request names, which must be one of its cluster's.
 func (s *Server) patchMachine(w http.ResponseWriter, r *http.Request, u user, patch []byte) {
 	c, m, ok := s.liveMachine(w, r, u, privChange)
 	if !ok {
@@ -402,7 +361,6 @@ func (s *Server) patchMachine(w http.ResponseWriter, r *http.Request, u user, pa
 	s.annotateMachine(w, r, u, c, m, patch)
 }
 
-// annotateMachine applies patch to a machine already read.
 func (s *Server) annotateMachine(w http.ResponseWriter, r *http.Request, u user, c *clusterv1.Cluster, m *clusterv1.Machine, patch []byte) {
 	if err := u.kube.Patch(r.Context(), m, client.RawPatch(types.MergePatchType, patch)); err != nil {
 		s.kubeError(w, r, err)
@@ -412,7 +370,6 @@ func (s *Server) annotateMachine(w http.ResponseWriter, r *http.Request, u user,
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// annotate sets each of an object's annotations to its value, or removes it where the value is nil.
 func annotate(ctx context.Context, kube client.Client, obj client.Object, values map[string]any) error {
 	raw, err := json.Marshal(map[string]any{"metadata": map[string]any{"annotations": values}})
 	if err != nil {

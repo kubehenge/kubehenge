@@ -19,39 +19,23 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
 )
 
-// managementHealthTimeout keeps the Administration page from waiting on a management cluster
-// that does not answer. Its card then says so.
 const managementHealthTimeout = 10 * time.Second
 
-// managementHealthView is how the management cluster itself is doing: its nodes and the
-// controllers that run on it, Cluster API's providers and Kubehenge's own among them.
 type managementHealthView struct {
-	Answers     bool                   `json:"answers"`
-	Error       string                 `json:"error,omitempty"`
-	Nodes       []managementNode       `json:"nodes,omitempty"`
-	Controllers []managementController `json:"controllers,omitempty"`
-	// Proxmox tells whether the controller reaches the Proxmox VE API from inside the cluster.
-	Proxmox *proxmoxReachView `json:"proxmox,omitempty"`
-	// Etcd is how many of the control-plane nodes' etcd members are healthy.
-	Etcd *etcdMembersView `json:"etcd,omitempty"`
-	// Unowned are the VMs in Kubehenge's pools that no Cluster owns. They are never deleted
-	// automatically.
-	Unowned *provisioner.UnownedVMs `json:"unowned,omitempty"`
-	// BackupWarning stands while the management cluster's etcd is not backed up.
+	Answers       bool                         `json:"answers"`
+	Error         string                       `json:"error,omitempty"`
+	Nodes         []managementNode             `json:"nodes,omitempty"`
+	Controllers   []managementController       `json:"controllers,omitempty"`
+	Proxmox       *proxmoxReachView            `json:"proxmox,omitempty"`
+	Etcd          *etcdMembersView             `json:"etcd,omitempty"`
+	Unowned       *provisioner.UnownedVMs      `json:"unowned,omitempty"`
 	BackupWarning *appliance.EtcdBackupWarning `json:"backupWarning,omitempty"`
-	// Backups is where the management backups are, when the last ran, and why one failed.
-	Backups *appliance.BackupSummary `json:"backups,omitempty"`
-	// SlowStorage stands while etcd's requests on the management cluster are often slower than a second.
-	SlowStorage *slowStorageView `json:"slowStorage,omitempty"`
-	// ProxmoxNote is information, never a fault: the saved Proxmox VE CA is the API's own certificate, so
-	// a renewal breaks the connection.
-	ProxmoxNote string `json:"proxmoxNote,omitempty"`
-	// Verdict is the one word for the whole: Healthy, Degraded, Down or Not answering. The interface
-	// and the CLI both show it, so they never disagree.
-	Verdict string `json:"verdict"`
+	Backups       *appliance.BackupSummary     `json:"backups,omitempty"`
+	SlowStorage   *slowStorageView             `json:"slowStorage,omitempty"`
+	ProxmoxNote   string                       `json:"proxmoxNote,omitempty"`
+	Verdict       string                       `json:"verdict"`
 }
 
-// Management cluster verdicts.
 const (
 	managementHealthy      = "Healthy"
 	managementDegraded     = "Degraded"
@@ -59,8 +43,6 @@ const (
 	managementNotAnswering = "Not answering"
 )
 
-// verdictOf is the management cluster's overall health. Anything short, a node, a controller, the
-// Proxmox VE link, an etcd member or the backups, is Degraded.
 func (v *managementHealthView) verdictOf() string {
 	if !v.Answers {
 		return managementNotAnswering
@@ -99,8 +81,6 @@ type managementController struct {
 	Wanted    int32  `json:"wanted"`
 }
 
-// managementHealth answers those who may set Kubehenge up, also while the management cluster is
-// down: that is when the Administration page is needed most.
 func (s *Server) managementHealth(w http.ResponseWriter, r *http.Request, u user) {
 	if !s.require(w, r, u, "/", setupPrivileges...) {
 		return
@@ -135,8 +115,6 @@ func (s *Server) managementHealth(w http.ResponseWriter, r *http.Request, u user
 	writeJSON(w, http.StatusOK, v)
 }
 
-// pinnedLeafNote is the note for a saved CA whose first certificate is not a CA, so the connection
-// trusts the one certificate the API served. It is empty for a CA, which survives a renewal.
 func pinnedLeafNote(caPEM string) string {
 	block, _ := pem.Decode([]byte(caPEM))
 	if block == nil {
@@ -149,8 +127,6 @@ func pinnedLeafNote(caPEM string) string {
 	return "Proxmox VE certificate pinned: renewal breaks the connection. Run install.sh --upgrade --proxmox-ca."
 }
 
-// managementMembers counts the management cluster's healthy etcd members. It is nil where they
-// cannot be read, so the card shows nothing rather than a wrong figure.
 func (s *Server) managementMembers(ctx context.Context, kube client.Client) *etcdMembersView {
 	set, err := provisioner.ManagementEtcd(ctx, kube, nil)
 	if err != nil {
@@ -163,38 +139,26 @@ func (s *Server) managementMembers(ctx context.Context, kube client.Client) *etc
 	return &etcdMembersView{Healthy: set.Healthy(), Members: len(set.Members)}
 }
 
-// proxmoxReachView is whether the controller reaches the Proxmox VE API from inside the management
-// cluster, as of its last ask.
 type proxmoxReachView struct {
-	OK    bool   `json:"ok"`
-	Error string `json:"error,omitempty"`
-	// Blind is the privilege the controller's token lacks to see hosts in maintenance.
-	Blind string `json:"blind,omitempty"`
-	// Tokens are the tokens that fail their test, each with what is wrong. Working ones are not listed.
-	Tokens []tokenProblemView `json:"tokens,omitempty"`
-	// Unreachable are the nodes that are online in the cluster and do not answer calls forwarded to
-	// them, each with Proxmox VE's reason.
+	OK          bool                    `json:"ok"`
+	Error       string                  `json:"error,omitempty"`
+	Blind       string                  `json:"blind,omitempty"`
+	Tokens      []tokenProblemView      `json:"tokens,omitempty"`
 	Unreachable []provisioner.NodeFault `json:"unreachable,omitempty"`
-	// NoQuorum is set while the node the controller talks to is in a cluster without quorum.
-	NoQuorum bool      `json:"noQuorum,omitempty"`
-	Checked  time.Time `json:"checked"`
+	NoQuorum    bool                    `json:"noQuorum,omitempty"`
+	Checked     time.Time               `json:"checked"`
 }
 
-// short says whether the management cluster's view of Proxmox VE is missing anything.
 func (p *proxmoxReachView) short() bool {
 	return p != nil && (!p.OK || p.Blind != "" || len(p.Tokens) > 0 || len(p.Unreachable) > 0 || p.NoQuorum)
 }
 
-// tokenProblemView is a Proxmox VE token that is refused, cannot verify the API or lacks privileges.
 type tokenProblemView struct {
-	Name string `json:"name"`
-	// Problem is Refused, Certificate, Unreachable or Privileges.
+	Name    string `json:"name"`
 	Problem string `json:"problem"`
-	// Message says what is wrong. Each missing privilege is named with its path.
 	Message string `json:"message"`
 }
 
-// tokenProblems lists the tokens that failed their last test.
 func tokenProblems(states []provisioner.TokenState) []tokenProblemView {
 	var out []tokenProblemView
 	for i := range states {
@@ -205,8 +169,6 @@ func tokenProblems(states []provisioner.TokenState) []tokenProblemView {
 	return out
 }
 
-// proxmoxReach reads the controller's record of its last ask. It is nil where there is none yet, as
-// right after an apply, or where it cannot be read.
 func (s *Server) proxmoxReach(ctx context.Context, kube client.Client) *proxmoxReachView {
 	cm := &corev1.ConfigMap{}
 	err := kube.Get(ctx, client.ObjectKey{Namespace: s.ClassNamespace, Name: provisioner.ProxmoxReachName}, cm)
@@ -221,7 +183,6 @@ func (s *Server) proxmoxReach(ctx context.Context, kube client.Client) *proxmoxR
 		s.Log.WarnContext(ctx, "reading whether the controller reaches Proxmox VE", "error", err)
 		return nil
 	}
-	// The appliance holds the upgrader's token, so the controller cannot test it.
 	if s.upgraderTokenRefused(ctx, false) {
 		r.Tokens = append(r.Tokens, *upgraderTokenState())
 	}
