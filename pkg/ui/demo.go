@@ -3,7 +3,7 @@ package ui
 import (
 	"cmp"
 	"context"
-	_ "embed" // the demo's ClusterClasses
+	_ "embed"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -32,45 +32,28 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/templates"
 )
 
-// The demo's appliance folder is its process's alone.
 const (
 	demoDirMode  = 0o700
 	demoFileMode = 0o600
 )
 
-// demoClassesJSON are the chart's ClusterClasses, cut to what the interface reads.
-// TestDemoClassesMatchTheChart keeps them current.
-//
 //go:embed demo-classes.json
 var demoClassesJSON []byte
 
-// demoHeader marks every answer of the demo, so the interface can say so before anyone signs in.
 const demoHeader = "X-Kubehenge-Demo"
 
-// demoUser is who the demo signs in whoever opens it.
 const demoUser = "admin@pve"
 
-// demoName is the demo's release, and the password and ticket of its sign-in.
 const demoName = "demo"
 
-// demoSessionMaxAge is how long a demo session lasts unless the server says otherwise, as long as
-// serve's default.
 const demoSessionMaxAge = 8 * time.Hour
 
-// errDemo is what the demo answers in place of a change in Proxmox VE. The interface never gets
-// that far, as the demo refuses changes before any handler runs.
 var errDemo = errors.New("the demo changes nothing")
 
-// SetUpDemo makes s the demo: the interface over a sample fleet held in memory. Every client the
-// handlers use is a fake, so nothing reaches a Proxmox VE host, a management cluster or a workload
-// cluster, and changes are refused, except those of the interface's certificate, which stay in
-// memory. clock is the demo's time, which its sample data is dated
-// against. The appliance it sets up keeps its settings in a folder that cleanup removes.
 func SetUpDemo(ctx context.Context, s *Server, clock func() time.Time) (func(), error) {
 	return demoFrom(ctx, s, clock, demoFleetJSON)
 }
 
-// demoFrom is SetUpDemo over the fleet raw holds, in the form of demo-fleet.json.
 func demoFrom(ctx context.Context, s *Server, clock func() time.Time, raw []byte) (func(), error) {
 	if s.Appliance != nil || s.Headlamp != nil || s.Upgrades != nil {
 		return nil, errors.New("the demo runs without the appliance, Headlamp or upgrades")
@@ -172,8 +155,6 @@ func fillDemo(s *Server, clock func() time.Time, dir string, raw []byte) error {
 	return nil
 }
 
-// withDemoWebhook gives the demo's fake API server the refusals of Kubehenge's admission webhook
-// that need no Proxmox VE host, so that the interface shows the reason a real cluster would give.
 func withDemoWebhook(c client.WithWatch) client.WithWatch {
 	check := func(ctx context.Context, obj client.Object, old *clusterv1.Cluster) error {
 		cluster, ok := obj.(*clusterv1.Cluster)
@@ -206,8 +187,6 @@ func withDemoWebhook(c client.WithWatch) client.WithWatch {
 // interceptor's own value type, holding functions, cannot do.
 type demoKube struct{ client.WithWatch }
 
-// demoScheme knows the kinds the interface reads: Cluster API's typed, the add-ons and the
-// control planes of each distribution as unstructured objects, as a management cluster serves them.
 func demoScheme() (*runtime.Scheme, *meta.DefaultRESTMapper, error) {
 	scheme := runtime.NewScheme()
 	for _, add := range []func(*runtime.Scheme) error{clientgoscheme.AddToScheme, clusterv1.AddToScheme} {
@@ -234,15 +213,11 @@ func demoScheme() (*runtime.Scheme, *meta.DefaultRESTMapper, error) {
 	return scheme, mapper, nil
 }
 
-// demoState is the session the demo signs everyone into. One for all, so the reads a page starts
-// with at once, each without a cookie yet, share one session and its CSRF token.
 type demoState struct {
 	mu      sync.Mutex
 	session *session
 }
 
-// demoGuard marks every answer as the demo's, signs in whoever opens it, and refuses every change.
-// Reads that are sent as POSTs pass: free addresses, a change's plan and a dry run of a creation.
 func (s *Server) demoGuard(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set(demoHeader, "1")
@@ -262,7 +237,6 @@ func (s *Server) demoGuard(next http.Handler) http.Handler {
 	})
 }
 
-// demoRead tells whether a request that is not a GET only reads.
 func demoRead(r *http.Request) bool {
 	p := r.URL.Path
 	switch {
@@ -285,8 +259,6 @@ func demoRead(r *http.Request) bool {
 	return false
 }
 
-// demoSignIn puts a request without a session into the demo's, starting it when there is none
-// yet, so the demo opens on the fleet. The request it returns carries the session's cookie.
 func (s *Server) demoSignIn(w http.ResponseWriter, r *http.Request) (*http.Request, error) {
 	d := s.demo
 	d.mu.Lock()
@@ -304,7 +276,6 @@ func (s *Server) demoSignIn(w http.ResponseWriter, r *http.Request) (*http.Reque
 	return withSession(ctx, r, d.session.id), nil
 }
 
-// withSession is r with the cookie of session id in place of its own.
 func withSession(ctx context.Context, r *http.Request, id string) *http.Request {
 	in := r.Clone(ctx)
 	in.Header.Del("Cookie")
@@ -312,8 +283,6 @@ func withSession(ctx context.Context, r *http.Request, id string) *http.Request 
 	return in
 }
 
-// demoChannels answers the release channels RKE2, k3s and Kubernetes publish, from memory. The
-// release pins then pick the versions offered, as they do for the real channels.
 type demoChannels struct{}
 
 func (demoChannels) RoundTrip(r *http.Request) (*http.Response, error) {
@@ -341,14 +310,12 @@ func (demoChannels) RoundTrip(r *http.Request) (*http.Response, error) {
 	}, nil
 }
 
-// demoReleaseFiles are the files an RKE2 or k3s release's checksum file lists that its nodes install.
 var demoReleaseFiles = []string{
 	"rke2.linux-amd64.tar.gz", "rke2-images-core.linux-amd64.tar.zst", "rke2-images-canal.linux-amd64.tar.zst",
 	"rke2-images-calico.linux-amd64.tar.zst", "rke2-images-cilium.linux-amd64.tar.zst",
 	string(templates.K3s), "k3s-airgap-images-amd64.tar.zst",
 }
 
-// demoChecksumFile is the checksum file at path, which lists every file with a SHA-256 of its own.
 func demoChecksumFile(path string) string {
 	var b strings.Builder
 	for _, f := range demoReleaseFiles {
@@ -372,11 +339,8 @@ func demoChannelList(suffix string) string {
 	return string(raw)
 }
 
-// demoVolume is the demo's backup volume: awake and empty, as a new management cluster's is, so the
-// Backups view lists no removed clusters. It takes nothing, as the rest of the demo.
 type demoVolume struct{}
 
-// demoVolumeSize is the demo volume's size, the storage chart's default of 20 GB.
 const demoVolumeSize = 20 << 30
 
 func (demoVolume) Open(context.Context, string) (provisioner.VolumeStore, error) { //nolint:ireturn // BackupVolume's own signature

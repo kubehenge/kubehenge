@@ -26,7 +26,6 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
 )
 
-// uiStore is a bucket in memory.
 type uiStore struct {
 	mu      sync.Mutex
 	objects map[string]provisioner.StoredObject
@@ -99,8 +98,6 @@ type etcdHarness struct {
 	name  string
 }
 
-// etcdSnapshotting is cluster one with etcd snapshots to the class's target, its credential and
-// keys beside it, its control plane on two machines, and one snapshot in the target.
 func etcdSnapshotting(t *testing.T) *etcdHarness {
 	t.Helper()
 	c := cluster("default", "one")
@@ -279,8 +276,6 @@ func TestEtcdSnapshotsViewWithoutATarget(t *testing.T) {
 	}
 }
 
-// Snapshots switched off stay in the target: they are listed, downloaded and restored as before,
-// and only taking a new one is refused.
 func TestEtcdSnapshotsSwitchedOffStayRestorable(t *testing.T) {
 	t.Parallel()
 	h := etcdSnapshotting(t)
@@ -355,7 +350,6 @@ func TestEtcdRestorePlan(t *testing.T) {
 	if len(plan.Steps) != 9 || !strings.Contains(plan.Steps[2].Command, hex.EncodeToString(sum[:])) || !slices.Equal(plan.Replaced, []string{"one-cp-b"}) {
 		t.Errorf("plan %+v", plan)
 	}
-	// The cluster's API server may not read the objects of another Kubernetes minor.
 	expect(t, b.do("GET", "/api/clusters/default/one/etcd-snapshots/20261011T060000Z-v1.35.2-rke2r1.db.age/restore-plan", ""), http.StatusConflict)
 }
 
@@ -365,7 +359,6 @@ func TestRestoreEtcd(t *testing.T) {
 	b := h.browser()
 	b.signIn("dev@pve")
 	body := `{"snapshot":"` + h.name + `","confirm":"one"}`
-	// Without the opt-in, a restore is done by hand.
 	expect(t, b.do("POST", "/api/clusters/default/one/etcd-restores", body), http.StatusConflict)
 
 	h.setClass(map[string]string{provisioner.AutomaticRestoreAnnotation: "true"})
@@ -375,7 +368,6 @@ func TestRestoreEtcd(t *testing.T) {
 	}
 	expect(t, b.do("POST", "/api/clusters/default/one/etcd-restores", `{"snapshot":"20261011T060000Z-v1.35.2-rke2r1.db.age","confirm":"one"}`), http.StatusConflict)
 	expect(t, b.do("POST", "/api/clusters/default/one/etcd-restores", `{"snapshot":"20260101T000000Z-v1.db.age","confirm":"one"}`), http.StatusNotFound)
-	// A restore names the cluster it is for, as the dialog has its user type it.
 	for _, unconfirmed := range []string{`{"snapshot":"` + h.name + `"}`, `{"snapshot":"` + h.name + `","confirm":"two"}`} {
 		expect(t, b.do("POST", "/api/clusters/default/one/etcd-restores", unconfirmed), http.StatusUnprocessableEntity)
 	}

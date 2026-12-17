@@ -9,7 +9,6 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
 )
 
-// machineNames reads the names of a demo cluster's machines, as its Machines tab lists them.
 func machineNames(t *testing.T, b *demoBrowser, cluster string) []string {
 	t.Helper()
 	var detail struct {
@@ -35,7 +34,6 @@ func demoHealthOf(t *testing.T, b *demoBrowser, cluster string) demoHealth {
 	return h
 }
 
-// The warnings of the demo name machines the Machines tab lists, and a date still to come.
 func TestDemoWarningsNameListedMachinesAndFutureDates(t *testing.T) {
 	t.Parallel()
 	_, b := newDemo(t)
@@ -58,7 +56,6 @@ func TestDemoWarningsNameListedMachinesAndFutureDates(t *testing.T) {
 	}
 }
 
-// A cluster whose Proxmox VE token is refused says so on its own Health, as the management page does.
 func TestDemoHealthShowsARefusedToken(t *testing.T) {
 	t.Parallel()
 	_, b := newDemo(t)
@@ -71,7 +68,6 @@ func TestDemoHealthShowsARefusedToken(t *testing.T) {
 	}
 }
 
-// Each machine health check counts its own machines, so that Workers agrees with the pool's size.
 func TestDemoHealthChecksCountTheirOwnMachines(t *testing.T) {
 	t.Parallel()
 	_, b := newDemo(t)
@@ -88,7 +84,6 @@ func TestDemoHealthChecksCountTheirOwnMachines(t *testing.T) {
 	}
 }
 
-// The demo's controller keeps looking at etcd, so a host reboot does not wait for a check that never comes.
 func TestDemoKeepsTheEtcdRecordFresh(t *testing.T) {
 	t.Parallel()
 	s := &Server{}
@@ -98,7 +93,6 @@ func TestDemoKeepsTheEtcdRecordFresh(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(cleanup)
-	// The reader ages the record from when it first saw it.
 	if _, err = s.rebootReadiness(t.Context(), s.Kube, nil); err != nil {
 		t.Fatal(err)
 	}

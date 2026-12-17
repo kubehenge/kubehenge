@@ -3,7 +3,7 @@ package ui
 import (
 	"context"
 	"crypto/sha256"
-	_ "embed" // the demo's sample fleet
+	_ "embed"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -34,8 +34,6 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/templates"
 )
 
-// demoFleetJSON is the sample fleet: its clusters, add-ons, settings and activity.
-//
 //go:embed demo-fleet.json
 var demoFleetJSON []byte
 
@@ -64,7 +62,6 @@ var (
 	}
 )
 
-// demoData is demo-fleet.json.
 type demoData struct {
 	ProxmoxNodes     []string                   `json:"proxmoxNodes"`
 	VMStatus         string                     `json:"vmStatus"`
@@ -74,35 +71,29 @@ type demoData struct {
 	BackupTargets    json.RawMessage            `json:"backupTargets"`
 	Clusters         []demoCluster              `json:"clusters"`
 	KubeadmTemplates []string                   `json:"kubeadmTemplates"`
-	// Management are the appliance's saved settings, as its settings.json holds them.
-	Management     json.RawMessage    `json:"management"`
-	TemplateBuilds []demoTemplateLine `json:"templateBuilds"`
-	ReleasePins    []demoPin          `json:"releasePins"`
-	Activity       []demoActivityLine `json:"activity"`
+	Management       json.RawMessage            `json:"management"`
+	TemplateBuilds   []demoTemplateLine         `json:"templateBuilds"`
+	ReleasePins      []demoPin                  `json:"releasePins"`
+	Activity         []demoActivityLine         `json:"activity"`
 }
 
-// demoTemplateLine is a template line of the demo's template pool.
 type demoTemplateLine struct {
 	Distribution      templates.Distribution `json:"distribution"`
 	KubernetesVersion string                 `json:"kubernetesVersion"`
-	// Builds are the line's builds. A line without any is a single template, as Talos has.
-	Builds []demoBuild `json:"builds"`
+	Builds            []demoBuild            `json:"builds"`
 }
 
 type demoBuild struct {
-	AgoDays int `json:"agoDays"`
-	// Older says its kernel is older than the previous build's.
-	Older bool `json:"older"`
+	AgoDays int  `json:"agoDays"`
+	Older   bool `json:"older"`
 }
 
-// demoPin is a release an administrator pinned.
 type demoPin struct {
 	Version string `json:"version"`
 	By      string `json:"by"`
 	AgoDays int    `json:"agoDays"`
 }
 
-// demoAddOnData is an add-on: the chart it installs and the cluster variable that switches it on.
 type demoAddOnData struct {
 	Chart     string          `json:"chart"`
 	Namespace string          `json:"namespace"`
@@ -110,81 +101,50 @@ type demoAddOnData struct {
 	Value     json.RawMessage `json:"value"`
 }
 
-// demoCluster is one cluster of the sample fleet.
 type demoCluster struct {
-	Name          string                 `json:"name"`
-	Distribution  templates.Distribution `json:"distribution"`
-	Version       string                 `json:"version"`
-	ControlPlanes int32                  `json:"controlPlanes"`
-	Workers       int32                  `json:"workers"`
-	// Subnet is the third octet of the cluster's addresses, 10.20.<subnet>.0/24.
-	Subnet  int      `json:"subnet"`
-	AgeDays int      `json:"ageDays"`
-	AddOns  []string `json:"addOns"`
-	// Crashing names a workload whose pod restarts again and again, with an alert firing for it.
-	Crashing string `json:"crashing"`
-	// LackingMemory is the message of a NodesLackMemory condition: no node has room for the cluster.
-	LackingMemory string `json:"lackingMemory"`
-	// EtcdFsyncMs, when set, is the 99th percentile of its etcd members' write-ahead log syncs.
-	EtcdFsyncMs int `json:"etcdFsyncMs"`
-	// ProxmoxVersions and NodeMTUs are the annotations the placer sets while the Proxmox VE nodes run
-	// different major versions and the VMs different interface sizes. HARulesPending is the message
-	// of the condition for the HA rules that wait.
-	ProxmoxVersions string `json:"proxmoxVersions"`
-	NodeMTUs        string `json:"nodeMTUs"`
-	HARulesPending  string `json:"haRulesPending"`
-	// Upgrade is set on a cluster whose upgrade is under way.
-	Upgrade *demoUpgrade `json:"upgrade"`
-	// AddonChanges wait for the cluster's upgrade window.
-	AddonChanges []provisioner.AddonChange `json:"addonChanges"`
-	// WorkerNodes is the cluster's workerNodes variable: the labels and taints its workers carry.
-	WorkerNodes json.RawMessage `json:"workerNodes"`
-	// NodeCustomisation is the cluster's nodeCustomisation variable.
-	NodeCustomisation json.RawMessage `json:"nodeCustomisation"`
-	// DriftTaint is a taint key put by hand on the last worker, which the pool does not set.
-	DriftTaint string `json:"driftTaint"`
-	// Held is set on a cluster whose last machine sits on a Proxmox VE node in maintenance, so that
-	// its replacement is held.
-	Held bool `json:"held"`
-	// SilencedNode silences the last machine's node for a few hours.
-	SilencedNode bool `json:"silencedNode"`
-	// AvoidSkewedNode keeps the cluster's VMs off the node whose clock is wrong, so that the cluster
-	// stays healthy beside those that show the warning.
-	AvoidSkewedNode bool `json:"avoidSkewedNode"`
-	// OnUnreachableNode puts VMs of the cluster on the node that calls cannot reach, which no other
-	// cluster uses, so that one cluster shows what that node means.
-	OnUnreachableNode bool `json:"onUnreachableNode"`
-	// Unsynced is set on a Talos cluster whose last worker has not synced its clock.
-	Unsynced bool `json:"unsynced"`
-	// Paused is a cluster whose reconciling is paused.
-	Paused bool `json:"paused"`
-	// Conditions are what Kubehenge's controller has noted on the cluster.
-	Conditions []demoNote `json:"conditions"`
-	// TalosHold is a Talos upgrade of the first control-plane node that a disruption budget holds.
-	TalosHold *demoTalosHold `json:"talosHold"`
-	// QuorumLost is set on a cluster with three control planes whose first two VMs are stopped, so
-	// that its API is silent and etcd has no quorum.
-	QuorumLost bool `json:"quorumLost"`
-	// VMsMissing marks a cluster whose VMs are all gone from Proxmox VE.
-	VMsMissing bool `json:"vmsMissing"`
+	Name              string                    `json:"name"`
+	Distribution      templates.Distribution    `json:"distribution"`
+	Version           string                    `json:"version"`
+	ControlPlanes     int32                     `json:"controlPlanes"`
+	Workers           int32                     `json:"workers"`
+	Subnet            int                       `json:"subnet"`
+	AgeDays           int                       `json:"ageDays"`
+	AddOns            []string                  `json:"addOns"`
+	Crashing          string                    `json:"crashing"`
+	LackingMemory     string                    `json:"lackingMemory"`
+	EtcdFsyncMs       int                       `json:"etcdFsyncMs"`
+	ProxmoxVersions   string                    `json:"proxmoxVersions"`
+	NodeMTUs          string                    `json:"nodeMTUs"`
+	HARulesPending    string                    `json:"haRulesPending"`
+	Upgrade           *demoUpgrade              `json:"upgrade"`
+	AddonChanges      []provisioner.AddonChange `json:"addonChanges"`
+	WorkerNodes       json.RawMessage           `json:"workerNodes"`
+	NodeCustomisation json.RawMessage           `json:"nodeCustomisation"`
+	DriftTaint        string                    `json:"driftTaint"`
+	Held              bool                      `json:"held"`
+	SilencedNode      bool                      `json:"silencedNode"`
+	AvoidSkewedNode   bool                      `json:"avoidSkewedNode"`
+	OnUnreachableNode bool                      `json:"onUnreachableNode"`
+	Unsynced          bool                      `json:"unsynced"`
+	Paused            bool                      `json:"paused"`
+	Conditions        []demoNote                `json:"conditions"`
+	TalosHold         *demoTalosHold            `json:"talosHold"`
+	QuorumLost        bool                      `json:"quorumLost"`
+	VMsMissing        bool                      `json:"vmsMissing"`
 }
 
 type demoTalosHold struct {
-	// To is the release the node upgrades to.
 	To           string `json:"to"`
 	SinceMinutes int    `json:"sinceMinutes"`
-	// Pod is "namespace/name" and Budget the disruption budget that keeps it.
-	Pod    string `json:"pod"`
-	Budget string `json:"budget"`
+	Pod          string `json:"pod"`
+	Budget       string `json:"budget"`
 }
 
-// held is the text the cluster page shows for the hold, as the controller words it.
 func (h *demoTalosHold) held(node string) string {
 	return fmt.Sprintf("Draining %s: Pod %s: cannot evict pod as it would violate the pod's disruption budget. The disruption budget %s needs 2 healthy pods and has 2 currently",
 		node, h.Pod, h.Budget)
 }
 
-// demoNote is a condition on a demo cluster that holds, set AgoHours before the demo's now.
 type demoNote struct {
 	Type     string `json:"type"`
 	Reason   string `json:"reason"`
@@ -192,11 +152,8 @@ type demoNote struct {
 	AgoHours int    `json:"agoHours"`
 }
 
-// demoCertificateDays is how soon the demo's expiring certificates run out.
 const demoCertificateDays = 12
 
-// demoUnsyncedAddress is the address of the node whose clock the demo's Talos API reports as not
-// synced.
 const demoUnsyncedAddress = "192.0.2.250"
 
 type demoUpgrade struct {
@@ -212,26 +169,18 @@ type demoActivityLine struct {
 	Details    map[string]string `json:"details"`
 }
 
-// demoFleet is everything the demo serves: the management cluster's objects, each workload
-// cluster's own API, the Proxmox VE guests and the activity.
 type demoFleet struct {
-	data demoData
-	// now is when the fleet was made, which its histories are dated against. clock is the demo's
-	// clock as it runs on, which live readings such as node clocks follow. It may be nil.
-	now       time.Time
-	clock     func() time.Time
-	objects   []client.Object
-	workloads map[string]*Workload
-	// members are each cluster pool's guests, by pool.
-	members  map[string][]pve.Member
-	activity []activityEntry
-	// templates are the VM templates of the template pool. builds and older are their builds as the
-	// ClusterClasses record them.
+	data          demoData
+	now           time.Time
+	clock         func() time.Time
+	objects       []client.Object
+	workloads     map[string]*Workload
+	members       map[string][]pve.Member
+	activity      []activityEntry
 	templates     []pve.Member
 	builds, older provisioner.NodeImageBuilds
 }
 
-// newDemoFleet makes the fleet raw holds, in the form of demo-fleet.json, dated against now.
 func newDemoFleet(now time.Time, raw []byte) (*demoFleet, error) {
 	f := &demoFleet{now: now, workloads: map[string]*Workload{}, members: map[string][]pve.Member{}}
 	if err := json.Unmarshal(raw, &f.data); err != nil {
@@ -272,10 +221,8 @@ func newDemoFleet(now time.Time, raw []byte) (*demoFleet, error) {
 	return f, nil
 }
 
-// demoQuorumLostVMs is how many of a cluster's control-plane VMs stop when it has lost its quorum.
 const demoQuorumLostVMs = 2
 
-// vmStatus is the state the demo gives a machine's VM.
 func (f *demoFleet) vmStatus(d *demoCluster, m *clusterv1.Machine, i int) string {
 	if d.QuorumLost && isControlPlane(m) && i < demoQuorumLostVMs {
 		return "stopped"
@@ -283,7 +230,6 @@ func (f *demoFleet) vmStatus(d *demoCluster, m *clusterv1.Machine, i int) string
 	return f.data.VMStatus
 }
 
-// demoControllers are the controllers the management cluster runs, all of them ready.
 func demoControllers() []client.Object {
 	controllers := []struct {
 		namespace, name string
@@ -305,8 +251,6 @@ func demoControllers() []client.Object {
 	return objects
 }
 
-// managementSettings are the appliance's saved settings with the backup targets the clusters are
-// offered, so that Administration lists the targets the create wizard offers.
 func (f *demoFleet) managementSettings() ([]byte, error) {
 	var settings map[string]json.RawMessage
 	if err := json.Unmarshal(f.data.Management, &settings); err != nil {
@@ -320,8 +264,6 @@ func (f *demoFleet) managementSettings() ([]byte, error) {
 	return raw, nil
 }
 
-// etcdHealth is the management cluster's control-plane nodes with their apiserver pods, and the
-// controller's record of the clusters' etcd members, which follow the VMs of the fleet.
 func (f *demoFleet) etcdHealth() ([]client.Object, error) {
 	var objects []client.Object
 	hosts := f.managementHosts()
@@ -363,8 +305,6 @@ func (f *demoFleet) etcdHealth() ([]client.Object, error) {
 	}), nil
 }
 
-// addHealthChecks adds one machine health check for the control plane and one for the workers, each
-// counting its own machines.
 func (f *demoFleet) addHealthChecks(d *demoCluster) {
 	for _, check := range []struct {
 		role  string
@@ -380,11 +320,8 @@ func (f *demoFleet) addHealthChecks(d *demoCluster) {
 	}
 }
 
-// demoEtcdLook is how often the demo's controller looks at the clusters' etcd members, as the real
-// one does, so that the record stays fresh and a host reboot waits on a real answer.
 const demoEtcdLook = provisioner.EtcdHealthStale / 3
 
-// refreshEtcdHealth dates the controller's record of the clusters' etcd members now.
 func refreshEtcdHealth(ctx context.Context, kube client.Client, now time.Time) error {
 	cm := &corev1.ConfigMap{}
 	if err := kube.Get(ctx, client.ObjectKey{Namespace: demoClassNamespace, Name: provisioner.EtcdHealthName}, cm); err != nil {
@@ -406,8 +343,6 @@ func refreshEtcdHealth(ctx context.Context, kube client.Client, now time.Time) e
 	return nil
 }
 
-// managementHosts are the Proxmox VE nodes the management cluster runs on, one control-plane VM each,
-// as its saved settings name them. The fleet's other hosts carry the workload clusters only.
 func (f *demoFleet) managementHosts() []string {
 	var saved struct {
 		Nodes []string `json:"nodes"`
@@ -418,22 +353,16 @@ func (f *demoFleet) managementHosts() []string {
 	return saved.Nodes
 }
 
-// unreachable is the demo's node that is online in the cluster while calls forwarded to it fail
-// with 596, as after a join that lost its certificate.
 func (f *demoFleet) unreachable() provisioner.NodeFault {
 	nodes := f.data.ProxmoxNodes
 	return provisioner.NodeFault{Node: nodes[min(2, len(nodes)-1)], Reason: "HTTP 596: certificate verify failed"}
 }
 
-// proxmoxReach is the controller's record of its last test of the Proxmox VE tokens, with two that
-// fail: the controller's, which lost a privilege, and a cluster's, whose API certificate is from a
-// CA it does not know.
 func (f *demoFleet) proxmoxReach() (*corev1.ConfigMap, error) {
 	tokens := []provisioner.TokenState{
 		{Name: "Controller", Problem: provisioner.TokenPrivileges, Missing: []provisioner.Need{{Path: "/access/realm/pve", Privilege: provisioner.PrivRealmAllocateUser}}},
 		{Name: "Template builder", OK: true},
 	}
-	// The token of legacy, which is already in trouble, so that the fleet keeps its healthy clusters.
 	if i := slices.IndexFunc(f.data.Clusters, func(d demoCluster) bool { return d.Name == "legacy" }); i >= 0 {
 		name := f.data.Clusters[i].Name
 		tokens = append(tokens, provisioner.TokenState{
@@ -451,8 +380,6 @@ func (f *demoFleet) proxmoxReach() (*corev1.ConfigMap, error) {
 	}, nil
 }
 
-// classes are the chart's ClusterClasses, with the templates, snapshot storages and backup
-// targets the controller would publish on them.
 func (f *demoFleet) classes() ([]client.Object, error) {
 	var classes []clusterv1.ClusterClass
 	if err := json.Unmarshal(demoClassesJSON, &classes); err != nil {
@@ -478,7 +405,6 @@ func (f *demoFleet) classes() ([]client.Object, error) {
 	objects := make([]client.Object, 0, len(classes))
 	for i := range classes {
 		c := &classes[i]
-		// The site sets one time zone, which the schedules the interface offers start from.
 		if c.Annotations == nil {
 			c.Annotations = map[string]string{}
 		}
@@ -505,17 +431,14 @@ func (f *demoFleet) classes() ([]client.Object, error) {
 	return objects, nil
 }
 
-// demoTemplateVMID is the first guest ID of the demo's templates.
 const demoTemplateVMID = 9000
 
-// templateLines makes the templates of the template pool and the builds the ClusterClasses record.
 func (f *demoFleet) templateLines() error {
 	f.builds, f.older = provisioner.NodeImageBuilds{}, provisioner.NodeImageBuilds{}
 	vmid := demoTemplateVMID
 	add := func(t *templates.Template) {
 		f.templates = append(f.templates, pve.Member{
 			VMID: vmid, Node: f.data.ProxmoxNodes[vmid%len(f.data.ProxmoxNodes)], Type: memberQEMU, Name: t.Name, Template: 1, Tags: strings.Join(t.Tags, ";"),
-			// Builds record their hardware in the notes.
 			Notes: templates.Notes("", templates.DefaultHardware("x86-64-v2-AES"), nil),
 		})
 		vmid++
@@ -530,7 +453,6 @@ func (f *demoFleet) templateLines() error {
 			continue
 		}
 		for _, b := range l.Builds {
-			// The builds come from the weekly runs, the newest from the last one.
 			_, finished := f.lastRefresh()
 			at := finished.AddDate(0, 0, -b.AgoDays).Truncate(time.Minute)
 			build, err := line.Build(at)
@@ -549,10 +471,8 @@ func (f *demoFleet) templateLines() error {
 	return nil
 }
 
-// demoZone is the time zone of the demo's site, in which its schedules run.
 const demoZone = "Europe/Zurich"
 
-// demoLocation is the site's time zone, UTC where the system has no zone data.
 func demoLocation() *time.Location {
 	loc, err := time.LoadLocation(demoZone)
 	if err != nil {
@@ -561,8 +481,6 @@ func demoLocation() *time.Location {
 	return loc
 }
 
-// lastRefresh is when the weekly template build last started and finished. It runs on Sundays at
-// 01:00 in the site's zone and takes 41 minutes.
 func (f *demoFleet) lastRefresh() (time.Time, time.Time) {
 	loc := demoLocation()
 	now := f.now.In(loc)
@@ -575,8 +493,6 @@ func (f *demoFleet) lastRefresh() (time.Time, time.Time) {
 	return started, finished
 }
 
-// settingsObjects are the ConfigMaps of the management cluster that hold the weekly template build
-// and the release pins administrators added.
 func (f *demoFleet) settingsObjects() []client.Object {
 	now := f.now.UTC()
 	started, finished := f.lastRefresh()
@@ -600,14 +516,11 @@ func (f *demoFleet) settingsObjects() []client.Object {
 	return []client.Object{refresh, pinned}
 }
 
-// demoDigest is a stand-in SHA-256 for a release's file.
 func demoDigest(version, file string) string {
 	sum := sha256.Sum256([]byte(version + " " + file))
 	return hex.EncodeToString(sum[:])
 }
 
-// add puts one cluster into the fleet: its Cluster API objects, its VMs and its own API.
-// markLast holds or silences a cluster's last machine as its demo asks.
 func (f *demoFleet) markLast(d *demoCluster, m *clusterv1.Machine, node string) {
 	if d.Held {
 		m.Annotations = map[string]string{
@@ -651,7 +564,6 @@ func (f *demoFleet) add(d *demoCluster, vmid *int) error {
 			Data: map[string][]byte{provisioner.TalosconfigKey: []byte("demo")},
 		})
 	}
-	// The documentation range, as the demo's clusters are not reachable. The file holds no credential.
 	f.objects = append(f.objects, &corev1.Secret{
 		Namespace: demoNamespace, Name: d.Name + "-kubeconfig",
 		Data: map[string][]byte{"value": fmt.Appendf(nil, "apiVersion: v1\nkind: Config\nclusters:\n- name: %[1]s\n  cluster:\n    server: https://192.0.2.%[2]d:6443\ncontexts:\n- name: %[1]s\n  context:\n    cluster: %[1]s\n    user: admin\ncurrent-context: %[1]s\nusers:\n- name: admin\n  user:\n    token: demo\n", d.Name, d.Subnet)},
@@ -660,7 +572,6 @@ func (f *demoFleet) add(d *demoCluster, vmid *int) error {
 		f.objects = append(f.objects, demoAddOn(d, a, f.data.AddOns[a], created))
 	}
 	if slices.Contains(d.AddOns, "backups") {
-		// The access key of a cluster whose backups run, so that its Options show it as set.
 		f.objects = append(f.objects, &corev1.Secret{
 			Namespace: demoNamespace, Name: provisioner.CredentialName(d.Name, "backup"), Type: provisioner.CredentialType,
 			Labels:      map[string]string{provisioner.CredentialLabel: "backup"},
@@ -710,7 +621,6 @@ func (f *demoFleet) add(d *demoCluster, vmid *int) error {
 	return nil
 }
 
-// rolloutEvents are what Cluster API reported of the two workers midRollout puts mid-change.
 func (f *demoFleet) rolloutEvents(d *demoCluster, c *clusterv1.Cluster, machines []*clusterv1.Machine) {
 	if d.Upgrade == nil {
 		return
@@ -741,7 +651,6 @@ func isControlPlane(m *clusterv1.Machine) bool {
 	return ok
 }
 
-// clusterVariables are a demo cluster's variables, sorted by name.
 func (f *demoFleet) clusterVariables(d *demoCluster) []clusterv1.ClusterVariable {
 	vars := map[string]json.RawMessage{
 		"controlPlaneEndpoint": json.RawMessage(fmt.Sprintf(`"10.20.%d.10"`, d.Subnet)),
@@ -771,8 +680,6 @@ func (f *demoFleet) clusterVariables(d *demoCluster) []clusterv1.ClusterVariable
 	return out
 }
 
-// heldConditions are a demo cluster's conditions beside the ones every cluster has: a held
-// replacement, those the demo data names and a lack of memory.
 func (f *demoFleet) heldConditions(d *demoCluster) []metav1.Condition {
 	var out []metav1.Condition
 	if d.Held {
@@ -784,8 +691,6 @@ func (f *demoFleet) heldConditions(d *demoCluster) []metav1.Condition {
 				since.Add(30*time.Minute).UTC().Format("15:04 MST")),
 		})
 	}
-	// A note names the cluster's first control-plane machine as {machine} and a day soon after the
-	// demo's now as {soon}, so that its sample text matches the Machines list and the date.
 	sample := strings.NewReplacer(
 		"{machine}", fmt.Sprintf("%s-%s-%s", d.Name, controlPlaneRole, demoSuffix(d.Name, controlPlaneRole, 0)),
 		"{soon}", f.now.AddDate(0, 0, demoCertificateDays).UTC().Format(time.DateOnly),
@@ -897,7 +802,6 @@ func (f *demoFleet) cluster(d *demoCluster, created time.Time) *clusterv1.Cluste
 	return c
 }
 
-// etcdTrouble sets the conditions of a demo cluster whose etcd lost its quorum or writes slowly.
 func (f *demoFleet) etcdTrouble(c *clusterv1.Cluster, d *demoCluster, since metav1.Time) {
 	if d.QuorumLost {
 		since := f.now.Add(-14 * time.Minute)
@@ -923,12 +827,10 @@ func (f *demoFleet) etcdTrouble(c *clusterv1.Cluster, d *demoCluster, since meta
 	}
 }
 
-// waitForWindow records on the cluster the add-on changes that wait for its next window.
 func (f *demoFleet) waitForWindow(c *clusterv1.Cluster, changes []provisioner.AddonChange) {
 	if len(changes) == 0 {
 		return
 	}
-	// The demo clusters' window opens on Saturdays at 02:00 in the site's zone.
 	now := f.now.In(demoLocation())
 	opens := time.Date(now.Year(), now.Month(), now.Day()+(int(time.Saturday)-int(now.Weekday())+7)%7, 2, 0, 0, 0, demoLocation())
 	if !opens.After(now) {
@@ -943,10 +845,8 @@ func (f *demoFleet) waitForWindow(c *clusterv1.Cluster, changes []provisioner.Ad
 	})
 }
 
-// demoFsyncs is how many write-ahead log syncs the demo's slow etcd members report.
 const demoFsyncs = 48000
 
-// demoCondition is a condition that holds, as an unstructured object carries it.
 func demoCondition(kind, reason string, at time.Time) map[string]any {
 	return map[string]any{"type": kind, statusKey: string(metav1.ConditionTrue), "reason": reason, "lastTransitionTime": at.Format(time.RFC3339)}
 }
@@ -988,11 +888,6 @@ func (f *demoFleet) workerPool(d *demoCluster, created time.Time) *clusterv1.Mac
 	}
 }
 
-// machine is a cluster's control-plane node or worker, by role: controlPlaneRole or the worker
-// pool's name. In an upgrade under way the control plane and the first worker are new, the others
-// still on the old version.
-// etcdStatus is what the controller would have read of the cluster's etcd members a few minutes ago:
-// small databases, the first member leading.
 func (f *demoFleet) etcdStatus(d *demoCluster) string {
 	status := provisioner.EtcdStatus{At: f.now.Add(-4 * time.Minute), QuotaBytes: provisioner.DefaultEtcdQuotaGiB * demoGiB}
 	for i := range d.ControlPlanes {
@@ -1054,8 +949,6 @@ func (f *demoFleet) machine(d *demoCluster, role string, i int, created time.Tim
 	return m
 }
 
-// midRollout puts a worker of an upgrading demo cluster where a rollout has it: the first still
-// booting, the second, left from before, being drained.
 func (f *demoFleet) midRollout(m *clusterv1.Machine, i int) {
 	switch i {
 	case 0:
@@ -1077,8 +970,6 @@ func (f *demoFleet) midRollout(m *clusterv1.Machine, i int) {
 	}
 }
 
-// demoSuffix stands in for the random suffix Cluster API gives a machine's name, the same on every
-// run: FNV-1a over the parts, spelt in the letters Kubernetes uses for such suffixes.
 func demoSuffix(parts ...any) string {
 	const (
 		letters     = "bcdfghjklmnpqrstvwxz2456789"
@@ -1106,8 +997,6 @@ func (f *demoFleet) identity(cluster string, id provisioner.Identity, server str
 	}
 }
 
-// demoReferences are the Secrets and the ConfigMap a cluster's node customisation names, so that a
-// change to it passes the checks that they exist.
 func demoReferences(n *provisioner.NodeCustomisation) []client.Object {
 	secret := func(name, key string) client.Object {
 		return &corev1.Secret{Namespace: demoNamespace, Name: name, Data: map[string][]byte{key: []byte("demo")}}
@@ -1133,7 +1022,6 @@ func demoReferences(n *provisioner.NodeCustomisation) []client.Object {
 	return out
 }
 
-// demoAddOn is an add-on's release in the cluster, as the Add-on Provider for Helm keeps it.
 func demoAddOn(d *demoCluster, name string, a demoAddOnData, created time.Time) *unstructured.Unstructured {
 	u := &unstructured.Unstructured{}
 	u.SetGroupVersionKind(demoHelmReleaseProxy)
@@ -1149,13 +1037,12 @@ func demoAddOn(d *demoCluster, name string, a demoAddOnData, created time.Time) 
 	return u
 }
 
-// workload is a cluster's own API, as its identities see it.
 func (f *demoFleet) workload(d *demoCluster, machines []*clusterv1.Machine) *Workload {
 	objects := make([]runtime.Object, 0, 4*len(machines))
 	leased := make([]string, 0, len(machines))
 	var pool provisioner.NodeSettings
 	if d.WorkerNodes != nil {
-		_ = json.Unmarshal(d.WorkerNodes, &pool) // checked in demo-fleet.json by the tests
+		_ = json.Unmarshal(d.WorkerNodes, &pool)
 	}
 	for i, m := range machines {
 		node := demoNode(m)
@@ -1202,8 +1089,6 @@ func (f *demoFleet) workload(d *demoCluster, machines []*clusterv1.Machine) *Wor
 	}
 }
 
-// settlingWarnings are the warnings an upgrade's new nodes and a node it replaced leave behind in the
-// cluster, and one that keeps repeating on a node that has been Ready a while.
 func (f *demoFleet) settlingWarnings(d *demoCluster, machines []*clusterv1.Machine) []runtime.Object {
 	if d.Upgrade == nil {
 		return nil
@@ -1240,7 +1125,6 @@ func (f *demoFleet) settlingWarnings(d *demoCluster, machines []*clusterv1.Machi
 	}
 }
 
-// settlingEvents are what Cluster API says while an upgrade's machines join.
 func (f *demoFleet) settlingEvents(c *clusterv1.Cluster, d *demoCluster, machines []*clusterv1.Machine) []client.Object {
 	if d.Upgrade == nil {
 		return nil
@@ -1268,8 +1152,6 @@ func (f *demoFleet) settlingEvents(c *clusterv1.Cluster, d *demoCluster, machine
 	}
 }
 
-// renewingLeases has kube list a lease for each node named, renewed just now by the demo's clock, as
-// a ready node renews its lease every ten seconds.
 func (f *demoFleet) renewingLeases(kube *kubefake.Clientset, nodes []string) *kubefake.Clientset {
 	kube.PrependReactor("list", "leases", func(k8stesting.Action) (bool, runtime.Object, error) {
 		list := &coordinationv1.LeaseList{}
@@ -1281,8 +1163,6 @@ func (f *demoFleet) renewingLeases(kube *kubefake.Clientset, nodes []string) *ku
 	return kube
 }
 
-// crashing adds a pod that restarts again and again on a worker, its warning, and the alert
-// monitoring fires for it.
 func (f *demoFleet) crashing(d *demoCluster, worker string, objects []runtime.Object) ([]runtime.Object, string) {
 	const namespace, restarts = "billing", 14
 	pod := demoPod(namespace, d.Crashing+"-"+demoSuffix(d.Crashing), worker, f.now.Add(-50*time.Minute), "250m", "256Mi")
@@ -1329,7 +1209,6 @@ func demoNode(m *clusterv1.Machine) *corev1.Node {
 	}
 }
 
-// setPoolNodes gives a worker its pool's labels and taints, and a taint set by hand when drifted.
 func setPoolNodes(node *corev1.Node, pool provisioner.NodeSettings, driftTaint string) {
 	for _, l := range pool.Labels {
 		node.Labels[l.Key] = l.Value
@@ -1340,7 +1219,6 @@ func setPoolNodes(node *corev1.Node, pool provisioner.NodeSettings, driftTaint s
 	}
 }
 
-// demoLease is a node's lease, renewed as the controller's clock has it.
 func demoLease(node string, now time.Time) *coordinationv1.Lease {
 	renewed := metav1.NewMicroTime(now)
 	return &coordinationv1.Lease{Namespace: corev1.NamespaceNodeLease, Name: node, Spec: coordinationv1.LeaseSpec{RenewTime: &renewed}}
@@ -1365,8 +1243,6 @@ func demoPod(namespace, name, node string, started time.Time, cpu, memory string
 	}
 }
 
-// velero is what Velero holds in a cluster that backs up: a week of nightly backups and one
-// taken by hand.
 func (f *demoFleet) velero(d *demoCluster) []runtime.Object {
 	if !slices.Contains(d.AddOns, "backups") {
 		return nil
@@ -1380,7 +1256,6 @@ func (f *demoFleet) velero(d *demoCluster) []runtime.Object {
 		u.SetLabels(labels)
 		return u
 	}
-	// The schedule runs at 03:00 in the site's zone.
 	local := f.now.In(demoLocation())
 	nightly := time.Date(local.Year(), local.Month(), local.Day(), 3, 0, 0, 0, demoLocation())
 	if nightly.After(f.now) {
@@ -1403,7 +1278,6 @@ func (f *demoFleet) velero(d *demoCluster) []runtime.Object {
 			},
 		})
 	}
-	// Each cluster keeps its own history: the first holds a week, the others fewer days.
 	days := 7
 	if d.Name != "web" {
 		days = 3 + len(d.Name)%3
@@ -1421,7 +1295,6 @@ func (f *demoFleet) velero(d *demoCluster) []runtime.Object {
 	return append(objects, manual)
 }
 
-// connect hands out the workload cluster a server address belongs to. There is no other.
 func (f *demoFleet) connect(server string, _ []byte, _ string) (*Workload, error) {
 	w, ok := f.workloads[server]
 	if !ok {
@@ -1430,8 +1303,6 @@ func (f *demoFleet) connect(server string, _ []byte, _ string) (*Workload, error
 	return w, nil
 }
 
-// demoAccounts is Proxmox VE as the demo's administrator sees it: three nodes, their storage and
-// each cluster's VMs. Anyone signing in is that administrator.
 type demoAccounts struct {
 	fleet *demoFleet
 }
@@ -1445,7 +1316,6 @@ var demoPrivileges = pve.Privileges{
 	"SDN.Audit": true, "Sys.AccessNetwork": true,
 }
 
-// demoTicket is issued now, not at the demo's time: sessions end by the real clock.
 func demoTicket(username string) *pve.Ticket {
 	return &pve.Ticket{Username: username, Ticket: demoName, CSRF: demoName, Issued: time.Now()}
 }
@@ -1454,7 +1324,6 @@ func (*demoAccounts) SignIn(_ context.Context, username, _ string) (*pve.Ticket,
 	return demoTicket(username), nil, nil
 }
 
-// TokenUser signs in the demo's administrator for any token, as SignIn does for any password.
 func (*demoAccounts) TokenUser(context.Context, string) (*pve.Ticket, error) {
 	return demoTicket(demoUser), nil
 }
@@ -1542,7 +1411,6 @@ func (*demoAccounts) NodeTimeZone(context.Context, *pve.Ticket, string) (string,
 	return "Europe/Zurich", nil
 }
 
-// skewedNode is the node whose clock runs ahead, the second one, or none.
 func (f *demoFleet) skewedNode() string {
 	if nodes := f.data.ProxmoxNodes; len(nodes) > 1 {
 		return nodes[1]
@@ -1550,7 +1418,6 @@ func (f *demoFleet) skewedNode() string {
 	return ""
 }
 
-// NodeTime is the node's clock, which the demo has the second node run a minute and a half ahead.
 func (a *demoAccounts) NodeTime(_ context.Context, _ *pve.Ticket, node string) (time.Time, error) {
 	if node == a.fleet.skewedNode() {
 		return a.fleet.current().Add(95 * time.Second), nil
@@ -1558,7 +1425,6 @@ func (a *demoAccounts) NodeTime(_ context.Context, _ *pve.Ticket, node string) (
 	return a.fleet.current(), nil
 }
 
-// current is the demo's clock now, or the fleet's time without one.
 func (f *demoFleet) current() time.Time {
 	if f.clock == nil {
 		return f.now
@@ -1576,8 +1442,6 @@ func (*demoAccounts) NodeAddresses(context.Context, *pve.Ticket) (map[string]str
 	return map[string]string{}, nil
 }
 
-// APIReach has the datacenter firewall on with no node's firewall on, so the demo's clusters'
-// firewalls act and nothing cuts off the API.
 func (*demoAccounts) APIReach(context.Context, *pve.Ticket) (*pve.APIReach, error) {
 	return &pve.APIReach{Enabled: true}, nil
 }
@@ -1598,7 +1462,6 @@ func (*demoAccounts) Network(context.Context, *pve.Ticket, string) (pve.Network,
 	return pve.Network{Zone: pve.LocalZone}, nil
 }
 
-// VMMACs knows none: the demo has no addresses that answer.
 func (*demoAccounts) VMMACs(context.Context, *pve.Ticket, string, int) ([]string, error) {
 	return nil, nil
 }
@@ -1609,7 +1472,6 @@ func (a *demoAccounts) PoolMembers(_ context.Context, _ *pve.Ticket, pool string
 	return a.fleet.members[pool], nil
 }
 
-// VMLoad is an hour of a VM's load, a little different for each VM.
 func (a *demoAccounts) VMLoad(_ context.Context, _ *pve.Ticket, _ string, vmid int) ([]pve.LoadPoint, error) {
 	const minutes = 60
 	points := make([]pve.LoadPoint, 0, minutes)

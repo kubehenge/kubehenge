@@ -18,39 +18,27 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
 )
 
-// etcdStoreTimeout bounds reading a cluster's snapshots from its target. A download takes as
-// long as it takes.
 const etcdStoreTimeout = 30 * time.Second
 
-// etcdSnapshotsView is what the backups view shows of a cluster's etcd snapshots.
 type etcdSnapshotsView struct {
-	Enabled  bool   `json:"enabled"`
-	Target   string `json:"target,omitempty"`
-	Schedule string `json:"schedule,omitempty"`
-	TimeZone string `json:"timeZone,omitempty"`
-	Keep     int    `json:"keep,omitempty"`
-	// DistributionUpload is set while RKE2's or k3s's servers upload snapshots of their own to the
-	// target, into the <distribution>-etcd folder beside these.
-	DistributionUpload bool `json:"distributionUpload,omitempty"`
-	// Last is the last snapshot the controller took, and Condition how its last try went.
-	Last      *provisioner.EtcdSnapshot `json:"last,omitempty"`
-	Condition *conditionView            `json:"condition,omitempty"`
-	// Requested is set while a snapshot asked for has not been taken.
-	Requested bool `json:"requested"`
-	// Snapshots are those in the target, newest first. Message says why they could not be read.
-	Snapshots []provisioner.EtcdSnapshot `json:"snapshots"`
-	Message   string                     `json:"message,omitempty"`
-	// Restore is the cluster's last restore, and Restoring is set while one runs.
-	Restore   *provisioner.EtcdRestoreStatus `json:"restore,omitempty"`
-	Restoring bool                           `json:"restoring"`
-	// Automatic is set when the controller restores through the guest agent. Otherwise the
-	// interface shows the steps to restore by hand.
-	Automatic   bool `json:"automatic"`
-	CanSnapshot bool `json:"canSnapshot"`
-	CanRestore  bool `json:"canRestore"`
+	Enabled            bool                           `json:"enabled"`
+	Target             string                         `json:"target,omitempty"`
+	Schedule           string                         `json:"schedule,omitempty"`
+	TimeZone           string                         `json:"timeZone,omitempty"`
+	Keep               int                            `json:"keep,omitempty"`
+	DistributionUpload bool                           `json:"distributionUpload,omitempty"`
+	Last               *provisioner.EtcdSnapshot      `json:"last,omitempty"`
+	Condition          *conditionView                 `json:"condition,omitempty"`
+	Requested          bool                           `json:"requested"`
+	Snapshots          []provisioner.EtcdSnapshot     `json:"snapshots"`
+	Message            string                         `json:"message,omitempty"`
+	Restore            *provisioner.EtcdRestoreStatus `json:"restore,omitempty"`
+	Restoring          bool                           `json:"restoring"`
+	Automatic          bool                           `json:"automatic"`
+	CanSnapshot        bool                           `json:"canSnapshot"`
+	CanRestore         bool                           `json:"canRestore"`
 }
 
-// etcdSnapshots lists a cluster's etcd snapshots in its target, with how the last went.
 func (s *Server) etcdSnapshots(w http.ResponseWriter, r *http.Request, u user) {
 	c, access, ok := s.cluster(w, r, u)
 	if !ok {
@@ -96,7 +84,6 @@ func (s *Server) etcdSnapshots(w http.ResponseWriter, r *http.Request, u user) {
 		view.Snapshots = []provisioner.EtcdSnapshot{}
 		view.Message = "The backup volume is waking. The snapshots show in a minute."
 	case errors.Is(err, provisioner.ErrNoBackupKeys):
-		// The cluster's keys are made with its first snapshot: nothing is wrong, nothing is taken yet.
 		view.Snapshots = []provisioner.EtcdSnapshot{}
 	case err != nil && settings.Target == provisioner.VolumeTarget:
 		s.Log.InfoContext(r.Context(), "reading a cluster's etcd snapshots", "cluster", c.Namespace+"/"+c.Name, "error", err)
@@ -110,7 +97,6 @@ func (s *Server) etcdSnapshots(w http.ResponseWriter, r *http.Request, u user) {
 	writeJSON(w, http.StatusOK, view)
 }
 
-// etcdTarget opens a cluster's snapshot folder with its own credential and keys, never making them.
 func (s *Server) etcdTarget(ctx context.Context, u user, c *clusterv1.Cluster, target string) (*provisioner.ClusterTarget, error) {
 	open := s.OpenStore
 	if open == nil {
@@ -139,11 +125,6 @@ func (s *Server) etcdTarget(ctx context.Context, u user, c *clusterv1.Cluster, t
 	return t, nil
 }
 
-// snapshotVolume is the backup volume as the interface reaches it. Asking for it wakes it on a
-// node's own storage, through a request of the interface's own that runs out by itself, so that a
-// look at the snapshots and a restore after it find the volume awake. The page asks again with each
-// poll, so a release after each look would stop and start the store every 30 seconds. Once the
-// request ran out, the controller puts the volume back to sleep.
 func (s *Server) snapshotVolume() (provisioner.BackupVolume, error) { //nolint:ireturn // tests stand in for the volume
 	if s.Volume != nil {
 		return s.Volume, nil
@@ -154,8 +135,6 @@ func (s *Server) snapshotVolume() (provisioner.BackupVolume, error) { //nolint:i
 	return s.Appliance.SnapshotVolume() //nolint:wrapcheck // the appliance names what failed
 }
 
-// automaticRestore tells whether the controller restores the cluster's etcd through the guest
-// agent, as its class says.
 func (s *Server) automaticRestore(ctx context.Context, u user, c *clusterv1.Cluster) (bool, error) {
 	class := &clusterv1.ClusterClass{}
 	if err := u.kube.Get(ctx, client.ObjectKey{Namespace: s.ClassNamespace, Name: c.Spec.Topology.ClassRef.Name}, class); err != nil {
@@ -164,7 +143,6 @@ func (s *Server) automaticRestore(ctx context.Context, u user, c *clusterv1.Clus
 	return class.Annotations[provisioner.AutomaticRestoreAnnotation] == "true", nil
 }
 
-// takeEtcdSnapshot asks the controller for a snapshot at once.
 func (s *Server) takeEtcdSnapshot(w http.ResponseWriter, r *http.Request, u user) {
 	c, ok := s.liveCluster(w, r, u, privChange)
 	if !ok {
@@ -182,8 +160,6 @@ func (s *Server) takeEtcdSnapshot(w http.ResponseWriter, r *http.Request, u user
 	writeJSON(w, http.StatusAccepted, req)
 }
 
-// downloadEtcdSnapshot hands out a snapshot decrypted. It holds every Secret of the cluster, so it
-// needs Sys.Modify on the cluster's pool, as the admin kubeconfig does.
 func (s *Server) downloadEtcdSnapshot(w http.ResponseWriter, r *http.Request, u user) {
 	c, _, ok := s.cluster(w, r, u, privKubeconfig)
 	if !ok {
@@ -215,7 +191,6 @@ func (s *Server) downloadEtcdSnapshot(w http.ResponseWriter, r *http.Request, u 
 	}
 }
 
-// etcdRestorePlan writes out the steps that restore the cluster from a snapshot by hand.
 func (s *Server) etcdRestorePlan(w http.ResponseWriter, r *http.Request, u user) {
 	c, _, ok := s.cluster(w, r, u, privKubeconfig)
 	if !ok {
@@ -233,15 +208,11 @@ func (s *Server) etcdRestorePlan(w http.ResponseWriter, r *http.Request, u user)
 	writeJSON(w, http.StatusOK, plan)
 }
 
-// etcdRestoreRequest is the snapshot a restore is asked for, and the cluster's name to confirm it.
 type etcdRestoreRequest struct {
 	Snapshot string `json:"snapshot"`
 	Confirm  string `json:"confirm"`
 }
 
-// restoreEtcd asks the controller to restore the cluster's etcd from a snapshot, through the guest
-// agent. It needs Sys.Modify on the cluster's pool: the restore takes every object of the cluster
-// back to the snapshot.
 func (s *Server) restoreEtcd(w http.ResponseWriter, r *http.Request, u user) {
 	c, ok := s.liveCluster(w, r, u, privKubeconfig)
 	if !ok {
@@ -281,8 +252,6 @@ func (s *Server) restoreEtcd(w http.ResponseWriter, r *http.Request, u user) {
 	writeJSON(w, http.StatusAccepted, restore)
 }
 
-// findSnapshot reads one of the cluster's snapshots from its target and checks the cluster can be
-// restored from it.
 func (s *Server) findSnapshot(w http.ResponseWriter, r *http.Request, u user, c *clusterv1.Cluster, name string) (*provisioner.EtcdSnapshot, bool) {
 	target, ok := snapshotTarget(w, c, name)
 	if !ok {
@@ -312,8 +281,6 @@ func (s *Server) findSnapshot(w http.ResponseWriter, r *http.Request, u user, c 
 	return nil, false
 }
 
-// snapshotTarget is the target a cluster's snapshots are in, once name is a snapshot's. Snapshots
-// switched off stay in it, and stay restorable.
 func snapshotTarget(w http.ResponseWriter, c *clusterv1.Cluster, name string) (string, bool) {
 	if !provisioner.ValidSnapshotName(name) {
 		writeError(w, http.StatusNotFound, "no such snapshot")
@@ -332,9 +299,6 @@ func (s *Server) snapshotError(w http.ResponseWriter, r *http.Request, c *cluste
 	writeError(w, http.StatusBadGateway, err.Error())
 }
 
-// annotate sets one of Kubehenge's requests on the cluster, as JSON. Controllers update a cluster
-// all the time, so a conflicting write is made again on a fresh read, and refusal says whether the
-// request is still allowed on it ("" when it is). It answers the request with that refusal as 409.
 func (s *Server) annotate(w http.ResponseWriter, r *http.Request, u user, c *clusterv1.Cluster, key string, value any, refusal func(*clusterv1.Cluster) string) bool {
 	raw, err := json.Marshal(value)
 	if err != nil {
@@ -353,8 +317,6 @@ func (s *Server) annotate(w http.ResponseWriter, r *http.Request, u user, c *clu
 	return true
 }
 
-// setRequest sets the annotation key on the cluster unless refusal, asked of each fresh read, gives
-// a reason not to. It returns that reason.
 func setRequest(ctx context.Context, kube client.Client, cluster client.ObjectKey, key, value string, refusal func(*clusterv1.Cluster) string) (string, error) {
 	refused := ""
 	err := retry.RetryOnConflict(retry.DefaultRetry, func() error {
@@ -378,7 +340,6 @@ func setRequest(ctx context.Context, kube client.Client, cluster client.ObjectKe
 	return refused, err //nolint:wrapcheck // kubeError answers as the API server did
 }
 
-// snapshotRefusal says why an etcd snapshot cannot be asked for now, or returns "".
 func snapshotRefusal(c *clusterv1.Cluster) string {
 	if settings, _ := provisioner.EtcdSnapshotsOf(c); !settings.Enabled {
 		return "etcd snapshots are off for this cluster"
@@ -389,7 +350,6 @@ func snapshotRefusal(c *clusterv1.Cluster) string {
 	return ""
 }
 
-// restoreRefusal says why an etcd restore cannot be asked for now, or returns "".
 func restoreRefusal(c *clusterv1.Cluster) string {
 	if provisioner.RestoreInProgress(c) {
 		return "an etcd restore is already running"

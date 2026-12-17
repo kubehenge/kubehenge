@@ -12,10 +12,6 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/appliance"
 )
 
-// followUpgrade starts the management cluster's upgrade with the signed-in user's session, once per
-// release, when the appliance has been upgraded and the cluster is behind. It starts what the
-// Upgrade button starts, so every check and refusal is the same. Where automatic upgrades are on,
-// the upgrader does it instead. Whoever may not, or needs the passphrase, is left to the button.
 func (s *Server) followUpgrade(r *http.Request, u user) {
 	a := s.Appliance
 	if a == nil || s.Upgrades == nil || a.Followed() == a.Release || s.unattendedOn() || a.PassphraseRequired() {
@@ -24,7 +20,6 @@ func (s *Server) followUpgrade(r *http.Request, u user) {
 	if mu := s.managementUpgrade(); mu == nil || !mu.Behind || a.Holding() != "" || a.Busy() {
 		return
 	}
-	// The same list s.setup demands when it gets the saved settings.
 	saved := a.SavedSettings()
 	if saved == nil {
 		return
@@ -45,8 +40,6 @@ func (s *Server) followUpgrade(r *http.Request, u user) {
 	go s.startFollowing(r, u)
 }
 
-// startFollowing posts the saved settings to the Upgrade button's handler. A refusal because the
-// appliance is busy or upgrading is not a try: the next request tries again.
 func (s *Server) startFollowing(r *http.Request, u user) {
 	a := s.Appliance
 	ctx := context.WithoutCancel(r.Context())

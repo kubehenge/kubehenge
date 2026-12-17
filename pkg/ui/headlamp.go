@@ -37,42 +37,22 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
 )
 
-// Headlamp puts one Headlamp server, shared by every cluster, behind the interface's sign-in. It
-// runs on its own port, so its pages are another origin than the interface's and cannot read the
-// interface's CSRF token. Headlamp has no sign-in of its own and its kubeconfig holds only each
-// cluster's address and CA: users sign in to each cluster with their own credentials, which
-// Headlamp keeps in cookies scoped to that cluster's path, or, where an administrator lets it and
-// they may download the cluster's admin kubeconfig, are signed in by the gate (signInToHeadlamp).
 type Headlamp struct {
-	// Upstream is the Headlamp server. It listens on the loopback interface only.
-	Upstream *url.URL
-	// Kubeconfig is the file the Headlamp server reads its clusters from and watches.
-	Kubeconfig string
-	// Port is where browsers reach Headlamp, on the interface's host name.
-	Port int
-	// InterfacePort is where browsers reach the interface, to sign in.
+	Upstream      *url.URL
+	Kubeconfig    string
+	Port          int
 	InterfacePort int
 
-	mu      sync.Mutex
-	written []byte
-	seen    map[string]seenEntry
-	// endpoints are the clusters' API addresses and CAs, by cluster (headlampKey), which hold for a
-	// cluster's life: kept, its kubeconfig Secret is read once rather than every round.
+	mu        sync.Mutex
+	written   []byte
+	seen      map[string]seenEntry
 	endpoints map[string]headlampEndpoint
-	// uids are the clusters in Headlamp's kubeconfig, by their names there, so that a sign-in to a
-	// cluster is not taken for one to another created under its name since.
-	uids map[string]types.UID
-	// signIns are the sessions' sign-ins to clusters, by session, cluster and its UID.
-	signIns map[string]*headlampSignIn
-	// signedOut are the sessions that signed out of a cluster in Headlamp, by session and cluster,
-	// until the session ends.
+	uids      map[string]types.UID
+	signIns   map[string]*headlampSignIn
 	signedOut map[string]time.Time
-	// actions is whether an administrator has given the shared Headlamp its actions
-	// (headlampActionsKey), as last read.
-	actions bool
+	actions   bool
 }
 
-// headlampKey tells clusters apart, one created again under an earlier one's name too.
 func headlampKey(c *clusterv1.Cluster) string {
 	return string(c.UID) + "/" + c.Namespace + "/" + c.Name
 }
@@ -83,45 +63,28 @@ type headlampEndpoint struct {
 	until  time.Time
 }
 
-// headlampEndpointTTL is how long a cluster's address and CA are kept before they are read again.
 const headlampEndpointTTL = 10 * time.Minute
 
-// headlampOIDCCookie binds an OIDC sign-in Headlamp starts to the browser that started it, which
-// Headlamp does not: it would accept the return of a sign-in begun anywhere and set that person's
-// token. Lax, since the identity provider sends the browser back from its own site, which also
-// keeps the interface's Strict session cookie from coming with the return.
+// Lax: the identity provider returns the browser from its own site, which Strict would drop.
 const headlampOIDCCookie = "__Host-kubehenge-headlamp-oidc"
 
 type seenEntry struct {
 	visible bool
-	// admin is whether the user may also download the cluster's admin kubeconfig, and so be signed
-	// in to it as cluster-admin.
-	admin bool
-	until time.Time
+	admin   bool
+	until   time.Time
 }
 
-// Headlamp asks Proxmox VE again after this long whether a user still sees a cluster. It fires
-// many requests per page, and each would otherwise be a call to Proxmox VE.
 const headlampPrivilegeTTL = 30 * time.Second
 
-// headlampContext names a cluster in Headlamp. A namespace holds no dots, so the first one
-// separates it from the name.
 func headlampContext(namespace, name string) string { return namespace + "." + name }
 
-// headlampDenied are Headlamp's routes the shared server must not offer: the external proxy fetches
-// any address from the appliance, the multiplexer and the drain routes reach clusters they name
-// themselves, around the per-cluster paths checked here (a cluster's own drain-node is one of
-// those), the metrics are the server's own across every cluster, and the rest change the server's
-// list of clusters or its credentials.
 var headlampDenied = map[string]bool{
 	"/externalproxy": true, "/wsMultiplexer": true, "/drain-node": true, "/drain-node-status": true,
 	"/metrics": true, "/parseKubeConfig": true, "/cluster": true, "/auth/set-token": true,
 }
 
-// headlampOIDCLifetime is how long a sign-in Headlamp starts may take at the identity provider.
 const headlampOIDCLifetime = 10 * time.Minute
 
-// HeadlampHandler serves the Headlamp port.
 func (s *Server) HeadlampHandler() http.Handler {
 	s.init()
 	proxy := &httputil.ReverseProxy{
@@ -172,13 +135,6 @@ func (s *Server) HeadlampHandler() http.Handler {
 	})
 }
 
-// headlampSameOrigin tells whether a request that may change something comes from Headlamp's own
-// pages. The gate signs requests in as the user, so a forged one acts with the user's token.
-// SameSite=Strict keeps the session cookie from other sites' requests, but not from another origin
-// of the same site, such as a sibling host name or the interface's own port, and a WebSocket is not
-// held to CORS: a page there could open a pod's exec. Headlamp's frontend cannot send the
-// interface's CSRF token, so the origin the browser reports stands for it. Reads change nothing and
-// pass, links from the interface among them. A WebSocket opens with a GET and is checked.
 func headlampSameOrigin(r *http.Request) bool {
 	if (r.Method == http.MethodGet || r.Method == http.MethodHead) && r.Header.Get("Upgrade") == "" {
 		return true
@@ -190,19 +146,13 @@ func headlampSameOrigin(r *http.Request) bool {
 }
 
 func (h *Headlamp) rewrite(pr *httputil.ProxyRequest) {
-	// Headlamp answers only to a loopback Host with its own port or none, and the upstream is the
-	// socket that starts it, on another port, so the Host goes without one. It sets its cookies
-	// Secure only when told the browser came over HTTPS. Its OIDC callback URL is configured, not
-	// taken from here.
+	// Headlamp answers only to a loopback Host with its own port or none.
 	pr.SetURL(h.Upstream)
 	pr.Out.Host = h.Upstream.Hostname()
 	if strings.Contains(pr.Out.Host, ":") {
 		pr.Out.Host = "[" + pr.Out.Host + "]"
 	}
 	pr.SetXForwarded()
-	// With dynamic clusters, which the appliance leaves off, Headlamp would connect to the clusters a
-	// KUBECONFIG header names, kept under the user an X-HEADLAMP-USER-ID header claims. The browser
-	// chooses neither, whatever Headlamp's flags.
 	pr.Out.Header.Del("Kubeconfig")
 	pr.Out.Header.Del("X-Headlamp-User-Id")
 	pr.Out.Header.Del("Cookie")
@@ -249,9 +199,6 @@ func (s *Server) modifyHeadlampResponse(resp *http.Response) error {
 	}
 }
 
-// dropSignInOn401 forgets the token of the session's kept sign-in to the cluster a request went to,
-// when the request carried that token. The sign-in's retry bound stays, so a cluster that keeps
-// answering 401 is asked for a token once per headlampPrivilegeTTL. The request ends with its answer.
 func (s *Server) dropSignInOn401(r *http.Request) {
 	u, ok := r.Context().Value(headlampUserKey{}).(user)
 	rest, isCluster := strings.CutPrefix(r.URL.Path, "/clusters/")
@@ -278,9 +225,6 @@ func (s *Server) dropSignInOn401(r *http.Request) {
 	}
 }
 
-// headlampCallbackBound tells whether the return from the identity provider comes to the browser
-// that started the sign-in, and answers it when not. The return carries no session cookie. The
-// binding cookie set when a signed-in user started the sign-in stands for it.
 func headlampCallbackBound(w http.ResponseWriter, r *http.Request) bool {
 	state := r.URL.Query().Get("state")
 	cookie, err := r.Cookie(headlampOIDCCookie)
@@ -293,8 +237,6 @@ func headlampCallbackBound(w http.ResponseWriter, r *http.Request) bool {
 	return true
 }
 
-// headlampOffers tells whether the shared Headlamp server may answer the signed-in user's request,
-// and answers it when not.
 func (s *Server) headlampOffers(w http.ResponseWriter, r *http.Request, u user) bool {
 	p := r.URL.Path
 	read := r.Method == http.MethodGet || r.Method == http.MethodHead
@@ -307,8 +249,6 @@ func (s *Server) headlampOffers(w http.ResponseWriter, r *http.Request, u user) 
 	switch {
 	case strings.HasPrefix(p, "/clusters/"):
 		name, rest, _ := strings.Cut(strings.TrimPrefix(p, "/clusters/"), "/")
-		// Headlamp offers port forwards in its desktop app alone: a forward listens on the server's
-		// loopback, which no browser reaches, for everyone signed in to the cluster.
 		if rest == "portforward" || strings.HasPrefix(rest, "portforward/") || rest == "helm" {
 			http.Error(w, "not offered here", http.StatusForbidden)
 			return false
@@ -340,8 +280,6 @@ func (s *Server) headlampOffers(w http.ResponseWriter, r *http.Request, u user) 
 	}
 }
 
-// headlampSees tells whether the user sees the cluster Headlamp names, and answers the request
-// when not.
 func (s *Server) headlampSees(w http.ResponseWriter, r *http.Request, u user, cluster string) bool {
 	visible, err := s.headlampVisible(r.Context(), u, cluster)
 	if err != nil {
@@ -357,8 +295,6 @@ func (s *Server) headlampSees(w http.ResponseWriter, r *http.Request, u user, cl
 
 type headlampUserKey struct{}
 
-// interfaceURL is where a browser without a session signs in: the interface on the host name the
-// browser used, which names nothing the browser did not already reach.
 func (s *Server) interfaceURL(r *http.Request) string {
 	if public := s.PublicAddress(); public != "" {
 		return strings.TrimSuffix(public, "/") + "/"
@@ -383,13 +319,11 @@ func (s *Server) interfaceURL(r *http.Request) string {
 
 var hostName = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?$`)
 
-// headlampVisible tells whether the user sees the cluster Headlamp names.
 func (s *Server) headlampVisible(ctx context.Context, u user, cluster string) (bool, error) {
 	e, err := s.headlampAccess(ctx, u, cluster)
 	return e.visible, err
 }
 
-// headlampAccess is what the user may do with the cluster Headlamp names.
 func (s *Server) headlampAccess(ctx context.Context, u user, cluster string) (seenEntry, error) {
 	pool, ok := s.headlampPool(cluster)
 	if !ok {
@@ -422,8 +356,6 @@ func (s *Server) headlampAccess(ctx context.Context, u user, cluster string) (se
 	return e, nil
 }
 
-// headlampPool is the pool of the cluster Headlamp names. Not ok for a name no cluster of the
-// interface can have, which no user sees.
 func (s *Server) headlampPool(cluster string) (string, bool) {
 	namespace, name, ok := strings.Cut(cluster, ".")
 	if !ok {
@@ -433,10 +365,8 @@ func (s *Server) headlampPool(cluster string) (string, bool) {
 	return pool, err == nil
 }
 
-// maxHeadlampConfig bounds Headlamp's config, which lists one entry per cluster.
 const maxHeadlampConfig = 8 << 20
 
-// filterHeadlampConfig leaves in Headlamp's list of clusters only those the user sees.
 func (s *Server) filterHeadlampConfig(resp *http.Response, u user) error {
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxHeadlampConfig))
 	_ = resp.Body.Close()
@@ -471,7 +401,6 @@ func (s *Server) filterHeadlampConfig(resp *http.Response, u user) error {
 	return nil
 }
 
-// headlampVisibleOf are the entries of Headlamp's list of clusters the user sees.
 func (s *Server) headlampVisibleOf(ctx context.Context, u user, clusters []map[string]any) ([]map[string]any, error) {
 	kept := []map[string]any{}
 	for _, c := range clusters {
@@ -490,7 +419,6 @@ func (s *Server) headlampVisibleOf(ctx context.Context, u user, clusters []map[s
 	return kept, nil
 }
 
-// syncHeadlamp keeps Headlamp's kubeconfig to the clusters there are, until ctx ends.
 func (s *Server) syncHeadlamp(ctx context.Context, every time.Duration) {
 	t := time.NewTicker(every)
 	defer t.Stop()
@@ -524,9 +452,7 @@ func (s *Server) pruneHeadlampSeen() {
 	}
 }
 
-// navigateOn turns Headlamp's redirect at the end of an OIDC sign-in into a page that navigates on
-// by itself. A redirect would continue the identity provider's cross-site navigation, on which
-// browsers send no SameSite=Strict cookie, and the next page would find the user signed out.
+// A redirect would continue the identity provider's cross-site navigation, where browsers send no SameSite=Strict cookie.
 func navigateOn(resp *http.Response) error {
 	if resp.StatusCode < 300 || resp.StatusCode > 399 {
 		return nil
@@ -535,7 +461,6 @@ func navigateOn(resp *http.Response) error {
 	if err != nil {
 		return fmt.Errorf("headlamp's redirect: %w", err)
 	}
-	// Only somewhere on this origin, as a path.
 	target := (&url.URL{Path: to.Path, RawQuery: to.RawQuery}).String()
 	if !strings.HasPrefix(target, "/") || strings.HasPrefix(target, "//") {
 		target = "/"
@@ -553,10 +478,7 @@ func navigateOn(resp *http.Response) error {
 	return nil
 }
 
-// writeHeadlampKubeconfig writes every cluster of the namespaces the interface manages with its
-// API address and CA, taken from the cluster's admin kubeconfig. Its credentials are left behind:
-// Headlamp would use them for every visitor who has not signed in to the cluster. Without a
-// cluster it lists none, as an empty list: Headlamp refuses a file whose contexts are not a list.
+// Without a cluster the contexts are an empty list: Headlamp refuses a file where they are not a list.
 func (s *Server) writeHeadlampKubeconfig(ctx context.Context, kube client.Client) error {
 	clusters, err := s.managedClusters(ctx, kube)
 	if err != nil {
@@ -619,8 +541,6 @@ func (s *Server) writeHeadlampKubeconfig(ctx context.Context, kube client.Client
 	return s.Headlamp.write(raw, now)
 }
 
-// exemptFromProxy has Headlamp reach every API server of cfg without the proxy. Its proxy variables
-// hold for its whole run, so they name the servers.
 func (s *Server) exemptFromProxy(cfg *clientcmdapi.Config) error {
 	if s.Appliance == nil {
 		return nil
@@ -638,8 +558,6 @@ func (s *Server) exemptFromProxy(cfg *clientcmdapi.Config) error {
 	return nil
 }
 
-// managedClusters lists the clusters of the namespaces the interface manages, none without a
-// management cluster.
 func (s *Server) managedClusters(ctx context.Context, kube client.Client) ([]clusterv1.Cluster, error) {
 	if kube == nil {
 		return nil, nil
@@ -655,8 +573,6 @@ func (s *Server) managedClusters(ctx context.Context, kube client.Client) ([]clu
 	return slices.DeleteFunc(list.Items, func(c clusterv1.Cluster) bool { return !managed.has(c.Namespace) }), nil
 }
 
-// classesByName lists every cluster's class at once. A class's default identity provider may
-// change with an upgrade of Kubehenge, so it is read each round.
 func (s *Server) classesByName(ctx context.Context, kube client.Client) (map[string]*clusterv1.ClusterClass, error) {
 	var all clusterv1.ClusterClassList
 	if err := kube.List(ctx, &all, client.InNamespace(s.ClassNamespace)); err != nil {
@@ -669,8 +585,6 @@ func (s *Server) classesByName(ctx context.Context, kube client.Client) (map[str
 	return classes, nil
 }
 
-// headlampAuth is the identity provider's sign-in Headlamp offers beside the token, as a public
-// client with PKCE, or nil without one. A provider with no CA of its own is trusted by the site CA. The auth-provider stanza holds no secret and no token.
 func headlampAuth(p *appliance.OIDCProvider, siteCA string) *clientcmdapi.AuthInfo {
 	if p == nil {
 		return nil
@@ -688,7 +602,6 @@ func headlampAuth(p *appliance.OIDCProvider, siteCA string) *clientcmdapi.AuthIn
 	return auth
 }
 
-// write replaces Headlamp's kubeconfig when it changed, and forgets the endpoints that ran out.
 func (h *Headlamp) write(raw []byte, now time.Time) error {
 	h.mu.Lock()
 	for key, e := range h.endpoints {
@@ -710,8 +623,6 @@ func (h *Headlamp) write(raw []byte, now time.Time) error {
 	return nil
 }
 
-// headlampEndpoint is a cluster's API address and CA from the admin kubeconfig Cluster API keeps
-// for it. Not ok until that exists.
 func (s *Server) headlampEndpoint(ctx context.Context, kube client.Client, c *clusterv1.Cluster, now time.Time) (headlampEndpoint, bool, error) {
 	h := s.Headlamp
 	h.mu.Lock()
@@ -747,9 +658,6 @@ func (s *Server) headlampEndpoint(ctx context.Context, kube client.Client, c *cl
 	return e, true, nil
 }
 
-// firstOIDC is the first identity provider the cluster trusts, the one sign-in tools use, or nil:
-// from its own oidc variable, or, left unset, from its class's default, which its API server then
-// trusts. class may be nil.
 func firstOIDC(c *clusterv1.Cluster, class *clusterv1.ClusterClass) *appliance.OIDCProvider {
 	var raw []byte
 	for _, v := range c.Spec.Topology.Variables {
@@ -762,7 +670,6 @@ func firstOIDC(c *clusterv1.Cluster, class *clusterv1.ClusterClass) *appliance.O
 			raw = d.Raw
 		}
 	}
-	// The value was checked when it was set. Here it is only read.
 	var providers []appliance.OIDCProvider
 	if raw == nil || json.Unmarshal(raw, &providers) != nil || len(providers) == 0 {
 		return nil
@@ -770,10 +677,8 @@ func firstOIDC(c *clusterv1.Cluster, class *clusterv1.ClusterClass) *appliance.O
 	return &providers[0]
 }
 
-// publicFile is the mode of a file another user, such as Headlamp's, reads.
 const publicFile os.FileMode = 0o644
 
-// writePublicFile replaces a file another user reads, by rename so a reader never sees half of it.
 func writePublicFile(name string, data []byte) error {
 	tmp, err := os.CreateTemp(filepath.Dir(name), "."+filepath.Base(name)+".*")
 	if err != nil {

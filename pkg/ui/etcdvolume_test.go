@@ -35,8 +35,6 @@ func (v *uiVolume) Open(context.Context, string) (provisioner.VolumeStore, error
 
 func (*uiVolume) Done(context.Context, string) error { return nil }
 
-// onTheVolume moves cluster one's snapshots from the bucket onto the backup volume, with no target
-// set.
 func onTheVolume(t *testing.T) (*etcdHarness, *uiVolume) {
 	t.Helper()
 	h := etcdSnapshotting(t)
@@ -66,7 +64,6 @@ func onTheVolume(t *testing.T) (*etcdHarness, *uiVolume) {
 	return h, vol
 }
 
-// A cluster never backed up has no keys, which the Backups view says as no snapshots yet.
 func TestEtcdSnapshotsOnTheVolumeOfAClusterWithoutKeys(t *testing.T) {
 	t.Parallel()
 	h, _ := onTheVolume(t)
@@ -85,8 +82,6 @@ func TestEtcdSnapshotsOnTheVolumeOfAClusterWithoutKeys(t *testing.T) {
 	}
 }
 
-// The Backups view lists the snapshots on the backup volume, downloads one for a restore by hand,
-// and asks the controller to restore from the volume.
 func TestEtcdSnapshotsOnTheVolume(t *testing.T) {
 	t.Parallel()
 	h, _ := onTheVolume(t)
@@ -111,7 +106,6 @@ func TestEtcdSnapshotsOnTheVolume(t *testing.T) {
 	}
 }
 
-// While the volume sleeps the view says it is waking, and a restore waits for it.
 func TestEtcdSnapshotsOnASleepingVolume(t *testing.T) {
 	t.Parallel()
 	h, vol := onTheVolume(t)

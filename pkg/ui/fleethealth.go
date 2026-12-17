@@ -10,11 +10,8 @@ import (
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 )
 
-// fleetHealthItems is how many of a cluster's items needing attention the fleet's summary carries:
-// the worst, for the rail to say why, and a few after it.
 const fleetHealthItems = 3
 
-// fleetHealthView is how one cluster stands, as its health page sums it up.
 type fleetHealthView struct {
 	Namespace string          `json:"namespace"`
 	Name      string          `json:"name"`
@@ -22,16 +19,11 @@ type fleetHealthView struct {
 	Verdict   string          `json:"verdict"`
 	Workload  string          `json:"workload,omitempty"`
 	Attention []attentionView `json:"attention"`
-	// More counts the items needing attention past those carried.
-	More int `json:"more,omitempty"`
-	// Silenced is set while the whole cluster is silenced.
-	Silenced *silenceView `json:"silenced,omitempty"`
-	// Problems counts all the warnings and errors, which the tab's badge shows. Progress is no problem.
-	Problems int `json:"problems,omitempty"`
+	More      int             `json:"more,omitempty"`
+	Silenced  *silenceView    `json:"silenced,omitempty"`
+	Problems  int             `json:"problems,omitempty"`
 }
 
-// fleetHealth answers with the verdict and the worst items needing attention of every cluster the
-// user may see, from the reads the health pages share.
 func (s *Server) fleetHealth(w http.ResponseWriter, r *http.Request, u user) {
 	shown, ok := s.shownClusters(w, r, u)
 	if !ok {
@@ -48,8 +40,6 @@ func (s *Server) fleetHealth(w http.ResponseWriter, r *http.Request, u user) {
 		if err != nil {
 			return
 		}
-		// The page adds the clocks of the nodes beside the shared read, so the summary does too, or
-		// its count and the page's list differ.
 		v := shared
 		v.Attention = slices.Clone(shared.Attention)
 		if pool, poolErr := s.poolPath(c.Namespace, c.Name); poolErr == nil {
@@ -63,7 +53,6 @@ func (s *Server) fleetHealth(w http.ResponseWriter, r *http.Request, u user) {
 		out[i].Silenced = sil.cluster
 	})
 
-	// A cluster whose read the user did not wait for is left out, and shows again once read.
 	result := []*fleetHealthView{}
 	for _, v := range out {
 		if v != nil {
@@ -79,7 +68,6 @@ func (s *Server) fleetHealth(w http.ResponseWriter, r *http.Request, u user) {
 	writeJSON(w, http.StatusOK, result)
 }
 
-// summed is a cluster's health page cut down to what the fleet shows of it.
 func summed(c *clusterv1.Cluster, v *healthView) *fleetHealthView {
 	items := slices.DeleteFunc(slices.Clone(v.Attention), func(a attentionView) bool { return a.Silenced != nil })
 	problems := 0
@@ -105,8 +93,6 @@ func summed(c *clusterv1.Cluster, v *healthView) *fleetHealthView {
 	}
 }
 
-// shownClusters are the clusters the user may see, or nil with the request answered when they
-// could not be read.
 func (s *Server) shownClusters(w http.ResponseWriter, r *http.Request, u user) ([]*clusterv1.Cluster, bool) {
 	var list clusterv1.ClusterList
 	if err := u.kube.List(r.Context(), &list); err != nil {

@@ -9,8 +9,6 @@ import (
 	"time"
 )
 
-// etcdMetrics is the API server's histogram with fast requests and slow ones, the slow ones counted
-// only in +Inf and the 2 s bucket.
 func etcdMetrics(fast, slow int) string {
 	total := fast + slow
 	return fmt.Sprintf(`# TYPE etcd_request_duration_seconds histogram

@@ -9,8 +9,6 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 )
 
-// Every kind the health reads ask the demo's management API for is served, as a healthy fleet's is,
-// so that no page shows "no matches for kind".
 func TestDemoServesEveryKindTheHealthReadsUse(t *testing.T) {
 	t.Parallel()
 	s, _ := newDemo(t)
@@ -26,7 +24,6 @@ func TestDemoServesEveryKindTheHealthReadsUse(t *testing.T) {
 	}
 }
 
-// No health or health-adjacent read of any demo cluster answers with a missing kind.
 func TestDemoHealthReadsNeverMissAKind(t *testing.T) {
 	t.Parallel()
 	_, b := newDemo(t)
