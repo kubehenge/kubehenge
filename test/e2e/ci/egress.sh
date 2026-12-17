@@ -155,6 +155,8 @@ start() {
     }
     command -v nft > /dev/null || sudo apt-get install -y -qq nftables > /dev/null
     umask 077
+    # Python buffers a redirected stdout, so mitmdump's log would stay empty until it exits.
+    export PYTHONUNBUFFERED=1
     rm -rf "${dir}-previous"
     [ ! -d "${dir}" ] || mv "${dir}" "${dir}-previous"
     mkdir -p "${dir}"
