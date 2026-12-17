@@ -1,5 +1,3 @@
-// writing gathers every string the interface shows from web/src's source, with the kind of text it
-// is, and checks each against the rules in web/WRITING.md. writing.test.ts runs it in `make unit`.
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -20,7 +18,6 @@ export interface Finding extends UiText {
   detail: string;
 }
 
-// An expression inside a string or a JSX text: one word, whose own strings are gathered apart.
 export const slot = "{x}";
 
 export const limits: Record<Kind, { words: number; sentences: number }> = {
@@ -33,11 +30,8 @@ export const limits: Record<Kind, { words: number; sentences: number }> = {
   text: { words: 20, sentences: 2 },
 };
 
-// The most words a colon may bolt onto what comes before it.
 const afterColon = 5;
 
-// Words and phrases that pad, hedge, reassure, sell, narrate or speak as "we", matched as whole
-// words: the vocabulary that marks generated text, and the clichés of error messages and buttons.
 export const banned = [
   "actually",
   "additionally",
@@ -148,18 +142,15 @@ export const banned = [
   "you'll be able to",
 ] as const;
 
-// Let's Encrypt is a name, not a suggestion.
 const bannedAlternatives = banned.map((w) => (w === "let's" ? "let's(?! encrypt)" : w)).join("|");
 const bannedPattern = new RegExp(String.raw`(?<![\p{L}'-])(${bannedAlternatives})(?![\p{L}'-])`, "iu");
 
-// Patterns of padding: `"not only … but"`, `"not just … but"`, Latin abbreviations, "&" for "and".
 const padding: readonly [RegExp, string][] = [
   [/\bnot (?:just|only|merely)\b.*\bbut\b/iu, "not only … but"],
   [/\b(?:e\.g|i\.e|etc)\./iu, "Latin abbreviation"],
   [/ & /u, '"&" for "and"'],
 ];
 
-// Names that keep their capitals inside a sentence-case label.
 export const properNouns = new Set([
   "Admission",
   "Akamai",
@@ -201,7 +192,6 @@ export const properNouns = new Set([
   "Rancher",
   "Rocky",
   "Route",
-  // The Kubernetes object, not the adjective.
   "Secret",
   "Security",
   "Talos",
@@ -210,7 +200,6 @@ export const properNouns = new Set([
   "Windows",
 ]);
 
-// Elements whose text runs on inside the text around them.
 const inline = new Set([
   "a",
   "abbr",
@@ -275,11 +264,9 @@ const attributeKinds: Record<string, Seen> = {
   submitLabel: "button",
 };
 
-// Attributes no one reads: styling, names, values, references and the like.
 const unread =
   /^(?:accept|aria-(?:controls|current|describedby|haspopup|labelledby|live|orientation|sort)|autoComplete|className|colSpan|d|data-.*|dir|download|enterKeyHint|fill|form|height|href|htmlFor|id|inputMode|key|kind|lang|list|max|method|min|mode|name|path|pattern|rel|role|rowSpan|scope|size|src|state|step|stroke|style|target|to|tone|type|value|variant|view|viewBox|width|wrap|xmlns)$/u;
 
-// Calls whose string arguments are code, never text: DOM queries, storage keys, string handling.
 const codeCalls = new Set([
   "addEventListener",
   "endsWith",
@@ -310,7 +297,6 @@ const codeCalls = new Set([
 
 const comparisons = new Set(["===", "!==", "==", "!=", "in"]);
 
-// The keys under which a node holds types, which no one reads.
 const typeKeys = new Set(["typeAnnotation", "returnType", "typeArguments", "typeParameters"]);
 
 interface AstNode {
@@ -349,7 +335,6 @@ const nameOf = (node: AstNode | undefined): string => {
   return stringValue(node) ?? "";
 };
 
-// A variable's, property's or callee's name says what kind of text its strings are.
 function kindByName(name: string, fallback: Seen): Seen {
   if (/class/iu.test(name)) {
     return "skip";
@@ -387,7 +372,6 @@ class Gatherer {
     }
     const text = decode(raw).replaceAll(/\s+/gu, " ").trim();
     const bare = text.replaceAll(slot, "");
-    // Single tokens are identifiers, paths, units and values. Text has words.
     if (!/\p{L}{2}/u.test(bare) || /^[\w.@/:+#=-]*$/u.test(bare.trim())) {
       return;
     }
@@ -492,7 +476,6 @@ class Gatherer {
   }
 
   private children(node: AstNode, kind: Seen): void {
-    // Types say nothing to users. The expressions inside an assertion do.
     if (node.type.startsWith("TS")) {
       if (/^TS(?:As|Satisfies|NonNull|Instantiation)Expression$/u.test(node.type)) {
         this.visit(field(node, "expression"), kind);
@@ -530,7 +513,6 @@ class Gatherer {
     for (const attr of attrs.filter((a) => a.type === "JSXAttribute")) {
       const name = nameOf(field(attr, "name"));
       let kind: Seen = attributeKinds[name] ?? (unread.test(name) ? "skip" : "text");
-      // A select's options hold their text as children. Their value is data.
       if (element === "option" && name === "value") {
         kind = "skip";
       }
@@ -543,7 +525,6 @@ class Gatherer {
     }
   }
 
-  // block records a JSX element's text, its inline children run in with it, each block child apart.
   private block(node: AstNode, kind: Kind): void {
     for (const part of this.flatten(node, kind).split("\n")) {
       this.record(node.start, part, kind);
@@ -592,7 +573,6 @@ class Gatherer {
     if (expr.type === "TemplateLiteral") {
       return this.template(expr, kind);
     }
-    // An element or a list of them stands on its own. Anything else is a value in the text.
     if (expr.type === "JSXElement" || expr.type === "JSXFragment") {
       this.visit(expr, kind);
       return "\n";
@@ -602,8 +582,6 @@ class Gatherer {
   }
 }
 
-// elementKind tells what kind of text an element holds, by its name or else its class: a hint under
-// a field or choice, a field's error.
 function elementKind(name: string, opening: AstNode | undefined): Kind {
   if (name === "button") {
     return "button";
@@ -632,10 +610,8 @@ function elementKind(name: string, opening: AstNode | undefined): Kind {
 
 const entities: Record<string, string> = { amp: "&", apos: "'", gt: ">", lt: "<", nbsp: " ", quot: '"' };
 
-// decode reads the character references JSX text and attributes may hold.
 const decode = (s: string): string => s.replaceAll(/&(?<name>\w+);/gu, (m, name: string) => entities[name] ?? m);
 
-// jsxText follows React: lines are trimmed and joined with a space, blank ones dropped.
 function jsxText(value: string): string {
   if (!value.includes("\n")) {
     return value;
@@ -647,7 +623,6 @@ function jsxText(value: string): string {
     .join(" ");
 }
 
-// gather returns every user-visible string of the source files in dir, test files aside.
 export function gather(dir: string): UiText[] {
   const files = readdirSync(dir)
     .filter((f) => /\.tsx?$/u.test(f) && !/\.test\.tsx?$|\.d\.ts$/u.test(f))
@@ -656,7 +631,6 @@ export function gather(dir: string): UiText[] {
   return files.flatMap((file) => gatherSource(file, readFileSync(join(dir, file), "utf8")));
 }
 
-/** gatherSource returns the user-visible strings of one source file, named file. */
 export function gatherSource(file: string, source: string): UiText[] {
   const parsed = parseSync(file, source);
   if (parsed.errors.length > 0) {
@@ -673,7 +647,6 @@ export function gatherSource(file: string, source: string): UiText[] {
 
 export const words = (text: string): number => text.split(/\s+/u).filter((w) => /[\p{L}\p{N}{]/u.test(w)).length;
 
-// sentences counts full stops, question and exclamation marks that end a sentence before another.
 export function sentences(text: string): number {
   const ends = text.replaceAll(/\b(?:e\.g|i\.e|etc|vs)\./gu, "").match(/[.?!](?=\s+\S)/gu);
   return (ends?.length ?? 0) + 1;
@@ -687,7 +660,6 @@ function titleCase(text: string): string | undefined {
     .find((w) => /^\p{Lu}\p{Ll}+$/u.test(w) && !properNouns.has(w));
 }
 
-// check returns the rules a text breaks, each with what it found.
 export function check(t: UiText): Finding[] {
   const found: [string, string][] = [];
   const { text, kind } = t;

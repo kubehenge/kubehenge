@@ -1,8 +1,3 @@
-// Fails when the home page composites a layer much larger than the window. WebKit on a phone kills
-// the whole tab once the tiles of such a layer outgrow its memory, with no error to report, and
-// Firefox repaints large moving layers every frame. It serves the built site on loopback, plays the
-// page's animation in headless Chromium and reads the compositor's layer tree (CDP LayerTree) at
-// a phone and a desktop size.
 import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { dirname, extname, join } from "node:path";
@@ -11,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 
 const dist = join(dirname(fileURLToPath(import.meta.url)), ".vitepress", "dist");
-const LIMIT = 1.5; // windows, in each direction
+const LIMIT = 1.5;
 const PLAY_MS = Number(process.env.KUBEHENGE_LAYERS_MS ?? 16_000);
 
 const types = {
@@ -34,7 +29,6 @@ const server = createServer(async (req, res) => {
   }
 });
 
-// The sizes a layer reaches while the page plays and the reader scrolls it end to end.
 async function layersOf(browser, context, viewport) {
   const page = await browser.newPage({ ...context, viewport });
   const cdp = await page.context().newCDPSession(page);
@@ -63,8 +57,6 @@ async function layersOf(browser, context, viewport) {
     await page.waitForTimeout(PLAY_MS / (steps + 1));
   }
   await cdp.send("LayerTree.disable");
-  // The layer of the scrolled document is as tall as the page. It does not move on its own and the
-  // browser tiles only the part near the window, so it is not what this check is about.
   const layers = [];
   for (const layer of seen.values()) {
     const { node } = await cdp
@@ -107,7 +99,6 @@ try {
       }
     }
   }
-  // A reader who asks for less motion gets a page where nothing is animating once it has loaded.
   const calm = await browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" });
   await calm.goto(`${origin}/`, { waitUntil: "load" });
   await calm.waitForTimeout(3000);

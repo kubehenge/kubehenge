@@ -1,9 +1,4 @@
-/* The home page: a root shell on a Proxmox VE node, with the henge as the hero. Everything sits
-   under .kh, so none of it reaches the documentation pages. */
 
-/* The fonts are cut down to the characters this page draws (website/subset-fonts.sh). JetBrains
-   Mono comes from the upstream web fonts, not Fontsource's, which leave out the box drawing and
-   block elements the stones are drawn with, so every column of a drawing lines up. */
 @font-face {
   font-family: "JetBrains Mono";
   font-weight: 400;
@@ -52,10 +47,6 @@
   src: url("./fonts/BigShouldersDisplay-900.woff2") format("woff2");
 }
 
-/* Stand-ins for a web font until it arrives, sized so the text keeps its width and line height and
-   nothing moves at the swap. size-adjust is the web font's average character width over the
-   page's text divided by the stand-in's, and each override is the web font's own metric divided by
-   size-adjust. Courier New is as wide as JetBrains Mono, so its size-adjust is 100%. */
 @font-face {
   font-family: "JetBrains Mono Fallback";
   font-weight: 400;
@@ -128,8 +119,6 @@
   }
 }
 
-/* A phase word lights white with a glow and settles to its colour. Only opacity animates, on a
-   copy of the word laid over it, so the browser can run it off the main thread. */
 @keyframes kh-flash {
   from {
     opacity: 1;
@@ -146,7 +135,6 @@
   }
 }
 
-/* Overscrolling past the page shows its own ground, not the documentation's light theme. */
 html:has(.kh) {
   color-scheme: dark;
   background: #0a0f0e;
@@ -245,8 +233,6 @@ html:has(.kh) {
     flex: 1;
   }
 
-  /* Top line */
-
   .top {
     border-block-end: 1px solid var(--rule);
   }
@@ -326,8 +312,6 @@ html:has(.kh) {
     font-weight: 400;
     color: var(--amber);
   }
-
-  /* Frames */
 
   .win {
     overflow: hidden;
@@ -430,8 +414,6 @@ html:has(.kh) {
     min-inline-size: 9ch;
   }
 
-  /* Hero */
-
   .hero {
     padding: 34px 0 0;
   }
@@ -492,7 +474,6 @@ html:has(.kh) {
     color: var(--text);
   }
 
-  /* The ring. Every stone is a 22-column drawing; --art sizes the font so five fill the width. */
   .henge {
     position: relative;
     z-index: 2;
@@ -511,7 +492,6 @@ html:has(.kh) {
     list-style: none;
   }
 
-  /* For a reader without script: the noscript style in config.mts swaps this for the animated ring. */
   .ring-still {
     display: none;
   }
@@ -522,8 +502,6 @@ html:has(.kh) {
     inline-size: calc(13.2 * var(--art));
   }
 
-  /* The drawing is 12 rows tall. The page ships the slots empty, so this keeps the room the stones
-     fill, and nothing below moves as they rise. */
   .aw {
     position: relative;
     transform-origin: 50% 100%;
@@ -555,10 +533,6 @@ html:has(.kh) {
     display: none;
   }
 
-  /* The stone's grain is drawn rather than set in the shade glyph, whose dots beat against the
-     line height into stripes at a device pixel ratio of 1. The glyphs stay, unseen, so the text is
-     the drawing. The dots are an image tile rather than a gradient: it is rasterised once, which
-     keeps the animation light while every stone repaints. */
   .aw i {
     --fill: var(--teal);
     --dots: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='5' height='5'%3E%3Ccircle cx='2.5' cy='2.5' r='1.15' fill='%230d9488' fill-opacity='.8'/%3E%3C/svg%3E");
@@ -629,7 +603,6 @@ html:has(.kh) {
     color: var(--teal-hi);
   }
 
-  /* The ground the links run under is the room between the stones' feet and their labels. */
   .lab {
     min-block-size: 84px;
     margin-block-start: 76px;
@@ -683,8 +656,6 @@ html:has(.kh) {
     color: var(--faint);
   }
 
-  /* A wipe rather than a fade, so the labels keep their full contrast in every frame. The open
-     clip leaves room for the flash's glow around the text. */
   .lab > * {
     clip-path: inset(-2em);
     transition: clip-path 0.3s ease;
@@ -713,7 +684,6 @@ html:has(.kh) {
     animation: kh-flash 0.9s ease-out;
   }
 
-  /* Add-ons fly as flags from the stone on top; the pole stands on its top edge. */
   .decos {
     pointer-events: none;
 
@@ -789,7 +759,6 @@ html:has(.kh) {
     animation: kh-march 0.9s linear infinite;
   }
 
-  /* A halo in the ground's colour keeps a label readable where other lines cross it. */
   .link text {
     font: 11px var(--mono);
     paint-order: stroke;
@@ -862,8 +831,6 @@ html:has(.kh) {
     color: var(--dim);
     text-align: end;
   }
-
-  /* Sections */
 
   .sec {
     padding: 112px 0 0;
@@ -972,7 +939,6 @@ html:has(.kh) {
     opacity: 0;
   }
 
-  /* The interface as it draws itself (web/src/styles.css, dark): its sign-in page. */
   .ui {
     --u-bg: #1b1b1b;
     --u-panel: #262626;
@@ -1178,8 +1144,6 @@ html:has(.kh) {
     color: var(--dim);
   }
 
-  /* Narrower */
-
   @media (width <= 1100px) {
     .hero-head {
       grid-template-columns: 1fr;
@@ -1223,7 +1187,6 @@ html:has(.kh) {
 
     font-size: 15px;
 
-    /* The links drop to a row of their own, so none of them goes. */
     .top .wrap {
       flex-wrap: wrap;
       gap: 6px 16px;
@@ -1287,12 +1250,10 @@ html:has(.kh) {
 
       flex-wrap: wrap;
 
-      /* Room for the second row's flags, which stand above its stones. */
       row-gap: calc(1.5 * var(--art) + 6px);
       justify-content: flex-start;
     }
 
-    /* The ring wraps onto two rows here, where arcs from foot to foot would cross the labels. */
     .ring .ghost,
     .ring .bare:last-child,
     .ley {

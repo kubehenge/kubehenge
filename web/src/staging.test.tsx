@@ -31,8 +31,6 @@ const cluster: Cluster = {
 
 const path = "/api/clusters/clusters/web";
 
-// planned answers each plan as the server would: the cluster with the staged variables, and what
-// each of them replaces.
 const planned: Route = (body) => {
   const variables = record(record(body)["variables"]);
   const effects: Record<string, Effect> = { headlamp: "none", monitoring: "workers" };
@@ -79,7 +77,6 @@ describe("staged changes", () => {
     expect(plan.getByRole("row", { name: /^Monitoring/u })).toHaveTextContent(
       "MonitoringOffOnReplaces workers one by one",
     );
-    // Monitoring replaces workers, so applying waits for the admin to confirm it.
     expect(plan.getByRole("button", { name: "Apply" })).toBeDisabled();
     await acceptProblems(user);
     await user.click(plan.getByRole("button", { name: "Apply" }));
@@ -128,7 +125,6 @@ describe("staged changes", () => {
     await waitFor(() => expect(calls.filter((c) => c.key === `GET ${path}`).length).toBeGreaterThan(reads));
     await waitFor(() => expect(screen.getByRole("row", { name: /^Headlamp/u })).toHaveTextContent(/On/u));
 
-    // What is staged next is made against the cluster as it is now.
     await user.click(screen.getByRole("switch", { name: "Monitoring" }));
     const monitoring = within(screen.getByRole("form", { name: "Edit monitoring" }));
     await user.click(monitoring.getByRole("button", { name: "Add to plan" }));

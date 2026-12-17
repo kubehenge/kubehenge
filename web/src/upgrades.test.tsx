@@ -36,7 +36,6 @@ describe("appliance upgrades", () => {
     await waitFor(() =>
       expect(calls.find((c) => c.key === "POST /api/appliance/upgrades")?.body).toStrictEqual({ version: "0.2.0" }),
     );
-    // Asked for, the upgrade cannot be asked for again before the updater reports.
     await expect(screen.findByText("Upgrading to 0.2.0")).resolves.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Upgrade to/u })).not.toBeInTheDocument();
 

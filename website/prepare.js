@@ -1,5 +1,3 @@
-// Copies the documentation and the logo into the site, so docs/ stays plain Markdown that reads
-// the same on GitHub, and nothing outside docs/ can end up on the site.
 import { execFileSync } from "node:child_process";
 import { copyFileSync, cpSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -9,8 +7,6 @@ const site = dirname(fileURLToPath(import.meta.url));
 const docs = join(site, "..", "docs");
 const pages = join(site, "docs");
 
-// Search results and link previews quote a page's description, so each page gets its opening
-// paragraph's first sentences, up to about what a search result shows.
 const descriptionLength = 200;
 
 function description(markdown) {
@@ -27,7 +23,6 @@ function description(markdown) {
     .replaceAll(/[`*_]/gu, "")
     .replaceAll(/\s+/gu, " ")
     .trim();
-  // A sentence ends at a stop before a space, so 1.0.0 and file names stay whole.
   const sentences = text.match(/.+?[.!?](?=\s|$)/gu) ?? [text];
   let kept = sentences[0].trim();
   for (const s of sentences.slice(1)) {
@@ -39,9 +34,6 @@ function description(markdown) {
   return kept.trim();
 }
 
-// The unreleased lines live in docs/changes/, a file per pull request. The site shows them under
-// [Unreleased], by heading and in the order a release folds them in, which the folding script alone
-// decides.
 function withUnreleased(markdown) {
   const lines = execFileSync("sh", [join(site, "..", "scripts", "changelog.sh"), "unreleased"], {
     encoding: "utf8",
@@ -65,7 +57,6 @@ for (const name of readdirSync(docs)) {
     writeFileSync(join(pages, name), front + markdown);
   }
 }
-// The pages show the screenshots by the same relative path as on GitHub.
 cpSync(join(docs, "images"), join(pages, "images"), { recursive: true });
 mkdirSync(join(site, "public"), { recursive: true });
 copyFileSync(join(site, "..", "web", "src", "logo.svg"), join(site, "public", "logo.svg"));

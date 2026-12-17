@@ -1,6 +1,5 @@
-// Fails the build when a script the site ships cannot run in Safari before 17, which cannot parse
-// a regular expression with the v flag and then loads none of the file. It reads the built output,
-// so VitePress's and Vue's own scripts count too. Use the u flag instead.
+// Fails when a shipped script has a regular expression with the v flag, which Safari before 17
+// cannot parse, so it loads none of the file. Use the u flag instead.
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -9,7 +8,6 @@ import { parseSync } from "oxc-parser";
 
 const dist = join(dirname(fileURLToPath(import.meta.url)), ".vitepress", "dist");
 
-// Every script in the output: files, and the inline ones in the pages.
 function* scripts(dir) {
   for (const entry of readdirSync(dir, { withFileTypes: true, recursive: true })) {
     if (!entry.isFile()) continue;
@@ -35,7 +33,6 @@ function* nodes(node) {
   }
 }
 
-// A literal with the flag, or a RegExp call given a flags string with it.
 export function unicodeSets(source) {
   const { program, errors } = parseSync("script.js", source);
   if (errors.length > 0) throw new Error(errors[0].message);

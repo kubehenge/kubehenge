@@ -10,7 +10,6 @@ async function ask(): Promise<void> {
   try {
     await api.timeZoneCheck("Europe/Zurich");
   } catch {
-    // The test reads the dialog, not the failure.
   }
 }
 

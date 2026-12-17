@@ -9,7 +9,6 @@ import { podSecurityOf } from "./PodSecurity";
 import type { Cluster } from "./types";
 import { flag, record, text } from "./values";
 
-/** Features are the add-ons, security and etcd settings a new cluster takes from another. */
 export type Features = Pick<
   Form,
   | "cni"
@@ -29,10 +28,8 @@ export type Features = Pick<
   | "namespaceLabels"
 >;
 
-/** featuresOf reads the features of a cluster's variables v, with base for what v leaves unset. */
 export function featuresOf(v: Cluster["variables"], base: Features): Features {
   const headlamp = record(v["headlamp"]);
-  // A cluster that never had etcd snapshots set leaves a new one at the default.
   const etcd = v["etcdSnapshots"] === undefined ? undefined : etcdSnapshotsOf(v["etcdSnapshots"]);
   return {
     cni: text(v["cni"]) ?? "",
