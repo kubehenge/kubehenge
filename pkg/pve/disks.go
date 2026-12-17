@@ -7,21 +7,15 @@ import (
 	"strings"
 )
 
-// A disk or partition of GET /nodes/{node}/disks/list?include-partitions=1. Type is hdd, ssd, nvme,
-// usb or unknown for a disk, and partition for a partition, whose Parent is its disk's device path.
 type diskEntry struct {
-	DevPath string `json:"devpath"`
-	Type    string `json:"type"`
-	Parent  string `json:"parent"`
-	Serial  string `json:"serial"`
-	WWN     string `json:"wwn"`
-	// ByIDLink is the disk's /dev/disk/by-id link of type ata, scsi or nvme, which Proxmox VE sets
-	// for a disk only, and without a -partN suffix.
+	DevPath  string `json:"devpath"`
+	Type     string `json:"type"`
+	Parent   string `json:"parent"`
+	Serial   string `json:"serial"`
+	WWN      string `json:"wwn"`
 	ByIDLink string `json:"by_id_link"`
 }
 
-// deviceTree is the nested answer of the node's LVM and ZFS disk reads. The volume groups and vdevs
-// are the inner nodes, and the devices the leaves.
 type deviceTree struct {
 	Name     string       `json:"name"`
 	Children []deviceTree `json:"children"`
@@ -33,10 +27,6 @@ var (
 	partSuffix    = regexp.MustCompile(`^(/dev/(?:nvme\d+n\d+|mmcblk\d+))p\d+$|^(/dev/(?:[shv]d|xvd)[a-z]+)\d+$`)
 )
 
-// OnHDD tells whether every physical disk under a storage on a node is a hard disk. The storage is
-// given by its plugin type and its backing LVM volume group or ZFS pool. It needs Sys.Audit on /,
-// and is false for a storage type it does not cover, for a read Proxmox VE refuses and for a device
-// it cannot match to a disk.
 func (a *Accounts) OnHDD(ctx context.Context, t *Ticket, node, storageType, backing string) bool {
 	if backing == "" {
 		return false
@@ -84,7 +74,6 @@ func volumeGroup(root *deviceTree, vg string) *deviceTree {
 	return nil
 }
 
-// leafDevices are the devices under n: the nodes below it that have no children.
 func leafDevices(n *deviceTree) []string {
 	var out []string
 	for i := range n.Children {
@@ -98,10 +87,8 @@ func leafDevices(n *deviceTree) []string {
 	return out
 }
 
-// diskType is the type of the disk a device is or sits on, or "" where none matches. ZFS names a
-// device as zpool status -P prints it: a /dev path, or a /dev/disk/by-id link with a -partN suffix
-// for a partition. A name without /dev/, as zpool status gives without -P, is read the same way.
-// A by-id link is matched whole, on the disk's by_id_link or on wwn-<WWN>.
+// ZFS names a device as zpool status -P prints it: a /dev path, or a by-id link with a -partN suffix
+// for a partition.
 func diskType(disks []diskEntry, dev string) string {
 	if !strings.HasPrefix(dev, "/") {
 		if bareDevice.MatchString(dev) {

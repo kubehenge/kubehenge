@@ -8,15 +8,11 @@ import (
 
 const almaLinuxName = "almalinux"
 
-// AlmaLinux10KeyFingerprint is the AlmaLinux OS 10 signing key, which signs AlmaLinux 10's packages
-// and the checksums of its cloud images.
 const AlmaLinux10KeyFingerprint = "EE6DB7B98F5BF5EDD9DA0DE5DEE5C11CC2A1E572"
 
 //go:embed keys/almalinux-10.asc
 var almaLinux10Key []byte
 
-// almaLinux is AlmaLinux OS in image mode: the node is a bootable container image made of
-// AlmaLinux's own packages.
 type almaLinux struct{}
 
 func (almaLinux) Name() string  { return almaLinuxName }
@@ -26,8 +22,6 @@ func (almaLinux) MAC() MAC      { return SELinux }
 func (almaLinux) Releases() []Release {
 	return []Release{{
 		Name: "10",
-		// The build of AlmaLinux 10's GenericCloud image for x86-64-v2, which the bake boots to
-		// build the node image in, named by its file on repo.almalinux.org, and that file's SHA-256.
 		// renovate: datasource=custom.almalinux-cloud-images depName=almalinux-10
 		Build:  "10.3-20261207.0",
 		SHA256: "877de4a3c1d95784b030f5f0314cdb2e20306434bfa2f7d9eb40533e26bea5fe",
@@ -36,12 +30,8 @@ func (almaLinux) Releases() []Release {
 	}}
 }
 
-// Image is the GenericCloud image for x86-64-v2, which AlmaLinux 10 still builds so that it runs on
-// Proxmox VE's default CPU type. Its packages are those of the node image the bake composes.
-//
-// AlmaLinux keeps a minor release's builds in that minor's folder on its mirror, and in its vault
-// once a newer minor release has replaced it. The folder named 10 holds the newest minor release's
-// builds alone.
+// AlmaLinux moves a minor release's builds to its vault once a newer minor replaces it.
+// The folder named 10 holds the newest minor's builds only.
 func (almaLinux) Image(ctx context.Context, s *Sources, r *Release) (Resolved, error) {
 	minor := elMinor(r)
 	return s.signedImage(ctx, &pinnedImage{
@@ -57,7 +47,6 @@ func (almaLinux) Image(ctx context.Context, s *Sources, r *Release) (Resolved, e
 	})
 }
 
-// AlmaLinuxEPELAltArchKeyFingerprint signs AlmaLinux's rebuild of EPEL for x86-64-v2.
 const AlmaLinuxEPELAltArchKeyFingerprint = "68DD137B7690F4735197C4B1B620C02335D447A6"
 
 var almaLinux10EL = &elFamily{

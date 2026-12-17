@@ -18,20 +18,13 @@ import (
 	"github.com/luthermonson/go-proxmox"
 )
 
-// Config locates the Proxmox VE API and how to sign in.
 type Config struct {
-	// URL is the API's address, such as https://pve.example.org:8006.
-	URL string
-	// Token is an API token as user@realm!name=secret.
-	Token string
-	// CAFile is a PEM file with the CA that signed the API's certificate, or any certificate of its
-	// chain, each taken as a trust anchor. Empty means the system's trust store.
-	CAFile string
-	// Insecure skips verifying the API's certificate, as the administrator chose at install.
+	URL      string
+	Token    string
+	CAFile   string
 	Insecure bool
 }
 
-// Connect returns a client for the API that signs in with the token. It makes no request.
 func Connect(cfg Config) (*proxmox.Client, error) {
 	id, secret, ok := strings.Cut(cfg.Token, "=")
 	if !ok || !strings.Contains(id, "!") || secret == "" {
@@ -45,8 +38,6 @@ func Connect(cfg Config) (*proxmox.Client, error) {
 	return proxmox.NewClient(base, proxmox.WithHTTPClient(httpClient), proxmox.WithAPIToken(id, secret)), nil
 }
 
-// ConnectSession returns a client for the API that acts with a user's session ticket, or the API
-// token in its place, for work done on behalf of a signed-in user. It makes no request.
 func ConnectSession(cfg Config, t *Ticket) (*proxmox.Client, error) {
 	if t != nil && t.Token != "" {
 		return Connect(Config{URL: cfg.URL, Token: t.Token, CAFile: cfg.CAFile, Insecure: cfg.Insecure})
@@ -62,8 +53,6 @@ func ConnectSession(cfg Config, t *Ticket) (*proxmox.Client, error) {
 	return proxmox.NewClient(base, proxmox.WithHTTPClient(httpClient), proxmox.WithSession(t.Ticket, t.CSRF)), nil
 }
 
-// Upstream returns the API's address and a transport that verifies its certificate, for passing on
-// calls that carry credentials of their own. cfg.Token is not used. It makes no request.
 func (cfg Config) Upstream() (*url.URL, http.RoundTripper, error) {
 	_, httpClient, err := cfg.transport()
 	if err != nil {
@@ -76,12 +65,8 @@ func (cfg Config) Upstream() (*url.URL, http.RoundTripper, error) {
 	return u, httpClient.Transport, nil
 }
 
-// CheckStatus wraps a transport so that it fails on the answers go-proxmox would take as success.
-// Connect and ConnectSession already use it, and a test's client needs it to see what they see.
 func CheckStatus(next http.RoundTripper) http.RoundTripper { return statusChecked{next} }
 
-// Reason says in a few words why a call to a node failed: the status Proxmox VE answered with and
-// its reason text, as `HTTP 596: certificate verify failed`, or that the node did not answer in time.
 func Reason(err error) string {
 	var api *APIError
 	switch {
@@ -99,11 +84,7 @@ func Reason(err error) string {
 	return err.Error()
 }
 
-// RefusedError is Proxmox VE refusing a request: a 401 for credentials it does not accept, a 403
-// for privileges the account lacks. It is a proxmox.ErrNotAuthorized as well, the error go-proxmox
-// gives both.
 type RefusedError struct {
-	// StatusCode is the answer's status, http.StatusUnauthorized or http.StatusForbidden.
 	StatusCode int
 }
 
@@ -113,19 +94,12 @@ func (e *RefusedError) Error() string {
 
 func (*RefusedError) Unwrap() error { return proxmox.ErrNotAuthorized }
 
-// Unauthenticated tells whether Proxmox VE refused a request's credentials, as for an API token that
-// expired, was revoked or is wrong, rather than a privilege the account lacks.
 func Unauthenticated(err error) bool {
 	var refused *RefusedError
 	return (errors.As(err, &refused) && refused.StatusCode == http.StatusUnauthorized) || errors.Is(err, ErrAuthentication)
 }
 
-// statusChecked turns into an error every answer go-proxmox would take as success without
-// looking. go-proxmox fails only on 400, 500 and 501, so a 502 to 504 from a proxy in front of the
-// API, or a 595 or 596 when pveproxy cannot reach the node a call is forwarded to, would otherwise
-// read as a write that happened. go-proxmox maps 401 and 403 alike to ErrNotAuthorized, so they
-// become a RefusedError that keeps the status. Kubehenge's clients sign in with a token or a ticket,
-// for which go-proxmox makes no new session on a 401.
+// go-proxmox fails only on 400, 500 and 501, so a 502 to 504, 595 or 596 would read as success.
 type statusChecked struct{ next http.RoundTripper }
 
 func (s statusChecked) RoundTrip(req *http.Request) (*http.Response, error) {
@@ -144,7 +118,6 @@ func (s statusChecked) RoundTrip(req *http.Request) (*http.Response, error) {
 	return nil, &APIError{Method: req.Method, Path: req.URL.Path, Status: resp.Status}
 }
 
-// transport returns the API's base URL and an HTTP client that verifies its certificate.
 func (cfg Config) transport() (string, *http.Client, error) {
 	u, err := url.Parse(cfg.URL)
 	if err != nil || u.Scheme != "https" || u.Host == "" {
@@ -157,7 +130,6 @@ func (cfg Config) transport() (string, *http.Client, error) {
 	return strings.TrimSuffix(u.String(), "/") + "/api2/json", &http.Client{Timeout: requestTimeout, Transport: failover{t}}, nil
 }
 
-// pool returns the connection pool for the CA cfg trusts.
 func (cfg Config) pool() (connections, error) {
 	var pem []byte
 	if cfg.CAFile != "" {
@@ -175,21 +147,15 @@ func (cfg Config) pool() (connections, error) {
 
 const (
 	requestTimeout = 5 * time.Minute
-	// idleConnsPerHost keeps the connections in use reusable: the interface asks about up to eight
-	// clusters at once and the controller reconciles four, while Go's default of two idle
-	// connections per host would close most of them after each request.
+	// Go's default of two idle connections per host would close most connections after each request.
 	idleConnsPerHost = 16
-	// idleConnTimeout drops a connection before pveproxy closes it after five idle seconds.
+	// pveproxy closes a connection after five idle seconds.
 	idleConnTimeout = 3 * time.Second
-	// keepAlive is Go's default interval of TCP keep-alive probes.
-	keepAlive = 30 * time.Second
+	keepAlive       = 30 * time.Second
 )
 
-// connections sends reads over kept connections and every other request over a connection of its
-// own. pveproxy answers some calls, query-url-metadata among them, inside the worker that took
-// them. While one waits, that worker serves nothing, and afterwards it drops every connection it
-// held, requests already sent on them included. Go sends a dropped read again on a new connection,
-// which only a worker that is serving accepts, but never a write.
+// pveproxy drops every connection a worker held after a slow call, requests already sent on them
+// included. Go sends a dropped read again, never a write.
 type connections struct{ reads, writes *http.Transport }
 
 func (c connections) RoundTrip(req *http.Request) (*http.Response, error) {
@@ -201,28 +167,18 @@ func (c connections) RoundTrip(req *http.Request) (*http.Response, error) {
 	return resp, certificateNamed(err)
 }
 
-// transports holds one connection pool per CA, keyed by its PEM ("" for the system's trust store)
-// and whether verification is skipped, shared by every client: each new connection costs pveproxy
-// a TLS handshake, and the credentials go with each request, never with the connection.
 var transports = struct {
 	sync.Mutex
 
 	byPEM map[transportKey]connections
 }{byPEM: map[transportKey]connections{}}
 
-// readHeaderWait is how long a read waits for the answer's header before the next address is tried.
-// A var so that a test can shorten it. A write waits as long as requestTimeout, since it may take
-// long and is never sent again.
 var readHeaderWait = 60 * time.Second
 
-// dialWait is the wait for one address to accept a connection. A var so that a test can shorten it.
 var dialWait = connectWait
 
-// lookupHost is a var so that a test can replace the resolver.
 var lookupHost = net.DefaultResolver.LookupHost
 
-// dialResolved resolves a host name under the request's own context, then gives each address its
-// own connect wait. The wait must not cover the lookup: a slow resolver is not a node that is down.
 func dialResolved(ctx context.Context, network, address string) (net.Conn, error) {
 	host, port, err := net.SplitHostPort(address)
 	if err != nil {
@@ -264,8 +220,7 @@ func sharedTransport(pem []byte, insecure bool) (connections, error) {
 		return t, nil
 	}
 	tlsConfig := &tls.Config{
-		MinVersion: tls.VersionTLS12,
-		// Only on the administrator's --proxmox-insecure.
+		MinVersion:         tls.VersionTLS12,
 		InsecureSkipVerify: insecure, //nolint:gosec // the administrator's explicit choice for this API
 	}
 	if len(pem) > 0 {

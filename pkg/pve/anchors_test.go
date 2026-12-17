@@ -24,7 +24,6 @@ type issued struct {
 	key  *ecdsa.PrivateKey
 }
 
-// issue signs the template with the parent's key, or with its own where parent is nil.
 func issue(t *testing.T, template *x509.Certificate, parent *issued) *issued {
 	t.Helper()
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
@@ -60,10 +59,6 @@ func authority(name string) *x509.Certificate {
 	}
 }
 
-// The installer may pin the root of the chain the API serves, an intermediate or the API's own
-// certificate. The appliance, OpenTofu's and Cluster API's Proxmox VE providers, the cloud
-// controller manager and the CSI plugin are all Go, whose verification takes every certificate it
-// is given as a trust anchor, as this client does.
 func TestEveryCertificateOfTheChainIsATrustAnchor(t *testing.T) {
 	t.Parallel()
 	root := issue(t, authority("Example Org Root CA"), nil)

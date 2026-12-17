@@ -21,8 +21,6 @@ import (
 	"time"
 )
 
-// leafFor is a certificate for the names and addresses, as Proxmox VE's own lists them beside
-// loopback and localhost.
 func leafFor(dns []string, ips ...string) *x509.Certificate {
 	cert := &x509.Certificate{DNSNames: append([]string{"localhost"}, dns...)}
 	for _, ip := range append([]string{"127.0.0.1", "::1"}, ips...) {
@@ -31,8 +29,6 @@ func leafFor(dns []string, ips ...string) *x509.Certificate {
 	return cert
 }
 
-// Fails on a build whose certificateNamed passes x509.HostnameError on as it is, or lists the
-// certificate's names or the fix wrongly.
 func TestCertificateNameMismatchNamesTheCertificatesAddressesAndTheFix(t *testing.T) {
 	t.Parallel()
 	reissue := "`pvecm updatecerts --force`"
@@ -83,7 +79,6 @@ func TestCertificateNameMismatchNamesTheCertificatesAddressesAndTheFix(t *testin
 	}
 }
 
-// Fails on a build whose certificateNamed turns every TLS failure into a name mismatch.
 func TestOtherVerificationFailuresPassUnchanged(t *testing.T) {
 	t.Parallel()
 	unknown := &tls.CertificateVerificationError{Err: x509.UnknownAuthorityError{}}
@@ -95,15 +90,12 @@ func TestOtherVerificationFailuresPassUnchanged(t *testing.T) {
 	}
 }
 
-// Fails on a build whose connections.RoundTrip passes the transport's error on as it is: a client
-// reaching the API at an address its certificate lacks then reads Go's bare x509 message.
 func TestClientsReachingTheAPIAtAnUnlistedAddressAreToldTheListedOnes(t *testing.T) {
 	t.Parallel()
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Proxmox VE's own certificate on a dual-stack node whose name resolved to its IPv6 address.
 	template := &x509.Certificate{
 		SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "pve"},
 		NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour),

@@ -16,11 +16,9 @@ import (
 	"testing"
 )
 
-// fakeTicketAPI answers /access/ticket like Proxmox VE: alice signs in with a password alone, bob
-// also needs TOTP 123456, and any issued ticket renews itself.
 func fakeTicketAPI(t *testing.T) *Accounts {
 	t.Helper()
-	// Proxmox VE escapes only the colons of a ticket's data (PVE::Ticket, uri_escape($data, ':')).
+	// Proxmox VE escapes only the colons of a ticket's data.
 	challenge := "PVE:!tfa!" + strings.ReplaceAll(`{"totp":true,"recovery":[0,2],"webauthn":null}`, ":", "%3A") + ":68000000::c2ln"
 	mux := http.NewServeMux()
 	reply := func(w http.ResponseWriter, data any) {
@@ -52,8 +50,6 @@ func fakeTicketAPI(t *testing.T) *Accounts {
 			return
 		}
 		path := r.URL.Query().Get("path")
-		// The value is the propagate flag. 0 is a privilege from a pool's ACL, or one set without
-		// propagate, held all the same.
 		reply(w, map[string]any{path: map[string]int{"VM.Audit": 1, "VM.Clone": 0}})
 	})
 	mux.HandleFunc("GET /api2/json/cluster/resources", func(w http.ResponseWriter, _ *http.Request) {
@@ -67,19 +63,13 @@ func fakeTicketAPI(t *testing.T) *Accounts {
 			{"vmid": 161, "node": "one", "type": "qemu", "name": "kubehenge-rke2-almalinux-10", "template": 1, "tags": "kubehenge;rke2-almalinux-10", "pool": "elsewhere"},
 			{"vmid": 162, "node": "one", "type": "qemu", "name": "being-built", "template": 0, "pool": "kubehenge-templates"},
 			{"vmid": 163, "node": "one", "type": "lxc", "name": "a-container-template", "template": 1, "pool": "kubehenge-templates"},
-			// Behind the configurations: 164's VM ID was reused by a VM being built, 165 was removed.
 			{"vmid": 164, "node": "one", "type": "qemu", "name": "kubehenge-old", "template": 1, "tags": "kubehenge;rke2-rocky-10", "pool": "kubehenge-templates"},
 			{"vmid": 165, "node": "one", "type": "qemu", "name": "kubehenge-gone", "template": 1, "tags": "k3s-rocky-10;kubehenge", "pool": "kubehenge-templates"},
-			// 166's node is down and the view says so. 167's node went down after the view was made,
-			// which only a 595 on its configuration shows. 168 is none of Kubehenge's.
 			{"vmid": 166, "node": "two", "type": "qemu", "status": "unknown", "tags": "kubehenge;talos-v1.14.4", "pool": "kubehenge-templates"},
 			{"vmid": 167, "node": "one", "type": "qemu", "name": "kubehenge-k3s", "template": 1, "tags": "k3s;kubehenge", "pool": "kubehenge-templates"},
 			{"vmid": 168, "node": "two", "type": "qemu", "status": "unknown", "tags": "web", "pool": "kubehenge-templates"},
-			// 169's configuration is refused, which leaves the others listed.
 			{"vmid": 169, "node": "one", "type": "qemu", "name": "kubehenge-refused", "template": 1, "tags": "kubehenge;rke2-rocky-10", "pool": "kubehenge-templates"},
-			// 170's configuration is answered with an expired ticket, a failure of the whole read.
 			{"vmid": 170, "node": "one", "type": "qemu", "name": "kubehenge-expired", "template": 1, "tags": "kubehenge;rke2-rocky-10", "pool": "kubehenge-expired"},
-			// The appliance restored to 180, a clone of it at 181, and an untagged copy at 182.
 			{"vmid": 180, "node": "one", "type": "lxc", "name": "kubehenge", "tags": "kubehenge"},
 			{"vmid": 181, "node": "two", "type": "lxc", "name": "kubehenge", "tags": "kubehenge;test"},
 			{"vmid": 182, "node": "one", "type": "lxc", "name": "kubehenge"},
@@ -124,7 +114,6 @@ func fakeTicketAPI(t *testing.T) *Accounts {
 			{"id": "pool", "pool": "infra"},
 		})
 	})
-	// As Proxmox VE 9 answers, for alice only. bob lacks Sys.Audit on /.
 	mux.HandleFunc("GET /api2/json/cluster/ha/rules", func(w http.ResponseWriter, r *http.Request) {
 		if c, err := r.Cookie("PVEAuthCookie"); err != nil || c.Value != "PVE:alice@pve:1" {
 			http.Error(w, "Permission check failed (/, Sys.Audit)", http.StatusForbidden)
@@ -156,15 +145,12 @@ func fakeTicketAPI(t *testing.T) *Accounts {
 			{"node": "two", "type": "storage", "storage": "local"},
 		}}})
 	})
-	// A VM started half way through the hour: the steps before it have no load.
 	mux.HandleFunc("GET /api2/json/nodes/two/qemu/170/rrddata", func(w http.ResponseWriter, r *http.Request) {
 		if q := r.URL.Query(); q.Get("timeframe") != "hour" || q.Get("cf") != "AVERAGE" {
 			t.Errorf("load asked for with %s", r.URL.RawQuery)
 		}
 		reply(w, []map[string]any{{"time": 1760000000}, {"time": 1760000060, "cpu": 0.5, "maxcpu": 4}})
 	})
-	// As Proxmox VE answers: a bridge carrying the node's address, one without, and a node with two
-	// DNS servers, the third unset.
 	mux.HandleFunc("GET /api2/json/nodes/one/network", func(w http.ResponseWriter, _ *http.Request) {
 		reply(w, []map[string]any{
 			{"iface": "vmbr0", "type": "bridge", "cidr": "192.0.2.5/24", "address": "192.0.2.5", "netmask": "24", "gateway": "192.0.2.1", "comments": "uplink\n"},
@@ -178,7 +164,6 @@ func fakeTicketAPI(t *testing.T) *Accounts {
 	mux.HandleFunc("GET /api2/json/nodes/two/dns", func(w http.ResponseWriter, _ *http.Request) {
 		reply(w, map[string]any{})
 	})
-	// As Proxmox VE answers: Sys.Audit on the node is needed, which bob lacks.
 	mux.HandleFunc("GET /api2/json/nodes/one/time", func(w http.ResponseWriter, r *http.Request) {
 		if c, err := r.Cookie("PVEAuthCookie"); err != nil || c.Value != "PVE:alice@pve:1" {
 			http.Error(w, "Permission check failed (/nodes/one, Sys.Audit)", http.StatusForbidden)
@@ -275,15 +260,12 @@ func TestBackupCovers(t *testing.T) {
 	t.Parallel()
 	a := fakeTicketAPI(t)
 	tk := &Ticket{Username: "alice@pve", Ticket: "PVE:alice@pve:1"}
-	// 150 by its pool, 151 only by a disabled job but by "all", 152 excluded from "all", 153 by "all",
-	// 154 on a node the "all" job leaves out.
 	for vmid, want := range map[int]bool{150: true, 151: true, 152: false, 153: true, 154: false} {
 		got, err := a.BackupCovers(context.Background(), tk, vmid)
 		if err != nil || got != want {
 			t.Errorf("BackupCovers(%d) = %v, %v; want %v", vmid, got, err, want)
 		}
 	}
-	// Covered by "all", if it still existed.
 	if got, err := a.BackupCovers(context.Background(), tk, 999); err == nil {
 		t.Errorf("BackupCovers of a guest that is gone = %v, want an error", got)
 	}
@@ -317,7 +299,6 @@ func TestApplianceIDByItsMAC(t *testing.T) {
 	}
 }
 
-// A template's notes come with it, for the hardware its build recorded there.
 func TestTemplatesOfAPoolWithTheirTags(t *testing.T) {
 	t.Parallel()
 	a := fakeTicketAPI(t)
@@ -407,7 +388,6 @@ func TestBridgesAndDNSOfANode(t *testing.T) {
 	if err != nil || !reflect.DeepEqual(dns, NodeDNS{Servers: []string{"192.0.2.53", "2001:db8::53"}, Search: "example.org"}) {
 		t.Fatalf("DNS = %v, %v", dns, err)
 	}
-	// A node with no search domain answers an empty one, and no servers an empty list.
 	bare, err := a.DNS(context.Background(), tk, "two")
 	if err != nil || !reflect.DeepEqual(bare, NodeDNS{Servers: []string{}}) {
 		t.Fatalf("DNS of a node without a search domain = %v, %v", bare, err)
@@ -526,7 +506,6 @@ func TestAnAPITokenActsInPlaceOfATicket(t *testing.T) {
 	if err := a.remove(t.Context(), ticket, "/cluster/ha/rules/x"); err != nil || removed != 1 {
 		t.Fatalf("remove: %v, %d removed", err, removed)
 	}
-	// Renewing asks Proxmox VE whether it still takes the token, and gives it back.
 	if renewed, err := a.Renew(t.Context(), ticket); err != nil || renewed.Token != token || renewed.Username != ticket.Username {
 		t.Errorf("renewing a token = %v, %v", renewed, err)
 	}

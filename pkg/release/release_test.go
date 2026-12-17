@@ -61,9 +61,6 @@ func TestParseVerifiesTheSignature(t *testing.T) {
 	}
 }
 
-// A rotation has the index signed with the old key and the new one, one line each, and builds
-// trust both until the old one goes: either key's line is enough, and a line that does not verify
-// is passed over.
 func TestParseTakesASignatureOfAnyTrustedKey(t *testing.T) {
 	t.Parallel()
 	oldPub, oldKey := newKey(t)
@@ -104,19 +101,15 @@ func TestParseRefusesAnExpiredIndex(t *testing.T) {
 	if !errors.Is(err, ErrExpired) {
 		t.Fatalf("two days after its expiry: %v", err)
 	}
-	// A clock that runs ahead looks like publishers who stopped signing, so the error says what it reads.
 	if want := "this machine's clock reads " + testNow.Add(Validity+48*time.Hour).UTC().Format("2006-01-02 15:04 UTC"); !strings.Contains(err.Error(), want) {
 		t.Errorf("the error %q does not say %q", err, want)
 	}
 	if _, err := Parse(raw, sig, keys, testNow.Add(Validity)); !errors.Is(err, ErrExpired) {
 		t.Fatalf("at its expiry: %v", err)
 	}
-	// Signing it again takes it whatever its expiry.
 	if _, err := Verify(raw, sig, keys); err != nil {
 		t.Fatalf("verifying an expired index: %v", err)
 	}
-	// An index signed before indexes carried an expiry: an appliance refuses it, signing it again
-	// takes it.
 	pub, priv := newKey(t)
 	unbounded := []byte(`{"releases":[]}`)
 	if _, err := Parse(unbounded, Sign(unbounded, priv), []ed25519.PublicKey{pub}, testNow); !errors.Is(err, ErrExpired) {
@@ -132,8 +125,6 @@ func TestParseRefusesAnExpiredIndex(t *testing.T) {
 	}
 }
 
-// Every line of release.pub is linked into the builds as a key. One that is not would leave it out
-// unseen.
 func TestReleasePubHoldsOnlyKeys(t *testing.T) {
 	t.Parallel()
 	raw, err := os.ReadFile("release.pub")
@@ -265,8 +256,6 @@ func FuzzParseVersion(f *testing.F) {
 	})
 }
 
-// The index is signed before it is read, so this reads what a release key could sign: whatever
-// Parse accepts holds only valid releases, survives a round trip, and the upgrade choices take it.
 func FuzzParse(f *testing.F) {
 	pub, priv := newKey(f)
 	keys := []ed25519.PublicKey{pub}

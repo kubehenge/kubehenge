@@ -12,52 +12,33 @@ import (
 	"time"
 )
 
-// ErrAuthentication is Proxmox VE refusing a sign-in. It says no more than that, so a caller cannot
-// tell an unknown user from a wrong password.
 var ErrAuthentication = errors.New("authentication failure")
 
-// ErrNodesDisagree is Proxmox VE refusing a ticket it issued seconds ago. A ticket is accepted when
-// its age on the node that checks it is between minus five minutes and two hours, so the node that
-// checked it runs a clock over five minutes behind the node that signed it. That happens when the
-// address is a name with several records, or a virtual address in front of several nodes. It is an
-// ErrAuthentication as well.
+// Proxmox VE accepts a ticket aged minus five minutes to two hours, so a fresh ticket it refuses
+// means the checking node's clock runs behind the signing node's.
 var ErrNodesDisagree = fmt.Errorf("%w: Proxmox VE nodes disagree about the time", ErrAuthentication)
 
-// freshTicket is how soon after its sign-in a refused ticket reads as the nodes' clocks and not as a
-// session that ended.
 const freshTicket = 10 * time.Second
 
-// renewedTicket is the same for a renewed ticket. The node that issued it may sit up to five
-// minutes ahead of the one that checks the next request, so the refusal comes later than at sign-in.
 const renewedTicket = 5 * time.Minute
 
-// ErrForbidden is Proxmox VE refusing a request for want of privileges.
 var ErrForbidden = errors.New("permission denied")
 
-// TicketLifetime is how long Proxmox VE accepts a ticket after issuing it.
 const TicketLifetime = 2 * time.Hour
 
 const (
-	// userRequestTimeout bounds each request, as a signed-in user waits on it.
 	userRequestTimeout = 30 * time.Second
-	// maxResponseBytes caps what is read of an answer. Proxmox VE's largest, the cluster's
-	// resources, stay far below it.
-	maxResponseBytes = mebibyte
-	mebibyte         = 1 << 20
-	// halfTicketParts are those of PVE:!tfa!<challenge>::<signature> when split at the first two
-	// colons.
-	halfTicketParts = 3
+	maxResponseBytes   = mebibyte
+	mebibyte           = 1 << 20
+	halfTicketParts    = 3
 )
 
-// Accounts signs Proxmox VE users in and asks the API on their behalf, with their tickets.
 type Accounts struct {
-	base string
-	http *http.Client
-	// probeTimeout bounds the call that tells whether a node answers, nodeProbeTimeout where zero.
+	base         string
+	http         *http.Client
 	probeTimeout time.Duration
 }
 
-// NewAccounts returns Accounts for the API cfg locates. cfg.Token is not used. It makes no request.
 func NewAccounts(cfg Config) (*Accounts, error) {
 	base, httpClient, err := cfg.transport()
 	if err != nil {
@@ -67,21 +48,15 @@ func NewAccounts(cfg Config) (*Accounts, error) {
 	return &Accounts{base: base, http: httpClient}, nil
 }
 
-// Ticket is a signed-in user's session with Proxmox VE, or an API token acting as one.
 type Ticket struct {
-	// Username is the user ID as Proxmox VE resolved it, user@realm, or a token's user@realm!name.
 	Username string
 	Ticket   string
 	CSRF     string
 	Issued   time.Time
-	// Renewed is set on a ticket that Renew issued.
-	Renewed bool
-	// Token is an API token, user@realm!name=secret, which Proxmox VE takes in place of the ticket.
-	// It needs no CSRF token and is not renewed.
-	Token string
+	Renewed  bool
+	Token    string
 }
 
-// authorise lets req act as the ticket's user.
 func (t *Ticket) authorise(req *http.Request) {
 	if t.Token != "" {
 		req.Header.Set("Authorization", "PVEAPIToken="+t.Token)
@@ -89,13 +64,10 @@ func (t *Ticket) authorise(req *http.Request) {
 	}
 	req.Header.Set("Cookie", "PVEAuthCookie="+t.Ticket)
 	if req.Method != http.MethodGet {
-		// Go sends every header name in this canonical form. Proxmox VE reads them regardless of case.
 		req.Header.Set("Csrfpreventiontoken", t.CSRF)
 	}
 }
 
-// TokenUser checks an API token, user@realm!name=secret, with Proxmox VE, which takes it only with
-// its own secret, and returns it as a ticket for its user@realm!name.
 func (a *Accounts) TokenUser(ctx context.Context, token string) (*Ticket, error) {
 	id, _, ok := strings.Cut(token, "=")
 	if !ok || !strings.Contains(id, "@") || !strings.Contains(id, "!") {
@@ -109,15 +81,11 @@ func (a *Accounts) TokenUser(ctx context.Context, token string) (*Ticket, error)
 	return t, nil
 }
 
-// Challenge is the second factor Proxmox VE asks of a user after the password.
 type Challenge struct {
 	Username string
-	// TOTP, Yubico and WebAuthn are the factors the user has set up. A WebAuthn credential is bound
-	// to Proxmox VE's own origin, so it can only be answered there.
 	TOTP     bool
 	Yubico   bool
 	WebAuthn bool
-	// Recovery holds the indices of the recovery keys still unused. Nil means none were set up.
 	Recovery []int
 	ticket   string
 }
@@ -129,8 +97,6 @@ type ticketResponse struct {
 	NeedTFA  int    `json:"NeedTFA"`
 }
 
-// APIError is any other refusal. Proxmox VE puts its reason in the HTTP status line, and the
-// reason for each parameter it refused in Errors.
 type APIError struct {
 	Method, Path, Status string
 	Errors               map[string]string
@@ -140,8 +106,6 @@ func (e *APIError) Error() string {
 	return fmt.Sprintf("proxmox VE %s %s: %s", e.Method, e.Path, e.Status)
 }
 
-// SignIn checks a user's password. When the user has a second factor, it returns the challenge to
-// answer with Answer instead of a ticket. username is user@realm.
 func (a *Accounts) SignIn(ctx context.Context, username, password string) (*Ticket, *Challenge, error) {
 	now := time.Now()
 	res, err := a.postTicket(ctx, username, password, "")
@@ -159,7 +123,6 @@ func (a *Accounts) SignIn(ctx context.Context, username, password string) (*Tick
 	return nil, c, nil
 }
 
-// Answer completes a sign-in with a second factor: kind is totp, yubico or recovery.
 func (a *Accounts) Answer(ctx context.Context, c *Challenge, kind, code string) (*Ticket, error) {
 	switch kind {
 	case "totp", "yubico", "recovery":
@@ -177,8 +140,6 @@ func (a *Accounts) Answer(ctx context.Context, c *Challenge, kind, code string) 
 	return &Ticket{Username: res.Username, Ticket: res.Ticket, CSRF: res.CSRF, Issued: now}, nil
 }
 
-// OpenIDAuthURL starts a sign-in through an OpenID realm: the URL to send the user to, at which
-// the identity provider returns them to redirect with a code and the state.
 func (a *Accounts) OpenIDAuthURL(ctx context.Context, realm, redirect string) (string, error) {
 	var authURL string
 	if err := a.postForm(ctx, "/access/openid/auth-url", url.Values{"realm": {realm}, "redirect-url": {redirect}}, &authURL); err != nil {
@@ -190,13 +151,11 @@ func (a *Accounts) OpenIDAuthURL(ctx context.Context, realm, redirect string) (s
 	return authURL, nil
 }
 
-// OpenIDLogin completes an OpenID sign-in with what the identity provider returned.
 func (a *Accounts) OpenIDLogin(ctx context.Context, code, state, redirect string) (*Ticket, error) {
 	now := time.Now()
 	var res ticketResponse
 	err := a.postForm(ctx, "/access/openid/login", url.Values{"code": {code}, "state": {state}, "redirect-url": {redirect}}, &res)
 	if apiErr, ok := errors.AsType[*APIError](err); ok {
-		// Proxmox VE's reason is for the log. The user learns no more than with a password.
 		return nil, fmt.Errorf("%w: %s", ErrAuthentication, apiErr.Status)
 	}
 	if err != nil {
@@ -208,9 +167,6 @@ func (a *Accounts) OpenIDLogin(ctx context.Context, code, state, redirect string
 	return &Ticket{Username: res.Username, Ticket: res.Ticket, CSRF: res.CSRF, Issued: now}, nil
 }
 
-// Renew exchanges a ticket for a new one. Proxmox VE neither asks the realm nor a second factor
-// again, so only a disabled or expired user stops it. How long a session lasts is the caller's to
-// limit. An API token has no ticket to exchange, so Proxmox VE is asked whether it still takes it.
 func (a *Accounts) Renew(ctx context.Context, t *Ticket) (*Ticket, error) {
 	if t.Token != "" {
 		return a.TokenUser(ctx, t.Token)
@@ -226,10 +182,8 @@ func (a *Accounts) Renew(ctx context.Context, t *Ticket) (*Ticket, error) {
 	return &Ticket{Username: res.Username, Ticket: res.Ticket, CSRF: res.CSRF, Issued: now, Renewed: true}, nil
 }
 
-// Privileges are a user's effective privileges on one path, such as VM.Audit on /pool/kubehenge.
 type Privileges map[string]bool
 
-// Has tells whether every privilege named is held.
 func (p Privileges) Has(privs ...string) bool {
 	for _, priv := range privs {
 		if !p[priv] {
@@ -239,8 +193,6 @@ func (p Privileges) Has(privs ...string) bool {
 	return true
 }
 
-// Privileges returns the user's effective privileges on path, inherited ones included, as Proxmox VE
-// itself evaluates them.
 func (a *Accounts) Privileges(ctx context.Context, t *Ticket, path string) (Privileges, error) {
 	var res map[string]map[string]int
 	if err := a.get(ctx, t, "/access/permissions?"+url.Values{"path": {path}}.Encode(), &res); err != nil {
@@ -249,7 +201,6 @@ func (a *Accounts) Privileges(ctx context.Context, t *Ticket, path string) (Priv
 	return held(res[path]), nil
 }
 
-// Version is the version of Proxmox VE that answers, such as 9.0.3.
 func (a *Accounts) Version(ctx context.Context, t *Ticket) (string, error) {
 	var res struct {
 		Version string `json:"version"`
@@ -260,11 +211,6 @@ func (a *Accounts) Version(ctx context.Context, t *Ticket) (string, error) {
 	return res.Version, nil
 }
 
-// AllPrivileges returns, in one request, the user's privileges on the paths Proxmox VE lists for
-// them: the top-level ones, every path with an ACL entry, and the guests and storages of pools,
-// each only where the user holds a privilege (PVE::RPCEnvironment::get_effective_permissions). A
-// path with no ACL entry of its own, such as a pool created a moment ago, is not listed even where
-// it inherits privileges from above.
 func (a *Accounts) AllPrivileges(ctx context.Context, t *Ticket) (map[string]Privileges, error) {
 	var res map[string]map[string]int
 	if err := a.get(ctx, t, "/access/permissions", &res); err != nil {
@@ -277,8 +223,6 @@ func (a *Accounts) AllPrivileges(ctx context.Context, t *Ticket) (map[string]Pri
 	return all, nil
 }
 
-// postTicket signs in with a password, a ticket to renew or, with challenge, a second factor's
-// answer.
 func (a *Accounts) postTicket(ctx context.Context, username, password, challenge string) (*ticketResponse, error) {
 	form := url.Values{"username": {username}, "password": {password}}
 	if challenge != "" {
@@ -312,7 +256,6 @@ func (a *Accounts) get(ctx context.Context, t *Ticket, path string, out any) err
 	return t.refused(a.do(req, out))
 }
 
-// refused is err, or ErrNodesDisagree where Proxmox VE refused a ticket just issued.
 func (t *Ticket) refused(err error) error {
 	within := freshTicket
 	if t.Renewed {
@@ -335,11 +278,9 @@ func (a *Accounts) newRequest(ctx context.Context, method, path string, body io.
 func (a *Accounts) do(req *http.Request, out any) error {
 	resp, err := a.http.Do(req)
 	if err != nil {
-		// The client's error names the method and URL already.
 		return fmt.Errorf("asking proxmox VE: %w", err)
 	}
 	defer func() { _ = resp.Body.Close() }()
-	// One byte past the cap tells an answer that fills it exactly from one that is cut.
 	body, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes+1))
 	if err != nil {
 		return fmt.Errorf("proxmox VE %s %s: reading the answer: %w", req.Method, req.URL.Path, err)
@@ -356,7 +297,6 @@ func (a *Accounts) do(req *http.Request, out any) error {
 		var refusal struct {
 			Errors map[string]string `json:"errors"`
 		}
-		// An answer that is not JSON still has its status line, which is the error.
 		_ = json.Unmarshal(body, &refusal)
 		return &APIError{Method: req.Method, Path: req.URL.Path, Status: resp.Status, Errors: refusal.Errors}
 	}
@@ -372,7 +312,6 @@ func (a *Accounts) do(req *http.Request, out any) error {
 	return nil
 }
 
-// parseChallenge reads the factors from a half ticket, PVE:!tfa!<URL-encoded JSON>::<signature>.
 func parseChallenge(ticket string) (*Challenge, error) {
 	parts := strings.SplitN(ticket, ":", halfTicketParts)
 	if len(parts) < halfTicketParts || !strings.HasPrefix(parts[1], "!tfa!") {
@@ -398,9 +337,7 @@ func parseChallenge(ticket string) (*Challenge, error) {
 	return c, nil
 }
 
-// held reads Proxmox VE's answer for one path, which lists every privilege set there with its
-// propagate flag as the value. A privilege from a pool's ACL, or from one set without propagate,
-// comes with 0 and is held all the same (PVE::RPCEnvironment::permissions).
+// A privilege from a pool's ACL, or one set without propagate, comes with 0 and is held all the same.
 func held(granted map[string]int) Privileges {
 	privs := make(Privileges, len(granted))
 	for name := range granted {
