@@ -123,7 +123,9 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/bin
-          key: tools-${{ runner.os }}-${{ runner.arch }}-all-${{ hashFiles('scripts/tools.sh') }}
+          key: >-
+            tools-${{ runner.os }}-${{ runner.arch }}-all-${{
+            hashFiles('scripts/tools.sh', 'scripts/helm/go.*', 'scripts/mitmproxy/uv.lock') }}
       - if: steps.tools.outputs.cache-hit != 'true'
         env:
           GITHUB_TOKEN: ${{ github.token }}
