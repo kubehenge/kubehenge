@@ -15,14 +15,12 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
-// upgradingPVE puts the node versions and Proxmox VE's refusal of rules before the HA fake.
 type upgradingPVE struct {
 	inner    *fakeHA
 	mu       sync.Mutex
 	versions map[string]string
-	// refuse is the message a rule write is refused with, empty to accept it.
-	refuse string
-	writes int
+	refuse   string
+	writes   int
 }
 
 func (u *upgradingPVE) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -35,7 +33,6 @@ func (u *upgradingPVE) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	u.mu.Unlock()
 	reply := func(code int, body any) {
 		if code == http.StatusInternalServerError {
-			// Proxmox VE sends an error's message as the status line's reason.
 			hijacker, ok := w.(http.Hijacker)
 			if !ok {
 				panic("the test server cannot hijack")
@@ -70,7 +67,6 @@ func (u *upgradingPVE) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// upgradeFixture is the HA fixture behind upgradingPVE.
 func upgradeFixture(t *testing.T, versions map[string]string) (*haFixture, *upgradingPVE) {
 	t.Helper()
 	f := newHAFixture(t, shared(), "pve1", "pve2", "pve3")

@@ -33,7 +33,6 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 )
 
-// makefileValue is what the Makefile sets a variable to.
 func makefileValue(t *testing.T, name string) string {
 	t.Helper()
 	raw, err := os.ReadFile("../../Makefile")
@@ -78,13 +77,11 @@ func TestGatewayAPIIsThePinnedRelease(t *testing.T) {
 		len(kinds["ValidatingAdmissionPolicyBinding"]) != 1 || kinds["ValidatingAdmissionPolicyBinding"][0] != policy {
 		t.Errorf("the admission policy and its binding: %v", kinds)
 	}
-	// The policy comes after the CRDs: it is what refuses them, and needs none of them.
 	if last := g.objects[len(g.objects)-1]; last.gvk.Kind != "ValidatingAdmissionPolicyBinding" {
 		t.Errorf("the last object applied is a %s", last.gvk.Kind)
 	}
 }
 
-// gatewayDoc is an object of a Gateway API install file of a release.
 func gatewayDoc(apiVersion, kind, name, release string) string {
 	return fmt.Sprintf("apiVersion: %s\nkind: %s\nmetadata:\n  name: %s\n  annotations:\n    gateway.networking.k8s.io/bundle-version: %s\n",
 		apiVersion, kind, name, release)
@@ -101,7 +98,6 @@ const (
 	testPolicy     = "safe-upgrades.gateway.networking.k8s.io"
 )
 
-// testGatewayAPI is a release of two CRDs and the admission policy.
 func testGatewayAPI(t *testing.T) *GatewayAPI {
 	t.Helper()
 	const release = "v1.6.3"
@@ -135,8 +131,6 @@ func TestParseGatewayAPIRefusesWhatItWouldNotApply(t *testing.T) {
 	}
 }
 
-// gatewayScheme is the workload clusters' scheme with the distributions' HelmCharts in it, which a
-// fake client would otherwise add to the scheme it shares with every other test.
 var gatewayScheme = func() *runtime.Scheme {
 	s := newRemoteScheme()
 	s.AddKnownTypeWithName(helmChartGVK, &unstructured.Unstructured{})
@@ -144,14 +138,11 @@ var gatewayScheme = func() *runtime.Scheme {
 	return s
 }()
 
-// gatewayWorkload is a workload cluster holding objs. It returns managed fields, which tell
-// Kubehenge's own copy of the admission policy apart.
 func gatewayWorkload(t *testing.T, objs ...client.Object) client.WithWatch {
 	t.Helper()
 	return fake.NewClientBuilder().WithScheme(gatewayScheme).WithObjects(objs...).WithReturnManagedFields().Build()
 }
 
-// helmChart is a distribution's HelmChart of a chart.
 func helmChart(name string) *unstructured.Unstructured {
 	u := &unstructured.Unstructured{}
 	u.SetGroupVersionKind(helmChartGVK)
@@ -160,8 +151,6 @@ func helmChart(name string) *unstructured.Unstructured {
 	return u
 }
 
-// clusterPolicy is the Gateway API's admission policy and its binding as a workload cluster has
-// them, of a release, with the annotations given.
 func clusterPolicy(release string, annotations ...string) []client.Object {
 	a := map[string]string{bundleVersionAnnotation: release}
 	for i := 0; i+1 < len(annotations); i += 2 {
@@ -173,7 +162,6 @@ func clusterPolicy(release string, annotations ...string) []client.Object {
 	}
 }
 
-// policyRelease is the release the workload cluster's admission policy names.
 func policyRelease(t *testing.T, workload client.Client) string {
 	t.Helper()
 	got := &admissionregistrationv1.ValidatingAdmissionPolicy{}
@@ -183,7 +171,6 @@ func policyRelease(t *testing.T, workload client.Client) string {
 	return got.Annotations[bundleVersionAnnotation]
 }
 
-// testManifest is a Gateway API release's objects as a Helm chart ships them.
 func testManifest(release string) string {
 	return "---\n# Source: chart/templates/crds.yaml\n" + crdDoc(testGateways, release) + "---\n" + crdDoc(testHTTPRoutes, release) +
 		"---\n# Source: chart/templates/safe-upgrades.yaml\n" +
@@ -191,7 +178,6 @@ func testManifest(release string) string {
 		gatewayDoc("admissionregistration.k8s.io/v1", "ValidatingAdmissionPolicyBinding", testPolicy, release)
 }
 
-// countingApplies is a workload cluster that counts the objects applied to it.
 func countingApplies(workload client.WithWatch, applies *int) client.Client {
 	return interceptor.NewClient(workload, interceptor.Funcs{
 		Apply: func(ctx context.Context, c client.WithWatch, obj runtime.ApplyConfiguration, opts ...client.ApplyOption) error {
@@ -201,7 +187,6 @@ func countingApplies(workload client.WithWatch, applies *int) client.Client {
 	})
 }
 
-// clusterCRD is a CRD as a workload cluster has it, of a release, with the annotations given.
 func clusterCRD(name, release string, annotations ...string) *apiextensionsv1.CustomResourceDefinition {
 	a := map[string]string{bundleVersionAnnotation: release}
 	for i := 0; i+1 < len(annotations); i += 2 {
@@ -210,7 +195,6 @@ func clusterCRD(name, release string, annotations ...string) *apiextensionsv1.Cu
 	return &apiextensionsv1.CustomResourceDefinition{Name: name, Annotations: a}
 }
 
-// releaseOf is the release a workload cluster's CRD names.
 func releaseOf(t *testing.T, workload client.Client, name string) string {
 	t.Helper()
 	got := &apiextensionsv1.CustomResourceDefinition{}
@@ -244,8 +228,6 @@ func TestGatewayAPIAppliesWhatIsMissing(t *testing.T) {
 	}
 }
 
-// policyKinds are the kinds of the admission policy's objects, policy and binding, the workload
-// cluster has.
 func policyKinds(t *testing.T, workload client.Client) []string {
 	t.Helper()
 	var kinds []string
@@ -263,8 +245,6 @@ func policyKinds(t *testing.T, workload client.Client) []string {
 	return kinds
 }
 
-// kubehengePolicy applies the bundle's admission policy and binding to the workload cluster, as
-// Kubehenge did beside CRDs it did not hold before it left the policy to their holder.
 func kubehengePolicy(t *testing.T, g *GatewayAPI, workload client.Client) {
 	t.Helper()
 	for i := range g.objects {
@@ -276,8 +256,6 @@ func kubehengePolicy(t *testing.T, g *GatewayAPI, workload client.Client) {
 	}
 }
 
-// On RKE2 and k3s Kubehenge applies the CRDs no chart holds, but no policy: the distribution's own
-// Gateway API chart of a later release has to install its release over them, older or not.
 func TestGatewayAPIAppliesNoPolicyWhereTheDistributionHasCharts(t *testing.T) {
 	t.Parallel()
 	r := &GatewayAPIReconciler{Bundle: testGatewayAPI(t)}
@@ -293,9 +271,6 @@ func TestGatewayAPIAppliesNoPolicyWhereTheDistributionHasCharts(t *testing.T) {
 	}
 }
 
-// Beside CRDs a Helm release ships, the policy is that release's to bring or not. Kubehenge's copy
-// is withdrawn, so that the release can install CRDs older than Kubehenge's. A policy someone else
-// applied, or the release ships, stays.
 func TestGatewayAPILeavesThePolicyToTheReleaseShippingTheCRDs(t *testing.T) {
 	t.Parallel()
 	helm := []string{helmReleaseName, "gateway-crds", helmReleaseNamespace, "kube-system"}
@@ -334,8 +309,6 @@ func TestGatewayAPILeavesThePolicyToTheReleaseShippingTheCRDs(t *testing.T) {
 	}
 }
 
-// Kubehenge holds the CRDs and its policy until a Helm release takes the CRDs over, even of
-// Kubehenge's release or newer. The policy then goes, and comes back once no release ships them.
 func TestGatewayAPIHandsThePolicyOverWithTheCRDs(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -345,7 +318,6 @@ func TestGatewayAPIHandsThePolicyOverWithTheCRDs(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// A chart adopts the CRDs as they are, which Helm marks as the release's.
 	for _, name := range []string{testGateways, testHTTPRoutes} {
 		crd := &apiextensionsv1.CustomResourceDefinition{}
 		if err := workload.Get(ctx, client.ObjectKey{Name: name}, crd); err != nil {
@@ -367,7 +339,6 @@ func TestGatewayAPIHandsThePolicyOverWithTheCRDs(t *testing.T) {
 		t.Errorf("Kubehenge's policy's %v stay beside a release's CRDs", kinds)
 	}
 
-	// The release's next revision no longer ships them, and Helm keeps them.
 	if err := workload.Create(ctx, helmRevision(t, "gateway-crds", 2, "deployed", "")); err != nil {
 		t.Fatal(err)
 	}
@@ -392,7 +363,6 @@ func TestGatewayAPINeverDowngrades(t *testing.T) {
 	}
 }
 
-// helmRevision is the Secret Helm keeps a release's revision in. It holds a manifest.
 func helmRevision(t *testing.T, release string, revision int, status, manifest string) *corev1.Secret {
 	t.Helper()
 	var compressed bytes.Buffer
@@ -429,7 +399,6 @@ func TestGatewayAPIStaysTheDistributionsWhileItShipsIt(t *testing.T) {
 		t.Errorf("while the distribution ships the CRDs: they are of release %s, oldest %s, applied %v", got, oldest, applied)
 	}
 
-	// A distribution upgrade brings a chart without them, which Helm keeps in the cluster.
 	if err = workload.Create(ctx, helmRevision(t, "traefik-crd", 2, "deployed", traefikCRD)); err != nil {
 		t.Fatal(err)
 	}
@@ -467,8 +436,6 @@ func TestGatewayAPITakesOverWhatAnUninstalledReleaseLeft(t *testing.T) {
 	}
 }
 
-// A Helm release holds whatever kinds its chart ships, the admission policy as well as the CRDs, and
-// each stays the release's while it ships it.
 func TestGatewayAPILeavesEveryKindToTheReleaseShippingIt(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -486,8 +453,6 @@ func TestGatewayAPILeavesEveryKindToTheReleaseShippingIt(t *testing.T) {
 	}
 }
 
-// While the distribution's own chart holds the Gateway API, an object of Kubehenge's release that
-// the chart does not ship stays out, as it would mix a second owner's release into the chart's.
 func TestGatewayAPIMixesNothingIntoTheDistributionsChart(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -506,11 +471,6 @@ func TestGatewayAPIMixesNothingIntoTheDistributionsChart(t *testing.T) {
 	}
 }
 
-// A distribution upgrade runs its new Gateway API chart beside the upgrade of its Traefik CRD chart,
-// which shipped the admission policy before without Helm's keep policy. Where the Gateway API chart
-// adopts the policy first, Helm deletes it in the Traefik CRD chart's upgrade. Kubehenge puts back
-// what the chart's deployed revision ships and the cluster lacks, as the chart has it and marked as
-// its own, and keeps it there.
 func TestGatewayAPIRestoresWhatTheDistributionsChartShipsAndLacks(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -548,7 +508,6 @@ func TestGatewayAPIRestoresWhatTheDistributionsChartShipsAndLacks(t *testing.T) 
 	}
 }
 
-// Kubehenge puts back nothing of a revision Helm is still installing, which brings its objects itself.
 func TestGatewayAPIRestoresNothingWhileTheChartInstalls(t *testing.T) {
 	t.Parallel()
 	r := &GatewayAPIReconciler{Bundle: testGatewayAPI(t)}
@@ -635,8 +594,6 @@ func TestGatewayAPIReconcileRecordsTheRelease(t *testing.T) {
 	}
 }
 
-// On RKE2 and k3s nothing is applied before the distribution's Traefik CRD chart is installed,
-// which would refuse the CRDs Kubehenge applied first as not its own.
 func TestGatewayAPIWaitsForTheDistributionsCRDChart(t *testing.T) {
 	t.Parallel()
 	for distribution, chart := range map[string]string{"k3s": "traefik-crd", "rke2": "rke2-traefik-crd"} {
@@ -684,11 +641,6 @@ func TestGatewayAPIWaitsForTheDistributionsCRDChart(t *testing.T) {
 	}
 }
 
-// A distribution release with a Gateway API chart of its own holds all of the Gateway API in it,
-// adopting the CRDs the Traefik CRD chart of the release before left behind, and keeps its own
-// release of them, older than Kubehenge's or not. A policy Kubehenge applied before is withdrawn
-// while the chart installs, as it would refuse the chart's older CRDs. Kubehenge applies nothing
-// while the chart installs or after, and records the release the chart holds.
 func TestGatewayAPILeavesItToTheDistributionsOwnChart(t *testing.T) {
 	t.Parallel()
 	for distribution, charts := range map[string]distributionCharts{

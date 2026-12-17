@@ -17,21 +17,14 @@ import (
 	"github.com/luthermonson/go-proxmox"
 )
 
-// fakeHolders stands in for Proxmox VE with a cluster's pool of holder VMs, and the cluster's
-// volume owner, VM 4242, which is never a holder.
 type fakeHolders struct {
-	mu sync.Mutex
-	// vms are the pool's VMs by VMID: their node, name and configuration.
-	vms map[int]*fakeVM
-	// unlisted VMs exist but are not in the pool's listing yet.
-	unlisted map[int]bool
-	next     int
-	// created are the VMs created, as "<vmid>@<node>"; deleted those destroyed, with their query.
+	mu               sync.Mutex
+	vms              map[int]*fakeVM
+	unlisted         map[int]bool
+	next             int
 	created, deleted []string
-	// failDeletes is how many of the first delete requests Proxmox VE refuses, as with a broken storage.
-	failDeletes int
-	// deleteQueries holds the query of every delete request, refused or not.
-	deleteQueries []string
+	failDeletes      int
+	deleteQueries    []string
 }
 
 type fakeVM struct {
@@ -155,7 +148,6 @@ func TestEnsureVolumeHoldersGivesEachNodeRoom(t *testing.T) {
 		}
 	}
 
-	// Proxmox VE has not listed the new holders yet. They count all the same.
 	if err := p.EnsureVolumeHolders(ctx, webNames, []string{"pve1", "pve2", "pve3"}); err != nil {
 		t.Fatal(err)
 	}
@@ -204,8 +196,6 @@ func TestRemoveVolumeHoldersDestroysTheirCopies(t *testing.T) {
 	}
 }
 
-// A destroy searches for unreferenced disks first. One failure is retried with purge alone, and a
-// second is returned.
 func TestDestroyVMRetriesOnceWithoutTheStorageSearch(t *testing.T) {
 	t.Parallel()
 	const search, plain = "100 purge=1&destroy-unreferenced-disks=1", "100 purge=1"

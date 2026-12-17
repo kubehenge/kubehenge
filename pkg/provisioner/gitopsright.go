@@ -12,13 +12,8 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 )
 
-// uiServiceAccount is the name of the web interface's service account in the class namespace.
 const uiServiceAccount = "kubehenge-interface"
 
-// validateGitOpsRight holds switching GitOps on, or changing any of it, to those who may
-// read the cluster's kubeconfig Secret, as the interface does: the repository's content runs in the
-// cluster with the engine's rights. The interface and the controller have checked or made the change
-// themselves.
 func (v *ClusterValidator) validateGitOpsRight(ctx context.Context, old, c *clusterv1.Cluster) field.ErrorList {
 	g, _, err := optionalVariable[GitOps](c, gitopsVariable)
 	if err != nil || !g.Enabled {

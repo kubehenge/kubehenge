@@ -30,12 +30,9 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
-// The keys of a cluster's GitOps Secret beside it, which Flux's pull Secret shares: the deploy key's
-// two halves and the URL it was made for, and of Flux's pull Secret, the repository host's SSH keys.
 const (
-	identityKey    = "identity"
-	identityPubKey = "identity.pub"
-	// A rotation's new key waits beside the one in use until the forge takes it.
+	identityKey           = "identity"
+	identityPubKey        = "identity.pub"
 	pendingIdentityKey    = "pending-identity"
 	pendingIdentityPubKey = "pending-identity.pub"
 	knownHostsKey         = "known_hosts"
@@ -47,13 +44,8 @@ const (
 	deployKeyComment      = "kubehenge"
 )
 
-// GitOpsSecretName is the Secret beside a cluster that holds its deploy key and its repository
-// host's SSH keys. The interface shows their public halves.
 func GitOpsSecretName(cluster string) string { return cluster + "-gitops" }
 
-// gitOpsState reads what the cluster's GitOps needs before its chart's values are written, and
-// makes what is missing of it: a deploy key for the repository. The keys of its host are the ones
-// the cluster gives.
 func (r *Reconciler) gitOpsState(ctx context.Context, cluster *clusterv1.Cluster, g *GitOps) (gitOpsState, error) {
 	var state gitOpsState
 	if !g.Enabled {
@@ -81,10 +73,6 @@ func (r *Reconciler) gitOpsState(ctx context.Context, cluster *clusterv1.Cluster
 	return state, nil
 }
 
-// ensureGitOpsKeys keeps the cluster's GitOps Secret: a deploy key while the cluster reads its
-// repository with one, made again for a new repository, since a forge takes a deploy key for one
-// repository only. It stays when GitOps is switched off, so that switching it on again needs no
-// new deploy key.
 func (r *Reconciler) ensureGitOpsKeys(ctx context.Context, cluster *clusterv1.Cluster, g *GitOps) (map[string][]byte, error) {
 	s := &corev1.Secret{Namespace: cluster.Namespace, Name: GitOpsSecretName(cluster.Name)}
 	err := r.Client.Get(ctx, client.ObjectKeyFromObject(s), s)
@@ -122,15 +110,10 @@ func deployKeyName(namespace, cluster string) string {
 	return deployKeyComment + " " + namespace + "/" + cluster
 }
 
-// ErrNoDeployKey is a cluster that has no deploy key to replace.
 var ErrNoDeployKey = errors.New("the cluster has no deploy key")
 
-// pendingKeyLook is how often the controller asks the forge about a pending key, which no one may
-// ever add.
 const pendingKeyLook = time.Minute
 
-// switchToAcceptedKey makes the pending deploy key the one in use once the repository's host takes
-// it. Until then the cluster keeps reading with the old key. s is read again after a switch.
 func (r *Reconciler) switchToAcceptedKey(ctx context.Context, cluster *clusterv1.Cluster, g *GitOps, s *corev1.Secret) error {
 	pending, pendingPublic := s.Data[pendingIdentityKey], s.Data[pendingIdentityPubKey]
 	if len(pending) == 0 || len(s.Data[identityKey]) == 0 || string(s.Data[urlKey]) != g.Repository.URL {
@@ -140,7 +123,6 @@ func (r *Reconciler) switchToAcceptedKey(ctx context.Context, cluster *clusterv1
 	if accepted, err := r.DeployKeyProbes.Accepted(ctx, key, g, pending, r.ProbeDeployKey); err != nil || !accepted {
 		return nil //nolint:nilerr // a host that cannot be asked leaves the pending key for the next look.
 	}
-	// The pending key may have been replaced since it was read, and then it is not the one the forge took.
 	err := applyOwned(ctx, r.Client, cluster, &corev1.Secret{Namespace: s.Namespace, Name: s.Name}, func(got *corev1.Secret) {
 		if !bytes.Equal(got.Data[pendingIdentityKey], pending) {
 			return
@@ -158,9 +140,6 @@ func (r *Reconciler) switchToAcceptedKey(ctx context.Context, cluster *clusterv1
 	return nil
 }
 
-// RotateDeployKey makes a new deploy key and keeps it beside the one in use, as the pending key, for
-// the controller to switch to once the repository's host takes it, so that the cluster is never cut
-// off from its repository. A second rotation replaces only the pending key. The rest of the Secret stays.
 func RotateDeployKey(ctx context.Context, c client.Client, namespace, cluster string) error {
 	s := &corev1.Secret{}
 	if err := c.Get(ctx, client.ObjectKey{Namespace: namespace, Name: GitOpsSecretName(cluster)}, s); err != nil {
@@ -183,17 +162,11 @@ func RotateDeployKey(ctx context.Context, c client.Client, namespace, cluster st
 	return nil
 }
 
-// UsesDeployKey tells whether the repository is read with a deploy key Kubehenge made.
 func (g *GitOps) UsesDeployKey() bool { return g.Enabled && g.auth() == gitAuthKey }
 
-// probeLife is how long a probe's answer serves later callers, so that many viewers of a cluster and
-// the controller make one SSH login to the forge between them.
 const probeLife = 20 * time.Second
 
-// DeployKeyProbes remembers what DeployKeyAccepted answered per cluster and key for probeLife, in
-// memory. The zero value is ready to use.
 type DeployKeyProbes struct {
-	// Now is the clock. Nil is time.Now.
 	Now   func() time.Time
 	mu    sync.Mutex
 	seen  map[string]probeAnswer
@@ -206,8 +179,6 @@ type probeAnswer struct {
 	err      error
 }
 
-// Accepted is probe's answer for identity, from memory when the same cluster, repository and key
-// were asked in the last probeLife. A nil probe is DeployKeyAccepted.
 func (p *DeployKeyProbes) Accepted(ctx context.Context, cluster string, g *GitOps, identity []byte, probe func(context.Context, *GitOps, []byte) (bool, error)) (bool, error) {
 	if probe == nil {
 		probe = DeployKeyAccepted
@@ -249,12 +220,8 @@ func (p *DeployKeyProbes) Accepted(ctx context.Context, cluster string, g *GitOp
 	return a.accepted, a.err
 }
 
-// probeTimeout bounds the connection to a repository host that DeployKeyAccepted makes.
 const probeTimeout = 10 * time.Second
 
-// DeployKeyAccepted tells whether the repository's host lets identity, a deploy key's private
-// half, sign in: false, with no error, when the host refuses the key, as a forge does until the
-// key is added. It trusts only the host keys the cluster gives, and runs no command.
 func DeployKeyAccepted(ctx context.Context, g *GitOps, identity []byte) (bool, error) {
 	address, err := sshAddress(g.Repository.URL)
 	if err != nil {
@@ -304,7 +271,6 @@ func DeployKeyAccepted(ctx context.Context, g *GitOps, identity []byte) (bool, e
 	return true, nil
 }
 
-// hostKeysFor are the keys of known_hosts lines that name address.
 func hostKeysFor(knownHosts, address string) ([]ssh.PublicKey, error) {
 	host := knownhosts.Normalize(address)
 	var keys []ssh.PublicKey
@@ -322,8 +288,6 @@ func hostKeysFor(knownHosts, address string) ([]ssh.PublicKey, error) {
 	return keys, nil
 }
 
-// newDeployKey makes an Ed25519 key pair: the private half in OpenSSH's format, as Flux and Argo
-// CD read it, and the public half as a forge takes it, with comment naming the cluster.
 func newDeployKey(comment string) ([]byte, []byte, error) {
 	public, private, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
@@ -341,10 +305,6 @@ func newDeployKey(comment string) ([]byte, []byte, error) {
 	return pem.EncodeToMemory(block), []byte(authorisedKey), nil
 }
 
-// checkKnownHosts holds the host keys a cluster gives for its repository to known_hosts lines
-// that parse, at least one of them for the repository's host, hashed or not, as the engines look
-// it up. Kubehenge never reads a host's keys from the network: whoever could answer for the
-// host on that first connection would be trusted from then on.
 func checkKnownHosts(knownHosts, repositoryURL string) error {
 	address, err := sshAddress(repositoryURL)
 	if err != nil {
@@ -369,8 +329,6 @@ func checkKnownHosts(knownHosts, repositoryURL string) error {
 	return nil
 }
 
-// knownHostsLineMatches tells whether a known_hosts line's patterns name host, as OpenSSH reads
-// them: one of them does, and none of those negated with ! does.
 func knownHostsLineMatches(patterns []string, host string) bool {
 	matched := false
 	for _, p := range patterns {
@@ -385,9 +343,6 @@ func knownHostsLineMatches(patterns []string, host string) bool {
 	return matched
 }
 
-// knownHostMatches tells whether a known_hosts host pattern names host, which is in the form
-// knownhosts.Normalize gives: plainly, with OpenSSH's wildcards, or hashed as its HashKnownHosts
-// writes it.
 func knownHostMatches(pattern, host string) bool {
 	salt, sum, ok := strings.Cut(strings.TrimPrefix(pattern, "|1|"), "|")
 	if !ok || !strings.HasPrefix(pattern, "|1|") {
@@ -411,8 +366,6 @@ func knownHostMatches(pattern, host string) bool {
 	return hmac.Equal(mac.Sum(nil), rawSum)
 }
 
-// HostKeyFingerprints are the SHA256 fingerprints of the keys in known_hosts lines, as ssh-keygen
-// shows them, by key type.
 func HostKeyFingerprints(knownHosts []byte) []string {
 	var prints []string
 	rest := knownHosts
@@ -427,8 +380,6 @@ func HostKeyFingerprints(knownHosts []byte) []string {
 	return prints
 }
 
-// credential reads the cluster's user credential of purpose, and whether it is there with every
-// value the purpose holds.
 func (r *Reconciler) credential(ctx context.Context, cluster *clusterv1.Cluster, purpose string) (map[string][]byte, bool, error) {
 	p, ok := CredentialPurposeNamed(purpose)
 	if !ok {
@@ -442,8 +393,6 @@ func (r *Reconciler) credential(ctx context.Context, cluster *clusterv1.Cluster,
 	if err != nil {
 		return nil, false, fmt.Errorf("reading the cluster's %s credential: %w", purpose, err)
 	}
-	// The interface writes only Secrets of this type and label, so that a Secret of another kind
-	// under the same name is never taken for a credential.
 	if s.Type != CredentialType || s.Labels[CredentialLabel] != purpose {
 		return nil, false, nil
 	}

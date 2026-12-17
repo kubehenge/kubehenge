@@ -17,42 +17,28 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/pve"
 )
 
-// HARulesName is the ConfigMap, beside the ClusterClasses, through which the controller offers
-// Proxmox VE's HA node-affinity rules to those who may create a cluster but not read the rules,
-// which takes Sys.Audit on /. It exists only while an administrator has the rules offered.
 const HARulesName = "kubehenge-ha-rules"
 
-// HARulesKey holds the offered rules in HARulesName, as JSON.
 const HARulesKey = "rules"
 
-// OfferedRule is all of an HA rule that is offered: its name and the nodes it keeps resources to.
-// Its comment, its resources and how strict it is stay with those who may read the rules.
 type OfferedRule struct {
 	Rule  string   `json:"rule"`
 	Nodes []string `json:"nodes"`
 }
 
-// HARules keeps HARulesName current while Offer is set, and removes it while not. The controller's
-// own token reads the rules: it holds Sys.Audit on / already, so offering them asks nothing new of
-// Proxmox VE, and the HA token, which could, would bring Sys.Console to a read.
 type HARules struct {
-	// Reader reads past the cache, which holds only the classes' ConfigMaps.
 	Reader    client.Reader
 	Client    client.Client
 	Namespace string
 	Proxmox   *proxmox.Client
 	Offer     bool
-	// Interval is how often the rules are read: a rule added, changed or removed in Proxmox VE is
-	// offered so within about that long.
-	Interval time.Duration
+	Interval  time.Duration
 
 	versions versionCache
 }
 
-// NeedLeaderElection implements manager.LeaderElectionRunnable.
 func (*HARules) NeedLeaderElection() bool { return true }
 
-// Start implements manager.Runnable.
 func (h *HARules) Start(ctx context.Context) error {
 	log := ctrl.LoggerFrom(ctx).WithName("ha-rules")
 	if !h.Offer {
@@ -113,9 +99,6 @@ func (h *HARules) publish(ctx context.Context) error {
 	return nil
 }
 
-// read lists the enabled node-affinity rules with the nodes each allows, leaving out those that
-// allow none and those the controller keeps for clusters itself, whose nodes are their clusters'
-// own business.
 func (h *HARules) read(ctx context.Context) ([]OfferedRule, error) {
 	if !h.rulesOnDisk(ctx) {
 		return []OfferedRule{}, nil
@@ -148,9 +131,6 @@ func (h *HARules) read(ctx context.Context) ([]OfferedRule, error) {
 	return offered, nil
 }
 
-// rulesOnDisk tells whether what Proxmox VE lists as rules is stored. While HA groups remain, or the
-// nodes run different major versions, the list holds rules converted from the groups in memory that
-// may change name or meaning once the groups migrate, so none is offered.
 func (h *HARules) rulesOnDisk(ctx context.Context) bool {
 	if mixed, err := mixedPVE(ctx, h.Proxmox, &h.versions); err == nil && mixed {
 		return false
@@ -158,11 +138,9 @@ func (h *HARules) rulesOnDisk(ctx context.Context) bool {
 	var groups []struct {
 		Group string `json:"group"`
 	}
-	// A cluster without the groups endpoint has none to migrate.
 	return h.Proxmox.Get(ctx, "/cluster/ha/groups", &groups) != nil || len(groups) == 0
 }
 
-// ParseOfferedRules reads the rules HARulesName offers.
 func ParseOfferedRules(cm *corev1.ConfigMap) ([]OfferedRule, error) {
 	var rules []OfferedRule
 	if err := json.Unmarshal([]byte(cm.Data[HARulesKey]), &rules); err != nil {

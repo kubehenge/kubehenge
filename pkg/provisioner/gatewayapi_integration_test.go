@@ -28,8 +28,6 @@ import (
 	"github.com/kubehenge/kubehenge/test/integration"
 )
 
-// The Gateway API's release as a workload cluster's API server takes it: every CRD established,
-// and its admission policy refusing older and experimental CRDs.
 func TestIntegrationGatewayAPI(t *testing.T) { //nolint:paralleltest // starts an API server and ends every child process of the binary after it
 	if os.Getenv("KUBEBUILDER_ASSETS") == "" {
 		t.Fatal("KUBEBUILDER_ASSETS is unset: run the tier with `make integration`")
@@ -108,7 +106,6 @@ func TestIntegrationGatewayAPI(t *testing.T) { //nolint:paralleltest // starts a
 			}
 			return false
 		}
-		// The CRD of the try before is still being deleted, so the policy let this one past as well.
 		if apierrors.IsAlreadyExists(created) {
 			return false
 		}
@@ -125,8 +122,6 @@ func TestIntegrationGatewayAPI(t *testing.T) { //nolint:paralleltest // starts a
 		t.Errorf("an experimental CRD over a standard one: %v", err)
 	}
 
-	// Once a Helm release ships a CRD, Kubehenge withdraws its policy, and the release may bring an
-	// older one.
 	shipped := client.RawPatch(types.MergePatchType, []byte(`{"metadata":{"annotations":{"`+helmReleaseName+`":"gateway-crds","`+helmReleaseNamespace+`":"kube-system"}}}`))
 	if err := workload.Patch(ctx, routes, shipped); err != nil {
 		t.Fatal(err)
@@ -150,8 +145,6 @@ func TestIntegrationGatewayAPI(t *testing.T) { //nolint:paralleltest // starts a
 	})
 }
 
-// The distribution's own Gateway API chart is found by its HelmChart, through a kind an API server
-// has only once helm-controller's CRD is there, and Kubehenge waits until its release is installed.
 func TestIntegrationGatewayAPIFindsTheDistributionsChart(t *testing.T) { //nolint:paralleltest // starts an API server and ends every child process of the binary after it
 	if os.Getenv("KUBEBUILDER_ASSETS") == "" {
 		t.Fatal("KUBEBUILDER_ASSETS is unset: run the tier with `make integration`")
@@ -213,8 +206,6 @@ func TestIntegrationGatewayAPIFindsTheDistributionsChart(t *testing.T) { //nolin
 	}
 }
 
-// until polls cond until it holds and fails the test after 30 seconds, which the API server takes
-// at most to act on a new CRD, policy or deleted policy.
 func until(t *testing.T, what string, cond func() bool) {
 	t.Helper()
 	for deadline := time.Now().Add(30 * time.Second); !cond(); {
@@ -225,10 +216,6 @@ func until(t *testing.T, what string, cond func() bool) {
 	}
 }
 
-// The RKE2 and k3s classes switch their Traefik's Gateway API provider on through the
-// HelmChartConfig they write on the control planes, as Cluster API renders it for a cluster, and
-// leave the cluster's default certificate to the values Secret it names, so that no certificates
-// setting changes the file and replaces the control planes.
 func TestIntegrationClassesConfigureTraefik(t *testing.T) {
 	t.Parallel()
 	found := map[string]bool{}
@@ -254,7 +241,6 @@ func TestIntegrationClassesConfigureTraefik(t *testing.T) {
 	}
 }
 
-// helmChartConfig is the part of an RKE2 or k3s HelmChartConfig that sets a chart's values.
 type helmChartConfig struct {
 	Kind string              `json:"kind"`
 	Spec helmChartConfigSpec `json:"spec"`
@@ -271,7 +257,6 @@ type helmValuesSecrets struct {
 	IgnoreUpdates bool     `json:"ignoreUpdates"`
 }
 
-// The certificates variable as clusters set it, "" for a cluster without one.
 var traefikCertificateCases = []string{
 	"",
 	`{"enabled": false, "issuer": "ca", "domain": "lab.example.org"}`,
@@ -290,7 +275,6 @@ func checkTraefikConfig(t *testing.T, class, raw string) {
 	}
 	var first []byte
 	for _, certificates := range traefikCertificateCases {
-		// As Cluster API hands a template its variables: decoded from their JSON.
 		data := map[string]any{"controlPlaneEndpoint": "192.0.2.50"}
 		if certificates != "" {
 			var v any
@@ -321,7 +305,6 @@ func checkTraefikConfig(t *testing.T, class, raw string) {
 	}
 }
 
-// traefikConfigValues are the HelmChartConfig in a rendered file patch and its values.
 func traefikConfigValues(t *testing.T, class string, rendered []byte) (helmChartConfig, map[string]any) {
 	t.Helper()
 	var file struct {
@@ -344,7 +327,6 @@ func traefikConfigValues(t *testing.T, class string, rendered []byte) (helmChart
 	return config, values
 }
 
-// checkTraefikValues holds a class's Traefik to what every cluster's needs.
 func checkTraefikValues(t *testing.T, class string, values map[string]any) {
 	t.Helper()
 	gateway, _, _ := unstructured.NestedMap(values, "providers", "kubernetesGateway")

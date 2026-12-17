@@ -17,10 +17,6 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
-// reconcileGitOps removes the engines the cluster no longer runs, then has the one it runs sync its
-// repository: the repository's and the sign-in client's credentials in the engine's namespace, and
-// the object that starts the sync. The engine chosen starts syncing only once the other is gone, so
-// that two never fight over the same objects. It reports whether it waits.
 func (r *Reconciler) reconcileGitOps(ctx context.Context, cluster *clusterv1.Cluster, addons *Addons) (bool, error) {
 	g := &addons.GitOps
 	waiting := false
@@ -58,9 +54,6 @@ func (r *Reconciler) reconcileGitOps(ctx context.Context, cluster *clusterv1.Clu
 	return young, err
 }
 
-// removeGitOps removes an engine the cluster no longer runs, leaving what it deployed running:
-// first what would have the engine delete it, or hold its CRDs back, then its chart. It reports
-// whether it waits for the engine to let go, or for the cluster to answer.
 func (r *Reconciler) removeGitOps(ctx context.Context, cluster *clusterv1.Cluster, engine string) (bool, error) {
 	proxy := gitOpsProxy(cluster, engine)
 	there, err := r.anyProxy(ctx, cluster, proxy)
@@ -87,9 +80,6 @@ func (r *Reconciler) removeGitOps(ctx context.Context, cluster *clusterv1.Cluste
 	return false, r.removeProxies(ctx, cluster, proxy)
 }
 
-// releaseArgoCD deletes Argo CD's ApplicationSets, leaving their Applications, and its Applications,
-// without their finalizers, with which Argo CD would delete what they deployed or the CRDs would
-// never go, and lifts the finalizers off its projects. It reports whether none is left.
 func releaseArgoCD(ctx context.Context, c client.Client) (bool, error) {
 	left := false
 	for _, kind := range []struct {
@@ -112,8 +102,6 @@ func releaseArgoCD(ctx context.Context, c client.Client) (bool, error) {
 	return true, deleteSecrets(ctx, c, argoCDNamespace, argoCDRepositorySecret, argoCDClientSecret)
 }
 
-// releaseArgoCDKind lifts the finalizers off every object of one of Argo CD's kinds and deletes it,
-// but for projects, which only lose their finalizers. It reports whether it found any to delete.
 func releaseArgoCDKind(ctx context.Context, c client.Client, gvk schema.GroupVersionKind, opts ...client.DeleteOption) (bool, error) {
 	list := &unstructured.UnstructuredList{}
 	list.SetGroupVersionKind(gvk.GroupVersion().WithKind(gvk.Kind + "List"))
@@ -145,8 +133,6 @@ func releaseArgoCDKind(ctx context.Context, c client.Client, gvk schema.GroupVer
 	return found, nil
 }
 
-// releaseFlux deletes the FluxInstance, on which the Flux Operator uninstalls Flux and leaves what
-// Flux deployed running, and reports whether it is gone.
 func releaseFlux(ctx context.Context, c client.Client) (bool, error) {
 	instance := &unstructured.Unstructured{}
 	instance.SetGroupVersionKind(fluxInstanceGVK)
@@ -177,10 +163,6 @@ func deleteSecrets(ctx context.Context, c client.Client, namespace string, names
 	return nil
 }
 
-// bootstrapGitOps writes the engine's credentials into the workload cluster, for Flux the network
-// policy that lets certificates be issued in its namespace, and the object that has the engine sync
-// the repository. It reports whether it waits: for the engine's namespace and CRDs, or for
-// a credential the cluster's owner is yet to store.
 func (r *Reconciler) bootstrapGitOps(ctx context.Context, cluster *clusterv1.Cluster, c client.Client, g *GitOps, state *gitOpsState) (bool, error) {
 	creds, missing, err := r.repositoryCredentials(ctx, cluster, g, state)
 	if err != nil {
@@ -218,8 +200,6 @@ func (r *Reconciler) bootstrapGitOps(ctx context.Context, cluster *clusterv1.Clu
 	return applyInWorkload(ctx, c, bootstrap)
 }
 
-// gitOpsSecrets are the Secrets the controller keeps in the engine's namespace, by name: the
-// repository's credentials, and the sign-in client's secret where the engine needs it written.
 func gitOpsSecrets(g *GitOps, state *gitOpsState, creds map[string][]byte, clientSecret []byte) (map[string]*corev1.Secret, error) {
 	keep := map[string]*corev1.Secret{}
 	if creds != nil {
@@ -242,8 +222,6 @@ func gitOpsSecrets(g *GitOps, state *gitOpsState, creds map[string][]byte, clien
 	return keep, nil
 }
 
-// writeGitOpsSecrets applies the Secrets kept and deletes the engine's other Secrets of the
-// controller's, and reports whether it waits for the engine's namespace.
 func writeGitOpsSecrets(ctx context.Context, c client.Client, g *GitOps, keep map[string]*corev1.Secret) (bool, error) {
 	ours := []string{argoCDRepositorySecret, argoCDClientSecret}
 	if g.engine() == flux {
@@ -268,8 +246,6 @@ func writeGitOpsSecrets(ctx context.Context, c client.Client, g *GitOps, keep ma
 	return false, nil
 }
 
-// applyInWorkload applies o to the workload cluster, and reports whether it waits for its namespace
-// or its CRD, which the engine's chart brings.
 func applyInWorkload(ctx context.Context, c client.Client, o *unstructured.Unstructured) (bool, error) {
 	err := c.Apply(ctx, client.ApplyConfigurationFromUnstructured(o), client.FieldOwner(fieldOwner), client.ForceOwnership)
 	if meta.IsNoMatchError(err) || apierrors.IsNotFound(err) {
@@ -281,9 +257,6 @@ func applyInWorkload(ctx context.Context, c client.Client, o *unstructured.Unstr
 	return false, nil
 }
 
-// repositoryCredentials are what the engine reads the repository with, nil when the controller
-// writes none, or what is missing of them. Flux reads the repository server's authority from the
-// same Secret, as ca.crt, so the Secret exists for a repository that needs only that.
 func (r *Reconciler) repositoryCredentials(ctx context.Context, cluster *clusterv1.Cluster, g *GitOps, state *gitOpsState) (map[string][]byte, string, error) {
 	creds, missing, err := r.repositoryAuth(ctx, cluster, g, state)
 	if err != nil || missing != "" || g.engine() != flux || g.pullSecret() != fluxPullSecret || g.Repository.CABundle == "" {
@@ -297,7 +270,6 @@ func (r *Reconciler) repositoryCredentials(ctx context.Context, cluster *cluster
 	return with, "", nil
 }
 
-// repositoryAuth is the part of the repository's credentials that its authentication makes.
 func (r *Reconciler) repositoryAuth(ctx context.Context, cluster *clusterv1.Cluster, g *GitOps, state *gitOpsState) (map[string][]byte, string, error) {
 	switch g.auth() {
 	case gitAuthKey:
@@ -323,8 +295,6 @@ func (r *Reconciler) repositoryAuth(ctx context.Context, cluster *clusterv1.Clus
 	return nil, "", nil
 }
 
-// clientSecret is the secret of the client the engine's interface signs in as, where the controller
-// writes it into the cluster, or what is missing of it.
 func (r *Reconciler) clientSecret(ctx context.Context, cluster *clusterv1.Cluster, c client.Client, g *GitOps, state *gitOpsState) ([]byte, string, error) {
 	needed := g.engine() == argoCD || (g.UI && g.Hostname != "" && state.provider != nil)
 	if !needed {
@@ -339,7 +309,6 @@ func (r *Reconciler) clientSecret(ctx context.Context, cluster *clusterv1.Cluste
 		return stored[clientSecretKey], "", nil
 	case clientSecretExisting:
 		if g.engine() == argoCD {
-			// Argo CD reads the owner's Secret itself, by the name in its configuration.
 			return nil, "", nil
 		}
 		s := &corev1.Secret{}
@@ -358,7 +327,6 @@ func (r *Reconciler) clientSecret(ctx context.Context, cluster *clusterv1.Cluste
 	return nil, "", nil
 }
 
-// gitOpsWaits reports on the cluster what its GitOps waits for.
 func (r *Reconciler) gitOpsWaits(ctx context.Context, cluster *clusterv1.Cluster, missing string) {
 	ctrl.LoggerFrom(ctx).Info("GitOps waits for " + missing)
 	if r.Events != nil {

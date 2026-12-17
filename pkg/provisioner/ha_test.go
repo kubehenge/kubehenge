@@ -36,7 +36,6 @@ type fakeRule struct {
 	Nodes     []string
 }
 
-// fakeHA answers Proxmox VE's HA API. It refuses a rule set Proxmox VE would refuse.
 type fakeHA struct {
 	mu        sync.Mutex
 	nodes     []string
@@ -45,10 +44,8 @@ type fakeHA struct {
 	resources map[string]string
 	rules     map[string]*fakeRule
 	haCalls   int
-	// unlisted resources were added and ghosts removed by someone else after the controller read the
-	// list.
-	unlisted map[string]bool
-	ghosts   map[string]string
+	unlisted  map[string]bool
+	ghosts    map[string]string
 }
 
 func newFakeHA(nodes ...string) *fakeHA {
@@ -92,7 +89,6 @@ func (f *fakeHA) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// none is the data of an answer that has none.
 var none = json.RawMessage("null")
 
 func text(body map[string]any, key string) string {
@@ -206,7 +202,6 @@ func (f *fakeHA) answerRules(method, path string, body map[string]any) (any, err
 	return nil, fmt.Errorf("unexpected %s %s", method, path)
 }
 
-// removeResource purges the resource from the rules, as Proxmox VE does by default.
 func (f *fakeHA) removeResource(sid string) error {
 	delete(f.ghosts, sid)
 	if _, ok := f.resources[sid]; !ok {
@@ -222,7 +217,6 @@ func (f *fakeHA) removeResource(sid string) error {
 	return nil
 }
 
-// write keeps the rule if Proxmox VE's checks pass with it.
 func (f *fakeHA) write(id string, rule *fakeRule) error {
 	old, had := f.rules[id]
 	f.rules[id] = rule
@@ -296,13 +290,10 @@ func (f *fakeHA) haResources() map[string]string {
 	return maps.Clone(f.resources)
 }
 
-// webPool is the Proxmox VE pool of the cluster team-a/web.
 const webPool = "kubehenge/team-a.web"
 
 var proxmoxMachineGVK = schema.GroupVersionKind{Group: "infrastructure.cluster.x-k8s.io", Version: proxmoxMachineVersion, Kind: "ProxmoxMachine"}
 
-// controlPlane is a control-plane Machine of web and its ProxmoxMachine, whose VM capmox recorded
-// on node.
 func controlPlane(name string, vmid int64, node string) (*clusterv1.Machine, *unstructured.Unstructured) {
 	m := &clusterv1.Machine{
 		Name: name, Namespace: "team-a",
@@ -328,7 +319,6 @@ func variableOf(name, raw string) clusterv1.ClusterVariable {
 	return clusterv1.ClusterVariable{Name: name, Value: apiextensionsv1.JSON{Raw: []byte(raw)}}
 }
 
-// haFixture is web on shared storage with three control planes joined, on pve1 to pve3.
 type haFixture struct {
 	t    *testing.T
 	pve  *fakeHA
@@ -336,7 +326,6 @@ type haFixture struct {
 	kube client.Client
 }
 
-// newHAFixture has HA know the nodes given. The reconciler holds the HA token.
 func newHAFixture(t *testing.T, c *clusterv1.Cluster, nodes ...string) *haFixture {
 	t.Helper()
 	scheme := runtime.NewScheme()
@@ -365,8 +354,6 @@ func newHAFixture(t *testing.T, c *clusterv1.Cluster, nodes ...string) *haFixtur
 	return &haFixture{t: t, pve: pve, r: r, kube: kube}
 }
 
-// inProcessJob runs a token Job's request as the Job would, its request and result passed as the
-// Job and the controller pass them, without the Job.
 type inProcessJob struct {
 	t     *testing.T
 	serve func(context.Context, *proxmox.Client, []byte) (string, error)
@@ -419,7 +406,6 @@ func (f *haFixture) machine(name string) *clusterv1.Machine {
 	return m
 }
 
-// hooked lists the Machines carrying the HA hook.
 func (f *haFixture) hooked() []string {
 	f.t.Helper()
 	list := &clusterv1.MachineList{}
@@ -435,14 +421,12 @@ func (f *haFixture) hooked() []string {
 	return names
 }
 
-// add adds a control plane that has joined the cluster.
 func (f *haFixture) add(name string, vmid int64, node string) {
 	f.t.Helper()
 	m, pm := controlPlane(name, vmid, node)
 	f.create(m, pm, vmid, node)
 }
 
-// addJoining adds a control plane whose node has not joined the cluster yet.
 func (f *haFixture) addJoining(name string, vmid int64, node string) {
 	f.t.Helper()
 	m, pm := controlPlane(name, vmid, node)
@@ -493,9 +477,6 @@ func TestHAKeepsTheControlPlanesApart(t *testing.T) {
 		t.Error("kept to some nodes although the cluster may use every one")
 	}
 
-	// A rolling update: the new machine is an HA resource, but the rule keeps the three it names
-	// until an old one is gone, as three nodes cannot keep four apart, even when the new VMID is
-	// lower than theirs.
 	f.add("web-cp-3", 100, "pve1")
 	f.addJoining("web-cp-4", 105, "pve2")
 	f.reconcile()
@@ -536,7 +517,6 @@ func TestHALetsGoOfADeletedCluster(t *testing.T) {
 	if err := f.kube.Delete(t.Context(), c); err != nil {
 		t.Fatal(err)
 	}
-	// Its machines are not deleted yet, but they leave HA at once.
 	f.reconcile()
 	if got := f.pve.haResources(); len(got) != 0 {
 		t.Errorf("HA resources %v", got)
@@ -549,7 +529,6 @@ func TestHALetsGoOfADeletedCluster(t *testing.T) {
 	}
 }
 
-// A cluster gone from Kubernetes with its HA resources and rules still in Proxmox VE.
 func TestHASweepsAClusterThatIsGone(t *testing.T) {
 	t.Parallel()
 	f := newHAFixture(t, shared(), "pve1", "pve2", "pve3")
@@ -572,7 +551,6 @@ func TestHASweepsAClusterThatIsGone(t *testing.T) {
 	}
 }
 
-// Someone else added an HA resource, or removed one, after the controller read the list.
 func TestHAToleratesChangesMadeMeanwhile(t *testing.T) {
 	t.Parallel()
 	f := newHAFixture(t, shared(), "pve1", "pve2", "pve3")
@@ -624,7 +602,6 @@ func TestHAKeepsToTheClustersNodes(t *testing.T) {
 		f.reconcile()
 	}
 
-	// Every node allowed again: the node rule goes, and the rule keeping them apart takes all three.
 	keepTo("")
 	if f.pve.rule(nodes) != nil {
 		t.Error("still kept to some nodes")
@@ -633,8 +610,6 @@ func TestHAKeepsToTheClustersNodes(t *testing.T) {
 		t.Errorf("apart %v", got)
 	}
 
-	// Fewer nodes: Proxmox VE takes the node rule only once the apart rule names no more VMs than it
-	// leaves nodes, and on one node there is nothing to keep apart.
 	keepTo(`["pve1","pve2"]`)
 	if got := f.pve.rule(apart); len(got) != 2 {
 		t.Errorf("on two nodes, apart %v", got)
@@ -650,8 +625,6 @@ func TestHAKeepsToTheClustersNodes(t *testing.T) {
 		t.Errorf("on one node, on nodes %v", got)
 	}
 
-	// All three replaced at once on that one node: Proxmox VE drops the node rule with the last of
-	// its VMs, and the new one gets a rule of its own.
 	for _, name := range []string{"web-cp-0", "web-cp-1", "web-cp-2"} {
 		f.remove(name)
 	}
@@ -675,7 +648,6 @@ func TestHALeavesOutClustersThatDoNotTakePart(t *testing.T) {
 			t.Parallel()
 			f := newHAFixture(t, tc.cluster, "pve1", "pve2", "pve3")
 			apart := haRuleID(webPool, apartRule)
-			// What an earlier reconcile left while the cluster took part.
 			f.pve.resources["vm:101"] = HAComment("kubehenge/team-a.web")
 			f.pve.resources["vm:102"] = HAComment("kubehenge/team-a.web")
 			f.pve.resources["vm:900"] = "someone else's"
@@ -703,7 +675,6 @@ func TestHAWaitsForCapmoxToFindAMovedVM(t *testing.T) {
 	t.Parallel()
 	f := newHAFixture(t, shared(), "pve1", "pve2", "pve3")
 	f.reconcile()
-	// HA moved web-cp-0's VM. capmox still records pve1 and would look for it there.
 	f.pve.mu.Lock()
 	f.pve.vms[101] = "pve3"
 	f.pve.mu.Unlock()
@@ -725,7 +696,6 @@ func TestHAWaitsForCapmoxToFindAMovedVM(t *testing.T) {
 	if got := pm.GetAnnotations()[LocateAnnotation]; got != "pve3" {
 		t.Errorf("marked with %q", got)
 	}
-	// capmox found it.
 	if err := unstructured.SetNestedField(pm.Object, "pve3", "status", "proxmoxNode"); err != nil {
 		t.Fatal(err)
 	}
@@ -778,8 +748,6 @@ func TestHAWithoutItsTokenTakesBackTheHooks(t *testing.T) {
 	}
 }
 
-// TestHAKeepsOffNodesBelowTheNodeOSsCPULevel has HA keep a Rocky Linux 10 cluster, which needs
-// x86-64-v3, off the node whose CPU reaches only v2.
 func TestHAKeepsOffNodesBelowTheNodeOSsCPULevel(t *testing.T) {
 	t.Parallel()
 	c := cluster(variableOf("storage", `"ceph"`), nodeOSVariable(t, "rocky", "10"))

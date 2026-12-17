@@ -20,40 +20,27 @@ import (
 	"sigs.k8s.io/yaml"
 )
 
-// GitOps is a cluster's gitops variable: Argo CD or Flux, syncing the cluster from one path of a
-// Git repository.
 type GitOps struct {
-	Enabled    bool          `json:"enabled"`
-	Engine     string        `json:"engine,omitempty"`
-	Repository GitRepository `json:"repository"`
-	// Auth is how the engine reads the repository: none for a public one, a deploy key Kubehenge's
-	// controller makes, a token stored through the interface, or a Secret of the cluster's owner.
-	Auth           string `json:"auth,omitempty"`
-	ExistingSecret string `json:"existingSecret,omitempty"`
-	// KnownHosts are the repository host's SSH keys, which a repository reached over SSH needs.
-	KnownHosts string `json:"knownHosts,omitempty"`
-	// Hostname serves the engine's web interface through the cluster's ingress controller.
-	Hostname  string `json:"hostname,omitempty"`
-	TLSSecret string `json:"tlsSecret,omitempty"`
-	// Admins are the identity provider's groups Argo CD makes administrators.
-	Admins []string     `json:"admins,omitempty"`
-	SignIn GitOpsSignIn `json:"signIn"`
-	// UI switches Flux's web interface on, which signs in with a client secret.
-	UI bool `json:"ui,omitempty"`
+	Enabled        bool          `json:"enabled"`
+	Engine         string        `json:"engine,omitempty"`
+	Repository     GitRepository `json:"repository"`
+	Auth           string        `json:"auth,omitempty"`
+	ExistingSecret string        `json:"existingSecret,omitempty"`
+	KnownHosts     string        `json:"knownHosts,omitempty"`
+	Hostname       string        `json:"hostname,omitempty"`
+	TLSSecret      string        `json:"tlsSecret,omitempty"`
+	Admins         []string      `json:"admins,omitempty"`
+	SignIn         GitOpsSignIn  `json:"signIn"`
+	UI             bool          `json:"ui,omitempty"`
 }
 
-// GitRepository is what a cluster syncs from.
 type GitRepository struct {
 	URL      string `json:"url"`
 	Revision string `json:"revision,omitempty"`
 	Path     string `json:"path,omitempty"`
-	// CABundle is the PEM authority of a repository server whose certificate the usual authorities
-	// do not sign.
 	CABundle string `json:"caBundle,omitempty"`
 }
 
-// checkSecretNames refuses a Secret of the owner's named as one the controller keeps in the
-// engine's namespace, which it would delete when it no longer needs it.
 func (g *GitOps) checkSecretNames(path *field.Path) field.ErrorList {
 	var errs field.ErrorList
 	for _, f := range []struct {
@@ -70,8 +57,6 @@ func (g *GitOps) checkSecretNames(path *field.Path) field.ErrorList {
 	return errs
 }
 
-// checkRepositoryCA holds the repository's authority to certificates in PEM, for a repository read
-// over https://, and for Flux not from a Secret of the owner's, which carries its own ca.crt.
 func (g *GitOps) checkRepositoryCA() error {
 	ca := g.Repository.CABundle
 	switch {
@@ -85,7 +70,6 @@ func (g *GitOps) checkRepositoryCA() error {
 	return checkCAPEM(ca)
 }
 
-// checkCAPEM holds an authority to certificates in PEM and no private key.
 func checkCAPEM(ca string) error {
 	switch {
 	case strings.Contains(ca, "PRIVATE KEY"):
@@ -96,7 +80,6 @@ func checkCAPEM(ca string) error {
 	return nil
 }
 
-// host is the repository server's name, which Argo CD files its certificate under.
 func (r *GitRepository) host() string {
 	u, err := url.Parse(r.URL)
 	if err != nil {
@@ -105,65 +88,42 @@ func (r *GitRepository) host() string {
 	return u.Hostname()
 }
 
-// GitOpsSignIn is how the engine's web interface signs people in through the cluster's first
-// identity provider.
 type GitOpsSignIn struct {
-	ClientID string `json:"clientID,omitempty"`
-	// ClientSecret is none for a public client with PKCE, or where the client's secret comes from:
-	// a credential stored through the interface, or a Secret of the cluster's owner.
+	ClientID       string `json:"clientID,omitempty"`
 	ClientSecret   string `json:"clientSecret,omitempty"`
 	ExistingSecret string `json:"existingSecret,omitempty"`
 }
 
 const (
-	gitopsVariable = "gitops"
-	// The engines a cluster chooses from, by their names in its gitops variable, which name their
-	// memory figures too.
-	argoCD = "argocd"
-	flux   = "flux"
-	// argoCDNamespace and fluxNamespace are where each engine runs, and its release's name.
+	gitopsVariable  = "gitops"
+	argoCD          = "argocd"
+	flux            = "flux"
 	argoCDNamespace = "argocd"
 	fluxNamespace   = "flux-system"
 	fluxOperator    = "flux-operator"
 
-	// The ways an engine reads the repository, by their names in the variable.
-	gitAuthNone     = "none"
-	gitAuthKey      = "deployKey"
-	gitAuthToken    = "token"
-	gitAuthExisting = "existingSecret"
-	// The sources of a sign-in client's secret.
+	gitAuthNone          = "none"
+	gitAuthKey           = "deployKey"
+	gitAuthToken         = "token"
+	gitAuthExisting      = "existingSecret"
 	clientSecretStored   = "stored"
 	clientSecretExisting = "existingSecret"
 
-	// The Secrets the controller writes into the workload cluster: the repository's credentials as
-	// each engine reads them, the sign-in client's secret for Argo CD, and the configuration of
-	// Flux's web interface, which holds its client secret.
 	argoCDRepositorySecret = "kubehenge-repository"  //nolint:gosec // a Secret's name, not a credential
 	fluxPullSecret         = "kubehenge-gitops"      //nolint:gosec // a Secret's name, not a credential
 	argoCDClientSecret     = "kubehenge-oidc-client" //nolint:gosec // a Secret's name, not a credential
 	fluxWebSecret          = "kubehenge-flux-web"    //nolint:gosec // a Secret's name, not a credential
 	clientSecretKey        = "clientSecret"
-	// gitCAKey holds the repository server's authority in Flux's pull Secret.
-	gitCAKey = "ca.crt"
-	// maxRepositoryCA bounds the authority a cluster gives, as the schema does.
-	kibibyte        = 1024
-	maxRepositoryCA = 64 * kibibyte
+	gitCAKey               = "ca.crt"
+	kibibyte               = 1024
+	maxRepositoryCA        = 64 * kibibyte
 
-	// argoCDLocalURL is where Argo CD's interface is reached without a host name, through
-	// kubectl -n argocd port-forward svc/argocd-server 8080:80.
-	argoCDLocalURL = "http://localhost:8080"
-	// bootstrapApplication is the Argo CD Application that syncs the repository.
+	argoCDLocalURL       = "http://localhost:8080"
 	bootstrapApplication = "kubehenge"
-	// fluxInstanceName is the only name the Flux Operator takes for its FluxInstance.
-	fluxInstanceName = "flux"
-	argoCDGroup      = "argoproj.io"
-	// fluxSolverPolicy lets cert-manager's HTTP-01 solvers in Flux's namespace be reached.
-	fluxSolverPolicy = "kubehenge-acme-http01-solver"
-	// fluxRequestsPatch has every Flux controller request 10m of CPU, as Headlamp and Traefik do, and
-	// the Flux Operator itself (fluxOperatorValues). The size profile requests 100m each, which with
-	// the operator's is half a vCPU, more than a 2-vCPU RKE2 worker has left beside RKE2's own pods
-	// and the other add-ons, so one of Flux's pods would stay Pending. Flux mostly waits on its
-	// next sync, and the profile's limits still let it use more when it works.
+	// The only name the Flux Operator takes for its FluxInstance.
+	fluxInstanceName  = "flux"
+	argoCDGroup       = "argoproj.io"
+	fluxSolverPolicy  = "kubehenge-acme-http01-solver"
 	fluxRequestsPatch = `apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -186,26 +146,20 @@ var (
 	fluxInstanceGVK   = schema.GroupVersionKind{Group: "fluxcd.controlplane.io", Version: "v1", Kind: "FluxInstance"}
 )
 
-// engine is the engine chosen, Argo CD unless it is Flux.
 func (g *GitOps) engine() string { return cmp.Or(g.Engine, argoCD) }
 
-// on reports whether the cluster runs the engine named.
 func (g *GitOps) on(engine string) bool { return g.Enabled && g.engine() == engine }
 
 func (g *GitOps) auth() string { return cmp.Or(g.Auth, gitAuthNone) }
 
 func (g *GitOps) clientSecret() string { return cmp.Or(g.SignIn.ClientSecret, gitAuthNone) }
 
-// sshURL reports whether the repository is reached over SSH, which needs its host's keys.
 func (g *GitOps) sshURL() bool { return strings.HasPrefix(g.Repository.URL, "ssh://") }
 
-// knownHostsNeeded reports whether the cluster has to give its repository host's keys: for every
-// repository reached over SSH, but Flux's from a Secret of the owner's, which carries them itself.
 func (g *GitOps) knownHostsNeeded() bool {
 	return g.sshURL() && (g.auth() != gitAuthExisting || g.engine() != flux)
 }
 
-// namespace is the chosen engine's.
 func (g *GitOps) namespace() string {
 	if g.engine() == flux {
 		return fluxNamespace
@@ -213,7 +167,6 @@ func (g *GitOps) namespace() string {
 	return argoCDNamespace
 }
 
-// gitOpsProxy names the proxy of an engine's chart.
 func gitOpsProxy(cluster *clusterv1.Cluster, engine string) string {
 	if engine == flux {
 		return cluster.Name + "-" + fluxOperator
@@ -221,7 +174,6 @@ func gitOpsProxy(cluster *clusterv1.Cluster, engine string) string {
 	return cluster.Name + "-" + argoCD
 }
 
-// sshAddress is the host and port an ssh:// URL reaches, port 22 unless it names another.
 func sshAddress(repository string) (string, error) {
 	u, err := url.Parse(repository)
 	if err != nil || u.Scheme != "ssh" || u.Hostname() == "" {
@@ -230,7 +182,6 @@ func sshAddress(repository string) (string, error) {
 	return net.JoinHostPort(u.Hostname(), cmp.Or(u.Port(), "22")), nil
 }
 
-// gitRef is the revision as Flux takes it, a full ref: a branch unless it names a ref itself.
 func gitRef(revision string) string {
 	revision = cmp.Or(revision, "main")
 	if strings.HasPrefix(revision, "refs/") {
@@ -239,7 +190,6 @@ func gitRef(revision string) string {
 	return "refs/heads/" + revision
 }
 
-// targetRevision is the revision as Argo CD takes it, a branch or tag by its short name.
 func targetRevision(revision string) string {
 	revision = cmp.Or(revision, "main")
 	for _, prefix := range []string{"refs/heads/", "refs/tags/"} {
@@ -250,7 +200,6 @@ func targetRevision(revision string) string {
 	return revision
 }
 
-// adminPolicy is Argo CD's policy.csv giving each group the admin role.
 func adminPolicy(groups []string) (string, error) {
 	var csv strings.Builder
 	for _, group := range groups {
@@ -262,7 +211,6 @@ func adminPolicy(groups []string) (string, error) {
 	return csv.String(), nil
 }
 
-// csvField is a group as one field of Argo CD's policy.csv, quoted when a space or comma is in it.
 func csvField(group string) string {
 	if strings.ContainsAny(group, ", ") {
 		return `"` + group + `"`
@@ -270,10 +218,8 @@ func csvField(group string) string {
 	return group
 }
 
-// gitPath is the repository's directory the cluster syncs, its root unless one is named.
 func gitPath(path string) string { return cmp.Or(strings.Trim(path, "/"), ".") }
 
-// OIDCProvider is one entry of a cluster's oidc variable, with the defaults its schema gives.
 type OIDCProvider struct {
 	IssuerURL            string   `json:"issuerURL"`
 	ClientID             string   `json:"clientID"`
@@ -283,15 +229,12 @@ type OIDCProvider struct {
 	GroupsPrefix         *string  `json:"groupsPrefix,omitempty"`
 	Scopes               []string `json:"scopes,omitempty"`
 	CertificateAuthority string   `json:"certificateAuthority,omitempty"`
-	// PublicIssuer is set at each save, never by the user: the issuer verifies with the system's
-	// roots, so the site CA is not added to it.
-	PublicIssuer bool `json:"publicIssuer,omitempty"`
+	PublicIssuer         bool     `json:"publicIssuer,omitempty"`
 }
 
 func (p *OIDCProvider) usernameClaim() string { return cmp.Or(p.UsernameClaim, "email") }
 func (p *OIDCProvider) groupsClaim() string   { return cmp.Or(p.GroupsClaim, "groups") }
 
-// prefix is a provider's user name or groups prefix, oidc: unless set, empty included.
 func prefix(p *string) string {
 	if p == nil {
 		return "oidc:"
@@ -299,8 +242,6 @@ func prefix(p *string) string {
 	return *p
 }
 
-// signInProvider is the cluster's first identity provider, which the engines' interfaces sign in
-// with, or nil.
 func signInProvider(cluster *clusterv1.Cluster) (*OIDCProvider, error) {
 	providers, _, err := optionalVariable[[]OIDCProvider](cluster, "oidc")
 	if err != nil || len(providers) == 0 {
@@ -309,28 +250,19 @@ func signInProvider(cluster *clusterv1.Cluster) (*OIDCProvider, error) {
 	return &providers[0], nil
 }
 
-// gitOpsState is what the controller found for a cluster's GitOps before its charts' values are
-// written: the cluster's GitOps keys, the repository host's SSH keys, the identity provider, and
-// whether there is a secret of the sign-in client to use.
 type gitOpsState struct {
 	keys         map[string][]byte
 	knownHosts   string
 	provider     *OIDCProvider
 	clientSecret bool
-	// keyPending is a new deploy key the forge has not taken yet, which the controller asks about again.
-	keyPending bool
-	// egress is the proxy Flux's controllers go through.
-	egress egressEnv
+	keyPending   bool
+	egress       egressEnv
 }
 
-// fluxWebOn reports whether Flux's web interface is served: asked for, with a host name, an
-// identity provider and a client secret to sign in with.
 func (g *GitOps) fluxWebOn(state *gitOpsState) bool {
 	return g.on(flux) && g.UI && g.Hostname != "" && state.provider != nil && state.clientSecret
 }
 
-// gitOpsCharts are the chart of the cluster's engine: Argo CD, or the Flux Operator, which installs
-// Flux itself from its FluxInstance.
 func gitOpsCharts(charts *Charts, certs *Certificates, g *GitOps, state *gitOpsState) ([]chartProxy, error) {
 	if g.engine() == flux {
 		return []chartProxy{{fluxOperator, fluxOperator, fluxNamespace, charts.FluxOperator, fluxOperatorValues(certs, g, state)}}, nil
@@ -342,12 +274,6 @@ func gitOpsCharts(charts *Charts, certs *Certificates, g *GitOps, state *gitOpsS
 	return []chartProxy{{argoCD, argoCD, argoCDNamespace, charts.ArgoCD, values}}, nil
 }
 
-// argoCDValues run Argo CD without its local admin, Dex, notifications or exec: people sign in
-// through the cluster's first identity provider, as a public client with PKCE unless the client has
-// a secret, and only the admins' groups get any rights. Its server serves plain HTTP behind the
-// cluster's ingress controller, which terminates TLS. Its CRDs go with it, once the controller has
-// taken every Application's finalizers away. Network policies keep Redis and the repository server
-// to Argo CD's own components.
 func argoCDValues(certs *Certificates, g *GitOps, state *gitOpsState) (map[string]any, error) {
 	address := argoCDLocalURL
 	if g.Hostname != "" {
@@ -402,8 +328,6 @@ func argoCDValues(certs *Certificates, g *GitOps, state *gitOpsState) (map[strin
 		"redis":          map[string]any{"resources": reserved(cpu10m, "32Mi")},
 	}
 	if ca := g.Repository.CABundle; ca != "" {
-		// The repository server is verified against argocd-tls-certs-cm, which the chart fills from
-		// here, by host.
 		configs["tls"] = map[string]any{"certificates": map[string]any{g.Repository.host(): ca}}
 	}
 	if g.Hostname != "" {
@@ -417,7 +341,6 @@ func argoCDValues(certs *Certificates, g *GitOps, state *gitOpsState) (map[strin
 	return values, nil
 }
 
-// clientSecretName is the Secret in the engine's namespace that holds the sign-in client's secret.
 func (g *GitOps) clientSecretName() string {
 	if g.clientSecret() == clientSecretExisting {
 		return g.SignIn.ExistingSecret
@@ -425,8 +348,6 @@ func (g *GitOps) clientSecretName() string {
 	return argoCDClientSecret
 }
 
-// scopesOf are the scopes a provider's sign-ins ask for besides openid, its schema's default unless
-// it sets its own.
 func scopesOf(p *OIDCProvider) []string {
 	if p.Scopes == nil {
 		return []string{"email", "profile"}
@@ -434,16 +355,10 @@ func scopesOf(p *OIDCProvider) []string {
 	return p.Scopes
 }
 
-// fluxOperatorValues run the Flux Operator, which installs Flux from the manifests inside its own
-// image, pinned by digest. Its web interface is off unless the cluster asks for it, as it signs in
-// with a client secret. Switched on, it is served at the host name with the configuration the
-// controller writes, which the operator reads from the API as it changes, and verifies the
-// provider's certificate with the provider's CA where one is set, beside the image's own.
 func fluxOperatorValues(certs *Certificates, g *GitOps, state *gitOpsState) map[string]any {
 	web := map[string]any{"enabled": false}
 	values := map[string]any{
 		installCRDsKey: true, "web": web,
-		// The chart's limits and memory request stay (fluxRequestsPatch).
 		"resources": map[string]any{requestsKey: map[string]any{cpuKey: cpu10m}},
 	}
 	if !g.fluxWebOn(state) {
@@ -461,15 +376,12 @@ func fluxOperatorValues(certs *Certificates, g *GitOps, state *gitOpsState) map[
 		ingress["annotations"] = annotations
 	}
 	web[ingressKey] = ingress
-	// The operator's sign-in call to an external issuer goes through the proxy like Flux's controllers.
 	var envs []any
 	if state.egress.on() {
 		envs = state.egress.vars()
 	}
 	if state.provider != nil && state.provider.CertificateAuthority != "" {
 		const dir = "/etc/kubehenge/oidc-ca"
-		// Optional, so that the operator, which installs Flux, never waits for the web interface's
-		// configuration to start.
 		values["extraVolumes"] = []any{map[string]any{
 			"name": "oidc-ca",
 			"secret": map[string]any{
@@ -486,9 +398,6 @@ func fluxOperatorValues(certs *Certificates, g *GitOps, state *gitOpsState) map[
 	return values
 }
 
-// fluxWebConfig is the configuration of Flux's web interface: signed in through the identity
-// provider, and acting in the cluster as the user the API server would take the provider's ID token
-// for, with the same claims and prefixes, so that the cluster's RBAC bindings apply to it alike.
 func fluxWebConfig(g *GitOps, p *OIDCProvider, secret string) ([]byte, error) {
 	user := fmt.Sprintf("has(claims[%[1]q]) ? %[2]q + claims[%[1]q] : ''", p.usernameClaim(), prefix(p.UsernamePrefix))
 	groups := fmt.Sprintf("has(claims[%[1]q]) ? claims[%[1]q].map(g, %[2]q + g) : []", p.groupsClaim(), prefix(p.GroupsPrefix))
@@ -516,9 +425,6 @@ func fluxWebConfig(g *GitOps, p *OIDCProvider, secret string) ([]byte, error) {
 	return config, nil
 }
 
-// bootstrapObject is what has the engine sync the repository: an Argo CD Application without the
-// resources finalizer, so that removing it leaves what it deployed running, or the FluxInstance,
-// from which the Flux Operator installs the pinned Flux and syncs the repository with it.
 func bootstrapObject(g *GitOps, fluxVersion string) *unstructured.Unstructured {
 	if g.engine() == flux {
 		sync := map[string]any{
@@ -535,8 +441,6 @@ func bootstrapObject(g *GitOps, fluxVersion string) *unstructured.Unstructured {
 			"kind":        fluxInstanceGVK.Kind,
 			"metadata":    map[string]any{"name": fluxInstanceName, "namespace": fluxNamespace},
 			"spec": map[string]any{
-				// No artefact: the operator installs the manifests inside its own image, whose digest
-				// pins them and every Flux image they name, rather than polling a moving tag.
 				"distribution": map[string]any{"version": fluxVersion, "registry": "ghcr.io/fluxcd"},
 				"components":   []any{"source-controller", "kustomize-controller", "helm-controller", "notification-controller"},
 				"cluster":      map[string]any{"type": kubernetesName, "size": "small", "networkPolicy": true, "multitenant": false, "domain": "cluster.local"},
@@ -565,10 +469,6 @@ func bootstrapObject(g *GitOps, fluxVersion string) *unstructured.Unstructured {
 	}}
 }
 
-// solverPolicy admits cert-manager's HTTP-01 solvers in Flux's namespace on their port from
-// anywhere. Flux's own network policies take connections there only from the namespace itself, so
-// that the solver answering for the web interface's certificate would never hear the ingress
-// controller, through which the ACME server and cert-manager's own check reach it.
 func solverPolicy() *unstructured.Unstructured {
 	const solverPort = 8089
 	return &unstructured.Unstructured{Object: map[string]any{
@@ -583,8 +483,6 @@ func solverPolicy() *unstructured.Unstructured {
 	}}
 }
 
-// pullSecret is the Secret Flux reads the repository with, or "" for a public one served with a
-// certificate the usual authorities sign. For a private authority the Secret holds it as ca.crt.
 func (g *GitOps) pullSecret() string {
 	switch g.auth() {
 	case gitAuthKey, gitAuthToken:
@@ -598,9 +496,6 @@ func (g *GitOps) pullSecret() string {
 	return ""
 }
 
-// repositorySecret is the repository's credentials as the engine reads them: Flux's pull Secret
-// with the deploy key and the host's keys, or a token's user name and password, and Argo CD's
-// repository Secret, which it matches to the Application by the URL.
 func repositorySecret(g *GitOps, creds map[string][]byte) *corev1.Secret {
 	if g.engine() == flux {
 		return opaqueSecret(fluxNamespace, fluxPullSecret, nil, maps.Clone(creds))
@@ -617,14 +512,12 @@ func repositorySecret(g *GitOps, creds map[string][]byte) *corev1.Secret {
 	return opaqueSecret(argoCDNamespace, argoCDRepositorySecret, map[string]string{"argocd.argoproj.io/secret-type": "repository"}, data)
 }
 
-// argoCDClientSecretObject holds the sign-in client's secret where Argo CD's configuration names it.
 // Argo CD reads only Secrets labelled as its own.
 func argoCDClientSecretObject(clientSecret []byte) *corev1.Secret {
 	return opaqueSecret(argoCDNamespace, argoCDClientSecret, map[string]string{"app.kubernetes.io/part-of": argoCD},
 		map[string][]byte{clientSecretKey: clientSecret})
 }
 
-// fluxWebSecretObject holds the configuration of Flux's web interface and the provider's CA.
 func fluxWebSecretObject(config []byte, ca string) *corev1.Secret {
 	data := map[string][]byte{"config.yaml": config}
 	if ca != "" {

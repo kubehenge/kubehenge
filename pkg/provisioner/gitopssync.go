@@ -16,14 +16,10 @@ import (
 )
 
 const (
-	// GitOpsNotSyncedCondition on a Cluster says that the engine has not synced the repository for
-	// gitOpsSyncGrace, with the engine's message.
 	GitOpsNotSyncedCondition = "GitOpsNotSynced"
-	// GitOpsSyncFailing is its reason.
-	GitOpsSyncFailing = "SyncFailing"
-	gitOpsSyncGrace   = 10 * time.Minute
+	GitOpsSyncFailing        = "SyncFailing"
+	gitOpsSyncGrace          = 10 * time.Minute
 
-	// fluxSyncName is what the Flux Operator names the GitRepository and Kustomization it makes.
 	fluxSyncName = "flux-system"
 )
 
@@ -32,9 +28,6 @@ var (
 	fluxKustomizationGVK = schema.GroupVersionKind{Group: "kustomize.toolkit.fluxcd.io", Version: "v1", Kind: "Kustomization"}
 )
 
-// keepGitOpsSync reads what the engine reports of the sync Kubehenge started and sets the Cluster's
-// GitOpsNotSyncedCondition, or takes it off. It reports whether the sync is failing but within the
-// grace, so that it is looked at again.
 func (r *Reconciler) keepGitOpsSync(ctx context.Context, cluster *clusterv1.Cluster, c client.Client, g *GitOps) (bool, error) {
 	gvks := []schema.GroupVersionKind{applicationGVK}
 	if g.engine() == flux {
@@ -60,10 +53,6 @@ func (r *Reconciler) keepGitOpsSync(ctx context.Context, cluster *clusterv1.Clus
 	return young, r.setGitOpsSync(ctx, cluster, cond)
 }
 
-// gitOpsNotSynced is the condition for the first object whose failure has lasted gitOpsSyncGrace by
-// the engine's own lastTransitionTime, nil otherwise. It reports whether some failure is within the
-// grace. An Argo CD condition whose type ends in Error is a failure, a Flux object is one while
-// Ready is False.
 func gitOpsNotSynced(objects []*unstructured.Unstructured, now time.Time) (*metav1.Condition, bool) {
 	young := false
 	for _, o := range objects {
@@ -91,7 +80,6 @@ func gitOpsNotSynced(objects []*unstructured.Unstructured, now time.Time) (*meta
 	return nil, young
 }
 
-// syncFailing reports whether a condition of the engine's object is a failure.
 func syncFailing(o *unstructured.Unstructured, entry map[string]any) bool {
 	if o.GroupVersionKind() == applicationGVK {
 		return strings.HasSuffix(fmt.Sprint(entry["type"]), "Error")
