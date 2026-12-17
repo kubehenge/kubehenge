@@ -48,6 +48,7 @@ type changeAction struct {
 	Before  *plannedVM `json:"before"`
 }
 
+// Storage that syncs for seconds makes etcd time out a request now and then. The next run carries on.
 const applyAttempts = 3
 
 const etcdStallPause = 30 * time.Second
@@ -63,10 +64,14 @@ func etcdStalled(err error) bool {
 	return slices.ContainsFunc(etcdStalls, func(s string) bool { return strings.Contains(err.Error(), s) })
 }
 
+// Proxmox VE's fork_worker reads the new worker's ID once and fails when another task's SIGCHLD cuts the
+// read off. A download has made nothing yet, so running it again is safe.
 func downloadRaced(d string) bool {
 	return strings.Contains(d, "got no worker upid") && strings.Contains(d, "Error downloading file from url")
 }
 
+// A webhook's pod restarting after its node restarted leaves Helm's wait passing on stale readiness.
+// Helm joins a release's errors with " && ", so each part has to match.
 func webhookStarting(d string) bool {
 	return !slices.ContainsFunc(strings.Split(d, " && "), func(part string) bool {
 		return !strings.Contains(part, "failed calling webhook") ||
@@ -250,6 +255,7 @@ func (a *Appliance) setProtection(ctx context.Context, t *pve.Ticket, vm managem
 
 const liftAttempts = 3
 
+// The digest makes Proxmox VE refuse the change when the plugin changed the configuration since it was read.
 func liftProtection(ctx context.Context, c *proxmox.Client, path string) error {
 	var err error
 	for range liftAttempts {

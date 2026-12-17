@@ -28,8 +28,11 @@ type storeAttachment struct {
 	Volume     string
 }
 
+// A disk on file storage holds a slash itself (9000/vm-9000-disk-0.raw), so a handle splits into at most four.
 const volumeHandleParts = 4
 
+// The destroy uninstalls the CSI plugin and deletes its token before the store's namespace, so a pod still
+// mounting the volume never terminates and the namespace outlives its timeout.
 func (a *Appliance) stopBackupStore(ctx context.Context, j *Job, env []string, t *pve.Ticket) error {
 	kube, err := a.clusterOf(ctx, env)
 	if err != nil || kube == nil {
@@ -155,6 +158,8 @@ func storeLeft(ctx context.Context, kube kubernetes.Interface, selector string) 
 	return "", nil, nil
 }
 
+// The CSI plugin knows the VM by its SMBIOS UUID alone, as the nodes carry no provider ID. Unlinking a disk
+// another VM owns only removes it from the configuration (qemu-server).
 func (a *Appliance) detachVolume(ctx context.Context, t *pve.Ticket, at storeAttachment) error {
 	parts := strings.SplitN(at.Volume, "/", volumeHandleParts)
 	if len(parts) != volumeHandleParts || parts[2] == "" || parts[3] == "" {
@@ -232,6 +237,7 @@ func protectUnlessMarked(ctx context.Context, c *proxmox.Client, vm backupstore.
 	return nil
 }
 
+// The CSI plugin attaches volumes on SCSI only.
 func driveKey(key string) bool {
 	n, ok := strings.CutPrefix(key, "scsi")
 	return ok && n != "" && strings.Trim(n, "0123456789") == ""

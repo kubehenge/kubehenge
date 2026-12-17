@@ -19,7 +19,8 @@ import (
 
 const (
 	defaultDNSTimeout = 3 * time.Second
-	maxUDPReply       = 4096
+	// A larger reply comes truncated and is asked again over TCP.
+	maxUDPReply = 4096
 )
 
 type dnsAnswer struct {
@@ -139,6 +140,7 @@ type outcome int
 const (
 	found outcome = iota
 	absent
+	// SERVFAIL and REFUSED say nothing of the name.
 	failed
 )
 
@@ -257,6 +259,7 @@ func exchange(ctx context.Context, network, address string, packet []byte, query
 	return m, true
 }
 
+// The question's name is compared without regard to case, as a server may change it.
 func repliesTo(reply, query *dnsmessage.Message) bool {
 	if !reply.Response || reply.ID != query.ID || len(reply.Questions) != 1 {
 		return false
@@ -265,6 +268,7 @@ func repliesTo(reply, query *dnsmessage.Message) bool {
 	return got.Type == want.Type && got.Class == want.Class && strings.EqualFold(got.Name.String(), want.Name.String())
 }
 
+// A stray datagram on the socket is not the server's answer, so the read goes on.
 func exchangeDatagram(conn net.Conn, packet []byte, query *dnsmessage.Message) (dnsmessage.Message, bool) {
 	if _, err := conn.Write(packet); err != nil {
 		return dnsmessage.Message{}, false

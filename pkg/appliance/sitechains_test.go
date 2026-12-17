@@ -1202,6 +1202,7 @@ func TestTheNodesPublicRootsAreMozillasAndNotTheContainers(t *testing.T) {
 	}
 }
 
+// The system store is set through SSL_CERT_FILE, which only Linux reads, so the check runs in a child process there.
 func TestAChainSignedByARootOnlyTheContainerTrustsIsAFault(t *testing.T) {
 	t.Parallel()
 	if dir := os.Getenv("KUBEHENGE_TEST_CHAIN_DIR"); dir != "" {

@@ -36,6 +36,7 @@ const siteDialTimeout = 6 * time.Second
 
 var siteRegistries = []string{"ghcr.io", "registry.k8s.io", "quay.io", "docker.io"}
 
+// Docker Hub answers pulls at registry-1.docker.io.
 var pullHosts = map[string]string{"docker.io": "registry-1.docker.io"}
 
 const siteCheckTimeout = 2 * siteDialTimeout
@@ -399,6 +400,7 @@ func (a *Appliance) DialChain(ctx context.Context, s *Settings, host string) ([]
 	if err != nil {
 		return nil, fmt.Errorf("%s: the proxy: %w", host, err)
 	}
+	// Go's transport gives the proxy's handshake and the host's the same TLS configuration, the proxy's first.
 	verifyProxy := proxy != nil && proxy.Scheme == "https"
 	proxyName := ""
 	if verifyProxy {
@@ -792,6 +794,7 @@ func subjectOf(c *x509.Certificate) string { return nameText(c.Subject.String(),
 
 func issuerOf(c *x509.Certificate) string { return nameText(c.Issuer.String(), c.RawIssuer) }
 
+// Go's text of a name leaves out UniversalString values and prints VisibleString as raw bytes.
 func nameText(goText string, raw []byte) string {
 	rdns, ok := nameAttributes(raw)
 	if !ok {
@@ -820,6 +823,7 @@ type nameAttribute struct {
 	Value asn1.RawValue
 }
 
+// Go's asn1 package reads a slice type whose name ends in SET as a SET OF.
 type nameAttributesSET []nameAttribute
 
 func nameAttributes(raw []byte) ([]nameAttributesSET, bool) {
@@ -828,6 +832,7 @@ func nameAttributes(raw []byte) ([]nameAttributesSET, bool) {
 	return rdns, err == nil && len(rest) == 0
 }
 
+// OpenSSL compares names after x509_name_canon and asn1_string_canon (crypto/x509/x_name.c), Go the encoded bytes.
 func canonicalName(raw []byte) string {
 	unloadable := "!" + hex.EncodeToString(raw)
 	rdns, ok := nameAttributes(raw)
@@ -855,6 +860,7 @@ func canonicalName(raw []byte) string {
 	return sb.String()
 }
 
+// The ASN.1 string types Go's asn1 package has no constant for.
 const (
 	tagVisibleString   = 26
 	tagUniversalString = 28
@@ -865,6 +871,8 @@ const (
 	universalWidth = 4
 )
 
+// As ASN1_STRING_to_UTF8: one-byte types as Latin-1, BMPString as UCS-2, UniversalString as UCS-4, big-endian.
+// OpenSSL's name entries cannot hold VisibleString.
 func nameString(v asn1.RawValue) (string, bool, bool) {
 	if v.Class != asn1.ClassUniversal || v.IsCompound {
 		return "", false, true
@@ -890,6 +898,7 @@ func nameString(v asn1.RawValue) (string, bool, bool) {
 	return "", false, true
 }
 
+// Refuses surrogates and values past Unicode as OpenSSL's UTF8_putc does.
 func ucs(b []byte, width int) (string, bool) {
 	if len(b)%width != 0 {
 		return "", false
@@ -910,6 +919,8 @@ func ucs(b []byte, width int) (string, bool) {
 	return out.String(), true
 }
 
+// As OpenSSL's asn1_string_canon: ASCII letters fold to lower case and white space runs to one space.
+// Other characters stay.
 func canonicalValue(s string) string {
 	var out strings.Builder
 	space := false
@@ -931,6 +942,7 @@ func canonicalValue(s string) string {
 	return out.String()
 }
 
+// The signature no longer covers the certificate, which Go never checks for a root it is given.
 func withSubject(c *x509.Certificate, name []byte) (*x509.Certificate, error) {
 	return reissued(c, func(fields []asn1.RawValue, subject int) error {
 		fields[subject] = asn1.RawValue{FullBytes: name}
@@ -959,6 +971,7 @@ func anchoredIntermediate(chain, anchors []*x509.Certificate, now time.Time) *x5
 	}
 }
 
+// The copy names itself as its issuer and has no authority key ID, so OpenSSL takes it as a root as Go does.
 func anchorCopy(p *x509.Certificate, name []byte, chain, anchors []*x509.Certificate, below int, now time.Time) *x509.Certificate {
 	chains, err := p.Verify(x509.VerifyOptions{Roots: poolOf(anchors), Intermediates: poolOf(chain[1:]), CurrentTime: now, KeyUsages: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}})
 	if err != nil {
@@ -1066,6 +1079,7 @@ func reissued(c *x509.Certificate, change func(fields []asn1.RawValue, subject i
 		}
 		fields = append(fields, f)
 	}
+	// A version 3 certificate leads with its version, serial number, signature algorithm, issuer and validity.
 	subject := 4
 	if len(fields) > 0 && fields[0].Class == asn1.ClassContextSpecific && fields[0].Tag == 0 {
 		subject = 5

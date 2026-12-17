@@ -17,6 +17,7 @@ const nodeLogTimeout = 10 * time.Second
 
 var rejectedHost = regexp.MustCompile(`https?://([A-Za-z0-9.-]+(?::\d+)?)`)
 
+// Go names the candidate authority it tried, also in a line that quotes the error as a JSON string.
 var rejectedAuthority = regexp.MustCompile(`candidate authority certificate \\?"([^"\\]+)\\?"`)
 
 var rejectedReason = regexp.MustCompile(`x509: ([^(\\":]+)`)
