@@ -10,7 +10,8 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// envtest stops the API server and etcd with SIGTERM, which Windows cannot send, so a job object ends them.
+// EndsChildrenItself is true since envtest stops the API server and etcd with SIGTERM, which Windows
+// cannot send, so a job object ends them.
 const EndsChildrenItself = true
 
 const endMillis = 30_000
