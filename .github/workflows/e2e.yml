@@ -59,9 +59,6 @@ jobs:
                   test/e2e/ci/scope.sh --base HEAD^1)
               fi
               ;;
-            # run.sh refuses a name it cannot read before anything is built.
-            # "none" reports the check on a commit whose changes need no test, as a pull request's
-            # empty scope does (renovate.yml).
             workflow_dispatch)
               if [ "$ASKED" = none ]; then
                 tests='[]'
@@ -153,6 +150,8 @@ jobs:
       test: ${{ matrix.test }}
       fresh: ${{ github.event_name == 'schedule' || inputs.fresh == true }}
 
+  # A skipped job counts as a success to the ruleset, and a check that never reports blocks the merge,
+  # so a draft reports this job under another name.
   result:
     name: ${{ github.event.pull_request.draft && 'e2e (draft, not run)' || 'e2e' }}
     needs: [scope, build, test]
@@ -171,9 +170,6 @@ jobs:
           echo "scope: $SCOPE, build: $BUILD, tests: $TESTS"
           [ "$SCOPE" = success ] && { [ "$BUILD" = success ] || [ "$BUILD" = skipped ]; } || exit 1
           case "$TESTS" in success | skipped) exit 0 ;; failure) ;; *) exit 1 ;; esac
-          # A try that lost its runner fails the lane's call even when a later try passed, so each
-          # lane is judged here, from its tries' jobs in the latest attempt (e2e-lane.yml): the last
-          # try that ran must have passed with its test step run, which a try handed back skips.
           # The API answers a page of 100 jobs with their steps with a 502 now and then.
           jobs="repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?filter=latest&per_page=50"
           tries='.jobs[] | select(.name | startswith("e2e (") and contains(") / try "))

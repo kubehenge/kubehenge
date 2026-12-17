@@ -1,6 +1,14 @@
 ---
 name: release build
 
+# SLSA Build Level 3 needs the build in a reusable workflow: the certificate Sigstore issues names
+# this file as the builder.
+
+# A job granted `id-token: write` exposes the token to every step it runs, so only the attest job,
+# which runs cosign over bytes it has checked, can mint one.
+
+# No build caches: a cache written by another workflow's run could reach what is released.
+
 on:
   workflow_call:
     outputs:
@@ -71,13 +79,9 @@ jobs:
             identical | behind) ;;
             *) fail "${GITHUB_SHA} is not on main (compared with main: ${status})" ;;
           esac
-          # Main's ruleset requires signed commits, so this fails only when that rule was bypassed
-          # or removed, which is exactly when to hear about it.
           read -r verified reason <<< "$(api "commits/${GITHUB_SHA}" \
             '.commit.verification | "\(.verified) \(.reason)"')"
           [ "$verified" = true ] || fail "${GITHUB_SHA} carries no valid signature: $reason"
-          # A lightweight tag names a commit and nobody; an annotated one carries the signature of
-          # whoever tagged it.
           tag=$(api "git/ref/tags/${GITHUB_REF_NAME}" '"\(.object.type) \(.object.sha)"')
           [ "${tag%% *}" = tag ] || fail "${GITHUB_REF_NAME} is not an annotated, signed tag"
           read -r verified commit reason <<< "$(api "git/tags/${tag#* }" \
@@ -104,12 +108,10 @@ jobs:
           tree() { gh api "repos/${GITHUB_REPOSITORY}/commits/$1" --jq .commit.tree.sha; }
           [ "$(tree "${GITHUB_SHA}")" = "$(tree "${head}")" ] ||
             fail "${GITHUB_SHA} differs from the head ${head} of pull request ${pull}"
-          # The latest run of each check decides, as it does for a pull request.
           latest() {
             awk -F '\t' -v n="$1" '$2 == n && $1 + 0 > id + 0 { id = $1; c = $3 } END { print c }' \
               "${RUNNER_TEMP}/runs"
           }
-          # A run still going on the head, such as a rerun, is awaited.
           for attempt in $(seq 1 40); do
             gh api --paginate "repos/${GITHUB_REPOSITORY}/commits/${head}/check-runs" \
               -f per_page=100 -X GET --jq '.check_runs[] | select(.app.slug == "github-actions")
@@ -190,12 +192,9 @@ jobs:
           [ -s pkg/release/release.pub ] ||
             fail "pkg/release/release.pub is missing: a build without it upgrades nothing"
           mkdir -p "$RUNNER_TEMP/notes"
-          # Unfolded fragments would be left out of the section the notes are cut from.
           if [ -n "$(find docs/changes -name '*.md' 2> /dev/null)" ]; then
             fail "docs/changes/ has fragments: fold them with make changelog VERSION=$version first"
           fi
-          # The version's section, after README's alpha warning before 1.0.0, with its links to docs
-          # pages sent to the website. It fails when the section or the warning is missing.
           sh scripts/changelog.sh notes "$version" > "$RUNNER_TEMP/notes/notes.md" ||
             fail "no release notes for $version: see the line above"
           echo "version=$version" >> "$GITHUB_OUTPUT"
@@ -541,6 +540,8 @@ jobs:
           sbom-path: sbom/proxmox-csi-controller.spdx.json
           push-to-registry: true
 
+      # A copy of the attestations beside the archive verifies from the file alone, and is the form
+      # OpenSSF Scorecard counts as a signed release.
       - name: Gather the files' attestations
         env:
           PROVENANCE: ${{ steps.provenance.outputs.bundle-path }}

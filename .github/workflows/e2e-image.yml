@@ -48,7 +48,6 @@ jobs:
         env:
           PVE_VERSION: ${{ steps.pve.outputs.version }}
         run: |
-          # The last try pulls the same base image from Google's mirror of Docker Hub.
           base=$(sed -n 's/^ARG BASE_IMAGE=//p' test/e2e/pve/Dockerfile)
           for try in 1 2 3; do
             [ "$try" -lt 3 ] || base=mirror.gcr.io/library/debian@${base#*@}

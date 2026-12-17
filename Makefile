@@ -151,6 +151,7 @@ dist: web gateway-api capi-operator-chart
 	cp $(addprefix appliance/pve-entry/,install.sh kubehenge-entry.js README.md) dist/stage/share/kubehenge/pve-entry/
 	cp LICENSE dist/stage/share/kubehenge/
 	printf '%s\n' '$(VERSION)' > dist/stage/share/kubehenge/VERSION
+	# Modes are set here, not taken from the build machine's file system, which may keep none.
 	tar -cf dist/stage.tar --owner=0 --group=0 --sort=name --mode=u=rwX,go=rX \
 		--exclude=./bin/kubehenge --exclude=./share/kubehenge/headlamp/headlamp-server -C dist/stage .
 	tar -rf dist/stage.tar --owner=0 --group=0 --mode=0755 -C dist/stage ./bin/kubehenge ./share/kubehenge/headlamp/headlamp-server
@@ -226,6 +227,8 @@ fmt: web/node_modules/.package-lock.json
 	cd web && npm run fmt
 	npm --prefix web exec --no -- oxfmt -c web/.oxfmtrc.json appliance/pve-entry $(WEBSITE_CODE)
 
+# govulncheck fails on a known vulnerability only where the code calls into it, for the system it runs on:
+# GOOS would also build govulncheck itself for another one.
 # golangci-lint gives up on its per-user lock at the first error from the lock file, even with
 # --allow-serial-runners, and gates in several worktrees at once meet that error. Its cache is safe
 # to share, so they lint side by side instead.
@@ -244,6 +247,7 @@ lint-go: web gateway-api
 		mkdir -p dist/lint-go && touch "dist/lint-go/$$key"; fi
 	$(GOVULNCHECK) ./...
 
+# gopls check exits 0 with findings, so any output fails the step.
 GOPLS_MOD := scripts/gopls/go.mod
 LINT_GOPLS_INPUTS := '*.go' go.mod go.sum $(GOPLS_MOD) scripts/gopls/go.sum
 .PHONY: lint-gopls

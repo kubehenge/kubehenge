@@ -160,6 +160,8 @@ jobs:
           zstd -dc "$RUNNER_TEMP/e2e-build/e2e-build.tar.zst" | tar -C "$build" -xf -
           rm -rf "$RUNNER_TEMP/e2e-build"
           echo "controller image $(cat "$build/controller-digest")"
+      # Every template is kept under the one path vz/template-1: an entry's version covers its path, and
+      # one saved under another path is never found.
       - name: Template keys
         id: templates
         if: env.E2E_RUN == 'true'
@@ -221,19 +223,9 @@ jobs:
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
           test -c /dev/kvm
           # A cushion only: guests swapped out run slowly, but a run short of memory loses a VM to
-          # the OOM killer.
           sudo fallocate -l 8G /mnt/e2e.swap && sudo chmod 600 /mnt/e2e.swap
           sudo mkswap /mnt/e2e.swap >/dev/null && sudo swapon /mnt/e2e.swap
-          # The guests' memory fits beside the runner's own, but not beside its page cache as well,
-          # which cloning a VM's disk fills: by default the kernel then swaps out the guests rather
-          # than drop the cache, and a stalled guest stalls its etcd. Reclaim starts earlier too, in
-          # the background, so that a guest faulting in memory waits less on it.
           sudo sysctl -q vm.swappiness=10 vm.watermark_scale_factor=200
-          # What the guests still outgrow goes to compressed memory before the disk (zswap), so a
-          # busy guest whose pages come back waits microseconds for them, not long enough for its
-          # probes to fail. Merging the guests' identical pages (KSM) would save more, but on a
-          # runner that is itself a VM it stalls every guest until the management cluster's leases
-          # lapse.
           echo 1 | sudo tee /sys/module/zswap/parameters/enabled >/dev/null
           grep -H . /sys/module/zswap/parameters/*
           nproc && grep -m1 'model name' /proc/cpuinfo && free -m && df -h / /mnt
@@ -282,6 +274,8 @@ jobs:
         with:
           path: ${{ runner.temp }}/pve-image.tar.zst
           key: ${{ steps.pve.outputs.prefix }}${{ github.run_id }}
+      # Under the job's limit, so that a test past it fails and Collect still runs: a job stopped at its
+      # own limit keeps neither its log nor its artifacts.
       - name: ${{ inputs.test }}
         id: test
         if: env.E2E_RUN == 'true'
@@ -313,7 +307,6 @@ jobs:
         run: |
           pid=$(cat "$RUNNER_TEMP/beacon.pid" 2>/dev/null) || exit 0
           kill -TERM "$pid" 2>/dev/null || exit 0
-          # Its last report and the check run's end take a few seconds.
           timeout 60 tail --pid="$pid" -f /dev/null || true
           cat "$RUNNER_TEMP/beacon.log"
       - name: An outside outage
@@ -354,7 +347,6 @@ jobs:
                 if (n > 1 && last[k] > first[k])
                   printf "%-28s %12.0f\n", k, (last[k] - first[k]) / ((n - 1) * 15)
             }' "$kvm" | sort -k2 -nr > "$RUNNER_TEMP/exits.txt"
-          # No counter that moved means the samples themselves are what to read.
           if [ -s "$RUNNER_TEMP/exits.txt" ]; then
             cat "$RUNNER_TEMP/exits.txt"
           else
@@ -405,6 +397,8 @@ jobs:
         with:
           path: ${{ runner.temp }}/e2e/vz/template-1
           key: ${{ steps.templates.outputs.key1 }}
+      # Proxmox VE wrote both as root. A test that failed before backing the second up leaves the path
+      # empty, and the save below then keeps nothing.
       - name: The second template for the cache
         if: >-
           !cancelled() && contains(format(' {0} ', env.KUBEHENGE_E2E_KEEP_TEMPLATES), ' 2 ')
@@ -423,36 +417,26 @@ jobs:
         run: |
           out="$RUNNER_TEMP/artifacts" && mkdir -p "$out"
           cp "$RUNNER_TEMP/test.log" "$out/test.log" || true
-          # The release mirror's server, which the guests install their distribution from (run.sh).
           cp "$RUNNER_TEMP/e2e/mirror.log" "$out/mirror.log" 2>/dev/null || true
           free -m > "$out/memory.txt"; sudo dmesg | tee "$out/dmesg.txt" >/dev/null || true
           pve() { docker exec kubehenge-e2e-pve "$@"; }
           pve journalctl -b --no-pager > "$out/proxmox-journal.txt" || true
-          # proxmox-firewall logs nothing when it applies its rules, so the rules themselves.
           pve nft list ruleset > "$out/proxmox-nftables.txt" 2>&1 || true
-          # The second node, in the lane that joins one (test/e2e/ci/second-node.sh).
           pve2_journal="$out/proxmox-journal-pve2.txt"
           docker exec kubehenge-e2e-pve2 journalctl -b --no-pager > "$pve2_journal" 2>/dev/null ||
             rm -f "$pve2_journal"
-          # Proxmox VE logs its API's requests here, not to the journal.
           pve cat /var/log/pveproxy/access.log > "$out/pveproxy-access.log" || true
-          # The VMs' name lookups (test/e2e/pve/dnsmasq.conf).
           pve cat /var/log/dnsmasq.log > "$out/dnsmasq.log" || true
           pve qm list > "$out/vms.txt" || true
-          # What the appliance's Activity pages read, in the lane that installs the appliance as
-          # container 900 (test/e2e/ci/run.sh).
           activity=/var/lib/kubehenge/activity.jsonl
           pve pct exec 900 -- cat "$activity" > "$out/activity.jsonl" 2>/dev/null ||
             rm -f "$out/activity.jsonl"
-          # The journal has only a failed task's command and exit status; what the command wrote,
-          # such as why an SSH connection or a volume copy failed, is in the task's own log.
           pve pvesh get /nodes/pve/tasks --errors 1 --limit 100 --output-format json |
             jq -r '.[].upid' | while read -r upid; do
               printf '== %s\n' "$upid"
               pve pvesh get "/nodes/pve/tasks/$upid/log" --limit 500 --output-format json |
                 jq -r '.[].t'
             done > "$out/proxmox-failed-tasks.txt" 2>&1 || true
-          # What the proxy of a lane behind TLS inspection or a proxy saw (test/e2e/ci/egress.sh).
           for flows in "$RUNNER_TEMP"/e2e/egress*/flows.log; do
             [ ! -f "$flows" ] ||
               cp "$flows" "$out/$(basename "$(dirname "$flows")")-flows.log"
@@ -462,21 +446,15 @@ jobs:
             "$RUNNER_TEMP/guests-record.log" "$RUNNER_TEMP/guard.txt" \
             "$RUNNER_TEMP/guard.txt.fail" "$RUNNER_TEMP/guard.log" "$RUNNER_TEMP/etcd.txt" \
             "$out/" 2>/dev/null || true
-          # What each VM's boot loader and kernel printed, which a VM that stops early leaves alone.
           mkdir -p "$out/consoles"
           cp "$RUNNER_TEMP"/consoles/*.log "$RUNNER_TEMP/consoles.log" "$out/consoles/" \
             2>/dev/null || true
-          # From inside the VMs, which answers even when a cluster's API does not.
           test/e2e/ci/guests.sh collect "$out/guests" || true
-          # The management-cluster tests keep their kubeconfig only while they run, and leave the
-          # cluster up when they fail.
           e2e="$RUNNER_TEMP/e2e"
           if [ ! -s "$e2e/kubeconfig.yaml" ] && [ -f "$e2e/mgmt/terraform.tfstate" ]; then
             (umask 077 && tofu -chdir="$e2e/mgmt" output -raw kubeconfig \
               > "$e2e/kubeconfig.yaml") || rm -f "$e2e/kubeconfig.yaml"
           fi
-          # Where the appliance made the cluster, its test kept the kubeconfig in the Proxmox VE
-          # container once the setup ended, failed or not (test/e2e/ci/guests.sh).
           if [ ! -s "$e2e/kubeconfig.yaml" ] && [ ! -f "$e2e/mgmt/terraform.tfstate" ]; then
             (umask 077 && timeout -k 10 60 docker exec kubehenge-e2e-pve \
               cat /root/kubehenge/management/kubeconfig < /dev/null > "$e2e/kubeconfig.yaml") ||
@@ -486,7 +464,6 @@ jobs:
             export KUBECONFIG="$RUNNER_TEMP/e2e/kubeconfig.yaml"
             kubectl get clusters,machines,pods -A -o wide \
               > "$out/management-cluster.txt" 2>&1 || true
-            # The operator's conditions say why a provider is not ready, for every kind it serves.
             kinds=$(timeout 60 kubectl api-resources --api-group=operator.cluster.x-k8s.io \
               -o name 2>/dev/null | paste -sd, -) || true
             if [ -z "$kinds" ]; then
@@ -495,16 +472,11 @@ jobs:
             fi
             timeout 120 kubectl get "$kinds" -A -o yaml 2>&1 | head -c 20000000 \
               > "$out/providers.yaml" || true
-            # The Job that waits for the providers says which one it gave up on.
             timeout 60 kubectl logs -n capi-operator-system -l job-name=wait-for-providers \
               --all-containers --prefix --tail=-1 2>&1 | head -c 20000000 \
               > "$out/wait-for-providers.log" || true
-            # A HelmReleaseProxy's conditions say why Helm did not install or upgrade an add-on,
-            # also when it never touched the release in the cluster.
             kubectl get helmchartproxies,helmreleaseproxies -A -o yaml \
               > "$out/helm-proxies.yaml" 2>&1 || true
-            # Helm writes why a release failed only into its record, a Secret holding the release
-            # as gzipped JSON in base64.
             kubectl get secrets -A -l owner=helm,status=failed -o json |
               jq -r '.items[] | "\(.metadata.namespace)/\(.metadata.name) \(.data.release)"' |
               while read -r name release; do
@@ -513,20 +485,13 @@ jobs:
                 printf '%s: %s\n' "$name" "$why"
               done > "$out/helm-failures.txt" 2>&1 || true
             kubectl get events -A --sort-by=.lastTimestamp > "$out/events.txt" 2>&1 || true
-            # A namespace's conditions say what is left in it and whose finalizers hold that.
             kubectl get namespaces -o yaml > "$out/namespaces.yaml" 2>&1 || true
-            # A Helm hook's Job fails on its first failed pod, and the pod's status says whether the
-            # command failed or the pod was evicted or never admitted.
             kubectl get jobs -A -o yaml > "$out/jobs.yaml" 2>&1 || true
             kubectl get pods -A --field-selector=status.phase=Failed -o yaml \
               > "$out/failed-pods.yaml" 2>&1 || true
-            # The conditions and failure reasons that say why a machine never came up.
             kubectl get machines,proxmoxmachines,proxmoxclusters -A -o yaml \
               > "$out/machines.yaml" 2>&1 || true
-            # The clusters' conditions, and the annotations a Talos upgrade keeps its progress in.
             kubectl get clusters.cluster.x-k8s.io -A -o yaml > "$out/clusters.yaml" 2>&1 || true
-            # What a deleted cluster left behind and who holds it: the Secrets' and ConfigMaps'
-            # metadata, never their data.
             kubectl get secrets,configmaps -A -l cluster.x-k8s.io/cluster-name -o json |
               jq '[.items[] | {kind} + (.metadata | {namespace, name, labels, ownerReferences,
                 finalizers, creationTimestamp, deletionTimestamp})]' \
@@ -536,16 +501,12 @@ jobs:
               grep -E -- '-system |^cert-manager ' | while read -r ns pod; do
                 kubectl logs -n "$ns" "$pod" --all-containers --prefix --tail=-1 || true
               done > "$out/controllers.log" 2>&1
-            # Which webhooks cert-manager's cainjector has given a CA, since one without it fails
-            # every call with "certificate signed by unknown authority".
             kubectl get validatingwebhookconfigurations,mutatingwebhookconfigurations -o json |
               jq -r '.items[] | .kind + " " + .metadata.name + " " +
                 (.metadata.annotations["cert-manager.io/inject-ca-from"] // "-") + " " +
                 ([.webhooks[]? | if (.clientConfig.caBundle // "") == "" then "none" else "set" end]
                   | join(","))' \
               > "$out/webhook-cas.txt" 2>&1 || true
-            # Each Kubehenge webhook's CA beside the Secret that serves it, to tell a CA that is
-            # missing from one that differs.
             {
               for wh in validatingwebhookconfiguration/kubehenge \
                 mutatingwebhookconfiguration/00-kubehenge; do
@@ -561,10 +522,6 @@ jobs:
                   sha256sum | cut -c1-12)"
               done
             } > "$out/webhook-ca-hashes.txt" 2>&1 || true
-            # A test can fail inside a workload cluster, such as one that never connects to Rancher:
-            # each cluster still standing, with the logs of Rancher's pods and of every pod that is
-            # not running or has restarted. RKE2's provider leaves its kubeconfig Secrets untyped,
-            # so they are found by the clusters' names.
             kubectl get clusters -A --no-headers \
               -o custom-columns=NS:.metadata.namespace,NAME:.metadata.name 2>/dev/null |
               while read -r ns cluster; do
@@ -575,15 +532,9 @@ jobs:
                   kubectl --kubeconfig "$RUNNER_TEMP/workload.kubeconfig" --request-timeout=20s "$@"
                 }
                 k get nodes,pods -A -o wide > "$dir/resources.txt" 2>&1 || continue
-                # The scheduler names no taint when it turns a pod away.
                 k get nodes -o yaml > "$dir/nodes.yaml" 2>&1 || true
                 k get deploy,sts,ds -A -o wide >> "$dir/resources.txt" 2>&1 || true
                 k get events -A --sort-by=.lastTimestamp > "$dir/events.txt" 2>&1 || true
-                # Why a volume or a snapshot is not ready: the objects' status, which keeps the last
-                # error after its event has gone, and the logs of the CSI plugin and the snapshot
-                # controller, which say what they asked Proxmox VE and what it answered. The
-                # snapshot kinds are asked for apart, as kubectl lists nothing in a cluster that
-                # lacks one.
                 {
                   k get storageclasses,persistentvolumes,persistentvolumeclaims -A -o yaml
                   k get volumesnapshotclasses,volumesnapshots,volumesnapshotcontents -A -o yaml
@@ -593,15 +544,10 @@ jobs:
                   grep -E -- 'csi|snapshot' | while read -r pns pod; do
                     k logs -n "$pns" "$pod" --all-containers --prefix --tail=2000 || true
                   done > "$dir/volumes.log" 2>&1 || true
-                # Why logs do not reach Loki: what the collectors and Loki say of what they took in
-                # and passed on.
                 for pns in logging logging-node; do
                   k logs -n "$pns" -l app.kubernetes.io/instance --all-containers --prefix \
                     --tail=2000 --max-log-requests=20 || true
                 done > "$dir/logging.log" 2>&1 || true
-                # What each node collector counted in and out, which its pod serves on its own
-                # loopback alone, and its pod's sockets with what each holds unread; with the
-                # network policy logs of every node, which judge what reaches a pod from its node.
                 counters='^(otelcol_receiver_(accepted|refused)_log_records|otelcol_exporter_loki'
                 counters="$counters|loki_process_dropped|loki_write_(sent|dropped)_entries"
                 counters="$counters|loki_write_request_duration_seconds_count)"
@@ -617,9 +563,6 @@ jobs:
                     grep -E "$counters" || true
                   kill "$forward" 2>/dev/null || true
                 done > "$dir/collectors.txt" 2>&1 || true
-                # Which streams Loki holds over the last day, and the first and last lines of the
-                # nodes' own, with the times they were stored at: Loki itself serves only its pod's
-                # loopback, behind its proxy.
                 if k get pod -n logging loki-0 > /dev/null 2>&1; then
                   port=$((20000 + $(od -An -N2 -tu2 /dev/urandom | tr -d ' ') % 10000))
                   k port-forward -n logging pod/loki-0 "$port:3100" > /dev/null 2>&1 &
@@ -648,9 +591,6 @@ jobs:
                     k logs -n kube-system "$pod" -c kube-network-policies --prefix --tail=5000 ||
                       true
                   done > "$dir/network-policies.log" 2>&1 || true
-                # Why a pod cannot reach the API server's Service address, as after an etcd restore:
-                # the API servers the Service leads to, and what kube-proxy did with them, before a
-                # restart too. k3s runs kube-proxy inside its own process, which logs to the node.
                 {
                   k get endpointslices -n default -l kubernetes.io/service-name=kubernetes -o yaml
                   k get pods -n kube-system "${names[@]}" 2>/dev/null | grep -E '^kube-proxy-' |
@@ -660,11 +600,6 @@ jobs:
                         true
                     done
                 } > "$dir/kube-proxy.log" 2>&1 || true
-                # The run before a restart says why the container ended; when it cannot be had, the
-                # error says why. It is asked for container by container, since with all of them
-                # kubectl stops at the first one that never restarted. The cloud controller manager
-                # and the CSI plugin are read running too: a node they never initialise keeps the
-                # uninitialized taint, and only their logs say what Proxmox VE answered.
                 k get pods -A -o json 2>/dev/null | jq -r '.items[] |
                   select((.metadata.namespace | startswith("cattle-"))
                     or (.metadata.name | startswith("proxmox-"))

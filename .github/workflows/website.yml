@@ -40,6 +40,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Sigstore's trusted root is fetched with retries in a job of its own, so no other job dials its TUF server.
   trusted-root:
     name: Sigstore's trusted root
     if: >-
@@ -120,8 +121,6 @@ jobs:
             --custom-trusted-root "$RUNNER_TEMP/sigstore/trusted_root.json"
           tar -xzf "$archive" -C "$RUNNER_TEMP" ./bin/kubehenge
           kubehenge=$RUNNER_TEMP/bin/kubehenge
-          # Every release since renew came in has it. A failure here must stop the deploy, as a
-          # site published without its index leaves every appliance unable to find a release.
           mkdir -p index/releases
           "$kubehenge" release renew "$latest/index.json" > index/releases/index.json
           trap 'rm -f "$RUNNER_TEMP"/release*.key' EXIT
@@ -132,8 +131,6 @@ jobs:
             set -- "$@" "$RUNNER_TEMP/release-next.key"
           fi
           "$kubehenge" release sign "$@" index/releases/index.json
-          # What goes out verifies with the release keys this binary carries, which an appliance's
-          # update check verifies with, and its newest release is the one just published.
           "$kubehenge" release renew index/releases/index.json > /dev/null ||
             fail "the index just signed does not verify with the release keys"
           saw=$(jq -r '[.releases[].version] | sort_by(split(".") | map(tonumber)) | last' \
@@ -162,6 +159,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # The pages' last-updated dates come from their history.
           fetch-depth: 0
       - id: cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -295,6 +293,7 @@ jobs:
       - id: deploy
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
 
+  # IndexNow's key is public by design: the engines check that the site serves it.
   indexnow:
     name: IndexNow
     needs: [build, deploy]

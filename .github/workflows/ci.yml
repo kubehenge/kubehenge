@@ -47,6 +47,7 @@ jobs:
       # zizmor's online audits: impostor commits and actions with known vulnerabilities.
       GH_TOKEN: ${{ github.token }}
       ZIZMOR_FLAGS: --format=github
+      # scripts/fetch.sh reads release files through the API when the download address fails.
       GITHUB_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

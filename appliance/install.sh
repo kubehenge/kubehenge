@@ -28,6 +28,8 @@ proxy_label() {
     printf '%s://%s' "${label_scheme}" "${label_rest%%/*}"
 }
 
+# The proxy goes to curl alone: exported, it would send the requests to the container and to the
+# Proxmox VE API through the proxy too.
 read_download_proxy() {
     download_proxy=''
     [ -z "${https_proxy:-}${HTTPS_PROXY:-}${http_proxy:-}" ] || return 0
@@ -37,6 +39,7 @@ read_download_proxy() {
     echo "kubehenge: downloading through ${shown}, the HTTP proxy of the datacenter options"
 }
 
+# Any failed transfer is tried again, a connection reset mid-way included, which --retry alone leaves out.
 # GitHub's release download address can answer 504 for hours while its API serves the file, so the file then
 # comes through the API.
 fetch() {
