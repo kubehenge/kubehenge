@@ -8,7 +8,6 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/appliance"
 )
 
-// The warning's button adds the job with the user's rights, and the warning goes.
 func TestAddingTheAppliancesBackupJobEndsTheWarning(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)

@@ -52,7 +52,6 @@ func TestBakeWithProxy(t *testing.T) {
 	for _, f := range Families {
 		for _, r := range f.Releases() {
 			if r.Mode == ImageMode {
-				// Its runner downloads, through the site proxy (medium.go).
 				continue
 			}
 			for _, b := range proxyBakes() {
@@ -108,7 +107,6 @@ func TestBakeWithProxy(t *testing.T) {
 
 func TestProxyRefusesLineBreaks(t *testing.T) {
 	t.Parallel()
-	// An image-mode bake has no proxy in its VM: its runner downloads (medium.go).
 	f := leap{}
 	r := f.Releases()[0]
 	b := Bake{NodeOS: NodeOS{Family: f.Name(), Release: r.Name}, Distribution: RKE2, Proxy: &GuestProxy{URL: "http://proxy.example.com\nrm -rf /"}}
@@ -155,7 +153,6 @@ func TestProxyFromEnvironment(t *testing.T) {
 	}
 }
 
-// inOrder fails unless each marker is found in text, each after the one before it.
 func inOrder(t *testing.T, name, text string, markers ...string) {
 	t.Helper()
 	pos := 0
@@ -178,15 +175,10 @@ func recipeScript(t *testing.T, name string) string {
 	return string(content)
 }
 
-// TestProxyRunsInOrder walks a proxied bake step by step. The proxy goes up before the build and the
-// authority is trusted where the build installs packages (the container of an EL build, the snapshot
-// of a Leap one). Everything with a credential is gone before the image is what clones boot.
 func TestProxyRunsInOrder(t *testing.T) {
 	t.Parallel()
 	inOrder(t, "run.sh", proxyRun(&GuestProxy{URL: testProxy}), `sh "${dir}/up.sh"`, "/etc/profile.d/kubehenge-proxy.sh", `"$@"`, `sh "${dir}/down.sh"`)
 
-	// Leap: the snapshot is built from a copy of /etc and nothing of /var. The authority is trusted
-	// in it before zypper runs, and every proxy file is taken out of it before it is the root.
 	inOrder(t, "leap/node.sh", recipeScript(t, "leap/node.sh"),
 		"proxy/ca.crt", "update-ca-certificates", "zypper --non-interactive install", `proxy/down.sh`, `rm -rf "${files}"`)
 	inOrder(t, "leap/build.sh", recipeScript(t, "leap/build.sh"),
@@ -204,8 +196,6 @@ func TestProxyRunsInOrder(t *testing.T) {
 			}
 			name := b.NodeOS.String() + "/" + string(b.Distribution)
 			c, files := parseCloudConfig(t, recipe.UserData)
-			// A snapshot leaves /var alone, so the scripts the pull after the reboot runs are still
-			// there. parseCloudConfig has refused any file written outside buildDir.
 			if !strings.HasPrefix(buildDir, "/var/") {
 				t.Fatalf("%s: the bake's files are in %s, which a snapshot may replace", name, buildDir)
 			}
@@ -240,7 +230,6 @@ func TestBakeTrustsTheSiteCAWithoutAProxy(t *testing.T) {
 	for _, f := range Families {
 		for _, r := range f.Releases() {
 			if r.Mode == ImageMode {
-				// No network in the VM, so no proxy and no authority to trust (medium.go).
 				continue
 			}
 			for _, b := range proxyBakes() {
@@ -270,8 +259,6 @@ func TestBakeTrustsTheSiteCAWithoutAProxy(t *testing.T) {
 				if f.Name() != (leap{}).Name() {
 					continue
 				}
-				// The snapshot the node reboots into drops the anchor, so run.sh puts it back for the
-				// pull, and the folder leaves the template afterwards.
 				if b.Distribution == Kubeadm && (len(recipe.RebootChecks) == 0 || !slices.Contains(recipe.RebootChecks[0], path.Join(buildDir, proxyDir, "run.sh"))) {
 					t.Errorf("%s: the pull after the reboot does not trust the site CA through run.sh: %v", name, recipe.RebootChecks)
 				}

@@ -6,7 +6,6 @@ import (
 	"testing"
 )
 
-// A failed fetch of the release metadata names the fetch and its address ahead of the TLS error.
 func TestTUFErrorNamesTheFetch(t *testing.T) {
 	t.Parallel()
 	tls := "x509: certificate signed by unknown authority"

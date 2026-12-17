@@ -12,28 +12,20 @@ import (
 	"github.com/siderolabs/talos/pkg/machinery/constants"
 )
 
-// TalosDefaultKubernetes is the Kubernetes release DefaultTalosVersion's Talos runs by default,
-// which Kubehenge offers Talos clusters as the stable one.
 var TalosDefaultKubernetes = "v" + constants.DefaultKubernetesVersion
 
-// TalosPin is the images of one Talos release, each by its digest, as Kubehenge captured them
-// once. Imager, InstallerBase and Extensions are "sha256:<64 hex>", GuestAgent "<tag>@sha256:<64 hex>".
 type TalosPin struct{ Imager, InstallerBase, Extensions, GuestAgent string }
 
-// ImagerRef is Sidero's imager image, which also holds the kernel and initramfs.
 func (p TalosPin) ImagerRef() string { return "ghcr.io/siderolabs/imager@" + p.Imager }
 
-// InstallerBaseRef is the base image of the installer.
 func (p TalosPin) InstallerBaseRef() string {
 	return "ghcr.io/siderolabs/installer-base@" + p.InstallerBase
 }
 
-// GuestAgentRef is the QEMU guest agent's extension image.
 func (p TalosPin) GuestAgentRef() string {
 	return "ghcr.io/siderolabs/qemu-guest-agent:" + p.GuestAgent
 }
 
-// TalosMinor is a Talos release's minor version, such as 14 for v1.14.4.
 func TalosMinor(version string) (int, error) {
 	if !versionRE.MatchString(version) {
 		return 0, fmt.Errorf("the Talos version %q is not of the form v1.2.3", version)
@@ -49,8 +41,6 @@ func TalosMinor(version string) (int, error) {
 	return minor, nil
 }
 
-// TalosContract is the machine configuration schema of a Talos release, its minor version such as
-// v1.14, which nodes generated for it are written in.
 func TalosContract(version string) (string, error) {
 	minor, err := TalosMinor(version)
 	if err != nil {
@@ -70,8 +60,6 @@ func talosRelease(version string) (*compatibility.TalosVersion, error) {
 	return v, nil
 }
 
-// TalosRunsKubernetes tells whether a Talos release runs a Kubernetes release, by Talos's own
-// compatibility table.
 func TalosRunsKubernetes(talos, kubernetes string) error {
 	t, err := talosRelease(talos)
 	if err != nil {
@@ -90,13 +78,11 @@ func TalosRunsKubernetes(talos, kubernetes string) error {
 	return nil
 }
 
-// TalosKubernetesMinors are the Kubernetes minor versions a Talos release runs, oldest first.
 func TalosKubernetesMinors(talos string) ([]int, error) {
 	if _, err := talosRelease(talos); err != nil {
 		return nil, err
 	}
 	var out []int
-	// Kubernetes 1.x minors well past any release. Talos's table names a few dozen at most.
 	for m := 1; m < 100; m++ {
 		if TalosRunsKubernetes(talos, fmt.Sprintf("v1.%d.0", m)) == nil {
 			out = append(out, m)
@@ -108,8 +94,6 @@ func TalosKubernetesMinors(talos string) ([]int, error) {
 	return out, nil
 }
 
-// TalosStep is the release a node on Talos from moves to next on its way to Talos to: to itself
-// when it is at most one minor version on, else the newest of releases of the next minor version.
 func TalosStep(from, to string, releases []string) (string, error) {
 	was, err := TalosMinor(from)
 	if err != nil {
@@ -130,9 +114,6 @@ func TalosStep(from, to string, releases []string) (string, error) {
 	return "", fmt.Errorf("no Talos 1.%d release to step through from %s to %s", was+1, from, to)
 }
 
-// NewestOfEachMinor is the newest release of each minor version among the v1.x.y releases, Talos's
-// or Kubernetes', newest minor version first. It leaves out what TalosMinor refuses. The list is
-// never nil.
 func NewestOfEachMinor(releases []string) []string {
 	newest := map[int]string{}
 	patchOf := func(v string) int {
@@ -157,8 +138,6 @@ func NewestOfEachMinor(releases []string) []string {
 	return out
 }
 
-// TalosUpgrade tells whether nodes on Talos from may move to Talos to: never to an older minor
-// version, and at most one minor version on, the path Talos tests its upgrades along.
 func TalosUpgrade(from, to string) error {
 	was, err := TalosMinor(from)
 	if err != nil {

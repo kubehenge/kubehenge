@@ -13,15 +13,11 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/pve"
 )
 
-// listedNode is a node as /nodes lists it.
 type listedNode struct {
 	Node   string `json:"node"`
 	Status string `json:"status"`
 }
 
-// pickNode sets Node to the first of Candidates that is online, whose CPU runs the template's
-// node OS and where the build storage is active with disk images, so that a node in maintenance
-// or one outside a node-limited storage costs no build.
 func (b *Builder) pickNode(ctx context.Context, t *Template) error {
 	if len(b.Candidates) == 0 {
 		return nil
@@ -66,7 +62,6 @@ func (b *Builder) pickNode(ctx context.Context, t *Template) error {
 	return fmt.Errorf("none of the nodes %s can build %s: %s", strings.Join(b.Candidates, ", "), t.LineName, strings.Join(why, ", "))
 }
 
-// storageFault says why the build storage cannot hold the template's disk on the node, or "".
 func (b *Builder) storageFault(ctx context.Context, node string) string {
 	list, err := listNodeStorages(ctx, b.Client, node)
 	if err != nil {
@@ -85,21 +80,16 @@ func (b *Builder) storageFault(ctx context.Context, node string) string {
 }
 
 const (
-	// privAllocateTemplate is what Proxmox VE's download-url and upload calls take on the storage.
 	privAllocateTemplate = "Datastore.AllocateTemplate"
-	// privAllocate is what deleting a file that no VM owns takes, as the cloud-init ISO's removal does.
-	privAllocate = "Datastore.Allocate"
+	privAllocate         = "Datastore.Allocate"
 )
 
-// isoPrivileges are what a bake's cloud-init ISO takes on its storage: the upload and the removal.
 var isoPrivileges = []string{privAllocateTemplate, privAllocate}
 
-// holdsAll reports whether the token holds every one of privs on path.
 func holdsAll(ctx context.Context, c *proxmox.Client, path string, privs ...string) bool {
 	return !slices.ContainsFunc(privs, func(p string) bool { return !holds(ctx, c, path, p) })
 }
 
-// nodeStorage is a storage as a node lists it.
 type nodeStorage struct {
 	Storage string `json:"storage"`
 	Content string `json:"content"`
@@ -119,8 +109,6 @@ func listNodeStorages(ctx context.Context, c *proxmox.Client, node string) ([]no
 	return list, nil
 }
 
-// holds reports whether the token holds priv on path. A token that cannot read its own privileges
-// is taken to hold it: Proxmox VE judges the real call.
 func holds(ctx context.Context, c *proxmox.Client, path, priv string) bool {
 	var held map[string]map[string]int
 	if err := c.Get(ctx, "/access/permissions?"+url.Values{"path": {path}}.Encode(), &held); err != nil {
@@ -132,7 +120,6 @@ func holds(ctx context.Context, c *proxmox.Client, path, priv string) bool {
 	return ok
 }
 
-// storageContentName is how Proxmox VE's storage settings name a content type.
 var storageContentName = map[string]string{"import": "Import", "iso": "ISO image", "images": "Disk image"}
 
 func wrongContent(storage, content string) error {
@@ -140,7 +127,6 @@ func wrongContent(storage, content string) error {
 		storage, content, storage, storageContentName[content]))
 }
 
-// checkBuild runs the pre-flight, and for a bake, which writes a cloud-init ISO, chooses where.
 func (b *Builder) checkBuild(ctx context.Context, t *Template, recipe *Recipe) error {
 	list, err := b.preflight(ctx, t)
 	if err != nil || recipe == nil {
@@ -150,9 +136,6 @@ func (b *Builder) checkBuild(ctx context.Context, t *Template, recipe *Recipe) e
 	return err
 }
 
-// preflight refuses, before anything is downloaded, a build that Proxmox VE would refuse later
-// with its own text: a storage without the content type the build puts there, a token that cannot
-// write to it, and tags the datacenter does not let the builder set. It returns the node's storages.
 func (b *Builder) preflight(ctx context.Context, t *Template) ([]nodeStorage, error) {
 	list, err := listNodeStorages(ctx, b.Client, b.Node)
 	if err != nil {
@@ -182,8 +165,6 @@ func (b *Builder) preflight(ctx context.Context, t *Template) ([]nodeStorage, er
 	return list, CheckTags(ctx, b.Client, append(slices.Clone(t.Tags), kubehengeTag, buildingTag))
 }
 
-// chooseISO is the storage for a bake's cloud-init ISO: the one asked for, which has to take ISO
-// images and be writable, else the first that does.
 func (b *Builder) chooseISO(ctx context.Context, list []nodeStorage) (string, error) {
 	if b.ISOStorage != "" {
 		i := slices.IndexFunc(list, func(s nodeStorage) bool { return s.Storage == b.ISOStorage })
@@ -216,26 +197,18 @@ func (b *Builder) chooseISO(ctx context.Context, list []nodeStorage) (string, er
 		b.Node, storageContentName["iso"]))
 }
 
-// TagOptions are the datacenter options that decide which tags a user may set, in the shapes
-// /cluster/options gives them.
 type TagOptions struct {
 	Access     TagAccess `json:"user-tag-access"`
 	Registered []string  `json:"registered-tags"`
 }
 
-// tagAccessExisting is the user-tag-access setting that also allows the tags already on guests.
 const tagAccessExisting = "existing"
 
-// TagAccess is the datacenter option user-tag-access.
 type TagAccess struct {
-	// Allow is free, existing, list or none. Proxmox VE leaves it out for free.
 	Allow string   `json:"user-allow"`
 	List  []string `json:"user-allow-list"`
 }
 
-// Refusal says why the options would refuse tags to a user without Sys.Modify on /, or returns "".
-// visible are the tags already on guests the token can audit. Tags match exactly, as Proxmox VE's
-// own check does, and only Sys.Modify on / bypasses it.
 func (o *TagOptions) Refusal(tags, visible []string) string {
 	var blocked []string
 	for _, r := range o.Registered {
@@ -270,7 +243,6 @@ func (o *TagOptions) Refusal(tags, visible []string) string {
 	return ""
 }
 
-// visibleTags are the tags on the guests the token can audit.
 func visibleTags(ctx context.Context, c *proxmox.Client) []string {
 	var guests []struct {
 		Tags string `json:"tags"`
@@ -287,10 +259,6 @@ func visibleTags(ctx context.Context, c *proxmox.Client) []string {
 
 func isTagSeparator(r rune) bool { return r == ';' || r == ',' || r == ' ' }
 
-// CheckTags refuses tags that the datacenter's tag options would keep a user without Sys.Modify
-// on / from setting. A token that cannot read the options, or holds Sys.Modify, is not judged.
-// Neither are options in a shape this release cannot read: Proxmox VE's own check still refuses
-// the tag later, by name.
 func CheckTags(ctx context.Context, c *proxmox.Client, tags []string) error {
 	var options TagOptions
 	if err := c.Get(ctx, "/cluster/options", &options); err != nil {

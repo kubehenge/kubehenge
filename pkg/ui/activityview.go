@@ -14,16 +14,11 @@ import (
 )
 
 const (
-	// activityDays is how far back the page looks unless asked otherwise.
-	activityDays = 7
-	// activityShown bounds the entries and the events listed, newest first.
-	activityShown = 500
-	// activityEventWindow is how long the management cluster keeps its events.
+	activityDays        = 7
+	activityShown       = 500
 	activityEventWindow = day
 )
 
-// activityView is who did what through the interface, and what the management cluster's
-// controllers did, newest first.
 type activityView struct {
 	Since   time.Time          `json:"since"`
 	Entries []activityEntry    `json:"entries"`
@@ -31,8 +26,6 @@ type activityView struct {
 	Events  section[eventView] `json:"events"`
 }
 
-// activityFrom is the start of the window a request asks for, in whole days up to activityKept. It
-// answers the request when the window is out of bounds.
 func (s *Server) activityFrom(w http.ResponseWriter, r *http.Request) (time.Time, bool) {
 	days := activityDays
 	if raw := r.URL.Query().Get("days"); raw != "" {
@@ -46,8 +39,6 @@ func (s *Server) activityFrom(w http.ResponseWriter, r *http.Request) (time.Time
 	return s.now().Add(-time.Duration(days) * day), true
 }
 
-// activity answers the appliance's activity, for those who may see all of Proxmox VE's
-// configuration (Sys.Audit on /).
 func (s *Server) activity(w http.ResponseWriter, r *http.Request, u user) {
 	if !s.require(w, r, u, "/", "Sys.Audit") {
 		return
@@ -62,7 +53,6 @@ func (s *Server) activity(w http.ResponseWriter, r *http.Request, u user) {
 	writeJSON(w, http.StatusOK, v)
 }
 
-// clusterActivity answers one cluster's activity, for anyone who sees the cluster.
 func (s *Server) clusterActivity(w http.ResponseWriter, r *http.Request, u user) {
 	c, _, ok := s.cluster(w, r, u)
 	if !ok {
@@ -95,8 +85,6 @@ func (s *Server) activityEntries(ctx context.Context, v *activityView, from time
 	}
 }
 
-// activityEvents are the management cluster's events of the last day in the namespaces that keep
-// says to, repeats counted once.
 func activityEvents(ctx context.Context, kube client.Client, namespaces managedNamespaces, now time.Time, keep func(*corev1.Event) bool) section[eventView] {
 	out := section[eventView]{Items: []eventView{}}
 	merged := eventMerge{}

@@ -7,8 +7,6 @@ import (
 	"testing"
 )
 
-// A node image names its time daemon as a package and enables it, and the bake proves it answers,
-// rather than relying on what the family's minimal image happens to hold.
 func TestNodeImagesHoldATimeDaemon(t *testing.T) {
 	t.Parallel()
 	for _, family := range []string{"el", "leap"} {
@@ -24,7 +22,6 @@ func TestNodeImagesHoldATimeDaemon(t *testing.T) {
 			}
 		}
 		if family == "el" {
-			// The offline build installs what the recipe lists (elimage.go).
 			src, err := os.ReadFile("elimage.go")
 			if err != nil {
 				t.Fatal(err)

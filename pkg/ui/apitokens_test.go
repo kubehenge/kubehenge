@@ -11,7 +11,6 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/pve"
 )
 
-// The fake Proxmox VE lets a user manage their own tokens and refuses a token that tries.
 func (f *fakeAccounts) ListTokens(_ context.Context, t *pve.Ticket, userid string) ([]pve.APIToken, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -67,7 +66,6 @@ func TestManagingOwnAPITokens(t *testing.T) {
 	b := h.browser()
 	b.signIn("dev@pve")
 
-	// A token is private to its user's privileges and lasts a year, unless the request says more.
 	rec := b.do("POST", "/api/tokens", `{"name":"ci","comment":"pipeline"}`)
 	expect(t, rec, http.StatusCreated)
 	var made createdAPIToken
@@ -126,7 +124,6 @@ func TestAPITokenRequestsAreChecked(t *testing.T) {
 	expect(t, h.browser().do("GET", "/api/tokens", ""), http.StatusUnauthorized)
 }
 
-// Proxmox VE refuses token management to a token, so a token sees its user's page read-only.
 func TestAPITokensAreReadOnlyThroughAToken(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
@@ -143,7 +140,6 @@ func TestAPITokensAreReadOnlyThroughAToken(t *testing.T) {
 	expect(t, script.do("POST", "/api/tokens", `{"name":"more"}`), http.StatusForbidden)
 	expect(t, script.do("DELETE", "/api/tokens/ci", ""), http.StatusForbidden)
 
-	// The same holds for a browser session that signed in with a token.
 	b := h.browser()
 	expect(t, b.do("POST", "/api/session/token", tokenSignIn), http.StatusOK)
 	rec = b.do("GET", "/api/tokens", "")
