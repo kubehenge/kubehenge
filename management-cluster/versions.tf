@@ -214,7 +214,7 @@ locals {
     # The provider's own image is built with Go 1.26 on distroless static.
     go         = "go1.26.12"
     base_image = "gcr.io/distroless/static:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5"
-    image      = "ghcr.io/kubehenge/cluster-api-addon-provider-helm@sha256:f2fb36fc8e40ce61ebd709890c9abdd3101b4f381060bca91853fb7169cfff43"
+    image      = "ghcr.io/kubehenge/cluster-api-addon-provider-helm@sha256:0edf6f7b0c41cfed38a5df33791bcba218a2443ca1a99bea61efccf2f748245e"
   }
 
   # Proxmox VE refuses to remove a drive from a protected VM, and every management node VM is
