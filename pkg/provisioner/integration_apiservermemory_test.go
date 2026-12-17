@@ -11,8 +11,6 @@ import (
 	"github.com/kubehenge/kubehenge/test/integration"
 )
 
-// Each class gives its control planes' API server a Go memory limit out of the control plane's own
-// memory: 40 % where it runs as a pod of its own, half of k3s's whole server process.
 func TestIntegrationClassesLimitTheAPIServersMemory(t *testing.T) {
 	t.Parallel()
 	vars := map[string]any{"controlPlaneMachine": map[string]any{"memoryMiB": float64(4096)}}

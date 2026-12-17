@@ -11,9 +11,6 @@ import (
 	"github.com/kubehenge/kubehenge/test/integration"
 )
 
-// Every k3s cluster goes without k3s's local path provisioner, whose StorageClass would claim the
-// default beside the Proxmox CSI plugin's, and without servicelb while the cluster's own load
-// balancer answers for its Services.
 func TestIntegrationK3sDisablesLocalStorage(t *testing.T) {
 	t.Parallel()
 	const name = "k3s-load-balancer"
@@ -71,7 +68,6 @@ func TestIntegrationK3sDisablesLocalStorage(t *testing.T) {
 			t.Errorf("%s with load balancer %v: %q, want %q", name, tc.loadBalancer, got, tc.on)
 		}
 	}
-	// The patch adds to the template's list, so local-storage stays disabled beside servicelb.
 	ops := jsonPatches(t, []any{found})
 	if len(ops) != 1 || ops[0]["op"] != "add" || ops[0]["path"] != "/spec/template/spec/kthreesConfigSpec/serverConfig/disableComponents/-" || ops[0]["value"] != "servicelb" {
 		t.Errorf("%s: %v, want servicelb added to the list", name, ops)

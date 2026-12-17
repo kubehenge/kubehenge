@@ -23,8 +23,6 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 )
 
-// tokenIssuer stands in for a workload cluster's TokenRequest API: each token is new, and lasts as
-// long as asked from the test's clock.
 type tokenIssuer struct {
 	mu     sync.Mutex
 	now    func() time.Time
@@ -50,7 +48,6 @@ func (ti *tokenIssuer) count() int {
 	return len(ti.issued)
 }
 
-// tokensOf counts the tokens made of an account.
 func (ti *tokenIssuer) tokensOf(account string) int {
 	ti.mu.Lock()
 	defer ti.mu.Unlock()
@@ -70,8 +67,6 @@ func initialised(c *clusterv1.Cluster) *clusterv1.Cluster {
 	return c
 }
 
-// identitiesFixture is a WorkloadIdentities with the management and workload clusters it acts on,
-// and what issues the workload cluster's tokens.
 type identitiesFixture struct {
 	w        *WorkloadIdentities
 	kube     client.Client
@@ -103,7 +98,6 @@ func reconcileIdentities(t *testing.T, w *WorkloadIdentities, c *clusterv1.Clust
 	return result
 }
 
-// secretsBeside says which of the identities' Secrets are beside the cluster.
 func secretsBeside(t *testing.T, kube client.Client, c *clusterv1.Cluster, ids ...Identity) []Identity {
 	t.Helper()
 	var found []Identity
@@ -151,7 +145,6 @@ func TestIdentityTokensBesideTheCluster(t *testing.T) {
 		t.Errorf("%v beside a cluster that does not back up", got)
 	}
 
-	// Looked at again before the renewal is due, nothing is asked of the cluster.
 	clock = clock.Add(5 * time.Minute)
 	if got := reconcileIdentities(t, w, c); got.RequeueAfter != 15*time.Minute || issuer.count() != 3 {
 		t.Errorf("after 5 minutes: requeued after %v with %d tokens, want 15m and no new ones", got.RequeueAfter, issuer.count())
@@ -177,7 +170,6 @@ func TestIdentitiesWaitForTheControlPlane(t *testing.T) {
 	}
 }
 
-// clusterRights reads the rules an identity in kube-system is granted cluster-wide.
 func clusterRights(t *testing.T, workload client.Client, name string) []rbacv1.PolicyRule {
 	t.Helper()
 	role, binding := &rbacv1.ClusterRole{}, &rbacv1.ClusterRoleBinding{}
@@ -190,7 +182,6 @@ func clusterRights(t *testing.T, workload client.Client, name string) []rbacv1.P
 	return role.Rules
 }
 
-// namespacedRights reads the rules an identity is granted in its own namespace.
 func namespacedRights(t *testing.T, workload client.Client, namespace, name string) []rbacv1.PolicyRule {
 	t.Helper()
 	role, binding := &rbacv1.Role{}, &rbacv1.RoleBinding{}
@@ -203,8 +194,6 @@ func namespacedRights(t *testing.T, workload client.Client, namespace, name stri
 	return role.Rules
 }
 
-// checkBinding checks that an identity's role is bound to its ServiceAccount alone, whose token is
-// mounted into no pod.
 func checkBinding(t *testing.T, workload client.Client, namespace, name string, ref rbacv1.RoleRef, subjects []rbacv1.Subject) {
 	t.Helper()
 	want := []rbacv1.Subject{{Kind: rbacv1.ServiceAccountKind, Name: name, Namespace: namespace}}
@@ -220,8 +209,6 @@ func checkBinding(t *testing.T, workload client.Client, namespace, name string, 
 	}
 }
 
-// The health identity reads states and nothing they hold. The logs identity reads logs and nothing
-// else. Neither writes.
 func TestHealthIdentitiesReadOnly(t *testing.T) {
 	t.Parallel()
 	clock := time.Date(2026, 10, 22, 9, 0, 0, 0, time.UTC)
@@ -242,7 +229,6 @@ func TestHealthIdentitiesReadOnly(t *testing.T) {
 	}
 }
 
-// The health identity reads leases in kube-node-lease alone, never cluster-wide.
 func TestHealthIdentityReadsLeasesOnlyInTheNodeLeaseNamespace(t *testing.T) {
 	t.Parallel()
 	clock := time.Date(2026, 10, 22, 9, 0, 0, 0, time.UTC)
@@ -272,8 +258,6 @@ func TestHealthIdentityReadsLeasesOnlyInTheNodeLeaseNamespace(t *testing.T) {
 	}
 }
 
-// The nodes identity may get and patch nodes and nothing else, and its admission policy acts on its
-// own requests alone.
 func TestNodesIdentityPatchesNodesAlone(t *testing.T) {
 	t.Parallel()
 	clock := time.Date(2026, 10, 22, 9, 0, 0, 0, time.UTC)
@@ -301,8 +285,6 @@ func TestNodesIdentityPatchesNodesAlone(t *testing.T) {
 	}
 }
 
-// The backup identities come once the velero namespace is there, may do nothing outside Velero's
-// resources, and go when backups are switched off.
 func TestBackupIdentitiesGoWithBackups(t *testing.T) {
 	t.Parallel()
 	clock := time.Date(2026, 10, 22, 9, 0, 0, 0, time.UTC)
@@ -373,8 +355,6 @@ func TestBackupIdentitiesGoWithBackups(t *testing.T) {
 	}
 }
 
-// The alerts identity comes with monitoring, once its namespace is there, and may only GET through
-// the proxy to Alertmanager's port.
 func TestAlertsIdentityReadsAlertmanagerAlone(t *testing.T) {
 	t.Parallel()
 	clock := time.Date(2026, 10, 22, 9, 0, 0, 0, time.UTC)
@@ -422,9 +402,6 @@ func TestAlertsIdentityReadsAlertmanagerAlone(t *testing.T) {
 	}
 }
 
-// The Headlamp issuer comes with the sign-in, for the interface's clusters alone, with the admin
-// account whose tokens it makes. Its own token goes beside the cluster, the admin account's never
-// does, and switched off both go, the admin account first, once the cluster can be reached.
 func TestHeadlampIdentities(t *testing.T) {
 	t.Parallel()
 	clock := time.Date(2026, 10, 22, 9, 0, 0, 0, time.UTC)
@@ -460,7 +437,6 @@ func TestHeadlampIdentities(t *testing.T) {
 	}
 	checkHeadlampAccess(t, workload)
 
-	// Switched off while the cluster cannot be reached, the token stays to tell what is to go.
 	w.HeadlampNamespaces = nil
 	reachable := w.Remotes
 	w.Remotes = nil
@@ -491,10 +467,6 @@ func TestHeadlampIdentities(t *testing.T) {
 	}
 }
 
-// checkHeadlampAccess checks the Headlamp identities in the workload cluster: the admin account
-// bound to cluster-admin, the issuer to making its tokens alone, neither token mounted into pods.
-// A namespace the controller made counts as one of the interface's for the sign-in, and one it did
-// not make does not.
 func TestHeadlampIdentitiesInMadeNamespace(t *testing.T) {
 	t.Parallel()
 	clock := time.Date(2026, 10, 22, 9, 0, 0, 0, time.UTC)
@@ -547,8 +519,6 @@ func checkHeadlampAccess(t *testing.T, workload client.Client) {
 	}
 }
 
-// The admin account goes before anything else of the issuer's, so that no token made of it outlives
-// the sign-in being switched off.
 func TestHeadlampAdminAccountGoesFirst(t *testing.T) {
 	t.Parallel()
 	var deleted []string
@@ -569,14 +539,11 @@ func TestHeadlampAdminAccountGoesFirst(t *testing.T) {
 	if len(deleted) != 5 || deleted[0] != "*v1.ServiceAccount "+HeadlampAccount {
 		t.Errorf("deleted %v, want the admin account first and all five", deleted)
 	}
-	// Deleting again, with nothing left, is no error.
 	if err := id.remove(context.Background(), workload); err != nil {
 		t.Error(err)
 	}
 }
 
-// Each token is renewed on its own once it is due, so that one identity that waits leaves the
-// others' alone.
 func TestIdentityRenewal(t *testing.T) {
 	t.Parallel()
 	now := time.Date(2026, 10, 22, 12, 0, 0, 0, time.UTC)

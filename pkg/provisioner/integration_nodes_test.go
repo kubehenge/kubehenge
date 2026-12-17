@@ -15,8 +15,6 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
-// TestIntegrationNodesIdentityOnlyCordons holds the nodes identity, as it is kept in a workload
-// cluster, to a node's cordon: it cordons and uncordons, and changes nothing else of a node.
 func TestIntegrationNodesIdentityOnlyCordons(t *testing.T) { //nolint:paralleltest // starts an API server and ends every child process of the binary after it
 	cfg, _ := startAPIConfig(t)
 	ctx := context.Background()
@@ -47,7 +45,6 @@ func TestIntegrationNodesIdentityOnlyCordons(t *testing.T) { //nolint:parallelte
 	}
 	const outside = "cordons and uncordons nodes and changes nothing else of them"
 
-	// The API server takes up a new policy within a few seconds.
 	for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(200 * time.Millisecond) {
 		err := patch(`{"metadata":{"labels":{"probe":"x"}}}`)
 		if apierrors.IsInvalid(err) {
@@ -93,7 +90,6 @@ func TestIntegrationNodesIdentityOnlyCordons(t *testing.T) { //nolint:parallelte
 		t.Errorf("patching a node's status: %v, want forbidden", err)
 	}
 
-	// Anyone else is the policy's no concern.
 	if err := admin.Patch(ctx, node.DeepCopy(), client.RawPatch(types.MergePatchType, []byte(`{"metadata":{"labels":{"kept":"no"}}}`))); err != nil {
 		t.Errorf("the administrator changing a label: %v", err)
 	}

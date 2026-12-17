@@ -2,12 +2,6 @@
 
 package provisioner
 
-// The integration tier: the charts and the controllers against a real API server, envtest's
-// kube-apiserver and etcd with no kubelet and no other controller, carrying the CRDs of the
-// releases the management cluster installs (test/integration/assets.sh). It checks what the unit
-// tests' fake client cannot: every object against its CRD's schema, server-side apply, the status
-// and scale subresources, finalizers and deletion. Run it with `make integration`.
-
 import (
 	"context"
 	"encoding/json"
@@ -46,7 +40,6 @@ import (
 
 const classNamespace = integration.ClassNamespace
 
-// classProviders is testdata/integration-values.yaml's providerNamespaces.
 var classProviders = map[string][]string{
 	"kubehenge-kubeadm": {"capi-kubeadm-bootstrap-system", "capi-kubeadm-control-plane-system"},
 	"kubehenge-rke2":    {"rke2-bootstrap-system", "rke2-control-plane-system"},
@@ -62,9 +55,6 @@ func TestMain(m *testing.M) {
 	m.Run()
 }
 
-// startAPI starts an API server with the CRDs and installs the providers' chart and Kubehenge's in
-// it, as the management-cluster module does, but for the chart's webhook configurations: they fail
-// closed while nothing answers them, which only startValidatingAPI's tests do.
 func startAPI(t *testing.T) client.Client {
 	t.Helper()
 	objects, _ := apiObjects(t)
@@ -72,8 +62,6 @@ func startAPI(t *testing.T) client.Client {
 	return c
 }
 
-// startValidatingAPI is startAPI with the chart's webhook configurations, pointing at a local
-// server whose address and certificates the options hold. The test serves them.
 func startValidatingAPI(t *testing.T) (client.Client, *envtest.WebhookInstallOptions) {
 	t.Helper()
 	objects, webhooks := apiObjects(t)
@@ -81,8 +69,6 @@ func startValidatingAPI(t *testing.T) (client.Client, *envtest.WebhookInstallOpt
 	return c, w
 }
 
-// startAPIConfig is startAPI with the administrator's configuration too, for clients of other
-// identities, and Kubehenge's chart installed with the module's values and then those of values.
 func startAPIConfig(t *testing.T, values ...string) (*rest.Config, client.Client) {
 	t.Helper()
 	objects, _ := apiObjects(t, values...)
@@ -90,22 +76,17 @@ func startAPIConfig(t *testing.T, values ...string) (*rest.Config, client.Client
 	return cfg, c
 }
 
-// apiObjects renders the providers' chart and Kubehenge's with the module's values and then those
-// of values, and parts out Kubehenge's webhook configurations.
 func apiObjects(t *testing.T, values ...string) ([]*unstructured.Unstructured, integration.Webhooks) {
 	t.Helper()
 	return integration.Charts(t, "../..", values...)
 }
 
-// startAPIWith starts an API server with the CRDs and installs objects in it, the namespaces the
-// tests use made first, with webhooks pointing at a local server the test serves.
 func startAPIWith(t *testing.T, objects []*unstructured.Unstructured, webhooks integration.Webhooks) (*rest.Config, client.Client, *envtest.WebhookInstallOptions) {
 	t.Helper()
 	api := integration.Start(t, &integration.Options{Objects: objects, Namespaces: apiNamespaces(), Webhooks: webhooks})
 	return api.Config, api.Client, api.Webhooks
 }
 
-// apiNamespaces are the class namespace, a team's and the providers'.
 func apiNamespaces() []string {
 	namespaces := []string{classNamespace, "team-a"}
 	for _, ns := range classProviders {
@@ -114,7 +95,6 @@ func apiNamespaces() []string {
 	return namespaces
 }
 
-// startProviders creates a class's provider Deployments, scaled to none as the controller leaves them.
 func startProviders(ctx context.Context, t *testing.T, c client.Client, class string) []types.NamespacedName {
 	t.Helper()
 	out := make([]types.NamespacedName, 0, len(classProviders[class]))
@@ -140,8 +120,6 @@ func startProviders(ctx context.Context, t *testing.T, c client.Client, class st
 	return out
 }
 
-// markInstalled reports the operator's providers in ns installed, as the operator would. envtest
-// runs none, and the controller holds providers the operator has not applied yet.
 func markInstalled(ctx context.Context, t *testing.T, c client.Client, ns string) {
 	t.Helper()
 	for _, kind := range distributionProviderKinds {
@@ -163,7 +141,6 @@ func markInstalled(ctx context.Context, t *testing.T, c client.Client, ns string
 	}
 }
 
-// markServing reports a Deployment's pods up, as its controller would. envtest runs none.
 func markServing(ctx context.Context, t *testing.T, c client.Client, key types.NamespacedName) {
 	t.Helper()
 	dep := &appsv1.Deployment{}
@@ -186,7 +163,6 @@ func scaledTo(ctx context.Context, t *testing.T, c client.Client, key types.Name
 	return *dep.Spec.Replicas
 }
 
-// appliedTemplates lists the objects the controller applied for a class, by kind.
 func appliedTemplates(ctx context.Context, t *testing.T, c client.Client, class string, templates []*unstructured.Unstructured) []string {
 	t.Helper()
 	var out []string
@@ -244,8 +220,6 @@ func TestIntegrationDistributionTemplatesAndScaling(t *testing.T) { //nolint:par
 				}
 				markServing(ctx, t, c, p)
 			}
-			// Every template has to pass its CRD's schema here. In a management cluster the providers'
-			// webhooks check it further.
 			reconcileClass(t, class)
 			want := make([]string, 0, len(templates))
 			for _, tpl := range templates {
@@ -301,7 +275,6 @@ func TestIntegrationClusterLifecycle(t *testing.T) { //nolint:paralleltest // st
 		}
 	}
 
-	// Twice: the second must find everything in place and change nothing.
 	reconcileCluster()
 	reconcileCluster()
 	got := &clusterv1.Cluster{}
@@ -333,7 +306,6 @@ func TestIntegrationClusterLifecycle(t *testing.T) { //nolint:paralleltest // st
 		t.Fatalf("volume owner created %d times", cloud.created)
 	}
 
-	// A machine left holds the Proxmox VE objects, and with them the cluster.
 	machine := &clusterv1.Machine{
 		Namespace: "team-a", Name: "web-cp", Labels: map[string]string{clusterv1.ClusterNameLabel: "web"},
 		Spec: clusterv1.MachineSpec{
@@ -366,8 +338,6 @@ func TestIntegrationClusterLifecycle(t *testing.T) { //nolint:paralleltest // st
 	}
 }
 
-// serveAdmission serves the handlers where the chart's webhook configurations call them until the
-// test ends, and returns once the server answers: the chart refuses every cluster until it does.
 func serveAdmission(t *testing.T, w *envtest.WebhookInstallOptions, handlers map[string]http.Handler) {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
@@ -389,8 +359,6 @@ func serveAdmission(t *testing.T, w *envtest.WebhookInstallOptions, handlers map
 	}
 }
 
-// The API server asks the controller about Kubehenge's clusters through the chart's webhook
-// configuration, and the class's own schema supplies the vCPUs a cluster leaves to its default.
 func TestIntegrationClusterValidator(t *testing.T) { //nolint:paralleltest // starts an API server and ends every child process of the binary after it
 	c, w := startValidatingAPI(t)
 	ctx := context.Background()
@@ -458,8 +426,6 @@ func TestIntegrationClusterValidator(t *testing.T) { //nolint:paralleltest // st
 		t.Fatalf("a k3s cluster without workers on the class's default control planes: %v", err)
 	}
 
-	// Each class's sizing guide starts at the least its control-plane machines may be, and without
-	// workers they need its least worker on top.
 	oneWorker := &clusterv1.Cluster{Spec: clusterv1.ClusterSpec{Topology: clusterv1.Topology{
 		Workers: clusterv1.WorkersTopology{MachineDeployments: []clusterv1.MachineDeploymentTopology{{Replicas: new(int32(1))}}},
 	}}}
@@ -516,8 +482,6 @@ func TestIntegrationClusterValidator(t *testing.T) { //nolint:paralleltest // st
 	checkSysAuditAdmission(ctx, t, c, hooks)
 }
 
-// checkPoolSizeAdmission holds a pool of its own size to the add-ons' room as its workers have it,
-// either way: larger, it makes room the cluster's size lacks. Smaller, it lacks room that size has.
 func checkPoolSizeAdmission(ctx context.Context, t *testing.T, c client.Client, base *clusterv1.Cluster) {
 	t.Helper()
 	poolSized := func(name, cluster, pool string) *clusterv1.Cluster {
@@ -538,8 +502,6 @@ func checkPoolSizeAdmission(ctx context.Context, t *testing.T, c client.Client, 
 	}
 }
 
-// placed gives a cluster what every class requires and it does not set itself: a storage, and an
-// endpoint and node addresses on a network of its own, which its name picks.
 func placed(c *clusterv1.Cluster) *clusterv1.Cluster {
 	set := map[string]bool{}
 	for _, v := range c.Spec.Topology.Variables {
@@ -560,8 +522,6 @@ func placed(c *clusterv1.Cluster) *clusterv1.Cluster {
 	return c
 }
 
-// checkInterfaceRulesAdmission has the API server refuse what the interface refuses, for a cluster
-// applied with kubectl.
 func checkInterfaceRulesAdmission(ctx context.Context, t *testing.T, c client.Client) {
 	t.Helper()
 	offered := func(name string, controlPlanes int32, addresses, endpoint string) *clusterv1.Cluster {
@@ -601,9 +561,6 @@ func checkInterfaceRulesAdmission(ctx context.Context, t *testing.T, c client.Cl
 	}
 }
 
-// checkAbandonAdmission has the API server ask the validator about the name that abandons a
-// cluster's deletion, also once the cluster is being deleted and the validator leaves it alone
-// otherwise.
 func checkAbandonAdmission(ctx context.Context, t *testing.T, c client.Client) {
 	t.Helper()
 	cluster := &clusterv1.Cluster{}
@@ -619,7 +576,6 @@ func checkAbandonAdmission(ctx context.Context, t *testing.T, c client.Client) {
 	if err := annotate("first"); !apierrors.IsInvalid(err) || !strings.Contains(err.Error(), "only a cluster being deleted") {
 		t.Fatalf("abandoning the deletion of a cluster not being deleted: %v", err)
 	}
-	// A finalizer of the test's own keeps the cluster while it is being deleted.
 	if err := patch(`{"metadata":{"finalizers":["kubehenge.dev/test-hold"]}}`); err != nil {
 		t.Fatal(err)
 	}
@@ -637,8 +593,6 @@ func checkAbandonAdmission(ctx context.Context, t *testing.T, c client.Client) {
 	}
 }
 
-// checkSysAuditAdmission has the API server ask the validator about clusters whose token is to hold
-// Sys.Audit on /, before and after the administrator lets clusters hold it.
 func checkSysAuditAdmission(ctx context.Context, t *testing.T, c client.Client, hooks *Hooks) {
 	t.Helper()
 	asking := func(name string) *clusterv1.Cluster {
@@ -664,8 +618,6 @@ func checkSysAuditAdmission(ctx context.Context, t *testing.T, c client.Client, 
 	}
 }
 
-// checkDatastoreAllocateAdmission has the API server ask the validator about clusters holding
-// Datastore.Allocate on their storage.
 func checkDatastoreAllocateAdmission(ctx context.Context, t *testing.T, c client.Client) {
 	t.Helper()
 	onStorage := func(name, storage, csi string) *clusterv1.Cluster {
@@ -696,12 +648,6 @@ func checkDatastoreAllocateAdmission(ctx context.Context, t *testing.T, c client
 	}
 }
 
-// checkClassAddonRoom holds a class's figures (checkClassFigures). A worker and control plane sized
-// as the end-to-end tests size them from the figures hold every add-on but Rancher, logs and
-// backups, and a MiB less is refused. A worker with
-// the cores the end-to-end tests give it holds every add-on but Rancher, and a core fewer is
-// refused. So does a worker with the memory their requests ask, and a MiB less. The least
-// control plane Rancher runs on without workers, at the memory its figures ask, holds Rancher.
 func checkClassAddonRoom(t *testing.T, class *clusterv1.ClusterClass, oneWorker *clusterv1.Cluster, alone controlPlaneSize) {
 	t.Helper()
 	checkClassFigures(t, class)
@@ -720,7 +666,6 @@ func checkClassAddonRoom(t *testing.T, class *clusterv1.ClusterClass, oneWorker 
 	if err != nil {
 		t.Fatal(err)
 	}
-	// A worker left at the class's default holds them with a GiB to spare for the cluster's own work.
 	if spare := worker - (room.Base + room.Need); spare < 1024 {
 		t.Errorf("%s: every add-on on the default worker of %d MiB leaves %d MiB", class.Name, worker, spare)
 	}
@@ -802,8 +747,6 @@ func checkClassAddonRoom(t *testing.T, class *clusterv1.ClusterClass, oneWorker 
 	}
 }
 
-// checkClassFigures holds a class's memory, requested memory and CPU figures: one for every add-on
-// and every node kind.
 func checkClassFigures(t *testing.T, class *clusterv1.ClusterClass) {
 	t.Helper()
 	figures := map[string]map[string]int{}
@@ -825,12 +768,10 @@ func checkClassFigures(t *testing.T, class *clusterv1.ClusterClass) {
 		if requested[key] <= 0 {
 			t.Errorf("%s: no requested memory figure for %s", class.Name, key)
 		}
-		// A pod is placed by what it requests, so an add-on's memory never counts for less.
 		if addons[key] < requested[key] {
 			t.Errorf("%s: %s's memory figure of %d MiB is below the %d its pods request", class.Name, key, addons[key], requested[key])
 		}
 	}
-	// Every class offers both CNIs Kubehenge sizes, and each runs pods once per cluster.
 	if once, _, err := classFigures(class, CNIMemoryRequestsAnnotation); err != nil || once[cniCilium] <= 0 || once[cniCalico] <= 0 {
 		t.Errorf("%s: %s %v, %v", class.Name, CNIMemoryRequestsAnnotation, once, err)
 	}
@@ -841,8 +782,6 @@ func checkClassFigures(t *testing.T, class *clusterv1.ClusterClass) {
 	}
 }
 
-// The end-to-end tests shorten the workers' health check for their own cluster, so the classes' own
-// checks are held here.
 func TestIntegrationClassHealthChecks(t *testing.T) {
 	t.Parallel()
 	const checks = `"checks":{"nodeStartupTimeoutSeconds":1200,"unhealthyNodeConditions":[` +
@@ -884,9 +823,6 @@ func TestIntegrationClassHealthChecks(t *testing.T) {
 	}
 }
 
-// Every argument the classes hand a component, in their templates or their patches, is one
-// name=value: a list written in YAML's flow style splits a value that holds commas into several,
-// and the component then refuses to start on a flag it does not know.
 func TestIntegrationClassArguments(t *testing.T) {
 	t.Parallel()
 	argument := regexp.MustCompile(`^[a-z][a-z0-9-]*=\S`)
@@ -946,7 +882,6 @@ func TestIntegrationClassArguments(t *testing.T) {
 	}
 }
 
-// jsonPatches are the operations of a ClusterClass's patches, every definition's in turn.
 func jsonPatches(t *testing.T, patches []any) []map[string]any {
 	t.Helper()
 	var ops []map[string]any
@@ -980,9 +915,6 @@ func jsonPatches(t *testing.T, patches []any) []map[string]any {
 	return ops
 }
 
-// tokenJobOf tells, of a rendered chart, whether the controller is told to use the token Job
-// template, whether a PodTemplate of that name gets the token's Secret, and whether a Deployment
-// does, which none may.
 func tokenJobOf(t *testing.T, objs []*unstructured.Unstructured, flag, template, secret string) (bool, bool, bool) {
 	t.Helper()
 	var told, job, deployment bool
@@ -1006,8 +938,6 @@ func tokenJobOf(t *testing.T, objs []*unstructured.Unstructured, flag, template,
 	return told, job, deployment
 }
 
-// Only a management cluster with Proxmox VE HA has the controller write HA, through Jobs that alone
-// get the HA token, and offers the classes' proxmoxHA variable in the interface.
 func TestIntegrationChartProxmoxHA(t *testing.T) {
 	t.Parallel()
 	for _, on := range []bool{false, true} {
@@ -1032,8 +962,6 @@ func TestIntegrationChartProxmoxHA(t *testing.T) {
 	}
 }
 
-// Only a management cluster that lets clusters hold Datastore.Allocate hands the controller the role
-// and the management cluster's storages, and offers the classes' csi variable in the interface.
 func TestIntegrationChartDatastoreAllocate(t *testing.T) {
 	t.Parallel()
 	for _, on := range []bool{false, true} {
@@ -1072,9 +1000,6 @@ func TestIntegrationChartDatastoreAllocate(t *testing.T) {
 	}
 }
 
-// Only a management cluster that lets clusters hold Sys.Audit on / hands the controller the group
-// holding it, offers the classes' ccm variable in the interface and switches the HA group labels on
-// for each cluster that leaves them unset.
 func TestIntegrationChartSysAudit(t *testing.T) {
 	t.Parallel()
 	for _, on := range []bool{false, true} {
@@ -1125,8 +1050,6 @@ func TestIntegrationChartSysAudit(t *testing.T) {
 	}
 }
 
-// The controller is given the snapshot controller's chart, pinned with its image, and the image of
-// the proxy beside the clusters' CSI plugins, its own, so that any cluster may take volume snapshots.
 func TestIntegrationChartVolumeSnapshots(t *testing.T) {
 	t.Parallel()
 	var given strings.Builder
@@ -1153,10 +1076,6 @@ func TestIntegrationChartVolumeSnapshots(t *testing.T) {
 	}
 }
 
-// Only a management cluster that restores through the guest agent has the controller do so,
-// through Jobs that alone get the restore token, and its classes say so for the interface to offer
-// the restore. A Talos cluster is restored through its nodes' Talos API, so its class says so either
-// way.
 func TestIntegrationChartEtcdRestore(t *testing.T) {
 	t.Parallel()
 	for _, on := range []bool{false, true} {
@@ -1182,8 +1101,6 @@ func TestIntegrationChartEtcdRestore(t *testing.T) {
 	}
 }
 
-// The HA reconciler's patches against capmox's CRD and Cluster API's: the hook a Machine's
-// deletion waits for, and the node a ProxmoxMachine's VM has moved to.
 func TestIntegrationProxmoxHA(t *testing.T) { //nolint:paralleltest // starts an API server and ends every child process of the binary after it
 	c := startAPI(t)
 	ctx := context.Background()
@@ -1198,7 +1115,6 @@ func TestIntegrationProxmoxHA(t *testing.T) { //nolint:paralleltest // starts an
 		Proxmox: proxmox.NewClient(srv.URL + "/api2/json"),
 		HA:      proxmox.NewClient(srv.URL + "/api2/json"),
 	}
-	// The CRD asks for more than the reconciler reads, so the machines are made as a class makes them.
 	var machineSpec map[string]any
 	for _, o := range integration.RenderChart(t, "kubehenge", "../../charts/kubehenge", classNamespace, "testdata/integration-values.yaml") {
 		if o.GetKind() == "ProxmoxMachineTemplate" {
@@ -1268,8 +1184,6 @@ func TestIntegrationProxmoxHA(t *testing.T) { //nolint:paralleltest // starts an
 	}
 }
 
-// createWithStatus creates o and then writes the status restore puts back through the status
-// subresource, as a create leaves it out.
 func createWithStatus(ctx context.Context, t *testing.T, c client.Client, o client.Object, restore func()) {
 	t.Helper()
 	if err := c.Create(ctx, o); err != nil {

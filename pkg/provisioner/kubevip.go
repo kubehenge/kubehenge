@@ -19,26 +19,18 @@ import (
 )
 
 const (
-	// bgpPurpose is the user credential of a cluster's BGP password, shared by its routers.
-	bgpPurpose = "bgp"
-	// kubeVipManifestKey is the key of the control planes' kube-vip static pod in its Secret.
+	bgpPurpose         = "bgp"
 	kubeVipManifestKey = "kube-vip.yaml"
-	// bgpPeerSecret in the workload cluster holds the password MetalLB's peers sign their sessions with.
-	bgpPeerSecret = "kubehenge-bgp" //nolint:gosec // a Secret's name, not a credential
-	// kubeVipAdminConf is where the pod mounts the node's admin kubeconfig, whichever file it is on the host.
-	kubeVipAdminConf = "/etc/kubernetes/admin.conf"
-	// kubeVipKubeconfig names the volume of that kubeconfig.
-	kubeVipKubeconfig = "kubeconfig"
-	capNetAdmin       = "NET_ADMIN"
+	bgpPeerSecret      = "kubehenge-bgp" //nolint:gosec // a Secret's name, not a credential
+	kubeVipAdminConf   = "/etc/kubernetes/admin.conf"
+	kubeVipKubeconfig  = "kubeconfig"
+	capNetAdmin        = "NET_ADMIN"
 )
 
-// KubeVipSecretName is the Secret beside a cluster that holds the control planes' kube-vip static
-// pod while its BGP sessions have a password. The ClusterClasses write the file from it.
 func KubeVipSecretName(cluster string) string {
 	return cluster + "-kube-vip"
 }
 
-// kubeVipHostKubeconfig is the admin kubeconfig a distribution's control-plane node holds.
 func kubeVipHostKubeconfig(d templates.Distribution) string {
 	switch d {
 	case templates.RKE2:
@@ -51,15 +43,10 @@ func kubeVipHostKubeconfig(d templates.Distribution) string {
 	return kubeVipAdminConf
 }
 
-// KubeVipStaticPod is the manifest of kube-vip on a control-plane node, announcing the endpoint
-// over BGP to the routers, each session signed with the password. It is the one the ClusterClasses
-// write inline, apart from the password, which cannot go into a ClusterClass. families are the
-// cluster's address families, the primary first.
 func KubeVipStaticPod(image, hostKubeconfig, endpoint string, bgp *BGP, families []string, password string) ([]byte, error) {
 	peers := make([]string, 0, len(bgp.Peers))
 	for _, p := range bgp.Peers {
 		address := p.Address
-		// kube-vip reads an IPv6 router in brackets, its address holding the separator.
 		if strings.Contains(address, ":") {
 			address = "[" + address + "]"
 		}
@@ -112,11 +99,8 @@ func KubeVipStaticPod(image, hostKubeconfig, endpoint string, bgp *BGP, families
 	return out, nil
 }
 
-// kubeVipNodeIPv4 is where node-ip.sh writes the node's IPv4 address into kube-vip's manifest.
 const kubeVipNodeIPv4 = "kubehenge-node-ipv4"
 
-// kubeVipRouterID is kube-vip's BGP router id: the cluster's own, else the node's address where it
-// is IPv4, else the node's IPv4 address, which node-ip.sh writes into the manifest on the node.
 func kubeVipRouterID(bgp *BGP, families []string) corev1.EnvVar {
 	const name = "bgp_routerid"
 	switch {
@@ -128,26 +112,19 @@ func kubeVipRouterID(bgp *BGP, families []string) corev1.EnvVar {
 	return corev1.EnvVar{Name: name, ValueFrom: &corev1.EnvVarSource{FieldRef: &corev1.ObjectFieldSelector{FieldPath: "status.hostIP"}}}
 }
 
-// bgpState tells whether a cluster's BGP sessions carry a password and whether it is there to use.
 type bgpState int
 
 const (
-	// bgpPlain is a cluster whose sessions carry no password.
 	bgpPlain bgpState = iota
-	// bgpWaiting is a cluster whose sessions need a password that its credential does not hold yet.
 	bgpWaiting
-	// bgpSigned is a cluster whose credential holds the password.
 	bgpSigned
 )
 
-// bgpSecret is the state of a cluster's BGP password, and the password once there is one.
 type bgpSecret struct {
 	password string
 	state    bgpState
 }
 
-// bgpPassword reads the password the cluster's routers' sessions share, and says through an event
-// what is missing when the sessions need one that it cannot give.
 func (r *Reconciler) bgpPassword(ctx context.Context, cluster *clusterv1.Cluster, lb LoadBalancer) (bgpSecret, error) {
 	if !lb.bgp() || lb.BGP == nil || !lb.BGP.Authenticated {
 		return bgpSecret{}, nil
@@ -157,7 +134,6 @@ func (r *Reconciler) bgpPassword(ctx context.Context, cluster *clusterv1.Cluster
 	if err := r.Client.Get(ctx, client.ObjectKey{Namespace: cluster.Namespace, Name: name}, s); err != nil && !apierrors.IsNotFound(err) {
 		return bgpSecret{state: bgpWaiting}, fmt.Errorf("reading the BGP credential %s: %w", name, err)
 	}
-	// A credential that is not there leaves s empty, which fails the checks below.
 	password := string(s.Data[passwordKey])
 	if s.Type != CredentialType || s.Labels[CredentialLabel] != bgpPurpose || password == "" || strings.ContainsAny(password, ":,\n\r\t ") {
 		r.eventf(cluster, "NoBGPPassword", "the BGP sessions need a password in the credential %s: set one in the cluster's load balancer, without colons, commas or spaces", name)
@@ -172,9 +148,6 @@ func (r *Reconciler) eventf(cluster *clusterv1.Cluster, reason, format string, a
 	}
 }
 
-// reconcileKubeVip keeps the Secret the control planes' bootstrap reads kube-vip's static pod from
-// while the cluster's BGP sessions have a password, and takes it away when they have none. It
-// reports whether the cluster is held back, as its control planes cannot start without the Secret.
 func (r *Reconciler) reconcileKubeVip(ctx context.Context, cluster *clusterv1.Cluster, lb LoadBalancer) (bool, error) {
 	p, err := r.bgpPassword(ctx, cluster, lb)
 	switch {
@@ -213,13 +186,10 @@ func (r *Reconciler) writeKubeVipSecret(ctx context.Context, cluster *clusterv1.
 	return nil
 }
 
-// kubeVipImage is the image reference of kube-vip's pinned release.
 func kubeVipImage(i Image) string {
 	return i.Registry + "/" + i.Repository + ":" + i.Tag + "@sha256:" + i.Digest
 }
 
-// deleteBGPPeerSecret takes the password away from the workload cluster once MetalLB's peers sign
-// nothing with it.
 func deleteBGPPeerSecret(ctx context.Context, workload client.Client) error {
 	s := &corev1.Secret{Namespace: metalLBNamespace, Name: bgpPeerSecret}
 	if err := workload.Delete(ctx, s); err != nil && !apierrors.IsNotFound(err) {
@@ -228,8 +198,6 @@ func deleteBGPPeerSecret(ctx context.Context, workload client.Client) error {
 	return nil
 }
 
-// applyBGPPeerSecret keeps the password MetalLB's peers sign their sessions with in the workload
-// cluster, and reports whether it waits for the namespace MetalLB's chart makes.
 func applyBGPPeerSecret(ctx context.Context, workload client.Client, password string) (bool, error) {
 	s := &corev1.Secret{Namespace: metalLBNamespace, Name: bgpPeerSecret}
 	_, err := controllerutil.CreateOrUpdate(ctx, workload, s, func() error {
