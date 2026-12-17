@@ -91,12 +91,18 @@
       "groupName": "Bundled add-ons"
     },
     {
-      "description": "A new Kubernetes minor of the Go modules builds only once controller-runtime and Cluster API release for it, so those minors come in a pull request of their own and the other libraries are not held up.",
+      "description": "A new Kubernetes minor waits for the rest to support it: the Go modules for controller-runtime and Cluster API, the management cluster for its Talos release. So the minor comes in a pull request of its own and nothing else is held up.",
       "matchManagers": ["gomod"],
       "matchFileNames": ["go.mod"],
       "matchPackageNames": ["k8s.io/**", "sigs.k8s.io/controller-runtime", "sigs.k8s.io/cluster-api", "sigs.k8s.io/cluster-api/**"],
       "matchUpdateTypes": ["major", "minor"],
-      "groupName": "Kubernetes libraries"
+      "groupName": "Kubernetes minor"
+    },
+    {
+      "description": "The management cluster's Kubernetes belongs to the same minor, see the rule above.",
+      "matchDepNames": ["kubernetes/kubernetes"],
+      "matchUpdateTypes": ["major", "minor"],
+      "groupName": "Kubernetes minor"
     },
     {
       "description": "Lock file maintenance stays a pull request of its own, whatever the file's group.",
