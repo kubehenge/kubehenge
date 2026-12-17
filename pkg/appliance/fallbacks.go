@@ -15,13 +15,8 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/pve"
 )
 
-// fallbacksFile holds the other Proxmox VE nodes' API addresses, by node name, so that the appliance
-// fails over at once when it starts during an outage of the node it is set up with. It is absent
-// where there is no other node.
 const fallbacksFile = "proxmox-fallbacks.json"
 
-// savedFallbacks reads the file, and says whether it could: a file that does not parse reads as
-// empty.
 func (a *Appliance) savedFallbacks() (map[string]string, bool) {
 	raw, err := os.ReadFile(filepath.Join(a.Dir, fallbacksFile))
 	if errors.Is(err, os.ErrNotExist) {
@@ -34,7 +29,6 @@ func (a *Appliance) savedFallbacks() (map[string]string, bool) {
 	return saved, true
 }
 
-// FallbackURLs are the saved fallbacks' URLs, sorted by node name.
 func (a *Appliance) FallbackURLs() []string {
 	saved, _ := a.savedFallbacks()
 	return urlsByNode(saved)
@@ -48,13 +42,10 @@ func urlsByNode(byNode map[string]string) []string {
 	return urls
 }
 
-// Endpoints are the Proxmox VE API's URL and its fallbacks'.
 func (a *Appliance) Endpoints() []string {
 	return append([]string{a.ProxmoxURL}, a.FallbackURLs()...)
 }
 
-// UseFallbacks has this process's Proxmox VE clients use the saved fallbacks. It does nothing
-// where there are none, which leaves any the command line gave.
 func (a *Appliance) UseFallbacks() error {
 	urls := a.FallbackURLs()
 	if len(urls) == 0 {
@@ -66,10 +57,6 @@ func (a *Appliance) UseFallbacks() error {
 	return nil
 }
 
-// refreshFallbacks reads the Proxmox VE cluster's other nodes with the ticket and saves the URL each
-// one's API is reached at, from here with the CA in use. A node that gave no connection keeps the
-// entry it had, a node that is no longer a member loses its entry, and where Proxmox VE refuses the
-// list every entry stays. It never fails the run: a fallback is best effort.
 func (a *Appliance) refreshFallbacks(ctx context.Context, t *pve.Ticket) {
 	saved, parsed := a.savedFallbacks()
 	cfg := pve.Config{URL: a.ProxmoxURL, CAFile: a.ProxmoxCAFile, Insecure: a.ProxmoxInsecure}

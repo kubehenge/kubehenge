@@ -9,8 +9,6 @@ import (
 	"testing"
 )
 
-// A job may start the moment the one before it has ended, however many children other goroutines
-// are forking then.
 func TestUnlockWhileChildrenFork(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()

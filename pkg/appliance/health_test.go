@@ -21,8 +21,6 @@ import (
 	"time"
 )
 
-// healthServer serves the health route as the interface does, on a certificate the check is given.
-// Answer is the status of each request, where 0 holds the request until the check gives it up.
 func healthServer(t *testing.T, answer func() int) *ServiceCheck {
 	t.Helper()
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -62,7 +60,6 @@ func TestServiceCheck(t *testing.T) {
 		t.Errorf("answering 502: %v", err)
 	}
 
-	// Restarted by systemd after it first answered.
 	status.Store(http.StatusNoContent)
 	var n atomic.Int32
 	c.Restarts = func(context.Context) (int, error) { return int(n.Add(2)), nil }
@@ -71,7 +68,6 @@ func TestServiceCheck(t *testing.T) {
 	}
 }
 
-// A request the deadline cuts off leaves the answer before it as the reason.
 func TestServiceCheckKeepsTheLastAnswer(t *testing.T) {
 	t.Parallel()
 	var asked atomic.Int32
@@ -86,7 +82,6 @@ func TestServiceCheckKeepsTheLastAnswer(t *testing.T) {
 	}
 }
 
-// Another certificate on the address is not the interface's.
 func TestServiceCheckTrustsOnlyItsCertificate(t *testing.T) {
 	t.Parallel()
 	c := healthServer(t, func() int { return http.StatusNoContent })
@@ -112,7 +107,6 @@ func TestServiceCheckTrustsOnlyItsCertificate(t *testing.T) {
 	}
 }
 
-// An expired certificate is still the interface's own, so an upgrade does not roll back over it.
 func TestServiceCheckPassesOnAnExpiredCertificate(t *testing.T) {
 	t.Parallel()
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
@@ -144,15 +138,13 @@ func TestServiceCheckPassesOnAnExpiredCertificate(t *testing.T) {
 	}
 }
 
-// A certificate ACME delivers while the check settles is the interface's own, so the upgrade stays.
 func TestServiceCheckTakesACertificateDeliveredMeanwhile(t *testing.T) {
 	t.Parallel()
 	installer, first, renewed := issueFor127(t, 11), issueFor127(t, 12), issueFor127(t, 13)
 	var serving atomic.Pointer[tls.Certificate]
 	serving.Store(&first.pair)
 	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) }))
-	// StartTLS would add a certificate of its own, served in place of GetCertificate's to a client
-	// that asks by address.
+	// StartTLS would add a certificate of its own, served in place of GetCertificate's to a client that asks by address.
 	srv.Listener = tls.NewListener(srv.Listener, &tls.Config{
 		MinVersion: tls.VersionTLS12, GetCertificate: func(*tls.ClientHelloInfo) (*tls.Certificate, error) { return serving.Load(), nil },
 	})
@@ -178,7 +170,6 @@ func TestServiceCheckTakesACertificateDeliveredMeanwhile(t *testing.T) {
 	}
 }
 
-// A restart is reported with how far into the settle time it was seen, on a clock that waits for no one.
 func TestServiceCheckSaysWhenItWasRestarted(t *testing.T) {
 	t.Parallel()
 	c := healthServer(t, func() int { return http.StatusNoContent })

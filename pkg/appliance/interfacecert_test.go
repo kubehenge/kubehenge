@@ -19,7 +19,6 @@ import (
 	"time"
 )
 
-// issuedFiles is a certificate for 127.0.0.1 that is its own CA, as the files the interface keeps.
 type issuedFiles struct {
 	cert, key []byte
 	pair      tls.Certificate
@@ -62,9 +61,6 @@ func writeFile(t *testing.T, name string, data ...[]byte) string {
 	return path
 }
 
-// After an administrator gave the interface a certificate, an upgrade's health check expects that
-// one, since the installer's file is no longer what is served. A stored file that does not read is
-// not served, so the check goes back to the installer's.
 func TestServiceCheckExpectsTheCertificateAnAdministratorGave(t *testing.T) {
 	t.Parallel()
 	installer, given := issueFor127(t, 1), issueFor127(t, 2)
@@ -108,8 +104,6 @@ func TestStoredInterfaceCertificateReadsOnlyAFileTheInterfaceWouldServe(t *testi
 	}
 }
 
-// When the interface serves the installer's certificate where the check expects the stored one, the
-// refusal names the stored file, which is the certificate the interface should present.
 func TestServiceCheckNamesTheStoredFileItExpected(t *testing.T) {
 	t.Parallel()
 	installer, given := issueFor127(t, 4), issueFor127(t, 5)

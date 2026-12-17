@@ -17,7 +17,6 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/templates"
 )
 
-// flakyServer answers the first fails requests with fail and the rest with body.
 func flakyServer(t *testing.T, fails int32, fail func(w http.ResponseWriter), body []byte) (*httptest.Server, *atomic.Int32) {
 	t.Helper()
 	var requests atomic.Int32
@@ -36,7 +35,6 @@ func status(code int) func(w http.ResponseWriter) {
 	return func(w http.ResponseWriter) { w.WriteHeader(code) }
 }
 
-// cutOff sends half of what it promises and drops the connection, as a proxy that resets it does.
 func cutOff(w http.ResponseWriter) {
 	w.Header().Set("Content-Length", "1000")
 	_, _ = w.Write([]byte(strings.Repeat("x", 500)))
@@ -47,7 +45,6 @@ func cutOff(w http.ResponseWriter) {
 	}
 }
 
-// A busy or failing server, and one that drops the connection, are tried again.
 func TestDownloadsAreTriedAgain(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -87,7 +84,6 @@ func TestDownloadsAreTriedAgain(t *testing.T) {
 	}
 }
 
-// The wait before the second try is a second, and each further wait doubles it.
 func TestDownloadsWaitASecondThenDoubleIt(t *testing.T) {
 	t.Parallel()
 	var mu sync.Mutex
@@ -116,7 +112,6 @@ func TestDownloadsWaitASecondThenDoubleIt(t *testing.T) {
 	}
 }
 
-// A refusal, a wrong checksum and a server that keeps failing end the download.
 func TestDownloadsFailForGood(t *testing.T) {
 	t.Parallel()
 	srv, requests := flakyServer(t, 1, status(http.StatusNotFound), nil)
@@ -148,8 +143,6 @@ func TestDownloadsFailForGood(t *testing.T) {
 	}
 }
 
-// A download that receives nothing for stallTimeout ends and is tried again, however long a
-// download that keeps receiving takes.
 func TestStalledDownloadsAreTriedAgain(t *testing.T) { //nolint:paralleltest // shortens stallTimeout, which every download reads
 	saved := stallTimeout
 	stallTimeout = 200 * time.Millisecond
@@ -166,7 +159,6 @@ func TestStalledDownloadsAreTriedAgain(t *testing.T) { //nolint:paralleltest // 
 			}
 			return
 		}
-		// Slower in all than stallTimeout, but never silent that long.
 		for range 5 {
 			_, _ = w.Write([]byte("tick"))
 			_ = http.NewResponseController(w).Flush()

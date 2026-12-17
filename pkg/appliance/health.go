@@ -18,55 +18,33 @@ import (
 )
 
 const (
-	// healthPoll is how often a check asks the restarted interface.
-	healthPoll = 2 * time.Second
-	// healthRequest bounds one question to it.
+	healthPoll    = 2 * time.Second
 	healthRequest = 5 * time.Second
-	// settleTick is how often the settle time asks again, and how often a report shows it.
-	settleTick = time.Second
+	settleTick    = time.Second
 )
 
-// ServiceCheck tells whether the interface serves after a restart: it answers its health route
-// within Wait, on its own certificate, and is still the same process Settle later, systemd having
-// restarted it no further meanwhile.
 type ServiceCheck struct {
-	// CertFile is the certificate the interface serves, which the check trusts and nothing else.
-	CertFile string
-	// StoredFile is the certificate an administrator gave the interface after the install. The
-	// interface serves it in place of CertFile's whenever it reads cleanly, so the check expects it
-	// then.
+	CertFile   string
 	StoredFile string
-	// Address is where the interface listens, host and port.
-	Address string
-	Wait    time.Duration
-	Settle  time.Duration
-	// Restarts counts the interface's restarts by systemd. It is the unit's NRestarts when nil.
-	Restarts func(ctx context.Context) (int, error)
-	// Report, when set, is told each stage as it starts, ticks and ends.
-	Report func(HealthEvent)
-	// Now and After are the clock the waits run on, the real one when nil.
-	Now   func() time.Time
-	After func(d time.Duration) <-chan time.Time
+	Address    string
+	Wait       time.Duration
+	Settle     time.Duration
+	Restarts   func(ctx context.Context) (int, error)
+	Report     func(HealthEvent)
+	Now        func() time.Time
+	After      func(d time.Duration) <-chan time.Time
 }
 
-// HealthStage is a step of the check that a Report shows.
 type HealthStage int
 
-// The stages in the order the check runs them.
 const (
-	// StageConnecting is the wait for the first answer. Left counts down from Total.
 	StageConnecting HealthStage = iota
-	// StageCertificate says the interface presented File, the certificate expected.
 	StageCertificate
-	// StageAnswered says the interface answered Elapsed after the check began.
 	StageAnswered
-	// StageSettling is the wait that the interface stays up. Left counts down from Total.
 	StageSettling
-	// StageStayedUp ends the check.
 	StageStayedUp
 )
 
-// HealthEvent is one report of a ServiceCheck.
 type HealthEvent struct {
 	Stage   HealthStage
 	Address string
@@ -76,7 +54,6 @@ type HealthEvent struct {
 	Elapsed time.Duration
 }
 
-// CertificateError says the interface presents a certificate other than the one expected.
 type CertificateError struct {
 	Address, File string
 	Expected      *x509.Certificate
@@ -88,8 +65,6 @@ func (e *CertificateError) Error() string {
 		e.Address, e.File, describeCertificate(e.Expected), describeCertificate(e.Presented))
 }
 
-// describeCertificate names a certificate by its subject, issuer and the start of its fingerprint,
-// which tells a replaced certificate from the expected one.
 func describeCertificate(c *x509.Certificate) string {
 	if c == nil {
 		return "none"
@@ -112,7 +87,6 @@ func describeCertificate(c *x509.Certificate) string {
 	return fmt.Sprintf("%s (issued by %s, sha256 %s)", name, issuer, hex.EncodeToString(sum[:8]))
 }
 
-// Healthy is the check.
 func (c *ServiceCheck) Healthy(ctx context.Context) error {
 	began := c.now()
 	err := c.untilAnswers(ctx, began)
@@ -130,9 +104,6 @@ func (c *ServiceCheck) Healthy(ctx context.Context) error {
 	return c.stayUp(ctx, restarts, before)
 }
 
-// Client accepts only the served certificate itself, so the check holds for one Proxmox VE's CA signed,
-// a self-signed one and an administrator's own alike, and asks for it by a name it is valid for.
-// It returns the client and the interface's URL.
 func (c *ServiceCheck) Client() (*http.Client, string, error) {
 	p, err := c.pinnedClient()
 	if err != nil {
@@ -141,7 +112,6 @@ func (c *ServiceCheck) Client() (*http.Client, string, error) {
 	return p.client, p.base, nil
 }
 
-// expectedClient is Client's answer with the certificate it expects and the file that came from.
 type expectedClient struct {
 	client *http.Client
 	base   string
@@ -167,13 +137,11 @@ func (c *ServiceCheck) pinnedClient() (expectedClient, error) {
 	default:
 		return expectedClient{}, errors.New("the interface's certificate names no host")
 	}
-	// The certificate on disk is the only root, and it is verified as of its first valid moment.
-	// Verifying it against the clock fails once it has expired, which would roll back every upgrade
-	// from then on, and the interface warns about the expiry itself.
 	roots := x509.NewCertPool()
 	roots.AddCert(leaf)
 	pinned := &tls.Config{
 		ServerName: name, MinVersion: tls.VersionTLS12, RootCAs: roots,
+		// Verified as of the first valid moment: against the clock an expired certificate would fail and roll back every upgrade.
 		Time: func() time.Time { return leaf.NotBefore },
 		VerifyConnection: func(cs tls.ConnectionState) error {
 			if len(cs.PeerCertificates) == 0 || !bytes.Equal(cs.PeerCertificates[0].Raw, leaf.Raw) {
@@ -219,8 +187,6 @@ func (c *ServiceCheck) report(e HealthEvent) {
 	}
 }
 
-// stayUp waits Settle, asking each second whether the interface was restarted and still answers,
-// so a failure says when it came.
 func (c *ServiceCheck) stayUp(ctx context.Context, restarts func(context.Context) (int, error), before int) error {
 	start := c.now()
 	c.report(HealthEvent{Stage: StageSettling, Total: c.Settle, Left: c.Settle})
@@ -251,13 +217,10 @@ func (c *ServiceCheck) stayUp(ctx context.Context, restarts func(context.Context
 	return nil
 }
 
-// expected is the certificate the interface should serve, and the file it came from.
 func (c *ServiceCheck) expected() (*x509.Certificate, string, error) {
 	return ServedCertificate(c.CertFile, c.StoredFile, time.Now())
 }
 
-// probe asks the health route once, on the certificate on disk now, since ACME may deliver one
-// while the check runs. It returns the file that certificate came from.
 func (c *ServiceCheck) probe(ctx context.Context) (string, error) {
 	p, err := c.pinnedClient()
 	if err != nil {
@@ -275,7 +238,6 @@ func (c *ServiceCheck) probe(ctx context.Context) (string, error) {
 	return p.file, err
 }
 
-// untilAnswers asks until the interface answers or Wait has passed since began.
 func (c *ServiceCheck) untilAnswers(ctx context.Context, began time.Time) error {
 	deadline := began.Add(c.Wait)
 	var last error
@@ -291,7 +253,6 @@ func (c *ServiceCheck) untilAnswers(ctx context.Context, began time.Time) error 
 			c.report(HealthEvent{Stage: StageAnswered, Elapsed: c.now().Sub(began)})
 			return nil
 		}
-		// A request the deadline cut off says less than the answer before it.
 		if last == nil || !cut {
 			last = err
 		}
@@ -323,7 +284,6 @@ func answers(ctx context.Context, client *http.Client, url string) error {
 	return nil
 }
 
-// serviceRestarts is how often systemd restarted the interface since it was last started.
 func serviceRestarts(ctx context.Context) (int, error) {
 	out, err := exec.CommandContext(ctx, "systemctl", "show", "--property=NRestarts", "--value", "kubehenge.service").Output()
 	if err != nil {

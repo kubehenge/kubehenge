@@ -9,8 +9,6 @@ import (
 	"syscall"
 )
 
-// tryLock locks the directory exclusively without waiting. A directory needs no file made for the
-// lock, so the service's user and root share it whoever comes first.
 func tryLock(dir string) (func(), error) {
 	f, err := os.Open(dir) //nolint:gosec // the appliance's own state directory
 	if err != nil {
@@ -24,9 +22,7 @@ func tryLock(dir string) (func(), error) {
 		}
 		return nil, fmt.Errorf("locking jobs in %s: %w", dir, err)
 	}
-	// Unlocked before the close: a child forked meanwhile by any goroutine holds the descriptor until
-	// it execs, and a close alone would leave the lock held by it. A crash still drops the lock with
-	// the process.
+	// Unlock before closing: a child forked meanwhile holds the descriptor until it execs.
 	return func() {
 		_ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
 		_ = f.Close()

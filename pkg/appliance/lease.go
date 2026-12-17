@@ -19,32 +19,19 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/release"
 )
 
-// The lease keeps an appliance from applying the management cluster on a state older than what
-// last changed it: after a snapshot rollback, the restore of an older backup, a storage replica
-// that took over after a crash, or with a second appliance cloned or restored beside the first.
-// Each apply counts a generation up before it changes anything, beside the state and in a
-// ConfigMap in the management cluster. An apply whose state holds a lower generation than the
-// cluster's is refused.
-
 const (
 	leaseConfigMap = "kubehenge-appliance-lease"
 	leaseRelease   = "release"
-	// leaseTimeout bounds each request for the lease, which an apply waits on before it starts.
-	leaseTimeout = 30 * time.Second
+	leaseTimeout   = 30 * time.Second
 )
 
-// StaleStateError is an apply or removal refused because an apply this appliance's state does not
-// know changed the management cluster since.
 type StaleStateError struct {
-	Local   int `json:"local"`
-	Cluster int `json:"cluster"`
-	// The releases that wrote each side, left out where either is unknown.
+	Local          int    `json:"local"`
+	Cluster        int    `json:"cluster"`
 	LocalRelease   string `json:"localRelease,omitempty"`
 	ClusterRelease string `json:"clusterRelease,omitempty"`
 }
 
-// ReleaseTooOldError is an apply or take over refused because a newer release of Kubehenge wrote the
-// management cluster's lease, and applying from this one would lower what it made.
 type ReleaseTooOldError struct {
 	This    string
 	Cluster string
@@ -55,8 +42,6 @@ func (e *ReleaseTooOldError) Error() string {
 		"Upgrade the appliance first with install.sh --upgrade", e.Cluster, e.This)
 }
 
-// refuseOlderRelease refuses where the lease names a newer release than this appliance runs. A lease
-// without a release, or a development build, is never refused.
 func (a *Appliance) refuseOlderRelease(cm *corev1.ConfigMap) error {
 	if cm == nil {
 		return nil
@@ -72,7 +57,6 @@ func (a *Appliance) refuseOlderRelease(cm *corev1.ConfigMap) error {
 	return &ReleaseTooOldError{This: mine.String(), Cluster: theirs.String()}
 }
 
-// staleState is the refusal for a state at generation local, with both releases where they differ.
 func (a *Appliance) staleState(local, cluster int, cm *corev1.ConfigMap) *StaleStateError {
 	e := &StaleStateError{Local: local, Cluster: cluster}
 	if cm != nil && a.Release != "" && cm.Data[leaseRelease] != "" && cm.Data[leaseRelease] != a.Release {
@@ -86,7 +70,6 @@ func (e *StaleStateError) Error() string {
 		"Take it over on the Administration page to go ahead with this state", e.Local, e.Cluster)
 }
 
-// ErrLeaseTaken is another appliance claiming the management cluster at the same moment.
 var ErrLeaseTaken = errors.New("another appliance started applying the management cluster at the same time")
 
 type leaseFile struct {
@@ -95,7 +78,6 @@ type leaseFile struct {
 
 func (a *Appliance) leasePath() string { return filepath.Join(a.workdir(), "lease.json") }
 
-// localGeneration is the generation of the last apply this appliance's state knows, 0 for none.
 func (a *Appliance) localGeneration() int {
 	raw, err := os.ReadFile(a.leasePath())
 	if err != nil {
@@ -122,7 +104,6 @@ func (a *Appliance) setLocalGeneration(g int) error {
 	return nil
 }
 
-// managementClient reaches the management cluster with its admin kubeconfig.
 func (a *Appliance) managementClient(admin []byte) (kubernetes.Interface, error) { //nolint:ireturn // a fake stands in for it in tests
 	if a.ManagementClient != nil {
 		return a.ManagementClient(admin)
@@ -139,8 +120,6 @@ func (a *Appliance) managementClient(admin []byte) (kubernetes.Interface, error)
 	return kube, nil
 }
 
-// clusterLease reads the management cluster's lease: its generation, 0 without one, and the
-// ConfigMap to update, nil without one.
 func clusterLease(ctx context.Context, kube kubernetes.Interface) (int, *corev1.ConfigMap, error) {
 	cm, err := kube.CoreV1().ConfigMaps(interfaceNamespace).Get(ctx, leaseConfigMap, metav1.GetOptions{})
 	if apierrors.IsNotFound(err) {
@@ -156,8 +135,6 @@ func clusterLease(ctx context.Context, kube kubernetes.Interface) (int, *corev1.
 	return g, cm, nil
 }
 
-// writeLease records generation g in the management cluster, creating the ConfigMap where there
-// is none and otherwise updating cm, which fails with a conflict when anyone changed it since.
 func writeLease(ctx context.Context, kube kubernetes.Interface, cm *corev1.ConfigMap, g int, rel string) error {
 	data := map[string]string{"generation": strconv.Itoa(g), leaseRelease: rel}
 	var err error
@@ -177,8 +154,6 @@ func writeLease(ctx context.Context, kube kubernetes.Interface, cm *corev1.Confi
 	return nil
 }
 
-// clusterOf reaches the management cluster the state in env records, or returns nil while the
-// state holds none yet.
 func (a *Appliance) clusterOf(ctx context.Context, env []string) (kubernetes.Interface, error) { //nolint:ireturn // the client managementClient makes
 	if !a.HasState() {
 		return nil, nil //nolint:nilnil // no management cluster yet, so nothing to reach and no error
@@ -190,10 +165,6 @@ func (a *Appliance) clusterOf(ctx context.Context, env []string) (kubernetes.Int
 	return a.managementClient([]byte(admin))
 }
 
-// claimLease counts the generation up before an apply changes anything, on the appliance and then
-// in the management cluster, or refuses the apply with a StaleStateError. A management cluster
-// that does not answer refuses an automatic apply. An administrator's goes ahead, as it may be the
-// repair the cluster needs, and its log says so.
 func (a *Appliance) claimLease(ctx context.Context, j *Job, env []string) error {
 	kube, err := a.clusterOf(ctx, env)
 	if err == nil && kube == nil {
@@ -229,14 +200,11 @@ func (a *Appliance) claimLease(ctx context.Context, j *Job, env []string) error 
 		}
 		return ErrLeaseTaken
 	case err != nil:
-		// The appliance is ahead now, which the next apply records in the cluster.
 		j.Add("The management cluster did not record this apply, which the next one does: " + err.Error())
 	}
 	return nil
 }
 
-// checkLease refuses a removal by a state older than the management cluster's. A cluster that does
-// not answer is no reason to keep it.
 func (a *Appliance) checkLease(ctx context.Context, env []string) error {
 	kube, err := a.clusterOf(ctx, env)
 	if err != nil || kube == nil {
@@ -249,8 +217,6 @@ func (a *Appliance) checkLease(ctx context.Context, env []string) error {
 	return nil
 }
 
-// adoptClusterLease makes this appliance's generation at least the management cluster's, and
-// returns the cluster's. Repeating it changes nothing.
 func (a *Appliance) adoptClusterLease(ctx context.Context, kube kubernetes.Interface) (int, error) {
 	cluster, _, err := clusterLease(ctx, kube)
 	if err != nil {
@@ -262,9 +228,6 @@ func (a *Appliance) adoptClusterLease(ctx context.Context, kube kubernetes.Inter
 	return cluster, nil
 }
 
-// TakeOver makes this appliance's state the one the management cluster follows, after an apply was
-// refused with a StaleStateError. The next apply then undoes what the newer state made that this
-// one does not know.
 func (a *Appliance) TakeOver(ctx context.Context, passphrase string) error {
 	key, err := a.statePassphrase(ctx, passphrase)
 	if err != nil {

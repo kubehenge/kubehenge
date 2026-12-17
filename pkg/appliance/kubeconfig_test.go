@@ -28,15 +28,12 @@ import (
 	"k8s.io/client-go/tools/clientcmd"
 )
 
-// serviceAccountToken stands for a token the API server issued at issued. It lasts life.
 func serviceAccountToken(issued time.Time, life time.Duration) string {
 	claims := fmt.Sprintf(`{"iat":%d,"exp":%d,"sub":"system:serviceaccount:%s:%s"}`,
 		issued.Unix(), issued.Add(life).Unix(), interfaceNamespace, interfaceAccount)
 	return "header." + base64.RawURLEncoding.EncodeToString([]byte(claims)) + ".signature"
 }
 
-// tokenIssuer is the management cluster's TokenRequest API: it makes tokens of the interface's
-// account as of now, or refuses with refuse when set.
 type tokenIssuer struct {
 	mu     sync.Mutex
 	now    time.Time
@@ -107,7 +104,6 @@ func TestInterfaceTokenRenewal(t *testing.T) {
 	issuer := &tokenIssuer{now: start}
 	kube := issuer.client()
 
-	// No management cluster, nothing to renew.
 	if err := a.renewTokenWhenDue(t.Context(), start, kube); err != nil || issuer.requests() != 0 {
 		t.Fatalf("without a management cluster: %v, %d requests", err, issuer.requests())
 	}
@@ -193,7 +189,6 @@ func testCertificate(t *testing.T, notAfter time.Time) string {
 	return base64.StdEncoding.EncodeToString(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}))
 }
 
-// The first of the admin kubeconfig's and talosconfig's certificates to run out counts.
 func TestCredentialsExpire(t *testing.T) {
 	t.Parallel()
 	kubeAt := time.Date(2027, 10, 1, 0, 0, 0, 0, time.UTC)

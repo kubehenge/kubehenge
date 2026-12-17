@@ -9,7 +9,6 @@ import (
 	"time"
 )
 
-// failingTalos refuses to make a backup talosconfig.
 type failingTalos struct{ *fakeManagementTalos }
 
 func (failingTalos) BackupConfig(context.Context, []byte, string, time.Duration) ([]byte, error) {
