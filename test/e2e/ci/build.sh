@@ -1,21 +1,10 @@
 #!/bin/sh
-# Builds once, for every end-to-end lane of a run, what run.sh would otherwise build in each: the
-# kubehenge binary, and the images of the controller, capmox, the Add-on Provider for Helm and the
-# CSI plugin's controller in a registry's storage, which up.sh then serves from the lane's own
-# registry under the same digests. The last three are checked against management-cluster/versions.tf
-# as scripts/provider-image.sh always checks them.
-#
-#   test/e2e/ci/build.sh <out directory>
-#
-# Writes <out>/kubehenge, <out>/registry and <out>/controller-digest; run.sh uses them once they are
-# in <work directory>/build.
 set -eu
 
 out=${1:?usage: $0 <out directory>}
 script=$(readlink -f "$0")
 here=$(dirname "${script}")
 repo=$(readlink -f "${here}/../../..")
-# The registry up.sh runs, pinned there.
 REGISTRY_IMAGE=$(sed -n 's/^REGISTRY_IMAGE=//p' "${here}/up.sh")
 [ -n "${REGISTRY_IMAGE}" ]
 # shellcheck source=test/e2e/ci/pull-registry.sh
@@ -29,8 +18,6 @@ docker run -d --name kubehenge-e2e-build-registry -p 127.0.0.1:5000:5000 \
 trap 'docker rm -f kubehenge-e2e-build-registry > /dev/null' EXIT
 registry=127.0.0.1:5000
 
-# The providers' builds spend most of their time fetching their source and Go toolchain, so they run
-# beside the controller's.
 make -s -C "${repo}" capmox-image CAPMOX_IMAGE="${registry}/kubehenge/cluster-api-provider-proxmox" \
     KO_FLAGS=--insecure-registry > "${out}/capmox.log" 2>&1 &
 capmox=$!

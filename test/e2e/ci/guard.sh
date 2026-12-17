@@ -1,86 +1,26 @@
 #!/bin/sh
-# Keeps a test that outgrows the machine running it an ordinary failure, with what outgrew it in the
-# log and the artifacts, rather than a runner that stops answering and keeps neither:
-#
-#   test/e2e/ci/guard.sh protect
-#       the runner's own processes, its agent's ancestors and the services its connection needs, out
-#       of the OOM killer's choice, and its agent's memory out of reclaim, so that pressure ends a
-#       guest, which the test reports, and never the runner
-#   test/e2e/ci/guard.sh watch <pid file> <record> [<vmstat record>] [<path>...]
-#       every KUBEHENGE_E2E_GUARD_INTERVAL seconds (5) until stopped: the machine's memory, page
-#       cache, swap and pressure, what of the swap zswap holds in memory and the free space of each
-#       path's file system (/ by default) into <record>; once a sample crosses a floor while the
-#       test that <pid file> names runs, its report into <record>.fail, and the test ended. With
-#       KUBEHENGE_E2E_GUARD_TALOSCONFIG naming a talosconfig, each sample also holds the management
-#       node's own memory, read from inside it, whenever that file is there and the node answers
-#   test/e2e/ci/guard.sh run <pid file> <record> <command>...
-#       the command in a session of its own, whose ID it leaves in <pid file>, then the report of the
-#       watch that ended it, if one did, and the stretches the guests left the machine short of
-#       memory without swap. Every KUBEHENGE_E2E_GUARD_REPORT seconds (60) while it runs, the
-#       record's latest sample too: a runner that is lost uploads no artifacts, and its log up to
-#       then is all that is kept
-#   test/e2e/ci/guard.sh peaks <record>
-#       the least room and the most pressure the record holds, beside the floors
-#   test/e2e/ci/guard.sh crossed <sample>
-#       the floors one line of the record crosses, as watch judges them
-#   test/e2e/ci/guard.sh short <record>
-#       how long the record's memory, swap not counted, stayed under memory_floor, if a minute or more
-#   test/e2e/ci/guard.sh strained <record>
-#       where the record's memory pressure or its reads back from swap passed their lines, if they did
-#   test/e2e/ci/guard.sh starved <record>
-#       succeeds, naming why, when the record shows a stretch from short or pressure from strained
-#
-# The floors leave the machine room to stop the test, collect from the guests and upload the
-# artifacts, and lie well past what the tests take when they pass. A record's swapped_in, the MiB
-# read back from swap since the watch began, shows a test that leans on swap where it should not.
-# Guests that outgrow the machine's memory slow down rather than fail at once. What slows them is
-# pressure, the time every task waits on memory, and reads back from swap, not how little is
-# available: the kernel keeps a reserve and cache it does not count as available. So run names
-# pressure or swap reads past their lines beside the test's own failure, or as a warning when it
-# passed, and prints a stretch under memory_floor only as a figure.
 set -eu
 
 here=$(dirname "$0")
 proc=${KUBEHENGE_E2E_GUARD_PROC:-/proc}
 interval=${KUBEHENGE_E2E_GUARD_INTERVAL:-5}
 report_every=${KUBEHENGE_E2E_GUARD_REPORT:-60}
-# Seconds the management node has to answer each read.
 talos_timeout=4
 management_record=''
 
-# MiB of memory and swap together. Below it the kernel is about to choose a process to end, and
-# collecting from the guests needs some hundreds of MiB of its own.
 room_floor=1536
-# MiB of memory available, swap not counted, and the seconds under it that run reports as a figure.
-# With 10.2 to 11 GiB of guests the machine kept 1280 MiB available or more, with 12 GiB 476 to
-# 520 MiB, and the tests passed without pressure.
 memory_floor=1024
 memory_floor_hold=60
-# The lines that name a test whose guests strain the machine. Percent of 10 seconds in which every
-# task that could run waited on memory: lanes that read nothing back from swap peaked at 9 %, and
-# those that leaned on swap at 17 to 30 %. MiB read back from swap in a minute: the same lanes read
-# 0, and those 570 to 1220.
 pressure_line=10
 swap_in_line=256
-# Percent of the last minute in which every task that could run waited on memory: the machine
-# thrashing, too slow to answer for itself.
 stall_ceiling=50
-# MiB free on each watched file system, which the guests' disks, the logs and the artifacts fill.
 disk_floor=2048
-# Memory kept from reclaim for the runner's agent and the steps it runs, which share its cgroup: a
-# few hundred MiB for the agent, the rest for the test's own tools.
 runner_memory=$((1024 * 1048576))
 
-# counter <name>: the kernel's count of that event since boot, from vmstat.
 counter() {
     awk -v name="$1" '$1 == name { n = $2 } END { print n + 0 }' "${proc}/vmstat" 2> /dev/null || echo 0
 }
 
-# sample <OOM kills before the watch> <pages swapped in before it> <path>...: one line of the record:
-# the time, then each value as name=value, in MiB and in percent of the last minute. cache is the
-# page cache but tmpfs, which swap backs. Each pressure comes twice: over the last minute, which the
-# stall ceiling judges, and over the last 10 seconds as <kind>_<some|full>10, where a stall of a few
-# seconds shows rather than averages away.
 sample() {
     kills_before=$1 swapins_before=$2
     shift 2
@@ -97,7 +37,6 @@ sample() {
             "${proc}/pressure/${kind}")"
     done
     kills=$(counter oom_kill)
-    # Pages of 4 KiB, the size x86's kernel swaps.
     swapins=$(counter pswpin)
     line="${line} oom_kills=$((kills - kills_before)) swapped_in=$(((swapins - swapins_before) / 256))"
     for path in "$@"; do
@@ -110,17 +49,11 @@ sample() {
     printf '%s\n' "${line}"
 }
 
-# management <talosconfig> <file>: every interval until stopped, the management node's memory into
-# the file, as name=value: mgmt_used (its memory less what it has available), mgmt_available and its
-# memory pressure, named as the machine's are, with mgmt_ before them. The file goes while the
-# talosconfig is missing or the node does not answer. A loop of its own, so that a node slow to
-# answer never holds the guard's own samples back.
 management() {
     config=$1 out=$2
     while :; do
         figures=''
         if [ -s "${config}" ]; then
-            # The talosconfig lists every node: the first is asked, as talosctl reads one at a time.
             node=$(awk '/^ *nodes:/ { f = 1; next } f && /^ *- / { sub(/^ *- */, ""); print; exit } f { exit }' "${config}")
             if [ -n "${node}" ]; then
                 meminfo=$(timeout -k 1 "${talos_timeout}" talosctl --talosconfig "${config}" -n "${node}" read /proc/meminfo 2> /dev/null < /dev/null || true)
@@ -143,7 +76,6 @@ management() {
     done
 }
 
-# crossed <sample>: each floor the sample crosses, separated by "; ", or nothing.
 crossed() {
     printf '%s\n' "$1" | awk -v room="${room_floor}" -v stall="${stall_ceiling}" -v disk="${disk_floor}" '
         { for (i = 2; i <= NF; i++) { eq = index($i, "="); v[substr($i, 1, eq - 1)] = substr($i, eq + 1) } }
@@ -162,9 +94,6 @@ crossed() {
         }'
 }
 
-# short <record>: the stretches the record's available memory stayed under memory_floor for
-# memory_floor_hold seconds or more, in one line: their seconds together, the longest with its start
-# and end, and the least memory available. Nothing when there is none.
 short() {
     [ -s "$1" ] || return 0
     awk -v floor="${memory_floor}" -v hold="${memory_floor_hold}" '
@@ -197,8 +126,6 @@ short() {
         }' "$1"
 }
 
-# strained <record>: in one line, the record's most memory pressure over 10 seconds and its most MiB
-# read back from swap in a minute, each with its time, if either passed its line. Nothing otherwise.
 strained() {
     [ -s "$1" ] || return 0
     awk -v pressure="${pressure_line}" -v swap="${swap_in_line}" '
@@ -228,8 +155,6 @@ strained() {
         }' "$1"
 }
 
-# starved <record>: the stretch short finds, or the pressure strained finds, in one line, and success;
-# nothing and failure when the record holds neither. Reads back from swap alone do not count.
 starved() {
     stretch=$(short "$1")
     strain=$(strained "$1")
@@ -238,9 +163,6 @@ starved() {
     printf '%s\n' "${stretch}${stretch:+${pressure:+; }}${pressure}"
 }
 
-# report <why> <sample> <vmstat record>: what holds the memory when a floor is crossed: the guests by
-# name, the largest other processes, the last minute of vmstat, the pressure, and what the kernel
-# said of memory.
 report() {
     printf 'FAIL: the runner is running out of room, so the test was ended while it can still report: %s\n' "$1"
     printf 'the sample: %s\n' "$2"
@@ -264,7 +186,6 @@ report() {
     sudo -n dmesg 2> /dev/null | grep -iE 'oom|out of memory|killed process|hung task' | tail -n 20 || true
 }
 
-# stop <process group>: asks the test to end, so that its own traps run, then ends what is left of it.
 stop() {
     kill -TERM "-$1" 2> /dev/null || true
     waited=0
@@ -295,8 +216,6 @@ watch() {
         line=$(sample "${kills_at_start}" "${swapins_at_start}" "$@")
         printf '%s\n' "${line}" >> "${record}"
         group=$(cat "${pidfile}" 2> /dev/null || true)
-        # Only while the test runs: before it there is nothing to end, and after it the floors are
-        # Collect's to cross.
         if [ -z "${fired}" ] && [ -n "${group}" ] && kill -0 "${group}" 2> /dev/null; then
             why=$(crossed "${line}")
             if [ -n "${why}" ]; then
@@ -336,8 +255,6 @@ run() {
         cat "${record}.fail"
         [ "${code}" -ne 0 ] || code=1
     fi
-    # Guests that strain the machine fail later as something else, such as a lost lease; the
-    # pressure names the cause beside it.
     strain=$(strained "${record}")
     if [ -n "${strain}" ]; then
         level=warning
@@ -397,8 +314,6 @@ peaks() {
 }
 
 protect() {
-    # Whoever started this, up to init: the step's shell, the agent's worker and listener and what
-    # started them; and the agent by name, with the services that keep it connected.
     pids=''
     pid=${PPID}
     while [ "${pid:-1}" -gt 1 ]; do

@@ -1,71 +1,15 @@
 #!/bin/sh
-# What the VMs of the Proxmox VE that test/e2e/ci/up.sh started take of the machine running it, and
-# what their guests hold when a test fails:
-#
-#   test/e2e/ci/guests.sh record <file>    every 15 s until stopped: each VM's CPU time, memory, swap,
-#                                          bytes received, bytes read from disk and time stalled
-#                                          and, while memory is short, has the guests drop their page
-#                                          cache, noting each in <file>.trims. Where the test names
-#                                          floors, it sets each guest's balloon minimum, noting each
-#                                          in <file>.balloons
-#   test/e2e/ci/guests.sh consoles <dir>   every second until stopped: reads the serial console of
-#                                          each VM either Proxmox VE container runs, which its boot
-#                                          loader and kernel write to, into <dir>/<container>-<VM ID>.log,
-#                                          redacted. It shows why a VM stopped before its guest agent
-#                                          or its logs could: a check in its initramfs, a panic. QEMU
-#                                          drops what a console prints while nothing reads it, so the
-#                                          first second of a boot may be missing
-#   test/e2e/ci/guests.sh now              the same sample once, to standard output
-#   test/e2e/ci/guests.sh trim <file>      the page cache step once
-#   test/e2e/ci/guests.sh summary <file>   from that record, each minute's CPUs, memory, download and
-#                                          disk read rates and stalls by VM, and each VM's peaks:
-#                                          what a test's steps ask of the machine
-#   test/e2e/ci/guests.sh collect <dir> [<work dir>]
-#                                          from inside each running VM, through its guest agent: its
-#                                          state, the distribution's, the kernel's and cloud-init's
-#                                          logs, the logs of the control plane's static pods and of
-#                                          restarted containers, the deletes its API server audited,
-#                                          and its etcd members' view of their
-#                                          cluster; from a Talos VM, whose guest agent runs no
-#                                          commands, the same through Talos's API
-#   test/e2e/ci/guests.sh etcd <file> [<work dir>]
-#                                          the management cluster's etcd, from each management
-#                                          node's etcd log: its slow disk syncs and slow requests,
-#                                          counted with their longest, into <file>
-#
-# record and summary read the VMs' QEMU processes on this machine, which runs Proxmox VE's container
-# on its own kernel; collect runs the commands in the container. Everything collect writes passes
-# through redact, and each part is cut at a few megabytes.
-#
-# collect reads a Talos VM from this machine with talosctl and the talosconfig of the VM's cluster:
-# the management cluster's from the Terraform/OpenTofu state in run.sh's work directory (by default
-# $RUNNER_TEMP/e2e, where the workflow keeps it), or where the appliance made the cluster, from the
-# copy its test keeps in the Proxmox VE container (keep_management_credentials in
-# test/e2e/common.sh). A workload cluster's comes from its <cluster>-talosconfig Secret, read with
-# the management cluster's kubeconfig from the same places. They stay in a private
-# directory that collect removes when it ends, never in what it writes. A VM runs Talos when it is
-# tagged management (the management cluster's nodes) or talos-<release>, or when its cluster has a
-# talosconfig. Each talosctl call is cut off after KUBEHENGE_E2E_TALOSCTL_TIMEOUT seconds (60), and
-# a node whose API does not answer the first is asked nothing more.
 set -eu
 
 proc=${KUBEHENGE_E2E_GUESTS_PROC:-/proc}
 
-# A VM's QEMU process names its VM ID and name on its command line.
-qemu_arg() { # pid option
+qemu_arg() {
     tr '\0' '\n' < "${proc}/$1/cmdline" | sed -n "/^$2\$/{n;s/,.*//;p;q;}"
 }
 
-# sample: one line per running VM: the time, its QEMU process, VM ID and name, CPU ticks, resident
-# and swapped KiB, the bytes it has received, the bytes read from disk for it, and the microseconds
-# some of its threads waited on CPU, on memory and on disk, each - where the machine does not say.
-# The bytes read are its disks' and its memory brought back from swap, which the kernel counts to
-# the process that faulted. The waits are its cgroup's pressure stall totals: a guest whose vCPUs
-# wait on the machine's CPUs shows under CPU, one whose disk reads queue under disk.
 sample() {
     now=$(date -u +%T)
     for pid in $(pgrep -x kvm || true); do
-        # A VM that stops between the list and the read is left out of this sample.
         vmid=$(qemu_arg "${pid}" -id 2> /dev/null)
         name=$(qemu_arg "${pid}" -name 2> /dev/null)
         if [ -z "${vmid}" ] || [ -z "${name}" ]; then
@@ -85,7 +29,6 @@ sample() {
         stalls=''
         for kind in cpu memory io; do
             stall=''
-            # The root's totals are the machine's, not the VM's.
             [ "${cgroup:-/}" = / ] ||
                 stall=$(awk '$1 == "some" { for (i = 2; i <= NF; i++) if ($i ~ /^total=/) print substr($i, 7) }' \
                     "/sys/fs/cgroup${cgroup}/${kind}.pressure" 2> /dev/null || true)
@@ -96,19 +39,9 @@ sample() {
     done
 }
 
-# MiB of memory available on this machine below which record has the guests drop their page cache.
-# A guest keeps all the memory it was given resident, mostly page cache of what it read once, so
-# the machine swaps guest memory out while the guests hold little they need. A guest dropping its
-# page cache frees only clean pages no process maps, and free page reporting hands them back:
-# 2 GiB of one guest's within 20 s on Proxmox VE. 0 turns it off.
 trim_below=${KUBEHENGE_E2E_TRIM_BELOW:-2048}
-# Seconds before the same guest is asked again, as its page cache fills again from what it reads.
 trim_every=120
 
-# trim <trims file>: while memory is short, asks each running guest not asked in the last
-# trim_every seconds to drop its page cache, and notes each guest that did with the MiB the machine
-# had available. A guest whose agent runs no commands, such as Talos's or one still booting, is
-# asked again in trim_every seconds.
 trim() {
     [ "${trim_below}" -gt 0 ] || return 0
     available=$(awk '/^MemAvailable:/ { print int($2 / 1024) }' "${proc}/meminfo")
@@ -131,13 +64,6 @@ trim() {
     done
 }
 
-# balloon <notes file>: gives each running guest the least memory its balloon may take it down to,
-# once, and notes each in the file with the VM ID and MiB. KUBEHENGE_E2E_BALLOON_FILE (by default
-# balloon.txt in RUNNER_TEMP) holds one "<name pattern> <MiB>" per line, the first pattern a
-# guest's name matches counting, which the workload test writes once it has sized the nodes. Proxmox VE takes memory back from a guest only
-# while the machine is over 80 % memory use, and the guest gives up its page cache first. A guest
-# that no pattern names, such as the management node, keeps its balloon as it is. A guest that
-# does not take the setting yet is tried again in 15 seconds.
 balloon() {
     floors=${KUBEHENGE_E2E_BALLOON_FILE:-${RUNNER_TEMP:-/tmp}/balloon.txt}
     [ -s "${floors}" ] || return 0
@@ -215,7 +141,6 @@ summary() {
         echo "guests whose balloon may take them down, with the MiB:"
         awk '{ printf "  %s: %s MiB, set at %s\n", $2, $3, $1 }' "$1.balloons"
     elif [ -s "${KUBEHENGE_E2E_BALLOON_FILE:-${RUNNER_TEMP:-/tmp}/balloon.txt}" ]; then
-        # A lane that is sized for its balloons must never run without them unseen.
         echo "::error::The test named balloon floors, but no VM's name matched one, so no balloon was set."
         status=1
     fi
@@ -227,7 +152,6 @@ summary() {
     return "${status}"
 }
 
-# load <record>: the record's minutes and peaks by VM.
 load() {
     hz=$(getconf CLK_TCK)
     awk -v hz="${hz}" '
@@ -295,9 +219,6 @@ load() {
         }' "$1"
 }
 
-# Tokens the distributions and their components might print: k3s's and RKE2's join tokens, and any
-# value given as a token, password, secret or bearer. Line by line, so a console's log is whole up to
-# the moment it is read.
 redact() {
     sed -u -E -e 's/(K10[0-9a-f]+::[a-z]+:)[^[:space:]",]+/\1<redacted>/g' \
         -e 's/((token|password|secret)"?[[:space:]]*[=:][[:space:]]*"?)[^[:space:]",}]{8,}/\1<redacted>/gI' \
@@ -406,8 +327,6 @@ guest_script() {
     esac
 }
 
-# in_guest <vmid> <commands>: runs the commands in the VM through its guest agent and prints their
-# output, error output and exit code, or why they could not run.
 in_guest() {
     if ! result=$(docker exec kubehenge-e2e-pve qm guest exec "$1" --timeout 120 -- sh -c "$2" 2>&1); then
         printf '%s\n' "${result}"
@@ -422,17 +341,12 @@ in_guest() {
 
 talos_timeout=${KUBEHENGE_E2E_TALOSCTL_TIMEOUT:-60}
 
-# talosctl_node <talosctl arguments...>: asks the node at ${talos_address} directly with
-# ${talos_config}, rather than through a control plane, and leaves what talosctl printed in
-# ${private}/talosctl.out and its exit code in talos_code, 124 or 137 when it was cut off.
 talosctl_node() {
     talos_code=0
     timeout -k 10 "${talos_timeout}" talosctl --talosconfig "${talos_config}" --endpoints "${talos_address}" \
         --nodes "${talos_address}" "$@" < /dev/null > "${private}/talosctl.out" 2>&1 || talos_code=$?
 }
 
-# talos <lines> <talosctl arguments...>: the command, the last lines of what it printed and its exit
-# code, as in_guest ends what a guest printed.
 talos() {
     talos_lines=$1
     shift
@@ -445,21 +359,16 @@ talos() {
     esac
 }
 
-# talos_pod_logs: the API server's logs as the kubelet keeps them on the node, readable while the
-# API is down, and the previous log of every container that restarted, as guest_script's logs part
-# reads them elsewhere. Talos runs etcd as a service, whose log is in the services part.
 talos_pod_logs() {
     talos 100000 list /var/log/pods -r > "${private}/pod-list"
     if [ "${talos_code}" -ne 0 ]; then
         cat "${private}/pod-list"
         return 0
     fi
-    # talosctl names each file below the directory it lists.
     awk '$NF ~ /\.log$/ && $1 != "==" { f = $NF; if (f !~ /^\//) f = "/var/log/pods/" f; print f }' \
         "${private}/pod-list" > "${private}/pod-logs"
     grep -E '^/var/log/pods/kube-system_kube-apiserver-[^/]+/[^/]+/[^/]+$' "${private}/pod-logs" |
         while read -r f; do talos 1500 read "${f}"; done
-    # The kubelet numbers a container's runs, and keeps the one before the current.
     awk '{ d = $0; sub(/[^\/]+$/, "", d); n = substr($0, length(d) + 1) + 0; count[d]++
             if (!(d in low) || n < low[d]) { low[d] = n; first[d] = $0 } }
         END { for (d in count) if (count[d] > 1) print first[d] }' "${private}/pod-logs" |
@@ -469,10 +378,6 @@ talos_pod_logs() {
         done
 }
 
-# talos_part <part>: one part of a Talos node's state, as guest_script prints another VM's: the
-# machine's stage, its services' states and events, its memory, pressure and processes and the
-# kubelet's containers and Talos's TCP connections; its services' logs; the pods' logs; the kernel's log; etcd's members, status
-# and alarms. ${talos_services} names the node's services as it listed them.
 talos_part() {
     case $1 in
         state)
@@ -480,14 +385,12 @@ talos_part() {
             talos 100 get machinestatus -o yaml
             for s in ${talos_services}; do talos 60 service "${s}"; done
             talos 100 memory
-            # Each cgroup's peak names what grew when Talos's OOM controller killed a pod.
             talos 400 cgroups --preset memory
             for f in /proc/uptime /proc/loadavg /proc/pressure/cpu /proc/pressure/memory /proc/pressure/io; do
                 talos 10 read "${f}"
             done
             talos 1000 processes
             talos 1000 containers --kubernetes
-            # Talos's own connections, its log destination's among them.
             talos 300 netstat --tcp --all --programs
             ;;
         services)
@@ -504,8 +407,6 @@ talos_part() {
     esac
 }
 
-# talos_collect <dir>: a Talos VM's parts, read through its API. A node whose API does not answer is
-# asked once, and its state says why.
 talos_collect() {
     {
         echo "Talos, read through its API at ${talos_address}"
@@ -523,7 +424,6 @@ talos_collect() {
         "${private}/talosctl.out")
     [ -n "${talos_services}" ] || talos_services='machined apid trustd containerd cri kubelet etcd '
     for part in state services logs kernel etcd; do
-        # etcd runs on the control planes only.
         if [ "${part}" = etcd ]; then
             case " ${talos_services}" in
                 *" etcd "*) ;;
@@ -536,14 +436,8 @@ talos_collect() {
     done
 }
 
-# kept_credentials is where the appliance's test keeps the management cluster's credentials in the
-# Proxmox VE container. run.sh gives it the same path as KUBEHENGE_E2E_KEEP.
 kept_credentials=/root/kubehenge/management
 
-# management_credential <kubeconfig|talosconfig> <file>: the management cluster's credential into
-# the file, or why it could not be had into <file>.why. It is the Terraform/OpenTofu output where the
-# job applied the module. In a lane where the appliance made the cluster, run.sh's mgmt directory
-# holds no state and no providers, and the credential is the copy the appliance's test kept.
 management_credential() {
     if [ -z "${work}" ] || [ ! -f "${work}/mgmt/terraform.tfstate" ]; then
         echo "no Terraform/OpenTofu state in '${work}/mgmt'" > "$2.why"
@@ -571,9 +465,6 @@ mgmt_kubectl() {
     timeout -k 10 60 kubectl --kubeconfig "${kubeconfig}" --request-timeout=20s "$@" < /dev/null
 }
 
-# talos_machines: each machine Cluster API made on Proxmox VE as "<VM ID> <namespace> <cluster>
-# <address>" in ${private}/machines, from the management cluster; nothing, with why in
-# ${private}/machines.why, when it does not answer. Clears kubeconfig then.
 talos_machines() {
     : > "${private}/machines"
     kubeconfig=${work:+${work}/kubeconfig.yaml}
@@ -598,8 +489,6 @@ talos_machines() {
         : > "${private}/machines"
 }
 
-# cluster_talosconfig <namespace> <cluster> <file>: the workload cluster's talosconfig from its
-# Secret into the file, once, or why there is none into <file>.why.
 cluster_talosconfig() {
     if [ -e "$3" ] || [ -e "$3.why" ]; then
         return 0
@@ -619,16 +508,12 @@ cluster_talosconfig() {
     rm -f "$3.base64"
 }
 
-# agent_address <VM ID>: the VM's first IPv4 address as its guest agent reports it, past loopback and
-# the links a CNI adds.
 agent_address() {
     timeout -k 10 60 docker exec kubehenge-e2e-pve qm guest cmd "$1" network-get-interfaces < /dev/null 2> /dev/null |
         jq -r '[.[]? | select(.name | test("^(lo|cni|flannel|veth|cilium|lxc|kube-|vxlan|tunl|cali|docker|dummy)") | not) |
             ."ip-addresses"[]? | select(."ip-address-type" == "ipv4") | ."ip-address"][0] // empty' 2> /dev/null || true
 }
 
-# talos_vm <VM ID> <tags>: whether the VM runs Talos. If it does, sets talos_config to its cluster's
-# talosconfig and talos_address to where its API answers, or talos_why to why it cannot be read.
 talos_vm() {
     talos_config='' talos_address='' talos_why=''
     machine=$(awk -v id="$1" '$1 == id { print $2, $3, $4; exit }' "${private}/machines")
@@ -694,8 +579,6 @@ collect() {
                 fi
                 continue
             fi
-            # A VM whose agent does not answer, or that has no shell, is tried once; its first part
-            # says why.
             commands=$(guest_script state)
             in_guest "${vmid}" "${commands}" 2>&1 | redact | head -c 1000000 > "${dir}/state.txt"
             grep -q '^exit code: 0$' "${dir}/state.txt" || continue
@@ -706,9 +589,6 @@ collect() {
         done
 }
 
-# etcd_figures <node> <log>: from a node's etcd log, the time it covers, its slow disk syncs (etcd
-# warns past 1 s), its slow requests (past 100 ms) and its requests that timed out, each with the
-# longest it logged.
 etcd_figures() {
     awk -v node="$1" '
         # A Go duration as etcd logs it, such as 958.16ms or 1m2.5s, in milliseconds.
@@ -737,8 +617,6 @@ etcd_figures() {
         }' "$2"
 }
 
-# etcd_latency <file> <work dir>: etcd_figures for each management node, through Talos's API with
-# the management cluster's talosconfig, into the file. Says so when there is no cluster to read.
 etcd_latency() {
     work=$2
     private=$(mktemp -d)

@@ -1,45 +1,7 @@
 #!/bin/sh
-# Puts the guests of an end-to-end lane behind TLS inspection or a proxy, and judges what the lane
-# did behind it. Only the guests' bridge (172.20.99.0/24) is affected: the runner, Proxmox VE's own
-# downloads and every connection to a private address go as they always do.
-#
-#   test/e2e/ci/egress.sh start <work directory> <kind>
-#   test/e2e/ci/egress.sh stop <work directory>
-#   test/e2e/ci/egress.sh check <work directory> <kind> <source>...
-#
-# <kind> is one of:
-#   tls-inspection           mitmproxy in transparent mode re-signs every guest connection to port 443
-#   tls-inspection-recovery  the same, for a lane that gives the Site CA only after a first failure
-#   proxy                    only a CONNECT proxy that asks for credentials and tunnels leads out
-#   proxy-inspecting         only a CONNECT proxy that re-signs TLS, with no credentials, leads out
-#
-# A workload cluster's proxy setting takes no credentials, since node files are plain text, so behind
-# proxy its nodes go through a second listener of the same tunnelling proxy that asks for none.
-# Behind proxy-inspecting the workload cluster sets no proxy and its nodes take the management side's.
-#
-# start writes <work directory>/egress/env for run.sh to read, and mitmproxy's log, flows.log, there.
-# <source> is an address of the guests' bridge as an extended regular expression, such as
-# 172\.20\.99\.1[1-3]: check fails unless the flow log shows each of them going through the proxy.
-# The assertions run alone on a flow log:
-#
-#   test/e2e/ci/egress.sh intercepted <flow log> <source>...   # each made an HTTPS request mitmproxy re-signed
-#   test/e2e/ci/egress.sh tunnelled <flow log> <source>...     # each opened a connection through the proxy
-#   test/e2e/ci/egress.sh internal <flow log>                  # none asked for an internal address
-#   test/e2e/ci/egress.sh leaks <secret file> <file>...        # none of the files holds the secret
-#   test/e2e/ci/egress.sh ready <host> <port> <seconds>        # something accepts connections on the port
-#
-# The tls-inspection kinds re-sign with an intermediate whose issuer field names its root in other
-# bytes than the root's own subject (test/e2e/tlsca), and the guests get only the root as the Site CA.
-# Where only the proxy leads out, the guests' time server is the runner (test/e2e/ntp).
-#
-# mitmproxy's log at flow detail 1 holds a line "<client>:<port>: <method> <URL> <version>" for each
-# request it read inside a connection it re-signed, and "[<time>][<client>:<port>] server connect
-# <host>:<port> (<address>:<port>)" for each connection it opened, a tunnelled one included.
 set -eu
 
 guest_net=172.20.99.0/24
-# What the guests reach without leaving the machine: the runner (172.21.99.1), Proxmox VE and the
-# registry beside it, and the VMs' own bridge.
 private_nets='10.0.0.0/8 172.16.0.0/12 192.168.0.0/16'
 proxy_address=172.21.99.1
 transparent_port=8080
@@ -47,15 +9,12 @@ proxy_port=3128
 node_proxy_port=3129
 proxy_user=e2e
 repo=$(cd "$(dirname "$0")/../../.." && pwd)
-# The exceptions the guests get: Proxmox VE, the networks of the lab and the management cluster's
-# default pod and service ranges.
 no_proxy='pve,localhost,127.0.0.1,.svc,.cluster.local,172.20.99.0/24,172.21.99.0/24,10.244.0.0/16,10.96.0.0/12'
 table=kubehenge_e2e_egress
 pve=kubehenge-e2e-pve
 
 usage="usage: $0 start <work directory> <kind> | stop <work directory> | check <work directory> <kind> <source>..."
 
-# kind_known <kind>: refuses a kind that is none of the four.
 kind_known() {
     case $1 in
         tls-inspection | tls-inspection-recovery | proxy | proxy-inspecting) ;;
@@ -66,7 +25,6 @@ kind_known() {
     esac
 }
 
-# intercepted <flow log> <source>...
 intercepted() {
     intercepted_log=$1
     shift
@@ -80,7 +38,6 @@ intercepted() {
     return "${intercepted_missing}"
 }
 
-# tunnelled <flow log> <source>...
 tunnelled() {
     tunnelled_log=$1
     shift
@@ -94,7 +51,6 @@ tunnelled() {
     return "${tunnelled_missing}"
 }
 
-# internal <flow log>: fails when the proxy opened a connection to Proxmox VE or to a private address.
 internal() {
     internal_hits=$(sed -n 's/^\[[0-9:.]*\]\[[^]]*\] server connect \([^ ]*\) .*/\1/p' "$1" |
         grep -E '^(pve(:|$)|(10|127)\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.)' | sort -u || true)
@@ -105,7 +61,6 @@ internal() {
     fi
 }
 
-# leaks <secret file> <file>...: files that do not exist are skipped.
 leaks() {
     leaks_secret=$1
     shift
@@ -121,11 +76,6 @@ leaks() {
     return "${leaks_found}"
 }
 
-# guest_nat <-I|-D>: the guests' public traffic leaves Proxmox VE's container with its own address
-# where interception or the proxy's firewall has to see it, and as before to private addresses.
-# Rules are inserted in front of the container's masquerade, which stays for what is left, and the
-# last one inserted is the first to match: the proxy's own address is the only private one that
-# keeps the guest's address, as the proxy's log tells guests apart by it.
 guest_nat() {
     guest_nat_match=
     case ${kind} in
@@ -148,7 +98,6 @@ guest_nat() {
     esac
 }
 
-# nft_rules: the runner's rules for the kind, as nft reads them.
 nft_rules() {
     nft_private=$(printf '%s' "${private_nets}" | sed 's/ /, /g')
     printf 'add table ip %s\n' "${table}"
@@ -166,13 +115,10 @@ nft_rules() {
     esac
 }
 
-# listening: whether mitmproxy listens and has its authority.
 listening() {
     grep -q 'listening at' "${dir}/flows.log" && [ -s "${dir}/conf/mitmproxy-ca.pem" ]
 }
 
-# ready <host> <port> <seconds>: waits until a TCP connection to the port succeeds, which speaks
-# nothing to what listens, and fails once the seconds have passed.
 ready() {
     ready_waited=0
     # shellcheck disable=SC2016 # the inner shell expands its own arguments.
@@ -186,8 +132,6 @@ ready() {
     done
 }
 
-# time_server: answers NTP on the runner's side of the guests' bridge, and waits until a query
-# there gets an answer a client takes.
 time_server() {
     (cd "${repo}" && go build -o "${dir}/ntp" ./test/e2e/ntp)
     nohup sudo -n "${dir}/ntp" serve "${proxy_address}:123" > "${dir}/ntp.log" 2>&1 &
@@ -211,7 +155,6 @@ start() {
     }
     command -v nft > /dev/null || sudo apt-get install -y -qq nftables > /dev/null
     umask 077
-    # The earlier test of a lane keeps its log beside this one's.
     rm -rf "${dir}-previous"
     [ ! -d "${dir}" ] || mv "${dir}" "${dir}-previous"
     mkdir -p "${dir}"
@@ -226,13 +169,11 @@ start() {
         proxy)
             head -c 18 /dev/urandom | base64 | tr -d '/+=\n' > "${dir}/secret"
             password=$(cat "${dir}/secret")
-            # Ignoring every host has mitmproxy pass each connection on untouched: a plain CONNECT proxy.
             set -- --listen-host 0.0.0.0 --listen-port "${proxy_port}" --ignore-hosts '.*' \
                 --proxyauth "${proxy_user}:${password}"
             ;;
         *) set -- --listen-host 0.0.0.0 --listen-port "${proxy_port}" ;;
     esac
-    # Appended to, as the nodes' listener behind proxy writes the same log.
     nohup mitmdump --set "confdir=${dir}/conf" --set flow_detail=1 --set termlog_verbosity=info "$@" \
         >> "${dir}/flows.log" 2>&1 &
     pid=$!
@@ -278,18 +219,12 @@ start() {
     guest_nat -I
     nft_rules | sudo nft -f -
 
-    # What run.sh gives the settings of the management side: the authority and the proxy as a user
-    # sets them. The template builds run on the runner and read them from the environment
-    # (pkg/templates/proxy.go), so they get a file of their own.
     {
         echo "export KUBEHENGE_E2E_EGRESS_ENV='${dir}/template.env'"
         case ${kind} in
             tls-inspection*)
                 echo "export KUBEHENGE_E2E_SITE_CA='${dir}/ca.pem'"
                 echo "export KUBEHENGE_E2E_STORE_CA='${dir}/store-ca.pem'"
-                # The root and the renamed copy Go's verifier needs for podman's pulls. The build runs
-                # on the runner, which is not behind the inspection, so the copy it would derive from
-                # the chains it reads there is never needed and the guest would get the root alone.
                 cat "${dir}/ca.pem" "${dir}/store-ca.pem" > "${dir}/template-ca.pem"
                 echo "export KUBEHENGE_PROXY_CA_FILE='${dir}/template-ca.pem'" > "${dir}/template.env"
                 ;;
@@ -318,7 +253,6 @@ start() {
 stop() {
     [ -s "${dir}/pid" ] || return 0
     kind=$(cat "${dir}/kind")
-    # The counters show how much the rules caught.
     sudo nft list table ip "${table}" 2> /dev/null || true
     sudo nft delete table ip "${table}" 2> /dev/null || true
     # shellcheck disable=SC2310 # a rule already gone is no error
@@ -344,7 +278,6 @@ check() {
             internal "${dir}/flows.log"
             ;;
     esac
-    # The test's own logs, which the workflow keeps.
     leaks "${dir}/secret" "${dir}/flows.log" "${work}"/*.log "${work}"/*/*.log "${RUNNER_TEMP:-/nonexistent}/test.log"
     echo "every source went through the ${kind}: $*"
 }
