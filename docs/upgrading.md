@@ -513,7 +513,7 @@ pct exec <ctid> -- kubehenge appliance certificate acme providers
 
 Renewal follows the time the ACME server gives, or starts when a third of the lifetime is left.
 
-A failed order is retried after a minute, then after twice as long each time, up to an hour. After a day of failures it stops, and administrators get a notification. Save the setting again or run `order` once the cause is fixed.
+A failed order is retried after a minute, then after twice as long each time, up to an hour. After a day of failures it tries only once a day. Save the setting again or run `order` once the cause is fixed.
 
 ### Where it is kept
 
