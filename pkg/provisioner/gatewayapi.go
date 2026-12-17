@@ -39,45 +39,27 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/templates"
 )
 
-// gatewayAPIFiles holds upstream's standard-channel install file of the Gateway API release the
-// controller carries, as `make gateway-api` downloads and checks it.
-//
 //go:embed all:gatewayapi
 var gatewayAPIFiles embed.FS
 
 const (
-	// GatewayAPIReadyCondition on a Cluster says whether its Gateway API is recorded, and else what
-	// the Gateway API reconciler waits for or what failed.
 	GatewayAPIReadyCondition = "GatewayAPIReady"
-	// GatewayAPIRecordedReason is its reason once the release is recorded, which its message names.
 	GatewayAPIRecordedReason = "Recorded"
-	// GatewayAPIWaitingReason is its reason while the reconciler waits, its message saying what for.
-	GatewayAPIWaitingReason = "Waiting"
-	// GatewayAPIFailedReason is its reason when a step failed, its message giving the error.
-	GatewayAPIFailedReason = "Failed"
+	GatewayAPIWaitingReason  = "Waiting"
+	GatewayAPIFailedReason   = "Failed"
 
-	// bundleVersionAnnotation names the Gateway API release each of its objects comes from.
 	bundleVersionAnnotation = "gateway.networking.k8s.io/bundle-version"
-	// gatewayAPIAnnotation records on a Cluster the oldest Gateway API release among the CRDs its
-	// workload cluster has, once it has every one Kubehenge applies, or once the distribution's own
-	// Gateway API chart is installed and holds them.
-	gatewayAPIAnnotation = "kubehenge.dev/gateway-api"
-	// gatewayAPIInterval is how often a workload cluster's Gateway API is looked at: a distribution
-	// that stops shipping the CRDs does so in an upgrade, which is seen only in the workload cluster.
-	gatewayAPIInterval = time.Minute
-	// Where Helm marks the objects of a release, and the Secrets it keeps each revision in.
-	helmReleaseName      = "meta.helm.sh/release-name"
-	helmReleaseNamespace = "meta.helm.sh/release-namespace"
-	// maxHelmRelease bounds a release decompressed: a Secret holds at most 1 MiB, and gzip shrinks
-	// a manifest of CRDs about tenfold.
+	gatewayAPIAnnotation    = "kubehenge.dev/gateway-api"
+	gatewayAPIInterval      = time.Minute
+	helmReleaseName         = "meta.helm.sh/release-name"
+	helmReleaseNamespace    = "meta.helm.sh/release-namespace"
+	// A Secret holds at most 1 MiB and gzip shrinks a CRD manifest about tenfold.
 	maxHelmRelease = 64 << 20
 )
 
 var (
-	crdGVK       = schema.GroupVersionKind{Group: "apiextensions.k8s.io", Version: "v1", Kind: "CustomResourceDefinition"}
-	helmChartGVK = schema.GroupVersionKind{Group: "helm.cattle.io", Version: "v1", Kind: "HelmChart"}
-	// The kinds upstream's install file holds: its CRDs, and the admission policy that refuses
-	// experimental CRDs over standard ones and releases older than its own minimum.
+	crdGVK          = schema.GroupVersionKind{Group: "apiextensions.k8s.io", Version: "v1", Kind: "CustomResourceDefinition"}
+	helmChartGVK    = schema.GroupVersionKind{Group: "helm.cattle.io", Version: "v1", Kind: "HelmChart"}
 	gatewayAPIKinds = []schema.GroupVersionKind{
 		crdGVK,
 		{Group: "admissionregistration.k8s.io", Version: "v1", Kind: "ValidatingAdmissionPolicy"},
@@ -85,23 +67,18 @@ var (
 	}
 )
 
-// GatewayAPI is one release of the Gateway API's standard channel, as upstream publishes its install
-// file: the CRDs and their admission policy, in the order they are applied.
 type GatewayAPI struct {
-	// Version is the release, as its tag names it.
 	Version string
 	release *version.Version
 	objects []gatewayAPIObject
 }
 
-// gatewayAPIObject is one object of the install file, kept as its document until it is applied.
 type gatewayAPIObject struct {
 	gvk  schema.GroupVersionKind
 	name string
 	doc  []byte
 }
 
-// LoadGatewayAPI reads the Gateway API release the controller was built with.
 func LoadGatewayAPI() (*GatewayAPI, error) {
 	found, err := fs.Glob(gatewayAPIFiles, "gatewayapi/standard-install-*.yaml")
 	if err != nil {
@@ -118,21 +95,17 @@ func LoadGatewayAPI() (*GatewayAPI, error) {
 	return parseGatewayAPI(tag, raw)
 }
 
-// manifestMetadata is what a manifest's object says of itself.
 type manifestMetadata struct {
 	Name        string            `json:"name"`
 	Annotations map[string]string `json:"annotations"`
 }
 
-// manifestHead is what tells the objects of a manifest apart.
 type manifestHead struct {
 	APIVersion string           `json:"apiVersion"`
 	Kind       string           `json:"kind"`
 	Metadata   manifestMetadata `json:"metadata"`
 }
 
-// manifestObjects splits a manifest into its documents, with what each holds. Documents that hold
-// only comments are left out.
 func manifestObjects(manifest []byte) ([]manifestHead, [][]byte, error) {
 	reader := utilyaml.NewYAMLReader(bufio.NewReader(bytes.NewReader(manifest)))
 	var (
@@ -158,8 +131,6 @@ func manifestObjects(manifest []byte) ([]manifestHead, [][]byte, error) {
 	}
 }
 
-// parseGatewayAPI reads upstream's standard-channel install file of the release tag, every object
-// of which has to name that release.
 func parseGatewayAPI(tag string, raw []byte) (*GatewayAPI, error) {
 	v, err := version.ParseSemantic(tag)
 	if err != nil {
@@ -190,54 +161,31 @@ func parseGatewayAPI(tag string, raw []byte) (*GatewayAPI, error) {
 	return g, nil
 }
 
-// older reports whether a release named by an object's annotation comes before v: an object that
-// names none, or none Kubehenge can read, counts as older.
 func older(named string, v *version.Version) bool {
 	got, err := version.ParseSemantic(named)
 	return err != nil || got.LessThan(v)
 }
 
-// GatewayAPIReconciler keeps the Gateway API's CRDs in every workload cluster, so that Gateways
-// and HTTPRoutes work everywhere and Istio's waypoints can be deployed. An object of the Gateway API stays with the Helm release that marks it
-// as its own while that release's latest revision ships it, and becomes Kubehenge's once it does
-// not: RKE2 and k3s ship the CRDs in their Traefik CRD charts in some releases, and Helm keeps them
-// when a later chart stops shipping them. A distribution release with a Gateway API chart of its own
-// holds all of the Gateway API there, adopting what the Traefik CRD chart left. Kubehenge then
-// applies none of its release, and only puts back what the chart ships and the cluster lost.
-// Kubehenge never puts an older release over a newer one. The admission policy
-// stays with whoever holds the CRDs: Kubehenge applies its own only on kubeadm and Talos, beside
-// CRDs no Helm release ships.
 type GatewayAPIReconciler struct {
 	Client         client.Client
 	ClassNamespace string
-	// Remotes reaches the workload clusters.
-	Remotes *Remotes
-	// Bundle is the release Kubehenge applies.
-	Bundle *GatewayAPI
+	Remotes        *Remotes
+	Bundle         *GatewayAPI
 
-	mu sync.Mutex
-	// shipped holds what each Helm release's latest revision ships, by Cluster and release, so
-	// that a revision is read from its Secret only once.
+	mu      sync.Mutex
 	shipped map[types.NamespacedName]map[string]helmShipment
-	// holders is who each Cluster's Gateway API was last seen held by, so that only a change is
-	// logged.
 	holders map[types.NamespacedName]string
 }
 
-// helmShipment is the objects a revision of a Helm release holds, by the revision's Secret.
 type helmShipment struct {
 	secret  types.UID
 	objects []string
 }
 
-// distributionCharts are the Helm releases in kube-system a distribution ships the Gateway API in:
-// its Traefik CRD chart, which holds the CRDs in some releases, and the Gateway API chart of its
-// own that later releases have.
 type distributionCharts struct {
 	traefikCRD, gatewayAPI string
 }
 
-// chartsOf is the charts a distribution ships the Gateway API in, if it has any.
 func chartsOf(d templates.Distribution) (distributionCharts, bool) {
 	switch d {
 	case templates.RKE2:
@@ -249,7 +197,6 @@ func chartsOf(d templates.Distribution) (distributionCharts, bool) {
 	return distributionCharts{}, false
 }
 
-// SetupWithManager registers the reconciler for Clusters.
 func (r *GatewayAPIReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	err := ctrl.NewControllerManagedBy(mgr).
 		For(&clusterv1.Cluster{}, builder.WithPredicates(predicate.GenerationChangedPredicate{})).
@@ -261,16 +208,11 @@ func (r *GatewayAPIReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	return nil
 }
 
-// Reconcile implements reconcile.Reconciler. A peer that is not there yet is looked at again, quietly.
 func (r *GatewayAPIReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
 	result, err := r.reconcileOnce(ctx, req)
 	return quietWait(ctx, result, err)
 }
 
-// reconcileOnce is Reconcile without the quiet wait. A workload cluster is reached once its control plane
-// is initialised, so that a cluster still being built returns no errors. Each look sets the
-// cluster's GatewayAPIReadyCondition to what it found: what it waits for, what failed, or the
-// release recorded.
 func (r *GatewayAPIReconciler) reconcileOnce(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
 	cluster := &clusterv1.Cluster{}
 	if err := r.Client.Get(ctx, req.NamespacedName, cluster); err != nil {
@@ -298,8 +240,6 @@ func (r *GatewayAPIReconciler) reconcileOnce(ctx context.Context, req ctrl.Reque
 	return result, errors.Join(err, markErr)
 }
 
-// reconcileCluster keeps the cluster's Gateway API and records its release, or says what it waits
-// for. Its errors say what was being done.
 func (r *GatewayAPIReconciler) reconcileCluster(ctx context.Context, cluster *clusterv1.Cluster) (ctrl.Result, string, error) {
 	if initialised := cluster.Status.Initialization.ControlPlaneInitialized; initialised == nil || !*initialised {
 		return ctrl.Result{RequeueAfter: waitInterval}, "waits for the control plane to be initialised", nil
@@ -313,9 +253,6 @@ func (r *GatewayAPIReconciler) reconcileCluster(ctx context.Context, cluster *cl
 	}
 	key := client.ObjectKeyFromObject(cluster)
 	distribution := distributionOf(cluster)
-	// RKE2's and k3s's charts hold the CRDs, or will once a later release brings a Gateway API chart,
-	// often of an older release than Kubehenge's. A policy of Kubehenge's would refuse them, so it is
-	// withdrawn first, also while those charts install.
 	names, charts := chartsOf(distribution)
 	if charts {
 		if err = r.withdrawPolicy(ctx, key, workload.client, "the distribution's charts hold the CRDs"); err != nil {
@@ -340,7 +277,6 @@ func (r *GatewayAPIReconciler) reconcileCluster(ctx context.Context, cluster *cl
 		r.Remotes.forget(cluster)
 		return ctrl.Result{}, "", fmt.Errorf("applying the Gateway API: %w", err)
 	}
-	// What was applied is recorded once it is seen in the cluster.
 	if applied {
 		return ctrl.Result{RequeueAfter: waitInterval}, "waits to see the CRDs it applied", nil
 	}
@@ -350,17 +286,6 @@ func (r *GatewayAPIReconciler) reconcileCluster(ctx context.Context, cluster *cl
 	return ctrl.Result{RequeueAfter: gatewayAPIInterval}, "", nil
 }
 
-// ensure applies each CRD of the bundle the workload cluster lacks, or has in an older release that
-// no Helm release ships any more. While owner, the Helm release of the distribution's own Gateway
-// API chart, holds the Gateway API, it applies none of the bundle: an object that chart does not
-// ship would mix a second owner's release into the distribution's. It puts back what the chart
-// ships and the cluster lacks. It returns the oldest release among the cluster's CRDs of the bundle,
-// and whether it applied anything.
-//
-// The admission policy refuses CRDs older than its own release, so it goes with whoever holds the
-// CRDs. Kubehenge keeps it, as it keeps the CRDs, only where policy says it may and no Helm release
-// ships a CRD of the bundle. Otherwise it withdraws the copy it applied, so that the release holding
-// the CRDs can install its own release of them.
 func (r *GatewayAPIReconciler) ensure(ctx context.Context, key types.NamespacedName, workload client.Client, owner string, policy bool) (string, bool, error) {
 	oldest, applied, crdsHeld := "", false, false
 	var (
@@ -399,10 +324,6 @@ func (r *GatewayAPIReconciler) ensure(ctx context.Context, key types.NamespacedN
 	return oldest, applied || guarded, nil
 }
 
-// guard keeps the admission policy beside CRDs Kubehenge holds, where it may keep one, and
-// withdraws its copy beside CRDs a Helm release ships. Where it may keep none, the distribution's
-// charts hold the policy, and Reconcile has withdrawn Kubehenge's copy already. It reports whether
-// it applied anything.
 func (r *GatewayAPIReconciler) guard(ctx context.Context, key types.NamespacedName, workload client.Client, guards []gatewayAPIFound, may, crdsHeld bool) (bool, error) {
 	switch {
 	case !may:
@@ -421,14 +342,11 @@ func (r *GatewayAPIReconciler) guard(ctx context.Context, key types.NamespacedNa
 	return applied, nil
 }
 
-// gatewayAPIFound is an object of the bundle with what the workload cluster has of it.
 type gatewayAPIFound struct {
 	object *gatewayAPIObject
 	has    gatewayAPIHas
 }
 
-// keep applies an object of the bundle the workload cluster lacks, or has in an older release that
-// no Helm release ships, unless owner holds the Gateway API. It reports whether it applied it.
 func (r *GatewayAPIReconciler) keep(ctx context.Context, key types.NamespacedName, workload client.Client, o *gatewayAPIObject, has gatewayAPIHas, owner string) (bool, error) {
 	if owner != "" || (has.present && (has.holder != "" || !older(has.release, r.Bundle.release))) {
 		return false, nil
@@ -444,9 +362,6 @@ func (r *GatewayAPIReconciler) keep(ctx context.Context, key types.NamespacedNam
 	return true, nil
 }
 
-// hasOrRestore reads what the workload cluster has of an object of the bundle, once it has put the
-// object back where owner's chart ships it and the cluster lacks it. It reports whether it put it
-// back.
 func (r *GatewayAPIReconciler) hasOrRestore(ctx context.Context, key types.NamespacedName, workload client.Client, owner string, o *gatewayAPIObject) (gatewayAPIHas, bool, error) {
 	has, err := r.has(ctx, key, workload, o)
 	if err != nil || owner == "" || has.present {
@@ -460,12 +375,6 @@ func (r *GatewayAPIReconciler) hasOrRestore(ctx context.Context, key types.Names
 	return has, true, err
 }
 
-// restore puts back an object of the bundle that owner's deployed revision ships and the workload
-// cluster lacks, as that revision has it and marked as owner's, so that Helm's next upgrade of the
-// chart takes it over. A distribution upgrade runs its Gateway API chart beside the upgrade of its
-// Traefik CRD chart, which shipped the admission policy before without Helm's keep policy. Where the
-// Gateway API chart adopts the policy first, Helm deletes it in the other chart's upgrade, and only
-// a later upgrade of the Gateway API chart would bring it back. It reports whether it put it back.
 func (r *GatewayAPIReconciler) restore(ctx context.Context, key types.NamespacedName, workload client.Client, owner string, o *gatewayAPIObject) (bool, error) {
 	namespace, release, _ := strings.Cut(owner, "/")
 	latest, err := latestHelmRevision(ctx, workload, namespace, release)
@@ -499,7 +408,6 @@ func (r *GatewayAPIReconciler) restore(ctx context.Context, key types.Namespaced
 	if err := yaml.Unmarshal(docs[i], &u.Object); err != nil {
 		return false, fmt.Errorf("reading the Helm release %s's %s %s: %w", owner, o.gvk.Kind, o.name, err)
 	}
-	// The marks Helm checks before it takes over an object it finds.
 	u.SetAnnotations(withEntries(u.GetAnnotations(), helmReleaseName, release, helmReleaseNamespace, namespace))
 	u.SetLabels(withEntries(u.GetLabels(), managedByLabel, "Helm"))
 	if err := workload.Create(ctx, u, client.FieldOwner(fieldOwner)); err != nil {
@@ -512,7 +420,6 @@ func (r *GatewayAPIReconciler) restore(ctx context.Context, key types.Namespaced
 	return true, nil
 }
 
-// withEntries is m with the key and value pairs kv set, m itself where it is not nil.
 func withEntries(m map[string]string, kv ...string) map[string]string {
 	if m == nil {
 		m = map[string]string{}
@@ -523,9 +430,6 @@ func withEntries(m map[string]string, kv ...string) map[string]string {
 	return m
 }
 
-// withdrawPolicy deletes the admission policy and binding Kubehenge applied, binding first, where
-// they are still its own: applied by its field owner and shipped by no Helm release. A policy
-// someone else applied stays theirs.
 func (r *GatewayAPIReconciler) withdrawPolicy(ctx context.Context, key types.NamespacedName, workload client.Client, because string) error {
 	for i := len(r.Bundle.objects) - 1; i >= 0; i-- {
 		o := &r.Bundle.objects[i]
@@ -550,7 +454,6 @@ func (r *GatewayAPIReconciler) withdrawPolicy(ctx context.Context, key types.Nam
 		if holder != "" {
 			continue
 		}
-		// Preconditioned, so that a release adopting it meanwhile keeps it.
 		uid, resourceVersion := got.UID, got.ResourceVersion
 		err = workload.Delete(ctx, got, client.Preconditions{UID: &uid, ResourceVersion: &resourceVersion})
 		if client.IgnoreNotFound(err) != nil {
@@ -561,23 +464,16 @@ func (r *GatewayAPIReconciler) withdrawPolicy(ctx context.Context, key types.Nam
 	return nil
 }
 
-// appliedBy reports whether a field manager has a part in an object.
 func appliedBy(o metav1.Object, manager string) bool {
 	return slices.ContainsFunc(o.GetManagedFields(), func(f metav1.ManagedFieldsEntry) bool { return f.Manager == manager })
 }
 
-// gatewayAPIHas is what a workload cluster has of an object of the bundle: whether it is there, the
-// Gateway API release it names, and the Helm release, as namespace/name, whose latest revision
-// ships it.
 type gatewayAPIHas struct {
 	present bool
 	release string
 	holder  string
 }
 
-// has reads what the workload cluster has of an object of the bundle, with the Helm release that
-// ships it: that decides whether an older object is taken over, and whether the policy is
-// Kubehenge's to keep. Only an object Helm marks as a release's costs a read of that release.
 func (r *GatewayAPIReconciler) has(ctx context.Context, key types.NamespacedName, workload client.Client, o *gatewayAPIObject) (gatewayAPIHas, error) {
 	got := &metav1.PartialObjectMetadata{}
 	got.SetGroupVersionKind(o.gvk)
@@ -593,8 +489,6 @@ func (r *GatewayAPIReconciler) has(ctx context.Context, key types.NamespacedName
 	return has, err
 }
 
-// logHolders logs which Helm releases hold a cluster's Gateway API whenever that changes, so that a
-// cluster whose objects Kubehenge leaves to the distribution is told apart from one it skipped.
 func (r *GatewayAPIReconciler) logHolders(ctx context.Context, key types.NamespacedName, owner string, held []string) {
 	seen := owner + "\n" + strings.Join(held, "\n")
 	r.mu.Lock()
@@ -615,8 +509,6 @@ func (r *GatewayAPIReconciler) logHolders(ctx context.Context, key types.Namespa
 	log.Info("leaving the objects of the Gateway API that Helm releases ship to those releases", "heldBy", held)
 }
 
-// oldestOf is the older of oldest and what a CRD of the bundle names, which stands for no release
-// Kubehenge can read when it names none. Objects other than CRDs leave it as it is.
 func oldestOf(oldest, named string, o *gatewayAPIObject) string {
 	if o.gvk != crdGVK {
 		return oldest
@@ -638,17 +530,13 @@ func applyGatewayAPIObject(ctx context.Context, workload client.Client, o *gatew
 	if err := yaml.Unmarshal(o.doc, &u.Object); err != nil {
 		return fmt.Errorf("reading the Gateway API's %s %s: %w", o.gvk.Kind, o.name, err)
 	}
-	// Forced, as a CRD a distribution's Helm release has left behind is that release's.
 	if err := workload.Apply(ctx, client.ApplyConfigurationFromUnstructured(u), client.FieldOwner(fieldOwner), client.ForceOwnership); err != nil {
 		return fmt.Errorf("applying the Gateway API's %s %s: %w", o.gvk.Kind, o.name, err)
 	}
 	return nil
 }
 
-// shippedBy is the Helm release, as namespace/name, that marks an object of kind gk as its own and
-// whose latest revision still holds it, or "" when there is none: Helm keeps an object a chart no
-// longer ships when the chart asks it to, as the distributions' Traefik CRD charts do with the
-// Gateway API's CRDs, and leaves it to nobody then.
+// Helm keeps an object a chart no longer ships when the chart asks it to.
 func (r *GatewayAPIReconciler) shippedBy(ctx context.Context, key types.NamespacedName, workload client.Client, gk schema.GroupKind, o *metav1.PartialObjectMetadata) (string, error) {
 	release, namespace := o.Annotations[helmReleaseName], o.Annotations[helmReleaseNamespace]
 	if release == "" || namespace == "" {
@@ -666,18 +554,12 @@ func (r *GatewayAPIReconciler) shippedBy(ctx context.Context, key types.Namespac
 	return holder, nil
 }
 
-// objectRef names an object of a Helm release by its kind and name, whichever version of its API
-// the chart writes it in.
 func objectRef(gk schema.GroupKind, name string) string {
 	return gk.String() + "/" + name
 }
 
-// distributionGatewayAPI reports whether a distribution's charts that ship the Gateway API are
-// installed, and the Helm release of its own Gateway API chart, as namespace/name, where it has one:
-// that chart adopts the CRDs others left and holds all of the Gateway API, so Kubehenge leaves it
-// to the chart. Kubehenge applies nothing before: Helm refuses to install a chart over objects it
-// does not own, and Traefik's own chart refuses to install without its CRD chart, so objects
-// applied first would leave the cluster without an ingress controller.
+// Helm refuses to install a chart over objects it does not own, and Traefik's chart refuses to
+// install without its CRD chart.
 func distributionGatewayAPI(ctx context.Context, workload client.Client, d templates.Distribution) (bool, string, error) {
 	charts, has := chartsOf(d)
 	if !has {
@@ -687,9 +569,6 @@ func distributionGatewayAPI(ctx context.Context, workload client.Client, d templ
 	if err != nil || !deployed {
 		return false, "", err
 	}
-	// The distribution creates every HelmChart of a release in one pass over its manifests, long
-	// before Helm has installed the first of them, so a Gateway API chart its release has is there
-	// once the Traefik CRD chart is installed.
 	chart := &metav1.PartialObjectMetadata{}
 	chart.SetGroupVersionKind(helmChartGVK)
 	err = workload.Get(ctx, client.ObjectKey{Namespace: metav1.NamespaceSystem, Name: charts.gatewayAPI}, chart)
@@ -703,13 +582,11 @@ func distributionGatewayAPI(ctx context.Context, workload client.Client, d templ
 	return deployed, metav1.NamespaceSystem + "/" + charts.gatewayAPI, err
 }
 
-// helmReleaseDeployed reports whether a Helm release's latest revision is deployed.
 func helmReleaseDeployed(ctx context.Context, workload client.Client, namespace, release string) (bool, error) {
 	latest, err := latestHelmRevision(ctx, workload, namespace, release)
 	return latest != nil && latest.Labels["status"] == "deployed", err
 }
 
-// latestHelmRevision is the Secret of a Helm release's latest revision, or nil while it has none.
 func latestHelmRevision(ctx context.Context, workload client.Client, namespace, release string) (*metav1.PartialObjectMetadata, error) {
 	revisions := &metav1.PartialObjectMetadataList{}
 	revisions.SetGroupVersionKind(corev1.SchemeGroupVersion.WithKind("SecretList"))
@@ -720,7 +597,6 @@ func latestHelmRevision(ctx context.Context, workload client.Client, namespace, 
 	return latestRevision(revisions.Items), nil
 }
 
-// latestRevision is the Secret of a Helm release's latest revision, the one with the highest version.
 func latestRevision(secrets []metav1.PartialObjectMetadata) *metav1.PartialObjectMetadata {
 	var (
 		latest *metav1.PartialObjectMetadata
@@ -735,8 +611,6 @@ func latestRevision(secrets []metav1.PartialObjectMetadata) *metav1.PartialObjec
 	return latest
 }
 
-// revisionObjects are the objects a Helm revision holds, by objectRef, read from its Secret the
-// first time.
 func (r *GatewayAPIReconciler) revisionObjects(ctx context.Context, key types.NamespacedName, workload client.Client, release string, revision *metav1.PartialObjectMetadata) ([]string, error) {
 	r.mu.Lock()
 	known, ok := r.shipped[key][release]
@@ -771,8 +645,6 @@ func (r *GatewayAPIReconciler) forgetCluster(key types.NamespacedName) {
 	delete(r.holders, key)
 }
 
-// helmReleaseObjects are the objects a Helm release's manifest holds, by objectRef. Helm stores a
-// release as its JSON, gzipped and in base64, within the Secret's own encoding.
 func helmReleaseObjects(stored []byte) ([]string, error) {
 	manifest, err := helmReleaseManifest(stored)
 	if err != nil {
@@ -790,8 +662,6 @@ func helmReleaseObjects(stored []byte) ([]string, error) {
 	return objects, nil
 }
 
-// helmReleaseManifest is the manifest of a Helm release as its Secret stores it, gzipped unless an
-// older Helm stored it.
 func helmReleaseManifest(stored []byte) (string, error) {
 	raw, err := base64.StdEncoding.DecodeString(string(stored))
 	if err != nil {
@@ -819,7 +689,6 @@ func helmReleaseManifest(stored []byte) (string, error) {
 	return release.Manifest, nil
 }
 
-// record marks the Cluster with the Gateway API release its workload cluster has.
 func (r *GatewayAPIReconciler) record(ctx context.Context, cluster *clusterv1.Cluster, installed string) error {
 	if installed == "" || cluster.Annotations[gatewayAPIAnnotation] == installed {
 		return nil
@@ -835,9 +704,7 @@ func (r *GatewayAPIReconciler) record(ctx context.Context, cluster *clusterv1.Cl
 	return nil
 }
 
-// gatewayAPIWaits holds back what needs the Gateway API in the workload cluster until the cluster
-// has it: Traefik's chart creates a Gateway, which an API server without the CRDs refuses, and the
-// Add-on Provider for Helm puts each install after a failed one further off.
+// Traefik's chart creates a Gateway, which an API server without the CRDs refuses.
 func gatewayAPIWaits(_ context.Context, cluster *clusterv1.Cluster) (string, error) {
 	if _, has := cluster.Annotations[gatewayAPIAnnotation]; has {
 		return "", nil

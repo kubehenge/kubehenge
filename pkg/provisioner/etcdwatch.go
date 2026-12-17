@@ -23,89 +23,53 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
-// QuorumLostCondition on a Cluster says that its API has not answered for DefaultQuorumSilence and
-// that fewer than a majority of its control-plane machines have a running VM, so etcd cannot elect
-// a leader again by starting what stopped. Cluster API does not remediate this: replacing a member
-// without a quorum could lose the rest. The way out is a reset of etcd to a machine that survives,
-// asked for as for a roll that stalled (EtcdRestoreRequest's Machine), which the interface offers
-// as Recover.
 const QuorumLostCondition = "ControlPlaneQuorumLost"
 
-// QuorumLostReason is the reason of QuorumLostCondition.
 const QuorumLostReason = "NoMajorityRunning"
 
-// DefaultQuorumSilence is how long a cluster's API must stay silent before a missing majority of
-// running control planes counts as lost, long enough for a host to reboot.
 const DefaultQuorumSilence = 10 * time.Minute
 
-// quorumRest starts what follows the first sentence of the condition's message, which the
-// interface says with its own controls.
 const quorumRest = " Start what stopped"
 
-// NeedsRecovery tells whether a cluster's control plane has a condition that a reset of etcd to one
-// machine answers: a roll that stalled, or a quorum that is lost.
 func NeedsRecovery(c *clusterv1.Cluster) bool {
 	return meta.IsStatusConditionTrue(c.Status.Conditions, RollStalledCondition) ||
 		meta.IsStatusConditionTrue(c.Status.Conditions, QuorumLostCondition)
 }
 
-// QuorumLostHead is the first sentence of the condition's message: how many control-plane machines
-// run, and how many etcd needs.
 func QuorumLostHead(message string) string {
 	head, _, _ := strings.Cut(message, quorumRest)
 	return head
 }
 
-// EtcdWatch looks at the control planes of every cluster: whether a majority of them runs while the
-// API is silent (QuorumLostCondition), and which etcd members are healthy, recorded in EtcdHealthName
-// for a host reboot to wait on. It starts etcd again where Talos left it Failed.
 type EtcdWatch struct {
-	Client client.Client
-	// Reader reads a cluster past the cache, after a write to it conflicted.
+	Client         client.Client
 	Reader         client.Reader
 	ClassNamespace string
-	// Proxmox lists the VMs and nodes with the controller's token.
-	Proxmox proxmoxReader
-	// APIs tells whether a cluster's API still answers.
-	APIs ClusterAPIs
-	// Workload reads a workload cluster, for the etcd pods of kubeadm, RKE2 and k3s.
-	Workload func(context.Context, *clusterv1.Cluster) (client.Reader, bool, error)
-	// Talos reaches a Talos cluster's nodes, whose etcd is a service of theirs.
-	Talos  TalosDialer
-	Events events.EventRecorder
-	// Interval is how often the clusters are looked at.
-	Interval time.Duration
-	// Silence is how long an API must be silent. It is DefaultQuorumSilence when 0.
-	Silence time.Duration
-	Now     func() time.Time
+	Proxmox        proxmoxReader
+	APIs           ClusterAPIs
+	Workload       func(context.Context, *clusterv1.Cluster) (client.Reader, bool, error)
+	Talos          TalosDialer
+	Events         events.EventRecorder
+	Interval       time.Duration
+	Silence        time.Duration
+	Now            func() time.Time
 
-	mu sync.Mutex
-	// silentSince is when each cluster's API first did not answer in the looks since it last did.
+	mu          sync.Mutex
 	silentSince map[string]time.Time
 }
 
-// maxEtcdRepairs is how often a machine's Failed etcd is started again before it is left to a
-// person. A failure a reboot or a bootstrap cannot fix would otherwise cost a reboot every boot.
 const maxEtcdRepairs = 3
 
-// EtcdRepairsAnnotation on a control-plane Machine holds the starts of its Failed etcd since it last
-// ran, as JSON. It lives on the Machine so that a controller restart or a new leader keeps the
-// count, and goes with the Machine. Removing it by hand lets the controller start etcd again.
 const EtcdRepairsAnnotation = "kubehenge.dev/etcd-repairs"
 
-// etcdRepair is the value of EtcdRepairsAnnotation.
 type etcdRepair struct {
-	// Boot is the one the machine was last rebooted from, which still reads Failed while it shuts
-	// down.
 	Boot    string `json:"boot,omitempty"`
 	Repairs int    `json:"repairs"`
 	GaveUp  bool   `json:"gaveUp,omitempty"`
 }
 
-// NeedLeaderElection implements manager.LeaderElectionRunnable.
 func (*EtcdWatch) NeedLeaderElection() bool { return true }
 
-// Start implements manager.Runnable.
 func (w *EtcdWatch) Start(ctx context.Context) error {
 	return every(ctx, w.Interval, func(ctx context.Context) {
 		if err := w.round(ctx); err != nil {
@@ -114,7 +78,6 @@ func (w *EtcdWatch) Start(ctx context.Context) error {
 	})
 }
 
-// pveLook is the VMs and nodes Proxmox VE lists.
 type pveLook struct {
 	guests map[int64]pveGuest
 	nodes  []string
@@ -144,7 +107,6 @@ func (w *EtcdWatch) readProxmox(ctx context.Context) (*pveLook, error) {
 	return look, nil
 }
 
-// round looks at every cluster and records the members' health.
 func (w *EtcdWatch) round(ctx context.Context) error {
 	look, err := w.readProxmox(ctx)
 	if err != nil {
@@ -162,7 +124,6 @@ func (w *EtcdWatch) round(ctx context.Context) error {
 	return w.record(ctx, &record)
 }
 
-// cpMachine is a control-plane machine with its VM as Proxmox VE lists it.
 type cpMachine struct {
 	machine *clusterv1.Machine
 	vmid    int64
@@ -172,7 +133,6 @@ type cpMachine struct {
 
 func (m *cpMachine) running() bool { return m.listed && m.guest.Status == "running" }
 
-// controlPlaneVMs lists the cluster's control-plane machines that are not being deleted, with their VMs.
 func (w *EtcdWatch) controlPlaneVMs(ctx context.Context, c *clusterv1.Cluster, look *pveLook) ([]cpMachine, error) {
 	machines, err := clusterMachines(ctx, w.Client, c)
 	if err != nil {
@@ -202,8 +162,6 @@ func (w *EtcdWatch) controlPlaneVMs(ctx context.Context, c *clusterv1.Cluster, l
 	return out, nil
 }
 
-// watch sets the quorum condition of one cluster and returns its etcd members, none where the
-// cluster has no control-plane machine or is being deleted.
 func (w *EtcdWatch) watch(ctx context.Context, c *clusterv1.Cluster, look *pveLook) ([]EtcdMemberHealth, error) {
 	if !c.DeletionTimestamp.IsZero() {
 		w.forgetSilence(c)
@@ -230,21 +188,16 @@ func (w *EtcdWatch) watch(ctx context.Context, c *clusterv1.Cluster, look *pveLo
 	return members, err
 }
 
-// forgetSilence drops what is held of a cluster that is gone.
 func (w *EtcdWatch) forgetSilence(c *clusterv1.Cluster) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	delete(w.silentSince, remoteKey(c))
 }
 
-// quorumNotApplicable is true for a cluster whose silence says nothing: paused, being restored, or
-// never up.
 func quorumNotApplicable(c *clusterv1.Cluster) bool {
 	return ptr.Deref(c.Spec.Paused, false) || RestoreInProgress(c) || !meta.IsStatusConditionTrue(c.Status.Conditions, clusterv1.ClusterControlPlaneInitializedCondition)
 }
 
-// quorumLost is the condition a cluster whose API is silent gets, nil when it has not been silent
-// long or a majority of its control-plane machines run.
 func (w *EtcdWatch) quorumLost(c *clusterv1.Cluster, cps []cpMachine) *metav1.Condition {
 	key := remoteKey(c)
 	w.mu.Lock()
@@ -278,7 +231,6 @@ func (w *EtcdWatch) quorumLost(c *clusterv1.Cluster, cps []cpMachine) *metav1.Co
 	}
 }
 
-// mark sets the condition and says so in an event when it begins or ends.
 func (w *EtcdWatch) mark(ctx context.Context, c *clusterv1.Cluster, cond *metav1.Condition) error {
 	if cond == nil && meta.FindStatusCondition(c.Status.Conditions, QuorumLostCondition) == nil {
 		return nil
@@ -296,7 +248,6 @@ func (w *EtcdWatch) mark(ctx context.Context, c *clusterv1.Cluster, cond *metav1
 	return nil
 }
 
-// member judges one control-plane machine's etcd member.
 func (w *EtcdWatch) member(ctx context.Context, c *clusterv1.Cluster, m *cpMachine, apiUp bool) EtcdMemberHealth {
 	out := EtcdMemberHealth{Machine: m.machine.Name, Node: m.guest.Node}
 	switch {
@@ -315,7 +266,6 @@ func (w *EtcdWatch) member(ctx context.Context, c *clusterv1.Cluster, m *cpMachi
 	return out
 }
 
-// talosMember is "" when the machine's node says its etcd service is healthy, else why not.
 func (w *EtcdWatch) talosMember(ctx context.Context, c *clusterv1.Cluster, m *clusterv1.Machine) string {
 	address := machineAddress(m)
 	if w.Talos == nil || address == "" {
@@ -336,7 +286,6 @@ func (w *EtcdWatch) talosMember(ctx context.Context, c *clusterv1.Cluster, m *cl
 	case etcd.State == talosEtcdFailed:
 		w.startEtcd(ctx, c, m, node, etcd)
 	case etcd.State == talosEtcdRunning && m.Annotations[EtcdRepairsAnnotation] != "":
-		// etcd that fails again after running is started again, as often as the first time.
 		if ferr := w.recordRepair(ctx, m.DeepCopy(), nil); ferr != nil {
 			ctrl.LoggerFrom(ctx).WithName("etcd-watch").Error(ferr, "removing the etcd-repairs annotation of a machine whose etcd runs again")
 		}
@@ -350,15 +299,8 @@ func (w *EtcdWatch) talosMember(ctx context.Context, c *clusterv1.Cluster, m *cl
 	return ""
 }
 
-// startEtcd starts etcd again on a node Talos left it Failed on, which Talos never does by itself,
-// as when the image pull of etcd's pre stage could not fetch the image's signature. The first etcd
-// of a cluster not yet initialised is bootstrapped again: CACPPT bootstraps once, and a rebooted
-// node would wait for it. Any other node is rebooted, at most once per boot, since a bootstrap
-// would make it a cluster of its own, empty. After maxEtcdRepairs the node is left Failed. A
-// restore or a Talos upgrade owns the nodes while it runs.
-//
-// Each start is counted on the Machine before it is made, so that a controller that stops between
-// the two undercounts rather than starts etcd twice.
+// Talos never restarts a Failed etcd, and CACPPT bootstraps only once, so a rebooted first
+// node would wait for a bootstrap.
 func (w *EtcdWatch) startEtcd(ctx context.Context, c *clusterv1.Cluster, m *clusterv1.Machine, node TalosNode, etcd TalosService) {
 	log := ctrl.LoggerFrom(ctx).WithName("etcd-watch").WithValues("cluster", c.Namespace+"/"+c.Name, "machine", m.Name)
 	boot, err := node.BootID(ctx)
@@ -366,8 +308,6 @@ func (w *EtcdWatch) startEtcd(ctx context.Context, c *clusterv1.Cluster, m *clus
 		log.Error(err, "reading the boot of a node whose etcd Talos left Failed")
 		return
 	}
-	// The round listed the cluster a while ago. An upgrade the upgrader recorded since then, or a
-	// start another controller counted, shows only past the cache.
 	live := liveOr(w.Reader, w.Client)
 	fresh, machine := &clusterv1.Cluster{}, &clusterv1.Machine{}
 	if err = live.Get(ctx, client.ObjectKeyFromObject(c), fresh); err == nil {
@@ -416,10 +356,7 @@ func (w *EtcdWatch) startEtcd(ctx context.Context, c *clusterv1.Cluster, m *clus
 	w.event(c, "TalosEtcdFailed", note)
 }
 
-// bootstrapEtcd bootstraps the node's etcd, counting the start on the machine first, and says what
-// it did. After a bootstrap Talos took, a node whose etcd fails once more in the same boot is
-// bootstrapped again, as a restore does. Talos refuses one while etcd has data, which a reboot
-// starts from instead.
+// Talos refuses a bootstrap while etcd has data.
 func (w *EtcdWatch) bootstrapEtcd(ctx context.Context, machine *clusterv1.Machine, node TalosNode, boot string, r etcdRepair) (string, error) {
 	counted := r
 	counted.Repairs++
@@ -431,7 +368,6 @@ func (w *EtcdWatch) bootstrapEtcd(ctx context.Context, machine *clusterv1.Machin
 	case err == nil:
 		return ". Kubehenge bootstrapped it again.", nil
 	case errors.Is(err, errTalosNotReady):
-		// Not a start, so it does not count.
 		return "", errors.Join(err, w.recordRepair(ctx, machine, &r))
 	}
 	refused := fmt.Sprintf(". Talos did not bootstrap it again: %v", err)
@@ -439,8 +375,6 @@ func (w *EtcdWatch) bootstrapEtcd(ctx context.Context, machine *clusterv1.Machin
 	return refused + done, err
 }
 
-// rebootEtcd reboots the node, counting the start and the boot on the machine first, and says what
-// it did.
 func (w *EtcdWatch) rebootEtcd(ctx context.Context, machine *clusterv1.Machine, node TalosNode, boot string, r etcdRepair) (string, error) {
 	r.Repairs++
 	r.Boot = boot
@@ -453,23 +387,17 @@ func (w *EtcdWatch) rebootEtcd(ctx context.Context, machine *clusterv1.Machine, 
 	return ". Kubehenge rebooted the node to start etcd again.", nil
 }
 
-// leftToOthers says whether the cluster's nodes are someone else's to restart: it is paused, being
-// deleted, restored or upgraded.
 func leftToOthers(c *clusterv1.Cluster) bool {
 	_, upgrading := c.Annotations[TalosUpgradingAnnotation]
 	return ptr.Deref(c.Spec.Paused, false) || !c.DeletionTimestamp.IsZero() || RestoreInProgress(c) || upgrading
 }
 
-// repairsOf reads EtcdRepairsAnnotation. A value that does not read, as after a hand edit, counts as
-// none.
 func repairsOf(m *clusterv1.Machine) etcdRepair {
 	var r etcdRepair
 	_ = json.Unmarshal([]byte(m.Annotations[EtcdRepairsAnnotation]), &r)
 	return r
 }
 
-// recordRepair writes r on the machine as read, or removes the annotation for nil. A machine another
-// writer changed since is refused, so that two controllers never act on one count.
 func (w *EtcdWatch) recordRepair(ctx context.Context, m *clusterv1.Machine, r *etcdRepair) error {
 	before := m.DeepCopy()
 	if r == nil {
@@ -496,11 +424,6 @@ func (w *EtcdWatch) event(c *clusterv1.Cluster, reason, note string) {
 	}
 }
 
-// onlyEtcd says whether etcd on the machine is the first of a cluster that has none yet: the
-// control plane is not initialised, CACPPT recorded it as bootstrapped, and no other control-plane
-// machine exists, not even one being deleted, which may still run a member. The machine's own etcd
-// reads Failed, so none runs. Once initialised, a cluster's etcd had data, which a new empty etcd
-// would replace, so its node is rebooted instead.
 func (w *EtcdWatch) onlyEtcd(ctx context.Context, c *clusterv1.Cluster, m *clusterv1.Machine) (bool, error) {
 	if meta.IsStatusConditionTrue(c.Status.Conditions, clusterv1.ClusterControlPlaneInitializedCondition) {
 		return false, nil
@@ -522,7 +445,6 @@ func (w *EtcdWatch) onlyEtcd(ctx context.Context, c *clusterv1.Cluster, m *clust
 	return bootstrapped, nil
 }
 
-// podMember is "" when the etcd pod on the machine's node is ready, else why not.
 func (w *EtcdWatch) podMember(ctx context.Context, c *clusterv1.Cluster, m *clusterv1.Machine) string {
 	node := m.Status.NodeRef.Name
 	if node == "" {
@@ -552,7 +474,6 @@ func (w *EtcdWatch) podMember(ctx context.Context, c *clusterv1.Cluster, m *clus
 	return ""
 }
 
-// record writes the members' health for the interface and the CLI to read.
 func (w *EtcdWatch) record(ctx context.Context, h *EtcdHealth) error {
 	raw, err := json.Marshal(h)
 	if err != nil {

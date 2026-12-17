@@ -82,8 +82,6 @@ type uploadSetup struct {
 	c              *clusterv1.Cluster
 }
 
-// uploadFixture is an RKE2 cluster with etcd snapshots to the store and the distribution's own
-// upload, the cluster's own credential, and a workload cluster in memory.
 func uploadFixture(t *testing.T) uploadSetup {
 	t.Helper()
 	c := withAddons(storageCluster(), map[string]string{
@@ -121,8 +119,6 @@ func uploadMarked(t *testing.T, mgmt client.Client, c *clusterv1.Cluster) bool {
 	return keys.Annotations[etcdUploadInstalledAnnotation] == "true"
 }
 
-// The servers get the target with its certificate verified and the store's keys, and lose them
-// again once the cluster no longer uploads.
 func TestReconcileEtcdUpload(t *testing.T) {
 	t.Parallel()
 	f := uploadFixture(t)
@@ -153,15 +149,12 @@ func TestReconcileEtcdUpload(t *testing.T) {
 	if uploadMarked(t, mgmt, c) {
 		t.Error("the keys still record the Secret")
 	}
-	// A cluster that never uploaded is not reached at all.
 	r.Remotes = nil
 	if wait, err := r.reconcileEtcdUpload(ctx, off); err != nil || wait {
 		t.Errorf("never on: waits %v: %v", wait, err)
 	}
 }
 
-// controlPlaneMachine is a control-plane Machine of the cluster with the bootstrap data given, none
-// for an empty one.
 func controlPlaneMachine(t *testing.T, mgmt client.Client, c *clusterv1.Cluster, name, bootstrap string) *clusterv1.Machine {
 	t.Helper()
 	ctx := context.Background()
@@ -182,9 +175,6 @@ func controlPlaneMachine(t *testing.T, mgmt client.Client, c *clusterv1.Cluster,
 	return m
 }
 
-// Switched off, the upload's Secret stays while any server may still run with the drop-in, since
-// the roll that takes it away replaces the servers one at a time and each reads the Secret on
-// every scheduled snapshot.
 func TestEtcdUploadOutlivesTheServersThatUpload(t *testing.T) {
 	t.Parallel()
 	f := uploadFixture(t)
@@ -221,7 +211,6 @@ func TestEtcdUploadOutlivesTheServersThatUpload(t *testing.T) {
 	if err := mgmt.Delete(ctx, pending); err != nil {
 		t.Fatal(err)
 	}
-	// A machine whose bootstrap data has gone has no VM left either.
 	controlPlaneMachine(t, mgmt, c, "web-cp-gone", "x")
 	if err := mgmt.Delete(ctx, &corev1.Secret{Namespace: c.Namespace, Name: "web-cp-gone"}); err != nil {
 		t.Fatal(err)
@@ -237,7 +226,6 @@ func TestEtcdUploadOutlivesTheServersThatUpload(t *testing.T) {
 	}
 }
 
-// The drop-in the controller looks for in the servers' bootstrap data is the one the classes write.
 func TestEtcdUploadDropInIsTheClasses(t *testing.T) {
 	t.Parallel()
 	for _, class := range []string{"rke2", "k3s"} {
@@ -251,8 +239,6 @@ func TestEtcdUploadDropInIsTheClasses(t *testing.T) {
 	}
 }
 
-// Without the cluster's own keys for the store, even with the one for every cluster there, or on a
-// distribution without an upload of its own, nothing goes into the cluster.
 func TestReconcileEtcdUploadHolds(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -285,7 +271,6 @@ func TestReconcileEtcdUploadHolds(t *testing.T) {
 		t.Error("a Secret for kubeadm")
 	}
 
-	// Until the cluster's API answers, it waits.
 	f = uploadFixture(t)
 	r, c = f.r, f.c
 	r.Remotes = &Remotes{Reader: r.Client, byCluster: map[string]remote{}}

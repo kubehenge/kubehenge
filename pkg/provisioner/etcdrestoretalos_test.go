@@ -14,8 +14,6 @@ import (
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 )
 
-// newTalosRestoreFixture is newRestoreFixture with web a Talos cluster, its control-plane nodes at
-// 10.0.0.11 to 10.0.0.13.
 func newTalosRestoreFixture(t *testing.T, change func(*clusterv1.Cluster)) (*restoreFixture, *fakeTalos) {
 	t.Helper()
 	f := newRestoreFixture(t, func(c *clusterv1.Cluster) {
@@ -31,7 +29,6 @@ func newTalosRestoreFixture(t *testing.T, change func(*clusterv1.Cluster)) (*res
 	if err := f.kube.Create(context.Background(), class); err != nil {
 		t.Fatal(err)
 	}
-	// Talos snapshots are etcd's, whose revision the restore moves on.
 	keys, err := clusterKeys(context.Background(), f.kube, f.cluster(), false)
 	if err != nil {
 		t.Fatal(err)
@@ -45,9 +42,6 @@ func newTalosRestoreFixture(t *testing.T, change func(*clusterv1.Cluster)) (*res
 
 var talosWipes = []string{"10.0.0.11 wipe", "10.0.0.12 wipe", "10.0.0.13 wipe"}
 
-// A Talos restore wipes etcd on every control-plane node through the Talos API, bootstraps the first
-// from the snapshot, its revision moved on past what clients saw, and replaces no machine: the
-// others join it again.
 func TestTalosEtcdRestore(t *testing.T) {
 	t.Parallel()
 	f, talos := newTalosRestoreFixture(t, nil)
@@ -77,7 +71,6 @@ func TestTalosEtcdRestore(t *testing.T) {
 	}
 }
 
-// A node whose Talos API does not answer is left out, and its machine made again.
 func TestTalosEtcdRestoreReplacesANodeThatDoesNotAnswer(t *testing.T) {
 	t.Parallel()
 	f, talos := newTalosRestoreFixture(t, nil)
@@ -97,8 +90,6 @@ func TestTalosEtcdRestoreReplacesANodeThatDoesNotAnswer(t *testing.T) {
 	}
 }
 
-// A wait for an etcd that stays Failed is asked again like any node that is not ready. Its text
-// ends on Talos's reason, with nothing after it.
 func TestAFailedEtcdIsNotReadyAndEndsOnTalosReason(t *testing.T) {
 	t.Parallel()
 	err := stayedFailed(TalosService{Event: fakePullFailure}, "a reboot")
@@ -113,8 +104,6 @@ func TestAFailedEtcdIsNotReadyAndEndsOnTalosReason(t *testing.T) {
 	}
 }
 
-// Each time Talos leaves etcd Failed after a bootstrap, the first node gets the snapshot again and
-// is bootstrapped once more, until etcd runs.
 func TestTalosEtcdRestoreStartsAFailedEtcdAgain(t *testing.T) {
 	t.Parallel()
 	f, talos := newTalosRestoreFixture(t, nil)
@@ -136,8 +125,6 @@ func TestTalosEtcdRestoreStartsAFailedEtcdAgain(t *testing.T) {
 	}
 }
 
-// An etcd that is on its way up, or runs but is not healthy yet, is waited on, not bootstrapped
-// again.
 func TestTalosEtcdRestoreWaitsForAStartingEtcd(t *testing.T) {
 	t.Parallel()
 	f, talos := newTalosRestoreFixture(t, nil)
@@ -160,8 +147,6 @@ func TestTalosEtcdRestoreWaitsForAStartingEtcd(t *testing.T) {
 	}
 }
 
-// A joining node whose etcd Talos left Failed is rebooted once, never bootstrapped, and the restore
-// waits until it has joined.
 func TestTalosEtcdRestoreRebootsAJoinerLeftFailed(t *testing.T) {
 	t.Parallel()
 	f, talos := newTalosRestoreFixture(t, nil)
@@ -179,8 +164,6 @@ func TestTalosEtcdRestoreRebootsAJoinerLeftFailed(t *testing.T) {
 	}
 }
 
-// A node that is not ready yet is asked again. Any other failure once etcd may be wiped tries the
-// whole restore once more.
 func TestTalosEtcdRestoreTriesAgain(t *testing.T) {
 	t.Parallel()
 	errNotEmpty := errors.New("etcd data directory is not empty")
@@ -285,8 +268,6 @@ func TestPlanTalosEtcdRestore(t *testing.T) {
 	}
 }
 
-// A controller that stopped during a Talos restore restores once more if etcd may be wiped, and
-// waits for etcd if it was restored.
 func TestTalosEtcdRestoreInterrupted(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
