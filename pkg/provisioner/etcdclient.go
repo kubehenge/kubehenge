@@ -35,54 +35,35 @@ import (
 )
 
 const (
-	// etcdPort is the client port of every etcd member, and of k3s's proxy in front of its own.
-	etcdPort = 2379
-	// etcdServerName is a name every distribution's etcd serving certificate carries.
-	etcdServerName = "localhost"
-	// etcdClientName is the common name of the client certificate the controller signs itself.
-	etcdClientName = "kubehenge-etcd-snapshot"
-	// etcdClientLife is how long that certificate is valid. It is signed anew for every snapshot and
-	// never stored, so it need not outlive one.
-	etcdClientLife = time.Hour
-	// etcdClockSkew backdates it, for an etcd member whose clock runs behind.
+	etcdPort        = 2379
+	etcdServerName  = "localhost"
+	etcdClientName  = "kubehenge-etcd-snapshot"
+	etcdClientLife  = time.Hour
 	etcdClockSkew   = 5 * time.Minute
 	etcdDialTimeout = 10 * time.Second
 	serialBits      = 128
 )
 
-// EtcdStream is a member's database as etcd streams it, with the point in time it was taken at.
 type EtcdStream struct {
 	io.ReadCloser
 
-	// Revision is the member's revision just before the snapshot began, which the snapshot holds.
 	Revision int64
-	// Version is the etcd release of the member that took it.
-	Version string
+	Version  string
 }
 
-// EtcdSource streams a snapshot of a workload cluster's etcd.
 type EtcdSource interface {
 	Snapshot(ctx context.Context, cluster *clusterv1.Cluster) (*EtcdStream, error)
 }
 
-// EtcdDialer reaches a workload cluster's etcd as Cluster API's control-plane providers do: through
-// the cluster's API server, by port-forward to an etcd member's pod (kubeadm, RKE2) or to the k3s
-// provider's proxy in front of each server's etcd, with a client certificate signed in memory from
-// the cluster's etcd CA, which every provider keeps in the management cluster.
 type EtcdDialer struct {
-	// Reader reads the CA's Secret, past any cache.
 	Reader  client.Reader
 	Remotes *Remotes
-	// Now is the clock the certificate is signed by. Unset, the system's.
-	Now func() time.Time
-	// Talos reaches a Talos cluster's control-plane nodes, whose etcd runs as a Talos service, not a
-	// pod: their Talos API streams the snapshot.
-	Talos TalosDialer
+	Now     func() time.Time
+	Talos   TalosDialer
 }
 
 var _ EtcdSource = &EtcdDialer{}
 
-// Snapshot streams a snapshot from the first member that answers.
 func (d *EtcdDialer) Snapshot(ctx context.Context, cluster *clusterv1.Cluster) (*EtcdStream, error) {
 	if isTalos(cluster) {
 		return d.talosSnapshot(ctx, cluster)
@@ -106,15 +87,12 @@ func (d *EtcdDialer) Snapshot(ctx context.Context, cluster *clusterv1.Cluster) (
 	return nil, errors.Join(errs...)
 }
 
-// etcdCAPair is the cluster's etcd CA, with which client certificates are signed.
 type etcdCAPair struct {
 	cert *x509.Certificate
 	key  crypto.Signer
 	pem  []byte
 }
 
-// etcdCASecret names the Secret with the cluster's etcd CA, the same for each provider: kubeadm's
-// etcd CA, and RKE2's and k3s's etcd server CA, which they trust their clients by.
 func etcdCASecret(cluster string) string { return cluster + "-etcd" }
 
 func etcdCA(ctx context.Context, c client.Reader, cluster *clusterv1.Cluster) (*etcdCAPair, error) {
@@ -129,8 +107,6 @@ func etcdCA(ctx context.Context, c client.Reader, cluster *clusterv1.Cluster) (*
 	return parseCA(s.Data[corev1.TLSCertKey], s.Data[corev1.TLSPrivateKeyKey])
 }
 
-// parseCA reads a CA certificate and its key, in the PKCS #1, SEC 1 or PKCS #8 forms the providers
-// write.
 func parseCA(certPEM, keyPEM []byte) (*etcdCAPair, error) {
 	block, _ := pem.Decode(certPEM)
 	if block == nil || block.Type != "CERTIFICATE" {
@@ -166,8 +142,6 @@ func parseCA(certPEM, keyPEM []byte) (*etcdCAPair, error) {
 	return &etcdCAPair{cert: cert, key: signer, pem: certPEM}, nil
 }
 
-// etcdClientTLS signs a client certificate for etcd, valid for an hour from now, and trusts the
-// members' serving certificates by the same CA, for the name they all carry.
 func etcdClientTLS(ca *etcdCAPair, now time.Time) (*tls.Config, error) {
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
@@ -199,11 +173,8 @@ func etcdClientTLS(ca *etcdCAPair, now time.Time) (*tls.Config, error) {
 	}, nil
 }
 
-// componentLabel names the control-plane component a kubeadm or RKE2 static pod runs.
 const componentLabel = "component"
 
-// etcdPodLabels select the pods etcd is reached through: each member's static pod on kubeadm and
-// RKE2, the k3s provider's proxy on every k3s server.
 func etcdPodLabels(d templates.Distribution) client.MatchingLabels {
 	if d == templates.K3s {
 		return client.MatchingLabels{"app": "etcd-proxy"}
@@ -211,8 +182,6 @@ func etcdPodLabels(d templates.Distribution) client.MatchingLabels {
 	return client.MatchingLabels{componentLabel: etcdKey}
 }
 
-// etcdPods are the pods etcd is reached through, running and ready, by name: each member's static
-// pod on kubeadm and RKE2, the k3s provider's proxy on every k3s server.
 func etcdPods(ctx context.Context, workload client.Client, d templates.Distribution) ([]corev1.Pod, error) {
 	labels := etcdPodLabels(d)
 	pods := &corev1.PodList{}
@@ -236,16 +205,12 @@ func podReady(p *corev1.Pod) bool {
 	return false
 }
 
-// snapshotThrough opens an etcd client over dial and starts a snapshot. The client goes with the
-// stream when it is closed.
 func snapshotThrough(ctx context.Context, dial func(context.Context) (net.Conn, error), tlsConfig *tls.Config) (*EtcdStream, error) {
 	cli, err := newEtcdClient(dial, tlsConfig)
 	if err != nil {
 		return nil, err
 	}
-	// etcd sends no response header with a snapshot, so the revision is read first, from the same
-	// member: the snapshot commits and reads that member's store after it, so it holds at least
-	// this revision. Serializable, the member answers from its own store, also without a quorum.
+	// etcd sends no response header with a snapshot, so the revision is read first from the same member.
 	read, err := cli.Get(ctx, etcdClientName, clientv3.WithSerializable(), clientv3.WithCountOnly())
 	if err != nil {
 		_ = cli.Close()
@@ -263,10 +228,8 @@ func snapshotThrough(ctx context.Context, dial func(context.Context) (net.Conn, 
 	}, nil
 }
 
-// etcdEndpoint is the one address a client made by newEtcdClient is given, which dial answers.
 var etcdEndpoint = net.JoinHostPort(etcdServerName, strconv.Itoa(etcdPort))
 
-// newEtcdClient opens an etcd client to the one member dial reaches, whatever the address.
 func newEtcdClient(dial func(context.Context) (net.Conn, error), tlsConfig *tls.Config) (*clientv3.Client, error) {
 	cli, err := clientv3.New(clientv3.Config{
 		Endpoints:   []string{etcdEndpoint},
@@ -281,7 +244,6 @@ func newEtcdClient(dial func(context.Context) (net.Conn, error), tlsConfig *tls.
 	return cli, nil
 }
 
-// closing closes something else after its reader.
 type closing struct {
 	io.ReadCloser
 
@@ -292,8 +254,6 @@ func (c *closing) Close() error {
 	return errors.Join(c.ReadCloser.Close(), c.then())
 }
 
-// portForward opens a connection to a pod's port through the cluster's API server. It has no idle
-// limit, since etcd's client may leave its connection quiet between calls.
 func portForward(config *rest.Config, namespace, pod string, port int) (net.Conn, error) {
 	conn, err := podforward.Dial(config, namespace, pod)
 	if err != nil {

@@ -31,7 +31,6 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/templates"
 )
 
-// testCA is a CA as the control-plane providers keep a cluster's etcd CA.
 type testCA struct {
 	cert *x509.Certificate
 	key  *ecdsa.PrivateKey
@@ -65,7 +64,6 @@ func newTestCA(t *testing.T) *testCA {
 	return &testCA{cert: pair.cert, key: key, pair: pair}
 }
 
-// serving signs a member's serving certificate, for localhost as every distribution's carries.
 func (ca *testCA) serving(t *testing.T) *tls.Certificate {
 	t.Helper()
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
@@ -84,15 +82,12 @@ func (ca *testCA) serving(t *testing.T) *tls.Certificate {
 	return &tls.Certificate{Certificate: [][]byte{der}, PrivateKey: key}
 }
 
-// fakeMember is an etcd member's maintenance API, which streams its database in chunks as etcd does:
-// without a response header, and with writes going on once the snapshot has begun.
 type fakeMember struct {
 	etcdserverpb.UnimplementedMaintenanceServer
 
-	data   []byte
-	mu     sync.Mutex
-	client string
-	// revision is the store's, and held is the one the last snapshot holds.
+	data           []byte
+	mu             sync.Mutex
+	client         string
 	revision, held int64
 }
 
@@ -121,7 +116,6 @@ func (m *fakeMember) Snapshot(_ *etcdserverpb.SnapshotRequest, srv etcdserverpb.
 	return nil
 }
 
-// fakeKV is the member's key-value API, which answers with its store's revision.
 type fakeKV struct {
 	etcdserverpb.UnimplementedKVServer
 
@@ -134,7 +128,6 @@ func (kv *fakeKV) Range(context.Context, *etcdserverpb.RangeRequest) (*etcdserve
 	return &etcdserverpb.RangeResponse{Header: &etcdserverpb.ResponseHeader{Revision: kv.member.revision}}, nil
 }
 
-// startMember serves a member over a connection in memory. It trusts clients by ca's certificate.
 func startMember(t *testing.T, ca *testCA, serving *tls.Certificate, data []byte) (*fakeMember, func(context.Context) (net.Conn, error)) {
 	t.Helper()
 	clients := x509.NewCertPool()
@@ -153,8 +146,6 @@ func startMember(t *testing.T, ca *testCA, serving *tls.Certificate, data []byte
 	return member, lis.DialContext
 }
 
-// The controller signs itself a client certificate from the cluster's etcd CA and streams the
-// snapshot through whatever connection reaches the member.
 func TestSnapshotThroughSignsItsOwnClientCertificate(t *testing.T) {
 	t.Parallel()
 	ca := newTestCA(t)
@@ -195,8 +186,6 @@ func TestSnapshotThroughSignsItsOwnClientCertificate(t *testing.T) {
 	}
 }
 
-// The revision recorded is one the snapshot holds: the member's, read before the snapshot began, as
-// the stream itself carries none and writes after it move the store on past the snapshot.
 func TestSnapshotThroughRecordsARevisionTheSnapshotHolds(t *testing.T) {
 	t.Parallel()
 	ca := newTestCA(t)
@@ -222,7 +211,6 @@ func TestSnapshotThroughRecordsARevisionTheSnapshotHolds(t *testing.T) {
 	}
 }
 
-// A member whose certificate another CA signed is not the cluster's.
 func TestSnapshotThroughRefusesAnotherCAsMember(t *testing.T) {
 	t.Parallel()
 	ca, other := newTestCA(t), newTestCA(t)

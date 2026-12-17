@@ -76,7 +76,6 @@ func newDistributions(t *testing.T, objs ...client.Object) (*Distributions, clie
 		},
 		providerDeployment("rke2-bootstrap-system", "rke2-bootstrap-controller-manager"),
 		providerDeployment("rke2-control-plane-system", "rke2-control-plane-controller-manager"),
-		// Another distribution's, left to its own class.
 		providerDeployment("k3s-bootstrap-system", "capi-k3s-bootstrap-controller-manager"),
 	}
 	c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(slices.Concat(base, objs)...).Build()
@@ -151,7 +150,6 @@ func TestDistributionRunsOnlyWhileAClusterUsesIt(t *testing.T) {
 		t.Fatalf("templates of an unused distribution: %v, class marked %q", names, classMark(t, c))
 	}
 
-	// The first cluster: the providers come up, and until they serve no template is applied.
 	cluster := &clusterv1.Cluster{
 		Namespace: "clusters", Name: "a",
 		Spec: clusterv1.ClusterSpec{Topology: clusterv1.Topology{ClassRef: clusterv1.ClusterClassRef{Name: "kubehenge-rke2", Namespace: "kubehenge-system"}}},
@@ -194,7 +192,6 @@ func TestDistributionRunsOnlyWhileAClusterUsesIt(t *testing.T) {
 		t.Fatal("the class was not touched, so Cluster API would not look at it again")
 	}
 
-	// A new chart version renames a changed template: the old one goes, the class is touched again.
 	cm := &corev1.ConfigMap{}
 	if err := c.Get(ctx, client.ObjectKey{Namespace: "kubehenge-system", Name: "kubehenge-rke2"}, cm); err != nil {
 		t.Fatal(err)
@@ -211,7 +208,6 @@ func TestDistributionRunsOnlyWhileAClusterUsesIt(t *testing.T) {
 		t.Fatal("the class was not touched for the new templates")
 	}
 
-	// The last cluster gone: templates first, then the providers.
 	if err := c.Delete(ctx, cluster); err != nil {
 		t.Fatal(err)
 	}
@@ -236,8 +232,6 @@ func TestDistributionWaitsForTheOperatorsUpgrade(t *testing.T) {
 	upgrading.SetGeneration(2)
 	setProviderUpgraded := func(status metav1.ConditionStatus) {
 		t.Helper()
-		// ProviderInstalled keeps the failure of the operator's load from before the upgrade, which an
-		// appliance stuck by the old release still shows.
 		err := unstructured.SetNestedSlice(upgrading.Object, []any{map[string]any{
 			"type": "ProviderInstalled", "status": "False", "observedGeneration": int64(2),
 			"reason": "x", "message": "no ConfigMaps found with selector", "lastTransitionTime": "2026-12-01T00:00:00Z",
@@ -254,7 +248,6 @@ func TestDistributionWaitsForTheOperatorsUpgrade(t *testing.T) {
 	ctx := context.Background()
 	const controlPlane = "rke2-control-plane-system"
 
-	// The operator has scaled the provider to none for its upgrade when a cluster uses it.
 	reconcileRKE2(t, d)
 	cluster := &clusterv1.Cluster{
 		Namespace: "clusters", Name: "a",
@@ -274,7 +267,6 @@ func TestDistributionWaitsForTheOperatorsUpgrade(t *testing.T) {
 		t.Fatal("the held providers are not looked at again")
 	}
 
-	// The upgrade done, the providers come up.
 	if err := c.Get(ctx, client.ObjectKeyFromObject(upgrading), upgrading); err != nil {
 		t.Fatal(err)
 	}

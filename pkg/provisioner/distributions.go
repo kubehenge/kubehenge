@@ -32,41 +32,21 @@ import (
 )
 
 const (
-	// ClassLabel names the ClusterClass a ConfigMap of templates belongs to, and marks the
-	// templates applied from it.
-	ClassLabel = "kubehenge.dev/class"
-	// TemplatesAnnotation on a ClusterClass, and the label on its applied templates, is the hash
-	// of the templates applied last. Cluster API does not watch a class's templates, so changing
-	// the annotation has it look at the class again.
+	ClassLabel          = "kubehenge.dev/class"
 	TemplatesAnnotation = "kubehenge.dev/templates"
-	// providerLabel marks the Deployments of Cluster API providers.
-	providerLabel = "cluster.x-k8s.io/provider"
-	// templatesKey holds a ConfigMap's templates, as YAML documents.
-	templatesKey = "templates.yaml"
-	// operatorRecheck is how often providers held for the Cluster API operator are looked at again.
-	// The operator's status changes wake nothing here.
-	operatorRecheck = 15 * time.Second
+	providerLabel       = "cluster.x-k8s.io/provider"
+	templatesKey        = "templates.yaml"
+	operatorRecheck     = 15 * time.Second
 )
 
-// distributionProviderKinds are the operator's objects for the providers a distribution brings.
 var distributionProviderKinds = []string{"BootstrapProvider", controlPlaneProviderKind}
 
-// Distributions runs the Cluster API providers of a ClusterClass's distribution only while a
-// Cluster uses them, which on a management cluster with one distribution in use leaves the others'
-// controllers idle. Without a Cluster their Deployments are scaled to none. For the first, they are
-// scaled up and, once they serve, the class's control-plane and bootstrap templates, which their
-// webhooks admit, are applied from the ConfigMap of the class's name. Until then Cluster API holds
-// the Cluster, as it does any Cluster whose class is not ready. Once the last Cluster is gone, the
-// templates go first, while the webhooks still answer, then the providers.
 type Distributions struct {
-	Client client.Client
-	// ClassNamespace holds Kubehenge's ClusterClasses and their ConfigMaps of templates.
+	Client         client.Client
 	ClassNamespace string
-	// Providers lists, by ClusterClass, the namespaces of the providers only its Clusters use.
-	Providers map[string][]string
+	Providers      map[string][]string
 }
 
-// ParseClassProviders reads <class>=<namespace>,<namespace> pairs.
 func ParseClassProviders(pairs []string) (map[string][]string, error) {
 	out := map[string][]string{}
 	for _, p := range pairs {
@@ -83,7 +63,6 @@ func ParseClassProviders(pairs []string) (map[string][]string, error) {
 	return out, nil
 }
 
-// Namespaces lists every namespace of the providers, for the cache of Deployments.
 func (d *Distributions) Namespaces() []string {
 	var all []string
 	for _, ns := range d.Providers {
@@ -93,8 +72,6 @@ func (d *Distributions) Namespaces() []string {
 	return slices.Compact(all)
 }
 
-// SetupWithManager registers the reconciler, keyed by ClusterClass. Clusters wake it only when
-// created, deleted, or moved to another class or control plane, and Deployments as their pods come up.
 func (d *Distributions) SetupWithManager(mgr ctrl.Manager) error {
 	err := ctrl.NewControllerManagedBy(mgr).
 		Named("distributions").
@@ -117,13 +94,11 @@ var usageChanged = predicate.Funcs{
 	GenericFunc: func(event.GenericEvent) bool { return false },
 }
 
-// Reconcile implements reconcile.Reconciler. A peer that is not there yet is looked at again, quietly.
 func (d *Distributions) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
 	result, err := d.reconcileOnce(ctx, req)
 	return quietWait(ctx, result, err)
 }
 
-// Reconcile scales one class's providers and applies or removes its templates.
 func (d *Distributions) reconcileOnce(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
 	namespaces, ok := d.Providers[req.Name]
 	if !ok || req.Namespace != d.ClassNamespace {
@@ -155,7 +130,6 @@ func (d *Distributions) reconcileOnce(ctx context.Context, req ctrl.Request) (ct
 		return ctrl.Result{}, err
 	}
 	for i := range deployments {
-		// Their pods coming up update the Deployments, which brings this back.
 		if !serving(&deployments[i]) {
 			return ctrl.Result{}, nil
 		}
@@ -171,7 +145,6 @@ func (d *Distributions) reconcileOnce(ctx context.Context, req ctrl.Request) (ct
 	return ctrl.Result{}, d.markClass(ctx, req.Name, hash)
 }
 
-// deployments lists the provider Deployments in namespaces.
 func (d *Distributions) deployments(ctx context.Context, namespaces []string) ([]appsv1.Deployment, error) {
 	var out []appsv1.Deployment
 	for _, ns := range namespaces {
@@ -184,8 +157,6 @@ func (d *Distributions) deployments(ctx context.Context, namespaces []string) ([
 	return out, nil
 }
 
-// stop removes an unused class's templates, while the webhooks still answer, then scales its
-// providers to none.
 func (d *Distributions) stop(ctx context.Context, class string, templates []*unstructured.Unstructured, deployments []appsv1.Deployment) error {
 	if err := d.removeTemplates(ctx, class, templates, ""); err != nil {
 		return err
@@ -196,7 +167,6 @@ func (d *Distributions) stop(ctx context.Context, class string, templates []*uns
 	return d.scale(ctx, deployments, 0)
 }
 
-// every asks for each class: a Cluster may use any, by its class or by its control plane.
 func (d *Distributions) every(context.Context, client.Object) []ctrl.Request {
 	out := make([]ctrl.Request, 0, len(d.Providers))
 	for class := range d.Providers {
@@ -223,15 +193,10 @@ func (d *Distributions) ofDeployment(_ context.Context, o client.Object) []ctrl.
 }
 
 const (
-	// templatesHashBytes of the templates' SHA-256 make the hash in their label: unique enough
-	// among one class's versions, and short.
 	templatesHashBytes = 8
-	// decoderLookahead is how far the decoder reads to tell JSON from YAML.
-	decoderLookahead = 4096
+	decoderLookahead   = 4096
 )
 
-// templates reads a class's templates from its ConfigMap, labelled for it and with the hash of the
-// lot, or none if it has no ConfigMap.
 func (d *Distributions) templates(ctx context.Context, class string) ([]*unstructured.Unstructured, string, error) {
 	cm := &corev1.ConfigMap{}
 	if err := d.Client.Get(ctx, client.ObjectKey{Namespace: d.ClassNamespace, Name: class}, cm); err != nil {
@@ -270,8 +235,6 @@ func (d *Distributions) templates(ctx context.Context, class string) ([]*unstruc
 	return out, hash, nil
 }
 
-// used reports whether a Cluster is built from the class, or runs a control plane of its kind
-// without it.
 func (d *Distributions) used(ctx context.Context, class string, templates []*unstructured.Unstructured) (bool, error) {
 	var controlPlanes []string
 	for _, t := range templates {
@@ -300,8 +263,6 @@ func (d *Distributions) used(ctx context.Context, class string, templates []*uns
 	return false, nil
 }
 
-// removeTemplates deletes a class's applied templates, all of them or those of another hash than
-// keep.
 func (d *Distributions) removeTemplates(ctx context.Context, class string, templates []*unstructured.Unstructured, keep string) error {
 	selector := labels.Set{ClassLabel: class}.AsSelector()
 	if keep != "" {
@@ -328,7 +289,6 @@ func (d *Distributions) removeTemplates(ctx context.Context, class string, templ
 	return nil
 }
 
-// markClass records the hash of the class's applied templates on it, or takes it off with none.
 func (d *Distributions) markClass(ctx context.Context, class, hash string) error {
 	cc := &clusterv1.ClusterClass{}
 	if err := d.Client.Get(ctx, client.ObjectKey{Namespace: d.ClassNamespace, Name: class}, cc); err != nil {
@@ -351,8 +311,6 @@ func (d *Distributions) markClass(ctx context.Context, class, hash string) error
 	return nil
 }
 
-// scale sets each Deployment's replicas through the scale subresource, from none to one or
-// to none: a count raised by hand is left alone while in use.
 func (d *Distributions) scale(ctx context.Context, deployments []appsv1.Deployment, replicas int32) error {
 	for i := range deployments {
 		dep := &deployments[i]
@@ -363,9 +321,7 @@ func (d *Distributions) scale(ctx context.Context, deployments []appsv1.Deployme
 		if (replicas == 0) == (current == 0) {
 			continue
 		}
-		// The cache can still hold a count written a moment ago: scaling one provider wakes this
-		// for the next before the cache has seen the next one's scale. The subresource is read
-		// from the API server, and its resourceVersion makes the write conditional.
+		// The cache can still hold a count written a moment ago, so the subresource is read from the API server.
 		scale := &autoscalingv1.Scale{}
 		if err := d.Client.SubResource("scale").Get(ctx, dep, scale); err != nil {
 			return fmt.Errorf("reading the scale of %s/%s: %w", dep.Namespace, dep.Name, err)
@@ -382,10 +338,7 @@ func (d *Distributions) scale(ctx context.Context, deployments []appsv1.Deployme
 	return nil
 }
 
-// heldByOperator reports whether a provider Deployment at none must stay there because the Cluster
-// API operator has not applied its provider's current spec yet. An upgrade scales the provider's
-// Deployments to none and waits for their pods to go. Scaling one up meanwhile holds the upgrade
-// until it fails.
+// A provider Deployment stays at none while the Cluster API operator has not applied its current spec: scaling it up meanwhile holds the upgrade until it fails.
 func (d *Distributions) heldByOperator(ctx context.Context, namespaces []string, deployments []appsv1.Deployment) (bool, error) {
 	if !slices.ContainsFunc(deployments, func(dep appsv1.Deployment) bool { return wantedReplicas(&dep) == 0 }) {
 		return false, nil
@@ -412,13 +365,10 @@ func (d *Distributions) heldByOperator(ctx context.Context, namespaces []string,
 	return false, nil
 }
 
-// serving reports whether a Deployment runs and its current pods are all available.
 func serving(dep *appsv1.Deployment) bool {
 	return wantedReplicas(dep) > 0 && rolledOut(dep)
 }
 
-// rolledOut reports whether a Deployment's pods all run its current spec and are available, as
-// `kubectl rollout status` does. One scaled to none has rolled out once its pods are gone.
 func rolledOut(dep *appsv1.Deployment) bool {
 	want := wantedReplicas(dep)
 	s := dep.Status

@@ -18,8 +18,6 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/pve"
 )
 
-// spaceSites are Proxmox VE's storages as one look found them, with a storage local-lvm on pve1 of
-// the type and free space a test sets.
 type spaceSites struct {
 	mu    sync.Mutex
 	space []pve.Storage
@@ -40,7 +38,6 @@ func (s *spaceSites) set(kind string, freeGiB int64) {
 	}}
 }
 
-// diskCluster asks for one control plane and two workers of 30 GiB each on local-lvm: 90 GiB.
 func diskCluster(t *testing.T) *clusterv1.Cluster {
 	t.Helper()
 	web := cluster(
@@ -53,7 +50,6 @@ func diskCluster(t *testing.T) *clusterv1.Cluster {
 	return web
 }
 
-// webMachine is one of web's machines, its VM made or not.
 func webMachine(name, pool string, made bool) *clusterv1.Machine {
 	labels := map[string]string{clusterv1.ClusterNameLabel: "web"}
 	if pool == "" {
@@ -68,7 +64,6 @@ func webMachine(name, pool string, made bool) *clusterv1.Machine {
 	return m
 }
 
-// clonedVM is the ProxmoxMachine of web's machine name once capmox has cloned its VM.
 func clonedVM(name string, vmid int64) *unstructured.Unstructured {
 	pm := &unstructured.Unstructured{}
 	pm.SetGroupVersionKind(proxmoxMachineGVK)
@@ -110,8 +105,6 @@ func spaceCondition(t *testing.T, c client.Client, web *clusterv1.Cluster) *meta
 
 const shortOfSpace = "Storage local-lvm (on pve1) reserves each disk's whole size and has 10 GiB free. The machines still to be made need 90 GiB"
 
-// A cluster made with kubectl or GitOps on thick storage without room for its disks says so, with
-// the storage, its node, the room needed and the room free.
 func TestPlacerSaysThickStorageLacksRoomForTheDisks(t *testing.T) {
 	t.Parallel()
 	sites := &spaceSites{}
@@ -123,7 +116,6 @@ func TestPlacerSaysThickStorageLacksRoomForTheDisks(t *testing.T) {
 	}
 }
 
-// Thin storage takes a disk's space only as it is written, so it never holds the machines back.
 func TestPlacerNeverSaysThinStorageLacksRoom(t *testing.T) {
 	t.Parallel()
 	sites := &spaceSites{}
@@ -135,8 +127,6 @@ func TestPlacerNeverSaysThinStorageLacksRoom(t *testing.T) {
 	}
 }
 
-// A running cluster's disks hold their space already: the free space left is not short for them.
-// Only a machine whose VM is not made yet still needs its disk.
 func TestPlacerCountsOnlyTheDisksStillToBeMade(t *testing.T) {
 	t.Parallel()
 	sites := &spaceSites{}
@@ -148,7 +138,6 @@ func TestPlacerCountsOnlyTheDisksStillToBeMade(t *testing.T) {
 		t.Errorf("%s = %+v for a running cluster", StorageLacksSpaceCondition, cond)
 	}
 
-	// A replacement machine whose VM waits: 30 GiB still to be made, and 10 GiB free.
 	if err := c.Create(t.Context(), webMachine("web-md-c", "md-0", false)); err != nil {
 		t.Fatal(err)
 	}
@@ -159,8 +148,6 @@ func TestPlacerCountsOnlyTheDisksStillToBeMade(t *testing.T) {
 	}
 }
 
-// Mid-create, every VM is cloned and none provisioned yet: their disks hold their space already, so
-// a thick storage left nearly full by them is not short.
 func TestPlacerCountsClonedVMsAsMade(t *testing.T) {
 	t.Parallel()
 	sites := &spaceSites{}
@@ -174,8 +161,6 @@ func TestPlacerCountsClonedVMsAsMade(t *testing.T) {
 	}
 }
 
-// autoscaledOnSpace places web with its pool md-0 autoscaled from 2 to 10 workers, running at 2 with
-// its control plane, every VM made. Its events go to rec.
 func autoscaledOnSpace(t *testing.T, sites *spaceSites, rec events.EventRecorder) (*Placer, client.Client, *clusterv1.Cluster) {
 	t.Helper()
 	web := diskCluster(t)
@@ -188,8 +173,6 @@ func autoscaledOnSpace(t *testing.T, sites *spaceSites, rec events.EventRecorder
 	return p, c, web
 }
 
-// An autoscaled pool at its minimum with nothing waiting runs as asked: the workers it may grow to
-// are not machines still to be made.
 func TestPlacerLeavesAnAutoscaledPoolAtRestAlone(t *testing.T) {
 	t.Parallel()
 	sites := &spaceSites{}
@@ -201,8 +184,6 @@ func TestPlacerLeavesAnAutoscaledPoolAtRestAlone(t *testing.T) {
 	}
 }
 
-// A maximum the storage can never hold is said once in the autoscaler's warning, not as a fault on
-// the cluster, and said again once it has gone and come back.
 func TestPlacerWarnsOnceThatTheAutoscaledMaximumLacksRoom(t *testing.T) {
 	t.Parallel()
 	sites := &spaceSites{}
@@ -231,7 +212,6 @@ func TestPlacerWarnsOnceThatTheAutoscaledMaximumLacksRoom(t *testing.T) {
 	}
 }
 
-// Once the storage has room for the disks, the condition goes.
 func TestPlacerClearsTheLackOfSpaceOnceTheDisksFit(t *testing.T) {
 	t.Parallel()
 	sites := &spaceSites{}
@@ -248,7 +228,6 @@ func TestPlacerClearsTheLackOfSpaceOnceTheDisksFit(t *testing.T) {
 	}
 }
 
-// Where the templates clone on one node alone, a node the clones cannot reach does not make room.
 func TestPlacerCountsOnlyTheNodesTheTemplateReachesForDiskRoom(t *testing.T) {
 	t.Parallel()
 	web := diskCluster(t)

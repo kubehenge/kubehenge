@@ -35,7 +35,6 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/templates"
 )
 
-// The steps a restore runs, told apart by what their scripts do.
 const (
 	stepPing     = "ping"
 	stepFetch    = "fetch"
@@ -75,16 +74,13 @@ func stepOf(script string) string {
 	return "unknown"
 }
 
-// fakeGuests runs nothing and records what it was asked to run where. fail decides which runs fail.
 type fakeGuests struct {
-	mu  sync.Mutex
-	off map[int64]bool
-	// destroyed are VMs that Proxmox VE no longer lists.
+	mu        sync.Mutex
+	off       map[int64]bool
 	destroyed map[int64]bool
 	ran       []string
 	fail      func(vmid int64, step string) error
-	// seen checks a script as it runs.
-	seen func(vmid int64, step, script string)
+	seen      func(vmid int64, step, script string)
 }
 
 func (g *fakeGuests) Running(_ context.Context, vmid int64) (bool, error) {
@@ -116,14 +112,11 @@ func (g *fakeGuests) runs() []string {
 	return slices.Clone(g.ran)
 }
 
-// fakeAPIs is a cluster's API server that does not answer on the cluster's address the first down
-// times it is asked.
 type fakeAPIs struct {
 	mu    sync.Mutex
 	down  int
 	asked int
-	// seen checks the restore as the cluster is asked.
-	seen func()
+	seen  func()
 }
 
 func (a *fakeAPIs) Ready(context.Context, *clusterv1.Cluster) error {
@@ -148,14 +141,12 @@ type restoreFixture struct {
 
 	guests *fakeGuests
 	apis   *fakeAPIs
-	// etcd is the cluster's etcd as it is, which the restore snapshots first.
 	etcd   *fakeEtcd
 	data   []byte
 	r      *EtcdRestorer
 	events *events.FakeRecorder
 }
 
-// event is the one event the restore reported, or empty.
 func (f *restoreFixture) event() string {
 	select {
 	case e := <-f.events.Events:
@@ -165,8 +156,6 @@ func (f *restoreFixture) event() string {
 	}
 }
 
-// newRestoreFixture is web with three control-plane VMs, 101 to 103, a snapshot of its own in the
-// target, and a restore from it asked for.
 func newRestoreFixture(t *testing.T, change func(*clusterv1.Cluster)) *restoreFixture {
 	t.Helper()
 	c := etcdCluster(`{"enabled":true,"target":"store"}`)
@@ -200,7 +189,6 @@ func newRestoreFixture(t *testing.T, change func(*clusterv1.Cluster)) *restoreFi
 	return f
 }
 
-// putSnapshot stores the fixture's data as a snapshot, as the snapshotter does.
 func (f *restoreFixture) putSnapshot(name, identity, version string) {
 	f.t.Helper()
 	id, err := age.ParseHybridIdentity(identity)
@@ -222,7 +210,6 @@ func (f *restoreFixture) putSnapshot(name, identity, version string) {
 	f.putInfo(snapshotFolder+"/"+name, metadata)
 }
 
-// putInfo writes the record beside a snapshot, as the snapshotter does.
 func (f *restoreFixture) putInfo(key string, metadata map[string]string) {
 	f.t.Helper()
 	record, err := json.Marshal(metadata)
@@ -234,7 +221,6 @@ func (f *restoreFixture) putInfo(key string, metadata map[string]string) {
 	}
 }
 
-// info reads the record beside a snapshot.
 func (f *restoreFixture) info(key string) map[string]string {
 	f.t.Helper()
 	var metadata map[string]string
@@ -267,7 +253,6 @@ func (f *restoreFixture) status() EtcdRestoreStatus {
 	return st
 }
 
-// deleting lists the control-plane machines being deleted.
 func (f *restoreFixture) deleting() []string {
 	f.t.Helper()
 	var machines clusterv1.MachineList
@@ -299,7 +284,6 @@ var (
 	sha256Line   = regexp.MustCompile(`(?m)^sha256='([0-9a-f]{64})'$`)
 )
 
-// fetched is the snapshot a fetch script downloads, decrypted, and the SHA-256 it checks it by.
 func (f *restoreFixture) fetched(script string) ([]byte, string) {
 	f.t.Helper()
 	objects := f.transcoded()
@@ -314,8 +298,6 @@ func (f *restoreFixture) fetched(script string) ([]byte, string) {
 	return plain, sum[1]
 }
 
-// checkBumpedForNode checks that plain is the fixture's snapshot with its revision moved on, ending
-// with the checksum RKE2's and k3s's restore checks, and that the node checks it by sum.
 func checkBumpedForNode(t *testing.T, plain []byte, sum string) {
 	t.Helper()
 	if whole := sha256.Sum256(plain); hex.EncodeToString(whole[:]) != sum {
@@ -331,8 +313,6 @@ func checkBumpedForNode(t *testing.T, plain []byte, sum string) {
 	checkBumped(t, db)
 }
 
-// A restore pauses the cluster, has the first node fetch and check the snapshot, stops every
-// control plane, restores on the first, starts it, and replaces the others.
 func TestEtcdRestorerRestores(t *testing.T) {
 	t.Parallel()
 	f := newRestoreFixture(t, nil)
@@ -350,7 +330,6 @@ func TestEtcdRestorerRestores(t *testing.T) {
 		if !strings.Contains(script, "X-Amz-Expires=3600") {
 			t.Errorf("the fetch has no link:\n%s", script)
 		}
-		// The store's certificate is signed by the target's own CA, which the node does not trust.
 		if !strings.Contains(script, "\nca='-----BEGIN CERTIFICATE-----\nCA\n-----END CERTIFICATE-----\n'\n") ||
 			!strings.Contains(script, `trust=(--cacert "$work/store-ca.pem")`) {
 			t.Errorf("the fetch does not trust the target's CA:\n%s", script)
@@ -391,16 +370,12 @@ func TestEtcdRestorerRestores(t *testing.T) {
 		t.Errorf("left %v in the target", left)
 	}
 
-	// The request taken away, the restore is not run again.
 	f.reconcile()
 	if got := len(f.guests.runs()); got != len(want) {
 		t.Errorf("ran %d steps after the restore", got-len(want))
 	}
 }
 
-// RKE2's and k3s's restore keeps the snapshot's revision, which the clients of the etcd from before
-// have seen. Their node gets the snapshot with its revision moved on, and the controller keeps no
-// copy. kubeadm's restore moves the revision on itself, so its node gets the snapshot as stored.
 func TestEtcdRestoreMovesTheRevisionOn(t *testing.T) {
 	t.Parallel()
 	for _, d := range []templates.Distribution{templates.RKE2, templates.K3s, templates.Kubeadm} {
@@ -443,8 +418,6 @@ func TestEtcdRestoreMovesTheRevisionOn(t *testing.T) {
 	}
 }
 
-// A restore ends only once the cluster answers on its address, which follows the restored node's
-// own API server by a few seconds, and only then are the other control planes replaced.
 func TestEtcdRestorerWaitsForTheClusterToAnswer(t *testing.T) {
 	t.Parallel()
 	f := newRestoreFixture(t, nil)
@@ -474,8 +447,6 @@ func TestEtcdRestorerWaitsForTheClusterToAnswer(t *testing.T) {
 	}
 }
 
-// A cluster whose etcd does not answer is restored all the same, its status saying that etcd as it
-// was could not be snapshotted first, and why.
 func TestEtcdRestorerRestoresWhatCannotBeSnapshottedFirst(t *testing.T) {
 	t.Parallel()
 	f := newRestoreFixture(t, nil)
@@ -497,8 +468,6 @@ func TestEtcdRestorerRestoresWhatCannotBeSnapshottedFirst(t *testing.T) {
 	}
 }
 
-// A restore that fails before etcd was restored starts every control plane again as it was and
-// replaces no machine.
 func TestEtcdRestorerUndoesWhatFailedBeforeRestoring(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -538,7 +507,6 @@ func TestEtcdRestorerUndoesWhatFailedBeforeRestoring(t *testing.T) {
 			if got := f.deleting(); (len(got) == 2) != tc.replaced {
 				t.Errorf("deleting %v", got)
 			}
-			// The status names as replaced only machines that were.
 			if (len(st.Replaced) == 2) != tc.replaced {
 				t.Errorf("replaced %v", st.Replaced)
 			}
@@ -547,7 +515,6 @@ func TestEtcdRestorerUndoesWhatFailedBeforeRestoring(t *testing.T) {
 				say = "etcd was restored, the cluster runs again"
 			}
 			if tc.failing == stepStart {
-				// Recovery's own start failed too, so nothing is said to have been finished.
 				say = ""
 			}
 			if (say != "" && !strings.Contains(st.Message, say)) || (say == "" && strings.Contains(st.Message, "etcd was ")) {
@@ -564,7 +531,6 @@ func hasTail(got, want []string) bool {
 	return len(got) >= len(want) && slices.Equal(got[len(got)-len(want):], want)
 }
 
-// A controller that stopped during a restore finishes what was restored when it starts again.
 func TestEtcdRestorerFinishesARestoreInterrupted(t *testing.T) {
 	t.Parallel()
 	f := newRestoreFixture(t, func(c *clusterv1.Cluster) {
@@ -586,9 +552,6 @@ func TestEtcdRestorerFinishesARestoreInterrupted(t *testing.T) {
 	}
 }
 
-// A reconcile queued while a restore ran can start before the cache has the restore's end: the
-// restore is not taken for one the controller was stopped in, nothing runs again, and how it ended
-// stays.
 func TestEtcdRestorerReadsPastTheCache(t *testing.T) {
 	t.Parallel()
 	f := newRestoreFixture(t, nil)
@@ -631,8 +594,6 @@ func TestEtcdRestorerReadsPastTheCache(t *testing.T) {
 	}
 }
 
-// A restore whose pause of the cluster fails changes nothing, and its status names no machine as
-// replaced.
 func TestEtcdRestorerThatCannotPauseReplacesNothing(t *testing.T) {
 	t.Parallel()
 	f := newRestoreFixture(t, nil)
@@ -660,8 +621,6 @@ func TestEtcdRestorerThatCannotPauseReplacesNothing(t *testing.T) {
 	}
 }
 
-// A pause or an unpause that the API server answers with a webhook's timeout is made again, so the
-// restore succeeds and the cluster is not left paused.
 func TestEtcdRestorerPatchesAgainPastASlowWebhook(t *testing.T) {
 	t.Parallel()
 	f := newRestoreFixture(t, nil)
@@ -693,7 +652,6 @@ func TestEtcdRestorerPatchesAgainPastASlowWebhook(t *testing.T) {
 	}
 }
 
-// A restore that succeeds after one left etcd on the first node alone takes that condition away.
 func TestEtcdRestorerClearsEtcdOnOneNode(t *testing.T) {
 	t.Parallel()
 	f := newRestoreFixture(t, func(c *clusterv1.Cluster) {
@@ -708,8 +666,6 @@ func TestEtcdRestorerClearsEtcdOnOneNode(t *testing.T) {
 	}
 }
 
-// staleClusters has f's restorer read every Cluster as it was before the restore, as a cache that
-// lags behind the restorer's own writes does.
 func staleClusters(t *testing.T, f *restoreFixture, patch func(context.Context, client.WithWatch, client.Object, client.Patch, ...client.PatchOption) error) {
 	t.Helper()
 	kube, ok := f.kube.(client.WithWatch)
@@ -729,8 +685,6 @@ func staleClusters(t *testing.T, f *restoreFixture, patch func(context.Context, 
 	})
 }
 
-// A cache behind the restorer's own writes, and Cluster API writing the cluster as it is
-// unpaused, leave the restore as it ended: succeeded, with the request taken away.
 func TestEtcdRestorerRecordsPastAStaleCache(t *testing.T) {
 	t.Parallel()
 	f := newRestoreFixture(t, nil)
@@ -751,8 +705,6 @@ func TestEtcdRestorerRecordsPastAStaleCache(t *testing.T) {
 	}
 }
 
-// A final record the API server refuses is made again by the next reconcile, as the restore ended.
-// The restore is not taken for one the controller was stopped in, and nothing runs again.
 func TestEtcdRestorerRecordsAgainWhatItCouldNotRecord(t *testing.T) {
 	t.Parallel()
 	f := newRestoreFixture(t, nil)
@@ -777,8 +729,6 @@ func TestEtcdRestorerRecordsAgainWhatItCouldNotRecord(t *testing.T) {
 	}
 }
 
-// A request that takes the place of the one restored stays, and the status records how the one
-// restored ended.
 func TestEtcdRestorerLeavesTheNextRequest(t *testing.T) {
 	t.Parallel()
 	f := newRestoreFixture(t, nil)
@@ -839,8 +789,6 @@ func TestEtcdRestorerRefuses(t *testing.T) {
 	}
 }
 
-// A control-plane VM that no longer exists holds no etcd either: the restore goes on with the
-// members that remain and says which were missing.
 func TestEtcdRestorerGoesOnWithoutVMsThatNoLongerExist(t *testing.T) {
 	t.Parallel()
 	for name, tc := range map[string]struct {
@@ -894,7 +842,6 @@ func TestEtcdRestorerSaysWhenNoControlPlaneVMExists(t *testing.T) {
 	}
 }
 
-// A control-plane VM that runs but whose guest agent does not answer is replaced with the others.
 func TestEtcdRestorerReplacesAVMWhoseAgentDoesNotAnswer(t *testing.T) {
 	t.Parallel()
 	f := newRestoreFixture(t, nil)
@@ -922,7 +869,6 @@ func mustVMID(t *testing.T, s string) int64 {
 	return n
 }
 
-// A control-plane VM that is off runs no etcd to stop: it is replaced with the others.
 func TestEtcdRestorerReplacesAVMThatIsOff(t *testing.T) {
 	t.Parallel()
 	f := newRestoreFixture(t, nil)
@@ -951,7 +897,6 @@ func TestPlanEtcdRestore(t *testing.T) {
 	}
 	for i, want := range []string{
 		`"paused":true`, "systemctl stop rke2-server", strings.Repeat("a", 64) + "  snapshot.db",
-		// RKE2's restore keeps the snapshot's revision and checks the checksum a snapshot ends with.
 		"etcdutl snapshot restore snapshot.db --data-dir restored --bump-revision 1000000000 --mark-compacted && " +
 			"openssl dgst -sha256 -binary restored/member/snap/db | cat restored/member/snap/db - > snapshot.db",
 		"install -D -m 600 snapshot.db " + RestoreSnapshotPath,
@@ -972,7 +917,6 @@ func TestPlanEtcdRestore(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// kubeadm's restore moves the revision on itself, from the snapshot copied as it is.
 	if len(plan.Steps) != 7 || !strings.Contains(plan.Steps[2].Command, strings.Repeat("a", 64)+"  "+RestoreSnapshotPath) ||
 		!strings.Contains(plan.Steps[3].Command, "--bump-revision 1000000000 --mark-compacted") {
 		t.Errorf("kubeadm's plan %+v", plan)
@@ -1001,7 +945,6 @@ func TestRestorable(t *testing.T) {
 		{EtcdSnapshot{Name: "s", SHA256: sum}, true},
 		{EtcdSnapshot{Name: "s", Distribution: "k3s", KubernetesVersion: "v1.37.1+k3s1", SHA256: sum}, false},
 		{EtcdSnapshot{Name: "s", Distribution: "rke2", KubernetesVersion: "v1.38.0+rke2r1", SHA256: sum}, false},
-		// The checksum goes into a command run as root.
 		{EtcdSnapshot{Name: "s"}, false},
 		{EtcdSnapshot{Name: "s", SHA256: strings.ToUpper(sum)}, false},
 		{EtcdSnapshot{Name: "s", SHA256: sum[1:]}, false},
@@ -1015,8 +958,6 @@ func TestRestorable(t *testing.T) {
 	}
 }
 
-// The scripts that change etcd's data and those that start it take one lock before anything else, so
-// that a start cannot run under a restore script a cut-off call left running.
 func TestRestoreScriptsShareALock(t *testing.T) {
 	t.Parallel()
 	for _, d := range []templates.Distribution{templates.Kubeadm, templates.RKE2, templates.K3s} {
@@ -1047,9 +988,6 @@ func TestRestoreScriptsShareALock(t *testing.T) {
 	}
 }
 
-// Every distribution's scripts are bash that parses, keep their input to themselves, and do what
-// their distribution restores with. Talos has none.
-// The hold disables the unit of RKE2 and k3s, so every start enables it again.
 func TestRestoreStartsEnableWhatTheHoldDisabled(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -1072,7 +1010,6 @@ func TestRestoreStartsEnableWhatTheHoldDisabled(t *testing.T) {
 func TestRestoreScripts(t *testing.T) {
 	t.Parallel()
 	bash, err := exec.LookPath("bash")
-	// The bash found first on that system may be a launcher for another one rather than a shell.
 	check := err == nil && runtime.GOOS != "windows"
 	for d, want := range map[templates.Distribution]string{ //nolint:exhaustive // Talos is refused, below
 		templates.Kubeadm: "etcdutl snapshot restore",
@@ -1086,15 +1023,12 @@ func TestRestoreScripts(t *testing.T) {
 		if !strings.Contains(s.Restore, want) || !strings.Contains(s.Reset, want) {
 			t.Errorf("%s restores or resets without %q", d, want)
 		}
-		// A reset keeps the node's own database rather than reading a snapshot it was handed.
 		if strings.Contains(s.Reset, "--cluster-reset-restore-path") || d == templates.Kubeadm && !strings.Contains(s.Reset, `cp "$data/member/snap/db"`) {
 			t.Errorf("%s resets from a snapshot:\n%s", d, s.Reset)
 		}
 		if d == templates.Kubeadm && (!strings.Contains(s.Reset, "--skip-hash-check") || strings.Contains(s.Restore, "skip=(--skip-hash-check)")) {
 			t.Error("kubeadm checks the snapshot's hash on a reset, or skips it on a restore")
 		}
-		// The scripts keep their files to root, while the server they run makes containers, whose mount
-		// points a CIS-hardened etcd running as its own user has to pass, as its service does.
 		if d != templates.Kubeadm {
 			for name, body := range map[string]string{"restore": s.Restore, "reset": s.Reset} {
 				if !strings.Contains(body, "umask 077\n") || !strings.Contains(body, "(umask 022 && "+want) {
@@ -1102,12 +1036,10 @@ func TestRestoreScripts(t *testing.T) {
 				}
 			}
 		}
-		// RKE2's and k3s's restore keeps the snapshot's revision, so the controller moves it on.
 		if s.Bumps != (d == templates.Kubeadm) {
 			t.Errorf("%s says its restore moves the revision on: %v", d, s.Bumps)
 		}
 		if d == templates.Kubeadm {
-			// A client's cache from before the restore holds revisions the restored etcd reuses.
 			for _, flag := range []string{"--bump-revision 1000000000", "--mark-compacted"} {
 				if !strings.Contains(s.Restore, flag) {
 					t.Errorf("kubeadm restores without %s", flag)
@@ -1145,7 +1077,6 @@ func TestRestoreScripts(t *testing.T) {
 	}
 }
 
-// opensslOpen decrypts what opensslSeal encrypted, as "openssl enc -d" does.
 func opensslOpen(data []byte, password string) ([]byte, error) {
 	header := len(opensslMagic) + opensslSaltSize
 	if len(data) < header || string(data[:len(opensslMagic)]) != opensslMagic {
@@ -1160,8 +1091,6 @@ func opensslOpen(data []byte, password string) ([]byte, error) {
 	return out, nil
 }
 
-// The node decrypts the transcoded snapshot with openssl, which has to read what opensslSeal
-// wrote.
 func TestOpensslSealIsWhatOpensslDecrypts(t *testing.T) {
 	t.Parallel()
 	plain := etcdData(100 << 10)

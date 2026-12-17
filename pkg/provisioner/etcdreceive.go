@@ -9,14 +9,10 @@ import (
 	"io"
 )
 
-// A snapshot streamed to a node ends on the hex SHA-256 of what came before it, so the receiver
-// knows the stream came whole before the restore stops etcd.
 const receiveTrailer = sha256.Size * 2
 
-// errStreamCut says a stream ended before its checksum, or with another one.
 var errStreamCut = errors.New("the snapshot arrived cut short or changed: its SHA-256 does not match")
 
-// ReceiveRoom refuses a snapshot the node's disk at dir, with free bytes left, has no room for.
 func ReceiveRoom(dir string, need int64, free uint64) error {
 	if need > 0 && free < uint64(need) {
 		return fmt.Errorf("the node has %s free at %s, and restoring this snapshot needs %s. Free space on the node, or restore by hand", formatBytes(int64(free)), dir, formatBytes(need)) //nolint:gosec // free is far below the int64 range
@@ -24,7 +20,6 @@ func ReceiveRoom(dir string, need int64, free uint64) error {
 	return nil
 }
 
-// SendEtcdSnapshot writes body to w, then its checksum.
 func SendEtcdSnapshot(w io.Writer, body io.Reader) error {
 	sum := sha256.New()
 	if _, err := io.Copy(io.MultiWriter(w, sum), body); err != nil {
@@ -36,8 +31,6 @@ func SendEtcdSnapshot(w io.Writer, body io.Reader) error {
 	return nil
 }
 
-// ReceiveEtcdSnapshot writes a stream SendEtcdSnapshot made to out, all but its checksum, and tells
-// how many bytes it wrote. It fails unless the checksum matches.
 func ReceiveEtcdSnapshot(in io.Reader, out io.Writer) (int64, error) {
 	sum := sha256.New()
 	w := io.MultiWriter(out, sum)

@@ -36,10 +36,8 @@ func signIn(t *testing.T, token string) *proxmox.Client {
 	return c
 }
 
-// fileStorages name a volume by its file, extension included.
 var fileStorages = []string{"dir", "nfs", "cifs", "cephfs", "glusterfs", "btrfs"}
 
-// allocate makes a volume under the owner VM's VMID as the CSI plugin does, with the cluster's token.
 func allocate(t *testing.T, own *proxmox.Client, node, storage, kind string, owner int) string {
 	t.Helper()
 	name := fmt.Sprintf("vm-%d-e2e-%d", owner, time.Now().UnixNano()%1_000_000)
@@ -55,7 +53,6 @@ func allocate(t *testing.T, own *proxmox.Client, node, storage, kind string, own
 	return volid
 }
 
-// removeLeftovers removes what a failed run left of its cluster.
 func removeLeftovers(t *testing.T, p *Proxmox, n Names, held Credentials) {
 	t.Helper()
 	if _, err := p.Remove(context.Background(), n, held, nil, false); err != nil {
@@ -79,21 +76,6 @@ func exists(t *testing.T, admin *proxmox.Client, node, storage, volid string) bo
 	})
 }
 
-// TestVolumesEndToEnd tests a cluster's own Proxmox VE objects on a Proxmox VE host, signed in as
-// Kubehenge's controller: the cluster's pool, user, token and volume owner VM are created.
-// Volumes are made under the owner on every node's local storage, as the CSI plugin makes them.
-// One is deleted through the owner with the cluster's own token, and the owner moves to its node.
-// Removing the cluster deletes the rest on every node and leaves nothing behind. With one node,
-// nothing moves.
-//
-//	go test -tags e2e -count=1 -v -run TestVolumesEndToEnd ./pkg/provisioner/
-//
-// Settings come from the environment: KUBEHENGE_PROXMOX_URL and optionally KUBEHENGE_PROXMOX_CA.
-// KUBEHENGE_PROXMOX_TOKEN, an administrator's, is only to check what is left.
-// KUBEHENGE_E2E_CONTROLLER_TOKEN is the controller's token as management-cluster/ creates it.
-// KUBEHENGE_E2E_WORKLOAD_POOL, _CLUSTER_GROUP, _CLUSTER_ROLE and _LOCAL_STORAGE are named as the
-// management cluster names them, with _LOCAL_STORAGE one of the workload storages that is local to
-// each node.
 func TestVolumesEndToEnd(t *testing.T) { //nolint:paralleltest // owns the Proxmox VE host for its run
 	ctx := context.Background()
 	admin := signIn(t, env(t, "KUBEHENGE_PROXMOX_TOKEN", ""))
@@ -153,7 +135,6 @@ func TestVolumesEndToEnd(t *testing.T) { //nolint:paralleltest // owns the Proxm
 	}
 	own := signIn(t, creds.TokenID+"="+creds.TokenSecret)
 
-	// Volumes on every node, the owner VM on the first.
 	volumes := map[string]string{}
 	for _, node := range nodes {
 		volumes[node] = allocate(t, own, node, storage, kind.Type, creds.VolumeOwner)
@@ -177,7 +158,6 @@ func TestVolumesEndToEnd(t *testing.T) { //nolint:paralleltest // owns the Proxm
 		t.Fatalf("owner VM is on node %q (%v), not %s", at, err, last)
 	}
 
-	// The controller finds the owner VM where it moved to, rather than making another.
 	again, err := p.Ensure(ctx, n, Access{}, creds, func(Credentials) error {
 		t.Error("the controller chose a new volume owner")
 		return nil
@@ -190,8 +170,7 @@ func TestVolumesEndToEnd(t *testing.T) { //nolint:paralleltest // owns the Proxm
 	}
 
 	volumes[last] = allocate(t, own, last, storage, kind.Type, creds.VolumeOwner)
-	// Straight after creation, as a cluster that fails early is: Proxmox VE may not list the
-	// owner VM in its pool yet.
+	// Straight after creation, Proxmox VE may not list the owner VM in its pool yet.
 	if _, err := p.Remove(ctx, n, again, []string{storage}, false); err != nil {
 		t.Fatal(err)
 	}

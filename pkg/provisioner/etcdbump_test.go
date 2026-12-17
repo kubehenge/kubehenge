@@ -14,13 +14,11 @@ import (
 	bolt "go.etcd.io/bbolt"
 )
 
-// etcdTestRev is a revision of a key in etcd's database, deleted or not.
 type etcdTestRev struct {
 	main, sub uint64
 	deleted   bool
 }
 
-// key is the revision as etcd keys its database by.
 func (r etcdTestRev) key() []byte {
 	b := make([]byte, etcdRevisionLen, etcdRevisionLen+1)
 	binary.BigEndian.PutUint64(b, r.main)
@@ -32,10 +30,8 @@ func (r etcdTestRev) key() []byte {
 	return b
 }
 
-// etcdTestRevisions are the revisions etcdTestSnapshot's database holds, a deletion last.
 var etcdTestRevisions = []etcdTestRev{{1, 0, false}, {2, 0, false}, {2, 1, false}, {7, 0, true}}
 
-// etcdTestDB is a database with etcd's buckets and revs in it.
 func etcdTestDB(t *testing.T, revs []etcdTestRev) []byte {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "db")
@@ -66,8 +62,6 @@ func etcdTestDB(t *testing.T, revs []etcdTestRev) []byte {
 	return data
 }
 
-// etcdTestSnapshot is a snapshot as etcd streams one: a database of etcdTestRevisions, then its
-// SHA-256.
 func etcdTestSnapshot(t *testing.T) []byte {
 	t.Helper()
 	data := etcdTestDB(t, etcdTestRevisions)
@@ -75,8 +69,6 @@ func etcdTestSnapshot(t *testing.T) []byte {
 	return append(data, sum[:]...)
 }
 
-// checkBumped finds the database data with every revision of etcdTestRevisions kept, one empty
-// revision etcdRevisionBump past the latest, and a compaction scheduled up to it.
 func checkBumped(t *testing.T, data []byte) {
 	t.Helper()
 	if len(data)%512 == sha256.Size {
@@ -137,8 +129,6 @@ func TestBumpedEtcdSnapshotMovesTheRevisionOnAndCompacts(t *testing.T) {
 	}
 }
 
-// A snapshot whose checksum matches but whose database is damaged fails the check etcdutl's
-// snapshot status makes, unbumped as bumped.
 func TestCheckedEtcdSnapshotRefusesADamagedDatabase(t *testing.T) {
 	t.Parallel()
 	db := etcdTestDB(t, etcdTestRevisions)
@@ -159,14 +149,9 @@ func TestCheckedEtcdSnapshotRefusesADamagedDatabase(t *testing.T) {
 	}
 }
 
-// A database whose free list names a page in use reads without fault until bbolt's own check, which
-// finds the page both freed and reachable.
 func TestCheckedEtcdSnapshotRefusesAPageFreedInUse(t *testing.T) {
 	t.Parallel()
 	db := etcdTestDB(t, etcdTestRevisions)
-	// bbolt's layout: a 16-byte page header, then in each of the two meta pages the root bucket's
-	// page at 32 and the free list's page at 48. A free list holds its count at 10 and its pages
-	// from 16.
 	const pageSize, rootAt, freelistAt, countAt, idsAt = 4096, 32, 48, 10, 16
 	for meta := range 2 {
 		m := db[meta*pageSize:]
