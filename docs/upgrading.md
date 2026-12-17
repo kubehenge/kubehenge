@@ -15,8 +15,8 @@ Before 1.0.0, any release may change behaviour, a patch release included. Read i
 **Administration** in the top bar opens the Administration page, for those with the [setup privileges](install.md#who-may-set-it-up) on `/`. Its **Kubehenge** box shows:
 
 - **Installed** is the running release.
-- **Newer releases** lists those published since, or why they are unknown (the release index could not be fetched or checked).
-- **Last upgrade** gives from which release to which, with the time. It also says when the installed release is already the newest allowed, when one is in progress, or why it failed.
+- Beside it, **Up to date**, or the newest newer release with **All n newer** to list the rest. When the release index could not be fetched or checked, it says **Check failed** with the reason, and **Check again** tries once more.
+- The last upgrade, as **Upgraded from** a release with the time. A failed one shows its error, the step it failed in and whether it was rolled back.
 
 **Upgrade to `<version>`** installs the newest release, once confirmed. The interface restarts and is unavailable for about a minute. The restart signs browsers out, but not `kubehenge login`. No upgrade starts while the management cluster is being applied or removed or a VM template is being built. A page left open across an upgrade says so and offers to reload.
 
@@ -111,7 +111,7 @@ Applying again runs with your Proxmox VE session like the first run and takes ab
 
 #### When it is behind
 
-The section's **Version** is the Kubehenge release of the last apply. Once Kubehenge has been upgraded past it, the top of the Administration page says `Management cluster upgrade: 0.1.0 to 0.2.0`.
+The section's **Version** is the Kubehenge release of the last apply. Once Kubehenge has been upgraded past it, the top of the Administration page says `Running 0.1.0. 0.2.0 is ready.`
 
 **Upgrade…** beside it lists the components whose versions change, from the old to the new (Kubehenge's ClusterClasses and controller by its chart's version). It then applies the settings as they are, as **Apply again…** does.
 
@@ -131,7 +131,7 @@ The [changelog](changelog.md) says which classes a release changes. Apply such a
 
 ### Automatically after Kubehenge
 
-**Management cluster**, under the automatic upgrades in the Kubehenge box, is **Upgrade automatically** from the first successful apply of the interface. The appliance then applies the management cluster again once it runs a newer Kubehenge release than the one that last applied it. The run happens:
+**Management cluster**, under the automatic upgrades in the Kubehenge box, is **After each Kubehenge upgrade** from the first successful apply of the interface. The appliance then applies the management cluster again once it runs a newer Kubehenge release than the one that last applied it. The run happens:
 
 - at once for the first run after an appliance upgrade, and in the hour Kubehenge's own upgrades use (**Hour**, **Time zone**), whether or not those are on, for any later one
 - at most once a day, never during another run or a template build
@@ -142,7 +142,7 @@ The run waits while a management node does not answer, because its upgrade reboo
 
 A run that fails stays on the page with its error and log. It is tried again in the next day's hour, not before. **Upgrade…** runs it at once.
 
-Set to **Upgrade by hand**, it stays off through later applies. After an appliance upgrade the next signed-in user with the [setup privileges](install.md#who-may-set-it-up) starts the run with their own session instead, unless the state's passphrase is required. **Upgrade…** then runs it. `kubehenge appliance management-upgrades --on` or `--off` does the same.
+Set to **By hand**, it stays off through later applies. After an appliance upgrade the next signed-in user with the [setup privileges](install.md#who-may-set-it-up) starts the run with their own session instead, unless the state's passphrase is required. **Upgrade…** then runs it. `kubehenge appliance management-upgrades --on` or `--off` does the same.
 
 #### What the appliance keeps
 
@@ -446,7 +446,7 @@ pct exec <ctid> -- kubehenge appliance certificate reset
 
 ### The public address
 
-The Change address button on the page, or `address`, changes the DNS name or IP address people open the interface at, with no restart:
+The **Edit** button beside the address on the page, or `address`, changes the DNS name or IP address people open the interface at, with no restart:
 
 ```sh
 pct exec <ctid> -- kubehenge appliance certificate address kubehenge.example.org
@@ -513,7 +513,7 @@ pct exec <ctid> -- kubehenge appliance certificate acme providers
 
 Renewal follows the time the ACME server gives, or starts when a third of the lifetime is left.
 
-A failed order is retried after a minute, then after twice as long each time, up to an hour. After a day of failures it stops, and administrators get a notification. Save the setting again or run `order` once the cause is fixed.
+A failed order is retried after a minute, then after twice as long each time, up to an hour. After a day of failures it tries only once a day. Save the setting again or run `order` once the cause is fixed.
 
 ### Where it is kept
 
