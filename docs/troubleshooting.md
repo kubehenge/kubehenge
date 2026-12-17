@@ -581,7 +581,7 @@ A cluster that already fell short, after an upgrade of Kubehenge asked for more,
 
 ### etcd disk slow
 
-Health shows **etcd disk slow** when an etcd member's write-ahead log syncs have a 99th percentile above 25 ms. Move the control planes to local SSD or NVMe storage. Ceph and NFS add a network round trip to every write ([clusters.md](clusters.md#etcd-storage)). The monitoring add-on charts the figure as `etcd_disk_wal_fsync_duration_seconds`.
+Health shows **etcd disk slow** when an etcd member's write-ahead log syncs have a 99th percentile above 25 ms over its recent syncs. Move the control planes to local SSD or NVMe storage. Ceph and NFS add a network round trip to every write ([clusters.md](clusters.md#etcd-storage)). The monitoring add-on charts the figure as `etcd_disk_wal_fsync_duration_seconds`.
 
 ### One control plane, its roll stalled
 

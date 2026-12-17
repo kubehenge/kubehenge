@@ -53,7 +53,8 @@ func TestFsyncQuantile(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			p99, syncs, err := fsyncQuantile(strings.NewReader(fsyncMetrics(tc.counts...)))
+			buckets, err := fsyncBuckets(strings.NewReader(fsyncMetrics(tc.counts...)))
+			p99, syncs := quantileOf(buckets)
 			if err != nil || syncs != tc.syncs || p99 < tc.low || p99 > tc.high {
 				t.Errorf("p99 %s over %d syncs, %v; want %s to %s over %d", p99, syncs, err, tc.low, tc.high, tc.syncs)
 			}
@@ -66,7 +67,7 @@ func TestFsyncQuantile(t *testing.T) {
 		"no le label":    `etcd_disk_wal_fsync_duration_seconds_bucket{foo="x"} 3` + "\n",
 		"a bad le label": `etcd_disk_wal_fsync_duration_seconds_bucket{le="soon"} 3` + "\n",
 	} {
-		if _, _, err := fsyncQuantile(strings.NewReader(text)); err == nil {
+		if _, err := fsyncBuckets(strings.NewReader(text)); err == nil {
 			t.Errorf("%s: no error", name)
 		}
 	}
@@ -168,5 +169,107 @@ func TestEtcdLatencyWatchReadsOnlyClustersThatAreUp(t *testing.T) {
 	talos.Status.Conditions = []metav1.Condition{ready}
 	if err := w(newEtcdFixture(t, talos)).watch(t.Context(), talos); err != nil || etcd.asked != 1 {
 		t.Errorf("a Talos cluster was not read like the others (%d reads, %v)", etcd.asked, err)
+	}
+}
+
+func windowBuckets(t *testing.T, counts ...uint64) []fsyncBucket {
+	t.Helper()
+	buckets, err := fsyncBuckets(strings.NewReader(fsyncMetrics(counts...)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return buckets
+}
+
+func TestFsyncWindowJudgesRecentSyncs(t *testing.T) {
+	t.Parallel()
+	var w fsyncWindows
+	const uid = "cluster-1"
+	slowStart := windowBuckets(t, 0, 0, 0, 0, 0, 0, 0, 1000)
+	if m := w.observe(uid, "etcd-a", slowStart); m.Syncs != 0 || m.P99 != 0 {
+		t.Fatalf("first reading judged: %+v", m)
+	}
+	if EtcdLatencyConditionOf([]MemberFsync{w.observe(uid, "etcd-a", slowStart)}) != nil {
+		t.Error("a window of no syncs raised the condition")
+	}
+	fast := windowBuckets(t, 0, 5000, 0, 0, 0, 0, 0, 1000)
+	m := w.observe(uid, "etcd-a", fast)
+	if m.Syncs != 5000 || m.P99 > EtcdFsyncLimit || EtcdLatencyConditionOf([]MemberFsync{m}) != nil {
+		t.Errorf("fast syncs after a slow start: %+v", m)
+	}
+	slow := windowBuckets(t, 0, 5000, 0, 0, 0, 0, 0, 1200)
+	if m := w.observe(uid, "etcd-a", slow); m.Syncs != 200 || m.P99 <= EtcdFsyncLimit || EtcdLatencyConditionOf([]MemberFsync{m}) == nil {
+		t.Errorf("sustained slow syncs: %+v", m)
+	}
+}
+
+func TestFsyncWindowGrowsUntilEnoughSyncs(t *testing.T) {
+	t.Parallel()
+	var w fsyncWindows
+	w.observe("c", "a", windowBuckets(t, 0, 1000))
+	if m := w.observe("c", "a", windowBuckets(t, 0, 1040)); m.Syncs != 40 || m.P99 != 0 {
+		t.Errorf("a window under the bound judged: %+v", m)
+	}
+	if m := w.observe("c", "a", windowBuckets(t, 0, 1090, 0, 0, 0, 0, 0, 0, 10)); m.Syncs != 100 {
+		t.Errorf("the window did not keep growing: %+v", m)
+	}
+}
+
+func TestFsyncWindowSurvivesAMemberRestart(t *testing.T) {
+	t.Parallel()
+	var w fsyncWindows
+	w.observe("c", "a", windowBuckets(t, 0, 9000))
+	if m := w.observe("c", "a", windowBuckets(t, 0, 30)); m.Syncs != 0 || m.P99 != 0 {
+		t.Errorf("a restart gave %+v", m)
+	}
+	if m := w.observe("c", "a", windowBuckets(t, 0, 330)); m.Syncs != 300 || m.P99 > EtcdFsyncLimit {
+		t.Errorf("after a restart %+v", m)
+	}
+}
+
+func TestFsyncWindowDropsWhatIsGone(t *testing.T) {
+	t.Parallel()
+	var w fsyncWindows
+	now := time.Now()
+	w.observe("old", "a", windowBuckets(t, 1))
+	w.retain("old", now, []string{"a"})
+	w.observe("c", "a", windowBuckets(t, 1))
+	w.observe("c", "b", windowBuckets(t, 1))
+	w.retain("c", now.Add(2*etcdBaselineKeep), []string{"a"})
+	if len(w.clusters) != 1 || len(w.clusters["c"].members) != 1 {
+		t.Errorf("kept %+v", w.clusters)
+	}
+}
+
+func TestEtcdLatencyWatchKeepsTheConditionForAnUnjudgedMember(t *testing.T) {
+	t.Parallel()
+	c := etcdCluster(`{}`)
+	c.Status.Conditions = []metav1.Condition{{
+		Type: clusterv1.ClusterControlPlaneInitializedCondition, Status: metav1.ConditionTrue, Reason: "Initialised", LastTransitionTime: metav1.Now(),
+	}}
+	f := newEtcdFixture(t, c)
+	etcd := &fakeEtcdMetrics{members: []MemberFsync{{Member: "etcd-a", P99: 60 * time.Millisecond, Syncs: 9000}}}
+	w := &EtcdLatencyWatch{Client: f.kube, Reader: f.kube, ClassNamespace: "kubehenge-system", Etcd: etcd}
+	look := func() *metav1.Condition {
+		t.Helper()
+		if err := w.watch(t.Context(), f.cluster()); err != nil {
+			t.Fatal(err)
+		}
+		return meta.FindStatusCondition(f.cluster().Status.Conditions, EtcdLatencyCondition)
+	}
+	if look() == nil {
+		t.Fatal("slow disk not raised")
+	}
+	etcd.members = []MemberFsync{{Member: "etcd-a"}}
+	if look() == nil {
+		t.Error("a first reading after a restart cleared the condition")
+	}
+	etcd.members = []MemberFsync{{Member: "etcd-a", P99: 4 * time.Millisecond, Syncs: 500}}
+	if look() != nil {
+		t.Error("a fast window did not clear the condition")
+	}
+	etcd.members = []MemberFsync{{Member: "etcd-a"}}
+	if look() != nil {
+		t.Error("a first reading raised the condition")
 	}
 }
