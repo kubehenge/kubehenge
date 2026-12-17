@@ -14,12 +14,10 @@ import (
 
 const parityToken = "dev@pve!ci=secret" //nolint:gosec // the fake interface's own
 
-// parityAPI answers the cluster web with a plan, its variables and pools, and records every request.
 type parityAPI struct {
 	mu    sync.Mutex
 	sent  []string
 	reads int
-	// never keeps the boot log's ask unanswered.
 	never bool
 }
 
@@ -62,7 +60,6 @@ func (p *parityAPI) log() []string {
 	return append([]string(nil), p.sent...)
 }
 
-// changes are the requests that would change something: anything but a read or the plan.
 func (p *parityAPI) changes() []string {
 	var out []string
 	for _, s := range p.log() {
@@ -160,7 +157,6 @@ func TestClusterBackupScheduleKeepsTheRest(t *testing.T) {
 	}
 }
 
-// A command changes a variable it read, so a change made to the cluster after the read is refused.
 func TestClusterAddonSwitchIsRefusedWhenTheClusterChangedAfterTheRead(t *testing.T) {
 	t.Parallel()
 	for _, changedMeanwhile := range []bool{false, true} {
@@ -210,7 +206,6 @@ func TestClusterPoolSetSizesMachinesFromTheirCurrentSize(t *testing.T) {
 	if got := api.changes(); len(got) != 1 || got[0] != want {
 		t.Errorf("sent %v, want %q", got, want)
 	}
-	// The default pool takes the cluster's worker machine size where it has none of its own.
 	_, api, err = parityRun(t, "pool", "set", "web", "Workers", "--disk-gib", "80")
 	if err != nil {
 		t.Fatal(err)
@@ -257,7 +252,6 @@ func TestClusterMachineBootLog(t *testing.T) { //nolint:paralleltest // shortens
 	}
 }
 
-// A refresh the controller never answers fails, since the log it would print is an old one.
 func TestClusterBootLogRefreshFailsWhenTheControllerDoesNotAnswer(t *testing.T) {
 	t.Parallel()
 	api := &parityAPI{never: true}

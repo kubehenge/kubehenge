@@ -45,14 +45,11 @@ import (
 )
 
 const (
-	// startWait bounds the wait for the controller to come up and act.
-	startWait = time.Minute
-	poll      = 100 * time.Millisecond
-	// providerLabel marks a Cluster API provider's Deployment, as the operator labels it.
+	startWait     = time.Minute
+	poll          = 100 * time.Millisecond
 	providerLabel = "cluster.x-k8s.io/provider"
 )
 
-// k3sProviders are integration-values.yaml's providerNamespaces of the k3s class.
 var k3sProviders = []string{"k3s-bootstrap-system", "k3s-control-plane-system"}
 
 func TestMain(m *testing.M) {
@@ -60,7 +57,6 @@ func TestMain(m *testing.M) {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
-	// A test that sets no login of its own must not find the developer's.
 	none, err := os.MkdirTemp("", "kubehenge-no-login")
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
@@ -74,21 +70,15 @@ func TestMain(m *testing.M) {
 	_ = os.RemoveAll(none)
 }
 
-// startManagementCluster starts an API server with the providers' chart and Kubehenge's installed,
-// Kubehenge's webhook configurations pointing at the local server the test serves, and returns it
-// with the paths those configurations call.
 func startManagementCluster(t *testing.T) (*integration.API, []string) {
 	t.Helper()
 	objects, webhooks := integration.Charts(t, "../..")
-	// Before Start, which points the configurations at the local server by URL.
 	paths := webhooks.Paths(t)
 	namespaces := append([]string{integration.ClassNamespace, "team-a", "kubehenge-autoscaler"}, k3sProviders...)
 	api := integration.Start(t, &integration.Options{Objects: objects, Webhooks: webhooks, Namespaces: namespaces})
 	return api, paths
 }
 
-// useKubeconfig points KUBECONFIG at the administrator's kubeconfig of cfg, its CA in a file of its
-// own as a kubeconfig written by hand has it.
 func useKubeconfig(t *testing.T, cfg *rest.Config) {
 	t.Helper()
 	dir := t.TempDir()
@@ -108,8 +98,6 @@ func useKubeconfig(t *testing.T, cfg *rest.Config) {
 	t.Setenv("KUBECONFIG", path)
 }
 
-// fakeProxmox is a Proxmox VE API with nothing in it, over HTTPS on loopback: every read finds
-// nothing. It records the paths asked for.
 type fakeProxmox struct {
 	mu    sync.Mutex
 	asked []string
@@ -138,7 +126,6 @@ func (p *fakeProxmox) wasAsked(path string) bool {
 	return slices.Contains(p.asked, path)
 }
 
-// freeAddress is a loopback address with a port nothing listens on.
 func freeAddress(t *testing.T) string {
 	t.Helper()
 	l, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
@@ -152,15 +139,11 @@ func freeAddress(t *testing.T) string {
 	return addr
 }
 
-// controllerRun is the controller running in the background: done is closed once it has stopped,
-// err then being what it stopped with.
 type controllerRun struct {
 	done chan struct{}
 	err  error
 }
 
-// eventually waits until check passes, failing the test with its last error once startWait is up
-// or the controller has stopped.
 func eventually(t *testing.T, run *controllerRun, what string, check func() error) {
 	t.Helper()
 	var err error
@@ -179,10 +162,6 @@ func eventually(t *testing.T, run *controllerRun, what string, check func() erro
 	}
 }
 
-// TestIntegrationControllerServesWhatTheChartNames runs the controller command as the chart runs
-// it, against an API server holding the charts: its probes answer, every webhook the chart's
-// configurations call reaches it through the API server, Cluster API finds its four hooks, it
-// announces them on the chart's ExtensionConfig, and a controller it set up acts.
 func TestIntegrationControllerServesWhatTheChartNames(t *testing.T) {
 	api, paths := startManagementCluster(t)
 	useKubeconfig(t, api.Config)
@@ -194,7 +173,6 @@ func TestIntegrationControllerServesWhatTheChartNames(t *testing.T) {
 	ctx := context.Background()
 	c := api.Client
 
-	// A provider Deployment left running though no cluster uses its class.
 	labels := map[string]string{"app": "manager"}
 	provider := &appsv1.Deployment{
 		Namespace: k3sProviders[0], Name: "controller-manager", Labels: map[string]string{providerLabel: k3sProviders[0]},
@@ -316,8 +294,6 @@ func TestIntegrationControllerServesWhatTheChartNames(t *testing.T) {
 	})
 }
 
-// rancherOnTwoCores is a cluster of the RKE2 class that installs Rancher on its control planes' two
-// vCPUs, which Kubehenge's cluster check refuses.
 func rancherOnTwoCores() *clusterv1.Cluster {
 	vars := map[string]string{
 		"rancher":              `{"install":true,"hostname":"rancher.example.org"}`,
@@ -339,8 +315,6 @@ func rancherOnTwoCores() *clusterv1.Cluster {
 	}
 }
 
-// refusedByKubehenge creates a cluster as a dry run, and passes once Kubehenge's own check refused
-// it: while nothing serves the webhook the API server refuses every cluster for that alone.
 func refusedByKubehenge(ctx context.Context, c client.Client, cluster *clusterv1.Cluster) error {
 	err := c.Create(ctx, cluster, client.DryRunAll)
 	if err == nil {
@@ -352,9 +326,6 @@ func refusedByKubehenge(ctx context.Context, c client.Client, cluster *clusterv1
 	return nil
 }
 
-// admittedByKubehenge creates, as a dry run, an IPAddress for a claim. The webhook fails closed and
-// holds nothing without Proxmox VE's VMs, so the address is admitted only once the API server
-// reached it.
 func admittedByKubehenge(ctx context.Context, c client.Client) error {
 	ip := &unstructured.Unstructured{}
 	ip.SetAPIVersion("ipam.cluster.x-k8s.io/v1beta2")
@@ -370,8 +341,6 @@ func admittedByKubehenge(ctx context.Context, c client.Client) error {
 	return c.Create(ctx, ip, client.DryRunAll)
 }
 
-// pinsRefusedByKubehenge creates, as a dry run, the release pins ConfigMap with a line that is no pin.
-// The webhook fails open, so only its own refusal shows that the API server reached it.
 func pinsRefusedByKubehenge(ctx context.Context, c client.Client) error {
 	cm := &corev1.ConfigMap{
 		Namespace: integration.ClassNamespace, Name: provisioner.ReleasePinsName,
@@ -387,8 +356,6 @@ func pinsRefusedByKubehenge(ctx context.Context, c client.Client) error {
 	return nil
 }
 
-// machineRefusedByKubehenge creates, as a dry run, a Machine whose auto-silence annotation is neither
-// true nor false, which only Kubehenge's own check refuses.
 func machineRefusedByKubehenge(ctx context.Context, c client.Client) error {
 	m := &clusterv1.Machine{
 		Namespace: "default", Name: "silenced",
@@ -409,15 +376,11 @@ func machineRefusedByKubehenge(ctx context.Context, c client.Client) error {
 	return nil
 }
 
-// pinnedByKubehenge keeps a cluster whose volumes sit on pve2 and asks, as a dry run, for a worker
-// ProxmoxMachine of it. The placement webhook fails open, so only a worker pinned to pve2 shows that
-// the API server reached it.
 func pinnedByKubehenge(ctx context.Context, c client.Client) error {
 	cluster := &clusterv1.Cluster{
 		Namespace: "default", Name: "placed",
 		Annotations: map[string]string{provisioner.VolumeNodesAnnotation: "pve2", provisioner.OnlineNodesAnnotation: "pve1,pve2"},
-		// Paused, so that no controller acts on a cluster that is only a record of where volumes are.
-		Spec: clusterv1.ClusterSpec{Paused: new(true)},
+		Spec:        clusterv1.ClusterSpec{Paused: new(true)},
 	}
 	if err := c.Create(ctx, cluster); err != nil && !apierrors.IsAlreadyExists(err) {
 		return err
@@ -432,7 +395,6 @@ func pinnedByKubehenge(ctx context.Context, c client.Client) error {
 		clusterv1.MachineDeploymentNameLabel: "md-0",
 		clusterv1.MachineSetNameLabel:        "md-0-x7k2p",
 	})
-	// What the CRD requires, as every pool's machine template carries it.
 	worker.Object["spec"] = map[string]any{
 		"sourceNode": "pve1", "templateID": int64(100), "network": map[string]any{"networkDevices": []any{}},
 	}
@@ -445,8 +407,6 @@ func pinnedByKubehenge(ctx context.Context, c client.Client) error {
 	return nil
 }
 
-// discover asks the controller's Runtime Extension server for its hooks, as Cluster API does, and
-// returns their names.
 func discover(t *testing.T, api *integration.API) []string {
 	t.Helper()
 	catalog := runtimecatalog.New()
@@ -489,10 +449,6 @@ func discover(t *testing.T, api *integration.API) []string {
 	return names
 }
 
-// TestIntegrationTemplateRefreshRunsUnderItsLease runs the template refresh's Job as the chart runs
-// it: under its Lease, released once it ends, with how it went in the status the interface shows.
-// A run without its API token says so there instead. It reads which clusters run which builds from
-// the same management cluster, and the Helm hooks' wait gets a client of it.
 func TestIntegrationTemplateRefreshRunsUnderItsLease(t *testing.T) { //nolint:paralleltest // starts an API server and ends every child process of the binary after it
 	api, _ := startManagementCluster(t)
 	useKubeconfig(t, api.Config)
@@ -511,7 +467,6 @@ func TestIntegrationTemplateRefreshRunsUnderItsLease(t *testing.T) { //nolint:pa
 	}
 	refresh := func(conn *pve.Config) error {
 		o := &templateRefreshOptions{namespace: ns, classNamespace: ns, keep: 2, missingOnly: true, trigger: "Build now", tokenSecret: "kubehenge-proxmox"} //nolint:gosec // a Secret's name, not a credential
-		// The chart always passes --storage to the refresh.
 		o.flags.builder.Node, o.flags.builder.Storage = "pve1", "local-lvm"
 		var log bytes.Buffer
 		cmd := &cobra.Command{}

@@ -9,8 +9,6 @@ import (
 	"testing"
 )
 
-// generationAPI answers the cluster "web" at generation 7 and records the generation header of each
-// change. It answers a change with status, 202 where that is 0.
 type generationAPI struct {
 	mu     sync.Mutex
 	sent   []string

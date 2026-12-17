@@ -11,10 +11,8 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
 )
 
-// taintEffects are the effects Kubernetes knows for a taint.
 var taintEffects = []string{"NoSchedule", "PreferNoSchedule", "NoExecute"}
 
-// parseLabel reads KEY=VALUE, the value possibly empty.
 func parseLabel(s string) (map[string]string, error) {
 	key, value, ok := strings.Cut(s, "=")
 	if !ok || key == "" {
@@ -23,7 +21,6 @@ func parseLabel(s string) (map[string]string, error) {
 	return map[string]string{"key": key, "value": value}, nil
 }
 
-// parseTaint reads KEY=VALUE:EFFECT or KEY:EFFECT.
 func parseTaint(s string) (map[string]string, error) {
 	head, effect, ok := strings.Cut(s, ":")
 	if !ok {
@@ -44,7 +41,6 @@ func contains(list []string, s string) bool {
 	return slices.Contains(list, s)
 }
 
-// nodesValue is the labels and taints of a pool as the interface's change request holds them.
 func nodesValue(labels, taints []string) (map[string]any, error) {
 	ls := make([]map[string]string, 0, len(labels))
 	for _, l := range labels {
@@ -65,7 +61,6 @@ func nodesValue(labels, taints []string) (map[string]any, error) {
 	return map[string]any{"labels": ls, "taints": ts}, nil
 }
 
-// poolRequest is the interface's change for pool set's flags.
 func poolRequest(pool string, workers *int32, labels, taints []string, inherit bool) (map[string]any, error) {
 	change := map[string]any{}
 	switch {
@@ -89,7 +84,6 @@ func poolRequest(pool string, workers *int32, labels, taints []string, inherit b
 	return map[string]any{poolsKey: map[string]any{pool: change}}, nil
 }
 
-// poolsKey is the pool changes of a change request.
 const poolsKey = "pools"
 
 func (o *clusterOptions) poolCommand() *cobra.Command {
@@ -160,7 +154,6 @@ size replaces the pool's nodes, one at a time, and a disk can only grow.`,
 	return cmd
 }
 
-// updateFlags are the settings update changes. A nil or empty one is left as the cluster has it.
 type updateFlags struct {
 	cis            *bool
 	grace          *int
@@ -168,7 +161,6 @@ type updateFlags struct {
 	custom         *nodeCustomFlags
 }
 
-// updateRequest is the interface's change for update's flags: each sets its own variable only.
 func updateRequest(f updateFlags) (map[string]any, error) {
 	vars := map[string]any{}
 	if f.cis != nil {

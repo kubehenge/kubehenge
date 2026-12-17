@@ -15,7 +15,6 @@ import (
 	"github.com/spf13/pflag"
 )
 
-// How long a command waits for the cluster to reach what it asked, unless --timeout says otherwise.
 const (
 	createWait  = time.Hour
 	upgradeWait = time.Hour
@@ -23,7 +22,6 @@ const (
 	deleteWait  = 30 * time.Minute
 )
 
-// goalKind is what a cluster is waited on to become.
 type goalKind int
 
 const (
@@ -32,7 +30,6 @@ const (
 	goalDeleted
 )
 
-// clusterGoal is what a command waits for and how long it waits by default. what names it in messages.
 type clusterGoal struct {
 	what    string
 	timeout time.Duration
@@ -47,26 +44,20 @@ var (
 	goalRollout  = clusterGoal{"the rollout", time.Hour, goalReady}
 )
 
-// waitFlags adds the flags of a command that waits for the cluster to reach what it asked.
 func (o *clusterOptions) waitFlags(f *pflag.FlagSet, def time.Duration) {
 	f.BoolVar(&o.noWait, "no-wait", false, "ask for it and return, without waiting for the cluster to get there")
 	o.timeoutFlag(f, def)
 }
 
-// timeoutFlag is --timeout, which stays unset in o so that each command gives its own default.
 func (o *clusterOptions) timeoutFlag(f *pflag.FlagSet, def time.Duration) {
 	f.DurationVar(&o.timeout, "timeout", 0, fmt.Sprintf("how long to wait before stopping, while it goes on in the controller (default %s)", def))
 }
 
-// changeFlags adds --dry-run and the wait flags to a command that changes a cluster.
 func (o *clusterOptions) changeFlags(f *pflag.FlagSet) {
 	o.dryRunFlag(f)
 	o.waitFlags(f, changeWait)
 }
 
-// await follows the cluster at path until it has reached the goal, one line per status on standard
-// error. It fails with the reason when the interface shows the cluster as failed. A cluster that
-// reads as reached on two polls in a row is, since a change just made may not have shown yet.
 func (o *clusterOptions) await(ctx context.Context, name, path string, goal clusterGoal) error {
 	if o.noWait {
 		return nil
@@ -111,7 +102,6 @@ func (o *clusterOptions) await(ctx context.Context, name, path string, goal clus
 	return err
 }
 
-// sayOnChange prints line on standard error unless it is empty or what last holds, and keeps it.
 func (o *clusterOptions) sayOnChange(last *string, name, line string) {
 	if line != "" && line != *last {
 		*last = line
@@ -119,7 +109,6 @@ func (o *clusterOptions) sayOnChange(last *string, name, line string) {
 	}
 }
 
-// clusterNow reads the cluster at path as the interface shows it, nil once it is gone or not found.
 func (o *clusterOptions) clusterNow(ctx context.Context, path string, kind goalKind) (*listedCluster, error) {
 	if kind != goalDeleted {
 		body, err := o.call(ctx, http.MethodGet, path, nil)
@@ -155,7 +144,6 @@ func clusterAPIPath(namespace, name string) string {
 	return "/api/clusters/" + url.PathEscape(namespace) + "/" + url.PathEscape(name)
 }
 
-// failure is why the interface shows the cluster as failed for good, or "".
 func (c *listedCluster) failure() string {
 	if c.Phase == "Failed" {
 		reason := "no reason given"
@@ -173,8 +161,6 @@ func (c *listedCluster) failure() string {
 	return ""
 }
 
-// retrying is what the interface shows as wrong that may still mend: a machine that a health check
-// replaces, or the last reconcile error, which the controller keeps until a reconcile succeeds.
 func (c *listedCluster) retrying() string {
 	for _, m := range c.Machines {
 		if m.Phase == "Failed" {
@@ -187,8 +173,6 @@ func (c *listedCluster) retrying() string {
 	return ""
 }
 
-// reached tells whether the cluster is steady: available, nothing rolling out, every machine ready
-// and, for goalUpgraded, running the version it is set to.
 func (c *listedCluster) reached(kind goalKind) bool {
 	if !c.Available || c.upgrading() || (c.Running != "" && c.Running != c.Version) {
 		return false
@@ -207,12 +191,10 @@ func (c *listedCluster) reached(kind goalKind) bool {
 	return true
 }
 
-// steady is the interface's own test of a set of machines that has nothing left to roll out.
 func (r replicas) steady() bool {
 	return r.Ready == r.Desired && r.Available == r.Desired && r.UpToDate == r.Desired
 }
 
-// waitCommand waits for a change made elsewhere, such as by GitOps.
 func (o *clusterOptions) waitCommand() *cobra.Command {
 	var forWhat string
 	cmd := &cobra.Command{

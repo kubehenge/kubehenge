@@ -9,15 +9,12 @@ import (
 	"testing"
 )
 
-// waitAPI answers the cluster web with the next of its states on each read, the last again and
-// again, and a 503 for the first down reads.
 type waitAPI struct {
 	mu     sync.Mutex
 	states []string
 	down   int
 	reads  int
-	// gone is how many list reads still hold the cluster.
-	gone int
+	gone   int
 }
 
 const (

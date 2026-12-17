@@ -9,9 +9,6 @@ import (
 	ctrl "sigs.k8s.io/controller-runtime"
 )
 
-// controller-runtime prints a notice and a stack trace to stderr when it logs and no logger was
-// set. Execute sets one, so a command that never sets its own leaves stderr empty.
-//
 //nolint:paralleltest // it swaps the process's stderr
 func TestExecuteLeavesControllerRuntimesLoggerSet(t *testing.T) {
 	r, w, err := os.Pipe()

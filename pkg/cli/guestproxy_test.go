@@ -10,7 +10,6 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/appliance"
 )
 
-// savedGuest gives an appliance the saved settings and returns what the template builds give their guests.
 func savedGuest(t *testing.T, saved map[string]any) *appliance.Appliance {
 	t.Helper()
 	dir := t.TempDir()
