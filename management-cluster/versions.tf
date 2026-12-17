@@ -194,7 +194,7 @@ locals {
     # capmox's own image is built with Go 1.26 on distroless static.
     go         = "go1.26.12"
     base_image = "gcr.io/distroless/static:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5"
-    image      = "ghcr.io/kubehenge/cluster-api-provider-proxmox@sha256:5ed751df4c85e43dc1ea57ee48971b0819c0c8ccf918e407d94e57b283509e48"
+    image      = "ghcr.io/kubehenge/cluster-api-provider-proxmox@sha256:46a249f5e324a2e1a39bc1e013d3ad81d61c7b9ffce81a5a47bcb7c29577ad81"
     # The patched package's tests, which the build runs first.
     tests = "./pkg/proxmox/goproxmox/ ./internal/service/vmservice/"
   }
