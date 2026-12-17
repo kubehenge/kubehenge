@@ -5,7 +5,6 @@ import (
 	"testing"
 )
 
-// The appliance's updater asks whether the interface serves without signing in.
 func TestHealthRoute(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)

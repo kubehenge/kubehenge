@@ -19,22 +19,14 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
 )
 
-// Workload is a workload cluster as one of Kubehenge's identities in it reaches it.
 type Workload struct {
-	Kube kubernetes.Interface
-	// Dynamic reaches the resources without Go types here, Velero's.
-	Dynamic dynamic.Interface
-	// Readyz answers the API server's verbose readiness check, with any failed checks.
-	Readyz func(ctx context.Context) (string, error)
-	// Alerts answers what fires in the monitoring add-on's Alertmanager, silenced alerts included but
-	// not inhibited ones, as its API's JSON.
-	Alerts func(ctx context.Context) ([]byte, error)
-	// NodeMetrics answers metrics.k8s.io's node usage as its JSON. It may be nil.
+	Kube        kubernetes.Interface
+	Dynamic     dynamic.Interface
+	Readyz      func(ctx context.Context) (string, error)
+	Alerts      func(ctx context.Context) ([]byte, error)
 	NodeMetrics func(ctx context.Context) ([]byte, error)
-	// Metrics opens the API server's /metrics, for the deprecated APIs in use. It may be nil.
-	Metrics provisioner.MetricsSource
-	// Close lets go of its idle connections. It may be nil.
-	Close func()
+	Metrics     provisioner.MetricsSource
+	Close       func()
 }
 
 func (w *Workload) close() {
@@ -43,11 +35,8 @@ func (w *Workload) close() {
 	}
 }
 
-// workloadTimeout bounds each request to a workload cluster's API server, as a last resort: every
-// caller gives its requests a deadline of its own, none longer.
 const workloadTimeout = 10 * time.Second
 
-// connectWorkload reaches a workload cluster's API server with a bearer token. It trusts its CA alone.
 func connectWorkload(server string, ca []byte, token string) (*Workload, error) {
 	cfg := &rest.Config{
 		Host: server, BearerToken: token, CAData: ca,
@@ -101,7 +90,6 @@ func (s *Server) connect(server string, ca []byte, token string) (*Workload, err
 	return connectWorkload(server, ca, token)
 }
 
-// workloadIdle is how long a workload cluster's connection is kept unused.
 const workloadIdle = 10 * time.Minute
 
 type workloadConns struct {
@@ -115,10 +103,6 @@ type workloadConn struct {
 	used  time.Time
 }
 
-// reach connects to a cluster as one of its identities, with the token Kubehenge's controller keeps
-// in the identity's Secret beside the Cluster, and keeps the connection while the token stays the
-// same. Without a token to use it returns no Workload and no error: with the time the token ran
-// out, or a zero time while the identity is not set up.
 func (s *Server) reach(ctx context.Context, kube client.Client, c *clusterv1.Cluster, id provisioner.Identity) (*Workload, time.Time, error) {
 	name := provisioner.IdentitySecretName(c.Name, id)
 	secret := &corev1.Secret{}
@@ -131,7 +115,6 @@ func (s *Server) reach(ctx context.Context, kube client.Client, c *clusterv1.Clu
 	}
 	server, ca := string(secret.Data[provisioner.IdentityServerKey]), secret.Data[provisioner.IdentityCAKey]
 	token := string(secret.Data[provisioner.IdentityTokenKey])
-	// The controller writes every token with when it runs out. One without is none of its.
 	expires, err := time.Parse(time.RFC3339, secret.Annotations[provisioner.IdentityExpiresAnnotation])
 	if server == "" || token == "" || err != nil {
 		return nil, time.Time{}, nil
@@ -140,7 +123,6 @@ func (s *Server) reach(ctx context.Context, kube client.Client, c *clusterv1.Clu
 	if !now.Before(expires) {
 		return nil, expires, nil
 	}
-	// The address and CA are in the key, so that a connection to an endpoint that moved is not reused.
 	endpoint := sha256.Sum256(append([]byte(server+"\x00"), ca...))
 	key := c.Namespace + "/" + c.Name + "/" + string(c.UID) + "/" + string(id) + "/" + hex.EncodeToString(endpoint[:])
 	wc := &s.workloads

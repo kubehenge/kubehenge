@@ -9,7 +9,6 @@ import (
 
 func readRecord(p string) ([]byte, error) { return os.ReadFile(p) } //nolint:gosec // a test's own path
 
-// A record that is replaced leaves the file it replaced whole, which a write in place does not.
 func linkedRecord(t *testing.T, path string) string {
 	t.Helper()
 	old := path + ".old"

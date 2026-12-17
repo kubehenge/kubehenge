@@ -1,23 +1,9 @@
 #!/bin/sh
-# Lays out the OpenTofu providers a lock file pins as a filesystem mirror, with a CLI configuration
-# that has OpenTofu install providers from it alone:
-#
-#   scripts/providers.sh <lock file> <mirror directory> [<platform>]
-#
-# OpenTofu's own install takes each package and its checksums from GitHub's release address, without
-# a token. It fails for as long as that address answers 504. Here the registry names the package and
-# scripts/fetch.sh downloads it, through GitHub's API once the address fails. The package must match
-# a zh: hash of the lock file, which OpenTofu checks again as it installs it.
-#
-# The platform is tofu's own (TOFU selects the binary) unless given, as linux_amd64. The mirror keeps
-# the packages of other platforms the lock file still pins, and drops every other file.
-# <mirror directory>/tofu.tfrc is the configuration for TF_CLI_CONFIG_FILE.
 set -eu
 
 usage="usage: $0 <lock file> <mirror directory> [<platform>]"
 lock=${1:?${usage}}
 mirror=${2:?${usage}}
-# Without the configuration this writes, which tofu warns of on its standard output while missing.
 platform=${3:-$(env -u TF_CLI_CONFIG_FILE "${TOFU:-tofu}" version -json | jq -r .platform)}
 here=$(cd "$(dirname "$0")" && pwd)
 case "${platform}" in
@@ -32,7 +18,6 @@ mirror=$(cd "${mirror}" && pwd)
 work=$(mktemp -d)
 trap 'rm -rf "${work}"' EXIT
 
-# Each provider as one line: its address, its version and its zh: hashes.
 awk '/^provider "/ { gsub(/"/, "", $2); address = $2; version = ""; hashes = "" }
     /^ *version *=/ && address != "" { gsub(/"/, "", $3); version = $3 }
     /"zh:/ && address != "" { gsub(/[",]|zh:/, "", $1); hashes = hashes " " $1 }
@@ -42,7 +27,6 @@ awk '/^provider "/ { gsub(/"/, "", $2); address = $2; version = ""; hashes = "" 
     exit 1
 }
 
-# sha256 <file>
 sha256() {
     sha256sum "$1" | cut -d ' ' -f 1
 }
@@ -88,7 +72,6 @@ while read -r address version hashes; do
     echo "providers: ${address} ${version} for ${platform}"
 done < "${work}/providers"
 
-# A package stays only while the lock file pins it, for this platform or another.
 cut -d ' ' -f 3- "${work}/providers" | tr ' ' '\n' > "${work}/pinned"
 find "${mirror}" -type f ! -path "${mirror}/tofu.tfrc" > "${work}/files"
 while read -r present; do

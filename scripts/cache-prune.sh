@@ -1,17 +1,4 @@
 #!/bin/sh
-# Keeps the repository's Actions cache within its 10 GB, with the GitHub CLI (GH_TOKEN with
-# actions: write):
-#
-#   scripts/cache-prune.sh newest <ref>   # on <ref>, every family's newest entry alone
-#   scripts/cache-prune.sh all <ref>      # every entry on <ref>, as for a closed pull request
-#   scripts/cache-prune.sh templates <ref> <file>   # every e2e template whose key <file> lacks
-#
-# A family is one cache under the keys it moves through: ci-, website-, e2e-go- and e2e-pve-, each
-# e2e template by its name (e2e-template-<name>-), the RKE2 and k3s releases of each e2e lane's
-# distributions (e2e-releases-<distributions>-), each fuzz target (fuzz-<package>-<target>-) and
-# each list of tools (tools-<runner>-<tools>-).
-# A key of no family is left alone. A template no test needs any more, such as kubeadm's at a
-# Kubernetes release left behind, is a family of its own, which templates mode removes.
 set -eu
 
 usage="usage: $0 newest|all <ref> | templates <ref> <file>"
@@ -29,7 +16,6 @@ case "${mode}" in
             $4 ~ /^e2e-template-/ && !($4 in keep)' "${current}" - || true)
         ;;
     newest)
-        # Newest first, so the first entry of each family stays.
         doomed=$(printf '%s\n' "${entries}" | grep . | sort -k2,2r | awk '{
             key = $4; family = ""
             if (match(key, /^(ci|website|e2e-go|e2e-pve)-/)) family = substr(key, 1, RLENGTH)

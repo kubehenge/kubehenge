@@ -1,15 +1,4 @@
 #!/bin/sh
-# Brings the files a dependency update leaves stale in step with it:
-#
-#   scripts/renovate-refresh.sh
-#
-# - The images the Tigera operator runs Calico from, and the operator itself, go to the release the
-#   tigera-operator chart in charts/kubehenge/values.yaml carries, each by its digest. Calico pushes
-#   a release's images days before it publishes the release and its chart, so they never move alone.
-# - The AlmaLinux checksum file and its signature the template tests serve, which have to list the
-#   build pkg/templates/almalinux.go names. They come from the folder of that build's minor release.
-#
-# make release-pins refreshes the Kubernetes and Talos release pins beside this.
 set -eu
 
 values=charts/kubehenge/values.yaml
@@ -20,14 +9,12 @@ curl_get() {
     curl -fsSL --proto '=https' --retry 8 --retry-all-errors --tlsv1.2 "$@"
 }
 
-# digest <registry> <repository> <tag>: the digest the registry serves the tag's index or manifest by.
 digest() {
     curl_get -o /dev/null -D - \
         -H 'Accept: application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json' \
         "https://$1/v2/$2/manifests/$3" | tr -d '\r' | tr '[:upper:]' '[:lower:]' | sed -n 's/^docker-content-digest: *//p'
 }
 
-# The chart's release, from the version line below `chart: tigera-operator`.
 release=$(sed -n '/^ *chart: tigera-operator$/{n;s/^ *version: *\([^@]*\)@.*/\1/p;}' "${values}")
 case "${release}" in
     v[0-9]*) ;;
@@ -37,7 +24,6 @@ case "${release}" in
         ;;
 esac
 
-# The operator release the chart's own values name, from the archive values.yaml pins.
 chart_sha256=$(sed -n '/^ *chart: tigera-operator$/{n;s/^ *version: *[^@]*@sha256:\([0-9a-f]*\)$/\1/p;}' "${values}")
 scripts/fetch.sh "https://github.com/projectcalico/calico/releases/download/${release}/tigera-operator-${release}.tgz" "${work}/chart.tgz"
 echo "${chart_sha256}  ${work}/chart.tgz" | sha256sum -c --quiet -

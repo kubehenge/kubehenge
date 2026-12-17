@@ -22,7 +22,6 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
 )
 
-// capturedResponse holds a handler's answer, so that work can follow a success before it is sent.
 type capturedResponse struct {
 	header http.Header
 	status int
@@ -46,21 +45,14 @@ func (c *capturedResponse) relay(w http.ResponseWriter) {
 	_, _ = w.Write(c.body.Bytes())
 }
 
-// createFromSpec creates a cluster from an exported spec, sent as {"spec": "<YAML>"}. It makes the
-// wizard's request out of it, so that every check of a created cluster applies. The spec's Secrets
-// are opened with the appliance's recovery key and made before the cluster, so that the controller
-// finds the keys the cluster was made with instead of making new ones. Where one cannot be opened
-// the request is refused naming it, unless withoutSecrets says to go on without.
 func (s *Server) createFromSpec(w http.ResponseWriter, r *http.Request, u user) {
 	if s.refuseCreate(w, r, u) {
 		return
 	}
 	var in struct {
-		Spec           string `json:"spec"`
-		WithoutSecrets bool   `json:"withoutSecrets"`
-		// Opened holds Secrets the client opened with an identity it keeps offline, so that the
-		// private key never reaches the appliance.
-		Opened []openedSecret `json:"opened"`
+		Spec           string         `json:"spec"`
+		WithoutSecrets bool           `json:"withoutSecrets"`
+		Opened         []openedSecret `json:"opened"`
 	}
 	if !readJSON(w, r, &in) {
 		return
@@ -91,8 +83,6 @@ func (s *Server) createFromSpec(w http.ResponseWriter, r *http.Request, u user) 
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	// A dry run applies every check and the user's rights, so that nothing is written for a request
-	// the real one refuses.
 	dry := s.createWith(r, u, body, url.Values{"dryRun": {metav1.DryRunAll}})
 	if dry.status >= http.StatusMultipleChoices {
 		dry.relay(w)
@@ -111,7 +101,6 @@ func (s *Server) createFromSpec(w http.ResponseWriter, r *http.Request, u user) 
 	got.relay(w)
 }
 
-// createWith runs the create handler on a request body of its own.
 func (s *Server) createWith(r *http.Request, u user, body []byte, query url.Values) *capturedResponse {
 	req := r.Clone(r.Context())
 	req.Body = io.NopCloser(bytes.NewReader(body))
@@ -126,15 +115,12 @@ func (s *Server) createWith(r *http.Request, u user, body []byte, query url.Valu
 	return got
 }
 
-// openedSecret is a spec's Secret that the client opened itself.
 type openedSecret struct {
 	Namespace string            `json:"namespace"`
 	Name      string            `json:"name"`
 	Data      map[string][]byte `json:"data"`
 }
 
-// openSpecSecrets opens the Secrets of a spec, and names each one it cannot, with the reason. A
-// Secret the client opened is taken as it is, and the appliance's key is tried for the rest.
 func (s *Server) openSpecSecrets(in []provisioner.SpecSecret, opened []openedSecret) ([]*corev1.Secret, []string) {
 	var restore []*corev1.Secret
 	var lost []string
@@ -172,8 +158,6 @@ func (s *Server) openSpecSecrets(in []provisioner.SpecSecret, opened []openedSec
 	return restore, lost
 }
 
-// restoreSecrets makes the opened Secrets and returns those it made. A Secret that exists is left as
-// it is: it is another cluster's, or a leftover that the controller already uses.
 func (s *Server) restoreSecrets(ctx context.Context, secrets []*corev1.Secret) ([]*corev1.Secret, error) {
 	if len(secrets) == 0 {
 		return nil, nil
@@ -196,7 +180,6 @@ func (s *Server) restoreSecrets(ctx context.Context, secrets []*corev1.Secret) (
 	return made, nil
 }
 
-// removeSecrets deletes Secrets restoreSecrets made for a cluster that was not created.
 func (s *Server) removeSecrets(ctx context.Context, made []*corev1.Secret) {
 	kube := s.currentKube()
 	if kube == nil {

@@ -43,8 +43,6 @@ func storedSecret(t *testing.T, h *harness, name string) (*corev1.Secret, bool) 
 	return s, true
 }
 
-// checkStoredBackup checks the Secret of cluster one's backup credential, as dev@pve first stored
-// it: owned by the cluster, so that deleting the cluster deletes it.
 func checkStoredBackup(t *testing.T, h *harness) {
 	t.Helper()
 	secret, ok := storedSecret(t, h, "one.backup")
@@ -161,7 +159,6 @@ func TestCredentialValues(t *testing.T) {
 	b := h.browser()
 	b.signIn("dev@pve")
 	const path = "/api/clusters/default/one/credentials/backup"
-	// A credential takes every value of its purpose, and only those.
 	for _, body := range []string{
 		`{"values":{"accessKeyID":"AKIA"}}`,
 		`{"values":{"accessKeyID":"AKIA","secretAccessKey":""}}`,
@@ -185,7 +182,6 @@ func TestCredentialValues(t *testing.T) {
 	expect(t, b.do("PUT", "/api/clusters/default/one/credentials/gitops", `{"values":{"username":"git","password":" \n"}}`), http.StatusUnprocessableEntity)
 }
 
-// Without Sys.Modify on its pool, a user sees whether a cluster's credential is set, and no more.
 func TestCredentialPrivileges(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, cluster("default", "one"), cluster("default", "two"))
@@ -266,11 +262,9 @@ func TestApplianceCredentials(t *testing.T) {
 		secret.Labels[provisioner.CredentialClusterLabel] != "" || len(secret.OwnerReferences) != 0 || string(secret.Data["token"]) != "dns-token" {
 		t.Fatalf("Secret = %+v", secret)
 	}
-	// What belongs to one cluster's workloads has no appliance-wide credential.
 	expect(t, a.do("GET", "/api/credentials/gitops", ""), http.StatusNotFound)
 	expect(t, a.do("PUT", "/api/credentials/oidc-client", `{"values":{"clientSecret":"x"}}`), http.StatusNotFound)
 
-	// Even Sys.Modify on every cluster's pool is not an administrator's privileges.
 	dev := h.browser()
 	dev.signIn("dev@pve")
 	expect(t, dev.do("GET", "/api/credentials/dns01", ""), http.StatusForbidden)

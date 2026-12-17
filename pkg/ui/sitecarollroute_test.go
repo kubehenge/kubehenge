@@ -18,7 +18,6 @@ import (
 func TestSiteCARollRouteChecksTheAuthorityAndNeedsTheSetupPrivileges(t *testing.T) {
 	t.Parallel()
 	h, b := preflightHarness(t)
-	// No management cluster is up yet, so nothing rolls and the route still answers.
 	if rec := b.do("POST", "/api/setup/site-ca-roll", `{"siteCA":""}`); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"inherits":0`) {
 		t.Errorf("before the first setup: %d %s", rec.Code, rec.Body.String())
 	}
@@ -74,7 +73,6 @@ func TestTimeZoneRouteAnswersAsTheServersTimeZoneDatabaseDoes(t *testing.T) {
 	} {
 		expect(t, b.do("POST", "/api/setup/time-zone", `{"timeZone":"`+zone+`"}`), want)
 	}
-	// The refusal names the zone, then the fix, as the interface shows it under the field.
 	if rec := b.do("POST", "/api/setup/time-zone", `{"timeZone":"Europe/zurich"}`); !strings.Contains(rec.Body.String(), `"Unknown time zone \"Europe/zurich\". Use an IANA name, such as Europe/Zurich."`) {
 		t.Errorf("refused with %s", rec.Body.String())
 	}
