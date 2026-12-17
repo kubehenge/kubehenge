@@ -516,7 +516,7 @@ Its plugins are those in its image, with nothing fetched at run time. Its pod me
 
 Monitoring (`monitoring: {enabled: true}`) installs kube-prometheus-stack into the `monitoring` namespace, with cert-manager.
 
-Prometheus keeps ten days of metrics on a 20 GiB volume from the cluster's default storage class. Alertmanager keeps its silences on 1 GiB. `hostname` serves Grafana through the cluster's ingress controller, with the certificate from `tlsSecret` or the controller's default. Without it, `kubectl -n monitoring port-forward svc/kube-prometheus-stack-grafana 3000:80` reaches it. Its `admin` password is generated into the `kube-prometheus-stack-grafana` Secret.
+Prometheus keeps ten days of metrics, or 18 GB where that comes first, on a 20 GiB volume from the cluster's default storage class. Alertmanager keeps its silences on 1 GiB. `hostname` serves Grafana through the cluster's ingress controller, with the certificate from `tlsSecret` or the controller's default. Without it, `kubectl -n monitoring port-forward svc/kube-prometheus-stack-grafana 3000:80` reaches it. Its `admin` password is generated into the `kube-prometheus-stack-grafana` Secret.
 
 A cert-manager CA of the add-on's own (ClusterIssuer `kubehenge-metrics`) signs only the scrape proxies' certificates and Prometheus's client certificate. The chart's long-lived token goes only to targets that ask for one, over HTTPS.
 
