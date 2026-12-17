@@ -17,41 +17,30 @@ rules:
   - apiGroups: [cluster.x-k8s.io]
     resources: [clusters]
     verbs: [get, list, watch, patch, update]
-  # The condition that tells whether a cluster's last etcd snapshot was taken.
   - apiGroups: [cluster.x-k8s.io]
     resources: [clusters/status]
     verbs: [patch]
   - apiGroups: [cluster.x-k8s.io]
     resources: [clusterclasses]
     verbs: [get, list, watch]
-  # With Proxmox VE HA, a pre-terminate hook holds a control-plane Machine's deletion until its VM is
-  # out of HA, and marking a ProxmoxMachine has capmox find its VM on the node HA moved it to. Without
-  # it, the controller takes back the hooks it set. An etcd restore deletes the control-plane
-  # Machines etcd was not restored on, for Cluster API to make again.
   - apiGroups: [cluster.x-k8s.io]
     resources: [machines]
     verbs: [get, list, watch, patch, delete]
-  # MachineDeletionStalled says why a machine cannot finish deleting.
   - apiGroups: [cluster.x-k8s.io]
     resources: [machines/status]
     verbs: [patch]
   - apiGroups: [infrastructure.cluster.x-k8s.io]
     resources: [proxmoxmachines]
     verbs: [get, list, watch, patch]
-  # A machine let go of leaves the ProxmoxCluster's record of where machines run. The VM firewall
-  # reads the ProxmoxCluster's addresses.
   - apiGroups: [infrastructure.cluster.x-k8s.io]
     resources: [proxmoxclusters]
     verbs: [get, list, watch]
   - apiGroups: [infrastructure.cluster.x-k8s.io]
     resources: [proxmoxclusters/status]
     verbs: [patch]
-  # What a node of each autoscaled pool holds goes onto its MachineDeployment, for the autoscaler.
   - apiGroups: [cluster.x-k8s.io]
     resources: [machinedeployments]
     verbs: [get, list, watch, patch]
-  # Each cluster's autoscaler gets the autoscaler role in the cluster's namespace, which can be any;
-  # bind lets the controller grant that role and no other.
   - apiGroups: [rbac.authorization.k8s.io]
     resources: [rolebindings]
     verbs: [get, create, update, delete]
@@ -59,45 +48,30 @@ rules:
     resources: [clusterroles]
     resourceNames: [kubehenge-autoscaler, kubehenge-interface-clusters]
     verbs: [bind]
-  # A cluster created in a new namespace asks the controller for it, which makes the namespace and
-  # gives the interface its role there. The requests are in the ConfigMap kubehenge-namespaces.
   - apiGroups: [""]
     resources: [namespaces]
     verbs: [get, create]
-  # Each cluster's token and the ClusterResourceSet Secret delivering it live in the cluster's
-  # namespace, which can be any. delete: an identity's token goes once the cluster no longer wants
-  # the identity, such as the backup ones when backups are switched off.
   - apiGroups: [""]
     resources: [secrets]
     verbs: [get, list, create, update, patch, delete]
-  # The boot logs of the machines a cluster asks for, <cluster>-boot-logs beside it, which the
-  # Cluster owns and takes with it.
   - apiGroups: [""]
     resources: [configmaps]
     verbs: [get, create, update]
   - apiGroups: [addons.cluster.x-k8s.io]
     resources: [clusterresourcesets]
     verbs: [get, list, watch, create, update, patch]
-  # delete: an add-on switched off for a cluster goes with its proxy.
   - apiGroups: [addons.cluster.x-k8s.io]
     resources: [helmchartproxies]
     verbs: [get, list, watch, create, update, patch, delete]
-  # What the controller refuses to do for a cluster is reported as an event on it.
   - apiGroups: [events.k8s.io]
     resources: [events]
     verbs: [create, patch]
-  # A cluster being deleted is listed for what of it holds the deletion up. Abandoning a deletion,
-  # which an administrator asks for on the Cluster, deletes what of the cluster is left and takes
-  # the finalizers off what does not finish; the controller already deletes a cluster's machines,
-  # and patching its Cluster reaches everything else of it through the topology.
   - apiGroups: [cluster.x-k8s.io]
     resources: [machinedeployments, machinesets, machines]
     verbs: [list, patch, delete]
   - apiGroups: [controlplane.cluster.x-k8s.io]
     resources: [kubeadmcontrolplanes, rke2controlplanes, kthreescontrolplanes, taloscontrolplanes]
     verbs: [list, patch, delete]
-  # The site CA's rollout reads a cluster's control plane for the generation it starts from, and
-  # holds the cluster's place until the control plane has taken it up.
   - apiGroups: [controlplane.cluster.x-k8s.io]
     resources: [kubeadmcontrolplanes, rke2controlplanes, kthreescontrolplanes, taloscontrolplanes]
     verbs: [get]
@@ -107,21 +81,16 @@ rules:
   - apiGroups: [infrastructure.cluster.x-k8s.io]
     resources: [proxmoxmachines, proxmoxclusters]
     verbs: [list, patch, delete]
-  # The address holds (pkg/provisioner's AddressHolds) are IPAddresses with no claim.
   - apiGroups: [ipam.cluster.x-k8s.io]
     resources: [ipaddressclaims, ipaddresses]
     verbs: [get, list, create, patch, delete]
   - apiGroups: [addons.cluster.x-k8s.io]
     resources: [helmreleaseproxies]
     verbs: [list, patch, delete]
-  # Marking its own ExtensionConfig has Cluster API rediscover the hooks a new version serves.
   - apiGroups: [runtime.cluster.x-k8s.io]
     resources: [extensionconfigs]
     resourceNames: [kubehenge]
     verbs: [patch]
-  # The CA of its own webhook configurations is followed by one more write (pkg/provisioner's
-  # WebhookRefresh). The reads are limited by name too: the controller lists and watches with a field
-  # selector on metadata.name, which the API server authorises against resourceNames.
   - apiGroups: [admissionregistration.k8s.io]
     resources: [validatingwebhookconfigurations]
     resourceNames: [kubehenge]
@@ -130,7 +99,6 @@ rules:
     resources: [mutatingwebhookconfigurations]
     resourceNames: [00-kubehenge]
     verbs: [get, list, watch, patch]
-  # The metrics endpoint asks the API server who calls it and whether they may get /metrics.
   - apiGroups: [authentication.k8s.io]
     resources: [tokenreviews]
     verbs: [create]
@@ -138,7 +106,6 @@ rules:
     resources: [subjectaccessreviews]
     verbs: [create]
 ---
-# Bound to a scraper's account, it lets the scraper read the controller's metrics, and nothing else.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
@@ -160,11 +127,6 @@ subjects:
     name: {{ $name }}
     namespace: {{ .Release.Namespace }}
 ---
-# The controller writes Secrets in every cluster's namespace, which RBAC cannot narrow to a name. A
-# ServiceAccount token Secret it wrote would be filled with a token of any account in that
-# namespace, and hand it that account's rights. The controller asks workload clusters for tokens
-# through the TokenRequest API and writes no such Secret, so this refuses it every one. It runs
-# inside the API server, so no webhook has to answer for it, and it fails closed.
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicy
 metadata:
@@ -192,10 +154,6 @@ spec:
   policyName: {{ $name }}-secrets
   validationActions: [Deny]
 ---
-# A deleted cluster takes its VMs, volumes and CAs with it, so a Kubehenge cluster goes only once it
-# carries kubehenge.dev/allow-deletion, as the interface's typed name and the CLI's --yes set it.
-# kubectl, GitOps prunes and a deleted namespace meet the same guard. It runs inside the API server,
-# so it holds while the controller is away.
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicy
 metadata:
@@ -204,14 +162,11 @@ spec:
   failurePolicy: Fail
   matchConstraints:
     resourceRules:
-      # One version, as the webhooks match: the API server converts a delete through any other
-      # version to it, so the expressions read one shape.
+      # One version, as the webhooks match: the API server converts a delete through any other version to it.
       - apiGroups: [cluster.x-k8s.io]
         apiVersions: [v1beta2]
         operations: [DELETE]
         resources: [clusters]
-  # A class of Kubehenge's name in this namespace, the cluster's own when classRef names none, as the
-  # controller tells its clusters apart. A user's own class named kubehenge-* elsewhere is not guarded.
   matchConditions:
     - name: kubehenge-class
       expression: >-
@@ -246,15 +201,9 @@ rules:
   - apiGroups: [""]
     resources: [events]
     verbs: [create, patch]
-  # The ClusterClasses' control-plane and bootstrap templates, applied while a cluster uses their
-  # distribution and removed with the last one; touching the class has Cluster API look at it
-  # again, as it does not watch templates. The kubeadm class also carries the Kubernetes versions
-  # its VM templates exist for, which the interface offers.
   - apiGroups: [""]
     resources: [configmaps]
     verbs: [get, list, watch]
-  # The HA rules offered to cluster creators, kept current while interface.offerHARules is on and
-  # removed when it is switched off; a create cannot be held to a name.
   - apiGroups: [""]
     resources: [configmaps]
     verbs: [create]
@@ -273,8 +222,6 @@ rules:
     resourceNames: {{ keys .Values.providerNamespaces | sortAlpha | toJson }}
     verbs: [patch]
   {{- if .Values.templateRefresh.enabled }}
-  # The builds asked for in the interface run as the template refresh CronJob's Job, one at a time:
-  # the controller takes the requests and starts that Job, never one of its own making.
   - apiGroups: [""]
     resources: [configmaps]
     resourceNames: [kubehenge-template-requests]
@@ -291,9 +238,6 @@ rules:
   {{- if .Values.proxmox.ha }}{{ $tokenJobs = append $tokenJobs "kubehenge-proxmox-ha" }}{{ end }}
   {{- if .Values.proxmox.etcdRestore }}{{ $tokenJobs = append $tokenJobs "kubehenge-guest-agent" }}{{ end }}
   {{- with $tokenJobs }}
-  # HA writes and restores' guest agent commands run as Jobs of the token Jobs' PodTemplates
-  # (tokenjobs.yaml), to which the API server holds every Job that mounts their tokens. The
-  # controller leaves each its request, reads its result from its pod and removes it.
   - apiGroups: [""]
     resources: [podtemplates]
     resourceNames: {{ toJson . }}
@@ -319,10 +263,6 @@ subjects:
   - kind: ServiceAccount
     name: {{ $name }}
     namespace: {{ .Release.Namespace }}
-{{- /*
-A distribution's providers run only while a cluster uses them. The scale subresource changes a
-replica count and nothing else, so this is all the controller may do to them.
-*/}}
 {{- range $class, $namespaces := .Values.providerNamespaces }}
 {{- range $namespaces }}
 ---
@@ -338,7 +278,6 @@ rules:
   - apiGroups: [apps]
     resources: [deployments/scale]
     verbs: [get, update]
-  # A provider stays scaled to none while the Cluster API operator upgrades it.
   - apiGroups: [operator.cluster.x-k8s.io]
     resources: [bootstrapproviders, controlplaneproviders]
     verbs: [list]
@@ -377,7 +316,6 @@ spec:
         {{- toYaml $labels | nindent 8 }}
       {{- if or .Values.releaseMirror.caBundle .Values.siteCA .Values.proxy.hash .Values.proxmox.trustHash }}
       annotations:
-        # The controller reads the authorities and its API token once, as it starts.
         {{- if .Values.proxmox.trustHash }}
         kubehenge.dev/proxmox-trust: {{ .Values.proxmox.trustHash | quote }}
         {{- end }}
@@ -400,8 +338,6 @@ spec:
         runAsGroup: 65532
         seccompProfile:
           type: RuntimeDefault
-        # The interface pings the addresses it offers a new cluster, with an ICMP socket its group
-        # may open without privileges.
         sysctls:
           - name: net.ipv4.ping_group_range
             value: "65532 65532"
@@ -534,8 +470,7 @@ spec:
               containerPort: 8081
             - name: metrics
               containerPort: 8443
-          # A node that stalls for half a minute, every controller on it busy at once, is no reason
-          # to restart the only replica: its webhooks refuse every Cluster while it starts again.
+          # A node stalling for half a minute is no reason to restart the only replica: its webhooks refuse every Cluster while it starts again.
           readinessProbe:
             httpGet:
               path: /readyz
@@ -579,8 +514,6 @@ spec:
             {{- end }}
             {{- include "kubehenge.proxyMount" . | nindent 12 }}
       volumes:
-        # A Talos etcd restore keeps the snapshot it uploads there, as large as etcd's quota
-        # (2 GiB by default), and a control plane recovered from a stalled roll the copy of its etcd.
         - name: scratch
           emptyDir:
             sizeLimit: 8Gi
@@ -641,8 +574,6 @@ spec:
     - port: 443
       targetPort: extension
 ---
-# The controller's metrics, over HTTPS, for whoever the API server lets get /metrics
-# (kubehenge-metrics-reader).
 apiVersion: v1
 kind: Service
 metadata:
@@ -675,7 +606,6 @@ spec:
   secretName: {{ $tls }}
   # The issuer is self-signed, so the subject is also the issuer's name, which must not be empty.
   commonName: {{ $extension }}
-  # The controller serves its metrics with it too, which a scraper verifies against its ca.crt.
   dnsNames:
     - {{ $extension }}.{{ .Release.Namespace }}.svc
     - kubehenge-controller-metrics.{{ .Release.Namespace }}.svc
@@ -683,8 +613,6 @@ spec:
     kind: Issuer
     name: {{ $extension }}
 ---
-# Cluster API calls the controller's lifecycle hooks, trusting the CA cert-manager writes into the
-# certificate's Secret.
 apiVersion: runtime.cluster.x-k8s.io/v1beta2
 kind: ExtensionConfig
 metadata:
@@ -698,17 +626,6 @@ spec:
       namespace: {{ .Release.Namespace }}
       port: 443
 ---
-# The controller checks Kubehenge's clusters as they are created and changed (pkg/provisioner's
-# ClusterValidator), among them the grants a cluster asks for, such as Datastore.Allocate on its
-# storage. While the controller is away no cluster is created or its spec changed: one let through
-# then would keep what the check refuses. Nothing the management cluster needs to come up writes a
-# Cluster, and a cluster being deleted is never held up by it: the check leaves such a cluster
-# alone but for a change to its spec, which it refuses, and the name that abandons its deletion,
-# which only the controller carries out anyway.
-# An update that leaves the spec and the annotations the check reads as they were never calls it,
-# so a cluster can take kubehenge.dev/allow-deletion, and be deleted, while the controller is away.
-# A deletion calls it only for a cluster that carries a note of a restore or a Talos upgrade, which
-# the check refuses it for.
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingWebhookConfiguration
 metadata:
@@ -750,10 +667,6 @@ webhooks:
         apiVersions: [v1beta2]
         operations: [CREATE, UPDATE, DELETE]
         resources: [clusters]
-  # The release pins an administrator added (pkg/provisioner's PinsAdmission) are held to what the
-  # interface and the CLI refuse: a line that does not read, a Talos pin, and the loss of a pin a
-  # cluster runs, by an edit or by deleting the ConfigMap. It fails open, since nothing here may hold
-  # up the removal of the release.
   - name: release-pins.kubehenge.dev
     admissionReviewVersions: [v1]
     sideEffects: None
@@ -773,7 +686,6 @@ webhooks:
         apiVersions: [v1]
         operations: [CREATE, UPDATE, DELETE]
         resources: [configmaps]
-  # The end time of a silence on a Machine, which the Cluster's webhook holds to the same rules.
   - name: machines.kubehenge.dev
     admissionReviewVersions: [v1]
     sideEffects: None
@@ -797,8 +709,6 @@ webhooks:
         apiVersions: [v1beta2]
         operations: [CREATE, UPDATE]
         resources: [machines]
-  # An address of a cluster's range that a VM no machine owns has (a restored or forgotten VM) goes to
-  # no machine: the controller refuses it and holds it instead. A hold has no claim, so it skips this.
   - name: addresses.kubehenge.dev
     admissionReviewVersions: [v1]
     sideEffects: NoneOnDryRun
@@ -819,17 +729,8 @@ webhooks:
         operations: [CREATE]
         resources: [ipaddresses]
 ---
-# The controller gives a new Kubehenge cluster the pod and service ranges it names none of
-# (pkg/provisioner's ClusterDefaulter), as the interface's clusters get them: the distributions read
-# them from the Cluster. Only on creation, since changing a running cluster's ranges replaces its
-# nodes, and the same as the validating webhook while the controller is away.
-# The siteCAs variable and the kubehenge.dev/site-ca-roll note are the controller's: a new cluster
-# gets the site CA and no note, and a change of either by anyone else keeps the stored ones, so that
-# applying or replacing a manifest without them works.
-# The PEM bundles of trustedCAs, registryMirrors and releaseMirror are written as certificates alone,
-# which the classes' schemas hold them to. The API server calls mutating webhooks in the order of
-# their configurations' names, and Cluster API's (capi-mutating-webhook-configuration) checks the
-# variables against the schemas, so this configuration's name sorts before it.
+# The API server calls mutating webhooks in the order of their configurations' names, and Cluster API's
+# checks the variables against the schemas, so this configuration's name sorts before it.
 apiVersion: admissionregistration.k8s.io/v1
 kind: MutatingWebhookConfiguration
 metadata:
@@ -862,9 +763,6 @@ webhooks:
         apiVersions: [v1beta2]
         operations: [CREATE, UPDATE]
         resources: [clusters]
-  # A new worker, or a new control plane of a cluster without workers, on storage local to each node goes to a node whose volumes have no
-  # worker (pkg/provisioner's WorkerPlacement). While the controller is away a worker goes where
-  # capmox puts it, which is better than none.
   - name: worker-placement.kubehenge.dev
     admissionReviewVersions: [v1]
     sideEffects: None

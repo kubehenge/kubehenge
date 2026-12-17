@@ -1,7 +1,3 @@
-{{- /*
-The pod spec of a hook Job that runs a kubehenge subcommand, from the root context, the container's
-name and the subcommand's arguments.
-*/ -}}
 {{- define "cluster-api-providers.hookPod" -}}
 {{- $root := index . 0 -}}
 securityContext:

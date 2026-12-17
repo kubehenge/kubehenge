@@ -1,10 +1,3 @@
-{{/*
-The nodeCustomisation variable: what a company adds to the nodes of a cluster. Files, boot commands,
-extra kubelet and control-plane arguments, an audit policy and an audit webhook. Every distribution
-takes it through class patches that come after Kubehenge's own, so Kubehenge's security settings
-stay, and the webhook (pkg/provisioner/nodecustomisation.go) refuses paths and flags Kubehenge sets.
-The lists are capped because a patch adds one element, so there is one patch per index.
-*/}}
 {{- define "kubehenge.nodeCustomisationMax" -}}10{{- end -}}
 
 {{- define "kubehenge.nodeRolesSchema" -}}
@@ -178,9 +171,6 @@ items:
           maxLength: 64
 {{- end -}}
 
-{{/*
-A patch selector for the nodes of one role (controlPlane or worker) of a class kind.
-*/}}
 {{- define "kubehenge.nodeSelector" -}}
 selector:
   apiVersion: {{ .api }}
@@ -194,10 +184,6 @@ selector:
     {{- end }}
 {{- end -}}
 
-{{/*
-The distribution's templates, by role, and where a bootstrap template keeps its files, commands and
-Talos strategic patches (call with the distribution's name).
-*/}}
 {{- define "kubehenge.nodeTargets" -}}
 {{- $targets := dict
   "kubeadm" (dict
@@ -218,10 +204,6 @@ Talos strategic patches (call with the distribution's name).
 {{- get $targets . | toJson }}
 {{- end -}}
 
-{{/*
-The enabledIf of the item at index I of a list of nodeCustomisation (field) that goes to role, or of
-any item at all when I is empty.
-*/}}
 {{- define "kubehenge.nodeItemEnabled" -}}
 {{- if .role -}}
 {{ printf "{{ with .nodeCustomisation }}{{ with .%s }}{{ if gt (len .) %d }}{{ $x := index . %d }}{{ if or (not $x.roles) (has %q $x.roles) }}true{{ end }}{{ end }}{{ end }}{{ end }}" .field .index .index .role }}
@@ -230,9 +212,6 @@ any item at all when I is empty.
 {{- end -}}
 {{- end -}}
 
-{{/*
-The patches that give the nodes of a distribution (kubeadm, rke2, k3s or talos) their nodeCustomisation.
-*/}}
 {{- define "kubehenge.nodeCustomisationPatches" -}}
 {{- $dist := . }}
 {{- $t := include "kubehenge.nodeTargets" $dist | fromJson }}
@@ -287,10 +266,6 @@ The patches that give the nodes of a distribution (kubeadm, rke2, k3s or talos) 
 {{- end }}
 {{- end -}}
 
-{{/*
-kubeadm's arguments: one entry of its lists at a time. The kubelet's go in the init and the join
-configuration of a control plane, and the web hook's file is mounted into the API server's pod.
-*/}}
 {{- define "kubehenge.kubeadmNodePatches" -}}
 {{- $t := .t }}
 {{- $cp := $t.controlPlane }}
@@ -328,12 +303,6 @@ configuration of a control plane, and the web hook's file is mounted into the AP
 {{- end }}
 {{- end -}}
 
-{{/*
-RKE2's and k3s's arguments: a configuration drop-in that appends to the lists of the provider's own
-(the + suffix), one for the control planes and one for the workers. It sorts after Kubehenge's
-drop-ins, so a later scalar of it would win, which the web hook refuses for the settings Kubehenge
-owns. The audit web hook's argument is part of the API server's list.
-*/}}
 {{- define "kubehenge.agentNodePatches" -}}
 {{- $dist := .dist }}
 {{- $t := .t }}
@@ -358,12 +327,6 @@ owns. The audit web hook's argument is part of the API server's list.
 {{- end }}
 {{- end -}}
 
-{{/*
-The audit policy and webhook of the control planes (kubeadm, RKE2 and k3s). The policy is a second
-file at the path of Kubehenge's own, written after it. A ConfigMap's policy is read from the Secret
-of the cluster's name that Kubehenge's controller keeps in step with it, since a bootstrap template
-reads Secrets only.
-*/}}
 {{- define "kubehenge.auditPatches" -}}
 {{- $dist := .dist }}
 {{- $cp := .t.controlPlane }}
@@ -405,11 +368,6 @@ reads Secrets only.
 {{- end }}
 {{- end -}}
 
-{{/*
-Talos: each setting is a strategic patch of the machine configuration, since the Talos bootstrap
-provider takes no files, commands or Secrets of its own. The policy replaces Kubehenge's, which
-the first patch removes.
-*/}}
 {{- define "kubehenge.talosNodePatches" -}}
 {{- $cp := .t.controlPlane }}
 {{- $w := .t.worker }}

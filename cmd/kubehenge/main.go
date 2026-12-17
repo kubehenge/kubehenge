@@ -13,9 +13,7 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/cli"
 )
 
-// shutdownSignals are the signals that end a run. SIGHUP is what a dropped SSH session sends, and
-// the installer removes its half-made container on it as on Ctrl+C. A process started with SIGHUP
-// ignored (nohup) keeps ignoring it, so an install it runs survives a dropped session.
+// A process started with SIGHUP ignored (nohup) keeps ignoring it, so an install it runs survives a dropped session.
 func shutdownSignals(ignored func(os.Signal) bool) []os.Signal {
 	signals := []os.Signal{os.Interrupt, syscall.SIGTERM}
 	if hangUp != nil && !ignored(hangUp) {
@@ -24,8 +22,6 @@ func shutdownSignals(ignored func(os.Signal) bool) []os.Signal {
 	return signals
 }
 
-// stoppedCode is the exit status shells give a command a signal ended, 128 plus the signal's number.
-// Any other signal, a hang-up included, exits 1 as a failure does.
 func stoppedCode(sig os.Signal) int {
 	const shellBase = 128
 	switch sig {

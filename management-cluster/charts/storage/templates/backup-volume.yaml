@@ -1,6 +1,4 @@
 ---
-# The disk the module made on the backups VM, bound by name. Both stay when the release goes: the
-# claim's data is the management cluster's backups.
 apiVersion: v1
 kind: PersistentVolume
 metadata:
@@ -32,7 +30,6 @@ spec:
             - key: topology.kubernetes.io/region
               operator: In
               values: [{{ .Values.backupVolume.region | quote }}]
-            {{- /* On shared storage every node reaches the disk, as for the plugin's own shared volumes. */}}
             {{- with .Values.backupVolume.zone }}
             - key: topology.kubernetes.io/zone
               operator: In

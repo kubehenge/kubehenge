@@ -1,7 +1,4 @@
-{{- /*
-Plain release objects, not hooks: uninstalling this release deletes the providers while the operator
-still runs to remove their finalizers, and Helm waits until they are gone.
-*/ -}}
+{{- /* Plain release objects, not hooks: uninstalling deletes the providers while the operator still runs to remove their finalizers. */ -}}
 {{- range $ns := .Values.namespaces }}
 ---
 apiVersion: v1

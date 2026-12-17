@@ -1,6 +1,3 @@
-# One Talos node's configuration and OS version. A module of its own so that the root can chain the
-# nodes with depends_on: upgrades then reboot one control-plane node at a time and etcd keeps quorum.
-
 terraform {
   required_version = ">= 1.11"
 
@@ -12,9 +9,8 @@ terraform {
   }
 }
 
-# A VM made again boots Talos unconfigured at the same address. Its talos_machine keeps the state of
-# the VM before, since the refresh cannot reach the node, so only a replacement sends the
-# configuration again. Destroying a talos_machine leaves the node alone.
+# A VM made again boots Talos unconfigured at the same address, and the refresh cannot reach the node,
+# so only a replacement of the talos_machine sends the configuration again.
 resource "terraform_data" "vm" {
   triggers_replace = var.vm_id
 }

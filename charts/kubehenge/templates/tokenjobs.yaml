@@ -1,12 +1,3 @@
-{{- /*
-The Jobs that hold the Proxmox VE tokens the controller does not: with proxmox.ha, the HA token,
-which writes HA resources and rules; with proxmox.etcdRestore, the restore token, which runs an etcd
-restore's commands through the VMs' guest agents. The controller starts one Job from the PodTemplate
-for each request, leaving the request in the Secret <template>-input, and reads the result from the
-pod's termination message. No long-running pod holds either token, and the policy below holds every
-Job that mounts one to its PodTemplate, so that no Job the controller makes can take the token
-anywhere else.
-*/}}
 {{- $jobs := list }}
 {{- if .Values.proxmox.ha }}
 {{- $jobs = append $jobs (dict "name" "kubehenge-proxmox-ha" "kind" "ha" "secret" (printf "%s-ha" .Values.proxmox.secret)) }}
@@ -23,7 +14,6 @@ kind: ServiceAccount
 metadata:
   name: {{ $account }}
   namespace: {{ .Release.Namespace }}
-# The Jobs call only Proxmox VE: no Kubernetes API token.
 automountServiceAccountToken: false
 {{- range $jobs }}
 ---
@@ -64,8 +54,6 @@ template:
           {{- include "kubehenge.proxmoxEnv" $ | nindent 10 }}
           - name: KUBEHENGE_PROXMOX_TOKEN
             valueFrom:
-              # Optional, so that a missing Secret fails the request with a result the controller
-              # reports, instead of a pod that never starts.
               secretKeyRef:
                 name: {{ .secret }}
                 key: token
@@ -105,10 +93,6 @@ template:
           optional: true
 {{- end }}
 ---
-# Every Job in the release namespace that gets a token Job's Secret, through a volume or the
-# environment, is made exactly from that Job's PodTemplate, whoever creates it: the controller,
-# which starts them, can make no Job that takes the token anywhere else. Each PodTemplate is a
-# parameter, and a Job has to pass the check of every one.
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicy
 metadata:
@@ -157,7 +141,6 @@ metadata:
 spec:
   policyName: kubehenge-token-jobs
   validationActions: [Deny]
-  # Without the PodTemplates, no Job in the namespace is let through.
   paramRef:
     namespace: {{ .Release.Namespace }}
     selector:
@@ -170,8 +153,6 @@ spec:
 {{- $u := urlParse . }}
 {{- $pvePorts = append $pvePorts (regexFind "[0-9]+$" (regexFind ":[0-9]+$" $u.host) | default (ternary "80" "443" (eq $u.scheme "http"))) }}
 {{- end }}
-# A token Job reaches nothing but Proxmox VE's API, by its port, and the cluster's DNS to find it:
-# the token in it goes nowhere else.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:

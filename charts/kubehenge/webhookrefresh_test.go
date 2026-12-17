@@ -23,8 +23,6 @@ type refreshObject struct {
 	Rules    []refreshRule `json:"rules"`
 }
 
-// The controller refreshes the two webhook configurations by the names the chart gives them, and
-// is allowed to read and patch just those.
 func TestControllerRefreshesTheChartsWebhookConfigurations(t *testing.T) {
 	t.Parallel()
 	want := map[string]string{

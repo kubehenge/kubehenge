@@ -4,11 +4,7 @@ the patches that fill them in. Cluster API's own templating uses the same braces
 expressions are written here as Helm string literals.
 */}}
 
-{{/*
-Templates referenced by a ClusterClass are never edited in place (capmox refuses changes to a
-ProxmoxMachineTemplate), so each name carries a hash of its spec and a changed spec is a new object.
-Call with (dict "name" <base name> "spec" <rendered spec>).
-*/}}
+{{/* capmox refuses changes to a ProxmoxMachineTemplate, so the name carries a hash of its spec. */}}
 {{- define "kubehenge.hashedName" -}}
 {{- printf "%s-%s" .name (.spec | sha256sum | trunc 8) -}}
 {{- end -}}
@@ -16,7 +12,6 @@ Call with (dict "name" <base name> "spec" <rendered spec>).
 {{- define "kubehenge.proxmoxClusterSpec" -}}
 template:
   spec:
-    # Placeholders: patches replace every value from the Cluster's variables.
     controlPlaneEndpoint:
       host: 192.0.2.1
       port: 6443
@@ -27,24 +22,12 @@ template:
       gateway: 192.0.2.254
     dnsServers:
       - 192.0.2.253
-    # capmox otherwise subtracts the configured memory of every guest, stopped ones too, from a
-    # node's total, and places no VM on an overcommitted host. Proxmox VE refuses a start only for
-    # memory really in use, which the Placer checks.
+    # capmox otherwise subtracts the memory of every guest, stopped ones too, from a node's total and places no VM on an overcommitted host.
     schedulerHints:
       memoryAdjustment: 0
 {{- end -}}
 
-{{/*
-Call with "tags", the tags of the template line to select, which stand in until the controller's
-patch names the build each machine is cloned from (the cluster's kubehenge.dev/node-image), and
-"serviceJoins" for distributions whose node joins through a systemd service that keeps retrying
-(k3s, RKE2). Their cloud-init stops at the installer's first start of that service, so a join that
-waits out a short outage of the control plane (another server restarting during a rolling upgrade)
-leaves cloud-init in error although the service joins on its next try; capmox would fail such a
-machine for good, and a control plane of one or two could then neither finish rolling nor
-remediate it without losing etcd quorum. For those, capmox waits for the guest agent only, and a
-node that never joins is replaced by the health check's startup timeout.
-*/}}
+{{/* k3s and RKE2 nodes join through a retrying service that cloud-init stops at, so with "serviceJoins" capmox waits for the guest agent only. */}}
 {{- define "kubehenge.proxmoxMachineSpec" -}}
 template:
   spec:
@@ -96,14 +79,6 @@ properties:
     default: {{ .diskGiB }}
 {{- end -}}
 
-{{/*
-Call with (dict "controlPlaneDiskGiB" <n> "workerDiskGiB" <n> "minDiskGiB" <n> "workerMinCores" <n> "workerMinMemoryMiB" <n> "clusters" .Values.clusters "sysAudit" <whether clusters may hold Sys.Audit on />), and "controlPlaneMemoryMiB" <n> where a control plane's default memory is above its minimum.
-A control plane's minimum is the first row of the k3s and RKE2 server sizing guides, 2 vCPUs and
-4 GiB; kubeadm, which documents no sizes past its 2 GiB to start, follows RKE2's, whose servers run
-the same components. On less, an add-on's install crowds out the API server and etcd. A worker's is
-never below its distribution's documented minimum for a node. A control plane's default holds the
-node's own memory with every CNI the class offers, so that a cluster of the defaults is admitted.
-*/}}
 {{- define "kubehenge.proxmoxVariables" -}}
 - name: controlPlaneEndpoint
   required: true
@@ -123,8 +98,7 @@ node's own memory with every CNI the class offers, so that a cluster of the defa
     openAPIV3Schema:
       type: object
       required: [bridge, dnsServers]
-      {{- /* ipFamilies has a default, which Cluster API sets before it validates; the rules read a
-      missing one as that default, IPv4 alone. */}}
+      {{- /* ipFamilies has a default that Cluster API sets only after it validates; the rules read a missing one as IPv4. */}}
       x-kubernetes-validations:
         - rule: "!(has(self.ipFamilies) ? 'IPv4' in self.ipFamilies : true) || (has(self.addresses) && has(self.prefix) && has(self.gateway))"
           message: IPv4 needs addresses, prefix and gateway.
@@ -224,15 +198,13 @@ node's own memory with every CNI the class offers, so that a cluster of the defa
           items:
             type: string
             minLength: 1
-            {{- /* The longest written IPv6 address. Without bounds, the API server's cost estimate
-            of the rule below exceeds its budget and Cluster API refuses the class. */}}
+            {{- /* Without bounds the API server's cost estimate of the rule below exceeds its budget. */}}
             maxLength: 45
             x-kubernetes-validations:
               - rule: isIP(self)
                 message: A DNS server is an IPv4 or IPv6 address.
         searchDomains:
           type: array
-          # glibc's resolver reads six.
           maxItems: 6
           description: >-
             Domains the nodes and the pods append to a name without dots, so that "git" finds
@@ -408,110 +380,26 @@ node's own memory with every CNI the class offers, so that a cluster of the defa
       {{- include "kubehenge.machineSchema" (dict "cores" 2 "minCores" .workerMinCores "memoryMiB" 6144 "minMemoryMiB" .workerMinMemoryMiB "diskGiB" .workerDiskGiB "minDiskGiB" .minDiskGiB) | nindent 6 }}
 {{- end -}}
 
-{{/*
-The memory, in MiB, each add-on's pods use in a cluster, the same for every distribution: the
-end-to-end tests' working sets once every add-on has started, with room to grow. Monitoring is
-Prometheus, Alertmanager, Grafana, node-exporter and the metrics proxies, at 1.5 GiB as Prometheus
-grows while it fills its first two-hour block; Rancher's own pod peaks at about 1.6 GiB as it
-first starts, and with a cluster registered Rancher, Fleet and their controllers hold about 1.2 GiB.
-Istio uses about 100 MiB, but istiod, the ztunnel and the CNI agent beside them ask for 484 MiB,
-which the node they share has to have. The clustermesh-apiserver uses about 50 MiB. The load balancer is MetalLB's
-controller and a node's speaker, or kube-vip and its cloud provider. In BGP mode frr-k8s adds the
-requests of its controller, frr and exporters, and of the status cleaner (176 MiB). Logs are Loki, which asks for
-256 MiB, the Alloy that reads the events and a node's Alloy. Backups are Velero's server and a
-node's agent, which grow while a backup reads a volume. Argo CD is its application, ApplicationSet
-and repository controllers, its server and Redis; Flux is the operator and Flux's four controllers.
-Kyverno's four controllers, the admission controller twice, hold about 520 MiB.
-*/}}
 {{- define "kubehenge.addonMemory" -}}
 kubehenge.dev/addon-memory: '{"headlamp":64,"monitoring":1536,"logs":512,"backups":384,"kyverno":640,"istio":488,"clusterMesh":128,"loadBalancer":128,"loadBalancerBGP":176,"certManager":192,"rancher":2048,"rancherAgent":512,"argocd":512,"flux":384}'
 {{- end -}}
 
-{{/*
-The memory, in MiB, each add-on's pods request in a cluster, the same for every distribution: what
-its charts ask for at their pinned versions with the values Kubehenge gives them, counting the pods
-that run once and one node's share of those on every node, as the CPU figures count. The scheduler
-places a pod only on a node with that much memory not yet requested, however little its pods use.
-Headlamp asks for 64 MiB. Monitoring is Prometheus's 256 MiB, its operator's 64 MiB, Grafana's
-128 MiB with two sidecars at 32 MiB, Prometheus's and Alertmanager's reloaders at 16 MiB,
-Alertmanager's 32 MiB, kube-state-metrics' 64 MiB, a node's node-exporter at 32 MiB with its 16 MiB
-proxy, and four metrics proxies at 16 MiB, a node's and a control plane's three. Logs are Loki's
-256 MiB with its 16 MiB proxy, the events' Alloy at 64 MiB and a node's at 128 MiB. Backups are
-Velero's 128 MiB and a node's agent at 64 MiB. Kyverno's admission controller asks for 128 MiB
-twice and its other three controllers for 64 MiB each. Istio is istiod's 256 MiB, a node's ztunnel
-at 128 MiB and its CNI agent at the chart's 100 MiB. Cluster Mesh is the clustermesh-apiserver's
-three containers, 128 MiB together. The load balancer is MetalLB's controller and a node's speaker
-at 64 MiB each, more than kube-vip's. cert-manager is its controller and CA injector at 64 MiB and
-its webhook at 32 MiB. Rancher is Rancher's 128 MiB, its webhook's 64 MiB, Turtles' controller at
-the chart's 128 MiB and Fleet's five containers at 64 MiB each. Rancher's agent is the cluster
-agent, Fleet's agent and the webhook at 64 MiB each. Argo CD is its application controller's
-128 MiB, its server, repository server and ApplicationSet controller at 64 MiB each and Redis at
-32 MiB. Flux is its operator and its four controllers at 64 MiB each. In BGP mode frr-k8s adds its
-controller, frr and exporters, and the status cleaner, 176 MiB together.
-*/}}
 {{- define "kubehenge.addonMemoryRequests" -}}
 kubehenge.dev/addon-memory-requests: '{"headlamp":64,"monitoring":752,"logs":464,"backups":192,"kyverno":448,"istio":484,"clusterMesh":128,"loadBalancer":128,"loadBalancerBGP":176,"certManager":160,"rancher":640,"rancherAgent":192,"argocd":352,"flux":320}'
 {{- end -}}
 
-{{/*
-The memory, in MiB, the pods requested once per cluster by a CNI that Kubehenge installs (kubeadm,
-Talos and k3s). They tolerate the control-plane taint, yet the scheduler may put them all on one
-worker. Cilium runs its one operator at 64. Calico runs the Tigera operator, Typha and its
-controllers at 64 each, and its two webhooks at 32 each.
-*/}}
 {{- define "kubehenge.cniMemoryRequests" -}}
 kubehenge.dev/cni-memory-requests: '{"cilium":64,"calico":256}'
 {{- end -}}
 
-{{/*
-The memory, in MiB, each add-on adds to what each control plane uses itself, where the API server
-runs as a pod of its own (kubeadm and RKE2; k3s has figures of its own): what the end-to-end tests
-saw the highest working set of a control plane so far grow by as the add-on was switched on, the
-more of kubeadm's and RKE2's, with a quarter on top as the node figures have, in steps of 8. RKE2's
-working set dipped where the node reclaimed its caches, so it takes kubeadm's figures where those are
-higher. It is mostly the API server holding the add-on's resource types and objects, and the
-add-on's pods on the control planes. Flux's stayed within what the working set varies by. Rancher's
-own cluster used 409 MiB more than an idle k3s control plane, and a cluster registered with it no
-more than that, so Rancher's agent counts nothing here. A real RKE2 install with Istio, Kyverno and
-its policies, monitoring, logs, Headlamp and kube-vip held its control planes at 3.6 to 3.7 GiB of a
-bare 4 GiB, a working set the machine capped. Monitoring, logs, Kyverno, Istio, Headlamp and the load
-balancer's kube-vip are raised to what that shows at least, with a quarter on top.
-*/}}
 {{- define "kubehenge.addonControlPlaneMemory" -}}
 kubehenge.dev/addon-control-plane-memory: '{"headlamp":24,"monitoring":480,"logs":192,"backups":184,"kyverno":880,"istio":520,"loadBalancer":96,"certManager":48,"rancher":512,"argocd":432}'
 {{- end -}}
 
-{{/*
-The CPU, in millicores, each add-on's pods request in a cluster, the same for every distribution:
-what its charts ask for at their pinned versions with the values Kubehenge gives them, counting the
-pods that run once and one node's share of those on every node. The scheduler places a pod only on
-a node with that much CPU not yet requested, however idle the node is. Kyverno's controllers ask
-for 100m each, the admission controller twice. Istio is istiod's 100m, and a node's CNI agent's 100m and ztunnel's 200m. Logs
-are Loki's 55m with its proxy, and 10m for each Alloy; backups are Velero's server's 50m and a
-node's agent's 20m. Monitoring is Prometheus's 100m and its operator's 50m, Grafana's 50m with its
-two sidecars, Prometheus's and Alertmanager's reloaders, Alertmanager, kube-state-metrics, and a
-node's node-exporter and its proxy at 10m each, and its metrics proxies at 5m each, a node's and a
-control plane's three. The load balancer is kube-vip's cloud provider at 50m and a node's kube-vip
-at 10m, more than MetalLB's controller and a node's speaker at 10m each. In BGP mode, MetalLB's
-frr-k8s adds 45m: a node's controller, frr and reloader at 10m, 10m and 5m, its two exporters at 5m
-each, and the status cleaner at 10m (pkg/provisioner's frrK8sRequests, which the pinned chart leaves
-without any). Flux is its operator and
-four controllers at 10m each, Headlamp 10m. cert-manager is its controller, webhook and CA injector
-at 10m each; Argo CD its application controller's 50m and its server, repository server,
-ApplicationSet controller and Redis at 10m each; the clustermesh-apiserver its three containers at
-10m each. Rancher is a node's Rancher at 50m, its webhook, Turtles' controller and Fleet's five
-containers at 10m each; Rancher's agent a node's cluster agent, Fleet's agent and the webhook at
-10m each. The Cluster API controller Turtles runs and the system upgrade controller ask for none.
-*/}}
 {{- define "kubehenge.addonCPU" -}}
 kubehenge.dev/addon-cpu: '{"headlamp":10,"monitoring":300,"logs":75,"backups":70,"kyverno":500,"istio":400,"clusterMesh":30,"loadBalancer":60,"loadBalancerBGP":45,"certManager":30,"rancher":120,"rancherAgent":30,"argocd":90,"flux":50}'
 {{- end -}}
 
-{{/*
-The S3 stores an administrator set for backups, which a cluster's backups variable names one of:
-the interface offers them and the controller reads them here. The site's default time zone and
-whether it has a site CA ride along, for the interface to show.
-*/}}
 {{- define "kubehenge.backupTargets" -}}
 {{- $targets := list -}}
 {{- range .Values.backupTargets -}}
@@ -533,10 +421,7 @@ kubehenge.dev/vm-id-range: {{ include "kubehenge.vmIDRange" . | quote }}
 {{- end }}
 {{- end -}}
 
-{{/*
-The site's VM ID range as start-end. Helm reads the numbers of a values file as floats, so they go
-through int, or 1000000 prints as 1e+06.
-*/}}
+{{/* Helm reads the numbers of a values file as floats, so they go through int, or 1000000 prints as 1e+06. */}}
 {{- define "kubehenge.vmIDRange" -}}
 {{- $r := .Values.vmIDRange -}}
 {{- if gt (int64 $r.start) (int64 $r.end) -}}
@@ -545,17 +430,10 @@ through int, or 1000000 prints as 1e+06.
 {{- printf "%d-%d" (int64 $r.start) (int64 $r.end) -}}
 {{- end -}}
 
-{{/*
-Whether the controller restores etcd through the VMs' guest agents, which the interface offers
-then; otherwise it shows the steps to restore by hand.
-*/}}
 {{- define "kubehenge.etcdRestore" -}}
 kubehenge.dev/etcd-restore-automatic: {{ .Values.proxmox.etcdRestore | toString | quote }}
 {{- end -}}
 
-{{/*
-Add-ons Kubehenge's controller installs into a cluster, the same for every distribution.
-*/}}
 {{- define "kubehenge.addonVariables" -}}
 - name: headlamp
   required: false
@@ -1653,20 +1531,12 @@ Add-ons Kubehenge's controller installs into a cluster, the same for every distr
           message: httpsUrl comes with url, for http:// addresses.
 {{- end -}}
 
-{{/*
-Keeps a cluster on the CNI it was created with: switching a running cluster's pod network leaves
-the old one's interfaces, routes and pod addresses behind on every node.
-*/}}
 {{- define "kubehenge.cniFixed" -}}
 x-kubernetes-validations:
   - rule: self == oldSelf
     message: the CNI is chosen when the cluster is created and cannot be changed
 {{- end -}}
 
-{{/*
-Identity providers a cluster's API server trusts, the same for every distribution. Call with the
-root context: the default is the chart's clusterOIDC.
-*/}}
 {{- define "kubehenge.oidcVariable" -}}
 - name: oidc
   required: false
@@ -1734,22 +1604,13 @@ root context: the default is the chart's clusterOIDC.
             description: PEM CA of the provider's certificate, when the system's do not cover it.
 {{- end -}}
 
-{{/*
-Kubernetes keeps system: for its own users and groups, such as system:masters. On the strings
-themselves: Cluster API cannot check a rule on a list variable that also has a default.
-*/}}
+{{/* Cluster API cannot check a rule on a list variable that also has a default. */}}
 {{- define "kubehenge.notSystem" -}}
 x-kubernetes-validations:
   - rule: "!self.startsWith('system:')"
     message: "Kubernetes keeps system: for its own users and groups."
 {{- end -}}
 
-{{/*
-The structured authentication configuration as a bootstrap file at path: a template Cluster API
-renders with the cluster's variables. With anonymous, requests without credentials reach the few
-paths kubeadm needs them to; without, the API server is to be given anonymous-auth=false
-(files/authentication-config.tpl). Call with (dict "root" $ "path" … "anonymous" true|false).
-*/}}
 {{- define "kubehenge.oidcFile" -}}
 path: {{ .path }}
 {{ printf "{{- $anonymous := %t }}" .anonymous }}
@@ -1757,11 +1618,6 @@ path: {{ .path }}
 {{ .root.Files.Get "files/authentication-config.tpl" }}
 {{- end -}}
 
-{{/*
-The API server's admission configuration as a bootstrap file at path, a template Cluster API
-renders with the cluster's variables, the chart's exempt namespaces written into it. Call with
-(dict "root" $ "path" …).
-*/}}
 {{- define "kubehenge.admissionFile" -}}
 path: {{ .path }}
 {{ include "kubehenge.exempt" .root.Values.podSecurityExempt }}
@@ -1769,33 +1625,18 @@ path: {{ .path }}
 {{ .root.Files.Get "files/admission.tpl" }}
 {{- end -}}
 
-{{/*
-The line in front of files/admission.tpl that hands it every namespace of podSecurityExempt as
-$exempt, whatever the cluster runs: the exemptions are part of a file on the control-plane nodes,
-and ones that followed the add-ons would replace those nodes whenever an add-on is switched.
-*/}}
 {{- define "kubehenge.exempt" -}}
 {{- $all := list }}
 {{- range $by, $namespaces := . }}{{ $all = concat $all $namespaces }}{{ end }}
 {{- printf "{{- $exempt := list %s }}" (include "kubehenge.quotedList" (uniq $all)) }}
 {{- end -}}
 
-{{/*
-The kubelet's image pulls, in its configuration. By default it pulls one image at a time, so one
-pull that stalls on a slow registry holds every later image of the node behind it. Three at once
-leave two free when one stalls, and stay within the kubelet's default registry rate of 5 a second
-(registryPullQPS) on a small VM.
-*/}}
 {{- define "kubehenge.imagePullSettings" -}}
 serializeImagePulls: false
 maxParallelImagePulls: 3
 {{- end -}}
 
-{{/*
-The same settings as a drop-in for RKE2's and k3s's kubelets, called with the distribution's data
-directory. Neither has a flag for the limit, and both start the kubelet on the drop-ins of this
-directory, after their own defaults. The kubelet refuses a drop-in without its kind.
-*/}}
+{{/* The kubelet refuses a drop-in without its kind. */}}
 {{- define "kubehenge.imagePullFile" -}}
 - path: {{ . }}/agent/etc/kubelet.conf.d/50-kubehenge-image-pulls.conf
   owner: root:root
@@ -1806,13 +1647,7 @@ directory, after their own defaults. The kubelet refuses a drop-in without its k
     {{- include "kubehenge.imagePullSettings" . | nindent 4 }}
 {{- end -}}
 
-{{/*
-The HelmChartConfig that keeps helm-controller from forcing conflicts on a chart whose release was
-installed client-side, called with the distribution's data directory and the chart. The klipper-helm
-of k3s and RKE2 v1.35.11, v1.36.7 and v1.37.3 passes force-conflicts then, which Helm 4 refuses.
-Remove it once k3s and RKE2 ship klipper-helm with the corrected check. An older helm-controller
-ignores the field.
-*/}}
+{{/* The klipper-helm of k3s and RKE2 v1.35.11, v1.36.7 and v1.37.3 passes force-conflicts, which Helm 4 refuses. Remove once they ship the corrected check. */}}
 {{- define "kubehenge.forceConflictsFile" -}}
 - path: {{ .dir }}/server/manifests/{{ .chart }}-force-conflicts.yaml
   owner: root:root
@@ -1827,13 +1662,6 @@ ignores the field.
       forceConflicts: false
 {{- end -}}
 
-{{/*
-The kernel settings every node runs with. The kubelet checks them and refuses to start when they
-differ (protect-kernel-defaults), rather than change the host behind its back: the four the CIS
-hardening guides set, and the two the kubelet itself would. A node whose kernel panics or oopses
-restarts after ten seconds instead of running on half broken; its machine health check and
-Proxmox VE HA take it from there. Applied before the distribution starts with sysctl --system.
-*/}}
 {{- define "kubehenge.sysctlFile" -}}
 - path: /etc/sysctl.d/90-kubehenge.conf
   owner: root:root
@@ -1847,10 +1675,6 @@ Proxmox VE HA take it from there. Applied before the distribution starts with sy
     kernel.keys.root_maxbytes=25000000
 {{- end -}}
 
-{{/*
-A patch's enabledIf for a cluster whose network.ipFamilies hold the family given ("IPv4" or "IPv6"),
-or lack it. A cluster that names no families has IPv4 alone, the variable's default.
-*/}}
 {{- define "kubehenge.hasFamily" -}}
 {{ include "kubehenge.hasFamilyTest" . | quote }}
 {{- end -}}
@@ -1863,18 +1687,10 @@ or lack it. A cluster that names no families has IPv4 alone, the variable's defa
 {{ printf "{{ with .network }}{{ if not (has %q (.ipFamilies | default (list \"IPv4\"))) }}true{{ end }}{{ end }}" . | quote }}
 {{- end -}}
 
-{{/* A patch's enabledIf for a cluster whose primary family, the first of network.ipFamilies, is the one given. */}}
 {{- define "kubehenge.primaryFamily" -}}
 {{ printf "{{ with .network }}{{ if eq %q (index (.ipFamilies | default (list \"IPv4\")) 0) }}true{{ end }}{{ end }}" . | quote }}
 {{- end -}}
 
-{{/*
-Gives a kubeadm, RKE2 or k3s node of a cluster with IPv6 its node IPs, one of each of the cluster's
-families in their order (files/node-ip.sh). The kubelet registers the first as the node's primary
-address, which has to be of the same family as the Services' primary range. Call with
-"distribution" (kubeadm, rke2 or k3s). kubeadm's nodes run the script whatever their families, and
-take IPv4 alone without the list of families.
-*/}}
 {{- define "kubehenge.nodeIPPatch" -}}
 {{- $targets := dict
   "kubeadm" (dict "controlPlane" "KubeadmControlPlaneTemplate" "worker" "KubeadmConfigTemplate" "spec" "/spec/template/spec/kubeadmConfigSpec" "commands" "preKubeadmCommands")
@@ -1914,7 +1730,6 @@ take IPv4 alone without the list of families.
     {{- end }}
 {{- end -}}
 
-{{/* The script that sets a node's IPs (kubehenge.nodeIPPatch). Call with the root context. */}}
 {{- define "kubehenge.nodeIPFile" -}}
 path: /etc/kubehenge/node-ip.sh
 owner: root:root
@@ -1927,13 +1742,6 @@ content: |
 {{ "{{ with .network }}{{ if .searchDomains }}true{{ end }}{{ end }}" | quote }}
 {{- end -}}
 
-{{/*
-Gives a kubeadm, RKE2 or k3s node the cluster's search domains (network.searchDomains), which
-capmox's network configuration has no field for. They go onto the node's NetworkManager connection,
-so that the node and, through the kubelet's resolv.conf, its pods resolve a short name. Call with
-"distribution" (kubeadm, rke2 or k3s). The domains are DNS names by the variable's schema, so they
-carry nothing a shell would read.
-*/}}
 {{- define "kubehenge.searchDomainsPatch" -}}
 {{- $targets := dict
   "kubeadm" (dict "controlPlane" "KubeadmControlPlaneTemplate" "worker" "KubeadmConfigTemplate" "spec" "/spec/template/spec/kubeadmConfigSpec" "commands" "preKubeadmCommands")
@@ -1974,10 +1782,6 @@ carry nothing a shell would read.
     {{- end }}
 {{- end -}}
 
-{{/*
-The script every kubeadm, RKE2 and k3s node runs first: the bootstrap goes on only once chrony has set
-the clock (files/wait-clock.sh). The command list's first entry is kubehenge.clockCommand.
-*/}}
 {{- define "kubehenge.clockFile" -}}
 - path: /etc/kubehenge/wait-clock.sh
   owner: root:root
@@ -1986,21 +1790,10 @@ the clock (files/wait-clock.sh). The command list's first entry is kubehenge.clo
     {{- .Files.Get "files/wait-clock.sh" | nindent 4 }}
 {{- end -}}
 
-{{/* `|| exit 1` ends the whole cloud-init command script, so that nothing after it runs. */}}
 {{- define "kubehenge.clockCommand" -}}
 /etc/kubehenge/wait-clock.sh || exit 1
 {{- end -}}
 
-{{/*
-The chrony drop-in of a kubeadm, RKE2 or k3s cluster, from the network variable's ntp (call with
-"kubeadm", "rke2" or "k3s"). It steps the clock at start-up whatever the image's chrony.conf says,
-and adds the cluster's servers to the image's own.
-
-It also gives chrony the hypervisor's clock (the ptp_kvm module, loaded at boot) as a source, so that a
-closed network, with UDP 123 blocked and no internal time server, still syncs. The source reports
-stratum 5, which a time server of stratum 1 to 4 beats wherever it answers: the host clock is the
-fallback only. Talos nodes get the same clock as /dev/ptp0 (talos.yaml).
-*/}}
 {{- define "kubehenge.clockPatches" -}}
 {{- $targets := dict
   "kubeadm" (list
@@ -2037,26 +1830,12 @@ fallback only. Talos nodes get the same clock as /dev/ptp0 (talos.yaml).
     {{- end }}
 {{- end -}}
 
-{{/*
-The Go memory limit of a control plane's API server, as a Cluster API template over the cluster's
-variables (.share is the percentage of the control plane's memory). Go collects its heap only once
-it has grown to twice what the last collection left, so the API server, holding about 900 MiB, sat
-at 2.2 to 2.4 GiB, and as every add-on was removed at once a 4096 MiB control plane ran out of
-memory and stalled without an OOM kill. Under the limit it collects sooner instead, as it nears it.
-*/}}
+{{/* Go collects its heap only at twice the last collection's size, which let a 4096 MiB control plane run out of memory without an OOM kill. */}}
 {{- define "kubehenge.apiServerMemoryLimit" -}}
 {{ printf "{{ div (mul .controlPlaneMachine.memoryMiB %d) 100 }}MiB" .share }}
 {{- end -}}
 
-{{/*
-Keeps an RKE2 or k3s server (.distribution) down once its etcd member is removed. The control-plane
-providers remove the member before the machine's VM goes, and the server, still running, leaves a
-tombstone; started again, it wipes its database and joins as a new member, which the VM's deletion
-then takes away as a voter: beside a single new server, etcd loses its quorum. Cluster API never
-adds a removed machine back, so nothing needs it to rejoin. A unit condition would not hold it:
-systemd tests conditions only on a start it is asked for, not when Restart= starts the unit again,
-so the check runs before every start instead.
-*/}}
+{{/* A removed etcd member's server, started again, wipes its database and rejoins as a new member, which costs etcd its quorum. A unit condition is not tested when Restart= starts the unit. */}}
 {{- define "kubehenge.removedServerFile" -}}
 - path: /etc/systemd/system/{{ ternary "rke2-server" "k3s" (eq .distribution "rke2") }}.service.d/10-kubehenge-removed.conf
   owner: root:root
@@ -2066,19 +1845,11 @@ so the check runs before every start instead.
     ExecStartPre=/bin/sh -c '! test -e /var/lib/rancher/{{ .distribution }}/server/db/etcd/tombstone'
 {{- end -}}
 
-{{/*
-How a server's API server reaches the kubelets, for RKE2 and k3s alike: directly, as on kubeadm
-and Talos, which the nodes allow as they let each other in on every port. Through the agents'
-tunnel, the distributions' default, a log read, exec or port-forward is cut off when it opens just
-as the agent sends the tunnel's minutely list of its connections, which leaves out the new one.
-*/}}
+{{/* Through the agents' tunnel a log read, exec or port-forward is cut off when it opens as the agent sends the tunnel's minutely connection list. */}}
 {{- define "kubehenge.directKubeletEgress" -}}
 egress-selector-mode: disabled
 {{- end -}}
 
-{{/*
-The API server's audit policy as a bootstrap file at path, the same for every distribution.
-*/}}
 {{- define "kubehenge.auditPolicyFile" -}}
 - path: {{ .path }}
   owner: root:root
@@ -2087,10 +1858,6 @@ The API server's audit policy as a bootstrap file at path, the same for every di
     {{- .root.Files.Get "files/audit-policy.yaml" | nindent 4 }}
 {{- end -}}
 
-{{/*
-The TLS 1.2 cipher suites the kubelets and kubeadm's API server offer: forward secret, with
-authenticated encryption only. TLS 1.3 chooses its own.
-*/}}
 {{- define "kubehenge.tlsCipherSuites" -}}
 TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256,TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256,TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384,TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384,TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256,TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256
 {{- end -}}
@@ -2101,10 +1868,6 @@ TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256,TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256,TL
 {{- join " " $quoted }}
 {{- end -}}
 
-{{/*
-The Gateway values of the Traefik RKE2 and k3s bring: its Gateway's HTTP listener takes routes
-from every namespace.
-*/}}
 {{- define "kubehenge.traefikGatewayValues" -}}
 gateway:
   listeners:
@@ -2113,11 +1876,7 @@ gateway:
         from: All
 {{- end -}}
 
-{{/*
-What the Traefik RKE2 and k3s bring requests of a node, as Kubehenge's own Traefik does: their
-charts request nothing, and on a node every add-on starting at once kept busy, Traefik went
-unscheduled for long enough that its liveness probe restarted it.
-*/}}
+{{/* The charts request nothing, and Traefik went unscheduled long enough that its liveness probe restarted it. */}}
 {{- define "kubehenge.traefikResources" -}}
 resources:
   requests:
@@ -2125,12 +1884,6 @@ resources:
     memory: 64Mi
 {{- end -}}
 
-{{/*
-The Secret in kube-system whose values.yaml Kubehenge's controller keeps in step with the
-cluster's certificates, merged over the HelmChartConfig's own values: the default certificate and
-the Gateway's HTTPS listener. helm-controller upgrades Traefik when it changes, and installs it
-only once the Secret is there.
-*/}}
 {{- define "kubehenge.traefikValuesSecrets" -}}
 valuesSecrets:
   - name: kubehenge-traefik
@@ -2141,11 +1894,6 @@ valuesSecrets:
 {{ "{{ if .oidc }}true{{ end }}" | quote }}
 {{- end -}}
 
-{{/*
-Hardening to the CIS Kubernetes Benchmark beyond the baseline every cluster gets, where it costs
-workloads something: restricted pods, the runtime's seccomp profile for every container, and
-streaming sessions that end when idle. Each class adds its distribution's own on top.
-*/}}
 {{- define "kubehenge.cisVariable" -}}
 - name: cis
   required: false
@@ -2166,11 +1914,6 @@ streaming sessions that end when idle. Each class adds its distribution's own on
           message: CIS hardening cannot be switched off once it is on. Pod Security Admission, seccomp and RKE2's network policies stay until the cluster is rebuilt.
 {{- end -}}
 
-{{/*
-etcd's database size limit, and the compaction etcd runs itself beside the API server's. None of
-the distributions sets either, so each runs etcd's own 2 GiB limit, after which etcd refuses every
-write. 8 GiB is the most etcd's documentation suggests.
-*/}}
 {{- define "kubehenge.etcdVariable" -}}
 - name: etcd
   required: false
@@ -2191,16 +1934,10 @@ write. 8 GiB is the most etcd's documentation suggests.
           description: The most one member's database may reach, in GiB. Lowering it needs every database under 60% of the new limit.
 {{- end -}}
 
-{{/*
-The quota in bytes, as Cluster API renders it from the cluster's variables.
-*/}}
 {{- define "kubehenge.etcdQuotaBytes" -}}
 {{ `{{ printf "%d" (mul (dig "etcd" "quotaGiB" 8 .) 1073741824) }}` }}
 {{- end -}}
 
-{{/*
-The drop-in that gives RKE2's or k3s's etcd the quota and the periodic compaction.
-*/}}
 {{- define "kubehenge.etcdFile" -}}
 path: {{ .path }}
 owner: root:root
@@ -2220,13 +1957,7 @@ content: |
 {{ "{{ with .etcdSnapshots }}{{ if and .enabled .distributionUpload }}true{{ end }}{{ end }}" | quote }}
 {{- end -}}
 
-{{/*
-The drop-in that has RKE2's or k3s's servers upload their own etcd snapshots, with the target read
-from the Secret Kubehenge's controller keeps in kube-system: given any other etcd-s3 setting, the
-servers ignore that Secret, and the store's keys would have to be written here, into the
-bootstrap data. The retention, an etcd-snapshot setting, counts each server's local snapshots and
-the uploads of all servers together.
-*/}}
+{{/* Given any other etcd-s3 setting, the servers ignore the Secret in kube-system. */}}
 {{- define "kubehenge.etcdUploadFile" -}}
 path: {{ .path }}
 owner: root:root
@@ -2238,24 +1969,12 @@ content: |
   etcd-snapshot-retention: {{ "{{ .etcdSnapshots.keep }}" }}
 {{- end -}}
 
-{{/*
-The kubelet settings cis adds, as kubelet flags.
-*/}}
 {{- define "kubehenge.cisKubeletArgs" -}}
 - seccomp-default=true
 - streaming-connection-idle-timeout=5m
 {{- end -}}
 
-{{/*
-The labels and taints the nodes of a worker pool register with, set through the kubelet (Talos:
-its node configuration), so that a replaced node comes back with them. Cluster API syncs only the
-labels of its own domains from a MachineDeployment to its nodes, so a plain label such as team=a
-has to go through the kubelet. A pool may carry its own value, which replaces the cluster's.
-Both lists hold a key once: Talos keeps a taint per key.
-The kubelet refuses to set labels in kubernetes.io and k8s.io but for its own namespaces and a few
-standard keys (k8s.io/kubelet/pkg/apis, IsKubeletLabel); the API server's NodeRestriction
-admission refuses the same.
-*/}}
+{{/* Cluster API syncs only the labels of its own domains to nodes, and the kubelet and NodeRestriction refuse kubernetes.io and k8s.io labels but for a few standard keys. */}}
 {{- define "kubehenge.workerNodesVariable" -}}
 {{- $name := "[A-Za-z0-9]([-A-Za-z0-9_.]*[A-Za-z0-9])?" }}
 {{- $key := printf "^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*/)?%s$" $name }}
@@ -2339,12 +2058,6 @@ admission refuses the same.
                 message: A taint key's prefix is at most 253 characters.
 {{- end -}}
 
-{{/*
-The patches that give the nodes of a worker pool its workerNodes: the kubelet's node-labels and the
-registration taints of the distribution (call with its name, kubeadm, rke2, k3s or talos). A pool's
-own value is among the variables a patch sees for the pool's templates, so the enabledIf holds
-per pool.
-*/}}
 {{- define "kubehenge.workerNodesPatches" -}}
 {{- $labels := `{{ if .workerNodes }}{{ if .workerNodes.labels }}true{{ end }}{{ end }}` }}
 {{- $taints := `{{ if .workerNodes }}{{ if .workerNodes.taints }}true{{ end }}{{ end }}` }}
@@ -2413,12 +2126,6 @@ per pool.
 {{- end }}
 {{- end -}}
 
-{{/*
-The operating system of an RKE2, k3s or kubeadm cluster's nodes. files/node-oses.json lists the node
-OSes Kubehenge builds templates of, and those it builds in FIPS mode; a unit test holds it to the
-families in pkg/templates. Given a distribution as noFIPS, the class refuses FIPS mode, as
-pkg/templates.FIPSDistribution does.
-*/}}
 {{- define "kubehenge.nodeOSVariable" -}}
 {{- $oses := .Files.Get "files/node-oses.json" | fromJson }}
 - name: nodeOS
@@ -2458,10 +2165,6 @@ pkg/templates.FIPSDistribution does.
         {{- end }}
 {{- end -}}
 
-{{/*
-Automatic Kubernetes upgrades and node image refreshes, which Kubehenge's controller starts; no patch
-reads it.
-*/}}
 {{- define "kubehenge.upgradeVariables" -}}
 - name: upgrades
   required: false
@@ -2518,10 +2221,6 @@ reads it.
               description: IANA time zone of start, such as Europe/Berlin. Without one, the site time zone, else UTC.
 {{- end -}}
 
-{{/*
-The cluster autoscaler of a cluster with an autoscaled pool, which Kubehenge's controller runs; no
-patch reads it. A pool is autoscaled by Cluster API's own annotations on it.
-*/}}
 {{- define "kubehenge.autoscalerVariable" -}}
 - name: autoscaler
   required: false
@@ -2562,9 +2261,6 @@ patch reads it. A pool is autoscaled by Cluster API's own annotations on it.
           description: How long a node stays unneeded before the autoscaler removes it.
 {{- end -}}
 
-{{/*
-Call with the root context.
-*/}}
 {{- define "kubehenge.proxmoxPatches" -}}
 - name: proxmox-cluster
   definitions:
@@ -2582,7 +2278,6 @@ Call with the root context.
           path: /spec/template/spec/dnsServers
           valueFrom:
             variable: network.dnsServers
-{{- /* capmox gives every node an address from each family's pool it is given. */}}
 - name: proxmox-ipv4
   enabledIf: {{ include "kubehenge.hasFamily" "IPv4" }}
   definitions:
@@ -2647,8 +2342,7 @@ Call with the root context.
           valueFrom:
             template: |
               {{- .Files.Get "files/proxmox-network.tpl" | nindent 14 }}
-    # A clone's notes are its own, not its template's: capmox writes them as it clones. One line, as
-    # Cluster API reads the rendered value as YAML.
+    # One line, as Cluster API reads the rendered value as YAML.
     {{- range $role, $match := dict "control-plane" (dict "controlPlane" true) "worker" (dict "machineDeploymentClass" (dict "names" (list "worker"))) }}
     - selector:
         apiVersion: infrastructure.cluster.x-k8s.io/v1alpha2
@@ -2661,14 +2355,6 @@ Call with the root context.
           valueFrom:
             template: {{ printf "Kubehenge cluster {{ .builtin.cluster.namespace }}/{{ .builtin.cluster.name }}, %s node, pool %s/{{ .builtin.cluster.namespace }}.{{ .builtin.cluster.name }}" $role $.Values.workloadPool | quote }}
     {{- end }}
-# Cluster API copies the machine template's annotations onto each ProxmoxMachine, where Kubehenge's
-# capmox build reads the prefix it names each VM and its host with in place of the cluster's name,
-# after the VM's Machine. The DNS servers are carried here too, since capmox renders them into a
-# node's network configuration only as it creates the VM: a change replaces the nodes. A ProxmoxMachine is named after its template by RKE2's and k3s's control
-# planes, the Machine after the control plane, so only the Machine's name is shared. The
-# ProxmoxMachine takes the prefix as it is made, so a prefix that changes replaces the nodes.
-# The VM's firewall is not part of the machine: Kubehenge's controller writes it to each VM and
-# follows the firewall and securityGroups variables on the running ones, so no node is replaced.
 - name: proxmox-vm-name
   definitions:
     - selector:
@@ -2700,8 +2386,6 @@ Call with the root context.
           path: /spec/template/spec/storage
           valueFrom:
             variable: storage
-# capmox takes the lowest free ID of the range and fails the machine, with no other ID, when it is
-# full. The ProxmoxMachine's spec is the template's, so a range that changes replaces the nodes.
 - name: proxmox-vm-ids
   enabledIf: {{ `{{ if .vmIDRange }}true{{ end }}` | quote }}
   definitions:
@@ -2741,26 +2425,12 @@ Call with the root context.
 {{- end }}
 {{- end -}}
 
-{{/*
-The controller's patch: it names the nodes capmox may use, the allowed ones that are online (capmox
-clones onto the template's node when given none, and places no VM while a node it is given is down).
-On RKE2 and k3s it also has every node install its release from files checked against the checksums
-recorded when a cluster first used the release, as neither project signs them. That download needs
-the node's proxy and CA, so those two classes place it after the node-site patches.
-*/}}
 {{- define "kubehenge.controllerPatch" -}}
 - name: controller
   external:
     generatePatchesExtension: generate-patches.kubehenge
 {{- end -}}
 
-{{/*
-Machine health checks: a node that stays not ready is replaced. Called with "workers" or
-"controlPlane". A share of unhealthy machines as the limit would never let a pool of one or two
-workers be repaired; workers are instead replaced one at a time, which also keeps a fault that
-takes many nodes down from replacing them all at once. The control-plane providers guard their own
-remediation by etcd quorum.
-*/}}
 {{- define "kubehenge.healthCheck" -}}
 checks:
   nodeStartupTimeoutSeconds: 1200
@@ -2777,40 +2447,17 @@ remediation:
 {{- end }}
 {{- end -}}
 
-{{/*
-How long a removed machine waits for its node before the deletion goes on without it. Unset, Cluster
-API waits for ever on a disruption budget or a volume that will not detach, and a rollout, a node
-image refresh or a replacement stops there. A cluster overrides each in its topology.
-- Drain: an hour honours a disruption budget as long as GKE does. The pods left are deleted with
-  the machine.
-- Volume detach: 10 minutes outlasts the backup or snapshot lock a VM can hold. The CSI detach
-  fails while it lasts. Cluster API's k3s sample uses 5 minutes.
-- Node deletion: 1 minute for a slow API server. Cluster API's own default is 10 seconds and the
-  k3s sample's 30.
-*/}}
 {{- define "kubehenge.machineDeletion" -}}
 nodeDrainTimeoutSeconds: 3600
 nodeVolumeDetachTimeoutSeconds: 600
 nodeDeletionTimeoutSeconds: 60
 {{- end -}}
 
-{{/*
-k3s and RKE2 servers register with kubeadm's control-plane taint, so a new server takes no
-workloads before the controller has looked at it; the controller takes the taint off while a
-cluster has no workers.
-*/}}
 {{- define "kubehenge.controlPlaneTaints" -}}
 nodeTaints:
   - node-role.kubernetes.io/control-plane:NoSchedule
 {{- end -}}
 
-{{/*
-A ClusterClass's control-plane and bootstrap templates, which its distribution's providers validate.
-Those run only while a cluster uses the class, so the controller applies the templates from this
-ConfigMap once they do, rather than Helm here. Call with (dict "class" <ClusterClass name>
-"namespace" <its namespace> "templates" (list (dict "apiVersion" … "kind" … "name" … "spec" <rendered
-spec>) …)).
-*/}}
 {{- define "kubehenge.classTemplates" -}}
 apiVersion: v1
 kind: ConfigMap
@@ -2835,33 +2482,19 @@ data:
     {{- end }}
 {{- end -}}
 
-{{/*
-The leader election of a control plane's controller manager and scheduler, as flag=value lines:
-those of the management cluster's (management-cluster/cluster-api.tf). With their defaults (15 s,
-renewed within 10 s) an etcd without a leader for that long, as a VM stalled on its Proxmox VE host
-can leave it, has them exit. k3s runs both in its own process, so that takes the node's etcd member
-down with them; with one control plane being replaced, etcd has two voting members, each needing
-the other, and the exit on one node ends the other's quorum too, until both are back.
-*/}}
+{{/* With the default 15 s lease a stalled etcd makes the controller manager and scheduler exit, and k3s takes the etcd member down with them. */}}
 {{- define "kubehenge.patientLeaseArgs" -}}
 - leader-elect-lease-duration=60s
 - leader-elect-renew-deadline=40s
 - leader-elect-retry-period=10s
 {{- end -}}
 
-{{/*
-kube-vip as a static pod on each control-plane node, holding the control-plane endpoint by ARP for
-whichever node leads. Returned as the template of a JSON patch value that adds the bootstrap file.
-Call with (dict "root" . "path" <static pod manifest file> "kubeconfig" <admin kubeconfig on the node>).
-*/}}
 {{- define "kubehenge.kubeVipFile" -}}
 {{- `{{ $signed := false }}{{ with .loadBalancer }}{{ if eq .mode "bgp" }}{{ $signed = .bgp.authenticated }}{{ end }}{{ end }}` }}
 path: {{ .path }}
 owner: root:root
 permissions: "0600"
 {{- `{{ if $signed }}` }}
-# The routers' password cannot go into a ClusterClass: Kubehenge's controller writes the whole
-# manifest into this Secret, from the cluster's bgp credential.
 contentFrom:
   secret:
     name: {{ "{{ .builtin.cluster.name }}" }}-kube-vip
@@ -2878,9 +2511,7 @@ content: |
     hostAliases:
       - ip: 127.0.0.1
         hostnames: [kubernetes]
-    # It reads the node's own admin kubeconfig, whose SELinux type no confined container may read,
-    # as the control plane's static pods beside it do. Categories mean nothing to an unconfined
-    # type, and on k3s the runtime's change into new ones is refused under no_new_privs.
+    # The node's admin kubeconfig has an SELinux type no confined container may read. On k3s the runtime's change into new categories is refused under no_new_privs.
     securityContext:
       seLinuxOptions:
         type: spc_t
@@ -2898,7 +2529,6 @@ content: |
           - name: vip_arp
             value: "{{ `{{ with .loadBalancer }}{{ if eq .mode "bgp" }}false{{ else }}true{{ end }}{{ else }}true{{ end }}` }}"
           {{- `{{ with .loadBalancer }}{{ if eq .mode "bgp" }}` }}
-          # Announced to the routers as a route from the node that leads, from its own address.
           - name: bgp_enable
             value: "true"
           - name: bgp_routerid
@@ -2924,14 +2554,11 @@ content: |
             value: kube-system
           - name: svc_enable
             value: "false"
-          # kube-vip serves its metrics without authentication, on every address by default.
           - name: prometheus_server
             value: 127.0.0.1:2112
           - name: vip_leaderelection
             value: "true"
-          # kube-vip gives up on each API request after 10 s; a renew deadline of 10 s would let one
-          # request hung on a stalled etcd drop the address. 25 s leaves room for a second attempt,
-          # at the cost of up to 30 s before another node takes over from a dead one.
+          # kube-vip gives up on each API request after 10 s, so a 10 s renew deadline would let one hung request drop the address.
           - name: vip_leaseduration
             value: "30"
           - name: vip_renewdeadline
@@ -2946,8 +2573,7 @@ content: |
           capabilities:
             add: [NET_ADMIN, NET_RAW]
             drop: [ALL]
-        # Without a request it would get the least CPU weight a node gives, and on a busy node
-        # miss renewing the lease on the cluster's API address.
+        # Without a request it gets the least CPU weight and may miss renewing the lease on a busy node.
         resources:
           requests:
             cpu: 10m
@@ -2964,13 +2590,6 @@ content: |
 {{- `{{ end }}` }}
 {{- end -}}
 
-{{/*
-The management side's HTTP(S) proxy and authorities, for the pods that download from the internet.
-The Secret holds HTTP_PROXY, HTTPS_PROXY and NO_PROXY (and the lower-case spellings) while there is a
-proxy, and ca.crt with the site CA and the proxy's authority. Without a proxy it holds ca.crt alone,
-and proxy.caSecret names it. Go reads SSL_CERT_FILE beside the system's certificate directories, so
-public hosts stay trusted. Call each with the chart's root context.
-*/}}
 {{- define "kubehenge.proxyEnvFrom" -}}
 {{- with .Values.proxy.secret }}
 envFrom:

@@ -10,10 +10,8 @@ import (
 	"sigs.k8s.io/yaml"
 )
 
-// namePrefixAnnotation is what Kubehenge's capmox build names a machine's VM and host by.
 const namePrefixAnnotation = "kubehenge.dev/vm-name-prefix"
 
-// classNaming is the naming templates of a class's control plane and worker pools.
 type classNaming struct {
 	Spec namingSpec `json:"spec"`
 }
@@ -62,8 +60,6 @@ func namingOf(t *testing.T, file string) classNaming {
 	return classNaming{}
 }
 
-// firewallAnnotations are a machine template's annotations without the name prefix and the DNS servers, which no class
-// writes anything beside.
 func firewallAnnotations(t *testing.T, annotations any) map[string]any {
 	t.Helper()
 	m := maps.Clone(asMap(t, annotations))
@@ -72,10 +68,6 @@ func firewallAnnotations(t *testing.T, annotations any) map[string]any {
 	return m
 }
 
-// Every class names its control plane <cluster>-cp and each pool <cluster>-<pool>, with no random
-// part, so that the Machines each makes, in a new cluster and in every replacement, are
-// <cluster>-cp-<random> and <cluster>-<pool>-<random>-<random>. Each machine template carries the
-// prefix capmox names the VM and its host with: the cluster's name, or the nodeNamePrefix variable.
 func TestEveryClassNamesMachinesAfterTheCluster(t *testing.T) {
 	t.Parallel()
 	for _, file := range everyClass {
