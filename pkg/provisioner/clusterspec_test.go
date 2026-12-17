@@ -201,7 +201,6 @@ func TestSpecSecretsRecordsTheLabelledSecretsOfEachCluster(t *testing.T) {
 	if err != nil || strings.Join(names, " ") != "web-a web-b" {
 		t.Fatalf("recorded %q, %v", names, err)
 	}
-	// A label taken off goes from the record, and a cluster with none keeps an empty one.
 	if err = kube.Delete(t.Context(), labelled("web-a", "web")); err != nil {
 		t.Fatal(err)
 	}

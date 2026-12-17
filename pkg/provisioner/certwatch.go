@@ -30,99 +30,65 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/templates"
 )
 
-// CertificatesCondition on a Cluster says that certificates of the cluster run out within
-// CertificateRenewWithin, and whether they are being renewed.
 const CertificatesCondition = "CertificatesExpiring"
 
-// The reasons of CertificatesCondition.
 const (
-	// CertificatesRenewing: the machines holding them are being replaced.
-	CertificatesRenewing = "Renewing"
-	// CertificatesRestartNeeded: an RKE2 control plane of fewer than three machines, which cannot
-	// be replaced one by one without stopping the cluster. A restart of rke2-server renews them.
+	CertificatesRenewing      = "Renewing"
 	CertificatesRestartNeeded = "RestartNeeded"
-	// CertificatesNotRenewed: they run out within certificateWarnWithin and nothing renewed them.
-	CertificatesNotRenewed = "NotRenewed"
-	// CertificatesPaused: they are due and the cluster is paused, so no machine is replaced.
-	CertificatesPaused = "Paused"
+	CertificatesNotRenewed    = "NotRenewed"
+	CertificatesPaused        = "Paused"
 )
 
 const (
 	certDay = 24 * time.Hour
-	// CertificateRenewWithin is how long before its certificates run out a machine is replaced.
-	// kubeadm's control plane does so itself (rollout.before in the kubeadm ClusterClass, which
-	// must say the same); RKE2 and k3s report theirs from 120 days before, and renew them on a
-	// restart, which a new machine is.
+	// kubeadm's control plane renews them itself, rollout.before in the kubeadm ClusterClass, which
+	// must say the same.
 	CertificateRenewWithin = 60 * certDay
-	// certificateWarnWithin is when a certificate still not renewed is a problem: a replacement
-	// takes minutes, so one this late failed.
-	certificateWarnWithin = 30 * certDay
-	// QuorumSafeReplicas is the fewest control-plane machines of which etcd keeps its quorum while
-	// one is replaced by removing it first.
-	QuorumSafeReplicas = 3
-	// certificateEventFresh is how recent a node's report must be: the monitor of RKE2 and k3s
-	// repeats it every half hour, and stops once a restart renewed them.
-	certificateEventFresh = 2 * time.Hour
-	// certificatesRest starts what follows the condition's first sentence.
-	certificatesRest = " To renew"
+	certificateWarnWithin  = 30 * certDay
+	QuorumSafeReplicas     = 3
+	certificateEventFresh  = 2 * time.Hour
+	certificatesRest       = " To renew"
 )
 
-// The reasons of the events the certificate monitor of RKE2 and k3s records on a node.
 const (
 	nodeCertificatesEvent = "CertificateExpirationWarning"
 	caCertificatesEvent   = "CACertificateExpirationWarning"
 )
 
-// certificateDate finds the dates in the monitor's message, one per certificate.
 var certificateDate = regexp.MustCompile(`(?:expire within \d+ days at|expired at) (\d{4}-\d\d-\d\dT[0-9:]+(?:Z|[+-]\d\d:\d\d))`)
 
-// restartWhy starts the reason, after what to do, that RestartNeeded's message gives kubectl readers.
 const restartWhy = " A control plane of fewer than three machines"
 
-// CertificatesHead is the first sentence of the condition's message: what runs out when.
 func CertificatesHead(message string) string {
 	head, _, _ := strings.Cut(message, certificatesRest)
 	return head
 }
 
-// CertificatesSummary is the condition's message without the reason it gives kubectl readers: what
-// runs out when, and what renews it.
 func CertificatesSummary(message string) string {
 	summary, _, _ := strings.Cut(message, restartWhy)
 	return summary
 }
 
-// expiry is when certificates of a cluster run out, and the machine whose replacement renews them,
-// nil for those no machine holds.
 type expiry struct {
 	what    string
 	at      time.Time
 	machine *clusterv1.Machine
 }
 
-// CertificateWatch looks at when the certificates of every cluster run out, renews those a new
-// machine renews, and says so on the Cluster: CertificatesCondition, and an event when it starts.
 type CertificateWatch struct {
 	Client client.Client
-	// Reader reads a cluster past the cache: before a roll of its workers, which follows the
-	// watch's own roll of another pool, and after a write to it conflicted.
-	Reader         client.Reader
-	ClassNamespace string
-	// Workload reads a workload cluster. found is false until it has a kubeconfig.
-	Workload func(ctx context.Context, c *clusterv1.Cluster) (r client.Reader, found bool, err error)
-	Events   events.EventRecorder
-	// Interval is how often the clusters are looked at.
-	Interval time.Duration
-	// RenewingInterval is how soon they are looked at again while a cluster's certificates are being
-	// renewed, so that its condition clears soon after its machines are replaced.
+	// Reader reads past the cache, which lags behind the watch's own writes.
+	Reader           client.Reader
+	ClassNamespace   string
+	Workload         func(ctx context.Context, c *clusterv1.Cluster) (r client.Reader, found bool, err error)
+	Events           events.EventRecorder
+	Interval         time.Duration
 	RenewingInterval time.Duration
 	Now              func() time.Time
 }
 
-// NeedLeaderElection implements manager.LeaderElectionRunnable.
 func (*CertificateWatch) NeedLeaderElection() bool { return true }
 
-// Start implements manager.Runnable.
 func (w *CertificateWatch) Start(ctx context.Context) error {
 	for {
 		t := time.NewTimer(w.pass(ctx))
@@ -135,7 +101,6 @@ func (w *CertificateWatch) Start(ctx context.Context) error {
 	}
 }
 
-// pass looks at every cluster once and returns how long until the next look.
 func (w *CertificateWatch) pass(ctx context.Context) time.Duration {
 	renewing := false
 	eachCluster(ctx, w.Client, w.ClassNamespace, "certificate-watch", func(ctx context.Context, c *clusterv1.Cluster) error {
@@ -149,7 +114,6 @@ func (w *CertificateWatch) pass(ctx context.Context) time.Duration {
 	return w.Interval
 }
 
-// watch looks at one cluster's certificates and tells whether they are being renewed.
 func (w *CertificateWatch) watch(ctx context.Context, c *clusterv1.Cluster) (bool, error) {
 	if !c.DeletionTimestamp.IsZero() || RestoreInProgress(c) {
 		return false, nil
@@ -170,7 +134,7 @@ func (w *CertificateWatch) watch(ctx context.Context, c *clusterv1.Cluster) (boo
 		return false, errors.Join(readErr, w.mark(ctx, c, nil))
 	}
 	if ptr.Deref(c.Spec.Paused, false) {
-		// Cluster API replaces no machine of a paused cluster, so asking for one would only queue it.
+		// Cluster API replaces no machine of a paused cluster.
 		return false, errors.Join(readErr, w.mark(ctx, c, pausedCondition(due)))
 	}
 	cond, renewErr := w.renew(ctx, c, due)
@@ -194,7 +158,6 @@ func (w *CertificateWatch) mark(ctx context.Context, c *clusterv1.Cluster, cond 
 	return nil
 }
 
-// clusterMachines lists a cluster's machines that are not being deleted.
 func clusterMachines(ctx context.Context, c client.Reader, cluster *clusterv1.Cluster) ([]clusterv1.Machine, error) {
 	var list clusterv1.MachineList
 	if err := c.List(ctx, &list, client.InNamespace(cluster.Namespace), client.MatchingLabels{clusterv1.ClusterNameLabel: cluster.Name}); err != nil {
@@ -203,11 +166,6 @@ func clusterMachines(ctx context.Context, c client.Reader, cluster *clusterv1.Cl
 	return slices.DeleteFunc(list.Items, func(m clusterv1.Machine) bool { return !m.DeletionTimestamp.IsZero() }), nil
 }
 
-// expiries reads when the cluster's certificates run out, from every source there is for its
-// distribution: what Cluster API records on a machine (kubeadm's control plane), what RKE2's and
-// k3s' own monitor reports on each node, and the client certificates of the kubeconfig and
-// talosconfig the management cluster keeps for it. Talos renews its nodes' certificates itself,
-// and kubelets of kubeadm their own.
 func (w *CertificateWatch) expiries(ctx context.Context, c *clusterv1.Cluster, machines []clusterv1.Machine) ([]expiry, error) {
 	var out []expiry
 	for i := range machines {
@@ -235,7 +193,6 @@ func (w *CertificateWatch) expiries(ctx context.Context, c *clusterv1.Cluster, m
 	return earliest(out), errors.Join(errs...)
 }
 
-// earliest keeps the first expiry of each thing, in order of when they run out.
 func earliest(all []expiry) []expiry {
 	slices.SortStableFunc(all, func(a, b expiry) int { return a.at.Compare(b.at) })
 	var out []expiry
@@ -247,8 +204,6 @@ func earliest(all []expiry) []expiry {
 	return out
 }
 
-// reported reads what the certificate monitor of RKE2 and k3s reported on the cluster's nodes in
-// the last certificateEventFresh.
 func (w *CertificateWatch) reported(ctx context.Context, c *clusterv1.Cluster, machines []clusterv1.Machine) ([]expiry, error) {
 	if w.Workload == nil {
 		return nil, nil
@@ -285,7 +240,6 @@ func (w *CertificateWatch) reported(ctx context.Context, c *clusterv1.Cluster, m
 	return out, nil
 }
 
-// eventSeen is when an event was last recorded.
 func eventSeen(e *corev1.Event) time.Time {
 	switch {
 	case e.Series != nil:
@@ -297,7 +251,6 @@ func eventSeen(e *corev1.Event) time.Time {
 	}
 }
 
-// firstDate is the earliest date in a certificate report.
 func firstDate(message string) (time.Time, bool) {
 	var first time.Time
 	for _, m := range certificateDate.FindAllStringSubmatch(message, -1) {
@@ -318,8 +271,6 @@ func machineOfNode(machines []clusterv1.Machine, node string) *clusterv1.Machine
 	return nil
 }
 
-// kubeconfigExpiry is when the client certificate of the kubeconfig Cluster API keeps for the
-// cluster runs out. ok is false for one without a certificate, as before Cluster API made it.
 func kubeconfigExpiry(ctx context.Context, r client.Reader, c *clusterv1.Cluster) (expiry, bool, error) {
 	config, found, err := remoteConfig(ctx, r, client.ObjectKeyFromObject(c))
 	if err != nil || !found {
@@ -329,7 +280,6 @@ func kubeconfigExpiry(ctx context.Context, r client.Reader, c *clusterv1.Cluster
 	return expiry{what: "the kubeconfig " + c.Name + "-kubeconfig", at: at}, ok, nil
 }
 
-// talosconfigExpiry is when the client certificate of a Talos cluster's talosconfig runs out.
 func talosconfigExpiry(ctx context.Context, r client.Reader, c *clusterv1.Cluster) (expiry, bool, error) {
 	raw, err := readTalosconfig(ctx, r, c.Namespace, c.Name)
 	if apierrors.IsNotFound(err) {
@@ -352,7 +302,6 @@ func talosconfigExpiry(ctx context.Context, r client.Reader, c *clusterv1.Cluste
 	return expiry{what: "the talosconfig " + TalosconfigSecret(c.Name), at: first}, !first.IsZero(), nil
 }
 
-// notAfter is when the first certificate in PEM data runs out.
 func notAfter(data []byte) (time.Time, bool) {
 	block, _ := pem.Decode(data)
 	if block == nil {
@@ -365,14 +314,11 @@ func notAfter(data []byte) (time.Time, bool) {
 	return cert.NotAfter, true
 }
 
-// renewal is what is done about the certificates due for renewal.
 type renewal struct {
 	renewing, restart, late []expiry
 	started                 []string
 }
 
-// renew replaces the machines whose certificates are due, as each distribution allows, and returns
-// the cluster's condition, nil when nothing is due.
 func (w *CertificateWatch) renew(ctx context.Context, c *clusterv1.Cluster, due []expiry) (*metav1.Condition, error) {
 	var r renewal
 	var errs []error
@@ -400,17 +346,12 @@ func (w *CertificateWatch) renew(ctx context.Context, c *clusterv1.Cluster, due 
 	return r.condition(c), errors.Join(errs...)
 }
 
-// What replace did about a machine.
 const (
-	// replaceUnderWay: its replacement was asked for before, or its control plane does it itself.
 	replaceUnderWay = iota
-	// replaceStarted: its replacement was asked for now.
 	replaceStarted
-	// replaceRestart: it cannot be replaced. A restart renews its certificates.
 	replaceRestart
 )
 
-// replace has a machine replaced, as its distribution and role allow.
 func (w *CertificateWatch) replace(ctx context.Context, c *clusterv1.Cluster, m *clusterv1.Machine) (int, error) {
 	_, controlPlane := m.Labels[clusterv1.MachineControlPlaneLabel]
 	switch {
@@ -425,8 +366,6 @@ func (w *CertificateWatch) replace(ctx context.Context, c *clusterv1.Cluster, m 
 	}
 }
 
-// rollWorkers rolls the machine's deployment, through the cluster's topology, unless a roll that
-// replaces the machine was asked for already.
 func (w *CertificateWatch) rollWorkers(ctx context.Context, c *clusterv1.Cluster, m *clusterv1.Machine) (int, error) {
 	name := m.Labels[clusterv1.ClusterTopologyMachineDeploymentNameLabel]
 	how := replaceUnderWay
@@ -455,8 +394,8 @@ func (w *CertificateWatch) rollWorkers(ctx context.Context, c *clusterv1.Cluster
 	return how, nil
 }
 
-// rollK3s sets the k3s control plane's rolloutAfter, which Cluster API's topology leaves alone: k3s
-// does not take the contract's spec.rollout.after.
+// rollK3s sets the k3s control plane's rolloutAfter: k3s does not take the contract's
+// spec.rollout.after.
 func (w *CertificateWatch) rollK3s(ctx context.Context, c *clusterv1.Cluster, m *clusterv1.Machine) (int, error) {
 	ref := c.Spec.ControlPlaneRef
 	mapping, err := w.Client.RESTMapper().RESTMapping(schema.GroupKind{Group: ref.APIGroup, Kind: ref.Kind})
@@ -479,8 +418,6 @@ func (w *CertificateWatch) rollK3s(ctx context.Context, c *clusterv1.Cluster, m 
 	return replaceStarted, nil
 }
 
-// remediate has Cluster API's health check replace one RKE2 control-plane machine at a time, which
-// keeps etcd's quorum with three or more. RKE2's control plane has no roll of its own to ask for.
 func (w *CertificateWatch) remediate(ctx context.Context, c *clusterv1.Cluster, m *clusterv1.Machine) (int, error) {
 	if ptr.Deref(c.Spec.Topology.ControlPlane.Replicas, 1) < QuorumSafeReplicas {
 		return replaceRestart, nil
@@ -491,7 +428,6 @@ func (w *CertificateWatch) remediate(ctx context.Context, c *clusterv1.Cluster, 
 	if err != nil {
 		return replaceUnderWay, fmt.Errorf("listing the control-plane machines: %w", err)
 	}
-	// One at a time, and only with every other member up, so that etcd keeps its quorum.
 	busy := slices.ContainsFunc(all.Items, func(o clusterv1.Machine) bool {
 		_, asked := o.Annotations[clusterv1.RemediateMachineAnnotation]
 		return asked || !o.DeletionTimestamp.IsZero() || !machineReady(&o)
@@ -506,8 +442,6 @@ func (w *CertificateWatch) remediate(ctx context.Context, c *clusterv1.Cluster, 
 	return replaceStarted, nil
 }
 
-// pausedCondition is the condition of a paused cluster whose certificates are due: the dates, and
-// that nothing renews them while it is paused.
 func pausedCondition(due []expiry) *metav1.Condition {
 	return &metav1.Condition{
 		Status: metav1.ConditionTrue, Reason: CertificatesPaused,
@@ -515,7 +449,6 @@ func pausedCondition(due []expiry) *metav1.Condition {
 	}
 }
 
-// certificatesRunOut is the first sentence of the condition's message: what runs out when.
 func certificatesRunOut(all []expiry) string {
 	all = slices.Clone(all)
 	slices.SortStableFunc(all, func(a, b expiry) int { return a.at.Compare(b.at) })
@@ -545,7 +478,6 @@ func (r *renewal) condition(c *clusterv1.Cluster) *metav1.Condition {
 	}
 }
 
-// lateAdvice says how to renew what was not renewed in time.
 func lateAdvice(c *clusterv1.Cluster, late []expiry) string {
 	var advice []string
 	for _, e := range late {
@@ -563,15 +495,12 @@ func lateAdvice(c *clusterv1.Cluster, late []expiry) string {
 	return "them, " + strings.Join(advice, "; ") + "."
 }
 
-// soleControlPlane tells whether m is a control-plane machine of a cluster with too few of them to
-// replace one, by the same count remediate uses.
 func soleControlPlane(c *clusterv1.Cluster, m *clusterv1.Machine) bool {
 	_, controlPlane := m.Labels[clusterv1.MachineControlPlaneLabel]
 	return controlPlane && ptr.Deref(c.Spec.Topology.ControlPlane.Replicas, 1) < QuorumSafeReplicas
 }
 
-// singleControlPlaneAdvice renews a node's certificates in place: deleting its machine would lose
-// etcd's only copy. RKE2 and k3s renew within 120 days of expiry on a start, kubeadm by hand.
+// singleControlPlaneAdvice renews in place, since deleting the machine would lose etcd's only copy.
 func singleControlPlaneAdvice(c *clusterv1.Cluster, e expiry) string {
 	node := cmp.Or(e.machine.Status.NodeRef.Name, e.machine.Name)
 	switch distributionOf(c) {

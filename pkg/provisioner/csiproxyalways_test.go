@@ -19,9 +19,6 @@ import (
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 )
 
-// A cluster that takes no volume snapshots, on a storage shared between the nodes, still reaches
-// Proxmox VE through the proxy: the plugin's read of the storage's configuration then needs only
-// what the proxy reads from the storage list.
 func TestClusterWithoutSnapshotsReachesProxmoxThroughTheProxy(t *testing.T) {
 	t.Parallel()
 	web := storedCluster("team-a", "web", "shared-lvm")
@@ -51,7 +48,6 @@ func TestClusterWithoutSnapshotsReachesProxmoxThroughTheProxy(t *testing.T) {
 	}
 }
 
-// Without the proxy's image the plugin reaches Proxmox VE directly, as before.
 func TestClusterGoesWithoutTheProxyWhenTheControllerHasNoImage(t *testing.T) {
 	t.Parallel()
 	web := storedCluster("team-a", "web", "shared-lvm")
@@ -65,10 +61,6 @@ func TestClusterGoesWithoutTheProxyWhenTheControllerHasNoImage(t *testing.T) {
 	}
 }
 
-// A claim Kubehenge's release of an add-on made that stays Pending because its volume cannot be
-// provisioned shows as a wait on the cluster, naming the storage where the plugin's held release
-// names only a refusal. A user's own claims in the add-on's namespace never do, and the line goes
-// once the claim is bound.
 func TestPendingAddonClaimShowsAsAWaitingLine(t *testing.T) {
 	t.Parallel()
 	web := withAddons(storedCluster("team-a", "web", "shared-lvm"), map[string]string{"monitoring": formMonitoring, "logs": formLogs})
@@ -153,7 +145,6 @@ func TestPendingAddonClaimShowsAsAWaitingLine(t *testing.T) {
 	}
 }
 
-// Alertmanager's claim is monitoring's too: the operator labels it with the release's Alertmanager.
 func TestPendingAlertmanagerClaimShowsAsAWaitingLine(t *testing.T) {
 	t.Parallel()
 	web := withAddons(storedCluster("team-a", "web", "shared-lvm"), map[string]string{"monitoring": formMonitoring})
@@ -183,7 +174,6 @@ func TestPendingAlertmanagerClaimShowsAsAWaitingLine(t *testing.T) {
 	}
 }
 
-// Add-ons switched off say nothing of claims in their namespaces, whoever made them.
 func TestClaimsOfAddonsSwitchedOffShowNoLine(t *testing.T) {
 	t.Parallel()
 	web := storedCluster("team-a", "web", "shared-lvm")
@@ -214,9 +204,6 @@ func TestClaimsOfAddonsSwitchedOffShowNoLine(t *testing.T) {
 	}
 }
 
-// A workload cluster whose API does not answer leaves the add-on reconcile as it was: the copies
-// are asked for only where some may be left, the volume lines are read only where they can be,
-// and the proxies are applied.
 func TestUnansweredWorkloadAPIKeepsTheAddonReconcile(t *testing.T) {
 	t.Parallel()
 	web := storedCluster("team-a", "web", "local-zfs")

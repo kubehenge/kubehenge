@@ -14,8 +14,6 @@ import (
 	ctrlfake "sigs.k8s.io/controller-runtime/pkg/client/fake"
 )
 
-// A paused cluster's certificates that run out are reported with their dates and the reason Paused,
-// and no machine is replaced. Once the cluster is resumed the watch renews them.
 func TestPausedClusterReportsCertificatesAndReplacesNothing(t *testing.T) {
 	t.Parallel()
 	paused := certCluster("rke2", 3)
@@ -52,7 +50,6 @@ func TestPausedClusterReportsCertificatesAndReplacesNothing(t *testing.T) {
 		t.Error("a second look repeats the event")
 	}
 
-	// Resumed, the next look replaces them.
 	c.Spec.Paused = nil
 	if err := f.kube.Update(context.Background(), c); err != nil {
 		t.Fatal(err)
@@ -65,7 +62,6 @@ func TestPausedClusterReportsCertificatesAndReplacesNothing(t *testing.T) {
 	}
 }
 
-// A paused cluster whose certificates are far from running out has no condition.
 func TestPausedClusterWithTimeToSpareHasNoCertificateCondition(t *testing.T) {
 	t.Parallel()
 	paused := certCluster("rke2", 1)
@@ -76,8 +72,6 @@ func TestPausedClusterWithTimeToSpareHasNoCertificateCondition(t *testing.T) {
 	}
 }
 
-// The health identity reads the API server's metrics, the webhook configurations and the endpoint
-// slices behind them, and nothing it could change.
 func TestHealthIdentityReadsWhatUpgradeChecksNeed(t *testing.T) {
 	t.Parallel()
 	clock := time.Date(2026, 10, 22, 9, 0, 0, 0, time.UTC)
@@ -97,7 +91,6 @@ func TestHealthIdentityReadsWhatUpgradeChecksNeed(t *testing.T) {
 	}
 }
 
-// Without a usable token the checker says so and finds nothing, which holds an automatic upgrade.
 func TestIdentityCheckerSaysWhyItCannotRead(t *testing.T) {
 	t.Parallel()
 	now := time.Date(2026, 10, 22, 9, 0, 0, 0, time.UTC)

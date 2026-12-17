@@ -16,17 +16,12 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 )
 
-// Paths of the controller's admission webhooks, which the chart's webhook configurations call.
 const (
 	DefaultClusterPath  = "/default-cluster"
 	ValidateClusterPath = "/validate-cluster"
 	ValidateMachinePath = "/validate-machine"
 )
 
-// AdmissionWebhooks are the controller's admission webhooks by path: ClusterDefaulter, then
-// ClusterAdmission, as the API server calls them for every Cluster, MachineAdmission for the silence a
-// Machine carries, WorkerPlacement for every new worker's ProxmoxMachine, PinsAdmission for the
-// release pins' ConfigMap, and holds, where set, for every new IPAddress.
 func AdmissionWebhooks(scheme *runtime.Scheme, hooks *Hooks, holds *AddressHolds) map[string]http.Handler {
 	reader := hooks.Classes
 	if reader == nil {
@@ -45,31 +40,24 @@ func AdmissionWebhooks(scheme *runtime.Scheme, hooks *Hooks, holds *AddressHolds
 	return handlers
 }
 
-// ClusterAdmission is what the API server asks about Kubehenge's clusters as they are created and
-// changed: their variables against their class's schemas and CEL rules, then ClusterValidator's
-// checks.
 type ClusterAdmission struct {
 	Hooks *Hooks
 }
 
 var _ admission.Validator[*clusterv1.Cluster] = &ClusterAdmission{}
 
-// ValidateCreate implements admission.Validator.
 func (a *ClusterAdmission) ValidateCreate(ctx context.Context, c *clusterv1.Cluster) (admission.Warnings, error) {
 	return a.admit(ctx, nil, c)
 }
 
-// ValidateUpdate implements admission.Validator.
 func (a *ClusterAdmission) ValidateUpdate(ctx context.Context, old, c *clusterv1.Cluster) (admission.Warnings, error) {
 	return a.admit(ctx, old, c)
 }
 
-// ValidateDelete implements admission.Validator.
 func (a *ClusterAdmission) ValidateDelete(ctx context.Context, c *clusterv1.Cluster) (admission.Warnings, error) {
 	return (&ClusterValidator{Hooks: a.Hooks}).ValidateDelete(ctx, c)
 }
 
-// admit reads the cluster's class once for both of its checks.
 func (a *ClusterAdmission) admit(ctx context.Context, old, c *clusterv1.Cluster) (admission.Warnings, error) {
 	classOf := a.Hooks.classOf(c)
 	if err := a.checkVariablesOf(ctx, old, c, classOf); err != nil {
@@ -91,25 +79,21 @@ func (a *ClusterAdmission) checkVariablesOf(ctx context.Context, old, c *cluster
 		return err
 	}
 	if errs := checkClassVariables(ctx, old, c, class); len(errs) > 0 {
-		// Invalid, so that the interface shows the reason as it does the API server's own validation.
 		return apierrors.NewInvalid(clusterv1.GroupVersion.WithKind("Cluster").GroupKind(), c.Name, errs) //nolint:wrapcheck // made here, not passed on
 	}
 	return nil
 }
 
-// classReader gives a cluster's ClusterClass, or nil where there is none. Cluster API refuses a
-// cluster of a class that does not exist, so the checks that need the class let such a cluster pass.
+// classReader gives a cluster's ClusterClass, or nil. Cluster API refuses a cluster of a class that
+// does not exist, so such a cluster passes the checks.
 type classReader func(ctx context.Context) (*clusterv1.ClusterClass, error)
 
-// Cluster API's own webhook retries a class that is missing from its cache for this long, since a
-// class made moments before its first cluster may not have reached the cache yet.
+// Cluster API's own webhook retries a class missing from its cache for this long.
 const (
 	classWait         = 2 * time.Second
 	classPollInterval = 200 * time.Millisecond
 )
 
-// classOf reads c's class on the first call and gives that answer on every later one, so that one
-// admission request reads it once.
 func (h *Hooks) classOf(c *clusterv1.Cluster) classReader {
 	var (
 		class *clusterv1.ClusterClass
@@ -146,8 +130,6 @@ func (h *Hooks) readClass(ctx context.Context, c *clusterv1.Cluster) (*clusterv1
 	return class, nil
 }
 
-// withInlineVariables is a copy of the class with its inline variables in its status, as Cluster
-// API's ClusterClass controller leaves them once it has passed the class.
 func withInlineVariables(class *clusterv1.ClusterClass) *clusterv1.ClusterClass {
 	inline := class.DeepCopy()
 	inline.Status.Variables = make([]clusterv1.ClusterClassStatusVariable, 0, len(class.Spec.Variables))
@@ -163,19 +145,13 @@ func withInlineVariables(class *clusterv1.ClusterClass) *clusterv1.ClusterClass 
 	return inline
 }
 
-// checkClassVariables holds a cluster's variables to its class's schemas and CEL rules with Cluster
-// API's own code. Cluster API checks them only once its ClusterClass controller has passed the
-// class, which needs every template the class names, and Kubehenge applies a class's templates only
-// once its first cluster has started the class's providers: until then Cluster API lets every
-// cluster of the class through unchecked, the first of each distribution included. Unset variables
-// take their defaults on both sides first, so that a rule on changes compares a value with the
-// default the cluster ran with, also where Cluster API never stored it.
+// checkClassVariables checks variables with Cluster API's own code, which does so only once its
+// ClusterClass controller has passed the class: until then it lets every cluster of the class through.
 func checkClassVariables(ctx context.Context, old, c *clusterv1.Cluster, class *clusterv1.ClusterClass) field.ErrorList {
 	inline := withInlineVariables(class)
 	var was *clusterv1.Cluster
 	if old != nil {
 		was = old.DeepCopy()
-		// A default the old value no longer meets is for the check of the new one to find.
 		_ = capiadmission.DefaultVariables(was, inline)
 	}
 	return (&capiadmission.Cluster{}).DefaultAndValidateVariables(ctx, c.DeepCopy(), was, inline)

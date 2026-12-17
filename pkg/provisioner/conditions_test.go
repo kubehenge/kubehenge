@@ -77,8 +77,6 @@ func TestReportLeavesAClusterLetGoOfAlone(t *testing.T) {
 	}
 }
 
-// A condition set right after a write the cache does not hold yet is set all the same, read again
-// past the cache. Without a reader past it, the conflict stays.
 func TestSetClusterConditionPastAStaleCache(t *testing.T) {
 	t.Parallel()
 	c := storageCluster()

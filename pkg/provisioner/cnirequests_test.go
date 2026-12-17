@@ -11,7 +11,6 @@ import (
 	"sigs.k8s.io/yaml"
 )
 
-// chartClass is the chart's ClusterClass of that name, as helm renders it.
 func chartClass(t *testing.T, name string) *clusterv1.ClusterClass {
 	t.Helper()
 	cmd := exec.CommandContext(t.Context(), "helm", "template", "kubehenge", "../../charts/kubehenge", "--namespace", "kubehenge-system",
@@ -35,9 +34,6 @@ func chartClass(t *testing.T, name string) *clusterv1.ClusterClass {
 	return nil
 }
 
-// TestWorkersHaveRoomForWhatTheCNIRunsOnce holds the chart's Talos class to the pods a CNI runs
-// once per cluster. The scheduler may put them all on one worker, and a worker of 1424 MiB with the
-// load balancer and Rancher's agent left Calico's no room.
 func TestWorkersHaveRoomForWhatTheCNIRunsOnce(t *testing.T) {
 	t.Parallel()
 	class := chartClass(t, "kubehenge-talos")

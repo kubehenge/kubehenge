@@ -17,15 +17,8 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/pve"
 )
 
-// StorageLacksSpaceCondition on a Cluster says that its storage reserves each disk's whole size and
-// has no room for the disks of the machines it has still to make, as the interface refuses such a
-// cluster when it is created.
 const StorageLacksSpaceCondition = "StorageLacksSpace"
 
-// disksToMake is the disk, in GiB, of the machines a cluster has still to make: in each pool those
-// beyond the machines that exist, and those whose VM is not cloned yet. A cloned VM's disk holds
-// its space already, so the storage's free space leaves it out. vmids are the VM IDs capmox
-// recorded on the cluster's ProxmoxMachines, by name. target is how many machines a pool runs.
 func disksToMake(fit *Fit, machines []clusterv1.Machine, vmids map[string]int, target func(*PoolFit) int64) int64 {
 	var need int64
 	for p := range fit.Pools {
@@ -46,20 +39,15 @@ func disksToMake(fit *Fit, machines []clusterv1.Machine, vmids map[string]int, t
 	return need
 }
 
-// asked is the machines a pool runs without growing: its replicas, or an autoscaled pool's minimum.
-// The machines the autoscaler adds exist as Machines, and count once they do.
 func asked(p *PoolFit) int64 { return p.Machines }
 
-// atMost is the machines a pool runs once the autoscaler has grown it as far as it may.
 func atMost(p *PoolFit) int64 { return p.Most }
 
-// provisioned tells whether Cluster API records a machine's infrastructure as made.
 func provisioned(m *clusterv1.Machine) bool {
 	p := m.Status.Initialization.InfrastructureProvisioned
 	return p != nil && *p
 }
 
-// inPool tells whether a machine is one of the control planes (pool "") or of the worker pool named.
 func inPool(m *clusterv1.Machine, pool string) bool {
 	if _, cp := m.Labels[clusterv1.MachineControlPlaneLabel]; cp {
 		return pool == ""
@@ -67,9 +55,6 @@ func inPool(m *clusterv1.Machine, pool string) bool {
 	return pool != "" && m.Labels[clusterv1.ClusterTopologyMachineDeploymentNameLabel] == pool
 }
 
-// diskRoom says why the storage has no room for the disks still to be made, or "" when it has, or
-// when a figure is not known. The second message says the same of the autoscaled pools at their
-// maximum, where only they lack room.
 func diskRoom(fit *Fit, machines []clusterv1.Machine, vmids map[string]int, storages []pve.Storage, nodes []string) (string, string) {
 	need, grown := disksToMake(fit, machines, vmids, asked), disksToMake(fit, machines, vmids, atMost)
 	if fit.Storage == "" || grown == 0 {
@@ -88,7 +73,6 @@ func diskRoom(fit *Fit, machines []clusterv1.Machine, vmids map[string]int, stor
 		fit.Storage, where, free/bytesPerGiB, grown)
 }
 
-// storageWhere words where a storage is: shared, or on which of the nodes.
 func storageWhere(storage string, storages []pve.Storage, nodes []string) string {
 	if slices.ContainsFunc(storages, func(s pve.Storage) bool { return s.Storage == storage && s.Shared }) {
 		return "shared"
@@ -102,8 +86,6 @@ func storageWhere(storage string, storages []pve.Storage, nodes []string) string
 	return "on " + strings.Join(on, ", ")
 }
 
-// markDisks records on the cluster that its storage has no room for the disks still to be made,
-// and clears the record once it has. nodes are those the cluster's new VMs may go to.
 func (p *Placer) markDisks(ctx context.Context, c *clusterv1.Cluster, storages []pve.Storage, nodes []string) {
 	log := ctrl.LoggerFrom(ctx).WithName("placer")
 	class := &clusterv1.ClusterClass{}
@@ -121,7 +103,6 @@ func (p *Placer) markDisks(ctx context.Context, c *clusterv1.Cluster, storages [
 		log.Error(err, "listing the cluster's machines", "cluster", client.ObjectKeyFromObject(c))
 		return
 	}
-	// Only a machine Cluster API does not record as provisioned may lack its VM.
 	var vmids map[string]int
 	if slices.ContainsFunc(machines.Items, func(m clusterv1.Machine) bool { return !provisioned(&m) }) {
 		if vmids, err = ProxmoxMachineVMIDs(ctx, p.Client, c.Namespace, c.Name); err != nil {
@@ -146,9 +127,6 @@ func (p *Placer) markDisks(ctx context.Context, c *clusterv1.Cluster, storages [
 	}
 }
 
-// sayGrowth warns in an event, once each time it starts or changes, that the storage lacks room for
-// the autoscaled pools at their maximum. The autoscaler may never grow that far, so the cluster
-// carries no condition for it.
 func (p *Placer) sayGrowth(c *clusterv1.Cluster, msg string) {
 	key := client.ObjectKeyFromObject(c).String()
 	if msg == "" {
