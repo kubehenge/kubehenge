@@ -1,28 +1,4 @@
 #!/bin/sh
-# End-to-end test of a cluster on a Proxmox VE cluster of two nodes, against a running management
-# cluster on the first: a k3s cluster kept to the second node is cloned there from a template on
-# shared storage and comes up across the nodes' common network; kept to the first, every machine
-# replaced moves there, since a placement holds for the VMs created after it; and with the second node down, Kubehenge leaves it out of the cluster's placement,
-# so that the cluster, let onto every node again, keeps to the one online and grows there. With the
-# second node back, it has that node in its placement again, and nothing of the cluster is left once
-# it is deleted.
-#
-#   test/e2e/two-nodes.sh
-#
-# KUBECONFIG points at the management cluster. KUBEHENGE_PROXMOX_URL and KUBEHENGE_PROXMOX_TOKEN
-# reach Proxmox VE with rights to inspect everything; KUBEHENGE_PROXMOX_CA is the API's CA if the
-# system does not trust it. Network, as for workload-cluster.sh: KUBEHENGE_E2E_BRIDGE,
-# KUBEHENGE_E2E_PREFIX, KUBEHENGE_E2E_GATEWAY, KUBEHENGE_E2E_DNS; the cluster's node addresses, at
-# least four, and virtual IP: KUBEHENGE_E2E_ADDRESSES, KUBEHENGE_E2E_ENDPOINT. KUBEHENGE_E2E_NODES
-# names the two nodes, the first the management cluster's, and KUBEHENGE_E2E_SHARED_STORAGE a
-# storage both share, holding the k3s template. KUBEHENGE_E2E_VERSION is the k3s version.
-# KUBEHENGE_E2E_DOWN is a command that takes the second node out of the Proxmox VE cluster, the
-# first keeping quorum on its own, and KUBEHENGE_E2E_UP one that brings it back: a cluster is
-# deleted only with every node online, where node-local volumes of its may be left.
-# KUBEHENGE_E2E_API_DOWN is a command that leaves the first node's API not answering the guests and
-# the test, the second node's and the cluster's membership kept, KUBEHENGE_E2E_API_UP one that undoes
-# it, and KUBEHENGE_E2E_API_FALLBACK_URL the second node's API address, which the test reads Proxmox
-# VE at meanwhile. The management cluster was applied with that address as a fallback.
 set -eu
 
 : "${KUBECONFIG:?KUBECONFIG must point at the management cluster}"
@@ -59,12 +35,10 @@ pve_get() { curl -sS --fail ${curl_ca} -H "Authorization: PVEAPIToken=${KUBEHENG
 json_list() { printf '%s' "$1" | jq -R 'split(",")'; }
 workload() { KUBECONFIG="${work}/nodes" kubectl --request-timeout=20s "$@"; }
 
-# vms_on: the nodes the cluster's VMs run on, the volume owner aside, sorted and without repeats.
 vms_on() {
     pve_get "cluster/resources?type=vm" |
         jq -r --arg p "/${ns}." '[.data[] | select((.pool // "" | contains($p)) and .template != 1 and .status == "running") | .node] | unique | join(",")'
 }
-# all_on <node>: whether every machine of the cluster is on that node, up to date and ready.
 all_on() {
     # shellcheck disable=SC2310 # polled; no answer is not every machine there.
     on=$(vms_on) || return 1
@@ -79,15 +53,12 @@ online_are() {
     now=$(online_nodes) || return 1
     [ "${now}" = "$1" ]
 }
-# placed_with <node>: whether the cluster's placement holds the node, with room for its largest
-# machine.
 placed_with() {
     # shellcheck disable=SC2310 # polled; no answer is not the placement looked for.
     state=$(kubectl -n "${ns}" get cluster/nodes -o json) || return 1
     printf '%s' "${state}" | jq -e --arg node "$1" '(.metadata.annotations["kubehenge.dev/online-nodes"] // "" | split(",") | index($node))
         and (any(.status.conditions[]?; .type == "NodesLackMemory" and .status == "True") | not)' > /dev/null
 }
-# free_at_least <node> <MiB>: whether Proxmox VE reports that much memory free on the node.
 free_at_least() {
     # shellcheck disable=SC2310 # polled; no answer is not the memory looked for.
     nodes=$(pve_get nodes) || return 1
@@ -99,7 +70,6 @@ nodes_ready() {
     n=$(workload get nodes -o json | jq '[.items[] | select(any(.status.conditions[]; .type == "Ready" and .status == "True"))] | length') || return 1
     [ "${n}" = "$1" ]
 }
-# nodes_initialised <count>: whether that many nodes are Ready with the provider ID and without the taint the cloud controller manager lifts.
 nodes_initialised() {
     # shellcheck disable=SC2310 # polled; no answer is no node initialised.
     nodes=$(workload get nodes -o json) || return 1
@@ -107,15 +77,12 @@ nodes_initialised() {
         and (any(.spec.taints[]?; .key == "node.cloudprovider.kubernetes.io/uninitialized") | not))] | length') || return 1
     [ "${n}" = "$1" ]
 }
-# allow <JSON list of nodes, or null>: keeps the cluster to the nodes, or lets it onto every node.
 allow() {
     variables=$(kubectl -n "${ns}" get cluster/nodes -o json |
         jq -c --argjson nodes "$1" '.spec.topology.variables | map(select(.name != "allowedNodes")) + (if $nodes == null then [] else [{name: "allowedNodes", value: $nodes}] end)')
     kubectl -n "${ns}" patch cluster/nodes --type=json -p "[{\"op\": \"replace\", \"path\": \"/spec/topology/variables\", \"value\": ${variables}}]"
 }
 
-# The control plane is the cluster's largest machine. A node joins the placement with a tenth more
-# memory free than that.
 control_plane_mib=4096
 join_mib=$((control_plane_mib + control_plane_mib / 10))
 
@@ -172,8 +139,6 @@ until_true 600 "both nodes ready" nodes_ready 2
 
 step "kept to ${first}, every machine replaced moves there"
 allow "[\"${first}\"]"
-# The VMs running stay where they are; those that replace them go to the nodes allowed now. Each
-# control plane and pool is rolled out as clusterctl's rollout restart does.
 now=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 control_plane=$(kubectl -n "${ns}" get cluster/nodes -o jsonpath='{.spec.controlPlaneRef.name}')
 kubectl -n "${ns}" patch kthreescontrolplane "${control_plane}" --type=merge -p "{\"spec\": {\"rolloutAfter\": \"${now}\"}}"
@@ -187,11 +152,8 @@ step "with ${first}'s API not answering, the cluster grows by a worker with a vo
 sh -c "${KUBEHENGE_E2E_API_DOWN}"
 pve_url=${KUBEHENGE_E2E_API_FALLBACK_URL}
 kubectl -n "${ns}" patch cluster/nodes --type=json -p '[{"op": "replace", "path": "/spec/topology/workers/machineDeployments/0/replicas", "value": 2}]'
-# A VM for the new machine (Cluster API's Proxmox VE provider), on the node the placer chose (the controller).
 until_true 2400 "every machine, the new worker too, on ${first}" all_on "${first}"
-# The cloud controller manager initialises the new node.
 until_true 600 "three nodes initialised" nodes_initialised 3
-# The CSI plugin makes and attaches a volume.
 workload apply -f - << 'EOF'
 apiVersion: v1
 kind: PersistentVolumeClaim
@@ -254,8 +216,6 @@ until_true 600 "three nodes ready" nodes_ready 3
 step "${second} back in the cluster's placement, and the cluster deleted"
 sh -c "${KUBEHENGE_E2E_UP}"
 until_true 600 "${join_mib} MiB free on ${second} as it reports itself" free_at_least "${second}" "${join_mib}"
-# Whether the first node stays in the placement depends on its own free memory, which in CI is a
-# runner that also holds the second node. Only the second node's return is checked.
 until_true 300 "${second} back in the cluster's placement" placed_with "${second}"
 webhook_retried kubectl -n "${ns}" annotate cluster/nodes kubehenge.dev/allow-deletion=true > /dev/null
 kubectl -n "${ns}" delete cluster/nodes --wait --timeout=30m

@@ -1,13 +1,4 @@
 #!/bin/sh
-# The Cluster API providers one released step behind the tested set, and the checks that a
-# management cluster upgrades from them. Sourced by test/e2e/management-cluster-upgrade.sh, which
-# holds them back with nothing in use, and by test/e2e/workload-cluster.sh through test/e2e/ci/run.sh,
-# whose lanes of each distribution start their management cluster on them and upgrade it while their
-# workload cluster runs. The versions and digests live here alone.
-#
-# The providers held back bring their images and their files' digests, as anyone holding one back
-# must. Kubehenge's two Talos providers have no earlier release, so they stay at the tested set.
-# Sourced after `set -eu`, with fail and until_true from common.sh.
 
 provider_kinds=coreproviders,bootstrapproviders,controlplaneproviders,infrastructureproviders,ipamproviders,addonproviders
 
@@ -46,23 +37,18 @@ behind_manifests='{
   "kubernetes-sigs/cluster-api-addon-provider-helm/releases/download/v0.6.4/addon-components.yaml": "a70f4eb77eac626231daca1e2a046b4b069bb84320efa327cc8c56a9c4ca03e6"
 }'
 
-# The providers' names, which are the names of their objects. A lane holds back all but capmox and the
-# Add-on Provider for Helm: Kubehenge's builds of those two carry fixes that only apply on the tested
-# release, and a lane that creates machines and add-ons needs them. The upgrade test holds all back.
 # shellcheck disable=SC2034 # read by the scripts that source this.
 behind_names_lane='cluster-api kubeadm rke2 k3s in-cluster'
 # shellcheck disable=SC2034 # read by the scripts that source this.
 behind_names_all='cluster-api kubeadm rke2 k3s in-cluster proxmox helm'
 
-# providers_ready: whether every provider runs the version its spec names and is Ready. Not with
-# kubectl wait, which cannot compare two fields of the object, the installed version with the spec's.
+# providers_ready: whether every provider runs the version its spec names and is Ready.
+# Not with kubectl wait, which cannot compare two fields of the object.
 providers_ready() {
     kubectl get "${provider_kinds}" --all-namespaces -o json | jq -e '.items | length > 0 and all(.[];
         .status.installedVersion == .spec.version and any(.status.conditions[]?; .type == "Ready" and .status == "True"))' > /dev/null
 }
 
-# behind_lane: sets what a lane's management cluster is applied with, for the providers a lane holds
-# back (behind_names_lane).
 behind_lane() {
     TF_VAR_version_overrides=$(printf '%s' "${behind_versions}" | jq -c 'del(.capmox, .helm_addon)')
     TF_VAR_provider_images=$(printf '%s' "${behind_images}" | jq -c 'del(."InfrastructureProvider/proxmox", ."AddonProvider/helm")')
@@ -70,7 +56,6 @@ behind_lane() {
     export TF_VAR_version_overrides TF_VAR_provider_images TF_VAR_provider_manifests
 }
 
-# provider_key <provider name>: its key in versions.tf and in behind_versions.
 provider_key() {
     case $1 in
         cluster-api | kubeadm) echo cluster_api ;;
@@ -81,19 +66,15 @@ provider_key() {
     esac
 }
 
-# tested_version <key>: the version of the tested set.
 tested_version() {
     sed -n "s/^ *$1 *= *\"\(v[0-9][^\"]*\)\"/\1/p" "$(dirname "$0")/../../management-cluster/versions.tf"
 }
 
-# provider_at <provider name> <version>: whether every provider of that name, of any kind, has that
-# version installed. Kubeadm's, rke2's and k3s's bootstrap and control-plane providers are two each.
 provider_at() {
     kubectl get "${provider_kinds}" --all-namespaces -o json |
         jq -e --arg n "$1" --arg v "$2" '[.items[] | select(.metadata.name == $n)] | length > 0 and all(.[]; .status.installedVersion == $v)' > /dev/null
 }
 
-# check_providers_behind <provider name>...: each is at its held-back version, as it was applied.
 check_providers_behind() {
     for behind_name in "$@"; do
         behind_key=$(provider_key "${behind_name}")
@@ -102,8 +83,6 @@ check_providers_behind() {
     done
 }
 
-# record_versions: every 5 seconds, each provider's kind, name and installed version with the time, until
-# versions.stop exists or the work directory is gone.
 record_versions() {
     # shellcheck disable=SC2154 # work is set by lib.sh, which sources this file
     while [ -d "${work}" ] && [ ! -e "${work}/versions.stop" ]; do
@@ -113,9 +92,6 @@ record_versions() {
     done
 }
 
-# upgraded_promptly <provider name>...: whether each provider of those names, of any kind, was seen at
-# its version within 3 minutes of its manifests' ConfigMap being stored. An operator that misses the
-# ConfigMap would otherwise wait for its backoff or resync, and the wait hook fail after 10 minutes.
 upgraded_promptly() {
     for up_name in "$@"; do
         kubectl get "${provider_kinds}" --all-namespaces -o json |
@@ -133,8 +109,6 @@ upgraded_promptly() {
     done
 }
 
-# check_providers_upgraded <provider name>...: each is at its version of the tested set, whether a
-# cluster uses it or its Deployments are scaled to zero.
 check_providers_upgraded() {
     for up_provider in "$@"; do
         up_key=$(provider_key "${up_provider}")
@@ -143,8 +117,6 @@ check_providers_upgraded() {
     done
 }
 
-# upgrade_management_to_tested <directory>: applies the management cluster root configuration in
-# <directory> at the tested set. The environment is the one its first apply ran in.
 upgrade_management_to_tested() {
     export TF_VAR_version_overrides='{}' TF_VAR_provider_images='{}' TF_VAR_provider_manifests='{}'
     tofu -chdir="$1" init -input=false -lockfile=readonly > /dev/null

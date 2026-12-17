@@ -1,17 +1,4 @@
 #!/bin/sh
-# End-to-end test of the management cluster growing from one node to three, through the module: apply
-# it with one node address, then with three, and check that the first node's VM was kept. A management
-# cluster does not shrink, so the test only grows it. Then destroy it and check that Proxmox VE is left
-# as it was.
-#
-#   test/e2e/management-grow.sh <directory>
-#
-# <directory> is as for management-cluster.sh, and must pass node_count and node_memory_mb through to
-# management-cluster/ from TF_VAR_node_count and TF_VAR_node_memory_mb. Needs jq and talosctl.
-#
-# Memory: each node has 3584 MiB (TF_VAR_node_memory_mb, which test/e2e/ci/run.sh sets from
-# KUBEHENGE_E2E_MANAGEMENT_MEMORY and this test defaults to the same), so the peak is three nodes,
-# 3 x 3584 = 10752 MiB.
 set -eu
 
 dir=${1:?usage: $0 <directory>}
@@ -22,13 +9,11 @@ dir=${1:?usage: $0 <directory>}
 export TF_VAR_node_memory_mb
 : "${TF_VAR_proxmox_endpoint:?TF_VAR_proxmox_endpoint must be set}"
 
-# pve <path>: Proxmox VE's API.
 pve() {
     # shellcheck disable=SC2086 # curl_ca is empty or one option and its argument.
     curl -sS --fail ${curl_ca} -H "Authorization: PVEAPIToken=${TF_VAR_proxmox_api_token}" "${TF_VAR_proxmox_endpoint}/api2/json/$1"
 }
 
-# inventory: every VM, pool, user, group and role of Proxmox VE, one per line.
 inventory() {
     {
         pve cluster/resources?type=vm | jq -r '.data[] | "vm \(.vmid)"'
@@ -39,22 +24,17 @@ inventory() {
     } | sort
 }
 
-# nodes_ready <count>: whether the cluster has exactly that many nodes and each is Ready.
 nodes_ready() {
     kubectl get nodes -o json | jq -e --argjson n "$1" '.items | length == $n and all(.[];
         any(.status.conditions[]?; .type == "Ready" and .status == "True"))' > /dev/null
 }
 
-# etcd_has <count>: whether that many nodes are etcd members. Talos's etcdmembers resource holds a
-# node's own member ID once it has joined, so every node is asked and the IDs are counted.
 etcd_has() {
     nodes=$(kubectl get nodes -o jsonpath='{.items[*].status.addresses[?(@.type=="InternalIP")].address}' | tr ' ' ',')
     talosctl --talosconfig "${dir}/talosconfig" --nodes "${nodes}" get etcdmembers -o json |
         jq -se --argjson n "$1" '[.[].spec.memberID | select(. != null and . != "")] | unique | length == $n' > /dev/null
 }
 
-# first_vm: the ID, SMBIOS UUID and MAC addresses of the first node's VM. The module lists the VM IDs in node
-# order and picks them at random, so the first is not the lowest.
 first_vm() {
     vmid=$(jq -r '.vm_ids[0]' "${work}/objects.json")
     node=$(pve cluster/resources?type=vm | jq -r --argjson id "${vmid}" '.data[] | select(.vmid == $id) | .node')
@@ -63,7 +43,6 @@ first_vm() {
         macs: [.data | to_entries[] | select(.key | test("^net[0-9]+$")) | .value | capture("=(?<mac>[0-9A-Fa-f:]{17})").mac]}'
 }
 
-# check_grown <count>: that many Ready nodes and etcd members, and the API on the cluster's address.
 check_grown() {
     until_true 900 "$1 node(s) Ready" nodes_ready "$1"
     kubectl get nodes -o wide

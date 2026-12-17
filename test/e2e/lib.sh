@@ -1,7 +1,4 @@
 #!/bin/sh
-# Shared steps of the management-cluster end-to-end tests. Sourced after `set -eu`, with $dir set to
-# the root configuration under test. TF_VAR_proxmox_api_token must be set; TOFU selects the binary;
-# KUBEHENGE_PROXMOX_CA is the API's CA if the system does not trust it.
 
 : "${dir:?set dir to the root configuration before sourcing lib.sh}"
 : "${TF_VAR_proxmox_api_token:?TF_VAR_proxmox_api_token must be set}"
@@ -17,15 +14,13 @@ export KUBECONFIG="${work}/kubeconfig"
 # shellcheck source=providers-behind.sh
 . "$(dirname "$0")/providers-behind.sh"
 
-# The root module in ${dir} calls this checkout's module, whose lock checks the providers: OpenTofu
-# reads only the root module's.
+# OpenTofu reads only the root module's provider lock, not the checkout module's.
 apply_management_cluster() {
     cp "$(dirname "$0")/../../management-cluster/.terraform.lock.hcl" "${dir}/"
     "${tofu}" -chdir="${dir}" init -input=false -lockfile=readonly > /dev/null
     "${tofu}" -chdir="${dir}" apply -input=false -auto-approve
     "${tofu}" -chdir="${dir}" output -raw kubeconfig > "${KUBECONFIG}"
     "${tofu}" -chdir="${dir}" output -json proxmox_objects > "${work}/objects.json"
-    # For CI's guard, which samples the management node's memory from inside it once this is here.
     (umask 077 && "${tofu}" -chdir="${dir}" output -raw talosconfig > "${dir}/talosconfig") || rm -f "${dir}/talosconfig"
 }
 
@@ -48,7 +43,6 @@ check_providers() {
         done
 }
 
-# installed_version <provider name>: the version the operator reports as installed.
 installed_version() {
     kubectl get "${provider_kinds}" --all-namespaces -o json |
         jq -r --arg n "$1" '.items[] | select(.metadata.name == $n) | .status.installedVersion' | head -n 1
@@ -56,8 +50,6 @@ installed_version() {
 
 has_clusterclass_crd() { kubectl get crd clusterclasses.cluster.x-k8s.io > /dev/null; }
 
-# provider_runs_with <provider label> <argument>: whether that provider's Deployments run with the
-# argument. Sets seen to the arguments found.
 provider_runs_with() {
     seen=$(kubectl get deployment --all-namespaces -l "cluster.x-k8s.io/provider=$1" \
         -o jsonpath='{.items[*].spec.template.spec.containers[0].args}') || return 1
@@ -67,7 +59,6 @@ provider_runs_with() {
     esac
 }
 
-# The checks poll: should the operator install a provider again, it replaces the Deployments.
 check_topology_and_tls() {
     until_true 300 "the ClusterClass CRD" has_clusterclass_crd
     until_true 300 "capmox verifies the Proxmox VE certificate" provider_runs_with infrastructure-proxmox --proxmox-insecure=false
@@ -76,28 +67,21 @@ check_topology_and_tls() {
     done
 }
 
-# claim_bound: the backup volume's claim is bound. Sets seen to its phase.
 claim_bound() {
     seen=$(kubectl -n kubehenge-system get pvc kubehenge-backups -o jsonpath='{.status.phase}' 2>&1)
     [ "${seen}" = Bound ]
 }
 
-# backup_store_ready: the store behind the backup volume has a ready pod.
 backup_store_ready() {
     kubectl -n kubehenge-system get deployment kubehenge-backup-store -o json |
         jq -e '(.status.readyReplicas // 0) >= 1' > /dev/null
 }
 
-# nodes_labelled_for_zones: every node carries the CSI plugin's region and a zone. The controller
-# sets the labels each minute.
 nodes_labelled_for_zones() {
     kubectl get nodes -o json | jq -e '.items | length > 0 and all(.[];
         .metadata.labels["topology.kubernetes.io/region"] == "kubehenge" and (.metadata.labels["topology.kubernetes.io/zone"] // "") != "")' > /dev/null
 }
 
-# check_backup_volume: the volume the module made for the management cluster's backups is bound,
-# its store is up where its disk can stay attached (on a node's own storage it sleeps between
-# backups) and the nodes carry the topology labels the volume's placement needs.
 check_backup_volume() {
     until_true 300 "the claim kubehenge-system/kubehenge-backups bound" claim_bound
     idle=$(kubectl -n kubehenge-system get deployment kubehenge-backup-store -o jsonpath='{.metadata.annotations.kubehenge\.dev/idle-replicas}')
@@ -111,7 +95,6 @@ check_backup_volume() {
 
 check_kubehenge() {
     kubectl -n kubehenge-system rollout status deployment/kubehenge-controller --timeout=10m
-    # Cluster API reached the controller's lifecycle hook and knows what it serves.
     kubectl wait --for=condition=Discovered extensionconfig/kubehenge --timeout=5m
     for hook in BeforeClusterCreate BeforeClusterUpgrade BeforeClusterDelete; do
         kubectl get extensionconfig kubehenge -o json |
@@ -120,8 +103,6 @@ check_kubehenge() {
     done
     for class in kubehenge-rke2 kubehenge-k3s kubehenge-kubeadm kubehenge-talos; do
         kubectl -n kubehenge-system wait --for=condition=VariablesReady "clusterclass/${class}" --timeout=5m
-        # No cluster uses a class yet, so its distribution's controllers do not run, and its
-        # control-plane and bootstrap templates wait in their ConfigMap.
         until_true 300 "${class}'s providers idle" providers_idle "${class}"
         templates=$(kubectl -n kubehenge-system get configmap "${class}" -o jsonpath='{.data.templates\.yaml}')
         # grep -c exits non-zero when it counts none, which the comparison reports.
@@ -130,30 +111,20 @@ check_kubehenge() {
     done
 }
 
-# check_management_restricted_pods: the management cluster's pods are all restricted, except kube-system's,
-# which Talos exempts and which holds the CSI plugin's node pods and Talos's own.
 check_management_restricted_pods() {
     check_restricted_pods "${KUBECONFIG}" kube-system
 }
 
-# netpol_probe <namespace> <name> [labels]: an agnhost pod that only waits, at Pod Security's
-# restricted level. The overrides merge into the container by its name, which kubectl run gives
-# the pod's.
 netpol_probe() {
     netpol_overrides=$(printf '{"apiVersion":"v1","spec":{"securityContext":{"runAsNonRoot":true,"runAsUser":65532,"seccompProfile":{"type":"RuntimeDefault"}},"containers":[{"name":"%s","resources":{"requests":{"cpu":"10m","memory":"16Mi"},"limits":{"memory":"128Mi"}},"securityContext":{"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]}}}]}}' "$2")
     kubectl -n "$1" run "$2" --image="${agnhost}" --restart=Never --labels="${3:-app=$2}" \
         --override-type=strategic --overrides="${netpol_overrides}" -- pause
     kubectl -n "$1" wait --for=condition=Ready "pod/$2" --timeout=5m
 }
-# netpol_connect <namespace/pod> <host:port>: agnhost's verdict, empty when it connected.
 netpol_connect() { kubectl -n "${1%/*}" exec "${1#*/}" -- /agnhost connect "$2" --timeout=3s 2>&1; }
 netpol_reaches() { netpol_connect "$1" "$2" > /dev/null; }
-# A dropped packet times out; any other failure, a failing exec among them, is not the policy's.
 netpol_blocked() { netpol_connect "$1" "$2" | grep -qx TIMEOUT; }
 
-# check_network_policies: the management cluster enforces the chart's NetworkPolicies. A pod
-# elsewhere reaches the controller's webhook and metrics ports and not its health port, and a pod
-# labelled as a token Job reaches Proxmox VE's API and nothing else.
 check_network_policies() {
     new_namespace kubectl e2e-netpol
     netpol_probe e2e-netpol probe
@@ -200,7 +171,6 @@ check_capmox_privileges() {
     capmox_get() { curl -sS --fail ${curl_ca} -H "${capmox_auth}" "${capmox_url}/api2/json/$1"; }
     nodes=$(capmox_get nodes | jq '.data | length')
     [ "${nodes}" -ge 1 ] || fail 'capmox cannot see the Proxmox VE nodes'
-    # What capmox does: create VMs in the workload pool and clone from the template pool.
     workload_pool=$(jq -r .workload_pool "${work}/objects.json")
     template_pool=$(jq -r .template_pool "${work}/objects.json")
     capmox_get "access/permissions?path=/pool/${workload_pool}" |
@@ -217,9 +187,6 @@ check_capmox_privileges() {
     done
 }
 
-# check_template_builder_privileges: the weekly template build's own API token, while the build is
-# on, may build and delete templates in the template pool and nothing in the clusters' pool, and
-# sees neither users nor the management cluster's VMs.
 check_template_builder_privileges() {
     if absent kubectl -n kubehenge-system get secret kubehenge-template-builder; then
         echo 'the weekly template build is off'
@@ -258,10 +225,8 @@ destroy_and_check_nothing_left() {
     # shellcheck disable=SC2086 # curl_ca is empty or one option and its argument.
     pve_put() { curl -sS --fail ${curl_ca} -X PUT -H "Authorization: PVEAPIToken=${TF_VAR_proxmox_api_token}" -d "$2" "${endpoint}/api2/json/$1" > /dev/null; }
 
-    # Proxmox VE refuses to destroy a protected VM, and the module protects each of its VMs. The
-    # destroy goes as docs/uninstalling.md says: protection lifted on each VM first.
+    # Proxmox VE refuses to destroy a protected VM, and the module protects each of its VMs.
     step "the module's VMs are protected, lifted before the destroy"
-    # Resources only: the node VMs' precondition results under .checks name the same mode and type.
     "${tofu}" -chdir="${dir}" show -json |
         jq -r '.values.root_module | .. | objects | select(.mode? == "managed" and .type? == "proxmox_virtual_environment_vm") | .values.vm_id' > "${work}/module-vms"
     [ -s "${work}/module-vms" ] || fail "the state holds no VM of the module"

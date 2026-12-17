@@ -1,23 +1,4 @@
 #!/bin/sh
-# The logs and events of a lane's clusters, scanned for what a healthy run does not have. A lane
-# sources this file after common.sh and calls scan_cluster for each cluster it reads logs of,
-# scan_text for each log it holds as a file, and scan_report once.
-#
-#   scan_cluster <component prefix> <getter>   every pod's restarts, readiness, current and previous
-#                                              logs, and the Warning events, read through the getter
-#   scan_text <component> <file>               a log file, such as the interface's or a journal
-#   scan_report <lane>                         the findings not in test/e2e/log-allow.txt
-#
-# A getter prints what a GET of the Kubernetes API path it is given answers: kubectl get --raw on
-# the runner, management_get in the appliance's lanes. KUBEHENGE_E2E_LOG_SCAN is fail or warn
-# (default fail; warn shows the findings and the job summary and the run goes on). The whole scan goes to
-# KUBEHENGE_E2E_SCAN_FILE, which the workflow keeps with the lane's artefacts, and the grouped findings
-# beside it (<scan file without .txt>.grouped) for test/e2e/ci/rescan.sh.
-#
-# Each finding is a line of component, kind, text, count and first occurrence. The allow-list
-# (test/e2e/log-allow.txt) has one entry per line, "lane | component | pattern | reason", where lane
-# and component are shell globs and the pattern an extended regular expression matched against
-# "kind: text". Keep it short: what a lane causes on purpose is allowed in that lane only.
 
 # shellcheck disable=SC2154 # the lane's work directory.
 scan_dir() {
@@ -25,10 +6,8 @@ scan_dir() {
     mkdir -p "${scan_dir}"
 }
 
-# scan_add <component> <kind> <text file>: findings from lines of text, which start with a timestamp.
 scan_lines() {
     scan_dir
-    # A timestamp ends the first word of a line the API gave with timestamps=true.
     awk -v c="$1" -v k="$2" 'BEGIN { OFS = "\t" } {
         first = $1; text = $0; sub(/^[0-9T:.Z+-]+ /, "", text); gsub(/\t/, " ", text)
         # A controller-runtime error line ends in "error" and a stack, after fields that differ on every
@@ -40,7 +19,6 @@ scan_lines() {
 
 scan_patterns='panic:|^panic|Traceback \(most recent|goroutine [0-9]+ \[|FATAL|level=(error|fatal)|"level":"(error|fatal|dpanic|panic)"|"severity":"(ERROR|error)"|^(\S+ )?E[0-9]{4} [0-9:.]+|Reconciler error|reconcile error|out of memory|OOM|stack trace|(Liveness|Readiness|Startup) probe failed'
 
-# scan_text <component> <file>
 scan_text() {
     [ -s "$2" ] || return 0
     scan_dir
@@ -49,7 +27,6 @@ scan_text() {
     grep -E "${scan_patterns}" "$2" | scan_lines "$1" log || true
 }
 
-# scan_cluster <prefix> <getter>
 scan_cluster() {
     scan_prefix=$1 scan_getter=$2
     scan_dir
@@ -84,14 +61,11 @@ scan_cluster() {
         | [$p + ":" + (.involvedObject.namespace // "-") + "/" + (.involvedObject.kind // "-" | ascii_downcase) + "/" + (.involvedObject.name // "-" | sub("-[a-z0-9]{5,10}(-[a-z0-9]{5})?$"; "")),
             "event", "\(.reason): \(.message)", (.count // 1), (.firstTimestamp // .eventTime // "")] | @tsv' \
         "${scan_one}/events.json" >> "${scan_dir}/findings" || fail "the events of ${scan_prefix} are not what the log scan reads"
-    # The Add-on Provider for Helm's memory as the kubelet reports it, which no limit holds: a run that
-    # restarts it shows in the findings, and this shows how near it came.
     for scan_node in $("${scan_getter}" /api/v1/nodes 2> /dev/null | jq -r '.items[].metadata.name' | tr -d '\r' || true); do
         "${scan_getter}" "/api/v1/nodes/${scan_node}/proxy/stats/summary" 2> /dev/null | jq -r --arg p "${scan_prefix}" '
             .pods[]? | select(.podRef.namespace == "helm-addon-system") | .containers[]?
             | "\($p) \(.name): working set \((.memory.workingSetBytes // 0) / 1048576 | floor) MiB, rss \((.memory.rssBytes // 0) / 1048576 | floor) MiB"' || true
     done
-    # Every container's log, and the previous one's where it restarted.
     jq -r '.items[] | . as $pod | (.status.containerStatuses // [])[]
         | [$pod.metadata.namespace, $pod.metadata.name, .name, (.restartCount > 0 | tostring)] | @tsv' "${scan_one}/pods.json" | tr -d '\r' > "${scan_one}/containers"
     while IFS="$(printf '\t')" read -r scan_ns scan_pod scan_container scan_restarted; do
@@ -109,19 +83,13 @@ scan_cluster() {
     done < "${scan_one}/containers"
 }
 
-# scan_get_admin <path>: a GET of the management cluster's API with the admin kubeconfig an appliance lane
-# holds after management_credentials.
 # shellcheck disable=SC2154 # the lane's management_api.
 scan_get_admin() {
     curl -sS --fail --cacert "${work}/management-ca.crt" --cert "${work}/management.crt" --key "${work}/management.key" "${management_api}$1"
 }
 
-# scan_judge <lane> <grouped> <allow-list> <unallowed out>: prints each grouped finding, marked allowed or
-# FINDING, and writes the findings the allow-list does not name to <unallowed out>.
 scan_judge() {
     scan_dir
-    # The allow-list as lane, component, pattern and reason with tabs between. The pattern may hold a | of
-    # its own, so the reason is what follows the last |.
     awk -F '|' 'BEGIN { OFS = "\t" } function trim(s) { gsub(/^ +| +$/, "", s); return s }
         /^ *(#|$)/ { next }
         { p = $3; for (i = 4; i < NF; i++) p = p "|" $i; print trim($1), trim($2), trim(p), trim($NF) }' "$3" > "${scan_dir}/allow"
@@ -148,7 +116,6 @@ scan_judge() {
     done < "$2"
 }
 
-# scan_summary <lane> <unallowed>: the findings in the job summary, where GitHub gives one.
 scan_summary() {
     [ -n "${GITHUB_STEP_SUMMARY:-}" ] || return 0
     {
@@ -157,8 +124,6 @@ scan_summary() {
     } >> "${GITHUB_STEP_SUMMARY}"
 }
 
-# scan_report <lane>: groups the findings, marks those the allow-list names, writes the whole scan
-# to KUBEHENGE_E2E_SCAN_FILE and fails (or warns) on the rest.
 scan_report() {
     scan_lane=$1
     scan_dir
@@ -166,7 +131,6 @@ scan_report() {
     mkdir -p "$(dirname "${scan_out}")"
     scan_allow=${KUBEHENGE_E2E_LOG_ALLOW:-$(dirname "$0")/log-allow.txt}
     touch "${scan_dir}/findings"
-    # One line per component, kind and text, with the count summed and the first occurrence kept.
     awk -F '\t' 'BEGIN { OFS = "\t" } {
         key = $1 "\t" $2 "\t" $3
         if (!(key in n)) { order[++m] = key; first[key] = $5 }
@@ -178,11 +142,9 @@ scan_report() {
         printf 'log scan of %s: component, kind, text, count, first occurrence\n' "${scan_lane}"
         scan_judge "${scan_lane}" "${scan_dir}/grouped" "${scan_allow}" "${scan_dir}/unallowed"
     } > "${scan_out}"
-    # The whole scan, the logs too, for the lane's artefacts.
     for scan_all in "${scan_dir}"/*/all.log; do
         [ ! -f "${scan_all}" ] || cp "${scan_all}" "${scan_out%.txt}-$(basename "$(dirname "${scan_all}")").log"
     done
-    # The lanes inside the Proxmox VE container keep no files, so the log has the scan too.
     cat "${scan_out}"
     if [ -s "${scan_dir}/unallowed" ]; then
         scan_count=$(wc -l < "${scan_dir}/unallowed")

@@ -1,17 +1,8 @@
 #!/bin/sh
 # shellcheck disable=SC2154 # distribution, cni, ns, name and work are workload-cluster.sh's, which sources this.
-# The CIS Kubernetes Benchmark for a workload cluster hardened with the cis variable, sourced by
-# workload-cluster.sh, whose wl, work, distribution, cni, ns, name, on_machines and fail it uses.
-#
-# kube-bench checks a control-plane node against the benchmark's control-plane, etcd and node
-# sections, and a worker against its node section, and every check that fails fails the test,
-# unless it is one of the exceptions below. The policies section is left out: it judges what runs
-# in the cluster, which is its users', not how Kubehenge builds it. kubeadm is checked against the
-# CIS benchmark itself, RKE2 and k3s against their own, as Rancher's security-scan carries them.
 
 # kube-bench's latest release predates the benchmark's 2.0, so it runs with the 2.0 configuration
-# from its main branch at this commit, each file checked against its SHA-256. security-scan carries kube-bench and the RKE2 and k3s
-# benchmarks together.
+# from its main branch, each file checked against its SHA-256.
 # renovate: datasource=docker depName=docker.io/aquasec/kube-bench
 kube_bench_image=docker.io/aquasec/kube-bench:v0.17.0@sha256:6ec44f70a156bc2b622a421c6848b280bfd514fd28ae198d8e78ea1c943984ea
 kube_bench_commit=e278a5915a982f2756026de6e2f9ca77077ef9f9
@@ -25,24 +16,17 @@ c675e598ab6414b2e2e1b4e8dc9d947dd2d3fd3138ad1107b07c83cfb4c96897  cis-2.0/contro
 # renovate: datasource=docker depName=docker.io/rancher/security-scan
 security_scan_image=docker.io/rancher/security-scan:v0.11.0@sha256:b412acac0499cddcb0934c4cae184d6e4065c3b2b0dfa5b3074d846d37bcbaff
 
-# cis_exceptions: the checks the cluster fails by design, each with why, as a JSON list.
 cis_exceptions() {
     case ${distribution}+${cni} in
-        # 1.1.12: kubeadm runs etcd as root, so its data belongs to root, not to an etcd user.
-        # Kubernetes has no supported way to run kubeadm's etcd as another user.
+        # 1.1.12: kubeadm runs etcd as root, and Kubernetes has no supported way to run it as another user.
         kubeadm+*) echo '["1.1.12"]' ;;
-        # 1.1.9 and 1.1.10: k3s's benchmark looks for CNI files only in /var/lib/cni/networks, where
-        # flannel's host-local IPAM keeps its leases. Cilium and Calico allocate addresses through
-        # their own IPAM and write nothing there, and kube-bench fails a check that finds no file.
-        # cis_cni_files checks the files they do write in its place.
+        # 1.1.9 and 1.1.10: k3s's benchmark finds CNI files only in /var/lib/cni/networks, which Cilium and Calico leave empty.
+        # cis_cni_files checks the files they do write.
         k3s+cilium | k3s+calico) echo '["1.1.9", "1.1.10"]' ;;
         *) echo '[]' ;;
     esac
 }
 
-# cis_cni_files: CIS 1.1.9 and 1.1.10 on every node, over the files the CNI writes: Cilium's
-# 05-cilium.conflist, Calico's 10-calico.conflist and calico-kubeconfig in /etc/cni/net.d, and any
-# address leases in /var/lib/cni/networks. Each is 600 or tighter and owned by root:root.
 cis_cni_files() {
     for machine in $(kubectl -n "${ns}" get machines -l "cluster.x-k8s.io/cluster-name=${name}" -o jsonpath='{.items[*].metadata.name}'); do
         # shellcheck disable=SC2016 # expanded on the node.
@@ -56,13 +40,8 @@ ${loose}"
     done
 }
 
-# cis_job <name> <control plane: true|false> <targets>: a kube-bench Job on a node of that kind,
-# reading the host's configuration through read-only mounts and its processes through its PID
-# namespace.
 cis_job() {
-    # Only what the node has: a missing path would be made on the host, or fail the pod. /var/lib
-    # holds the kubelet's, etcd's, RKE2's and k3s's data and the CNI's address leases; Rancher's
-    # benchmarks read k3s's components' arguments from the journal.
+    # Only what the node has: a missing path would be made on the host, or fail the pod.
     host_paths="/var/lib /var/log/journal /run/log/journal /etc/systemd /lib/systemd"
     case ${distribution} in
         kubeadm)
@@ -124,8 +103,6 @@ spec:
 EOF
 }
 
-# cis_job_done <job>: whether the Job completed. A Job that failed ends the lane at once, with its
-# pods' status and events, instead of leaving the wait to run out.
 cis_job_done() {
     wl -n e2e-cis get "job/$1" -o json |
         jq -e 'any(.status.conditions[]?; .type == "Complete" and .status == "True")' > /dev/null && return 0
@@ -160,7 +137,6 @@ cis_benchmark() {
     exceptions=$(cis_exceptions)
     for job in cis-control-plane cis-worker; do
         until_true 600 "kube-bench's ${job} job complete" cis_job_done "${job}"
-        # kube-bench writes its report as one JSON line, its own log lines beside it.
         wl -n e2e-cis logs "job/${job}" | grep '^{' > "${work}/${job}.json" ||
             fail "kube-bench reported nothing on the ${job#cis-}"
         jq -r '.Controls[] | "\(.text): \(.total_pass) passed, \(.total_fail) failed, \(.total_warn) to check by hand"' "${work}/${job}.json"
