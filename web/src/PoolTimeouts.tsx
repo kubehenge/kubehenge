@@ -6,7 +6,6 @@ import { poolLabel } from "./pool-machine";
 import type { Cluster, ClusterClass, WorkerPool } from "./types";
 import { Dialog, ErrorBox, stageLabel, useChange } from "./ui";
 
-/** TimeoutsDialog sets how long a removed machine of the control planes, or of a pool, waits for its node. */
 export function TimeoutsDialog({
   cluster: c,
   pool,
@@ -14,7 +13,6 @@ export function TimeoutsDialog({
   onClose,
 }: {
   cluster: Cluster;
-  /** Undefined for the control planes. */
   pool: WorkerPool | undefined;
   cls: ClusterClass | undefined;
   onClose: () => void;

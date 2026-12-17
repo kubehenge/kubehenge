@@ -18,7 +18,6 @@ type PoolAction =
   | { kind: "nodes"; pool: WorkerPool }
   | { kind: "delete"; pool: WorkerPool };
 
-// Staged is what a staged change sets a value to, beside the value as it is.
 function Staged({ now, after }: { now: string; after: string }): JSX.Element | null {
   return now === after ? null : <span className="staged-value">In the plan: {after}</span>;
 }
@@ -27,7 +26,6 @@ const coresOf = (m: MachineSize | undefined): string => (m === undefined ? "" : 
 const memoryOf = (m: MachineSize | undefined): string => (m === undefined ? "" : memoryText(m.memoryMiB));
 const diskOf = (m: MachineSize | undefined): string => (m === undefined ? "" : `${m.diskGiB} GiB`);
 
-// SizeCells are a machine size as it is, with what a staged change sets each part to.
 function SizeCells({
   size,
   staged = size,
@@ -53,12 +51,10 @@ function SizeCells({
   );
 }
 
-// The pools as the table lists them: those as they are, then those only a staged change adds.
 function listedPools(current: Cluster, staged: Cluster): string[] {
   return [...new Set([...current.workerPools, ...staged.workerPools].map((p) => p.name))];
 }
 
-// What a staged change does to a pool's workers: where it is a new pool or a deleted one, and the count it sets.
 function stagedNodes(was: WorkerPool | undefined, is: WorkerPool | undefined): string | undefined {
   if (was === undefined) {
     return "new pool";
@@ -69,11 +65,6 @@ function stagedNodes(was: WorkerPool | undefined, is: WorkerPool | undefined): s
   return poolText(is) === poolText(was) ? undefined : poolText(is);
 }
 
-/**
- * Pools lists the control plane and each worker pool with its nodes and machine size, and for
- * those who may change the cluster adds, resizes and deletes pools, staged with the page's other
- * changes.
- */
 export function Pools({
   cluster: current,
   can,
@@ -84,9 +75,7 @@ export function Pools({
   why: string | undefined;
 }): JSX.Element {
   const c = useStaging()?.staged?.plan.cluster ?? current;
-  // The table shows the cluster as it is, and beside each value what the staged changes set it to.
   const standing = (name: string): WorkerPool | undefined => current.workerPools.find((p) => p.name === name);
-  // A pool menu stays shut for the reason a mid-upgrade cluster gives, as Add pool does, so no form opens to refuse.
   const gate = current.blocked?.["addPool"]?.why ?? why;
   const [action, setAction] = useState<PoolAction>();
   const close = (): void => setAction(undefined);

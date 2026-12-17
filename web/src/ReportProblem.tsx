@@ -4,10 +4,6 @@ import { api } from "./api";
 import type { Cluster, ClusterHealth, ProblemOutcome, RunInfo } from "./types";
 import { bundleName, Dialog, errorMessage, ErrorBox, saveFile } from "./ui";
 
-/**
- * ReportProblem is the action beside a failed run. It names a known cause with its fix, or else
- * offers the redacted support bundle and the bug form prefilled. Nothing is sent from here.
- */
 export function ReportProblem({ run }: { run: RunInfo }): JSX.Element | null {
   const failure = useMemo(() => ({ scope: scopeOf(run), step: run.what, error: run.error ?? "" }), [run]);
   if (run.state !== "failed" || run.error === undefined) {
@@ -16,10 +12,6 @@ export function ReportProblem({ run }: { run: RunInfo }): JSX.Element | null {
   return <ReportButton failure={failure} />;
 }
 
-/**
- * ReportClusterProblem is the same action for a cluster that is stuck or Degraded with no failed run,
- * which Health offers beside its verdict.
- */
 export function ReportClusterProblem({
   cluster: c,
   health: h,
@@ -139,7 +131,6 @@ function ReportDialog({ failure, onClose }: { failure: Failure; onClose: () => v
   );
 }
 
-// scopeOf is the cluster a run belongs to, or none for the management cluster and the appliance.
 function scopeOf(run: RunInfo): { namespace: string; cluster: string } | undefined {
   return run.namespace !== undefined && run.cluster !== undefined
     ? { namespace: run.namespace, cluster: run.cluster }

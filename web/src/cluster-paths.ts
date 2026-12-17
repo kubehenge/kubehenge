@@ -3,13 +3,11 @@ import type { Attention, Block, Cluster } from "./types";
 import { filled } from "./ui";
 import { flag, record, text } from "./values";
 
-/** issuesFromCA tells whether a cluster's certificates come from its own CA, which it hands out. */
 export function issuesFromCA(c: Cluster): boolean {
   const v = record(c.variables["certificates"]);
   return flag(v["enabled"]) === true && text(v["issuer"]) === "ca";
 }
 
-/** Intent is what a cluster's address asks its page to start, in its do parameter. */
 export type Intent =
   | "scale"
   | "upgrade"
@@ -27,7 +25,6 @@ export type Intent =
   | "review"
   | EditIntent;
 
-/** The settings of the Options view and its neighbours, each opened by its dialog from the palette. */
 export const editIntents = [
   ["nodeOS", "Node OS"],
   ["placement", "Placement"],
@@ -61,17 +58,14 @@ export const editIntents = [
 
 export type EditIntent = (typeof editIntents)[number][0];
 
-/** isEdit tells whether an action is one of the settings' dialogs, listed for the open cluster only. */
 export const isEdit = (intent: Intent): intent is EditIntent => editIntents.some(([i]) => i === intent);
 
 export interface ClusterAction {
   intent: Intent;
   label: string;
-  /** Why it cannot start now, from the server. The action is still listed, shown off. */
   blocked?: Block | undefined;
 }
 
-/** clusterActions are what the user may start on a cluster from anywhere, as its page offers them. */
 export function clusterActions(c: Cluster): ClusterAction[] {
   const can = c.allowed.change && !c.deleting;
   const actions: ClusterAction[] = [];
@@ -115,7 +109,6 @@ export function clusterActions(c: Cluster): ClusterAction[] {
   return actions.map((a) => ({ intent: a.intent, label: a.label, blocked: c.blocked?.[a.intent] }));
 }
 
-/** The views of a cluster's page, as the last part of its address. The summary has none. */
 export const views = [
   { path: "", label: "Summary" },
   { path: "health", label: "Health" },
@@ -127,14 +120,9 @@ export const views = [
 
 export type View = (typeof views)[number]["path"];
 
-/** clusterPath is the address of a cluster's page, or of one of its views. */
 export const clusterPath = (namespace: string, name: string, view: View = ""): string =>
   `/clusters/${encodeURIComponent(namespace)}/${encodeURIComponent(name)}${view ? `/${view}` : ""}`;
 
-/**
- * attentionFix is where something a cluster's health found is acted on: the machine's row for one
- * about a machine, the backups view for its backups. Undefined where the health page is the place.
- */
 export function attentionFix(
   c: { namespace: string; name: string },
   a: Attention,
@@ -148,17 +136,10 @@ export function attentionFix(
   return a.section === "backups" ? { view: "backups", to: clusterPath(c.namespace, c.name, "backups") } : undefined;
 }
 
-/** intentPath is a cluster's page asked to start an action. */
 export const intentPath = (c: Cluster, intent: Intent): string => `${clusterPath(c.namespace, c.name)}?do=${intent}`;
 
-/** docsHome is the documentation's first page. */
 export const docsHome = "https://kubehenge.dev/docs";
 
-/**
- * headlampURL is a cluster's page in the shared Headlamp, served on its own port of this host.
- * A cluster's goes through the gate's opening of it, which signs in again a session that signed
- * out of the cluster in Headlamp, and leads on to the cluster's page there.
- */
 export function headlampURL(port: number, cluster?: string): string {
   const host = location.hostname.includes(":") ? `[${location.hostname}]` : location.hostname;
   return `https://${host}:${port}/${filled(cluster) ? `kubehenge/open/${encodeURIComponent(cluster)}` : ""}`;

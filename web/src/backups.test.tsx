@@ -130,7 +130,6 @@ const finishedRestore: RestoreRun = {
   bytesTotal: 0,
 };
 
-// dr reads web's backups, so web's can be restored into it.
 const dr = {
   ...backingUp,
   name: "dr",
@@ -170,7 +169,6 @@ describe("backup schedules", () => {
 describe("a new cluster's backups", () => {
   it("go into the request with the target its class offers", () => {
     const form = withBackupChoices({ ...newForm(), name: "web", backups: true }, k3s, true);
-    // The first target is taken, and Velero waits for a key rather than stopping the wizard.
     expect(form.backupFields.target).toBe("store");
     expect(fieldProblems("Add-ons", form, k3s)).toStrictEqual({});
     const chosen = withBackupChoices(
@@ -191,11 +189,9 @@ describe("a new cluster's backups", () => {
       retentionDays: 30,
       volumes: "all",
     });
-    // The key goes beside the variables, which the cluster's spec keeps in plain text.
     expect(JSON.stringify(request(chosen, k3s).variables)).not.toContain("secret");
     expect(request(chosen, k3s).backupKey).toStrictEqual({ accessKeyID: "AKIA", secretAccessKey: "secret" });
     expect(Object.fromEntries(summary(chosen, k3s))["Backups"]).toMatch(/kept 30 days, to aws, own access key/u);
-    // Without Sys.Modify nobody types the cluster's key in now, and backups wait for it.
     const waiting = withBackupChoices({ ...chosen, backupKey: {} }, k3s, false);
     expect(waiting).toMatchObject({ storeBackupKey: false });
     expect(fieldProblems("Add-ons", waiting, k3s)).toStrictEqual({});
@@ -343,7 +339,6 @@ describe("a cluster's backups", () => {
     render(<App />);
 
     const remove = await screen.findByRole("button", { name: `Delete ${scheduledBackup}` });
-    // One still running is Velero's to finish first.
     expect(screen.getByRole("button", { name: "Delete kubehenge-abcde" })).toHaveAttribute("aria-disabled", "true");
     await user.click(remove);
     const dialog = screen.getByRole("dialog", { name: `Delete ${scheduledBackup}` });
@@ -399,7 +394,6 @@ describe("a cluster's backups", () => {
     expect(screen.getByText("their resources only, not their volumes' data")).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Backups of shop" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Restore shop-20261020" })).toBeEnabled();
-    // Another cluster's backups are deleted where they are made.
     expect(screen.queryByRole("button", { name: "Delete shop-20261020" })).not.toBeInTheDocument();
     const deleting = screen.getByRole("row", { name: /^velero-scheduled-\d+ Scheduled, .*Deleting/u });
     expect(deleting).toHaveTextContent("Deleting");
@@ -453,7 +447,6 @@ describe("a cluster's backups", () => {
     expect(data).not.toBeChecked();
     expect(data).toHaveAccessibleDescription(/cannot read this backup's volume data/u);
 
-    // Without the data the pods stay out, which the server would refuse to restore.
     await user.click(within(dialog).getByText("Limit by type"));
     const only = within(dialog).getByRole("group", { name: "Only these types" });
     await user.click(within(only).getByLabelText("deployments"));
@@ -498,7 +491,6 @@ describe("a restore's choices", () => {
       excludedResources: ["secrets"],
       volumeData: false,
     });
-    // What is left out while whole namespaces are chosen is not asked for.
     expect(restoreRequest("b", { ...f, whole: false, namespaces: "shop", excludedNamespaces: "logs" })).toStrictEqual({
       backup: "b",
       namespaces: ["shop"],

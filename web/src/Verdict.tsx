@@ -5,8 +5,6 @@ import { ReportClusterProblem } from "./ReportProblem";
 import type { Cluster, ClusterHealth } from "./types";
 import { dateTime, timeOnly, Detail, filled, Status } from "./ui";
 
-// Verdict is the cluster's verdict as its badge gives it, from this read, and behind it why nothing
-// from inside the cluster shows when nothing does.
 export function Verdict({
   cluster: c,
   health: h,

@@ -8,25 +8,17 @@ import { Link } from "./router";
 import type { RunInfo } from "./types";
 import { age, filled, ReadError, shortVersion, unknownCount } from "./ui";
 
-/**
- * Where a run stands in the column: under way, under way but stopped coming, failed and waiting for
- * a look, or done lately.
- */
 export type RunGroup = "running" | "stalled" | "failed" | "done";
 
-/** A piece of work somewhere in the fleet or the appliance. */
 export interface Run {
   key: string;
   group: RunGroup;
   title: string;
   what: string;
-  /** How far a running run is, when it says. */
   phase?: string;
-  /** When it began, for the clock beside it. */
   started?: string;
   state: Standing["state"];
   to: string;
-  /** What the appliance or a cluster is doing, for a run the server reports. */
   kind?: RunInfo["kind"];
 }
 
@@ -37,7 +29,6 @@ const runGroups: { group: RunGroup; label: string }[] = [
   { group: "done", label: "Done" },
 ];
 
-// The view of a cluster's page that shows each kind of run.
 const runViews: Partial<Record<RunInfo["kind"], View>> = {
   "etcd-snapshot": "backups",
   "etcd-restore": "backups",
@@ -45,7 +36,6 @@ const runViews: Partial<Record<RunInfo["kind"], View>> = {
   restore: "backups",
 };
 
-// Where the page of each kind of run sends its reader for more.
 const places: Partial<Record<RunInfo["kind"], string>> = {
   "etcd-snapshot": "Open backups",
   "etcd-restore": "Open backups",
@@ -54,17 +44,14 @@ const places: Partial<Record<RunInfo["kind"], string>> = {
   change: "Open cluster",
 };
 
-// The page of Administration with the appliance's own work of each kind, where it is started again.
 const adminPlaces: Partial<Record<RunInfo["kind"], { view: AdminView; place: string }>> = {
   template: { view: "templates", place: "Open templates" },
   "template-refresh": { view: "templates", place: "Open templates" },
   "appliance-upgrade": { view: "", place: "Open upgrades" },
 };
 
-/** runPath is the address of a run's page. */
 export const runPath = (id: string): string => `/runs/${id}`;
 
-/** runTitle names a run: a change by the settings it sets. */
 export function runTitle(r: RunInfo): string {
   if (r.kind !== "change" || (r.settings ?? []).length === 0) {
     return r.what;
@@ -75,7 +62,6 @@ export function runTitle(r: RunInfo): string {
   return `Change ${(r.settings ?? []).map((x) => settingLabel(x)).join(", ")}`;
 }
 
-/** runView is where a run's work shows in the rest of the interface, and how a link there reads. */
 export function runView(r: RunInfo): { to: string; place: string } {
   if (r.cluster === undefined) {
     const admin = adminPlaces[r.kind];
@@ -89,7 +75,6 @@ export function runView(r: RunInfo): { to: string; place: string } {
   };
 }
 
-// The appliance's runs carry no cluster. Each names what it works on.
 const applianceTitles: Partial<Record<RunInfo["kind"], string>> = {
   "management-cluster": "Management cluster",
   template: "Templates",
@@ -97,8 +82,6 @@ const applianceTitles: Partial<Record<RunInfo["kind"], string>> = {
   "appliance-upgrade": "Appliance",
 };
 
-// described is what a run does and, once it ended, how and when. A failure's message stays on the
-// run's page, out of the narrow column.
 function described(r: RunInfo): string {
   const what = runTitle(r);
   if (r.state === "running" || r.state === "stalled") {
@@ -138,21 +121,15 @@ function fromServer(r: RunInfo, label: (c: { namespace: string; name: string }) 
   };
 }
 
-/**
- * useRuns is the work under way and lately finished: the changes the fleet's clusters show, then
- * what the appliance and the clusters' snapshots, backups and restores report.
- */
 export function useRuns(): Run[] {
   const fleet = useFleet();
   const label = useClusterLabel();
   const runs = fleet?.runs ?? [];
-  // A change made here is followed by its own run. The fleet's standing says the same in less.
   const followed = new Set(
     runs
       .filter((r) => r.kind === "change" && (r.state === "running" || r.state === "stalled"))
       .map((r) => `${r.namespace}/${r.cluster}`),
   );
-  // A creation, or a change made with kubectl, whose machines stopped coming shows as stalled too.
   const changes: Run[] = ranked(fleet?.clusters ?? [], fleet?.health)
     .filter(
       ({ cluster: c, standing }) =>
@@ -172,7 +149,6 @@ export function useRuns(): Run[] {
   return [...changes, ...runs.map((r) => fromServer(r, label))];
 }
 
-/** worstRun is the status dot's state for the runs: a failure over a stall over work under way. */
 export function worstRun(runs: Run[]): "error" | "warning" | "progress" | "idle" {
   if (runs.some((r) => r.group === "failed")) {
     return "error";
@@ -183,14 +159,12 @@ export function worstRun(runs: Run[]): "error" | "warning" | "progress" | "idle"
   return runs.some((r) => r.group === "running") ? "progress" : "idle";
 }
 
-/** hasRuns tells whether the runs panel has anything to show: runs, or why they were not read. */
 export function hasRuns(runs: Run[], fleet: Fleet | null): boolean {
   return runs.length > 0 || fleet?.runsRead.error !== undefined;
 }
 
 const sheetQuery = "(width < 1100px)";
 
-/** useCovered tells whether the runs panel, when open, is a sheet over the whole page, as the stylesheet makes it below 1100px. */
 export function useCovered(open: boolean): boolean {
   const narrow = useSyncExternalStore(
     (notify) => {
@@ -205,12 +179,10 @@ export function useCovered(open: boolean): boolean {
 
 const runsToggle = (): HTMLElement | null => document.querySelector<HTMLElement>(".runs-toggle");
 
-/** RunsPanel follows the work under way beside whatever page is open, and folds away. */
 export function RunsPanel({ runs, onFold }: { runs: Run[]; onFold: () => void }): JSX.Element {
   const fleet = useFleet();
   const head = useRef<HTMLHeadingElement>(null);
   const sheet = useCovered(true);
-  // A sheet covers the page, so the focus moves into it on opening and back to the button on folding.
   useEffect(() => {
     if (sheet) {
       head.current?.focus();
@@ -218,13 +190,11 @@ export function RunsPanel({ runs, onFold }: { runs: Run[]; onFold: () => void })
   }, [sheet]);
   const running = runs.filter((r) => r.group === "running").length;
   const stalled = runs.filter((r) => r.group === "stalled").length;
-  // Until the runs are read, the clusters' own changes are all that shows, so no count holds.
   const unread = fleet?.runs === undefined;
   let count = `${running} running${stalled > 0 ? `, ${stalled} stalled` : ""}`;
   if (unread) {
     count = fleet?.runsRead.error === undefined ? "Loading…" : unknownCount;
   }
-  // Escape folds the drawer and gives the focus back to the button that opens it, unless a dialog or menu above it takes the key.
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
       if (e.key !== "Escape" || e.defaultPrevented || document.querySelector("dialog[open], :popover-open") !== null) {

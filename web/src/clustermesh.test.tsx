@@ -36,7 +36,6 @@ const web: Cluster = {
   mesh: [{ name: "db", refused: "it does not list this cluster" }],
 };
 
-// The clusters a peer can be chosen from: only the other Cilium clusters of the same namespace.
 const clusters = [
   web,
   cluster("clusters", "db", { cni: "cilium" }),

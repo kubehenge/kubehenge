@@ -16,10 +16,8 @@ import { poolLabel } from "./pool-machine";
 import type { Cluster, WorkerPool } from "./types";
 import { BreakableText, Dialog, ErrorBox, stageLabel, useChange } from "./ui";
 
-/** poolNodes are the labels and taints a pool's workers get: its own, or the cluster's for its workers. */
 export const poolNodes = (c: Cluster, p: WorkerPool): NodeSettings => nodesOf(p.nodes ?? c.variables["workerNodes"]);
 
-/** NodeTags shows labels and taints as small tags. */
 export function NodeTags({ nodes }: { nodes: NodeSettings }): JSX.Element | null {
   if (!hasNodeSettings(nodes)) {
     return null;
@@ -40,7 +38,6 @@ export function NodeTags({ nodes }: { nodes: NodeSettings }): JSX.Element | null
   );
 }
 
-/** NodesDialog edits the labels and taints of a pool's workers, or has the pool take the cluster's. */
 export function NodesDialog({
   cluster: c,
   pool,
@@ -52,7 +49,6 @@ export function NodesDialog({
 }): JSX.Element {
   const was = poolNodes(c, pool);
   const [value, setValue] = useState<NodeSettings>(was);
-  // The pool takes the cluster's again: saved as null.
   const [inherit, setInherit] = useState(false);
   const { busy, error, send } = useChange(c, onClose);
   const problem = inherit ? undefined : nodeSettingsProblem(value);

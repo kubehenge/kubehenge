@@ -5,9 +5,6 @@ import { GateButton } from "./blocked";
 import { useFleet } from "./fleet";
 import { Dialog, ErrorBox, Field, errorMessage, passphraseShort, useStatePassphrase } from "./ui";
 
-// DangerZone holds what cannot be taken back, apart from the settings above it: removing
-// Kubehenge takes the management cluster, its templates, pools, users and roles off Proxmox VE.
-// Every cluster has to be deleted first.
 export function DangerZone({
   running,
   why,
@@ -18,8 +15,6 @@ export function DangerZone({
   onStarted: () => void;
 }): JSX.Element {
   const [open, setOpen] = useState(false);
-  // The server refuses a removal while clusters exist, so the page does not offer one, nor while
-  // it does not know whether any do.
   const fleet = useFleet();
   const clusters = fleet?.clusters?.length;
   let note = "Keeps the appliance";
