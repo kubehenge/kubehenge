@@ -13,7 +13,6 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/pve"
 )
 
-// A machine of a change is in the state its Cluster API object says, since the moment it began.
 func TestAMachineOfAChangeSaysWhereItIs(t *testing.T) {
 	t.Parallel()
 	at := time.Date(2026, 10, 13, 9, 0, 0, 0, time.UTC)
@@ -63,7 +62,6 @@ func TestAMachineOfAChangeSaysWhereItIs(t *testing.T) {
 	}
 }
 
-// The step names the machine it works on now, with the Proxmox VE node where the user sees it.
 func TestAStepNamesTheMachineItWorksOn(t *testing.T) {
 	t.Parallel()
 	at := time.Date(2026, 10, 13, 9, 0, 0, 0, time.UTC)
@@ -93,7 +91,6 @@ func TestAStepNamesTheMachineItWorksOn(t *testing.T) {
 		t.Errorf("places = %+v", st.Machines)
 	}
 
-	// Without a place the node is left out, and a new machine on its way up is named when none goes.
 	booting := machineAt("one-cp-new", controlPlaneRole, metav1.ConditionFalse, at.Add(time.Minute))
 	booting.Status.Phase = "Provisioned"
 	v = changeRun(c, []clusterv1.Machine{booting, worker}, &rec, nil)
@@ -102,7 +99,6 @@ func TestAStepNamesTheMachineItWorksOn(t *testing.T) {
 	}
 }
 
-// A resize concerns the machines it made and those it removes, not the ones that stay.
 func TestAResizeConcernsOnlyTheMachinesItMakesOrRemoves(t *testing.T) {
 	t.Parallel()
 	at := time.Date(2026, 10, 13, 9, 0, 0, 0, time.UTC)
@@ -125,7 +121,6 @@ func runMachineNames(list []runMachine) []string {
 	return names
 }
 
-// The run shows a machine's node, VM and console as the machines read does: only where the user sees the VM.
 func TestAChangeRunShowsVMsOnlyWhereTheUserMaySeeThem(t *testing.T) {
 	t.Parallel()
 	machine := func(name, infra string) *clusterv1.Machine {

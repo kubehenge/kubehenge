@@ -8,13 +8,8 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 )
 
-// sectionBackups is the cluster's backups view, which an item about its backups leads to.
 const sectionBackups = "backups"
 
-// backupsAttention is what needs a look in a cluster's own backups: the last one that finished
-// failed, or none has completed within twice the schedule's interval, the schedule having come
-// round twice since the last that did, or since it was made. Velero's own schedule says when it
-// runs, so what holds for the interface holds for a cluster set up with kubectl.
 func backupsAttention(schedule *unstructured.Unstructured, backups []backupView, now time.Time) []attentionView {
 	finished, completed := lastOwnBackups(backups)
 	var out []attentionView
@@ -27,8 +22,6 @@ func backupsAttention(schedule *unstructured.Unstructured, backups []backupView,
 	return out
 }
 
-// lastOwnBackups are the cluster's own backups that started last of those that finished and of
-// those that completed, or nil where there is none.
 func lastOwnBackups(backups []backupView) (*backupView, *backupView) {
 	var finished, completed *backupView
 	for i := range backups {
@@ -46,7 +39,6 @@ func lastOwnBackups(backups []backupView) (*backupView, *backupView) {
 	return finished, completed
 }
 
-// lastBackupFailed is the item for the last finished backup when it failed in whole or in part.
 func lastBackupFailed(finished *backupView) (attentionView, bool) {
 	if finished == nil {
 		return attentionView{}, false
@@ -66,8 +58,6 @@ func lastBackupFailed(finished *backupView) (attentionView, bool) {
 	return attentionView{}, false
 }
 
-// backupsOverdue is the item for a schedule that has come round twice since the last completed
-// backup, or since it was made when none has completed.
 func backupsOverdue(schedule *unstructured.Unstructured, completed *backupView, now time.Time) (attentionView, bool) {
 	if schedule == nil {
 		return attentionView{}, false
@@ -89,7 +79,6 @@ func backupsOverdue(schedule *unstructured.Unstructured, completed *backupView, 
 	return attentionView{Severity: severityWarning, Section: sectionBackups, What: "Backups overdue", Message: message, Since: since}, true
 }
 
-// counted is how many of a thing there are, in words: "1 error", "3 errors".
 func counted(n int64, thing string) string {
 	if n == 1 {
 		return "1 " + thing
@@ -97,7 +86,6 @@ func counted(n int64, thing string) string {
 	return fmt.Sprintf("%d %ss", n, thing)
 }
 
-// sentenceOf is what Velero said, as a sentence, or the fallback when it said nothing.
 func sentenceOf(said, fallback string) string {
 	if said == "" {
 		return fallback

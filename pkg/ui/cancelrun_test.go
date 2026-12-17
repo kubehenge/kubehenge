@@ -10,8 +10,6 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/pve"
 )
 
-// Cancelling needs the rights and the CSRF token that starting a run needs. It stops the run under
-// way, which ends failed as cancelled, and says so when nothing runs.
 func TestCancellingTheRun(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)

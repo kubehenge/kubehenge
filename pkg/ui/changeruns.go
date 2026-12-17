@@ -13,14 +13,10 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
 )
 
-// changeAnnotation records on a cluster the last change made through the interface: who made it,
-// when, and what each of its settings does to the machines, which its run follows.
 const changeAnnotation = "kubehenge.dev/change"
 
-// runChange is a change of a cluster's settings rolling out.
 const runChange = "change"
 
-// How far a step of a run has come.
 const (
 	stepDone    = "done"
 	stepRunning = "running"
@@ -28,31 +24,24 @@ const (
 	stepFailed  = "failed"
 )
 
-// changesShown is how long after it was made a change still counts as a run.
 const changesShown = 24 * time.Hour
 
-// runStep is one step of a run, in the order the run takes them.
 type runStep struct {
-	Name string `json:"name"`
-	// At is when a finished step ended, so that the time each took shows.
-	At     *time.Time `json:"at,omitempty"`
-	State  string     `json:"state"`
-	Detail string     `json:"detail,omitempty"`
-	// How says in what order the step takes its machines.
-	How string `json:"how,omitempty"`
-	// Machines are those the step concerns, where it works on machines.
+	Name     string       `json:"name"`
+	At       *time.Time   `json:"at,omitempty"`
+	State    string       `json:"state"`
+	Detail   string       `json:"detail,omitempty"`
+	How      string       `json:"how,omitempty"`
 	Machines []runMachine `json:"machines,omitempty"`
 }
 
 type changeRecord struct {
-	By string    `json:"by"`
-	At time.Time `json:"at"`
-	// From is the version the cluster ran when the change upgraded it.
+	By       string          `json:"by"`
+	At       time.Time       `json:"at"`
 	From     string          `json:"from,omitempty"`
 	Settings []plannedChange `json:"settings"`
 }
 
-// recordChange notes a change on the cluster it is made on, in the same update.
 func recordChange(c *clusterv1.Cluster, by, from string, at time.Time, settings []plannedChange) {
 	raw, err := json.Marshal(changeRecord{By: by, From: from, At: at.UTC().Truncate(time.Second), Settings: settings})
 	if err != nil {
@@ -73,8 +62,6 @@ func changeOf(c *clusterv1.Cluster) (changeRecord, bool) {
 	return rec, true
 }
 
-// recentChange is a cluster's last change, while it still counts as a run: for a day, and for as
-// long as its upgrade runs or its machines are stalled.
 func recentChange(c *clusterv1.Cluster, now time.Time) (changeRecord, bool) {
 	rec, ok := changeOf(c)
 	return rec, ok && (now.Sub(rec.At) <= changesShown || provisioner.UpgradeRunning(c) || stalled(c) != "")
@@ -84,12 +71,9 @@ func (rec *changeRecord) does(effects ...string) bool {
 	return slices.ContainsFunc(rec.Settings, func(p plannedChange) bool { return slices.Contains(effects, p.Effect) })
 }
 
-// replaced counts the machines of a role a change has to replace: those made since it, ready, of
-// those the cluster asks for, and those left from before it.
 type replaced struct {
 	fresh, old, want int
-	// last is when the newest of the fresh machines was made.
-	last time.Time
+	last             time.Time
 }
 
 func (r replaced) step(name string) runStep {
@@ -103,8 +87,6 @@ func (r replaced) step(name string) runStep {
 	return st
 }
 
-// changeRun is a cluster's last change as a run: accepted, then the machines it replaces or adds,
-// then the cluster settling on it.
 func changeRun(c *clusterv1.Cluster, machines []clusterv1.Machine, rec *changeRecord, where placer) runView {
 	v := runView{
 		ID: "change/" + clusterKey(c.Namespace, c.Name), Kind: runChange, Namespace: c.Namespace, Cluster: c.Name,
@@ -157,15 +139,11 @@ func changeRun(c *clusterv1.Cluster, machines []clusterv1.Machine, rec *changeRe
 	case settle.State == stepDone:
 		v.State, v.Phase, v.Finished = runSucceeded, "", &last
 	case stalled(c) != "":
-		// Still under way, as Cluster API keeps at it, but waiting for someone to look.
 		v.State, v.Error = runStalled, stalled(c)
 	}
 	return v
 }
 
-// pickedUp is the step between a change being accepted and the cluster's topology carrying it,
-// after which its machines start to roll. It is done once the topology is reconciled at the
-// cluster's current generation, or a machine made since the change shows the rollout began.
 func pickedUp(c *clusterv1.Cluster, machines []clusterv1.Machine, at time.Time) runStep {
 	step := runStep{Name: "Start rollout", State: stepDone}
 	if slices.ContainsFunc(machines, func(m clusterv1.Machine) bool { return m.CreationTimestamp.After(at) }) {
@@ -185,8 +163,6 @@ func pickedUp(c *clusterv1.Cluster, machines []clusterv1.Machine, at time.Time) 
 	return step
 }
 
-// settleStep waits for the steps before it, then for the cluster's topology to take the change in
-// and the cluster to be available, and says when it became so.
 func settleStep(c *clusterv1.Cluster, before []runStep) (runStep, time.Time) {
 	settle := runStep{Name: "Cluster ready", State: stepWaiting}
 	if slices.ContainsFunc(before, func(s runStep) bool { return s.State != stepDone }) {
@@ -212,7 +188,6 @@ func settleStep(c *clusterv1.Cluster, before []runStep) (runStep, time.Time) {
 	return settle, time.Time{}
 }
 
-// phaseOf says how far a run has come: the step it is on, with how far that has.
 func phaseOf(steps []runStep) string {
 	for _, s := range steps {
 		if s.State != stepRunning {
@@ -226,8 +201,6 @@ func phaseOf(steps []runStep) string {
 	return ""
 }
 
-// rolesSince counts the control-plane machines and the workers made since a change, ready, and
-// those still there from before it.
 func rolesSince(c *clusterv1.Cluster, machines []clusterv1.Machine, at time.Time) (replaced, replaced) {
 	var controlPlane, workers replaced
 	for i := range machines {
@@ -251,8 +224,6 @@ func rolesSince(c *clusterv1.Cluster, machines []clusterv1.Machine, at time.Time
 	return controlPlane, workers
 }
 
-// wanted are the control-plane machines and the workers a cluster asks for. An autoscaled pool
-// asks for those it has.
 func wanted(c *clusterv1.Cluster, machines []clusterv1.Machine) (int, int) {
 	has := map[string]int{}
 	controlPlane := 0
@@ -282,8 +253,6 @@ func wanted(c *clusterv1.Cluster, machines []clusterv1.Machine) (int, int) {
 	return controlPlane, workers
 }
 
-// scaled is the step of a change that adds or removes machines: done once the cluster has the
-// machines it asks for, each ready.
 func scaled(c *clusterv1.Cluster, machines []clusterv1.Machine) runStep {
 	controlPlane, workers := wanted(c, machines)
 	ready, all := 0, 0

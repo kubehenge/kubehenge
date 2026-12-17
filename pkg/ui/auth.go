@@ -31,37 +31,20 @@ func (s *Server) realms(w http.ResponseWriter, r *http.Request) {
 }
 
 type sessionView struct {
-	User string `json:"user"`
-	CSRF string `json:"csrf"`
-	// SecondFactor is set while the user still has to give one.
-	SecondFactor *secondFactorView `json:"secondFactor,omitempty"`
-	// Headlamp is the port of the shared Headlamp server on the interface's host name, if one runs.
-	Headlamp int `json:"headlamp,omitempty"`
-	// CanCreate tells whether the user may create clusters, so the interface need not offer what
-	// the server will refuse. Unset when not known.
-	CanCreate *bool `json:"canCreate,omitempty"`
-	// CanTrust tells whether the user holds Sys.Modify on the workload pool, which installing
-	// Rancher and trusting identity providers of one's own need. Unset when not known.
-	CanTrust *bool `json:"canTrust,omitempty"`
-	// Namespace is where the interface creates clusters unless the creator chooses another of
-	// Namespaces, so it can offer the ones a new cluster can be linked with.
-	Namespace string `json:"namespace,omitempty"`
-	// Namespaces are every namespace the interface creates and changes clusters in, Namespace
-	// first. Unset when not known.
-	Namespaces []string `json:"namespaces,omitempty"`
-	// SharedBackupKeys tells, for each namespace the user can read it in, whether the access key for
-	// every cluster is stored there. A namespace left out is one it could not be read in.
-	SharedBackupKeys map[string]bool `json:"sharedBackupKeys,omitempty"`
-	// Version is the release this server runs.
-	Version string `json:"version,omitempty"`
+	User             string            `json:"user"`
+	CSRF             string            `json:"csrf"`
+	SecondFactor     *secondFactorView `json:"secondFactor,omitempty"`
+	Headlamp         int               `json:"headlamp,omitempty"`
+	CanCreate        *bool             `json:"canCreate,omitempty"`
+	CanTrust         *bool             `json:"canTrust,omitempty"`
+	Namespace        string            `json:"namespace,omitempty"`
+	Namespaces       []string          `json:"namespaces,omitempty"`
+	SharedBackupKeys map[string]bool   `json:"sharedBackupKeys,omitempty"`
+	Version          string            `json:"version,omitempty"`
 }
 
-// signedInView describes a signed-in session. Where the interface manages clusters is an addition
-// to it: a management cluster that does not answer leaves it unknown rather than the user signed
-// out.
 func (s *Server) signedInView(ctx context.Context, username string, sess *session) sessionView {
 	v := sessionView{User: username, Namespace: s.Namespace, Version: release.Version}
-	// An API token's requests have no session, nor a CSRF token to send.
 	if sess != nil {
 		v.CSRF = sess.csrf
 	}
@@ -82,8 +65,6 @@ type secondFactorView struct {
 	Recovery []int `json:"recovery,omitempty"`
 }
 
-// withRealm adds the chosen realm to a user name. A name with an @ of its own, such as an Active
-// Directory principal name, gets it too, unless what follows its last @ is a realm already.
 func (s *Server) withRealm(ctx context.Context, username, realm string) string {
 	at := strings.LastIndex(username, "@")
 	switch {
@@ -156,11 +137,6 @@ func (s *Server) signIn(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// signInWithToken opens a browser session for a Proxmox VE API token, the way in for a user whose
-// only second factor is a security key, which answers on Proxmox VE's own page alone. The token
-// counts against the same limits as a wrong password, and the session has the same lifetime and
-// CSRF token. Its privileges are the token's own, which Proxmox VE already cuts down to its user's
-// where the token has privilege separation.
 func (s *Server) signInWithToken(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		ID     string `json:"id"`
@@ -184,18 +160,10 @@ func (s *Server) signInWithToken(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, s.signedInView(r.Context(), ticket.Username, sess))
 }
 
-// maxUsernameLength is the longest sign-in name Proxmox VE takes, realm included. It answers a
-// longer one with a 400 that has nothing to do with the password.
 const maxUsernameLength = 64
 
-// signInRefused is the one answer to every refused password. Proxmox VE answers a wrong password,
-// an unknown or disabled user and a missing second factor all the same, so this text does too.
 const signInRefused = "Sign-in failed. Check the user name, password and realm, or set up the required second factor."
 
-// secondFactorRefused says what a refused second factor can mean. Proxmox VE answers a wrong code,
-// a factor locked after too many tries and a cluster without quorum (which cannot write the
-// factor's state, a used recovery key or a TOTP code's counter) with the same 401. The user has
-// given the right password, so naming them tells no stranger anything.
 func secondFactorRefused(kind string, c *pve.Challenge) string {
 	switch {
 	case kind == "recovery":
@@ -207,8 +175,6 @@ func secondFactorRefused(kind string, c *pve.Challenge) string {
 	}
 }
 
-// refusedAsClient tells whether Proxmox VE refused the request itself as malformed or not allowed.
-// On a sign-in that must read as a wrong password, since a stranger learns from nothing else.
 func refusedAsClient(err error) bool {
 	apiErr, ok := errors.AsType[*pve.APIError](err)
 	return ok && strings.HasPrefix(apiErr.Status, "4")
@@ -277,8 +243,6 @@ func (s *Server) whoAmI(w http.ResponseWriter, r *http.Request, u user) {
 	writeJSON(w, http.StatusOK, v)
 }
 
-// sharedBackupKeys reads, under the user's own rights, whether each namespace holds the access key
-// the controller falls back to for a cluster without one of its own.
 func sharedBackupKeys(ctx context.Context, kube client.Client, namespaces []string) map[string]bool {
 	if kube == nil {
 		return nil
@@ -302,8 +266,6 @@ func (s *Server) signOut(w http.ResponseWriter, r *http.Request, u user) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// clientAddress is the connection's peer, or behind a trusted proxy (Server.TrustedProxies) the
-// client it forwards for. Forwarding headers from any other peer are not believed.
 func clientAddress(r *http.Request) string {
 	if peer, ok := r.Context().Value(clientAddressKey{}).(string); ok {
 		return peer
@@ -315,10 +277,6 @@ func clientAddress(r *http.Request) string {
 	return host
 }
 
-// signInCounts are what a guess at a user's password or second factor counts against: the user at
-// the client's address, and the address whichever user it names. Nothing counts per user alone,
-// which would let anyone lock root@pam or any administrator out from anywhere. Proxmox VE's own
-// page has no such count either.
 func signInCounts(username string, r *http.Request) []count {
 	address := clientAddress(r)
 	return []count{
@@ -327,40 +285,30 @@ func signInCounts(username string, r *http.Request) []count {
 	}
 }
 
-// passphraseCount is what a guess at the appliance's state passphrase counts against: the
-// signed-in user who makes it.
 func passphraseCount(u user) count {
 	return count{key: "passphrase:" + u.ticket.Username, allowed: failuresAllowed}
 }
 
-// maxLimiterKeys bounds the memory an attacker can make the limiter use with many keys.
 const maxLimiterKeys = 10000
 
-// count is one key a guess counts against, with the failures it allows within the window.
 type count struct {
 	key     string
 	allowed int
 }
 
-// limiter refuses a key once it has used up its failures within window, so passwords and codes
-// cannot be guessed through the interface faster than an attacker could on Proxmox VE's own page.
 type limiter struct {
 	window time.Duration
 	now    func() time.Time
 
 	mu       sync.Mutex
 	failures map[string][]time.Time
-	// pending are the guesses still being checked, by key, which count as failures until they are
-	// known: parallel requests would otherwise all pass before the first of them failed.
-	pending map[string]int
+	pending  map[string]int
 }
 
 func newLimiter(window time.Duration) *limiter {
 	return &limiter{window: window, now: time.Now, failures: map[string][]time.Time{}, pending: map[string]int{}}
 }
 
-// reserve takes a guess from every count and returns what to call once the guess is checked, with
-// whether it was wrong. False when one of the counts has none left, and none is taken.
 func (l *limiter) reserve(counts ...count) (func(failed bool), bool) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -386,7 +334,6 @@ func (l *limiter) reserve(counts ...count) (func(failed bool), bool) {
 	}, true
 }
 
-// settle gives back the guesses counts took. l.mu is held.
 func (l *limiter) settle(counts []count) {
 	for _, c := range counts {
 		l.pending[c.key]--
@@ -396,7 +343,6 @@ func (l *limiter) settle(counts []count) {
 	}
 }
 
-// fail records a wrong guess against counts. l.mu is held.
 func (l *limiter) fail(counts []count) {
 	now := l.now()
 	for _, c := range counts {

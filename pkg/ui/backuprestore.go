@@ -24,34 +24,23 @@ import (
 )
 
 const (
-	// maxRestoreNames bounds the namespaces, or the kinds, one list of a restore names.
-	maxRestoreNames = 100
-	// maxResultMessages bounds the warnings, or the errors, a restore's results carry to the page.
+	maxRestoreNames   = 100
 	maxResultMessages = 500
-	// maxResultsSize bounds a restore's results as Velero wrote them, unpacked.
-	maxResultsSize = 16 << 20
-	// downloadPoll is how often the interface looks whether Velero has signed the link it asked for.
-	downloadPoll = 250 * time.Millisecond
+	maxResultsSize    = 16 << 20
+	downloadPoll      = 250 * time.Millisecond
 )
 
-// restoreRequest is what a restore is asked for: a backup, what of it to bring back, every
-// namespace and kind of it when none are named, and whether the volumes' data comes back with it.
 type restoreRequest struct {
 	Backup             string   `json:"backup"`
 	Namespaces         []string `json:"namespaces"`
 	ExcludedNamespaces []string `json:"excludedNamespaces"`
 	Resources          []string `json:"resources"`
 	ExcludedResources  []string `json:"excludedResources"`
-	// VolumeData unset brings the volumes' data back.
-	VolumeData *bool `json:"volumeData"`
+	VolumeData         *bool    `json:"volumeData"`
 }
 
 func (req *restoreRequest) volumeData() bool { return req.VolumeData == nil || *req.VolumeData }
 
-// restore brings back a backup into the cluster, of the cluster's own or of one whose backups it
-// reads, whole or in part. What the cluster still has is left as it is. It needs Sys.Modify on the
-// cluster's pool, as the admin kubeconfig does: a restore writes whatever the backup holds, Secrets
-// and RBAC among it, and VM.Audit on the pool of the cluster whose backup it is.
 func (s *Server) restore(w http.ResponseWriter, r *http.Request, u user) {
 	c, ok := s.liveCluster(w, r, u, privKubeconfig)
 	if !ok {
@@ -105,8 +94,6 @@ func (s *Server) restore(w http.ResponseWriter, r *http.Request, u user) {
 	writeJSON(w, http.StatusCreated, view)
 }
 
-// refuseBusyRestore answers a restore that would run beside another of the cluster, or read a backup
-// that is being deleted.
 func (s *Server) refuseBusyRestore(ctx context.Context, w http.ResponseWriter, r *http.Request, v dynamic.Interface, c *clusterv1.Cluster, backup *unstructured.Unstructured) bool {
 	ns := provisioner.VeleroNamespace
 	restores, err := v.Resource(veleroRestores).Namespace(ns).List(ctx, metav1.ListOptions{Limit: veleroListLimit})
@@ -132,9 +119,6 @@ func (s *Server) refuseBusyRestore(ctx context.Context, w http.ResponseWriter, r
 	return true
 }
 
-// restoreSource checks a restore of a backup of another cluster's: the user has to see that
-// cluster, and its volumes' data comes back only where the cluster's Velero can read it. It
-// answers the request when a check fails, and returns the cluster, or "" for the cluster's own.
 func (s *Server) restoreSource(ctx context.Context, w http.ResponseWriter, r *http.Request, u user, c *clusterv1.Cluster,
 	v dynamic.Interface, backup *unstructured.Unstructured, req *restoreRequest,
 ) (string, bool) {
@@ -167,9 +151,6 @@ func (s *Server) restoreSource(ctx context.Context, w http.ResponseWriter, r *ht
 	return from, true
 }
 
-// restore is the Velero restore the request asks for. Without the volumes' data the pods stay out,
-// as Velero would otherwise hold each restored pod until its volumes' data is back. Their
-// controllers start them again on new, empty volumes.
 func (req *restoreRequest) restore(by string) *unstructured.Unstructured {
 	spec := map[string]any{
 		"backupName": req.Backup, "includedNamespaces": listOr(req.Namespaces, "*"), "restorePVs": req.volumeData(),
@@ -195,7 +176,6 @@ func (req *restoreRequest) restore(by string) *unstructured.Unstructured {
 	return restore
 }
 
-// listOr is names as a JSON list, or the fallbacks when there are none.
 func listOr(names []string, fallback ...string) []any {
 	if len(names) == 0 {
 		names = fallback
@@ -235,7 +215,6 @@ func (req *restoreRequest) valid() error {
 	return nil
 }
 
-// names checks a list of a restore's names: each valid, each once, a bounded number.
 func names(what string, list []string, check func(string) []string) error {
 	if len(list) > maxRestoreNames {
 		return fmt.Errorf("choose at most %d %ss per list", maxRestoreNames, what)
@@ -262,21 +241,17 @@ func overlap(a, b []string) string {
 	return ""
 }
 
-// veleroResult is one half of a restore's results as Velero writes them: its own messages, those
-// of cluster-wide resources, and those of each namespace.
 type veleroResult struct {
 	Velero     []string            `json:"velero"`
 	Cluster    []string            `json:"cluster"`
 	Namespaces map[string][]string `json:"namespaces"`
 }
 
-// resultsView is a restore's warnings, or its errors, by where they arose.
 type resultsView struct {
 	Velero     []string           `json:"velero"`
 	Cluster    []string           `json:"cluster"`
 	Namespaces []namespaceResults `json:"namespaces"`
-	// More counts the messages past those carried.
-	More int `json:"more,omitempty"`
+	More       int                `json:"more,omitempty"`
 }
 
 type namespaceResults struct {
@@ -284,14 +259,11 @@ type namespaceResults struct {
 	Messages  []string `json:"messages"`
 }
 
-// restoreResults are what a restore that has finished left in its results.
 type restoreResults struct {
 	Warnings resultsView `json:"warnings"`
 	Errors   resultsView `json:"errors"`
 }
 
-// restoreResultsOf reads a restore's results: the messages of each place, at most
-// maxResultMessages of them.
 func restoreResultsOf(r io.Reader) (restoreResults, error) {
 	zr, err := gzip.NewReader(r)
 	if err != nil {
@@ -324,9 +296,6 @@ func resultsOf(r veleroResult) resultsView {
 	return v
 }
 
-// showRestoreResults answers with a finished restore's warnings and errors by namespace, which
-// Velero keeps in the target beside the backup, through a DownloadRequest as its CLI does. Seeing
-// them needs what seeing the restore does: VM.Audit on the cluster's pool.
 func (s *Server) showRestoreResults(w http.ResponseWriter, r *http.Request, u user) {
 	c, _, ok := s.cluster(w, r, u)
 	if !ok {
@@ -354,8 +323,6 @@ func (s *Server) showRestoreResults(w http.ResponseWriter, r *http.Request, u us
 	s.writeRestoreResults(ctx, w, u, c, name, of, link)
 }
 
-// restoreResultsLink finds a finished restore's results: the cluster in whose folder of the target
-// they are, and the link Velero signed to them. It answers the request when it cannot.
 func (s *Server) restoreResultsLink(ctx context.Context, w http.ResponseWriter, r *http.Request, v dynamic.Interface, c *clusterv1.Cluster, name string) (string, string, bool) {
 	var of, link string
 	restore, err := v.Resource(veleroRestores).Namespace(provisioner.VeleroNamespace).Get(ctx, name, metav1.GetOptions{})
@@ -383,8 +350,6 @@ func (s *Server) restoreResultsLink(ctx context.Context, w http.ResponseWriter, 
 	return of, link, true
 }
 
-// writeRestoreResults answers with the results behind Velero's link, read from the folder of the
-// cluster of in the target.
 func (s *Server) writeRestoreResults(ctx context.Context, w http.ResponseWriter, u user, c *clusterv1.Cluster, name, of, link string) {
 	targets := &provisioner.ClusterTargets{Client: u.kube, ClassNamespace: s.ClassNamespace}
 	body, err := targets.VeleroDownload(ctx, c, of, link)
@@ -407,9 +372,6 @@ func (s *Server) writeRestoreResults(ctx context.Context, w http.ResponseWriter,
 	writeJSON(w, http.StatusOK, results)
 }
 
-// restoredFrom is the cluster in whose folder of the target a restore's backup is: the cluster's
-// own, or the one whose backups its location holds. A backup gone since was the cluster's own as far
-// as can be told.
 func restoredFrom(ctx context.Context, v dynamic.Interface, c *clusterv1.Cluster, backup string) (string, error) {
 	ns := provisioner.VeleroNamespace
 	b, err := v.Resource(veleroBackups).Namespace(ns).Get(ctx, backup, metav1.GetOptions{})
@@ -433,7 +395,6 @@ func restoredFrom(ctx context.Context, v dynamic.Interface, c *clusterv1.Cluster
 	return "", fmt.Errorf("location %s is none of Kubehenge's", location)
 }
 
-// veleroDownloadLink asks Velero for a link to one of its files, and waits until it has signed one.
 func veleroDownloadLink(ctx context.Context, v dynamic.Interface, kind, name string) (string, error) {
 	req := &unstructured.Unstructured{Object: map[string]any{"spec": map[string]any{
 		"target": map[string]any{"kind": kind, "name": name},

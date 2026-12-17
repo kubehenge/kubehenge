@@ -15,7 +15,6 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
 )
 
-// meshed is a cluster of the default namespace that runs Cilium with Cluster Mesh on. It lists peers.
 func meshed(name string, id int, pods string, peers ...string) *clusterv1.Cluster {
 	c := cluster("default", name)
 	c.Annotations = map[string]string{provisioner.CiliumClusterIDAnnotation: strconv.Itoa(id)}
@@ -69,7 +68,6 @@ func TestClustersTellHowTheirMeshPeersStand(t *testing.T) {
 			t.Errorf("admin, %s: peers %v, want %v", path, got, want)
 		}
 	}
-	// The viewer sees one alone: of the others, only that two linked back.
 	v := h.browser()
 	v.signIn("viewer@pve")
 	hidden := map[string]string{"two": "", "three": hiddenPeer, "four": hiddenPeer}

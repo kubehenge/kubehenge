@@ -11,7 +11,6 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
 )
 
-// keepBusy makes a cluster that a Talos upgrade keeps busy.
 func keepBusy(t *testing.T, h *harness, name string) {
 	t.Helper()
 	c := noted(provisioner.TalosUpgradingAnnotation)

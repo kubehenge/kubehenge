@@ -14,11 +14,8 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
 )
 
-// certificatesVariable issues certificates for a cluster's ingress and Gateway.
 const certificatesVariable = "certificates"
 
-// sharesDNS01 reports whether a certificates value takes the DNS-01 credential stored for every
-// cluster. A value that cannot be read takes nothing.
 func sharesDNS01(raw json.RawMessage) bool {
 	if raw == nil || string(raw) == jsonNull {
 		return false
@@ -27,10 +24,6 @@ func sharesDNS01(raw json.RawMessage) bool {
 	return json.Unmarshal(raw, &c) == nil && c.SharesDNS01Credential()
 }
 
-// checkSharedDNS01 checks a certificates value that switches the credential stored for every
-// cluster on, from current, which held, the user's privileges on path, have to allow. It answers
-// the request when they do not. That credential can write the zone's records for every cluster that
-// uses it, so handing it to one more cluster needs what trusting another identity provider does.
 func checkSharedDNS01(w http.ResponseWriter, u user, path string, held map[string]bool, raw, current json.RawMessage) bool {
 	if !sharesDNS01(raw) || sharesDNS01(current) || held[privKubeconfig] {
 		return true
@@ -41,9 +34,6 @@ func checkSharedDNS01(w http.ResponseWriter, u user, path string, held map[strin
 	return false
 }
 
-// ingressCA hands out the certificate of the CA a cluster's certificates come from with the issuer
-// ca, for its users to trust, never its key. Naming privSee keeps to the interface's namespace,
-// whose Secrets alone it may read.
 func (s *Server) ingressCA(w http.ResponseWriter, r *http.Request, u user) {
 	c, _, ok := s.cluster(w, r, u, privSee)
 	if !ok {
@@ -64,9 +54,6 @@ func (s *Server) ingressCA(w http.ResponseWriter, r *http.Request, u user) {
 	_, _ = w.Write(secret.Data[corev1.TLSCertKey])
 }
 
-// stampCredentialsStored marks the clusters given as using a credential that just changed, so that
-// the controller takes it to them at once. The credential itself is stored by then: a cluster left
-// unmarked gets it at the controller's next resync, so a failure is only logged.
 func (s *Server) stampCredentialsStored(r *http.Request, u user, clusters ...*clusterv1.Cluster) {
 	at := time.Now().UTC().Format(time.RFC3339)
 	for _, c := range clusters {
@@ -77,8 +64,6 @@ func (s *Server) stampCredentialsStored(r *http.Request, u user, clusters ...*cl
 	}
 }
 
-// sharingDNS01 lists the clusters of the interface's namespace that take the DNS-01 credential
-// stored for every cluster.
 func (s *Server) sharingDNS01(r *http.Request, u user) []*clusterv1.Cluster {
 	var list clusterv1.ClusterList
 	if err := u.kube.List(r.Context(), &list, client.InNamespace(s.Namespace)); err != nil {

@@ -20,10 +20,6 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/pve"
 )
 
-// The actions the interface offers, each as a key of the blocked maps. A map holds the actions
-// whose preconditions fail now, each with its reason in a few words, so that the interface, the
-// palette and the CLI refuse before anything is filled in. An action that is not in the map may
-// start.
 const (
 	actionApply             = "apply"
 	actionRemove            = "remove"
@@ -54,16 +50,12 @@ const (
 	actionSilence       = "silence"
 )
 
-// block is why an action cannot start now, in a few words, and where the thing in the way can be
-// seen: the page of the run that holds it, or of the administration step that clears it.
 type block struct {
 	Why  string `json:"why"`
 	Link string `json:"link,omitempty"`
-	// Fix is what to do about it, which only a refusal's sentence says.
-	Fix string `json:"-"`
+	Fix  string `json:"-"`
 }
 
-// refusal is the sentence a write handler answers a blocked action with.
 func (b block) refusal() string {
 	if b.Fix != "" {
 		return b.Why + ". " + b.Fix
@@ -77,12 +69,8 @@ const (
 	backupsOff   = "Backups off"
 )
 
-// holding is what keeps a job from starting now, named for the run that holds the job slot or the
-// updater's lock, with that run's page. It is empty when nothing does.
 func (s *Server) holding() block { return s.heldBy(func(*runView) bool { return true }) }
 
-// managementHolding is holding for the runs of the management cluster alone, which keep a cluster
-// from being created now: it is being applied, upgraded, restored or removed.
 func (s *Server) managementHolding() block {
 	b := s.heldBy(func(v *runView) bool { return v.Kind == runManagement })
 	if b.Link == "" {
@@ -106,7 +94,6 @@ func (s *Server) heldBy(match func(*runView) bool) block {
 	return block{}
 }
 
-// holdingRun names a run that is under way for what it does, and links its page.
 func holdingRun(v *runView) block {
 	why := v.What + " under way"
 	switch {
@@ -126,12 +113,8 @@ func holdingRun(v *runView) block {
 	return block{Why: why, Link: runPath(v.ID)}
 }
 
-// runPath is the interface's page of a run.
 func runPath(id string) string { return "/runs/" + id }
 
-// applianceBlocks are the appliance's actions that cannot start now. Every one of them waits for the
-// job slot and the updater's lock, which holding reads, and those on the management cluster wait for
-// it to exist.
 func (s *Server) applianceBlocks(ready bool) map[string]block {
 	b := map[string]block{}
 	if s.Appliance == nil {
@@ -149,8 +132,6 @@ func (s *Server) applianceBlocks(ready bool) map[string]block {
 	return b
 }
 
-// clusterBlocks are a cluster's actions that cannot start now, from the refusals the write
-// handlers answer with.
 func clusterBlocks(c *clusterv1.Cluster, now time.Time) map[string]block {
 	b := map[string]block{}
 	if !c.DeletionTimestamp.IsZero() {
@@ -184,12 +165,8 @@ func clusterBlocks(c *clusterv1.Cluster, now time.Time) map[string]block {
 	return b
 }
 
-// changeActions are what a cluster refuses while it is being upgraded or changed, until that has
-// settled: its sizes, version, pools, options and add-ons, its backups and restores, and its deletion.
 var changeActions = []string{actionScale, actionUpgrade, actionAddPool, actionOptions, actionAddonChanges, actionBackUp, actionRestore, actionDelete}
 
-// changing is the upgrade or change that has the cluster's topology rolling out now, as a block that
-// links to its run. A change that has stalled is not one: it waits for someone to act on the cluster.
 func changing(c *clusterv1.Cluster, now time.Time) (block, bool) {
 	if why := provisioner.Busy(c); why != "" {
 		return block{Why: why}, true
@@ -216,8 +193,6 @@ func changing(c *clusterv1.Cluster, now time.Time) (block, bool) {
 	return b, true
 }
 
-// busyClusters names the clusters that are being upgraded, changed or restored now, read fresh from
-// the management cluster. A management cluster that does not answer has none to name.
 func (s *Server) busyClusters(ctx context.Context) []string {
 	kube := s.currentKube()
 	if kube == nil {
@@ -238,12 +213,8 @@ func (s *Server) busyClusters(ctx context.Context) []string {
 	return names
 }
 
-// managementUnanswered is the reason every way in gives while the management cluster does not answer.
 const managementUnanswered = "Management cluster not answering"
 
-// createBlock is what keeps a cluster from being created now: the management cluster is being
-// applied, upgraded, restored or removed, it does not answer, or no Proxmox VE node answers. It is
-// the zero block when one can.
 func (s *Server) createBlock(r *http.Request, u user) block {
 	if b := s.managementHolding(); b.Why != "" {
 		return b
@@ -258,8 +229,6 @@ func (s *Server) createBlock(r *http.Request, u user) block {
 	return block{}
 }
 
-// managementAnswers tells whether the management cluster's API server answers. Any reply counts,
-// a refusal included: only a failure to reach it does not.
 func (s *Server) managementAnswers(ctx context.Context, kube client.Client) bool {
 	if kube == nil {
 		return true
@@ -270,7 +239,6 @@ func (s *Server) managementAnswers(ctx context.Context, kube client.Client) bool
 	return err == nil || errors.As(err, &status)
 }
 
-// refuseCreate answers a create that createBlock keeps from starting, and returns true when it did.
 func (s *Server) refuseCreate(w http.ResponseWriter, r *http.Request, u user) bool {
 	b := s.createBlock(r, u)
 	if b.Why != "" {
@@ -279,8 +247,6 @@ func (s *Server) refuseCreate(w http.ResponseWriter, r *http.Request, u user) bo
 	return b.Why != ""
 }
 
-// refuseUnanswered answers what starts work on the management cluster while it does not answer, and
-// returns true when it did. It says what createBlock says, so that every way in reads the same.
 func (s *Server) refuseUnanswered(w http.ResponseWriter, r *http.Request, kube client.Client) bool {
 	if s.managementAnswers(r.Context(), kube) {
 		return false
@@ -289,7 +255,6 @@ func (s *Server) refuseUnanswered(w http.ResponseWriter, r *http.Request, kube c
 	return true
 }
 
-// whileAnswering runs next only while the management cluster answers.
 func (s *Server) whileAnswering(next func(http.ResponseWriter, *http.Request, user)) func(http.ResponseWriter, *http.Request, user) {
 	return func(w http.ResponseWriter, r *http.Request, u user) {
 		if !s.refuseUnanswered(w, r, u.kube) {
@@ -298,8 +263,6 @@ func (s *Server) whileAnswering(next func(http.ResponseWriter, *http.Request, us
 	}
 }
 
-// refuseWhileChanging answers a request that the cluster's upgrade or change in progress keeps from
-// starting, the one reason the blocked map shows, and returns true when it did.
 func (s *Server) refuseWhileChanging(w http.ResponseWriter, c *clusterv1.Cluster) bool {
 	b, ok := changing(c, s.now())
 	switch {
@@ -312,7 +275,6 @@ func (s *Server) refuseWhileChanging(w http.ResponseWriter, c *clusterv1.Cluster
 	return ok
 }
 
-// capitalised starts a refusal's sentence with a capital, as a state word.
 func capitalised(s string) string {
 	if s == "" {
 		return s

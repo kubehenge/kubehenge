@@ -29,25 +29,16 @@ type fakeLogLine struct {
 	text string
 }
 
-// apiServerFake serves the API server pods and their logs over HTTP, as the API server and the
-// kubelet do. A log is served with timestamps from SinceTime in whole seconds, followed or cut at
-// LimitBytes. Only each log's current file is served: rotate drops the lines before it, but a
-// stream that follows the log goes on into the new file. The previous container's log is served
-// where the kubelet still has it.
 type apiServerFake struct {
-	mu        sync.Mutex
-	pods      map[string]*corev1.Pod
-	files     map[string][]fakeLogLine
-	followers map[string][]*fakeFollower
-	// previous is the previous container's log, by pod, where there is one.
-	previous map[string][]fakeLogLine
-	// opens and previousOpens are where each read of the current and the previous log started.
+	mu                   sync.Mutex
+	pods                 map[string]*corev1.Pod
+	files                map[string][]fakeLogLine
+	followers            map[string][]*fakeFollower
+	previous             map[string][]fakeLogLine
 	opens, previousOpens map[string][]time.Time
 	srv                  *httptest.Server
 }
 
-// fakeFollower is one stream that follows a log. A value on quit ends it, a nil one as the end of
-// a container that stopped and an error as a connection lost.
 type fakeFollower struct {
 	lines chan string
 	quit  chan error
@@ -70,8 +61,6 @@ func newAPIServerFake(t *testing.T, pods ...string) *apiServerFake {
 	return api
 }
 
-// server is an interface that reaches the fake, with the audit log switched on and a clock an hour
-// past the first line.
 func (api *apiServerFake) server(t *testing.T, log io.Writer, clock func() time.Time) *Server {
 	t.Helper()
 	on := &corev1.ConfigMap{Data: map[string]string{apiAuditLogKey: "true"}}
@@ -88,8 +77,6 @@ func (api *apiServerFake) server(t *testing.T, log io.Writer, clock func() time.
 	return s
 }
 
-// line is a line n seconds after auditBase: a person's ConfigMap creation when id is not empty,
-// and a read of about 250 bytes otherwise.
 func (*apiServerFake) line(n int, id string) fakeLogLine {
 	text := auditLine("filler", "get", "admin", "ResponseComplete",
 		`,"objectRef":{"resource":"pods","namespace":"x","name":"y"},"annotations":{"pad":"`+strings.Repeat("p", 60)+`"}`)
@@ -103,7 +90,6 @@ func (*apiServerFake) line(n int, id string) fakeLogLine {
 
 func (l fakeLogLine) String() string { return l.at.Format(time.RFC3339Nano) + " " + l.text + "\n" }
 
-// add writes a line to a pod's log, n seconds after auditBase.
 func (api *apiServerFake) add(pod string, n int, id string) {
 	api.mu.Lock()
 	defer api.mu.Unlock()
@@ -118,8 +104,6 @@ func (api *apiServerFake) write(pod string, n int, id string) {
 	}
 }
 
-// addThenRotate writes a line and has the kubelet rotate the log file at once, before any read in
-// between.
 func (api *apiServerFake) addThenRotate(pod string, n int, id string) {
 	api.mu.Lock()
 	defer api.mu.Unlock()
@@ -127,15 +111,12 @@ func (api *apiServerFake) addThenRotate(pod string, n int, id string) {
 	api.files[pod] = nil
 }
 
-// rotate has the kubelet rotate a pod's log file.
 func (api *apiServerFake) rotate(pod string) {
 	api.mu.Lock()
 	defer api.mu.Unlock()
 	api.files[pod] = nil
 }
 
-// end ends the streams that follow a pod's log: with err as a connection lost, with nil as the end
-// of a container that stopped.
 func (api *apiServerFake) end(pod string, err error) {
 	api.mu.Lock()
 	defer api.mu.Unlock()
@@ -157,7 +138,6 @@ func (api *apiServerFake) pod(name string, change func(*corev1.Pod)) {
 	change(api.pods[name])
 }
 
-// openedFrom is where each stream on the first pod's log started.
 func (api *apiServerFake) openedFrom() []time.Time {
 	api.mu.Lock()
 	defer api.mu.Unlock()
@@ -226,7 +206,6 @@ func linesSince(lines []fakeLogLine, since time.Time) string {
 	return b.String()
 }
 
-// servePrevious serves the previous container's log, or the kubelet's refusal when it has none.
 func (api *apiServerFake) servePrevious(w http.ResponseWriter, pod string, since time.Time) {
 	api.mu.Lock()
 	api.previousOpens[pod] = append(api.previousOpens[pod], since)
@@ -243,15 +222,12 @@ func (api *apiServerFake) servePrevious(w http.ResponseWriter, pod string, since
 	_, _ = io.WriteString(w, linesSince(lines, since))
 }
 
-// forgetPrevious has the kubelet lose the first pod's previous log.
 func (api *apiServerFake) forgetPrevious() {
 	api.mu.Lock()
 	defer api.mu.Unlock()
 	delete(api.previous, apiServerA)
 }
 
-// restart restarts the first pod's container: its log becomes the previous one, and the one before
-// it is gone.
 func (api *apiServerFake) restart() {
 	api.mu.Lock()
 	defer api.mu.Unlock()
@@ -270,7 +246,6 @@ func (api *apiServerFake) restart() {
 	p.Status.ContainerStatuses = []corev1.ContainerStatus{{Name: "kube-apiserver", RestartCount: restarts + 1}}
 }
 
-// previousFrom is where each read of the first pod's previous log started.
 func (api *apiServerFake) previousFrom() []time.Time {
 	api.mu.Lock()
 	defer api.mu.Unlock()
@@ -297,7 +272,6 @@ func (*apiServerFake) follow(w http.ResponseWriter, r *http.Request, f *fakeFoll
 			}
 		case err := <-f.quit:
 			if err != nil {
-				// A connection lost mid-way: the client reads an unexpected end of the body.
 				panic(http.ErrAbortHandler)
 			}
 			for {
@@ -314,13 +288,10 @@ func (*apiServerFake) follow(w http.ResponseWriter, r *http.Request, f *fakeFoll
 	}
 }
 
-// waitAuditKept waits until the activity log holds exactly the changes want, sorted. It wakes on
-// each entry written, so `go test -timeout` is its only bound.
 func waitAuditKept(t *testing.T, s *Server, want ...string) {
 	t.Helper()
 	var got []string
 	for {
-		// Taken before the read, so an entry written after it still wakes the wait.
 		s.activityLog.mu.Lock()
 		changed := s.activityLog.mu.next()
 		s.activityLog.mu.release()
@@ -344,8 +315,6 @@ func waitAuditKept(t *testing.T, s *Server, want ...string) {
 	}
 }
 
-// A change made a few seconds before the kubelet rotates the API server's log file, and after the
-// last read, is kept: the interface reads each line as it is written.
 func TestAChangeIsKeptThoughTheKubeletRotatesItsLogAway(t *testing.T) {
 	t.Parallel()
 	api := newAPIServerFake(t, "kube-apiserver-a")
