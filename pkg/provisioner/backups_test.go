@@ -23,7 +23,6 @@ import (
 	"sigs.k8s.io/yaml"
 )
 
-// testTargets are the backup targets the test classes offer.
 const testTargets = `[{"name":"store","endpoint":"https://s3.example.org:8333","bucket":"backups","prefix":"site/a","caCertificate":"-----BEGIN CERTIFICATE-----\nCA\n-----END CERTIFICATE-----\n","checksums":false},` +
 	`{"name":"aws","bucket":"aws-backups","region":"eu-central-2"}]`
 
@@ -63,8 +62,6 @@ func TestCheckBackups(t *testing.T) {
 	}
 }
 
-// A target an administrator took away holds no cluster that already backs up to it from other
-// edits, but no cluster may switch to it.
 func TestCheckBackupsKeepsATargetThatWent(t *testing.T) {
 	t.Parallel()
 	was := backupsCluster(`{"enabled":true,"target":"old"}`)
@@ -174,8 +171,6 @@ func TestVeleroValues(t *testing.T) {
 	if lookup[string](t, v, "nodeAgent", "podSecurityContext", "seLinuxOptions", "type") != "spc_t" {
 		t.Errorf("the node agent cannot find the pods' volumes on an SELinux node: %v", v["nodeAgent"])
 	}
-	// The node agents read the configuration the chart makes, which has their backup pods read
-	// the volumes through the host.
 	if lookup[string](t, v, "nodeAgent", "extraArgs", 0) != "--node-agent-configmap=velero-node-agent-config" ||
 		lookup[string](t, v, "configMaps", "node-agent-config", "data", "config.json") != `{"privilegedFsBackup":true}` {
 		t.Errorf("the backup pods cannot read the volumes on an SELinux node: %v %v", v["nodeAgent"], v["configMaps"])
@@ -211,7 +206,6 @@ func TestVeleroValuesForAWSAndAnnotatedVolumes(t *testing.T) {
 	}
 }
 
-// storeKeys is a backup credential as the interface stores it.
 func storeKeys(name, cluster string, data map[string]string) *corev1.Secret {
 	s := &corev1.Secret{Namespace: "team-a", Name: name, Labels: map[string]string{CredentialLabel: "backup"}}
 	if cluster != "" {
@@ -256,7 +250,6 @@ func TestBackupCredential(t *testing.T) {
 	}
 }
 
-// The keys that go into the cluster are only its own: the appliance's reach every cluster's backups.
 func TestClusterBackupCredentialIsOnlyTheClusters(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -284,8 +277,6 @@ func TestClusterBackupCredentialIsOnlyTheClusters(t *testing.T) {
 	}
 }
 
-// The keys are made once, kept beside the Cluster without it owning them, and Velero's chart waits
-// until its Secrets are in the cluster.
 func TestReconcileMakesBackupKeysOnceAndHoldsVeleroBack(t *testing.T) {
 	t.Parallel()
 	c := backupsCluster(`{"enabled":true,"target":"store"}`)
@@ -327,13 +318,10 @@ func TestReconcileHoldsBackupsToATargetThatWent(t *testing.T) {
 	}
 }
 
-// With a Secret of the owner's own, no credential is needed beside the Cluster, and the keys put
-// into the cluster before are taken away.
 func TestBackupsWaitWithTheOwnersSecret(t *testing.T) {
 	t.Parallel()
 	c := backupsCluster(`{"enabled":true,"target":"store","existingSecret":"store-keys"}`)
 	r, _ := newReconciler(t, &fakeCloud{}, c)
-	// The fake adds Velero's kinds, which it lists, to its scheme: a shared one races other tests.
 	workload := fake.NewClientBuilder().WithScheme(newRemoteScheme()).WithObjects(
 		&corev1.Secret{Namespace: VeleroNamespace, Name: veleroCredentialsSecret},
 		&corev1.Secret{Namespace: VeleroNamespace, Name: "store-keys"},
@@ -429,8 +417,6 @@ func TestRemoveVelero(t *testing.T) {
 	}
 }
 
-// Keys made once are marked on the Cluster, and a Secret that went after is neither made again nor
-// forgotten: the cluster is held until it is back.
 func TestReconcileHoldsBackupsWhoseKeysWent(t *testing.T) {
 	t.Parallel()
 	c := backupsCluster(`{"enabled":true,"target":"store"}`)
@@ -484,7 +470,6 @@ func TestReconcileHoldsBackupsWhoseKeysWent(t *testing.T) {
 	}
 }
 
-// Keys made before the annotation existed are marked when they are read.
 func TestClusterKeysMarksKeysThatExist(t *testing.T) {
 	t.Parallel()
 	c := backupsCluster(`{"enabled":true,"target":"store"}`)
@@ -499,7 +484,6 @@ func TestClusterKeysMarksKeysThatExist(t *testing.T) {
 	}
 }
 
-// eventSaying reports whether the recorder holds an event whose text contains want.
 func eventSaying(recorder *events.FakeRecorder, want string) bool {
 	for {
 		select {

@@ -31,7 +31,6 @@ func TestTalosChannelsAreKubernetesReleasesTalosRuns(t *testing.T) {
 		asked.Add(1)
 		var minor int
 		if _, scanErr := fmt.Sscanf(r.URL.Path, "/stable-1.%d.txt", &minor); scanErr != nil || minor == missing {
-			// A minor Talos runs that has no release file is left out, not an error.
 			http.NotFound(w, r)
 			return
 		}
@@ -78,7 +77,6 @@ func TestNewestTalosPatchStaysOnTheMinor(t *testing.T) {
 	}
 }
 
-// talosOn is a Talos cluster on the Talos release and Kubernetes version, with the upgrades policy.
 func talosOn(talos, kubernetes, policy string) *clusterv1.Cluster {
 	c := talosCluster("talos", talos)
 	c.Spec.Topology.Version = kubernetes
@@ -87,7 +85,6 @@ func talosOn(talos, kubernetes, policy string) *clusterv1.Cluster {
 	return c
 }
 
-// Talos v1.13 runs Kubernetes up to 1.36, v1.14 up to 1.37.
 func TestTalosReleaseHoldOnTheNextMinorStillTakesPatchReleases(t *testing.T) {
 	t.Parallel()
 	releases := fixedReleases{"talos": channels(37, "v1.36.5", "v1.37.1")}
@@ -132,7 +129,6 @@ func TestUpgraderWaitsForATalosNodeUpgradeBeforeAKubernetesUpgrade(t *testing.T)
 
 func TestTalosPatchWaitsForAReleaseThatRunsTheClustersKubernetes(t *testing.T) {
 	t.Parallel()
-	// Kubernetes 1.38 is past what any Talos v1.14 release runs.
 	u := &Upgrader{Releases: fixedReleases{}, TalosImages: fakeTalosImages{"v1.14.4"}}
 	c := talosOn("v1.14.0", "v1.38.0", `{"mode":"off"}`)
 	if got, err := TalosVersion(clusterAfter(t, upgradeRound(t, u, c), "talos")); err != nil || got != "v1.14.0" {

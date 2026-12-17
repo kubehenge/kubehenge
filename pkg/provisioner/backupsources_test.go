@@ -25,7 +25,6 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 )
 
-// testScheme reads Secrets and Cluster API's clusters and classes.
 func testScheme(t *testing.T) *runtime.Scheme {
 	t.Helper()
 	scheme := runtime.NewScheme()
@@ -46,7 +45,6 @@ func jsonString(t *testing.T, s string) string {
 	return string(raw)
 }
 
-// sourceKeysOf are the backup keys beside the cluster name, with a repository password.
 func sourceKeysOf(name, repository string) *corev1.Secret {
 	return &corev1.Secret{
 		Namespace: "team-a", Name: BackupKeysSecretName(name),
@@ -57,7 +55,6 @@ func sourceKeysOf(name, repository string) *corev1.Secret {
 	}
 }
 
-// namedCluster is a cluster of team-a backing up as raw says.
 func namedCluster(name, raw string) *clusterv1.Cluster {
 	c := backupsCluster(raw)
 	c.Name = name
@@ -153,8 +150,6 @@ func TestVeleroValuesReadOtherClusters(t *testing.T) {
 	}
 }
 
-// A cluster whose keys are made while it reads another's backups takes that one's Kopia password,
-// so that its Velero reads the volumes' data too. One it may not read is left out, with an event.
 func TestBackupSourcesShareTheRepositoryFromTheStart(t *testing.T) {
 	t.Parallel()
 	c := backupsCluster(`{"enabled":true,"target":"store","readFrom":["gone","shop","db"]}`)
@@ -204,8 +199,6 @@ func TestBackupsWaitPutsAndTakesTheSourcesKeys(t *testing.T) {
 		o.SetName(name)
 		return o
 	}
-	// The fake adds Velero's kinds, which it holds and lists, to its scheme: a shared one races
-	// other tests.
 	workload := fake.NewClientBuilder().WithScheme(newRemoteScheme()).WithObjects(
 		&corev1.Secret{Namespace: VeleroNamespace, Name: "velero-sse-c-old"},
 		&corev1.Secret{Namespace: VeleroNamespace, Name: "owners-keys"},

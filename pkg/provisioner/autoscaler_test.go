@@ -29,7 +29,6 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/event"
 )
 
-// The chart's default autoscaler.namespace, which the integration tests install it with.
 const autoscalerNamespace = "kubehenge-autoscaler"
 
 var testAutoscalerImages = []string{
@@ -67,9 +66,6 @@ func TestAutoscalerImageFollowsTheClusterMinor(t *testing.T) {
 
 func jsonValue(raw string) apiextensionsv1.JSON { return apiextensionsv1.JSON{Raw: []byte(raw)} }
 
-// autoscalerFixture is an AutoscalerReconciler, and the WorkloadIdentities that keeps the
-// autoscaler identity's token, with the management and workload clusters they act on, and what
-// issues their tokens.
 type autoscalerFixture struct {
 	a        *AutoscalerReconciler
 	w        *WorkloadIdentities
@@ -79,7 +75,6 @@ type autoscalerFixture struct {
 	events   *events.FakeRecorder
 }
 
-// reconcile has both reconcilers look at the cluster.
 func (f *autoscalerFixture) reconcile(t *testing.T, key client.ObjectKey) ctrl.Result {
 	t.Helper()
 	result := reconcileAutoscaler(t, f.a, key)
@@ -128,8 +123,6 @@ func newAutoscaler(t *testing.T, c *clusterv1.Cluster, clock *time.Time, objs ..
 	return autoscalerFixture{a: a, w: w, kube: kube, workload: workload, issuer: issuer, events: recorder}
 }
 
-// autoscaledCluster is a cluster whose pool md-0 the autoscaler scales from none to two, with the
-// MachineDeployment Cluster API made for it.
 func autoscaledCluster(variables ...clusterv1.ClusterVariable) (*clusterv1.Cluster, *clusterv1.MachineDeployment) {
 	c := initialised(cluster(variables...))
 	c.Spec.Topology.Workers.MachineDeployments = []clusterv1.MachineDeploymentTopology{autoscaledPoolOf("0", "2")}
@@ -150,7 +143,6 @@ func reconcileAutoscaler(t *testing.T, a *AutoscalerReconciler, key client.Objec
 	return result
 }
 
-// present tells whether each object exists. It fails the test on any other error.
 func present(t *testing.T, c client.Client, objects ...client.Object) []bool {
 	t.Helper()
 	found := make([]bool, len(objects))
@@ -194,14 +186,12 @@ func TestAutoscalerRunsBesideItsCluster(t *testing.T) {
 	}
 	checkAutoscalerBeside(t, f, c, md)
 
-	// Before its renewal is due, the token stays.
 	clock = clock.Add(5 * time.Minute)
 	f.reconcile(t, key)
 	if got := f.issuer.tokensOf(autoscalerAccount); got != 1 {
 		t.Errorf("%d tokens of the autoscaler identity after 5 minutes, want the first alone", got)
 	}
 
-	// Autoscaling off: nothing of the autoscaler stays, in either cluster.
 	off := &clusterv1.Cluster{}
 	if err := f.kube.Get(ctx, key, off); err != nil {
 		t.Fatal(err)
@@ -214,8 +204,6 @@ func TestAutoscalerRunsBesideItsCluster(t *testing.T) {
 	checkAutoscalerGone(t, f, key, md)
 }
 
-// checkAutoscalerBeside checks what runs a cluster's autoscaler beside it in the management
-// cluster, its account in the cluster and its pool's capacity.
 func checkAutoscalerBeside(t *testing.T, f autoscalerFixture, c *clusterv1.Cluster, md *clusterv1.MachineDeployment) {
 	t.Helper()
 	ctx := context.Background()
@@ -270,8 +258,6 @@ func checkAutoscalerBeside(t *testing.T, f autoscalerFixture, c *clusterv1.Clust
 	}
 }
 
-// checkMountedToken checks the autoscaler identity's Secret beside the autoscalers, with the
-// kubeconfig that reads the files beside it, and returns its name.
 func checkMountedToken(t *testing.T, kube client.Client, c *clusterv1.Cluster) string {
 	t.Helper()
 	name := mountedSecretName(client.ObjectKeyFromObject(c), IdentityAutoscaler)
@@ -291,8 +277,6 @@ func checkMountedToken(t *testing.T, kube client.Client, c *clusterv1.Cluster) s
 	return name
 }
 
-// checkAutoscalerGone checks that nothing of a cluster's autoscaler is left in either cluster, nor
-// its pool's capacity.
 func checkAutoscalerGone(t *testing.T, f autoscalerFixture, key client.ObjectKey, md *clusterv1.MachineDeployment) {
 	t.Helper()
 	name := AutoscalerName(key)
@@ -369,7 +353,6 @@ func TestAutoscalerInsideItsCluster(t *testing.T) {
 		t.Error("an autoscaler in the management cluster too")
 	}
 
-	// Moved back, it leaves the cluster.
 	back := &clusterv1.Cluster{}
 	if err := f.kube.Get(ctx, key, back); err != nil {
 		t.Fatal(err)
@@ -435,9 +418,6 @@ func TestAutoscalerGoesWithItsCluster(t *testing.T) {
 	}
 }
 
-// A cluster deleted while the controller is down is held by the autoscaler's finalizer until the
-// controller, back, removes what its autoscaler had beside it, though the identities' reconciler
-// never sees the deletion.
 func TestAutoscalerFinalizerOutlivesAControllerDown(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -478,7 +458,6 @@ func TestAutoscalerFinalizerOutlivesAControllerDown(t *testing.T) {
 	}
 }
 
-// Switched off, the cluster no longer carries the finalizer, so nothing holds its deletion.
 func TestAutoscalerSwitchedOffReleasesTheCluster(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()

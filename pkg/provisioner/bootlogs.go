@@ -33,36 +33,22 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/templates"
 )
 
-// BootLogRequestAnnotation on a Cluster names the machines, comma-separated, whose boot logs the
-// controller is to read into BootLogsConfigMap. It takes each name off once it has written that
-// machine's log, so the interface and kubectl alike ask by adding a name and wait for it to go.
 const BootLogRequestAnnotation = "kubehenge.dev/boot-log-request"
 
-// BootLogsConfigMap names the ConfigMap in a cluster's namespace holding its machines' boot logs,
-// one key per machine, each a BootLog in JSON. The Cluster owns it, so it goes with the cluster.
 func BootLogsConfigMap(cluster string) string { return cluster + "-boot-logs" }
 
 const (
-	// bootLogLines is how much of each log is read: its end, where a boot stopped.
-	bootLogLines = 200
-	// bootLogSectionBytes bounds one log's lines, however long each is.
+	bootLogLines        = 200
 	bootLogSectionBytes = 64 << 10
-	// bootLogsBytes keeps the ConfigMap well below the 1 MiB an object may take. The logs read
-	// longest ago go first.
-	bootLogsBytes = 768 << 10
-	// bootLogTimeout bounds the reading of one machine's logs, through its guest agent or its Talos
-	// API, so that a VM that does not answer holds up the others asked for no longer.
-	bootLogTimeout = 2 * time.Minute
-	// cloudInitOutputRead is how much of cloud-init's output is read. The guest agent reads a file
-	// from its start, and the output grows by a few dozen KiB a boot, so this holds the end of
-	// every log but a node's that rebooted hundreds of times.
-	cloudInitOutputMiB  = 8
+	// Stays well below the 1 MiB an object may take.
+	bootLogsBytes      = 768 << 10
+	bootLogTimeout     = 2 * time.Minute
+	cloudInitOutputMiB = 8
+	// The guest agent reads a file from its start.
 	cloudInitOutputRead = cloudInitOutputMiB << 20
 	cloudInitOutputName = "cloud-init-output.log"
 )
 
-// talosServices are the Talos services whose logs say why a node did not join, and
-// talosControlPlaneServices those of them that only a control-plane node runs.
 var (
 	talosServices             = []string{"machined", "apid", kubeletService}
 	talosControlPlaneServices = []string{"trustd", etcdKey}
@@ -70,34 +56,26 @@ var (
 
 const kubeletService = "kubelet"
 
-// BootLog is what a machine's node logged as it booted, as the controller last read it.
 type BootLog struct {
-	Read time.Time `json:"read"`
-	// Error says why the logs could not be read at all.
+	Read     time.Time        `json:"read"`
 	Error    string           `json:"error,omitempty"`
 	Sections []BootLogSection `json:"sections,omitempty"`
 }
 
-// BootLogSection is the end of one log: cloud-init's output, a unit's journal, the kernel's ring
-// buffer or a Talos service's log.
 type BootLogSection struct {
 	Name  string   `json:"name"`
 	Lines []string `json:"lines,omitempty"`
-	// Error says why this log could not be read.
-	Error string `json:"error,omitempty"`
+	Error string   `json:"error,omitempty"`
 }
 
-// TalosLogs reads a Talos node's kernel messages and its services' logs.
 type TalosLogs interface {
 	Dmesg(ctx context.Context) ([]string, error)
 	ServiceLog(ctx context.Context, service string) ([]string, error)
 	Close() error
 }
 
-// TalosLogDialer reaches one Talos node's API at its address with a cluster's talosconfig.
 type TalosLogDialer func(ctx context.Context, clientConfig []byte, address string) (TalosLogs, error)
 
-// DialTalosLogs is the TalosLogDialer of the Talos API itself.
 func DialTalosLogs(ctx context.Context, raw []byte, address string) (TalosLogs, error) { //nolint:ireturn // a TalosLogDialer, which tests stand in for
 	n, err := connectTalos(ctx, raw, address)
 	if err != nil {
@@ -131,8 +109,6 @@ func readTalosStream(stream talosclient.MachineStream) ([]string, error) {
 	return streamTail(r)
 }
 
-// streamTail reads the last bootLogLines lines of r that fit in bootLogSectionBytes, with their
-// secrets taken out.
 func streamTail(r io.Reader) ([]string, error) {
 	var lines []string
 	scan := bufio.NewScanner(r)
@@ -146,13 +122,9 @@ func streamTail(r io.Reader) ([]string, error) {
 	return fitLines(lines), scan.Err()
 }
 
-// terminalEscape is an escape sequence that colours or moves the cursor on a terminal, such as
-// systemd and the distributions' installers write.
 var terminalEscape = regexp.MustCompile(`\x1b(?:\[[\x30-\x3f]*[\x20-\x2f]*[\x40-\x7e]|\][^\x07\x1b]*(?:\x07|\x1b\\)?|[\x40-\x5a\x5c-\x5f])`)
 
-// logLine is a line of a boot log as the interface and a support bundle show it: its secrets taken
-// out, and without terminal escapes and control characters, which mean nothing outside a terminal
-// and which YAML refuses.
+// Control characters mean nothing outside a terminal and YAML refuses them.
 func logLine(line string) string {
 	line = terminalEscape.ReplaceAllString(line, "")
 	line = strings.Map(func(r rune) rune {
@@ -164,7 +136,6 @@ func logLine(line string) string {
 	return redact.Line(line)
 }
 
-// fitLines keeps the last of the lines that fit in bootLogSectionBytes.
 func fitLines(lines []string) []string {
 	size := 0
 	for i, line := range slices.Backward(lines) {
@@ -176,22 +147,15 @@ func fitLines(lines []string) []string {
 	return lines
 }
 
-// BootLogReconciler reads the boot logs of the machines a Cluster asks for into its boot-log
-// ConfigMap: through the guest agent of each VM, or through the Talos API of a Talos node.
 type BootLogReconciler struct {
-	Client client.Client
-	// Reader reads the ConfigMap past the cache, which holds the class namespace's alone.
+	Client         client.Client
 	Reader         client.Reader
 	ClassNamespace string
-	// Files reads the files nodes keep their boot logs in. It is nil when the management cluster's
-	// setup switched that off.
-	Files GuestFiles
-	// Talos reaches Talos nodes' APIs.
-	Talos TalosLogDialer
-	Now   func() time.Time
+	Files          GuestFiles
+	Talos          TalosLogDialer
+	Now            func() time.Time
 }
 
-// SetupWithManager registers the reconciler for the Clusters that ask for a boot log.
 func (r *BootLogReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	err := ctrl.NewControllerManagedBy(mgr).
 		For(&clusterv1.Cluster{}, builder.WithPredicates(predicate.NewPredicateFuncs(func(o client.Object) bool {
@@ -205,7 +169,6 @@ func (r *BootLogReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	return nil
 }
 
-// BootLogsAsked are the machines a cluster asks for the boot logs of.
 func BootLogsAsked(c *clusterv1.Cluster) []string {
 	var names []string
 	for n := range strings.SplitSeq(c.Annotations[BootLogRequestAnnotation], ",") {
@@ -216,7 +179,6 @@ func BootLogsAsked(c *clusterv1.Cluster) []string {
 	return names
 }
 
-// Reconcile implements reconcile.Reconciler.
 func (r *BootLogReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
 	cluster := &clusterv1.Cluster{}
 	if err := r.Client.Get(ctx, req.NamespacedName, cluster); err != nil {
@@ -239,7 +201,6 @@ func (r *BootLogReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ct
 	return ctrl.Result{}, r.answered(ctx, cluster, asked)
 }
 
-// read reads one machine's boot log, or says why it cannot.
 func (r *BootLogReconciler) read(ctx context.Context, cluster *clusterv1.Cluster, name string) BootLog {
 	log := BootLog{Read: r.now()}
 	m := &clusterv1.Machine{}
@@ -266,9 +227,6 @@ func (r *BootLogReconciler) read(ctx context.Context, cluster *clusterv1.Cluster
 	return log
 }
 
-// readGuest reads a VM's boot logs through its QEMU guest agent: cloud-init's output and the copy
-// of its journals the node keeps (templates.BootLogFile), files only, which take no more than
-// VM.GuestAgent.FileRead.
 func (r *BootLogReconciler) readGuest(ctx context.Context, m *clusterv1.Machine) ([]BootLogSection, error) {
 	if r.Files == nil {
 		return nil, errors.New("reading nodes' boot logs through the guest agent is switched off in the management cluster's setup (node_boot_logs)")
@@ -312,7 +270,6 @@ func (r *BootLogReconciler) readGuest(ctx context.Context, m *clusterv1.Machine)
 	return append(sections, parseBootLogs(journals)...), nil
 }
 
-// parseBootLogs splits the node's copy of its journals into one log each.
 func parseBootLogs(out string) []BootLogSection {
 	var sections []BootLogSection
 	var lines []string
@@ -336,7 +293,6 @@ func parseBootLogs(out string) []BootLogSection {
 	return sections
 }
 
-// readTalos reads a Talos node's kernel messages and its services' logs through its API.
 func (r *BootLogReconciler) readTalos(ctx context.Context, cluster *clusterv1.Cluster, m *clusterv1.Machine) ([]BootLogSection, error) {
 	if r.Talos == nil {
 		return nil, errors.New("this controller does not reach Talos nodes")
@@ -375,8 +331,6 @@ func section(name string, lines []string, err error) BootLogSection {
 	return s
 }
 
-// store writes the logs read into the cluster's boot-log ConfigMap, beside those of other machines
-// read before, the oldest of which go when they would not all fit.
 func (r *BootLogReconciler) store(ctx context.Context, cluster *clusterv1.Cluster, logs map[string]BootLog) error {
 	key := client.ObjectKey{Namespace: cluster.Namespace, Name: BootLogsConfigMap(cluster.Name)}
 	err := retry.RetryOnConflict(retry.DefaultRetry, func() error {
@@ -417,7 +371,6 @@ func (r *BootLogReconciler) store(ctx context.Context, cluster *clusterv1.Cluste
 	return nil
 }
 
-// trimBootLogs takes the logs read longest ago out until the rest fit in bootLogsBytes.
 func trimBootLogs(data map[string]string) {
 	size := 0
 	read := map[string]time.Time{}
@@ -439,7 +392,6 @@ func trimBootLogs(data map[string]string) {
 	}
 }
 
-// answered takes the machines read off the cluster's request. It leaves any asked for meanwhile.
 func (r *BootLogReconciler) answered(ctx context.Context, cluster *clusterv1.Cluster, read []string) error {
 	key := client.ObjectKeyFromObject(cluster)
 	err := retry.RetryOnConflict(retry.DefaultRetry, func() error {
