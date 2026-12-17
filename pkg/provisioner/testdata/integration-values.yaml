@@ -1,5 +1,4 @@
 ---
-# The chart's values as the management-cluster module sets them, for the integration tier.
 workloadPool: kubehenge
 providerNamespaces:
   kubehenge-kubeadm: [capi-kubeadm-bootstrap-system, capi-kubeadm-control-plane-system]

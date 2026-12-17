@@ -91,7 +91,6 @@ func TestHealMissingAsksOnceForALineTwoClustersNeed(t *testing.T) {
 			t.Errorf("%s: %+v", name, cond)
 		}
 	}
-	// The request is the missing line's own, which the Job builds only if it still has no build.
 	if _, err := ParseRequestLine(healKey); err != nil {
 		t.Error(err)
 	}
@@ -104,7 +103,6 @@ func TestHealMissingNeverAsksForALineWithABuild(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The cluster had the condition from before the line was rebuilt.
 	c.Status.Conditions = append(c.Status.Conditions, metav1.Condition{Type: TemplateMissingCondition, Status: metav1.ConditionTrue, Reason: HealFailed})
 	kube := healKube(t, c, healRequests())
 	seen := &poolTemplates{builds: NodeImageBuilds{templates.LineKey(line[0]): {day(1)}}}
@@ -173,14 +171,12 @@ func TestHealMissingARestartNeitherAsksTwiceNorForgets(t *testing.T) {
 	if err := healVersions(kube, day(20)).healMissing(context.Background(), seen); err != nil {
 		t.Fatal(err)
 	}
-	// A new controller, with nothing in memory, finds the request and adds none.
 	if err := healVersions(kube, day(20).Add(time.Minute)).healMissing(context.Background(), seen); err != nil {
 		t.Fatal(err)
 	}
 	if got := healAsked(t, kube); len(got) != 1 {
 		t.Errorf("requests %v", got)
 	}
-	// The request is taken and its Job runs: one more pass asks for nothing and says building.
 	cm := healRequests()
 	cm.Data = nil
 	if err := kube.Update(context.Background(), cm); err != nil {

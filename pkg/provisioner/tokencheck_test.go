@@ -24,13 +24,10 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 )
 
-// pveTokens is a Proxmox VE API that answers /access/permissions for the tokens it knows, each with
-// the privileges it holds by path, and refuses any other token.
 type pveTokens struct {
 	mu     sync.Mutex
 	grants map[string]map[string][]string
-	// user, when set, is what a read of a user answers.
-	user string
+	user   string
 }
 
 func (p *pveTokens) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -49,8 +46,6 @@ func (p *pveTokens) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	path := r.URL.Query().Get("path")
-	// Each privilege maps to whether it propagates. 0, as for a grant that does not propagate, is
-	// held all the same.
 	held := map[string]int{}
 	for _, priv := range grants[path] {
 		held[priv] = 0
@@ -81,7 +76,6 @@ func grantsFor(needs []Need) map[string][]string {
 	return g
 }
 
-// jobRunner runs a request as the token Job does: with the Job's own token and serve function.
 type jobRunner struct {
 	c     *proxmox.Client
 	serve func(context.Context, *proxmox.Client, []byte) (string, error)
@@ -114,8 +108,6 @@ type tokenFixture struct {
 	reach  *ProxmoxReach
 }
 
-// testPlaces are the places of an install with one clusters' storage, a template builder on pve1
-// and the other defaults.
 func testPlaces() Places {
 	return Places{
 		WorkloadPool: testPool, TemplatePool: "kubehenge-templates", ClusterGroup: "kubehenge-clusters",
@@ -267,7 +259,6 @@ func TestACertificateFromAnotherCAIsSaidToBeUntrusted(t *testing.T) {
 	t.Parallel()
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
 	t.Cleanup(srv.Close)
-	// The client trusts no CA the server's certificate chains to, as one holding the old CA.
 	c := proxmox.NewClient(srv.URL+"/api2/json", proxmox.WithAPIToken("controller@pve!controller", "c"))
 	places := testPlaces()
 	s := TokenProbe{Name: "Controller", Needs: ControllerNeeds(&places), Ask: AskPermissions(c)}.Check(t.Context())
@@ -285,7 +276,6 @@ func TestAnAPIThatDoesNotAnswerIsUnreachableNotRefused(t *testing.T) {
 	}
 }
 
-// Addresses and ports are part of the error text, so digits in them never decide the class.
 func TestTokenErrorsAreClassifiedByMeaningNotDigits(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
@@ -307,7 +297,6 @@ func TestTokenErrorsAreClassifiedByMeaningNotDigits(t *testing.T) {
 	}
 }
 
-// Fails on a build whose Message blames the CA for a certificate that lacks the URL's address.
 func TestACertificateLackingTheAddressIsNotBlamedOnTheCA(t *testing.T) {
 	t.Parallel()
 	s := TokenState{Name: "Controller", Problem: TokenCertificate, Error: "Proxmox VE's certificate is valid for fd99:21:99::2, pve, not 172.21.99.2. Use a Proxmox VE URL with one of those"}
@@ -317,7 +306,6 @@ func TestACertificateLackingTheAddressIsNotBlamedOnTheCA(t *testing.T) {
 	}
 }
 
-// A token problem ends on what to do, so that health, the notification and the Cluster say the same.
 func TestATokenProblemSaysWhatToDo(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
@@ -339,7 +327,6 @@ func TestATokenProblemSaysWhatToDo(t *testing.T) {
 	}
 }
 
-// Health says Kubehenge made a refused token again only where it can have, not for a disabled user.
 func TestRefusedClusterTokenClaimsARemakeOnlyForAUserKubehengeRemakes(t *testing.T) {
 	t.Parallel()
 	stamp := "x; token made " + time.Now().Add(-time.Hour).UTC().Format(time.RFC3339)
@@ -382,7 +369,6 @@ func TestTheTokensOutcomeIsRecordedAndClearsOnRecovery(t *testing.T) {
 	ctx := t.Context()
 	noon := time.Date(2026, 1, 2, 12, 0, 0, 0, time.UTC)
 	f.reach.Now = func() time.Time { return noon }
-	// A privilege of the controller and of the cluster's token are removed.
 	f.pve.set(controllerTk, grantsFor(ControllerNeeds(&places)[:1]))
 	f.pve.set(clusterTk, grantsFor(ClusterNeeds(names.Pool, &places, nil)[:1]))
 	f.reach.testTokens(ctx, noon)

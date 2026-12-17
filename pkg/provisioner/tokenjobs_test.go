@@ -20,8 +20,6 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 )
 
-// fakeJobs runs the Jobs a TokenJob starts as the Job controller and the kubelet would, serving
-// each request with serve after checking the pod sees what the Job was given.
 type fakeJobs struct {
 	kube  client.Client
 	serve func(job *batchv1.Job, request []byte) (*TokenJobResult, bool)
@@ -115,7 +113,6 @@ func TestTokenJobRunsTheRequestInAJobOfItsTemplate(t *testing.T) {
 		*seen.Spec.ActiveDeadlineSeconds != int64((time.Minute+tokenJobStart)/time.Second) || seen.Spec.TTLSecondsAfterFinished == nil {
 		t.Errorf("the Job %+v", seen.Spec)
 	}
-	// Nothing of the run stays: the Job and the request.
 	if err := kube.Get(t.Context(), client.ObjectKeyFromObject(seen), &batchv1.Job{}); !apierrors.IsNotFound(err) {
 		t.Errorf("the Job stayed: %v", err)
 	}
@@ -160,9 +157,6 @@ func TestTokenJobReplacesARequestLeftBehind(t *testing.T) {
 	}
 }
 
-// TestTokenJobsOfOneTemplateRunTheirRequestsApart runs a restore's step on VM 101 and the restore
-// token's test at once, each through a TokenJob of its own as the controller builds them. Every pod
-// of the template mounts the one input Secret, so each must still read only its own request.
 func TestTokenJobsOfOneTemplateRunTheirRequestsApart(t *testing.T) {
 	t.Parallel()
 	scheme := runtime.NewScheme()
@@ -197,9 +191,6 @@ func TestTokenJobsOfOneTemplateRunTheirRequestsApart(t *testing.T) {
 	}
 }
 
-// servePods runs each token Job's pod as the kubelet would: it mounts the input Secret as it is
-// when the pod starts and answers through ServeTokenJob. A pod starts once a second Job is there,
-// or a while after its own, so that two requests at once overlap as they do on a busy node.
 func servePods(ctx context.Context, kube client.Client, dir string) error {
 	started := map[string]time.Time{}
 	for ctx.Err() == nil {

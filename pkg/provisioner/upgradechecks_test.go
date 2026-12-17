@@ -32,8 +32,6 @@ apiserver_requested_deprecated_apis{group="example.org",removed_release="",resou
 apiserver_request_total{code="200",group="",verb="GET"} 12
 `
 
-// An API in use is in the way when the target is the release that removes it or a later one, and
-// not before. One whose gauge is 0 or that names no removal is not in the way.
 func TestParseRemovedAPIsByTarget(t *testing.T) {
 	t.Parallel()
 	const (
@@ -107,9 +105,6 @@ func mutating(name, namespace, service string, policy *admissionregistrationv1.F
 	}
 }
 
-// A webhook that fails closed is at risk when fewer than two endpoints are ready, or when all of
-// them run on one node. Two ready endpoints on two nodes are fine, and so are the webhooks that
-// fail open, Kubehenge's own add-ons' and those that call a URL.
 func TestCheckUpgradeFindsThinFailClosedWebhooks(t *testing.T) {
 	t.Parallel()
 	fail, ignore := new(admissionregistrationv1.Fail), new(admissionregistrationv1.Ignore)
@@ -174,7 +169,6 @@ func TestCheckUpgradeFindsThinFailClosedWebhooks(t *testing.T) {
 	}
 }
 
-// What cannot be read is named, never taken for clean, and the other check still runs.
 func TestCheckUpgradeNamesWhatItCouldNotRead(t *testing.T) {
 	t.Parallel()
 	kube := fake.NewClientset(validating("guard", "apps", "guard", new(admissionregistrationv1.Fail)), slice("apps", "guard", onNode("a", true)))
@@ -198,7 +192,6 @@ func TestCheckUpgradeNamesWhatItCouldNotRead(t *testing.T) {
 	}
 }
 
-// Channels offer a new cluster the newest minors, and OldestOffered is the oldest of those.
 func TestOldestOffered(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -268,8 +261,6 @@ func recorded(r *events.FakeRecorder) []string {
 	}
 }
 
-// An automatic upgrade waits for a removed API in use, a thin fail-closed webhook or a check it
-// could not make, says so on the cluster and in an event, and goes ahead once nothing is in the way.
 func TestAutomaticUpgradeWaitsForWhatTheChecksFind(t *testing.T) {
 	t.Parallel()
 	c := settledCluster("web", "v1.35.4+rke2r1", map[string]string{"upgrades": `{"mode":"minor"}`})
@@ -300,7 +291,6 @@ func TestAutomaticUpgradeWaitsForWhatTheChecksFind(t *testing.T) {
 		if ev := recorded(recorder); !hasEvent(ev, "Warning AutoUpgradeSkipped") {
 			t.Errorf("%s: events %q", tc.name, ev)
 		}
-		// The same findings again record no second event.
 		u.RunOnce(context.Background())
 		if ev := recorded(recorder); hasEvent(ev, "AutoUpgradeSkipped") {
 			t.Errorf("%s: events %q on a repeat", tc.name, ev)
@@ -322,7 +312,6 @@ func hasEvent(all []string, prefix string) bool {
 	return slices.ContainsFunc(all, func(e string) bool { return strings.Contains(e, prefix) })
 }
 
-// A cluster whose automatic upgrades are switched off loses the note of a skip at once.
 func TestSkippedNoteGoesWhenUpgradesAreOff(t *testing.T) {
 	t.Parallel()
 	c := settledCluster("web", "v1.35.4+rke2r1", map[string]string{"upgrades": `{"mode":"off"}`})
@@ -335,8 +324,6 @@ func TestSkippedNoteGoesWhenUpgradesAreOff(t *testing.T) {
 	}
 }
 
-// A manual upgrade is not held back: the Upgrader only decides the automatic ones, so a cluster
-// that is not due is not read at all.
 func TestChecksAreNotMadeForAClusterNotDue(t *testing.T) {
 	t.Parallel()
 	c := settledCluster("web", "v1.37.1+rke2r1", map[string]string{"upgrades": `{"mode":"minor"}`})
@@ -349,8 +336,6 @@ func TestChecksAreNotMadeForAClusterNotDue(t *testing.T) {
 	}
 }
 
-// A cluster on a minor older than the oldest offered for new clusters has the condition and an
-// event, it is compared again once an hour, and the condition goes when it is not behind.
 func TestClusterOnAnUnsupportedMinor(t *testing.T) {
 	t.Parallel()
 	c := settledCluster("web", "v1.33.4+rke2r1", map[string]string{"upgrades": `{"mode":"off"}`})
@@ -376,7 +361,6 @@ func TestClusterOnAnUnsupportedMinor(t *testing.T) {
 		t.Errorf("events %q", ev)
 	}
 
-	// Within the hour nothing is compared again.
 	got.Spec.Topology.Version = "v1.34.9+rke2r1"
 	if err := kube.Update(context.Background(), got); err != nil {
 		t.Fatal(err)

@@ -16,29 +16,16 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/templates"
 )
 
-// TemplatesDownAnnotation lists on each ClusterClass the Kubehenge VMs of the template pool whose
-// Proxmox VE node is down, as JSON. Their configuration cannot be read, so the other annotations
-// leave them out, apart from the builds, which stay as they were so that no cluster's pick moves.
 const TemplatesDownAnnotation = "kubehenge.dev/templates-down"
 
-// TemplateNodeDownCondition is true on a Cluster while the template its machines would clone from
-// is on a Proxmox VE node that is down. Cluster API's Proxmox VE provider clones every VM through
-// the template's node, so scaling, rolling updates and replacements stay at cloning until it is
-// back.
 const TemplateNodeDownCondition = "TemplateNodeDown"
 
-// TemplateNodeDownReason is the reason of TemplateNodeDownCondition.
 const TemplateNodeDownReason = "NodeDown"
 
-// NodeImageHeldCondition is true on a Cluster while the node image refresh waits because the newest
-// build on offer is on a node that is down: clones of it would fail, so the cluster stays on its
-// build. The refresh goes on by itself once the node is back.
 const NodeImageHeldCondition = "NodeImageHeld"
 
-// NodeImageHeldTemplateNodeDown is the reason of NodeImageHeldCondition.
 const NodeImageHeldTemplateNodeDown = "TemplateNodeDown"
 
-// without is the builds minus those whose template is on a down node.
 func (b NodeImageBuilds) without(down []DownTemplate) NodeImageBuilds {
 	out := NodeImageBuilds{}
 	for key, list := range b {
@@ -50,7 +37,6 @@ func (b NodeImageBuilds) without(down []DownTemplate) NodeImageBuilds {
 	return out
 }
 
-// downBuild is the template of the line's build made at, when it is on a down node.
 func downBuild(down []DownTemplate, lineKey string, at time.Time) (DownTemplate, bool) {
 	for _, d := range down {
 		if built, has := templates.BuildOf(d.Tags); has && built.Equal(at) && templates.LineKey(d.Tags) == lineKey {
@@ -60,10 +46,6 @@ func downBuild(down []DownTemplate, lineKey string, at time.Time) (DownTemplate,
 	return DownTemplate{}, false
 }
 
-// nextBuild is the build a refresh at now moves a cluster's machines of the line from (from) to
-// (to). A newest build on a down node is passed over for the newest on a node that is up. When none
-// is newer than the build they run, blocked is the down template that would have been the move. A
-// cluster whose own build is on a down node is moved as before, since it is stuck either way.
 func nextBuild(builds NodeImageBuilds, down []DownTemplate, line []string, t, now time.Time, soak time.Duration) (waiting, bool) {
 	from, ok := builds.Pick(line, t, soak)
 	next, nextOK := builds.Pick(line, now, soak)
@@ -81,9 +63,6 @@ func nextBuild(builds NodeImageBuilds, down []DownTemplate, line []string, t, no
 	return waiting{from: from, to: next, blocked: blocked}, false
 }
 
-// refreshTime is the node image time that has the line's machines clone from the build to: now,
-// unless a newer build is on offer, which only a build on a down node can be. Then it is the
-// moment to was first offered.
 func refreshTime(builds NodeImageBuilds, line []string, to, now time.Time, soak time.Duration) time.Time {
 	if newest, ok := builds.Pick(line, now, soak); ok && newest.Equal(to) {
 		return now
@@ -91,8 +70,6 @@ func refreshTime(builds NodeImageBuilds, line []string, to, now time.Time, soak 
 	return to.Add(soak)
 }
 
-// markNodeImageHeld sets NodeImageHeldCondition for a blocked refresh, or takes it away. It writes
-// only a change, since the upgrader looks again and again.
 func (u *Upgrader) markNodeImageHeld(ctx context.Context, c *clusterv1.Cluster, blocked DownTemplate) error {
 	found := meta.FindStatusCondition(c.Status.Conditions, NodeImageHeldCondition)
 	var cond *metav1.Condition
@@ -116,22 +93,18 @@ func (u *Upgrader) markNodeImageHeld(ctx context.Context, c *clusterv1.Cluster, 
 	return nil
 }
 
-// DownTemplate is a VM of the template pool on a node that is down.
 type DownTemplate struct {
-	// Name is empty where Proxmox VE's resource view gives none for a VM on a down node.
 	Name string   `json:"name,omitempty"`
 	VMID int      `json:"vmid"`
 	Node string   `json:"node"`
 	Tags []string `json:"tags"`
 }
 
-// BuildMessage says which build is on a down node.
 func (d DownTemplate) BuildMessage() string {
 	at, _ := templates.BuildOf(d.Tags)
 	return fmt.Sprintf("Build %s is on node %s, which is down", templates.BuildTag(at), d.Node)
 }
 
-// What names the template: its name, or its VM ID where the name is unknown.
 func (d DownTemplate) What() string {
 	if d.Name != "" {
 		return d.Name
@@ -139,12 +112,10 @@ func (d DownTemplate) What() string {
 	return fmt.Sprintf("VM %d", d.VMID)
 }
 
-// Message says what is wrong and what to do about it.
 func (d DownTemplate) Message() string {
 	return fmt.Sprintf("Template %s is on node %s, which is down. Start the node, or move the template to a node that is up", d.What(), d.Node)
 }
 
-// encodeTemplatesDown writes TemplatesDownAnnotation, empty for none and the same for the same VMs.
 func encodeTemplatesDown(down []DownTemplate) (string, error) {
 	if len(down) == 0 {
 		return "", nil
@@ -157,7 +128,6 @@ func encodeTemplatesDown(down []DownTemplate) (string, error) {
 	return string(out), nil
 }
 
-// ClassTemplatesDown reads TemplatesDownAnnotation.
 func ClassTemplatesDown(class *clusterv1.ClusterClass) ([]DownTemplate, error) {
 	recorded := class.Annotations[TemplatesDownAnnotation]
 	if recorded == "" {
@@ -170,9 +140,6 @@ func ClassTemplatesDown(class *clusterv1.ClusterClass) ([]DownTemplate, error) {
 	return down, nil
 }
 
-// clusterTemplateDown is the down template a cluster's machines would be cloned from, or nil: for
-// Talos the template of its release, for the others the build of each line its machines run that
-// its node image time picks.
 func clusterTemplateDown(c *clusterv1.Cluster, down []DownTemplate, builds NodeImageBuilds, soak time.Duration) (DownTemplate, bool, error) {
 	if len(down) == 0 {
 		return DownTemplate{}, false, nil
@@ -190,7 +157,6 @@ func clusterTemplateDown(c *clusterv1.Cluster, down []DownTemplate, builds NodeI
 	return DownTemplate{}, false, nil
 }
 
-// clonedFrom are the tags, normalised, of the templates a cluster's machines would be cloned from.
 func clonedFrom(c *clusterv1.Cluster, builds NodeImageBuilds, soak time.Duration) ([][]string, error) {
 	if isTalos(c) {
 		image, err := TalosImage(c)
@@ -220,8 +186,6 @@ func clonedFrom(c *clusterv1.Cluster, builds NodeImageBuilds, soak time.Duration
 	return wanted, nil
 }
 
-// checkTemplateNode refuses a new cluster whose machines would be cloned from a template on a node
-// that is down: they would wait at cloning for ever.
 func (h *Hooks) checkTemplateNode(cluster *clusterv1.Cluster, class *clusterv1.ClusterClass) error {
 	down, err := ClassTemplatesDown(class)
 	if err != nil || len(down) == 0 {
@@ -230,7 +194,6 @@ func (h *Hooks) checkTemplateNode(cluster *clusterv1.Cluster, class *clusterv1.C
 	builds := NodeImageBuilds{}
 	if !isTalos(cluster) {
 		if builds, err = recordedBuilds(class); err != nil {
-			// A class without builds recorded yet is judged by the machines' own selector later.
 			return nil //nolint:nilerr // nothing to judge by yet
 		}
 	}
@@ -241,8 +204,6 @@ func (h *Hooks) checkTemplateNode(cluster *clusterv1.Cluster, class *clusterv1.C
 	return fmt.Errorf("%s", d.Message()) //nolint:err113 // says all a person needs
 }
 
-// markTemplateNodes sets TemplateNodeDownCondition on every cluster whose template is on a down
-// node, and takes it from the others, so it clears once the node is back.
 func (p *TemplateVersions) markTemplateNodes(ctx context.Context, down []DownTemplate, builds NodeImageBuilds) {
 	eachCluster(ctx, p.Client, p.ClassNamespace, "template-versions", func(ctx context.Context, cluster *clusterv1.Cluster) error {
 		if !cluster.DeletionTimestamp.IsZero() {
@@ -261,7 +222,6 @@ func (p *TemplateVersions) markTemplateNodes(ctx context.Context, down []DownTem
 	})
 }
 
-// downTemplates are the VMs of the pool on a node that is down, with the tags they carry.
 func downTemplates(resources []DownTemplate) string {
 	names := make([]string, len(resources))
 	for i, d := range resources {

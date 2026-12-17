@@ -9,8 +9,6 @@ import (
 	"time"
 )
 
-// A token read that shows an expiry that has passed, or privilege separation, is refused, and a
-// plain one or one that expires later is kept.
 func TestTokenKeptRefusesAnExpiredOrSeparatedToken(t *testing.T) {
 	t.Parallel()
 	now := time.Unix(1_800_000_000, 0)

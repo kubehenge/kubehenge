@@ -14,15 +14,10 @@ import (
 )
 
 const (
-	// rancherConfigMap is where Rancher reads the values of the charts it installs itself, one
-	// key per chart.
 	rancherConfigMap = "rancher-config"
 	turtlesChart     = "rancher-turtles"
 )
 
-// turtlesValues name Turtles' image and the Cluster API controller it runs by digest. Turtles'
-// chart names its image by digest alone when its tag is one. The Cluster API operator inside it
-// runs the core provider's imageUrl as given.
 func turtlesValues(turtles, clusterAPI Image) (string, error) {
 	values, err := yaml.Marshal(map[string]any{
 		"image": map[string]any{"repository": turtles.Registry + "/" + turtles.Repository, "tag": "sha256:" + turtles.Digest},
@@ -36,11 +31,6 @@ func turtlesValues(turtles, clusterAPI Image) (string, error) {
 	return string(values), nil
 }
 
-// rancherConfigWaits gives Rancher the values it installs Turtles with before Rancher's chart
-// installs, and says what Rancher's chart waits for: the cluster's API while it cannot be reached. Rancher reads them only from its rancher-config ConfigMap, which its chart makes
-// without them. Installed first, it would pull Turtles by tag. The ConfigMap carries the marks
-// of Rancher's release, so Helm takes it over as it installs, and keeps the key it does not
-// manage there.
 func (r *Reconciler) rancherConfigWaits(ctx context.Context, cluster *clusterv1.Cluster) (string, error) {
 	workload, found, err := r.Remotes.get(ctx, cluster)
 	if err != nil || !found {
