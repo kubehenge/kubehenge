@@ -28,22 +28,22 @@ Every `tofu` the `Makefile` and the end-to-end tests run installs the module's p
 | `make links` | The outside links of the README, `docs/` and the built website (lychee). CI runs it every night. | Node.js, lychee |
 | `make integration` | Integration ([steps](#the-integration-test)). | Linux on amd64. Go, Helm, curl. envtest's kube-apiserver and etcd and the providers' CRDs are downloaded on the first run and checked against their checksums (`test/integration/assets.sh`). |
 | `make verify-providers` | The providers from Kubehenge's forks, as the module pins them. Each Talos provider's release files have the SHA-256 `versions.tf` names, and their components the pinned image. Files and image carry the build provenance of the fork's release workflow at that version's tag, the image also its cosign signature. CI runs it beside the other tiers, so a pin Renovate moves is checked before it is merged. | the GitHub CLI (signed in, or `GH_TOKEN`), cosign, curl |
-| `make e2e-templates` | Create Talos's template, kubeadm's on every node OS offered and RKE2's on every FIPS node OS. The workload cluster tests make RKE2's and k3s's others. Find each again instead of rebuilding it. Clone and boot it as Cluster API does with a larger disk. Check from inside that it is a fresh first boot of its node OS, grown to its disk, with SELinux enforcing and nothing denied. A FIPS clone also boots with `fips=1`, `fips_enabled` at 1, dracut's `fips` module, the `FIPS` policy and OpenSSL's `fips.so`. Delete it and check nothing is left. A node OS no node's CPU runs is skipped. CI runs it in three lanes, `templates-talos`, `templates-os-a` and `templates-os-b`. `KUBEHENGE_E2E_TEMPLATES_PART` (`talos`, `os-a` or `os-b`) runs one part, and the two `os` parts split the node OSes in halves. Unset, it runs all. | a Proxmox VE host. Settings in `KUBEHENGE_PROXMOX_*` and `KUBEHENGE_E2E_*`. |
-| `make e2e-rancher` | A one-node k3s cluster installs Rancher at a name the test resolves to the cluster's virtual IP, `rancher.kubehenge.test` by default. curl's `--resolve` does so on the test machine and k3s's CoreDNS in the registered cluster. No DNS record or outside service is involved. Another one-node k3s cluster registers on its own (agent pinned to Rancher's CA), leaves with Rancher cleaning up inside it, and registers again. Rancher's cluster is held at the Kubernetes versions Rancher runs on. Deleting the registered cluster removes it from Rancher first, and nothing is left. Both run without workers, at the least memory and cores that allow it. | a running management cluster (`KUBECONFIG`), the k3s template. Settings in `test/e2e/rancher.sh`. |
-| `make e2e-cluster-mesh` | Two one-node k3s clusters run Cilium, each listing the other. They get Cilium cluster ids of their own and are linked through their clustermesh-apiservers on the virtual IPs. A pod of one reaches a pod of the other by address and through a global service. Both back up to an S3 store the test serves. The second shares the first's Kopia password and reads its backups from the start. A namespace with a Secret and a volume, backed up in the first, is restored into the second through the interface's identities, data included. Once one stops listing the other the link goes, with an event saying why. Once one leaves the mesh, its clustermesh-apiserver, peers and certificates go. Nothing is left. It prints the clustermesh-apiserver's memory. | a running management cluster (`KUBECONFIG`), the k3s template. A backup target served from the test machine, as for the workload cluster test. Settings in `test/e2e/cluster-mesh.sh` and `test/e2e/backups.sh`. |
-| `make e2e-autoscaler` | A one-node k3s cluster has one pool autoscaled from 0 to 2 workers by node label. The autoscaler of the cluster's Kubernetes minor runs in the management cluster, pinned by digest and named by the admission policy. The pool carries its capacity and labels, while the control plane stays tainted. A pod waiting for room brings a worker up from none, a second pod a second worker. With both gone, the pool goes back to none after a minute. Switching autoscaling off removes the autoscaler's Deployment, Secret, account, rights and policy entry in the management cluster. In the cluster it removes its account, rights and status. The pool loses its capacity and is fixed at 0, and the control plane is untainted. Delete, check nothing is left. It prints the most VMs at once, three, and the autoscaler's memory. | a running management cluster (`KUBECONFIG`), the k3s template. Settings in `test/e2e/autoscaler.sh`. |
-| `make e2e-control-plane-ha` | A k3s cluster's control plane grows from one server to three, each a ready etcd member. The server holding the cluster's virtual IP is stopped, and another takes the address within the lease. The API there takes writes on two of three etcd members. The control plane's health check then replaces the dead server and removes its VM. The control plane shrinks back to one server and keeps what was written. The firewall checks ([below](#the-firewall-checks)) run on the same cluster. | a running management cluster (`KUBECONFIG`), the k3s template, six node addresses. Settings in `test/e2e/control-plane-ha.sh`. |
-| `make e2e-change-mix` | The nightly run only. A cluster of one distribution starts without CIS hardening and takes three of the changes a user makes to a running cluster, drawn from a seed ([steps](#the-change-mix-test)). Each is waited for until the cluster is settled, and each that can be undone is undone. The health the interface shows is read every 15 seconds meanwhile. | a running management cluster (`KUBECONFIG`), the template of the drawn distribution, four node addresses. Settings in `test/e2e/change-mix.sh`. |
-| `make e2e-two-nodes` | On a Proxmox VE cluster of two nodes sharing a storage. A k3s cluster kept to the second node (`allowedNodes`) is cloned there from a template on the shared storage. It comes up across the nodes' network. Kept to the first and rolled out, every machine replaced moves there. With the second node out of the Proxmox VE cluster, Kubehenge leaves it out of the cluster's placement within seconds. The cluster, let onto every node again, keeps to the first and grows there. With the first node's API not answering and the cluster's calls going to the second node's address, the cluster grows by a worker with a volume, on the first node. With the second node back, delete, check nothing is left. | a running management cluster (`KUBECONFIG`) on the first node, the k3s template on the shared storage, commands that take the second node out and back, and the first node's API down and up, with the second node's API address. Settings in `test/e2e/two-nodes.sh`. |
+| `make e2e-templates` | Create Talos's template, kubeadm's on every node OS offered and RKE2's on every FIPS node OS. The workload cluster tests make RKE2's and k3s's others. Find each again instead of rebuilding it. Clone and boot it as Cluster API does with a larger disk. Check from inside that it is a fresh first boot of its node OS, grown to its disk, with SELinux enforcing and nothing denied. A FIPS clone also boots with `fips=1`, `fips_enabled` at 1, dracut's `fips` module, the `FIPS` policy and OpenSSL's `fips.so`. Delete it and check nothing is left. A node OS no node's CPU runs is skipped. CI runs it in three lanes, `templates-talos`, `templates-os-a` and `templates-os-b`. `KUBEHENGE_E2E_TEMPLATES_PART` (`talos`, `os-a` or `os-b`) runs one part, and the two `os` parts split the node OSes in halves. Unset, it runs all. | a Proxmox VE host. [Settings](#pkgtemplatese2e_testgo). |
+| `make e2e-rancher` | A one-node k3s cluster installs Rancher at a name the test resolves to the cluster's virtual IP, `rancher.kubehenge.test` by default. curl's `--resolve` does so on the test machine and k3s's CoreDNS in the registered cluster. No DNS record or outside service is involved. Another one-node k3s cluster registers on its own (agent pinned to Rancher's CA), leaves with Rancher cleaning up inside it, and registers again. Rancher's cluster is held at the Kubernetes versions Rancher runs on. Deleting the registered cluster removes it from Rancher first, and nothing is left. Both run without workers, at the least memory and cores that allow it. | a running management cluster (`KUBECONFIG`), the k3s template. [Settings](#teste2eranchersh). |
+| `make e2e-cluster-mesh` | Two one-node k3s clusters run Cilium, each listing the other. They get Cilium cluster ids of their own and are linked through their clustermesh-apiservers on the virtual IPs. A pod of one reaches a pod of the other by address and through a global service. Both back up to an S3 store the test serves. The second shares the first's Kopia password and reads its backups from the start. A namespace with a Secret and a volume, backed up in the first, is restored into the second through the interface's identities, data included. Once one stops listing the other the link goes, with an event saying why. Once one leaves the mesh, its clustermesh-apiserver, peers and certificates go. Nothing is left. It prints the clustermesh-apiserver's memory. | a running management cluster (`KUBECONFIG`), the k3s template. A backup target served from the test machine, as for the workload cluster test. Settings in [cluster-mesh.sh](#teste2ecluster-meshsh) and [backups.sh](#teste2ebackupssh). |
+| `make e2e-autoscaler` | A one-node k3s cluster has one pool autoscaled from 0 to 2 workers by node label. The autoscaler of the cluster's Kubernetes minor runs in the management cluster, pinned by digest and named by the admission policy. The pool carries its capacity and labels, while the control plane stays tainted. A pod waiting for room brings a worker up from none, a second pod a second worker. With both gone, the pool goes back to none after a minute. Switching autoscaling off removes the autoscaler's Deployment, Secret, account, rights and policy entry in the management cluster. In the cluster it removes its account, rights and status. The pool loses its capacity and is fixed at 0, and the control plane is untainted. Delete, check nothing is left. It prints the most VMs at once, three, and the autoscaler's memory. | a running management cluster (`KUBECONFIG`), the k3s template. [Settings](#teste2eautoscalersh). |
+| `make e2e-control-plane-ha` | A k3s cluster's control plane grows from one server to three, each a ready etcd member. The server holding the cluster's virtual IP is stopped, and another takes the address within the lease. The API there takes writes on two of three etcd members. The control plane's health check then replaces the dead server and removes its VM. The control plane shrinks back to one server and keeps what was written. The firewall checks ([below](#the-firewall-checks)) run on the same cluster. | a running management cluster (`KUBECONFIG`), the k3s template, six node addresses. [Settings](#teste2econtrol-plane-hash). |
+| `make e2e-change-mix` | The nightly run only. A cluster of one distribution starts without CIS hardening and takes three of the changes a user makes to a running cluster, drawn from a seed ([steps](#the-change-mix-test)). Each is waited for until the cluster is settled, and each that can be undone is undone. The health the interface shows is read every 15 seconds meanwhile. | a running management cluster (`KUBECONFIG`), the template of the drawn distribution, four node addresses. [Settings](#teste2echange-mixsh). |
+| `make e2e-two-nodes` | On a Proxmox VE cluster of two nodes sharing a storage. A k3s cluster kept to the second node (`allowedNodes`) is cloned there from a template on the shared storage. It comes up across the nodes' network. Kept to the first and rolled out, every machine replaced moves there. With the second node out of the Proxmox VE cluster, Kubehenge leaves it out of the cluster's placement within seconds. The cluster, let onto every node again, keeps to the first and grows there. With the first node's API not answering and the cluster's calls going to the second node's address, the cluster grows by a worker with a volume, on the first node. With the second node back, delete, check nothing is left. | a running management cluster (`KUBECONFIG`) on the first node, the k3s template on the shared storage, commands that take the second node out and back, and the first node's API down and up, with the second node's API address. [Settings](#teste2etwo-nodessh). |
 | `make e2e-interface` | Make the web interface's kubeconfig as the appliance does after setting the management cluster up, and check its rights. It sees clusters, machines and Kubehenge's ClusterClasses everywhere. It reads (without changing) the MachineDeployments, MachineHealthChecks, control planes, add-on releases and events the health page shows. It creates, changes and deletes clusters and reads Secrets only in its own namespaces, and does nothing else. | a running management cluster with an admin kubeconfig in `KUBECONFIG`, its API in `KUBEHENGE_E2E_API_ENDPOINT`. `KUBEHENGE_E2E_NAMESPACE` adds one of the module's `extra_cluster_namespaces` to the check. |
-| `make e2e-node-image-refresh` | A one-node k3s cluster runs the only build of k3s's template on the default node OS. A run of the weekly template build, asked for as the interface's Build now asks, makes a new build. It hands out its boot log through its guest agent. While the upgrade window is closed, the controller holds the cluster on its old build (`kubehenge.dev/node-image-held`). Once it opens, the node is replaced by a clone of the new build. A second run makes a third build and deletes the first, which nothing runs any more. Changing the node OS to Rocky Linux 10 replaces the node with a clone of that template on an `x86-64-v3` CPU type. It runs with SELinux enforcing and nothing denied. The controller reads its boot log (cloud-init's output and the journals of cloud-init and k3s) through its guest agent on request. Nothing is left. | a running management cluster (`KUBECONFIG`) with its template refresh on and no soak (`template_refresh.soak_hours = 0`). k3s's templates on the default node OS and on Rocky Linux 10. CI makes the Rocky Linux one only after the two runs, which then build none of their own. Settings in `test/e2e/node-image-refresh.sh`. |
-| `make e2e-appliance RELEASE=<archive> NEWER=<archive> NEWEST=<archive> SETTINGS=<file>` | The appliance's install, upgrades and removal ([steps](#the-appliance-test)). | root on a Proxmox VE node, jq, curl and openssl. SeaweedFS, which it downloads. Three archives from `make dist` with rising `VERSION`s, built with `RELEASE_PUBLIC_KEYS` set to the public key of a key made with `kubehenge release keygen`, whose file `KUBEHENGE_E2E_RELEASE_KEY` names. The management cluster's settings as a JSON file, as the interface's setup sends them. Settings in `KUBEHENGE_E2E_*` (`test/e2e/appliance.sh`). |
-| `make e2e-appliance-upgrade PUBLISHED_INSTALL=<install.sh> PUBLISHED=<archive> RELEASE=<archive> SETTINGS=<file>` | The upgrade a user makes: the latest published release installed, then the tree under test on top of it ([steps](#the-appliance-upgrade-test)). | root on a Proxmox VE node, jq and curl. The published release's `install.sh` and archive. An archive from `make dist` whose `VERSION` is above the published one. The management cluster's settings as the published release's interface takes them. `KUBEHENGE_E2E_CONTROLLER_IMAGE` names the controller image of the tree under test. Settings in `KUBEHENGE_E2E_*` (`test/e2e/appliance-upgrade.sh`). |
+| `make e2e-node-image-refresh` | A one-node k3s cluster runs the only build of k3s's template on the default node OS. A run of the weekly template build, asked for as the interface's Build now asks, makes a new build. It hands out its boot log through its guest agent. While the upgrade window is closed, the controller holds the cluster on its old build (`kubehenge.dev/node-image-held`). Once it opens, the node is replaced by a clone of the new build. A second run makes a third build and deletes the first, which nothing runs any more. Changing the node OS to Rocky Linux 10 replaces the node with a clone of that template on an `x86-64-v3` CPU type. It runs with SELinux enforcing and nothing denied. The controller reads its boot log (cloud-init's output and the journals of cloud-init and k3s) through its guest agent on request. Nothing is left. | a running management cluster (`KUBECONFIG`) with its template refresh on and no soak (`template_refresh.soak_hours = 0`). k3s's templates on the default node OS and on Rocky Linux 10. CI makes the Rocky Linux one only after the two runs, which then build none of their own. [Settings](#teste2enode-image-refreshsh). |
+| `make e2e-appliance RELEASE=<archive> NEWER=<archive> NEWEST=<archive> SETTINGS=<file>` | The appliance's install, upgrades and removal ([steps](#the-appliance-test)). | root on a Proxmox VE node, jq, curl and openssl. SeaweedFS, which it downloads. Three archives from `make dist` with rising `VERSION`s, built with `RELEASE_PUBLIC_KEYS` set to the public key of a key made with `kubehenge release keygen`, whose file `KUBEHENGE_E2E_RELEASE_KEY` names. The management cluster's settings as a JSON file, as the interface's setup sends them. [Settings](#teste2eappliancesh). |
+| `make e2e-appliance-upgrade PUBLISHED_INSTALL=<install.sh> PUBLISHED=<archive> RELEASE=<archive> SETTINGS=<file>` | The upgrade a user makes: the latest published release installed, then the tree under test on top of it ([steps](#the-appliance-upgrade-test)). | root on a Proxmox VE node, jq and curl. The published release's `install.sh` and archive. An archive from `make dist` whose `VERSION` is above the published one. The management cluster's settings as the published release's interface takes them. `KUBEHENGE_E2E_CONTROLLER_IMAGE` names the controller image of the tree under test. [Settings](#teste2eappliance-upgradesh). |
 | `make e2e-management-grow DIR=<dir>` | The management cluster grows from one node to three through the module ([steps](#the-management-grow-test)). | As for `make e2e-management-cluster`, and jq and talosctl. `TF_VAR_node_memory_mb` sets the nodes' memory, 3584 MiB by default (`test/e2e/management-grow.sh`). |
-| `make e2e-volumes` | As Kubehenge's controller, create a cluster's pool, user, token and volume owner VM. Make volumes as the CSI plugin does on every node's local storage. Delete one through the owner VM with the cluster's token, the owner moving to the volume's node. Remove the cluster and check every volume, the owner, the pool and the user are gone. | a Proxmox VE host with the management cluster's Proxmox VE objects (the controller's token). Settings in `KUBEHENGE_PROXMOX_*` and `KUBEHENGE_E2E_*` (`pkg/provisioner/e2e_test.go`). Two or more nodes to check the move. |
+| `make e2e-volumes` | As Kubehenge's controller, create a cluster's pool, user, token and volume owner VM. Make volumes as the CSI plugin does on every node's local storage. Delete one through the owner VM with the cluster's token, the owner moving to the volume's node. Remove the cluster and check every volume, the owner, the pool and the user are gone. | a Proxmox VE host with the management cluster's Proxmox VE objects (the controller's token). [Settings](#pkgprovisionere2e_testgo). Two or more nodes to check the move. |
 | `make e2e-management-cluster DIR=<dir>` | Apply the management cluster and check every provider is ready. Check that NetworkPolicies let a pod reach the controller only on its webhook and metrics ports, and a token Job only Proxmox VE's API. Check that Cluster API's and the template build's API tokens hold no more than they need. Destroy and check nothing is left. | a Proxmox VE host, kubectl, jq, curl. `<dir>` is a root configuration applying `management-cluster/`, with `TF_VAR_proxmox_api_token` set. |
 | `make e2e-management-cluster-upgrade DIR=<dir>` | Create the management cluster one step behind on Talos, Kubernetes and every provider but the two Talos ones (which have no earlier release), and upgrade it in place to the tested set. Check the same VMs run the new versions, each held-back provider is at its new version within 3 minutes of its manifests being stored, then destroy. | as above, with `<dir>` passing `version_overrides` through |
-| `make e2e-workload-cluster CLASS=<class> VERSION=<v> UPGRADE=<v>` | One cluster of a ClusterClass through every check and add-on but Rancher ([steps](#the-workload-cluster-test)). | a running management cluster (`KUBECONFIG`) set up with etcd restores. The class's VM templates (on Talos of both releases). Go and Node.js for `make build`, which makes the `kubehenge` command it runs. kubectl, jq, curl, openssl, python3, ssh-keygen, and talosctl on Talos. An address of the test machine the cluster's nodes reach (`KUBEHENGE_E2E_OIDC_ADDRESS`). A backup target of the management cluster's served from that address (`KUBEHENGE_E2E_BACKUP_TARGET`, with its CA, certificate and key in `KUBEHENGE_E2E_BACKUP_CA`, `_CERT` and `_KEY`). Settings in `KUBEHENGE_PROXMOX_*` and `KUBEHENGE_E2E_*` (`test/e2e/workload-cluster.sh`). |
+| `make e2e-workload-cluster CLASS=<class> VERSION=<v> UPGRADE=<v>` | One cluster of a ClusterClass through every check and add-on but Rancher ([steps](#the-workload-cluster-test)). | a running management cluster (`KUBECONFIG`) set up with etcd restores. The class's VM templates (on Talos of both releases). Go and Node.js for `make build`, which makes the `kubehenge` command it runs. kubectl, jq, curl, openssl, python3, ssh-keygen, and talosctl on Talos. An address of the test machine the cluster's nodes reach (`KUBEHENGE_E2E_OIDC_ADDRESS`). A backup target of the management cluster's served from that address (`KUBEHENGE_E2E_BACKUP_TARGET`, with its CA, certificate and key in `KUBEHENGE_E2E_BACKUP_CA`, `_CERT` and `_KEY`). [Settings](#teste2eworkload-clustersh). |
 
 ### The firewall checks
 
@@ -314,6 +314,350 @@ The CPU and requested memory figures are the requests of the pinned charts and d
 - RKE2's least worker of 4 GiB leaves its control plane the least room. There `addons-b` has Kyverno, `addons-c` Istio and backups, `addons-d` GitOps.
 
 The add-on parts leave out the steps that replace a machine. Those are RKE2's and k3s's own upload, the load balancer off, scaling, the upgrade and the dead worker. Every part but `machines` runs the etcd snapshot and restore. Every part checks SELinux at its end and on Talos runs the upgrade in place.
+
+## Settings
+
+Each test reads its settings from the environment. A table lists a variable, what it means and its default. Where the default says required, the test stops without it.
+
+### Shared settings
+
+The tests that create a cluster on a running management cluster read these. A table below lists them again only where its default differs.
+
+| Variable | Meaning | Default |
+| --- | --- | --- |
+| `KUBECONFIG` | The management cluster's kubeconfig. | Required |
+| `KUBEHENGE_PROXMOX_URL` | The Proxmox VE API's address. | Required |
+| `KUBEHENGE_PROXMOX_TOKEN` | An API token, `user@realm!name=secret`, with rights to inspect everything. Some tests need more, as their sections say. | Required |
+| `KUBEHENGE_PROXMOX_CA` | The API's CA file, when the system does not trust it. | The system's trust |
+| `KUBEHENGE_E2E_BRIDGE` | The bridge the nodes' network card joins. | Required |
+| `KUBEHENGE_E2E_PREFIX` | The prefix length of the nodes' network. | Required |
+| `KUBEHENGE_E2E_GATEWAY` | The nodes' gateway. | Required |
+| `KUBEHENGE_E2E_DNS` | The nodes' name servers, comma-separated. | Required |
+| `KUBEHENGE_E2E_STORAGE` | The storage for the nodes' disks. | Required |
+| `KUBEHENGE_E2E_REGISTRY` | A plain-HTTP registry holding the controller image under test, pushed there by its `ghcr.io` path. Every cluster's nodes pull `ghcr.io` images from it first. | Unset |
+| `KUBEHENGE_E2E_WEBHOOK_WAIT` | Seconds to retry a call an admission webhook refuses because it is not up yet. | 300 |
+| `KUBEHENGE_E2E_MEASURE_TIMEOUT` | Seconds to wait for a memory figure before printing that it is unavailable. | 120 |
+| `KUBEHENGE_E2E_MEASURE_EVERY` | Seconds between two reads of a memory figure. | 10 |
+| `KUBEHENGE_E2E_S3_STOP_TIMEOUT` | Seconds the test's S3 store gets to stop before it is killed. | 30 |
+| `KUBEHENGE_E2E_KEEP` | A folder where the tests that set up a management cluster keep its kubeconfig and talosconfig. | Unset, none kept |
+
+### `test/e2e/workload-cluster.sh`
+
+Also the [shared settings](#shared-settings), and the [backup store](#teste2ebackupssh).
+
+```sh
+test/e2e/workload-cluster.sh <ClusterClass> <version> <upgrade version>
+```
+
+| Variable | Meaning | Default |
+| --- | --- | --- |
+| `KUBEHENGE_E2E_ADDRESSES` | The nodes' addresses, as comma-separated ranges or networks. | Required |
+| `KUBEHENGE_E2E_ENDPOINT` | The control plane's virtual IP. | Required |
+| `KUBEHENGE_E2E_LOAD_BALANCER_ADDRESSES` | Unused addresses on the nodes' network for load balancers, comma-separated. The machine running the test reaches them. | Required |
+| `KUBEHENGE_E2E_LOAD_BALANCER` | The load balancer, `metallb` or `kube-vip`. | `metallb` |
+| `KUBEHENGE_E2E_CONTROL_PLANE_MEMORY` | The control plane's memory in MiB. | The least the class allows with the add-ons |
+| `KUBEHENGE_E2E_WORKER_MEMORY` | A worker's memory in MiB. | The least the class allows with the add-ons |
+| `KUBEHENGE_E2E_CONTROL_PLANE_CORES` | The control plane's cores. | 2 |
+| `KUBEHENGE_E2E_WORKER_CORES` | A worker's cores. | The least the class allows with the add-ons |
+| `KUBEHENGE_E2E_RESTARTS` | `report` prints the restarts while every add-on is on instead of failing. For a host whose KVM lacks pause-loop exiting, where guests that outnumber its CPUs starve each other. | `fail` |
+| `KUBEHENGE_E2E_NODE_OS` | The nodes' operating system as one word, such as `rocky-10`, whose template has to exist. A `-fips` suffix, as in `rocky-10-fips` (RKE2 on canal alone), runs FIPS mode and checks each node's kernel, policy and RKE2's BoringCrypto binaries. Talos takes none. | The class's default |
+| `KUBEHENGE_E2E_IP_FAMILIES` | `IPv4,IPv6` or `IPv6,IPv4`, the first being primary. Makes the cluster dual-stack and checks that nodes, pods, Services and load balancers hold both. | Unset, IPv4 only |
+| `KUBEHENGE_E2E_IPV6_PREFIX` | With `IP_FAMILIES`: the IPv6 prefix length of the nodes' network. | Required with `IP_FAMILIES` |
+| `KUBEHENGE_E2E_IPV6_GATEWAY` | With `IP_FAMILIES`: the IPv6 gateway. | Required with `IP_FAMILIES` |
+| `KUBEHENGE_E2E_IPV6_DNS` | With `IP_FAMILIES`: the IPv6 name servers. | Required with `IP_FAMILIES` |
+| `KUBEHENGE_E2E_IPV6_ENDPOINT` | The control plane's virtual IP when IPv6 is first. | Unset |
+| `KUBEHENGE_E2E_IPV6_ADDRESSES` | With `IP_FAMILIES`: the nodes' IPv6 addresses. | Required with `IP_FAMILIES` |
+| `KUBEHENGE_E2E_IPV6_LOAD_BALANCER_ADDRESSES` | With `IP_FAMILIES`: unused IPv6 addresses for load balancers. | Required with `IP_FAMILIES` |
+| `KUBEHENGE_E2E_CIS` | `false` creates the cluster without CIS hardening and leaves out the benchmark. | `true` |
+| `KUBEHENGE_E2E_CNI` | The CNI. kubeadm requires it. | The class's default |
+| `KUBEHENGE_E2E_PODS` | The cluster's pod range. It must not overlap the nodes' network. | The distribution's default |
+| `KUBEHENGE_E2E_SERVICES` | The cluster's service range. It must not overlap the nodes' network. | The distribution's default |
+| `KUBEHENGE_E2E_OIDC_ADDRESS` | An IPv4 address of the machine running the test that the nodes reach. The test serves an OpenID issuer there, which the cluster trusts. Needs openssl, python3 and ssh-keygen. | Required |
+| `KUBEHENGE_E2E_OIDC_PORT` | The issuer's port. | 8943 |
+| `KUBEHENGE_E2E_DATASTORE_ALLOCATE` | `1` switches the CSI plugin's newest release on and off again. Needs a `STORAGE` that the management cluster, the templates and other clusters leave alone, and a management cluster that lets clusters choose it. | Unset |
+| `KUBEHENGE_E2E_LOCAL_STORAGE` | One of the management cluster's storages, which a cluster that asks for it is refused. Used with `DATASTORE_ALLOCATE`. | Required with `DATASTORE_ALLOCATE` |
+| `KUBEHENGE_E2E_BACKUP_OTHER_TARGET` | Another backup target of the management cluster's, which nothing backs up to. Checks that a cluster backing up there may not read this cluster's backups. | Unset |
+| `KUBEHENGE_E2E_HA_GROUPS` | `1` checks the cloud controller manager's HA group labels, switches them off and on again, and makes and removes an HA node-affinity rule over every node. Needs Proxmox VE 9. | Unset |
+| `KUBEHENGE_E2E_NAMESPACE` | One of the namespaces the management cluster's `extra_cluster_namespaces` gives the web interface. The cluster is made there with the interface's own account and the namespace stays. With the management cluster's `headlamp_sign_in`, the cluster gets the shared Headlamp's sign-in identities there. | Unset, a namespace of its own, made and deleted with the cluster |
+| `KUBEHENGE_E2E_VOLUME_SNAPSHOTS` | `1` switches volume snapshots on, snapshots a volume with data, restores it into a new one, clones it, checks the data in both, checks the proxy refuses a copy of a volume that is not the cluster's and that a deleted snapshot's copy leaves its holder VM, then switches them off. Needs a `STORAGE` local to each node. | Unset |
+| `KUBEHENGE_E2E_NODE_PROXY_URL` | The proxy the cluster's nodes and add-ons go through (`egressProxy`), as a user sets it where the management side's proxy asks for credentials. | Unset, the management side's proxy |
+| `KUBEHENGE_E2E_NO_PROXY` | The proxy's exceptions, comma-separated. | Required with `NODE_PROXY_URL` |
+| `KUBEHENGE_E2E_RELEASE_MIRROR` | A mirror for the nodes' release downloads, a JSON object with its `url`. The test checks the control plane downloads from it. | Unset |
+| `KUBEHENGE_E2E_TALOS_VERSION` | For `kubehenge-talos`: the Talos release the cluster starts on. Its template has to be in the template pool. | Required for Talos |
+| `KUBEHENGE_E2E_TALOS_UPGRADE` | For `kubehenge-talos`: a newer Talos release the nodes are upgraded to in place. Its template has to be in the template pool. | Required for Talos |
+| `KUBEHENGE_E2E_MANAGEMENT_DIR` | The root configuration the management cluster was applied from, with the providers held back. Once the cluster is reconciled, the test applies the tested set there with the cluster running and checks the providers are at it. It runs in the environment of the first apply. | Unset |
+| `KUBEHENGE_E2E_PART` | Runs part of the test: `lifecycle`, `addons-a`, `addons-b`, `addons-c` (not k3s), `addons-d` (RKE2), `etcd` or `machines` (RKE2 and k3s). See [running part of it](#running-part-of-it). | `all` |
+
+### `test/e2e/backups.sh`
+
+Sourced by the tests that switch backups on. The test serves SeaweedFS's S3 gateway on this machine for a backup target of the management cluster.
+
+| Variable | Meaning | Default |
+| --- | --- | --- |
+| `KUBEHENGE_E2E_BACKUP_TARGET` | The name of a backup target of the management cluster whose endpoint is on this machine, at an `https://` address the nodes reach. | Required |
+| `KUBEHENGE_E2E_BACKUP_CERT` | The certificate the S3 gateway serves. | Required |
+| `KUBEHENGE_E2E_BACKUP_KEY` | The certificate's key. | Required |
+| `KUBEHENGE_E2E_BACKUP_CA` | The target's CA, which signed the certificate. | Required |
+
+### `test/e2e/rancher.sh`
+
+Also the [shared settings](#shared-settings).
+
+| Variable | Meaning | Default |
+| --- | --- | --- |
+| `KUBEHENGE_E2E_RANCHER_ADDRESSES` | Rancher's cluster's node addresses. | Required |
+| `KUBEHENGE_E2E_RANCHER_ENDPOINT` | Rancher's cluster's virtual IP. | Required |
+| `KUBEHENGE_E2E_DOWNSTREAM_ADDRESSES` | The registered cluster's node addresses. | Required |
+| `KUBEHENGE_E2E_DOWNSTREAM_ENDPOINT` | The registered cluster's virtual IP. | Required |
+| `KUBEHENGE_E2E_RANCHER_VERSION` | The k3s version of Rancher's cluster. It lies within the Kubernetes versions the installed Rancher runs on. | Required |
+| `KUBEHENGE_E2E_DOWNSTREAM_VERSION` | The k3s version of the registered cluster, within the same range. | Required |
+| `KUBEHENGE_E2E_BLOCKED_VERSION` | A version beyond what Rancher runs on, which the Rancher cluster must refuse. | Required |
+| `KUBEHENGE_E2E_RANCHER_HOSTNAME` | Rancher's name. The test resolves it to Rancher's cluster's virtual IP on this machine and in the registered cluster, so no DNS record is needed. | `rancher.kubehenge.test` |
+| `KUBEHENGE_E2E_RANCHER_CORES` | Cores of Rancher's node. | 4 |
+| `KUBEHENGE_E2E_RANCHER_MEMORY` | Memory of Rancher's node in MiB. | 5120 |
+| `KUBEHENGE_E2E_DOWNSTREAM_CORES` | Cores of the registered cluster's node. | 3 |
+| `KUBEHENGE_E2E_DOWNSTREAM_MEMORY` | Memory of the registered cluster's node in MiB. | 5120 |
+
+### `test/e2e/cluster-mesh.sh`
+
+Also the [shared settings](#shared-settings) and the [backup store](#teste2ebackupssh).
+
+| Variable | Meaning | Default |
+| --- | --- | --- |
+| `KUBEHENGE_E2E_EAST_ADDRESSES` | The first cluster's node addresses. | Required |
+| `KUBEHENGE_E2E_EAST_ENDPOINT` | The first cluster's virtual IP. | Required |
+| `KUBEHENGE_E2E_WEST_ADDRESSES` | The second cluster's node addresses. | Required |
+| `KUBEHENGE_E2E_WEST_ENDPOINT` | The second cluster's virtual IP. | Required |
+| `KUBEHENGE_E2E_VERSION` | The k3s version of both clusters. | Required |
+| `KUBEHENGE_E2E_CORES` | Cores of each node. | 3 |
+| `KUBEHENGE_E2E_MEMORY` | Memory of each node in MiB. | 5120 |
+
+### `test/e2e/autoscaler.sh`
+
+Also the [shared settings](#shared-settings).
+
+| Variable | Meaning | Default |
+| --- | --- | --- |
+| `KUBEHENGE_E2E_ADDRESSES` | The cluster's node addresses, four. | Required |
+| `KUBEHENGE_E2E_ENDPOINT` | The cluster's virtual IP. | Required |
+| `KUBEHENGE_E2E_VERSION` | The k3s version. | Required |
+| `KUBEHENGE_E2E_CONTROL_PLANE_CORES` | The control plane's cores. Each worker has 2. | 3 |
+| `KUBEHENGE_E2E_CONTROL_PLANE_MEMORY` | The control plane's memory in MiB, the least of a control plane without workers, which it becomes once autoscaling is off. Each worker has 2048. | 5120 |
+
+### `test/e2e/control-plane-ha.sh`
+
+Also the [shared settings](#shared-settings). The token also needs the right to stop one of the cluster's VMs, standing in for a server that dies.
+
+| Variable | Meaning | Default |
+| --- | --- | --- |
+| `KUBEHENGE_E2E_ADDRESSES` | The cluster's node addresses, at least six: three servers, a fourth while one is replaced, and a worker. | Required |
+| `KUBEHENGE_E2E_ENDPOINT` | The cluster's virtual IP. | Required |
+| `KUBEHENGE_E2E_VERSION` | The k3s version. | Required |
+| `KUBEHENGE_E2E_CONTROL_PLANE_CORES` | Each server's cores. Each has the class's least memory, 4096 MiB. The worker has 2 cores and 1024 MiB. | 2 |
+
+### `test/e2e/change-mix.sh`
+
+Also the [shared settings](#shared-settings).
+
+| Variable | Meaning | Default |
+| --- | --- | --- |
+| `KUBEHENGE_E2E_ADDRESSES` | The cluster's node addresses, four. | Required |
+| `KUBEHENGE_E2E_ENDPOINT` | The cluster's virtual IP. | Required |
+| `KUBEHENGE_E2E_VERSION` | The Kubernetes version of the drawn distribution. | Required |
+| `KUBEHENGE_E2E_TALOS_VERSION` | The Talos release, when Talos is drawn. | Required for Talos |
+| `KUBEHENGE_E2E_CONTROL_PLANE_CORES` | The control plane's cores. | 2 |
+| `KUBEHENGE_E2E_NAMESPACE` | A namespace the web interface manages, where the cluster is made with the interface's own account. | `e2e-team` |
+| `KUBEHENGE_E2E_CHANGE_SEED` | A whole number that draws the distribution, the changes and their order. | Days since 1970 (UTC) |
+| `KUBEHENGE_E2E_CHANGE_MIX_ALLOW` | The file of health items allowed during a change. | `test/e2e/change-mix-allow.txt` |
+| `KUBEHENGE_E2E_RELEASE_MIRROR` | As for the [workload cluster test](#teste2eworkload-clustersh). | Unset |
+
+### `test/e2e/two-nodes.sh`
+
+Also the [shared settings](#shared-settings). It does not read `KUBEHENGE_E2E_STORAGE`, since the cluster's disks go on the shared storage.
+
+| Variable | Meaning | Default |
+| --- | --- | --- |
+| `KUBEHENGE_E2E_ADDRESSES` | The cluster's node addresses, at least four. | Required |
+| `KUBEHENGE_E2E_ENDPOINT` | The cluster's virtual IP. | Required |
+| `KUBEHENGE_E2E_VERSION` | The k3s version. | Required |
+| `KUBEHENGE_E2E_NODES` | The two nodes' names, comma-separated, the management cluster's first. | Required |
+| `KUBEHENGE_E2E_SHARED_STORAGE` | A storage both nodes share, holding the k3s template. | Required |
+| `KUBEHENGE_E2E_DOWN` | A command that takes the second node out of the Proxmox VE cluster, the first keeping quorum on its own. | Required |
+| `KUBEHENGE_E2E_UP` | A command that brings the second node back. A cluster is deleted only with every node online, where its node-local volumes may be left. | Required |
+| `KUBEHENGE_E2E_API_DOWN` | A command that leaves the first node's API not answering the guests and the test, the second node's and the cluster's membership kept. | Required |
+| `KUBEHENGE_E2E_API_UP` | A command that undoes `API_DOWN`. | Required |
+| `KUBEHENGE_E2E_API_FALLBACK_URL` | The second node's API address, which the test reads Proxmox VE at meanwhile. The management cluster was applied with it as a fallback. | Required |
+| `KUBEHENGE_E2E_CONTROL_PLANE_CORES` | The control plane's cores. | 2 |
+
+### `test/e2e/node-image-refresh.sh`
+
+Also the [shared settings](#shared-settings). The management cluster has its template refresh on with no soak, and k3s's template on the default node OS built once.
+
+| Variable | Meaning | Default |
+| --- | --- | --- |
+| `KUBEHENGE_E2E_ADDRESSES` | The cluster's node addresses. | Required |
+| `KUBEHENGE_E2E_ENDPOINT` | The cluster's virtual IP. | Required |
+| `KUBEHENGE_E2E_VERSION` | The k3s version. | Required |
+| `KUBEHENGE_E2E_CORES` | The node's cores. | 3 |
+| `KUBEHENGE_E2E_MEMORY` | The node's memory in MiB. | 5120 |
+| `KUBEHENGE_E2E_POOL` | The template pool. | `kubehenge-templates` |
+| `KUBEHENGE_E2E_ROCKY_TEMPLATE` | A command that makes k3s's template on Rocky Linux 10 once the refresh's runs are done, for a pool that lacks it until then. | Unset, the template exists already |
+
+### `test/e2e/appliance.sh`
+
+Runs as root on the Proxmox VE node and needs jq. The releases are archives `make dist` built with three rising versions and `RELEASE_PUBLIC_KEYS` set to the public half of the key in `KUBEHENGE_E2E_RELEASE_KEY`. The settings are a JSON file of the management cluster's settings, as the interface's setup sends them, with `offerHARules`, `headlampActions` and `apiAuditLog` on and the default workload pool. A failed run leaves the appliance and what it set up, to look at. Remove them as [uninstalling](uninstalling.md) says before running it again.
+
+```sh
+test/e2e/appliance.sh <release> <newer release> <newest release> <settings>
+```
+
+| Variable | Meaning | Default |
+| --- | --- | --- |
+| `KUBEHENGE_E2E_RELEASE_KEY` | The Ed25519 key `kubehenge release keygen` wrote, which signs the index the test serves the appliance's updater. | Required |
+| `KUBEHENGE_E2E_APPLIANCE_ID` | The appliance container's ID. | Required |
+| `KUBEHENGE_E2E_APPLIANCE_ADDRESS` | The appliance's address with its prefix length. | Required |
+| `KUBEHENGE_E2E_GATEWAY` | The appliance's gateway. | Required |
+| `KUBEHENGE_E2E_DNS` | The appliance's name servers. | Required |
+| `KUBEHENGE_E2E_BRIDGE` | The bridge the appliance joins. | `vmbr0` |
+| `KUBEHENGE_E2E_STORAGE` | The storage for the appliance's disk. | Unset, the installer's choice |
+| `KUBEHENGE_E2E_S3_ADDRESS` | An address of the node's that the appliance reaches, where the test serves the S3 store. | Required |
+| `KUBEHENGE_E2E_RECREATE` | `bucket` loses every management VM and recreates the cluster from the bucket's snapshot. `volume` recovers it from the backup volume. | Unset |
+
+### `test/e2e/appliance-upgrade.sh`
+
+Runs as root on the Proxmox VE node and needs jq. `<published release>` is the latest published archive, whose sum was checked against the release's `SHA256SUMS`, and `<published install.sh>` the installer published beside it. `<release>` is the archive `make dist` built from the tree under test, with a version above the published one. The settings are a JSON file the published release's interface accepts. It refuses a field it does not know. A failed run leaves the appliance and what it set up, to look at. Remove them as [uninstalling](uninstalling.md) says before running it again.
+
+```sh
+test/e2e/appliance-upgrade.sh <published install.sh> <published release> <release> <settings>
+```
+
+| Variable | Meaning | Default |
+| --- | --- | --- |
+| `KUBEHENGE_E2E_CONTROLLER_IMAGE` | The controller image of the tree under test, which the upgrade's apply names because no release publishes it. | Required |
+| `KUBEHENGE_E2E_APPLIANCE_ID` | The appliance container's ID. | Required |
+| `KUBEHENGE_E2E_APPLIANCE_ADDRESS` | The appliance's address with its prefix length. | Required |
+| `KUBEHENGE_E2E_GATEWAY` | The gateway of the appliance and of the cluster that runs across the upgrade. | Required |
+| `KUBEHENGE_E2E_DNS` | The name servers of both. | Required |
+| `KUBEHENGE_E2E_NODE` | The node the user's cluster runs on. | Required |
+| `KUBEHENGE_E2E_ADDRESS` | The address of the cluster's first node. | Required |
+| `KUBEHENGE_E2E_ADDRESSES` | The cluster's node addresses. | Required |
+| `KUBEHENGE_E2E_ENDPOINT` | The cluster's virtual IP. | Required |
+| `KUBEHENGE_E2E_PREFIX` | The prefix length of the cluster's network. | Required |
+| `KUBEHENGE_E2E_FROM` | The Kubernetes version of the RKE2 cluster, without the `+rke2r1` suffix. | A pinned release |
+| `KUBEHENGE_E2E_BRIDGE` | The bridge of the appliance and the cluster. | `vmbr0` |
+| `KUBEHENGE_E2E_STORAGE` | The storage for the appliance's disk and the cluster's disks. | `local` for the cluster, the installer's choice for the appliance |
+
+### `test/e2e/management-cluster.sh`
+
+`<directory>` is a Terraform or OpenTofu root configuration that applies `management-cluster/` and passes on its `kubeconfig` and `proxmox_objects` outputs. A command after the directory runs once the checks pass and before the destroy, with `KUBECONFIG` set to the management cluster's. The test fails if it fails, and what it creates has to be gone for the check after the destroy to pass.
+
+```sh
+test/e2e/management-cluster.sh <directory> [command...]
+```
+
+| Variable | Meaning | Default |
+| --- | --- | --- |
+| `TF_VAR_proxmox_api_token` | The API token. It also inspects Proxmox VE after the destroy. | Required |
+| `KUBEHENGE_PROXMOX_CA` | The API's CA file, when the system does not trust it. | The system's trust |
+| `TOFU` | The OpenTofu or Terraform binary. | `tofu` |
+
+### `test/e2e/management-cluster-upgrade.sh`
+
+`<directory>` is as for `management-cluster.sh`, and must pass `version_overrides`, `provider_images` and `provider_manifests` through to `management-cluster/` from `TF_VAR_version_overrides`, `TF_VAR_provider_images` and `TF_VAR_provider_manifests`. The test sets those three itself. It reads the settings of `management-cluster.sh`.
+
+```sh
+test/e2e/management-cluster-upgrade.sh <directory>
+```
+
+### `test/e2e/management-grow.sh`
+
+`<directory>` is as for `management-cluster.sh`, and must pass `node_count` and `node_memory_mb` through to `management-cluster/` from `TF_VAR_node_count` and `TF_VAR_node_memory_mb`. Needs jq and talosctl. The peak is three nodes of 3584 MiB, 10752 MiB.
+
+```sh
+test/e2e/management-grow.sh <directory>
+```
+
+| Variable | Meaning | Default |
+| --- | --- | --- |
+| `TF_VAR_proxmox_endpoint` | The Proxmox VE API's address. | Required |
+| `TF_VAR_proxmox_api_token` | The API token. | Required |
+| `TF_VAR_node_memory_mb` | Each node's memory in MiB. | 3584 |
+| `KUBEHENGE_PROXMOX_CA` | The API's CA file, when the system does not trust it. | The system's trust |
+| `TOFU` | The OpenTofu or Terraform binary. | `tofu` |
+
+### `test/e2e/interface-checks.sh`
+
+Read by every test that checks what a signed-in user sees through the interface's own API.
+
+| Variable | Meaning | Default |
+| --- | --- | --- |
+| `KUBEHENGE_E2E_ATTENTION_OK` | An extended regular expression. Needs-attention items whose text matches it are ones the test caused on purpose. | Matches none |
+| `KUBEHENGE_E2E_ACTIVITY` | Words of Activity entries the test's own actions made, separated by vertical bars. Each must appear in the feed. | Unset, none |
+| `KUBEHENGE_E2E_APPLIANCE_PAGES` | `false` where the interface has no Templates or Administration pages, as in the standalone `kubehenge serve`. | `true` |
+
+### `test/e2e/log-scan.sh`
+
+Read by every test that scans its clusters' logs and events. Findings not in `test/e2e/log-allow.txt` fail the test.
+
+| Variable | Meaning | Default |
+| --- | --- | --- |
+| `KUBEHENGE_E2E_LOG_SCAN` | `warn` shows the findings and the job summary and lets the run go on. | `fail` |
+| `KUBEHENGE_E2E_SCAN_FILE` | Where the whole scan goes. The grouped findings go beside it, without `.txt` plus `.grouped`. | `log-scan-<lane>.txt` in `SCAN_DIR` |
+| `KUBEHENGE_E2E_SCAN_DIR` | The folder of the scan file. | A folder in the test's work directory |
+| `KUBEHENGE_E2E_LOG_ALLOW` | The allow-list. One entry per line: lane, component, pattern and reason, split by vertical bars. The lane and component are shell globs and the pattern is an extended regular expression matched against `kind: text`. | `test/e2e/log-allow.txt` |
+
+### `pkg/templates/e2e_test.go`
+
+The test of the templates, run by `make e2e-templates`.
+
+```sh
+go test -tags e2e -timeout 3h ./pkg/templates/
+```
+
+| Variable | Meaning | Default |
+| --- | --- | --- |
+| `KUBEHENGE_PROXMOX_URL` | The Proxmox VE API's address. | Required |
+| `KUBEHENGE_PROXMOX_TOKEN` | An API token with rights to build templates. | Required |
+| `KUBEHENGE_PROXMOX_CA` | The API's CA file, when the system does not trust it. | The system's trust |
+| `KUBEHENGE_E2E_NODE` | The node that builds and boots them. | Required |
+| `KUBEHENGE_E2E_STORAGE` | The storage for the disks. | `local-lvm` |
+| `KUBEHENGE_E2E_IMPORT_STORAGE` | The storage that holds downloaded images. | `local` |
+| `KUBEHENGE_E2E_POOL` | The resource pool the VMs go in. | Unset |
+| `KUBEHENGE_E2E_BRIDGE` | The bridge of the VMs. | `vmbr0` |
+| `KUBEHENGE_E2E_ADDRESS` | An address with its prefix length for the VMs that bake and boot images. Set it where the bridge has no DHCP. | Unset, DHCP |
+| `KUBEHENGE_E2E_GATEWAY` | The gateway, with `ADDRESS`. | Required with `ADDRESS` |
+| `KUBEHENGE_E2E_DNS` | Name servers, comma-separated, with `ADDRESS`. | Required with `ADDRESS` |
+| `KUBEHENGE_E2E_KUBERNETES_VERSION` | The version of the kubeadm templates. | A release the test pins |
+| `KUBEHENGE_E2E_TEMPLATES_PART` | Runs one part: `talos`, `os-a` or `os-b`, the first or second half of the node OSes. | Unset, all |
+
+### `pkg/appliance/e2e_test.go`
+
+The test of the interface's kubeconfig, run by `make e2e-interface`.
+
+| Variable | Meaning | Default |
+| --- | --- | --- |
+| `KUBECONFIG` | The management cluster's admin kubeconfig. | Required |
+| `KUBEHENGE_E2E_API_ENDPOINT` | The management cluster's API, such as `https://192.0.2.10:6443`. | Required |
+| `KUBEHENGE_E2E_NAMESPACE` | One of the module's `extra_cluster_namespaces`, added to the check. | Unset |
+
+### `pkg/provisioner/e2e_test.go`
+
+The test of a cluster's own Proxmox VE objects, signed in as Kubehenge's controller, run by `make e2e-volumes`. The names are as the management cluster names them.
+
+```sh
+go test -tags e2e -count=1 -v -run TestVolumesEndToEnd ./pkg/provisioner/
+```
+
+| Variable | Meaning | Default |
+| --- | --- | --- |
+| `KUBEHENGE_PROXMOX_URL` | The Proxmox VE API's address. | Required |
+| `KUBEHENGE_PROXMOX_CA` | The API's CA file, when the system does not trust it. | The system's trust |
+| `KUBEHENGE_PROXMOX_TOKEN` | An administrator's token, only to check what is left. | Required |
+| `KUBEHENGE_E2E_CONTROLLER_TOKEN` | The controller's token, as `management-cluster/` creates it. | Required |
+| `KUBEHENGE_E2E_WORKLOAD_POOL` | The pool of the workload clusters. | `kubehenge` |
+| `KUBEHENGE_E2E_CLUSTER_GROUP` | The group of the clusters' users. | `kubehenge-clusters` |
+| `KUBEHENGE_E2E_CLUSTER_ROLE` | The role of the clusters' users. | `kubehenge-cluster-vms` |
+| `KUBEHENGE_E2E_LOCAL_STORAGE` | One of the workload storages that is local to each node. | `local` |
 
 ## Demo mode
 
