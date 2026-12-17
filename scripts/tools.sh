@@ -126,7 +126,7 @@ release golangci-lint golangci/golangci-lint "${GOLANGCI_LINT}" \
     "golangci-lint-${GOLANGCI_LINT#v}-linux-amd64/golangci-lint"
 
 # renovate: datasource=github-releases depName=kubernetes/kubernetes
-KUBECTL=v1.37.4
+KUBECTL=v1.38.0
 KUBECTL_SHA256=dbb78632a3ce9f64c5dbe98bf4200d3063ef67f806745cdf95caf0e1497f4ca8
 tool kubectl "https://dl.k8s.io/release/${KUBECTL}/bin/linux/amd64/kubectl" "${KUBECTL_SHA256}"
 
@@ -194,6 +194,6 @@ release syft anchore/syft "${SYFT}" "syft_${SYFT#v}_linux_amd64.tar.gz" "${SYFT_
 # release has no assets and no checksum list, so Renovate moves the version and the SHA-256 is taken
 # from the download.
 # renovate: datasource=github-releases depName=mitmproxy/mitmproxy
-MITMPROXY=v12.3.1
+MITMPROXY=v12.3.2
 MITMPROXY_SHA256=f7b4237f5702f6cd21357fe6e4680a7e905f8f9b816b872230d018ea696c34d5
 tool mitmdump "https://downloads.mitmproxy.org/${MITMPROXY#v}/mitmproxy-${MITMPROXY#v}-linux-x86_64.tar.gz" "${MITMPROXY_SHA256}" mitmdump
