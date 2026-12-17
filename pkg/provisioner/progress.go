@@ -23,13 +23,8 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/predicate"
 )
 
-// MachinesStalledCondition on a Cluster says whether its machines stopped coming: True when a
-// machine is not ready and none has become ready, or stopped being so, for stallAfter, with the
-// worst its Machines and ProxmoxMachines report. A change, a creation or an upgrade that hangs then
-// shows with kubectl as in the interface, rather than as a rollout that never ends.
 const MachinesStalledCondition = "MachinesStalled"
 
-// Reasons of MachinesStalledCondition.
 const (
 	StalledReason     = "NoProgress"
 	ProgressingReason = "Progressing"
@@ -37,53 +32,33 @@ const (
 )
 
 const (
-	// stallAfter is how long a cluster's machines may go without one becoming ready before the
-	// cluster counts as stalled. It is the ClusterClasses' nodeStartupTimeout: by then the machine
-	// health check has given up on a node that never joined and replaces it, and the replacement
-	// mostly fails the same way, so a rollout that has not moved for as long needs someone to look.
-	// Machines being created and replaced do not count as progress for that reason.
-	stallAfter = 20 * time.Minute
-	// progressCheck is how often a cluster whose machines are on their way is looked at: Machines
-	// are not watched, since the manager's cache holds only the control-plane ones.
-	progressCheck = time.Minute
-	// stalledEventReason is the Warning a cluster gets when its machines stall.
+	stallAfter         = 20 * time.Minute
+	progressCheck      = time.Minute
 	stalledEventReason = "MachinesStalled"
 )
 
-// Outcomes of a cluster's machines on their way, as rolloutsTotal counts them.
 const (
 	outcomeSettled = "settled"
 	outcomeStalled = "stalled"
 )
 
-// ProgressReconciler sets MachinesStalledCondition on the Clusters built from Kubehenge's
-// ClusterClasses.
 type ProgressReconciler struct {
-	Client client.Client
-	// Reader reads a cluster past the cache, after a write to it conflicted.
+	Client         client.Client
 	Reader         client.Reader
 	ClassNamespace string
-	// Events reports on a Cluster that its machines stalled. It may be nil.
-	Events events.EventRecorder
-	// Now is the time. Unset, the system's.
-	Now func() time.Time
+	Events         events.EventRecorder
+	Now            func() time.Time
 
-	mu sync.Mutex
-	// seen is, per cluster on its way, its ready machines when last looked at and since when.
+	mu   sync.Mutex
 	seen map[types.NamespacedName]progressMark
 }
 
-// progressMark is what the reconciler remembers of a cluster whose machines are on their way. A
-// controller that starts over estimates it from the objects (lastProgress).
 type progressMark struct {
-	ready string
-	since time.Time
-	// moving is when the machines were first seen on their way, for rolloutSeconds.
+	ready  string
+	since  time.Time
 	moving time.Time
 }
 
-// SetupWithManager registers the reconciler. A change of a Cluster's spec or of one of its machines starts it at once. While
-// machines are on their way it looks again every progressCheck.
 func (r *ProgressReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	err := ctrl.NewControllerManagedBy(mgr).
 		For(&clusterv1.Cluster{}, builder.WithPredicates(predicate.GenerationChangedPredicate{})).
@@ -96,7 +71,6 @@ func (r *ProgressReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	return nil
 }
 
-// Reconcile implements reconcile.Reconciler.
 func (r *ProgressReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
 	cluster := &clusterv1.Cluster{}
 	if err := r.Client.Get(ctx, req.NamespacedName, cluster); err != nil {
@@ -106,7 +80,6 @@ func (r *ProgressReconciler) Reconcile(ctx context.Context, req ctrl.Request) (c
 		}
 		return ctrl.Result{}, fmt.Errorf("reading cluster %s: %w", req.NamespacedName, err)
 	}
-	// A cluster being deleted reports its machines' removal through Cluster API's own Deleting.
 	if !Owns(cluster, r.ClassNamespace) || !cluster.DeletionTimestamp.IsZero() {
 		r.forget(req.NamespacedName)
 		return ctrl.Result{}, nil
@@ -138,8 +111,6 @@ func (r *ProgressReconciler) Reconcile(ctx context.Context, req ctrl.Request) (c
 	return ctrl.Result{RequeueAfter: progressCheck}, nil
 }
 
-// progress is the condition a cluster's machines call for now, what is remembered of them, and
-// whether they are on their way.
 func (r *ProgressReconciler) progress(key types.NamespacedName, cluster *clusterv1.Cluster, machines []clusterv1.Machine, now time.Time) (metav1.Condition, progressMark, bool) {
 	ready, total := readyMachines(machines)
 	if !onTheirWay(cluster, machines) {
@@ -155,8 +126,6 @@ func (r *ProgressReconciler) progress(key types.NamespacedName, cluster *cluster
 	switch {
 	case !known:
 		since := lastProgress(cluster, machines)
-		// A cluster found stalled before the controller started over stays so, rather than
-		// taking a replacement made since for progress.
 		if was := meta.FindStatusCondition(cluster.Status.Conditions, MachinesStalledCondition); was != nil && was.Status == metav1.ConditionTrue {
 			if stalledFrom := was.LastTransitionTime.Add(-stallAfter); stalledFrom.Before(since) {
 				since = stalledFrom
@@ -186,8 +155,6 @@ func (r *ProgressReconciler) forget(key types.NamespacedName) progressMark {
 	return mark
 }
 
-// outcome reports a change of where the machines stand: a Warning event and a count when they
-// stall, a count and how long they took when they settle.
 func (r *ProgressReconciler) outcome(cluster *clusterv1.Cluster, before, now *metav1.Condition, mark progressMark, at time.Time) {
 	wasStalled := before != nil && before.Status == metav1.ConditionTrue
 	wasMoving := before != nil && before.Reason != SettledReason
@@ -205,8 +172,6 @@ func (r *ProgressReconciler) outcome(cluster *clusterv1.Cluster, before, now *me
 	}
 }
 
-// onTheirWay tells whether a cluster's machines are changing: one not ready, or being deleted, or
-// Cluster API scaling or rolling them out.
 func onTheirWay(cluster *clusterv1.Cluster, machines []clusterv1.Machine) bool {
 	for i := range machines {
 		if !meta.IsStatusConditionTrue(machines[i].Status.Conditions, clusterv1.MachineReadyCondition) {
@@ -221,7 +186,6 @@ func onTheirWay(cluster *clusterv1.Cluster, machines []clusterv1.Machine) bool {
 	return false
 }
 
-// readyMachines are the names of a cluster's ready machines, sorted, and how many it has.
 func readyMachines(machines []clusterv1.Machine) ([]string, int) {
 	var ready []string
 	for i := range machines {
@@ -233,10 +197,6 @@ func readyMachines(machines []clusterv1.Machine) ([]string, int) {
 	return ready, len(machines)
 }
 
-// lastProgress estimates from the objects when a cluster's machines last made progress, for one the
-// controller has not seen on its way before: when one became ready or stopped being so after it
-// had joined, when Cluster API started moving them, and when the newest machine was made, since a
-// controller that starts over cannot tell a replacement from a machine the rollout needs.
 func lastProgress(cluster *clusterv1.Cluster, machines []clusterv1.Machine) time.Time {
 	last := cluster.CreationTimestamp.Time
 	later := func(t time.Time) {
@@ -259,9 +219,6 @@ func lastProgress(cluster *clusterv1.Cluster, machines []clusterv1.Machine) time
 	return last
 }
 
-// worst is the worst a stalled cluster's waiting machines report, as <machine>: <message>: what
-// capmox reports on their ProxmoxMachines first, by severity, then what Cluster API sums up on the
-// Machines, of the oldest machine first.
 func (r *ProgressReconciler) worst(ctx context.Context, cluster *clusterv1.Cluster, machines []clusterv1.Machine) (string, error) {
 	infra, err := r.proxmoxMachines(ctx, cluster)
 	if err != nil {
@@ -292,16 +249,12 @@ func (r *ProgressReconciler) worst(ctx context.Context, cluster *clusterv1.Clust
 	return best, nil
 }
 
-// Scores of what a waiting machine reports: capmox's conditions carry a severity, Cluster API's
-// summary on the Machine does not.
 const (
 	scoreMachine = 1
 	scoreWarning = 2
 	scoreError   = 3
 )
 
-// machineReport is what Cluster API reports on a waiting Machine: why its deletion is held up, or
-// why it is not ready.
 func machineReport(m *clusterv1.Machine) (string, int) {
 	if !m.DeletionTimestamp.IsZero() {
 		if c := meta.FindStatusCondition(m.Status.Conditions, clusterv1.MachineDeletingCondition); c != nil && c.Message != "" {
@@ -314,7 +267,6 @@ func machineReport(m *clusterv1.Machine) (string, int) {
 	return "", 0
 }
 
-// proxmoxMachineReport is the worst condition capmox reports on a ProxmoxMachine as not met.
 func proxmoxMachineReport(pm *unstructured.Unstructured) (string, int) {
 	conditions, _, _ := unstructured.NestedSlice(pm.Object, "status", "conditions")
 	message, score := "", 0
@@ -341,7 +293,6 @@ func proxmoxMachineReport(pm *unstructured.Unstructured) (string, int) {
 	return message, score
 }
 
-// proxmoxMachines are a cluster's ProxmoxMachines by name.
 func (r *ProgressReconciler) proxmoxMachines(ctx context.Context, cluster *clusterv1.Cluster) (map[string]*unstructured.Unstructured, error) {
 	list := proxmoxMachineList()
 	if err := r.Client.List(ctx, list, client.InNamespace(cluster.Namespace), client.MatchingLabels{clusterv1.ClusterNameLabel: cluster.Name}); err != nil {

@@ -43,7 +43,6 @@ func TestPickTakesTheNewestBuildOfferedByTheNodeImageTime(t *testing.T) {
 		at   time.Time
 		want time.Time
 	}{
-		// Before any build is offered: the oldest, such as for a cluster made before the first.
 		{day(1), day(1)},
 		{day(9), day(8)},
 		{day(9).Add(-time.Second), day(1)},
@@ -78,7 +77,6 @@ func TestPickTakesTheNewestBuildOfferedByTheNodeImageTime(t *testing.T) {
 func TestWindowNext(t *testing.T) {
 	t.Parallel()
 	w := &Window{Weekdays: []string{"Sat"}, Start: "02:00", DurationMinutes: 120, TimeZone: "Europe/Zurich"}
-	// Tuesday 13 October 2026. Zurich is two hours ahead of UTC then.
 	got, err := w.Next(time.Date(2026, 10, 13, 12, 0, 0, 0, time.UTC))
 	if err != nil || !got.Equal(time.Date(2026, 10, 17, 0, 0, 0, 0, time.UTC)) {
 		t.Errorf("Next = %s, %v", got, err)
@@ -113,8 +111,6 @@ func TestRefreshScheduleNext(t *testing.T) {
 	}
 }
 
-// refreshCluster is a settled RKE2 cluster whose node image time is the 9th, with the builds of the
-// 1st, 8th and 15th recorded on its class.
 func refreshCluster(t *testing.T, name string, vars map[string]string) (*clusterv1.Cluster, *clusterv1.ClusterClass) {
 	t.Helper()
 	c := settledCluster(name, "v1.36.5+rke2r1", vars)
@@ -143,7 +139,6 @@ func TestUpgraderRefreshesNodeImagesInTheWindow(t *testing.T) {
 	rolling, _ := refreshCluster(t, "rolling", map[string]string{"upgrades": `{"mode":"off",` + window + `}`})
 	two := int32(2)
 	rolling.Status.ControlPlane.DesiredReplicas = &two
-	// Held from the last time the upgrader looked, before the window opened.
 	on.Annotations[NodeImageHeldAnnotation] = "build-202610150000 at 2026-10-20T02:00:00Z"
 	off.Annotations[NodeImageHeldAnnotation] = "build-202610150000 at 2026-10-20T02:00:00Z"
 	objects := []client.Object{class, on, unset, off, closed, rolling}
@@ -153,7 +148,6 @@ func TestUpgraderRefreshesNodeImagesInTheWindow(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	// Tuesday the 20th at 03:00, inside the window.
 	now := time.Date(2026, 10, 20, 3, 0, 0, 0, time.UTC)
 	u := &Upgrader{Client: kube, ClassNamespace: "kubehenge-system", Releases: fixedReleases{}, Soak: DefaultNodeImageSoak, Now: func() time.Time { return now }}
 	u.RunOnce(context.Background())
@@ -169,8 +163,6 @@ func TestUpgraderRefreshesNodeImagesInTheWindow(t *testing.T) {
 		if moved && c.Annotations[NodeImageRefreshedAnnotation] != "build-202610080000 to build-202610150000 at 2026-10-20T03:00:00Z" {
 			t.Errorf("%s: refreshed %q", name, c.Annotations[NodeImageRefreshedAnnotation])
 		}
-		// Only the closed window holds a cluster. One that moves, or does not refresh, is held by
-		// nothing. The window has no duration of its own: Sunday the 25th from 02:00.
 		want := map[string]string{"closed": "build-202610150000 at 2026-10-25T02:00:00Z"}[name]
 		if held, ok := c.Annotations[NodeImageHeldAnnotation]; held != want || ok != (want != "") {
 			t.Errorf("%s: held %q", name, held)
@@ -182,7 +174,6 @@ func TestUpgraderLooksAtOnceWhenAClusterOrItsClassChanges(t *testing.T) {
 	t.Parallel()
 	open := `{"mode":"off","window":{"start":"02:00","durationMinutes":240}}`
 	for name, change := range map[string]func(t *testing.T, kube client.Client, c *clusterv1.Cluster, class *clusterv1.ClusterClass) client.Object{
-		// Held while the window was closed, then the window opens.
 		"its upgrades": func(t *testing.T, kube client.Client, c *clusterv1.Cluster, _ *clusterv1.ClusterClass) client.Object {
 			t.Helper()
 			c.Spec.Topology.Variables = []clusterv1.ClusterVariable{{Name: "upgrades", Value: apiextensionsv1.JSON{Raw: []byte(open)}}}
@@ -191,7 +182,6 @@ func TestUpgraderLooksAtOnceWhenAClusterOrItsClassChanges(t *testing.T) {
 			}
 			return c
 		},
-		// Inside its window with nothing newer, then the class is offered the 15th's build.
 		"its class's builds": func(t *testing.T, kube client.Client, _ *clusterv1.Cluster, class *clusterv1.ClusterClass) client.Object {
 			t.Helper()
 			builds, err := NodeImageBuilds{templates.LineKey(cloudLine(t)): {day(1), day(8), day(15)}}.Encode()
@@ -315,7 +305,6 @@ func TestUpgradeInputChanged(t *testing.T) {
 func TestUpgradeTakesTheNewestNodeImages(t *testing.T) {
 	t.Parallel()
 	c, class := refreshCluster(t, "web", nil)
-	// Cluster API asks once the Cluster names the version it goes to.
 	c.Spec.Topology.Version = "v1.37.1+rke2r1"
 	scheme := runtime.NewScheme()
 	if err := clusterv1.AddToScheme(scheme); err != nil {
@@ -337,7 +326,6 @@ func TestUpgradeTakesTheNewestNodeImages(t *testing.T) {
 	if got.Annotations[NodeImageAnnotation] != now.Format(time.RFC3339) {
 		t.Fatalf("node image time %q", got.Annotations[NodeImageAnnotation])
 	}
-	// Once moved, the upgrade goes ahead.
 	req.Cluster = *got
 	resp = &runtimehooksv1.BeforeClusterUpgradeResponse{}
 	h.BeforeClusterUpgrade(context.Background(), req, resp)
@@ -404,14 +392,11 @@ func TestGeneratePatchesSelectTheBuildOfTheNodeImageTime(t *testing.T) {
 		!strings.Contains(string(resp.Items[0].Patch), "/spec/template/spec/templateSelector/matchTags") {
 		t.Fatalf("items %+v", resp.Items)
 	}
-	// Talos machines boot the release the cluster records, whatever talosVersion says: they are
-	// upgraded in place, without a rollout.
 	resp = request("metal")
 	if len(resp.Items) != 1 || !strings.Contains(string(resp.Items[0].Patch), `"talos-v1.14.3"`) ||
 		strings.Contains(string(resp.Items[0].Patch), "build-") {
 		t.Errorf("Talos machines: %+v", resp.Items)
 	}
-	// The request carries none of the cluster's own variables. Its node OS is the Cluster's.
 	if resp := request("rocky"); len(resp.Items) != 1 || !strings.Contains(string(resp.Items[0].Patch), `"rke2-rocky-10"`) ||
 		!strings.Contains(string(resp.Items[0].Patch), `"build-202610020000"`) {
 		t.Errorf("a cluster on Rocky Linux: %+v", resp.Items)
@@ -458,7 +443,6 @@ func TestTalosMachinesAreGeneratedInTheSchemaOfTheirFirstRelease(t *testing.T) {
 		}
 		return patches
 	}
-	// The schema of the release the machines boot, not of talosVersion they are upgraded to.
 	patches := generate("metal")
 	want := map[types.UID]string{
 		talosControlPlaneTemplate: `[{"op":"add","path":"/spec/template/spec/controlPlaneConfig/controlplane/talosVersion","value":"v1.13"}]`,

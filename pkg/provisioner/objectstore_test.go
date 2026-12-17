@@ -36,10 +36,9 @@ import (
 )
 
 const (
-	fakeS3Bucket = "backups"
-	fakeS3ID     = "AKIAKUBEHENGE"
-	fakeS3Secret = "s3cret/key+value"
-	// fakeS3PageSize is S3's own cap on a listing page, whatever max-keys asks for.
+	fakeS3Bucket   = "backups"
+	fakeS3ID       = "AKIAKUBEHENGE"
+	fakeS3Secret   = "s3cret/key+value"
 	fakeS3PageSize = 1000
 )
 
@@ -55,7 +54,6 @@ type fakeUpload struct {
 	parts map[int][]byte
 }
 
-// The S3 documents the fake store reads and writes.
 type (
 	s3ListEntry struct {
 		Key          string `xml:"Key"`
@@ -118,9 +116,6 @@ type (
 	}
 )
 
-// fakeS3 is the subset of S3 the store speaks, path-style: multipart uploads, copies that
-// replace metadata, ListObjectsV2, HEAD, GET and DELETE. It checks every request's SigV4
-// signature, a presigned link's included, so a request it serves was signed with the key it knows.
 type fakeS3 struct {
 	t      *testing.T
 	region string
@@ -149,8 +144,6 @@ func certificatePEM(srv *httptest.Server) string {
 	return string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: srv.Certificate().Raw}))
 }
 
-// openFake opens the fake store as a target, its address and CA as an administrator gives them and
-// the credential as a Secret holds it, with the line breaks such Secrets often end in.
 func openFake(t *testing.T, srv *httptest.Server, region string) ObjectStore { //nolint:ireturn // the store under test, by the interface its callers use
 	t.Helper()
 	store, err := OpenTarget(&BackupTarget{Name: "offsite", Endpoint: srv.URL, Bucket: fakeS3Bucket, Region: region, CACertificate: certificatePEM(srv)},
@@ -270,7 +263,6 @@ func (f *fakeS3) serveObject(w http.ResponseWriter, r *http.Request, key string)
 			_, _ = w.Write(o.data)
 		}
 	case r.Method == http.MethodDelete:
-		// S3 answers a delete of a key that is not there as one that was.
 		delete(f.objects, key)
 		w.WriteHeader(http.StatusNoContent)
 	default:
@@ -284,7 +276,6 @@ func (f *fakeS3) list(w http.ResponseWriter, q url.Values) {
 	prefix := q.Get("prefix")
 	after := ""
 	if token := q.Get("continuation-token"); token != "" {
-		// The token is opaque to the client, as S3's are.
 		raw, err := base64.URLEncoding.DecodeString(token)
 		if err != nil {
 			s3Error(w, http.StatusBadRequest, "InvalidArgument", "continuation token")
@@ -316,7 +307,6 @@ func (f *fakeS3) list(w http.ResponseWriter, q url.Values) {
 	}
 	res.KeyCount = len(res.Contents)
 	for i := range res.Contents {
-		// The client asks for encoding-type=url and decodes each key.
 		res.Contents[i].Key = url.QueryEscape(res.Contents[i].Key)
 	}
 	writeXML(w, res)
@@ -376,8 +366,6 @@ func (f *fakeS3) copy(w http.ResponseWriter, r *http.Request, key string) {
 	writeXML(w, s3Copied{LastModified: o.modified.Format(time.RFC3339), ETag: etag(o.data)})
 }
 
-// verify checks a request's SigV4 signature as S3 does, from the Authorization header or, for a
-// presigned link, from the query.
 func (f *fakeS3) verify(r *http.Request) error {
 	q := r.URL.Query()
 	var credential, signed, signature, date, payload string
@@ -485,11 +473,9 @@ func TestOpenTargetRefusesAnEndpointThatIsNotAnHTTPSAddressWithoutAPath(t *testi
 			t.Errorf("endpoint %q: %v", endpoint, err)
 		}
 	}
-	// A trailing slash is no path.
 	if _, err := OpenTarget(&BackupTarget{Name: "offsite", Endpoint: "https://s3.example.org:9000/", Bucket: fakeS3Bucket}, nil); err != nil {
 		t.Errorf("endpoint with a trailing slash: %v", err)
 	}
-	// Without an endpoint the target is Amazon S3. Opening it sends nothing.
 	if _, err := OpenTarget(&BackupTarget{Name: "aws", Bucket: fakeS3Bucket}, nil); err != nil {
 		t.Errorf("Amazon S3 target: %v", err)
 	}
@@ -508,7 +494,6 @@ func TestStoreKeepsAnObjectWithItsMetadataUnderLowerCaseNames(t *testing.T) {
 	f, srv := newFakeS3(t, defaultBackupRegion)
 	store := openFake(t, srv, "")
 	ctx := context.Background()
-	// A key with a space and a plus, which the path, the listing and the signature each encode.
 	key := "kubehenge/web/etcd/2026-10-29 snap+1.db.age"
 	data := []byte("an age-sealed etcd snapshot")
 	stored, err := store.Put(ctx, key, bytes.NewReader(data), map[string]string{"Kubernetes-Version": "v1.34.1", "distribution": "rke2"})
@@ -542,8 +527,6 @@ func TestStoreKeepsAnObjectWithItsMetadataUnderLowerCaseNames(t *testing.T) {
 	if len(objects) != 1 || objects[0].Key != key || objects[0].Size != int64(len(data)) {
 		t.Errorf("listed %+v", objects)
 	}
-	// Snapshots are sealed before they leave. The store is never asked to encrypt, which a
-	// presigned link could not then read.
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if len(f.encrypted) != 0 {
@@ -558,7 +541,6 @@ func TestStoreSignsInTheTargetsRegion(t *testing.T) {
 	if _, err := openFake(t, srv, "eu-central-2").Stat(context.Background(), "a"); err != nil {
 		t.Fatal(err)
 	}
-	// The fake store checks the region of every signature.
 	if _, err := openFake(t, srv, "").Stat(context.Background(), "a"); err == nil || errors.Is(err, ErrNoObject) {
 		t.Errorf("a request signed for %s was taken in eu-central-2: %v", defaultBackupRegion, err)
 	}
@@ -572,7 +554,6 @@ func TestStoreStreamsAnObjectLongerThanOnePart(t *testing.T) {
 	for i := range data {
 		data[i] = byte(i * 7)
 	}
-	// A snapshot's length is not known while it streams. The reader hides it.
 	stored, err := store.Put(context.Background(), "big", iotest.HalfReader(bytes.NewReader(data)), nil)
 	if err != nil {
 		t.Fatal(err)
@@ -594,8 +575,6 @@ func TestStoreStreamsAnObjectLongerThanOnePart(t *testing.T) {
 	}
 }
 
-// The store refuses the client's own abort of the failed upload, so the upload is gone only if Put
-// removes it itself.
 func TestFailedPutLeavesNoUploadBehind(t *testing.T) {
 	t.Parallel()
 	f, srv := newFakeS3(t, defaultBackupRegion)
@@ -616,9 +595,6 @@ func TestFailedPutLeavesNoUploadBehind(t *testing.T) {
 	}
 }
 
-// A bucket with versioning and object lock keeps every version of an object until its retention
-// ends, so a snapshot copied onto itself to record its checksum would be stored twice. The store
-// holds one object per snapshot and one record beside it, and a prune removes both.
 func TestASnapshotIsOneObjectAndItsRecordNeverACopy(t *testing.T) {
 	t.Parallel()
 	f, srv := newFakeS3(t, defaultBackupRegion)
@@ -663,7 +639,6 @@ func TestASnapshotIsOneObjectAndItsRecordNeverACopy(t *testing.T) {
 	}
 }
 
-// Snapshots written before the record beside each one carry their facts as the object's metadata.
 func TestStatReadsAnObjectsMetadataByLowerCaseNames(t *testing.T) {
 	t.Parallel()
 	f, srv := newFakeS3(t, defaultBackupRegion)
@@ -733,7 +708,6 @@ func TestStatAndGetOfAMissingObjectAreErrNoObject(t *testing.T) {
 	}
 }
 
-// Only a missing object is ErrNoObject: callers take that as "nothing there" and move on.
 func TestARefusedReadIsNotErrNoObject(t *testing.T) {
 	t.Parallel()
 	f, srv := newFakeS3(t, defaultBackupRegion)
@@ -772,7 +746,6 @@ func TestRemoveDeletesAndTakesAGoneObjectAsRemoved(t *testing.T) {
 	}
 }
 
-// A restore hands the link to a node, which fetches it with nothing but the link.
 func TestPresignedLinkFetchesTheObjectWithoutCredentials(t *testing.T) {
 	t.Parallel()
 	f, srv := newFakeS3(t, defaultBackupRegion)
@@ -805,7 +778,6 @@ func TestPresignedLinkFetchesTheObjectWithoutCredentials(t *testing.T) {
 	if status, body := fetch(link); status != http.StatusOK || body != "sealed snapshot" {
 		t.Errorf("fetching the link: %d %q", status, body)
 	}
-	// The signature covers the key: the link opens no other object.
 	f.put("web/etcd/other", []byte("another"), nil)
 	if status, _ := fetch(strings.Replace(link, "restore/token", "etcd/other", 1)); status != http.StatusForbidden {
 		t.Errorf("a link changed to another key fetched it: %d", status)
@@ -816,7 +788,6 @@ func TestStoreRefusesACertificateNotSignedByTheTargetsCA(t *testing.T) {
 	t.Parallel()
 	f, srv := newFakeS3(t, defaultBackupRegion)
 	f.put("snap", []byte("sealed"), nil)
-	// Every httptest server has the same certificate, so the other CA is made here.
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
 		t.Fatal(err)

@@ -18,46 +18,28 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/templates"
 )
 
-// Node is a Proxmox VE node that is online, with the x86-64 microarchitecture level its CPU
-// reaches: a node OS built for a higher level stops at boot on it.
 type Node struct {
-	Name     string
-	CPULevel int
-	// FreeMiB is the memory Proxmox VE reports free on the node (its total less what is used), and
-	// MemoryKnown tells whether it reported any. Without it the node is judged by its CPU alone.
-	FreeMiB     int64
-	MemoryKnown bool
-	// TotalBytes is the node's memory, 0 where it reported none.
-	TotalBytes int64
-	// Maintenance is set while the HA manager has the node in maintenance mode: it is being emptied.
-	Maintenance bool
-	// InactiveStorages are the storages that are defined for the node and not available on it.
+	Name             string
+	CPULevel         int
+	FreeMiB          int64
+	MemoryKnown      bool
+	TotalBytes       int64
+	Maintenance      bool
 	InactiveStorages []string
-	// Version is the node's pve-manager version and Major its major number, 0 where it could not be
-	// read.
-	Version string
-	Major   int
+	Version          string
+	Major            int
 }
 
-// Nodes tells which Proxmox VE nodes are online; *Proxmox is the real one.
 type Nodes interface {
 	OnlineNodes(ctx context.Context) ([]Node, error)
 }
 
-// templateNeeds is what a cluster's templates ask of the Proxmox VE nodes and of its machines.
 type templateNeeds struct {
-	// Level is the x86-64 microarchitecture level the nodes must reach.
-	Level int
-	// CPUType names the CPU type behind Level when a template's own raised it above the node OS's.
+	Level   int
 	CPUType string
-	// NUMA is set when a template gives its clones a NUMA topology.
-	NUMA bool
+	NUMA    bool
 }
 
-// needsOf are what the cluster's node OS or Talos needs, or, where Proxmox VE was looked at,
-// what the newest builds of the cluster's template lines ask: their clones keep the template's CPU
-// type, so it rules over the node OS's. The CPU type is named only where it asks more than the node
-// OS or Talos does. Without a look, s is nil and the node OS's own need stands.
 func needsOf(c *clusterv1.Cluster, s *Sites) (templateNeeds, error) {
 	level, err := clusterCPULevel(c)
 	if err != nil {
@@ -77,15 +59,11 @@ func needsOf(c *clusterv1.Cluster, s *Sites) (templateNeeds, error) {
 	return needs, nil
 }
 
-// NodeFault is a node that Proxmox VE lists as online and that does not answer a call forwarded to
-// it through the cluster, with why.
 type NodeFault struct {
-	Node string `json:"node"`
-	// Reason is the status Proxmox VE answered with and its text, or that the node did not answer.
+	Node   string `json:"node"`
 	Reason string `json:"reason"`
 }
 
-// faultList words faults as `pve2 (HTTP 596: certificate verify failed), pve3 (no answer in time)`.
 func faultList(faults []NodeFault) string {
 	parts := make([]string, len(faults))
 	for i, f := range faults {
@@ -94,11 +72,8 @@ func faultList(faults []NodeFault) string {
 	return strings.Join(parts, ", ")
 }
 
-// nodeProbeTimeout bounds the status call to one node, so that a node that hangs costs a read this
-// long and no more.
 const nodeProbeTimeout = 10 * time.Second
 
-// nodeProbe is what a node's own status answered: its facts, or in fault why it did not answer.
 type nodeProbe struct {
 	status pveNodeStatus
 	fault  string
@@ -112,11 +87,6 @@ func (p *Proxmox) now() time.Time {
 	return time.Now()
 }
 
-// probe asks a node for its own status through the node the controller is connected to, which is
-// the call every VM operation on it takes too. Proxmox VE lists a node as online while its member of
-// the cluster file system or its certificate is broken, and the call then fails with 596. The
-// second result is why it failed, empty when the node answered. A cancelled ctx is not a fault of
-// the node and is not kept.
 func (p *Proxmox) probe(ctx context.Context, node string) (pveNodeStatus, string) {
 	if p.ProbeTTL > 0 {
 		p.mu.Lock()
@@ -148,10 +118,6 @@ func (p *Proxmox) probe(ctx context.Context, node string) (pveNodeStatus, string
 	return status, fault
 }
 
-// OnlineNodes lists the nodes Proxmox VE reports online that answer a call forwarded to them,
-// sorted by name. Each read asks every online node for its status, all at once, which also gives
-// its CPU and the memory it has free now. A node that does not answer is left out and named by
-// Unreachable.
 func (p *Proxmox) OnlineNodes(ctx context.Context) ([]Node, error) {
 	var nodes []pveNode
 	if err := p.Client.Get(ctx, "/nodes", &nodes); err != nil {
@@ -180,9 +146,6 @@ func (p *Proxmox) OnlineNodes(ctx context.Context) ([]Node, error) {
 	var online []Node
 	var faults []NodeFault
 	for i, n := range listed {
-		// A node that shows online but whose status does not answer (a broken certificate, a reboot,
-		// a token without Sys.Audit on it) would otherwise be chosen for VMs that then cannot start,
-		// or leave every cluster unplaced.
 		if fault := probes[i].fault; fault != "" {
 			ctrl.LoggerFrom(ctx).Info("leaving a node out of placement", "node", n.Node, "reason", fault)
 			faults = append(faults, NodeFault{Node: n.Node, Reason: fault})
@@ -218,15 +181,12 @@ func (p *Proxmox) OnlineNodes(ctx context.Context) ([]Node, error) {
 	return online, nil
 }
 
-// Unreachable are the nodes the last OnlineNodes left out because Proxmox VE lists them online and
-// their status does not answer, sorted by name.
 func (p *Proxmox) Unreachable() []NodeFault {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	return slices.Clone(p.faults)
 }
 
-// pveNodeStatus is the part of a node's own status that names its CPU's features and its memory.
 type pveNodeStatus struct {
 	CPUInfo pveCPUInfo `json:"cpuinfo"`
 	Memory  pveMemory  `json:"memory"`
@@ -236,15 +196,11 @@ type pveCPUInfo struct {
 	Flags string `json:"flags"`
 }
 
-// pveMemory is a node's memory in bytes, as the node itself reads it.
 type pveMemory struct {
 	Total int64 `json:"total"`
 	Used  int64 `json:"used"`
 }
 
-// freeMiB is the node's free memory, and whether it is known at all. The node's own figures rule
-// over the list's: Proxmox VE lists a node with the last figures it sent for five minutes after it
-// stops sending, so a node back online is listed with the memory it had before it left.
 func freeMiB(n pveNode, live *pveMemory) (int64, bool) {
 	total, used := n.MaxMem, n.Mem
 	if live != nil && live.Total > 0 {
@@ -256,7 +212,6 @@ func freeMiB(n pveNode, live *pveMemory) (int64, bool) {
 	return max(0, total-used) / bytesPerMiB, true
 }
 
-// totalBytes is the node's memory, by the same figures as freeMiB.
 func totalBytes(n pveNode, live *pveMemory) int64 {
 	if live != nil && live.Total > 0 {
 		return live.Total
@@ -264,8 +219,6 @@ func totalBytes(n pveNode, live *pveMemory) int64 {
 	return max(0, n.MaxMem)
 }
 
-// clusterCPULevel is the x86-64 microarchitecture level a cluster's nodes need of the Proxmox VE
-// nodes: their node OS's, or Talos's, which is its own OS.
 func clusterCPULevel(c *clusterv1.Cluster) (int, error) {
 	if isTalos(c) {
 		return templates.TalosCPULevel(), nil
@@ -277,7 +230,6 @@ func clusterCPULevel(c *clusterv1.Cluster) (int, error) {
 	return templates.CPULevel(o), nil
 }
 
-// nodesFor are the names of the online nodes whose CPU reaches the level.
 func nodesFor(online []Node, need int) []string {
 	var names []string
 	for _, n := range online {
@@ -288,18 +240,12 @@ func nodesFor(online []Node, need int) []string {
 	return names
 }
 
-// placeable are the online nodes that can take a new VM now: not in maintenance, and with the
-// cluster's storage active.
 func placeable(online []Node, storage string) []Node {
 	return slices.DeleteFunc(slices.Clone(online), func(n Node) bool {
 		return n.Maintenance || storage != "" && slices.Contains(n.InactiveStorages, storage)
 	})
 }
 
-// nodesToPlace are the nodes capmox may put a cluster's new VMs on: the chosen ones that are
-// online, run the cluster's node OS, are not in maintenance and have the cluster's storage active.
-// When nodes the cluster could use are online but every one is left out for those last two, there is
-// nowhere to put a VM, and blocked says why.
 func nodesToPlace(online []Node, level int, chosen []string, storage string) ([]string, string) {
 	capable := slices.DeleteFunc(slices.Clone(online), func(n Node) bool {
 		return n.CPULevel < level || len(chosen) > 0 && !slices.Contains(chosen, n.Name)
@@ -324,11 +270,8 @@ func nodesToPlace(online []Node, level int, chosen []string, storage string) ([]
 	return placement(chosen, names), ""
 }
 
-// fipsCNI is the only CNI RKE2 builds for FIPS mode.
 const fipsCNI = "canal"
 
-// checkFIPS refuses FIPS mode to a distribution without it, and to an RKE2 cluster on a CNI that
-// RKE2 does not build for FIPS mode.
 func checkFIPS(c *clusterv1.Cluster) error {
 	dist := templates.Distribution(strings.TrimPrefix(c.Spec.Topology.ClassRef.Name, ClassPrefix))
 	if err := templates.FIPSDistribution(dist); err != nil {
@@ -344,10 +287,6 @@ func checkFIPS(c *clusterv1.Cluster) error {
 	return nil
 }
 
-// checkNodeOS refuses a node OS Kubehenge builds no templates of, and one whose CPU type none of the
-// online Proxmox VE nodes the cluster may use offers. While none of those is online there is nothing
-// to judge by, and the cluster waits for its nodes as any other does. A Talos cluster has no node
-// OS: Talos is its own.
 func (h *Hooks) checkNodeOS(ctx context.Context, reads *pveReads, c *clusterv1.Cluster) error {
 	o, err := buildableNodeOS(c)
 	if err != nil {
@@ -364,7 +303,6 @@ func (h *Hooks) checkNodeOS(ctx context.Context, reads *pveReads, c *clusterv1.C
 	if err != nil {
 		return err
 	}
-	// Talos's own level is no reason to refuse: only a template's CPU type above it is.
 	if needs.Level <= 1 || (isTalos(c) && needs.CPUType == "") || len(online) == 0 || len(nodesFor(online, needs.Level)) > 0 {
 		return nil
 	}
@@ -381,8 +319,6 @@ func (h *Hooks) checkNodeOS(ctx context.Context, reads *pveReads, c *clusterv1.C
 		f.Title(), r.Name, templates.CPUTypeOf(&r), strings.Join(names, ", "))
 }
 
-// buildableNodeOS is the cluster's node OS once Kubehenge builds templates of it and its FIPS
-// choices hold. A Talos cluster has none.
 func buildableNodeOS(c *clusterv1.Cluster) (templates.NodeOS, error) {
 	if isTalos(c) {
 		return templates.NodeOS{}, nil
@@ -400,16 +336,12 @@ func buildableNodeOS(c *clusterv1.Cluster) (templates.NodeOS, error) {
 	return o, nil
 }
 
-// pveReads is what one admission or hook call reads from Proxmox VE. Each read happens at most once
-// per call, its failure included, so every check that needs it shares one look and one time budget.
-// A check that needs another read of Proxmox VE adds a memoised method here.
 type pveReads struct {
 	h      *Hooks
 	online memo[[]Node]
 	sites  memo[*Sites]
 }
 
-// lookAtSites is where the storages and templates are. Callers check that the hooks have Sites.
 func (r *pveReads) lookAtSites(ctx context.Context) (*Sites, error) {
 	return r.sites.get(func() (*Sites, error) {
 		s, err := r.h.Sites.Sites(ctx)
@@ -420,7 +352,6 @@ func (r *pveReads) lookAtSites(ctx context.Context) (*Sites, error) {
 	})
 }
 
-// memo is one read, made on first use.
 type memo[T any] struct {
 	done  bool
 	value T
@@ -435,11 +366,8 @@ func (m *memo[T]) get(read func() (T, error)) (T, error) {
 	return m.value, m.err
 }
 
-// reads starts a call's reads of Proxmox VE.
 func (h *Hooks) reads() *pveReads { return &pveReads{h: h} }
 
-// allowedOnline are the online nodes the cluster may use, with where the storages and templates
-// are when the hooks can look at them.
 func (r *pveReads) allowedOnline(ctx context.Context, c *clusterv1.Cluster) ([]Node, *Sites, error) {
 	chosen, _, err := optionalVariable[[]string](c, allowedNodesVariable)
 	if err != nil {
@@ -469,22 +397,17 @@ func (r *pveReads) allowedOnline(ctx context.Context, c *clusterv1.Cluster) ([]N
 	return online, sites.forCluster(ctx, r.h.Reader, r.h.Soak, c), nil
 }
 
-// pveReadError is a failed or late read of Proxmox VE, as against a cluster that is wrong.
-// Admission lets the cluster in then, and the creation hook, which retries, judges it.
 type pveReadError struct{ err error }
 
 func (e *pveReadError) Error() string { return e.err.Error() }
 func (e *pveReadError) Unwrap() error { return e.err }
 
-// defaultAdmissionBudget is how long admission reads Proxmox VE. The webhook itself times out at 5 s.
 const defaultAdmissionBudget = 2 * time.Second
 
-// admissionContext bounds what admission reads from Proxmox VE well inside the webhook's timeout.
 func (h *Hooks) admissionContext(ctx context.Context) (context.Context, context.CancelFunc) {
 	return context.WithTimeout(ctx, cmp.Or(h.AdmissionBudget, defaultAdmissionBudget))
 }
 
-// admitOnReadFailure drops a failed read of Proxmox VE, logging it, and keeps every other error.
 func admitOnReadFailure(ctx context.Context, err error) error {
 	if _, ok := errors.AsType[*pveReadError](err); ok {
 		ctrl.LoggerFrom(ctx).Error(err, "admitting a cluster without the Proxmox VE checks; the creation hook judges it")
@@ -493,9 +416,6 @@ func admitOnReadFailure(ctx context.Context, err error) error {
 	return err
 }
 
-// checkPlacement refuses a cluster whose storage is available on none of the online nodes it may
-// use, or whose templates cannot be cloned on any of them. While none is online there is nothing
-// to judge by.
 func (h *Hooks) checkPlacement(ctx context.Context, r *pveReads, c *clusterv1.Cluster) error {
 	if h.Nodes == nil || h.Sites == nil {
 		return nil
@@ -507,8 +427,6 @@ func (h *Hooks) checkPlacement(ctx context.Context, r *pveReads, c *clusterv1.Cl
 	return sites.Refusal(c, online)
 }
 
-// distributionTags names a cluster's template line for a person: its distribution, then its node OS
-// where it has one.
 func distributionTags(c *clusterv1.Cluster, o templates.NodeOS) []string {
 	if isTalos(c) {
 		return []string{"Talos"}
@@ -517,8 +435,6 @@ func distributionTags(c *clusterv1.Cluster, o templates.NodeOS) []string {
 	return []string{strings.ToUpper(string(distributionOf(c))), f.Title() + " " + r.Name}
 }
 
-// checkNUMA refuses a cluster whose templates give the guest a NUMA topology but whose machines
-// have fewer cores than that is worth, on the control plane or in any machine deployment.
 func (h *Hooks) checkNUMA(ctx context.Context, reads *pveReads, c *clusterv1.Cluster, class *clusterv1.ClusterClass) error {
 	if h.Sites == nil || class == nil {
 		return nil

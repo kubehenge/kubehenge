@@ -20,8 +20,6 @@ import (
 
 const certificateRefused = "596 certificate verify failed"
 
-// forwardingPVE is a Proxmox VE API whose nodes are listed online in the cluster and answer
-// calls forwarded to them in the mode each is set to: "ok", "596" or "offline".
 type forwardingPVE struct {
 	mu    sync.Mutex
 	mode  map[string]string
@@ -39,7 +37,7 @@ func newForwardingPVE(t *testing.T, modes map[string]string) (*forwardingPVE, *P
 	srv := httptest.NewServer(http.HandlerFunc(f.serve))
 	t.Cleanup(srv.Close)
 	f.url = srv.URL
-	// The client the controller uses: it fails on the 596 that go-proxmox would take for success.
+	// go-proxmox takes a 596 for success, so this client fails on it.
 	hc := &http.Client{Transport: pve.CheckStatus(http.DefaultTransport)}
 	return f, &Proxmox{Client: proxmox.NewClient(srv.URL+"/api2/json", proxmox.WithHTTPClient(hc))}
 }
@@ -93,7 +91,6 @@ func (f *forwardingPVE) serve(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// bareStatus596 serves the 596 line of Proxmox VE, whose reason text is the certificate's.
 func bareStatus596(w http.ResponseWriter) {
 	hj, ok := w.(http.Hijacker)
 	if !ok {
@@ -194,7 +191,6 @@ func TestOnlineNodesFollowANodeThatBreaksAndRecovers(t *testing.T) {
 	if got, faults := read(); got != "pve1,pve2" || faults != 0 {
 		t.Fatalf("both answer: %q, %d faults", got, faults)
 	}
-	// The join race: pve2 stays online in the cluster and its certificate is lost.
 	f.set("pve2", "596")
 	if got, faults := read(); got != "pve1" || faults != 1 {
 		t.Errorf("pve2 broke after a good read: %q, %d faults; want pve1 alone and one fault", got, faults)
@@ -221,9 +217,7 @@ func TestOnlineNodesAskEachOnlineNodeOncePerRead(t *testing.T) {
 func TestOnlineNodesGiveUpOnANodeThatHangs(t *testing.T) {
 	t.Parallel()
 	f, p := newForwardingPVE(t, map[string]string{"pve1": "ok", "pve2": "ok"})
-	// The probe's own timer is a plain context deadline. A real one short enough to test would also
-	// expire on pve1 when the machine is loaded, so pve2's call fails as that deadline does, once
-	// pve1 has answered.
+	// A real deadline short enough to test would also expire on pve1 when the machine is loaded.
 	answered := make(chan struct{})
 	p.Client = proxmox.NewClient(f.url+"/api2/json", proxmox.WithHTTPClient(&http.Client{Transport: pve.CheckStatus(roundTripFunc(func(r *http.Request) (*http.Response, error) {
 		if strings.HasPrefix(r.URL.Path, "/api2/json/nodes/pve2/status") {

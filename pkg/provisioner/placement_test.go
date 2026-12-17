@@ -22,13 +22,11 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/templates"
 )
 
-// fakeNodes are online nodes whose CPUs reach x86-64-v3 unless levels says otherwise.
 type fakeNodes struct {
-	online []string
-	levels map[string]int
-	err    error
-	asked  int
-	// maintenance are the nodes in HA maintenance, inactive each node's inactive storages.
+	online      []string
+	levels      map[string]int
+	err         error
+	asked       int
 	maintenance []string
 	inactive    map[string][]string
 }
@@ -74,8 +72,6 @@ func TestPlacement(t *testing.T) {
 	}
 }
 
-// clusterBuiltins are the variables Cluster API gives Kubehenge's patch: the builtins, which name the
-// cluster, and none of the ClusterClass's own.
 func clusterBuiltins(t *testing.T, namespace, name string) []runtimehooksv1.Variable {
 	t.Helper()
 	raw, err := json.Marshal(runtimehooksv1.Builtins{Cluster: &runtimehooksv1.ClusterBuiltins{Namespace: namespace, Name: name}})
@@ -85,7 +81,6 @@ func clusterBuiltins(t *testing.T, namespace, name string) []runtimehooksv1.Vari
 	return []runtimehooksv1.Variable{{Name: runtimehooksv1.BuiltinsName, Value: apiextensionsv1.JSON{Raw: raw}}}
 }
 
-// generate asks the hook for the patches of web's templates.
 func generate(t *testing.T, h *Hooks) *runtimehooksv1.GeneratePatchesResponse {
 	t.Helper()
 	holder := func(path string) runtimehooksv1.HolderReference {
@@ -100,7 +95,6 @@ func generate(t *testing.T, h *Hooks) *runtimehooksv1.GeneratePatchesResponse {
 	return resp
 }
 
-// patchedNodes is the list of nodes the response gives capmox, or nil when it gives none.
 func patchedNodes(t *testing.T, resp *runtimehooksv1.GeneratePatchesResponse) []string {
 	t.Helper()
 	if resp.Status != runtimehooksv1.ResponseStatusSuccess {
@@ -138,7 +132,6 @@ func TestGeneratePatchesNamesTheOnlineNodes(t *testing.T) {
 		want      []string
 	}{
 		{"unchosen", nil, []string{"pve1", "pve2"}},
-		// The cluster's choice, which the request never carries.
 		{"chosen", []clusterv1.ClusterVariable{allowed(`["pve2","pve3"]`)}, []string{"pve2"}},
 	} {
 		c := cluster(tc.variables...)
@@ -171,7 +164,6 @@ func TestGeneratePatchesAsksForANewCluster(t *testing.T) {
 	if resp := generate(t, h); resp.Status != runtimehooksv1.ResponseStatusFailure {
 		t.Errorf("without the nodes the hook answers %s", resp.Status)
 	}
-	// Nothing online and nothing chosen leaves capmox to its own choice.
 	c := cluster()
 	c.Annotations = map[string]string{OnlineNodesAnnotation: ""}
 	h, _ = hooksFor(t, c)
@@ -180,7 +172,6 @@ func TestGeneratePatchesAsksForANewCluster(t *testing.T) {
 	}
 }
 
-// The CPU flags of a Westmere, which reaches x86-64-v2, and of a Zen 3, which reaches v3.
 const (
 	westmereFlags = "fpu vme de pse tsc msr pae mce cx8 apic sep mtrr pge mca cmov pat pse36 clflush mmx fxsr sse sse2 " +
 		"syscall nx lm constant_tsc rep_good nopl pni pclmulqdq ssse3 cx16 sse4_1 sse4_2 x2apic popcnt aes hypervisor lahf_lm"
@@ -247,7 +238,6 @@ func TestNodesForTheNodeOSesCPU(t *testing.T) {
 	if got := nodesFor(online, templates.CPULevel(templates.NodeOS{Family: "rocky", Release: "10"})); !slices.Equal(got, []string{"pve2", "pve3"}) {
 		t.Errorf("Rocky Linux runs on %v", got)
 	}
-	// Talos is its own OS: a nodeOS variable, which its class does not have, would not move it.
 	talos := talosCluster("web", "v1.14.4")
 	talos.Spec.Topology.Variables = append(talos.Spec.Topology.Variables, nodeOSVariable(t, "rocky", "10"))
 	level, err := clusterCPULevel(talos)
@@ -387,7 +377,6 @@ func TestPlacerRecordsTheOnlineNodes(t *testing.T) {
 	if _, ok := annotation("other"); ok {
 		t.Error("marked a cluster of another class")
 	}
-	// Every write has Cluster API compute the topology again, so an unchanged list writes nothing.
 	writes := 0
 	watched, ok := c.(client.WithWatch)
 	if !ok {

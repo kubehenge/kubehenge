@@ -122,8 +122,6 @@ func TestPodSecurityExemptsOnlyWhatTheClusterRuns(t *testing.T) {
 	}
 }
 
-// setKyvernoReady sets the Ready condition of the web cluster's Kyverno HelmChartProxy as the Add-on
-// Provider for Helm does, for the generation behind generations before its current one.
 func setKyvernoReady(t *testing.T, kube client.Client, status string, behind int64) {
 	t.Helper()
 	hcp := &unstructured.Unstructured{}
@@ -156,7 +154,6 @@ func TestReconcileInstallsKyvernoPoliciesOnceKyvernoIsReady(t *testing.T) {
 
 	for _, ready := range []func(){
 		func() {},
-		// Ready for an earlier spec says nothing of this one.
 		func() { setKyvernoReady(t, kube, "True", 1) },
 		func() { setKyvernoReady(t, kube, "False", 0) },
 	} {
@@ -183,7 +180,6 @@ func TestReconcileInstallsKyvernoPoliciesOnceKyvernoIsReady(t *testing.T) {
 	if err := policies(); err != nil {
 		t.Fatalf("Kyverno is ready and its policies are not installed: %v", err)
 	}
-	// Kyverno being upgraded leaves its policies where they are.
 	setKyvernoReady(t, kube, "False", 0)
 	res, err := r.Reconcile(ctx, request)
 	if err != nil {
@@ -232,7 +228,6 @@ func TestReconcileRemovesKyvernoAfterItsPolicies(t *testing.T) {
 	}
 	policies := get("web-kyverno-policies")
 	get("web-kyverno")
-	// The Add-on Provider for Helm holds a proxy until its release is uninstalled.
 	policies.SetFinalizers([]string{"addons.cluster.x-k8s.io"})
 	update(policies)
 
@@ -246,7 +241,6 @@ func TestReconcileRemovesKyvernoAfterItsPolicies(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Removing the policies changes nothing the controller watches.
 	if res.RequeueAfter != waitInterval {
 		t.Errorf("waiting on Kyverno's policies, the cluster is looked at again after %v", res.RequeueAfter)
 	}

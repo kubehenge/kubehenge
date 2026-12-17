@@ -20,33 +20,22 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
-// operatorAPI is the Cluster API operator's, whose objects each stand for a provider it installs.
 var operatorAPI = schema.GroupVersion{Group: "operator.cluster.x-k8s.io", Version: "v1alpha2"}
 
 const controlPlaneProviderKind = "ControlPlaneProvider"
 
 var providerKinds = []string{"CoreProvider", "BootstrapProvider", controlPlaneProviderKind, "InfrastructureProvider", "IPAMProvider", "AddonProvider"}
 
-// appliedSpecHashAnnotation is where the operator records the hash of what it applied, on a
-// provider and on the Secret it caches the provider's manifests in.
 const appliedSpecHashAnnotation = "operator.cluster.x-k8s.io/applied-spec-hash"
 
-// ProvidersSettle is how long the providers must stay unchanged before they count as installed.
-// Right after an install, the operator can install a provider again from a stale read, which
-// replaces its Deployments for about 15 seconds.
 const ProvidersSettle = 30 * time.Second
 
-// nudgeEvery is the least time between two nudges of one provider.
 const nudgeEvery = 30 * time.Second
 
-// reconcileRequestedAnnotation is changed to make the operator reconcile a provider again.
 const reconcileRequestedAnnotation = "kubehenge.dev/reconcile-requested"
 
-// WaitForOperator returns once the Cluster API operator's webhooks admit a provider, which they
-// cannot while the operator's pod or its Service's endpoints are still being replaced: after a node
-// reboots, its old pod lingers as Completed for minutes, and the Service still points at it. Each
-// attempt creates an AddonProvider in namespace as a dry run, so nothing is kept.
 func WaitForOperator(ctx context.Context, c client.Client, namespace string, interval time.Duration) error {
+	// The operator's webhooks refuse while its old pod lingers as Completed after a reboot and the Service still points at it.
 	for {
 		probe := &unstructured.Unstructured{Object: map[string]any{"spec": map[string]any{}}}
 		probe.SetGroupVersionKind(operatorAPI.WithKind("AddonProvider"))
@@ -64,11 +53,6 @@ func WaitForOperator(ctx context.Context, c client.Client, namespace string, int
 	}
 }
 
-// WaitForProviders returns once the Cluster API operator has applied every provider's current
-// spec, each provider's Deployments have rolled out, and none of that has changed for settle. It
-// writes what it still waits for to progress whenever that changes. Neither Helm's own wait nor
-// the providers' Ready condition can tell: Helm sees only the provider objects, and Ready mirrors
-// the Deployments' availability, which their old pods keep up until the operator replaces them.
 func WaitForProviders(ctx context.Context, c client.Client, interval, settle time.Duration, progress io.Writer) error {
 	var (
 		last    []string
@@ -93,7 +77,6 @@ func WaitForProviders(ctx context.Context, c client.Client, interval, settle tim
 			pending = last
 		}
 		if !slices.Equal(pending, last) {
-			// Progress is only for the log. Failing to write it does not change the wait.
 			_, _ = fmt.Fprintf(progress, "waiting for:\n  %s\n", strings.Join(pending, "\n  "))
 			last = pending
 		}
@@ -105,11 +88,6 @@ func WaitForProviders(ctx context.Context, c client.Client, interval, settle tim
 	}
 }
 
-// nudgeStuck makes the operator reconcile again each provider that waits on the CoreProvider
-// although the CoreProvider is Ready. The operator ends such a reconcile with no requeue and only
-// re-enqueues the provider on the CoreProvider's change to Ready, which a provider whose check
-// failed after that change never sees. A change of annotation re-enqueues it. Each provider is
-// nudged at most once per nudgeEvery, and failures are left to the next poll.
 func nudgeStuck(ctx context.Context, c client.Client, nudged map[string]time.Time, progress io.Writer) {
 	coreReady, stuck, err := coreWaiters(ctx, c)
 	if err != nil || !coreReady {
@@ -137,8 +115,6 @@ func nudgeStuck(ctx context.Context, c client.Client, nudged map[string]time.Tim
 	}
 }
 
-// coreWaiters says whether a CoreProvider is Ready and lists the providers whose preflight check
-// failed on waiting for it.
 func coreWaiters(ctx context.Context, c client.Reader) (bool, []*unstructured.Unstructured, error) {
 	coreReady := false
 	var stuck []*unstructured.Unstructured
@@ -159,8 +135,6 @@ func coreWaiters(ctx context.Context, c client.Reader) (bool, []*unstructured.Un
 	return coreReady, stuck, nil
 }
 
-// hasCondition reports whether p has a condition of the type and status, and of the reason if
-// one is given.
 func hasCondition(p *unstructured.Unstructured, kind string, status metav1.ConditionStatus, reason string) bool {
 	conditions, _, _ := unstructured.NestedSlice(p.Object, "status", "conditions")
 	for _, raw := range conditions {
@@ -172,11 +146,6 @@ func hasCondition(p *unstructured.Unstructured, kind string, status metav1.Condi
 	return false
 }
 
-// providersPending lists what keeps the Cluster API operator's providers from running as their
-// specs say: a provider whose current spec the operator has not applied or is still applying, a
-// provider namespace without a provider Deployment, and a provider Deployment that has not rolled
-// out. With it comes what the operator has applied: each provider's spec hash, and each provider
-// Deployment's UID and generation, which an install or upgrade of the provider replaces.
 func providersPending(ctx context.Context, c client.Reader) ([]string, map[string]string, error) {
 	var pending []string
 	applied := map[string]string{}
@@ -211,8 +180,6 @@ func providersPending(ctx context.Context, c client.Reader) ([]string, map[strin
 	return pending, applied, nil
 }
 
-// deploymentsPending lists what keeps the provider Deployments in a namespace from running, and
-// records each one's UID and generation in applied.
 func deploymentsPending(ctx context.Context, c client.Reader, ns string, applied map[string]string) ([]string, error) {
 	deployments := &appsv1.DeploymentList{}
 	if err := c.List(ctx, deployments, client.InNamespace(ns), client.HasLabels{providerLabel}); err != nil {
@@ -232,7 +199,6 @@ func deploymentsPending(ctx context.Context, c client.Reader, ns string, applied
 	return pending, nil
 }
 
-// providerPending says why the operator has not finished applying a provider, or returns "".
 func providerPending(ctx context.Context, c client.Reader, kind string, p *unstructured.Unstructured) (string, error) {
 	if why := notApplied(p); why != "" {
 		return why, nil
@@ -240,9 +206,6 @@ func providerPending(ctx context.Context, c client.Reader, kind string, p *unstr
 	return stillApplying(ctx, c, kind, p)
 }
 
-// stillApplying says why the operator may still be applying a provider whose conditions say it is
-// done, or returns "" if it is not. The operator records the hash of what it applied on the Secret
-// it caches the provider's manifests in, then on the provider, so the two differ until a pass ends.
 func stillApplying(ctx context.Context, c client.Reader, kind string, p *unstructured.Unstructured) (string, error) {
 	hash := p.GetAnnotations()[appliedSpecHashAnnotation]
 	if hash == "" {
@@ -264,13 +227,10 @@ func stillApplying(ctx context.Context, c client.Reader, kind string, p *unstruc
 	return "", nil
 }
 
-// providerCacheName is the Secret the operator caches a provider's manifests in, as its own
-// ProviderCacheName names it.
 func providerCacheName(kind, name, version string) string {
 	return fmt.Sprintf("%s-%s-%s-cache", providerType(kind), name, version)
 }
 
-// providerType is the operator's own name for a kind of provider, as its GetType gives it.
 func providerType(kind string) string {
 	if kind == controlPlaneProviderKind {
 		return "control-plane"
@@ -278,10 +238,6 @@ func providerType(kind string) string {
 	return strings.ToLower(strings.TrimSuffix(kind, "Provider"))
 }
 
-// notApplied says why the operator has not applied a provider's current generation, or returns
-// "" if it has. The operator records a change of version on ProviderUpgraded alone and leaves
-// ProviderInstalled at the generation it last installed, so either condition, true at the current
-// generation, means the operator has applied it.
 func notApplied(p *unstructured.Unstructured) string {
 	var status struct {
 		Conditions []metav1.Condition `json:"conditions"`

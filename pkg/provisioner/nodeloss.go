@@ -18,51 +18,30 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 )
 
-// capmoxFinalizer keeps a ProxmoxMachine until capmox has destroyed its VM.
 const capmoxFinalizer = "proxmoxmachine.infrastructure.cluster.x-k8s.io"
 
-// MachineReleasedReason is the reason of the event that says a machine was let go without its VM
-// being destroyed. The VM's Proxmox VE node has left the cluster, or an administrator forgot it.
 const MachineReleasedReason = "NodeGone"
 
-// MachineForgetRefusedReason is the reason of the event that says why a request to forget a machine
-// was refused.
 const MachineForgetRefusedReason = "ForgetRefused"
 
-// MachineDeletionStalledCondition is set on a Machine that has been deleting for DeletionStallAfter,
-// with the reason capmox cannot finish.
 const MachineDeletionStalledCondition = "MachineDeletionStalled"
 
-// ForgetAnnotation asks Kubehenge to let go of a machine being deleted without destroying its VM.
-// Its value is the machine's name, so that a stray annotation cannot release another machine. The
-// interface, the CLI and kubectl all set it, and the guard in forgetRefusal answers every one alike.
 const ForgetAnnotation = "kubehenge.dev/forget-machine"
 
-// ForgetRefusedAnnotation holds why the last request to forget the machine was refused.
 const ForgetRefusedAnnotation = "kubehenge.dev/forget-refused"
 
-// DeletionStallAfter is how long a machine may be deleting before its condition says it is stuck.
-// It is also the least time an administrator's forget request waits for capmox to finish.
 const DeletionStallAfter = 20 * time.Minute
 
-// proxmoxClusterListGVK lists capmox's ProxmoxClusters, which record where each machine runs.
 var proxmoxClusterListGVK = schema.GroupVersionKind{Group: infrastructureGroup, Version: proxmoxMachineVersion, Kind: "ProxmoxClusterList"}
 
-// deletingMachine is a Machine being deleted with the ProxmoxMachine that still holds capmox's finalizer.
 type deletingMachine struct {
-	m    *clusterv1.Machine
-	pm   *unstructured.Unstructured
-	vmid int64
-	// guest is the VM as Proxmox VE lists it, and listed whether it does.
+	m      *clusterv1.Machine
+	pm     *unstructured.Unstructured
+	vmid   int64
 	guest  pveGuest
 	listed bool
 }
 
-// settleDeletingMachines lets go of machines being deleted whose VM can no longer be destroyed, and
-// says why the others are stuck. capmox reads the VM's node before it destroys the VM, which a node
-// that no longer answers refuses for ever, so the machine would stay deleting and Cluster API would
-// neither scale up nor remediate while it does. A node that is only offline is not in look.gone: its
-// VM may return, so its machine keeps waiting, unless an administrator asks to forget it.
 func (w *VMWatch) settleDeletingMachines(ctx context.Context, c *clusterv1.Cluster, look *vmLook) error {
 	stuck, err := w.deletingMachines(ctx, c, look)
 	if err != nil {
@@ -83,7 +62,6 @@ func (w *VMWatch) settleDeletingMachines(ctx context.Context, c *clusterv1.Clust
 	return errors.Join(errs...)
 }
 
-// deletingMachines lists the cluster's machines that wait on capmox to destroy their VM.
 func (w *VMWatch) deletingMachines(ctx context.Context, c *clusterv1.Cluster, look *vmLook) ([]deletingMachine, error) {
 	var machines clusterv1.MachineList
 	if err := w.Client.List(ctx, &machines, client.InNamespace(c.Namespace), client.MatchingLabels{clusterv1.ClusterNameLabel: c.Name}); err != nil {
@@ -114,9 +92,6 @@ func (w *VMWatch) deletingMachines(ctx context.Context, c *clusterv1.Cluster, lo
 	return out, nil
 }
 
-// forgetRefusal says why a machine may not be forgotten, or "" when it may. The one guard answers
-// the interface, the CLI and kubectl alike. A VM that still runs on a node that answers is never
-// forgotten, since letting go of it would leave it running with nothing to manage it.
 func forgetRefusal(d *deletingMachine, look *vmLook, now time.Time) string {
 	if d.m.DeletionTimestamp.IsZero() {
 		return "the machine is not being deleted"
@@ -130,7 +105,6 @@ func forgetRefusal(d *deletingMachine, look *vmLook, now time.Time) string {
 	return ""
 }
 
-// stalledWhy says what keeps capmox from finishing a machine's deletion.
 func stalledWhy(d *deletingMachine, look *vmLook) string {
 	switch {
 	case !d.listed:
@@ -148,8 +122,6 @@ func stalledWhy(d *deletingMachine, look *vmLook) string {
 	}
 }
 
-// markStalled sets MachineDeletionStalled on a machine that has been deleting for long, and clears it
-// when the machine is no longer stuck.
 func (w *VMWatch) markStalled(ctx context.Context, d *deletingMachine, look *vmLook) error {
 	if w.now().Sub(d.m.DeletionTimestamp.Time) < DeletionStallAfter {
 		return nil
@@ -173,7 +145,6 @@ func equalConditions(a, b []metav1.Condition) bool {
 	})
 }
 
-// answerForget applies an administrator's request to forget a machine, or refuses it with the reason.
 func (w *VMWatch) answerForget(ctx context.Context, c *clusterv1.Cluster, d *deletingMachine, look *vmLook) error {
 	var refusal string
 	if asked := d.m.Annotations[ForgetAnnotation]; asked != d.m.Name {
@@ -196,8 +167,6 @@ func (w *VMWatch) answerForget(ctx context.Context, c *clusterv1.Cluster, d *del
 	return nil
 }
 
-// forget removes capmox's finalizer from the machine's ProxmoxMachine, so that Cluster API finishes
-// deleting the machine, and removes the machine from the ProxmoxCluster's record of where machines run.
 func (w *VMWatch) forget(ctx context.Context, c *clusterv1.Cluster, d *deletingMachine, why string) error {
 	before := d.pm.DeepCopy()
 	controllerutil.RemoveFinalizer(d.pm, capmoxFinalizer)
@@ -214,8 +183,6 @@ func (w *VMWatch) forget(ctx context.Context, c *clusterv1.Cluster, d *deletingM
 	return w.forgetLocation(ctx, c, d.m.Name)
 }
 
-// forgetLocation removes a machine from the ProxmoxCluster's node locations, which capmox keeps for
-// every machine it placed and would otherwise keep pointing at the released one.
 func (w *VMWatch) forgetLocation(ctx context.Context, c *clusterv1.Cluster, machine string) error {
 	pcs := &unstructured.UnstructuredList{}
 	pcs.SetGroupVersionKind(proxmoxClusterListGVK)
@@ -236,8 +203,6 @@ func (w *VMWatch) forgetLocation(ctx context.Context, c *clusterv1.Cluster, mach
 	return errors.Join(errs...)
 }
 
-// dropLocation removes the machine from a ProxmoxCluster's control-plane and worker locations and
-// tells whether it was in either.
 func dropLocation(pc *unstructured.Unstructured, machine string) bool {
 	dropped := false
 	for _, role := range []string{roleControlPlane, "workers"} {
@@ -255,7 +220,6 @@ func dropLocation(pc *unstructured.Unstructured, machine string) bool {
 	return dropped
 }
 
-// locatedMachine is the name of the machine one node location records.
 func locatedMachine(l any) string {
 	entry, ok := l.(map[string]any)
 	if !ok {

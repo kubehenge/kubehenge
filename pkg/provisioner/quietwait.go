@@ -11,16 +11,10 @@ import (
 	ctrl "sigs.k8s.io/controller-runtime"
 )
 
-// peerWait is how long a controller waits before it looks again at a peer that is not there yet.
 const peerWait = 15 * time.Second
 
-// notThereMarks are the texts of a failure to reach a peer, for the errors that carry them as text
-// only: a discovery failure, a webhook call, and a refusal that Windows words differently.
 var notThereMarks = []string{"connection refused", "actively refused", "no route to host", "i/o timeout", "no endpoints available for service"}
 
-// notThereYet reports whether err means the other side is not there yet: a workload cluster's API
-// server that refuses, times out or has no route, or a webhook whose service does not answer yet. An
-// answer of the API, such as a 403, is not.
 func notThereYet(err error) bool {
 	if err == nil {
 		return false
@@ -49,8 +43,6 @@ func notThereYet(err error) bool {
 	return false
 }
 
-// quietWait turns an error that means the other side is not there yet into a later look, logged once
-// at debug level. Any other error is returned as it is.
 func quietWait(ctx context.Context, result ctrl.Result, err error) (ctrl.Result, error) {
 	if !notThereYet(err) {
 		return result, err
