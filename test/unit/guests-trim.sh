@@ -1,10 +1,4 @@
 #!/bin/sh
-# Unit test of how test/e2e/ci/guests.sh has the guests drop their page cache while memory is short:
-# stand-ins for docker (Proxmox VE's qm), pgrep, date and sleep, two VMs of which one runs no
-# commands, and the machine's memory. A stand-in clock moves 15 s each time record sleeps. Needs no
-# Proxmox VE.
-#
-#   test/unit/guests-trim.sh
 set -eu
 
 here=$(dirname "$0")
@@ -15,7 +9,6 @@ mkdir "${bin}" "${root}/proc" "${root}/proc/7101" "${root}/proc/7102"
 trap 'rm -rf "${root}"' EXIT
 
 passes=0 failures=0
-# same <what> <wanted> <got>
 same() {
     if [ "$2" = "$3" ]; then
         passes=$((passes + 1))
@@ -27,7 +20,6 @@ same() {
 
 printf -- '-id\000101\000-name\000cp\000' > "${root}/proc/7101/cmdline"
 printf -- '-id\000102\000-name\000talos\000' > "${root}/proc/7102/cmdline"
-# VM 101's counters. VM 102 has none, so a sample leaves it out.
 mkdir "${root}/proc/7101/net"
 echo '7101 (kvm) S 0 0 0 0 0 0 0 0 0 0 300 200 0' > "${root}/proc/7101/stat"
 printf 'VmRSS:\t2048 kB\nVmSwap:\t0 kB\n' > "${root}/proc/7101/status"
@@ -35,7 +27,6 @@ printf 'Inter-|\n face |\ntap101i0: 0 0 0 0 0 0 0 0 4096 0 0 0 0 0 0 0\n' > "${r
 echo 'read_bytes: 8192' > "${root}/proc/7101/io"
 memory() { printf 'MemTotal: 16000000 kB\nMemAvailable: %s kB\n' "$(($1 * 1024))" > "${root}/proc/meminfo"; }
 
-# Each ask goes to asked; VM 102 refuses, as Talos's agent runs no commands.
 cat > "${bin}/docker" << EOF
 #!/bin/sh
 echo "\$*" >> "${root}/asked"
@@ -45,7 +36,6 @@ cat > "${bin}/pgrep" << 'EOF'
 #!/bin/sh
 printf '7101\n7102\n'
 EOF
-# The stand-ins read their files with read, as every process they start costs time on Windows.
 cat > "${bin}/date" << EOF
 #!/bin/sh
 read -r now < "${root}/now"
@@ -54,7 +44,6 @@ case "\$*" in
     *) printf '00:%02d:%02d\n' \$(((now / 60) % 60)) \$((now % 60)) ;;
 esac
 EOF
-# Fails the tenth round, which ends record, as it runs under set -e.
 cat > "${bin}/sleep" << EOF
 #!/bin/sh
 read -r now < "${root}/now"
@@ -67,8 +56,6 @@ echo "\${rounds}" > "${root}/rounds"
 EOF
 chmod +x "${bin}"/*
 
-# run <MiB available> <command> [<environment>...]: guests.sh <command> on a fresh record, from 60
-# seconds past the hour.
 run() {
     memory "$1"
     echo 60 > "${root}/now"
@@ -78,7 +65,6 @@ run() {
     env PATH="${bin}:${PATH}" KUBEHENGE_E2E_GUESTS_PROC="${root}/proc" "$@" \
         sh "${guests}" "${command}" "${root}/guests.txt" > /dev/null 2>&1 || true
 }
-# Sets asks to the number of asks, first_ask to the first and trims to what was noted.
 read_back() {
     asks=0 first_ask='' trims=''
     if [ -f "${root}/asked" ]; then
@@ -111,7 +97,6 @@ run 1500 trim KUBEHENGE_E2E_TRIM_BELOW=0
 read_back
 same "0 turns it off" 0 "${asks}"
 
-# Ten rounds, 15 s apart: from 60 s to 195 s. Each guest is asked at 60 and again at 180.
 run 1500 record
 read_back
 same "record asks each guest again only after 2 minutes" 4 "${asks}"

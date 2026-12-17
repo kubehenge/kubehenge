@@ -1,10 +1,4 @@
 #!/bin/sh
-# Unit test of the Sigstore steps of pkg/templates/node/images.sh and the trust-root fetch beside it
-# that it runs. Stubs on PATH for curl (which hands over a stub cosign), sha256sum, kubeadm, crictl,
-# mktemp, sed, systemctl and sleep record their calls. Needs no network and touches nothing outside
-# its own directory.
-#
-#   test/unit/node-images.sh
 set -eu
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -13,7 +7,6 @@ tmp=$(mktemp -d)
 trap 'rm -rf "${tmp}"' EXIT
 
 passes=0 failures=0
-# same <what> <wanted> <got>
 same() {
     if [ "$2" = "$3" ]; then
         passes=$((passes + 1))
@@ -22,7 +15,6 @@ same() {
         failures=$((failures + 1))
     fi
 }
-# mentions <what> <needle> <text>
 mentions() {
     case $3 in
         *"$2"*) passes=$((passes + 1)) ;;
@@ -32,7 +24,6 @@ mentions() {
             ;;
     esac
 }
-# lacks <what> <needle> <text>
 lacks() {
     case $3 in
         *"$2"*)
@@ -44,8 +35,6 @@ lacks() {
 }
 
 mkdir "${tmp}/bin" "${tmp}/stub"
-# cosign refuses a verify whose arguments hold ${STUB_REFUSE} and fails the first ${STUB_INIT_FAIL}
-# fetches of the trust root with ${STUB_INIT_ERROR}, a dropped connection by default.
 cat > "${tmp}/bin/cosign" << 'EOF'
 #!/bin/sh
 case $1 in
@@ -123,7 +112,6 @@ case $1 in
     *) ;;
 esac
 EOF
-# The script's own directory goes under ${STUB_TMP}, not /var/tmp.
 cat > "${tmp}/bin/mktemp" << 'EOF'
 #!/bin/sh
 mkdir "${STUB_TMP}/work.$$"
@@ -139,7 +127,6 @@ echo "systemctl $*" >> "${CALLS}"
 EOF
 chmod +x "${tmp}/bin/"* "${tmp}/stub/cosign"
 
-# run: the script's output in out, its status in status and the stubs' calls in calls.
 run() {
     : > "${tmp}/calls"
     status=0
@@ -207,7 +194,6 @@ mentions "a dropped verify names the image and the attempt" "failed, attempt 1 o
 STUB_REFUSE=kube-apiserver@sha256 run
 mentions "a refusal names the attempt" "(attempt 1 of 5)" "${out}"
 
-# The node runs the fetch from beside the installed script, as the test runs it from the repository.
 kubeadm=$(cat "${here}/../../pkg/templates/node/kubeadm.sh")
 # shellcheck disable=SC2016 # kubeadm.sh's own text, which the node's shell expands.
 mentions "kubeadm installs the script" 'install -D -m 0755 "${files}/node/images.sh" /usr/libexec/kubehenge/images' "${kubeadm}"

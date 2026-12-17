@@ -1,9 +1,4 @@
 #!/bin/sh
-# Unit test of worker_memory_for in test/e2e/common.sh, which sizes a lane's workers. The worker
-# column of the table in docs/testing.md must be what it computes from the chart's ClusterClasses
-# for each add-on part, and GitOps must add what the test's own pods request. Needs helm, jq and yq.
-#
-#   test/unit/lane-sizing.sh
 set -eu
 
 here=$(dirname "$0")
@@ -13,7 +8,6 @@ trap 'rm -rf "${root}"' EXIT
 . "${here}/../e2e/common.sh"
 
 passes=0 failures=0
-# expect <what> <wanted> <got>
 expect() {
     if [ "$3" = "$2" ]; then
         passes=$((passes + 1))
@@ -31,7 +25,6 @@ for distribution in kubeadm rke2 k3s talos; do
 done
 
 fixtures=$((gitea_request_mib + gitops_agnhost_pods * agnhost_request_mib))
-# lane <test> <distribution> <add-ons...>: the add-ons are those of the test's part in workload-cluster.sh.
 lane() {
     lane_test=$1 lane_distribution=$2
     shift 2
@@ -43,7 +36,6 @@ lane() {
     lane_got=$(worker_memory_for "${lane_class}" "${lane_on}" "${lane_gitops}")
     expect "${lane_test} against docs/testing.md" "${lane_wanted}" "${lane_got}"
     if [ "${lane_gitops}" = true ]; then
-        # A GitOps worker never gets less than without it, nor more than the fixtures and one 8 MiB step.
         lane_without=$(worker_memory_for "${lane_class}" "${lane_on}" false)
         lane_grown=$((lane_got - lane_without))
         lane_fits=0
@@ -66,7 +58,6 @@ lane talos-addons-a talos headlamp monitoring logs certManager
 lane talos-addons-b talos kyverno backups
 lane talos-addons-c talos istio argocd
 
-# A class whose requests set the size: the fixtures add to them, rounded up to 8 MiB.
 class='{"metadata":{"annotations":{"kubehenge.dev/addon-memory":"{\"a\":100}","kubehenge.dev/node-memory":"{\"worker\":100}",
 "kubehenge.dev/addon-memory-requests":"{\"a\":1000}","kubehenge.dev/node-memory-requests":"{\"worker\":500}"}},
 "spec":{"variables":[{"name":"workerMachine","schema":{"openAPIV3Schema":{"properties":{"memoryMiB":{"minimum":1024}}}}}]}}'
@@ -79,11 +70,9 @@ synthetic=$(worker_memory_for "${cni_class}" '["a"]' false calico)
 expect "the CNI's pods that run once add to the requests" 1600 "${synthetic}"
 synthetic=$(worker_memory_for "${cni_class}" '["a"]' false cilium)
 expect "a CNI without a figure adds nothing" 1504 "${synthetic}"
-# The Talos lane with Calico has room for what Calico runs once beside the load balancer and Rancher's agent.
 talos_class=$(cat "${root}/talos.json")
 synthetic=$(worker_memory_for "${talos_class}" '["loadBalancer","rancherAgent"]' false calico)
 expect "the Talos lane with Calico" 1864 "${synthetic}"
-# Calico's pods use memory on a Talos worker beside what the add-ons use, which sizes the lane and its balloon floor.
 synthetic=$(worker_memory_for "${talos_class}" '["istio","argocd","loadBalancer","rancherAgent"]' true calico)
 expect "Talos with Calico and the add-ons of talos-addons-c" 3072 "${synthetic}"
 synthetic=$(worker_need_for "${talos_class}" '["istio","argocd","loadBalancer","rancherAgent"]' true calico)
@@ -92,14 +81,11 @@ synthetic=$(worker_need_for "${talos_class}" '["istio","argocd","loadBalancer","
 expect "a CNI without a use figure adds none" 2552 "${synthetic}"
 synthetic=$(worker_memory_for "${class}" '["a"]' true)
 expect "the fixtures add to the requests" 1712 "${synthetic}"
-# The balloon's floor is what the worker and the add-ons use, and the fixtures' requests.
 synthetic=$(worker_need_for "${class}" '["a"]' false)
 expect "a worker's need is its use and the add-ons'" 200 "${synthetic}"
 synthetic=$(worker_need_for "${class}" '["a"]' true)
 expect "the fixtures add to the need" 408 "${synthetic}"
 
-# The pods the sizing counts are the pods the script creates: a new fixture pod has to be listed in
-# common.sh as running during the GitOps steps or not, or this fails.
 created=$(sed -n 's/^[[:space:]]*agnhost_\(pod\|deployment\) \([a-z0-9-]*\) \([a-z0-9-]*\) .*/\2\/\3/p' "${here}/../e2e/workload-cluster.sh" | sort -u)
 # shellcheck disable=SC2086 # one pod per word.
 listed=$(printf '%s\n' ${gitops_fixture_pods} ${earlier_fixture_pods} | sort -u)

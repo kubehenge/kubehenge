@@ -1,10 +1,4 @@
 #!/bin/sh
-# Unit test of scripts/changelog.sh: its check of the fragments in docs/changes/ and of the sections
-# of docs/changelog.md, and its fold of the fragments into a release's section. A repository is made
-# for each case, with fragments committed in an order that differs from their names'. Needs no
-# Proxmox VE.
-#
-#   test/unit/changelog.sh
 set -eu
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -13,7 +7,6 @@ root=$(mktemp -d)
 trap 'rm -rf "${root}"' EXIT
 
 passes=0 failures=0
-# same <what> <wanted> <got>
 same() {
     if [ "$2" = "$3" ]; then
         passes=$((passes + 1))
@@ -22,7 +15,6 @@ same() {
         failures=$((failures + 1))
     fi
 }
-# mentions <what> <needle> <text>
 mentions() {
     case $3 in
         *"$2"*) passes=$((passes + 1)) ;;
@@ -33,7 +25,6 @@ mentions() {
     esac
 }
 
-# A released section in the shape the check wants.
 released='## [0.4.2] - 2026-11-05
 
 ### Highlights
@@ -44,15 +35,12 @@ released='## [0.4.2] - 2026-11-05
 
 - Old line.'
 
-# changelog_of <repo>: the repository's changelog, in text.
 changelog_of() {
     text=$(cat "${root}/$1/docs/changelog.md")
 }
-# section_of <repo> <from> <to>: the changelog's lines from the heading <from> to the heading <to>.
 section_of() {
     text=$(sed -n "/^## \\[$2\\]/,/^## \\[$3\\]/p" "${root}/$1/docs/changelog.md")
 }
-# files_in <repo>: how many fragments the repository has left, in count.
 files_in() {
     count=0
     for f in "${root}/$1/docs/changes"/*; do
@@ -61,8 +49,6 @@ files_in() {
     done
 }
 
-# repo <name> [<sections>]: a repository with the script and a changelog holding <sections> below
-# [Unreleased], one released section by default.
 repo() {
     dir=${root}/$1
     mkdir -p "${dir}/scripts" "${dir}/docs/changes"
@@ -76,26 +62,22 @@ repo() {
     git -C "${dir}" add .
     git -C "${dir}" commit -q -m base
 }
-# fragment <repo> <name> <text>: commits docs/changes/<name>.md.
 fragment() {
     printf '%s\n' "$3" > "${root}/$1/docs/changes/$2.md"
     git -C "${root}/$1" add docs/changes
     git -C "${root}/$1" commit -q -m "$2"
 }
-# page <repo> <name> <text>: commits the docs page docs/<name>.md.
 page() {
     printf '%s\n' "$3" > "${root}/$1/docs/$2.md"
     git -C "${root}/$1" add docs
     git -C "${root}/$1" commit -q -m "$2"
 }
-# run <repo> <args>...: the script's output and exit status, in out and status.
 run() {
     name=$1
     shift
     status=0
     out=$(cd "${root}/${name}" && sh scripts/changelog.sh "$@" 2>&1) || status=$?
 }
-# refused <case> <fragment text> <message>: check refuses the fragment and names its file.
 refused() {
     repo "$1"
     fragment "$1" bad "$2"
@@ -104,7 +86,6 @@ refused() {
     mentions "$1: says why" "docs/changes/bad.md" "${out}"
     mentions "$1: says why" "$3" "${out}"
 }
-# section_refused <case> <section> <message>: check refuses the changelog with the section.
 section_refused() {
     repo "$1" "$2"
     run "$1" check
@@ -116,9 +97,6 @@ long=$(printf '%0201d' 0 | tr 0 a)
 accented=$(printf '%0199d' 0 | sed 's/0/é/g')
 anchor=$(printf '%0150d' 0 | tr 0 a)
 
-# A valid fragment: every heading a fragment may hold, a bullet of two sentences, a link counted by
-# its text, code by what is inside the backticks, and 200 letters with accents counted as letters,
-# not bytes.
 repo valid
 page valid install "## ${anchor}"
 fragment valid good "### Before you upgrade
@@ -153,7 +131,6 @@ run valid check
 same 'valid fragment: passes' 0 "${status}"
 same 'valid fragment: says nothing' '' "${out}"
 
-# Each refusal of a fragment.
 refused unknown-heading '### Misc
 
 - A line.' 'an unknown heading'
@@ -180,7 +157,6 @@ refused nested '### Fixed
 refused no-bullet '### Fixed' 'no bullet'
 refused empty '' 'no bullet'
 
-# Each refusal of a released section.
 section_refused out-of-order '## [0.4.2] - 2026-11-05
 
 ### Highlights
@@ -300,8 +276,6 @@ run unreleased-lines check
 same 'unreleased lines: refused' 1 "${status}"
 mentions 'unreleased lines: says why' '[Unreleased] stays empty' "${out}"
 
-# The fold: each heading's bullets from every fragment in commit order, Highlights left to write,
-# Internal left out and the fragments deleted.
 repo several
 fragment several zebra '### Added
 
@@ -336,7 +310,6 @@ same 'unreleased: grouped, without Highlights or Internal' '
 - Second committed.' "${out}"
 files_in several
 same 'unreleased: leaves the fragments' 3 "${count}"
-# A fragment git has not seen follows the committed ones.
 printf '### Fixed\n\n- Not committed.\n' > "${root}/several/docs/changes/aaa.md"
 run several fold 0.5.0 2026-11-07
 same 'fold: succeeds' 0 "${status}"
@@ -368,7 +341,6 @@ run several check
 same 'fold: check refuses the unwritten highlights' 1 "${status}"
 mentions 'fold: names the highlights' 'the highlights are not written yet' "${out}"
 
-# A fragment out of shape stops the fold, and nothing changes.
 repo stopped
 fragment stopped good '### Fixed
 
@@ -384,7 +356,6 @@ same 'bad fragment: changelog unchanged' "${before}" "${text}"
 files_in stopped
 same 'bad fragment: fragments stay' 2 "${count}"
 
-# No fragments, or only internal lines: refused, and the changelog stays.
 repo none
 changelog_of none
 before=${text}
@@ -401,7 +372,6 @@ same 'only internal: refused' 1 "${status}"
 files_in none
 same 'only internal: fragment stays' 1 "${count}"
 
-# A version that has a section already, or is not numbers, is refused.
 repo again
 fragment again line '### Fixed
 
@@ -416,9 +386,6 @@ same 'bad version: refused' 1 "${status}"
 run again fold 0.4.3 06.11.2026
 same 'bad date: refused' 1 "${status}"
 
-# Links: a page and heading of docs/ pass, the anchor made as GitHub makes it. A page that docs/ does
-# not hold, an anchor no heading makes, or a path outside docs/ is refused, as the website and the
-# release page would show a dead link.
 repo links
 page links clusters "# Clusters
 
@@ -451,10 +418,6 @@ section_refused section-link "## [0.4.2] - 2026-11-05
 
 - Old highlight ([install.md](install.md#steps))." 'install.md, which is not a page in docs/'
 
-# notes: the version's section after the alpha warning. A docs link goes to kubehenge.dev, as a
-# relative one on a release page points into github.com, where no such page is. A link without an
-# anchor goes to the page, and a web address stays as it is. The section stops at the next
-# version, and 0.4 does not take 0.4.2's section.
 repo notes "## [0.4.2] - 2026-11-05
 
 ### Highlights

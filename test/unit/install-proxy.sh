@@ -1,9 +1,4 @@
 #!/bin/sh
-# Unit test of how appliance/install.sh reads the HTTP proxy of Proxmox VE's datacenter options
-# (datacenter.cfg, http_proxy): which line it takes, what it prints, and when the environment's own
-# proxy wins. It runs the script's own two functions, so it needs no Proxmox VE.
-#
-#   test/unit/install-proxy.sh
 # Command substitutions in the checks hide return values on purpose: check compares their text.
 # shellcheck disable=SC2312
 set -eu
@@ -14,7 +9,6 @@ work=$(mktemp -d)
 trap 'rm -rf "${work}"' EXIT
 
 passes=0 failures=0
-# check <what> <expected> <got>
 check() {
     if [ "$2" = "$3" ]; then
         passes=$((passes + 1))
@@ -24,14 +18,12 @@ check() {
     fi
 }
 
-# The two functions, as the script has them.
 sed -n '/^proxy_label() {/,/^}/p;/^read_download_proxy() {/,/^}/p' "${script}" > "${work}/functions.sh"
 [ -s "${work}/functions.sh" ] || {
     echo "FAIL: install.sh has no read_download_proxy"
     exit 1
 }
 
-# read <file content> <env>: what read_download_proxy leaves in download_proxy, and what it said.
 read_with() {
     printf '%s' "$1" > "${work}/datacenter.cfg"
     (

@@ -1,9 +1,4 @@
 #!/bin/sh
-# Unit test of measured in test/e2e/common.sh, which takes a measurement without ever failing the
-# test, and of the readings it runs: pod_memory and control_plane_use fail when a kubelet does not
-# answer, against a stand-in kubectl.
-#
-#   test/unit/measured.sh
 set -eu
 
 here=$(dirname "$0")
@@ -14,7 +9,6 @@ mkdir "${root}/bin"
 . "${here}/../e2e/common.sh"
 
 passes=0 failures=0
-# expect <what> <wanted> <got>
 expect() {
     if [ "$3" = "$2" ]; then
         passes=$((passes + 1))
@@ -24,8 +18,6 @@ expect() {
     fi
 }
 
-# A kubectl whose kubelets answer once ${root}/up is there, and otherwise as one whose serving
-# certificate is not back.
 cat > "${root}/bin/kubectl" << EOF
 #!/bin/sh
 case "\$*" in
@@ -43,8 +35,6 @@ esac
 EOF
 chmod +x "${root}/bin/kubectl"
 PATH="${root}/bin:${PATH}"
-# A retry every half second: with none waited, the reading would be tried in a tight loop, each try
-# starting a stand-in and a clock.
 export KUBEHENGE_E2E_MEASURE_EVERY=0.5
 
 KUBEHENGE_E2E_MEASURE_TIMEOUT=1
@@ -61,7 +51,6 @@ expect "a reading that fails silently says so" "a reading with no output: unavai
 
 KUBEHENGE_E2E_MEASURE_TIMEOUT=20
 (sleep 2 && touch "${root}/up") &
-# jq on Windows ends its lines with CR LF.
 got=$(measured "memory with the CNI alone" pod_memory "${root}/kubeconfig" | tr -d '\r')
 wait
 expect "a kubelet that answers later gives the figures, under the heading" "memory with the CNI alone:

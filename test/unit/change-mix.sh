@@ -1,9 +1,4 @@
 #!/bin/sh
-# Unit test of test/e2e/ci/change-mix-draw.sh, which draws the change-mix lane's distribution and
-# changes: the draw is stable for a seed, differs across seeds, takes three distinct changes that
-# apply to the distribution, and over 60 seeds every change meets every distribution.
-#
-#   test/unit/change-mix.sh
 set -eu
 
 here=$(dirname "$0")
@@ -42,7 +37,6 @@ while [ "${seed}" -lt 60 ]; do
     seed=$((seed + 1))
 done
 
-# Seeds differ: not one draw for all of them, and the distribution moves on every seed.
 change_mix_draw 0
 zero=${mix_distribution}:${mix_changes}
 distinct=0
@@ -56,7 +50,6 @@ first_distribution=${mix_distribution}
 change_mix_draw 1
 if [ "${mix_distribution}" != "${first_distribution}" ]; then ok; else bad "seeds 0 and 1 draw the same distribution"; fi
 
-# Every change meets every distribution within the 60 seeds.
 for distribution in kubeadm rke2 k3s talos; do
     for change in ${change_mix_all}; do
         # shellcheck disable=SC2310 # its status is the answer.
@@ -68,7 +61,6 @@ for distribution in kubeadm rke2 k3s talos; do
     done
 done
 
-# Every change has a time limit, and a change that is no change has none.
 for change in ${change_mix_all}; do
     # shellcheck disable=SC2310 # its status is the answer.
     limit=$(change_mix_timeout "${change}")
@@ -77,7 +69,6 @@ done
 # shellcheck disable=SC2310 # its status is the answer.
 if change_mix_timeout nonsense > /dev/null 2>&1; then bad "an unknown change has a timeout"; else ok; fi
 
-# The seed is a whole number, and KUBEHENGE_E2E_CHANGE_SEED sets it.
 KUBEHENGE_E2E_CHANGE_SEED=42 change_mix_seed
 if [ "${mix_seed}" = 42 ]; then ok; else bad "the seed set is ${mix_seed}, not 42"; fi
 # shellcheck disable=SC2310 # its status is the answer.

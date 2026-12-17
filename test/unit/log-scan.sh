@@ -1,8 +1,4 @@
 #!/bin/sh
-# Unit test of the log scan (test/e2e/log-scan.sh): a clean cluster passes, and a restart, a Warning
-# event, an unready pod and a panic each fail it unless the allow-list names them.
-#
-#   test/unit/log-scan.sh
 set -eu
 
 here=$(dirname "$0")
@@ -29,7 +25,6 @@ getter() {
     esac
 }
 passes=0 failures=0
-# run <what> <expected: pass|fail> [allow-list line]
 run() {
     work=$(mktemp -d -p "${base}")
     allow=${work}/allow
@@ -72,14 +67,12 @@ log='2026-01-01T00:00:00Z {"level":"error","ts":1.5,"msg":"Reconciler error","re
 run "an alternation in a pattern" pass 'lane.sh | m:* | log: .*(refused|reset) | on purpose'
 run "the error of a controller line, past its fields" fail 'lane.sh | m:* | log: .*dial tcp: reset | on purpose'
 run "the error of a controller line, named" pass 'lane.sh | m:* | log: .*dial tcp: refused | on purpose'
-# A pod of a Job made a moment ago may be Pending, an old one may not.
 log=ok
 now=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 pods=$(printf '%s' "${pods}" | jq --arg t "${now}" '.items[0].metadata.ownerReferences = [{"kind":"Job","name":"j"}] | .items[0].metadata.creationTimestamp = $t | .items[0].status.phase = "Pending"')
 run "a Job's pod pending just after its creation" pass
 pods=$(printf '%s' "${pods}" | jq '.items[0].metadata.creationTimestamp = "2020-01-01T00:00:00Z"')
 run "a Job's pod pending for long" fail
-# The mode: warn lists the findings and passes, and an unset switch fails.
 log='2026-01-01T00:00:00Z panic: boom'
 work=$(mktemp -d -p "${base}")
 printf '# none\n' > "${work}/allow"

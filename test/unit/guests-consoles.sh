@@ -1,9 +1,4 @@
 #!/bin/sh
-# Unit test of how test/e2e/ci/guests.sh reads the VMs' serial consoles: a stand-in for docker
-# (Proxmox VE's qm and socat) with one VM in the first container and no second container, and a
-# stand-in sleep that ends the third round. Needs no Proxmox VE.
-#
-#   test/unit/guests-consoles.sh
 set -eu
 
 here=$(dirname "$0")
@@ -15,7 +10,6 @@ trap 'rm -f "${root}/hold"; rm -rf "${root}"' EXIT
 real_sleep=$(command -v sleep)
 
 passes=0 failures=0
-# same <what> <wanted> <got>
 same() {
     if [ "$2" = "$3" ]; then
         passes=$((passes + 1))
@@ -25,8 +19,6 @@ same() {
     fi
 }
 
-# The console prints a line with a token in it, then stays open while hold exists, as a running
-# VM's does.
 cat > "${bin}/docker" << EOF
 #!/bin/sh
 case "\$*" in
@@ -55,8 +47,6 @@ echo "\${rounds}" > "${root}/rounds"
 EOF
 chmod +x "${bin}"/*
 
-# run: guests.sh consoles for three rounds, then waits for the console's reader to end once hold
-# is gone.
 run() {
     rm -f "${root}/rounds"
     env PATH="${bin}:${PATH}" sh "${guests}" consoles "${root}/consoles" > /dev/null 2>&1 || true

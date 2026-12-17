@@ -1,8 +1,4 @@
 #!/bin/sh
-# Unit test of flux_ready and flux_state in test/e2e/common.sh, which wait for the Flux Operator's
-# FluxInstance and say what holds it up when a test fails, against a stand-in kubectl.
-#
-#   test/unit/flux-state.sh
 set -eu
 
 here=$(dirname "$0")
@@ -13,7 +9,6 @@ mkdir "${root}/bin"
 . "${here}/../e2e/common.sh"
 
 passes=0 failures=0
-# expect <what> <wanted> <got>
 expect() {
     if [ "$3" = "$2" ]; then
         passes=$((passes + 1))
@@ -23,8 +18,6 @@ expect() {
     fi
 }
 
-# A kubectl that answers for the FluxInstance with ${root}/instance.json, or as one that finds none
-# while that file is missing, and for flux-system only while ${root}/namespace is there.
 cat > "${root}/bin/kubectl" << EOF
 #!/bin/sh
 case "\$*" in
@@ -51,7 +44,6 @@ EOF
 chmod +x "${root}/bin/kubectl"
 PATH="${root}/bin:${PATH}"
 
-# ready <kubeconfig>: flux_ready's answer, then what it left in seen.
 ready() {
     seen=
     # shellcheck disable=SC2310 # the answer is what is tested.

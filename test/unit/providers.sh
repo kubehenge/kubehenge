@@ -1,10 +1,4 @@
 #!/bin/sh
-# Unit test of scripts/providers.sh with a stand-in for curl: the mirror gets each package the lock
-# file pins for the platform, at OpenTofu's packed layout, and a CLI configuration with no direct
-# installation. A package already there is not fetched again. A package or registry checksum the
-# lock file does not pin is refused, and the mirror drops files it no longer pins.
-#
-#   test/unit/providers.sh
 set -eu
 
 providers=$(cd "$(dirname "$0")/../../scripts" && pwd)/providers.sh
@@ -12,7 +6,6 @@ root=$(mktemp -d)
 trap 'rm -rf "${root}"' EXIT
 
 passes=0 failures=0
-# expect <what> <wanted> <got>
 expect() {
     if [ "$3" = "$2" ]; then
         passes=$((passes + 1))
@@ -21,7 +14,6 @@ expect() {
         failures=$((failures + 1))
     fi
 }
-# expect_of <what> <wanted> <command...>: expect for what the command prints.
 expect_of() {
     what=$1 wanted=$2
     shift 2
@@ -32,9 +24,6 @@ sum() {
     printf '%s' "$1" | sha256sum | cut -d ' ' -f 1
 }
 
-# The registry offers each package of a/one and b/two for linux_amd64 and windows_amd64, with the
-# package's bytes being its own name. STUB_BYTES replaces what a download returns, STUB_SUM the
-# checksum the registry names.
 mkdir "${root}/bin"
 cat > "${root}/bin/curl" << 'EOF'
 #!/bin/sh
@@ -75,7 +64,6 @@ one_linux_sum=$(sum "${one_linux}")
 one_windows_sum=$(sum "${one_windows}")
 two_linux_sum=$(sum "${two_linux}")
 other_sum=$(sum other)
-# lock <file> <provider block...>: a lock file in OpenTofu's format.
 lock() {
     out=$1
     shift
@@ -99,15 +87,12 @@ lock "${root}/lock.hcl" \
 
 log="${root}/log"
 mirror="${root}/mirror"
-# The path OpenTofu reads, native on Windows.
 native=${mirror}
 if command -v cygpath > /dev/null 2>&1; then native=$(cygpath -m "${mirror}"); fi
-# run [<variable=value>...]: providers.sh for linux_amd64 against the stand-in.
 run() {
     : > "${log}"
     env STUB_LOG="${log}" "$@" "${providers}" "${root}/lock.hcl" "${mirror}" linux_amd64 > /dev/null 2> "${root}/err"
 }
-# status <command...>: ok or failed.
 status() {
     if "$@"; then echo ok; else echo failed; fi
 }

@@ -1,10 +1,4 @@
 #!/bin/sh
-# Unit test of test/e2e/ci/nightly.sh, the nightly run's list of end-to-end tests, and of
-# test/e2e/ci/variant.sh, which reads the options in a test's name: over enough nights every
-# combination of each class's other CNIs, the other node OSes and hardening comes up, every name
-# reads as run.sh reads it, and a name variant.sh cannot read is refused.
-#
-#   test/unit/nightly.sh
 set -eu
 
 here=$(dirname "$0")
@@ -23,7 +17,6 @@ bad() {
 seen=$(mktemp)
 scratch=$(mktemp)
 trap 'rm -f "${seen}" "${scratch}"' EXIT
-# slurp <file>: sets slurped to the file's text without its last line end, as $(cat file) reads it.
 slurp() {
     slurped=''
     slurp_sep=''
@@ -33,15 +26,12 @@ slurp() {
 '
     done < "$1"
 }
-# variant_of <test>: runs variant in this shell, as a command substitution would start a process for
-# it. Sets variant_status to its status and settings to what it printed, the errors included.
 variant_of() {
     # shellcheck disable=SC2310 # its status is the answer.
     if variant "$1" > "${scratch}" 2>&1; then variant_status=0; else variant_status=$?; fi
     slurp "${scratch}"
     settings=${slurped}
 }
-# bare <lane>: sets bare to the lane's tests without their options.
 strip_options() {
     bare='' rest=$1,
     while [ -n "${rest}" ]; do
@@ -51,23 +41,14 @@ strip_options() {
     done
 }
 
-# The lists below are read once and matched in the shell, as each process started costs most of
-# this test's time on Windows. Each holds its words between spaces. jq -j prints no line ends,
-# which jq on Windows ends with CR LF.
 lanes_and_parts=$(sh "${ci}/scope.sh" --all | jq -j '(.[] | . + " "), "|", (.[] | gsub(","; " ") + " ")')
 lanes=${lanes_and_parts%%|*}
-# The dual-stack lane is the nightly run's own, kept out of the rotation's checks below.
 dual_stack=kubeadm+calico+dual-stack
-# The recreations of the management cluster, from a bucket and from the backup volume, run nightly as
-# the appliance test with an option.
 recreates='appliance+recreate-bucket appliance+recreate-volume'
-# The lanes behind TLS inspection and behind proxies, as test/e2e/ci/egress.sh sets them up: the
-# option is on each test of a lane, and the test after the first is one a pull request runs too.
 egress_lanes='appliance+tls-inspection k3s-addons-a+tls-inspection appliance+tls-inspection-recovery appliance+proxy k3s-addons-a+proxy appliance+proxy-inspecting k3s-addons-a+proxy-inspecting'
 queue=" ${lanes} management-cluster-upgrade rancher control-plane-ha two-nodes appliance-upgrade management-grow offline-templates change-mix "
 all_lanes=" ${lanes_and_parts#*|}"
 node_oses=" $(jq -j '.available[] | . + " "' "${chart}/files/node-oses.json")"
-# cnis <distribution>: the CNIs its class offers.
 cnis() {
     awk '/- name: cni$/ { f = 1 } f && /enum:/ { gsub(/.*\[|\].*/, ""); gsub(/,/, " "); print; exit }' "${chart}/templates/$1.yaml"
 }
@@ -94,8 +75,6 @@ while [ "${night}" -lt "${nights}" ]; do
             *) bad "night ${night} leaves ${t} out" ;;
         esac
     done
-    # Every lane is one a pull request runs, its tests without their options, or one of the
-    # nightly run's own: none runs only at night by accident.
     for lane in ${tests}; do
         case " ${recreates} ${egress_lanes} " in
             *" ${lane} "*) continue ;;
@@ -114,7 +93,6 @@ while [ "${night}" -lt "${nights}" ]; do
             *+*) ;;
             *) continue ;;
         esac
-        # The options are the first test's, and the lane's other test runs as in a pull request.
         name=${lane%%,*}
         case ${lane#"${name}"} in
             *+*) bad "night ${night}: ${lane} gives options to the test after ${name}" ;;
@@ -126,14 +104,12 @@ while [ "${night}" -lt "${nights}" ]; do
             bad "${name} does not read: ${settings}"
             continue
         fi
-        # The settings carry nothing but what was asked for.
         KUBEHENGE_E2E_CNI='' KUBEHENGE_E2E_NODE_OS='' KUBEHENGE_E2E_CIS='' KUBEHENGE_E2E_RELEASES=''
         eval "${settings}"
         test=${name%%+*}
         test=${test%-addons-?}
         test=${test%-etcd}
         test=${test%-machines}
-        # RKE2's and k3s's rotation downloads from GitHub, the path of a cluster without a mirror.
         case ${test}:${KUBEHENGE_E2E_RELEASES} in
             rke2:github | k3s:github | kubeadm: | talos:) ok ;;
             *) bad "${name} downloads its releases from '${KUBEHENGE_E2E_RELEASES:-the runner}'" ;;
@@ -160,7 +136,6 @@ while [ "${night}" -lt "${nights}" ]; do
             esac
         fi
         printf '%s %s %s %s\n' "${test}" "${KUBEHENGE_E2E_CNI}" "${KUBEHENGE_E2E_NODE_OS:--}" "${KUBEHENGE_E2E_CIS:-true}" >> "${seen}"
-        # Each variant runs as every part of its distribution's test, in the part's own lane.
         parts=0
         for part in ${lanes}; do
             first=${part%%,*}
@@ -176,7 +151,6 @@ while [ "${night}" -lt "${nights}" ]; do
             esac
         done
         if [ "${parts}" -ge 3 ]; then ok; else bad "${test} runs in ${parts} parts, not its lifecycle and at least two add-on parts"; fi
-        # Every step of the lifecycle runs with the options: whole, or as both its halves.
         lifecycle=no
         case ${all_lanes} in
             *" ${test} "*) lifecycle=yes ;;
@@ -190,8 +164,6 @@ while [ "${night}" -lt "${nights}" ]; do
         esac
         if [ "${lifecycle}" = yes ]; then ok; else bad "${test} runs no lifecycle, whole or in halves"; fi
     done
-    # Each egress lane's tests read as the option they carry, and the lane's tests are ones a pull
-    # request runs.
     for lane in ${egress_lanes}; do
         rest=${lane},
         while [ -n "${rest}" ]; do
@@ -210,7 +182,6 @@ while [ "${night}" -lt "${nights}" ]; do
     night=$((night + 1))
 done
 
-# Every other CNI of each class, on every other node OS, hardened and not.
 others=$(jq -j '(.default | "\(.family)-\(.release)") as $d | .available[] | select(. != $d) | . + " "' "${chart}/files/node-oses.json")
 slurp "${seen}"
 seen_lines="
@@ -289,7 +260,6 @@ refused appliance+proxy+tls-inspection
 refused appliance+proxy+proxy
 refused k3s+proxy+proxy-inspecting
 refused rancher+proxy
-# reads <name> <settings>: the settings the name carries, one per line.
 reads() {
     variant_of "$1"
     if [ "${variant_status}" -eq 0 ] && [ "${settings}" = "$2" ]; then ok; else bad "$1 reads as '${settings}', not '$2'"; fi
@@ -315,7 +285,6 @@ export KUBEHENGE_E2E_EGRESS=proxy'
 reads k3s-addons-a+proxy-inspecting+calico 'export KUBEHENGE_E2E_EGRESS=proxy-inspecting
 export KUBEHENGE_E2E_CNI=calico'
 reads talos+tls-inspection 'export KUBEHENGE_E2E_EGRESS=tls-inspection'
-# A test without options carries no settings.
 # shellcheck disable=SC2310 # a refusal is reported as the failure.
 variant_of control-plane-ha
 if [ "${variant_status}" -eq 0 ] && [ -z "${settings}" ]; then ok; else bad "control-plane-ha carries settings: ${settings}"; fi

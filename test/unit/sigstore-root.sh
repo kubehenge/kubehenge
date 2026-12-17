@@ -1,9 +1,4 @@
 #!/bin/sh
-# Unit test of pkg/templates/node/sigstore-root.sh, with stub cosign, timeout and sleep on PATH that
-# record their calls: which failures it retries, how often, what it writes and what it says. Needs
-# no network.
-#
-#   test/unit/sigstore-root.sh
 set -eu
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -12,7 +7,6 @@ tmp=$(mktemp -d)
 trap 'rm -rf "${tmp}"' EXIT
 
 passes=0 failures=0
-# same <what> <wanted> <got>
 same() {
     if [ "$2" = "$3" ]; then
         passes=$((passes + 1))
@@ -21,7 +15,6 @@ same() {
         failures=$((failures + 1))
     fi
 }
-# mentions <what> <needle> <text>
 mentions() {
     case $3 in
         *"$2"*) passes=$((passes + 1)) ;;
@@ -31,7 +24,6 @@ mentions() {
             ;;
     esac
 }
-# lacks <what> <needle> <text>
 lacks() {
     case $3 in
         *"$2"*)
@@ -42,10 +34,6 @@ lacks() {
     esac
 }
 
-# cosign fails the first ${STUB_INIT_FAIL} fetches with ${STUB_INIT_ERROR}, a dropped connection by
-# default, and otherwise writes a trusted root over several lines and a signing config where cosign
-# does, under a directory named for the mirror. timeout stands for a fetch that never answers in its
-# first ${STUB_HANG} calls (exit 124), and runs the command otherwise. sleep returns at once.
 mkdir "${tmp}/bin"
 cat > "${tmp}/bin/cosign" << 'EOF'
 #!/bin/sh
@@ -78,9 +66,6 @@ echo "sleep $*" >> "${CALLS}"
 EOF
 chmod +x "${tmp}/bin/"*
 
-# run [<signing config>]: the script's output in out, its status in status and the stubs' calls in
-# calls, the number of fetches cosign ran in fetches, and what it wrote in trusted and config (none
-# for no file).
 run() {
     : > "${tmp}/calls"
     rm -f "${tmp}/root.json" "${tmp}/config.json"
@@ -105,7 +90,6 @@ same "with a signing config exits 0" 0 "${status}"
 same "the signing config is written" '{"mediaType": "config"}' "${config}"
 same "both from one fetch" 1 "${fetches}"
 
-# Each way a connection fails before an answer, as Go and go-tuf print it.
 for error in \
     'tuf refresh failed: Get "https://tuf-repo-cdn.sigstore.dev/15.root.json": dial tcp 34.117.62.14:443: i/o timeout' \
     'tuf refresh failed: Get "https://tuf-repo-cdn.sigstore.dev/15.root.json": EOF' \
@@ -147,7 +131,6 @@ for error in "tuf: failed to decode root.json: expired at 2025-08-19 14:33:09 +0
     lacks "it does not call Sigstore unreachable" "unreachable" "${out}"
 done
 
-# A PATH that holds no cosign.
 status=0
 out=$(PATH="${tmp}/none" CALLS="${tmp}/calls" "$(command -v sh)" "${script}" "${tmp}/root.json" 2>&1) || status=$?
 same "no cosign exits 1" 1 "${status}"
