@@ -22,7 +22,6 @@ const fields = (distribution: string): JSX.Element => (
     value={value}
     errors={{}}
     onChange={() => {
-      // The help is read, not changed.
     }}
     password={null}
   />

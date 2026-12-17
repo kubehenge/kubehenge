@@ -6,7 +6,6 @@ import { describe, expect, it, vi } from "vitest";
 import { docsLink, settingsDocs } from "./docs";
 import { Dialog } from "./ui";
 
-// slug writes a heading as the documentation's anchors do: GitHub's.
 const slug = (heading: string): string =>
   heading
     .toLowerCase()

@@ -71,7 +71,6 @@ const snapshot = {
   size: 12 * 1024 * 1024,
 };
 
-// leading matches text that starts with s, its white space read as toHaveTextContent reads it.
 const leading = (s: string): RegExp =>
   new RegExp(`^${s.replaceAll(/\s+/gu, " ").replaceAll(/[\\^$.*+?()[\]{}|]/gu, String.raw`\$&`)}`, "u");
 
@@ -137,7 +136,6 @@ describe("etcd snapshot settings", () => {
       target: "Choose a target",
       keep: "A whole number from 1 to 1000",
     });
-    // Without a target the snapshots go to the backup volume, which needs no key.
     expect(etcdFieldsOf({ enabled: true }).target).toBe(volumeTarget);
     expect(etcdProblems(etcdFieldsOf({ enabled: true }), offered, { backups: "store" })).toStrictEqual({});
     expect(etcdSnapshotsText({ enabled: true })).toBe(
@@ -201,7 +199,6 @@ describe("a cluster's etcd snapshots", () => {
     await expect(screen.findByText("Every 6 hours from 00:00 (UTC), keeps 10, to store")).resolves.toBeInTheDocument();
     await expect(screen.findByRole("button", { name: "Delete old's snapshots" })).resolves.toBeInTheDocument();
     expect(screen.getByText("Kept on").nextElementSibling).toHaveTextContent(/^store$/u);
-    // A snapshot taken as planned shows its time alone, with no state word before it.
     const lastTaken = screen.getByText("Last taken").nextElementSibling;
     expect(lastTaken).toHaveTextContent(leading(`${when(snapshot.time, "UTC")} (`));
     expect(lastTaken).toHaveTextContent(/ ago\)$/u);
@@ -209,7 +206,6 @@ describe("a cluster's etcd snapshots", () => {
       "href",
       `/api/clusters/clusters/web/etcd-snapshots/${encodeURIComponent(snapshot.name)}`,
     );
-    // The older snapshot is of another Kubernetes minor, which the cluster's API server may not read.
     expect(screen.getByRole("button", { name: "Restore from 20261021T000000Z-v1.35.2+rke2r1.db.age" })).toBeDisabled();
 
     await user.click(screen.getByRole("button", { name: "Take snapshot" }));

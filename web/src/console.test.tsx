@@ -10,7 +10,6 @@ import { score } from "./Palette";
 import { runView } from "./Runs";
 import type { Cluster, FleetHealth, RunInfo } from "./types";
 
-// The runs drawer starts folded. These tests read it, so they render with it open.
 const renderOpen = (): ReturnType<typeof render> => {
   localStorage.setItem("kubehenge-runs", "shown");
   return render(<App />);
@@ -124,7 +123,6 @@ describe("the fleet", () => {
       state: "deleting",
       verdict: "Deleting",
     });
-    // An available cluster on its way somewhere is not shown as Available.
     expect(standing({ ...base, workers: { ...steady, upToDate: 1 } })).toMatchObject({
       group: "running",
       state: "progress",
@@ -186,7 +184,6 @@ describe("the fleet", () => {
       }),
     ).toMatchObject({ group: "running", reason: "Add-on x installing" });
     expect(standing(base, { ...crashing, verdict: "healthy", attention: [] })).toMatchObject({ group: "healthy" });
-    // A workload's pods are listed on the health page and do not move the cluster.
     expect(
       standing(base, {
         ...crashing,
@@ -195,7 +192,6 @@ describe("the fleet", () => {
         more: 0,
       }),
     ).toMatchObject({ group: "healthy", verdict: "Available" });
-    // The backups view, not the health page, says why backups need a look.
     expect(
       standing(base, {
         ...crashing,
@@ -209,7 +205,6 @@ describe("the fleet", () => {
       view: "backups",
       verdict: "Degraded",
     });
-    // What is under way says more than the errors a rollout passes through.
     expect(standing(upgrading, { ...crashing, name: "db" })).toMatchObject({ group: "running" });
   });
 
@@ -244,7 +239,6 @@ describe("the fleet", () => {
 
 const run = (kind: RunInfo["kind"]): RunInfo => ({ id: kind, kind, what: kind, state: "failed" });
 
-// names are the clusters the fleet table lists, in its order.
 const names = (): (string | null)[] =>
   within(screen.getByRole("table"))
     .getAllByRole("link")
@@ -399,7 +393,6 @@ describe("the console", () => {
     await act(() => vi.advanceTimersByTimeAsync(300_000));
     expect(rail).not.toHaveClass("rail-stale");
 
-    // Shown again, the read it asks for hangs. Only the time since then counts.
     routes["GET /api/clusters"] = held().route;
     hidden.mockReturnValue(false);
     document.dispatchEvent(new Event("visibilitychange"));
@@ -502,7 +495,6 @@ describe("the console", () => {
     await expect(screen.findByRole("heading", { name: /^Upgrade appliance to 0\.3\.1/u })).resolves.toBeInTheDocument();
     expect(screen.getByRole("alert")).toHaveTextContent("Errorthe release's checksum does not match");
     expect(screen.getByRole("link", { name: "Open upgrades" })).toHaveAttribute("href", "/administration");
-    // The run does not say which release it was for, so it cannot be started again.
     expect(screen.queryByRole("button", { name: "Try again" })).not.toBeInTheDocument();
   });
 
@@ -1098,13 +1090,11 @@ describe("the console", () => {
     await waitFor(() => expect(tabs.getByRole("link", { name: "Health" })).toHaveAccessibleDescription("2 to look at"));
     expect(tabs.getByRole("link", { name: "Machines" })).toHaveAccessibleDescription("1 failed");
     expect(tabs.getByRole("link", { name: "Summary" })).not.toHaveAttribute("aria-describedby");
-    // Only the count shows on a tab, so a shortcut key never reads as a second count.
     const health = tabs.getByRole("link", { name: "Health" });
     expect(health.querySelector("kbd")).toBeNull();
     expect(health.lastElementChild).toHaveTextContent("2");
     expect(health.lastElementChild?.tagName).toBe("SPAN");
 
-    // The worst of it shows on every view but Health, which lists it all.
     const strip = within(screen.getByRole("region", { name: "Needs attention" }));
     expect(strip.getByText("Add-on ingress: pending-install")).toHaveClass("status-warning");
     expect(strip.getByRole("link", { name: "Health, 2 more" })).toHaveAttribute("href", "/clusters/default/web/health");
@@ -1144,7 +1134,6 @@ describe("the console", () => {
     window.history.replaceState(null, "", "/clusters/default/web");
     routes["GET /api/fleet/health"] = found([{ severity: "error", section: "backups", what: "Last backup failed" }]);
     renderOpen();
-    // The page shows the health the tab kept first, then this read's.
     await waitFor(() =>
       expect(
         within(screen.getByRole("region", { name: "Needs attention" })).getByRole("link", { name: "Backups" }),
@@ -1204,7 +1193,6 @@ describe("the console", () => {
     const runs = within(await screen.findByRole("complementary", { name: "Runs" }));
     const stalledRuns = within(await runs.findByRole("region", { name: "Runs stalled" }));
     await waitFor(() => expect(stalledRuns.getAllByRole("link")).toHaveLength(2));
-    // What holds a run up stays on its page, out of the narrow column.
     expect(stalledRuns.getByRole("link", { name: /^ci/u })).toHaveTextContent("Machines stuck for 20 minutes");
     const change = stalledRuns.getByRole("link", { name: /^db Change/u });
     expect(change).not.toHaveTextContent("VM template not found");
@@ -1264,7 +1252,6 @@ describe("the console", () => {
     const web = within(rail).getByRole("link", { name: /^web Pod shop/u });
     expect(web).toHaveAttribute("href", "/clusters/default/web/health");
 
-    // The list says what the rail says, not that Cluster API finds the cluster available.
     window.history.pushState(null, "", "/");
     window.dispatchEvent(new PopStateEvent("popstate"));
     await expect(
@@ -1333,7 +1320,6 @@ describe("the console", () => {
     expect(window.location.search).toBe("");
     await user.click(within(upgrade).getByRole("button", { name: "Cancel" }));
 
-    // Without the kubeconfig privilege there is no download to offer, nor to start from the address.
     await user.keyboard("{Control>}k{/Control}");
     palette = screen.getByRole("dialog", { name: "Go to or run" });
     await user.type(within(palette).getByRole("combobox"), "kubeconfig");
@@ -1365,7 +1351,6 @@ describe("the console", () => {
     expect(new Set(labels).size).toBe(labels.length);
     const off = options.map((o) => o.getAttribute("aria-disabled") === "true");
     expect(off).toContain(true);
-    // With a query the entries rank by match, so the open cluster's come first even when they are off.
     expect(labels[0]).toMatch(/^web/u);
     expect(within(palette).getAllByText("Template build under way").length).toBeGreaterThan(0);
   });
@@ -1401,11 +1386,9 @@ describe("the console", () => {
     expect(window.location.pathname).toBe("/clusters/default/web/machines");
     expect(screen.getByRole("link", { name: "Machines" })).toHaveAttribute("aria-current", "page");
 
-    // web is the last in the rail's order, so the next one is the first, kept on the same view.
     await user.keyboard("]");
     expect(window.location.pathname).toBe("/clusters/default/edge/machines");
 
-    // Leaving the page takes two keys, so a stray one does nothing.
     await user.keyboard("c");
     expect(window.location.pathname).toBe("/clusters/default/edge/machines");
 
@@ -1413,7 +1396,6 @@ describe("the console", () => {
     const keys = screen.getByRole("dialog", { name: "Keyboard shortcuts" });
     expect(within(keys).getByRole("rowheader", { name: "]" })).toBeInTheDocument();
     expect(within(keys).getByRole("rowheader", { name: "G C" })).toBeInTheDocument();
-    // Keys pressed with a dialog open belong to the dialog.
     await user.keyboard("1");
     expect(window.location.pathname).toBe("/clusters/default/edge/machines");
     await user.click(within(keys).getByRole("button", { name: "Done" }));
@@ -1431,7 +1413,6 @@ describe("the console", () => {
     await screen.findByRole("heading", { name: /web/u });
     await user.keyboard("c");
     expect(window.location.pathname).toBe("/clusters/default/web");
-    // A first key that starts no sequence leaves the next key to itself.
     await user.keyboard("x3");
     expect(window.location.pathname).toBe("/clusters/default/web/machines");
     await user.keyboard("gc");

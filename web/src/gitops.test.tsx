@@ -11,7 +11,6 @@ import type { Cluster, ClusterClass } from "./types";
 const repo = "https://git.example.org/platform/clusters.git";
 
 const ignore = (): void => {
-  // The choice is not edited.
 };
 
 const choice = (over: Partial<GitOpsChoice>): GitOpsChoice => ({
@@ -35,7 +34,6 @@ describe("the GitOps settings", () => {
       signIn: { clientSecret: "none" },
     });
     expect(gitOpsOf(v)).toStrictEqual({ ...g, admins: "platform\nPlatform Admins, EU" });
-    // Switched off, what the cluster had stays, for switching on again.
     expect(gitOpsVariable({ ...g, engine: "" }, { enabled: true, repository: { url: repo } })).toStrictEqual({
       enabled: false,
       repository: { url: repo },
@@ -114,7 +112,6 @@ describe("the GitOps settings", () => {
       caBundle: "Flux reads ca.crt from your Secret. Add the certificate there",
     });
     expect(gitOpsProblems(choice({ engine: "argocd", ...secret }))).toStrictEqual({});
-    // An ssh:// repository has no use for it, so a leftover is not a problem.
     const ssh = choice({ url: "ssh://git@git.example.org/a.git", auth: "deployKey", knownHosts: "h k", caBundle: "x" });
     expect(gitOpsProblems(ssh)).toStrictEqual({});
   });

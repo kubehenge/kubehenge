@@ -8,9 +8,7 @@ import type { Cluster } from "./types";
 
 const offered = { ha: false, csi: false, snapshots: false, haGroups: false };
 
-// familiesRow is the Options view's address families row of a cluster with this network variable.
 function familiesRow(network: Record<string, unknown>): OptionRow | undefined {
-  // optionRows reads only the fields given here.
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion
   const c = {
     namespace: "clusters",

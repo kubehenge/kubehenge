@@ -45,7 +45,6 @@ const cluster: Cluster = {
   machines: [],
 };
 
-// nextUntilCreate steps through the wizard to Confirm, whose button creates.
 async function nextUntilCreate(user: ReturnType<typeof userEvent.setup>): Promise<void> {
   if (screen.queryByRole("button", { name: "Create" }) !== null) {
     return;
@@ -296,7 +295,6 @@ describe("a cluster's firewall in its options", () => {
 
     await user.click(await screen.findByRole("switch", { name: "Firewall" }));
     await applyStaged(user);
-    // The class defaults servingPorts to true, so the variable without it opens them.
     expect(calls.find((c) => c.key === "PATCH /api/clusters/clusters/web")?.body).toStrictEqual({
       variables: { firewall: { enabled: true } },
     });

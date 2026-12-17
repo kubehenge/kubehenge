@@ -80,7 +80,6 @@ describe("the egress proxy settings", () => {
     const over = own({ noProxy: entries(65) });
     expect(egressProblems(full)).toStrictEqual({});
     expect(egressProblems(over).noProxy).toBe("At most 64 exceptions");
-    // A comma or space ends an entry, so no entry holds one.
     expect(egressVariable(own({ noProxy: "a,b c\nd" }))).toHaveProperty("noProxy", ["a", "b", "c", "d"]);
   });
 
@@ -214,7 +213,6 @@ describe("the egress proxy fields", () => {
   });
 });
 
-// A class that names a management proxy, so that a cluster's dialog offers it.
 const proxiedClass: ClusterClass = {
   name: "kubehenge-k3s",
   distribution: "k3s",

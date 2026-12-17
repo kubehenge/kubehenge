@@ -1,16 +1,13 @@
 import { record, text } from "./values";
 
-// The limits the namespaceLabels variable carries in every ClusterClass.
 export const maxNamespaceLabels = 20;
 export const maxLabelValue = 63;
 
 export interface ParsedLabels {
   labels: Record<string, string>;
-  /** What keeps the text from being the labels. It names the first line at fault. */
   problem?: string;
 }
 
-/** parseLabels reads one key=value per line. A blank line is skipped. */
 export function parseLabels(input: string): ParsedLabels {
   const labels: Record<string, string> = {};
   const lines = input
@@ -38,7 +35,6 @@ export function parseLabels(input: string): ParsedLabels {
   return { labels };
 }
 
-/** labelsOf reads the namespaceLabels variable. */
 export function labelsOf(v: unknown): Record<string, string> {
   const labels: Record<string, string> = {};
   for (const [key, value] of Object.entries(record(v))) {
@@ -50,13 +46,11 @@ export function labelsOf(v: unknown): Record<string, string> {
   return labels;
 }
 
-/** labelsLines is the labels as the text area holds them, one per line. */
 export const labelsLines = (labels: Record<string, string>): string =>
   Object.entries(labels)
     .map(([k, v]) => `${k}=${v}`)
     .join("\n");
 
-/** labelsText is the labels on one line, or None. */
 export function labelsText(labels: Record<string, string>): string {
   const pairs = Object.entries(labels).map(([k, v]) => `${k}=${v}`);
   return pairs.length > 0 ? pairs.join(", ") : "None";

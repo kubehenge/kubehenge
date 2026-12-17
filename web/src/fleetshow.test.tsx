@@ -43,13 +43,11 @@ function Listed({ shown }: { shown: Cluster }): JSX.Element {
   );
 }
 
-// firstThen answers the first request at once and every later one as `then` does.
 function firstThen(first: Answer, then: () => Promise<Answer>): () => Promise<Answer> {
   let asked = 0;
   return async () => (asked++ === 0 ? first : then());
 }
 
-// Rereads offers the fleet's read beside showing the cluster as being deleted.
 function Rereads(): JSX.Element {
   const fleet = useFleet();
   return (

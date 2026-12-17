@@ -206,99 +206,65 @@ export interface Machine {
   diskGiB: number;
 }
 
-// What a machine starts with when its class names no default.
 const defaultMachine: Machine = { cores: 2, memoryMiB: 4096, diskGiB: 30 };
 
-// The least memory a machine takes when its class names no minimum, and the steps Proxmox VE
-// counts it in.
 export const minMemoryMiB = 1024;
 export const memoryStepMiB = 8;
-// The most the class lets one machine have, as the chart's schema holds them.
 export const maxMachine: Machine = { cores: 512, memoryMiB: 4_194_304, diskGiB: 131_072 };
 
 const mibPerGiB = 1024;
 const places = 10;
 
-/** wholeGiB rounds an amount of memory up to a whole GiB. */
 const wholeGiB = (mib: number): number => Math.ceil(mib / mibPerGiB) * mibPerGiB;
 
-/** gibText is an amount of memory in GiB, rounded up to one place and without a trailing zero. */
 export const gibText = (mib: number): string => `${Math.ceil((mib * places) / mibPerGiB) / places} GiB`;
 
-/** gibShown is an amount of memory in GiB as a number, rounded to one place. */
 export const gibShown = (mib: number): number => Math.round((mib / mibPerGiB) * places) / places;
 
-// Odd sizes keep etcd's quorum.
 // oxlint-disable-next-line eslint/no-magic-numbers -- the sizes themselves, named by the constant
 export const controlPlaneSizes = [1, 3, 5, 7];
 
 export interface Form {
-  /** The cluster the form started from, as namespace/name. Empty for none. */
   from: string;
-  /** Empty while the interface creates clusters in one namespace only. */
   namespace: string;
-  /** Whether namespace is a new one to make, typed in, rather than one the interface manages. */
   newNamespace: boolean;
-  /** The new namespace's name as last typed, which the form keeps while another namespace is chosen. */
   typedNamespace: string;
-  /** Why the server refuses the new namespace's name, from its check. Empty while none is known. */
   namespaceRefusal: string;
   name: string;
-  /** The names of the clusters in the form's namespace, which a new name may not repeat. */
   taken: string[];
   className: string;
-  /** The node OS as one word, such as almalinux-10. Empty while the class offers none. */
   nodeOS: string;
   version: string;
-  /** Why the version a copied cluster runs was not taken. Not part of the cluster. */
   versionNote: string;
-  /** The Talos release a Talos cluster's nodes run. Empty takes the newest with a template. */
   talosVersion: string;
   controlPlaneReplicas: number;
-  /** The workers, or with workerAutoscale the fewest the cluster autoscaler keeps. */
   workerReplicas: number;
   workerAutoscale: boolean;
-  /** The most workers the cluster autoscaler adds, with workerAutoscale. */
   workerMax: number;
-  /** How long a removed machine waits for its node, for the control planes and for the workers. Empty takes the class's. */
   controlPlaneTimeouts: TimeoutEntry;
   workerTimeouts: TimeoutEntry;
   endpoint: string;
   bridge: string;
   vlan: string;
-  /** The nodes' interface MTU, empty to leave Proxmox VE's default. */
   mtu: string;
-  /** The nodes' interface queues, empty for one. */
   queues: string;
-  /** Proxmox VE security groups of the nodes' firewall, comma-separated, applied after its own rules. */
   securityGroups: string;
-  /** Whether the nodes' firewall is on, which the class defaults to. */
   firewall: boolean;
-  /** Whether the firewall opens its serving ports to anyone, which the class defaults to. */
   firewallServing: boolean;
-  /** Further ports the firewall opens to anywhere, such as tcp/8443, udp/4000-4010. */
   firewallPorts: string;
-  /** The address families of the nodes, the primary first. Fixed once the cluster exists. */
   families: FamilyChoice;
-  /** The IPv4 network. Left out of the cluster with IPv6 alone. */
   addresses: string;
   prefix: number;
   gateway: string;
-  /** The IPv6 network, with a family choice that has IPv6. */
   addresses6: string;
   prefix6: number;
   gateway6: string;
   dnsServers: string;
   searchDomains: string;
-  /** NTP servers for the nodes. Empty keeps the node image's own. */
   ntpServers: string;
-  /** Where the nodes pull images from, per registry. */
   registryMirrors: MirrorRow[];
-  /** PEM authorities the nodes trust besides their OS's own. */
   trustedCAs: string;
-  /** Where RKE2 and k3s nodes download their release. Empty takes the management cluster's mirror. */
   releaseMirror: string;
-  /** The PEM authority of that mirror's certificate. Empty for the usual ones. */
   releaseMirrorCA: string;
   loadBalancer: Implementation;
   loadBalancerAddresses: string;
@@ -307,21 +273,15 @@ export interface Form {
   loadBalancerPeers: string;
   loadBalancerRouterID: string;
   loadBalancerAuthenticated: boolean;
-  /** Whether the load balancer was chosen by hand, which the address range then never changes. */
   loadBalancerPicked: boolean;
-  /** Typed here and stored as the cluster's bgp credential once it exists. Never copied from another cluster. */
   loadBalancerPassword: string;
   pods: string;
   services: string;
   storage: string;
-  /** StorageClasses beside the default one, each a name and a storage. */
   storageClasses: StorageClassRow[];
   place: Place;
-  /** Minutes machines of an away host wait before replacement, as text. */
   hostOutageGrace: string;
-  /** The VM IDs the cluster's VMs take, as start-end. Empty takes the site's range, else the next free ID. */
   vmIDRange: string;
-  /** What the VMs' and nodes' names start with in place of the cluster's name. Empty takes the name. */
   nodeNamePrefix: string;
   proxmoxHA: boolean;
   datastoreAllocate: boolean;
@@ -329,24 +289,19 @@ export interface Form {
   haGroups: boolean;
   controlPlaneMachine: Machine;
   workerMachine: Machine;
-  /** The labels and taints every worker gets, for a class that has the workerNodes variable. */
   workerNodes: NodeSettings;
-  /** The files, commands, flags and audit settings of every node, for a class that has the variable. */
   nodeCustomisation: NodeCustomisation;
   cni: string;
   headlamp: boolean;
   headlampHostname: string;
-  /** Headlamp serves everyone through its own account with Kubernetes' view role. */
   headlampView: boolean;
   monitoring: boolean;
   grafanaHostname: string;
   alerting: AlertingForm;
-  // The secrets of the alerting settings, stored for the cluster once it is created. Never in the request.
   alertingSecrets: AlertingSecrets;
   logs: Logs;
   podSecurity: PodSecurity;
   cis: boolean;
-  /** The most an etcd database may grow to, in GiB. NaN while the field is empty. */
   etcdQuotaGiB: number;
   istio: boolean;
   clusterMesh: boolean;
@@ -354,40 +309,29 @@ export interface Form {
   rancherInstall: boolean;
   rancherHostname: string;
   rancherRegister: boolean;
-  /** Whether a cluster already runs Rancher, so that registering has something to register with. */
   rancherExists: boolean;
-  /** Whether the namespace is known to hold no access key for every cluster. Unknown counts as held. */
   noSharedKey: boolean;
   certificates: CertificatesForm;
-  /** The labels of every namespace Kubehenge makes, one key=value per line. */
   namespaceLabels: string;
-  // The DNS provider's credential, stored for the cluster once it is created. Never in the request.
   dns01Token: string;
   eabKey: string;
   gitops: GitOpsChoice;
   egress: EgressChoice;
   oidc: OIDCProvider[];
   upgradeMode: UpgradeMode;
-  /** Whether the nodes move to new node images (on Talos, patch releases) inside the window. */
   nodeImages: boolean;
   backups: boolean;
-  /** The time zone a schedule not yet named starts in: the site's once the classes are read, else the browser's. */
   siteZone: string;
   backupFields: BackupFields;
-  /** Whether the cluster gets an access key of its own, stored once it is created. */
-  // storeBackupKey is whether the form stores the cluster's own access key for its backups.
   storeBackupKey: boolean;
-  // backupKey is the one access key that backups and etcd snapshots are both written with.
   backupKey: Record<string, string>;
   etcdSnapshots: boolean;
   etcdFields: EtcdSnapshotFields;
 }
 
-/** newUpgrades is the policy a new cluster starts with: every day from 02:00 for four hours, in the browser's time zone. */
 export const newUpgrades = (mode: Form["upgradeMode"], timeZone: string, nodeImages = true): UpgradePolicy => ({
   mode,
   ...(nodeImages ? {} : { nodeImages: false }),
-  // With nothing to run there is no window to keep.
   ...(mode === "off" && !nodeImages
     ? {}
     : { window: { start: defaultStart, durationMinutes: defaultMinutes, timeZone } }),
@@ -402,16 +346,13 @@ export const versionExamples: Record<string, string> = {
 
 export { hasManagementProxy, hasManagementProxyCA } from "./EgressProxy";
 
-/** One of a cluster's StorageClasses beside the default one. */
 export interface StorageClassRow {
   name: string;
   storage: string;
 }
 
-/** storageClassesVariable lists the StorageClasses beside the default one. */
 export const storageClassesVariable = "storageClasses";
 
-/** storageClassProblem says what is wrong with the extra StorageClasses, or gives undefined. */
 export function storageClassProblem(rows: StorageClassRow[]): string | undefined {
   const names = new Set(["proxmox"]);
   for (const row of rows) {
@@ -429,7 +370,6 @@ export function storageClassProblem(rows: StorageClassRow[]): string | undefined
   return undefined;
 }
 
-// nodeNamePrefixVariable names the cluster's VMs and nodes in place of its name.
 export const nodeNamePrefixVariable = "nodeNamePrefix";
 
 export function variable(c: ClusterClass | undefined, name: string): Schema | undefined {
@@ -445,7 +385,6 @@ function machineDefaults(s: Schema | undefined): Machine {
   };
 }
 
-/** machineMinimums is the least a class lets one of its machine variables give a node. */
 export function machineMinimums(c: ClusterClass | undefined, key: "controlPlaneMachine" | "workerMachine"): Machine {
   const schema = variable(c, key)?.properties;
   return {
@@ -455,10 +394,6 @@ export function machineMinimums(c: ClusterClass | undefined, key: "controlPlaneM
   };
 }
 
-/**
- * controlPlaneMinimums is the least a class lets a cluster's control planes have. Without workers
- * they run the workloads too, so they need the class's least worker on top, as the controller asks.
- */
 export function controlPlaneMinimums(c: ClusterClass | undefined, workers: number): Machine {
   const min = machineMinimums(c, "controlPlaneMachine");
   if (workers > 0) {
@@ -472,7 +407,6 @@ export function controlPlaneMinimums(c: ClusterClass | undefined, workers: numbe
   };
 }
 
-// The add-ons by their keys in a class's kubehenge.dev/addon-memory figures, as people know them.
 const addonNames = [
   ["headlamp", "Headlamp"],
   ["monitoring", "monitoring"],
@@ -489,36 +423,23 @@ const addonNames = [
   ["flux", "Flux"],
 ] as const;
 
-// maxCiliumName is the longest cluster name Cilium takes, which names the cluster in a mesh.
 const maxCiliumName = 32;
 
-/** offersMesh says whether a form's cluster can join a Cluster Mesh: its class offers it and it runs Cilium. */
 export const offersMesh = (form: Form, c: ClusterClass | undefined): boolean =>
   variable(c, "clusterMesh") !== undefined && form.cni === "cilium";
 
 const meshChosen = (form: Form): boolean => form.clusterMesh && form.cni === "cilium";
 
-/** logsChosen says whether a form's cluster keeps logs: chosen beside monitoring, which they need. */
 export const logsChosen = (form: Form): boolean => form.logs.enabled && form.monitoring;
 
-// classFigures reads one of a class's annotations of figures: kubehenge.dev/addon-memory or
-// kubehenge.dev/addon-cpu by add-on, or kubehenge.dev/node-memory or kubehenge.dev/node-cpu, what a
-// controlPlane or worker takes itself.
 function classFigures(c: ClusterClass | undefined, annotation: string): Record<string, unknown> {
   try {
     return record(JSON.parse(c?.annotations?.[annotation] ?? "{}"));
   } catch {
-    // The controller refuses clusters of such a class with the reason.
     return {};
   }
 }
 
-/**
- * addonMemory is the memory, in MiB, the pods of the add-ons a form chooses use by its class's
- * figures, what they add to each control plane's own use, and which they are. Rancher's agent counts
- * wherever the cluster would register, as the controller counts it: once a cluster installs Rancher,
- * every other one registers with it.
- */
 export function addonMemory(
   form: Form,
   c: ClusterClass | undefined,
@@ -534,38 +455,22 @@ export function addonMemory(
 const bytesPerMiB = 1_048_576;
 const bytesPerGiB = 1_073_741_824;
 
-/**
- * Room is what a new cluster's VMs take of memory and disk at their most, in bytes, and what the
- * nodes it may use and its storage have free. free is missing where Proxmox VE does not say.
- */
 export interface Room {
   memory: number;
   freeMemory?: number | undefined;
-  /** Set where no node the cluster may use has room for its largest machine. */
   nodeWarning?: string | undefined;
   disk: number;
-  /** The disks of the machines the cluster starts with, each autoscaled pool at its fewest. */
   startDisk: number;
   freeDisk?: number | undefined;
-  /** Set where the disks exceed the free space of a storage that can overcommit, so the cluster may still be made. */
   diskWarning?: string | undefined;
-  /**
-   * Set where thick storage holds what the cluster starts with but not its autoscaled pool at the
-   * most, in the words of the controller's AutoscalerNoRoom event.
-   */
   growthWarning?: string | undefined;
 }
 
-/** spreadOver counts the online nodes a form's cluster may use, which its control planes spread over. */
 export const spreadOver = (nodes: PveNode[], form: Form): number => {
   const allowed = allowedNodes(form.place);
   return nodes.filter((n) => n.online && (allowed === undefined || allowed.includes(n.node))).length;
 };
 
-/**
- * volumeWorkersWarning is said of node-local storage: a warning when the workers, an autoscaled
- * pool at its fewest, are fewer than the nodes their volumes can come to be on, else a note.
- */
 export function volumeWorkersWarning(form: Form, nodes: PveNode[], storages: Storage[]): string | undefined {
   if (!storages.some((s) => s.storage === form.storage && !s.shared)) {
     return undefined;
@@ -575,7 +480,6 @@ export function volumeWorkersWarning(form: Form, nodes: PveNode[], storages: Sto
     : "Volumes on node-local storage stay on one node.";
 }
 
-/** createRoom weighs a form's VMs against the online nodes it may use and the storage it chose. */
 export function createRoom(form: Form, nodes: PveNode[], storages: Storage[]): Room {
   const workers = mostWorkers(form);
   const cp = form.controlPlaneReplicas;
@@ -583,7 +487,6 @@ export function createRoom(form: Form, nodes: PveNode[], storages: Storage[]): R
   const usable = nodes.filter((n) => n.online && (allowed === undefined || allowed.includes(n.node)));
   const known = usable.length > 0 && usable.every((n) => n.maxMemory !== undefined);
   const chosen = storages.filter((s) => s.storage === form.storage && s.total > 0);
-  // A shared storage is listed once per node. It holds the same space.
   const disks = chosen.some((s) => s.shared)
     ? chosen.slice(0, 1)
     : chosen.filter((s) => usable.some((n) => n.node === s.node));
@@ -611,8 +514,6 @@ export function createRoom(form: Form, nodes: PveNode[], storages: Storage[]): R
   };
 }
 
-// growthWarning words thick storage too small for the autoscaled pool at its most, as the
-// controller's AutoscalerNoRoom event does.
 function growthWarning(storage: string, disks: Storage[], { free, need }: { free: number; need: number }): string {
   const where = disks.some((s) => s.shared) ? "shared" : `on ${disks.map((s) => s.node).join(", ")}`;
   return (
@@ -621,35 +522,23 @@ function growthWarning(storage: string, disks: Storage[], { free, need }: { free
   );
 }
 
-/** AddonKey names an add-on in a class's figures. */
 export type AddonKey = (typeof addonNames)[number][0];
 
-/** addonCostMiB is the memory, in MiB, a class's figures give the pods of the add-ons named. */
 export function addonCostMiB(c: ClusterClass | undefined, keys: AddonKey[]): number {
   const figures = classFigures(c, "kubehenge.dev/addon-memory");
   return keys.reduce((sum, key) => sum + (quantity(figures[key]) ?? 0), 0);
 }
 
-/**
- * addonCPU is the CPU, in millicores, the pods of the add-ons a form chooses request by its class's
- * figures, and which add-ons ask for any, counted as addonMemory counts them.
- */
 export function addonCPU(form: Form, c: ClusterClass | undefined): { names: string[]; millicores: number } {
   const { names, total } = addonTotal(form, c, { pods: "kubehenge.dev/addon-cpu" });
   return { names, millicores: total };
 }
 
-/**
- * addonMemoryRequests is the memory, in MiB, the pods of the add-ons a form chooses request by its
- * class's figures, and which add-ons ask for any, counted as addonMemory counts them.
- */
 export function addonMemoryRequests(form: Form, c: ClusterClass | undefined): { names: string[]; mib: number } {
   const { names, total } = addonTotal(form, c, { pods: "kubehenge.dev/addon-memory-requests" });
   return { names, mib: total };
 }
 
-// addonTotal sums a class's figures by add-on over the add-ons a form chooses: the pods' annotation,
-// and where given the one of what they add to each control plane's own use.
 function addonTotal(
   form: Form,
   c: ClusterClass | undefined,
@@ -687,28 +576,16 @@ function addonTotal(
   return { names, total, growth };
 }
 
-/**
- * mostWorkers is the most workers a form's cluster can have at once. An autoscaled pool that may
- * grow keeps the control planes to the control plane's work, whatever its fewest.
- */
 export const mostWorkers = (form: Form): number => (form.workerAutoscale ? form.workerMax : form.workerReplicas);
 
-/** nodesNeeded is how many node addresses a form's cluster takes: a rollout makes each new node before it removes an old one. */
 export const nodesNeeded = (form: Form): number => form.controlPlaneReplicas + mostWorkers(form) + 1;
 
 const plainLeast = (form: Form, c: ClusterClass | undefined, key: "controlPlaneMachine" | "workerMachine"): Machine =>
   key === "controlPlaneMachine" ? controlPlaneMinimums(c, mostWorkers(form)) : machineMinimums(c, key);
 
-// carries says whether a form's machines of one kind run its add-ons: the workers, or without
-// workers the control planes.
 const carries = (form: Form, key: "controlPlaneMachine" | "workerMachine"): boolean =>
   (key === "workerMachine") === form.workerReplicas > 0;
 
-/**
- * addonNeedMiB is the memory each node that carries a form's add-ons needs for them, as the
- * controller asks: what such a node uses itself with them, by its class, and its share of the
- * add-ons' pods. Without add-ons it is 0.
- */
 export function addonNeedMiB(form: Form, c: ClusterClass | undefined): number {
   const key = form.workerReplicas > 0 ? "workerMachine" : "controlPlaneMachine";
   const nodes = key === "workerMachine" ? form.workerReplicas : form.controlPlaneReplicas;
@@ -726,11 +603,6 @@ export function addonNeedMiB(form: Form, c: ClusterClass | undefined): number {
 
 const millicoresPerCore = 1000;
 
-/**
- * addonNeedCores is the cores each node that carries a form's add-ons needs for the CPU their pods
- * request, as the controller asks: what such a node takes itself, by its class, and its share of
- * the add-ons' and of what the workers run once per cluster. Without add-ons that request CPU it is 0.
- */
 export function addonNeedCores(form: Form, c: ClusterClass | undefined): number {
   const key = form.workerReplicas > 0 ? "workerMachine" : "controlPlaneMachine";
   const nodes = key === "workerMachine" ? form.workerReplicas : form.controlPlaneReplicas;
@@ -746,12 +618,6 @@ export function addonNeedCores(form: Form, c: ClusterClass | undefined): number 
   return Math.ceil((own + Math.ceil((millicores + once) / nodes)) / millicoresPerCore);
 }
 
-/**
- * addonNeedRequestedMiB is the memory each node that carries a form's add-ons needs for what their
- * pods request, as the controller asks: what such a node keeps from requests itself, by its class,
- * and its share of the add-ons' requests and of what the workers run once per cluster. Without add-ons
- * that request memory, or without the class's figures, it is 0.
- */
 export function addonNeedRequestedMiB(form: Form, c: ClusterClass | undefined): number {
   const key = form.workerReplicas > 0 ? "workerMachine" : "controlPlaneMachine";
   const nodes = key === "workerMachine" ? form.workerReplicas : form.controlPlaneReplicas;
@@ -767,21 +633,12 @@ export function addonNeedRequestedMiB(form: Form, c: ClusterClass | undefined): 
   return own + Math.ceil((mib + once) / nodes / memoryStepMiB) * memoryStepMiB;
 }
 
-/**
- * controlPlaneNeedMiB is the memory each control plane of a form with workers and add-ons needs, as
- * the controller asks: what it uses itself, by its class, with what the add-ons add to it. Otherwise
- * it is 0.
- */
 export function controlPlaneNeedMiB(form: Form, c: ClusterClass | undefined): number {
   const own = quantity(classFigures(c, "kubehenge.dev/node-memory")["controlPlane"]);
   const { names, controlPlaneMiB } = addonMemory(form, c);
   return mostWorkers(form) > 0 && names.length > 0 && own !== undefined ? own + controlPlaneMiB : 0;
 }
 
-/**
- * machineLeast is the least a form lets its machines of one kind have: the class's, or what the
- * add-ons ask of them, whichever is more.
- */
 export function machineLeast(
   form: Form,
   c: ClusterClass | undefined,
@@ -802,10 +659,6 @@ export function machineLeast(
   return min;
 }
 
-/**
- * addonRaise says, in one short line, that the ticked add-ons lift a machine kind's least memory or
- * cores above the class's own, which withRoom then applies. Empty when they ask no more.
- */
 export function addonRaise(
   form: Form,
   c: ClusterClass | undefined,
@@ -823,11 +676,6 @@ export function addonRaise(
   return parts.length === 0 ? undefined : `Add-ons raise the least to ${parts.join(" and ")}`;
 }
 
-/**
- * withRoom raises a form's machines to the least its other choices ask of them: control planes that
- * run the workloads without workers, the add-ons' memory and CPU, and Rancher's cores. It lowers
- * nothing.
- */
 export function withRoom(form: Form, c: ClusterClass | undefined): Form {
   const raised = { ...form };
   for (const key of ["controlPlaneMachine", "workerMachine"] as const) {
@@ -844,55 +692,32 @@ export function withRoom(form: Form, c: ClusterClass | undefined): Form {
   return raised;
 }
 
-/** backupsChosen says whether the form's backups are on and its class has them and a target to take them to. */
 export const backupsChosen = (f: Form, c: ClusterClass | undefined): boolean =>
   f.backups && variable(c, "backups") !== undefined && classTargets(c).length > 0;
 
 const keyTyped = (f: Form): boolean => backupKeys.some((k) => filled(f.backupKey[k.key]));
 
-/** backupsWait says whether Velero's backups are on but have no access key of the cluster's own yet. */
 export const backupsWait = (f: Form, c: ClusterClass | undefined): boolean => backupsChosen(f, c) && !keyTyped(f);
 
-/** etcdOffered says whether a class has etcd snapshots, to a backup target or else the backup volume. */
 export const etcdOffered = (c: ClusterClass | undefined): boolean => variable(c, "etcdSnapshots") !== undefined;
 
-/** etcdChosen says whether the form's etcd snapshots are on and its class offers them. */
 export const etcdChosen = (f: Form, c: ClusterClass | undefined): boolean => f.etcdSnapshots && etcdOffered(c);
 
-/** etcdToTarget says whether the form's etcd snapshots go to a bucket target, which needs an access key. */
 const etcdToTarget = (f: Form, c: ClusterClass | undefined): boolean =>
   etcdChosen(f, c) && toTarget(f.etcdFields.target);
 
-/** keyNeeded says whether the cluster gets the access key that its backups or etcd snapshots are written with. */
 export const keyNeeded = (f: Form, c: ClusterClass | undefined): boolean => backupsChosen(f, c) || etcdToTarget(f, c);
 
-/**
- * keyRequired says whether the access key must be entered to go on: only for an upload by the nodes
- * themselves. Velero's backups run in the cluster and need a key of its own, and etcd snapshots one
- * of its own or for every cluster, but both wait for it rather than stop the wizard (backupsWait,
- * snapshotsWait).
- */
 export const keyRequired = (f: Form, c: ClusterClass | undefined): boolean =>
   etcdChosen(f, c) && f.etcdFields.upload && c !== undefined && uploadsItself(c.distribution);
 
-/**
- * snapshotsWait says whether the etcd snapshots have no key yet: none stored for every cluster and
- * none entered. The controller takes none until a key for their target is stored.
- */
 export const snapshotsWait = (f: Form, c: ClusterClass | undefined): boolean =>
   etcdToTarget(f, c) && f.noSharedKey && !keyTyped(f);
 
-/** snapshotsWaitText is what the snapshot step and Confirm say of snapshots that wait for a key. */
 export const snapshotsWaitText = (): string => keyWaitText;
 
-/** keyWaitText is the one wording for what waits on the storage access key, wherever it shows. */
 export const keyWaitText = "Needs a storage access key";
 
-/**
- * withBackupChoices takes the first backup target a class offers until another is chosen, the backups'
- * target for etcd snapshots when it is one of them, and a key of the cluster's own only for those who
- * may store one.
- */
 export function withBackupChoices(f: Form, c: ClusterClass | undefined, canTrust: boolean | undefined): Form {
   const targets = classTargets(c);
   const backupFields = filled(f.backupFields.target)
@@ -906,15 +731,9 @@ export function withBackupChoices(f: Form, c: ClusterClass | undefined, canTrust
   };
 }
 
-// etcdVariable is the form's etcdSnapshots variable. A distribution without an upload of its own
-// gets none, as when the class changed after it was ticked.
 const etcdVariable = (f: Form, c: ClusterClass): EtcdSnapshotsValue =>
   etcdSnapshotsVariable({ ...f.etcdFields, upload: f.etcdFields.upload && uploadsItself(c.distribution) });
 
-/**
- * withTalosRelease takes the newest Talos release with a template until another is chosen, and
- * the newest Kubernetes version offered that the release runs whenever the one chosen is not.
- */
 export function withTalosRelease(f: Form, talos: TalosReleases | undefined, offered: Versions | undefined): Form {
   const talosVersion = filled(f.talosVersion) ? f.talosVersion : (talos?.templates[0] ?? "");
   const runs = forRelease(offered, talos, talosVersion)?.versions ?? [];
@@ -922,7 +741,6 @@ export function withTalosRelease(f: Form, talos: TalosReleases | undefined, offe
   return { ...f, talosVersion, version };
 }
 
-/** BridgeNetwork is what a node says of the network on a bridge: its own address there, its gateway and its DNS servers. */
 export interface BridgeNetwork {
   cidr?: string | undefined;
   gateway?: string | undefined;
@@ -932,10 +750,6 @@ export interface BridgeNetwork {
   search: string;
 }
 
-/**
- * bridgeNetwork is the network on a bridge, from a node that reaches its gateway through it, that
- * network written like 192.0.2.0/24, and the node.
- */
 export function bridgeNetwork(
   bridge: string,
   bridgesByNode: Record<string, Bridge[]>,
@@ -966,7 +780,6 @@ export function bridgeNetwork(
   };
 }
 
-/** addressesOf are a form's node addresses and API address, as entries to probe. */
 export const addressesOf = (f: Form): string[] =>
   [
     ...(hasFamily(f.families, "IPv4") ? list(f.addresses) : []),
@@ -990,7 +803,6 @@ type NetworkFields = Pick<
   | "ntpServers"
 >;
 
-/** networkFieldsOf reads a cluster's network variable into the form's fields a new cluster takes from it. */
 export function networkFieldsOf(v: unknown, base: Form): NetworkFields {
   const network = record(v);
   const v6 = record(network["ipv6"]);
@@ -1010,11 +822,9 @@ export function networkFieldsOf(v: unknown, base: Form): NetworkFields {
   };
 }
 
-/** withFreeAddresses fills the API address and the node addresses with those found free, where the user has given none. */
 export function withFreeAddresses(f: Form, free: FreeAddresses | undefined, touched: (k: keyof Form) => boolean): Form {
   const filledIn = (k: "endpoint" | "addresses" | "addresses6", found: string | undefined): string =>
     f[k] === "" && !touched(k) ? (found ?? "") : f[k];
-  // The API address is of the primary family.
   const endpoint = familiesOf(f.families)[0] === "IPv6" ? free?.endpoint6 : free?.endpoint;
   return {
     ...f,
@@ -1024,10 +834,6 @@ export function withFreeAddresses(f: Form, free: FreeAddresses | undefined, touc
   };
 }
 
-/**
- * bridgeOf is the bridge the cluster attaches to: the one chosen, else the only one it may use, else
- * the first it may use that a node reaches its gateway through.
- */
 export function bridgeOf(chosen: string, options: Bridge[], bridgesByNode: Record<string, Bridge[]>): string {
   if (filled(chosen)) {
     return chosen;
@@ -1037,10 +843,6 @@ export function bridgeOf(chosen: string, options: Bridge[], bridgesByNode: Recor
   return sole(usable) ?? uplink ?? "";
 }
 
-/**
- * withBridgeNetwork fills the prefix length, gateway and DNS servers from the bridge's network,
- * where the user has given none of their own.
- */
 export function withBridgeNetwork(f: Form, net: BridgeNetwork | undefined, touched: (k: keyof Form) => boolean): Form {
   if (net === undefined) {
     return f;
@@ -1061,10 +863,6 @@ export function withBridgeNetwork(f: Form, net: BridgeNetwork | undefined, touch
   };
 }
 
-/**
- * withSiteDefaults starts the search domains and registry mirrors from the appliance's settings, where
- * the user and the cluster started from have set none. The site CA and release mirror are the server's.
- */
 export function withSiteDefaults(f: Form, c: ClusterClass | undefined, kept: (k: keyof Form) => boolean): Form {
   const domains = c?.searchDomains ?? [];
   const mirrors = c?.registryMirrors ?? [];
@@ -1078,7 +876,6 @@ export function withSiteDefaults(f: Form, c: ClusterClass | undefined, kept: (k:
   };
 }
 
-/** newForm is the wizard before anything is chosen. */
 export const newForm = (): Form => ({
   from: "",
   namespace: "",
@@ -1184,13 +981,8 @@ export const newForm = (): Form => ({
   etcdFields: etcdFieldsOf({ enabled: false }),
 });
 
-/** namespaceOf is the namespace the cluster goes to: the one chosen, else the interface's first. */
 export const namespaceOf = (f: Form, namespaces: string[]): string => f.namespace || (namespaces[0] ?? "");
 
-/**
- * withNamespace moves the cluster to another namespace. Cluster Mesh links clusters of one
- * namespace only, so the peers chosen in the one it was in are dropped.
- */
 export function withNamespace(f: Form, namespace: string, current = f.namespace): Form {
   return {
     ...f,
@@ -1201,13 +993,10 @@ export function withNamespace(f: Form, namespace: string, current = f.namespace)
   };
 }
 
-/** newNamespaceChoice is the namespace control's choice of a new namespace. No namespace name holds a "+". */
 export const newNamespaceChoice = "+new";
 
-/** maxNamespaceName is the longest name a namespace has. */
 export const maxNamespaceName = 63;
 
-/** chosenNamespace is the namespace the request names: one typed in, or one chosen where there is a choice. */
 export function chosenNamespace(f: Form, namespaces: string[]): string {
   if (f.newNamespace) {
     return f.namespace;
@@ -1215,7 +1004,6 @@ export function chosenNamespace(f: Form, namespaces: string[]): string {
   return namespaces.length > 1 ? namespaceOf(f, namespaces) : "";
 }
 
-/** withNewNamespace has the cluster go to a new namespace, whose name is typed in. */
 export const withNewNamespace = (f: Form): Form => ({
   ...f,
   namespace: f.typedNamespace,
@@ -1223,10 +1011,8 @@ export const withNewNamespace = (f: Form): Form => ({
   meshPeers: [],
 });
 
-// reservedNamespace is a name the interface refuses for a namespace, as the server does.
 const reservedNamespace = /^(?:default|cert-manager|kube-.*|.*-system)$/u;
 
-/** namespaceProblem says what is wrong with the name of a new namespace, if anything. */
 export function namespaceProblem(name: string): string | undefined {
   if (name === "") {
     return "Enter a name";
@@ -1239,38 +1025,30 @@ export function namespaceProblem(name: string): string | undefined {
     : undefined;
 }
 
-/** chosenNodeOS is the node OS a form's nodes run: the one chosen, else the class's default. None for Talos. */
 export function chosenNodeOS(f: Form, c: ClusterClass | undefined): NodeOSChoice | undefined {
   return findNodeOS(c?.nodeOSes, f.nodeOS) ?? defaultNodeOS(c?.nodeOSes);
 }
 
-/** templateMissing says why no cluster of the class on the form's node OS can be built yet, if none can. */
 export function templateMissing(f: Form, c: ClusterClass | undefined): string | undefined {
   return (c?.nodeOSes ?? []).length > 0 ? chosenNodeOS(f, c)?.noTemplate : c?.noTemplate;
 }
 
-// classNodeOS is the node OS a form keeps on a change of class: the one chosen, while the class
-// offers it, else the class's default.
 function classNodeOS(f: Form, c: ClusterClass | undefined, kept: boolean): string {
   const held = findNodeOS(c?.nodeOSes, f.nodeOS);
   const os = kept && held !== undefined && choosable(held) ? held : defaultNodeOS(c?.nodeOSes);
   return os === undefined ? "" : nodeOSKey(os);
 }
 
-/** versionsNodeOS is the node OS the versions offered depend on: kubeadm's, whose templates are per version. */
 export function versionsNodeOS(f: Form, c: ClusterClass | undefined): string | undefined {
   const os = c?.distribution === "kubeadm" ? chosenNodeOS(f, c) : undefined;
   return os === undefined ? undefined : nodeOSKey(os);
 }
 
-// nodeOSVariable is the nodeOS variable of a form, for a class with node OSes.
 function nodeOSVariable(form: Form, c: ClusterClass): Record<string, unknown> {
   const os = chosenNodeOS(form, c);
   return os === undefined ? {} : { nodeOS: nodeOSRef(os) };
 }
 
-// cniDefaultOf is the pod network a class starts from. A class that requires one without a default of
-// its own starts from its first, which is what the other distributions start from.
 function cniDefaultOf(c: ClusterClass | undefined): string {
   const cni = variable(c, "cni");
   if (typeof cni?.default === "string") {
@@ -1280,10 +1058,6 @@ function cniDefaultOf(c: ClusterClass | undefined): string {
   return c?.variables.find((v) => v.name === "cni")?.required === true && typeof first === "string" ? first : "";
 }
 
-/**
- * withClass chooses a distribution's class, bringing its defaults, but only into what the user has
- * not set: a choice made on a later step stays, unless the new distribution does not offer it.
- */
 export function withClass(f: Form, c: ClusterClass | undefined, kept: (k: keyof Form) => boolean): Form {
   const cni = variable(c, "cni");
   const cniDefault = cniDefaultOf(c);
@@ -1303,7 +1077,6 @@ export function withClass(f: Form, c: ClusterClass | undefined, kept: (k: keyof 
   };
 }
 
-// hardeningVariables are the variables of the cluster's pod security, CIS profile and etcd limit.
 function hardeningVariables(form: Form, defined: Set<string>): Record<string, unknown> {
   const variables: Record<string, unknown> = {};
   const cis = form.cis && defined.has("cis");
@@ -1320,7 +1093,6 @@ function hardeningVariables(form: Form, defined: Set<string>): Record<string, un
   return variables;
 }
 
-// hardeningRows sum up the cluster's CIS profile, pod security and etcd limit, as the class offers them.
 function hardeningRows(form: Form, defined: Set<string>): [string, string][] {
   const rows: [string, string][] = [];
   const cis = form.cis && defined.has("cis");
@@ -1336,7 +1108,6 @@ function hardeningRows(form: Form, defined: Set<string>): [string, string][] {
   return rows;
 }
 
-// addOnVariables are the variables of the add-ons and the hardening a form chooses.
 function addOnVariables(form: Form, c: ClusterClass, defined: Set<string>): Record<string, unknown> {
   const variables: Record<string, unknown> = {};
   if (form.headlamp) {
@@ -1384,8 +1155,6 @@ function addOnVariables(form: Form, c: ClusterClass, defined: Set<string>): Reco
   return { ...variables, ...reachVariables(form, defined) };
 }
 
-// reachVariables are those of the add-ons that reach beyond the cluster: where it syncs from and
-// the proxy it goes through.
 function reachVariables(form: Form, defined: Set<string>): Record<string, unknown> {
   const variables: Record<string, unknown> = {};
   const gitops = gitOpsVariable(form.gitops);
@@ -1411,7 +1180,6 @@ function reachVariables(form: Form, defined: Set<string>): Record<string, unknow
   return { ...variables, ...installVariables(form, defined) };
 }
 
-// installVariables are the variables of where the add-ons go and what they find: set only when chosen.
 function installVariables(form: Form, defined: Set<string>): Record<string, unknown> {
   const variables: Record<string, unknown> = {};
   const labels = defined.has("namespaceLabels") ? parseLabels(form.namespaceLabels).labels : {};
@@ -1421,11 +1189,6 @@ function installVariables(form: Form, defined: Set<string>): Record<string, unkn
   return variables;
 }
 
-/**
- * A credential the form holds for the cluster, stored once the cluster exists: label names it for
- * people, section is the cluster's option that stores it later, and forget is the form without it,
- * so that the summary no longer says it is stored.
- */
 export interface PendingCredential {
   purpose: string;
   values: Record<string, string>;
@@ -1434,7 +1197,6 @@ export interface PendingCredential {
   forget: Partial<Form>;
 }
 
-/** pendingCredentials are the credentials to store for the created cluster that the form holds. */
 export function pendingCredentials(form: Form, c: ClusterClass): PendingCredential[] {
   const pending: PendingCredential[] = [];
   if (keyNeeded(form, c) && form.storeBackupKey && (keyRequired(form, c) || keyTyped(form))) {
@@ -1477,7 +1239,6 @@ export function pendingCredentials(form: Form, c: ClusterClass): PendingCredenti
   return pending;
 }
 
-/** pendingBGPPassword is the BGP sessions' password, when the form's load balancer peers with one. */
 function pendingBGPPassword(form: Form, c: ClusterClass): PendingCredential[] {
   const lb = formLoadBalancer(form, c.distribution);
   if (
@@ -1500,8 +1261,6 @@ function pendingBGPPassword(form: Form, c: ClusterClass): PendingCredential[] {
   ];
 }
 
-// distributionVariables are what the form chooses of the distribution itself: its pod network and,
-// on Talos, the release.
 function distributionVariables(form: Form): Record<string, unknown> {
   const variables: Record<string, unknown> = {};
   if (form.cni) {
@@ -1513,7 +1272,6 @@ function distributionVariables(form: Form): Record<string, unknown> {
   return variables;
 }
 
-// interfaceOptions are the nodes' interface settings the user entered: the VLAN tag, MTU and queues.
 function interfaceOptions(form: Form): Record<string, number> {
   const options: Record<string, number> = {};
   for (const key of ["vlan", "mtu", "queues"] as const) {
@@ -1524,7 +1282,6 @@ function interfaceOptions(form: Form): Record<string, number> {
   return options;
 }
 
-// timeoutRequests are the timeouts the form sets, left out where all of a group's are empty.
 function timeoutRequests(form: Form): Pick<CreateRequest, "controlPlaneTimeouts" | "workerTimeouts"> {
   const controlPlane = timeoutsOf(form.controlPlaneTimeouts);
   const workers = timeoutsOf(form.workerTimeouts);
@@ -1534,20 +1291,16 @@ function timeoutRequests(form: Form): Pick<CreateRequest, "controlPlaneTimeouts"
   };
 }
 
-// workerNodesVariable is the labels and taints the form gives the workers, where the class has them
-// and there are workers.
 function workerNodesVariable(form: Form, defined: ReadonlySet<string>): Record<string, unknown> {
   return defined.has("workerNodes") && mostWorkers(form) > 0 && hasNodeSettings(form.workerNodes)
     ? { workerNodes: nodesVariable(form.workerNodes) }
     : {};
 }
 
-// The wait is sent only when it differs from the class's default. request drops it if the class lacks it.
 function graceVariables(form: Form): Record<string, unknown> {
   return form.hostOutageGrace === defaultGrace ? {} : { [graceVariable]: Number(form.hostOutageGrace) };
 }
 
-// networkVariable is the network variable of the form's nodes.
 function networkVariable(form: Form, c: ClusterClass): Record<string, unknown> {
   const v4 = hasFamily(form.families, "IPv4");
   const classKnows = variable(c, "network")?.properties?.["ipFamilies"] !== undefined;
@@ -1565,7 +1318,6 @@ function networkVariable(form: Form, c: ClusterClass): Record<string, unknown> {
   };
 }
 
-// proxmoxVariables are the variables of where the nodes go on Proxmox VE and how it looks after them.
 function proxmoxVariables(form: Form, defined: ReadonlySet<string>): Record<string, unknown> {
   const variables: Record<string, unknown> = { ...graceVariables(form) };
   if (form.vmIDRange.trim() !== "") {
@@ -1581,7 +1333,6 @@ function proxmoxVariables(form: Form, defined: ReadonlySet<string>): Record<stri
   if (nodes !== undefined) {
     variables["allowedNodes"] = nodes;
   }
-  // Left out, the class's default has the cluster take part once HA applies to it.
   if (!form.proxmoxHA) {
     variables["proxmoxHA"] = false;
   }
@@ -1591,7 +1342,6 @@ function proxmoxVariables(form: Form, defined: ReadonlySet<string>): Record<stri
       ...(form.volumeSnapshots && { volumeSnapshots: true }),
     };
   }
-  // On is the class's default wherever its clusters may have the labels, and off where they may not.
   if (!form.haGroups && defined.has("ccm")) {
     variables["ccm"] = { haGroups: false };
   }
@@ -1604,7 +1354,6 @@ function proxmoxVariables(form: Form, defined: ReadonlySet<string>): Record<stri
   return variables;
 }
 
-// request turns the form into the API's request, with only the variables the class defines.
 export function request(form: Form, c: ClusterClass): CreateRequest {
   const defined = new Set(c.variables.map((v) => v.name));
   const variables: Record<string, unknown> = {
@@ -1628,8 +1377,6 @@ export function request(form: Form, c: ClusterClass): CreateRequest {
   }
   Object.assign(variables, addOnVariables(form, c, defined));
   variables["oidc"] = cleanProviders(form.oidc);
-  // A cluster whose nodes move to new template builds needs its window in the browser's time zone
-  // even with Kubernetes upgrades off.
   if (form.upgradeMode !== "off" || defined.has("upgrades")) {
     variables["upgrades"] = newUpgrades(form.upgradeMode, form.siteZone, form.nodeImages);
   }
@@ -1643,7 +1390,6 @@ export function request(form: Form, c: ClusterClass): CreateRequest {
     variables: Object.fromEntries(Object.entries(variables).filter(([k]) => defined.has(k))),
     ...timeoutRequests(form),
   };
-  // The cluster's own access key is stored before the cluster, which then owns it.
   const key = pendingCredentials(form, c).find((p) => p.purpose === "backup");
   if (key !== undefined) {
     req.backupKey = key.values;
@@ -1660,14 +1406,11 @@ export function request(form: Form, c: ClusterClass): CreateRequest {
   return req;
 }
 
-// size writes an amount in the unit the Confirm step's needs use, such as 878.9 GiB or 8.8 TiB.
 const size = (mib: number): string => bytes(mib * bytesPerMiB).replace(".0 ", " ");
-/** coresText counts cores, with "core" for one. */
 export const coresText = (n: number): string => `${n} ${n === 1 ? "core" : "cores"}`;
 const machine = (m: Machine): string =>
   `${coresText(m.cores)}, ${size(m.memoryMiB)} memory, ${size(m.diskGiB * mibPerGiB)} disk`;
 
-/** formLoadBalancerValue is what the load-balancer fields show of the form. */
 export const formLoadBalancerValue = (form: Form): LoadBalancerValue => ({
   implementation: form.loadBalancer,
   addresses: form.loadBalancerAddresses,
@@ -1698,8 +1441,6 @@ function meshChoice(form: Form): string {
   return form.meshPeers.length > 0 ? `On, with ${form.meshPeers.toSorted().join(", ")}` : "On, no peers";
 }
 
-// releaseRows say what the cluster runs: its distribution, the node OS or on Talos, which is its own
-// OS, the Talos release, and Kubernetes.
 function releaseRows(form: Form, c: ClusterClass, defined: Set<string>): [string, string][] {
   const rows: [string, string][] = [["Distribution", distributionName(c.distribution)]];
   const os = chosenNodeOS(form, c);
@@ -1713,7 +1454,6 @@ function releaseRows(form: Form, c: ClusterClass, defined: Set<string>): [string
   return rows;
 }
 
-/** firewallFieldsOf is the form's firewall as its field edits it. */
 export const firewallFieldsOf = (form: Form): FirewallFields => ({
   on: form.firewall,
   serving: form.firewallServing,
@@ -1734,8 +1474,6 @@ function interfaceRows(form: Form, datacenter: DatacenterFirewallState | undefin
   return rows;
 }
 
-// loadBalancerRows are the summary's rows for the load balancer: its choice, and for a BGP password
-// whether it is stored once the cluster exists.
 function loadBalancerRows(form: Form, c: ClusterClass): [string, string][] {
   const lb = formLoadBalancer(form, c.distribution);
   const rows: [string, string][] = [["Load balancer", loadBalancerText(lb, c.distribution)]];
@@ -1751,32 +1489,26 @@ function loadBalancerRows(form: Form, c: ClusterClass): [string, string][] {
 const timeServersRow = (form: Form): [string, string][] =>
   list(form.ntpServers).length > 0 ? [["Time servers", list(form.ntpServers).join(", ")]] : [];
 
-/** SummaryOffered names the settings the Confirm step shows only where they can be chosen. */
 interface SummaryOffered {
   ha?: boolean;
   csi?: boolean;
   snapshots?: boolean;
   haGroups?: boolean;
-  /** The datacenter firewall's state, which the firewall's row names when it is not on. */
   datacenterFirewall?: DatacenterFirewallState | undefined;
 }
 
-// vmIDRows are the summary's row of the VM IDs the cluster's VMs take, for a class that has them.
 function vmIDRows(form: Form, c: ClusterClass, defined: ReadonlySet<string>): [string, string][] {
   return defined.has(vmIDVariable)
     ? [["VM ID range", vmIDRangeText(form.vmIDRange, c.annotations?.[siteVMIDAnnotation] ?? "")]]
     : [];
 }
 
-// vmIDProblems holds the range, the site's where the form leaves it empty, to the figures the server
-// holds it to.
 function vmIDProblems(form: Form, c: ClusterClass | undefined): Problems {
   const range = form.vmIDRange || (c?.annotations?.[siteVMIDAnnotation] ?? "");
   const problem = variable(c, vmIDVariable) ? vmIDRangeProblem(range, nodesNeeded(form) + 1) : undefined;
   return problem === undefined ? {} : { vmIDRange: problem };
 }
 
-// proxmoxRows are the summary's rows of where the nodes go on Proxmox VE and how it looks after them.
 function proxmoxRows(form: Form, defined: ReadonlySet<string>, offered: SummaryOffered): [string, string][] {
   const rows: [string, string][] = [];
   if (defined.has("allowedNodes")) {
@@ -1800,7 +1532,6 @@ function proxmoxRows(form: Form, defined: ReadonlySet<string>, offered: SummaryO
   return rows;
 }
 
-/** alwaysShown are the rows of the summary that Confirm shows whether or not they differ from the defaults. */
 const alwaysShown = new Set([
   "Namespace",
   "Name",
@@ -1811,10 +1542,6 @@ const alwaysShown = new Set([
   "API address",
 ]);
 
-/**
- * changedRows splits the summary's rows into those Confirm shows first, that differ from the
- * defaults' or are always shown, and the rest, which the defaults gave.
- */
 export function changedRows(
   rows: [string, string][],
   defaults: [string, string][],
@@ -1830,8 +1557,6 @@ export function changedRows(
   return { changed, rest };
 }
 
-// stepOfLabel is the step a summary row's setting is set on, for the labels that do not belong to the
-// step before them in the summary's order.
 const stepOfLabel = new Map<string, Step>(
   (
     [
@@ -1849,10 +1574,6 @@ const stepOfLabel = new Map<string, Step>(
   ).flatMap(([step, labels]) => labels.map((l): [string, Step] => [l, step])),
 );
 
-/**
- * rowsByStep groups summary rows under the step that sets them, in the order of the steps. A row
- * whose label no step claims, such as a credential, goes with the row before it.
- */
 export function rowsByStep(rows: [string, string][]): { step: Step; rows: [string, string][] }[] {
   const groups = new Map<Step, [string, string][]>();
   let step: Step = "General";
@@ -1869,8 +1590,6 @@ export function rowsByStep(rows: [string, string][]): { step: Step; rows: [strin
   });
 }
 
-// summary is what the Confirm step shows: each setting by its name, as the user chose it. Proxmox
-// VE HA, the CSI plugin's release and the HA rule labels only where they can be chosen.
 export function summary(form: Form, c: ClusterClass, offered: SummaryOffered = {}): [string, string][] {
   const defined = new Set(c.variables.map((v) => v.name));
   const shownFamilies = familiesOf(form.families).length;
@@ -1948,7 +1667,6 @@ function monitoringText(form: Form): string {
 const storedOnceCreated = (typed: string): string =>
   filled(typed) ? "Stored once created" : "None yet: the cluster waits";
 
-// certificatesRows sums up the certificates and whether the credentials they take are held.
 function certificatesRows(form: Form): [string, string][] {
   const rows: [string, string][] = [["Certificates", certificatesText(form.certificates)]];
   if (needsClusterToken(form.certificates)) {
@@ -1963,7 +1681,6 @@ function certificatesRows(form: Form): [string, string][] {
 const customisationRows = (form: Form, defined: Set<string>): [string, string][] =>
   defined.has("nodeCustomisation") ? [["Node customisation", nodeCustomisationText(form.nodeCustomisation)]] : [];
 
-// backupRows sums up the backups and etcd snapshots, each with where its access key comes from.
 function backupRows(form: Form, c: ClusterClass, defined: Set<string>): [string, string][] {
   const rows: [string, string][] = [];
   let key = form.storeBackupKey ? "own access key" : "access key to store later";
@@ -1992,7 +1709,6 @@ function backupRows(form: Form, c: ClusterClass, defined: Set<string>): [string,
   return rows;
 }
 
-// addOnRows sums up the add-ons and the hardening the class offers.
 function addOnRows(form: Form, c: ClusterClass, defined: Set<string>): [string, string][] {
   const rows: [string, string][] = [];
   if (defined.has("headlamp")) {
@@ -2021,7 +1737,6 @@ function addOnRows(form: Form, c: ClusterClass, defined: Set<string>): [string, 
   return [...rows, ...reachRows(form, defined, c)];
 }
 
-// reachRows sum up the add-ons that reach beyond the cluster.
 function reachRows(form: Form, defined: Set<string>, c: ClusterClass): [string, string][] {
   const rows: [string, string][] = [];
   if (defined.has("gitops")) {
@@ -2042,7 +1757,6 @@ function reachRows(form: Form, defined: Set<string>, c: ClusterClass): [string, 
   return [...rows, ...installRows(form, defined)];
 }
 
-// installRows sum up where the add-ons go and what they find.
 function installRows(form: Form, defined: Set<string>): [string, string][] {
   const rows: [string, string][] = [];
   if (defined.has("namespaceLabels")) {
@@ -2051,11 +1765,9 @@ function installRows(form: Form, defined: Set<string>): [string, string][] {
   return rows;
 }
 
-// rancherMinimumCores is what Rancher's documentation asks of every node of its cluster. The
-// controller refuses fewer.
+// Rancher's documentation asks this of every node, and the controller refuses fewer.
 export const rancherMinimumCores = 4;
 
-// FieldKey names a field of the wizard a problem belongs to.
 export type FieldKey =
   | "name"
   | "namespace"
@@ -2131,7 +1843,6 @@ type Problems = Partial<Record<FieldKey, string>>;
 
 export const maxClusterName = 40;
 
-// nameProblem names the first rule a cluster name breaks, so the message says what to change.
 function nameProblem(name: string): string | undefined {
   if (name === "") {
     return "Enter a name";
@@ -2148,8 +1859,6 @@ function nameProblem(name: string): string | undefined {
   return name.endsWith("-") ? "End the name with a letter or digit" : undefined;
 }
 
-// nameTaken tells that a cluster of the form's namespace already has the name: the cluster could
-// not be created, and the last step would only say so as a warning.
 const nameTaken = (form: Form): string | undefined =>
   form.taken.includes(form.name) ? `${form.name} is in use. Enter another name.` : undefined;
 
@@ -2204,17 +1913,10 @@ function generalProblems(form: Form, c: ClusterClass | undefined): Problems {
   return p;
 }
 
-/** autoscales says whether a form's worker pool is autoscaled: chosen, and offered by its class. */
 export const autoscales = (form: Form, c: ClusterClass | undefined): boolean =>
   form.workerAutoscale && variable(c, "autoscaler") !== undefined;
 
-/**
- * addonsProblem is what keeps a form's add-ons from running: an autoscaled pool that may go down to
- * no workers, while the control planes stay kept for the control plane.
- */
 export function addonsProblem(form: Form, c: ClusterClass | undefined): string | undefined {
-  // Rancher's agent alone holds no worker up: it runs only once there is a Rancher to register with,
-  // and its pod waiting for room brings a worker up from none.
   const agent =
     form.rancherInstall || !form.rancherRegister
       ? 0
@@ -2224,7 +1926,6 @@ export function addonsProblem(form: Form, c: ClusterClass | undefined): string |
     : undefined;
 }
 
-/** The form's node networks, the primary family's first. */
 function familyNetworks(form: Form): {
   family: Family;
   key: "addresses" | "addresses6";
@@ -2278,8 +1979,6 @@ function addressProblems(form: Form, routed: boolean): Problems {
   return p;
 }
 
-// dnsProblem holds the DNS servers to the cluster's families: each is an address of one of them,
-// and a cluster with both has a server of each.
 function dnsProblem(form: Form): string | undefined {
   const servers = list(form.dnsServers);
   const families = familiesOf(form.families);
@@ -2295,7 +1994,6 @@ function dnsProblem(form: Form): string | undefined {
   return lacking === undefined ? undefined : `Add an ${lacking} DNS server too`;
 }
 
-// rangesProblem holds pod or service ranges to the cluster's families: one network of each, in order.
 function rangesProblem(form: Form, v: string): string | undefined {
   const ranges = list(v);
   for (const r of ranges) {
@@ -2333,7 +2031,6 @@ function interfaceProblems(form: Form): Problems {
   return p;
 }
 
-/** balancerProblems holds the load balancer's fields to the nodes' network, or in BGP to the routers. */
 function balancerProblems(form: Form, c: ClusterClass | undefined): Problems {
   const lb = loadBalancerProblems(formLoadBalancerValue(form), c?.distribution, {
     families: form.families,
@@ -2366,7 +2063,6 @@ function balancerProblems(form: Form, c: ClusterClass | undefined): Problems {
   return p;
 }
 
-/** withSiteZone moves the schedules that still start in the form's zone to the site's zone. */
 export const withSiteZone = (f: Form, zone: string): Form => ({
   ...f,
   siteZone: zone,
@@ -2374,10 +2070,6 @@ export const withSiteZone = (f: Form, zone: string): Form => ({
   backupFields: f.backupFields.timeZone === f.siteZone ? { ...f.backupFields, timeZone: zone } : f.backupFields,
 });
 
-/**
- * setLoadBalancer sets the form fields behind the load-balancer fields that a patch holds. A load
- * balancer nobody chose follows the address range: MetalLB once there is one.
- */
 export function setLoadBalancer(
   set: <K extends keyof Form>(k: K, v: Form[K]) => void,
   patch: Partial<LoadBalancerValue>,
@@ -2410,7 +2102,6 @@ export function setLoadBalancer(
   }
 }
 
-// cniProblem refuses a pod network the node OS or the cluster's name cannot run with.
 function cniProblem(form: Form, c: ClusterClass | undefined): string | undefined {
   if (chosenNodeOS(form, c)?.fips === true && form.cni !== "" && form.cni !== fipsCNI) {
     return "FIPS mode needs Canal";
@@ -2475,8 +2166,6 @@ function networkProblems(form: Form, c: ClusterClass | undefined): Problems {
   return p;
 }
 
-// machineProblem holds a machine to its least cores, memory and disk. MachineFields places the
-// message by its cores, memory or disk.
 function machineProblem(
   form: Form,
   c: ClusterClass | undefined,
@@ -2485,8 +2174,6 @@ function machineProblem(
   const m = form[key];
   const min = machineLeast(form, c, key);
   const plain = plainLeast(form, c, key);
-  // The reason a minimum is higher than usual: the add-ons, or control planes that run the
-  // workloads without workers.
   const why = (raised: boolean): string => {
     if (raised) {
       return " for the add-ons chosen";
@@ -2558,10 +2245,6 @@ function machineProblems(form: Form, c: ClusterClass | undefined): Problems {
   return p;
 }
 
-/**
- * addonRoomProblem says that a machine is smaller than the add-ons chosen need, which Next on the
- * Add-ons step holds to as well as the Machines step.
- */
 export function addonRoomProblem(form: Form, c: ClusterClass | undefined): string | undefined {
   for (const key of ["controlPlaneMachine", "workerMachine"] as const) {
     const least = machineLeast(form, c, key);
@@ -2575,8 +2258,6 @@ export function addonRoomProblem(form: Form, c: ClusterClass | undefined): strin
   return undefined;
 }
 
-// The certificates' fields show their own problems. The step holds them, to keep it from being
-// complete.
 function addOnProblems(form: Form, c: ClusterClass | undefined): Problems {
   const p: Problems = {};
   if (form.rancherInstall) {
@@ -2623,14 +2304,11 @@ function addOnProblems(form: Form, c: ClusterClass | undefined): Problems {
   };
 }
 
-// policyProblems are what keeps the policies step from being complete: the egress proxy and the
-// namespace labels.
 function policyProblems(form: Form, c: ClusterClass | undefined): Problems {
   const labels = variable(c, "namespaceLabels") ? parseLabels(form.namespaceLabels).problem : undefined;
   return { ...egressFormProblems(form, c), ...(labels === undefined ? {} : { namespaceLabels: labels }) };
 }
 
-// egressFormProblems are what is wrong with the egress proxy the form names, by field.
 function egressFormProblems(form: Form, c: ClusterClass | undefined): Problems {
   const p: Problems = {};
   if (variable(c, "egressProxy") === undefined) {
@@ -2646,13 +2324,11 @@ function egressFormProblems(form: Form, c: ClusterClass | undefined): Problems {
   return p;
 }
 
-/** formReleaseMirror is the release mirror the form's two fields name. */
 export const formReleaseMirror = (form: Form): ReleaseMirror => ({
   url: form.releaseMirror,
   caBundle: form.releaseMirrorCA,
 });
 
-// nodeSiteProblems are what is wrong with the registry mirrors and trusted authorities the form names.
 function nodeSiteProblems(form: Form, c: ClusterClass | undefined): Problems {
   const p: Problems = {};
   const mirrors = variable(c, "registryMirrors") === undefined ? undefined : mirrorsProblem(form.registryMirrors);
@@ -2675,7 +2351,6 @@ function nodeSiteProblems(form: Form, c: ClusterClass | undefined): Problems {
   return p;
 }
 
-// backupsProblems are what keeps the backups the form switches on from being complete.
 function backupsProblems(form: Form, c: ClusterClass | undefined): Problems {
   const p: Problems = {};
   if (!backupsChosen(form, c)) {
@@ -2695,7 +2370,6 @@ function backupsProblems(form: Form, c: ClusterClass | undefined): Problems {
   return p;
 }
 
-// etcdSnapshotsProblems are what keeps the etcd snapshots the form switches on from being complete.
 function etcdSnapshotsProblems(form: Form, c: ClusterClass | undefined): Problems {
   const p: Problems = {};
   if (!etcdChosen(form, c)) {
@@ -2716,7 +2390,6 @@ function etcdSnapshotsProblems(form: Form, c: ClusterClass | undefined): Problem
   return p;
 }
 
-// accessKeyProblems keep the one key that backups and etcd snapshots share from being left out.
 function accessKeyProblems(form: Form, c: ClusterClass | undefined): Problems {
   const wanted = keyRequired(form, c) || (keyNeeded(form, c) && keyTyped(form));
   if (wanted && form.storeBackupKey && !backupKeys.every((k) => filled(form.backupKey[k.key]))) {
@@ -2725,7 +2398,6 @@ function accessKeyProblems(form: Form, c: ClusterClass | undefined): Problems {
   return {};
 }
 
-// fieldProblems says, by field, what keeps a step from being complete.
 export function fieldProblems(step: Step, form: Form, c: ClusterClass | undefined): Problems {
   switch (step) {
     case "General": {
@@ -2751,14 +2423,12 @@ export function fieldProblems(step: Step, form: Form, c: ClusterClass | undefine
   return {};
 }
 
-// problems lists what keeps a step from being complete.
 export function problems(step: Step, form: Form, c: ClusterClass | undefined): string[] {
   return Object.values(fieldProblems(step, form, c));
 }
 
 const minorOf = (v: string): number => Number(/^v1\.(?<minor>\d+)\./u.exec(v)?.groups?.["minor"] ?? 0);
 
-// versionLabel marks the stable release, and those of minors newer than it.
 export function versionLabel(v: string, stable: string | undefined): string {
   if (!filled(stable)) {
     return v;
@@ -2769,9 +2439,6 @@ export function versionLabel(v: string, stable: string | undefined): string {
   return minorOf(v) > minorOf(stable) ? `${v} (newer than stable)` : v;
 }
 
-// offeredBridges are the bridges a cluster may attach to: the class's list when it has one, with
-// what the nodes say of each, else every bridge a node lists. A bridge the user cannot list is
-// still offered. The server checks SDN.Use on it.
 export function offeredBridges(byNode: Record<string, Bridge[]>, allowed: string[] | undefined): Bridge[] {
   const seen = new Map<string, Bridge>();
   for (const b of Object.values(byNode).flat()) {
@@ -2786,9 +2453,7 @@ export function offeredBridges(byNode: Record<string, Bridge[]>, allowed: string
   return allowed.map((name) => seen.get(name) ?? { bridge: name, node: "", vlanAware: false, usable: true });
 }
 
-/** datastoreAllocateAnnotation marks the classes whose clusters may choose the CSI plugin's newest release. */
 export const datastoreAllocateAnnotation = "kubehenge.dev/datastore-allocate";
-/** The storages, comma-separated, of the management cluster and of the VM templates. */
 export const managementStoragesAnnotation = "kubehenge.dev/management-storages";
 export const templateStoragesAnnotation = "kubehenge.dev/template-storages";
 
@@ -2798,22 +2463,17 @@ const listed = (c: ClusterClass, annotation: string): string[] =>
     .map((s) => s.trim())
     .filter((s) => s !== "");
 
-/** csiOffered tells whether an administrator lets the class's clusters choose the plugin's newest release. */
 export const csiOffered = (c: ClusterClass | undefined): boolean =>
   c?.annotations?.[datastoreAllocateAnnotation] === "true" && c.variables.some((v) => v.name === "csi");
 
-/** What a cluster's Datastore.Allocate on its storage is checked against. */
 export interface DatastoreAllocateCheck {
   cls: ClusterClass;
   storages: Storage[];
   storage: string | undefined;
-  /** clusters are those the user sees. */
   clusters: Cluster[];
-  /** self is the cluster itself, once there is one. */
   self?: { namespace: string; name: string } | undefined;
 }
 
-/** datastoreAllocateProblem says why the cluster may not hold Datastore.Allocate on its storage, or gives undefined. */
 export function datastoreAllocateProblem({
   cls,
   storages,
@@ -2842,32 +2502,23 @@ export function datastoreAllocateProblem({
   return undefined;
 }
 
-/** CSIOffer is whether a cluster may choose the plugin's newest release, and what stands in the way. */
 export interface CSIOffer {
   offered: boolean;
   problem: string | undefined;
 }
 
-/** csiOffer is what the class and the storage make of a cluster's choice of the plugin's newest release. */
 export function csiOffer(check: Omit<DatastoreAllocateCheck, "cls"> & { cls: ClusterClass | undefined }): CSIOffer {
   const { cls } = check;
   return { offered: csiOffered(cls), problem: cls && datastoreAllocateProblem({ ...check, cls }) };
 }
 
-/** The storages, comma-separated, the CSI plugin takes volume snapshots on. */
 export const snapshotStoragesAnnotation = "kubehenge.dev/snapshot-storages";
 
-/** SnapshotsOffer is whether a cluster may take volume snapshots, and what stands in the way. */
 export interface SnapshotsOffer {
   offered: boolean;
   problem: string | undefined;
 }
 
-/**
- * snapshotsOffer is what the class and the storage make of a cluster's choice of volume snapshots.
- * It takes no privilege of the user's own: Kubehenge copies only the cluster's own volumes, onto the
- * storage the cluster already uses.
- */
 export function snapshotsOffer(cls: ClusterClass | undefined, storage: string | undefined): SnapshotsOffer {
   const offered = cls?.variables.some((v) => v.name === "csi") === true;
   if (!cls || !offered) {
@@ -2885,7 +2536,6 @@ export function snapshotsOffer(cls: ClusterClass | undefined, storage: string | 
   return { offered, problem: undefined };
 }
 
-/** snapshotsProblems holds the machines step to the volume snapshots a new cluster chose. */
 export function snapshotsProblems(step: Step, form: Form, offer: SnapshotsOffer): Problems {
   if (step !== "Machines" || !offer.offered || !form.volumeSnapshots || offer.problem === undefined) {
     return {};
@@ -2893,7 +2543,6 @@ export function snapshotsProblems(step: Step, form: Form, offer: SnapshotsOffer)
   return { volumeSnapshots: offer.problem };
 }
 
-/** bridgeMtuProblems holds the network step's MTU to the chosen bridge's, where a node lists it. */
 export function bridgeMtuProblems(step: Step, form: Form, bridges: Bridge[]): Problems {
   if (step !== "Network" || !form.mtu || !isMTU(form.mtu)) {
     return {};
@@ -2905,10 +2554,6 @@ export function bridgeMtuProblems(step: Step, form: Form, bridges: Bridge[]): Pr
   return { mtu: `The bridge has MTU ${mtu}. Use ${mtu} or less` };
 }
 
-/**
- * gatewayProblems marks a gateway outside the network the bridge's nodes sit in. The addresses the
- * user did not touch stay as they were: the gateway is what was changed.
- */
 export function gatewayProblems(step: Step, form: Form, net: BridgeNetwork | undefined): Problems {
   const cidr = net?.cidr === undefined ? undefined : parseCidr(net.cidr);
   const gateway = parseAddress(form.gateway);
@@ -2921,7 +2566,6 @@ export function gatewayProblems(step: Step, form: Form, net: BridgeNetwork | und
   return { gateway: `Not in the bridge's network ${networkOf(net?.cidr ?? "") ?? ""}` };
 }
 
-/** csiProblems holds the machines step to the CSI plugin's release a new cluster chose. */
 export function csiProblems(step: Step, form: Form, csi: CSIOffer): Problems {
   if (step !== "Machines" || !csi.offered || !form.datastoreAllocate || csi.problem === undefined) {
     return {};
@@ -2929,11 +2573,6 @@ export function csiProblems(step: Step, form: Form, csi: CSIOffer): Problems {
   return { datastoreAllocate: csi.problem };
 }
 
-/**
- * bridgeNodeProblems holds the network step to a bridge that exists on a node the cluster may use,
- * as the API server does. A node whose bridges are not listed to the user counts as having it, and
- * so does a name no node lists, which may be a VNet.
- */
 export function bridgeNodeProblems(
   step: Step,
   form: Form,
@@ -2957,11 +2596,6 @@ export function bridgeNodeProblems(
   return { bridge: `${form.bridge} is only on ${named}. ${allow} or choose another bridge.` };
 }
 
-/**
- * memoryNodeWarning warns when no node the cluster may use has the free memory for its largest
- * machine, as the Placer judges them. The server accepts such a cluster, so this never blocks. A
- * node whose memory is not reported counts as having it.
- */
 export function memoryNodeWarning(form: Form, nodes: PveNode[]): string | undefined {
   const chosen = allowedNodes(form.place);
   const candidates = nodes.filter((n) => n.online && (chosen === undefined || chosen.includes(n.node)));
@@ -2970,7 +2604,6 @@ export function memoryNodeWarning(form: Form, nodes: PveNode[]): string | undefi
   if (best === undefined || freeMiB(best) >= need) {
     return undefined;
   }
-  // A machine no node could ever hold is refused on its field, and waiting would not help.
   if (candidates.every((n) => n.maxMemory !== undefined && n.maxMemory / bytesPerMiB < need)) {
     return undefined;
   }
@@ -2978,9 +2611,6 @@ export function memoryNodeWarning(form: Form, nodes: PveNode[]): string | undefi
   return `No node has ${needGiB} GiB free, the most is ${Math.floor(freeMiB(best) / mibPerGiB)} GiB on ${best.node}. The cluster waits for room.`;
 }
 
-// thick tells whether a storage reserves a disk's full size when it is made, as the server judges
-// it (pve.Storage.AllocatesOnWrite): plain LVM, ZFS without sparse volumes, and file storages that
-// preallocate. Thin kinds and storages whose type or ZFS setting is unknown only warn.
 function thick(s: Storage | undefined): boolean {
   if (s === undefined) {
     return false;
@@ -2998,12 +2628,6 @@ function thick(s: Storage | undefined): boolean {
   return s.preallocation === "falloc" || s.preallocation === "full";
 }
 
-/**
- * capacityProblems holds the machines step to what the cluster could never fit, with the figures
- * Confirm shows: a machine larger than the memory of every node it may use, and the disks the
- * cluster starts with beyond the storage's free space. Memory merely in use now, and an autoscaled
- * pool's most, only warn. The cluster waits for the one and may never reach the other.
- */
 export function capacityProblems(
   step: Step,
   form: Form,
@@ -3039,13 +2663,10 @@ export function capacityProblems(
   return p;
 }
 
-// freeMiB is a node's free memory, unlimited while it reports none.
 function freeMiB(n: PveNode): number {
   return n.maxMemory === undefined || n.memory === undefined ? Infinity : (n.maxMemory - n.memory) / bytesPerMiB;
 }
 
-// offeredStorages are the storages, once each, that take disks, the user may use and the class
-// allows.
 export function offeredStorages(storages: Storage[], allowed: string[] | undefined): Storage[] {
   const seen = new Map<string, Storage>();
   for (const s of storages) {
@@ -3056,8 +2677,6 @@ export function offeredStorages(storages: Storage[], allowed: string[] | undefin
   return [...seen.values()].filter((s) => !allowed || allowed.includes(s.storage));
 }
 
-// The class lists the bridges and storages clusters may use. Without such a list, what any node
-// offers.
 export const classBridges = (c: ClusterClass | undefined): string[] | undefined =>
   texts(variable(c, "network")?.properties?.["bridge"]?.enum);
 export const classStorages = (c: ClusterClass | undefined): string[] | undefined => texts(variable(c, "storage")?.enum);

@@ -17,7 +17,6 @@ const cls: ClusterClass = {
   variables: [{ name: "autoscaler", required: false, schema: { type: "object" } }],
 };
 
-// Thick LVM with 100 GiB free, the only storage, so the wizard chooses it.
 const lvm: Storage = {
   storage: "local-lvm",
   node: "pve1",
@@ -33,7 +32,6 @@ const lvm: Storage = {
 
 const nodes: PveNode[] = [{ node: "pve1", online: true }];
 
-// The controller's AutoscalerNoRoom event for one control plane and five workers of 30 GiB.
 const growth = "Storage local-lvm (on pve1) has 100 GiB free. The pools at their most workers need 180 GiB";
 
 const scaled = (least: number): ReturnType<typeof newForm> => ({
@@ -72,7 +70,6 @@ describe("an autoscaled pool on thick storage", () => {
     expect(capacityProblems("Machines", grows, { nodes, storages: [lvm] })).toStrictEqual({});
     render(<CreateChecks read={undefined} room={createRoom(grows, nodes, [lvm])} />);
     expect(screen.getByLabelText("Before creating")).toHaveTextContent(`Most workers${growth}`);
-    // One control plane and four workers of 30 GiB to start: 150 GiB.
     const starts = scaled(4);
     expect(capacityProblems("Machines", starts, { nodes, storages: [lvm] })).toStrictEqual({
       workerMachine: "The disks need 150.0 GiB, 100.0 GiB free. Lower a disk size or the node count.",
