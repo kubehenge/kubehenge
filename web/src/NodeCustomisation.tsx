@@ -34,7 +34,6 @@ import type { Cluster } from "./types";
 import { Dialog, ErrorBox, stageLabel, useChange } from "./ui";
 import { oneOf } from "./values";
 
-/** Whether a row's problem shows: once its field was touched, or for every row with showAll. */
 function useShown(showAll: boolean): {
   touch: (key: string) => void;
   reset: () => void;
@@ -43,7 +42,6 @@ function useShown(showAll: boolean): {
   const [touched, setTouched] = useState<ReadonlySet<string>>(new Set());
   return {
     touch: (key) => setTouched((s) => new Set([...s, key])),
-    // Rows are edited in place and have no identity, so removing one clears what was touched.
     reset: () => setTouched(new Set()),
     shown: (key, problem) => (showAll || touched.has(key) ? problem : undefined),
   };
@@ -480,11 +478,6 @@ function Audit({ editor, can }: { editor: Editor<NodeCustomisation>; can: Carrie
   );
 }
 
-/**
- * NodeCustomisationFields edits the files, commands, component flags and audit settings that every
- * node of a cluster gets. A row's problem shows once the row was touched, or all of them with
- * showAll. The server stays the authority: its refusal shows under the fields.
- */
 export function NodeCustomisationFields({
   value,
   onChange,
@@ -497,9 +490,7 @@ export function NodeCustomisationFields({
   onChange: (v: NodeCustomisation) => void;
   talos: boolean;
   showAll?: boolean;
-  /** The sections to show, where the others are added on request. */
   only?: ReadonlySet<string>;
-  /** The server's refusal of the settings, shown with them. */
   refusal?: string | undefined;
 }): JSX.Element {
   const base = useId();
@@ -527,7 +518,6 @@ export function NodeCustomisationFields({
   );
 }
 
-/** NodeCustomisationDialog changes the settings of a cluster that exists. */
 export function NodeCustomisationDialog({
   cluster: c,
   onClose,

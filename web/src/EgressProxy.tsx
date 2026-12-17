@@ -6,16 +6,12 @@ import type { Cluster, ClusterClass } from "./types";
 import { Dialog, ErrorBox, Field, Info, filled, stageLabel, useChange, useClasses } from "./ui";
 import { flag, record, text, texts } from "./values";
 
-/** Where the add-ons that reach beyond a cluster send their traffic. */
 export type EgressMode = "management" | "own" | "none";
 
-/** A cluster's egressProxy variable as the interface edits it. */
 export interface EgressChoice {
   mode: EgressMode;
   url: string;
-  /** The proxy for https:// addresses, empty where url serves them. */
   httpsUrl: string;
-  // Separated by commas, spaces or lines.
   noProxy: string;
 }
 
@@ -33,7 +29,6 @@ export function egressOf(v: unknown): EgressChoice {
   return newEgress();
 }
 
-/** egressVariable is the variable a choice sets, or undefined for the management side's proxy. */
 export function egressVariable(e: EgressChoice): Record<string, unknown> | undefined {
   if (e.mode === "none") {
     return { disabled: true };
@@ -52,15 +47,12 @@ export function egressVariable(e: EgressChoice): Record<string, unknown> | undef
   return v;
 }
 
-/** hasManagementProxy says whether the management side has a proxy that a cluster takes unless it names its own. */
 export const hasManagementProxy = (c: ClusterClass | undefined): boolean =>
   c?.annotations?.["kubehenge.dev/management-proxy"] === "true";
 
-/** hasManagementProxyCA says whether the management side's proxy has a CA, which the add-ons do not trust. */
 export const hasManagementProxyCA = (c: ClusterClass | undefined): boolean =>
   c?.annotations?.["kubehenge.dev/management-proxy-ca"] === "true";
 
-/** egressText says in a line where the nodes' and the add-ons' traffic goes. */
 export function egressText(e: EgressChoice, managementProxy = true): string {
   if (e.mode === "management") {
     return managementProxy ? "Management proxy" : "No proxy";
@@ -72,16 +64,13 @@ export function egressText(e: EgressChoice, managementProxy = true): string {
   return n > 0 ? `${e.url.trim()}, ${n} ${n === 1 ? "exception" : "exceptions"}` : e.url.trim();
 }
 
-/** The fields of an egress choice a problem belongs to. */
 export const egressFields = ["url", "httpsUrl", "noProxy"] as const;
 export type EgressField = (typeof egressFields)[number];
 
-// The schema's limit on the exceptions, and the addresses and exceptions it takes.
 const maxExceptions = 64;
 const proxyAddress = /^https?:\/\/(?:[A-Za-z0-9](?:[-A-Za-z0-9.]*[A-Za-z0-9])?|\[[0-9A-Fa-f:]+\])(?::[0-9]{1,5})?\/?$/u;
 const exception = /^[A-Za-z0-9._*:/[\]-]+$/u;
 
-/** egressProblems says, by field, what is wrong with a choice. The server checks the same. */
 export function egressProblems(e: EgressChoice): Partial<Record<EgressField, string>> {
   const p: Partial<Record<EgressField, string>> = {};
   if (e.mode !== "own") {
@@ -112,7 +101,6 @@ const egressInfo =
 
 const noProblems: Partial<Record<EgressField, string>> = {};
 
-/** EgressFields chooses the proxy that the nodes and the add-ons reaching beyond the cluster go through. */
 export function EgressFields({
   value: e,
   onChange,
@@ -123,9 +111,7 @@ export function EgressFields({
   value: EgressChoice;
   onChange: (e: EgressChoice) => void;
   problems?: Partial<Record<EgressField, string | undefined>>;
-  /** Whether the management side has a proxy to offer. Without one, leaving the choice unset means no proxy. */
   managementProxy?: boolean;
-  /** Whether that proxy has a CA, which the add-ons do not get. */
   managementProxyCA?: boolean;
 }): JSX.Element {
   const name = useId();
@@ -195,11 +181,9 @@ export function EgressFields({
 export function EgressDialog({ cluster: c, onClose }: { cluster: Cluster; onClose: () => void }): JSX.Element {
   const current = egressOf(c.variables["egressProxy"]);
   const classes = useClasses().data;
-  // Until the classes are read, the choice offered is the one the cluster holds.
   const managementProxy = classes === undefined ? true : hasManagementProxy(classes.find((k) => k.name === c.class));
   const managementProxyCA = hasManagementProxyCA(classes?.find((k) => k.name === c.class));
   const [value, setValue] = useState(current);
-  // A problem shows once its field was edited or Save was pressed, as the wizard's fields do.
   const [touched, setTouched] = useState<ReadonlySet<EgressField>>(new Set());
   const [attempted, setAttempted] = useState(false);
   const { busy, error, send } = useChange(c, onClose);

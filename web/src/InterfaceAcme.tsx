@@ -26,7 +26,6 @@ const states: Record<ACMEView["state"], { health: Health; text: string }> = {
   failing: { health: "error", text: "Failing" },
 };
 
-/** AcmeState is how the ACME order stands: its state, its error and when it acts next. */
 export function AcmeState({ v }: { v: ACMEView }): JSX.Element {
   const state = v.givenUp ? { health: "error" as const, text: "Failing for a day" } : states[v.state];
   const times: [string, string | undefined][] = [
@@ -49,7 +48,6 @@ export function AcmeState({ v }: { v: ACMEView }): JSX.Element {
       {times.map(
         ([label, at]) =>
           filled(at) && (
-            // The list is a grid of its terms and details, so a row has no element of its own.
             <Fragment key={label}>
               <dt>{label}</dt>
               <dd>{timeOf(at)}</dd>
@@ -65,7 +63,6 @@ interface Credential {
   value: string;
 }
 
-/** The form's fields, filled from the saved setting where there is one. */
 interface Form {
   server: string;
   url: string;
@@ -82,7 +79,6 @@ interface Form {
 
 const emptyCredential: Credential = { name: "", value: "" };
 
-// The directories the server keeps for Let's Encrypt's names.
 const letsEncryptURLs: Record<string, string> = {
   [letsEncrypt]: letsEncrypt,
   "https://acme-v02.api.letsencrypt.org/directory": letsEncrypt,
@@ -95,7 +91,6 @@ function serverOf(dir: string): { server: string; url: string } {
   return named === undefined ? { server: otherServer, url: dir } : { server: named, url: "" };
 }
 
-/** proofNote says who checks the name, and where. */
 function proofNote(server: string, proof: ACMEProof, name: string | undefined): string {
   if (name === undefined) {
     return "ACME needs a DNS name as the public address.";
@@ -169,7 +164,6 @@ function requestOf(f: Form): ACMERequest {
   return req;
 }
 
-/** Credentials are the DNS provider's variables, a name and a value each. */
 function Credentials({
   rows,
   saved,
@@ -225,7 +219,6 @@ function Credentials({
   );
 }
 
-/** useProviders lists lego's DNS providers once the DNS proof is chosen. */
 function useProviders(wanted: boolean): string[] {
   const [providers, setProviders] = useState<string[]>();
   useEffect(() => {
@@ -236,7 +229,6 @@ function useProviders(wanted: boolean): string[] {
         const listed = await api.acmeProviders();
         names = listed.providers;
       } catch {
-        // Without the list the field still takes any name, and the server checks it.
       }
       if (live) {
         setProviders(names);
@@ -252,24 +244,16 @@ function useProviders(wanted: boolean): string[] {
   return providers ?? [];
 }
 
-/** What the page gives the ACME way. */
 interface AcmeProps {
   view: ACMEView | undefined;
-  /** The DNS name the certificate is for, undefined while the public address is an IP address. */
   name: string | undefined;
   waiting: boolean;
   running: boolean;
   locked: boolean;
-  /** Whether the certificate served now comes from ACME, which needs no question before a save. */
   inUse: boolean;
   run: (call: () => Promise<Replaced>) => Promise<unknown>;
 }
 
-/**
- * Acme gets the certificate from Let's Encrypt or another ACME server, proved on port 443, port 80 or
- * by a DNS record, and orders it again on request.
- */
-// offWhy says why the settings cannot be saved: the user's right, or a run that has not ended.
 const offWhy = (waiting: boolean, locked: boolean): string | undefined => {
   if (locked) {
     return "You cannot change it.";
@@ -291,7 +275,6 @@ export function Acme({ view, name, waiting, running, locked, inUse, run }: AcmeP
     setError(undefined);
     const failed = await run(async () => api.setInterfaceACME(requestOf(f)));
     if (failed === undefined) {
-      // The secrets sent are kept by the server now, and the fields say so.
       setF((was) => ({
         ...was,
         hmacKey: "",
@@ -529,8 +512,6 @@ export function Acme({ view, name, waiting, running, locked, inUse, run }: AcmeP
   );
 }
 
-// UseAcmeDialog asks before ACME replaces the certificate in use. It sits beside the form, as a form
-// does not nest in another.
 function UseAcmeDialog({
   open,
   onClose,

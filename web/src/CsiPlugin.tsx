@@ -6,13 +6,10 @@ import type { Cluster } from "./types";
 import { Info, useClasses, useOnce, type Once } from "./ui";
 import { flag, record, text } from "./values";
 
-/** csiOn reads whether the cluster runs the plugin's newest release. */
 export const csiOn = (c: Cluster): boolean => flag(record(c.variables["csi"])["datastoreAllocate"]) === true;
 
-/** snapshotsOn reads whether the cluster's CSI plugin takes volume snapshots. */
 export const snapshotsOn = (c: Cluster): boolean => flag(record(c.variables["csi"])["volumeSnapshots"]) === true;
 
-/** csiWith is the cluster's csi variable with one switch set, the others as they are. */
 export const csiWith = (
   c: Cluster,
   key: "datastoreAllocate" | "volumeSnapshots",
@@ -22,7 +19,6 @@ export const csiWith = (
   [key]: on,
 });
 
-/** CSIField chooses the plugin's newest release. One with a problem can be switched off, not on. */
 export function CSIField({
   checked,
   onChange,
@@ -65,7 +61,6 @@ export function CSIField({
   );
 }
 
-// anyClusters is the clusters, none where they cannot be read.
 async function anyClusters(): Promise<Cluster[]> {
   try {
     return await api.clusters();
@@ -74,14 +69,10 @@ async function anyClusters(): Promise<Cluster[]> {
   }
 }
 
-/** useCSIOffer reads whether an existing cluster may choose the newest release, and what stands in the way. */
 export function useCSIOffer(c: Cluster): CSIOffer & { unread?: Once<unknown> } {
   const storages = useOnce(api.storages);
-  // The controller refuses a shared storage in any case. The list only says so sooner.
   const clusters = useOnce(anyClusters);
-  // Without the classes the option is not shown, the page shows that read's error, and the cluster keeps its setting.
   const cls = useClasses().data?.find((x) => x.name === c.class);
-  // A class that offers the release waits on the storages, so its row shows that read instead of dropping.
   if (csiOffered(cls) && (storages.data === undefined || clusters.data === undefined)) {
     return { offered: false, problem: undefined, unread: storages.data === undefined ? storages : clusters };
   }
@@ -94,7 +85,6 @@ export function useCSIOffer(c: Cluster): CSIOffer & { unread?: Once<unknown> } {
   });
 }
 
-/** SnapshotsField chooses volume snapshots. One with a problem can be switched off, not on. */
 export function SnapshotsField({
   checked,
   onChange,
@@ -135,9 +125,7 @@ export function SnapshotsField({
   );
 }
 
-/** useSnapshotsOffer reads whether an existing cluster may take volume snapshots, and what stands in the way. */
 export function useSnapshotsOffer(c: Cluster): SnapshotsOffer & { unread?: Once<unknown> } {
-  // Until the classes answer, the row shows that read instead of dropping. The cluster keeps its setting.
   const classes = useClasses();
   const { data } = classes;
   if (data === undefined) {

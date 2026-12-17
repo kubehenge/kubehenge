@@ -13,32 +13,22 @@ import { giveFocusBack } from "./focus";
 import { shortcutsOn } from "./shortcut-setting";
 import { Dialog } from "./ui";
 
-/** Something the palette can do: go to a page, or start an action. */
 export interface Command {
   id: string;
   label: string;
-  /** What kind of thing it is, shown beside it: a cluster, a view, a page. */
   kind: string;
-  /** The key that does it outside the palette, when there is one. */
   keys?: string;
-  /** Further words it is found by. */
   words?: string;
-  /** Why it cannot start now. It stays listed, off, with the reason. */
   blocked?: string | undefined;
   run: () => void;
 }
 
-// The palette shows this many matches. The rest are a few more letters away.
 const shownMatches = 12;
 
-// What a typed word counts for: the start of a word in the text, or inside one. A whole text
-// that is what was typed counts most.
 const wordStartScore = 3;
 const insideScore = 1;
 const exactScore = 10;
 
-// score says how well a query matches a text, every typed word found in it whole, or -1 when one
-// is not.
 export function score(query: string, text: string): number {
   const words = query
     .toLowerCase()
@@ -64,16 +54,11 @@ export function score(query: string, text: string): number {
   return total;
 }
 
-// Of equal matches, a cluster comes first, since a name most often means going there, then what one
-// can do, then the rest.
 const kindOrder: Readonly<Record<string, number>> = { Cluster: 0, Action: 1 };
 const doesFirst = (c: Command): number => kindOrder[c.kind] ?? 2;
 
 const isBlocked = (c: Command): number => (c.blocked === undefined ? 0 : 1);
 
-// Without a query, blocked entries stay listed after those that can run. With one, rank decides and
-// the open cluster's entries come first among equals, so a blocked one is never passed over for the
-// same action of another cluster.
 function matches(commands: Command[], query: string): Command[] {
   if (query.trim() === "") {
     return commands.toSorted((a, b) => isBlocked(a) - isBlocked(b));
@@ -85,7 +70,6 @@ function matches(commands: Command[], query: string): Command[] {
     .map((m) => m.c);
 }
 
-/** Palette finds any page, cluster or action by a few letters of its name. */
 export function Palette({ commands, onClose }: { commands: Command[]; onClose: () => void }): JSX.Element {
   const ref = useRef<HTMLDialogElement>(null);
   const [query, setQuery] = useState("");
@@ -95,7 +79,6 @@ export function Palette({ commands, onClose }: { commands: Command[]; onClose: (
   const shown = found.slice(0, shownMatches);
   const chosen = shown[Math.min(active, shown.length - 1)];
 
-  // The list scrolls, so the highlighted option is kept in view as the arrow keys move it.
   const chosenId = chosen === undefined ? undefined : `${listId}-${chosen.id}`;
   useEffect(() => {
     if (chosenId !== undefined) {
@@ -110,7 +93,6 @@ export function Palette({ commands, onClose }: { commands: Command[]; onClose: (
       d.showModal();
       d.querySelector("input")?.focus();
     }
-    // A command that leads to another page moves the focus there itself, after this.
     return () => giveFocusBack(opener, d);
   }, []);
 
@@ -204,8 +186,6 @@ export function Palette({ commands, onClose }: { commands: Command[]; onClose: (
   );
 }
 
-// Keys shows a key, or a sequence of keys pressed one after the other, as keycaps: a letter as its
-// key is labelled.
 function Keys({ keys }: { keys: string }): JSX.Element {
   return (
     <>
@@ -216,16 +196,13 @@ function Keys({ keys }: { keys: string }): JSX.Element {
   );
 }
 
-/** A key, or a sequence of two ("g c"), that does something anywhere on the page, outside fields and dialogs. */
 export interface Shortcut {
   keys: string;
   what: string;
-  /** Whether the key is for this page. A key for another page does nothing here. */
   on?: boolean;
   run: () => void;
 }
 
-// typing tells whether a key goes into a field, where it is the user's text, not a command.
 function typing(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) {
     return false;
@@ -233,19 +210,12 @@ function typing(target: EventTarget | null): boolean {
   return target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName);
 }
 
-// The second key of a sequence such as "g c" counts only this soon after the first.
 const sequenceWait = 1500;
 
-/**
- * useShortcuts runs the page's keys: Ctrl K (or ⌘ K) opens the palette from anywhere, the others
- * only where nothing else takes them, outside fields and with no dialog open, and not when switched off. Keys that leave the
- * page or change its layout are two-key sequences ("g c"), so a stray key does neither.
- */
 export function useShortcuts(openPalette: () => void, shortcuts: Shortcut[]): void {
   const pending = useRef<{ key: string; at: number }>(undefined);
   const onKey = useEffectEvent((e: globalThis.KeyboardEvent) => {
     if (e.key.toLowerCase() === "k" && (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey) {
-      // A dialog holds its entries, so the key is left to the browser there.
       if (document.querySelector("dialog[open]") === null) {
         e.preventDefault();
         openPalette();
@@ -274,7 +244,6 @@ export function useShortcuts(openPalette: () => void, shortcuts: Shortcut[]): vo
       pending.current = { key: e.key, at: now };
     }
   });
-  // Before the browser paints, so a key pressed as soon as the bar shows is not lost.
   useLayoutEffect(() => {
     const listener = (e: globalThis.KeyboardEvent): void => onKey(e);
     window.addEventListener("keydown", listener);
@@ -282,7 +251,6 @@ export function useShortcuts(openPalette: () => void, shortcuts: Shortcut[]): vo
   }, []);
 }
 
-/** ShortcutsDialog lists the keys the page answers to. */
 export function ShortcutsDialog({ shortcuts, onClose }: { shortcuts: Shortcut[]; onClose: () => void }): JSX.Element {
   return (
     <Dialog

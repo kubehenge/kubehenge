@@ -7,12 +7,9 @@ import type { Cluster } from "./types";
 import { Dialog, ErrorBox, Field, ReadDialog, stageLabel, useChange, useClasses } from "./ui";
 import { record, records, text, texts } from "./values";
 
-/** One registry mirror as the interface edits it: where the nodes pull a registry's images from. */
 export interface MirrorRow {
   registry: string;
-  // One address per line.
   endpoints: string;
-  /** The authority of the endpoints' certificates, as PEM. Empty for the usual ones. */
   caBundle: string;
 }
 
@@ -21,7 +18,6 @@ export const newMirror = (): MirrorRow => ({ registry: "", endpoints: "", caBund
 const blank = (m: MirrorRow): boolean =>
   m.registry.trim() === "" && m.endpoints.trim() === "" && m.caBundle.trim() === "";
 
-/** pem makes a pasted bundle the form the schema takes: LF line ends and a closing newline. */
 export const pem = (s: string): string => {
   const t = s.replaceAll("\r\n", "\n").trim();
   return t === "" ? "" : `${t}\n`;
@@ -35,7 +31,6 @@ export function mirrorsOf(v: unknown): MirrorRow[] {
   }));
 }
 
-/** mirrorsVariable is the variable the rows set, or undefined for none. */
 export function mirrorsVariable(rows: MirrorRow[]): Record<string, unknown>[] | undefined {
   const set = rows
     .filter((m) => !blank(m))
@@ -54,10 +49,8 @@ export function mirrorsText(rows: MirrorRow[]): string {
   return named.length > 0 ? named.join(", ") : "None";
 }
 
-/** trustedOf reads the trustedCAs variable into the text its field edits. */
 export const trustedOf = (v: unknown): string => (texts(v) ?? []).join("\n");
 
-/** trustedVariable is the variable the text sets, or undefined for none. */
 export const trustedVariable = (s: string): string[] | undefined => (pem(s) === "" ? undefined : [pem(s)]);
 
 export function trustedText(s: string): string {
@@ -74,23 +67,19 @@ const endpointAddress =
 const maxMirrors = 16;
 const maxEndpoints = 4;
 
-// bundleProblem is what the server says of a pasted bundle's layout, or nothing.
 const bundleProblem = (s: string): string | undefined => (pem(s) === "" ? undefined : certificateBundleProblem(pem(s)));
 
-/** certificateProblem says what is wrong with a pasted bundle. The server also checks the dates. */
 export function certificateProblem(s: string): string | undefined {
   const problem = bundleProblem(s);
   return problem === undefined ? undefined : sentence(problem);
 }
 
-/** What is wrong with one mirror row, on the field it belongs to. */
 export interface MirrorRowProblems {
   registry?: string;
   endpoints?: string;
   caBundle?: string;
 }
 
-/** mirrorRowProblems says what is wrong with each row, a blank row having nothing wrong. The server checks the same. */
 export function mirrorRowProblems(rows: MirrorRow[]): MirrorRowProblems[] {
   const seen = new Set<string>();
   return rows.map((m) => {
@@ -121,7 +110,6 @@ export function mirrorRowProblems(rows: MirrorRow[]): MirrorRowProblems[] {
   });
 }
 
-/** mirrorsProblem names the first thing wrong with the rows, or nothing. */
 export function mirrorsProblem(rows: MirrorRow[]): string | undefined {
   if (rows.filter((m) => !blank(m)).length > maxMirrors) {
     return `At most ${maxMirrors} mirrors`;
@@ -133,7 +121,6 @@ export function mirrorsProblem(rows: MirrorRow[]): string | undefined {
   return first === undefined ? undefined : `Mirror ${at + 1}: ${first.charAt(0).toLowerCase()}${first.slice(1)}`;
 }
 
-/** mirrorsOff says why the rows cannot be planned, or nothing. */
 export function mirrorsOff(rows: MirrorRow[], changed: boolean): string | undefined {
   if (mirrorsProblem(rows) !== undefined) {
     return "Fix the mirror errors first";
@@ -144,7 +131,6 @@ export function mirrorsOff(rows: MirrorRow[], changed: boolean): string | undefi
   return changed ? undefined : "Nothing has changed yet.";
 }
 
-/** MirrorFields edits the registry mirrors of a cluster's nodes. */
 export function MirrorFields({
   value,
   onChange,
@@ -222,7 +208,6 @@ export function MirrorFields({
   );
 }
 
-/** TrustedCAField edits the authorities the nodes trust besides their OS's own. */
 export function TrustedCAField({
   value,
   onChange,
@@ -232,7 +217,6 @@ export function TrustedCAField({
   value: string;
   onChange: (s: string) => void;
   error?: string | undefined;
-  /** Whether the nodes trust the site CA while none is entered. */
   siteCA?: boolean | undefined;
 }): JSX.Element {
   return (
@@ -248,10 +232,8 @@ export function TrustedCAField({
   );
 }
 
-/** A cluster's own release mirror as the interface edits it. Empty takes the management cluster's. */
 export interface ReleaseMirror {
   url: string;
-  /** The authority of the mirror's certificate, as PEM. Empty for the usual ones. */
   caBundle: string;
 }
 
@@ -262,7 +244,6 @@ export function releaseMirrorOf(v: unknown): ReleaseMirror {
   return { url: text(r["url"]) ?? "", caBundle: text(r["caBundle"]) ?? "" };
 }
 
-/** releaseMirrorVariable is the variable the fields set, or undefined for the management cluster's. */
 export function releaseMirrorVariable(m: ReleaseMirror): Record<string, string> | undefined {
   if (m.url.trim() === "" && m.caBundle.trim() === "") {
     return undefined;
@@ -274,8 +255,6 @@ export function releaseMirrorVariable(m: ReleaseMirror): Record<string, string> 
   return v;
 }
 
-// defaultMirror names what an unset mirror falls back to: the management cluster's, or GitHub. Before
-// the classes load it is not known yet.
 function defaultMirror(fallback: string | undefined): string {
   if (fallback === undefined) {
     return "Default";
@@ -283,12 +262,10 @@ function defaultMirror(fallback: string | undefined): string {
   return `Default: ${fallback === "" ? "GitHub" : fallback}`;
 }
 
-/** releaseMirrorText is the mirror a cluster's nodes download from, given the management cluster's. */
 export function releaseMirrorText(m: ReleaseMirror, fallback: string | undefined): string {
   return m.url.trim() === "" ? defaultMirror(fallback) : m.url.trim();
 }
 
-// releaseMirrorAddress is the class's pattern: http(s), a host, a path, no credentials or query.
 const releaseMirrorAddress = /^https?:\/\/[A-Za-z0-9._~:[\]-]+(?<path>\/[A-Za-z0-9._~:/[\]-]*[A-Za-z0-9._~:[\]-])?$/u;
 
 export interface ReleaseMirrorProblems {
@@ -296,7 +273,6 @@ export interface ReleaseMirrorProblems {
   caBundle?: string | undefined;
 }
 
-// releaseMirrorAddressProblem says what is wrong with an address, in the webhook's words.
 function releaseMirrorAddressProblem(url: string): string | undefined {
   if (url === "" || releaseMirrorAddress.test(url)) {
     return undefined;
@@ -314,7 +290,6 @@ function releaseMirrorAddressProblem(url: string): string | undefined {
   return "Has a query, a fragment or a character an address cannot hold";
 }
 
-// releaseMirrorCAProblem says what is wrong with an authority for the address, in the webhook's words.
 function releaseMirrorCAProblem(bundle: string, url: string): string | undefined {
   if (bundle.trim() === "") {
     return undefined;
@@ -329,23 +304,19 @@ function releaseMirrorCAProblem(bundle: string, url: string): string | undefined
   return url.startsWith("https://") ? undefined : "A certificate is for an https:// mirror";
 }
 
-/** releaseMirrorProblems are what is wrong with the fields. The server checks the same, and the dates. */
 export function releaseMirrorProblems(m: ReleaseMirror): ReleaseMirrorProblems {
   const url = m.url.trim();
   return { url: releaseMirrorAddressProblem(url), caBundle: releaseMirrorCAProblem(m.caBundle, url) };
 }
 
-/** releaseMirrorFound holds when either field has a problem. */
 export const releaseMirrorFound = (p: ReleaseMirrorProblems): boolean =>
   p.url !== undefined || p.caBundle !== undefined;
 
-/** useReleaseMirrorDefault is the management cluster's release mirror the class's nodes take by default. */
 export function useReleaseMirrorDefault(className: string): string | undefined {
   const { data } = useClasses();
   return data === undefined ? undefined : (data.find((x) => x.name === className)?.releaseMirror ?? "");
 }
 
-/** ReleaseMirrorFields edit the mirror a cluster's nodes download their release from. */
 export function ReleaseMirrorFields({
   value,
   onChange,
@@ -413,8 +384,6 @@ function ReleaseMirrorForm({
   const [attempted, setAttempted] = useState(false);
   const { busy, error, send } = useChange(c, onClose);
   const found = releaseMirrorProblems(value);
-  // A field's problem shows once it is edited, as in the wizard. The address decides whether a
-  // certificate fits, so editing it shows the certificate's too.
   const urlEdited = value.url !== current.url;
   const next = releaseMirrorVariable(value);
   const changed = JSON.stringify(next) !== JSON.stringify(releaseMirrorVariable(current));

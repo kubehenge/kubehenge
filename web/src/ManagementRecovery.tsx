@@ -27,7 +27,6 @@ const password = (value: string, set: (v: string) => void) =>
     );
   };
 
-/** BackupWarning is the standing warning that the management cluster's etcd is not backed up. */
 export function BackupWarning({
   backups: b,
   onChanged,
@@ -72,7 +71,6 @@ export function BackupWarning({
   );
 }
 
-/** FleetBackupWarning shows the warning above the cluster list, to those who may set backups up. */
 export function FleetBackupWarning(): JSX.Element | null {
   const { data: b, reload } = usePoll(api.managementBackups, pollIdle);
   if (b?.exportDue === true && (b.specKey === true || b.volume !== undefined)) {
@@ -99,7 +97,6 @@ export function FleetBackupWarning(): JSX.Element | null {
   );
 }
 
-/** ExportBox saves the appliance's state, so that a new appliance can restore the management cluster. */
 export function ExportBox({
   backups: b,
   onChanged,
@@ -208,7 +205,6 @@ function ExportDialog({ onClose }: { onClose: () => void }): JSX.Element {
   );
 }
 
-/** ImportBox is the appliance's setup offering to restore from an export, as a button for the panel's head. */
 export function ImportBox({ onImported }: { onImported: () => void }): JSX.Element {
   const [open, setOpen] = useState(false);
   return (
@@ -308,7 +304,6 @@ function ImportDialog({ onClose, onImported }: { onClose: () => void; onImported
                   id={id}
                   ref={picker}
                   className="visually-hidden"
-                  // The button opens the picker, so the input is no stop of its own.
                   tabIndex={-1}
                   type="file"
                   accept=".age"
@@ -329,7 +324,6 @@ function ImportDialog({ onClose, onImported }: { onClose: () => void; onImported
   );
 }
 
-/** RecoverDialog makes the management cluster again from the newest of its own backups. */
 export function RecoverDialog({ onClose }: { onClose: () => void }): JSX.Element {
   const ask = useStatePassphrase();
   const [passphrase, setPassphrase] = useState("");
@@ -393,7 +387,6 @@ export function RecoverDialog({ onClose }: { onClose: () => void }): JSX.Element
   );
 }
 
-/** RecreateDialog makes the management cluster's VMs again and restores a snapshot into them. */
 export function RecreateDialog({ snapshot: s, onClose }: { snapshot: EtcdSnapshot; onClose: () => void }): JSX.Element {
   const ask = useStatePassphrase();
   const [passphrase, setPassphrase] = useState("");
@@ -456,8 +449,6 @@ export function RecreateDialog({ snapshot: s, onClose }: { snapshot: EtcdSnapsho
   );
 }
 
-// TakeOver lets an administrator apply this appliance's state after a newer one changed the
-// management cluster, as after a snapshot rollback, an older backup or a second appliance.
 export function TakeOver({ stale, onDone }: { stale: StaleState; onDone: () => void }): JSX.Element {
   const [open, setOpen] = useState(false);
   return (

@@ -174,11 +174,6 @@ function OutputFields({
   );
 }
 
-/**
- * LogOutputsFields lists the destinations every log also goes to. A field shows its problem once
- * touched, or all of them once the user tried to go on (showAll). The disclosure starts closed
- * unless outputs exist.
- */
 export function LogOutputsFields({
   value,
   onChange,

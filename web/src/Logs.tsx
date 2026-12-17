@@ -7,16 +7,13 @@ import type { Cluster, ClusterRef } from "./types";
 import { Dialog, ErrorBox, Field, Info, stageLabel, useChange, useInline } from "./ui";
 import { flag, quantity, record, text } from "./values";
 
-/** How a cluster's logs are collected, by its logs variable's collector. */
 export type Collector = "node" | "api";
 
-/** A cluster's logs variable. */
 export interface Logs {
   enabled: boolean;
   collector: Collector;
   retentionDays: number;
   sizeGiB: number;
-  /** Destinations every log also goes to, beside Loki. */
   outputs: LogOutput[];
 }
 
@@ -25,7 +22,6 @@ const defaultSizeGiB = 10;
 const maxRetentionDays = 366;
 const maxSizeGiB = 1024;
 
-/** newLogs is the logs variable's default: off, collected on the nodes, a week in 10 GiB. */
 export const newLogs = (): Logs => ({
   enabled: false,
   collector: "node",
@@ -45,7 +41,6 @@ export function logsOf(v: unknown): Logs {
   };
 }
 
-/** logsText says in a line whether a cluster keeps logs, how it collects them and for how long. */
 export function logsText(l: Logs): string {
   if (!l.enabled) {
     return "Off";
@@ -56,12 +51,10 @@ export function logsText(l: Logs): string {
   return `On, ${l.collector === "node" ? "every node" : "Kubernetes API"}, ${days}, ${l.sizeGiB} GiB${outputs}`;
 }
 
-/** What keeping logs gives, short enough for a hint. */
 export const logsHint = "Logs and events, searchable in Grafana.";
 
 export const logsNeedMonitoring = "Needs monitoring on";
 
-// The node collector's privileges are named because choosing it grants them.
 const collectors: { value: Collector; label: string; info: string }[] = [
   {
     value: "node",
@@ -75,7 +68,6 @@ const collectors: { value: Collector; label: string; info: string }[] = [
   },
 ];
 
-// sizeProblem and daysProblem say what is wrong with a typed figure, if anything. The volume only grows.
 function sizeProblem(size: number, least: number): string | undefined {
   if (!Number.isInteger(size) || size < 1 || size > maxSizeGiB) {
     return `A whole number from 1 to ${maxSizeGiB}`;
@@ -89,13 +81,11 @@ function daysProblem(days: number): string | undefined {
     : `A whole number from 1 to ${maxRetentionDays}`;
 }
 
-/** logsProblem says what is wrong with a logs choice, if anything. least is the volume it had. */
 export const logsProblem = (l: Logs, least = 1): string | undefined =>
   l.enabled
     ? (daysProblem(l.retentionDays) ?? sizeProblem(l.sizeGiB, least) ?? Object.values(outputProblems(l.outputs))[0])
     : undefined;
 
-/** LogsFields chooses how logs are collected and how long and in how much they are kept. */
 export function LogsFields({
   value,
   least = 1,
@@ -168,12 +158,10 @@ export function LogsFields({
   );
 }
 
-/** logsVariable is what a logs choice sets, with whatever else the variable holds kept. */
 export function logsVariable(l: Logs, held: Record<string, unknown> = {}): Record<string, unknown> {
   if (!l.enabled) {
     return { ...held, enabled: false };
   }
-  // Outputs are set or absent, so that removing the last one clears the held list.
   const { outputs: _held, ...rest } = held;
   return {
     ...rest,
@@ -189,7 +177,6 @@ export function LogsDialog({ cluster: c, onClose }: { cluster: Cluster; onClose:
   const held = record(c.variables["logs"]);
   const current = logsOf(held);
   const monitoring = flag(record(c.variables["monitoring"])["enabled"]) === true;
-  // The volume only grows once there is one. A cluster that never had logs starts from nothing.
   const least = "sizeGiB" in held ? current.sizeGiB : 1;
   const inline = useInline();
   const [next, setNext] = useState(inline === null ? current : { ...current, enabled: inline.on });

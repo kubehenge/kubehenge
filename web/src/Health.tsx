@@ -63,29 +63,22 @@ const severityState: Record<Severity, State> = {
 };
 const severityRank: Severity[] = ["error", "warning", "progress"];
 
-/** The id of the part of the page a section's details are in, which the tiles and the list link to. */
 const anchor = (section: string): string => `health-${section}`;
 
-// The sections of this page that have an anchor. An item of any other section gets no link, since
-// it would point nowhere.
 const pageSections: ReadonlySet<string> = new Set(["addons", "cluster-api", "control-plane", "conditions"]);
 
 type PodRef = NonNullable<Attention["pod"]>;
 
-// What may be done with an unwell pod from this page: its logs to those who may read them, and its
-// page in Headlamp when one runs.
 interface PodActions {
   logs: ((pod: UnwellPod) => void) | undefined;
   headlamp: string | undefined;
 }
 
-// worst is the gravest of severities, or ok for none.
 function worst(severities: Severity[]): State {
   const found = severityRank.find((s) => severities.includes(s));
   return found === undefined ? "ok" : severityState[found];
 }
 
-// since shows how long ago, with the time itself on hover.
 function Since({ at, empty = "" }: { at?: string | undefined; empty?: string }): JSX.Element {
   return (
     <td data-label="Since" title={filled(at) ? dateTime(at) : undefined}>
@@ -94,7 +87,6 @@ function Since({ at, empty = "" }: { at?: string | undefined; empty?: string }):
   );
 }
 
-// SectionNote says why a section shows less than it should: it could not be read, or only in part.
 function SectionNote<T>({ section, what }: { section: HealthSection<T>; what: string }): JSX.Element | null {
   if (filled(section.error)) {
     return (
@@ -110,7 +102,6 @@ function SectionNote<T>({ section, what }: { section: HealthSection<T>; what: st
   return null;
 }
 
-// ReadNote says only that a section could not be read, as a section with nothing to report has no panel.
 function ReadNote<T>({ section, what }: { section: HealthSection<T>; what: string }): JSX.Element | null {
   return filled(section.error) ? <SectionNote section={section} what={what} /> : null;
 }
@@ -123,7 +114,6 @@ interface Tile {
   detail?: string | undefined;
 }
 
-// readyState is how a group of nodes stands: well with all ready, badly when half or more are not.
 function readyState(ready: number, total: number): State {
   if (ready === total) {
     return "ok";
@@ -133,7 +123,6 @@ function readyState(ready: number, total: number): State {
 
 const notRead = { value: "Not read", state: "idle" } as const;
 
-// etcdNote is what the control plane's provider says of etcd, which kubeadm's does and the others do not.
 function etcdNote(h: ClusterHealth): { detail: string; healthy: boolean } | undefined {
   const etcd = h.controlPlane.conditions.find((x) => x.type === "EtcdClusterHealthy");
   if (etcd === undefined) {
@@ -151,7 +140,6 @@ function etcdNote(h: ClusterHealth): { detail: string; healthy: boolean } | unde
 function controlPlaneTile(h: ClusterHealth): Tile {
   const nodes = h.nodes.items.filter((n) => n.role === "control-plane");
   const etcd = etcdNote(h);
-  // Unread, its nodes are only machines whose readiness nobody knows, not nodes known to be down.
   if (nodes.length === 0 || filled(h.workload)) {
     return {
       section: "nodes",
@@ -186,7 +174,6 @@ function workersTile(h: ClusterHealth): Tile {
           label: "Workers",
           value: "None",
           state: "ok",
-          // The control planes stay tainted while a pool may grow, so pods wait for a worker instead.
           detail: h.pools.items.some((p) => p.autoscaling !== undefined)
             ? "Autoscaled from 0"
             : "Workloads on the control plane",
@@ -288,8 +275,6 @@ function healthChecksTile(h: ClusterHealth): Tile {
   };
 }
 
-// certificatesTile says whether any certificate runs out within the renewal window, which the controller
-// watches. A machine's certificates renew when the machine is replaced, on its own or at an upgrade.
 function certificatesTile(h: ClusterHealth): Tile {
   const found = h.attention.find((a) => a.what === "Certificates expire" || a.what === "Renewing certificates");
   const section = "nodes";
@@ -322,7 +307,6 @@ function alertsTile(alerts: HealthSection<FiringAlert>): Tile {
   };
 }
 
-// A stale reading is the last one shown once a later read failed or none answered in time.
 function Tiles({ health: h, stale }: { health: ClusterHealth; stale: boolean }): JSX.Element {
   const tiles = [
     controlPlaneTile(h),
@@ -353,7 +337,6 @@ function Tiles({ health: h, stale }: { health: ClusterHealth; stale: boolean }):
 
 const podKey = (p: PodRef): string => `${p.namespace}/${p.name}`;
 
-/** AcceptUpgrade lets the automatic upgrade to a version go past what its checks listed. */
 function AcceptUpgrade({
   cluster,
   version,
@@ -361,7 +344,6 @@ function AcceptUpgrade({
 }: {
   cluster: { namespace: string; name: string };
   version: string;
-  /** What the checks found, which the upgrade goes past. */
   findings: string | undefined;
 }): JSX.Element {
   const [asking, setAsking] = useState(false);
@@ -416,7 +398,6 @@ function AcceptUpgrade({
   );
 }
 
-// podRemedy is what to do first about a pod that is not running, by the reason it gives.
 const podRemedy: Record<string, string> = {
   CrashLoopBackOff: "Read its log for why it keeps exiting.",
   Error: "Read its log for why it exited.",
@@ -427,7 +408,6 @@ const podRemedy: Record<string, string> = {
   Pending: "Check its requests and the nodes' taints.",
 };
 
-// podButtons are a pod fault's way to its log and to Headlamp, when it has either.
 function podButtons(pod: UnwellPod, { logs, headlamp }: PodActions): JSX.Element | undefined {
   const canLog = logs !== undefined && pod.containers.length > 0;
   if (!canLog && !filled(headlamp)) {
@@ -459,7 +439,6 @@ interface FaultCluster {
   name: string;
 }
 
-// FaultButtons are the buttons behind a fault's Details: the place it is done, the pod's own and the way to accept it.
 function FaultButtons({
   a,
   fix,
@@ -491,7 +470,6 @@ function FaultButtons({
   );
 }
 
-// faultProblem is one attention item as the fault line shows it, with the buttons its fix opens.
 function faultProblem(
   a: Attention,
   pod: UnwellPod | undefined,
@@ -527,7 +505,6 @@ function faultProblem(
   };
 }
 
-// HealthFaults lists everything the cluster's read found wrong, once each, worst first, with what to do next.
 function HealthFaults({
   health: h,
   actions,
@@ -548,7 +525,6 @@ function HealthFaults({
   );
 }
 
-// SilencedAlerts lists the alerts a silence holds back, greyed, so that nothing is hidden.
 function SilencedAlerts({ alerts }: { alerts: FiringAlert[] }): JSX.Element | null {
   const held = alerts.filter((a) => a.silenced === true);
   if (held.length === 0) {
@@ -568,11 +544,9 @@ function SilencedAlerts({ alerts }: { alerts: FiringAlert[] }): JSX.Element | nu
   );
 }
 
-// The sparkline's drawing box: an hour of minutes across, the load from none to all cores up.
 const sparkWidth = 60;
 const sparkHeight = 16;
 
-// sparkPath draws the load as a line, broken where the VM did not run.
 function sparkPath(load: (number | null)[]): string {
   const step = load.length > 1 ? sparkWidth / (load.length - 1) : 0;
   let path = "";
@@ -605,7 +579,6 @@ function Sparkline({ load }: { load: (number | null)[] }): JSX.Element | null {
 
 const share = (part: number, whole: number): string => `${Math.round((part / whole) * percent)}%`;
 
-// uptime is how long a VM has run, as the page says how long ago things happened.
 function uptime(seconds: number): string {
   return age(new Date(Date.now() - seconds * msPerSecond).toISOString());
 }
@@ -653,8 +626,6 @@ function MemoryCell({ node: n }: { node: HealthNode }): JSX.Element {
   );
 }
 
-// nodeStatus says how a node stands. inside is whether the cluster itself was read, without which a
-// node not ready may have joined long ago.
 function nodeStatus(n: HealthNode, inside: boolean): { state: State; text: string } {
   if (!n.joined) {
     if (n.ready) {
@@ -663,7 +634,6 @@ function nodeStatus(n: HealthNode, inside: boolean): { state: State; text: strin
     return inside ? { state: "progress", text: "Joining" } : { state: "idle", text: "Unknown" };
   }
   if (!n.ready) {
-    // As the machines say it: down once it has been not ready for longer than starting takes.
     if (n.down !== true) {
       return { state: "progress", text: "Not ready" };
     }
@@ -681,7 +651,6 @@ function nodeStatus(n: HealthNode, inside: boolean): { state: State; text: strin
   return { state: "ok", text: "Ready" };
 }
 
-// How the node conditions reporting a shortage read.
 const pressureText: Record<string, string> = {
   MemoryPressure: "Memory pressure",
   DiskPressure: "Disk pressure",
@@ -689,7 +658,6 @@ const pressureText: Record<string, string> = {
   NetworkUnavailable: "No network",
 };
 
-// nodeNotes lists what keeps work off a node: its pressures and a cordon.
 function nodeNotes(n: HealthNode): string[] {
   const notes = (n.pressure ?? []).map((p) => pressureText[p] ?? p);
   if (n.leaving === true) {
@@ -1180,7 +1148,6 @@ function Events({ events }: { events: HealthSection<HealthEvent> }): JSX.Element
   );
 }
 
-// LogsDialog shows the last lines of an unwell pod's container, the unwell one first.
 function LogsDialog({
   cluster,
   pod,
@@ -1214,13 +1181,11 @@ function LogsDialog({
           )}
         </Field>
       )}
-      {/* Its own poll for each container, so lines of the one shown before never stand under another's name. */}
       <PodLog key={container} cluster={cluster} pod={pod} container={container} />
     </Dialog>
   );
 }
 
-// PodLog follows a container's last lines while its dialog is open, as a crash loop writes new ones.
 function PodLog({ cluster, pod, container }: { cluster: ClusterRef; pod: UnwellPod; container: string }): JSX.Element {
   const read = usePoll((): Promise<PodLogs> => api.podLogs(cluster, pod, container), pollUnwell);
   const { data: logs, error } = read;
@@ -1239,10 +1204,6 @@ function PodLog({ cluster, pod, container }: { cluster: ClusterRef; pod: UnwellP
   );
 }
 
-/**
- * HealthView is a cluster's health page: what needs attention first, then its nodes, unwell pods, add-ons,
- * what Cluster API reports, the last hour's events and, last, the cluster's own conditions.
- */
 export function HealthView({ cluster: c, headlamp }: { cluster: Cluster; headlamp?: string | undefined }): JSX.Element {
   const ref = { namespace: c.namespace, name: c.name };
   const read = useClusterHealth(ref);
