@@ -10,7 +10,6 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// silenceUntilLayouts are the forms --until takes besides RFC 3339, read in the machine's time zone.
 var silenceUntilLayouts = []string{"2006-01-02 15:04", "2006-01-02T15:04"}
 
 func parseSilenceUntil(s string) (time.Time, error) {
@@ -26,7 +25,6 @@ func parseSilenceUntil(s string) (time.Time, error) {
 	return time.Time{}, fmt.Errorf("--until %q: give a time such as 2026-10-14T08:00:00Z or \"2026-10-14 08:00\"", s)
 }
 
-// silencePath is the cluster's silence, or one machine's when machine is set.
 func (o *clusterOptions) silencePath(cmd *cobra.Command, cluster, machine string) (string, error) {
 	path, err := o.clusterPath(cmd.Context(), cluster)
 	if err != nil {

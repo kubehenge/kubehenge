@@ -22,66 +22,31 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
-// apiPrefix is where the Proxmox VE API's JSON calls are.
 const apiPrefix = "/api2/json"
 
-// failed is the status of a call the proxy cannot answer. The plugin's held release takes only
-// 400, 401, 403, 500 and 501 as errors and reads any other status as an empty success, which
-// would detach or delete nothing while saying it had. Its newest release takes every status from
-// 400 on as an error. Its message names nothing as missing, which the newest release would read as
-// a volume already gone.
+// The plugin's held release reads only 400, 401, 403, 500 and 501 as errors and any other status as
+// an empty success, so a call the proxy cannot answer must fail with one of them.
 const failed = http.StatusInternalServerError
 
-// holdersTTL is how long the list of holder VMs is taken as current for checking the records:
-// Kubehenge's controller adds a holder at most every few minutes.
 const holdersTTL = time.Minute
 
 var (
-	// contentPath is a call on one volume of a storage, whose name the rest of the path is, slashes
-	// and all.
 	contentPath = regexp.MustCompile(`^/nodes/([^/]+)/storage/([^/]+)/content/(.+)$`)
-	// storagePath is one storage's configuration.
 	storagePath = regexp.MustCompile(`^/storage/([^/]+)$`)
 )
 
-// Proxy passes the CSI plugin's calls on to the Proxmox VE API with the cluster's own token, which
-// they carry, and answers three itself:
-//
-//   - A volume copy, which Proxmox VE lets only root@pam make, it makes with the token: it imports
-//     the volume into a new disk of a holder VM of the cluster, on the source's node, detaches it as
-//     an unused disk of the holder, and records it under the name the plugin asked for. The call
-//     returns once the copy is done, as the plugin would have waited for Proxmox VE's task.
-//   - Deleting a copy, which the token may not through the storage, it does through the holder.
-//   - A storage's configuration, which Proxmox VE shows singly only to Datastore.Allocate, it reads
-//     from the list of storages, which shows it to a token that may use the storage. For a storage
-//     the list does not show, it refuses and names the right the token lacks.
-//
-// Everything else goes on as it came, but for the copies' names, and Direct reads no records at all: Proxmox VE chooses a copy's name
-// itself, vm-<holder>-disk-<n>, so the proxy turns the plugin's name of each copy into the real
-// one in the path, the query and the form, and back in every answer.
 type Proxy struct {
-	// Upstream is the Proxmox VE API's address, such as https://pve.example.org:8006.
-	Upstream *url.URL
-	// Transport reaches it. It verifies its certificate.
-	Transport http.RoundTripper
-	// Client keeps the copies' records in the workload cluster, and its events.
-	Client client.Client
-	Log    *slog.Logger
-	// Owner is the VMID of the cluster's volume owner VM, which the plugin names volumes after.
-	Owner int
-	// Pool is the cluster's pool, and Holders the name of its holder VMs there.
+	Upstream      *url.URL
+	Transport     http.RoundTripper
+	Client        client.Client
+	Log           *slog.Logger
+	Owner         int
 	Pool, Holders string
-	// Copies lets the proxy make copies. Without it, it only finds those made before.
-	Copies bool
-	// Direct is for a cluster that makes no copies and has none left: the proxy then reads no
-	// records and passes every call but a storage's configuration on as it came.
-	Direct bool
-	// Pod is the proxy's own, which its events are about. When empty, it records none.
-	Pod types.NamespacedName
-	// Poll is how often a copy's task is looked at.
-	Poll time.Duration
+	Copies        bool
+	Direct        bool
+	Pod           types.NamespacedName
+	Poll          time.Duration
 
-	// copying holds one copy or deletion of the cluster's at a time.
 	copying sync.Mutex
 	jobsMu  sync.Mutex
 	jobs    map[string]*job
@@ -91,11 +56,9 @@ type Proxy struct {
 	holdersRead time.Time
 }
 
-// namesKey is the context key of the names a forwarded call is translated with.
 type namesKey struct{}
 
-// Handler serves the plugin's calls. It matches paths itself: a mux would answer a call on a
-// storage's content with a redirect to a path of one of its volumes.
+// Paths are matched by hand: a mux would answer a call on a storage's content with a redirect.
 func (p *Proxy) Handler() http.Handler {
 	forward := &httputil.ReverseProxy{
 		Rewrite:        p.rewrite,
@@ -144,9 +107,6 @@ func (p *Proxy) Handler() http.Handler {
 	})
 }
 
-// copies are the copies in place whose records hold: named after the volume owner as the plugin
-// names volumes, on a holder VM of the cluster. A record anyone else wrote turns no volume into
-// another.
 func (p *Proxy) copies(ctx context.Context, c *pve) (map[string]*Copy, error) {
 	all, err := Copies(ctx, p.Client)
 	if err != nil || len(all) == 0 {
@@ -166,8 +126,6 @@ func (p *Proxy) copies(ctx context.Context, c *pve) (map[string]*Copy, error) {
 	return all, nil
 }
 
-// holderVMIDs are the VMIDs of the cluster's holder VMs, read again when older than holdersTTL or
-// when a record names one not among them.
 func (p *Proxy) holderVMIDs(ctx context.Context, c *pve, copies map[string]*Copy) ([]int, error) {
 	p.holdersMu.Lock()
 	defer p.holdersMu.Unlock()
@@ -192,7 +150,6 @@ func (p *Proxy) holderVMIDs(ctx context.Context, c *pve, copies map[string]*Copy
 	return p.holderIDs, nil
 }
 
-// copyVolume makes the copy the plugin asks for, or finds it made, and answers once it is done.
 func (p *Proxy) copyVolume(w http.ResponseWriter, r *http.Request, n names, node, storage, volume string) {
 	if err := r.ParseForm(); err != nil {
 		writeError(w, http.StatusBadRequest, "the copy's parameters cannot be read")
@@ -215,7 +172,6 @@ func (p *Proxy) copyVolume(w http.ResponseWriter, r *http.Request, n names, node
 	select {
 	case <-j.done:
 	case <-r.Context().Done():
-		// The plugin gave up. The copy goes on, and its next call waits on it or finds it done.
 		return
 	}
 	switch {
@@ -224,13 +180,10 @@ func (p *Proxy) copyVolume(w http.ResponseWriter, r *http.Request, n names, node
 	case j.err != nil:
 		writeErrors(w, http.StatusInternalServerError, map[string]string{"copy": j.err.Error()})
 	default:
-		// No task: the plugin then waits for none, as the copy is done.
 		writeData(w, nil)
 	}
 }
 
-// deleteVolume deletes a copy through its holder. It reports false for a volume that is no copy,
-// whose call goes on to Proxmox VE. Only a copy among copies, whose records hold, is deleted.
 func (p *Proxy) deleteVolume(w http.ResponseWriter, r *http.Request, copies map[string]*Copy, storage, volume string) bool {
 	volume = strings.TrimPrefix(volume, storage+":")
 	rec, found, err := p.record(r.Context(), storage, volume)
@@ -258,14 +211,12 @@ func (p *Proxy) deleteVolume(w http.ResponseWriter, r *http.Request, copies map[
 	return true
 }
 
-// rewrite sends a call on to Proxmox VE with the copies' real names.
 func (p *Proxy) rewrite(r *httputil.ProxyRequest) {
 	r.SetURL(p.Upstream)
 	n, ok := r.In.Context().Value(namesKey{}).(names)
 	if !ok || n.empty() {
 		return
 	}
-	// Proxmox VE's own encoding, which the translation needs to see through.
 	r.Out.Header.Del("Accept-Encoding")
 	if path, ok := strings.CutPrefix(r.In.URL.Path, apiPrefix); ok {
 		if m := contentPath.FindStringSubmatch(path); m != nil {
@@ -286,7 +237,6 @@ func (p *Proxy) rewrite(r *httputil.ProxyRequest) {
 	r.Out.Header.Set("Content-Length", strconv.Itoa(len(raw)))
 }
 
-// modifyResponse gives the plugin its own names of the copies back.
 func modifyResponse(resp *http.Response) error {
 	n, ok := resp.Request.Context().Value(namesKey{}).(names)
 	if !ok || n.empty() || !isJSON(resp.Header) {
@@ -313,9 +263,6 @@ func isJSON(h http.Header) bool {
 	return err == nil && (t == "application/json" || strings.HasSuffix(t, "+json"))
 }
 
-// storageConfig answers with the storage's entry of the storage list. A storage the list does not
-// show is one the token holds neither Datastore.Audit nor Datastore.AllocateSpace on, or that does
-// not exist, which the answer says. A list that cannot be read passes the call on.
 func (p *Proxy) storageConfig(w http.ResponseWriter, r *http.Request, storage string, forward http.Handler) {
 	var list []json.RawMessage
 	if err := p.pveFor(r).call(r.Context(), http.MethodGet, "/storage", nil, &list); err != nil {
@@ -335,13 +282,10 @@ func (p *Proxy) storageConfig(w http.ResponseWriter, r *http.Request, storage st
 	writeErrors(w, http.StatusForbidden, map[string]string{"storage": "storage " + storage + " is not shown to the cluster's token: it needs Datastore.Audit on /storage/" + storage + ", or the storage does not exist"})
 }
 
-// writeData answers as Proxmox VE does, with the data in an envelope.
 func writeData(w http.ResponseWriter, data any) {
 	write(w, http.StatusOK, map[string]any{"data": data})
 }
 
-// writeErrors answers as Proxmox VE refuses a call, which the plugin's client shows with its
-// status.
 func writeErrors(w http.ResponseWriter, status int, errs map[string]string) {
 	write(w, status, map[string]any{"data": nil, "errors": errs})
 }

@@ -20,23 +20,15 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/release"
 )
 
-// DefaultIndex is where the appliance finds published releases: on the website, which signs the
-// latest release's index again every week, so that it has not expired.
 const DefaultIndex = "https://kubehenge.dev/releases/index.json"
 
 const (
-	// healthWait is how long the restarted interface has to answer, and healthSettle how long it
-	// then has to keep running, with systemd's restarts 5 seconds apart, before an upgrade counts.
-	healthWait   = 2 * time.Minute
-	healthSettle = 20 * time.Second
-	// privateKeyMode keeps the release key to the one who made it.
+	healthWait                 = 2 * time.Minute
+	healthSettle               = 20 * time.Second
 	privateKeyMode os.FileMode = 0o600
-	// signatureMode lets anyone read a signature, which is public.
-	signatureMode os.FileMode = 0o644
+	signatureMode  os.FileMode = 0o644
 )
 
-// releaseIndexDefault lets a mirror serve the index. Whatever the source, only an index signed by
-// the release key is used.
 func releaseIndexDefault() string {
 	if v := os.Getenv("KUBEHENGE_RELEASE_INDEX"); v != "" {
 		return v
@@ -44,8 +36,6 @@ func releaseIndexDefault() string {
 	return DefaultIndex
 }
 
-// updateCheck is the health check an upgrade must pass. It expects the certificate the interface
-// serves, which is the stored one while that reads cleanly.
 func updateCheck() *appliance.ServiceCheck {
 	return &appliance.ServiceCheck{
 		CertFile: appliance.InstallerCertificatePath, StoredFile: appliance.InterfaceCertificatePath, Address: "127.0.0.1:443", Wait: healthWait, Settle: healthSettle,
@@ -78,7 +68,6 @@ including a kill. After a run that ended itself it changes nothing.`,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			u.Spool = appliance.Spool(spool)
 			if afterStop {
-				// The unit's stop never fails for it: the run's own result is what counts.
 				if err := u.RecoverAfterStop(cmd.Context()); err != nil {
 					_, _ = fmt.Fprintln(cmd.ErrOrStderr(), "kubehenge update --after-stop:", err)
 				}
@@ -90,12 +79,10 @@ including a kill. After a run that ended itself it changes nothing.`,
 					return err //nolint:wrapcheck // the updater's own words, which the journal shows as they are
 				}
 				if err != nil {
-					// The interface starts all the same: it served on whatever is in place before.
 					_, _ = fmt.Fprintln(cmd.ErrOrStderr(), "kubehenge update --recover:", err)
 				}
 				return nil
 			}
-			// No overall timeout: each download ends once nothing arrives for a while.
 			u.HTTP = savedProxyClient(u.ApplianceDir, "", 0)
 			return u.Run(cmd.Context())
 		},
@@ -116,8 +103,6 @@ func newReleaseCommand() *cobra.Command {
 	}
 	keys := release.PublicKeys()
 	maintainer := []*cobra.Command{newPinsCommand(), newKeygenCommand(), newSignCommand(keys), newIndexCommand(keys), newRenewCommand(keys)}
-	// Only Kubehenge's maintainers make release keys and indexes, so the help leaves them out. They
-	// still run.
 	for _, c := range maintainer {
 		c.Hidden = true
 	}
@@ -125,11 +110,8 @@ func newReleaseCommand() *cobra.Command {
 	return cmd
 }
 
-// pinsTimeout bounds pinning, a few hundred small downloads.
 const pinsTimeout = 30 * time.Minute
 
-// pinsSources are where pinning reads releases: GitHub's API, its release downloads and its raw
-// files. Tests point them at a server of their own.
 var pinsSources = struct{ api, github, raw, registry string }{
 	api: "https://api.github.com", github: "https://github.com", raw: "https://raw.githubusercontent.com", registry: "https://ghcr.io",
 }
@@ -175,7 +157,6 @@ no signature.`,
 				Checksums: &provisioner.ReleaseChecksums{HTTP: client, GitHub: pinsSources.github, Raw: pinsSources.raw},
 			}
 			added, err := pinner.Pin(ctx, pins)
-			// What was pinned before an error is kept: a pin never changes, so the next run goes on from it.
 			if writeErr := os.WriteFile(args[0], []byte(pins.Format(provisioner.PinsHeader(string(raw)))), signatureMode); writeErr != nil { //nolint:gosec // a public list
 				return fmt.Errorf("the pins: %w", writeErr)
 			}
@@ -220,11 +201,6 @@ func newKeygenCommand() *cobra.Command {
 	}
 }
 
-// newSignCommand signs with keys whose public halves are trusted, the release keys built into this
-// binary. A signature from any other key would be refused by every appliance, and by the next
-// release's index build, which checks the previous index against them. Each key signs a line of
-// its own: during a rotation the old key and the new one both sign, so that appliances trusting
-// either take the index. A build without release keys signs with any key.
 func newSignCommand(trusted []ed25519.PublicKey) *cobra.Command {
 	return &cobra.Command{
 		Use:   "sign KEY... INDEX",
@@ -261,8 +237,6 @@ func newSignCommand(trusted []ed25519.PublicKey) *cobra.Command {
 	}
 }
 
-// readReleaseKey reads a private release key and its public half, one of trusted unless that is
-// empty.
 func readReleaseKey(path string, trusted []ed25519.PublicKey) (ed25519.PrivateKey, ed25519.PublicKey, error) {
 	raw, err := os.ReadFile(path) //nolint:gosec // the file the person running the command named
 	if err != nil {
@@ -283,8 +257,6 @@ func readReleaseKey(path string, trusted []ed25519.PublicKey) (ed25519.PrivateKe
 	return key, pub, nil
 }
 
-// newRenewCommand writes the published index again with a new expiry, for signing: the releases
-// it lists stay as they are, checked against this build's release keys.
 func newRenewCommand(keys []ed25519.PublicKey) *cobra.Command {
 	return &cobra.Command{
 		Use:   "renew INDEX",
@@ -306,7 +278,6 @@ whatever its own expiry. Sign the result with "kubehenge release sign".`,
 	}
 }
 
-// writeIndex writes ix to standard output, expiring release.Validity from now.
 func writeIndex(cmd *cobra.Command, ix *release.Index) error {
 	ix.Renew(time.Now())
 	out, err := ix.Marshal()
@@ -361,8 +332,6 @@ result with "kubehenge release sign".`,
 	return cmd
 }
 
-// previousIndex is the published index at path, checked against keys whatever its expiry, since
-// it is being signed again.
 func previousIndex(path string, keys []ed25519.PublicKey) (*release.Index, error) {
 	raw, err := os.ReadFile(path) //nolint:gosec // the file the person running the command named
 	if err != nil {

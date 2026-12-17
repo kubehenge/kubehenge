@@ -5,8 +5,6 @@ import (
 	"time"
 )
 
-// Where a cluster stands, as the interface's Health page ranks it. The ranking is web/src/fleet.tsx's
-// standing(), and both run web/src/standing.cases.json.
 const (
 	groupHealthy = "healthy"
 	groupRunning = "running"
@@ -16,7 +14,6 @@ const (
 	topologyReconciled = "TopologyReconciled"
 	verdictUnreachable = "unreachable"
 
-	// provisioningGrace is how long a cluster that is not available yet counts as coming up.
 	provisioningGrace = time.Hour
 )
 
@@ -52,7 +49,6 @@ type clusterTalos struct {
 	Failed    string `json:"failed"`
 }
 
-// clusterState is the part of the interface's cluster answer that standing reads.
 type clusterState struct {
 	Created         time.Time          `json:"created"`
 	Deleting        bool               `json:"deleting"`
@@ -84,8 +80,6 @@ func (r clusterReplicas) steady() bool {
 func needs(verdict string) standing  { return standing{groupNeeds, verdict} }
 func moving(verdict string) standing { return standing{groupRunning, verdict} }
 
-// standingOf sums up a cluster from its own answer first, then, for one that says nothing is wrong
-// or under way, from what its health page found.
 func standingOf(c *clusterState, h *healthAnswer, now time.Time) standing {
 	if c.Deleting {
 		if (c.Deletion == nil || c.Deletion.Abandoned == nil) && c.condition("DeletionStalled") != nil {
@@ -142,7 +136,6 @@ func templateWait(c *clusterState) (standing, bool) {
 	return moving("Waiting"), true
 }
 
-// comingUp is how far a cluster that is not available yet is.
 func comingUp(c *clusterState, now time.Time) standing {
 	switch {
 	case slices.ContainsFunc(c.Conditions, func(x clusterCondition) bool {
@@ -188,8 +181,6 @@ func underWay(c *clusterState) (standing, bool) {
 	return standing{}, false
 }
 
-// finding is the worst its health page found in a cluster, if it found anything. A workload's pods
-// say nothing of the cluster itself.
 func finding(h *healthAnswer) (standing, bool) {
 	if h == nil {
 		return standing{}, false

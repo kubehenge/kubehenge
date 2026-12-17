@@ -12,13 +12,10 @@ import (
 
 const nodeCustomisationVariable = "nodeCustomisation"
 
-// nodeRoles maps the role names of the flags to the ones the cluster variable holds.
 var nodeRoles = map[string]string{"control-plane": "controlPlane", "worker": "worker"}
 
-// nodeFileModes are the permissions the cluster variable accepts for a file.
 var nodeFileModes = []string{"0400", "0440", "0444", "0600", "0640", "0644", "0700", "0750", "0755"}
 
-// nodeCustomFlags are the repeatable flags that build the cluster variable nodeCustomisation.
 type nodeCustomFlags struct {
 	files, commands                          []string
 	kubeletArgs, apiServerArgs               []string
@@ -44,7 +41,6 @@ func (n *nodeCustomFlags) any() bool {
 		n.auditPolicyConfigMap != "" || n.auditWebhookSecret != ""
 }
 
-// value is the variable's value the flags describe.
 func (n *nodeCustomFlags) value() (map[string]any, error) {
 	v := map[string]any{}
 	if err := n.addLists(v); err != nil {
@@ -115,7 +111,6 @@ func (n *nodeCustomFlags) addLists(v map[string]any) error {
 	return nil
 }
 
-// parseNodeRoles reads control-plane, worker or both joined by |.
 func parseNodeRoles(s string) ([]any, error) {
 	var roles []any
 	for r := range strings.SplitSeq(s, "|") {
@@ -128,7 +123,6 @@ func parseNodeRoles(s string) ([]any, error) {
 	return roles, nil
 }
 
-// parseNodeFile reads PATH=SOURCE[,mode=MODE][,roles=ROLES].
 func parseNodeFile(s string) (map[string]any, error) {
 	const usage = "give PATH=SOURCE[,mode=0640][,roles=control-plane|worker]"
 	path, rest, ok := strings.Cut(s, "=")
@@ -175,7 +169,6 @@ func parseNodeFile(s string) (map[string]any, error) {
 	return file, nil
 }
 
-// parseNodeCommand reads CMD, optionally prefixed control-plane: or worker:.
 func parseNodeCommand(s string) (map[string]any, error) {
 	command := map[string]any{}
 	run := s
@@ -192,8 +185,6 @@ func parseNodeCommand(s string) (map[string]any, error) {
 	return command, nil
 }
 
-// mergeNodeCustomisation puts the flags' value into the create request's variables. Lists of the
-// request grow by the flags' entries, and the request's audit policy and webhook give way to the flags'.
 func mergeNodeCustomisation(request []byte, flagValue map[string]any) ([]byte, error) {
 	var req map[string]any
 	if err := json.Unmarshal(request, &req); err != nil || req == nil {

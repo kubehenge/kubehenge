@@ -12,7 +12,6 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/pve"
 )
 
-// newTokenJobCommand runs in the Jobs the controller starts for what its own token may not do.
 func newTokenJobCommand(conn *pve.Config) *cobra.Command {
 	var input, result string
 	var useFallbacks func() error
@@ -39,7 +38,6 @@ KUBEHENGE_JOB names the Job, from the pod's batch.kubernetes.io/job-name label.`
 			default:
 				return fmt.Errorf("no token Job %q. Use ha or guest-agent", args[0])
 			}
-			// A missing token or CA is reported as the request's result, which the controller shows.
 			c, connErr := pve.Connect(*conn)
 			return provisioner.ServeTokenJob(cmd.Context(), input, os.Getenv("KUBEHENGE_JOB"), result,
 				func(ctx context.Context, request []byte) (string, error) {

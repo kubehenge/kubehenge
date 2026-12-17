@@ -19,21 +19,14 @@ import (
 )
 
 const (
-	// maxUnused is how many unused disks Proxmox VE lets a VM have, unused0 to unused255. A copy
-	// lands on a holder while it has room for one more: detaching the copy takes an unused slot.
-	maxUnused = 256
-	// maxSCSI is how many SCSI disks a VM may have, scsi0 to scsi30.
-	maxSCSI = 31
-	// copyTimeout bounds one copy, far beyond what copying a volume on a node's own disks takes, so
-	// that a task Proxmox VE never ends does not hold the cluster's other copies for good.
+	// Proxmox VE lets a VM have unused0 to unused255 and scsi0 to scsi30.
+	maxUnused   = 256
+	maxSCSI     = 31
 	copyTimeout = 24 * time.Hour
 )
 
-// errRefused is a copy that is not the cluster's to make.
 var errRefused = errors.New("refused")
 
-// copyAsk is a copy as the plugin asks for it: Source, a volume ID on Node, into Target, a name on
-// the same storage, on TargetNode when that is another node.
 type copyAsk struct {
 	Storage    string
 	Source     string
@@ -42,14 +35,11 @@ type copyAsk struct {
 	TargetNode string
 }
 
-// job is a copy under way, which the calls asking for it wait on. The copy goes on when they give
-// up, so that the plugin's next call finds it done or still going.
 type job struct {
 	done chan struct{}
 	err  error
 }
 
-// startCopy starts the copy, or finds it started. The copy outlives ctx, the call that asks for it.
 func (p *Proxy) startCopy(ctx context.Context, c *pve, ask *copyAsk) *job {
 	p.jobsMu.Lock()
 	defer p.jobsMu.Unlock()
@@ -74,8 +64,6 @@ func (p *Proxy) startCopy(ctx context.Context, c *pve, ask *copyAsk) *job {
 	return j
 }
 
-// makeCopy makes the copy, one at a time for the cluster, so that no two hold one holder's
-// configuration at once, and records it. A copy recorded as done is not made again.
 func (p *Proxy) makeCopy(ctx context.Context, c *pve, ask *copyAsk) error {
 	p.copying.Lock()
 	defer p.copying.Unlock()
@@ -105,7 +93,6 @@ func (p *Proxy) makeCopy(ctx context.Context, c *pve, ask *copyAsk) error {
 	return nil
 }
 
-// plan checks the copy, chooses its holder and records it before anything changes.
 func (p *Proxy) plan(ctx context.Context, c *pve, ask *copyAsk) (Copy, error) {
 	holders, err := p.holders(ctx, c)
 	if err != nil {
@@ -147,8 +134,6 @@ func (p *Proxy) plan(ctx context.Context, c *pve, ask *copyAsk) (Copy, error) {
 	return rec, nil
 }
 
-// check refuses a copy that is not of one of the cluster's own volumes, or not named as the plugin
-// names the cluster's volumes, after its volume owner VM.
 func (p *Proxy) check(ask *copyAsk, holders []vm) error {
 	storage, name, ok := splitVolID(ask.Source)
 	switch {
@@ -159,8 +144,6 @@ func (p *Proxy) check(ask *copyAsk, holders []vm) error {
 	case ask.Node == "" || strings.ContainsAny(ask.Node, "/:"):
 		return fmt.Errorf("%w: %q is not a node's name", errRefused, ask.Node)
 	case ask.TargetNode != "" && ask.TargetNode != ask.Node:
-		// The copy is imported on the holder's node, and the storages copies are made on are each
-		// node's own, so the source has to be on the same node.
 		return fmt.Errorf("%w: a copy stays on its source's node %s, and cannot land on node %s", errRefused, ask.Node, ask.TargetNode)
 	}
 	owners := []int{p.Owner}
@@ -176,9 +159,6 @@ func (p *Proxy) check(ask *copyAsk, holders []vm) error {
 	return nil
 }
 
-// copyInto imports the volume into the holder's slot, unless an earlier try did, and detaches it.
-// Any volume of the holder that is not among its volumes before is the copy's: copies onto one
-// holder go one at a time.
 func (p *Proxy) copyInto(ctx context.Context, c *pve, rec *Copy) error {
 	cfg, err := c.config(ctx, rec.Node, rec.Holder)
 	if err != nil {
@@ -195,13 +175,9 @@ func (p *Proxy) copyInto(ctx context.Context, c *pve, rec *Copy) error {
 	return p.keep(ctx, c, rec, cfg)
 }
 
-// importCopy imports the volume into the holder's slot, recording the task first, and waits for
-// the task.
 func (p *Proxy) importCopy(ctx context.Context, c *pve, rec *Copy) error {
 	if rec.Task == "" {
-		// A proxy that stopped after asking and before recording the task asks again: while that
-		// task still holds the holder's configuration, Proxmox VE refuses, and the plugin's next
-		// call finds its copy.
+		// While an earlier try's import task holds the holder's configuration, Proxmox VE refuses a new one.
 		params := url.Values{rec.Slot: {rec.Storage + ":0,import-from=" + rec.Source + ",format=raw"}}
 		if err := c.call(ctx, http.MethodPost, vmPath(rec.Node, rec.Holder)+"/config", params, &rec.Task); err != nil {
 			return p.forget(ctx, rec, fmt.Errorf("starting the copy: %w", err))
@@ -223,8 +199,6 @@ func (p *Proxy) importCopy(ctx context.Context, c *pve, rec *Copy) error {
 	return nil
 }
 
-// keep detaches the copy from its slot, deletes any other volume an earlier try left, and records
-// the copy as done.
 func (p *Proxy) keep(ctx context.Context, c *pve, rec *Copy, cfg vmConfig) error {
 	found := newVolumes(cfg, rec)
 	if len(found) == 0 {
@@ -235,7 +209,6 @@ func (p *Proxy) keep(ctx context.Context, c *pve, rec *Copy, cfg vmConfig) error
 		kept = v
 	}
 	for _, v := range found {
-		// A disk turns into an unused one when deleted from the VM that owns it.
 		if key := cfg.keyOf(v); !strings.HasPrefix(key, "unused") {
 			if err := c.call(ctx, http.MethodPut, vmPath(rec.Node, rec.Holder)+"/config", url.Values{"delete": {key}}, nil); err != nil {
 				return fmt.Errorf("detaching %s from holder VM %d: %w", v, rec.Holder, err)
@@ -265,7 +238,6 @@ func (p *Proxy) keep(ctx context.Context, c *pve, rec *Copy, cfg vmConfig) error
 	return nil
 }
 
-// newVolumes are the volumes of the holder that it did not have before the copy, sorted.
 func newVolumes(cfg vmConfig, rec *Copy) []string {
 	var found []string
 	for _, v := range cfg.volumes() {
@@ -277,7 +249,6 @@ func newVolumes(cfg vmConfig, rec *Copy) []string {
 	return found
 }
 
-// forget deletes the record of a copy that did not happen, so that the next call starts it afresh.
 func (p *Proxy) forget(ctx context.Context, rec *Copy, why error) error {
 	if err := p.dropRecord(ctx, rec); err != nil {
 		return errors.Join(why, fmt.Errorf("deleting the copy's record: %w", err))
@@ -285,8 +256,6 @@ func (p *Proxy) forget(ctx context.Context, rec *Copy, why error) error {
 	return why
 }
 
-// dropRecord removes a record's finalizer and deletes it. A record a user deleted is gone with the
-// finalizer.
 func (p *Proxy) dropRecord(ctx context.Context, rec *Copy) error {
 	cm := &corev1.ConfigMap{}
 	if err := p.Client.Get(ctx, client.ObjectKey{Namespace: Namespace, Name: rec.Name}, cm); err != nil {
@@ -306,7 +275,6 @@ func ignoreNotFound(err error) error {
 	return nil
 }
 
-// deleteUnused deletes an unused disk of a VM, which deletes its volume.
 func deleteUnused(ctx context.Context, c *pve, node string, vmid int, cfg vmConfig, volid string) error {
 	key := cfg.keyOf(volid)
 	if key == "" {
@@ -325,8 +293,6 @@ func deleteUnused(ctx context.Context, c *pve, node string, vmid int, cfg vmConf
 	return deleteUnused(ctx, c, node, vmid, cfg, volid)
 }
 
-// deleteCopy deletes a copy's volume, through the holder it is an unused disk of, and then its
-// record.
 func (p *Proxy) deleteCopy(ctx context.Context, c *pve, rec *Copy) error {
 	p.copying.Lock()
 	defer p.copying.Unlock()
@@ -344,7 +310,6 @@ func (p *Proxy) deleteCopy(ctx context.Context, c *pve, rec *Copy) error {
 	return nil
 }
 
-// record reads a copy's record.
 func (p *Proxy) record(ctx context.Context, storage, volume string) (Copy, bool, error) {
 	cm := &corev1.ConfigMap{}
 	err := p.Client.Get(ctx, client.ObjectKey{Namespace: Namespace, Name: recordName(storage, volume)}, cm)
@@ -364,10 +329,6 @@ func (p *Proxy) record(ctx context.Context, storage, volume string) (Copy, bool,
 	return rec, true, nil
 }
 
-// holders are the cluster's holder VMs: those the token sees by the holders' name, which carries
-// the cluster's identity. Proxmox VE names a VM's pool only to Pool.Audit on it, which the
-// cluster's token lacks, so the token seeing the VM at all, through its role on its own pool,
-// stands for it. A pool named is checked.
 func (p *Proxy) holders(ctx context.Context, c *pve) ([]vm, error) {
 	all, err := c.vms(ctx)
 	if err != nil {
@@ -383,7 +344,6 @@ func (p *Proxy) holders(ctx context.Context, c *pve) ([]vm, error) {
 	return holders, nil
 }
 
-// holderWithRoom is the first holder on the node with room for one more copy.
 func holderWithRoom(ctx context.Context, c *pve, holders []vm, node string) (vm, vmConfig, error) {
 	for _, h := range holders {
 		if h.Node != node {
@@ -400,12 +360,10 @@ func holderWithRoom(ctx context.Context, c *pve, holders []vm, node string) (vm,
 	return vm{}, nil, fmt.Errorf("no holder VM on node %s has room for another copy yet; Kubehenge's controller adds one", node)
 }
 
-// contentEntry is a volume as a storage's content lists it.
 type contentEntry struct {
 	VolID string `json:"volid"`
 }
 
-// volumeExists reports whether a node's storage has the volume.
 func volumeExists(ctx context.Context, c *pve, node, storage, volid string) (bool, error) {
 	var content []contentEntry
 	path := "/nodes/" + url.PathEscape(node) + "/storage/" + url.PathEscape(storage) + "/content"
@@ -415,7 +373,6 @@ func volumeExists(ctx context.Context, c *pve, node, storage, volid string) (boo
 	return slices.Contains(content, contentEntry{VolID: volid}), nil
 }
 
-// refused logs a copy refused and records it as an event. Failed does the same for one that went wrong.
 func (p *Proxy) refused(ctx context.Context, ask *copyAsk, err error) {
 	p.Log.Warn("refused a volume copy", "volume", ask.Storage+":"+ask.Target, "source", ask.Source, "node", ask.Node, "reason", err.Error())
 	p.event(ctx, "VolumeCopyFailed", fmt.Sprintf("Copying %s into %s:%s: %v", ask.Source, ask.Storage, ask.Target, err))
@@ -426,7 +383,6 @@ func (p *Proxy) failed(ctx context.Context, ask *copyAsk, err error) {
 	p.event(ctx, "VolumeCopyFailed", fmt.Sprintf("Copying %s into %s:%s failed: %v", ask.Source, ask.Storage, ask.Target, err))
 }
 
-// event records a warning on the proxy's pod. If that fails, the log has it already.
 func (p *Proxy) event(ctx context.Context, reason, message string) {
 	if p.Pod.Name == "" {
 		return

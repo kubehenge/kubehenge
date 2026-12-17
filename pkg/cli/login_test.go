@@ -22,8 +22,6 @@ import (
 	"time"
 )
 
-// The commands that reach the interface have no sign-in of their own: kubehenge login is the one
-// way, and their help says so.
 func TestNoCommandHasASignInOfItsOwn(t *testing.T) {
 	t.Parallel()
 	for _, args := range [][]string{
@@ -51,8 +49,6 @@ func TestNoCommandHasASignInOfItsOwn(t *testing.T) {
 	}
 }
 
-// One login serves the appliance commands and the cluster commands alike, and is kept readable by
-// its owner alone.
 func TestOneLoginServesEveryCommand(t *testing.T) {
 	t.Parallel()
 	f := newFakeInterface(t)
@@ -74,8 +70,6 @@ func TestOneLoginServesEveryCommand(t *testing.T) {
 	}
 }
 
-// A signed-in build on several nodes, which only the direct way does, asks for the token it needs
-// rather than for a login.
 func TestSeveralTemplateNodesAskForAToken(t *testing.T) {
 	t.Parallel()
 	f := newFakeInterface(t)
@@ -87,7 +81,6 @@ func TestSeveralTemplateNodesAskForAToken(t *testing.T) {
 	}
 }
 
-// A password login says it is the CLI's, which the interface keeps for longer than a browser's.
 func TestAPasswordLoginSaysItIsTheCLIs(t *testing.T) {
 	t.Parallel()
 	f := newFakeInterface(t)
@@ -99,7 +92,6 @@ func TestAPasswordLoginSaysItIsTheCLIs(t *testing.T) {
 	}
 }
 
-// A login ends with kubehenge logout, which also ends the session at the interface.
 func TestLogoutEndsTheSessionAndForgetsTheLogin(t *testing.T) {
 	t.Parallel()
 	f := newFakeInterface(t)
@@ -117,8 +109,6 @@ func TestLogoutEndsTheSessionAndForgetsTheLogin(t *testing.T) {
 	}
 }
 
-// A new login ends the session of the one it replaces, which nothing could use any more. A login
-// that failed ends nothing, and an interface that is gone holds no new login up.
 func TestANewLoginEndsTheOneItReplaces(t *testing.T) {
 	t.Parallel()
 	f := newFakeInterface(t)
@@ -154,7 +144,6 @@ func TestANewLoginEndsTheOneItReplaces(t *testing.T) {
 	}
 }
 
-// A login that cannot be kept ends its own session and leaves the one on file, which still works.
 func TestALoginThatCannotBeKeptEndsItself(t *testing.T) {
 	t.Parallel()
 	if os.Geteuid() == 0 {
@@ -186,8 +175,6 @@ func TestALoginThatCannotBeKeptEndsItself(t *testing.T) {
 	}
 }
 
-// A command still running when kubehenge login replaces its login carries on with the new one. It
-// stops once no other login for its interface is on file.
 func TestARunningCommandTakesOverANewLogin(t *testing.T) {
 	t.Parallel()
 	f := newFakeInterface(t)
@@ -210,7 +197,6 @@ func TestARunningCommandTakesOverANewLogin(t *testing.T) {
 		t.Fatalf("after a new login, %s: %v", f.state(), err)
 	}
 
-	// A login at another interface ends this one's, and the command does not go on there.
 	other := newFakeInterface(t)
 	other.loginFile = f.loginFile
 	if err := other.login("admin@pve", fakePassword); err != nil {
@@ -226,7 +212,6 @@ func TestARunningCommandTakesOverANewLogin(t *testing.T) {
 	}
 }
 
-// A session the interface has ended says to log in again, not that the user is refused.
 func TestAnEndedLoginSaysToLogInAgain(t *testing.T) {
 	t.Parallel()
 	f := newFakeInterface(t)
@@ -246,8 +231,6 @@ func TestAnEndedLoginSaysToLogInAgain(t *testing.T) {
 	}
 }
 
-// The interface's own certificate given as --ca is trusted for the name it carries, so that the
-// appliance's shell can log in by its loopback address.
 func TestLoginTrustsTheCertificateItWasGivenByItsName(t *testing.T) {
 	t.Parallel()
 	f := newFakeInterface(t)
@@ -257,7 +240,6 @@ func TestLoginTrustsTheCertificateItWasGivenByItsName(t *testing.T) {
 	}
 }
 
-// A Proxmox VE API token is kept as it is, and every command sends it.
 func TestLoginKeepsAToken(t *testing.T) {
 	t.Parallel()
 	f := newFakeInterface(t)
@@ -276,7 +258,6 @@ func TestLoginKeepsAToken(t *testing.T) {
 	}
 }
 
-// An address typed without its scheme is taken as https, so that a bare host name works.
 func TestLoginTakesABareHostAsHTTPS(t *testing.T) {
 	t.Parallel()
 	f := newFakeInterface(t)
@@ -291,8 +272,6 @@ func TestLoginTakesABareHostAsHTTPS(t *testing.T) {
 	}
 }
 
-// A login given both a user and a token names the rule, and a refused certificate names the flag
-// that fixes it.
 func TestLoginRefusalsSayWhatToGive(t *testing.T) {
 	t.Parallel()
 	f := newFakeInterface(t)
@@ -306,7 +285,6 @@ func TestLoginRefusalsSayWhatToGive(t *testing.T) {
 	}
 }
 
-// Logging out twice says the second time that there was no login to end.
 func TestLogoutWithoutALoginSaysSo(t *testing.T) {
 	t.Parallel()
 	f := newFakeInterface(t)
@@ -320,8 +298,6 @@ func TestLogoutWithoutALoginSaysSo(t *testing.T) {
 	}
 }
 
-// secondFactorInterface signs in as the interface does for a user with a TOTP code: the password
-// starts a challenge session, and the right code ends it and starts the session commands use.
 func secondFactorInterface(t *testing.T) *httptest.Server {
 	t.Helper()
 	const sessionCookie = "__Host-kubehenge-session"
@@ -359,7 +335,6 @@ func secondFactorInterface(t *testing.T) *httptest.Server {
 	return srv
 }
 
-// A login with a second factor keeps the session the code starts, not the challenge's.
 func TestASecondFactorLoginKeepsTheSessionTheCodeStarts(t *testing.T) {
 	t.Parallel()
 	srv := secondFactorInterface(t)
@@ -373,8 +348,6 @@ func TestASecondFactorLoginKeepsTheSessionTheCodeStarts(t *testing.T) {
 	}
 }
 
-// Only a refused session or token says to log in again. A wrong code, or a refusal the interface
-// gives a signed-in user, shows the interface's reason, which logging in again would not change.
 func TestOnlyARefusedLoginSaysToLogInAgain(t *testing.T) {
 	t.Parallel()
 	const clocks = "Proxmox VE nodes disagree about the time. Compare timedatectl on each node and read pvecm status."
@@ -417,7 +390,6 @@ func TestOnlyARefusedLoginSaysToLogInAgain(t *testing.T) {
 	}
 }
 
-// expiredCertificate is a self-signed certificate for 127.0.0.1 that expired an hour ago.
 func expiredCertificate(t *testing.T) tls.Certificate {
 	t.Helper()
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
@@ -436,9 +408,6 @@ func expiredCertificate(t *testing.T) tls.Certificate {
 	return tls.Certificate{Certificate: [][]byte{der}, PrivateKey: key}
 }
 
-// The appliance's shell logs in with the appliance's own certificate once it has expired, and the
-// appliance commands reach it, as the way to recover. The cluster commands still check the clock,
-// and another expired certificate is not trusted.
 func TestAnExpiredApplianceCertificateKeepsTheApplianceCommands(t *testing.T) {
 	t.Parallel()
 	f := newFakeInterface(t)
@@ -468,8 +437,6 @@ func TestAnExpiredApplianceCertificateKeepsTheApplianceCommands(t *testing.T) {
 	}
 }
 
-// expiredFakeInterface is a fake that presents a certificate expired an hour ago, as an appliance
-// does whose own certificate ran out.
 func expiredFakeInterface(t *testing.T) *fakeInterface {
 	t.Helper()
 	f := newFakeInterface(t)
@@ -482,8 +449,6 @@ func expiredFakeInterface(t *testing.T) *fakeInterface {
 	return f
 }
 
-// Through the appliance's expired certificate, a new login still ends the one it replaces and
-// logout still ends the session.
 func TestSessionsEndThroughAnExpiredApplianceCertificate(t *testing.T) {
 	t.Parallel()
 	f := expiredFakeInterface(t)
@@ -503,8 +468,6 @@ func TestSessionsEndThroughAnExpiredApplianceCertificate(t *testing.T) {
 	}
 }
 
-// Logout says when it could not end the session, and forgets the login all the same. A session the
-// interface has ended already is signed out.
 func TestLogoutSaysWhenTheSessionLivesOn(t *testing.T) {
 	t.Parallel()
 	f := newFakeInterface(t)
@@ -531,9 +494,6 @@ func TestLogoutSaysWhenTheSessionLivesOn(t *testing.T) {
 	}
 }
 
-// A running command keeps trusting the interface as it did when it started, whatever the login it
-// takes over says: the appliance's expired certificate stays trusted, and another CA on file is not
-// taken.
 func TestARunningCommandKeepsItsTrust(t *testing.T) {
 	t.Parallel()
 	f := expiredFakeInterface(t)
@@ -556,7 +516,6 @@ func TestARunningCommandKeepsItsTrust(t *testing.T) {
 		t.Fatalf("after a new login, %s: %v", f.state(), err)
 	}
 
-	// A third login, kept in the command's file with a CA that does not vouch for the interface.
 	elsewhere := filepath.Join(t.TempDir(), "login.json")
 	if _, err = runIn(t, elsewhere, "login", f.srv.URL, "--ca", f.certFile(), "--user", "admin@pve", "--password-file", writeTemp(t, fakePassword)); err != nil {
 		t.Fatal(err)
@@ -578,8 +537,6 @@ func TestARunningCommandKeepsItsTrust(t *testing.T) {
 	}
 }
 
-// signedBy is a certificate for 127.0.0.1 valid from notBefore to notAfter, signed by parent and
-// its key, or self-signed as a CA where parent is nil.
 func signedBy(t *testing.T, parent *tls.Certificate, notBefore, notAfter time.Time) tls.Certificate {
 	t.Helper()
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
@@ -607,7 +564,6 @@ func signedBy(t *testing.T, parent *tls.Certificate, notBefore, notAfter time.Ti
 	return tls.Certificate{Certificate: [][]byte{der}, PrivateKey: key}
 }
 
-// serving is the fake's interface served with whatever certificate *cert holds at each handshake.
 func serving(t *testing.T, f *fakeInterface, cert *tls.Certificate) *httptest.Server {
 	t.Helper()
 	f.srv.Close()
@@ -629,8 +585,6 @@ func pemOf(cert *tls.Certificate) []byte {
 	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: cert.Certificate[0]})
 }
 
-// An expired CA given as --ca vouches for no certificate it signed, even one valid when it was:
-// only the very certificate in the file is trusted past its expiry.
 func TestAnExpiredCAVouchesForNoOtherCertificate(t *testing.T) {
 	t.Parallel()
 	start := time.Now().Add(-30 * 24 * time.Hour)
@@ -644,8 +598,6 @@ func TestAnExpiredCAVouchesForNoOtherCertificate(t *testing.T) {
 	}
 }
 
-// The appliance renews its certificate in place, and the login made with --ca on that file keeps
-// working. With the file gone, the refusal names the login that fixes it.
 func TestARenewedCertificateKeepsTheLogin(t *testing.T) {
 	t.Parallel()
 	f := newFakeInterface(t)
@@ -674,7 +626,6 @@ func TestARenewedCertificateKeepsTheLogin(t *testing.T) {
 	}
 }
 
-// A --ca file without a certificate is named, and logging in again with it would not help.
 func TestACAFileWithoutACertificateIsNamed(t *testing.T) {
 	t.Parallel()
 	f := newFakeInterface(t)
@@ -685,8 +636,6 @@ func TestACAFileWithoutACertificateIsNamed(t *testing.T) {
 	}
 }
 
-// An answer is written whole however large, up to what the interface takes back as an export, and
-// one past that is refused rather than cut.
 func TestAnAnswerIsWrittenWholeOrRefused(t *testing.T) {
 	t.Parallel()
 	kubeconfig := "apiVersion: v1\nkind: Config\n# " + strings.Repeat("x", 5<<20) + "\n"
@@ -707,7 +656,6 @@ func TestAnAnswerIsWrittenWholeOrRefused(t *testing.T) {
 	}
 }
 
-// zeros reads as an endless run of zero bytes.
 type zeros struct{}
 
 func (zeros) Read(p []byte) (int, error) {
@@ -715,7 +663,6 @@ func (zeros) Read(p []byte) (int, error) {
 	return len(p), nil
 }
 
-// --user signs in by password although the token variable is set, as a flag beats the environment.
 func TestUserBeatsTheTokenVariable(t *testing.T) {
 	f := newFakeInterface(t)
 	t.Setenv("KUBEHENGE_PROXMOX_TOKEN", "dev@pve!ci=secret")
@@ -727,7 +674,6 @@ func TestUserBeatsTheTokenVariable(t *testing.T) {
 	}
 }
 
-// A command that reads the login while another command saves one reads a whole login.
 func TestALoginIsReadWholeWhileAnotherIsSaved(t *testing.T) {
 	t.Parallel()
 	ctx := context.WithValue(t.Context(), loginFileKey{}, filepath.Join(t.TempDir(), "login.json"))
@@ -764,7 +710,6 @@ func TestALoginIsReadWholeWhileAnotherIsSaved(t *testing.T) {
 	}
 }
 
-// envContext trusts the fake's certificate by the system roots, as a run in CI trusts a company CA.
 func (f *fakeInterface) envContext() context.Context {
 	f.t.Helper()
 	pool := x509.NewCertPool()
@@ -774,7 +719,6 @@ func (f *fakeInterface) envContext() context.Context {
 	return context.WithValue(ctx, loginFileKey{}, f.loginFile)
 }
 
-// KUBEHENGE_URL with the token variable signs in for one run and writes no file.
 func TestTheEnvironmentSignsInWithoutAFile(t *testing.T) {
 	f := newFakeInterface(t)
 	f.token = "dev@pve!ci=secret"
@@ -793,7 +737,6 @@ func TestTheEnvironmentSignsInWithoutAFile(t *testing.T) {
 	}
 }
 
-// The variables win over a login file, as GH_TOKEN wins over gh's.
 func TestTheEnvironmentBeatsTheLoginFile(t *testing.T) {
 	f := newFakeInterface(t)
 	f.token = "dev@pve!ci=secret"
@@ -812,7 +755,6 @@ func TestTheEnvironmentBeatsTheLoginFile(t *testing.T) {
 	}
 }
 
-// KUBEHENGE_URL without the token variable is an error that names the token.
 func TestTheURLWithoutATokenNamesTheToken(t *testing.T) {
 	f := newFakeInterface(t)
 	t.Setenv("KUBEHENGE_URL", "https://kubehenge.example.org")
@@ -822,7 +764,6 @@ func TestTheURLWithoutATokenNamesTheToken(t *testing.T) {
 	}
 }
 
-// The token variable alone, as a template-only job sets it, leaves the login file in use.
 func TestTheTokenAloneUsesTheLoginFile(t *testing.T) {
 	f := newFakeInterface(t)
 	t.Setenv("KUBEHENGE_URL", "")
@@ -840,7 +781,6 @@ func TestTheTokenAloneUsesTheLoginFile(t *testing.T) {
 	}
 }
 
-// KUBEHENGE_CA is read as login's --ca is, so that no system trust is needed.
 func TestTheEnvironmentTakesItsCAFromKubehengeCA(t *testing.T) {
 	f := newFakeInterface(t)
 	f.token = "dev@pve!ci=secret"

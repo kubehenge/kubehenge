@@ -17,8 +17,6 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 )
 
-// pluginCalls are the calls the CSI plugin's controller makes to attach, detach and delete a
-// volume, and the zone check before each, whose empty answer reads as a volume gone.
 var pluginCalls = []struct{ name, method, path string }{
 	{"zone check", http.MethodGet, "/cluster/resources"},
 	{"attach", http.MethodPost, "/nodes/pve1/qemu/101/config"},
@@ -26,11 +24,6 @@ var pluginCalls = []struct{ name, method, path string }{
 	{"delete", http.MethodDelete, "/nodes/pve1/storage/local-zfs/content/vm-4242-pvc-1"},
 }
 
-// failsForBoth reports whether both of the plugin's releases read an answer as an error. The held
-// release's client (luthermonson/go-proxmox, Client.Req and handleResponse) errs only on 400, 401,
-// 403, 500 and 501, and decodes any other status as an empty success. The newest release's client
-// (go-proxmox-rest) errs on every status from 400 on, and reads a 500 whose message says something
-// does not exist as that thing gone.
 func failsForBoth(status int, errs map[string]string) bool {
 	switch status {
 	case http.StatusBadRequest, http.StatusUnauthorized, http.StatusForbidden, http.StatusInternalServerError, http.StatusNotImplemented:
@@ -48,7 +41,6 @@ func failsForBoth(status int, errs map[string]string) bool {
 	return len(errs) > 0
 }
 
-// proxyHarness serves p in front of upstream with the workload client kube.
 func proxyHarness(t *testing.T, upstream string, kube client.Client, direct bool) *harness {
 	t.Helper()
 	u, err := url.Parse(upstream)
@@ -65,7 +57,6 @@ func proxyHarness(t *testing.T, upstream string, kube client.Client, direct bool
 	return &harness{srv: srv, kube: kube, log: log, p: p}
 }
 
-// unreachable is the address of a Proxmox VE that no longer answers.
 func unreachable(t *testing.T) string {
 	t.Helper()
 	gone := httptest.NewServer(http.NotFoundHandler())
@@ -73,8 +64,6 @@ func unreachable(t *testing.T) string {
 	return gone.URL
 }
 
-// What the proxy answers itself when it cannot do a call, the plugin's releases both read as a
-// failure: attaching, detaching or deleting through it never reads as done when it was not.
 func TestProxyFailuresAreFailuresToBothReleases(t *testing.T) {
 	t.Parallel()
 	unreadable := fake.NewClientBuilder().WithInterceptorFuncs(interceptor.Funcs{
@@ -101,8 +90,6 @@ func TestProxyFailuresAreFailuresToBothReleases(t *testing.T) {
 	}
 }
 
-// A cluster that makes no copies and has none left gets a proxy that never reads the copies'
-// records: every call but the storage's configuration reaches Proxmox VE as it came.
 func TestDirectProxyReadsNoRecords(t *testing.T) {
 	t.Parallel()
 	var asked atomic.Int32

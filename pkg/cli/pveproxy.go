@@ -42,7 +42,6 @@ It holds no token and listens on loopback over plain HTTP.`,
 	return cmd
 }
 
-// loopbackAddress reports whether listen is a loopback IP address with a port.
 func loopbackAddress(listen string) bool {
 	host, _, err := net.SplitHostPort(listen)
 	if err != nil {
@@ -65,16 +64,12 @@ func runPVEProxy(ctx context.Context, conn *pve.Config, listen string) error {
 	return serveProxy(ctx, listen, pveRelay(upstream, transport, log))
 }
 
-// maxRelayBody bounds a request body the relay holds in memory, so that it can send it again to
-// another address. Proxmox VE's own calls are far smaller.
 const maxRelayBody = 1 << 20
 
-// pveRelay passes every call on to upstream unchanged.
 func pveRelay(upstream *url.URL, transport http.RoundTripper, log *slog.Logger) http.Handler {
 	proxy := relayProxy(upstream, transport, log)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Body != nil && r.Body != http.NoBody {
-			// The failover transport sends a body again only where the request can make it anew.
 			body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxRelayBody))
 			if tooLarge := (*http.MaxBytesError)(nil); errors.As(err, &tooLarge) {
 				http.Error(w, "the request is larger than the relay holds", http.StatusRequestEntityTooLarge)
