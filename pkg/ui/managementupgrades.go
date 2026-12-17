@@ -284,7 +284,7 @@ func (s *Server) upgradesAfterApply(ctx context.Context, t *pve.Ticket, passphra
 func (s *Server) keepUnattended(w http.ResponseWriter, r *http.Request, u user) {
 	a, up := s.Appliance, s.Upgrades
 	if a == nil || up == nil {
-		writeError(w, http.StatusNotFound, "Automatic upgrades run only on the appliance, and this is not running on one.")
+		writeError(w, http.StatusNotFound, "Automatic upgrades run only on the appliance.")
 		return
 	}
 	var req struct {
@@ -341,7 +341,7 @@ func (s *Server) keepUnattended(w http.ResponseWriter, r *http.Request, u user) 
 func (s *Server) replaceUnattendedToken(w http.ResponseWriter, r *http.Request, u user) {
 	a, up := s.Appliance, s.Upgrades
 	if a == nil || up == nil {
-		writeError(w, http.StatusNotFound, "Automatic upgrades run only on the appliance, and this is not running on one.")
+		writeError(w, http.StatusNotFound, "Automatic upgrades run only on the appliance.")
 		return
 	}
 	if !s.require(w, r, u, "/", setupPrivileges...) {
@@ -407,7 +407,7 @@ func (s *Server) replaceUnattendedToken(w http.ResponseWriter, r *http.Request, 
 func (s *Server) forgetUnattended(w http.ResponseWriter, r *http.Request, u user) {
 	a, up := s.Appliance, s.Upgrades
 	if a == nil || up == nil {
-		writeError(w, http.StatusNotFound, "Automatic upgrades run only on the appliance, and this is not running on one.")
+		writeError(w, http.StatusNotFound, "Automatic upgrades run only on the appliance.")
 		return
 	}
 	if !s.require(w, r, u, "/", setupPrivileges...) {
@@ -680,7 +680,7 @@ func (s *Server) findUpgradeWait(found *notifyFound) {
 	}
 	found.problems = append(found.problems, notify.Notice{
 		Key: notifyUpgradeWaitKey, Severity: notify.Warning, Title: "Management cluster upgrade is waiting",
-		Text: "Busy: " + strings.Join(w.clusters, ", ") + ". Each is upgrading or restoring, or is paused or holds a stale annotation. " +
+		Text: "Busy: " + strings.Join(w.clusters, ", ") + ". Each is upgrading or restoring, or is paused or marked busy by mistake. " +
 			"Unpause it, or remove " + provisioner.TalosUpgradingAnnotation + " or " + provisioner.EtcdRestoreAnnotation + " if none runs.",
 		Link: s.notifyLink("/administration/management"),
 	})

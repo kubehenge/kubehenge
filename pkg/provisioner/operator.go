@@ -130,10 +130,10 @@ func nudgeStuck(ctx context.Context, c client.Client, nudged map[string]time.Tim
 		annotations[reconcileRequestedAnnotation] = now.UTC().Format(time.RFC3339Nano)
 		p.SetAnnotations(annotations)
 		if err := c.Patch(ctx, p, patch); err != nil {
-			_, _ = fmt.Fprintf(progress, "could not ask the operator to reconcile %s again: %v\n", name, err)
+			_, _ = fmt.Fprintf(progress, "could not ask the operator to retry %s: %v\n", name, err)
 			continue
 		}
-		_, _ = fmt.Fprintf(progress, "asked the operator to reconcile %s again: it waits on a CoreProvider that is Ready\n", name)
+		_, _ = fmt.Fprintf(progress, "asked the operator to retry %s: it waits for the core provider to be ready\n", name)
 	}
 }
 

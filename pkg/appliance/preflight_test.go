@@ -573,7 +573,7 @@ func TestPreflightWarnsOfHardDisksUnderTheVMDatastore(t *testing.T) {
 		hdd  map[string]map[string]bool
 		want []string
 	}{
-		"lvmthin on hdd":                           {map[string]map[string]bool{"pve1": {"local-lvm": true}}, []string{"Datastore local-lvm sits on hard disks on pve1.", "SSD or NVMe", "time out", "SSD-backed"}},
+		"lvmthin on hdd":                           {map[string]map[string]bool{"pve1": {"local-lvm": true}}, []string{"Storage local-lvm sits on hard disks on pve1.", "SSD or NVMe", "time out", "SSD-backed storage"}},
 		"two nodes on hdd":                         {map[string]map[string]bool{"pve1": {"local-lvm": true}, "pve2": {"local-lvm": true}}, []string{"on pve1, pve2."}},
 		"zfs mirror of ssd, mixed, nfs or refused": {nil, nil},
 		"another storage on hdd":                   {map[string]map[string]bool{"pve1": {"local": true}}, nil},

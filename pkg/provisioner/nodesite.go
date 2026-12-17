@@ -162,7 +162,7 @@ func mirrorAddress(endpoint string) (*url.URL, error) {
 	case u.Path != "" && !strings.HasSuffix(u.Path, mirrorAPIPath):
 		return nil, fmt.Errorf("has a path that does not end in %s", mirrorAPIPath)
 	case !proxyHost.MatchString(u.Host):
-		return nil, errors.New("has a host that is no name, IPv4 address or IPv6 address in brackets, with an optional port")
+		return nil, errors.New("has a host that is not a name, an IPv4 address or an IPv6 address in brackets, with an optional port")
 	}
 	return u, nil
 }

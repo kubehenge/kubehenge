@@ -140,7 +140,7 @@ func checkFileNotEmpty(data []byte) error {
 func checkAuditWebhookKubeconfig(data []byte) error {
 	cfg, err := clientcmd.Load(data)
 	if err != nil {
-		return fmt.Errorf("is no kubeconfig: %w", err)
+		return fmt.Errorf("is not a kubeconfig: %w", err)
 	}
 	if !slices.ContainsFunc(slices.Collect(maps.Values(cfg.Clusters)), func(c *clientcmdapi.Cluster) bool { return c != nil && c.Server != "" }) {
 		return errors.New("names no cluster with a server")

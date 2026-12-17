@@ -241,7 +241,7 @@ func TestPreflightDNSAServerThatDeniesTheNameBeforeOneThatKnowsIt(t *testing.T) 
 	if len(f.Errors) != 0 {
 		t.Errorf("errors = %v", f.Errors)
 	}
-	mentions(t, f.Warnings, "127.0.0.1 does not know it", "must come after")
+	mentions(t, f.Warnings, "127.0.0.1 does not know it", "list the servers that know the name first")
 }
 
 func TestPreflightDNSAServerThatDeniesTheNameAfterOneThatKnowsItIsFine(t *testing.T) {
