@@ -230,7 +230,7 @@ locals {
     # The plugin's own image is built with Go 1.26 on distroless static.
     go         = "go1.26.12"
     base_image = "gcr.io/distroless/static:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5"
-    image      = "ghcr.io/kubehenge/proxmox-csi-controller@sha256:b9db806b6be119628f05c7c46aa27b9b133543a44345da3ffee60519e34e86c5"
+    image      = "ghcr.io/kubehenge/proxmox-csi-controller@sha256:2d2f36591ce6fb1d9bc537030e1fffe10e674fbd746aa3c796d5f73aed4873cd"
     # The patched package's tests, which the build runs first. They build on Linux only.
     tests = "./pkg/csi/"
   }
