@@ -20,8 +20,6 @@ import (
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 )
 
-// siteCA is a self-signed certificate as PEM, so that the schema's pattern and Talos's own checks
-// read a real one.
 func siteCA(t *testing.T, name string) string {
 	t.Helper()
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
@@ -43,8 +41,6 @@ func siteCA(t *testing.T, name string) string {
 	return string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}))
 }
 
-// siteVariables are a cluster's variables with every site setting. The builtin ranges are those
-// Cluster API passes for a Cluster that names its own.
 func siteVariables(t *testing.T, builtin string, extra map[string]any) map[string]any {
 	t.Helper()
 	v := variablesOf(t, `{
@@ -74,7 +70,6 @@ func jsonString(s string) string {
 
 const ownRanges = `{"pods": ["172.16.0.0/16"], "services": ["172.17.0.0/16"]}`
 
-// siteCase is where a distribution's templates keep the files and the first commands of a node.
 type siteCase struct {
 	file, kind, commands, distribution, units string
 	files                                     []string
@@ -89,7 +84,6 @@ var siteCases = []siteCase{
 	{"k3s.yaml", "KThreesConfigTemplate", "preK3sCommands", "k3s", "k3s k3s-agent", []string{"spec", "template", "spec"}},
 }
 
-// siteScript is the node's boot script and its commands after the patches for these variables.
 func siteScript(t *testing.T, c *siteCase, vars map[string]any) (string, []string) {
 	t.Helper()
 	spec := asMap(t, field(t, renderClass(t, c.file).patched(t, c.kind, vars), c.files...))
@@ -131,7 +125,6 @@ func TestEveryNodeTakesTheSiteSettings(t *testing.T) {
 				"HTTP_PROXY='http://proxy.example.org:3128'\n",
 				"HTTPS_PROXY='http://secure.example.org:3129'\n",
 				"https_proxy='http://secure.example.org:3129'\n",
-				// The cluster's own ranges, node network and API address join the user's exceptions, once.
 				"NO_PROXY='localhost,127.0.0.1,::1,.svc,.cluster.local,192.0.2.10,192.0.2.1/24,172.16.0.0/16,172.17.0.0/16,.corp.example.org,10.10.0.0/16'\n",
 			} {
 				if !strings.Contains(script, want) {
@@ -149,8 +142,6 @@ func TestEveryNodeTakesTheSiteSettings(t *testing.T) {
 	}
 }
 
-// The controller's patch makes RKE2 and k3s nodes download their release, which needs the proxy and
-// the site CA. Cluster API applies a class's patches in list order and appends the commands.
 func TestReleaseDownloadComesAfterTheNodeSiteSettings(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct{ file, distribution string }{{"rke2.yaml", "rke2"}, {"k3s.yaml", "k3s"}} {
@@ -270,14 +261,11 @@ func checkMirrors(t *testing.T, distribution, script string) {
 			t.Errorf("%s script lacks %q", distribution, want)
 		}
 	}
-	// A host shared by two registries gets one entry, with the first one's authority.
 	if strings.Count(script, "\"mirror.example.org:5000\":") != 1 {
 		t.Errorf("%s script names the shared mirror host more than once", distribution)
 	}
 }
 
-// syntax holds a script to the shell's own parser, which is where a stray quote or a missing
-// heredoc terminator shows.
 func syntax(t *testing.T, script string) {
 	t.Helper()
 	sh, err := exec.LookPath("sh")
@@ -305,8 +293,6 @@ func TestNodesChangeNothingWithoutSiteSettings(t *testing.T) {
 				t.Errorf("%s %s: %q without any site setting", c.file, c.kind, banned)
 			}
 		}
-		// A proxy without an address (the exceptions extend the management side's, for add-ons)
-		// and empty lists give nodes nothing either.
 		empty := variablesOf(t, `{"registryMirrors": [], "trustedCAs": [], "egressProxy": {"noProxy": ["a.example.org"]}}`)
 		spec = asMap(t, field(t, renderClass(t, c.file).patched(t, c.kind, empty), c.files...))
 		if raw, err = json.Marshal(spec); err != nil || strings.Contains(string(raw), "node-site") {
@@ -334,8 +320,6 @@ func TestNoProxyHoldsTheClustersOwnRangesOrTheDistributionsDefaults(t *testing.T
 	}
 }
 
-// A node's proxy leaves out the node network of each of the cluster's address families, and no
-// IPv4 network where the cluster has none.
 func TestNoProxyHoldsTheNodeNetworkOfEachFamily(t *testing.T) {
 	t.Parallel()
 	const (
@@ -391,7 +375,6 @@ func TestTalosNodesTakeTheSiteSettings(t *testing.T) {
 		if _, ok := docs["RegistryMirrorConfig/ghcr.io"]; !ok {
 			t.Errorf("%s: no mirror for ghcr.io", kind)
 		}
-		// One authority document per mirror host, though two registries use it.
 		if _, ok := docs["RegistryTLSConfig/mirror.example.org:5000"]["ca"].(string); !ok {
 			t.Errorf("%s: no authority for the mirror host: %v", kind, docs)
 		}
@@ -461,7 +444,6 @@ func TestEveryClassValidatesTheSiteSettings(t *testing.T) {
 		check("egressProxy", `{"url":"http://p.example.org","noProxy":["a b"]}`, false, "noProxy")
 		check("egressProxy", `{"url":"http://p'$(x).example.org"}`, false, "url")
 		check("egressProxy", `{"url":"http://user:pw@p.example.org"}`, false, "url")
-		// The exceptions of a cluster without a proxy of its own extend the management side's.
 		check("egressProxy", `{"noProxy":["a.example.org"]}`, true, "")
 		_, offers := class.variables["releaseMirror"]
 		if agent := file == "rke2.yaml" || file == "k3s.yaml"; offers != agent {

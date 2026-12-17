@@ -9,7 +9,6 @@ import (
 	"testing"
 )
 
-// The network variables of a cluster of each family, its nodes on 10.0.0.0/24 and 2001:db8::/64.
 const (
 	ipv4Net     = `{"bridge":"vmbr0","addresses":["10.0.0.10-10.0.0.20"],"prefix":24,"gateway":"10.0.0.1","dnsServers":["10.0.0.1"],"searchDomains":["example.org"]}`
 	dualNet     = `{"bridge":"vmbr0","ipFamilies":["IPv4","IPv6"],"addresses":["10.0.0.10-10.0.0.20"],"prefix":24,"gateway":"10.0.0.1","ipv6":{"addresses":["2001:db8::10-2001:db8::20"],"prefix":64,"gateway":"2001:db8::1"},"dnsServers":["10.0.0.1","2001:db8::1"],"searchDomains":["example.org"]}`
@@ -28,8 +27,6 @@ func jsonValue(t *testing.T, raw string) any {
 	return v
 }
 
-// checkRule validates a value against a variable's schema and wants it accepted, or refused with
-// a message that holds want.
 func checkRule(t *testing.T, class renderedClass, variable, raw, oldRaw, want string) {
 	t.Helper()
 	var old any
@@ -98,7 +95,6 @@ func TestBGPRouterIDIsADottedID(t *testing.T) {
 			for id, want := range map[string]string{`"10.255.0.1"`: "", `"2001:db8::9"`: want, `"0.0.0.0"`: want, `"router-1"`: want} {
 				checkRule(t, class, "loadBalancer", lb(id), "", want)
 			}
-			// An IPv6 router is taken as it is: kube-vip and MetalLB peer over either family.
 			checkRule(t, class, "loadBalancer", strings.Replace(lb(`"10.255.0.1"`), `,"routerID":"10.255.0.1"`, "", 1), "", "")
 		})
 	}
@@ -151,9 +147,6 @@ func TestProxmoxClusterTakesTheNetworkOfEachFamily(t *testing.T) {
 	}
 }
 
-// kube-apiserver refuses to start when its advertised address is not of the Services' primary
-// family, and kubeadm takes an IPv4 address when none is named. Where IPv6 comes first the class
-// names a placeholder for kubeadm init and for a control-plane join, which node-ip.sh replaces.
 func TestKubeadmAdvertisesAnAddressOfThePrimaryFamily(t *testing.T) {
 	t.Parallel()
 	const placeholder = "kubehenge-node-address"
@@ -207,9 +200,6 @@ func TestKubeadmAdvertisesAnAddressOfThePrimaryFamily(t *testing.T) {
 	}
 }
 
-// Each node gives its kubelet its address of each family, the primary first: kubeadm always, RKE2
-// and k3s once the cluster has IPv6, as they take IPv4 alone by themselves. Talos takes them from
-// the families of the Service range.
 func TestNodesGetTheirAddressOfEachFamily(t *testing.T) {
 	t.Parallel()
 	kinds := map[string][]string{

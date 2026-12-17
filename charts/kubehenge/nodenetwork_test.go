@@ -5,12 +5,8 @@ import (
 	"testing"
 )
 
-// dnsServersAnnotation carries the cluster's DNS servers on a machine template, since capmox
-// renders them into a node's network configuration only as it creates the VM.
 const dnsServersAnnotation = "kubehenge.dev/dns-servers"
 
-// A change of network.dnsServers changes the machine template, as an MTU does, so that it replaces
-// the nodes of every distribution.
 func TestDNSServersRollTheNodes(t *testing.T) {
 	t.Parallel()
 	for _, file := range everyClass {
@@ -30,8 +26,6 @@ func TestDNSServersRollTheNodes(t *testing.T) {
 	}
 }
 
-// With a name prefix, Talos takes its host name from the VM's metadata, which carries the prefixed
-// name as on the other distributions, and no template pins it to the infrastructure's name.
 func TestTalosHostNameFollowsTheNamePrefix(t *testing.T) {
 	t.Parallel()
 	class := renderClass(t, "talos.yaml")

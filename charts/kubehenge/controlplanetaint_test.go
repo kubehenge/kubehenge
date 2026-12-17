@@ -9,16 +9,10 @@ import (
 	"sigs.k8s.io/yaml"
 )
 
-// TestKubeadmControlPlanesRegisterWithTheTaintKubeadmLeavesOff checks that a kubeadm control plane
-// takes its taint from the kubelet rather than from kubeadm. Unset taints are kubeadm's default
-// taint, which the control-plane provider then requires on the node, so a control plane would stay
-// not ready while the controller has the taint off, and long after it is back.
 func TestKubeadmControlPlanesRegisterWithTheTaintKubeadmLeavesOff(t *testing.T) {
 	t.Parallel()
 	class := renderClass(t, "kubeadm.yaml")
 	cpTaint := corev1.Taint{Key: "node-role.kubernetes.io/control-plane", Effect: corev1.TaintEffectNoSchedule}
-	// registration reads a node registration's taints as Cluster API's KubeadmConfig does: nil
-	// when unset, an empty list when set to none.
 	type nodeRegistration struct {
 		Taints *[]corev1.Taint `json:"taints,omitempty"`
 	}
@@ -34,8 +28,6 @@ func TestKubeadmControlPlanesRegisterWithTheTaintKubeadmLeavesOff(t *testing.T) 
 		}
 		return r
 	}
-	// registersWithTaint tells whether the files hold a kubelet patch that registers the node with
-	// the control-plane taint.
 	registersWithTaint := func(files any) bool {
 		t.Helper()
 		list, ok := files.([]any)

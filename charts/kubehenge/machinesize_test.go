@@ -13,8 +13,6 @@ import (
 	"sigs.k8s.io/yaml"
 )
 
-// variableValidator is the API server's validator of a kubeadm class variable's schema, so that a
-// value is refused here as kubectl, GitOps and the interface get it refused.
 func variableValidator(t *testing.T, name string) validation.SchemaValidator { //nolint:ireturn // the API server's own validator type
 	t.Helper()
 	cmd := exec.CommandContext(t.Context(), "helm", "template", "kubehenge", ".", "--namespace", "kubehenge-system",

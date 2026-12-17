@@ -1,17 +1,3 @@
-{{- /*
-Rendered by Cluster API, not Helm, with the cluster's variables and $exempt, the namespaces the
-chart exempts: the API server's admission configuration, as a bootstrap file or, with $talos, as
-one Talos document per plugin in a single strategic patch.
-
-PodSecurity: the podSecurity variable's admission level, baseline unless it names another, becomes
-Pod Security Admission's default for every namespace that labels none of its own, and restricted
-on a cluster hardened to the CIS benchmark, as the RKE2 and k3s hardening guides have it. Pods
-short of restricted are warned about and audited at every level.
-
-EventRateLimit: a namespace, or the cluster as a whole, that writes events faster than this has the
-rest refused, so that no workload can flood etcd with them. The limits sit well above what a large
-rollout writes.
-*/ -}}
 {{- $level := "baseline" }}
 {{- with .podSecurity }}{{ with .admission }}{{ $level = . }}{{ end }}{{ end }}
 {{- if .cis }}{{ $level = "restricted" }}{{ end }}

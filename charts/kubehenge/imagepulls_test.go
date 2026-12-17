@@ -6,8 +6,6 @@ import (
 	"sigs.k8s.io/yaml"
 )
 
-// pullSettings are the kubelet settings that keep one stalled image pull from holding every later
-// pull of the node behind it.
 type pullSettings struct {
 	APIVersion            string `json:"apiVersion"`
 	Kind                  string `json:"kind"`
@@ -19,7 +17,6 @@ func (p pullSettings) parallel() bool {
 	return p.SerializeImagePulls != nil && !*p.SerializeImagePulls && p.MaxParallelImagePulls != nil && *p.MaxParallelImagePulls == 3
 }
 
-// fileContent returns the content of the file at path among a template's files.
 func fileContent(t *testing.T, files any, path string) (string, bool) {
 	t.Helper()
 	list, ok := files.([]any)

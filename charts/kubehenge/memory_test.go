@@ -30,9 +30,6 @@ type clusterTemplate struct {
 	Spec clusterTemplateOuter `json:"spec"`
 }
 
-// TestEveryClusterTemplateTurnsOffCapmoxsMemoryReservation holds the classes to capmox's switch for
-// its memory rule: left at its default it refuses every VM on a host whose guests' configured
-// memory exceeds the host's.
 func TestEveryClusterTemplateTurnsOffCapmoxsMemoryReservation(t *testing.T) {
 	t.Parallel()
 	cmd := exec.CommandContext(t.Context(), "helm", "template", "kubehenge", ".", "--namespace", "kubehenge-system",
