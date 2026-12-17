@@ -71,8 +71,8 @@ worker_memory_for() {
 }
 # The S3 store the backup tests write to.
 # renovate: datasource=github-release-attachments depName=seaweedfs/seaweedfs
-SEAWEEDFS_VERSION=4.57
-SEAWEEDFS_SHA256=e20d33496bb982551add00186127794731c61933f49d50e3c37ffbc80853cee9
+SEAWEEDFS_VERSION=4.58
+SEAWEEDFS_SHA256=3cb3b788cd8fee3405599af32ac06a47f19d9087b4beed57239befe765f2b7d7
 
 # Each step shows the time since the test started, which is how a slow run shows where it lost it.
 e2e_started=$(date +%s)

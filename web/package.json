@@ -22,14 +22,14 @@
     "@testing-library/jest-dom": "8.0.0",
     "@testing-library/react": "16.3.3",
     "@testing-library/user-event": "14.6.15",
-    "@types/react": "19.3.3",
+    "@types/react": "19.3.4",
     "@types/react-dom": "19.3.0",
     "@vitejs/plugin-react": "6.3.1",
     "axe-core": "4.14.1",
     "happy-dom": "21.0.4",
     "markdownlint-cli2": "0.24.2",
-    "oxfmt": "0.82.0",
-    "oxlint": "1.97.0",
+    "oxfmt": "0.83.0",
+    "oxlint": "1.98.0",
     "oxlint-tsgolint": "7.0.2009",
     "playwright": "1.66.0",
     "stylelint": "17.16.0",
@@ -38,14 +38,14 @@
     "stylelint-order": "9.0.0",
     "stylelint-plugin-logical-css": "2.1.1",
     "typescript": "7.0.2",
-    "vite": "8.4.2",
+    "vite": "8.4.4",
     "vitest": "5.1.2"
   },
   "overrides": {
     "markdownlint-cli2": {
       "katex": "0.19.1",
-      "markdown-it": "15.0.3",
-      "re2js": "2.10.0",
+      "markdown-it": "15.1.0",
+      "re2js": "2.11.0",
       "smol-toml": "1.9.1"
     }
   }

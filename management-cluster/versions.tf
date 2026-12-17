@@ -5,7 +5,7 @@ terraform {
   required_providers {
     proxmox = {
       source  = "bpg/proxmox"
-      version = "~> 0.125"
+      version = "~> 0.126"
     }
     talos = {
       source  = "siderolabs/talos"
@@ -26,7 +26,7 @@ locals {
     # renovate: datasource=github-releases depName=siderolabs/talos
     talos = "v1.14.8"
     # renovate: datasource=github-releases depName=kubernetes/kubernetes
-    kubernetes = "v1.37.4"
+    kubernetes = "v1.38.0"
     # renovate: datasource=github-releases depName=kubernetes-sigs/cluster-api
     cluster_api = "v1.15.0"
     # renovate: datasource=github-releases depName=ionos-cloud/cluster-api-provider-proxmox
