@@ -23,32 +23,20 @@ import (
 )
 
 const (
-	// workloadSecret is the Secret the cloud controller manager and the CSI plugin read their
-	// configuration and the Proxmox VE CA from, in each workload cluster.
-	workloadSecret = "kubehenge-proxmox" //nolint:gosec // a Secret's name, not a credential
-	// proxmoxCAKey holds the Proxmox VE CA in workloadSecret.
-	proxmoxCAKey = "ca.crt"
-	// proxmoxTrustAnnotation carries a hash of the CA and the token on the pods that read them.
+	workloadSecret         = "kubehenge-proxmox" //nolint:gosec // a Secret's name, not a credential
+	proxmoxCAKey           = "ca.crt"
 	proxmoxTrustAnnotation = "kubehenge.dev/proxmox-trust"
-	// proxmoxCAVolume is the volume the charts that talk to Proxmox VE mount the CA from.
-	proxmoxCAVolume = "proxmox-ca"
-	secretKind      = "Secret"
+	proxmoxCAVolume        = "proxmox-ca"
+	secretKind             = "Secret"
 
-	// The add-ons' names, which name their cluster variables, proxies and releases too.
 	headlampAddon    = "headlamp"
 	rancherAddon     = "rancher"
 	certManagerAddon = "cert-manager"
-	// rancherNamespace is the namespace Rancher's chart has to be installed in.
 	rancherNamespace = "cattle-system"
-	// cisVariable hardens the cluster to the CIS benchmark beyond what every cluster gets.
-	cisVariable = "cis"
-	// kubernetesName is the word the API server's in-cluster name, Calico's node address source and
-	// the Flux operator's cluster type share.
-	kubernetesName = "kubernetes"
+	cisVariable      = "cis"
+	kubernetesName   = "kubernetes"
 
-	// apiVersionKey is a manifest's own, in those written as maps.
-	apiVersionKey = "apiVersion"
-	// Keys of the charts' values and of pod specs written as maps.
+	apiVersionKey     = "apiVersion"
 	seccompProfileKey = "seccompProfile"
 	seLinuxKey        = "seLinuxOptions"
 	ingressKey        = "ingress"
@@ -72,39 +60,28 @@ const (
 	defaultKey        = "default"
 	installCRDsKey    = "installCRDs"
 	etcdKey           = "etcd"
-	// The least CPU and memory the small add-on pods ask for.
-	cpu10m     = "10m"
-	memory64Mi = "64Mi"
-	// csiConfigKey is the CSI plugin's configuration in the Secrets it reads it from.
-	csiConfigKey = "csi.yaml"
+	cpu10m            = "10m"
+	memory64Mi        = "64Mi"
+	csiConfigKey      = "csi.yaml"
 
-	// The CNIs Kubehenge installs, as the cni variable names them.
 	cniCilium = "cilium"
 	cniCalico = "calico"
 )
 
-// restrictedContainer is a container's security context at Pod Security's restricted level, with
-// the fields given besides.
 func restrictedContainer(with map[string]any) map[string]any {
 	context := map[string]any{"allowPrivilegeEscalation": false, "capabilities": map[string]any{"drop": []any{"ALL"}}}
 	maps.Copy(context, with)
 	return context
 }
 
-// runtimeDefault is the seccomp profile Pod Security's restricted level asks for.
 func runtimeDefault() map[string]any {
 	return map[string]any{"type": string(corev1.SeccompProfileTypeRuntimeDefault)}
 }
 
-// hostSELinux is the SELinux context of an unprivileged pod that reads or writes the host's own
-// directories, which SELinux keeps every confined container from: unconfined, and at s0, as
-// categories mean nothing to an unconfined type.
 func hostSELinux() *corev1.SELinuxOptions {
 	return &corev1.SELinuxOptions{Type: "spc_t", Level: "s0"}
 }
 
-// restrictedPod is a pod's security context at Pod Security's restricted level, running as the
-// image's nonroot user and its group.
 func restrictedPod(user int64) *corev1.PodSecurityContext {
 	return &corev1.PodSecurityContext{
 		RunAsNonRoot: new(true), RunAsUser: new(user), RunAsGroup: new(user),
@@ -112,8 +89,6 @@ func restrictedPod(user int64) *corev1.PodSecurityContext {
 	}
 }
 
-// restrictedSecurity is a container's security context at Pod Security's restricted level, on a
-// read-only root file system.
 func restrictedSecurity() *corev1.SecurityContext {
 	return &corev1.SecurityContext{
 		AllowPrivilegeEscalation: new(false),
@@ -122,138 +97,84 @@ func restrictedSecurity() *corev1.SecurityContext {
 	}
 }
 
-// Charts locates the Helm charts installed into clusters: the cloud controller manager and CSI
-// plugin into every one, a CNI into those whose distribution has none of its own, and the add-ons
-// a cluster switches on.
 type Charts struct {
-	CCM Chart
-	// CSI is the plugin's last release that needs no Datastore.Allocate, CSINewest its newest, for
-	// clusters whose user holds Datastore.Allocate on their storage.
-	CSI       Chart
-	CSINewest Chart
-	// SnapshotController installs the volume snapshot CRDs and controller, and the plugin's
-	// VolumeSnapshotClass, for clusters that take volume snapshots.
-	SnapshotController Chart
-	Cilium             Chart
-	Calico             Chart
-	// CalicoImages are the images the Tigera operator runs Calico from, all at one release.
-	CalicoImages []Image
-	Headlamp     Chart
-	CertManager  Chart
-	Rancher      Chart
-	// Turtles and TurtlesClusterAPI are the images of the Turtles release Rancher installs
-	// itself, and of the Cluster API controller it runs (rancherConfig).
-	Turtles           Image
-	TurtlesClusterAPI Image
-	Monitoring        Chart
-	// KubeRBACProxy is the image of the proxies in front of metrics served without authentication,
-	// and of the one in front of Loki.
-	KubeRBACProxy Image
-	// Loki keeps the logs that Alloy collects. Alloy runs AlloyImage, which its chart takes apart.
-	Loki       Chart
-	Alloy      Chart
-	AlloyImage Image
-	// Velero is the backups' chart. Its server, node agents and volume restores run VeleroImage, with
-	// VeleroPlugin's S3 plugin.
-	Velero          Chart
-	VeleroImage     Image
-	VeleroPlugin    Image
-	Kyverno         Chart
-	KyvernoPolicies Chart
-	// Istio is istiod's chart, installed with its base, cni and ztunnel charts at the same version.
-	Istio        Chart
-	IstioBase    Chart
-	IstioCNI     Chart
-	IstioZtunnel Chart
-	// Traefik is the ingress controller of distributions that bring none.
-	Traefik Chart
-	// The load balancers a cluster chooses from: MetalLB, or kube-vip with its cloud provider.
-	// kube-vip runs the image its control planes do.
+	CCM                  Chart
+	CSI                  Chart
+	CSINewest            Chart
+	SnapshotController   Chart
+	Cilium               Chart
+	Calico               Chart
+	CalicoImages         []Image
+	Headlamp             Chart
+	CertManager          Chart
+	Rancher              Chart
+	Turtles              Image
+	TurtlesClusterAPI    Image
+	Monitoring           Chart
+	KubeRBACProxy        Image
+	Loki                 Chart
+	Alloy                Chart
+	AlloyImage           Image
+	Velero               Chart
+	VeleroImage          Image
+	VeleroPlugin         Image
+	Kyverno              Chart
+	KyvernoPolicies      Chart
+	Istio                Chart
+	IstioBase            Chart
+	IstioCNI             Chart
+	IstioZtunnel         Chart
+	Traefik              Chart
 	MetalLB              Chart
 	KubeVip              Chart
 	KubeVipImage         Image
 	KubeVipCloudProvider Chart
-	// The GitOps engines a cluster chooses from: Argo CD, or the Flux Operator, which installs
-	// FluxVersion, the Flux release inside its image.
-	ArgoCD       Chart
-	FluxOperator Chart
-	FluxVersion  string
-	// PodSecurityExempt are the namespaces Kyverno's policies leave alone, those the ClusterClasses'
-	// Pod Security Admission exempts.
-	PodSecurityExempt PodSecurityExempt
-	// Mirrors serve the charts in place of their repositories.
-	Mirrors ChartMirrors
+	ArgoCD               Chart
+	FluxOperator         Chart
+	FluxVersion          string
+	PodSecurityExempt    PodSecurityExempt
+	Mirrors              ChartMirrors
 }
 
-// Addons are the add-ons a cluster switches on through its variables.
 type Addons struct {
-	// StorageClasses are the cluster's StorageClasses beside the default one.
-	StorageClasses []StorageClassSpec
-	Headlamp       Headlamp
-	Rancher        Rancher
-	Monitoring     Monitoring
-	Logs           Logs
-	Backups        Backups
-	PodSecurity    PodSecurity
-	Istio          Istio
-	ClusterMesh    ClusterMesh
-	LoadBalancer   LoadBalancer
-	Certificates   Certificates
-	GitOps         GitOps
-	// Egress is the cluster's egressProxy variable. egress is the proxy it comes to, with the
-	// management side's as the default.
-	Egress   EgressProxy
-	viaProxy egressEnv
-	// CIS is the cluster's cis variable, which the add-ons make room for.
-	CIS bool
-	// NamespaceLabels are put on the namespaces the add-ons install into.
+	StorageClasses  []StorageClassSpec
+	Headlamp        Headlamp
+	Rancher         Rancher
+	Monitoring      Monitoring
+	Logs            Logs
+	Backups         Backups
+	PodSecurity     PodSecurity
+	Istio           Istio
+	ClusterMesh     ClusterMesh
+	LoadBalancer    LoadBalancer
+	Certificates    Certificates
+	GitOps          GitOps
+	Egress          EgressProxy
+	viaProxy        egressEnv
+	CIS             bool
 	NamespaceLabels map[string]string
-	// CSINewest runs the CSI plugin's newest release, once the cluster's user holds
-	// Datastore.Allocate on its storage, as its csi variable asks.
-	CSINewest bool
-	// VolumeSnapshots has the CSI plugin take volume snapshots, with its copies made by the proxy
-	// beside it, once nothing stands in the way of what the cluster's csi variable asks.
+	CSINewest       bool
 	VolumeSnapshots bool
 
-	// proxmoxTrust is a hash of the Proxmox VE CA and the cluster's token, which the two Proxmox VE
-	// charts' pods carry so that a change rolls them: their mounts of the Secret never refresh.
+	// A change must roll the pods: their mounts of the Secret never refresh.
 	proxmoxTrust string
 
-	// copyProxy is the proxy the CSI plugin reaches Proxmox VE through: for every cluster, making
-	// copies with VolumeSnapshots, and finding them while one made for them is left.
-	copyProxy copyProxy
-	// backupTarget is the target the backups name, found in the cluster's class. Nil while it is
-	// not, when Velero is neither installed nor removed.
-	backupTarget *BackupTarget
-	// backupSources are the clusters whose backups the cluster reads, of those it names, that it may.
-	backupSources []backupSource
-	// gitOpsFound is what the controller found for GitOps before writing the charts' values.
-	gitOpsFound gitOpsState
-	// monitoringFound is the credentials stored for the settings of monitoring that need one.
-	monitoringFound monitoringState
-	// rollout and pending are how the cluster's proxies were gated by its window, and the changes
-	// it held back.
-	rollout rolloutGate
-	pending []AddonChange
-	// conflicts are the add-ons left out because the cluster holds an install of their software.
-	// certManagerConflict is cert-manager's, and certManagerWaiting the add-ons that wait for its
-	// release.
-	// clusterCertManager is set where the cluster's own cert-manager works and serves them instead,
-	// and certManagerUnread where the cluster could not be read in full for one.
+	copyProxy           copyProxy
+	backupTarget        *BackupTarget
+	backupSources       []backupSource
+	gitOpsFound         gitOpsState
+	monitoringFound     monitoringState
+	rollout             rolloutGate
+	pending             []AddonChange
 	conflicts           []addonConflict
 	certManagerConflict addonConflict
 	certManagerWaiting  []string
 	clusterCertManager  bool
 	certManagerUnread   bool
-	// waits are the lines of AddonsWaitingCondition beside cert-manager's and the volumes'.
-	waits []addonWait
-	// talosServing is set when every controller manager and scheduler of a Talos cluster serves a
-	// certificate of the cluster CA (talosServesControlPlaneMetrics), so that their metrics are
-	// scraped as on the other distributions.
-	talosServing bool
+	waits               []addonWait
+	talosServing        bool
 }
 
-// addonsOf reads a cluster's add-on variables.
 func addonsOf(cluster *clusterv1.Cluster) (Addons, error) {
 	var a Addons
 	var err error
@@ -304,40 +225,27 @@ func addonsOf(cluster *clusterv1.Cluster) (Addons, error) {
 	return a, err
 }
 
-// certManager reports whether Kubehenge installs cert-manager: an add-on makes cert-manager
-// objects, which Rancher, monitoring, its logs and the certificates add-on do.
 func (a *Addons) certManager() bool {
 	return a.Rancher.Install || a.Monitoring.Enabled || a.logsOn() || a.Certificates.on()
 }
 
-// certManagerProxy names the cluster's cert-manager proxy, installed for whichever add-ons need it.
 func certManagerProxy(cluster *clusterv1.Cluster) string {
 	return cluster.Name + "-" + certManagerAddon
 }
 
-// rancherOf reads a cluster's rancher variable, the zero value if it has none.
 func rancherOf(cluster *clusterv1.Cluster) (Rancher, error) {
 	r, _, err := optionalVariable[Rancher](cluster, rancherAddon)
 	return r, err
 }
 
-// rancherProxy names the proxy of Rancher's own cluster, which goes when it is switched off.
 func rancherProxy(cluster *clusterv1.Cluster) string {
 	return cluster.Name + "-" + rancherAddon
 }
 
-// rancherValues: Rancher makes its own CA through cert-manager and the agents trust only that CA,
-// pinned by its checksum in the manifest each cluster gets. Its server URL is fixed to hostname,
-// without which it makes no registration manifest. Up to three replicas, as many as there are
-// nodes. The admin's first password is generated into the bootstrap-secret Secret, never put into
-// values. Rancher's chart gives a start two minutes, which its first start on one small node can
-// overrun while it registers its CRDs. Every kill begins that again, so the window is ten minutes,
-// and liveness keeps its own. The server URL joins the chart's own extraEnv, which a list in these
-// values would replace. The webhook's and Fleet's requests reach their charts through Rancher's
-// rancher-config ConfigMap, Fleet's as the default of each of its containers.
+// Rancher's chart gives a start two minutes, which a first start on one small node can overrun, so
+// the startup window is ten minutes. The server URL joins the chart's own extraEnv, which a list here would replace.
 func rancherValues(r Rancher, base map[string]any) map[string]any {
 	const (
-		// A negative count is the chart's "up to": as many replicas as nodes, at most three.
 		replicas      = -3
 		probeTimeout  = 5
 		probePeriod   = 10
@@ -351,9 +259,7 @@ func rancherValues(r Rancher, base map[string]any) map[string]any {
 		"hostname":     r.Hostname,
 		"replicas":     replicas,
 		"agentTLSMode": "strict",
-		// Rancher's chart labels its Issuer only with its own labels. The mark goes on the Ingress
-		// that asks for its certificate instead, so a switch of cert-manager still applies the
-		// release again and brings the Issuer back.
+		// Rancher's chart labels its Issuer only with its own labels, so the mark goes on the Ingress that asks for its certificate.
 		ingressKey:     map[string]any{"tls": map[string]any{"source": "rancher"}, "extraAnnotations": servedBy()},
 		"extraEnv":     append(env, map[string]any{"name": "CATTLE_SERVER_URL", valueKey: "https://" + r.Hostname}),
 		"startupProbe": map[string]any{"timeoutSeconds": probeTimeout, "periodSeconds": probePeriod, "failureThreshold": probeFailures},
@@ -363,33 +269,23 @@ func rancherValues(r Rancher, base map[string]any) map[string]any {
 	}
 }
 
-// Headlamp is a cluster's headlamp variable.
 type Headlamp struct {
 	Enabled   bool   `json:"enabled"`
 	Hostname  string `json:"hostname,omitempty"`
 	TLSSecret string `json:"tlsSecret,omitempty"`
-	// Access is token, the default, for everyone's own token or OIDC sign-in, or headlampViewAccess.
-	Access string `json:"access,omitempty"`
+	Access    string `json:"access,omitempty"`
 }
 
-// headlampViewAccess has Headlamp serve everyone who reaches it through its own account, bound to
-// Kubernetes' view role.
 const headlampViewAccess = "view"
 
-// Chart is one Helm chart, pinned by its digest: an OCI chart's manifest digest, or the SHA-256 of
-// the archive a repository's index lists.
 type Chart struct {
 	Repository string
 	Name       string
 	Version    string
 	Digest     string
-	// Values lie beneath those Kubehenge gives the chart: the images it runs, each by tag and digest.
-	Values map[string]any
+	Values     map[string]any
 }
 
-// ParseChart reads <repository>/<name>:<version>@sha256:<digest>, such as
-// oci://ghcr.io/sergelogvinov/charts/proxmox-csi-plugin:0.5.12@sha256:bbd9… or
-// https://helm.cilium.io/cilium:1.20.3@sha256:0805….
 func ParseChart(s string) (Chart, error) {
 	name, digest, ok := strings.Cut(s, "@sha256:")
 	at := strings.LastIndex(name, ":")
@@ -400,13 +296,10 @@ func ParseChart(s string) (Chart, error) {
 	return Chart{Repository: name[:slash], Name: name[slash+1 : at], Version: name[at+1:], Digest: digest}, nil
 }
 
-// pinnedVersion is the version a HelmChartProxy takes, which Kubehenge's build of the Add-on
-// Provider for Helm pulls the chart by or checks the chart against.
 func (c Chart) pinnedVersion() string {
 	return c.Version + "@sha256:" + c.Digest
 }
 
-// isDigest reports whether s is a SHA-256 digest in lower-case hex.
 func isDigest(s string) bool {
 	const sha256Hex = 64
 	if len(s) != sha256Hex {
@@ -420,37 +313,21 @@ func isDigest(s string) bool {
 	return true
 }
 
-// CNIAnnotation on a ClusterClass lists, comma-separated, the values of its cni variable that name
-// a CNI Kubehenge installs rather than the distribution.
 const CNIAnnotation = "kubehenge.dev/cni"
 
-// CNIForwardingAnnotation "true" on a ClusterClass lets pods forward packets, for distributions
-// whose own components route inside pods, such as k3s's servicelb.
 const CNIForwardingAnnotation = "kubehenge.dev/cni-container-forwarding"
 
-// CNI is the pod network Kubehenge installs into a cluster. The zero value installs none.
 type CNI struct {
-	// Name is cilium or calico.
-	Name string
-	// Pods is the pod range for a Cluster that names none, its distribution's own default.
-	Pods string
-	// ContainerForwarding is CNIForwardingAnnotation.
+	Name                string
+	Pods                string
 	ContainerForwarding bool
-	// ClusterID is Cilium's cluster id, CiliumClusterIDAnnotation.
-	ClusterID int
+	ClusterID           int
 }
 
-// Endpoint is how workload clusters reach the Proxmox VE API.
 type Endpoint struct {
-	// URL is the API's address, such as https://pve.example.org:8006.
-	URL string
-	// CA is the PEM certificate that signed the API's certificate.
-	CA string
-	// Insecure has the cloud controller manager and the CSI plugin skip verifying the API's
-	// certificate, as the controller does.
-	Insecure bool
-	// Fallbacks are further https://host[:port] addresses of the same API, tried in order when the
-	// one in use gives no connection. Empty on a Proxmox VE of one node.
+	URL       string
+	CA        string
+	Insecure  bool
 	Fallbacks []string
 }
 
@@ -464,8 +341,6 @@ type proxmoxFeatures struct {
 	ControllerVMID int    `json:"controllerVmID,omitempty"`
 }
 
-// proxmoxCluster is one Proxmox VE cluster in the plugins' configuration, signed in to with the
-// workload cluster's token.
 type proxmoxCluster struct {
 	URL         string `json:"url"`
 	Insecure    bool   `json:"insecure"`
@@ -474,15 +349,11 @@ type proxmoxCluster struct {
 	Region      string `json:"region"`
 }
 
-// proxmoxTrustOf hashes the workload Secret's manifest, which holds the CA and the token.
 func proxmoxTrustOf(resources *corev1.Secret) string {
 	sum := sha256.Sum256(resources.Data[workloadSecret+".yaml"])
 	return hex.EncodeToString(sum[:])
 }
 
-// resourceSetSecret wraps the workload cluster's Secrets for a ClusterResourceSet, which applies
-// every key of its Secret as a manifest: workloadSecret, and with the proxy the proxied
-// configuration of the CSI plugin and the proxy's namespace and rights (copyProxyManifests).
 func resourceSetSecret(cluster *clusterv1.Cluster, endpoint Endpoint, c Credentials, addons *Addons) (*corev1.Secret, error) {
 	pve := proxmoxCluster{URL: endpoint.URL + "/api2/json", Insecure: endpoint.Insecure, TokenID: c.TokenID, TokenSecret: c.TokenSecret, Region: c.Region}
 	csiPVE := pve
@@ -492,7 +363,6 @@ func resourceSetSecret(cluster *clusterv1.Cluster, endpoint Endpoint, c Credenti
 			csiPVE.URL = csiRelayURL
 		}
 	}
-	// capmox names machines proxmox://<SMBIOS UUID>, which only the capmox provider mode matches.
 	ccm, err := yaml.Marshal(proxmoxConfig{Features: proxmoxFeatures{Provider: "capmox"}, Clusters: []proxmoxCluster{pve}})
 	if err != nil {
 		return nil, fmt.Errorf("encoding the cloud controller manager's configuration: %w", err)
@@ -520,7 +390,6 @@ func resourceSetSecret(cluster *clusterv1.Cluster, endpoint Endpoint, c Credenti
 	}, nil
 }
 
-// csiConfig is the CSI plugin's configuration. It signs in as pve says.
 func csiConfig(c Credentials, pve *proxmoxCluster) (string, error) {
 	csi, err := yaml.Marshal(proxmoxConfig{
 		Features: proxmoxFeatures{Provider: "capmox", ControllerVMID: c.VolumeOwner},
@@ -532,7 +401,6 @@ func csiConfig(c Credentials, pve *proxmoxCluster) (string, error) {
 	return string(csi), nil
 }
 
-// workloadManifest is a kube-system Secret of the workload cluster, as a manifest.
 func workloadManifest(name string, data map[string]string) ([]byte, error) {
 	manifest, err := yaml.Marshal(&corev1.Secret{
 		APIVersion: "v1",
@@ -548,8 +416,6 @@ func workloadManifest(name string, data map[string]string) ([]byte, error) {
 	return manifest, nil
 }
 
-// podRanges are the CNI's pod ranges, one of each of the cluster's families: the Cluster's own, or
-// else the IPv4 one the distribution's own components assume, kube-proxy's cluster CIDR among them.
 func podRanges(cluster *clusterv1.Cluster, cni CNI) (podFamilies, error) {
 	var r podFamilies
 	blocks := cluster.Spec.ClusterNetwork.Pods.CIDRBlocks
@@ -573,11 +439,8 @@ func podRanges(cluster *clusterv1.Cluster, cni CNI) (podFamilies, error) {
 	return r, nil
 }
 
-// podFamilies are a cluster's pod ranges by family, "" for a family it does not have.
 type podFamilies struct{ ipv4, ipv6 string }
 
-// ciliumFamilies fits Cilium to the cluster's families: IPv6 where the cluster has it, IPv4 off
-// where it has none, then also as the protocol its tunnels run over.
 func ciliumFamilies(values map[string]any, r podFamilies) {
 	if r.ipv6 != "" {
 		values["ipv6"] = map[string]any{"enabled": true}
@@ -588,8 +451,6 @@ func ciliumFamilies(values map[string]any, r podFamilies) {
 	}
 }
 
-// ciliumPools has Cilium's own IPAM hand out the cluster's pod ranges, where the distribution's
-// IPAM does not.
 func ciliumPools(values map[string]any, r podFamilies) {
 	operator := map[string]any{}
 	if r.ipv4 != "" {
@@ -601,8 +462,6 @@ func ciliumPools(values map[string]any, r podFamilies) {
 	values["ipam"] = map[string]any{"mode": "cluster-pool", "operator": operator}
 }
 
-// calicoPools are the Installation's IP pools, one of each of the cluster's families. Calico finds
-// each node's address of a family on the interface the kubelet registered it with.
 func calicoPools(network map[string]any, r podFamilies) {
 	var pools []any
 	if r.ipv4 != "" {
@@ -619,8 +478,6 @@ func calicoResourcesName(cluster *clusterv1.Cluster) string {
 	return cluster.Name + "-calico"
 }
 
-// ParseCalicoImages reads the images the Tigera operator runs Calico from, which have to be of one
-// release, the one its ImageSet is named for.
 func ParseCalicoImages(refs []string) ([]Image, error) {
 	images := make([]Image, 0, len(refs))
 	for _, ref := range refs {
@@ -639,9 +496,6 @@ func ParseCalicoImages(refs []string) ([]Image, error) {
 	return images, nil
 }
 
-// calicoImageSet pins the images the operator runs Calico from to their digests. The operator
-// takes the ImageSet named for its own release. It names the images by repository, which is the
-// operator's image path and the image's name.
 func calicoImageSet(images []Image) map[string]any {
 	pinned := make([]any, 0, len(images))
 	for _, i := range images {
@@ -654,12 +508,8 @@ func calicoImageSet(images []Image) map[string]any {
 	}
 }
 
-// calicoResources wraps, for the ClusterResourceSet, the resources the Tigera operator installs
-// Calico from, as its chart's defaults have them, and the ImageSet that pins its images, which
-// comes first so that the operator never runs one by tag. The chart would render them before the
-// operator has created their CRDs, which a Helm release cannot wait for. A ClusterResourceSet
-// retries until they exist. Nor can Helm install the CRDs first: Calico's CRD chart is larger than
-// the 1 MiB Secret a Helm release is kept in.
+// The chart would render these before the operator has created their CRDs, which a Helm release cannot wait for.
+// Nor can Helm install the CRDs first: Calico's CRD chart is larger than the 1 MiB Secret a release is kept in.
 func calicoResources(cluster *clusterv1.Cluster, cni CNI, images []Image) (*corev1.Secret, error) {
 	pods, err := podRanges(cluster, cni)
 	if err != nil {
@@ -671,17 +521,13 @@ func calicoResources(cluster *clusterv1.Cluster, cni CNI, images []Image) (*core
 		network["containerIPForwarding"] = "Enabled"
 	}
 	installation := overlay(calicoComponents(), map[string]any{
-		"cni":           map[string]any{"type": "Calico"},
-		"calicoNetwork": network,
-		// Calico's CSI driver, for its own volume types, which Kubehenge does not use.
+		"cni":                     map[string]any{"type": "Calico"},
+		"calicoNetwork":           network,
 		"kubeletVolumePluginPath": "None",
 		// Nor its FlexVolume driver, which it would install into /usr, read-only on every node OS:
 		// Talos's and the image-mode templates' alike.
 		"flexVolumePath": "None",
 	})
-	// No Goldmane or Whisker, Calico's flow-log aggregator and its viewer: nothing reads their flows,
-	// and on a small node they take CPU the cluster's own work needs. The operator runs the webhooks
-	// only with Calico's v3 CRDs.
 	apiServer := map[string]any{
 		"apiServerDeployment":      calicoPod(calicoContainer("calico-apiserver", cpu10m, memory64Mi)),
 		"calicoWebhooksDeployment": calicoPod(calicoContainer("calico-webhooks", cpu10m, "32Mi")),
@@ -710,19 +556,14 @@ func calicoResources(cluster *clusterv1.Cluster, cni CNI, images []Image) (*core
 	}, nil
 }
 
-// The leader election of every controller Kubehenge installs into a cluster that exits once it
-// misses its lease's renewal: the Cilium operator, the cloud controller managers and the CSI
-// plugin's sidecars. Their defaults give up within 10 s, which a node short of CPU, or an API
-// server waiting on etcd, makes them miss. These are the control planes' controller managers' and
-// the management cluster's controllers' leases.
+// The defaults give up within 10 s, which a node short of CPU, or an API server waiting on etcd,
+// makes them miss.
 const (
 	leaseDuration = "60s"
 	leaseRenew    = "40s"
 	leaseRetry    = "10s"
 )
 
-// leaseArgs are those leases as flags of the given prefix: leader-elect for Kubernetes' own
-// components and those built on them, leader-election for Cilium and the CSI sidecars.
 func leaseArgs(prefix string) []any {
 	return []any{
 		"--" + prefix + "-lease-duration=" + leaseDuration,
@@ -731,9 +572,6 @@ func leaseArgs(prefix string) []any {
 	}
 }
 
-// ciliumValues are what Kubehenge sets in Cilium's chart, its own or the distribution's. The
-// cluster's name and id are Cilium's from the start: a cluster that joins a mesh later would
-// otherwise have to restart every workload. operator holds the operator's own values.
 func ciliumValues(cluster *clusterv1.Cluster, id int, addons *Addons, operator map[string]any) (map[string]any, error) {
 	if len(cluster.Name) > MaxCiliumClusterName {
 		return nil, fmt.Errorf("cluster %s/%s: Cilium takes cluster names of at most %d characters", cluster.Namespace, cluster.Name, MaxCiliumClusterName)
@@ -741,13 +579,10 @@ func ciliumValues(cluster *clusterv1.Cluster, id int, addons *Addons, operator m
 	// The agents and the operator read their configuration only when they start: an agent that
 	// started with cni.exclusive goes on taking istio-cni's plugin out after Istio is switched on.
 	operator["rollOutPods"] = true
-	// As arguments rather than in Cilium's ConfigMap, a change to them restarts the operator only.
 	operator[extraArgsKey] = leaseArgs("leader-election")
 	operator["resources"] = reserved(cpu10m, memory64Mi)
-	// Without kube-proxy replacement, Cilium serves host ports, Traefik's on every node, only
-	// through the portmap plugin chained behind it, as RKE2 runs its own Cilium. Not exclusive, with
-	// Istio or without: Cilium would take istio-cni's plugin out of the node's CNI configuration, and
-	// switching the setting with Istio would restart every agent at once.
+	// Without kube-proxy replacement, Cilium serves host ports only through the portmap plugin chained behind it.
+	// Not exclusive: Cilium would take istio-cni's plugin out of the node's CNI configuration.
 	cni := map[string]any{"chainingMode": "portmap", "exclusive": false}
 	values := map[string]any{
 		"cluster":           map[string]any{"name": cluster.Name, "id": id},
@@ -764,8 +599,7 @@ func ciliumValues(cluster *clusterv1.Cluster, id int, addons *Addons, operator m
 	return values, nil
 }
 
-// talosCilium fits Cilium to Talos, as Talos documents: Talos mounts the cgroup hierarchy itself,
-// and its kernel takes no modules from containers, so the agent goes without SYS_MODULE.
+// Talos mounts the cgroup hierarchy itself, and its kernel takes no modules from containers.
 func talosCilium(values map[string]any) {
 	values["cgroup"] = map[string]any{"autoMount": map[string]any{"enabled": false}, "hostRoot": "/sys/fs/cgroup"}
 	values[securityKey] = map[string]any{"capabilities": map[string]any{
@@ -790,14 +624,12 @@ func rke2CalicoName(cluster *clusterv1.Cluster) string {
 	return cluster.Name + "-" + rke2CalicoChart
 }
 
-// rke2CiliumConfig is the configuration of RKE2's own Cilium chart (rke2ChartConfig).
 func rke2CiliumConfig(cluster *clusterv1.Cluster, id int, addons *Addons) (*corev1.Secret, error) {
 	values, err := ciliumValues(cluster, id, addons, map[string]any{})
 	if err != nil {
 		return nil, err
 	}
-	// RKE2's chart takes the pod ranges from RKE2's own settings, but has IPv6 on only when told. A
-	// cluster that names no ranges runs RKE2's own IPv4 one.
+	// RKE2's chart has IPv6 on only when told.
 	if len(cluster.Spec.ClusterNetwork.Pods.CIDRBlocks) > 0 {
 		pods, err := podRanges(cluster, CNI{})
 		if err != nil {
@@ -808,8 +640,6 @@ func rke2CiliumConfig(cluster *clusterv1.Cluster, id int, addons *Addons) (*core
 	return rke2ChartConfig(rke2CiliumName(cluster), cluster, rke2CiliumChart, values)
 }
 
-// rke2CalicoConfig is the configuration of RKE2's own Calico chart (rke2ChartConfig), whose Tigera
-// operator and Typha tolerate every taint as the upstream chart's do.
 func rke2CalicoConfig(cluster *clusterv1.Cluster) (*corev1.Secret, error) {
 	return rke2ChartConfig(rke2CalicoName(cluster), cluster, rke2CalicoChart, map[string]any{
 		tolerationsKey: calicoTolerations(),
@@ -818,9 +648,6 @@ func rke2CalicoConfig(cluster *clusterv1.Cluster) (*corev1.Secret, error) {
 	})
 }
 
-// rke2ChartConfig wraps, for the ClusterResourceSet, the HelmChartConfig through which RKE2's
-// helm-controller merges Kubehenge's values into one of RKE2's own charts. A change reaches the
-// running cluster, where a file on the nodes would reach only those created after it.
 func rke2ChartConfig(name string, cluster *clusterv1.Cluster, chart string, values map[string]any) (*corev1.Secret, error) {
 	content, err := yaml.Marshal(values)
 	if err != nil {
@@ -846,11 +673,6 @@ func traefikConfigName(cluster *clusterv1.Cluster) string {
 	return cluster.Name + "-traefik"
 }
 
-// traefikConfig wraps, for the ClusterResourceSet, the values Secret the HelmChartConfig of RKE2's
-// and k3s's Traefik names (kubehenge.traefikValuesSecrets): the part of Traefik's configuration
-// that follows the cluster's certificates. A change reaches the running cluster, where one in the
-// HelmChartConfig's file would replace the control planes. It is there, if only empty, for every
-// cluster, since helm-controller installs Traefik only once it is.
 func traefikConfig(cluster *clusterv1.Cluster, certs *Certificates) (*corev1.Secret, error) {
 	values := traefikCertificateValues(certs)
 	if values == nil {
@@ -871,11 +693,8 @@ func traefikConfig(cluster *clusterv1.Cluster, certs *Certificates) (*corev1.Sec
 	}, nil
 }
 
-// ResourceSetName is the name of the cluster's ClusterResourceSet.
 func ResourceSetName(cluster *clusterv1.Cluster) string { return cluster.Name + "-proxmox" }
 
-// clusterResourceSet applies the cluster's Proxmox VE Secret and the other Secrets given, such as
-// Calico's resources when Kubehenge installs Calico. Each is retried on its own until it applies.
 func clusterResourceSet(cluster *clusterv1.Cluster, secrets []*corev1.Secret) *addonsv1.ClusterResourceSet {
 	resources := make([]addonsv1.ResourceRef, 0, len(secrets))
 	for _, s := range secrets {
@@ -886,21 +705,13 @@ func clusterResourceSet(cluster *clusterv1.Cluster, secrets []*corev1.Secret) *a
 		Spec: addonsv1.ClusterResourceSetSpec{
 			ClusterSelector: metav1.LabelSelector{MatchLabels: map[string]string{clusterv1.ClusterNameLabel: cluster.Name}},
 			Resources:       resources,
-			// Reapplied when a Secret changes, such as when a lost token is replaced.
-			Strategy: string(addonsv1.ClusterResourceSetStrategyReconcile),
+			Strategy:        string(addonsv1.ClusterResourceSetStrategyReconcile),
 		},
 	}
 }
 
-// headlampValues keep Headlamp without rights of its own unless the cluster asks for view access:
-// every user signs in with their own token or through OIDC. Its service account token stays
-// mounted because Headlamp reads the API server's address and CA through it. The account is bound
-// to no role. With view access, the account is bound to the view ClusterRole and Headlamp sends
-// every request with its token, the user's own dropped, so whoever reaches Headlamp reads the
-// cluster without signing in and nobody changes anything through it. Plugins are those in the
-// image, nothing fetched at run time.
+// The service account token stays mounted: Headlamp reads the API server's address and CA through it.
 func headlampValues(h Headlamp, certs *Certificates) map[string]any {
-	// The image's own user and group.
 	const user, group = 100, 101
 	binding := map[string]any{createKey: false}
 	config := map[string]any{"oidc": map[string]any{"secret": map[string]any{createKey: false}}}
@@ -941,23 +752,10 @@ func headlampValues(h Headlamp, certs *Certificates) map[string]any {
 	return values
 }
 
-// traefikProxy names the proxy of the ingress controller Kubehenge installs where the distribution
-// brings none.
 func traefikProxy(cluster *clusterv1.Cluster) string {
 	return cluster.Name + "-traefik"
 }
 
-// traefikValues run Traefik as RKE2 runs its own: on every node, on the node's ports 80 and 443,
-// so that a host name pointing at any node works without a load balancer. It runs on the control
-// planes too, so that the cluster's API address serves it as well. Its namespace is kube-system,
-// which Pod Security exempts, since host ports are beyond the baseline level.
-//
-// Its Gateway API provider is on, as in the Traefik RKE2 and k3s bring: the chart creates the
-// GatewayClass traefik and the Gateway traefik-gateway beside Traefik, whose HTTP listener takes
-// routes from every namespace, as Traefik takes Ingresses from every namespace. The Gateway reports
-// the cluster's API address, where Traefik answers too. With a default certificate, the Gateway
-// listens for HTTPS as well, with the values the RKE2 and k3s classes give their Traefik
-// (kubehenge.traefikGatewayValues).
 func traefikValues(endpoint string, certs *Certificates) map[string]any {
 	const http, https = 80, 443
 	gatewayProvider := map[string]any{"enabled": true}
@@ -974,7 +772,6 @@ func traefikValues(endpoint string, certs *Certificates) map[string]any {
 		},
 		"service": map[string]any{"spec": map[string]any{"type": "ClusterIP"}},
 		"providers": map[string]any{
-			// The Service's address is one only pods reach, so Ingresses are not told it.
 			"kubernetesIngress": map[string]any{"publishedService": map[string]any{"enabled": false}},
 			"kubernetesGateway": gatewayProvider,
 		},
@@ -989,20 +786,16 @@ func traefikValues(endpoint string, certs *Certificates) map[string]any {
 
 var helmChartProxyGVK = schema.GroupVersionKind{Group: "addons.cluster.x-k8s.io", Version: v1alpha1, Kind: "HelmChartProxy"}
 
-// headlampProxy names the cluster's Headlamp proxy, which goes again when Headlamp is switched off.
 func headlampProxy(cluster *clusterv1.Cluster) string {
 	return cluster.Name + "-headlamp"
 }
 
-// toleration tolerates a taint of any value.
 func toleration(key string, effect corev1.TaintEffect) map[string]any {
 	return map[string]any{"key": key, "operator": string(corev1.TolerationOpExists), "effect": string(effect)}
 }
 
-// calicoTolerations are those of the Tigera operator and Calico's Typha, which have to run before
-// any node is ready or initialised, the control planes included. Their charts' own tolerate every
-// taint, a cordoned node's too: the scheduler puts them straight back onto a node being drained,
-// and the drain, and with it every rollout that replaces the node, never ends.
+// Their charts' own tolerate every taint: the scheduler puts them back onto a node being drained,
+// and the drain never ends.
 func calicoTolerations() []any {
 	return []any{
 		toleration(controlPlaneTaint.Key, controlPlaneTaint.Effect),
@@ -1014,9 +807,6 @@ func calicoTolerations() []any {
 	}
 }
 
-// calicoComponents are the Installation's settings of the pods the Tigera operator runs Calico in,
-// Kubehenge's or RKE2's: their requests, which the operator leaves out, and Typha held to
-// calicoTolerations.
 func calicoComponents() map[string]any {
 	typha := calicoContainer("calico-typha", cpu10m, memory64Mi)
 	typha[tolerationsKey] = calicoTolerations()
@@ -1027,23 +817,16 @@ func calicoComponents() map[string]any {
 	}
 }
 
-// calicoContainer is the pod spec of an override of one of the operator's pods that gives its
-// container, by a name the operator accepts, the requests given.
 func calicoContainer(name, cpu, memory string) map[string]any {
 	return map[string]any{"containers": []any{map[string]any{"name": name, "resources": reserved(cpu, memory)}}}
 }
 
-// calicoPod is the override of one of the operator's pods with the pod spec given.
 func calicoPod(spec map[string]any) map[string]any {
 	return map[string]any{"spec": map[string]any{"template": map[string]any{"spec": spec}}}
 }
 
-// proxmoxValues are the values of the two charts that talk to Proxmox VE: the cloud controller
-// manager's and the CSI plugin's. With volume snapshots, the plugin reaches Proxmox VE through the
-// proxy beside it, runs its snapshot sidecar, and its sidecars wait as long as a copy's call may.
 func proxmoxValues(storage string, addons *Addons) (map[string]any, map[string]any) {
-	// The charts have no CA setting. This replaces the image's trust store with the Proxmox VE CA,
-	// the only server either talks to besides the in-cluster API, which uses its own CA.
+	// The charts have no CA setting, so the image's trust store is replaced with the Proxmox VE CA.
 	ca := map[string]any{
 		"extraVolumes": []any{map[string]any{
 			"name":   proxmoxCAVolume,
@@ -1053,8 +836,6 @@ func proxmoxValues(storage string, addons *Addons) (map[string]any, map[string]a
 			"name": proxmoxCAVolume, "mountPath": "/etc/ssl/certs/ca-certificates.crt", "subPath": proxmoxCAKey, "readOnly": true,
 		}},
 	}
-	// The CCM and the CSI plugin's controller are what mount the cluster's Proxmox VE token (the
-	// CSI node plugin needs none); kept to the control-plane nodes, no worker ever holds it.
 	controlPlane := map[string]any{"nodeAffinity": map[string]any{"requiredDuringSchedulingIgnoredDuringExecution": map[string]any{
 		"nodeSelectorTerms": []any{map[string]any{matchExpressionsKey: []any{map[string]any{
 			"key": controlPlaneRole, "operator": string(corev1.NodeSelectorOpExists),
@@ -1093,8 +874,7 @@ func proxmoxValues(storage string, addons *Addons) (map[string]any, map[string]a
 	snapshotter := sidecar()
 	config := workloadSecret
 	csi := map[string]any{
-		// A sidecar's args replace the chart's own, which for the attacher and the provisioner are
-		// the file system they default to.
+		// A sidecar's args replace the chart's own, which for the attacher and the provisioner are the file system they default to.
 		controllerKey: map[string]any{
 			"podAnnotations": trust,
 			"attacher":       sidecar("--default-fstype=ext4"),
@@ -1102,7 +882,6 @@ func proxmoxValues(storage string, addons *Addons) (map[string]any, map[string]a
 			"resizer":        sidecar(),
 			"snapshotter":    snapshotter,
 		},
-		// The chart requests CPU for every container but the node plugin's.
 		"node":                    map[string]any{"plugin": map[string]any{"resources": reserved(cpu10m, "32Mi")}},
 		"affinity":                controlPlane,
 		tolerationsKey:            controlPlaneTolerations(),
@@ -1128,15 +907,9 @@ func proxmoxValues(storage string, addons *Addons) (map[string]any, map[string]a
 	return ccm, csi
 }
 
-// proxmoxCharts are the charts that talk to Proxmox VE: the cloud controller manager, the CSI
-// plugin, and with volume snapshots the snapshot controller and the plugin's VolumeSnapshotClass.
 func proxmoxCharts(charts *Charts, distribution templates.Distribution, storage string, addons *Addons) []chartProxy {
 	ccm, csi := proxmoxValues(storage, addons)
 	csiChart := charts.CSI
-	// The proxy answers either release's read of the storage's configuration from what the
-	// cluster's token may see. The newest release also makes and finds copies, which the proxy
-	// makes and deletes through their holders, and the controller the plugin's other volumes
-	// through the owner VM as for the held release, so the token needs nothing more for it.
 	if addons.CSINewest || addons.copyProxy.copied {
 		csiChart = charts.CSINewest
 	}
@@ -1150,14 +923,12 @@ func proxmoxCharts(charts *Charts, distribution templates.Distribution, storage 
 	return wanted
 }
 
-// chartProxy is a chart a cluster gets, by the suffix of its HelmChartProxy's name.
 type chartProxy struct {
 	suffix, release, namespace string
 	chart                      Chart
 	values                     map[string]any
 }
 
-// cniChart is the chart of the CNI named by cni, if one is.
 func cniChart(cluster *clusterv1.Cluster, charts *Charts, cni CNI, addons *Addons) ([]chartProxy, error) {
 	switch cni.Name {
 	case "":
@@ -1178,8 +949,6 @@ func cniChart(cluster *clusterv1.Cluster, charts *Charts, cni CNI, addons *Addon
 		}
 		return []chartProxy{{"cni", cniCilium, metav1.NamespaceSystem, charts.Cilium, values}}, nil
 	case cniCalico:
-		// Only the operator: it creates Calico's CRDs itself, and calicoResources brings the
-		// resources of them that the chart would otherwise render before they exist.
 		off := map[string]any{"enabled": false}
 		return []chartProxy{{"cni", cniCalico, "tigera-operator", charts.Calico, map[string]any{
 			"manageCRDs": true, "installation": off, "apiServer": off, "goldmane": off, "whisker": off,
@@ -1190,10 +959,6 @@ func cniChart(cluster *clusterv1.Cluster, charts *Charts, cni CNI, addons *Addon
 	return nil, fmt.Errorf("cluster %s/%s: no chart for CNI %q", cluster.Namespace, cluster.Name, cni.Name)
 }
 
-// helmChartProxies installs the cloud controller manager and the CSI plugin into the cluster, the
-// CNI named by cni unless none is, the add-ons switched on, the load balancer, the GitOps engine,
-// and on kubeadm and Talos, which bring no ingress controller, Traefik. The Add-on Provider for Helm
-// selects only Clusters in a proxy's own namespace, so each cluster gets its own proxies beside it.
 func helmChartProxies(cluster *clusterv1.Cluster, charts *Charts, distribution templates.Distribution, storage string, cni CNI, addons *Addons) ([]*unstructured.Unstructured, error) {
 	wanted := proxmoxCharts(charts, distribution, storage, addons)
 	cniCharts, err := cniChart(cluster, charts, cni, addons)
@@ -1226,8 +991,6 @@ func helmChartProxies(cluster *clusterv1.Cluster, charts *Charts, distribution t
 		wanted = append(wanted, chartProxy{veleroRelease, veleroRelease, VeleroNamespace, charts.Velero, veleroValues(charts, &addons.Backups, addons.backupTarget, cluster, addons.backupSources)})
 	}
 	if addons.PodSecurity.kyvernoOn() {
-		// The CNI the cluster runs, not only one Kubehenge installs: RKE2's own Calico has its
-		// operator update calico-node in calico-system as Kubehenge's does.
 		runs, _, cniErr := optionalVariable[string](cluster, "cni")
 		if cniErr != nil {
 			return nil, cniErr
@@ -1247,9 +1010,6 @@ func helmChartProxies(cluster *clusterv1.Cluster, charts *Charts, distribution t
 	return chartProxyObjects(cluster, addons.viaProxy.apply(append(wanted, serving...)), charts.Mirrors)
 }
 
-// servingCharts are those that bring traffic into the cluster and what it runs from Git: on
-// kubeadm and Talos, which bring no ingress controller, Traefik, the load balancer and the GitOps
-// engine.
 func servingCharts(cluster *clusterv1.Cluster, charts *Charts, distribution templates.Distribution, addons *Addons) ([]chartProxy, error) {
 	var wanted []chartProxy
 	if distribution == templates.Kubeadm || distribution == templates.Talos {
@@ -1276,9 +1036,6 @@ func servingCharts(cluster *clusterv1.Cluster, charts *Charts, distribution temp
 	return wanted, nil
 }
 
-// chartProxyObjects makes the cluster's HelmChartProxies of the charts it wants, in their order,
-// each selecting the cluster alone, with its chart's values beneath its own. A chart comes from its
-// repository's mirror where there is one.
 func chartProxyObjects(cluster *clusterv1.Cluster, wanted []chartProxy, mirrors ChartMirrors) ([]*unstructured.Unstructured, error) {
 	proxies := make([]*unstructured.Unstructured, 0, len(wanted))
 	for i := range wanted {
@@ -1299,9 +1056,7 @@ func chartProxyObjects(cluster *clusterv1.Cluster, wanted []chartProxy, mirrors 
 			"releaseName":     p.release,
 			"namespace":       p.namespace,
 			"options":         map[string]any{"install": map[string]any{"createNamespace": true}},
-			// Values are plain text in HelmReleaseProxy objects. They hold no secret, only where it is.
-			// The provider renders them as a Go template, which none of them is: what a cluster's
-			// owner typed in, a repository's URL or a group's name, comes through as it is.
+			// The provider renders values as a Go template, which none of them is, so braces are escaped.
 			"valuesTemplate": strings.ReplaceAll(string(values), "{{", `{{"{{"}}`),
 		}
 		proxies = append(proxies, u)
@@ -1309,8 +1064,6 @@ func chartProxyObjects(cluster *clusterv1.Cluster, wanted []chartProxy, mirrors 
 	return proxies, nil
 }
 
-// overlay lays values over base into a new map, leaving both as they are: maps merge key by key,
-// and anything else in values replaces what base has.
 func overlay(base, values map[string]any) map[string]any {
 	merged := maps.Clone(values)
 	if merged == nil {
@@ -1335,8 +1088,6 @@ func credentialsSecretName(cluster *clusterv1.Cluster) string {
 	return cluster.Name + ".proxmox-token"
 }
 
-// credentialsSecret keeps what Ensure returned, so that later reconciles neither replace the token
-// nor create a second volume owner.
 func credentialsSecret(cluster *clusterv1.Cluster, c Credentials, ready bool) *corev1.Secret {
 	return &corev1.Secret{
 		Name: credentialsSecretName(cluster), Namespace: cluster.Namespace,
@@ -1366,7 +1117,6 @@ func credentialsFrom(s *corev1.Secret) (Credentials, error) {
 	}, nil
 }
 
-// isReady reports whether a credentials Secret marks the cluster's objects as all in place.
 func isReady(s *corev1.Secret) bool {
 	return string(s.Data["ready"]) == trueText
 }

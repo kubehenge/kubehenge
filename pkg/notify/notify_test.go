@@ -109,8 +109,6 @@ func TestNtfyWithoutATokenSendsNoCredentialHeader(t *testing.T) {
 	}
 }
 
-// smtpServer is enough of an SMTP server for one mail: STARTTLS and AUTH PLAIN when given a
-// certificate, and what it was told.
 type smtpServer struct {
 	addr string
 	tls  *tls.Config
@@ -231,7 +229,6 @@ func TestAnEmailReachesEveryRecipientWithItsSubjectAndText(t *testing.T) {
 	if subject, _ := new(mime.WordDecoder).DecodeHeader(msg.Get("Subject")); subject != n.Title {
 		t.Errorf("Subject %q, want %q", subject, n.Title)
 	}
-	// The dot reader hands lines over ending in LF.
 	_, text, _ := strings.Cut(s.data, "\n\n")
 	decoded, err := io.ReadAll(quotedprintable.NewReader(strings.NewReader(text)))
 	if err != nil {

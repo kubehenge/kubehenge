@@ -8,16 +8,12 @@ import (
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 )
 
-// The interface refuses these changes, so admission has to refuse them too: a cluster applied with
-// kubectl or by GitOps is held to the same rules.
-
 func updateOf(t *testing.T, h *Hooks, old, c *clusterv1.Cluster) error {
 	t.Helper()
 	_, err := (&ClusterValidator{Hooks: h}).ValidateUpdate(t.Context(), old, c)
 	return err
 }
 
-// changedVariable is a copy of the cluster with the variable set to raw.
 func changedVariable(c *clusterv1.Cluster, name, raw string) *clusterv1.Cluster {
 	out := c.DeepCopy()
 	for i := range out.Spec.Topology.Variables {

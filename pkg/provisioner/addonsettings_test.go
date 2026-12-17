@@ -21,7 +21,6 @@ import (
 	"sigs.k8s.io/yaml"
 )
 
-// inside gives the rollout's cluster a workload cluster holding objects.
 func (w *rollout) inside(objects ...client.Object) client.Client {
 	w.t.Helper()
 	workload := fake.NewClientBuilder().WithScheme(newRemoteScheme()).WithObjects(objects...).Build()
@@ -71,8 +70,6 @@ func TestCertManagerInstallRefusedOverAnExistingInstall(t *testing.T) {
 	}
 }
 
-// certManagerDeployment is a cert-manager controller's Deployment in namespace, as its chart and
-// its static manifest label it.
 func certManagerDeployment(namespace string, annotations map[string]string) *appsv1.Deployment {
 	return &appsv1.Deployment{
 		Namespace: namespace, Name: "cert-manager", Annotations: annotations,
@@ -80,8 +77,6 @@ func certManagerDeployment(namespace string, annotations map[string]string) *app
 	}
 }
 
-// A cert-manager installed without its definitions still runs a controller that would fight
-// Kubehenge's: the conflict names its Deployment. Kubehenge's own is no conflict.
 func TestCertManagerInstallRefusedBesideAForeignDeployment(t *testing.T) {
 	t.Parallel()
 	w := newRollout(t, outsideWindow)
@@ -116,15 +111,10 @@ func TestCertManagerInstallRefusedBesideAForeignDeployment(t *testing.T) {
 	}
 }
 
-// kubehengesCertManager labels an object of Kubehenge's cert-manager release.
 var kubehengesCertManager = map[string]string{addonLabel: certManagerAddon}
 
-// helmInstalled annotates an object as Helm does for release cert-manager in namespace cert-manager,
-// the name cert-manager's own install command gives it.
 var helmInstalled = map[string]string{helmReleaseNameAnnotation: "cert-manager", helmReleaseNamespaceAnnotation: "cert-manager"}
 
-// A cert-manager installed the usual Helm way has the release name and namespace of Kubehenge's.
-// It is still the cluster's own: one conflict line, nothing installed over it and nothing deleted.
 func TestCertManagerInstalledByHandUnderTheSameNameIsForeign(t *testing.T) {
 	t.Parallel()
 	w := newRollout(t, outsideWindow)
@@ -147,7 +137,6 @@ func TestCertManagerInstalledByHandUnderTheSameNameIsForeign(t *testing.T) {
 	}
 }
 
-// Kubehenge's cert-manager release labels its objects, which is how a later look tells it apart.
 func TestKubehengesCertManagerLabelsItsObjects(t *testing.T) {
 	t.Parallel()
 	w := newRollout(t, outsideWindow)
@@ -213,8 +202,6 @@ func TestMonitoringAndKyvernoRefuseTheirDefinitionsToo(t *testing.T) {
 	}
 }
 
-// Switching monitoring off labels the definitions its chart's job applied without a Helm annotation,
-// so that switching it on again installs over them.
 func TestMonitoringComesBackOverItsOwnDefinitions(t *testing.T) {
 	t.Parallel()
 	crdName := "prometheuses.monitoring.coreos.com"
@@ -380,7 +367,6 @@ func TestNamespaceLabelsWaitForTheClusterAndCreateNamespacesLabelled(t *testing.
 	t.Parallel()
 	w := newRollout(t, outsideWindow)
 	w.addons.NamespaceLabels = map[string]string{"team": "platform"}
-	// No kubeconfig yet: the add-on waits for the labels rather than create its namespace bare.
 	w.r.Remotes = nil
 	proxies, err := helmChartProxies(w.cluster, &w.r.Charts, "rke2", "local-lvm", CNI{}, &Addons{Headlamp: Headlamp{Enabled: true}})
 	if err != nil {

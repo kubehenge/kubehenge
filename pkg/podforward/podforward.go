@@ -1,5 +1,4 @@
 // Package podforward reaches a pod's port through the Kubernetes API server, as kubectl
-// port-forward does.
 package podforward
 
 import (
@@ -20,8 +19,6 @@ import (
 	"k8s.io/streaming/pkg/httpstream"
 )
 
-// Dial opens a port-forward connection to pod in namespace through the API server cfg names, over
-// WebSockets where the API server takes them and SPDY otherwise.
 func Dial(cfg *rest.Config, namespace, pod string) (httpstream.Connection, error) { //nolint:ireturn // the dialers give the connection as an interface
 	cfg = rest.CopyConfig(cfg)
 	// A forward carries a whole snapshot. The API's request timeout would cut it off.
@@ -50,13 +47,8 @@ func Dial(cfg *rest.Config, namespace, pod string) (httpstream.Connection, error
 	return conn, nil
 }
 
-// errorStreamLag is how long a forward's end waits for the error stream to say why.
 const errorStreamLag = time.Second
 
-// Port is conn's forward to port of pod as a net.Conn, which owns conn. Idle above 0 ends a forward
-// on which nothing moves that long, as when the pod's node is lost and the stream stays open with
-// nothing on it. What ends it early, a message on the error stream or the idle time, becomes the
-// error its reads and writes return.
 func Port(conn httpstream.Connection, pod string, port int, idle time.Duration) (net.Conn, error) {
 	headers := http.Header{}
 	headers.Set(corev1.StreamType, corev1.StreamTypeError)
@@ -67,7 +59,6 @@ func Port(conn httpstream.Connection, pod string, port int, idle time.Duration) 
 		_ = conn.Close()
 		return nil, fmt.Errorf("a port-forward to pod %s: %w", pod, err)
 	}
-	// The error stream only reads.
 	_ = errStream.Close()
 	headers.Set(corev1.StreamType, corev1.StreamTypeData)
 	data, err := conn.CreateStream(headers)
@@ -90,7 +81,6 @@ type forwardConn struct {
 	idle     time.Duration
 	watchdog *time.Timer
 
-	// errorsRead closes once the error stream has ended.
 	errorsRead chan struct{}
 
 	mu     sync.Mutex
@@ -138,8 +128,6 @@ func (c *forwardConn) moved(n int) {
 	}
 }
 
-// readErrors waits for the error stream, which the kubelet writes when the forward fails, such as
-// when the pod goes or its port refuses.
 func (c *forwardConn) readErrors(s httpstream.Stream) {
 	defer close(c.errorsRead)
 	msg, err := io.ReadAll(s)
@@ -155,7 +143,6 @@ func (c *forwardConn) stalled() {
 	c.fail(fmt.Errorf("pod %s sent nothing for %s, so the transfer was ended", c.pod, c.idle))
 }
 
-// fail records the first cause and ends the forward, which unblocks a read or write waiting on it.
 func (c *forwardConn) fail(err error) {
 	c.mu.Lock()
 	first := c.err == nil
@@ -170,8 +157,7 @@ func (c *forwardConn) fail(err error) {
 	}
 }
 
-// errorAfter is the forward's cause in place of err, the data stream's end, where it has one. The
-// kubelet ends the error stream after the data stream, so this waits a moment for it.
+// The kubelet ends the error stream after the data stream, so this waits a moment for it.
 func (c *forwardConn) errorAfter(err error) error {
 	select {
 	case <-c.errorsRead:
@@ -186,7 +172,6 @@ func (c *forwardConn) errorAfter(err error) error {
 	return err
 }
 
-// forwardAddr names a forward's two ends, which have no network address.
 type forwardAddr struct{}
 
 func (forwardAddr) Network() string { return "port-forward" }

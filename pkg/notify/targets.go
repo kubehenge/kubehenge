@@ -10,21 +10,16 @@ import (
 	"strings"
 )
 
-// The purposes of the credentials that hold the targets, one each.
 const (
 	PurposeWebhook = "notify-webhook"
 	PurposeNtfy    = "notify-ntfy"
 	PurposeEmail   = "notify-email"
 )
 
-// Purposes are every target's, in the order they are shown.
 var Purposes = []string{PurposeWebhook, PurposeNtfy, PurposeEmail}
 
-// Stored reads the values of the credential of one purpose, and whether it is stored.
 type Stored func(purpose string) (map[string][]byte, bool, error)
 
-// Targets are those whose credentials are stored. One whose values are wrong is left out and
-// named in the errors, so that the others still send.
 func Targets(read Stored, client *http.Client) ([]Target, []error) {
 	var targets []Target
 	var errs []error
@@ -47,7 +42,6 @@ func Targets(read Stored, client *http.Client) ([]Target, []error) {
 	return targets, errs
 }
 
-// Parse makes a target of its credential's values.
 func Parse(purpose string, values map[string][]byte, client *http.Client) (Target, error) { //nolint:ireturn // one of the targets, by its purpose
 	value := func(k string) string { return strings.TrimSpace(string(values[k])) }
 	switch purpose {
@@ -73,7 +67,6 @@ func Parse(purpose string, values map[string][]byte, client *http.Client) (Targe
 	return nil, fmt.Errorf("no target is called %s", purpose)
 }
 
-// CheckURL accepts an http or https address with a host.
 func CheckURL(raw string) error {
 	u, err := url.Parse(raw)
 	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
@@ -82,7 +75,6 @@ func CheckURL(raw string) error {
 	return nil
 }
 
-// CheckEmail accepts a server as host:port, a sender and at least one recipient.
 func CheckEmail(e *Email) error {
 	if _, port, err := net.SplitHostPort(e.Server); err != nil || port == "" {
 		return errors.New("the server must be host:port, as smtp.example.com:587")

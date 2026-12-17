@@ -14,28 +14,18 @@ import (
 )
 
 const (
-	// provisioningFailed is the reason of the event a CSI plugin's provisioner records on a claim
-	// it cannot make a volume for.
 	provisioningFailed = "ProvisioningFailed"
 
-	// volumeReasonMax bounds the plugin's reason in a waiting line.
 	volumeReasonMax = 200
 
-	// prometheusNameLabel and alertmanagerNameLabel name the Prometheus and the Alertmanager whose
-	// StatefulSet's claims the operator labels.
 	prometheusNameLabel   = "operator.prometheus.io/name"
 	alertmanagerNameLabel = "alertmanager"
 
-	// The plugin's held release reads a storage it may not see as one of these. Its client turns
-	// every 403 into "not authorized to access endpoint", whatever Proxmox VE or the proxy said.
+	// The plugin's client turns every 403 into "not authorized to access endpoint", whatever Proxmox VE or the proxy said.
 	storageRefused = "storage config: not authorized to access endpoint"
 	storageUnseen  = "storage config: not found"
 )
 
-// addonClaims are, by add-on, where the claims Kubehenge's releases of the add-ons switched on make
-// are, and how each is known: Prometheus's and Alertmanager's by the operator's labels for the
-// release's own instances, Loki's by the release that applies it. No other add-on's chart makes a
-// claim with the values Kubehenge gives it.
 func addonClaims(addons *Addons) []addonClaim {
 	var claims []addonClaim
 	if addons.Monitoring.Enabled {
@@ -57,11 +47,6 @@ type addonClaim struct {
 	ours             func(*corev1.PersistentVolumeClaim) bool
 }
 
-// addonVolumeWaits are the lines "<add-on> has no volume: <reason>" for each add-on switched on with
-// a claim of Kubehenge's release that stays Pending after its volume failed to be provisioned. They
-// are read from the workload cluster afresh each time, so a line goes once the claim is bound. The
-// read is best effort: a cluster that does not answer gets no line, and the rest of the reconcile
-// goes on.
 func (r *Reconciler) addonVolumeWaits(ctx context.Context, cluster *clusterv1.Cluster, addons *Addons) []string {
 	wanted := addonClaims(addons)
 	if len(wanted) == 0 {
@@ -88,7 +73,6 @@ func (r *Reconciler) addonVolumeWaits(ctx context.Context, cluster *clusterv1.Cl
 	return lines
 }
 
-// pendingReason is the plugin's reason for the first Pending claim of want that has one, or "".
 func pendingReason(ctx context.Context, workload client.Client, want addonClaim) (string, error) {
 	claims := &corev1.PersistentVolumeClaimList{}
 	if err := workload.List(ctx, claims, client.InNamespace(want.namespace)); err != nil {
@@ -113,8 +97,6 @@ func pendingReason(ctx context.Context, workload client.Client, want addonClaim)
 	return "", nil
 }
 
-// ProvisioningFailure is the plugin's reason from the latest ProvisioningFailed event of the
-// claim, or "" when it has none.
 func ProvisioningFailure(events *corev1.EventList, claim *corev1.PersistentVolumeClaim) string {
 	var latest *corev1.Event
 	var at time.Time
@@ -142,8 +124,6 @@ func ProvisioningFailure(events *corev1.EventList, claim *corev1.PersistentVolum
 	return clip(strings.TrimSpace(reason), volumeReasonMax)
 }
 
-// namedCause says what the plugin's reason means where Kubehenge knows it: a storage the cluster's
-// token may not see, which the held release names only as refused or not found.
 func namedCause(cluster *clusterv1.Cluster, reason string) string {
 	storage, err := variable[string](cluster, "storage")
 	if err != nil || storage == "" {
