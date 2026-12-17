@@ -190,11 +190,11 @@ A node that never joins its cluster says why in its boot log ([troubleshooting.m
   - Their SELinux policy keeps it from the rest of `/var/log` and from the node's keys and kubeconfigs.
   - In a VM cloned from a template of your own, it reaches whatever that VM's agent allows.
 - **The address holds need it.** The controller finds the addresses of VMs that no machine owns through the guest agent (see [Restoring](#restoring)). With the setting off, a VM the management cluster forgot keeps no protected address, and a new machine can get it.
-- **Switching it off,** by unticking **Nodes' boot logs** in the setup or setting `node_boot_logs = false`, takes the privilege away. The interface and `kubectl` then offer Talos nodes' boot logs alone.
+- **Switching it off,** by unticking **Explain failed joins** under Nodes' boot logs in the setup or setting `node_boot_logs = false`, takes the privilege away. The interface and `kubectl` then offer Talos nodes' boot logs alone.
 
 ## kubectl changes
 
-The interface records what people do through it. A change made with kubectl or through the management cluster's API is not recorded. With **kubectl changes** on, the management cluster's API server logs each such change, and Activity lists it with its user. The setting is on by default.
+The interface records what people do through it. A change made with kubectl or through the management cluster's API is not recorded. With the kubectl changes setting on, the management cluster's API server logs each such change, and Activity lists it with its user. The setting is on by default.
 
 - **What it grants:** the interface may list the pods in `kube-system` and read their logs, to read the API server's.
 - **Switching it on or off,** by the setting or `api_audit_log`, restarts the management cluster's API servers one at a time. Changes logged before stay on the Activity page.
@@ -298,7 +298,7 @@ While the management cluster does not answer, an administrator's apply goes ahea
 
 The management cluster's etcd holds every cluster's objects. **Administration, Backups** snapshots it into one of the [backup targets](#backup-targets) every 6 hours unless set otherwise. It keeps the newest 28.
 
-**Set up…** takes the target, the schedule and an S3 access key for the target. The first snapshot follows within a minute. **Take snapshot** takes one at once.
+**Set up** takes the target, the schedule and an S3 access key for the target. The first snapshot follows within a minute. **Take snapshot** takes one at once.
 
 The appliance takes each snapshot itself through the nodes' Talos API, with a talosconfig that may take etcd snapshots and nothing else. It encrypts the snapshot before it leaves the appliance. The key that opens the snapshots is kept in the target, encrypted with the state's key ([details](#management-cluster-etcd-backups)).
 
@@ -370,7 +370,7 @@ The appliance tells a webhook, an ntfy topic or an email address when something 
 | --- | --- |
 | Webhook | a URL. Each notice is a JSON POST with `key`, `severity` (`error`, `warning`, `resolved` or `info`), `title`, `text`, `cluster`, `link` and `at` |
 | ntfy | the topic's URL, such as `https://ntfy.sh/<topic>`, and an access token for a topic that needs one |
-| Email | the SMTP server as host:port, the sender and the recipients, comma-separated. A user name and password where the server wants them. Port 465 uses TLS, any other STARTTLS where the server offers it |
+| Email | the SMTP server as host:port, the sender and the recipients, comma-separated. A user name and password where the server wants them. Port 465 uses TLS, any other STARTTLS. A server that is not on this machine and offers no STARTTLS is refused |
 
 More than 5 notices at once arrive as one. `link` opens the cluster's Health page once the appliance knows its own address (`--public-url`).
 

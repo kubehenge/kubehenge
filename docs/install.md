@@ -289,7 +289,7 @@ On first sign-in, an administrator sees the setup page. It creates the managemen
 
 The page goes through four steps: **Placement**, **Network**, **Clusters** and **Services**. A **Passphrase** step follows only where the state needs [one](#requiring-a-passphrase). A last **Review** step lists the nodes, storages and addresses before **Create management cluster**. Problems the check finds show beside the field that caused them. Administration shows the same settings on one page, with one section per step.
 
-The steps are numbered and show a tick once done. What most sites leave alone sits in a closed **Advanced** group at the end of its step: the Talos and cloud-init image storages, VLAN, MTU, search domains, time servers, the time zone, the VM ID range and the pod and Service ranges. A group opens by itself when one of its fields has a problem. A proxy, a Site CA and mirrors are in one **Company network** group on the Network step. Review lists the values you set under their step names, which link back to the step, and the defaults as one block, with the warnings first. Where every step is valid, **Skip to review** jumps there. After a failed run the page opens on Review with the settings kept.
+The steps are numbered and show a tick once done. What most sites leave alone sits in a closed group at the end of its step: **Images** (the Talos and cloud-init image storages), **Network details** (VLAN, MTU, search domains, time servers, the time zone, the VM ID range and the pod and Service ranges), **Cluster options** and **Restore**. A group opens by itself when one of its fields has a problem. A proxy, a Site CA and mirrors are in one **Company network** group on the Network step. Review lists the values you set under their step names, which link back to the step, and the defaults as one block, with the warnings first. Where every step is valid, **Skip to review** jumps there. After a failed run the page opens on Review with the settings kept.
 
 ### What the page fills in
 
@@ -317,7 +317,7 @@ The one exception is automatic upgrades of the management cluster, off by defaul
 
 #### Administration
 
-The same privileges open Administration later, in seven pages:
+The same privileges open Administration later, in eight pages:
 
 - **Appliance**, Kubehenge's own release and upgrades, the interface's address and certificate, and the export of its state.
 - **Management cluster**, its health, its settings (applying them again or changing them), its admin credentials and state passphrase, and its removal.
@@ -326,6 +326,7 @@ The same privileges open Administration later, in seven pages:
 - **Certificates**, the DNS-01 credential for every cluster.
 - **Notifications**, the [targets that are told](install-settings.md#notifications).
 - **Activity**, [who did what](architecture.md#activity).
+- **API tokens**, the tokens for `kubehenge login` and the command line.
 
 They also bring the warnings about the [backup](install-settings.md#back-up-the-appliance) and the [certificate](upgrading.md#the-interfaces-certificate).
 
@@ -369,13 +370,15 @@ They also bring the warnings about the [backup](install-settings.md#back-up-the-
 | Field | What it is |
 | --- | --- |
 | Available to clusters | The storages and bridges clusters may put their disks on and attach to, from any node. At least one of each. The page says which nodes have each, or that a storage is shared. Cluster API's token gets rights on these alone. The ClusterClasses refuse any others, from the interface or kubectl. |
-| Proxmox VE HA | Off by default. When on, Proxmox VE HA keeps each cluster's control-plane VMs on separate nodes and restarts them elsewhere after a node fails. This holds for every cluster on shared storage that does not opt out ([clusters.md](clusters.md#machines)). Read [the details](install-settings.md#proxmox-ve-ha) first. |
-| HA rule placements | Off by default. When on, everyone who may create or change a cluster can place it on the nodes of a Proxmox VE HA node-affinity rule, without `Sys.Audit` on `/` of their own ([clusters.md](clusters.md#machines), [details](install-settings.md#ha-rule-placements)). |
-| CSI plugin | Off by default. When on, clusters may choose the CSI plugin's newest release ([details](install-settings.md#csi-plugin)). |
-| Template refresh | On by default. The node OS VM templates are built again every week with their node OS's updates. Clusters' nodes move to each build in their upgrade windows once it is a day old ([templates.md](templates.md#the-weekly-build), [details](install-settings.md#what-the-template-builds-may-do)). |
+| Spread control-plane VMs | Proxmox VE HA. Off by default. When on, Proxmox VE HA keeps each cluster's control-plane VMs on separate nodes and restarts them elsewhere after a node fails. This holds for every cluster on shared storage that does not opt out ([clusters.md](clusters.md#machines)). Read [the details](install-settings.md#proxmox-ve-ha) first. |
+| Offer HA node-affinity rules | Off by default. When on, everyone who may create or change a cluster can place it on the nodes of a Proxmox VE HA node-affinity rule, without `Sys.Audit` on `/` of their own ([clusters.md](clusters.md#machines), [details](install-settings.md#ha-rule-placements)). |
+| Offer newest CSI release | The CSI plugin. Off by default. When on, clusters may choose the CSI plugin's newest release ([details](install-settings.md#csi-plugin)). |
+| Rebuild VM templates weekly | On by default. The node OS VM templates are built again every week with their node OS's updates. Clusters' nodes move to each build in their upgrade windows once it is a day old ([templates.md](templates.md#the-weekly-build), [details](install-settings.md#what-the-template-builds-may-do)). |
 | Day, Time, Time zone | When the build runs. Sunday at 01:00 UTC unless changed. |
 | Template disks | The storage for clusters the builds go to. The first one by default. |
-| Build address, Build gateway, Build DNS servers | A static address for the VM that writes a Talos image, the only build VM with a network. They start as a free address in the nodes' network and its gateway and DNS servers. Empty, that VM takes DHCP on the first bridge for clusters. |
+| Build node, Build bridge, Build VLAN | Where the VM that writes a Talos image, the only build VM with a network, runs and attaches. They start as the first management cluster node and the first bridge for clusters, with no VLAN. |
+| Build address, Build gateway, Build DNS servers | A static address for that VM. The gateway and DNS servers appear once there is an address. They start as a free address in the nodes' network and its gateway and DNS servers. Empty, that VM takes DHCP. |
+| Build kubeadm patches | On by default. The weekly build also makes the kubeadm template of the newest patch of each Kubernetes version in use and of the next one. Off, clusters get only the versions you build. |
 | Let creators request builds | Off by default, recommended. When on, anyone with `VM.Allocate` on the workload pool may ask the create wizard for a missing RKE2, k3s or kubeadm template of their node OS. The build runs with the refresh's token, never theirs. |
 | HA rule labels | On by default. Each cluster's nodes are labelled with Proxmox VE's HA groups or node-affinity rules unless the cluster switches them off. Its token then reads the Proxmox VE cluster's configuration. Untick it to give no cluster that read ([details](install-settings.md#ha-rule-labels)). |
 | Nodes' boot logs | On by default. The controller reads kubeadm, RKE2 and k3s nodes' boot logs through their guest agents (files only). A node that never joins then shows why. Untick it to take that privilege away ([details](install-settings.md#nodes-boot-logs)). |
@@ -385,11 +388,11 @@ They also bring the warnings about the [backup](install-settings.md#back-up-the-
 
 | Field | What it is |
 | --- | --- |
-| Headlamp sign-in | Off by default, recommended. When on, the shared Headlamp opens each cluster signed in as cluster-admin for those who may download its admin kubeconfig ([clusters.md](clusters.md#open-a-cluster-in-headlamp)). Read [the details](install-settings.md#headlamp-sign-in) first. |
-| Headlamp actions | Off by default. When on, the shared Headlamp offers the Helm app catalogue and the Prometheus charts it ships with. Both act with each user's own credentials in the cluster ([clusters.md](clusters.md#open-a-cluster-in-headlamp), [details](install-settings.md#headlamp-actions)). |
+| Sign in as cluster-admin | Headlamp sign-in. Off by default, recommended. When on, the shared Headlamp opens each cluster signed in as cluster-admin for those who may download its admin kubeconfig ([clusters.md](clusters.md#open-a-cluster-in-headlamp)). Read [the details](install-settings.md#headlamp-sign-in) first. |
+| Helm and Prometheus charts | Headlamp actions. Off by default. When on, the shared Headlamp offers the Helm app catalogue and the Prometheus charts it ships with. Both act with each user's own credentials in the cluster ([clusters.md](clusters.md#open-a-cluster-in-headlamp), [details](install-settings.md#headlamp-actions)). |
 | Identity providers | OpenID Connect providers every new cluster trusts unless it names its own ([clusters.md](clusters.md#signing-in-with-openid-connect)). A change applies to clusters created afterwards. |
 | Backup targets | S3 stores for the clusters' Velero backups and etcd snapshots, for clusters that switch either on ([details](install-settings.md#backup-targets)). A changed target reaches the clusters that back up to it within ten minutes. One taken away leaves their Velero as it is. |
-| etcd restores | Off by default. The interface then shows the steps to restore a cluster's etcd by hand. When on, Kubehenge restores it itself through the VMs' guest agents ([details](install-settings.md#etcd-restores)). |
+| Restore through guest agent | etcd restores. Off by default. The interface then shows the steps to restore a cluster's etcd by hand. When on, Kubehenge restores it itself through the VMs' guest agents ([details](install-settings.md#etcd-restores)). |
 
 The setup asks for no passphrase. The appliance makes the [key](#the-states-key) that encrypts the management cluster's state.
 
