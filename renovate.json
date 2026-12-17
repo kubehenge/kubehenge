@@ -1,8 +1,9 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "description": [
-    "Every update from every ecosystem lands in one pull request on Monday morning, which CI and the end-to-end tests check like any other: Go modules, the frontend's npm packages, GitHub Actions, the OpenTofu providers, container images, the tools CI downloads, and the versions of Talos, Kubernetes, Cluster API, its providers and the add-ons that the management cluster and the clusters run. A fix for a known vulnerability comes at once, in a pull request of its own.",
-    "Renovate refuses to group a lock file refresh with other updates, so the lock files' maintenance arrives as a second pull request on Tuesday, after Monday's has had a day to be merged.",
+    "Updates arrive in six pull requests on Monday morning, which CI and the end-to-end tests check like any other: the add-ons Kubehenge bundles (the charts and images in charts/kubehenge/values.yaml and what appliance/install.sh installs), the cluster stack (Kubernetes, Talos, RKE2, k3s, Cluster API, its providers and operator, the management module's OpenTofu providers and the node OS images), the build and CI tooling (Go, Node, Helm, kubectl, mitmproxy, GitHub Actions and every tool CI downloads), the libraries (the Go modules and the frontend's npm packages), and a last one for whatever else turns up. The sixth holds ko and the distroless base image, since an update to either changes the digest of Kubehenge's own provider builds, which only a build produces. A fix for a known vulnerability comes at once, in a pull request of its own.",
+    "Every manager's dependencies fall into the Miscellaneous group unless a more specific rule below names a group for their file, so nothing is left out.",
+    "Renovate refuses to group a lock file refresh with other updates, so the lock files' maintenance arrives as a pull request on Tuesday, after Monday's have had a day to be merged.",
     "A release is offered as soon as it is published.",
     "Renovate runs go mod tidy in a pull request that holds a major update of anything only when it also updates import paths, so gomodUpdateImportPaths is on; it rewrites imports only for a Go module's new major version.",
     "Only node_modules is left out: config:best-practices would also skip everything under test/, and with it the image and registry the end-to-end tests run."
@@ -10,7 +11,6 @@
   "extends": [
     "config:best-practices",
     "helpers:pinGitHubActionDigestsToSemver",
-    "group:all",
     "security:openssf-scorecard"
   ],
   "timezone": "Europe/Zurich",
@@ -39,15 +39,67 @@
       "minimumReleaseAge": null
     },
     {
+      "description": "Everything no rule below names a group for, so that no dependency is ever left out of one.",
+      "matchPackageNames": ["*"],
+      "groupName": "Miscellaneous"
+    },
+    {
+      "description": "What Kubehenge installs into clusters and the appliance serves: the add-on charts and images in the chart's values, and the OpenTofu and Headlamp the appliance installs.",
+      "matchFileNames": ["charts/kubehenge/values.yaml", "appliance/install.sh"],
+      "groupName": "Bundled add-ons"
+    },
+    {
+      "description": "What the clusters and the management cluster run: Kubernetes, Talos, RKE2, k3s, Cluster API, its providers and operator, the management module's OpenTofu providers, and the node OS images and templates.",
+      "matchFileNames": ["management-cluster/**", "pkg/templates/**", "pkg/provisioner/releasepins.txt"],
+      "groupName": "Cluster stack"
+    },
+    {
+      "description": "The libraries Kubehenge's own code builds on: the Go modules of go.mod and the frontend's npm packages.",
+      "matchFileNames": ["go.mod", "web/package.json"],
+      "groupName": "Libraries"
+    },
+    {
+      "description": "Everything that builds, tests and ships Kubehenge: Go (go.mod's go directive too), Node, Helm, kubectl, mitmproxy, ko, GitHub Actions, the scripts, the Makefile, the end-to-end test assets and the controller image's base image.",
+      "matchFileNames": [".github/**", "scripts/**", "Makefile", "test/**", "cmd/kubehenge/.ko.yaml"],
+      "groupName": "Build and CI tooling"
+    },
+    {
+      "description": "Go's directive in go.mod and the Go and Node of scripts/tools.sh are tooling, whichever file names them.",
+      "matchDatasources": ["golang-version", "custom.go-linux-amd64", "custom.node-linux-x64"],
+      "groupName": "Build and CI tooling"
+    },
+    {
+      "description": "ko, and the Go it is built with, and the distroless base image the provider builds start from decide the digest of every image Kubehenge builds of a provider, which versions.tf names. They come in a pull request of their own so that the others are not held up until those digests are built again.",
+      "matchFileNames": ["scripts/ko.sh"],
+      "groupName": "Provider image builds",
+      "prBodyNotes": [
+        "Run `make capmox-image` and `make helm-addon-image`. Each refuses the image and names the digest it built. Put those digests into `capmox_build` and `helm_addon_build` in `management-cluster/versions.tf`."
+      ]
+    },
+    {
+      "description": "The distroless base image of the provider builds, as ko above.",
+      "matchFileNames": ["management-cluster/versions.tf"],
+      "matchDepNames": ["gcr.io/distroless/static"],
+      "groupName": "Provider image builds",
+      "prBodyNotes": [
+        "Run `make capmox-image` and `make helm-addon-image`. Each refuses the image and names the digest it built. Put those digests into `capmox_build` and `helm_addon_build` in `management-cluster/versions.tf`."
+      ]
+    },    {
+      "description": "Lock file maintenance stays a pull request of its own, whatever the file's group.",
+      "matchUpdateTypes": ["lockFileMaintenance"],
+      "groupName": null
+    },
+
+    {
       "description": "Go modules required only through another, which Renovate leaves alone by default, so that a fix in one of them (golang.org/x/net's, say) arrives without waiting for the module that requires it.",
       "matchManagers": ["gomod"],
       "matchDepTypes": ["indirect"],
       "enabled": true
     },
     {
-      "description": "gopls builds only against the golang.org/x/tools it was released with, so the modules its own module requires move with gopls and not on their own.",
+      "description": "gopls builds only against the golang.org/x/tools it was released with, and Helm against the modules its release requires, so the modules their own modules require move with them and not on their own.",
       "matchManagers": ["gomod"],
-      "matchFileNames": ["scripts/gopls/go.mod"],
+      "matchFileNames": ["scripts/gopls/go.mod", "scripts/helm/go.mod"],
       "matchDepTypes": ["indirect"],
       "enabled": false
     },
@@ -118,23 +170,6 @@
       "enabled": false
     },
     {
-      "description": "Go, Node, Helm, kubectl and mitmproxy publish their downloads outside GitHub, where Renovate cannot find the new SHA-256 to write beside the new version. They come in a pull request of their own so that the Monday one is not held up by a checksum taken by hand; go.mod's Go comes with them, since CI builds with the Go scripts/tools.sh installs.",
-      "matchFileNames": ["scripts/tools.sh", "go.mod"],
-      "matchDatasources": ["github-releases", "golang-version", "node-version"],
-      "groupName": "Go, Node, Helm, kubectl and mitmproxy",
-      "prBodyNotes": [
-        "Put the new SHA-256 on the line below each new version in `scripts/tools.sh`, from the checksum list published beside the download: `https://go.dev/dl/?mode=json` (`go<version>.linux-amd64.tar.gz`), `https://nodejs.org/dist/v<version>/SHASUMS256.txt` (`node-v<version>-linux-x64.tar.gz`), `https://get.helm.sh/helm-<tag>-linux-amd64.tar.gz.sha256sum` and `https://dl.k8s.io/release/<tag>/bin/linux/amd64/kubectl.sha256`. mitmproxy publishes none: download `https://downloads.mitmproxy.org/<version>/mitmproxy-<version>-linux-x86_64.tar.gz` and take its `sha256sum`."
-      ]
-    },
-    {
-      "description": "ko and the Go it is built with decide the digest of every image, the provider builds' that versions.tf names among them. They come in a pull request of their own so that the Monday one is not held up until those digests are built again.",
-      "matchFileNames": ["scripts/ko.sh"],
-      "groupName": "ko",
-      "prBodyNotes": [
-        "Run `make capmox-image` and `make helm-addon-image`. Each refuses the image and names the digest it built. Put those digests into `capmox_build` and `helm_addon_build` in `management-cluster/versions.tf`."
-      ]
-    },
-    {
       "description": "Kubehenge's forks of the Talos providers publish pre-releases, which Renovate otherwise offers only within the same version; every one is taken, its files, image and signatures checked by make verify-providers.",
       "matchPackageNames": [
         "kubehenge/cluster-api-bootstrap-provider-talos",
@@ -194,7 +229,7 @@
   ],
   "customManagers": [
     {
-      "description": "A download from a GitHub release whose tag sits on the line above its SHA-256: the tools in scripts/tools.sh, the OpenTofu appliance/install.sh runs, the Headlamp the appliance serves, the Gateway API install file the controller carries, the cosign kubeadm templates check their images with, the SeaweedFS the backup tests write to, and the etcdutl the workload cluster test reads the etcd snapshots back with, and the providers' components files the integration tier takes its CRDs from. The tag and the digest move together; the datasource finds the new digest in the release's checksum file, or hashes the download itself.",
+      "description": "A download from a GitHub release whose tag sits on the line above its SHA-256: the tools in scripts/tools.sh, the OpenTofu appliance/install.sh runs, the Headlamp the appliance serves, the Gateway API install file the controller carries, the cosign kubeadm templates check their images with, the SeaweedFS the backup tests write to, and the etcdutl the workload cluster test reads the etcd snapshots back with, the providers' components files the integration tier takes its CRDs from, and the cosign the template tests check. Go and Node come from the checksum lists their own sites publish (the custom datasources below). The tag and the digest move together; the datasource finds the new digest in the release's checksum file, or hashes the download itself.",
       "customType": "regex",
       "managerFilePatterns": [
         "/^scripts/tools\\.sh$/",
@@ -203,10 +238,12 @@
         "/^pkg/templates/node/images\\.sh$/",
         "/^test/e2e/workload-cluster\\.sh$/",
         "/^test/e2e/common\\.sh$/",
-        "/^test/integration/assets\\.sh$/"
+        "/^test/integration/assets\\.sh$/",
+        "/^pkg/templates/sigstore\\.go$/"
       ],
       "matchStrings": [
-        "# renovate: datasource=(?<datasource>github-release-attachments) depName=(?<depName>\\S+)\\n[A-Z0-9_]+ *:?= *(?<currentValue>\\S+)\\n[A-Z0-9_]+_SHA256 *:?= *(?<currentDigest>[0-9a-f]{64})"
+        "# renovate: datasource=(?<datasource>github-release-attachments|custom\\.[a-z0-9-]+) depName=(?<depName>\\S+)\\n[A-Z0-9_]+ *:?= *(?<currentValue>\\S+)\\n[A-Z0-9_]+_SHA256 *:?= *(?<currentDigest>[0-9a-f]{64})",
+        "// renovate: datasource=(?<datasource>github-release-attachments) depName=(?<depName>\\S+)\\n\\s*\\w+ *= *\"(?<currentValue>[^\"]+)\"\\n\\s*\\w+SHA256 *= *\"(?<currentDigest>[0-9a-f]{64})\""
       ]
     },
     {
@@ -226,7 +263,7 @@
       ]
     },
     {
-      "description": "Any other version named in a comment on the line above it: the tested set in the management-cluster module and its providers' images, the Talos release templates are made from, the add-on charts published as OCI images, the images the add-ons run, the images and registry the end-to-end tests run, Go, Node, Helm, kubectl and mitmproxy in scripts/tools.sh, ko and the Go it is built with in scripts/ko.sh, and the newest RKE2, k3s and Talos releases, which the release pins have to hold (`make release-pins` on the update's pull request). An image's digest moves with its tag.",
+      "description": "Any other version named in a comment on the line above it: the tested set in the management-cluster module and its providers' images, the Talos release templates are made from, the add-on charts published as OCI images, the images the add-ons run, the images and registry the end-to-end tests run, kubectl's image in scripts/tools.sh, ko and the Go it is built with in scripts/ko.sh, and the newest RKE2, k3s and Talos releases, which the release pins have to hold (`make release-pins` on the update's pull request). An image's digest moves with its tag.",
       "customType": "regex",
       "managerFilePatterns": [
         "/^scripts/tools\\.sh$/",
@@ -252,12 +289,14 @@
       "datasourceTemplate": "helm"
     },
     {
-      "description": "The images named by a tag that is no version, so only their digest moves: the one ko builds Kubehenge's controller on, and the one the EL image-mode bake takes its rootfs tool and manifests from.",
+      "description": "The images named by a tag that is no version, so only their digest moves: the one ko builds Kubehenge's controller on, the one the provider builds start from, and the one the EL image-mode bake takes its rootfs tool and manifests from.",
       "customType": "regex",
-      "managerFilePatterns": ["/^cmd/kubehenge/\\.ko\\.yaml$/", "/^pkg/templates/el/build\\.sh$/"],
+      "managerFilePatterns": ["/^cmd/kubehenge/\\.ko\\.yaml$/", "/^pkg/templates/el/build\\.sh$/", "/^pkg/templates/elimage\\.go$/", "/^management-cluster/versions\\.tf$/"],
       "matchStrings": [
         "defaultBaseImage: (?<depName>[^:@\\s]+):(?<currentValue>[^@\\s]+)@(?<currentDigest>sha256:[0-9a-f]{64})",
-        "tools=(?<depName>[^:@\\s]+):(?<currentValue>[^@\\s]+)@(?<currentDigest>sha256:[0-9a-f]{64})"
+        "tools=(?<depName>[^:@\\s]+):(?<currentValue>[^@\\s]+)@(?<currentDigest>sha256:[0-9a-f]{64})",
+        "bootcTools += \"(?<depName>[^:@\\s\"]+):(?<currentValue>[^@\\s\"]+)@(?<currentDigest>sha256:[0-9a-f]{64})\"",
+        "base_image += \"(?<depName>[^:@\\s\"]+):(?<currentValue>[^@\\s\"]+)@(?<currentDigest>sha256:[0-9a-f]{64})\""
       ],
       "datasourceTemplate": "docker"
     },
@@ -273,6 +312,21 @@
     }
   ],
   "customDatasources": {
+    "go-linux-amd64": {
+      "description": "Go's releases and the SHA-256 of each one's linux-amd64 archive, from the list go.dev publishes.",
+      "defaultRegistryUrlTemplate": "https://go.dev/dl/?mode=json&include=all",
+      "transformTemplates": [
+        "{\"releases\": [$[stable = true].{\"version\": $substringAfter(version, \"go\"), \"digest\": files[os = \"linux\" and arch = \"amd64\" and kind = \"archive\"].sha256}]}"
+      ]
+    },
+    "node-linux-x64": {
+      "description": "The latest Node release and the SHA-256 of its linux-x64 archive, from the checksum list nodejs.org publishes with it.",
+      "defaultRegistryUrlTemplate": "https://nodejs.org/dist/latest/SHASUMS256.txt",
+      "format": "plain",
+      "transformTemplates": [
+        "{\"releases\": [releases[$contains(version, \"-linux-x64.tar.gz\")].{\"version\": $substringBefore($substringAfter(version, \"node-v\"), \"-linux\"), \"digest\": $substringBefore(version, \"  \")}]}"
+      ]
+    },
     "almalinux-cloud-images": {
       "defaultRegistryUrlTemplate": "https://repo.almalinux.org/almalinux/10/cloud/x86_64_v2/images/CHECKSUM",
       "format": "plain",

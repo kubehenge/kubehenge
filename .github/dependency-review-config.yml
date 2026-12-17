@@ -1,14 +1,15 @@
 ---
 # What a pull request's new or changed dependencies may bring in. The licences are the permissive
 # ones Kubehenge's dependencies carry, CC0-1.0, which gives its work to the public domain (the
-# website's icon set), MPL-2.0, whose copyleft stays with its own files, and OFL-1.1, which lets
-# the website's fonts be served with it; each combines with Kubehenge's Apache-2.0. The Go
-# project's own modules add a patent grant to BSD-3-Clause, which the licence data names
+# website's icon set), MPL-2.0, whose copyleft stays with its own files, and OFL-1.1, which lets the
+# website's fonts be served with it; each combines with Kubehenge's Apache-2.0. The Go project's own
+# modules add a patent grant to BSD-3-Clause, which the licence data names
 # LicenseRef-scancode-google-patent-license-golang; it only gives rights. The Python Software
-# Foundation's licences (argparse's, ported to JavaScript) are permissive as well. MIT-0, 0BSD and
-# BlueOak-1.0.0 ask less than MIT: no notice to keep, and BlueOak adds a patent grant. UPL-1.0 asks
-# for the notice MIT does and adds a patent grant. Oracle's cloud SDK, which a DNS provider brings,
-# is under it beside Apache-2.0.
+# Foundation's licences (argparse's, ported to JavaScript, and typing-extensions') are permissive as
+# well, and so is HPND-Markus-Kuhn, wcwidth's notice-only licence. MIT-0, 0BSD and BlueOak-1.0.0 ask
+# less than MIT: no notice to keep, and BlueOak adds a patent grant. UPL-1.0 asks for the notice MIT
+# does and adds a patent grant. Oracle's cloud SDK, which a DNS provider brings, is under it beside
+# Apache-2.0.
 allow-licenses:
   - 0BSD
   - Apache-2.0
@@ -16,6 +17,7 @@ allow-licenses:
   - BSD-2-Clause
   - BSD-3-Clause
   - CC0-1.0
+  - HPND-Markus-Kuhn
   - ISC
   - LicenseRef-scancode-google-patent-license-golang
   - MIT
@@ -24,20 +26,24 @@ allow-licenses:
   - OFL-1.1
   - PSF-2.0
   - Python-2.0
+  - Python-2.0.1
   - UPL-1.0
 # yamllint, under the GPL, only checks the repository's YAML in CI: nothing Kubehenge distributes
 # includes or links it. spdystream's LICENSE is Apache-2.0 and its NOTICE adds only BSD-3-Clause
 # code from the Go project; the licence data adds LicenseRef-scancode-unknown beside the two.
-# ghodss/yaml's one LICENSE file holds MIT and the Go project's BSD-3-Clause, which the licence
-# data names LicenseRef-bad-mit-bsd-3-clause. go-digest's code is Apache-2.0; CC-BY-SA-4.0 covers
-# only its documentation (LICENSE.docs). runtime-spec is Apache-2.0; the DCO the licence data adds
-# is the contributors' sign-off, which grants nothing and asks nothing of users. Sentry's CLI, under
-# the Functional Source License, comes only inside Lighthouse, which scores the website in CI. The
-# licence forbids only a product competing with Sentry, and nothing Kubehenge distributes holds it.
-# Two modules of gopls, which only lints the code in CI, add a Creative Commons licence beside their
-# code's: structtag (BSD-3-Clause) for the Go gopher's artwork, and the MCP Go SDK (Apache-2.0 and
-# MIT) for its documentation, CC-BY-4.0. Renovate's config validator, under the AGPL with its tool
-# detection package, and openpgp under the LGPL, which it brings, only check renovate.json in CI.
+# ghodss/yaml's one LICENSE file holds MIT and the Go project's BSD-3-Clause, which the licence data
+# names LicenseRef-bad-mit-bsd-3-clause. go-digest's code is Apache-2.0; CC-BY-SA-4.0 covers only
+# its documentation (LICENSE.docs). runtime-spec and image-spec are Apache-2.0; the DCO the licence
+# data adds is the contributors' sign-off, which grants nothing and asks nothing of users. Sentry's
+# CLI, under the Functional Source License, comes only inside Lighthouse, which scores the website
+# in CI. The licence forbids only a product competing with Sentry, and nothing Kubehenge distributes
+# holds it. Two modules of gopls, which only lints the code in CI, add a Creative Commons licence
+# beside their code's: structtag (BSD-3-Clause) for the Go gopher's artwork, and the MCP Go SDK
+# (Apache-2.0 and MIT) for its documentation, CC-BY-4.0. Renovate's config validator, under the AGPL
+# with its tool detection package, and openpgp under the LGPL, which it brings, only check
+# renovate.json in CI. mitmproxy only stands in for a TLS-inspecting proxy in the end-to-end lanes.
+# ldap3, urwid and its Windows redirector (mitmproxy-windows, pydivert), under the GPL and LGPL,
+# come only with it.
 allow-dependencies-licenses:
   - pkg:npm/%40renovatebot/detect-tools
   - pkg:npm/openpgp
@@ -47,8 +53,13 @@ allow-dependencies-licenses:
   - pkg:golang/github.com/modelcontextprotocol/go-sdk
   - pkg:golang/github.com/moby/spdystream
   - pkg:golang/github.com/opencontainers/go-digest
+  - pkg:golang/github.com/opencontainers/image-spec
   - pkg:golang/github.com/opencontainers/runtime-spec
   - pkg:npm/sentry
+  - pkg:pypi/ldap3
+  - pkg:pypi/mitmproxy-windows
+  - pkg:pypi/pydivert
+  - pkg:pypi/urwid
   - pkg:pypi/yamllint
 fail-on-severity: low
 fail-on-scopes: [runtime, development, unknown]

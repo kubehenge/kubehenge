@@ -1,0 +1,12 @@
+# The mitmproxy the end-to-end lanes behind TLS inspection and a proxy run, installed from uv.lock
+# with every file's hash checked.
+[project]
+name = "kubehenge-mitmproxy"
+version = "0"
+requires-python = ">=3.12"
+dependencies = [
+  "mitmproxy==12.3.2",
+]
+
+[tool.uv]
+package = false
