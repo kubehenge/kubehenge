@@ -105,7 +105,7 @@ The state, the settings and the target's access key live only in the appliance. 
 After the appliance is lost:
 
 1. Install a new appliance on the same Proxmox VE cluster.
-2. In its setup choose **Restore from an export**, or run `kubehenge appliance import <file>`. Both ask for the export passphrase.
+2. In its setup choose **Restore export…**, or run `kubehenge appliance import <file>`. Both ask for the export passphrase.
 3. Restore a snapshot under **Administration, Backups**. With no target, only the backup volume, use **Recover** there, or `kubehenge appliance etcd-backups recover`, which reads the volume.
 4. Apply the settings once, which signs the interface in to the management cluster. The import carries the apply count, so the apply is not refused as older than the management cluster.
 
@@ -403,6 +403,8 @@ The management cluster's module, `management-cluster/`, takes these variables. T
 | Variable | Default | What it is |
 | --- | --- | --- |
 | `proxmox_endpoint` | required | The Proxmox VE API, such as `https://pve.example.org:8006`. Every cluster's nodes reach Proxmox VE at this address too. |
+| `proxmox_fallback_endpoints` | `[]` | The other Proxmox VE nodes' API addresses, `https://host[:port]`, which the management cluster and every cluster fall back to ([details](#several-proxmox-ve-nodes)). |
+| `proxmox_apply_endpoint` | none | The address OpenTofu itself uses, where it cannot reach `proxmox_endpoint`. |
 | `proxmox_api_token` | none | `user@realm!name=secret`, with administrator rights. Unset, a session from the environment is used. |
 | `proxmox_ca_certificate` | required | PEM of the CA that signed the API's certificate. Cluster API's Proxmox VE provider verifies the API against it. |
 | `proxmox_insecure` | `false` | Skip verifying the API's certificate everywhere. That covers this configuration, Cluster API, Kubehenge's controller, the template builds and the clusters' cloud controller manager and CSI plugin. |

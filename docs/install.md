@@ -182,6 +182,7 @@ To check the script itself before running it, see [Verifying a release](releasin
 | `--no-backup-job` | off | Adds no Proxmox VE backup job for the appliance. Otherwise the install and `--upgrade` add a daily one where no job includes the container ([details](install-settings.md#back-up-the-appliance)). |
 | `--upgrade` | | Upgrades the cluster's appliance instead ([upgrading.md](upgrading.md#from-the-proxmox-ve-shell)). Where an appliance exists, `install.sh` without options upgrades it. |
 | `--certificate` | | Replaces the interface's certificate of the cluster's appliance instead ([details](upgrading.md#the-interfaces-certificate)). |
+| `--no-name` | | With `--certificate`, drops the name the certificate was given ([details](upgrading.md#names-and-addresses)). |
 
 ### What it does
 
