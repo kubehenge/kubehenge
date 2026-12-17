@@ -1031,7 +1031,7 @@ A warning event of the condition's name records each start and change. `VMsRunni
   - The Machines row shows the same text. Free the address or replace the machine with another range. The condition goes once the VM has its address or its node joins.
   - The controller reads the VM's addresses through its guest agent once, and again every 5 minutes while the condition stays. It needs `node_boot_logs`.
 - **`VMsNotRunning`** (**VM disk error**, **VM crashed**, **VM stopped** or **VM paused**) means a VM has not run for 3 minutes. The message names each machine, its VM and node, with the worst reason.
-  - For a stopped VM, the message also says when the bridge of its first network card is no longer on its node. Add the bridge again or give the VM another one.
+  - For a stopped VM, the message also says when the bridge of its first network card is missing from its node. Add the bridge again or give the VM another one.
   - Suspend-mode backups, migrations, reboots and locks for a backup, migration, snapshot or clone do not count.
   - `IOError` means QEMU paused the VM after a failed disk write, usually on a full storage. Free space, or fix the disk, then resume the VM (`qm resume <vmid>`).
   - `Panicked` means the guest's kernel crashed. Reset the VM (`qm reset <vmid>`), or delete its Machine.
