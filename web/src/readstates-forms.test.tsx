@@ -10,7 +10,6 @@ import { signedIn, unreadable, web } from "./readstates-fixtures";
 import type { Cluster } from "./types";
 
 const noop = (): void => {
-  // The dialog stays open for the test to read.
 };
 
 const backedUp: Cluster = {
@@ -21,8 +20,6 @@ const backedUp: Cluster = {
   },
 };
 
-// unreadForm waits for a dialog whose form needs a read that failed to show the error with a retry
-// and none of the form's fields.
 async function unreadForm(title: string): Promise<HTMLElement> {
   const shown = await screen.findByRole("dialog", { name: title });
   const dialog = within(shown);

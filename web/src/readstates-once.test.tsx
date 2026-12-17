@@ -11,10 +11,8 @@ import { ResultsDialog } from "./Restores";
 import { ChecksList, useChecks } from "./Upgrade";
 
 const noop = (): void => {
-  // The dialog stays open for the test to read.
 };
 
-// tryNow is the retry a failed read offers.
 const tryNow = (): Promise<HTMLElement> => screen.findByRole("button", { name: "Try now" });
 
 function Checks(): ReturnType<typeof ChecksList> {

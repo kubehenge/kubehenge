@@ -11,10 +11,8 @@ import { signedIn, unreadable, web } from "./readstates-fixtures";
 import type { Cluster, ClusterClass } from "./types";
 
 const noop = (): void => {
-  // The rows' edits are not followed here.
 };
 
-// A class that offers Proxmox VE HA and the CSI plugin's newest release, which wait on the storages.
 const offering: ClusterClass = {
   name: web.class,
   distribution: "rke2",

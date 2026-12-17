@@ -16,7 +16,6 @@ interface BundleCase {
 const isCase = (v: unknown): v is BundleCase =>
   typeof v === "object" && v !== null && "name" in v && "lines" in v && "problem" in v;
 
-// The server's tests read the same table (pkg/provisioner), so the two refuse the same bundles.
 const parsed: unknown = JSON.parse(bundles);
 const cases = (
   typeof parsed === "object" && parsed !== null && "cases" in parsed && Array.isArray(parsed.cases)

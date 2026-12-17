@@ -9,9 +9,6 @@ import {
 } from "react";
 import { flushSync } from "react-dom";
 
-// A few routes need no router library: the path lives in the history API and every change is
-// announced with one event.
-
 const listeners = new Set<() => void>();
 
 function subscribe(listener: () => void) {
@@ -29,17 +26,13 @@ function announce(): void {
   }
 }
 
-// A page holding what its user entered asks before it is left by a link, the browser's Back or a
-// reload. The blocker is given the way on, to take once the user says so.
 let blocker: ((go: () => void) => void) | undefined;
 
-// The address the page is at, which the guard puts back when Back is refused.
 let lastHref = window.location.href;
 window.addEventListener("popstate", () => {
   lastHref = window.location.href;
 });
 
-/** useLeaveGuard has ask called, with the way on, before a page that holds entries is left. */
 export function useLeaveGuard(held: boolean, ask: (go: () => void) => void): void {
   useEffect(() => {
     const mine = (go: () => void): void => {
@@ -53,7 +46,6 @@ export function useLeaveGuard(held: boolean, ask: (go: () => void) => void): voi
       e.preventDefault();
     };
     // Back has left already: the page's address is put back, and the router never hears of it.
-    // Back between a page's own steps, which differ in the query only, leaves nothing behind.
     const back = (e: PopStateEvent): void => {
       const here = lastHref;
       if (window.location.pathname === new URL(here).pathname) {
@@ -81,9 +73,6 @@ export function useLeaveGuard(held: boolean, ask: (go: () => void) => void): voi
   }, [held, ask]);
 }
 
-// Going to another page crossfades it in where the browser can. The page is drawn inside the
-// transition, so the old one is what fades out. Only the address's query changing in place
-// (replace) stays a plain update.
 export function navigate(path: string, replace = false): void {
   if (!replace && blocker !== undefined) {
     const ask = blocker;
@@ -110,11 +99,6 @@ export function navigate(path: string, replace = false): void {
   }
 }
 
-/**
- * pushQuery puts one parameter of the address's query into the history as a step of its own, so
- * that the browser's Back goes back to what it was. A page leaves nothing behind by it, so the
- * guard does not ask.
- */
 export function pushQuery(name: string, value: string): void {
   const params = new URLSearchParams(window.location.search);
   params.set(name, value);
@@ -123,7 +107,6 @@ export function pushQuery(name: string, value: string): void {
   announce();
 }
 
-/** replaceQuery sets one parameter of the address's query without a history step of its own. */
 export function replaceQuery(name: string, value: string): void {
   const params = new URLSearchParams(window.location.search);
   params.set(name, value);
@@ -136,14 +119,11 @@ export function usePath(): string {
   return useSyncExternalStore(subscribe, () => window.location.pathname);
 }
 
-/** useQuery is a parameter of the address's query, or null without it. */
 export function useQuery(name: string): string | null {
   const search = useSyncExternalStore(subscribe, () => window.location.search);
   return new URLSearchParams(search).get(name);
 }
 
-// match returns the decoded path segments a pattern's :names stand for, or null, also for a
-// segment that is no valid percent-encoding.
 export function match(pattern: string, path: string): Record<string, string> | null {
   const want = pattern.split("/").filter(Boolean);
   const got = path.split("/").filter(Boolean);
@@ -178,9 +158,7 @@ export function Link({
   children: ReactNode;
   className?: string;
   current?: boolean;
-  /** The link's name, where its content alone does not say it. */
   label?: string;
-  /** Said after the name, such as a tab's badge, without becoming part of it. */
   description?: string | undefined;
 }): JSX.Element {
   const describedBy = useId();
@@ -211,5 +189,4 @@ export function Link({
   );
 }
 
-/** DockContext is the element under the page that the plan bar is placed in, when the console has one. */
 export const DockContext = createContext<HTMLElement | null>(null);

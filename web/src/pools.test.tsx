@@ -32,7 +32,6 @@ const web: Cluster = {
   machines: [],
 };
 
-// md-0 has labels and a taint of its own. md-1 takes the cluster's labels.
 const tagged: Cluster = {
   ...web,
   workerPools: [
@@ -188,7 +187,6 @@ describe("the pools", () => {
     const key = within(label).getByLabelText("Key");
     expect(key).not.toHaveAccessibleDescription(/Enter a key/u);
     expect(within(label).queryByText("Enter a key")).not.toBeInTheDocument();
-    // A row with nothing in it is left out, so the key is asked for once there is a value.
     await user.type(within(label).getByLabelText("Value"), "x");
     await user.click(key);
     await user.tab();
@@ -303,7 +301,6 @@ describe("the pools", () => {
     const { calls, user } = await machinesView();
     await user.click(screen.getByRole("button", { name: "Resize the control plane" }));
     const dialog = screen.getByRole("dialog", { name: "Resize web's control plane" });
-    // GiB here as in Add pool, so a number typed means the same in both.
     expect(within(dialog).getByLabelText("Memory (GiB)")).toHaveValue(4);
     const cores = within(dialog).getByLabelText("Cores");
     await user.clear(cores);
@@ -357,7 +354,6 @@ describe("the pools", () => {
   it("refuse a name the server would", () => {
     expect(poolNameProblem(web, "GPU")).toBe("Lowercase letters, digits and dashes, from a letter");
     expect(poolNameProblem(web, "md-0")).toBe("A pool has this name");
-    // The default pool goes by Workers, so a new pool of that name would change it instead.
     expect(poolNameProblem(web, "workers")).toBe("workers is the default pool's name");
     const withWorkers: Cluster = {
       ...web,

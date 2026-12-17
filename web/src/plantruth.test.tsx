@@ -86,7 +86,6 @@ describe("review plan", () => {
         nodes: { items: [] },
       },
     });
-    // The degraded answer asks for the risks to be accepted, and nothing went out before it.
     await expect(plan.findByRole("checkbox", { name: "Accept the risks" })).resolves.toBeInTheDocument();
     expect(plan.getByRole("button", { name: "Apply" })).toBeDisabled();
     expect(calls.map((c) => c.key).filter((k) => k.startsWith("PATCH"))).toStrictEqual([]);
@@ -101,7 +100,6 @@ describe("review plan", () => {
       [`GET ${path}`]: { body: cluster },
       [`GET ${path}/health`]: health.route,
       "GET /api/proxmox/nodes": { body: [{ node: "pve1", online: true }] },
-      // A change that replaces the workers asks for the risks before any check answers.
       [`POST ${path}/plan`]: { body: { cluster: grown, changes: [{ setting: "workerPools", effect: "workers" }] } },
       [`PATCH ${path}`]: { body: grown },
     });
@@ -137,7 +135,6 @@ describe("a node list that fails", () => {
     },
     {
       kind: "times out",
-      // A request past its deadline is aborted, and the fetch fails as here.
       route: () => Promise.reject(new DOMException("The operation was aborted.", "AbortError")),
       cause: noAnswer,
     },
@@ -265,14 +262,12 @@ describe("the Scale dialog's memory", () => {
     await user.click(await screen.findByRole("button", { name: "Scale" }));
     const dialog = within(screen.getByRole("dialog", { name: "Scale web" }));
     const most = dialog.getByLabelText("Most workers");
-    // From 5 to 6 adds one worker of 8 GiB, which 20 GiB free holds.
     await user.clear(most);
     await user.type(most, "6");
     const memory = (): Element | null =>
       within(dialog.getByLabelText("Before scaling")).getByText("Memory", { selector: "dt" }).nextElementSibling;
     await waitFor(() => expect(memory()).toHaveTextContent("20.0 GiB free"));
     expect(dialog.queryByText(/more workers? needs?/u)).toBeNull();
-    // From 5 to 8 adds three, 24 GiB, and both say so.
     await user.clear(most);
     await user.type(most, "8");
     await waitFor(() => expect(memory()).toHaveTextContent("Needs 24.0 GiB, 20.0 GiB free"));
@@ -311,7 +306,6 @@ describe("the memory line of a plan", () => {
     await user.click(dialog.getByRole("button", { name: "Add to plan" }));
     await user.click(await screen.findByRole("button", { name: "Review plan" }));
     const plan = within(screen.getByRole("dialog", { name: "Review plan" }));
-    // Seven more workers of 8 GiB each.
     await expect(
       within(plan.getByLabelText("Before applying")).findByText("Needs 56.0 GiB, 40.0 GiB free"),
     ).resolves.toBeInTheDocument();

@@ -42,7 +42,6 @@ const signedIn: Record<string, Route> = {
   "GET /api/fleet/health": { body: [] },
 };
 
-// visible makes every poll read again, as a tab does that is shown again.
 async function readAgain(): Promise<void> {
   await act(async () => {
     document.dispatchEvent(new Event("visibilitychange"));

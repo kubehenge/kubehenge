@@ -188,7 +188,6 @@ describe("the settings' problem", () => {
 
   it("is the first row's problem", () => {
     expect(nodeSettingsProblem({ labels: [{ key: "", value: "x" }], taints: [] })).toBe("Enter a key");
-    // A row with nothing in it is left out, as an empty registry mirror row is.
     expect(nodeSettingsProblem({ labels: [{ key: "", value: "" }], taints: [] })).toBeUndefined();
     expect(nodeSettingsProblem({ labels: [], taints: [{ key: "a", value: "", effect: "x" }] })).toBe(
       "Choose NoSchedule, PreferNoSchedule, NoExecute",

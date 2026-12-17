@@ -27,7 +27,6 @@ import type { Cluster, ClusterClass } from "./types";
 
 const body = "MIIBTjCB9aADAgECAgEBMAoGCCqGSM49BAMCMA8xDTALBgNVBAMTBGdvb2QwHhcN";
 const certificate = `-----BEGIN CERTIFICATE-----\n${body}\n-----END CERTIFICATE-----\n`;
-// textAfter is the server's refusal of a line right after the certificate.
 const textAfter = `Has text after its last PEM block on line ${certificate.split("\n").length}`;
 
 const mirror = (over: Partial<MirrorRow> = {}): MirrorRow => ({
@@ -183,7 +182,6 @@ describe("a cluster's own release mirror", () => {
   });
 });
 
-// inlineCases are the problems the release mirror's fields show as they are filled in.
 const inlineCases: { url: string; caBundle: string; urlError: string | undefined; caError: string | undefined }[] = [
   { url: "http://site.example/", caBundle: "", urlError: "Ends in /. Give it without", caError: undefined },
   {
@@ -245,7 +243,6 @@ describe("the wizard's release mirror", () => {
   });
 });
 
-// fieldError is the error a field shows under it, if any.
 const fieldError = (label: string, inside: HTMLElement = document.body): string | undefined =>
   within(inside).getByLabelText(label).closest(".field")?.querySelector(".field-error")?.textContent ?? undefined;
 

@@ -1,6 +1,5 @@
 import type { ManagementSettings } from "./types";
 
-/** The least settings the management cluster is saved with, for tests that only need them to exist. */
 export const minimalSettings: ManagementSettings = {
   nodes: ["pve1"],
   imageDatastore: "local",

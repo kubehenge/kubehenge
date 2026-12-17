@@ -4,19 +4,12 @@ import { bytes } from "./ui";
 
 const bytesPerMiB = 1_048_576;
 
-/**
- * useNewPoolRoom is what the cluster has room for in a new pool of that many workers of that size:
- * how many its node addresses leave, the problem where the workers need more addresses than there
- * are, which the server refuses too, and a warning where they need more memory than the nodes have
- * free. Memory only warns: it frees and fills as other VMs come and go.
- */
 export function useNewPoolRoom(
   c: Cluster,
   workers: number,
   size: MachineSize,
 ): { room: number | undefined; addresses: string | undefined; memory: string | undefined } {
   const nodes = usePveNodes();
-  // The control planes, each pool at its most and the one spare a rollout needs come first.
   const taken = c.controlPlane.desired + 1 + c.workerPools.reduce((n, p) => n + poolMost(p), 0);
   const have = addressRoom(c);
   const room = have === undefined ? undefined : Math.max(0, have - taken);
