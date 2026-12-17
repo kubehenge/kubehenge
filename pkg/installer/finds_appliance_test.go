@@ -15,7 +15,6 @@ const (
 	onTwoNodes  = `[{"type":"lxc","vmid":100,"node":"pve1","tags":"kubehenge"},{"type":"lxc","vmid":101,"node":"pve2","tags":"a;kubehenge"}]`
 )
 
-// findingHarness is a node with the appliance of upgradeHarness, listing resources as given.
 func findingHarness(t *testing.T, resources string) *harness {
 	t.Helper()
 	h, _, _ := upgradeHarness(t)
@@ -24,7 +23,6 @@ func findingHarness(t *testing.T, resources string) *harness {
 	return h
 }
 
-// runOn runs the options on the harness's node as Execute does, without a terminal.
 func runOn(h *harness, cfg Config) (string, error) { //nolint:gocritic // tests pass a Config literal.
 	c := h.session(cfg).Cfg
 	var out strings.Builder
@@ -138,8 +136,6 @@ func TestUpgradeWithCTIDStillWorks(t *testing.T) {
 	wantErr(t, err, "container 100 is not Kubehenge's appliance")
 }
 
-// An install killed after the container was made leaves one with no software. The next run says so
-// and changes nothing, instead of failing in the upgrade script.
 func TestPlainRunNamesAnInstallCutOffAfterTheCreate(t *testing.T) {
 	t.Parallel()
 	h := findingHarness(t, onThisNode)
@@ -151,8 +147,6 @@ func TestPlainRunNamesAnInstallCutOffAfterTheCreate(t *testing.T) {
 	}
 }
 
-// An upgrade cut off between the script's two moves of the share directory leaves no VERSION but a
-// rollback marker. The script undoes it, so the run goes on.
 func TestMissingVersionWithRollbackMarkerGoesOn(t *testing.T) {
 	t.Parallel()
 	h := findingHarness(t, onThisNode)
@@ -163,7 +157,6 @@ func TestMissingVersionWithRollbackMarkerGoesOn(t *testing.T) {
 	}
 }
 
-// A failed exec is not taken for a cut-off install, so it never advises removing the container.
 func TestFailedVersionReadIsNoCutOffInstall(t *testing.T) {
 	t.Parallel()
 	h := findingHarness(t, onThisNode)
@@ -174,7 +167,6 @@ func TestFailedVersionReadIsNoCutOffInstall(t *testing.T) {
 	}
 }
 
-// An install cut off after it made the appliance runs as an upgrade, which cannot add the entry.
 func TestPlainRunSaysThePVEEntryIsIgnored(t *testing.T) {
 	t.Parallel()
 	out, err := runOn(findingHarness(t, onThisNode), Config{PVEEntry: "yes"})
@@ -183,7 +175,6 @@ func TestPlainRunSaysThePVEEntryIsIgnored(t *testing.T) {
 	}
 }
 
-// An upgrade script that failed with nothing on standard output still says why.
 func TestUpgradeFailureNamesTheCommandsMessage(t *testing.T) {
 	t.Parallel()
 	h := findingHarness(t, onThisNode)
@@ -192,7 +183,6 @@ func TestUpgradeFailureNamesTheCommandsMessage(t *testing.T) {
 	wantErr(t, err, "upgrading container 100 failed:", "cannot stat")
 }
 
-// What a cut-off upgrade staged is removed before this one stages its own.
 func TestUpgradeClearsWhatACutOffOneStaged(t *testing.T) {
 	t.Parallel()
 	h := findingHarness(t, onThisNode)

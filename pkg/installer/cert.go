@@ -20,13 +20,10 @@ import (
 
 const (
 	clusterCAKey = "/etc/pve/priv/pve-root-ca.key"
-	// certDays is 825 days, the longest validity browsers accept from a private CA, less the hour
-	// the certificate starts back. That hour keeps a browser whose clock is a few minutes behind
-	// this node's from refusing it as not yet valid.
+	// 825 days, the longest validity browsers accept from a private CA, less an hour of backdating for clock skew.
 	certDays = 824
 )
 
-// Certificate is a certificate and its key as PEM.
 type Certificate struct {
 	CertPEM, KeyPEM []byte
 	Fingerprint     string
@@ -34,8 +31,6 @@ type Certificate struct {
 }
 
 func handshake(ctx context.Context, conn net.Conn, host string) ([]*x509.Certificate, error) {
-	// The handshake verifies as usual. A chain this node does not trust yet comes back from the
-	// verification error, and verifyAPI judges it against the CA the user vouches for.
 	cfg := &tls.Config{MinVersion: tls.VersionTLS12, ServerName: host}
 	_ = conn.SetDeadline(time.Now().Add(probeTimeout))
 	c := tls.Client(conn, cfg)
@@ -69,7 +64,6 @@ func parseKey(data []byte) (crypto.Signer, error) {
 	return key, nil
 }
 
-// clusterSigner reads the cluster CA and its key, when this node holds both.
 func (n *Node) clusterSigner() (*x509.Certificate, crypto.Signer, bool) {
 	caPEM, err := n.readFile(clusterCA)
 	if err != nil {
@@ -90,9 +84,6 @@ func (n *Node) clusterSigner() (*x509.Certificate, crypto.Signer, bool) {
 	return ca, caKey, true
 }
 
-// MakeCertificate makes a certificate and key for the appliance, signed by this cluster's CA so
-// that browsers trusting Proxmox VE's certificates trust Kubehenge's too, else by itself. The CA's
-// key stays on this node.
 func (n *Node) MakeCertificate(hostname string, addresses []string, name string, now time.Time) (*Certificate, error) {
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {

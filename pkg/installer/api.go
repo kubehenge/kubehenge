@@ -19,15 +19,12 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/pve"
 )
 
-// APICandidate is a name or address of this cluster that the Proxmox VE API's certificate is valid
-// for. The lower the rank, the better.
 type APICandidate struct {
 	Rank int
 	Host string
 	What string
 }
 
-// certNames returns the names and addresses a certificate carries, DNS names first.
 func certNames(c *x509.Certificate) ([]string, []string) {
 	dns := make([]string, 0, len(c.DNSNames))
 	var ips []string
@@ -54,7 +51,6 @@ func parseCertFile(data []byte) (*x509.Certificate, error) {
 	return cert, nil
 }
 
-// servedCertificate reads the certificate Proxmox VE serves its API with.
 func (n *Node) servedCertificate() (*x509.Certificate, string, error) {
 	file := pveServedPEM
 	data, err := n.readFile(file)
@@ -77,8 +73,6 @@ func (*Node) memberNode(f *Facts, address string) string {
 	return ""
 }
 
-// nameNodes returns the nodes a name resolves to, "-" standing for an address that is none of
-// theirs, nothing when it does not resolve.
 func (n *Node) nameNodes(ctx context.Context, f *Facts, name string) []string {
 	addrs, err := n.LookupHost(ctx, name)
 	if err != nil {
@@ -104,10 +98,6 @@ func (n *Node) nameNodes(ctx context.Context, f *Facts, name string) []string {
 	return owners
 }
 
-// APICandidates lists each name and address in the API's certificate that is this cluster's, best
-// first: a name of several of its nodes, this node's own name, another name of it, its address on
-// the bridge, another address of it, a name without a domain, then other nodes' names and addresses.
-// A name that also leads to a host outside the cluster is none of them.
 func (n *Node) APICandidates(ctx context.Context, f *Facts, bridge string) []APICandidate {
 	cert, _, err := n.servedCertificate()
 	if err != nil {
@@ -124,7 +114,6 @@ func (n *Node) APICandidates(ctx context.Context, f *Facts, bridge string) []API
 	return firstPerHost(list)
 }
 
-// bridgeAddress is the address of the bridge, IPv4 first.
 func (n *Node) bridgeAddress(ctx context.Context, bridge string) string {
 	if p := n.bridgeAddress4(ctx, bridge); p.IsValid() {
 		return p.Addr().String()
@@ -135,7 +124,6 @@ func (n *Node) bridgeAddress(ctx context.Context, bridge string) string {
 	return ""
 }
 
-// addressCandidates ranks the certificate's addresses that belong to a cluster node.
 func (n *Node) addressCandidates(f *Facts, ips []string, bridgeAddr, bridge string) []APICandidate {
 	var list []APICandidate
 	for _, ip := range ips {
@@ -154,7 +142,6 @@ func (n *Node) addressCandidates(f *Facts, ips []string, bridgeAddr, bridge stri
 	return list
 }
 
-// nameCandidate ranks one name of the certificate, false when it leads outside the cluster.
 func (n *Node) nameCandidate(ctx context.Context, f *Facts, name string) (APICandidate, bool) {
 	if strings.HasPrefix(name, "*.") {
 		if i := strings.Index(f.FQDN, "."); i < 0 || f.FQDN[i+1:] != name[2:] {
@@ -183,7 +170,6 @@ func (n *Node) nameCandidate(ctx context.Context, f *Facts, name string) (APICan
 	}
 }
 
-// firstPerHost keeps the best-ranked candidate of each host in a ranked list.
 func firstPerHost(list []APICandidate) []APICandidate {
 	seen := map[string]bool{}
 	out := list[:0]
@@ -196,7 +182,6 @@ func firstPerHost(list []APICandidate) []APICandidate {
 	return out
 }
 
-// TiedCandidates returns the best-ranked candidates, more than one when the choice is a tie.
 func TiedCandidates(list []APICandidate) []APICandidate {
 	var tied []APICandidate
 	for _, c := range list {
@@ -207,7 +192,6 @@ func TiedCandidates(list []APICandidate) []APICandidate {
 	return tied
 }
 
-// APIURL turns a host into the API's URL.
 func APIURL(host string) string {
 	if strings.Contains(host, ":") {
 		host = "[" + host + "]"
@@ -215,7 +199,6 @@ func APIURL(host string) string {
 	return "https://" + host + ":8006"
 }
 
-// splitAPI returns the host and port of an API URL.
 func splitAPI(raw string) (string, string, error) {
 	u, err := url.Parse(raw)
 	if err != nil {
@@ -228,10 +211,8 @@ func splitAPI(raw string) (string, string, error) {
 	return u.Hostname(), port, nil
 }
 
-// CAKind says where the CA the API is checked against comes from.
 type CAKind int
 
-// The sources of the API's CA, in the order they are tried.
 const (
 	CAGiven CAKind = iota
 	CACluster
@@ -240,18 +221,14 @@ const (
 	CAInsecure
 )
 
-// CAChoice is the CA the appliance and the clusters check the API's certificate against.
 type CAChoice struct {
 	Kind        CAKind
 	PEM         []byte
 	Subject     string
 	Issuer      string
 	Fingerprint string
-	// NeedsTrust is set for a served CA nothing vouches for yet: the user decides.
-	NeedsTrust bool
-	// Pinned is set when the API serves no CA certificate, so trusting it means trusting its own
-	// certificate alone, which stops working when that is renewed.
-	Pinned bool
+	NeedsTrust  bool
+	Pinned      bool
 }
 
 func fingerprint(c *x509.Certificate) string {
@@ -271,8 +248,6 @@ func encodeCerts(certs ...*x509.Certificate) []byte {
 	return out
 }
 
-// caCerts keeps the CA certificates of a PEM file, so that a fullchain with the node's own leaf in it
-// verifies against its CA. A file with none is returned whole, and is refused as a leaf after the check.
 func caCerts(data []byte) []byte {
 	var out []byte
 	for rest := data; ; {
@@ -297,8 +272,6 @@ func poolOf(data []byte) *x509.CertPool {
 	return pool
 }
 
-// verifyAPI checks the served chain for host against the pool, every certificate in it a trust
-// anchor as in Go's own clients. It returns the anchor the chain rests on.
 func verifyAPI(served []*x509.Certificate, host string, pool *x509.CertPool) (*x509.Certificate, bool) {
 	if len(served) == 0 {
 		return nil, false
@@ -315,8 +288,6 @@ func verifyAPI(served []*x509.Certificate, host string, pool *x509.CertPool) (*x
 	return chain[len(chain)-1], true
 }
 
-// servedAuthority picks the certificate to trust of those the API serves: the self-signed root,
-// else the topmost CA certificate, else its own.
 func servedAuthority(served []*x509.Certificate) *x509.Certificate {
 	var root, top *x509.Certificate
 	for _, c := range served[1:] {
@@ -337,9 +308,6 @@ func servedAuthority(served []*x509.Certificate) *x509.Certificate {
 
 func subjectOf(c *x509.Certificate) string { return c.Subject.String() }
 
-// DecideCA picks the CA the API's certificate is checked against, as a user would want it:
-// --proxmox-ca, else this cluster's CA, else the CA in this node's trust store the chain rests
-// on, else the CA the API serves, which needs the user's yes.
 func (n *Node) DecideCA(ctx context.Context, cfg *Config, apiURL string) (*CAChoice, error) {
 	host, port, err := splitAPI(apiURL)
 	if err != nil {
@@ -352,8 +320,6 @@ func (n *Node) DecideCA(ctx context.Context, cfg *Config, apiURL string) (*CACho
 	served, dialErr := n.Dial(ctx, host, port)
 	connects := dialErr == nil && len(served) > 0
 	check := func(ca []byte) (*x509.Certificate, bool) { return verifyAPI(served, host, poolOf(ca)) }
-	// fail names the certificate's own names where it is not valid for the URL's host, whichever CA
-	// is asked.
 	fail := func(caFile string) error {
 		if connects && served[0].VerifyHostname(host) != nil {
 			names := pve.NewCertificateNameError(host, served[0]).Names
@@ -389,7 +355,6 @@ func (n *Node) DecideCA(ctx context.Context, cfg *Config, apiURL string) (*CACho
 	return nil, fail("")
 }
 
-// givenCA checks the CA file the user named against the API's certificate.
 func givenCA(cfg *Config, check func([]byte) (*x509.Certificate, bool), fail func(string) error) (*CAChoice, error) {
 	given, err := os.ReadFile(cfg.ProxmoxCA)
 	if err != nil {
@@ -399,7 +364,6 @@ func givenCA(cfg *Config, check func([]byte) (*x509.Certificate, bool), fail fun
 	if !ok {
 		return nil, fail(cfg.ProxmoxCA)
 	}
-	// A leaf pinned as the CA stops verifying when the node renews it.
 	if !anchor.IsCA {
 		return nil, userErr("--proxmox-ca holds this node's own certificate, not a CA", "Give the CA that signed it")
 	}
@@ -419,8 +383,6 @@ func apiFailure(connects bool, apiURL, port, caFile string) error {
 	}
 }
 
-// netDial is the real Dial: it reads the chain the API serves without trusting it, since the
-// chain is verified by verifyAPI against a CA the user vouched for.
 func netDial(ctx context.Context, host, port string) ([]*x509.Certificate, error) {
 	dialer := &net.Dialer{}
 	conn, err := dialer.DialContext(ctx, "tcp", net.JoinHostPort(host, port))

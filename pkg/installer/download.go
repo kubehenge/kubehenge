@@ -20,9 +20,7 @@ import (
 	"time"
 )
 
-// Pins of what the installer downloads besides the release itself. Proxmox serves templates over
-// plain HTTP, so the checksum is what vouches for the template. Once the mirror drops this point
-// release, the index's signature vouches for the one it lists instead.
+// Proxmox serves templates over plain HTTP, so the checksum is what vouches for the template.
 const (
 	Template       = "debian-13-standard_13.6-1_amd64.tar.zst"
 	TemplateSHA512 = "4c0c27ca6ceab5ef0b84db57825a00f26157ef1854bafe97297813e1cbe8ecb8cc9c453cab6b3b0efe1ba193a50c47ece1e41d950e411b8730b835b71e9e754b"
@@ -30,23 +28,15 @@ const (
 	templateKeys   = "/usr/share/doc/pve-manager/trustedkeys.gpg"
 )
 
-// Fetcher downloads files and checks them against a pinned checksum.
 type Fetcher struct {
-	Client *http.Client
-	// Retries is the number of tries of a transfer, GitHub's release address aside.
-	Retries int
-	// Sleep waits between tries.
-	Sleep func(time.Duration)
-	// GitHubAPI is the base of GitHub's API, which serves a release asset when the download address fails.
-	GitHubAPI string
-	Token     string
-	// releasesDown remembers that GitHub's download address failed, so every later asset of the run
-	// goes through the API.
+	Client       *http.Client
+	Retries      int
+	Sleep        func(time.Duration)
+	GitHubAPI    string
+	Token        string
 	releasesDown bool
 }
 
-// NewFetcher returns a Fetcher that goes through the proxy of Proxmox VE's datacenter options
-// unless the environment names one.
 func NewFetcher(proxy string) *Fetcher {
 	transport := &http.Transport{}
 	if base, ok := http.DefaultTransport.(*http.Transport); ok {
@@ -64,8 +54,6 @@ func NewFetcher(proxy string) *Fetcher {
 	}
 }
 
-// DatacenterProxy reads the HTTP proxy of Proxmox VE's datacenter options, empty when the
-// environment names one or none is set.
 func DatacenterProxy(data []byte) string {
 	for _, k := range []string{"https_proxy", "HTTPS_PROXY", "http_proxy"} {
 		if os.Getenv(k) != "" {
@@ -79,8 +67,6 @@ func DatacenterProxy(data []byte) string {
 	return string(m[1])
 }
 
-// aptProxy is the proxy the appliance's apt uses: the datacenter's, else the one this shell's
-// environment names, which the container cannot see.
 func aptProxy(datacenter string) string {
 	if datacenter != "" {
 		return datacenter
@@ -93,7 +79,6 @@ func aptProxy(datacenter string) string {
 	return ""
 }
 
-// ProxyLabel is scheme://host:port of a proxy, without credentials or path, as safe to print.
 func ProxyLabel(raw string) string {
 	scheme, rest := "http", raw
 	if before, after, ok := strings.Cut(raw, "://"); ok {
@@ -108,18 +93,13 @@ func ProxyLabel(raw string) string {
 	return scheme + "://" + rest
 }
 
-// Scheme says which addresses a download accepts.
 type Scheme int
 
-// The schemes a download accepts.
 const (
-	// HTTPSOnly accepts https addresses.
 	HTTPSOnly Scheme = iota
-	// HTTPOrHTTPS also accepts http, for a download whose checksum comes from a signed source.
 	HTTPOrHTTPS
 )
 
-// Fetch downloads from into dest and checks it against the SHA-256 or SHA-512 sum.
 func (f *Fetcher) Fetch(ctx context.Context, from, dest, sum string, scheme Scheme, progress func(done, total int64)) error {
 	if !strings.HasPrefix(from, "https://") && (scheme != HTTPOrHTTPS || !strings.HasPrefix(from, "http://")) {
 		return fmt.Errorf("%s is not an https address", from)
@@ -165,8 +145,6 @@ func checkSum(file, want, label string) error {
 	return nil
 }
 
-// TemplateGone reports whether Proxmox's mirror answers 404 for the pinned template. Any other
-// answer leaves the pin to the download and its own error.
 func (f *Fetcher) TemplateGone(ctx context.Context, from string) bool {
 	req, err := http.NewRequestWithContext(ctx, http.MethodHead, from, http.NoBody)
 	if err != nil {
@@ -180,9 +158,6 @@ func (f *Fetcher) TemplateGone(ctx context.Context, from string) bool {
 	return resp.StatusCode == http.StatusNotFound
 }
 
-// TemplateFromIndex returns the newest amd64 Debian 13 standard template in Proxmox's template
-// index as file, SHA-512 and location. The index is checked as pveam checks it, against this
-// node's keyring of Proxmox's signing keys.
 func (f *Fetcher) TemplateFromIndex(ctx context.Context, exec Exec, dir, mirror string) (IndexedTemplate, error) {
 	index := dir + "/aplinfo-pve-9.dat"
 	for _, suffix := range []string{".gz", ".asc"} {
@@ -248,7 +223,6 @@ func (f *Fetcher) TemplateFromIndex(ctx context.Context, exec Exec, dir, mirror 
 	return IndexedTemplate{File: top.loc[strings.LastIndex(top.loc, "/")+1:], SHA512: top.sum, Location: top.loc}, nil
 }
 
-// IndexedTemplate is a template as Proxmox's index lists it.
 type IndexedTemplate struct {
 	File, SHA512, Location string
 }
@@ -259,8 +233,6 @@ var (
 	digitsRE        = regexp.MustCompile(`\d+`)
 )
 
-// download fetches the file. A GitHub release asset goes through the API once the download
-// address has failed, which then stays the way for the rest of the run.
 func (f *Fetcher) download(ctx context.Context, from, dest string, progress func(done, total int64)) error {
 	github := strings.HasPrefix(from, "https://github.com/") && strings.Contains(from, "/releases/download/")
 	if github && f.releasesDown {
@@ -321,7 +293,6 @@ func (f *Fetcher) get(ctx context.Context, from, dest string, header map[string]
 	return nil
 }
 
-// viaAPI fetches a GitHub release asset through the API, by its tag and name.
 func (f *Fetcher) viaAPI(ctx context.Context, from, dest string, progress func(done, total int64)) error {
 	rest := strings.TrimPrefix(from, "https://github.com/")
 	repo, tagAndName, ok := strings.Cut(rest, "/releases/download/")
@@ -364,7 +335,6 @@ type releaseAssets struct {
 	Assets []releaseAsset `json:"assets"`
 }
 
-// versionLess compares versions such as 13.6-1 by their numeric parts.
 func versionLess(a, b string) bool {
 	split := func(s string) []int {
 		found := digitsRE.FindAllString(s, -1)

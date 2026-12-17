@@ -7,8 +7,6 @@ import (
 	"testing"
 )
 
-// The appliance is given every network card Proxmox VE configures for its container, so that the
-// controller holds each of its addresses off the clusters on that card's bridge and VLAN.
 func TestInstallRecordsTheContainersNetwork(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, opts{})
@@ -23,8 +21,6 @@ func TestInstallRecordsTheContainersNetwork(t *testing.T) {
 	}
 }
 
-// Every upgrade records the network the container is on now, a retry after one cut off in the
-// middle too, outside what an upgrade sets aside and a rollback puts back.
 func TestUpgradeRecordsTheContainersNetwork(t *testing.T) {
 	t.Parallel()
 	h, r, out := upgradeHarness(t)
@@ -50,8 +46,6 @@ func TestUpgradeRecordsTheContainersNetwork(t *testing.T) {
 	}
 }
 
-// A configuration without cards, as one that could not be read, leaves what the appliance holds.
-// The snapshots' sections are not the container's.
 func TestUpgradeKeepsTheNetworkItCannotRead(t *testing.T) {
 	t.Parallel()
 	h, r, out := upgradeHarness(t)
@@ -68,8 +62,6 @@ func TestUpgradeKeepsTheNetworkItCannotRead(t *testing.T) {
 	}
 }
 
-// An upgrade hands the host's time servers to the script that sets them in the appliance's
-// environment. A host that names none hands over nothing, so the line already there stays.
 func TestUpgradeSetsTheTimeServers(t *testing.T) {
 	t.Parallel()
 	tests := map[string]struct {

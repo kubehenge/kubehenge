@@ -48,7 +48,6 @@ func TestDecideCAOfACertificateThatListsOnlyLoopback(t *testing.T) {
 	}
 }
 
-// servedByNode makes the node's own certificate the one the API serves, as Proxmox VE leaves it.
 func servedByNode(t *testing.T, h *harness) {
 	t.Helper()
 	if err := os.Rename(filepath.Join(h.root, pveServedPEM), filepath.Join(h.root, pveNodePEM)); err != nil {
@@ -56,8 +55,6 @@ func servedByNode(t *testing.T, h *harness) {
 	}
 }
 
-// drawn is the screen as a terminal of this size shows it: each line clipped at the width, and the
-// top lines gone when there are more than the height.
 func drawn(screen string, width, height int) []string {
 	lines := strings.Split(strings.TrimRight(screen, "\n"), "\n")
 	for i, l := range lines {

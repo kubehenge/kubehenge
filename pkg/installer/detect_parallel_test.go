@@ -40,7 +40,6 @@ func TestDetectRunsIndependentCommandsAtOnce(t *testing.T) {
 	if slowCalls < 8 {
 		t.Fatalf("only %d slow commands ran", slowCalls)
 	}
-	// A wall-clock bound fails on a loaded runner, while the overlap itself does not depend on load.
 	mu.Lock()
 	defer mu.Unlock()
 	if peak < 3 {

@@ -13,10 +13,6 @@ import (
 
 const stepBackupName = "backup"
 
-// backupJob adds a Proxmox VE backup job for the appliance's container where no enabled job
-// includes it, since the container holds the only copy of the management cluster's state. The job
-// covers that container alone. It returns what it did, empty when a job included the container
-// already, and a warning where it added none.
 func (r *Runner) backupJob(ctx context.Context) (string, string) {
 	n, id := r.S.Node, r.S.Cfg.CTID
 	vmid, err := strconv.Atoi(id)
@@ -81,7 +77,6 @@ func (r *Runner) backupJob(ctx context.Context) (string, string) {
 	return "daily to " + storage, ""
 }
 
-// upgradeBackupJob is backupJob for an upgrade, which prints what it added.
 func (r *Runner) upgradeBackupJob(ctx context.Context, out io.Writer) {
 	done, warning := r.backupJob(ctx)
 	if done != "" {
@@ -92,7 +87,6 @@ func (r *Runner) upgradeBackupJob(ctx context.Context, out io.Writer) {
 	}
 }
 
-// stepBackup is the install's backup job, a warning where it adds none.
 func (r *Runner) stepBackup(ctx context.Context) error {
 	done, warning := r.backupJob(ctx)
 	if warning != "" {
