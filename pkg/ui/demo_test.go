@@ -144,7 +144,6 @@ var demoAnswers = map[string]int{
 	"/api/health":                                       http.StatusNoContent,
 	"/api/openid/start":                                 http.StatusSeeOther,
 	"/api/openid/callback":                              http.StatusSeeOther,
-	"/api/appliance/upgrades":                           http.StatusNotFound,
 	"/api/credentials/dns":                              http.StatusNotFound,
 	"/api/clusters/clusters/web/credentials/dns":        http.StatusNotFound,
 	"/api/clusters/clusters/web/talosconfig":            http.StatusNotFound,

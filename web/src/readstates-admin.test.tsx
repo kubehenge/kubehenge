@@ -53,12 +53,12 @@ describe("what Administration shows of a failed or pending read", () => {
     };
     fakeServer(routes);
     render(<ManagementBackups />);
-    await expect(screen.findByText("None yet")).resolves.toBeInTheDocument();
+    await expect(screen.findByText("none yet")).resolves.toBeInTheDocument();
     routes["GET /api/appliance/etcd-backups"] = unreadable;
     await readAgain();
     await expect(screen.findByText("Backups not read.")).resolves.toBeInTheDocument();
     expect(screen.getByText("Unknown")).toBeInTheDocument();
-    expect(screen.queryByText("None yet")).not.toBeInTheDocument();
+    expect(screen.queryByText("none yet")).not.toBeInTheDocument();
   });
 
   it("offers no test sending while no target is read", async () => {

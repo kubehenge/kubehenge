@@ -29,7 +29,7 @@ export function markDemoOff(root: ParentNode): void {
     el.dataset["reason"] = demoReason;
     el.title = demoReason;
     // A submit says why beside itself, and a menu's items say it once at the foot of the menu.
-    const menu = el.closest(".row-menu");
+    const menu = el.closest(".row-menu, .actions");
     const submit = el instanceof HTMLButtonElement && el.type === "submit";
     if (submit || (menu !== null && menu.querySelector(":scope > [data-demo-note]") === null)) {
       const note = document.createElement("span");
@@ -48,7 +48,7 @@ export function markDemoOff(root: ParentNode): void {
     const before = note.previousElementSibling;
     const host = note.parentElement;
     const kept =
-      host?.classList.contains("row-menu") === true
+      host?.matches(".row-menu, .actions") === true
         ? host.querySelector(`[${marker}]`) !== null
         : before instanceof HTMLElement && before.hasAttribute(marker) && before.dataset["reason"] === demoReason;
     if (!kept) {

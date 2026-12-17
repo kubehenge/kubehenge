@@ -103,7 +103,10 @@ const noRuns = (): Promise<undefined> => Promise.resolve(undefined);
  */
 export function FleetProvider({ reads = true, children }: { reads?: boolean; children: ReactNode }): JSX.Element {
   // Which kept answers show and have not been read again since.
-  const [kept, setKept] = useState(() => ({ clusters: keptClusters.has(""), health: keptHealth.has("") }));
+  const [kept, setKept] = useState(() => ({
+    clusters: keptClusters.has(""),
+    health: keptHealth.has(""),
+  }));
   const readClusters = useCallback(async () => {
     const list = await api.clusters();
     setKept((k) => (k.clusters ? { ...k, clusters: false } : k));
@@ -168,7 +171,12 @@ export function FleetProvider({ reads = true, children }: { reads?: boolean; chi
       health: read && new Map(read.map((h) => [fleetKey(h), h])),
       runs,
       error,
-      healthRead: { error: healthError, stale: healthStale, next: nextHealth, reload: reloadHealth },
+      healthRead: {
+        error: healthError,
+        stale: healthStale,
+        next: nextHealth,
+        reload: reloadHealth,
+      },
       runsRead: { error: runsError, stale: runsStale, next: nextRuns, reload: reloadRuns },
       stale,
       kept: kept.clusters || kept.health,
@@ -248,9 +256,21 @@ export function standing(c: Cluster, found?: FleetHealth, now = Date.now()): Sta
       c.deletion?.abandoned === undefined &&
       c.conditions.some((x) => x.type === "DeletionStalled" && x.status === "True")
     ) {
-      return { group: "needs", state: "warning", reason: "Deletion stalled", view: "", verdict: "Deletion stalled" };
+      return {
+        group: "needs",
+        state: "warning",
+        reason: "Deletion stalled",
+        view: "",
+        verdict: "Deletion stalled",
+      };
     }
-    return { group: "running", state: "deleting", reason: "Deleting", view: "", verdict: "Deleting" };
+    return {
+      group: "running",
+      state: "deleting",
+      reason: "Deleting",
+      view: "",
+      verdict: "Deleting",
+    };
   }
   return (
     failure(c) ??
@@ -286,7 +306,13 @@ function failure(c: Cluster): Standing | undefined {
     return { group: "needs", state: "error", reason, view: "machines", verdict: "Degraded" };
   }
   if (filled(c.controllerError)) {
-    return { group: "needs", state: "error", reason: "Controller error", view: "", verdict: "Error" };
+    return {
+      group: "needs",
+      state: "error",
+      reason: "Controller error",
+      view: "",
+      verdict: "Error",
+    };
   }
   if (filled(c.stalled)) {
     return {
@@ -329,7 +355,13 @@ function templateWait(c: Cluster): Standing | undefined {
 // comingUp is how far a cluster that is not available yet is, or why it stopped coming up.
 function comingUp(c: Cluster, now: number): Standing {
   if (c.conditions.some((x) => x.type === "TopologyReconciled" && x.reason === "ClusterClassNotReconciled")) {
-    return { group: "running", state: "progress", reason: "Waiting for ClusterClass", view: "", verdict: "Waiting" };
+    return {
+      group: "running",
+      state: "progress",
+      reason: "Waiting for ClusterClass",
+      view: "",
+      verdict: "Waiting",
+    };
   }
   if (now - Date.parse(c.created) < provisioningGrace) {
     const cp = c.controlPlane;
@@ -397,13 +429,25 @@ export const windowTime = dateTime;
 // runs until the window opens.
 function addonStanding(c: Cluster): Standing | undefined {
   if (isTrue(c, addonConflictCondition)) {
-    return { group: "needs", state: "warning", reason: "Add-on conflict", view: "", verdict: "Add-on conflict" };
+    return {
+      group: "needs",
+      state: "warning",
+      reason: "Add-on conflict",
+      view: "",
+      verdict: "Add-on conflict",
+    };
   }
   const waiting = c.conditions.some(
     (x) => x.type === addonsWaitingCondition && x.status === "True" && x.reason === volumeMissingReason,
   );
   return waiting
-    ? { group: "needs", state: "warning", reason: "Add-ons wait for a volume", view: "health", verdict: "Waiting" }
+    ? {
+        group: "needs",
+        state: "warning",
+        reason: "Add-ons wait for a volume",
+        view: "health",
+        verdict: "Waiting",
+      }
     : undefined;
 }
 
@@ -457,7 +501,13 @@ function finding(h: FleetHealth | undefined): Standing | undefined {
     return undefined;
   }
   if (h.verdict === "unreachable") {
-    return { group: "needs", state: "error", reason: "API server unreachable", view: "health", verdict: "Unreachable" };
+    return {
+      group: "needs",
+      state: "error",
+      reason: "API server unreachable",
+      view: "health",
+      verdict: "Unreachable",
+    };
   }
   // A workload's pods are listed on the health page, and say nothing of the cluster itself.
   const items = h.attention.filter((x) => x.section !== "pods");
@@ -570,7 +620,14 @@ export function healthReadAt(health: Map<string, FleetHealth> | undefined): stri
   return times.at(-1);
 }
 
-const severity: Record<Standing["state"], number> = { error: 0, warning: 1, progress: 2, deleting: 3, ok: 4, idle: 5 };
+const severity: Record<Standing["state"], number> = {
+  error: 0,
+  warning: 1,
+  progress: 2,
+  deleting: 3,
+  ok: 4,
+  idle: 5,
+};
 
 // unread is where a cluster stands that its own answer calls well, while its health is not read: a
 // cluster is known to be well only once its health page has said so.
@@ -629,14 +686,20 @@ function RailRead({ fleet, listed }: { fleet: Fleet; listed: boolean }): JSX.Ele
   );
 }
 
+const railClass = (greyed: boolean, compact: boolean): string =>
+  `rail${greyed ? " rail-stale" : ""}${compact ? " rail-compact" : ""}`;
+
 /** FleetRail lists every cluster by where it stands, each with why, beside every page. */
 export function FleetRail({
   current,
   canCreate,
+  compact = false,
   onCreate,
 }: {
   current: { namespace: string; name: string } | undefined;
   canCreate: boolean | undefined;
+  /** Only the group counts, for pages that are about no cluster. */
+  compact?: boolean;
   onCreate: () => void;
 }): JSX.Element {
   const fleet = useFleet();
@@ -652,7 +715,7 @@ export function FleetRail({
   const failed = fleet?.healthRead.error !== undefined;
   const readAt = healthReadAt(fleet?.health);
   return (
-    <nav className={stale || kept ? "rail rail-stale" : "rail"} aria-label="Clusters" aria-busy={kept}>
+    <nav className={railClass(stale || kept, compact)} aria-label="Clusters" aria-busy={kept}>
       <div className="rail-head">
         <h2>Clusters {list !== undefined && <span className="count">{list.length}</span>}</h2>
         <RailCreate refused={canCreate === false} onCreate={onCreate} />
@@ -677,7 +740,7 @@ export function FleetRail({
               <h3>
                 {heading} <span className="count">{members.length}</span>
               </h3>
-              <ul>
+              <ul hidden={compact}>
                 {members.map(({ cluster: c, standing: s }) => (
                   <li key={`${c.namespace}/${c.name}`}>
                     <Link
