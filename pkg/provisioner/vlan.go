@@ -9,8 +9,6 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/pve"
 )
 
-// validateVLAN refuses a VLAN tag on a VNet whose zone tags its traffic already, when the cluster
-// is created or its bridge or tag change. A VNet whose zone the token cannot read is not judged.
 func (v *ClusterValidator) validateVLAN(ctx context.Context, reads *pveReads, old, c *clusterv1.Cluster) field.ErrorList {
 	if v.Hooks.Sites == nil {
 		return nil

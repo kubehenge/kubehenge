@@ -14,9 +14,6 @@ func testUpgraderPlaces() *UpgraderPlaces {
 	}
 }
 
-// grantedOn is what Proxmox VE answers for the effective permissions of a user holding grants: a
-// grant reaches its own path, and the paths below it where it propagates. The grants on the
-// deepest path that has any replace those above it, as in PVE::AccessControl::roles.
 func grantedOn(grants []Grant, paths []string) Permissions {
 	out := Permissions{}
 	for _, path := range paths {
@@ -41,8 +38,6 @@ func grantedOn(grants []Grant, paths []string) Permissions {
 	return out
 }
 
-// The upgrader's roles, where it holds them, pass the privilege check of what an automatic upgrade
-// of an existing management cluster asks of Proxmox VE.
 func TestTheUpgraderRolesSufficeForAnUpgrade(t *testing.T) {
 	t.Parallel()
 	p := testUpgraderPlaces()
@@ -53,7 +48,6 @@ func TestTheUpgraderRolesSufficeForAnUpgrade(t *testing.T) {
 	if got := probe.Check(t.Context()); !got.OK {
 		t.Fatalf("the upgrader's roles fail the check: %+v", got)
 	}
-	// The check fails without a grant, so it reads them.
 	probe.Ask = func(_ context.Context, paths []string) (Permissions, error) {
 		return grantedOn(slices.DeleteFunc(slices.Clone(grants), func(g Grant) bool { return g.Role == UpgraderImagesRole }), paths), nil
 	}
@@ -62,7 +56,6 @@ func TestTheUpgraderRolesSufficeForAnUpgrade(t *testing.T) {
 	}
 }
 
-// No role of the upgrader lets its token grant itself more, or reach the nodes' shells.
 func TestTheUpgraderCannotGrantItselfMore(t *testing.T) {
 	t.Parallel()
 	for _, g := range UpgraderGrants(testUpgraderPlaces()) {

@@ -13,25 +13,17 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 )
 
-// The conditions on a Cluster that hold what an upgrade to its next minor version, and to the next
-// patch of its minor version, would run into inside the cluster. The controller reads them on its
-// schedule so that the admission webhook can warn without calling the cluster. Absent means
-// nothing was found, or nothing was read yet.
 const (
 	UpgradeFindingsMinorCondition = "UpgradeFindingsNextMinor"
 	UpgradeFindingsPatchCondition = "UpgradeFindingsNextPatch"
 )
 
-// UpgradeFound is the reason of the two conditions.
 const UpgradeFound = "Found"
 
-// findingsMessage is what the conditions carry: the target release, then one finding a line.
 func findingsMessage(target string, lines []string) string {
 	return target + "\n" + strings.Join(lines, "\n")
 }
 
-// recordChecks stores, as conditions on the cluster, what an upgrade to the next minor and the next
-// patch would run into. What could not be read is left out, since it is no finding.
 func (u *Upgrader) recordChecks(ctx context.Context, c *clusterv1.Cluster, channels map[string]Channels) {
 	if u.Checker == nil || !ownedAndLive(c, u.ClassNamespace) {
 		return
@@ -77,9 +69,6 @@ func (u *Upgrader) recordChecks(ctx context.Context, c *clusterv1.Cluster, chann
 	}
 }
 
-// keepHistory stores the readings of the deprecated APIs' request counts on the cluster, which is
-// how the next look tells an API still in use from one used once. A merge patch of the annotation
-// alone leaves the rest of the Cluster, and the optimistic locks on it, as they are.
 func (u *Upgrader) keepHistory(ctx context.Context, c *clusterv1.Cluster, history APIHistory) {
 	have := c.Annotations[DeprecatedUseAnnotation]
 	want := ""
@@ -103,9 +92,6 @@ func (u *Upgrader) keepHistory(ctx context.Context, c *clusterv1.Cluster, histor
 	}
 }
 
-// upgradeWarnings are the stored findings for the version a change sets, one warning each, empty
-// when the version does not change or nothing is stored for it. They are only as fresh as the last
-// look of the controller, and never refuse the change.
 func upgradeWarnings(old, c *clusterv1.Cluster) admission.Warnings {
 	if old == nil || old.Spec.Topology.Version == c.Spec.Topology.Version {
 		return nil

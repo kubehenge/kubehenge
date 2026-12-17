@@ -19,21 +19,15 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
-// VMsMissingCondition is true on a Cluster none of whose machines has a VM in Proxmox VE any more,
-// as after the management cluster was restored to a snapshot taken before the cluster was deleted.
 const VMsMissingCondition = "VMsMissing"
 
-// VMsMissingReason is the reason of VMsMissingCondition.
 const VMsMissingReason = "NoVMs"
 
-// UnownedVMsName is the ConfigMap, beside the ClusterClasses, in which the controller lists the VMs
-// in Kubehenge's pools that no Cluster owns, under UnownedVMsKey as JSON.
 const (
 	UnownedVMsName = "kubehenge-unowned-vms"
 	UnownedVMsKey  = "vms"
 )
 
-// UnownedVM is a VM in one of Kubehenge's pools that no Cluster owns.
 type UnownedVM struct {
 	VMID int64  `json:"vmid"`
 	Name string `json:"name,omitempty"`
@@ -41,13 +35,11 @@ type UnownedVM struct {
 	Pool string `json:"pool"`
 }
 
-// UnownedVMs is what the last look at Proxmox VE found.
 type UnownedVMs struct {
 	Checked time.Time   `json:"checked"`
 	VMs     []UnownedVM `json:"vms"`
 }
 
-// ParseUnownedVMs reads the list out of the ConfigMap.
 func ParseUnownedVMs(cm *corev1.ConfigMap) (UnownedVMs, error) {
 	var u UnownedVMs
 	if err := json.Unmarshal([]byte(cm.Data[UnownedVMsKey]), &u); err != nil {
@@ -56,23 +48,17 @@ func ParseUnownedVMs(cm *corev1.ConfigMap) (UnownedVMs, error) {
 	return u, nil
 }
 
-// VMsMissingMessage is the VMsMissing condition's message for a cluster whose n VMs are all gone,
-// with what to do about it.
 func VMsMissingMessage(n int) string {
 	return fmt.Sprintf("None of the cluster's %d VMs exists in Proxmox VE. "+
 		"Delete the cluster, or restore its VMs in Proxmox VE. Create it again from its exported spec if it should run.", n)
 }
 
-// machineVM is the pool and name a ProxmoxMachine's VM was made with. Proxmox VE hands a freed VM
-// ID to the next VM, so a VM is the machine's only where its pool and name agree as well as its ID.
 type machineVM struct {
 	pool, name string
 }
 
-// ownership is what the clusters' machines and volume holders own in Proxmox VE.
 type ownership struct {
-	vms map[int64]machineVM
-	// pools are the clusters' own pools, and kept the names of the volume VMs in them.
+	vms         map[int64]machineVM
 	pools, kept map[string]bool
 }
 
@@ -80,8 +66,6 @@ func newOwnership() *ownership {
 	return &ownership{vms: map[int64]machineVM{}, pools: map[string]bool{}, kept: map[string]bool{}}
 }
 
-// add records what cluster c's ProxmoxMachines and volume holders own, and returns the VM IDs the
-// machines record.
 func (o *ownership) add(ctx context.Context, r client.Reader, workloadPool string, c *clusterv1.Cluster) ([]int64, error) {
 	pms := proxmoxMachineList()
 	if err := r.List(ctx, pms, client.InNamespace(c.Namespace), client.MatchingLabels{clusterv1.ClusterNameLabel: c.Name}); err != nil {
@@ -102,7 +86,6 @@ func (o *ownership) add(ctx context.Context, r client.Reader, workloadPool strin
 	return ids, nil
 }
 
-// loadOwnership reads what every Kubehenge cluster owns.
 func loadOwnership(ctx context.Context, r client.Reader, classNamespace, workloadPool string) (*ownership, error) {
 	clusters := &clusterv1.ClusterList{}
 	if err := r.List(ctx, clusters); err != nil {
@@ -119,9 +102,6 @@ func loadOwnership(ctx context.Context, r client.Reader, classNamespace, workloa
 	return o, errors.Join(errs...)
 }
 
-// unowned are the VMs in a pool under the workload pool that belong to no Cluster: those of a pool
-// no Cluster has, and those in a Cluster's pool that no machine and no volume holder names, by VM
-// ID, pool and name together. A VM being created or cloned is left for the next look.
 func (o *ownership) unowned(guests []pveGuest, workloadPool string) []pveGuest {
 	var out []pveGuest
 	for _, g := range guests {
@@ -136,26 +116,19 @@ func (o *ownership) unowned(guests []pveGuest, workloadPool string) []pveGuest {
 	return out
 }
 
-// VMInventory compares the cluster list with Proxmox VE: after a restore of the management
-// cluster, which returns the list to an older day, and then daily. It marks a Cluster whose VMs are
-// all gone and lists the VMs in Kubehenge's pools that no Cluster owns. It deletes nothing.
 type VMInventory struct {
 	Client         client.Client
 	Reader         client.Reader
 	ClassNamespace string
-	// WorkloadPool is the pool the clusters' own pools nest under.
-	WorkloadPool string
-	Proxmox      proxmoxReader
-	Events       events.EventRecorder
-	Interval     time.Duration
-	Now          func() time.Time
+	WorkloadPool   string
+	Proxmox        proxmoxReader
+	Events         events.EventRecorder
+	Interval       time.Duration
+	Now            func() time.Time
 }
 
-// NeedLeaderElection implements manager.LeaderElectionRunnable.
 func (*VMInventory) NeedLeaderElection() bool { return true }
 
-// Start implements manager.Runnable. The controller starts again when the management cluster is
-// restored, so the first look is the one after a restore.
 func (v *VMInventory) Start(ctx context.Context) error {
 	return every(ctx, v.Interval, func(ctx context.Context) {
 		if err := v.Check(ctx); err != nil && ctx.Err() == nil {
@@ -164,7 +137,6 @@ func (v *VMInventory) Start(ctx context.Context) error {
 	})
 }
 
-// Check looks once.
 func (v *VMInventory) Check(ctx context.Context) error {
 	ctx, cancel := context.WithTimeout(ctx, watchReadTimeout)
 	defer cancel()
@@ -178,7 +150,6 @@ func (v *VMInventory) Check(ctx context.Context) error {
 			guests[g.VMID] = g
 		}
 	}
-	// A token that sees no VM at all is blind rather than right, so nothing is said of it.
 	if len(guests) == 0 {
 		return errors.New("Proxmox VE lists no VMs to this token")
 	}
@@ -219,7 +190,6 @@ func (v *VMInventory) markMissing(ctx context.Context, c *clusterv1.Cluster, ids
 	return w.mark(ctx, c, VMsMissingCondition, cond, "VMsFound", "the cluster's VMs exist in Proxmox VE again")
 }
 
-// publishUnowned records the VMs that belong to no Cluster.
 func (v *VMInventory) publishUnowned(ctx context.Context, unowned []pveGuest) error {
 	out := UnownedVMs{Checked: v.now().UTC(), VMs: []UnownedVM{}}
 	for _, g := range unowned {

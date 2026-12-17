@@ -20,8 +20,6 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 )
 
-// reclaimRig is a Reclaimer over the management cluster's clusters, each with a workload cluster
-// holding a released volume of owner VM 4242 on node a, and a Proxmox VE that holds it.
 type reclaimRig struct {
 	r    *Reclaimer
 	kube client.WithWatch
@@ -50,12 +48,10 @@ func clusterNamed(name string) *clusterv1.Cluster {
 	return c
 }
 
-// tokenOf is the token a cluster's credentials carry, told apart by the cluster's name.
 func tokenOf(c *clusterv1.Cluster) Credentials {
 	return Credentials{TokenID: webNames.TokenID(), TokenSecret: "secret-of-" + c.Name, VolumeOwner: 4242, VolumeOwnerNode: "a"}
 }
 
-// newReclaimRig makes the rig. workloads fail listing for the clusters named in failing.
 func newReclaimRig(t *testing.T, clusters map[*clusterv1.Cluster]bool, failing ...string) *reclaimRig {
 	t.Helper()
 	scheme := runtime.NewScheme()
@@ -117,8 +113,6 @@ func (rig *reclaimRig) holds(c *clusterv1.Cluster) bool {
 	return ok
 }
 
-// Each pass reclaims the released volumes of every cluster Kubehenge built whose objects are all
-// in place, with that cluster's own token, and of no other.
 func TestReclaimAllReclaimsOnlyReadyOwnedClustersWithTheirOwnToken(t *testing.T) {
 	t.Parallel()
 	web, pending, foreign, going := clusterNamed("web"), clusterNamed("pending"), clusterNamed("foreign"), clusterNamed("going")
@@ -140,7 +134,6 @@ func TestReclaimAllReclaimsOnlyReadyOwnedClustersWithTheirOwnToken(t *testing.T)
 	}
 }
 
-// A cluster whose reclaim fails has its client dropped, and the pass goes on to the next.
 func TestReclaimAllGoesOnPastAClusterThatFails(t *testing.T) {
 	t.Parallel()
 	broken, web := clusterNamed("broken"), clusterNamed("web")
@@ -185,7 +178,6 @@ func TestReclaimReportsCredentialsItCannotRead(t *testing.T) {
 	}
 }
 
-// A cluster whose kubeconfig Cluster API has not written yet has nothing to reclaim yet.
 func TestReclaimWaitsForTheKubeconfig(t *testing.T) {
 	t.Parallel()
 	web := clusterNamed("web")
@@ -199,7 +191,6 @@ func TestReclaimWaitsForTheKubeconfig(t *testing.T) {
 	}
 }
 
-// Started by the manager, the reclaimer looks at once, and returns once the manager stops it.
 func TestReclaimerStartLooksAtOnceAndStopsWithItsContext(t *testing.T) {
 	t.Parallel()
 	web := clusterNamed("web")

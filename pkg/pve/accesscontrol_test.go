@@ -13,8 +13,6 @@ import (
 	"testing"
 )
 
-// versionsAPI answers the node list and each node's packages: versions maps a node to its
-// libpve-access-control, "" to a node that lists none, and "!" to one that refuses.
 func versionsAPI(t *testing.T, versions map[string]string) *Accounts {
 	t.Helper()
 	reply := func(w http.ResponseWriter, data any) {
@@ -37,7 +35,6 @@ func versionsAPI(t *testing.T, versions map[string]string) *Accounts {
 		case "":
 			reply(w, []map[string]any{{"Package": "pve-manager", "OldVersion": "9.2.0"}})
 		default:
-			// The candidate is newer than what is installed, which is no node's version.
 			reply(w, []map[string]any{{"Package": "libpve-access-control", "OldVersion": v, "Version": "9.9.9"}})
 		}
 	})

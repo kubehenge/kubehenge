@@ -25,24 +25,14 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 )
 
-// VolumeNodesAnnotation lists, on a cluster whose storage is local to each node, the Proxmox VE
-// nodes its bound volumes are on, the one with the most volumes first. A pod can use such a
-// volume only on a node of the cluster on the volume's node, so WorkerPlacement sends a new worker
-// to one of them that is left without one.
 const VolumeNodesAnnotation = "kubehenge.dev/volume-nodes"
 
-// VolumePinAnnotation is on a ProxmoxMachine that WorkerPlacement kept to the node it names. The
-// Placer takes the pin off again when that node can no longer take the VM before it is made.
 const VolumePinAnnotation = "kubehenge.dev/volume-pin"
 
-// VolumesWithoutWorkerCondition on a Cluster names the bound volumes whose node has no worker,
-// whose pods therefore stay Pending, and what gives them one.
 const VolumesWithoutWorkerCondition = "VolumesWithoutWorker"
 
-// PlaceWorkerPath is the admission webhook that sends a new worker to a node with volumes.
 const PlaceWorkerPath = "/place-worker"
 
-// Why a volume's node has no worker, in the order the condition's reason takes them.
 const (
 	reasonNodeGone        = "NodeGone"
 	reasonNodeNotAllowed  = "NodeNotAllowed"
@@ -59,22 +49,14 @@ var reasonOrder = []string{
 	reasonNodeUnavailable, reasonTooFewWorkers, reasonNoWorker,
 }
 
-// volumesNamed is how many volumes a sentence of the condition names before it counts the rest.
 const volumesNamed = 3
 
-// handleFields are those of the CSI plugin's volume handle: region/zone/storage/volume.
 const handleFields = 4
 
-// defaultVolumeTimeout bounds the read of one cluster's volumes where Placer.VolumeTimeout is zero.
-// A cluster that answers takes well under a second, and one that does not is tried again next round.
 const defaultVolumeTimeout = 5 * time.Second
 
-// placerFieldOwner writes what the Placer changes on ProxmoxMachines.
 const placerFieldOwner = client.FieldOwner("kubehenge-placer")
 
-// volumesByNode are the bound volumes of the CSI plugin on storages, each as its claim's
-// namespace/name, by the Proxmox VE node their node affinity keeps them to. A volume that more
-// than one node reaches is left out.
 func volumesByNode(pvs []corev1.PersistentVolume, storages []string) map[string][]string {
 	out := map[string][]string{}
 	for i := range pvs {
@@ -92,7 +74,6 @@ func volumesByNode(pvs []corev1.PersistentVolume, storages []string) map[string]
 	return out
 }
 
-// zoneOf is the one zone, the Proxmox VE node, a volume's node affinity requires, if it requires one.
 func zoneOf(pv *corev1.PersistentVolume) string {
 	if pv.Spec.NodeAffinity == nil || pv.Spec.NodeAffinity.Required == nil {
 		return ""
@@ -112,7 +93,6 @@ func zoneOf(pv *corev1.PersistentVolume) string {
 	return zone
 }
 
-// claimOf names a volume as kubectl users know it: by its claim, or by itself without one.
 func claimOf(pv *corev1.PersistentVolume) string {
 	if r := pv.Spec.ClaimRef; r != nil && r.Name != "" {
 		return r.Namespace + "/" + r.Name
@@ -120,27 +100,19 @@ func claimOf(pv *corev1.PersistentVolume) string {
 	return pv.Name
 }
 
-// clusterWorkers are the machines that run a cluster's pods: its workers, or its control planes
-// where it has no workers to ask for.
 type clusterWorkers struct {
-	// on names the machines on each node.
-	on    map[string][]string
-	count int
-	// pending is set while one of them is still being placed.
-	pending bool
-	// controlPlanes is set where the control planes run the pods.
+	on            map[string][]string
+	count         int
+	pending       bool
 	controlPlanes bool
-	// placed are the workers as WorkerPlacement weighs them, those on their way out included.
-	placed []placedWorker
+	placed        []placedWorker
 }
 
-// workersOf reads where the machines that run the cluster's pods are, those being deleted left out.
 func workersOf(ctx context.Context, c client.Reader, cluster *clusterv1.Cluster) (clusterWorkers, error) {
 	pms, machines, err := placementMachines(ctx, c, cluster)
 	if err != nil {
 		return clusterWorkers{}, err
 	}
-	// A cluster without workers takes the taint off its control planes, which then run its pods.
 	w := clusterWorkers{on: map[string][]string{}, controlPlanes: !wantsWorkers(cluster), placed: placedWorkers(pms, machines)}
 	for i := range pms {
 		pm := &pms[i]
@@ -160,8 +132,6 @@ func workersOf(ctx context.Context, c client.Reader, cluster *clusterv1.Cluster)
 	return w, nil
 }
 
-// placementMachines lists the cluster's ProxmoxMachines and its machines, those being deleted
-// included.
 func placementMachines(ctx context.Context, c client.Reader, cluster *clusterv1.Cluster) ([]unstructured.Unstructured, []clusterv1.Machine, error) {
 	in := []client.ListOption{client.InNamespace(cluster.Namespace), client.MatchingLabels{clusterv1.ClusterNameLabel: cluster.Name}}
 	pms := proxmoxMachineList()
@@ -175,24 +145,17 @@ func placementMachines(ctx context.Context, c client.Reader, cluster *clusterv1.
 	return pms.Items, machines.Items, nil
 }
 
-// placedWorker is a worker as WorkerPlacement weighs it: its node, pool and MachineSet, whether it
-// is deleted or marked for remediation (gone), and whether it is out of date with its pool.
 type placedWorker struct {
 	name, node, pool, set string
 	gone, outdated        bool
 }
 
-// controlPlanePool stands in for the pool of the control planes of a cluster without workers.
 const controlPlanePool = "control-plane"
 
-// placedWorkers are the workers among the ProxmoxMachines, each judged by its machine.
 func placedWorkers(pms []unstructured.Unstructured, machines []clusterv1.Machine) []placedWorker {
 	return placedMachines(pms, machines, false)
 }
 
-// placedMachines are the workers among the ProxmoxMachines, or the control planes where
-// controlPlanes is set. A control plane that is out of date is on its way out, as its roll
-// replaces it.
 func placedMachines(pms []unstructured.Unstructured, machines []clusterv1.Machine, controlPlanes bool) []placedWorker { //nolint:revive // flag-parameter: which kind of machine to list, not a mode
 	byName := map[string]*clusterv1.Machine{}
 	for i := range machines {
@@ -221,9 +184,6 @@ func placedMachines(pms []unstructured.Unstructured, machines []clusterv1.Machin
 	return out
 }
 
-// coveredNodes are the nodes where a worker other than self runs, or is about to, and stays, for a
-// new worker of pool's MachineSet set: not one gone, nor one of the pool that a rollout replaces
-// (another MachineSet's), nor one of another pool that is out of date.
 func coveredNodes(workers []placedWorker, self, pool, set string) map[string]bool {
 	covered := map[string]bool{}
 	for _, w := range workers {
@@ -236,8 +196,6 @@ func coveredNodes(workers []placedWorker, self, pool, set string) map[string]boo
 	return covered
 }
 
-// firstUncovered is the node a new worker goes to: the first of volumeNodes it may go to (can)
-// that covered leaves out, or "" where there is none.
 func firstUncovered(volumeNodes, can []string, covered map[string]bool) string {
 	for _, n := range volumeNodes {
 		if slices.Contains(can, n) && !covered[n] {
@@ -247,13 +205,10 @@ func firstUncovered(volumeNodes, can []string, covered map[string]bool) string {
 	return ""
 }
 
-// pinnable are the nodes a worker may be pinned to: the hosts, kept to chosen where the cluster
-// chose any. Unlike placement, it never falls back to chosen nodes that are down.
 func pinnable(chosen, hosts []string) []string {
 	return slices.DeleteFunc(slices.Clone(hosts), func(n string) bool { return len(chosen) > 0 && !slices.Contains(chosen, n) })
 }
 
-// nodeOf is the node a ProxmoxMachine's VM is on, or the one node it may go to before it is cloned.
 func nodeOf(pm *unstructured.Unstructured) string {
 	if node, _, _ := unstructured.NestedString(pm.Object, "status", "proxmoxNode"); node != "" {
 		return node
@@ -264,8 +219,6 @@ func nodeOf(pm *unstructured.Unstructured) string {
 	return ""
 }
 
-// volumeJob is what reading one cluster's volumes needs from its placement: the nodes it chose,
-// its storages, and the nodes a new VM of it may go to now.
 type volumeJob struct {
 	cluster  *clusterv1.Cluster
 	chosen   []string
@@ -274,17 +227,12 @@ type volumeJob struct {
 	leftOut  map[string]leftOut
 }
 
-// leftOut says why the Placer keeps a cluster's new VMs off an online node, as the end of a
-// sentence about the node's volumes, and what lets them on. Without a fix the volumes are moved.
 type leftOut struct{ why, fix string }
 
-// cpuLeftOut is why a node whose CPU is below the level need is left out.
 func cpuLeftOut(need int) leftOut {
 	return leftOut{why: fmt.Sprintf("whose CPU does not reach x86-64-v%d, which the cluster's VMs need", need)}
 }
 
-// narrowedWhy adds to why the nodes of offered that preferOldest left out of hosts: those it never
-// gave to fitMemory (given) for their newer major release, the others for their memory.
 func narrowedWhy(online []Node, offered, given, hosts []string, why map[string]leftOut) {
 	for _, n := range online {
 		if !slices.Contains(offered, n.Name) || slices.Contains(hosts, n.Name) {
@@ -305,9 +253,6 @@ func narrowedWhy(online []Node, offered, given, hosts []string, why map[string]l
 	}
 }
 
-// startVolumes reads the clusters' volumes beside the placement, every cluster at once, so that
-// neither the placement nor another cluster waits on one that is slow to answer. A round still
-// running when the next placement ends is left to finish, and that placement's round is skipped.
 func (p *Placer) startVolumes(ctx context.Context, jobs []volumeJob, online []Node, sites *Sites) {
 	if p.Workload == nil || sites == nil || len(jobs) == 0 || !p.volumesBusy.CompareAndSwap(false, true) {
 		return
@@ -322,9 +267,6 @@ func (p *Placer) startVolumes(ctx context.Context, jobs []volumeJob, online []No
 	})
 }
 
-// markVolumes records on a cluster with storage local to each node which nodes hold its volumes,
-// and which of those volumes have no worker on their node. Shared storages are left out, and where
-// every one is shared it clears both.
 func (p *Placer) markVolumes(ctx context.Context, job *volumeJob, online []Node, sites *Sites) {
 	c := job.cluster
 	log := ctrl.LoggerFrom(ctx).WithName("placer").WithValues("cluster", client.ObjectKeyFromObject(c))
@@ -334,7 +276,6 @@ func (p *Placer) markVolumes(ctx context.Context, job *volumeJob, online []Node,
 	})
 	var volumes map[string][]string
 	if len(local) > 0 {
-		// Until its control plane is up a cluster has no volumes, and its API does not answer.
 		if !meta.IsStatusConditionTrue(c.Status.Conditions, clusterv1.ClusterControlPlaneInitializedCondition) {
 			return
 		}
@@ -364,9 +305,6 @@ func (p *Placer) markVolumes(ctx context.Context, job *volumeJob, online []Node,
 	}
 }
 
-// readVolumes reads the cluster's bound volumes on storages by node, within the Placer's
-// VolumeTimeout. read is false while the cluster cannot be read in that time. A read that runs
-// over is left to end on the client's own timeout.
 func (p *Placer) readVolumes(ctx context.Context, c *clusterv1.Cluster, storages []string) (map[string][]string, bool) {
 	log := ctrl.LoggerFrom(ctx).WithName("placer").WithValues("cluster", client.ObjectKeyFromObject(c))
 	timeout := cmp.Or(p.VolumeTimeout, defaultVolumeTimeout)
@@ -405,9 +343,6 @@ func (p *Placer) readVolumes(ctx context.Context, c *clusterv1.Cluster, storages
 	}
 }
 
-// volumeFacts are what volumeReport judges: the volumes by node, the cluster's node-local storages
-// and where each is configured, the nodes online, those the cluster chose, those a new VM of it may go to now and
-// why the others are left out, and the machines that run its pods.
 type volumeFacts struct {
 	volumes map[string][]string
 	local   []string
@@ -419,18 +354,12 @@ type volumeFacts struct {
 	workers clusterWorkers
 }
 
-// bareNode is a node holding volumes without a worker, and why where it cannot take one.
 type bareNode struct{ node, reason string }
 
-// volumeReport is which of the nodes holding volumes are in the Proxmox VE cluster, the one with
-// the most volumes first, and the condition naming the volumes whose node has no worker, nil when
-// every one has.
 func volumeReport(f *volumeFacts) ([]string, *metav1.Condition) {
 	var nodes []string
 	var without []bareNode
-	// usable counts the nodes with volumes that a new VM of the cluster may go to now.
 	usable := 0
-	// The webhook fills the nodes in this order, so the advice follows it too.
 	for _, n := range byVolumes(f.volumes, slices.Collect(maps.Keys(f.volumes))) {
 		if !slices.ContainsFunc(f.local, func(s string) bool { return slices.Contains(f.sites[s].Nodes, n) }) {
 			without = append(without, bareNode{n, reasonNodeGone})
@@ -448,7 +377,6 @@ func volumeReport(f *volumeFacts) ([]string, *metav1.Condition) {
 	return nodes, withoutCondition(f, nodes, without, usable)
 }
 
-// inactiveOn is a node-local storage of the cluster that is not active on node, "" where none is.
 func (f *volumeFacts) inactiveOn(node string) string {
 	i := slices.IndexFunc(f.online, func(o Node) bool { return o.Name == node })
 	for _, s := range f.local {
@@ -459,7 +387,6 @@ func (f *volumeFacts) inactiveOn(node string) string {
 	return ""
 }
 
-// whyNoWorker is why a node with volumes and without a worker cannot take one, "" where it can.
 func whyNoWorker(f *volumeFacts, n string) string {
 	i := slices.IndexFunc(f.online, func(o Node) bool { return o.Name == n })
 	switch {
@@ -477,9 +404,6 @@ func whyNoWorker(f *volumeFacts, n string) string {
 	return ""
 }
 
-// withoutCondition says why each bare node has no worker and what gives it one, nil when none is
-// left to say: a node that can take a worker needs nothing said while one is on its way, as that
-// one is sent there first.
 func withoutCondition(f *volumeFacts, volumeNodes []string, without []bareNode, usable int) *metav1.Condition {
 	sentences := make([]string, 0, len(without))
 	reason := ""
@@ -515,7 +439,6 @@ func withoutCondition(f *volumeFacts, volumeNodes []string, without []bareNode, 
 	return &metav1.Condition{Status: metav1.ConditionTrue, Reason: reason, Message: strings.Join(sentences, " ")}
 }
 
-// unavailableSentence says what keeps the cluster's new VMs off node, which holds volumes.
 func unavailableSentence(f *volumeFacts, node string) string {
 	claims := f.volumes[node]
 	lo := f.leftOut[node]
@@ -525,16 +448,12 @@ func unavailableSentence(f *volumeFacts, node string) string {
 	return fmt.Sprintf("%s on node %s, %s. %s", volumeList(claims), node, lo.why, lo.fix)
 }
 
-// adviser names, for each bare node that can take a worker, the worker whose deletion sends its
-// replacement there. It asks WorkerPlacement's own rules, coveredNodes and firstUncovered, of the
-// workers as they will be once the fixes before it are done.
 type adviser struct {
 	f           *volumeFacts
 	volumeNodes []string
 	workers     []placedWorker
-	// settled is set while no worker is on its way out: the fixes then hold one after the other.
-	settled bool
-	done    int
+	settled     bool
+	done        int
 }
 
 func newAdviser(f *volumeFacts, volumeNodes []string) *adviser {
@@ -543,7 +462,6 @@ func newAdviser(f *volumeFacts, volumeNodes []string) *adviser {
 	return &adviser{f: f, volumeNodes: volumeNodes, workers: workers, settled: settled}
 }
 
-// advise says what gives node, which can take a worker, one.
 func (a *adviser) advise(node string) string {
 	lead := volumeList(a.f.volumes[node]) + " on node " + node + ", which has no worker. "
 	then := func(verb string) string {
@@ -563,7 +481,6 @@ func (a *adviser) advise(node string) string {
 		}
 	}
 	if a.settled {
-		// Every node before this one has a worker by now, so a new worker of any pool goes here.
 		a.workers = append(a.workers, placedWorker{name: "new worker on " + node, node: node})
 		a.done++
 		return fmt.Sprintf("%s%s a worker to a pool, and it goes to %s.", lead, then("Add"), node)
@@ -571,9 +488,6 @@ func (a *adviser) advise(node string) string {
 	return lead + "Machine " + a.leaving() + " is on its way out. The fix shows here once it is replaced or gone."
 }
 
-// spare are the workers whose deletion uncovers no node with volumes: those on nodes without
-// volumes, then all but one on each node with volumes, in the order of the nodes' names. A worker
-// on its way out is none.
 func (a *adviser) spare() []placedWorker {
 	on := map[string][]placedWorker{}
 	for _, w := range a.workers {
@@ -593,14 +507,12 @@ func (a *adviser) spare() []placedWorker {
 	return append(free, extra...)
 }
 
-// moved has the worker named replaced by one on node.
 func (a *adviser) moved(name, node string) {
 	i := slices.IndexFunc(a.workers, func(w placedWorker) bool { return w.name == name })
 	a.workers[i].node = node
 	a.done++
 }
 
-// leaving names the first worker on its way out, of which an unsettled cluster has one at least.
 func (a *adviser) leaving() string {
 	var names []string
 	for _, w := range a.workers {
@@ -618,7 +530,6 @@ func pronoun(claims []string) string {
 	return "them"
 }
 
-// volumeSentence says why the volumes on node have no worker there and what gives them one.
 func volumeSentence(reason, node string, claims []string, storage string, usable, workers int) string {
 	what := volumeList(claims)
 	them, claimsOf := pronoun(claims), "their claims"
@@ -641,7 +552,6 @@ func volumeSentence(reason, node string, claims []string, storage string, usable
 	}
 }
 
-// volumeList names the volumes, the first few by name, as the subject of a sentence.
 func volumeList(claims []string) string {
 	sorted := slices.Sorted(slices.Values(claims))
 	noun, verb := "Volumes", "are"
@@ -656,7 +566,6 @@ func volumeList(claims []string) string {
 	return noun + " " + text + " " + verb
 }
 
-// recordVolumeNodes writes the nodes that hold the cluster's volumes, when they changed.
 func (p *Placer) recordVolumeNodes(ctx context.Context, c *clusterv1.Cluster, nodes []string) {
 	value := strings.Join(nodes, ",")
 	current, has := c.Annotations[VolumeNodesAnnotation]
@@ -673,16 +582,11 @@ func (p *Placer) recordVolumeNodes(ctx context.Context, c *clusterv1.Cluster, no
 	}
 	target := &clusterv1.Cluster{}
 	target.Namespace, target.Name = c.Namespace, c.Name
-	// The cluster may be deleted while its volumes are read.
 	if err := p.Client.Patch(ctx, target, client.RawPatch(types.MergePatchType, patch)); err != nil && !apierrors.IsNotFound(err) && ctx.Err() == nil {
 		ctrl.LoggerFrom(ctx).WithName("placer").Error(err, "recording the nodes that hold volumes", "cluster", client.ObjectKeyFromObject(c))
 	}
 }
 
-// unpinStale takes the pin off each of the cluster's machines that WorkerPlacement kept to a node a
-// new VM of the cluster can no longer go to, before its VM is made. capmox then places it on the
-// nodes the cluster names, where it would otherwise wait for the health check to replace it. A pin
-// outlives the volume record, so the machines are read whatever it holds.
 func (p *Placer) unpinStale(ctx context.Context, c *clusterv1.Cluster, can []string) {
 	log := ctrl.LoggerFrom(ctx).WithName("placer").WithValues("cluster", client.ObjectKeyFromObject(c))
 	pms := proxmoxMachineList()
@@ -705,27 +609,18 @@ func (p *Placer) unpinStale(ctx context.Context, c *clusterv1.Cluster, can []str
 	}
 }
 
-// made tells whether capmox has started on a ProxmoxMachine's VM.
 func made(pm *unstructured.Unstructured) bool {
 	node, _, _ := unstructured.NestedString(pm.Object, "status", "proxmoxNode")
 	vmid, _, _ := unstructured.NestedInt64(pm.Object, "spec", "virtualMachineID")
 	return node != "" || vmid != 0
 }
 
-// WorkerPlacement sends a new worker of a cluster with volumes on storage local to each node to a
-// node that holds volumes and keeps no other worker: in a rollout to its predecessor's node, as
-// a pool grows to the nodes with volumes first. capmox clones a ProxmoxMachine onto a node its own
-// spec.allowedNodes names, and the cluster-wide list goes on the ProxmoxCluster that every machine
-// shares. A cluster without workers runs its pods on its control planes, so a control plane's
-// successor goes the same way. A pool's machine template is no place for it either, as each change there replaces the
-// pool's nodes. Elsewhere it lets the machine through as it is.
 type WorkerPlacement struct {
 	Reader client.Reader
 }
 
 var _ admission.Handler = &WorkerPlacement{}
 
-// Handle implements admission.Handler.
 func (w *WorkerPlacement) Handle(ctx context.Context, req admission.Request) admission.Response { //nolint:gocritic // admission.Handler's signature takes the request by value
 	pm := &unstructured.Unstructured{}
 	if err := pm.UnmarshalJSON(req.Object.Raw); err != nil {
@@ -733,7 +628,6 @@ func (w *WorkerPlacement) Handle(ctx context.Context, req admission.Request) adm
 	}
 	node, err := w.nodeFor(ctx, pm, req.Namespace)
 	if err != nil {
-		// Placed where capmox would place it, the machine still comes up.
 		ctrl.LoggerFrom(ctx).Error(err, "choosing a node with volumes for a new worker", "proxmoxMachine", pm.GetName())
 		return admission.Allowed("")
 	}
@@ -747,8 +641,6 @@ func (w *WorkerPlacement) Handle(ctx context.Context, req admission.Request) adm
 	return admission.Patched("", jsonpatch.NewOperation(jsonPatchAdd, "/spec/allowedNodes", []string{node}), pin)
 }
 
-// nodeFor is the node with volumes and no other worker that a new worker goes to, the one with the
-// most volumes first, or "" where every such node the cluster may use now has a worker.
 func (w *WorkerPlacement) nodeFor(ctx context.Context, pm *unstructured.Unstructured, namespace string) (string, error) {
 	labels := pm.GetLabels()
 	pool, set, name := labels[clusterv1.MachineDeploymentNameLabel], labels[clusterv1.MachineSetNameLabel], labels[clusterv1.ClusterNameLabel]
@@ -766,7 +658,6 @@ func (w *WorkerPlacement) nodeFor(ctx context.Context, pm *unstructured.Unstruct
 		}
 		return "", fmt.Errorf("reading cluster %s/%s: %w", namespace, name, err)
 	}
-	// The control planes of a cluster that has workers are not asked to run its pods.
 	controlPlanes := pool == "" && !wantsWorkers(c)
 	if pool == "" && !controlPlanes {
 		return "", nil
@@ -778,13 +669,11 @@ func (w *WorkerPlacement) nodeFor(ctx context.Context, pm *unstructured.Unstruct
 	if recorded == "" || len(online) == 0 {
 		return "", nil
 	}
-	// In the annotation's order, the node with the most volumes first.
 	volumeNodes := strings.Split(recorded, ",")
 	chosen, _, err := optionalVariable[[]string](c, allowedNodesVariable)
 	if err != nil {
 		return "", err
 	}
-	// Only nodes the record names as taking VMs now, so online and out of maintenance.
 	can := pinnable(chosen, online)
 	if own, _, _ := unstructured.NestedStringSlice(pm.Object, "spec", "allowedNodes"); len(own) > 0 {
 		can = slices.DeleteFunc(can, func(n string) bool { return !slices.Contains(own, n) })
@@ -796,7 +685,6 @@ func (w *WorkerPlacement) nodeFor(ctx context.Context, pm *unstructured.Unstruct
 	return firstUncovered(volumeNodes, can, coveredNodes(placedMachines(pms, machines, controlPlanes), pm.GetName(), pool, set)), nil
 }
 
-// byVolumes orders the nodes with volumes by how many they hold, most first, then by name.
 func byVolumes(volumes map[string][]string, nodes []string) []string {
 	return slices.SortedStableFunc(slices.Values(nodes), func(a, b string) int {
 		return cmp.Or(cmp.Compare(len(volumes[b]), len(volumes[a])), cmp.Compare(a, b))

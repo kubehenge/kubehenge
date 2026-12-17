@@ -19,32 +19,21 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/csiproxy"
 )
 
-// csiDriver is the Proxmox VE CSI plugin's driver name.
 const csiDriver = "csi.proxmox.sinextra.dev"
 
-// Proxmox VE numbers a VM's unused disks unused0 to unused255.
 const maxUnused = 256
 
-// Reclaimer deletes the volumes of workload clusters' released persistent volumes. The CSI plugin
-// deletes a volume through the storage, which needs Datastore.Allocate on all of it. A cluster's
-// token has rights on its own volume owner VM only, through which a volume can be deleted too. Once
-// the volume is gone, the plugin's next attempt finds nothing to delete and the volume is released.
 type Reclaimer struct {
 	Client         client.Client
 	ClassNamespace string
-	// Connect signs in to Proxmox VE with a cluster's token, user@realm!name=secret.
-	Connect func(token string) (*proxmox.Client, error)
-	// Mover moves volume owner VMs to the node of a volume on node-local storage.
-	Mover Mover
-	// Remotes reaches the workload clusters.
-	Remotes  *Remotes
-	Interval time.Duration
+	Connect        func(token string) (*proxmox.Client, error)
+	Mover          Mover
+	Remotes        *Remotes
+	Interval       time.Duration
 }
 
-// NeedLeaderElection implements manager.LeaderElectionRunnable.
 func (*Reclaimer) NeedLeaderElection() bool { return true }
 
-// Start implements manager.Runnable.
 func (r *Reclaimer) Start(ctx context.Context) error {
 	t := time.NewTicker(r.Interval)
 	defer t.Stop()
@@ -61,7 +50,6 @@ func (r *Reclaimer) Start(ctx context.Context) error {
 func (r *Reclaimer) reclaimAll(ctx context.Context) {
 	log := ctrl.LoggerFrom(ctx).WithName("volume-reclaimer")
 	clusters := &clusterv1.ClusterList{}
-	// Only read: the cache's own objects spare a copy of every cluster each round.
 	if err := r.Client.List(ctx, clusters, client.UnsafeDisableDeepCopy); err != nil {
 		log.Error(err, "listing clusters")
 		return
@@ -104,14 +92,11 @@ func (r *Reclaimer) reclaim(ctx context.Context, cluster *clusterv1.Cluster) err
 	return nil
 }
 
-// reclaimIn deletes the volumes of the released persistent volumes in the workload cluster.
 func (r *Reclaimer) reclaimIn(ctx context.Context, cluster *clusterv1.Cluster, creds Credentials, workload client.Client) error {
 	pvs := &corev1.PersistentVolumeList{}
 	if err := workload.List(ctx, pvs); err != nil {
 		return fmt.Errorf("listing persistent volumes: %w", err)
 	}
-	// Kubernetes' own CSI deletion waits until no VolumeAttachment names the volume: a node that
-	// went away may still have it attached, and deleting it then would break the VM it is on.
 	attachments := &storagev1.VolumeAttachmentList{}
 	if err := workload.List(ctx, attachments); err != nil {
 		return fmt.Errorf("listing volume attachments: %w", err)
@@ -132,8 +117,6 @@ func (r *Reclaimer) reclaimIn(ctx context.Context, cluster *clusterv1.Cluster, c
 	}
 	var owner *ownerVM
 	for _, rv := range released {
-		// A restored or cloned volume sits on a holder VM under another name, and the CSI proxy
-		// deletes it there when the plugin asks, without Datastore.Allocate.
 		if _, ok := copies[rv.volid]; ok {
 			continue
 		}
@@ -153,15 +136,12 @@ func (r *Reclaimer) reclaimIn(ctx context.Context, cluster *clusterv1.Cluster, c
 	return errors.Join(errs...)
 }
 
-// releasedVolume is the volume of a released persistent volume.
 type releasedVolume struct {
 	volume
 
 	pv string
 }
 
-// releasedVolumes are the volumes of the released persistent volumes no VolumeAttachment names,
-// of the cluster's own only: the owner VM's ACL would refuse others anyway.
 func releasedVolumes(pvs []corev1.PersistentVolume, attached map[string]bool, owner int) ([]releasedVolume, []error) {
 	var out []releasedVolume
 	var errs []error
@@ -182,8 +162,6 @@ func releasedVolumes(pvs []corev1.PersistentVolume, attached map[string]bool, ow
 	return out, errs
 }
 
-// released reports whether a persistent volume of the Proxmox VE CSI plugin waits for its volume
-// to be deleted.
 func released(pv *corev1.PersistentVolume) bool {
 	return pv.Spec.CSI != nil && pv.Spec.CSI.Driver == csiDriver &&
 		pv.Spec.PersistentVolumeReclaimPolicy == corev1.PersistentVolumeReclaimDelete &&
@@ -191,17 +169,12 @@ func released(pv *corev1.PersistentVolume) bool {
 }
 
 type volume struct {
-	// node is where the volume is, which matters only on storage local to each node.
 	node    string
 	storage string
-	// volid is Proxmox VE's volume ID, storage:volume name.
-	volid string
-	owner int
+	volid   string
+	owner   int
 }
 
-// parseVolumeHandle reads the CSI plugin's volume handle, region/zone/storage/volume name, where
-// the zone is the Proxmox VE node and the volume name is the storage's own, such as
-// 102/vm-102-pvc-<uid>.raw on a directory storage or vm-102-pvc-<uid> on LVM.
 func parseVolumeHandle(handle string) (volume, error) {
 	const fields = 4
 	parts := strings.SplitN(handle, "/", fields)
@@ -221,31 +194,21 @@ func parseVolumeHandle(handle string) (volume, error) {
 	return volume{node: parts[1], storage: parts[2], volid: parts[2] + ":" + parts[3], owner: owner}, nil
 }
 
-// Mover moves a volume owner VM between nodes and turns its protection off and on, which a
-// cluster's own token may not.
 type Mover interface {
 	MoveVolumeOwner(ctx context.Context, vmid int, from, to string) error
 	Protect(ctx context.Context, node string, vmid int) error
 	Unprotect(ctx context.Context, node string, vmid int) error
 }
 
-// ownerVM is a cluster's volume owner VM, reached with the cluster's token while it runs and with
-// the controller's when it is removed.
 type ownerVM struct {
-	pve   *proxmox.Client
-	mover Mover
-	vmid  int
-	// created is the node the VM was created on.
-	created string
-	// discardUnused deletes unused disks before a move instead of refusing it, for when every
-	// volume of the VM goes.
+	pve           *proxmox.Client
+	mover         Mover
+	vmid          int
+	created       string
 	discardUnused bool
-	// unprotected is set when the VM's protection is already off, as while it is being removed.
-	unprotected bool
+	unprotected   bool
 }
 
-// deleteVolume deletes one of the VM's volumes. Proxmox VE deletes an unused disk on the node its
-// VM is on, so for a volume on storage local to another node the VM moves there first.
 func (o *ownerVM) deleteVolume(ctx context.Context, v volume) error {
 	at, err := locate(ctx, o.pve, o.vmid, o.created)
 	if err != nil {
@@ -266,9 +229,6 @@ func (o *ownerVM) deleteVolume(ctx context.Context, v volume) error {
 	return o.deleteProtected(ctx, at, v.volid)
 }
 
-// deleteProtected deletes a volume through the VM with its protection lifted, which Proxmox VE
-// requires to delete a disk of a protected VM and which the cluster's token cannot do, and puts
-// the protection back. The controller sets it again on its next look should this fail half-way.
 func (o *ownerVM) deleteProtected(ctx context.Context, node, volid string) error {
 	if o.unprotected || o.mover == nil {
 		return deleteThroughOwner(ctx, o.pve, node, o.vmid, volid)
@@ -280,9 +240,6 @@ func (o *ownerVM) deleteProtected(ctx context.Context, node, volid string) error
 	return errors.Join(deleted, o.mover.Protect(ctx, node, o.vmid))
 }
 
-// moveTo moves the VM only while it has no unused disks, which migration would copy to the new
-// node. One is left only when a deletion fails half-way, and is finished when its persistent
-// volume comes round again.
 func (o *ownerVM) moveTo(ctx context.Context, from, to string) error {
 	path := fmt.Sprintf("/nodes/%s/qemu/%d/config", from, o.vmid)
 	config := map[string]any{}
@@ -312,8 +269,6 @@ func (o *ownerVM) moveTo(ctx context.Context, from, to string) error {
 	return nil
 }
 
-// locate finds the node a VM is on. Proxmox VE lists a new VM only seconds after creating it, so
-// one not listed yet is taken to be on the node it was created on.
 func locate(ctx context.Context, pve *proxmox.Client, vmid int, created string) (string, error) {
 	vm, listed, err := listedVM(ctx, pve, vmid)
 	if err != nil || !listed {
@@ -328,7 +283,6 @@ type resourceVM struct {
 	Pool string `json:"pool"`
 }
 
-// listedVM looks a VM up in Proxmox VE's resource list, and reports whether it is there.
 func listedVM(ctx context.Context, pve *proxmox.Client, vmid int) (resourceVM, bool, error) {
 	var vms []resourceVM
 	if err := pve.Get(ctx, "/cluster/resources?type=vm", &vms); err != nil {
@@ -345,12 +299,10 @@ func listedVM(ctx context.Context, pve *proxmox.Client, vmid int) (resourceVM, b
 type storageConfig struct {
 	Storage string `json:"storage"`
 	Content string `json:"content"`
-	// Nodes limits the storage to some nodes. Empty means all.
-	Nodes  string `json:"nodes"`
-	Shared int    `json:"shared"`
+	Nodes   string `json:"nodes"`
+	Shared  int    `json:"shared"`
 }
 
-// storages lists the storages the token may use. Proxmox VE marks network storages shared.
 func storages(ctx context.Context, pve *proxmox.Client) ([]storageConfig, error) {
 	var list []storageConfig
 	if err := pve.Get(ctx, "/storage", &list); err != nil {
@@ -359,7 +311,6 @@ func storages(ctx context.Context, pve *proxmox.Client) ([]storageConfig, error)
 	return list, nil
 }
 
-// nodeLocal reports whether each node has a storage of its own under this name.
 func nodeLocal(ctx context.Context, pve *proxmox.Client, storage string) (bool, error) {
 	list, err := storages(ctx, pve)
 	if err != nil {
@@ -373,8 +324,6 @@ func nodeLocal(ctx context.Context, pve *proxmox.Client, storage string) (bool, 
 	return false, fmt.Errorf("storage %s is not visible to the token", storage)
 }
 
-// deleteThroughOwner deletes a volume by making it an unused disk of the VM that owns it and
-// removing that disk, which needs only VM.Config.Disk on the VM.
 func deleteThroughOwner(ctx context.Context, pve *proxmox.Client, node string, vmid int, volid string) error {
 	path := fmt.Sprintf("/nodes/%s/qemu/%d/config", node, vmid)
 	config := map[string]any{}

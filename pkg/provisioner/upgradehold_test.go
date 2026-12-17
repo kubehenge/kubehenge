@@ -11,7 +11,6 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
-// askUpgrade stores c and asks BeforeClusterUpgrade about its version, as Cluster API does.
 func askUpgrade(t *testing.T, h *Hooks, c *clusterv1.Cluster) *runtimehooksv1.BeforeClusterUpgradeResponse {
 	t.Helper()
 	storeCluster(t, h.Reader, c)
@@ -20,7 +19,6 @@ func askUpgrade(t *testing.T, h *Hooks, c *clusterv1.Cluster) *runtimehooksv1.Be
 	return resp
 }
 
-// upgradeHeld is the stored cluster's UpgradeHeld condition, or nil.
 func upgradeHeld(t *testing.T, kube client.Client, c *clusterv1.Cluster) *metav1.Condition {
 	t.Helper()
 	stored := &clusterv1.Cluster{}

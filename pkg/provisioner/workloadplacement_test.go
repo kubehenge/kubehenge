@@ -20,7 +20,6 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
-// memNodes are online nodes whose free memory, in MiB, a test moves between looks.
 type memNodes struct {
 	mu   sync.Mutex
 	free map[string]int64
@@ -49,8 +48,6 @@ func (m *memNodes) drop(name string) {
 	delete(m.free, name)
 }
 
-// bigWorkers is a cluster whose largest machine, its worker, takes 8192 MiB. A node takes it in with
-// 8192 MiB free and joins a placement with a tenth more, 9011.
 func bigWorkers(t *testing.T, recorded *string) *clusterv1.Cluster {
 	t.Helper()
 	web := cluster(
@@ -70,7 +67,6 @@ func placedBy(t *testing.T, web *clusterv1.Cluster, nodes Nodes) (*Placer, clien
 	return &Placer{Client: c, ClassNamespace: "kubehenge-system", Nodes: nodes}, c
 }
 
-// lookAt is what the Placer recorded on the cluster, and its NodesLackMemory condition.
 func lookAt(t *testing.T, c client.Client, web *clusterv1.Cluster) (string, *metav1.Condition) {
 	t.Helper()
 	got := &clusterv1.Cluster{}
@@ -83,7 +79,6 @@ func lookAt(t *testing.T, c client.Client, web *clusterv1.Cluster) (string, *met
 func TestPlacerJudgesNodesByTheirRealFreeMemory(t *testing.T) {
 	t.Parallel()
 	web := bigWorkers(t, nil)
-	// Whatever the guests on pve1 are configured with, Proxmox VE reports 20 GiB free there.
 	p, c := placedBy(t, web, &memNodes{free: map[string]int64{"pve1": 20_000, "pve2": 2048, "pve3": 8192}})
 	p.placeAll(t.Context())
 	value, cond := lookAt(t, c, web)
@@ -210,7 +205,6 @@ func TestLargestMachineIsTheBiggestPool(t *testing.T) {
 	}
 }
 
-// networkOn is a cluster on the bridge, with a VLAN tag when vlan is not 0.
 func networkOn(t *testing.T, bridge string, vlan int, extra ...clusterv1.ClusterVariable) *clusterv1.Cluster {
 	t.Helper()
 	network := map[string]any{"bridge": bridge, "gateway": "192.0.2.1", "prefix": 24}
@@ -344,15 +338,10 @@ func TestOnlineNodesReportTheMemoryProxmoxVEHasFree(t *testing.T) {
 	}
 }
 
-// returningPVE is a Proxmox VE API with pve1 up throughout and pve2 just back online. Until pve2
-// reports again, /nodes lists it with the uptime and memory it last sent before it went down.
 type returningPVE struct {
-	mu sync.Mutex
-	// listed and own are pve2's free memory in MiB as /nodes lists it and as pve2 reads it itself.
-	// pve1 has pve1Free in both.
+	mu                    sync.Mutex
 	listed, own, pve1Free int64
-	// uptime is pve2's uptime in its last report.
-	uptime int64
+	uptime                int64
 }
 
 func (f *returningPVE) serve(t *testing.T) *Proxmox {
@@ -418,8 +407,6 @@ func TestOnlineNodesJudgeANodeBackOnlineByItsOwnMemory(t *testing.T) {
 
 func TestPlacerKeepsItsPlacementWhenANodeReturnsListedWithItsOldMemory(t *testing.T) {
 	t.Parallel()
-	// web needs 8192 MiB, and a node joins its placement with 9011 free. pve1, where web runs, has
-	// 8000 free. pve2 left with 10000 free and is back with 8000, the same host memory as pve1.
 	before := "pve1"
 	web := bigWorkers(t, &before)
 	f := &returningPVE{listed: 10_000, own: 8000, pve1Free: 8000, uptime: 700}
