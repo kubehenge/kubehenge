@@ -822,9 +822,6 @@ function stateOf(value: string): { word: "On" | "Off" | undefined; rest: string 
   return { word: m.groups["word"] === "On" ? "On" : "Off", rest: rest.charAt(0).toUpperCase() + rest.slice(1) };
 }
 
-const stay = (): void => {
-};
-
 function switchNote(toggle: Toggle, on: boolean, was: boolean): string | undefined {
   if (toggle.problem !== undefined && !on) {
     return toggle.problem;
@@ -859,15 +856,14 @@ function useFormSwitch<A extends string>(
   after: After | undefined,
   at: RowAt<A>,
 ): { flip: (stagedOn: boolean) => void; undo: (() => void) | undefined } {
-  const { send } = useChange(at.cluster, stay);
+  const { send } = useChange(at.cluster);
   const staging = useStaging();
   const names = Object.keys(form?.off?.variables ?? {});
   const undo = (): void => {
     void (async () => {
       try {
         await Promise.all(names.map(async (name) => staging?.remove(name)));
-      } catch {
-      }
+      } catch {}
     })();
   };
   const flip = (stagedOn: boolean): void => {
@@ -894,7 +890,7 @@ function useSwitch<A extends string>(
   toggle: Toggle | undefined,
   { cluster: c, staged }: RowAt<A>,
 ): { on: boolean; planned: boolean; busy: boolean; error: string | undefined; flip: () => void } {
-  const { busy, error, send } = useChange(c, stay);
+  const { busy, error, send } = useChange(c);
   const staging = useStaging();
   const from = staged ?? c;
   const on = toggle?.on(from) ?? false;
@@ -912,8 +908,7 @@ function useSwitch<A extends string>(
       void (async () => {
         try {
           await staging.remove(name);
-        } catch {
-        }
+        } catch {}
       })();
       return;
     }

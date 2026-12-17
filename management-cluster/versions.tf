@@ -155,23 +155,23 @@ locals {
   # scripts/capmox-patches fixes capmox: Proxmox VE 9.2.31 and later report a taken VM ID as "guest ID
   # is already in use", which go-proxmox does not match. It applies only while capmox is at `release`.
   capmox_build = {
-    upstream = "ionos-cloud/cluster-api-provider-proxmox"
-    package  = "./cmd"
-    release  = "v0.9.2"
-    commit   = "0691ffd179cef609cad6f26fc3beed82927f30a3"
+    upstream   = "ionos-cloud/cluster-api-provider-proxmox"
+    package    = "./cmd"
+    release    = "v0.9.2"
+    commit     = "0691ffd179cef609cad6f26fc3beed82927f30a3"
     go         = "go1.26.12"
     base_image = "gcr.io/distroless/static:nonroot@sha256:e2e927ec666bae08560abb3c55d0659eceabb657f56b6782ab500a9fc7f555e3"
     image      = "ghcr.io/kubehenge/cluster-api-provider-proxmox@sha256:5ed751df4c85e43dc1ea57ee48971b0819c0c8ccf918e407d94e57b283509e48"
-    tests = "./pkg/proxmox/goproxmox/ ./internal/service/vmservice/"
+    tests      = "./pkg/proxmox/goproxmox/ ./internal/service/vmservice/"
   }
 
   # When the provider's cache lags it creates a second HelmReleaseProxy, and every reconcile then fails.
   # scripts/helm-addon-patches waits for the cache. It applies only while the provider is at `release`.
   helm_addon_build = {
-    upstream = "kubernetes-sigs/cluster-api-addon-provider-helm"
-    package  = "."
-    release  = "v0.6.6"
-    commit   = "5fc90df594c01b441c1e67f776251a15bd2e1374"
+    upstream   = "kubernetes-sigs/cluster-api-addon-provider-helm"
+    package    = "."
+    release    = "v0.6.6"
+    commit     = "5fc90df594c01b441c1e67f776251a15bd2e1374"
     go         = "go1.26.12"
     base_image = "gcr.io/distroless/static:nonroot@sha256:e2e927ec666bae08560abb3c55d0659eceabb657f56b6782ab500a9fc7f555e3"
     image      = "ghcr.io/kubehenge/cluster-api-addon-provider-helm@sha256:f2fb36fc8e40ce61ebd709890c9abdd3101b4f381060bca91853fb7169cfff43"
@@ -180,10 +180,10 @@ locals {
   # Proxmox VE refuses to remove a drive from a protected VM, so scripts/proxmox-csi-patches lifts the
   # protection for each detach. It applies only while the workload clusters pin the controller at `release`.
   proxmox_csi_build = {
-    upstream = "sergelogvinov/proxmox-csi-plugin"
-    package  = "./cmd/controller"
-    release  = "v0.20.0"
-    commit   = "a7aacee7a2144a43be08503068fe0b9caf3d0b4e"
+    upstream   = "sergelogvinov/proxmox-csi-plugin"
+    package    = "./cmd/controller"
+    release    = "v0.20.0"
+    commit     = "a7aacee7a2144a43be08503068fe0b9caf3d0b4e"
     go         = "go1.26.12"
     base_image = "gcr.io/distroless/static:nonroot@sha256:e2e927ec666bae08560abb3c55d0659eceabb657f56b6782ab500a9fc7f555e3"
     image      = "ghcr.io/kubehenge/proxmox-csi-controller@sha256:b9db806b6be119628f05c7c46aa27b9b133543a44345da3ffee60519e34e86c5"

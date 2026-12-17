@@ -239,8 +239,7 @@ function PlanDialog({
       try {
         const classes = await api.classes();
         setCls(classes.find((x) => x.name === className));
-      } catch {
-      }
+      } catch {}
     }
     void load();
   }, [className]);

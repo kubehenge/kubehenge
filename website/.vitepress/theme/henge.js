@@ -1,4 +1,3 @@
-
 const rep = (c, n) => c.repeat(n);
 const W = 20;
 const POST = 6;

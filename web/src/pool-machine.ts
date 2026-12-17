@@ -60,8 +60,7 @@ export function useClass(name: string): ClusterClass | undefined {
       try {
         const classes = await api.classes();
         setCls(classes.find((x) => x.name === name));
-      } catch {
-      }
+      } catch {}
     }
     void load();
   }, [name]);

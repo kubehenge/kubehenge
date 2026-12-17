@@ -199,8 +199,7 @@ export function primeFirstReads(): void {
 async function unheard(answer: Promise<unknown>): Promise<void> {
   try {
     await answer;
-  } catch {
-  }
+  } catch {}
 }
 
 function takePrimed(path: string): Promise<Response> | undefined {
@@ -225,8 +224,7 @@ async function errorOf(res: Response): Promise<{ message: string; requestId: str
         found.names = data.names.filter((n): n is string => typeof n === "string");
       }
     }
-  } catch {
-  }
+  } catch {}
   return found;
 }
 

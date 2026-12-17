@@ -25,8 +25,7 @@ function useClasses(): ClusterClass[] | undefined {
         if (current) {
           setClasses(listed);
         }
-      } catch {
-      }
+      } catch {}
     }
     void load();
     return () => {

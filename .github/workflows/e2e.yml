@@ -150,8 +150,8 @@ jobs:
       test: ${{ matrix.test }}
       fresh: ${{ github.event_name == 'schedule' || inputs.fresh == true }}
 
-  # A skipped job counts as a success to the ruleset, and a check that never reports blocks the merge,
-  # so a draft reports this job under another name.
+  # A skipped job counts as a success to the ruleset, and a check that never reports blocks the
+  # merge, so a draft reports this job under another name.
   result:
     name: ${{ github.event.pull_request.draft && 'e2e (draft, not run)' || 'e2e' }}
     needs: [scope, build, test]

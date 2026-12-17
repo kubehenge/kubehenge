@@ -160,8 +160,8 @@ jobs:
           zstd -dc "$RUNNER_TEMP/e2e-build/e2e-build.tar.zst" | tar -C "$build" -xf -
           rm -rf "$RUNNER_TEMP/e2e-build"
           echo "controller image $(cat "$build/controller-digest")"
-      # Every template is kept under the one path vz/template-1: an entry's version covers its path, and
-      # one saved under another path is never found.
+      # Every template is kept under the one path vz/template-1: an entry's version covers its path,
+      # and one saved under another path is never found.
       - name: Template keys
         id: templates
         if: env.E2E_RUN == 'true'
@@ -274,8 +274,8 @@ jobs:
         with:
           path: ${{ runner.temp }}/pve-image.tar.zst
           key: ${{ steps.pve.outputs.prefix }}${{ github.run_id }}
-      # Under the job's limit, so that a test past it fails and Collect still runs: a job stopped at its
-      # own limit keeps neither its log nor its artifacts.
+      # Under the job's limit, so that a test past it fails and Collect still runs: a job stopped at
+      # its own limit keeps neither its log nor its artifacts.
       - name: ${{ inputs.test }}
         id: test
         if: env.E2E_RUN == 'true'
@@ -397,8 +397,8 @@ jobs:
         with:
           path: ${{ runner.temp }}/e2e/vz/template-1
           key: ${{ steps.templates.outputs.key1 }}
-      # Proxmox VE wrote both as root. A test that failed before backing the second up leaves the path
-      # empty, and the save below then keeps nothing.
+      # Proxmox VE wrote both as root. A test that failed before backing the second up leaves the
+      # path empty, and the save below then keeps nothing.
       - name: The second template for the cache
         if: >-
           !cancelled() && contains(format(' {0} ', env.KUBEHENGE_E2E_KEEP_TEMPLATES), ' 2 ')

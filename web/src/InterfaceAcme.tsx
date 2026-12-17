@@ -228,8 +228,7 @@ function useProviders(wanted: boolean): string[] {
       try {
         const listed = await api.acmeProviders();
         names = listed.providers;
-      } catch {
-      }
+      } catch {}
       if (live) {
         setProviders(names);
       }

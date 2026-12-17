@@ -13,11 +13,11 @@ output "talosconfig" {
 output "proxmox_objects" {
   description = "What this configuration created on Proxmox VE, so a destroy can be checked."
   value = {
-    endpoint      = var.proxmox_endpoint
-    nodes         = var.proxmox_nodes
-    pools         = [proxmox_virtual_environment_pool.management.pool_id, proxmox_virtual_environment_pool.workload.pool_id, proxmox_virtual_environment_pool.templates.pool_id]
-    workload_pool = proxmox_virtual_environment_pool.workload.pool_id
-    template_pool = proxmox_virtual_environment_pool.templates.pool_id
+    endpoint         = var.proxmox_endpoint
+    nodes            = var.proxmox_nodes
+    pools            = [proxmox_virtual_environment_pool.management.pool_id, proxmox_virtual_environment_pool.workload.pool_id, proxmox_virtual_environment_pool.templates.pool_id]
+    workload_pool    = proxmox_virtual_environment_pool.workload.pool_id
+    template_pool    = proxmox_virtual_environment_pool.templates.pool_id
     template_storage = local.template_builder.storage
     roles = concat([
       proxmox_virtual_environment_role.audit.role_id,
@@ -52,10 +52,10 @@ output "proxmox_objects" {
       proxmox_virtual_environment_user.template_builder[*].user_id,
       proxmox_virtual_environment_user.etcd_restore[*].user_id,
     )
-    groups = concat([proxmox_virtual_environment_group.clusters.group_id, proxmox_virtual_environment_group.tokens.group_id], proxmox_virtual_environment_group.clusters_audit[*].group_id)
-    vm_ids = proxmox_virtual_environment_vm.node[*].vm_id
+    groups        = concat([proxmox_virtual_environment_group.clusters.group_id, proxmox_virtual_environment_group.tokens.group_id], proxmox_virtual_environment_group.clusters_audit[*].group_id)
+    vm_ids        = proxmox_virtual_environment_vm.node[*].vm_id
     backups_vm_id = proxmox_virtual_environment_vm.backups.vm_id
-    images = { for node, d in proxmox_download_file.talos : node => d.id }
+    images        = { for node, d in proxmox_download_file.talos : node => d.id }
   }
 }
 

@@ -112,8 +112,7 @@ export function UpgradeScreen({
             setStep(s.step);
           }
         }
-      } catch {
-      }
+      } catch {}
     };
     void ask();
     const poll = window.setInterval(() => {

@@ -44,6 +44,5 @@ export function keep(c: Cluster, staged: Staging["staged"]): void {
     } else {
       sessionStorage.setItem(keptKey(c), JSON.stringify(staged));
     }
-  } catch {
-  }
+  } catch {}
 }

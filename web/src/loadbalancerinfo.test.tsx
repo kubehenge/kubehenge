@@ -1,7 +1,7 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { JSX } from "react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { LoadBalancerFields, type LoadBalancerValue } from "./LoadBalancer";
 
@@ -15,14 +15,15 @@ const value: LoadBalancerValue = {
   authenticated: false,
 };
 
+const noop = vi.fn<() => void>();
+
 const fields = (distribution: string): JSX.Element => (
   <LoadBalancerFields
     distribution={distribution}
     families="ipv4"
     value={value}
     errors={{}}
-    onChange={() => {
-    }}
+    onChange={noop}
     password={null}
   />
 );

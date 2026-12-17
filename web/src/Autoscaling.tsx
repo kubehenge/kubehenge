@@ -377,8 +377,7 @@ export function usePveNodes(): PveNode[] {
     async function load(): Promise<void> {
       try {
         setNodes(await api.nodes());
-      } catch {
-      }
+      } catch {}
     }
     void load();
   }, []);

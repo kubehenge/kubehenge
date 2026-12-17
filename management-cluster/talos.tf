@@ -86,9 +86,9 @@ data "talos_machine_configuration" "node" {
     join("---\n", concat([
       yamlencode({ apiVersion = "v1alpha1", kind = "HostnameConfig", hostname = local.nodes[count.index].name }),
       yamlencode({
-        apiVersion = "v1alpha1"
-        kind       = "UnattendedInstallConfig"
-        installer  = { image = local.talos_image }
+        apiVersion   = "v1alpha1"
+        kind         = "UnattendedInstallConfig"
+        installer    = { image = local.talos_image }
         provisioning = { diskSelector = { match = "disk.dev_path == \"/dev/sda\"" } }
       }),
       yamlencode({
@@ -186,8 +186,8 @@ module "talos_node_0" {
   client_configuration  = talos_machine_secrets.this.client_configuration
   machine_configuration = data.talos_machine_configuration.node[0].machine_configuration
   image                 = local.talos_image
-  drain_on_upgrade = length(local.nodes) > 1
-  kubeconfig       = ephemeral.talos_cluster_kubeconfig.this.kubeconfig_raw
+  drain_on_upgrade      = length(local.nodes) > 1
+  kubeconfig            = ephemeral.talos_cluster_kubeconfig.this.kubeconfig_raw
 
   depends_on = [proxmox_virtual_environment_vm.node]
 }

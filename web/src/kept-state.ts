@@ -57,8 +57,7 @@ class StoredCache<T> extends Map<string, T> {
     const s: Stored<T> = { user, at: Date.now(), entries: [...this.entries()] };
     try {
       sessionStorage.setItem(prefix + this.name, JSON.stringify(s));
-    } catch {
-    }
+    } catch {}
     return this;
   }
 
@@ -67,8 +66,7 @@ class StoredCache<T> extends Map<string, T> {
     this.owner = "";
     try {
       sessionStorage.removeItem(prefix + this.name);
-    } catch {
-    }
+    } catch {}
   }
 }
 

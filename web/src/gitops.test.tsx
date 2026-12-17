@@ -1,6 +1,6 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { App } from "./App";
 import { addonMemory, fieldProblems, newForm, request, summary } from "./create-form";
@@ -10,8 +10,7 @@ import type { Cluster, ClusterClass } from "./types";
 
 const repo = "https://git.example.org/platform/clusters.git";
 
-const ignore = (): void => {
-};
+const ignore = vi.fn<() => void>();
 
 const choice = (over: Partial<GitOpsChoice>): GitOpsChoice => ({
   ...newGitOps(),

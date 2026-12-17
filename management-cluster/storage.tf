@@ -1,7 +1,7 @@
 locals {
   csi_plugin = yamldecode(file("${path.module}/../charts/kubehenge/values.yaml")).addons.csiPlugin
   # The plugin matches the nodes' topology.kubernetes.io/region label against this name.
-  csi_region = "kubehenge"
+  csi_region    = "kubehenge"
   storage_class = "kubehenge-management"
   storage_secret = {
     name      = "kubehenge-proxmox-csi"
@@ -14,7 +14,7 @@ locals {
     # Shared storage attaches the disk on any node. Its handle names no zone, the plugin's form for shared volumes.
     shared = coalesce(var.backup_volume.shared, try(data.proxmox_datastores.backup_volume.datastores[0].shared, false), false)
   }
-  backup_volume_zone = local.backup_volume.shared ? "" : local.backup_volume.node
+  backup_volume_zone        = local.backup_volume.shared ? "" : local.backup_volume.node
   backup_volume_shares_host = !local.backup_volume.shared || length(data.proxmox_virtual_environment_nodes.all.names) < 2
 }
 
@@ -104,9 +104,9 @@ resource "proxmox_virtual_environment_vm" "backups" {
   tags        = ["kubehenge", "management", "backups"]
   node_name   = local.backup_volume.node
 
-  started    = false
-  on_boot    = false
-  protection = var.backup_volume.protection
+  started                              = false
+  on_boot                              = false
+  protection                           = var.backup_volume.protection
   delete_unreferenced_disks_on_destroy = false
 
   scsi_hardware = "virtio-scsi-single"
@@ -136,12 +136,12 @@ locals {
       storage = var.vm_datastore
     }
     backupVolume = {
-      claim     = local.backup_volume.claim
-      namespace = local.backup_volume.namespace
-      sizeGB    = var.backup_volume.size_gb
-      handle    = "${local.csi_region}/${local.backup_volume_zone}/${var.vm_datastore}/${proxmox_virtual_environment_vm.backups.disk[0].path_in_datastore}"
-      zone      = local.backup_volume_zone
-      region    = local.csi_region
+      claim      = local.backup_volume.claim
+      namespace  = local.backup_volume.namespace
+      sizeGB     = var.backup_volume.size_gb
+      handle     = "${local.csi_region}/${local.backup_volume_zone}/${var.vm_datastore}/${proxmox_virtual_environment_vm.backups.disk[0].path_in_datastore}"
+      zone       = local.backup_volume_zone
+      region     = local.csi_region
       nodes      = local.nodes[*].name
       sharesHost = local.backup_volume_shares_host
     }

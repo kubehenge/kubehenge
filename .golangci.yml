@@ -45,8 +45,8 @@ linters:
               desc: use slices
             - pkg: golang.org/x/exp/maps
               desc: use maps
-        # Logs carry what users send, so they go through loggers that escape it (slog's handlers, the
-        # controller's zap in JSON). CodeQL's log injection query is off on that account.
+        # Logs carry what users send, so they go through loggers that escape it (slog's handlers,
+        # the controller's zap in JSON). CodeQL's log injection query is off on that account.
         logging:
           deny:
             - pkg: log$
@@ -161,7 +161,7 @@ linters:
         # Asks for named results, which nonamedreturns refuses.
         - name: confusing-results
           disabled: true
-        # Demands a doc comment on every exported name, which the repository's comment rule leaves out.
+        # Demands a doc comment on every exported name, which the comment rule leaves out.
         - name: exported
           disabled: true
         # A default branch in a switch exhaustive checks would hide a case left out.

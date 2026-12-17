@@ -40,7 +40,8 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # Sigstore's trusted root is fetched with retries in a job of its own, so no other job dials its TUF server.
+  # Sigstore's trusted root is fetched with retries in a job of its own, so no other job dials its
+  # TUF server.
   trusted-root:
     name: Sigstore's trusted root
     if: >-

@@ -18,8 +18,7 @@ export function setShortcuts(on: boolean): void {
     } else {
       localStorage.setItem(key, "off");
     }
-  } catch {
-  }
+  } catch {}
   for (const l of listeners) {
     l();
   }

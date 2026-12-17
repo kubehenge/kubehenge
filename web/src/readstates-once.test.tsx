@@ -1,5 +1,5 @@
 import { render, screen, type RenderResult } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { App } from "./App";
 import { MeshPeersField } from "./ClusterMesh";
@@ -10,8 +10,7 @@ import { created, readAgain, signedIn, unreadable, web } from "./readstates-fixt
 import { ResultsDialog } from "./Restores";
 import { ChecksList, useChecks } from "./Upgrade";
 
-const noop = (): void => {
-};
+const noop = vi.fn<() => void>();
 
 const tryNow = (): Promise<HTMLElement> => screen.findByRole("button", { name: "Try now" });
 

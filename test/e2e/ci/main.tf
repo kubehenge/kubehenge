@@ -144,8 +144,8 @@ module "management_cluster" {
   node_cores          = var.node_cores
   node_memory_mb      = var.node_memory_mb
   node_memory_min_mb  = var.node_memory_min_mb
-  node_cpu_units = 1000
-  cpu_type = "host"
+  node_cpu_units      = 1000
+  cpu_type            = "host"
 
   version_overrides  = var.version_overrides
   provider_images    = var.provider_images
@@ -155,8 +155,8 @@ module "management_cluster" {
   site_ca            = var.site_ca
   proxy              = var.proxy
   time_servers       = var.time_servers
-  etcd_restore = true
-  watch = { stall_minutes = 2 }
+  etcd_restore       = true
+  watch              = { stall_minutes = 2 }
 
   api_address = "172.20.99.10"
   gateway     = "172.20.99.1"

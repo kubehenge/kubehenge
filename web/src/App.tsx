@@ -132,8 +132,7 @@ function useNewerRelease(on: boolean): string | undefined {
       try {
         const { available } = await api.upgrades();
         setNewer(available.at(-1));
-      } catch {
-      }
+      } catch {}
     })();
   }, [on]);
   return newer;

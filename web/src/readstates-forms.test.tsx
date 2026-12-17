@@ -1,5 +1,5 @@
 import { render, screen, within } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { App } from "./App";
 import { BackupsDialog } from "./Backups";
@@ -9,8 +9,7 @@ import { fakeServer, held } from "./fake-server";
 import { signedIn, unreadable, web } from "./readstates-fixtures";
 import type { Cluster } from "./types";
 
-const noop = (): void => {
-};
+const noop = vi.fn<() => void>();
 
 const backedUp: Cluster = {
   ...web,

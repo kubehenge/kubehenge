@@ -9,8 +9,7 @@ import { Dialog } from "./ui";
 async function ask(): Promise<void> {
   try {
     await api.timeZoneCheck("Europe/Zurich");
-  } catch {
-  }
+  } catch {}
 }
 
 function Asking({ onClose }: { onClose: () => void }) {

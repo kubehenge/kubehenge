@@ -20,8 +20,7 @@ const realmKey = "kubehenge-realm";
 function rememberRealm(realm: string): void {
   try {
     localStorage.setItem(realmKey, realm);
-  } catch {
-  }
+  } catch {}
 }
 
 function rememberedRealm(): string | null {
