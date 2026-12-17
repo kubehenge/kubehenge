@@ -6,6 +6,7 @@
     "Renovate refuses to group a lock file refresh with other updates, so the lock files' maintenance arrives as a pull request on Tuesday, after Monday's have had a day to be merged.",
     "A release is offered as soon as it is published.",
     "Renovate runs go mod tidy in a pull request that holds a major update of anything only when it also updates import paths, so gomodUpdateImportPaths is on; it rewrites imports only for a Go module's new major version.",
+    "npm install runs twice, since Renovate removes the lock entries of the packages it updates and one run then leaves out an overridden package (re2js in web/package.json) that npm ci demands.",
     "Only node_modules is left out: config:best-practices would also skip everything under test/, and with it the image and registry the end-to-end tests run."
   ],
   "extends": [
@@ -24,7 +25,7 @@
   "internalChecksFilter": "strict",
   "semanticCommits": "disabled",
   "labels": ["dependencies"],
-  "postUpdateOptions": ["gomodTidy", "gomodUpdateImportPaths"],
+  "postUpdateOptions": ["gomodTidy", "gomodUpdateImportPaths", "npmInstallTwice"],
   "ignorePresets": [":ignoreModulesAndTests"],
   "ignorePaths": ["**/node_modules/**"],
   "gitIgnoredAuthors": ["41898282+github-actions[bot]@users.noreply.github.com"],
