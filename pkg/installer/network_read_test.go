@@ -5,7 +5,6 @@ import (
 	"testing"
 )
 
-// A container configuration that cannot be read records no network and stops nothing.
 func TestInstallGoesOnWhenTheContainersConfigCannotBeRead(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, opts{})

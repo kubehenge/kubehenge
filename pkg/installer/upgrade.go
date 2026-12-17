@@ -23,7 +23,6 @@ import (
 //go:embed upgrade.sh
 var upgradeScript string
 
-// Exit statuses of the upgrade script.
 const (
 	exitBusy       = 75
 	exitRolledBack = 76
@@ -33,8 +32,6 @@ const (
 
 const certRenewBefore = 60 * 24 * time.Hour
 
-// requireAppliance stops unless the container is an appliance on this node. Without --ctid the
-// cluster's one appliance is the container, and its ID is set.
 func (r *Runner) requireAppliance(ctx context.Context) error {
 	id := r.S.Cfg.CTID
 	found := r.S.Node.ApplianceContainers(ctx)
@@ -107,9 +104,6 @@ func (r *Runner) currentCertificate(ctx context.Context) *x509.Certificate {
 	return c
 }
 
-// storedCertificate is the certificate an administrator gave the interface, nil when there is none
-// or it is outside its validity, since the interface then serves the installer's. Only the file's
-// certificates are read, never its key, because every command's output goes to the log.
 func (r *Runner) storedCertificate(ctx context.Context) *x509.Certificate {
 	out, err := r.inCT(ctx, "sed", "-n", "/-BEGIN CERTIFICATE-/,/-END CERTIFICATE-/p", appliance.InterfaceCertificatePath)
 	if err != nil {
@@ -122,7 +116,6 @@ func (r *Runner) storedCertificate(ctx context.Context) *x509.Certificate {
 	return c
 }
 
-// signedHere reports whether this cluster's CA signed the certificate.
 func (r *Runner) signedHere(c *x509.Certificate) bool {
 	data, err := r.S.Node.readFile(clusterCA)
 	if err != nil {
@@ -132,18 +125,12 @@ func (r *Runner) signedHere(c *x509.Certificate) bool {
 	return err == nil
 }
 
-// madeHere reports whether the installer made the certificate: signed by this cluster's CA or by itself.
 func (r *Runner) madeHere(c *x509.Certificate) bool {
 	return r.signedHere(c) || bytes.Equal(c.RawIssuer, c.RawSubject)
 }
 
 var hostLabelRE = regexp.MustCompile(`^[0-9A-Za-z.-]+$`)
 
-// publicName returns the DNS name an installed appliance is reached by, empty when it is its
-// address. The address an administrator set on the certificate page comes first. Then a
-// certificate this cluster's CA signed carries the name the administrator gave on this node, beside
-// the host name. A name from inside the container, whose root can write any, is taken only where
-// this node's DNS resolves it to the appliance's address.
 func (r *Runner) publicName(ctx context.Context, c *x509.Certificate, address string, out io.Writer) string {
 	if set, err := r.inCT(ctx, "cat", appliance.PublicURLPath); err == nil && strings.TrimSpace(set) != "" {
 		return r.resolvedName(ctx, hostOfURL(strings.TrimSpace(set)), address, out)
@@ -158,8 +145,6 @@ func (r *Runner) publicName(ctx context.Context, c *x509.Certificate, address st
 	return r.resolvedName(ctx, hostOfURL(r.envValue(ctx, "KUBEHENGE_PUBLIC_URL")), address, out)
 }
 
-// hostOfURL is the host of an address such as https://kubehenge.example.org, empty when it reads as
-// none.
 func hostOfURL(s string) string {
 	u, err := url.Parse(s)
 	if err != nil {
@@ -168,7 +153,6 @@ func hostOfURL(s string) string {
 	return u.Hostname()
 }
 
-// resolvedName is host where it is a DNS name this node's DNS resolves to address, else empty.
 func (r *Runner) resolvedName(ctx context.Context, host, address string, out io.Writer) string {
 	if host == "" || strings.HasPrefix(host, "[") || dottedRE.MatchString(host) || !hostLabelRE.MatchString(host) {
 		return ""
@@ -184,9 +168,6 @@ func (r *Runner) resolvedName(ctx context.Context, host, address string, out io.
 
 var dottedRE = regexp.MustCompile(`^[0-9.]+$`)
 
-// installCertificate puts the staged certificate into an installed appliance and points the
-// interface and Headlamp at the address users reach them by. Both read them when they start. The
-// files are pushed under other names and renamed together, so that a cut-off leaves the pair whole.
 func (r *Runner) installCertificate(ctx context.Context, cert *Certificate, public string) error {
 	host := urlHost(public)
 	if err := r.pushData(ctx, "tls.crt", cert.CertPEM, "/etc/kubehenge/tls.crt.new", "0644"); err != nil {
@@ -209,7 +190,6 @@ echo "HEADLAMP_CONFIG_OIDC_CALLBACK_URL=https://$1:8443/oidc-callback" > /etc/ku
 	return err
 }
 
-// applianceAddresses returns the container's addresses for the certificate, IPv4 first.
 func (r *Runner) applianceAddresses(ctx context.Context) []string {
 	v4, v6 := r.addresses(ctx)
 	var list []string
@@ -221,7 +201,6 @@ func (r *Runner) applianceAddresses(ctx context.Context) []string {
 	return list
 }
 
-// ReplaceCertificate replaces the certificate of an installed appliance.
 func (r *Runner) ReplaceCertificate(ctx context.Context, out io.Writer) (*Result, error) {
 	c := &r.S.Cfg
 	r.initDefaults()
@@ -262,13 +241,9 @@ func (r *Runner) ReplaceCertificate(ctx context.Context, out io.Writer) (*Result
 	if err = r.installCertificate(ctx, cert, public); err != nil {
 		return nil, userErr("copying the certificate into container "+c.CTID+" failed", "See "+r.LogPath)
 	}
-	// A certificate an administrator gave the interface is served before the installer's, so asking
-	// for the installer's again takes it away, with the CA that may have signed it. The address set
-	// on the page is in the appliance's environment from now on.
 	if _, err = r.inCT(ctx, "rm", "-f", appliance.InterfaceCertificatePath, appliance.InterfaceCAPath, appliance.PublicURLPath, appliance.HeadlampEnvPath); err != nil {
 		return nil, userErr("removing the stored certificate from container "+c.CTID+" failed", "See "+r.LogPath)
 	}
-	// So that ACME does not replace the certificate chosen here at its next renewal.
 	if _, err = r.inCT(ctx, "sh", "-c", "rm -f "+appliance.ACMEFilesPattern); err != nil {
 		return nil, userErr("removing the ACME setting from container "+c.CTID+" failed", "See "+r.LogPath)
 	}
@@ -277,7 +252,6 @@ func (r *Runner) ReplaceCertificate(ctx context.Context, out io.Writer) (*Result
 			return nil, err
 		}
 	}
-	// Not while the management cluster is applied or removed: the restart would cut the run off.
 	_, err = r.inCT(ctx, "flock", "-n", "-E", "75", "/var/lib/kubehenge", "sh", "-c", "systemctl restart kubehenge.service && systemctl stop kubehenge-headlamp.service")
 	var ce *CmdError
 	switch {
@@ -294,8 +268,6 @@ func (r *Runner) ReplaceCertificate(ctx context.Context, out io.Writer) (*Result
 	return r.acmeReplaced(ctx, res, out)
 }
 
-// acmeReplaced waits for the first ACME order after a replacement and reports its certificate, or
-// why the one made here is still served.
 func (r *Runner) acmeReplaced(ctx context.Context, res *Result, out io.Writer) (*Result, error) {
 	got, err := r.awaitACME(ctx)
 	if err != nil {
@@ -332,7 +304,6 @@ func (r *Runner) hostnameOf(ctx context.Context) string {
 	return DefaultHostname
 }
 
-// updateEntry points this node's Kubernetes entry at the appliance's address when it leads elsewhere.
 func (r *Runner) updateEntry(ctx context.Context, address string, out io.Writer) {
 	conf, err := r.S.Node.readFile("/etc/kubehenge-pve-entry.conf")
 	if err != nil {
@@ -357,10 +328,7 @@ func (r *Runner) updateEntry(ctx context.Context, address string, out io.Writer)
 	r.sayf(out, "On every other node with the entry, run: kubehenge-pve-entry --url %s", address)
 }
 
-// stageSoftware pushes the binaries, the module and the service units into the container beside
-// their places. The upgrade script, or the swap on install, renames them over the old ones.
 func (r *Runner) stageSoftware(ctx context.Context, tofu tofuPlan) error {
-	// What a cut-off upgrade staged is gone first: the script applies every .new file it finds.
 	if _, err := r.inCT(ctx, "sh", "-c", "rm -f /usr/local/bin/tofu.new /etc/kubehenge/proxmox-ca.pem.new /usr/local/share/ca-certificates/proxmox-ca.crt.new && mkdir -p /etc/kubehenge /usr/local/share/kubehenge /usr/local/share/ca-certificates"); err != nil {
 		return err
 	}
@@ -388,7 +356,6 @@ func (r *Runner) stageSoftware(ctx context.Context, tofu tofuPlan) error {
 	return nil
 }
 
-// stageCA pushes the CA of the Proxmox VE API beside its places, for the upgrade script to rename.
 func (r *Runner) stageCA(ctx context.Context, ca []byte) error {
 	if err := r.pushData(ctx, "proxmox-ca.pem", ca, "/etc/kubehenge/proxmox-ca.pem.new", "0644"); err != nil {
 		return err
@@ -396,8 +363,6 @@ func (r *Runner) stageCA(ctx context.Context, ca []byte) error {
 	return r.pushData(ctx, "proxmox-ca.crt", ca, "/usr/local/share/ca-certificates/proxmox-ca.crt.new", "0644")
 }
 
-// Upgrade replaces the software of an installed appliance with a release no older, keeps its
-// state, and stops if the management cluster is being applied.
 func (r *Runner) Upgrade(ctx context.Context, out io.Writer) (*Result, error) {
 	c := &r.S.Cfg
 	installed, err := r.beginUpgrade(ctx, out)
@@ -449,7 +414,6 @@ func (r *Runner) Upgrade(ctx context.Context, out io.Writer) (*Result, error) {
 	}
 	r.address, r.address6 = r.addresses(ctx)
 	_ = r.stepUpdates(ctx)
-	// An appliance installed before the installer protected it gets its protection here.
 	if err = r.Protect(ctx); err != nil {
 		r.warnings = append(r.warnings, "container "+c.CTID+" is not protected against deletion ("+err.Error()+"). Protect it with: pct set "+c.CTID+" --protection 1")
 	}
@@ -463,8 +427,6 @@ func (r *Runner) Upgrade(ctx context.Context, out io.Writer) (*Result, error) {
 	return &Result{CTID: c.CTID, Version: r.version, LogPath: r.LogPath, Warnings: r.warnings}, nil
 }
 
-// beginUpgrade unpacks the release and checks that the container takes it, returning the version
-// it runs now.
 func (r *Runner) beginUpgrade(ctx context.Context, out io.Writer) (string, error) {
 	c := &r.S.Cfg
 	r.initDefaults()
@@ -478,8 +440,6 @@ func (r *Runner) beginUpgrade(ctx context.Context, out io.Writer) (string, error
 	if err := r.startIfStopped(ctx); err != nil {
 		return "", err
 	}
-	// "none" only when the file is missing and no rollback marker is set, so a failed exec never
-	// reads as a cut-off install. With a marker the upgrade script undoes the cut-off upgrade.
 	installedOut, err := r.inCT(ctx, "sh", "-c", "a=/usr/local/share/.kubehenge-rollback; if [ -f /usr/local/share/kubehenge/VERSION ]; then cat /usr/local/share/kubehenge/VERSION; elif [ -e $a/shell-pending ] || [ -e $a/pending.json ]; then echo rollback; else echo none; fi")
 	if err != nil {
 		return "", err
@@ -489,7 +449,6 @@ func (r *Runner) beginUpgrade(ctx context.Context, out io.Writer) (string, error
 		installed = ""
 	}
 	if installed == "none" {
-		// An install that was cut off after the container was made, which this run would only fail on.
 		return "", userErr(fmt.Sprintf("container %s holds no Kubehenge software, so an install of it was cut off", c.CTID),
 			"If it holds nothing you need, remove it with: pct unlock "+c.CTID+"; pct destroy "+c.CTID+" --purge. Then run install.sh again")
 	}
@@ -499,7 +458,6 @@ func (r *Runner) beginUpgrade(ctx context.Context, out io.Writer) (string, error
 	return installed, r.needUpgradeSpace(ctx)
 }
 
-// upgradeFailure turns the exit of the upgrade script into the message that names the fix.
 func (r *Runner) upgradeFailure(ctx context.Context, err error, reason, installed string) error {
 	c := &r.S.Cfg
 	before := installed
@@ -530,12 +488,8 @@ func (r *Runner) upgradeFailure(ctx context.Context, err error, reason, installe
 	}
 }
 
-// tofuPlan says whether the upgrade pushes the installer's OpenTofu.
 type tofuPlan bool
 
-// prepareTofu keeps the container's OpenTofu when the appliance's own upgrades brought a newer
-// one, since an older one cannot read the state a newer one wrote. Otherwise it fetches the
-// installer's.
 func (r *Runner) prepareTofu(ctx context.Context, out io.Writer) (tofuPlan, error) {
 	if v, _ := r.inCT(ctx, "/usr/local/bin/tofu", "version"); strings.HasPrefix(v, "OpenTofu v") {
 		have := strings.TrimPrefix(strings.SplitN(v, "\n", firstLineParts)[0], "OpenTofu v")
@@ -550,15 +504,12 @@ func (r *Runner) prepareTofu(ctx context.Context, out io.Writer) (tofuPlan, erro
 	return true, nil
 }
 
-// apiPlan is what an upgrade changes about the appliance's view of the Proxmox VE API.
 type apiPlan struct {
 	insecure, newURL string
 	newCA            bool
 	ca               *CAChoice
 }
 
-// planAPI works out the API URL and CA the upgrade sets. --proxmox-url moves the appliance to
-// another address of the API, such as once the node it named is gone.
 func (r *Runner) planAPI(ctx context.Context) (apiPlan, error) {
 	c := &r.S.Cfg
 	var plan apiPlan
@@ -592,7 +543,6 @@ func (r *Runner) planAPI(ctx context.Context) (apiPlan, error) {
 	return plan, nil
 }
 
-// checkNewURL checks that the container resolves and reaches the API at its new URL.
 func (r *Runner) checkNewURL(ctx context.Context, newURL string) error {
 	host, port, _ := splitAPI(newURL)
 	if !isAddress(host) {
@@ -613,7 +563,6 @@ var (
 	rootfsRE    = regexp.MustCompile(`(?m)^rootfs: ([^:]*):`)
 )
 
-// ensureKeyVolume adds the volume that holds the key of automatic upgrades, left out of backups.
 func (r *Runner) ensureKeyVolume(ctx context.Context, out io.Writer) error {
 	c := &r.S.Cfg
 	conf, _ := r.pct(ctx, "config", c.CTID)
@@ -635,9 +584,6 @@ func (r *Runner) ensureKeyVolume(ctx context.Context, out io.Writer) error {
 	return nil
 }
 
-// upgradeCertificate renews a certificate the installer made once it has less than 60 days left,
-// also while the interface serves another, since a reset goes back to it. The upgrade's restart
-// puts it into use. An expiry warning is about the certificate served.
 func (r *Runner) upgradeCertificate(ctx context.Context, out io.Writer) error {
 	soon := r.Now().Add(certRenewBefore)
 	current, stored := r.currentCertificate(ctx), r.storedCertificate(ctx)
@@ -676,9 +622,6 @@ func (r *Runner) renewCertificate(ctx context.Context, current *x509.Certificate
 	return r.installCertificate(ctx, cert, public)
 }
 
-// needUpgradeSpace stops unless the container has room for an upgrade. It puts the new release
-// beside the installed one and keeps that aside until the new one serves, so it needs about three
-// times what is installed, and 64 MiB to spare.
 func (r *Runner) needUpgradeSpace(ctx context.Context) error {
 	df, _ := r.inCT(ctx, "df", "-Pk", "/usr/local/share")
 	du, _ := r.inCT(ctx, "du", "-sk", "/usr/local/share/kubehenge", "/usr/local/bin/kubehenge", "/usr/local/bin/tofu")

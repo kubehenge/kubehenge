@@ -24,8 +24,6 @@ var (
 	elapsedRE     = regexp.MustCompile(` \d+(\.\d+)?m?s\b`)
 )
 
-// sanitise strips what changes between runs: styles, spinner frames, elapsed times and the
-// certificate's fingerprint.
 func sanitise(s string) string {
 	s = ansi.Strip(s)
 	s = spinnerGlyphs.ReplaceAllString(s, "*")
@@ -34,16 +32,13 @@ func sanitise(s string) string {
 	return trailingSpace.ReplaceAllString(s, "")
 }
 
-// screens are the two sizes every screen is checked at.
 var screens = []struct {
 	name string
 	w, l int
 }{{"80x24", 80, 24}, {"120x40", 120, 40}}
 
-// rendersEnv names the folder a run writes every screen it draws into as text, when it is set.
 const rendersEnv = "KUBEHENGE_INSTALLER_RENDERS"
 
-// show writes a screen to the renders folder, when asked for.
 func show(t *testing.T, name, screen string) {
 	t.Helper()
 	dir := os.Getenv(rendersEnv)
@@ -59,7 +54,6 @@ func show(t *testing.T, name, screen string) {
 	}
 }
 
-// fits fails a screen that draws past the size of the terminal.
 func fits(t *testing.T, screen string, w, h int) {
 	t.Helper()
 	lines := strings.Split(strings.TrimRight(screen, "\n"), "\n")
@@ -73,26 +67,18 @@ func fits(t *testing.T, screen string, w, h int) {
 	}
 }
 
-// recorder wraps the installer and keeps the last screen it drew.
 type recorder struct {
-	inner *Model
-	mu    sync.Mutex
-	last  string
-	// keys counts the key presses the installer has handled.
-	keys int
-	// navForm and navField are the form and field an Enter left, until huh's message that moves on
-	// from them has arrived.
+	inner    *Model
+	mu       sync.Mutex
+	last     string
+	keys     int
 	navForm  *huh.Form
 	navField huh.Field
-	// ready says the installer takes a key now: nothing is being checked, no Enter is still moving
-	// a form on, and a question's field has its focus.
-	ready bool
+	ready    bool
 }
 
 func (r *recorder) Init() tea.Cmd { return r.inner.Init() }
 
-// keyUnless is a key the installer gets only while its screen lacks the text. The check runs as
-// the key arrives, so a screen that changed after the test last read it cannot take the key.
 type keyUnless struct {
 	key    tea.KeyPressMsg
 	unless string
@@ -123,7 +109,7 @@ func (r *recorder) Update(msg tea.Msg) (tea.Model, tea.Cmd) { //nolint:ireturn /
 	r.last = screen
 	if key, ok := msg.(tea.KeyPressMsg); ok {
 		r.keys++
-		// An Enter a field took without an error moves on only when huh's next message arrives.
+		// huh moves a form on only when its next message arrives after an Enter.
 		if key.String() == "enter" && before != nil && r.inner.form == before && field != nil && field.Error() == nil {
 			r.navForm, r.navField = before, field
 		}
@@ -137,7 +123,6 @@ func (r *recorder) Update(msg tea.Msg) (tea.Model, tea.Cmd) { //nolint:ireturn /
 
 func (r *recorder) View() tea.View { return r.inner.View() }
 
-// takesKeys is ready, worked out from the installer's state with mu held.
 func (r *recorder) takesKeys() bool {
 	m := r.inner
 	if r.navForm != nil || m.busy != "" {
@@ -150,7 +135,6 @@ func (r *recorder) takesKeys() bool {
 		return true
 	case stAsk, stList, stConfirm, stSummary, stFail:
 	}
-	// A question's stage with no form open is the installer leaving.
 	return m.form == nil || strings.Contains(r.last, "┃")
 }
 
@@ -172,7 +156,6 @@ func (r *recorder) screen() string {
 	return r.last
 }
 
-// ui is a running installer under test.
 type ui struct {
 	t    *testing.T
 	h    *harness
@@ -208,8 +191,6 @@ func (u *ui) waitFor(want string) {
 	u.t.Fatalf("waited for %q, the screen is:\n%s", want, u.rec.screen())
 }
 
-// settle waits until the installer takes keys: nothing is being checked, a form an Enter moved on
-// has moved, and the question's field has its focus.
 func (u *ui) settle() {
 	u.t.Helper()
 	deadline := time.Now().Add(15 * time.Second)
@@ -221,14 +202,11 @@ func (u *ui) settle() {
 	}
 }
 
-// press sends a key once the installer takes keys, and returns once it handled the key and what
-// the key set off.
 func (u *ui) press(msg tea.KeyPressMsg) {
 	u.t.Helper()
 	u.send(msg, msg.String())
 }
 
-// send is press for a key or a keyUnless.
 func (u *ui) send(msg tea.Msg, name string) {
 	u.t.Helper()
 	u.settle()
@@ -270,9 +248,6 @@ func (u *ui) typed(s string) {
 	}
 }
 
-// golden compares the settled screen to its golden file, checks that it fits the terminal and
-// writes it to the renders folder when one is named. A form's focus bar is waited for, since the
-// first frame of a form comes before its field takes focus.
 func (u *ui) golden(name string) {
 	u.t.Helper()
 	u.settle()
@@ -292,7 +267,6 @@ func (u *ui) finish() *Model {
 	return rec.inner
 }
 
-// startUIWith is startUISized with a hook that changes the session before the installer starts.
 func startUIWith(t *testing.T, h *harness, cfg Config, w, l int, prep func(*Session)) *ui { //nolint:gocritic // tests pass a Config literal.
 	t.Helper()
 	s := h.session(cfg)
@@ -303,7 +277,6 @@ func startUIWith(t *testing.T, h *harness, cfg Config, w, l int, prep func(*Sess
 	return &ui{t: t, h: h, s: s, rec: rec, tm: tm, w: w, l: l}
 }
 
-// toSummary answers the questions with their defaults until the summary shows.
 func (u *ui) toSummary() {
 	u.t.Helper()
 	deadline := time.Now().Add(15 * time.Second)
@@ -314,7 +287,6 @@ func (u *ui) toSummary() {
 			u.settle()
 			return
 		case strings.Contains(screen, "enter "):
-			// A summary drawn after the screen was read would take a plain enter as Install.
 			u.send(keyUnless{tea.KeyPressMsg{Code: tea.KeyEnter}, "If it fails"}, "enter")
 			presses++
 		default:
@@ -325,8 +297,6 @@ func (u *ui) toSummary() {
 	u.settle()
 }
 
-// The static road at both sizes: every screen of it is golden, fits the terminal, and the container
-// is made with the address and no IPv6.
 func TestUIStaticRoadScreens(t *testing.T) {
 	t.Parallel()
 	for _, sz := range screens {
@@ -376,8 +346,6 @@ func TestUIDHCPRoad(t *testing.T) {
 	}
 }
 
-// An address that answers is refused on the address question itself, with the reason, and the
-// questions before it are not asked again.
 func TestUIAddressInUseReturnsToTheAddress(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, opts{})
@@ -400,8 +368,6 @@ func TestUIAddressInUseReturnsToTheAddress(t *testing.T) {
 	}
 }
 
-// A failed step keeps the installer open and the container in place, and offers what to do. Leaving
-// with the container kept removes nothing.
 func TestUIFailureKeepsTheInstallerOpen(t *testing.T) {
 	t.Parallel()
 	for _, sz := range screens {
@@ -439,8 +405,6 @@ func TestUIFailureKeepsTheInstallerOpen(t *testing.T) {
 	}
 }
 
-// A DHCP run that gets no address offers to change the IPv4 setting. A change of network alone is
-// given to the container that is there, which is not created again.
 func TestUIDHCPFailureChangesTheSettingAndRetries(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, opts{dhcp: true})
@@ -466,7 +430,6 @@ func TestUIDHCPFailureChangesTheSettingAndRetries(t *testing.T) {
 	}
 }
 
-// "Quit and remove it" on the failure screen removes the container, and says so.
 func TestUIFailureQuitAndRemove(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, opts{dhcp: true})
@@ -483,7 +446,6 @@ func TestUIFailureQuitAndRemove(t *testing.T) {
 	}
 }
 
-// Answers from an earlier run come back, the screen says so, and a finished install deletes them.
 func TestUIRestoresAndForgetsAnswers(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, opts{dhcp: true})
@@ -511,8 +473,6 @@ func TestUIRestoresAndForgetsAnswers(t *testing.T) {
 	}
 }
 
-// A saved answer the checks refuse is named on the found screen, and the rest of its network comes
-// back.
 func TestUIRestoreNamesWhatItDropped(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, opts{dhcp: true})
@@ -536,7 +496,6 @@ func TestUIRestoreNamesWhatItDropped(t *testing.T) {
 	}
 }
 
-// --dry-run ends with the plan and changes nothing. --yes skips the confirmation.
 func TestUIDryRunAndYes(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, opts{dhcp: true})
@@ -565,7 +524,6 @@ func TestUIDryRunAndYes(t *testing.T) {
 	u2.finish()
 }
 
-// The summary lists the settings, each with its value, and a change reopens only that setting.
 func TestUIChangeASettingFromTheSummary(t *testing.T) {
 	t.Parallel()
 	for _, sz := range screens {
@@ -591,7 +549,6 @@ func TestUIChangeASettingFromTheSummary(t *testing.T) {
 	}
 }
 
-// The failure screen of a refused CA and the question of an address outside the subnet.
 func TestUICATrustScreens(t *testing.T) {
 	t.Parallel()
 	for _, sz := range screens {
@@ -616,7 +573,6 @@ func TestUICATrustScreens(t *testing.T) {
 	}
 }
 
-// The run screen at fixed states, at both sizes.
 func TestUIRunScreen(t *testing.T) {
 	t.Parallel()
 	for _, sz := range screens {

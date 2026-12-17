@@ -7,8 +7,6 @@ import (
 	"testing"
 )
 
-// A container MTU above its bridge's MTU is refused, naming both. One at or below it, or on a
-// bridge whose MTU cannot be read, passes.
 func TestMTUAboveTheBridgeIsRefused(t *testing.T) {
 	t.Parallel()
 	for name, c := range map[string]struct {
@@ -33,8 +31,6 @@ func TestMTUAboveTheBridgeIsRefused(t *testing.T) {
 	}
 }
 
-// Proxmox VE carries a tag on a bridge that is not VLAN aware itself, by making a vmbrXvY bridge, so
-// the installer accepts it either way.
 func TestVLANOnABridgeThatIsNotVLANAware(t *testing.T) {
 	t.Parallel()
 	for _, aware := range []string{"0", "1"} {
@@ -48,8 +44,6 @@ func TestVLANOnABridgeThatIsNotVLANAware(t *testing.T) {
 	}
 }
 
-// An Open vSwitch bridge holds no address, its internal port does. The port is the device, so the
-// subnet, the gateway and an address suggestion are read from it as for a Linux bridge.
 func TestOpenVSwitchAddressOnAnInternalPort(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, opts{})
@@ -70,12 +64,10 @@ func TestOpenVSwitchAddressOnAnInternalPort(t *testing.T) {
 	}
 }
 
-// unwrapNotices joins the continuation lines of wrapped notices, for tests that read a notice whole.
 func unwrapNotices(s string) string {
 	return strings.ReplaceAll(s, "\n           ", " ")
 }
 
-// Plain notices wrap at word boundaries to 80 columns and indent their continuation lines.
 func TestPlainNoticesWrapAtWords(t *testing.T) {
 	t.Parallel()
 	var out bytes.Buffer
@@ -94,8 +86,6 @@ func TestPlainNoticesWrapAtWords(t *testing.T) {
 	}
 }
 
-// The node's address on an Open vSwitch bridge commonly sits on a tagged internal port. The container
-// goes on the bridge untagged, so that port's network is not its network, but with the same VLAN it is.
 func TestOpenVSwitchTaggedInternalPortNeedsTheSameVLAN(t *testing.T) {
 	t.Parallel()
 	list := `[{"type":"OVSBridge","iface":"vmbr8"},{"type":"OVSIntPort","iface":"vlan20","ovs_bridge":"vmbr8","ovs_tag":20}]`
@@ -117,8 +107,6 @@ func TestOpenVSwitchTaggedInternalPortNeedsTheSameVLAN(t *testing.T) {
 	}
 }
 
-// A default route on an Open vSwitch internal port is the port's bridge and tag, as vmbr0.20 is for a
-// Linux bridge.
 func TestOpenVSwitchDefaultRouteOnInternalPort(t *testing.T) {
 	t.Parallel()
 	for tag, want := range map[string]string{"20": "20", "": ""} {

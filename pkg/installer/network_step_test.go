@@ -17,8 +17,6 @@ const (
 	gwNeighbour = "pct exec 100 -- ip neigh show 192.0.2.1 dev eth0"
 )
 
-// networkRunner is a runner at the network step of container 100 at 192.0.2.77, whose API is
-// pve1.example.com. It counts its pauses.
 func networkRunner(t *testing.T, h *harness) (*Runner, *int) {
 	t.Helper()
 	r := h.runner(h.session(Config{CTID: "100", ProxmoxURL: "https://pve1.example.com:8006"}), nil)
@@ -37,7 +35,6 @@ func networkError(t *testing.T, err error) *UserError {
 	return fault
 }
 
-// An API that takes a few tries to connect, as right after the container starts, passes the step.
 func TestNetworkStepWaitsForTheAPI(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, opts{})
@@ -60,8 +57,6 @@ func TestNetworkStepWaitsForTheAPI(t *testing.T) {
 	}
 }
 
-// An API that never connects behind a gateway that answers ARP is the API's fault, named after
-// every try.
 func TestNetworkStepGatewayAnswersButTheAPIDoesNot(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, opts{})
@@ -78,7 +73,6 @@ func TestNetworkStepGatewayAnswersButTheAPIDoesNot(t *testing.T) {
 	}
 }
 
-// A gateway that answers ping has answered ARP, also when the neighbour table cannot be read.
 func TestNetworkStepGatewayAnswersPing(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, opts{})
@@ -91,7 +85,6 @@ func TestNetworkStepGatewayAnswersPing(t *testing.T) {
 	}
 }
 
-// A gateway that answers neither ARP nor ping points at the network and its VLAN.
 func TestNetworkStepNothingAnswers(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, opts{})
@@ -106,8 +99,6 @@ func TestNetworkStepNothingAnswers(t *testing.T) {
 	}
 }
 
-// A DHCP container whose gateway does not answer gets the network to change, since its gateway
-// comes from the DHCP server.
 func TestNetworkStepDHCPGatewayDoesNotAnswer(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, opts{})
@@ -121,8 +112,6 @@ func TestNetworkStepDHCPGatewayDoesNotAnswer(t *testing.T) {
 	}
 }
 
-// An IPv6-only container names its IPv6 address and neighbour discovery, never ARP or an empty
-// address.
 func TestNetworkStepIPv6OnlyGatewayDoesNotAnswer(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, opts{})
@@ -140,8 +129,6 @@ func TestNetworkStepIPv6OnlyGatewayDoesNotAnswer(t *testing.T) {
 	}
 }
 
-// Without a default route the setting named follows how the container gets its address, and the
-// fix names the flag to pass.
 func TestNetworkStepNoRouteNamesTheSetting(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
@@ -165,7 +152,6 @@ func TestNetworkStepNoRouteNamesTheSetting(t *testing.T) {
 	}
 }
 
-// Plain mode prints a failure as it is, so each fix names the flags that change it.
 func TestNetworkStepFixesNameTheFlags(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, opts{})
@@ -191,7 +177,6 @@ func TestNetworkStepFixesNameTheFlags(t *testing.T) {
 	}
 }
 
-// A name of the API that never resolves is the container's DNS.
 func TestNetworkStepNameDoesNotResolve(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, opts{})
@@ -209,7 +194,6 @@ func TestNetworkStepNameDoesNotResolve(t *testing.T) {
 	}
 }
 
-// An interface that never gets a carrier stops the step before any name is looked up.
 func TestNetworkStepLinkNeverComesUp(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, opts{})
@@ -227,7 +211,6 @@ func TestNetworkStepLinkNeverComesUp(t *testing.T) {
 	}
 }
 
-// linkUp passes the link check and runs every other command for real.
 type linkUp struct{ *OSExec }
 
 func (l linkUp) Run(ctx context.Context, name string, args ...string) (string, error) {
@@ -237,8 +220,6 @@ func (l linkUp) Run(ctx context.Context, name string, args ...string) (string, e
 	return l.OSExec.Run(ctx, name, args...)
 }
 
-// The install log keeps each try's command and its error, so a failed check can be traced. With
-// no pct on the PATH every lookup fails.
 func TestNetworkStepLogsEachTry(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
 	h := newHarness(t, opts{})

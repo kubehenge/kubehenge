@@ -10,8 +10,6 @@ import (
 	"testing"
 )
 
-// An address typed without a prefix takes the prefix of the network. Without a known network it
-// needs one, and nothing but an IPv4 address passes.
 func TestParseAddress4PrefixIsOptional(t *testing.T) {
 	t.Parallel()
 	known := netip.MustParsePrefix("192.0.2.9/24")
@@ -34,8 +32,6 @@ func TestParseAddress4PrefixIsOptional(t *testing.T) {
 	}
 }
 
-// A gateway found for another subnet is moved onto the address's subnet with its host part, and
-// none is formed where the result would be the address itself or a network address.
 func TestGuessGatewayKeepsTheHostPart(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
@@ -53,8 +49,6 @@ func TestGuessGatewayKeepsTheHostPart(t *testing.T) {
 	}
 }
 
-// Addresses that cannot work are refused with the reason: a network or broadcast address, a gateway
-// outside the subnet or equal to the address, and for IPv6 a link-local address.
 func TestAddressPairsThatCannotWork(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
@@ -98,7 +92,6 @@ func TestOutsideSubnetSaysSo(t *testing.T) {
 	}
 }
 
-// A neighbour that answered lately holds its address, whatever a probe would find.
 func TestNeighbourTableMakesAnAddressInUse(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, opts{})
@@ -109,8 +102,6 @@ func TestNeighbourTableMakesAnAddressInUse(t *testing.T) {
 	}
 }
 
-// A neighbour the node only remembers, such as a failed attempt's container, frees its address once
-// nothing answers the probe, and still holds it where the probe cannot tell.
 func TestRememberedNeighbourIsProbed(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, opts{})
@@ -128,8 +119,6 @@ func TestRememberedNeighbourIsProbed(t *testing.T) {
 	}
 }
 
-// Saved answers fill what the command line left open and nothing it gave, and keep only what this
-// node still has. The file holds no secret.
 func TestRestoreKeepsWhatStillFits(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, opts{})
@@ -180,7 +169,6 @@ func TestSavedAnswersRoundTripWithoutSecrets(t *testing.T) {
 	}
 }
 
-// The plan is the same rows for the screen, the plain output and the dry run.
 func TestPlanTextListsWhatIsCreated(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, opts{})
@@ -200,8 +188,6 @@ func TestPlanTextListsWhatIsCreated(t *testing.T) {
 	}
 }
 
-// A saved value the option checks refuse is dropped, as one the flags gave would be refused, and
-// the values beside it that pass still come back.
 func TestRestoreDropsWhatTheChecksRefuse(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, opts{})
@@ -229,8 +215,6 @@ func TestRestoreDropsWhatTheChecksRefuse(t *testing.T) {
 	}
 }
 
-// A container ID and a host name the flags gave win over saved ones, even when they equal the
-// defaults.
 func TestRestoreKeepsTheGivenIDAndHostname(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, opts{})
@@ -247,7 +231,6 @@ func TestRestoreKeepsTheGivenIDAndHostname(t *testing.T) {
 	}
 }
 
-// Without an IPv6 setting the container takes no IPv6, and the address read back from it is IPv4 only.
 func TestIPv4OnlyContainerHasNoIPv6(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, opts{dhcp: true})

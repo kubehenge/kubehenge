@@ -18,8 +18,6 @@ import (
 
 const fakeBinary = "#!/bin/sh\necho \"kubehenge-ran $*\"\n"
 
-// scriptRun is install.sh run in a scratch folder with a release whose binary only echoes its
-// arguments, a curl that always fails, and no pct.
 type scriptRun struct {
 	sh, script, archive, sum, cache string
 	env                             []string
@@ -84,7 +82,6 @@ func (r *scriptRun) run(t *testing.T, args ...string) (string, error) {
 	return string(out), err
 }
 
-// asNode gives the script a root user and a pct, so it goes on to the download.
 func (r *scriptRun) asNode(t *testing.T) {
 	t.Helper()
 	bin := filepath.Join(filepath.Dir(r.script), "bin")
@@ -95,8 +92,6 @@ func (r *scriptRun) asNode(t *testing.T) {
 	}
 }
 
-// --help lists the options as a non-root user on no node, with no network and no space to unpack
-// a release.
 func TestInstallScriptHelpNeedsNoNode(t *testing.T) {
 	t.Parallel()
 	r := newScriptRun(t)
@@ -110,7 +105,6 @@ func TestInstallScriptHelpNeedsNoNode(t *testing.T) {
 	}
 }
 
-// The options install.sh lists are the ones `kubehenge install` takes, word for word.
 func TestInstallScriptHelpListsTheFlags(t *testing.T) {
 	t.Parallel()
 	src, err := os.ReadFile(filepath.Join("..", "..", "appliance", "install.sh"))
@@ -138,7 +132,6 @@ func TestInstallScriptHelpListsTheFlags(t *testing.T) {
 	}
 }
 
-// A release that was downloaded before is used from the cache, and a corrupt copy is not.
 func TestInstallScriptUsesTheCachedRelease(t *testing.T) {
 	t.Parallel()
 	r := newScriptRun(t)
@@ -166,7 +159,6 @@ func TestInstallScriptUsesTheCachedRelease(t *testing.T) {
 	}
 }
 
-// install.sh's help lists the name and certificate options in the Install group.
 func TestInstallScriptHelpListsTheInterfaceOptionsUnderInstall(t *testing.T) {
 	t.Parallel()
 	src, err := os.ReadFile(filepath.Join("..", "..", "appliance", "install.sh"))
