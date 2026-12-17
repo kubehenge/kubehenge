@@ -12,13 +12,10 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
 )
 
-// autoscalerGrace is how long an autoscaler may be down before the page says so: a rollout or a
-// restart passes within it.
 const autoscalerGrace = 5 * time.Minute
 
 const autoscalerDownText = "Autoscaler not running"
 
-// hasAutoscaledPool tells whether any pool of the read is sized by the autoscaler.
 func (m *managementRead) hasAutoscaledPool() bool {
 	for i := range m.deployments {
 		if autoscalingOf(m.deployments[i].Annotations) != nil {
@@ -28,8 +25,6 @@ func (m *managementRead) hasAutoscaledPool() bool {
 	return false
 }
 
-// autoscalerDown says, for a cluster with an autoscaled pool, that its autoscaler does not run and
-// why, or gives "" while it runs, has not been down long, or cannot be read.
 func autoscalerDown(ctx context.Context, kube client.Reader, c *clusterv1.Cluster, wl *workloadRead, now time.Time) string {
 	read := autoscalerInManagement
 	if placedInside(c) {
@@ -49,8 +44,6 @@ func autoscalerDown(ctx context.Context, kube client.Reader, c *clusterv1.Cluste
 	return autoscalerDownText
 }
 
-// autoscalerInside reads the autoscaler that runs in the cluster from the pods already read. It
-// reads nothing new when those could not be read in full.
 func autoscalerInside(wl *workloadRead) ([]corev1.Pod, time.Time, bool) {
 	if wl.skipped != "" || wl.connectErr != nil || wl.podsErr != nil || wl.podsTruncated {
 		return nil, time.Time{}, false
@@ -69,14 +62,11 @@ func autoscalerInside(wl *workloadRead) ([]corev1.Pod, time.Time, bool) {
 	return pods, since, len(pods) > 0
 }
 
-// autoscalerInManagement reads the autoscaler's Deployment, and its pods while it has none available.
 func autoscalerInManagement(ctx context.Context, kube client.Reader, c *clusterv1.Cluster, _ *workloadRead) ([]corev1.Pod, time.Time, bool) {
 	key := client.ObjectKeyFromObject(c)
 	ns := provisioner.DefaultAutoscalerNamespace
 	var d appsv1.Deployment
 	err := kube.Get(ctx, client.ObjectKey{Namespace: ns, Name: provisioner.AutoscalerName(key)}, &d)
-	// A missing Deployment is not placed yet, or sits in a namespace the chart renamed, so it says
-	// nothing.
 	if err != nil || d.Status.AvailableReplicas > 0 {
 		return nil, time.Time{}, false
 	}
@@ -121,7 +111,6 @@ func podReady(p *corev1.Pod) bool {
 	return false
 }
 
-// podWhyNotRunning is the reason a container waits or ended with, else the scheduler's.
 func podWhyNotRunning(p *corev1.Pod) string {
 	for i := range p.Status.ContainerStatuses {
 		cs := &p.Status.ContainerStatuses[i]

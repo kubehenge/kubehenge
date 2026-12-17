@@ -24,7 +24,6 @@ func cond(t string, s metav1.ConditionStatus) metav1.Condition {
 func k3sCluster() *clusterv1.Cluster {
 	c := &clusterv1.Cluster{}
 	c.Spec.Topology.Version = "v1.37.2+k3s1"
-	// What Cluster API writes for a provider on the older contract: 0 available, as seen on k3s.
 	c.Status.ControlPlane = &clusterv1.ClusterControlPlaneStatus{
 		DesiredReplicas: ptr.To[int32](1), ReadyReplicas: ptr.To[int32](1), AvailableReplicas: ptr.To[int32](0),
 	}
@@ -96,14 +95,12 @@ func TestFillControlPlaneKeepsAReportingControlPlane(t *testing.T) {
 
 func TestFillControlPlaneKeepsAnyOtherUnknown(t *testing.T) {
 	t.Parallel()
-	// A Machine that reports UpToDate: the provider reports, so its Unknown stays.
 	c := k3sCluster()
 	v := viewOfCluster(c)
 	fillControlPlane(c, &v, []clusterv1.Machine{cpMachine("v1", cond(clusterv1.MachineUpToDateCondition, metav1.ConditionUnknown))})
 	if !slices.Contains(conditionTypes(&v), clusterv1.ClusterControlPlaneMachinesUpToDateCondition) {
 		t.Fatalf("the condition left out while a Machine reports UpToDate: %v", conditionTypes(&v))
 	}
-	// Another condition Unknown stays too.
 	c = k3sCluster()
 	c.Status.Conditions = append(c.Status.Conditions, cond(clusterv1.ClusterWorkersAvailableCondition, metav1.ConditionUnknown))
 	v = viewOfCluster(c)
@@ -111,7 +108,6 @@ func TestFillControlPlaneKeepsAnyOtherUnknown(t *testing.T) {
 	if !slices.Contains(conditionTypes(&v), clusterv1.ClusterWorkersAvailableCondition) {
 		t.Fatalf("another Unknown left out: %v", conditionTypes(&v))
 	}
-	// No control-plane Machine at all says nothing of why.
 	c = k3sCluster()
 	v = viewOfCluster(c)
 	fillControlPlane(c, &v, nil)

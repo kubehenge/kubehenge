@@ -16,8 +16,6 @@ import (
 
 const volumeWaking = "the backup volume is waking. Try again in a minute"
 
-// removedEtcdSnapshots lists the removed clusters of a namespace whose snapshots the backup volume
-// keeps, those the user may see in the pool the cluster had.
 func (s *Server) removedEtcdSnapshots(w http.ResponseWriter, r *http.Request, u user) {
 	ctx, cancel := context.WithTimeout(r.Context(), etcdStoreTimeout)
 	defer cancel()
@@ -59,8 +57,6 @@ func (s *Server) removedEtcdSnapshots(w http.ResponseWriter, r *http.Request, u 
 	writeJSON(w, http.StatusOK, seen)
 }
 
-// deleteRemovedEtcdSnapshots deletes a removed cluster's snapshots on the backup volume and its
-// backup keys. It takes the privilege a deletion of the cluster took, and the typed name.
 func (s *Server) deleteRemovedEtcdSnapshots(w http.ResponseWriter, r *http.Request, u user) {
 	namespace, name := r.PathValue("namespace"), r.PathValue("name")
 	pool, err := s.poolPath(namespace, name)

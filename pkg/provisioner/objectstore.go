@@ -19,19 +19,13 @@ import (
 )
 
 const (
-	// storePartSize is the part a streamed upload is sent in. The client holds one part in memory at
-	// a time, so a snapshot of any size uploads in this much. A part this size allows objects of
-	// 80 GiB in the 10,000 parts S3 takes.
-	storePartSize = 8 << 20
-	// storeDialTimeout and storeResponseTimeout bound reaching the store and its first answer. A
-	// transfer itself takes as long as it takes.
+	// S3 takes at most 10,000 parts, so 8 MiB parts allow objects of 80 GiB.
+	storePartSize        = 8 << 20
 	storeDialTimeout     = 10 * time.Second
 	storeResponseTimeout = time.Minute
-	// awsEndpoint is where a target without an endpoint of its own is: Amazon S3.
-	awsEndpoint = "s3.amazonaws.com"
+	awsEndpoint          = "s3.amazonaws.com"
 )
 
-// StoredObject is an object in a target, with the metadata it was stored with, by lower-case name.
 type StoredObject struct {
 	Key      string
 	Size     int64
@@ -39,36 +33,23 @@ type StoredObject struct {
 	Metadata map[string]string
 }
 
-// ObjectStore is a cluster's way into its backup target's bucket.
 type ObjectStore interface {
-	// Put streams r into key with metadata and reports the bytes stored.
 	Put(ctx context.Context, key string, r io.Reader, metadata map[string]string) (int64, error)
-	// List lists the objects under prefix, with their size and time. Their metadata is Stat's.
 	List(ctx context.Context, prefix string) ([]StoredObject, error)
-	// Stat reads one object's size and metadata.
 	Stat(ctx context.Context, key string) (StoredObject, error)
-	// Get streams an object.
 	Get(ctx context.Context, key string) (io.ReadCloser, error)
-	// Remove deletes an object. One that is gone already is no error.
 	Remove(ctx context.Context, key string) error
-	// PresignGet is a URL anyone may fetch the object with until it expires.
 	PresignGet(ctx context.Context, key string, expires time.Duration) (string, error)
 }
 
-// ErrNoObject is what an ObjectStore answers for an object that is not there.
 var ErrNoObject = errors.New("no such object")
 
-// OpenStore reaches a target with the access key of a backup credential.
 type OpenStore func(t *BackupTarget, credential map[string][]byte) (ObjectStore, error)
 
-// OpenTarget reaches a target's bucket over HTTPS with an access key, verifying the store's
-// certificate against the system's CAs and the target's own.
 func OpenTarget(t *BackupTarget, credential map[string][]byte) (ObjectStore, error) { //nolint:ireturn // an OpenStore, which tests stand in for with stores of their own
 	return OpenTargetVia(nil, t, credential)
 }
 
-// OpenTargetVia is OpenTarget over transport, which then carries the proxy and every authority the
-// connection trusts, the target's own included. Nil reaches the target as OpenTarget does.
 func OpenTargetVia(transport http.RoundTripper, t *BackupTarget, credential map[string][]byte) (ObjectStore, error) { //nolint:ireturn // as OpenTarget
 	endpoint, lookup := awsEndpoint, minio.BucketLookupAuto
 	if t.Endpoint != "" {
@@ -101,8 +82,6 @@ func OpenTargetVia(transport http.RoundTripper, t *BackupTarget, credential map[
 	return &s3Store{client: c, bucket: t.Bucket}, nil
 }
 
-// targetTransport reaches a target over HTTPS, verifying its certificate against the system's CAs
-// and the target's own.
 func targetTransport(t *BackupTarget) (*http.Transport, error) {
 	roots, err := x509.SystemCertPool()
 	if err != nil {
@@ -121,8 +100,6 @@ func targetTransport(t *BackupTarget) (*http.Transport, error) {
 	}, nil
 }
 
-// serves tells whether a link Velero signed leads to the target itself, the one place the SSE-C
-// key sent with it may go.
 func (t *BackupTarget) serves(link string) bool {
 	u, err := url.Parse(link)
 	if err != nil || u.Scheme != "https" || u.User != nil {

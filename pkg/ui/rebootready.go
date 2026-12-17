@@ -10,7 +10,6 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/pve"
 )
 
-// rebootReadyView says whether Proxmox VE hosts may be rebooted, as `kubehenge appliance
 // ready-for-reboot` does. Answer is for the node the request names, or for all of them.
 type rebootReadyView struct {
 	provisioner.RebootReadiness
@@ -18,9 +17,6 @@ type rebootReadyView struct {
 	Answer provisioner.RebootAnswer `json:"answer"`
 }
 
-// rebootReady answers whether every etcd member of the management cluster and the workload clusters
-// is healthy and, with ?node=, whether that Proxmox VE node's guests can go away without costing an
-// etcd its quorum. The CLI and the Administration page both read this one answer.
 func (s *Server) rebootReady(w http.ResponseWriter, r *http.Request, u user) {
 	if !s.require(w, r, u, "/", setupPrivileges...) {
 		return
@@ -41,8 +37,6 @@ func (s *Server) rebootReady(w http.ResponseWriter, r *http.Request, u user) {
 	writeJSON(w, http.StatusOK, rebootReadyView{RebootReadiness: readiness, Answer: readiness.For(r.URL.Query().Get("node"))})
 }
 
-// rebootReadiness joins the management cluster's etcd members, read now, with the record the
-// controller keeps of the workload clusters'.
 func (s *Server) rebootReadiness(ctx context.Context, kube client.Client, ticket *pve.Ticket) (provisioner.RebootReadiness, error) {
 	record, found, err := provisioner.ReadEtcdHealth(ctx, kube, s.ClassNamespace)
 	if err != nil {
@@ -67,9 +61,6 @@ func (s *Server) rebootReadiness(ctx context.Context, kube client.Client, ticket
 	return readiness, nil
 }
 
-// managementPlaces is the Proxmox VE node each VM of the management pool runs on, by VM name, as
-// the signed-in user sees them. The controller's token cannot see that pool. A name two VMs share
-// is left out, since either could be the node's.
 func (s *Server) managementPlaces(ctx context.Context, ticket *pve.Ticket) (map[string]string, error) {
 	members, err := s.Accounts.PoolMembers(ctx, ticket, managementPool)
 	if err != nil {

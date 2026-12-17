@@ -1,10 +1,3 @@
-{{- /*
-The operator installs each provider after Helm has created its object, so Helm's own wait returns while
-the providers' webhooks are still starting and anything applied next is refused. This Job holds the
-release until the operator has applied every provider's current spec and each provider's Deployment
-has rolled out, and all of it has held for 30 seconds (`kubehenge wait providers`). It reads only the Secrets the operator caches each
-provider's manifests in, named as the operator names them, for the hash of what it applied.
-*/ -}}
 {{- $hook := dict "helm.sh/hook" "post-install,post-upgrade" "helm.sh/hook-delete-policy" "before-hook-creation,hook-succeeded" }}
 {{- $types := dict "CoreProvider" "core" "BootstrapProvider" "bootstrap" "ControlPlaneProvider" "control-plane" "InfrastructureProvider" "infrastructure" "IPAMProvider" "ipam" "AddonProvider" "addon" }}
 {{- $caches := dict }}
@@ -94,7 +87,6 @@ metadata:
     {{- toYaml $hook | nindent 4 }}
 spec:
   backoffLimit: 0
-  # Past the command's own timeout, so that the Job fails with the command's account of why.
   activeDeadlineSeconds: {{ add .Values.waitTimeoutSeconds 60 }}
   template:
     spec:

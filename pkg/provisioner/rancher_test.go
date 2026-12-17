@@ -65,8 +65,6 @@ func TestRancherName(t *testing.T) {
 	}
 }
 
-// clusterWithRancher is a cluster with Rancher switched on or off, on control planes as large as
-// Rancher needs.
 func clusterWithRancher(name string, install bool) *clusterv1.Cluster {
 	c := networkCluster("192.168.1.1", 16)
 	c.Spec.Topology.Variables = append(c.Spec.Topology.Variables, clusterv1.ClusterVariable{Name: "rancher", Value: apiextensionsv1.JSON{
@@ -103,7 +101,6 @@ func TestRancherNeedsFourVCPUsOnEveryNode(t *testing.T) {
 		{"the class's default two", func(c *clusterv1.Cluster) { setCores(c, "controlPlaneMachine", "") }, "control planes have 2"},
 		{"cores left to the default", func(c *clusterv1.Cluster) { setCores(c, "controlPlaneMachine", `{"memoryMiB":8192}`) }, "control planes have 2"},
 		{"workers on the default", func(c *clusterv1.Cluster) { workers(c, 2, "") }, "pool Workers has 2"},
-		// Beside a pool of the user's named workers, the default pool keeps its own name.
 		{"beside a pool named workers", func(c *clusterv1.Cluster) {
 			workers(c, 2, "")
 			mine := c.Spec.Topology.Workers.MachineDeployments[0]
@@ -161,7 +158,6 @@ func TestClusterValidatorHoldsChangesToRancher(t *testing.T) {
 	if _, err := v.ValidateUpdate(ctx, on, small(on)); err == nil {
 		t.Error("a Rancher cluster's control planes cut to two vCPUs")
 	}
-	// Already short before the change: an unrelated edit goes through.
 	edited := small(on)
 	edited.Labels = map[string]string{"team": "a"}
 	if _, err := v.ValidateUpdate(ctx, small(on), edited); err != nil {
@@ -170,14 +166,12 @@ func TestClusterValidatorHoldsChangesToRancher(t *testing.T) {
 	if _, err := v.ValidateCreate(ctx, small(on)); err == nil {
 		t.Error("a new Rancher cluster on two vCPUs")
 	}
-	// With a worker, so that its control planes run no workloads.
 	plain := small(off)
 	plain.Spec.Topology.Workers.MachineDeployments = []clusterv1.MachineDeploymentTopology{{Class: "worker", Name: "md-0", Replicas: new(int32(1))}}
 	if _, err := v.ValidateCreate(ctx, plain); err != nil {
 		t.Errorf("a new cluster without Rancher on two vCPUs: %v", err)
 	}
 
-	// A second Rancher, switched on after creation.
 	first := clusterWithRancher("rancher", true)
 	h2, _ := hooksFor(t, first)
 	h2.RancherKubernetes = KubernetesMinors{Min: 34, Max: 37}
@@ -270,8 +264,6 @@ func TestOneRancherOnly(t *testing.T) {
 	}
 }
 
-// A client that skips the hooks' and the interface's checks gets no second Rancher, and the first
-// stays the one every cluster registers with.
 func TestSecondRancherIsNeverInstalled(t *testing.T) {
 	t.Parallel()
 	withRancher := func(name string, created time.Time) *clusterv1.Cluster {
@@ -307,8 +299,6 @@ func TestSecondRancherIsNeverInstalled(t *testing.T) {
 	}
 }
 
-// Rancher set on a cluster whose Kubernetes it does not run on is not installed. One installed
-// before stays.
 func TestRancherOutsideItsKubernetesIsNotInstalled(t *testing.T) {
 	t.Parallel()
 	c := storageCluster()
@@ -342,8 +332,6 @@ func TestRancherOutsideItsKubernetesIsNotInstalled(t *testing.T) {
 	}
 }
 
-// The registrar waits for no timer: a cluster becoming available, or Rancher's cluster changing,
-// brings the clusters concerned back.
 func TestRegistrarFollowsRancherAndAvailability(t *testing.T) {
 	t.Parallel()
 	rancher := clusterWithRancher("rancher", true)
@@ -377,7 +365,6 @@ func TestRegistrarFollowsRancherAndAvailability(t *testing.T) {
 	}
 }
 
-// rancherAPI is a fake of the Kubernetes API of Rancher's cluster.
 func rancherAPI(t *testing.T, objs ...client.Object) client.Client {
 	t.Helper()
 	scheme := runtime.NewScheme()
@@ -411,7 +398,6 @@ func TestDeregister(t *testing.T) {
 	if done, err := rs.deregister(ctx, cluster()); err != nil || done {
 		t.Fatalf("first pass: done %v, %v", done, err)
 	}
-	// The fake deletes at once. Rancher keeps the object until its clean-up in the cluster ran.
 	if done, err := rs.deregister(ctx, cluster()); err != nil || !done {
 		t.Fatalf("second pass: done %v, %v", done, err)
 	}

@@ -93,7 +93,6 @@ func TestPlan(t *testing.T) {
 			if (got.Bake == nil) != (tt.want.Bake == nil) || (got.Bake != nil && *got.Bake != *tt.want.Bake) {
 				t.Errorf("Plan().Bake = %+v, want %+v", got.Bake, tt.want.Bake)
 			}
-			// RequestOf reads the node OS lines a refresh builds again. A Talos template's line names no node OS.
 			if got.Refreshed() {
 				if back, ok := RequestOf(got.Tags); !ok || back.NodeOS != got.Bake.NodeOS || back.Distribution != tt.req.Distribution ||
 					back.KubernetesVersion != tt.req.KubernetesVersion {
@@ -106,8 +105,6 @@ func TestPlan(t *testing.T) {
 
 func TestPlanTagSetsAreUnique(t *testing.T) {
 	t.Parallel()
-	// capmox needs exactly one template per tag set, so no two requests may collide. RKE2 and k3s
-	// each install their own SELinux policy, so each has its own line.
 	reqs := []Request{
 		{Distribution: Talos, TalosVersion: "v1.14.2"},
 		{Distribution: Talos, TalosVersion: "v1.14.1"},
@@ -143,7 +140,6 @@ func TestPlanRejects(t *testing.T) {
 		{Distribution: Talos, TalosVersion: "v1.14"},
 		{Distribution: RKE2, NodeOS: NodeOS{Family: "debian", Release: "13"}},
 		{Distribution: RKE2, NodeOS: NodeOS{Family: almaLinuxName, Release: "9"}},
-		// Not released yet, which no template is built of.
 		{Distribution: K3s, NodeOS: NodeOS{Family: leapName, Release: "16.1"}},
 		{Distribution: Kubeadm},
 		{Distribution: Kubeadm, KubernetesVersion: "latest"},
@@ -198,8 +194,6 @@ func TestRequestOfRefusesWhatNoLineIs(t *testing.T) {
 	}
 }
 
-// ParseTags keeps the tags Kubehenge names a template by, and leaves out a user's own and those an
-// older Kubehenge wrote.
 func TestParseTags(t *testing.T) {
 	t.Parallel()
 	got := ParseTags("talos;Kubehenge, talos-v1.14.2;;mine hw-ssd;build-202611261109;rke2-almalinux-10-fips")
@@ -209,9 +203,6 @@ func TestParseTags(t *testing.T) {
 	}
 }
 
-// Every template carries at most three tags, and Cluster API's Proxmox VE provider, which picks the
-// one template whose tags hold all of a selector's (uniqueSubset), finds each build in a pool of
-// several lines and builds. A tag a user adds to a template changes neither.
 func TestEachBuildIsTheOneMatchOfItsTags(t *testing.T) {
 	t.Parallel()
 	var pool [][]string
@@ -244,7 +235,6 @@ func TestEachBuildIsTheOneMatchOfItsTags(t *testing.T) {
 			pool = append(pool, build.Tags)
 		}
 	}
-	// The user's own tag on one build.
 	pool[3] = NormaliseTags(append(slices.Clone(pool[3]), "team-a"))
 	matches := func(selector []string) int {
 		n := 0

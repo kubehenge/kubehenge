@@ -27,8 +27,7 @@ func replyData(t *testing.T, w http.ResponseWriter, data any) {
 	}
 }
 
-// refuseInStatusLine answers as Proxmox VE does, with its message in the status line, which
-// net/http cannot write.
+// Proxmox VE puts its message in the status line, which net/http cannot write.
 func refuseInStatusLine(t *testing.T, w http.ResponseWriter, line string) {
 	t.Helper()
 	conn, _, err := http.NewResponseController(w).Hijack()
@@ -40,7 +39,6 @@ func refuseInStatusLine(t *testing.T, w http.ResponseWriter, line string) {
 	_, _ = io.WriteString(conn, "HTTP/1.1 "+line+"\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
 }
 
-// signedIn is the ticket a request carries, nil when none.
 func signedIn(r *http.Request) *Ticket {
 	c, err := r.Cookie("PVEAuthCookie")
 	if err != nil {
@@ -69,8 +67,6 @@ func serveAPI(t *testing.T, mux *http.ServeMux) *Accounts {
 	return a
 }
 
-// clusterResources is /cluster/resources as Proxmox VE filters it per user: alice holds
-// Datastore.Audit and Sys.Audit everywhere, bob only on node one.
 func clusterResources(t *testing.T) *Accounts {
 	t.Helper()
 	mux := http.NewServeMux()
@@ -199,7 +195,6 @@ func TestNodesTellOnlineFromOffline(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// A node that is down reports no memory.
 	want := []Node{{Node: "one", Online: true, Memory: 4096, MaxMemory: 16384}, {Node: "two"}}
 	if !reflect.DeepEqual(nodes, want) {
 		t.Errorf("nodes %+v, want %+v", nodes, want)
@@ -449,8 +444,6 @@ func TestNetworkOfABridge(t *testing.T) {
 		case "broken":
 			refuseInStatusLine(t, w, "500 cfs-lock 'file-sdn_cfg' error: got lock request timeout")
 		case "vmbr1", "badparam":
-			// Newer releases refuse the name as a parameter, for a VNet that does not exist and for
-			// one the user may not see alike.
 			field, reason := "vnet", "could not find vnet '"+vnet+"'"
 			if vnet == "badparam" {
 				field, reason = "pending", "type check ('boolean') failed"
@@ -483,7 +476,6 @@ func TestNetworkOfABridge(t *testing.T) {
 	if _, err := a.Network(ctx, alice, "hidden"); !errors.Is(err, ErrForbidden) {
 		t.Errorf("a VNet the user may not see: %v", err)
 	}
-	// Only a VNet Proxmox VE does not know means a plain bridge. Any other failure is no zone at all.
 	for _, bridge := range []string{"broken", "badparam"} {
 		if n, err := a.Network(ctx, alice, bridge); err == nil {
 			t.Errorf("%s: a failed lookup gave %+v", bridge, n)
@@ -493,13 +485,10 @@ func TestNetworkOfABridge(t *testing.T) {
 
 const destroyTask = "UPID:one:0001E240:00A1B2C3:6720F000:qmdestroy:100:alice@pve:"
 
-// taskAPI destroys VMs: 100 in a task that runs for a while and ends well, 101 in one that fails,
-// 102 not at all for want of VM.Allocate, and 103 in one that never ends.
 type taskAPI struct {
-	mu      sync.Mutex
-	deletes []string
-	polls   int
-	// failFirst is how many of the first delete requests Proxmox VE refuses, as with a broken storage.
+	mu        sync.Mutex
+	deletes   []string
+	polls     int
 	failFirst int
 }
 
@@ -616,7 +605,6 @@ func TestDeleteVMStopsWaitingWhenItsContextEnds(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	a := (&taskAPI{}).accounts(t)
-	// Cancelled once the first status has been read, so the wait before the next poll sees it.
 	a.http.Transport = closeHook{next: a.http.Transport, matches: func(r *http.Request) bool { return strings.HasSuffix(r.URL.Path, "/status") }, after: cancel}
 	err := a.DeleteVM(ctx, alice, "one", 103)
 	if !errors.Is(err, context.Canceled) || !strings.Contains(err.Error(), "waiting for proxmox VE task") {

@@ -20,15 +20,12 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/pve"
 )
 
-// protectCall is one call to set or lift a VM's protection, with the tofu command that ran last
-// before it.
 type protectCall struct {
 	vm    int
 	on    bool
 	after string
 }
 
-// protections records the protection calls of a, failing those fail picks.
 type protections struct {
 	mu    sync.Mutex
 	calls []protectCall
@@ -54,7 +51,6 @@ func recordProtections(a *Appliance, fail func(vm managementVM, on bool) error) 
 	return p
 }
 
-// lastTofuCommand is the first argument of the last command the fake OpenTofu ran.
 func lastTofuCommand(a *Appliance) string {
 	raw, _ := os.ReadFile(filepath.Join(a.Dir, "fake-tofu.log"))
 	lines := strings.Split(strings.TrimSpace(string(raw)), "\n")
@@ -67,14 +63,12 @@ func lastTofuCommand(a *Appliance) string {
 	return rec.Args[0]
 }
 
-// change is one entry of a plan as `tofu show -json` prints it.
 type change struct {
 	address string
 	actions []string
 	id      int
 }
 
-// writePlan leaves the plan the fake OpenTofu shows.
 func writePlan(t *testing.T, a *Appliance, changes ...change) {
 	t.Helper()
 	rcs := make([]map[string]any, 0, len(changes))
@@ -104,8 +98,6 @@ func applyWith(t *testing.T, a *Appliance, node string) *JobView {
 	return waitFor(t, a)
 }
 
-// A replace and a scale-down lift protection on exactly the VMs they delete, between reading the
-// plan and applying it. The backups VM and an in-place change keep theirs.
 func TestApplyLiftsProtectionOnTheVMsThePlanDeletes(t *testing.T) {
 	t.Parallel()
 	a, _ := newAppliance(t)
@@ -137,8 +129,6 @@ func TestApplyLiftsProtectionOnTheVMsThePlanDeletes(t *testing.T) {
 	}
 }
 
-// An apply that fails on etcd timing out a request plans and applies again, up to applyAttempts
-// runs in all. Each run lifts and sets again the protection it needs.
 func TestApplyRunsAgainWhileEtcdTimesOut(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -193,16 +183,6 @@ func TestApplyRunsAgainWhileEtcdTimesOut(t *testing.T) {
 	}
 }
 
-// Proxmox VE fails to start a task's worker when another task ends at that moment. A run whose
-// every error is a download it did not start runs again, as those made nothing. A VM's create,
-// which leaves its configuration locked, fails the job at once, as does any other error beside a
-// raced download. A webhook that does not answer yet runs it again too. A refusal fails it, also
-// when Helm joins it to a webhook that did not answer. Each line of races is one run:
-//   - d a raced download, v a raced VM create, n a download that found no file
-//   - w a webhook with no route, c a webhook that refused the connection
-//   - r a webhook that refused the change, j w and r joined by Helm
-//   - k the API server itself refusing the connection
-//   - o a chart registry's outage, m a chart the registry does not have
 func TestApplyRunsAgainWhenARunMadeNothing(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -258,7 +238,6 @@ func TestApplyRunsAgainWhenARunMadeNothing(t *testing.T) {
 	}
 }
 
-// A service stop in the pause before the next run ends the job as a stop mid-run does.
 func TestStopDuringTheEtcdPauseSaysRunItAgain(t *testing.T) {
 	t.Parallel()
 	a, _ := newAppliance(t)
@@ -299,8 +278,6 @@ func TestInPlaceChangeAppliesWithProtectionOn(t *testing.T) {
 	}
 }
 
-// The module leaves protection to the appliance, so a run first sets it again on a node VM its
-// refresh found without it, except one the CSI plugin lifted for a detach and marked.
 func TestApplyProtectsNodeVMsFoundWithoutIt(t *testing.T) {
 	t.Parallel()
 	a, _ := newAppliance(t)
@@ -330,9 +307,6 @@ func TestApplyProtectsNodeVMsFoundWithoutIt(t *testing.T) {
 	}
 }
 
-// The module leaves the node VMs' protection and description alone after creating them, so that an
-// apply in the middle of a detach neither sets the protection the plugin lifted nor takes its marker
-// off. Mocked OpenTofu tests cannot drift a configured attribute, so the module's own text is read.
 func TestModuleLeavesNodeVMProtectionToTheAppliance(t *testing.T) {
 	t.Parallel()
 	raw, err := os.ReadFile(filepath.Join("..", "..", "management-cluster", "proxmox.tf"))
@@ -362,8 +336,6 @@ func TestModuleLeavesNodeVMProtectionToTheAppliance(t *testing.T) {
 	}
 }
 
-// The appliance, the patched CSI plugin and the appliance's end-to-end test name the plugin's marker
-// alike.
 func TestCSIMarkerMatchesThePluginPatch(t *testing.T) {
 	t.Parallel()
 	repo, err := os.OpenRoot(filepath.Join("..", ".."))
@@ -385,8 +357,6 @@ func TestCSIMarkerMatchesThePluginPatch(t *testing.T) {
 	}
 }
 
-// A lift takes the CSI plugin's marker off in the same change, against the configuration it read,
-// and reads it again when the plugin changed it meanwhile.
 func TestLiftTakesTheCSIMarkerOff(t *testing.T) {
 	t.Parallel()
 	var mu sync.Mutex
@@ -409,7 +379,6 @@ func TestLiftTakesTheCSIMarkerOff(t *testing.T) {
 			}
 			puts = append(puts, body)
 			if len(puts) == 1 {
-				// The plugin changed the configuration since it was read.
 				digest++
 				w.WriteHeader(http.StatusInternalServerError)
 				_, _ = w.Write([]byte(`{"data":null}`))
@@ -438,8 +407,6 @@ func TestLiftTakesTheCSIMarkerOff(t *testing.T) {
 	}
 }
 
-// A failed apply sets protection again on what it lifted, and says how to set it by hand where
-// that fails too.
 func TestFailedApplyProtectsTheLiftedVMsAgain(t *testing.T) {
 	t.Parallel()
 	for name, refuse := range map[string]bool{"set again": false, "refused": true} {
@@ -468,8 +435,6 @@ func TestFailedApplyProtectsTheLiftedVMsAgain(t *testing.T) {
 	}
 }
 
-// A lift Proxmox VE refuses stops the run before the apply, with the VMs lifted before it
-// protected again.
 func TestRefusedLiftProtectsTheOthersAgain(t *testing.T) {
 	t.Parallel()
 	a, _ := newAppliance(t)
@@ -512,11 +477,9 @@ func TestRemoveLiftsTheNodeVMsProtectionBeforeTheDestroy(t *testing.T) {
 	if got := p.list(); !slices.Equal(got, want) {
 		t.Fatalf("protection calls %+v, want %+v", got, want)
 	}
-	// Each lift ran after the plan was shown, and the destroy's apply after them.
 	destroyApplied(t, tofuCalls(t, a)[ran:])
 }
 
-// Recreating the VMs of a lost node lifts protection on a VM the targeted plan replaces.
 func TestRecreatingTheVMsLiftsProtectionOnThoseReplaced(t *testing.T) {
 	t.Parallel()
 	a, _ := newAppliance(t)
@@ -535,8 +498,6 @@ func TestRecreatingTheVMsLiftsProtectionOnThoseReplaced(t *testing.T) {
 	}
 }
 
-// Proxmox VE is asked on the node the VM runs on now, which HA may have changed, and a VM that is
-// gone or whose ID another VM holds is passed by.
 func TestSetProtectionFollowsTheVM(t *testing.T) {
 	t.Parallel()
 	var mu sync.Mutex

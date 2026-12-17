@@ -67,8 +67,6 @@ func TestHARulesOfferedByNameAndNodes(t *testing.T) {
 		return cm.Data[HARulesKey]
 	}
 
-	// Names and the nodes each allows only. Neither disabled rules, nor those allowing no node, nor
-	// those the controller keeps for clusters.
 	if err := h.publish(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -86,7 +84,6 @@ func TestHARulesOfferedByNameAndNodes(t *testing.T) {
 		t.Fatalf("after a rule was removed, offered %s", got)
 	}
 
-	// Switched off, the controller withdraws the offer, and finds nothing to withdraw next time.
 	h.Offer = false
 	for range 2 {
 		if err := h.Start(ctx); err != nil {

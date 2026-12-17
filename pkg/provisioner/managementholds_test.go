@@ -11,7 +11,6 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 )
 
-// managementSide is the management cluster's node, its API and the appliance on vmbr0 without a VLAN.
 func managementSide(t *testing.T) *FirewallSources {
 	t.Helper()
 	appliance := &corev1.ConfigMap{
@@ -103,9 +102,6 @@ func TestManagementAddressesAreRefused(t *testing.T) {
 	}
 }
 
-// An appliance with two cards holds each address on the network of its own card, and on no other,
-// also where the management cluster's bridge is not known. An address it recorded no network for
-// is held on the management cluster's.
 func TestApplianceAddressesAreHeldOnItsOwnNetwork(t *testing.T) {
 	t.Parallel()
 	for name, bridge := range map[string]string{"management on vmbr0": "vmbr0", "management bridge not known": ""} {
@@ -150,7 +146,6 @@ func TestApplianceAddressesAreHeldOnItsOwnNetwork(t *testing.T) {
 	}
 }
 
-// onBridge is the cluster with its network on another bridge.
 func onBridge(c *clusterv1.Cluster, bridge string) *clusterv1.Cluster {
 	for i := range c.Spec.Topology.Variables {
 		if c.Spec.Topology.Variables[i].Name == "network" {
@@ -161,9 +156,6 @@ func onBridge(c *clusterv1.Cluster, bridge string) *clusterv1.Cluster {
 	return c
 }
 
-// The hooks that admission and the BeforeClusterCreate hook share refuse the management side's
-// addresses next to another cluster's, in one answer, and let a cluster through where the hooks
-// know no management network.
 func TestHooksRefuseManagementAddresses(t *testing.T) {
 	t.Parallel()
 	kube := fake.NewClientBuilder().WithScheme(testScheme(t)).WithObjects(lbCluster("db", 0, "10.0.0.50-10.0.0.60", "10.0.0.49", "")).Build()
@@ -189,7 +181,6 @@ func TestHooksRefuseManagementAddresses(t *testing.T) {
 	}
 }
 
-// ValidateAddresses gives a client with no webhook the webhook's refusal of another cluster's addresses.
 func TestValidateAddressesRefusesAnotherClustersAddresses(t *testing.T) {
 	t.Parallel()
 	kube := fake.NewClientBuilder().WithScheme(testScheme(t)).WithObjects(lbCluster("db", 0, "10.0.0.50-10.0.0.60", "10.0.0.49", "")).Build()

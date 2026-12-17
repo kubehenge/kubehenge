@@ -14,8 +14,6 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/pve"
 )
 
-// refusingAccounts is Proxmox VE answering with the errors a test sets, and as fakeAccounts
-// otherwise.
 type refusingAccounts struct {
 	*fakeAccounts
 
@@ -66,7 +64,6 @@ func refusing(h *harness) *refusingAccounts {
 	return f
 }
 
-// errorText is the message of an error answer, without its request ID.
 func errorText(t *testing.T, rec *httptest.ResponseRecorder) string {
 	t.Helper()
 	var body struct {
@@ -144,8 +141,6 @@ func TestSignInTellsAStrangerNothingOfProxmoxVEsReasons(t *testing.T) {
 	}
 }
 
-// Fails on a build whose anonymousProxmoxError answers a certificate not valid for the API's URL as
-// "Proxmox VE did not answer", which leaves the administrator nothing to fix.
 func TestSignInNamesTheAddressesProxmoxVEsCertificateIsValidFor(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
@@ -208,7 +203,6 @@ func TestRefusedSecondFactorsSayWhatTheyCanMean(t *testing.T) {
 			if !strings.Contains(rec.Body.String(), tt.want) {
 				t.Errorf("answered %s, want %q", rec.Body, tt.want)
 			}
-			// Proxmox VE hides the cause, so every refusal counts: a locked factor and a guess look alike.
 			for range failuresAllowed - 1 {
 				expect(t, b.do("POST", "/api/session/second-factor", `{"kind":"`+tt.kind+`","code":"000000"}`), http.StatusUnauthorized)
 			}

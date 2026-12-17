@@ -1,12 +1,4 @@
 #!/bin/sh
-# Unit test of charts/kubehenge/files/node-ip.sh on kubeadm's nodes: a stand-in for ip answers with
-# the node's address of each family, and a copy of the script writes the kubelet's arguments and
-# kubeadm's configuration here instead of on the node.
-#
-# The stand-in is a shell function and the copy runs in a subshell that sources it, as each process
-# started costs most of this test's time on Windows.
-#
-#   test/unit/node-ip.sh
 set -eu
 
 here=$(dirname "$0")
@@ -15,7 +7,6 @@ root=$(mktemp -d)
 trap 'rm -rf "${root}"' EXIT
 
 passes=0 failures=0 got=
-# expect <what> <wanted> <command>...: whether the command sets got to what is wanted.
 expect() {
     what=$1 wanted=$2
     shift 2
@@ -29,8 +20,6 @@ expect() {
     fi
 }
 
-# The placeholder the ClusterClass sets for init and for a control-plane join is the one the script
-# replaces.
 placeholders() {
     got=$(grep -c -F 'advertiseAddress: kubehenge-node-address' "${chart}/templates/kubeadm.yaml")
 }
@@ -47,10 +36,8 @@ if grep -q -e ' /etc/' -e ' /run/' "${root}/node-ip.sh"; then
     exit 1
 fi
 
-# Not ipv4 and ipv6, which the sourced script sets for itself.
 node_ipv4=10.0.0.12
 node_ipv6=fd99:20:99::22
-# The node's routes as iproute2 prints them, each family's only where the node has it.
 ip() {
     case "$*" in
         "-4 -o route get 192.0.2.1")
@@ -63,7 +50,6 @@ ip() {
     esac
 }
 
-# The configuration CABPK writes, as kubeadm's v1beta4: $1 is init or join, $2 the advertised address.
 config() {
     case "$1" in
         init) printf 'apiVersion: kubeadm.k8s.io/v1beta4\nkind: InitConfiguration\nlocalAPIEndpoint:\n  advertiseAddress: %s\nnodeRegistration:\n  name: node\n' "$2" > "${root}/kubeadm.yaml" ;;
@@ -74,7 +60,6 @@ config() {
     esac
 }
 
-# node <families, or "" for none named> <kubeadm configuration> [placeholder]: a node before the script.
 node() {
     rm -f "${root}/ip-families" "${root}/kubelet" "${root}/kubeadm.yaml" "${root}/kubeadm-join-config.yaml"
     has_ipv4=''
@@ -96,7 +81,6 @@ run() {
         got=$?
     fi
 }
-# advertised <file>: sets got to the address the configuration advertises.
 advertised() {
     got=$(sed -n 's/^ *advertiseAddress: //p' "${root}/$1")
 }

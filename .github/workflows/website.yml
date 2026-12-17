@@ -1,8 +1,6 @@
 ---
 name: website
 
-# kubehenge.dev: built on every pull request that could change it, so a broken link fails there, and
-# published from main, with the release index appliances read signed again every week.
 on:
   pull_request:
     paths:
@@ -23,8 +21,6 @@ on:
       - scripts/fetch.sh
       - scripts/changelog.sh
       - .github/workflows/website.yml
-  # An index runs out two weeks after it is signed (pkg/release); a weekly run leaves a week to
-  # spare. release.yml starts a run as well once it publishes a release.
   schedule:
     - cron: '23 4 * * 1'
   workflow_dispatch:
@@ -44,9 +40,8 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # Sigstore's trusted root, fetched with retries in a job of its own, so that the index job below
-  # checks its binary's provenance without dialling Sigstore's TUF server and still runs no code of
-  # the repository.
+  # Sigstore's trusted root is fetched with retries in a job of its own, so no other job dials its
+  # TUF server.
   trusted-root:
     name: Sigstore's trusted root
     if: >-
@@ -79,11 +74,6 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-  # The latest release's index, signed again with a new expiry, so that an index held back from an
-  # appliance stops being taken within two weeks. The only job here that holds the release key (the
-  # release-index environment's secret, deployable from main alone). It checks out nothing and runs
-  # no code but the kubehenge binary of the latest release, checked against its provenance, which
-  # renews only an index its release keys signed and signs only with those keys.
   index:
     name: Release index
     needs: trusted-root
@@ -132,8 +122,6 @@ jobs:
             --custom-trusted-root "$RUNNER_TEMP/sigstore/trusted_root.json"
           tar -xzf "$archive" -C "$RUNNER_TEMP" ./bin/kubehenge
           kubehenge=$RUNNER_TEMP/bin/kubehenge
-          # Every release since renew came in has it. A failure here must stop the deploy, as a
-          # site published without its index leaves every appliance unable to find a release.
           mkdir -p index/releases
           "$kubehenge" release renew "$latest/index.json" > index/releases/index.json
           trap 'rm -f "$RUNNER_TEMP"/release*.key' EXIT
@@ -144,8 +132,6 @@ jobs:
             set -- "$@" "$RUNNER_TEMP/release-next.key"
           fi
           "$kubehenge" release sign "$@" index/releases/index.json
-          # What goes out verifies with the release keys this binary carries, which an appliance's
-          # update check verifies with, and its newest release is the one just published.
           "$kubehenge" release renew index/releases/index.json > /dev/null ||
             fail "the index just signed does not verify with the release keys"
           saw=$(jq -r '[.releases[].version] | sort_by(split(".") | map(tonumber)) | last' \
@@ -165,8 +151,6 @@ jobs:
   build:
     name: Build
     needs: [trusted-root, index]
-    # A pull request and a dispatched check skip the index; the site is built all the same. A failed
-    # trusted root skips the index, and the site must not then go out without it.
     if: >-
       ${{ !cancelled() && needs.trusted-root.result != 'failure'
         && needs.index.result != 'failure' }}
@@ -178,7 +162,6 @@ jobs:
           persist-credentials: false
           # The pages' last-updated dates come from their history.
           fetch-depth: 0
-      # Only main saves, so a pull request's entry never pushes main's out of the cache.
       - id: cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -191,9 +174,6 @@ jobs:
         run: |
           scripts/tools.sh "$RUNNER_TEMP/bin" node lychee
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
-      # The page dates are the published site's own pages.json, so no pull request has to carry
-      # them. A missing file means the first deploy. Any other failure stops the build, as an empty
-      # start would give every page today's date.
       - name: Published page dates
         if: github.event_name != 'pull_request' && !inputs.check
         run: |
@@ -212,9 +192,7 @@ jobs:
           PAGES_PREVIOUS: >-
             ${{ github.event_name != 'pull_request' && !inputs.check
             && format('{0}/page-dates/before.json', runner.temp) || '' }}
-      # A link to a page or heading the site does not make fails here, on main as well.
       - run: make website-links
-      # What IndexNow compares: the dates before this deploy and the ones it publishes.
       - if: github.event_name != 'pull_request' && !inputs.check
         run: cp website/.vitepress/dist/pages.json "$RUNNER_TEMP/page-dates/after.json"
       - if: github.event_name != 'pull_request' && !inputs.check
@@ -236,8 +214,6 @@ jobs:
         with:
           name: release-index
           path: website/.vitepress/dist
-      # The index is what every appliance's update check reads, so a site without it, or with a
-      # stale one, must not go out.
       - if: >-
           github.event_name != 'pull_request' && !inputs.check
           && github.repository == 'kubehenge/kubehenge'
@@ -265,8 +241,6 @@ jobs:
         with:
           path: website/.vitepress/dist
 
-  # Lighthouse CI over the built site on loopback, mobile and desktop, against the limits in
-  # website/lighthouserc.cjs. The reports stay with the run, never on a public host.
   lighthouse:
     name: Lighthouse
     if: github.event_name == 'pull_request' || inputs.check
@@ -320,11 +294,7 @@ jobs:
       - id: deploy
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
 
-  # The pages this push changed, sent to IndexNow, which passes them on to Bing, Yandex and the
-  # other engines that take part. A page changed when its fingerprint in pages.json moved, between
-  # the file the site served before this deploy and the one it serves now (the build's artifact).
-  # Google reads the sitemap that robots.txt names. The key is public by design: the engines check
-  # that the site serves it.
+  # IndexNow's key is public by design: the engines check that the site serves it.
   indexnow:
     name: IndexNow
     needs: [build, deploy]

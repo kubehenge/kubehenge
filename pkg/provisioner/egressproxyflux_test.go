@@ -24,7 +24,6 @@ func envNames(t *testing.T, values map[string]any) []string {
 	return names
 }
 
-// Flux's web sign-in calls an external issuer from the operator, which goes through the proxy.
 func TestFluxWebSignInGoesThroughTheProxy(t *testing.T) {
 	t.Parallel()
 	g := &GitOps{Enabled: true, Engine: flux, UI: true, Hostname: "flux.example.org"}
@@ -49,7 +48,6 @@ func TestFluxWebSignInGoesThroughTheProxy(t *testing.T) {
 	}
 }
 
-// A repository over SSH does not go through an HTTP proxy, which the cluster check says.
 func TestSSHRepositoryBehindAProxyWarns(t *testing.T) {
 	t.Parallel()
 	const ssh = `{"enabled":true,"auth":"deployKey","repository":{"url":"ssh://git@git.example.org/a/b.git"}}`

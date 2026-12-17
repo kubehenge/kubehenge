@@ -9,8 +9,6 @@ import (
 	"testing"
 )
 
-// Every user, group and role the module declares is in its proxmox_objects output and in the
-// preflight's names, so that a hand clean and the name check cover it.
 func TestModuleObjectsAreListed(t *testing.T) {
 	t.Parallel()
 	module := os.DirFS("../../management-cluster")
@@ -54,8 +52,6 @@ func TestModuleObjectsAreListed(t *testing.T) {
 	}
 }
 
-// The module's pools and VMs are checked by name, and by ManagementRuns, so a new one fails here
-// until the preflight knows it.
 func assertOnlyListed(t *testing.T, module fs.FS, files []string) {
 	t.Helper()
 	pool := regexp.MustCompile(`(?m)^resource "proxmox_virtual_environment_pool" "\w+"`)

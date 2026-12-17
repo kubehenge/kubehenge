@@ -19,23 +19,15 @@ import (
 )
 
 const (
-	// talosRestorePoll is how often a Talos restore looks at the nodes it waits for.
-	talosRestorePoll = 5 * time.Second
-	// talosServiceEtcd and talosServiceKubelet are the names Talos gives those services.
+	talosRestorePoll    = 5 * time.Second
 	talosServiceEtcd    = "etcd"
 	talosServiceKubelet = "kubelet"
-	// talosEtcdRunning, talosEtcdPreparing and talosEtcdFailed are states Talos gives its etcd
-	// service: running, waiting for a cluster to join or to be bootstrapped, as it does after a
-	// wipe, and given up after a start that failed.
-	talosEtcdRunning   = "Running"
-	talosEtcdPreparing = "Preparing"
-	talosEtcdFailed    = "Failed"
+	talosEtcdRunning    = "Running"
+	talosEtcdPreparing  = "Preparing"
+	talosEtcdFailed     = "Failed"
 )
 
-// talosEtcdStarted says whether etcd runs on the node, restored, and is healthy. Talos leaves etcd
-// Failed when its start fails, as when the image pull lands on a registry backend that lacks the
-// image's signature, and never starts it again by itself. A pull a little later usually works, so
-// a Failed etcd gets the snapshot again from upload and is bootstrapped once more.
+// Talos leaves etcd Failed when its start fails and never starts it again by itself.
 func talosEtcdStarted(ctx context.Context, t TalosNode, upload func(context.Context, TalosNode) error) (bool, error) {
 	etcd, err := t.Service(ctx, talosServiceEtcd)
 	if err != nil || etcd.State != talosEtcdFailed {
@@ -50,17 +42,10 @@ func talosEtcdStarted(ctx context.Context, t TalosNode, upload func(context.Cont
 	return false, stayedFailed(etcd, "starting it again")
 }
 
-// talosEtcdTakesSnapshot says whether a wiped node's etcd takes the snapshot: waiting in Preparing,
-// or Failed, as when its first image pull after the wipe failed. Its data directory is empty in
-// both, which is all Talos asks of an upload and a bootstrap.
 func talosEtcdTakesSnapshot(state string) bool {
 	return state == talosEtcdPreparing || state == talosEtcdFailed
 }
 
-// talosEtcdJoined says whether etcd runs healthy on a node that joins the restored one. Talos
-// leaves a joining etcd Failed the same way. A bootstrap would make that node a cluster of its own,
-// so it is rebooted instead, which starts etcd again to join. from is the boot it was last
-// rebooted from, as a node still shutting down reads Failed too.
 func talosEtcdJoined(ctx context.Context, t TalosNode, from *string, reboot func(context.Context, TalosNode) error) (bool, error) {
 	etcd, err := t.Service(ctx, talosServiceEtcd)
 	if err != nil || etcd.State != talosEtcdFailed {
@@ -79,8 +64,6 @@ func talosEtcdJoined(ctx context.Context, t TalosNode, from *string, reboot func
 	return false, stayedFailed(etcd, "a reboot")
 }
 
-// stayedFailedError is a not-ready error, so that the wait reads etcd again. Its text ends on
-// Talos's reason, which is what shows once the wait runs out, and so says nothing of readiness.
 type stayedFailedError string
 
 func (e stayedFailedError) Error() string { return string(e) }
@@ -94,8 +77,6 @@ func stayedFailed(etcd TalosService, after string) error {
 	return stayedFailedError(fmt.Sprintf("etcd stayed Failed after %s, Talos says %q", after, etcd.Event))
 }
 
-// planTalosRestore writes out the steps that restore a Talos cluster's etcd by hand with talosctl,
-// as the controller does through the Talos API.
 func planTalosRestore(ctx context.Context, c client.Reader, cluster *clusterv1.Cluster, snapshot *EtcdSnapshot) (*EtcdRestorePlan, error) {
 	nodes, err := controlPlaneMachines(ctx, c, cluster)
 	if err != nil {
@@ -137,7 +118,6 @@ func planTalosRestore(ctx context.Context, c client.Reader, cluster *clusterv1.C
 	}}, nil
 }
 
-// prepareTalos checks the snapshot and reaches every control-plane node's Talos API.
 func (run *restoreRun) prepareTalos(ctx context.Context) error {
 	if err := run.knowTalos(ctx); err != nil {
 		return err
@@ -154,15 +134,12 @@ func (run *restoreRun) prepareTalos(ctx context.Context) error {
 	for _, n := range nodes {
 		n.Address = machineAddress(n.object)
 		if run.reset() && n.Machine != run.request.Machine {
-			// Wiped, it would join the reset etcd again as the member that stalled the roll.
 			run.status.Replaced = append(run.status.Replaced, n.Machine)
 			continue
 		}
 		if n.Address == "" {
 			return fmt.Errorf("control-plane machine %s has no address yet. Restore once all are running", n.Machine)
 		}
-		// A node whose API does not answer is left out and made again: its etcd, should it run, is
-		// of the cluster before the restore, whose members the restored one does not let in.
 		answers := func(ctx context.Context, t TalosNode) error {
 			_, err := t.BootID(ctx)
 			return err //nolint:wrapcheck // onTalos names the machine, and the node's error the call
@@ -184,8 +161,6 @@ func (run *restoreRun) prepareTalos(ctx context.Context) error {
 	return nil
 }
 
-// ownSnapshot is a copy of a node's own etcd, taken through its Talos API before the node is
-// wiped, kept in a file of the controller's for as long as the reset runs.
 const ownCopyPattern = "kubehenge-etcd-*.db"
 
 type ownSnapshot struct {
@@ -193,8 +168,6 @@ type ownSnapshot struct {
 	sha256 string
 }
 
-// copyOwnTalos copies the etcd of the node a reset keeps into a file, before anything is wiped.
-// Its member answers for a snapshot without a quorum.
 func (run *restoreRun) copyOwnTalos(ctx context.Context) error {
 	f, created := os.CreateTemp(run.r.ScratchDir, ownCopyPattern)
 	if created != nil {
@@ -232,8 +205,6 @@ func (run *restoreRun) copyOwnTalos(ctx context.Context) error {
 	return run.save(ctx)
 }
 
-// ownCopy is the copy of the kept node's etcd: the one this process took, or the one a restarted
-// controller finds where the status says, if its checksum still matches. Otherwise nil.
 func (run *restoreRun) ownCopy() *ownSnapshot {
 	if run.own != nil || run.status.OwnCopy == "" {
 		return run.own
@@ -251,7 +222,6 @@ func (run *restoreRun) ownCopy() *ownSnapshot {
 	return run.own
 }
 
-// dropOwn deletes the copy a Talos reset took, once the reset has ended.
 func (run *restoreRun) dropOwn() {
 	if run.own != nil {
 		_ = os.Remove(run.own.path)
@@ -262,7 +232,6 @@ func (run *restoreRun) dropOwn() {
 	}
 }
 
-// knowTalos reads the cluster's talosconfig.
 func (run *restoreRun) knowTalos(ctx context.Context) error {
 	if run.r.Talos == nil {
 		return errors.New("this controller does not reach Talos nodes")
@@ -275,10 +244,6 @@ func (run *restoreRun) knowTalos(ctx context.Context) error {
 	return nil
 }
 
-// fetchTalosSnapshot reads the whole snapshot before anything is wiped, checks it against its
-// checksum, and keeps it with its revision moved on (bumpedEtcdSnapshot) for the upload. A reset's
-// copy of the kept node's etcd is no older than anything the cluster's clients saw, so it goes up
-// as it is, only checked.
 func (run *restoreRun) fetchTalosSnapshot(ctx context.Context) error {
 	run.dropTalosSnapshot()
 	if run.reset() {
@@ -303,7 +268,6 @@ func (run *restoreRun) fetchTalosSnapshot(ctx context.Context) error {
 	return nil
 }
 
-// dropTalosSnapshot removes the snapshot fetchTalosSnapshot kept, if any.
 func (run *restoreRun) dropTalosSnapshot() {
 	if run.talosSnapshot != "" {
 		_ = os.Remove(run.talosSnapshot)
@@ -311,8 +275,6 @@ func (run *restoreRun) dropTalosSnapshot() {
 	}
 }
 
-// withSnapshot hands the snapshot to use, and fails when what it read does not match the
-// snapshot's checksum.
 func (run *restoreRun) withSnapshot(ctx context.Context, use func(io.Reader) error) error {
 	name, want := run.snapshot.Name, run.snapshot.SHA256
 	var plain io.ReadCloser
@@ -340,8 +302,6 @@ func (run *restoreRun) withSnapshot(ctx context.Context, use func(io.Reader) err
 	return nil
 }
 
-// wipeTalos resets every control-plane node with etcd's data wiped, and waits until each has booted
-// again. No etcd member of the cluster is then left, which the restored one could take back.
 func (run *restoreRun) wipeTalos(ctx context.Context) error {
 	boots := make([]string, len(run.nodes))
 	for i, n := range run.nodes {
@@ -372,8 +332,6 @@ func (run *restoreRun) wipeTalos(ctx context.Context) error {
 	return nil
 }
 
-// recoverTalosEtcd uploads the fetched snapshot to the first node once its etcd takes one, and
-// bootstraps etcd from it.
 func (run *restoreRun) recoverTalosEtcd(ctx context.Context) error {
 	first := run.nodes[0]
 	err := run.waitTalos(ctx, first, "uploading the snapshot", func(ctx context.Context, t TalosNode) (bool, error) {
@@ -391,8 +349,6 @@ func (run *restoreRun) recoverTalosEtcd(ctx context.Context) error {
 	})
 }
 
-// uploadTalosSnapshot hands the node the snapshot its etcd is restored from: a reset's copy of the
-// node's own etcd, or the fetched snapshot.
 func (run *restoreRun) uploadTalosSnapshot(ctx context.Context, t TalosNode) error {
 	path := run.talosSnapshot
 	if own := run.ownCopy(); run.reset() && own != nil {
@@ -409,8 +365,6 @@ func (run *restoreRun) uploadTalosSnapshot(ctx context.Context, t TalosNode) err
 	return t.UploadEtcdSnapshot(ctx, f) //nolint:wrapcheck // onTalos names the machine, and the node's error the call
 }
 
-// waitTalosEtcd waits until etcd runs on the first node, restored, and is healthy, and then until
-// every other node's etcd has joined it.
 func (run *restoreRun) waitTalosEtcd(ctx context.Context) error {
 	first := run.nodes[0]
 	err := run.waitTalos(ctx, first, "starting etcd", func(ctx context.Context, t TalosNode) (bool, error) {
@@ -437,9 +391,6 @@ func (run *restoreRun) waitTalosEtcd(ctx context.Context) error {
 	return nil
 }
 
-// recoverTalos finishes what a Talos restore that failed did, by the phase it got to. Before
-// anything was wiped, it only unpauses the cluster. Once a node may have been wiped, only the
-// snapshot brings etcd back, so the restore is tried once more from the start.
 func (run *restoreRun) recoverTalos(ctx context.Context, cause error) error {
 	errs := []error{cause}
 	if run.status.Phase == RestorePreparing || run.status.Phase == RestoreFetching {
@@ -473,7 +424,6 @@ func (run *restoreRun) recoverTalos(ctx context.Context, cause error) error {
 	return run.recovered(recoveredRestored, append(errs, run.replace(ctx), run.unpause(ctx)))
 }
 
-// check reads the snapshot again for a restore tried once more, the target with it.
 func (run *restoreRun) check(ctx context.Context) error {
 	if run.target == nil && !run.reset() {
 		if err := run.readSnapshot(ctx); err != nil {
@@ -483,8 +433,6 @@ func (run *restoreRun) check(ctx context.Context) error {
 	return run.fetchTalosSnapshot(ctx)
 }
 
-// knowTalosNodes reads the nodes again for a restore the controller restarted in: the one etcd is
-// restored on first, and every other one not left out.
 func (run *restoreRun) knowTalosNodes(ctx context.Context) error {
 	if run.nodes != nil {
 		return nil
@@ -516,7 +464,6 @@ func (run *restoreRun) knowTalosNodes(ctx context.Context) error {
 	return nil
 }
 
-// onTalos does something through a node's Talos API.
 func (run *restoreRun) onTalos(ctx context.Context, n RestoreNode, do func(context.Context, TalosNode) error) error {
 	if err := run.withTalos(ctx, n, do); err != nil {
 		return fmt.Errorf("control-plane machine %s: %w", n.Machine, err)
@@ -524,7 +471,6 @@ func (run *restoreRun) onTalos(ctx context.Context, n RestoreNode, do func(conte
 	return nil
 }
 
-// withTalos is onTalos with an error that does not name the machine, for a caller that does.
 func (run *restoreRun) withTalos(ctx context.Context, n RestoreNode, do func(context.Context, TalosNode) error) error {
 	t, err := run.r.Talos(ctx, run.talosconfig, n.Address)
 	if err != nil {
@@ -534,9 +480,6 @@ func (run *restoreRun) withTalos(ctx context.Context, n RestoreNode, do func(con
 	return do(ctx, t)
 }
 
-// waitTalos does something through a node's Talos API until it says it is done, for at most
-// guestStepTimeout. A node that does not answer, or is not ready for it yet, is asked again.
-// Any other failure ends the wait.
 func (run *restoreRun) waitTalos(ctx context.Context, n RestoreNode, what string, do func(context.Context, TalosNode) (bool, error)) error {
 	ctx, cancel := context.WithTimeout(ctx, guestStepTimeout)
 	defer cancel()

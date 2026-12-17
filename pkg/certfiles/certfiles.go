@@ -1,6 +1,4 @@
-// Package certfiles reads an administrator's TLS certificate and private key from files in any
-// common format and returns one normalised result. Company certificates arrive as PEM, DER, PKCS#7
-// or PKCS#12, with encrypted keys, in one file or several, and in any order.
+// Package certfiles reads a TLS certificate and private key from files in any common format.
 package certfiles
 
 import (
@@ -18,43 +16,30 @@ import (
 	"software.sslmate.com/src/go-pkcs12"
 )
 
-// maxFileSize stops a wrong file, such as a disk image, from being read into memory.
 const maxFileSize = 1 << 20
 
-// ErrPassphrase means encrypted material needs a passphrase, or the one given is wrong.
 var ErrPassphrase = errors.New("the passphrase is missing or wrong")
 
-// File is one input file. Name appears only in messages.
 type File struct {
 	Name string
 	Data []byte
 }
 
-// Bundle is the certificate and key a set of files holds, ready for tls.X509KeyPair.
 type Bundle struct {
-	// CertPEM holds the leaf, then its intermediates, as CERTIFICATE blocks.
-	CertPEM []byte
-	// KeyPEM is the private key as one unencrypted PKCS#8 block.
-	KeyPEM []byte
-	Leaf   *x509.Certificate
-	// Chain is the leaf followed by its intermediates, the certificates in CertPEM.
-	Chain []*x509.Certificate
-	// Dropped lists the subjects of certificates in the files that are not on the leaf's chain.
-	Dropped []string
-	// Incomplete is set when the chain stops at a certificate whose issuer is in neither the files
-	// nor the roots. MissingIssuer is that issuer's subject.
+	CertPEM       []byte
+	KeyPEM        []byte
+	Leaf          *x509.Certificate
+	Chain         []*x509.Certificate
+	Dropped       []string
 	Incomplete    bool
 	MissingIssuer string
 }
 
-// signingKey is what RSA, ECDSA and Ed25519 private keys offer. Other key types, such as X25519,
-// cannot serve TLS.
 type signingKey interface {
 	crypto.Signer
 	Equal(other crypto.PrivateKey) bool
 }
 
-// material is everything found in the files so far.
 type material struct {
 	certs     []*x509.Certificate
 	certFiles []string
@@ -63,11 +48,6 @@ type material struct {
 	names     []string
 }
 
-// Read finds the one private key in files, the certificate that belongs to it and that
-// certificate's chain. It tries an empty passphrase before passphrase, so material without a
-// passphrase needs none. It returns an error for a leaf that is expired or not yet valid at now,
-// and judges nothing else about the leaf. roots, which may be nil, only completes a chain whose
-// issuer the files lack.
 func Read(files []File, passphrase string, roots *x509.CertPool, now time.Time) (*Bundle, error) {
 	var found material
 	for _, f := range files {
@@ -139,7 +119,6 @@ func (m *material) addKey(parsed crypto.PrivateKey, file string) error {
 	return nil
 }
 
-// read finds the format from the content, since a file's name says little about it.
 func (m *material) read(f File, passphrase string) error {
 	if len(f.Data) == 0 {
 		return fmt.Errorf("%s is empty, not a certificate or private key", f.Name)
@@ -179,7 +158,6 @@ func (m *material) readPEM(f File, passphrase string) error {
 	return nil
 }
 
-// addBlock takes the blocks that hold a certificate or key and reports false for any other.
 func (m *material) addBlock(name string, block *pem.Block, passphrase string) (bool, error) {
 	switch block.Type {
 	case "CERTIFICATE":
@@ -281,14 +259,11 @@ func (m *material) readDER(f File, passphrase string) error {
 	return notUsable(f.Name, nil)
 }
 
-// pfx is what a PKCS#12 file holds: one key, and the leaf followed by its chain.
 type pfx struct {
 	key   crypto.PrivateKey
 	certs []*x509.Certificate
 }
 
-// withPassphrases tries an empty passphrase, which unencrypted and empty-password material needs,
-// and then passphrase. It returns the last attempt's error.
 func withPassphrases[T any](passphrase string, try func(string) (T, error)) (T, error) {
 	got, err := try("")
 	if err != nil && passphrase != "" {

@@ -2,13 +2,11 @@ package ui
 
 import "encoding/json"
 
-// webLink is the address of an add-on's web interface.
 type webLink struct {
 	Name string `json:"name"`
 	URL  string `json:"url"`
 }
 
-// addonLinksOf lists the web interfaces of the add-ons the cluster has on and serves at a host name.
 func addonLinksOf(vars map[string]json.RawMessage) []webLink {
 	type settings struct {
 		Enabled  bool   `json:"enabled"`

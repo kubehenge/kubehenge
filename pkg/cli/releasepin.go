@@ -17,14 +17,10 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
 )
 
-// pinFetchTimeout bounds the read of one release's checksum file and install script.
 const pinFetchTimeout = time.Minute
 
-// defaultClassNamespace is where the chart puts Kubehenge's ClusterClasses and the pins.
 const defaultClassNamespace = "kubehenge-system"
 
-// managementConfigError names the next step where no kubeconfig is set, in place of client-go's advice
-// to set KUBERNETES_MASTER.
 func managementConfigError(direct directWay, err error) error {
 	if clientcmd.IsEmptyConfig(err) {
 		return errors.New(direct.noKubeconfig())
@@ -91,15 +87,12 @@ management cluster's API (KUBECONFIG) and a right to change that ConfigMap.`,
 	return cmd
 }
 
-// releasePin is a release's digests as the interface takes and shows them.
 type releasePin struct {
 	Version string `json:"version"`
 	File    string `json:"file,omitempty"`
 	Script  string `json:"script,omitempty"`
 }
 
-// readPin reads a release's digests, through the interface when c is a client and from here
-// otherwise.
 func readPin(ctx context.Context, c *interfaceClient, version, mirror, mirrorCA string) (provisioner.ReleasePin, error) {
 	if c != nil {
 		pin, err := checkViaInterface(ctx, c, version)
@@ -113,7 +106,6 @@ func readPin(ctx context.Context, c *interfaceClient, version, mirror, mirrorCA 
 	return pin, wrapPin(version, err)
 }
 
-// savePin saves the pin, through the interface when c is a client and to the ConfigMap otherwise.
 func savePin(ctx context.Context, c *interfaceClient, direct directWay, namespace, version string, pin *provisioner.ReleasePin) error {
 	if c != nil {
 		_, err := c.call(ctx, http.MethodPost, "/api/release-pins", releasePin{Version: version, File: pin.File, Script: pin.Script}, nil)
@@ -133,7 +125,6 @@ func wrapPin(version string, err error) error {
 	return nil
 }
 
-// checkViaInterface has the interface read a release's digests.
 func checkViaInterface(ctx context.Context, c *interfaceClient, version string) (provisioner.ReleasePin, error) {
 	var got releasePin
 	if _, err := c.call(ctx, http.MethodPost, "/api/release-pins/check", releasePin{Version: version}, &got); err != nil {
@@ -142,8 +133,6 @@ func checkViaInterface(ctx context.Context, c *interfaceClient, version string) 
 	return provisioner.ReleasePin{File: got.File, Script: got.Script}, nil
 }
 
-// pinChecks reads releases from GitHub, or from the release mirror with its authority, through the
-// proxy the environment names.
 func pinChecks(address, caFile string) (*provisioner.ReleaseChecksums, error) {
 	mirror := provisioner.ReleaseMirror{URL: address}
 	if caFile != "" {
@@ -213,7 +202,6 @@ func wrapPrint(err error) error {
 	return nil
 }
 
-// whoAmI names the operating system user running the command, for the pin's record.
 func whoAmI() string {
 	if u, err := user.Current(); err == nil && u.Username != "" {
 		return u.Username

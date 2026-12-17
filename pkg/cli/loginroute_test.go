@@ -18,14 +18,12 @@ import (
 
 const loginToken = "dev@pve!ci=secret" //nolint:gosec // the fake interface's own
 
-// loginRecorder stands in for the interface and records each request as "METHOD path auth".
 type loginRecorder struct {
-	mu    sync.Mutex
-	seen  []string
-	bodys map[string]string
-	list  []map[string]any
-	job   *appliance.JobView
-	// running has a started build stay running, and failLists fails that many reads of the list after it.
+	mu        sync.Mutex
+	seen      []string
+	bodys     map[string]string
+	list      []map[string]any
+	job       *appliance.JobView
 	running   bool
 	failLists int
 }
@@ -84,7 +82,6 @@ func (f *loginRecorder) requests() []string {
 	return append([]string(nil), f.seen...)
 }
 
-// newLoginRecorder serves one built rke2 template, VM 101, and is signed in to by a token login.
 func newLoginRecorder(t *testing.T) (*loginRecorder, string, string) {
 	t.Helper()
 	line, err := templates.Plan(&templates.Request{Distribution: templates.RKE2})
@@ -105,7 +102,6 @@ func newLoginRecorder(t *testing.T) (*loginRecorder, string, string) {
 	return f, srv.URL, templates.BuildTag(made)
 }
 
-// runSignedIn runs a command with the login of a token at url, or with no login for an empty token.
 func runSignedIn(t *testing.T, url string, args ...string) (string, error) {
 	t.Helper()
 	root := NewRoot()
@@ -208,7 +204,6 @@ func TestReleaseCommandsGoThroughTheLogin(t *testing.T) {
 	}
 }
 
-// Without a login the commands keep their direct way, and the error names the login first.
 func TestTemplateAndReleaseCommandsWithoutALoginNameIt(t *testing.T) {
 	t.Setenv("KUBECONFIG", filepath.Join(t.TempDir(), "missing"))
 	t.Setenv("KUBEHENGE_PROXMOX_TOKEN", "")
@@ -224,8 +219,6 @@ func TestTemplateAndReleaseCommandsWithoutALoginNameIt(t *testing.T) {
 	}
 }
 
-// A flag that has the interface no counterpart sends a signed-in command the direct way. When that
-// way has no token, the error says so and does not send the user to sign in again.
 func TestADirectFlagWhileSignedInIsNamedWhenTheDirectWayHasNoToken(t *testing.T) {
 	t.Setenv("KUBECONFIG", filepath.Join(t.TempDir(), "missing"))
 	t.Setenv("KUBEHENGE_PROXMOX_TOKEN", "")

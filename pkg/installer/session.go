@@ -14,65 +14,39 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/certfiles"
 )
 
-// Session is one install from detection to the summary: the options, what was detected, and the
-// answers so far. It holds no screen, so the terminal and the plain output walk the same road.
 type Session struct {
-	Node  *Node
-	Cfg   Config
-	Facts *Facts
-	CA    *CAChoice
-	// Notices are the one-line decisions made without asking, such as the storage picked.
-	Notices []string
-	// Cautions are what the person has to know before installing, shown in the summary as well as
-	// in the plain output: a choice that leaves part of what they run unable to reach the API.
+	Node     *Node
+	Cfg      Config
+	Facts    *Facts
+	CA       *CAChoice
+	Notices  []string
 	Cautions []string
 
-	// Version is the release being installed, for the summary.
-	Version string
-	// AllowOutside is the user's yes to a static address outside the subnet the node knows of the
-	// network.
-	AllowOutside bool
-	// AddressCheck is the last check of the static address, shown in the summary.
-	AddressCheck AddrCheck
-	// Restored says the answers were read from an earlier run's file, and Dropped names the saved
-	// answers the option checks refused.
-	Restored bool
-	Dropped  []string
-	// NetworkGiven is set when the options already name part of the container's network, which a
-	// saved network then does not replace.
-	NetworkGiven bool
-	// BridgeGiven and VLANGiven say the options name the network and its VLAN.
-	BridgeGiven, VLANGiven bool
-	// HostnameGiven and CTIDGiven say the options name the host name and the container ID, which
-	// saved answers then do not replace.
+	Version                  string
+	AllowOutside             bool
+	AddressCheck             AddrCheck
+	Restored                 bool
+	Dropped                  []string
+	NetworkGiven             bool
+	BridgeGiven, VLANGiven   bool
 	HostnameGiven, CTIDGiven bool
-	// Saved holds the answers of an earlier run, which detect restores.
-	Saved *savedAnswers
-	// AnswersPath is where the answers are saved when the install starts, empty for nowhere.
-	AnswersPath string
+	Saved                    *savedAnswers
+	AnswersPath              string
 
-	// NameCheck is the last lookup of the DNS name, shown in the summary while it fits the options.
 	NameCheck NameCheck
-	// Own is the certificate the files of the options hold, read at the last check.
-	Own *certfiles.Bundle
-	// Now is the clock the certificate checks use, time.Now where nil.
-	Now func() time.Time
+	Own       *certfiles.Bundle
+	Now       func() time.Time
 
-	// vlanAware holds what routeVLANError read of each bridge, as a form checks on every key.
-	vlanAware map[string]bool
-	// bridgeMTUs holds the MTU read of each bridge, for the same reason.
+	vlanAware  map[string]bool
 	bridgeMTUs map[string]int
 }
 
-// Needs lists the questions still open.
 type Needs struct {
 	Network, Bridge, DNS, Storage, TemplateStorage, APIHost, TrustCA, PVEEntry bool
 }
 
-// Any reports whether any question is open.
 func (n Needs) Any() bool { return n != Needs{} }
 
-// Prepare detects the node and refuses what can never work, before any question.
 func (s *Session) Prepare(ctx context.Context) error {
 	s.HostnameGiven, s.CTIDGiven = s.Cfg.Hostname != "", s.Cfg.CTID != ""
 	if s.Cfg.Hostname == "" {
@@ -121,11 +95,6 @@ func (s *Session) Prepare(ctx context.Context) error {
 	return nil
 }
 
-// CheckAddressing settles the static addresses of the options against the network they go on,
-// before anything is created: a prefix from the network's subnet where none is given, a gateway the
-// network supplies where none is given, each address with its gateway, the address inside the
-// network's known subnet, and the address free. The terminal installer asks for another address
-// where this refuses one.
 func (s *Session) CheckAddressing(ctx context.Context) error {
 	c, f := &s.Cfg, s.Facts
 	if err := s.checkStatic6(); err != nil {
@@ -165,7 +134,6 @@ func (s *Session) CheckAddressing(ctx context.Context) error {
 	return nil
 }
 
-// cmpGateway is the gateway the address check tests its probe against.
 func cmpGateway(given, found string) string {
 	if given != "" {
 		return given
@@ -177,7 +145,6 @@ func contains(list []string, want string) bool {
 	return slices.Contains(list, want)
 }
 
-// Questions says which questions the options and the node leave open.
 func (s *Session) Questions() Needs {
 	f, c := s.Facts, &s.Cfg
 	return Needs{
@@ -192,17 +159,13 @@ func (s *Session) Questions() Needs {
 	}
 }
 
-// Ties says what a choice between equal options does: wait for a question, or take the best ranked.
 type Ties int
 
-// What a tie does.
 const (
 	AskTies Ties = iota
 	PickBest
 )
 
-// FillStorages sets each storage that needs no question: the only one that fits, or with PickBest
-// the best ranked.
 func (s *Session) FillStorages(ties Ties) error {
 	c := &s.Cfg
 	if c.Storage == "" {
@@ -241,8 +204,6 @@ func (s *Session) FillStorages(ties Ties) error {
 	return nil
 }
 
-// why says how the storage was picked from the count that take the content. With all of them
-// short of room, the pick is the one with the most free, not the best.
 func why(count int, short bool) string {
 	switch {
 	case count == 1:
@@ -262,8 +223,6 @@ func hasStorage(list []Storage, name string) bool {
 	return false
 }
 
-// ResolveAPI settles the Proxmox VE API's address and the CA it is checked against. With PickBest,
-// a tie goes to the best-ranked candidate. It returns early when the user must pick the address.
 func (s *Session) ResolveAPI(ctx context.Context, ties Ties) error {
 	c := &s.Cfg
 	if c.ProxmoxURL == "" {
@@ -300,8 +259,6 @@ func joinHosts(list []APICandidate) string {
 	return strings.Join(hosts, ", ")
 }
 
-// UnattendedCheck fails for what only a question could settle: an address on a node without DHCP,
-// and a CA nothing vouches for.
 func (s *Session) UnattendedCheck() error {
 	c, f := &s.Cfg, s.Facts
 	if c.Bridge == "" {
@@ -328,7 +285,6 @@ func (s *Session) UnattendedCheck() error {
 	return nil
 }
 
-// checkStatic6 checks a static IPv6 address against its gateway.
 func (s *Session) checkStatic6() error {
 	c := &s.Cfg
 	if !IsIPv6CIDR(c.IP6) {
@@ -344,8 +300,6 @@ func (s *Session) checkStatic6() error {
 	return nil
 }
 
-// apiOnLink reports whether the Proxmox VE API the container will use is in its own subnet, which
-// needs no gateway.
 func (s *Session) apiOnLink(p netip.Prefix) bool {
 	host, _, _ := splitAPI(s.Cfg.ProxmoxURL)
 	if host == "" && len(s.Facts.Candidates) > 0 {
@@ -355,8 +309,6 @@ func (s *Session) apiOnLink(p netip.Prefix) bool {
 	return err == nil && p.Contains(a)
 }
 
-// pickAPIHost sets the API host from the candidates. It reports true when a tie is left for the
-// user to settle.
 func (s *Session) pickAPIHost(ties Ties) (bool, error) {
 	c := &s.Cfg
 	if c.APIHost != "" {
@@ -378,10 +330,6 @@ func (s *Session) pickAPIHost(ties Ties) (bool, error) {
 	return false, nil
 }
 
-// noteAPIFamily notes that the API is reached at an IPv6 address because Proxmox VE's own
-// certificate lacks this node's IPv4 address on the bridge, as on a dual-stack node whose name
-// resolves to its IPv6 address first. Clusters without IPv6 cannot reach it there. A certificate of
-// the administrator's is theirs to choose.
 func (s *Session) noteAPIFamily() {
 	bridge := s.Facts.Prefix.Addr()
 	host, err := netip.ParseAddr(s.Cfg.APIHost)
@@ -398,16 +346,12 @@ func (s *Session) noteAPIFamily() {
 	s.Cautions = append(s.Cautions, apiFamilyCaution(bridge.String()))
 }
 
-// apiFamilyCaution is the text of that note: the cause, then the fix, each short enough for one
-// line of the summary at 80 columns.
 func apiFamilyCaution(ipv4 string) string {
 	return fmt.Sprintf("Clusters without IPv6 need %[1]s in the API certificate. Add it, then pass --proxmox-url https://%[1]s:8006", ipv4)
 }
 
-// checkRouteVLAN refuses the VLAN of the node's default route on its bridge, taken from the route
-// or named by hand, unless the bridge is VLAN aware. On any other bridge the tag makes Proxmox VE
-// create a second bridge and take over the port's VLAN device, which would cut the node's own
-// network.
+// On a bridge that is not VLAN aware the tag makes Proxmox VE create a second bridge and take over
+// the port's VLAN device, which would cut the node's own network.
 func (s *Session) checkRouteVLAN(ctx context.Context) error {
 	f := s.Facts
 	b, v := f.DefaultBridge, f.DefaultVLAN
@@ -420,11 +364,6 @@ func (s *Session) checkRouteVLAN(ctx context.Context) error {
 	return nil
 }
 
-// routeVLANError is the refusal of a bridge and VLAN that are the node's default route device on
-// a bridge that is not VLAN aware, nil for any other pair. A tag on another bridge is the node's own
-// to carry out: Proxmox VE makes a vmbrXvY bridge for a tagged guest on a bridge that is not VLAN aware,
-// and Open vSwitch takes tags natively. The flags, the detected route and the terminal's VLAN field all
-// go through it. Each bridge is read once.
 func (s *Session) routeVLANError(ctx context.Context, bridge, vlan string) error {
 	f := s.Facts
 	b, v := f.DefaultBridge, f.DefaultVLAN
@@ -446,8 +385,6 @@ func (s *Session) routeVLANError(ctx context.Context, bridge, vlan string) error
 		fmt.Sprintf("Make %s VLAN aware in the node's network settings, or name another bridge or VLAN with --bridge and --vlan", b))
 }
 
-// mtuError refuses an MTU above the MTU of the bridge, which would drop the large packets. Each
-// bridge is read once, and one whose MTU cannot be read passes.
 func (s *Session) mtuError(ctx context.Context, bridge, mtu string) error {
 	want, err := strconv.Atoi(mtu)
 	if err != nil || bridge == "" {
@@ -461,7 +398,6 @@ func (s *Session) mtuError(ctx context.Context, bridge, mtu string) error {
 		fmt.Sprintf("Give an MTU of %d or less, or raise the MTU of %s in the node's network settings", have, bridge))
 }
 
-// bridgeMTUOf is the MTU of the bridge, read once, 0 where it cannot be read.
 func (s *Session) bridgeMTUOf(ctx context.Context, bridge string) int {
 	have, read := s.bridgeMTUs[bridge]
 	if !read {
@@ -474,8 +410,6 @@ func (s *Session) bridgeMTUOf(ctx context.Context, bridge string) int {
 	return have
 }
 
-// containerMTU is the MTU Proxmox VE gives the container's interface: the one asked for, else the
-// bridge's. It is 0 where neither is known.
 func (s *Session) containerMTU(ctx context.Context) int {
 	if mtu, err := strconv.Atoi(s.Cfg.MTU); err == nil {
 		return mtu
@@ -490,7 +424,6 @@ func (s *Session) noticef(format string, args ...any) {
 	s.Notices = append(s.Notices, fmt.Sprintf(format, args...))
 }
 
-// CheckOptionFiles checks the files the options name.
 func (c *Config) CheckOptionFiles() error {
 	if c.ProxmoxCA != "" {
 		data, err := os.ReadFile(c.ProxmoxCA)

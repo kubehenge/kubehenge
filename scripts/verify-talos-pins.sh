@@ -1,13 +1,4 @@
 #!/bin/sh
-# Checks that Sidero signed every image a Talos pin names. Each pin line of the pins file holds the
-# digests of Sidero's imager, installer base and extensions image and the QEMU guest agent's, and
-# cosign verifies each digest against the signer management-cluster/talos.tf trusts for
-# ghcr.io/siderolabs/*. cosign reads a digest and ignores any tag beside it, so every reference
-# here is a digest alone. Sidero's tags move, which is why a signature is required. Needs cosign
-# (scripts/tools.sh installs it) and the network, for Sigstore's trust root (fetched once, with
-# retries) and its transparency log.
-#
-#   scripts/verify-talos-pins.sh [<pins file> [<talos.tf>]]
 set -eu
 
 fail() {
@@ -32,8 +23,6 @@ issuer=$(printf '%s\n' "${line}" | sed -n 's|.*issuer = "\([^"]*\)".*|\1|p')
 regex=$(printf '%s\n' "${line}" | sed -n 's|.*subjectRegex = "\([^"]*\)".*|\1|p' | sed 's|\\\\|\\|g')
 [ -n "${issuer}" ] && [ -n "${regex}" ] || fail "${talos_tf} gives no issuer and subject regex for ghcr.io/siderolabs/*"
 
-# The pins as the Go parser reads them: no blank or comment lines, and nothing from " #" on. A line
-# of three fields is an RKE2 or k3s pin, and one of five a Talos pin.
 sed 's|^[[:space:]]*||; s| #.*$||' "${pins}" | awk 'NF && !/^#/' > "${work}/lines"
 bad=$(awk 'NF != 3 && NF != 5' "${work}/lines")
 [ -z "${bad}" ] || fail "${pins} has a pin line of neither three fields nor five: ${bad}"

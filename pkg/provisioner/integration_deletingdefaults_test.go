@@ -31,7 +31,6 @@ func startDeletionAPI(t *testing.T) client.Client {
 	return api.Client
 }
 
-// holdAndDelete makes web hold a finalizer, allows its deletion and deletes it.
 func holdAndDelete(ctx context.Context, t *testing.T, c client.Client) *clusterv1.Cluster {
 	t.Helper()
 	web := &clusterv1.Cluster{Namespace: "team-a", Name: "web"}
@@ -45,8 +44,6 @@ func holdAndDelete(ctx context.Context, t *testing.T, c client.Client) *clusterv
 	return web
 }
 
-// finishDeletion makes the writes a deletion needs, one by one, and ends with the cluster gone. A
-// person's change of the spec in the middle is refused.
 func finishDeletion(ctx context.Context, t *testing.T, c client.Client, web *clusterv1.Cluster) {
 	t.Helper()
 	patch := func(body string) error {
@@ -74,8 +71,6 @@ func finishDeletion(ctx context.Context, t *testing.T, c client.Client, web *clu
 	}
 }
 
-// TestIntegrationDeletionEndsWhereTheClassGainsADefault holds that a class change which Cluster API
-// answers by defaulting a new variable into the cluster does not hold the deletion up.
 func TestIntegrationDeletionEndsWhereTheClassGainsADefault(t *testing.T) { //nolint:paralleltest // starts an API server and ends every child process of the binary after it
 	c := startDeletionAPI(t)
 	ctx := context.Background()
@@ -86,12 +81,12 @@ func TestIntegrationDeletionEndsWhereTheClassGainsADefault(t *testing.T) { //nol
 	}
 	web := holdAndDelete(ctx, t, c)
 
-	// The harness's manager registers no Cluster index by class, so Cluster API's ClusterClass
-	// webhook would fail every update of a class in use. Cluster API's own manager has the index.
 	var configurations admissionregistrationv1.ValidatingWebhookConfigurationList
 	if err := c.List(ctx, &configurations); err != nil {
 		t.Fatal(err)
 	}
+	// The harness's manager registers no Cluster index by class, so Cluster API's ClusterClass
+	// webhook would fail every update of a class in use.
 	for i := range configurations.Items {
 		w := &configurations.Items[i]
 		n := len(w.Webhooks)
@@ -113,8 +108,6 @@ func TestIntegrationDeletionEndsWhereTheClassGainsADefault(t *testing.T) { //nol
 	finishDeletion(ctx, t, c, web)
 }
 
-// TestIntegrationDeletionEndsOfAClusterMadeBeforeItsClassWasPassed holds the same for a cluster
-// whose defaults were never stored, since Cluster API had not passed its class when it was made.
 func TestIntegrationDeletionEndsOfAClusterMadeBeforeItsClassWasPassed(t *testing.T) { //nolint:paralleltest // starts an API server and ends every child process of the binary after it
 	c := startDeletionAPI(t)
 	ctx := context.Background()

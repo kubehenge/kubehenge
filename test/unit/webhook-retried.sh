@@ -1,8 +1,4 @@
 #!/bin/sh
-# Unit test of webhook_retried in test/e2e/common.sh, which tries a write to the API again while
-# an admission webhook cannot be reached, against a stand-in kubectl.
-#
-#   test/unit/webhook-retried.sh
 set -eu
 
 here=$(dirname "$0")
@@ -13,7 +9,6 @@ mkdir "${root}/bin"
 . "${here}/../e2e/common.sh"
 
 passes=0 failures=0
-# expect <what> <wanted> <got>
 expect() {
     if [ "$3" = "$2" ]; then
         passes=$((passes + 1))
@@ -23,8 +18,6 @@ expect() {
     fi
 }
 
-# A kubectl whose webhook does not answer for the first ${root}/down tries, then patches with a
-# warning, or refuses when asked to.
 cat > "${root}/bin/kubectl" << EOF
 #!/bin/sh
 tries=\$(cat "${root}/tries" 2> /dev/null || echo 0)
@@ -45,8 +38,6 @@ EOF
 chmod +x "${root}/bin/kubectl"
 PATH="${root}/bin:${PATH}"
 
-# write <tries the webhook is down> <kubectl arguments...>: runs the write through webhook_retried,
-# leaving its status, the tries made, its output and its errors in status, tries, out and errors.
 write() {
     echo "$1" > "${root}/down"
     shift

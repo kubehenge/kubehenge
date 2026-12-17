@@ -5,19 +5,14 @@ import { PlanSteps, restoreState } from "./EtcdSnapshots";
 import type { Cluster, Condition, ControlPlaneRecovery } from "./types";
 import { dateTime, Dialog, ErrorBox, Field, Status, age, errorMessage, filled, Said, sentence } from "./ui";
 
-/** The condition Kubehenge's controller sets on a cluster whose only control plane's roll stalled. */
 export const rollStalledCondition = "ControlPlaneRollStalled";
 
-// The controller's message ends in the kubectl command that does what Recover does. The page
-// offers the button, and the command beside it.
 const recoverOr = " with Recover on the cluster's page or: ";
 
-/** rollStall is the cluster's stalled-roll condition while it holds. */
 export function rollStall(c: Cluster): Condition | undefined {
   return c.conditions.find((x) => x.type === rollStalledCondition && x.status === "True");
 }
 
-/** stallText parts the controller's message into what happened and the kubectl command. */
 export function stallText(message: string): { said: string; command?: string } {
   const at = message.indexOf(recoverOr);
   if (at === -1) {
@@ -26,7 +21,6 @@ export function stallText(message: string): { said: string; command?: string } {
   return { said: sentence(message.slice(0, at).replace(/,$/u, "")), command: message.slice(at + recoverOr.length) };
 }
 
-// The control-plane machines that can be kept, the oldest first: the one a roll replaces.
 function keepable(c: Cluster): { name: string; ready: boolean; created: string }[] {
   return (c.machines ?? [])
     .filter((m) => m.role === "control-plane" && m.phase !== "Deleting")
@@ -34,7 +28,6 @@ function keepable(c: Cluster): { name: string; ready: boolean; created: string }
     .map((m) => ({ name: m.name, ready: m.ready, created: m.created }));
 }
 
-/** RollStalled says that the roll of a cluster's only control plane stalled and offers the way out. */
 export function RollStalled({
   cluster: c,
   why,
@@ -52,7 +45,6 @@ export function RollStalled({
   const { said, command } = stallText(stall.message ?? "");
   const down = stall.reason === "APIUnreachable";
   const successor = keepable(c).findLast((m) => !m.ready);
-  // Recover takes what an etcd restore takes: Sys.Modify on the pool, which the kubeconfig needs too.
   const allowed = c.allowed.kubeconfig && !c.deleting;
   return (
     <section aria-label="Stalled control-plane roll" className={down ? "callout callout-error" : "callout"}>
@@ -96,16 +88,12 @@ export function RollStalled({
   );
 }
 
-/** The condition Kubehenge's controller sets on a cluster whose API is silent and whose control planes mostly do not run. */
 export const quorumLostCondition = "ControlPlaneQuorumLost";
 
-/** quorumLoss is the cluster's lost-quorum condition while it holds. */
 export function quorumLoss(c: Cluster): Condition | undefined {
   return c.conditions.find((x) => x.type === quorumLostCondition && x.status === "True");
 }
 
-// The control planes whose VM runs, which etcd can be reset to. Where Proxmox VE does not say which
-// VMs run, every control plane is offered.
 function survivors(c: Cluster): { name: string; ready: boolean; created: string }[] {
   const all = keepable(c);
   const known = (c.machines ?? []).filter((m) => m.role === "control-plane" && m.vm !== undefined);
@@ -119,7 +107,6 @@ function survivors(c: Cluster): { name: string; ready: boolean; created: string 
 const annotateCommand = (c: Cluster, machine: string): string =>
   `kubectl --namespace ${c.namespace} annotate cluster ${c.name} kubehenge.dev/etcd-restore="{\\"machine\\":\\"${machine}\\",\\"at\\":\\"$(date -u +%Y-%m-%dT%H:%M:%SZ)\\"}"`;
 
-/** QuorumLost says that etcd lost its quorum with the control planes that stopped, and offers the way out. */
 export function QuorumLost({
   cluster: c,
   why,
@@ -181,7 +168,6 @@ export function QuorumLost({
   );
 }
 
-/** RecoveryState is how the last recovery of the control plane went, or is going. */
 export function RecoveryState({ cluster: c }: { cluster: Cluster }): JSX.Element | null {
   const r = c.recovery;
   if (r === undefined) {
@@ -221,7 +207,6 @@ function RecoverDialog({
   onDone,
 }: {
   cluster: Cluster;
-  /** The machines that may be kept. Unset, every control plane. */
   choices?: { name: string; ready: boolean }[];
   warning?: string;
   onClose: () => void;
@@ -229,8 +214,6 @@ function RecoverDialog({
 }): JSX.Element {
   const machines = choices ?? keepable(c);
   const [keep, setKeep] = useState(machines[0]?.name ?? "");
-  // What the server said, with the machine it was asked about, so that a newly picked machine shows
-  // as being checked until its own answer comes.
   const [answer, setAnswer] = useState<{ keep: string; how: ControlPlaneRecovery }>();
   const how = answer?.keep === keep ? answer.how : undefined;
   const [typed, setTyped] = useState("");

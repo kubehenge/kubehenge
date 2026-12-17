@@ -17,8 +17,6 @@ const (
 	ownProxyURL        = "http://own.example.org:3128"
 )
 
-// withManagementProxy are the helm arguments of a management side behind a proxy that re-signs
-// TLS, as the module passes them on, and a line of that proxy's authority to look for.
 func withManagementProxy(t *testing.T) ([]string, string) {
 	t.Helper()
 	ca := siteCA(t, "inspecting")
@@ -33,8 +31,6 @@ func withManagementProxy(t *testing.T) ([]string, string) {
 	}, strings.Split(ca, "\n")[1]
 }
 
-// egressCases are a cluster's egressProxy: unset, unset with exceptions of its own, its own proxy
-// and none.
 var egressCases = map[string]string{
 	"unset":          `{}`,
 	"own exceptions": `{"egressProxy": {"noProxy": [".own.example.org"]}}`,
@@ -42,7 +38,6 @@ var egressCases = map[string]string{
 	"disabled":       `{"egressProxy": {"disabled": true}}`,
 }
 
-// egressVariables are bareNet's variables with the case's egressProxy.
 func egressVariables(t *testing.T, name string) map[string]any {
 	t.Helper()
 	vars := variablesOf(t, bareNet)
@@ -129,8 +124,6 @@ func TestTalosNodesTakeTheManagementProxyByDefault(t *testing.T) {
 	}
 }
 
-// Cluster API refuses a class whose patch has an enabledIf longer than 256 bytes, so the chart would
-// not install. A management proxy with an authority must not make one longer.
 func TestEveryEnabledIfFitsClusterAPI(t *testing.T) {
 	t.Parallel()
 	const most = 256
@@ -148,7 +141,6 @@ func TestEveryEnabledIfFitsClusterAPI(t *testing.T) {
 	}
 }
 
-// Without a management proxy, an unset egressProxy leaves the nodes as they were.
 func TestNodesGoDirectWithoutAManagementProxy(t *testing.T) {
 	t.Parallel()
 	for _, c := range siteCases {
@@ -159,8 +151,6 @@ func TestNodesGoDirectWithoutAManagementProxy(t *testing.T) {
 	}
 }
 
-// A management proxy whose address holds credentials never reaches the class, whose node files are
-// plain text. The module leaves it out, and the chart refuses it.
 func TestChartRefusesACredentialedManagementProxyForNodes(t *testing.T) {
 	t.Parallel()
 	cmd := exec.CommandContext(t.Context(), "helm", "template", "kubehenge", ".", "--namespace", "kubehenge-system",

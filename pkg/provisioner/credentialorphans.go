@@ -13,10 +13,6 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
-// CredentialOrphans looks after the credentials a create request stored ahead of its cluster, which
-// have no owner until the Cluster exists. It makes the Cluster of their name their owner once it
-// does, and deletes those whose Cluster has not appeared within Grace, such as when its creation
-// failed. Credentials without a request's mark (CreateRequestKey) are never touched.
 type CredentialOrphans struct {
 	Client   client.Client
 	Interval time.Duration
@@ -24,10 +20,8 @@ type CredentialOrphans struct {
 	Now      func() time.Time
 }
 
-// NeedLeaderElection implements manager.LeaderElectionRunnable.
 func (*CredentialOrphans) NeedLeaderElection() bool { return true }
 
-// Start implements manager.Runnable.
 func (o *CredentialOrphans) Start(ctx context.Context) error {
 	tick := time.NewTicker(o.Interval)
 	defer tick.Stop()
@@ -46,7 +40,6 @@ func (o *CredentialOrphans) Start(ctx context.Context) error {
 	}
 }
 
-// RunOnce adopts or deletes every credential stored ahead of a cluster that has no owner.
 func (o *CredentialOrphans) RunOnce(ctx context.Context) error {
 	secrets := &corev1.SecretList{}
 	if err := o.Client.List(ctx, secrets, client.HasLabels{CredentialClusterLabel, CreateRequestKey}); err != nil {
@@ -65,9 +58,6 @@ func (o *CredentialOrphans) RunOnce(ctx context.Context) error {
 		err := o.Client.Get(ctx, client.ObjectKey{Namespace: s.Namespace, Name: s.Labels[CredentialClusterLabel]}, cluster)
 		switch {
 		case err == nil:
-			// A live Cluster of that name reads the credential, whichever request's mark either
-			// carries, as one made without a key after an earlier create was cut short does. It
-			// becomes the owner, and the mark goes with the question it answered.
 			s.OwnerReferences = []metav1.OwnerReference{CredentialOwner(cluster)}
 			delete(s.Labels, CreateRequestKey)
 			if err = o.Client.Update(ctx, s); err != nil && !apierrors.IsNotFound(err) && !apierrors.IsConflict(err) {
@@ -88,7 +78,6 @@ func (o *CredentialOrphans) RunOnce(ctx context.Context) error {
 	return nil
 }
 
-// CredentialOwner is the owner reference that has a cluster's credentials go with it.
 func CredentialOwner(c *clusterv1.Cluster) metav1.OwnerReference {
 	return metav1.OwnerReference{APIVersion: clusterv1.GroupVersion.String(), Kind: clusterSpecKind, Name: c.Name, UID: c.UID}
 }

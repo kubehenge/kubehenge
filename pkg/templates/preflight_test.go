@@ -15,14 +15,11 @@ import (
 	pveapi "github.com/kubehenge/kubehenge/pkg/pve"
 )
 
-// preflightPVE serves a node's storages, the datacenter options and the token's privileges.
 type preflightPVE struct {
 	storages []map[string]any
 	options  map[string]any
-	// guests are the VMs the token can audit.
-	guests []map[string]any
-	// granted maps a path to the privileges the token holds there.
-	granted map[string][]string
+	guests   []map[string]any
+	granted  map[string][]string
 }
 
 func (p *preflightPVE) client(t *testing.T) *proxmox.Client {
@@ -38,8 +35,6 @@ func (p *preflightPVE) client(t *testing.T) *proxmox.Client {
 			data = p.guests
 		case "/access/permissions":
 			path := r.URL.Query().Get("path")
-			// Each privilege maps to whether it propagates. 0, as for the storage grants of the
-			// module, which do not propagate, is held all the same.
 			held := map[string]int{}
 			for _, priv := range p.granted[path] {
 				held[priv] = 0
@@ -56,7 +51,6 @@ func (p *preflightPVE) client(t *testing.T) *proxmox.Client {
 	return proxmox.NewClient(srv.URL + "/api2/json")
 }
 
-// preflightWithISO runs the checks of a bake: the pre-flight, then the choice of ISO storage.
 func preflightWithISO(t *testing.T, b *Builder, tmpl *Template) (string, error) {
 	t.Helper()
 	list, err := b.preflight(t.Context(), tmpl)
@@ -113,7 +107,6 @@ func TestPreflightRefusesStoragesTheBuildCannotUseBeforeDownloading(t *testing.T
 			"lacks Datastore.AllocateTemplate on /storage/local",
 		},
 		{
-			// AllocateSpace lets a token import from the storage, not download to it.
 			"an import storage the token can only allocate disks on",
 			[]map[string]any{storageOf("local", "import,iso"), storageOf("local-lvm", "images")},
 			map[string][]string{"/storage/local": {"Datastore.AllocateSpace", "Datastore.Audit"}},
@@ -180,7 +173,6 @@ func TestPreflightChoosesTheISOStorageTheTokenCanWrite(t *testing.T) {
 	}
 }
 
-// pveOptions are datacenter options as /cluster/options answers them.
 func pveOptions(t *testing.T, answer string) map[string]any {
 	t.Helper()
 	var options map[string]any
@@ -221,8 +213,6 @@ func TestTagOptionsRefusal(t *testing.T) {
 	}
 }
 
-// TestCheckTagsReadsTheOptionsAsProxmoxVEAnswers feeds the answers of a Proxmox VE 9 node, as a
-// token without Sys.Modify got them, beside whether that token could then tag a guest.
 func TestCheckTagsReadsTheOptionsAsProxmoxVEAnswers(t *testing.T) {
 	t.Parallel()
 	tags := []string{"kubehenge", "building"}
@@ -258,12 +248,10 @@ func TestCheckTagsNamesTheOptionUnlessTheTokenMaySetAnyTag(t *testing.T) {
 	if err = CheckTags(t.Context(), pve.client(t), tags); err != nil {
 		t.Errorf("CheckTags = %v for a token with Sys.Modify", err)
 	}
-	// VM.Allocate does not bypass the option, only Sys.Modify on / does.
 	pve.granted = map[string][]string{"/pool/kubehenge-templates": {"VM.Allocate"}}
 	if err = CheckTags(t.Context(), pve.client(t), tags); err == nil {
 		t.Error("CheckTags let a token without Sys.Modify through")
 	}
-	// Under existing, the tags on guests the token can audit are allowed.
 	pve = &preflightPVE{
 		options: pveOptions(t, `{"user-tag-access":{"user-allow":"existing"}}`),
 		guests:  []map[string]any{{"vmid": 1, "tags": "kubehenge;kubehenge-building;rke2"}},

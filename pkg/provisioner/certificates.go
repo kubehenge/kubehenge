@@ -36,79 +36,46 @@ import (
 )
 
 const (
-	// certificatesVariable issues certificates for the cluster's ingress and Gateway.
 	certificatesVariable = "certificates"
 
-	// CredentialsStoredAnnotation on a Cluster records when the interface last stored or removed a
-	// credential the cluster uses, so that the controller takes the change to the workload cluster at
-	// once rather than at its next resync.
 	CredentialsStoredAnnotation = "kubehenge.dev/credentials-stored-at" //nolint:gosec // an annotation's name, not a credential
-	// IngressCADomainAnnotation on a cluster's CA Secret names the domain the CA is constrained to.
-	IngressCADomainAnnotation = "kubehenge.dev/ingress-ca-domain"
-	// certificatesAnnotation marks a cluster whose workload cluster may hold the issuer and the
-	// default certificate, until the controller has taken them out again.
-	certificatesAnnotation = "kubehenge.dev/certificates"
-	// ingressCAMadeAnnotation on a Cluster records that its CA was made, so that a Secret that went
-	// or no longer parses is held for and never made again.
-	ingressCAMadeAnnotation = "kubehenge.dev/ingress-ca-made"
-	// IngressCAGoneCondition on a Cluster is true while its CA Secret is gone or unreadable.
-	IngressCAGoneCondition = "IngressCAGone"
-	// issuerIdentityAnnotation on the workload cluster's issuer tells which CA or ACME server it
-	// stands for, and reissueAnnotation that the certificates of the one before are still to be
-	// issued again.
-	issuerIdentityAnnotation = "kubehenge.dev/issuer-identity"
-	reissueAnnotation        = "kubehenge.dev/reissue"
+	IngressCADomainAnnotation   = "kubehenge.dev/ingress-ca-domain"
+	certificatesAnnotation      = "kubehenge.dev/certificates"
+	ingressCAMadeAnnotation     = "kubehenge.dev/ingress-ca-made"
+	IngressCAGoneCondition      = "IngressCAGone"
+	issuerIdentityAnnotation    = "kubehenge.dev/issuer-identity"
+	reissueAnnotation           = "kubehenge.dev/reissue"
 
-	// dns01Purpose is the user credential of a DNS provider's API.
-	dns01Purpose = "dns01"
-	// dns01TokenKey is the key a DNS provider's credential is under, in the user credential and in
-	// the Secret cert-manager reads.
+	dns01Purpose  = "dns01"
 	dns01TokenKey = "token"
-	// eabPurpose is the user credential of an ACME server's external account binding, whose HMAC key
-	// is stored under eabKey, in the user credential and in the Secret cert-manager reads.
-	eabPurpose = "acme-eab"
-	eabKey     = "hmacKey"
+	eabPurpose    = "acme-eab"
+	eabKey        = "hmacKey"
 
-	// IngressCertificateNotReadyCondition on a Cluster says that cert-manager has not issued the
-	// default certificate for ingressCertificateGrace, with its reason in the message.
 	IngressCertificateNotReadyCondition = "IngressCertificateNotReady"
-	// IngressCertificateNotIssued is its reason.
-	IngressCertificateNotIssued = "NotIssued"
-	ingressCertificateGrace     = 10 * time.Minute
+	IngressCertificateNotIssued         = "NotIssued"
+	ingressCertificateGrace             = 10 * time.Minute
 
-	// What the controller makes in the workload cluster: the ClusterIssuer every certificate of the
-	// add-on comes from, and the default certificate of the same name, its ACME account's key, its
-	// certificate's Secret, the copy of the cluster's CA, the DNS provider's credential and the ACME
-	// account's binding key.
-	ingressIssuer    = "kubehenge-ingress"
-	ingressACMEKey   = "kubehenge-ingress-acme"
-	ingressTLSSecret = "kubehenge-ingress-tls" //nolint:gosec // a Secret's name, not a credential
-	ingressCASecret  = "kubehenge-ingress-ca"  //nolint:gosec // a Secret's name, not a credential
-	dns01Secret      = "kubehenge-dns01"       //nolint:gosec // a Secret's name, not a credential
-	eabSecret        = "kubehenge-acme-eab"    //nolint:gosec // a Secret's name, not a credential
-	// traefikValuesSecret in kube-system holds, under traefikValuesKey, the values RKE2's and k3s's
-	// Traefik take from the cluster's certificates. The classes' HelmChartConfig names it.
-	traefikValuesSecret = "kubehenge-traefik" //nolint:gosec // a Secret's name, not a credential
+	ingressIssuer       = "kubehenge-ingress"
+	ingressACMEKey      = "kubehenge-ingress-acme"
+	ingressTLSSecret    = "kubehenge-ingress-tls" //nolint:gosec // a Secret's name, not a credential
+	ingressCASecret     = "kubehenge-ingress-ca"  //nolint:gosec // a Secret's name, not a credential
+	dns01Secret         = "kubehenge-dns01"       //nolint:gosec // a Secret's name, not a credential
+	eabSecret           = "kubehenge-acme-eab"    //nolint:gosec // a Secret's name, not a credential
+	traefikValuesSecret = "kubehenge-traefik"     //nolint:gosec // a Secret's name, not a credential
 	traefikValuesKey    = "values.yaml"
 
-	certManagerGroup = "cert-manager.io"
-	// traefikIngressClass is the IngressClass Traefik creates, in every cluster that runs it.
+	certManagerGroup    = "cert-manager.io"
 	traefikIngressClass = "traefik"
 	certificateKind     = "Certificate"
-	// webListener is the HTTP listener of Traefik's Gateway.
-	webListener = "web"
-	// issuerAnnotation asks cert-manager's ingress-shim for an Ingress's certificate.
-	issuerAnnotation = certManagerGroup + "/cluster-issuer"
+	webListener         = "web"
+	issuerAnnotation    = certManagerGroup + "/cluster-issuer"
 
 	letsEncrypt        = "https://acme-v02.api.letsencrypt.org/directory"
 	letsEncryptStaging = "https://acme-staging-v02.api.letsencrypt.org/directory"
 
-	// ingressCAValidity is long enough that nobody has to hand out a new CA while the cluster lives.
 	ingressCAValidity = 10 * 365 * 24 * time.Hour
 )
 
-// The issuers a cluster's certificates come from: an ACME server proving names by DNS-01 or by
-// HTTP-01, the cluster's own CA, or an issuer the owner runs in the cluster.
 const (
 	IssuerACMEDNS01  = "acme-dns01"
 	IssuerACMEHTTP01 = "acme-http01"
@@ -116,19 +83,14 @@ const (
 	IssuerExternal   = "external"
 )
 
-// IngressCAName is the Secret beside a cluster that holds the CA its certificates come from with
-// the issuer ca, so that the CA outlives the add-on and can be handed out without reaching the
-// workload cluster.
 func IngressCAName(cluster string) string {
 	return cluster + ".ingress-ca"
 }
 
-// Certificates is a cluster's certificates variable.
 type Certificates struct {
-	Enabled bool   `json:"enabled"`
-	Issuer  string `json:"issuer,omitempty"`
-	Domain  string `json:"domain,omitempty"`
-	// IssuerName, IssuerKind and IssuerGroup name the issuer the owner runs, with the issuer external.
+	Enabled     bool   `json:"enabled"`
+	Issuer      string `json:"issuer,omitempty"`
+	Domain      string `json:"domain,omitempty"`
 	IssuerName  string `json:"issuerName,omitempty"`
 	IssuerKind  string `json:"issuerKind,omitempty"`
 	IssuerGroup string `json:"issuerGroup,omitempty"`
@@ -136,7 +98,6 @@ type Certificates struct {
 	DNS01       DNS01  `json:"dns01,omitzero"`
 }
 
-// ACME is how a cluster's certificates are asked of an ACME server.
 type ACME struct {
 	Email                  string                 `json:"email,omitempty"`
 	Server                 string                 `json:"server,omitempty"`
@@ -145,14 +106,10 @@ type ACME struct {
 	ExternalAccountBinding ExternalAccountBinding `json:"externalAccountBinding,omitzero"`
 }
 
-// ExternalAccountBinding ties the ACME account to one the server's operator made. The HMAC key is the
-// credential.
 type ExternalAccountBinding struct {
 	KeyID string `json:"keyID,omitempty"`
 }
 
-// DNS01 is how ACME's DNS-01 challenge is answered: the DNS provider, where its credential is, and
-// what the provider needs besides.
 type DNS01 struct {
 	Provider         string   `json:"provider,omitempty"`
 	ExistingSecret   string   `json:"existingSecret,omitempty"`
@@ -166,14 +123,12 @@ type DNS01 struct {
 	Akamai           Akamai   `json:"akamai,omitzero"`
 }
 
-// Route53 is Amazon Route 53's settings. The secret access key is the credential.
 type Route53 struct {
 	Region       string `json:"region,omitempty"`
 	AccessKeyID  string `json:"accessKeyID,omitempty"`
 	HostedZoneID string `json:"hostedZoneID,omitempty"`
 }
 
-// AzureDNS is Azure DNS's settings. The service principal's client secret is the credential.
 type AzureDNS struct {
 	SubscriptionID    string `json:"subscriptionID,omitempty"`
 	ResourceGroupName string `json:"resourceGroupName,omitempty"`
@@ -183,39 +138,31 @@ type AzureDNS struct {
 	Environment       string `json:"environment,omitempty"`
 }
 
-// CloudDNS is Google Cloud DNS's settings. The service account's JSON key is the credential.
 type CloudDNS struct {
 	Project        string `json:"project,omitempty"`
 	HostedZoneName string `json:"hostedZoneName,omitempty"`
 }
 
-// RFC2136 is a DNS server's that takes dynamic updates. The TSIG secret is the credential.
 type RFC2136 struct {
 	Nameserver    string `json:"nameserver,omitempty"`
 	TSIGKeyName   string `json:"tsigKeyName,omitempty"`
 	TSIGAlgorithm string `json:"tsigAlgorithm,omitempty"`
 }
 
-// ACMEDNS is an ACME-DNS server's. The account it registered is the credential.
 type ACMEDNS struct {
 	Host string `json:"host,omitempty"`
 }
 
-// Akamai is Akamai Edge DNS's. Its three secrets are in an existing Secret.
 type Akamai struct {
 	ServiceConsumerDomain string `json:"serviceConsumerDomain,omitempty"`
 }
 
-// SharesDNS01Credential reports whether the cluster's certificates take the DNS-01 credential stored
-// for every cluster.
 func (c *Certificates) SharesDNS01Credential() bool {
 	return c.on() && c.issuer() == IssuerACMEDNS01 && c.DNS01.ExistingSecret == "" && c.DNS01.SharedCredential
 }
 
-// on reports whether the cluster issues certificates.
 func (c *Certificates) on() bool { return c.Enabled }
 
-// issuer is the cluster's issuer, the variable's default when it names none.
 func (c *Certificates) issuer() string {
 	if c.Issuer == "" {
 		return IssuerACMEDNS01
@@ -223,14 +170,10 @@ func (c *Certificates) issuer() string {
 	return c.Issuer
 }
 
-// defaultCertificate reports whether the cluster has a certificate for its domain and every name
-// one label beneath it, which Traefik serves wherever no other certificate is asked for. HTTP-01
-// cannot prove a wildcard, so only DNS-01 and the cluster's CA give one.
 func (c *Certificates) defaultCertificate() bool {
 	return c.on() && c.Domain != "" && c.issuer() != IssuerACMEHTTP01
 }
 
-// covers reports whether the default certificate is valid for host.
 func (c *Certificates) covers(host string) bool {
 	if !c.defaultCertificate() {
 		return false
@@ -240,27 +183,19 @@ func (c *Certificates) covers(host string) bool {
 	return host == domain || (under && label != "" && !strings.Contains(label, "."))
 }
 
-// copiesDNS01Credential reports whether the controller copies a user credential into the workload
-// cluster for the DNS provider, rather than cert-manager reading a Secret already there.
 func (c *Certificates) copiesDNS01Credential() bool {
 	return c.on() && c.issuer() == IssuerACMEDNS01 && c.DNS01.ExistingSecret == ""
 }
 
-// bindsAccount reports whether the ACME account is made with an external account binding, whose
-// HMAC key the controller copies into the workload cluster.
 func (c *Certificates) bindsAccount() bool {
 	acme := c.issuer() == IssuerACMEDNS01 || c.issuer() == IssuerACMEHTTP01
 	return c.on() && acme && c.ACME.ExternalAccountBinding.KeyID != ""
 }
 
-// external reports whether the certificates come from an issuer the owner runs, which Kubehenge makes
-// none of its own beside.
 func (c *Certificates) external() bool { return c.on() && c.issuer() == IssuerExternal }
 
-// issuerReference names an issuer the way cert-manager's issuerRef does.
 type issuerReference struct{ name, kind, group string }
 
-// issuerRef names the issuer every certificate of the add-on comes from.
 func (c *Certificates) issuerRef() issuerReference {
 	if !c.external() {
 		return issuerReference{ingressIssuer, clusterIssuerKind, certManagerGroup}
@@ -268,7 +203,6 @@ func (c *Certificates) issuerRef() issuerReference {
 	return issuerReference{c.IssuerName, cmp.Or(c.IssuerKind, clusterIssuerKind), cmp.Or(c.IssuerGroup, certManagerGroup)}
 }
 
-// issuerAnnotations ask cert-manager's ingress-shim for an Ingress's certificate from the issuer.
 func (c *Certificates) issuerAnnotations() map[string]any {
 	ref := c.issuerRef()
 	if ref.kind == clusterIssuerKind && ref.group == certManagerGroup {
@@ -279,23 +213,16 @@ func (c *Certificates) issuerAnnotations() map[string]any {
 	}
 }
 
-// CertificatesOf reads a cluster's certificates variable, the zero value if it has none.
 func CertificatesOf(cluster *clusterv1.Cluster) (Certificates, error) {
 	c, _, err := optionalVariable[Certificates](cluster, certificatesVariable)
 	return c, err
 }
 
-// certManagerValues are cert-manager's, for whichever add-ons need it. It serves the Gateway API, so
-// that a Gateway's listeners can ask for certificates. The controller holds the chart back until the Gateway API is there, since
-// cert-manager looks for it only as it starts. With the add-on on, an Ingress that asks for a
-// certificate without naming an issuer gets one from the cluster's, and DNS-01's records are looked
-// up where the cluster says, for a domain whose public answers differ from those inside.
+// cert-manager looks for the Gateway API only as it starts, so the chart waits for it.
 func certManagerValues(c *Certificates) map[string]any {
 	values := map[string]any{
-		"crds": map[string]any{"enabled": true},
-		// Tells Kubehenge's release from a cert-manager installed by hand under the same name.
-		globalKey: map[string]any{"commonLabels": map[string]any{addonLabel: certManagerAddon}},
-		// A Secret goes with its Certificate, so that nothing an add-on asked for outlives it.
+		"crds":                      map[string]any{"enabled": true},
+		globalKey:                   map[string]any{"commonLabels": map[string]any{addonLabel: certManagerAddon}},
 		"enableCertificateOwnerRef": true,
 		configKey:                   map[string]any{"gatewayAPI": map[string]any{"enabled": true}},
 		"resources":                 reserved(cpu10m, memory64Mi),
@@ -314,9 +241,6 @@ func certManagerValues(c *Certificates) map[string]any {
 	return values
 }
 
-// certificatesSettings says which of the certificates add-on's settings that only Kubehenge's
-// cert-manager carries (certManagerValues, the egress proxy) are not applied where the cluster's
-// own cert-manager is used, or nothing.
 func certificatesSettings(addons *Addons) string {
 	c := &addons.Certificates
 	if !c.on() {
@@ -336,9 +260,6 @@ func certificatesSettings(addons *Addons) string {
 	return "certificates uses the cluster's own cert-manager, which Kubehenge does not give " + andJoined(settings) + ". Set " + them + " on that cert-manager"
 }
 
-// addonIngress is the TLS and the annotations of an add-on's Ingress for hostname. A certificate
-// the cluster names is used as it is. One the default certificate covers is left to Traefik, which
-// serves that one where an Ingress names none. Any other is asked of the cluster's issuer.
 func addonIngress(c *Certificates, release, hostname, secret string) (map[string]any, map[string]any) {
 	if secret != "" || !c.on() || c.covers(hostname) {
 		return ingressTLS(hostname, secret), nil
@@ -346,10 +267,6 @@ func addonIngress(c *Certificates, release, hostname, secret string) (map[string
 	return ingressTLS(hostname, release+"-tls"), c.issuerAnnotations()
 }
 
-// traefikCertificateValues give Traefik the default certificate, for routes and Ingresses that name
-// none, and its Gateway an HTTPS listener with it, which takes routes from every namespace as its
-// HTTP listener does. Traefik serves its own self-signed certificate until cert-manager has issued
-// the default one.
 func traefikCertificateValues(c *Certificates) map[string]any {
 	if !c.defaultCertificate() {
 		return nil
@@ -367,11 +284,8 @@ func traefikCertificateValues(c *Certificates) map[string]any {
 	}
 }
 
-// issuerKindPattern is a Kubernetes kind: a camel-case word.
 var issuerKindPattern = regexp.MustCompile(`^[A-Z][A-Za-z0-9]*$`)
 
-// validateIssuer holds the issuer the owner runs to a name Kubernetes accepts, and the ACME settings
-// to an ACME issuer. The ClusterClass schema says the same, for the checks CEL can make.
 func (c *Certificates) validateIssuer(path *field.Path) field.ErrorList {
 	var errs field.ErrorList
 	named := c.IssuerName != "" || c.IssuerKind != "" || c.IssuerGroup != ""
@@ -413,8 +327,6 @@ func (c *Certificates) validateIssuer(path *field.Path) field.ErrorList {
 	return errs
 }
 
-// validateCertificates holds the issuer to its settings, and the add-ons' host names to the cluster's
-// CA, which signs nothing outside its domain.
 func validateCertificates(cluster *clusterv1.Cluster) field.ErrorList {
 	variables := field.NewPath("spec", "topology", "variables")
 	c, err := CertificatesOf(cluster)
@@ -450,8 +362,6 @@ func validateCertificates(cluster *clusterv1.Cluster) field.ErrorList {
 	return errs
 }
 
-// asciiName refuses a name an Ingress or a certificate cannot hold, which an empty one is not.
-// Upper case and a trailing dot pass, as inDomain reads them.
 func asciiName(path *field.Path, name string) field.ErrorList {
 	if name == "" || len(validation.IsDNS1123Subdomain(strings.ToLower(strings.TrimSuffix(name, ".")))) == 0 {
 		return nil
@@ -459,22 +369,17 @@ func asciiName(path *field.Path, name string) field.ErrorList {
 	return field.ErrorList{field.Invalid(path, name, "use lower-case ASCII letters, digits, dots and dashes. Write other letters as punycode")}
 }
 
-// inDomain reports whether host is domain or beneath it.
 func inDomain(host, domain string) bool {
 	host, domain = strings.ToLower(strings.TrimSuffix(host, ".")), strings.ToLower(domain)
 	return host == domain || strings.HasSuffix(host, "."+domain)
 }
 
-// reconcileCertificates puts the cluster's issuer and default certificate into the workload
-// cluster, with what they need from the management cluster, and takes them out again once the
-// add-on is off. It reports whether it waits for the cluster's API or for cert-manager.
 func (r *Reconciler) reconcileCertificates(ctx context.Context, cluster *clusterv1.Cluster, c *Certificates) (bool, error) {
 	_, marked := cluster.Annotations[certificatesAnnotation]
 	if !c.on() && !marked {
 		return false, r.keepIngressCertificate(ctx, cluster, nil)
 	}
 	if c.on() && !marked {
-		// Marked first, so that whatever is applied from here on is taken out again.
 		if err := r.markCertificates(ctx, cluster); err != nil {
 			return false, err
 		}
@@ -486,7 +391,6 @@ func (r *Reconciler) reconcileCertificates(ctx context.Context, cluster *cluster
 	ca, credential, binding := in.ca, in.credential, in.binding
 	workload, found, err := r.Remotes.get(ctx, cluster)
 	if err != nil || !found {
-		// Without a kubeconfig, nothing was ever applied to take out.
 		return c.on(), err
 	}
 	if !c.on() {
@@ -521,17 +425,11 @@ func (r *Reconciler) reconcileCertificates(ctx context.Context, cluster *cluster
 		return false, fmt.Errorf("reading the default certificate: %w", err)
 	}
 	cond, young := ingressCertificateNotReady(cert, r.now())
-	// A certificate not ready yet is looked at again until the grace passes.
 	return young, r.keepIngressCertificate(ctx, cluster, cond)
 }
 
-// readyConditionType is the type of the Ready condition that cert-manager, Flux and the add-on
-// provider all report.
 const readyConditionType = "Ready"
 
-// ingressCertificateNotReady is the condition for a default certificate whose Ready has been False
-// for ingressCertificateGrace by cert-manager's own lastTransitionTime, nil otherwise. It reports
-// whether the certificate is not ready yet but within the grace.
 func ingressCertificateNotReady(cert *unstructured.Unstructured, now time.Time) (*metav1.Condition, bool) {
 	conditions, _, _ := unstructured.NestedSlice(cert.Object, "status", "conditions")
 	for _, raw := range conditions {
@@ -552,23 +450,17 @@ func ingressCertificateNotReady(cert *unstructured.Unstructured, now time.Time) 
 	return nil, false
 }
 
-// keepIngressCertificate sets the cluster's IngressCertificateNotReadyCondition, or takes it off
-// where cond is nil.
 func (r *Reconciler) keepIngressCertificate(ctx context.Context, cluster *clusterv1.Cluster, cond *metav1.Condition) error {
 	_, err := keepCondition(ctx, r.Client, r.Reader, cluster, IngressCertificateNotReadyCondition, cond)
 	return err
 }
 
-// certificateInputs are what the add-on takes from the management cluster: the cluster's CA, the DNS
-// provider's credential and the ACME account's binding key, each only where the settings use it.
 type certificateInputs struct {
 	ca                  *corev1.Secret
 	credential, binding map[string][]byte
 }
 
-// certificateInputs reads them. It reports false when the issuer is to be left out until the binding
-// key is stored, since an ACME server that requires the binding refuses an account made without it,
-// or until the DNS provider's credential is, which a DNS-01 issuer cannot answer a challenge without.
+// An ACME server that requires the binding refuses an account made without it.
 func (r *Reconciler) certificateInputs(ctx context.Context, cluster *clusterv1.Cluster, c *Certificates) (certificateInputs, bool, error) {
 	var in certificateInputs
 	var err error
@@ -590,9 +482,6 @@ func (r *Reconciler) certificateInputs(ctx context.Context, cluster *clusterv1.C
 	return in, stored && err == nil, err
 }
 
-// certificateWaits are the waiting lines of the credentials the certificates add-on lacks, each
-// naming the Secret to store: the DNS provider's, without which the DNS-01 issuer is not applied,
-// and the ACME account's binding key, without which no issuer is.
 func (r *Reconciler) certificateWaits(ctx context.Context, cluster *clusterv1.Cluster, c *Certificates) ([]addonWait, error) {
 	var waits []addonWait
 	missing := func(what, name string) {
@@ -622,16 +511,10 @@ func (r *Reconciler) certificateWaits(ctx context.Context, cluster *clusterv1.Cl
 	return waits, nil
 }
 
-// applyIssued applies the add-on's objects. When the issuer is another than before, every
-// certificate it issued is issued again: cert-manager would keep a certificate whose names and
-// issuer's name stay as they are, though another CA signed it. The issuer carries the change until
-// that is done, so that an error on the way is picked up again. What a setting switched off leaves
-// behind goes: the CA's copy, a credential no longer copied, the default certificate of an issuer
-// that gives none.
+// cert-manager would keep a certificate whose names and issuer name are unchanged, though another CA signed it.
 func applyIssued(ctx context.Context, workload client.Client, objects []*unstructured.Unstructured, identity string) (bool, error) {
 	i := slices.IndexFunc(objects, func(o *unstructured.Unstructured) bool { return o.GetKind() == clusterIssuerKind })
 	if i < 0 {
-		// An issuer of the owner's has no identity to carry, and its certificates are asked of it by name.
 		waiting, err := applyCertificates(ctx, workload, objects)
 		if err != nil || waiting {
 			return waiting, err
@@ -665,8 +548,6 @@ func applyIssued(ctx context.Context, workload client.Client, objects []*unstruc
 	return false, removeUnwanted(ctx, workload, objects)
 }
 
-// issuerIdentity tells issuers apart that sign differently: the cluster's CA by its certificate,
-// an ACME issuer by its server.
 func issuerIdentity(c *Certificates, ca *corev1.Secret) string {
 	if c.issuer() == IssuerCA && ca != nil {
 		sum := sha256.Sum256(ca.Data[corev1.TLSCertKey])
@@ -675,8 +556,6 @@ func issuerIdentity(c *Certificates, ca *corev1.Secret) string {
 	return "acme/" + acmeServer(c.ACME)
 }
 
-// reissueNeeded reports whether the issuer in the workload cluster is another than identity, or
-// still has certificates to issue again, but not while there is none yet.
 func reissueNeeded(ctx context.Context, workload client.Client, identity string) (bool, error) {
 	issuer := &metav1.PartialObjectMetadata{}
 	issuer.SetGroupVersionKind(schema.GroupVersionKind{Group: certManagerGroup, Version: "v1", Kind: clusterIssuerKind})
@@ -692,8 +571,6 @@ func reissueNeeded(ctx context.Context, workload client.Client, identity string)
 	return pending || (known && was != identity), nil
 }
 
-// removeIssued deletes the Secret of every certificate the cluster's issuer issued, in any
-// namespace, so that cert-manager issues each again.
 func removeIssued(ctx context.Context, workload client.Client) error {
 	secrets := &metav1.PartialObjectMetadataList{}
 	secrets.SetGroupVersionKind(corev1.SchemeGroupVersion.WithKind("SecretList"))
@@ -734,10 +611,6 @@ func (r *Reconciler) unmarkCertificates(ctx context.Context, cluster *clusterv1.
 	return nil
 }
 
-// ingressCA is the cluster's CA for domain, made the first time the cluster needs it and again
-// when its domain changes. It is owned by the Cluster, so it stays while the add-on is switched off
-// and on, and goes with the cluster. Once made, a Secret that is gone or unreadable holds the
-// cluster instead and none is returned: a new CA would break whoever trusts the old.
 func (r *Reconciler) ingressCA(ctx context.Context, cluster *clusterv1.Cluster, domain string) (*corev1.Secret, error) {
 	s := &corev1.Secret{}
 	err := r.Client.Get(ctx, client.ObjectKey{Namespace: cluster.Namespace, Name: IngressCAName(cluster.Name)}, s)
@@ -775,8 +648,6 @@ func (r *Reconciler) ingressCA(ctx context.Context, cluster *clusterv1.Cluster, 
 	return s, r.settleIngressCA(ctx, cluster)
 }
 
-// settleIngressCA records on the Cluster, by a patch of its metadata alone, that its CA was made,
-// and takes off the condition that it is gone.
 func (r *Reconciler) settleIngressCA(ctx context.Context, cluster *clusterv1.Cluster) error {
 	if cluster.Annotations[ingressCAMadeAnnotation] == "" {
 		// The patch reads the stored Cluster back into its object, which the caller's must not become.
@@ -797,8 +668,6 @@ func (r *Reconciler) settleIngressCA(ctx context.Context, cluster *clusterv1.Clu
 	return err
 }
 
-// holdIngressCA sets the condition for a CA Secret that is gone, with a Warning event when it is
-// new. The next reconcile that finds the Secret clears it.
 func (r *Reconciler) holdIngressCA(ctx context.Context, cluster *clusterv1.Cluster) error {
 	cond := &metav1.Condition{
 		Status: metav1.ConditionTrue, Reason: "SecretGone",
@@ -811,8 +680,6 @@ func (r *Reconciler) holdIngressCA(ctx context.Context, cluster *clusterv1.Clust
 	return err
 }
 
-// newIngressCA makes a CA that signs names in domain and nothing else: no other name and no
-// address, so that a client trusting it trusts nothing beyond the cluster's own names.
 func newIngressCA(cluster, domain string, now time.Time) ([]byte, []byte, error) {
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
@@ -842,13 +709,10 @@ func newIngressCA(cluster, domain string, now time.Time) ([]byte, []byte, error)
 	return encodePair(der, key)
 }
 
-// dns01Credential reads the DNS provider's credential the cluster takes: the one stored for every
-// cluster when it shares that, else its own, and whether anyone has stored it.
 func (r *Reconciler) dns01Credential(ctx context.Context, cluster *clusterv1.Cluster, c *Certificates) (map[string][]byte, bool, error) {
 	return r.storedCredential(ctx, cluster, dns01CredentialName(cluster, c), dns01Purpose, dns01TokenKey)
 }
 
-// dns01CredentialName is the Secret of the DNS provider's credential the cluster takes.
 func dns01CredentialName(cluster *clusterv1.Cluster, c *Certificates) string {
 	if c.SharesDNS01Credential() {
 		return CredentialName("", dns01Purpose)
@@ -856,14 +720,10 @@ func dns01CredentialName(cluster *clusterv1.Cluster, c *Certificates) string {
 	return CredentialName(cluster.Name, dns01Purpose)
 }
 
-// eabCredential reads the HMAC key of the cluster's ACME external account binding, and whether
-// anyone has stored it.
 func (r *Reconciler) eabCredential(ctx context.Context, cluster *clusterv1.Cluster) (map[string][]byte, bool, error) {
 	return r.storedCredential(ctx, cluster, CredentialName(cluster.Name, eabPurpose), eabPurpose, eabKey)
 }
 
-// storedCredential reads the user credential name, of purpose, with its key set, and whether it
-// is one.
 func (r *Reconciler) storedCredential(ctx context.Context, cluster *clusterv1.Cluster, name, purpose, key string) (map[string][]byte, bool, error) {
 	s := &corev1.Secret{}
 	err := r.Client.Get(ctx, client.ObjectKey{Namespace: cluster.Namespace, Name: name}, s)
@@ -879,9 +739,6 @@ func (r *Reconciler) storedCredential(ctx context.Context, cluster *clusterv1.Cl
 	return map[string][]byte{key: s.Data[key]}, true, nil
 }
 
-// certificateObjects are what the cluster's certificates need in the workload cluster: the CA's or
-// the credential's Secret when there is one, the issuer, and the default certificate when the issuer
-// gives one, in the order they are applied.
 func certificateObjects(c *Certificates, ca *corev1.Secret, credential, binding map[string][]byte) ([]*unstructured.Unstructured, error) {
 	var objects []*unstructured.Unstructured
 	if binding != nil {
@@ -921,7 +778,6 @@ func secretObject(name string, t corev1.SecretType, data map[string][]byte) *uns
 	}}
 }
 
-// clusterIssuer is the ClusterIssuer the cluster's certificates come from.
 func clusterIssuer(c *Certificates) (*unstructured.Unstructured, error) {
 	spec := map[string]any{"ca": map[string]any{"secretName": ingressCASecret}}
 	if c.issuer() != IssuerCA {
@@ -938,7 +794,6 @@ func clusterIssuer(c *Certificates) (*unstructured.Unstructured, error) {
 	}}, nil
 }
 
-// acmeIssuerSpec is the ACME account's and the solver's settings.
 func acmeIssuerSpec(c *Certificates) (map[string]any, error) {
 	solver, err := acmeSolver(c)
 	if err != nil {
@@ -956,7 +811,6 @@ func acmeIssuerSpec(c *Certificates) (map[string]any, error) {
 		acme["caBundle"] = base64.StdEncoding.EncodeToString([]byte(c.ACME.CABundle))
 	}
 	if id := c.ACME.ExternalAccountBinding.KeyID; id != "" {
-		// keyAlgorithm is deprecated in cert-manager: the algorithm is always HS256.
 		acme["externalAccountBinding"] = map[string]any{
 			"keyID": id, "keySecretRef": map[string]any{"name": eabSecret, "key": eabKey},
 		}
@@ -964,7 +818,6 @@ func acmeIssuerSpec(c *Certificates) (map[string]any, error) {
 	return acme, nil
 }
 
-// acmeServer is the ACME directory the cluster's certificates are asked of.
 func acmeServer(a ACME) string {
 	switch {
 	case a.Server != "":
@@ -975,10 +828,7 @@ func acmeServer(a ACME) string {
 	return letsEncrypt
 }
 
-// acmeSolver answers the ACME server's challenge: HTTP-01 through a temporary Ingress of Traefik's
-// class, whose rule for the challenge's path is longer than any application's and so wins over it
-// (a Gateway route would not, since Traefik 3.8 ranks it below an Ingress), or DNS-01 through the
-// provider's API.
+// The HTTP-01 Ingress rule outranks an application's, which a Gateway route would not, as Traefik ranks it below an Ingress.
 func acmeSolver(c *Certificates) (map[string]any, error) {
 	if c.issuer() == IssuerACMEHTTP01 {
 		return map[string]any{"http01": map[string]any{"ingress": map[string]any{"ingressClassName": traefikIngressClass}}}, nil
@@ -1043,8 +893,6 @@ func acmeSolver(c *Certificates) (map[string]any, error) {
 	return map[string]any{"dns01": provider}, nil
 }
 
-// defaultCertificate is the certificate for domain and every name one label beneath it, in Traefik's
-// namespace, where its default TLS store and its Gateway read it.
 func defaultCertificate(c *Certificates) *unstructured.Unstructured {
 	domain := c.Domain
 	ref := c.issuerRef()
@@ -1056,18 +904,14 @@ func defaultCertificate(c *Certificates) *unstructured.Unstructured {
 			"secretName": ingressTLSSecret,
 			"dnsNames":   []any{domain, "*." + domain},
 			"issuerRef":  map[string]any{"name": name, "kind": kind, "group": group},
-			// int64, the only integer an unstructured object can be copied with.
 			"privateKey": map[string]any{"algorithm": "ECDSA", "size": int64(keyBits), "rotationPolicy": "Always"},
 		},
 	}}
 }
 
-// applyCertificates applies the objects in order, and reports whether it waits for cert-manager:
-// its CRDs, its namespace, or its webhook, which checks the issuer and the certificate.
 func applyCertificates(ctx context.Context, workload client.Client, objects []*unstructured.Unstructured) (bool, error) {
 	for _, o := range objects {
-		// A copy, since the client writes the server's answer back into what it applies, and an
-		// object carrying the managedFields that answer holds cannot be applied again.
+		// A copy: the client writes the server's answer, with managedFields, back into the object, which then cannot be applied again.
 		err := workload.Apply(ctx, client.ApplyConfigurationFromUnstructured(o.DeepCopy()), client.FieldOwner(fieldOwner), client.ForceOwnership)
 		if meta.IsNoMatchError(err) || apierrors.IsInternalError(err) || apierrors.IsNotFound(err) {
 			return true, nil
@@ -1079,8 +923,6 @@ func applyCertificates(ctx context.Context, workload client.Client, objects []*u
 	return false, nil
 }
 
-// certificateKinds are everything certificateObjects can make, as far as deleting it goes. The
-// issued certificate's Secret and the ACME account's key go too, which cert-manager leaves.
 func certificateKinds() []*unstructured.Unstructured {
 	object := func(apiVersion, kind, namespace, name string) *unstructured.Unstructured {
 		u := &unstructured.Unstructured{Object: map[string]any{apiVersionKey: apiVersion, "kind": kind}}
@@ -1099,13 +941,10 @@ func certificateKinds() []*unstructured.Unstructured {
 	}
 }
 
-// removeCertificates deletes every object of the add-on from the workload cluster.
 func removeCertificates(ctx context.Context, workload client.Client) error {
 	return deleteCertificateObjects(ctx, workload, certificateKinds())
 }
 
-// removeUnwanted deletes the add-on's objects that the cluster's settings no longer make. The ACME
-// account's key stays while an ACME issuer is there, and the issued Secret with its certificate.
 func removeUnwanted(ctx context.Context, workload client.Client, wanted []*unstructured.Unstructured) error {
 	kept := map[string]bool{}
 	for _, o := range wanted {

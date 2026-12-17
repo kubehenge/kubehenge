@@ -41,7 +41,6 @@ func TestTheTokenJobsMayReachEachPortOnce(t *testing.T) {
 	for _, m := range got {
 		ports = append(ports, m[1])
 	}
-	// DNS's two, then the API's: 8006 once, and 443 once.
 	if want := "53 53 8006 443"; strings.Join(ports, " ") != want {
 		t.Errorf("ports %v, want %s", ports, want)
 	}

@@ -22,7 +22,6 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
 )
 
-// managedConfigMap is the chart's list of the namespaces the interface manages.
 func managedConfigMap(namespaces string) *corev1.ConfigMap {
 	return &corev1.ConfigMap{Namespace: "kubehenge-system", Name: interfaceConfigMap, Data: map[string]string{namespacesKey: namespaces}}
 }
@@ -76,7 +75,6 @@ func TestMoreNamespaces(t *testing.T) {
 	if err := h.kube.Get(t.Context(), client.ObjectKey{Namespace: "team-a", Name: "web"}, c); err != nil || c.Annotations[createdBy] != "admin@pve" {
 		t.Fatalf("team-a/web: %v %v", err, c.Annotations)
 	}
-	// Unnamed, a cluster goes to the first.
 	expect(t, b.do("POST", "/api/clusters", createBody), http.StatusCreated)
 	if err := h.kube.Get(t.Context(), client.ObjectKey{Namespace: "default", Name: "web"}, c); err != nil {
 		t.Fatal(err)
@@ -113,7 +111,6 @@ func TestNamespacesUnreadable(t *testing.T) {
 		h := newHarness(t, managedConfigMap(listed))
 		b := h.browser()
 		b.signIn("admin@pve")
-		// A list that cannot be read is no reason to manage fewer namespaces, or more.
 		expect(t, b.do("GET", "/api/clusters", ""), http.StatusBadGateway)
 		if s := sessionOf(t, b); s.Namespaces != nil {
 			t.Errorf("%q: session = %+v", listed, s)
@@ -143,7 +140,6 @@ func TestHeadlampKubeconfigListsEveryManagedNamespace(t *testing.T) {
 	}
 }
 
-// answerNamespaceRequests plays the controller for a create request that waits for its namespace.
 func answerNamespaceRequests(t *testing.T, h *harness) {
 	t.Helper()
 	controller := &provisioner.NamespaceRequests{Client: h.kube, Reader: h.kube, Namespace: h.server.ClassNamespace}
@@ -171,7 +167,6 @@ func TestCreateInANewNamespace(t *testing.T) {
 	b.signIn("admin@pve")
 
 	body := strings.Replace(createBody, `"name"`, `"namespace":"team-c","name"`, 1)
-	// A dry run makes nothing.
 	expect(t, b.do("POST", "/api/clusters?dryRun=All", body), http.StatusOK)
 	if err := h.kube.Get(t.Context(), client.ObjectKey{Name: "team-c"}, &corev1.Namespace{}); !apierrors.IsNotFound(err) {
 		t.Fatalf("namespace after a dry run: %v", err)
@@ -198,7 +193,6 @@ func TestCreateInANewNamespace(t *testing.T) {
 	if err := h.kube.Get(t.Context(), client.ObjectKey{Namespace: "team-c", Name: "web"}, &clusterv1.Cluster{}); err != nil {
 		t.Fatal(err)
 	}
-	// The namespace is managed from then on, and the cluster is listed.
 	if s := sessionOf(t, b); !slices.Equal(s.Namespaces, []string{"default", "team-c"}) {
 		t.Fatalf("session = %+v", s)
 	}
@@ -211,11 +205,9 @@ func TestCreateInANewNamespace(t *testing.T) {
 	if len(views) != 1 || views[0].Namespace != "team-c" || !views[0].Allowed.Change {
 		t.Fatalf("clusters = %+v", views)
 	}
-	// A second cluster in it asks for nothing.
 	expect(t, b.do("POST", "/api/clusters", strings.Replace(body, `"web"`, `"api"`, 1)), http.StatusCreated)
 }
 
-// A namespace or role binding deleted since the controller made them is made again.
 func TestCreateInANewNamespaceThatWasDeleted(t *testing.T) {
 	t.Parallel()
 	cm := namespacesConfigMap()
@@ -264,7 +256,6 @@ func TestCreateInARefusedNamespace(t *testing.T) {
 	}
 }
 
-// A new namespace's name is checked ahead of the cluster, by what the controller would answer.
 func TestCheckNewNamespace(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, namespacesConfigMap(), &corev1.Namespace{Name: "prod"},
@@ -282,7 +273,6 @@ func TestCheckNewNamespace(t *testing.T) {
 		if !strings.Contains(rec.Body.String(), want) {
 			t.Errorf("%s: refusal = %s", namespace, rec.Body)
 		}
-		// The check on Confirm says the same.
 		rec = b.do("POST", "/api/clusters?dryRun=All", strings.Replace(createBody, `"name"`, `"namespace":"`+namespace+`","name"`, 1))
 		expect(t, rec, http.StatusUnprocessableEntity)
 		if !strings.Contains(rec.Body.String(), want) {

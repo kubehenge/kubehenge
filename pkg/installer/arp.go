@@ -7,31 +7,23 @@ import (
 	"strings"
 )
 
-// AddrState is what the check of an address found.
 type AddrState int
 
-// The results of an address check.
 const (
-	// AddrUnchecked is no answer either way: the check could not ask the network.
 	AddrUnchecked AddrState = iota
 	AddrFree
 	AddrInUse
 )
 
-// AddrCheck is the result of asking a network whether an address is taken.
 type AddrCheck struct {
-	State AddrState
-	// Detail says how the state was reached, or why there is none.
+	State  AddrState
 	Detail string
 }
 
-// Taken reports whether something on the network holds the address.
 func (c AddrCheck) Taken() bool { return c.State == AddrInUse }
 
-// Text is the check as one short phrase for the summary.
 func (c AddrCheck) Text() string { return c.Outcome() + ", " + c.Detail }
 
-// Outcome is the check's state in words alone: free, in use or not checked.
 func (c AddrCheck) Outcome() string {
 	switch c.State {
 	case AddrFree:
@@ -43,23 +35,14 @@ func (c AddrCheck) Outcome() string {
 	return "not checked"
 }
 
-// errNoProbe is the check on a system that cannot send ARP.
 var errNoProbe = errors.New("this system cannot send ARP probes")
 
-// Link is the network an address is checked on.
 type Link struct {
-	// Dev is the node's interface on the network.
-	Dev string
-	// Witness is the gateway, probed to learn whether the node hears the network.
-	Witness string
-	// NodeHolds is whether the node has an address of its own there, so it hears the network.
+	Dev       string
+	Witness   string
 	NodeHolds bool
 }
 
-// CheckAddress asks the network behind l.Dev whether the address is taken: the node's neighbour
-// table, then an ARP probe the installer sends itself. An unanswered probe counts as free only where
-// the node is known to hear that network, which is where it holds an address of its own, or where the
-// gateway answers a probe the same way. Any other no-answer is "not checked".
 func (n *Node) CheckAddress(ctx context.Context, address string, l Link) AddrCheck {
 	dev, witness := l.Dev, l.Witness
 	if dev == "" {
@@ -109,7 +92,6 @@ func (n *Node) CheckAddress(ctx context.Context, address string, l Link) AddrChe
 	return AddrCheck{AddrFree, "no answer to an ARP probe on " + dev + ", while the gateway answers one"}
 }
 
-// neighbourState is the state of the first entry ip neigh printed, its last word, or empty for none.
 func neighbourState(out string) string {
 	line, _, _ := strings.Cut(strings.TrimSpace(out), "\n")
 	fields := strings.Fields(line)
@@ -119,6 +101,4 @@ func neighbourState(out string) string {
 	return fields[len(fields)-1]
 }
 
-// neighbourHolds reports whether a neighbour in this state holds its address now: one that answered
-// lately, or one set by hand.
 func neighbourHolds(state string) bool { return state == "REACHABLE" || state == "PERMANENT" }

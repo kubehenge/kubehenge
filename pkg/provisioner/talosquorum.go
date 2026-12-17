@@ -11,20 +11,13 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
-// TalosUpgradeWaitingAnnotation on a Cluster says why the upgrade waits: a control-plane node's
-// reboot would cost etcd its quorum, "node <name> waits since <time>: <why>", or a machine is not
-// up or is going. It is gone once the upgrade goes on.
 const TalosUpgradeWaitingAnnotation = "kubehenge.dev/talos-upgrade-waiting"
 
-// TalosQuorumSinceAnnotation on a Cluster says when the wait for etcd began, "<node> <time>", and
-// TalosMachineSinceAnnotation when the wait for a machine to join or go did, "<machine> <time>". Each
-// is kept apart from the note, which other waits rewrite, and goes when its wait does.
 const (
 	TalosQuorumSinceAnnotation  = "kubehenge.dev/talos-quorum-wait-since"
 	TalosMachineSinceAnnotation = "kubehenge.dev/talos-machine-wait-since"
 )
 
-// talosQuorumTimeout bounds the reads of one control-plane node's etcd.
 const talosQuorumTimeout = 30 * time.Second
 
 func isControlPlane(m *clusterv1.Machine) bool {
@@ -32,9 +25,6 @@ func isControlPlane(m *clusterv1.Machine) bool {
 	return ok
 }
 
-// quorumBlock says why a control-plane node cannot reboot without costing etcd its quorum, or is ""
-// when it can: it reads, through each of the other control planes' Talos API, their etcd member and the
-// member list, and wants every other member to be a healthy voter. A worker never waits.
 func (u *TalosUpgrader) quorumBlock(ctx context.Context, c *clusterv1.Cluster, machines []clusterv1.Machine, target *clusterv1.Machine) (string, error) {
 	if !isControlPlane(target) {
 		return "", nil
@@ -83,9 +73,6 @@ func (u *TalosUpgrader) quorumBlock(ctx context.Context, c *clusterv1.Cluster, m
 	return strings.Join(append(reasons, unaccounted(listed, healthy, target, total)...), "; "), nil
 }
 
-// unaccounted are the reasons the member list gives that the other control planes' own reads did not:
-// a learner, a voter that none of them answered for and that is not the target's, and fewer voters
-// than control planes.
 func unaccounted(listed []EtcdListed, healthy map[uint64]bool, target *clusterv1.Machine, total int) []string {
 	var reasons []string
 	voters := 0
@@ -105,7 +92,6 @@ func unaccounted(listed []EtcdListed, healthy map[uint64]bool, target *clusterv1
 	return reasons
 }
 
-// readEtcd reads the etcd member on a control-plane node and the member list it has.
 func (u *TalosUpgrader) readEtcd(ctx context.Context, raw []byte, m *clusterv1.Machine) (EtcdMember, []EtcdListed, error) {
 	ctx, cancel := context.WithTimeout(ctx, talosQuorumTimeout)
 	defer cancel()
@@ -125,8 +111,6 @@ func (u *TalosUpgrader) readEtcd(ctx context.Context, raw []byte, m *clusterv1.M
 	return member, list, nil
 }
 
-// stillHoldsQuorum asks holdForQuorum again for a node whose installer is written, just before it is
-// drained and rebooted.
 func (u *TalosUpgrader) stillHoldsQuorum(ctx context.Context, c *clusterv1.Cluster, s *talosStep) (bool, error) {
 	machines, err := u.machines(ctx, c)
 	if err != nil {
@@ -136,7 +120,6 @@ func (u *TalosUpgrader) stillHoldsQuorum(ctx context.Context, c *clusterv1.Clust
 	if m == nil {
 		return false, nil
 	}
-	// The install took long enough for the wait's start to have changed since c was read.
 	fresh := &clusterv1.Cluster{}
 	if err := u.Client.Get(ctx, client.ObjectKeyFromObject(c), fresh); err != nil {
 		return true, fmt.Errorf("reading cluster %s/%s: %w", c.Namespace, c.Name, err)
@@ -144,8 +127,6 @@ func (u *TalosUpgrader) stillHoldsQuorum(ctx context.Context, c *clusterv1.Clust
 	return u.holdForQuorum(ctx, fresh, machines, m, &s.talosProgress)
 }
 
-// waitStart is when the wait on subject began, as annotation records it, or now with fresh set when
-// annotation holds no start for subject.
 func (u *TalosUpgrader) waitStart(c *clusterv1.Cluster, annotation, subject string) (time.Time, bool) {
 	if name, stamp, ok := strings.Cut(c.Annotations[annotation], " "); ok && name == subject {
 		if t, err := time.Parse(time.RFC3339, stamp); err == nil {
@@ -159,9 +140,6 @@ func sinceValue(subject string, since time.Time) string {
 	return subject + " " + since.UTC().Format(time.RFC3339)
 }
 
-// holdForQuorum tells whether a control-plane node's upgrade must wait for etcd, and says why on the
-// cluster, with an event naming the member, while it does. The note goes once the node goes on, and
-// the upgrade fails when the wait has lasted talosQuorumWait, counted from TalosQuorumSinceAnnotation.
 func (u *TalosUpgrader) holdForQuorum(ctx context.Context, c *clusterv1.Cluster, machines []clusterv1.Machine, m *clusterv1.Machine, p *talosProgress) (bool, error) {
 	reason, err := u.quorumBlock(ctx, c, machines, m)
 	if err != nil {

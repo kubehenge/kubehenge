@@ -28,32 +28,16 @@ var releaseScript string
 
 const releaseScriptPath = "/usr/local/sbin/kubehenge-release"
 
-// ReleaseChecksums has every node of an RKE2 or k3s release check its files against the release's
-// pins, the SHA-256 of its checksum file and of its install script. Without them a node would run
-// whatever its tag names on the day it boots.
 type ReleaseChecksums struct {
-	// Pins are the releases a node may install. DefaultReleasePins in the controller.
-	Pins ReleasePins
-	// Store, when set, adds the pins administrators added.
-	Store *PinStore
-	// HTTP, GitHub and Raw read a release's checksum file and install script when it is pinned:
-	// https://github.com and https://raw.githubusercontent.com, unless a test serves its own.
-	// API is where the checksum file comes from when GitHub's download address fails: GitHub's own
-	// API for https://github.com, nothing for another GitHub unless set.
+	Pins        ReleasePins
+	Store       *PinStore
 	HTTP        *http.Client
 	GitHub, Raw string
 	API         string
-	// Mirror, when set, is the release mirror nodes download from and the reads go to in place of
-	// GitHub, read again for each patch and read. A cluster's own releaseMirror takes its place for
-	// that cluster's nodes.
-	Mirror func() ReleaseMirror
-	// SiteCA, when set, is the site CA that verifies an https mirror without an authority of its
-	// own, for the controller's own reads. A cluster's nodes get the site CA the cluster was given
-	// instead, so that a new site CA reaches them through the paced rollout alone.
-	SiteCA func() string
+	Mirror      func() ReleaseMirror
+	SiteCA      func() string
 }
 
-// DefaultMirror is the management cluster's release mirror, the zero mirror for none.
 func (r *ReleaseChecksums) DefaultMirror() ReleaseMirror {
 	if r == nil {
 		return ReleaseMirror{}
@@ -61,8 +45,6 @@ func (r *ReleaseChecksums) DefaultMirror() ReleaseMirror {
 	return r.mirror()
 }
 
-// mirror is the management cluster's mirror as the controller reads it, an https mirror without an
-// authority of its own verified with the site CA.
 func (r *ReleaseChecksums) mirror() ReleaseMirror {
 	m := r.configuredMirror()
 	if r.SiteCA != nil {
@@ -78,9 +60,6 @@ func (r *ReleaseChecksums) configuredMirror() ReleaseMirror {
 	return r.Mirror()
 }
 
-// mirrorFor is the mirror a cluster's nodes download from: its own, else the management cluster's.
-// An https mirror without an authority of its own is verified with the site CA the cluster was
-// given, none for a cluster whose nodes trust their own trustedCAs.
 func (r *ReleaseChecksums) mirrorFor(cluster *clusterv1.Cluster) (ReleaseMirror, error) {
 	own, set, err := ClusterReleaseMirror(cluster)
 	if err != nil || set {
@@ -93,7 +72,6 @@ func (r *ReleaseChecksums) mirrorFor(cluster *clusterv1.Cluster) (ReleaseMirror,
 	return m, nil
 }
 
-// releaseTemplate is where a bootstrap template of RKE2 or k3s keeps its node's configuration.
 type releaseTemplate struct {
 	release      *distributionRelease
 	spec         string
@@ -107,11 +85,9 @@ type distributionRelease struct {
 	distribution templates.Distribution
 	repository   string
 	version      *regexp.Regexp
-	// files are what every node installs.
-	files []string
+	files        []string
 }
 
-// k3sBinary is the release's k3s itself.
 const k3sBinary = "k3s"
 
 var (
@@ -126,20 +102,16 @@ var releaseTemplates = map[string]releaseTemplate{
 	"KThreesConfigTemplate":       {release: k3sRelease, spec: templateSpec, commands: "preK3sCommands"},
 }
 
-// rke2CNIs are the CNIs RKE2 brings, each with its own images. A release is recorded only if it
-// lists all of them, so that a cluster on another CNI finds the release it shares complete.
 var rke2CNIs = []string{"canal", "calico", "cilium"}
 
 func rke2CNIImages(cni string) string { return "rke2-images-" + cni + ".linux-amd64.tar.zst" }
 
 const (
-	maxChecksumFile  = 1 << 16
-	maxInstallScript = 1 << 20
-	// A release lists each of its files with its uploader and links, and RKE2's has a hundred.
+	maxChecksumFile   = 1 << 16
+	maxInstallScript  = 1 << 20
 	maxReleaseListing = 1 << 22
 )
 
-// releaseListing is the part of GitHub's answer for a release that names its files.
 type releaseListing struct {
 	Assets []releaseAsset `json:"assets"`
 }
@@ -149,8 +121,6 @@ type releaseAsset struct {
 	Name string `json:"name"`
 }
 
-// patch has an RKE2 or k3s node install its release from checked files, through its bootstrap
-// provider's air-gapped install. It is nil for any other template.
 func (r *ReleaseChecksums) patch(ctx context.Context, item *runtimehooksv1.GeneratePatchesRequestItem, cluster *clusterv1.Cluster) ([]byte, error) {
 	var object metav1.TypeMeta
 	if len(item.Object.Raw) > 0 {
@@ -206,8 +176,6 @@ func (r *ReleaseChecksums) patch(ctx context.Context, item *runtimehooksv1.Gener
 	}
 	ops := installOps(tmpl, mirror, append([]string{string(release.distribution), version, sums.File, sums.Script}, files...))
 	if family.MAC() == templates.SELinux {
-		// Neither bootstrap provider has a field for it, and both distributions read every file in
-		// config.yaml.d. The node's template carries the distribution's policy package.
 		ops = append(ops, addOp(tmpl.spec+"/files/-", map[string]any{
 			"path":  "/etc/rancher/" + string(release.distribution) + "/config.yaml.d/50-kubehenge-selinux.yaml",
 			"owner": rootOwner, "permissions": "0600", "content": "selinux: true\n",
@@ -220,12 +188,8 @@ func (r *ReleaseChecksums) patch(ctx context.Context, item *runtimehooksv1.Gener
 	return patch, nil
 }
 
-// rootOwner owns the files the release's install puts on a node.
 const rootOwner = "root:root"
 
-// installOps put the release script on a node, with the mirror's authority when it has one, and
-// run it with its arguments from the mirror or GitHub. The authority is a file of the same
-// bootstrap as the command, so the download never waits on the node's trust store.
 func installOps(tmpl releaseTemplate, mirror ReleaseMirror, args []string) []map[string]any {
 	command := []string{releaseScriptPath}
 	ops := []map[string]any{
@@ -248,8 +212,6 @@ func installOps(tmpl releaseTemplate, mirror ReleaseMirror, args []string) []map
 	)
 }
 
-// builtinVersion is the Kubernetes version the template's machines run: during an upgrade the
-// control plane's and the workers' differ.
 func builtinVersion(variables []runtimehooksv1.Variable, controlPlane bool) (string, error) {
 	for _, v := range variables {
 		if v.Name != runtimehooksv1.BuiltinsName {
@@ -269,15 +231,12 @@ func builtinVersion(variables []runtimehooksv1.Variable, controlPlane bool) (str
 	return "", errors.New("the template's variables carry no Kubernetes version")
 }
 
-// unpinnedRelease is the error for a release this Kubehenge does not pin.
 func unpinnedRelease(release *distributionRelease, version string) error {
 	return fmt.Errorf("this Kubehenge release pins no %s release %s. Its nodes install only releases whose checksums or digests it carries", release.distribution, version)
 }
 
 var sha256Hex = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
-// read hashes the release's checksum file and install script as they are now, for pinning them,
-// and checks the file lists everything a node of the release may install.
 func (r *ReleaseChecksums) read(ctx context.Context, release *distributionRelease, version string) (ReleasePin, error) {
 	mirror := r.mirror()
 	const sumsName = "sha256sum-amd64.txt"
@@ -322,7 +281,6 @@ func (r *ReleaseChecksums) read(ctx context.Context, release *distributionReleas
 	return ReleasePin{File: hexSHA256(file), Script: hexSHA256(script)}, nil
 }
 
-// fetchMirrored reads a file of a release from the release mirror, which has no API to fall back on.
 func (r *ReleaseChecksums) fetchMirrored(ctx context.Context, mirror ReleaseMirror, url string, release *distributionRelease, version, name string, limit int64) ([]byte, error) {
 	body, err := r.fetch(ctx, url, limit)
 	switch {
@@ -335,8 +293,6 @@ func (r *ReleaseChecksums) fetchMirrored(ctx context.Context, mirror ReleaseMirr
 	}
 }
 
-// api is where the GitHub API answers: the real one for the real GitHub, nowhere for an address a
-// test serves, unless the test names its own.
 func (r *ReleaseChecksums) api() string {
 	if r.API != "" {
 		return r.API
@@ -347,13 +303,10 @@ func (r *ReleaseChecksums) api() string {
 	return ""
 }
 
-// fetchAsset reads a file of a release from GitHub's download address. That address can answer 504
-// for hours while the API serves the same file, so a failure other than "not there" tries the API,
-// by the release's tag and the file's name. The API's limit without a token is 60 requests an
-// hour per address, which is why the download address comes first.
 func (r *ReleaseChecksums) fetchAsset(ctx context.Context, repository, version, name string, limit int64) ([]byte, error) {
 	body, err := r.fetch(ctx, r.GitHub+"/"+repository+"/releases/download/"+version+"/"+name, limit)
 	api := r.api()
+	// GitHub's download address can answer 504 for hours while its API serves the file.
 	if err == nil || errors.Is(err, errUnlisted) || api == "" || ctx.Err() != nil {
 		return body, err
 	}
@@ -398,7 +351,6 @@ func (r *ReleaseChecksums) get(ctx context.Context, url, accept string, limit in
 	switch resp.StatusCode {
 	case http.StatusOK:
 	case http.StatusNotFound:
-		// GitHub publishes a release before its files, and keeps some that never got any.
 		return nil, fmt.Errorf("%w: %s: %s", errUnlisted, url, resp.Status)
 	default:
 		return nil, fmt.Errorf("%s: %s", url, resp.Status)

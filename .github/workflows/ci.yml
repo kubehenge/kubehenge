@@ -13,9 +13,8 @@ on:
 permissions:
   contents: read
 
-# Go as scripts/tools.sh installs it, never a toolchain go.mod would have it download. Go does not
-# retry a module download the proxy breaks off, so it fetches from the source then; go.sum and the
-# checksum database still check every module.
+# Go comes from scripts/tools.sh, never a toolchain go.mod downloads. Go does not retry a module
+# download the proxy breaks off, so it then fetches from the source.
 env:
   GOTOOLCHAIN: local
   GOPROXY: https://proxy.golang.org|direct
@@ -24,15 +23,7 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
-# A draft pull request runs none of these: they start when it is marked ready for review, so drafts
-# leave the runners to the pull requests that can merge.
 jobs:
-  # Lint, unit and integration tiers: Go, the frontend, the OpenTofu module against mocked
-  # providers, the Helm charts, the shell scripts, and the chart and controllers against a real API
-  # server. The interface's flow tests run in a browser against the demo.
-  # End-to-end tests need a Proxmox VE host (docs/testing.md).
-  # Each tier on its own runner, side by side: on one runner they took over 30 minutes from a cold
-  # cache, and a pull request's runs always start cold.
   checks:
     name: ${{ matrix.name }}
     if: ${{ !github.event.pull_request.draft }}
@@ -47,7 +38,6 @@ jobs:
           - {name: gopls, target: lint-gopls, cache: lint-gopls}
           - {name: Lint, target: lint-other, cache: lint-other}
           - {name: Unit, target: unit, cache: unit}
-          # The flow tests in three shards: the layout check alone is most of the suite's time.
           - {name: Interface flows 1 of 3, target: ui-flows, cache: ui-flows, shard: 1/3}
           - {name: Interface flows 2 of 3, target: ui-flows, cache: ui-flows, shard: 2/3}
           - {name: Interface flows 3 of 3, target: ui-flows, cache: ui-flows, shard: 3/3}
@@ -55,9 +45,7 @@ jobs:
     env:
       LINT_GO_OS: ${{ matrix.os }}
       # zizmor's online audits: impostor commits and actions with known vulnerabilities.
-      # verify-providers reads the forks' releases.
       GH_TOKEN: ${{ github.token }}
-      # Pull requests show zizmor's findings on the lines they are about.
       ZIZMOR_FLAGS: --format=github
       # scripts/fetch.sh reads release files through the API when the download address fails.
       GITHUB_TOKEN: ${{ github.token }}
@@ -65,9 +53,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # What Go, golangci-lint, npm and uv download and build, by the lock files they read, one
-      # entry per tier. Only a push to main saves it: a pull request's entry would serve no other
-      # run and push main's out of the cache's 10 GB.
       - id: cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -82,8 +67,6 @@ jobs:
               hashFiles('go.sum', 'web/package-lock.json', 'scripts/lint/*.lock',
                 'scripts/lint/*.json') }}
           restore-keys: ci-${{ matrix.cache }}-
-      # The tools by scripts/tools.sh's hash and the list named, downloaded only on a miss. Only
-      # main saves, as above, and no job that publishes restores it.
       - id: tools
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -103,7 +86,6 @@ jobs:
       - run: echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
       - env:
           TARGET: ${{ matrix.target }}
-          # Empty outside ui-flows, which runs its share of the tests.
           SHARD: ${{ matrix.shard }}
         run: make "${TARGET}"
       - if: failure() && matrix.target == 'ui-flows'
@@ -126,7 +108,6 @@ jobs:
             ~/.cache/uv
           key: ${{ steps.cache.outputs.cache-primary-key }}
 
-  # The one check the ruleset requires, passing only when every tier passed.
   test:
     name: Test
     if: ${{ always() && !github.event.pull_request.draft }}
@@ -138,8 +119,6 @@ jobs:
           RESULT: ${{ needs.checks.result }}
         run: test "${RESULT}" = success
 
-  # A pull request's new or changed dependencies: their licences and known vulnerabilities, against
-  # .github/dependency-review-config.yml.
   dependencies:
     name: Dependencies
     if: github.event_name == 'pull_request' && !github.event.pull_request.draft

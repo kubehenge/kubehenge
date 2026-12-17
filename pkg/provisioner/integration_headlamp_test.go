@@ -20,9 +20,6 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
-// The Headlamp identities against a real API server's RBAC and TokenRequest API, standing in for a
-// workload cluster: the issuer makes the admin account's tokens and nothing else, a token made acts
-// as cluster-admin and carries the ID the audit log records, and removing the identities ends it.
 func TestIntegrationHeadlampIdentities(t *testing.T) { //nolint:paralleltest // starts an API server and ends every child process of the binary after it
 	cfg, _ := startAPIConfig(t)
 	ctx := context.Background()
@@ -52,7 +49,6 @@ func TestIntegrationHeadlampIdentities(t *testing.T) { //nolint:paralleltest // 
 		return clientset
 	}
 	issuer := as(issuerToken)
-	// The TokenRequest API's shortest token, as the interface asks for at a session's end.
 	seconds := int64(600)
 	request := func() *authenticationv1.TokenRequest {
 		return &authenticationv1.TokenRequest{Spec: authenticationv1.TokenRequestSpec{ExpirationSeconds: &seconds}}
@@ -90,8 +86,6 @@ func TestIntegrationHeadlampIdentities(t *testing.T) { //nolint:paralleltest // 
 	if err = headlampIssuer.remove(ctx, workload); err != nil {
 		t.Fatal(err)
 	}
-	// Its binding gone, the token has no rights left at once. The API server keeps a token it took
-	// for up to ten seconds (its token cache) before it finds the account gone.
 	if _, err = headlamp.CoreV1().Namespaces().List(ctx, metav1.ListOptions{}); !apierrors.IsForbidden(err) && !apierrors.IsUnauthorized(err) {
 		t.Errorf("a token made before the identities were removed still serves: %v", err)
 	}
@@ -101,6 +95,7 @@ func TestIntegrationHeadlampIdentities(t *testing.T) { //nolint:paralleltest // 
 		if apierrors.IsUnauthorized(err) {
 			break
 		}
+		// The API server keeps a token it took for up to ten seconds (its token cache).
 		if time.Now().After(deadline) {
 			t.Fatalf("a token made before the identities were removed still signs in: %v", err)
 		}
@@ -111,7 +106,6 @@ func TestIntegrationHeadlampIdentities(t *testing.T) { //nolint:paralleltest // 
 	}
 }
 
-// credentialIDOf is the ID the API server records for a ServiceAccount token: its jti claim.
 func credentialIDOf(t *testing.T, token string) string {
 	t.Helper()
 	parts := strings.Split(token, ".")

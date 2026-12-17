@@ -11,19 +11,14 @@ import (
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 )
 
-// MaxOIDCProviders is how many providers a cluster may trust, as the chart's schema allows.
 const MaxOIDCProviders = 8
 
-// maxURLLength and httpsURL are the chart schema's limit and pattern for an endpoint or issuer URL.
 const maxURLLength = 2048
 
-// claimName keeps a claim name usable in Flux's CEL and in Argo CD's scopes string.
 var claimName = regexp.MustCompile(`^[^\],\s]*$`)
 
 var httpsURL = regexp.MustCompile(`^https://[^/?#@]+(/[^?#]*)?$`)
 
-// PlainHTTPS tells whether s is an https:// URL with a host and without query, fragment or user,
-// as the chart's schema holds it.
 func PlainHTTPS(s string) bool {
 	if len(s) > maxURLLength || !httpsURL.MatchString(s) {
 		return false
@@ -32,8 +27,6 @@ func PlainHTTPS(s string) bool {
 	return err == nil && u.Scheme == schemeHTTPS && u.Host != "" && u.RawQuery == "" && u.Fragment == "" && u.User == nil
 }
 
-// Validate checks a provider as the API server would on start, where a mistake keeps the control
-// plane from coming up.
 func (p *OIDCProvider) Validate() error {
 	switch {
 	case !PlainHTTPS(p.IssuerURL):
@@ -57,7 +50,6 @@ func (p *OIDCProvider) Validate() error {
 	return nil
 }
 
-// ValidOIDC checks a list of providers: each valid, few enough, no issuer twice.
 func ValidOIDC(providers []OIDCProvider) error {
 	if len(providers) > MaxOIDCProviders {
 		return fmt.Errorf("at most %d identity providers", MaxOIDCProviders)
@@ -76,7 +68,6 @@ func ValidOIDC(providers []OIDCProvider) error {
 	return nil
 }
 
-// validateOIDC holds a cluster's oidc variable to ValidOIDC.
 func validateOIDC(c *clusterv1.Cluster) field.ErrorList {
 	providers, _, err := optionalVariable[[]OIDCProvider](c, "oidc")
 	if err == nil {

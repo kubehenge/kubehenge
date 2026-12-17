@@ -54,7 +54,6 @@ func TestPVERelayFailsOverBetweenAddresses(t *testing.T) {
 		_, _ = w.Write([]byte(r.Method + " " + string(raw))) //nolint:gosec // G705: a test server echoing the request as plain text
 	}))
 	t.Cleanup(live.Close)
-	// A closed server's address is unique to this test, as the rings are kept by host.
 	closed := func() string {
 		s := httptest.NewTLSServer(http.NotFoundHandler())
 		s.Close()

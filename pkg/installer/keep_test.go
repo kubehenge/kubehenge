@@ -13,8 +13,6 @@ import (
 	"github.com/charmbracelet/x/exp/teatest/v2"
 )
 
-// failureOnScreen runs the installer through executeOn until a failure screen says the container
-// is kept, and returns the context's cancel, what the run prints to stderr and the run's end.
 func failureOnScreen(t *testing.T, h *harness, cfg Config) (context.CancelFunc, *syncBuffer, chan error) { //nolint:gocritic // tests pass a Config literal.
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
@@ -34,8 +32,6 @@ func failureOnScreen(t *testing.T, h *harness, cfg Config) (context.CancelFunc, 
 	return cancel, errs, ended
 }
 
-// A signal, as a dropped SSH session sends, on a failure screen that said the container is kept
-// keeps it, and the way to inspect or remove it is said.
 func TestSignalOnTheFailureScreenKeepsTheContainer(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, opts{dhcp: true})
@@ -51,7 +47,6 @@ func TestSignalOnTheFailureScreenKeepsTheContainer(t *testing.T) {
 	}
 }
 
-// Leaving from the question a failure sent the user to keeps the container.
 func TestUILeavingAFixKeepsTheContainer(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, opts{dhcp: true})
@@ -71,7 +66,6 @@ func TestUILeavingAFixKeepsTheContainer(t *testing.T) {
 	}
 }
 
-// With --keep-failed, Ctrl+C during the run keeps the container, and the run screen says so.
 func TestUIKeepFailedHoldsForCtrlCDuringTheRun(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, opts{dhcp: true})
@@ -91,8 +85,6 @@ func TestUIKeepFailedHoldsForCtrlCDuringTheRun(t *testing.T) {
 	}
 }
 
-// Ctrl+C in a run tried again keeps the container the failure screen said is kept, and the run
-// screen says so.
 func TestUICtrlCDuringARetriedRunKeepsTheContainer(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, opts{dhcp: true})
@@ -117,7 +109,6 @@ func TestUICtrlCDuringARetriedRunKeepsTheContainer(t *testing.T) {
 	}
 }
 
-// heldExec holds pct destroy until release is closed, as a removal that takes its time.
 type heldExec struct {
 	inner   *fakeExec
 	release chan struct{}
@@ -130,8 +121,6 @@ func (e heldExec) Run(ctx context.Context, name string, args ...string) (string,
 	return e.inner.Run(ctx, name, args...)
 }
 
-// During the removal the user chose, the run screen says Ctrl+C waits for it, and Ctrl+C lets it
-// finish.
 func TestUIRemovalSaysCtrlCWaitsForIt(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, opts{dhcp: true})
@@ -160,8 +149,6 @@ func TestUIRemovalSaysCtrlCWaitsForIt(t *testing.T) {
 	}
 }
 
-// Quitting the full-screen installer after a failure prints the command that runs it again once
-// the screen has closed. The kept container holds its ID, so the command names none.
 func TestQuitAfterAFailurePrintsTheCommandToRepeat(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, opts{dhcp: true})
@@ -176,7 +163,6 @@ func TestQuitAfterAFailurePrintsTheCommandToRepeat(t *testing.T) {
 	}
 }
 
-// On a terminal, a full set of flags without --yes still shows the summary before anything is made.
 func TestTerminalAsksForTheSummaryWithoutYes(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, opts{dhcp: true})
@@ -198,8 +184,6 @@ func TestTerminalAsksForTheSummaryWithoutYes(t *testing.T) {
 	}
 }
 
-// A failure of the API's connection takes any URL typed, and the next try runs in the container
-// that is there.
 func TestUIAPIFailureTakesATypedURL(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, opts{dhcp: true})
@@ -232,8 +216,6 @@ func TestUIAPIFailureTakesATypedURL(t *testing.T) {
 	}
 }
 
-// A container removed after it was switched IPv4-only is made afresh, so its next start switches
-// nothing back on.
 func TestRemovedIPv4OnlyContainerStartsAfresh(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, opts{dhcp: true})
@@ -255,7 +237,6 @@ func TestRemovedIPv4OnlyContainerStartsAfresh(t *testing.T) {
 	}
 }
 
-// Fixing the network after a failure asks its VLAN and addresses again too.
 func TestFixingTheNetworkAsksItsVLANAndAddressesAgain(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, opts{dhcp: true})
@@ -273,8 +254,6 @@ func TestFixingTheNetworkAsksItsVLANAndAddressesAgain(t *testing.T) {
 	}
 }
 
-// A DHCP container without a route is told to give a static address, so its network fix asks
-// DHCP or static again.
 func TestDHCPWithoutARouteAsksTheAddressModeAgain(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, opts{dhcp: true})
@@ -301,7 +280,6 @@ func TestDHCPWithoutARouteAsksTheAddressModeAgain(t *testing.T) {
 	}
 }
 
-// A sentence keeps the name Proxmox capitalised where a label starts it.
 func TestLowerFirstKeepsProxmox(t *testing.T) {
 	t.Parallel()
 	if got := lowerFirst("Proxmox VE API"); got != "Proxmox VE API" {
@@ -312,7 +290,6 @@ func TestLowerFirstKeepsProxmox(t *testing.T) {
 	}
 }
 
-// leaves runs cmd and every command its batches and sequences hold, and returns the messages.
 func leaves(cmd tea.Cmd) []tea.Msg {
 	if cmd == nil {
 		return nil
@@ -333,8 +310,6 @@ func leaves(cmd tea.Cmd) []tea.Msg {
 	return out
 }
 
-// The messages a key sets off in a form carry that form, so one still on its way when the form is
-// gone is known.
 func TestFormKeysSendTaggedMessages(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, opts{dhcp: true})
@@ -352,8 +327,6 @@ func TestFormKeysSendTaggedMessages(t *testing.T) {
 	}
 }
 
-// The failure screen offers a setting only where it exists, and the API question opens with no
-// address found.
 func TestFailSettingOffersOnlyWhatApplies(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, opts{dhcp: true})
@@ -373,7 +346,6 @@ func TestFailSettingOffersOnlyWhatApplies(t *testing.T) {
 	}
 }
 
-// A certificate valid for no name of the cluster offers the API's question, where a URL fixes it.
 func TestCertificateForNoClusterNameOffersTheAPI(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, opts{dhcp: true})
@@ -390,7 +362,6 @@ func TestCertificateForNoClusterNameOffersTheAPI(t *testing.T) {
 	}
 }
 
-// Esc on the typed API address goes back to the list of addresses found.
 func TestUIAPITypedAddressGoesBackToTheList(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, opts{
@@ -412,7 +383,6 @@ func TestUIAPITypedAddressGoesBackToTheList(t *testing.T) {
 	u.finish()
 }
 
-// Refusing the CA leads to the API's fields, not the same question again.
 func TestUIRefusedCAOffersTheAPIFields(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, opts{dhcp: true, untrusted: true})
@@ -429,8 +399,6 @@ func TestUIRefusedCAOffersTheAPIFields(t *testing.T) {
 	}
 }
 
-// A form's message that arrives after the form is gone moves the form open now on to nothing, and
-// a form's commands carry which form sent them.
 func TestUIStaleFormMessageIsDropped(t *testing.T) {
 	t.Parallel()
 	gone := huh.NewForm(huh.NewGroup(huh.NewNote()))
@@ -450,7 +418,6 @@ func TestUIStaleFormMessageIsDropped(t *testing.T) {
 	u.finish()
 }
 
-// A kept IPv4-only container whose network gains IPv6 gets IPv6 back at its next start.
 func TestIPv4OnlyContainerGetsIPv6Back(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, opts{dhcp: true})
@@ -468,8 +435,6 @@ func TestIPv4OnlyContainerGetsIPv6Back(t *testing.T) {
 	}
 }
 
-// Clearing the name servers of a kept container gives it the node's again, rather than leaving the
-// ones it was made with.
 func TestRenetWithoutDNSRemovesTheOldNameServers(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, opts{dhcp: true})
@@ -487,7 +452,6 @@ func TestRenetWithoutDNSRemovesTheOldNameServers(t *testing.T) {
 	}
 }
 
-// A network change Proxmox VE refuses leaves the container stopped, so the next try starts it.
 func TestRefusedNetworkChangeStartsTheContainerOnTheNextTry(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, opts{dhcp: true})

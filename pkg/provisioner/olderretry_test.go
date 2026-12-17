@@ -67,7 +67,6 @@ func TestRetryOlderAsksOnceForALineAndNeverBesideARun(t *testing.T) {
 	if len(got.Data) != 1 || got.Data[OlderRequestPrefix+"rke2-almalinux-10"] == "" {
 		t.Fatalf("requests: %v", got.Data)
 	}
-	// The request becomes a Job that rebuilds just that line.
 	job, err := requestedJob(refreshCronJob(), got.Data, day(9))
 	if err != nil {
 		t.Fatal(err)
@@ -109,7 +108,6 @@ func TestRetryOlderWaitsForARunAndAnUnset(t *testing.T) {
 			t.Errorf("%s: requests %v, %v", name, got.Data, err)
 		}
 	}
-	// Without a Reader, or without the requests ConfigMap (the refresh is off), nothing is asked.
 	kube := refreshKube(t)
 	for name, p := range map[string]*TemplateVersions{
 		"no reader":     {Client: kube, ClassNamespace: "kubehenge-system", Now: func() time.Time { return now }},

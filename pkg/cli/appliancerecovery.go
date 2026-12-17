@@ -13,16 +13,11 @@ import (
 )
 
 const (
-	// maxExportFile bounds an export bundle read for an import, as the interface bounds it.
-	maxExportFile = 64 << 20
-	// privateFileMode is the mode of a file with a secret or a spec in it.
+	maxExportFile               = 64 << 20
 	privateFileMode os.FileMode = 0o600
-	// passphraseField is the request field that carries the state passphrase.
-	passphraseField = "passphrase"
-	// confirmField is the request field that confirms a destructive action.
-	confirmField = "confirm"
-	// actionRestore is the name of a restore, in the API and in the CLI.
-	actionRestore = "restore"
+	passphraseField             = "passphrase"
+	confirmField                = "confirm"
+	actionRestore               = "restore"
 )
 
 const exportPassphraseUsage = "file holding the passphrase the export is encrypted with, else KUBEHENGE_EXPORT_PASSPHRASE holds it"
@@ -132,9 +127,6 @@ read. A passphrase the appliance requires comes from --passphrase-file or KUBEHE
 	})
 }
 
-// snapshotRun describes a command that starts a run of the appliance from one snapshot and follows
-// it: restoring etcd, or recreating the management cluster. With own, the run picks the snapshot
-// from the appliance's own backups and the command takes none.
 type snapshotRun struct {
 	use, short, long, action, started, done string
 	own                                     bool

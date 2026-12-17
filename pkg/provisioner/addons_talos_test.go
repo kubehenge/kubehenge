@@ -17,7 +17,6 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/templates"
 )
 
-// talosProxies are the values of a Talos cluster's add-on proxies, by name.
 func talosProxies(t *testing.T, cni CNI, addons *Addons) map[string]map[string]any {
 	t.Helper()
 	c := cluster()
@@ -169,8 +168,6 @@ func TestTalosControlPlaneMetricsAreScrapedOnceTheirCertificatesComeFromTheClust
 	}
 }
 
-// helmRendered is the text as a Go template with Sprig's functions makes of it, which is how the
-// Add-on Provider for Helm renders a proxy's values and Helm's tpl a chart's content.
 func helmRendered(t *testing.T, text string) string {
 	t.Helper()
 	tpl, err := template.New("values").Funcs(sprig.TxtFuncMap()).Parse(text)

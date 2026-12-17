@@ -16,7 +16,6 @@ import (
 	"time"
 )
 
-// otherCAServer serves TLS with a certificate no root of the test trusts.
 func otherCAServer(t *testing.T) *httptest.Server {
 	t.Helper()
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
@@ -102,8 +101,6 @@ func TestMarkPublicIssuersKeepsSavedAnswerWhenUnreachable(t *testing.T) {
 	}
 }
 
-// Each provider has its own time to answer, so that a few slow ones do not make the later ones read
-// as unreachable.
 func TestMarkPublicIssuersGivesEachProviderItsOwnTime(t *testing.T) {
 	t.Parallel()
 	slow := httptest.NewTLSServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { time.Sleep(3 * time.Second) }))

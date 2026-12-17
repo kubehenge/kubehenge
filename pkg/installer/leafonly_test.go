@@ -7,8 +7,6 @@ import (
 	"testing"
 )
 
-// The API serves its leaf alone and its company CA is in the node's trust store: the chain is
-// vouched for with no question.
 func TestLeafOnlyWithCAInTrustStoreNeedsNoQuestion(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, opts{untrusted: true})
@@ -20,8 +18,6 @@ func TestLeafOnlyWithCAInTrustStoreNeedsNoQuestion(t *testing.T) {
 	}
 }
 
-// The API serves its leaf alone and nothing here knows its CA. Once the user confirms, the install
-// finishes and the appliance gets a certificate that vouches for the API.
 func TestLeafOnlyTrustedAfterConfirm(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, opts{untrusted: true})

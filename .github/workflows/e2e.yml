@@ -3,9 +3,6 @@ name: e2e
 
 # No paths filter: a required check that never reports holds a pull request forever. The scope job
 # decides instead.
-# A pull request runs its tests once it is ready for review, on the merge ref, and the ruleset
-# requires the branch to be up to date with main, so that tree is the one that lands. Main needs no
-# run of its own on a push.
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
@@ -27,9 +24,6 @@ on:
 permissions:
   contents: read
 
-# A dispatch is a run someone asked for, so a later one on the same branch never cancels it. A
-# draft's run tests nothing, and the push that comes with marking a pull request ready can start it
-# after the ready run, so it has a group of its own.
 concurrency:
   group: >-
     e2e-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.ref }}${{
@@ -37,12 +31,6 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # A pull request that is not a draft runs the tests its changes need
-  # (test/e2e/ci/scope.sh), on the tree that would land on main. A draft runs none. The nightly run
-  # (test/e2e/ci/nightly.sh) runs every test, adds the upgrade of the management cluster, Rancher,
-  # a control plane of three servers and a Proxmox VE cluster of two nodes, and runs each workload
-  # distribution once more on a CNI
-  # and node OS other than its own and, every other night, without CIS hardening, in turn.
   scope:
     name: scope
     runs-on: ubuntu-26.04
@@ -50,8 +38,6 @@ jobs:
     outputs:
       tests: ${{ steps.scope.outputs.tests }}
     steps:
-      # A pull request's merge ref, whose first parent is the main commit under it, so a second
-      # commit gives the comparison its base.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -73,9 +59,6 @@ jobs:
                   test/e2e/ci/scope.sh --base HEAD^1)
               fi
               ;;
-            # run.sh refuses a name it cannot read before anything is built.
-            # "none" reports the check on a commit whose changes need no test, as a pull request's
-            # empty scope does (renovate.yml).
             workflow_dispatch)
               if [ "$ASKED" = none ]; then
                 tests='[]'
@@ -88,9 +71,6 @@ jobs:
           esac
           echo "tests=$(printf '%s' "$tests" | jq -c .)" >> "$GITHUB_OUTPUT"
 
-  # What every lane runs from the tree under test, built once (test/e2e/ci/build.sh): the kubehenge
-  # binary, and the controller's, capmox's and the Add-on Provider for Helm's images in a registry's
-  # storage, which each lane's registry serves under the same digests.
   build:
     name: build
     needs: scope
@@ -104,10 +84,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # Go's and npm's caches are e2e's own: the ci workflow's hold race-instrumented test builds,
-      # none of the controller's and capmox's static builds. The nightly run and e2e-image.yml on
-      # main save them and every other run reads them, so a pull request never fills the cache with
-      # its own.
       - id: go-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -157,21 +133,12 @@ jobs:
             ~/.npm
           key: ${{ steps.go-cache.outputs.cache-primary-key }}
 
-  # Each lane (e2e-lane.yml), a test or two run one after the other, on a runner of its own, which
-  # is handed to a fresh one when it lacks pause-loop exiting. A runner holds one management cluster
-  # and one test's workload clusters at a time; the lane needs no secrets, so pull requests from
-  # forks run it as they are.
   test:
     name: e2e (${{ matrix.test }})
     needs: [scope, build]
     if: needs.scope.outputs.tests != '[]'
-    # Each try holds a hosted runner for its whole run, and the account runs 20 jobs at once. A pull
-    # request's or a dispatch's lanes leave the rest to other pull requests' checks.
     strategy:
       fail-fast: false
-      # The nightly run leaves four of its 20 places free, since a lane holds one while a try
-      # waits for its runner. The matrix starts its lanes in the order scope.sh lists them, the
-      # longest first.
       max-parallel: ${{ github.event_name == 'schedule' && 16 || 8 }}
       matrix:
         test: ${{ fromJSON(needs.scope.outputs.tests) }}
@@ -183,11 +150,8 @@ jobs:
       test: ${{ matrix.test }}
       fresh: ${{ github.event_name == 'schedule' || inputs.fresh == true }}
 
-  # The one check the main branch's ruleset requires: the matrix's tests differ by event, and a
-  # draft, or a change to documentation only, skips them. A skipped job counts as a success to the
-  # ruleset, and a check that never reports blocks the merge. A draft therefore reports this job
-  # under another name, which leaves the required `e2e` pending until the pull request is ready
-  # for review and its run reports.
+  # A skipped job counts as a success to the ruleset, and a check that never reports blocks the
+  # merge, so a draft reports this job under another name.
   result:
     name: ${{ github.event.pull_request.draft && 'e2e (draft, not run)' || 'e2e' }}
     needs: [scope, build, test]
@@ -206,9 +170,6 @@ jobs:
           echo "scope: $SCOPE, build: $BUILD, tests: $TESTS"
           [ "$SCOPE" = success ] && { [ "$BUILD" = success ] || [ "$BUILD" = skipped ]; } || exit 1
           case "$TESTS" in success | skipped) exit 0 ;; failure) ;; *) exit 1 ;; esac
-          # A try that lost its runner fails the lane's call even when a later try passed, so each
-          # lane is judged here, from its tries' jobs in the latest attempt (e2e-lane.yml): the last
-          # try that ran must have passed with its test step run, which a try handed back skips.
           # The API answers a page of 100 jobs with their steps with a 502 now and then.
           jobs="repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?filter=latest&per_page=50"
           tries='.jobs[] | select(.name | startswith("e2e (") and contains(") / try "))

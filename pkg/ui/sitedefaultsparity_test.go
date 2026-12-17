@@ -6,8 +6,6 @@ import (
 	"testing"
 )
 
-// The interface's save and the CLI's settings command send the same request, so one refusal
-// serves both.
 func TestSetupRefusesABadSiteCATimeZoneAndVMIDRange(t *testing.T) {
 	t.Parallel()
 	h, b := preflightHarness(t)

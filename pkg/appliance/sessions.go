@@ -9,19 +9,12 @@ import (
 	"path/filepath"
 )
 
-// sessionsSealing binds the kept sessions to their use, so that no other sealed value opens as them.
 var sessionsSealing = []byte("kubehenge sessions")
 
-// sessionsPath sits in the appliance's own directory, which only its user may read. It holds the
-// interface's kept sessions sealed with the key at sessionsKeyPath.
 func (a *Appliance) sessionsPath() string { return filepath.Join(a.Dir, "sessions.sealed") }
 
-// sessionsKeyPath is on the key volume, which backups leave out, so that a backup never holds the
-// sessions and what opens them together.
 func (a *Appliance) sessionsKeyPath() string { return filepath.Join(a.KeyDir, "sessions.key") }
 
-// KeepSessions replaces the kept sessions with plain, sealed with the sessions' key. The key is made
-// on first use and whenever it is gone, as after a restore from a backup.
 func (a *Appliance) KeepSessions(plain []byte) error {
 	if a.KeyDir == "" {
 		return errors.New("this appliance has no volume to keep the key of sessions on")
@@ -43,7 +36,6 @@ func (a *Appliance) KeepSessions(plain []byte) error {
 	return WriteFileAtomic(a.sessionsPath(), sealed)
 }
 
-// KeptSessions opens what KeepSessions kept. Nothing kept is nil.
 func (a *Appliance) KeptSessions() ([]byte, error) {
 	sealed, err := os.ReadFile(a.sessionsPath())
 	if errors.Is(err, fs.ErrNotExist) {

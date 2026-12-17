@@ -63,6 +63,7 @@ Details and reasons: `docs/architecture.md`.
   - no DHCP, VLANs, SDN, IPv6 or dual-stack
   - a proxy, no internet, or an API certificate from a private CA
 - **Wording.** British English. Write "Terraform/OpenTofu", never either alone.
+- **Comments.** A comment stays only for a platform or library workaround and what breaks without it, an outside rule (an API's contract, a protocol, a licence), or the reason a lint rule is off. It is one or two lines. Doc comments on functions, types and fields are left out, and a package comment is one line. A rule later changes must follow goes into a lint rule or a test, not a comment.
 
 ## Interface rules
 

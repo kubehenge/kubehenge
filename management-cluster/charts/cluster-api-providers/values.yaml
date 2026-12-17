@@ -4,25 +4,14 @@
 chartDigest: ""
 
 namespaces: []
-# Each provider's object, and the files the operator installs it from, which the release's hook
-# downloads and checks: manifests.metadata and manifests.components, each as
-# <https URL>@sha256:<digest>.
 providers: []
 secrets: {}
 
-# The Secret in the release namespace that holds the management side's proxy (HTTP_PROXY,
-# HTTPS_PROXY and NO_PROXY, and ca.crt when ca is true), which the hooks' downloads go through.
-# Empty, they go direct. With ca true the hooks trust its ca.crt. Without a proxy, caSecret names
-# the Secret that holds it.
 proxy:
   secret: ""
   ca: false
   caSecret: ""
 
-# Kubehenge's controller image by digest, whose `kubehenge manifests` and `kubehenge wait` the
-# release's hooks run.
 image: ""
 
-# How long the release waits, before its changes, for the operator's webhooks to answer, and after
-# them for the providers' manifests to be stored and every provider to be installed and rolled out.
 waitTimeoutSeconds: 600

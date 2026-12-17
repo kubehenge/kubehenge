@@ -9,8 +9,6 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// addonCommands are the commands for a cluster's add-ons: applying the changes that wait for its
-// upgrade window, and labelling the namespaces the add-ons install into.
 func (o *clusterOptions) addonCommands() []*cobra.Command {
 	apply := &cobra.Command{
 		Use:   "apply-addon-changes NAME",
@@ -66,7 +64,6 @@ cluster whose admission policy requires labels or reads Pod Security levels from
 	return []*cobra.Command{apply, namespaceLabels, o.addonCommand(), o.backupScheduleCommand()}
 }
 
-// parseLabels reads namespace-labels' --label flags, at least one.
 func parseLabels(labels []string) (map[string]string, error) {
 	set := map[string]string{}
 	for _, l := range labels {

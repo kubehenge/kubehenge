@@ -7,17 +7,14 @@ import { Link } from "./router";
 import type { ClusterClass } from "./types";
 import { Status, distributionName } from "./ui";
 
-// hasTemplate is whether a class has a VM template to build clusters from, on at least one node OS.
 const hasTemplate = (c: ClusterClass): boolean =>
   (c.nodeOSes ?? []).length > 0
     ? (c.nodeOSes ?? []).some((o) => o.noTemplate === undefined)
     : c.noTemplate === undefined;
 
-/** withTemplate are the distributions with a VM template to build clusters from. */
 export const withTemplate = (classes: ClusterClass[]): string[] =>
   classes.filter((c) => hasTemplate(c)).map((c) => distributionName(c.distribution));
 
-// The checks read the classes once. Undefined until then, and on failure, where the row stays out.
 function useClasses(): ClusterClass[] | undefined {
   const [classes, setClasses] = useState<ClusterClass[]>();
   useEffect(() => {
@@ -28,9 +25,7 @@ function useClasses(): ClusterClass[] | undefined {
         if (current) {
           setClasses(listed);
         }
-      } catch {
-        // Creating says what is wrong with the classes in any case.
-      }
+      } catch {}
     }
     void load();
     return () => {
@@ -40,7 +35,6 @@ function useClasses(): ClusterClass[] | undefined {
   return classes;
 }
 
-/** FirstCluster is the fleet list while there is no cluster: what a first one needs, each ready or not. */
 export function FirstCluster({
   canCreate,
   canManage,

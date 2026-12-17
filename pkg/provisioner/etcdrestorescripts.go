@@ -24,38 +24,26 @@ import (
 )
 
 const (
-	// RestoreWorkDir is where a restore keeps its files on a control-plane node: the snapshot, and
-	// what it held back of the control plane while it was stopped.
-	RestoreWorkDir = "/var/lib/kubehenge-restore"
-	// RestoreSnapshotPath is where the restore reads the plain snapshot from on the node it restores.
+	RestoreWorkDir      = "/var/lib/kubehenge-restore"
 	RestoreSnapshotPath = RestoreWorkDir + "/snapshot.db"
 
-	// The transcoded snapshot is encrypted as openssl's enc reads it, since every node has openssl
-	// and none has age. The iterations only slow guessing a password, and this one is random.
+	// openssl's enc is used since every node has openssl and none has age.
 	opensslMagic      = "Salted__"
 	opensslSaltSize   = 8
 	opensslIterations = 10000
 	opensslKeySize    = 32
 	opensslPassword   = 32
 
-	// serviceUmask is the umask systemd gives RKE2's and k3s's services.
 	serviceUmask = "022"
 
-	// restoreLockFile is held by the scripts that change etcd's data and by those that start it,
-	// so that a start never runs under a restore script a cut-off call left running. It lies
-	// outside RestoreWorkDir, which a restore removes.
 	restoreLockFile = RestoreWorkDir + ".lock"
-	// restoreLockWait is how long a script waits for it: the longest a step on a node may take.
 	restoreLockWait = int(guestStepTimeout/time.Second) - 30
 )
 
-// restoreLock takes the lock for the rest of the script. Fd 9 is closed for long-running commands,
-// so that none outlives the script holding it.
 var restoreLock = fmt.Sprintf(`exec 9>%q
 flock -w %d 9 || { echo "another restore script still runs on this node" >&2; exit 1; }
 `, restoreLockFile, restoreLockWait)
 
-// The pieces of the restore scripts. Each runs as root under bash, after restoreCommon.
 const (
 	restoreCommon = `set -euo pipefail
 export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/opt/rke2/bin:/var/lib/rancher/rke2/bin
@@ -75,9 +63,6 @@ wait_for() {
 }
 `
 
-	// kubeadm runs the control plane as static pods: the kubelet stops them once their manifests
-	// are gone. The controller manager and the scheduler stop too, so that none of them carries a
-	// cache of the objects from before the restore.
 	kubeadmStop = `mkdir -p "$work/manifests"
 for m in etcd kube-apiserver kube-controller-manager kube-scheduler; do
   if [ -f "/etc/kubernetes/manifests/$m.yaml" ]; then
@@ -89,10 +74,6 @@ wait_for 300 stopped
 echo "the control plane is stopped"
 `
 
-	// etcdutl comes from the etcd image the node already runs, so the restore writes the database
-	// the version of etcd that will open it. The revision moves on past any a client saw before
-	// and everything up to it reads as compacted, so every watch from before ends and its client
-	// lists again, rather than taking the older revisions for news it already had.
 	kubeadmEtcdSettings = `manifest="$work/manifests/etcd.yaml"
 if [ ! -f "$manifest" ]; then
   echo "etcd is not stopped here: $manifest is missing" >&2
@@ -108,8 +89,6 @@ if [ -z "$name" ] || [ -z "$peer" ] || [ -z "$data" ] || [ -z "$image" ]; then
   exit 1
 fi
 `
-	// A member's own database is a snapshot without the checksum a snapshot ends with, which
-	// etcdutl is told to do without.
 	kubeadmOwnDatabase = `if [ ! -f "$data/member/snap/db" ]; then
   echo "etcd has no database at $data/member/snap/db" >&2
   exit 1
@@ -140,7 +119,6 @@ done
 ready() { kubectl --kubeconfig /etc/kubernetes/admin.conf --server https://127.0.0.1:6443 --tls-server-name kubernetes get --raw /readyz >/dev/null 2>&1; }
 `
 
-	// rke2-killall.sh stops the static pods, etcd among them, that stopping the service leaves.
 	rke2Stop = `systemctl stop rke2-server
 rke2-killall.sh >/dev/null
 echo "RKE2 is stopped"
@@ -149,12 +127,6 @@ echo "RKE2 is stopped"
 echo "k3s is stopped"
 `
 
-	// RKE2 and k3s refuse to reset a server that names another to join, so the server line leaves
-	// the configuration for the reset alone. Their restore keeps the snapshot's revision, so the
-	// snapshot it reads has its revision moved on already (bumpedEtcdSnapshot), and ends with the
-	// checksum the restore checks. The server runs under the service's umask, not the script's:
-	// its containerd and runc inherit it, and runc makes an etcd container's mount points with it, so
-	// under 077 a CIS-hardened RKE2's etcd, which runs as the etcd user, cannot reach its data.
 	rancherRestore = `config=/etc/rancher/%[1]s/config.yaml
 if [ ! -f "$work/config.yaml" ]; then
   cp -p "$config" "$work/config.yaml"
@@ -165,8 +137,6 @@ sed -i '/^server:/d' "$config"
 touch "$work/restored"
 echo "restored etcd from the snapshot"
 `
-	// Without a restore path, the reset keeps the server's own etcd data and makes it a cluster of
-	// this one member.
 	rancherReset = `config=/etc/rancher/%[1]s/config.yaml
 if [ ! -f "$work/config.yaml" ]; then
   cp -p "$config" "$work/config.yaml"
@@ -177,8 +147,6 @@ sed -i '/^server:/d' "$config"
 touch "$work/restored"
 echo "reset etcd to this server alone"
 `
-	// The service starts without waiting: on a node of several that are all stopped, it would wait
-	// for the others.
 	rancherStart = `if [ -f "$work/config.yaml" ]; then
   cp -p "$work/config.yaml" /etc/rancher/%[1]s/config.yaml
 fi
@@ -195,9 +163,6 @@ echo "the API server is ready"
 echo "started the control plane"
 `
 
-	// fetchScript downloads the transcoded snapshot from a link, decrypts it and checks it against
-	// the checksum the snapshot was stored with. The link, password and the target's CA, empty when
-	// it has none, are set before it: a store with a CA of its own is one the node does not trust.
 	fetchScript = `trust=()
 if [ -n "$ca" ]; then
   printf '%%s\n' "$ca" >"$work/store-ca.pem"
@@ -213,10 +178,8 @@ echo "fetched the snapshot: $(stat -c %%s "$work/snapshot.db") bytes"
 `
 	markerCheck = `test -e "$work/restored"
 `
-	// The kubelet starts no static pod whose manifest the stop moved away.
 	kubeadmHold = `echo "the control plane stays stopped, its manifests in $work/manifests"
 `
-	// A disabled service stays stopped across a reboot. Start enables it again.
 	rancherHold = `systemctl disable %[1]s >/dev/null 2>&1
 echo "%[1]s stays stopped, also after a reboot"
 `
@@ -224,30 +187,18 @@ echo "%[1]s stays stopped, also after a reboot"
 `
 )
 
-// RestoreScripts are the bash scripts a restore runs as root on control-plane nodes.
 type RestoreScripts struct {
-	// Stop stops etcd and the API server. It runs on every control-plane node.
-	Stop string
-	// Restore restores etcd on one stopped node from RestoreSnapshotPath.
-	Restore string
-	// Reset makes etcd on one stopped node a cluster of that node alone. It keeps what it holds.
-	Reset string
-	// Start starts the control plane again and waits for its API server.
-	Start string
-	// StartNoWait starts it without waiting, as on nodes whose etcd has no quorum alone.
+	Stop        string
+	Restore     string
+	Reset       string
+	Start       string
 	StartNoWait string
-	// Restored exits 0 once Restore has replaced the node's etcd database.
-	Restored string
-	// Clean removes what a restore that went no further than fetching left on the node.
-	Clean string
-	// Hold keeps a stopped node's control plane from starting again, a reboot included.
-	Hold string
-	// Bumps tells that Restore moves etcd's revision on itself. Where it does not, as with RKE2's
-	// and k3s's restore, the node gets the snapshot with its revision moved on already.
-	Bumps bool
+	Restored    string
+	Clean       string
+	Hold        string
+	Bumps       bool
 }
 
-// restoreScriptsFor are a distribution's restore scripts.
 func restoreScriptsFor(d templates.Distribution) (RestoreScripts, error) {
 	var stop, restore, reset, start, hold string
 	switch d {
@@ -281,9 +232,6 @@ func restoreScriptsFor(d templates.Distribution) (RestoreScripts, error) {
 	}, nil
 }
 
-// script makes a script whole. Its body is one group with nothing on its standard input, so that
-// bash reads all of it before running any, and no command inside reads the script itself, which
-// reaches bash on its standard input.
 func script(body string, vars ...string) string {
 	var sb strings.Builder
 	for i := 0; i+1 < len(vars); i += 2 {
@@ -296,18 +244,14 @@ func script(body string, vars ...string) string {
 	return sb.String()
 }
 
-// shellQuote quotes s for bash as one word, taken literally.
 func shellQuote(s string) string {
 	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
-// fetchScriptFor downloads a transcoded snapshot from link onto a node, trusting the store by ca
-// when it is set, and checks it.
 func fetchScriptFor(link, password, sum, ca string) string {
 	return script(fmt.Sprintf(fetchScript, opensslIterations), "url", link, "password", password, "sha256", sum, "ca", ca)
 }
 
-// newRestorePassword is the password a snapshot is transcoded with for one restore.
 func newRestorePassword() (string, error) {
 	b := make([]byte, opensslPassword)
 	if _, err := rand.Read(b); err != nil {
@@ -316,8 +260,6 @@ func newRestorePassword() (string, error) {
 	return base64.RawURLEncoding.EncodeToString(b), nil
 }
 
-// opensslSeal encrypts r as "openssl enc -aes-256-ctr -pbkdf2 -iter 10000 -md sha256" does, as it
-// is read.
 func opensslSeal(r io.Reader, password string) (io.Reader, error) {
 	salt := make([]byte, opensslSaltSize)
 	if _, err := rand.Read(salt); err != nil {
@@ -331,8 +273,6 @@ func opensslSeal(r io.Reader, password string) (io.Reader, error) {
 	return io.MultiReader(bytes.NewReader(header), cipher.StreamReader{S: stream, R: r}), nil
 }
 
-// opensslStream is the AES-256-CTR stream openssl's enc derives from a password and salt with
-// PBKDF2: the key, then the counter's start.
 func opensslStream(password string, salt []byte) (cipher.Stream, error) {
 	keyIV, err := pbkdf2.Key(sha256.New, password, salt, opensslIterations, opensslKeySize+aes.BlockSize)
 	if err != nil {
@@ -345,38 +285,28 @@ func opensslStream(password string, salt []byte) (cipher.Stream, error) {
 	return cipher.NewCTR(block, keyIV[opensslKeySize:]), nil
 }
 
-// EtcdRestorePlan is how a cluster's etcd is restored from a snapshot by hand, step by step, for
-// a management cluster that does not restore through the guest agent.
 type EtcdRestorePlan struct {
-	// Snapshot is nil for a reset to a control-plane machine's own etcd.
 	Snapshot     *EtcdSnapshot `json:"snapshot,omitempty"`
 	Distribution string        `json:"distribution"`
 	Steps        []RestoreStep `json:"steps"`
-	// Replaced are the control-plane machines Cluster API makes again, empty for a cluster of one.
-	Replaced []string `json:"replaced,omitempty"`
+	Replaced     []string      `json:"replaced,omitempty"`
 }
 
-// RestoreStep is one step of a restore by hand: a command and where it runs.
 type RestoreStep struct {
-	Title string `json:"title"`
-	// Where is the management cluster, or the control-plane nodes the command runs on as root.
+	Title   string `json:"title"`
 	Where   string `json:"where"`
 	Command string `json:"command"`
 }
 
-// RestoreNode is a control-plane machine of a cluster and the node it runs.
 type RestoreNode struct {
 	Machine string
 	Node    string
 	VMID    int64
-	// Address is where a Talos node serves its API.
 	Address string
 
 	object *clusterv1.Machine
 }
 
-// controlPlaneMachines lists a cluster's control-plane machines that are not being deleted, by
-// name.
 func controlPlaneMachines(ctx context.Context, c client.Reader, cluster *clusterv1.Cluster) ([]RestoreNode, error) {
 	var machines clusterv1.MachineList
 	err := c.List(ctx, &machines, client.InNamespace(cluster.Namespace),
@@ -395,7 +325,6 @@ func controlPlaneMachines(ctx context.Context, c client.Reader, cluster *cluster
 	return out, nil
 }
 
-// controlPlaneNodes are controlPlaneMachines with their VMs.
 func controlPlaneNodes(ctx context.Context, c client.Reader, cluster *clusterv1.Cluster) ([]RestoreNode, error) {
 	nodes, err := controlPlaneMachines(ctx, c, cluster)
 	if err != nil {
@@ -409,9 +338,6 @@ func controlPlaneNodes(ctx context.Context, c client.Reader, cluster *clusterv1.
 	return nodes, nil
 }
 
-// PlanEtcdRestore writes out the steps that restore a cluster's etcd from a snapshot by hand, the
-// snapshot downloaded onto its first control-plane node. Where the node's restore keeps the
-// snapshot's revision, etcdutl moves it on first, as the controller does.
 func PlanEtcdRestore(ctx context.Context, c client.Reader, cluster *clusterv1.Cluster, snapshot *EtcdSnapshot) (*EtcdRestorePlan, error) {
 	if err := Restorable(cluster, snapshot); err != nil {
 		return nil, err
@@ -447,7 +373,6 @@ func PlanEtcdRestore(ctx context.Context, c client.Reader, cluster *clusterv1.Cl
 			fmt.Sprintf("echo '%s  %s' | sudo sha256sum -c -", snapshot.SHA256, RestoreSnapshotPath),
 		})
 	} else {
-		// The restore checks the checksum the bumped snapshot ends with, so the copy needs no other.
 		const here = "a machine with the snapshot and etcdutl"
 		plan.Steps = append(plan.Steps,
 			RestoreStep{"Save the snapshot as snapshot.db and check it", here, fmt.Sprintf("echo '%s  snapshot.db' | sha256sum -c -", snapshot.SHA256)},
@@ -473,7 +398,6 @@ func PlanEtcdRestore(ctx context.Context, c client.Reader, cluster *clusterv1.Cl
 	return plan, nil
 }
 
-// onManagement is where a plan's kubectl steps run.
 const onManagement = "the management cluster"
 
 const (
@@ -481,8 +405,6 @@ const (
 	waitForEtcd       = "Wait until etcd is Preparing"
 )
 
-// pauseStep keeps Cluster API from replacing machines while etcd is restored by hand, and
-// resumeStep hands the cluster back to it. The argument patch is the kubectl command that patches the Cluster.
 func pauseStep(patch string) RestoreStep {
 	return RestoreStep{"Pause the cluster", onManagement, patch + `'{"spec":{"paused":true}}'`}
 }
@@ -491,7 +413,6 @@ func resumeStep(patch string) RestoreStep {
 	return RestoreStep{"Resume the cluster", onManagement, patch + `'{"spec":{"paused":false}}'`}
 }
 
-// replaceStep deletes the control-plane machines whose etcd belongs to the cluster from before.
 func replaceStep(cluster *clusterv1.Cluster, machines []string) RestoreStep {
 	return RestoreStep{
 		"Replace the other control-plane machines", onManagement,
@@ -499,10 +420,6 @@ func replaceStep(cluster *clusterv1.Cluster, machines []string) RestoreStep {
 	}
 }
 
-// PlanControlPlaneReset writes out the steps that reset a cluster's etcd to one control-plane
-// machine's own by hand, and replace the others, for a management cluster that does not restore
-// through the guest agent: the way out of a roll that stalled with the only old control plane and
-// its successor each waiting for the other's etcd member.
 func PlanControlPlaneReset(ctx context.Context, c client.Reader, cluster *clusterv1.Cluster, keep string) (*EtcdRestorePlan, error) {
 	nodes, err := controlPlaneMachines(ctx, c, cluster)
 	if err != nil {
@@ -563,15 +480,10 @@ func PlanControlPlaneReset(ctx context.Context, c client.Reader, cluster *cluste
 	return plan, nil
 }
 
-// asRoot is a script as a command to paste into a shell on a node.
 func asRoot(s string) string {
 	return "sudo bash <<'KUBEHENGE'\n" + s + "KUBEHENGE"
 }
 
-// Restorable refuses a snapshot a cluster cannot be restored from: one of another distribution, or
-// of another Kubernetes minor, whose objects the cluster's API server may not read, and one without
-// a SHA-256 in lower-case hex. The checksum comes from the store's metadata, which anyone holding
-// the store's keys can write, and goes into the commands a restore runs as root on the nodes.
 func Restorable(cluster *clusterv1.Cluster, s *EtcdSnapshot) error {
 	if !isDigest(s.SHA256) {
 		return fmt.Errorf("snapshot %s has no SHA-256 of 64 lowercase hexadecimal digits to check it by", s.Name)

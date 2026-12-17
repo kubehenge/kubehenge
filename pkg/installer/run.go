@@ -23,10 +23,8 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/appliance"
 )
 
-// StepState is where a step of the run stands.
 type StepState int
 
-// The states of a step.
 const (
 	StepPending StepState = iota
 	StepRunning
@@ -35,19 +33,15 @@ const (
 	StepSkipped
 )
 
-// Event reports a step's progress.
 type Event struct {
-	Step   string
-	State  StepState
-	Detail string
-	// Done and Total are bytes of a download in progress, Total 0 when unknown.
+	Step        string
+	State       StepState
+	Detail      string
 	Done, Total int64
 }
 
-// StepInfo names a step of the run.
 type StepInfo struct{ ID, Label string }
 
-// NoAddressError is the container getting no address, which DHCP can cause.
 type NoAddressError struct {
 	UserError
 
@@ -56,58 +50,43 @@ type NoAddressError struct {
 
 func (e *NoAddressError) Error() string { return e.UserError.Error() }
 
-// Result is what the end screen shows.
 type Result struct {
-	CTID    string
-	URL     string
-	Address string
-	Name    string
-	// AddressURL is the appliance's address as a URL, set where the DNS name does not lead to it yet.
+	CTID        string
+	URL         string
+	Address     string
+	Name        string
 	AddressURL  string
 	Fingerprint string
 	ValidUntil  time.Time
-	// MadeHere tells that the certificate served is the one the installer made, which browsers
-	// warn about until they trust the Proxmox VE CA.
-	MadeHere bool
-	Version  string
-	Warnings []string
-	LogPath  string
+	MadeHere    bool
+	Version     string
+	Warnings    []string
+	LogPath     string
 }
 
-// TemplatePin names a container template, its checksum and where it is downloaded from.
 type TemplatePin struct{ Name, SHA512, URL string }
 
-// Runner makes the changes, step by step. A step that finished is not run again by a second Run,
-// so a retry after a failed address skips the downloads.
 type Runner struct {
-	S      *Session
-	Exec   Exec
-	Fetch  *Fetcher
-	Work   string
-	Dir    string
-	Emit   func(Event)
-	Sleep  func(time.Duration)
-	Now    func() time.Time
-	Proxy  string
-	TofuV  string
-	TofuSH string
-	// Realms returns the HTTP status of the appliance's realms list.
-	Realms func(ctx context.Context, public, address string, certPEM []byte) int
-	// LogPath is shown at the end.
+	S       *Session
+	Exec    Exec
+	Fetch   *Fetcher
+	Work    string
+	Dir     string
+	Emit    func(Event)
+	Sleep   func(time.Duration)
+	Now     func() time.Time
+	Proxy   string
+	TofuV   string
+	TofuSH  string
+	Realms  func(ctx context.Context, public, address string, certPEM []byte) int
 	LogPath string
-	// Pin replaces the pinned container template, for tests.
-	Pin TemplatePin
+	Pin     TemplatePin
 
-	// mu guards created, unprotected and what Cleanup resets, since a failed run's own cleanup and
-	// the shutdown after a signal can run at once.
 	mu          sync.Mutex
 	unprotected bool
 	done        map[string]bool
 	created     bool
-	// ipv4Only says the container's IPv6 was switched off at its start.
-	ipv4Only bool
-	// removed and stuck say how Cleanup's removal of the container went, fetched that this run
-	// downloaded the template, which stays for the next run.
+	ipv4Only    bool
 	removed     bool
 	stuck       bool
 	kept        bool
@@ -120,25 +99,21 @@ type Runner struct {
 	templateSHA string
 	templateURL string
 	cert        *Certificate
-	// acmeLeaf is the certificate the first ACME order issued, nil while the one made here is served.
-	acmeLeaf *x509.Certificate
-	version  string
-	warnings []string
+	acmeLeaf    *x509.Certificate
+	version     string
+	warnings    []string
 }
 
 const keyDir = "/var/lib/kubehenge-keys"
 
-// stateDir is the interface's state directory in the container.
 const stateDir = "/var/lib/kubehenge"
 
-// aptTimeouts cuts each try at a mirror an air-gapped or filtered network drops without an answer
-// to 20 seconds, from apt's default of 120. Apt keeps its 3 retries with a backoff of 1, 2 and 4
-// seconds, so such a mirror still costs about 90 seconds per index file.
+// Apt's default of 120 seconds per try makes a mirror that an air-gapped network drops cost minutes,
+// so each try is cut to 20.
 const aptTimeouts = "-o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20"
 
 const units = "kubehenge.service kubehenge-update.service kubehenge-update.path kubehenge-headlamp.service kubehenge-headlamp.socket kubehenge-headlamp-proxy.service kubehenge-headlamp-env.path kubehenge-headlamp-env.service"
 
-// Steps lists the steps of this run, in order.
 func (r *Runner) Steps() []StepInfo {
 	list := []StepInfo{
 		{"tofu", "OpenTofu"},
@@ -164,7 +139,6 @@ func (r *Runner) Steps() []StepInfo {
 	return list
 }
 
-// Run executes the steps that have not finished, and returns the result.
 func (r *Runner) Run(ctx context.Context) (*Result, error) {
 	if r.done == nil {
 		r.done = map[string]bool{}
@@ -221,7 +195,6 @@ func (r *Runner) Run(ctx context.Context) (*Result, error) {
 	return res, nil
 }
 
-// nameResolves reports whether the DNS name leads to the appliance now.
 func nameResolves(ctx context.Context, lookup func(context.Context, string) ([]string, error), name string, own ...string) bool {
 	if lookup == nil {
 		return false
@@ -247,8 +220,8 @@ var gatewayRE = regexp.MustCompile(`(?m)^default via (\S+)`)
 
 func isAddress(s string) bool { return net.ParseIP(s) != nil }
 
-// The link in /usr/bin is there because `pct exec` starts its command on the PATH of the caller's
-// shell, which need not hold /usr/local/bin. The link follows the binary the updater replaces.
+// `pct exec` starts its command on the PATH of the caller's shell, which need not hold
+// /usr/local/bin, so the link in /usr/bin follows the binary the updater replaces.
 const swapScript = `
 set -e
 ln -sfn /usr/local/bin/kubehenge /usr/bin/kubehenge
@@ -269,8 +242,6 @@ fi
 systemctl daemon-reload
 `
 
-// startScript runs inside the container. The appliance is reached only through its interface and
-// pct, so the template's SSH and mail servers are switched off.
 const startScript = `
 set -e
 for unit in ssh.service ssh.socket postfix.service; do
@@ -287,13 +258,10 @@ systemctl enable --now kubehenge-update.path kubehenge-headlamp-env.path >/dev/n
 systemctl enable --now kubehenge.service >/dev/null 2>&1
 `
 
-// realmsStatus asks the appliance for its realms over the address, trusting the certificate just
-// installed. The container is on this node's network, so no proxy sees the request.
 func realmsStatus(ctx context.Context, public, address string, certPEM []byte) int {
 	return realmsStatusAt(ctx, public, net.JoinHostPort(address, "443"), certPEM)
 }
 
-// realmsStatusAt is realmsStatus for the host and port to connect to, whatever the name in the URL.
 func realmsStatusAt(ctx context.Context, public, connectTo string, certPEM []byte) int {
 	pool := x509.NewCertPool()
 	pool.AppendCertsFromPEM(certPEM)
@@ -317,8 +285,6 @@ func realmsStatusAt(ctx context.Context, public, connectTo string, certPEM []byt
 	return resp.StatusCode
 }
 
-// Protect makes the finished appliance undeletable until its protection is taken off. A finished
-// appliance is no longer the run's to remove, and Left names it until the flag is set.
 func (r *Runner) Protect(ctx context.Context) error {
 	r.mu.Lock()
 	r.created, r.unprotected = false, true
@@ -332,36 +298,30 @@ func (r *Runner) Protect(ctx context.Context) error {
 	return nil
 }
 
-// Made reports whether the run holds a container of its own that Cleanup would remove.
 func (r *Runner) Made() bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return r.created
 }
 
-// Stuck reports whether Cleanup's last removal of the container failed.
 func (r *Runner) Stuck() bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return r.stuck
 }
 
-// HoldsID reports whether a container of this run still holds its ID: kept, not yet removed, its
-// removal refused, or finished but not protected.
 func (r *Runner) HoldsID() bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return r.kept || r.created || r.stuck || r.unprotected
 }
 
-// Left says what a stopped run left behind that the user must look after, empty for nothing.
 func (r *Runner) Left() string {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return r.unprotectedText()
 }
 
-// Outcome says what a stopped run undid and what it left, once its cleanup has run.
 func (r *Runner) Outcome() string {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -387,8 +347,6 @@ func (r *Runner) Outcome() string {
 	return said
 }
 
-// Keep leaves the container of a failed run where it is, for inspection. Cleanup then removes only
-// the half-downloaded template.
 func (r *Runner) Keep() {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -397,19 +355,14 @@ func (r *Runner) Keep() {
 	}
 }
 
-// Renet gives the kept container the network settings now in the options, and has the steps from
-// its start on run again. The container is stopped for it, since a running one takes some of the
-// changes only at its next start.
 func (r *Runner) Renet(ctx context.Context) error {
 	c := &r.S.Cfg
 	_, _ = r.pct(ctx, "stop", c.CTID)
-	// A refused change leaves the container stopped, so the next try starts it again either way.
 	r.Redo(stepStartName)
 	args := []string{"set", c.CTID, "--net0", c.containerNet()}
 	if c.DNS != "" {
 		args = append(args, "--nameserver", strings.ReplaceAll(c.DNS, ",", " "))
 	} else {
-		// No name servers given means the node's, which the container uses once its own are gone.
 		args = append(args, "--delete", "nameserver")
 	}
 	if _, err := r.pct(ctx, args...); err != nil {
@@ -418,8 +371,6 @@ func (r *Runner) Renet(ctx context.Context) error {
 	return nil
 }
 
-// Redo has the step named and every step after it run again, for a setting the container takes as
-// it is.
 func (r *Runner) Redo(from string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -432,8 +383,6 @@ func (r *Runner) Redo(from string) {
 	}
 }
 
-// Cleanup removes what a failed run made, so running it again starts clean. It is safe to call
-// when nothing was made, and from two places at once: the second call finds nothing left to do.
 func (r *Runner) Cleanup(ctx context.Context) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -447,13 +396,10 @@ func (r *Runner) Cleanup(ctx context.Context) {
 	id := r.S.Cfg.CTID
 	_, _ = r.pct(ctx, "unlock", id)
 	_, _ = r.pct(ctx, "stop", id)
-	// Only a container that got an address has an entry on the node.
 	conf := ""
 	if r.address != "" {
 		conf, _ = r.pct(ctx, "config", id)
 	}
-	// A create cut off half way can leave a disk the config does not list, so the first try looks for
-	// one. That scan fails on one broken storage, so the retry leaves it out.
 	_, err := r.pct(ctx, "destroy", id, "--purge", "--destroy-unreferenced-disks", "1")
 	if err != nil && ctx.Err() == nil {
 		if oe, ok := r.Exec.(*OSExec); ok {
@@ -462,9 +408,8 @@ func (r *Runner) Cleanup(ctx context.Context) {
 		_, err = r.pct(ctx, "destroy", id, "--purge")
 	}
 	r.forgetNeighbour(ctx, conf)
-	// A cancelled create is removed by Proxmox VE itself, so the destroy finds nothing. A fresh read
-	// decides whether anything is left. Its empty /var/lib/lxc/<id>/rootfs is Proxmox VE's own, and a
-	// later create works over it.
+	// Proxmox VE removes a cancelled create itself, so the destroy finds nothing and a fresh read
+	// decides whether anything is left.
 	if err != nil && r.S.Node.IDFree(ctx, id) {
 		err = nil
 	}
@@ -475,9 +420,6 @@ func (r *Runner) Cleanup(ctx context.Context) {
 	}
 }
 
-// forgetNeighbour drops the node's neighbour entry for the removed container's address, so a retry
-// does not find the address held. An entry with another MAC belongs to a real host and stays. A failed
-// delete is only in the install log, which OSExec writes.
 func (r *Runner) forgetNeighbour(ctx context.Context, conf string) {
 	mac := cfgMACRE.FindStringSubmatch(conf)
 	addr := r.address
@@ -492,16 +434,12 @@ func (r *Runner) forgetNeighbour(ctx context.Context, conf string) {
 	_, _ = r.Exec.Run(ctx, "ip", "neigh", "del", addr, "dev", dev)
 }
 
-// logGaveUp writes into the install log why the run stopped at a step. It comes before any removal
-// of the container, so the log reads as cause, then cleanup.
 func (r *Runner) logGaveUp(step string, err error) {
 	if oe, ok := r.Exec.(*OSExec); ok {
 		oe.logf("gave up at step %s: %v\n", step, err)
 	}
 }
 
-// journalTail is the end of the interface service's journal, for a run that is about to remove
-// its container. It is empty before the software is installed, and when the container does not answer.
 func (r *Runner) journalTail(ctx context.Context) string {
 	r.mu.Lock()
 	ok := r.created && r.done["install"]
@@ -513,7 +451,6 @@ func (r *Runner) journalTail(ctx context.Context) string {
 	return strings.TrimSpace(out)
 }
 
-// unprotectedText is Left with mu held.
 func (r *Runner) unprotectedText() string {
 	if !r.unprotected {
 		return ""
@@ -522,7 +459,6 @@ func (r *Runner) unprotectedText() string {
 	return "The appliance is installed in container " + id + " but not protected against deletion. Protect it with: pct set " + id + " --protection 1, or remove it with: pct destroy " + id + " --purge"
 }
 
-// pause waits one step interval, and ends at once when the run was cancelled.
 func (r *Runner) pause(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return fmt.Errorf("run cancelled: %w", err)
@@ -644,7 +580,6 @@ func (r *Runner) stepTemplate(ctx context.Context) error {
 	if err := r.needSpace(ctx, dir, templateKiB, "the container template", "Free space on storage "+r.S.Cfg.TemplateStorage+", or name another with --template-storage"); err != nil {
 		return err
 	}
-	// Downloaded beside its place and moved there once checked, so no half or wrong file is left as the template.
 	r.partial = file + ".part"
 	if err := r.Fetch.Fetch(ctx, r.templateURL, r.partial, r.templateSHA, HTTPOrHTTPS, r.progress("template")); err != nil {
 		return err
@@ -702,8 +637,6 @@ func (r *Runner) stepCreate(ctx context.Context) error {
 	if err != nil && idTaken(c.CTID, out, err) {
 		return settingErr(settingCTID, fmt.Sprintf("ID %s was taken by another guest during the install", c.CTID), "Run it again, or name a free ID with --ctid")
 	}
-	// Past Proxmox VE's existence check the id is locked for this create alone. Whatever stopped
-	// the create after that, a cancel included, what it left is this run's to remove.
 	r.mu.Lock()
 	r.created = true
 	r.mu.Unlock()
@@ -717,10 +650,7 @@ func (r *Runner) stepCreate(ctx context.Context) error {
 	return nil
 }
 
-// idTaken reports whether Proxmox VE refused a create because another guest holds the id. Its
-// existence check says "CT 100 already exists on node 'pve1'". A create that waits on another's
-// lock of the id says "can't lock file '/run/lock/lxc/pve-config-100.lock' - got timeout". Both
-// come before the create makes anything.
+// Proxmox VE's messages for a taken id: "CT 100 already exists on node" and a lock timeout on its config file.
 func idTaken(id, out string, err error) bool {
 	text := out
 	if ce, ok := errors.AsType[*CmdError](err); ok {
@@ -730,8 +660,8 @@ func idTaken(id, out string, err error) bool {
 	return regexp.MustCompile(`\b(?:CT|VM) ` + q + ` already exists on node\b|/pve-config-` + q + `\.lock' - got timeout`).MatchString(text)
 }
 
-// ipv4OnlyScript switches IPv6 off in the container, now and at every boot. Without it the kernel
-// takes an address from the router's advertisements whatever the container's configuration says.
+// Without it the kernel takes an address from the router's advertisements whatever the container's
+// configuration says.
 const ipv4OnlyScript = `
 set -e
 mkdir -p /etc/sysctl.d
@@ -741,7 +671,6 @@ for scope in all default eth0; do
 done
 `
 
-// ipv6OnScript undoes ipv4OnlyScript, for a container switched IPv6 off whose network now has IPv6.
 const ipv6OnScript = `
 set -e
 rm -f /etc/sysctl.d/60-kubehenge-ipv4-only.conf
@@ -750,9 +679,8 @@ for scope in all default eth0; do
 done
 `
 
-// mtuScript keeps the MTU Proxmox VE gives the interface. The container's ifupdown2 sets eth0 back
-// to 1500 when it brings the interface up, and Proxmox VE writes no MTU into the container's files, so
-// a hook of its own sets it again at every boot.
+// The container's ifupdown2 sets eth0 back to 1500 and Proxmox VE writes no MTU into the
+// container's files, so a hook of its own sets it again at every boot.
 const mtuScript = `
 set -e
 printf '#!/bin/sh\n[ "$IFACE" = eth0 ] && ip link set dev eth0 mtu %[1]d\nexit 0\n' > /etc/network/if-up.d/kubehenge-mtu
@@ -786,8 +714,6 @@ func (r *Runner) stepStart(ctx context.Context) error {
 	return nil
 }
 
-// addresses returns the container's IPv4 and global IPv6 addresses: those its configuration gives,
-// else those DHCP, SLAAC or DHCPv6 gave it, as it reports them.
 func (r *Runner) addresses(ctx context.Context) (string, string) {
 	var v4, v6 string
 	conf, _ := r.pct(ctx, "config", r.S.Cfg.CTID)
@@ -869,9 +795,6 @@ func (r *Runner) containerGateway(ctx context.Context) string {
 	return ""
 }
 
-// stepNetwork waits for the container's link, then tests what the appliance needs: a name of the
-// Proxmox VE API that resolves and a connection to its port, retried for netTries pauses. A gateway
-// that drops ping is no fault while the API connects. Only a failure is diagnosed.
 func (r *Runner) stepNetwork(ctx context.Context) error {
 	c := &r.S.Cfg
 	if err := r.waitLink(ctx); err != nil {
@@ -905,7 +828,6 @@ func (r *Runner) stepNetwork(ctx context.Context) error {
 	return nil
 }
 
-// waitLink waits for the container's interface to have a carrier.
 func (r *Runner) waitLink(ctx context.Context) error {
 	for try := range netTries {
 		if _, err := r.inCT(ctx, "sh", "-c", "ip -o link show dev eth0 | grep -q LOWER_UP"); err == nil {
@@ -920,8 +842,6 @@ func (r *Runner) waitLink(ctx context.Context) error {
 	return settingErr(settingNetwork, "container "+r.S.Cfg.CTID+"'s network interface has no link", "Check --bridge, --vlan and the uplink of the network")
 }
 
-// reachAPI tries each name of the API in order and returns the first one that resolves and takes a
-// connection on the port. The second result is whether any name resolved.
 func (r *Runner) reachAPI(ctx context.Context, hosts []string, port string) (string, bool) {
 	resolved := false
 	for _, h := range hosts {
@@ -938,12 +858,8 @@ func (r *Runner) reachAPI(ctx context.Context, hosts []string, port string) (str
 	return "", resolved
 }
 
-// neighbourRE reads the state of an entry of the container's neighbour table.
 var neighbourRE = regexp.MustCompile(`\b(REACHABLE|STALE|DELAY|PERMANENT|PROBE|FAILED|INCOMPLETE)\b`)
 
-// networkFailure explains why the API cannot be reached although a name of it resolves. It pings
-// the gateway three times, and when that fails reads the container's neighbour table, which shows
-// whether the gateway answered ARP.
 func (r *Runner) networkFailure(ctx context.Context, hosts []string, port string) error {
 	c := &r.S.Cfg
 	gw := r.containerGateway(ctx)
@@ -953,7 +869,6 @@ func (r *Runner) networkFailure(ctx context.Context, hosts []string, port string
 	}
 	ping, state := "its gateway did not answer ping", ""
 	if _, err := r.inCT(ctx, "ping", "-c", "3", "-W", "2", gw); err == nil {
-		// A gateway that answers ping has answered ARP, whatever the neighbour table shows.
 		ping, state = "its gateway answers ping", "REACHABLE"
 	} else if out, err := r.inCT(ctx, "ip", "neigh", "show", gw, "dev", "eth0"); err == nil {
 		state = neighbourRE.FindString(out)
@@ -971,9 +886,6 @@ func (r *Runner) networkFailure(ctx context.Context, hosts []string, port string
 		"Check the route and firewall to port "+port+", LISTEN_IP in /etc/default/pveproxy, or give another URL with --proxmox-url")
 }
 
-// noRouteFix is the setting and the fix for a container without a default route, by how it gets
-// its address: a gateway to give for a static one, else the network whose DHCP server or router
-// should have sent one.
 func (r *Runner) noRouteFix() (string, string) {
 	c := &r.S.Cfg
 	switch {
@@ -987,7 +899,6 @@ func (r *Runner) noRouteFix() (string, string) {
 	return settingV6Mode, "Check that a router advertises on --bridge and --vlan, or give --ip6 and --gateway6"
 }
 
-// apiHostsOrdered returns the chosen API host, then the other candidates in rank order.
 func (r *Runner) apiHostsOrdered() []string {
 	host, _, _ := splitAPI(r.S.Cfg.ProxmoxURL)
 	hosts := []string{host}
@@ -1125,8 +1036,6 @@ func (r *Runner) stepService(ctx context.Context) error {
 	if _, err := r.inCT(ctx, "systemctl", "is-active", "--quiet", "kubehenge.service"); err != nil {
 		return r.serviceFailure(ctx, "the service did not start")
 	}
-	// The realms are what the interface asks Proxmox VE before anyone signs in: an answer shows
-	// that it reaches the API and trusts its certificate.
 	status := 0
 	for i := 0; i < 10 && status != http.StatusOK; i++ {
 		if status = r.realms(ctx); status != http.StatusOK {
@@ -1178,7 +1087,7 @@ func (r *Runner) stepUpdates(ctx context.Context) error {
 		}
 		r.warnings = append(r.warnings, "container "+r.S.Cfg.CTID+" could not install unattended-upgrades from "+via+" ("+err.Error()+"). Update it with: pct exec "+r.S.Cfg.CTID+" -- sh -c 'apt-get update && apt-get -y upgrade'")
 		r.emit(Event{Step: stepUpdatesName, State: StepSkipped, Detail: "not installed"})
-		return nil // the appliance works without automatic updates, so this is a warning.
+		return nil
 	}
 	_ = r.pushData(ctx, "auto-upgrades.conf", []byte("APT::Periodic::Update-Package-Lists \"1\";\nAPT::Periodic::Unattended-Upgrade \"1\";\n"), "/etc/apt/apt.conf.d/20auto-upgrades", "0644")
 	r.finish("updates", "daily")
@@ -1186,8 +1095,6 @@ func (r *Runner) stepUpdates(ctx context.Context) error {
 }
 
 func (r *Runner) stepEntry(ctx context.Context) error {
-	// From here the appliance works, and nothing after this removes it. It holds the only copy of
-	// the management cluster's state, so Proxmox VE refuses to destroy it until its protection is off.
 	if r.S.Cfg.PVEEntry == optYes {
 		script := filepath.Join(r.Dir, "share", "kubehenge", "pve-entry", "install.sh")
 		if _, err := r.Exec.Run(ctx, "sh", script, "--url", "https://"+urlHost(r.public())); err != nil {
@@ -1217,7 +1124,6 @@ func copyFile(from, to string) error {
 	return nil
 }
 
-// extractOne unpacks the named file of a .tar.gz into dir.
 func extractOne(archive, name, dir string) error {
 	f, err := os.Open(archive) //nolint:gosec // the path is in the installer's own work directory.
 	if err != nil {
@@ -1244,7 +1150,6 @@ func extractOne(archive, name, dir string) error {
 	}
 }
 
-// writePrivateExecutable writes src to path, creating its directory, readable by its owner alone.
 func writePrivateExecutable(path string, src io.Reader) error {
 	if err := os.MkdirAll(filepath.Dir(path), permDir); err != nil {
 		return fmt.Errorf("mkdir all: %w", err)
@@ -1260,7 +1165,6 @@ func writePrivateExecutable(path string, src io.Reader) error {
 	return nil
 }
 
-// tarDir writes the directory's tree into a tar file, as the container unpacks it.
 func tarDir(dir, dest string) error {
 	out, err := os.Create(dest) //nolint:gosec // the path is in the installer's own work directory.
 	if err != nil {
@@ -1307,9 +1211,6 @@ func tarDir(dir, dest string) error {
 	return nil
 }
 
-// recordNetwork writes the network cards Proxmox VE configures for the container into the
-// appliance's appliance.NetworkFile, where it reads the bridge and VLAN each of its addresses is
-// on. A configuration that cannot be read, or holds no card, leaves the file as it is.
 func (r *Runner) recordNetwork(ctx context.Context) error {
 	conf, err := r.pct(ctx, "config", r.S.Cfg.CTID)
 	if err != nil {
@@ -1322,8 +1223,7 @@ func (r *Runner) recordNetwork(ctx context.Context) error {
 	return r.pushData(ctx, appliance.NetworkFile, cards, stateDir+"/"+appliance.NetworkFile, "0644")
 }
 
-// configEntries are the keys and values of a guest's configuration as pct config prints it. The
-// snapshots' sections after it are not the guest's.
+// The snapshots' sections after the guest's own in pct config's output are not the guest's.
 func configEntries(conf string) map[string]string {
 	entries := map[string]string{}
 	for line := range strings.Lines(conf) {

@@ -21,31 +21,19 @@ import (
 )
 
 const (
-	// ApplyAddonChangesAnnotation on a Cluster asks the controller to apply the add-on changes that
-	// wait for the upgrade window, now. The controller takes it off again.
-	ApplyAddonChangesAnnotation = "kubehenge.dev/apply-addon-changes"
-	// AddonChangesAnnotation on a Cluster holds, as JSON, the AddonChangesStatus of the changes that
-	// wait for the window.
-	AddonChangesAnnotation = "kubehenge.dev/addon-changes"
-	// AddonChangesPendingCondition on a Cluster says that add-on changes wait for the window.
+	ApplyAddonChangesAnnotation  = "kubehenge.dev/apply-addon-changes"
+	AddonChangesAnnotation       = "kubehenge.dev/addon-changes"
 	AddonChangesPendingCondition = "AddonChangesPending"
-	// AddonChangesWaiting is the reason of AddonChangesPendingCondition.
-	AddonChangesWaiting = "WaitingForWindow"
+	AddonChangesWaiting          = "WaitingForWindow"
 
-	// releaseStampAnnotation and settingsStampAnnotation on a HelmChartProxy record which release of
-	// Kubehenge's controller and which settings of the cluster its spec was made for.
 	releaseStampAnnotation  = "kubehenge.dev/release-stamp"
 	settingsStampAnnotation = "kubehenge.dev/settings-stamp"
 
-	// upgradesVariable is the cluster's upgrade policy, whose window the changes wait for.
 	upgradesVariable = "upgrades"
 
-	// stampLength is how many hex digits of a SHA-256 a stamp keeps.
 	stampLength = 16
 )
 
-// AddonChange is a change to an add-on's HelmChartProxy that waits for the window: its chart and the
-// version it runs and will run. From equals To where only the values change.
 type AddonChange struct {
 	Addon string `json:"addon"`
 	Chart string `json:"chart"`
@@ -53,27 +41,17 @@ type AddonChange struct {
 	To    string `json:"to"`
 }
 
-// AddonChangesStatus is what AddonChangesAnnotation holds.
 type AddonChangesStatus struct {
-	// Opens is when the cluster's window next opens.
 	Opens   time.Time     `json:"opens"`
 	Changes []AddonChange `json:"changes"`
 }
 
-// rolloutGate decides which changes of an add-on's proxy wait. A new release of the controller
-// changes the charts it pins, and the new pins reach a cluster whose upgrade window is closed
-// only once it opens. A change the cluster's owner makes in its settings, a new cluster and an
-// add-on just switched on apply at once.
 type rolloutGate struct {
-	// hold is set while the cluster's window is closed and nobody asked to apply the changes now.
-	hold  bool
-	opens time.Time
-	// release stamps the controller's build and pins.
+	hold    bool
+	opens   time.Time
 	release string
 }
 
-// rolloutGate reads how the cluster's changes are to be applied. A cluster has a window when its
-// upgrades variable has the controller do something inside one.
 func (r *Reconciler) rolloutGate(cluster *clusterv1.Cluster) (rolloutGate, error) {
 	g := rolloutGate{release: r.releaseStamp()}
 	policy, set, err := optionalVariable[UpgradePolicy](cluster, upgradesVariable)
@@ -95,8 +73,6 @@ func (r *Reconciler) rolloutGate(cluster *clusterv1.Cluster) (rolloutGate, error
 	return g, err
 }
 
-// releaseStamp tells releases of the controller apart: its build, and the charts and namespaces it
-// pins.
 func (r *Reconciler) releaseStamp() string {
 	parts := []string{fmt.Sprintf("%#v", &r.Charts)}
 	if info, ok := debug.ReadBuildInfo(); ok {
@@ -110,12 +86,8 @@ func (r *Reconciler) releaseStamp() string {
 	return stamp(parts...)
 }
 
-// ownVariables are the variables of the add-ons whose charts read no other add-on's variable, bar
-// what proxyReads lists. A proxy listed there is stamped without the rest of them.
 var ownVariables = []string{headlampAddon, monitoringAddon, logsAddon, backupsVariable, istioAddon, gitopsVariable, rancherAddon}
 
-// proxyReads are the variables of ownVariables that the proxies named by suffix render from. Any
-// other proxy is stamped by every variable.
 var proxyReads = map[string][]string{
 	headlampAddon:   {headlampAddon},
 	monitoringAddon: {monitoringAddon, logsAddon},
@@ -123,8 +95,6 @@ var proxyReads = map[string][]string{
 	kyvernoAddon:    nil,
 }
 
-// settingsStamp changes with the variables of the cluster that the proxy of suffix renders from:
-// all but its upgrade policy and, for a proxy in proxyReads, the other add-ons' own.
 func settingsStamp(cluster *clusterv1.Cluster, suffix string) string {
 	reads, listed := proxyReads[suffix]
 	parts := make([]string, 0, len(cluster.Spec.Topology.Variables))
@@ -147,10 +117,6 @@ func stamp(parts ...string) string {
 	return hex.EncodeToString(h.Sum(nil))[:stampLength]
 }
 
-// applyProxy applies one HelmChartProxy and reports the change it holds back, if any. A proxy is
-// held back only when the new spec comes from a new release and none of the cluster's settings
-// moved with it, and is then listed in addons.pending. A proxy that is being removed is left alone:
-// it is applied again once it is gone, and the result says to wait for that.
 func (r *Reconciler) applyProxy(ctx context.Context, cluster *clusterv1.Cluster, p *unstructured.Unstructured, addons *Addons) (bool, error) {
 	g := &addons.rollout
 	desired := p.Object["spec"]
@@ -183,8 +149,6 @@ func (r *Reconciler) applyProxy(ctx context.Context, cluster *clusterv1.Cluster,
 	return removing, err
 }
 
-// releaseNotReady reports whether the proxy's release says it is not Ready, so a fix is no change to
-// wait with.
 func releaseNotReady(p *unstructured.Unstructured) bool {
 	conditions, _, _ := unstructured.NestedSlice(p.Object, "status", "conditions")
 	for _, c := range conditions {
@@ -195,7 +159,6 @@ func releaseNotReady(p *unstructured.Unstructured) bool {
 	return false
 }
 
-// holds reports whether the stored proxy keeps its spec for now, and the change it holds back.
 func (g *rolloutGate) holds(stored *unstructured.Unstructured, desired any, cluster, settings string) (AddonChange, bool) {
 	if !g.hold || releaseNotReady(stored) || covers(stored.Object["spec"], desired) {
 		return AddonChange{}, false
@@ -223,14 +186,12 @@ func specText(spec any, key string) string {
 	return ""
 }
 
-// chartVersion is a proxy's version without the digest that pins it.
 func chartVersion(pinned string) string {
 	v, _, _ := strings.Cut(pinned, "@")
 	return v
 }
 
-// covers reports whether have holds everything want does. A server may add defaults to what it
-// stores, which are no change.
+// A server may add defaults to what it stores, which are no change.
 func covers(have, want any) bool {
 	wm, ok := want.(map[string]any)
 	if !ok {
@@ -248,8 +209,6 @@ func covers(have, want any) bool {
 	return true
 }
 
-// recordAddonChanges records on the cluster the changes that wait for its window, and takes the
-// request to apply them now off once it has been answered.
 func (r *Reconciler) recordAddonChanges(ctx context.Context, cluster *clusterv1.Cluster, addons *Addons) error {
 	changes, g := addons.pending, addons.rollout
 	value := any(nil)
@@ -279,8 +238,6 @@ func (r *Reconciler) recordAddonChanges(ctx context.Context, cluster *clusterv1.
 	return r.markAddonChanges(ctx, cluster, changes, g.opens)
 }
 
-// markAddonChanges sets the cluster's AddonChangesPending condition, or takes it off where nothing
-// waits. It writes only a change.
 func (r *Reconciler) markAddonChanges(ctx context.Context, cluster *clusterv1.Cluster, changes []AddonChange, opens time.Time) error {
 	found := meta.FindStatusCondition(cluster.Status.Conditions, AddonChangesPendingCondition)
 	if len(changes) == 0 {
@@ -301,7 +258,6 @@ func (r *Reconciler) markAddonChanges(ctx context.Context, cluster *clusterv1.Cl
 	return err
 }
 
-// changesText names the changes: "cert-manager v1.19.1 to v1.20.0, kyverno values".
 func changesText(changes []AddonChange) string {
 	parts := make([]string, 0, len(changes))
 	for _, c := range changes {
@@ -314,8 +270,6 @@ func changesText(changes []AddonChange) string {
 	return strings.Join(parts, ", ")
 }
 
-// untilWindow is how long the controller waits before it looks at a cluster whose add-on changes
-// wait, if sooner than resync.
 func (a *Addons) untilWindow(now time.Time) (time.Duration, bool) {
 	if len(a.pending) == 0 || a.rollout.opens.IsZero() {
 		return 0, false

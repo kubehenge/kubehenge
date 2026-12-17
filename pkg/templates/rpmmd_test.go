@@ -19,7 +19,6 @@ import (
 	"github.com/klauspost/compress/zstd"
 )
 
-// fixturePackage is a package of a fixture repository.
 type fixturePackage struct {
 	name, version, release    string
 	provides, requires, files []string
@@ -47,8 +46,6 @@ func (f *fixturePackage) xml(sum string) string {
 	return sb.String()
 }
 
-// fixtureRepo serves packages as a signed rpm-md repository, and gives its repository, the signing
-// key and what a test can break.
 type fixtureRepo struct {
 	repo       *rpmRepo
 	entity     *openpgp.Entity
@@ -81,7 +78,6 @@ func newFixtureRepo(t *testing.T, signed bool, packages ...fixturePackage) *fixt
 		primary.WriteString(p.xml(sha256Hex(rpm)))
 	}
 	primary.WriteString("</metadata>")
-	// The publisher's file lists, each package's entry named by its checksum as pkgid.
 	var lists bytes.Buffer
 	lists.WriteString(`<?xml version="1.0"?><filelists xmlns="http://linux.duke.edu/metadata/filelists">`)
 	for i := range packages {
@@ -351,7 +347,6 @@ func TestFilelistsKeepOnlyThePackagesKept(t *testing.T) {
 	if err != nil || !strings.Contains(string(md), `<data type="filelists">`) || !strings.Contains(string(md), sha256Hex(zipped)) {
 		t.Errorf("repomd.xml does not sum the file lists: %s %v", md, err)
 	}
-	// A package the publisher's file lists lack fails the build.
 	pkgs[1].sha256 = strings.Repeat("0", 64)
 	if _, err = src.stageFilelists(context.Background(), pkgs[1:]); err == nil {
 		t.Error("a package without a file list entry was accepted")

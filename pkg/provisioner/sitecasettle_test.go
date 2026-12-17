@@ -27,13 +27,11 @@ import (
 
 var siteControlGVK = schema.GroupVersionKind{Group: "controlplane.cluster.x-k8s.io", Version: "v1beta2", Kind: "KubeadmControlPlane"}
 
-// rolloutState is a control plane or MachineDeployment as the rollout of a site CA finds it.
 type rolloutState struct {
 	Generation, Observed int64
 	UpToDate, Desired    int32
 }
 
-// workers is a cluster's MachineDeployment in state s.
 func workers(c *clusterv1.Cluster, s rolloutState) *clusterv1.MachineDeployment {
 	md := &clusterv1.MachineDeployment{}
 	md.Namespace, md.Name, md.Generation = c.Namespace, c.Name+"-md-0", s.Generation
@@ -43,7 +41,6 @@ func workers(c *clusterv1.Cluster, s rolloutState) *clusterv1.MachineDeployment 
 	return md
 }
 
-// controlPlaneIn is a cluster's control plane object in state s.
 func controlPlaneIn(c *clusterv1.Cluster, s rolloutState) *unstructured.Unstructured {
 	cp := &unstructured.Unstructured{Object: map[string]any{
 		"spec":   map[string]any{"replicas": int64(s.Desired)},
@@ -56,13 +53,10 @@ func controlPlaneIn(c *clusterv1.Cluster, s rolloutState) *unstructured.Unstruct
 	return cp
 }
 
-// settleWorld is a cluster given a site CA when its control plane and workers were at generation 1.
 func settleWorld(t *testing.T, given time.Time, control, worker rolloutState) (client.Client, clusterv1.Cluster) {
 	t.Helper()
 	c := siteCluster("web")
 	c.Spec.ControlPlaneRef = clusterv1.ContractVersionedObjectReference{APIGroup: siteControlGVK.Group, Kind: siteControlGVK.Kind, Name: "web-cp"}
-	// The topology controller has reconciled the cluster's latest generation, which is what the
-	// cluster's own conditions can show before the control plane and the workers show anything.
 	markReconciled(&c)
 	c.Status.Conditions = append(c.Status.Conditions, metav1.Condition{Type: clusterv1.ClusterAvailableCondition, Status: metav1.ConditionTrue})
 	raw, err := json.Marshal(siteRollNote{At: given, Generations: map[string]int64{controlPlaneKey: 1, "MachineDeployment/web-md-0": 1}})
@@ -115,7 +109,6 @@ func TestSiteRollSettlingHoldsAClusterWhoseObjectsCannotBeReadForTheSettleTimeAl
 	c.Spec.ControlPlaneRef = clusterv1.ContractVersionedObjectReference{APIGroup: siteControlGVK.Group, Kind: siteControlGVK.Kind, Name: "web-cp"}
 	c.Annotations = map[string]string{SiteRollAnnotation: `{"at":"2026-11-18T12:00:00Z","generations":{"ControlPlane":1}}`}
 	c.Status.Conditions = append(c.Status.Conditions, metav1.Condition{Type: clusterv1.ClusterAvailableCondition, Status: metav1.ConditionTrue})
-	// The kind is not mapped, so the control plane cannot be read.
 	kube := fake.NewClientBuilder().WithScheme(testScheme(t)).WithObjects(&c).Build()
 	if got := SiteRollSettling(t.Context(), kube, []clusterv1.Cluster{c}, siteNow.Add(time.Minute)); !got[client.ObjectKeyFromObject(&c)] {
 		t.Errorf("a minute in: settling = %v, want the cluster to keep its place", got)
@@ -235,7 +228,6 @@ func TestSiteCAThatCannotBeGivenStopsNoOtherStepOrCluster(t *testing.T) {
 	t.Parallel()
 	c := storageCluster()
 	c.Status.Conditions = []metav1.Condition{{Type: clusterv1.ClusterControlPlaneInitializedCondition, Status: metav1.ConditionTrue}}
-	// The fake API server knows no control-plane kind, so the rollout cannot be read.
 	c.Spec.ControlPlaneRef = clusterv1.ContractVersionedObjectReference{APIGroup: siteControlGVK.Group, Kind: siteControlGVK.Kind, Name: "web-cp"}
 	r, kube := newReconciler(t, &fakeCloud{}, c)
 	r.Reader, r.SiteCA, r.Now = kube, siteAuthority(t), func() time.Time { return siteNow }
@@ -326,7 +318,6 @@ func TestTheSiteCAsVariableIsHeldToTheControllerWithoutRefusingAnyone(t *testing
 			}
 		})
 	}
-	// The topology controller's own update that leaves the variable as stored is not changed at all.
 	c := given.DeepCopy()
 	c.Spec.ClusterNetwork.Pods.CIDRBlocks, c.Spec.ClusterNetwork.Services.CIDRBlocks = []string{"10.42.0.0/16"}, []string{"10.43.0.0/16"}
 	before := c.DeepCopy()
@@ -365,7 +356,6 @@ func TestAnUpgradeWindowTheControllerCannotReadIsRefusedAtAdmission(t *testing.T
 			t.Errorf("%s on creation: errors %v, want refused = %v", name, errs, tc.refused)
 		}
 	}
-	// A cluster that already holds a bad zone can still change something else.
 	bad := window(`{"timeZone":"Mars/Olympus"}`)
 	if errs := validateUpgradeWindow(bad, bad); len(errs) != 0 {
 		t.Errorf("an unchanged window was refused: %v", errs)
@@ -455,7 +445,6 @@ func TestADamagedBoundaryOutsideThePEMBlocksIsRefusedNamingItsLine(t *testing.T)
 	}
 }
 
-// pemBundleCase is a case of web/src/testdata/pem-bundles.json, which the interface's tests read too.
 type pemBundleCase struct {
 	Name           string   `json:"name"`
 	Lines          []string `json:"lines"`
@@ -528,8 +517,6 @@ func TestAdmissionLeavesTheSiteCAsVariableToTheDefaulterAndHoldsTheWindowToAKnow
 	h, _ := hooksFor(t, old)
 	validator := &ClusterValidator{Hooks: h}
 	withCAs := changedVariable(old, SiteCAsVariable, `["x"]`)
-	// The defaulter has put the stored value back by the time a user's change is validated, so
-	// refusing it here would only refuse what ClusterDefaulter lets through.
 	if _, err := validator.ValidateUpdate(t.Context(), old, withCAs); err != nil {
 		t.Errorf("a change carrying %s: %v", SiteCAsVariable, err)
 	}
@@ -626,7 +613,6 @@ func TestTheRolloutNoteIsHeldToTheControllerAndANoteFromTheFutureHoldsNoPlace(t 
 			}
 		})
 	}
-	// A note dated ahead of now, as only a hand can write, holds no place.
 	kube, c := settleWorld(t, siteNow.Add(time.Hour), rolloutState{1, 1, 1, 1}, rolloutState{1, 1, 1, 1})
 	if SiteRollSettling(t.Context(), kube, []clusterv1.Cluster{c}, siteNow)[client.ObjectKeyFromObject(&c)] {
 		t.Error("a cluster whose note lies ahead counts as settling")
@@ -637,7 +623,6 @@ func TestTheRolloutNoteIsHeldToTheControllerAndANoteFromTheFutureHoldsNoPlace(t 
 	}
 }
 
-// reconcileFor reads the cluster of name as its reconcile finds it.
 func reconcileFor(t *testing.T, kube client.Client, name string) *clusterv1.Cluster {
 	t.Helper()
 	var live clusterv1.Cluster
@@ -661,7 +646,6 @@ func TestEveryClusterPlansTheSameWhenOneFailedToTakeTheSiteCA(t *testing.T) {
 	}
 	kube := fake.NewClientBuilder().WithScheme(testScheme(t)).WithObjects(objs...).WithStatusSubresource(&clusterv1.Cluster{}).Build()
 	r := &Reconciler{Client: kube, Reader: kube, ClassNamespace: siteClassNamespace, SiteCA: siteAuthority(t), Now: func() time.Time { return siteNow }}
-	// The concurrent reconciles of all five plan from the same clusters.
 	gives := 0
 	for _, n := range names {
 		plan, err := r.planSiteRoll(t.Context(), siteNow)
@@ -675,7 +659,6 @@ func TestEveryClusterPlansTheSameWhenOneFailedToTakeTheSiteCA(t *testing.T) {
 	if gives > SiteRollLimit {
 		t.Errorf("%d clusters give themselves the site CA from one snapshot, more than the limit of %d", gives, SiteRollLimit)
 	}
-	// The failed cluster waits behind the others and keeps the failure noted while it waits.
 	if _, err := r.rollSiteCA(t.Context(), reconcileFor(t, kube, "a")); err != nil {
 		t.Fatal(err)
 	}
@@ -750,7 +733,6 @@ func TestADamagedSiteCAIsReportedOnEveryClusterAndChangesNoClustersSiteCA(t *tes
 	}
 }
 
-// setAvailable sets the Available condition of web in kube, and returns it as read back.
 func setAvailable(t *testing.T, kube client.Client, status metav1.ConditionStatus) clusterv1.Cluster {
 	t.Helper()
 	c := reconcileFor(t, kube, "web")
@@ -761,11 +743,9 @@ func setAvailable(t *testing.T, kube client.Client, status metav1.ConditionStatu
 	return *reconcileFor(t, kube, "web")
 }
 
-// rollPlanOf plans the roll of "new" over web, with the next cluster waiting to be given it, one place.
 func rollPlanOf(ctx context.Context, kube client.Client, from *clusterv1.Cluster, now time.Time) SiteRollPlan {
 	next := siteCluster("z-next")
 	web := *from.DeepCopy()
-	// web already runs the site CA, so only z-next is up for it.
 	web.Spec.Topology.Variables = append(slices.Clone(web.Spec.Topology.Variables), jsonVar(SiteCAsVariable, `["new"]`))
 	clusters := []clusterv1.Cluster{web, next}
 	return PlanSiteRoll("new", SiteRollClusters(clusters, siteClassNamespace, SiteRollSettling(ctx, kube, clusters, now)), 1, now)
@@ -862,8 +842,6 @@ func siteCAJSON(t *testing.T) string {
 	return string(raw)
 }
 
-// rolledWeb is settleWorld's web cluster with its rollout done and running the site CA, available
-// as given, and a reconciler for it.
 func rolledWeb(t *testing.T, available metav1.ConditionStatus) (client.Client, *Reconciler) {
 	t.Helper()
 	done := rolloutState{Generation: 2, Observed: 2, UpToDate: 3, Desired: 3}
@@ -877,7 +855,6 @@ func rolledWeb(t *testing.T, available metav1.ConditionStatus) (client.Client, *
 	return kube, &Reconciler{Client: kube, Reader: kube, ClassNamespace: siteClassNamespace, SiteCA: siteCAPEM, Now: func() time.Time { return siteNow }}
 }
 
-// settledNote reads whether web's note is marked settled.
 func settledNote(t *testing.T, kube client.Client) bool {
 	t.Helper()
 	var note siteRollNote
@@ -904,7 +881,6 @@ func TestSiteCARollIsMarkedSettledOnceAvailableAndStaysSettled(t *testing.T) {
 	if !settledNote(t, kube) {
 		t.Fatal("available: note not marked settled")
 	}
-	// Weeks later a node is down. A fresh reconciler, as after a restart, reads the same note.
 	later := siteNow.Add(30 * 24 * time.Hour)
 	web = setAvailable(t, kube, metav1.ConditionFalse)
 	restarted := &Reconciler{Client: kube, Reader: kube, ClassNamespace: siteClassNamespace, SiteCA: siteCAPEM, Now: func() time.Time { return later }}

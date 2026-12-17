@@ -1,9 +1,4 @@
 #!/bin/sh
-# The allow-list matching of a finished run's log scans against the current test/e2e/log-allow.txt,
-# so a change to the list is checked without new lanes. Downloads the e2e-log-scan-* artefacts of the
-# run and prints the findings that would still fail.
-#
-#   test/e2e/ci/rescan.sh <run id>
 set -eu
 
 run=${1:?usage: $0 <run id>}
@@ -23,7 +18,6 @@ gh run download "${run}" -R kubehenge/kubehenge -p 'e2e-log-scan-*' -D "${base}/
 total=0
 for grouped in "${base}"/in/*/*.grouped; do
     [ -f "${grouped}" ] || continue
-    # The first line of the scan beside it names the lane the allow-list was matched for.
     lane=$(sed -n '1s/^log scan of \(.*\): component, kind.*$/\1/p' "${grouped%.grouped}.txt")
     : "${lane:?no lane in ${grouped%.grouped}.txt}"
     scan_judge "${lane}" "${grouped}" "${here}/../log-allow.txt" "${base}/unallowed" > /dev/null

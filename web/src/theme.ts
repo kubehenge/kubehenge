@@ -1,6 +1,5 @@
 import { useSyncExternalStore } from "react";
 
-/** Theme is the colour scheme someone picked, or "system" to follow the operating system. */
 export type Theme = "system" | "light" | "dark";
 
 export const themes: { theme: Theme; label: string }[] = [
@@ -17,7 +16,6 @@ export function readTheme(): Theme {
   return themes.find((t) => t.theme === stored)?.theme ?? "system";
 }
 
-/** applyTheme sets the page's colour scheme. main applies the stored one before the first paint. */
 export function applyTheme(theme: Theme): void {
   if (theme === "system") {
     delete document.documentElement.dataset["theme"];

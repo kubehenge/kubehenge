@@ -20,8 +20,6 @@ import (
 	"sigs.k8s.io/yaml"
 )
 
-// renderedClass is what Helm renders of a class's file: its variables, its patches and the
-// templates the controller applies from the class's ConfigMap, by kind.
 type renderedClass struct {
 	variables map[string]*apiextensionsv1.JSONSchemaProps
 	patches   []classPatch
@@ -33,7 +31,6 @@ type variableClassSpec struct {
 	Variables []classVariable `json:"variables"`
 }
 
-// asMap reads a rendered document's field as an object.
 func asMap(t *testing.T, v any) map[string]any {
 	t.Helper()
 	m, ok := v.(map[string]any)
@@ -43,7 +40,6 @@ func asMap(t *testing.T, v any) map[string]any {
 	return m
 }
 
-// renderClass renders a class's file, with set as further helm arguments, such as --set a=b.
 func renderClass(t *testing.T, file string, set ...string) renderedClass {
 	t.Helper()
 	args := append([]string{
@@ -95,8 +91,6 @@ func renderClass(t *testing.T, file string, set ...string) renderedClass {
 	return class
 }
 
-// patched is a bootstrap template as Cluster API leaves it for a pool whose variables are these:
-// the class's patches that match it and are enabled, rendered and applied.
 func (c renderedClass) patched(t *testing.T, kind string, variables map[string]any) map[string]any {
 	t.Helper()
 	doc, err := json.Marshal(c.templates[kind])
@@ -142,8 +136,6 @@ func (c renderedClass) patched(t *testing.T, kind string, variables map[string]a
 	return out
 }
 
-// variableAt is the value at a variable's dotted path, as Cluster API reads a patch's valueFrom,
-// nil where a test leaves it unset.
 func variableAt(variables map[string]any, path string) any {
 	var v any = variables
 	for name := range strings.SplitSeq(path, ".") {
@@ -236,8 +228,6 @@ func TestTalosWorkersRegisterWithTheirPoolsLabelsAndTaints(t *testing.T) {
 	}
 }
 
-// validateVariable runs a class variable's schema and CEL rules as the API server does a Cluster's
-// topology variable, with the value it had before for rules that compare.
 func validateVariable(t *testing.T, schema *apiextensionsv1.JSONSchemaProps, value, old any) fielderrors.ErrorList {
 	t.Helper()
 	var internal apiextensions.JSONSchemaProps
@@ -258,8 +248,7 @@ func validateVariable(t *testing.T, schema *apiextensionsv1.JSONSchemaProps, val
 	return append(errs, celErrs...)
 }
 
-// asServed decodes a value as the API server does, whole numbers as int64, which CEL reads as
-// integers where encoding/json's float64 fails a rule that reads an integer field.
+// Whole numbers decode as int64, which CEL reads as integers where encoding/json's float64 fails a rule on an integer field.
 func asServed(t *testing.T, v any) any {
 	t.Helper()
 	if v == nil {

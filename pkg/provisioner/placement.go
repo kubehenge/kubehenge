@@ -22,23 +22,14 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
-// OnlineNodesAnnotation lists, on each Cluster, the Proxmox VE nodes last seen online whose CPU runs
-// the cluster's node OS, or Talos. Changing it has Cluster API compute the cluster's topology again, and with
-// it the nodes capmox may use.
 const OnlineNodesAnnotation = "kubehenge.dev/online-nodes"
 
-// PlacementBlockedAnnotation is on a Cluster while every Proxmox VE node it could use is in
-// maintenance or has the cluster's storage inactive. It says why, and Cluster API's patch of the
-// cluster is refused with that text until a node can take a VM.
 const PlacementBlockedAnnotation = "kubehenge.dev/placement-blocked"
 
-// allowedNodesVariable is the ClusterClass variable naming the nodes a cluster's VMs keep to.
 const allowedNodesVariable = "allowedNodes"
 
-// storageVariable is the ClusterClass variable naming the storage a cluster's disks are on.
 const storageVariable = "storage"
 
-// placementVariables are the nodes a cluster keeps to, if it chose any, and its storage.
 func placementVariables(c *clusterv1.Cluster) ([]string, string, error) {
 	chosen, _, err := optionalVariable[[]string](c, allowedNodesVariable)
 	if err != nil {
@@ -48,52 +39,31 @@ func placementVariables(c *clusterv1.Cluster) ([]string, string, error) {
 	return chosen, storage, err
 }
 
-// Placer keeps OnlineNodesAnnotation current on every Kubehenge cluster.
 type Placer struct {
 	Client         client.Client
 	ClassNamespace string
 	Nodes          Nodes
-	// Sites, when set, leaves out of a cluster's placement the nodes its storage is not available
-	// on and the nodes its templates cannot be cloned on.
-	Sites SiteSource
-	// Interval is how often the nodes are looked at: a node that goes down is left out of the
-	// clusters' placement within about that long.
-	Interval time.Duration
-	// Events records a placement that has to use newer Proxmox VE nodes while the nodes run
-	// different major versions. Unset, none is.
-	Events events.EventRecorder
-	newer  map[string]bool
-	// growth is the room warning last given for each cluster's autoscaled pools, by cluster.
-	growth map[string]string
-	// WorkloadPool names the clusters' VM pools, for reading the interface sizes of their VMs.
-	// Unset, the sizes are not read.
-	WorkloadPool string
-	// Soak is how long a template build waits before clusters are offered it, as Hooks.Soak.
-	Soak time.Duration
-	// Workload reads a workload cluster, for the volumes on storage local to each node. Unset, none
-	// are read and nothing steers workers to them.
-	Workload func(ctx context.Context, c *clusterv1.Cluster) (r client.Reader, found bool, err error)
-	// VolumeTimeout bounds the read of one cluster's volumes, 5 s where zero. The volumes are read
-	// beside the placement, which no cluster that is slow to answer holds up.
-	VolumeTimeout time.Duration
-	// volumesBusy is set while a round of volume reads runs, and volumes waits for it.
-	volumesBusy atomic.Bool
-	volumes     sync.WaitGroup
+	Sites          SiteSource
+	Interval       time.Duration
+	Events         events.EventRecorder
+	newer          map[string]bool
+	growth         map[string]string
+	WorkloadPool   string
+	Soak           time.Duration
+	Workload       func(ctx context.Context, c *clusterv1.Cluster) (r client.Reader, found bool, err error)
+	VolumeTimeout  time.Duration
+	volumesBusy    atomic.Bool
+	volumes        sync.WaitGroup
 }
 
-// NodesSkippedCondition on a Cluster says that Placer left Proxmox VE nodes out of its placement
-// because they are online in the cluster and do not answer calls forwarded to them.
 const NodesSkippedCondition = "NodesSkipped"
 
-// skippingNodes is implemented by a Nodes that skips the nodes that do not answer.
 type skippingNodes interface {
 	Unreachable() []NodeFault
 }
 
-// NeedLeaderElection implements manager.LeaderElectionRunnable.
 func (*Placer) NeedLeaderElection() bool { return true }
 
-// Start implements manager.Runnable.
 func (p *Placer) Start(ctx context.Context) error {
 	t := time.NewTicker(p.Interval)
 	defer t.Stop()
@@ -142,9 +112,6 @@ func (p *Placer) placeAll(ctx context.Context) {
 	p.startVolumes(ctx, jobs, online, sites)
 }
 
-// place records where one cluster's VMs may go, and what keeps them from going anywhere, as one look
-// at the nodes and the storages found them. It returns what reading the cluster's volumes needs,
-// nil where the placement could not be judged.
 func (p *Placer) place(ctx context.Context, c *clusterv1.Cluster, online []Node, sites *Sites, skipped []NodeFault) *volumeJob {
 	log := ctrl.LoggerFrom(ctx).WithName("placer")
 	p.markSkipped(ctx, c, skipped)
@@ -168,12 +135,9 @@ func (p *Placer) place(ctx context.Context, c *clusterv1.Cluster, online []Node,
 		log.Error(err, "reading the cluster's storages", "cluster", client.ObjectKeyFromObject(c))
 		return nil
 	}
-	// The annotation lists every node the cluster could use, whichever it chose, for the hook to
-	// narrow. Whether a VM has a place at all is judged against the chosen ones.
 	hosts, _ := nodesToPlace(online, level, nil, storage)
 	_, blocked := nodesToPlace(online, level, chosen, storage)
 	usable := placeable(online, storage)
-	// why says, for the volumes on a node left out, what keeps the cluster's VMs off it.
 	why := map[string]leftOut{}
 	if sites != nil {
 		hosts, why = hostsWhy(sites, c, usable, level)
@@ -186,7 +150,6 @@ func (p *Placer) place(ctx context.Context, c *clusterv1.Cluster, online []Node,
 	narrowedWhy(online, offered, fitted, hosts, why)
 	p.markShort(ctx, c, short)
 	if sites != nil {
-		// Only the nodes that can run the cluster's VMs, which its templates reach, hold its disks.
 		reachable := slices.DeleteFunc(nodeNames(usable, chosen), func(n string) bool { return !slices.Contains(offered, n) })
 		p.markDisks(ctx, c, sites.Space, reachable)
 	}
@@ -200,7 +163,6 @@ func (p *Placer) place(ctx context.Context, c *clusterv1.Cluster, online []Node,
 	return &volumeJob{cluster: c, chosen: chosen, storages: storages, hosts: pinnable(chosen, hosts), leftOut: why}
 }
 
-// nodeNames are the names of the nodes, kept to chosen where the cluster chose any.
 func nodeNames(nodes []Node, chosen []string) []string {
 	var names []string
 	for _, n := range nodes {
@@ -211,9 +173,6 @@ func nodeNames(nodes []Node, chosen []string) []string {
 	return names
 }
 
-// refusedForFaults is the reason no VM can be placed: blocked where it is already set, else that the
-// placement is empty or only nodes that do not answer (which a cluster kept to its chosen nodes
-// would otherwise stay on), else none.
 func refusedForFaults(blocked string, hosts []string, faults []NodeFault) string {
 	if blocked != "" || len(faults) == 0 {
 		return blocked
@@ -227,8 +186,6 @@ func refusedForFaults(blocked string, hosts []string, faults []NodeFault) string
 	return "No Proxmox VE node can take a new VM: not reachable through the cluster: " + faultList(faults)
 }
 
-// record writes on the cluster the nodes its VMs may use, and why none can take a new VM, when
-// they differ from what it holds.
 func (p *Placer) record(ctx context.Context, c *clusterv1.Cluster, hosts []string, blocked string) {
 	log := ctrl.LoggerFrom(ctx).WithName("placer")
 	value := strings.Join(hosts, ",")
@@ -253,8 +210,6 @@ func (p *Placer) record(ctx context.Context, c *clusterv1.Cluster, hosts []strin
 	}
 }
 
-// markSkipped records on the cluster the nodes left out of placement because they do not answer,
-// each with Proxmox VE's reason, and clears the record once they answer.
 func (p *Placer) markSkipped(ctx context.Context, c *clusterv1.Cluster, skipped []NodeFault) {
 	var cond *metav1.Condition
 	have := meta.FindStatusCondition(c.Status.Conditions, NodesSkippedCondition)
@@ -274,9 +229,6 @@ func (p *Placer) markSkipped(ctx context.Context, c *clusterv1.Cluster, skipped 
 	}
 }
 
-// placement is where capmox may put a cluster's new VMs: the chosen nodes that are online, or every
-// online node when none were chosen. While every chosen node is down it stays the chosen ones, so
-// that nothing moves to a node the cluster was kept off.
 func placement(chosen, online []string) []string {
 	if len(chosen) == 0 {
 		return online
@@ -288,11 +240,6 @@ func placement(chosen, online []string) []string {
 	return up
 }
 
-// GeneratePatches gives capmox the nodes it may put the cluster's new VMs on and the template
-// build each machine is cloned from (nodeImages), and has RKE2 and k3s nodes install their release
-// from files checked against its pins (ReleaseChecksums). capmox clones every VM onto its template's node when the
-// cluster names none, and fails to place any VM while one of the nodes it names does not answer,
-// so the cluster always names the nodes that are online.
 func (h *Hooks) GeneratePatches(ctx context.Context, req *runtimehooksv1.GeneratePatchesRequest, resp *runtimehooksv1.GeneratePatchesResponse) {
 	resp.Status = runtimehooksv1.ResponseStatusSuccess
 	cluster, err := h.requestCluster(ctx, req.Variables)
@@ -331,10 +278,8 @@ func (h *Hooks) GeneratePatches(ctx context.Context, req *runtimehooksv1.Generat
 	}
 }
 
-// requestCluster is the Cluster a patch request is for. Cluster API gives an external patch only
-// the variables its own extension declares, none of the ClusterClass's, so the hook reads the
-// cluster's variables from the Cluster itself.
 func (h *Hooks) requestCluster(ctx context.Context, variables []runtimehooksv1.Variable) (*clusterv1.Cluster, error) {
+	// Cluster API gives an external patch only the variables its own extension declares, so the hook reads the Cluster's.
 	var key client.ObjectKey
 	for _, v := range variables {
 		if v.Name != runtimehooksv1.BuiltinsName {
@@ -358,8 +303,6 @@ func (h *Hooks) requestCluster(ctx context.Context, variables []runtimehooksv1.V
 	return c, nil
 }
 
-// placementPatch names the nodes on the cluster's ProxmoxClusterTemplate. It is nil while there
-// are none to name.
 func (h *Hooks) placementPatch(ctx context.Context, cluster *clusterv1.Cluster, chosen []string) ([]byte, error) {
 	online, blocked, err := h.onlineNodes(ctx, cluster, chosen)
 	if err != nil {
@@ -379,16 +322,12 @@ func (h *Hooks) placementPatch(ctx context.Context, cluster *clusterv1.Cluster, 
 	return patch, nil
 }
 
-// jsonPatchAdd is the JSON patch operation that adds a value.
 const jsonPatchAdd = "add"
 
-// addOp is a JSON patch operation adding value at path.
 func addOp(path string, value any) map[string]any {
 	return map[string]any{"op": jsonPatchAdd, "path": path, valueKey: value}
 }
 
-// onlineNodes are the nodes recorded on the cluster, or, for a cluster the Placer has not got to
-// yet, such as one being created, those Proxmox VE reports now that run its node OS, or Talos.
 func (h *Hooks) onlineNodes(ctx context.Context, cluster *clusterv1.Cluster, chosen []string) ([]string, string, error) {
 	if value, ok := cluster.Annotations[OnlineNodesAnnotation]; ok {
 		blocked := cluster.Annotations[PlacementBlockedAnnotation]

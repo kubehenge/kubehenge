@@ -44,7 +44,6 @@ describe("the create wizard's defaults", () => {
       backupsChosen(off, withoutTarget),
     ]).toStrictEqual([true, true, false]);
     expect(fieldProblems("Add-ons", off, withoutTarget)).toStrictEqual({});
-    // What is sent and confirmed matches the box: no backups variable, which admission would refuse.
     expect(request(off, withoutTarget).variables).not.toHaveProperty("backups");
     expect(Object.fromEntries(summary(off, withoutTarget))["Backups"]).toBe("Off");
     expect(request(on, withTarget).variables).toHaveProperty("backups");
@@ -118,7 +117,6 @@ describe("a machine no node could hold", () => {
   });
 });
 
-// open renders the wizard over count nodes, offline of them down.
 async function open(count: number, offline = 0): Promise<void> {
   window.history.replaceState(null, "", "/clusters/new");
   fakeServer({
@@ -135,8 +133,6 @@ async function open(count: number, offline = 0): Promise<void> {
   await screen.findByLabelText("Control-plane nodes");
 }
 
-// The form starts at one, so a test of one waits for the nodes to have had their chance to raise it:
-// as long as the test of three waits for them to raise it.
 async function nodesHadTheirChance(): Promise<void> {
   await expect(waitFor(() => expect(screen.getByLabelText("Control-plane nodes")).toHaveValue("3"))).rejects.toThrow(
     "toHaveValue",

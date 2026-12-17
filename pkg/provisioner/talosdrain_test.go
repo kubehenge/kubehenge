@@ -19,20 +19,15 @@ import (
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 )
 
-// fakeNodeAPI is as much of a workload cluster's API server as draining a node takes: its node,
-// the pods on it and the DaemonSets that own some, eviction, which deletes a pod at once, and pod
-// deletion. It records what was done.
 type fakeNodeAPI struct {
 	mu   sync.Mutex
 	node *corev1.Node
 	pods []*corev1.Pod
 	done []string
-	// held maps the name of a pod whose eviction a disruption budget refuses to that budget's name.
 	held map[string]string
 	sets []appsv1.StatefulSet
 }
 
-// refuse answers an eviction the way a disruption budget with no disruption left does.
 func refuse(w http.ResponseWriter, budget string) {
 	writeJSON(w, http.StatusTooManyRequests, metav1.Status{
 		Kind: "Status", APIVersion: "v1", Status: metav1.StatusFailure, Reason: metav1.StatusReasonTooManyRequests, Code: http.StatusTooManyRequests,
@@ -110,8 +105,6 @@ func (f *fakeNodeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// cordon applies a patch of the node's unschedulable field, which the strategic merge patch sets
-// to true, or to null to clear it. It returns false when it refused the patch.
 func (f *fakeNodeAPI) cordon(w http.ResponseWriter, r *http.Request) bool {
 	var patch struct {
 		Spec map[string]any `json:"spec"`
@@ -131,7 +124,6 @@ func (f *fakeNodeAPI) cordon(w http.ResponseWriter, r *http.Request) bool {
 	return true
 }
 
-// release lets the budget holding a pod go, as the replicas it waited for become ready.
 func (f *fakeNodeAPI) release(pod string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -171,7 +163,6 @@ func (f *fakeNodeAPI) remove(namespace, name string) bool {
 	return false
 }
 
-// selected reads a pod list's field selector, spec.nodeName and status.phase as the drain uses them.
 func selected(p *corev1.Pod, selector string) bool {
 	for term := range strings.SplitSeq(selector, ",") {
 		field, value, _ := strings.Cut(term, "=")
@@ -184,7 +175,6 @@ func selected(p *corev1.Pod, selector string) bool {
 	return true
 }
 
-// nodePod is a pod on node web-w-1, owned by a controller of the kind given, if any.
 func nodePod(name, kind string, phase corev1.PodPhase) *corev1.Pod {
 	p := &corev1.Pod{
 		Kind: "Pod", APIVersion: "v1",
@@ -203,7 +193,6 @@ func nodePod(name, kind string, phase corev1.PodPhase) *corev1.Pod {
 	return p
 }
 
-// drainRig is a RemoteDrainer reaching cluster web's API server, which runs node web-w-1.
 func drainRig(t *testing.T, pods ...*corev1.Pod) (*RemoteDrainer, *fakeNodeAPI, *clusterv1.Cluster) {
 	t.Helper()
 	api := &fakeNodeAPI{node: &corev1.Node{Kind: "Node", APIVersion: "v1", Name: "web-w-1"}, pods: pods}
@@ -214,8 +203,6 @@ func drainRig(t *testing.T, pods ...*corev1.Pod) (*RemoteDrainer, *fakeNodeAPI, 
 	}}}, api, c
 }
 
-// Draining a node cordons it and evicts every pod but the DaemonSets', those no controller owns
-// and those with emptyDir data among them, as kubectl drain --force does. Pods elsewhere stay.
 func TestRemoteDrainerCordonsAndEvictsAllButDaemonSetPods(t *testing.T) {
 	t.Parallel()
 	scratch := nodePod("cache", "ReplicaSet", corev1.PodRunning)
@@ -246,7 +233,6 @@ func TestRemoteDrainerCordonsAndEvictsAllButDaemonSetPods(t *testing.T) {
 	}
 }
 
-// Letting the node back uncordons it and clears the DaemonSets' pods its shutdown rejected.
 func TestRemoteDrainerUncordonsAndClearsRejectedDaemonPods(t *testing.T) {
 	t.Parallel()
 	d, api, c := drainRig(t,
@@ -265,8 +251,6 @@ func TestRemoteDrainerUncordonsAndClearsRejectedDaemonPods(t *testing.T) {
 	}
 }
 
-// A node the cluster does not know fails, and the cluster's client is dropped, as its kubeconfig
-// may be stale. A cluster without a kubeconfig fails before anything is done.
 func TestRemoteDrainerFailsWithoutTheNodeOrTheKubeconfig(t *testing.T) {
 	t.Parallel()
 	d, api, c := drainRig(t)
@@ -303,7 +287,6 @@ func TestRemoteDrainerFailsWithoutTheNodeOrTheKubeconfig(t *testing.T) {
 	}
 }
 
-// The helper keeps the drain's own settings, and none of its own timeout: the caller's bounds the drain.
 func TestDrainHelperSettings(t *testing.T) {
 	t.Parallel()
 	d, _, c := drainRig(t)
@@ -316,7 +299,6 @@ func TestDrainHelperSettings(t *testing.T) {
 	}
 }
 
-// heldRig is a node with a database pod a disruption budget holds, the retry short enough for a test.
 func heldRig(t *testing.T) (*RemoteDrainer, *fakeNodeAPI, *clusterv1.Cluster) {
 	t.Helper()
 	d, api, c := drainRig(t, nodePod("db-0", "StatefulSet", corev1.PodRunning))
@@ -325,8 +307,6 @@ func heldRig(t *testing.T) (*RemoteDrainer, *fakeNodeAPI, *clusterv1.Cluster) {
 	return d, api, c
 }
 
-// A drain a disruption budget holds asks again until the budget lets the pod go, and says each round
-// which pod is held and by which budget, in the words Cluster API uses for a Machine.
 func TestRemoteDrainerWaitsOnABudgetAndNamesIt(t *testing.T) {
 	t.Parallel()
 	d, api, c := heldRig(t)
@@ -341,7 +321,6 @@ func TestRemoteDrainerWaitsOnABudgetAndNamesIt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Three rounds the budget refuses, then one where the eviction goes through and the pod is not gone yet.
 	if len(reports) != 4 || !slices.Equal(refusals, []bool{true, true, true, false}) {
 		t.Fatalf("reports %q, refusals %v", reports, refusals)
 	}
@@ -357,9 +336,6 @@ func TestRemoteDrainerWaitsOnABudgetAndNamesIt(t *testing.T) {
 	}
 }
 
-// When the timeout runs out with a pod still held, the drain returns ErrDrainTimeout and leaves the
-// pod where it is, which is what a Machine's deletion does at its nodeDrainTimeoutSeconds. A timeout
-// shorter than one round still gets that round, reported and named in the error.
 func TestRemoteDrainerStopsAtItsTimeoutWithThePodLeft(t *testing.T) {
 	t.Parallel()
 	d, api, c := heldRig(t)
@@ -379,7 +355,6 @@ func TestRemoteDrainerStopsAtItsTimeoutWithThePodLeft(t *testing.T) {
 	}
 }
 
-// A timeout of zero never ends the wait.
 func TestRemoteDrainerWithoutATimeoutWaitsForEver(t *testing.T) {
 	t.Parallel()
 	d, api, c := heldRig(t)
@@ -395,7 +370,6 @@ func TestRemoteDrainerWithoutATimeoutWaitsForEver(t *testing.T) {
 	}
 }
 
-// A drain cancelled from outside returns that, not ErrDrainTimeout.
 func TestRemoteDrainerCancelledIsNotATimeout(t *testing.T) {
 	t.Parallel()
 	d, _, c := heldRig(t)
@@ -406,9 +380,6 @@ func TestRemoteDrainerCancelledIsNotATimeout(t *testing.T) {
 	}
 }
 
-// A StatefulSet is short when fewer replicas are ready than it wants, one replica when it says none.
-// It holds the drain only with a ready pod on the node: its broken pod, or its pods on other nodes,
-// lose it nothing more.
 func TestRemoteDrainerNamesTheStatefulSetsShortOfReplicas(t *testing.T) {
 	t.Parallel()
 	three, none := int32(3), int32(0)
@@ -447,8 +418,6 @@ func TestRemoteDrainerNamesTheStatefulSetsShortOfReplicas(t *testing.T) {
 	}
 }
 
-// Started by the manager, the upgrader looks at once, and returns only after the upgrades it began
-// have finished, once the manager stops it.
 func TestTalosUpgraderStartLooksAtOnceAndWaitsForItsUpgrades(t *testing.T) {
 	t.Parallel()
 	r := newTalosRig(t, talosCluster("web", "v1.14.4"), talosMachine("web-cp-0", "192.0.2.10", "v1.14.3"))

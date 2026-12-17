@@ -1718,7 +1718,7 @@ export { stageLabel } from "./staging-context";
 // once the server accepts it.
 export function useChange(
   c: Cluster,
-  onClose: () => void,
+  onClose?: () => void,
 ): { busy: boolean; error: string | undefined; send: (req: ChangeRequest) => Promise<void> } {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
@@ -1728,7 +1728,7 @@ export function useChange(
     setError(undefined);
     try {
       await (staging === null ? api.change(c, req) : staging.stage(req));
-      onClose();
+      onClose?.();
     } catch (err) {
       setError(errorMessage(err));
     } finally {

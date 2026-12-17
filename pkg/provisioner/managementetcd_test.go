@@ -23,7 +23,6 @@ func TestManagementFolders(t *testing.T) {
 	if got := ManagementEtcdIdentity(""); got != "management/identity.age" {
 		t.Errorf("identity %s", got)
 	}
-	// A cluster's folder holds a dot, so none is ever the management cluster's.
 	if strings.HasPrefix(EtcdSnapshotPrefix("kubehenge", "management", "etcd"), ManagementEtcdFolder("kubehenge")) {
 		t.Error("a cluster's folder reaches the management cluster's")
 	}
@@ -40,9 +39,6 @@ func TestTalosEndpoints(t *testing.T) {
 	}
 }
 
-// The management cluster's etcd is restored as a Talos cluster's: every node that answers is
-// wiped, the first gets the snapshot and is bootstrapped from it. A node that does not answer is
-// left out.
 func TestManagementTalosRestore(t *testing.T) {
 	t.Parallel()
 	f := &fakeTalos{down: map[string]bool{"10.0.0.23": true}}
@@ -70,8 +66,6 @@ func TestManagementTalosRestore(t *testing.T) {
 	}
 }
 
-// restoreManagement restores the management cluster of nodes 10.0.0.21 and 10.0.0.22 through f, a
-// step timing out after stepTimeout, and returns its log and error.
 func restoreManagement(f *fakeTalos, stepTimeout time.Duration) ([]string, error) {
 	m := &ManagementTalos{Dial: f.dial, Poll: time.Millisecond, StepTimeout: stepTimeout}
 	var log []string
@@ -81,8 +75,6 @@ func restoreManagement(f *fakeTalos, stepTimeout time.Duration) ([]string, error
 	return log, err
 }
 
-// Talos leaving the management cluster's etcd Failed after the bootstrap gets the first node the
-// snapshot again and bootstraps it once more.
 func TestManagementTalosRestoreStartsAFailedEtcdAgain(t *testing.T) {
 	t.Parallel()
 	f := &fakeTalos{starting: func(bootstraps int) (string, bool) {
@@ -107,8 +99,6 @@ func TestManagementTalosRestoreStartsAFailedEtcdAgain(t *testing.T) {
 	}
 }
 
-// An etcd Talos left Failed before the upload, as when its first image pull after the wipe failed,
-// takes the snapshot and the bootstrap as one waiting in Preparing does.
 func TestManagementTalosRestoreUploadsToAFailedEtcd(t *testing.T) {
 	t.Parallel()
 	f := &fakeTalos{pullFailed: map[string]bool{"10.0.0.21": true}}
@@ -121,8 +111,6 @@ func TestManagementTalosRestoreUploadsToAFailedEtcd(t *testing.T) {
 	}
 }
 
-// The management cluster's restore waits for each other node to join, and reboots one whose etcd
-// Talos left Failed rather than bootstrapping it.
 func TestManagementTalosRestoreRebootsAJoinerLeftFailed(t *testing.T) {
 	t.Parallel()
 	f := &fakeTalos{pullFailed: map[string]bool{"10.0.0.22": true}}
@@ -138,8 +126,6 @@ func TestManagementTalosRestoreRebootsAJoinerLeftFailed(t *testing.T) {
 	}
 }
 
-// An etcd that stays Failed is bootstrapped again at most once a poll, until the step's time is
-// up. The error then says it stayed Failed, and why as Talos says.
 func TestManagementTalosRestoreGivesUpOnAFailedEtcd(t *testing.T) {
 	t.Parallel()
 	f := &fakeTalos{starting: func(int) (string, bool) { return talosEtcdFailed, false }}
@@ -148,7 +134,6 @@ func TestManagementTalosRestoreGivesUpOnAFailedEtcd(t *testing.T) {
 	if err == nil || !strings.HasSuffix(err.Error(), want) {
 		t.Fatalf("error %v, want one ending on %q", err, want)
 	}
-	// Every read of etcd after the first bootstrap found it Failed, and each led to one bootstrap.
 	reads, bootstraps := 0, 0
 	for _, c := range f.calls {
 		switch {
@@ -163,8 +148,6 @@ func TestManagementTalosRestoreGivesUpOnAFailedEtcd(t *testing.T) {
 	}
 }
 
-// A re-upload a node is not ready for is tried again on the next poll. Any other failure of it
-// ends the step.
 func TestManagementTalosRestoreRetriesStartingEtcdAgain(t *testing.T) {
 	t.Parallel()
 	failedOnce := func(bootstraps int) (string, bool) {
@@ -214,13 +197,10 @@ var (
 	firstRunning = TalosService{State: talosEtcdRunning, Healthy: true}
 )
 
-// firstStart has StartFirstEtcd look once at the management nodes 10.0.0.21, the one bootstrapped,
-// and 10.0.0.22 through f, with starts, and returns its log.
 func firstStart(f *fakeTalos, starts map[string]EtcdStart, record func() error) []string {
 	return firstStartIn(context.Background(), f, starts, record)
 }
 
-// firstStartIn is firstStart in ctx.
 func firstStartIn(ctx context.Context, f *fakeTalos, starts map[string]EtcdStart, record func() error) []string {
 	if record == nil {
 		record = func() error { return nil }
@@ -232,8 +212,6 @@ func firstStartIn(ctx context.Context, f *fakeTalos, starts map[string]EtcdStart
 	return log
 }
 
-// The first node's etcd Talos left Failed before any etcd ran is bootstrapped again, counted
-// before the bootstrap, and the log names the node and Talos's reason.
 func TestStartFirstEtcdBootstrapsTheFirstNode(t *testing.T) {
 	t.Parallel()
 	f := &fakeTalos{service: map[string]TalosService{"10.0.0.21": firstFailed, "10.0.0.22": {State: talosEtcdPreparing}}}
@@ -254,8 +232,6 @@ func TestStartFirstEtcdBootstrapsTheFirstNode(t *testing.T) {
 	}
 }
 
-// A bootstrap Talos refuses, as for an etcd that has data, is a reboot instead. One the node is not
-// ready for is no start, and is made on a later look.
 func TestStartFirstEtcdOnARefusedBootstrap(t *testing.T) {
 	t.Parallel()
 	for name, refusal := range map[string]error{"refused": errors.New("etcd data directory is not empty"), "not ready": errTalosNotReady} {
@@ -285,8 +261,6 @@ func TestStartFirstEtcdOnARefusedBootstrap(t *testing.T) {
 	}
 }
 
-// A joining node's etcd Talos left Failed is rebooted, counted before the reboot and its boot
-// written down after it, never bootstrapped.
 func TestStartFirstEtcdRebootsAFailedJoiner(t *testing.T) {
 	t.Parallel()
 	f := &fakeTalos{service: map[string]TalosService{"10.0.0.21": {State: talosEtcdPreparing}, "10.0.0.22": firstFailed}}
@@ -307,8 +281,6 @@ func TestStartFirstEtcdRebootsAFailedJoiner(t *testing.T) {
 	}
 }
 
-// Once etcd runs on any node, now or on an earlier look, the first node is never bootstrapped, and
-// a node whose etcd ran is left alone.
 func TestStartFirstEtcdNeverBootstrapsBesideARunningEtcd(t *testing.T) {
 	t.Parallel()
 	f := &fakeTalos{service: map[string]TalosService{"10.0.0.21": firstFailed, "10.0.0.22": firstRunning}}
@@ -325,7 +297,6 @@ func TestStartFirstEtcdNeverBootstrapsBesideARunningEtcd(t *testing.T) {
 	}
 }
 
-// A node is started once per boot: a look in the same boot leaves it, one in the next starts it.
 func TestStartFirstEtcdOncePerBoot(t *testing.T) {
 	t.Parallel()
 	f := &fakeTalos{service: map[string]TalosService{"10.0.0.22": firstFailed}, boots: map[string]int{}}
@@ -342,8 +313,6 @@ func TestStartFirstEtcdOncePerBoot(t *testing.T) {
 	}
 }
 
-// After a bootstrap Talos took, a first node whose etcd fails once more in the same boot is
-// bootstrapped again, three times in all, and then left Failed.
 func TestStartFirstEtcdBootstrapsAgainInTheSameBoot(t *testing.T) {
 	t.Parallel()
 	f := &fakeTalos{service: map[string]TalosService{"10.0.0.21": firstFailed, "10.0.0.22": {State: talosEtcdPreparing}}}
@@ -361,9 +330,6 @@ func TestStartFirstEtcdBootstrapsAgainInTheSameBoot(t *testing.T) {
 	}
 }
 
-// A start cut off before Talos answered, by a stop or by the call running out of time, is no
-// refusal: nothing else is tried, no boot is written down, a stop logs nothing, and the next look
-// starts the node again in the same boot.
 func TestStartFirstEtcdOnACutOffStart(t *testing.T) {
 	t.Parallel()
 	for name, tc := range map[string]struct {
@@ -421,7 +387,6 @@ func TestStartFirstEtcdOnACutOffStart(t *testing.T) {
 	}
 }
 
-// After three starts the node is left Failed, which the log says once.
 func TestStartFirstEtcdGivesUpAfterThreeStarts(t *testing.T) {
 	t.Parallel()
 	f := &fakeTalos{service: map[string]TalosService{"10.0.0.22": firstFailed}, boots: map[string]int{"10.0.0.22": 3}}
@@ -436,7 +401,6 @@ func TestStartFirstEtcdGivesUpAfterThreeStarts(t *testing.T) {
 	}
 }
 
-// A node whose Talos API does not answer is passed by, and started once it answers.
 func TestStartFirstEtcdPassesByANodeThatDoesNotAnswer(t *testing.T) {
 	t.Parallel()
 	f := &fakeTalos{service: map[string]TalosService{"10.0.0.21": {State: talosEtcdPreparing}, "10.0.0.22": firstFailed}, down: map[string]bool{"10.0.0.22": true}}
@@ -451,7 +415,6 @@ func TestStartFirstEtcdPassesByANodeThatDoesNotAnswer(t *testing.T) {
 	}
 }
 
-// A reboot whose boot cannot be written down after it is still logged, before the failure.
 func TestStartFirstEtcdLogsARebootItCouldNotRecord(t *testing.T) {
 	t.Parallel()
 	f := &fakeTalos{service: map[string]TalosService{"10.0.0.21": {State: talosEtcdPreparing}, "10.0.0.22": firstFailed}}
@@ -472,8 +435,6 @@ func TestStartFirstEtcdLogsARebootItCouldNotRecord(t *testing.T) {
 	}
 }
 
-// afterReboot is a first node back in a newer boot than its reboot's with etcd waiting, which is
-// bootstrapped once, and a joiner waiting beside it.
 func afterReboot() *fakeTalos {
 	return &fakeTalos{
 		service: map[string]TalosService{"10.0.0.21": {State: talosEtcdPreparing}, "10.0.0.22": {State: talosEtcdPreparing}},
@@ -481,9 +442,6 @@ func afterReboot() *fakeTalos {
 	}
 }
 
-// A bootstrap after the reboot that Talos refuses is logged and left, since the boot is written
-// down and no later look in it bootstraps again. One cut off before Talos answered writes the boot
-// off, says why when the run goes on, and is made again on the next look.
 func TestStartFirstEtcdOnABootstrapAfterARebootThatFails(t *testing.T) {
 	t.Parallel()
 	before := EtcdStart{Boot: "0", Repairs: 1}
@@ -554,8 +512,6 @@ func TestStartFirstEtcdOnABootstrapAfterARebootThatFails(t *testing.T) {
 	}
 }
 
-// A boot that cannot be written down before the bootstrap after a reboot stops it, and so does a
-// failure to write it off after a bootstrap cut off. The log says each once.
 func TestStartFirstEtcdOnABootstrapAfterARebootItCouldNotRecord(t *testing.T) {
 	t.Parallel()
 	t.Run("before the bootstrap", func(t *testing.T) {
@@ -589,8 +545,6 @@ func TestStartFirstEtcdOnABootstrapAfterARebootItCouldNotRecord(t *testing.T) {
 	})
 }
 
-// A reboot of the first node whose boot cannot be written down after it is logged before the
-// failure, as a joiner's is, with the count written down once before the reboot.
 func TestStartFirstEtcdLogsAFirstNodeRebootItCouldNotRecord(t *testing.T) {
 	t.Parallel()
 	f := &fakeTalos{
@@ -618,7 +572,6 @@ func TestStartFirstEtcdLogsAFirstNodeRebootItCouldNotRecord(t *testing.T) {
 	}
 }
 
-// A count that cannot be written stops the start, which the log says.
 func TestStartFirstEtcdStartsNothingUncounted(t *testing.T) {
 	t.Parallel()
 	f := &fakeTalos{service: map[string]TalosService{"10.0.0.21": {State: talosEtcdPreparing}, "10.0.0.22": firstFailed}}
@@ -630,8 +583,6 @@ func TestStartFirstEtcdStartsNothingUncounted(t *testing.T) {
 
 var kubeletFailed = TalosService{State: talosEtcdFailed, Event: "Failed to run pre stage: failed to pull image \"registry.k8s.io/kubelet\": signature not found"}
 
-// The first node whose etcd and kubelet Talos both left Failed is rebooted rather than
-// bootstrapped, since the kubelet starts again only with a boot.
 func TestStartFirstEtcdRebootsTheFirstNodeWithAFailedKubelet(t *testing.T) {
 	t.Parallel()
 	f := &fakeTalos{
@@ -648,8 +599,6 @@ func TestStartFirstEtcdRebootsTheFirstNodeWithAFailedKubelet(t *testing.T) {
 	}
 }
 
-// The first node, back in a newer boot than its reboot's with etcd waiting and etcd running on no
-// node, is bootstrapped once. A node nothing rebooted, or one beside a running etcd, is not.
 func TestStartFirstEtcdBootstrapsTheFirstNodeOnceAfterItsReboot(t *testing.T) {
 	t.Parallel()
 	f := &fakeTalos{
@@ -676,7 +625,6 @@ func TestStartFirstEtcdBootstrapsTheFirstNodeOnceAfterItsReboot(t *testing.T) {
 	}
 }
 
-// A node whose kubelet is Failed and whose etcd waits is rebooted once per boot.
 func TestStartFirstEtcdRebootsAFailedKubeletOncePerBoot(t *testing.T) {
 	t.Parallel()
 	f := &fakeTalos{
@@ -700,8 +648,6 @@ func TestStartFirstEtcdRebootsAFailedKubeletOncePerBoot(t *testing.T) {
 	}
 }
 
-// A Failed kubelet is rebooted at most maxEtcdRepairs times, across looks and across a watch that
-// starts from the saved counts.
 func TestStartFirstEtcdCapsTheRebootsOfAFailedKubelet(t *testing.T) {
 	t.Parallel()
 	f := &fakeTalos{
@@ -731,16 +677,12 @@ func TestStartFirstEtcdCapsTheRebootsOfAFailedKubelet(t *testing.T) {
 	}
 }
 
-// freshStarts keeps of each node what the appliance keeps for its next run: the boots and whether
-// etcd ran, never the count.
 func freshStarts(starts map[string]EtcdStart) {
 	for address, s := range starts {
 		starts[address] = EtcdStart{Boot: s.Boot, Bootstrapped: s.Bootstrapped, Ran: s.Ran}
 	}
 }
 
-// The first node whose pulls fail again in the boot the watch bootstrapped it in is rebooted in
-// that boot, and the watch of a later apply reboots it once more and bootstraps it in its next boot.
 func TestStartFirstEtcdRebootsTheFirstNodeAgainAfterItsBootstrap(t *testing.T) {
 	t.Parallel()
 	nodes := []string{"10.0.0.21", "10.0.0.22"}
@@ -771,7 +713,6 @@ func TestStartFirstEtcdRebootsTheFirstNodeAgainAfterItsBootstrap(t *testing.T) {
 		t.Errorf("counted %+v, want %+v", starts["10.0.0.21"], want)
 	}
 
-	// The apply ends, the pulls fail again in the next boot, and the next apply sets the site CA.
 	pulls(2, true)
 	freshStarts(starts)
 	f.rebooted = nil
@@ -791,9 +732,6 @@ func TestStartFirstEtcdRebootsTheFirstNodeAgainAfterItsBootstrap(t *testing.T) {
 	}
 }
 
-// The first node whose etcd runs and whose kubelet Talos left Failed is rebooted, since without the
-// kubelet kube-apiserver never runs and a reboot keeps etcd's data: once per boot, at most
-// maxEtcdRepairs times in a run, and again in the next run.
 func TestStartFirstEtcdRebootsARunningEtcdForItsKubelet(t *testing.T) {
 	t.Parallel()
 	f := &fakeTalos{
@@ -825,7 +763,6 @@ func TestStartFirstEtcdRebootsARunningEtcdForItsKubelet(t *testing.T) {
 	}
 }
 
-// A node whose etcd and kubelet both run is never rebooted, in any boot.
 func TestStartFirstEtcdNeverRebootsARunningNode(t *testing.T) {
 	t.Parallel()
 	f := &fakeTalos{service: map[string]TalosService{"10.0.0.21": firstRunning, "10.0.0.22": firstRunning}, boots: map[string]int{}}
@@ -841,8 +778,6 @@ func TestStartFirstEtcdNeverRebootsARunningNode(t *testing.T) {
 	}
 }
 
-// A reboot whose boot was never written down leads to no bootstrap of its own: the first node back
-// waiting is left to the module, and one whose etcd reads Failed is bootstrapped as any other.
 func TestStartFirstEtcdBootstrapsAfterARebootOfNoKnownBootAsBefore(t *testing.T) {
 	t.Parallel()
 	f := &fakeTalos{
@@ -864,7 +799,6 @@ func TestStartFirstEtcdBootstrapsAfterARebootOfNoKnownBootAsBefore(t *testing.T)
 	}
 }
 
-// A bootstrap after a reboot that Talos is not ready for says nothing and is made on the next look.
 func TestStartFirstEtcdBootstrapsAfterItsRebootOnceTalosIsReady(t *testing.T) {
 	t.Parallel()
 	f := &fakeTalos{
@@ -888,8 +822,6 @@ func TestStartFirstEtcdBootstrapsAfterItsRebootOnceTalosIsReady(t *testing.T) {
 	}
 }
 
-// A node the operator rebooted since the look began is not rebooted for the failure it had before,
-// nor in the look after, once its services read fresh.
 func TestStartFirstEtcdLeavesANodeTheOperatorRebooted(t *testing.T) {
 	t.Parallel()
 	f := &fakeTalos{
@@ -899,7 +831,7 @@ func TestStartFirstEtcdLeavesANodeTheOperatorRebooted(t *testing.T) {
 	}
 	f.fail = func(address, call string) error {
 		if address == "10.0.0.22" && call == "kubelet" {
-			f.boots[address]++ // the operator reboots it between the reads
+			f.boots[address]++
 		}
 		return nil
 	}
@@ -916,7 +848,6 @@ func TestStartFirstEtcdLeavesANodeTheOperatorRebooted(t *testing.T) {
 	}
 }
 
-// A node whose kubelet cannot be read is passed by, however etcd reads, and started once it can.
 func TestStartFirstEtcdPassesByANodeWhoseKubeletDoesNotAnswer(t *testing.T) {
 	t.Parallel()
 	f := &fakeTalos{service: map[string]TalosService{"10.0.0.21": firstFailed, "10.0.0.22": firstFailed}}

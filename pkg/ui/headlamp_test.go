@@ -49,13 +49,11 @@ current-context: ` + name + `-admin@` + name + `
 }
 
 type upstreamRequest struct {
-	path    string
-	cookies []string
-	proto   string
-	host    string
-	// stateless are the headers with which Headlamp's dynamic clusters pick a kubeconfig and user.
-	stateless []string
-	// authorisation is the credential Headlamp would pass on to the cluster.
+	path          string
+	cookies       []string
+	proto         string
+	host          string
+	stateless     []string
 	authorisation string
 	method        string
 	body          string
@@ -67,7 +65,6 @@ func withHeadlamp(t *testing.T, h *harness) *[]upstreamRequest {
 	seen := &[]upstreamRequest{}
 	var own string
 	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		// Headlamp's own check: a loopback Host with its port or none.
 		if r.Host != "127.0.0.1" && r.Host != own {
 			http.Error(w, "invalid Host header", http.StatusForbidden)
 			return
@@ -89,7 +86,6 @@ func withHeadlamp(t *testing.T, h *harness) *[]upstreamRequest {
 			authorisation: r.Header.Get("Authorization"), method: r.Method, body: string(body),
 		})
 		mu.Unlock()
-		// Headlamp's answers, as Headlamp gives them.
 		switch r.URL.Path {
 		case "/oidc":
 			http.Redirect(w, r, "https://idp.example/auth?client_id=k8s&state=st-"+r.URL.Query().Get("cluster"), http.StatusFound) //nolint:gosec // the fake Headlamp
@@ -99,7 +95,6 @@ func withHeadlamp(t *testing.T, h *harness) *[]upstreamRequest {
 				Name: "headlamp-auth-defaultone.0", Value: "id-token", Path: "/clusters/default.one",
 				Secure: true, HttpOnly: true, SameSite: http.SameSiteStrictMode,
 			})
-			// Headlamp's own address, which the browser cannot reach: only its path may be kept.
 			http.Redirect(w, r, "https://"+r.Host+"/auth?cluster=default.one", http.StatusSeeOther) //nolint:gosec // the fake Headlamp
 			return
 		}
@@ -131,8 +126,6 @@ func withHeadlamp(t *testing.T, h *harness) *[]upstreamRequest {
 	return seen
 }
 
-// forward stands for the socket that starts Headlamp: it listens on a port of its own and passes
-// each connection on to the address to.
 func forward(t *testing.T, to string) string {
 	t.Helper()
 	l, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
@@ -180,16 +173,12 @@ func (b *browser) headlamp(method, path string, cookies ...string) *httptest.Res
 	return rec
 }
 
-// headlampPage sends a request as Headlamp's own pages do: a browser names the origin of anything
-// but a read.
 func headlampPage(req *http.Request) {
 	if req.Method != http.MethodGet && req.Method != http.MethodHead {
 		req.Header.Set("Origin", "https://kubehenge.example:8444")
 	}
 }
 
-// A page of another origin of the same site gets the session cookie along, but may change nothing
-// through the gate, nor open a WebSocket: that would be exec in a pod with the user's token.
 func TestHeadlampRefusesOtherOrigins(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, cluster("default", "one"))
@@ -252,7 +241,6 @@ func TestHeadlampRefusesOtherOrigins(t *testing.T) {
 	}
 }
 
-// secretReads counts the Secrets read through it.
 type secretReads struct {
 	client.Client
 
@@ -284,7 +272,6 @@ func TestHeadlampKubeconfigReadsAClustersSecretOnce(t *testing.T) {
 	}
 }
 
-// Headlamp exits at start unless the file's contexts are a list, empty or not.
 func TestHeadlampKubeconfigWithoutAClusterHasAnEmptyContextList(t *testing.T) {
 	t.Parallel()
 	going := cluster("default", "one")
@@ -328,7 +315,6 @@ func TestHeadlampKubeconfigHoldsNoCredentials(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// two has no kubeconfig yet, three is outside the interface's namespace.
 	if len(cfg.Contexts) != 1 || cfg.Contexts["default.one"] == nil {
 		t.Fatalf("contexts = %v", cfg.Contexts)
 	}
@@ -447,13 +433,10 @@ func TestHeadlampOIDCSignIn(t *testing.T) {
 		binding.Value != stateDigest("st-default.one") || binding.SameSite != http.SameSiteLaxMode || !binding.HttpOnly || !binding.Secure {
 		t.Fatalf("start: %d %s, binding %+v", rec.Code, rec.Header().Get("Location"), binding)
 	}
-	// Headlamp refuses any Host but its loopback address, with its own port or none. The upstream is
-	// the socket in front of it, whose port is another.
 	if got := (*seen)[len(*seen)-1].host; got != h.server.Headlamp.Upstream.Hostname() {
 		t.Fatalf("Headlamp saw Host %q", got)
 	}
 
-	// The identity provider sends the browser back cross-site: no session cookie comes along.
 	back := h.browser()
 	if refused := back.headlamp("GET", "/oidc-callback?code=c&state=st-default.one"); refused.Code != http.StatusForbidden {
 		t.Fatalf("a return without the binding cookie: %d", refused.Code)
@@ -498,7 +481,6 @@ func TestHeadlampKubeconfigOffersTheFirstProvider(t *testing.T) {
 	}
 }
 
-// A cluster made with kubectl that leaves oidc unset trusts its class's default providers.
 func TestHeadlampKubeconfigOffersTheClassDefaultWhenUnset(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, cluster("default", "one"), adminKubeconfig("default", "one", "https://10.0.0.20:6443"))

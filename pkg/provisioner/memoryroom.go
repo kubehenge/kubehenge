@@ -11,9 +11,6 @@ import (
 
 const mibPerGiB = 1024
 
-// addedMemoryMiB is the memory the machines a change may add need: control planes beyond those the
-// cluster had, and each pool's workers beyond its most before, at their size. Machines a resize
-// replaces are not counted. A cluster that is new adds nothing here: the creation hook places it.
 func addedMemoryMiB(old, c *clusterv1.Cluster, class *clusterv1.ClusterClass) (int64, error) {
 	if old == nil {
 		return 0, nil
@@ -47,18 +44,13 @@ func addedMemoryMiB(old, c *clusterv1.Cluster, class *clusterv1.ClusterClass) (i
 	return total, nil
 }
 
-// memoryShort warns of a change that adds machines needing more memory than the Proxmox VE nodes
-// the cluster may use have free together. It warns rather than refuses, since free memory is no
-// limit: Proxmox VE counts ballooned guests and a ZFS cache as used, and memory frees and fills as
-// other VMs come and go. Where a node does not report its memory, or Proxmox VE does not answer,
-// there is nothing to judge by.
+// Free memory is no limit: Proxmox VE counts ballooned guests and a ZFS cache as used.
 func (h *Hooks) memoryShort(ctx context.Context, reads *pveReads, old, c *clusterv1.Cluster, class *clusterv1.ClusterClass) admission.Warnings {
 	if h.Nodes == nil || class == nil || old == nil || !machinesChanged(old, c) {
 		return nil
 	}
 	added, err := addedMemoryMiB(old, c, class)
 	if err != nil || added <= 0 {
-		// A size that does not read is refused by the checks of the sizes.
 		return nil
 	}
 	online, _, err := reads.allowedOnline(ctx, c)

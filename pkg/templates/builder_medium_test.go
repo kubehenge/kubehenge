@@ -24,7 +24,6 @@ func TestNoNetworkSeedDisablesCloudInitsNetwork(t *testing.T) {
 	}
 }
 
-// A runner that died leaves its medium's folder, which only the next sweep of the old ones removes.
 func TestSweepMediaKeepsABuildUnderWay(t *testing.T) {
 	tmp := t.TempDir()
 	t.Setenv("TMPDIR", tmp)

@@ -1,13 +1,3 @@
-// Takes the documentation's screenshots of the interface: starts `kubehenge serve --demo` on a
-// loopback port, opens each view in a headless Chromium and writes it as a PNG.
-//
-//   node screenshots.ts <kubehenge binary> <output directory> [states]
-//
-// With "states" it writes instead the pages whose reads fail or have not answered, to check that
-// they state nothing they have not read.
-//
-// The window, the colour scheme and both clocks are fixed, so a run gives the same images as the
-// one before unless the interface or the demo changed.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -19,14 +9,11 @@ import { demoTime, hostResolverRule, startDemo, viewport } from "./flows/demo.ts
 interface Shot {
   file: string;
   path: string;
-  // A text the page shows once its data is in.
   ready: string;
   signOut?: boolean;
   clip?: { x: number; y: number; width: number; height: number };
 }
 
-// A screenshot kept as WebP is far smaller than the PNG the browser writes. It is re-encoded in
-// an empty page, as the interface's own page forbids fetching a data address.
 async function toWebp(page: Page, png: Buffer): Promise<Buffer> {
   const encoded = await page.evaluate(async (data) => {
     const response = await fetch(`data:image/png;base64,${data}`);
@@ -64,23 +51,16 @@ const shots: Shot[] = [
   },
 ];
 
-// A page with some of its reads made to fail (answered 502) or never answered.
 interface State {
   file: string;
   path: string;
   fail?: string[];
   hang?: string[];
-  // The failing reads answer once, and fail only when read again.
   failLater?: boolean;
-  // A text the page shows before anything is clicked or read again.
   before?: string;
-  // What to click once the page shows the text before.
   click?: { role: "button" | "link"; name: string };
-  // Annotations added to every class the page reads, for settings the demo's classes do not offer.
   offer?: Record<string, string>;
-  // Steps through a page once it shows the text before, where one click does not reach the state.
   act?: (page: Page) => Promise<void>;
-  // A text the page shows in that state.
   ready: string;
 }
 
@@ -292,13 +272,11 @@ try {
   browser = await chromium.launch({
     args: [
       hostResolverRule,
-      // Rendering on the CPU in one pass, so shadows and rounded corners come out the same pixels each run.
       "--disable-gpu",
       "--disable-partial-raster",
       "--disable-skia-runtime-opts",
       "--force-color-profile=srgb",
       "--disable-lcd-text",
-      // No view plays sound on the machine that takes the shots.
       "--mute-audio",
     ],
   });
@@ -352,7 +330,6 @@ try {
       await page.getByRole(state.click.role, { name: state.click.name, exact: true }).first().click();
     }
     await state.act?.(page);
-    // A tab shown again reads everything again.
     if (state.failLater === true) {
       await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
     }
@@ -371,13 +348,11 @@ try {
       await page.screenshot({ path: failed });
       throw new Error(`${shot.path} never showed "${shot.ready}". The page as it was: ${failed}`, { cause: err });
     }
-    // The demo signs everyone in. Signing out shows the sign-in page, which the next page signs past.
     if (shot.signOut === true) {
       await page.getByRole("button", { name: "Sign out" }).click();
       await page.getByRole("button", { name: "Sign in" }).waitFor();
     }
     await page.locator(".skeleton, .loading").first().waitFor({ state: "detached" });
-    // The polls that follow the first reads fill in the last figures, such as the VMs' load.
     await page.waitForTimeout(settle);
     await page.evaluate(async () => document.fonts.ready);
     const image = await page.screenshot({

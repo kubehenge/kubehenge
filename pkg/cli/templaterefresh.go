@@ -31,10 +31,7 @@ import (
 )
 
 const (
-	// refreshLogLines is how much of a run's log its status keeps for the interface.
-	refreshLogLines = 200
-	// refreshLeaseWait is how long a run waits for another to release the lease, or for the lease
-	// of one that died to run out, before it gives up.
+	refreshLogLines  = 200
 	refreshLeaseWait = 3 * time.Minute
 )
 
@@ -90,8 +87,6 @@ controller runs it. With a flag, or when not signed in, it runs the refresh itse
 		},
 	}
 	o.flags.add(cmd)
-	// Signed in, the refresh is asked of the interface, which needs no node. The run itself still
-	// refuses an empty one.
 	cmd.Flag("node").Annotations = nil
 	f := cmd.Flags()
 	f.StringVar(&o.namespace, "namespace", os.Getenv("POD_NAMESPACE"), "namespace of the refresh's Lease and status (env POD_NAMESPACE)")
@@ -133,8 +128,6 @@ func (o *templateRefreshOptions) run(cmd *cobra.Command, conn *pve.Config) error
 	}
 	status := &refreshStatus{kube: kube, namespace: o.namespace, out: cmd.ErrOrStderr()}
 	if conn.Token == "" && o.tokenSecret != "" {
-		// The chart refreshes by default. Without its Secret the run says so where the interface
-		// shows it, rather than the Job's pod never starting.
 		return status.refused(cmd.Context(), o.trigger, fmt.Errorf(
 			"no API token: namespace %s has no Secret %s with the key token. The management-cluster module makes it. Otherwise make it as the install guide describes, or switch the refresh off",
 			o.namespace, o.tokenSecret))
@@ -176,7 +169,6 @@ func (o *templateRefreshOptions) run(cmd *cobra.Command, conn *pve.Config) error
 			provisioner.RefreshLog:      "",
 		})
 		runErr := refresh.Run(ctx)
-		// Written past the run's context, which ends with a lost lease: the outcome must be recorded.
 		status.finished(context.WithoutCancel(ctx), o.trigger, runErr)
 		if runErr != nil {
 			return fmt.Errorf("refreshing the templates: %w", runErr)
@@ -185,7 +177,6 @@ func (o *templateRefreshOptions) run(cmd *cobra.Command, conn *pve.Config) error
 	})
 }
 
-// requestLines reads the template lines a flag names.
 func requestLines(flag string, keys []string) ([]templates.Request, error) {
 	var out []templates.Request
 	for _, key := range keys {
@@ -198,11 +189,8 @@ func requestLines(flag string, keys []string) ([]templates.Request, error) {
 	return out, nil
 }
 
-// releaseMarkerTimeout bounds the read of one of Kubernetes's release markers.
 const releaseMarkerTimeout = 30 * time.Second
 
-// patches reads the newest Kubernetes release of a minor version, or is nil when the run is not to
-// build kubeadm's newest patches.
 func (o *templateRefreshOptions) patches() func(context.Context, int) (string, bool, error) {
 	if !o.kubeadmPatches {
 		return nil
@@ -213,8 +201,6 @@ func (o *templateRefreshOptions) patches() func(context.Context, int) (string, b
 	}
 }
 
-// withRefreshLease runs fn while holding the refresh's Lease, so that a scheduled run and one an
-// administrator or cluster creator asked for never build at once.
 func withRefreshLease(ctx context.Context, cfg *rest.Config, namespace string, fn func(context.Context) error) error {
 	clients, err := kubernetes.NewForConfig(cfg)
 	if err != nil {
@@ -240,9 +226,8 @@ func withRefreshLease(ctx context.Context, cfg *rest.Config, namespace string, f
 		LeaseDuration: leaseDuration,
 		RenewDeadline: renewDeadline,
 		RetryPeriod:   retryPeriod,
-		// Not the elector's release: it writes over the Lease version it last saw, and a renewal
-		// cut off by fn's end may already have changed it, which leaves the Lease held until it
-		// runs out. releaseRefreshLease reads it again instead.
+		// Not the elector's release: it writes over the Lease version it last saw, which a renewal
+		// cut off by fn's end may have changed. releaseRefreshLease reads it again instead.
 		ReleaseOnCancel: false,
 		Name:            provisioner.TemplateRefreshName,
 		Callbacks: leaderelection.LeaderCallbacks{
@@ -277,14 +262,11 @@ func withRefreshLease(ctx context.Context, cfg *rest.Config, namespace string, f
 	releasing, stop := context.WithTimeout(context.WithoutCancel(ctx), renewDeadline)
 	defer stop()
 	if err := releaseRefreshLease(releasing, leases, identity); err != nil {
-		// The next run waits for the Lease to run out instead.
 		ctrl.LoggerFrom(ctx).Error(err, "releasing the refresh's Lease")
 	}
 	return runErr
 }
 
-// releaseRefreshLease gives up the refresh's Lease as the elector would, if identity still holds
-// it. It retries on a version that moved on in between.
 func releaseRefreshLease(ctx context.Context, leases coordinationv1client.LeaseInterface, identity string) error {
 	err := retry.RetryOnConflict(retry.DefaultRetry, func() error {
 		lease, err := leases.Get(ctx, provisioner.TemplateRefreshName, metav1.GetOptions{})
@@ -306,8 +288,6 @@ func releaseRefreshLease(ctx context.Context, leases coordinationv1client.LeaseI
 	return nil
 }
 
-// refreshStatus writes a run's state and the end of its log to the refresh's ConfigMap. A failed
-// write is logged and the run goes on: the status is for showing, the builds are what count.
 type refreshStatus struct {
 	kube      client.Client
 	namespace string
@@ -341,7 +321,6 @@ func (s *refreshStatus) set(ctx context.Context, data map[string]string) {
 	}
 }
 
-// finished records how a run ended, and a failure as an event too.
 func (s *refreshStatus) finished(ctx context.Context, trigger string, runErr error) {
 	end := map[string]string{
 		provisioner.RefreshState:    "succeeded",
@@ -360,8 +339,6 @@ func (s *refreshStatus) finished(ctx context.Context, trigger string, runErr err
 // eventNoteMax is the events API's limit on a message.
 const eventNoteMax = 1024
 
-// failed records a Warning event on the refresh's ConfigMap, where kubectl get events shows that a
-// run failed and why. The ConfigMap holds the whole error and the end of the log.
 func (s *refreshStatus) failed(ctx context.Context, trigger string, why error) {
 	now := metav1.Now()
 	note := fmt.Sprintf("template build (%s) failed: %v", trigger, why)
@@ -380,7 +357,6 @@ func (s *refreshStatus) failed(ctx context.Context, trigger string, why error) {
 	}
 }
 
-// refused records a run that could not start, so that the interface shows why, and returns why.
 func (s *refreshStatus) refused(ctx context.Context, trigger string, why error) error {
 	now := time.Now().UTC().Format(time.RFC3339)
 	s.set(ctx, map[string]string{

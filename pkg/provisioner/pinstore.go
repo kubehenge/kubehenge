@@ -20,15 +20,10 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/templates"
 )
 
-// ReleasePinsName is the ConfigMap, in the namespace of Kubehenge's ClusterClasses, that holds the
-// release pins an administrator added beside the ones this build carries. Its key "pins" is a pins
-// file: a line "<version> <checksum file's SHA-256> <install script's SHA-256>" for each release,
-// which may end in a comment saying who added it.
 const ReleasePinsName = "kubehenge-release-pins"
 
 const releasePinsKey = "pins"
 
-// Errors a pin change is refused with.
 var (
 	ErrNotARelease = errors.New("not an RKE2 or k3s release")
 	ErrPinInUse    = errors.New("a cluster runs it")
@@ -36,15 +31,12 @@ var (
 	ErrNoPin       = errors.New("not pinned by an administrator")
 )
 
-// PinStore reads and changes the pins administrators added.
 type PinStore struct {
-	Reader client.Reader
-	// Writer is needed only to add or remove a pin.
+	Reader    client.Reader
 	Writer    client.Writer
 	Namespace string
 }
 
-// Added are the pins administrators added, none when the ConfigMap is not there.
 func (s *PinStore) Added(ctx context.Context) (ReleasePins, error) {
 	cm := &corev1.ConfigMap{}
 	if err := s.Reader.Get(ctx, client.ObjectKey{Namespace: s.Namespace, Name: ReleasePinsName}, cm); err != nil {
@@ -56,8 +48,6 @@ func (s *PinStore) Added(ctx context.Context) (ReleasePins, error) {
 	return addedLeniently(ctx, cm.Data[releasePinsKey]), nil
 }
 
-// addedLeniently reads the administrators' pins line by line and leaves out, with a log line, each
-// one parseAdded refuses, so that one bad line holds up no cluster.
 func addedLeniently(ctx context.Context, file string) ReleasePins {
 	pins := ReleasePins{}
 	for line := range strings.Lines(file) {
@@ -75,8 +65,6 @@ func addedLeniently(ctx context.Context, file string) ReleasePins {
 	return pins
 }
 
-// parseAdded reads the administrators' pins. A Talos pin is refused, as the template bake reads only
-// the pins a Kubehenge build carries and would ignore it.
 func parseAdded(file string) (ReleasePins, error) {
 	pins, err := ParseReleasePins(file)
 	if err != nil {
@@ -90,35 +78,26 @@ func parseAdded(file string) (ReleasePins, error) {
 	return pins, nil
 }
 
-// PinsAdmission is what the API server asks about the ConfigMap ReleasePinsName: what PinStore.Add and
-// Remove refuse is refused when the ConfigMap is written or deleted by any other way. The chart's
-// webhook sends it that ConfigMap alone.
 type PinsAdmission struct {
 	Hooks *Hooks
 }
 
 var _ admission.Validator[*corev1.ConfigMap] = &PinsAdmission{}
 
-// ValidatePinsPath is where the controller serves PinsAdmission.
 const ValidatePinsPath = "/validate-release-pins"
 
-// ValidateCreate implements admission.Validator.
 func (a *PinsAdmission) ValidateCreate(ctx context.Context, cm *corev1.ConfigMap) (admission.Warnings, error) {
 	return nil, a.check(ctx, nil, cm)
 }
 
-// ValidateUpdate implements admission.Validator.
 func (a *PinsAdmission) ValidateUpdate(ctx context.Context, old, cm *corev1.ConfigMap) (admission.Warnings, error) {
 	return nil, a.check(ctx, old, cm)
 }
 
-// ValidateDelete implements admission.Validator.
 func (a *PinsAdmission) ValidateDelete(ctx context.Context, cm *corev1.ConfigMap) (admission.Warnings, error) {
 	return nil, a.check(ctx, cm, nil)
 }
 
-// changedLines is file with each line that old has too left empty, so that only what an update added
-// or changed is read, and the line numbers in an error stay those of file.
 func changedLines(old, file string) string {
 	had := map[string]bool{}
 	for line := range strings.Lines(old) {
@@ -135,8 +114,6 @@ func changedLines(old, file string) string {
 	return out.String()
 }
 
-// check refuses a pins file parseAdded refuses in the lines a write adds, and the loss of a pin a cluster runs. old is nil
-// for a new ConfigMap and cm for a deleted one.
 func (a *PinsAdmission) check(ctx context.Context, old, cm *corev1.ConfigMap) error {
 	var store *PinStore
 	if a.Hooks.Releases != nil {
@@ -181,13 +158,11 @@ func (a *PinsAdmission) check(ctx context.Context, old, cm *corev1.ConfigMap) er
 	return nil
 }
 
-// PinRecord is a pin an administrator added, with who added it and when, as its comment says.
 type PinRecord struct {
 	Version, File, Script, By string
 	At                        time.Time
 }
 
-// Records are the pins administrators added, oldest first.
 func (s *PinStore) Records(ctx context.Context) ([]PinRecord, error) {
 	cm := &corev1.ConfigMap{}
 	if err := s.Reader.Get(ctx, client.ObjectKey{Namespace: s.Namespace, Name: ReleasePinsName}, cm); err != nil {
@@ -213,8 +188,6 @@ func (s *PinStore) Records(ctx context.Context) ([]PinRecord, error) {
 	return out, nil
 }
 
-// Add records the pin of version with who added it and when. It is refused for a version that is
-// no RKE2 or k3s release and for one this build already pins.
 func (s *PinStore) Add(ctx context.Context, version string, pin ReleasePin, by string, at time.Time) error { //nolint:gocritic // a pin is a value its callers hold
 	if distributionReleaseOf(version) == nil {
 		return fmt.Errorf("%q: %w such as v1.36.6+rke2r1 or v1.36.6+k3s1", version, ErrNotARelease)
@@ -222,17 +195,14 @@ func (s *PinStore) Add(ctx context.Context, version string, pin ReleasePin, by s
 	if DefaultReleasePins().pinned(version) {
 		return fmt.Errorf("%s: %w", version, ErrPinEmbedded)
 	}
-	// Another administrator's write, or the ConfigMap's creation, is read again rather than reported.
 	racing := func(err error) bool { return apierrors.IsConflict(err) || apierrors.IsAlreadyExists(err) }
 	return retry.OnError(retry.DefaultRetry, racing, func() error { return s.addOnce(ctx, version, pin, by, at) }) //nolint:wrapcheck // wrapped where it is made
 }
 
-// Remove deletes the pin of version, unless a cluster runs the release.
 func (s *PinStore) Remove(ctx context.Context, version string) error {
 	return retry.RetryOnConflict(retry.DefaultRetry, func() error { return s.removeOnce(ctx, version) }) //nolint:wrapcheck // wrapped where it is made
 }
 
-// RunningCluster names a cluster that runs version, as its topology or any of its machines, or "".
 func (s *PinStore) RunningCluster(ctx context.Context, version string) (string, error) {
 	var clusters clusterv1.ClusterList
 	if err := s.Reader.List(ctx, &clusters); err != nil {
@@ -323,9 +293,6 @@ func (s *PinStore) removeOnce(ctx context.Context, version string) error {
 	return nil
 }
 
-// Digests reads the checksum file and install script of an RKE2 or k3s release as they are now,
-// for an administrator to see before pinning them. It is refused for a version that is no release
-// and for one whose checksum file is missing or lists a file its nodes install.
 func (r *ReleaseChecksums) Digests(ctx context.Context, version string) (ReleasePin, error) {
 	release := distributionReleaseOf(version)
 	if release == nil {
@@ -341,7 +308,6 @@ func (r *ReleaseChecksums) Digests(ctx context.Context, version string) (Release
 	return sums, nil
 }
 
-// pins are the pins a node may install: this build's, then the administrators'.
 func (r *ReleaseChecksums) pins(ctx context.Context) (ReleasePins, error) {
 	if r.Store == nil {
 		return r.Pins, nil

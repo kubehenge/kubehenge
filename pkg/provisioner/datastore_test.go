@@ -15,10 +15,8 @@ import (
 
 var testDatastoreAllocate = DatastoreAllocate{Role: "kubehenge-cluster-datastore", Management: []string{"local-lvm", "local"}}
 
-// allocating asks for Datastore.Allocate on the cluster's storage.
 var allocating = variableOf(csiVariable, `{"datastoreAllocate":true}`)
 
-// storedCluster is a cluster of the RKE2 class on storage, with more variables.
 func storedCluster(namespace, name, storage string, variables ...clusterv1.ClusterVariable) *clusterv1.Cluster {
 	c := cluster(append([]clusterv1.ClusterVariable{variableOf("storage", `"`+storage+`"`)}, variables...)...)
 	c.Namespace, c.Name = namespace, name
@@ -74,7 +72,6 @@ func TestDatastoreAllocateRefusedAtAdmissionAndCreation(t *testing.T) {
 		t.Errorf("BeforeClusterCreate let Datastore.Allocate onto the management cluster's storage: %s %q", resp.Status, resp.Message)
 	}
 
-	// An unrelated change to a cluster that asks for it is not checked again.
 	again := web.DeepCopy()
 	again.Spec.Topology.Variables = append(again.Spec.Topology.Variables, variableOf("headlamp", `{"enabled":true}`))
 	other := storedCluster("team-b", "api", "ceph")
@@ -121,8 +118,6 @@ func TestReconcileGrantsDatastoreAllocateOnlyOnAStorageOfItsOwn(t *testing.T) {
 		t.Errorf("the CSI plugin's chart is %s, want the newest release", got)
 	}
 
-	// Another cluster on the storage, let in before web asked: web loses the privilege and
-	// goes back to the release that needs none.
 	if err := kube.Create(context.Background(), storedCluster("team-b", "api", "ceph")); err != nil {
 		t.Fatal(err)
 	}
@@ -151,7 +146,6 @@ func TestGrantOnTheStoragesOfAccess(t *testing.T) {
 	f := newFakePVE("a", nil)
 	p := withSettings(serveCloud(t, f), &Settings{Role: "kubehenge-cluster", DatastoreRole: "kubehenge-cluster-datastore"})
 	n := Names{Pool: "kubehenge/team-a.web", User: "kubehenge.team-a.web@pve"}
-	// Another user's grant on the storage stays as it is.
 	f.acl = []map[string]any{{"path": "/storage/ceph", "type": "user", "ugid": "admin@pve", "roleid": "Administrator", "propagate": 1}}
 	for range 2 {
 		if err := p.ensureGrant(ctx, n, Access{DatastoreAllocate: []string{"ceph"}}); err != nil {

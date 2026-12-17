@@ -1,33 +1,4 @@
 #!/bin/sh
-# End-to-end test of what users change on a running cluster, on a Proxmox VE host, against a running
-# management cluster. A cluster of one distribution starts without CIS hardening and takes three
-# changes in turn, as a user makes them with the kubehenge command or kubectl: CIS hardening on, an
-# add-on on, the firewall off, a worker pool scaled up or a second one added
-# (test/e2e/ci/change-mix-draw.sh). The seed draws the distribution and the changes and their order,
-# by default from the day, or from KUBEHENGE_E2E_CHANGE_SEED. Then each change that can be undone is
-# undone, last first.
-#
-# Each change is waited for until the cluster is settled: the Cluster available, its machines running,
-# its nodes ready and the interface's health healthy. The interface's health of the cluster is read
-# every 15 seconds meanwhile. Then the test checks that
-#   - no item of warning or error severity showed during the change that test/e2e/change-mix-allow.txt
-#     does not allow,
-#   - the health has none once settled, and
-#   - no Warning event keeps firing after that.
-# The logs and events of both clusters are scanned before the cluster is deleted (log-scan.sh).
-#
-#   test/e2e/change-mix.sh
-#
-# KUBECONFIG points at the management cluster. KUBEHENGE_PROXMOX_URL and KUBEHENGE_PROXMOX_TOKEN
-# reach Proxmox VE with rights to inspect everything; KUBEHENGE_PROXMOX_CA is the API's CA if the
-# system does not trust it. Network and storage, as for workload-cluster.sh: KUBEHENGE_E2E_BRIDGE,
-# KUBEHENGE_E2E_PREFIX, KUBEHENGE_E2E_GATEWAY, KUBEHENGE_E2E_DNS, KUBEHENGE_E2E_STORAGE,
-# KUBEHENGE_E2E_ADDRESSES, KUBEHENGE_E2E_ENDPOINT. KUBEHENGE_E2E_VERSION is the Kubernetes version
-# of the cluster's distribution, and for Talos KUBEHENGE_E2E_TALOS_VERSION its Talos release.
-# KUBEHENGE_E2E_CONTROL_PLANE_CORES (default 2) sizes the control plane. KUBEHENGE_E2E_NAMESPACE
-# (default e2e-team) is a namespace the web interface manages, where the cluster is made with the
-# interface's own account. KUBEHENGE_E2E_REGISTRY and KUBEHENGE_E2E_RELEASE_MIRROR are as in
-# workload-cluster.sh.
 set -eu
 
 # shellcheck source=common.sh
@@ -91,8 +62,6 @@ kubectl --kubeconfig "${creator_config}" config use-context interface > /dev/nul
 creator() { kubectl --kubeconfig "${creator_config}" "$@"; }
 
 class_json=$(kubectl -n kubehenge-system get clusterclass "${class}" -o json)
-# The nodes are sized for the add-ons this run switches on, the cert-manager monitoring brings, and
-# Rancher's agent, which every cluster starts with.
 sized_for=$(printf '%s\n' "${changes}" | tr ' ' '\n' | sed -n 's/^addon-//p' |
     jq -Rsc 'split("\n") | map(select(. != "")) | . + (if index("monitoring") then ["certManager"] else [] end) + ["rancherAgent"]')
 cni=
@@ -187,19 +156,14 @@ interface_pid=$!
 export KUBEHENGE_LOGIN_FILE="${work}/login.json"
 logged_in() { "${kubehenge}" login https://127.0.0.1:18443 --ca "${work}/interface.crt" > /dev/null; }
 until_true 60 "kubehenge login to the interface, with the token" logged_in
-# -n goes last: only the commands that find one cluster by its name take it.
 kh() { "${kubehenge}" cluster "$@" -n "${ns}"; }
 api_token=$(jq -r .token "${KUBEHENGE_LOGIN_FILE}")
 health_url=https://127.0.0.1:18443/api/clusters/${ns}/${name}/health
-# sample: reads the cluster's health from the interface into ${work}/health.json. An answer that
-# fails while nodes are replaced is no sample.
 sample() {
     curl -sS --fail --cacert "${work}/interface.crt" -H "Authorization: PVEAPIToken=${api_token}" \
         "${health_url}" > "${work}/health.next" 2> /dev/null && jq -e 'type == "object"' "${work}/health.next" > /dev/null &&
         mv "${work}/health.next" "${work}/health.json"
 }
-# record <label>: what warning or error items and Warning events the last sample shows, one line
-# each, with the label of the change that was running.
 record() {
     jq -r --arg c "$1" '(.attention // [])[] | select(.severity == "warning" or .severity == "error")
         | [$c, .severity, .section, .what, ((.message // "") | gsub("[\t\n]"; " "))] | @tsv' "${work}/health.json" >> "${work}/seen-$1"
@@ -207,11 +171,9 @@ record() {
         | [$c, .reason, .object, (.message | gsub("[\t\n]"; " ")), (.count | tostring), .last] | @tsv' "${work}/health.json" >> "${work}/events-$1"
 }
 tab=$(printf '\t')
-# The allow-list as change, section, pattern and reason with tabs between, as log-allow.txt is read.
 awk -F '|' 'BEGIN { OFS = "\t" } function trim(s) { gsub(/^ +| +$/, "", s); return s }
     /^ *(#|$)/ { next }
     { p = $3; for (i = 4; i < NF; i++) p = p "|" $i; print trim($1), trim($2), trim(p), trim($NF) }' "${allow_file}" > "${work}/allow"
-# allowed <change> <section> <text>: whether the allow-list names the item, with the reason in why.
 allowed() {
     while IFS="${tab}" read -r allow_change allow_section allow_pattern allow_why; do
         # shellcheck disable=SC2254 # the change and section are globs.
@@ -226,7 +188,6 @@ allowed() {
     return 1
 }
 
-# settled: whether the cluster is settled, and in stage what it waits for.
 stage=
 settled() {
     stage="the interface's health"
@@ -249,9 +210,6 @@ settled() {
     [ "${verdict}" = healthy ]
 }
 
-# settle <label> <seconds>: reads the health every 15 seconds until the cluster is settled, and fails
-# at the limit. The first answer comes 45 seconds after the change, which the controllers need to
-# notice it.
 settle() {
     settle_label=$1
     settle_start=$(date +%s)
@@ -271,20 +229,16 @@ settle() {
     done
 }
 
-# warnings_clear: whether the last sample shows no item of warning or error severity.
 warnings_clear() {
     # shellcheck disable=SC2310 # polled; a failed sample is no answer.
     sample || return 1
     items=$(jq -r '(.attention // [])[] | select(.severity == "warning" or .severity == "error") | "\(.severity) \(.what): \(.message // "")"' "${work}/health.json")
     [ -z "${items}" ]
 }
-# warning_times: the Warning events of the last sample, as {k: reason, object and message, t: when it last
-# happened}. A count can grow after the fact, when the reporter flushes an event series late.
 warning_times() {
     jq -c '[(.events.items // [])[] | select(.type == "Warning") | {k: "\(.reason) on \(.object): \(.message)", t: (.last | sub("\\.[0-9]+"; "") | fromdate)}]' "${work}/health.json"
 }
 
-# check <label>: the three checks of a settled change.
 check() {
     step "${1} settled: what the health showed while it ran"
     sort -u "${work}/seen-$1" > "${work}/seen-$1.sorted"
@@ -328,7 +282,6 @@ EOF
     [ -z "${fired}" ] || fail "after ${1} settled, these Warning events fired again: ${fired}"
 }
 
-# apply <change>, undo <change>: the change as a user makes it, and its reverse.
 apply() {
     case $1 in
         cis-on) kh update "${name}" --cis ;;
@@ -362,7 +315,6 @@ for change in ${changes}; do
     limit=$(change_mix_timeout "${change}")
     settle "${change}" "${limit}"
     check "${change}"
-    # CIS hardening cannot be switched off again.
     [ "${change}" = cis-on ] || undone="${change} ${undone}"
 done
 for change in ${undone}; do
@@ -386,7 +338,6 @@ owner=$(printf '%s' "${creds}" | jq -r .volumeOwner)
 webhook_retried creator -n "${ns}" annotate "cluster/${name}" kubehenge.dev/allow-deletion=true > /dev/null
 creator -n "${ns}" delete "cluster/${name}" --wait=false
 kubectl -n "${ns}" wait --for=delete "cluster/${name}" --timeout=30m
-# A failed request is not an empty list.
 # shellcheck disable=SC2310 # polled; a failed request leaves the pool counted as there.
 pool_removed() { pools=$(pve_get pools) && ! printf '%s' "${pools}" | jq -e --arg n "${ns}.${name}" '.data[] | select(.poolid | endswith("/" + $n))' > /dev/null; }
 until_true 300 "the cluster's pool removed" pool_removed

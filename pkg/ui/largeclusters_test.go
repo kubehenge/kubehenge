@@ -16,8 +16,6 @@ const (
 	largeStorages = 15
 )
 
-// largeCluster is Proxmox VE with 20 nodes, 30 cluster-wide VNets and 15 storages, and a user with
-// the given grants.
 func largeCluster(t *testing.T, grants, viaPool map[string][]string) (*harness, *browser) {
 	t.Helper()
 	h := newHarness(t)
@@ -87,8 +85,6 @@ func sameSet(got map[string]bool, want ...string) bool {
 	return true
 }
 
-// A user with grants on the VNets' own paths costs one question to Proxmox VE for a list, not one
-// per VNet or storage.
 func TestListsAskOnceForListedPaths(t *testing.T) {
 	t.Parallel()
 	grants := map[string][]string{}
@@ -118,8 +114,6 @@ func TestListsAskOnceForListedPaths(t *testing.T) {
 	}
 }
 
-// Privileges that come only through a pool, only on one VNet's path, or not at all give the lists
-// they always did.
 func TestListsKeepTheirAnswers(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -158,8 +152,6 @@ func TestListsKeepTheirAnswers(t *testing.T) {
 	}
 }
 
-// A privilege inherited from a path above the VNets and storages is not in the one answer, so each
-// is asked for, and the answer is the same as when every path was.
 func TestListsAskWhereTheAnswerCannotTell(t *testing.T) {
 	t.Parallel()
 	h, b := largeCluster(t, map[string][]string{
@@ -174,7 +166,6 @@ func TestListsAskWhereTheAnswerCannotTell(t *testing.T) {
 	t.Logf("privilege questions for both lists: %d", h.privilegeAsks())
 }
 
-// The form asks for the bridges of every node at once. Each VNet is asked about once for them all.
 func TestBridgeListsOfAllNodesShareTheirQuestions(t *testing.T) {
 	t.Parallel()
 	h, b := largeCluster(t, map[string][]string{"/": {"SDN.Use"}}, nil)

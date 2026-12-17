@@ -17,9 +17,8 @@ import (
 )
 
 var (
-	pinA = strings.Repeat("a", 64)
-	pinB = strings.Repeat("b", 64)
-	// goodImages are the four fields of a Talos line.
+	pinA       = strings.Repeat("a", 64)
+	pinB       = strings.Repeat("b", 64)
 	goodImages = "sha256:" + strings.Repeat("1", 64) + " sha256:" + strings.Repeat("2", 64) + " sha256:" + strings.Repeat("3", 64) + " 11.1.1@sha256:" + strings.Repeat("4", 64)
 	goodTalos  = templates.TalosPin{
 		Imager: "sha256:" + strings.Repeat("1", 64), InstallerBase: "sha256:" + strings.Repeat("2", 64),
@@ -54,8 +53,6 @@ func TestParseReleasePinsRefusesAMalformedFile(t *testing.T) {
 	}
 }
 
-// The newest release of each distribution, which Renovate raises in the header, has to be pinned
-// before the change can land, and the file is kept as make release-pins writes it.
 func TestTheEmbeddedPinsHoldTheNewestReleases(t *testing.T) {
 	t.Parallel()
 	pins := DefaultReleasePins()
@@ -153,7 +150,6 @@ type githubRelease struct {
 	Prerelease bool   `json:"prerelease"`
 }
 
-// githubAPI serves the releases API's pages as GitHub does, after the releases' files.
 type githubAPI struct {
 	files    *fakeReleases
 	releases map[string][]githubRelease
@@ -205,12 +201,9 @@ func TestReleasePinnerPinsTheNewMinorsReleasesOnce(t *testing.T) {
 			{Tag: "v1.38.0+rke2r1", Draft: true},
 			{Tag: "v1.38.0-rc1+rke2r1", Prerelease: true},
 			tag("v1.37.1+rke2r1"),
-			// Published, but its files never came.
 			tag("v1.37.0+rke2r1"),
-			// Its checksums miss the CNIs' images.
 			tag("v1.36.0+rke2r1"),
 			tag("v1.33.0+rke2r1"),
-			// Older than any cluster may run.
 			tag("v1.32.9+rke2r1"),
 		},
 		"k3s-io/k3s": {tag("v1.37.2+k3s1"), tag("v1.37.1+k3s1")},
@@ -242,7 +235,6 @@ func TestReleasePinnerPinsTheNewMinorsReleasesOnce(t *testing.T) {
 	}
 }
 
-// A listing GitHub refuses ends the run, and what was pinned before it comes back all the same.
 func TestPinReturnsWhatItAddedBeforeAListingError(t *testing.T) {
 	t.Parallel()
 	f := &fakeReleases{files: map[string]string{}}
@@ -267,8 +259,6 @@ func TestPinReturnsWhatItAddedBeforeAListingError(t *testing.T) {
 	}
 }
 
-// A Talos tag with a leading zero is no release, however the listing names it. Pin, pinnedMinors and
-// newest each say so, and offered takes newest's answer.
 func TestTalosVersionsWithALeadingZeroAreNoRelease(t *testing.T) {
 	t.Parallel()
 	t.Run("Pin skips the tag", func(t *testing.T) {
@@ -288,7 +278,6 @@ func TestTalosVersionsWithALeadingZeroAreNoRelease(t *testing.T) {
 			t.Errorf("minors %v, want 14 and the four before it, not 99", minors)
 		}
 	})
-	// offered lists a minor only when newest finds a release in it, so newest's rule is its rule.
 	t.Run("newest does not find it", func(t *testing.T) {
 		t.Parallel()
 		if v, ok := (ReleasePins{"v1.10.01": {}}).newest(talosRelease, 10); ok {
@@ -334,7 +323,6 @@ func TestClusterValidatorHoldsRKE2AndK3sToPinnedReleases(t *testing.T) {
 	if _, err := v.ValidateCreate(context.Background(), c); err != nil {
 		t.Fatalf("a pinned release: %v", err)
 	}
-	// A cluster on a release a later Kubehenge no longer pins may still change anything but its version.
 	old := c.DeepCopy()
 	old.Spec.Topology.Version = "v1.36.4+rke2r1"
 	stays := old.DeepCopy()

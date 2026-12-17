@@ -17,9 +17,6 @@ import (
 	"github.com/luthermonson/go-proxmox"
 )
 
-// The pool is checked rather than the connections a burst of requests opens, which is Go's to
-// decide: a request that finds no connection idle dials one at once, and under load the dial can
-// beat a connection being handed back.
 func TestClientsShareTheirConnections(t *testing.T) {
 	t.Parallel()
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -42,7 +39,6 @@ func TestClientsShareTheirConnections(t *testing.T) {
 		}
 		return p.reads
 	}
-	// One client per cluster, as the controller makes them.
 	first, second, system := pool(ca), pool(ca), pool("")
 	if first != second {
 		t.Error("two clients of one Proxmox VE have a connection pool each")
@@ -50,7 +46,6 @@ func TestClientsShareTheirConnections(t *testing.T) {
 	if first == system {
 		t.Error("clients trusting different CAs share a connection pool")
 	}
-	// The interface's eight clusters at once and the controller's four reconciles.
 	if first.MaxIdleConnsPerHost < 12 {
 		t.Errorf("%d idle connections kept, fewer than are in use at once", first.MaxIdleConnsPerHost)
 	}
@@ -75,7 +70,6 @@ func TestClientsShareTheirConnections(t *testing.T) {
 	}
 }
 
-// A connection pveproxy drops loses the requests already sent on it, and Go sends only reads again.
 func TestWritesGoOnConnectionsOfTheirOwn(t *testing.T) {
 	t.Parallel()
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -157,7 +151,6 @@ func TestConnectedClientFailsOnEveryErrorStatus(t *testing.T) {
 			t.Errorf("%s: got %v, want the status as an error", path, err)
 		}
 	}
-	// A 401 and a 403 are both go-proxmox's not-authorised error, and only the 401 is a refused token.
 	if err := c.Delete(ctx, "/denied", nil); !proxmox.IsNotAuthorized(err) || Unauthenticated(err) {
 		t.Errorf("a 403 gave %v, want go-proxmox's own not-authorised error for a missing privilege", err)
 	}

@@ -21,8 +21,6 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 )
 
-// fakeCloud stands in for Proxmox VE: it records a volume owner before "creating" it, and can be
-// told to fail right after, as a real creation can.
 type fakeCloud struct {
 	failAfterRecord bool
 	created         int
@@ -30,11 +28,9 @@ type fakeCloud struct {
 	removedHeld     []Credentials
 	removedStorages [][]string
 	access          Access
-	// holderNodes are the nodes the last call asked holder VMs on, and emptied counts the calls that
-	// removed the empty ones.
-	holderNodes []string
-	emptied     int
-	holderErr   error
+	holderNodes     []string
+	emptied         int
+	holderErr       error
 }
 
 func (f *fakeCloud) EnsureVolumeHolders(_ context.Context, _ Names, nodes []string) error {
@@ -133,7 +129,6 @@ func TestReconcileInstallsTheChosenCNIWhereTheDistributionHasNone(t *testing.T) 
 		t.Errorf("CNI proxy %v", spec)
 	}
 
-	// RKE2 brings its own: the cni variable is RKE2's to act on.
 	rke2 := storageCluster()
 	rke2.Name = "other"
 	rke2.Spec.Topology.Variables = append(rke2.Spec.Topology.Variables, clusterv1.ClusterVariable{Name: "cni", Value: apiextensionsv1.JSON{Raw: []byte(`"cilium"`)}})
@@ -147,7 +142,6 @@ func TestReconcileInstallsTheChosenCNIWhereTheDistributionHasNone(t *testing.T) 
 		t.Error("a CNI proxy for a distribution that brings the chosen CNI itself")
 	}
 
-	// k3s brings flannel, and leaves the others to Kubehenge.
 	for name, cni := range map[string]string{"flannel": "flannel", "calico": "calico"} {
 		k3s := storageCluster()
 		k3s.Name = name
@@ -254,8 +248,6 @@ func TestReconcileSwitchesHeadlampOnAndOff(t *testing.T) {
 	}
 }
 
-// Rancher's removal waits until Rancher lets go of its registered clusters, which lasts as long as
-// Rancher's cluster cannot be reached. The cluster's other objects must not wait with it.
 func TestReconcileAppliesTheRestWhileRancherIsBeingRemoved(t *testing.T) {
 	t.Parallel()
 	c := storageCluster()
@@ -436,7 +428,6 @@ func TestReconcileRemovesOnlyAfterTheMachines(t *testing.T) {
 	if len(cloud.removedHeld) != 1 || cloud.removedHeld[0].VolumeOwner != 4242 {
 		t.Errorf("removal was not given the recorded volume owner: %+v", cloud.removedHeld)
 	}
-	// The fake client deletes an object being deleted once its last finalizer goes.
 	if err := kube.Get(context.Background(), client.ObjectKeyFromObject(c), &clusterv1.Cluster{}); err == nil {
 		t.Error("the finalizer is still on the cluster")
 	}

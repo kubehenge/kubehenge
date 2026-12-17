@@ -43,8 +43,6 @@ func TestNamesFor(t *testing.T) {
 	if n.VolumeHolders() != strings.TrimSuffix(n.VolumeOwner, "-volumes")+"-copies" {
 		t.Errorf("holder VMs %q beside volume owner %q", n.VolumeHolders(), n.VolumeOwner)
 	}
-	// Removing a cluster deletes its owner's and holders' volumes. Ones of the same names elsewhere
-	// must never match.
 	if other, _ := NamesFor("kubehenge", "team-b", "web"); other.VolumeOwner == n.VolumeOwner || other.VolumeHolders() == n.VolumeHolders() {
 		t.Errorf("clusters in two namespaces share volume owner %q or holders %q", n.VolumeOwner, n.VolumeHolders())
 	}
@@ -59,7 +57,6 @@ func TestNamesForNestedWorkloadPool(t *testing.T) {
 	if n.Pool != "infra/kubehenge/team-a.web" || n.User != "infra~kubehenge.team-a.web@pve" {
 		t.Errorf("got %+v", n)
 	}
-	// Two management clusters on one Proxmox VE must never give their clusters the same user.
 	if other, err := NamesFor("infra-kubehenge", "team-a", "web"); err != nil || other.User == n.User {
 		t.Errorf("workload pools infra/kubehenge and infra-kubehenge share user %q (%v)", n.User, err)
 	}
@@ -89,7 +86,6 @@ func TestValidExtraNamespace(t *testing.T) {
 			t.Errorf("%q: %v", ns, err)
 		}
 	}
-	// Their Secrets hold Proxmox VE tokens, CAs and the providers' credentials.
 	for _, ns := range []string{
 		"", "Team-A", "team_a", "-team", strings.Repeat("a", 64), InterfaceNamespace, "default", "cert-manager",
 		"kube-system", "kube-public", "kube-node-lease", "kubehenge-system", "capi-system", "proxmox-infrastructure-system",
@@ -423,7 +419,6 @@ func TestCNIProxy(t *testing.T) {
 	if v := values(t, cluster(), CNI{Name: "cilium", Pods: "10.42.0.0/16"}, testCharts.Cilium); !strings.Contains(v, "10.42.0.0/16") {
 		t.Errorf("Cilium without the class's default range: %s", v)
 	}
-	// The chart would render the operator's resources before the operator has created their CRDs.
 	calico := values(t, c, CNI{Name: "calico", Pods: "10.42.0.0/16"}, testCharts.Calico)
 	var operator map[string]any
 	if err := yaml.Unmarshal([]byte(calico), &operator); err != nil {
@@ -445,8 +440,6 @@ func TestCNIProxy(t *testing.T) {
 	}
 }
 
-// Every controller that exits once it misses its lease's renewal holds it as long as the control
-// planes' controller managers do.
 func TestControllersHoldPatientLeases(t *testing.T) {
 	t.Parallel()
 	lb := LoadBalancer{Enabled: true, Implementation: kubeVip, Addresses: []string{"10.0.0.100-10.0.0.120"}}
@@ -532,7 +525,6 @@ func TestIngressControllerOnKubeadmOnly(t *testing.T) {
 		if lookup[string](t, values, "tolerations", 0, "key") != controlPlaneTaint.Key {
 			t.Errorf("Traefik stays off the control planes, so the API address serves no ingress: %v", values["tolerations"])
 		}
-		// The chart has read the type from service.spec since its version 41, and ignores service.type.
 		if lookup[string](t, values, "service", "spec", "type") != "ClusterIP" {
 			t.Errorf("Traefik's Service takes an address from the load balancer: %v", values["service"])
 		}
@@ -655,8 +647,6 @@ func TestHelmChartProxiesHoldNoSecret(t *testing.T) {
 		t.Errorf("CSI values:\n%s", csi)
 	}
 
-	// Both hold the cluster's Proxmox VE token, so both stay on the control plane. The CCM also
-	// reaches Proxmox VE before any CNI or CoreDNS runs.
 	for i, name := range []string{"CCM", "CSI"} {
 		values := map[string]any{}
 		if err := yaml.Unmarshal([]byte(lookup[string](t, proxies[i].Object, "spec", "valuesTemplate")), &values); err != nil {
@@ -676,7 +666,6 @@ func TestHelmChartProxiesHoldNoSecret(t *testing.T) {
 		if daemonSet, set := values["useDaemonSet"].(bool); (set && daemonSet) != (name == "CCM") {
 			t.Errorf("%s useDaemonSet: %v", name, values["useDaemonSet"])
 		}
-		// The CCM resolves Proxmox VE's name before CoreDNS can run.
 		if policy, set := values["dnsPolicy"]; set != (name == "CCM") || (set && policy != "Default") {
 			t.Errorf("%s dnsPolicy: %v", name, policy)
 		}
@@ -777,8 +766,6 @@ func TestHeadlampIngressOnlyWithAHostname(t *testing.T) {
 	}
 }
 
-// networkCluster is a cluster on that network, its nodes taking addresses from all of it, with one
-// worker, so its control planes run no workloads.
 func networkCluster(gateway string, prefix int) *clusterv1.Cluster {
 	network := netip.PrefixFrom(netip.MustParseAddr(gateway), prefix).Masked()
 	c := cluster(clusterv1.ClusterVariable{Name: "network", Value: apiextensionsv1.JSON{
@@ -788,8 +775,6 @@ func networkCluster(gateway string, prefix int) *clusterv1.Cluster {
 	return c
 }
 
-// lookup walks a decoded document by object keys and list indexes, failing the test where the
-// document has another shape.
 func lookup[T any](t *testing.T, doc any, path ...any) T {
 	t.Helper()
 	for _, step := range path {
@@ -817,7 +802,6 @@ func lookup[T any](t *testing.T, doc any, path ...any) T {
 	return v
 }
 
-// storeCluster has the API hold c as it is, as Cluster API's hook requests find it.
 func storeCluster(t *testing.T, reader client.Reader, c *clusterv1.Cluster) {
 	t.Helper()
 	kube, ok := reader.(client.Client)
@@ -865,8 +849,6 @@ func hooksFor(t *testing.T, objs ...client.Object) (*Hooks, client.Client) {
 	return &Hooks{Reader: reader, ClassNamespace: "kubehenge-system"}, reader
 }
 
-// machineVariable is a machine variable as the RKE2 class declares it: two vCPUs and 4096 MiB by
-// default and at least.
 func machineVariable(name string) clusterv1.ClusterClassVariable {
 	return clusterv1.ClusterClassVariable{Name: name, Schema: clusterv1.VariableSchema{OpenAPIV3Schema: clusterv1.JSONSchemaProps{
 		Type:    "object",
@@ -889,7 +871,6 @@ func callBeforeClusterCreate(t *testing.T, h *Hooks, c *clusterv1.Cluster) *runt
 func TestBeforeClusterCreateRefusesOverlappingRanges(t *testing.T) {
 	t.Parallel()
 	hooks, _ := hooksFor(t)
-	// The class's default service range, 10.43.0.0/16, holds these nodes.
 	resp := callBeforeClusterCreate(t, hooks, networkCluster("10.43.7.1", 24))
 	if resp.Status != runtimehooksv1.ResponseStatusFailure || !strings.Contains(resp.Message, "service range 10.43.0.0/16") {
 		t.Errorf("default range: %+v", resp)
@@ -916,7 +897,6 @@ func TestBeforeClusterCreateWaitsForCredentials(t *testing.T) {
 	if resp := call(c); resp.Status != runtimehooksv1.ResponseStatusSuccess || resp.RetryAfterSeconds == 0 {
 		t.Errorf("without credentials: %+v", resp)
 	}
-	// Recorded before the volume owner is created, and not yet ready.
 	partial := credentialsSecret(c, Credentials{VolumeOwner: 4242, VolumeOwnerNode: "pve"}, false)
 	if err := reader.Create(context.Background(), partial); err != nil {
 		t.Fatal(err)

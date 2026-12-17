@@ -1,6 +1,4 @@
-// Package ui is Kubehenge's web interface: users sign in with their Proxmox VE accounts and manage
-// the clusters their Proxmox VE privileges allow, which the interface then creates, changes and
-// deletes in the management cluster with its own account.
+// Package ui is Kubehenge's web interface, signing in with Proxmox VE accounts.
 package ui
 
 import (
@@ -37,7 +35,6 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/templates"
 )
 
-// Accounts is what the interface asks Proxmox VE, as the signed-in user.
 type Accounts interface {
 	SignIns
 	Resources
@@ -51,18 +48,15 @@ type Accounts interface {
 	ProxmoxVersion
 }
 
-// ProxmoxVersion is the version of Proxmox VE, which a report of a problem names.
 type ProxmoxVersion interface {
 	Version(ctx context.Context, t *pve.Ticket) (string, error)
 }
 
-// VMIDPool is the range Proxmox VE offers new VMs IDs from, and the IDs in use.
 type VMIDPool interface {
 	NextID(ctx context.Context, t *pve.Ticket) (pve.NextID, error)
 	VMIDs(ctx context.Context, t *pve.Ticket) ([]int, error)
 }
 
-// SignIns are the Proxmox VE sign-ins the interface's sessions rest on.
 type SignIns interface {
 	SignIn(ctx context.Context, username, password string) (*pve.Ticket, *pve.Challenge, error)
 	TokenUser(ctx context.Context, token string) (*pve.Ticket, error)
@@ -73,7 +67,6 @@ type SignIns interface {
 	OpenIDLogin(ctx context.Context, code, state, redirect string) (*pve.Ticket, error)
 }
 
-// Resources are what a signed-in user holds and sees in Proxmox VE.
 type Resources interface { //nolint:interfacebloat // one method per Proxmox VE read the server makes, and a test double each.
 	Privileges(ctx context.Context, t *pve.Ticket, aclPath string) (pve.Privileges, error)
 	AllPrivileges(ctx context.Context, t *pve.Ticket) (map[string]pve.Privileges, error)
@@ -88,17 +81,14 @@ type Resources interface { //nolint:interfacebloat // one method per Proxmox VE 
 	Network(ctx context.Context, t *pve.Ticket, bridge string) (pve.Network, error)
 }
 
-// Disks tells what kind of disks a storage sits on.
 type Disks interface {
 	OnHDD(ctx context.Context, t *pve.Ticket, node, storageType, backing string) bool
 }
 
-// Firewalls are the Proxmox VE firewalls a signed-in user may read.
 type Firewalls interface {
 	APIReach(ctx context.Context, t *pve.Ticket) (*pve.APIReach, error)
 }
 
-// Guests are the VMs a signed-in user sees in Proxmox VE, and how they run.
 type Guests interface {
 	PoolMembers(ctx context.Context, t *pve.Ticket, pool string) ([]pve.Member, error)
 	ManagementRuns(ctx context.Context, t *pve.Ticket) (bool, error)
@@ -112,8 +102,6 @@ type Guests interface {
 	VMMACs(ctx context.Context, t *pve.Ticket, node string, vmid int) ([]string, error)
 }
 
-// Removals are what an administrator's runs remove from Proxmox VE that the management-cluster
-// module does not.
 type Removals interface {
 	DeleteVM(ctx context.Context, t *pve.Ticket, node string, vmid int) error
 	StopVM(ctx context.Context, t *pve.Ticket, node string, vmid int) error
@@ -121,142 +109,66 @@ type Removals interface {
 	ReleaseHA(ctx context.Context, t *pve.Ticket, prefix string) error
 }
 
-// Server serves the interface and its API.
 type Server struct {
-	Accounts Accounts
-	// Kube acts in the management cluster with the interface's own account, after the user's
-	// Proxmox VE privileges have been checked. Nil until the appliance has set the management
-	// cluster up.
-	Kube client.Client
-	// APIMetrics reads the management cluster's API server's /metrics. Nil reads them through
-	// NewClientset.
-	APIMetrics func(ctx context.Context) ([]byte, error)
-	// ProbeDeployKey asks a repository's host whether it takes a deploy key. Nil connects to the
-	// host from where the interface runs.
-	ProbeDeployKey func(ctx context.Context, g *provisioner.GitOps, identity []byte) (bool, error)
-	// deployKeyProbes keeps those answers for a few seconds, so that many callers make one login to the host.
-	deployKeyProbes provisioner.DeployKeyProbes
-	// Probe tells which of the addresses a host answers on, for the addresses a new cluster is
-	// offered. Nil probes them from where the interface runs.
-	Probe func(ctx context.Context, addrs []netip.Addr) map[netip.Addr]bool
-	// Neighbour is the MAC address that answers for an address on the network the interface runs
-	// on, after a probe, or empty when it is not known. Nil reads the system's neighbour table.
-	Neighbour func(addr netip.Addr) string
-	// DNSPort is the port the setup's DNS servers listen on. Empty is 53.
-	DNSPort string
-	// Appliance is set when the interface runs in Kubehenge's appliance, which creates and looks
-	// after the management cluster.
-	Appliance *appliance.Appliance
-	// ApplianceVMID is the appliance's own guest ID in Proxmox VE as installed, for telling
-	// administrators whether it is backed up. 0 when not known. With ApplianceMACs, the MAC
-	// addresses of its network interfaces, the interface finds the ID again after a restore to
-	// another ID or a clone.
-	ApplianceVMID int
-	ApplianceMACs []string
-	// Certificate is the certificate the interface and Headlamp serve, which administrators change
-	// from the interface. Nil serves none and tells nothing of one.
-	Certificate *InterfaceCertificate
-	// OwnAddresses gives the addresses the machine has now. With the certificate's addresses it
-	// tells administrators when the appliance's address moved away from its certificate's. Nil
-	// tells nothing.
-	OwnAddresses func() []netip.Addr
-	// DiskUse gives the bytes taken and free on the appliance's disk, for telling administrators
-	// to grow it before an upgrade or an apply runs out of room. Nil tells nothing.
-	DiskUse func() (used, free uint64, err error)
-	// ProxmoxInsecure tells administrators that the appliance and the clusters do not verify the
-	// Proxmox VE API's certificate, as it was installed.
-	ProxmoxInsecure bool
-	// ProxmoxURL is the Proxmox VE API's address, whose web interface opens a machine's console.
-	// Empty offers no console.
-	ProxmoxURL string
-	// NotifyClient sends the notifications. Nil takes the default client.
-	NotifyClient *http.Client
-	// NewKube makes the client for the management cluster from the kubeconfig the appliance wrote.
-	NewKube func(kubeconfig []byte) (client.Client, error)
-	// Upgrades are set in the appliance, which upgrades its own software.
-	Upgrades *Upgrades
-	// MakeTemplate builds VM templates in the appliance with an administrator's session.
-	MakeTemplate MakeTemplate
-	// Sites reads where the storages and templates can be used, to count only the nodes a new
-	// cluster's templates can be cloned to. Nil counts every node it may use.
-	Sites func(ctx context.Context, t *pve.Ticket) (*provisioner.Sites, error)
-	// OfferTemplates records the templates in the template pool on the ClusterClasses, with the
-	// administrator's session, so a build that succeeded is offered to new clusters at once. Nil
-	// leaves that to the controller's next look.
-	OfferTemplates func(ctx context.Context, kube client.Client, t *pve.Ticket) error
-	// Releases are the Kubernetes versions RKE2 and k3s publish, the same channels the
-	// controller's automatic upgrades read. Nil leaves their version to be typed in.
-	Releases     provisioner.Releases
-	releaseCache releaseCache
-	// PinChecks reads the checksum file and install script of an RKE2 or k3s release to pin. Nil
-	// leaves pinning to kubehenge release pin and kubectl.
-	PinChecks *provisioner.ReleaseChecksums
-	// TalosReleases lists the Talos releases this Kubehenge pins. Nil offers only those the
-	// template pool has.
-	TalosReleases func(ctx context.Context) ([]string, error)
-	// Signatures refuses a kubeadm template of a Kubernetes release whose images carry no
-	// signature of Kubernetes' release before its build starts. Nil leaves that to the build.
-	Signatures *templates.ReleaseSignatures
-	// TalosClock asks a Talos node whether its clock is synced, for the Health page. Nil asks the
-	// node's Talos API.
-	TalosClock provisioner.TalosClockProbe
-	// Headlamp is set when a shared Headlamp server runs beside the interface.
-	Headlamp *Headlamp
-	// WorkloadPool is the Proxmox VE pool every cluster's own pool nests under.
-	WorkloadPool string
-	// ClassNamespace holds Kubehenge's ClusterClasses.
-	ClassNamespace string
-	// Namespace is where the interface creates and changes clusters while the management cluster
-	// lists no namespaces for it (namespaces).
-	Namespace string
-	// Assets is the built frontend: index.html and what it loads.
-	Assets fs.FS
-	// PublicURL is the address users reach the interface at, such as https://kubehenge.example;
-	// OpenID identity providers send users back to it. Empty means the address the browser used.
-	PublicURL string
-	// TrustedProxies are the reverse proxies and load balancers in front of the interface. From
-	// one of them, the sign-in limits count the client in X-Forwarded-For instead of the proxy.
-	// Empty means every request counts under the address it came from.
-	TrustedProxies []netip.Prefix
-	// SessionMaxAge ends every session this long after sign-in.
-	SessionMaxAge time.Duration
-	// CLISessionMaxAge does so for a password sign-in by the kubehenge CLI, which an appliance with
-	// a key volume also keeps across restarts. Zero is SessionMaxAge.
+	Accounts         Accounts
+	Kube             client.Client
+	APIMetrics       func(ctx context.Context) ([]byte, error)
+	ProbeDeployKey   func(ctx context.Context, g *provisioner.GitOps, identity []byte) (bool, error)
+	deployKeyProbes  provisioner.DeployKeyProbes
+	Probe            func(ctx context.Context, addrs []netip.Addr) map[netip.Addr]bool
+	Neighbour        func(addr netip.Addr) string
+	DNSPort          string
+	Appliance        *appliance.Appliance
+	ApplianceVMID    int
+	ApplianceMACs    []string
+	Certificate      *InterfaceCertificate
+	OwnAddresses     func() []netip.Addr
+	DiskUse          func() (used, free uint64, err error)
+	ProxmoxInsecure  bool
+	ProxmoxURL       string
+	NotifyClient     *http.Client
+	NewKube          func(kubeconfig []byte) (client.Client, error)
+	Upgrades         *Upgrades
+	MakeTemplate     MakeTemplate
+	Sites            func(ctx context.Context, t *pve.Ticket) (*provisioner.Sites, error)
+	OfferTemplates   func(ctx context.Context, kube client.Client, t *pve.Ticket) error
+	Releases         provisioner.Releases
+	releaseCache     releaseCache
+	PinChecks        *provisioner.ReleaseChecksums
+	TalosReleases    func(ctx context.Context) ([]string, error)
+	Signatures       *templates.ReleaseSignatures
+	TalosClock       provisioner.TalosClockProbe
+	Headlamp         *Headlamp
+	WorkloadPool     string
+	ClassNamespace   string
+	Namespace        string
+	Assets           fs.FS
+	PublicURL        string
+	TrustedProxies   []netip.Prefix
+	SessionMaxAge    time.Duration
 	CLISessionMaxAge time.Duration
-	// ConnectWorkload reaches a workload cluster's API server with the token of one of Kubehenge's
-	// identities in it. Unset, it connects over HTTPS trusting the cluster's CA alone.
-	ConnectWorkload func(server string, ca []byte, token string) (*Workload, error)
-	// OpenStore reaches the backup targets clusters' etcd snapshots are in. Unset, over HTTPS.
-	OpenStore provisioner.OpenStore
-	// Volume is the backup volume, for the snapshots of clusters without a target. Unset, the
-	// appliance's.
-	Volume provisioner.BackupVolume
-	// NewClientset reaches the management cluster for what its controller-runtime client cannot
-	// read, the providers' logs a support bundle carries. Nil leaves bundles without them.
-	NewClientset func() (kubernetes.Interface, error)
-	Log          *slog.Logger
+	ConnectWorkload  func(server string, ca []byte, token string) (*Workload, error)
+	OpenStore        provisioner.OpenStore
+	Volume           provisioner.BackupVolume
+	NewClientset     func() (kubernetes.Interface, error)
+	Log              *slog.Logger
 
-	// activityLog keeps what each user did: the lines logged with a user, and the API server's
-	// changes when it writes them.
 	activityLog *activityLog
 
-	// prepared guards the set-up Run and the handlers each do on first use, in whichever order the
-	// caller starts them.
-	prepared     sync.Once
-	sessions     *sessions
-	limiter      *limiter
-	followMu     sync.Mutex
-	finishMu     sync.Mutex
-	finishing    sync.WaitGroup
-	etcdSeen     provisioner.EtcdHealthSeen
-	tokens       tokenUsers
-	activeKube   atomic.Pointer[client.Client]
-	slow         slowStorageWatch
-	backups      backupCache
-	applianceIDs readCache[int]
-	etags        etagCache
-	health       readCache[healthView]
-	// upgraderToken is whether Proxmox VE refuses the token of automatic upgrades, by token.
+	prepared      sync.Once
+	sessions      *sessions
+	limiter       *limiter
+	followMu      sync.Mutex
+	finishMu      sync.Mutex
+	finishing     sync.WaitGroup
+	etcdSeen      provisioner.EtcdHealthSeen
+	tokens        tokenUsers
+	activeKube    atomic.Pointer[client.Client]
+	slow          slowStorageWatch
+	backups       backupCache
+	applianceIDs  readCache[int]
+	etags         etagCache
+	health        readCache[healthView]
 	upgraderToken readCache[bool]
 	veleroRuns    readCache[[]runView]
 	privileges    readCache[*userPrivileges]
@@ -265,31 +177,20 @@ type Server struct {
 	changes       changes
 	notifier      notifier
 
-	// auditWake wakes the audit follower between its ticks. auditFollower is the one it runs.
 	auditWake     chan struct{}
 	auditFollower atomic.Pointer[auditFollower]
-	// upgradeWait is what the automatic management-cluster upgrade last waited for.
-	upgradeWait atomic.Pointer[upgradeWait]
-	// clock is the health page's time. Unset, the system's.
-	clock func() time.Time
-	// demo is set by SetUpDemo: the answers say so and changes are refused.
-	demo *demoState
+	upgradeWait   atomic.Pointer[upgradeWait]
+	clock         func() time.Time
+	demo          *demoState
 }
 
 const (
-	// headlampSyncEvery is how soon a new cluster shows in Headlamp.
-	headlampSyncEvery = 30 * time.Second
-	// failuresAllowed failed sign-ins or wrong passphrases within failureWindow hold their source
-	// back for the rest of it.
-	failuresAllowed = 5
-	failureWindow   = 15 * time.Minute
-	// addressFailuresAllowed failed sign-ins from one address, whichever users they name, hold it
-	// back: more than one user's, since several people may share an address behind NAT.
+	headlampSyncEvery      = 30 * time.Second
+	failuresAllowed        = 5
+	failureWindow          = 15 * time.Minute
 	addressFailuresAllowed = 20
 )
 
-// Run prepares the server and keeps its sessions, upgrades and Headlamp up to date until ctx ends.
-// It returns once each of them has stopped.
 func (s *Server) Run(ctx context.Context) {
 	if s.Appliance != nil {
 		s.Appliance.ExportObjects = s.exportObjects
@@ -311,11 +212,9 @@ func (s *Server) Run(ctx context.Context) {
 	wg.Wait()
 }
 
-// Handler returns the interface's routes.
 func (s *Server) Handler() http.Handler {
 	s.init()
 	mux := http.NewServeMux()
-	// The appliance's updater asks it whether the interface serves on the software it installed.
 	mux.HandleFunc("GET /api/health", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
 	mux.HandleFunc("GET /api/upgrade", s.upgradeState)
 	mux.HandleFunc("GET /api/realms", s.realms)
@@ -340,7 +239,6 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/proxmox/datacenter-firewall", s.signedIn(s.datacenterFirewall))
 
 	s.applianceRoutes(mux)
-	// Apart from the others, as one more line there makes the two route lists read as copies.
 	mux.HandleFunc("POST /api/setup/cancel", s.signedIn(s.cancelRun))
 
 	mux.HandleFunc("GET /api/classes", s.managed(s.classes))
@@ -374,22 +272,18 @@ func (s *Server) Handler() http.Handler {
 	return withRequestID(s.withClientAddress(securityHeaders(mux)))
 }
 
-// healthz tells a monitor that the interface answers, unauthenticated. It says nothing more, so it
-// tells no one else anything about the appliance.
 func healthz(w http.ResponseWriter, _ *http.Request) {
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	_, _ = io.WriteString(w, "ok\n")
 }
 
-// setupAdviceRoutes are the setup form's questions, which change nothing.
 func (s *Server) setupAdviceRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/setup/site-ca-roll", s.signedIn(s.siteCARollPreview))
 	mux.HandleFunc("POST /api/setup/time-zone", s.signedIn(s.timeZoneCheck))
 	mux.HandleFunc("GET /api/setup/vm-id-range", s.signedIn(s.vmIDRangeSuggestion))
 }
 
-// applianceRoutes are the routes of the appliance, its management cluster and its templates.
 func (s *Server) applianceRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/setup", s.signedIn(s.setupStatus))
 	mux.HandleFunc("POST /api/setup", s.signedIn(s.setup))
@@ -434,7 +328,6 @@ func (s *Server) applianceRoutes(mux *http.ServeMux) {
 	s.templateRoutes(mux)
 }
 
-// templateRoutes are the routes of the templates and release pins.
 func (s *Server) templateRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/templates", s.signedIn(s.listTemplates))
 	mux.HandleFunc("POST /api/templates", s.signedIn(s.createTemplate))
@@ -449,7 +342,6 @@ func (s *Server) templateRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/template-builds", s.managed(s.whileAnswering(s.requestTemplateBuild)))
 }
 
-// clusterRoutes are the routes of one cluster.
 func (s *Server) silenceRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("PUT /api/clusters/{namespace}/{name}/silence", s.managed(s.silenceCluster))
 	mux.HandleFunc("DELETE /api/clusters/{namespace}/{name}/silence", s.managed(s.unsilenceCluster))
@@ -534,8 +426,6 @@ func (s *Server) init() {
 	})
 }
 
-// setKube switches the interface to a management cluster. The first one wakes the audit follower,
-// so the API servers' logs are followed from the moment there is a cluster to read them from.
 func (s *Server) setKube(c client.Client) {
 	if s.activeKube.Swap(&c) == nil {
 		select {
@@ -552,10 +442,6 @@ func (s *Server) currentKube() client.Client {
 	return nil
 }
 
-// hsts keeps browsers on HTTPS for a year once they have reached the interface or Headlamp, which
-// serve nothing else, so that a plain-HTTP address typed in or followed later never reaches whoever
-// sits on the network. Subdomains are left alone: the interface's host name may be the parent of
-// others it does not serve.
 const hsts = "max-age=31536000"
 
 func securityHeaders(next http.Handler) http.Handler {
@@ -576,8 +462,6 @@ func securityHeaders(next http.Handler) http.Handler {
 	})
 }
 
-// assets serves the frontend. Paths that name no file get index.html, where the frontend's own
-// router takes over.
 func (s *Server) assets(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		w.Header().Set("Allow", "GET, HEAD")
@@ -608,7 +492,6 @@ func (s *Server) assets(w http.ResponseWriter, r *http.Request) {
 	}
 	h := w.Header()
 	if strings.HasPrefix(name, "assets/") {
-		// Vite names these by the hash of their content.
 		h.Set("Cache-Control", "public, max-age=31536000, immutable")
 	} else {
 		h.Set("Cache-Control", "no-cache")
@@ -616,7 +499,6 @@ func (s *Server) assets(w http.ResponseWriter, r *http.Request) {
 	if ct := mime.TypeByExtension(path.Ext(name)); ct != "" {
 		h.Set("Content-Type", ct)
 	}
-	// The build writes compressed forms beside each text file, so none is compressed per request.
 	served := name
 	h.Add("Vary", "Accept-Encoding")
 	if g, e, ok := s.compressed(r, name); ok {
@@ -633,17 +515,13 @@ func (s *Server) assets(w http.ResponseWriter, r *http.Request) {
 	if tag, err := s.etag(served); err == nil {
 		h.Set("ETag", tag)
 	}
-	// ServeContent answers a known ETag with 304 and serves ranges. The Content-Type set above
-	// keeps it from guessing.
 	http.ServeContent(w, r, "", time.Time{}, rs)
 }
 
 type assetEncoding struct{ coding, suffix string }
 
-// precompressed are the forms the build writes beside each text asset, by preference.
 var precompressed = []assetEncoding{{"br", ".br"}, {"gzip", ".gz"}}
 
-// compressed opens the preferred form of an asset the request accepts. Not ok when there is none.
 func (s *Server) compressed(r *http.Request, name string) (fs.File, assetEncoding, bool) {
 	for _, e := range precompressed {
 		if !accepts(r, e.coding) {
@@ -656,7 +534,6 @@ func (s *Server) compressed(r *http.Request, name string) (fs.File, assetEncodin
 	return nil, assetEncoding{}, false
 }
 
-// accepts tells whether the request accepts a content coding, not refused with q=0.
 func accepts(r *http.Request, coding string) bool {
 	for _, field := range r.Header.Values("Accept-Encoding") {
 		for part := range strings.SplitSeq(field, ",") {
@@ -680,10 +557,8 @@ type etagCache struct {
 	byName map[string]string
 }
 
-// etagBytes of an asset's SHA-256 tell its versions apart.
 const etagBytes = 16
 
-// etag is a strong validator for an asset, from its content. Worked out once per file.
 func (s *Server) etag(name string) (string, error) {
 	c := &s.etags
 	c.mu.Lock()
@@ -707,22 +582,15 @@ func (s *Server) etag(name string) (string, error) {
 	return tag, nil
 }
 
-// user is a signed-in request's caller.
 type user struct {
-	session *session
-	ticket  *pve.Ticket
-	// kube is the management cluster, for handlers behind managed.
-	kube client.Client
-	// namespaces are those the interface creates and changes clusters in, for handlers behind
-	// managed.
+	session    *session
+	ticket     *pve.Ticket
+	kube       client.Client
 	namespaces managedNamespaces
 }
 
-// versionHeader carries the running release on answers to signed-in users.
 const versionHeader = "X-Kubehenge-Version"
 
-// managed is signedIn for what needs the management cluster, which an appliance has only once it
-// has been set up.
 func (s *Server) managed(next func(http.ResponseWriter, *http.Request, user)) http.HandlerFunc {
 	return s.signedIn(func(w http.ResponseWriter, r *http.Request, u user) {
 		if u.kube = s.currentKube(); u.kube == nil {
@@ -739,8 +607,6 @@ func (s *Server) managed(next func(http.ResponseWriter, *http.Request, user)) ht
 	})
 }
 
-// signedIn lets only signed-in users through, and only with the session's CSRF token on anything
-// but a read.
 func (s *Server) signedIn(next func(http.ResponseWriter, *http.Request, user)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if token, ok := strings.CutPrefix(r.Header.Get("Authorization"), tokenPrefix); ok {
@@ -768,8 +634,6 @@ func (s *Server) signedIn(next func(http.ResponseWriter, *http.Request, user)) h
 			writeError(w, http.StatusUnauthorized, "not signed in")
 			return
 		}
-		// A page loaded before an upgrade learns from this that it is out of date. Only those signed
-		// in see the version, so it tells no one else what to attack.
 		w.Header().Set(versionHeader, release.Version)
 		s.followUpgrade(r, user{session: sess, ticket: ticket})
 		s.finishApply(r, user{session: sess, ticket: ticket})
@@ -777,8 +641,6 @@ func (s *Server) signedIn(next func(http.ResponseWriter, *http.Request, user)) h
 	}
 }
 
-// require checks that the user holds every privilege on a Proxmox VE path, and answers the request
-// when not.
 func (s *Server) require(w http.ResponseWriter, r *http.Request, u user, aclPath string, privs ...string) bool {
 	held, err := s.Accounts.Privileges(r.Context(), u.ticket, aclPath)
 	if err != nil {
@@ -794,17 +656,12 @@ func (s *Server) require(w http.ResponseWriter, r *http.Request, u user, aclPath
 	return true
 }
 
-// nodesDisagree is what a refused, freshly issued ticket says: the nodes behind Proxmox VE's address
-// keep clocks over five minutes apart.
 const nodesDisagree = "Proxmox VE nodes disagree about the time. Compare timedatectl on each node and read pvecm status."
 
-// missingPrivilege is what a refusal says when the user lacks priv on aclPath.
 func missingPrivilege(u user, priv, aclPath string) string {
 	return fmt.Sprintf("%s needs %s on %s", u.ticket.Username, priv, aclPath)
 }
 
-// proxmoxError answers a request whose call to Proxmox VE as the signed-in user failed. A refusal
-// carries Proxmox VE's own reason, which the user's own ticket earned.
 func (s *Server) proxmoxError(w http.ResponseWriter, r *http.Request, err error) {
 	if apiErr, ok := errors.AsType[*pve.APIError](err); ok && pveAnswered(apiErr) {
 		s.Log.ErrorContext(r.Context(), "proxmox VE refused a request", "error", err)
@@ -814,11 +671,7 @@ func (s *Server) proxmoxError(w http.ResponseWriter, r *http.Request, err error)
 	s.anonymousProxmoxError(w, r, err)
 }
 
-// anonymousProxmoxError answers a request whose call to Proxmox VE was made for someone not yet
-// signed in. It tells a stranger nothing of Proxmox VE's reasons.
 func (s *Server) anonymousProxmoxError(w http.ResponseWriter, r *http.Request, err error) {
-	// Proxmox VE shows its certificate to anyone who connects, so its names tell a stranger nothing
-	// new, and an administrator who cannot sign in has nowhere else to read them.
 	if mismatch, ok := errors.AsType[*pve.CertificateNameError](err); ok {
 		s.Log.ErrorContext(r.Context(), "proxmox VE's certificate is not valid for its URL", "error", err)
 		writeError(w, http.StatusBadGateway, mismatch.Error())
@@ -837,8 +690,6 @@ func (s *Server) anonymousProxmoxError(w http.ResponseWriter, r *http.Request, e
 	}
 }
 
-// pveAnswered tells whether Proxmox VE itself gave the refusal. A gateway in front of it answering
-// 502 to 504 means it did not.
 func pveAnswered(e *pve.APIError) bool {
 	code, _, _ := strings.Cut(e.Status, " ")
 	switch code {
@@ -848,17 +699,13 @@ func pveAnswered(e *pve.APIError) bool {
 	return true
 }
 
-// maxReasonLength keeps Proxmox VE's reason to one line of the interface.
 const maxReasonLength = 120
 
 var (
-	// pathPattern matches a file or API path in a reason, which says nothing to the user.
 	pathPattern = regexp.MustCompile(`\s*['"(]?/[\w.\-/]+['")]?`)
 	spaces      = regexp.MustCompile(`\s+`)
 )
 
-// refusalReason is the reason Proxmox VE gave in its status line, without the status code and any
-// path, and with the first parameter it refused. It is cut to maxReasonLength.
 func refusalReason(e *pve.APIError) string {
 	code, reason, _ := strings.Cut(e.Status, " ")
 	if len(e.Errors) > 0 {
@@ -899,7 +746,6 @@ func readJSON(w http.ResponseWriter, r *http.Request, v any) bool {
 	return true
 }
 
-// decodeProblem says what is wrong with a request body without Go's type and package names.
 func decodeProblem(err error) string {
 	var typed *json.UnmarshalTypeError
 	var syntax *json.SyntaxError
@@ -917,8 +763,6 @@ func decodeProblem(err error) string {
 	return strings.TrimPrefix(err.Error(), "json: ")
 }
 
-// writeJSON encodes the answer before the status goes out, so one that cannot be encoded is an
-// error rather than half an answer.
 func writeJSON(w http.ResponseWriter, status int, v any) {
 	raw, err := json.Marshal(v)
 	if err != nil {
@@ -930,7 +774,6 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	_, _ = w.Write(append(raw, '\n'))
 }
 
-// writeError answers with the API's own message, and the request's id for the user to quote.
 func writeError(w http.ResponseWriter, status int, message string) {
 	answer := map[string]string{"error": message}
 	if id := w.Header().Get(requestIDHeader); id != "" {

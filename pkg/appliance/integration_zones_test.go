@@ -18,9 +18,6 @@ import (
 	"github.com/kubehenge/kubehenge/test/integration"
 )
 
-// TestIntegrationWakersFollowZones runs followZones as the interface's and the controller's
-// accounts against the charts the module installs for a backup volume on one node's own storage.
-// Each corrects the zone labels of the management nodes and changes nothing else of a node.
 func TestIntegrationWakersFollowZones(t *testing.T) { //nolint:paralleltest // starts an API server and ends every child process of the binary after it
 	if err := integration.OwnChildren(); err != nil {
 		t.Fatal(err)
@@ -42,7 +39,6 @@ func TestIntegrationWakersFollowZones(t *testing.T) { //nolint:paralleltest // s
 		t.Fatal(err)
 	}
 	ctx := context.Background()
-	// mgmt-cp-2 joined since the last apply, with no zone yet.
 	nodes := []*corev1.Node{zoned("mgmt-cp-0", "pve1", withBeta...), zoned("mgmt-cp-1", "pve1", zoneOnly...), zoned("mgmt-cp-2", ""), zoned("worker", "pve1", zoneOnly...)}
 	for _, n := range nodes {
 		n.Labels["kept"] = "yes"
@@ -114,8 +110,6 @@ func TestIntegrationWakersFollowZones(t *testing.T) { //nolint:paralleltest // s
 	controllerFollowsZones(ctx, t, admin, as, a, patch)
 }
 
-// controllerFollowsZones moves mgmt-cp-0's zone back to pve1 and follows the zones as the
-// controller, which wakes the store for the clusters' etcd snapshots with no appliance.
 func controllerFollowsZones(ctx context.Context, t *testing.T, admin kubernetes.Interface, as *rest.Config, a *Appliance, patch func(kubernetes.Interface, string, string) error) {
 	t.Helper()
 	as.Impersonate.UserName = "system:serviceaccount:" + integration.ClassNamespace + ":kubehenge-controller"

@@ -171,7 +171,6 @@ function openOptions(classes: ClusterClass[], clusters: Cluster[] = [cluster]): 
   return () => calls.find((c) => c.key === "PATCH /api/clusters/clusters/web")?.body;
 }
 
-// changed answers a change with the cluster as it sets it, as the server plans it.
 const changed = (body: unknown): Answer => ({
   body: { ...cluster, variables: { ...cluster.variables, ...record(record(body)["variables"]) } },
 });

@@ -26,48 +26,27 @@ import (
 )
 
 const (
-	etcdVariable = "etcd"
-	// DefaultEtcdQuotaGiB is the etcd variable's quotaGiB as the chart's schema defaults it.
+	etcdVariable        = "etcd"
 	DefaultEtcdQuotaGiB = 8
 	bytesPerGiB         = int64(1) << 30
 
-	// EtcdStatusAnnotation on a Cluster records what the controller last read of its etcd members, as
-	// an EtcdStatus in JSON.
-	EtcdStatusAnnotation = "kubehenge.dev/etcd-status"
-	// EtcdDefragRequestAnnotation asks for every member to be defragmented at once, as an
-	// EtcdDefragRequest in JSON. The controller takes it away once it has tried.
+	EtcdStatusAnnotation        = "kubehenge.dev/etcd-status"
 	EtcdDefragRequestAnnotation = "kubehenge.dev/etcd-defrag-requested"
-	// EtcdDefragAnnotation records the last defragmentation, as an EtcdDefrag in JSON.
-	EtcdDefragAnnotation = "kubehenge.dev/etcd-defragmented"
+	EtcdDefragAnnotation        = "kubehenge.dev/etcd-defragmented"
 
-	// EtcdWarnPercent is how full a member's database may be, of the quota, before the cluster warns.
-	EtcdWarnPercent = 60
-	// etcdDefragPercent is the share of a database that is free space, above which a member is
-	// defragmented inside the window.
-	etcdDefragPercent = 50
-	// etcdDefragMinBytes keeps small databases alone: a defragmentation blocks the member's reads
-	// and writes while it runs, and gives little back below this.
-	etcdDefragMinBytes = int64(100) << 20
-	// etcdReadInterval is how often a cluster's members are read.
-	etcdReadInterval = 10 * time.Minute
-	// etcdDefragTimeout bounds one defragmentation run over all members.
-	etcdDefragTimeout = 30 * time.Minute
-	// etcdMemberTimeout bounds one call to a member.
-	etcdMemberTimeout = 2 * time.Minute
-	// etcdReadTimeout bounds reading every member, which are asked in turn.
-	etcdReadTimeout = 2 * etcdMemberTimeout
-	// etcdStatusFresh is how old a recorded read may be and still be trusted: one interval and its
-	// read, with one more read's time to spare.
-	etcdStatusFresh = etcdReadInterval + 2*etcdReadTimeout
-	// etcdDefragMemberTimeout bounds the defragmentation of one member, which takes far longer than
-	// reading it.
+	EtcdWarnPercent         = 60
+	etcdDefragPercent       = 50
+	etcdDefragMinBytes      = int64(100) << 20
+	etcdReadInterval        = 10 * time.Minute
+	etcdDefragTimeout       = 30 * time.Minute
+	etcdMemberTimeout       = 2 * time.Minute
+	etcdReadTimeout         = 2 * etcdMemberTimeout
+	etcdStatusFresh         = etcdReadInterval + 2*etcdReadTimeout
 	etcdDefragMemberTimeout = 5 * etcdMemberTimeout
 
 	alarmNoSpace = "NOSPACE"
 )
 
-// defragTrigger says why a maintenance pass may defragment: on its schedule, inside the window, or
-// because someone asked for it now.
 type defragTrigger int
 
 const (
@@ -75,8 +54,6 @@ const (
 	defragRequested
 )
 
-// defragAllowance is what lets a pass defragment a member that is not full: nothing, the upgrade
-// window, or a request.
 type defragAllowance int
 
 const (
@@ -85,41 +62,30 @@ const (
 	defragAsked
 )
 
-// EtcdSettings is a cluster's etcd variable.
 type EtcdSettings struct {
 	QuotaGiB int `json:"quotaGiB,omitempty"`
 }
 
-// EtcdSettingsOf reads a cluster's etcd variable with the chart's default.
 func EtcdSettingsOf(c *clusterv1.Cluster) (EtcdSettings, error) {
 	s, _, err := optionalVariable[EtcdSettings](c, etcdVariable)
 	s.QuotaGiB = cmp.Or(s.QuotaGiB, DefaultEtcdQuotaGiB)
 	return s, err
 }
 
-// QuotaBytes is the size a member's database may reach before etcd refuses writes.
 func (s EtcdSettings) QuotaBytes() int64 { return int64(s.QuotaGiB) * bytesPerGiB }
 
-// EtcdMember is what the controller reads of one etcd member.
 type EtcdMember struct {
-	// Name is the member's pod on kubeadm, RKE2 and k3s, and its Machine on Talos.
-	Name string `json:"name"`
-	// ID is etcd's own number for the member.
-	ID      uint64 `json:"id,omitempty"`
-	Leader  bool   `json:"leader,omitempty"`
-	Learner bool   `json:"learner,omitempty"`
-	// DBSize is the database file's size, and DBSizeInUse the part of it that holds data.
-	DBSize      int64 `json:"dbSize"`
-	DBSizeInUse int64 `json:"dbSizeInUse"`
-	// QuotaPercent is DBSize as a share of the quota, filled in only where the status is shown.
-	QuotaPercent int `json:"quotaPercent,omitempty"`
-	// Alarms are the member's etcd alarms, NOSPACE once its database reached the quota.
-	Alarms []string `json:"alarms,omitempty"`
-	// Errors are what the member reports to be wrong with itself, such as having no leader.
-	Errors []string `json:"errors,omitempty"`
+	Name         string   `json:"name"`
+	ID           uint64   `json:"id,omitempty"`
+	Leader       bool     `json:"leader,omitempty"`
+	Learner      bool     `json:"learner,omitempty"`
+	DBSize       int64    `json:"dbSize"`
+	DBSizeInUse  int64    `json:"dbSizeInUse"`
+	QuotaPercent int      `json:"quotaPercent,omitempty"`
+	Alarms       []string `json:"alarms,omitempty"`
+	Errors       []string `json:"errors,omitempty"`
 }
 
-// Fragmentation is the share of the database file that is free space, in percent.
 func (m *EtcdMember) Fragmentation() int {
 	if m.DBSize <= 0 || m.DBSizeInUse >= m.DBSize {
 		return 0
@@ -127,22 +93,17 @@ func (m *EtcdMember) Fragmentation() int {
 	return int((m.DBSize - m.DBSizeInUse) * 100 / m.DBSize)
 }
 
-// Alarmed tells whether the member refuses writes for want of space.
 func (m *EtcdMember) Alarmed() bool { return slices.Contains(m.Alarms, alarmNoSpace) }
 
-// Healthy tells whether the member votes and reports nothing wrong.
 func (m *EtcdMember) Healthy() bool { return !m.Learner && len(m.Errors) == 0 }
 
-// EtcdStatus is what the controller last read of a cluster's etcd members.
 type EtcdStatus struct {
 	At         time.Time    `json:"at"`
 	QuotaBytes int64        `json:"quotaBytes"`
 	Members    []EtcdMember `json:"members"`
-	// Error is why some member could not be read.
-	Error string `json:"error,omitempty"`
+	Error      string       `json:"error,omitempty"`
 }
 
-// validateEtcd holds a cluster's etcd limit and its etcd snapshots to their rules.
 func validateEtcd(old, c *clusterv1.Cluster, class *clusterv1.ClusterClass, now time.Time) field.ErrorList {
 	errs := validateEtcdQuota(old, c, now)
 	if err := checkEtcdSnapshots(old, c, class); err != nil {
@@ -151,12 +112,8 @@ func validateEtcd(old, c *clusterv1.Cluster, class *clusterv1.ClusterClass, now 
 	return errs
 }
 
-// percentOf is the whole in percent.
 const percentOf = 100
 
-// validateEtcdQuota refuses a lower etcd limit unless every member's database stays under EtcdWarnPercent
-// of it, as the controller last read them. A database above the limit stops accepting writes. Without a
-// recent read of every member, lowering is refused.
 func validateEtcdQuota(old, c *clusterv1.Cluster, at time.Time) field.ErrorList {
 	if old == nil {
 		return nil
@@ -182,8 +139,6 @@ func validateEtcdQuota(old, c *clusterv1.Cluster, at time.Time) field.ErrorList 
 	return errs
 }
 
-// etcdSizesUntrusted says why the recorded sizes cannot be trusted to lower the limit, or is "": none
-// recorded, a member unread or missing, or a read older than etcdStatusFresh.
 func etcdSizesUntrusted(c *clusterv1.Cluster, status *EtcdStatus, recorded bool, now time.Time) string {
 	switch replicas := c.Spec.Topology.ControlPlane.Replicas; {
 	case !recorded || len(status.Members) == 0:
@@ -198,7 +153,6 @@ func etcdSizesUntrusted(c *clusterv1.Cluster, status *EtcdStatus, recorded bool,
 	return ""
 }
 
-// LastEtcdStatus reads a cluster's recorded etcd status.
 func LastEtcdStatus(c *clusterv1.Cluster) (EtcdStatus, bool) {
 	var s EtcdStatus
 	raw, ok := c.Annotations[EtcdStatusAnnotation]
@@ -208,8 +162,6 @@ func LastEtcdStatus(c *clusterv1.Cluster) (EtcdStatus, bool) {
 	return s, true
 }
 
-// Warning says what is wrong with the members' databases, or is "" when nothing is: a NOSPACE alarm,
-// or a database above EtcdWarnPercent of the quota.
 func (s *EtcdStatus) Warning() string {
 	var parts []string
 	for i := range s.Members {
@@ -224,8 +176,6 @@ func (s *EtcdStatus) Warning() string {
 	return strings.Join(parts, ", ")
 }
 
-// Percent is the share of the quota a member's database takes, rounded to the nearest whole percent.
-// Every place that shows the share takes it from here.
 func (s *EtcdStatus) Percent(m *EtcdMember) int {
 	if s.QuotaBytes <= 0 {
 		return 0
@@ -233,33 +183,23 @@ func (s *EtcdStatus) Percent(m *EtcdMember) int {
 	return int((m.DBSize*100 + s.QuotaBytes/2) / s.QuotaBytes)
 }
 
-// EtcdDefragRequest asks for a defragmentation at once.
 type EtcdDefragRequest struct {
 	By string    `json:"by,omitempty"`
 	At time.Time `json:"at"`
 }
 
-// EtcdDefrag is the last defragmentation.
 type EtcdDefrag struct {
-	At time.Time `json:"at"`
-	// Members are those defragmented, in order.
-	Members []string `json:"members"`
-	Error   string   `json:"error,omitempty"`
+	At      time.Time `json:"at"`
+	Members []string  `json:"members"`
+	Error   string    `json:"error,omitempty"`
 }
 
-// EtcdMaintenance reads and defragments a workload cluster's etcd members.
 type EtcdMaintenance interface {
-	// Members reads every control-plane member. Members it could not read are left out, with an
-	// error that names them.
 	Members(ctx context.Context, cluster *clusterv1.Cluster) ([]EtcdMember, error)
-	// Defragment defragments the named member.
 	Defragment(ctx context.Context, cluster *clusterv1.Cluster, member string) error
-	// Disarm clears the NOSPACE alarms, which etcd keeps until told after space is freed.
 	Disarm(ctx context.Context, cluster *clusterv1.Cluster) error
 }
 
-// defragOrder puts the members a defragmentation visits in order: followers by name, the leader
-// last, so that the member that blocks its reads and writes is not the one clients are served by.
 func defragOrder(members []EtcdMember) []EtcdMember {
 	ordered := slices.Clone(members)
 	slices.SortStableFunc(ordered, func(a, b EtcdMember) int {
@@ -274,8 +214,6 @@ func defragOrder(members []EtcdMember) []EtcdMember {
 	return ordered
 }
 
-// defragPlan names the members to defragment, in order. A request takes all of them. Otherwise a
-// full database takes every member at once, and a large, fragmented one waits for the window.
 func defragPlan(members []EtcdMember, allowance defragAllowance) []string {
 	full := slices.ContainsFunc(members, func(m EtcdMember) bool { return m.Alarmed() })
 	var plan []string
@@ -287,23 +225,16 @@ func defragPlan(members []EtcdMember, allowance defragAllowance) []string {
 	return plan
 }
 
-// EtcdMaintainer reads every cluster's etcd members now and then, records their database sizes on
-// the Cluster, and defragments them one at a time, followers first, inside the cluster's upgrade
-// window or when asked. etcd gives file space back to the disk only when defragmented.
 type EtcdMaintainer struct {
 	Client         client.Client
 	Reader         client.Reader
 	ClassNamespace string
 	Etcd           EtcdMaintenance
-	// Events reports each defragmentation and a database that grows full. It may be nil.
-	Events events.EventRecorder
-	// Interval is how often members are read. Zero is etcdReadInterval.
-	Interval time.Duration
-	Now      func() time.Time
+	Events         events.EventRecorder
+	Interval       time.Duration
+	Now            func() time.Time
 }
 
-// SetupWithManager registers the maintainer. It looks at one cluster after another, since a
-// defragmentation blocks a member.
 func (m *EtcdMaintainer) SetupWithManager(mgr ctrl.Manager) error {
 	err := ctrl.NewControllerManagedBy(mgr).
 		For(&clusterv1.Cluster{}, builder.WithPredicates(predicate.Or(
@@ -319,7 +250,6 @@ func (m *EtcdMaintainer) SetupWithManager(mgr ctrl.Manager) error {
 	return nil
 }
 
-// Reconcile implements reconcile.Reconciler.
 func (m *EtcdMaintainer) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
 	c := &clusterv1.Cluster{}
 	if err := m.Reader.Get(ctx, req.NamespacedName, c); err != nil {
@@ -350,7 +280,6 @@ func (m *EtcdMaintainer) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.
 	return m.maintain(ctx, c, &settings, &last, trigger, interval)
 }
 
-// maintain reads the members, defragments those due, and records both.
 func (m *EtcdMaintainer) maintain(ctx context.Context, c *clusterv1.Cluster, settings *EtcdSettings, previous *EtcdStatus, trigger defragTrigger, interval time.Duration) (ctrl.Result, error) {
 	rctx, cancel := context.WithTimeout(ctx, etcdReadTimeout)
 	members, readErr := m.Etcd.Members(rctx, c)
@@ -372,8 +301,6 @@ func (m *EtcdMaintainer) maintain(ctx context.Context, c *clusterv1.Cluster, set
 	return ctrl.Result{RequeueAfter: interval}, nil
 }
 
-// defragment visits the members due, one at a time and the leader last, and returns the record of it,
-// or nil when none was due. The status is read again afterwards.
 func (m *EtcdMaintainer) defragment(ctx context.Context, c *clusterv1.Cluster, status *EtcdStatus, trigger defragTrigger) *EtcdDefrag {
 	v := m.defragGate(c, status, trigger)
 	if !v.proceed {
@@ -388,17 +315,13 @@ func (m *EtcdMaintainer) defragment(ctx context.Context, c *clusterv1.Cluster, s
 	return done
 }
 
-// defragVerdict is whether a defragmentation may start, and what lets it.
 type defragVerdict struct {
 	policy    UpgradePolicy
 	allowance defragAllowance
-	// refusal says why a request cannot run. A scheduled run that cannot start stays quiet.
-	refusal *EtcdDefrag
-	proceed bool
+	refusal   *EtcdDefrag
+	proceed   bool
 }
 
-// defragGate decides whether a defragmentation may start at all. A defragmentation blocks a member,
-// which the others must carry: with one unread or unwell, none is started.
 func (m *EtcdMaintainer) defragGate(c *clusterv1.Cluster, status *EtcdStatus, trigger defragTrigger) defragVerdict {
 	var v defragVerdict
 	refuse := func(reason string) defragVerdict {
@@ -430,8 +353,6 @@ func (m *EtcdMaintainer) defragGate(c *clusterv1.Cluster, status *EtcdStatus, tr
 	return v
 }
 
-// visit defragments the planned members one at a time and stops at the first failure. A scheduled
-// run also stops when the window closes, unless a full database makes it urgent.
 func (m *EtcdMaintainer) visit(ctx context.Context, c *clusterv1.Cluster, status *EtcdStatus, plan []string, policy *UpgradePolicy, trigger defragTrigger) *EtcdDefrag {
 	done := &EtcdDefrag{At: m.now().UTC(), Members: []string{}}
 	byName := map[string]EtcdMember{}
@@ -461,9 +382,6 @@ func (m *EtcdMaintainer) visit(ctx context.Context, c *clusterv1.Cluster, status
 	return done
 }
 
-// afterDefrag reads the members again, stamping the status with that read's time so a lower etcd limit
-// can trust it, and clears the NOSPACE alarm once every database is under the
-// quota: etcd keeps refusing writes until the alarm is cleared, whatever space was freed.
 func (m *EtcdMaintainer) afterDefrag(ctx context.Context, c *clusterv1.Cluster, status *EtcdStatus, done *EtcdDefrag) {
 	if len(done.Members) == 0 {
 		return
@@ -490,8 +408,6 @@ func (m *EtcdMaintainer) afterDefrag(ctx context.Context, c *clusterv1.Cluster, 
 	}
 }
 
-// record writes the status, the defragmentation if there was one, and takes the request this run
-// answered away. A request made while it ran stays for the next run.
 func (m *EtcdMaintainer) record(ctx context.Context, c *clusterv1.Cluster, status *EtcdStatus, defrag *EtcdDefrag, answered string, trigger defragTrigger) error {
 	raw, err := json.Marshal(status)
 	if err != nil {
@@ -541,7 +457,6 @@ func (m *EtcdMaintainer) now() time.Time {
 	return time.Now()
 }
 
-// formatBytes writes a size in the binary unit that fits.
 func formatBytes(n int64) string {
 	const unit = 1024
 	value := float64(n)

@@ -18,10 +18,8 @@ import {
 } from "./ui";
 import { text } from "./values";
 
-/** talosRelease is what a Talos release looks like, such as v1.14.4. */
 export const talosRelease = /^v1\.\d+\.\d+$/u;
 
-/** talosExample is a Talos release written as the fields ask for one. */
 export const talosExample = "v1.14.4";
 
 function parts(v: string): { minor: number; patch: number } | undefined {
@@ -37,27 +35,17 @@ function newestFirst(a: string, b: string): number {
   return y.minor - x.minor || y.patch - x.patch;
 }
 
-/**
- * offeredReleases are the Talos releases a cluster or a template can name: those with a template,
- * those Kubehenge pins and the default, newest first.
- */
 export function offeredReleases(r: TalosReleases): string[] {
   return [...new Set([...r.templates, ...r.releases, ...(filled(r.default) ? [r.default] : [])])].toSorted(newestFirst);
 }
 
-/** kubernetesMinor is a Kubernetes version's minor as Talos's table names it: "1.36" for v1.36.5. */
 export const kubernetesMinor = (v: string): string => /^v?(?<minor>\d+\.\d+)/u.exec(v)?.groups?.["minor"] ?? v;
 
-/**
- * runsKubernetes tells whether a Talos release runs a Kubernetes version, by the table the API
- * hands out. A release the table does not name is left to the server to judge.
- */
 export function runsKubernetes(talos: TalosReleases | undefined, release: string, version: string): boolean {
   const minors = talos?.kubernetes[release];
   return minors === undefined || minors.includes(kubernetesMinor(version));
 }
 
-/** forRelease narrows the Kubernetes versions offered to those a Talos release runs. */
 export function forRelease(
   offered: Versions | undefined,
   talos: TalosReleases | undefined,
@@ -72,15 +60,9 @@ export function forRelease(
     : { versions, error: `Talos ${release} runs none of the Kubernetes versions offered` };
 }
 
-/** missingReleases are the offered releases the template pool has no template of. */
 export const missingReleases = (r: TalosReleases): string[] =>
   offeredReleases(r).filter((v) => !r.templates.includes(v));
 
-/**
- * releaseToMake is the release a new template is made of unless another is chosen: the default
- * while it has none, else the newest release without one, as remaking a release's template adds
- * nothing.
- */
 export function releaseToMake(r: TalosReleases): string {
   if (!filled(r.default) || !r.templates.includes(r.default)) {
     return r.default;
@@ -88,17 +70,12 @@ export function releaseToMake(r: TalosReleases): string {
   return missingReleases(r)[0] ?? r.default;
 }
 
-/**
- * loadingReleases stands in for a release field while the releases load, so that it is not typed
- * into first. A plain element, so that Field ties its hint to it.
- */
 export const loadingReleases = (id: string): JSX.Element => (
   <select id={id} disabled value="">
     <option value="">Loading…</option>
   </select>
 );
 
-/** useTalosReleases reads the Talos releases once they are wanted. A failed read offers none and says why. */
 export function useTalosReleases(wanted: boolean): TalosReleases | undefined {
   const [releases, setReleases] = useState<TalosReleases>();
   useEffect(() => {
@@ -125,13 +102,11 @@ export function useTalosReleases(wanted: boolean): TalosReleases | undefined {
   return releases;
 }
 
-/** talosReleaseHint says why the wizard's list of Talos releases may be short. */
 export function talosReleaseHint(releases: TalosReleases | undefined): string | undefined {
   const reason = releases?.error;
   return filled(reason) ? sentence(reason) : undefined;
 }
 
-/** TalosReleaseSelect chooses a new cluster's Talos release: one the template pool has a template of. */
 export function TalosReleaseSelect({
   id,
   value,
@@ -165,7 +140,6 @@ export function TalosReleaseSelect({
 
 const shownTime = (at: string): string => (Number.isNaN(Date.parse(at)) ? at : dateTime(at));
 
-/** upgradingText reads "<node> to <release> since <time>[, rebooted at <time>]" in the reader's own terms. */
 export function upgradingText(s: string): string {
   const g = /^(?<node>\S+) to (?<to>\S+) since (?<since>[^\s,]+)(?:, rebooted at (?<rebooted>\S+))?$/u.exec(s)?.groups;
   const { node, to, since, rebooted } = g ?? {};
@@ -175,7 +149,6 @@ export function upgradingText(s: string): string {
   return `${node} to ${to}, since ${shownTime(since)}${rebooted === undefined ? "" : `, rebooted ${shownTime(rebooted)}`}`;
 }
 
-/** upgradedText reads "<node> to <release> at <time>" in the reader's own terms. */
 export function upgradedText(s: string): string {
   const { node, to, at } = /^(?<node>\S+) to (?<to>\S+) at (?<at>\S+)$/u.exec(s)?.groups ?? {};
   if (node === undefined || to === undefined || at === undefined) {
@@ -184,7 +157,6 @@ export function upgradedText(s: string): string {
   return `${node} to ${to}, ${shownTime(at)}`;
 }
 
-/** failedText reads "<node> to <release> at <time>: <why>" as a short state and the detail behind it. */
 export function failedText(s: string): { state: string; detail: string } {
   const { node, to, at, why } = /^(?<node>\S+) to (?<to>\S+) at (?<at>\S+): (?<why>.+)$/su.exec(s)?.groups ?? {};
   if (node === undefined || to === undefined || at === undefined || why === undefined) {
@@ -193,7 +165,6 @@ export function failedText(s: string): { state: string; detail: string } {
   return { state: `Couldn't upgrade ${node} to Talos ${to}`, detail: `${shownTime(at)}: ${why}` };
 }
 
-/** TalosRows say, among a cluster's summary, which Talos release its nodes run and how its upgrades stand. */
 export function TalosRows({ talos }: { talos: TalosStatus }): JSX.Element {
   return (
     <>
@@ -239,7 +210,6 @@ export function TalosRows({ talos }: { talos: TalosStatus }): JSX.Element {
   );
 }
 
-/** TalosFailure says which node upgrade failed and why, and has the controller try it again. */
 export function TalosFailure({
   cluster: c,
   failed,
@@ -290,7 +260,6 @@ export function TalosFailure({
   );
 }
 
-/** talosTargets are the releases a cluster's nodes may move to: a newer one of its minor version, or the next minor's. */
 export function talosTargets(current: string, offered: string[]): string[] {
   const cur = parts(current);
   if (!cur) {
@@ -302,10 +271,8 @@ export function talosTargets(current: string, offered: string[]): string[] {
   });
 }
 
-/** talosOf is the Talos release a cluster's nodes are upgraded to. */
 export const talosOf = (c: Cluster): string => c.talos?.version ?? text(c.variables["talosVersion"]) ?? "";
 
-/** TalosDialog upgrades a cluster's nodes to another Talos release, in place and one at a time. */
 export function TalosDialog({ cluster: c, onClose }: { cluster: Cluster; onClose: () => void }): JSX.Element {
   const current = talosOf(c);
   const releases = useTalosReleases(true);
@@ -320,7 +287,6 @@ export function TalosDialog({ cluster: c, onClose }: { cluster: Cluster; onClose
       return loadingReleases(id);
     }
     if (targets.length === 0) {
-      // With nothing newer on offer, the box stays shut. A failed read leaves it open to type in.
       return (
         <input
           id={id}

@@ -19,12 +19,8 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/pve"
 )
 
-// clockProbeAsks is how many Talos nodes are asked about their clock at once.
 const clockProbeAsks = 8
 
-// readTalosClocks asks each node of a Talos cluster whether its clock is synced, as the cluster's
-// talosconfig. Talos shows that on its own API alone: it sets no condition on the Node. A node that
-// does not answer says nothing, so a cluster whose Talos API is out of reach shows no clock rows.
 func (s *Server) readTalosClocks(ctx context.Context, kube client.Client, c *clusterv1.Cluster, wl *workloadRead) {
 	if !provisioner.IsTalosCluster(c) || len(wl.nodes) == 0 {
 		return
@@ -70,8 +66,6 @@ func internalAddress(n *corev1.Node) string {
 	return n.Status.Addresses[i].Address
 }
 
-// clockSyncAttention warns about a Talos node whose time sync has not succeeded. Talos waits for it
-// before it signs the cluster's certificates, so the node boots on after five minutes without.
 func clockSyncAttention(a *attention, v *nodeView, unsynced map[string]bool) {
 	if !unsynced[v.Name] {
 		return
@@ -80,15 +74,10 @@ func clockSyncAttention(a *attention, v *nodeView, unsynced map[string]bool) {
 		"The node reaches no time server. Open UDP 123 from the nodes or set the cluster's time servers.", time.Time{})
 }
 
-// nodeClockWarn is how far a Proxmox VE node's clock may be from the controller's.
 const nodeClockWarn = clockSkewLimit
 
-// memberQEMU is the type of a pool member that is a virtual machine.
 const memberQEMU = "qemu"
 
-// poolNodes are the Proxmox VE nodes that run the VMs of a cluster's pool, by name. The page and the
-// fleet's summary both read them here, so that they list the same warnings. A pool the user may not
-// audit, or that does not answer, has none.
 func (s *Server) poolNodes(ctx context.Context, u user, poolPath string) []string {
 	members, err := s.Accounts.PoolMembers(ctx, u.ticket, strings.TrimPrefix(poolPath, "/pool/"))
 	if err != nil {
@@ -104,10 +93,6 @@ func (s *Server) poolNodes(ctx context.Context, u user, poolPath string) []strin
 	return names
 }
 
-// addOfflineNodes adds an error for each Proxmox VE node that runs one of the cluster's VMs and is
-// offline, which Cluster API and the cluster itself take a while to notice. A user who cannot read the
-// nodes sees none. A node that answered one forwarded call badly still runs its VMs, so it is no
-// error of the cluster's.
 func (s *Server) addOfflineNodes(ctx context.Context, u user, poolPath string, v *healthView) {
 	names := s.poolNodes(ctx, u, poolPath)
 	if len(names) == 0 {
@@ -127,7 +112,6 @@ func (s *Server) addOfflineNodes(ctx context.Context, u user, poolPath string, v
 	v.addAttention(a)
 }
 
-// addAttention adds what the user's own reads found to the shared page, and the verdict follows.
 func (v *healthView) addAttention(a attention) {
 	if len(a) == 0 {
 		return
@@ -139,8 +123,6 @@ func (v *healthView) addAttention(a attention) {
 	}
 }
 
-// addCrowding adds a warning when one Proxmox VE node runs most of the cluster's control-plane VMs,
-// since losing it then costs etcd its quorum. A user who cannot read the pool's VMs sees none.
 func (s *Server) addCrowding(ctx context.Context, u user, c *clusterv1.Cluster, poolPath string, v *healthView) {
 	members, err := s.Accounts.PoolMembers(ctx, u.ticket, strings.TrimPrefix(poolPath, "/pool/"))
 	if err != nil {
@@ -169,10 +151,6 @@ func (s *Server) addCrowding(ctx context.Context, u user, c *clusterv1.Cluster, 
 	v.addAttention(a)
 }
 
-// addNodeClocks adds a warning for each Proxmox VE node that runs one of the cluster's VMs and whose
-// clock is over nodeClockWarn from this machine's. Proxmox VE shows a node's time to users with
-// Sys.Audit on the node, so a user without it sees nothing, and a node that does not answer is left
-// out. The nodes are asked with the user's own ticket.
 func (s *Server) addNodeClocks(ctx context.Context, u user, poolPath string, v *healthView) {
 	names := s.poolNodes(ctx, u, poolPath)
 	found, asked := s.nodeSkews(ctx, u, names)
@@ -190,8 +168,6 @@ func (s *Server) addNodeClocks(ctx context.Context, u user, poolPath string, v *
 	v.addAttention(a)
 }
 
-// nodeSkews asks each node for its time and returns how far it is ahead of this machine. A node that
-// did not answer has false in asked.
 func (s *Server) nodeSkews(ctx context.Context, u user, names []string) ([]time.Duration, []bool) {
 	found := make([]time.Duration, len(names))
 	asked := make([]bool, len(names))
@@ -215,6 +191,6 @@ func (s *Server) nodeSkews(ctx context.Context, u user, names []string) ([]time.
 	return found, asked
 }
 
-// proxmoxTicketGraceMinutes is how far a ticket's age may be negative on a node whose clock is behind
-// the node that signed it (auth_graceperiod in pve-access-control).
+// Proxmox VE's auth_graceperiod (pve-access-control): how far a ticket's age may be negative on a
+// node whose clock is behind the signer's.
 const proxmoxTicketGraceMinutes = 5

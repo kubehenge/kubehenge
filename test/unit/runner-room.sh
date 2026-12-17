@@ -1,10 +1,4 @@
 #!/bin/sh
-# Unit test of the runner's memory room (test/e2e/ci/room.sh): the floors a node's balloon may take
-# it down to, that every test in balloon_tests fits the runner with its nodes at those floors and
-# the headroom left, and how test/e2e/ci/guests.sh sets the floors, against stand-ins for docker
-# (Proxmox VE's qm), pgrep, date and sleep. Needs no Proxmox VE.
-#
-#   test/unit/runner-room.sh
 set -eu
 
 here=$(dirname "$0")
@@ -16,7 +10,6 @@ root=$(mktemp -d)
 trap 'rm -rf "${root}"' EXIT
 
 passes=0 failures=0
-# same <what> <wanted> <got>
 same() {
     if [ "$2" = "$3" ]; then
         passes=$((passes + 1))
@@ -25,7 +18,6 @@ same() {
         failures=$((failures + 1))
     fi
 }
-# at_most <what> <limit> <got>
 at_most() {
     if [ "$3" -le "$2" ]; then
         passes=$((passes + 1))
@@ -35,7 +27,6 @@ at_most() {
     fi
 }
 
-# The floors.
 balloon_floor 3120 4096
 same "a node's floor is its need and the guest's reserve" 3312 "${floor}"
 balloon_floor 1001 4096
@@ -47,11 +38,9 @@ same "a node that needs all its memory keeps it" 4096 "${floor}"
 balloon_floor 5000 4096
 same "a node that needs more keeps its memory too" 4096 "${floor}"
 
-# The tests' figures come from the class and the chart that sizes the nodes, as the workload test
-# reads them.
 rke2=${repo}/charts/kubehenge/templates/rke2.yaml
 helpers=${repo}/charts/kubehenge/templates/_helpers.tpl
-figure() { # <annotation> <key> <file>
+figure() {
     sed -n "s/^ *kubehenge.dev\/$1: '\(.*\)'\$/\1/p" "$3" | jq -r ".$2"
 }
 node_control_plane=$(figure node-memory controlPlane "${rke2}")
@@ -68,8 +57,6 @@ management_nominal=4096
         exit 1
     }
 
-# These tests run no add-on, so a node needs its own use and the load balancer and Rancher's agent
-# on a worker.
 worker_need=$((node_worker + load_balancer + rancher_agent))
 worker=$((worker_need > least_worker ? worker_need : least_worker))
 control_plane=$((node_control_plane > least_control_plane ? node_control_plane : least_control_plane))
@@ -79,8 +66,6 @@ balloon_floor "${node_control_plane}" "${control_plane}"
 control_plane_floor=${floor}
 budget=$((runner_mib - runner_fixed_mib - runner_headroom_mib))
 
-# fits <what> <control planes> <workers>: whether the guests at their peak fit the budget at their
-# floors, and that they would not at their sizes, so that the floors are what makes the room.
 fits() {
     vms=$(($2 + $3 + 1))
     sizes=$((management_nominal + $2 * control_plane + $3 * worker + vms * qemu_overhead_mib))
@@ -93,8 +78,6 @@ fits() {
         failures=$((failures + 1))
     fi
 }
-# use_class <template>: sizes and floors of the nodes of that class's cluster, with the CNI that adds
-# the most.
 use_class() {
     class_cp=$(figure node-memory controlPlane "$1")
     class_worker=$(figure node-memory worker "$1")
@@ -121,7 +104,6 @@ for balloon_test in ${balloon_tests}; do
             fits "${balloon_test}, a control plane replaced" 2 1
             ;;
         kubeadm)
-            # Calico's control plane needs its whole size, so only the workers give memory back.
             use_class "${repo}/charts/kubehenge/templates/kubeadm.yaml"
             at_most "kubeadm's workers' floors are below their size" "${worker}" "${worker_floor}"
             ;;
@@ -146,8 +128,6 @@ for balloon_test in ${balloon_tests}; do
     esac
 done
 
-# A scale-down waits until the removed worker's Machine is gone, so its VM's memory is free before the
-# upgrade boots a second control plane.
 workers_ready=$(sed -n '/^    workers_ready() {/,/^    }/p' "${repo}/test/e2e/workload-cluster.sh")
 case ${workers_ready} in
     *deletionTimestamp*)
@@ -161,7 +141,6 @@ case ${workers_ready} in
         ;;
 esac
 
-# guests.sh sets a floor once per guest that a pattern names, and none for the management node.
 bin=${root}/bin
 mkdir "${bin}" "${root}/proc" "${root}/proc/7101" "${root}/proc/7102" "${root}/proc/7103"
 printf -- '-id\000101\000-name\000e2e-rke2-abc12345-xyz\000' > "${root}/proc/7101/cmdline"
@@ -212,7 +191,6 @@ status=0
 KUBEHENGE_E2E_BALLOON_FILE="${root}/none" sh "${guests}" summary "${root}/guests.txt" > /dev/null 2>&1 || status=$?
 same "without a floors file the summary passes" 0 "${status}"
 
-# Floors that no VM's name matches fail the summary loudly.
 printf 'nomatch-* 1536\n' > "${root}/nomatch.txt"
 rm -f "${root}/guests.txt.balloons"
 status=0

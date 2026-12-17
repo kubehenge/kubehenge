@@ -11,7 +11,6 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
-// The network variables of a cluster of each family, its nodes on 10.0.0.0/24 and 2001:db8::/64.
 const (
 	ipv4Network      = `{"bridge":"vmbr0","addresses":["10.0.0.10-10.0.0.20"],"prefix":24,"gateway":"10.0.0.1","dnsServers":["10.0.0.1"]}`
 	dualNetwork      = `{"bridge":"vmbr0","ipFamilies":["IPv4","IPv6"],"addresses":["10.0.0.10-10.0.0.20"],"prefix":24,"gateway":"10.0.0.1","ipv6":{"addresses":["2001:db8::10-2001:db8::20"],"prefix":64,"gateway":"2001:db8::1"},"dnsServers":["10.0.0.1","2001:db8::1"]}`
@@ -22,8 +21,6 @@ const (
 	familiesWorkerMD = "md-0"
 )
 
-// familyCluster is a cluster with that network variable and control-plane endpoint, raw, and one
-// worker.
 func familyCluster(network, endpoint string) *clusterv1.Cluster {
 	c := cluster(
 		clusterv1.ClusterVariable{Name: "network", Value: apiextensionsv1.JSON{Raw: []byte(network)}},
@@ -154,7 +151,6 @@ func TestCheckAddressesOfEachFamily(t *testing.T) {
 			}
 		})
 	}
-	// Clusters on one bridge take each other's IPv6 addresses too.
 	one := familyCluster(ipv6OnlyNetwork, ipv6Endpoint)
 	two := familyCluster(strings.Replace(ipv6OnlyNetwork, "2001:db8::10-2001:db8::20", "2001:db8::18-2001:db8::30", 1), "2001:db8::6")
 	two.Name = "other"
@@ -209,7 +205,6 @@ func TestDefaulterGivesEachFamilyRanges(t *testing.T) {
 		dualNetwork:     "10.42.0.0/16,fd5e:4b1c:9a20::/56 10.43.0.0/16,fd5e:4b1c:9a21::/112",
 		dualIPv6Network: "fd5e:4b1c:9a20::/56,10.42.0.0/16 fd5e:4b1c:9a21::/112,10.43.0.0/16",
 		ipv6OnlyNetwork: "fd5e:4b1c:9a20::/56 fd5e:4b1c:9a21::/112",
-		// Nodes in Kubehenge's own unique local range take the next /56 and /112.
 		strings.ReplaceAll(ipv6OnlyNetwork, "2001:db8::", "fd5e:4b1c:9a20::"): "fd5e:4b1c:9a20:100::/56 fd5e:4b1c:9a21::/112",
 	} {
 		c := familyCluster(network, ipv4Endpoint)
@@ -220,7 +215,6 @@ func TestDefaulterGivesEachFamilyRanges(t *testing.T) {
 			t.Errorf("%s: got %s, want %s", network, got, want)
 		}
 	}
-	// Cilium clusters keep their IPv6 pods apart from each other's pods and services.
 	create := func(name string) *clusterv1.Cluster {
 		t.Helper()
 		c := withCNI(familyCluster(ipv6OnlyNetwork, ipv6Endpoint), cniCilium)
@@ -248,7 +242,6 @@ func TestNodeAddressesCountTheFamilyWithFewest(t *testing.T) {
 	if err := checkNodeAddresses(nil, c); err == nil || !strings.Contains(err.Error(), "has 2 node addresses") {
 		t.Errorf("two IPv6 addresses for three machines: %v", err)
 	}
-	// A whole /64 counts as more than any cluster takes.
 	big := familyCluster(strings.Replace(ipv6OnlyNetwork, `"2001:db8::10-2001:db8::20"`, `"2001:db8::/64"`, 1), ipv6Endpoint)
 	if err := checkNodeAddresses(nil, big); err != nil {
 		t.Errorf("a /64 of node addresses: %v", err)
@@ -312,7 +305,6 @@ func TestCNIRunsTheClusterFamilies(t *testing.T) {
 	}
 }
 
-// enabledOf is a chart value's enabled, nil where the values leave it to the chart.
 func enabledOf(values map[string]any, key string) any {
 	m, ok := values[key].(map[string]any)
 	if !ok {

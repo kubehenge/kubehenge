@@ -9,13 +9,11 @@ import (
 	"github.com/luthermonson/go-proxmox"
 )
 
-// VM is a VM as /cluster/resources lists it.
 type VM struct {
-	VMID int    `json:"vmid"`
-	Name string `json:"name"`
-	Node string `json:"node"`
-	Type string `json:"type"`
-	// Status is "running", "stopped", or "unknown" for a VM on a node that is down.
+	VMID   int    `json:"vmid"`
+	Name   string `json:"name"`
+	Node   string `json:"node"`
+	Type   string `json:"type"`
 	Status string `json:"status"`
 }
 
@@ -23,24 +21,15 @@ func (v VM) String() string {
 	return fmt.Sprintf("VM %d (%s) on %s", v.VMID, v.Name, v.Node)
 }
 
-// Path is the VM's path in the Proxmox VE API.
 func (v VM) Path() string {
 	return fmt.Sprintf("/nodes/%s/qemu/%d", url.PathEscape(v.Node), v.VMID)
 }
 
-// VMIndex holds the qemu VMs a client may see by their SMBIOS UUID, in lower case. A management
-// node is its VM's by that UUID alone, as the CSI plugin finds it in capmox mode: the nodes carry no
-// provider ID, and a VM's name may be a leftover's or changed by hand. A live node is no stopped
-// VM, so a stopped copy restored with the node's UUID is never taken for it. A VM on a node that is
-// down has status unknown and counts as unreadable.
 type VMIndex struct {
-	ByUUID map[string][]VM
-	// Unreadable are the VMs whose configuration could not be read. Proxmox VE reads it on the VM's
-	// own node, so these are mostly VMs on a node that is down.
+	ByUUID     map[string][]VM
 	Unreadable []VM
 }
 
-// ReadVMIndex lists the VMs c may see by their SMBIOS UUID.
 func ReadVMIndex(ctx context.Context, c *proxmox.Client) (*VMIndex, error) {
 	var vms []VM
 	if err := c.Get(ctx, "/cluster/resources?type=vm", &vms); err != nil {
@@ -65,8 +54,6 @@ func ReadVMIndex(ctx context.Context, c *proxmox.Client) (*VMIndex, error) {
 	return index, nil
 }
 
-// Find is the VM with SMBIOS UUID uuid. ok is false when no readable VM has it. Two VMs with one
-// UUID are an error, since either could be the node's.
 func (x *VMIndex) Find(uuid string) (VM, bool, error) {
 	vms := x.ByUUID[strings.ToLower(uuid)]
 	switch len(vms) {
@@ -83,8 +70,6 @@ func (x *VMIndex) Find(uuid string) (VM, bool, error) {
 		strings.Join(names, " and "), uuid)
 }
 
-// Missing says that no VM has SMBIOS UUID uuid, and names the unreadable VMs, one of which may be
-// the node's.
 func (x *VMIndex) Missing(uuid string) error {
 	if len(x.Unreadable) == 0 {
 		return fmt.Errorf("no VM has SMBIOS UUID %s", uuid)
@@ -97,7 +82,6 @@ func (x *VMIndex) Missing(uuid string) error {
 		uuid, strings.Join(names, ", "))
 }
 
-// smbiosUUID reads the uuid of a VM's smbios1 setting.
 func smbiosUUID(smbios1 string) string {
 	for option := range strings.SplitSeq(smbios1, ",") {
 		if uuid, ok := strings.CutPrefix(option, "uuid="); ok {

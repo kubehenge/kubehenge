@@ -16,7 +16,6 @@ import (
 	"time"
 )
 
-// validAuthority is a certificate valid from an hour ago to a day from now.
 func validAuthority(t *testing.T) string {
 	t.Helper()
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)

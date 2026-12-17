@@ -30,16 +30,11 @@ import (
 
 const receiverImage = "ghcr.io/kubehenge/kubehenge@sha256:" + "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 
-// handOverAPI is a workload cluster's API server. A pod it is given starts at once, and an attach
-// runs the receiver on what it is sent, as the pod would.
 type handOverAPI struct {
-	kube client.WithWatch
-	// found is false until Cluster API has made the kubeconfig.
+	kube  client.WithWatch
 	found bool
-	// free is the room the receiver finds on the node. Zero is plenty.
-	free uint64
-	// cut ends the stream after so many bytes. Zero sends it whole.
-	cut int64
+	free  uint64
+	cut   int64
 
 	mu       sync.Mutex
 	received map[string][]byte
@@ -50,7 +45,6 @@ func (w *handOverAPI) Client(context.Context, *clusterv1.Cluster) (client.Client
 	return w.kube, w.found, nil
 }
 
-// Attach runs `kubehenge etcd-snapshot receive` as the pod's container would, and ends the pod.
 func (w *handOverAPI) Attach(ctx context.Context, _ *clusterv1.Cluster, namespace, pod, _ string, stdin io.Reader) error {
 	p := &corev1.Pod{}
 	if err := w.kube.Get(ctx, client.ObjectKey{Namespace: namespace, Name: pod}, p); err != nil {
@@ -69,7 +63,6 @@ func (w *handOverAPI) Attach(ctx context.Context, _ *clusterv1.Cluster, namespac
 	return w.kube.Status().Update(ctx, p)
 }
 
-// end has the pod's container exit as the receiver does on err.
 func end(p *corev1.Pod, err error) {
 	p.Status.Phase = corev1.PodSucceeded
 	state := &corev1.ContainerStateTerminated{}
@@ -79,7 +72,6 @@ func end(p *corev1.Pod, err error) {
 	p.Status.ContainerStatuses = []corev1.ContainerStatus{{Name: receiverContainer, State: corev1.ContainerState{Terminated: state}}}
 }
 
-// newFakeWorkloads is a workload API server, its calls changed by funcs where given.
 func newFakeWorkloads(t *testing.T, funcs *interceptor.Funcs) *handOverAPI {
 	t.Helper()
 	scheme := runtime.NewScheme()
@@ -129,7 +121,6 @@ func mustInt(t *testing.T, s string) int64 {
 	return n
 }
 
-// podsLeft lists the pods left in the workload cluster.
 func podsLeft(t *testing.T, w *handOverAPI) []corev1.Pod {
 	t.Helper()
 	var list corev1.PodList
@@ -141,8 +132,6 @@ func podsLeft(t *testing.T, w *handOverAPI) []corev1.Pod {
 
 var receivedLine = regexp.MustCompile(`(?m)^received='([^']+)'$`)
 
-// volumeRestoreFixture is newRestoreFixture with the cluster's snapshots on the backup volume and
-// the restore asked from there.
 func volumeRestoreFixture(t *testing.T, d templates.Distribution) (*restoreFixture, *fakeVolume) {
 	t.Helper()
 	f := newRestoreFixture(t, func(c *clusterv1.Cluster) {
@@ -169,10 +158,6 @@ func volumeRestoreFixture(t *testing.T, d templates.Distribution) (*restoreFixtu
 	return f, vol
 }
 
-// kubeadm, RKE2 and k3s restore from the backup volume through the cluster's own API server: a pod
-// of Kubehenge's image on the first node receives the snapshot on its stdin into the restore's
-// directory, and the node decrypts it there. The pod and the file go once it has. No link is
-// signed, and nothing goes into the cluster's etcd.
 func TestEtcdRestoreFromTheVolumeThroughTheAPIServer(t *testing.T) {
 	t.Parallel()
 	for _, d := range []templates.Distribution{templates.Kubeadm, templates.RKE2, templates.K3s} {
@@ -223,7 +208,6 @@ func TestEtcdRestoreFromTheVolumeThroughTheAPIServer(t *testing.T) {
 				t.Fatalf("fetched %v, status %+v", fetched, st)
 			}
 			checkReceiver(t, pod, file[1], st.Node)
-			// The snapshot is on the node, checked, before anything stops, and nothing is reset.
 			runs := f.guests.runs()
 			fetch := slices.Index(runs, "101 fetch")
 			stop := slices.IndexFunc(runs, func(r string) bool { return strings.HasSuffix(r, " stop") })
@@ -233,7 +217,6 @@ func TestEtcdRestoreFromTheVolumeThroughTheAPIServer(t *testing.T) {
 			if left := podsLeft(t, workloads); len(left) != 0 || !removed {
 				t.Errorf("left %d pods in the cluster, file removed %v", len(left), removed)
 			}
-			// The restore holds the volume apart from the cluster's snapshots, which run beside it.
 			if want := "restore of " + f.cluster().Namespace + "/" + f.cluster().Name; len(vol.holders) == 0 || slices.ContainsFunc(vol.holders, func(h string) bool { return h != want }) {
 				t.Errorf("the volume was held by %q, want %q", vol.holders, want)
 			}
@@ -244,8 +227,6 @@ func TestEtcdRestoreFromTheVolumeThroughTheAPIServer(t *testing.T) {
 	}
 }
 
-// checkReceiver holds the pod to the node, Kubehenge's image by digest, and the file in the
-// restore's directory on the node.
 func checkReceiver(t *testing.T, p *corev1.Pod, file, node string) {
 	t.Helper()
 	c := p.Spec.Containers[0]
@@ -261,14 +242,11 @@ func checkReceiver(t *testing.T, p *corev1.Pod, file, node string) {
 	if p.Spec.AutomountServiceAccountToken == nil || *p.Spec.AutomountServiceAccountToken {
 		t.Error("the receiver gets a service account token")
 	}
-	// SELinux keeps a confined container from writing the host's directory.
 	if sc := c.SecurityContext; sc == nil || sc.SELinuxOptions == nil || *sc.SELinuxOptions != *hostSELinux() {
 		t.Errorf("the receiver writes the host's directory without the context for it: %+v", sc)
 	}
 }
 
-// A controller that cannot reach workload clusters, or has no receiver image, refuses a restore
-// from the volume before etcd stops, and its status and event say what to do.
 func TestEtcdRestoreFromTheVolumeNeedsAWayToTheNode(t *testing.T) {
 	t.Parallel()
 	for name, tc := range map[string]struct {
@@ -298,9 +276,6 @@ func TestEtcdRestoreFromTheVolumeNeedsAWayToTheNode(t *testing.T) {
 	}
 }
 
-// A cluster that lost its quorum, whose API server does not answer, restores from the volume: the
-// first node comes up alone on its own data, its API server answers, and the snapshot streams in.
-// Then the restore runs as from a bucket, and the other control planes are replaced.
 func TestEtcdRestoreFromTheVolumeAfterTheQuorumIsLost(t *testing.T) {
 	t.Parallel()
 	for _, d := range []templates.Distribution{templates.Kubeadm, templates.RKE2, templates.K3s} {
@@ -330,7 +305,6 @@ func TestEtcdRestoreFromTheVolumeAfterTheQuorumIsLost(t *testing.T) {
 	}
 }
 
-// isSubsequence tells whether want comes in got, in order.
 func isSubsequence(want, got []string) bool {
 	i := 0
 	for _, g := range got {
@@ -348,8 +322,6 @@ func checkFailedEvent(t *testing.T, f *restoreFixture, name string) {
 	}
 }
 
-// checkUntouched holds a restore that failed before the snapshot was on the first node, in full and
-// checked, to every node left as it was: nothing stopped, reset or restored, and nothing replaced.
 func checkUntouched(t *testing.T, f *restoreFixture, name string) {
 	t.Helper()
 	runs := f.guests.runs()
@@ -367,9 +339,6 @@ func checkUntouched(t *testing.T, f *restoreFixture, name string) {
 	checkFailedEvent(t, f, name)
 }
 
-// checkKeptAlone holds a restore that failed past resetting etcd to the first node to that node
-// started alone, the others never started and held stopped, nothing replaced, and the state on the
-// cluster as a condition and in the status.
 func checkKeptAlone(t *testing.T, f *restoreFixture, name string) {
 	t.Helper()
 	runs := f.guests.runs()
@@ -398,9 +367,6 @@ func checkKeptAlone(t *testing.T, f *restoreFixture, name string) {
 	checkFailedEvent(t, f, name)
 }
 
-// Past the reset of etcd to the first node of a cluster that lost its quorum, a stream cut short or
-// a second stop that fails keeps the other control planes stopped: their members would make a
-// cluster of their own beside the first node's.
 func TestEtcdRestoreFromTheVolumeKeepsTheOthersStoppedPastTheReset(t *testing.T) {
 	t.Parallel()
 	for _, d := range []templates.Distribution{templates.Kubeadm, templates.RKE2, templates.K3s} {
@@ -442,8 +408,6 @@ func TestEtcdRestoreFromTheVolumeKeepsTheOthersStoppedPastTheReset(t *testing.T)
 	}
 }
 
-// A damaged snapshot fails its check on the controller, before any node changes, whether the
-// cluster's API server answers or not.
 func TestEtcdRestoreFromTheVolumeRefusesADamagedSnapshot(t *testing.T) {
 	t.Parallel()
 	for _, down := range []bool{false, true} {
@@ -463,8 +427,6 @@ func TestEtcdRestoreFromTheVolumeRefusesADamagedSnapshot(t *testing.T) {
 	}
 }
 
-// A cluster without a kubeconfig, or whose API server refuses the receiving pod, fails the restore
-// before anything on the nodes changes.
 func TestEtcdRestoreFromTheVolumeWithoutAnAPIServer(t *testing.T) {
 	t.Parallel()
 	for name, w := range map[string]*handOverAPI{
@@ -483,8 +445,6 @@ func TestEtcdRestoreFromTheVolumeWithoutAnAPIServer(t *testing.T) {
 	}
 }
 
-// A node without room for the snapshot refuses it before any of it is sent, and a stream cut short
-// fails its checksum. Either way every node is left as it was, and the pod goes.
 func TestEtcdRestoreFromTheVolumeRefusesWhatTheNodeCannotTake(t *testing.T) {
 	t.Parallel()
 	for name, tc := range map[string]struct {
@@ -511,7 +471,6 @@ func TestEtcdRestoreFromTheVolumeRefusesWhatTheNodeCannotTake(t *testing.T) {
 	}
 }
 
-// The stream ends on its checksum, which the receiver holds it to.
 func TestReceiveEtcdSnapshot(t *testing.T) {
 	t.Parallel()
 	body := bytes.Repeat([]byte("etcd"), 50_000)
@@ -537,7 +496,6 @@ func TestReceiveEtcdSnapshot(t *testing.T) {
 	}
 }
 
-// A restore waits for a sleeping volume and says so, in its status and an event.
 func TestEtcdRestoreWaitsForTheVolume(t *testing.T) {
 	t.Parallel()
 	f, vol := volumeRestoreFixture(t, templates.Talos)

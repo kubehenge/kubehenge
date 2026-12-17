@@ -1,23 +1,7 @@
 #!/bin/sh
-# What the change-mix lane (test/e2e/change-mix.sh) does on a night: the catalogue of changes a user
-# makes to a running cluster, and the draw of a distribution and three of its changes from a seed.
-# Sourced by change-mix.sh, run.sh, templates.sh, releases.sh and test/unit/change-mix.sh.
-#
-#   change_mix_seed         sets mix_seed: KUBEHENGE_E2E_CHANGE_SEED, else days since 1970-01-01 UTC
-#   change_mix_draw <seed>  sets mix_distribution and mix_changes (three, in the order they run)
-#
-# The distribution moves on each seed and the changes' places every four, so that over a few weeks
-# every change meets every distribution. A change that cannot be undone leaves its reverse out.
-#
-# Left out of the catalogue: a node image refresh, which needs a second node template and has its own
-# lane (node-image-refresh); a Kubernetes patch upgrade, since the releases the lanes pin hold no
-# newer patch of the cluster's minor, and the upgrade lanes move the minor; the control plane's size
-# (control-plane-ha); and CIS hardening switched off, which Kubehenge refuses.
 
-# The changes, in the order the draw numbers them. cis-on replaces every node and cannot be undone.
 change_mix_all='cis-on addon-headlamp addon-monitoring firewall-off workers-up pool-add'
 
-# change_mix_applies <change> <distribution>
 change_mix_applies() {
     case $1 in
         cis-on | addon-headlamp | addon-monitoring | firewall-off | workers-up | pool-add)
@@ -30,7 +14,6 @@ change_mix_applies() {
     esac
 }
 
-# change_mix_timeout <change>: the seconds the change, or its undoing, may take to settle.
 change_mix_timeout() {
     case $1 in
         cis-on) echo 3600 ;;
@@ -53,7 +36,6 @@ change_mix_seed() {
     esac
 }
 
-# change_mix_draw <seed>
 change_mix_draw() {
     mix_n=$1
     mix_distribution=

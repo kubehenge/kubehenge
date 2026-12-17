@@ -12,7 +12,6 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// healthAnswer is the part of a cluster's health the command prints.
 type healthAnswer struct {
 	Verdict   string       `json:"verdict"`
 	Workload  string       `json:"workload"`
@@ -41,7 +40,6 @@ type healthEvents struct {
 	Error string        `json:"error"`
 }
 
-// failedRun is a run the interface lists, which went wrong or is held up.
 type failedRun struct {
 	Namespace string `json:"namespace"`
 	Cluster   string `json:"cluster"`
@@ -52,15 +50,12 @@ type failedRun struct {
 
 const runFailed = "failed"
 
-// ExitError is the status a command ends the process with, when it is not a failure of its own.
 type ExitError int
 
 func (ExitError) Error() string { return "" }
 
-// errUnwell is the status of `cluster health` for a cluster that is not healthy.
 const errUnwell ExitError = 2
 
-// healthCommand prints what the interface's Health view says of a cluster, with its failed runs.
 func (o *clusterOptions) healthCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "health NAME",
@@ -117,7 +112,6 @@ func (o *clusterOptions) health(ctx context.Context, out io.Writer, name string)
 	return nil
 }
 
-// failedRuns are the failed and stalled runs of the cluster at path, /api/clusters/NAMESPACE/NAME.
 func (o *clusterOptions) failedRuns(ctx context.Context, path string) ([]failedRun, error) {
 	body, err := o.call(ctx, http.MethodGet, "/api/runs", nil)
 	if err != nil {

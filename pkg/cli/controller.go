@@ -49,10 +49,6 @@ import (
 )
 
 const (
-	// One replica runs. The lease only hands over during a rollout, which releasing it on shutdown
-	// makes immediate. Renewing every 10 s rather than 2 s spares etcd a write every other second,
-	// and a 40 s deadline rides out a management API server that stalls for some seconds instead of
-	// restarting every controller.
 	leaseDuration = 60 * time.Second
 	renewDeadline = 40 * time.Second
 	retryPeriod   = 10 * time.Second
@@ -60,65 +56,30 @@ const (
 	defaultUpgradeInterval = 5 * time.Minute
 	defaultExtensionPort   = 9443
 
-	// placementInterval is how soon a node that goes down is left out of the clusters' placement:
-	// well inside the minutes a machine health check waits before replacing a VM it ran.
-	placementInterval = 15 * time.Second
-	// nodeProbeTTL is how long a node's answer to the status call is reused, so the reads of the
-	// online nodes within one reconcile cost one call per node.
-	nodeProbeTTL = 5 * time.Second
-	// templateVersionsInterval is how soon a kubeadm template just built is offered in the interface.
-	templateVersionsInterval = 30 * time.Second
-	// haRulesInterval is how soon an HA rule made in Proxmox VE is offered to cluster creators.
-	haRulesInterval = 30 * time.Second
-	// proxmoxReachInterval is how often the controller asks whether the Proxmox VE API answers it.
-	proxmoxReachInterval = time.Minute
-	// firewallSourcesInterval is how soon a new address of the appliance reaches the clusters'
-	// ProxmoxClusters, after the appliance's own check.
-	firewallSourcesInterval = 15 * time.Second
-	// credentialOrphansInterval is how often a credential stored ahead of its cluster is looked at,
-	// and credentialOrphansGrace how long its cluster has to appear: a create request makes the
-	// cluster seconds after the credential.
-	credentialOrphansInterval = time.Minute
-	credentialOrphansGrace    = 10 * time.Minute
-	// specSecretsInterval is how often the Secrets labelled for a cluster are recorded for the
-	// interface, which cannot list them.
-	specSecretsInterval = 30 * time.Second
-	// certificateWatchInterval is how often the clusters' certificates are looked at, a few reads
-	// each: they are renewed weeks before they run out, and RKE2 and k3s report theirs every half hour.
-	certificateWatchInterval = 5 * time.Minute
-	// certificateRenewingInterval is how soon they are looked at again while a cluster's are being
-	// renewed, so that it shows them renewed within a minute of its machines being replaced.
+	placementInterval           = 15 * time.Second
+	nodeProbeTTL                = 5 * time.Second
+	templateVersionsInterval    = 30 * time.Second
+	haRulesInterval             = 30 * time.Second
+	proxmoxReachInterval        = time.Minute
+	firewallSourcesInterval     = 15 * time.Second
+	credentialOrphansInterval   = time.Minute
+	credentialOrphansGrace      = 10 * time.Minute
+	specSecretsInterval         = 30 * time.Second
+	certificateWatchInterval    = 5 * time.Minute
 	certificateRenewingInterval = time.Minute
-	// vmWatchInterval is how often the VMs and storages are read, two reads of Proxmox VE's resource
-	// list for every cluster: a VM out of the running state is reported within this of its grace
-	// running out, and the report cleared within this of it running again.
-	vmWatchInterval = 15 * time.Second
-	// etcdWatchInterval is how often every control plane's etcd members are looked at. A host
-	// reboot waits on a record at most provisioner.EtcdHealthStale old.
-	etcdWatchInterval = 30 * time.Second
-	// etcdLatencyInterval is how often each control plane's etcd members are asked how long their
-	// write-ahead log syncs take. The figure covers the member's whole life, so it moves slowly.
-	etcdLatencyInterval = 5 * time.Minute
-	// vmInventoryInterval is how often the cluster list is compared with Proxmox VE's VMs, besides
-	// once when the controller starts, which it does again after a restore of the management cluster.
-	vmInventoryInterval = 24 * time.Hour
-	// templateRequestsInterval is how soon a build asked for in the interface starts.
-	templateRequestsInterval = 15 * time.Second
-	// namespaceRequestsInterval is how soon a namespace asked for in the interface is made: a create
-	// request waits for it.
-	namespaceRequestsInterval = 2 * time.Second
-	// talosUpgradeInterval is how soon a Talos node's upgrade starts after the one before, or after
-	// its node came back.
-	talosUpgradeInterval = 30 * time.Second
+	vmWatchInterval             = 15 * time.Second
+	etcdWatchInterval           = 30 * time.Second
+	etcdLatencyInterval         = 5 * time.Minute
+	vmInventoryInterval         = 24 * time.Hour
+	templateRequestsInterval    = 15 * time.Second
+	namespaceRequestsInterval   = 2 * time.Second
+	talosUpgradeInterval        = 30 * time.Second
 )
 
-// controllerOptions are the controller command's flags.
 type controllerOptions struct {
-	r        provisioner.Reconciler
-	settings provisioner.Settings
-	port     int
-	// extensionHost is the address the Runtime Extension server listens on. Empty, as in the pod,
-	// is every interface.
+	r                 provisioner.Reconciler
+	settings          provisioner.Settings
+	port              int
 	extensionHost     string
 	managementAddrs   []string
 	managementNodes   map[string]string
@@ -180,23 +141,17 @@ type controllerOptions struct {
 	offerHARules      bool
 	nodeImageSoak     time.Duration
 	templateRefresh   bool
-	// probeCapmox and probeBuilder are the Secrets, as <namespace>/<name>, of the tokens of Cluster
-	// API's Proxmox VE provider and the template builder, which the controller tests though it does
-	// not use them.
-	probeCapmox  string
-	probeBuilder string
-	// tokenPlaces is the JSON of the pools, storages and builder places the tokens are tested on, and
-	// places what it decodes to.
-	tokenPlaces      string
-	places           provisioner.Places
-	connect          func(token string) (*proxmox.Client, error)
-	proxmoxHA        bool
-	etcdRestore      bool
-	autoscaler       provisioner.AutoscalerReconciler
-	autoscalerImages []string
-	headlampSignIn   []string
-	// fallbacks are the Proxmox VE API's further addresses, which the workload clusters' relays use.
-	fallbacks []string
+	probeCapmox       string
+	probeBuilder      string
+	tokenPlaces       string
+	places            provisioner.Places
+	connect           func(token string) (*proxmox.Client, error)
+	proxmoxHA         bool
+	etcdRestore       bool
+	autoscaler        provisioner.AutoscalerReconciler
+	autoscalerImages  []string
+	headlampSignIn    []string
+	fallbacks         []string
 }
 
 func newControllerCommand(conn *pve.Config) *cobra.Command {
@@ -266,8 +221,6 @@ chart's PodTemplate, the only pod that mounts that token.`,
 	return cmd
 }
 
-// addonFlags names the charts and images Kubehenge installs into clusters, and the values beneath
-// them. Every chart and image is required, so that a controller installs only what its release pins.
 func (o *controllerOptions) addonFlags(f *pflag.FlagSet) {
 	f.StringVar(&o.ccmChart, "ccm-chart", "", "cloud controller manager chart, as REPOSITORY/NAME:VERSION@sha256:DIGEST")
 	f.StringVar(&o.csiChart, "csi-chart", "", "CSI plugin chart, as REPOSITORY/NAME:VERSION@sha256:DIGEST")
@@ -316,9 +269,6 @@ func (o *controllerOptions) addonFlags(f *pflag.FlagSet) {
 	}
 }
 
-// grantFlags are those that let clusters' tokens hold more than their pools: Datastore.Allocate
-// for the CSI plugin's newest release, Sys.Audit on / for the cloud controller manager's HA group
-// labels, and the proxy that copies the volumes of clusters taking volume snapshots.
 func (o *controllerOptions) grantFlags(f *pflag.FlagSet) {
 	f.StringVar(&o.image, "image", "", "Kubehenge's own image, as REPOSITORY@sha256:DIGEST. Volume snapshots need it, and so do etcd restores from the backup volume on kubeadm, RKE2 and k3s")
 	f.StringVar(&o.snapshotChart, "snapshot-controller-chart", "", "the volume snapshot controller's chart, with its CRDs and the VolumeSnapshotClass, for clusters that take volume snapshots, as REPOSITORY/NAME:VERSION@sha256:DIGEST")
@@ -328,8 +278,6 @@ func (o *controllerOptions) grantFlags(f *pflag.FlagSet) {
 	f.StringSliceVar(&o.r.DatastoreAllocate.Management, "management-storages", nil, "storages the management cluster uses, on which no cluster may hold Datastore.Allocate (comma-separated)")
 }
 
-// addAutoscalerFlags adds the flags of the cluster autoscalers the controller runs. Their images
-// are required, as the add-ons' are.
 func (o *controllerOptions) addAutoscalerFlags(f *pflag.FlagSet) {
 	f.StringVar(&o.autoscaler.Namespace, "autoscaler-namespace", provisioner.DefaultAutoscalerNamespace, "namespace of the cluster autoscalers that run in the management cluster, with their accounts, tokens and the admission policy's ConfigMap")
 	f.StringSliceVar(&o.autoscalerImages, "autoscaler-images", nil, "the cluster autoscaler's images, one for each Kubernetes minor version, as REGISTRY/REPOSITORY:v1.MINOR.PATCH@sha256:DIGEST (comma-separated)")
@@ -337,7 +285,6 @@ func (o *controllerOptions) addAutoscalerFlags(f *pflag.FlagSet) {
 	_ = cobra.MarkFlagRequired(f, "autoscaler-images")
 }
 
-// readPlaces decodes --token-places and adds the places the other flags name.
 func (o *controllerOptions) readPlaces() error {
 	if o.tokenPlaces != "" {
 		if err := json.Unmarshal([]byte(o.tokenPlaces), &o.places); err != nil {
@@ -348,7 +295,6 @@ func (o *controllerOptions) readPlaces() error {
 	return nil
 }
 
-// controllerEndpoint is how the workload clusters reach the Proxmox VE API.
 func controllerEndpoint(conn *pve.Config, ca string, fallbacks []string) provisioner.Endpoint {
 	return provisioner.Endpoint{URL: strings.TrimSuffix(conn.URL, "/"), CA: ca, Insecure: conn.Insecure, Fallbacks: fallbacks}
 }
@@ -428,8 +374,6 @@ func (o *controllerOptions) run(ctx context.Context, conn *pve.Config) error {
 	return nil
 }
 
-// newCloud connects to Proxmox VE with the controller's token, and signs clusters' users in there
-// to create their own tokens.
 func (o *controllerOptions) newCloud(conn *pve.Config) (*provisioner.Proxmox, error) {
 	c, err := pve.Connect(*conn)
 	if err != nil {
@@ -445,8 +389,6 @@ func (o *controllerOptions) newCloud(conn *pve.Config) (*provisioner.Proxmox, er
 	return &provisioner.Proxmox{Client: c, Accounts: accounts, Settings: o.settings, ProbeTTL: nodeProbeTTL, Connect: connect}, nil
 }
 
-// newHooks makes the Runtime SDK hooks, which check a cluster against the same grants and pins as
-// the reconciler.
 func (o *controllerOptions) newHooks(mgr ctrl.Manager, registrar *provisioner.Registrar, cloud *provisioner.Proxmox, rancherMinors provisioner.KubernetesMinors) *provisioner.Hooks {
 	return &provisioner.Hooks{
 		Reader:            mgr.GetAPIReader(),
@@ -477,8 +419,6 @@ func (o *controllerOptions) newHooks(mgr ctrl.Manager, registrar *provisioner.Re
 	}
 }
 
-// releaseChecksums reads the release pins and, from the mirror when one is set, the releases. The
-// mirror's authority is its own, else the site CA.
 func (o *controllerOptions) releaseChecksums(reader client.Reader) *provisioner.ReleaseChecksums {
 	return &provisioner.ReleaseChecksums{
 		Pins:   provisioner.DefaultReleasePins(),
@@ -488,8 +428,6 @@ func (o *controllerOptions) releaseChecksums(reader client.Reader) *provisioner.
 	}
 }
 
-// parseFlags reads the flags that hold more than one value in a string: the charts, the Pod
-// Security exemptions, Rancher's Kubernetes versions and the classes' providers.
 func (o *controllerOptions) parseFlags() (provisioner.KubernetesMinors, map[string][]string, error) {
 	var none provisioner.KubernetesMinors
 	if err := o.parseCharts(); err != nil {
@@ -509,8 +447,6 @@ func (o *controllerOptions) parseFlags() (provisioner.KubernetesMinors, map[stri
 	return rancherMinors, providers, nil
 }
 
-// completeReconciler gives the reconciler what only the parsed flags and the connection make: the
-// grants clusters may ask for are the Proxmox VE settings', so both read the same flags.
 func (o *controllerOptions) completeReconciler(cloud *provisioner.Proxmox, endpoint provisioner.Endpoint, rancherMinors provisioner.KubernetesMinors) {
 	o.r.Cloud = cloud
 	o.r.DatastoreAllocate.Role = o.settings.DatastoreRole
@@ -519,7 +455,6 @@ func (o *controllerOptions) completeReconciler(cloud *provisioner.Proxmox, endpo
 	o.r.RancherKubernetes = rancherMinors
 }
 
-// newExtensionServer is the Runtime Extension server Cluster API calls the hooks through.
 func (o *controllerOptions) newExtensionServer() (*server.Server, error) {
 	catalog := runtimecatalog.New()
 	if err := runtimehooksv1.AddToCatalog(catalog); err != nil {
@@ -532,8 +467,6 @@ func (o *controllerOptions) newExtensionServer() (*server.Server, error) {
 	return extensions, nil
 }
 
-// addReclaimer adds what deletes the volumes of clusters' released persistent volumes, signed in
-// with each cluster's own token, and what snapshots and restores clusters' etcd.
 func (o *controllerOptions) addReclaimer(mgr manager.Manager, conn *pve.Config, cloud *provisioner.Proxmox, remotes *provisioner.Remotes) error {
 	if err := o.addEtcd(mgr, cloud.Client, remotes); err != nil {
 		return err
@@ -547,9 +480,8 @@ func (o *controllerOptions) addReclaimer(mgr manager.Manager, conn *pve.Config, 
 		Connect: func(token string) (*proxmox.Client, error) {
 			return pve.Connect(pve.Config{URL: conn.URL, Token: token, CAFile: conn.CAFile, Insecure: conn.Insecure})
 		},
-		Mover:   cloud,
-		Remotes: remotes,
-		// The CSI plugin retries a released volume's deletion until this has deleted it.
+		Mover:    cloud,
+		Remotes:  remotes,
 		Interval: time.Minute,
 	}
 	if err := mgr.Add(reclaimer); err != nil {
@@ -558,9 +490,6 @@ func (o *controllerOptions) addReclaimer(mgr manager.Manager, conn *pve.Config, 
 	return nil
 }
 
-// strictJSON decodes s into v, refusing a key v has no field for and anything after the value: a
-// misspelt key, or the keys after a brace closed too early, would otherwise leave their namespaces
-// held to the cluster's level without a word.
 func strictJSON(s string, v any) error {
 	d := json.NewDecoder(strings.NewReader(s))
 	d.DisallowUnknownFields()
@@ -573,7 +502,6 @@ func strictJSON(s string, v any) error {
 	return nil
 }
 
-// parseCharts reads every chart flag, with the chart's values, into the reconciler's charts.
 func (o *controllerOptions) parseCharts() error {
 	var values map[string]map[string]any
 	if err := json.Unmarshal([]byte(o.chartValues), &values); err != nil {
@@ -657,8 +585,6 @@ func (o *controllerOptions) parseCharts() error {
 	return nil
 }
 
-// parseMirrors reads the chart mirrors, which have to belong to the charts parsed, and the proxy
-// the add-ons take by default.
 func (o *controllerOptions) parseMirrors() error {
 	mirrors, err := provisioner.ParseChartMirrors(o.chartMirrors)
 	if err == nil {
@@ -672,9 +598,6 @@ func (o *controllerOptions) parseMirrors() error {
 	return o.parseReleaseMirror()
 }
 
-// parseReleaseMirror reads the release mirror, the site CA and the site time zone. It refuses a
-// mirror address a node could not be handed, or a file it cannot read, and leaves the rest to each
-// cluster's report.
 func (o *controllerOptions) parseReleaseMirror() error {
 	if o.releaseMirrorCA != "" {
 		ca, err := os.ReadFile(o.releaseMirrorCA)
@@ -684,8 +607,6 @@ func (o *controllerOptions) parseReleaseMirror() error {
 		o.releaseMirror.CABundle = string(ca)
 	}
 	if o.timeZone != "" {
-		// Schedules stay in UTC. A wrong zone is no reason to stop the controller, which the clusters'
-		// upgrades, snapshots and deletions depend on. Each reconcile reports it on its cluster.
 		if err := provisioner.SetDefaultTimeZone(o.timeZone); err != nil {
 			o.r.SiteTimeZoneProblem = fmt.Sprintf("--time-zone: %v", err)
 		}
@@ -695,10 +616,6 @@ func (o *controllerOptions) parseReleaseMirror() error {
 		if err != nil {
 			return fmt.Errorf("--site-ca: %w", err)
 		}
-		// A damaged authority, or one that has run out, is no reason to stop the controller, which the
-		// clusters' upgrades, snapshots and deletions depend on. Each reconcile reports it on its
-		// cluster, and a damaged one reaches no node. A sound one is given as the classes' schemas
-		// take it, whatever is written between its certificates.
 		plain, err := provisioner.NormaliseCertificateBundle(string(ca))
 		if err == nil {
 			err = provisioner.CheckCertificateBundle(plain, time.Time{})
@@ -712,8 +629,6 @@ func (o *controllerOptions) parseReleaseMirror() error {
 	if err := o.releaseMirror.CheckAddress(); err != nil {
 		return fmt.Errorf("--release-mirror: %w", err)
 	}
-	// A damaged or lapsed authority is no reason to stop the controller either. Only the nodes'
-	// downloads from the mirror need it, and each reconcile reports it on its cluster.
 	if err := o.releaseMirror.CheckAuthority(time.Now()); err != nil {
 		o.r.ReleaseMirrorProblem = fmt.Sprintf("--release-mirror-ca: %v", err)
 	}
@@ -730,11 +645,6 @@ func controllerScheme() (*runtime.Scheme, error) {
 	return scheme, nil
 }
 
-// metricsOptions serve the metrics over HTTPS, to callers the API server authenticates and
-// authorises to get /metrics, as the chart's kubehenge-metrics-reader role allows. They are served
-// with the Runtime Extension server's certificate, which names the metrics Service too, so that a
-// scraper verifies the controller against the CA in its Secret. HTTP/2 is off: its rapid reset and
-// stream floods reach a server whatever the authorisation behind it.
 func (o *controllerOptions) metricsOptions() metricsserver.Options {
 	return metricsserver.Options{
 		BindAddress:    o.metricsAddr,
@@ -756,8 +666,6 @@ func (o *controllerOptions) newManager(scheme *runtime.Scheme, extensions *serve
 		return nil, fmt.Errorf("the control-plane label's selector: %w", err)
 	}
 	configMaps := map[string]cache.Config{o.r.ClassNamespace: {}}
-	// The admission policy's ConfigMap alone, whose deletion the autoscaler reconciler answers. A
-	// shared class namespace keeps its own selector.
 	if o.autoscaler.Namespace != o.r.ClassNamespace {
 		configMaps[o.autoscaler.Namespace] = cache.Config{
 			LabelSelector: labels.Everything(),
@@ -766,14 +674,11 @@ func (o *controllerOptions) newManager(scheme *runtime.Scheme, extensions *serve
 	}
 	cached := map[client.Object]cache.ByObject{
 		&clusterv1.ClusterClass{}: {Namespaces: map[string]cache.Config{o.r.ClassNamespace: {}}},
-		// Watched for Proxmox VE HA, which takes part only for control-plane VMs.
-		&clusterv1.Machine{}: {Label: labels.NewSelector().Add(*controlPlane)},
-		&corev1.ConfigMap{}:  {Namespaces: configMaps, Label: labels.NewSelector().Add(*ofClass)},
+		&clusterv1.Machine{}:      {Label: labels.NewSelector().Add(*controlPlane)},
+		&corev1.ConfigMap{}:       {Namespaces: configMaps, Label: labels.NewSelector().Add(*ofClass)},
 	}
-	// Only the chart's own webhook configurations, which is also all the controller may list.
 	cached[&admissionv1.ValidatingWebhookConfiguration{}] = cache.ByObject{Field: fields.OneTermEqualSelector("metadata.name", provisioner.ValidatingWebhookName)}
 	cached[&admissionv1.MutatingWebhookConfiguration{}] = cache.ByObject{Field: fields.OneTermEqualSelector("metadata.name", provisioner.MutatingWebhookName)}
-	// The providers' Deployments, and the cluster autoscalers' that run in the management cluster.
 	deployments := map[string]cache.Config{o.autoscaler.Namespace: {}}
 	for _, ns := range distributions.Namespaces() {
 		deployments[ns] = cache.Config{}
@@ -791,14 +696,9 @@ func (o *controllerOptions) newManager(scheme *runtime.Scheme, extensions *serve
 		Metrics:                       o.metricsOptions(),
 		WebhookServer:                 extensions,
 		Cache: cache.Options{
-			// Nothing here reads who last wrote which field.
 			DefaultTransform: cache.TransformStripManagedFields(),
 			ByObject:         cached,
 		},
-		// Secrets are read directly: caching them would mean watching every Secret in the
-		// management cluster, and the same goes for the autoscalers' ServiceAccounts and
-		// RoleBindings. Machines too: the cache holds only control-plane ones, and every Machine is
-		// counted while a cluster is deleted.
 		Client: client.Options{Cache: &client.CacheOptions{DisableFor: []client.Object{
 			&corev1.Secret{}, &clusterv1.Machine{}, &corev1.ServiceAccount{}, &rbacv1.RoleBinding{},
 		}}},
@@ -809,10 +709,6 @@ func (o *controllerOptions) newManager(scheme *runtime.Scheme, extensions *serve
 	return mgr, nil
 }
 
-// setUpControllers adds the reconciler, what marks clusters whose machines stalled, the
-// registrar, what taints control-plane nodes, what approves kubeadm kubelets' serving
-// certificates, what keeps the identities in the clusters, what runs their autoscalers and, when
-// some distribution's providers run only while used, the controller that starts and stops them.
 func (o *controllerOptions) setUpControllers(mgr manager.Manager, registrar *provisioner.Registrar, distributions *provisioner.Distributions, cloud *provisioner.Proxmox) error {
 	o.r.Client = mgr.GetClient()
 	o.r.Reader = mgr.GetAPIReader()
@@ -898,7 +794,6 @@ func (o *controllerOptions) setUpControllers(mgr manager.Manager, registrar *pro
 	return nil
 }
 
-// addSweeps adds the periodic checks of the credentials and Secrets stored ahead of their clusters.
 func addSweeps(mgr manager.Manager) error {
 	if err := mgr.Add(&provisioner.CredentialOrphans{Client: mgr.GetClient(), Interval: credentialOrphansInterval, Grace: credentialOrphansGrace}); err != nil {
 		return fmt.Errorf("the credentials stored ahead of their clusters: %w", err)
@@ -909,9 +804,6 @@ func addSweeps(mgr manager.Manager) error {
 	return nil
 }
 
-// addAutoscalers adds what runs a cluster autoscaler for every cluster with an autoscaled pool. One
-// that runs inside its cluster trusts the management cluster's API with the CA the controller's own
-// account trusts it with.
 func (o *controllerOptions) addAutoscalers(mgr manager.Manager, remotes *provisioner.Remotes) error {
 	a := &o.autoscaler
 	a.Client = mgr.GetClient()
@@ -935,9 +827,6 @@ func (o *controllerOptions) addAutoscalers(mgr manager.Manager, remotes *provisi
 	return nil
 }
 
-// addPlacement serves the hooks, among them the patch naming the nodes capmox may use, and adds the
-// Placer that keeps the online nodes those come from recorded on every cluster, and what keeps
-// control-plane VMs apart with Proxmox VE HA.
 func (o *controllerOptions) addPlacement(mgr manager.Manager, extensions *server.Server, scheme *runtime.Scheme, hooks *provisioner.Hooks, holds *provisioner.AddressHolds, cloud *provisioner.Proxmox) error {
 	if err := addHooks(extensions, scheme, hooks, holds); err != nil {
 		return err
@@ -985,9 +874,6 @@ func (o *controllerOptions) addPlacement(mgr manager.Manager, extensions *server
 	return o.addHA(mgr, cloud)
 }
 
-// addUpgrader adds what upgrades clusters automatically in their windows, what upgrades Talos
-// clusters' nodes in place to their Talos release, and what records the templates there are, which
-// the upgraders and the interface go by.
 func (o *controllerOptions) addUpgrader(mgr manager.Manager, c *proxmox.Client, rancherMinors provisioner.KubernetesMinors, remotes *provisioner.Remotes) error {
 	versions := &provisioner.TemplateVersions{
 		Client: mgr.GetClient(), ClassNamespace: o.r.ClassNamespace, Proxmox: c, Interval: templateVersionsInterval,
@@ -1061,9 +947,6 @@ func (o *controllerOptions) addUpgrader(mgr manager.Manager, c *proxmox.Client, 
 	return nil
 }
 
-// addEtcd adds what snapshots clusters' etcd into their backup targets or the backup volume, and
-// what restores it from a snapshot through the VMs' guest agents, with --etcd-restore, in Jobs that
-// alone hold the restore token. Without it every restore of kubeadm, RKE2 and k3s is done by hand.
 func (o *controllerOptions) addEtcd(mgr manager.Manager, c *proxmox.Client, remotes *provisioner.Remotes) error {
 	kube, err := kubernetes.NewForConfig(mgr.GetConfig())
 	if err != nil {
@@ -1123,9 +1006,6 @@ func (o *controllerOptions) addEtcd(mgr manager.Manager, c *proxmox.Client, remo
 	return nil
 }
 
-// addWatches adds what looks at every cluster for what Cluster API does not see through: a roll of
-// a single control plane that stalled, certificates about to run out, VMs that do not run and
-// storage nearly full.
 func (o *controllerOptions) addWatches(mgr manager.Manager, remotes *provisioner.Remotes, c *proxmox.Client, holds *provisioner.AddressHolds) error {
 	rolls := &provisioner.RollWatch{
 		Client: mgr.GetClient(), Reader: mgr.GetAPIReader(), ClassNamespace: o.r.ClassNamespace, APIs: remotes, Events: mgr.GetEventRecorder("kubehenge"),
@@ -1177,8 +1057,6 @@ func (o *controllerOptions) addWatches(mgr manager.Manager, remotes *provisioner
 	return nil
 }
 
-// addBootLogs adds what reads nodes' boot logs: files through the guest agent, with the
-// controller's own token, or a Talos node's logs through its API.
 func (o *controllerOptions) addBootLogs(mgr manager.Manager, c *proxmox.Client) error {
 	r := &provisioner.BootLogReconciler{
 		Client:         mgr.GetClient(),
@@ -1195,9 +1073,6 @@ func (o *controllerOptions) addBootLogs(mgr manager.Manager, c *proxmox.Client) 
 	return nil
 }
 
-// addHA adds the reconciler that has Proxmox VE HA keep clusters' control-plane VMs apart, with
-// --proxmox-ha. It writes HA in Jobs that alone hold the HA token. Without it, the reconciler takes
-// back the hooks it set before.
 func (o *controllerOptions) addHA(mgr manager.Manager, cloud *provisioner.Proxmox) error {
 	r := &provisioner.HAReconciler{
 		Client:         mgr.GetClient(),
@@ -1217,9 +1092,6 @@ func (o *controllerOptions) addHA(mgr manager.Manager, cloud *provisioner.Proxmo
 	return nil
 }
 
-// tokenProbes tests the controller's own token and every other token that exists: the HA and restore
-// tokens through their Jobs, Cluster API's and the template builder's from their Secrets, and each
-// cluster's.
 func (o *controllerOptions) tokenProbes(mgr manager.Manager, c *proxmox.Client) *provisioner.TokenProbes {
 	t := &provisioner.TokenProbes{
 		Reader: mgr.GetAPIReader(), Client: mgr.GetClient(), ClassNamespace: o.r.ClassNamespace,
@@ -1245,12 +1117,10 @@ func (o *controllerOptions) tokenProbes(mgr manager.Manager, c *proxmox.Client) 
 	return t
 }
 
-// tokenJob runs requests in Jobs of the chart's PodTemplate template, beside the controller.
 func (o *controllerOptions) tokenJob(mgr manager.Manager, template string) *provisioner.TokenJob {
 	return &provisioner.TokenJob{Client: mgr.GetClient(), Reader: mgr.GetAPIReader(), Namespace: o.r.ClassNamespace, Template: template}
 }
 
-// addHooks serves the Runtime Extension's hooks and the Cluster validation.
 func addHooks(extensions *server.Server, scheme *runtime.Scheme, hooks *provisioner.Hooks, holds *provisioner.AddressHolds) error {
 	handlers := []server.ExtensionHandler{
 		{Hook: runtimehooksv1.BeforeClusterCreate, Name: "before-cluster-create", HandlerFunc: provisioner.Measured("before-cluster-create", hooks.BeforeClusterCreate)},
@@ -1269,14 +1139,10 @@ func addHooks(extensions *server.Server, scheme *runtime.Scheme, hooks *provisio
 	return nil
 }
 
-// addProbes adds the liveness and readiness checks, and the announcer that tells Cluster API the
-// hooks are served.
 func (o *controllerOptions) addProbes(mgr manager.Manager) error {
 	if err := mgr.AddHealthzCheck("ping", healthz.Ping); err != nil {
 		return fmt.Errorf("the liveness check: %w", err)
 	}
-	// The manager runs its webhook server, here the Runtime Extension server, only once something
-	// has asked for it.
 	serving := mgr.GetWebhookServer().StartedChecker()
 	if err := mgr.AddReadyzCheck("extensions", serving); err != nil {
 		return fmt.Errorf("the readiness check: %w", err)

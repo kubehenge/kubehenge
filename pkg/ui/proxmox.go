@@ -16,20 +16,14 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/pve"
 )
 
-// What a cluster's VMs need of Proxmox VE beyond their pool, checked as Proxmox VE itself checks a
-// user creating a VM there.
 const (
-	privStorage = "Datastore.AllocateSpace"
-	privBridge  = "SDN.Use"
-	// privDatastoreAllocate is what a user gives a cluster's token on its storage when the cluster
-	// runs the CSI plugin's newest release, so it takes the user's own.
+	privStorage           = "Datastore.AllocateSpace"
+	privBridge            = "SDN.Use"
 	privDatastoreAllocate = "Datastore.Allocate"
 )
 
 func storagePath(storage string) string { return "/storage/" + storage }
 
-// bridgePath is where Proxmox VE grants the use of a bridge or VNet in a zone, and of one VLAN on
-// it.
 func bridgePath(zone, bridge, vlan string) string {
 	p := "/sdn/zones/" + zone + "/" + bridge
 	if vlan != "" {
@@ -41,9 +35,7 @@ func bridgePath(zone, bridge, vlan string) string {
 type storageView struct {
 	pve.Storage
 
-	// Usable tells whether it takes VM disks and the user may put a cluster's disks there.
-	Usable bool `json:"usable"`
-	// Allocatable tells whether the user may give a cluster's token Datastore.Allocate there.
+	Usable      bool `json:"usable"`
 	Allocatable bool `json:"allocatable"`
 }
 
@@ -83,9 +75,6 @@ func (s *Server) nodes(w http.ResponseWriter, r *http.Request, u user) {
 	writeJSON(w, http.StatusOK, nodes)
 }
 
-// datacenterFirewallView is whether Proxmox VE's datacenter firewall is on, without which no VM's
-// firewall acts: "on", "off", or "unknown" to a user who may not read it, which takes Sys.Audit on
-// /. The wizard shows it beside a cluster's firewall and never stops a create for it.
 type datacenterFirewallView struct {
 	State string `json:"state"`
 }
@@ -104,22 +93,15 @@ func (s *Server) datacenterFirewall(w http.ResponseWriter, r *http.Request, u us
 	}
 }
 
-// haRulesView offers Proxmox VE's HA node-affinity rules as places for a cluster's VMs.
 type haRulesView struct {
-	// Readable tells whether the user may read the rules, which takes Sys.Audit on /, or is offered
-	// them.
-	Readable bool `json:"readable"`
-	// Offered tells that the rules come from Kubehenge's controller, which an administrator lets
-	// offer them to those who may create or change a cluster: their names and nodes, nothing more.
-	Offered bool            `json:"offered,omitempty"`
-	Rules   []placementRule `json:"rules"`
+	Readable bool            `json:"readable"`
+	Offered  bool            `json:"offered,omitempty"`
+	Rules    []placementRule `json:"rules"`
 }
 
 type placementRule struct {
 	pve.HARule
 
-	// Allowed are the nodes the user sees that the rule keeps to: its own, or for a negative rule
-	// every other one.
 	Allowed []string `json:"allowed"`
 }
 
@@ -148,7 +130,6 @@ func (s *Server) haRules(w http.ResponseWriter, r *http.Request, u user) {
 		names = append(names, n.Node)
 	}
 	for _, rule := range rules {
-		// A rule that leaves the user no node is no place for a cluster.
 		if allowed := rule.Allowed(names); len(allowed) > 0 {
 			view.Rules = append(view.Rules, placementRule{HARule: rule, Allowed: allowed})
 		}
@@ -156,9 +137,6 @@ func (s *Server) haRules(w http.ResponseWriter, r *http.Request, u user) {
 	writeJSON(w, http.StatusOK, view)
 }
 
-// offeredRules are the rules Kubehenge's controller offers, where an administrator lets it and the
-// user may create a cluster or change one, and whether they are offered. A management cluster that
-// cannot be asked offers none: a cluster can still be placed without them.
 func (s *Server) offeredRules(ctx context.Context, u user) ([]pve.HARule, bool, error) {
 	kube := s.currentKube()
 	if kube == nil {
@@ -167,7 +145,6 @@ func (s *Server) offeredRules(ctx context.Context, u user) ([]pve.HARule, bool, 
 	cm := &corev1.ConfigMap{}
 	err := kube.Get(ctx, client.ObjectKey{Namespace: s.ClassNamespace, Name: provisioner.HARulesName}, cm)
 	switch {
-	// Without the setting the interface may not read it either.
 	case apierrors.IsNotFound(err) || apierrors.IsForbidden(err):
 		return nil, false, nil
 	case err != nil:
@@ -189,8 +166,6 @@ func (s *Server) offeredRules(ctx context.Context, u user) ([]pve.HARule, bool, 
 	return rules, true, nil
 }
 
-// placesClusters tells whether the user may choose where a cluster's VMs go: VM.Allocate on the
-// workload pool, to create one, or on a cluster's pool beneath it, to change that one.
 func (s *Server) placesClusters(ctx context.Context, u user) (bool, error) {
 	all, err := s.Accounts.AllPrivileges(ctx, u.ticket)
 	if err != nil {
@@ -213,12 +188,9 @@ func (s *Server) placesClusters(ctx context.Context, u user) (bool, error) {
 type bridgeView struct {
 	pve.Bridge
 
-	// Usable tells whether the user may connect a cluster's VMs to it.
 	Usable bool `json:"usable"`
 }
 
-// dns answers with the DNS servers a node resolves with, which the setup offers the management
-// cluster.
 func (s *Server) dns(w http.ResponseWriter, r *http.Request, u user) {
 	dns, err := s.Accounts.DNS(r.Context(), u.ticket, r.PathValue("node"))
 	if err != nil {
@@ -228,7 +200,6 @@ func (s *Server) dns(w http.ResponseWriter, r *http.Request, u user) {
 	writeJSON(w, http.StatusOK, dns)
 }
 
-// nodeTimeZone answers with the time zone a node is set to, which the setup offers as the site's.
 func (s *Server) nodeTimeZone(w http.ResponseWriter, r *http.Request, u user) {
 	zone, err := s.Accounts.NodeTimeZone(r.Context(), u.ticket, r.PathValue("node"))
 	if err != nil {

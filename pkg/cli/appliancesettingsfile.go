@@ -18,8 +18,6 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/appliance"
 )
 
-// settingsGetCommand prints the whole settings object as the interface's settings API returns it,
-// with the secrets it masks still masked.
 func (o *applianceOptions) settingsGetCommand() *cobra.Command {
 	output := outputYAML
 	cmd := &cobra.Command{
@@ -43,7 +41,6 @@ masks, such as the proxy's password, stays masked. Edit the output and send it b
 	return cmd
 }
 
-// settingsApplyCommand sends a whole settings object back through the route the interface saves with.
 func (o *applianceOptions) settingsApplyCommand() *cobra.Command {
 	var file, passphraseFile string
 	var dryRun, addRoots, noWait bool
@@ -70,7 +67,6 @@ appliance requires comes from --passphrase-file or KUBEHENGE_PASSPHRASE.`,
 				return err
 			}
 			change.edits = []func(*appliance.Settings){func(s *appliance.Settings) {
-				// The bundle is derived from the site CA, so one printed for an earlier site CA goes.
 				if want.SiteCA != s.SiteCA {
 					want.SiteBundle = ""
 				}
@@ -90,8 +86,6 @@ appliance requires comes from --passphrase-file or KUBEHENGE_PASSPHRASE.`,
 	return cmd
 }
 
-// applySettingsFile saves the file's settings, as the interface's Setup page does even when they are the
-// saved ones, so that a failed apply can be tried again. A dry run only lists the differences.
 func applySettingsFile(ctx context.Context, cmd *cobra.Command, s *applianceSession, want *appliance.Settings, dryRun bool, change *settingsChange) error {
 	saved, _, err := savedSettings(ctx, s)
 	if err != nil {
@@ -110,7 +104,6 @@ func applySettingsFile(ctx context.Context, cmd *cobra.Command, s *applianceSess
 	return change.applyAndSay(ctx, cmd, s)
 }
 
-// readSettingsFile reads settings as YAML or JSON, refusing a field the settings do not have.
 func readSettingsFile(cmd *cobra.Command, file string) (*appliance.Settings, error) {
 	var raw []byte
 	var err error
@@ -129,7 +122,6 @@ func readSettingsFile(cmd *cobra.Command, file string) (*appliance.Settings, err
 	return &s, nil
 }
 
-// settingsDiff lists, by field path, what a settings file changes in the saved settings.
 func settingsDiff(saved, want *appliance.Settings) ([]string, error) {
 	a, err := settingsTree(saved)
 	if err != nil {
@@ -156,7 +148,6 @@ func settingsTree(s *appliance.Settings) (any, error) {
 	return tree, nil
 }
 
-// diffTree walks two decoded objects together and lines the fields that differ. A list is one value.
 func diffTree(path string, a, b any, out *[]string) {
 	am, aok := a.(map[string]any)
 	bm, bok := b.(map[string]any)

@@ -29,53 +29,33 @@ import (
 )
 
 const (
-	// notifyEvery is how often the appliance looks for what to tell.
-	notifyEvery = time.Minute
-	// notifyHold is how long a problem stands before it is told, so that what a cluster passes
-	// through (a node joining, a controller rolling, a pod restarting once) is not.
-	notifyHold = 5 * time.Minute
-	// notifyRunsKept is how long a failed run told is remembered, a day past the runs page keeping
-	// it.
-	notifyRunsKept = runsFailedShown + 24*time.Hour
-	// notifyBatch is the most notices one pass sends one by one. More, as when the management
-	// cluster stops answering and every cluster with it, go as one.
-	notifyBatch = 5
-	// notifyOutOfSupportEvery is how often a cluster on a Kubernetes minor past support is told
-	// again while it stays there.
+	notifyEvery             = time.Minute
+	notifyHold              = 5 * time.Minute
+	notifyRunsKept          = runsFailedShown + 24*time.Hour
+	notifyBatch             = 5
 	notifyOutOfSupportEvery = 30 * 24 * time.Hour
 
-	// certificateRenewEvery is how often the interface's certificate is looked at for renewal.
 	certificateRenewEvery = 24 * time.Hour
 
 	notifyStateFile             = "notifications.json"
 	notifyStateMode fs.FileMode = 0o600
 )
 
-// notifyState is what has been told, kept in the appliance's folder so that a restart tells
-// nothing twice.
 type notifyState struct {
-	// Since is when the appliance first looked with a target to tell. A run that failed before
-	// is not told.
 	Since    time.Time                 `json:"since"`
 	Problems map[string]*notifyProblem `json:"problems"`
-	// Runs are the failed runs told, by key, with when they were.
-	Runs map[string]time.Time `json:"runs"`
-	// Sent is each target's last sending.
-	Sent map[string]notifySent `json:"sent"`
-	// Queue holds the notices some target has not yet taken, oldest first.
-	Queue []*notifyPending `json:"queue,omitempty"`
-	// Backoff is how long each target that failed is left alone.
-	Backoff map[string]notifyBackoff `json:"backoff,omitempty"`
+	Runs     map[string]time.Time      `json:"runs"`
+	Sent     map[string]notifySent     `json:"sent"`
+	Queue    []*notifyPending          `json:"queue,omitempty"`
+	Backoff  map[string]notifyBackoff  `json:"backoff,omitempty"`
 }
 
-// notifyPending is a notice with the targets that still owe it.
 type notifyPending struct {
 	notify.Notice
 
 	Queued time.Time `json:"queued"`
 	Left   []string  `json:"left"`
-	// Keys are the problems and runs the notice told, so that they are raised again if it expires.
-	Keys []string `json:"keys,omitempty"`
+	Keys   []string  `json:"keys,omitempty"`
 }
 
 type notifyBackoff struct {
@@ -86,57 +66,36 @@ type notifyBackoff struct {
 type notifyProblem struct {
 	notify.Notice
 
-	// Seen is when the problem began, or was first seen.
-	Seen time.Time `json:"seen"`
-	Told bool      `json:"told"`
-	// ToldAt is when it was last told, for a notice that repeats.
+	Seen   time.Time `json:"seen"`
+	Told   bool      `json:"told"`
 	ToldAt time.Time `json:"toldAt,omitzero"`
 }
 
 const (
-	// notifyRetryCap is the longest a failing target is left alone. Its wait starts at notifyEvery and
-	// doubles with each failure.
-	notifyRetryCap = time.Hour
-	// notifyQueueKept is how long a notice that some target did not take is tried for.
+	notifyRetryCap  = time.Hour
 	notifyQueueKept = 24 * time.Hour
 )
 
-// notifyRepeatEvery is how often a missing management backup or export is told again while it
-// stands: nobody else will notice it before it is too late.
 const notifyRepeatEvery = 7 * 24 * time.Hour
 
-// notifyEtcdBackupsKey is the problem that the management cluster's etcd is not backed up.
 const notifyEtcdBackupsKey = "management/etcd-backups"
 
-// notifyUpgradeWaitKey is the problem that the automatic management-cluster upgrade waits for busy clusters.
 const notifyUpgradeWaitKey = "management/upgrade-waiting"
 
-// notifyCertificateKey is the problem that the interface gave up getting its certificate from ACME.
 const notifyCertificateKey = "management/certificate"
 
-// notifyCredentialsKey and notifyInterfaceCertificateKey are the problems that the management
-// cluster's admin credentials, or the certificate the installer made for the interface, run out
-// soon. Nothing renews either by itself. notifyEtcdCredentialsKey is the problem that the etcd
-// backups' talosconfig, which the appliance renews daily, is about to run out all the same.
 const (
 	notifyCredentialsKey          = "management/credentials-expire"
 	notifyInterfaceCertificateKey = "management/interface-certificate-expires"
 	notifyEtcdCredentialsKey      = "management/etcd-credentials"
 	credentialsWarnBefore         = certificateWarningDays * 24 * time.Hour
-	// etcdCredentialsWarnBefore leaves the daily renewal, which starts at 30 days, two weeks of tries.
-	etcdCredentialsWarnBefore = 14 * 24 * time.Hour
+	etcdCredentialsWarnBefore     = 14 * 24 * time.Hour
 )
 
-// certificateWarningDays is how many days ahead the interface warns of a certificate or
-// credentials running out. It matches certificateWarningDays in web/src/certificate-expiry.ts.
 const certificateWarningDays = 30
 
-// notifyExportKey is the problem that the appliance's state was not exported since its backup
-// settings last changed.
 const notifyExportKey = "management/export"
 
-// notifyBackupsFailingKey is the problem that the management cluster's etcd backups fail. It
-// stands for the whole streak, so a retry tells nothing.
 const notifyBackupsFailingKey = "management/etcd-backups/failing"
 
 type notifySent struct {
@@ -145,19 +104,13 @@ type notifySent struct {
 	Error string    `json:"error,omitempty"`
 }
 
-// notifyFound is what one look found.
 type notifyFound struct {
 	problems []notify.Notice
 	runs     []notify.Notice
-	// read tells, for each cluster and for the management cluster (""), whether all of it was
-	// read. A problem of a cluster read only in part stays as it was.
-	read map[string]bool
-	// listed tells that the clusters were listed, so that a problem of one not among them, since
-	// deleted, goes without a word.
-	listed bool
+	read     map[string]bool
+	listed   bool
 }
 
-// notifier holds the state between looks. Its zero value is ready to use.
 type notifier struct {
 	mu      sync.Mutex
 	state   notifyState
@@ -165,7 +118,6 @@ type notifier struct {
 	targets []notify.Target
 }
 
-// notifyTargetsAt reads the targets' credentials in the interface's first namespace.
 func notifyTargetsAt(ctx context.Context, kube client.Client, namespace string, hc *http.Client) ([]notify.Target, []error) {
 	return notify.Targets(func(purpose string) (map[string][]byte, bool, error) {
 		var secret corev1.Secret
@@ -180,7 +132,6 @@ func notifyTargetsAt(ctx context.Context, kube client.Client, namespace string, 
 	}, hc)
 }
 
-// notifyLoop looks every notifyEvery until ctx ends.
 func (s *Server) notifyLoop(ctx context.Context) {
 	for {
 		s.notifyOnce(ctx)
@@ -192,7 +143,6 @@ func (s *Server) notifyLoop(ctx context.Context) {
 	}
 }
 
-// renewCertificateLoop gives the appliance CA's certificate its renewal once a day while running.
 func (s *Server) renewCertificateLoop(ctx context.Context) {
 	if s.Certificate == nil {
 		return
@@ -207,8 +157,6 @@ func (s *Server) renewCertificateLoop(ctx context.Context) {
 	}
 }
 
-// notifyOnce looks once and tells what it found. The notifier's lock is held only to change its
-// state, never while the cluster is read or a target is sent to.
 func (s *Server) notifyOnce(ctx context.Context) {
 	n := &s.notifier
 	n.mu.Lock()
@@ -224,8 +172,6 @@ func (s *Server) notifyOnce(ctx context.Context) {
 	if kube != nil {
 		var err error
 		if namespaces, err = s.namespaces(ctx, kube); err == nil && len(namespaces) > 0 {
-			// The targets last read stay while the management cluster does not answer, which is
-			// when they are needed most.
 			read, errs := notifyTargetsAt(ctx, kube, namespaces[0], s.NotifyClient)
 			for _, err := range errs {
 				s.Log.Warn("a notification target is not usable", "error", err)
@@ -259,7 +205,6 @@ func (s *Server) notifyOnce(ctx context.Context) {
 	s.send(ctx, n, tell)
 }
 
-// step folds what a look found into the state and returns what to tell.
 func (st *notifyState) step(now time.Time, found *notifyFound) []notify.Notice {
 	if st.Since.IsZero() {
 		st.Since = now
@@ -277,8 +222,6 @@ func (st *notifyState) step(now time.Time, found *notifyFound) []notify.Notice {
 	return tell
 }
 
-// repeatEvery is how long a problem that stands is told again after it was last told. Most are
-// told once, so for them it is never.
 func repeatEvery(key string) time.Duration {
 	switch {
 	case strings.HasSuffix(key, "/"+outOfSupportWhat):
@@ -289,7 +232,6 @@ func repeatEvery(key string) time.Duration {
 	return time.Duration(math.MaxInt64)
 }
 
-// stepProblems records the problems found and tells those that have stood notifyHold.
 func (st *notifyState) stepProblems(now time.Time, found []notify.Notice) []notify.Notice {
 	var tell []notify.Notice
 	for i := range found {
@@ -302,7 +244,6 @@ func (st *notifyState) stepProblems(now time.Time, found []notify.Notice) []noti
 			}
 			st.Problems[f.Key] = p
 		}
-		// A warning that turns into an error is told again.
 		if p.Told && f.Severity == notify.Error && p.Severity != notify.Error {
 			p.Told = false
 		}
@@ -319,8 +260,6 @@ func (st *notifyState) stepProblems(now time.Time, found []notify.Notice) []noti
 	return tell
 }
 
-// stepResolved drops the problems no longer found where they were looked for, and tells those
-// that were told.
 func (st *notifyState) stepResolved(now time.Time, found *notifyFound) []notify.Notice {
 	present := map[string]bool{}
 	for i := range found.problems {
@@ -346,7 +285,6 @@ func (st *notifyState) stepResolved(now time.Time, found *notifyFound) []notify.
 	return tell
 }
 
-// stepRuns tells each failed run once, unless it failed before the first look.
 func (st *notifyState) stepRuns(found []notify.Notice) []notify.Notice {
 	var tell []notify.Notice
 	for i := range found {
@@ -362,9 +300,6 @@ func (st *notifyState) stepRuns(found []notify.Notice) []notify.Notice {
 	return tell
 }
 
-// send queues what to tell, as one notice when there are more than notifyBatch, and sends the queue
-// to the targets. A target that fails is left alone for longer each time, and its notices wait for
-// it, while the others have theirs. The lock is held only to read and change the state.
 func (s *Server) send(ctx context.Context, n *notifier, tell []notify.Notice) {
 	now := s.now()
 	n.mu.Lock()
@@ -421,7 +356,6 @@ func (s *Server) send(ctx context.Context, n *notifier, tell []notify.Notice) {
 	s.saveNotifyState(&n.state)
 }
 
-// enqueue queues the notices, as one when there are more than notifyBatch.
 func (st *notifyState) enqueue(tell []notify.Notice, kinds []string, now time.Time) {
 	keys := make([]string, len(tell))
 	for i := range tell {
@@ -435,8 +369,6 @@ func (st *notifyState) enqueue(tell []notify.Notice, kinds []string, now time.Ti
 	}
 }
 
-// raiseAgain marks what an expired notice told as untold, so that the next look raises it again while
-// it holds. A Resolved notice has nothing to raise.
 func (st *notifyState) raiseAgain(p *notifyPending) {
 	if p.Severity == notify.Resolved {
 		return
@@ -455,10 +387,8 @@ type notifyOutcome struct {
 	err  error
 }
 
-// notifyBackoffDoublings caps the doubling before notifyRetryCap would, so the shift cannot overflow.
 const notifyBackoffDoublings = 6
 
-// record notes one send: a target that took it no longer owes it, one that did not waits longer.
 func (st *notifyState) record(o notifyOutcome, now time.Time) {
 	sent := notifySent{At: now, Title: o.item.Title}
 	var rejected *notify.RejectedError
@@ -479,7 +409,6 @@ func (st *notifyState) record(o notifyOutcome, now time.Time) {
 	st.Sent[o.kind] = sent
 }
 
-// oneNotice is one notice for many, the worst first.
 func oneNotice(tell []notify.Notice, now time.Time) notify.Notice {
 	worstFirst := []string{notify.Error, notify.Warning, notify.Info, notify.Resolved}
 	rank := func(n notify.Notice) int { return slices.Index(worstFirst, n.Severity) }
@@ -495,8 +424,6 @@ func oneNotice(tell []notify.Notice, now time.Time) notify.Notice {
 	}
 }
 
-// findBackupGaps adds the problems of the management cluster's recovery: etcd backups that are
-// off and not dismissed, and an export of the appliance's state that is out of date.
 func (s *Server) findBackupGaps(found *notifyFound) {
 	if s.Appliance == nil {
 		return
@@ -530,9 +457,6 @@ func (s *Server) findBackupGaps(found *notifyFound) {
 	}
 }
 
-// findExpiries adds the problems of what only an administrator renews and the banner warns of: the
-// management cluster's admin credentials, and a certificate the installer made. ACME and the
-// appliance's own CA renew their certificates themselves.
 func (s *Server) findExpiries(found *notifyFound) {
 	link := s.notifyLink("/administration")
 	if s.Appliance != nil {
@@ -551,8 +475,6 @@ func (s *Server) findExpiries(found *notifyFound) {
 	}
 }
 
-// runsOutSoon tells whether an instant is less than certificateWarningDays away, or has passed.
-// The zero time, which is not known, does not.
 func (s *Server) runsOutSoon(at time.Time) bool {
 	return !at.IsZero() && at.Sub(s.now()) < certificateWarningDays*24*time.Hour
 }
@@ -564,8 +486,6 @@ func (s *Server) expiryTitle(soon, past string, at time.Time) string {
 	return soon + " on " + at.UTC().Format(time.DateOnly)
 }
 
-// findEtcdCredentials warns that the etcd backups' talosconfig ends soon. The daily renewal starts at
-// 30 days, so the warning waits for the last two weeks of its tries.
 func (s *Server) findEtcdCredentials(found *notifyFound) {
 	if s.Appliance == nil {
 		return
@@ -586,8 +506,6 @@ func (s *Server) findEtcdCredentials(found *notifyFound) {
 	})
 }
 
-// findManagement adds the management cluster's problems: not answering, a node not ready, or a
-// controller with fewer replicas ready than wanted.
 func (s *Server) findManagement(ctx context.Context, kube client.Client, namespaces managedNamespaces, found *notifyFound) {
 	link := s.notifyLink("/administration")
 	if kube == nil {
@@ -630,8 +548,6 @@ func (s *Server) findManagement(ctx context.Context, kube client.Client, namespa
 	found.problems = append(found.problems, s.proxmoxProblems(ctx, kube, link)...)
 }
 
-// proxmoxProblems are the controller's view of the Proxmox VE API: not answering, and each token
-// that is refused or lacks a privilege.
 func (s *Server) proxmoxProblems(ctx context.Context, kube client.Client, link string) []notify.Notice {
 	reach := s.proxmoxReach(ctx, kube)
 	if reach == nil {
@@ -652,8 +568,6 @@ func (s *Server) proxmoxProblems(ctx context.Context, kube client.Client, link s
 	return out
 }
 
-// findClusters adds every Kubehenge cluster's problems, as its health page shows them, and its
-// failed runs.
 func (s *Server) findClusters(ctx context.Context, kube client.Client, namespaces managedNamespaces, found *notifyFound) {
 	var list clusterv1.ClusterList
 	if err := kube.List(ctx, &list); err != nil {
@@ -704,9 +618,6 @@ func (s *Server) findClusters(ctx context.Context, kube client.Client, namespace
 	}
 }
 
-// clusterProblems are the errors and warnings of a cluster's health page, and those of
-// Kubehenge's controller that the page shows elsewhere. Whether the page read all of the cluster
-// comes with them.
 func (s *Server) clusterProblems(c *clusterv1.Cluster, v *healthView) ([]notify.Notice, bool) {
 	if !c.DeletionTimestamp.IsZero() && trueCondition(c, provisioner.DeletionStalledCondition) == nil {
 		return nil, true
@@ -747,7 +658,6 @@ func (s *Server) clusterProblems(c *clusterv1.Cluster, v *healthView) ([]notify.
 	return out, !unreachable
 }
 
-// failedRuns are the failed runs among list, each keyed by its run and when it ended.
 func (s *Server) failedRuns(list []runView, cluster string) []notify.Notice {
 	var out []notify.Notice
 	for i := range list {
@@ -773,8 +683,6 @@ func (s *Server) failedRuns(list []runView, cluster string) []notify.Notice {
 	return out
 }
 
-// clusterName is how a notice names a cluster: its name, with its namespace where that is not the
-// interface's own.
 func (s *Server) clusterName(c *clusterv1.Cluster) string {
 	if c.Namespace == s.Namespace {
 		return c.Name
@@ -817,7 +725,6 @@ func (s *Server) loadNotifyState() notifyState {
 	return st
 }
 
-// saveNotifyState writes the state whole or not at all.
 func (s *Server) saveNotifyState(st *notifyState) {
 	path := s.notifyStatePath()
 	if path == "" {
@@ -835,7 +742,6 @@ func (s *Server) saveNotifyState(st *notifyState) {
 	}
 }
 
-// notificationView is a target's last sending, for the Administration page.
 type notificationView struct {
 	Kind  string     `json:"kind"`
 	At    *time.Time `json:"at,omitempty"`
@@ -843,7 +749,6 @@ type notificationView struct {
 	Error string     `json:"error,omitempty"`
 }
 
-// notifications answers with each target's last sending.
 func (s *Server) notifications(w http.ResponseWriter, r *http.Request, u user) {
 	if !s.require(w, r, u, "/", setupPrivileges...) {
 		return
@@ -863,7 +768,6 @@ func (s *Server) notifications(w http.ResponseWriter, r *http.Request, u user) {
 	writeJSON(w, http.StatusOK, out)
 }
 
-// testNotifications sends a notice to every target stored, and answers with how each went.
 func (s *Server) testNotifications(w http.ResponseWriter, r *http.Request, u user) {
 	if !s.require(w, r, u, "/", setupPrivileges...) {
 		return

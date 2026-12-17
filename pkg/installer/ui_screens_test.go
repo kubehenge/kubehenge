@@ -15,15 +15,12 @@ func (u *ui) up(n int) {
 	}
 }
 
-// answer presses enter and waits for the next question.
 func (u *ui) answer(next string) {
 	u.t.Helper()
 	u.enter(1)
 	u.waitFor(next)
 }
 
-// manyNetworks gives the node the networks of a larger site: two bridges and n SDN VNets, the
-// first of them tagged and carrying a subnet.
 func manyNetworks(h *harness, n int) {
 	vnets := make([]string, n)
 	for i := range n {
@@ -36,8 +33,6 @@ func manyNetworks(h *harness, n int) {
 	h.exec.on("ip -4 -o addr show dev vmbr1", "")
 }
 
-// An address outside the subnet of the network is asked about before it is used, and the answer
-// decides whether the installer goes on with it.
 func TestUIAddressOutsideTheSubnetIsConfirmed(t *testing.T) {
 	t.Parallel()
 	for _, sz := range screens {
@@ -64,7 +59,6 @@ func TestUIAddressOutsideTheSubnetIsConfirmed(t *testing.T) {
 	}
 }
 
-// The IPv6 questions: the address mode, the static address and gateway, and the dual-stack summary.
 func TestUIIPv6Forms(t *testing.T) {
 	t.Parallel()
 	for _, sz := range screens {
@@ -110,7 +104,6 @@ func TestUIIPv6Forms(t *testing.T) {
 	}
 }
 
-// Both families: the IPv4 address is static, the IPv6 address comes from router advertisements.
 func TestUIDualStackSummary(t *testing.T) {
 	t.Parallel()
 	for _, sz := range screens {
@@ -138,8 +131,6 @@ func TestUIDualStackSummary(t *testing.T) {
 	}
 }
 
-// The DNS question where the node's resolver is local, the two storage questions where several
-// storages fit, and the question about the Proxmox VE entry.
 func TestUIDNSStorageAndEntryForms(t *testing.T) {
 	t.Parallel()
 	for _, sz := range screens {
@@ -175,8 +166,6 @@ func TestUIDNSStorageAndEntryForms(t *testing.T) {
 	}
 }
 
-// Another network than the one the node's route is on leaves the route's VLAN behind, and asks for
-// the VLAN again.
 func TestUIChangingTheNetworkDropsTheRoutesVLAN(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, opts{})
@@ -208,7 +197,6 @@ func TestUIChangingTheNetworkDropsTheRoutesVLAN(t *testing.T) {
 	u.finish()
 }
 
-// Each network is one line with its kind, zone, tag, subnet and alias, the node's own marked.
 func TestUINetworkListNamesEachNetwork(t *testing.T) {
 	t.Parallel()
 	for _, sz := range screens {
@@ -235,7 +223,6 @@ func TestUINetworkListNamesEachNetwork(t *testing.T) {
 	}
 }
 
-// A row wraps only past the terminal's width: at 80 columns a label that fills them stays one line.
 func TestUINetworkListWrapsOnlyPastTheTerminalWidth(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, opts{})
@@ -256,8 +243,6 @@ func TestUINetworkListWrapsOnlyPastTheTerminalWidth(t *testing.T) {
 	u.finish()
 }
 
-// With more networks than the screen has lines the list is filtered by typing, and what matches
-// fits the 80 by 24 screen.
 func TestUINetworkListFiltersAtEightyByTwentyFour(t *testing.T) {
 	t.Parallel()
 	for _, sz := range screens {
@@ -286,8 +271,6 @@ func TestUINetworkListFiltersAtEightyByTwentyFour(t *testing.T) {
 	}
 }
 
-// Several cautions stay whole on the smallest screen, each with its fix, and the choice is still
-// shown. One address is as long as an IPv4 address gets.
 func TestUISummaryWithSeveralCautions(t *testing.T) {
 	t.Parallel()
 	cautions := []string{
@@ -323,8 +306,6 @@ func TestUISummaryWithSeveralCautions(t *testing.T) {
 	}
 }
 
-// The words of the screens: rows named by what they hold, the failure keeping the install step lit,
-// and the failure's action and log on rows of their own.
 func TestUIWording(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, opts{dhcp: true})

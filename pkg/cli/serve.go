@@ -39,16 +39,11 @@ import (
 )
 
 const (
-	defaultSessionMaxAge = 8 * time.Hour
-	// defaultCLISessionMaxAge lets a script signed in once a week keep running.
+	defaultSessionMaxAge    = 8 * time.Hour
 	defaultCLISessionMaxAge = 7 * 24 * time.Hour
-	// releaseChannelTimeout bounds a read of RKE2's and k3s's release channels, which a wizard
-	// waits on.
-	releaseChannelTimeout = 30 * time.Second
-	// interfaceRequestTimeout bounds the interface's own requests. Headlamp's run on.
+	releaseChannelTimeout   = 30 * time.Second
 	interfaceRequestTimeout = 5 * time.Minute
-	// shutdownTimeout is how long requests under way may take to finish on shutdown.
-	shutdownTimeout = 10 * time.Second
+	shutdownTimeout         = 10 * time.Second
 	// jobStopTimeout is how long an interrupted run has to write its state on shutdown. It stays
 	// under kubehenge.service's TimeoutStopSec, which stays under the 180 seconds Proxmox VE gives
 	// a container to shut down for a migration.
@@ -60,22 +55,19 @@ const (
 	defaultHTTPSPort  = 443
 )
 
-// serveOptions are the serve command's flags.
 type serveOptions struct {
-	s            ui.Server
-	a            appliance.Appliance
-	updateSpool  string
-	releaseIndex string
-	listen       string
-	httpListen   string
-	certFile     string
-	keyFile      string
-	logs         logOptions
-	// stderr takes the logs in place of os.Stderr, for tests that read the bound address.
-	stderr   io.Writer
-	demo     bool
-	demoTime string
-	// listenChanged tells whether --listen was given, which the demo's own default yields to.
+	s             ui.Server
+	a             appliance.Appliance
+	updateSpool   string
+	releaseIndex  string
+	listen        string
+	httpListen    string
+	certFile      string
+	keyFile       string
+	logs          logOptions
+	stderr        io.Writer
+	demo          bool
+	demoTime      string
 	listenChanged bool
 
 	trustedProxies []string
@@ -148,16 +140,12 @@ on a loopback address only.`,
 	return cmd
 }
 
-// demoListen is where the demo serves unless --listen says otherwise: plain HTTP stays on the
-// machine it runs on.
 const demoListen = "127.0.0.1:8443"
 
-// timeServersDefault is the list KUBEHENGE_TIME_SERVERS holds, split at commas and spaces.
 func timeServersDefault() []string {
 	return strings.FieldsFunc(os.Getenv("KUBEHENGE_TIME_SERVERS"), func(r rune) bool { return r == ',' || unicode.IsSpace(r) })
 }
 
-// trustedProxiesDefault is the list KUBEHENGE_TRUSTED_PROXIES holds, split at commas and spaces.
 func trustedProxiesDefault() []string {
 	return strings.FieldsFunc(os.Getenv("KUBEHENGE_TRUSTED_PROXIES"), func(r rune) bool { return r == ',' || unicode.IsSpace(r) })
 }
@@ -245,7 +233,6 @@ func (o *serveOptions) run(ctx context.Context, conn *pve.Config) error {
 	return o.serve(ctx)
 }
 
-// checkServeFlags refuses the flags the interface cannot serve with outside the demo.
 func (o *serveOptions) checkServeFlags() error {
 	if o.certFile == "" || o.keyFile == "" {
 		return errors.New("--tls-cert and --tls-key are required: the interface carries Proxmox VE passwords and is served over HTTPS only")
@@ -264,8 +251,6 @@ func (o *serveOptions) checkServeFlags() error {
 	return nil
 }
 
-// runDemo serves the interface over sample clusters held in memory. Nothing it does reaches a
-// Proxmox VE host or a cluster: every client behind the interface is the demo's own.
 func (o *serveOptions) runDemo(ctx context.Context) error {
 	if (o.certFile == "") != (o.keyFile == "") {
 		return errors.New("--tls-cert and --tls-key go together")
@@ -307,7 +292,6 @@ func (o *serveOptions) runDemo(ctx context.Context) error {
 	return o.serve(ctx)
 }
 
-// loopback tells whether a listen address names a loopback address or localhost.
 func loopback(addr string) bool {
 	host, _, err := net.SplitHostPort(addr)
 	if err != nil {
@@ -330,7 +314,6 @@ func interfaceScheme() (*runtime.Scheme, error) {
 	return scheme, nil
 }
 
-// managementKube is a client of the management cluster with the types the CLI reads and writes.
 func managementKube(cfg *rest.Config) (client.Client, error) {
 	scheme, err := interfaceScheme()
 	if err != nil {
@@ -347,7 +330,6 @@ func newClient(cfg *rest.Config, scheme *runtime.Scheme) (client.Client, error) 
 	return c, nil
 }
 
-// readProxmoxCA reads the CA the appliance needs, which the management cluster verifies the API with.
 func readProxmoxCA(conn *pve.Config) ([]byte, error) {
 	if conn.CAFile == "" {
 		return nil, errors.New("--proxmox-ca is required in the appliance: the management cluster verifies the Proxmox VE API with it")
@@ -359,8 +341,6 @@ func readProxmoxCA(conn *pve.Config) ([]byte, error) {
 	return ca, nil
 }
 
-// setUpAppliance makes the interface the appliance's, which sets up the management cluster, builds
-// templates and upgrades itself.
 func (o *serveOptions) setUpAppliance(conn *pve.Config) error {
 	s, a := &o.s, &o.a
 	ca, err := readProxmoxCA(conn)
@@ -392,7 +372,6 @@ func (o *serveOptions) setUpAppliance(conn *pve.Config) error {
 		}
 	}
 	s.Appliance = a
-	// Read when asked: the appliance writes the kubeconfig once it has set the management cluster up.
 	s.NewClientset = func() (kubernetes.Interface, error) {
 		kubeconfig, readErr := os.ReadFile(a.KubeconfigPath())
 		if readErr != nil {
@@ -418,7 +397,6 @@ func (o *serveOptions) setUpAppliance(conn *pve.Config) error {
 	return nil
 }
 
-// setUpTemplates lets the interface build, list and offer templates as the signed-in user.
 func setUpTemplates(s *ui.Server, a *appliance.Appliance, pveConfig pve.Config) {
 	s.MakeTemplate = func(ctx context.Context, t *pve.Ticket, b templates.Builder, tpl *templates.Template) (int, error) {
 		session, connErr := pve.ConnectSession(pveConfig, t)
@@ -445,7 +423,6 @@ func setUpTemplates(s *ui.Server, a *appliance.Appliance, pveConfig pve.Config) 
 	}
 }
 
-// readSites reads where the storages and templates can be used, as the signed-in user.
 func readSites(ctx context.Context, conn pve.Config, t *pve.Ticket) (*provisioner.Sites, error) {
 	session, err := pve.ConnectSession(conn, t)
 	if err != nil {
@@ -458,7 +435,6 @@ func readSites(ctx context.Context, conn pve.Config, t *pve.Ticket) (*provisione
 	return sites, nil
 }
 
-// setUpHeadlamp puts the shared Headlamp behind the interface's sign-in, when asked for.
 func (o *serveOptions) setUpHeadlamp() error {
 	if o.headlampListen == "" {
 		return nil
@@ -483,9 +459,6 @@ func (o *serveOptions) setUpHeadlamp() error {
 	return nil
 }
 
-// loadCertificate has the interface serve the certificate of --tls-cert and --tls-key, or the one an
-// administrator gave it, which the appliance's directory keeps. Container backups hold that
-// directory, so a restore serves the certificate the administrator chose.
 func (o *serveOptions) loadCertificate(now time.Time) error {
 	o.s.Certificate = ui.NewInterfaceCertificate(o.a.Dir, o.certFile, o.keyFile)
 	if _, port, err := net.SplitHostPort(o.headlampListen); err == nil {
@@ -507,7 +480,6 @@ func (o *serveOptions) loadCertificate(now time.Time) error {
 	return o.s.Certificate.Load(now, o.s.Log) //nolint:wrapcheck // the error names the flags already
 }
 
-// serve runs the interface and, with it, Headlamp's port until ctx ends or one of them stops.
 func (o *serveOptions) serve(ctx context.Context) error {
 	s := &o.s
 	ctx, cancel := context.WithCancel(ctx)
@@ -533,11 +505,8 @@ func (o *serveOptions) serve(ctx context.Context) error {
 			servers = append(servers, newPlainServer(o.httpListen, manager.HTTPHandler()))
 		}
 	}
-	// Every address is bound before any server runs, so one that cannot be bound is reported and no
-	// line claims it is served. The loops above are stopped and waited for as on any other exit.
 	listeners, err := o.listenAll(ctx, servers)
 	if err != nil {
-		// A stop during start-up is a clean stop, also when it cut short the lookup of a name.
 		stopped := ctx.Err() != nil
 		cancel()
 		wg.Wait()
@@ -547,7 +516,6 @@ func (o *serveOptions) serve(ctx context.Context) error {
 		return fmt.Errorf("serving: %w", err)
 	}
 	if o.a.Dir != "" {
-		// Once the interface listens, so what the announcement draws in is answered.
 		wg.Go(func() { o.a.AnnounceAddresses(ctx) })
 	}
 	wg.Go(func() {
@@ -567,9 +535,6 @@ func (o *serveOptions) serve(ctx context.Context) error {
 			go func() { errs <- srv.ServeTLS(listeners[i], "", "") }()
 		}
 	}
-	// The first to stop takes the others down with it. The process ends when serve returns, so it
-	// waits for the servers' shutdown, which lets the requests under way finish, and for the loops
-	// that write the appliance's files.
 	err = <-errs
 	cancel()
 	wg.Wait()
@@ -579,7 +544,6 @@ func (o *serveOptions) serve(ctx context.Context) error {
 	return fmt.Errorf("serving: %w", err)
 }
 
-// listenAll binds each server's address, in order. When one fails it closes those already bound.
 func (o *serveOptions) listenAll(ctx context.Context, servers []*http.Server) ([]net.Listener, error) {
 	var lc net.ListenConfig
 	listeners := make([]net.Listener, 0, len(servers))
@@ -597,8 +561,6 @@ func (o *serveOptions) listenAll(ctx context.Context, servers []*http.Server) ([
 	return listeners, nil
 }
 
-// address is where srv listens. An empty address is the scheme's port, as net/http's
-// ListenAndServe and ListenAndServeTLS read it, where a bare Listen would pick a random one.
 func (o *serveOptions) address(srv *http.Server) string {
 	switch {
 	case srv.Addr != "":
@@ -610,13 +572,10 @@ func (o *serveOptions) address(srv *http.Server) string {
 	}
 }
 
-// servesPlain tells whether srv answers in plain HTTP: the ACME listener, and every server of a
-// demo without --tls-cert.
 func (o *serveOptions) servesPlain(srv *http.Server) bool {
 	return o.certFile == "" || srv.TLSConfig == nil
 }
 
-// logOutput is where the logs go.
 func (o *serveOptions) logOutput() io.Writer {
 	if o.stderr == nil {
 		return os.Stderr
@@ -624,7 +583,6 @@ func (o *serveOptions) logOutput() io.Writer {
 	return o.stderr
 }
 
-// httpsServers are the interface's server and, when Headlamp is set up, Headlamp's.
 func (o *serveOptions) httpsServers() []*http.Server {
 	s := &o.s
 	servers := []*http.Server{newServer(o.listen, s.Handler(), interfaceRequestTimeout)}
@@ -634,18 +592,13 @@ func (o *serveOptions) httpsServers() []*http.Server {
 	if o.certFile == "" {
 		return servers
 	}
-	// Both listeners read the certificate on each handshake, so a change reaches the next connection
-	// and no restart.
 	for _, srv := range servers {
 		srv.TLSConfig.GetCertificate = s.Certificate.GetCertificate
 	}
-	// Only the interface's listener answers ACME's TLS challenge.
 	servers[0].TLSConfig.GetConfigForClient = s.Certificate.ConfigForClient(servers[0].TLSConfig)
 	return servers
 }
 
-// newServer serves h over HTTPS. A timeout of 0 lets requests run on: a watch or a terminal through
-// Headlamp lasts as long as the user keeps it open.
 func newServer(addr string, h http.Handler, timeout time.Duration) *http.Server {
 	readTimeout := time.Duration(0)
 	if timeout != 0 {
@@ -663,8 +616,6 @@ func newServer(addr string, h http.Handler, timeout time.Duration) *http.Server 
 	}
 }
 
-// newPlainServer serves h over plain HTTP, for the answers to ACME's http-01 proof and the redirect
-// to https that every other request gets.
 func newPlainServer(addr string, h http.Handler) *http.Server {
 	return &http.Server{
 		Addr: addr, Handler: h,
@@ -673,7 +624,6 @@ func newPlainServer(addr string, h http.Handler) *http.Server {
 	}
 }
 
-// listenPort is the port of a listen address, 443 when it names none.
 func listenPort(addr string) (int, error) {
 	_, port, err := net.SplitHostPort(addr)
 	if err != nil {
@@ -694,16 +644,11 @@ func applianceVMIDDefault() int {
 	return id
 }
 
-// knowTheAppliance tells the interface the appliance's MAC and IP addresses, by which it finds its
-// guest in Proxmox VE and notices an address its certificate is not for. It also reads the use of
-// the disk holding the appliance's state in dir.
 func knowTheAppliance(s *ui.Server, dir string) {
 	s.DiskUse = func() (uint64, uint64, error) { return backupstore.DiskUse(dir) }
 	s.ApplianceMACs, s.OwnAddresses = ownMACs(), ownAddresses
 }
 
-// ownAddresses are the addresses of this machine others may reach it at: neither loopback nor
-// link-local.
 func ownAddresses() []netip.Addr {
 	addrs, err := net.InterfaceAddrs()
 	if err != nil {
@@ -718,8 +663,6 @@ func ownAddresses() []netip.Addr {
 	return own
 }
 
-// ownMACs are the MAC addresses of this machine's network interfaces, by which the appliance finds
-// its own guest in Proxmox VE.
 func ownMACs() []string {
 	ifaces, err := net.Interfaces()
 	if err != nil {

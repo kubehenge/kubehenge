@@ -11,7 +11,6 @@ import (
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 )
 
-// waitingCloud makes a delete wait for storage nfs until force is set, then leaves its volumes.
 type waitingCloud struct {
 	fakeCloud
 
@@ -27,7 +26,6 @@ func (w *waitingCloud) Remove(ctx context.Context, n Names, held Credentials, st
 	return []string{"the volumes of volume owner VM 4242 on storage nfs"}, nil
 }
 
-// machinesGone is a fixture whose machines are gone, so that the delete reaches Proxmox VE.
 func machinesGone(t *testing.T, cloud Cloud, edit func(*clusterv1.Cluster)) *deletionFixture {
 	t.Helper()
 	f := newDeletionFixture(t, cloud, edit)

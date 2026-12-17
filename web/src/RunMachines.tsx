@@ -14,21 +14,14 @@ const dots: Record<string, Health | "idle"> = {
   Deleting: "deleting",
 };
 
-// eventsOfMachine are the events about one machine: of the machine itself or of what Cluster API
-// makes for it, which an event names after its kind.
 function eventsOfMachine(events: HealthEvent[], name: string): HealthEvent[] {
   return events.filter((e) => e.object.split(" ").at(-1) === name);
 }
 
-/** StepHow says in what order a step takes its machines. */
 export function StepHow({ step }: { step: RunStep }): JSX.Element | null {
   return step.how === undefined ? null : <Info about={step.name}>{step.how}</Info>;
 }
 
-/**
- * StepMachines is the machines a step concerns, open while the step runs. A machine opens to the
- * events about it.
- */
 export function StepMachines({
   run,
   step,
@@ -138,23 +131,19 @@ function MachineRows({
   );
 }
 
-// bottomSlack is how many pixels short of its end a log still counts as read to the end.
 const bottomSlack = 8;
 
-// The runs the controller reports in events on the cluster, and which of its events are theirs.
 export const eventsOf: Partial<Record<RunInfo["kind"], (e: HealthEvent) => boolean>> = {
   "etcd-snapshot": (e) => e.action === "SnapshotEtcd" || e.action === "UploadEtcdSnapshots",
   "etcd-restore": (e) => e.action === "RestoreEtcd",
   change: () => true,
 };
 
-// stamp is when an event last happened: the time of day, with the date when it was not today.
 function stamp(iso: string, now = new Date()): string {
   const at = new Date(iso);
   return at.toDateString() === now.toDateString() ? timeOnly(at) : dateTime(at);
 }
 
-/** eventLines are those of a run's events its kind reports, in the order the server gives them. */
 export function eventLines(events: HealthEvent[], of: (e: HealthEvent) => boolean): string[] {
   return events
     .filter((e) => of(e))
@@ -164,10 +153,6 @@ export function eventLines(events: HealthEvent[], of: (e: HealthEvent) => boolea
     });
 }
 
-/**
- * useRunEvents reads what the controller and Cluster API reported of a run since it began, for a
- * run that keeps no log of its own. The server lists them in the order they were first seen.
- */
 export function useRunEvents(run: RunInfo): HealthEvent[] {
   const reads = eventsOf[run.kind] !== undefined && run.eventsSince !== undefined && run.cluster !== undefined;
   const { data } = usePoll(
@@ -177,7 +162,6 @@ export function useRunEvents(run: RunInfo): HealthEvent[] {
   return data ?? [];
 }
 
-// RunEvents is the events of a run, a calm stream: it follows new lines only while the reader is at its end.
 export function RunEvents({
   events,
   of,
@@ -194,7 +178,6 @@ export function RunEvents({
       el.scrollTop = el.scrollHeight;
     }
   });
-  // No events is no section: it would only say that nothing is there.
   if (text === "") {
     return null;
   }
@@ -216,7 +199,6 @@ export function RunEvents({
   );
 }
 
-// RunCluster names the cluster a run is for, or the appliance when it is for none.
 export function RunCluster({ run }: { run: RunInfo }): JSX.Element {
   const label = useClusterLabel();
   if (run.cluster === undefined) {

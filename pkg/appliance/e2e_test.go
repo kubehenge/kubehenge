@@ -15,11 +15,6 @@ import (
 	"k8s.io/client-go/tools/clientcmd"
 )
 
-// TestInterfaceKubeconfigEndToEnd makes the interface's kubeconfig from the admin kubeconfig in
-// KUBECONFIG, as the appliance does after an apply, and checks what it may do in the management
-// cluster: everything the interface needs and nothing more. KUBEHENGE_E2E_API_ENDPOINT is the
-// management cluster's API, such as https://192.0.2.10:6443; KUBEHENGE_E2E_NAMESPACE, if set, one of
-// the namespaces the module's extra_cluster_namespaces gives the interface.
 func TestInterfaceKubeconfigEndToEnd(t *testing.T) {
 	t.Parallel()
 	adminPath, endpoint := os.Getenv("KUBECONFIG"), os.Getenv("KUBEHENGE_E2E_API_ENDPOINT")
@@ -54,10 +49,8 @@ func TestInterfaceKubeconfigEndToEnd(t *testing.T) {
 	type access struct {
 		verb, group, resource, namespace string
 		want                             bool
-		// name is the one object a rule is limited to by name, when the check is of that.
-		name string
+		name                             string
 	}
-	// One of the module's extra_cluster_namespaces, when it was given any.
 	var extra []access
 	if ns := os.Getenv("KUBEHENGE_E2E_NAMESPACE"); ns != "" {
 		extra = []access{
@@ -116,7 +109,6 @@ func TestInterfaceKubeconfigEndToEnd(t *testing.T) {
 			t.Errorf("%s %s/%s %s in %q: allowed %v, want %v", c.verb, c.group, c.resource, c.name, c.namespace, review.Status.Allowed, c.want)
 		}
 	}
-	// The interface makes its next token with the one it has, and no other account's.
 	for account, want := range map[string]bool{interfaceAccount: true, "kubehenge-controller": false, "default": false} {
 		review, err := kube.AuthorizationV1().SelfSubjectAccessReviews().Create(ctx, &authorizationv1.SelfSubjectAccessReview{
 			Spec: authorizationv1.SelfSubjectAccessReviewSpec{ResourceAttributes: &authorizationv1.ResourceAttributes{

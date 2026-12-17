@@ -14,8 +14,6 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 )
 
-// A kubectl delete of a copy's record waits until the volume is deleted, and the translation of the
-// copy's name goes on meanwhile.
 func TestDeletedRecordWaitsForTheVolumeToBeDeleted(t *testing.T) {
 	t.Parallel()
 	pve := newFakePVE()
@@ -43,7 +41,6 @@ func TestDeletedRecordWaitsForTheVolumeToBeDeleted(t *testing.T) {
 	}
 }
 
-// A copy that did not happen leaves no record, finalizer or not.
 func TestForgottenCopyDropsItsRecordWithTheFinalizer(t *testing.T) {
 	t.Parallel()
 	pve := newFakePVE()

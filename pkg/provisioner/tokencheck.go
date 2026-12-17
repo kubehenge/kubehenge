@@ -19,53 +19,34 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
-// ProxmoxAccessRefusedCondition is true on a Cluster while the Proxmox VE token of its cloud
-// controller manager and CSI plugin is refused or lacks a privilege it needs.
 const ProxmoxAccessRefusedCondition = "ProxmoxAccessRefused"
 
-// The ways a token fails, the reason of ProxmoxAccessRefusedCondition and TokenState.Problem.
 const (
-	// TokenRefused is a token Proxmox VE does not accept: expired, disabled, or its user removed.
-	TokenRefused = "Refused"
-	// TokenCertificate is an API whose certificate no CA the token's holder trusts signed.
+	TokenRefused     = "Refused"
 	TokenCertificate = "Certificate"
-	// TokenUnreachable is an API that did not answer.
 	TokenUnreachable = "Unreachable"
-	// TokenPrivileges is a token that is accepted but lacks privileges.
-	TokenPrivileges = "Privileges"
+	TokenPrivileges  = "Privileges"
 )
 
-// TokenCheckInterval is how often every token is tested. Each test of a token that only a Job holds
-// starts a Job, so it is rarer than the reachability check.
 const TokenCheckInterval = 10 * time.Minute
 
-// Need is a privilege a token holds on a path of Proxmox VE's permission tree.
 type Need struct {
 	Path      string `json:"path"`
 	Privilege string `json:"privilege"`
 }
 
-// String is the need as the documentation writes it.
 func (n Need) String() string { return n.Privilege + " on " + n.Path }
 
-// TokenState is the outcome of testing one token.
 type TokenState struct {
-	// Name says whose token it is, such as "Controller" or "Cluster team-a/web".
-	Name string `json:"name"`
-	OK   bool   `json:"ok"`
-	// Problem is one of the Token constants, empty when OK.
-	Problem string `json:"problem,omitempty"`
-	// Error is what Proxmox VE or the connection answered, for a problem that is not a missing privilege.
-	Error string `json:"error,omitempty"`
-	// Missing are the privileges the token lacks, each with the path it is needed on.
-	Missing []Need `json:"missing,omitempty"`
-	// Cluster is "<namespace>/<name>" for a cluster's token.
-	Cluster string `json:"cluster,omitempty"`
-	// Repaired is when Kubehenge last made a refused cluster token again, empty if it did not.
+	Name     string `json:"name"`
+	OK       bool   `json:"ok"`
+	Problem  string `json:"problem,omitempty"`
+	Error    string `json:"error,omitempty"`
+	Missing  []Need `json:"missing,omitempty"`
+	Cluster  string `json:"cluster,omitempty"`
 	Repaired string `json:"repaired,omitempty"`
 }
 
-// Message says what is wrong in the words Health, the notification and the Cluster use, empty when OK.
 func (s *TokenState) Message() string {
 	who := s.subject()
 	switch s.Problem {
@@ -96,7 +77,6 @@ func (s *TokenState) Message() string {
 	}
 }
 
-// subject names whose token it is without a namespace, as every page names a cluster.
 func (s *TokenState) subject() string {
 	if s.Cluster == "" {
 		return s.Name
@@ -104,25 +84,18 @@ func (s *TokenState) subject() string {
 	return "Cluster " + bareName(s.Cluster)
 }
 
-// Permissions are the privileges a token holds, by path, as /access/permissions answers.
 type Permissions map[string]map[string]int
 
-// TokenProbe tests one token: it asks what the token holds on the paths in Needs.
 type TokenProbe struct {
-	Name    string
-	Cluster string
-	Needs   []Need
-	// Repaired says when Kubehenge made the token again, where it can tell.
+	Name     string
+	Cluster  string
+	Needs    []Need
 	Repaired func(ctx context.Context) (time.Time, bool)
-	// Ask reads the token's effective permissions on each path.
-	Ask func(ctx context.Context, paths []string) (Permissions, error)
+	Ask      func(ctx context.Context, paths []string) (Permissions, error)
 }
 
-// permissionsPath is Proxmox VE's answer for the effective permissions of the caller on one path
-// (`PVE::API2::AccessControl`, `permissions`): a map of the path to its privileges.
 const permissionsPath = "/access/permissions?path="
 
-// AskPermissions reads a token's permissions on paths with the token's own client.
 func AskPermissions(r proxmoxReader) func(context.Context, []string) (Permissions, error) {
 	return func(ctx context.Context, paths []string) (Permissions, error) {
 		out := Permissions{}
@@ -137,12 +110,10 @@ func AskPermissions(r proxmoxReader) func(context.Context, []string) (Permission
 	}
 }
 
-// PermissionsRequest asks a token Job for its token's permissions on paths.
 type PermissionsRequest struct {
 	PermissionsOf []string `json:"permissionsOf"`
 }
 
-// AskThroughJob reads a permissions by a token Job, which alone holds the token.
 func AskThroughJob(jobs TokenRunner) func(context.Context, []string) (Permissions, error) {
 	return func(ctx context.Context, paths []string) (Permissions, error) {
 		out, err := jobs.Run(ctx, PermissionsRequest{PermissionsOf: paths}, tokenJobProbeTimeout)
@@ -159,8 +130,6 @@ func AskThroughJob(jobs TokenRunner) func(context.Context, []string) (Permission
 
 const tokenJobProbeTimeout = time.Minute
 
-// servePermissions answers a PermissionsRequest with the Job's token. It reports false for any
-// other request.
 func servePermissions(ctx context.Context, c *proxmox.Client, raw []byte) (string, bool, error) {
 	var req PermissionsRequest
 	if err := json.Unmarshal(raw, &req); err != nil || len(req.PermissionsOf) == 0 {
@@ -177,7 +146,6 @@ func servePermissions(ctx context.Context, c *proxmox.Client, raw []byte) (strin
 	return string(out), true, nil
 }
 
-// Check tests the token.
 func (p TokenProbe) Check(ctx context.Context) TokenState {
 	state := TokenState{Name: p.Name, Cluster: p.Cluster}
 	paths := make([]string, 0, len(p.Needs))
@@ -197,7 +165,6 @@ func (p TokenProbe) Check(ctx context.Context) TokenState {
 		return state
 	}
 	for _, n := range p.Needs {
-		// Proxmox VE maps each privilege held to whether it propagates, so a 0 is held too.
 		if _, ok := got[n.Path][n.Privilege]; !ok {
 			state.Missing = append(state.Missing, n)
 		}
@@ -210,12 +177,8 @@ func (p TokenProbe) Check(ctx context.Context) TokenState {
 	return state
 }
 
-// certificateNames is in the text of a certificate valid for other names than the URL's, from Go's
-// own x509 error and from pve.CertificateNameError, which a Job passes on as text.
 const certificateNames = "certificate is valid for"
 
-// classifyTokenError tells a refused token from an untrusted certificate and from an API that did
-// not answer. Errors that came through a Job carry only text.
 func classifyTokenError(err error) string {
 	var unknown x509.UnknownAuthorityError
 	var invalid x509.CertificateInvalidError
@@ -231,7 +194,6 @@ func classifyTokenError(err error) string {
 	return TokenUnreachable
 }
 
-// CheckTokens tests every token of probes.
 func CheckTokens(ctx context.Context, probes []TokenProbe) []TokenState {
 	states := make([]TokenState, 0, len(probes))
 	for _, p := range probes {
@@ -240,8 +202,6 @@ func CheckTokens(ctx context.Context, probes []TokenProbe) []TokenState {
 	return states
 }
 
-// SecretToken reads a token a Secret holds: the key "token" in the form user@realm!name=secret, or
-// the keys PROXMOX_TOKEN and PROXMOX_SECRET Cluster API's provider is given.
 func SecretToken(s *corev1.Secret) (string, error) {
 	if t := string(s.Data["token"]); t != "" {
 		return t, nil
@@ -253,8 +213,6 @@ func SecretToken(s *corev1.Secret) (string, error) {
 	return id + "=" + secret, nil
 }
 
-// markClusterAccess sets ProxmoxAccessRefusedCondition on the cluster a state is of, and takes it
-// away once the token works.
 func markClusterAccess(ctx context.Context, c client.Client, live client.Reader, cluster *clusterv1.Cluster, s *TokenState) error {
 	var cond *metav1.Condition
 	switch {

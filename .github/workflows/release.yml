@@ -1,9 +1,6 @@
 ---
 name: release
 
-# A version tag builds, signs and publishes a release (docs/releasing.md). Building, testing, the
-# SBOMs and the signing all happen in release-build.yml, so that the identity Sigstore certifies is
-# those build steps rather than this file's.
 on:
   push:
     tags: ['v[0-9]+.[0-9]+.[0-9]+']
@@ -34,9 +31,6 @@ jobs:
       RELEASE_KEY: ${{ secrets.RELEASE_KEY }}
       RELEASE_KEY_NEXT: ${{ secrets.RELEASE_KEY_NEXT }}
 
-  # What will ship has to verify the way a user verifies it, from the files alone, naming
-  # release-build.yml at this tag as the builder; otherwise it only looks like proof. A job of its
-  # own, holding nothing that can write.
   verify:
     name: verify
     needs: build
@@ -51,7 +45,6 @@ jobs:
       CAPMOX: ${{ needs.build.outputs.capmox }}
       HELM_ADDON: ${{ needs.build.outputs.helm-addon }}
       PROXMOX_CSI: ${{ needs.build.outputs.proxmox-csi }}
-      # The workflow that signed everything, as the certificates name it.
       SIGNER: ${{ github.repository }}/.github/workflows/release-build.yml
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -168,9 +161,6 @@ jobs:
         run: |
           set -eu
           (cd dist && sha256sum --check --strict "kubehenge_${VERSION}_SHA256SUMS")
-          # The GitHub CLI uploads the files to a draft and publishes it once they are all there, so
-          # a failed run can leave a draft, never public, which is made again; a published release
-          # is never rewritten.
           draft=$(gh release view "$GITHUB_REF_NAME" --json isDraft --jq .isDraft 2> /dev/null) ||
             draft=none
           case $draft in
@@ -188,7 +178,5 @@ jobs:
             "sbom/kubehenge_${VERSION}_linux_amd64.spdx.json" \
             "dist/kubehenge_${VERSION}.intoto.jsonl"
 
-      # Appliances read the index from kubehenge.dev, which the website's workflow signs again from
-      # the latest release; it runs now so that they see this release at once.
       - name: Index
         run: gh workflow run website.yml --ref main

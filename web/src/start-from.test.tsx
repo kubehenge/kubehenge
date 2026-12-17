@@ -62,7 +62,6 @@ const web: Cluster = {
   allowed: { change: true, kubeconfig: true },
 };
 
-// A form unlike the defaults in everything a new cluster takes from another.
 const chosen: Form = {
   ...newForm(),
   name: "web",
@@ -129,8 +128,6 @@ const chosen: Form = {
 
 const taken = (f: Form): Partial<Form> => Object.fromEntries([...startKeys].map((k) => [k, f[k]]));
 
-// freeOnTheGateway answers as the server does: free addresses on the network the gateway and
-// prefix length give, and none on a /30. It keeps the questions that asked for nodes.
 function freeOnTheGateway(asked: Record<string, unknown>[]): Route {
   return (body) => {
     const req = record(body);
@@ -148,7 +145,6 @@ function freeOnTheGateway(asked: Record<string, unknown>[]): Route {
   };
 }
 
-// freeOnIPv6 answers on 2001:db8:7::/64 where the IPv6 gateway gives it, else on the bridge's.
 const freeOnIPv6: Route = (body) => {
   const req = record(body);
   return text(req["gateway6"]) === "2001:db8:7::1" && quantity(req["prefix6"]) === 64
@@ -165,7 +161,6 @@ const freeOnIPv6: Route = (body) => {
       };
 };
 
-// RKE2's class with a network variable that takes the address families.
 const families: ClusterClass = {
   ...rke2,
   variables: rke2.variables.map((v) =>
@@ -253,17 +248,14 @@ describe("a new cluster started from another", () => {
     await waitFor(() => expect(screen.getByLabelText("Kubernetes version")).toHaveValue("v1.36.5+rke2r1"));
     await user.click(screen.getByRole("button", { name: "Next" }));
     await expect(screen.findByLabelText("Bridge")).resolves.toHaveValue("vmbr1");
-    // Each copied value says so, the bridge and the gateway among them.
     const marks = screen.getAllByText("Copied from web");
     expect(marks.length).toBeGreaterThan(1);
     expect(screen.getByLabelText("Bridge").closest(".field")).toHaveTextContent("Copied from web");
     expect(screen.getByLabelText("Gateway").closest(".field")).toHaveTextContent("Copied from web");
     expect(screen.getByLabelText("Gateway")).toHaveValue("10.1.0.1");
-    // No node reports the network on vmbr1, so the examples come from the gateway's.
     expect(screen.getByLabelText("Node addresses")).toHaveAccessibleDescription(
       "Ranges like 10.1.0.21-10.1.0.29, networks or addresses",
     );
-    // The load balancer's example follows the gateway too.
     await user.selectOptions(screen.getByLabelText("Load balancer"), "MetalLB");
     expect(screen.getByLabelText("Load-balancer addresses")).toHaveAccessibleDescription(
       "Free addresses on the nodes' network, like 10.1.0.100-10.1.0.120",
@@ -359,7 +351,6 @@ describe("a new cluster started from another", () => {
     expect(asked.at(-1)).toMatchObject({ gateway: "10.0.70.1", prefix: 24 });
     expect(addresses).toHaveAccessibleDescription("Ranges like 10.0.70.21-10.0.70.29, networks or addresses");
 
-    // A full network leaves the fields empty and says so.
     const prefix = screen.getByLabelText("Prefix length");
     await user.clear(prefix);
     await user.type(prefix, "30");
@@ -370,7 +361,6 @@ describe("a new cluster started from another", () => {
     await user.type(prefix, "24");
     await waitFor(() => expect(addresses).toHaveValue("10.0.70.21-10.0.70.23"));
 
-    // A gateway typed over the copied one moves no address the user left alone. It is marked instead.
     const gateway = screen.getByLabelText("Gateway");
     await user.clear(gateway);
     await user.type(gateway, "192.168.5.1");
@@ -378,7 +368,6 @@ describe("a new cluster started from another", () => {
     expect(addresses).toHaveValue("10.0.70.21-10.0.70.23");
     expect(screen.getByLabelText("API address")).toHaveValue("10.0.70.20");
 
-    // Typed addresses replace the message.
     await user.clear(addresses);
     await user.type(addresses, "10.0.70.2");
     expect(addresses).toHaveAccessibleDescription(/Ranges like/u);

@@ -11,9 +11,6 @@ import (
 	"testing"
 )
 
-// TestTheNodesRootsAreTheFileTheManagementClustersTalosInstalls holds the embedded roots to their
-// digest and to the Talos release the management cluster runs, so that a move of the Talos pin
-// fails here until the file follows it.
 func TestTheNodesRootsAreTheFileTheManagementClustersTalosInstalls(t *testing.T) {
 	t.Parallel()
 	sum := sha256.Sum256(talosRoots)
@@ -38,8 +35,6 @@ func TestTheNodesRootsAreTheFileTheManagementClustersTalosInstalls(t *testing.T)
 	}
 }
 
-// TestAChainUnderARootTalosShipsPasses passes a host whose chain ends at a root of the nodes' file,
-// among them the roots NSS's own policy leaves out and Talos still trusts.
 func TestAChainUnderARootTalosShipsPasses(t *testing.T) {
 	t.Parallel()
 	for _, name := range []string{
@@ -57,8 +52,6 @@ func TestAChainUnderARootTalosShipsPasses(t *testing.T) {
 	}
 }
 
-// TestPublicNameKnowsTheNodesRootsByTheirCommonName reads a name as Go's verifier gives a candidate
-// authority in its error.
 func TestPublicNameKnowsTheNodesRootsByTheirCommonName(t *testing.T) {
 	t.Parallel()
 	for name, want := range map[string]bool{"ISRG Root X1": true, "DigiCert Trusted Root G4": true, "Corp Inspection CA": false, "": false} {

@@ -1,12 +1,4 @@
 #!/bin/sh
-# Carries the fixes in cloud-init/ into the image's cloud-init until its distribution ships them, then
-# has cloud-init render the network capmox writes for a dual-stack node, IPv4 first and IPv6 first:
-# one NIC with an address of each family and a default route of each, both with capmox's metric.
-# NetworkManager is the renderer cloud-init picks on every family whose build runs this. The build
-# stops when a fix neither applies nor is in cloud-init already, or when either network fails to
-# render with the metric in both families.
-#
-#   cloud-init.sh <cloud-init's name for the distribution>
 set -eu
 
 dir=$(dirname "$0")/cloud-init
@@ -25,7 +17,6 @@ version=$(rpm -q cloud-init)
 
 for fix in "${dir}"/*.patch; do
     name=$(basename "${fix}" .patch)
-    # No fuzz: a fix whose surroundings changed is looked at again, never placed by a guess.
     if patch -d "${site}" -p1 --batch --forward --fuzz=0 --dry-run < "${fix}" > /dev/null; then
         patch -d "${site}" -p1 --batch --forward --fuzz=0 --quiet < "${fix}"
         # The package's bytecode may be of a kind Python never checks against the source.

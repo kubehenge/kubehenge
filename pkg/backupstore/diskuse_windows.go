@@ -8,8 +8,6 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// DiskUse is how many bytes are taken on the volume holding path, and how many the caller may
-// still write there.
 func DiskUse(path string) (uint64, uint64, error) {
 	p, err := windows.UTF16PtrFromString(path)
 	if err != nil {

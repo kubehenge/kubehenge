@@ -12,8 +12,6 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/pve"
 )
 
-// APITokens are the Proxmox VE API tokens a user manages for themselves. Proxmox VE asks no
-// privilege for that, only that the user is signed in with a password and not with a token.
 type APITokens interface {
 	ListTokens(ctx context.Context, t *pve.Ticket, userid string) ([]pve.APIToken, error)
 	CreateToken(ctx context.Context, t *pve.Ticket, userid, name, comment string, expire int64, privsep bool) (id, secret string, err error)
@@ -21,20 +19,17 @@ type APITokens interface {
 }
 
 const (
-	// defaultTokenDays is how long a token lasts when the request does not say.
 	defaultTokenDays = 365
-	// maxTokenDays bounds the expiry to ten years.
-	maxTokenDays    = 3650
-	maxTokenName    = 64
-	maxTokenNote    = 255
-	secondsPerDay   = 24 * 60 * 60
-	keyLoginRefused = "Proxmox VE refuses token management to an API token. Sign in with a password"
-	keyNameRule     = "a token name starts with a letter and holds letters, digits, dots, dashes and underscores"
+	maxTokenDays     = 3650
+	maxTokenName     = 64
+	maxTokenNote     = 255
+	secondsPerDay    = 24 * 60 * 60
+	keyLoginRefused  = "Proxmox VE refuses token management to an API token. Sign in with a password"
+	keyNameRule      = "a token name starts with a letter and holds letters, digits, dots, dashes and underscores"
 )
 
 var tokenName = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9._-]+$`)
 
-// apiTokenView is one token of the user, never with its secret.
 type apiTokenView struct {
 	Name    string     `json:"name"`
 	Comment string     `json:"comment,omitempty"`
@@ -42,14 +37,12 @@ type apiTokenView struct {
 	PrivSep bool       `json:"privsep"`
 }
 
-// apiTokensView is the user's tokens. ReadOnly says why they cannot be changed, when they cannot.
 type apiTokensView struct {
 	User     string         `json:"user"`
 	ReadOnly string         `json:"readOnly,omitempty"`
 	Tokens   []apiTokenView `json:"tokens"`
 }
 
-// tokenOwner is the user whose tokens a request manages, or "" for one signed in with a token.
 func tokenOwner(u user) string {
 	if u.ticket.Token != "" || strings.Contains(u.ticket.Username, "!") {
 		return ""
@@ -81,8 +74,6 @@ func (s *Server) apiTokens(w http.ResponseWriter, r *http.Request, u user) {
 	writeJSON(w, http.StatusOK, v)
 }
 
-// newAPIToken is a request for a token. A missing ExpireDays is a year and 0 is no expiry. A
-// missing PrivSep separates the token's privileges from the user's.
 type newAPIToken struct {
 	Name       string `json:"name"`
 	Comment    string `json:"comment"`
@@ -90,7 +81,6 @@ type newAPIToken struct {
 	PrivSep    *bool  `json:"privsep"`
 }
 
-// problem is what is wrong with the request, or "".
 func (n *newAPIToken) problem() string {
 	switch {
 	case len(n.Name) < 2 || len(n.Name) > maxTokenName || !tokenName.MatchString(n.Name):
@@ -103,7 +93,6 @@ func (n *newAPIToken) problem() string {
 	return ""
 }
 
-// createdAPIToken is a new token with its secret, which Proxmox VE gives once.
 type createdAPIToken struct {
 	ID      string     `json:"id"`
 	Secret  string     `json:"secret"`

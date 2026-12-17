@@ -34,9 +34,6 @@ import (
 
 var oidCommonName = asn1.ObjectIdentifier{2, 5, 4, 3}
 
-// nameDER encodes a name of one common name as the given ASN.1 string type, which is how two
-// encodings of one name differ for Go and not for OpenSSL. BMPString and UniversalString take two
-// and four bytes a character, here for ASCII names.
 func nameDER(t *testing.T, cn string, tag int) []byte {
 	t.Helper()
 	value := []byte(cn)
@@ -54,7 +51,6 @@ func nameDER(t *testing.T, cn string, tag int) []byte {
 	return der
 }
 
-// testAuthority is a generated certificate with its key, and the encoding it names itself with.
 type testAuthority struct {
 	cn   string
 	tag  int
@@ -66,7 +62,6 @@ func (a *testAuthority) pem() string {
 	return string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: a.cert.Raw}))
 }
 
-// newTestRoot is a self-signed root, each change applied to its template before it is signed.
 func newTestRoot(t *testing.T, cn string, changes ...func(*x509.Certificate)) *testAuthority {
 	t.Helper()
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
@@ -92,19 +87,15 @@ func newTestRoot(t *testing.T, cn string, changes ...func(*x509.Certificate)) *t
 	return &testAuthority{cn: cn, tag: asn1.TagPrintableString, key: key, cert: cert}
 }
 
-// issuance is what a certificate is issued with. The zero value is an intermediate in UTF8String,
-// valid now, naming its issuer as the issuer names itself.
 type issuance struct {
-	cn        string
-	tag       int
-	issuerTag int
-	leaf      bool
-	// notCA and noSign make an intermediate that may not sign.
+	cn            string
+	tag           int
+	issuerTag     int
+	leaf          bool
 	notCA, noSign bool
-	// clientOnly makes a leaf, or an intermediate, for client authentication alone.
-	clientOnly bool
-	notAfter   time.Time
-	sig        x509.SignatureAlgorithm
+	clientOnly    bool
+	notAfter      time.Time
+	sig           x509.SignatureAlgorithm
 }
 
 func (a *testAuthority) issue(t *testing.T, o issuance) *testAuthority {
@@ -157,8 +148,6 @@ func cmpOr(v, fallback int) int {
 	return fallback
 }
 
-// inspected is a root in PrintableString, an intermediate that names it in UTF8String, and a leaf
-// the intermediate signs: the chain of an inspection device, which curl accepts and Go refuses.
 type inspected struct {
 	root, intermediate, leaf *testAuthority
 }
@@ -171,8 +160,6 @@ func newInspected(t *testing.T) inspected {
 	return inspected{root, intermediate, leaf}
 }
 
-// goTrusts verifies the chain as a node does, with the bundle's certificates as its roots and the
-// chain's own intermediates.
 func goTrusts(chain []*x509.Certificate, bundle string) error {
 	roots := x509.NewCertPool()
 	if !roots.AppendCertsFromPEM([]byte(bundle)) {
@@ -194,7 +181,6 @@ func certs(authorities ...*testAuthority) []*x509.Certificate {
 	return out
 }
 
-// bundleFor is the bundle for one host's chain with the root pasted and no public authority.
 func bundleFor(root *testAuthority, chain ...*testAuthority) (string, error) {
 	auth, err := newSiteAuthority(siteCALabel, root.pem(), "", new(string))
 	if err != nil {
@@ -305,12 +291,10 @@ func TestSiteBundleNamesAnExpiredIntermediate(t *testing.T) {
 	}
 }
 
-// withoutReach drops the warnings of hosts that did not answer, which the fakes leave out on purpose.
 func withoutReach(warnings []string) []string {
 	return slices.DeleteFunc(slices.Clone(warnings), func(w string) bool { return strings.Contains(w, " did not answer.") })
 }
 
-// fakeChains answers each host with its chain, or fails it where the chain is nil.
 func fakeChains(chains map[string][]*x509.Certificate) SiteChains {
 	return func(_ context.Context, _ *Settings, host string) ([]*x509.Certificate, error) {
 		if chain := chains[host]; chain != nil {
@@ -354,8 +338,6 @@ func TestSiteCheckAddsNothingForAChainThatAPublicAuthoritySigns(t *testing.T) {
 	}
 }
 
-// TestSavedSiteCAIsWhatWasPastedAndTheBundleReachesEveryConsumer applies a Site CA whose chain Go
-// refuses, then reads each place the Site CA went before.
 func TestSavedSiteCAIsWhatWasPastedAndTheBundleReachesEveryConsumer(t *testing.T) {
 	t.Parallel()
 	c := newInspected(t)
@@ -410,14 +392,10 @@ func TestSavedSiteCAIsWhatWasPastedAndTheBundleReachesEveryConsumer(t *testing.T
 	}
 }
 
-// moduleSiteCA is the part of the module's variables that holds the Site CA.
 type moduleSiteCA struct {
 	SiteCA string `json:"siteCA"`
 }
 
-// TestSiteBundleRefusesWhatTheRenamedRootsLimitsRefuse gives the nodes only renamed copies of the
-// pasted root, never a presented intermediate, so that Go still applies the root's path length, name
-// constraints and validity.
 func TestSiteBundleRefusesWhatTheRenamedRootsLimitsRefuse(t *testing.T) {
 	t.Parallel()
 	for name, tc := range map[string]struct {
@@ -449,8 +427,6 @@ func TestSiteBundleRefusesWhatTheRenamedRootsLimitsRefuse(t *testing.T) {
 	}
 }
 
-// faultWords counts the words of a fault line as web/WRITING.md counts them: the label is two words
-// and the hosts one value.
 func faultWords(line string) int {
 	_, text, _ := strings.Cut(strings.TrimPrefix(line, siteCALabel+" "), ". ")
 	return 3 + len(strings.Fields(text))
@@ -474,8 +450,6 @@ func TestSiteBundleHoldsOnlyThePastedRootsAndTheirRenamedCopies(t *testing.T) {
 	}
 }
 
-// TestSiteBundleNamesTheCertificateThatBreaksTheChain names the issuer no presented certificate
-// matches, and an intermediate that may not sign, rather than the leaf's issuer each time.
 func TestSiteBundleNamesTheCertificateThatBreaksTheChain(t *testing.T) {
 	t.Parallel()
 	other := newTestRoot(t, "Other Root")
@@ -503,8 +477,6 @@ func TestSiteBundleNamesTheCertificateThatBreaksTheChain(t *testing.T) {
 	}
 }
 
-// TestSiteChainErrorGroupTheHostsAndStayShort gives one line per fault, the hosts with the same fault on
-// it, in at most 16 words and without semicolons.
 func TestSiteChainErrorGroupTheHostsAndStayShort(t *testing.T) {
 	t.Parallel()
 	c := newInspected(t)
@@ -531,9 +503,6 @@ func TestSiteChainErrorGroupTheHostsAndStayShort(t *testing.T) {
 	}
 }
 
-// TestASiteRunWithoutAnswersKeepsTheRenamedRoots applies a Site CA whose hosts answer, then runs again
-// while none does: the nodes keep the bundle that worked, so inheriting clusters see no change. A
-// changed Site CA starts from nothing.
 func TestASiteRunWithoutAnswersKeepsTheRenamedRoots(t *testing.T) {
 	t.Parallel()
 	c := newInspected(t)
@@ -588,8 +557,6 @@ func TestASiteRunWithoutAnswersKeepsTheRenamedRoots(t *testing.T) {
 	}
 }
 
-// TestAnAutomaticRunDerivesTheBundle runs the saved settings unattended once the hosts answer, and
-// gives the nodes the renamed root an earlier run could not find.
 func TestAnAutomaticRunDerivesTheBundle(t *testing.T) {
 	t.Parallel()
 	c := newInspected(t)
@@ -624,7 +591,6 @@ func TestAnAutomaticRunDerivesTheBundle(t *testing.T) {
 	}
 }
 
-// moduleSiteCAOf is the Site CA the last run gave the module, and so the nodes and the controller.
 func moduleSiteCAOf(t *testing.T, a *Appliance) string {
 	t.Helper()
 	raw, err := os.ReadFile(filepath.Join(a.workdir(), "terraform.tfvars.json"))
@@ -640,8 +606,6 @@ func moduleSiteCAOf(t *testing.T, a *Appliance) string {
 	return vars.Settings.SiteCA
 }
 
-// TestAProxyCAGetsTheRenamedRootsOfItsOwn treats the CA of a proxy that re-signs TLS as the Site CA
-// is treated, with or without a Site CA beside it, and never as a public authority.
 func TestAProxyCAGetsTheRenamedRootsOfItsOwn(t *testing.T) {
 	t.Parallel()
 	c := newInspected(t)
@@ -679,8 +643,6 @@ func TestSiteTrustForIsTheSavedBundleWhileTheSiteCAIsTheSame(t *testing.T) {
 	}
 }
 
-// connectHandler is a CONNECT proxy that tunnels every request to target, and records what it was
-// asked for.
 func connectHandler(target string) (http.Handler, func() []string) {
 	var mu sync.Mutex
 	var asked []string
@@ -705,7 +667,6 @@ func connectHandler(target string) (http.Handler, func() []string) {
 	}), func() []string { mu.Lock(); defer mu.Unlock(); return slices.Clone(asked) }
 }
 
-// connectProxy is connectHandler on the loopback.
 func connectProxy(t *testing.T, target string) (string, func() []string) {
 	t.Helper()
 	handler, asked := connectHandler(target)
@@ -714,7 +675,6 @@ func connectProxy(t *testing.T, target string) (string, func() []string) {
 	return proxy.URL, asked
 }
 
-// tlsHost is a TLS server on the loopback that presents the chain, leaf first, and its address.
 func tlsHost(t *testing.T, chain ...*testAuthority) string {
 	t.Helper()
 	server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) }))
@@ -772,9 +732,6 @@ func TestDialChainGivesUpOnAHostThatDoesNotAnswer(t *testing.T) {
 	}
 }
 
-// TestDialChainVerifiesAnHTTPSProxyBeforeItSendsCredentials leaves the host unread through an https
-// proxy whose certificate nothing trusts, before any CONNECT carries the password, and reads it
-// through one the proxy's CA vouches for.
 func TestDialChainVerifiesAnHTTPSProxyBeforeItSendsCredentials(t *testing.T) {
 	t.Parallel()
 	c := newInspected(t)
@@ -818,8 +775,6 @@ func TestDialChainVerifiesAnHTTPSProxyBeforeItSendsCredentials(t *testing.T) {
 	}
 }
 
-// TestSiteCheckLeavesAHostUncheckedWhenTheProxyRefusesTheTunnel judges no host on what a proxy that
-// refuses CONNECT answers, its own certificate included, and saves.
 func TestSiteCheckLeavesAHostUncheckedWhenTheProxyRefusesTheTunnel(t *testing.T) {
 	t.Parallel()
 	refuse := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusForbidden) })
@@ -842,8 +797,6 @@ func TestSiteCheckLeavesAHostUncheckedWhenTheProxyRefusesTheTunnel(t *testing.T)
 	}
 }
 
-// TestSiteBundleFoldsOnlyASCIICaseAsOpenSSLDoes copies a root for a name that differs in ASCII case
-// and white space, and refuses one that differs in the case of another letter, as OpenSSL does.
 func TestSiteBundleFoldsOnlyASCIICaseAsOpenSSLDoes(t *testing.T) {
 	t.Parallel()
 	root := newTestRoot(t, "ÄRGER ROOT", func(c *x509.Certificate) { c.RawSubject = nameDER(t, "ÄRGER ROOT", asn1.TagUTF8String) })
@@ -864,8 +817,6 @@ func TestSiteBundleFoldsOnlyASCIICaseAsOpenSSLDoes(t *testing.T) {
 	}
 }
 
-// TestSiteHostsAreTheOnesTheNodesReach reads a registry's https mirror in its place, never the
-// registry, and the release mirror.
 func TestSiteHostsAreTheOnesTheNodesReach(t *testing.T) {
 	t.Parallel()
 	var mu sync.Mutex
@@ -891,8 +842,6 @@ func TestSiteHostsAreTheOnesTheNodesReach(t *testing.T) {
 	}
 }
 
-// TestAnUnattendedRunKeepsTheLastBundleThroughAChainFault goes on with the bundle of the last run
-// and logs the fault once.
 func TestAnUnattendedRunKeepsTheLastBundleThroughAChainFault(t *testing.T) {
 	t.Parallel()
 	c := newInspected(t)
@@ -943,8 +892,6 @@ func TestSiteBundleRefusesALeafForClientsOnly(t *testing.T) {
 	}
 }
 
-// TestAProxyCAFaultNamesTheProxyCertificate labels a fault in a chain of the proxy's CA with the
-// proxy's field, also where the chain names neither root.
 func TestAProxyCAFaultNamesTheProxyCertificate(t *testing.T) {
 	t.Parallel()
 	c := newInspected(t)
@@ -962,8 +909,6 @@ func TestAProxyCAFaultNamesTheProxyCertificate(t *testing.T) {
 	}
 }
 
-// TestSiteBundleNamesARootTheDeviceMadeAgain names the intermediate a new root of the same name
-// signs, and the new root where the device presents it.
 func TestSiteBundleNamesARootTheDeviceMadeAgain(t *testing.T) {
 	t.Parallel()
 	pasted := newTestRoot(t, "Inspect Root")
@@ -1013,8 +958,6 @@ func TestAFailedApplyNamesTheNodeAndTheHostOfARejectedCertificate(t *testing.T) 
 	}
 }
 
-// TestAFailedApplyNamesTheRootTheRejectedChainEndsAt names the root the host presents at the end of
-// the chain the node refused, with its fingerprint, and not the first issuer.
 func TestAFailedApplyNamesTheRootTheRejectedChainEndsAt(t *testing.T) {
 	t.Parallel()
 	c := newInspected(t)
@@ -1038,8 +981,6 @@ func TestAFailedApplyNamesTheRootTheRejectedChainEndsAt(t *testing.T) {
 	}
 }
 
-// TestSiteBundleKeepsANumericStringNameApartAsOpenSSLDoes gives no copy of a root in PrintableString
-// for an issuer named in NumericString, which OpenSSL compares by type and bytes.
 func TestSiteBundleKeepsANumericStringNameApartAsOpenSSLDoes(t *testing.T) {
 	t.Parallel()
 	root := newTestRoot(t, "12345")
@@ -1050,8 +991,6 @@ func TestSiteBundleKeepsANumericStringNameApartAsOpenSSLDoes(t *testing.T) {
 	}
 }
 
-// TestSiteBundleCopiesARootNamedInBMPOrUniversalString accepts an issuer that names a PrintableString
-// root in the same characters in BMPString or UniversalString, as OpenSSL does.
 func TestSiteBundleCopiesARootNamedInBMPOrUniversalString(t *testing.T) {
 	t.Parallel()
 	for name, tag := range map[string]int{"BMPString": asn1.TagBMPString, "UniversalString": tagUniversalString} {
@@ -1065,8 +1004,6 @@ func TestSiteBundleCopiesARootNamedInBMPOrUniversalString(t *testing.T) {
 	}
 }
 
-// TestSiteFaultNamesAnIssuerInUniversalString names a missing intermediate whose name is in
-// UniversalString, which Go's own text of the name leaves out.
 func TestSiteFaultNamesAnIssuerInUniversalString(t *testing.T) {
 	t.Parallel()
 	root := newTestRoot(t, "Inspect Root")
@@ -1078,9 +1015,6 @@ func TestSiteFaultNamesAnIssuerInUniversalString(t *testing.T) {
 	}
 }
 
-// TestASaveThatKeepsTheSiteCAGoesOnPastAChainFault changes another setting while one host presents
-// an expired intermediate: the run keeps the last bundle and shows the fault as a warning, as the
-// live check does.
 func TestASaveThatKeepsTheSiteCAGoesOnPastAChainFault(t *testing.T) {
 	t.Parallel()
 	c := newInspected(t)
@@ -1123,8 +1057,6 @@ func TestASaveThatKeepsTheSiteCAGoesOnPastAChainFault(t *testing.T) {
 	}
 }
 
-// TestASaveThatChangesTheSiteCARefusesAChainFault refuses a chain fault on the first save of a Site
-// CA and on a save that changes it.
 func TestASaveThatChangesTheSiteCARefusesAChainFault(t *testing.T) {
 	t.Parallel()
 	c := newInspected(t)
@@ -1158,8 +1090,6 @@ func TestASaveThatChangesTheSiteCARefusesAChainFault(t *testing.T) {
 	}
 }
 
-// TestSiteCheckReadsThroughAnHTTPSProxyThatNeedsTheKeptCopy reads the hosts through an https proxy
-// whose own chain names the pasted root in other bytes, once the saved bundle holds the copy.
 func TestSiteCheckReadsThroughAnHTTPSProxyThatNeedsTheKeptCopy(t *testing.T) {
 	t.Parallel()
 	c := newInspected(t)
@@ -1191,14 +1121,10 @@ func TestSiteCheckReadsThroughAnHTTPSProxyThatNeedsTheKeptCopy(t *testing.T) {
 	}
 }
 
-// presentedRootFault is the line a chain that ends at a root the Site CA lacks gets.
 func presentedRootFault(hosts string, root *testAuthority) string {
 	return "Site CA: " + hosts + ". Chain ends at \"CN=" + root.cn + "\" (SHA-256 " + Fingerprint(root.cert) + "). Add that root to the Site CA."
 }
 
-// TestSiteCheckNamesThePresentedRootTheSiteCALacksAndPassesOnceItIsAdded judges a chain that ends at
-// a self-signed root the host presents, against a Site CA of another root. The appliance's own trust
-// store is no part of it. The fault hands the root over as PEM, and a Site CA that holds it passes.
 func TestSiteCheckNamesThePresentedRootTheSiteCALacksAndPassesOnceItIsAdded(t *testing.T) {
 	t.Parallel()
 	inspection := newTestRoot(t, "Internal-R1")
@@ -1230,8 +1156,6 @@ func TestSiteCheckNamesThePresentedRootTheSiteCALacksAndPassesOnceItIsAdded(t *t
 	}
 }
 
-// TestWithRootsAppendsEachRootOnce adds the roots a check hands over to a Site CA, none it holds and
-// none twice.
 func TestWithRootsAppendsEachRootOnce(t *testing.T) {
 	t.Parallel()
 	a, b := newTestRoot(t, "Internal-R1"), newTestRoot(t, "Internal-R2")
@@ -1252,8 +1176,6 @@ func TestWithRootsAppendsEachRootOnce(t *testing.T) {
 	}
 }
 
-// TestSiteCheckOffersNoRootTheHostDidNotPresent names the issuer of the topmost certificate and has
-// no PEM to hand over.
 func TestSiteCheckOffersNoRootTheHostDidNotPresent(t *testing.T) {
 	t.Parallel()
 	c := newInspected(t)
@@ -1264,8 +1186,6 @@ func TestSiteCheckOffersNoRootTheHostDidNotPresent(t *testing.T) {
 	}
 }
 
-// TestTheNodesPublicRootsAreMozillasAndNotTheContainers holds a public root and none of the roots
-// a test generates, so that the container's own store never decides a chain is public.
 func TestTheNodesPublicRootsAreMozillasAndNotTheContainers(t *testing.T) {
 	t.Parallel()
 	a := &Appliance{}
@@ -1282,10 +1202,7 @@ func TestTheNodesPublicRootsAreMozillasAndNotTheContainers(t *testing.T) {
 	}
 }
 
-// TestAChainSignedByARootOnlyTheContainerTrustsIsAFault reads the chain of a generated root that the
-// process's system store holds, as the appliance container's does after the installer added it, and
-// judges it against a Site CA of another root. The system store is set through SSL_CERT_FILE, which
-// only Linux reads, so the check runs in a child process there.
+// The system store is set through SSL_CERT_FILE, which only Linux reads, so the check runs in a child process there.
 func TestAChainSignedByARootOnlyTheContainerTrustsIsAFault(t *testing.T) {
 	t.Parallel()
 	if dir := os.Getenv("KUBEHENGE_TEST_CHAIN_DIR"); dir != "" {
@@ -1333,9 +1250,6 @@ func readTestFile(t *testing.T, path string) string {
 	return string(raw)
 }
 
-// TestSiteCheckTellsAMissingIntermediateFromAMissingRoot asks the device for an intermediate only
-// where a certificate it presents above the gap leads to a pasted root. Else it names the missing
-// issuer to add, which works for a root and an intermediate alike.
 func TestSiteCheckTellsAMissingIntermediateFromAMissingRoot(t *testing.T) {
 	t.Parallel()
 	c := newInspected(t)
@@ -1357,8 +1271,6 @@ func TestSiteCheckTellsAMissingIntermediateFromAMissingRoot(t *testing.T) {
 	}
 }
 
-// TestAProxyChainEndingAtARootItsCALacksNamesTheProxyField names the proxy's field and hands no root
-// over, since the button adds to the Site CA.
 func TestAProxyChainEndingAtARootItsCALacksNamesTheProxyField(t *testing.T) {
 	t.Parallel()
 	c := newInspected(t)
@@ -1372,8 +1284,6 @@ func TestAProxyChainEndingAtARootItsCALacksNamesTheProxyField(t *testing.T) {
 	}
 }
 
-// TestSiteCheckHandsOverTheMissingRootWithAWarning offers the root a host presents also where the
-// save would go on past the fault with the last run's certificates.
 func TestSiteCheckHandsOverTheMissingRootWithAWarning(t *testing.T) {
 	t.Parallel()
 	c := newInspected(t)
@@ -1400,14 +1310,10 @@ func TestSiteCheckHandsOverTheMissingRootWithAWarning(t *testing.T) {
 	}
 }
 
-// lineWords counts the words of a message as web/WRITING.md does, a quoted value as one.
 func lineWords(line string) int {
 	return len(strings.Fields(regexp.MustCompile(`"[^"]*"`).ReplaceAllString(line, "value")))
 }
 
-// TestAFailedRunLineFollowsTheNodesLog builds the line from what the node logged first, and from
-// the chain the host presents now only where the node named no authority and no public root signs
-// that chain. No line tells the person to add a public root.
 func TestAFailedRunLineFollowsTheNodesLog(t *testing.T) {
 	t.Parallel()
 	c := newInspected(t)

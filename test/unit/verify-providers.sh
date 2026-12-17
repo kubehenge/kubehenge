@@ -1,9 +1,4 @@
 #!/bin/sh
-# Unit test of scripts/verify-providers.sh and the trust-root fetch it shares, run on copies of both
-# beside a stub fetch.sh, with stub gh, sha256sum, cosign and sleep that record their calls. Needs no
-# network.
-#
-#   test/unit/verify-providers.sh
 set -eu
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -12,7 +7,6 @@ tmp=$(mktemp -d)
 trap 'rm -rf "${tmp}"' EXIT
 
 passes=0 failures=0
-# same <what> <wanted> <got>
 same() {
     if [ "$2" = "$3" ]; then
         passes=$((passes + 1))
@@ -21,7 +15,6 @@ same() {
         failures=$((failures + 1))
     fi
 }
-# mentions <what> <needle> <text>
 mentions() {
     case $3 in
         *"$2"*) passes=$((passes + 1)) ;;
@@ -31,7 +24,6 @@ mentions() {
             ;;
     esac
 }
-# lacks <what> <needle> <text>
 lacks() {
     case $3 in
         *"$2"*)
@@ -42,14 +34,12 @@ lacks() {
     esac
 }
 
-# A copy of the repository's layout, so that the script's fetch.sh is the stub.
 mkdir -p "${tmp}/repo/scripts" "${tmp}/repo/pkg/templates/node" "${tmp}/repo/management-cluster" "${tmp}/bin"
 cp "${root}/scripts/verify-providers.sh" "${tmp}/repo/scripts/"
 cp "${root}/pkg/templates/node/sigstore-root.sh" "${tmp}/repo/pkg/templates/node/"
 cp "${root}/management-cluster/versions.tf" "${tmp}/repo/management-cluster/"
 script=${tmp}/repo/scripts/verify-providers.sh
 
-# The provider images versions.tf pins, which every downloaded components file names.
 grep -o 'ghcr.io/kubehenge/[a-z0-9-]*:[^"]*@sha256:[0-9a-f]*' "${tmp}/repo/management-cluster/versions.tf" |
     sed 's|^|    image: |' > "${tmp}/images"
 cat > "${tmp}/repo/scripts/fetch.sh" << 'EOF'
@@ -65,8 +55,6 @@ cat > "${tmp}/bin/sha256sum" << 'EOF'
 #!/bin/sh
 cat > /dev/null
 EOF
-# cosign refuses a verify whose arguments hold ${STUB_REFUSE} and fails the first ${STUB_INIT_FAIL}
-# fetches of the trust root with ${STUB_INIT_ERROR}, a dropped connection by default.
 cat > "${tmp}/bin/cosign" << 'EOF'
 #!/bin/sh
 case $1 in
@@ -98,7 +86,6 @@ echo "sleep $*" >> "${CALLS}"
 EOF
 chmod +x "${tmp}/bin/"* "${tmp}/repo/scripts/"*.sh "${tmp}/repo/pkg/templates/node/"*.sh
 
-# run: the script's output in out, its status in status and the stubs' calls in calls.
 run() {
     : > "${tmp}/calls"
     status=0

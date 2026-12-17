@@ -12,13 +12,11 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// deployKeyWait is how long rotate-key waits for the forge to take the new key, unless --timeout says otherwise.
 const (
 	deployKeyWait = time.Hour
 	keyAccepted   = "accepted"
 )
 
-// deployKeyAnswer is what the interface says of a cluster's deploy key.
 type deployKeyAnswer struct {
 	DeployKey            string `json:"deployKey"`
 	DeployKeyFingerprint string `json:"deployKeyFingerprint"`
@@ -72,8 +70,6 @@ waiting, and the new key stays pending.`,
 	return cmd
 }
 
-// untilKeyAccepted asks the interface until the repository's host takes the cluster's deploy key,
-// saying on out each time the state changes.
 func (o *clusterOptions) untilKeyAccepted(ctx context.Context, out io.Writer, path string) error {
 	var shown string
 	return follow(ctx, cmp.Or(o.timeout, deployKeyWait), "waiting for the forge", "the interface", func(ctx context.Context) (bool, error) {

@@ -6,22 +6,18 @@ import type { Cluster, EtcdMember, EtcdSizes } from "./types";
 import { Dialog, ErrorBox, Field, Status, age, bytes, errorMessage, filled, stageLabel, useChange, Toast } from "./ui";
 import { quantity, record } from "./values";
 
-/** The bounds and default of the etcd variable's quotaGiB, as the chart's schema has them. */
 export const minEtcdQuotaGiB = 2;
 export const maxEtcdQuotaGiB = 8;
 export const defaultEtcdQuotaGiB = 8;
 
-/** The share of the limit at which the controller warns. */
 const warnPercent = 60;
 
-/** etcdQuotaOf is the quota a cluster's etcd variable sets, in GiB. */
 export function etcdQuotaOf(v: unknown): number {
   return quantity(record(v)["quotaGiB"]) ?? defaultEtcdQuotaGiB;
 }
 
 export const etcdText = (gib: number): string => `${gib} GiB database limit`;
 
-/** etcdQuotaProblem is what is wrong with a quota typed into a field, or nothing. */
 export function etcdQuotaProblem(value: string): string | undefined {
   const n = Number(value);
   if (value.trim() === "" || !Number.isInteger(n) || n < minEtcdQuotaGiB || n > maxEtcdQuotaGiB) {
@@ -30,7 +26,6 @@ export function etcdQuotaProblem(value: string): string | undefined {
   return undefined;
 }
 
-/** The quota can be lowered only below what the members' databases leave room for, which the webhook decides. */
 export function EtcdDialog({ cluster: c, onClose }: { cluster: Cluster; onClose: () => void }): JSX.Element {
   const current = etcdQuotaOf(c.variables["etcd"]);
   const [value, setValue] = useState(String(current));
@@ -95,7 +90,6 @@ function memberState(m: EtcdMember): { state: "ok" | "error" | "warning"; text: 
   return used >= warnPercent ? { state: "warning", text: `${used}% of the limit` } : { state: "ok", text: "Healthy" };
 }
 
-/** EtcdSizeView lists each etcd member's database against the limit, and defragments them on request. */
 export function EtcdSizeView({
   cluster: c,
   can,

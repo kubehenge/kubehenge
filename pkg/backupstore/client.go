@@ -16,21 +16,16 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
 )
 
-// The store's place in the management cluster.
 const (
-	Namespace = "kubehenge-system"
-	Service   = "kubehenge-backup-store"
-	// TokenSecret holds the store's token under TokenKey.
+	Namespace   = "kubehenge-system"
+	Service     = "kubehenge-backup-store"
 	TokenSecret = "kubehenge-backup-store"
 	TokenKey    = "token"
-	// Claim is the backup volume's claim.
-	Claim = "kubehenge-backups"
+	Claim       = "kubehenge-backups"
 )
 
-// ErrNoPresign is PresignGet's answer: the store hands out no URLs.
 var ErrNoPresign = errors.New("the backup volume hands out no download links")
 
-// Client reaches a store at Base, which ends where the store's own paths start.
 type Client struct {
 	Base  string
 	Token string
@@ -47,10 +42,8 @@ func objectPath(key string) string {
 	return "/objects/" + strings.Join(parts, "/")
 }
 
-// errorTextLimit is as much of a refusal's body as an error quotes.
 const errorTextLimit = 1024
 
-// failed turns a response that is not want into an error, with the store's own text.
 func failed(resp *http.Response, key string) error {
 	if resp.StatusCode == http.StatusNotFound {
 		return fmt.Errorf("%s: %w", key, provisioner.ErrNoObject)
@@ -59,7 +52,6 @@ func failed(resp *http.Response, key string) error {
 	return fmt.Errorf("the backup volume answered %s for %s: %s", resp.Status, key, strings.TrimSpace(string(text)))
 }
 
-// Put stores r under key.
 func (c *Client) Put(ctx context.Context, key string, r io.Reader, metadata map[string]string) (int64, error) {
 	if !ValidKey(key) {
 		return 0, fmt.Errorf("%q is no object's key", key)
@@ -95,7 +87,6 @@ func (c *counter) Read(p []byte) (int, error) {
 	return n, err //nolint:wrapcheck // io.Reader's own errors, io.EOF among them
 }
 
-// List lists the objects under prefix.
 func (c *Client) List(ctx context.Context, prefix string) ([]provisioner.StoredObject, error) {
 	resp, err := c.do(ctx, http.MethodGet, "/list?prefix="+url.QueryEscape(prefix), nil, nil)
 	if err != nil {
@@ -116,7 +107,6 @@ func (c *Client) List(ctx context.Context, prefix string) ([]provisioner.StoredO
 	return out, nil
 }
 
-// Stat reads one object's size, time and metadata.
 func (c *Client) Stat(ctx context.Context, key string) (provisioner.StoredObject, error) {
 	resp, err := c.do(ctx, http.MethodHead, objectPath(key), nil, nil)
 	if err != nil {
@@ -137,7 +127,6 @@ func (c *Client) Stat(ctx context.Context, key string) (provisioner.StoredObject
 	return obj, nil
 }
 
-// Get streams an object.
 func (c *Client) Get(ctx context.Context, key string) (io.ReadCloser, error) {
 	resp, err := c.do(ctx, http.MethodGet, objectPath(key), nil, nil)
 	if err != nil {
@@ -150,7 +139,6 @@ func (c *Client) Get(ctx context.Context, key string) (io.ReadCloser, error) {
 	return resp.Body, nil
 }
 
-// Remove deletes an object. One that is gone already is no error.
 func (c *Client) Remove(ctx context.Context, key string) error {
 	resp, err := c.do(ctx, http.MethodDelete, objectPath(key), nil, nil)
 	if err != nil {
@@ -163,7 +151,6 @@ func (c *Client) Remove(ctx context.Context, key string) error {
 	return nil
 }
 
-// Room reads the bytes free on the volume and its size.
 func (c *Client) Room(ctx context.Context) (int64, int64, error) {
 	resp, err := c.do(ctx, http.MethodGet, "/room", nil, nil)
 	if err != nil {
@@ -180,7 +167,6 @@ func (c *Client) Room(ctx context.Context) (int64, int64, error) {
 	return room.Free, room.Size, nil
 }
 
-// PresignGet is refused: the volume is reached only through the store.
 func (*Client) PresignGet(context.Context, string, time.Duration) (string, error) {
 	return "", ErrNoPresign
 }

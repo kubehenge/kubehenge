@@ -34,11 +34,9 @@ const velero: ClusterBackups = {
   canRestore: true,
 };
 
-// tryNow is the retry a failed read offers, where it shows.
 const tryNow = (where: Pick<typeof screen, "findByRole">): Promise<HTMLElement> =>
   where.findByRole("button", { name: "Try now" });
 
-// retryBeside is the retry under the error of the read that did not answer.
 async function retryBeside(where: Pick<typeof screen, "findAllByRole">): Promise<HTMLElement> {
   const alerts = await where.findAllByRole("alert");
   const failed = alerts.find((a) => a.textContent.includes("did not answer"));

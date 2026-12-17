@@ -31,16 +31,12 @@ const (
 )
 
 func TestMain(m *testing.M) {
-	// Pebble answers at once and keeps no authorisation from an earlier order, so each order is
-	// proved again.
 	for k, v := range map[string]string{"PEBBLE_VA_NOSLEEP": "1", "PEBBLE_WFE_NONCEREJECT": "0", "PEBBLE_AUTHZREUSE": "0"} {
 		_ = os.Setenv(k, v)
 	}
 	m.Run()
 }
 
-// fakeDNS is a DNS server on 127.0.0.1 that takes RFC 2136 updates, answers the queries lego and
-// pebble make and keeps the TXT records it was given.
 type fakeDNS struct {
 	Addr       string
 	tsigName   string
@@ -153,17 +149,13 @@ func (f *fakeDNS) updateCount() int {
 	return f.updates
 }
 
-// acmeServer is a Pebble ACME server on 127.0.0.1 that proves names against the fake DNS server and
-// connects to the ports of the listeners the test gives.
 type acmeServer struct {
 	URL  string
 	Cert *x509.Certificate
-	// Orders counts the accounts' new orders.
-	srv *httptest.Server
+	srv  *httptest.Server
 }
 
 type acmeOptions struct {
-	// bindings are the external account bindings the server demands, key ID to base64url key.
 	bindings          map[string]string
 	httpPort, tlsPort int
 	resolver          string
@@ -189,20 +181,18 @@ func startACMEServer(t *testing.T, o acmeOptions) *acmeServer {
 type testLog struct{ t *testing.T }
 
 func (l *testLog) Write(p []byte) (int, error) {
-	defer func() { _ = recover() }() // a server that logs after its test ended
+	// A server can log after its test ended.
+	defer func() { _ = recover() }()
 	l.t.Log(strings.TrimSpace(string(p)))
 	return len(p), nil
 }
 
-// pool is the roots that vouch for the ACME server.
 func (s *acmeServer) pool() *x509.CertPool {
 	p := x509.NewCertPool()
 	p.AddCert(s.Cert)
 	return p
 }
 
-// challengeListeners serve the answers to the proofs on 127.0.0.1: tls-alpn-01 from the manager's
-// challenge certificates, and http-01 from its handler.
 type challengeListeners struct {
 	httpPort, tlsPort int
 }
@@ -257,7 +247,6 @@ func portOf(t *testing.T, a net.Addr) int {
 	return tcp.Port
 }
 
-// rig is a manager that runs against a Pebble server, with a fake DNS server beside it.
 type rig struct {
 	m         *Manager
 	dns       *fakeDNS
@@ -298,7 +287,6 @@ func newRig(t *testing.T, o rigOptions) *rig {
 		defer r.mu.Unlock()
 		return r.serving
 	}
-	// The listeners need the manager, the server needs the listeners' ports.
 	ports := serveChallenges(t, m)
 	r.server = startACMEServer(t, acmeOptions{bindings: o.bindings, httpPort: ports.httpPort, tlsPort: ports.tlsPort, resolver: r.dns.Addr})
 	m.Roots = r.server.pool()
@@ -307,8 +295,6 @@ func newRig(t *testing.T, o rigOptions) *rig {
 	return r
 }
 
-// runUntilCleanup runs the manager until the test ends, and waits for it to stop before the
-// directory it writes to is removed.
 func runUntilCleanup(t *testing.T, m *Manager) {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
@@ -323,7 +309,6 @@ func runUntilCleanup(t *testing.T, m *Manager) {
 	}()
 }
 
-// next waits for the next certificate delivered.
 func (r *rig) next(t *testing.T) *Issued {
 	t.Helper()
 	deadline := time.Now().Add(waitFor)
@@ -341,7 +326,6 @@ func (r *rig) next(t *testing.T) *Issued {
 	return nil
 }
 
-// failed waits for the order to end in an error and gives it.
 func (r *rig) failed(t *testing.T) *View {
 	t.Helper()
 	deadline := time.Now().Add(waitFor)

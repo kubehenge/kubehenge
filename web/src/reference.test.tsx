@@ -8,7 +8,6 @@ import { ErrorBox, errorMessage } from "./ui";
 const httpBadGateway = 502;
 const httpUnprocessable = 422;
 
-// failure is what an error box is given for a failed call whose answer has body and headers.
 async function failure(body: unknown, headers: Record<string, string> = {}, status = httpBadGateway): Promise<string> {
   fakeServer({ "GET /api/clusters": { status, body } }, headers);
   try {

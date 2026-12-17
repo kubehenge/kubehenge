@@ -11,9 +11,6 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
 )
 
-// The add-ons the controller holds back are on the page as kubectl shows them: a conflict and a
-// Gateway API that never came are warnings, as is a volume that cannot be made, and a wait for
-// cert-manager to install is under way.
 func TestHealthSaysWhatHoldsAddonsBack(t *testing.T) {
 	t.Parallel()
 	const conflict = "cert-manager is not installed: the cluster already runs its Deployment security/cert-manager, which no Kubehenge release owns. Remove it. Until then monitoring and loki wait"
@@ -39,8 +36,6 @@ func TestHealthSaysWhatHoldsAddonsBack(t *testing.T) {
 	}
 }
 
-// A False GatewayAPIReady or RancherRegistered is a row in the add-on section, waiting or failed,
-// and a True one adds nothing.
 func TestHealthSaysWhatGatewayAPIAndRancherWaitFor(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -72,7 +67,6 @@ func TestHealthSaysWhatGatewayAPIAndRancherWaitFor(t *testing.T) {
 	}
 }
 
-// Helm's refusal of a cert-manager kind never stands alone as why an add-on is not ready.
 func TestHelmsMissingCertManagerKindSaysWhy(t *testing.T) {
 	t.Parallel()
 	const helm = "unable to build kubernetes objects from release manifest: resource mapping not found for name: kubehenge-loki-client namespace: logging from \"\": no matches for kind \"Certificate\" in version \"cert-manager.io/v1\""

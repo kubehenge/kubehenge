@@ -18,8 +18,6 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/pve"
 )
 
-// clusterOf is a Proxmox VE node that answers /cluster/status with the nodes, and an appliance set
-// up against it.
 func clusterOf(t *testing.T, status func() (int, []map[string]any)) (*Appliance, *pve.Ticket) {
 	t.Helper()
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -47,7 +45,6 @@ func nodeEntry(name, address string, local int) map[string]any {
 	return map[string]any{"type": "node", "name": name, "ip": address, "local": local}
 }
 
-// liveNode is another node's API, whose address is host:port.
 func liveNode(t *testing.T) (string, string) {
 	t.Helper()
 	srv := httptest.NewTLSServer(http.NotFoundHandler())
@@ -55,7 +52,6 @@ func liveNode(t *testing.T) (string, string) {
 	return strings.TrimPrefix(srv.URL, "https://"), srv.URL
 }
 
-// deadNode is the address of a node that gives no connection.
 func deadNode(t *testing.T) string {
 	t.Helper()
 	l, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
@@ -144,7 +140,6 @@ func TestSavedFallbacksReachTheClientsAndAFileThatDoesNotParseIsRewritten(t *tes
 	t.Parallel()
 	_, fallbackURL := liveNode(t)
 	a, ticket := clusterOf(t, func() (int, []map[string]any) { return http.StatusOK, nil })
-	// The node the appliance is set up with is down: nothing listens at its address.
 	cluster := a.ProxmoxURL
 	a.ProxmoxURL = "https://" + deadNode(t)
 	save(t, a, map[string]string{"b": fallbackURL})
@@ -157,7 +152,6 @@ func TestSavedFallbacksReachTheClientsAndAFileThatDoesNotParseIsRewritten(t *tes
 		t.Fatal(err)
 	}
 	var v map[string]any
-	// The fallback is a test server that answers 404, which is an answer: the call failed over.
 	if err = c.Get(t.Context(), "/version", &v); err == nil || strings.Contains(err.Error(), "refused") {
 		t.Errorf("got %v, want the fallback's answer", err)
 	}

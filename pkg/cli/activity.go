@@ -14,7 +14,6 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// activityEntry is one thing a user did through the interface, as it answers it.
 type activityEntry struct {
 	At      time.Time         `json:"at"`
 	User    string            `json:"user"`

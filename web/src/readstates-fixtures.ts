@@ -3,7 +3,6 @@ import { act } from "@testing-library/react";
 import type { Route } from "./fake-server";
 import type { Cluster } from "./types";
 
-/** Fixtures for the tests of what a failed or pending read shows. */
 const hourMs = 3_600_000;
 
 export const created = new Date(Date.now() - hourMs).toISOString();
@@ -39,7 +38,6 @@ export const signedIn: Record<string, Route> = {
   "GET /api/fleet/health": { body: [] },
 };
 
-/** healthy is a cluster's health as the fleet reads it, found well. */
 export const healthy = (c: Cluster): Record<string, unknown> => ({
   namespace: c.namespace,
   name: c.name,
@@ -48,7 +46,6 @@ export const healthy = (c: Cluster): Record<string, unknown> => ({
   attention: [],
 });
 
-/** readAgain makes every poll read again, as a tab does that is shown again. */
 export async function readAgain(): Promise<void> {
   await act(async () => {
     document.dispatchEvent(new Event("visibilitychange"));

@@ -13,7 +13,6 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/pve"
 )
 
-// connectAnswering is a Connect whose client gets the same answer to every call.
 func connectAnswering(status int) func(string) (*proxmox.Client, error) {
 	return func(string) (*proxmox.Client, error) {
 		rt := pve.CheckStatus(roundTripper(func(r *http.Request) (*http.Response, error) {
@@ -63,8 +62,6 @@ func TestRefusedSecretOfAnExistingTokenMakesItAgain(t *testing.T) {
 	}
 }
 
-// What an administrator added to the user is never dropped by a remake. A refused secret then keeps
-// the old credentials and reports it, and a missing token stays a hard error.
 func TestRefusedTokenKeepsWhatTheAdministratorAdded(t *testing.T) {
 	t.Parallel()
 	now := time.Date(2026, 1, 2, 12, 0, 0, 0, time.UTC)
@@ -108,7 +105,6 @@ func TestRefusedTokenRemadeIsFlaggedAsReplaced(t *testing.T) {
 	}
 }
 
-// A disabled user is left alone even when its token has expired too.
 func TestDisabledUserWithAnExpiredTokenIsNotRemade(t *testing.T) {
 	t.Parallel()
 	now := time.Date(2026, 1, 2, 12, 0, 0, 0, time.UTC)

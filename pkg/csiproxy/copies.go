@@ -1,11 +1,4 @@
 // Package csiproxy stands between a workload cluster's Proxmox VE CSI plugin and the Proxmox VE API.
-// It reads a storage's configuration for a token that may only see it in the storage list, and in
-// the clusters that take volume snapshots it makes the copies. The plugin copies a volume for a snapshot, a restore
-// or a clone through a Proxmox VE method only root@pam may call. The proxy makes the copy itself
-// with the cluster's own token instead: it imports the volume into a new disk of one of the
-// cluster's holder VMs, detaches it, and records under which name the plugin knows it. Every other
-// call goes on to Proxmox VE with the same token, with the plugin's names of the copies turned into
-// their real volume IDs on the way there and back.
 package csiproxy
 
 import (
@@ -23,20 +16,12 @@ import (
 )
 
 const (
-	// Namespace holds the copies' records, as ConfigMaps, in each workload cluster that takes volume
-	// snapshots. Only the CSI plugin's controller, and with it the proxy, may write there.
-	Namespace = "kubehenge-volume-copies"
-	// CopyLabel marks a ConfigMap in Namespace as a copy's record.
-	CopyLabel = "kubehenge.dev/volume-copy"
-	// copyFinalizer keeps a record until the proxy has deleted the copy's volume, so that a kubectl
-	// delete cannot strand the disk. Only dropRecord removes it.
+	Namespace     = "kubehenge-volume-copies"
+	CopyLabel     = "kubehenge.dev/volume-copy"
 	copyFinalizer = "kubehenge.dev/volume-copy"
 
-	// stateCopying is a copy asked for and not finished: its record is written before Proxmox VE
-	// is asked, so that a proxy that restarts finds the copy again rather than make a second one.
 	stateCopying = "copying"
-	// stateDone is a copy in place under its real volume ID.
-	stateDone = "done"
+	stateDone    = "done"
 
 	keyStorage = "storage"
 	keyVolume  = "volume"
@@ -50,47 +35,29 @@ const (
 	keyCopy    = "copy"
 )
 
-// Copy is the record of a volume copy in the workload cluster.
 type Copy struct {
-	// Name is the ConfigMap's, derived from Storage and Volume (recordName).
-	Name string
-	// Storage holds both volumes.
+	Name    string
 	Storage string
-	// Volume is the copy's name as the CSI plugin asked for it, without the storage: vm-<owner>-…,
-	// below <owner>/ with an extension on file-based storages.
-	Volume string
-	// Source is the real volume ID copied, storage:name.
-	Source string
-	// Node is the node of the holder VM, and with it of the copy.
-	Node string
-	// Holder is the VMID of the holder VM the copy is an unused disk of.
-	Holder int
-	// Slot is the holder's disk the copy is imported into before it is detached.
-	Slot string
-	// Before are the volume IDs the holder had before the copy: any new one is the copy's.
-	Before []string
-	// Task is Proxmox VE's task importing the volume, once it started.
-	Task string
-	// State is stateCopying or stateDone.
-	State string
-	// Real is the copy's real volume ID once done: storage:vm-<holder>-disk-<n>, below <holder>/
-	// with an extension on file-based storages.
-	Real string
+	Volume  string
+	Source  string
+	Node    string
+	Holder  int
+	Slot    string
+	Before  []string
+	Task    string
+	State   string
+	Real    string
 }
 
-// PluginID is the copy's volume ID as the plugin knows it.
 func (c *Copy) PluginID() string {
 	return c.Storage + ":" + c.Volume
 }
 
-// recordName is the record's name for a copy, the same on every try, so that a retried call finds
-// the record of the first.
 func recordName(storage, volume string) string {
 	sum := sha256.Sum256([]byte(storage + ":" + volume))
 	return "copy-" + hex.EncodeToString(sum[:])[:32]
 }
 
-// parseCopy reads a copy's record.
 func parseCopy(cm *corev1.ConfigMap) (Copy, error) {
 	d := cm.Data
 	c := Copy{
@@ -116,7 +83,6 @@ func parseCopy(cm *corev1.ConfigMap) (Copy, error) {
 	return c, nil
 }
 
-// configMap is the record as a ConfigMap.
 func (c *Copy) configMap() *corev1.ConfigMap {
 	data := map[string]string{
 		keyStorage: c.Storage, keyVolume: c.Volume, keySource: c.Source, keyNode: c.Node,
@@ -135,8 +101,6 @@ func (c *Copy) configMap() *corev1.ConfigMap {
 	}
 }
 
-// Copies reads the records of the copies in place, by the volume ID the plugin knows each by.
-// Kubehenge's controller reads them too, to leave the copies' volumes to the proxy.
 func Copies(ctx context.Context, c client.Reader) (map[string]*Copy, error) {
 	list := &corev1.ConfigMapList{}
 	if err := c.List(ctx, list, client.InNamespace(Namespace), client.HasLabels{CopyLabel}); err != nil {
@@ -156,11 +120,8 @@ func Copies(ctx context.Context, c client.Reader) (map[string]*Copy, error) {
 	return copies, nil
 }
 
-// volumeName is a volume's name on a storage as Proxmox VE and the CSI plugin name it:
-// vm-<vmid>-<rest>, below <vmid>/ and with an extension on file-based storages.
 var volumeName = regexp.MustCompile(`^(?:(\d+)/)?vm-(\d+)-[A-Za-z0-9_.-]+$`)
 
-// volumeVMID is the VM a volume's name says it belongs to, or 0 when the name says none, or two.
 func volumeVMID(name string) int {
 	m := volumeName.FindStringSubmatch(name)
 	if len(m) != 3 || (m[1] != "" && m[1] != m[2]) {
@@ -173,7 +134,6 @@ func volumeVMID(name string) int {
 	return id
 }
 
-// splitVolID splits storage:name.
 func splitVolID(volid string) (string, string, bool) {
 	return strings.Cut(volid, ":")
 }

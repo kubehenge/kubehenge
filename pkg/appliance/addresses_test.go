@@ -39,8 +39,7 @@ func TestAddressesFailureLoggedOnceUntilItRecovers(t *testing.T) {
 	}
 }
 
-// Go lists a machine's interfaces and their addresses over a netlink socket, which the interface's
-// unit must allow.
+// Go lists a machine's interfaces over a netlink socket, which the interface's unit must allow.
 func TestServiceUnitAllowsNetlink(t *testing.T) {
 	t.Parallel()
 	unit, err := os.ReadFile(filepath.Join("..", "..", "appliance", "kubehenge.service"))
@@ -87,9 +86,6 @@ func TestSourceAddressesLeaveOutLoopbackAndLinkLocal(t *testing.T) {
 	}
 }
 
-// The appliance records its addresses in the ConfigMap the chart makes, writing only when they
-// differ from what it holds: an address added, changed or removed, on IPv4 and IPv6. A restart
-// with the same addresses writes nothing, and neither does a check that finds no change.
 func TestRecordAddresses(t *testing.T) {
 	t.Parallel()
 	a := &Appliance{Dir: t.TempDir(), Log: slog.New(slog.DiscardHandler)}
@@ -159,12 +155,10 @@ func TestRecordAddresses(t *testing.T) {
 	}
 }
 
-// eth0 holds the addresses, as an appliance with one network card has them.
 func eth0(own ...string) func() (map[string][]string, error) {
 	return func() (map[string][]string, error) { return map[string][]string{"eth0": own}, nil }
 }
 
-// readyAppliance is an appliance whose management cluster exists, reading its addresses from read.
 func readyAppliance(t *testing.T, read func() (map[string][]string, error)) *Appliance {
 	t.Helper()
 	a := &Appliance{Dir: t.TempDir(), Log: slog.New(slog.DiscardHandler), Addresses: read}
@@ -177,9 +171,6 @@ func readyAppliance(t *testing.T, read func() (map[string][]string, error)) *App
 	return a
 }
 
-// Each address is recorded on the bridge and VLAN of the card that holds it, a second card's on
-// its own. A ConfigMap written before the networks were is written once more, and a check that
-// finds no change writes nothing.
 func TestRecordAddressesRecordsTheNetworkOfEachCard(t *testing.T) {
 	t.Parallel()
 	a := readyAppliance(t, func() (map[string][]string, error) {
@@ -214,8 +205,6 @@ func TestRecordAddressesRecordsTheNetworkOfEachCard(t *testing.T) {
 	}
 }
 
-// An appliance that knows no network of its own, as after a restore without its file, leaves the
-// networks it recorded before and still records its addresses.
 func TestRecordAddressesKeepsTheNetworksWithoutTheFile(t *testing.T) {
 	t.Parallel()
 	a := readyAppliance(t, eth0("192.0.2.9"))
@@ -235,8 +224,6 @@ func TestRecordAddressesKeepsTheNetworksWithoutTheFile(t *testing.T) {
 	}
 }
 
-// The file holds the cards in the order of their number, and a configuration without cards, as
-// one that could not be read, leaves what it holds.
 func TestRecordNetworkKeepsTheCards(t *testing.T) {
 	t.Parallel()
 	a := &Appliance{Dir: t.TempDir()}
@@ -265,7 +252,6 @@ func TestRecordNetworkKeepsTheCards(t *testing.T) {
 	}
 }
 
-// patches counts the writes to the ConfigMap.
 func patches(kube *fake.Clientset) int {
 	n := 0
 	for _, action := range kube.Actions() {
@@ -276,8 +262,6 @@ func patches(kube *fake.Clientset) int {
 	return n
 }
 
-// A ConfigMap the chart has not made yet is an error to retry, never one the appliance makes: the
-// interface may not create ConfigMaps.
 func TestRecordAddressesNeedsTheConfigMap(t *testing.T) {
 	t.Parallel()
 	a := readyAppliance(t, eth0("192.0.2.5"))

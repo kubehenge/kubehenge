@@ -16,7 +16,6 @@ func closeBody(resp *http.Response) {
 	}
 }
 
-// An update download that a wrong Site CA or a proxy's refusal fails is not tried again.
 func TestFetchNamesTheProxyAndCAWhereTryingAgainCannotHelp(t *testing.T) {
 	t.Parallel()
 	tlsServer := httptest.NewTLSServer(http.NotFoundHandler())

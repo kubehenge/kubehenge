@@ -19,22 +19,13 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 )
 
-// LogOutput is a destination every log also goes to, beside the cluster's Loki.
 type LogOutput struct {
-	// Name labels the output and its credential, so that an output can move in the list without
-	// its credential going to another destination.
-	Name string `json:"name"`
-	// Kind is syslog, otlp or loki.
-	Kind string `json:"kind"`
-	// Endpoint is tcp://, tls:// or udp:// host:port for syslog, the collector's base URL for otlp
-	// and Loki's whole push URL for loki.
-	Endpoint string `json:"endpoint"`
-	// CABundle is PEM text that signs the endpoint's certificate, for a private CA.
-	CABundle string `json:"caBundle,omitempty"`
-	// Streams limits the output to some of the logs. None means all of them.
-	Streams []string `json:"streams,omitempty"`
-	// Auth is none (default), basic or bearer, whose values are the output's stored credential.
-	Auth string `json:"auth,omitempty"`
+	Name     string   `json:"name"`
+	Kind     string   `json:"kind"`
+	Endpoint string   `json:"endpoint"`
+	CABundle string   `json:"caBundle,omitempty"`
+	Streams  []string `json:"streams,omitempty"`
+	Auth     string   `json:"auth,omitempty"`
 }
 
 const (
@@ -46,30 +37,23 @@ const (
 	logAuthBasic  = "basic"
 	logAuthBearer = "bearer"
 
-	// The streams an output can be limited to. The Alloy configurations name them as @<stream>.
 	streamContainers = "containers"
 	streamEvents     = "events"
 	streamNodes      = "nodes"
 	streamAudit      = "audit"
 
-	// maxLogOutputs and maxLogOutputName keep the Alloy configuration small and the credential's
-	// purpose, log-<name>, far inside a label's 63 characters.
-	maxLogOutputs    = 4
+	maxLogOutputs = 4
+	// The credential's purpose, log-<name>, stays far inside a label's 63 characters.
 	maxLogOutputName = 20
 	maxCABundleBytes = 16 << 10
 
-	// LogOutputPurposePrefix starts the purpose of an output's stored credential.
 	LogOutputPurposePrefix = "log-"
-	// logOutputsSecret holds the credentials of every output, in the namespaces of both Alloys, as
-	// <output>.username, <output>.password or <output>.token.
-	logOutputsSecret = "kubehenge-log-outputs" //nolint:gosec // a Secret's name, not a credential
-	logOutputsPath   = "/etc/kubehenge/log-outputs"
-	logOutputsVolume = "log-outputs"
+	logOutputsSecret       = "kubehenge-log-outputs" //nolint:gosec // a Secret's name, not a credential
+	logOutputsPath         = "/etc/kubehenge/log-outputs"
+	logOutputsVolume       = "log-outputs"
 
 	syslogDefaultPort = 514
 
-	// logOutputsAnnotation records on the Cluster what was last written into its workload cluster
-	// as logOutputsSecret, so that the controller reaches it only when that changes.
 	logOutputsAnnotation = "kubehenge.dev/log-outputs-secret"
 
 	schemeTCP      = "tcp"
@@ -84,7 +68,6 @@ var (
 	logAuths       = []string{logAuthNone, logAuthBasic, logAuthBearer}
 )
 
-// CredentialPurpose is the purpose of the output's stored credential.
 func (o *LogOutput) CredentialPurpose() string {
 	return LogOutputPurposePrefix + o.Name
 }
@@ -96,18 +79,14 @@ func (o *LogOutput) auth() string {
 	return o.Auth
 }
 
-// takes tells whether the output gets a stream.
 func (o *LogOutput) takes(stream string) bool {
 	return len(o.Streams) == 0 || slices.Contains(o.Streams, stream)
 }
 
-// id names the output's Alloy components, whose labels allow no hyphen.
 func (o *LogOutput) id() string {
 	return "out_" + strings.ReplaceAll(o.Name, "-", "_")
 }
 
-// logOutputPurpose finds the credential purpose of a log output by its name, which no static list
-// holds as outputs are named by the cluster.
 func logOutputPurpose(name string) (CredentialPurpose, bool) {
 	rest, ok := strings.CutPrefix(name, LogOutputPurposePrefix)
 	if !ok || len(rest) > maxLogOutputName || len(validation.IsDNS1123Label(rest)) > 0 {
@@ -116,7 +95,6 @@ func logOutputPurpose(name string) (CredentialPurpose, bool) {
 	return CredentialPurpose{Name: name, Optional: []string{usernameKey, passwordKey, tokenKey}}, true
 }
 
-// validateLogOutputs refuses outputs the Alloy configuration cannot honour.
 func validateLogOutputs(outputs []LogOutput) error {
 	if len(outputs) > maxLogOutputs {
 		return fmt.Errorf("logs take at most %d outputs", maxLogOutputs)
@@ -175,7 +153,6 @@ func (o *LogOutput) validate() error {
 	return nil
 }
 
-// endpointURL parses the endpoint and holds it to its kind's schemes.
 func (o *LogOutput) endpointURL() (*url.URL, error) {
 	u, err := url.Parse(o.Endpoint)
 	if err != nil || u.Host == "" || u.Hostname() == "" {
@@ -200,8 +177,6 @@ func (o *LogOutput) endpointURL() (*url.URL, error) {
 	return u, nil
 }
 
-// normalisedBundle parses a CA bundle and gives it back as certificates alone, so that nothing
-// else of what was typed reaches the Alloy configuration.
 func normalisedBundle(bundle string) (string, error) {
 	if len(bundle) > maxCABundleBytes {
 		return "", errors.New("the CA bundle is too large")
@@ -228,7 +203,6 @@ func normalisedBundle(bundle string) (string, error) {
 	return string(out), nil
 }
 
-// needsCredentials lists the outputs that read a stored credential.
 func needsCredentials(outputs []LogOutput) []LogOutput {
 	var out []LogOutput
 	for _, o := range outputs {
@@ -239,9 +213,6 @@ func needsCredentials(outputs []LogOutput) []LogOutput {
 	return out
 }
 
-// logOutputSecretData is the Secret that holds the outputs' credentials in the workload cluster.
-// The message is the waiting line of an output whose credential is not stored, or lacks what its
-// auth needs.
 func logOutputSecretData(outputs []LogOutput, stored map[string]map[string][]byte) (map[string][]byte, string) {
 	data := map[string][]byte{}
 	for _, o := range needsCredentials(outputs) {
@@ -263,8 +234,6 @@ func logOutputSecretData(outputs []LogOutput, stored map[string]map[string][]byt
 	return data, ""
 }
 
-// routed gives a configuration its streams' receivers, and appends the outputs that any of its
-// streams reach. Loki's own is always first.
 func routed(config string, outputs []LogOutput) string {
 	var parts []string
 	for _, stream := range logStreams {
@@ -288,7 +257,6 @@ func routed(config string, outputs []LogOutput) string {
 	return config + strings.Join(parts, "")
 }
 
-// reached tells whether the (already routed) configuration forwards to the output.
 func (o *LogOutput) reached(config string) bool {
 	return strings.Contains(config, o.receiver())
 }
@@ -300,8 +268,6 @@ func (o *LogOutput) receiver() string {
 	return "otelcol.receiver.loki." + o.id() + ".receiver"
 }
 
-// alloy is the output's components. The endpoint and bundle passed validation, and strconv.Quote
-// leaves nothing in a string that ends it.
 func (o *LogOutput) alloy() string {
 	var b strings.Builder
 	b.WriteString("\n")
@@ -323,8 +289,6 @@ func (o *LogOutput) file(key string) string {
 	return "local.file." + o.id() + "_" + key + ".content"
 }
 
-// secretFiles reads the output's credential from the mounted Secret, so that a changed credential
-// reaches Alloy without a restart and nothing secret is in the configuration.
 func (o *LogOutput) secretFiles() string {
 	var keys []string
 	switch o.auth() {
@@ -376,9 +340,7 @@ func (o *LogOutput) writeOTLP(b *strings.Builder, bundle string) {
 	}
 }
 
-// writeSyslog sends each line as an RFC 5424 message. The exporter reads a message's fields from
-// the log record's attributes, so the line becomes the message and the node and job labels the
-// host and application.
+// The syslog exporter reads an RFC 5424 message's fields from the log record's attributes.
 func (o *LogOutput) writeSyslog(b *strings.Builder, u *url.URL, bundle string) {
 	fmt.Fprintf(b, "otelcol.receiver.loki %q {\n  output {\n    logs = [otelcol.processor.transform.%s.input]\n  }\n}\n\n", o.id(), o.id())
 	fmt.Fprintf(b, "otelcol.processor.transform %q {\n  error_mode = \"ignore\"\n  log_statements {\n    context    = \"log\"\n    statements = [\n", o.id())
@@ -404,14 +366,11 @@ func (o *LogOutput) writeSyslog(b *strings.Builder, u *url.URL, bundle string) {
 	b.WriteString("}\n")
 }
 
-// usesSyslog tells whether an output needs otelcol.exporter.syslog, which Alloy keeps at its
-// public-preview stability level.
+// otelcol.exporter.syslog is at Alloy's public-preview stability level.
 func usesSyslog(outputs []LogOutput) bool {
 	return slices.ContainsFunc(outputs, func(o LogOutput) bool { return o.Kind == logOutputSyslog })
 }
 
-// outputVolume mounts the outputs' credentials. The Secret is optional so that Alloy starts before
-// the controller has put it there.
 func outputVolume(outputs []LogOutput) ([]any, []any) {
 	if len(needsCredentials(outputs)) == 0 {
 		return nil, nil
@@ -421,14 +380,6 @@ func outputVolume(outputs []LogOutput) ([]any, []any) {
 		[]any{corev1.VolumeMount{Name: logOutputsVolume, MountPath: logOutputsPath, ReadOnly: true}}
 }
 
-// logOutputsWait puts the outputs' stored credentials into the namespaces of the cluster's Alloys
-// before the Alloy chart, which mounts them as an optional Secret. It says what the chart waits for,
-// the cluster's API, and the waiting line of a missing credential. That holds nothing back: Alloy
-// runs and keeps its logs in the cluster, and the output reports the unreadable file.
-//
-// The Cluster's annotation holds what was last written (the credentials' resource versions and the
-// collector), so the workload cluster is reached only when that changes, and when the last output
-// with a credential goes the Secret is taken out of both namespaces once.
 func (r *Reconciler) logOutputsWait(ctx context.Context, cluster *clusterv1.Cluster, logs Logs) (string, string, error) {
 	stored, versions, err := r.logOutputCredentials(ctx, cluster, logs.Outputs)
 	if err != nil {
@@ -463,8 +414,6 @@ func (r *Reconciler) logOutputsWait(ctx context.Context, cluster *clusterv1.Clus
 	return "", "", r.markLogOutputs(ctx, cluster, want)
 }
 
-// logOutputCredentials reads the stored credentials of the outputs that need one, with the
-// resource version of each Secret for the annotation.
 func (r *Reconciler) logOutputCredentials(ctx context.Context, cluster *clusterv1.Cluster, outputs []LogOutput) (map[string]map[string][]byte, []string, error) {
 	stored := map[string]map[string][]byte{}
 	var versions []string
@@ -485,8 +434,6 @@ func (r *Reconciler) logOutputCredentials(ctx context.Context, cluster *clusterv
 	return stored, versions, nil
 }
 
-// markLogOutputs records what was written into the workload cluster, or with nothing, that it
-// holds no credential Secret.
 func (r *Reconciler) markLogOutputs(ctx context.Context, cluster *clusterv1.Cluster, written string) error {
 	patch := client.MergeFrom(cluster.DeepCopy())
 	if written == "" {

@@ -20,13 +20,10 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
 )
 
-// versionFlag is the flag and the API field that carry the Kubernetes version.
 const versionFlag = "version"
 
 var isoDate = regexp.MustCompile(`\d{4}-\d{2}-\d{2}`)
 
-// localDates writes the dates in the interface's text, which keeps them as 2026-10-13, as the
-// interface writes a date: 13 Oct 2026.
 func localDates(text string) string {
 	return isoDate.ReplaceAllStringFunc(text, func(day string) string {
 		if t, err := time.Parse(time.DateOnly, day); err == nil {
@@ -36,12 +33,10 @@ func localDates(text string) string {
 	})
 }
 
-// upgradeChecks is what the interface found an upgrade would run into inside the cluster.
 type upgradeChecks struct {
 	Lines []string `json:"lines"`
 }
 
-// needVersion is the refusal of an upgrade command given no version, with the command that works.
 func needVersion(name, command string) error {
 	return fmt.Errorf("no version given. Run kubehenge cluster %s %s --version v1.37.2", command, name)
 }
@@ -117,7 +112,6 @@ listed holds the automatic upgrade again.`,
 	return cmd
 }
 
-// upgrade lists what the upgrade meets and, when it lists something, goes on only if goOn says so.
 func (o *clusterOptions) upgrade(ctx context.Context, out io.Writer, name, version string, goOn func() bool) error {
 	path, err := o.clusterPath(ctx, name)
 	if err != nil {
@@ -170,7 +164,6 @@ func (o *clusterOptions) upgrade(ctx context.Context, out io.Writer, name, versi
 	return o.await(ctx, name, path, goalUpgrade)
 }
 
-// saySet says the cluster is set to version already, and waits for an upgrade to it still under way.
 func (o *clusterOptions) saySet(ctx context.Context, out io.Writer, name, version, path string) error {
 	if _, err := fmt.Fprintf(out, "cluster %s is already set to %s\n", name, version); err != nil {
 		return wrapPrint(err)
@@ -181,9 +174,6 @@ func (o *clusterOptions) saySet(ctx context.Context, out io.Writer, name, versio
 	return o.await(ctx, name, path, goalUpgrade)
 }
 
-// upgradeRule refuses a version the cluster cannot go to, before the checks and the question, as the
-// interface's webhook would after them. It reports a cluster already set to the version, which is
-// nothing to do.
 func (o *clusterOptions) upgradeRule(ctx context.Context, path, version string) (bool, error) {
 	body, err := o.call(ctx, http.MethodGet, path, nil)
 	if err != nil {
@@ -205,21 +195,17 @@ func (o *clusterOptions) upgradeRule(ctx context.Context, path, version string) 
 	return false, nil
 }
 
-// confirmed asks whether to go on and reads the answer, no for anything but y or yes.
 func confirmed(in io.Reader, out io.Writer) bool {
 	return confirmedWith(in, out, "Upgrade anyway? [y/N] ")
 }
 
-// confirmedWith is confirmed with its own question.
 func confirmedWith(in io.Reader, out io.Writer, question string) bool {
-	// A pipe or a file that is no terminal may never answer, and a script cannot see the question.
 	if f, ok := in.(*os.File); ok && !isTerminal(f) {
 		return false
 	}
 	_, _ = fmt.Fprint(out, question)
 	answer, err := bufio.NewReader(in).ReadString('\n')
 	if err != nil {
-		// No terminal echoed the answer's line break, so the error would share the prompt's line.
 		_, _ = fmt.Fprintln(out)
 	}
 	switch strings.ToLower(strings.TrimSpace(answer)) {

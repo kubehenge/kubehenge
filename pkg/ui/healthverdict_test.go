@@ -8,7 +8,6 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/pve"
 )
 
-// machineHealthCheckOf is a cluster's one health check, so that the page does not warn of none.
 func machineHealthCheckOf(c *clusterv1.Cluster) *clusterv1.MachineHealthCheck {
 	return &clusterv1.MachineHealthCheck{
 		Namespace: c.Namespace, Name: c.Name + "-md-0", Labels: map[string]string{clusterv1.ClusterNameLabel: c.Name},

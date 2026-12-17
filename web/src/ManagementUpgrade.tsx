@@ -6,7 +6,6 @@ import { ApplyDialog } from "./Setup";
 import type { ManagementAutomatic, ManagementUpgrade, SetupStatus } from "./types";
 import { dateTime, ErrorBox, Field, errorMessage, minPassphrase, passphraseShort, useStatePassphrase } from "./ui";
 
-// The module's names for the management cluster's components, in words.
 const componentNames: Record<string, string> = {
   talos: "Talos",
   kubernetes: "Kubernetes",
@@ -52,8 +51,6 @@ function Changes({ upgrade: u }: { upgrade: ManagementUpgrade }): JSX.Element {
   );
 }
 
-// ManagementBehind says when the management cluster runs what an older release applied, and
-// upgrades it with the settings it has, as Apply again does.
 export function ManagementBehind({
   status,
   onStarted,
@@ -67,7 +64,6 @@ export function ManagementBehind({
   if (u?.behind !== true || !settings || status.job?.state === "running") {
     return null;
   }
-  // A failed automatic run is otherwise only seen on the Management cluster page, with its log.
   const failed = status.job?.automatic === true && status.job.state === "failed";
   return (
     <>
@@ -100,8 +96,6 @@ export function ManagementBehind({
   );
 }
 
-// AutomaticManagement lets the management cluster follow Kubehenge's own upgrades. An apply switches
-// it on, so the control is a plain switch. A state that requires a passphrase asks for it inline.
 export function AutomaticManagement({
   management: m,
   hour,

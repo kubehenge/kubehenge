@@ -15,22 +15,16 @@ import (
 	"k8s.io/client-go/kubernetes"
 )
 
-// ZonesSecret holds the Proxmox VE token that reads where the management cluster's VMs run, and
-// the management nodes' names, comma-separated. The storage chart makes it on every storage.
 const (
 	ZonesSecret = Service + "-zones"
 	zonesKey    = "token"
 	zonesNodes  = "nodes"
 )
 
-// VolumeZone annotates the store's Deployment, from the storage chart, with the Proxmox VE node
-// whose own storage holds the backup volume. Shared storage leaves it out.
 const VolumeZone = "kubehenge.dev/volume-zone"
 
-// VMReader reads with token the VMs it may see, with the Proxmox VE node each runs on.
 type VMReader func(ctx context.Context, token string) (*VMIndex, error)
 
-// ProxmoxVMs reads the VMs through the Proxmox VE API, with a client connect makes for the token.
 func ProxmoxVMs(connect func(token string) (*proxmox.Client, error)) VMReader {
 	return func(ctx context.Context, token string) (*VMIndex, error) {
 		c, err := connect(token)
@@ -41,24 +35,8 @@ func ProxmoxVMs(connect func(token string) (*proxmox.Client, error)) VMReader {
 	}
 }
 
-// FollowZones points each management node's zone labels at the Proxmox VE node its VM runs on now.
-// Kubehenge is their only owner: the machine config sets only the region, so no kubelet start
-// puts back a zone that HA or an administrator moved the VM away from. On a node's own storage the
-// CSI plugin attaches the backup volume to a node with the disk's zone, and a stale label lets the
-// store's pod land on a VM elsewhere, where the attach fails.
-//
-// The management nodes are those ZonesSecret names that joined. A node Proxmox VE lists no VM for
-// keeps its labels and is returned: its VM is gone, so its node is not ready and takes no pod. With zone, the disk's node, set, the call fails only where no
-// management VM runs there, since the store then has nowhere to start. Of the labels, only those
-// of nodes in or claiming that zone must be set for the store to land right.
-//
-// A node's VM is the one with its SMBIOS UUID (VMIndex), whatever the VM's name. A node whose VM
-// cannot be read, as on a Proxmox VE node that is down, is returned too. Two VMs with the node's
-// UUID fail the call.
-//
-// The plugin finds a node's VM by its ID or SMBIOS UUID at each attach. Its node pod exits while
-// the node has no zone label, and reads the label only when it starts. Only the static backup volume uses the plugin's storage class, so no
-// volume is ever placed by the zones the node registered with.
+// FollowZones keeps zone labels right, since the CSI plugin attaches the backup volume to the node with the disk's zone, and its node pod
+// exits on a node without a zone label, so a stale or missing label breaks the attach.
 func FollowZones(ctx context.Context, kube kubernetes.Interface, read VMReader, zone string, log *slog.Logger) ([]string, error) {
 	secret, err := kube.CoreV1().Secrets(Namespace).Get(ctx, ZonesSecret, metav1.GetOptions{})
 	if err != nil {
@@ -98,13 +76,11 @@ func FollowZones(ctx context.Context, kube kubernetes.Interface, read VMReader, 
 		}
 	}
 	if zone != "" && !inZone {
-		// Proxmox VE answered, so the message keeps off the start of a failed read's.
 		return unknown, fmt.Errorf("no management VM runs on Proxmox VE node %s, which holds the backup volume", zone)
 	}
 	return unknown, nil
 }
 
-// joined reads the nodes of names, comma-separated, that are in the cluster.
 func joined(ctx context.Context, kube kubernetes.Interface, names string) ([]*corev1.Node, error) {
 	var nodes []*corev1.Node
 	for name := range strings.SplitSeq(names, ",") {
@@ -123,7 +99,6 @@ func joined(ctx context.Context, kube kubernetes.Interface, names string) ([]*co
 	return nodes, nil
 }
 
-// hostOf is the Proxmox VE node that n's VM runs on, empty when no readable VM has n's UUID.
 func hostOf(vms *VMIndex, n *corev1.Node, log *slog.Logger) (string, error) {
 	vm, ok, err := vms.Find(n.Status.NodeInfo.SystemUUID)
 	if err != nil {
@@ -135,7 +110,6 @@ func hostOf(vms *VMIndex, n *corev1.Node, log *slog.Logger) (string, error) {
 	return vm.Node, nil
 }
 
-// setZone labels node n with the Proxmox VE node host, the beta zone label too where it has one.
 func setZone(ctx context.Context, kube kubernetes.Interface, n *corev1.Node, host string, log *slog.Logger) error {
 	if n.Labels[corev1.LabelTopologyZone] == host {
 		return nil

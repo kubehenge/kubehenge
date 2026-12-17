@@ -20,12 +20,6 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/pve"
 )
 
-// setupPrivileges are what the management-cluster module needs of the user it runs as: it creates
-// pools, users, groups, roles, ACLs, tokens and VMs, downloads the Talos image and deletes it on
-// removal. Proxmox VE checks each call again. Asking first saves a half-done run. The list is every
-// privilege a run met a refusal for with a token that held nothing else: a VM's configuration needs
-// the VM.Config.* ones, the image download Sys.AccessNetwork, listing a bridge SDN.Audit, attaching
-// one SDN.Use, reading a pool Pool.Audit and deleting the image Datastore.Allocate.
 var setupPrivileges = []string{
 	"Sys.Modify", "Permissions.Modify", "User.Modify", "Group.Allocate", "Realm.AllocateUser", "Pool.Allocate",
 	"Pool.Audit", "VM.Allocate", "VM.Audit", "VM.PowerMgmt", "VM.Config.CPU", "VM.Config.Cloudinit", "VM.Config.Disk",
@@ -33,8 +27,6 @@ var setupPrivileges = []string{
 	"Datastore.AllocateSpace", "Datastore.AllocateTemplate", "SDN.Audit", "SDN.Use", "Sys.AccessNetwork",
 }
 
-// runPrivileges are what a run needs of its user: the module's, plus those of the optional
-// features it switches on or has to take down.
 func runPrivileges(ha, etcdRestore bool) []string {
 	privileges := slices.Clone(setupPrivileges)
 	for _, optional := range []struct {
@@ -49,60 +41,30 @@ func runPrivileges(ha, etcdRestore bool) []string {
 }
 
 type setupView struct {
-	// Appliance tells whether the interface runs in the appliance, which sets up the management
-	// cluster. Otherwise it was given one.
-	Appliance bool `json:"appliance"`
-	// Ready tells whether the management cluster is there.
-	Ready bool `json:"ready"`
-	// Allowed tells whether the user may run the setup.
-	Allowed bool `json:"allowed"`
-	// Blocked are the actions that cannot start now, each with why (applianceBlocks).
-	Blocked  map[string]block    `json:"blocked,omitempty"`
-	Job      *appliance.JobView  `json:"job,omitempty"`
-	Settings *appliance.Settings `json:"settings,omitempty"`
-	// SettingsStamp names the saved settings, for a save to say which ones it was made from.
-	SettingsStamp string `json:"settingsStamp,omitempty"`
-	// Backup tells whether a Proxmox VE backup job includes the appliance, which holds the only
-	// copy of the management cluster's state. Unset when that is not known.
-	Backup *bool `json:"backup,omitempty"`
-	// CertificateExpires is when the interface's certificate runs out, for the administrators who
-	// renew it on the node with the installer. They name the appliance by its guest ID.
-	CertificateExpires *time.Time `json:"certificateExpires,omitempty"`
-	ApplianceVMID      int        `json:"applianceVMID,omitempty"`
-	// AddressMoved tells that the appliance no longer has the address its certificate is for.
-	AddressMoved *addressMove `json:"addressMoved,omitempty"`
-	// DiskFull tells that the appliance's disk is nearly full.
-	DiskFull *diskFull `json:"diskFull,omitempty"`
-	// CredentialsExpire is when the management cluster's admin credentials in the state run out,
-	// which an apply in their last month renews.
-	CredentialsExpire *time.Time `json:"credentialsExpire,omitempty"`
-	// ProxmoxInsecure tells that the Proxmox VE API's certificate goes unverified.
-	ProxmoxInsecure bool `json:"proxmoxInsecure,omitempty"`
-	// Resumes tells that an earlier run left its encrypted state.
-	Resumes bool `json:"resumes,omitempty"`
-	// Passphrase tells that the actions that open the state ask for its passphrase, and
-	// PassphraseRequired that an administrator chose so. Otherwise the appliance keeps the key.
-	Passphrase         bool `json:"passphrase,omitempty"`
-	PassphraseRequired bool `json:"passphraseRequired,omitempty"`
-	// Upgrade tells which release last applied the management cluster, and what applying the
-	// appliance's own would change.
-	Upgrade *managementUpgrade `json:"upgrade,omitempty"`
-	// BusyClusters are the clusters being upgraded, changed or restored now, which an apply or upgrade
-	// of the management cluster would disturb.
-	BusyClusters []string `json:"busyClusters,omitempty"`
-	// ActivityFollows tells that the interface reads every API server's log as it is written, so
-	// a change made now reaches Activity.
-	ActivityFollows bool `json:"activityFollows,omitempty"`
-	// SiteCAPlaces tells where the saved Site CA is in force, and SiteFault names a management node
-	// that refused a host's certificate in the last failed run.
-	SiteCAPlaces []appliance.SitePlace `json:"siteCAPlaces,omitempty"`
-	SiteFault    string                `json:"siteFault,omitempty"`
-	// TimeServers are those of the Proxmox VE host, which the management cluster takes while the
-	// settings name none.
-	TimeServers []string `json:"timeServers,omitempty"`
-	// HostProxy is the Proxmox VE host's proxy address, without credentials, which the proxy field
-	// offers while no setting is saved.
-	HostProxy string `json:"hostProxy,omitempty"`
+	Appliance          bool                  `json:"appliance"`
+	Ready              bool                  `json:"ready"`
+	Allowed            bool                  `json:"allowed"`
+	Blocked            map[string]block      `json:"blocked,omitempty"`
+	Job                *appliance.JobView    `json:"job,omitempty"`
+	Settings           *appliance.Settings   `json:"settings,omitempty"`
+	SettingsStamp      string                `json:"settingsStamp,omitempty"`
+	Backup             *bool                 `json:"backup,omitempty"`
+	CertificateExpires *time.Time            `json:"certificateExpires,omitempty"`
+	ApplianceVMID      int                   `json:"applianceVMID,omitempty"`
+	AddressMoved       *addressMove          `json:"addressMoved,omitempty"`
+	DiskFull           *diskFull             `json:"diskFull,omitempty"`
+	CredentialsExpire  *time.Time            `json:"credentialsExpire,omitempty"`
+	ProxmoxInsecure    bool                  `json:"proxmoxInsecure,omitempty"`
+	Resumes            bool                  `json:"resumes,omitempty"`
+	Passphrase         bool                  `json:"passphrase,omitempty"`
+	PassphraseRequired bool                  `json:"passphraseRequired,omitempty"`
+	Upgrade            *managementUpgrade    `json:"upgrade,omitempty"`
+	BusyClusters       []string              `json:"busyClusters,omitempty"`
+	ActivityFollows    bool                  `json:"activityFollows,omitempty"`
+	SiteCAPlaces       []appliance.SitePlace `json:"siteCAPlaces,omitempty"`
+	SiteFault          string                `json:"siteFault,omitempty"`
+	TimeServers        []string              `json:"timeServers,omitempty"`
+	HostProxy          string                `json:"hostProxy,omitempty"`
 }
 
 func (s *Server) setupStatus(w http.ResponseWriter, r *http.Request, u user) {
@@ -113,8 +75,6 @@ func (s *Server) setupStatus(w http.ResponseWriter, r *http.Request, u user) {
 	writeJSON(w, http.StatusOK, v)
 }
 
-// applianceStatus fills in what the appliance knows about its setup, or answers the request with
-// the error that stopped it.
 func (s *Server) applianceStatus(w http.ResponseWriter, r *http.Request, u user, v *setupView) bool {
 	a := s.Appliance
 	v.Appliance = true
@@ -124,7 +84,6 @@ func (s *Server) applianceStatus(w http.ResponseWriter, r *http.Request, u user,
 		return false
 	}
 	v.Allowed = privs.Has(setupPrivileges...)
-	// Only those who may run it see how it went. The log names nodes, storages and addresses.
 	if !v.Allowed {
 		return true
 	}
@@ -160,9 +119,6 @@ func (s *Server) applianceStatus(w http.ResponseWriter, r *http.Request, u user,
 	return true
 }
 
-// backupCache remembers, per user, whether a backup job covers the appliance: finding out lists
-// every guest of the Proxmox VE cluster, while backup jobs change seldom and the answer only
-// warns.
 type backupCache struct {
 	mu   sync.Mutex
 	seen map[string]backupSeen
@@ -176,17 +132,11 @@ type backupSeen struct {
 
 const backupTTL = 5 * time.Minute
 
-// addressMove is the addresses the certificate is for, From, and those the appliance has, To.
 type addressMove struct {
 	From []string `json:"from"`
 	To   []string `json:"to"`
 }
 
-// addressMoved tells that none of the addresses the certificate is for is the appliance's any
-// more, as after its DHCP lease changed or a move to another network. Nil while one still is, or
-// while the user reaches the appliance by a DNS name the certificate is for. Only the installer's
-// certificate counts, the one the node renews, and only while no public address was set: an
-// address set by hand may be a proxy's or a NAT's, and the certificate page judges the others.
 func (s *Server) addressMoved(host string) *addressMove {
 	if c := s.Certificate; c != nil && (c.address.Load() != nil || c.served().source != certificateInstaller) {
 		return nil
@@ -215,21 +165,15 @@ func (s *Server) addressMoved(host string) *addressMove {
 	return m
 }
 
-// diskWarning is the share of the appliance's disk in use, in per cent, from which administrators
-// are told to grow it. An upgrade needs room for three copies of the software, and OpenTofu
-// rewrites the state in place.
 const (
 	diskWarning = 80
 	mebibyte    = 1 << 20
 )
 
-// diskFull is the share of the appliance's disk in use, in per cent, and the mebibytes left.
 type diskFull struct {
-	UsedPercent uint64 `json:"usedPercent"`
-	FreeMiB     uint64 `json:"freeMiB"`
-	// BackupCopy is set while the appliance's copy of the management backups nears its cap, or the
-	// disk lacks room for the next.
-	BackupCopy *backupCopyView `json:"backupCopy,omitempty"`
+	UsedPercent uint64          `json:"usedPercent"`
+	FreeMiB     uint64          `json:"freeMiB"`
+	BackupCopy  *backupCopyView `json:"backupCopy,omitempty"`
 }
 
 type backupCopyView struct {
@@ -237,8 +181,6 @@ type backupCopyView struct {
 	CapMiB int64 `json:"capMiB"`
 }
 
-// diskFull tells how full the appliance's disk is, once it is past diskWarning. Nil below that, or
-// when the use is not known.
 func (s *Server) diskFull(ctx context.Context) *diskFull {
 	if s.DiskUse == nil {
 		return nil
@@ -252,7 +194,6 @@ func (s *Server) diskFull(ctx context.Context) *diskFull {
 	if total == 0 {
 		return nil
 	}
-	// Rounded up, as df rounds it.
 	percent := (used*100 + total - 1) / total
 	var tight *appliance.BackupCopy
 	if s.Appliance != nil {
@@ -268,10 +209,6 @@ func (s *Server) diskFull(ctx context.Context) *diskFull {
 	return d
 }
 
-// applianceID is the appliance's guest ID as the user sees it, found by its MAC addresses where
-// they are known, or the installed one. 0 when no guest the user sees has its MAC: a restore or a
-// clone took it out of their sight, and the installed ID would name another guest or none. The
-// network cards of the guest it finds are recorded for the appliance.
 func (s *Server) applianceID(ctx context.Context, u user) int {
 	if len(s.ApplianceMACs) == 0 {
 		return s.ApplianceVMID
@@ -324,8 +261,6 @@ func (s *Server) backupCovers(ctx context.Context, u user, vmid int) (bool, erro
 	return covered, nil
 }
 
-// credential hands an administrator the management cluster's admin kubeconfig or talosconfig, for
-// repairs beyond the interface. It needs the privileges, and the passphrase where one is required.
 func (s *Server) credential(w http.ResponseWriter, r *http.Request, u user) {
 	a := s.Appliance
 	if a == nil {
@@ -366,7 +301,6 @@ func (s *Server) credential(w http.ResponseWriter, r *http.Request, u user) {
 	_, _ = w.Write(data)
 }
 
-// cancelRun stops the apply or removal under way. It needs the privileges that start one.
 func (s *Server) cancelRun(w http.ResponseWriter, r *http.Request, u user) {
 	a := s.Appliance
 	if a == nil {
@@ -388,9 +322,6 @@ func (s *Server) cancelRun(w http.ResponseWriter, r *http.Request, u user) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// takeOver makes this appliance's state the one the management cluster follows, after an apply
-// was refused because a newer state changed the cluster. It needs the privileges, and the
-// passphrase where one is required, as the next apply undoes what that newer state made.
 func (s *Server) takeOver(w http.ResponseWriter, r *http.Request, u user) {
 	a := s.Appliance
 	if a == nil {
@@ -428,17 +359,10 @@ func (s *Server) takeOver(w http.ResponseWriter, r *http.Request, u user) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// templatePool is where the management-cluster module keeps the clusters' templates. The
-// appliance leaves its template_pool at the default.
 const templatePool = "kubehenge-templates"
 
-// managementPool is where the management-cluster module puts the management cluster's VMs.
 const managementPool = "kubehenge-management"
 
-// removalMayGoOn answers a removal whose management cluster did not answer. It returns true,
-// having written nothing, when Proxmox VE holds none of the cluster's VMs, so the removal may go on
-// and delete the rest. With VMs left it refuses, naming them, since removing the cluster under a VM
-// that may still run workload clusters would orphan them.
 func (s *Server) removalMayGoOn(w http.ResponseWriter, r *http.Request, u user, asked error) bool {
 	members, err := s.Accounts.PoolMembers(r.Context(), u.ticket, managementPool)
 	if err != nil {
@@ -460,9 +384,6 @@ func (s *Server) removalMayGoOn(w http.ResponseWriter, r *http.Request, u user, 
 	return false
 }
 
-// remove takes the management cluster down and returns the appliance to its first run. Workload
-// clusters have to be deleted first, so none is left without the controller that would clean up
-// its Proxmox VE objects.
 func (s *Server) remove(w http.ResponseWriter, r *http.Request, u user) {
 	a := s.Appliance
 	if a == nil {
@@ -470,10 +391,9 @@ func (s *Server) remove(w http.ResponseWriter, r *http.Request, u user) {
 		return
 	}
 	var req struct {
-		Passphrase string `json:"passphrase"`
-		Confirm    string `json:"confirm"`
-		// RemoveBackups removes the backup volume too. Without it the volume stays on Proxmox VE.
-		RemoveBackups bool `json:"removeBackups"`
+		Passphrase    string `json:"passphrase"`
+		Confirm       string `json:"confirm"`
+		RemoveBackups bool   `json:"removeBackups"`
 	}
 	if !readJSON(w, r, &req) {
 		return
@@ -485,7 +405,6 @@ func (s *Server) remove(w http.ResponseWriter, r *http.Request, u user) {
 	if !s.require(w, r, u, "/", setupPrivileges...) {
 		return
 	}
-	// Asked first: while a removal runs, the management cluster is going and answers no question.
 	if err := a.Idle(); err != nil {
 		writeError(w, http.StatusConflict, err.Error())
 		return
@@ -493,8 +412,6 @@ func (s *Server) remove(w http.ResponseWriter, r *http.Request, u user) {
 	if kube := s.currentKube(); kube != nil {
 		var list clusterv1.ClusterList
 		if err := kube.List(r.Context(), &list); err != nil {
-			// A removal that stopped part way left a management cluster that cannot answer. It goes on
-			// once Proxmox VE holds none of its VMs, or no retry could ever finish it.
 			if !s.removalMayGoOn(w, r, u, err) {
 				return
 			}
@@ -525,10 +442,8 @@ func (s *Server) remove(w http.ResponseWriter, r *http.Request, u user) {
 	writeJSON(w, http.StatusAccepted, a.Current())
 }
 
-// settingsHeader carries the stamp of the saved settings a save was made against.
 const settingsHeader = "X-Kubehenge-Settings"
 
-// settingsChanged answers a save made against settings someone has saved over since.
 const settingsChanged = "the management settings changed meanwhile. Reload and try again"
 
 func (s *Server) setup(w http.ResponseWriter, r *http.Request, u user) {
@@ -544,7 +459,6 @@ func (s *Server) setup(w http.ResponseWriter, r *http.Request, u user) {
 	if !readJSON(w, r, &req) {
 		return
 	}
-	// The interface never had the proxy's password, so it comes back empty unless typed anew.
 	req.Settings.KeepsProxySecret(a.SavedSettings())
 	releasing := a.ReleasesHA(&req.Settings)
 	if !s.require(w, r, u, "/", runPrivileges(req.Settings.ProxmoxHA || releasing, req.Settings.EtcdRestore)...) {
@@ -559,15 +473,11 @@ func (s *Server) setup(w http.ResponseWriter, r *http.Request, u user) {
 		writeError(w, http.StatusUnprocessableEntity, strings.Join(findings.Errors, " "))
 		return
 	}
-	// The run needs the whole of a ticket's life, so it gets a new one rather than the session's.
 	ticket, err := s.Accounts.Renew(r.Context(), u.ticket)
 	if err != nil {
 		s.proxmoxError(w, r, err)
 		return
 	}
-	// A save sets the whole of the settings from what its user was shown, so without the stamp the
-	// second of two administrators would undo the first's change unseen. A request without the
-	// header is checked against nothing.
 	err = a.ApplyFrom(r.Header.Get(settingsHeader), &req.Settings, req.Passphrase, ticket, s.applied(ticket, req.Passphrase)) //nolint:contextcheck // the job outlives the request on purpose
 	if errors.Is(err, appliance.ErrSettingsChanged) {
 		writeError(w, http.StatusPreconditionFailed, settingsChanged)
@@ -589,23 +499,16 @@ func (s *Server) setup(w http.ResponseWriter, r *http.Request, u user) {
 	writeJSON(w, http.StatusAccepted, a.Current())
 }
 
-// setupRefusal is the answer to a save its checks refuse. MissingRoots are the roots the hosts
-// presented and the Site CA lacks, for a client to add as Setup's buttons do.
 type setupRefusal struct {
 	Error        string                  `json:"error"`
 	MissingRoots []appliance.MissingRoot `json:"missingRoots,omitempty"`
 	RequestID    string                  `json:"requestId,omitempty"`
 }
 
-// jobConflict tells whether a job could not start because another one, of any kind, holds the
-// appliance.
 func jobConflict(err error) bool {
 	return errors.Is(err, appliance.ErrBusy) || errors.Is(err, appliance.ErrTemplateBusy) || errors.Is(err, appliance.ErrUpgrading)
 }
 
-// beforeRemoval removes, as the ticket's user, what the management-cluster module did not create
-// but goes with the management cluster: the clusters' templates, and the user automatic upgrades
-// act as.
 func (s *Server) beforeRemoval(ticket *pve.Ticket) func(context.Context, *appliance.Job) error {
 	templates := s.templateRemover(ticket)
 	return func(ctx context.Context, j *appliance.Job) error {
@@ -616,8 +519,6 @@ func (s *Server) beforeRemoval(ticket *pve.Ticket) func(context.Context, *applia
 	}
 }
 
-// templateRemover deletes the clusters' templates, which the management-cluster module keeps in
-// its pool but did not create, as the ticket's user.
 func (s *Server) templateRemover(ticket *pve.Ticket) func(context.Context, *appliance.Job) error {
 	return func(ctx context.Context, j *appliance.Job) error {
 		members, err := s.Accounts.PoolMembers(ctx, ticket, templatePool)
@@ -626,8 +527,6 @@ func (s *Server) templateRemover(ticket *pve.Ticket) func(context.Context, *appl
 		}
 		for i := range members {
 			m := &members[i]
-			// A VM of the pool that is not a template yet is a build that has not finished, such as
-			// one whose refresh was cut off, and Proxmox VE destroys no VM while it runs.
 			if m.Template == 0 {
 				j.Add(fmt.Sprintf("Stopping the unfinished build %s (VM %d)", m.Name, m.VMID))
 				if err := s.Accounts.StopVM(ctx, ticket, m.Node, m.VMID); err != nil {
@@ -643,18 +542,10 @@ func (s *Server) templateRemover(ticket *pve.Ticket) func(context.Context, *appl
 	}
 }
 
-// haPrivilege is what Proxmox VE asks of whoever creates or removes HA resources and rules: the
-// administrator who switches Proxmox VE HA for Kubehenge on grants it to Kubehenge's token, and the
-// one who switches it off removes what the controller left.
 const haPrivilege = "Sys.Console"
 
-// restorePrivilege is what the restore token holds on the workload pool: the administrator who
-// turns restores through the guest agent on grants it to Kubehenge, so holds it too.
 const restorePrivilege = "VM.GuestAgent.Unrestricted"
 
-// applied is what follows a successful apply: the interface switches to the management cluster,
-// when the apply switched Proxmox VE HA off, the clusters leave HA, and automatic upgrades of the
-// management cluster are switched on unless switched off.
 func (s *Server) applied(ticket *pve.Ticket, passphrase string) func(ctx context.Context, kubeconfig []byte) error {
 	return func(ctx context.Context, kubeconfig []byte) error {
 		if err := s.useKubeconfig(kubeconfig); err != nil {
@@ -674,9 +565,6 @@ func (s *Server) applied(ticket *pve.Ticket, passphrase string) func(ctx context
 	}
 }
 
-// releaseHA removes the HA rules and resources the controller made for the clusters, once an apply
-// has taken its HA token away: without the token it can no longer remove them, and Proxmox VE
-// refuses to destroy a VM that is still an HA resource.
 func (s *Server) releaseHA(ctx context.Context, ticket *pve.Ticket) error {
 	if err := s.Accounts.ReleaseHA(ctx, ticket, provisioner.HAComment(s.WorkloadPool+"/")); err != nil {
 		return fmt.Errorf("removing the clusters from Proxmox VE HA: %w", err)
@@ -684,7 +572,6 @@ func (s *Server) releaseHA(ctx context.Context, ticket *pve.Ticket) error {
 	return nil
 }
 
-// useKubeconfig switches the interface to the management cluster an apply has just made.
 func (s *Server) useKubeconfig(kubeconfig []byte) error {
 	kube, err := s.NewKube(kubeconfig)
 	if err != nil {

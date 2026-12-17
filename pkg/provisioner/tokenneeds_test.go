@@ -14,8 +14,6 @@ var (
 	privName  = regexp.MustCompile(`"([A-Z][A-Za-z]+\.[A-Za-z.]+)"`)
 )
 
-// moduleRoles reads the privileges of each role resource in the management cluster's module, by the
-// resource's name. A privilege behind a condition counts as listed.
 func moduleRoles(t *testing.T) map[string][]string {
 	t.Helper()
 	raw, err := os.ReadFile(filepath.Join("..", "..", "management-cluster", "proxmox.tf"))
@@ -40,7 +38,6 @@ func moduleRoles(t *testing.T) map[string][]string {
 	return roles
 }
 
-// grantedAt lists what the roles hold together on a path.
 func grantedAt(roles map[string][]string, names ...string) []string {
 	var out []string
 	for _, n := range names {
@@ -61,8 +58,6 @@ func privsAt(needs []Need, path string) []string {
 	return out
 }
 
-// What a token is tested for is what the module grants it. Cluster API's bootstrap storage and
-// bridges are the only places not compared: the token's places do not name them.
 func TestTheTestedPrivilegesAreTheModulesRoles(t *testing.T) {
 	t.Parallel()
 	roles := moduleRoles(t)
@@ -71,7 +66,6 @@ func TestTheTestedPrivilegesAreTheModulesRoles(t *testing.T) {
 	local, node := pathStorage+"local", "/nodes/pve1"
 	for name, tc := range map[string]struct {
 		needs []Need
-		// roles names, for each path, the module's roles the token holds there.
 		roles map[string][]string
 	}{
 		"controller": {ControllerNeeds(&places), map[string][]string{

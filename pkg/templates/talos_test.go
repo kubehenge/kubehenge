@@ -31,7 +31,6 @@ func TestTalosContractIsTheReleasesMinor(t *testing.T) {
 			t.Errorf("TalosContract(%s) = %q, %v, want %s", release, got, err, want)
 		}
 	}
-	// The default release's contract is one the machinery Kubehenge generates with knows.
 	contract, err := TalosContract(DefaultTalosVersion)
 	if err != nil {
 		t.Fatal(err)
@@ -72,12 +71,10 @@ func TestTalosKubernetesMinorsAreARunOfMinors(t *testing.T) {
 			t.Fatalf("minors %v", minors)
 		}
 	}
-	// Kubernetes versions read as Talos ones do: v1.<minor>.<patch>.
 	stable, err := TalosMinor(TalosDefaultKubernetes)
 	if err != nil || !slices.Contains(minors, stable) || len(minors) < 3 {
 		t.Errorf("minors %v lack the default's 1.%d", minors, stable)
 	}
-	// A release past the tables Kubehenge is built with runs nothing it could check.
 	if minors, err := TalosKubernetesMinors("v1.99.0"); err == nil {
 		t.Errorf("Talos v1.99.0 runs %v", minors)
 	}

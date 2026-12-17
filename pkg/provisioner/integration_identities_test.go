@@ -15,10 +15,6 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
-// TestIntegrationIdentitiesGoUnderTheControllersRights checks that the controller, with only the
-// chart's rights, takes away the token of an identity a cluster no longer wants and passes over one
-// it never had, and keeps a mounted identity's token in the autoscalers' namespace: a fake client
-// allows every call, so only the API server shows a missing verb.
 func TestIntegrationIdentitiesGoUnderTheControllersRights(t *testing.T) { //nolint:paralleltest // starts an API server and ends every child process of the binary after it
 	cfg, admin := startAPIConfig(t)
 	ctx := context.Background()
@@ -66,8 +62,6 @@ func TestIntegrationIdentitiesGoUnderTheControllersRights(t *testing.T) { //noli
 	checkControllerWritesNoServiceAccountTokens(ctx, t, controller, admin, cluster.Namespace)
 }
 
-// checkControllerWritesNoServiceAccountTokens has the controller, which may write Secrets in every
-// namespace, try to mint a token of the namespace's default account, and write a Secret of its own.
 func checkControllerWritesNoServiceAccountTokens(ctx context.Context, t *testing.T, controller, admin client.Client, namespace string) {
 	t.Helper()
 	token := func() *corev1.Secret {
@@ -76,7 +70,6 @@ func checkControllerWritesNoServiceAccountTokens(ctx context.Context, t *testing
 			Annotations: map[string]string{corev1.ServiceAccountNameKey: "default"},
 		}
 	}
-	// The API server takes up an admission policy a moment after it is created.
 	for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(200 * time.Millisecond) {
 		err := controller.Create(ctx, token())
 		if apierrors.IsInvalid(err) {
@@ -106,9 +99,6 @@ func checkControllerWritesNoServiceAccountTokens(ctx context.Context, t *testing
 	}
 }
 
-// checkMountedIdentityUnderTheControllersRights has the controller write the autoscaler identity's
-// token into the autoscalers' namespace, make it again, and take it away once the cluster stops
-// autoscaling and once the cluster is gone.
 func checkMountedIdentityUnderTheControllersRights(ctx context.Context, t *testing.T, w *WorkloadIdentities, admin client.Client) {
 	t.Helper()
 	cluster, _ := autoscaledCluster()

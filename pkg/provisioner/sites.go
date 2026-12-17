@@ -16,66 +16,41 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/templates"
 )
 
-// StorageSite is where one Proxmox VE storage can be used.
 type StorageSite struct {
-	// Shared storages are reachable from every node they are on, the others from the node they belong to.
-	Shared bool
-	// Nodes are the nodes the storage is configured on, and Active those where it is available.
+	Shared        bool
 	Nodes, Active []string
-	// NoImages is set where Proxmox VE lists the storage's content and it has no disk images.
-	NoImages bool
+	NoImages      bool
 }
 
-// TemplateSite is where one template's disks are, and how its clones are configured.
 type TemplateSite struct {
 	Name     string
 	VMID     int
 	Node     string
 	Tags     []string
 	Storages []string
-	// CPU is the template's own cpu setting, which its clones keep.
-	CPU string
-	// Hardware is what the template's hardware tags record, zero for one made before they were.
+	CPU      string
 	Hardware templates.Hardware
 	Built    time.Time
 }
 
-// Sites is where the storages and the templates of a Proxmox VE cluster can be used, as one look
-// found them.
 type Sites struct {
-	Storages  map[string]StorageSite
-	Templates []TemplateSite
-	// Bridges are the bridges and Open vSwitch bridges of each node whose network could be read.
-	Bridges map[string][]string
-	// VNets give the zone of each SDN VNet the token sees, and ZoneNodes the nodes each zone is
-	// applied on, for the zones the token sees.
-	VNets     map[string]string
-	ZoneNodes map[string][]string
-	// UnappliedVNets are the VNets saved but not in the running SDN configuration. No VM can attach
-	// to one. Nil where the running configuration could not be read.
+	Storages       map[string]StorageSite
+	Templates      []TemplateSite
+	Bridges        map[string][]string
+	VNets          map[string]string
+	ZoneNodes      map[string][]string
 	UnappliedVNets map[string]bool
-	// Space is each storage on each node with its free space and how it allocates a disk, read as
-	// the interface reads it (pve.StoragesOf).
-	Space []pve.Storage
-	// Nodes are all the nodes Proxmox VE lists, offline ones too. Nil where they could not be read.
-	Nodes []string
-	// TaggingVNets are the VNets whose zone puts every frame in a VLAN of its own, so that a VLAN
-	// tag on a VM's device would add a second one. A VNet whose zone the token cannot read is not
-	// listed.
-	TaggingVNets map[string]bool
-	// SimpleVNets are the VNets in a simple zone, a separate bridge on each node with no link
-	// between them. A VNet whose zone the token cannot read is not listed.
-	SimpleVNets map[string]bool
-	// pick is the build of a line the cluster being judged is cloned from. Unset, it is the newest.
-	pick func(line []string) (time.Time, bool)
+	Space          []pve.Storage
+	Nodes          []string
+	TaggingVNets   map[string]bool
+	SimpleVNets    map[string]bool
+	pick           func(line []string) (time.Time, bool)
 }
 
-// SiteSource looks at the storages and templates; *Proxmox is the real one.
 type SiteSource interface {
 	Sites(ctx context.Context) (*Sites, error)
 }
 
-// Sites reads where the storages are available and where the templates' disks are.
 func (p *Proxmox) Sites(ctx context.Context) (*Sites, error) {
 	var uses []pve.StorageResource
 	if err := p.Client.Get(ctx, pve.StorageResourcesPath, &uses); err != nil {
@@ -83,8 +58,6 @@ func (p *Proxmox) Sites(ctx context.Context) (*Sites, error) {
 	}
 	var configs []pve.StorageConfig
 	if err := p.Client.Get(ctx, pve.StorageConfigPath, &configs); err != nil {
-		// Without the configuration, a storage whose type does not tell counts as thin, which
-		// refuses nothing.
 		ctrl.LoggerFrom(ctx).V(1).Info("reading the storage configuration", "error", err.Error())
 		configs = nil
 	}
@@ -93,7 +66,6 @@ func (p *Proxmox) Sites(ctx context.Context) (*Sites, error) {
 		site := s.Storages[u.Storage]
 		site.Shared = site.Shared || u.Shared != 0
 		site.Nodes = append(site.Nodes, u.Node)
-		// Only a content list that is there and leaves out images counts, as the token may not see it.
 		site.NoImages = u.Content != "" && !slices.Contains(strings.Split(u.Content, ","), "images")
 		if u.Status == "available" {
 			site.Active = append(site.Active, u.Node)
@@ -116,8 +88,6 @@ func (p *Proxmox) Sites(ctx context.Context) (*Sites, error) {
 	return s, nil
 }
 
-// readNetworks reads the bridges of every online node and the SDN zones and VNets. What the token
-// cannot read stays unknown, and an unknown is never a reason to leave a node out.
 func (p *Proxmox) readNetworks(ctx context.Context, s *Sites) {
 	log := ctrl.LoggerFrom(ctx)
 	var nodes []pveNode
@@ -187,15 +157,12 @@ func (p *Proxmox) readNetworks(ctx context.Context, s *Sites) {
 	}
 }
 
-// sdnVNet is a VNet as Proxmox VE lists it.
 type sdnVNet struct {
 	VNet      string  `json:"vnet"`
 	Zone      string  `json:"zone"`
 	VLANAware pveFlag `json:"vlanaware"`
 }
 
-// zoneKinds are the VNets whose zone tags all its traffic, and those in a simple zone. Where the
-// zones cannot be read, none is known to be either, so none is listed.
 func (p *Proxmox) zoneKinds(ctx context.Context, vnets []sdnVNet) (map[string]bool, map[string]bool) {
 	var zones []struct {
 		Zone string `json:"zone"`
@@ -221,15 +188,11 @@ func (p *Proxmox) zoneKinds(ctx context.Context, vnets []sdnVNet) (map[string]bo
 	return tagging, simple
 }
 
-// Hosts are the names of the online nodes that can run the cluster's VMs: whose CPU reaches the
-// level its templates run at, where its storage is available and its bridge exists, and from which
-// its templates can be cloned.
 func (s *Sites) Hosts(c *clusterv1.Cluster, online []Node, fallbackLevel int) []string {
 	hosts, _ := hostsWhy(s, c, online, fallbackLevel)
 	return hosts
 }
 
-// hostsWhy are the Sites' Hosts, and why each online node it leaves out is left out, by node.
 func hostsWhy(s *Sites, c *clusterv1.Cluster, online []Node, fallbackLevel int) ([]string, map[string]leftOut) {
 	why := map[string]leftOut{}
 	need := cpuNeed(s, c, fallbackLevel)
@@ -250,7 +213,6 @@ func hostsWhy(s *Sites, c *clusterv1.Cluster, online []Node, fallbackLevel int) 
 	}
 	if storage, _, err := optionalVariable[string](c, "storage"); err == nil && storage != "" {
 		if site, ok := s.Storages[storage]; ok {
-			// The volume report names inactive storage from the site itself.
 			hosts = slices.DeleteFunc(hosts, func(n string) bool { return !slices.Contains(site.Active, n) })
 		}
 	}
@@ -267,8 +229,6 @@ func hostsWhy(s *Sites, c *clusterv1.Cluster, online []Node, fallbackLevel int) 
 	return hosts, why
 }
 
-// CanClone tells whether the cluster's templates can be cloned to the node. It is true where a
-// template's disks are not known, which leaves no node out.
 func (s *Sites) CanClone(c *clusterv1.Cluster, node string) bool {
 	for _, line := range templateLines(c) {
 		if reach, _, constrained := lineReach(s, line); constrained && !slices.Contains(reach, node) {
@@ -278,8 +238,6 @@ func (s *Sites) CanClone(c *clusterv1.Cluster, node string) bool {
 	return true
 }
 
-// Refusal says why the cluster has no node among allowed to run on, for its storage or for its
-// templates, or returns nil.
 func (s *Sites) Refusal(c *clusterv1.Cluster, allowed []Node) error {
 	if len(allowed) == 0 {
 		return nil
@@ -304,9 +262,6 @@ func (s *Sites) Refusal(c *clusterv1.Cluster, allowed []Node) error {
 	return nil
 }
 
-// forCluster is the sites as the cluster's machines see its templates: the build that
-// NodeImageBuilds.Pick selects for it, as nodeImages patches it in, in place of the newest.
-// Where that cannot be told, such as for a Talos cluster, the newest build stands.
 func (s *Sites) forCluster(ctx context.Context, r client.Reader, soak time.Duration, c *clusterv1.Cluster) *Sites {
 	if s == nil || r == nil || !RefreshesNodes(c) {
 		return s
@@ -324,8 +279,6 @@ func (s *Sites) forCluster(ctx context.Context, r client.Reader, soak time.Durat
 	return &picked
 }
 
-// templateLines are the template lines a cluster's machines are cloned from. A cluster whose lines
-// cannot be worked out is judged by other checks, which report why.
 func templateLines(c *clusterv1.Cluster) [][]string {
 	if isTalos(c) {
 		image, err := TalosImage(c)
@@ -345,8 +298,6 @@ func templateLines(c *clusterv1.Cluster) [][]string {
 	return lines
 }
 
-// newest are the templates of the build of a line that the cluster is cloned from, the newest
-// unless the sites were judged for a cluster.
 func newest(s *Sites, line []string) []TemplateSite {
 	key := templates.LineKey(line)
 	var out []TemplateSite
@@ -373,9 +324,6 @@ func newest(s *Sites, line []string) []TemplateSite {
 	return out
 }
 
-// reach are the nodes a template can be cloned on: those every one of its storages reaches. A
-// storage is reached from every node it is available on when it is shared, otherwise only from the
-// template's own node. ok is false for a template with no disk on a storage.
 func reach(s *Sites, t *TemplateSite) ([]string, bool) {
 	var nodes []string
 	for i, name := range t.Storages {
@@ -396,7 +344,6 @@ func reach(s *Sites, t *TemplateSite) ([]string, bool) {
 	return nodes, len(t.Storages) > 0
 }
 
-// lineReach are the nodes any template of the newest build of a line can be cloned on.
 func lineReach(s *Sites, line []string) ([]string, []TemplateSite, bool) {
 	var nodes []string
 	found := newest(s, line)
@@ -414,8 +361,6 @@ func lineReach(s *Sites, line []string) ([]string, []TemplateSite, bool) {
 	return nodes, found, len(found) > 0
 }
 
-// cpuNeed is the x86-64 level the cluster's nodes need of its hosts: the one its templates' own cpu
-// setting presents when they set one, else fallback, the node OS's.
 func cpuNeed(s *Sites, c *clusterv1.Cluster, fallback int) int {
 	if cpu, set := templateCPU(s, c); set {
 		return cpu.level
@@ -423,14 +368,11 @@ func cpuNeed(s *Sites, c *clusterv1.Cluster, fallback int) int {
 	return fallback
 }
 
-// templateSetting is a template's cpu setting: the x86-64 level it presents and its model.
 type templateSetting struct {
 	level int
 	model string
 }
 
-// templateCPU is the cpu setting of the cluster's newest templates that presents the highest
-// x86-64 level. It is false where none of them sets one.
 func templateCPU(s *Sites, c *clusterv1.Cluster) (templateSetting, bool) {
 	var best templateSetting
 	set := false
@@ -445,8 +387,6 @@ func templateCPU(s *Sites, c *clusterv1.Cluster) (templateSetting, bool) {
 	return best, set
 }
 
-// templateNUMA tells whether a newest template of the cluster's lines gives its clones a NUMA
-// topology.
 func templateNUMA(s *Sites, c *clusterv1.Cluster) bool {
 	for _, line := range templateLines(c) {
 		if slices.ContainsFunc(newest(s, line), func(t TemplateSite) bool { return t.Hardware.NUMA }) {
@@ -456,8 +396,6 @@ func templateNUMA(s *Sites, c *clusterv1.Cluster) bool {
 	return false
 }
 
-// storageRefusal refuses the cluster's storage, and the storages of its extra StorageClasses, where
-// they do not hold disk images or are not available on the nodes it may use.
 func storageRefusal(s *Sites, c *clusterv1.Cluster, names []string) error {
 	storage, _, err := optionalVariable[string](c, "storage")
 	if err != nil {
@@ -498,7 +436,6 @@ func storageRefusalOf(s *Sites, storage string, names []string) error {
 		storage, strings.Join(site.Active, ", "), strings.Join(names, ", "))
 }
 
-// clusterBridge is the bridge or VNet the cluster's VMs attach to, or "".
 func clusterBridge(c *clusterv1.Cluster) string {
 	network, _, err := optionalVariable[nodeNetwork](c, networkVariable)
 	if err != nil {
@@ -507,10 +444,6 @@ func clusterBridge(c *clusterv1.Cluster) string {
 	return network.Bridge
 }
 
-// hasBridge tells whether a VM attached to the bridge or VNet can run on the node. Only what is
-// known counts against a node: one whose network could not be read, a VNet or zone the token does
-// not see, and a name found on no node at all (which cannot be told from a VNet the token does not
-// see) leave the node in.
 func (s *Sites) hasBridge(bridge, node string) bool {
 	if s.UnappliedVNets[bridge] {
 		return false
@@ -526,7 +459,6 @@ func (s *Sites) hasBridge(bridge, node string) bool {
 	return !slices.ContainsFunc(slices.Collect(maps.Values(s.Bridges)), func(other []string) bool { return slices.Contains(other, bridge) })
 }
 
-// bridgeNodes are the nodes the bridge or VNet is known to be on, sorted.
 func (s *Sites) bridgeNodes(bridge string) []string {
 	var nodes []string
 	if zone, isVNet := s.VNets[bridge]; isVNet {

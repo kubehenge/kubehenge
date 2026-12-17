@@ -8,7 +8,6 @@ import (
 	"k8s.io/client-go/tools/events"
 )
 
-// threeControlPlanes is a Talos cluster of three control planes on v1.14.3, upgrading to v1.14.4.
 func threeControlPlanes(t *testing.T) (*talosRig, *events.FakeRecorder) {
 	t.Helper()
 	r := newTalosRig(t, talosCluster("web", "v1.14.4"),
@@ -58,7 +57,6 @@ func TestTalosUpgradeWaitsForAnUnhealthyEtcdMember(t *testing.T) {
 			if event := <-rec.Events; !strings.Contains(event, "TalosUpgradeWaiting") || !strings.Contains(event, c.want) {
 				t.Fatalf("event %q", event)
 			}
-			// The same wait is not reported again.
 			r.run(t)
 			select {
 			case event := <-rec.Events:
@@ -101,7 +99,6 @@ func TestTalosUpgradeOfTheOnlyControlPlaneDoesNotWait(t *testing.T) {
 func TestTalosUpgradeChecksEtcdAgainBeforeTheReboot(t *testing.T) {
 	t.Parallel()
 	r, _ := threeControlPlanes(t)
-	// A member falls ill while the installer is written.
 	r.talos.installing = func(context.Context) error {
 		r.talos.mu.Lock()
 		defer r.talos.mu.Unlock()

@@ -8,8 +8,6 @@ import (
 	"time"
 )
 
-// listedNodes serves /cluster/resources with the nodes online, and each node's status as its mode
-// says: "ok", "596", "403", "hang" or "recover" (596 until recovered is closed).
 func listedNodes(t *testing.T, modes map[string]string, recovered <-chan struct{}) *Accounts {
 	t.Helper()
 	mux := http.NewServeMux()

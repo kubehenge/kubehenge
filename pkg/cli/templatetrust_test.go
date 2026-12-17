@@ -21,10 +21,6 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/templates"
 )
 
-// TestTemplateBuildTrustsTheRootAnInspectingIntermediateRenames gives the build only a root whose
-// name is in PrintableString, as the appliance is given it. The inspecting device's intermediate
-// names that root in UTF8String, which Go refuses. The build's authorities and its own downloads
-// must accept the chain.
 func TestTemplateBuildTrustsTheRootAnInspectingIntermediateRenames(t *testing.T) {
 	t.Parallel()
 	rootKey, root := inspectionCert(t, "Inspect Root", asn1.TagPrintableString, nil, nil)
@@ -62,7 +58,6 @@ func TestTemplateBuildTrustsTheRootAnInspectingIntermediateRenames(t *testing.T)
 	_ = resp.Body.Close()
 }
 
-// inspectionName is the name with one common name of the ASN.1 string type tag.
 func inspectionName(t *testing.T, cn string, tag int) []byte {
 	t.Helper()
 	name := []pkix.RelativeDistinguishedNameSET{{{Type: asn1.ObjectIdentifier{2, 5, 4, 3}, Value: asn1.RawValue{Tag: tag, Bytes: []byte(cn)}}}}
@@ -73,8 +68,6 @@ func inspectionName(t *testing.T, cn string, tag int) []byte {
 	return raw
 }
 
-// inspectionCert is a certificate named cn in tag, signed by parent's key, or by its own without a
-// parent: a server leaf for the addresses ips, or a CA without them.
 func inspectionCert(t *testing.T, cn string, tag int, parent *x509.Certificate, parentKey *ecdsa.PrivateKey, ips ...net.IP) (*ecdsa.PrivateKey, *x509.Certificate) {
 	t.Helper()
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
@@ -103,7 +96,6 @@ func inspectionCert(t *testing.T, cn string, tag int, parent *x509.Certificate, 
 	return key, cert
 }
 
-// goAccepts verifies the chain as Go's TLS client does, with the bundle as its roots.
 func goAccepts(chain []*x509.Certificate, bundle string) error {
 	roots := x509.NewCertPool()
 	roots.AppendCertsFromPEM([]byte(bundle))

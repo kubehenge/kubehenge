@@ -2,10 +2,6 @@ package ui
 
 import "net/http"
 
-// statePassphrase switches the passphrase that opens the management cluster's state on or off.
-// The appliance keeps the state's key by default. On, the key is kept only sealed with the new
-// passphrase, and every action that opens the state asks for it. passphrase is the one required so
-// far, or the one of a state made before the appliance kept its key.
 func (s *Server) statePassphrase(w http.ResponseWriter, r *http.Request, u user) {
 	a := s.Appliance
 	if a == nil {

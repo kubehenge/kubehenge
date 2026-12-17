@@ -1,9 +1,6 @@
 {{- $class := "kubehenge-talos" }}
 {{- $clusterSpec := include "kubehenge.proxmoxClusterSpec" . }}
-{{- /*
-Placeholder tags: the controller's patch selects the template of the Talos release each machine
-boots. Talos has no cloud-init for capmox to wait for, only the guest agent baked into its disk.
-*/}}
+{{- /* Talos has no cloud-init for capmox to wait for, only the guest agent baked into its disk. */}}
 {{- $machineSpec := include "kubehenge.proxmoxMachineSpec" (dict "tags" (list "kubehenge") "serviceJoins" true) }}
 {{- $controlPlaneSpec := include "kubehenge.talosControlPlaneSpec" . }}
 {{- $workerSpec := include "kubehenge.talosWorkerSpec" . }}
@@ -17,13 +14,9 @@ metadata:
   name: {{ $class }}
   namespace: {{ .Release.Namespace }}
   annotations:
-    # Talos brings flannel; Kubehenge's controller installs the others the cni variable names.
     kubehenge.dev/cni: cilium,calico
-    # Talos's own ranges, for a Cluster that sets none.
     kubehenge.dev/default-pods: 10.244.0.0/16
     kubehenge.dev/default-services: 10.96.0.0/12
-    # Talos's control planes run the same components as kubeadm's, so they follow the same RKE2
-    # server sizing guide: the least vCPUs and memory from a number of workers.
     kubehenge.dev/control-plane-sizes: '[{"workers":0,"cores":2,"memoryMiB":4096},{"workers":226,"cores":4,"memoryMiB":8192},{"workers":451,"cores":8,"memoryMiB":16384},{"workers":1301,"cores":16,"memoryMiB":32768}]'
     {{- include "kubehenge.addonMemory" . | nindent 4 }}
     {{- include "kubehenge.addonControlPlaneMemory" . | nindent 4 }}
@@ -34,64 +27,27 @@ metadata:
     {{- if .Values.proxy.clusterDefault.caBundle }}
     kubehenge.dev/management-proxy-ca: "true"
     {{- end }}
-    # What a node uses before any add-on: kubeadm's measured figures, for the same Kubernetes
-    # components on a system that runs nothing else.
     kubehenge.dev/node-memory: '{"controlPlane":2392,"worker":704}'
-    # What Cilium or Calico adds to a control plane in place of flannel, which the test's control
-    # planes run: what an idle control plane used with it in the end-to-end tests, less what one
-    # used with flannel, with a quarter on top, in steps of 8. Cilium's control plane used 1630 MiB
-    # against flannel's 1218.
     kubehenge.dev/cni-control-plane-memory: '{"cilium":520,"calico":384}'
-    # What the pods Calico runs add to a worker in place of flannel, which node-memory's figure
-    # runs: the end-to-end tests' calico-system at 313 MiB and Tigera's operator at 122 MiB, which
-    # grew to 181 MiB as the add-ons started, with a few percent on top, in steps of 8. Talos's
-    # memory-pressure killer took the operator down on a worker sized without it. Cilium's and
-    # flannel's workers stayed within node-memory.
     kubehenge.dev/cni-memory: '{"calico":520}'
     {{- include "kubehenge.addonCPU" . | nindent 4 }}
-    # The CPU, in millicores, a node keeps back or its own pods request besides the add-ons': on a
-    # worker the kubelet's 50m reserved for the system, Talos's kube-proxy at 100m, the CNI's agent
-    # (flannel's 200m with its network policy controller; Cilium's 110m with its Envoy and its
-    # operator's 10m, Calico's 50m and its other pods' 50m come to less), Traefik's 10m and the CSI
-    # plugin's 30m. The workers together carry CoreDNS's two replicas at 100m each, which tolerate
-    # no control-plane taint and so both sit on a cluster's only worker. A control plane without
-    # workers runs all of that and adds the API server's 200m, the controller manager's 50m, the
-    # scheduler's 10m, the CSI controller's 50m and the cloud controller manager's 10m. etcd runs
-    # outside Kubernetes.
     kubehenge.dev/node-cpu: '{"controlPlane":910,"worker":390,"workers":200}'
     {{- include "kubehenge.addonMemoryRequests" . | nindent 4 }}
-    # The memory, in MiB, a node keeps from the add-ons' requests, counted as node-cpu counts CPU. On
-    # a worker the kernel's 104 of a 2240 MiB VM, measured by the end-to-end tests, Talos's 384
-    # reserved for the system and the kubelet's 100 eviction threshold, the CNI's agent (Cilium's 128
-    # with its Envoy's 64, more than flannel's 100 with its network policy controller), kube-proxy's
-    # 50, Traefik's 64 and the CSI plugin's 64. The workers together carry CoreDNS's two replicas at
-    # 70 each. A control plane without workers keeps back the kernel's 198 of 4096 MiB and Talos's
-    # 512, runs all of that and adds the API server's 512, the controller manager's 256 and the
-    # scheduler's 64 (Talos's documented defaults, LAB), the CSI controller's 80, the cloud controller
-    # manager's 32 and Cilium's operator's 64.
     kubehenge.dev/node-memory-requests: '{"controlPlane":2328,"worker":960,"workers":140}'
     {{- include "kubehenge.cniMemoryRequests" . | nindent 4 }}
     {{- if .Values.proxmox.ha }}
-    # Tells the interface to offer the proxmoxHA variable: an administrator switched Proxmox VE HA on.
     kubehenge.dev/proxmox-ha: "true"
     {{- end }}
     {{- if .Values.proxmox.datastoreAllocate.role }}
-    # Tells the interface to offer the csi variable's datastoreAllocate, on the storages the
-    # management cluster does not use: an administrator let clusters choose it.
     kubehenge.dev/datastore-allocate: "true"
     kubehenge.dev/management-storages: {{ join "," .Values.proxmox.datastoreAllocate.managementStorages | quote }}
     {{- end }}
     {{- if .Values.proxmox.sysAuditGroup }}
-    # Tells the interface to offer the ccm variable's haGroups: an administrator let clusters hold
-    # Sys.Audit on /.
     kubehenge.dev/sys-audit: "true"
     {{- end }}
     {{- if .Values.managementEndpoint }}
-    # Tells the interface to offer the autoscaler's placement on the cluster's control planes, which
-    # reach the management cluster at managementEndpoint.
     kubehenge.dev/management-endpoint: "true"
     {{- end }}
-    # The controller restores etcd through the nodes' Talos API, with no guest agent to let in.
     kubehenge.dev/etcd-restore-automatic: "true"
 spec:
   infrastructure:
@@ -154,8 +110,6 @@ spec:
           enum: [flannel, cilium, calico]
           default: flannel
           {{- include "kubehenge.cniFixed" . | nindent 10 }}
-    # Kubehenge's controller upgrades the nodes to it in place through the Talos API; no patch
-    # reads it.
     - name: talosVersion
       required: true
       schema:
@@ -170,12 +124,8 @@ spec:
     {{- include "kubehenge.proxmoxPatches" . | nindent 4 }}
     {{- include "kubehenge.controllerPatch" . | nindent 4 }}
     {{- include "kubehenge.workerNodesPatches" "talos" | nindent 4 }}
-    # Talos waits for its clock before it signs the cluster's certificates, for ever unless told
-    # otherwise: a node that reaches no time server never joins, and its machine health check
-    # replaces it on and on. Five minutes later the node boots and the Health page says that its
-    # clock is not synced. The TimeSyncConfig document takes NTP servers or PTP devices, not both
-    # (validate in pkg/machinery/config/types/network/time_sync.go). Only machine.time.servers takes
-    # both, so the hypervisor's clock (/dev/ptp0) sits beside the NTP servers there.
+    # The TimeSyncConfig document takes NTP servers or PTP devices, not both. Only machine.time.servers takes both,
+    # so the hypervisor's clock (/dev/ptp0) sits beside the NTP servers there.
     - name: talos-time
       definitions:
         - selector:
@@ -199,8 +149,6 @@ spec:
               path: /spec/template/spec/strategicPatches/-
               valueFrom:
                 template: {{ include "kubehenge.talosTimeSync" . | quote }}
-    # The control planes hold the endpoint with Talos's own virtual IP, elected through etcd, on the
-    # VM's one network link.
     - name: talos-control-plane
       definitions:
         - selector:
@@ -233,7 +181,6 @@ spec:
                   {{ printf "{{ $env := dict \"GOMEMLIMIT\" (print (div (mul .controlPlaneMachine.memoryMiB %d) 100) \"MiB\") }}" 40 }}
                   {{ `{{ if $url }}{{ $_ := set $env "HTTP_PROXY" $url }}{{ $_ := set $env "HTTPS_PROXY" $https }}{{ $_ := set $env "NO_PROXY" $noProxy }}{{ end }}` }}
                   {{ `{{ dict "apiVersion" "v1alpha1" "kind" "KubeAPIServerConfig" "env" $env | toJson | toJson }}` }}
-    # Talos sets no quota or compaction, so etcd runs its own 2 GiB limit.
     - name: talos-etcd
       definitions:
         - selector:
@@ -246,7 +193,6 @@ spec:
               path: /spec/template/spec/controlPlaneConfig/controlplane/strategicPatches/-
               valueFrom:
                 template: {{ `{{ dict "cluster" (dict "etcd" (dict "extraArgs" (dict "quota-backend-bytes" (printf "%d" (mul (dig "etcd" "quotaGiB" 8 .) 1073741824)) "auto-compaction-mode" "periodic" "auto-compaction-retention" "1h"))) | toJson | toJson }}` | quote }}
-    # Another CNI than flannel takes the place of Talos's.
     - name: talos-cni
       enabledIf: {{ "{{ if ne .cni \"flannel\" }}true{{ end }}" | quote }}
       definitions:
@@ -272,8 +218,7 @@ spec:
             - op: add
               path: /spec/template/spec/controlPlaneConfig/controlplane/strategicPatches/-
               value: {{ dict "apiVersion" "v1alpha1" "kind" "KubeFlannelCNIConfig" "kubeNetworkPoliciesEnabled" true | toJson | quote }}
-    # capmox's network configuration has no search domains, so Talos gets them as its resolver
-    # configuration. Without nameservers there, the ones from the platform stay.
+    # capmox's network configuration has no search domains, so Talos gets them as its resolver configuration.
     - name: talos-search-domains
       enabledIf: {{ include "kubehenge.searchDomainsEnabled" . }}
       definitions:
@@ -292,7 +237,6 @@ spec:
     {{- include "kubehenge.talosNodeSitePatches" (dict "root" . "pods" "10.244.0.0/16" "services" "10.96.0.0/12" "selectors" (list
       (dict "api" "controlplane.cluster.x-k8s.io/v1beta1" "kind" "TalosControlPlaneTemplate" "match" (dict "controlPlane" true) "path" "/spec/template/spec/controlPlaneConfig/controlplane/strategicPatches/-")
       (dict "api" "bootstrap.cluster.x-k8s.io/v1beta1" "kind" "TalosConfigTemplate" "match" (dict "machineDeploymentClass" (dict "names" (list "worker"))) "path" "/spec/template/spec/strategicPatches/-"))) | nindent 4 }}
-    # Last, so that Kubehenge's own settings come first.
     {{- include "kubehenge.nodeCustomisationPatches" "talos" | nindent 4 }}
 ---
 apiVersion: infrastructure.cluster.x-k8s.io/v1alpha2
@@ -316,24 +260,12 @@ spec:
   (dict "apiVersion" "bootstrap.cluster.x-k8s.io/v1beta1" "kind" "TalosConfigTemplate" "name" $workerName "spec" $workerSpec)
 )) }}
 
-{{/*
-The admission and authentication configurations every class gets (files/admission.tpl,
-files/authentication-config.tpl), as Talos's documents: templates Cluster API renders with the
-cluster's variables into one strategic patch each. The API server's probes come without
-credentials, so its health checks stay open to them.
-*/}}
 {{- define "kubehenge.talosAdmission" -}}
 {{ include "kubehenge.exempt" .Values.podSecurityExempt }}
 {{ "{{- $talos := true }}" }}
 {{ .Files.Get "files/admission.tpl" }}
 {{- end -}}
 
-{{/*
-Talos's machine.time as a Cluster API template: the network variable's ntp servers, or Talos's own
-default server (time.cloudflare.com) where none are set, then the hypervisor's PTP clock, and a boot
-that goes on after five minutes without sync. This field is the only one that takes NTP servers and
-a PTP device together, and it syncs without NTS.
-*/}}
 {{- define "kubehenge.talosTimeSync" -}}
 {{ `{{ $servers := list "time.cloudflare.com" }}{{ with .network }}{{ if .ntp }}{{ $servers = .ntp }}{{ end }}{{ end }}{{ dict "machine" (dict "time" (dict "servers" (append $servers "/dev/ptp0") "bootTimeout" "5m0s")) | toJson | toJson }}` }}
 {{- end -}}
@@ -344,28 +276,7 @@ a PTP device together, and it syncs without NTS.
 {{ .Files.Get "files/authentication-config.tpl" }}
 {{- end -}}
 
-{{/*
-Talos's machine configuration, as the strategic patches the Talos bootstrap provider applies to the
-documents it generates, in order: the first removes generated documents that later ones replace or
-that nothing here wants. Each is a document as JSON, which Talos reads as YAML.
-
-Both roles:
-- Talos's discovery service: no membership reports to Sidero's public one, which nothing uses.
-- The Proxmox VE cloud controller manager initialises the nodes, and names each machine by its VM.
-- The kubelet asks the cluster CA for its serving certificate, which Kubehenge's controller approves
-  for the node's own name and addresses, as on kubeadm. Talos's kubelet already refuses kernel
-  settings other than its own, runs every container under the runtime's seccomp profile, ends idle
-  streaming sessions after five minutes, and speaks TLS 1.3 only.
-- Talos and the node's container runtime pull the images of Sidero's and Kubernetes' registries only
-  with their publishers' keyless signatures (talos.imageSignatures).
-- Talos sends what its services and the kernel log to the logs add-on's node collector, where Talos
-  keeps it otherwise only in memory. Without logs nothing listens there, and Talos tries again each
-  second until something does. It sends to a link-local address of the node's own, on a dummy link,
-  rather than to loopback: the collector's host port carries either to the pod, but a connection
-  from loopback needs its answer, addressed to 127.0.0.1 again, accepted from the pod's interface,
-  which only Calico's and a bridge's allow, so under Cilium the answers were dropped and no line
-  arrived. Talos never takes a link-local address for the node's own.
-*/}}
+{{/* Talos sends its logs to a link-local address of the node on a dummy link, not loopback: a connection from loopback needs its answer accepted from the pod's interface, which only Calico and a bridge allow. */}}
 {{- define "kubehenge.talosCommonPatches" -}}
 {{- $address := "169.254.51.70" }}
 {{- $logs := printf "tcp://%s:5170/" $address }}
@@ -377,21 +288,6 @@ Both roles:
 - {{ dict "apiVersion" "v1alpha1" "kind" "ImageVerificationConfig" "rules" .Values.talos.imageSignatures | toJson | quote }}
 {{- end -}}
 
-{{/*
-The control planes besides:
-- The audit policy every class's API server logs by; Talos keeps a month of it, in at most a
-  gigabyte, under /var/log/audit/kube.
-- EventRateLimit beside Talos's own admission plugins, configured with Pod Security Admission
-  (kubehenge.talosAdmission); the API server checks the kubelets' serving certificates against the
-  cluster CA; projected tokens last their hour, as every client reloads them.
-- The controller manager's and scheduler's patient leader election (kubehenge.patientLeaseArgs),
-  and their metrics without credentials on loopback, where Talos has them listen, as kubeadm's:
-  the metrics proxy on the node's address authenticates Prometheus instead.
-- etcd's metrics on loopback without TLS, as kubeadm's, behind the metrics proxy.
-- The VM's one network link, named for the virtual IP (talos-control-plane).
-Talos already turns profiling off, speaks TLS 1.3 only, and encrypts Secrets in etcd with a key of
-the cluster's, the same on every control plane.
-*/}}
 {{- define "kubehenge.talosControlPlaneSpec" -}}
 {{- $leases := dict "authorization-always-allow-paths" "/healthz,/readyz,/livez,/metrics" }}
 {{- range $arg := fromYamlArray (include "kubehenge.patientLeaseArgs" $) }}

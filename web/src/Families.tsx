@@ -3,7 +3,6 @@ import type { JSX } from "react";
 import { familyChoiceOf, familyChoices, familyLabels, type FamilyChoice } from "./network";
 import { Field } from "./ui";
 
-/** FamiliesField chooses a cluster's address families, or shows them where they are fixed. */
 export function FamiliesField({
   value,
   hint,

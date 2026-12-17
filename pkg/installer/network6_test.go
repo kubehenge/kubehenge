@@ -18,7 +18,6 @@ func vnetSession(t *testing.T, subnets string) *Session {
 	return s
 }
 
-// A VNet whose only subnet is IPv6 offers that subnet and its gateway, and no IPv4 one.
 func TestIPv6OnlyVNetOffersItsSubnetAndGateway(t *testing.T) {
 	t.Parallel()
 	s := vnetSession(t, `[{"cidr":"2001:db8:1::/64","gateway":"2001:db8:1::1"}]`)
@@ -31,7 +30,6 @@ func TestIPv6OnlyVNetOffersItsSubnetAndGateway(t *testing.T) {
 	}
 }
 
-// A VNet with both families keeps the IPv4 subnet first and reads no IPv6 one.
 func TestVNetWithBothFamiliesOffersIPv4(t *testing.T) {
 	t.Parallel()
 	s := vnetSession(t, `[{"cidr":"2001:db8:1::/64","gateway":"2001:db8:1::1"},{"cidr":"192.0.2.0/24","gateway":"192.0.2.1"}]`)
@@ -44,7 +42,6 @@ func TestVNetWithBothFamiliesOffersIPv4(t *testing.T) {
 	}
 }
 
-// A bridge whose node address is only IPv6 offers its subnet and the gateway of the node's route.
 func TestIPv6OnlyBridgeOffersItsSubnetAndGateway(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, opts{})
@@ -65,7 +62,6 @@ func TestIPv6OnlyBridgeOffersItsSubnetAndGateway(t *testing.T) {
 	}
 }
 
-// The address helpers take an IPv6 prefix without panicking.
 func TestAddressHelpersTakeIPv6(t *testing.T) {
 	t.Parallel()
 	p := netip.MustParsePrefix("2001:db8::10/64")

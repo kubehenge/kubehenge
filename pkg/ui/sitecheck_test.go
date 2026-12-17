@@ -26,7 +26,6 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
 )
 
-// siteCert is a generated certificate and its key.
 type siteCert struct {
 	cert *x509.Certificate
 	key  *ecdsa.PrivateKey
@@ -36,7 +35,6 @@ func (c siteCert) pem() string {
 	return string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: c.cert.Raw}))
 }
 
-// issueSiteCert signs a certificate named cn with parent, or itself when parent is nil.
 func issueSiteCert(t *testing.T, cn string, parent *siteCert, ca bool) siteCert {
 	t.Helper()
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
@@ -63,7 +61,6 @@ func issueSiteCert(t *testing.T, cn string, parent *siteCert, ca bool) siteCert 
 	return siteCert{cert: cert, key: key}
 }
 
-// normalisedSiteCA is the Site CA as saving rewrites it.
 func normalisedSiteCA(t *testing.T, ca string) string {
 	t.Helper()
 	s := appliance.Settings{SiteCA: ca}
@@ -117,8 +114,6 @@ func TestSiteCARollPreviewComparesTheBundleTheClustersRun(t *testing.T) {
 	}
 }
 
-// TestSetupCheckNamesTheFaultsOfTheSiteCAChainAsTheSaveDoes runs the chain check in the live check,
-// which then shows the fault the save refuses with.
 func TestSetupCheckNamesTheFaultsOfTheSiteCAChainAsTheSaveDoes(t *testing.T) {
 	t.Parallel()
 	h, b := preflightHarness(t)
@@ -156,9 +151,6 @@ func TestSetupCheckNamesTheFaultsOfTheSiteCAChainAsTheSaveDoes(t *testing.T) {
 	}
 }
 
-// TestSetupCheckHandsOverTheRootAChainEndsAtAndTheSiteCALacks returns the presented root by name and as
-// PEM, from the live check and from the refused save, for the interface and the CLI to append to the
-// Site CA, and finds nothing wrong once it is there.
 func TestSetupCheckHandsOverTheRootAChainEndsAtAndTheSiteCALacks(t *testing.T) {
 	t.Parallel()
 	h, b := preflightHarness(t)
@@ -209,8 +201,6 @@ func TestSetupCheckHandsOverTheRootAChainEndsAtAndTheSiteCALacks(t *testing.T) {
 	}
 }
 
-// TestSetupCheckWarnsOfAChainFaultWhileTheSiteCAIsTheSaved gives the fault as a warning where the
-// Site CA is the saved one, since the save then keeps the last run's certificates.
 func TestSetupCheckWarnsOfAChainFaultWhileTheSiteCAIsTheSaved(t *testing.T) {
 	t.Parallel()
 	h, b := preflightHarness(t)

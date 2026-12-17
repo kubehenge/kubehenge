@@ -14,7 +14,6 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
-// The events the VM watch records on a Cluster for the identity of its VMs.
 const (
 	VMRenamedBack      = "VMRenamedBack"
 	VMRenameFailed     = "VMRenameFailed"
@@ -22,28 +21,23 @@ const (
 	NodeZoneNotUpdated = "NodeZoneNotUpdated"
 )
 
-// The CSI plugin's node pods, which report their node's topology to the kubelet only when they start.
 const (
 	csiPluginName    = "proxmox-csi-plugin"
 	csiNodeComponent = "node"
 )
 
-// workloadClients reaches the workload clusters; *Remotes does.
 type workloadClients interface {
 	Client(ctx context.Context, cluster *clusterv1.Cluster) (client.Client, bool, error)
 	forget(cluster *clusterv1.Cluster)
 }
 
-// reportKey tells one warning on a Cluster from another.
 type reportKey struct {
 	vmid   int64
 	reason string
 }
 
-// keepIdentity sets back what the cloud controller manager and the CSI plugin take a VM and its node
-// by, for the cluster's VMs in the cluster's own pool: the VM's name, which the cloud controller
-// manager wants to start with its node's name or it reports the instance gone and Kubernetes
-// deletes the Node, and the zone label of its node, which follows the Proxmox VE node the VM runs on.
+// The cloud controller manager wants the VM name to start with its node's name, or it reports
+// the instance gone and Kubernetes deletes the Node.
 func (w *VMWatch) keepIdentity(ctx context.Context, c *clusterv1.Cluster, vms []clusterVM, look *vmLook) error {
 	names, err := NamesFor(w.WorkloadPool, c.Namespace, c.Name)
 	if err != nil {
@@ -62,8 +56,6 @@ func (w *VMWatch) keepIdentity(ctx context.Context, c *clusterv1.Cluster, vms []
 	return errors.Join(append(errs, w.followZones(ctx, c, own, look))...)
 }
 
-// renameBack gives a VM the name capmox made it with. A VM under a lock is left to the next look,
-// as Proxmox VE refuses to configure it.
 func (w *VMWatch) renameBack(ctx context.Context, c *clusterv1.Cluster, vm *clusterVM, g *pveGuest) error {
 	if g.Name == "" || g.Name == vm.vmName || g.Lock != "" {
 		if g.Name == vm.vmName {
@@ -74,7 +66,6 @@ func (w *VMWatch) renameBack(ctx context.Context, c *clusterv1.Cluster, vm *clus
 	ctx, cancel := context.WithTimeout(ctx, watchReadTimeout)
 	defer cancel()
 	path := fmt.Sprintf("/nodes/%s/qemu/%d/config", url.PathEscape(g.Node), vm.vmid)
-	// Proxmox VE hands a freed VM ID to the next VM, which may be another cluster's or no cluster's.
 	var config struct {
 		SMBIOS string `json:"smbios1"`
 	}
@@ -99,8 +90,6 @@ func (w *VMWatch) renameBack(ctx context.Context, c *clusterv1.Cluster, vm *clus
 	return nil
 }
 
-// isProviderVM tells whether a VM's smbios1 setting carries the UUID of the machine's provider ID,
-// the identity capmox's destroy goes by.
 func isProviderVM(smbios, providerID string) bool {
 	uuid, ok := strings.CutPrefix(providerID, "proxmox://")
 	if !ok || uuid == "" {
@@ -114,9 +103,6 @@ func isProviderVM(smbios, providerID string) bool {
 	return false
 }
 
-// followZones points the zone label of the nodes whose VM runs on another Proxmox VE node than the
-// one the label was last found to name. The workload cluster is asked only for those, so that a
-// cluster whose VMs stay put costs it nothing.
 func (w *VMWatch) followZones(ctx context.Context, c *clusterv1.Cluster, vms []clusterVM, look *vmLook) error {
 	var due []clusterVM
 	for _, vm := range vms {
@@ -145,9 +131,6 @@ func (w *VMWatch) followZones(ctx context.Context, c *clusterv1.Cluster, vms []c
 	return nil
 }
 
-// followZone sets the zone label of vm's node to pveNode and restarts the CSI node plugin on it.
-// A node without the label has not been initialised by the cloud controller manager, which sets it
-// then.
 func (w *VMWatch) followZone(ctx context.Context, c *clusterv1.Cluster, workload client.Client, vm *clusterVM, pveNode string) error {
 	node := &corev1.Node{}
 	if err := workload.Get(ctx, client.ObjectKey{Name: vm.node}, node); err != nil {
@@ -186,12 +169,8 @@ func (w *VMWatch) followZone(ctx context.Context, c *clusterv1.Cluster, workload
 	return nil
 }
 
-// CSIRestartDueAnnotation on a workload cluster's Node holds the zone its label was set to, until
-// the CSI node plugin on it has restarted.
 const CSIRestartDueAnnotation = "kubehenge.dev/csi-restart-due"
 
-// setZone labels the node with its Proxmox VE node, as the cloud controller manager did at the
-// start, and marks the CSI node plugin on it due a restart.
 func setZone(ctx context.Context, workload client.Client, node *corev1.Node, pveNode string) error {
 	before := node.DeepCopy()
 	node.Labels[corev1.LabelTopologyZone] = pveNode
@@ -208,8 +187,7 @@ func setZone(ctx context.Context, workload client.Client, node *corev1.Node, pve
 	return nil
 }
 
-// restartCSINode deletes the CSI plugin's node pod on the node, which its DaemonSet makes again.
-// The plugin tells the kubelet its node's topology from the node's labels when it starts.
+// The CSI plugin tells the kubelet its node's topology from the node's labels only when it starts.
 func restartCSINode(ctx context.Context, workload client.Client, node string) error {
 	pods := &corev1.PodList{}
 	err := workload.List(ctx, pods, client.InNamespace(metav1.NamespaceSystem), client.MatchingLabels{
@@ -231,7 +209,6 @@ func restartCSINode(ctx context.Context, workload client.Client, node string) er
 	return nil
 }
 
-// warn tells a Cluster of a failure that the watch retries, once for each way a VM fails.
 func (w *VMWatch) warn(c *clusterv1.Cluster, vmid int64, reason, note string) {
 	if w.Events == nil {
 		return
@@ -247,7 +224,6 @@ func (w *VMWatch) warn(c *clusterv1.Cluster, vmid int64, reason, note string) {
 	w.Events.Eventf(c, nil, corev1.EventTypeWarning, reason, "WatchVMs", "%s", shorten(note, watchEventMax))
 }
 
-// forgetGone drops what the watch kept about VMs no longer in the resource list.
 func (w *VMWatch) forgetGone(look *vmLook) {
 	for vmid := range w.zoned {
 		if _, ok := look.guests[vmid]; !ok {

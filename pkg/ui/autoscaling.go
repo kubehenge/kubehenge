@@ -13,8 +13,6 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
 )
 
-// poolAutoscaling is a worker pool's autoscaling: the least and the most workers the cluster
-// autoscaler keeps it between.
 type poolAutoscaling struct {
 	Min int32 `json:"min"`
 	Max int32 `json:"max"`
@@ -26,8 +24,6 @@ func (a *poolAutoscaling) valid() bool {
 	return a.Min >= 0 && a.Max >= 1 && a.Min <= a.Max && a.Max <= provisioner.MaxAutoscaledWorkers
 }
 
-// autoscalingOf reads a pool's autoscaling from Cluster API's annotations on its topology or its
-// MachineDeployment, nil for a pool of fixed workers.
 func autoscalingOf(annotations map[string]string) *poolAutoscaling {
 	lo, hasLo := annotations[provisioner.AutoscalerMinAnnotation]
 	hi, hasHi := annotations[provisioner.AutoscalerMaxAnnotation]
@@ -42,8 +38,6 @@ func autoscalingOf(annotations map[string]string) *poolAutoscaling {
 	return &poolAutoscaling{Min: int32(least), Max: int32(most)}
 }
 
-// setAutoscaling has the autoscaler keep a pool between a's bounds, with its replicas unset so that
-// Cluster API leaves the number to the autoscaler, or fixes it at replicas when a is nil.
 func setAutoscaling(md *clusterv1.MachineDeploymentTopology, a *poolAutoscaling, replicas int32) {
 	if a == nil {
 		delete(md.Metadata.Annotations, provisioner.AutoscalerMinAnnotation)
@@ -59,10 +53,6 @@ func setAutoscaling(md *clusterv1.MachineDeploymentTopology, a *poolAutoscaling,
 	md.Replicas = nil
 }
 
-// applyAutoscaling sets the autoscaling a change asks for by pool: bounds switch a pool's
-// autoscaling on or move them. Null switches it off and fixes the pool at the workers it runs now,
-// as its MachineDeployment counts them, so that nothing is added or removed by switching. It says
-// what is wrong with the change, or returns "".
 func applyAutoscaling(ctx context.Context, kube client.Reader, c *clusterv1.Cluster, change map[string]*poolAutoscaling) (string, error) {
 	for name, a := range change {
 		if a != nil && !a.valid() {
@@ -94,7 +84,6 @@ func applyAutoscaling(ctx context.Context, kube client.Reader, c *clusterv1.Clus
 	return "", nil
 }
 
-// isAutoscaled tells whether the cluster autoscaler sizes the cluster's pool name.
 func isAutoscaled(c *clusterv1.Cluster, name string) bool {
 	for i := range c.Spec.Topology.Workers.MachineDeployments {
 		if md := &c.Spec.Topology.Workers.MachineDeployments[i]; md.Name == name {
@@ -104,7 +93,6 @@ func isAutoscaled(c *clusterv1.Cluster, name string) bool {
 	return false
 }
 
-// runningWorkers is the number of workers a pool's MachineDeployment asks for now.
 func runningWorkers(ctx context.Context, kube client.Reader, c *clusterv1.Cluster, pool string) (int32, error) {
 	var list clusterv1.MachineDeploymentList
 	err := kube.List(ctx, &list, client.InNamespace(c.Namespace), client.MatchingLabels{
@@ -122,8 +110,6 @@ func runningWorkers(ctx context.Context, kube client.Reader, c *clusterv1.Cluste
 	return n, nil
 }
 
-// countAutoscaled gives each autoscaled pool of the view the workers its MachineDeployment asks for
-// now, which the Cluster leaves to the autoscaler.
 func countAutoscaled(ctx context.Context, kube client.Reader, c *clusterv1.Cluster, v *clusterView) error {
 	for i := range v.WorkerPools {
 		if p := &v.WorkerPools[i]; p.Autoscaling != nil {
@@ -137,10 +123,8 @@ func countAutoscaled(ctx context.Context, kube client.Reader, c *clusterv1.Clust
 	return nil
 }
 
-// autoscalerVariable is the cluster variable with where the autoscaler runs and how it scales.
 const autoscalerVariable = provisioner.AutoscalerVariable
 
-// placesAutoscalerInside tells whether an autoscaler variable runs the autoscaler inside its cluster.
 func placesAutoscalerInside(raw json.RawMessage) bool {
 	var v struct {
 		Placement string `json:"placement"`
@@ -148,9 +132,6 @@ func placesAutoscalerInside(raw json.RawMessage) bool {
 	return raw != nil && json.Unmarshal(raw, &v) == nil && v.Placement == provisioner.PlacementWorkload
 }
 
-// mayPlaceAutoscaler checks the right to run a cluster's autoscaler inside it. Its management
-// cluster token there reads the machines of every cluster in the namespace, so putting it there
-// needs what seeing all of their VMs would: VM.Audit on the workload pool.
 func (s *Server) mayPlaceAutoscaler(w http.ResponseWriter, r *http.Request, u user, value, old json.RawMessage) bool {
 	if !placesAutoscalerInside(value) || placesAutoscalerInside(old) {
 		return true

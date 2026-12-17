@@ -19,30 +19,23 @@ import (
 )
 
 const (
-	// connectWait bounds a connection to the API, TLS handshake included. Go's default is 30
-	// seconds, which would make a node that is down cost every request that long before it fails over.
+	// Go's default of 30 seconds would make a node that is down cost every request that long.
 	connectWait = 5 * time.Second
-	// apiPort is the port of Proxmox VE's API on every node.
-	apiPort = "8006"
-	// nodeType is the type of a node's entry in the cluster's lists.
-	nodeType = "node"
+	apiPort     = "8006"
+	nodeType    = "node"
 )
 
-// ring is the addresses of one API: its primary, then its fallbacks in order. One is in use.
 type ring struct {
-	// hosts are the URL hosts, the primary's first. They never change after the ring is made.
 	hosts []string
 	inUse int
 }
 
-// rings holds the ring of each primary's host, kept in memory for the process.
 var rings = struct {
 	sync.Mutex
 
 	byPrimary map[string]*ring
 }{byPrimary: map[string]*ring{}}
 
-// endpointHost is the host of an https://host[:port] URL.
 func endpointHost(raw string) (string, error) {
 	u, err := url.Parse(raw)
 	if err != nil || u.Scheme != "https" || u.Host == "" || (u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.User != nil {
@@ -51,7 +44,6 @@ func endpointHost(raw string) (string, error) {
 	return hostKey(u.Host), nil
 }
 
-// hostKey is a URL host as the rings know it: lower case, with the API's port where it has none.
 func hostKey(host string) string {
 	host = strings.ToLower(host)
 	if _, _, err := net.SplitHostPort(host); err != nil {
@@ -60,8 +52,6 @@ func hostKey(host string) string {
 	return host
 }
 
-// SetFallbacks names further addresses of the API at primary, tried in order when the one in use
-// gives no connection. It holds for every client of this process. An empty list removes them.
 func SetFallbacks(primary string, fallbacks []string) error {
 	host, err := endpointHost(primary)
 	if err != nil {
@@ -89,7 +79,6 @@ func SetFallbacks(primary string, fallbacks []string) error {
 	return nil
 }
 
-// current is the ring of the API a request goes to, and the index in it that is in use.
 func current(host string) (*ring, int) {
 	rings.Lock()
 	defer rings.Unlock()
@@ -100,7 +89,6 @@ func current(host string) (*ring, int) {
 	return r, r.inUse
 }
 
-// moveFrom has the next address take over from i, unless another request has moved it already.
 func (r *ring) moveFrom(i int) {
 	rings.Lock()
 	defer rings.Unlock()
@@ -109,14 +97,8 @@ func (r *ring) moveFrom(i int) {
 	}
 }
 
-// failover sends a request to the address in use, and on to the others when it gets no connection.
-// A read is also sent again when the connection broke before the answer's header. A write that got
-// a connection is never sent again, nor is one whose body cannot be replayed, but its failure still
-// moves the address in use for the caller's own retry. Any HTTP answer is final.
 type failover struct{ next http.RoundTripper }
 
-// cloneFor copies req to host, setting connected once a connection is got. Every copy after the first
-// gets a fresh body.
 func cloneFor(req *http.Request, host string, attemptNumber int, connected *atomic.Bool) (*http.Request, error) {
 	trace := &httptrace.ClientTrace{GotConn: func(httptrace.GotConnInfo) { connected.Store(true) }}
 	attempt := req.Clone(httptrace.WithClientTrace(req.Context(), trace))
@@ -131,9 +113,6 @@ func cloneFor(req *http.Request, host string, attemptNumber int, connected *atom
 	return attempt, nil
 }
 
-// ended says whether the request's context has ended. A deadline means the node did not answer in
-// time: the request is over, but the next one goes elsewhere. A cancelled context says nothing
-// about the node.
 func (r *ring) ended(ctx context.Context, i int) bool {
 	err := ctx.Err()
 	if errors.Is(err, context.DeadlineExceeded) {
@@ -175,14 +154,12 @@ func (f failover) RoundTrip(req *http.Request) (*http.Response, error) {
 			break
 		}
 	}
-	// The primary's error, so that today's messages stay as they are.
 	if primaryErr != nil {
 		return nil, primaryErr
 	}
 	return nil, firstErr
 }
 
-// OtherNodes lists the address of every member node but the one that answers the call, by node.
 func OtherNodes(ctx context.Context, get Getter) (map[string]string, error) {
 	var res []clusterNode
 	if err := get(ctx, "/cluster/status", &res); err != nil {
@@ -197,10 +174,6 @@ func OtherNodes(ctx context.Context, get Getter) (map[string]string, error) {
 	return addresses, nil
 }
 
-// FallbackFor returns the URL a node's API is reached at from here with a certificate cfg
-// verifies, "" where there is none, and whether the node gave a connection. address is the node's
-// address, with a port where it is not 8006. An address is preferred to a name in its certificate
-// that resolves to it, since it survives an outage of DNS.
 func FallbackFor(ctx context.Context, cfg Config, address string) (string, bool) {
 	pool, err := cfg.pool()
 	if err != nil {
@@ -233,8 +206,6 @@ func FallbackFor(ctx context.Context, cfg Config, address string) (string, bool)
 	return "", true
 }
 
-// handshake connects to dial and verifies the certificate for serverName, and says whether the
-// connection was made.
 func handshake(ctx context.Context, dial, serverName string, conf *tls.Config) (bool, error) {
 	conn, err := (&net.Dialer{Timeout: connectWait}).DialContext(ctx, "tcp", dial)
 	if err != nil {

@@ -33,7 +33,6 @@ management cluster. Every call carries the token in KUBEHENGE_BACKUP_STORE_TOKEN
 	return cmd
 }
 
-// storeShutdownTimeout lets a snapshot under way finish being written when the store's pod stops.
 const storeShutdownTimeout = 30 * time.Second
 
 func runBackupStore(ctx context.Context, listen, dir, token string) error {

@@ -17,73 +17,46 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/templates"
 )
 
-// TemplatePool is what a refresh does in the template pool; *templates.Builder is the real one.
 type TemplatePool interface {
 	List(ctx context.Context) ([]*proxmox.ClusterResource, error)
-	// Facts are what the builds recorded of themselves, by VM ID.
 	Facts(ctx context.Context) (map[uint64]templates.BuildFacts, error)
 	Create(ctx context.Context, t *templates.Template) (int, error)
 	RemoveLeftovers(ctx context.Context, line *templates.Template, olderThan time.Duration, now time.Time) ([]int, error)
 	DeleteBuild(ctx context.Context, r *proxmox.ClusterResource) error
 }
 
-// DefaultBuildsKept is how many builds of a line a refresh keeps beside those still in use: the
-// newest, and the one before for a quick step back.
 const DefaultBuildsKept = 2
 
 const (
-	// OlderRetries is how many times a line whose newest build has a kernel older than the previous
-	// build's is built again, in case its mirror was one sync behind. The controller starts each as
-	// a run of its own (TemplateVersions), so no run sleeps for it.
-	OlderRetries = 3
-	// OlderRetryAfter is the wait before each of those builds.
+	OlderRetries    = 3
 	OlderRetryAfter = time.Hour
 )
 
-// leftoverAge is how old a VM a build left must be before a refresh removes it: longer than a build
-// takes with every step at its timeout, so that a build another run has under way is left alone.
 const leftoverAge = 3 * time.Hour
 
-// TemplateRefresh builds the template lines clusters run again, with the updates their node OS
-// published since, and deletes the builds nothing can clone from any more.
 type TemplateRefresh struct {
-	// Kube reads the clusters and their machines in every namespace.
 	Kube           client.Reader
 	Pool           TemplatePool
 	ClassNamespace string
-	// Keep is how many builds of each line stay beside those in use.
-	Keep int
-	Soak time.Duration
-	Now  func() time.Time
-	Log  func(format string, args ...any)
-	// Missing are lines to build if they have no build yet, such as a Kubernetes version a cluster
-	// creator asked for. With MissingOnly, those are all a run builds.
-	Missing     []templates.Request
-	MissingOnly bool
-	// Planned, if set, is told the lines the run builds before it starts on them.
-	Planned func(lines []templates.Template)
-	// Retry builds a line again after it fails. Its Log is the run's.
-	Retry templates.Retry
-	// Patches reads the newest release of a Kubernetes minor version. Set, a run also builds the
-	// kubeadm templates of those releases (patchRequests). Nil switches that off.
-	Patches func(ctx context.Context, minor int) (string, bool, error)
-	// Again are lines to build once more though they have builds, because the newest has an older
-	// kernel than the build before. With MissingOnly, those are built too.
-	Again []templates.Request
-	// Signatures, set, leaves out a kubeadm line of a Kubernetes release whose images carry no
-	// signature of Kubernetes' release, which its build would refuse.
-	Signatures *templates.ReleaseSignatures
+	Keep           int
+	Soak           time.Duration
+	Now            func() time.Time
+	Log            func(format string, args ...any)
+	Missing        []templates.Request
+	MissingOnly    bool
+	Planned        func(lines []templates.Template)
+	Retry          templates.Retry
+	Patches        func(ctx context.Context, minor int) (string, bool, error)
+	Again          []templates.Request
+	Signatures     *templates.ReleaseSignatures
 }
 
-// madeBuild is a build a run made, and whether its kernel is older than the previous build's.
 type madeBuild struct {
 	line  *templates.Template
 	vmid  int
 	older bool
 }
 
-// Run builds, then collects the builds no longer needed. A line that fails to build leaves the
-// others to go on. Every failure is in the error.
 func (r *TemplateRefresh) Run(ctx context.Context) error {
 	clusters, err := r.clusters(ctx)
 	if err != nil {
@@ -98,7 +71,6 @@ func (r *TemplateRefresh) Run(ctx context.Context) error {
 		return fmt.Errorf("listing the templates: %w", err)
 	}
 	patches, errs := r.patchRequests(ctx, clusters)
-	// A line asked for that is refused fails the run. A newest patch refused is a line in the log.
 	missing, refused := r.signedOnly(ctx, r.Missing)
 	errs = append(errs, refused...)
 	patches, _ = r.signedOnly(ctx, patches)
@@ -124,8 +96,6 @@ func (r *TemplateRefresh) Run(ctx context.Context) error {
 	return errors.Join(errs...)
 }
 
-// olderOf tells whether the build made as VM vmid has a kernel older than the previous build of its
-// line.
 func (r *TemplateRefresh) olderOf(ctx context.Context, vmid int) (bool, error) {
 	list, err := r.Pool.List(ctx)
 	if err != nil {
@@ -138,8 +108,6 @@ func (r *TemplateRefresh) olderOf(ctx context.Context, vmid int) (bool, error) {
 	return olderVMs(poolBuilds(list), facts)[uint64(vmid)], nil //nolint:gosec // a VM ID Proxmox VE handed out is positive
 }
 
-// olderVMs are the VM IDs of the builds whose kernel is older than the newest earlier build of
-// their line that is not itself older.
 func olderVMs(builds map[string][]templates.Built, facts map[uint64]templates.BuildFacts) map[uint64]bool {
 	out := map[uint64]bool{}
 	for _, newestFirst := range builds {
@@ -160,8 +128,6 @@ func olderVMs(builds map[string][]templates.Built, facts map[uint64]templates.Bu
 	return out
 }
 
-// refreshedCluster is what a refresh needs of a cluster: the lines its machines run and its node
-// image time.
 type refreshedCluster struct {
 	name  string
 	lines [][]string
@@ -192,14 +158,8 @@ func (r *TemplateRefresh) clusters(ctx context.Context) ([]refreshedCluster, err
 	return out, nil
 }
 
-// MachinesBeingCreated stands among a build's users for the machines still waiting for their VM.
 const MachinesBeingCreated = "machines being created"
 
-// BuildUsers names who clones from each build in a template listing, by the build's tags as
-// templates.NormaliseTags orders them, joined with ";": the clusters whose node image time picks it
-// for a line their machines run, and MachinesBeingCreated where a machine waiting for its VM selects
-// it. These are the builds a refresh never deletes, and deleting one moves those clusters' nodes
-// at once, outside their upgrade windows.
 func BuildUsers(ctx context.Context, kube client.Reader, classNamespace string, list []*proxmox.ClusterResource, facts map[uint64]templates.BuildFacts, soak time.Duration) (map[string][]string, error) {
 	r := &TemplateRefresh{Kube: kube, ClassNamespace: classNamespace}
 	clusters, err := r.clusters(ctx)
@@ -231,7 +191,6 @@ func BuildUsers(ctx context.Context, kube client.Reader, classNamespace string, 
 	return users, nil
 }
 
-// poolBuilds groups the builds in a template listing by line key, newest first.
 func poolBuilds(list []*proxmox.ClusterResource) map[string][]templates.Built {
 	out := map[string][]templates.Built{}
 	for _, res := range list {
@@ -247,8 +206,6 @@ func poolBuilds(list []*proxmox.ClusterResource) map[string][]templates.Built {
 	return out
 }
 
-// poolLines are the line keys of the templates in a listing that are not builds of a line: those
-// made once, as a Talos release's is.
 func poolLines(list []*proxmox.ClusterResource) map[string]bool {
 	out := map[string]bool{}
 	for _, res := range list {
@@ -260,7 +217,6 @@ func poolLines(list []*proxmox.ClusterResource) map[string]bool {
 	return out
 }
 
-// talosReleases are the Talos releases the Talos clusters' machines boot or are upgraded to.
 func (r *TemplateRefresh) talosReleases(ctx context.Context) ([]string, error) {
 	var list clusterv1.ClusterList
 	if err := r.Kube.List(ctx, &list); err != nil {
@@ -285,10 +241,6 @@ func (r *TemplateRefresh) talosReleases(ctx context.Context) ([]string, error) {
 	return out, nil
 }
 
-// toBuild are the lines this run builds, refreshedRequests's and the Talos releases', then each
-// missing line asked for that has no build. A Talos release's template is made once, so it is built
-// only while the pool has none: for a release a Talos cluster boots or is upgraded to, or one asked
-// for.
 func (r *TemplateRefresh) toBuild(clusters []refreshedCluster, talos []string, asked []templates.Request, builds map[string][]templates.Built, made map[string]bool) ([]templates.Template, error) {
 	var reqs []templates.Request
 	if !r.MissingOnly {
@@ -330,7 +282,6 @@ func (r *TemplateRefresh) toBuild(clusters []refreshedCluster, talos []string, a
 	return out, nil
 }
 
-// signedOnly leaves out of reqs each kubeadm line of a Kubernetes release that Signatures refuses.
 func (r *TemplateRefresh) signedOnly(ctx context.Context, reqs []templates.Request) ([]templates.Request, []error) {
 	if r.Signatures == nil {
 		return reqs, nil
@@ -354,12 +305,6 @@ func (r *TemplateRefresh) signedOnly(ctx context.Context, reqs []templates.Reque
 	return out, errs
 }
 
-// patchRequests are the kubeadm templates of the newest patch of each Kubernetes minor version a
-// kubeadm cluster runs, on its node OS, and of the next minor version, which Kubernetes names in its
-// release markers. A kubeadm cluster is offered only versions with a template, so without these no
-// patch release ever reaches one. They are built only while they have no build: a cluster that
-// upgrades to one makes it a line the refresh builds again. A marker that cannot be read is
-// reported, and the other minor versions go on.
 func (r *TemplateRefresh) patchRequests(ctx context.Context, clusters []refreshedCluster) ([]templates.Request, []error) {
 	if r.Patches == nil || r.MissingOnly {
 		return nil, nil
@@ -387,8 +332,6 @@ func (r *TemplateRefresh) patchRequests(ctx context.Context, clusters []refreshe
 	return reqs, errs
 }
 
-// addPatchRequest adds the kubeadm template of release v on nodeOS to reqs, unless v is empty or the
-// template is there.
 func addPatchRequest(reqs []templates.Request, nodeOS templates.NodeOS, v string) []templates.Request {
 	req := templates.Request{Distribution: templates.Kubeadm, NodeOS: nodeOS, KubernetesVersion: v}
 	if v == "" || slices.Contains(reqs, req) {
@@ -397,15 +340,12 @@ func addPatchRequest(reqs []templates.Request, nodeOS templates.NodeOS, v string
 	return append(reqs, req)
 }
 
-// patchMarkers reads each minor version's newest release once, and a marker that failed not again.
 type patchMarkers struct {
 	read   func(ctx context.Context, minor int) (string, bool, error)
 	newest map[int]string
 	failed map[int]bool
 }
 
-// of is the newest release of minor, or "" when Kubernetes has none or the marker could not be
-// read. The error is reported on the first failed read only.
 func (m *patchMarkers) of(ctx context.Context, minor int) (string, error) {
 	if v, read := m.newest[minor]; read {
 		return v, nil
@@ -425,10 +365,6 @@ func (m *patchMarkers) of(ctx context.Context, minor int) (string, error) {
 	return v, nil
 }
 
-// refreshedRequests are the lines every run builds: RKE2's on the default node OS, so that a first
-// cluster finds its template, every line a cluster's machines run, and every RKE2 and k3s line the
-// pool holds, which someone asked for and no Kubernetes version outdates. A line of a node OS that
-// can no longer be built is left as it is.
 func refreshedRequests(clusters []refreshedCluster, builds map[string][]templates.Built) []templates.Request {
 	reqs := []templates.Request{{Distribution: templates.RKE2, NodeOS: templates.DefaultNodeOS}}
 	add := func(line []string, kubeadm bool) {
@@ -451,7 +387,6 @@ func refreshedRequests(clusters []refreshedCluster, builds map[string][]template
 	return reqs
 }
 
-// build makes a new build of a line, first removing what an earlier run that did not finish left.
 func (r *TemplateRefresh) build(ctx context.Context, line *templates.Template) (madeBuild, error) {
 	now := r.Now()
 	retry := r.Retry
@@ -485,11 +420,6 @@ func (r *TemplateRefresh) build(ctx context.Context, line *templates.Template) (
 	return madeBuild{line: line, vmid: vmid, older: older}, nil
 }
 
-// collect deletes the builds nothing needs: of each line, all but the newest Keep and those still
-// in use. In use is the build a cluster's node image time picks for a line its machines run, and
-// one a machine still waiting for its VM selects. A kubeadm line no cluster runs or can upgrade to
-// keeps only its newest. The last build of a line is never deleted here. Talos templates go as
-// unneededTalos says.
 func (r *TemplateRefresh) collect(ctx context.Context, clusters []refreshedCluster, talos []string) error {
 	list, err := r.Pool.List(ctx)
 	if err != nil {
@@ -520,10 +450,6 @@ func (r *TemplateRefresh) collect(ctx context.Context, clusters []refreshedClust
 	return errors.Join(errs...)
 }
 
-// unneededTalos are the Talos templates collect deletes. A Talos release's template is made once,
-// so each release stands for a build of its minor's line: of each minor, all but the newest keep
-// releases go, unless a cluster's machines boot it or are upgraded to it, a machine still waiting
-// for its VM selects it, or the run was asked to make it.
 func unneededTalos(list []*proxmox.ClusterResource, inUse []string, pending map[string]bool, asked []templates.Request, keep int) []*proxmox.ClusterResource {
 	kept := map[string]bool{}
 	for _, v := range inUse {
@@ -549,8 +475,6 @@ func unneededTalos(list []*proxmox.ClusterResource, inUse []string, pending map[
 	return out
 }
 
-// pendingSelects tells whether a machine still waiting for its VM selects a template of these tags.
-// Its selector is a subset of them, as capmox's uniqueSubset matches.
 func pendingSelects(tags []string, pending map[string]bool) bool {
 	for selector := range pending {
 		if !slices.ContainsFunc(strings.Split(selector, ";"), func(s string) bool { return !slices.Contains(tags, s) }) {
@@ -560,14 +484,12 @@ func pendingSelects(tags []string, pending map[string]bool) bool {
 	return false
 }
 
-// talosTemplate is a Talos template of the list, by its release.
 type talosTemplate struct {
 	res     *proxmox.ClusterResource
 	version [3]int
 	raw     string
 }
 
-// talosByMinor sorts the Talos templates of the list by minor version.
 func talosByMinor(list []*proxmox.ClusterResource) map[int][]talosTemplate {
 	byMinor := map[int][]talosTemplate{}
 	for _, res := range list {
@@ -584,14 +506,11 @@ func talosByMinor(list []*proxmox.ClusterResource) map[int][]talosTemplate {
 	return byMinor
 }
 
-// isTalosLine tells whether tags are exactly those of the template of a Talos release.
 func isTalosLine(raw string, tags []string) bool {
 	line, err := TalosLine(raw)
 	return err == nil && slices.Equal(line, tags)
 }
 
-// talosTemplateRelease is the Talos release a template listing's tags are of, if they are a Talos
-// template's.
 func talosTemplateRelease(tags []string) (string, bool) {
 	if _, built := templates.BuildOf(tags); built {
 		return "", false
@@ -604,9 +523,6 @@ func talosTemplateRelease(tags []string) (string, bool) {
 	return "", false
 }
 
-// unneededBuilds are the builds collect deletes. A build with an older kernel than the one before
-// (older, by VM ID) takes none of a line's places for kept builds. It stays only while it is newer
-// than every other build, which is when the interface shows it as older.
 func unneededBuilds(builds map[string][]templates.Built, older map[uint64]bool, clusters []refreshedCluster, pending map[string]bool, keep int, soak time.Duration) []templates.Built {
 	record := buildTimes(builds, older)
 	u := usageOf(record, clusters, soak)
@@ -633,8 +549,6 @@ func unneededBuilds(builds map[string][]templates.Built, older map[uint64]bool, 
 	return out
 }
 
-// buildTimes are the times of the pool's builds that clusters may move to, oldest first, as the
-// ClusterClasses record them.
 func buildTimes(builds map[string][]templates.Built, older map[uint64]bool) NodeImageBuilds {
 	record := NodeImageBuilds{}
 	for key, list := range builds {
@@ -648,8 +562,6 @@ func buildTimes(builds map[string][]templates.Built, older map[uint64]bool) Node
 	return record
 }
 
-// buildUsage is what the clusters run: the lines (run), each line's build a cluster picks (used,
-// by line and build tag), and the Kubernetes versions of kubeadm lines by node OS.
 type buildUsage struct {
 	run, used map[string]bool
 	kubeadm   map[templates.NodeOS][]kubeVersion
@@ -673,8 +585,6 @@ func usageOf(record NodeImageBuilds, clusters []refreshedCluster, soak time.Dura
 	return u
 }
 
-// reachable tells whether a line is one clusters may still need: any but a kubeadm one, or a
-// kubeadm version above one a cluster on its node OS runs, which an upgrade could take.
 func reachable(key string, running map[templates.NodeOS][]kubeVersion) bool {
 	tags := strings.Split(key, ";")
 	v, ok := kubeadmVersionOf(tags)
@@ -685,8 +595,6 @@ func reachable(key string, running map[templates.NodeOS][]kubeVersion) bool {
 	return slices.ContainsFunc(running[os], func(r kubeVersion) bool { return r.less(v) })
 }
 
-// pendingSelections are the tag sets the ProxmoxMachines still waiting for their VM select, which
-// they clone from any moment.
 func (r *TemplateRefresh) pendingSelections(ctx context.Context) (map[string]bool, error) {
 	list := proxmoxMachineList()
 	if err := r.Kube.List(ctx, list); err != nil {

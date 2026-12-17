@@ -1,13 +1,9 @@
 ---
 name: cache
 
-# Keeps the Actions cache within its 10 GB (docs/testing.md#the-actions-cache). Only main saves, so
-# main keeps each family's newest entry alone, and a closed pull request's entries go with it, its
-# branch's too.
 on:
   push:
     branches: [main]
-  # After the nightly end-to-end run has saved Go's cache and the templates.
   schedule:
     - cron: '7 5 * * *'
   pull_request:
@@ -44,8 +40,6 @@ jobs:
         run: |
           if [ "$EVENT" = pull_request ]; then
             scripts/cache-prune.sh all "refs/pull/$PULL/merge"
-            # A dispatch on the branch keeps its templates there, which no pull request or merge
-            # group reads.
             scripts/cache-prune.sh all "refs/heads/$BRANCH"
           else
             scripts/cache-prune.sh newest refs/heads/main

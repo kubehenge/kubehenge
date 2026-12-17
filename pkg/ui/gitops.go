@@ -22,19 +22,14 @@ const gitopsVariable = "gitops"
 
 const keyUnreadable = "Key unreadable"
 
-// egressVariable is the proxy the cluster's add-ons go through.
 const egressVariable = "egressProxy"
 
-// gitOpsView is what the cluster's owner needs to see of its GitOps: the deploy key's public half
-// the controller made, to add to the repository, and the fingerprints of the repository host's keys
-// the cluster trusts, to compare with the forge's published ones.
 type gitOpsView struct {
 	DeployKey            string   `json:"deployKey,omitempty"`
 	DeployKeyFingerprint string   `json:"deployKeyFingerprint,omitempty"`
 	DeployKeyURL         string   `json:"deployKeyUrl,omitempty"`
 	HostKeys             []string `json:"hostKeys,omitempty"`
-	// KeyState is a state word in place of the key, for one that cannot be read.
-	KeyState string `json:"keyState,omitempty"`
+	KeyState             string   `json:"keyState,omitempty"`
 }
 
 type repositoryURL struct {
@@ -43,9 +38,6 @@ type repositoryURL struct {
 
 const deployKeyUnknown = "unknown"
 
-// deployKeyView is a cluster's deploy key and whether the repository's host takes it yet: accepted,
-// waiting while the forge does not hold the public half, or unknown, with why in problem, when the
-// host could not be asked.
 type deployKeyView struct {
 	DeployKey            string `json:"deployKey"`
 	DeployKeyFingerprint string `json:"deployKeyFingerprint"`
@@ -53,7 +45,6 @@ type deployKeyView struct {
 	Problem              string `json:"problem,omitempty"`
 }
 
-// deployKeyOf is the cluster's GitOps where it reads its repository with a deploy key.
 func deployKeyOf(w http.ResponseWriter, c *clusterv1.Cluster) *provisioner.GitOps {
 	for _, v := range c.Spec.Topology.Variables {
 		if v.Name != gitopsVariable {
@@ -68,7 +59,6 @@ func deployKeyOf(w http.ResponseWriter, c *clusterv1.Cluster) *provisioner.GitOp
 	return nil
 }
 
-// deployKey shows the cluster's deploy key and asks the repository's host whether it takes it.
 func (s *Server) deployKey(w http.ResponseWriter, r *http.Request, u user) {
 	c, _, ok := s.cluster(w, r, u, privSee)
 	if !ok {
@@ -79,8 +69,6 @@ func (s *Server) deployKey(w http.ResponseWriter, r *http.Request, u user) {
 	}
 }
 
-// rotateDeployKey replaces the cluster's deploy key. Like the admin kubeconfig, a key reaches as
-// far into the cluster as its repository does, so it needs Sys.Modify on the pool.
 func (s *Server) rotateDeployKey(w http.ResponseWriter, r *http.Request, u user) {
 	c, _, ok := s.cluster(w, r, u, privSee, privKubeconfig)
 	if !ok {
@@ -117,7 +105,6 @@ func (s *Server) showDeployKey(w http.ResponseWriter, r *http.Request, u user, c
 		s.kubeError(w, r, err)
 		return
 	}
-	// A pending key is the one to add to the forge, and the one asked about, while the old one stays in use.
 	identity, public := secret.Data["identity"], secret.Data["identity.pub"]
 	if pending := secret.Data["pending-identity"]; len(pending) > 0 {
 		identity, public = pending, secret.Data["pending-identity.pub"]
@@ -145,10 +132,6 @@ func gitOpsOn(raw json.RawMessage) bool {
 	return raw != nil && json.Unmarshal(raw, &g) == nil && g.Enabled
 }
 
-// allowGitOps checks the right to point a cluster's GitOps at a repository: the engine applies
-// whatever the repository holds with its own cluster-wide rights, so whoever chooses the repository
-// holds what the admin kubeconfig gives, and needs what taking it does, Sys.Modify on the pool.
-// Switching GitOps off needs no more than any other change.
 func (s *Server) allowGitOps(w http.ResponseWriter, r *http.Request, u user, path string, value, old json.RawMessage) bool {
 	if !gitOpsOn(value) || (old != nil && sameJSON(old, value)) {
 		return true
@@ -156,8 +139,6 @@ func (s *Server) allowGitOps(w http.ResponseWriter, r *http.Request, u user, pat
 	return s.require(w, r, u, path, privKubeconfig)
 }
 
-// addGitOps adds the fingerprints of the host keys the cluster gives, and the deploy key the
-// controller made for it once it has, to its view. A key made for another repository is not shown.
 func addGitOps(ctx context.Context, u user, v *clusterView) error {
 	raw := v.Variables[gitopsVariable]
 	if raw == nil {

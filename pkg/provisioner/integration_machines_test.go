@@ -14,9 +14,6 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
-// TestIntegrationInterfaceMarksMachines holds the interface's account to Cluster API's remediation
-// and deletion marks on Machines: it sets and takes back those annotations, and changes nothing
-// else of them.
 func TestIntegrationInterfaceMarksMachines(t *testing.T) { //nolint:paralleltest // starts an API server and ends every child process of the binary after it
 	cfg, admin := startAPIConfig(t)
 	ctx := context.Background()
@@ -74,12 +71,10 @@ func TestIntegrationInterfaceMarksMachines(t *testing.T) { //nolint:paralleltest
 
 	elsewhere := poolMachine("one", "one-cp-1")
 	elsewhere.Namespace = "team-a"
-	// team-a is not among the interface's namespaces here.
 	if err := ui.Patch(ctx, elsewhere, client.RawPatch(types.MergePatchType, []byte(`{"metadata":{"annotations":{"`+clusterv1.RemediateMachineAnnotation+`":""}}}`))); !apierrors.IsForbidden(err) {
 		t.Errorf("a machine outside the interface's namespaces: %v, want forbidden", err)
 	}
 
-	// Anyone else, a GitOps tool or kubectl, is the policy's no concern.
 	if err := patch(admin, `{"metadata":{"annotations":{"kept":"no"}}}`); err != nil {
 		t.Errorf("the administrator changing an annotation: %v", err)
 	}

@@ -32,17 +32,13 @@ import (
 
 var rke2ControlPlane = schema.GroupVersionKind{Group: "controlplane.cluster.x-k8s.io", Version: "v1beta1", Kind: "RKE2ControlPlane"}
 
-// fakeWorkloads stands in for the workload clusters: one fake API server whose answers the test
-// sets, and a record of which tokens connected.
 type fakeWorkloads struct {
-	mu     sync.Mutex
-	kube   *fake.Clientset
-	velero dynamic.Interface
-	readyz string
-	// alerts is Alertmanager's answer, and alertsBy the token it answers.
-	alerts   string
-	alertsBy string
-	// metrics is the API server's /metrics, and metricsErr why reading it fails.
+	mu         sync.Mutex
+	kube       *fake.Clientset
+	velero     dynamic.Interface
+	readyz     string
+	alerts     string
+	alertsBy   string
 	metrics    string
 	metricsErr error
 	tokens     []string
@@ -80,9 +76,6 @@ func condition(kind string, status metav1.ConditionStatus, message string, since
 	return metav1.Condition{Type: kind, Status: status, Reason: "Test", Message: message, LastTransitionTime: metav1.NewTime(since)}
 }
 
-// healthCluster is cluster one with its control plane up, a ready control-plane machine and a
-// worker that is not, the tokens Kubehenge's controller keeps for it, a pool rolling out, a health
-// check that stopped, a failed add-on, and events about it and another cluster.
 func healthCluster(now time.Time) []client.Object {
 	c := cluster("default", "one")
 	c.UID = "uid-one"
@@ -166,9 +159,6 @@ func healthCluster(now time.Time) []client.Object {
 	}
 }
 
-// healthWorkload is cluster one inside: a ready control plane, a worker gone not ready under memory
-// pressure, a crash-looping pod whose spec carries a secret, a pod nobody can schedule, a healthy
-// one, and its warnings.
 func healthWorkload(now time.Time) *fake.Clientset {
 	since := func(d time.Duration) metav1.Time { return metav1.NewTime(now.Add(-d)) }
 	node := func(name string, controlPlane, ready bool) *corev1.Node {
@@ -237,7 +227,6 @@ func healthHarness(t *testing.T, more ...client.Object) (*harness, *fakeWorkload
 	return h, workloads
 }
 
-// readHealthView reads healthHarness's cluster's health page.
 func readHealthView(t *testing.T, b *browser) (healthView, string) {
 	t.Helper()
 	rec := b.do("GET", "/api/clusters/default/one/health", "")
@@ -259,7 +248,6 @@ func TestHealthSaysWhatIsWrong(t *testing.T) {
 	if v.Verdict != verdictDegraded || v.Workload != "" || v.Logs {
 		t.Errorf("verdict %q, workload %q, logs %v; want degraded, read, no logs for a viewer", v.Verdict, v.Workload, v.Logs)
 	}
-	// Names, reasons and messages only: nothing of a pod's spec leaves.
 	for _, secret := range []string{"hunter2", "s3cret", "PASSWORD"} {
 		if strings.Contains(body, secret) {
 			t.Errorf("the answer carries %q from a pod's spec", secret)
@@ -298,7 +286,6 @@ func TestHealthSaysWhatIsWrong(t *testing.T) {
 	checkHealthSections(t, &v)
 }
 
-// checkHealthNodes checks the nodes of healthHarness's cluster as the page shows them.
 func checkHealthNodes(t *testing.T, h *harness, v *healthView) {
 	t.Helper()
 	if len(v.Nodes.Items) != 2 {
@@ -311,17 +298,14 @@ func checkHealthNodes(t *testing.T, h *harness, v *healthView) {
 	if cp.VM == nil || cp.VM.ID != 201 || cp.VM.Node != "pve1" || cp.VM.MaxMem != 8<<30 || len(cp.VM.Load) != 2 || cp.VM.Load[0] != nil || *cp.VM.Load[1] != 0.25 {
 		t.Errorf("control plane's VM = %+v", cp.VM)
 	}
-	// Not ready for ten minutes, its kubelet silent: down, not on its way.
 	if worker.Ready || !worker.Down || !worker.Silent || worker.Pool != "md-0" || !slices.Equal(worker.Pressure, []string{"MemoryPressure"}) || worker.Memory.Requested != 2<<30 {
 		t.Errorf("worker = %+v", worker)
 	}
-	// A stopped VM has no load to read.
 	if worker.VM == nil || worker.VM.Status != "stopped" || worker.VM.Load != nil || !slices.Equal(h.accounts.loadReads, []int{201}) {
 		t.Errorf("worker's VM = %+v, loads read %v", worker.VM, h.accounts.loadReads)
 	}
 }
 
-// checkHealthSections checks the rest of healthHarness's cluster as the page shows it.
 func checkHealthSections(t *testing.T, v *healthView) {
 	t.Helper()
 	if len(v.Pods.Items) != 2 || v.Pods.Items[0].Name != "api-7d9" || !slices.Equal(v.Pods.Items[0].Containers, []string{"api", "proxy"}) {
@@ -330,7 +314,6 @@ func checkHealthSections(t *testing.T, v *healthView) {
 	if p := v.Pods.Items[0]; p.Restarts != 14 || !strings.HasPrefix(p.Message, "It last stopped with exit code 1 (Error).") {
 		t.Errorf("crash-looping pod = %+v", p)
 	}
-	// A pod no node takes has never run, so it has no log to offer.
 	if p := v.Pods.Items[1]; p.Name != "big" || len(p.Containers) != 0 {
 		t.Errorf("unschedulable pod = %+v, want no containers with logs", p)
 	}
@@ -343,12 +326,10 @@ func checkHealthSections(t *testing.T, v *healthView) {
 	if v.ControlPlane.Kind != "RKE2ControlPlane" || len(v.ControlPlane.Conditions) != 2 {
 		t.Errorf("control plane = %+v", v.ControlPlane)
 	}
-	// Repeats counted once. The other cluster's, the normal and the old events left out.
 	events := map[string]int32{}
 	for i := range v.Events.Items {
 		e := &v.Events.Items[i]
 		events[e.Source+" "+e.Object] += e.Count
-		// A run's page picks its own events by what the controller was doing.
 		if e.Source == sourceManagement && e.Action != "WatchNodes" {
 			t.Errorf("event %+v lost its action", e)
 		}
@@ -358,8 +339,6 @@ func checkHealthSections(t *testing.T, v *healthView) {
 	}
 }
 
-// A monitored cluster's firing alerts show, critical and warning ones alone, read as the alerts
-// identity.
 func TestHealthShowsTheAlertsThatFire(t *testing.T) {
 	t.Parallel()
 	now := time.Date(2026, 10, 13, 9, 0, 0, 0, time.UTC)
@@ -409,7 +388,6 @@ func TestHealthShowsTheAlertsThatFire(t *testing.T) {
 	}
 }
 
-// A monitored cluster whose alerts cannot be read says why, and has nothing to show without it.
 func TestHealthSaysWhyNoAlertsShow(t *testing.T) {
 	t.Parallel()
 	h, _ := healthHarness(t)
@@ -431,8 +409,6 @@ func TestHealthSaysWhyNoAlertsShow(t *testing.T) {
 	}
 }
 
-// A cluster that backs up needs attention once its last backup failed, here and in the fleet's rail,
-// read as the backups identity.
 func TestHealthSaysWhenBackupsFail(t *testing.T) {
 	t.Parallel()
 	now := time.Date(2026, 10, 13, 9, 0, 0, 0, time.UTC)
@@ -498,7 +474,6 @@ func TestHealthReadOnceForEveryViewer(t *testing.T) {
 	b := h.browser()
 	b.signIn("viewer@pve")
 	readHealthView(t, b)
-	// Read again, on the connection kept for the same token.
 	if lists != 2 || len(workloads.connected()) != 1 || workloads.connected()[0] != "health-token" {
 		t.Errorf("after %v: %d reads, connections %v", healthFresh, lists, workloads.connected())
 	}
@@ -584,7 +559,6 @@ func TestFleetHealthSumsUpTheClustersTheUserSees(t *testing.T) {
 		t.Errorf("admin's fleet = %v", names)
 	}
 
-	// The fleet takes a read up to fleetHealthFresh old, where the health page reads again.
 	h.clock = h.clock.Add(healthFresh + time.Second)
 	fleet("viewer@pve")
 	if lists != 1 {
@@ -610,7 +584,6 @@ func TestHealthOfAnUnreachableCluster(t *testing.T) {
 	if v.Verdict != verdictUnreachable || v.Workload != "The cluster's API server did not answer: dial tcp 10.0.0.20:6443: i/o timeout" || v.Logs {
 		t.Errorf("verdict %q, workload %q, logs %v", v.Verdict, v.Workload, v.Logs)
 	}
-	// What the management cluster knows still shows.
 	if len(v.Addons.Items) != 2 || len(v.Nodes.Items) != 2 || v.Nodes.Items[0].Joined || v.Nodes.Items[0].VM == nil {
 		t.Errorf("add-ons %+v, nodes %+v", v.Addons.Items, v.Nodes.Items)
 	}
@@ -682,7 +655,6 @@ func TestPodLogsForThoseWhoMayTakeTheKubeconfig(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &logs); err != nil {
 		t.Fatal(err)
 	}
-	// A crash-looping container has only its last run's lines.
 	if logs.Container != "api" || !logs.Previous || !slices.Equal(logs.Lines, []string{"fake logs"}) {
 		t.Errorf("logs = %+v", logs)
 	}
@@ -696,7 +668,6 @@ func TestPodLogsForThoseWhoMayTakeTheKubeconfig(t *testing.T) {
 		t.Fatalf("no log read: %v", workloads.kube.Actions())
 	}
 	opts, ok := read.Value.(*corev1.PodLogOptions)
-	// The kubelet's newest run is the last one to stop. Previous would name the one before it.
 	if !ok || opts.TailLines == nil || *opts.TailLines != podLogLines || opts.Previous || opts.Container != "api" {
 		t.Errorf("log read with %+v", read.Value)
 	}
@@ -707,8 +678,6 @@ func TestPodLogsForThoseWhoMayTakeTheKubeconfig(t *testing.T) {
 	expect(t, dev.do("GET", "/api/clusters/default/one/pods/web/gone/logs?container=api", ""), http.StatusNotFound)
 }
 
-// A crash-looping container read just as the kubelet restarts it has a newest run with no lines
-// yet. The run before it, the one that stopped, tells why, where the kubelet still has it.
 func TestPodLogsOfARunJustStarted(t *testing.T) {
 	t.Parallel()
 	cases := map[string]struct {

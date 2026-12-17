@@ -12,7 +12,6 @@ import (
 
 const wantTalosconfig = "context: management\ncontexts:\n  management:\n    endpoints: [10.0.0.11, 10.0.0.12]\n"
 
-// isTalosconfigApply tells the first run's targeted apply from the full apply of a plan.
 func isTalosconfigApply(args []string) bool {
 	return args[0] == "apply" && slices.Contains(args, "-target="+machineSecretsAddress)
 }
@@ -35,8 +34,6 @@ func hasCopy(a *Appliance) func() bool {
 	return func() bool { _, err := os.Stat(a.talosconfigCopyPath()); return err == nil }
 }
 
-// The first run keeps the talosconfig before its full apply, so that it downloads while that apply
-// runs, and the apply is not what made it.
 func TestTalosconfigDownloadsDuringAFirstApply(t *testing.T) {
 	t.Parallel()
 	a, _ := newAppliance(t)
@@ -53,9 +50,6 @@ func TestTalosconfigDownloadsDuringAFirstApply(t *testing.T) {
 	waitFor(t, a)
 }
 
-// A first apply that failed leaves no outputs in the state, and the kept talosconfig still serves.
-// A wrong passphrase is refused as it is for the state, and a rerun on the same secrets keeps the
-// same talosconfig, also for a service that restarted in between.
 func TestTalosconfigDownloadsAfterAFailedFirstApply(t *testing.T) {
 	t.Parallel()
 	a, _ := newAppliance(t)
@@ -99,7 +93,6 @@ func TestTalosconfigDownloadsAfterAFailedFirstApply(t *testing.T) {
 	}
 }
 
-// Once the apply has succeeded the state answers, and what it holds is what the first run kept.
 func TestKeptTalosconfigEqualsTheStatesAfterSuccess(t *testing.T) {
 	t.Parallel()
 	a, _ := newAppliance(t)
@@ -110,7 +103,6 @@ func TestKeptTalosconfigEqualsTheStatesAfterSuccess(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(a.Dir, "management", "terraform.tfstate"), []byte("{}"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	// Taken from the state itself, not the copy.
 	fromState, err := a.Credential(t.Context(), passphrase, "talosconfig")
 	if err != nil {
 		t.Fatal(err)
@@ -123,7 +115,6 @@ func TestKeptTalosconfigEqualsTheStatesAfterSuccess(t *testing.T) {
 	if err != nil || !found || !bytes.Equal(kept, fromState) {
 		t.Fatalf("kept %q (found %v, %v), the state holds %q", kept, found, err, fromState)
 	}
-	// A run on a cluster that is up keeps nothing new.
 	before := len(tofuCalls(t, a))
 	a.keepTalosconfig(t.Context(), &Job{}, a.stateEnv(key), key)
 	if len(tofuCalls(t, a)) != before {
@@ -131,7 +122,6 @@ func TestKeptTalosconfigEqualsTheStatesAfterSuccess(t *testing.T) {
 	}
 }
 
-// Removing the management cluster takes the kept talosconfig with it.
 func TestKeptTalosconfigGoesWithTheRemoval(t *testing.T) {
 	t.Parallel()
 	a, _ := newAppliance(t)
@@ -152,8 +142,6 @@ func TestKeptTalosconfigGoesWithTheRemoval(t *testing.T) {
 	eventually(t, "removed the kept talosconfig", func() bool { return !hasCopy(a)() })
 }
 
-// The kept copy is the first install's. A later run on a cluster that is up serves the state's
-// talosconfig, never that older copy.
 func TestKeptTalosconfigIsNotServedAfterTheFirstInstall(t *testing.T) {
 	t.Parallel()
 	a, _ := newAppliance(t)

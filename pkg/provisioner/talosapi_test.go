@@ -35,8 +35,6 @@ import (
 	"google.golang.org/grpc/status"
 )
 
-// fakeTalosAPI is a Talos node's API: it records every call with its request and the client
-// certificate it came with, and answers as its fields say.
 type fakeTalosAPI struct {
 	mu        sync.Mutex
 	calls     []string
@@ -44,7 +42,6 @@ type fakeTalosAPI struct {
 	client    string
 	recovered []byte
 
-	// fail is what a method answers instead, by its name.
 	fail      map[string]error
 	pulls     []*machine.ImageServicePullResponse
 	installer []*machine.LifecycleServiceInstallProgress
@@ -93,8 +90,6 @@ func (a *fakeTalosAPI) request(t *testing.T, method string) any {
 	return req
 }
 
-// unary answers every unary call of the node before its handler would: the handlers' signatures
-// name protobuf's well-known types, which this package does not otherwise depend on.
 func (a *fakeTalosAPI) unary(ctx context.Context, req any, info *grpc.UnaryServerInfo, _ grpc.UnaryHandler) (any, error) {
 	method := path.Base(info.FullMethod)
 	if err := a.record(ctx, method, req); err != nil {
@@ -204,11 +199,8 @@ func (s fakeLifecycleService) Upgrade(req *machine.LifecycleServiceUpgradeReques
 	return nil
 }
 
-// talosAddresses gives each test a loopback address of its own, as DialTalos always dials the
-// Talos API's fixed port.
 var talosAddresses atomic.Uint32
 
-// listenTalosAPI listens on the Talos API's port of a loopback address no other test uses.
 func listenTalosAPI(t *testing.T) (net.Listener, string) {
 	t.Helper()
 	var errs []error
@@ -225,7 +217,6 @@ func listenTalosAPI(t *testing.T) (net.Listener, string) {
 	return nil, ""
 }
 
-// sign issues a certificate for template from the CA, in PEM with its key.
 func (ca *testCA) sign(t *testing.T, template *x509.Certificate) (*tls.Certificate, []byte, []byte) {
 	t.Helper()
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
@@ -248,8 +239,6 @@ func (ca *testCA) sign(t *testing.T, template *x509.Certificate) (*tls.Certifica
 		pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: keyDER})
 }
 
-// testTalosconfig is a talosconfig as CABPT writes it: the cluster's Talos CA and an admin
-// certificate, with an endpoint DialTalos must not use, as it reaches each node by its own address.
 func testTalosconfig(t *testing.T, ca, signer *testCA) []byte {
 	t.Helper()
 	_, crt, key := signer.sign(t, &x509.Certificate{
@@ -260,8 +249,6 @@ func testTalosconfig(t *testing.T, ca, signer *testCA) []byte {
 		b64(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: ca.cert.Raw})), b64(crt), b64(key))
 }
 
-// startTalosAPI serves api on a loopback address with a serving certificate from a new Talos CA,
-// accepting only clients that CA signed, and returns the address and a talosconfig of that CA.
 func startTalosAPI(t *testing.T, api *fakeTalosAPI) (string, []byte, *testCA) {
 	t.Helper()
 	lis, address := listenTalosAPI(t)
@@ -284,7 +271,6 @@ func startTalosAPI(t *testing.T, api *fakeTalosAPI) (string, []byte, *testCA) {
 	return address, testTalosconfig(t, ca, ca), ca
 }
 
-// dialFake starts a node serving api and reaches it as the controller does.
 func dialFake(t *testing.T, api *fakeTalosAPI) (*talosNode, string) {
 	t.Helper()
 	address, config, _ := startTalosAPI(t, api)
@@ -300,7 +286,6 @@ func dialFake(t *testing.T, api *fakeTalosAPI) (*talosNode, string) {
 	return node, address
 }
 
-// sentTo is the request the node was last sent for method.
 func sentTo[T any](t *testing.T, api *fakeTalosAPI, method string) T {
 	t.Helper()
 	req, ok := api.request(t, method).(T)
@@ -351,8 +336,6 @@ func TestLastMessagesKeepsTheInstallersLastFive(t *testing.T) {
 	}
 }
 
-// The node is reached at its own address with the talosconfig's admin certificate, never at the
-// talosconfig's endpoint.
 func TestDialTalosReachesTheNodeItselfWithTheTalosconfigsCertificate(t *testing.T) {
 	t.Parallel()
 	api := &fakeTalosAPI{bootID: "  3f1c0a2e-6c1b-4e0f-9d7a-2b8c5e4f1a90\n"}
@@ -383,7 +366,6 @@ func TestDialTalosRefusesATalosconfigItCannotUse(t *testing.T) {
 	}
 }
 
-// A node whose serving certificate the talosconfig's CA did not sign is never trusted with a call.
 func TestDialTalosTrustsOnlyTheTalosconfigsCA(t *testing.T) {
 	t.Parallel()
 	api := &fakeTalosAPI{bootID: "boot"}
@@ -422,8 +404,6 @@ func exited(code int32) *machine.LifecycleServiceInstallProgress {
 
 const testInstaller = "factory.talos.dev/installer/376567988ad370138ad8b2698212367b8edcb69b5fd68c80be1f2ec7d603b4ba:v1.12.4"
 
-// The installer goes into Talos's own containerd, and the upgrade installs the image by the name
-// the pull gave it.
 func TestInstallPullsIntoTalossContainerdAndInstallsThePulledImage(t *testing.T) {
 	t.Parallel()
 	const name = "factory.talos.dev/installer@sha256:9a3c"
@@ -449,7 +429,6 @@ func TestInstallPullsIntoTalossContainerdAndInstallsThePulledImage(t *testing.T)
 	}
 }
 
-// A failed install says why with the installer's last words, which are the ones that matter.
 func TestInstallFailureCarriesTheInstallersLastMessages(t *testing.T) {
 	t.Parallel()
 	api := &fakeTalosAPI{
@@ -498,8 +477,6 @@ func TestInstallStopsWhenThePullNamesNoImage(t *testing.T) {
 	}
 }
 
-// Talos reports a pull the registry's connection broke off as Unknown. Nothing on the node has
-// changed yet, so the install is tried again, while a registry's verdict on the image is final.
 func TestAFailedPullIsTriedAgainUnlessTheRegistryRefusedIt(t *testing.T) {
 	t.Parallel()
 	reset := status.Error(codes.Unknown, "failed to pull image: failed to copy: read: connection reset by peer")
@@ -624,8 +601,6 @@ func TestBootIDOfABootingNodeIsNotReady(t *testing.T) {
 	}
 }
 
-// Wiping etcd resets the node without leaving etcd, which has lost its quorum, and wipes only
-// EPHEMERAL, so the machine configuration stays.
 func TestWipeEtcdResetsOnlyTheEphemeralPartitionAndReboots(t *testing.T) {
 	t.Parallel()
 	api := &fakeTalosAPI{}
@@ -667,7 +642,6 @@ func TestEtcdReportsTheServicesStateAndHealth(t *testing.T) {
 	}
 }
 
-// A Failed etcd carries the first line of Talos's last event for it, which says why.
 func TestEtcdCarriesTalossReasonForAFailure(t *testing.T) {
 	t.Parallel()
 	api := &fakeTalosAPI{services: []*machine.ServiceInfo{{Id: "etcd", State: "Failed", Events: &machine.ServiceEvents{Events: []*machine.ServiceEvent{
@@ -681,7 +655,6 @@ func TestEtcdCarriesTalossReasonForAFailure(t *testing.T) {
 	}
 }
 
-// A node that lists no etcd yet, or refuses while it boots, is not ready rather than broken.
 func TestEtcdOfANodeStillBootingIsNotReady(t *testing.T) {
 	t.Parallel()
 	api := &fakeTalosAPI{services: []*machine.ServiceInfo{{Id: "apid", State: "Running"}}}
@@ -697,7 +670,6 @@ func TestEtcdOfANodeStillBootingIsNotReady(t *testing.T) {
 	}
 }
 
-// Restoring etcd on a node wipes it, uploads the snapshot unchanged, then bootstraps etcd from it.
 func TestRestoreUploadsTheSnapshotThenBootstrapsFromIt(t *testing.T) {
 	t.Parallel()
 	snapshot := bytes.Repeat([]byte("etcd snapshot "), 10_000)
@@ -747,8 +719,6 @@ func TestRestoreOnABootingNodeIsNotReady(t *testing.T) {
 	}
 }
 
-// A plain bootstrap starts a new etcd. Talos's answers before it can take one are not ready, its
-// refusal of a node whose etcd has data is for good.
 func TestBootstrapStartsANewEtcd(t *testing.T) {
 	t.Parallel()
 	api := &fakeTalosAPI{}

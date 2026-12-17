@@ -9,30 +9,18 @@ import (
 	"strings"
 )
 
-// GuestProxy is the HTTP(S) proxy and the authorities a bake's VMs download through and trust, for
-// a site without direct internet access or behind TLS inspection. The zero value, or nil, is
-// neither, and a bake without them produces the same cloud-config it always did.
 type GuestProxy struct {
-	// URL is the proxy's address, with credentials if it needs them. Empty, there is no proxy.
-	URL string
-	// NoProxy is the comma-separated list of hosts, domains and networks that bypass it.
-	NoProxy string
-	// CABundle holds the PEM authorities the guests trust: the site CA and the authority of a proxy
-	// that re-signs TLS.
+	URL      string
+	NoProxy  string
 	CABundle string
 }
 
-// Enabled tells whether there is a proxy.
 func (p *GuestProxy) Enabled() bool { return p != nil && p.URL != "" }
 
-// Configured tells whether the guests get a proxy or an authority.
 func (p *GuestProxy) Configured() bool { return p.Enabled() || (p != nil && p.CABundle != "") }
 
-// CAFileEnv names the variable that holds the path of the authorities, where the chart mounts them.
 const CAFileEnv = "KUBEHENGE_PROXY_CA_FILE"
 
-// ProxyFromEnvironment reads what the pod was given: the standard proxy variables, and the
-// authorities from the file CAFileEnv names. With neither it returns one that is not Configured.
 func ProxyFromEnvironment() (*GuestProxy, error) {
 	first := func(names ...string) string {
 		for _, n := range names {
@@ -56,17 +44,12 @@ func ProxyFromEnvironment() (*GuestProxy, error) {
 	return p, nil
 }
 
-// proxyDir is where a bake's proxy scripts are, below buildDir.
 const proxyDir = "proxy"
 
-// proxyBuild is the command that runs a bake's build with the proxy set up before it and taken away
-// after it, whatever the build's outcome.
 func proxyBuild(build []string) []string {
 	return append([]string{"sh", path.Join(buildDir, proxyDir, "run.sh")}, build...)
 }
 
-// proxyFiles are the scripts and authority that set the proxy up in a guest and take it away again,
-// by their path below buildDir.
 func proxyFiles(p *GuestProxy) map[string]string {
 	files := map[string]string{
 		proxyDir + "/run.sh":  proxyRun(p),
@@ -79,8 +62,6 @@ func proxyFiles(p *GuestProxy) map[string]string {
 	return files
 }
 
-// proxyRun is the script that sets the proxy and the authorities up, runs the command it is given,
-// and takes them away again. Only a proxy writes the environment it takes up.
 func proxyRun(p *GuestProxy) string {
 	takeUp := ""
 	if p.Enabled() {
@@ -99,9 +80,6 @@ exit "${status}"
 `
 }
 
-// proxyDown removes everything up.sh put in the guest, so that the credentials and the authority
-// are in no image a cluster boots from.
-//
 //nolint:dupword // the shell's nested fi
 const proxyDown = `#!/bin/sh
 dir=$(dirname "$0")
@@ -124,7 +102,6 @@ if [ -n "${removed}" ]; then
 fi
 `
 
-// proxyUp is the script that sets the proxy up, when there is one, and that trusts the authorities.
 func proxyUp(p *GuestProxy) string {
 	var sb strings.Builder
 	sb.WriteString("#!/bin/sh\nset -eu\ndir=$(dirname \"$0\")\n")
@@ -145,11 +122,8 @@ systemctl try-restart containerd 2> /dev/null || true
 	return sb.String()
 }
 
-// writeProxyUp writes the part of up.sh that sets the proxy up: for dnf and zypper, for curl and
-// everything that reads the environment, and for containerd's image pulls.
 func writeProxyUp(sb *strings.Builder, p *GuestProxy) {
 	fmt.Fprintf(sb, "proxy=%s\nno_proxy=%s\n", shellQuote(p.URL), shellQuote(p.NoProxy))
-	// dnf takes the credentials as options of their own.
 	sb.WriteString("if [ -f /etc/dnf/dnf.conf ]; then\n")
 	sb.WriteString("    sed -i '/^proxy=/d;/^proxy_username=/d;/^proxy_password=/d' /etc/dnf/dnf.conf\n")
 	address, user, password := splitCredentials(p.URL)
@@ -192,7 +166,6 @@ systemctl daemon-reload
 `)
 }
 
-// splitCredentials separates a proxy address from the user and password it carries.
 func splitCredentials(raw string) (string, string, string) {
 	u, err := url.Parse(raw)
 	if err != nil || u.User == nil {
@@ -204,16 +177,12 @@ func splitCredentials(raw string) (string, string, string) {
 	return u.String(), user, password
 }
 
-// shellQuote quotes s as one word for sh.
 func shellQuote(s string) string {
 	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
-// errProxyBuild is a proxy that cannot go into a bake.
 var errProxyBuild = errors.New("the proxy address is not one a bake can use")
 
-// checkGuestProxy refuses a proxy a bake's scripts could not carry: one with a line break, which
-// would end the shell word.
 func checkGuestProxy(p *GuestProxy) error {
 	if !p.Enabled() {
 		return nil
@@ -224,11 +193,8 @@ func checkGuestProxy(p *GuestProxy) error {
 	return nil
 }
 
-// importUserData is the cloud-config of the booted node that imports a kubeadm node's images from
-// the bake's medium.
 func importUserData(version string) string {
 	return fmt.Sprintf("#cloud-config\nruncmd:\n  - [%s, %s, %s]\n", imagesPath, version, importFromMedium)
 }
 
-// importFromMedium is images.sh's second argument for taking the images from the medium.
 const importFromMedium = "medium"

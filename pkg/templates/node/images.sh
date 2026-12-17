@@ -1,13 +1,4 @@
 #!/bin/sh
-# Pulls the control-plane images of a Kubernetes version into a kubeadm template as it is baked,
-# keeping each only once Kubernetes' release signature for the digest pulled checks out, and has
-# containerd run kubeadm's pause image rather than pulling its own by tag on a node's first pod:
-#
-#   kubehenge-images <Kubernetes version> [medium]
-#
-# With `medium` the images are the bake's medium's instead, which its runner downloaded and checked
-# against the digests of the release's registry. This only imports them into containerd, and refuses
-# a node whose kubeadm wants an image the medium lacks, as a pull would find out on the first boot.
 set -eu
 
 version=$1
@@ -60,17 +51,12 @@ curl --fail --silent --show-error --location --proto '=https' --retry 2 --retry-
 echo "${COSIGN_SHA256}  ${work}/cosign" | sha256sum --check --strict --quiet
 chmod 0755 "${work}/cosign"
 
-# Sigstore's trusted root is fetched once, before any pull, and every verify reads it from disk. A
-# dropped connection to Sigstore is then never read as a missing signature and never costs a pulled
-# image.
 trusted_root=${work}/trusted_root.json
 HOME="${work}" PATH="${work}:${PATH}" "$(dirname "$0")/sigstore-root.sh" "${trusted_root}" || {
     echo "kubehenge-images: could not fetch Sigstore's trusted root" >&2
     exit 1
 }
 
-# A pull or a verify is tried up to five times, 5 s longer apart each time (50 s in all). Only a
-# failed connection or a busy registry is tried again: a signature that does not match never is.
 attempts=5
 network='dial tcp|i/o timeout|connection refused|connection reset|no such host|network is unreachable|TLS handshake timeout|Client\.Timeout|unexpected EOF|: EOF$|proxyconnect|(http|unexpected) status code:? (429|5[0-9][0-9])|TOOMANYREQUESTS'
 

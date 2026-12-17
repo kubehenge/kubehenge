@@ -36,7 +36,6 @@ func TestGitOpsNeedsTheKubeconfigRight(t *testing.T) {
 	admin.signIn("admin@pve")
 	expect(t, admin.do("POST", "/api/clusters", withGitOps("b")), http.StatusCreated)
 
-	// dev holds Sys.Modify on one's pool, not on two's. Switching off needs no more than a change.
 	change := `{"variables":{"gitops":` + on + `}}`
 	expect(t, dev.do("PATCH", "/api/clusters/default/one", change), http.StatusOK)
 	expect(t, dev.do("PATCH", "/api/clusters/default/two", change), http.StatusForbidden)
@@ -46,8 +45,6 @@ func TestGitOpsNeedsTheKubeconfigRight(t *testing.T) {
 	expect(t, dev.do("PATCH", "/api/clusters/default/two", `{"variables":{"gitops":{"enabled":false}}}`), http.StatusOK)
 }
 
-// Rotating needs the kubeconfig right, makes a new key and shows it waiting until the repository
-// takes it. A cluster whose GitOps reads its repository another way has no key to rotate.
 func TestRotatingTheDeployKey(t *testing.T) {
 	t.Parallel()
 	mk := func(name, gitops string) []client.Object {

@@ -22,91 +22,45 @@ import (
 )
 
 const (
-	// proxiedWorkloadSecret holds, in each workload cluster, the CSI plugin's configuration that
-	// reaches Proxmox VE through the proxy beside it, with the cluster's own token. It is a Secret
-	// apart from workloadSecret so that the plugin's controller mounts it by name: a new pod waits
-	// until it is there.
 	proxiedWorkloadSecret = "kubehenge-proxmox-proxied" //nolint:gosec // a Secret's name, not a credential
 
-	// csiProxyAddress is where the CSI plugin's controller reaches the proxy beside it: on the
-	// pod's own loopback, as the plugin's calls carry the cluster's token over plain HTTP.
-	csiProxyAddress = "127.0.0.1:8006"
-	// csiProxyCA is where the proxy reads the Proxmox VE CA.
-	csiProxyCA = "/etc/kubehenge/proxmox/ca.crt"
-	// pveRelayName names the relay's container, which beside the cloud controller manager and the CSI
-	// plugin gives them failover between the nodes' addresses.
-	pveRelayName = "kubehenge-pve-relay"
-	// pveRelayPort is where the cloud controller manager's relay listens. That pod is on the node's
-	// network, where 8006 is Proxmox VE's own on a node that is also a Proxmox VE host, so it takes a port
-	// nothing else uses.
-	pveRelayPort = 18006
-	// pveRelayStartSeconds is how long the pod waits for that relay to listen.
+	csiProxyAddress      = "127.0.0.1:8006"
+	csiProxyCA           = "/etc/kubehenge/proxmox/ca.crt"
+	pveRelayName         = "kubehenge-pve-relay"
+	pveRelayPort         = 18006
 	pveRelayStartSeconds = 60
-	// pveRelayAddress and pveRelayURL are that relay's address and the Proxmox VE address the cloud
-	// controller manager is given while it runs.
-	pveRelayAddress = "127.0.0.1:18006"
-	pveRelayURL     = "http://" + pveRelayAddress + "/api2/json"
-	// csiRelayURL is the CSI plugin's Proxmox VE address while its relay runs, on the pod's own loopback.
-	csiRelayURL = "http://" + csiProxyAddress + "/api2/json"
-	// csiProxyName names the proxy's container, and its Roles and RoleBindings in csiproxy.Namespace,
-	// for the copies' records, and in kube-system, for its events.
-	csiProxyName = "kubehenge-csi-proxy"
-	// verbUpdate is the RBAC verb that lets a subject change an object.
-	verbUpdate = "update"
-	// csiControllerAccount is the CSI plugin's controller's ServiceAccount in kube-system, as its
-	// chart names it for the release proxmox-csi-plugin.
+	pveRelayAddress      = "127.0.0.1:18006"
+	pveRelayURL          = "http://" + pveRelayAddress + "/api2/json"
+	csiRelayURL          = "http://" + csiProxyAddress + "/api2/json"
+	csiProxyName         = "kubehenge-csi-proxy"
+	verbUpdate           = "update"
 	csiControllerAccount = "proxmox-csi-plugin-controller"
-	// kindNamespace is a Namespace's kind in a manifest.
-	kindNamespace = "Namespace"
+	kindNamespace        = "Namespace"
 
-	// The two releases of the snapshot-controller chart: the CRDs and the controller, on the
-	// distributions that bring none, and the CSI plugin's VolumeSnapshotClass, on every one.
 	snapshotControllerRelease = "snapshot-controller"
 	snapshotClassRelease      = "snapshot-class"
-	// snapshotClass is the VolumeSnapshotClass, the cluster's default.
-	snapshotClass = "proxmox"
+	snapshotClass             = "proxmox"
 
-	// csiCopyTimeout is the CSI plugin's sidecars' timeout with volume snapshots on, as long as the
-	// plugin's own calls to Proxmox VE may take, so that a copy the proxy waits on is not cut short
-	// by the chart's three minutes. A copy that takes longer runs on, and the sidecar's next try
-	// waits on the same copy.
+	// The chart's three minutes would cut short a copy the proxy waits on.
 	csiCopyTimeout = "5m"
 )
 
-// SnapshotStoragesAnnotation lists on every ClusterClass, comma-separated, the storages the CSI
-// plugin takes volume snapshots on: those local to each node, of a type whose volumes Proxmox VE
-// copies.
 const SnapshotStoragesAnnotation = "kubehenge.dev/snapshot-storages"
 
-// snapshotStorageTypes are the Proxmox VE storage types whose volumes the CSI plugin copies for a
-// snapshot, a restore or a clone.
 var snapshotStorageTypes = []string{"zfspool", "lvm", "lvmthin", "dir", "btrfs"}
 
-// VolumeSnapshots lets clusters take volume snapshots through the CSI plugin. The plugin copies
-// volumes through a Proxmox VE method only root@pam may call, so a proxy beside it, Kubehenge's own
-// csi-proxy (package csiproxy), makes the copies with the cluster's own token instead. The proxy
-// runs beside every cluster's plugin, as it also reads a storage's configuration for a token that
-// may only see it in the storage list.
 type VolumeSnapshots struct {
-	// ProxyImage is the proxy's image, <repository>@sha256:<digest>. Empty, no cluster runs the
-	// proxy and none may take volume snapshots.
 	ProxyImage string
 }
 
-// copyProxy is the proxy beside the CSI plugin's controller: whether it runs, whether it makes
-// copies, whether copies are made or left (copied), which it then finds through their records, and
-// what it runs with. Without copied it reads no records and needs no rights in the workload cluster.
 type copyProxy struct {
 	on, copies, copied bool
 	image              string
 	endpoint           Endpoint
-	// owner is the cluster's volume owner VM. pool and holders are its pool and holder VMs' name.
-	owner         int
-	pool, holders string
+	owner              int
+	pool, holders      string
 }
 
-// ParseCSIProxyImage checks that the proxy's image is named by its digest, as
-// <repository>@sha256:<digest>, the form the controller's own image is given in.
 func ParseCSIProxyImage(s string) (string, error) {
 	name, digest, ok := strings.Cut(s, "@sha256:")
 	if !ok || name == "" || !strings.Contains(name, "/") || !isDigest(digest) {
@@ -115,10 +69,6 @@ func ParseCSIProxyImage(s string) (string, error) {
 	return s, nil
 }
 
-// Refusal says why the cluster may not take volume snapshots as its csi variable asks: the
-// controller has no image of the proxy, or the cluster's storage is not one the plugin takes them
-// on (class's SnapshotStoragesAnnotation). It returns "" when nothing stands in the way, or when the
-// cluster does not ask.
 func (v VolumeSnapshots) Refusal(cluster *clusterv1.Cluster, class *clusterv1.ClusterClass) (string, error) {
 	csi, err := csiOf(cluster)
 	if err != nil || !csi.VolumeSnapshots {
@@ -137,8 +87,6 @@ func (v VolumeSnapshots) Refusal(cluster *clusterv1.Cluster, class *clusterv1.Cl
 	return "", nil
 }
 
-// volumeSnapshotsOn reports whether the cluster's csi variable asks for volume snapshots and nothing
-// stands in the way. When something does, it says why on the Cluster, and the plugin goes without.
 func (r *Reconciler) volumeSnapshotsOn(ctx context.Context, cluster *clusterv1.Cluster) (bool, error) {
 	csi, err := csiOf(cluster)
 	if err != nil || !csi.VolumeSnapshots {
@@ -158,7 +106,6 @@ func (r *Reconciler) volumeSnapshotsOn(ctx context.Context, cluster *clusterv1.C
 	return refused == "", nil
 }
 
-// checkVolumeSnapshots refuses volume snapshots for a cluster that cannot take them.
 func (h *Hooks) checkVolumeSnapshots(cluster *clusterv1.Cluster, class *clusterv1.ClusterClass) error {
 	refused, err := h.VolumeSnapshots.Refusal(cluster, class)
 	if err != nil {
@@ -170,16 +117,6 @@ func (h *Hooks) checkVolumeSnapshots(cluster *clusterv1.Cluster, class *clusterv
 	return nil
 }
 
-// copyProxyFor is the proxy the cluster's CSI plugin reaches Proxmox VE through. It runs for every
-// cluster, since the plugin's read of a shared storage's configuration is allowed only to
-// Datastore.Allocate, which the cluster's token lacks, and the proxy answers it from the storage
-// list. It makes copies, and the cluster gets holder VMs on the nodes its volumes may be on, while
-// the cluster takes volume snapshots. Once they are switched off it only finds the copies made
-// before, which keep the plugin's newest release (copied), until none is left. Then the empty
-// holder VMs go, and the copies' namespace and the proxy's rights before the ClusterResourceSet
-// drops them, so that a failure is tried again. Only a cluster whose set still applies them is
-// asked for its copies. Without the image, or a volume owner, the plugin reaches Proxmox VE
-// directly. The holder VMs are made apart, by ensureHolders.
 func (r *Reconciler) copyProxyFor(ctx context.Context, cluster *clusterv1.Cluster, creds Credentials, addons *Addons) (copyProxy, error) {
 	names, err := NamesFor(r.WorkloadPool, cluster.Namespace, cluster.Name)
 	if err != nil {
@@ -209,8 +146,6 @@ func (r *Reconciler) copyProxyFor(ctx context.Context, cluster *clusterv1.Cluste
 	return proxy, r.removeCopyRecords(ctx, cluster)
 }
 
-// ensureHolders gives the cluster its holder VMs while it takes volume snapshots. Its failure must
-// not keep the proxy's settings from the plugin, so the caller returns it after the other steps.
 func (r *Reconciler) ensureHolders(ctx context.Context, cluster *clusterv1.Cluster, addons *Addons) error {
 	if !addons.VolumeSnapshots {
 		return nil
@@ -229,8 +164,6 @@ func (r *Reconciler) ensureHolders(ctx context.Context, cluster *clusterv1.Clust
 	return nil
 }
 
-// copyRecordsApplied reports whether the cluster's ClusterResourceSet applies the copies' namespace
-// and the proxy's rights, as it does while copies are made or left.
 func (r *Reconciler) copyRecordsApplied(ctx context.Context, cluster *clusterv1.Cluster) (bool, error) {
 	s := &corev1.Secret{}
 	err := r.Client.Get(ctx, client.ObjectKey{Namespace: cluster.Namespace, Name: ResourceSetName(cluster)}, s)
@@ -244,13 +177,9 @@ func (r *Reconciler) copyRecordsApplied(ctx context.Context, cluster *clusterv1.
 	return applied, nil
 }
 
-// removeCopyRecords deletes from the workload cluster what the ClusterResourceSet applied for the
-// copies, which it never deletes itself: the proxy's rights for its events, and the namespace of
-// the copies' records with its rights there. The proxied configuration stays.
 func (r *Reconciler) removeCopyRecords(ctx context.Context, cluster *clusterv1.Cluster) error {
 	workload, found, err := r.Remotes.get(ctx, cluster)
 	if err != nil || !found {
-		// Without a kubeconfig, nothing was ever applied to the cluster.
 		return err
 	}
 	for _, o := range []client.Object{
@@ -266,8 +195,6 @@ func (r *Reconciler) removeCopyRecords(ctx context.Context, cluster *clusterv1.C
 	return nil
 }
 
-// holderNodes are the nodes the cluster's volumes may be on, which hold its copies: those its VMs
-// may be placed on.
 func holderNodes(cluster *clusterv1.Cluster) ([]string, error) {
 	chosen, _, err := optionalVariable[[]string](cluster, allowedNodesVariable)
 	if err != nil {
@@ -280,9 +207,6 @@ func holderNodes(cluster *clusterv1.Cluster) ([]string, error) {
 	return placement(chosen, online), nil
 }
 
-// copiesRemain reports whether the workload cluster has a record of a copy, made or under way. The
-// proxy writes them only through the namespace and rights its ClusterResourceSet applies, so a
-// cluster that lacks either has none.
 func (r *Reconciler) copiesRemain(ctx context.Context, cluster *clusterv1.Cluster) (bool, error) {
 	workload, found, err := r.Remotes.get(ctx, cluster)
 	if err != nil || !found {
@@ -300,11 +224,6 @@ func (r *Reconciler) copiesRemain(ctx context.Context, cluster *clusterv1.Cluste
 	return len(list.Items) > 0, nil
 }
 
-// snapshotCharts are the cluster's releases of the snapshot-controller chart: the CRDs and the
-// controller where the distribution brings none (RKE2 runs its own, and two would contend for the
-// same objects), and the plugin's VolumeSnapshotClass. The CRDs stay when the controller goes:
-// deleting them would take every VolumeSnapshot left with them, or hang on finalizers that no
-// controller clears any more.
 func snapshotCharts(charts *Charts, distribution templates.Distribution) []chartProxy {
 	var proxies []chartProxy
 	if distribution != templates.RKE2 {
@@ -312,8 +231,6 @@ func snapshotCharts(charts *Charts, distribution templates.Distribution) []chart
 			installCRDsKey: true,
 			"keepCRDs":     true,
 			controllerKey: map[string]any{
-				// Beside the CSI plugin's controller, so that a cluster without workers takes
-				// snapshots too.
 				tolerationsKey: []any{
 					toleration(controlPlaneTaint.Key, controlPlaneTaint.Effect),
 					toleration("node-role.kubernetes.io/etcd", corev1.TaintEffectNoExecute),
@@ -344,9 +261,7 @@ func snapshotClassProxy(cluster *clusterv1.Cluster) string {
 	return cluster.Name + "-" + snapshotClassRelease
 }
 
-// snapshotClassWaits holds the VolumeSnapshotClass back until the snapshot controller's release,
-// with the CRDs, is deployed: Helm cannot install a release of kinds the API server does not serve
-// yet. RKE2's are there from the start.
+// Helm cannot install a release of kinds the API server does not serve yet.
 func (r *Reconciler) snapshotClassWaits(ctx context.Context, cluster *clusterv1.Cluster) (string, error) {
 	if distributionOf(cluster) == templates.RKE2 {
 		return "", nil
@@ -354,9 +269,6 @@ func (r *Reconciler) snapshotClassWaits(ctx context.Context, cluster *clusterv1.
 	return r.releaseWait(ctx, cluster, snapshotControllerProxy(cluster))
 }
 
-// removeVolumeSnapshots takes volume snapshots out of a cluster that switched them off: the
-// VolumeSnapshotClass, and the controller once the class's release is gone, as that cannot be
-// uninstalled once its kind is no longer served. It reports whether a removal waits on another.
 func (r *Reconciler) removeVolumeSnapshots(ctx context.Context, cluster *clusterv1.Cluster) (bool, error) {
 	class, controller := snapshotClassProxy(cluster), snapshotControllerProxy(cluster)
 	on, err := r.anyProxy(ctx, cluster, class, controller)
@@ -373,10 +285,6 @@ func (r *Reconciler) removeVolumeSnapshots(ctx context.Context, cluster *cluster
 	return false, r.removeProxies(ctx, cluster, controller)
 }
 
-// copyProxyManifests are, for the ClusterResourceSet, the CSI plugin's configuration that reaches
-// Proxmox VE through the proxy, and while copies are made or left, the namespace of the copies'
-// records (which only the plugin's controller, and with it the proxy, may write) and its right to
-// record events in kube-system.
 func copyProxyManifests(c Credentials, proxy *copyProxy) (map[string][]byte, error) {
 	csi, err := csiConfig(c, &proxmoxCluster{URL: "http://" + csiProxyAddress + "/api2/json", TokenID: c.TokenID, TokenSecret: c.TokenSecret, Region: c.Region})
 	if err != nil {
@@ -416,8 +324,6 @@ func copyProxyManifests(c Credentials, proxy *copyProxy) (map[string][]byte, err
 	return map[string][]byte{proxiedWorkloadSecret + ".yaml": config, csiproxy.Namespace + ".yaml": records}, nil
 }
 
-// csiProxyContainer is the proxy beside the CSI plugin's controller, as a native sidecar, which
-// starts before the plugin and runs as long as it does.
 func csiProxyContainer(proxy *copyProxy) map[string]any {
 	fieldEnv := func(name, path string) map[string]any {
 		return map[string]any{"name": name, "valueFrom": map[string]any{"fieldRef": map[string]any{"fieldPath": path}}}
@@ -429,20 +335,14 @@ func csiProxyContainer(proxy *copyProxy) map[string]any {
 	return proxmoxSidecar(csiProxyName, proxy.image, args, []any{fieldEnv("POD_NAME", "metadata.name"), fieldEnv("POD_NAMESPACE", "metadata.namespace")})
 }
 
-// relayOn reports whether components that take one Proxmox VE address reach it through the relay:
-// when the API has fallback addresses and the controller knows its own image to run it from.
 func (p *copyProxy) relayOn() bool {
 	return len(p.endpoint.Fallbacks) > 0 && p.image != ""
 }
 
-// pveRelayContainer is the relay listening on listen beside a component, as a native sidecar.
 func pveRelayContainer(proxy *copyProxy, listen string) map[string]any {
 	return proxmoxSidecar(pveRelayName, proxy.image, append([]any{"pve-proxy"}, proxy.connectionArgs(listen)...), nil)
 }
 
-// pveRelayStarted holds the pod back until the cloud controller manager's relay listens. The pod is on
-// the node's network, so the kubelet reaches the relay's loopback address. A pod on its own network
-// is out of the kubelet's reach there, so the other relays have no such probe.
 func pveRelayStarted() map[string]any {
 	return map[string]any{
 		"tcpSocket":        map[string]any{"host": "127.0.0.1", "port": pveRelayPort},
@@ -451,7 +351,6 @@ func pveRelayStarted() map[string]any {
 	}
 }
 
-// connectionArgs are the arguments that have a sidecar listen on the proxy's address and reach the API.
 func (p *copyProxy) connectionArgs(listen string) []any {
 	args := []any{
 		"--listen=" + listen, "--proxmox-url=" + p.endpoint.URL, "--proxmox-ca=" + csiProxyCA,
@@ -463,8 +362,6 @@ func (p *copyProxy) connectionArgs(listen string) []any {
 	return args
 }
 
-// proxmoxSidecar is a native sidecar that reaches Proxmox VE, which starts before the pod's own
-// containers and runs as long as they do.
 func proxmoxSidecar(name, image string, args, env []any) map[string]any {
 	c := map[string]any{
 		"name":          name,
@@ -481,7 +378,6 @@ func proxmoxSidecar(name, image string, args, env []any) map[string]any {
 	return c
 }
 
-// storageResource is a storage as Proxmox VE's resource list shows it, once per node.
 type storageResource struct {
 	Type       string `json:"type"`
 	Storage    string `json:"storage"`
@@ -489,8 +385,6 @@ type storageResource struct {
 	Shared     int    `json:"shared"`
 }
 
-// snapshotStorages are the storages the token sees that the CSI plugin takes volume snapshots on,
-// sorted. A storage of the same name that is shared, or of another type, on any node rules it out.
 func snapshotStorages(ctx context.Context, c *proxmox.Client) ([]string, error) {
 	var resources []storageResource
 	if err := c.Get(ctx, "/cluster/resources?type=storage", &resources); err != nil {

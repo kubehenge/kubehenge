@@ -15,12 +15,10 @@ import (
 
 const secret = "hunter2-passphrase"
 
-// allCerts is the leaf, the intermediate and the root as one PEM text.
 func allCerts(p *pki) []byte {
 	return join(certPEM(p.leaf), certPEM(p.inter), certPEM(p.root))
 }
 
-// encryptedKeyPEM is a PKCS#8 key encrypted with PBES2.
 func encryptedKeyPEM(t *testing.T, key crypto.Signer, passphrase string) []byte {
 	t.Helper()
 	der, err := pkcs8.MarshalPrivateKey(key, []byte(passphrase), pkcs8.DefaultOpts)
@@ -30,8 +28,6 @@ func encryptedKeyPEM(t *testing.T, key crypto.Signer, passphrase string) []byte 
 	return pem.EncodeToMemory(&pem.Block{Type: "ENCRYPTED PRIVATE KEY", Bytes: der})
 }
 
-// legacyKeyPEM is an RSA key in OpenSSL's Proc-Type header form. Go can only write it with the
-// deprecated x509.EncryptPEMBlock.
 func legacyKeyPEM(t *testing.T, key *rsa.PrivateKey, passphrase string) []byte {
 	t.Helper()
 	//nolint:staticcheck // the OpenSSL header form has no replacement in the standard library
@@ -67,7 +63,6 @@ func TestPEMKeyKinds(t *testing.T) {
 	rsaKey := rsaKeyOf(t, rsaPKI)
 	ecPKI := newPKI(t, "p256")
 	ecDER := sec1DER(t, ecPKI)
-	// openssl writes attribute lines before each block.
 	bag := []byte("Bag Attributes\n    friendlyName: host.example.org\nsubject=CN=host.example.org\n")
 	cases := map[string]struct {
 		p   *pki

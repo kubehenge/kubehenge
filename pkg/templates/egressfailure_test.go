@@ -10,8 +10,6 @@ import (
 	"testing"
 )
 
-// A failure that a wrong proxy or Site CA causes is the same on every try, so it is reported at once
-// with where to look, where any other transport error is tried again.
 func TestEgressFailuresAreFinalAndNameTheProxyAndCA(t *testing.T) {
 	t.Parallel()
 	var tlsHits, refusedHits, deadHits atomic.Int32

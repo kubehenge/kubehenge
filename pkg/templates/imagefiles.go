@@ -12,25 +12,18 @@ import (
 	"github.com/klauspost/compress/zstd"
 )
 
-// imageFile is a regular file of an image.
 type imageFile struct {
 	Mode int64
 	Data []byte
 }
 
 const (
-	// ostreeObjects holds the content of an ostree-based image's files, which the layer's own paths
-	// hard-link to, as bootc's images are made.
 	ostreeObjects = "sysroot/ostree/repo/objects/"
-	// maxImageFile bounds the files read from an image. They are scripts and manifests.
-	maxImageFile = 1 << 20
+	maxImageFile  = 1 << 20
 )
 
-// imageFiles reads the regular files under the prefixes from an image's layers, each as its last
-// layer has it. It streams every layer once and keeps nothing else.
 func (g *registry) imageFiles(ctx context.Context, img *image, prefixes ...string) (map[string]imageFile, error) {
 	found := map[string]imageFile{}
-	// The objects a link names can sit in an earlier layer, so they and the links outlive a layer.
 	objects := map[string]imageFile{}
 	links := map[string]string{}
 	for _, layer := range img.layers {
@@ -39,7 +32,6 @@ func (g *registry) imageFiles(ctx context.Context, img *image, prefixes ...strin
 		}
 	}
 	for name, target := range links {
-		// A link to a symbolic link, which ostree stores as an object too, names no file.
 		if f, ok := objects[target]; ok {
 			found[name] = f
 		}
@@ -56,7 +48,6 @@ func wanted(name string, prefixes []string) bool {
 	return false
 }
 
-// decompress reads a layer as its media type says it is compressed.
 func decompress(mediaType string, in io.Reader) (io.Reader, func(), error) {
 	switch {
 	case strings.HasSuffix(mediaType, "zstd"):
@@ -98,7 +89,6 @@ func (g *registry) layerFiles(ctx context.Context, img *image, layer descriptor,
 		name := strings.TrimPrefix(h.Name, "./")
 		switch {
 		case !filepath.IsLocal(name):
-			// The names become paths on the medium, so one that climbs out of the image is skipped.
 		case h.Typeflag == tar.TypeLink && wanted(name, prefixes):
 			links[name] = strings.TrimPrefix(h.Linkname, "./")
 		case h.Typeflag == tar.TypeReg && h.Size <= maxImageFile && (wanted(name, prefixes) || strings.HasPrefix(name, ostreeObjects)):
@@ -113,7 +103,6 @@ func (g *registry) layerFiles(ctx context.Context, img *image, layer descriptor,
 			objects[name] = f
 		}
 	}
-	// Reading on lets the digest of the whole layer be checked.
 	if _, err := io.Copy(io.Discard, plain); err != nil {
 		return fmt.Errorf("%s: layer %s: %w", img.ref, layer.Digest, err)
 	}

@@ -20,43 +20,28 @@ import (
 	"sigs.k8s.io/yaml"
 )
 
-// ClusterSpecFile is the name of a cluster's spec in the backup target.
 const ClusterSpecFile = "cluster.yaml"
 
-// clusterSpecKind is the kind of a Cluster API cluster, the one object a spec must hold.
 const clusterSpecKind = "Cluster"
 
-// ClusterSpecClusterLabel marks the ConfigMaps and Secrets that belong to one Cluster and travel
-// with its spec.
 const ClusterSpecClusterLabel = "kubehenge.dev/cluster-name"
 
-// ClusterSpecKey is where a cluster's spec is kept in a target, beside nothing the cluster's own
-// backups write.
 func ClusterSpecKey(prefix, namespace, name string) string {
 	return path.Join(prefix, "clusters", namespace+"."+name, ClusterSpecFile)
 }
 
-// SealedSecretAnnotation holds a Secret's values in a spec, sealed.
 const SealedSecretAnnotation = "kubehenge.dev/sealed-data" //nolint:gosec // an annotation's name
 
-// SecretSealer seals a Secret's data, as JSON, for a spec, so that only the holder of a recovery key
-// reads it again. A spec made without one holds no Secret value at all.
 type SecretSealer func(plain []byte) (string, error)
 
-// specSecretsPrefix opens a spec's first line, which says whether its Secrets hold their values.
 const specSecretsPrefix = "# Secrets: "
 
-// Secret states a spec's first line gives.
 const (
 	SpecSecretsNone    = "none"
 	SpecSecretsSealed  = "sealed"
 	SpecSecretsOmitted = "omitted"
 )
 
-// ClusterSpecYAML is a cluster's spec as a YAML stream: the Cluster as it is created, without its
-// status and the fields the API server fills in, then the Kubehenge objects that belong to it.
-// A Secret keeps its keys. Its values are sealed by seal into an annotation, or left out where seal
-// is nil. The first line says which. The same cluster gives the same bytes where seal does.
 func ClusterSpecYAML(c *clusterv1.Cluster, referenced []client.Object, seal SecretSealer) ([]byte, error) {
 	keep := &clusterv1.Cluster{
 		Name: c.Name, Namespace: c.Namespace, Labels: c.Labels, Annotations: withoutKubectl(c.Annotations), Spec: c.Spec,
@@ -96,7 +81,6 @@ func ClusterSpecYAML(c *clusterv1.Cluster, referenced []client.Object, seal Secr
 	return append([]byte(head), bytes.Join(docs, []byte("---\n"))...), nil
 }
 
-// SpecSecretsState reads the state of a spec's Secrets from its first line.
 func SpecSecretsState(raw []byte) (string, int) {
 	line, _, _ := bytes.Cut(raw, []byte("\n"))
 	rest, ok := strings.CutPrefix(string(line), specSecretsPrefix)
@@ -108,7 +92,6 @@ func SpecSecretsState(raw []byte) (string, int) {
 	return state, count
 }
 
-// sealedCopy is the Secret as a spec keeps it: the keys with no value, and the values sealed.
 func sealedCopy(s *corev1.Secret, seal SecretSealer) (*corev1.Secret, error) {
 	out := s.DeepCopy()
 	out.APIVersion, out.Kind = "v1", "Secret"
@@ -136,17 +119,14 @@ func sealedCopy(s *corev1.Secret, seal SecretSealer) (*corev1.Secret, error) {
 	return out, nil
 }
 
-// SpecSecret is a Secret as a spec holds it.
 type SpecSecret struct {
 	Name, Namespace string
 	Labels          map[string]string
 	Annotations     map[string]string
 	Type            corev1.SecretType
-	// Sealed is the values, sealed. It is empty where the spec was made without them.
-	Sealed string
+	Sealed          string
 }
 
-// ParseSpecSecrets reads the Secrets out of an exported spec.
 func ParseSpecSecrets(raw []byte) ([]SpecSecret, error) {
 	var out []SpecSecret
 	for doc := range bytes.SplitSeq(raw, []byte("\n---")) {
@@ -181,7 +161,6 @@ func withoutKubectl(in map[string]string) map[string]string {
 	return out
 }
 
-// cleanYAML encodes an object without the fields the API server fills in.
 func cleanYAML(o any) ([]byte, error) {
 	raw, err := json.Marshal(o)
 	if err != nil {
@@ -204,48 +183,16 @@ func cleanYAML(o any) ([]byte, error) {
 	return out, nil
 }
 
-// providerSecretSuffixes are the suffixes of the Secrets the control-plane and bootstrap providers
-// create beside a Cluster and look up again when they exist, read from the pinned sources of each.
-// A suffix a cluster's distribution does not use is skipped, since ClusterSpecObjects keeps only
-// the Secrets that exist.
-//   - kubeadm (Cluster API util/secret): ca, etcd, proxy (front proxy CA), sa (service account key)
-//   - RKE2 (pkg/secret): ca (server CA), cca (client CA), peer-etcd (etcd peer CA), etcd (etcd server
-//     CA) and token (the join token, which also encrypts RKE2's bootstrap data in etcd)
-//   - k3s (pkg/secret, pkg/token): ca, cca, etcd (embedded etcd only) and token
-//   - Talos (the bootstrap provider's secrets.go): talos (the secrets bundle, which holds the
-//     Kubernetes, etcd, aggregator and Talos CAs and the service account key) and ca (the
-//     Kubernetes CA derived from it)
+// providerSecretSuffixes are the Secrets the providers create beside a Cluster, read from their
+// pinned sources: Cluster API util/secret, RKE2 and k3s pkg/secret, Talos secrets.go.
 var providerSecretSuffixes = []string{"ca", "cca", etcdCASuffix, "peer-etcd", frontProxyCASuffix, "sa", joinTokenSuffix, "talos"}
 
-// The providers' suffixes that other names or strings in this package spell the same.
 const (
 	etcdCASuffix       = etcdKey
 	joinTokenSuffix    = dns01TokenKey
 	frontProxyCASuffix = "proxy"
 )
 
-// ClusterSpecSecretNames are the Secrets in a cluster's namespace that a rebuilt cluster cannot do
-// without, by the names the controller and the interface give them. Each is here because it cannot
-// be made again, or only at a cost:
-//   - the credentials typed into the interface for the cluster (a backup target's keys, a DNS
-//     provider's token, a Git repository's login, an identity provider's client secret) exist
-//     nowhere else
-//   - the GitOps Secret holds the deploy key registered at the repository host
-//   - the backup keys decrypt the cluster's backups in the target
-//   - the encryption key decrypts the Secrets in a restored etcd
-//   - the ingress CA is the root clients already trust
-//   - the certificate authorities, service account key and join token the control-plane providers
-//     keep (see providerSecretSuffixes): a restored etcd keeps the old certificates and tokens, and
-//     a rebuilt control plane that made new ones would break every kubeconfig, service account
-//     token, etcd member and webhook that trusts the old
-//
-// Left out because the controller makes them again: the kubeconfig and the talosconfig (both are
-// signed from the authorities above), the Proxmox VE identities' tokens (new ones are minted), and
-// the autoscaler's and cluster mesh's copies, which the controller derives from other Secrets.
-// Credentials the appliance keeps for every cluster (notifications, a shared backup or DNS login)
-// belong to the appliance and come back with the management cluster's etcd. A Secret of the
-// cluster's owner inside the workload cluster, named by existingSecret, is not in the management
-// cluster.
 func ClusterSpecSecretNames(c *clusterv1.Cluster) []string {
 	names := []string{GitOpsSecretName(c.Name), BackupKeysSecretName(c.Name), encryptionSecretName(c), IngressCAName(c.Name)}
 	for _, suffix := range providerSecretSuffixes {
@@ -259,8 +206,6 @@ func ClusterSpecSecretNames(c *clusterv1.Cluster) []string {
 	return names
 }
 
-// SpecSecretBelongs tells whether a Secret of a spec may be restored for the cluster in it: one the
-// cluster is known by, in the cluster's own namespace, or one labelled for it.
 func SpecSecretBelongs(c *clusterv1.Cluster, s *SpecSecret) bool {
 	if s.Namespace != c.Namespace {
 		return false
@@ -268,11 +213,8 @@ func SpecSecretBelongs(c *clusterv1.Cluster, s *SpecSecret) bool {
 	return slices.Contains(ClusterSpecSecretNames(c), s.Name) || s.Labels[ClusterSpecClusterLabel] == c.Name
 }
 
-// ClusterSpecObjects collects what a cluster is rebuilt from besides itself, in a fixed order: the
-// Secrets named by ClusterSpecSecretNames, and every ConfigMap and Secret labelled
-// kubehenge.dev/cluster-name for the cluster, for what a user wants kept besides. The labelled
-// Secrets are found by the names in the cluster's SpecSecretsConfigMap, since the reader may get a
-// Secret but not list them. The Secrets keep their values, which ClusterSpecYAML seals or leaves out.
+// ClusterSpecObjects finds labelled Secrets by the names in SpecSecretsConfigMap, since the reader
+// may get a Secret but not list them.
 func ClusterSpecObjects(ctx context.Context, kube client.Reader, c *clusterv1.Cluster) ([]client.Object, error) {
 	in := client.InNamespace(c.Namespace)
 	label := client.MatchingLabels{ClusterSpecClusterLabel: c.Name}
@@ -318,8 +260,7 @@ func ClusterSpecObjects(ctx context.Context, kube client.Reader, c *clusterv1.Cl
 	return out, nil
 }
 
-// ClusterSpecSum identifies a cluster's spec with its Secrets' values, so that a write happens on a
-// change only. Sealing is random, so the sum is over the values themselves, never stored.
+// ClusterSpecSum is over the values themselves, since sealing is random.
 func ClusterSpecSum(c *clusterv1.Cluster, referenced []client.Object) (string, error) {
 	raw, err := ClusterSpecYAML(c, referenced, func(plain []byte) (string, error) {
 		sum := sha256.Sum256(plain)
@@ -332,7 +273,6 @@ func ClusterSpecSum(c *clusterv1.Cluster, referenced []client.Object) (string, e
 	return hex.EncodeToString(sum[:]), nil
 }
 
-// ParseClusterSpec reads the Cluster out of an exported spec.
 func ParseClusterSpec(raw []byte) (*clusterv1.Cluster, error) {
 	for doc := range bytes.SplitSeq(raw, []byte("\n---")) {
 		var head struct {

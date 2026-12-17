@@ -89,7 +89,6 @@ func TestCreateAppliesTheHardware(t *testing.T) {
 			if _, numa := c["numa"]; numa != tc.numa {
 				t.Errorf("numa set: %v, want %v (%v)", numa, tc.numa, c["numa"])
 			}
-			// The hardware is in the notes, the tags are the template's alone.
 			if c["tags"] != strings.Join(tmpl.Tags, ";") {
 				t.Errorf("tags %v, want %v", c["tags"], tmpl.Tags)
 			}

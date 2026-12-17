@@ -15,8 +15,6 @@ import (
 	"sigs.k8s.io/yaml"
 )
 
-// renderAfter renders a chart file as Cluster API renders a patch's valueFrom.template, behind the
-// lines Helm writes in front of it, with the variables as they arrive there: decoded from JSON.
 func renderAfter(t *testing.T, prefix, file, variables string) []byte {
 	t.Helper()
 	raw, err := os.ReadFile(file) //nolint:gosec // the chart's own files
@@ -38,7 +36,6 @@ func renderAfter(t *testing.T, prefix, file, variables string) []byte {
 	return out.Bytes()
 }
 
-// bootstrapFile is the content of a rendered bootstrap file, which only root may read.
 func bootstrapFile(t *testing.T, out []byte) map[string]any {
 	t.Helper()
 	var file struct {
@@ -104,10 +101,8 @@ func TestAuthenticationConfiguration(t *testing.T) {
 		variables string
 		want      map[string]any
 	}{
-		// The API server's --anonymous-auth=false says it. It refuses the flag beside a section.
 		{"false", oidc, map[string]any{"jwt": jwt}},
 		{"true", oidc, map[string]any{"jwt": jwt, "anonymous": kubeadm}},
-		// kubeadm's API server reads the file whether or not the cluster trusts a provider.
 		{"true", `{}`, map[string]any{"jwt": []any{}, "anonymous": kubeadm}},
 	} {
 		want := map[string]any{"apiVersion": "apiserver.config.k8s.io/v1", "kind": "AuthenticationConfiguration"}
@@ -136,10 +131,8 @@ func TestProxmoxNetworkDevice(t *testing.T) {
 		network string
 		want    map[string]any
 	}{
-		// Unset, the device is what it was before the options existed.
 		{`{"bridge": "vmbr0"}`, map[string]any{}},
 		{`{"bridge": "vmbr0", "vlan": 30}`, map[string]any{"vlan": float64(30)}},
-		// The guest's interface gets the MTU the Proxmox VE one does.
 		{`{"bridge": "vmbr0", "mtu": 1450}`, map[string]any{"mtu": float64(1450), "linkMtu": float64(1450)}},
 		{`{"bridge": "vmbr0", "mtu": 9000}`, map[string]any{"mtu": float64(9000), "linkMtu": float64(9000)}},
 		{`{"bridge": "vmbr0", "queues": 4}`, map[string]any{"queues": float64(4)}},
@@ -189,7 +182,6 @@ func TestAdmissionConfiguration(t *testing.T) {
 		{`{"podSecurity": {"admission": "restricted"}}`, level("restricted")},
 		{`{"cis": true}`, level("restricted")},
 		{`{"cis": true, "podSecurity": {"admission": "baseline"}}`, level("restricted")},
-		// The exemptions stay whatever the cluster runs, so that switching an add-on rolls no node.
 		{`{"monitoring": {"enabled": false}, "rancher": {"register": false}}`, level("baseline")},
 	} {
 		config := bootstrapFile(t, renderAfter(t, `{{- $exempt := list "kube-system" "node-exporter" }}`+"\n{{- $talos := false }}\n", "files/admission.tpl", c.variables))

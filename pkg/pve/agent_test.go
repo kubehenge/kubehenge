@@ -16,7 +16,6 @@ import (
 	"github.com/luthermonson/go-proxmox"
 )
 
-// closeHook runs after a response's body is closed, which is once the client has read the answer.
 type closeHook struct {
 	next    http.RoundTripper
 	matches func(*http.Request) bool
@@ -44,14 +43,11 @@ func (b hookedBody) Close() error {
 	return err
 }
 
-// guestAgent is VM 100 on node one with its guest agent, which starts commands as pid 4242.
 type guestAgent struct {
-	mu      sync.Mutex
-	started map[string]any
-	polls   []time.Time
-	// status answers the n-th poll, from 0.
-	status func(n int) (int, any)
-	// startFails has the agent refuse to start the command.
+	mu         sync.Mutex
+	started    map[string]any
+	polls      []time.Time
+	status     func(n int) (int, any)
 	startFails bool
 }
 
@@ -127,7 +123,6 @@ func TestGuestExecWaitsLongerEachTimeAndReportsTheExit(t *testing.T) {
 		if n < 2 {
 			return http.StatusOK, map[string]any{"exited": 0}
 		}
-		// Proxmox VE sends the truncation flags as numbers.
 		return http.StatusOK, map[string]any{"exited": 1, "exitcode": 3, "out-data": "partial\n", "err-data": "failed\n", "err-truncated": 1}
 	}}
 	c, vm := g.vm(t, nil)
@@ -153,7 +148,6 @@ func TestGuestExecWaitsLongerEachTimeAndReportsTheExit(t *testing.T) {
 
 func TestGuestExecReportsACommandKilledByASignal(t *testing.T) {
 	t.Parallel()
-	// What Proxmox VE sends for a command killed with SIGKILL: no exit code at all.
 	g := &guestAgent{status: func(int) (int, any) {
 		return http.StatusOK, map[string]any{"exited": 1, "signal": 9}
 	}}
@@ -203,7 +197,6 @@ func TestGuestExecStopsWaitingWhenItsContextEnds(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	g := &guestAgent{}
-	// Cancelled once the first status has been read, so the wait before the next poll sees it.
 	c, vm := g.vm(t, func(next http.RoundTripper) http.RoundTripper {
 		return closeHook{next: next, matches: func(r *http.Request) bool { return strings.HasSuffix(r.URL.Path, "/exec-status") }, after: cancel}
 	})
@@ -269,7 +262,6 @@ func TestOutputJoinsBothStreamsWithoutSurroundingSpace(t *testing.T) {
 
 func TestFileBytesUndoesProxmoxVEsEncoding(t *testing.T) {
 	t.Parallel()
-	// Each byte of the file as one character, as Proxmox VE sends a file the agent read.
 	asSent := func(file string) string {
 		runes := make([]rune, 0, len(file))
 		for _, b := range []byte(file) {

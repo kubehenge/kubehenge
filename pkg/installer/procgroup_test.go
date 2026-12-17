@@ -10,8 +10,6 @@ import (
 	"testing"
 )
 
-// A command the installer runs is in a process group of its own, so a terminal's hang-up or Ctrl+C
-// reaches the installer alone and it stops the command with the SIGTERM pct cleans up after.
 func TestRunsCommandsInOwnProcessGroup(t *testing.T) {
 	t.Parallel()
 	out, err := (&OSExec{}).Run(context.Background(), "sh", "-c", "ps -o pgid= -p $$")

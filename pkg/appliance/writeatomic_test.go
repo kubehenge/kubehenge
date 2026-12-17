@@ -6,7 +6,6 @@ import (
 	"testing"
 )
 
-// A write that fails at the rename leaves what was there whole and no temporary file behind.
 func TestWriteFileAtomicKeepsTheOldContentOnFailure(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()

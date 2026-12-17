@@ -32,9 +32,6 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
 )
 
-// admitClusters has the harness's API server answer cluster writes as the real one does with the
-// chart installed: a patch goes through the clusters.kubehenge.dev webhook, and a delete of a
-// Kubehenge cluster without kubehenge.dev/allow-deletion meets the deletion policy.
 func (h *harness) admitClusters() {
 	h.t.Helper()
 	kube, ok := h.kube.(client.WithWatch)
@@ -76,8 +73,6 @@ func (h *harness) admitClusters() {
 	}))
 }
 
-// guardRefusal is the deletion policy's refusal as kube-apiserver answers it: reason Invalid, code
-// 422, with a message that says forbidden.
 func guardRefusal(name string) error {
 	return &apierrors.StatusError{ErrStatus: metav1.Status{
 		Status: metav1.StatusFailure, Code: http.StatusUnprocessableEntity, Reason: metav1.StatusReasonInvalid,
@@ -87,7 +82,6 @@ func guardRefusal(name string) error {
 	}}
 }
 
-// expiredCertificate is a self-signed authority that expired an hour ago.
 func expiredCertificate(t *testing.T) string {
 	t.Helper()
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
@@ -106,8 +100,6 @@ func expiredCertificate(t *testing.T) string {
 	return string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}))
 }
 
-// A cluster whose trusted authority expired since it was made still goes when its user confirms
-// the deletion, the CLI's included, since only the annotation is written on the way.
 func TestAClusterWhoseAuthorityExpiredCanBeDeleted(t *testing.T) {
 	t.Parallel()
 	cas, err := json.Marshal([]string{expiredCertificate(t)})
@@ -128,9 +120,6 @@ func TestAClusterWhoseAuthorityExpiredCanBeDeleted(t *testing.T) {
 	}
 }
 
-// What the API server refuses reaches the user with its status and its own message, the deletion
-// guard's 422 among them. A Forbidden is the interface's own account lacking a right, and with a
-// management cluster that cannot be reached it is logged and answered as a bad gateway.
 func TestManagementClusterAnswersKeepTheirStatus(t *testing.T) {
 	t.Parallel()
 	clusters := clusterv1.GroupVersion.WithResource("clusters").GroupResource()
@@ -171,8 +160,6 @@ func TestManagementClusterAnswersKeepTheirStatus(t *testing.T) {
 	}
 }
 
-// The guard's refusal reaches the user as the guard words it, as when a GitOps sync takes the
-// annotation off between the interface's patch and its delete.
 func TestTheDeletionGuardsRefusalReachesTheUser(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, cluster("default", "one"))
@@ -206,8 +193,6 @@ func TestTheDeletionGuardsRefusalReachesTheUser(t *testing.T) {
 	}
 }
 
-// A restore or Talos upgrade that starts after the first read is met by the delete's own read, so
-// the cluster is not left with the annotation that lifts the guard.
 func TestDeleteReadsBusyAgainBeforeLiftingTheGuard(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, cluster("default", "one"))
@@ -222,8 +207,6 @@ func TestDeleteReadsBusyAgainBeforeLiftingTheGuard(t *testing.T) {
 			if err := c.Get(ctx, client.ObjectKeyFromObject(obj), stored); err != nil {
 				return err
 			}
-			// What a restore does in the moment between the read and the patch: the patch below
-			// then conflicts, and the retry reads the cluster busy.
 			if _, busy := stored.Annotations[provisioner.TalosUpgradingAnnotation]; !busy {
 				stored.Annotations = map[string]string{provisioner.TalosUpgradingAnnotation: "web-cp-0 to v1.14.4 since 2026-12-10T10:00:00Z"}
 				if err := c.Update(ctx, stored); err != nil {
@@ -243,7 +226,6 @@ func TestDeleteReadsBusyAgainBeforeLiftingTheGuard(t *testing.T) {
 	}
 }
 
-// A delete the API server refuses leaves no annotation behind that lets a later one pass the guard.
 func TestRefusedDeleteTakesTheGuardBack(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, cluster("default", "one"))

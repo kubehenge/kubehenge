@@ -21,17 +21,10 @@ import type { Cluster } from "./types";
 import { Dialog, ErrorBox, Field, stageLabel, useChange } from "./ui";
 import { flag, quantity, record, text, texts } from "./values";
 
-/** The load balancers a cluster chooses from, by their names in its loadBalancer variable; "" is none. */
 export type Implementation = "" | "metallb" | "kube-vip";
 
-// k3s brings servicelb, which answers for each Service on every node's own address until the
-// cluster has a load balancer of its own.
 const noneText = (distribution: string | undefined): string => (distribution === "k3s" ? "k3s's own" : "None");
 
-/**
- * recommendedImplementation is the load balancer a form with these addresses is best served by:
- * MetalLB once it has a range to hand out, and the distribution's own (or none) before.
- */
 export const recommendedImplementation = (addresses: string): Implementation =>
   addresses.trim() === "" ? "" : "metallb";
 
@@ -42,7 +35,6 @@ const implementationOptions = (
   addresses: string,
 ): { value: Implementation; label: string }[] => {
   const recommended = recommendedImplementation(addresses);
-  // None is no recommendation, but the distribution's own load balancer is one.
   const mark = (value: Implementation, label: string): string =>
     value === recommended && (value !== "" || distribution === "k3s") ? label + recommendedMark : label;
   return [
@@ -52,7 +44,6 @@ const implementationOptions = (
   ];
 };
 
-/** How a cluster's load balancer announces addresses: ARP on the nodes' network, or BGP to routers. */
 export type Mode = "l2" | "bgp";
 
 const modeOptions: { value: Mode; label: string }[] = [
@@ -60,19 +51,15 @@ const modeOptions: { value: Mode; label: string }[] = [
   { value: "bgp", label: "BGP" },
 ];
 
-/** The largest 4-byte autonomous system number. */
 export const maxASN = 4_294_967_295;
 
-/** A cluster's loadBalancer variable, with none chosen while it is off. The ASN and routers are as typed. */
 export interface LoadBalancer {
   implementation: Implementation;
   addresses: string[];
   mode: Mode;
   asn: string;
   peers: string;
-  /** The router id every node gives, empty for each node's own IPv4 address. */
   routerID: string;
-  /** Whether the sessions carry the password in the cluster's bgp credential. */
   authenticated: boolean;
 }
 
@@ -83,7 +70,6 @@ export interface Router {
 
 const isASN = (n: number): boolean => Number.isInteger(n) && n >= 1 && n <= maxASN;
 
-/** routersOf reads routers typed one per line, or comma-separated, as "address ASN". Undefined if one is malformed. */
 export function routersOf(typed: string): Router[] | undefined {
   const routers: Router[] = [];
   for (const entry of typed.split(/[\n,]+/u).filter((e) => e.trim() !== "")) {
@@ -114,7 +100,6 @@ export function loadBalancerOf(v: unknown): LoadBalancer {
   return { ...held, implementation: text(r["implementation"]) === "kube-vip" ? "kube-vip" : "metallb" };
 }
 
-/** loadBalancerVariable is the variable a choice sets. Undefined for none, which leaves it out. */
 export function loadBalancerVariable(lb: LoadBalancer): Record<string, unknown> | undefined {
   if (lb.implementation === "") {
     return undefined;
@@ -136,7 +121,6 @@ export function loadBalancerVariable(lb: LoadBalancer): Record<string, unknown> 
   };
 }
 
-/** loadBalancerText says in a line which load balancer a cluster runs, and on what addresses. */
 export function loadBalancerText(lb: LoadBalancer, distribution: string | undefined): string {
   if (lb.implementation === "") {
     return noneText(distribution);
@@ -146,7 +130,6 @@ export function loadBalancerText(lb: LoadBalancer, distribution: string | undefi
   return `${lb.implementation === "kube-vip" ? "kube-vip" : "MetalLB"}, on ${lb.addresses.join(", ")}${bgp}`;
 }
 
-/** loadBalancerInfo says what each choice gives a LoadBalancer Service. */
 const loadBalancerInfo = (distribution: string | undefined): string =>
   `Gives each service of type LoadBalancer an address from the addresses given here. ${
     distribution === "k3s"
@@ -170,28 +153,23 @@ const peersHint = "One per line, like 10.0.0.1 64512";
 
 export const routerIDLabel = "Router ID";
 
-/** The hint of the router id: what an empty one means, or that IPv6 alone needs one. */
 export const routerIDHint = (families: FamilyChoice): string =>
   hasFamily(families, "IPv4") ? "Empty: each node's own IPv4 address" : "Required, like 192.0.2.1";
 
-/** What the BGP password field is called and says about itself. */
 export const passwordLabel = "BGP password";
 
 export const passwordInfo = "The same password for every router. The cluster waits for it.";
 
-/** What is wrong with the BGP settings, if anything, by field. */
 export interface BGPProblems {
   asn?: string;
   peers?: string;
   routerID?: string;
 }
 
-/** What bgpProblems needs to know of the cluster: its families, which decide the router id and the routers. */
 export interface BGPContext {
   families: FamilyChoice;
 }
 
-/** bgpProblems says what is wrong with a cluster's AS number, router id and routers. */
 export function bgpProblems(lb: Pick<LoadBalancer, "asn" | "peers" | "routerID">, context: BGPContext): BGPProblems {
   const problems: BGPProblems = {};
   if (!isASN(Number(lb.asn))) {
@@ -224,7 +202,6 @@ export function bgpProblems(lb: Pick<LoadBalancer, "asn" | "peers" | "routerID">
   return problems;
 }
 
-/** The nodes' network a cluster's load-balancer addresses are held to. The IPv6 fields are for a cluster with IPv6. */
 export interface NodesNetwork {
   families: FamilyChoice;
   gateway: string;
@@ -235,7 +212,6 @@ export interface NodesNetwork {
   endpoint: string;
 }
 
-/** networksOf lists the gateway and prefix length of each of a network's families, the primary first. */
 export function networksOf(
   n: Pick<NodesNetwork, "families" | "gateway" | "prefix" | "gateway6" | "prefix6">,
 ): NodeNetwork[] {
@@ -244,7 +220,6 @@ export function networksOf(
   );
 }
 
-/** networkOf reads the nodes' network from a cluster's variables. */
 export function networkOf(c: Cluster): NodesNetwork {
   const n = record(c.variables["network"]);
   const v6 = record(n["ipv6"]);
@@ -259,8 +234,6 @@ export function networkOf(c: Cluster): NodesNetwork {
   };
 }
 
-// holdingReserved is the first entry holding an address of the nodes' networks that hosts there
-// never answer for.
 function holdingReserved(entries: string[], network: NodesNetwork): string | undefined {
   const reserved = networksOf(network).flatMap((net) => {
     const g = parseAddress(net.gateway);
@@ -272,10 +245,6 @@ function holdingReserved(entries: string[], network: NodesNetwork): string | und
   });
 }
 
-/**
- * addressesProblem says what is wrong with load-balancer addresses on a network, if anything. The
- * server also holds them to other clusters' addresses, which the browser cannot see.
- */
 export function addressesProblem(entries: string[], network: NodesNetwork, routed = false): string | undefined {
   if (entries.length === 0) {
     return "Enter at least one address, range or network";
@@ -288,7 +257,6 @@ export function addressesProblem(entries: string[], network: NodesNetwork, route
   if (foreign !== undefined) {
     return `${foreign} is not of the cluster's address families`;
   }
-  // Routed addresses may lie outside the nodes' networks, which a prefix length of 0 allows.
   const networks = networksOf(network).map((n) => ({ gateway: n.gateway, prefix: routed ? 0 : n.prefix }));
   const { bad } = addressCountIn(entries, networks);
   if (bad !== undefined) {
@@ -317,7 +285,6 @@ export function addressesProblem(entries: string[], network: NodesNetwork, route
   return undefined;
 }
 
-/** What the load balancer's fields show: the addresses, ASN and routers as typed. */
 export interface LoadBalancerValue {
   implementation: Implementation;
   addresses: string;
@@ -328,7 +295,6 @@ export interface LoadBalancerValue {
   authenticated: boolean;
 }
 
-/** The problems to show beside the fields, once each has been touched. */
 export interface LoadBalancerErrors {
   addresses?: string | undefined;
   asn?: string | undefined;
@@ -336,11 +302,9 @@ export interface LoadBalancerErrors {
   routerID?: string | undefined;
 }
 
-/** bgpOffered tells whether a cluster may announce over BGP: with MetalLB, and not on Talos. */
 export const bgpOffered = (distribution: string | undefined, implementation: Implementation): boolean =>
   implementation === "metallb" && distribution !== "talos";
 
-/** LoadBalancerFields chooses the load balancer, how it announces and its addresses. */
 export function LoadBalancerFields({
   distribution,
   families,
@@ -352,21 +316,16 @@ export function LoadBalancerFields({
   rangeOffered = false,
 }: {
   distribution: string | undefined;
-  /** Whether the address range shows with no load balancer chosen, where typing one chooses MetalLB. */
   rangeOffered?: boolean;
-  /** A range on the nodes' network to show as the example, where the network is known. */
   example?: string | undefined;
   families: FamilyChoice;
   value: LoadBalancerValue;
   errors: LoadBalancerErrors;
   onChange: (patch: Partial<LoadBalancerValue>) => void;
-  /** Where the routers' password is entered: a field in the wizard, the stored credential on a running cluster. */
   password: ReactNode;
 }): JSX.Element {
   const options = implementationOptions(distribution, value.addresses);
   const bgp = value.mode === "bgp" && bgpOffered(distribution, value.implementation);
-  // With no load balancer there is nothing to hand the addresses out. k3s's own takes a range by
-  // moving to MetalLB.
   const off = value.implementation === "" && distribution !== "k3s";
   let addressesNote = bgp ? routedHint(families) : addressesHint(families, example);
   if (off) {
@@ -456,7 +415,6 @@ export function LoadBalancerFields({
   );
 }
 
-/** loadBalancerProblems holds a value to the nodes' network, and in BGP to the routers' addresses instead. */
 export function loadBalancerProblems(
   value: LoadBalancerValue,
   distribution: string | undefined,
@@ -472,7 +430,6 @@ export function loadBalancerProblems(
   };
 }
 
-/** loadBalancerOfValue is the settings a value stands for. A mode that is not offered stays layer 2. */
 export const loadBalancerFrom = (value: LoadBalancerValue, distribution: string | undefined): LoadBalancer => ({
   ...value,
   addresses: list(value.addresses),
@@ -480,7 +437,6 @@ export const loadBalancerFrom = (value: LoadBalancerValue, distribution: string 
 });
 
 export function LoadBalancerDialog({ cluster: c, onClose }: { cluster: Cluster; onClose: () => void }): JSX.Element {
-  // Switched off, the variable keeps what else it holds, the addresses among it, for switching on again.
   const held = record(c.variables["loadBalancer"]);
   const current = loadBalancerOf(held);
   const [value, setValue] = useState<LoadBalancerValue>({ ...current, addresses: current.addresses.join(", ") });

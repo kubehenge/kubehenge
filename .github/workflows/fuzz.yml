@@ -1,16 +1,7 @@
 ---
 name: fuzz
 
-# The appliance's updater unpacks the archives it downloads and reads the release indexes and
-# versions it is sent, so the Go fuzz tests run for real here: every target for a few
-# minutes on each pull request that changes Go code, and for half an hour each week on main.
-# `make unit` runs only their seeds. Go keeps the inputs
-# that reach new code in its cache, which is kept between runs, so each run starts where the last
-# left off; an input that fails is attached to the run, to be added to the
-# package's testdata/fuzz, where it stays a seed.
 on:
-  # Every pull request that changes Go code, whatever it targets, so that one stacked on another is
-  # checked too, once it is ready for review.
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
     paths:
@@ -37,7 +28,6 @@ env:
   GOPROXY: https://proxy.golang.org|direct
 
 jobs:
-  # Every fuzz test in the repository, so that a new one is fuzzed without a line here.
   targets:
     name: targets
     if: ${{ !github.event.pull_request.draft }}
@@ -77,8 +67,6 @@ jobs:
         run: |
           scripts/tools.sh "$RUNNER_TEMP/bin" go
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
-      # Saved under a key of its own by each weekly run and restored from the newest, so the
-      # corpus grows. A pull request starts from main's and saves nothing.
       - id: corpus
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:

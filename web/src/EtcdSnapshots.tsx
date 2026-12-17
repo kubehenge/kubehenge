@@ -58,7 +58,6 @@ import { quantity, record, text } from "./values";
 
 const snapshotsCache = pollCache<ClusterEtcdSnapshots>();
 
-/** The chart's defaults for a cluster's etcd snapshots. */
 export const defaultEtcdSchedule = "0 */12 * * *";
 export const defaultEtcdKeep = 14;
 const maxEtcdKeep = 1000;
@@ -67,7 +66,6 @@ export const etcdSnapshotsInfo = "Encrypted copies of the cluster's state, witho
 
 const etcdRestoreUse = "For lost quorum or corrupted state. Restore a backup to bring back applications.";
 
-/** A cluster's etcdSnapshots variable. */
 export interface EtcdSnapshotsValue {
   enabled: boolean;
   target?: string;
@@ -77,13 +75,10 @@ export interface EtcdSnapshotsValue {
   distributionUpload?: boolean;
 }
 
-/** uploadsItself says whether a distribution can upload etcd snapshots of its own. */
 export const uploadsItself = (distribution: string): boolean => distribution === "rke2" || distribution === "k3s";
 
-/** uploadHint names what the distribution's own upload grants: the target's key, readable in the cluster. */
 export const uploadHint = "Cluster admins can read the cluster's own access key";
 
-/** etcdSnapshotsOf reads a cluster's etcdSnapshots variable. Unset, snapshots are off. */
 export function etcdSnapshotsOf(v: unknown): EtcdSnapshotsValue {
   const r = record(v);
   const out: EtcdSnapshotsValue = { enabled: r["enabled"] === true };
@@ -103,7 +98,6 @@ export function etcdSnapshotsOf(v: unknown): EtcdSnapshotsValue {
   return out;
 }
 
-/** The snapshot settings as typed. */
 export interface EtcdSnapshotFields {
   target: string;
   schedule: string;
@@ -112,12 +106,10 @@ export interface EtcdSnapshotFields {
   upload: boolean;
 }
 
-/** etcdFieldsOf are the fields of a cluster's settings. What it leaves unset is the chart's default. */
 export function etcdFieldsOf(v: EtcdSnapshotsValue, zone = browserZone(), inEffect = "UTC"): EtcdSnapshotFields {
   return {
     target: v.target ?? (v.enabled ? volumeTarget : ""),
     schedule: v.schedule ?? defaultEtcdSchedule,
-    // What is in effect: inEffect when snapshots name none. Snapshots switched on start in zone.
     timeZone: v.timeZone ?? (v.enabled ? inEffect : zone),
     keep: String(v.keep ?? defaultEtcdKeep),
     upload: v.distributionUpload === true,
@@ -126,20 +118,14 @@ export function etcdFieldsOf(v: EtcdSnapshotsValue, zone = browserZone(), inEffe
 
 export type EtcdSnapshotField = "target" | "schedule" | "keep";
 
-/** sameTargetProblem is what snapshots and backups on different targets get: one access key reaches one store. */
 export const sameTargetProblem = "Use the backups' target";
 
-/**
- * etcdProblems says, by field, what Kubehenge would refuse. kept is the target set already.
- * backups is the target of the backups that are on, which the snapshots share their access key with.
- */
 export function etcdProblems(
   f: EtcdSnapshotFields,
   targets: OfferedTarget[],
   held: { kept?: string | undefined; backups?: string | undefined } = {},
 ): Partial<Record<EtcdSnapshotField, string>> {
   const p: Partial<Record<EtcdSnapshotField, string>> = {};
-  // The backup volume takes no access key, so it shares none with the backups.
   const target = f.target === volumeTarget ? undefined : targetProblem(f.target, targets, held.kept);
   if (target !== undefined) {
     p.target = target;
@@ -157,10 +143,8 @@ export function etcdProblems(
   return p;
 }
 
-/** toTarget says whether a chosen target is a bucket, which needs an access key. */
 export const toTarget = (target: string): boolean => filled(target) && target !== volumeTarget;
 
-/** etcdSnapshotsVariable is the variable the fields set. No target is the backup volume. */
 export const etcdSnapshotsVariable = (f: EtcdSnapshotFields): EtcdSnapshotsValue => ({
   enabled: true,
   ...(toTarget(f.target) ? { target: f.target } : {}),
@@ -170,7 +154,6 @@ export const etcdSnapshotsVariable = (f: EtcdSnapshotFields): EtcdSnapshotsValue
   ...(f.upload ? { distributionUpload: true } : {}),
 });
 
-/** etcdSnapshotsText sums up a cluster's etcd snapshots. */
 export function etcdSnapshotsText(v: EtcdSnapshotsValue, distribution = ""): string {
   if (!v.enabled) {
     return "Off";
@@ -181,7 +164,6 @@ export function etcdSnapshotsText(v: EtcdSnapshotsValue, distribution = ""): str
   return `${scheduleText(f.schedule)} (${f.timeZone}), keeps ${f.keep}, to ${to}${upload}`;
 }
 
-/** etcdSnapshotsRows is the Options view's row of a cluster's etcd snapshots, where its class offers a target. */
 export function etcdSnapshotsRows(c: Cluster, offered: boolean): OptionRow<"etcdSnapshots">[] {
   const v = etcdSnapshotsOf(c.variables["etcdSnapshots"]);
   if (!v.enabled && !offered) {
@@ -200,10 +182,6 @@ export function etcdSnapshotsRows(c: Cluster, offered: boolean): OptionRow<"etcd
   ];
 }
 
-/**
- * withEtcdTarget starts from the target the cluster's backups use, or the one there is, or else the
- * backup volume. A target chosen, the volume too, stays.
- */
 export function withEtcdTarget(
   f: EtcdSnapshotFields,
   targets: OfferedTarget[],
@@ -216,7 +194,6 @@ export function withEtcdTarget(
   return { ...f, target: chosen ?? volumeTarget };
 }
 
-/** EtcdSnapshotsDialog switches a cluster's etcd snapshots on or off and changes how they run. */
 export function EtcdSnapshotsDialog({ cluster: c, onClose }: { cluster: Cluster; onClose: () => void }): JSX.Element {
   const read = useClasses();
   return (
@@ -306,7 +283,6 @@ function EtcdSnapshotsForm({
   );
 }
 
-/** EtcdSnapshotFieldset edits a cluster's etcd snapshot settings. problems are those to show. */
 export function EtcdSnapshotFieldset({
   value,
   onChange,
@@ -367,7 +343,6 @@ const poolName = (pool: string): string => pool.replace(/^\/pool\//u, "");
 
 const minorOf = (v: string | undefined): string | undefined => /^v?(?<m>\d+\.\d+)/u.exec(v ?? "")?.groups?.["m"];
 
-/** restoreProblem says why a cluster cannot be restored from a snapshot, as the controller would say it. */
 export function restoreProblem(c: Cluster, s: EtcdSnapshot): string | undefined {
   if (filled(s.distribution) && s.distribution !== c.distribution) {
     return `Snapshot is of ${distributionName(s.distribution)}, not ${distributionName(c.distribution)}`;
@@ -380,7 +355,6 @@ export function restoreProblem(c: Cluster, s: EtcdSnapshot): string | undefined 
   return undefined;
 }
 
-/** restoreState says how far a restore or a reset is, in the words of the step it is at. */
 export function restoreState(r: EtcdRestoreStatus): { state: Health; text: string } {
   const node = r.node ?? "node";
   switch (r.phase) {
@@ -417,7 +391,6 @@ function snapshotState(v: ClusterEtcdSnapshots, unread: boolean): { state: Healt
     if (!v.enabled) {
       return { state: "idle", text: "Off" };
     }
-    // Without a read of the snapshots or their target, none taken is not known.
     if (unread) {
       return { state: "idle", text: "Unknown" };
     }
@@ -429,7 +402,6 @@ function snapshotState(v: ClusterEtcdSnapshots, unread: boolean): { state: Healt
   return v.condition.status === "True" ? { state: "ok", text: "Taken" } : { state: "error", text: "Failed" };
 }
 
-/** EtcdSnapshotsView lists a cluster's etcd snapshots, takes one and restores from one. */
 export function EtcdSnapshotsView({ cluster: c }: { cluster: Cluster }): JSX.Element {
   const read = usePoll(
     () => api.etcdSnapshots(c.namespace, c.name),
@@ -574,7 +546,6 @@ function RestoreState({
 }): JSX.Element {
   const s = restoreState(r);
   const at = r.finished ?? r.started;
-  // By when it was taken, as the table lists it, while the target still holds it.
   const from = snapshots.find((x) => x.name === r.snapshot);
   const before = snapshots.find((x) => x.name === r.before);
   const source =
@@ -690,7 +661,6 @@ function SnapshotsTable({
   );
 }
 
-/** EtcdRestoreDialog restores a cluster's etcd from a snapshot, or says how to by hand. */
 export function EtcdRestoreDialog({
   cluster: c,
   snapshot,
@@ -769,8 +739,6 @@ export function EtcdRestoreDialog({
   );
 }
 
-// RestoreSteps lists the commands that restore the cluster by hand, for a management cluster whose
-// controller does not reach the VMs' guest agent.
 function RestoreSteps({ cluster: c, snapshot }: { cluster: Cluster; snapshot: EtcdSnapshot }): JSX.Element {
   const read = useOnce(async (): Promise<EtcdRestorePlan> => api.etcdRestorePlan(c.namespace, c.name, snapshot.name));
   const { data: plan, error } = read;
@@ -796,7 +764,6 @@ function RestoreSteps({ cluster: c, snapshot }: { cluster: Cluster; snapshot: Et
   );
 }
 
-/** PlanSteps lists the commands of a plan done by hand, each with where it runs. */
 export function PlanSteps({ plan }: { plan: EtcdRestorePlan }): JSX.Element {
   return (
     <ol className="steps">

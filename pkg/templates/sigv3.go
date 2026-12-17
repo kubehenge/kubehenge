@@ -23,16 +23,14 @@ const (
 	v3HashedLength   = 5
 	sigTypeBinary    = 0x00
 	pubKeyAlgoRSA    = 1
-	v3HeaderLength   = 19 // version to the hash's first two bytes, before the signature's MPI
+	v3HeaderLength   = 19
 	maxV3PacketBytes = 4096
 )
 
-// v3Hashes are the hashes a version 3 signature may use: none of the broken ones.
 var v3Hashes = map[byte]crypto.Hash{8: crypto.SHA256, 9: crypto.SHA384, 10: crypto.SHA512}
 
-// v3Signature is a parsed version 3 signature over binary data.
 type v3Signature struct {
-	hashed  [v3HashedLength]byte // the signature type and creation time, hashed after the data
+	hashed  [v3HashedLength]byte
 	created time.Time
 	keyID   uint64
 	hash    crypto.Hash
@@ -40,8 +38,6 @@ type v3Signature struct {
 	rsa     []byte
 }
 
-// parseV3 reads a detached signature, armoured or binary, as a version 3 one. It is false for
-// anything else, which go-crypto checks.
 func parseV3(sig []byte) (*v3Signature, bool, error) {
 	body := sig
 	if bytes.HasPrefix(bytes.TrimSpace(sig), []byte("-----BEGIN")) {
@@ -55,7 +51,6 @@ func parseV3(sig []byte) (*v3Signature, bool, error) {
 	}
 	p, err := signaturePacket(body)
 	if err != nil || len(p) == 0 || p[0] != signatureV3 {
-		// Anything but one version 3 signature is go-crypto's to read, and refuse.
 		return nil, false, nil //nolint:nilerr // go-crypto reports it
 	}
 	if len(p) < v3HeaderLength+2 || p[1] != v3HashedLength {
@@ -85,10 +80,8 @@ func parseV3(sig []byte) (*v3Signature, bool, error) {
 	return s, true, nil
 }
 
-// OpenPGP's packet headers (RFC 4880, section 4.2): a tag octet, then the length of the body in
-// one, two or four octets. The old format keeps the length's size in the tag octet. The new one
-// tells it by the length's first octet, which below newTwoOctets is the whole length, below
-// newPartial the first of two, and at newFourOctets is followed by four.
+// OpenPGP's packet headers (RFC 4880, section 4.2): the old format keeps the length's size in the tag
+// octet, the new one tells it by the length's first octet.
 const (
 	packetBit        = 0x80
 	newFormatBit     = 0x40
@@ -103,8 +96,6 @@ const (
 	octetBits        = 8
 )
 
-// The sizes of a packet's header: the tag octet with one, two or four octets of length, or with
-// the new format's marker octet and four.
 const (
 	headerOneOctet   = 2
 	headerTwoOctets  = 3
@@ -114,8 +105,6 @@ const (
 
 var errTruncatedPacket = errors.New("truncated OpenPGP packet")
 
-// signaturePacket is the body of the one signature packet a detached signature holds, in OpenPGP's
-// old or new packet format.
 func signaturePacket(b []byte) ([]byte, error) {
 	if len(b) < headerOneOctet || b[0]&packetBit == 0 {
 		return nil, errors.New("not an OpenPGP packet")
@@ -137,7 +126,6 @@ func signaturePacket(b []byte) ([]byte, error) {
 	return b[h.size:], nil
 }
 
-// packetHeader is what a packet's header says: its tag and the body's length, and its own size.
 type packetHeader struct {
 	tag, length, size int
 }
@@ -173,7 +161,6 @@ func newFormatHeader(b []byte) (packetHeader, error) {
 	return packetHeader{}, errors.New("a partial-length OpenPGP packet")
 }
 
-// bigEndian reads at most four octets as an unsigned big-endian number.
 func bigEndian(b []byte) int {
 	var v int
 	for _, o := range b {
@@ -182,8 +169,6 @@ func bigEndian(b []byte) int {
 	return v
 }
 
-// verify checks the signature over data with the primary key of e, which must have been valid when
-// the signature was made and not have been revoked since.
 func (s *v3Signature) verify(e *openpgp.Entity, data []byte, now time.Time) error {
 	if e.PrimaryKey.KeyId != s.keyID {
 		return fmt.Errorf("signed by key %016X, not %016X", s.keyID, e.PrimaryKey.KeyId)

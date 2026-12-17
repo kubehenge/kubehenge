@@ -1,9 +1,4 @@
 #!/bin/sh
-# Unit test of the config rewrites test/e2e/ci/templates.sh wraps a cached template's backup in:
-# vzdump leaves out a disk set to backup=0, so the backup clears the option and the restore sets it
-# again on the same drives, giving back the template's config line for line.
-#
-#   test/unit/template-cache.sh
 set -eu
 
 here=$(dirname "$0")

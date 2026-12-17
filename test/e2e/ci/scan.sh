@@ -1,11 +1,4 @@
 #!/bin/sh
-# The log scan of a finished lane (test/e2e/log-scan.sh): every pod's logs and events in the clusters
-# whose kubeconfigs the run left, the appliance's journal and the node journals the collection
-# gathered. Prints the findings and writes the whole scan to <out>.
-#
-#   test/e2e/ci/scan.sh <lane> <e2e dir> <out dir>
-#
-# KUBEHENGE_E2E_LOG_SCAN is warn or fail (the workflow's switch, fail when unset).
 set -eu
 
 lane=${1:?the lane}
@@ -35,7 +28,6 @@ fi
 if [ -s "${KUBEHENGE_E2E_WORKLOAD_KUBECONFIG:-/nonexistent}" ]; then
     scan_cluster workload workload
 fi
-# The appliance's journal and the node journals the collection holds.
 if docker exec kubehenge-e2e-pve pct status 900 > /dev/null 2>&1; then
     docker exec kubehenge-e2e-pve pct exec 900 -- journalctl --no-pager -o short-iso > "${out}/appliance-journal.txt" 2> /dev/null || true
     scan_text appliance "${out}/appliance-journal.txt"
@@ -45,7 +37,6 @@ for journal in "${out}"/guests/*/journal* "${e2e}"/guests/*/journal*; do
     scan_text "node-$(basename "$(dirname "${journal}")")" "${journal}"
 done
 scan_report "${lane}"
-# What the lane itself scanned before its teardown, for the same artefact.
 cp "${e2e}"/scan-in-lane/* "${out}/" 2> /dev/null || true
 # The lanes inside the Proxmox VE container see no job summary, so their findings go there from here.
 if [ "${KUBEHENGE_E2E_LOG_SCAN:-fail}" = warn ] && [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then

@@ -31,8 +31,6 @@ type etcdWatchFixture struct {
 	w      *EtcdWatch
 }
 
-// newEtcdWatchFixture is web with three control-plane machines, VMs 101 to 103 on pve1 to pve3, all
-// running. Its etcd pods are all ready.
 func newEtcdWatchFixture(t *testing.T, change func(*clusterv1.Cluster), extra ...client.Object) *etcdWatchFixture {
 	t.Helper()
 	scheme := runtime.NewScheme()
@@ -82,8 +80,6 @@ func etcdPod(node string, status corev1.ConditionStatus) *corev1.Pod {
 	}
 }
 
-// vms sets the states of VMs 101 to 103. An empty state leaves the VM out of the list, as one that
-// was destroyed.
 func (f *etcdWatchFixture) vms(states ...string) {
 	var guests []string
 	for i, s := range states {
@@ -104,7 +100,6 @@ func (f *etcdWatchFixture) cluster() *clusterv1.Cluster {
 	return c
 }
 
-// look has the watch look once, after the time given, and returns the quorum condition and members.
 func (f *etcdWatchFixture) look(after time.Duration) (*metav1.Condition, []EtcdMemberHealth) {
 	f.t.Helper()
 	f.now = f.now.Add(after)
@@ -119,8 +114,6 @@ func (f *etcdWatchFixture) look(after time.Duration) (*metav1.Condition, []EtcdM
 	return meta.FindStatusCondition(f.cluster().Status.Conditions, QuorumLostCondition), members
 }
 
-// A cluster whose API is silent for ten minutes while fewer than a majority of its control-plane
-// machines have a running VM has lost its quorum. Anything less is not that.
 func TestQuorumLost(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -149,7 +142,6 @@ func TestQuorumLost(t *testing.T) {
 			if tc.down {
 				f.apis.down = 100
 			}
-			// The first look starts the silence.
 			if cond, _ := f.look(0); cond != nil {
 				t.Fatalf("condition %+v at the first look", cond)
 			}
@@ -189,7 +181,6 @@ func TestQuorumLost(t *testing.T) {
 	}
 }
 
-// The condition ends once the API answers again, and says so.
 func TestQuorumLostEnds(t *testing.T) {
 	t.Parallel()
 	f := newEtcdWatchFixture(t, nil)
@@ -226,8 +217,6 @@ func TestNeedsRecovery(t *testing.T) {
 	}
 }
 
-// The watch records each control-plane machine's etcd member, with the node its VM runs on and why
-// one is not healthy.
 func TestEtcdWatchRecordsMembers(t *testing.T) {
 	t.Parallel()
 	f := newEtcdWatchFixture(t, nil)
@@ -290,7 +279,6 @@ func TestEtcdWatchMemberReasons(t *testing.T) {
 	}
 }
 
-// A Talos cluster's members are read from the etcd service of each node's Talos API.
 func TestEtcdWatchTalosMembers(t *testing.T) {
 	t.Parallel()
 	f := newEtcdWatchFixture(t, func(c *clusterv1.Cluster) { c.Spec.Topology.ClassRef.Name = ClassPrefix + "talos" },
@@ -318,7 +306,6 @@ func member(machine, node string) EtcdMemberHealth {
 	return EtcdMemberHealth{Machine: machine, Node: node, Healthy: true}
 }
 
-// stopped is a member whose VM is stopped, on pve2.
 func stopped(machine string) EtcdMemberHealth {
 	return EtcdMemberHealth{Machine: machine, Node: "pve2", Reason: "its VM is stopped"}
 }
@@ -379,19 +366,16 @@ func TestReadyForReboot(t *testing.T) {
 		t.Errorf("a node outside the cluster: %+v", a)
 	}
 
-	// A member down blocks every node, and the whole.
 	sick := record
 	sick.Clusters = []EtcdSet{etcdSet("team-a/web", member("web-cp-0", "pve1"), stopped("web-cp-1"), member("web-cp-2", "pve3"))}
 	r = ReadyForReboot(&sick, true, &management, age)
 	if r.Ready || !strings.Contains(r.Blocker, "web-cp-1") || r.For("pve1").Ready || r.For("").Ready {
 		t.Errorf("readiness %+v", r)
 	}
-	// A node with no member of the degraded cluster may still go, with the cluster as a note.
 	if a := r.For("pve4"); !a.Ready || !strings.Contains(a.Note, "web-cp-1") {
 		t.Errorf("pve4 %+v", a)
 	}
 
-	// A record the controller has not kept up blocks as well, and so does none at all.
 	if r = ReadyForReboot(&record, true, &management, EtcdHealthStale+time.Second); r.Ready || !strings.Contains(r.Blocker, "last checked") || r.For("pve4").Ready || r.For("pve1").Ready {
 		t.Errorf("a stale record: %+v", r)
 	}
@@ -402,14 +386,12 @@ func TestReadyForReboot(t *testing.T) {
 		t.Errorf("no record: %+v", r)
 	}
 
-	// The management cluster's members count: one down blocks the others' reboots.
 	hurt := etcdSet(ManagementEtcdName, member("kubehenge-cp-0", "pve1"), stopped("kubehenge-cp-1"), member("kubehenge-cp-2", "pve3"))
 	if r = ReadyForReboot(&record, true, &hurt, age); r.Ready || !strings.HasPrefix(r.Blocker, "management: etcd member kubehenge-cp-1") {
 		t.Errorf("a management member down: %+v", r)
 	}
 }
 
-// A management member with no recorded VM leaves every node unanswered, since where it runs is not known.
 func TestReadyForRebootNeedsManagementPlaces(t *testing.T) {
 	t.Parallel()
 	management := etcdSet(ManagementEtcdName, member("kubehenge-cp-0", "pve1"), member("kubehenge-cp-1", ""), member("kubehenge-cp-2", "pve3"))
@@ -475,8 +457,6 @@ func TestUnansweringNodeIsNeverReady(t *testing.T) {
 	}
 }
 
-// The record's time is the controller's. The reader ages it by when it saw the time change, so a
-// writer whose clock is minutes off neither holds every reboot back nor passes a dead controller.
 func TestEtcdHealthSeenAgesTheRecordOnTheReadersClock(t *testing.T) {
 	t.Parallel()
 	var seen EtcdHealthSeen

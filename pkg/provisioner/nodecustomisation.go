@@ -19,19 +19,13 @@ import (
 )
 
 const (
-	// NodeCustomisationVariable is the cluster variable that adds files, commands, arguments, an
-	// audit policy and an audit webhook to a cluster's nodes.
 	NodeCustomisationVariable = "nodeCustomisation"
 
-	// auditPolicyConfigMapKey is the key of a ConfigMap that holds an audit policy.
 	auditPolicyConfigMapKey = "policy.yaml"
-	// auditPolicyMirrorKey is the key of the Secret Kubehenge's controller mirrors the policy into,
-	// since a bootstrap template reads Secrets and no ConfigMap.
+	// A bootstrap template reads Secrets and no ConfigMap, so the policy is mirrored into a Secret.
 	auditPolicyMirrorKey = "audit-policy.yaml"
 )
 
-// NodeCustomisation is what a company adds to the nodes of a cluster. The class's patches append it
-// after Kubehenge's own settings.
 type NodeCustomisation struct {
 	Files                 []NodeFile        `json:"files,omitempty"`
 	Commands              []NodeCommand     `json:"commands,omitempty"`
@@ -43,7 +37,6 @@ type NodeCustomisation struct {
 	AuditWebhook          *NodeAuditWebhook `json:"auditWebhook,omitempty"`
 }
 
-// NodeFile is a file written to the nodes of its roles.
 type NodeFile struct {
 	Path        string         `json:"path"`
 	Permissions string         `json:"permissions,omitempty"`
@@ -52,37 +45,31 @@ type NodeFile struct {
 	Roles       []string       `json:"roles,omitempty"`
 }
 
-// NodeSecretKey is a key of a Secret in the cluster's namespace.
 type NodeSecretKey struct {
 	Name string `json:"name"`
 	Key  string `json:"key"`
 }
 
-// NodeCommand is a command that runs before the distribution starts.
 type NodeCommand struct {
 	Run   string   `json:"run"`
 	Roles []string `json:"roles,omitempty"`
 }
 
-// NodeArg is one command-line argument of a component.
 type NodeArg struct {
 	Name  string `json:"name"`
 	Value string `json:"value,omitempty"`
 }
 
-// NodeAuditPolicy is the API server's audit policy: a ConfigMap's, or one given in the variable.
 type NodeAuditPolicy struct {
 	ConfigMap string         `json:"configMap,omitempty"`
 	Policy    map[string]any `json:"policy,omitempty"`
 }
 
-// NodeAuditWebhook is the Secret that holds the audit webhook's kubeconfig.
 type NodeAuditWebhook struct {
 	Secret string `json:"secret"`
 	Key    string `json:"key,omitempty"`
 }
 
-// The components whose arguments the variable adds to.
 const (
 	componentKubelet           = "kubelet"
 	componentAPIServer         = "apiServer"
@@ -102,8 +89,6 @@ var (
 	servingFlags    = []string{"tls-cert-file", "tls-private-key-file", "tls-cipher-suites", "tls-min-version", "client-ca-file", "secure-port", "bind-address", "profiling"}
 	kubeconfigFlags = []string{"kubeconfig", "authentication-kubeconfig", "authorization-kubeconfig", "authorization-always-allow-paths"} // spellchecker:disable-line
 
-	// protectedFlags are the arguments Kubehenge's classes set for a cluster's identity or security,
-	// by component. A test holds them to every argument the rendered classes set.
 	protectedFlags = map[string]map[string]bool{
 		componentKubelet: set("cloud-provider", "provider-id", "node-ip", "hostname-override", "node-labels", "register-with-taints",
 			"register-node", "kubeconfig", "bootstrap-kubeconfig", "config", "cert-dir", "tls-cert-file", "tls-private-key-file",
@@ -127,46 +112,32 @@ var (
 		componentScheduler: set(slices.Concat(servingFlags, kubeconfigFlags, []string{"leader-elect", "config"})...),
 	}
 
-	// protectedPrefixes are the argument families Kubehenge sets whole: the leader election of the
-	// controller manager and the scheduler, and the OIDC arguments of the API server, which the
-	// authentication configuration carries.
 	protectedPrefixes = map[string][]string{
 		componentAPIServer:         {"oidc-", "authorization-webhook-"}, // spellchecker:disable-line
 		componentControllerManager: {"leader-elect-"},
 		componentScheduler:         {"leader-elect-"},
 	}
 
-	// auditRotationFlags are Kubehenge's log rotation, which an audit policy or webhook of the
-	// company's may replace.
 	auditRotationFlags = set("audit-log-maxage", "audit-log-maxbackup", "audit-log-maxsize")
 
-	// ownAuditFlags have a field of their own.
 	ownAuditFlags = map[string]string{
 		"audit-policy-file": "auditPolicy", "audit-log-path": "auditPolicy", "audit-webhook-config-file": "auditWebhook",
 	}
 
-	// protectedPathPrefixes are the directories and files Kubehenge writes on the nodes of every
-	// distribution, and /usr, which is read-only.
 	protectedPathPrefixes = []string{
 		"/etc/kubernetes", "/etc/kubehenge", "/etc/rancher", "/var/lib/rancher", "/var/lib/kubelet", "/etc/sysconfig/kubelet",
 		"/etc/sysctl.d/90-kubehenge.conf", "/etc/systemd/system/rke2-server.service.d", "/etc/systemd/system/k3s.service.d",
 		"/etc/systemd/system/kubelet.service.d", "/var/log/kubernetes", "/usr",
-		// The site settings' proxy environment, registry mirrors and container runtime drop-in.
 		"/etc/default/rke2-server", "/etc/default/rke2-agent", "/etc/default/k3s", "/etc/containerd/certs.d",
 		"/etc/systemd/system/containerd.service.d",
 	}
 
-	// talosPathPrefixes are where Talos writes machine files, and talosProtectedPrefixes what is
-	// Talos's own beneath them.
 	talosPathPrefixes      = []string{"/var/", "/etc/cri/conf.d/"}
 	talosProtectedPrefixes = []string{"/var/lib/etcd", "/var/lib/kubelet", "/var/log/audit", "/var/run", "/var/lib/rancher", "/var/log/kubernetes"}
 
 	nodeRoles = set(roleControlPlane, roleWorker)
 )
 
-// ProtectedNodeFlag reports whether the variable refuses an argument of a component (kubelet,
-// apiServer, controllerManager or scheduler) in any case. The audit log rotation is refused only
-// where no audit field is used (see checkNodeArgs).
 func ProtectedNodeFlag(component, name string) bool {
 	if protectedFlags[component][name] || (component == componentAPIServer && auditRotationFlags[name]) {
 		return true
@@ -174,7 +145,6 @@ func ProtectedNodeFlag(component, name string) bool {
 	return slices.ContainsFunc(protectedPrefixes[component], func(p string) bool { return strings.HasPrefix(name, p) })
 }
 
-// protectedNodePath says what Kubehenge keeps at a path on the nodes, or "" where the path is free.
 func protectedNodePath(distribution templates.Distribution, p string) string {
 	if distribution == templates.Talos {
 		return talosPathProblem(p)
@@ -202,8 +172,6 @@ func talosPathProblem(p string) string {
 	return ""
 }
 
-// checkNodeCustomisation holds the variable to what the distribution can carry and to the settings
-// Kubehenge keeps for itself.
 func checkNodeCustomisation(distribution templates.Distribution, n *NodeCustomisation) field.ErrorList {
 	base := field.NewPath("spec", "topology", "variables").Key(NodeCustomisationVariable)
 	var errs field.ErrorList
@@ -250,8 +218,6 @@ func checkNodeFile(distribution templates.Distribution, f NodeFile, at *field.Pa
 	return errs
 }
 
-// checkNodeArgs refuses the arguments Kubehenge sets, and the audit ones that have a field of their
-// own. Kubehenge's audit log rotation may be replaced where the company uses an audit field.
 func checkNodeArgs(n *NodeCustomisation, base *field.Path) field.ErrorList {
 	var errs field.ErrorList
 	auditOwn := n.AuditPolicy != nil || n.AuditWebhook != nil
@@ -290,9 +256,6 @@ func componentName(component string) string {
 	}
 }
 
-// validateNodeCustomisation holds the variable of a new or changed cluster to checkNodeCustomisation,
-// and to Secrets and a ConfigMap that exist in the cluster's namespace. Cluster API reads them there
-// when a node bootstraps.
 func (v *ClusterValidator) validateNodeCustomisation(ctx context.Context, old, c *clusterv1.Cluster) field.ErrorList {
 	n, given, err := optionalVariable[NodeCustomisation](c, NodeCustomisationVariable)
 	base := field.NewPath("spec", "topology", "variables").Key(NodeCustomisationVariable)
@@ -309,8 +272,6 @@ func (v *ClusterValidator) validateNodeCustomisation(ctx context.Context, old, c
 	return append(errs, checkNodeReferences(ctx, v.Hooks.Reader, c.Namespace, &n, base)...)
 }
 
-// ValidateNodeCustomisation is the webhook's check of the variable alone, for a client with no
-// webhook behind it. r reads the Secrets and the ConfigMap the variable names.
 func ValidateNodeCustomisation(ctx context.Context, r client.Reader, old, c *clusterv1.Cluster) error {
 	errs := (&ClusterValidator{Hooks: &Hooks{Reader: r}}).validateNodeCustomisation(ctx, old, c)
 	if len(errs) == 0 {
@@ -319,9 +280,6 @@ func ValidateNodeCustomisation(ctx context.Context, r client.Reader, old, c *clu
 	return apierrors.NewInvalid(clusterv1.GroupVersion.WithKind("Cluster").GroupKind(), c.Name, errs) //nolint:wrapcheck // made here, not passed on
 }
 
-// ValidateAddresses is the webhook's check of a cluster's addresses alone: that its nodes have
-// enough of them, and that no other cluster holds one of its own. It is for a client with no
-// webhook behind it. r lists the other clusters.
 func ValidateAddresses(ctx context.Context, r client.Reader, old, c *clusterv1.Cluster) error {
 	var errs field.ErrorList
 	at := field.NewPath("spec", "topology", "variables").Key(networkVariable)
@@ -339,7 +297,6 @@ func ValidateAddresses(ctx context.Context, r client.Reader, old, c *clusterv1.C
 	return apierrors.NewInvalid(clusterv1.GroupVersion.WithKind("Cluster").GroupKind(), c.Name, errs) //nolint:wrapcheck // made here, not passed on
 }
 
-// checkNodeReferences reads what the variable names in the cluster's namespace.
 func checkNodeReferences(ctx context.Context, r client.Reader, namespace string, n *NodeCustomisation, base *field.Path) field.ErrorList {
 	var errs field.ErrorList
 	secret := func(at *field.Path, name, key string) {
@@ -381,7 +338,6 @@ func secretKeyProblem(ctx context.Context, r client.Reader, namespace, name, key
 	return nil
 }
 
-// auditPolicyProblem reads a ConfigMap's policy and says what is wrong with it.
 func auditPolicyProblem(ctx context.Context, r client.Reader, namespace, name string) error {
 	var cm corev1.ConfigMap
 	switch err := r.Get(ctx, client.ObjectKey{Namespace: namespace, Name: name}, &cm); {
@@ -397,8 +353,6 @@ func auditPolicyProblem(ctx context.Context, r client.Reader, namespace, name st
 	return checkAuditPolicy([]byte(text))
 }
 
-// checkAuditPolicy refuses text that is not an audit Policy with rules, which the API server would
-// refuse to start with.
 func checkAuditPolicy(text []byte) error {
 	var p struct {
 		APIVersion string `json:"apiVersion"`
@@ -417,14 +371,10 @@ func checkAuditPolicy(text []byte) error {
 	return nil
 }
 
-// auditPolicySecretName is the Secret beside the cluster that mirrors its audit policy ConfigMap.
 func auditPolicySecretName(cluster *clusterv1.Cluster) string {
 	return cluster.Name + "-audit-policy"
 }
 
-// ensureAuditPolicy mirrors the ConfigMap that holds the cluster's audit policy into the Secret
-// its bootstrap templates read, and keeps it in step. A node reads the Secret once, as it
-// bootstraps. A changed policy replaces the nodes through nodeCustomisationRevision.
 func (r *Reconciler) ensureAuditPolicy(ctx context.Context, cluster *clusterv1.Cluster) error {
 	n, _, err := optionalVariable[NodeCustomisation](cluster, NodeCustomisationVariable)
 	if err != nil || n.AuditPolicy == nil || n.AuditPolicy.ConfigMap == "" || distributionOf(cluster) == templates.Talos {

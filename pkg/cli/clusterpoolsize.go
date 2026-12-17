@@ -11,7 +11,6 @@ import (
 	"github.com/spf13/pflag"
 )
 
-// machineFlags are pool set's flags for the size of a pool's machines, named as the interface's fields.
 type machineFlags struct {
 	cores, memoryGiB, diskGiB int
 	inherit                   bool
@@ -28,7 +27,6 @@ func (m *machineFlags) register(f *pflag.FlagSet) {
 
 const miBPerGiB = 1024
 
-// sized are the size fields given, by the interface's names and in its units.
 func (m *machineFlags) sized() map[string]any {
 	out := map[string]any{}
 	if m.flags.Changed("cores") {
@@ -47,17 +45,12 @@ func (m *machineFlags) any() bool { return m.inherit || len(m.sized()) > 0 }
 
 func (m *machineFlags) valid() bool { return !m.inherit || len(m.sized()) == 0 }
 
-// sizedPool is a worker pool as the cluster view gives it, with the machine size it sets itself.
 type sizedPool struct {
 	poolName
 
 	Machine map[string]any `json:"machine"`
 }
 
-// withSize puts the pool's new machine size in a pool change. The size fields left out keep the
-// pool's own, or the cluster's worker machine size where the pool has none, as the interface's form
-// starts from them. The server checks the size against the class's least.
-// It returns the generation of the read it built the size from, or 0 where it read nothing.
 func (o *clusterOptions) withSize(ctx context.Context, cluster, pool string, m *machineFlags, req map[string]any) (int64, error) {
 	if !m.any() {
 		return 0, nil
@@ -89,7 +82,7 @@ func (o *clusterOptions) withSize(ctx context.Context, cluster, pool string, m *
 	}
 	size := map[string]any{}
 	if raw, ok := view.Variables["workerMachine"]; ok {
-		_ = json.Unmarshal(raw, &size) // a size that does not read leaves only the flags
+		_ = json.Unmarshal(raw, &size)
 	}
 	for _, p := range view.WorkerPools {
 		if p.Name == pool || strings.EqualFold(p.Label, pool) {

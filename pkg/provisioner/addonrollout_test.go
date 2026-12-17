@@ -19,7 +19,6 @@ import (
 const closedWindowPolicy = `{"mode":"patch","window":{"start":"02:00","durationMinutes":240,"timeZone":"UTC"}}`
 
 var (
-	// Tuesday 13 October 2026: 03:00 lies in the window of closedWindowPolicy, 12:00 outside it.
 	insideWindow  = time.Date(2026, 10, 13, 3, 0, 0, 0, time.UTC)
 	outsideWindow = time.Date(2026, 10, 13, 12, 0, 0, 0, time.UTC)
 )
@@ -28,7 +27,6 @@ func variableJSON(name, raw string) clusterv1.ClusterVariable {
 	return clusterv1.ClusterVariable{Name: name, Value: apiextensionsv1.JSON{Raw: []byte(raw)}}
 }
 
-// rollout is a reconciler over a fake management cluster, with one cluster in it.
 type rollout struct {
 	t       *testing.T
 	r       *Reconciler
@@ -36,24 +34,20 @@ type rollout struct {
 	cluster *clusterv1.Cluster
 	addons  *Addons
 	now     time.Time
-	// waiting is whether the last apply waits.
 	waiting bool
 }
 
 func newRollout(t *testing.T, now time.Time, variables ...clusterv1.ClusterVariable) *rollout {
 	t.Helper()
 	c := cluster(variables...)
-	// Traefik and cert-manager wait for the Gateway API, which the cluster has.
 	c.Annotations = map[string]string{gatewayAPIAnnotation: "true"}
 	kube := fake.NewClientBuilder().WithScheme(testScheme(t)).WithObjects(c).WithStatusSubresource(&clusterv1.Cluster{}).Build()
 	w := &rollout{t: t, kube: kube, cluster: c, now: now, addons: &Addons{Headlamp: Headlamp{Enabled: true}}}
 	w.r = &Reconciler{Client: kube, Charts: testCharts, Now: func() time.Time { return w.now }}
-	// Kubehenge installs cert-manager only once the cluster answers that it runs none.
 	w.inside()
 	return w
 }
 
-// apply is one reconcile of the cluster's proxies. It returns what it held back.
 func (w *rollout) apply() []AddonChange {
 	w.t.Helper()
 	if err := w.kube.Get(context.Background(), client.ObjectKeyFromObject(w.cluster), w.cluster); err != nil {
@@ -80,7 +74,6 @@ func (w *rollout) version(suffix string) string {
 	return version
 }
 
-// newRelease is a controller release that pins another Headlamp chart.
 func (w *rollout) newRelease() {
 	w.r.Charts.Headlamp.Version = "9.9.9"
 }
@@ -107,7 +100,6 @@ func TestAddonChangeWaitsForTheClosedWindow(t *testing.T) {
 	}
 }
 
-// headlampProxy reads the cluster's HelmChartProxy of Headlamp.
 func (w *rollout) headlampProxy() *unstructured.Unstructured {
 	w.t.Helper()
 	p := &unstructured.Unstructured{}
@@ -276,7 +268,6 @@ func TestAddonSwitchedOnInsideAClosedWindowInstallsAtOnce(t *testing.T) {
 	w := newRollout(t, outsideWindow, variableJSON("upgrades", closedWindowPolicy))
 	w.apply()
 	w.addons.Monitoring.Enabled = true
-	// Monitoring installs once cert-manager, which it makes objects of, is deployed.
 	w.apply()
 	setCertManagerReady(t, w.kube, w.cluster)
 	if held := w.apply(); len(held) != 0 {

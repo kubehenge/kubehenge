@@ -15,8 +15,6 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/pve"
 )
 
-// A service stop, as for a migration or a backup in stop mode, interrupts a running apply so that
-// OpenTofu writes its state, waits for its outcome to be recorded, and refuses new runs.
 func TestStopInterruptsTheRunUnderWay(t *testing.T) {
 	t.Parallel()
 	if runtime.GOOS == "windows" {
@@ -66,8 +64,6 @@ func TestStopInterruptsTheRunUnderWay(t *testing.T) {
 	}
 }
 
-// TestTofuIsInterruptedBeforeTheDeadline holds OpenTofu to a run that ends tofuGrace after it
-// starts: interrupted at once, it writes its state and stops, long before the kill.
 func TestTofuIsInterruptedBeforeTheDeadline(t *testing.T) {
 	t.Parallel()
 	if runtime.GOOS == "windows" {
@@ -99,7 +95,6 @@ func TestTofuIsInterruptedBeforeTheDeadline(t *testing.T) {
 	}
 }
 
-// A user who signed in with an API token has no ticket for the module's provider to act with.
 func TestTicketAuthUsesTheTokenOfATokenSession(t *testing.T) {
 	t.Parallel()
 	got := ticketAuth(&pve.Ticket{Username: "dev@pve!ci", Token: "dev@pve!ci=secret"}) //nolint:gosec // a made-up one

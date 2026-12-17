@@ -7,26 +7,20 @@ import (
 	"github.com/spf13/pflag"
 )
 
-// errNotLoggedIn is the error of a command that needs the login when none is on file.
 var errNotLoggedIn = errors.New(notLoggedIn)
 
-// flagGiven tells whether the command line set any flag, the persistent ones included.
 func flagGiven(cmd *cobra.Command) bool {
 	given := false
 	cmd.Flags().Visit(func(*pflag.Flag) { given = true })
 	return given
 }
 
-// directFlagKey is the annotation that holds the flag that sent a signed-in command the direct way.
 const directFlagKey = "kubehenge.dev/direct-flag"
 
-// directWay is the flag that sent a signed-in command the direct way, or empty when none did. It
-// tells an error about a missing token or kubeconfig apart from one about a missing login.
 type directWay string
 
 func directOf(cmd *cobra.Command) directWay { return directWay(cmd.Annotations[directFlagKey]) }
 
-// markDirect records that flag sent a signed-in command the direct way.
 func markDirect(cmd *cobra.Command, flag string) {
 	if cmd.Annotations == nil {
 		cmd.Annotations = map[string]string{}
@@ -51,11 +45,6 @@ func (d directWay) noKubeconfig() string {
 	return "--" + string(d) + " needs a kubeconfig. Set KUBECONFIG to the management cluster's kubeconfig, or leave out --" + string(d) + "."
 }
 
-// viaLogin returns the client for the login on file when the command is to go through the
-// interface, as the commands do that the interface offers too. The interface then applies the same
-// rights and guards as its pages. The client is nil with no login, and when one of the direct flags
-// is set, which the interface has no counterpart for: the command then takes its direct way, with
-// the token or kubeconfig it always took. A damaged login is an error.
 func viaLogin(cmd *cobra.Command, direct ...string) (*interfaceClient, error) {
 	for _, name := range direct {
 		if cmd.Flags().Changed(name) {

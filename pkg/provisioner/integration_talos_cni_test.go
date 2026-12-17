@@ -11,8 +11,7 @@ import (
 	"github.com/kubehenge/kubehenge/test/integration"
 )
 
-// The Talos class asks Talos's flannel for network policies while it is the cluster's CNI, and
-// takes flannel out for any other: Talos leaves policies unenforced unless told otherwise.
+// Talos leaves network policies unenforced unless its flannel is told otherwise.
 func TestIntegrationTalosFlannelPolicies(t *testing.T) {
 	t.Parallel()
 	want := map[string]map[string]string{

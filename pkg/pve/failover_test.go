@@ -21,7 +21,6 @@ import (
 	"time"
 )
 
-// answerer is a Proxmox VE API that names itself and counts what it receives.
 type answerer struct {
 	*httptest.Server
 
@@ -43,7 +42,6 @@ func newAnswerer(t *testing.T, name string, status int) *answerer {
 	return a
 }
 
-// dead is the address of a node that refuses connections.
 func dead(t *testing.T) string {
 	t.Helper()
 	l, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
@@ -54,7 +52,6 @@ func dead(t *testing.T) string {
 	return "https://" + l.Addr().String()
 }
 
-// trustFile is a CA file for the certificate every httptest server serves.
 func trustFile(t *testing.T, srv *httptest.Server) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "ca.pem")
@@ -64,7 +61,6 @@ func trustFile(t *testing.T, srv *httptest.Server) string {
 	return path
 }
 
-// ringFor names the fallbacks of primary for this test and returns the config that reaches it.
 func ringFor(t *testing.T, ca, primary string, fallbacks ...string) Config {
 	t.Helper()
 	if err := SetFallbacks(primary, fallbacks); err != nil {
@@ -84,7 +80,6 @@ func inUse(t *testing.T, primary string) int {
 	return i
 }
 
-// send makes one request to the API's /version. A body that is not a *strings.Reader cannot be replayed.
 func send(ctx context.Context, cfg Config, method string, body io.Reader) (string, error) {
 	base, client, err := cfg.transport()
 	if err != nil {
@@ -142,7 +137,6 @@ func TestAWriteThatGotNoConnectionIsSentOnceToTheFallback(t *testing.T) {
 	}
 }
 
-// brokenAfterRequest accepts a request and drops the connection without an answer.
 func brokenAfterRequest(t *testing.T) *httptest.Server {
 	t.Helper()
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -221,7 +215,6 @@ func TestAnyHTTPAnswerIsFinal(t *testing.T) {
 func TestAPrimaryWhoseCertificateDoesNotNameItsHostFailsOver(t *testing.T) {
 	t.Parallel()
 	fallback := newAnswerer(t, "fallback", http.StatusOK)
-	// The test server's certificate lists 127.0.0.1 and not localhost.
 	primary := "https://localhost:" + strings.Split(fallback.URL, ":")[2]
 	cfg := ringFor(t, trustFile(t, fallback.Server), primary, fallback.URL)
 	if got, err := send(t.Context(), cfg, http.MethodGet, nil); err != nil || got != "200 OK fallback" {
@@ -369,8 +362,6 @@ func TestOtherNodesLeavesOutTheNodeThatAnswers(t *testing.T) {
 	}
 }
 
-// nodeAt serves a node's API at network and address, with a certificate for the names and
-// addresses signed by ca, and returns the address it listens on.
 func nodeAt(t *testing.T, network, address string, ca *issued, dns []string, ips ...string) string {
 	t.Helper()
 	cert := &x509.Certificate{
@@ -461,7 +452,6 @@ func TestFallbackForNamesTheURLACertificateOfTheCAVerifies(t *testing.T) {
 	}
 }
 
-// hung is a node that finishes the TLS handshake and then never answers.
 func hung(t *testing.T) *httptest.Server {
 	t.Helper()
 	done := make(chan struct{})
@@ -481,13 +471,10 @@ func mustLoopback(t *testing.T) net.Listener {
 	return l
 }
 
-// shortHeaderWait is not parallel: it sets a package variable that parallel tests do not read
-// while it runs.
 func shortHeaderWait(t *testing.T) {
 	t.Helper()
 	old := readHeaderWait
 	readHeaderWait = 200 * time.Millisecond
-	// The transports already made, and those made now, must not outlive the short wait.
 	transports.Lock()
 	kept := transports.byPEM
 	transports.byPEM = map[transportKey]connections{}

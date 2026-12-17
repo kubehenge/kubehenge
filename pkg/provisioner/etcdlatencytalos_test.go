@@ -19,8 +19,6 @@ import (
 	corev1 "k8s.io/api/core/v1"
 )
 
-// bundleSecret is the Secret the Talos bootstrap provider writes: a real secrets bundle, marshalled
-// as the provider marshals it.
 func bundleSecret(t *testing.T, namespace string) *corev1.Secret {
 	t.Helper()
 	bundle, err := secrets.NewBundle(secrets.NewFixedClock(time.Now()), config.TalosVersionCurrent)
@@ -37,8 +35,6 @@ func bundleSecret(t *testing.T, namespace string) *corev1.Secret {
 	}
 }
 
-// startTalosEtcd serves what a Talos node's etcd serves on its client port: metrics, to clients with
-// a certificate of the etcd CA, behind a certificate of that CA for localhost.
 func startTalosEtcd(t *testing.T, ca *etcdCAPair, metrics string) int {
 	t.Helper()
 	signer, ok := ca.key.(*ecdsa.PrivateKey)
@@ -105,7 +101,6 @@ func TestTalosEtcdMetricsReadAtTheNodes(t *testing.T) {
 		t.Errorf("condition %+v", cond)
 	}
 
-	// A client of another CA is refused by the node, which is how the metrics stay the cluster's.
 	other, err := etcdClientTLS(newTestCA(t).pair, time.Now())
 	if err != nil {
 		t.Fatal(err)
@@ -132,7 +127,6 @@ func TestTalosEtcdCAFromTheBundle(t *testing.T) {
 	}
 }
 
-// Talos's own files wrap every PEM in base64, the provider's keep it as it is.
 func TestPEMOrBase64(t *testing.T) {
 	t.Parallel()
 	const block = "-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n"

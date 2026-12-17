@@ -19,9 +19,6 @@ import (
 
 const forwardPath = "/api/v1/namespaces/team-a/pods/etcd-web-cp-0/portforward"
 
-// fakeKubelet is an API server forwarding to pod etcd-web-cp-0 as the kubelet does: over SPDY, an
-// error stream and a data stream per port. The pod's port echoes what it is sent, unless refuse
-// is set, which the kubelet then reports on the error stream.
 type fakeKubelet struct {
 	refuse string
 	stop   chan struct{}
@@ -87,13 +84,11 @@ func startKubelet(t *testing.T, refuse string) (*fakeKubelet, *rest.Config) {
 	t.Helper()
 	k := &fakeKubelet{refuse: refuse, stop: make(chan struct{})}
 	config := serveKubeAPI(t, k)
-	// Registered after the server's own clean-up, so it runs first and lets the handlers return.
 	t.Cleanup(func() { close(k.stop) })
 	config.Timeout = 30 * time.Second
 	return k, config
 }
 
-// The connection reaches the pod's port through the API server, and carries bytes both ways.
 func TestPortForwardReachesThePodsPort(t *testing.T) {
 	t.Parallel()
 	k, config := startKubelet(t, "")
@@ -135,7 +130,6 @@ func TestPortForwardReachesThePodsPort(t *testing.T) {
 	}
 }
 
-// A port the kubelet cannot reach ends the connection, so the etcd client fails rather than waits.
 func TestPortForwardEndsWhenTheKubeletReportsAnError(t *testing.T) {
 	t.Parallel()
 	const metricsPort = 2381
@@ -149,7 +143,6 @@ func TestPortForwardEndsWhenTheKubeletReportsAnError(t *testing.T) {
 	}
 }
 
-// The read's error carries what the kubelet said, so a failed snapshot names the refused port.
 func TestPortForwardSaysWhatTheKubeletReported(t *testing.T) {
 	t.Parallel()
 	const refused = "an error occurred forwarding 2381 -> 2381: connection refused"

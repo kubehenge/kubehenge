@@ -31,20 +31,14 @@ import (
 	"github.com/go-acme/lego/v5/registration"
 )
 
-// ProviderFunc turns a DNS provider's name and credentials into a provider.
 type ProviderFunc func(name string, credentials map[string]string) (challenge.Provider, error)
 
-// ErrUnknownProvider is what a provider constructor answers for a name it does not know.
 var ErrUnknownProvider = errors.New("unknown DNS provider")
 
-// envMu serialises the changes legoProvider makes to the process's environment.
 var envMu sync.Mutex
 
-// credentialName is what a variable a lego provider reads looks like.
 var credentialName = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_]*$`)
 
-// refusedProviders are lego providers that run a program or read what the appliance must not give an
-// administrator of the interface.
 var refusedProviders = map[string]string{"exec": "runs a program on the appliance"}
 
 func providerNames() []string {
@@ -58,12 +52,9 @@ func providerNames() []string {
 	return out
 }
 
-// providerAliases are names lego accepts for a provider but leaves out of its list.
 var providerAliases = []string{"acme-dns", "rfc2136", "domainnameshop", "fastdns", "linodev4", "webnames"}
 
-// legoProvider asks lego for a DNS provider by name. Lego providers read their credentials from the
-// environment, so each is set for the call that builds the provider and put back after. The
-// providers keep what they read, so nothing stays in the environment.
+// Lego providers read their credentials from the environment, so each is set while it is built.
 //
 //nolint:ireturn // lego builds each provider as its own type, known only by this interface
 func legoProvider(name string, credentials map[string]string) (challenge.Provider, error) {
@@ -84,7 +75,6 @@ func legoProvider(name string, credentials map[string]string) (challenge.Provide
 	return p, nil
 }
 
-// setEnvironment sets each variable and returns what puts the environment back.
 func setEnvironment(vars map[string]string) (func(), error) {
 	type previous struct {
 		name, value string
@@ -113,12 +103,10 @@ func setEnvironment(vars map[string]string) (func(), error) {
 	return restore, nil
 }
 
-// account is the ACME account's key and where the directory knows it.
 type account struct {
 	Directory string `json:"directory"`
-	// URI is the account's address at the directory, empty until it is registered.
-	URI string `json:"uri,omitempty"`
-	Key string `json:"key"`
+	URI       string `json:"uri,omitempty"`
+	Key       string `json:"key"`
 
 	signer crypto.Signer
 	email  string
@@ -157,7 +145,6 @@ func (m *Manager) readAccount() (*account, bool) {
 	return &a, true
 }
 
-// accountFor reads the account kept for the directory, or makes a key for one.
 func (m *Manager) accountFor(set *Setting) (*account, error) {
 	if a, ok := m.readAccount(); ok && a.Directory == set.Directory {
 		a.email = set.Email
@@ -186,11 +173,9 @@ func (m *Manager) keepAccount(a *account) error {
 }
 
 const (
-	// requestTimeout bounds one request to the ACME server, stepTimeout each step of it.
 	requestTimeout = 2 * time.Minute
 	stepTimeout    = 30 * time.Second
-	// anySleep is longer than any renewal window, so the server's window always gives a time.
-	anySleep = 100 * 365 * 24 * time.Hour
+	anySleep       = 100 * 365 * 24 * time.Hour
 )
 
 func (m *Manager) httpClient(set *Setting) (*http.Client, error) {
@@ -204,7 +189,6 @@ func (m *Manager) httpClient(set *Setting) (*http.Client, error) {
 			return nil, err
 		}
 		if t.TLSClientConfig != nil && t.TLSClientConfig.RootCAs != nil {
-			// The proxy's and the site's authorities stay, with the directory's added.
 			if pool, err = directoryPool(t.TLSClientConfig.RootCAs, set.DirectoryCA); err != nil {
 				return nil, err
 			}
@@ -233,8 +217,6 @@ func (m *Manager) client(set *Setting, a *account) (*lego.Client, error) {
 	return c, nil
 }
 
-// register makes the account known to the directory once, with the external account binding when
-// the setting holds one.
 func (m *Manager) register(ctx context.Context, c *lego.Client, set *Setting, a *account) error {
 	if a.URI != "" {
 		return nil
@@ -253,7 +235,6 @@ func (m *Manager) register(ctx context.Context, c *lego.Client, set *Setting, a 
 	return m.keepAccount(a)
 }
 
-// legoObtain asks the directory for a certificate for name, answering the setting's proof.
 func (m *Manager) legoObtain(ctx context.Context, set *Setting, name string, replaces *x509.Certificate) ([]byte, []byte, error) {
 	a, err := m.accountFor(set)
 	if err != nil {
@@ -287,12 +268,9 @@ func (m *Manager) legoObtain(ctx context.Context, set *Setting, name string, rep
 	return res.Certificate, res.PrivateKey, nil
 }
 
-// cleanupTimeout bounds a record's removal, which must run even when its order was cancelled.
 const cleanupTimeout = time.Minute
 
-// cleaner runs the provider's CleanUp on a context its order's end does not cancel, since lego
-// cleans up with the order's own, and a cancelled one leaves the record behind. It passes on the
-// provider's own timeout, which lego looks for on the provider it is given.
+// Lego cleans up with the order's own context, and a cancelled one leaves the record behind.
 type cleaner struct{ challenge.Provider }
 
 func (c cleaner) CleanUp(ctx context.Context, domain, token, keyAuth string) error {
@@ -308,7 +286,6 @@ func (c cleaner) Timeout() (time.Duration, time.Duration) {
 	return dns01.DefaultPropagationTimeout, dns01.DefaultPollingInterval
 }
 
-// sequentialCleaner is a cleaner for a provider that wants its challenges one after another.
 type sequentialCleaner struct {
 	cleaner
 
@@ -325,7 +302,6 @@ func cleansUp(p challenge.Provider) challenge.Provider {
 	return cleaner{p}
 }
 
-// setProof gives the client the one solver the setting names.
 func (m *Manager) setProof(c *lego.Client, set *Setting) error {
 	var err error
 	switch set.Proof {
@@ -355,7 +331,6 @@ func (m *Manager) setProof(c *lego.Client, set *Setting) error {
 	return nil
 }
 
-// legoARI asks the server when it wants the certificate renewed.
 func (m *Manager) legoARI(ctx context.Context, set *Setting, leaf *x509.Certificate) (time.Time, error) {
 	a, err := m.accountFor(set)
 	if err != nil {

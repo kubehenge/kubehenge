@@ -18,23 +18,17 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/pve"
 )
 
-// nodeVMAddress is the management node VMs' resource, as the root config's state names it.
 const nodeVMAddress = moduleAddress + "proxmox_virtual_environment_vm.node"
 
-// planFile is the plan each apply runs, in the working directory and encrypted as the state is.
 const planFile = "kubehenge.tfplan"
 
-// protectAgainTimeout bounds setting protection again after a failed apply, which runs on after
-// the job's own context has ended.
 const protectAgainTimeout = time.Minute
 
-// managementVM is a management node VM as Proxmox VE knows it.
 type managementVM struct {
 	ID   int    `json:"vm_id"`
 	Name string `json:"name"`
 }
 
-// protection is the value of a VM's protection flag in Proxmox VE's configuration.
 type protection int
 
 const (
@@ -42,10 +36,8 @@ const (
 	protected   protection = 1
 )
 
-// protectionOption is the protection flag's key in a VM's configuration.
 const protectionOption = "protection"
 
-// plannedChange is one resource's change in a plan, as `tofu show -json` prints it.
 type plannedChange struct {
 	Address string       `json:"address"`
 	Change  changeAction `json:"change"`
@@ -56,16 +48,11 @@ type changeAction struct {
 	Before  *plannedVM `json:"before"`
 }
 
-// applyAttempts bounds the runs applyPlanned makes while each fails on etcd timing out a request.
-// Storage that holds etcd's syncs for seconds fails a request now and then. The next run carries on
-// from the state the last one wrote.
+// Storage that syncs for seconds makes etcd time out a request now and then. The next run carries on.
 const applyAttempts = 3
 
-// etcdStallPause is the wait before planning again after etcd timed out a request.
 const etcdStallPause = 30 * time.Second
 
-// etcdStalls are etcd's errors for a request it could not commit in time, as the API server passes
-// them on. Anything else fails the run at once.
 var etcdStalls = []string{
 	"etcdserver: request timed out",
 	"etcdserver: leader changed",
@@ -73,25 +60,18 @@ var etcdStalls = []string{
 	"etcdserver: too many requests",
 }
 
-// etcdStalled reports whether err names one of etcd's timing errors.
 func etcdStalled(err error) bool {
 	return slices.ContainsFunc(etcdStalls, func(s string) bool { return strings.Contains(err.Error(), s) })
 }
 
-// downloadRaced reports whether d is Proxmox VE failing to start a file download's task. Its
-// fork_worker reads the new worker's ID once and gives up when a SIGCHLD of another task ending
-// cuts the read off, which an apply's parallel requests make likely. A download makes nothing
-// before its worker runs, so it is safe to run again. A VM's create leaves its configuration
-// locked, so a run with one fails, as does one with any other error.
+// Proxmox VE's fork_worker reads the new worker's ID once and fails when another task's SIGCHLD cuts the
+// read off. A download has made nothing yet, so running it again is safe.
 func downloadRaced(d string) bool {
 	return strings.Contains(d, "got no worker upid") && strings.Contains(d, "Error downloading file from url")
 }
 
-// webhookStarting reports whether every error in d is the API server failing to reach an admission
-// webhook. That happens while the webhook's pod starts again after its node restarted, as in a
-// Talos upgrade. Helm's wait passes then, on readiness left from before the restart. Helm joins a
-// release's errors with " && ", so each part has to match. The failed release's next plan upgrades
-// it again, so running again is safe.
+// A webhook's pod restarting after its node restarted leaves Helm's wait passing on stale readiness.
+// Helm joins a release's errors with " && ", so each part has to match.
 func webhookStarting(d string) bool {
 	return !slices.ContainsFunc(strings.Split(d, " && "), func(part string) bool {
 		return !strings.Contains(part, "failed calling webhook") ||
@@ -99,16 +79,12 @@ func webhookStarting(d string) bool {
 	})
 }
 
-// registryUnavailable reports whether d is Helm failing to fetch a chart because its registry
-// answered with a server error. Nothing is changed before the chart is found, so running again is
-// safe. A registry's 4xx, such as a chart that is not there, fails the run.
 func registryUnavailable(d string) bool {
 	return strings.Contains(d, "Error locating chart") && registryServerError.MatchString(d)
 }
 
 var registryServerError = regexp.MustCompile(`status code 5\d\d`)
 
-// everyDiagnostic reports whether err is a tofu run with errors, all of which match is.
 func everyDiagnostic(err error, is func(string) bool) bool {
 	var f *tofuError
 	if !errors.As(err, &f) || len(f.diagnostics) == 0 {
@@ -117,9 +93,6 @@ func everyDiagnostic(err error, is func(string) bool) bool {
 	return !slices.ContainsFunc(f.diagnostics, func(d string) bool { return !is(d) })
 }
 
-// applyPlanned runs applyOnce, and again up to applyAttempts in all while a run fails on etcd timing
-// out a request, on Proxmox VE not starting a download's task, on a webhook not answering yet, or on
-// a chart registry's outage.
 func (a *Appliance) applyPlanned(ctx context.Context, j *Job, env []string, t *pve.Ticket, args ...string) error {
 	pause := etcdStallPause
 	if a.stallPause != 0 {
@@ -155,7 +128,6 @@ func (a *Appliance) applyPlanned(ctx context.Context, j *Job, env []string, t *p
 	}
 }
 
-// plannedVM is a node VM as the plan's refresh found it.
 type plannedVM struct {
 	managementVM
 
@@ -163,19 +135,8 @@ type plannedVM struct {
 	Description string `json:"description"`
 }
 
-// csiLiftedMarker ends the description of a node VM whose protection the management cluster's CSI
-// plugin has lifted to detach a volume (scripts/proxmox-csi-patches). The plugin sets the
-// protection again while the marker is there, so the appliance leaves such a VM to it, and takes
-// the marker off when it lifts the protection itself, so that the plugin no longer sets it.
 const csiLiftedMarker = "proxmox-csi-plugin lifted this VM's protection to detach a volume and sets it again."
 
-// applyOnce plans with args, lifts the protection of exactly the node VMs that plan replaces or
-// destroys, and applies that same plan. An in-place change lifts nothing. A failed apply sets
-// protection again on each lifted VM that is still there, so that no run leaves one unprotected.
-// The module leaves protection to the appliance, so each run first sets it again on every other
-// node VM found without it, as a run cut off after a lift leaves one. A VM whose protection the CSI
-// plugin lifted for a detach is the plugin's to protect again. The apply that bootstraps the
-// cluster runs beside watchFirstEtcd.
 func (a *Appliance) applyOnce(ctx context.Context, j *Job, env []string, t *pve.Ticket, args ...string) error {
 	defer func() { _ = os.Remove(filepath.Join(a.workdir(), planFile)) }()
 	plan := append([]string{"plan", "-input=false", "-json", "-out=" + planFile}, args...)
@@ -225,9 +186,6 @@ func (a *Appliance) applyOnce(ctx context.Context, j *Job, env []string, t *pve.
 	return nil
 }
 
-// plannedNodeVMs lists, of the node VMs a plan, as `tofu show -json` prints it, holds, those it
-// deletes, by a replace or a destroy, and of the others those its refresh found unprotected
-// without the CSI plugin's marker.
 func plannedNodeVMs(shown []byte) ([]managementVM, []managementVM, error) {
 	var plan struct {
 		ResourceChanges []plannedChange `json:"resource_changes"`
@@ -249,8 +207,6 @@ func plannedNodeVMs(shown []byte) ([]managementVM, []managementVM, error) {
 	return deleted, unprotectedVMs, nil
 }
 
-// protectAgain sets protection on the lifted VMs after a failed apply. One that the apply removed
-// is passed by.
 func (a *Appliance) protectAgain(ctx context.Context, j *Job, t *pve.Ticket, lifted []managementVM) error {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), protectAgainTimeout)
 	defer cancel()
@@ -264,10 +220,6 @@ func (a *Appliance) protectAgain(ctx context.Context, j *Job, t *pve.Ticket, lif
 	return errors.Join(errs...)
 }
 
-// setProtection sets or lifts a management VM's protection with the ticket, on whichever node it
-// runs on now, as HA may have moved it. A VM that is gone, or whose ID another VM has taken since,
-// is passed by. A lift also takes the CSI plugin's marker off, in the same change and against the
-// configuration it was read from, so that a detach in flight leaves the protection off.
 func (a *Appliance) setProtection(ctx context.Context, t *pve.Ticket, vm managementVM, value protection) error {
 	if a.protect != nil {
 		return a.protect(ctx, t, vm, value)
@@ -301,12 +253,9 @@ func (a *Appliance) setProtection(ctx context.Context, t *pve.Ticket, vm managem
 	return nil
 }
 
-// liftAttempts bounds lifting a VM's protection while the CSI plugin changes its configuration.
 const liftAttempts = 3
 
-// liftProtection lifts the protection of the VM whose configuration is at path, taking the CSI
-// plugin's marker off with it. The digest makes Proxmox VE refuse the change when the plugin
-// changed the configuration since it was read, and the lift is tried again on the new one.
+// The digest makes Proxmox VE refuse the change when the plugin changed the configuration since it was read.
 func liftProtection(ctx context.Context, c *proxmox.Client, path string) error {
 	var err error
 	for range liftAttempts {

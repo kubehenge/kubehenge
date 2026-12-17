@@ -20,9 +20,6 @@ import (
 
 var talosControlPlaneGVK = schema.GroupVersionKind{Group: "controlplane.cluster.x-k8s.io", Version: "v1alpha3", Kind: "TalosControlPlane"}
 
-// newTalosEtcdFixture is web as a new Talos cluster, its control plane not initialised and its
-// TalosControlPlane bootstrapped as given, with the control-plane machines web-cp-0 to web-cp-2 at
-// 10.0.0.11 to 10.0.0.13.
 func newTalosEtcdFixture(t *testing.T, bootstrapped bool, change func(*clusterv1.Cluster)) *etcdWatchFixture {
 	t.Helper()
 	cp := &unstructured.Unstructured{Object: map[string]any{"status": map[string]any{"bootstrapped": bootstrapped}}}
@@ -39,7 +36,6 @@ func newTalosEtcdFixture(t *testing.T, bootstrapped bool, change func(*clusterv1
 	}, cp, &corev1.Secret{Namespace: "team-a", Name: TalosconfigSecret("web"), Data: map[string][]byte{TalosconfigKey: []byte("talosconfig of web")}})
 }
 
-// remove deletes control-plane machines, gone at once.
 func (f *etcdWatchFixture) remove(names ...string) {
 	f.t.Helper()
 	for _, name := range names {
@@ -52,7 +48,6 @@ func (f *etcdWatchFixture) remove(names ...string) {
 	}
 }
 
-// deleting deletes a control-plane machine, which its finalizer keeps being deleted.
 func (f *etcdWatchFixture) deleting(name string) {
 	f.t.Helper()
 	if err := f.kube.Delete(context.Background(), f.machine(name)); err != nil {
@@ -73,8 +68,6 @@ func (f *etcdWatchFixture) failEtcd(address string) {
 	f.talos.service = map[string]TalosService{address: {State: talosEtcdFailed, Event: fakePullFailure}}
 }
 
-// A joining control-plane node whose etcd Talos left Failed is rebooted, once per boot, and never
-// bootstrapped.
 func TestEtcdWatchRebootsAFailedJoiner(t *testing.T) {
 	t.Parallel()
 	f := newTalosEtcdFixture(t, true, nil)
@@ -94,8 +87,6 @@ func TestEtcdWatchRebootsAFailedJoiner(t *testing.T) {
 	}
 }
 
-// The only control-plane node, whose etcd CACPPT bootstrapped once, is bootstrapped again each time
-// Talos leaves its etcd Failed, since a reboot would leave it waiting for a bootstrap.
 func TestEtcdWatchBootstrapsTheOnlyEtcdAgain(t *testing.T) {
 	t.Parallel()
 	f := newTalosEtcdFixture(t, true, nil)
@@ -112,8 +103,6 @@ func TestEtcdWatchBootstrapsTheOnlyEtcdAgain(t *testing.T) {
 	}
 }
 
-// The only node whose bootstrap Talos refuses, as it does while etcd's data directory holds
-// anything, is rebooted instead, once in that boot, to start etcd from its data.
 func TestEtcdWatchRebootsOnARefusedBootstrap(t *testing.T) {
 	t.Parallel()
 	f := newTalosEtcdFixture(t, true, nil)
@@ -141,8 +130,6 @@ func TestEtcdWatchRebootsOnARefusedBootstrap(t *testing.T) {
 	}
 }
 
-// The starts of a rebooted node are counted on its Machine, with the boot it was rebooted from, and
-// forgotten once its etcd runs, so that etcd failing again in the same boot is started again.
 func TestEtcdWatchForgetsRepairsOnceEtcdRuns(t *testing.T) {
 	t.Parallel()
 	f := newTalosEtcdFixture(t, true, nil)
@@ -171,9 +158,6 @@ func TestEtcdWatchForgetsRepairsOnceEtcdRuns(t *testing.T) {
 	}
 }
 
-// A controller that starts again, or another one that takes the lease, reads the count from the
-// Machine: two watches one after the other together start etcd maxEtcdRepairs times and give up
-// once.
 func TestEtcdWatchKeepsTheCountAcrossControllers(t *testing.T) {
 	t.Parallel()
 	f := newTalosEtcdFixture(t, true, nil)
@@ -201,8 +185,6 @@ func TestEtcdWatchKeepsTheCountAcrossControllers(t *testing.T) {
 	}
 }
 
-// An upgrade the upgrader records after the round listed the cluster still keeps the watch off its
-// nodes.
 func TestEtcdWatchReadsTheClusterAgainBeforeAStart(t *testing.T) {
 	t.Parallel()
 	for _, only := range []bool{false, true} {
@@ -230,8 +212,6 @@ func TestEtcdWatchReadsTheClusterAgainBeforeAStart(t *testing.T) {
 	}
 }
 
-// A node is the cluster's only etcd only while CACPPT has bootstrapped the control plane and no other
-// control-plane machine exists, not even one being deleted. Otherwise it is a joiner.
 func TestEtcdWatchBootstrapsOnlyTheOnlyEtcd(t *testing.T) {
 	t.Parallel()
 	for name, tc := range map[string]struct {
@@ -264,7 +244,6 @@ func TestEtcdWatchBootstrapsOnlyTheOnlyEtcd(t *testing.T) {
 	}
 }
 
-// The event of each start says which node it was and what Talos said of the failure.
 func TestEtcdWatchEventCarriesTalosReason(t *testing.T) {
 	t.Parallel()
 	f := newTalosEtcdFixture(t, true, nil)
@@ -286,8 +265,6 @@ func TestEtcdWatchEventCarriesTalosReason(t *testing.T) {
 	}
 }
 
-// Only Failed is acted on, and never in a cluster being deleted, under a restore or a Talos upgrade,
-// or paused.
 func TestEtcdWatchLeavesEtcdAlone(t *testing.T) {
 	t.Parallel()
 	for name, tc := range map[string]struct {
@@ -328,8 +305,6 @@ func TestEtcdWatchLeavesEtcdAlone(t *testing.T) {
 	}
 }
 
-// The only control-plane node of a cluster whose control plane was initialised once had etcd data,
-// which a bootstrap would replace with an empty etcd. It is rebooted instead, whatever Talos says.
 func TestEtcdWatchNeverBootstrapsAnInitialisedCluster(t *testing.T) {
 	t.Parallel()
 	for _, event := range []string{"Failed to run pre stage: failed to build initial etcd cluster: timeout", fakePullFailure} {
@@ -350,8 +325,6 @@ func TestEtcdWatchNeverBootstrapsAnInitialisedCluster(t *testing.T) {
 	}
 }
 
-// A bootstrap the only node is not ready for, as before Talos can take one, is asked for again on
-// the next look, and the node is not rebooted.
 func TestEtcdWatchBootstrapsAgainOnceTheNodeIsReady(t *testing.T) {
 	t.Parallel()
 	f := newTalosEtcdFixture(t, true, nil)
@@ -379,14 +352,11 @@ func TestEtcdWatchBootstrapsAgainOnceTheNodeIsReady(t *testing.T) {
 	if got := recorded(f.events); len(got) != 1 || !strings.Contains(got[0], "Kubehenge bootstrapped it again.") {
 		t.Errorf("events %v", got)
 	}
-	// The answer that came before Talos could take a bootstrap is not a start.
 	if got := f.machine("web-cp-0").Annotations[EtcdRepairsAnnotation]; got != `{"repairs":1}` {
 		t.Errorf("%s %q", EtcdRepairsAnnotation, got)
 	}
 }
 
-// A node whose etcd fails on every boot is started again maxEtcdRepairs times, then left Failed
-// with one event that says so, until its etcd runs again.
 func TestEtcdWatchGivesUpAfterThreeRepairs(t *testing.T) {
 	t.Parallel()
 	f := newTalosEtcdFixture(t, true, nil)
@@ -412,7 +382,6 @@ func TestEtcdWatchGivesUpAfterThreeRepairs(t *testing.T) {
 		t.Errorf("rebooted %v once etcd ran again", f.talos.rebooted)
 	}
 
-	// The only node's bootstraps count the same, within one boot.
 	g := newTalosEtcdFixture(t, true, nil)
 	g.remove("web-cp-1", "web-cp-2")
 	g.failEtcd("10.0.0.11")

@@ -16,7 +16,6 @@ import (
 	"github.com/charmbracelet/x/ansi"
 )
 
-// A container that gets no DHCP address names the VLAN as the first thing to check.
 func TestNoAddressNamesTheVLAN(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
@@ -37,7 +36,6 @@ func TestNoAddressNamesTheVLAN(t *testing.T) {
 	}
 }
 
-// The downloads need room in the work directory, checked before the first one.
 func TestWorkDirectoryNeedsRoom(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, opts{})
@@ -49,8 +47,6 @@ func TestWorkDirectoryNeedsRoom(t *testing.T) {
 	}
 }
 
-// install.sh has already checked for 1 GiB and unpacked the release (about 282 MiB) in the same
-// TMPDIR, so a directory with 1 GiB free before that still has room for what the installer adds.
 func TestWorkDirectoryCheckFollowsInstallSh(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, opts{})
@@ -62,8 +58,6 @@ func TestWorkDirectoryCheckFollowsInstallSh(t *testing.T) {
 	}
 }
 
-// A cancelled run stops waiting for the container's address at once instead of after the whole
-// two minutes.
 func TestCancelStopsTheAddressWait(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, opts{dhcp: true})
@@ -83,14 +77,12 @@ func TestCancelStopsTheAddressWait(t *testing.T) {
 	}
 }
 
-// A program ended by a signal or a lost terminal still removes the container it was making.
 func TestShutdownRemovesTheHalfMadeContainer(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, opts{dhcp: true, rootStorages: 2})
 	h.exec.on("pct exec 100 -- ip -4 -o addr show dev eth0", "")
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
-	// Enter answers the storage question and confirms the summary. Later presses fall on the run screen.
 	keys, typed := io.Pipe()
 	go func() {
 		for ctx.Err() == nil {
@@ -109,7 +101,6 @@ func TestShutdownRemovesTheHalfMadeContainer(t *testing.T) {
 		_ = typed.Close()
 	}()
 	cfg := h.session(Config{IP: "dhcp", PVEEntry: "no"}).Cfg
-	// The signal reaches the program as a cancelled context, as the one main makes for SIGTERM.
 	env := h.env()
 	tune := env.Tune
 	env.Tune = func(r *Runner) {
@@ -122,8 +113,6 @@ func TestShutdownRemovesTheHalfMadeContainer(t *testing.T) {
 	}
 }
 
-// On a dumb terminal the installer prints lines, though its questions would otherwise open the
-// full-screen guide. A terminal emulator and the Linux console get the guide.
 func TestDumbTerminalGetsPlainOutput(t *testing.T) {
 	t.Parallel()
 	for term, want := range map[string]bool{"xterm": true, "screen": true, "linux": true, "dumb": false, "": false} {
@@ -147,8 +136,6 @@ func TestDumbTerminalGetsPlainOutput(t *testing.T) {
 	}
 }
 
-// pressEnter types Enter every 50 ms until the context ends or until stop says so. The writer types
-// more keys.
 func pressEnter(ctx context.Context, stop func() bool) (*io.PipeReader, *io.PipeWriter) {
 	keys, typed := io.Pipe()
 	go func() {
@@ -166,7 +153,6 @@ func pressEnter(ctx context.Context, stop func() bool) (*io.PipeReader, *io.Pipe
 	return keys, typed
 }
 
-// syncBuffer is a screen the program writes to while the test reads it.
 type syncBuffer struct {
 	mu  sync.Mutex
 	buf strings.Builder
@@ -184,7 +170,6 @@ func (b *syncBuffer) String() string {
 	return b.buf.String()
 }
 
-// Execute takes the terminal from TERM: lines on a dumb one, the full-screen guide on xterm.
 func TestExecuteReadsTERM(t *testing.T) { //nolint:paralleltest // sets TERM and stands in for the machine
 	saved := newEnv
 	t.Cleanup(func() { newEnv = saved })
@@ -223,8 +208,6 @@ func (h *harness) env() *Env {
 	}
 }
 
-// A node whose management network is a VLAN device on a bridge (vmbr1.20) puts the container on
-// that bridge and VLAN, with the address suggestion taken from the device.
 func TestDefaultRouteOverAVLANDevice(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, opts{})
@@ -258,9 +241,6 @@ func TestDefaultRouteOverAVLANDevice(t *testing.T) {
 	}
 }
 
-// A tag on a bridge without VLAN filtering makes Proxmox VE create vmbr1v20 and take over the
-// port's .20, which would cut the node's own vmbr1.20 network. The installer refuses, and a bridge
-// and VLAN named by hand stay the administrator's call.
 func TestVLANRouteNeedsAVLANAwareBridge(t *testing.T) {
 	t.Parallel()
 	for name, c := range map[string]struct {
@@ -290,7 +270,6 @@ func TestVLANRouteNeedsAVLANAwareBridge(t *testing.T) {
 			t.Errorf("%s: the refusal lacks the cause or a fix: %v", name, err)
 		}
 	}
-	// The same bridge and VLAN named by hand cut the same network. Another VLAN does not.
 	for vlan, refused := range map[string]bool{"20": true, "30": false} {
 		h := newHarness(t, opts{})
 		h.exec.on("pvesh get /nodes/pve1/network", `[{"type":"bridge","iface":"vmbr1"},{"type":"vlan","iface":"vmbr1.20"}]`)
@@ -302,8 +281,6 @@ func TestVLANRouteNeedsAVLANAwareBridge(t *testing.T) {
 	}
 }
 
-// An Open vSwitch bridge carries tags on its ports, and an SDN VNet says itself whether it is VLAN
-// aware. Both are read from Proxmox VE, else from the interfaces files, sourced ones included.
 func TestVLANRouteOnOpenVSwitchAndSDN(t *testing.T) {
 	t.Parallel()
 	sdn := "auto vn1\niface vn1\n\tbridge_ports vmbr0.7\n\tbridge-vlan-aware yes\n"
@@ -359,7 +336,6 @@ func TestVLANDeviceNeedsABridgeAndATag(t *testing.T) {
 	}
 }
 
-// With no bridge, Open vSwitch bridge or SDN VNet there is nothing to attach the container to.
 func TestNoBridgeRefused(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, opts{})
@@ -370,7 +346,6 @@ func TestNoBridgeRefused(t *testing.T) {
 	}
 }
 
-// A template storage without room for the template is not picked while another has room.
 func TestTemplateStorageNeedsRoom(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, opts{})
@@ -391,8 +366,6 @@ func TestTemplateStorageNeedsRoom(t *testing.T) {
 	}
 }
 
-// With every template storage short of room, the one with the most free is picked, and the notice
-// does not call it the best.
 func TestShortTemplateStoragesGoByFreeSpace(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, opts{})
@@ -421,7 +394,6 @@ func TestShortTemplateStoragesGoByFreeSpace(t *testing.T) {
 	}
 }
 
-// apt keeps its own retries and gets a 20 second timeout, on the update and on the install.
 func TestAptOptions(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, opts{})
@@ -450,8 +422,6 @@ func TestInstallLinksTheBinaryOntoPctExecPath(t *testing.T) {
 	}
 }
 
-// A failed run's own cleanup and the shutdown after a signal can run at once. The container is
-// removed once.
 func TestCleanupRunsOnce(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, opts{})
@@ -470,9 +440,6 @@ func TestCleanupRunsOnce(t *testing.T) {
 	}
 }
 
-// A create that fails because another session took the id leaves that session's guest alone, a
-// second installer on the same node included. Proxmox VE refuses such a create before it makes
-// anything, with one of these two messages.
 func TestFailedCreateLeavesTheOtherGuest(t *testing.T) {
 	t.Parallel()
 	for _, refusal := range []string{
@@ -494,7 +461,6 @@ func TestFailedCreateLeavesTheOtherGuest(t *testing.T) {
 		}
 	}
 
-	// A cancel that lands while the create waits on the other installer's lock changes nothing.
 	h := newHarness(t, opts{})
 	h.exec.stall("pct create", "unable to create CT 100 - can't lock file '/run/lock/lxc/pve-config-100.lock' - got timeout\n")
 	s := prepared(t, h, Config{IP: "192.0.2.40/24", Gateway: "192.0.2.1", PVEEntry: "no"})
@@ -514,9 +480,6 @@ func TestFailedCreateLeavesTheOtherGuest(t *testing.T) {
 	}
 }
 
-// Any other failed create got past the existence check, so what it left is the installer's own.
-// A cancel during the template's extraction is the common case: Proxmox VE writes the tags only
-// after it.
 func TestCancelledCreateRemovesItsContainer(t *testing.T) {
 	t.Parallel()
 	for name, failure := range map[string]func(h *harness){
@@ -547,8 +510,6 @@ func TestCancelledCreateRemovesItsContainer(t *testing.T) {
 	}
 }
 
-// A stalled pct, such as on a hung cluster file system, holds neither the cancelled run nor its
-// cleanup past the cleanup's deadline.
 func TestStalledPctEndsAtTheDeadline(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, opts{})
@@ -582,8 +543,6 @@ func TestStalledPctEndsAtTheDeadline(t *testing.T) {
 	}
 }
 
-// A cancel during the protection step leaves a finished appliance. The message says so and how to
-// protect or remove it, and nothing destroys it.
 func TestUnprotectedApplianceIsNamed(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, opts{})
@@ -613,8 +572,6 @@ func TestUnprotectedApplianceIsNamed(t *testing.T) {
 	}
 }
 
-// An upgrade to another API address pushes the API's CA beside its places for the swap, and that
-// CA vouches for the certificate the API serves.
 func TestUpgradePushesTheAPICA(t *testing.T) {
 	t.Parallel()
 	h, r, out := upgradeHarness(t)
@@ -637,8 +594,6 @@ func TestUpgradePushesTheAPICA(t *testing.T) {
 	}
 }
 
-// Once the appliance is protected, nothing calls it unprotected or offers to destroy it: not the
-// runner, not Ctrl+C on the end screen and not a signal there.
 func TestFinishedApplianceIsLeftAlone(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, opts{})
@@ -663,7 +618,6 @@ func TestFinishedApplianceIsLeftAlone(t *testing.T) {
 		cfg := h.session(Config{IP: "dhcp", PVEEntry: "no"}).Cfg
 		streams := ioStreams{in: keys, out: screen, errs: &errs, size: []tea.ProgramOption{tea.WithWindowSize(100, 40)}}
 		go func() { ended <- executeOn(run, h.env(), &cfg, streams, true, "xterm") }()
-		// The renderer moves the cursor over blanks, so the words show without their spaces.
 		for !strings.Contains(strings.ReplaceAll(ansi.Strip(screen.String()), " ", ""), "anykeycloses") && ctx.Err() == nil {
 			time.Sleep(10 * time.Millisecond)
 		}
@@ -684,8 +638,6 @@ func TestFinishedApplianceIsLeftAlone(t *testing.T) {
 	}
 }
 
-// Ctrl+C on the failure screen keeps the failure and the container that screen said is kept, and
-// says what stays.
 func TestCtrlCOnFailureKeepsTheFailure(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, opts{dhcp: true, rootStorages: 2})
@@ -716,8 +668,6 @@ func TestCtrlCOnFailureKeepsTheFailure(t *testing.T) {
 	}
 }
 
-// An upgraded appliance that cannot be protected gets one warning with pct's own message and the
-// one fix, and is never offered for removal, since it holds the management cluster's state.
 func TestUpgradeProtectionWarning(t *testing.T) {
 	t.Parallel()
 	h, r, out := upgradeHarness(t)
@@ -733,8 +683,6 @@ func TestUpgradeProtectionWarning(t *testing.T) {
 	}
 }
 
-// One line per step says it removes the container only when there is one of the run's own to
-// remove.
 func TestPlainSaysWhatItRemoves(t *testing.T) {
 	t.Parallel()
 	for call, removes := range map[string]bool{"pct set 100 --protection 1": false, "pct start 100": true, "pct create": false} {
@@ -751,8 +699,6 @@ func TestPlainSaysWhatItRemoves(t *testing.T) {
 	}
 }
 
-// A failed run prints the end of the service's journal before it removes the container, and logs why
-// it gave up before the removal.
 func TestPlainPrintsJournalBeforeRemoval(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, opts{})
@@ -765,7 +711,6 @@ func TestPlainPrintsJournalBeforeRemoval(t *testing.T) {
 	}
 }
 
-// An API that serves its leaf alone leaves nothing to trust but that leaf, which a renewal ends.
 func TestServedLeafAloneIsPinned(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, opts{untrusted: true})

@@ -1,16 +1,6 @@
 #!/bin/sh
-# Puts a release of RKE2 or k3s where its bootstrap provider's air-gapped install takes it from, every
-# file checked first against the release's checksum file, and that file and the install script
-# against the SHA-256s Kubehenge's controller recorded when a cluster first used the release:
-#
-#   kubehenge-release [--mirror <address> [--mirror-ca <PEM file>]] rke2|k3s <version> \
-#       <checksum file's SHA-256> <install script's SHA-256> <file>...
-#
-# A mirror serves the files on GitHub's paths beneath its address:
-# <address>/<repository>/releases/download/<version>/<file> and <address>/<repository>/raw/<version>/install.sh.
 set -eu
 
-# The node's proxy, as its site settings wrote it, so a download never depends on the caller's environment.
 if [ -r /etc/kubehenge/site/proxy.env ]; then
     set -a
     # shellcheck source=/dev/null
@@ -61,11 +51,8 @@ images="/var/lib/rancher/${distribution}/agent/images"
 work=$(mktemp -d -p /var/tmp)
 trap 'rm -rf "${work}"' EXIT
 
-# fetch <url> <file>: downloads into ${work}. GitHub's release download address can answer 504 for
-# hours while its API serves the same file, so once the address fails, this and every later release
-# asset of the run comes through the API, by its tag and name. Curl takes the node's proxy
-# settings from the environment for both. The API's limit without a token is 60 requests an hour
-# per address, which is why the address is tried first.
+# GitHub's download address can answer 504 for hours while its API serves the file, so after one
+# failure every later asset of the run comes through the API.
 release_down=
 fetch() {
     if [ -n "${mirror}" ]; then
@@ -84,8 +71,6 @@ fetch() {
     esac
 }
 
-# mirror_fetch <url> <file>: a mirror's answer of "not there" ends the download at once, while one
-# that fails on the way is tried again. It may serve plain HTTP, since the pins check every file.
 mirror_fetch() {
     set -- "$1" "$2" --fail --silent --show-error --location --proto '=http,https' --retry 8 --retry-connrefused \
         --write-out '%{http_code}' --output "${work}/$2"
@@ -102,7 +87,6 @@ mirror_fetch() {
     return 1
 }
 
-# api_fetch <release download url> <file>
 api_fetch() {
     path=${1#https://github.com/}
     api="https://api.github.com/repos/${path%%/releases/download/*}/releases"

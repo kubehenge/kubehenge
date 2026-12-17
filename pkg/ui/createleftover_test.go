@@ -16,8 +16,6 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
 )
 
-// cutShort has the harness's Cluster creates and Secret deletes fail with err while *on holds, as a
-// client whose request was cancelled or ran past its deadline sees them.
 func cutShort(t *testing.T, h *harness, err error, on *bool) client.Client {
 	t.Helper()
 	kube, ok := h.kube.(client.WithWatch)
@@ -41,8 +39,6 @@ func cutShort(t *testing.T, h *harness, err error, on *bool) client.Client {
 	return kube
 }
 
-// keyLeftBehind runs a create with a key that is cut short after storing it, and returns the key
-// it left: marked with its request, and owned by nobody.
 func keyLeftBehind(t *testing.T, h *harness, b *browser, cause error) *corev1.Secret {
 	t.Helper()
 	on := true
@@ -58,9 +54,6 @@ func keyLeftBehind(t *testing.T, h *harness, b *browser, cause error) *corev1.Se
 	return s
 }
 
-// A create cut short, by its deadline or by the user, leaves its key behind. A retry while that
-// create may still be under way is refused and leaves the key alone. Once that create has ended,
-// the retry replaces the leftover with its own key, which its cluster then owns.
 func TestCreateRetryReplacesTheKeyACutShortCreateLeft(t *testing.T) {
 	t.Parallel()
 	for _, cause := range []error{context.DeadlineExceeded, context.Canceled} {
@@ -95,9 +88,6 @@ func TestCreateRetryReplacesTheKeyACutShortCreateLeft(t *testing.T) {
 	}
 }
 
-// The other way out of a cut-short create: the cluster is made without a key, and the key is stored
-// through the cluster's credential endpoint. That key is the cluster's, and the controller's sweep
-// past the grace keeps it.
 func TestCreateWithoutAKeyThenStoringOneKeepsIt(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
@@ -127,8 +117,6 @@ func TestCreateWithoutAKeyThenStoringOneKeepsIt(t *testing.T) {
 	}
 }
 
-// A create lists the nodes once for all its checks, so that a node that does not answer costs its
-// wait once against the request's deadline.
 func TestCreateListsTheNodesOnce(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)

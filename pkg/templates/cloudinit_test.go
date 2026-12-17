@@ -23,18 +23,14 @@ const (
 	configTask = "UPID:pve1:00001235:00005679:6700AB13:qmconfig:101:root@pam:"
 )
 
-// seedNode is a Proxmox VE node whose upload task runs for a few polls, as on a busy node.
 type seedNode struct {
 	t        *testing.T
 	mu       sync.Mutex
 	uploaded []byte
-	// parts are the upload form's part names in the order sent, which Proxmox VE's proxy holds
-	// to: content, checksum-algorithm, checksum, then the file.
 	parts    []string
 	content  string
 	filename string
 	polls    int
-	// attached is the drive the VM was given, and done whether the upload had ended by then.
 	attached string
 	done     bool
 }
@@ -61,7 +57,6 @@ func (n *seedNode) serve(w http.ResponseWriter, r *http.Request) {
 		data = map[string]any{}
 	case "/nodes/pve1/storage/local/upload":
 		data = n.upload(r)
-	// go-proxmox takes every field of a task from its status, as Proxmox VE sends them all.
 	case "/nodes/pve1/tasks/" + uploadTask + "/status":
 		n.polls++
 		data = map[string]any{"upid": uploadTask, "node": "pve1", "status": "running"}
@@ -150,7 +145,6 @@ func TestAttachSeedWaitsForTheUpload(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The volume descriptor's field is padded, which Label returns as it is.
 	if strings.TrimRight(fs.Label(), "\x00 ") != seedLabel {
 		t.Errorf("label %q", fs.Label())
 	}

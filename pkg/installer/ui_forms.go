@@ -15,20 +15,15 @@ import (
 	"charm.land/huh/v2"
 )
 
-// setting is one thing the installer asks, with the form that asks it and what answering does.
 type setting struct {
-	label string
-	// applies says the setting exists for the choices made so far.
+	label   string
 	applies func(m *Model) bool
-	// open says the options and the node leave it unanswered. Nil means always.
-	open   func(m *Model) bool
-	value  func(m *Model) string
-	fields func(m *Model) []huh.Field
-	// apply stores the answers. A command it returns runs before the next question.
-	apply func(m *Model) tea.Cmd
+	open    func(m *Model) bool
+	value   func(m *Model) string
+	fields  func(m *Model) []huh.Field
+	apply   func(m *Model) tea.Cmd
 }
 
-// needed says the setting still wants an answer: it applies, nothing settled it, and it is open.
 func (m *Model) needed(id string) bool {
 	st := m.table[id]
 	if st == nil || !st.applies(m) || m.answered[id] || m.given[id] {
@@ -37,14 +32,12 @@ func (m *Model) needed(id string) bool {
 	return st.open == nil || st.open(m)
 }
 
-// The order the questions come in.
 var settingOrder = []string{
 	settingAPI, settingTrust, settingFamily, settingNetwork, settingVLAN,
 	settingV4Mode, settingV4Addr, settingV4Gateway, settingV6Mode, settingV6Addr, settingV6Gateway,
 	settingDNS, settingName, settingCert, settingStorage, settingTemplate, settingEntry,
 }
 
-// The settings the summary lets the user change.
 var settingList = []string{
 	settingFamily, settingNetwork, settingVLAN, settingV4Mode, settingV4Addr, settingV4Gateway,
 	settingV6Mode, settingV6Addr, settingV6Gateway, settingDNS, settingMTU, settingCTID, settingHostname,
@@ -53,16 +46,13 @@ var settingList = []string{
 
 var storageSettings = []string{settingStorage, settingTemplate}
 
-// interfaceSettings are the questions of the Interface step.
 var interfaceSettings = []string{settingName, settingCert}
 
-// networkSettings are the settings a kept container takes by a change of its network alone.
 var networkSettings = []string{
 	settingFamily, settingNetwork, settingVLAN, settingV4Mode, settingV4Addr, settingV4Gateway,
 	settingV6Mode, settingV6Addr, settingV6Gateway, settingDNS, settingMTU,
 }
 
-// listed says the setting is shown in the list of settings.
 func (m *Model) listed(id string) bool {
 	st := m.table[id]
 	return st != nil && st.applies(m) && st.value != nil
@@ -138,7 +128,6 @@ func storageOptions(list []Storage) []huh.Option[string] {
 	return opts
 }
 
-// resetAddressing forgets the addresses and gateways when the network they belong to changed.
 func (m *Model) resetAddressing() {
 	c := &m.S.Cfg
 	for _, id := range []string{settingV4Addr, settingV4Gateway, settingV6Addr, settingV6Gateway} {
@@ -159,7 +148,6 @@ func hasV6(m *Model) bool { return m.a.family != "v4" }
 func (m *Model) static4() bool { return m.a.family != "v6" && m.a.mode4 == optStatic }
 func (m *Model) static6() bool { return m.a.family != "v4" && m.a.mode6 == optStatic }
 
-// newSettings builds the table of settings.
 func newSettings() map[string]*setting {
 	return map[string]*setting{
 		settingFamily:    familySetting(),
@@ -226,7 +214,6 @@ func familySetting() *setting {
 	}
 }
 
-// networkLabel is the network's line in the list, with the network this node uses marked.
 func (m *Model) networkLabel(n *Network) string {
 	l := n.Label()
 	if n.Name == m.S.Facts.DefaultBridge {
@@ -332,8 +319,6 @@ func v4ModeSetting() *setting {
 	}
 }
 
-// v4AddrFields asks for the static IPv4 address, filled with the free address found where there is
-// one.
 func v4AddrFields(m *Model) []huh.Field {
 	f := m.S.Facts
 	m.a.address = ""
@@ -356,7 +341,6 @@ func v4AddrFields(m *Model) []huh.Field {
 	return []huh.Field{in}
 }
 
-// validateAddress4 takes an IPv4 address with its prefix, or without one where the subnet is known.
 func validateAddress4(subnet netip.Prefix) func(string) error {
 	return func(s string) error {
 		if _, ok := ParseAddress4(s, subnet); ok {
@@ -520,7 +504,6 @@ func dnsSetting() *setting {
 	}
 }
 
-// mtuDefault names the MTU the container takes when none is given.
 const mtuDefault = "bridge default"
 
 func mtuSetting() *setting {
@@ -637,7 +620,6 @@ func templateSetting() *setting {
 	}
 }
 
-// apiOther is the choice of an API address that is not among those found.
 const apiOther = "\x00other"
 
 func apiSetting() *setting {
@@ -688,7 +670,6 @@ func apiSetting() *setting {
 	}
 }
 
-// apiFields ask for any API address, a CA file to check it against and whether to check it at all.
 func apiFields(m *Model) []huh.Field {
 	c := &m.S.Cfg
 	m.a.apiURL, m.a.apiCA, m.a.apiCheck = c.ProxmoxURL, c.ProxmoxCA, !c.Insecure
@@ -714,7 +695,6 @@ func apiFields(m *Model) []huh.Field {
 	}
 }
 
-// typedAPIURL is the API URL a typed address means: https:// and port 8006 where it names none.
 func typedAPIURL(s string) string {
 	s = strings.TrimSuffix(strings.TrimSpace(s), "/")
 	if s == "" {
@@ -820,7 +800,6 @@ func entrySetting() *setting {
 	}
 }
 
-// startRun starts the install, or its next try, and follows its events.
 func (m *Model) startRun() tea.Cmd {
 	m.stage, m.fail, m.busy = stRun, nil, ""
 	if m.S.AnswersPath != "" {
@@ -871,7 +850,6 @@ func (m *Model) onEvent(e Event) {
 	}
 }
 
-// cleanCmd removes what the run made, then sends then.
 func (m *Model) cleanCmd(then tea.Cmd) tea.Cmd {
 	m.state["remove"] = StepRunning
 	m.started["remove"] = m.now()
@@ -903,7 +881,6 @@ func (m *Model) onDone(d doneMsg) (*Model, tea.Cmd) {
 	return m.failWith(d.err)
 }
 
-// quitAndKeep leaves the container of a failed run where it is.
 func (m *Model) quitAndKeep() tea.Cmd {
 	if m.runner != nil {
 		m.runner.Keep()
@@ -911,7 +888,6 @@ func (m *Model) quitAndKeep() tea.Cmd {
 	return tea.Quit
 }
 
-// quitAndRemove leaves after removing the container, if the run made one.
 func (m *Model) quitAndRemove() tea.Cmd {
 	if m.runner == nil || !m.runner.Made() {
 		return tea.Quit
@@ -920,8 +896,6 @@ func (m *Model) quitAndRemove() tea.Cmd {
 	return tea.Batch(m.spin.Tick, m.cleanCmd(tea.Quit))
 }
 
-// lowerFirst lowers the first letter of a label in a sentence, keeping an acronym such as IPv4 and
-// the name Proxmox.
 func lowerFirst(label string) string {
 	r := []rune(label)
 	if len(r) > 1 && unicode.IsUpper(r[0]) && unicode.IsLower(r[1]) && !strings.HasPrefix(label, "Proxmox") {
@@ -930,7 +904,6 @@ func lowerFirst(label string) string {
 	return string(r)
 }
 
-// failSetting is the setting a failure names, if the installer can ask it again.
 func (m *Model) failSetting() string {
 	var u *UserError
 	var na *NoAddressError
@@ -946,14 +919,12 @@ func (m *Model) failSetting() string {
 	return u.Setting
 }
 
-// failForm asks what to do about the failure: change the setting at fault, try again, or leave.
 func (m *Model) failForm() tea.Cmd {
 	var opts []huh.Option[string]
 	if id := m.failSetting(); id != "" {
 		opts = append(opts, huh.NewOption("Change "+lowerFirst(m.table[id].label), actFix+id))
 	}
 	made := m.runner != nil && m.runner.Made()
-	// The screen says the container is kept until the user chooses, so only that choice removes it.
 	m.keep = m.keep || made
 	if m.runner != nil {
 		opts = append(opts, huh.NewOption("Try again", actRetry))
@@ -979,8 +950,6 @@ func (m *Model) failAction() tea.Cmd {
 		m.fixed, m.fixing = id, m.runner != nil
 		ids := []string{id}
 		if id == settingNetwork {
-			// A network that does not carry the address may be right with another VLAN, address or
-			// address mode, such as a static address where DHCP sends no router.
 			ids = append(ids, settingVLAN, settingV4Mode, settingV4Addr, settingV4Gateway, settingV6Mode, settingV6Addr, settingV6Gateway)
 		}
 		for _, id := range ids {
@@ -996,9 +965,6 @@ func (m *Model) failAction() tea.Cmd {
 	return m.quitAndRemove()
 }
 
-// resume starts the run again after the setting fixed was changed. A change of network is given to
-// the container that is there, and a change of the API has the steps from the network check on run
-// again in it. Another setting starts the container afresh.
 func (m *Model) resume(fixed string) tea.Cmd {
 	m.fixing = false
 	m.stage, m.busy, m.form = stDetect, "Retrying", nil

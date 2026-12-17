@@ -6,7 +6,6 @@ import { RunStages, type Stage } from "./RunStages";
 import type { UpgradeState } from "./types";
 import { Detail, sentence } from "./ui";
 
-// The screen asks the server this often, and leaves this long after a success.
 const pollEvery = 3000;
 const leaveAfter = 3000;
 const msPerSecond = 1000;
@@ -17,7 +16,6 @@ const reloadPage = (): void => {
 
 const secondsPerMinute = 60;
 
-// The updater's steps, in the order it takes them.
 const steps = [
   "Read the release index",
   "Download the release",
@@ -28,8 +26,6 @@ const steps = [
 
 type Outcome = "upgraded" | "failed" | "stopped";
 
-// outcomeOf tells how an upgrade ended from the server's answer, or undefined while it goes on. The
-// release before it is from, when known. An answer of another release is the upgrade done.
 export function outcomeOf(s: UpgradeState, from: string | undefined): Outcome | undefined {
   if (s.state === "updating") {
     return undefined;
@@ -47,7 +43,6 @@ const headings: Record<Outcome | "running", (to: string | undefined) => string> 
   stopped: (to) => (to === undefined ? "Kubehenge upgrade failed" : `Upgrade to ${to} failed`),
 };
 
-// stagesOf marks each step done, current or next. The one an upgrade failed in is the failed one.
 function stagesOf(outcome: Outcome | undefined, step: string | undefined): Stage[] {
   const at = outcome === "upgraded" ? steps.length : Math.max(0, steps.indexOf(step ?? ""));
   return steps.map((name, i) => {
@@ -61,7 +56,6 @@ function stagesOf(outcome: Outcome | undefined, step: string | undefined): Stage
   });
 }
 
-// firstSentence is the part of the updater's error that tells why, without the detail after it.
 function firstSentence(text: string): string {
   return sentence(text.trim().split(/(?<=[.!?])\s/u)[0] ?? "");
 }
@@ -70,14 +64,11 @@ function elapsedText(seconds: number): string {
   return `${Math.floor(seconds / secondsPerMinute)}:${String(seconds % secondsPerMinute).padStart(2, "0")}`;
 }
 
-// UpgradeScreen replaces the app while the appliance upgrades. It needs no session: it asks the
-// server how far the upgrade is and, once it is over, goes to the sign-in page by reloading.
 export function UpgradeScreen({
   from,
   to,
   onLeave = reloadPage,
 }: {
-  /** The release that ran when the upgrade began, when known. */
   from?: string | undefined;
   to?: string | undefined;
   onLeave?: () => void;
@@ -87,7 +78,6 @@ export function UpgradeScreen({
   const [now, setNow] = useState<UpgradeState>();
   const [target, setTarget] = useState(to);
   const [outcome, setOutcome] = useState<Outcome>();
-  // The release before the upgrade, learnt from the first answer when the page was not told.
   const [before, setBefore] = useState(from);
 
   useEffect(() => {
@@ -122,9 +112,7 @@ export function UpgradeScreen({
             setStep(s.step);
           }
         }
-      } catch {
-        // The interface is down while it restarts.
-      }
+      } catch {}
     };
     void ask();
     const poll = window.setInterval(() => {
@@ -137,7 +125,6 @@ export function UpgradeScreen({
   }, [from]);
 
   useEffect(() => {
-    // A failure stays until the reader chooses to leave.
     const t = outcome === "upgraded" ? window.setTimeout(onLeave, leaveAfter) : undefined;
     return () => window.clearTimeout(t);
   }, [outcome, onLeave]);
@@ -170,7 +157,6 @@ export function UpgradeScreen({
   );
 }
 
-// Failure says what runs now and why the upgrade did not happen.
 function Failure({ now, before }: { now: UpgradeState | undefined; before: string | undefined }): JSX.Element {
   const error = now?.error;
   return (
@@ -184,8 +170,6 @@ function Failure({ now, before }: { now: UpgradeState | undefined; before: strin
   );
 }
 
-// UpgradeGate shows the upgrade screen in place of the app once an upgrade starts, from here or from
-// anywhere the server says so.
 export function UpgradeGate({ children }: { children: ReactNode }): ReactNode {
   const [upgrading, setUpgrading] = useState<{ to?: string | undefined; from?: string | undefined }>();
   useEffect(() => {

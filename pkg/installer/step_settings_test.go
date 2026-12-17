@@ -10,7 +10,6 @@ import (
 	"github.com/spf13/pflag"
 )
 
-// --yes, --dry-run and --keep-failed reach the configuration.
 func TestRunFlags(t *testing.T) {
 	t.Parallel()
 	f := pflag.NewFlagSet("install", pflag.ContinueOnError)
@@ -36,7 +35,6 @@ func faultSetting(t *testing.T, err error) string {
 	return ""
 }
 
-// A template storage with no path names the template setting, so the installer offers to change it.
 func TestTemplateStorageWithoutPathNamesTheSetting(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, opts{})
@@ -47,8 +45,6 @@ func TestTemplateStorageWithoutPathNamesTheSetting(t *testing.T) {
 	}
 }
 
-// An id another guest took during the run names the id setting, before the create and from its
-// refusal alike.
 func TestTakenIDNamesTheSetting(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
@@ -67,7 +63,6 @@ func TestTakenIDNamesTheSetting(t *testing.T) {
 	}
 }
 
-// A container without IPv6 has it switched off once it starts, and its IPv6 address is never read.
 func TestIPv4OnlyContainerSwitchesIPv6Off(t *testing.T) {
 	t.Parallel()
 	off := "pct exec 100 -- sh -c " + ipv4OnlyScript
@@ -96,8 +91,6 @@ func TestIPv4OnlyContainerSwitchesIPv6Off(t *testing.T) {
 	}
 }
 
-// A container whose MTU is not 1500 has it set again from a hook of its own, since the container's
-// ifupdown2 resets it. The MTU is the one asked for, else the bridge's, and nothing is run for 1500.
 func TestContainerKeepsItsMTU(t *testing.T) {
 	t.Parallel()
 	for name, c := range map[string]struct {
@@ -129,7 +122,6 @@ func TestContainerKeepsItsMTU(t *testing.T) {
 	}
 }
 
-// A container that gets no IPv6 address names the IPv6 setting.
 func TestNoIPv6AddressNamesTheSetting(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, opts{})

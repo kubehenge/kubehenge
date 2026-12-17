@@ -20,8 +20,6 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/templates"
 )
 
-// The restore's record that it paused the cluster is saved before the cluster is paused, so a
-// restart between the two writes cannot leave the cluster paused for good.
 func TestEtcdRestorePausesOnlyOnceItIsRecorded(t *testing.T) {
 	t.Parallel()
 	f := newRestoreFixture(t, nil)
@@ -53,8 +51,6 @@ func TestEtcdRestorePausesOnlyOnceItIsRecorded(t *testing.T) {
 	}
 }
 
-// A restore the controller stopped in while it paused the cluster, between the two writes in
-// either order, leaves the cluster unpaused.
 func TestEtcdRestoreUnpausesAfterARestartWhilePausing(t *testing.T) {
 	t.Parallel()
 	for name, paused := range map[string]bool{"recorded, not paused": false, "recorded and paused": true} {
@@ -79,9 +75,6 @@ func hexSum(b []byte) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// A Talos reset goes on with its copy of the kept node's etcd after the controller restarted, if the
-// file is there and its checksum matches, and says so when it is not. Files of earlier processes
-// go, and the one a restore still needs stays.
 func TestTalosResetKeepsItsCopyAcrossARestart(t *testing.T) {
 	t.Parallel()
 	body := []byte("etcd of the kept node")
@@ -132,8 +125,6 @@ func TestTalosResetKeepsItsCopyAcrossARestart(t *testing.T) {
 	}
 }
 
-// A restore the controller stopped in while it handed a snapshot over takes the receiving pod
-// away.
 func TestEtcdRestoreRecoveryRemovesTheReceivingPod(t *testing.T) {
 	t.Parallel()
 	f, _ := volumeRestoreFixture(t, templates.RKE2)

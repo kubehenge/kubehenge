@@ -26,10 +26,6 @@ func auditLine(id, verb, user, stage, extra string) string {
 		`"stageTimestamp":"2026-10-13T08:30:00.123456Z"` + extra + `}`
 }
 
-// Among the API server's own lines, the audit events of people's changes become entries: a
-// Cluster's with the cluster, an impersonated change as the user acted for, and a refused one
-// marked. A GitOps tool's service account counts. The platform's controllers, nodes, access
-// reviews, leases and events are left out.
 func TestTheAuditLogReadsTheChangesPeopleMade(t *testing.T) {
 	t.Parallel()
 	log := strings.Join([]string{
@@ -96,8 +92,6 @@ func TestTheAuditLogReadsTheChangesPeopleMade(t *testing.T) {
 	}
 }
 
-// Every namespace the management cluster module puts a controller in is among the platform's, so
-// a provider the module gains never shows up in Activity as a person.
 func TestThePlatformNamespacesCoverTheModule(t *testing.T) {
 	t.Parallel()
 	files, err := filepath.Glob("../../management-cluster/*.tf")
@@ -125,8 +119,6 @@ func TestThePlatformNamespacesCoverTheModule(t *testing.T) {
 	}
 }
 
-// A line read again is kept once. A new follower starts a second before the newest change the
-// activity log holds already.
 func TestTheAuditLogKeepsEachChangeOnce(t *testing.T) {
 	t.Parallel()
 	s := &Server{}
@@ -167,7 +159,6 @@ const apiServerA = "kube-apiserver-a"
 
 var errConnectionLost = errors.New("connection lost")
 
-// auditRig is a follower of the fake API server's pods, whose ticks the test makes.
 type auditRig struct {
 	api   *apiServerFake
 	s     *Server
@@ -192,8 +183,6 @@ func (r *auditRig) tick(t *testing.T) {
 	}
 }
 
-// wait waits until done holds of the follower. It wakes on each change the follower makes to its
-// state, so `go test -timeout` is its only bound.
 func (r *auditRig) wait(t *testing.T, what string, done func(f *auditFollower) bool) {
 	t.Helper()
 	for {
@@ -212,7 +201,6 @@ func (r *auditRig) wait(t *testing.T, what string, done func(f *auditFollower) b
 	}
 }
 
-// waitRead waits until the follower has read a pod's log to the line n seconds after auditBase.
 func (r *auditRig) waitRead(t *testing.T, pod string, n int) {
 	t.Helper()
 	want := auditBase.Add(time.Duration(n) * time.Second)
@@ -221,8 +209,6 @@ func (r *auditRig) waitRead(t *testing.T, pod string, n int) {
 	})
 }
 
-// cut ends the stream on the first pod's log, with err as a connection lost and nil as a container
-// that stopped, and waits until the follower has seen it end.
 func (r *auditRig) cut(t *testing.T, err error) {
 	t.Helper()
 	r.api.end(apiServerA, err)
@@ -231,8 +217,6 @@ func (r *auditRig) cut(t *testing.T, err error) {
 
 func (r *auditRig) warnings(about string) int { return strings.Count(r.out.String(), about) }
 
-// A stream that ended opens again at the next tick, from the second of the last line read, and the
-// change written meanwhile is kept.
 func TestAnAuditStreamOpensAgainWhereTheLastEnded(t *testing.T) {
 	t.Parallel()
 	r := newAuditRig(t, apiServerA)
@@ -250,8 +234,6 @@ func TestAnAuditStreamOpensAgainWhereTheLastEnded(t *testing.T) {
 	}
 }
 
-// A change written to an open stream is kept without waiting for a tick, and each API server pod
-// has a position of its own.
 func TestAuditPositionsAreKeptPerPod(t *testing.T) {
 	t.Parallel()
 	r := newAuditRig(t, apiServerA, "kube-apiserver-b")
@@ -274,7 +256,6 @@ func TestAuditPositionsAreKeptPerPod(t *testing.T) {
 	waitAuditKept(t, r.s, "created configmaps behind")
 }
 
-// Lines the kubelet rotated away while no stream followed the log are warned about once.
 func TestAnAuditRotationGapIsWarnedAboutOnce(t *testing.T) {
 	t.Parallel()
 	r := newAuditRig(t, apiServerA)
@@ -300,15 +281,11 @@ func TestAnAuditRotationGapIsWarnedAboutOnce(t *testing.T) {
 	}
 }
 
-// ended waits until the follower has seen the stream on the first pod's log end.
 func (r *auditRig) ended(t *testing.T) {
 	t.Helper()
 	r.wait(t, "the stream to end", func(f *auditFollower) bool { return !f.pods[apiServerA].streaming() })
 }
 
-// A restarted API server's new log is read from its start. The lines its old container wrote after
-// the last read come from the previous log, each kept once. Lines are said to be lost only where
-// the kubelet no longer has them.
 func TestARestartedAPIServerKeepsItsOldContainersLastLines(t *testing.T) {
 	t.Parallel()
 	const lost = "could not read all"
@@ -408,8 +385,6 @@ func TestARestartedAPIServerKeepsItsOldContainersLastLines(t *testing.T) {
 	}
 }
 
-// An API server whose container restarted before the interface first met it still has the changes
-// made before the restart, in the previous container's log.
 func TestAnAPIServerMetAfterARestartKeepsItsOldContainersLines(t *testing.T) {
 	t.Parallel()
 	const lost = "could not read all"
@@ -462,7 +437,6 @@ func TestAnAPIServerMetAfterARestartKeepsItsOldContainersLines(t *testing.T) {
 	}
 }
 
-// runFollower runs the follower's loop with the given tick until the test ends.
 func (r *auditRig) runFollower(t *testing.T, every time.Duration) {
 	t.Helper()
 	ctx, cancel := context.WithCancel(t.Context())
@@ -477,7 +451,6 @@ func (r *auditRig) runFollower(t *testing.T, every time.Duration) {
 	})
 }
 
-// waitRounds waits until the follower's loop has gone over the API servers n times.
 func (r *auditRig) waitRounds(t *testing.T, n int64) {
 	t.Helper()
 	for range 300 {
@@ -489,8 +462,6 @@ func (r *auditRig) waitRounds(t *testing.T, n int64) {
 	t.Fatalf("waited in vain for %d rounds of the follower", n)
 }
 
-// The first management cluster has the API servers' logs followed at once, not at the next tick,
-// and the interface says so once every stream is open.
 func TestTheAuditLogIsFollowedAtOnceWhenTheClusterAppears(t *testing.T) {
 	t.Parallel()
 	r := newAuditRig(t, apiServerA)
@@ -517,7 +488,6 @@ func TestTheAuditLogIsFollowedAtOnceWhenTheClusterAppears(t *testing.T) {
 	waitAuditKept(t, r.s, "created configmaps after", "created configmaps early")
 }
 
-// A pass that cannot reach the API servers leaves it to the tick to try again.
 func TestAFailedAuditAttachIsRetriedByTheTick(t *testing.T) {
 	t.Parallel()
 	r := newAuditRig(t, apiServerA)
@@ -537,8 +507,6 @@ func TestAFailedAuditAttachIsRetriedByTheTick(t *testing.T) {
 	}
 }
 
-// A line is kept once however often it is read: on the boundary second a stream opens again at,
-// and on the streams that follow.
 func TestAnAuditLineIsNeverKeptTwice(t *testing.T) {
 	t.Parallel()
 	r := newAuditRig(t, apiServerA)
@@ -565,8 +533,6 @@ func TestAnAuditLineIsNeverKeptTwice(t *testing.T) {
 	waitAuditKept(t, r.s, want...)
 }
 
-// A stream that brings no line for a while hangs on a dead connection, so the next tick opens it
-// again.
 func TestAQuietAuditStreamOpensAgain(t *testing.T) {
 	t.Parallel()
 	r := newAuditRig(t, apiServerA)
@@ -579,7 +545,6 @@ func TestAQuietAuditStreamOpensAgain(t *testing.T) {
 	}
 	r.clock.Add(int64(auditQuiet))
 	r.tick(t)
-	// The quiet stream may still take a line written before the new one opens.
 	r.wait(t, "the stream to open again", func(*auditFollower) bool { return len(r.api.openedFrom()) == 2 })
 	r.api.add(apiServerA, 1, "after")
 	waitAuditKept(t, r.s, "created configmaps after")
@@ -588,8 +553,6 @@ func TestAQuietAuditStreamOpensAgain(t *testing.T) {
 	}
 }
 
-// A call to the management cluster that never answers neither holds up the stall check of the
-// streams already open nor runs without a bound under auditQuiet.
 func TestAHungCallDoesNotKeepAQuietAuditStreamOpen(t *testing.T) {
 	t.Parallel()
 	r := newAuditRig(t, apiServerA)
@@ -644,7 +607,6 @@ func TestAHungCallDoesNotKeepAQuietAuditStreamOpen(t *testing.T) {
 	}
 }
 
-// Switching the audit log off ends the streams.
 func TestSwitchingTheAuditLogOffEndsItsStreams(t *testing.T) {
 	t.Parallel()
 	r := newAuditRig(t, apiServerA)
@@ -668,7 +630,6 @@ func TestSwitchingTheAuditLogOffEndsItsStreams(t *testing.T) {
 	}
 }
 
-// The interface reads the audit log only once the chart says the API server writes it.
 func TestTheAuditLogIsReadOnlyWhenWritten(t *testing.T) {
 	t.Parallel()
 	on := &corev1.ConfigMap{Data: map[string]string{apiAuditLogKey: "true"}}

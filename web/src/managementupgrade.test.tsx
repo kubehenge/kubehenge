@@ -139,9 +139,7 @@ describe("the management cluster behind the appliance", () => {
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent(/Automatic upgrade failed.*It retries at the next upgrade hour\./u);
     expect(alert).toHaveTextContent("tofu apply: exit status 1");
-    // The notice at the top of the page says so too.
     expect(screen.getByText(/Running 0\.1\.0\. The automatic upgrade to 0\.2\.0 failed\./u)).toBeInTheDocument();
-    // Upgrading by hand stays open meanwhile.
     expect(screen.getByRole("button", { name: "Upgrade…" })).toBeInTheDocument();
   });
 });
@@ -175,7 +173,6 @@ describe("automatic upgrades of the management cluster", () => {
     expect(select).toHaveValue("off");
     expect(screen.queryByLabelText("Hour")).not.toBeInTheDocument();
 
-    // Taken back before switching on, nothing is kept.
     await user.selectOptions(select, "on");
     expect(screen.getByRole("button", { name: "Switch on" })).toBeDisabled();
     await user.selectOptions(select, "off");
@@ -190,7 +187,6 @@ describe("automatic upgrades of the management cluster", () => {
         passphrase: "correct horse battery staple",
       }),
     );
-    // Nothing else was timed, so the hour starts out in the browser's time zone.
     await waitFor(() =>
       expect(calls.find((c) => c.key === "PUT /api/appliance/upgrades/settings")?.body).toStrictEqual({
         policy: "off",

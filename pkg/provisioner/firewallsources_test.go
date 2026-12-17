@@ -20,8 +20,6 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/pve"
 )
 
-// firewallCluster is a Kubehenge cluster named name, with the security groups given, and its
-// ProxmoxCluster.
 func firewallCluster(name, groups string) (*clusterv1.Cluster, *unstructured.Unstructured) {
 	c := &clusterv1.Cluster{Name: name, Namespace: "team"}
 	c.Spec.Topology.ClassRef = clusterv1.ClusterClassRef{Name: "kubehenge-kubeadm", Namespace: "kubehenge-system"}
@@ -35,13 +33,10 @@ func firewallCluster(name, groups string) (*clusterv1.Cluster, *unstructured.Uns
 	return c, pc
 }
 
-// addVariable sets a cluster's variable to raw.
 func addVariable(c *clusterv1.Cluster, name, raw string) {
 	c.Spec.Topology.Variables = append(c.Spec.Topology.Variables, clusterv1.ClusterVariable{Name: name, Value: apiextensionsv1.JSON{Raw: []byte(raw)}})
 }
 
-// A firewalled cluster says when Proxmox VE's datacenter firewall is off, and Unknown when that
-// cannot be read. Once it is on, or the cluster's firewall is off, the condition goes.
 func TestFirewallSourcesWarnWhileTheDatacenterFirewallIsOff(t *testing.T) {
 	t.Parallel()
 	on, onPC := firewallCluster("on", "")
@@ -62,7 +57,6 @@ func TestFirewallSourcesWarnWhileTheDatacenterFirewallIsOff(t *testing.T) {
 		return meta.FindStatusCondition(got.Status.Conditions, FirewallInactiveCondition)
 	}
 	timeout := fmt.Errorf("reading the Proxmox VE firewall: %w", context.DeadlineExceeded)
-	// What the controller's go-proxmox client gives for a 401 and a 403, as Proxmox.APIReach wraps it.
 	revoked := fmt.Errorf("reading the Proxmox VE firewall: %w", &url.Error{Op: "Get", URL: "https://pve", Err: &pve.RefusedError{StatusCode: http.StatusUnauthorized}})
 	denied := fmt.Errorf("reading the Proxmox VE firewall: %w", &url.Error{Op: "Get", URL: "https://pve", Err: &pve.RefusedError{StatusCode: http.StatusForbidden}})
 	const sysAudit = "Kubehenge cannot read whether Proxmox VE's datacenter firewall is on, which needs Sys.Audit on /"
@@ -71,13 +65,11 @@ func TestFirewallSourcesWarnWhileTheDatacenterFirewallIsOff(t *testing.T) {
 		reach    *pve.APIReach
 		readable bool
 		err      error
-		// runs is how many passes the step makes, two where zero: a second pass over the same
-		// state records no second event.
-		runs    int
-		want    metav1.ConditionStatus
-		reason  string
-		message string
-		events  int
+		runs     int
+		want     metav1.ConditionStatus
+		reason   string
+		message  string
+		events   int
 	}{
 		{name: "datacenter off", reach: &pve.APIReach{}, readable: true, want: metav1.ConditionTrue, reason: "DatacenterFirewallOff", message: FirewallInactiveMessage, events: 1},
 		{name: "refused", want: metav1.ConditionUnknown, reason: "SysAuditMissing", message: sysAudit, events: 1},

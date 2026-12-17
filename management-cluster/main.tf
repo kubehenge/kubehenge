@@ -3,7 +3,6 @@ locals {
   has_ipv6     = contains(var.ip_families, "IPv6")
   primary_ipv6 = var.ip_families[0] == "IPv6"
 
-  # The primary family's addresses give the node count and the address Talos is reached on.
   primary_addresses = local.primary_ipv6 ? var.node_addresses_ipv6 : var.node_addresses
   nodes = [for i, address in local.primary_addresses : {
     name         = format("%s-cp-%d", var.cluster_name, i)
@@ -17,7 +16,6 @@ locals {
   # An IPv6 literal is bracketed in a URL.
   api_endpoint = "https://${strcontains(var.api_address, ":") ? "[${var.api_address}]" : var.api_address}:6443"
 
-  # The nodes' network of each family, in ip_families order.
   node_networks = [for f in var.ip_families : distinct([for a in(f == "IPv6" ? var.node_addresses_ipv6 : var.node_addresses) : cidrsubnet(a, 0, 0)])]
 
   kube = ephemeral.talos_cluster_kubeconfig.this.kubernetes_client_configuration
@@ -58,14 +56,8 @@ provider "proxmox" {
   api_token = var.proxmox_api_token
   insecure  = var.proxmox_insecure
 
-  # Proxmox VE reserves no ID it offers as the next free one, so a template build, a cluster's
-  # machine or anything else created at the same moment can be offered the same ID. When its
-  # create is refused for that, the provider retries it and takes the second refusal for a create
-  # of its own that went through: it configures and starts the other VM and keeps it in its state,
-  # to be destroyed with the node. Random IDs from a range of their own keep the nodes away from
-  # the IDs every other creator is offered. The range is the caller's, to stay inside the band an
-  # administrator reserved with the datacenter's next-id option. The provider draws from start up
-  # to, not including, end. It is provider configuration, so a VM resource's plan never sees it.
+  # Proxmox VE can offer one next free ID to two creators at once, and the provider then keeps the other creator's VM in its state.
+  # Random IDs from the caller's range, drawn from start up to but not including end, avoid it.
   random_vm_ids      = true
   random_vm_id_start = var.vm_id_range.start
   random_vm_id_end   = var.vm_id_range.end

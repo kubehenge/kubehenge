@@ -27,7 +27,6 @@ func TestBeforeClusterDeleteActsOnlyOnAClusterBeingDeleted(t *testing.T) {
 	gone.Name = "gone"
 	gone.Finalizers = []string{Finalizer}
 	gone.DeletionTimestamp = new(metav1.Now())
-	// Every removal from Rancher starts by looking for Rancher's cluster.
 	var looked atomic.Int32
 	kube := fake.NewClientBuilder().WithScheme(scheme).WithObjects(rancher, gone).WithInterceptorFuncs(interceptor.Funcs{
 		List: func(ctx context.Context, c client.WithWatch, list client.ObjectList, opts ...client.ListOption) error {
@@ -42,7 +41,6 @@ func TestBeforeClusterDeleteActsOnlyOnAClusterBeingDeleted(t *testing.T) {
 		return resp
 	}
 
-	// Rancher's cluster would take every cluster out of Rancher with it.
 	forged := rancher.DeepCopy()
 	forged.DeletionTimestamp = new(metav1.Now())
 	if resp := call(forged); resp.Status != runtimehooksv1.ResponseStatusSuccess || looked.Load() != 0 {
@@ -76,7 +74,6 @@ func TestBeforeClusterUpgradeActsOnTheStoredCluster(t *testing.T) {
 		return resp
 	}
 
-	// The Cluster stays at its version, so no upgrade moves its node images.
 	resp := call(c, "v1.37.1+rke2r1")
 	got := &clusterv1.Cluster{}
 	if err := kube.Get(t.Context(), client.ObjectKeyFromObject(c), got); err != nil {

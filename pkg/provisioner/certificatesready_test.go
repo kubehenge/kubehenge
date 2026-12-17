@@ -11,8 +11,6 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
-// The default certificate that cert-manager has not made ready for 10 minutes is a condition of
-// the Cluster with cert-manager's message, and a ready one takes it off.
 func TestDefaultCertificateNotIssuedIsAConditionAfterTenMinutes(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()

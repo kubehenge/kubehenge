@@ -22,8 +22,6 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
 )
 
-// PublicAddress is the address users reach the interface at: the one an administrator set on the
-// certificate page, or else PublicURL.
 func (s *Server) PublicAddress() string {
 	if s.Certificate != nil {
 		if set := s.Certificate.address.Load(); set != nil {
@@ -33,8 +31,6 @@ func (s *Server) PublicAddress() string {
 	return s.PublicURL
 }
 
-// loadAddress reads the public address an administrator set. One that does not read is logged and
-// left alone, and PublicURL holds. The caller holds mu.
 func (c *InterfaceCertificate) loadAddress(log *slog.Logger) {
 	raw, err := os.ReadFile(c.addressPath())
 	if errors.Is(err, fs.ErrNotExist) {
@@ -52,8 +48,6 @@ func (c *InterfaceCertificate) addressPath() string {
 	return filepath.Join(c.dir, appliance.PublicURLFile)
 }
 
-// keepAddress stores the public address, and Headlamp's callback at it, then uses it. Nil goes back
-// to PublicURL. The caller holds mu.
 func (c *InterfaceCertificate) keepAddress(address *string) error {
 	if !c.memory {
 		if err := c.storeAddress(address); err != nil {
@@ -86,14 +80,10 @@ func (c *InterfaceCertificate) storeAddress(address *string) error {
 	return c.write(appliance.PublicURLFile, []byte(*address+"\n"))
 }
 
-// addressRequest is a new public address: a DNS name or an IP address.
 type addressRequest struct {
 	Name string `json:"name"`
 }
 
-// addressHost is name as the host of a URL, lower case and without a final dot, and whether it is
-// a DNS name or an IP address. The address as the page shows it, with https:// and a final slash,
-// is taken too.
 func addressHost(name string) (string, bool) {
 	name = strings.ToLower(strings.TrimSpace(name))
 	name = strings.TrimSuffix(strings.TrimPrefix(strings.TrimPrefix(name, "https://"), "http://"), "/")
@@ -113,10 +103,8 @@ func isASCII(s string) bool {
 	return true
 }
 
-// schemeHTTPS is the scheme of every address the interface gives out or takes.
 const schemeHTTPS = "https"
 
-// withHost is address with its host replaced, keeping its port and path. https when there is none.
 func withHost(address, host string) string {
 	u, err := url.Parse(address)
 	if err != nil || u.Host == "" {
@@ -132,7 +120,6 @@ func withHost(address, host string) string {
 	return u.String()
 }
 
-// renamed is the template of a certificate for the names of old with from replaced by to.
 func renamed(old *x509.Certificate, from, to string) *x509.Certificate {
 	next := &x509.Certificate{Subject: old.Subject}
 	if addr, err := netip.ParseAddr(to); err == nil {
@@ -150,8 +137,6 @@ func renamed(old *x509.Certificate, from, to string) *x509.Certificate {
 	return next
 }
 
-// namesToMake is the certificate whose names one the appliance makes covers: the served one's, with
-// the public address first where they lack it.
 func (s *Server) namesToMake(c *InterfaceCertificate) *x509.Certificate {
 	leaf := c.served().pair.Leaf
 	if host := s.publicHost(); host != "" && leaf.VerifyHostname(host) != nil {
@@ -160,9 +145,6 @@ func (s *Server) namesToMake(c *InterfaceCertificate) *x509.Certificate {
 	return leaf
 }
 
-// setPublicAddress changes the address users reach the interface at. A certificate the appliance
-// made, self-signed or signed by its CA, is made again for the new name, and ACME orders one. Any
-// other certificate stays, and the page says when it does not cover the new name.
 func (s *Server) setPublicAddress(w http.ResponseWriter, r *http.Request, u user) {
 	c := s.certificateToChange(w, r, u)
 	if c == nil {
@@ -216,8 +198,6 @@ func (s *Server) setPublicAddress(w http.ResponseWriter, r *http.Request, u user
 	writeJSON(w, http.StatusOK, s.certificateViewOf(r.Context(), c))
 }
 
-// acmeAddressRefusal is why ACME, when it is on, orders no certificate for host, with the status to
-// answer: an IP address conflicts with ACME, and a name without a dot is not one it orders for.
 func acmeAddressRefusal(c *InterfaceCertificate, host string) (*acme.RefusalError, int) {
 	if c.acme == nil || c.acme.View() == nil {
 		return nil, 0
@@ -228,8 +208,6 @@ func acmeAddressRefusal(c *InterfaceCertificate, host string) (*acme.RefusalErro
 	return acme.CheckName(host), http.StatusUnprocessableEntity
 }
 
-// addressNotChanged answers a change cut short, with the address files, Headlamp's included, and
-// the CA put back as they were. The caller holds mu.
 func (s *Server) addressNotChanged(w http.ResponseWriter, r *http.Request, c *InterfaceCertificate, before *string, m remade, err error) {
 	if undo := errors.Join(c.keepAddress(before), m.undoCA()); undo != nil {
 		s.Log.ErrorContext(r.Context(), "putting the public address and its CA back", "error", undo)
@@ -237,16 +215,12 @@ func (s *Server) addressNotChanged(w http.ResponseWriter, r *http.Request, c *In
 	s.changeFailed(w, r, err)
 }
 
-// remade is the certificate to serve at a new address, with its source.
 type remade struct {
 	bundle *certfiles.Bundle
 	source string
-	// undoCA puts back the CA there was before one was made for the new address.
 	undoCA func() error
 }
 
-// remadeFor is the certificate to serve at host instead of the current one, none when it covers host
-// already or only its owner can make another. The caller holds mu.
 func (s *Server) remadeFor(c *InterfaceCertificate, old, host string) (remade, error) {
 	m := remade{undoCA: func() error { return nil }}
 	served := c.served()

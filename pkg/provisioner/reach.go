@@ -8,18 +8,12 @@ import (
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 )
 
-// MachineReach is which machines' templates a variable feeds through a class's patches.
 type MachineReach struct {
 	ControlPlane, Workers bool
 }
 
-// templateName finds the names a patch's Go template reads, as .name at the start of a pipeline's
-// term. A field of a value it ranges over or takes with "with" reads the same, which errs on the
-// side of saying a change replaces machines.
 var templateName = regexp.MustCompile(`(?:^|[\s({|$=,])\.([A-Za-z_][A-Za-z0-9_]*)`)
 
-// VariableReach reads, from a class's patches, which variables feed the control plane's or the
-// workers' templates: a new value there makes Cluster API replace those machines.
 func VariableReach(class *clusterv1.ClusterClass) map[string]MachineReach {
 	out := map[string]MachineReach{}
 	for i := range class.Spec.Patches {
@@ -33,7 +27,6 @@ func VariableReach(class *clusterv1.ClusterClass) map[string]MachineReach {
 	return out
 }
 
-// patchReach is which machines' templates a patch changes, and the variables it reads.
 func patchReach(p *clusterv1.ClusterClassPatch) (MachineReach, []string) {
 	var reach MachineReach
 	found := patchVariables(p.EnabledIf)
@@ -55,7 +48,6 @@ func patchReach(p *clusterv1.ClusterClassPatch) (MachineReach, []string) {
 	return reach, found
 }
 
-// patchVariables are the names a patch's Go template reads.
 func patchVariables(template string) []string {
 	found := templateName.FindAllStringSubmatch(template, -1)
 	out := make([]string, 0, len(found))
@@ -65,16 +57,10 @@ func patchVariables(template string) []string {
 	return out
 }
 
-// SingleControlPlaneRoll is the warning given before a change replaces a cluster's only control
-// plane, in the interface's plan and as the admission webhook's warning to kubectl.
 const SingleControlPlaneRoll = "Replaces the only control plane. The API stops if the old or new node fails mid-roll."
 
-// NoWorkersLeft is the warning given before a change leaves a cluster that has workers with none, in
-// the interface's plan and as the admission webhook's warning to kubectl.
 const NoWorkersLeft = "Removes every worker. Pods stay pending until one is added."
 
-// RemovesEveryWorker tells whether a change leaves a cluster that runs workers with none, even at
-// the most its autoscaler may add.
 func RemovesEveryWorker(old, c *clusterv1.Cluster) bool {
 	most := func(cl *clusterv1.Cluster) int32 {
 		var total int32
@@ -86,8 +72,6 @@ func RemovesEveryWorker(old, c *clusterv1.Cluster) bool {
 	return old != nil && most(old) > 0 && most(c) == 0
 }
 
-// rollsOnlyControlPlane tells whether a change replaces the only control plane of a cluster that
-// keeps one: a new version, or a new value of a variable its class feeds into the control plane.
 func rollsOnlyControlPlane(old, c *clusterv1.Cluster, class *clusterv1.ClusterClass) bool {
 	if old == nil {
 		return false

@@ -18,51 +18,26 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/templates"
 )
 
-// KubeadmVersionsAnnotation lists on the kubeadm ClusterClass, for each node OS, the Kubernetes
-// versions a template in the template pool has been built for, newest first, as JSON: the node OS
-// (almalinux-10) to its versions. The interface offers these: Cluster API clones with its own
-// token, so the users who create clusters need not see the pool themselves.
 const KubeadmVersionsAnnotation = "kubehenge.dev/kubeadm-versions"
 
-// NodeOSTemplatesAnnotation lists on the RKE2 and k3s ClusterClasses the node OSes the template
-// pool holds a template of their machines for, separated by commas. A cluster on another waits
-// for ever for its first VM.
 const NodeOSTemplatesAnnotation = "kubehenge.dev/node-os-templates"
 
-// TalosTemplatesAnnotation lists on the Talos ClusterClass the Talos releases a template in the
-// template pool is there for, newest first and separated by commas: a cluster starts on one of
-// these, and its new machines move to another only once it is there. Talos is its own OS, so no
-// node OS is part of it.
 const TalosTemplatesAnnotation = "kubehenge.dev/talos-templates"
 
-// TemplateVersions keeps KubeadmVersionsAnnotation, NodeOSTemplatesAnnotation,
-// TalosTemplatesAnnotation, TemplateStoragesAnnotation, NodeImageBuildsAnnotation,
-// TemplatesDownAnnotation and SnapshotStoragesAnnotation current, and TemplateNodeDownCondition
-// on the clusters.
 type TemplateVersions struct {
 	Client         client.Client
 	ClassNamespace string
 	Proxmox        *proxmox.Client
-	// Interval is how often the templates are looked at: a template built or deleted is offered or
-	// withdrawn within about that long.
-	Interval time.Duration
-	// Soak is how long a template build waits before clusters are offered it, which decides the
-	// build each cluster clones from.
-	Soak time.Duration
-	// Reader reads past any cache. Set, a line whose newest build has an older kernel than the build
-	// before is asked to be built again (retryOlder). Nil leaves that to nobody, as when the refresh
-	// is off.
-	Reader client.Reader
-	Now    func() time.Time
+	Interval       time.Duration
+	Soak           time.Duration
+	Reader         client.Reader
+	Now            func() time.Time
 
-	// loggedDown is the templates on down nodes the last look logged.
 	loggedDown string
 }
 
-// NeedLeaderElection implements manager.LeaderElectionRunnable.
 func (*TemplateVersions) NeedLeaderElection() bool { return true }
 
-// Start implements manager.Runnable.
 func (p *TemplateVersions) Start(ctx context.Context) error {
 	t := time.NewTicker(p.Interval)
 	defer t.Stop()
@@ -78,10 +53,6 @@ func (p *TemplateVersions) Start(ctx context.Context) error {
 	}
 }
 
-// PublishOffered records at once the templates the interface offers new clusters (the kubeadm
-// versions, the node OSes of RKE2 and k3s, the Talos releases), so a template just built is offered
-// without waiting for the next look. It is made for a caller with its own Proxmox VE session and
-// leaves the rest of a look to the controller.
 func (p *TemplateVersions) PublishOffered(ctx context.Context) error {
 	seen, err := listPoolTemplates(ctx, p.Proxmox)
 	if err != nil {
@@ -135,8 +106,6 @@ func (p *TemplateVersions) publishTemplates(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	// A VM on a down node is no failure: it is logged when the set changes, recorded on the classes
-	// for BeforeClusterCreate, and put on the clusters that would clone from it.
 	if now := downTemplates(seen.down); now != p.loggedDown {
 		log := ctrl.LoggerFrom(ctx).WithName("template-versions")
 		if now == "" {
@@ -173,7 +142,6 @@ func (p *TemplateVersions) publishTemplates(ctx context.Context) error {
 	return err
 }
 
-// encodeKubeadmVersions writes KubeadmVersionsAnnotation, the same for the same versions.
 func encodeKubeadmVersions(versions map[templates.NodeOS][]kubeVersion) (string, error) {
 	raw := map[string][]string{}
 	for nodeOS, list := range versions {
@@ -188,7 +156,6 @@ func encodeKubeadmVersions(versions map[templates.NodeOS][]kubeVersion) (string,
 	return string(out), nil
 }
 
-// ParseKubeadmVersions reads KubeadmVersionsAnnotation: each node OS's versions, newest first.
 func ParseKubeadmVersions(s string) (map[string][]string, error) {
 	out := map[string][]string{}
 	if err := json.Unmarshal([]byte(s), &out); err != nil {
@@ -205,7 +172,6 @@ func joinNodeOSes(list []templates.NodeOS) string {
 	return strings.Join(out, ",")
 }
 
-// annotate sets an annotation on a distribution's ClusterClass, once the chart has made it.
 func (p *TemplateVersions) annotate(ctx context.Context, distribution, key, value string) error {
 	class := &clusterv1.ClusterClass{}
 	err := p.Client.Get(ctx, client.ObjectKey{Namespace: p.ClassNamespace, Name: ClassPrefix + distribution}, class)

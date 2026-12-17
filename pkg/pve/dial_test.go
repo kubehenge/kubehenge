@@ -9,8 +9,6 @@ import (
 	"time"
 )
 
-// shortDialWait is not parallel: it sets package variables that parallel tests do not read while
-// it runs.
 func shortDialWait(t *testing.T, lookup func(context.Context, string) ([]string, error)) {
 	t.Helper()
 	oldWait, oldLookup := dialWait, lookupHost
@@ -63,7 +61,6 @@ func TestDialSlowLookupIsNotBoundByConnectWait(t *testing.T) { //nolint:parallel
 
 func TestDialTriesNextResolvedAddress(t *testing.T) { //nolint:paralleltest // sets package variables that parallel tests would race on
 	port := listenLoopback(t)
-	// 127.0.0.2 on the live port is refused, since the listener is bound to 127.0.0.1 only.
 	shortDialWait(t, func(context.Context, string) ([]string, error) {
 		return []string{"127.0.0.2", "127.0.0.1"}, nil
 	})

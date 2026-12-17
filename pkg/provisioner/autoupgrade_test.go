@@ -26,7 +26,6 @@ import (
 
 func TestWindowOpen(t *testing.T) {
 	t.Parallel()
-	// Tuesday 13 October 2026.
 	at := func(s string) time.Time {
 		tm, err := time.Parse(time.RFC3339, s)
 		if err != nil {
@@ -50,7 +49,6 @@ func TestWindowOpen(t *testing.T) {
 		{"either list counts", Window{Weekdays: []string{"Sat"}, MonthDays: []int{13}}, "2026-10-13T03:00:00Z", true},
 		{"across midnight from the day before", Window{Weekdays: []string{"Mon"}, Start: "23:00", DurationMinutes: 180}, "2026-10-13T01:00:00Z", true},
 		{"across midnight, day before not listed", Window{Weekdays: []string{"Tue"}, Start: "23:00", DurationMinutes: 180}, "2026-10-13T01:00:00Z", false},
-		// 02:00 in Berlin (CEST, UTC+2) is 00:00 UTC.
 		{"time zone", Window{Start: "02:00", DurationMinutes: 60, TimeZone: "Europe/Berlin"}, "2026-10-13T00:30:00Z", true},
 		{"time zone, UTC hour", Window{Start: "02:00", DurationMinutes: 60, TimeZone: "Europe/Berlin"}, "2026-10-13T02:30:00Z", false},
 	} {
@@ -81,7 +79,6 @@ func TestVersionsOfferNewClustersSupportedMinors(t *testing.T) {
 		!slices.Equal(o.Older, []string{"v1.33.13+k3s2", "v1.29.15+k3s1"}) || o.Stable != "v1.36.5+k3s1" {
 		t.Errorf("Versions = %+v", o)
 	}
-	// A publisher whose stable minor lags far behind its newest still has it offered.
 	o = channels(31, "v1.31.14+k3s1", "v1.35.9+k3s1", "v1.37.1+k3s1").Versions()
 	if !slices.Equal(o.Current, []string{"v1.37.1+k3s1", "v1.35.9+k3s1", "v1.31.14+k3s1"}) || len(o.Older) != 0 {
 		t.Errorf("Versions with a lagging stable = %+v", o)
@@ -99,7 +96,6 @@ func TestTarget(t *testing.T) {
 		{"v1.36.2+rke2r1", "patch", "v1.36.5+rke2r2"},
 		{"v1.36.5+rke2r2", "patch", ""},
 		{"v1.35.4+rke2r1", "minor", "v1.36.5+rke2r2"},
-		// 1.37 is not stable yet.
 		{"v1.36.5+rke2r1", "minor", "v1.36.5+rke2r2"},
 		{"v1.36.5+rke2r2", "minor", ""},
 		{"v1.36.5+rke2r1", "off", ""},
@@ -226,14 +222,10 @@ func TestKubeadmTargetsAreTemplatesTheClassSelects(t *testing.T) {
 	t.Parallel()
 	vms := []map[string]any{
 		{"vmid": 9001, "template": 1, "tags": "build-202610010000;kubeadm-v1.36.5-almalinux-10;kubehenge"},
-		// Another node OS's, which clusters on the default do not run.
 		{"vmid": 9002, "template": 1, "tags": "build-202610010000;kubeadm-v1.37.1-rocky-10;kubehenge"},
 		{"vmid": 9003, "template": 0, "tags": "build-202610010000;kubeadm-v1.37.2-almalinux-10;kubehenge"},
-		// A VM ID reused a moment ago, which the resource view still shows as the template before.
 		{"vmid": 9004, "template": 1, "tags": "build-202610010000;kubeadm-v1.38.0-almalinux-10;kubehenge"},
-		// A template that is no build, which no machine selects.
 		{"vmid": 9005, "template": 1, "tags": "kubeadm-v1.39.0-almalinux-10;kubehenge"},
-		// A node OS Kubehenge does not know.
 		{"vmid": 9006, "template": 1, "tags": "build-202610010000;kubeadm-v1.39.1-plan9-4;kubehenge"},
 	}
 	configs := map[string]any{}
@@ -267,7 +259,6 @@ func TestKubeadmTargetsAreTemplatesTheClassSelects(t *testing.T) {
 		t.Errorf("Rocky Linux channels %+v, %v", ch, err)
 	}
 
-	// The patch that picks a machine's template and the upgrader name the same node OS.
 	for _, o := range []templates.NodeOS{templates.DefaultNodeOS, rocky} {
 		if line, err := MachineLine("kubeadm", "v1.36.5", o); err != nil || !slices.Contains(line, "kubeadm-v1.36.5-"+o.String()) {
 			t.Errorf("kubeadm machines on %s select %v, %v", o, line, err)
@@ -275,7 +266,6 @@ func TestKubeadmTargetsAreTemplatesTheClassSelects(t *testing.T) {
 	}
 }
 
-// A version the user sets between the upgrader's read and its patch stands.
 func TestUpgraderNeverOverwritesAChangeMadeMeanwhile(t *testing.T) {
 	t.Parallel()
 	scheme := runtime.NewScheme()
@@ -314,7 +304,6 @@ func TestUpgraderNeverOverwritesAChangeMadeMeanwhile(t *testing.T) {
 	}
 }
 
-// upgradeRound runs one round of u, at a time inside the default window, over clusters.
 func upgradeRound(t *testing.T, u *Upgrader, clusters ...*clusterv1.Cluster) client.Client {
 	t.Helper()
 	scheme := runtime.NewScheme()
@@ -352,8 +341,6 @@ func settledRancherCluster(version, policy string) *clusterv1.Cluster {
 	return settledCluster("rancher", version, map[string]string{"upgrades": policy, "rancher": `{"install":true,"hostname":"r.example"}`})
 }
 
-// The hook and the controller allow any version where no Rancher range is set, and 0-0 parses to
-// that.
 func TestUpgraderTakesAnyVersionWhereNoRancherRangeIsSet(t *testing.T) {
 	t.Parallel()
 	unset, err := ParseKubernetesMinors("0-0")
@@ -367,8 +354,6 @@ func TestUpgraderTakesAnyVersionWhereNoRancherRangeIsSet(t *testing.T) {
 	}
 }
 
-// A hold on the next minor leaves the cluster the patch releases of its own, and says why where
-// there is nothing else to take.
 func TestRancherHoldOnTheNextMinorStillTakesPatchReleases(t *testing.T) {
 	t.Parallel()
 	releases := fixedReleases{"rke2": channels(37, "v1.36.5+rke2r1", "v1.37.1+rke2r1")}
@@ -391,8 +376,6 @@ func TestRancherHoldOnTheNextMinorStillTakesPatchReleases(t *testing.T) {
 	}
 }
 
-// Where the next minor is stable but missing from the list, as when it is unpinned, the cluster
-// still takes the newest patch of its own.
 func TestTargetTakesPatchReleasesWhereTheStableMinorIsNotListed(t *testing.T) {
 	t.Parallel()
 	ch := channels(37, "v1.35.9+rke2r1", "v1.36.5+rke2r2")
@@ -405,8 +388,6 @@ func twoVersions() []clusterv1.StatusVersion {
 	return []clusterv1.StatusVersion{{Version: "v1.36.1"}, {Version: "v1.36.2"}}
 }
 
-// The restore, the pause, the Available condition, the mixed versions and the worker rollout each
-// hold an upgrade back on their own.
 func TestEachSignOfAnUnsettledClusterHoldsAnUpgradeBack(t *testing.T) {
 	t.Parallel()
 	one, none := int32(1), int32(0)
@@ -432,7 +413,6 @@ func TestEachSignOfAnUnsettledClusterHoldsAnUpgradeBack(t *testing.T) {
 	}
 }
 
-// A paused cluster starts no automatic upgrade and says in its status that it is Paused.
 func TestPausedClusterStartsNoUpgradeAndSaysSo(t *testing.T) {
 	t.Parallel()
 	policy := map[string]string{"upgrades": `{"mode":"patch"}`}
@@ -460,7 +440,6 @@ func (f osReleases) Channels(_ context.Context, _ string, os templates.NodeOS) (
 	return f[os.String()], nil
 }
 
-// Clusters of one distribution on two node OSes get the versions of their own, in one round.
 func TestUpgraderReadsTheChannelsOfEachNodeOS(t *testing.T) {
 	t.Parallel()
 	kubeadm := func(name, osVar string) *clusterv1.Cluster {
@@ -484,7 +463,6 @@ func TestUpgraderReadsTheChannelsOfEachNodeOS(t *testing.T) {
 	}
 }
 
-// A cluster being deleted, and one of a class that is not Kubehenge's, are left alone.
 func TestUpgraderLeavesAClusterBeingDeletedOrOfAnotherClassAlone(t *testing.T) {
 	t.Parallel()
 	deleting := settledCluster("deleting", "v1.36.2+rke2r1", map[string]string{"upgrades": `{"mode":"patch"}`})

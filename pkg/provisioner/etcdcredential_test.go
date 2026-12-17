@@ -16,8 +16,6 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 )
 
-// Snapshots need the store's keys: the cluster's own, or the ones for every cluster. A cluster with
-// neither is accepted, and its snapshots wait for a key.
 func TestEtcdSnapshotsNeedKeys(t *testing.T) {
 	t.Parallel()
 	const on = `{"enabled":true,"target":"store"}`
@@ -41,7 +39,6 @@ func TestEtcdSnapshotsNeedKeys(t *testing.T) {
 		if err != nil || (tc.want == "") != (missing == "") || !strings.Contains(missing, tc.want) {
 			t.Errorf("%s: missing %q, %v", tc.name, missing, err)
 		}
-		// Whatever the keys, the cluster is accepted.
 		if err = checkEtcdSnapshots(nil, c, targetClass()); err != nil {
 			t.Errorf("%s: refused: %v", tc.name, err)
 		}
@@ -59,7 +56,6 @@ func credentialScheme(t *testing.T) *runtime.Scheme {
 	return scheme
 }
 
-// A cluster with snapshots on and no key shows why none are taken.
 func TestEtcdSnapshotsWaitForAKey(t *testing.T) {
 	t.Parallel()
 	c := etcdCluster(`{"enabled":true,"target":"store"}`)
@@ -80,7 +76,6 @@ func TestEtcdSnapshotsWaitForAKey(t *testing.T) {
 	}
 }
 
-// The wait ends as soon as a key is stored, while the control plane is still coming up.
 func TestEtcdSnapshotWaitEndsWithTheKey(t *testing.T) {
 	t.Parallel()
 	c := etcdCluster(`{"enabled":true,"target":"store"}`)
@@ -112,9 +107,6 @@ func TestEtcdSnapshotWaitEndsWithTheKey(t *testing.T) {
 	}
 }
 
-// A credential a create request stored ahead of its cluster gets the cluster of its name as its
-// owner once it exists, and goes when no cluster comes. A credential made with kubectl,
-// without the request's mark, is never adopted or deleted.
 func TestCredentialOrphans(t *testing.T) {
 	t.Parallel()
 	now := time.Date(2026, 11, 14, 12, 0, 0, 0, time.UTC)
@@ -133,12 +125,9 @@ func TestCredentialOrphans(t *testing.T) {
 	web := etcdCluster(`{"enabled":false}`)
 	web.Namespace = "team-a"
 	web.Annotations = map[string]string{CreateRequestKey: "r1"}
-	// A cluster whose mark differs from its key's, as one made without a key after a create was cut
-	// short.
 	db := etcdCluster(`{"enabled":false}`)
 	db.Namespace, db.Name, db.UID = "team-a", "db", "db-uid"
 	db.Annotations = map[string]string{CreateRequestKey: "r2"}
-	// A cluster made with kubectl beside its kubectl-made key.
 	ops := etcdCluster(`{"enabled":false}`)
 	ops.Namespace, ops.Name, ops.UID = "team-a", "ops", "ops-uid"
 	owned := ahead("web", time.Hour)
@@ -170,7 +159,6 @@ func TestCredentialOrphans(t *testing.T) {
 	if s, err := read("owned.backup"); err != nil || s.OwnerReferences[0].Name != "x" {
 		t.Errorf("an owned key: %+v, %v", s, err)
 	}
-	// The live cluster reads the key, so it stays and becomes the cluster's, whatever its mark said.
 	if s, err := read("db.backup"); err != nil || len(s.OwnerReferences) != 1 || s.OwnerReferences[0].UID != db.UID || s.Labels[CreateRequestKey] != "" {
 		t.Errorf("a key with a stale mark beside a live cluster: %+v, %v", s, err)
 	}

@@ -29,8 +29,6 @@ const (
 	testToken   = "kubehenge@pve!test=00000000-0000-0000-0000-000000000000" //nolint:gosec // test data
 )
 
-// validControllerOptions are the controller's flags as the chart passes them, every chart and image
-// pinned, with a connection to a Proxmox VE at url whose CA is caFile.
 func validControllerOptions(url, caFile string) (*controllerOptions, *pve.Config) {
 	o := &controllerOptions{
 		kubeRBACProxy: "ghcr.io/example/proxy:v1" + chartDigest, kubeVipImage: "ghcr.io/example/vip:v1" + chartDigest,
@@ -68,12 +66,10 @@ func TestStrictJSONRefusesWhatTheFlagCannotHold(t *testing.T) {
 		t.Errorf("decoded %+v", exempt)
 	}
 	for value, want := range map[string]string{
-		// A misspelt key would leave its namespaces held to the cluster's level without a word.
-		`{"alwys":["kube-system"]}`: `unknown field "alwys"`, // spellchecker:disable-line
-		// So would the part after a brace closed too early.
+		`{"alwys":["kube-system"]}`:                              `unknown field "alwys"`, // spellchecker:disable-line
 		`{"always":["kube-system"]},"calico":["calico-system"]}`: "after the first JSON value",
-		`["kube-system"]`: "cannot unmarshal array",
-		``:                "EOF",
+		`["kube-system"]`:                                        "cannot unmarshal array",
+		``:                                                       "EOF",
 	} {
 		var into provisioner.PodSecurityExempt
 		if err := strictJSON(value, &into); err == nil || !strings.Contains(err.Error(), want) {
@@ -121,9 +117,6 @@ func TestCompleteReconcilerGrantsWhatTheProxmoxSettingsDo(t *testing.T) {
 	}
 }
 
-// The controller checks every flag before it connects to the management cluster, so that a
-// mistake in the chart's values stops it with the flag's name rather than a crash loop of its
-// controllers.
 func TestControllerRefusesAFlagBeforeItStarts(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
@@ -156,7 +149,6 @@ func TestControllerRefusesAFlagBeforeItStarts(t *testing.T) {
 	}
 }
 
-// hooksManager is the part of a manager newHooks reads.
 type hooksManager struct{ manager.Manager }
 
 func (hooksManager) GetAPIReader() client.Reader { return nil } //nolint:ireturn // manager.Manager's own signature

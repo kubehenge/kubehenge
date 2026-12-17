@@ -11,18 +11,12 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
-// The bounds of what the watches write on a Cluster.
 const (
-	// watchMessageMax bounds a condition's message well below the API's own limit of 32 KiB.
-	watchMessageMax = 2048
-	// watchEventMax is the events API's limit on an event's note.
-	watchEventMax = 1024
-	// watchReadTimeout bounds what a watch asks a workload cluster or Proxmox VE about one cluster,
-	// so that one that does not answer holds up none of the others.
+	watchMessageMax  = 2048
+	watchEventMax    = 1024
 	watchReadTimeout = 15 * time.Second
 )
 
-// shorten cuts s to at most n bytes, on a character boundary, and marks that it was cut.
 func shorten(s string, n int) string {
 	if len(s) <= n {
 		return s
@@ -35,8 +29,6 @@ func shorten(s string, n int) string {
 	return s[:cut] + mark
 }
 
-// markCluster sets one of the watches' conditions on a cluster, its message shortened, as
-// setClusterCondition does.
 func markCluster(ctx context.Context, c client.Client, live client.Reader, key client.ObjectKey, condType string, cond *metav1.Condition) (*metav1.Condition, error) {
 	if cond != nil {
 		set := *cond
@@ -47,8 +39,6 @@ func markCluster(ctx context.Context, c client.Client, live client.Reader, key c
 	return setClusterCondition(ctx, c, live, key, condType, cond)
 }
 
-// newlyMarked tells whether a condition set now differs from the one before in status or reason,
-// which is when a watch records an event: the message alone moves with every look.
 func newlyMarked(before, now *metav1.Condition) bool {
 	switch {
 	case now == nil:
@@ -60,7 +50,6 @@ func newlyMarked(before, now *metav1.Condition) bool {
 	}
 }
 
-// eachCluster runs look on every cluster of Kubehenge's, logging what fails, until ctx ends.
 func eachCluster(ctx context.Context, c client.Client, classNamespace, name string, look func(context.Context, *clusterv1.Cluster) error) {
 	log := ctrl.LoggerFrom(ctx).WithName(name)
 	clusters := &clusterv1.ClusterList{}
@@ -82,7 +71,6 @@ func eachCluster(ctx context.Context, c client.Client, classNamespace, name stri
 	}
 }
 
-// every runs do at once and then every interval, until ctx ends.
 func every(ctx context.Context, interval time.Duration, do func(context.Context)) error {
 	t := time.NewTicker(interval)
 	defer t.Stop()

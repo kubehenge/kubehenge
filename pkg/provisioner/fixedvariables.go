@@ -10,26 +10,17 @@ import (
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 )
 
-// controlPlaneEndpointVariable is the virtual IP address of the cluster's API.
 const controlPlaneEndpointVariable = "controlPlaneEndpoint"
 
-// fixedVariables are the class variables that say where a cluster's disks and API address are. The
-// interface and admission both read this list, so that kubectl and GitOps hold to what the interface
-// does.
 var fixedVariables = []string{storageVariable, controlPlaneEndpointVariable}
 
-// VariableFixed tells whether the variable cannot change once the cluster exists.
 func VariableFixed(name string) bool { return slices.Contains(fixedVariables, name) }
 
-// FixedVariableRefusal is what a change of a variable that cannot change is refused with.
 func FixedVariableRefusal(name string) string {
 	return name + " cannot change after the cluster is created"
 }
 
-// validateFixed refuses an update that changes a variable VariableFixed names. The values are
-// compared as JSON, so a differently written value of the same meaning passes. An unset variable
-// counts as the class's default, which Cluster API stores on a later update of a cluster made before
-// it passed the class.
+// An unset variable counts as the class's default, which Cluster API stores on a later update.
 func validateFixed(old, c *clusterv1.Cluster, class *clusterv1.ClusterClass) field.ErrorList {
 	if old == nil {
 		return nil
@@ -46,8 +37,6 @@ func validateFixed(old, c *clusterv1.Cluster, class *clusterv1.ClusterClass) fie
 	return errs
 }
 
-// fixedValue is a cluster's value of the variable, or the class's default where the cluster sets
-// none.
 func fixedValue(c *clusterv1.Cluster, class *clusterv1.ClusterClass, name string) (any, bool, error) {
 	v, set, err := optionalVariable[any](c, name)
 	if err != nil || set || class == nil {

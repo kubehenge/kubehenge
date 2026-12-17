@@ -85,7 +85,6 @@ func TestArgoCDSignsInThroughTheClustersProviderOnly(t *testing.T) {
 		t.Errorf("sign-in with a client secret %v", oidc)
 	}
 
-	// Without a provider nobody signs in, and nobody has rights.
 	_, values = proxySpecs(t, templates.RKE2, CNI{}, &Addons{GitOps: GitOps{Enabled: true}})
 	if cm := lookup[map[string]any](t, values["web-argocd"], "configs", "cm"); cm["oidc.config"] != nil || cm["url"] != argoCDLocalURL {
 		t.Errorf("without a provider %v", cm)
@@ -325,8 +324,6 @@ func TestRevisionsAndPaths(t *testing.T) {
 	}
 }
 
-// gitOpsWorkload is a workload cluster that keeps what is applied to it and the objects of the
-// engines' CRDs, which exist once installed. FluxInstances wait for the operator to finish deleting.
 type gitOpsWorkload struct {
 	client.WithWatch
 
@@ -362,7 +359,6 @@ func newGitOpsWorkload(t *testing.T) *gitOpsWorkload {
 				return &meta.NoKindMatchError{GroupKind: o.GroupVersionKind().GroupKind()}
 			}
 			key := objectKey(o.GetKind(), o.GetNamespace(), o.GetName())
-			// The engine's status survives an apply, as it does on a server.
 			if old := w.objects[key]; old != nil {
 				if status, ok := old.Object["status"]; ok {
 					o.Object["status"] = status
@@ -456,7 +452,6 @@ func (w *gitOpsWorkload) put(o *unstructured.Unstructured) {
 	w.objects[objectKey(o.GetKind(), o.GetNamespace(), o.GetName())] = o
 }
 
-// finishDeleting stands for the Flux Operator, which lets its FluxInstance go once Flux is uninstalled.
 func (w *gitOpsWorkload) finishDeleting() {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -479,7 +474,6 @@ func secretData(t *testing.T, o *unstructured.Unstructured) map[string][]byte {
 	return s.Data
 }
 
-// gitOpsHarness reconciles one cluster against a fake workload cluster.
 type gitOpsHarness struct {
 	t        *testing.T
 	c        *clusterv1.Cluster
@@ -506,7 +500,6 @@ func (h *gitOpsHarness) run() ctrl.Result {
 	return result
 }
 
-// proxy reports whether the cluster has the HelmChartProxy named.
 func (h *gitOpsHarness) proxy(name string) bool {
 	p := &unstructured.Unstructured{}
 	p.SetGroupVersionKind(helmChartProxyGVK)
@@ -529,7 +522,6 @@ func (h *gitOpsHarness) setGitOps(value string) {
 	}
 }
 
-// keys is the cluster's GitOps Secret beside it.
 func (h *gitOpsHarness) keys() *corev1.Secret {
 	h.t.Helper()
 	keys := &corev1.Secret{}
@@ -554,7 +546,6 @@ func TestReconcileBootstrapsFluxThenSwitchesToArgoCD(t *testing.T) {
 
 func checkFluxBootstrap(t *testing.T, h *gitOpsHarness) *corev1.Secret {
 	t.Helper()
-	// Before the operator's CRDs exist, the sync waits.
 	if result := h.run(); result.RequeueAfter != waitInterval {
 		t.Errorf("does not wait for Flux's CRDs: %v", result)
 	}
@@ -585,7 +576,6 @@ func checkFluxBootstrap(t *testing.T, h *gitOpsHarness) *corev1.Secret {
 	return keys
 }
 
-// checkSwitchToArgoCD puts Argo CD in Flux's place: it starts syncing once Flux has let go.
 func checkSwitchToArgoCD(t *testing.T, h *gitOpsHarness, keys *corev1.Secret) {
 	t.Helper()
 	h.setGitOps(`{"enabled":true,"engine":"argocd","auth":"deployKey","repository":` + testRepository + `}`)
@@ -622,8 +612,6 @@ func checkSwitchToArgoCD(t *testing.T, h *gitOpsHarness, keys *corev1.Secret) {
 	}
 }
 
-// checkGitOpsSwitchedOff switches GitOps off: Applications go without their finalizers, so what
-// they deployed stays.
 func checkGitOpsSwitchedOff(t *testing.T, h *gitOpsHarness) {
 	t.Helper()
 	deployed := &unstructured.Unstructured{}
@@ -666,7 +654,6 @@ func TestReconcileWaitsForTheTokenItIsToReadWith(t *testing.T) {
 	if workload.object(fluxInstanceGVK.Kind, fluxNamespace, fluxInstanceName) != nil {
 		t.Error("syncs without its token")
 	}
-	// A Secret of another kind under the credential's name is no credential.
 	stray := &corev1.Secret{Namespace: "team-a", Name: CredentialName("web", gitOpsPurpose), Data: map[string][]byte{usernameKey: []byte("u"), passwordKey: []byte("p")}}
 	if err := kube.Create(ctx, stray); err != nil {
 		t.Fatal(err)

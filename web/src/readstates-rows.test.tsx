@@ -1,6 +1,6 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { App } from "./App";
 import { Options } from "./ClusterOptions";
@@ -10,11 +10,8 @@ import { haAnnotation } from "./Placement";
 import { signedIn, unreadable, web } from "./readstates-fixtures";
 import type { Cluster, ClusterClass } from "./types";
 
-const noop = (): void => {
-  // The rows' edits are not followed here.
-};
+const noop = vi.fn<() => void>();
 
-// A class that offers Proxmox VE HA and the CSI plugin's newest release, which wait on the storages.
 const offering: ClusterClass = {
   name: web.class,
   distribution: "rke2",

@@ -32,21 +32,16 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/predicate"
 )
 
-// Rancher is a cluster's rancher variable.
 type Rancher struct {
-	// Install puts Rancher into this cluster. Kubehenge then registers its other clusters with it.
 	Install  bool   `json:"install"`
 	Hostname string `json:"hostname,omitempty"`
-	// Register is nil when the variable leaves it out, which means yes.
-	Register *bool `json:"register,omitempty"`
+	Register *bool  `json:"register,omitempty"`
 }
 
 func (r Rancher) registers() bool { return r.Register == nil || *r.Register }
 
-// KubernetesMinors is the range of Kubernetes minor versions a release supports, both included.
 type KubernetesMinors struct{ Min, Max int }
 
-// ParseKubernetesMinors reads <min>-<max>, such as 34-36.
 func ParseKubernetesMinors(s string) (KubernetesMinors, error) {
 	lo, hi, ok := strings.Cut(s, "-")
 	m := KubernetesMinors{}
@@ -59,13 +54,11 @@ func ParseKubernetesMinors(s string) (KubernetesMinors, error) {
 	return m, nil
 }
 
-// Allows reports whether a Kubernetes version such as v1.36.5+rke2r1 is in the range.
 func (m KubernetesMinors) Allows(version string) bool {
 	minor, ok := kubernetesMinor(version)
 	return ok && minor >= m.Min && minor <= m.Max
 }
 
-// kubernetesMinor is the minor version of a Kubernetes version such as v1.36.5+rke2r1.
 func kubernetesMinor(version string) (int, bool) {
 	major, minorOn, ok := strings.Cut(strings.TrimPrefix(version, "v"), ".")
 	if !ok || major != "1" {
@@ -82,45 +75,26 @@ var (
 	settingGVK             = schema.GroupVersionKind{Group: "management.cattle.io", Version: "v3", Kind: "Setting"}
 )
 
-// shellImageEnv names the image Rancher's agent in a cluster runs its helm operations in. Without
-// it the agent takes its built-in image, named by tag alone.
 const shellImageEnv = "CATTLE_SHELL_IMAGE"
 
 const (
-	// RancherRegisteredCondition on a Cluster that registers with a Rancher says whether it is
-	// registered, and else what registration waits for or what failed.
 	RancherRegisteredCondition = "RancherRegistered"
-	// RancherRegisteredReason is its reason once Rancher has the cluster ready.
-	RancherRegisteredReason = "Registered"
-	// RancherWaitingReason is its reason while registration waits, its message saying what for.
-	RancherWaitingReason = "Waiting"
-	// RancherFailedReason is its reason when registration failed, its message giving the error.
-	RancherFailedReason = "Failed"
+	RancherRegisteredReason    = "Registered"
+	RancherWaitingReason       = "Waiting"
+	RancherFailedReason        = "Failed"
 
-	// rancherWorkspace is where Rancher keeps the clusters it manages through Fleet.
-	rancherWorkspace = "fleet-default"
-	// rancherClusterAnnotation names the Kubehenge cluster a Rancher cluster object stands for.
+	rancherWorkspace         = "fleet-default"
 	rancherClusterAnnotation = "kubehenge.dev/cluster"
-	// fieldOwner applies the Rancher agent's manifest.
-	fieldOwner = "kubehenge"
-	// registerPoll is how soon a registration Rancher is working on is looked at again: Rancher
-	// fills in a new cluster within seconds.
-	registerPoll = 5 * time.Second
-	// agentStart is how long Rancher's agent takes to connect once it is installed.
-	agentStart = 30 * time.Second
-	// remoteTimeout bounds each request to a workload cluster.
-	remoteTimeout = 30 * time.Second
+	fieldOwner               = "kubehenge"
+	registerPoll             = 5 * time.Second
+	agentStart               = 30 * time.Second
+	remoteTimeout            = 30 * time.Second
 )
 
-// rancherName names a cluster's object in Rancher: <namespace>-<name>, which alone would give a-b/c
-// and a/b-c the same name, so a hash of the identity follows. Rancher treats c-xxxxx and local as
-// clusters of its own, which this never matches.
 func rancherName(cluster *clusterv1.Cluster) string {
 	return qualifiedName(cluster.Namespace, cluster.Name)
 }
 
-// qualifiedName names something of the cluster namespace/name outside its namespace, in one DNS
-// label: <namespace>-<name> and a hash of the identity, as the name alone repeats.
 func qualifiedName(namespace, name string) string {
 	sum := sha256.Sum256([]byte(namespace + "/" + name))
 	suffix := "-" + hex.EncodeToString(sum[:])[:8]
@@ -131,7 +105,6 @@ func qualifiedName(namespace, name string) string {
 	return joined + suffix
 }
 
-// remoteConfig reads the kubeconfig Cluster API keeps for a cluster, and whether it exists yet.
 func remoteConfig(ctx context.Context, c client.Reader, cluster client.ObjectKey) (*rest.Config, bool, error) {
 	s := &corev1.Secret{}
 	err := c.Get(ctx, client.ObjectKey{Namespace: cluster.Namespace, Name: cluster.Name + "-kubeconfig"}, s)
@@ -149,20 +122,12 @@ func remoteConfig(ctx context.Context, c client.Reader, cluster client.ObjectKey
 	return config, true, nil
 }
 
-// Registrar registers every cluster built from Kubehenge's ClusterClasses with the Rancher that
-// Kubehenge installed into one of them, unless the cluster opts out, and removes it from Rancher
-// before the cluster goes. It signs in to Rancher's cluster with the kubeconfig Cluster API keeps
-// for it, so it needs no Rancher account.
 type Registrar struct {
 	Client         client.Client
 	ClassNamespace string
-	// Remotes reaches Rancher's cluster and the clusters it registers.
-	Remotes *Remotes
+	Remotes        *Remotes
 }
 
-// SetupWithManager registers the registrar. Of a cluster's status it follows only whether the
-// cluster is available, which registration waits for. When the cluster that installs Rancher
-// changes, every other cluster is looked at again, as their registration depends on it.
 func (r *Registrar) SetupWithManager(mgr ctrl.Manager) error {
 	err := ctrl.NewControllerManagedBy(mgr).
 		For(&clusterv1.Cluster{}, builder.WithPredicates(predicate.Or(
@@ -182,8 +147,6 @@ func (r *Registrar) SetupWithManager(mgr ctrl.Manager) error {
 	return nil
 }
 
-// availabilityChanged passes a cluster's creation, deletion, and every update that flips its
-// Available condition.
 var availabilityChanged = predicate.Funcs{
 	UpdateFunc: func(e event.UpdateEvent) bool {
 		available := func(o client.Object) bool {
@@ -194,9 +157,6 @@ var availabilityChanged = predicate.Funcs{
 	},
 }
 
-// Reconcile implements reconcile.Reconciler. Each look sets the cluster's
-// RancherRegisteredCondition while it is to register with a Rancher: what registration waits for or
-// what failed, or that it is registered.
 func (r *Registrar) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
 	cluster := &clusterv1.Cluster{}
 	if err := r.Client.Get(ctx, req.NamespacedName, cluster); err != nil {
@@ -223,18 +183,12 @@ func (r *Registrar) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resul
 	return res, errors.Join(err, markErr)
 }
 
-// BeforeDelete removes a cluster from Rancher before its VMs go, while Rancher can still clean up
-// inside it. For Rancher's own cluster, every registered cluster first. Done when there is nothing
-// to remove, or Rancher cannot be reached to remove it.
 func (r *Registrar) BeforeDelete(ctx context.Context, cluster *clusterv1.Cluster) (bool, error) {
-	// A rancher variable that cannot be read installs no Rancher, as RancherCluster reads it, but
-	// the cluster may have registered while it could be read.
 	v, err := rancherOf(cluster)
 	if err != nil {
 		ctrl.LoggerFrom(ctx).Error(err, "removing the cluster from Rancher as one that does not install it")
 		v = Rancher{}
 	}
-	// A Rancher being deleted still counts here, for its own clean-up.
 	found, err := r.findRancher(ctx)
 	if err != nil {
 		return false, err
@@ -258,26 +212,19 @@ func (r *Registrar) BeforeDelete(ctx context.Context, cluster *clusterv1.Cluster
 	return rs.deregister(ctx, cluster)
 }
 
-// registration is whether a cluster is to register with Rancher, and what its registration waits
-// for, if anything.
 type registration struct {
 	registers bool
 	wait      string
 }
 
-// reconcileCluster registers the cluster with Rancher, or removes it from Rancher where it opted
-// out. It says whether the cluster is to register at all, and what registration waits for.
 func (r *Registrar) reconcileCluster(ctx context.Context, cluster *clusterv1.Cluster) (ctrl.Result, registration, error) {
 	v, err := rancherOf(cluster)
 	if err != nil {
 		return ctrl.Result{}, registration{}, err
 	}
 	if v.Install {
-		// Rancher manages its own cluster as "local".
 		return ctrl.Result{}, registration{}, nil
 	}
-	// With no Rancher yet, or before this cluster is available, there is nothing to do until one
-	// of them changes, which the watches report. Nothing new registers with a Rancher being deleted.
 	found, err := r.findRancher(ctx)
 	if err != nil || found == nil || !found.DeletionTimestamp.IsZero() {
 		return ctrl.Result{}, registration{}, err
@@ -298,7 +245,6 @@ func (r *Registrar) reconcileCluster(ctx context.Context, cluster *clusterv1.Clu
 	return res, registration{registers: true, wait: wait}, r.failed(rs, err)
 }
 
-// othersOfRancher asks for every other owned cluster when the one changing installs Rancher.
 func (r *Registrar) othersOfRancher(ctx context.Context, o client.Object) []ctrl.Request {
 	c, ok := o.(*clusterv1.Cluster)
 	if !ok || !Owns(c, r.ClassNamespace) {
@@ -322,17 +268,14 @@ func (r *Registrar) othersOfRancher(ctx context.Context, o client.Object) []ctrl
 	return reqs
 }
 
-// findRancher finds the cluster Kubehenge installed Rancher into, or nil when there is none.
 func (r *Registrar) findRancher(ctx context.Context) (*clusterv1.Cluster, error) {
 	clusters := &clusterv1.ClusterList{}
-	// Only read, the Rancher cluster included.
 	if err := r.Client.List(ctx, clusters, client.UnsafeDisableDeepCopy); err != nil {
 		return nil, fmt.Errorf("listing clusters: %w", err)
 	}
 	return RancherCluster(clusters.Items, r.ClassNamespace), nil
 }
 
-// connect reaches the cluster Rancher runs in, and reports false while it is not available.
 func (r *Registrar) connect(ctx context.Context, found *clusterv1.Cluster) (*rancherSide, bool, error) {
 	if !meta.IsStatusConditionTrue(found.Status.Conditions, clusterv1.AvailableCondition) {
 		return nil, false, nil
@@ -344,8 +287,6 @@ func (r *Registrar) connect(ctx context.Context, found *clusterv1.Cluster) (*ran
 	return &rancherSide{cluster: found, config: reached.config, client: reached.client}, true, nil
 }
 
-// optOut removes a cluster that opted out from Rancher, looking again until Rancher has let go of
-// it.
 func (r *Registrar) optOut(ctx context.Context, rs *rancherSide, cluster *clusterv1.Cluster) (ctrl.Result, error) {
 	done, err := rs.deregister(ctx, cluster)
 	if err != nil || !done {
@@ -354,7 +295,6 @@ func (r *Registrar) optOut(ctx context.Context, rs *rancherSide, cluster *cluste
 	return ctrl.Result{}, nil
 }
 
-// failed passes err on, first dropping the client to Rancher's cluster it may have come from.
 func (r *Registrar) failed(rs *rancherSide, err error) error {
 	if err != nil {
 		r.Remotes.forget(rs.cluster)
@@ -362,8 +302,6 @@ func (r *Registrar) failed(rs *rancherSide, err error) error {
 	return err
 }
 
-// register makes the cluster's object in Rancher, then installs into the cluster the agent Rancher
-// makes for it. It says what registration waits for, or "" once Rancher has the cluster ready.
 func (r *Registrar) register(ctx context.Context, rs *rancherSide, cluster *clusterv1.Cluster) (ctrl.Result, string, error) {
 	log := ctrl.LoggerFrom(ctx).WithValues("rancher", client.ObjectKeyFromObject(rs.cluster))
 	ctx = ctrl.LoggerInto(ctx, log)
@@ -401,10 +339,8 @@ func (r *Registrar) register(ctx context.Context, rs *rancherSide, cluster *clus
 	return r.installAgent(ctx, rs, cluster, rc)
 }
 
-// rancherAgentWait is what registration waits for while Rancher makes the cluster's agent.
 const rancherAgentWait = "waits for Rancher to make the cluster's agent"
 
-// installAgent installs Rancher's agent into the cluster once Rancher has made it.
 func (r *Registrar) installAgent(ctx context.Context, rs *rancherSide, cluster *clusterv1.Cluster, rc *unstructured.Unstructured) (ctrl.Result, string, error) {
 	internal, _, _ := unstructured.NestedString(rc.Object, "status", "clusterName")
 	if internal == "" {
@@ -425,15 +361,12 @@ func (r *Registrar) installAgent(ctx context.Context, rs *rancherSide, cluster *
 	return ctrl.Result{RequeueAfter: agentStart}, "waits for Rancher's agent to connect", nil
 }
 
-// rancherSide is the cluster Rancher runs in, as the registrar reaches it.
 type rancherSide struct {
 	cluster *clusterv1.Cluster
 	config  *rest.Config
 	client  client.Client
 }
 
-// create makes the cluster's object in Rancher. With no rkeConfig, Rancher imports the cluster
-// rather than provisioning it. Rancher gives its agents in the cluster no requests of their own.
 func (rs *rancherSide) create(ctx context.Context, key client.ObjectKey, cluster *clusterv1.Cluster) (ctrl.Result, error) {
 	rc := &unstructured.Unstructured{}
 	rc.SetGroupVersionKind(provisioningClusterGVK)
@@ -451,9 +384,6 @@ func (rs *rancherSide) create(ctx context.Context, key client.ObjectKey, cluster
 	return ctrl.Result{RequeueAfter: registerPoll}, nil
 }
 
-// rancherClusterSpec is the spec of a cluster's object in Rancher: what its cluster agent, its
-// Fleet agent and the Rancher webhook the cluster agent installs beside them request. Rancher hands
-// the webhook's to the cluster through the cluster's own rancher-config ConfigMap.
 func rancherClusterSpec() map[string]any {
 	agent := func() map[string]any {
 		return map[string]any{"overrideResourceRequirements": reserved(cpu10m, memory64Mi)}
@@ -465,9 +395,6 @@ func rancherClusterSpec() map[string]any {
 	}
 }
 
-// withShellImage gives a cluster's agent in Rancher the shell image Rancher itself is set to, which
-// Kubehenge pins by digest, and tells whether that changed rc. An empty setting leaves the agent
-// its built-in image, as Rancher's own.
 func (rs *rancherSide) withShellImage(ctx context.Context, rc *unstructured.Unstructured) (bool, error) {
 	setting := &unstructured.Unstructured{}
 	setting.SetGroupVersionKind(settingGVK)
@@ -502,11 +429,6 @@ func (rs *rancherSide) withShellImage(ctx context.Context, rc *unstructured.Unst
 	return true, nil
 }
 
-// agentManifest fetches the manifest of Rancher's agent for a cluster, nil until Rancher has made
-// it. It goes through the Rancher cluster's API server to Rancher's service, so the management
-// cluster needs neither Rancher's hostname nor its CA. The registration token travels in the
-// path, as with every way Rancher offers the manifest. Whoever can read that cluster's audit log
-// can read the token's Secret too.
 func (rs *rancherSide) agentManifest(ctx context.Context, internal string) ([]byte, error) {
 	token := &unstructured.Unstructured{}
 	token.SetGroupVersionKind(registrationTokenGVK)
@@ -520,7 +442,6 @@ func (rs *rancherSide) agentManifest(ctx context.Context, internal string) ([]by
 	manifestURL, _, _ := unstructured.NestedString(token.Object, "status", "manifestUrl")
 	secretName, _, _ := unstructured.NestedString(token.Object, "status", "tokenSecretName")
 	if manifestURL == "" || secretName == "" {
-		// Rancher makes no URL while its server-url setting is empty.
 		return nil, nil
 	}
 	secret := &corev1.Secret{}
@@ -547,8 +468,6 @@ func (rs *rancherSide) agentManifest(ctx context.Context, internal string) ([]by
 	return body, nil
 }
 
-// deregister removes a cluster from Rancher, which first runs its clean-up in the cluster through
-// the agent. Done once Rancher has let go of it.
 func (rs *rancherSide) deregister(ctx context.Context, cluster *clusterv1.Cluster) (bool, error) {
 	rc := &unstructured.Unstructured{}
 	rc.SetGroupVersionKind(provisioningClusterGVK)
@@ -571,8 +490,6 @@ func (rs *rancherSide) deregister(ctx context.Context, cluster *clusterv1.Cluste
 	return false, nil
 }
 
-// deregisterAll removes every cluster Kubehenge registered from Rancher, as Rancher's own cluster
-// goes. Done once none is left.
 func (rs *rancherSide) deregisterAll(ctx context.Context) (bool, error) {
 	list := &unstructured.UnstructuredList{}
 	list.SetGroupVersionKind(provisioningClusterGVK.GroupVersion().WithKind("ClusterList"))
@@ -599,11 +516,6 @@ func (rs *rancherSide) deregisterAll(ctx context.Context) (bool, error) {
 	return done, nil
 }
 
-// RancherCluster is the cluster whose Rancher every other registers with: of the clusters built
-// from the ClusterClasses in classNamespace that install it, the one created first, or nil if none
-// does. Only one may install it, which the hooks and the interface enforce. Should a client set it
-// on a second one anyway, the first keeps the role and the second gets no Rancher, rather than
-// every cluster's registration and deletion stopping on the conflict.
 func RancherCluster(clusters []clusterv1.Cluster, classNamespace string) *clusterv1.Cluster {
 	var found *clusterv1.Cluster
 	for i := range clusters {
@@ -621,7 +533,6 @@ func RancherCluster(clusters []clusterv1.Cluster, classNamespace string) *cluste
 	return found
 }
 
-// createdBefore orders clusters by creation, by name within the same second.
 func createdBefore(a, b *clusterv1.Cluster) bool {
 	if !a.CreationTimestamp.Equal(&b.CreationTimestamp) {
 		return a.CreationTimestamp.Before(&b.CreationTimestamp)
@@ -629,7 +540,6 @@ func createdBefore(a, b *clusterv1.Cluster) bool {
 	return a.Namespace+"/"+a.Name < b.Namespace+"/"+b.Name
 }
 
-// applyManifest applies every object of a YAML stream to a cluster.
 func applyManifest(ctx context.Context, config *rest.Config, manifest []byte) error {
 	c, err := client.New(config, client.Options{})
 	if err != nil {

@@ -16,9 +16,6 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
-// The activity log takes the lines logged with a user, with their cluster and other attributes,
-// marks those that carry an error as failed without its text, and takes none logged without a user
-// or as an error.
 func TestTheActivityLogKeepsWhatUsersDid(t *testing.T) {
 	t.Parallel()
 	l := newActivityLog(t.TempDir())
@@ -53,7 +50,6 @@ func TestTheActivityLogKeepsWhatUsersDid(t *testing.T) {
 	}
 }
 
-// Past its size the file keeps the newer half, and nothing older than activityKept.
 func TestTheActivityLogStaysBounded(t *testing.T) {
 	t.Parallel()
 	l := newActivityLog(t.TempDir())
@@ -80,8 +76,6 @@ func TestTheActivityLogStaysBounded(t *testing.T) {
 	}
 }
 
-// The appliance's activity is for those who see all of Proxmox VE's configuration, a cluster's
-// for those who see the cluster, with the management cluster's events of its objects.
 func TestActivityShowsWhoDidWhat(t *testing.T) {
 	t.Parallel()
 	h, _ := healthHarness(t)

@@ -24,68 +24,43 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
-// talosAPIPort is where every Talos node serves its API.
 const talosAPIPort = 50000
 
-// TalosNode is what the controller does on one Talos node through its API.
 type TalosNode interface {
-	// Install writes a release's installer image to the node's disk, for its next boot.
 	Install(ctx context.Context, image string) error
-	// Reboot restarts the node.
 	Reboot(ctx context.Context) error
-	// EtcdSnapshot streams a snapshot of the etcd member on a control-plane node, with the
-	// member's etcd release.
 	EtcdSnapshot(ctx context.Context) (io.ReadCloser, string, error)
-	// BootID tells one boot of the node from the next.
 	BootID(ctx context.Context) (string, error)
-	// WipeEtcd resets the node without leaving etcd first, wiping its EPHEMERAL partition and etcd's
-	// data with it, and reboots it. Its machine configuration stays.
 	WipeEtcd(ctx context.Context) error
-	// Service is the state of one of the node's services, by its Talos name ("etcd", "kubelet").
 	Service(ctx context.Context, name string) (TalosService, error)
-	// UploadEtcdSnapshot hands the node the snapshot BootstrapRecovered restores etcd from.
 	UploadEtcdSnapshot(ctx context.Context, snapshot io.Reader) error
-	// BootstrapRecovered starts etcd on the node as a cluster of one from the uploaded snapshot, a
-	// database without etcd's checksum.
 	BootstrapRecovered(ctx context.Context) error
 	TalosEtcdNode
 	Close() error
 }
 
-// TalosEtcdNode is what the controller reads, maintains and starts of the etcd member on one node.
 type TalosEtcdNode interface {
-	// Bootstrap starts etcd on the node as a new, empty cluster of one. Talos refuses it while
-	// etcd's data directory holds anything.
 	Bootstrap(ctx context.Context) error
-	// EtcdMember is the state of the etcd member on the node, and its alarms. Name is left empty.
 	EtcdMember(ctx context.Context) (EtcdMember, error)
-	// EtcdMembers is the cluster's member list as the node's etcd has it.
 	EtcdMembers(ctx context.Context) ([]EtcdListed, error)
-	// EtcdDefragment defragments the etcd member on the node.
 	EtcdDefragment(ctx context.Context) error
-	// EtcdDisarm clears the etcd alarms.
 	EtcdDisarm(ctx context.Context) error
 }
 
-// TalosService is a service on a Talos node: its state as Talos names it, whether it is healthy,
-// and the first line of its last event, which says why it Failed when it did.
 type TalosService struct {
 	State   string
 	Healthy bool
 	Event   string
 }
 
-// EtcdListed is a member of etcd's member list.
 type EtcdListed struct {
 	ID      uint64
 	Name    string
 	Learner bool
 }
 
-// errTalosNotReady is a node's refusal of a call it takes later in its boot.
 var errTalosNotReady = errors.New("the node is not ready for it yet")
 
-// notReady marks the errors of a node that is still booting, or not answering, as errTalosNotReady.
 func notReady(err error) error {
 	switch status.Code(err) { //nolint:exhaustive // every other code is a failure of its own
 	case codes.FailedPrecondition, codes.Unavailable:
@@ -94,17 +69,12 @@ func notReady(err error) error {
 	return err
 }
 
-// TalosDialer reaches one Talos node at its address with a cluster's talosconfig.
 type TalosDialer func(ctx context.Context, clientConfig []byte, address string) (TalosNode, error)
 
-// TalosconfigSecret is the Secret CABPT keeps a Talos cluster's talosconfig in, under the key
-// TalosconfigKey.
 func TalosconfigSecret(cluster string) string { return cluster + "-talosconfig" }
 
-// TalosconfigKey is the key of the talosconfig in TalosconfigSecret.
 const TalosconfigKey = "talosconfig"
 
-// readTalosconfig reads a Talos cluster's talosconfig.
 func readTalosconfig(ctx context.Context, r client.Reader, namespace, cluster string) ([]byte, error) {
 	s := &corev1.Secret{}
 	if err := r.Get(ctx, client.ObjectKey{Namespace: namespace, Name: TalosconfigSecret(cluster)}, s); err != nil {
@@ -117,9 +87,6 @@ func readTalosconfig(ctx context.Context, r client.Reader, namespace, cluster st
 	return data, nil
 }
 
-// DialTalos is the TalosDialer of the Talos API itself. The node is its own endpoint: Talos
-// advises against reaching nodes through the control plane's virtual address, which moves while
-// the node holding it reboots.
 func DialTalos(ctx context.Context, raw []byte, address string) (TalosNode, error) { //nolint:ireturn // a TalosDialer, which tests stand in for with nodes of their own
 	n, err := connectTalos(ctx, raw, address)
 	if err != nil {
@@ -146,24 +113,18 @@ type talosNode struct {
 	address string
 }
 
-// systemContainerd is the containerd Talos pulls its own images into, the installer's among them.
 var systemContainerd = &common.ContainerdInstance{Driver: common.ContainerDriver_CRI, Namespace: common.ContainerdNamespace_NS_SYSTEM}
 
-// talosStallTimeout is how long an install goes without a word from the node before it is given
-// up as stalled. A node whose VM is gone cannot end the stream, and while data is unacknowledged
-// TCP's keepalive does not notice either. The kernel gives up only after about 15 minutes.
+// A dead VM cannot end the stream and TCP keepalive misses unacknowledged data for about 15 minutes.
 const talosStallTimeout = 3 * time.Minute
 
-// errTalosStalled ends an install the node stopped reporting on.
 var errTalosStalled = fmt.Errorf("no word from the node for %s", talosStallTimeout)
 
-// talosPullError is a failed pull of the installer, before anything on the node has changed.
 type talosPullError struct{ err error }
 
 func (e *talosPullError) Error() string { return e.err.Error() }
 func (e *talosPullError) Unwrap() error { return e.err }
 
-// stallGuard is ctx ended with errTalosStalled once heard has not been called for d. stop ends it.
 func stallGuard(ctx context.Context, d time.Duration) (context.Context, func(), func()) {
 	sctx, cancel := context.WithCancelCause(ctx)
 	t := time.AfterFunc(d, func() { cancel(errTalosStalled) })
@@ -183,7 +144,6 @@ func (n *talosNode) Install(ctx context.Context, image string) error {
 	return err
 }
 
-// lastMessages are the installer's last few messages, which say why it failed.
 func lastMessages(said []string) string {
 	const kept = 5
 	if len(said) > kept {
@@ -250,7 +210,6 @@ func (n *talosNode) Service(ctx context.Context, name string) (TalosService, err
 	s := services[0].Service
 	state := TalosService{State: s.GetState(), Healthy: s.GetHealth().GetHealthy()}
 	if events := s.GetEvents().GetEvents(); len(events) > 0 {
-		// Talos's message can span lines, such as an image pull's, while a restore's status is one.
 		state.Event, _, _ = strings.Cut(strings.TrimSpace(events[len(events)-1].GetMsg()), "\n")
 	}
 	return state, nil
@@ -264,8 +223,6 @@ func (n *talosNode) UploadEtcdSnapshot(ctx context.Context, snapshot io.Reader) 
 }
 
 func (n *talosNode) BootstrapRecovered(ctx context.Context) error {
-	// The snapshot is the database without the checksum etcd appended, which its revision moving on
-	// changed. The controller checked the snapshot against it and against the store's.
 	if err := n.c.Bootstrap(ctx, &machine.BootstrapRequest{RecoverEtcd: true, RecoverSkipHashCheck: true}); err != nil {
 		return fmt.Errorf("%s: restoring etcd from the snapshot: %w", n.address, notReady(err))
 	}
@@ -314,7 +271,6 @@ func (n *talosNode) EtcdMembers(ctx context.Context) ([]EtcdListed, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%s: etcd member list: %w", n.address, notReady(err))
 	}
-	// One node was asked, so one message answers.
 	messages := resp.GetMessages()
 	if len(messages) == 0 {
 		return nil, nil
@@ -341,8 +297,6 @@ func (n *talosNode) EtcdDisarm(ctx context.Context) error {
 	return nil
 }
 
-// talosSnapshot streams a snapshot through the Talos API of the first control-plane node that
-// answers. Talos does not say the store's revision, which the snapshot is recorded without.
 func (d *EtcdDialer) talosSnapshot(ctx context.Context, cluster *clusterv1.Cluster) (*EtcdStream, error) {
 	if d.Talos == nil {
 		return nil, errors.New("this controller does not reach Talos nodes")
@@ -382,7 +336,6 @@ func (d *EtcdDialer) talosSnapshot(ctx context.Context, cluster *clusterv1.Clust
 	return nil, errors.Join(errs...)
 }
 
-// closeBoth closes the snapshot's stream, then the connection it came over.
 type closeBoth struct {
 	io.ReadCloser
 

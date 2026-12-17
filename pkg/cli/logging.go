@@ -16,17 +16,13 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/log/zap"
 )
 
-// logLevels are the levels --log-level takes, as zap and slog both name them.
 var logLevels = []string{"debug", "info", "warn", "error"}
 
-// logOptions are the logging flags of the commands that run as services.
 type logOptions struct {
 	level       string
 	development bool
 }
 
-// addFlags adds the flags, whose defaults the environment gives, so that the appliance's own
-// appliance.env sets them for its unit.
 func (l *logOptions) addFlags(f *pflag.FlagSet, development string) {
 	level := os.Getenv("KUBEHENGE_LOG_LEVEL")
 	if level == "" {
@@ -44,9 +40,6 @@ func (l *logOptions) check() error {
 	return nil
 }
 
-// zapLogger is the controller's logger. It stays in JSON in development too, so that nothing a user
-// sends can forge a line: development only adds stack traces from warnings on, and panics on the
-// lines zap calls DPanic.
 func (l *logOptions) zapLogger() (logr.Logger, error) {
 	if err := l.check(); err != nil {
 		return logr.Logger{}, err
@@ -58,19 +51,14 @@ func (l *logOptions) zapLogger() (logr.Logger, error) {
 	return zap.New(zap.Level(level), zap.JSONEncoder(), func(o *zap.Options) { o.Development = l.development }), nil
 }
 
-// controllerLogMu serialises setControllerLogger. controller-runtime's logger is one per process,
-// and two commands run in the same process, as tests run them in parallel, race inside SetLogger.
 var controllerLogMu sync.Mutex
 
-// setControllerLogger makes logger the one controller-runtime logs to.
 func setControllerLogger(logger logr.Logger) {
 	controllerLogMu.Lock()
 	defer controllerLogMu.Unlock()
 	ctrl.SetLogger(logger)
 }
 
-// slogLogger is the interface's logger, in JSON. Development adds where in the code each line was
-// logged.
 func (l *logOptions) slogLogger(w io.Writer) (*slog.Logger, error) {
 	if err := l.check(); err != nil {
 		return nil, err

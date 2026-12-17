@@ -1,9 +1,4 @@
 #!/bin/sh
-# Unit test of keep_management_credentials in test/e2e/common.sh, against a stand-in curl that
-# answers as the appliance does: it keeps the credentials and leaves the setup's status for
-# job_was, as test/e2e/appliance.sh calls them in turn.
-#
-#   test/unit/keep-credentials.sh
 set -eu
 
 here=$(dirname "$0")
@@ -14,7 +9,6 @@ mkdir "${root}/bin" "${root}/work"
 . "${here}/../e2e/common.sh"
 
 passes=0 failures=0
-# same <what> <wanted> <got>. Not expect, which common.sh's setup_status calls.
 same() {
     if [ "$3" = "$2" ]; then
         passes=$((passes + 1))
@@ -24,9 +18,6 @@ same() {
     fi
 }
 
-# A curl that answers /api/setup with a finished setup, and /api/setup/credential with the asked
-# credential's YAML, or with ${root}/refused's status and an error when that file exists. Each
-# credential asked for is a line of ${root}/asked.
 cat > "${root}/bin/curl" << EOF
 #!/bin/sh
 out= url= data=
@@ -62,8 +53,6 @@ PATH="${root}/bin:${PATH}"
 work=${root}/work ui=https://appliance.example ca=/dev/null admin_csrf=t passphrase=p
 KUBEHENGE_E2E_KEEP=${root}/keep
 
-# after_setup: job_ended, keep_management_credentials and job_was, as appliance.sh runs them,
-# leaving their status in status, their errors in errors and the credentials asked for in asked.
 after_setup() {
     rm -f "${root}/asked"
     status=0

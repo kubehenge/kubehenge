@@ -23,14 +23,10 @@ import (
 )
 
 const (
-	// maxImport bounds an export bundle, which carries the management cluster's encrypted state.
 	maxImport = 64 << 20
-	// specEvery is how often the clusters' specs are compared with those stored.
 	specEvery = time.Minute
 )
 
-// dismissBackupWarning silences the warning that the management cluster's etcd is not backed up,
-// for those who may set the backups up.
 func (s *Server) dismissBackupWarning(w http.ResponseWriter, r *http.Request, u user) {
 	if !s.mayBackUpManagement(w, r, u) {
 		return
@@ -47,7 +43,6 @@ func (s *Server) dismissBackupWarning(w http.ResponseWriter, r *http.Request, u 
 	writeJSON(w, http.StatusOK, s.managementBackupsOf())
 }
 
-// exportManagement hands out the export bundle, encrypted with a passphrase the user sets.
 func (s *Server) exportManagement(w http.ResponseWriter, r *http.Request, u user) {
 	var req struct {
 		Passphrase       string `json:"passphrase"`
@@ -76,8 +71,6 @@ func (s *Server) exportManagement(w http.ResponseWriter, r *http.Request, u user
 	_, _ = w.Write(bundle)
 }
 
-// importManagement puts an export into an appliance with no management cluster, so that it can
-// restore the management cluster's etcd from the target.
 func (s *Server) importManagement(w http.ResponseWriter, r *http.Request, u user) {
 	var req struct {
 		Bundle           []byte `json:"bundle"`
@@ -115,7 +108,6 @@ func (s *Server) importManagement(w http.ResponseWriter, r *http.Request, u user
 	writeJSON(w, http.StatusOK, v)
 }
 
-// recreateManagement makes the management cluster's VMs again and restores a snapshot into them.
 func (s *Server) recreateManagement(w http.ResponseWriter, r *http.Request, u user) {
 	var req struct {
 		Passphrase string `json:"passphrase"`
@@ -141,8 +133,6 @@ func (s *Server) recreateManagement(w http.ResponseWriter, r *http.Request, u us
 	writeJSON(w, http.StatusAccepted, a.Current())
 }
 
-// recreationTicket checks that the user may make the management cluster again and reserves the
-// passphrase's tries, then renews the user's ticket for the run, which needs its whole life.
 func (s *Server) recreationTicket(w http.ResponseWriter, r *http.Request, u user) (*pve.Ticket, func(bool), bool) {
 	saved := s.Appliance.SavedSettings()
 	if saved == nil {
@@ -165,8 +155,6 @@ func (s *Server) recreationTicket(w http.ResponseWriter, r *http.Request, u user
 	return ticket, done, true
 }
 
-// recoverManagement makes a lost management cluster again from the backup volume, or the
-// appliance's copy where the volume holds none.
 func (s *Server) recoverManagement(w http.ResponseWriter, r *http.Request, u user) {
 	var req struct {
 		Passphrase string `json:"passphrase"`
@@ -191,9 +179,6 @@ func (s *Server) recoverManagement(w http.ResponseWriter, r *http.Request, u use
 	writeJSON(w, http.StatusAccepted, s.Appliance.Current())
 }
 
-// clusterSpec hands out a cluster's spec as the backup target keeps it, to those who may see the
-// cluster. A Secret's values are in it sealed with the appliance's recovery key, and the spec's
-// first line says so.
 func (s *Server) clusterSpec(w http.ResponseWriter, r *http.Request, u user) {
 	c, _, ok := s.cluster(w, r, u)
 	if !ok {
@@ -214,8 +199,6 @@ func (s *Server) clusterSpec(w http.ResponseWriter, r *http.Request, u user) {
 	_, _ = io.Copy(w, bytes.NewReader(raw))
 }
 
-// specSealer seals Secrets' values with the appliance's recovery key. Without an appliance a spec
-// holds no value.
 func (s *Server) specSealer() provisioner.SecretSealer {
 	if s.Appliance == nil {
 		return nil
@@ -223,7 +206,6 @@ func (s *Server) specSealer() provisioner.SecretSealer {
 	return s.Appliance.SealSpecSecret
 }
 
-// createRequestOf is the wizard's request for the cluster an exported spec describes.
 func createRequestOf(c *clusterv1.Cluster) createRequest {
 	t := &c.Spec.Topology
 	req := createRequest{
@@ -251,8 +233,6 @@ func createRequestOf(c *clusterv1.Cluster) createRequest {
 	return req
 }
 
-// storeClusterSpecs keeps every cluster's spec in the management backups' target, after a change
-// to it. A spec whose bytes are the stored ones is not written again.
 func (s *Server) storeClusterSpecs(ctx context.Context) {
 	if s.Appliance == nil {
 		return
@@ -268,7 +248,6 @@ func (s *Server) storeClusterSpecs(ctx context.Context) {
 	}
 }
 
-// storeSpecsOnce writes the specs that differ from stored, which it updates.
 func (s *Server) storeSpecsOnce(ctx context.Context, stored map[string]string) {
 	kube := s.currentKube()
 	if kube == nil || s.Appliance.EtcdBackups().Settings == nil {
@@ -310,7 +289,6 @@ func (s *Server) storeSpecsOnce(ctx context.Context, stored map[string]string) {
 	}
 }
 
-// unownedVMs reads the controller's list of the VMs in Kubehenge's pools that no Cluster owns.
 func (s *Server) unownedVMs(ctx context.Context, kube client.Client) *provisioner.UnownedVMs {
 	cm := &corev1.ConfigMap{}
 	if err := kube.Get(ctx, client.ObjectKey{Namespace: s.ClassNamespace, Name: provisioner.UnownedVMsName}, cm); err != nil {

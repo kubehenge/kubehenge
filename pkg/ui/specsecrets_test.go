@@ -25,16 +25,12 @@ import (
 
 var sealedValue = regexp.MustCompile(provisioner.SealedSecretAnnotation + `: (\S+)`)
 
-// typedSecrets are the credentials a user types into the interface for the cluster web. Their
-// values must reach the spec sealed and come back with the cluster.
 var typedSecrets = map[string]string{ //nolint:gosec // fixed test values
 	"/api/clusters/default/web/credentials/backup":      `{"values":{"accessKeyID":"AKIA-web","secretAccessKey":"backup-secret-value"}}`,
 	"/api/clusters/default/web/credentials/gitops":      `{"values":{"username":"deploy","password":"gitops-token-value"}}`,
 	"/api/clusters/default/web/credentials/oidc-client": `{"values":{"clientSecret":"oidc-secret-value"}}`,
 }
 
-// controllerSecrets are what the controller makes beside a cluster and a rebuilt one cannot do
-// without, and the Secrets it makes again, which a spec must leave out.
 var (
 	controllerSecrets = map[string]string{
 		"web-gitops": "deploy-key-value", "web-backup-keys": "backup-keys-value",
@@ -67,8 +63,6 @@ func specRequest(t *testing.T, spec string, withoutSecrets bool) string {
 	return string(raw)
 }
 
-// providerSecrets are the Secrets each distribution's providers keep beside a Cluster, by their
-// pinned sources, with the type and labels Cluster API gives them.
 var providerSecrets = map[string][]string{
 	"kubeadm": {"ca", "etcd", "proxy", "sa"},
 	"rke2":    {"ca", "cca", "peer-etcd", "etcd", "token"},
@@ -185,7 +179,6 @@ func TestSpecSecretsOpenOfflineWithAnExtraRecipientsKey(t *testing.T) {
 		opened = append(opened, map[string]any{"namespace": secrets[i].Namespace, "name": secrets[i].Name, "data": data})
 	}
 
-	// Another recipient rewrites the spec, though no value changed.
 	second, err := age.GenerateHybridIdentity()
 	if err != nil {
 		t.Fatal(err)
@@ -202,7 +195,6 @@ func TestSpecSecretsOpenOfflineWithAnExtraRecipientsKey(t *testing.T) {
 		}
 	}
 
-	// The appliance lost its key, and the client opens the Secrets with the key it keeps.
 	if err = os.Remove(filepath.Join(a.Dir, "etcd-backup", "spec-recovery.key")); err != nil {
 		t.Fatal(err)
 	}
@@ -221,8 +213,6 @@ func TestSpecSecretsOpenOfflineWithAnExtraRecipientsKey(t *testing.T) {
 	}
 }
 
-// checkRestored asserts that every wanted Secret came back with its value, that a typed credential
-// kept its type, labels and annotations, and that the Secrets the controller makes again did not.
 func checkRestored(t *testing.T, h *harness, want map[string]string) {
 	t.Helper()
 	ctx := t.Context()
@@ -310,7 +300,6 @@ func TestSpecSecretsAreSealedStoredAndRestoredWithTheCluster(t *testing.T) {
 		t.Fatalf("the download: %s", spec)
 	}
 
-	// The same appliance, and so its key, restores every Secret with the cluster.
 	cleanWeb(t, h, names)
 	expect(t, dev.do("POST", "/api/cluster-specs", specRequest(t, spec, false)), http.StatusCreated)
 	want := map[string]string{
@@ -320,7 +309,6 @@ func TestSpecSecretsAreSealedStoredAndRestoredWithTheCluster(t *testing.T) {
 	}
 	checkRestored(t, h, want)
 
-	// A Secret of another cluster in a spec is refused, before anything is written.
 	cleanWeb(t, h, names)
 	foreign := spec + "---\napiVersion: v1\nkind: Secret\nmetadata:\n  name: other-gitops\n  namespace: default\n"
 	expect(t, dev.do("POST", "/api/cluster-specs", specRequest(t, foreign, true)), http.StatusUnprocessableEntity)
@@ -328,7 +316,6 @@ func TestSpecSecretsAreSealedStoredAndRestoredWithTheCluster(t *testing.T) {
 		t.Error("a refused request left Secrets behind")
 	}
 
-	// Another appliance's key, and no key at all, refuse and name the Secrets.
 	other, err := age.GenerateHybridIdentity()
 	if err != nil {
 		t.Fatal(err)

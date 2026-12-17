@@ -319,7 +319,6 @@ describe("a cluster's options", () => {
     const save = within(dialog).getByRole("button", { name: "Add to plan" });
     expect(within(dialog).queryByLabelText("Routers")).not.toBeInTheDocument();
     await user.selectOptions(within(dialog).getByLabelText("Announce protocol"), "bgp");
-    // A problem shows only once its field has been touched, and Save waits for it to go.
     expect(within(dialog).getByLabelText("Routers")).not.toHaveAccessibleDescription(/Enter at least one router/u);
     expect(save).toHaveAttribute("aria-disabled", "true");
     const asn = within(dialog).getByLabelText("Cluster AS number");

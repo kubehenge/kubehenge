@@ -17,26 +17,20 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
 )
 
-// sectionAlerts is the health page's list of the alerts firing in the cluster's Alertmanager.
 const sectionAlerts = "alerts"
 
-// alertsShown bounds the alerts listed, the worst and oldest first.
 const alertsShown = 100
 
-// alertView is one alert firing in the cluster, as Alertmanager has it.
 type alertView struct {
-	Name string `json:"name"`
-	// Title is the name in plain words, such as "Pod crash looping" for KubePodCrashLooping.
+	Name      string    `json:"name"`
 	Title     string    `json:"title"`
 	Severity  string    `json:"severity"`
 	Namespace string    `json:"namespace,omitempty"`
 	Summary   string    `json:"summary,omitempty"`
 	Since     time.Time `json:"since"`
-	// Silenced says Alertmanager holds the alert back under a silence, anyone's.
-	Silenced bool `json:"silenced,omitempty"`
+	Silenced  bool      `json:"silenced,omitempty"`
 }
 
-// alertmanagerAlert is what Alertmanager's API v2 answers of an alert.
 type alertStatus struct {
 	SilencedBy []string `json:"silencedBy"`
 }
@@ -48,18 +42,14 @@ type alertmanagerAlert struct {
 	Status      alertStatus       `json:"status"`
 }
 
-// alertSeverities are the alert severities the page lists, as its own. kube-prometheus-stack's
-// Watchdog and InfoInhibitor, and its info alerts, are not.
 var alertSeverities = map[string]string{"critical": severityError, "warning": severityWarning}
 
-// monitored tells whether the cluster runs the monitoring add-on.
 func monitored(c *clusterv1.Cluster) bool {
 	var m provisioner.Monitoring
 	raw := variableValue(c, "monitoring")
 	return raw != nil && json.Unmarshal(raw, &m) == nil && m.Enabled
 }
 
-// workloadAlerts reads what fires in the cluster's Alertmanager, as the alerts identity.
 func (s *Server) workloadAlerts(ctx context.Context, kube client.Client, c *clusterv1.Cluster) ([]alertmanagerAlert, error) {
 	w, why, err := s.healthWorkload(ctx, kube, c, provisioner.IdentityAlerts)
 	switch {
@@ -81,7 +71,6 @@ func (s *Server) workloadAlerts(ctx context.Context, kube client.Client, c *clus
 	return alerts, nil
 }
 
-// alertsSection lists the alerts that fire, and adds each to what needs a look.
 func alertsSection(wl *workloadRead, a *attention) section[alertView] {
 	s := section[alertView]{Items: []alertView{}}
 	if wl.alertsErr != nil {
@@ -122,16 +111,12 @@ func alertsSection(wl *workloadRead, a *attention) section[alertView] {
 	return s
 }
 
-// namesListedPod tells whether a summary is about a pod that already has its own row, so that one
-// pod is not listed twice as an error and as an alert. The alert stays in the Alerts list.
 func namesListedPod(rows []attentionView, summary string) bool {
 	return slices.ContainsFunc(rows, func(r attentionView) bool {
 		return r.Pod != nil && strings.Contains(summary, r.Pod.Namespace+"/"+r.Pod.Name)
 	})
 }
 
-// alertTitle writes an alert's CamelCase name as plain words, without the Kube prefix of the
-// kube-prometheus rules: KubePodCrashLooping becomes "Pod crash looping".
 func alertTitle(name string) string {
 	text := camelWords(strings.TrimPrefix(name, "Kube"))
 	if text == "" {
@@ -140,7 +125,6 @@ func alertTitle(name string) string {
 	return strings.ToUpper(text[:1]) + text[1:]
 }
 
-// camelWords reads a camelCase or CamelCase name as lower-case words.
 func camelWords(name string) string {
 	var words []string
 	start := 0

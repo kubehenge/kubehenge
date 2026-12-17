@@ -39,7 +39,6 @@ func TestRunsListWhatRunsAndWhatFailedLately(t *testing.T) {
 	finished := now.Add(-30 * time.Minute)
 	two := cluster("default", "two")
 	two.Annotations = map[string]string{
-		// A snapshot of three hours ago is long done, and leaves the list.
 		provisioner.EtcdSnapshotAnnotation: stamp(provisioner.EtcdSnapshot{Name: "old.db.age", Time: now.Add(-3 * time.Hour)}),
 		provisioner.EtcdRestoreStatusAnnotation: stamp(provisioner.EtcdRestoreStatus{
 			Snapshot: "x.db.age", RequestedAt: now.Add(-40 * time.Minute), Started: now.Add(-40 * time.Minute),
@@ -103,7 +102,6 @@ func TestRunsListWhatRunsAndWhatFailedLately(t *testing.T) {
 	if r := admin[2]; r.Error != "the target refused the upload" {
 		t.Errorf("snapshot %+v", r)
 	}
-	// Runs that keep no log of their own show the cluster's events from where they could have begun.
 	since := func(r *runView) string {
 		if r.EventsSince == nil {
 			return "none"
@@ -122,12 +120,10 @@ func TestRunsListWhatRunsAndWhatFailedLately(t *testing.T) {
 		t.Errorf("the upgrade, which keeps its own steps, reads events since %s", got)
 	}
 
-	// The appliance's work is for those who may set it up, and other clusters' for those who see them.
 	if got := ids(runsOf("viewer@pve")); !slices.Equal(got, []string{"etcd-restore/default/one running", "etcd-snapshot/default/one failed"}) {
 		t.Errorf("viewer's runs = %q", got)
 	}
 
-	// A day later the failure has waited long enough.
 	h.clock = now.Add(26 * time.Hour)
 	if got := ids(runsOf("admin@pve")); !slices.Equal(got, []string{"etcd-restore/default/one running"}) {
 		t.Errorf("a day later = %q", got)

@@ -10,8 +10,6 @@ import (
 	"testing"
 )
 
-// A datacenter without an http_proxy line, or with the line commented out, leaves the downloads
-// direct. It sets the proxy variables, so it does not run in parallel.
 func TestDatacenterOptionsWithoutAProxyLeaveDownloadsDirect(t *testing.T) {
 	t.Setenv("https_proxy", "")
 	t.Setenv("HTTPS_PROXY", "")
@@ -35,8 +33,6 @@ func TestDatacenterOptionsWithoutAProxyLeaveDownloadsDirect(t *testing.T) {
 	}
 }
 
-// The fetcher of an installer on a datacenter with a proxy sends its requests to that proxy, and
-// one on a datacenter without sends them straight to the host.
 func TestFetcherFollowsTheDatacenterProxy(t *testing.T) {
 	var via string
 	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -66,8 +62,6 @@ func TestFetcherFollowsTheDatacenterProxy(t *testing.T) {
 	}
 }
 
-// The proxy of the datacenter's options reaches the appliance's apt, which reads it from a file of
-// its own, with the credentials the datacenter holds.
 func TestDatacenterProxyReachesTheAppliancesApt(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, opts{})
@@ -91,8 +85,6 @@ func TestDatacenterProxyReachesTheAppliancesApt(t *testing.T) {
 	}
 }
 
-// A proxy only the installer's shell names is not seen from the container, so apt gets it too, and
-// a failed install names it.
 func TestEnvironmentProxyReachesTheAppliancesApt(t *testing.T) {
 	t.Setenv("HTTP_PROXY", "")
 	t.Setenv("http_proxy", "")

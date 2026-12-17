@@ -19,8 +19,6 @@ import (
 	"github.com/kubehenge/kubehenge/test/integration"
 )
 
-// classVersions are a Kubernetes version of each class's form, with the variables its clusters
-// cannot go without beyond the Proxmox VE ones.
 var classVersions = map[string]struct {
 	version string
 	vars    map[string]string
@@ -31,10 +29,6 @@ var classVersions = map[string]struct {
 	"kubehenge-talos":   {"v1.36.5", map[string]string{TalosVersionVariable: `"v1.14.5"`}},
 }
 
-// startClusterAPI starts an API server with Cluster API's Cluster and ClusterClass webhooks and
-// ClusterClass controller and Kubehenge's own Cluster validation beside them, as a management
-// cluster runs them, and installs the charts with them answering, so that Cluster API checks
-// Kubehenge's classes as they are applied.
 func startClusterAPI(t *testing.T, values ...string) (*integration.API, *Hooks) {
 	t.Helper()
 	objects, webhooks := apiObjects(t, values...)
@@ -49,8 +43,6 @@ func startClusterAPI(t *testing.T, values ...string) (*integration.API, *Hooks) 
 	return api, hooks
 }
 
-// clusterOf is a cluster of class with one control plane and one worker on a network of its own,
-// 10.0.<net>.0/24, with vars on top.
 func clusterOf(class, name string, net int, vars map[string]string) *clusterv1.Cluster {
 	c := &clusterv1.Cluster{
 		Namespace: "team-a", Name: name,
@@ -73,7 +65,6 @@ func clusterOf(class, name string, net int, vars map[string]string) *clusterv1.C
 	return withAddons(c, vars)
 }
 
-// roomy gives a cluster machines with room for any add-on, Rancher included.
 var roomy = map[string]string{
 	"controlPlaneMachine": `{"cores":8,"memoryMiB":16384}`,
 	"workerMachine":       `{"cores":8,"memoryMiB":32768}`,
@@ -88,19 +79,11 @@ func storedVariable(c *clusterv1.Cluster, name string) string {
 	return ""
 }
 
-// TestIntegrationClusterAPIChecksTheClasses holds every CEL rule of the classes' variables to what
-// Cluster API makes of it with its own defaulting and checks, and Kubehenge's validation beside it:
-// each refuses what it should and lets through a cluster that meets it, a cluster of the class's
-// defaults passes every rule, and the rules on changes hold on update, also for values Cluster API
-// filled in from a default. A class Cluster API has not passed yet, as every class is before its
-// first cluster brings up its providers and templates, has its clusters' variables checked by
-// Kubehenge instead.
 func TestIntegrationClusterAPIChecksTheClasses(t *testing.T) { //nolint:paralleltest // starts an API server and ends every child process of the binary after it
 	api, _ := startClusterAPI(t, "testdata/clusterapi-values.yaml")
 	c := api.Client
 	ctx := context.Background()
 
-	// Cluster API's webhook lets a cluster of a class it has not passed through unchecked.
 	deployKey := map[string]string{gitopsVariable: `{"enabled":true,"auth":"deployKey",` + repository + `}`}
 	if err := c.Create(ctx, clusterOf("kubehenge-k3s", "unpassed", 1, deployKey), client.DryRunAll); !apierrors.IsInvalid(err) ||
 		!strings.Contains(err.Error(), "A deploy key reads the repository over ssh://.") {
@@ -109,7 +92,6 @@ func TestIntegrationClusterAPIChecksTheClasses(t *testing.T) { //nolint:parallel
 	if err := c.Create(ctx, clusterOf("kubehenge-k3s", "unpassed", 1, map[string]string{"cni": `"weave"`}), client.DryRunAll); !apierrors.IsInvalid(err) || !strings.Contains(err.Error(), "weave") {
 		t.Errorf("a CNI the class does not offer, before Cluster API has passed the class: %v", err)
 	}
-	// Made before Cluster API has passed the class, it never had its defaults stored.
 	early := clusterOf("kubehenge-k3s", "early", 1, nil)
 	if err := c.Create(ctx, early); err != nil {
 		t.Fatalf("a cluster of the class's defaults, before Cluster API has passed the class: %v", err)
@@ -136,7 +118,6 @@ func TestIntegrationClusterAPIChecksTheClasses(t *testing.T) { //nolint:parallel
 			if err := c.Get(ctx, client.ObjectKeyFromObject(cluster), got); err != nil {
 				t.Fatal(err)
 			}
-			// Cluster API stores each default it filled in, which the rules on changes then hold.
 			for _, name := range []string{"cni", "cis", "controlPlaneMachine", "workerMachine"} {
 				if storedVariable(got, name) == "" {
 					t.Errorf("%s was not filled in from its default", name)
@@ -181,8 +162,6 @@ func TestIntegrationClusterAPIChecksTheClasses(t *testing.T) { //nolint:parallel
 	checkFIPSRules(ctx, t, c)
 }
 
-// checkFIPSRules has the API server take FIPS mode on RKE2 alone, as pkg/templates.FIPSDistribution
-// does, and on the releases built in it.
 func checkFIPSRules(ctx context.Context, t *testing.T, c client.Client) {
 	t.Helper()
 	fips := map[string]string{NodeOSVariable: `{"family":"rocky","release":"10","fips":true}`}
@@ -200,9 +179,6 @@ func checkFIPSRules(ctx context.Context, t *testing.T, c client.Client) {
 	}
 }
 
-// checkUnstoredDefaults holds the rules on a cluster made before Cluster API passed its class, whose
-// defaults were never stored. The CNI it runs stays. CIS hardening, off by default, may still be
-// switched on. That change goes last, as Cluster API then stores every default.
 func checkUnstoredDefaults(ctx context.Context, t *testing.T, c client.Client, early *clusterv1.Cluster) {
 	t.Helper()
 	for _, v := range []struct{ name, value string }{{"cni", `"cilium"`}, {"cis", `true`}} {
@@ -224,8 +200,6 @@ func checkUnstoredDefaults(ctx context.Context, t *testing.T, c client.Client, e
 	}
 }
 
-// checkDefaultsWithEachCNI has the API server admit a cluster of the class's defaults with each CNI
-// the class offers, as a cluster of its defaults with its own CNI is.
 func checkDefaultsWithEachCNI(ctx context.Context, t *testing.T, c client.Client, class string, net int) {
 	t.Helper()
 	for _, cni := range classCNIs(ctx, t, c, class) {
@@ -240,7 +214,6 @@ func checkDefaultsWithEachCNI(ctx context.Context, t *testing.T, c client.Client
 	}
 }
 
-// classCNIs are the values of the class's cni variable, each as JSON.
 func classCNIs(ctx context.Context, t *testing.T, c client.Client, name string) []string {
 	t.Helper()
 	class := &clusterv1.ClusterClass{}
@@ -261,7 +234,6 @@ func classCNIs(ctx context.Context, t *testing.T, c client.Client, name string) 
 	return cnis
 }
 
-// classRanges are the pod and service ranges each class's distribution uses by default.
 var classRanges = map[string]string{
 	"kubehenge-kubeadm": "10.244.0.0/16 10.96.0.0/12",
 	"kubehenge-rke2":    "10.42.0.0/16 10.43.0.0/16",
@@ -273,16 +245,11 @@ func rangesOf(c *clusterv1.Cluster) string {
 	return strings.Join(c.Spec.ClusterNetwork.Pods.CIDRBlocks, ",") + " " + strings.Join(c.Spec.ClusterNetwork.Services.CIDRBlocks, ",")
 }
 
-// withVariable sets a variable of the cluster, in place of one it has.
 func withVariable(c *clusterv1.Cluster, name, raw string) *clusterv1.Cluster {
 	c.Spec.Topology.Variables = slices.DeleteFunc(c.Spec.Topology.Variables, func(v clusterv1.ClusterVariable) bool { return v.Name == name })
 	return withAddons(c, map[string]string{name: raw})
 }
 
-// checkKubectlRanges holds a cluster created without the interface, with kubectl or GitOps, to the
-// ranges the interface's get: the distribution's own where they are clear of the nodes, other ones
-// where not, and for a Cilium cluster ranges clear of the other clusters'; and to the same refusals
-// of the ranges asked for.
 func checkKubectlRanges(ctx context.Context, t *testing.T, c client.Client) {
 	t.Helper()
 	crowded := func(name string) *clusterv1.Cluster {
@@ -298,7 +265,6 @@ func checkKubectlRanges(ctx context.Context, t *testing.T, c client.Client) {
 		t.Errorf("nodes in 10.42.0.0/15: ranges %s, want ones clear of them", got)
 	}
 
-	// early, of the k3s class, holds 10.42.0.0/16 and 10.43.0.0/16.
 	cilium := clusterOf("kubehenge-rke2", "cilium", 4, map[string]string{"cni": `"cilium"`})
 	if err := c.Create(ctx, cilium, client.DryRunAll); err != nil {
 		t.Fatalf("a Cilium cluster: %v", err)
@@ -324,8 +290,6 @@ func checkKubectlRanges(ctx context.Context, t *testing.T, c client.Client) {
 	}
 }
 
-// celRule is one of the classes' CEL rules: variables that break it, which Cluster API refuses with
-// its message, and variables that meet it, which pass both webhooks.
 type celRule struct {
 	variable  string
 	message   string
@@ -492,9 +456,6 @@ var celRules = []celRule{
 	},
 }
 
-// checkRulesOnChanges holds the rules on changes to a cluster: the CNI stays as created, also where
-// Cluster API filled it in from its default, CIS hardening once on stays on, and Loki's volume only
-// grows.
 func checkRulesOnChanges(ctx context.Context, t *testing.T, c client.Client) {
 	t.Helper()
 	cluster := clusterOf("kubehenge-k3s", "changes", 3, roomy)

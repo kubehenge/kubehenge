@@ -1,25 +1,11 @@
 #!/bin/sh
-# Installs Kubehenge's appliance on a Proxmox VE node: a small unprivileged Debian container running
-# Kubehenge's web interface, which then sets up the management cluster from the browser.
-#
-# Run as root in the node's shell:
-#
-#   sh install.sh [options]
-#
-# This script downloads the release it carries, checks it against its checksum and hands over to
-# `kubehenge install`, which asks its questions on a terminal and installs. `sh install.sh --help`
-# lists the options. --release <file> --sha256 <hex> installs a local release archive instead of
-# the published one.
 set -eu
 
-# The release this script installs, and the OpenTofu the installer runs the management-cluster
-# module with.
 KUBEHENGE_VERSION=0.1.0
 KUBEHENGE_SHA256=
 # renovate: datasource=github-release-attachments depName=opentofu/opentofu
 TOFU_TAG=v1.13.11
 TOFU_SHA256=a1a6709a90d0e83a8ad8108df9a1aeec7e9d33127670e5a4ccbe244125a79e44
-# The unpacked release needs 1 GiB beside the downloaded archive.
 work_kib=1048576
 
 fail() {
@@ -27,7 +13,6 @@ fail() {
     exit 1
 }
 
-# proxy_label <proxy URL>: scheme://host:port of it, without credentials or path, as safe to print.
 proxy_label() {
     case "$1" in
         *://*)
@@ -43,9 +28,7 @@ proxy_label() {
     printf '%s://%s' "${label_scheme}" "${label_rest%%/*}"
 }
 
-# read_download_proxy <datacenter options file>: sets $download_proxy to the HTTP proxy of Proxmox
-# VE's datacenter options, empty when the environment names one (curl reads that itself) or none is
-# set. It is passed to curl alone: exported, it would send the requests to the container and to the
+# The proxy goes to curl alone: exported, it would send the requests to the container and to the
 # Proxmox VE API through the proxy too.
 read_download_proxy() {
     download_proxy=''
@@ -56,13 +39,9 @@ read_download_proxy() {
     echo "kubehenge: downloading through ${shown}, the HTTP proxy of the datacenter options"
 }
 
-# fetch <url> <file> <SHA-256> <what it is>: downloads and checks a file, with a progress bar on a
-# terminal. Any failed transfer is tried again, a connection reset mid-way included, which --retry
-# alone leaves out. HTTPS only.
-# GitHub's release download address can answer 504 for hours while its API serves the same file, so
-# once that address fails, the file comes through the API, by its tag and name, over the same proxy.
-# The API's limit without a token is 60 requests an hour per address, which is why the address is
-# tried first.
+# Any failed transfer is tried again, a connection reset mid-way included, which --retry alone leaves out.
+# GitHub's release download address can answer 504 for hours while its API serves the file, so the file then
+# comes through the API.
 fetch() {
     progress=-s
     [ ! -t 2 ] || progress=--progress-bar
@@ -97,8 +76,6 @@ fetch() {
     echo "$4: checksum verified"
 }
 
-# release_asset <release download url> <file> <progress option>: a GitHub release asset through the
-# API. GITHUB_TOKEN is sent when set.
 release_asset() {
     asset_path=${1#https://github.com/}
     asset_tag_name=${asset_path#*/releases/download/}
@@ -117,8 +94,6 @@ release_asset() {
         --header 'Accept: application/octet-stream' -o "$2" "${asset_api}/assets/${asset_id}"
 }
 
-# usage prints the options of `kubehenge install`, which a test keeps equal to its flags, so that
-# --help needs no download, no root and no node.
 usage() {
     cat << 'OPTIONS'
 Usage: sh install.sh [options]
@@ -222,8 +197,6 @@ if [ -n "${release}" ]; then
     echo "${KUBEHENGE_SHA256}  ${work}/kubehenge.tar.gz" | sha256sum -c --quiet - || fail "${release} does not match its checksum"
     echo "${release}: checksum verified"
 else
-    # A release that was downloaded before is used again when it still matches its checksum, so a
-    # second run, or a failed install run again, downloads nothing.
     cache=${KUBEHENGE_CACHE_DIR:-${XDG_CACHE_HOME:-${HOME:-/root}/.cache}/kubehenge}
     cached=${cache}/kubehenge_${KUBEHENGE_VERSION}_${KUBEHENGE_SHA256}.tar.gz
     if [ -f "${cached}" ] && echo "${KUBEHENGE_SHA256}  ${cached}" | sha256sum -c --quiet - 2> /dev/null; then
@@ -241,7 +214,6 @@ mkdir "${work}/kubehenge"
 tar -xzf "${work}/kubehenge.tar.gz" -C "${work}/kubehenge"
 rm -f "${work}/kubehenge.tar.gz"
 
-# The installer removes the directory when it ends.
 KUBEHENGE_BOOTSTRAP_DIR=${work} KUBEHENGE_RELEASE_DIR=${work}/kubehenge KUBEHENGE_TOFU_TAG=${TOFU_TAG} KUBEHENGE_TOFU_SHA256=${TOFU_SHA256}
 export KUBEHENGE_BOOTSTRAP_DIR KUBEHENGE_RELEASE_DIR KUBEHENGE_TOFU_TAG KUBEHENGE_TOFU_SHA256
 exec "${work}/kubehenge/bin/kubehenge" install "$@"

@@ -14,25 +14,15 @@ import (
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 )
 
-// ReleaseMirror serves the releases of RKE2 and k3s in place of GitHub, on GitHub's own paths:
-// <URL>/<repository>/releases/download/<version>/<file> for a release's files and
-// <URL>/<repository>/raw/<version>/install.sh for its install script. The pins still decide what a
-// node installs, so a mirror can make a node fail but never run other files.
 type ReleaseMirror struct {
-	// URL is an http:// or https:// address without a trailing slash. Empty, releases come from GitHub.
-	URL string
-	// CABundle is the PEM authority of a mirror the usual authorities do not sign.
+	URL      string
 	CABundle string
 }
 
-// releaseMirrorCAPath is where a node keeps the mirror's authority for its download.
 const releaseMirrorCAPath = "/etc/kubehenge/release-mirror-ca.pem"
 
-// releaseMirrorVariable is an RKE2 or k3s cluster's own release mirror, which its nodes take in
-// place of the management cluster's.
 const releaseMirrorVariable = "releaseMirror"
 
-// ClusterReleaseMirror is the cluster's own release mirror, and whether it names one.
 func ClusterReleaseMirror(c *clusterv1.Cluster) (ReleaseMirror, bool, error) {
 	v, set, err := optionalVariable[struct {
 		URL      string `json:"url"`
@@ -41,7 +31,6 @@ func ClusterReleaseMirror(c *clusterv1.Cluster) (ReleaseMirror, bool, error) {
 	return ReleaseMirror{URL: v.URL, CABundle: v.CABundle}, set, err
 }
 
-// WithSiteCA gives an https mirror that names no authority of its own the site's.
 func (m ReleaseMirror) WithSiteCA(siteCA string) ReleaseMirror {
 	if m.CABundle == "" && strings.HasPrefix(m.URL, schemeHTTPS+"://") {
 		m.CABundle = siteCA
@@ -49,14 +38,10 @@ func (m ReleaseMirror) WithSiteCA(siteCA string) ReleaseMirror {
 	return m
 }
 
-// releaseMirrorAddress holds a mirror to what a node's command line carries unquoted.
 var releaseMirrorAddress = regexp.MustCompile(`^[A-Za-z0-9._~:/\[\]-]+$`)
 
-// Enabled reports whether releases come from the mirror.
 func (m ReleaseMirror) Enabled() bool { return m.URL != "" }
 
-// Check refuses a mirror that is no address a node can be handed, and an authority that is no
-// certificate valid now. The address is left out of the messages: it may hold a password.
 func (m ReleaseMirror) Check(now time.Time) error {
 	if err := m.CheckAddress(); err != nil {
 		return err
@@ -64,7 +49,6 @@ func (m ReleaseMirror) Check(now time.Time) error {
 	return m.CheckAuthority(now)
 }
 
-// CheckAddress is Check without the authority's certificates.
 func (m ReleaseMirror) CheckAddress() error {
 	if m.URL == "" {
 		if m.CABundle != "" {
@@ -94,7 +78,6 @@ func (m ReleaseMirror) CheckAddress() error {
 	return nil
 }
 
-// CheckAuthority refuses an authority that is no certificate valid now.
 func (m ReleaseMirror) CheckAuthority(now time.Time) error {
 	if m.CABundle == "" {
 		return nil
@@ -105,7 +88,6 @@ func (m ReleaseMirror) CheckAuthority(now time.Time) error {
 	return nil
 }
 
-// Trust has a transport trust the mirror's authority beside those it trusts already.
 func (m ReleaseMirror) Trust(t *http.Transport) error {
 	if m.CABundle == "" {
 		return nil
@@ -130,7 +112,6 @@ func (m ReleaseMirror) Trust(t *http.Transport) error {
 	return nil
 }
 
-// releaseURL is where a release's file comes from.
 func (m ReleaseMirror) releaseURL(github, repository, version, name string) string {
 	if m.Enabled() {
 		github = m.URL
@@ -138,7 +119,6 @@ func (m ReleaseMirror) releaseURL(github, repository, version, name string) stri
 	return github + "/" + repository + "/releases/download/" + version + "/" + name
 }
 
-// scriptURL is where a release's install script comes from.
 func (m ReleaseMirror) scriptURL(raw, repository, version string) string {
 	if m.Enabled() {
 		return m.URL + "/" + repository + "/raw/" + version + "/install.sh"

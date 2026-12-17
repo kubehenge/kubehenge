@@ -1,10 +1,4 @@
 #!/bin/sh
-# Unit test of how test/e2e/ci/guests.sh collect reads Talos VMs through Talos's API: stand-ins for
-# docker (Proxmox VE's qm), kubectl, tofu and talosctl, and the VMs of a management cluster, of a
-# workload cluster on Talos with a node that refuses and one that never answers, and of a cluster on
-# kubeadm. Needs jq and no Proxmox VE.
-#
-#   test/unit/guests-talos.sh
 set -eu
 
 here=$(dirname "$0")
@@ -16,8 +10,6 @@ mkdir "${bin}" "${root}/work" "${root}/work/mgmt" "${root}/tmp"
 trap 'rm -rf "${root}"' EXIT
 
 passes=0 failures=0
-# holds <file> <text>: whether a line of the file holds the text. The files are read in the shell,
-# as each process started costs most of this test's time on Windows.
 holds() {
     [ -f "$1" ] || return 1
     while IFS= read -r holds_line || [ -n "${holds_line}" ]; do
@@ -28,7 +20,6 @@ holds() {
     done < "$1"
     return 1
 }
-# has <what> <file> <text>: whether the file holds the text.
 has() {
     # shellcheck disable=SC2310 # its status is the answer.
     if holds "$2" "$3"; then
@@ -46,7 +37,6 @@ has() {
         failures=$((failures + 1))
     fi
 }
-# lacks <what> <file> <text>: whether the file, if there is one, leaves the text out.
 lacks() {
     # shellcheck disable=SC2310 # its status is the answer.
     if holds "$2" "$3"; then
@@ -56,7 +46,6 @@ lacks() {
         passes=$((passes + 1))
     fi
 }
-# truth <what> <command>...: whether the command succeeds.
 truth() {
     what=$1
     shift
@@ -68,7 +57,6 @@ truth() {
     fi
 }
 
-# jq's Windows builds end their lines with CR LF, which the script's reads would keep.
 real_jq=$(command -v jq)
 cr=$(printf '\r')
 cat > "${bin}/jq" << EOF
@@ -243,10 +231,6 @@ esac
 EOF
 chmod +x "${bin}"/*
 
-# collect_into <out> <work directory> [cut-off in seconds]: guests.sh collect with the stand-ins,
-# whose exit code it sets code to. The default cut-off is far above what a stand-in's answer takes
-# on a loaded machine, where a few processes can take seconds to start. Only the run of the node
-# that never answers uses a short one.
 collect_into() {
     code=0
     env PATH="${bin}:${PATH}" TMPDIR="${root}/tmp" KUBEHENGE_E2E_TALOSCTL_TIMEOUT="${3:-120}" \
@@ -309,8 +293,6 @@ truth "the node that never answers is not in the main run" [ ! -e "${out}/104-ta
 k=${out}/105-kubeadm-cp
 has "a VM of a cluster without a talosconfig is read through its guest agent" "${k}/state.txt" "guest 105 says hi"
 
-# Without the run's work directory, a VM known to run Talos says why it is not read, and the others
-# are read through their guest agents.
 out=${root}/out-alone
 collect_into "${out}" "${root}/nowhere"
 truth "collect succeeds without a work directory" [ "${code}" = 0 ]
@@ -319,8 +301,6 @@ has "a VM tagged talos says why" "${out}/101-talos-cp/state.txt" "cannot be read
 has "an untagged VM falls back to its guest agent" "${out}/102-talos-worker/state.txt" "QEMU guest agent is not running"
 has "the kubeadm VM is still read" "${out}/105-kubeadm-cp/state.txt" "guest 105 says hi"
 
-# Where the appliance made the management cluster, run.sh's mgmt directory holds no state, and the
-# credentials are the copies the appliance's test kept in the Proxmox VE container.
 mkdir -p "${root}/appliance-work/mgmt" "${root}/kept"
 printf 'context: mgmt\nkey: SECRET-MANAGEMENT-TALOSCONFIG\n' > "${root}/kept/talosconfig"
 printf 'management kubeconfig SECRET-KUBECONFIG\n' > "${root}/kept/kubeconfig"
@@ -334,7 +314,6 @@ out=${root}/out-nothing-kept
 collect_into "${out}" "${root}/appliance-work"
 has "a management node with nothing kept says why" "${out}/100-mgmt-0/state.txt" "and no /root/kubehenge/management/talosconfig in the Proxmox VE container"
 
-# etcd: the management node's slow syncs, slow requests and timeouts from its etcd log.
 cat > "${root}/etcd.log" << 'EOF'
 172.20.99.11: {"level":"info","ts":"2026-11-15T15:00:00.000000Z","msg":"serving client traffic securely"}
 172.20.99.11: {"level":"warn","ts":"2026-11-15T15:02:29.528451Z","caller":"wal/wal.go:845","msg":"slow fdatasync","took":"5.887842541s","expected-duration":"1s"}
@@ -359,7 +338,6 @@ etcd_into "${root}/etcd-none.txt" "${root}/nowhere"
 truth "etcd succeeds without a cluster" [ "${code}" = 0 ]
 has "and says there is none" "${root}/etcd-none.txt" "no management cluster to read: no Terraform/OpenTofu state"
 
-# The node that never answers is cut off after the short timeout, and nothing more is asked of it.
 : > "${root}/hang-only"
 out=${root}/out-hang
 collect_into "${out}" "${root}/work" 2

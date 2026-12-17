@@ -7,5 +7,4 @@ import (
 	"syscall"
 )
 
-// hangUp is what a dropped SSH session sends.
 var hangUp os.Signal = syscall.SIGHUP

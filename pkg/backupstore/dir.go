@@ -17,32 +17,25 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
 )
 
-// Dir keeps objects as files under Root: the object under objects/ and its metadata beside it under
-// metadata/. The store on the backup volume and the appliance's own copy both use it.
 type Dir struct {
 	Root string
 }
 
 var _ provisioner.ObjectStore = Dir{}
 
-// maxKey is the longest key in bytes, as S3 allows.
+// The longest key in bytes, as S3 allows.
 const maxKey = 1024
 
 const (
 	metaSuffix = ".json"
-	// maxFileName is the longest file name in bytes that common file systems take.
+	// The longest file name in bytes that common file systems take.
 	maxFileName = 255
 )
 
-// tempPrefix starts the name of the hidden file an upload is written to.
 const tempPrefix = ".put-"
 
-// privateDir is the mode of the store's folders, which only its own process reads.
 const privateDir = 0o700
 
-// ValidKey tells whether key names an object: slash-separated names, none empty, and none starting
-// with a dot, which the store's own files do, and none so long that its .json file name passes the
-// 255 bytes a file name may have.
 func ValidKey(key string) bool {
 	if key == "" || len(key) > maxKey || strings.ContainsAny(key, "\\\x00") {
 		return false
@@ -59,7 +52,6 @@ func checkKey(key string) error {
 	return nil
 }
 
-// Put stores r under key, whole or not at all.
 func (d Dir) Put(ctx context.Context, key string, r io.Reader, metadata map[string]string) (int64, error) {
 	if err := checkKey(key); err != nil {
 		return 0, err
@@ -79,8 +71,6 @@ func (d Dir) Put(ctx context.Context, key string, r io.Reader, metadata map[stri
 	return size, nil
 }
 
-// writeAtomic writes r to a hidden file beside name and renames it there once complete, so that a
-// reader never sees half an object.
 func writeAtomic(ctx context.Context, name string, r io.Reader) (int64, error) {
 	if err := os.MkdirAll(filepath.Dir(name), privateDir); err != nil {
 		return 0, err //nolint:wrapcheck // the caller names the object
@@ -106,7 +96,6 @@ func writeAtomic(ctx context.Context, name string, r io.Reader) (int64, error) {
 	return size, nil
 }
 
-// ctxReader stops a copy once its context ends.
 type ctxReader struct {
 	ctx context.Context //nolint:containedctx // bounds one copy
 	r   io.Reader
@@ -119,7 +108,6 @@ func (c *ctxReader) Read(p []byte) (int, error) {
 	return c.r.Read(p) //nolint:wrapcheck // io.Reader's own errors, io.EOF among them
 }
 
-// Stat reads one object's size, time and metadata.
 func (d Dir) Stat(_ context.Context, key string) (provisioner.StoredObject, error) {
 	f, err := d.open(key)
 	if err != nil {
@@ -133,17 +121,12 @@ func (d Dir) Stat(_ context.Context, key string) (provisioner.StoredObject, erro
 	return provisioner.StoredObject{Key: key, Size: info.Size(), Modified: info.ModTime().UTC(), Metadata: d.metadata(key)}, nil
 }
 
-// Get streams an object.
 func (d Dir) Get(_ context.Context, key string) (io.ReadCloser, error) {
 	return d.open(key)
 }
 
-// staleTemp is how old a hidden upload file must be to be left over from a process that died: far
-// beyond any upload's length.
 const staleTemp = time.Hour
 
-// SweepTemp removes the upload files that a process killed mid-upload left under dir, or under Root
-// when dir is empty, once they are older than staleTemp.
 func (d Dir) SweepTemp(dir string, now time.Time) error {
 	if dir == "" {
 		dir = d.Root
@@ -167,8 +150,6 @@ func (d Dir) SweepTemp(dir string, now time.Time) error {
 	return nil
 }
 
-// Remove deletes an object. One that is gone already is no error. Deleting is how snapshots are
-// pruned, so it also clears the old upload files beside the object.
 func (d Dir) Remove(_ context.Context, key string) error {
 	if err := checkKey(key); err != nil {
 		return err
@@ -182,7 +163,6 @@ func (d Dir) Remove(_ context.Context, key string) error {
 	return nil
 }
 
-// List lists the objects under prefix.
 func (d Dir) List(ctx context.Context, prefix string) ([]provisioner.StoredObject, error) {
 	root := filepath.Join(d.Root, "objects")
 	out := []provisioner.StoredObject{}
@@ -217,12 +197,10 @@ func (d Dir) List(ctx context.Context, prefix string) ([]provisioner.StoredObjec
 	return out, nil
 }
 
-// PresignGet is refused: a directory hands out no URLs.
 func (Dir) PresignGet(context.Context, string, time.Duration) (string, error) {
 	return "", ErrNoPresign
 }
 
-// Size is the bytes the objects under Root take.
 func (d Dir) Size(ctx context.Context) (int64, error) {
 	list, err := d.List(ctx, "")
 	var n int64

@@ -23,10 +23,9 @@ import (
 const gib = int64(1) << 30
 
 type fakeMaintenance struct {
-	mu      sync.Mutex
-	members []EtcdMember
-	readErr error
-	// order are the members defragmented, in order. A defragmented member holds only its data.
+	mu       sync.Mutex
+	members  []EtcdMember
+	readErr  error
 	order    []string
 	failOn   string
 	disarmed int
@@ -68,7 +67,6 @@ type maintenanceRig struct {
 	now  time.Time
 }
 
-// newMaintenanceRig is a maintainer over cluster web, settled with its control plane initialised.
 func newMaintenanceRig(t *testing.T, variables map[string]string, members ...EtcdMember) *maintenanceRig {
 	t.Helper()
 	scheme := runtime.NewScheme()
@@ -115,7 +113,6 @@ func (r *maintenanceRig) events() []string {
 	}
 }
 
-// fragmented is a member with a large database that holds little data.
 func fragmented(name string, leader bool) EtcdMember {
 	return EtcdMember{Name: name, Leader: leader, DBSize: 2 * gib, DBSizeInUse: gib / 4}
 }
@@ -346,7 +343,6 @@ func TestMaintainerWarnsWhenADatabaseGrows(t *testing.T) {
 	if ev := r.events(); len(ev) != 1 || !strings.Contains(ev[0], "EtcdDatabaseLarge") || !strings.Contains(ev[0], "75%") {
 		t.Fatalf("events %v", ev)
 	}
-	// The same warning is not repeated at the next read.
 	r.now = r.now.Add(etcdReadInterval + time.Minute)
 	r.reconcile(t)
 	if ev := r.events(); len(ev) != 0 {

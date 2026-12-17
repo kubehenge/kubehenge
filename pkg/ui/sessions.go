@@ -23,68 +23,43 @@ import (
 const sessionCookie = "__Host-kubehenge-session"
 
 const (
-	// A second factor has to follow the password within this time.
 	challengeLifetime = 5 * time.Minute
-	// Renewing a ticket this old leaves room for requests that run long before it expires.
-	renewAfter = pve.TicketLifetime / 2
-	// A CLI session's ticket is renewed unused once it is this old, as often as Proxmox VE's own
-	// interface does. The session then outlasts a break of an hour and a half, in which the
-	// interface is stopped or cannot reach Proxmox VE.
-	renewUnusedAfter = 15 * time.Minute
-	// renewalsAtOnce and renewalTimeout bound a round of unused renewals, so that a Proxmox VE node
-	// which hangs holds up few of them and none for long.
-	renewalsAtOnce = 8
-	renewalTimeout = 10 * time.Second
+	renewAfter        = pve.TicketLifetime / 2
+	renewUnusedAfter  = 15 * time.Minute
+	renewalsAtOnce    = 8
+	renewalTimeout    = 10 * time.Second
 )
 
 type session struct {
-	id string
-	// csrf has to come back in a header with every request that changes something. A page on
-	// another origin can make the browser send the cookie but cannot read or set this.
+	id      string
 	csrf    string
 	created time.Time
-	// cli marks a password sign-in by the kubehenge CLI. A script cannot type the password again
-	// every few hours, so it lasts longer and is kept across restarts.
-	cli bool
+	cli     bool
 
-	// mu is held only for moments, never across a call to Proxmox VE: lookup and tend wait on it.
 	mu        sync.Mutex
 	ticket    *pve.Ticket
 	challenge *pve.Challenge
-	// renewing is set while one request, or tend, renews the ticket. The session's requests go on
-	// with the ticket they have, which still holds for as long again.
-	renewing bool
+	renewing  bool
 }
 
-// sessions holds every session in memory. The CLI's alone are also kept sealed in store, so that a
-// restart signs browsers out but not scripts.
 type sessions struct {
-	accounts Accounts
-	// maxAge ends a session however often its ticket was renewed: Proxmox VE renews tickets without
-	// asking the realm or the second factor again. cliMaxAge does so for the CLI's.
+	accounts  Accounts
 	maxAge    time.Duration
 	cliMaxAge time.Duration
 	now       func() time.Time
-	// store keeps the CLI's sessions across restarts. Nil keeps them in memory only.
-	store sessionStore
-	log   *slog.Logger
+	store     sessionStore
+	log       *slog.Logger
 
-	// saving lets one save at a time write, each with what holds when it starts, so the last one
-	// written is the newest.
 	saving sync.Mutex
 	mu     sync.Mutex
 	byID   map[string]*session
 }
 
-// sessionStore keeps the CLI's sessions encrypted, so that a ticket never touches the disk in the
-// clear.
 type sessionStore interface {
 	KeepSessions(plain []byte) error
 	KeptSessions() ([]byte, error)
 }
 
-// keptSession is what is kept of a CLI session and its Proxmox VE ticket. A password sign-in's
-// ticket has no API token.
 type keptSession struct {
 	ID         string    `json:"id"`
 	CSRF       string    `json:"csrf"`
@@ -95,7 +70,6 @@ type keptSession struct {
 	Issued     time.Time `json:"issued"`
 }
 
-// newSessions reads back the sessions store keeps. A zero cliMaxAge gives the CLI's the browser's.
 func newSessions(accounts Accounts, maxAge, cliMaxAge time.Duration, store sessionStore, log *slog.Logger) *sessions {
 	if cliMaxAge == 0 {
 		cliMaxAge = maxAge
@@ -105,8 +79,6 @@ func newSessions(accounts Accounts, maxAge, cliMaxAge time.Duration, store sessi
 	return s
 }
 
-// load reads back the kept sessions. What does not open or parse is discarded, and the interface
-// starts without them.
 func (s *sessions) load() {
 	if s.store == nil {
 		return
@@ -128,8 +100,6 @@ func (s *sessions) load() {
 	}
 }
 
-// save replaces what store keeps with the CLI's signed-in sessions. Call it without holding s.mu
-// or a session's lock.
 func (s *sessions) save() {
 	if s.store == nil {
 		return
@@ -162,18 +132,14 @@ func (s *sessions) save() {
 	}
 }
 
-// tokenBytes makes session IDs and CSRF tokens 256 bits long.
 const tokenBytes = 32
 
 func randomToken() string {
 	b := make([]byte, tokenBytes)
-	_, _ = rand.Read(b) // crypto/rand.Read never fails
+	_, _ = rand.Read(b)
 	return base64.RawURLEncoding.EncodeToString(b)
 }
 
-// start opens a session with a ticket or a pending challenge, and sets its cookie. Every sign-in
-// step gets a new ID, so an ID seen before sign-in is worthless after it. A CLI session is kept once
-// it holds a ticket, never while it waits for a second factor.
 func (s *sessions) start(w http.ResponseWriter, ticket *pve.Ticket, challenge *pve.Challenge, cli bool) *session { //nolint:revive // flag-parameter: cli is what the session is, which it keeps, not a mode of start
 	sess := &session{id: randomToken(), csrf: randomToken(), created: s.now(), cli: cli, ticket: ticket, challenge: challenge}
 	s.mu.Lock()
@@ -197,7 +163,6 @@ func setSessionCookie(w http.ResponseWriter, id string) {
 	})
 }
 
-// end forgets the request's session, if any, and clears its cookie.
 func (s *sessions) end(w http.ResponseWriter, r *http.Request) {
 	if c, err := r.Cookie(sessionCookie); err == nil {
 		s.mu.Lock()
@@ -215,7 +180,6 @@ func clearSessionCookie(w http.ResponseWriter) {
 	http.SetCookie(w, &http.Cookie{Name: sessionCookie, Value: "", Path: "/", Secure: true, HttpOnly: true, SameSite: http.SameSiteStrictMode, MaxAge: -1})
 }
 
-// endAll forgets every session, the CLI's kept ones too.
 func (s *sessions) endAll() {
 	s.mu.Lock()
 	clear(s.byID)
@@ -223,7 +187,6 @@ func (s *sessions) endAll() {
 	s.save()
 }
 
-// lookup returns the request's session, or nil when it has none or it has ended.
 func (s *sessions) lookup(r *http.Request) *session {
 	c, err := r.Cookie(sessionCookie)
 	if err != nil {
@@ -248,7 +211,6 @@ func (s *sessions) forget(sess *session) {
 	}
 }
 
-// drop takes sess out of memory and tells whether store still keeps it.
 func (s *sessions) drop(sess *session) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -278,12 +240,6 @@ func (s *sessions) ended(sess *session, now time.Time) bool {
 	}
 }
 
-// tend forgets ended sessions, which lookup does for the ones still asked for, and renews the
-// tickets of the CLI's sessions that are left: a script may leave its sign-in unused for longer than
-// a ticket lasts. One that Proxmox VE refuses ends. A browser's ticket is renewed by its own
-// requests alone, so a closed tab's session runs out. Every user's requests look their session up
-// under s.mu, so no session's lock is waited for while holding it. The kept sessions are written
-// once, however many changed.
 func (s *sessions) tend(ctx context.Context) {
 	now := s.now()
 	s.mu.Lock()
@@ -320,7 +276,6 @@ func (s *sessions) tend(ctx context.Context) {
 	}
 }
 
-// pruneEvery tends the sessions until ctx ends.
 func (s *sessions) pruneEvery(ctx context.Context, d time.Duration) {
 	t := time.NewTicker(d)
 	defer t.Stop()
@@ -334,22 +289,14 @@ func (s *sessions) pruneEvery(ctx context.Context, d time.Duration) {
 	}
 }
 
-// signedIn returns the session's ticket, renewed when it is old. nil means the session holds only
-// a challenge, or Proxmox VE refused to renew (the user was disabled or expired). A renewal that
-// fails for any other reason keeps the ticket, which is still valid, and is tried again next time.
-// One request renews at a time, without the session's lock: a slow Proxmox VE holds up that request
-// alone.
 func (s *sessions) signedIn(ctx context.Context, sess *session) *pve.Ticket {
 	ticket, changed := s.renew(ctx, sess, renewAfter)
-	// A kept session needs its renewed ticket after a restart, since the old one runs out sooner.
 	if changed && sess.cli {
 		s.save()
 	}
 	return ticket
 }
 
-// renew is signedIn for a ticket at least after old, and tells whether the ticket changed. It does
-// not save.
 func (s *sessions) renew(ctx context.Context, sess *session, after time.Duration) (*pve.Ticket, bool) {
 	sess.mu.Lock()
 	ticket := sess.ticket
@@ -373,10 +320,8 @@ func (s *sessions) renew(ctx context.Context, sess *session, after time.Duration
 	return current, current != ticket
 }
 
-// csrfHeader carries a session's CSRF token, in the canonical form Go reads header names in.
 const csrfHeader = "X-Kubehenge-Csrf"
 
-// clientHeader set to cliClient on a password sign-in makes it a CLI session.
 const (
 	clientHeader = "X-Kubehenge-Client"
 	cliClient    = "cli"

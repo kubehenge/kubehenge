@@ -56,8 +56,6 @@ func poolMachine(cluster, name string) *clusterv1.Machine {
 	}
 }
 
-// refusedWithin tries a request until the API server refuses it as invalid or wait is over, and
-// returns the last answer. A request that fails otherwise ends the test.
 func refusedWithin(t *testing.T, wait time.Duration, try func() error) error {
 	t.Helper()
 	for deadline := time.Now().Add(wait); ; time.Sleep(200 * time.Millisecond) {
@@ -71,10 +69,6 @@ func refusedWithin(t *testing.T, wait time.Duration, try func() error) error {
 	}
 }
 
-// TestIntegrationAutoscalerPolicy holds each cluster's autoscaler to its own cluster's pools and
-// machines, though the role it is bound to covers the namespace every interface cluster shares: the
-// autoscaler of prod reaches neither the pool of prod-md, whose MachineDeployment's name starts like
-// its own, nor that cluster's machines.
 func TestIntegrationAutoscalerPolicy(t *testing.T) { //nolint:paralleltest // starts an API server and ends every child process of the binary after it
 	cfg, _ := startAPIConfig(t)
 	ctx := context.Background()
@@ -144,7 +138,6 @@ func TestIntegrationAutoscalerPolicy(t *testing.T) { //nolint:paralleltest // st
 			client.WithSubResourceBody(&autoscalingv1.Scale{}))
 	}
 
-	// The API server takes the policy up from its own watch, a moment after the chart is applied.
 	for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(200 * time.Millisecond) {
 		err := scale(autoscaler, other, "2")
 		if apierrors.IsInvalid(err) {
@@ -193,21 +186,16 @@ func TestIntegrationAutoscalerPolicy(t *testing.T) { //nolint:paralleltest // st
 	refused("changing its machine's spec", autoscaler.Update(ctx, mine), "changes nothing else of them")
 	refused("an autoscaler the policy has no entry for", scale(as("stray"), prod, "1"), "serves no cluster")
 
-	// An entry removed, the autoscaler can do nothing more. The policy reads its entries through the
-	// API server's watch of the ConfigMap, so the removal counts a moment later.
 	if err := a.setPolicyEntry(ctx, accounts["prod"], nil); err != nil {
 		t.Fatal(err)
 	}
 	refused("an autoscaler switched off", refusedWithin(t, 30*time.Second, func() error { return scale(autoscaler, prod, "1") }), "serves no cluster")
 
-	// Anyone else, the controller or kubectl, is the policy's no concern.
 	if err := scale(admin, other, "3"); err != nil {
 		t.Errorf("the administrator scaling a pool: %v", err)
 	}
 }
 
-// TestIntegrationAutoscalerPolicyKept shows that the policy refuses every change to a pool while its
-// ConfigMap is gone, the controller's own included, and that the controller's making it again ends that.
 func TestIntegrationAutoscalerPolicyKept(t *testing.T) { //nolint:paralleltest // starts an API server and ends every child process of the binary after it
 	cfg, _ := startAPIConfig(t)
 	ctx := context.Background()
@@ -238,7 +226,6 @@ func TestIntegrationAutoscalerPolicyKept(t *testing.T) { //nolint:paralleltest /
 	if err = admin.Delete(ctx, &corev1.ConfigMap{Namespace: autoscalerNamespace, Name: AutoscalerPolicy}); err != nil {
 		t.Fatal(err)
 	}
-	// The policy reads its parameter through the API server's watch, so the delete counts a moment later.
 	for deadline := time.Now().Add(30 * time.Second); relabel("gone") == nil; time.Sleep(200 * time.Millisecond) {
 		if time.Now().After(deadline) {
 			t.Fatal("a change to a pool went through for 30 seconds without the policy's ConfigMap")

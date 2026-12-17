@@ -27,7 +27,6 @@ func TestAnAPITokenActsAsItsUser(t *testing.T) {
 	if v.User != "dev@pve!ci" || v.CSRF != "" {
 		t.Fatalf("session = %+v", v)
 	}
-	// A change needs no CSRF token, and is the token's, by its name.
 	expect(t, script.do("PATCH", "/api/clusters/default/one", `{"controlPlaneReplicas":3}`), http.StatusOK)
 	got := &clusterv1.Cluster{}
 	if err := h.kube.Get(t.Context(), client.ObjectKey{Namespace: "default", Name: "one"}, got); err != nil {
@@ -36,7 +35,6 @@ func TestAnAPITokenActsAsItsUser(t *testing.T) {
 	if n := got.Spec.Topology.ControlPlane.Replicas; n == nil || *n != 3 {
 		t.Fatalf("control planes = %v", n)
 	}
-	// Proxmox VE is asked once for the token, not for every request.
 	expect(t, script.do("GET", "/api/clusters", ""), http.StatusOK)
 	h.accounts.mu.Lock()
 	checks := h.accounts.tokenChecks
@@ -45,12 +43,10 @@ func TestAnAPITokenActsAsItsUser(t *testing.T) {
 		t.Errorf("the token was checked %d times", checks)
 	}
 
-	// The token holds only its user's privileges.
 	viewer := &browser{h: h, token: "viewer@pve!ci=secret"} //nolint:gosec // the fake accounts' own
 	expect(t, viewer.do("GET", "/api/clusters/default/one", ""), http.StatusOK)
 	expect(t, viewer.do("PATCH", "/api/clusters/default/one", `{"controlPlaneReplicas":1}`), http.StatusForbidden)
 
-	// A token Proxmox VE does not take, or a user's name with a made-up secret, gets nothing.
 	for _, token := range []string{"dev@pve!ci=guess", "dev@pve", "nobody@pve!ci=secret"} {
 		expect(t, (&browser{h: h, token: token}).do("GET", "/api/clusters", ""), http.StatusUnauthorized)
 	}
@@ -58,8 +54,6 @@ func TestAnAPITokenActsAsItsUser(t *testing.T) {
 
 const tokenSignIn = `{"id":"dev@pve!ci","secret":"secret"}` //nolint:gosec // the fake accounts' own
 
-// A token signs in to the browser as a password does, for users whose second factor is a security
-// key that answers only on Proxmox VE's own page.
 func TestSigningInWithAnAPIToken(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, cluster("default", "one"))
@@ -75,14 +69,12 @@ func TestSigningInWithAnAPIToken(t *testing.T) {
 		t.Fatalf("session = %+v, cookie %q", v, b.cookie)
 	}
 
-	// The session carries the CSRF token as any other, and holds the token's user's privileges.
 	expect(t, b.do("GET", "/api/clusters/default/one", ""), http.StatusOK)
 	expect(t, b.do("PATCH", "/api/clusters/default/one", `{"controlPlaneReplicas":3}`), http.StatusOK)
 	b.csrf = "guess"
 	expect(t, b.do("PATCH", "/api/clusters/default/one", `{"controlPlaneReplicas":1}`), http.StatusForbidden)
 	b.csrf = v.CSRF
 
-	// It ends when Proxmox VE stops taking the token, at the next renewal.
 	h.clock = h.clock.Add(renewAfter + time.Minute)
 	expect(t, b.do("GET", "/api/session", ""), http.StatusOK)
 	h.accounts.mu.Lock()
@@ -97,7 +89,6 @@ func TestSigningInWithAnAPIToken(t *testing.T) {
 	expect(t, again.do("GET", "/api/session", ""), http.StatusUnauthorized)
 }
 
-// A token with privilege separation holds the privileges both it and its user hold.
 func TestASeparatedTokenSessionHoldsTheIntersection(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, cluster("default", "one"))
@@ -128,15 +119,12 @@ func TestAWrongAPITokenIsRefusedAndLimited(t *testing.T) {
 	if b.cookie != "" {
 		t.Errorf("a refused token got the session %q", b.cookie)
 	}
-	// The count is the token's, whether it is given in the form or the header.
 	expect(t, b.do("POST", "/api/session/token", tokenSignIn), http.StatusTooManyRequests)
 	expect(t, (&browser{h: h, token: "dev@pve!ci=secret"}).do("GET", "/api/clusters", ""), http.StatusTooManyRequests) //nolint:gosec // the fake accounts' own
 	h.clock = h.clock.Add(16 * time.Minute)
 	expect(t, b.do("POST", "/api/session/token", tokenSignIn), http.StatusOK)
 }
 
-// A refused token is logged by its ID, never with its secret, also when the header has no
-// separator between the two.
 func TestARefusedTokenLogsNoSecret(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)

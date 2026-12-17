@@ -17,25 +17,18 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/templates"
 )
 
-// Each test here sends the interface a change it refuses, then puts the same change to the
-// controller's admission validator, as kubectl or GitOps would reach it. Both have to refuse.
-
 type twoNodes struct{}
 
 func (twoNodes) OnlineNodes(context.Context) ([]provisioner.Node, error) {
 	return []provisioner.Node{{Name: "pve1", CPULevel: 3}, {Name: "pve2", CPULevel: 3}}, nil
 }
 
-// knownNodes is a Proxmox VE with two nodes and nothing else the checks would read.
 type knownNodes struct{}
 
 func (knownNodes) Sites(context.Context) (*provisioner.Sites, error) {
 	return &provisioner.Sites{Nodes: []string{"pve1", "pve2"}}, nil
 }
 
-// admissionOver is the admission validator over the harness's objects, with two nodes online. It
-// first proves itself on the harness's cluster: an unchanged cluster passes and four control planes
-// do not.
 func admissionOver(t *testing.T, h *harness, old *clusterv1.Cluster) *provisioner.ClusterValidator {
 	t.Helper()
 	v := &provisioner.ClusterValidator{Hooks: &provisioner.Hooks{Reader: h.kube, ClassNamespace: "kubehenge-system", Nodes: twoNodes{}, Sites: knownNodes{}}}
@@ -117,7 +110,6 @@ func TestInterfaceAndAdmissionBothRefuseAChangedStorage(t *testing.T) {
 	}
 }
 
-// sentence is the refusal the interface answers with.
 func sentence(t *testing.T, body string) string {
 	t.Helper()
 	var answer struct {
@@ -156,7 +148,6 @@ func TestInterfaceAndAdmissionBothRefuseAMissingTemplateInTheSameWords(t *testin
 		t.Fatal("the class lacks a Rocky template, and MissingTemplate says nothing")
 	}
 
-	// A new cluster on a node OS without a template.
 	onRocky := strings.Replace(createBody, `"variables":{`, `"variables":{"nodeOS":`+string(rocky)+",", 1)
 	rec := b.do("POST", "/api/clusters", onRocky)
 	expect(t, rec, http.StatusConflict)
@@ -168,7 +159,6 @@ func TestInterfaceAndAdmissionBothRefuseAMissingTemplateInTheSameWords(t *testin
 		t.Errorf("admission gave %v, want a refusal saying %q", err, want)
 	}
 
-	// An existing cluster moved to it.
 	old := cluster("default", "one")
 	moved := old.DeepCopy()
 	setVariable(moved, "nodeOS", rocky)
@@ -177,7 +167,6 @@ func TestInterfaceAndAdmissionBothRefuseAMissingTemplateInTheSameWords(t *testin
 	}
 }
 
-// bigNodes are two nodes of 64 GiB, and thickStorage a storage that reserves a disk's whole size.
 type bigNodes struct{}
 
 func (bigNodes) OnlineNodes(context.Context) ([]provisioner.Node, error) {
@@ -227,7 +216,6 @@ func TestInterfaceAndAdmissionBothRefuseMachinesThatNeverFitInTheSameWords(t *te
 	}
 }
 
-// noted is a cluster that a restore or a Talos upgrade keeps busy, with the note of it.
 func noted(note string) *clusterv1.Cluster {
 	c := cluster("default", "one")
 	c.Annotations = map[string]string{note: "x"}
@@ -249,7 +237,6 @@ func TestInterfaceAndAdmissionBothRefuseDeletingABusyCluster(t *testing.T) {
 		if !strings.Contains(rec.Body.String(), provisioner.BusyRefusal(why)) {
 			t.Errorf("%s: the interface says %s", note, rec.Body)
 		}
-		// kubectl's allow-deletion annotation does not lift it.
 		allowed := old.DeepCopy()
 		allowed.Annotations[provisioner.AllowDeletionAnnotation] = "admin"
 		_, err := admissionOver(t, h, old).ValidateDelete(t.Context(), allowed)

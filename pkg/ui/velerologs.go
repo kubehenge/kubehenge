@@ -20,35 +20,24 @@ import (
 )
 
 const (
-	// veleroLogLines is how much of a log the run's page shows: its end, where a failure is.
-	veleroLogLines = 200
-	// maxVeleroLog bounds what is unpacked of a log, against a file that unpacks to far more than
-	// any backup writes.
-	maxVeleroLog = 256 << 20
-	// maxVeleroLogLine bounds one line of it.
+	veleroLogLines   = 200
+	maxVeleroLog     = 256 << 20
 	maxVeleroLogLine = 1 << 20
 )
 
-// veleroLogView is the end of a backup's or restore's log.
 type veleroLogView struct {
 	Lines []string `json:"lines"`
-	// More tells that the log has lines before these.
-	More bool `json:"more,omitempty"`
+	More  bool     `json:"more,omitempty"`
 }
 
-// showBackupLog answers with the end of a finished backup's log.
 func (s *Server) showBackupLog(w http.ResponseWriter, r *http.Request, u user) {
 	s.showVeleroLog(w, r, u, "BackupLog", r.PathValue("backup"))
 }
 
-// showRestoreLog answers with the end of a finished restore's log.
 func (s *Server) showRestoreLog(w http.ResponseWriter, r *http.Request, u user) {
 	s.showVeleroLog(w, r, u, "RestoreLog", r.PathValue("restore"))
 }
 
-// showVeleroLog answers with the end of the log Velero keeps in the target beside a finished
-// backup or restore, read through a DownloadRequest as its CLI does. A log may carry anything the
-// cluster holds, so it goes to those its pods' logs go to.
 func (s *Server) showVeleroLog(w http.ResponseWriter, r *http.Request, u user, kind, name string) {
 	c, _, ok := s.cluster(w, r, u, privKubeconfig)
 	if !ok {
@@ -94,7 +83,6 @@ func (s *Server) showVeleroLog(w http.ResponseWriter, r *http.Request, u user, k
 	s.writeVeleroLog(ctx, w, u, c, name, of, link)
 }
 
-// veleroRunOf is the backup a backup or restore is of, and its phase.
 func veleroRunOf(ctx context.Context, v dynamic.Interface, kind, name string) (string, string, error) {
 	resource := veleroBackups
 	if kind == "RestoreLog" {
@@ -112,8 +100,6 @@ func veleroRunOf(ctx context.Context, v dynamic.Interface, kind, name string) (s
 	return name, phase, nil
 }
 
-// writeVeleroLog answers with the end of the log behind Velero's link, read from the folder of the
-// cluster of in the target.
 func (s *Server) writeVeleroLog(ctx context.Context, w http.ResponseWriter, u user, c *clusterv1.Cluster, name, of, link string) {
 	targets := &provisioner.ClusterTargets{Client: u.kube, ClassNamespace: s.ClassNamespace}
 	body, err := targets.VeleroDownload(ctx, c, of, link)
@@ -136,7 +122,6 @@ func (s *Server) writeVeleroLog(ctx context.Context, w http.ResponseWriter, u us
 	writeJSON(w, http.StatusOK, v)
 }
 
-// veleroLogOf is the last n lines of a gzipped log.
 func veleroLogOf(r io.Reader, n int) (veleroLogView, error) {
 	zr, err := gzip.NewReader(r)
 	if err != nil {

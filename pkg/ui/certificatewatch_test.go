@@ -9,7 +9,6 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/acme"
 )
 
-// An expiring certificate is told once, by whichever looks at it.
 func TestAnExpiringCertificateGivesExactlyOneNotice(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
@@ -22,7 +21,6 @@ func TestAnExpiringCertificateGivesExactlyOneNotice(t *testing.T) {
 	}
 }
 
-// The appliance CA's certificate is signed again by the running interface, not only at start.
 func TestTheAppliancesCertificateIsSignedAgainWhileRunning(t *testing.T) {
 	t.Parallel()
 	h, a, c := administered(t)
@@ -38,7 +36,6 @@ func TestTheAppliancesCertificateIsSignedAgainWhileRunning(t *testing.T) {
 	}
 }
 
-// ACME cannot order for an IP address, so the address is not changed to one while it is set.
 func TestAnIPAddressIsRefusedAsTheAddressWhileACMEIsSet(t *testing.T) {
 	t.Parallel()
 	r := administeredWithACME(t)

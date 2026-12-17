@@ -1,5 +1,4 @@
-// Package talos_test validates the machine configurations the management cluster module sends to
-// its nodes, with the validation Talos itself runs when a node receives one.
+// Package talos_test validates the machine configurations of the management cluster module.
 package talos_test
 
 import (
@@ -14,11 +13,8 @@ import (
 	"github.com/siderolabs/talos/pkg/machinery/config/validation"
 )
 
-// plansEnv names the output of `tofu test -json -verbose -test-directory=tests/talos`, whose plans
-// carry the configuration the Talos provider generated for each node (talos.tftest.hcl).
 const plansEnv = "KUBEHENGE_TALOS_PLANS"
 
-// metal is the mode of a node installed from the disk image, which is how the module's nodes run.
 type metal struct{}
 
 func (metal) String() string        { return "metal" }
@@ -49,7 +45,6 @@ type event struct {
 	TestPlan testPlan `json:"test_plan"` //nolint:tagliatelle // OpenTofu's log format
 }
 
-// nodeChanges returns the first node's planned change of each planned run.
 func nodeChanges(t *testing.T, path string) map[string]machineChange {
 	t.Helper()
 	data, err := os.ReadFile(path) //nolint:gosec // the path is the make target's own output file
@@ -77,8 +72,6 @@ func nodeChanges(t *testing.T, path string) map[string]machineChange {
 	return out
 }
 
-// clientValidator is the client-side validation of Talos's config container, which Provider does
-// not export since Validate was deprecated.
 type clientValidator interface {
 	ValidateAsClient(mode validation.RuntimeMode, opt ...validation.Option) ([]string, error)
 }
@@ -116,8 +109,6 @@ func TestNodeConfigurationsAreValid(t *testing.T) {
 	}
 }
 
-// A VM made again boots Talos unconfigured, so its node is sent the configuration again. A plan
-// that keeps the VM sends nothing.
 func TestNodeIsConfiguredAgainOnAVMMadeAgain(t *testing.T) {
 	t.Parallel()
 	path := os.Getenv(plansEnv)

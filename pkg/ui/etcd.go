@@ -12,25 +12,18 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
 )
 
-// etcdVariable is the variable that sets how large a cluster's etcd database may grow.
 const etcdVariable = "etcd"
 
-// etcdView is what the controller last read of a cluster's etcd members.
 type etcdView struct {
 	Read       time.Time                `json:"read"`
 	QuotaBytes int64                    `json:"quotaBytes"`
 	Members    []provisioner.EtcdMember `json:"members"`
-	// Error is why some member could not be read.
-	Error string `json:"error,omitempty"`
-	// Warning says which database is full or near it.
-	Warning string `json:"warning,omitempty"`
-	// Defrag is the last defragmentation.
-	Defrag *provisioner.EtcdDefrag `json:"defrag,omitempty"`
-	// Requested tells that a defragmentation asked for waits for the controller.
-	Requested bool `json:"requested,omitempty"`
+	Error      string                   `json:"error,omitempty"`
+	Warning    string                   `json:"warning,omitempty"`
+	Defrag     *provisioner.EtcdDefrag  `json:"defrag,omitempty"`
+	Requested  bool                     `json:"requested,omitempty"`
 }
 
-// etcdStatusView is nil for a cluster whose members the controller has not read.
 func etcdStatusView(c *clusterv1.Cluster) *etcdView {
 	status, ok := provisioner.LastEtcdStatus(c)
 	if !ok {
@@ -53,7 +46,6 @@ func etcdStatusView(c *clusterv1.Cluster) *etcdView {
 	return v
 }
 
-// etcdAttention warns of a database that is full or near it.
 func etcdAttention(c *clusterv1.Cluster, a *attention) {
 	status, ok := provisioner.LastEtcdStatus(c)
 	if !ok {
@@ -64,8 +56,6 @@ func etcdAttention(c *clusterv1.Cluster, a *attention) {
 	}
 }
 
-// etcdSnapshotAttention warns of a cluster whose snapshots have failed for longer than the time
-// between two of them, so that one failure the next try mends stays quiet.
 func etcdSnapshotAttention(c *clusterv1.Cluster, now time.Time, a *attention) {
 	settings, err := provisioner.EtcdSnapshotsOf(c)
 	cond := meta.FindStatusCondition(c.Status.Conditions, provisioner.EtcdSnapshotCondition)
@@ -79,7 +69,6 @@ func etcdSnapshotAttention(c *clusterv1.Cluster, now time.Time, a *attention) {
 	a.add(severityWarning, sectionVolumes, "etcd snapshots failing", cond.Message, cond.LastTransitionTime.Time)
 }
 
-// defragRefusal says why an etcd defragmentation cannot be asked for now, or returns "".
 func defragRefusal(c *clusterv1.Cluster) string {
 	if provisioner.RestoreInProgress(c) {
 		return "an etcd restore is running"
@@ -87,7 +76,6 @@ func defragRefusal(c *clusterv1.Cluster) string {
 	return ""
 }
 
-// defragEtcd asks the controller to defragment every etcd member at once.
 func (s *Server) defragEtcd(w http.ResponseWriter, r *http.Request, u user) {
 	c, ok := s.liveCluster(w, r, u, privChange)
 	if !ok {

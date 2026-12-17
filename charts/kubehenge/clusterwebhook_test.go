@@ -20,7 +20,6 @@ type webhookConfiguration struct {
 	Webhooks []webhook `json:"webhooks"`
 }
 
-// nameOf is the metadata name of an object, or "" when it has none.
 func nameOf(object map[string]any) string {
 	if meta, ok := object["metadata"].(map[string]any); ok {
 		if name, ok := meta["name"].(string); ok {
@@ -30,13 +29,11 @@ func nameOf(object map[string]any) string {
 	return ""
 }
 
-// clusterWebhook renders the chart and finds the webhook that checks Kubehenge's clusters.
 func clusterWebhook(t *testing.T) webhook {
 	t.Helper()
 	return webhookNamed(t, "clusters.kubehenge.dev")
 }
 
-// webhookNamed renders the chart and finds a validating webhook by name.
 func webhookNamed(t *testing.T, name string) webhook {
 	t.Helper()
 	for _, doc := range controllerDocuments(t) {
@@ -57,7 +54,6 @@ func webhookNamed(t *testing.T, name string) webhook {
 	return webhook{}
 }
 
-// called tells whether the API server calls the webhook for the request, by its match conditions.
 func called(t *testing.T, w webhook, operation string, object, oldObject map[string]any) bool {
 	t.Helper()
 	env, err := cel.NewEnv(cel.Variable("object", cel.DynType), cel.Variable("oldObject", cel.DynType), cel.Variable("request", cel.DynType))
@@ -89,8 +85,6 @@ func called(t *testing.T, w webhook, operation string, object, oldObject map[str
 	return true
 }
 
-// webhookCluster is a cluster as the webhook's conditions read it, with these annotations, labels
-// and finalizers, and a spec of that version.
 func webhookCluster(version string, annotations map[string]string, labels map[string]any, finalizers []any) map[string]any {
 	meta := map[string]any{"name": "web", "namespace": "clusters"}
 	if annotations != nil {
@@ -111,9 +105,6 @@ func webhookCluster(version string, annotations map[string]string, labels map[st
 	}}}
 }
 
-// The cluster webhook is called for a new cluster, a changed spec, and a change to the annotations
-// it checks. An update of anything else, kubehenge.dev/allow-deletion among it, never calls it, so
-// a cluster whose controller is away can still be annotated and deleted.
 func TestClusterWebhookSkipsUpdatesItDoesNotCheck(t *testing.T) {
 	t.Parallel()
 	w := clusterWebhook(t)
@@ -158,9 +149,6 @@ func TestClusterWebhookSkipsUpdatesItDoesNotCheck(t *testing.T) {
 	}
 }
 
-// A cluster being deleted calls the webhook for a changed spec, which it refuses, and for a newly
-// written abandon-deletion. Every other update, the finalizers and the annotations of the deletion
-// among them, never calls it, so the deletion cannot stall.
 func TestClusterWebhookIsCalledForASpecChangeOfAClusterBeingDeleted(t *testing.T) {
 	t.Parallel()
 	w := clusterWebhook(t)
@@ -192,8 +180,6 @@ func TestClusterWebhookIsCalledForASpecChangeOfAClusterBeingDeleted(t *testing.T
 	}
 }
 
-// The deletion policy matches one version of Cluster, so the API server converts a delete through
-// v1beta1, whose class has another shape, before the policy reads it.
 func TestTheDeletionPolicyReadsOneVersion(t *testing.T) {
 	t.Parallel()
 	for _, r := range deletionPolicy(t).Spec.MatchConstraints.ResourceRules {
@@ -203,7 +189,6 @@ func TestTheDeletionPolicyReadsOneVersion(t *testing.T) {
 	}
 }
 
-// The release pins' webhook is called for the one ConfigMap and no other.
 func TestReleasePinsWebhookIsCalledForItsConfigMapAlone(t *testing.T) {
 	t.Parallel()
 	w := webhookNamed(t, "release-pins.kubehenge.dev")
@@ -215,8 +200,6 @@ func TestReleasePinsWebhookIsCalledForItsConfigMapAlone(t *testing.T) {
 	}
 }
 
-// The address webhook is called for the IPAddress that fulfils a claim, never for a hold, which has
-// no claim: the controller creates holds while the webhook refuses.
 func TestAddressWebhookIsCalledForAClaimsAddressOnly(t *testing.T) {
 	t.Parallel()
 	w := webhookNamed(t, "addresses.kubehenge.dev")

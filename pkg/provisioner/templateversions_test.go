@@ -26,10 +26,8 @@ func TestKubeadmTemplateVersionsRecordedOnTheClass(t *testing.T) {
 		"build-202610080000;kubeadm-v1.36.5-almalinux-10;kubehenge",
 		"build-202610010000;kubeadm-v1.37.1-almalinux-10;kubehenge",
 		"build-202610010000;kubeadm-v1.36.4-almalinux-10;kubehenge",
-		// Not a build, which no class selects.
 		"kubeadm-v1.38.1-almalinux-10;kubehenge",
 		"build-202610010000;kubeadm-v1.38.0-rocky-10;kubehenge",
-		// A node OS Kubehenge does not know.
 		"build-202610010000;kubeadm-v1.38.0-plan9-4;kubehenge",
 		"build-202610010000;kubehenge;rke2-almalinux-10",
 		"build-202610010000;kubehenge;rke2-rocky-10",
@@ -74,7 +72,6 @@ func TestKubeadmTemplateVersionsRecordedOnTheClass(t *testing.T) {
 		return v, ok
 	}
 
-	// The k3s class is not there, and is passed over.
 	if err := p.publish(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -108,8 +105,6 @@ func TestKubeadmTemplateVersionsRecordedOnTheClass(t *testing.T) {
 		t.Errorf("read back %v, %v", versions, err)
 	}
 
-	// The last template deleted: none, which is not the same as not looked at yet. A template of a
-	// node OS Kubehenge does not know is no source for the classes.
 	mu.Lock()
 	tags = []string{"build-202610010000;kubehenge;rke2-plan9-4"}
 	mu.Unlock()

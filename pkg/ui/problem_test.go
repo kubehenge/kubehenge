@@ -37,8 +37,6 @@ func reportOutcome(t *testing.T, b *browser, path string) diagnose.Outcome {
 	return out
 }
 
-// answeringProblem asks for the report of a cluster whose node address 10.0.0.22 answers, as the
-// neighbour table says for the MAC given (empty is none), while the cluster's one VM has ownMAC.
 func answeringProblem(t *testing.T, neighbour string) diagnose.Outcome {
 	t.Helper()
 	h := newHarness(t, addressedCluster("one"))
@@ -59,7 +57,6 @@ func answeringProblem(t *testing.T, neighbour string) diagnose.Outcome {
 	return reportOutcome(t, dev, "/api/clusters/default/one/problem")
 }
 
-// An address that answers with another machine's MAC is named, with its fix, in place of a report.
 func TestProblemNamesAnAddressAnotherMachineHolds(t *testing.T) {
 	t.Parallel()
 	out := answeringProblem(t, "bc:24:11:ff:ff:ff")
@@ -68,8 +65,6 @@ func TestProblemNamesAnAddressAnotherMachineHolds(t *testing.T) {
 	}
 }
 
-// An address that answers with the MAC of one of the cluster's own VMs is a node that booted and did
-// not join. It is never named as another machine's.
 func TestProblemNamesNoConflictForTheClustersOwnVM(t *testing.T) {
 	t.Parallel()
 	out := answeringProblem(t, "bc:24:11:00:00:01")
@@ -78,7 +73,6 @@ func TestProblemNamesNoConflictForTheClustersOwnVM(t *testing.T) {
 	}
 }
 
-// An address whose MAC is not known, off the appliance's layer 2, names no conflict.
 func TestProblemNamesNoConflictWithoutAMAC(t *testing.T) {
 	t.Parallel()
 	out := answeringProblem(t, "")
@@ -87,7 +81,6 @@ func TestProblemNamesNoConflictWithoutAMAC(t *testing.T) {
 	}
 }
 
-// With no known cause the answer is the bug form, with the versions and the failure.
 func TestProblemOpensTheBugFormWithoutACause(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, addressedCluster("one"))
@@ -112,8 +105,6 @@ func TestProblemOpensTheBugFormWithoutACause(t *testing.T) {
 	expect(t, dev.do("POST", "/api/clusters/default/nope/problem", `{"step":"s","error":"e"}`), http.StatusNotFound)
 }
 
-// A saved-settings finding is the run's cause only when its error holds it. Otherwise it stands
-// beside the report.
 func TestNamedCauseNeedsTheRunsErrorToHoldIt(t *testing.T) {
 	t.Parallel()
 	findings := []string{"10.0.0.5 is taken", "storage tank is full"}

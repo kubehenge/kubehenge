@@ -1,25 +1,4 @@
 #!/bin/sh
-# End-to-end test of the weekly template refresh on a Proxmox VE host, against a running management
-# cluster whose refresh is on with no soak, k3s's template on the default node OS built once, and
-# on Rocky Linux 10 too unless KUBEHENGE_E2E_ROCKY_TEMPLATE makes it later: a one-node k3s cluster
-# runs the first build; a run of the refresh, asked for as Build now asks, makes a new one; the
-# cluster's node stays on its build while the upgrade window is closed and moves to the new one
-# once it opens; a second run makes a third build and deletes the first, which nothing runs any
-# more, while the two newest stay; the cluster's node OS changed to Rocky Linux replaces its node
-# with a clone of that template, SELinux enforcing on it and its boot log read through its guest
-# agent; nothing of the cluster is left afterwards.
-#
-#   test/e2e/node-image-refresh.sh
-#
-# KUBECONFIG points at the management cluster. KUBEHENGE_PROXMOX_URL and KUBEHENGE_PROXMOX_TOKEN
-# reach Proxmox VE with rights to inspect everything; KUBEHENGE_PROXMOX_CA is the API's CA if the
-# system does not trust it. Network and storage, as for workload-cluster.sh: KUBEHENGE_E2E_BRIDGE,
-# KUBEHENGE_E2E_PREFIX, KUBEHENGE_E2E_GATEWAY, KUBEHENGE_E2E_DNS, KUBEHENGE_E2E_STORAGE,
-# KUBEHENGE_E2E_ADDRESSES and KUBEHENGE_E2E_ENDPOINT. KUBEHENGE_E2E_VERSION is the k3s version;
-# KUBEHENGE_E2E_CORES and _MEMORY (MiB) size the node, by default the least of a k3s control plane
-# that runs the workloads too; KUBEHENGE_E2E_POOL is the template pool, kubehenge-templates unless
-# set. KUBEHENGE_E2E_ROCKY_TEMPLATE is a command that makes k3s's template on Rocky Linux 10 once the
-# refresh's runs are done, for a pool that lacks it until then.
 set -eu
 
 : "${KUBECONFIG:?KUBECONFIG must point at the management cluster}"
@@ -47,8 +26,6 @@ pve_get() { curl -sS --fail ${curl_ca} -H "Authorization: PVEAPIToken=${KUBEHENG
 json_list() { printf '%s' "$1" | jq -R 'split(",")'; }
 system() { kubectl -n kubehenge-system "$@"; }
 
-# builds [node OS]: the build tags of k3s's templates on the node OS, by default the class's, in the
-# template pool, oldest first.
 default_os=$(kubectl -n kubehenge-system get clusterclass kubehenge-k3s -o json |
     jq -r '.spec.variables[] | select(.name == "nodeOS") | .schema.openAPIV3Schema.default | "\(.family)-\(.release)"')
 builds() {
@@ -56,9 +33,8 @@ builds() {
         jq -r --arg p "${pool}" --arg os "${1:-${default_os}}" '[.data[] | select(.type == "qemu" and .template == 1 and .pool == $p)
             | .name | capture("^kubehenge-k3s-" + $os + "-(?<b>build-[0-9]{12})$").b] | sort[]'
 }
-# Proxmox VE's resource list takes a guest's name and template flag from the status the nodes
-# broadcast every few seconds, so a template restored into a just-freed VM ID shows the old guest
-# there for a moment.
+# Proxmox VE's resource list takes a guest's name and template flag from a status the nodes broadcast every few seconds,
+# so a template restored into a just-freed VM ID shows the old guest for a moment.
 has_builds() {
     got=$(builds "$1")
     [ -n "${got}" ]
@@ -70,22 +46,17 @@ builds_are() {
 }
 machine_name() { kubectl -n "${ns}" get machines -o jsonpath='{.items[0].metadata.name}'; }
 
-# listed [<os>]: whether the k3s class lists a template on the node OS, the default one unless
-# given, without which the API server refuses it. The controller looks at the pool every 30 seconds.
 listed() {
     system get clusterclass/kubehenge-k3s -o json |
         jq -e --arg os "${1:-${default_os}}" '.metadata.annotations["kubehenge.dev/node-os-templates"] // "" | split(",") | index($os)' > /dev/null
 }
 
-# offered <build>: whether the controller lists the build to the k3s class, which is when clusters
-# may move to it.
 offered() {
     at=$(printf '%s' "$1" | sed 's/^build-\(....\)\(..\)\(..\)\(..\)\(..\)$/\1-\2-\3T\4:\5:00Z/')
     system get clusterclass/kubehenge-k3s -o json |
         jq -e --arg at "${at}" '.metadata.annotations["kubehenge.dev/node-image-builds"] // "{}" | fromjson | [.[] | index($at)] | any' > /dev/null
 }
 
-# runs <build>: whether the cluster's machines, all of them ready, are clones of the build.
 runs() {
     kubectl -n "${ns}" get proxmoxmachines -o json |
         jq -e --arg b "$1" '.items | length > 0 and all(.spec.templateSelector.matchTags | index($b))' > /dev/null &&
@@ -93,25 +64,18 @@ runs() {
             ([.status.conditions[]? | select(.type == "Ready" and .status == "True")] | length == 1))' > /dev/null
 }
 
-# refresh: asks for a run of the refresh as the interface's Build now does, which the controller
-# starts as a Job of the refresh's CronJob, and waits for that run to succeed.
 refresh() {
     asked=$(date -u +%Y-%m-%dT%H:%M:%SZ)
     request=$(jq -cn --arg at "${asked}" '{data: {refresh: ({by: "e2e", at: $at} | tojson)}}')
     system patch configmap kubehenge-template-requests --type=merge -p "${request}"
     until_true 300 "the controller starts the refresh" started_since "${asked}"
-    # The run's log as it is written, so a slow build shows which step took the time.
     system logs -f --pod-running-timeout=5m "job/${job}" &
     follow=$!
-    # A run has taken up to 46 minutes. 55 leaves both runs a named failure inside the step's 140
-    # minutes.
     until_true 3300 "the refresh finishes" finished
     wait "${follow}" || true
     run_log=$(system logs "job/${job}")
     state=$(system get configmap kubehenge-template-refresh -o jsonpath='{.data.state}')
     [ "${state}" = succeeded ] || fail "the refresh recorded its run as ${state}"
-    # Each new build of k3s's template was seen, through Proxmox VE with the refresh's own token, to
-    # hand out its boot log through its guest agent.
     printf '%s\n' "${run_log}" | grep -q "hands out its boot log and cloud-init's output through the guest agent$" ||
         fail 'the refresh built no template that hands out its boot log'
 }
@@ -132,8 +96,6 @@ finished() {
     esac
 }
 
-# held_from <build>: whether the controller has decided to hold the cluster from the build until its
-# window opens, which it records on the cluster when it looks at it with the build offered.
 held_from() {
     held=$(kubectl -n "${ns}" get cluster/node-image -o jsonpath='{.metadata.annotations.kubehenge\.dev/node-image-held}')
     case "${held}" in
@@ -142,7 +104,6 @@ held_from() {
     esac
 }
 
-# set_upgrades <window>: the cluster's upgrades variable, Kubernetes upgrades off, with the window.
 set_upgrades() {
     vars=$(kubectl -n "${ns}" get cluster/node-image -o json |
         jq -c --argjson w "$1" '[.spec.topology.variables[] | select(.name != "upgrades")] + [{name: "upgrades", value: {mode: "off", window: $w}}]')
@@ -159,7 +120,6 @@ esac
 step "a one-node k3s cluster on it, its window closed"
 until_true 120 "the k3s class lists the template on ${default_os}" listed
 kubectl create namespace "${ns}"
-# Twelve hours from now, so the window is closed for the whole test.
 hour=$(date -u +%H)
 hour=${hour#0}
 start=$(printf '%02d:00' $(((hour + 12) % 24)))
@@ -236,7 +196,6 @@ esac
 ! held_from "${second}" || fail 'the cluster is still held from the build it moved to'
 
 step "a second run makes a third build and deletes the first, which nothing runs"
-# Back to closed, so that the node stays on the second build while the third is collected around it.
 set_upgrades "${closed}"
 refresh
 third=$(builds | tail -n 1)
@@ -246,7 +205,6 @@ until_true 120 "the two newest builds alone are there" builds_are "${second} ${t
 runs "${second}" || fail 'the node left its build'
 
 step "the node OS changed to Rocky Linux 10 replaces the node, which enforces SELinux"
-# Made only now, the refresh's runs build no Rocky Linux template of their own.
 [ -z "${KUBEHENGE_E2E_ROCKY_TEMPLATE:-}" ] || sh -c "${KUBEHENGE_E2E_ROCKY_TEMPLATE}"
 until_true 60 "the template pool holds a build of k3s on Rocky Linux 10" has_builds rocky-10
 until_true 120 "the k3s class lists the template on Rocky Linux 10" listed rocky-10
@@ -254,7 +212,6 @@ machine=$(machine_name)
 vars=$(kubectl -n "${ns}" get cluster/node-image -o json |
     jq -c '[.spec.topology.variables[] | select(.name != "nodeOS")] + [{name: "nodeOS", value: {family: "rocky", release: "10"}}]')
 kubectl -n "${ns}" patch cluster/node-image --type=merge -p "{\"spec\":{\"topology\":{\"variables\":${vars}}}}"
-# A change of node OS is no node image refresh: the node moves at once, window closed or not.
 until_true 2400 "the cluster runs a build of k3s on Rocky Linux 10" runs k3s-rocky-10
 now=$(machine_name)
 [ "${now}" != "${machine}" ] || fail 'the node runs Rocky Linux without having been replaced'
@@ -266,8 +223,6 @@ case "${cpu}" in
     x86-64-v3* | host*) echo "CPU type ${cpu}" ;;
     *) fail "the Rocky Linux node runs on CPU type ${cpu}, below its x86-64-v3" ;;
 esac
-# Its boot log, read through its guest agent, whose SELinux policy the check below then sees as
-# having denied nothing.
 machine=$(machine_name)
 boot_log=$(boot_logs "${ns}" node-image "${machine}")
 for expected in "cloud-init-output.log|^Cloud-init v[.] " "journal of cloud-init|\[[0-9]+\]: " "journal of k3s|\[[0-9]+\]: "; do

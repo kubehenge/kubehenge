@@ -35,10 +35,6 @@ import {
   useOnce,
 } from "./ui";
 
-/**
- * SpecExport is the row of a cluster's backup actions with its spec download, which recreates the
- * cluster if it is deleted. The actions beside it are children.
- */
 export function SpecExport({ cluster: c, children }: { cluster: Cluster; children?: ReactNode }): JSX.Element {
   const [error, setError] = useState<string>();
   const [included, setIncluded] = useState<string>();
@@ -72,7 +68,6 @@ export function SpecExport({ cluster: c, children }: { cluster: Cluster; childre
   );
 }
 
-/** secretsIncluded reads a downloaded spec's first line, which says whether its Secrets hold values. */
 function secretsIncluded(spec: string): string {
   const found = /^# Secrets: (?<state>\w+), (?<count>\d+)/u.exec(spec)?.groups;
   const state = found?.["state"];
@@ -86,7 +81,6 @@ function secretsIncluded(spec: string): string {
   return count === "1" ? "1 Secret not included." : `${count ?? "Its"} Secrets not included.`;
 }
 
-/** RestoredNotice says where a restore into another cluster can be followed. */
 export function RestoredNotice({ namespace, into }: { namespace: string; into: string }): JSX.Element {
   return (
     <output className="muted notice">
@@ -96,7 +90,6 @@ export function RestoredNotice({ namespace, into }: { namespace: string; into: s
   );
 }
 
-/** RestoresTable lists a cluster's restores: what each brings back, how far it is and what it left. */
 export function RestoresTable({
   restores,
   onResults,
@@ -176,12 +169,10 @@ export function RestoresTable({
   );
 }
 
-// MessagesTable lists a restore's warnings or errors by where they arose.
 function MessagesTable({ title, messages: m }: { title: string; messages: RestoreMessages }): JSX.Element {
   const rows: { where: string; message: string; key: string }[] = [];
   const add = (where: string, messages: string[]): void => {
     for (const message of messages) {
-      // Velero repeats a message for each item it concerns, so its place in the list tells them apart.
       rows.push({ where, message, key: String(rows.length) });
     }
   };
@@ -220,7 +211,6 @@ function MessagesTable({ title, messages: m }: { title: string; messages: Restor
   );
 }
 
-/** ResultsDialog shows what a finished restore left: its errors and warnings, by namespace. */
 export function ResultsDialog({
   cluster: c,
   restore,
@@ -255,17 +245,12 @@ export function ResultsDialog({
   );
 }
 
-/** A cluster a backup can be restored into: the cluster itself, or one that reads its backups. */
 export interface RestoreTarget {
   name: string;
-  /** Whether the volumes' data can be restored there. Undefined until known. */
   volumeData?: boolean;
-  /** Why it cannot take the backup yet, if it cannot. */
   waiting?: string;
 }
 
-// useReader reads whether another cluster that reads this one's backups has listed the backup yet,
-// and whether its Velero reads their volumes' data. Undefined until read.
 function useReader(c: Cluster, backup: string, into: string): RestoreTarget | undefined {
   const [read, setRead] = useState<RestoreTarget>();
   useEffect(() => {
@@ -295,11 +280,9 @@ function useReader(c: Cluster, backup: string, into: string): RestoreTarget | un
       current = false;
     };
   }, [c.namespace, c.name, backup, into]);
-  // A cluster chosen before is read until the one chosen now answers.
   return read?.name === into ? read : undefined;
 }
 
-// dataText says what restoring, or not restoring, the volumes' data does.
 function dataText(target: RestoreTarget | undefined, data: boolean): string {
   const empty = "Pods start with empty volumes.";
   if (target !== undefined && target.volumeData !== true) {
@@ -308,7 +291,6 @@ function dataText(target: RestoreTarget | undefined, data: boolean): string {
   return data ? "Pods wait until their volume data is back." : empty;
 }
 
-// restoreKinds are the kinds worth bringing back or leaving out by themselves, by plural name.
 const restoreKinds = [
   "deployments",
   "statefulsets",
@@ -325,7 +307,6 @@ const restoreKinds = [
   "rolebindings",
 ];
 
-// KindsField picks the kinds of a restore from a list, as a Field's error shows.
 function KindsField({
   label,
   error,
@@ -358,7 +339,6 @@ function KindsField({
   );
 }
 
-// NamesField is a field of names typed with commas or spaces between them.
 function NamesField({
   label,
   hint,
@@ -379,7 +359,6 @@ function NamesField({
   );
 }
 
-/** RestoreDialog restores a backup, whole or in part, into the cluster or one that reads its backups. */
 export function RestoreDialog({
   cluster: c,
   backup,
@@ -390,9 +369,7 @@ export function RestoreDialog({
 }: {
   cluster: Cluster;
   backup: BackupRun;
-  /** Whether the cluster's Velero reads the backup's volumes' data. */
   volumeData: boolean;
-  /** The clusters that read this cluster's backups, which it can be restored into too. */
   readers: string[];
   onClose: () => void;
   onDone: (into: string) => void;

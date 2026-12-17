@@ -13,7 +13,6 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
-// restart is a fresh upgrader over the same cluster, as after a restart of the controller.
 func (r *talosRig) restart() {
 	old := r.u
 	r.u = &TalosUpgrader{
@@ -76,7 +75,6 @@ func TestTalosUpgraderSaysItWaitsForAMachineToJoin(t *testing.T) {
 	joining := talosMachine("web-md-0", "192.0.2.20", "v1.14.3")
 	joining.Status.NodeRef.Name = ""
 	r := newTalosRig(t, talosCluster("web", "v1.14.4"), talosMachine("web-cp-0", "192.0.2.10", "v1.14.3"), joining)
-	// The control plane goes first, so the wait is reached once it runs the release.
 	r.setMachine(t, "web-cp-0", "v1.14.4", metav1.ConditionTrue)
 	c := r.run(t)
 	if c.Annotations[TalosUpgradeWaitingAnnotation] != "waiting for machine web-md-0 to join" || len(r.talos.installed) != 0 {
@@ -153,7 +151,6 @@ func TestTalosUpgraderDoesNotInstallAgainAfterAQuorumWait(t *testing.T) {
 	r.talos.etcd = nil
 	var installs atomic.Int32
 	r.talos.installing = func(context.Context) error { installs.Add(1); return nil }
-	// Once the node is installed, a member cannot be read.
 	r.talos.fail = func(address, call string) error {
 		if installs.Load() > 0 && address == "192.0.2.11" && call == "member" {
 			return errors.New("timeout")
@@ -172,7 +169,6 @@ func TestTalosUpgraderDoesNotInstallAgainAfterAQuorumWait(t *testing.T) {
 	}
 }
 
-// failClassGet fails the read of a ClusterClass, as a drain's timeout is read.
 type failClassGet struct{ client.Client }
 
 func (f failClassGet) Get(ctx context.Context, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
@@ -204,7 +200,6 @@ func TestTalosUpgraderKeepsTheQuorumWaitStartThroughAMachineWait(t *testing.T) {
 	t.Parallel()
 	r := quorumRig(t)
 	r.run(t)
-	// A control plane that sorts first is not up, so the note is rewritten for it.
 	joining := talosMachine("web-cp-", "192.0.2.12", "v1.14.3")
 	joining.Status.NodeRef.Name = ""
 	if err := r.kube.Create(context.Background(), joining); err != nil {

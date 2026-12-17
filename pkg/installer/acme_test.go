@@ -19,7 +19,6 @@ const (
 	storedCertSed   = "pct exec 100 -- sed -n /-BEGIN CERTIFICATE-/,/-END CERTIFICATE-/p /var/lib/kubehenge/interface-certificate.pem"
 )
 
-// acmeIssued has the fake appliance report a certificate from ACME, served from its stored file.
 func acmeIssued(t *testing.T, h *harness) ca {
 	t.Helper()
 	issuer := newCA(t, "Test ACME CA")
@@ -32,8 +31,6 @@ func indexOf(calls []string, prefix string) int {
 	return slices.IndexFunc(calls, func(c string) bool { return strings.HasPrefix(c, prefix) })
 }
 
-// An install with --acme gives the running appliance the setting, restarts it, and ends on the
-// certificate the first order issued.
 func TestACMEInstallPutsTheSettingAndEndsOnTheIssuedCertificate(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, opts{dhcp: true})
@@ -86,7 +83,6 @@ func TestACMEInstallPutsTheSettingAndEndsOnTheIssuedCertificate(t *testing.T) {
 	}
 }
 
-// A first order that fails or is still running leaves the install done, with a warning that says so.
 func TestACMEOrderThatFailsOrRunsOnWarns(t *testing.T) {
 	t.Parallel()
 	for state, want := range map[string]string{
@@ -105,7 +101,6 @@ func TestACMEOrderThatFailsOrRunsOnWarns(t *testing.T) {
 	}
 }
 
-// The ACME options are checked as the interface takes them before anything changes.
 func TestACMEOptionsAreCheckedBeforeAnythingChanges(t *testing.T) {
 	t.Parallel()
 	creds := filepath.Join(t.TempDir(), "dns.env")
@@ -147,8 +142,6 @@ func TestACMEOptionsAreCheckedBeforeAnythingChanges(t *testing.T) {
 	}
 }
 
-// --certificate with --acme removes the old setting, puts the new one in before the restart, and
-// reports the certificate issued.
 func TestACMEReplacesTheCertificateOfAnInstalledAppliance(t *testing.T) {
 	t.Parallel()
 	h, r, out := upgradeHarness(t)
@@ -172,7 +165,6 @@ func TestACMEReplacesTheCertificateOfAnInstalledAppliance(t *testing.T) {
 	}
 }
 
-// Saved answers keep the ACME options, and drop them once they fail the checks.
 func TestSavedACMERestoresOrIsNamedAsDropped(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, opts{dhcp: true})
@@ -196,8 +188,6 @@ func TestSavedACMERestoresOrIsNamedAsDropped(t *testing.T) {
 	}
 }
 
-// The terminal asks the server, the proof and the address, then what the DNS proof needs. Esc goes
-// back a form at a time, and a provider the interface does not know shows its refusal.
 func TestACMEQuestionRoad(t *testing.T) {
 	t.Parallel()
 	u := ownUI(t, newHarness(t, opts{dhcp: true}), Config{Name: "kubehenge.example.org"}, 100, 40)
@@ -233,7 +223,6 @@ func TestACMEQuestionRoad(t *testing.T) {
 	u.until("from Let's Encrypt by ACME, tls-alpn-01")
 }
 
-// The repeat command carries every ACME option, and the summary names the server and the proof.
 func TestACMERepeatCommandAndRow(t *testing.T) {
 	t.Parallel()
 	f := acme.Files{ //nolint:gosec // file names and a key ID, no secret.
@@ -259,7 +248,6 @@ func TestACMERepeatCommandAndRow(t *testing.T) {
 	if row := s.certText(); row != "from Let's Encrypt by ACME, tls-alpn-01" {
 		t.Errorf("the row is %q", row)
 	}
-	// With DHCP the name cannot point at the appliance before the install.
 	if c := s.acmeCautions(); !slices.Equal(c, []string{
 		"Let's Encrypt checks kubehenge.example.org from the internet on port 443. Open that port to the appliance, or choose the DNS record proof",
 		"Orders fail until kubehenge.example.org points at the address DHCP gives, which the last screen shows. The appliance retries for a day",
@@ -276,7 +264,6 @@ func TestACMERepeatCommandAndRow(t *testing.T) {
 	}
 }
 
-// The summary carries the ACME cautions with the name's.
 func TestACMECautionsReachTheSummary(t *testing.T) {
 	t.Parallel()
 	s := prepared(t, newHarness(t, opts{dhcp: true}), Config{Name: "kubehenge.example.org", ACME: acme.Files{Directory: "letsencrypt"}})
@@ -286,7 +273,6 @@ func TestACMECautionsReachTheSummary(t *testing.T) {
 	}
 }
 
-// Saved answers for an organisation's own server reopen under Other with its address.
 func TestSavedOwnACMEServerReopensAsOther(t *testing.T) {
 	t.Parallel()
 	const dir = "https://ca.example.org/acme/directory"

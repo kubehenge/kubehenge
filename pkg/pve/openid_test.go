@@ -9,8 +9,6 @@ import (
 	"time"
 )
 
-// openIDRealm is Proxmox VE with an OpenID realm, corp, whose identity provider is at
-// idp.example.org and returns users to the interface's callback.
 func openIDRealm(t *testing.T) *Accounts {
 	t.Helper()
 	const callback = "https://kubehenge.internal/oidc/callback"
@@ -100,7 +98,6 @@ func TestOpenIDLoginGivesATicket(t *testing.T) {
 	}
 }
 
-// Every refusal is an authentication failure, which tells the user no more than a wrong password.
 func TestOpenIDLoginRefusalsAreAuthenticationFailures(t *testing.T) {
 	t.Parallel()
 	a := openIDRealm(t)
@@ -110,14 +107,12 @@ func TestOpenIDLoginRefusalsAreAuthenticationFailures(t *testing.T) {
 			t.Errorf("%s: %v, %+v", code, err, ticket)
 			continue
 		}
-		// Proxmox VE's reason goes to the log with the error.
 		if reason != "" && !strings.Contains(err.Error(), reason) {
 			t.Errorf("%s: %v lacks Proxmox VE's reason", code, err)
 		}
 	}
 }
 
-// A failure to reach Proxmox VE is no verdict on the user, so it is not an authentication failure.
 func TestOpenIDLoginFailsWhenProxmoxVEDropsTheConnection(t *testing.T) {
 	t.Parallel()
 	mux := http.NewServeMux()

@@ -7,7 +7,6 @@ import (
 	"testing"
 )
 
-// A run that gave up ends its log with the cause. A run that finished adds no such line.
 func TestLogRunError(t *testing.T) {
 	t.Parallel()
 	var log bytes.Buffer
@@ -24,7 +23,6 @@ func TestLogRunError(t *testing.T) {
 	logRunError(&fakeExecForLog{}, errors.New("x"))
 }
 
-// The run notes why it gave up in the log, which the removal of the container then follows.
 func TestRunnerLogsGivingUp(t *testing.T) {
 	t.Parallel()
 	var log bytes.Buffer

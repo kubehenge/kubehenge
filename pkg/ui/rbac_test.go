@@ -24,7 +24,6 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
 )
 
-// apiAccess is one request the interface makes to the management cluster with its own identity.
 type apiAccess struct{ verb, group, resource, namespace, name string }
 
 func (a apiAccess) String() string {
@@ -38,7 +37,6 @@ func (a apiAccess) String() string {
 	return a.verb + " " + what
 }
 
-// accessLog records the requests a client makes.
 type accessLog struct {
 	mu   sync.Mutex
 	seen map[apiAccess]bool
@@ -59,8 +57,6 @@ func (l *accessLog) note(c client.Client, verb string, obj runtime.Object, names
 	l.seen[apiAccess{verb, gvk.Group, resource.Resource, namespace, name}] = true
 }
 
-// watching wraps kube so that every request it makes is noted. A list names the object it lists
-// and a create no name, as the API server's authorisation sees them.
 func (l *accessLog) watching(kube client.WithWatch) client.WithWatch {
 	return interceptor.NewClient(kube, interceptor.Funcs{
 		Get: func(ctx context.Context, c client.WithWatch, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
@@ -104,14 +100,11 @@ func (l *accessLog) watching(kube client.WithWatch) client.WithWatch {
 	})
 }
 
-// interfaceRights is what the chart's RBAC gives the interface's service account.
 type interfaceRights struct {
 	clusterRules []rbacv1.PolicyRule
 	namespaced   map[string][]rbacv1.PolicyRule
 }
 
-// renderInterfaceRights reads the Roles and ClusterRoles that the chart's RoleBindings and
-// ClusterRoleBindings give the interface's service account.
 func renderInterfaceRights(t *testing.T) *interfaceRights {
 	t.Helper()
 	cmd := exec.CommandContext(t.Context(), "helm", "template", "kubehenge", "../../charts/kubehenge", "--namespace", "kubehenge-system",
@@ -202,14 +195,10 @@ func (r *interfaceRights) allow(a *apiAccess) bool {
 	return slices.ContainsFunc(rules, func(p rbacv1.PolicyRule) bool { return ruleAllows(&p, a) })
 }
 
-// Every request the interface's pages make with the interface's own identity must be one the
-// chart's Roles and ClusterRoles allow. The harness's fake client answers whatever it is asked,
-// so a missing rule shows only here, as a "forbidden" on a real appliance.
 func TestInterfaceRequestsAreAllowedByTheChartsRBAC(t *testing.T) {
 	t.Parallel()
 	rights := renderInterfaceRights(t)
 	one := cluster("clusters", "one")
-	// The chart makes the pins' ConfigMap, so the interface never creates it.
 	h := newHarness(t, one, &corev1.ConfigMap{Namespace: "kubehenge-system", Name: provisioner.ReleasePinsName})
 	h.server.Namespace = "clusters"
 	srv := releaseServer(t)
@@ -245,7 +234,6 @@ func TestInterfaceRequestsAreAllowedByTheChartsRBAC(t *testing.T) {
 	for _, r := range requests {
 		a.do(r.method, r.path, r.body)
 	}
-	// A pin is added and removed with what the check showed.
 	var shown releasePinView
 	if rec := a.do("POST", "/api/release-pins/check", `{"version":"`+pinnedK3s+`"}`); rec.Code == http.StatusOK {
 		if err := yaml.Unmarshal(rec.Body.Bytes(), &shown); err != nil {
@@ -255,8 +243,6 @@ func TestInterfaceRequestsAreAllowedByTheChartsRBAC(t *testing.T) {
 	expect(t, a.do("POST", "/api/release-pins", fmt.Sprintf(`{"version":%q,"file":%q,"script":%q}`, pinnedK3s, shown.File, shown.Script)), http.StatusCreated)
 	expect(t, a.do("DELETE", "/api/release-pins/"+pinned, ""), http.StatusNoContent)
 
-	// What the requests above must have asked, so that a page whose request stops reaching the
-	// management cluster fails here rather than going unchecked.
 	for _, want := range []apiAccess{
 		{"get", "", "configmaps", "kubehenge-system", provisioner.ReleasePinsName},
 		{"update", "", "configmaps", "kubehenge-system", provisioner.ReleasePinsName},

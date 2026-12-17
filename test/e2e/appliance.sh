@@ -1,30 +1,4 @@
 #!/bin/sh
-# End-to-end test of the appliance on a Proxmox VE node: install it from a release archive, sign in
-# with Proxmox VE users, set the management cluster up from the interface, place by an HA rule
-# offered to a cluster creator, reach the shared Headlamp behind the interface's sign-in, with the
-# plugins it ships and its Helm routes' limits, and log out of a cluster in it, snapshot the
-# management cluster's etcd into an S3 store on the node and restore it from the appliance, look
-# after both from the appliance's shell, switch automatic upgrades of the management cluster on and
-# off, upgrade the appliance under the running management cluster through its own updater and
-# through install.sh, each rolling back a release whose interface does not start first, and then
-# see the management cluster follow on its own, remove the management cluster from the interface and
-# then the appliance, and check that Proxmox VE is left as it was.
-#
-#   test/e2e/appliance.sh <release> <newer release> <newest release> <settings>
-#
-# Runs as root on the node, as appliance/install.sh does, and needs jq. The releases are archives
-# `make dist` built with three versions, in order, and with RELEASE_PUBLIC_KEYS the public half of the
-# Ed25519 key in KUBEHENGE_E2E_RELEASE_KEY, as `kubehenge release keygen` wrote it, which signs the
-# index the test serves the appliance's updater; <settings> is a JSON file of the management
-# cluster's settings as the interface's setup sends them (pkg/appliance/settings.go), with
-# offerHARules, headlampActions and apiAuditLog on and the default workload pool. The appliance
-# is container KUBEHENGE_E2E_APPLIANCE_ID at KUBEHENGE_E2E_APPLIANCE_ADDRESS (with its prefix length)
-# on KUBEHENGE_E2E_BRIDGE (default vmbr0), with the gateway KUBEHENGE_E2E_GATEWAY and the name
-# servers KUBEHENGE_E2E_DNS; its disk goes on KUBEHENGE_E2E_STORAGE when that is set. The S3 store
-# serves on the node at KUBEHENGE_E2E_S3_ADDRESS, an address of the node's the appliance reaches.
-#
-# A failed run leaves the appliance and whatever it set up, to look at; remove them as
-# docs/uninstalling.md says before running it again.
 set -eu
 
 usage="usage: $0 <release> <newer release> <newest release> <settings>"
@@ -44,11 +18,8 @@ s3_endpoint=https://${KUBEHENGE_E2E_S3_ADDRESS:?}:8333 s3_pid=
 install=${here}/../../appliance/install.sh
 ip=${address%/*}
 ui=https://${ip} headlamp=https://${ip}:8443
-# The appliance's certificate is signed by the cluster's CA for its address.
 ca=/etc/pve/pve-root-ca.pem
 admin=kubehenge-e2e-admin@pve user=kubehenge-e2e-user@pve upgrader=kubehenge-upgrader@pve
-# The HA rule offered to cluster creators, and the guest it needs: Proxmox VE takes a rule only for
-# HA resources, and a resource only for a guest that exists.
 ha_rule=kubehenge-e2e-placement ha_vmid=
 password=$(head -c 18 /dev/urandom | base64 | tr -d '/+=')
 passphrase=$(head -c 24 /dev/urandom | base64 | tr -d '/+=')
@@ -62,7 +33,6 @@ finish() {
         pct exec "${ctid}" -- journalctl -u kubehenge.service -n 100 --no-pager >&2 || true
     fi
     if [ "${status}" -ne 0 ] && [ -n "${audit_waiting}" ]; then
-        # A failure here must not keep the cleanup below from running.
         set +e
         audit_report
     fi
@@ -81,16 +51,12 @@ finish() {
 }
 trap finish EXIT
 
-# headlamp_post <cookie jar> <URL> <JSON> [curl arguments...]: a request that changes something, as
-# Headlamp's own pages post it, from their origin.
 headlamp_post() {
     jar=$1 url=$2 json=$3
     shift 3
     request "${jar}" -H "Origin: ${headlamp}" -H 'Content-Type: application/json' -d "${json}" "$@" "${url}"
 }
 
-# upgrader_is <present|absent> <message>: checks whether Proxmox VE has the user automatic upgrades
-# of the management cluster act as.
 upgrader_is() {
     if pvesh get "/access/users/${upgrader}" --output-format json < /dev/null > /dev/null 2>&1; then
         [ "$1" = present ] || fail "$2"
@@ -99,13 +65,10 @@ upgrader_is() {
     fi
 }
 
-# s3<curl arguments...>: a request to the S3 store, signed with the test's key.
 s3() {
     curl -sS --fail --cacert "${work}/s3/ca.crt" --aws-sigv4 aws:amz:us-east-1:s3 --user "${s3_key}:${s3_secret}" "$@"
 }
 
-# snapshot_taken <name>: whether the backups of the management cluster's etcd took a snapshot other
-# than the one named; one that failed fails the test with why.
 snapshot_taken() {
     expect 200 "the etcd backups" request "${work}/admin.jar" "${ui}/api/appliance/etcd-backups"
     if jq -e '(.error // "") != ""' "${work}/body" > /dev/null; then
@@ -114,31 +77,24 @@ snapshot_taken() {
     jq -e --arg not "$1" '(.taking | not) and .last.name != null and .last.name != $not' "${work}/body" > /dev/null
 }
 
-# dns01_set <true|false>: whether the DNS-01 credential for every cluster, a Secret in the management
-# cluster, is stored, as the interface reads it.
 dns01_set() {
     request "${work}/admin.jar" "${ui}/api/credentials/dns01"
     got=$(cat "${work}/status")
     [ "${got}" = 200 ] && jq -e --argjson set "$1" '(.set // false) == $set' "${work}/body" > /dev/null
 }
 
-# headlamp_serves: whether Headlamp's own page comes through the interface's sign-in.
 headlamp_serves() {
     request "${work}/admin.jar" "${headlamp}/"
     got=$(cat "${work}/status")
     [ "${got}" = 200 ] && grep -q Headlamp "${work}/body"
 }
 
-# headlamp_offers_actions: whether Headlamp's plugin list holds the app catalog it ships, which the
-# gate leaves out until it has read that the actions are on.
 headlamp_offers_actions() {
     request "${work}/admin.jar" "${headlamp}/plugins"
     got=$(cat "${work}/status")
     [ "${got}" = 200 ] && jq -e 'any(.[]; .path == "static-plugins/app-catalog")' "${work}/body" > /dev/null
 }
 
-# upgrade_rolled_back <release> <version installed>: checks that install.sh --upgrade put the
-# release installed back, saying why.
 upgrade_rolled_back() {
     upgrade "$1"
     to=$(version_of "$1")
@@ -149,9 +105,6 @@ upgrade_rolled_back() {
     runs "$2"
 }
 
-# cli<user> <arguments...>: the kubehenge appliance command in the appliance, after a login as the
-# user with the test's password, the state passphrase at hand; its output in $work/cli and whether
-# it succeeded in $cli_ok.
 cli() {
     who=$1
     shift
@@ -163,7 +116,6 @@ cli() {
     } > "${work}/cli" 2>&1 < /dev/null || cli_ok=false
 }
 
-# cli_says <true|false> <text> <what>: checks how the last cli ended and that it said the text.
 cli_says() {
     if [ "${cli_ok}" != "$1" ] || ! grep -qF -- "$2" "${work}/cli"; then
         head -c 2000 "${work}/cli" >&2
@@ -171,8 +123,6 @@ cli_says() {
     fi
 }
 
-# upgrade_status: the updater's last result as the interface shows it, in $work/body, signing in
-# again once a restart ended the session; fails while the interface does not answer.
 # shellcheck disable=SC2310 # a request the restarting interface does not answer is the poll's answer
 upgrade_status() {
     request "${work}/admin.jar" "${ui}/api/appliance/upgrades" 2> /dev/null || return 1
@@ -187,14 +137,11 @@ upgrade_status() {
     [ "${got}" = 200 ]
 }
 
-# updater_done <version>: whether the updater's upgrade to the version has ended.
 # shellcheck disable=SC2310 # as upgrade_status
 updater_done() {
     upgrade_status && jq -e --arg to "$1" '.status.to == $to and .status.state != "updating"' "${work}/body" > /dev/null
 }
 
-# remove_ha_rule: takes the test's HA rule, its resource and guest away again, in the order Proxmox
-# VE allows.
 remove_ha_rule() {
     [ -n "${ha_vmid}" ] || return 0
     pvesh delete "/cluster/ha/rules/${ha_rule}" > /dev/null
@@ -203,13 +150,8 @@ remove_ha_rule() {
     ha_vmid=
 }
 
-# The patched CSI plugin's marker on a VM whose protection it lifted to detach a volume
-# (scripts/proxmox-csi-patches). It sets the protection again once the detach ends.
 csi_marker="proxmox-csi-plugin lifted this VM's protection to detach a volume and sets it again."
 
-# volume_settled: whether the backup volume's attachment is neither coming nor going, so that no
-# CSI detach is due. A detach lifts the protection of the VM the volume leaves and sets it again
-# when it ends.
 volume_settled() {
     mapi GET /apis/storage.k8s.io/v1/volumeattachments
     seen=$(jq -c --arg pv "${backup_pv}" '[.items[] | select(.spec.source.persistentVolumeName == $pv) |
@@ -218,25 +160,16 @@ volume_settled() {
         all(.metadata.deletionTimestamp == null and .status.attached == true)' "${work}/body" > /dev/null
 }
 
-# unmarked <node> <vmid>: whether the VM carries no marker of a CSI detach in flight. Its
-# configuration is left in $work/vm-config.
 unmarked() {
     pvesh get "/nodes/$1/qemu/$2/config" --output-format json < /dev/null > "${work}/vm-config"
     seen="VM $2 carries the CSI plugin's marker"
     jq -e --arg m "${csi_marker}" '(.description // "") | contains($m) | not' "${work}/vm-config" > /dev/null
 }
 
-# lift_management_protection <node> <vmid>: checks that a management VM carries the protection the
-# setup gives it, then lifts it. A step that loses a VM by accident stands for an administrator who
-# lifted it first, since Proxmox VE refuses to delete a protected VM. The lift waits for a detach on
-# the VM to end, as volume_settled waits for one to come. The digest has Proxmox VE refuse the lift
-# once the plugin changed the configuration since it was read, and the next round reads it again.
 lift_management_protection() {
     until_true 300 "the protection of management VM $2 lifted" protection_lifted "$1" "$2"
 }
 
-# protection_lifted <node> <vmid>: lifts a management VM's protection when no CSI detach is in
-# flight, against the configuration just read.
 protection_lifted() {
     # shellcheck disable=SC2310 # unmarked is a predicate here; its status is the answer.
     unmarked "$1" "$2" || return 1
@@ -245,8 +178,6 @@ protection_lifted() {
     seen=$(pvesh set "/nodes/$1/qemu/$2/config" --protection 0 --digest "${digest}" < /dev/null 2>&1 > /dev/null)
 }
 
-# delete_management_vm <node> <vmid>: deletes a stopped management VM whose protection was lifted,
-# lifting it again when a detach that began since set it back.
 delete_management_vm() {
     if pvesh get "/nodes/$1/qemu/$2/config" --output-format json < /dev/null | jq -e '.protection == 1' > /dev/null; then
         lift_management_protection "$1" "$2"
@@ -254,8 +185,6 @@ delete_management_vm() {
     pvesh delete "/nodes/$1/qemu/$2" --purge 1 > /dev/null
 }
 
-# rules_offered <node>: whether the user without privileges on / is offered the test's HA rule, by
-# its name and node alone.
 rules_offered() {
     request "${work}/user.jar" "${ui}/api/proxmox/ha-rules"
     got=$(cat "${work}/status")
@@ -284,7 +213,6 @@ openssl x509 -req -in "${work}/s3/tls.csr" -CA "${work}/s3/ca.crt" -CAkey "${wor
 seaweedfs "${work}"
 s3_key=e2e$(head -c 8 /dev/urandom | od -An -tx1 | tr -d ' \n')
 s3_secret=$(head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n')
-# Anyone may read the releases bucket, as anyone may download a published release.
 jq -n --arg k "${s3_key}" --arg s "${s3_secret}" '{identities: [
     {name: "e2e", credentials: [{accessKey: $k, secretKey: $s}], actions: ["Admin", "Read", "Write", "List", "Tagging"]},
     {name: "anonymous", actions: ["Read:releases"]}]}' > "${work}/s3/s3.json"
@@ -300,9 +228,6 @@ step "releases for the appliance's updater, in an index signed with the test's r
 first_version=$(version_of "${release}")
 newer_version=$(version_of "${newer}")
 newest_version=$(version_of "${newest}")
-# A release whose interface does not start, newer than all three: the newest with its binary
-# behind a wrapper that fails to serve and does all else, the health check included. The install
-# command runs it on the node first, so the wrapper finds the binary beside itself.
 broken_version=$(printf '%s' "${newest_version}" | awk -F. '{ printf "%d.%d.%d", $1, $2, $3 + 1 }')
 mkdir "${work}/broken"
 tar -xzf "${newest}" -C "${work}/broken"
@@ -321,7 +246,6 @@ echo "${broken_version}" > "${work}/broken/share/kubehenge/VERSION"
 broken=${work}/kubehenge_${broken_version}_linux_amd64.tar.gz
 tar -czf "${broken}" --owner=0 --group=0 -C "${work}/broken" .
 rm -rf "${work}/broken"
-# The updater is offered the newer release and the broken one; install.sh is given the others.
 releases=${s3_endpoint}/releases
 until_true 60 "the S3 store takes the releases bucket" s3 -X PUT -o /dev/null "${releases}"
 for archive in "${newer}" "${broken}"; do
@@ -334,7 +258,6 @@ jq -n --arg base "${releases}" --arg nv "${newer_version}" --arg na "${newer##*/
     --arg bv "${broken_version}" --arg bfile "${broken##*/}" --arg bs "${broken_sum}" \
     '{expires: (now + 14 * 86400 | floor | todate), releases: [{version: $nv, url: "\($base)/\($na)", sha256: $ns}, {version: $bv, url: "\($base)/\($bfile)", sha256: $bs}]}' \
     > "${work}/index.json"
-# Signed by the first release's own binary, which checks the key against the one it trusts.
 tar -xzOf "${release}" ./bin/kubehenge > "${work}/kubehenge"
 chmod 0755 "${work}/kubehenge"
 "${work}/kubehenge" release sign "${release_key}" "${work}/index.json"
@@ -348,7 +271,6 @@ nameservers=$(printf '%s' "${KUBEHENGE_E2E_DNS}" | tr , ' ')
 for want in 'tags: kubehenge' 'unprivileged: 1' "nameserver: ${nameservers}"; do
     grep -qxF "${want}" "${work}/config" || fail "the container's configuration has no '${want}'"
 done
-# For the kubehenge appliance commands run in it.
 for secret in "password:${password}" "passphrase:${passphrase}" "wrong-passphrase:not-${passphrase}"; do
     printf '%s\n' "${secret#*:}" > "${work}/secret"
     pct push "${ctid}" "${work}/secret" "/root/e2e-${secret%%:*}" --perms 0600
@@ -374,14 +296,8 @@ expect 403 "a setup without the session's CSRF token" post "${work}/admin.jar" '
 setup_status
 body_is '.allowed and (.ready | not)' "the administrator may not set up"
 
-# A setup behind TLS inspection without the Site CA fails on the certificate a node rejects, and the
-# same setup with the authority added finishes on its own. Before that, the appliance's own trust
-# store holds the root that signs the proxy, as it does where one internal CA signs Proxmox VE and the
-# inspection device, and a Site CA of another root is refused before any Apply.
 if [ -n "${KUBEHENGE_E2E_SITE_CA_LATER:-}" ]; then
     step "a Site CA of another root is refused before any Apply, though the appliance's store trusts the proxy's root"
-    # The store's copy names the root in the bytes the proxy's intermediate uses, so that Go in the
-    # container verifies the proxy's chains with it. The nodes trust only their own roots and the Site CA.
     pct push "${ctid}" "${KUBEHENGE_E2E_STORE_CA:?the lane passes no copy of the root for the store}" \
         /usr/local/share/ca-certificates/kubehenge-e2e-internal.crt --perms 0644
     # The system pool is read once per process, so the interface restarts to see the root.
@@ -400,7 +316,6 @@ if [ -n "${KUBEHENGE_E2E_SITE_CA_LATER:-}" ]; then
     body_is '.error | test("Add .* to the Site CA")' "the refused setup does not tell the Site CA lacks the root"
     setup_status
     body_is '.job == null' "the refused setup started a run"
-    # The rest of the lane runs with the container's store as installed.
     pct exec "${ctid}" -- sh -c 'rm /usr/local/share/ca-certificates/kubehenge-e2e-internal.crt && update-ca-certificates --fresh > /dev/null && systemctl restart kubehenge.service'
     until_true 120 "the interface to answer again" answers
     sign_in "${work}/user.jar" "${user}"
@@ -427,7 +342,6 @@ keep_management_credentials
 job_was apply succeeded true
 expect 200 "the ClusterClasses" request "${work}/admin.jar" "${ui}/api/classes"
 body_is '[.[].name] | contains(["kubehenge-kubeadm", "kubehenge-rke2", "kubehenge-k3s"])' "the interface does not offer the ClusterClasses"
-# The settings' extraClusterNamespaces, after the interface's own.
 expected_namespaces=$(jq -c '["clusters"] + (.extraClusterNamespaces // [])' "${settings}")
 expect 200 "the session" request "${work}/admin.jar" "${ui}/api/session"
 body_is ".namespace == \"clusters\" and .namespaces == ${expected_namespaces}" "the interface does not offer the namespaces ${expected_namespaces}"
@@ -441,11 +355,9 @@ body_is '(.readable | not) and .rules == []' "a user who may place no cluster is
 node=$(hostname)
 ha_vmid=$(pvesh get /cluster/nextid --output-format json | jq -r .)
 qm create "${ha_vmid}" --name kubehenge-e2e-ha-rule --memory 64 > /dev/null
-# Ignored, so that Proxmox VE HA neither starts the guest nor arms a node's watchdog for it.
 pvesh create /cluster/ha/resources --sid "vm:${ha_vmid}" --state ignored > /dev/null
 pvesh create /cluster/ha/rules --type node-affinity --rule "${ha_rule}" --resources "vm:${ha_vmid}" \
     --nodes "${node}" --strict 1 --comment 'not for cluster creators' > /dev/null
-# The workload pool the setup made, where VM.Allocate lets the user create a cluster.
 pveum acl modify /pool/kubehenge --users "${user}" --roles PVEVMAdmin
 until_true 180 "the HA rule offered to the cluster creator" rules_offered "${node}"
 expect 200 "the HA rules for the administrator" request "${work}/admin.jar" "${ui}/api/proxmox/ha-rules"
@@ -463,9 +375,6 @@ audit_create() {
         "${management_api}/api/v1/namespaces/default/configmaps")
     [ "${created}" = 201 ] || fail "creating a ConfigMap with the admin kubeconfig: ${created} instead of 201"
 }
-# How far the reader got, how long each API server's log is, and whether its container restarted:
-# a ConfigMap missing from Activity is either past the reader, in a container's log it never read,
-# or never read.
 audit_report() {
     echo "-- the Activity check: the API servers" >&2
     management_get '/api/v1/namespaces/kube-system/pods?labelSelector=k8s-app%3Dkube-apiserver' > "${work}/apiservers.json"
@@ -475,7 +384,6 @@ audit_report() {
     while read -r pod; do
         management_get "/api/v1/namespaces/kube-system/pods/${pod}/log?timestamps=true" > "${work}/${pod}.log"
         management_get "/api/v1/namespaces/kube-system/pods/${pod}/log?timestamps=true&previous=true" > "${work}/${pod}-previous.log"
-        # A refusal is a JSON status with the code. A log is not JSON.
         code=$(jq -r '.code // empty' "${work}/${pod}-previous.log" 2> /dev/null || true)
         for log in "${pod}.log" "${pod}-previous.log"; do
             if [ "${log}" = "${pod}-previous.log" ] && [ -n "${code}" ]; then
@@ -516,8 +424,6 @@ body_has "the credential's download is not on Activity with the administrator" -
     '.entries | any(.what == $w and .user == $u)'
 expect 403 "the appliance's activity for a user without Sys.Audit on /" request "${work}/user.jar" "${ui}/api/activity"
 
-# mapi <method> <path> [merge patch]: the management cluster's API with its admin kubeconfig, the
-# answer in $work/body.
 mapi() {
     code=$(curl -sS --cacert "${work}/management-ca.crt" --cert "${work}/management.crt" --key "${work}/management.key" \
         -o "${work}/body" -w '%{http_code}' -X "$1" -H 'Content-Type: application/merge-patch+json' \
@@ -525,7 +431,6 @@ mapi() {
     [ "${code}" -lt 300 ] || fail_with_body "$1 $2 answered ${code}"
 }
 
-# One node: no fallback addresses, so no relay.
 if pct exec "${ctid}" -- test -e /var/lib/kubehenge/proxmox-fallbacks.json; then
     fail "the appliance saved fallback addresses on a Proxmox VE of one node"
 fi
@@ -541,11 +446,6 @@ store_idle() {
     mapi GET "${store_deployment}"
     jq -e --arg idle "$1" '(.spec.replicas | tostring) == $idle' "${work}/body" > /dev/null
 }
-# volume_snapshots: the etcd snapshots on the backup volume itself, in $work/volume-list, read
-# through its store with the store's token, over a port-forward to its pod as the appliance reaches
-# it. The store's NetworkPolicy admits nothing else from outside the controller. The test holds the
-# store awake as every user does: a wake request of its own, and a scale to one replica where it
-# sleeps. Once the request is taken away, the controller puts the store back to its idle replicas.
 store_wake=kubehenge.dev/wake-requested-e2e
 volume_snapshots() {
     mapi GET "${store_deployment}"
@@ -574,7 +474,6 @@ volume_snapshots() {
         fail "the backup volume's store does not list its objects: ${forward_log}"
     fi
     mapi PATCH "${store_deployment}" "{\"metadata\":{\"annotations\":{\"${store_wake}\":null}}}"
-    # The controller looks every minute.
     until_true 180 "the controller putting the backup volume's store back to its idle replicas" store_idle "${idle}"
 }
 volume_backed_up() {
@@ -597,7 +496,6 @@ step "the backup volume: bound, its first snapshot and export, its store asleep 
 mapi GET /api/v1/namespaces/kubehenge-system/persistentvolumeclaims/kubehenge-backups
 body_is '.status.phase == "Bound"' "the claim kubehenge-system/kubehenge-backups is not bound"
 backup_pv=$(jq -r .spec.volumeName "${work}/body")
-# The first snapshot onto the volume is due at once after the setup, and the appliance looks every minute.
 until_true 600 "the first snapshot and export on the backup volume" volume_backed_up
 volume_last=$(jq -r .volume.last.name "${work}/body")
 volume_export=$(jq -r .volume.export.name "${work}/body")
@@ -605,7 +503,6 @@ mapi GET "${store_deployment}"
 idle=$(jq -r '.metadata.annotations["kubehenge.dev/idle-replicas"]' "${work}/body")
 case "${idle}" in
     1) until_true 600 "the backup volume's store on shared storage, ready" store_ready ;;
-    # On a node's own storage the store sleeps between backups, so that its disk is detached.
     0) until_true 120 "the backup volume's store, asleep after the backup" store_idle 0 ;;
     *) fail "the backup volume's store has no idle replicas, but ${idle}" ;;
 esac
@@ -624,7 +521,6 @@ body_has "a node lacks topology.kubernetes.io/region=kubehenge or its Proxmox VE
     --slurpfile s "${settings}" '.items | length > 0 and all(.[]; .metadata.labels["topology.kubernetes.io/region"] == "kubehenge"
         and (.metadata.labels["topology.kubernetes.io/zone"] as $z | $s[0].nodes | index($z) != null))'
 
-# Nothing here depends on the way out or on a recreation, so the plain lane alone runs it.
 step "a management VM deleted and made again: the backup volume keeps its snapshots"
 if [ -n "${KUBEHENGE_E2E_EGRESS:-}${KUBEHENGE_E2E_RECREATE:-}" ]; then
     echo "skipped: the plain appliance lane covers it, and this lane's way out or recreation does not change it"
@@ -635,13 +531,10 @@ else
     lost=$(jq -r 'last | "\(.node) \(.vmid)"' "${work}/management-vms")
     [ -n "${lost}" ] && [ "${lost}" != "null null" ] || fail "no management node VM to delete"
     lost_node=${lost% *} lost_vmid=${lost#* }
-    # The store the step before sent back to sleep may still be detaching its volume.
     until_true 300 "the backup volume's attachment, settled" volume_settled
     lift_management_protection "${lost_node}" "${lost_vmid}"
     pvesh create "/nodes/${lost_node}/qemu/${lost_vmid}/status/stop" > /dev/null
     delete_management_vm "${lost_node}" "${lost_vmid}"
-    # Two members left keep etcd's quorum, so an apply makes the VM again and it rejoins. A cluster of
-    # fewer nodes lost etcd, which only a recovery from a snapshot brings back.
     management_vms=$(jq length "${work}/management-vms")
     if [ "${management_vms}" -ge 3 ]; then
         expect 202 "applying again after the loss" post "${work}/admin.jar" "${admin_csrf}" "${ui}/api/setup" "${setup}"
@@ -655,7 +548,6 @@ else
     fi
     volume_snapshots
     jq -r '[.[].key | select(startswith("management/etcd/"))] | sort | .[]' "${work}/volume-list" > "${work}/volume-after"
-    # Newer snapshots may join. Every one from before stays.
     if grep -qvxFf "${work}/volume-after" "${work}/volume-before"; then
         diff "${work}/volume-before" "${work}/volume-after" >&2
         fail "the backup volume lost snapshots when a management VM was deleted and made again"
@@ -663,14 +555,12 @@ else
 fi
 
 step "the shared Headlamp behind the interface's sign-in"
-# Its service starts on the first request.
 until_true 120 "Headlamp's page through the gate" headlamp_serves
 expect 200 "Headlamp's configuration" request "${work}/admin.jar" "${headlamp}/config"
 body_is 'has("clusters")' "Headlamp's configuration has no clusters"
 expect 403 "Headlamp's plugin upload" request "${work}/admin.jar" "${headlamp}/user-plugins/x"
 
 step "the shared Headlamp's actions"
-# The settings switch them on; the interface reads that from the chart's ConfigMap every half minute.
 until_true 120 "the plugins Headlamp ships in its plugin list" headlamp_offers_actions
 expect 200 "the app catalog" request "${work}/admin.jar" "${headlamp}/static-plugins/app-catalog/main.js"
 expect 200 "the Prometheus charts" request "${work}/admin.jar" "${headlamp}/static-plugins/prometheus/main.js"
@@ -683,10 +573,7 @@ expect 403 "a port forward" headlamp_post "${work}/admin.jar" \
     "${headlamp}/clusters/clusters.e2e/portforward" '{"namespace":"default","pod":"x","targetPort":"80"}'
 
 step "Headlamp's log out of a cluster through the gate, and opening the cluster again"
-# Headlamp's frontend names the cluster in unpadded URL-safe base64 and posts JSON. The gate judges
-# a cluster by its pool, which the administrator holds on / whether or not the cluster exists.
 logout=${headlamp}/encoded-clusters/$(printf clusters.e2e | base64 -w0 | tr '+/' '-_' | tr -d '=')/clear-token
-# The interface's own port is another origin of the same site, which the session cookie reaches.
 expect 403 "Headlamp's log out from the interface's origin" request "${work}/admin.jar" \
     -H "Origin: ${ui}" -H 'Content-Type: application/json' -d '{"token":null}' "${logout}"
 expect 403 "Headlamp's log out without an origin" request "${work}/admin.jar" \
@@ -703,7 +590,6 @@ grep -qi '^location: /c/clusters\.e2e/pods' "${work}/headers" ||
 expect 404 "opening a cluster the user does not see" request "${work}/user.jar" "${headlamp}/kubehenge/open/clusters.e2e"
 
 step "a passphrase required to open the management cluster's state"
-# The steps after this one refuse a wrong passphrase until the appliance keeps the key again.
 body=$(jq -n --arg p "${passphrase}" '{required: true, newPassphrase: $p}')
 expect 200 "requiring a passphrase" put "${work}/admin.jar" "${admin_csrf}" "${ui}/api/setup/state-passphrase" "${body}"
 if pct exec "${ctid}" -- test -e /var/lib/kubehenge/management/state.key; then
@@ -724,7 +610,6 @@ body_is '.settings.target == "e2e" and .keysStored' "the backups are not set up"
 # shellcheck disable=SC2310 # its failure is the test's, with a message of its own.
 s3 -o /dev/null "${s3_endpoint}/kubehenge-e2e/ci/management/identity.age" ||
     fail "the target holds no key for the snapshots"
-# The first is due at once, and the appliance looks every minute.
 until_true 300 "the first scheduled snapshot" snapshot_taken ''
 first=$(jq -r .last.name "${work}/body")
 # shellcheck disable=SC2310 # as above
@@ -742,7 +627,6 @@ body_has "the target does not list both snapshots" --arg a "${first}" --arg b "$
     '[.snapshots[].name] == [$b, $a] and (.error // "") == ""'
 
 step "the management cluster's etcd restored from the appliance"
-# A Secret in the management cluster made after the snapshot, which the restore takes back.
 expect 200 "storing the DNS-01 credential" put "${work}/admin.jar" "${admin_csrf}" "${ui}/api/credentials/dns01" \
     '{"values":{"token":"e2e"}}'
 until_true 30 "the DNS-01 credential stored" dns01_set true
@@ -750,7 +634,6 @@ restore=${backups}/snapshots/${second}/restore
 body=$(jq -n --arg p "not-${passphrase}" '{passphrase: $p}')
 expect 403 "restoring with a wrong passphrase" post "${work}/admin.jar" "${admin_csrf}" "${restore}" "${body}"
 refusal=$(jq -r .error "${work}/body")
-# From the appliance's shell, refused in the interface's words, and then restored.
 cli "${admin}" etcd-backups restore "${second}" --passphrase-file /root/e2e-wrong-passphrase
 cli_says false "${refusal}" "the shell's restore with a wrong passphrase was not refused as the interface's"
 cli "${admin}" etcd-backups restore "${second}" --passphrase-file /root/e2e-passphrase
@@ -780,26 +663,21 @@ cli "${admin}" upgrades
 cli_says true "${first_version}" "the shell does not show the installed release"
 
 step "automatic upgrades of the management cluster, switched on and off"
-# Switched on by the apply, unless an administrator switched them off.
 upgrader_is present "the apply made no ${upgrader}"
-# Their hour half a day away, so that none starts during the test.
 hour=$((($(date -u +%H | sed 's/^0//') + 12) % 24))
 body=$(jq -n --argjson h "${hour}" '{policy: "off", hour: $h, timeZone: "UTC"}')
 expect 200 "the upgrade hour" put "${work}/admin.jar" "${admin_csrf}" "${ui}/api/appliance/upgrades/settings" "${body}"
 expect 200 "switching them off" delete "${work}/admin.jar" "${admin_csrf}" "${ui}/api/appliance/upgrades/management"
 body_is '.on | not' "they are still on"
 upgrader_is absent "switching them off left ${upgrader}"
-# The state requires a passphrase here, so a wrong one is refused.
 body=$(jq -n --arg p "not-${passphrase}" '{passphrase: $p}')
 expect 403 "switching them on with a wrong passphrase" put "${work}/admin.jar" "${admin_csrf}" "${ui}/api/appliance/upgrades/management" "${body}"
 upgrader_is absent "a wrong passphrase made ${upgrader}"
-# Left on, so that removing the management cluster has to take them away.
 on=$(jq -n --arg p "${passphrase}" '{passphrase: $p}')
 expect 200 "switching them on again" put "${work}/admin.jar" "${admin_csrf}" "${ui}/api/appliance/upgrades/management" "${on}"
 # shellcheck disable=SC2016 # jq's variables, not the shell's.
 body_has "they are not on" --arg u "${upgrader}" '.on and .user == $u'
 upgrader_is present "switching them on made no ${upgrader}"
-# The passphrase sealed, with its key on a volume Proxmox VE's backups leave out.
 if pct exec "${ctid}" -- cat /var/lib/kubehenge/unattended.json | grep -qF "${passphrase}"; then
     fail "the appliance keeps the passphrase in the open"
 fi
@@ -813,7 +691,6 @@ expect 200 "keeping the key again" put "${work}/admin.jar" "${admin_csrf}" "${ui
 pct exec "${ctid}" -- test -s /var/lib/kubehenge/management/state.key || fail "the appliance keeps no state key again"
 
 step "the appliance's updater: a release that does not start rolled back, then one that does"
-# The appliance trusts the S3 store's CA and reads the test's index; the restart applies both.
 pct push "${ctid}" "${work}/s3/ca.crt" /usr/local/share/ca-certificates/kubehenge-e2e-s3.crt --perms 0644
 # shellcheck disable=SC2016 # expanded by the container's shell
 pct exec "${ctid}" -- sh -c 'update-ca-certificates > /dev/null && echo "KUBEHENGE_RELEASE_INDEX=$1" >> /etc/kubehenge/appliance.env &&
@@ -842,8 +719,6 @@ body_has "the updater did not upgrade to ${newer_version}" --arg v "${newer_vers
     '.status.state == "succeeded" and .version == $v and (.status.rolledBack | not)'
 runs "${newer_version}"
 
-# followed <release>: whether the management cluster's upgrade to <release> has ended, failing at once
-# when an automatic one failed.
 followed() {
     setup_status
     if jq -e '.job.kind == "apply" and .job.automatic and .job.state == "failed"' "${work}/body" > /dev/null; then
@@ -851,8 +726,6 @@ followed() {
     fi
     jq -e --arg new "$1" '.job.state != "running" and .upgrade.applied == $new' "${work}/body" > /dev/null
 }
-# Automatic upgrades start the management cluster's upgrade to ${newer_version} within a minute of the
-# updater's, and install.sh --upgrade refuses while that holds the appliance.
 until_true 3600 "the management cluster to follow to ${newer_version}" followed "${newer_version}"
 
 step "install.sh --upgrade: a release that does not start rolled back, then one that does, with the management cluster up"
@@ -870,29 +743,21 @@ until_true 120 "the interface to find the management cluster again" ready_again
 upgrade_refused "${release}" 'newer than'
 
 step "the management cluster's upgrade follows the appliance's on its own"
-# Automatic upgrades are on, so the upgrader starts it once the appliance's checks end. An earlier
-# follow to an intermediate release may still run, which the wait outlasts.
 until_true 3600 "the management cluster to follow to ${version}" followed "${version}"
 job_was apply succeeded true
 # shellcheck disable=SC2016 # jq's variables, not the shell's.
 body_has "the upgrader did not start the management cluster's upgrade" --arg u "${upgrader}" '.job.automatic and .job.user == $u'
-# The apply made the snapshots' talosconfig again, which takes one still. It is the snapshot the
-# recreation below starts from, since the target keeps only the newest two and the steps since
-# second took more.
 expect 200 "the etcd backups before the snapshot" request "${work}/admin.jar" "${ui}/api/appliance/etcd-backups"
 before=$(jq -r '.last.name // ""' "${work}/body")
 expect 202 "a snapshot after the upgrade" post "${work}/admin.jar" "${admin_csrf}" "${backups}/snapshots" ''
 until_true 300 "the snapshot after the upgrade" snapshot_taken "${before}"
 latest=$(jq -r .last.name "${work}/body")
 
-# lose_management_vms: deletes every management node VM, as a lost host or storage would. The
-# backup volume's VM stays.
 lose_management_vms() {
     pvesh get /cluster/resources --type vm --output-format json |
         jq -r '.[] | select((.tags // "" | split(";")) as $t | ($t | index("management")) and ($t | index("backups") | not)) | "\(.node) \(.vmid)"' \
             > "${work}/lost"
     [ -s "${work}/lost" ] || fail "no management node VM to delete"
-    # Before the first VM goes, while the management cluster still answers.
     until_true 300 "the backup volume's attachment, settled" volume_settled
     while read -r lost_node lost_vmid; do
         lift_management_protection "${lost_node}" "${lost_vmid}"
@@ -900,15 +765,12 @@ lose_management_vms() {
         delete_management_vm "${lost_node}" "${lost_vmid}"
     done < "${work}/lost"
 }
-# management_back: the recreated management cluster answers with its nodes Ready and Kubehenge's
-# objects as the snapshot held them.
 management_back() {
     expect 200 "the ClusterClasses after the recreation" request "${work}/admin.jar" "${ui}/api/classes"
     body_is '[.[].name] | contains(["kubehenge-kubeadm", "kubehenge-rke2", "kubehenge-k3s"])' "the recreated management cluster lost its ClusterClasses"
     until_true 600 "the recreated management nodes Ready" management_nodes_ready
     until_true 600 "the Kubehenge Deployments ready after the recreation" management_deployments_ready
 }
-# The restored API answers before the nodes' kubelets have reported again.
 management_nodes_ready() {
     mapi GET /api/v1/nodes
     seen=$(head -c 300 "${work}/body")
@@ -940,15 +802,12 @@ case "${KUBEHENGE_E2E_RECREATE:-}" in
     '') ;;
     *) fail "KUBEHENGE_E2E_RECREATE is bucket or volume, not ${KUBEHENGE_E2E_RECREATE}" ;;
 esac
-# The recreation lanes delete the backup volume with the cluster, which lifts its protection
-# through the module. The others keep it, which takes it out of the module's state.
 remove_backups=false
 [ -z "${KUBEHENGE_E2E_RECREATE:-}" ] || remove_backups=true
 
 sign_in "${work}/admin.jar" "${admin}"
 admin_csrf=${csrf}
 interface_checks
-# Before anything is torn down, so a lane that passes is scanned as fully as one that fails.
 scan_cluster management scan_get_admin
 scan_report "$(basename "$0" .sh)"
 
@@ -965,10 +824,8 @@ body_is '.volume == null' "the removed management cluster's backup volume is sti
 kept=$(pvesh get /cluster/resources --type vm --output-format json |
     jq -r '[.[] | select((.tags // "" | split(";")) | index("backups"))] | if length == 1 then "\(.[0].node) \(.[0].vmid)" else "" end')
 if [ "${remove_backups}" = true ]; then
-    # Deleted with it: "Proxmox VE as it was" below finds anything left.
     [ -z "${kept}" ] || fail "the removal kept the backup volume's VM it was asked to delete"
 else
-    # Kept: its VM left the state and stays, protected, until deleted by hand as the docs say.
     [ -n "${kept}" ] || fail "the removal did not keep the backup volume's VM"
     kept_node=${kept% *} kept_vmid=${kept#* }
     pvesh get "/nodes/${kept_node}/qemu/${kept_vmid}/config" --output-format json | jq -e '.protection == 1' > /dev/null ||
@@ -977,10 +834,6 @@ else
     pvesh delete "/nodes/${kept_node}/qemu/${kept_vmid}" --purge 1 > /dev/null
 fi
 
-# announcements <seconds> <count> <command...>: runs the command while tcpdump watches the node's bridge
-# for gratuitous ARP frames for the appliance's address, and prints how many it saw, up to the count
-# and within the seconds. The appliance sends three, so the count tells them from the one or two a
-# container's own network setup may send.
 announcements() {
     capture_seconds=$1 capture_count=$2
     shift 2
@@ -994,12 +847,10 @@ announcements() {
     grep -c "Request who-has ${ip} tell ${ip}" "${work}/capture" || true
 }
 
-# answers: whether the appliance's interface answers within 5 seconds.
 answers() {
     curl -sS -o /dev/null --max-time 5 --cacert "${ca}" "${ui}/api/realms" 2> /dev/null
 }
 
-# reboot_until_answering: reboots the appliance's container and waits up to 90 seconds for its interface.
 reboot_until_answering() {
     pct reboot "${ctid}"
     until_true 90 "the appliance to answer after its container rebooted" answers

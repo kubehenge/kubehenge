@@ -35,27 +35,15 @@ import (
 )
 
 const (
-	// FirewallNotWrittenCondition on a Machine says that its VM's firewall could not be written, so
-	// the VM may run without it.
 	FirewallNotWrittenCondition = "FirewallNotWritten"
-	// FirewallSetBack is the Normal event on a Cluster when the controller sets back what was changed
-	// on a VM's firewall, and FirewallNotWrittenCondition the Warning event when it cannot write it.
-	FirewallSetBack = "FirewallSetBack"
+	FirewallSetBack             = "FirewallSetBack"
 
-	// vmNamePrefixAnnotation on a ProxmoxMachine, from its class's template, names its VM after its
-	// Machine, with this prefix in place of the cluster's name at the start. Kubehenge's capmox build
-	// reads it too.
 	vmNamePrefixAnnotation = "kubehenge.dev/vm-name-prefix"
 
-	// firewallOwn starts the comment of every rule the controller writes, which tells them from an
-	// administrator's.
-	firewallOwn = "kubehenge:"
-	// firewallIPSet and firewallLBIPSet are the VM's IPSets of the sources it accepts everything
-	// from and the destinations it accepts everything to.
+	firewallOwn     = "kubehenge:"
 	firewallIPSet   = "kubehenge"
 	firewallLBIPSet = "kubehenge-lb"
 
-	// The names Proxmox VE's firewall API and a Machine's owner reference go by.
 	fwAccept    = "ACCEPT"
 	fwGroupType = "group"
 	fwEnable    = "enable"
@@ -65,11 +53,9 @@ const (
 
 	firewallUnsettled = 5 * time.Second
 	firewallSettled   = time.Minute
-	// firewallFailing is how long a write fails before the Machine says so.
-	firewallFailing = time.Minute
+	firewallFailing   = time.Minute
 )
 
-// VM firewall conditions' reasons.
 const (
 	firewallWriteFailed = "WriteFailed"
 	firewallNotMachines = "VMNotMachines"
@@ -77,56 +63,38 @@ const (
 
 var netKey = regexp.MustCompile(`^net\d+$`)
 
-// proxmoxWriter reads Proxmox VE's API and changes it; *proxmox.Client is one.
 type proxmoxWriter interface {
 	proxmoxEditor
 	Post(ctx context.Context, path string, params, out any) error
 	Delete(ctx context.Context, path string, out any) error
 }
 
-// VMFirewall writes the Proxmox VE firewall of each cluster VM, with the controller's own token:
-// the VM's IPSets, its rules, its options and the firewall flag of each interface. A ProxmoxMachine
-// has the VM's ID right after the clone, so the file is written before the VM first starts. What
-// an administrator changes of what the controller owns is set back. No state is kept that a restart
-// would miss: every reconcile reads the VM's firewall and writes what differs.
 type VMFirewall struct {
-	Client client.Client
-	// Reader reads the appliance's ConfigMap past the cache, through Sources.
+	Client         client.Client
 	Reader         client.Reader
 	ClassNamespace string
-	// WorkloadPool is the pool the clusters' own pools nest under.
-	WorkloadPool string
-	Proxmox      proxmoxWriter
-	// Sources are the management cluster's and the appliance's addresses.
-	Sources ManagementAddresses
-	Events  events.EventRecorder
-	Now     func() time.Time
+	WorkloadPool   string
+	Proxmox        proxmoxWriter
+	Sources        ManagementAddresses
+	Events         events.EventRecorder
+	Now            func() time.Time
 
-	mu sync.Mutex
-	// settled holds the machines whose VM ran with nothing to write, so that a write after it is
-	// drift. Only the event depends on it.
-	settled map[types.NamespacedName]bool
-	// failing is when each machine's writes started to fail, and reported the last warning told
-	// for each, so that a retry that fails the same way says nothing again.
+	mu       sync.Mutex
+	settled  map[types.NamespacedName]bool
 	failing  map[types.NamespacedName]time.Time
 	reported map[types.NamespacedName]string
 }
 
-// firewallRule is one rule of a VM's firewall, always enabled.
 type firewallRule struct {
 	Type, Action, Source, Dest, Proto, Dport, ICMPType, Comment string
 }
 
-// vmFirewall is what a cluster's VMs' firewalls should hold.
 type vmFirewall struct {
-	Enabled bool
-	Rules   []firewallRule
-	// Sources fill the IPSet kubehenge, and Destinations kubehenge-lb, each as IPSet entries.
+	Enabled               bool
+	Rules                 []firewallRule
 	Sources, Destinations []string
 }
 
-// servingPorts are what a firewalled VM accepts from anyone while the serving ports are open, as
-// protocol and port, or ICMP type.
 var servingPorts = []firewallRule{
 	{Proto: schemeTCP, Dport: "6443"},
 	{Proto: schemeTCP, Dport: "80"},
@@ -137,11 +105,8 @@ var servingPorts = []firewallRule{
 	{Proto: "ipv6-icmp", ICMPType: "echo-request"},
 }
 
-// talosAPIPort is Talos's API, which is mTLS as the Kubernetes API is.
 var talosAPIRule = firewallRule{Proto: schemeTCP, Dport: "50000"}
 
-// desiredFirewall is what the VMs of cluster c should hold. It reads only management-cluster
-// objects and calls nothing.
 func desiredFirewall(c *clusterv1.Cluster, pc *unstructured.Unstructured, management []string, clusters []clusterv1.Cluster, byCluster map[types.NamespacedName]*unstructured.Unstructured) (vmFirewall, error) {
 	fw, set, err := optionalVariable[Firewall](c, FirewallVariable)
 	if err != nil {
@@ -196,8 +161,6 @@ func desiredFirewall(c *clusterv1.Cluster, pc *unstructured.Unstructured, manage
 	return want, nil
 }
 
-// ipSetEntries turns addresses, networks and address ranges into IPSet entries, sorted and each
-// once.
 func ipSetEntries(sources []string) ([]string, error) {
 	entries := make([]string, 0, len(sources))
 	for _, source := range sources {
@@ -217,8 +180,6 @@ func ipSetEntries(sources []string) ([]string, error) {
 	return slices.Compact(entries), nil
 }
 
-// canonicalIPSetEntry writes an address or a network in one form, so that what Proxmox VE holds
-// compares with what was asked for.
 func canonicalIPSetEntry(entry string) string {
 	if prefix, err := netip.ParsePrefix(entry); err == nil {
 		return prefix.Masked().String()
@@ -229,7 +190,6 @@ func canonicalIPSetEntry(entry string) string {
 	return entry
 }
 
-// ownerMachine is the name of the Machine that owns a ProxmoxMachine, or empty without one.
 func ownerMachine(pm *unstructured.Unstructured) string {
 	machine := ""
 	for _, ref := range pm.GetOwnerReferences() {
@@ -240,8 +200,6 @@ func ownerMachine(pm *unstructured.Unstructured) string {
 	return machine
 }
 
-// vmNameOf is the name capmox gives the VM of a ProxmoxMachine: its Machine's name with the
-// prefix for the cluster's name, or its own name where its template sets no prefix.
 func vmNameOf(pm *unstructured.Unstructured, clusterName string) string {
 	prefix, ok := pm.GetAnnotations()[vmNamePrefixAnnotation]
 	machine := ownerMachine(pm)
@@ -257,8 +215,6 @@ func vmNameOf(pm *unstructured.Unstructured, clusterName string) string {
 	return machine
 }
 
-// SetupWithManager registers the reconciler for ProxmoxMachines, and for a change of their Cluster
-// or of a Cluster Mesh peer.
 func (r *VMFirewall) SetupWithManager(mgr ctrl.Manager) error {
 	pm := &unstructured.Unstructured{}
 	pm.SetGroupVersionKind(schema.GroupVersionKind{Group: infrastructureGroup, Version: proxmoxMachineVersion, Kind: "ProxmoxMachine"})
@@ -280,7 +236,6 @@ func (r *VMFirewall) SetupWithManager(mgr ctrl.Manager) error {
 	return nil
 }
 
-// vmIDOrStatusChanged lets through a ProxmoxMachine whose VM ID or status changed.
 func vmIDOrStatusChanged(e event.UpdateEvent) bool {
 	was, okOld := e.ObjectOld.(*unstructured.Unstructured)
 	now, okNew := e.ObjectNew.(*unstructured.Unstructured)
@@ -290,13 +245,11 @@ func vmIDOrStatusChanged(e event.UpdateEvent) bool {
 	return !reflect.DeepEqual(was.Object["spec"], now.Object["spec"]) || !reflect.DeepEqual(was.Object["status"], now.Object["status"])
 }
 
-// Reconcile implements reconcile.Reconciler. A peer that is not there yet is looked at again, quietly.
 func (r *VMFirewall) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
 	result, err := r.reconcileOnce(ctx, req)
 	return quietWait(ctx, result, err)
 }
 
-// reconcileOnce is Reconcile without the quiet wait.
 func (r *VMFirewall) reconcileOnce(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
 	cluster, pm, err := r.machineAndCluster(ctx, req.NamespacedName)
 	if cluster == nil || err != nil {
@@ -333,8 +286,6 @@ func (r *VMFirewall) reconcileOnce(ctx context.Context, req ctrl.Request) (ctrl.
 	return ctrl.Result{RequeueAfter: firewallUnsettled}, nil
 }
 
-// machineAndCluster reads a ProxmoxMachine and its Cluster. The cluster is nil where there is
-// nothing to do: the machine or the cluster is gone or going, or the cluster is not Kubehenge's.
 func (r *VMFirewall) machineAndCluster(ctx context.Context, key types.NamespacedName) (*clusterv1.Cluster, *unstructured.Unstructured, error) {
 	pm := &unstructured.Unstructured{}
 	pm.SetGroupVersionKind(schema.GroupVersionKind{Group: infrastructureGroup, Version: proxmoxMachineVersion, Kind: "ProxmoxMachine"})
@@ -362,9 +313,6 @@ func (r *VMFirewall) machineAndCluster(ctx context.Context, key types.Namespaced
 	return cluster, pm, nil
 }
 
-// machinesVM finds the VM of a ProxmoxMachine in Proxmox VE's list. It returns no VM where the
-// reconcile ends, with the result. A VM that another pool or name holds now is never written. A locked
-// VM is not judged: a clone holds the lock while Proxmox VE still lists the VM under its default name.
 func (r *VMFirewall) machinesVM(ctx context.Context, cluster *clusterv1.Cluster, pm *unstructured.Unstructured, vmid int64) (*pveGuest, ctrl.Result, error) {
 	names, err := NamesFor(r.WorkloadPool, cluster.Namespace, cluster.Name)
 	if err != nil {
@@ -390,8 +338,6 @@ func (r *VMFirewall) machinesVM(ctx context.Context, cluster *clusterv1.Cluster,
 	return guest, ctrl.Result{}, nil
 }
 
-// machinesOfCluster maps a Cluster to the ProxmoxMachines of itself and of every cluster of its
-// namespace that Cluster Mesh links it with, as the mesh's sources are in their IPSets.
 func (r *VMFirewall) machinesOfCluster(ctx context.Context, o client.Object) []ctrl.Request {
 	changed, ok := o.(*clusterv1.Cluster)
 	if !ok {
@@ -425,7 +371,6 @@ func (r *VMFirewall) machinesOfCluster(ctx context.Context, o client.Object) []c
 	return requests
 }
 
-// desired reads the objects the cluster's VM firewall comes from.
 func (r *VMFirewall) desired(ctx context.Context, c *clusterv1.Cluster) (vmFirewall, error) {
 	var management []string
 	if r.Sources != nil {
@@ -452,7 +397,6 @@ func (r *VMFirewall) desired(ctx context.Context, c *clusterv1.Cluster) (vmFirew
 	return desiredFirewall(c, byCluster[client.ObjectKeyFromObject(c)], management, clusters.Items, byCluster)
 }
 
-// exists tells whether Proxmox VE still lists a VM.
 func (r *VMFirewall) exists(ctx context.Context, vmid int64) (bool, error) {
 	var guests []pveGuest
 	if err := r.Proxmox.Get(ctx, "/cluster/resources?type=vm", &guests); err != nil {
@@ -461,7 +405,6 @@ func (r *VMFirewall) exists(ctx context.Context, vmid int64) (bool, error) {
 	return slices.ContainsFunc(guests, func(g pveGuest) bool { return g.VMID == vmid }), nil
 }
 
-// isGone tells whether Proxmox VE's answer says the VM or its file is no longer there.
 func isGone(err error) bool {
 	text := err.Error()
 	return strings.Contains(text, "does not exist") || strings.Contains(text, "No such") || strings.Contains(text, "404")
@@ -496,11 +439,6 @@ type pveIPSetEntry struct {
 	CIDR string `json:"cidr"`
 }
 
-// sync writes the VM's firewall to want and says what it set. It reads the five things the
-// firewall is made of and writes only what differs. Each write carries the digest of what it read
-// where Proxmox VE takes one, so that an edit in between is refused and read again next time. The
-// order keeps every state in between from cutting the cluster's own traffic: IPSets, then rules,
-// then the options that switch the firewall on, then the interfaces.
 func (r *VMFirewall) sync(ctx context.Context, g *pveGuest, want *vmFirewall) ([]string, error) {
 	base := fmt.Sprintf("/nodes/%s/qemu/%d", url.PathEscape(g.Node), g.VMID)
 	var changed []string
@@ -550,7 +488,6 @@ func (r *VMFirewall) sync(ctx context.Context, g *pveGuest, want *vmFirewall) ([
 	return changed, nil
 }
 
-// syncOff takes Kubehenge's firewall off a VM that holds it, and leaves any other alone.
 func (r *VMFirewall) syncOff(ctx context.Context, base string, vmid int64, options *pveOptions) ([]string, error) {
 	var rules []pveRule
 	if err := r.Proxmox.Get(ctx, base+"/firewall/rules", &rules); err != nil {
@@ -580,8 +517,6 @@ func (r *VMFirewall) syncOff(ctx context.Context, base string, vmid int64, optio
 	return []string{"the firewall, which is off"}, nil
 }
 
-// syncIPSet makes the IPSet hold exactly the entries given, creating it where it is missing. New
-// entries go in before old ones go.
 func (r *VMFirewall) syncIPSet(ctx context.Context, base, name string, entries []string) (bool, error) {
 	var present []pveIPSetEntry
 	path := base + "/firewall/ipset/" + name
@@ -623,10 +558,6 @@ func (r *VMFirewall) syncIPSet(ctx context.Context, base, name string, entries [
 	return changed, nil
 }
 
-// syncRules puts the wanted rules at the top, in order, and takes the controller's other rules off.
-// The block goes in from its last rule, each at the top, so the rules in force are always the new
-// block, or the new block above the old rules. Anyone else's rules keep their order below it. Each
-// step reads the rules again, so a restart or a refused write only repeats it.
 func (r *VMFirewall) syncRules(ctx context.Context, base string, want []firewallRule) (bool, error) {
 	changed := false
 	for range 2*len(want) + 64 {
@@ -650,7 +581,6 @@ func (r *VMFirewall) syncRules(ctx context.Context, base string, want []firewall
 		if !slices.ContainsFunc(rules[len(want):], func(p pveRule) bool { return strings.HasPrefix(p.Comment, firewallOwn) }) {
 			return changed, nil
 		}
-		// The last first, so the positions of the rest hold.
 		if err := r.deleteOwn(ctx, base, len(want)); err != nil {
 			return changed, err
 		}
@@ -659,7 +589,6 @@ func (r *VMFirewall) syncRules(ctx context.Context, base string, want []firewall
 	return changed, errors.New("it keeps changing")
 }
 
-// blockAtTop says how many of the block's last rules already sit at the top, in order.
 func blockAtTop(rules []pveRule, want []firewallRule) int {
 	for n := len(want); n > 0; n-- {
 		if len(rules) >= n && rulesAre(rules[:n], want[len(want)-n:]) {
@@ -669,7 +598,6 @@ func blockAtTop(rules []pveRule, want []firewallRule) int {
 	return 0
 }
 
-// ruleParams are the form fields that add a rule at the top.
 func ruleParams(rule *firewallRule, digest string) map[string]any {
 	params := map[string]any{"type": rule.Type, "action": rule.Action, fwEnable: 1, "comment": rule.Comment, "pos": 0}
 	for key, v := range map[string]string{fwSource: rule.Source, "dest": rule.Dest, "proto": rule.Proto, "dport": rule.Dport, "icmp-type": rule.ICMPType} {
@@ -683,7 +611,6 @@ func ruleParams(rule *firewallRule, digest string) map[string]any {
 	return params
 }
 
-// deleteOwn deletes the controller's rules from position from on, the last first.
 func (r *VMFirewall) deleteOwn(ctx context.Context, base string, from int) error {
 	for {
 		var rules []pveRule
@@ -732,9 +659,6 @@ func describeRule(r *firewallRule) string {
 	return "the rule accepting " + r.Proto + "/" + r.Dport
 }
 
-// syncInterfaces sets the firewall flag on each interface of the VM that lacks it, keeping the
-// rest of the interface as Proxmox VE holds it. Proxmox VE filters an interface only when the VM's
-// firewall and the interface's flag are both on.
 func (r *VMFirewall) syncInterfaces(ctx context.Context, base string, vmid int64) (bool, error) {
 	var config map[string]any
 	if err := r.Proxmox.Get(ctx, base+"/config", &config); err != nil {
@@ -783,7 +707,6 @@ func (r *VMFirewall) forget(key types.NamespacedName) {
 	delete(r.reported, key)
 }
 
-// succeeded records a pass that wrote nothing, or what it wrote, and takes the condition off.
 func (r *VMFirewall) succeeded(ctx context.Context, c *clusterv1.Cluster, pm *unstructured.Unstructured, g *pveGuest, changed []string) {
 	key := client.ObjectKeyFromObject(pm)
 	r.mu.Lock()
@@ -802,7 +725,6 @@ func (r *VMFirewall) succeeded(ctx context.Context, c *clusterv1.Cluster, pm *un
 	}
 }
 
-// failed records a failure and returns it. After firewallFailing of it, the Machine says so.
 func (r *VMFirewall) failed(ctx context.Context, c *clusterv1.Cluster, pm *unstructured.Unstructured, reason string, err error) error {
 	key := client.ObjectKeyFromObject(pm)
 	r.mu.Lock()
@@ -822,8 +744,6 @@ func (r *VMFirewall) failed(ctx context.Context, c *clusterv1.Cluster, pm *unstr
 	return err
 }
 
-// mark says on the Machine that the VM's firewall is not written, and on the Cluster once for each
-// cause.
 func (r *VMFirewall) mark(ctx context.Context, c *clusterv1.Cluster, pm *unstructured.Unstructured, reason string, cause error) {
 	key := client.ObjectKeyFromObject(pm)
 	message := shorten("The firewall of this machine's VM is not written: "+cause.Error(), watchEventMax)
@@ -840,8 +760,6 @@ func (r *VMFirewall) mark(ctx context.Context, c *clusterv1.Cluster, pm *unstruc
 	}
 }
 
-// condition sets FirewallNotWrittenCondition on the ProxmoxMachine's Machine, or takes it off when
-// cond is nil.
 func (r *VMFirewall) condition(ctx context.Context, c *clusterv1.Cluster, pm *unstructured.Unstructured, cond *metav1.Condition) {
 	machine := ownerMachine(pm)
 	if machine == "" {

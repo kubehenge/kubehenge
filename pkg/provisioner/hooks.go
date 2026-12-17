@@ -19,23 +19,16 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
-// Announcer has Cluster API rediscover the Runtime Extension's hooks once this controller serves
-// them: Cluster API asks an extension which hooks it serves only when its ExtensionConfig changes,
-// so hooks a newer controller adds would go unasked until then.
+// Announcer exists since Cluster API asks an extension which hooks it serves only when its ExtensionConfig changes.
 type Announcer struct {
-	Client client.Client
-	// ExtensionConfig names the extension's ExtensionConfig.
+	Client          client.Client
 	ExtensionConfig string
-	// Serving reports whether the extension server is up.
-	Serving func() error
-	// Version tells this controller apart from earlier ones, such as its pod's name.
-	Version string
+	Serving         func() error
+	Version         string
 }
 
-// NeedLeaderElection implements manager.LeaderElectionRunnable.
 func (*Announcer) NeedLeaderElection() bool { return false }
 
-// Start implements manager.Runnable.
 func (a *Announcer) Start(ctx context.Context) error {
 	for a.Serving() != nil {
 		select {
@@ -63,65 +56,32 @@ func (a *Announcer) Start(ctx context.Context) error {
 	}
 }
 
-// Hooks are Cluster API lifecycle hooks, served as a Runtime Extension.
 type Hooks struct {
-	// Reader should read past any cache: the hook must see the Secret the moment it is written.
-	Reader client.Reader
-	// Classes reads ClusterClasses for the admission webhooks from the controller's cache, so that
-	// they make no request to the API server that is waiting for their answer. Empty, they use Reader.
-	Classes        client.Reader
-	ClassNamespace string
-	Registrar      *Registrar
-	// RancherKubernetes is what the Rancher release Kubehenge installs runs on.
+	Reader            client.Reader
+	Classes           client.Reader
+	ClassNamespace    string
+	Registrar         *Registrar
 	RancherKubernetes KubernetesMinors
-	// Nodes is asked which Proxmox VE nodes are online for a cluster the Placer has not marked yet.
-	Nodes Nodes
-	// Sites is asked where the storages and templates can be used: a cluster whose storage or
-	// templates reach none of its nodes is refused. Nil judges by the nodes alone.
-	Sites SiteSource
-	// AdmissionBudget bounds admission's reads of Proxmox VE. Zero means 2 s.
-	AdmissionBudget time.Duration
-	// Bridges is asked for a bridge's MTU, which the validator holds a cluster's interface MTU to.
-	// Nil, no bridge is looked at.
-	Bridges BridgeMTUs
-	// SecurityGroups lists Proxmox VE's security groups, which the validator holds a cluster's
-	// firewall to. Nil, no group is looked up.
-	SecurityGroups SecurityGroups
-	// APIReach reads who the Proxmox VE firewalls let in on the API port, and Management names the
-	// addresses of the appliance and the management cluster's nodes. Together they have the validator
-	// refuse security groups that would cut those off. Either nil, no such check is made.
-	APIReach   APIReach
-	Management ManagementAddresses
-	// ManagementAPI is the management cluster's API as workload clusters reach it. Empty, an
-	// autoscaler cannot run on a cluster's own control planes.
-	ManagementAPI string
-	// Endpoint is the Proxmox VE API address, which says which of the addresses reach it.
-	Endpoint string
-	// Egress is the management side's proxy, which the nodes of clusters that set none go through.
-	Egress Egress
-	// Releases has RKE2 and k3s nodes install their release from files checked against its pins,
-	// and the validator refuses a release it does not pin.
-	Releases *ReleaseChecksums
-	// DatastoreAllocate is what lets a cluster hold Datastore.Allocate on its storage.
+	Nodes             Nodes
+	Sites             SiteSource
+	AdmissionBudget   time.Duration
+	Bridges           BridgeMTUs
+	SecurityGroups    SecurityGroups
+	APIReach          APIReach
+	Management        ManagementAddresses
+	ManagementAPI     string
+	Endpoint          string
+	Egress            Egress
+	Releases          *ReleaseChecksums
 	DatastoreAllocate DatastoreAllocate
-	// Client moves a cluster's node image time before an upgrade.
-	Client client.Client
-	// Soak is how long a template build waits before clusters are offered it.
-	Soak time.Duration
-	Now  func() time.Time
-	// SysAuditGroup is the Proxmox VE group holding Sys.Audit on /; empty when no cluster may join it.
-	SysAuditGroup string
-	// VolumeSnapshots is what lets a cluster's CSI plugin take volume snapshots.
-	VolumeSnapshots VolumeSnapshots
-	// SiteCA is the site CA a new cluster is given. Nil, a new cluster gets none.
-	SiteCA func() string
+	Client            client.Client
+	Soak              time.Duration
+	Now               func() time.Time
+	SysAuditGroup     string
+	VolumeSnapshots   VolumeSnapshots
+	SiteCA            func() string
 }
 
-// BeforeClusterUpgrade holds Rancher's cluster at the Kubernetes versions Rancher runs on, holds
-// any cluster while one of its nodes moves to another Talos release, and has
-// every upgrade clone its machines from the newest template builds offered: the upgrade replaces
-// every machine anyway, and a refresh after it would replace them all again. What holds the
-// upgrade is set on the Cluster as its UpgradeHeld condition, for the interface and kubectl alike.
 func (h *Hooks) BeforeClusterUpgrade(ctx context.Context, req *runtimehooksv1.BeforeClusterUpgradeRequest, resp *runtimehooksv1.BeforeClusterUpgradeResponse) {
 	resp.Status = runtimehooksv1.ResponseStatusSuccess
 	if !Owns(&req.Cluster, h.ClassNamespace) {
@@ -136,15 +96,11 @@ func (h *Hooks) BeforeClusterUpgrade(ctx context.Context, req *runtimehooksv1.Be
 	if !Owns(cluster, h.ClassNamespace) {
 		return
 	}
-	// Cluster API asks with the version the Cluster names. One it does not name is a request
-	// from someone else, or from before the version changed again, and moves nothing.
 	if cluster.Spec.Topology.Version != req.ToKubernetesVersion {
 		resp.RetryAfterSeconds = 10
 		resp.Message = fmt.Sprintf("the cluster is at %s, not %s", cluster.Spec.Topology.Version, req.ToKubernetesVersion)
 		return
 	}
-	// Held rather than failed: a later Kubehenge release with a newer Rancher lets it through, and
-	// a node rebooting into another Talos release would leave the rollout one machine short.
 	hold, held, err := h.upgradeHolds().hold(ctx, cluster, cluster.Spec.Topology.Version)
 	if err != nil {
 		resp.RetryAfterSeconds = rancherHoldRetry
@@ -164,20 +120,13 @@ func (h *Hooks) BeforeClusterUpgrade(ctx context.Context, req *runtimehooksv1.Be
 		resp.RetryAfterSeconds = 10
 		resp.Message = "taking the newest node images: " + err.Error()
 	case moved:
-		// Held for a moment, so that the rollout starts from the templates of the new time rather
-		// than rotating them again once it is under way.
 		resp.RetryAfterSeconds = 5
 		resp.Message = "taking the newest node images"
 	}
 }
 
-// BeforeClusterDelete removes the cluster from Rancher while its VMs still run, so that Rancher can
-// clean up inside it. For Rancher's own cluster, it removes every cluster registered with it first. It acts
-// only on a Cluster the API holds as being deleted, so that no request can deregister a cluster
-// that stays.
 func (h *Hooks) BeforeClusterDelete(ctx context.Context, req *runtimehooksv1.BeforeClusterDeleteRequest, resp *runtimehooksv1.BeforeClusterDeleteResponse) {
 	resp.Status = runtimehooksv1.ResponseStatusSuccess
-	// An abandoned deletion waits for Rancher no longer, and leaves the registration behind.
 	if !Owns(&req.Cluster, h.ClassNamespace) || h.Registrar == nil || Abandoned(&req.Cluster) {
 		return
 	}
@@ -204,13 +153,6 @@ func (h *Hooks) BeforeClusterDelete(ctx context.Context, req *runtimehooksv1.Bef
 	}
 }
 
-// BeforeClusterCreate holds a new cluster back until the Reconciler has created its Proxmox VE
-// objects, because capmox would otherwise clone its first VMs into a pool that does not exist yet. It
-// refuses a cluster on a node OS Kubehenge builds no templates of, or one no Proxmox VE node it may
-// use has the CPU for, one whose machines would clone from a template on a node that is down, a cluster whose pod or service range overlaps its nodes' network, load-balancer
-// addresses that clash with that network or another cluster's, logs without monitoring, backups
-// Velero cannot take, Datastore.Allocate on a storage that is not the cluster's alone, volume
-// snapshots where they cannot be taken, and Sys.Audit on / where no cluster may hold it.
 func (h *Hooks) BeforeClusterCreate(ctx context.Context, req *runtimehooksv1.BeforeClusterCreateRequest, resp *runtimehooksv1.BeforeClusterCreateResponse) {
 	resp.Status = runtimehooksv1.ResponseStatusSuccess
 	if !Owns(&req.Cluster, h.ClassNamespace) {
@@ -272,9 +214,7 @@ func (h *Hooks) BeforeClusterCreate(ctx context.Context, req *runtimehooksv1.Bef
 	}
 }
 
-// storedCluster is the Cluster a hook request names, as the API holds it. Cluster API does not
-// authenticate itself to the extension server, so a hook takes nothing from a request's Cluster
-// but its name.
+// Cluster API does not authenticate itself to the extension server, so a hook takes nothing from a request's Cluster but its name.
 func (h *Hooks) storedCluster(ctx context.Context, sent *clusterv1.Cluster) (*clusterv1.Cluster, error) {
 	c := &clusterv1.Cluster{}
 	if err := h.Reader.Get(ctx, client.ObjectKeyFromObject(sent), c); err != nil {
@@ -283,8 +223,6 @@ func (h *Hooks) storedCluster(ctx context.Context, sent *clusterv1.Cluster) (*cl
 	return c, nil
 }
 
-// heldBecause says why BeforeClusterCreate holds the cluster: what the controller last said of it,
-// a failure of its Proxmox VE objects first, or else that they are being made.
 func heldBecause(c *clusterv1.Cluster) string {
 	if failed := cloudFailure(c); failed != "" {
 		return "Proxmox VE objects: " + failed
@@ -298,7 +236,6 @@ func heldBecause(c *clusterv1.Cluster) string {
 	return "waiting for the cluster's Proxmox VE pool, user and token"
 }
 
-// refusal is the first reason BeforeClusterCreate refuses the cluster for, or nil.
 func (h *Hooks) refusal(ctx context.Context, cluster *clusterv1.Cluster, class *clusterv1.ClusterClass) error {
 	reads := h.reads()
 	for _, check := range []func() error{
@@ -329,8 +266,6 @@ func (h *Hooks) refusal(ctx context.Context, cluster *clusterv1.Cluster, class *
 	return nil
 }
 
-// newestNodeImages moves a cluster's node image time to now when that changes the build its
-// machines at the version are cloned from, and tells whether it did.
 func (h *Hooks) newestNodeImages(ctx context.Context, c *clusterv1.Cluster, version string) (bool, error) {
 	if h.Client != nil && isTalos(c) {
 		return h.newestTalosImage(ctx, c)
@@ -355,7 +290,6 @@ func (h *Hooks) newestNodeImages(ctx context.Context, c *clusterv1.Cluster, vers
 		return false, err
 	}
 	now := h.now()
-	// A newer build on a down node is not moved to, since clones of it fail.
 	move, moves := nextBuild(builds, down, line, t, now, h.Soak)
 	if !moves {
 		return false, nil
@@ -376,8 +310,6 @@ func (h *Hooks) now() time.Time {
 	return h.Now().UTC().Truncate(time.Second)
 }
 
-// checkRancher refuses Rancher on a Kubernetes version its release does not run on, and a second
-// cluster with Rancher: every cluster registers with the one.
 func (h *Hooks) checkRancher(ctx context.Context, cluster *clusterv1.Cluster, version string) error {
 	reason, message, err := h.RancherKubernetes.hold(ctx, h.Reader, h.ClassNamespace, cluster, version)
 	if err != nil || reason == "" {
@@ -390,8 +322,6 @@ func (h *Hooks) upgradeHolds() upgradeHolds {
 	return upgradeHolds{reader: h.Reader, classNamespace: h.ClassNamespace, rancher: h.RancherKubernetes}
 }
 
-// markUpgradeHeld records on the cluster what holds its upgrade, or that nothing does. Cluster
-// API asks again, so a write that fails is logged and tried on the next ask.
 func (h *Hooks) markUpgradeHeld(ctx context.Context, cluster *clusterv1.Cluster, cond *metav1.Condition) {
 	if h.Client == nil {
 		return

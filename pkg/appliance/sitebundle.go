@@ -25,33 +25,22 @@ import (
 	"unicode/utf8"
 )
 
-// siteCALabel and proxyCALabel open the messages about the pasted authorities, as the interface
-// labels their fields.
 const (
 	siteCALabel  = "Site CA:"
 	proxyCALabel = "Proxy certificate:"
 )
 
-// pemCertificate is the type of a PEM block that holds a certificate.
 const pemCertificate = "CERTIFICATE"
 
-// siteDialTimeout bounds the read of one host's chain, so that a host that does not answer holds a
-// save up for no longer.
 const siteDialTimeout = 6 * time.Second
 
-// siteRegistries are the registries the management nodes pull from, each read in its mirrors' place
-// where it has mirrors.
 var siteRegistries = []string{"ghcr.io", "registry.k8s.io", "quay.io", "docker.io"}
 
-// pullHosts are the hosts images come from where they differ from the registry's name: Docker Hub
-// answers pulls at registry-1.docker.io.
+// Docker Hub answers pulls at registry-1.docker.io.
 var pullHosts = map[string]string{"docker.io": "registry-1.docker.io"}
 
-// siteCheckTimeout bounds the whole check of the Site CA at a save, the hosts being read in parallel.
 const siteCheckTimeout = 2 * siteDialTimeout
 
-// noteSite tells the job's log which faults of the hosts' chains the run goes on past with the
-// certificates of the last run, and which hosts did not answer.
 func noteSite(j *Job, s *Settings, unchecked []string, kept SiteChainError) {
 	if len(kept.Lines) > 0 {
 		j.Add("Kept the certificates of the last run, since the nodes would refuse these chains:")
@@ -68,12 +57,8 @@ func noteSite(j *Job, s *Settings, unchecked []string, kept SiteChainError) {
 	}
 }
 
-// SiteChains reads the chain a host presents over TLS, leaf first, as the appliance reaches it with
-// the settings' proxy.
 type SiteChains func(ctx context.Context, s *Settings, host string) ([]*x509.Certificate, error)
 
-// siteTrust is the authority the nodes and the downloads trust for the site: the bundle derived from
-// the Site CA when there is one, else the Site CA as pasted.
 func (s *Settings) siteTrust() string {
 	if s.SiteCA == "" {
 		return ""
@@ -84,10 +69,6 @@ func (s *Settings) siteTrust() string {
 	return s.SiteCA
 }
 
-// siteHosts are the hosts whose chains the Site CA has to cover for the management nodes to come up:
-// the Talos image factory, GitHub for the Cluster API providers' files (no mirror covers them), the
-// registries or their https mirrors, Sigstore's TUF repository, and an https release mirror that has
-// no authority of its own. CheckSite probes the same hosts for reach.
 func (s *Settings) siteHosts() []string {
 	hosts := []string{"factory.talos.dev", "github.com"}
 	add := func(address string) {
@@ -111,8 +92,6 @@ func (s *Settings) siteHosts() []string {
 	return hosts
 }
 
-// SiteTrustFor is the authority the nodes get for the Site CA ca: the saved bundle while ca is the
-// saved Site CA, else ca as pasted.
 func (a *Appliance) SiteTrustFor(ca string) string {
 	if saved := a.SavedSettings(); saved != nil && saved.SiteCA == ca {
 		return saved.siteTrust()
@@ -120,21 +99,16 @@ func (a *Appliance) SiteTrustFor(ca string) string {
 	return ca
 }
 
-// SiteChainError are what keeps the nodes from trusting the chains the hosts present, one line each.
-// Roots are the roots such hosts presented that the Site CA lacks, for the person to add.
 type SiteChainError struct {
 	Lines []string
 	Roots []MissingRoot
 }
 
-// MissingRoot is a root a host presented that the Site CA lacks: its short name, for a button or a
-// prompt to name it by, and the certificate as PEM.
 type MissingRoot struct {
 	Name string `json:"name"`
 	PEM  string `json:"pem"`
 }
 
-// WithRoots is siteCA with each root appended that it does not hold yet.
 func WithRoots(siteCA string, roots []MissingRoot) string {
 	have := strings.TrimSpace(siteCA)
 	parts := []string{have}
@@ -148,10 +122,6 @@ func WithRoots(siteCA string, roots []MissingRoot) string {
 
 func (f SiteChainError) Error() string { return strings.Join(f.Lines, "\n") }
 
-// ResolveSite derives the bundles the nodes and downloads trust from the pasted Site CA and proxy
-// CA and the chains the hosts present, and sets them on s. The pasted authorities stay as they are.
-// A host that does not answer is returned in unchecked, and fails nothing. A chain the nodes would
-// refuse with the bundles fails with SiteChainError.
 func (a *Appliance) ResolveSite(ctx context.Context, s *Settings) ([]string, error) {
 	authorities, err := a.siteAuthorities(s)
 	clearBundles(s)
@@ -166,9 +136,6 @@ func (a *Appliance) ResolveSite(ctx context.Context, s *Settings) ([]string, err
 		now = a.Now()
 	}
 	public := a.publicRoots()
-	// An https proxy is verified with the copies the last run found, as the downloads verify it, and
-	// with those its own chain needs, which a first save has no other source for. A fault in the
-	// proxy's chain leaves the hosts unread, as before.
 	if chain := proxyChain(ctx, s.Proxy); len(chain) > 0 {
 		_ = judgeChains(authorities, public, []hostChain{{chain: chain}}, now)
 	}
@@ -177,15 +144,12 @@ func (a *Appliance) ResolveSite(ctx context.Context, s *Settings) ([]string, err
 	}
 	answered, unchecked := a.readChains(ctx, s)
 	err = judgeChains(authorities, public, answered, now)
-	// A faulty chain keeps the copies the others need, for a run that goes on past the fault.
 	for _, auth := range authorities {
 		*auth.bundle = auth.derived()
 	}
 	return unchecked, err
 }
 
-// proxyChain is the chain an https proxy presents, read with a handshake alone, so that no request
-// and no credentials reach it. Nil without an https proxy, or where it does not answer.
 func proxyChain(ctx context.Context, p *Proxy) []*x509.Certificate {
 	if !p.Enabled() {
 		return nil
@@ -216,10 +180,6 @@ func proxyChain(ctx context.Context, p *Proxy) []*x509.Certificate {
 	return tlsConn.ConnectionState().PeerCertificates
 }
 
-// TrustFor is what a template build outside the appliance trusts for the authorities ca, derived as
-// a save derives the Site CA's bundle: ca with the renamed copies of its roots that the chains of the
-// Site CA's hosts need, read through the environment's proxy unless chains reads them. ca alone where
-// they need none or no host answered. A chain Go would refuse even so fails with SiteChainError.
 func TrustFor(ctx context.Context, ca string, chains SiteChains) (string, error) {
 	s := &Settings{SiteCA: ca}
 	auth, err := newSiteAuthority(siteCALabel, ca, "", &s.SiteBundle)
@@ -247,10 +207,6 @@ func clearBundles(s *Settings) {
 	}
 }
 
-// resolveSiteKeeping is ResolveSite for a run that leaves the Site CA and the proxy's CA as they
-// were saved. A chain the nodes would refuse keeps the copies of the last run, with those the other
-// chains need, and comes back in kept, since the nodes go on as they are and the fault should not
-// block other settings. A first or changed authority still fails.
 func (a *Appliance) resolveSiteKeeping(ctx context.Context, s *Settings) ([]string, SiteChainError, error) {
 	unchecked, err := a.ResolveSite(ctx, s)
 	faults, ok := errors.AsType[SiteChainError](err)
@@ -261,7 +217,6 @@ func (a *Appliance) resolveSiteKeeping(ctx context.Context, s *Settings) ([]stri
 	return unchecked, faults, nil
 }
 
-// proxyCAOf is the CA of the settings' proxy, empty without a proxy.
 func proxyCAOf(s *Settings) string {
 	if !s.Proxy.Enabled() {
 		return ""
@@ -269,17 +224,12 @@ func proxyCAOf(s *Settings) string {
 	return s.Proxy.CABundle
 }
 
-// SiteCheck is what CheckSite found: the errors a save would refuse with, the warnings of faults it
-// goes on past with the last run's certificates, and the roots that the hosts presented and the Site
-// CA lacks. All are empty where the nodes would trust every host that answered.
 type SiteCheck struct {
 	Errors       []string
 	Warnings     []string
 	MissingRoots []MissingRoot
 }
 
-// CheckSite runs the check a save runs, on a copy of s, for the setup to show its faults before a
-// save.
 func (a *Appliance) CheckSite(ctx context.Context, s *Settings) SiteCheck {
 	c := *s
 	if s.Proxy != nil {
@@ -293,7 +243,6 @@ func (a *Appliance) CheckSite(ctx context.Context, s *Settings) SiteCheck {
 	if err != nil {
 		return SiteCheck{Errors: []string{err.Error()}}
 	}
-	// Without a pasted authority the chains are not read, so reach is probed on its own.
 	if c.SiteCA == "" && (!c.Proxy.Enabled() || c.Proxy.CABundle == "") && a.SiteChains != nil {
 		_, unchecked = a.readChains(ctx, &c)
 	}
@@ -308,9 +257,6 @@ func (a *Appliance) CheckSite(ctx context.Context, s *Settings) SiteCheck {
 	return SiteCheck{Warnings: warnings, MissingRoots: kept.Roots}
 }
 
-// proxyAsksForLogin says whether host, which did not answer, is refused with a 407. The proxy then
-// refuses every host alike, so one line says it. The saved proxy has no login where the setup
-// prefilled it from the host's environment, which hides its credentials from the browser.
 func (a *Appliance) proxyAsksForLogin(ctx context.Context, s *Settings, host string) bool {
 	dial, cancel := context.WithTimeout(ctx, siteDialTimeout)
 	defer cancel()
@@ -318,7 +264,6 @@ func (a *Appliance) proxyAsksForLogin(ctx context.Context, s *Settings, host str
 	return err != nil && strings.Contains(err.Error(), "Proxy Authentication Required")
 }
 
-// reachWarning names the setting that would cover a host the appliance could not reach.
 func reachWarning(host string) string {
 	covers := "a proxy, or the proxy exceptions if the host is reachable directly"
 	if slices.Contains(siteRegistries, host) || host == pullHosts["docker.io"] {
@@ -327,7 +272,6 @@ func reachWarning(host string) string {
 	return host + " did not answer. The first apply needs it, so set " + covers + "."
 }
 
-// readChains reads what each host presents, the hosts in parallel, each within siteDialTimeout.
 func (a *Appliance) readChains(ctx context.Context, s *Settings) ([]hostChain, []string) {
 	hosts := s.siteHosts()
 	chains := make([][]*x509.Certificate, len(hosts))
@@ -353,8 +297,6 @@ func (a *Appliance) readChains(ctx context.Context, s *Settings) ([]hostChain, [
 	return answered, unchecked
 }
 
-// siteAuthority is an authority the owner pasted: its roots, the renamed copies of them the nodes
-// need beside them, and the field of the settings its bundle goes in.
 type siteAuthority struct {
 	label  string
 	pasted string
@@ -363,9 +305,6 @@ type siteAuthority struct {
 	bundle *string
 }
 
-// siteAuthorities are the pasted Site CA and proxy CA. Each keeps the copies the saved bundle holds
-// while the saved authority is the same, so that a run whose hosts do not answer, or answer
-// otherwise, takes none away from the nodes and rolls no cluster.
 func (a *Appliance) siteAuthorities(s *Settings) ([]*siteAuthority, error) {
 	saved := a.SavedSettings()
 	if saved == nil {
@@ -405,8 +344,6 @@ func newSiteAuthority(label, pasted, kept string, bundle *string) (*siteAuthorit
 	auth := &siteAuthority{label: label, pasted: pasted, roots: roots, bundle: bundle}
 	held, _ := parseCertificates(kept)
 	for _, c := range held {
-		// A copy is a renamed root, with a pasted root's key, or an anchored intermediate, which
-		// names itself as its issuer.
 		anchored := c.IsCA && bytes.Equal(c.RawIssuer, c.RawSubject) && len(c.AuthorityKeyId) == 0
 		if !slices.ContainsFunc(roots, c.Equal) && (slices.ContainsFunc(roots, sameKey(c)) || anchored) {
 			auth.add(c)
@@ -421,8 +358,6 @@ func (s *siteAuthority) add(c *x509.Certificate) {
 	}
 }
 
-// derived is the pasted text followed by the copies in a fixed order, so that the same copies give
-// the same bundle. Empty when the pasted roots need none.
 func (s *siteAuthority) derived() string {
 	if len(s.copies) == 0 {
 		return ""
@@ -439,21 +374,13 @@ func (s *siteAuthority) derived() string {
 	return out.String()
 }
 
-// publicRoots are the authorities the nodes ship with, whose chains are no concern of the pasted
-// ones.
 func (a *Appliance) publicRoots() *x509.CertPool {
 	if a.sitePublic != nil {
 		return a.sitePublic
 	}
-	// The appliance container's own store is no stand-in: it also holds what the installer adds
-	// for Proxmox VE, which the nodes do not trust.
 	return nodeRoots()
 }
 
-// DialChain is the SiteChains of the network: it opens a TLS connection to the host, through the
-// settings' proxy when there is one, and returns what the host presented without judging it. An
-// https proxy is verified as every download verifies it, so that its credentials go nowhere else,
-// and a proxy that fails that or refuses the tunnel leaves the host unread.
 func (a *Appliance) DialChain(ctx context.Context, s *Settings, host string) ([]*x509.Certificate, error) {
 	transport, err := s.Proxy.Transport(s.NoProxyList(a.Endpoints()...))
 	if err != nil {
@@ -473,8 +400,7 @@ func (a *Appliance) DialChain(ctx context.Context, s *Settings, host string) ([]
 	if err != nil {
 		return nil, fmt.Errorf("%s: the proxy: %w", host, err)
 	}
-	// Go's transport hands the proxy's handshake and the host's the same TLS configuration, the
-	// proxy's first.
+	// Go's transport gives the proxy's handshake and the host's the same TLS configuration, the proxy's first.
 	verifyProxy := proxy != nil && proxy.Scheme == "https"
 	proxyName := ""
 	if verifyProxy {
@@ -516,8 +442,6 @@ func (a *Appliance) DialChain(ctx context.Context, s *Settings, host string) ([]
 	return nil, fmt.Errorf("%s: %w", host, err)
 }
 
-// verifyPeer is the check Go's TLS client makes of a server: its chain to roots, the system's when
-// nil, and its name.
 func verifyPeer(peer []*x509.Certificate, roots *x509.CertPool, name string) error {
 	if len(peer) == 0 {
 		return errors.New("the proxy presented no certificate")
@@ -533,17 +457,11 @@ func verifyPeer(peer []*x509.Certificate, roots *x509.CertPool, name string) err
 	return nil
 }
 
-// hostChain is the chain one host presented, leaf first.
 type hostChain struct {
 	host  string
 	chain []*x509.Certificate
 }
 
-// judgeChains adds to the authorities the renamed roots that make Go's verifier, as the nodes run
-// it, accept each chain that no public authority signs. Go then checks the roots' path length, name
-// constraints and validity itself. A chain it still refuses is a fault, and the hosts with the same
-// fault share its line. A fault that is a presented root the Site CA lacks also hands that root
-// over, unless it is a public root, which the nodes hold already.
 func judgeChains(authorities []*siteAuthority, public *x509.CertPool, chains []hostChain, now time.Time) error {
 	type labelled struct{ label, fault string }
 	var faults []labelled
@@ -576,8 +494,6 @@ func judgeChains(authorities []*siteAuthority, public *x509.CertPool, chains []h
 	return out
 }
 
-// missingRoots are the roots to hand over, each named for a button or a prompt. The start of the
-// fingerprint tells apart two roots of one name.
 func missingRoots(roots []*x509.Certificate) []MissingRoot {
 	out := make([]MissingRoot, 0, len(roots))
 	for _, r := range roots {
@@ -590,9 +506,6 @@ func missingRoots(roots []*x509.Certificate) []MissingRoot {
 	return out
 }
 
-// nodesRefusal is what keeps the nodes from trusting chain (judgeChain). Where the chain leads to
-// one of the nodes' public roots for some usage, or ends at one, which the nodes hold already, the
-// fault is in the chain and no Site CA entry mends it.
 func nodesRefusal(authorities []*siteAuthority, public *x509.CertPool, chain []*x509.Certificate, now time.Time) refusal {
 	fault := judgeChain(authorities, chain, now)
 	if fault.text != "" && (leadsToPublicRoot(chain, public, now) || fault.root != nil && isPublicRoot(fault.root, public, now)) {
@@ -601,7 +514,6 @@ func nodesRefusal(authorities []*siteAuthority, public *x509.CertPool, chain []*
 	return fault
 }
 
-// leadsToPublicRoot says whether chain leads to one of the nodes' public roots for any usage.
 func leadsToPublicRoot(chain []*x509.Certificate, public *x509.CertPool, now time.Time) bool {
 	intermediates := x509.NewCertPool()
 	for _, c := range chain[1:] {
@@ -611,14 +523,11 @@ func leadsToPublicRoot(chain []*x509.Certificate, public *x509.CertPool, now tim
 	return err == nil
 }
 
-// isPublicRoot says whether root is one of the nodes' public roots.
 func isPublicRoot(root *x509.Certificate, public *x509.CertPool, now time.Time) bool {
 	_, err := root.Verify(x509.VerifyOptions{Roots: public, CurrentTime: now, KeyUsages: []x509.ExtKeyUsage{x509.ExtKeyUsageAny}})
 	return err == nil
 }
 
-// publicRefusal says why the nodes refuse a chain that ends at one of their public roots, which
-// adding that root to the Site CA would not change.
 func publicRefusal(chain []*x509.Certificate, public *x509.CertPool, now time.Time) refusal {
 	if invalid, ok := errors.AsType[x509.CertificateInvalidError](verifyChain(chain, public, now)); ok {
 		if fault := verifyFault(invalid); fault != "" {
@@ -628,8 +537,6 @@ func publicRefusal(chain []*x509.Certificate, public *x509.CertPool, now time.Ti
 	return refusal{text: fmt.Sprintf("The nodes refuse %q. Check the chain on the device.", subjectOf(chain[0]))}
 }
 
-// authorityOf is the authority a refused chain is about: the one whose root a certificate of the
-// chain names as its issuer or names the key of, else the proxy's, which re-signs what it carries.
 func authorityOf(authorities []*siteAuthority, chain []*x509.Certificate) *siteAuthority {
 	for _, c := range chain {
 		for _, auth := range authorities {
@@ -643,14 +550,11 @@ func authorityOf(authorities []*siteAuthority, chain []*x509.Certificate) *siteA
 	return authorities[len(authorities)-1]
 }
 
-// refusal is what keeps the nodes from trusting a chain, and the root it ends at where the host
-// presented it and the pasted authority lacks it.
 type refusal struct {
 	text string
 	root *x509.Certificate
 }
 
-// field is how the messages name the setting the authority was pasted into.
 func (s *siteAuthority) field() string {
 	if s.label == proxyCALabel {
 		return "the proxy's CA"
@@ -658,17 +562,10 @@ func (s *siteAuthority) field() string {
 	return "the Site CA"
 }
 
-// lackingRoot says that the chain ends at root, which the host presented and the authority lacks.
-// The fingerprint tells it from another root of the same name.
 func (s *siteAuthority) lackingRoot(root *x509.Certificate) refusal {
 	return refusal{fmt.Sprintf("Chain ends at %q (SHA-256 %s). Add that root to %s.", subjectOf(root), Fingerprint(root), s.field()), root}
 }
 
-// lackingIssuer says that nothing the host presented or the authority holds signs top, the
-// topmost certificate of the path. Where a presented certificate the path does not reach leads to
-// a pasted root, the issuer is an intermediate between the two, which the device can send. Else
-// nothing tells a root from an intermediate the device leaves out, and adding either to the
-// authority makes the nodes accept the chain.
 func (s *siteAuthority) lackingIssuer(top *x509.Certificate, anchors, presented, path []*x509.Certificate, now time.Time) refusal {
 	roots, intermediates := poolOf(anchors), poolOf(presented)
 	above := slices.ContainsFunc(presented, func(p *x509.Certificate) bool {
@@ -684,8 +581,6 @@ func (s *siteAuthority) lackingIssuer(top *x509.Certificate, anchors, presented,
 	return refusal{text: fmt.Sprintf("Add %q to %s.", issuerOf(top), s.field())}
 }
 
-// judgeChain adds the renamed roots that make Go accept one chain, or names what keeps it from
-// doing so.
 func judgeChain(authorities []*siteAuthority, chain []*x509.Certificate, now time.Time) refusal {
 	anchors := anchorsOf(authorities)
 	err := verifyChain(chain, poolOf(anchors), now)
@@ -715,7 +610,6 @@ func judgeChain(authorities []*siteAuthority, chain []*x509.Certificate, now tim
 	return chainFault(chain, anchors, authorityOf(authorities, chain), err, now)
 }
 
-// anchorsOf are the pasted roots and the copies found so far.
 func anchorsOf(authorities []*siteAuthority) []*x509.Certificate {
 	var out []*x509.Certificate
 	for _, auth := range authorities {
@@ -733,7 +627,6 @@ func poolOf(certs []*x509.Certificate) *x509.CertPool {
 	return pool
 }
 
-// verifyChain is the nodes' check: Go's verifier with the presented intermediates, for a server.
 func verifyChain(chain []*x509.Certificate, roots *x509.CertPool, now time.Time) error {
 	intermediates := x509.NewCertPool()
 	for _, c := range chain[1:] {
@@ -743,14 +636,12 @@ func verifyChain(chain []*x509.Certificate, roots *x509.CertPool, now time.Time)
 	return err //nolint:wrapcheck // chainFault reads the verifier's own error
 }
 
-// renamedRoot is a copy of a pasted root under the name a presented certificate gives its issuer.
 type renamedRoot struct {
 	auth *siteAuthority
 	cert *x509.Certificate
 }
 
-// renamedRoots are the copies of the pasted roots for each presented certificate that a root signs
-// and that names the root in other bytes, as RFC 5280 and OpenSSL compare names and Go does not.
+// RFC 5280 and OpenSSL compare names by value and Go by bytes, so a root renamed in other bytes is added.
 func renamedRoots(authorities []*siteAuthority, chain []*x509.Certificate) []renamedRoot {
 	var out []renamedRoot
 	for _, c := range chain {
@@ -768,8 +659,6 @@ func renamedRoots(authorities []*siteAuthority, chain []*x509.Certificate) []ren
 	return out
 }
 
-// chainFault names the certificate that breaks a chain Go refuses, and what to do about it. It
-// follows the chain up by names as OpenSSL compares them, then reads the verifier's error.
 func chainFault(chain, anchors []*x509.Certificate, auth *siteAuthority, verifyErr error, now time.Time) refusal {
 	cur, path := chain[0], []*x509.Certificate{chain[0]}
 	for {
@@ -797,8 +686,6 @@ func chainFault(chain, anchors []*x509.Certificate, auth *siteAuthority, verifyE
 	return refusal{text: fmt.Sprintf("The nodes refuse %q. Check the chain on the device.", subjectOf(chain[0]))}
 }
 
-// verifyFault names a refusal of Go's verifier that following the chain by names does not find,
-// empty for another.
 func verifyFault(invalid x509.CertificateInvalidError) string {
 	reason, c := invalid.Reason, invalid.Cert
 	if reason == x509.TooManyIntermediates {
@@ -816,8 +703,6 @@ func verifyFault(invalid x509.CertificateInvalidError) string {
 	return ""
 }
 
-// presentedFault says what keeps a presented parent of cur from carrying the chain to a pasted
-// root: it is another root, or cur names it in other bytes. Empty for a pasted root or a copy.
 func presentedFault(cur, parent *x509.Certificate, anchors []*x509.Certificate, auth *siteAuthority) refusal {
 	switch {
 	case slices.ContainsFunc(anchors, parent.Equal):
@@ -830,8 +715,6 @@ func presentedFault(cur, parent *x509.Certificate, anchors []*x509.Certificate, 
 	return refusal{}
 }
 
-// issuerIn finds the certificate that signs cur among the anchors and the presented certificates,
-// those already on the path left out, or says why none does.
 func issuerIn(cur *x509.Certificate, anchors, presented, path []*x509.Certificate, auth *siteAuthority, now time.Time) (*x509.Certificate, refusal) {
 	if bytes.Equal(cur.RawIssuer, cur.RawSubject) {
 		return nil, auth.lackingRoot(cur)
@@ -854,7 +737,6 @@ func issuerIn(cur *x509.Certificate, anchors, presented, path []*x509.Certificat
 		case p.KeyUsage != 0 && p.KeyUsage&x509.KeyUsageCertSign == 0:
 			fault = fmt.Sprintf("%q may not sign certificates. Reissue it with the certificate signing key usage.", subjectOf(p))
 		case slices.ContainsFunc(anchors, p.Equal):
-			// The device's root was made again under the same name, with another key.
 			fault = fmt.Sprintf("%q is signed by a new %q. Paste the new root.", subjectOf(cur), subjectOf(p))
 		}
 	}
@@ -864,7 +746,6 @@ func issuerIn(cur *x509.Certificate, anchors, presented, path []*x509.Certificat
 	return nil, refusal{text: fault}
 }
 
-// sameKey matches a certificate that carries c's key.
 func sameKey(c *x509.Certificate) func(*x509.Certificate) bool {
 	return func(o *x509.Certificate) bool {
 		return bytes.Equal(o.RawSubjectPublicKeyInfo, c.RawSubjectPublicKeyInfo)
@@ -875,7 +756,6 @@ func notCA(c *x509.Certificate) string {
 	return fmt.Sprintf("%q is no CA. Reissue it as a CA on the device.", subjectOf(c))
 }
 
-// lapse says that c is not valid at now, empty while it is.
 func lapse(c *x509.Certificate, now time.Time) string {
 	switch {
 	case now.Before(c.NotBefore):
@@ -886,7 +766,6 @@ func lapse(c *x509.Certificate, now time.Time) string {
 	return ""
 }
 
-// parseCertificates reads the certificates of a PEM bundle.
 func parseCertificates(bundle string) ([]*x509.Certificate, error) {
 	var certs []*x509.Certificate
 	rest := []byte(bundle)
@@ -915,9 +794,7 @@ func subjectOf(c *x509.Certificate) string { return nameText(c.Subject.String(),
 
 func issuerOf(c *x509.Certificate) string { return nameText(c.Issuer.String(), c.RawIssuer) }
 
-// nameText is a distinguished name for a person to read, its values as canonicalName decodes them,
-// since Go leaves out values in UniversalString and prints VisibleString as raw bytes. Go's text
-// where the name does not parse.
+// Go's text of a name leaves out UniversalString values and prints VisibleString as raw bytes.
 func nameText(goText string, raw []byte) string {
 	rdns, ok := nameAttributes(raw)
 	if !ok {
@@ -941,14 +818,12 @@ func nameText(goText string, raw []byte) string {
 	return seq.String()
 }
 
-// nameAttribute is one attribute of a distinguished name, with its value as encoded.
 type nameAttribute struct {
 	Type  asn1.ObjectIdentifier
 	Value asn1.RawValue
 }
 
-// nameAttributesSET is one relative distinguished name. Go's asn1 package reads a slice type whose
-// name ends in SET as a SET OF.
+// Go's asn1 package reads a slice type whose name ends in SET as a SET OF.
 type nameAttributesSET []nameAttribute
 
 func nameAttributes(raw []byte) ([]nameAttributesSET, bool) {
@@ -957,11 +832,7 @@ func nameAttributes(raw []byte) ([]nameAttributesSET, bool) {
 	return rdns, err == nil && len(rest) == 0
 }
 
-// canonicalName is a distinguished name as OpenSSL compares it, after x509_name_canon and
-// asn1_string_canon in crypto/x509/x_name.c. A value of a string type in ASN1_MASK_CANON becomes
-// UTF-8 folded by canonicalValue, so its type no longer counts. A value of any other type keeps its
-// tag and bytes, so it matches only the same type. A name OpenSSL cannot load matches no other. Go
-// compares the encoded bytes instead.
+// OpenSSL compares names after x509_name_canon and asn1_string_canon (crypto/x509/x_name.c), Go the encoded bytes.
 func canonicalName(raw []byte) string {
 	unloadable := "!" + hex.EncodeToString(raw)
 	rdns, ok := nameAttributes(raw)
@@ -982,7 +853,6 @@ func canonicalName(raw []byte) string {
 				parts = append(parts, atv.Type.String()+"=#"+hex.EncodeToString(atv.Value.FullBytes))
 			}
 		}
-		// The canonical encoding is a DER SET OF, whose order is fixed.
 		slices.Sort(parts)
 		sb.WriteString(strings.Join(parts, "+"))
 		sb.WriteByte(';')
@@ -996,17 +866,13 @@ const (
 	tagUniversalString = 28
 )
 
-// The bytes a character of BMPString and of UniversalString takes.
 const (
 	bmpWidth       = 2
 	universalWidth = 4
 )
 
-// nameString decodes a value of a string type in OpenSSL's ASN1_MASK_CANON to UTF-8, as
-// ASN1_STRING_to_UTF8 does: the one-byte types as Latin-1, BMPString as UCS-2 and UniversalString as
-// UCS-4, both big-endian. The first flag is false for a value of another type. The second is false
-// for one OpenSSL cannot convert, and for VisibleString, which OpenSSL's name entries cannot hold
-// (their value is an ASN1_PRINTABLE, whose B_ASN1_PRINTABLE leaves VisibleString out).
+// As ASN1_STRING_to_UTF8: one-byte types as Latin-1, BMPString as UCS-2, UniversalString as UCS-4, big-endian.
+// OpenSSL's name entries cannot hold VisibleString.
 func nameString(v asn1.RawValue) (string, bool, bool) {
 	if v.Class != asn1.ClassUniversal || v.IsCompound {
 		return "", false, true
@@ -1032,8 +898,7 @@ func nameString(v asn1.RawValue) (string, bool, bool) {
 	return "", false, true
 }
 
-// ucs decodes big-endian code points of width bytes each, refusing surrogates and values past
-// Unicode as OpenSSL's UTF8_putc does.
+// Refuses surrogates and values past Unicode as OpenSSL's UTF8_putc does.
 func ucs(b []byte, width int) (string, bool) {
 	if len(b)%width != 0 {
 		return "", false
@@ -1054,9 +919,8 @@ func ucs(b []byte, width int) (string, bool) {
 	return out.String(), true
 }
 
-// canonicalValue folds a value as OpenSSL's asn1_string_canon does: ASCII letters to lower case,
-// each run of ASCII white space to one space and none at the ends. Every other character stays, so
-// names that differ in the case of a non-ASCII letter stay apart, as OpenSSL keeps them.
+// As OpenSSL's asn1_string_canon: ASCII letters fold to lower case and white space runs to one space.
+// Other characters stay.
 func canonicalValue(s string) string {
 	var out strings.Builder
 	space := false
@@ -1078,9 +942,7 @@ func canonicalValue(s string) string {
 	return out.String()
 }
 
-// withSubject is a copy of c whose subject is the encoded name, with the same key, extensions and
-// signature. The signature no longer covers the certificate, which Go never checks for a root it is
-// given.
+// The signature no longer covers the certificate, which Go never checks for a root it is given.
 func withSubject(c *x509.Certificate, name []byte) (*x509.Certificate, error) {
 	return reissued(c, func(fields []asn1.RawValue, subject int) error {
 		fields[subject] = asn1.RawValue{FullBytes: name}
@@ -1088,11 +950,7 @@ func withSubject(c *x509.Certificate, name []byte) (*x509.Certificate, error) {
 	})
 }
 
-// anchoredIntermediate is a copy of the presented intermediate that a certificate below it names in
-// other bytes, as RFC 5280 and OpenSSL compare names and Go does not, for the nodes to anchor the
-// chain at, since their verifier sees the presented intermediate under no other name. Nil where
-// there is no such intermediate, it leads to no anchor, or a certificate above it limits what the
-// copy would no longer carry.
+// RFC 5280 and OpenSSL compare names by value and Go by bytes, so the intermediate is anchored under the name below it.
 func anchoredIntermediate(chain, anchors []*x509.Certificate, now time.Time) *x509.Certificate {
 	cur, path := chain[0], []*x509.Certificate{chain[0]}
 	for {
@@ -1113,12 +971,7 @@ func anchoredIntermediate(chain, anchors []*x509.Certificate, now time.Time) *x5
 	}
 }
 
-// anchorCopy is the anchor for the intermediate p under the name its child gives it, with below
-// intermediates between the leaf and p. The copy names itself as its issuer and has no authority
-// key ID, so that OpenSSL, on the nodes that use it, takes it as a root as Go does. It expires with
-// the first certificate above p. Nil where p leads to no anchor, or a certificate above it
-// constrains names or allows fewer intermediates than the whole chain holds, which the copy would
-// no longer enforce.
+// The copy names itself as its issuer and has no authority key ID, so OpenSSL takes it as a root as Go does.
 func anchorCopy(p *x509.Certificate, name []byte, chain, anchors []*x509.Certificate, below int, now time.Time) *x509.Certificate {
 	chains, err := p.Verify(x509.VerifyOptions{Roots: poolOf(anchors), Intermediates: poolOf(chain[1:]), CurrentTime: now, KeyUsages: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}})
 	if err != nil {
@@ -1151,7 +1004,6 @@ func anchorCopy(p *x509.Certificate, name []byte, chain, anchors []*x509.Certifi
 	return anchor
 }
 
-// endingAt is the validity field with its end moved to notAfter.
 func endingAt(validity asn1.RawValue, notAfter time.Time) (asn1.RawValue, error) {
 	var times struct{ NotBefore, NotAfter asn1.RawValue }
 	if _, err := asn1.Unmarshal(validity.FullBytes, &times); err != nil {
@@ -1175,10 +1027,8 @@ func constrainsNames(c *x509.Certificate) bool {
 
 var oidAuthorityKeyID = asn1.ObjectIdentifier{2, 5, 29, 35}
 
-// tagExtensions is the context tag of a certificate's extensions.
 const tagExtensions = 3
 
-// withoutAuthorityKeyID drops the authority key ID from the extensions among a certificate's fields.
 func withoutAuthorityKeyID(fields []asn1.RawValue) error {
 	for i, f := range fields {
 		if f.Class != asn1.ClassContextSpecific || f.Tag != tagExtensions {
@@ -1215,8 +1065,6 @@ func derSequence(body []byte) ([]byte, error) {
 	return asn1.Marshal(asn1.RawValue{Class: asn1.ClassUniversal, Tag: asn1.TagSequence, IsCompound: true, Bytes: body}) //nolint:wrapcheck // reissued names the fault
 }
 
-// reissued is a copy of c whose fields change changes, given the index of the subject, with the
-// same signature, which no longer covers the certificate.
 func reissued(c *x509.Certificate, change func(fields []asn1.RawValue, subject int) error) (*x509.Certificate, error) {
 	var outer struct{ TBS, Algorithm, Signature asn1.RawValue }
 	if rest, err := asn1.Unmarshal(c.Raw, &outer); err != nil || len(rest) > 0 {
@@ -1231,8 +1079,7 @@ func reissued(c *x509.Certificate, change func(fields []asn1.RawValue, subject i
 		}
 		fields = append(fields, f)
 	}
-	// A version 3 certificate leads with its version, then the serial number, the signature
-	// algorithm, the issuer and the validity.
+	// A version 3 certificate leads with its version, serial number, signature algorithm, issuer and validity.
 	subject := 4
 	if len(fields) > 0 && fields[0].Class == asn1.ClassContextSpecific && fields[0].Tag == 0 {
 		subject = 5

@@ -23,46 +23,31 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/pve"
 )
 
-// EtcdBackupWarningSnooze is how long an administrator can silence the warning that the management
-// cluster's etcd is not backed up.
 const EtcdBackupWarningSnooze = 30 * 24 * time.Hour
 
-// exportVersion is the layout of the export bundle.
 const exportVersion = 1
 
-// The ways an export or an import is refused.
 var (
-	// ErrExportPassphrase is an export the passphrase does not open.
 	ErrExportPassphrase = errors.New("the passphrase does not open the export")
-	// ErrExportDamaged is a file that is no export, or an export that was changed.
-	ErrExportDamaged = errors.New("the file is no export of this appliance's state, or it was changed")
-	// ErrHasState refuses an import over a state the appliance holds.
-	ErrHasState = errors.New("this appliance has a management cluster already. Import into a new appliance")
-	// ErrNoWarning is a dismissal asked for while nothing is warned of.
-	ErrNoWarning = errors.New("the management cluster's etcd is backed up, or there is no management cluster")
+	ErrExportDamaged    = errors.New("the file is no export of this appliance's state, or it was changed")
+	ErrHasState         = errors.New("this appliance has a management cluster already. Import into a new appliance")
+	ErrNoWarning        = errors.New("the management cluster's etcd is backed up, or there is no management cluster")
 )
 
-// EtcdBackupWarning stands while the management cluster runs without etcd backups. Every cluster's
-// backup keys, CAs and kubeconfigs live only in that etcd.
 type EtcdBackupWarning struct {
-	// Dismissal is set while an administrator has silenced the warning.
 	Dismissal *WarningDismissal `json:"dismissal,omitempty"`
 }
 
-// WarningDismissal records who silenced the warning, when, and until when.
 type WarningDismissal struct {
 	By    string    `json:"by"`
 	At    time.Time `json:"at"`
 	Until time.Time `json:"until"`
 }
 
-// Shown tells whether the warning is to be shown and told.
 func (w *EtcdBackupWarning) Shown() bool { return w != nil && w.Dismissal == nil }
 
 func (a *Appliance) dismissalFile() string { return a.etcdBackupFile("warning-dismissed.json") }
 
-// etcdBackupWarning is the warning that stands now, nil when the backups go to a target or the
-// backup volume, or there is no management cluster.
 func (a *Appliance) etcdBackupWarning(st *EtcdBackupStatus) *EtcdBackupWarning {
 	if st.Settings != nil || st.Volume != nil || !a.Ready() {
 		return nil
@@ -74,7 +59,6 @@ func (a *Appliance) etcdBackupWarning(st *EtcdBackupStatus) *EtcdBackupWarning {
 	return w
 }
 
-// DismissEtcdBackupWarning silences the warning for EtcdBackupWarningSnooze and records who did it.
 func (a *Appliance) DismissEtcdBackupWarning(by string) error {
 	if a.etcdBackupWarning(&EtcdBackupStatus{Settings: a.EtcdBackups().Settings}) == nil {
 		return ErrNoWarning
@@ -86,46 +70,28 @@ func (a *Appliance) DismissEtcdBackupWarning(by string) error {
 	return writeJSONFile(a.dismissalFile(), WarningDismissal{By: by, At: now, Until: now.Add(EtcdBackupWarningSnooze)})
 }
 
-// exportBundle is what an export holds: what a new appliance needs to take over the management
-// cluster and restore its etcd. It carries the state's key, or where a passphrase is required the
-// key sealed with that passphrase, which then opens the state with the bundle's own passphrase.
 type exportBundle struct {
-	Version int       `json:"version"`
-	Created time.Time `json:"created"`
-	// Talosconfig is the management cluster's admin talosconfig, which reaches its nodes with
-	// Kubernetes down.
-	Talosconfig string `json:"talosconfig"`
-	// State is OpenTofu's encrypted state of the management cluster.
-	State []byte `json:"state"`
-	// Settings are the last applied settings.
-	Settings json.RawMessage `json:"settings"`
-	Backups  exportBackups   `json:"backups"`
-	// Lease is the generation of the last apply the state knows, so that the apply after an import
-	// is not refused as older than the management cluster's.
-	Lease int `json:"lease,omitempty"`
-	// StateKey opens the state, and SealedStateKey is it sealed with the required passphrase. An
-	// export carries one of them.
-	StateKey       string `json:"stateKey,omitempty"`
-	SealedStateKey []byte `json:"sealedStateKey,omitempty"`
+	Version        int             `json:"version"`
+	Created        time.Time       `json:"created"`
+	Talosconfig    string          `json:"talosconfig"`
+	State          []byte          `json:"state"`
+	Settings       json.RawMessage `json:"settings"`
+	Backups        exportBackups   `json:"backups"`
+	Lease          int             `json:"lease,omitempty"`
+	StateKey       string          `json:"stateKey,omitempty"`
+	SealedStateKey []byte          `json:"sealedStateKey,omitempty"`
 }
 
-// exportBackups are the etcd backups' settings, the target and its access key, and the backup
-// volume's keys. An install with only the volume has the volume's alone.
 type exportBackups struct {
-	Settings EtcdBackupSettings `json:"settings"`
-	Keys     etcdBackupKeys     `json:"keys"`
-	Target   BackupTarget       `json:"target"`
-	Volume   *volumeBackupKeys  `json:"volume,omitempty"`
-	// SpecKey is the recovery key that opens the Secrets in the stored cluster specs.
-	SpecKey string `json:"specKey,omitempty"`
-	// RetiringSpecKey is the key a rotation replaced, which still opens specs not yet re-sealed.
-	RetiringSpecKey string `json:"retiringSpecKey,omitempty"`
-	// sealedKey is the state key sealed with the required passphrase, kept out of the bundle's
-	// backups part. Only the fingerprint reads it.
-	sealedKey []byte
+	Settings        EtcdBackupSettings `json:"settings"`
+	Keys            etcdBackupKeys     `json:"keys"`
+	Target          BackupTarget       `json:"target"`
+	Volume          *volumeBackupKeys  `json:"volume,omitempty"`
+	SpecKey         string             `json:"specKey,omitempty"`
+	RetiringSpecKey string             `json:"retiringSpecKey,omitempty"`
+	sealedKey       []byte
 }
 
-// exportRecord is what was last exported, to tell a later change of the settings.
 type exportRecord struct {
 	At          time.Time `json:"at"`
 	Fingerprint string    `json:"fingerprint"`
@@ -133,9 +99,6 @@ type exportRecord struct {
 
 func (a *Appliance) exportFile() string { return a.etcdBackupFile("export.json") }
 
-// exportFingerprint identifies the settings an export carries and an import restores: the target,
-// its access key, the schedule's target, the snapshots' recipients, the state key's passphrase and
-// the applied settings, whose bytes are the settings.json the export carries.
 func exportFingerprint(b *exportBackups, applied []byte) string {
 	var volume string
 	if b.Volume != nil {
@@ -155,15 +118,12 @@ func exportFingerprint(b *exportBackups, applied []byte) string {
 		Volume          string       `json:"volume"`
 	}{b.Settings.Target, b.Keys.AccessKeyID, b.Keys.SecretAccessKey, b.Keys.Recipient, b.Target, b.SpecKey, b.RetiringSpecKey, b.Settings.SpecRecipients, b.sealedKey, applied, volume})
 	if err != nil {
-		// Strings and plain structs always marshal. Distinct input still gives a distinct value.
 		raw = fmt.Appendf(nil, "%+v", b)
 	}
 	sum := sha256.Sum256(raw)
 	return hex.EncodeToString(sum[:])
 }
 
-// currentBackups reads the backups' settings as an export would carry them, without opening the
-// target.
 func (a *Appliance) currentBackups() (*exportBackups, error) {
 	s, err := readJSONFile[EtcdBackupSettings](a.etcdBackupFile("settings.json"))
 	if volume := a.volumeBackupKeys(); errors.Is(err, fs.ErrNotExist) && volume != nil {
@@ -181,7 +141,6 @@ func (a *Appliance) currentBackups() (*exportBackups, error) {
 		return nil, errors.New("there are no saved settings")
 	}
 	b := &exportBackups{Settings: *s, Keys: *keys, Target: targetOf(saved.BackupTargets, s.Target), Volume: a.volumeBackupKeys()}
-	// A rotation start writes both key files under the lock, so they are read as a pair.
 	a.specMu.Lock()
 	if raw, err := os.ReadFile(a.specKeyFile()); err == nil {
 		b.SpecKey = strings.TrimSpace(string(raw))
@@ -196,11 +155,6 @@ func (a *Appliance) currentBackups() (*exportBackups, error) {
 	return b, nil
 }
 
-// exportDue tells whether the backups work and an export of the settings now was not taken yet.
-// It is judged after a backup succeeded, since an export without a snapshot restores nothing. Once
-// the recovery key exists it is due at once, since the stored Secrets open only with that key and
-// an appliance lost before an export locks them for good. With only the backup volume it is due
-// from the first apply, since the volume's keys live nowhere else.
 func (a *Appliance) exportDue(st *EtcdBackupStatus) (bool, *time.Time) {
 	var at *time.Time
 	rec, _ := readJSONFile[exportRecord](a.exportFile())
@@ -225,8 +179,6 @@ func (a *Appliance) exportDue(st *EtcdBackupStatus) (bool, *time.Time) {
 	return st.Last != nil && stale, at
 }
 
-// ExportState makes the export bundle, encrypted with exportPassphrase. The state passphrase is
-// needed only where one is required.
 func (a *Appliance) ExportState(ctx context.Context, statePassphrase, exportPassphrase string) ([]byte, error) {
 	if err := ValidPassphrase(exportPassphrase); err != nil {
 		return nil, fmt.Errorf("export %w", err)
@@ -235,8 +187,6 @@ func (a *Appliance) ExportState(ctx context.Context, statePassphrase, exportPass
 	if s == nil && a.volumeBackupKeys() == nil {
 		return nil, ErrNoEtcdBackups
 	}
-	// The export carries the recovery key, so that a new appliance opens the stored specs. They
-	// are stored in a target only.
 	if s != nil {
 		if _, err := a.ensureSpecIdentity(); err != nil {
 			return nil, err
@@ -332,10 +282,6 @@ func openBundle(sealed []byte, passphrase string) (*exportBundle, error) {
 	return &b, nil
 }
 
-// ImportState puts an export's state, settings and backup access into a new appliance, so that it
-// reaches the management cluster and restores its etcd from the snapshots in the target. It
-// returns how many stored specs the imported keys cannot open, as an export older than the last
-// spec key replacement leaves them. That never fails the import.
 func (a *Appliance) ImportState(ctx context.Context, sealed []byte, exportPassphrase string) (int, error) {
 	if err := a.importBundle(ctx, sealed, exportPassphrase); err != nil {
 		return 0, err
@@ -360,8 +306,6 @@ func (a *Appliance) importBundle(ctx context.Context, sealed []byte, exportPassp
 	if err := os.MkdirAll(a.etcdBackupDir(), privateDir); err != nil {
 		return fmt.Errorf("preparing the backups' folder: %w", err)
 	}
-	// The settings go first: a restore reads the target from them. The state goes last, as its
-	// presence tells a retry that the import finished.
 	if err := WriteFileAtomic(filepath.Join(a.workdir(), "settings.json"), b.Settings); err != nil {
 		return err
 	}
@@ -384,8 +328,6 @@ func (a *Appliance) importBundle(ctx context.Context, sealed []byte, exportPassp
 	if err := writeJSONFile(a.exportFile(), exportRecord{At: b.Created, Fingerprint: exportFingerprint(&b.Backups, b.Settings)}); err != nil {
 		return err
 	}
-	// The snapshots' talosconfig is made again when the nodes answer. Until then a restore, which
-	// reads the admin talosconfig from the state, works without it.
 	if keys.Recipient != "" {
 		if err := a.importTalosconfig(ctx, b, &keys); err != nil {
 			return err
@@ -394,8 +336,6 @@ func (a *Appliance) importBundle(ctx context.Context, sealed []byte, exportPassp
 	return WriteFileAtomic(filepath.Join(a.workdir(), "terraform.tfstate"), b.State)
 }
 
-// importBackups keeps the target's access and the settings that name it, where the export carried
-// a target, and the backup volume's keys, where it carried those.
 func (a *Appliance) importBackups(b *exportBackups) error {
 	if b.Keys.Recipient != "" {
 		if err := writeJSONFile(a.etcdBackupFile("keys.json"), b.Keys); err != nil {
@@ -411,7 +351,6 @@ func (a *Appliance) importBackups(b *exportBackups) error {
 	return nil
 }
 
-// importTalosconfig keeps the snapshots' talosconfig an export carried, when it can be sealed.
 func (a *Appliance) importTalosconfig(ctx context.Context, b *exportBundle, keys *etcdBackupKeys) error {
 	if a.Talos == nil {
 		return nil
@@ -426,8 +365,6 @@ func (a *Appliance) importTalosconfig(ctx context.Context, b *exportBundle, keys
 	return writeJSONFile(a.etcdBackupFile("keys.json"), keys)
 }
 
-// importStateKey keeps the state's key an export carried, in the open or sealed as it was kept. A
-// key this appliance kept before opens no other state, so it goes either way.
 func (a *Appliance) importStateKey(b *exportBundle) error {
 	for _, p := range []string{a.stateKeyPath(), a.sealedStateKeyPath()} {
 		if err := removeFile(p); err != nil {
@@ -443,8 +380,6 @@ func (a *Appliance) importStateKey(b *exportBundle) error {
 	return nil
 }
 
-// importSpecKey keeps the recovery key an export carried. An export made before there was one
-// carries none.
 func (a *Appliance) importSpecKey(key, retiring string) error {
 	if key == "" {
 		return nil
@@ -457,24 +392,14 @@ func (a *Appliance) importSpecKey(key, retiring string) error {
 	return WriteFileAtomic(a.specKeyFile(), []byte(key))
 }
 
-// recreateTargets are the module's addresses an apply creates the VMs and configures the nodes
-// with, and nothing after: the cluster's bootstrap and health, which cannot finish on nodes whose
-// etcd is empty. Each node's module waits for the one before, so naming the last names them all.
 func recreateTargets(nodes int) []string {
 	return []string{"-target=" + nodeVMAddress, fmt.Sprintf("-target=%smodule.talos_node_%d", moduleAddress, max(nodes, 1)-1)}
 }
 
-// RecreateRequest is what a recreation of the management cluster was started with.
 type RecreateRequest struct {
 	Snapshot string `json:"snapshot"`
 }
 
-// RecreateManagement makes the management cluster's VMs again and restores its etcd from a
-// snapshot into them. It checks the snapshot first, then applies the module for the VMs and the
-// nodes' configuration only, restores etcd, and applies the module whole so that the cluster is
-// bootstrapped as recorded, healthy and reachable. A whole apply first would wait out the health
-// read on nodes with no etcd, and a restore first has no nodes to reach. ready is called with the
-// interface's kubeconfig as for Apply.
 func (a *Appliance) RecreateManagement(ctx context.Context, name, passphrase string, ticket *pve.Ticket, ready func(ctx context.Context, kubeconfig []byte) error) error {
 	if !provisioner.ValidSnapshotName(name) {
 		return fmt.Errorf("%q is no snapshot's name", name)
@@ -507,7 +432,6 @@ func (a *Appliance) RecreateManagement(ctx context.Context, name, passphrase str
 	})
 }
 
-// recreation is everything a recreation of the management cluster was started with.
 type recreation struct {
 	name, passphrase, folder string
 	ticket                   *pve.Ticket
@@ -547,8 +471,6 @@ func (a *Appliance) recreate(ctx context.Context, j *Job, r *recreation) error {
 	return nil
 }
 
-// adoptRestoredLease takes the generation the restored etcd holds, since the administrator chose
-// this snapshot on purpose. Without it the whole apply refuses the restored cluster as newer.
 func (a *Appliance) adoptRestoredLease(ctx context.Context, j *Job, r *recreation) error {
 	env, err := a.env(r.passphrase, ticketAuth(r.ticket))
 	if err != nil {
@@ -561,7 +483,6 @@ func (a *Appliance) adoptRestoredLease(ctx context.Context, j *Job, r *recreatio
 	return a.waitAdoptLease(ctx, j, kube)
 }
 
-// waitAdoptLease retries the read, since the API answers only some time after etcd is back.
 func (a *Appliance) waitAdoptLease(ctx context.Context, j *Job, kube kubernetes.Interface) error {
 	j.Add("Waiting for the management cluster's API")
 	var last error
@@ -583,8 +504,6 @@ var (
 	restoredAPITimeout = 10 * time.Minute
 )
 
-// applyVMs applies the module for the VMs and the nodes' configuration only. It claims no lease:
-// the management cluster that holds it is gone, and the whole apply after the restore claims it.
 func (a *Appliance) applyVMs(ctx context.Context, j *Job, r *recreation) error {
 	if err := os.MkdirAll(a.workdir(), privateDir); err != nil {
 		return fmt.Errorf("preparing the module's working directory: %w", err)

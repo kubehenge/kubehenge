@@ -3,26 +3,14 @@ import type { JSX, ReactNode } from "react";
 import { Link } from "./router";
 import type { Block, Blocked } from "./types";
 
-/**
- * The server says which actions cannot start now and why (a management cluster upgrading, a run under
- * way), from the checks its own handlers refuse with. A page asks it before an action opens a form,
- * and the action's button shows off with the reason beside it. The next poll that finds the action
- * free brings the button back.
- */
-
-/** blockOf is what keeps an action from starting now, or undefined when it can. */
 export const blockOf = (blocked: Blocked | undefined, action: string): Block | undefined => blocked?.[action];
 
-/** reasonOf is why an action cannot start now, or undefined when it can. */
 export const reasonOf = (blocked: Blocked | undefined, action: string): string | undefined =>
   blockOf(blocked, action)?.why;
 
-/** anyBlocked tells whether some action waits, for a page to look again soon. */
 export const anyBlocked = (blocked: Blocked | undefined): boolean =>
   blocked !== undefined && Object.keys(blocked).length > 0;
 
-// Where the reason shows: fixed to the window, right edges in line with the button, kept inside the
-// window and above the button when there is no room below.
 const tipWidth = 352;
 const tipHeight = 96;
 const tipGap = 4;
@@ -38,11 +26,6 @@ export function placeReason(e: { currentTarget: HTMLElement }): void {
   s.setProperty("--tip-bottom", above ? `${window.innerHeight - r.top + tipGap}px` : "auto");
 }
 
-/**
- * GateButton is a button that is off for a reason, which shows as its dashed look and as a tip on hover
- * and on focus. The button stays in the keyboard's reach so that the reason can be read, and a click
- * does nothing. A button with no reason that is off keeps the quiet look.
- */
 export function GateButton({
   reason,
   type = "button",
@@ -62,12 +45,8 @@ export function GateButton({
   disabled?: boolean;
   title?: string | undefined;
   ariaLabel?: string;
-  /** write marks a button that changes something, which the demo turns off. */
   write?: boolean;
-  /** A switch says so, with whether it is on. */
-  /** Makes the button a switch, on or off. */
   switchOn?: boolean;
-  /** The reason is already written beside the button, so it adds no tip. */
   quiet?: boolean;
   onClick?: (() => void) | undefined;
   children: ReactNode;
@@ -94,11 +73,6 @@ export function GateButton({
   );
 }
 
-/**
- * Submit is the button that sends a dialog's or a form's entries. While it is off it says why, as a tip
- * and as one line beside it: a problem's own text, else that nothing has changed. Busy is a send under
- * way, which needs no reason.
- */
 export function Submit({
   busy = false,
   unchanged = false,
@@ -135,10 +109,6 @@ export function Submit({
   );
 }
 
-/**
- * Reason is the state that stands once beside a group of buttons that are off, naming what is in the
- * way and leading to it when it has a page.
- */
 export function Reason({ block }: { block: Block | undefined }): JSX.Element | null {
   if (block === undefined) {
     return null;

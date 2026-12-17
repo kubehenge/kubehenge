@@ -6,14 +6,10 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
 )
 
-// abandonRequest is the cluster's name typed to confirm that its deletion is abandoned.
 type abandonRequest struct {
 	Confirm string `json:"confirm"`
 }
 
-// abandonDeletion has the controller give up on what a cluster's deletion waits for, as the
-// annotation does through kubectl. It takes what deleting the cluster takes, and the cluster's name
-// typed: what does not finish deleting is left behind in Proxmox VE.
 func (s *Server) abandonDeletion(w http.ResponseWriter, r *http.Request, u user) {
 	c, _, ok := s.cluster(w, r, u, privChange)
 	if !ok {

@@ -23,8 +23,6 @@ import (
 	"sigs.k8s.io/yaml"
 )
 
-// talosClass is what Helm renders of the Talos ClusterClass: the class and the templates the
-// controller applies from its ConfigMap, by kind.
 type talosClass struct {
 	patches   []classPatch
 	templates map[string]map[string]any
@@ -46,7 +44,6 @@ type patchSelector struct {
 	MatchResources patchResources `json:"matchResources"`
 }
 
-// patchResources is the part of a patch's matchResources that says which machines it reaches.
 type patchResources struct {
 	ControlPlane      bool       `json:"controlPlane"`
 	MachineDeployment patchPools `json:"machineDeploymentClass"`
@@ -65,7 +62,6 @@ type jsonPatch struct {
 
 type patchValueFrom struct {
 	Template string `json:"template"`
-	// Variable is a variable's dotted path, such as network.ipv6.
 	Variable string `json:"variable"`
 }
 
@@ -79,7 +75,6 @@ type classSpec struct {
 	Patches []classPatch `json:"patches"`
 }
 
-// renderTalosClass renders the Talos class, with set as further helm arguments.
 func renderTalosClass(t *testing.T, set ...string) talosClass {
 	t.Helper()
 	args := append([]string{
@@ -122,7 +117,6 @@ func renderTalosClass(t *testing.T, set ...string) talosClass {
 	return class
 }
 
-// capiTemplate renders a template as Cluster API renders patches, with the cluster's variables.
 func capiTemplate(t *testing.T, text string, variables map[string]any) string {
 	t.Helper()
 	tpl, err := template.New("patch").Funcs(sprig.HermeticTxtFuncMap()).Parse(text)
@@ -136,8 +130,6 @@ func capiTemplate(t *testing.T, text string, variables map[string]any) string {
 	return out.String()
 }
 
-// strategicPatches are a template's own strategic patches with those the class's inline patches
-// add for a cluster of these variables, in order.
 func (c talosClass) strategicPatches(t *testing.T, kind string, variables map[string]any) []string {
 	t.Helper()
 	path := []string{"spec", "template", "spec"}
@@ -191,9 +183,6 @@ func (metalMode) String() string        { return "metal" }
 func (metalMode) RequiresInstall() bool { return false }
 func (metalMode) InContainer() bool     { return false }
 
-// talosConfig generates a node's configuration as the Talos bootstrap provider does, applies the
-// patches after the user's as it does its own, checks it as talosctl would, and returns its
-// documents by kind and name.
 func talosConfig(t *testing.T, role machine.Type, patches []string) map[string]map[string]any {
 	t.Helper()
 	contract, err := config.ParseContractFromVersion("v1.14")
@@ -293,7 +282,6 @@ func asJSON(t *testing.T, v any) string {
 func TestTalosControlPlaneConfiguration(t *testing.T) {
 	t.Parallel()
 	class := renderTalosClass(t)
-	// Every add-on's namespaces, whatever the cluster runs, so that switching one rolls no node.
 	exempt := []any{
 		"kube-system", "velero", "tigera-operator", "calico-system", "istio-node", "logging-node", "metallb-system", "node-exporter",
 		"cattle-system", "cattle-fleet-system", "cattle-fleet-local-system", "cattle-turtles-system",
@@ -379,21 +367,17 @@ func TestTalosWorkerConfiguration(t *testing.T) {
 	checkTalosCommon(t, docs)
 }
 
-// signatureRule is one of Talos's ImageVerificationConfig rules.
 type signatureRule struct {
 	Image   string          `json:"image"`
 	Keyless keylessIdentity `json:"keyless"`
 }
 
-// keylessIdentity is the signer a keyless signature rule accepts.
 type keylessIdentity struct {
 	Issuer       string `json:"issuer"`
 	Subject      string `json:"subject"`
 	SubjectRegex string `json:"subjectRegex"`
 }
 
-// checkKubernetesSigners holds registry.k8s.io's images to the image promoter's two production
-// accounts, so that either of its bundles verifies an image and no look-alike account does.
 func checkKubernetesSigners(t *testing.T, rules string) {
 	t.Helper()
 	var parsed []signatureRule
@@ -450,8 +434,6 @@ func checkTalosCommon(t *testing.T, docs map[string]map[string]any) {
 	if got := field(t, docs["HostnameConfig"], "hostname"); got != "demo-worker-abcde" {
 		t.Errorf("hostname = %v", got)
 	}
-	// The node collector's port (pkg/provisioner, talosLogsPort) on the node's own link-local address,
-	// which is no loopback one and which Talos never takes for the node's address.
 	const logs = "tcp://169.254.51.70:5170/"
 	if got := asJSON(t, field(t, docs["DummyLinkConfig/kubehenge-logs"], "addresses")); got != `[{"address":"169.254.51.70/32"}]` {
 		t.Errorf("log link addresses = %s", got)

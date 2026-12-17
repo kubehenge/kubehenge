@@ -20,7 +20,6 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/templates"
 )
 
-// testAuthority is a certificate authority in PEM, for the settings that take one.
 func testAuthority(t *testing.T) string {
 	t.Helper()
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
@@ -76,8 +75,6 @@ func TestEgressResolvesFromTheClusterThenTheManagementSide(t *testing.T) {
 	}
 }
 
-// A management proxy with credentials reaches neither the add-ons nor the nodes, and the cluster
-// says why in a Warning event, without the password.
 func TestEgressNotPassedOnIsAWarningEvent(t *testing.T) {
 	t.Parallel()
 	recorder := events.NewFakeRecorder(4)
@@ -152,7 +149,6 @@ func TestEgressReachesEveryAddonThatLeavesTheCluster(t *testing.T) {
 	if values["web-rancher"]["proxy"] != "http://proxy.example.org:3128" || values["web-rancher"]["noProxy"] != wantNoProxy {
 		t.Errorf("Rancher: %v %v", values["web-rancher"]["proxy"], values["web-rancher"]["noProxy"])
 	}
-	// The charts that reach only Proxmox VE and the cluster stay as they were.
 	for _, name := range []string{"web-proxmox-ccm", "web-proxmox-csi"} {
 		if v, ok := values[name]; !ok || strings.Contains(string(mustMarshal(t, v)), "proxy.example.org") {
 			t.Errorf("%s was put behind the proxy, or is missing: %v", name, v)
@@ -216,7 +212,6 @@ func TestVeleroServerAndNodeAgentsGoThroughTheProxy(t *testing.T) {
 			t.Errorf("%v: %v", path, list)
 		}
 	}
-	// What Kubehenge sets beside the environment stays.
 	if lookup[string](t, values, "configuration", "uploaderType") != "kopia" || len(lookup[[]any](t, values, "nodeAgent", "extraArgs")) != 1 {
 		t.Errorf("Velero's settings %v", values)
 	}
@@ -249,7 +244,6 @@ func TestFluxControllersGoThroughTheProxy(t *testing.T) {
 	if container["name"] != "manager" || len(env) != 6 || lookup[string](t, env, 0, "name") != "HTTP_PROXY" || lookup[string](t, env, 4, "value") != ".svc,10.96.0.0/16" {
 		t.Errorf("the proxy patch %v", patch)
 	}
-	// The requests patch is still the first.
 	if !strings.Contains(lookup[string](t, patches, 0, "patch"), "cpu: 10m") {
 		t.Error("the requests patch moved")
 	}
@@ -442,7 +436,6 @@ func TestFluxReadsTheAuthorityOfTheRepositoryFromItsPullSecret(t *testing.T) {
 			t.Errorf("%s: pull Secret %v", name, secret)
 		}
 	}
-	// Without an authority a public repository needs no Secret, as before.
 	g := &GitOps{Enabled: true, Engine: flux, Repository: GitRepository{URL: "https://git.example.org/a/b.git"}}
 	if g.pullSecret() != "" {
 		t.Errorf("a public repository is read with %q", g.pullSecret())
@@ -451,7 +444,6 @@ func TestFluxReadsTheAuthorityOfTheRepositoryFromItsPullSecret(t *testing.T) {
 	if creds != nil {
 		t.Errorf("credentials %v for a public repository", creds)
 	}
-	// Argo CD's repository Secret never carries it: Argo CD reads its own ConfigMap.
 	a := &GitOps{Enabled: true, Auth: gitAuthNone, Repository: GitRepository{URL: "https://git.example.org/a/b.git", CABundle: ca}}
 	creds, _, _ = r.repositoryCredentials(t.Context(), cluster(), a, &gitOpsState{})
 	if creds != nil {
@@ -482,7 +474,6 @@ func TestRepositoryAuthorityIsHeldToCertificatesForHTTPS(t *testing.T) {
 			t.Errorf("%s: %v, want %q", name, err, tc.problem)
 		}
 	}
-	// The server-side check runs on the cluster's variable.
 	c := withAddons(cluster(), map[string]string{gitopsVariable: `{"enabled":true,"repository":{"url":"` + url + `","caBundle":"hello"}}`})
 	errs := validateGitOps(c)
 	if len(errs) != 1 || !strings.Contains(errs[0].Field, "caBundle") {

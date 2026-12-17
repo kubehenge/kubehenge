@@ -26,10 +26,8 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
 )
 
-// notSetUp is why a cluster whose health identity is not there yet shows nothing from inside.
 const notSetUp = "Read access to this cluster is not set up yet."
 
-// healthWorkload reaches a cluster as one of its health identities, or says why it cannot.
 func (s *Server) healthWorkload(ctx context.Context, kube client.Client, c *clusterv1.Cluster, id provisioner.Identity) (*Workload, string, error) {
 	w, ranOut, err := s.reach(ctx, kube, c, id)
 	switch {
@@ -41,45 +39,34 @@ func (s *Server) healthWorkload(ctx context.Context, kube client.Client, c *clus
 	return nil, fmt.Sprintf("Access to the cluster expired at %s UTC.", ranOut.UTC().Format(time.DateTime)), nil
 }
 
-// workloadRead is what the health identity read inside a cluster.
 type workloadRead struct {
-	// skipped says why nothing was read.
-	skipped    string
-	connectErr error
-	nodes      []corev1.Node
-	nodesErr   error
-	// leases are when each node's kubelet last renewed its lease, by node name, by the kubelet's
-	// own clock. A cluster whose leases cannot be read shows no clock skew.
-	leases map[string]time.Time
-	// unsynced are the Talos nodes whose time sync has not succeeded, by node name.
-	unsynced      map[string]bool
-	pods          []corev1.Pod
-	podsTruncated bool
-	podsErr       error
-	claims        []corev1.PersistentVolumeClaim
-	claimsErr     error
-	events        []corev1.Event
-	eventsErr     error
-	readyz        string
-	// velero is set once the cluster's backups were read. A cluster whose Velero cannot be read has
-	// its backups view say why.
+	skipped        string
+	connectErr     error
+	nodes          []corev1.Node
+	nodesErr       error
+	leases         map[string]time.Time
+	unsynced       map[string]bool
+	pods           []corev1.Pod
+	podsTruncated  bool
+	podsErr        error
+	claims         []corev1.PersistentVolumeClaim
+	claimsErr      error
+	events         []corev1.Event
+	eventsErr      error
+	readyz         string
 	velero         bool
 	veleroSchedule *unstructured.Unstructured
 	veleroBackups  []backupView
-	// monitored is set for a cluster with the monitoring add-on, whose alerts are read.
-	monitored bool
-	alerts    []alertmanagerAlert
-	alertsErr error
-	// memoryUsed is each node's memory in use by metrics-server, by node name. None where it is missing.
-	memoryUsed map[string]int64
+	monitored      bool
+	alerts         []alertmanagerAlert
+	alertsErr      error
+	memoryUsed     map[string]int64
 }
 
-// unreachable tells whether the cluster was to be read and did not answer.
 func (wl *workloadRead) unreachable() bool {
 	return wl.skipped == "" && (wl.connectErr != nil || wl.nodesErr != nil)
 }
 
-// why says why nothing shows from inside the cluster, when nothing does.
 func (wl *workloadRead) why() string {
 	switch {
 	case wl.skipped != "":
@@ -93,9 +80,6 @@ func (wl *workloadRead) why() string {
 	}
 }
 
-// readWorkload reads the nodes, pods, volume claims, warnings and readiness of a cluster in a
-// namespace the interface manages, as its health identity, each within healthDeadline. Elsewhere
-// the interface reads no Secret, so it has no way in.
 func (s *Server) readWorkload(ctx context.Context, kube client.Client, c *clusterv1.Cluster, managed managedNamespaces) workloadRead {
 	if !managed.has(c.Namespace) {
 		return workloadRead{skipped: "Nodes and pods show only for clusters in " + namespacesPhrase(managed) + "."}
@@ -118,7 +102,6 @@ func (s *Server) readWorkload(ctx context.Context, kube client.Client, c *cluste
 			*into = f(rctx)
 		})
 	}
-	// From the API server's cache, which is what a page read at human pace needs.
 	list := metav1.ListOptions{ResourceVersion: "0", Limit: healthListLimit}
 	core := w.Kube.CoreV1()
 	read(&wl.nodesErr, func(ctx context.Context) error {
@@ -193,7 +176,6 @@ type nodeMetricsUsage struct {
 	Memory string `json:"memory"`
 }
 
-// nodeMemoryUsed reads metrics.k8s.io's node list, by node name. What does not parse is left out.
 func nodeMemoryUsed(body []byte) map[string]int64 {
 	var list nodeMetricsList
 	used := map[string]int64{}
@@ -208,8 +190,6 @@ func nodeMemoryUsed(body []byte) map[string]int64 {
 	return used
 }
 
-// readExtras starts the reads that depend on what the cluster has switched on: backups, alerts and
-// the API server's own readiness checks.
 func (s *Server) readExtras(read func(*error, func(context.Context) error), kube client.Client, c *clusterv1.Cluster, w *Workload, wl *workloadRead) {
 	if backupsOf(c).Enabled {
 		var veleroErr error
@@ -241,7 +221,6 @@ func (s *Server) readExtras(read func(*error, func(context.Context) error), kube
 	}
 }
 
-// readinessAttention lists the API server's failing readiness checks, such as etcd's.
 func readinessAttention(wl *workloadRead, a *attention) {
 	for line := range strings.Lines(wl.readyz) {
 		check, ok := strings.CutPrefix(strings.TrimSpace(line), "[-]")
@@ -253,19 +232,15 @@ func readinessAttention(wl *workloadRead, a *attention) {
 	}
 }
 
-// failingWaits are why a container waits that keep it from ever running as it is.
 var failingWaits = map[string]bool{
 	"CrashLoopBackOff": true, "ImagePullBackOff": true, "ErrImagePull": true, "InvalidImageName": true,
 	"CreateContainerConfigError": true, "CreateContainerError": true, "RunContainerError": true,
 }
 
-// startupGrace is how long a pod may take to pull its images and start before it is a problem.
 const startupGrace = 5 * time.Minute
 
-// oomKilled is the reason a container stopped for running out of memory.
 const oomKilled = "OOMKilled"
 
-// podsSection lists the pods that are not well, worst first.
 func podsSection(wl *workloadRead, now time.Time, a *attention) section[podView] {
 	s := section[podView]{Items: []podView{}, Truncated: wl.podsTruncated}
 	if wl.podsErr != nil && !wl.unreachable() {
@@ -282,7 +257,6 @@ func podsSection(wl *workloadRead, now time.Time, a *attention) section[podView]
 	listed := 0
 	for i := range s.Items {
 		v := &s.Items[i]
-		// A pod that failed long ago and stayed is a leftover, listed below but no news.
 		if !v.Since.IsZero() && now.Sub(v.Since) > eventWindow && v.Severity != severityError {
 			continue
 		}
@@ -306,7 +280,6 @@ func podsSection(wl *workloadRead, now time.Time, a *attention) section[podView]
 	return s
 }
 
-// podProblem says what is wrong with a pod, if anything.
 func podProblem(p *corev1.Pod, now time.Time) (podView, bool) {
 	v := podView{Namespace: p.Namespace, Name: p.Name, Node: p.Spec.NodeName, Since: p.CreationTimestamp.Time}
 	statuses := slices.Concat(p.Status.InitContainerStatuses, p.Status.ContainerStatuses)
@@ -322,10 +295,8 @@ func podProblem(p *corev1.Pod, now time.Time) (podView, bool) {
 		if !starting(p, now) {
 			return podView{}, false
 		}
-		// phaseProblem may have filled in a warning it then withheld.
 		v.Severity, v.Reason, v.Message = severityProgress, "Starting", ""
 	}
-	// Only a container that has run has a log, so one still waiting for its image or a node offers none.
 	ran := map[string]bool{}
 	for i := range statuses {
 		cs := &statuses[i]
@@ -345,8 +316,6 @@ func podProblem(p *corev1.Pod, now time.Time) (podView, bool) {
 	return v, true
 }
 
-// starting tells a pod that is not ready yet and still has its startup grace. A Job's pod runs to
-// completion and often has no readiness, so it never counts.
 func starting(p *corev1.Pod, now time.Time) bool {
 	if !p.DeletionTimestamp.IsZero() || now.Sub(p.CreationTimestamp.Time) >= startupGrace {
 		return false
@@ -366,7 +335,6 @@ func starting(p *corev1.Pod, now time.Time) bool {
 	return false
 }
 
-// containerProblem fills in what keeps a container from running, or what stopped it lately.
 func containerProblem(cs *corev1.ContainerStatus, v *podView, now time.Time) bool {
 	last := cs.LastTerminationState.Terminated
 	if w := cs.State.Waiting; w != nil && failingWaits[w.Reason] {
@@ -391,7 +359,6 @@ func containerProblem(cs *corev1.ContainerStatus, v *podView, now time.Time) boo
 	return false
 }
 
-// phaseProblem fills in what is wrong with a pod by its phase, once it has had time to start.
 func phaseProblem(p *corev1.Pod, statuses []corev1.ContainerStatus, v *podView, now time.Time) bool {
 	switch p.Status.Phase {
 	case corev1.PodPending:
@@ -411,7 +378,6 @@ func phaseProblem(p *corev1.Pod, statuses []corev1.ContainerStatus, v *podView, 
 		return failedProblem(p, statuses, v)
 	case corev1.PodRunning:
 		ready := podCondition(p, corev1.PodReady)
-		// A pod inside its startup grace is still starting, however long its readiness has been false.
 		young := now.Sub(p.CreationTimestamp.Time) < startupGrace
 		if ready == nil || ready.Status == corev1.ConditionTrue || young || now.Sub(ready.LastTransitionTime.Time) < settling {
 			return false
@@ -428,9 +394,6 @@ func phaseProblem(p *corev1.Pod, statuses []corev1.ContainerStatus, v *podView, 
 	return false
 }
 
-// failedProblem fills in a failed pod. A pod the kubelet turned away to admit a critical one, a
-// critical pod it turned away when it found nothing to preempt, or a pod deleted that exited with an
-// error on its way out is replaced by its controller, so it is no news.
 func failedProblem(p *corev1.Pod, statuses []corev1.ContainerStatus, v *podView) bool {
 	replaced := p.Status.Reason == "Preempting" || p.Status.Reason == "UnexpectedAdmissionError" || !p.DeletionTimestamp.IsZero()
 	if replaced && metav1.GetControllerOf(p) != nil {
@@ -454,7 +417,6 @@ func podCondition(p *corev1.Pod, kind corev1.PodConditionType) *corev1.PodCondit
 	return nil
 }
 
-// volumesSection lists the volume claims still waiting for a volume.
 func volumesSection(wl *workloadRead, now time.Time, a *attention) section[volumeView] {
 	s := section[volumeView]{Items: []volumeView{}}
 	if wl.claimsErr != nil && !wl.unreachable() {
@@ -487,25 +449,18 @@ func volumesSection(wl *workloadRead, now time.Time, a *attention) section[volum
 	return s
 }
 
-// The last lines of a container's log shown, and the most of it read.
 const (
-	podLogLines = 60
-	podLogBytes = 256 << 10
-	// podLogsDeadline covers the two reads behind a log: the pod, then its container's log.
+	podLogLines     = 60
+	podLogBytes     = 256 << 10
 	podLogsDeadline = 2 * healthDeadline
 )
 
 type podLogView struct {
-	Container string `json:"container"`
-	// Previous tells the lines are from the container's last run, which has stopped, as a
-	// crash-looping one has no running one of its own.
-	Previous bool     `json:"previous"`
-	Lines    []string `json:"lines"`
+	Container string   `json:"container"`
+	Previous  bool     `json:"previous"`
+	Lines     []string `json:"lines"`
 }
 
-// podLogs hands out the last lines of a pod's container's log. Logs carry secrets often enough,
-// so this needs what the admin kubeconfig does, Sys.Modify on the cluster's pool, and is read with
-// an identity that reads logs and nothing else. Every read is logged with who made it.
 func (s *Server) podLogs(w http.ResponseWriter, r *http.Request, u user) {
 	c, _, ok := s.cluster(w, r, u, privKubeconfig)
 	if !ok {
@@ -548,17 +503,14 @@ func (s *Server) servePodLogs(ctx context.Context, w http.ResponseWriter, r *htt
 	}
 	cs := statuses[i]
 	previous := cs.State.Running == nil && (cs.State.Terminated != nil || cs.LastTerminationState.Terminated != nil)
-	// First without Previous: the kubelet hands out the newest run, the running one or else the
-	// last to stop, and keeps that run. Previous names the run before by the status the kubelet last
-	// wrote, which lags behind its removal of all but the newest exited container, so a crash-looping
-	// container's read would fail with "unable to retrieve container logs" now and then.
+	// Previous reads by a status that lags the kubelet's removal of old exited containers, so a
+	// crash-looping container's read can fail with "unable to retrieve container logs".
 	lines, err := readPodLog(ctx, logs, ns, name, container, false)
 	if err != nil {
 		writeError(w, http.StatusBadGateway, "the log could not be read: "+problem(err))
 		return
 	}
-	// A restart the kubelet has just begun makes the newest run one that has written nothing yet,
-	// so the run before it, the one that stopped, tells why.
+	// A restart just begun leaves the newest run empty, so the one before it tells why.
 	if len(lines) == 0 && cs.RestartCount > 0 {
 		if before, err := readPodLog(ctx, logs, ns, name, container, true); err == nil && len(before) > 0 {
 			lines, previous = before, true
@@ -568,7 +520,6 @@ func (s *Server) servePodLogs(ctx context.Context, w http.ResponseWriter, r *htt
 	writeJSON(w, http.StatusOK, podLogView{Container: container, Previous: previous, Lines: lines})
 }
 
-// readPodLog reads the last lines of one run of a container's log: the newest, or the one before it.
 func readPodLog(ctx context.Context, logs *Workload, ns, name, container string, previous bool) ([]string, error) {
 	stream, err := logs.Kube.CoreV1().Pods(ns).GetLogs(name, &corev1.PodLogOptions{
 		Container: container, Previous: previous, TailLines: new(int64(podLogLines)), LimitBytes: new(int64(podLogBytes)),
@@ -584,7 +535,6 @@ func readPodLog(ctx context.Context, logs *Workload, ns, name, container string,
 	return lines, err
 }
 
-// readLines reads a log's lines, the last podLogLines of them, however long each is.
 func readLines(r io.Reader) ([]string, error) {
 	lines := []string{}
 	scan := bufio.NewScanner(r)

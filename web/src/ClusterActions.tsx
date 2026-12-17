@@ -7,10 +7,6 @@ import { MenuGroup, RowMenu } from "./ui";
 
 type HeaderAction = "upgrade" | "scale" | "pause" | "delete";
 
-/**
- * ClusterActions is the row of actions in a cluster's header: one primary action, at most two
- * neutral ones, and one menu that holds the rest, the downloads grouped.
- */
 export function ClusterActions({
   cluster: c,
   can,
@@ -35,7 +31,6 @@ export function ClusterActions({
   onCA: () => void;
 }): JSX.Element {
   const paused = c.paused === true;
-  // Why an action cannot start: the server's reason for it, else why the cluster's actions are off.
   const offReason = (action: string): string | undefined => reasonOf(c.blocked, action) ?? (can ? undefined : why);
   return (
     <div className="page-actions">

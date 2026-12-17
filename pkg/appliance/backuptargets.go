@@ -8,25 +8,19 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
 )
 
-// BackupTarget is an S3 store clusters back up to, each under a prefix of its own beneath Prefix.
-// The keys for it come with each cluster, never with the target.
 type BackupTarget struct {
-	Name string `json:"name"`
-	// Endpoint is the store's https:// URL. It is unset for AWS S3 itself.
-	Endpoint string `json:"endpoint,omitempty"`
-	Bucket   string `json:"bucket"`
-	Region   string `json:"region,omitempty"`
-	Prefix   string `json:"prefix,omitempty"`
-	// CACertificate is the PEM CA of the store's certificate, when the system's do not cover it.
+	Name          string `json:"name"`
+	Endpoint      string `json:"endpoint,omitempty"`
+	Bucket        string `json:"bucket"`
+	Region        string `json:"region,omitempty"`
+	Prefix        string `json:"prefix,omitempty"`
 	CACertificate string `json:"caCertificate,omitempty"`
 	// NoChecksums keeps the AWS SDK from sending the checksums some stores refuse.
 	NoChecksums bool `json:"noChecksums,omitempty"`
 }
 
-// MaxBackupTargets is how many targets the chart's schema allows.
 const MaxBackupTargets = 16
 
-// The chart's schema's patterns for a target, which the module hands on unchanged.
 var (
 	targetName   = regexp.MustCompile(`^[a-z0-9]([-a-z0-9]*[a-z0-9])?$`)
 	targetBucket = regexp.MustCompile(`^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$`)
@@ -39,7 +33,6 @@ const (
 	maxTargetPrefix = 256
 )
 
-// Validate checks a target as the chart's schema would.
 func (t *BackupTarget) Validate() error {
 	switch {
 	case len(t.Name) > maxTargetName || !targetName.MatchString(t.Name):
@@ -62,7 +55,6 @@ func (t *BackupTarget) Validate() error {
 	return nil
 }
 
-// ValidBackupTargets checks a list of targets: each valid, few enough, no name twice.
 func ValidBackupTargets(targets []BackupTarget) error {
 	if len(targets) > MaxBackupTargets {
 		return fmt.Errorf("at most %d backup targets", MaxBackupTargets)
@@ -81,7 +73,6 @@ func ValidBackupTargets(targets []BackupTarget) error {
 	return nil
 }
 
-// moduleBackupTargets names the targets as the module's backup_targets does. Null takes its default.
 func moduleBackupTargets(targets []BackupTarget) []map[string]any {
 	out := make([]map[string]any, 0, len(targets))
 	for _, t := range targets {

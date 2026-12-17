@@ -1,26 +1,11 @@
 #!/bin/sh
-# Keeps the changelog. Each pull request adds its lines as a fragment of its own in docs/changes/,
-# so two pull requests never edit the same lines, and a release folds them into its section of
-# docs/changelog.md. The rules for both are in .github/CONTRIBUTING.md.
-#
-#   scripts/changelog.sh check                     # refuses a fragment or a section out of shape
-#   scripts/changelog.sh fold <version> [<date>]   # new section under [Unreleased], fragments deleted
-#   scripts/changelog.sh unreleased                # the fragments' lines by heading, for the website
-#   scripts/changelog.sh notes <version>           # the version's release notes, for its GitHub release
-#
-# Run it from anywhere in the repository. The date defaults to today. Lines fold in the order their
-# fragments were first committed, and fragments git has not seen yet follow by name.
 set -eu
 
 usage="usage: $0 check | fold <version> [<date>] | unreleased | notes <version>"
 mode=${1:?${usage}}
 changes=docs/changes
 changelog=docs/changelog.md
-# Where a release page sends a link to a docs page: kubehenge.dev serves docs/<page>.md at
-# /docs/<page>. A relative link would point into the release page's own address, where nothing is.
 site=https://kubehenge.dev/docs/
-# A section's headings, in the order they appear. A fragment takes them all but Highlights, which the
-# release writes, and adds Internal, which the notes leave out.
 order='Before you upgrade|Highlights|Added|Changed|Fixed|Removed|Security'
 kinds='Before you upgrade|Added|Changed|Fixed|Removed|Security|Internal'
 marker='<!-- Write one to five highlights here as bullets, then delete this line. -->'
@@ -33,8 +18,6 @@ fail() {
 top=$(git rev-parse --show-toplevel)
 cd "${top}"
 
-# The fragments, one path per line, in fold order. A path that git log names but that is gone (folded
-# by an earlier release) is skipped, and one added twice is listed once.
 fragments() {
     {
         git log --topo-order --reverse --diff-filter=A --name-only --format= -- "${changes}" 2> /dev/null || true
@@ -49,9 +32,7 @@ fragments() {
     done | awk '!seen[$0]++'
 }
 
-# What a bullet must be, in both checks: one line of one or two sentences that ends in a full stop,
-# at most 200 characters as read. A link counts by its text and code by what is inside the
-# backticks. Under LC_ALL=C every awk counts bytes, so UTF-8's continuation bytes are dropped first.
+# Under LC_ALL=C every awk counts bytes, so UTF-8's continuation bytes are dropped first.
 # shellcheck disable=SC2016 # awk code, which awk expands
 rules='
 function refuse(why) {
@@ -72,7 +53,6 @@ function bullet(text,   read, plain) {
 }
 '
 
-# check_fragment <file>: refuses a fragment out of shape, naming the file and line.
 check_fragment() {
     if [ ! -s "$1" ]; then
         printf '%s: no bullet\n' "$1" >&2
@@ -101,9 +81,6 @@ check_fragment() {
     ' "$1"
 }
 
-# check_changelog: refuses a section of docs/changelog.md out of shape. [Unreleased] stays empty, and
-# each version holds its headings in order, Highlights among them, each with bullets. A highlight
-# sums a change up in its own words, so one that repeats a bullet of its section is refused.
 check_changelog() {
     [ -f "${changelog}" ] || fail "${changelog} is missing"
     grep -q '^## \[Unreleased\]$' "${changelog}" || fail "${changelog} has no '## [Unreleased]' heading"
@@ -166,10 +143,6 @@ check_changelog() {
     ' "${changelog}"
 }
 
-# anchors: every target a changelog link may name, one per line: each page of docs/ as page.md, and
-# each of its headings as page.md#anchor. The anchor is GitHub's, which the website makes too
-# (website/.vitepress/config.mts): link text kept, lower case, punctuation dropped, each space a
-# hyphen, and a repeated one numbered from -1.
 anchors() {
     for f in docs/*.md; do
         [ -e "${f}" ] || continue
@@ -200,8 +173,6 @@ anchors() {
     done
 }
 
-# check_links <file>...: refuses a link that is neither a web address nor a page of docs/ written
-# relative to docs/changelog.md, or that names an anchor no heading of its page makes.
 check_links() {
     anchors > "${work}/anchors"
     LC_ALL=C awk "${rules}"'
@@ -239,7 +210,6 @@ check() {
     [ "${bad}" = 0 ] || fail "out of shape: see the lines above and the rules in .github/CONTRIBUTING.md"
 }
 
-# grouped <dir>: the fragments' bullets merged under each heading, a file in <dir> for each heading.
 grouped() {
     mkdir -p "$1"
     fragments | while IFS= read -r f; do
@@ -247,8 +217,6 @@ grouped() {
     done
 }
 
-# body <dir> [highlights]: each heading that has lines, in order, and Highlights with the marker when
-# asked.
 body() {
     printf '%s\n' "${order}" | tr '|' '\n' | while IFS= read -r heading; do
         if [ "${heading}" = Highlights ]; then
@@ -260,10 +228,7 @@ body() {
     done
 }
 
-# notes <version>: the version's section without its heading, as its GitHub release shows it. Before
-# 1.0.0 it opens with README's alpha warning, so nobody reads a release page without it. Each link to
-# a docs page goes to the page on the website. The heading is matched as a plain string, since a
-# bracket in an awk regex reads differently from one awk to the next.
+# The heading is matched as a plain string: a bracket in an awk regex reads differently from one awk to the next.
 notes() {
     # shellcheck disable=SC2016 # awk code, which awk expands
     LC_ALL=C awk -v head="## [$1]" -v site="${site}" '

@@ -1,15 +1,10 @@
 #!/bin/sh
-# Builds ko into <directory> at the pinned release with the pinned Go, unless the ko there already
-# is that build. Every image build here runs this ko, never one from PATH.
-#
-#   scripts/ko.sh <directory>
 set -eu
 
 dir=${1:?usage: $0 <directory>}
 
-# ko gzips the layers with the compress/flate of the Go that compiled it, so that Go decides every
-# image digest. Moving either pin means building the digests management-cluster/versions.tf names
-# again.
+# ko gzips layers with the compress/flate of the Go that compiled it, so that Go decides every
+# image digest.
 # renovate: datasource=github-releases depName=ko-build/ko
 KO=v0.19.1
 # renovate: datasource=golang-version depName=go

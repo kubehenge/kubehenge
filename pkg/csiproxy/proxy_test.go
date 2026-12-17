@@ -31,26 +31,16 @@ const (
 	owner   = 4242
 )
 
-// fakePVE is the Proxmox VE API as a cluster's token sees it: the cluster's volume owner VM 4242,
-// its holder VMs 300 on pve1 and 301 on pve2, a node VM 101, and VM 500 of another pool. Storage
-// local-zfs is a block storage, local a directory. Both are each node's own. It copies volumes only
-// by import-from into a VM's disk, and refuses the storage's own copy and delete, as it does a
-// token without root@pam or Datastore.Allocate.
 type fakePVE struct {
-	mu sync.Mutex
-	// volumes are those on each node's storage, "<node>/<storage>".
-	volumes map[string][]string
-	configs map[int]map[string]string
-	nodes   map[int]string
-	// tasks are the import tasks by UPID, and whether each has ended.
-	tasks map[string]bool
-	// hold keeps import tasks running until released. failImport has them fail.
+	mu         sync.Mutex
+	volumes    map[string][]string
+	configs    map[int]map[string]string
+	nodes      map[int]string
+	tasks      map[string]bool
 	hold       chan struct{}
 	failImport bool
-	// calls are those that reached it, as "METHOD path?params".
-	calls []string
-	// auth are the Authorization headers the calls carried.
-	auth []string
+	calls      []string
+	auth       []string
 }
 
 func newFakePVE() *fakePVE {
@@ -77,8 +67,6 @@ func isStorageConfig(path string) bool {
 	return strings.Count(path, "/") == 2 && strings.HasPrefix(path, "/storage/")
 }
 
-// storages answers the storage list. A storage's own configuration is for Datastore.Allocate, which
-// the cluster's token lacks.
 func storages(w http.ResponseWriter, path string) {
 	if path != "/storage" {
 		writeErrors(w, http.StatusForbidden, map[string]string{"permission": "not authorized to access endpoint"})
@@ -106,8 +94,6 @@ func (f *fakePVE) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case path == "/storage" || isStorageConfig(path):
 		storages(w, path)
 	case path == "/cluster/resources":
-		// Proxmox VE names a VM's pool only to Pool.Audit on it, which the cluster's token lacks.
-		// VM 302 is in a pool whose Pool.Audit it holds.
 		list := make([]map[string]any, 0, len(f.nodes))
 		for vmid, node := range f.nodes {
 			vm := map[string]any{"vmid": vmid, "node": node, "name": f.configs[vmid]["name"], "type": "qemu"}
@@ -208,8 +194,6 @@ func (f *fakePVE) vm(w http.ResponseWriter, r *http.Request, node string, vmid i
 	}
 }
 
-// importInto makes the new volume vm-<vmid>-disk-<k> on the source's storage, attached at the
-// form's slot, as Proxmox VE does.
 func (f *fakePVE) importInto(w http.ResponseWriter, r *http.Request, node string, vmid int) {
 	for slot := range r.Form {
 		spec := r.Form.Get(slot)
@@ -248,8 +232,6 @@ func (f *fakePVE) importInto(w http.ResponseWriter, r *http.Request, node string
 	}
 }
 
-// deleteKey deletes a disk of a VM: an attached one becomes unused, as the VM owns it, and an
-// unused one is deleted with its volume.
 func (f *fakePVE) deleteKey(vmid int, node, key string) {
 	cfg := f.configs[vmid]
 	volid, _, _ := strings.Cut(cfg[key], ",")
@@ -290,7 +272,6 @@ func (f *fakePVE) configOf(vmid int) map[string]string {
 	return maps.Clone(f.configs[vmid])
 }
 
-// lockedBuffer collects the proxy's log, written from the copies' goroutines.
 type lockedBuffer struct {
 	mu  sync.Mutex
 	buf bytes.Buffer
@@ -336,13 +317,11 @@ func newHarness(t *testing.T, pve *fakePVE, objs ...client.Object) *harness {
 	return &harness{srv: srv, pve: pve, kube: kube, log: log, p: p}
 }
 
-// answer is a Proxmox VE answer as the proxy gives it.
 type answer struct {
 	Data   json.RawMessage   `json:"data"`
 	Errors map[string]string `json:"errors"`
 }
 
-// call calls the proxy as the plugin's client does: parameters in the query, whatever the method.
 func (h *harness) call(t *testing.T, method, path string, params url.Values) (int, answer) {
 	t.Helper()
 	u := h.srv.URL + "/api2/json" + path
@@ -370,7 +349,6 @@ func (h *harness) call(t *testing.T, method, path string, params url.Values) (in
 	return resp.StatusCode, out
 }
 
-// copyVolume asks for a copy as the plugin does.
 func (h *harness) copyVolume(t *testing.T, node, storage, source, target string, extra ...string) (int, answer) {
 	t.Helper()
 	params := url.Values{"target": {target}}
@@ -406,7 +384,6 @@ func (h *harness) events(t *testing.T) []corev1.Event {
 	return list.Items
 }
 
-// doneRecord is the record of a copy made before.
 func doneRecord(storage, volume, copyID string, holder int) *corev1.ConfigMap {
 	c := Copy{
 		Name: recordName(storage, volume), Storage: storage, Volume: volume, Source: storage + ":vm-4242-pvc-1",
@@ -444,13 +421,11 @@ func TestCopyIsMadeWithTheClustersToken(t *testing.T) {
 		t.Errorf("no log of the copy:\n%s", h.log)
 	}
 
-	// The plugin finds its copy under the name it asked for.
 	_, list := h.call(t, http.MethodGet, "/nodes/pve1/storage/local-zfs/content", nil)
 	if !strings.Contains(string(list.Data), `"local-zfs:vm-4242-snap-1"`) || strings.Contains(string(list.Data), "vm-300-disk-0") {
 		t.Errorf("content %s", list.Data)
 	}
 
-	// A retried call finds the copy made and makes no second one.
 	if status, _ := h.copyVolume(t, "pve1", "local-zfs", "vm-4242-pvc-1", "vm-4242-snap-1"); status != http.StatusOK {
 		t.Errorf("retried copy answered %d", status)
 	}
@@ -465,7 +440,6 @@ func TestCopyOfACopyOnADirectoryStorage(t *testing.T) {
 	if status, a := h.copyVolume(t, "pve1", "local", "4242/vm-4242-pvc-3.raw", "4242/vm-4242-snap-3.raw"); status != http.StatusOK {
 		t.Fatalf("copy answered %d %v", status, a.Errors)
 	}
-	// Restoring the snapshot copies the copy, by its real name.
 	if status, a := h.copyVolume(t, "pve1", "local", "4242/vm-4242-snap-3.raw", "4242/vm-4242-pvc-4.raw"); status != http.StatusOK {
 		t.Fatalf("restore answered %d %v", status, a.Errors)
 	}
@@ -558,8 +532,6 @@ func TestFailedImportLeavesNoRecord(t *testing.T) {
 	}
 }
 
-// A proxy that stopped half-way finds its copy again from the record it wrote first, and never
-// imports the volume twice.
 func TestCopyRecoversFromARestart(t *testing.T) {
 	t.Parallel()
 	intent := func(task string) *corev1.ConfigMap {
@@ -570,8 +542,7 @@ func TestCopyRecoversFromARestart(t *testing.T) {
 		return c.configMap()
 	}
 	for name, tc := range map[string]struct {
-		record *corev1.ConfigMap
-		// imported has the import happened before the restart.
+		record   *corev1.ConfigMap
 		imported bool
 		imports  int
 	}{
@@ -601,8 +572,6 @@ func TestCopyRecoversFromARestart(t *testing.T) {
 	}
 }
 
-// A copy under way is not there for the plugin until it is done: its volume has a name of Proxmox
-// VE's choosing until then, and a second call for it waits on the first.
 func TestCopyUnderWayIsHidden(t *testing.T) {
 	t.Parallel()
 	pve := newFakePVE()
@@ -690,7 +659,6 @@ func TestDeletingACopyDeletesItThroughItsHolder(t *testing.T) {
 		t.Errorf("no log of the deletion:\n%s", h.log)
 	}
 
-	// A volume that is no copy goes on to Proxmox VE, which refuses it to the token.
 	if status, _ := h.call(t, http.MethodDelete, "/nodes/pve1/storage/local-zfs/content/vm-4242-pvc-1", nil); status != http.StatusForbidden {
 		t.Errorf("deleting a volume that is no copy answered %d", status)
 	}
@@ -699,8 +667,6 @@ func TestDeletingACopyDeletesItThroughItsHolder(t *testing.T) {
 	}
 }
 
-// A record that names a volume of no holder of the cluster's translates nothing and deletes
-// nothing, whoever wrote it.
 func TestForgedRecordIsIgnored(t *testing.T) {
 	t.Parallel()
 	pve := newFakePVE()
@@ -756,9 +722,6 @@ func TestStorageTheTokenCannotSeeIsRefusedByName(t *testing.T) {
 	}
 }
 
-// Every call the CSI plugin makes, with the copies' names it may carry: the plugin's names go to
-// Proxmox VE as the real ones and come back as the plugin's, and calls that name no copy go on as
-// they came. Creating a volume posts to the storage's content without a volume, which is no copy.
 func TestEveryCallOfThePluginTranslatesTheCopies(t *testing.T) {
 	t.Parallel()
 	const (
@@ -779,10 +742,8 @@ func TestEveryCallOfThePluginTranslatesTheCopies(t *testing.T) {
 			doneRecord("local", "4242/vm-4242-snap-2.raw", fileReal, 300))
 	}
 	for _, tc := range []struct {
-		name, method, path string
-		params             url.Values
-		// upstream is the call Proxmox VE must get. answer is what the plugin's answer holds, and
-		// hidden what it must not.
+		name, method, path       string
+		params                   url.Values
 		upstream, answer, hidden string
 	}{
 		{name: "storages", method: "GET", path: "/storage", upstream: "GET /storage", answer: "local-zfs"},
@@ -838,7 +799,6 @@ func TestEveryCallOfThePluginTranslatesTheCopies(t *testing.T) {
 	}
 }
 
-// A form body, as other clients than the plugin's send, is translated as the query is.
 func TestFormBodiesAreTranslated(t *testing.T) {
 	t.Parallel()
 	pve := newFakePVE()

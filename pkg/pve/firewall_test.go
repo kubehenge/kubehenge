@@ -178,7 +178,6 @@ func TestReadAPIReachReadsTheFirewallsOfEveryNode(t *testing.T) {
 	if !r.Enabled || r.LocalNetwork != "10.0.0.0/22" || len(r.Management) != 2 || !r.Management[1].NoMatch {
 		t.Errorf("reach = %+v", r)
 	}
-	// pve2's firewall is off, and pve3's interfaces cannot be read.
 	if len(r.Nodes) != 2 || r.Nodes[0].Node != "pve1" || len(r.Nodes[0].Interfaces) != 2 || r.Nodes[0].Address.String() != "10.0.0.5" {
 		t.Errorf("nodes = %+v", r.Nodes)
 	}
@@ -244,7 +243,6 @@ func TestSourcePrefixes(t *testing.T) {
 	}
 }
 
-// Every network a range splits into lies inside it, and together they hold each of its addresses once.
 func TestRangePrefixesCoverTheRange(t *testing.T) {
 	t.Parallel()
 	from, to := netip.MustParseAddr("192.0.2.3"), netip.MustParseAddr("192.0.2.200")

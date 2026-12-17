@@ -21,25 +21,20 @@ import {
 } from "./ui";
 import { flag, record, texts } from "./values";
 
-/** Where a cluster's VMs may run: any node, the nodes of an HA rule, or nodes chosen one by one. */
 export const placements = ["any", "rule", "nodes"] as const;
 export type Placement = (typeof placements)[number];
 
 export interface Place {
   placement: Placement;
-  /** The HA rule chosen, for a placement by rule. */
   haRule: string;
-  /** The nodes the VMs keep to, unless placed on any node: the rule's, or those chosen. */
   nodes: string[];
 }
 
 export const anyNode: Place = { placement: "any", haRule: "", nodes: [] };
 
-/** placeOf reads a cluster's allowed nodes as a placement. Which rule they came from is not kept. */
 export const placeOf = (allowed: string[] | undefined): Place =>
   allowed === undefined || allowed.length === 0 ? anyNode : { placement: "nodes", haRule: "", nodes: allowed };
 
-/** allowedNodes is the cluster's allowedNodes value for a placement, or undefined for any node. */
 export const allowedNodes = (p: Place): string[] | undefined => (p.placement === "any" ? undefined : p.nodes);
 
 export function placeText(p: Place): string {
@@ -64,24 +59,17 @@ export function placeProblem(p: Place): string | undefined {
 export interface HARulesRead {
   haRules: HARules | undefined;
   haRulesError: string | undefined;
-  /** Reads the rules again, after a failure. */
   reload?: () => Promise<void>;
 }
 
-/**
- * useHARules reads Proxmox VE's HA rules. Without them a cluster can still be placed on any node or
- * on nodes chosen, so a failure shows only where the rules would be offered.
- */
 export function useHARules(): HARulesRead {
   const { data, error, reload } = useOnce(api.haRules);
   return { haRules: data, haRulesError: error, reload };
 }
 
-// ruleLabel names a rule with what it keeps the cluster to.
 const ruleLabel = (r: HARule): string =>
   `${r.rule}${filled(r.comment) ? ` (${r.comment})` : ""}: ${r.allowed.join(", ")}${r.strict === true ? ", strict" : ""}`;
 
-// rulesHint says why no HA rule can be chosen. A read failure's message sits behind Detail.
 function rulesHint({ haRules, haRulesError, reload }: HARulesRead): JSX.Element | undefined {
   if (filled(haRulesError)) {
     return (
@@ -112,10 +100,8 @@ function rulesHint({ haRules, haRulesError, reload }: HARulesRead): JSX.Element 
 
 const noNodes: string[] = [];
 
-// While the nodes are not read, only the cluster's own are offered.
 const noPveNodes: PveNode[] = [];
 
-/** nodeNote says after a node's name why it cannot take VMs: down, or a member whose forwarded calls fail. */
 export const nodeNote = (n: PveNode): string => {
   if (n.online) {
     return "";
@@ -123,10 +109,6 @@ export const nodeNote = (n: PveNode): string => {
   return filled(n.fault) ? " (not reachable)" : " (offline)";
 };
 
-/**
- * nodeFault is why a member node does not answer, with what to do about it. Proxmox VE words the
- * reason, and its own certificate error is cured on the node.
- */
 export const nodeAdvice = (node: string, reason: string): string =>
   reason.includes("certificate verify failed")
     ? `Run ${nodeCommand} on ${node}.`
@@ -135,8 +117,6 @@ export const nodeAdvice = (node: string, reason: string): string =>
 export const nodeFault = (node: string, reason: string | undefined): string | undefined =>
   filled(reason) ? `${reason}. ${nodeAdvice(node, reason)}` : undefined;
 
-// choices are the nodes to tick: those the user sees, and those the cluster has that they do not,
-// which a change may keep.
 function choices(nodes: PveNode[], kept: string[]): { node: string; note: string; why?: string; down?: boolean }[] {
   const seen = nodes.map((n) => ({
     node: n.node,
@@ -165,13 +145,10 @@ export function PlacementFields({
   onChange: (p: Place) => void;
   problem: string | undefined;
   hint?: string | undefined;
-  /** A warning that does not stop the form, drawn as the Confirm step's checks are. */
   warning?: string | undefined;
   nodes: PveNode[];
-  /** The nodes the cluster already has, offered even where the user cannot see them. */
   kept?: string[] | undefined;
   rules: HARulesRead;
-  /** False where a dialog's title already says Placement: the group then draws no box and no legend. */
   framed?: boolean;
 }): JSX.Element {
   const rules = read.haRules?.rules ?? [];
@@ -181,7 +158,6 @@ export function PlacementFields({
     onChange({ ...value, placement, nodes: chosen[placement] });
   };
   const rulesNote = rulesHint(read);
-  // The message is a plain hint until the user has changed a choice, so a form just opened is not red.
   const [touched, setTouched] = useState(false);
   const shownProblem = touched ? problem : undefined;
   return (
@@ -252,7 +228,6 @@ export function PlacementFields({
                 type="checkbox"
                 aria-invalid={shownProblem === undefined ? undefined : true}
                 checked={value.nodes.includes(node)}
-                // A node that is down is not newly chosen. One already chosen stays shown, to be unticked.
                 disabled={down === true && !value.nodes.includes(node)}
                 onChange={(e) => {
                   setTouched(true);
@@ -280,13 +255,8 @@ export function PlacementFields({
   );
 }
 
-/** haAnnotation marks the classes whose proxmoxHA variable takes effect: an administrator enabled HA. */
 export const haAnnotation = "kubehenge.dev/proxmox-ha";
 
-/**
- * offersHA tells whether Proxmox VE HA would keep apart the control planes of a cluster of the
- * class on the storage: it moves and restarts VMs only where every node reaches their disks.
- */
 export function offersHA(c: ClusterClass | undefined, storages: Storage[], storage: string | undefined): boolean {
   return (
     c?.annotations?.[haAnnotation] === "true" &&
@@ -295,32 +265,23 @@ export function offersHA(c: ClusterClass | undefined, storages: Storage[], stora
   );
 }
 
-/** HAOffer is whether an existing cluster takes part in Proxmox VE HA, and the read it waits on while unanswered. */
 export interface HAOffer {
   offered: boolean;
   unread?: Once<unknown>;
 }
 
-/** useHAOffered reads whether an existing cluster's class and storage take part in Proxmox VE HA. */
 export function useHAOffered(className: string, storage: string | undefined): HAOffer {
   const storages = useOnce(api.storages);
-  // Without the classes the option is not shown, the page shows that read's error, and the cluster keeps its setting.
   const cls = useClasses().data?.find((c) => c.name === className);
   const offers = cls?.annotations?.[haAnnotation] === "true" && cls.variables.some((v) => v.name === "proxmoxHA");
-  // A class that offers HA waits on the storages, so its row shows that read instead of dropping.
   if (offers && storages.data === undefined) {
     return { offered: false, unread: storages };
   }
   return { offered: offersHA(cls, storages.data ?? [], storage) };
 }
 
-/** haText describes a cluster's Proxmox VE HA setting. Unset means it takes part. */
 export const haText = (on: boolean): string => (on ? "On" : "Off");
 
-/**
- * HAField switches Proxmox VE HA for a cluster's control-plane VMs. The watchdog an HA VM arms on its
- * node stays in view: it restarts the node itself on a loss of quorum.
- */
 export function HAField({ checked, onChange }: { checked: boolean; onChange: (on: boolean) => void }): JSX.Element {
   return (
     <>
@@ -335,7 +296,6 @@ export function HAField({ checked, onChange }: { checked: boolean; onChange: (on
   );
 }
 
-/** haOn reads the cluster's proxmoxHA variable, which takes part unless it is false. */
 export const haOn = (c: Cluster): boolean => flag(c.variables["proxmoxHA"]) !== false;
 
 export function PlacementDialog({ cluster: c, onClose }: { cluster: Cluster; onClose: () => void }): JSX.Element {
@@ -383,31 +343,20 @@ export function PlacementDialog({ cluster: c, onClose }: { cluster: Cluster; onC
   );
 }
 
-/** sysAuditAnnotation marks the classes whose clusters may choose the HA rule labels. */
 export const sysAuditAnnotation = "kubehenge.dev/sys-audit";
 
-/**
- * offersHAGroups tells whether the class's clusters may have the HA rule labels. They take no right
- * of the user's own: Sys.Audit on / reads the Proxmox VE cluster's configuration alone, and
- * Kubehenge's administrator decides whether clusters may hold it.
- */
 export const offersHAGroups = (cls: ClusterClass | undefined): boolean =>
   cls?.annotations?.[sysAuditAnnotation] === "true" && cls.variables.some((v) => v.name === "ccm");
 
-/** managementEndpointAnnotation marks the classes of a Kubehenge installed with the management cluster's address. */
 export const managementEndpointAnnotation = "kubehenge.dev/management-endpoint";
 
-/** useAutoscalerInCluster reads whether an existing cluster's autoscaler may run on its own control planes. */
 export function useAutoscalerInCluster(c: Cluster): boolean {
-  // Without the classes the option is not shown, the page shows that read's error, and the cluster keeps its setting.
   const { data } = useClasses();
   return data?.find((x) => x.name === c.class)?.annotations?.[managementEndpointAnnotation] === "true";
 }
 
-/** haGroupsOn reads whether the cluster's nodes are labelled with their Proxmox VE HA groups. */
 export const haGroupsOn = (c: Cluster): boolean => flag(record(c.variables["ccm"])["haGroups"]) === true;
 
-/** HAGroupsField chooses the HA rule labels. */
 export function HAGroupsField({
   checked,
   onChange,
@@ -428,8 +377,6 @@ export function HAGroupsField({
   );
 }
 
-/** useHAGroupsOffered reads whether an existing cluster may have the HA rule labels. */
 export function useHAGroupsOffered(c: Cluster): boolean {
-  // Without the classes the option is not shown, the page shows that read's error, and the cluster keeps its setting.
   return offersHAGroups(useClasses().data?.find((x) => x.name === c.class));
 }

@@ -43,7 +43,6 @@ const stepDots: Record<RunStep["state"], string> = {
 };
 
 const msPerMinute = 60_000;
-// took says how long a finished run took. A running one has only its start, which says the same.
 function took(r: RunInfo): string | undefined {
   if (r.started === undefined || r.finished === undefined) {
     return undefined;
@@ -53,10 +52,6 @@ function took(r: RunInfo): string | undefined {
   return minutes < 1 ? "<1 min" : `${minutes} min`;
 }
 
-/**
- * RunPage follows one run: what it does and for which cluster, who started it, how long it has
- * taken, its first error pinned above its steps, and the log the appliance keeps of its own work.
- */
 export function RunPage({ id }: { id: string }): JSX.Element {
   const fleet = useFleet();
   const run = fleet?.runs?.find((r) => r.id === id);
@@ -119,7 +114,6 @@ function RunDetail({ run }: { run: RunInfo }): JSX.Element {
   );
 }
 
-// HalfDone says how far a failed run got, and what Try again does with it.
 function HalfDone({ run }: { run: RunInfo }): JSX.Element | null {
   const cluster = useFleet()?.clusters?.find((c) => c.namespace === run.namespace && c.name === run.cluster);
   if (run.state !== "failed" || run.steps === undefined || run.steps.length === 0) {
@@ -134,7 +128,6 @@ function HalfDone({ run }: { run: RunInfo }): JSX.Element | null {
   );
 }
 
-/** RunSteps lists the steps a run takes with where each stands, or the phase where it reports no steps. */
 export function RunSteps({ run, events }: { run: RunInfo; events?: HealthEvent[] }): JSX.Element | null {
   if (run.steps !== undefined && run.steps.length > 0) {
     return (
@@ -167,10 +160,6 @@ export function RunSteps({ run, events }: { run: RunInfo; events?: HealthEvent[]
 
 const progressStates = { running: "Running", stalled: "Stalled", failed: "Failed", succeeded: "Done" } as const;
 
-/**
- * RunProgress is a run's progress where the work belongs: what it is, how long it has gone, the
- * steps done, current and next, and its first error pinned. The run page is one click further.
- */
 export function RunProgress({ run }: { run: RunInfo }): JSX.Element {
   return (
     <section className={`run-progress run-progress-${run.state}`} aria-label={`${runTitle(run)} progress`}>
@@ -194,10 +183,6 @@ export function RunProgress({ run }: { run: RunInfo }): JSX.Element {
   );
 }
 
-/**
- * RunsProgress is the progress of each run, under way, held up or failed, of one cluster or of one
- * kind, on the page that run belongs to.
- */
 export function RunsProgress({
   cluster,
   kind,
@@ -223,7 +208,6 @@ export function RunsProgress({
   );
 }
 
-// stepTime is how long a step took: from the step before it, or from the start of the run.
 function stepTime(run: RunInfo, i: number): string {
   const end = Date.parse(run.steps?.[i]?.at ?? "");
   const start = Date.parse(i > 0 ? (run.steps?.[i - 1]?.at ?? "") : (run.started ?? ""));
@@ -234,7 +218,6 @@ function stepTime(run: RunInfo, i: number): string {
   return minutes < 1 ? "<1 min" : `${minutes} min`;
 }
 
-// RunLog is whichever log a run's kind keeps.
 function RunLog({ run, events }: { run: RunInfo; events: HealthEvent[] }): JSX.Element | null {
   const of = eventsOf[run.kind];
   if (run.kind === "management-cluster" || run.kind === "template") {
@@ -249,7 +232,6 @@ function RunLog({ run, events }: { run: RunInfo; events: HealthEvent[] }): JSX.E
   return <RunEvents events={events} of={of} />;
 }
 
-// PinnedError is what holds a stalled run up, or a run's first error, above its steps.
 function PinnedError({ run }: { run: RunInfo }): JSX.Element | null {
   if (run.error === undefined) {
     return null;
@@ -273,8 +255,6 @@ async function jobOf(kind: RunInfo["kind"]): Promise<Job | undefined> {
   return status.job;
 }
 
-// BackupLog is the end of a finished backup's or restore's log, for those who may read the cluster's
-// logs: Velero writes it to the target once the run is over.
 function BackupLog({ run }: { run: RunInfo }): JSX.Element | null {
   const cluster = useFleet()?.clusters?.find((c) => c.namespace === run.namespace && c.name === run.cluster);
   if (cluster?.allowed.kubeconfig !== true || run.state === "running" || run.state === "stalled") {
@@ -302,7 +282,6 @@ function VeleroLogBox({ run, namespace, cluster }: { run: RunInfo; namespace: st
   );
 }
 
-// JobLog is the end of the log the appliance keeps of a run of its own.
 function JobLog({ run }: { run: RunInfo }): JSX.Element | null {
   const { data: job } = usePoll(
     async () => jobOf(run.kind),

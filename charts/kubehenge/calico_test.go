@@ -8,9 +8,6 @@ import (
 	"sigs.k8s.io/yaml"
 )
 
-// The Tigera operator runs Calico from the ImageSet named for the release its chart carries, so
-// every image Kubehenge pins for it is at that release. Calico pushes a release's images days
-// before it publishes the release and its chart.
 func TestCalicoImagesMatchTheirChart(t *testing.T) {
 	t.Parallel()
 	raw, err := os.ReadFile("values.yaml")

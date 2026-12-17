@@ -23,42 +23,26 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/certfiles"
 )
 
-// What the interface questions are about: the address people open the web interface at, and the
-// certificate it serves there.
-
-// NameState is what the DNS check found for the name people open the interface at.
 type NameState int
 
-// The outcomes of the check of the DNS name.
 const (
 	NameUnchecked NameState = iota
-	// NameMatches says the name resolves to an address the container has.
 	NameMatches
-	// NameElsewhere says the name resolves, but not to the container's address.
 	NameElsewhere
-	// NameMissing says the name has no record.
 	NameMissing
-	// NameUnknown says the check could not compare: the lookup failed, or the container's address
-	// comes from DHCP or router advertisements and is not known yet.
 	NameUnknown
 )
 
-// NameCheck is one lookup of the DNS name, valid for the name and addresses in Key.
 type NameCheck struct {
 	Key   string
 	State NameState
-	// Found is what the name resolved to, for the outcomes that compare it.
 	Found []string
 }
 
-// certMonth is how long before its end a certificate gets a caution.
 const certMonth = 30 * 24 * time.Hour
 
-// maxCertFile is the most the installer reads of one certificate file. certfiles refuses a file over
-// its own limit, which this exceeds by one byte so that the refusal names it.
 const maxCertFile = 1<<20 + 1
 
-// maxSuggestions caps the completions of a path.
 const maxSuggestions = 50
 
 func (s *Session) clock() time.Time {
@@ -68,8 +52,6 @@ func (s *Session) clock() time.Time {
 	return time.Now()
 }
 
-// normaliseName turns what was typed or pasted into the DNS name it means, or says which rule it
-// breaks. It holds the one rule of the form, the restore and the options.
 func normaliseName(in string) (string, error) {
 	name := strings.ToLower(strings.TrimSpace(in))
 	name = strings.TrimPrefix(strings.TrimPrefix(name, "https://"), "http://")
@@ -95,8 +77,6 @@ func normaliseName(in string) (string, error) {
 	return name, nil
 }
 
-// fixedAddresses are the addresses the container is given by the options, IPv4 first. DHCP and
-// router advertisements give none the installer knows before the container runs.
 func (s *Session) fixedAddresses() []string {
 	var out []string
 	for _, ip := range []string{s.Cfg.IP, s.Cfg.IP6} {
@@ -112,7 +92,6 @@ func (s *Session) fixedAddresses() []string {
 	return out
 }
 
-// publicHost is the host people open the interface at, empty while it is an address DHCP will give.
 func (s *Session) publicHost() string {
 	if s.Cfg.Name != "" {
 		return s.Cfg.Name
@@ -127,8 +106,6 @@ func (s *Session) nameKey() string {
 	return s.Cfg.Name + "|" + strings.Join(s.fixedAddresses(), ",")
 }
 
-// CheckName looks the DNS name up and keeps what it found with the name and addresses it was made
-// for, so that a result for another pair is never shown. No outcome stops the install.
 func (s *Session) CheckName(ctx context.Context) {
 	res := NameCheck{Key: s.nameKey()}
 	name := s.Cfg.Name
@@ -154,7 +131,6 @@ func (s *Session) CheckName(ctx context.Context) {
 	s.NameCheck = res
 }
 
-// anyOf reports whether a list of addresses holds one of the wanted, as addresses and not as text.
 func anyOf(list, want []string) bool {
 	for _, a := range list {
 		pa, err := netip.ParseAddr(a)
@@ -170,7 +146,6 @@ func anyOf(list, want []string) bool {
 	return false
 }
 
-// nameState is the DNS check as far as it holds for the options now.
 func (s *Session) nameState() NameCheck {
 	if s.Cfg.Name == "" || s.NameCheck.Key != s.nameKey() {
 		return NameCheck{}
@@ -178,7 +153,6 @@ func (s *Session) nameState() NameCheck {
 	return s.NameCheck
 }
 
-// addressSource says where a container's address comes from when no option fixes it.
 func (s *Session) addressSource() string {
 	c := &s.Cfg
 	switch {
@@ -190,7 +164,6 @@ func (s *Session) addressSource() string {
 	return "DHCP"
 }
 
-// interfaceText is the Interface row: the address people open, and for a name what DNS says.
 func (s *Session) interfaceText() string {
 	fixed := s.fixedAddresses()
 	if s.Cfg.Name == "" {
@@ -216,7 +189,6 @@ func (s *Session) interfaceText() string {
 	return "https://" + s.Cfg.Name + " (" + phrase + ")"
 }
 
-// certText is the Certificate row.
 func (s *Session) certText() string {
 	if a := s.Cfg.ACME; a.Directory != "" {
 		return "from " + acmeServer(a.Directory) + " by ACME, " + cmp.Or(a.Proof, acme.ProofTLSALPN)
@@ -231,7 +203,6 @@ func (s *Session) certText() string {
 	return fmt.Sprintf("%s, issued by %s, until %s", certLabel(leaf), issuerName(leaf), leaf.NotAfter.UTC().Format(time.DateOnly))
 }
 
-// certLabel names a certificate by its common name, else its first DNS name.
 func certLabel(c *x509.Certificate) string {
 	switch {
 	case c.Subject.CommonName != "":
@@ -249,8 +220,6 @@ func issuerName(c *x509.Certificate) string {
 	return c.Issuer.String()
 }
 
-// companyCA says whether this node's API certificate comes from a CA a company runs, which the
-// browsers of its people trust and a certificate made here is not signed by.
 func (s *Session) companyCA() bool {
 	if s.CA == nil {
 		return false
@@ -263,8 +232,6 @@ func (s *Session) companyCA() bool {
 	return false
 }
 
-// madeNote says when browsers accept a certificate made here, and on a company node what avoids
-// their warning.
 func (s *Session) madeNote() string {
 	if s.companyCA() {
 		return "Browsers warn until they trust the Proxmox VE CA. Files from " + s.CA.Subject + ", which signed this node's API certificate, avoid the warning"
@@ -272,7 +239,6 @@ func (s *Session) madeNote() string {
 	return "Browsers warn until they trust the Proxmox VE CA, as for this node's own interface"
 }
 
-// interfaceCautions are the cautions the interface questions add to the summary.
 func (s *Session) interfaceCautions() []string {
 	var out []string
 	st := s.nameState()
@@ -303,22 +269,17 @@ func (s *Session) interfaceCautions() []string {
 	return out
 }
 
-// AllCautions are the cautions of the API check and of the interface questions.
 func (s *Session) AllCautions() []string {
 	return append(append([]string(nil), s.Cautions...), s.interfaceCautions()...)
 }
 
-// PassphraseError says encrypted material needs a passphrase, or the one given is wrong.
 type PassphraseError struct {
-	// File is the file that is encrypted, as it was named.
-	File string
-	// Given says a passphrase was tried.
+	File  string
 	Given bool
 }
 
 func (e *PassphraseError) Error() string { return e.User().Error() }
 
-// User is the error for a run that cannot ask: it names the option that gives the passphrase.
 func (e *PassphraseError) User() error {
 	if e.Given {
 		return settingErr(settingCert, "the passphrase does not open "+e.File, "Put the right one on the first line of the file --cert-passphrase-file names")
@@ -326,7 +287,6 @@ func (e *PassphraseError) User() error {
 	return settingErr(settingCert, e.File+" is encrypted", "Give its passphrase in a file with --cert-passphrase-file <file>")
 }
 
-// plainCertErr is err for a run without a terminal, which cannot ask for a passphrase.
 func plainCertErr(err error) error {
 	if pe, ok := errors.AsType[*PassphraseError](err); ok {
 		return pe.User()
@@ -334,7 +294,6 @@ func plainCertErr(err error) error {
 	return err
 }
 
-// ownFiles are the files --cert and --key name.
 func (c *Config) ownFiles() []string {
 	files := splitList(c.CertFile)
 	if c.KeyFile != "" {
@@ -343,8 +302,6 @@ func (c *Config) ownFiles() []string {
 	return files
 }
 
-// passphraseText is the passphrase of the options: one the user typed, else the first line of
-// --cert-passphrase-file.
 func (c *Config) passphraseText() (string, error) {
 	if c.passphrase != "" || c.CertPassphraseFile == "" {
 		return c.passphrase, nil
@@ -357,8 +314,6 @@ func (c *Config) passphraseText() (string, error) {
 	return strings.TrimSuffix(line, "\r"), nil
 }
 
-// readCertFile reads a file the options or the form name, and says in a sentence what is wrong with
-// a path that is none.
 func readCertFile(path string) ([]byte, error) {
 	info, err := os.Stat(path)
 	switch {
@@ -381,8 +336,6 @@ func readCertFile(path string) ([]byte, error) {
 	return data, nil
 }
 
-// readOwn reads the certificate files of the options, in any format, against this node's trust
-// store. A failure names the file or the rule it breaks.
 func (n *Node) readOwn(c *Config, now time.Time) (*certfiles.Bundle, error) {
 	paths := c.ownFiles()
 	files := make([]certfiles.File, 0, len(paths))
@@ -412,8 +365,6 @@ func (n *Node) readOwn(c *Config, now time.Time) (*certfiles.Bundle, error) {
 	return b, nil
 }
 
-// OwnCertificate checks the administrator's certificate for the host people open, which is empty
-// while it is an address DHCP will give.
 func OwnCertificate(b *certfiles.Bundle, host string, now time.Time) (*Certificate, error) {
 	leaf := b.Leaf
 	label := certLabel(leaf)
@@ -434,8 +385,6 @@ func OwnCertificate(b *certfiles.Bundle, host string, now time.Time) (*Certifica
 	return &Certificate{CertPEM: b.CertPEM, KeyPEM: b.KeyPEM, Fingerprint: fingerprint(leaf), NotAfter: leaf.NotAfter}, nil
 }
 
-// CheckCertificate reads the certificate files of the options and checks them for the host people
-// open. It keeps what it read for the summary, and clears it when the options name no files.
 func (s *Session) CheckCertificate() error {
 	s.Own = nil
 	if s.Cfg.CertFile == "" {
@@ -462,7 +411,6 @@ func (m *Model) completeCertPaths() {
 	m.a.certInput.Suggestions(completePaths(m.a.certPaths))
 }
 
-// completePaths completes the last path of a comma-separated list, as whole values for an input.
 func completePaths(value string) []string {
 	last := value
 	if _, after, found := strings.CutLast(value, ","); found {
@@ -498,18 +446,14 @@ func completePaths(value string) []string {
 	return out
 }
 
-// The steps of the certificate question, and the choices of its first.
 const (
 	certStepChoice = iota
 	certStepFiles
 	certStepPassphrase
-	// certStepACME asks the ACME server, the proof and the email address, and certStepACMEMore what
-	// the DNS proof or a server of one's own needs.
 	certStepACME
 	certStepACMEMore
 )
 
-// certStepBack is the step Esc goes back to from each step after the choice.
 var certStepBack = map[int]int{
 	certStepFiles: certStepChoice, certStepPassphrase: certStepFiles, certStepACME: certStepChoice, certStepACMEMore: certStepACME,
 }
@@ -555,7 +499,6 @@ func certSetting() *setting {
 	}
 }
 
-// certFields is the form of the step the certificate question is at.
 func certFields(m *Model) []huh.Field {
 	switch m.a.certStep {
 	case certStepFiles:
@@ -601,8 +544,6 @@ func certFields(m *Model) []huh.Field {
 	return []huh.Field{sel.Description(m.S.madeNote()).Height(certNoteRows)}
 }
 
-// certApply takes the answer of the step the certificate question is at. It goes to the next step,
-// or back to the form that failed, until the files read.
 func certApply(m *Model) tea.Cmd {
 	c := &m.S.Cfg
 	switch m.a.certStep {
@@ -653,12 +594,10 @@ func certApply(m *Model) tea.Cmd {
 	return nil
 }
 
-// droppedNote names the certificates the files held that the chain does not use.
 func droppedNote(dropped []string) string {
 	return "Left out, since the chain does not use them: " + strings.Join(dropped, " and ")
 }
 
-// askCertAgain opens the certificate question once more after an answer that did not settle it.
 func (m *Model) askCertAgain() tea.Cmd {
 	m.answered[settingCert] = false
 	return m.open(settingCert)

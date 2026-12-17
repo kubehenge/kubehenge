@@ -45,11 +45,9 @@ describe("activity", () => {
     expect(row.getByText("admin@pve")).toBeInTheDocument();
     expect(row.getByRole("link", { name: "web" })).toHaveAttribute("href", "/clusters/default/web");
     expect(row.queryByText(/ab12/u)).toBeNull();
-    // The entry says changed once.
     expect(row.getByText("settings: control plane replicas")).toBeInTheDocument();
     expect(row.queryByText("Failed")).toBeNull();
     expect(within(screen.getByRole("row", { name: /Headlamp sign-in/u })).getByText("Failed")).toBeInTheDocument();
-    // A long value breaks inside the card, as a certificate fingerprint does.
     expect(screen.getByText("address: 10.0.0.9")).toHaveClass("message");
     expect(screen.getByText("address: 10.0.0.9")).toBeInTheDocument();
     expect(screen.getByText("no space left")).toBeInTheDocument();

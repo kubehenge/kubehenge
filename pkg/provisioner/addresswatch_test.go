@@ -14,7 +14,6 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/templates"
 )
 
-// guestFiles answers a file read with the text it holds for the file, and counts the reads.
 type guestFiles struct {
 	files map[string]string
 	reads int
@@ -31,8 +30,6 @@ func (g *guestFiles) ReadFile(_ context.Context, vmid int64, file string, _ int)
 
 func (*guestFiles) Running(context.Context, int64) (bool, error) { return true, nil }
 
-// addressFixture is the VM fixture's worker web-md-0, VM 104, whose node has not joined, given the
-// address 192.0.2.9. Its Machine is old, and its VM starts now.
 func addressFixture(t *testing.T) (*vmFixture, *guestFiles) {
 	t.Helper()
 	f := newVMFixture(t)
@@ -48,7 +45,6 @@ func addressFixture(t *testing.T) (*vmFixture, *guestFiles) {
 	return f, files
 }
 
-// cardHolds sets the addresses on VM 104's network cards, after the loopback's.
 func (f *vmFixture) cardHolds(addresses ...string) {
 	entries := make([]string, 0, len(addresses))
 	for _, a := range addresses {
@@ -58,20 +54,16 @@ func (f *vmFixture) cardHolds(addresses ...string) {
 		strings.Join(entries, ",") + `]}]}`
 }
 
-// addressCondition has the watch look once, after, and returns the worker's condition.
 func (f *vmFixture) addressCondition(after time.Duration) *metav1.Condition {
 	f.t.Helper()
 	f.look(after, VMsCondition)
 	return meta.FindStatusCondition(f.machine("web-md-0").Status.Conditions, AddressUnavailableCondition)
 }
 
-// A VM whose card has no address after it ran for a while shows it on its Machine, with the host
-// that holds the address where the node's log names it, and a VM that has its address shows nothing.
 func TestVMWatchSaysAVMHasNoAddress(t *testing.T) {
 	t.Parallel()
 	f, files := addressFixture(t)
 	f.cardHolds("192.0.2.77")
-	// The VM has run for less than addressWait: nothing is asked.
 	if cond := f.addressCondition(addressWait - time.Second); cond != nil {
 		t.Fatalf("a VM that has only just started: %+v", cond)
 	}
@@ -88,14 +80,12 @@ func TestVMWatchSaysAVMHasNoAddress(t *testing.T) {
 	if cond == nil || cond.Reason != AddressInUseReason || cond.Message != "192.0.2.9 is in use by another host (BC:24:11:10:8A:E7)" {
 		t.Fatalf("the holder named: %+v", cond)
 	}
-	// The other host goes away and the VM takes its address: the condition goes.
 	f.cardHolds("192.0.2.9")
 	if cond := f.addressCondition(addressWait); cond != nil {
 		t.Fatalf("the address is there: %+v", cond)
 	}
 }
 
-// A VM that got its address is looked at once, and a machine whose node joined has no condition.
 func TestVMWatchLooksAtAVMWithItsAddressOnce(t *testing.T) {
 	t.Parallel()
 	f, _ := addressFixture(t)
@@ -112,8 +102,6 @@ func TestVMWatchLooksAtAVMWithItsAddressOnce(t *testing.T) {
 	}
 }
 
-// A machine whose node joined loses the condition, and a guest agent that does not answer is asked
-// again no sooner than addressWait.
 func TestVMWatchClearsAndRetriesTheAddressCheck(t *testing.T) {
 	t.Parallel()
 	f, _ := addressFixture(t)
@@ -150,7 +138,6 @@ func TestVMWatchClearsAndRetriesTheAddressCheck(t *testing.T) {
 	}
 }
 
-// Without guest agent reads, and for a VM that is not running or has no address given, nothing is asked.
 func TestVMWatchLeavesAddressesAloneWithoutGuestAgentReads(t *testing.T) {
 	t.Parallel()
 	f, _ := addressFixture(t)
@@ -182,7 +169,6 @@ func TestVMWatchLeavesAddressesAloneWithoutGuestAgentReads(t *testing.T) {
 	}
 }
 
-// countingProxmox counts the reads of one path.
 type countingProxmox struct {
 	*editingProxmox
 
@@ -197,8 +183,6 @@ func (c countingProxmox) Get(ctx context.Context, path string, v any) error {
 	return c.editingProxmox.Get(ctx, path, v)
 }
 
-// A Machine made long before its VM, as a worker's is while the control plane comes up, is looked
-// at only once its VM has run for addressWait, so a VM whose network is still coming up is left alone.
 func TestVMWatchWaitsFromTheVMsStart(t *testing.T) {
 	t.Parallel()
 	f, _ := addressFixture(t)
@@ -219,7 +203,6 @@ func TestVMWatchWaitsFromTheVMsStart(t *testing.T) {
 	if e := f.event(); e != "" || asked != 0 {
 		t.Fatalf("a VM that has run less than addressWait: event %q, agent asked %d times", e, asked)
 	}
-	// Its network came up in time: nothing is said.
 	f.cardHolds("192.0.2.9")
 	if cond := f.addressCondition(time.Second); cond != nil || asked != 1 {
 		t.Fatalf("a VM with its address after addressWait: %+v, agent asked %d times", cond, asked)
@@ -229,8 +212,6 @@ func TestVMWatchWaitsFromTheVMsStart(t *testing.T) {
 	}
 }
 
-// A VM whose machine has no addresses yet when it has run for addressWait stays watched, and a
-// duplicate address found once Cluster API sets them shows.
 func TestVMWatchWaitsForTheMachinesAddresses(t *testing.T) {
 	t.Parallel()
 	f, _ := addressFixture(t)
@@ -254,8 +235,6 @@ func TestVMWatchWaitsForTheMachinesAddresses(t *testing.T) {
 	}
 }
 
-// A restarted controller remembers nothing of its looks: it asks a fine VM's agent once more and
-// says nothing, and a machine already marked keeps its condition without a second event.
 func TestVMWatchAfterARestart(t *testing.T) {
 	t.Parallel()
 	f, _ := addressFixture(t)

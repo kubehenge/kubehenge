@@ -43,8 +43,6 @@ func untarManagement(t *testing.T, raw []byte) map[string]string {
 	}
 }
 
-// The management bundle holds the run's log, why the cluster is not ready, the warnings, and the
-// logs whole, and nothing secret in any of them.
 func TestWriteManagementHoldsTheRunAndNoSecret(t *testing.T) {
 	t.Parallel()
 	src := newSource(t)
@@ -72,11 +70,9 @@ func TestWriteManagementHoldsTheRunAndNoSecret(t *testing.T) {
 	if !strings.Contains(files["failure.txt"], "CoreProvider capi-system/cluster-api") || !strings.Contains(files["run-log.txt"], redact.Mark) {
 		t.Errorf("failure = %q, run log = %q", files["failure.txt"], files["run-log.txt"])
 	}
-	// The controller's log is kept whole, with the lines of every cluster.
 	if log := files["logs/kubehenge-system/controller-1_controller.log"]; !strings.Contains(log, "team-b") || strings.Contains(log, "hunter2") {
 		t.Errorf("log = %s", log)
 	}
-	// Only warnings, of every namespace.
 	if events := files["events.yaml"]; !strings.Contains(events, "Machine/web-cp-a") || strings.Contains(events, "of web-2") {
 		t.Errorf("events = %s", events)
 	}

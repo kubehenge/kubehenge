@@ -6,7 +6,6 @@ import (
 	"testing"
 )
 
-// Signing out of the demo leaves the sign-in page, which takes any password and any token.
 func TestDemoSignsInAgainAfterSignOut(t *testing.T) {
 	t.Parallel()
 	_, b := newDemo(t)
@@ -35,7 +34,6 @@ func TestDemoSignsInAgainAfterSignOut(t *testing.T) {
 	}
 }
 
-// The setup's final check only reads, so the demo answers it where it shows the settings form.
 func TestDemoAnswersTheSetupCheck(t *testing.T) {
 	t.Parallel()
 	_, b := newDemo(t)

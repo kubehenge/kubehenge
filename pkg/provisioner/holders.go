@@ -10,18 +10,11 @@ import (
 )
 
 const (
-	// holderFull is how many copies a holder VM holds before the controller adds another on its
-	// node. The proxy fills a holder up to Proxmox VE's 256 unused disks, so the rest is the room the
-	// cluster's copies have until the controller next looks.
-	holderFull = maxUnused / 2
-	// holderListed is how long Proxmox VE may take to list a new VM in its pool, during which the
-	// controller counts a holder it created without seeing it.
+	holderFull   = maxUnused / 2
 	holderListed = 2 * time.Minute
-	// holderTags mark a holder VM in Proxmox VE's interface.
-	holderTags = "kubehenge;volume-copies"
+	holderTags   = "kubehenge;volume-copies"
 )
 
-// holderVM is a cluster's holder VM.
 type holderVM struct {
 	vmid    int
 	node    string
@@ -29,11 +22,6 @@ type holderVM struct {
 	created time.Time
 }
 
-// EnsureVolumeHolders gives the cluster a holder VM with room for copies on each of nodes: a VM in
-// its pool, never started and without disks of its own, whose unused disks the CSI plugin's proxy
-// makes the copies of the cluster's volumes. Proxmox VE names a copy after the VM it is a disk of,
-// so the cluster's token reaches it, and Proxmox VE lets a VM have 256 unused disks. Holders are
-// never moved, as moving a VM copies its unused disks along, and never removed before the cluster.
 func (p *Proxmox) EnsureVolumeHolders(ctx context.Context, n Names, nodes []string) error {
 	holders, err := p.volumeHolders(ctx, n)
 	if err != nil {
@@ -62,8 +50,6 @@ func (p *Proxmox) EnsureVolumeHolders(ctx context.Context, n Names, nodes []stri
 	return nil
 }
 
-// holderRoomOn reports whether a holder on node has room for more copies: one it created lately
-// has.
 func (p *Proxmox) holderRoomOn(ctx context.Context, holders []holderVM, node string) (bool, error) {
 	for _, h := range holders {
 		if h.node != node {
@@ -83,7 +69,6 @@ func (p *Proxmox) holderRoomOn(ctx context.Context, holders []holderVM, node str
 	return false, nil
 }
 
-// unusedDisks counts a VM configuration's unused disks.
 func unusedDisks(config map[string]any) int {
 	count := 0
 	for k := range config {
@@ -94,8 +79,6 @@ func unusedDisks(config map[string]any) int {
 	return count
 }
 
-// volumeHolders are the cluster's holder VMs: those of its pool by the holders' name or tag, so a
-// holder renamed by hand is still found, with those created too lately to be listed yet.
 func (p *Proxmox) volumeHolders(ctx context.Context, n Names) ([]holderVM, error) {
 	members, _, err := p.poolMembers(ctx, n.Pool)
 	if err != nil {
@@ -124,12 +107,10 @@ func (p *Proxmox) volumeHolders(ctx context.Context, n Names) ([]holderVM, error
 	return holders, nil
 }
 
-// holderTagged reports whether tags hold every tag of a holder VM.
 func holderTagged(tags string) bool {
 	return hasTags(tags, holderTags)
 }
 
-// createVolumeHolder creates a holder VM on node.
 func (p *Proxmox) createVolumeHolder(ctx context.Context, n Names, node string) error {
 	for attempt := 1; ; attempt++ {
 		var next string
@@ -140,8 +121,6 @@ func (p *Proxmox) createVolumeHolder(ctx context.Context, n Names, node string) 
 		if _, err := fmt.Sscan(next, &vmid); err != nil {
 			return fmt.Errorf("choosing a VMID: %q: %w", next, err)
 		}
-		// As the owner: Proxmox VE checks every other setting against the VM's own path while
-		// creating it, before its pool's rights reach it, so the rest comes after.
 		var upid string
 		err := p.Client.Post(ctx, fmt.Sprintf("/nodes/%s/qemu", url.PathEscape(node)), map[string]any{vmidParam: vmid, "name": n.VolumeHolders(), "pool": n.Pool}, &upid)
 		switch {
@@ -171,9 +150,6 @@ func (p *Proxmox) createVolumeHolder(ctx context.Context, n Names, node string) 
 	}
 }
 
-// RemoveEmptyVolumeHolders destroys the cluster's holder VMs that hold no disk, once the cluster no
-// longer takes volume snapshots and no copy is left. A holder that still has a disk stays until the
-// cluster goes: no record says whose it is, and a persistent volume may still use it.
 func (p *Proxmox) RemoveEmptyVolumeHolders(ctx context.Context, n Names) error {
 	holders, err := p.volumeHolders(ctx, n)
 	if err != nil {
@@ -196,7 +172,6 @@ func (p *Proxmox) RemoveEmptyVolumeHolders(ctx context.Context, n Names) error {
 	return p.destroyVolumeHolders(ctx, empty)
 }
 
-// holdsDisks reports whether a VM configuration names any disk, attached or unused.
 func holdsDisks(config map[string]any) bool {
 	for k := range config {
 		if isDiskKey(k) {
@@ -206,7 +181,6 @@ func holdsDisks(config map[string]any) bool {
 	return false
 }
 
-// isDiskKey reports whether a VM configuration key holds a disk, such as scsi0 or unused12.
 func isDiskKey(k string) bool {
 	rest := strings.TrimLeft(k, "abcdefghijklmnopqrstuvwxyz")
 	if rest == "" || strings.Trim(rest, "0123456789") != "" {
@@ -219,8 +193,6 @@ func isDiskKey(k string) bool {
 	return false
 }
 
-// removeVolumeHolders destroys the cluster's holder VMs with the copies they hold, as the cluster
-// goes.
 func (p *Proxmox) removeVolumeHolders(ctx context.Context, n Names) error {
 	holders, err := p.volumeHolders(ctx, n)
 	if err != nil {
@@ -229,8 +201,6 @@ func (p *Proxmox) removeVolumeHolders(ctx context.Context, n Names) error {
 	return p.destroyVolumeHolders(ctx, holders)
 }
 
-// destroyVolumeHolders destroys holder VMs with their disks, each on its own node, where its disks
-// are.
 func (p *Proxmox) destroyVolumeHolders(ctx context.Context, holders []holderVM) error {
 	for _, h := range holders {
 		err := p.destroyVM(ctx, h.node, h.vmid)

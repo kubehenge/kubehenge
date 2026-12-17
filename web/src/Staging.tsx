@@ -10,7 +10,6 @@ import type { ChangeRequest, Cluster, ClusterClass } from "./types";
 import { Dialog, ErrorBox, errorMessage } from "./ui";
 import { Accept, blocked, ChecksList, needsAccepting, stillChecking, useChecks } from "./Upgrade";
 
-// The part of a request each planned setting comes from. Any other setting is a variable.
 const requestKeys = [
   "version",
   "controlPlaneReplicas",
@@ -20,7 +19,6 @@ const requestKeys = [
   "controlPlaneTimeouts",
 ] as const;
 
-// without is the request with one planned setting taken out, or undefined when nothing is left.
 function without(req: ChangeRequest, setting: string): ChangeRequest | undefined {
   const out: ChangeRequest = { ...req };
   const key = requestKeys.find((k) => k === setting);
@@ -37,12 +35,9 @@ function without(req: ChangeRequest, setting: string): ChangeRequest | undefined
   return Object.keys(out).length === 0 ? undefined : out;
 }
 
-// withoutRow is the request with a plan row's settings taken out.
 const withoutRow = (req: ChangeRequest | undefined, setting: string): ChangeRequest | undefined =>
   settingsOfRow(setting).reduce<ChangeRequest | undefined>((r, s) => (r === undefined ? r : without(r, s)), req);
 
-// mergedPools is two changes of pools as one: a pool's later change adds to its earlier one, and a
-// deletion ends both.
 function mergedPools(
   a: NonNullable<ChangeRequest["pools"]>,
   b: NonNullable<ChangeRequest["pools"]>,
@@ -55,7 +50,6 @@ function mergedPools(
   return out;
 }
 
-// merged is two changes as one, the later one's settings winning.
 export function merged(a: ChangeRequest, b: ChangeRequest): ChangeRequest {
   const out: ChangeRequest = {};
   const version = b.version ?? a.version;
@@ -87,11 +81,6 @@ export function merged(a: ChangeRequest, b: ChangeRequest): ChangeRequest {
 
 const changedMeanwhile = "Someone changed the cluster meanwhile, so the plan is gone.";
 
-/**
- * StagingProvider keeps a cluster page's changes until they are applied together. Each dialog's
- * change is planned with those staged before it, so that what the server refuses shows in the
- * dialog, and nothing changes in the cluster before Apply.
- */
 export function StagingProvider({
   cluster: c,
   onApplied,
@@ -107,8 +96,6 @@ export function StagingProvider({
     setStaged(next);
   };
   const [dropped, setDropped] = useState<string>();
-  // Changes staged against a cluster someone has changed since would undo theirs: they go, and the
-  // page shows the cluster as it is now.
   const outdated = (err: unknown): boolean => {
     if (!(err instanceof ApiError) || err.status !== httpPreconditionFailed) {
       return false;
@@ -158,19 +145,15 @@ export function StagingProvider({
   return <StagingContext value={staging}>{children}</StagingContext>;
 }
 
-/** DroppedNote says why the plan was dropped, where the page's notes are. */
 export function DroppedNote(): JSX.Element {
   return <ErrorBox message={useStaging()?.dropped} />;
 }
 
-/** StagedBar says what a page has in its plan and what applying it does, with the plan to review and the way back. */
 export function StagedBar({ cluster: c }: { cluster: Cluster }): JSX.Element | null {
   const staging = useStaging();
   const [reviewing, setReviewing] = useState(false);
   const [discarding, setDiscarding] = useState(false);
-  // The console's dock under the page, so the bar never covers what the page scrolls under it.
   const dock = useContext(DockContext);
-  // The palette's Review plan asks for it in the address, and the ask goes once it is met.
   const asked = useQuery("review");
   const closeReview = (): void => {
     setReviewing(false);
@@ -182,7 +165,6 @@ export function StagedBar({ cluster: c }: { cluster: Cluster }): JSX.Element | n
     return null;
   }
   const { changes } = staging.staged.plan;
-  // The bar keeps its height: it names the first lines and counts the rest.
   const lines = [...new Set(changeLines({ before: c, after: staging.staged.plan.cluster }, shownChanges(changes)))];
   const listed = 2;
   const bar = (
@@ -257,15 +239,12 @@ function PlanDialog({
       try {
         const classes = await api.classes();
         setCls(classes.find((x) => x.name === className));
-      } catch {
-        // Without the class the plan shows the timeouts a cluster sets, and "class default" for the rest.
-      }
+      } catch {}
     }
     void load();
   }, [className]);
   const { staged } = staging;
   const checks = useChecks({ before: c, after: staged?.plan.cluster ?? c, version: staged?.req.version });
-  // What was accepted is the answers on screen at the time, so that a later answer asks again.
   const [acceptedFor, setAcceptedFor] = useState<string>();
   if (staged === undefined) {
     return null;
@@ -274,7 +253,6 @@ function PlanDialog({
   const rows = shownChanges(plan.changes);
   const answers = checks.map((ch) => `${ch.what}: ${ch.state} ${ch.text}`).join("\n");
   const accepted = acceptedFor === answers;
-  // Applying is the confirmation of the change itself. A tick is for a problem a check found.
   const risky = needsAccepting(checks);
   const stopped = stillChecking(checks) || blocked(checks) || (risky && !accepted);
   const drop = async (setting: string): Promise<void> => {

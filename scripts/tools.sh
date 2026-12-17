@@ -1,13 +1,4 @@
 #!/bin/sh
-# Installs the tools `make test`, `make dist`, `make image`, the release and the end-to-end tests
-# need besides the system's own (curl, jq, openssl, python3), Go, Node and uv among them, at pinned
-# versions checked against their published checksums, into a directory of the caller's choosing;
-# every one, or only those named:
-#
-#   scripts/tools.sh <directory> [tool...]
-#
-# CI puts the directory on PATH. yamllint and zizmor run from scripts/lint's lock file through uv,
-# markdownlint from the frontend's through npm.
 set -eu
 
 dir=${1:?usage: $0 <directory> [tool...]}
@@ -15,7 +6,6 @@ shift
 only=" $* "
 mkdir -p "${dir}"
 dir=$(cd "${dir}" && pwd)
-# Go, uv and the other tools installed here come before the system's own for what is built below.
 PATH=${dir}:${PATH}
 export PATH
 here=$(dirname "$0")
@@ -24,7 +14,6 @@ trap 'rm -rf "$work"' EXIT
 KUBEHENGE_FETCH_STATE=${work}/releases-down
 export KUBEHENGE_FETCH_STATE
 
-# wanted <name>: whether the caller named this tool, or named none.
 wanted() {
     case "${only}" in
         '  ' | *" $1 "*) true ;;
@@ -32,15 +21,10 @@ wanted() {
     esac
 }
 
-# fetch <url>: downloads to ${work}/download through fetch.sh, which retries what a host resets
-# mid-transfer (the caller's checksum makes that safe) and sends every GitHub release asset of the
-# run through the API once the release address has failed. KUBEHENGE_FETCH_STATE ties that switch
-# to this run.
 fetch() {
     "${here}/fetch.sh" "$1" "${work}/download"
 }
 
-# tool <name> <url> <sha256> [member of the archive]
 tool() {
     # shellcheck disable=SC2310 # wanted only matches a word, nothing in it can fail.
     wanted "$1" || return 0
@@ -58,14 +42,10 @@ tool() {
     rm -rf "${work}/download" "${work}/x"
 }
 
-# release <name> <owner/repository> <tag> <asset> <sha256> [member of the archive]
 release() {
     tool "$1" "https://github.com/$2/releases/download/$3/$4" "$5" "${6:-}"
 }
 
-# tree <name> <url> <sha256> <directory of its programs in the archive> <program>...: a tool that
-# comes as a directory tree, unpacked into <directory>/lib/<name>, with its programs linked beside
-# the others.
 tree() {
     # shellcheck disable=SC2310
     wanted "$1" || return 0
@@ -85,8 +65,6 @@ tree() {
     done
 }
 
-# gobuild <name> <package>: a program built from the module in scripts/<name>, whose go.sum and
-# Go's checksum database verify every source file, so Renovate moves it with that module.
 gobuild() {
     # shellcheck disable=SC2310 # wanted only matches a word, nothing in it can fail.
     wanted "$1" || return 0
@@ -96,8 +74,6 @@ gobuild() {
     }
 }
 
-# image <name> <reference> <path in the image>: a program copied out of a container image that
-# docker pulls by the digest in <reference>, which it checks.
 image() {
     # shellcheck disable=SC2310
     wanted "$1" || return 0
@@ -112,9 +88,6 @@ image() {
     docker rm "${container}" > /dev/null
 }
 
-# lock <name> <program>: a Python program installed from the lock file in scripts/<name>, with
-# every file's hash checked, into <directory>/lib/<name>. It uses the system's Python, which
-# stays where the cached directory is restored.
 lock() {
     # shellcheck disable=SC2310
     wanted "$2" || return 0
@@ -126,13 +99,6 @@ lock() {
     ln -sfn "lib/$1/bin/$2" "${dir}/$2"
 }
 
-# Each tag sits on the line above its SHA-256, so Renovate moves the two together. Go and Node
-# publish their checksums beside the download, which Renovate reads from their own lists (the
-# custom datasources in renovate.json). Helm and mitmproxy come from a module and a lock file of
-# their own, and kubectl from its image by digest.
-
-# Go finds its own tree through the link, and the workflows hold it to this release
-# (GOTOOLCHAIN=local) rather than download the one go.mod names.
 # renovate: datasource=custom.go-linux-amd64 depName=go
 GO=1.27.5
 GO_SHA256=174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91
@@ -172,7 +138,6 @@ release golangci-lint golangci/golangci-lint "${GOLANGCI_LINT}" \
 KUBECTL=v1.37.4@sha256:ffa73f706fa1bd37dee6b5300670334b0275a8754ac263f7623b1ff51e219c21
 image kubectl "registry.k8s.io/kubectl:${KUBECTL}" /bin/kubectl
 
-# The end-to-end tests reach Talos nodes through their API with it.
 # renovate: datasource=github-release-attachments depName=siderolabs/talos
 TALOSCTL=v1.14.8
 TALOSCTL_SHA256=cb13f4841d9c41763bf5e95a8a069bfac5d5e914bb99d4d0f3d53ce3b63a7ece
@@ -184,7 +149,6 @@ ACTIONLINT_SHA256=8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3
 release actionlint rhysd/actionlint "${ACTIONLINT}" \
     "actionlint_${ACTIONLINT#v}_linux_amd64.tar.gz" "${ACTIONLINT_SHA256}" actionlint
 
-# The distribution's ShellCheck is older, and every release adds optional checks.
 # renovate: datasource=github-release-attachments depName=koalaman/shellcheck
 SHELLCHECK=v0.12.0
 SHELLCHECK_SHA256=11b3672390576d2dc9d7172d52d51a90f917100b07e0f840a1a96bcc6bc9294e
@@ -206,31 +170,25 @@ TYPOS=v1.53.0
 TYPOS_SHA256=e9f7ad767336661a22b4977e929bdb8fef3d3d1ddb630e0cace651058e762681
 release typos crate-ci/typos "${TYPOS}" "typos-${TYPOS}-x86_64-unknown-linux-musl.tar.gz" "${TYPOS_SHA256}" ./typos
 
-# `alloy validate` proves that the Alloy configurations the controller generates parse, and that
-# their components and arguments exist. It is the release the charts run: TestAlloyToolIsTheChartsRelease holds the two together.
 # renovate: datasource=github-release-attachments depName=grafana/alloy
 ALLOY=v1.22.1
 ALLOY_SHA256=e4217fa90d5030aa2a1d4ea2b4300b0a4b54f9a11f5e81f2c83e6f1c80376e57
 release alloy grafana/alloy "${ALLOY}" alloy-linux-amd64.zip "${ALLOY_SHA256}" alloy-linux-amd64.zip
 
-# The nightly link check runs it (make links).
 # renovate: datasource=github-release-attachments depName=lycheeverse/lychee
 LYCHEE=lychee-v0.24.2
 LYCHEE_SHA256=1f4e0ef7f6554a6ed33dd7ac144fb2e1bbed98598e7af973042fc5cd43951c9a
 release lychee lycheeverse/lychee "${LYCHEE}" lychee-x86_64-unknown-linux-gnu.tar.gz "${LYCHEE_SHA256}" \
     lychee-x86_64-unknown-linux-gnu/lychee
 
-# The release signs its images with it.
 # renovate: datasource=github-release-attachments depName=sigstore/cosign
 COSIGN=v3.1.6
 COSIGN_SHA256=318a99ade4156a0c4113aa983b46c0a0830fa7896a096c63121ee47b610a94c6
 release cosign sigstore/cosign "${COSIGN}" cosign-linux-amd64 "${COSIGN_SHA256}"
 
-# The release writes the SBOMs of its archive and images with it (scripts/sbom.sh).
 # renovate: datasource=github-release-attachments depName=anchore/syft
 SYFT=v1.57.2
 SYFT_SHA256=ad92bd3ec1b94a3df01d4d0aec199afa9c42b72e86da436ff5f837914d32706b
 release syft anchore/syft "${SYFT}" "syft_${SYFT#v}_linux_amd64.tar.gz" "${SYFT_SHA256}" syft
 
-# The end-to-end lanes behind TLS inspection and a proxy run it (test/e2e/ci/egress.sh).
 lock mitmproxy mitmdump

@@ -1,9 +1,7 @@
 import { oneOf, record, records, text } from "./values";
 
-/** The permissions a file may have, as the cluster variable lists them. */
 export const filePermissions = ["0400", "0440", "0444", "0600", "0640", "0644", "0700", "0750", "0755"] as const;
 
-/** Which nodes get a file or a command: both kinds, or one. */
 export const nodeRoles = ["both", "controlPlane", "worker"] as const;
 export type NodeRoles = (typeof nodeRoles)[number];
 
@@ -20,7 +18,6 @@ export const maxCommandLength = 1024;
 
 const maxName = 253;
 
-/** A file as it is edited: its text inline, or the key of a Secret. */
 export interface NodeFile {
   path: string;
   permissions: string;
@@ -41,7 +38,6 @@ export interface NodeArg {
   value: string;
 }
 
-/** The lists of flags, by the cluster variable's field for each component. */
 export const argLists = ["kubeletArgs", "apiServerArgs", "controllerManagerArgs", "schedulerArgs"] as const;
 export type ArgList = (typeof argLists)[number];
 
@@ -52,7 +48,6 @@ export const argListNames: Record<ArgList, string> = {
   schedulerArgs: "Scheduler flags",
 };
 
-/** What the nodeCustomisation variable holds, as the form edits it. */
 export interface NodeCustomisation {
   files: NodeFile[];
   commands: NodeCommand[];
@@ -60,12 +55,9 @@ export interface NodeCustomisation {
   apiServerArgs: NodeArg[];
   controllerManagerArgs: NodeArg[];
   schedulerArgs: NodeArg[];
-  /** The ConfigMap of the audit policy, named. */
   auditConfigMap: string;
-  /** The Secret of the audit webhook's kubeconfig, and its key. */
   webhookSecret: string;
   webhookKey: string;
-  /** An inline audit policy that kubectl set. The interface keeps it as it is. */
   inlinePolicy: unknown;
 }
 
@@ -96,7 +88,6 @@ const dnsName = /^[a-z0-9](?:[-a-z0-9.]*[a-z0-9])?$/u;
 const keyName = /^[-._a-zA-Z0-9]+$/u;
 const flagName = /^[a-z][a-z0-9-]*$/u;
 
-/** pathProblem says what is wrong with a file's path, or undefined where it holds. */
 export function pathProblem(path: string): string | undefined {
   if (path === "") {
     return "Enter a path";
@@ -110,7 +101,6 @@ export function pathProblem(path: string): string | undefined {
   return path.endsWith("/") ? "Name a file, not a folder" : undefined;
 }
 
-/** secretNameProblem says what is wrong with the name of a Secret or ConfigMap. */
 export function objectNameProblem(name: string): string | undefined {
   if (name === "") {
     return "Enter a name";
@@ -118,7 +108,6 @@ export function objectNameProblem(name: string): string | undefined {
   return name.length > maxName || !dnsName.test(name) ? "Use lowercase letters, digits, dashes and dots" : undefined;
 }
 
-/** secretKeyProblem says what is wrong with a key inside a Secret. */
 export function secretKeyProblem(key: string): string | undefined {
   if (key === "") {
     return "Enter a key";
@@ -126,7 +115,6 @@ export function secretKeyProblem(key: string): string | undefined {
   return key.length > maxName || !keyName.test(key) ? "Use letters, digits, dashes, dots and underscores" : undefined;
 }
 
-/** fileProblem says what keeps a file from being sent. */
 export function fileProblem(f: NodeFile): string | undefined {
   const path = pathProblem(f.path);
   if (path !== undefined) {
@@ -139,7 +127,6 @@ export function fileProblem(f: NodeFile): string | undefined {
   return name === undefined ? secretKeyProblem(f.secretKey) : `Secret: ${name}`;
 }
 
-/** commandProblem says what keeps a command from being sent. */
 export function commandProblem(c: NodeCommand): string | undefined {
   if (c.run.trim() === "") {
     return "Enter a command";
@@ -147,7 +134,6 @@ export function commandProblem(c: NodeCommand): string | undefined {
   return c.run.length > maxCommandLength ? `At most ${maxCommandLength} characters` : undefined;
 }
 
-/** argProblems lists each flag's problem, in the flags' order. */
 export function argProblems(args: NodeArg[]): (string | undefined)[] {
   return args.map((a, i) => {
     if (a.name === "") {
@@ -160,7 +146,6 @@ export function argProblems(args: NodeArg[]): (string | undefined)[] {
   });
 }
 
-/** What a distribution cannot carry, which the form hides and the request leaves out. */
 export interface Carries {
   commands: boolean;
   secrets: boolean;
@@ -168,7 +153,6 @@ export interface Carries {
   webhook: boolean;
 }
 
-/** carries says what a distribution takes: Talos reads neither a Secret nor a ConfigMap and runs no commands. */
 export const carries = (talos: boolean): Carries => ({
   commands: !talos,
   secrets: !talos,
@@ -198,7 +182,6 @@ function auditProblem(v: NodeCustomisation, can: Carries): string | undefined {
   return undefined;
 }
 
-/** nodeCustomisationProblem says what keeps the settings from being sent: the counts, then the first row's. */
 export function nodeCustomisationProblem(v: NodeCustomisation, talos: boolean): string | undefined {
   const can = carries(talos);
   return (
@@ -242,7 +225,6 @@ function fileOf(f: Record<string, unknown>): NodeFile {
   };
 }
 
-/** nodeCustomisationOf reads a nodeCustomisation variable. */
 export function nodeCustomisationOf(v: unknown): NodeCustomisation {
   const r = record(v);
   const webhook = record(r["auditWebhook"]);
@@ -270,10 +252,6 @@ function fileVariable(f: NodeFile): Record<string, unknown> {
   };
 }
 
-/**
- * nodeCustomisationVariable is the settings as the API takes them, with what the distribution cannot
- * carry left out. An empty variable is {}, which a change sends to clear it.
- */
 export function nodeCustomisationVariable(v: NodeCustomisation, talos: boolean): Record<string, unknown> {
   const can = carries(talos);
   const out: Record<string, unknown> = {};
@@ -305,7 +283,6 @@ export const sameNodeCustomisation = (a: NodeCustomisation, b: NodeCustomisation
 
 const plural = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
 
-/** nodeCustomisationText sums the settings up in a line, for a summary. */
 export function nodeCustomisationText(v: NodeCustomisation): string {
   const flags = argLists.reduce((n, l) => n + v[l].length, 0);
   const audit = v.auditConfigMap !== "" || v.inlinePolicy !== undefined || v.webhookSecret !== "";
@@ -318,7 +295,6 @@ export function nodeCustomisationText(v: NodeCustomisation): string {
   return parts.length > 0 ? parts.join(", ") : "None";
 }
 
-// A short, stable tag of a text, so that an edit of a file's content shows in a plan without the text.
 function tag(s: string): string {
   let h = fnvOffset;
   for (const ch of s) {
@@ -327,7 +303,6 @@ function tag(s: string): string {
   return (h >>> 0).toString(hexRadix).padStart(tagWidth, "0");
 }
 
-// The 32-bit FNV-1a offset and prime.
 const fnvOffset = 2_166_136_261;
 const fnvPrime = 16_777_619;
 const hexRadix = 16;
@@ -340,7 +315,6 @@ const flagKinds: Record<ArgList, string> = {
   schedulerArgs: "Scheduler flag",
 };
 
-/** Each item of a customisation by what identifies it, with the line that says what it holds. */
 function nodeItems(v: NodeCustomisation): Map<string, string> {
   const items = new Map<string, string>();
   for (const f of v.files) {
@@ -369,11 +343,6 @@ function nodeItems(v: NodeCustomisation): Map<string, string> {
   return items;
 }
 
-/**
- * nodeCustomisationChanges says, one line per item, what a change of the customisation adds,
- * removes or alters. The two lists are as long as each other, so that line n of one pairs with
- * line n of the other, and a missing side reads as a dash.
- */
 export function nodeCustomisationChanges(
   was: NodeCustomisation,
   now: NodeCustomisation,

@@ -5,10 +5,8 @@ import { list } from "./network";
 import { Field } from "./ui";
 import { flag, record, records, text, texts } from "./values";
 
-/** How a remote write target or an external Alertmanager is signed in to. */
 export type Auth = "none" | "basic" | "bearer";
 
-/** The monitoring add-on's alert receivers, remote write target and external Alertmanagers. */
 export interface AlertingForm {
   email: { on: boolean; smarthost: string; from: string; to: string; username: string; requireTLS: boolean };
   webhook: boolean;
@@ -18,7 +16,6 @@ export interface AlertingForm {
   external: { on: boolean; urls: string; auth: Auth; username: string };
 }
 
-/** Values typed for credentials the form stores once the cluster exists, by purpose. */
 export type AlertingSecrets = Record<string, Record<string, string>>;
 
 export const newAlerting = (): AlertingForm => ({
@@ -32,7 +29,6 @@ export const newAlerting = (): AlertingForm => ({
 
 const authOf = (v: unknown): Auth => (v === "basic" || v === "bearer" ? v : "none");
 
-/** alertingOf reads the settings out of a cluster's monitoring variable. */
 export function alertingOf(monitoring: unknown): AlertingForm {
   const m = record(monitoring);
   const a = newAlerting();
@@ -90,7 +86,6 @@ export function alertingOf(monitoring: unknown): AlertingForm {
 const minFromLength = 3;
 const smarthostPattern = /^[^\s:]+:\d{1,5}$/u;
 
-/** emailProblems say what the class would refuse in the email receiver, by field. None while it is off. */
 export function emailProblems(a: AlertingForm): { smarthost?: string; from?: string; to?: string } {
   const { email } = a;
   if (!email.on) {
@@ -103,7 +98,6 @@ export function emailProblems(a: AlertingForm): { smarthost?: string; from?: str
   };
 }
 
-/** alertingProblem is the first reason the alerting settings cannot be sent, if any. */
 export const alertingProblem = (a: AlertingForm): string | undefined => Object.values(emailProblems(a))[0];
 
 function receivers(a: AlertingForm): Record<string, unknown>[] {
@@ -138,7 +132,6 @@ function receivers(a: AlertingForm): Record<string, unknown>[] {
 const signIn = (auth: Auth, username: string): Record<string, unknown> =>
   auth === "none" ? {} : { auth, ...(auth === "basic" && { username }) };
 
-/** alertingVariable are the monitoring variable's keys the settings make, none for what is off. */
 export function alertingVariable(a: AlertingForm): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   const to = receivers(a);
@@ -154,7 +147,6 @@ export function alertingVariable(a: AlertingForm): Record<string, unknown> {
   return out;
 }
 
-/** The credential each setting stores, by purpose, and what it holds. */
 const credentials = {
   "alerts-email": { label: "Mail password", keys: [{ key: "password", label: "Password" }] },
   "alerts-webhook": {
@@ -170,10 +162,8 @@ const credentials = {
   "external-alertmanager": { label: "Alertmanager secret", keys: [{ key: "secret", label: "Password or token" }] },
 } as const satisfies Record<string, { label: string; keys: CredentialKey[] }>;
 
-/** AlertingPurpose is a purpose of a credential the settings store. */
 export type AlertingPurpose = keyof typeof credentials;
 
-/** alertingPurposes are the credentials the settings in use need. */
 export function alertingPurposes(a: AlertingForm): AlertingPurpose[] {
   const needed: AlertingPurpose[] = [];
   if (a.email.on && a.email.username !== "") {
@@ -197,7 +187,6 @@ export function alertingPurposes(a: AlertingForm): AlertingPurpose[] {
   return needed;
 }
 
-/** alertingText says in a line what the settings send where. */
 export function alertingText(a: AlertingForm): string {
   const parts = [
     a.email.on && "email",
@@ -210,7 +199,6 @@ export function alertingText(a: AlertingForm): string {
   return parts.length === 0 ? "" : parts.join(", ");
 }
 
-/** pendingAlerting are the credentials the form holds, to store once the cluster exists. */
 export function pendingAlerting(
   a: AlertingForm,
   secrets: AlertingSecrets,
@@ -260,13 +248,8 @@ function AuthFields({
   );
 }
 
-/** What a setting's credential is called when it is rendered: its purpose, label and values. */
 export type RenderCredential = (purpose: AlertingPurpose, label: string, keys: CredentialKey[]) => ReactNode;
 
-/**
- * AlertingFields chooses where the monitoring add-on sends alerts and samples. renderCredential is
- * how a credential is entered: in the wizard a field of its own, on a running cluster the stored one.
- */
 export function AlertingFields({
   value,
   onChange,

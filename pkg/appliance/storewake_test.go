@@ -35,12 +35,8 @@ func zonesToken() *corev1.Secret {
 	}
 }
 
-// standInToken stands in for the token the module makes. testdata/storage-zones-values.yaml holds
-// it too, base64.
 const standInToken = "fake"
 
-// zoned is a management node in the region with the zone labels given, each set to zone. Its
-// SMBIOS UUID is its name, so that hostsAt's keys name the nodes.
 func zoned(name, zone string, labels ...string) *corev1.Node {
 	n := &corev1.Node{
 		Name: name, Labels: map[string]string{corev1.LabelTopologyRegion: "kubehenge"},
@@ -52,14 +48,11 @@ func zoned(name, zone string, labels ...string) *corev1.Node {
 	return n
 }
 
-// Zone labels for zoned.
 var (
 	zoneOnly = []string{corev1.LabelTopologyZone}
 	withBeta = []string{corev1.LabelTopologyZone, corev1.LabelFailureDomainBetaZone}
 )
 
-// hostsAt stands in for Proxmox VE, which says where each VM runs, and fails a token it never gave.
-// hosts maps each VM's SMBIOS UUID to its Proxmox VE node.
 func hostsAt(t *testing.T, hosts map[string]string) backupstore.VMReader {
 	t.Helper()
 	return func(_ context.Context, token string) (*backupstore.VMIndex, error) {
@@ -74,8 +67,6 @@ func hostsAt(t *testing.T, hosts map[string]string) backupstore.VMReader {
 	}
 }
 
-// On a node's own storage the store sleeps, so that its disk is attached to a node VM only while a
-// backup or recovery runs. A wake waits for the pod, and the store goes back to sleep after.
 func TestTheStoreSleepsBetweenBackupsOnLocalStorage(t *testing.T) {
 	t.Parallel()
 	kube := fake.NewClientset(storeDeployment(0, "0"), zonesToken())
@@ -118,7 +109,6 @@ func TestTheStoreSleepsBetweenBackupsOnLocalStorage(t *testing.T) {
 	}
 }
 
-// On shared storage the store stays up, and a wake that cannot see it start gives up with ctx.
 func TestTheStoreStaysUpOnSharedStorage(t *testing.T) {
 	t.Parallel()
 	up := storeDeployment(1, "1")
@@ -148,9 +138,6 @@ func TestTheStoreStaysUpOnSharedStorage(t *testing.T) {
 	}
 }
 
-// HA or an administrator moved a node VM from pve1 to pve2. Its node still says pve1, and the store
-// would land there and fail to attach a disk on pve1's own storage. The wake corrects the label,
-// the beta one too where the node has it, before the store starts.
 func TestAMovedNodeVMsZoneIsCorrectedBeforeTheStoreWakes(t *testing.T) {
 	t.Parallel()
 	ready := storeDeployment(0, "0")
@@ -202,7 +189,6 @@ func TestAMovedNodeVMsZoneIsCorrectedBeforeTheStoreWakes(t *testing.T) {
 		t.Error("correcting the zone dropped the node's region label")
 	}
 
-	// Without the token the wake cannot tell where the VMs run, and does not start the store.
 	blind := fake.NewClientset(storeDeployment(0, "0"), zoned("mgmt-cp-0", "pve1", zoneOnly...))
 	short, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
 	defer cancel()
@@ -214,8 +200,6 @@ func TestAMovedNodeVMsZoneIsCorrectedBeforeTheStoreWakes(t *testing.T) {
 	}
 }
 
-// One management VM is gone, lost with its host's disk, and its node stays. The backups go on while
-// a VM runs on the node that holds the disk, and stop, naming that node, once none does.
 func TestAWakeGoesOnWithOneManagementVMGone(t *testing.T) {
 	t.Parallel()
 	sleeping := func() *appsv1.Deployment {
@@ -266,8 +250,6 @@ func TestAWakeGoesOnWithOneManagementVMGone(t *testing.T) {
 	}
 }
 
-// The machine config sets only the region, so each apply leaves the zones to the appliance. It
-// adds the zone a new node lacks and moves a stale one, through the admin kubeconfig.
 func TestAnApplyLabelsTheManagementNodesZones(t *testing.T) {
 	t.Parallel()
 	a, _ := newAppliance(t)
@@ -300,7 +282,6 @@ func TestAnApplyLabelsTheManagementNodesZones(t *testing.T) {
 		}
 	}
 
-	// A node of unknown zone fails no apply. The job's log says which one.
 	a.vmHosts = hostsAt(t, map[string]string{"mgmt-cp-0": "pve2"})
 	if err := a.Apply(settings("pve1"), passphrase, ticket(), func(context.Context, []byte) error { return nil }); err != nil {
 		t.Fatal(err)

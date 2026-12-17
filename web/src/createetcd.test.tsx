@@ -21,7 +21,6 @@ import {
 import type { ClusterClass } from "./types";
 import { check } from "./writing";
 
-// The zone backups start in, which snapshots start in too.
 const browserZone = (): string => newBackupFields().timeZone;
 
 const targets = JSON.stringify([
@@ -52,7 +51,6 @@ const withoutVariable = classOf("rke2", targets, ["backups"]);
 
 const key = { accessKeyID: "AKIA", secretAccessKey: "secret" };
 
-// hintTexts are the texts of the hints rendered in root.
 const hintTexts = (root: ParentNode): string[] => [...root.querySelectorAll("p.hint")].map((p) => p.textContent ?? "");
 
 const filledForm = (c: ClusterClass, patch: Partial<Form> = {}): Form =>
@@ -135,7 +133,6 @@ describe("a new cluster's etcd snapshots", () => {
     });
     expect(Object.fromEntries(summary(form, bare))["etcd snapshots"]).toMatch(/to the backup volume/u);
     expect(pendingCredentials(form, bare)).toStrictEqual([]);
-    // Half a key typed for a bucket before is neither asked for nor stored.
     const halfKey = filledForm(bare, { noSharedKey: true, backupKey: { accessKeyID: "AK", secretAccessKey: "" } });
     expect(fieldProblems("Add-ons", halfKey, bare)).toStrictEqual({});
     expect(pendingCredentials(halfKey, bare)).toStrictEqual([]);
@@ -205,7 +202,6 @@ describe("a new cluster's etcd snapshots", () => {
       timeZone: browserZone(),
       keep: 30,
     });
-    // The key travels beside the variables, which the cluster object keeps.
     expect(JSON.stringify(request(form, rke2).variables)).not.toContain("secret");
     expect(request({ ...form, etcdSnapshots: false }, rke2).variables).not.toHaveProperty("etcdSnapshots");
   });
@@ -264,8 +260,6 @@ describe("a new cluster's etcd snapshots", () => {
   });
 });
 
-// Step keeps the form as the wizard does: the key and targets are filled in by withBackupChoices
-// and a field's problem shows once Next was pressed.
 function Step({
   cls,
   canTrust = true,
@@ -318,7 +312,6 @@ describe("the add-ons step", () => {
     const { container } = render(<Step cls={kubeadm} />);
     const snapshots = screen.getByLabelText("Take etcd snapshots");
     expect(snapshots).toBeChecked();
-    // Backups are off, so every field below is the snapshots' own.
     const inside = screen;
     expect(inside.getByLabelText("Target")).toHaveValue("store");
     expect(inside.getByLabelText("Schedule")).toHaveValue("0 */12 * * *");
@@ -331,7 +324,6 @@ describe("the add-ons step", () => {
     await user.type(inside.getByLabelText("Snapshots to keep"), "0");
     expect(inside.getByLabelText("Snapshots to keep")).toHaveAccessibleDescription("A whole number from 1 to 1000");
 
-    // Backups take the key into their own block, so it is entered once.
     await user.click(screen.getByLabelText("Back up with Velero"));
     expect(screen.getAllByLabelText("Access key ID")).toHaveLength(1);
     await expectNoViolations(container, "the add-ons step with backups and etcd snapshots on");

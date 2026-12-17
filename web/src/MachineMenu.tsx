@@ -7,7 +7,6 @@ import { SilenceItems } from "./silence";
 import type { Block, Cluster, Machine } from "./types";
 import { Dialog, ErrorBox, MenuGroup, RowMenu, errorMessage } from "./ui";
 
-/** MachineSilence is the Silence group of a machine row's menu. */
 export function MachineSilence({
   cluster: c,
   machine: m,
@@ -47,7 +46,6 @@ const asks: Record<string, (ns: string, name: string, machine: string) => Promis
   Forget: api.forgetMachine,
 };
 
-// askText says what the action does to the machine, before it is confirmed.
 function askText(verb: string, c: Cluster, m: Machine): string {
   if (verb === "Replace") {
     return m.role === "control-plane"
@@ -63,7 +61,6 @@ function askText(verb: string, c: Cluster, m: Machine): string {
   return "Forgets the machine, not its VM. Delete the VM in Proxmox VE yourself if it remains.";
 }
 
-/** rebootText says what a reboot does, and warns while the cluster is changing under it. */
 export function rebootText(c: Cluster): string {
   const moving = blockOf(c.blocked, "scale") !== undefined && !c.deleting;
   return moving
@@ -71,8 +68,6 @@ export function rebootText(c: Cluster): string {
     : "Shuts the VM down and starts it again. Its pods stop until the node is back.";
 }
 
-// rowBlocks is what keeps a machine's Replace and Delete off, said once each in the menu itself so
-// that no hover is needed: the server's reason, else the pool's autoscaling, else the user's rights.
 function rowBlocks(
   m: Machine,
   off: { rights: string | undefined; autoscaled: boolean; going: boolean },
@@ -188,7 +183,6 @@ export function MachineActions({
   );
 }
 
-/** MachineAsk asks before a machine is replaced, deleted, rebooted or forgotten, and then does it. */
 export function MachineAsk({
   cluster: c,
   machine: m,

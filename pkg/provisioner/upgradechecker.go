@@ -14,7 +14,6 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
-// KubeMetrics opens the /metrics of the API server a client reaches.
 func KubeMetrics(kube kubernetes.Interface) MetricsSource {
 	return func(ctx context.Context) (io.ReadCloser, error) {
 		body, err := kube.CoreV1().RESTClient().Get().AbsPath("/metrics").Stream(ctx)
@@ -25,22 +24,17 @@ func KubeMetrics(kube kubernetes.Interface) MetricsSource {
 	}
 }
 
-// UpgradeChecker reads what an upgrade of a workload cluster would run into inside it.
 type UpgradeChecker interface {
 	Check(ctx context.Context, cluster *clusterv1.Cluster, target string) UpgradeFindings
 }
 
-// upgradeCheckTimeout bounds one cluster's check: the metrics are a few MiB.
 const upgradeCheckTimeout = time.Minute
 
-// IdentityChecker reads a workload cluster as its health identity, with the token Kubehenge keeps
-// in the identity's Secret beside the Cluster.
 type IdentityChecker struct {
 	Reader client.Reader
 	Now    func() time.Time
 }
 
-// Check implements UpgradeChecker.
 func (k *IdentityChecker) Check(ctx context.Context, cluster *clusterv1.Cluster, target string) UpgradeFindings {
 	unread := func(why string) UpgradeFindings {
 		return UpgradeFindings{RemovedAPIs: []RemovedAPI{}, Webhooks: []RiskyWebhook{}, Unchecked: []string{why}}

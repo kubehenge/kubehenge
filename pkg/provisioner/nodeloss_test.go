@@ -14,8 +14,6 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
-// deleting has Cluster API start deleting a machine and capmox hold its ProxmoxMachine on the
-// finalizer, as it does while the VM cannot be destroyed.
 func (f *vmFixture) deleting() {
 	f.t.Helper()
 	ctx := f.t.Context()
@@ -43,7 +41,6 @@ func (f *vmFixture) proxmoxMachine(name string) *unstructured.Unstructured {
 	return pm
 }
 
-// waitingOnCapmox tells whether the machine's ProxmoxMachine is still there on capmox's finalizer.
 func (f *vmFixture) waitingOnCapmox() bool {
 	f.t.Helper()
 	pm := &unstructured.Unstructured{}
@@ -91,7 +88,6 @@ func proxmoxClusterObject() *unstructured.Unstructured {
 	return pc
 }
 
-// addLocations gives web a ProxmoxCluster that records where web-cp-1 (the deleting machine) and web-cp-0 run.
 func (f *vmFixture) addLocations() {
 	f.t.Helper()
 	pc := proxmoxClusterObject()
@@ -113,7 +109,6 @@ func (f *vmFixture) addLocations() {
 	}
 }
 
-// located lists the machines the ProxmoxCluster records.
 func (f *vmFixture) located() []string {
 	f.t.Helper()
 	pc := proxmoxClusterObject()
@@ -130,7 +125,6 @@ func (f *vmFixture) located() []string {
 	return names
 }
 
-// stallAge moves the clock to age after the machine began deleting.
 func (f *vmFixture) stallAge(age time.Duration) {
 	f.t.Helper()
 	f.now = f.machine(heldSecond).DeletionTimestamp.Add(age)

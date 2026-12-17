@@ -1,9 +1,4 @@
 #!/bin/sh
-# Unit test of the copy a node of kubeadm, RKE2 or k3s keeps of its boot's journals for the guest
-# agent to hand out (pkg/templates/node/boot-log.sh): stand-ins for journalctl and systemctl, and a
-# node with kubelet and RKE2's server, then one with k3s alone.
-#
-#   test/unit/boot-log.sh
 set -eu
 
 here=$(dirname "$0")
@@ -15,7 +10,6 @@ mkdir "${bin}"
 trap 'rm -rf "${root}"' EXIT
 
 passes=0 failures=0
-# has <what> <text>: whether the copy holds the text.
 has() {
     if grep -qF -- "$2" "${dir}/boot.log"; then
         passes=$((passes + 1))
@@ -25,7 +19,6 @@ has() {
         failures=$((failures + 1))
     fi
 }
-# lacks <what> <text>: whether the copy leaves the text out.
 lacks() {
     if grep -qF -- "$2" "${dir}/boot.log"; then
         printf 'FAIL: %s\n  wanted the copy not to say: %s\n' "$1" "$2"
@@ -34,7 +27,6 @@ lacks() {
         passes=$((passes + 1))
     fi
 }
-# truth <what> <command>...: whether the command succeeds.
 truth() {
     what=$1
     shift
@@ -46,13 +38,11 @@ truth() {
     fi
 }
 
-# journalctl says what it was asked, then a line far longer than any the copy keeps.
 cat > "${bin}/journalctl" << 'EOF'
 #!/bin/sh
 echo "journalctl $*"
 printf 'long:%04000d\n' 0
 EOF
-# systemctl knows the units in UNITS.
 cat > "${bin}/systemctl" << 'EOF'
 #!/bin/sh
 [ "$1" = cat ] || exit 2
@@ -84,7 +74,6 @@ truth "no line is longer than a KiB" [ -z "${longer}" ]
 truth "the long lines are kept, cut" grep -q '^long:0' "${dir}/boot.log"
 truth "nothing half-written is left beside it" [ ! -e "${dir}/.boot.log.next" ]
 
-# Only where the file system keeps modes, which Windows' does not.
 chmod 600 "${root}/bin/systemctl"
 kept=$(stat -c %a "${root}/bin/systemctl")
 if [ "${kept}" = 600 ]; then

@@ -11,8 +11,6 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/backupstore"
 )
 
-// A look at the clusters' snapshots holds the store for LookLife alone, so that the disk detaches
-// soon after the Backups page closes. The appliance's own backups keep the long life.
 func TestALookAtTheSnapshotsHoldsTheStoreBriefly(t *testing.T) {
 	t.Parallel()
 	a, _ := newAppliance(t)
@@ -36,13 +34,9 @@ func TestALookAtTheSnapshotsHoldsTheStoreBriefly(t *testing.T) {
 	}
 }
 
-// The controller wakes the store for the clusters' etcd snapshots without the appliance, and the
-// appliance wakes it for its own backups. Each holds it awake under its own request, so that a
-// snapshot ending leaves it up through the appliance's backup, and it sleeps once both are done.
 func TestTheApplianceAndTheControllerShareTheStore(t *testing.T) {
 	t.Parallel()
 	a := &Appliance{vmHosts: hostsAt(t, nil)}
-	// The store's pod is ready as soon as it is started.
 	store := storeDeployment(0, "0")
 	store.Status.ReadyReplicas = 1
 	kube := fake.NewClientset(store, zonesToken())

@@ -7,7 +7,6 @@ import (
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 )
 
-// A restore that changed the cluster says what it leaves alone.
 func TestEtcdRestoreSaysVolumesAreNotRestored(t *testing.T) {
 	t.Parallel()
 	run := &restoreRun{cluster: &clusterv1.Cluster{}}

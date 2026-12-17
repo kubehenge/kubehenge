@@ -9,7 +9,6 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
 )
 
-// Certificates being renewed are under way. Ones that are not are a warning that says how.
 func TestHealthSaysCertificatesExpire(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -31,7 +30,6 @@ func TestHealthSaysCertificatesExpire(t *testing.T) {
 	}
 }
 
-// A failing etcd snapshot is a warning that leads to the backups view. A good one adds nothing.
 func TestHealthSaysEtcdSnapshotFails(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -49,8 +47,6 @@ func TestHealthSaysEtcdSnapshotFails(t *testing.T) {
 	}
 }
 
-// A VM paused by a disk error and a storage that is full are errors. A VM paused by hand, a
-// storage nearly full and an upgrade Rancher holds are warnings. One a Talos upgrade holds is under way.
 func TestHealthSaysVMsStorageAndHeldUpgrades(t *testing.T) {
 	t.Parallel()
 	const (

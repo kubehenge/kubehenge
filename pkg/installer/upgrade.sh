@@ -1,17 +1,4 @@
 #!/bin/sh
-# An upgrade as it runs in the container, under the interface's job lock, once the installer pushed
-# the new release beside the old: it sets the installed software aside, puts the new in place and
-# restarts the interface on it. Should the interface not serve and keep running, the check the
-# appliance's own updater makes, it puts the old software back and restarts that.
-#   sh -c "$(cat upgrade.sh)" sh <root> <container ID> <true|false|""> <units> [<API URL> [<trusted proxies> [<time servers>]]]
-# <root> is "" but in the tests; the third argument stops (true) or starts (false) the checks of
-# the API's certificate, or leaves them. An API URL replaces the one the appliance reaches Proxmox
-# VE at. The trusted proxies, a comma-separated list, replace the reverse proxies the interface
-# trusts, and the time servers, also comma-separated, replace the ones the management cluster's
-# settings fall back to. Each leaves its setting when empty. Exits 76 rolled back, with the reason on standard
-# output, and 77 when putting the old software back failed too. An upgrade of its own that was cut
-# off in the middle it undoes first. One the appliance's updater left it refuses with 78, as the
-# interface's next start undoes that.
 set -eu
 R=${1} ctid=${2} insecure=${3} units=${4} url=${5:-} proxies=${6:-} timeservers=${7:-}
 aside=${R}/usr/local/share/.kubehenge-rollback bin=${R}/usr/local/bin share=${R}/usr/local/share
@@ -24,7 +11,6 @@ roll_back() {
     if [ -e "${aside}/tofu" ]; then
         cp -p "${aside}/tofu" "${bin}/tofu.old" && mv -f "${bin}/tofu.old" "${bin}/tofu" || return 1
     fi
-    # Without it, the old share directory was never moved.
     if [ -e "${aside}/share" ]; then
         rm -rf "${share}/kubehenge" && mv "${aside}/share" "${share}/kubehenge" || return 1
     fi
@@ -50,7 +36,6 @@ roll_back() {
     rm -rf "${aside}"
 }
 
-# What an upgrade cut off in the middle set aside is the only copy of the old software.
 if [ -e "${aside}/pending.json" ]; then
     echo "an upgrade by the updater in the appliance was cut off in the middle"
     exit 78
@@ -78,7 +63,6 @@ if [ -e "${ca}.new" ]; then
     cp -p "${ca}" "${aside}/proxmox-ca.pem"
     [ ! -e "${trusted}" ] || cp -p "${trusted}" "${aside}/proxmox-ca.crt"
 fi
-# From here until the new release serves, the old one is all in ${aside}.
 echo "${ca_changed}" > "${aside}/shell-pending"
 
 tar -xf "${R}/tmp/share.tar" -C "${share}/kubehenge.new" && rm "${R}/tmp/share.tar"
@@ -135,7 +119,6 @@ fi
 systemctl daemon-reload
 systemctl enable --now kubehenge-update.path kubehenge-headlamp-env.path > /dev/null 2>&1
 systemctl restart kubehenge.service
-# The next visit starts the new Headlamp.
 systemctl stop kubehenge-headlamp.service
 
 if reason=$("${bin}/kubehenge" appliance health --quiet --cert "${R}/etc/kubehenge/tls.crt" 2>&1); then

@@ -1,19 +1,4 @@
 #!/bin/sh
-# Sourced by test/e2e/ci/run.sh and test/unit/nightly.sh.
-#
-# variant <test>: the settings an end-to-end test's name carries, as exports to evaluate. A workload
-# distribution's test (kubeadm, rke2, k3s, talos), the halves of rke2's and k3s's (rke2-etcd,
-# rke2-machines and so on) and its add-on parts (kubeadm-addons-a and so on) take options after
-# their name, each after a +: its CNI, its node OS as one word such as rocky-10, cis-off for a
-# cluster without CIS hardening, dual-stack for IPv4 and IPv6 with IPv4 first, or ipv6-first for both
-# with IPv6 first, and for RKE2 and k3s github-releases, which leaves the lane without the runner's
-# release mirror, as in kubeadm+calico+rocky-10+cis-off or rke2+cilium+dual-stack; the test
-# itself is the name before the first +. Every test run.sh applies a management cluster for takes
-# management-<MiB>, its node's memory, as in management-cluster-upgrade+management-3584. The appliance
-# and the workload tests take one of tls-inspection (the guests' HTTPS goes through a proxy that
-# re-signs it), proxy (only a proxy that tunnels leads out) or proxy-inspecting (only a proxy that
-# re-signs leads out), and the appliance also tls-inspection-recovery (the first setup lacks the Site
-# CA), as in appliance+proxy. Refuses an option it does not know, or one the test does not take.
 variant() {
     variant_test=${1%%+*}
     [ "$1" != "${variant_test}" ] || return 0
@@ -33,7 +18,6 @@ variant() {
     set -- ${1#*+}
     IFS=${variant_ifs}
     for variant_option in "$@"; do
-        # What is printed is evaluated.
         case ${variant_option} in
             '' | *[!a-z0-9.-]*)
                 echo "option '${variant_option}' of test ${variant_test} is not a word of a-z, 0-9, . and -" >&2

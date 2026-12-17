@@ -32,89 +32,52 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/templates"
 )
 
-// TalosUpgradeFailedAnnotation records why the last node upgrade failed: "<node> to <release> at
-// <time>: <why>". While it is there no node of the cluster is upgraded. Removing it tries again.
 const TalosUpgradeFailedAnnotation = "kubehenge.dev/talos-upgrade-failed"
 
-// talosSkipRemediation is the value of Cluster API's skip-remediation annotation on the Machine of a
-// node that reboots for its upgrade, so that the health check does not replace it while it boots.
-// Only a value of this is ever removed by the upgrader, a host hold's or an administrator's stays.
 const talosSkipRemediation = "kubehenge.dev/talos-upgrade"
 
 const kindDaemonSet = "DaemonSet"
 
 const (
-	// talosWaitInterval is how often a held drain, or the wait for StatefulSets, looks again.
-	talosWaitInterval = 10 * time.Second
-	// talosInstallTimeout bounds pulling the installer and writing it to disk, however steadily
-	// the node reports progress.
+	talosWaitInterval   = 10 * time.Second
 	talosInstallTimeout = 15 * time.Minute
-	// talosInstallTries is how often a node's install is tried before its upgrade fails, when it
-	// fails as a network or a busy node may: before the reboot nothing on the node has changed.
-	talosInstallTries = 4
-	// talosRetryAfter is the wait before an install's second try, doubled for each try after.
-	talosRetryAfter = time.Minute
-	// talosMachineCheck is how often the machine of a node being installed is checked for still
-	// being there.
-	talosMachineCheck = 5 * time.Second
-	// talosBootTimeout is how long a rebooted node has to come up Ready on the new release. Talos
-	// boots the release before when the new one fails to, so one Ready on the old release past
-	// this has been rolled back.
-	talosBootTimeout = 15 * time.Minute
-	// talosQuorumWait is how long one node's upgrade waits for etcd before it fails.
-	talosQuorumWait = time.Hour
+	talosInstallTries   = 4
+	talosRetryAfter     = time.Minute
+	talosMachineCheck   = 5 * time.Second
+	talosBootTimeout    = 15 * time.Minute
+	talosQuorumWait     = time.Hour
 )
 
-// TalosImages are where Talos releases come from.
 type TalosImages interface {
 	TalosInstaller(ctx context.Context, version string) (string, error)
 	TalosReleases(ctx context.Context) ([]string, error)
 }
 
-// NodeDrainer moves a workload cluster's pods off a node and lets them back.
 type NodeDrainer interface {
-	// Drain cordons the node and evicts its pods. It returns ErrDrainTimeout once o.Timeout has run
-	// out with pods left.
 	Drain(ctx context.Context, c *clusterv1.Cluster, node string, o DrainOptions) error
 	Uncordon(ctx context.Context, c *clusterv1.Cluster, node string) error
-	// ShortStatefulSets names each StatefulSet with a ready pod on the node and fewer ready replicas
-	// than it wants.
 	ShortStatefulSets(ctx context.Context, c *clusterv1.Cluster, node string) ([]string, error)
 }
 
-// TalosUpgrader upgrades the nodes of Talos clusters in place to their talosVersion, one node at a
-// time, the control plane first, through Talos's own upgrade: the installer of the release is
-// written to the node's disk, the node is drained and reboots into it, and Talos boots the release
-// before if the new one fails to come up. A node more than one minor version behind steps through
-// the newest release of each minor version between. Only a settled cluster starts a node's
-// upgrade, and BeforeClusterUpgrade holds a Kubernetes upgrade while one is under way.
 type TalosUpgrader struct {
-	Client client.Client
-	// Reader reads the talosconfig Secrets, past any cache.
+	Client         client.Client
 	Reader         client.Reader
 	ClassNamespace string
 	Images         TalosImages
 	Dial           TalosDialer
 	Nodes          NodeDrainer
-	// Events reports each node's upgrade on its Cluster. It may be nil.
-	Events   events.EventRecorder
-	Interval time.Duration
-	Now      func() time.Time
-	// MachineCheck is how often a node's machine is checked while the node installs. Zero is
-	// talosMachineCheck.
-	MachineCheck time.Duration
-	// WaitInterval is how often a held drain, or the wait for StatefulSets, looks again. Zero is
-	// talosWaitInterval.
-	WaitInterval time.Duration
+	Events         events.EventRecorder
+	Interval       time.Duration
+	Now            func() time.Time
+	MachineCheck   time.Duration
+	WaitInterval   time.Duration
 
 	mu   sync.Mutex
 	busy map[types.NamespacedName]bool
 }
 
-// NeedLeaderElection implements manager.LeaderElectionRunnable: one replica upgrades.
 func (*TalosUpgrader) NeedLeaderElection() bool { return true }
 
-// Start implements manager.Runnable.
 func (u *TalosUpgrader) Start(ctx context.Context) error {
 	t := time.NewTicker(u.Interval)
 	defer t.Stop()
@@ -130,8 +93,6 @@ func (u *TalosUpgrader) Start(ctx context.Context) error {
 	}
 }
 
-// RunOnce looks at every Talos cluster once. A node's upgrade runs on beside the next looks, which
-// pass over its cluster until it is done, and running counts the upgrades started.
 func (u *TalosUpgrader) RunOnce(ctx context.Context, running *sync.WaitGroup) {
 	log := ctrl.LoggerFrom(ctx).WithName("talos-upgrader")
 	var list clusterv1.ClusterList
@@ -183,17 +144,12 @@ func (u *TalosUpgrader) markDone(c *clusterv1.Cluster) {
 	delete(u.busy, client.ObjectKeyFromObject(c))
 }
 
-// talosProgress is a node upgrade under way, as TalosUpgradingAnnotation records it.
 type talosProgress struct {
 	node, release string
-	// since is when the upgrade, or its last try, started.
-	since time.Time
-	// tries counts the installs that failed as a network or a busy node may, to be tried again.
-	tries int
-	// installed is whether the release is written to the node's disk.
-	installed bool
-	// rebooted is when the node was told to reboot into the release. It is zero before.
-	rebooted time.Time
+	since         time.Time
+	tries         int
+	installed     bool
+	rebooted      time.Time
 }
 
 var talosProgressFormat = regexp.MustCompile(`^(\S+) to (v\d+\.\d+\.\d+) since (\S+?)(?:, try (\d+))?(?:, (installed))?(?:, rebooted at (\S+))?$`)
@@ -238,8 +194,6 @@ func (p *talosProgress) String() string {
 	return s
 }
 
-// retryAt is when an install that failed is tried again: at once the first time, as after a
-// restart of the controller, then a minute after, two, four.
 func (p *talosProgress) retryAt() time.Time {
 	if p.tries == 0 {
 		return p.since
@@ -247,25 +201,20 @@ func (p *talosProgress) retryAt() time.Time {
 	return p.since.Add(talosRetryAfter << (p.tries - 1))
 }
 
-// talosStep is a node's upgrade to start or carry on with.
 type talosStep struct {
 	talosProgress
 
 	address string
-	// machine is the name of the node's Machine.
 	machine string
-	// pool is the worker pool of the node's Machine, empty for a control plane's.
-	pool string
+	pool    string
 }
 
-// talosStepOf is the upgrade of the node of machine m, at the progress p.
 func talosStepOf(p *talosProgress, m *clusterv1.Machine) *talosStep {
 	return &talosStep{talosProgress: *p, address: machineAddress(m), machine: m.Name, pool: m.Labels[clusterv1.ClusterTopologyMachineDeploymentNameLabel]}
 }
 
 var talosOSImage = regexp.MustCompile(`^Talos \((v\d+\.\d+\.\d+)\)$`)
 
-// MachineTalos is the Talos release a machine's node runs, as its kubelet reports it.
 func MachineTalos(m *clusterv1.Machine) (string, bool) {
 	if m.Status.NodeInfo == nil {
 		return "", false
@@ -286,7 +235,6 @@ func machineAddress(m *clusterv1.Machine) string {
 	return ""
 }
 
-// look follows the node upgrade under way, and returns the one to start or carry on with.
 func (u *TalosUpgrader) look(ctx context.Context, c *clusterv1.Cluster) (*talosStep, error) {
 	machines, err := u.machines(ctx, c)
 	if err != nil {
@@ -328,11 +276,9 @@ func (u *TalosUpgrader) look(ctx context.Context, c *clusterv1.Cluster) (*talosS
 		}
 		return talosStepOf(&p, m), nil
 	}
-	return nil, u.waitNote(ctx, c) // every node runs the release
+	return nil, u.waitNote(ctx, c)
 }
 
-// machineWait is what a settled cluster's machine m is waited for, or "" when it is up. A machine going
-// as the cluster scales down or replaces it is gone soon, so such a wait is short.
 func machineWait(m *clusterv1.Machine, running bool) string {
 	switch {
 	case !m.DeletionTimestamp.IsZero():
@@ -343,7 +289,6 @@ func machineWait(m *clusterv1.Machine, running bool) string {
 	return ""
 }
 
-// endMachineWait takes the start of a machine wait off the Cluster once the machine is up.
 func (u *TalosUpgrader) endMachineWait(ctx context.Context, c *clusterv1.Cluster) error {
 	if _, waited := c.Annotations[TalosMachineSinceAnnotation]; !waited {
 		return nil
@@ -351,8 +296,6 @@ func (u *TalosUpgrader) endMachineWait(ctx context.Context, c *clusterv1.Cluster
 	return u.annotate(ctx, c, map[string]any{TalosMachineSinceAnnotation: nil})
 }
 
-// holdForMachine says the upgrade waits for machine m to join or go, and fails it once the wait has
-// lasted talosQuorumWait, counted from TalosMachineSinceAnnotation.
 func (u *TalosUpgrader) holdForMachine(ctx context.Context, c *clusterv1.Cluster, m *clusterv1.Machine, target, what string) error {
 	since, fresh := u.waitStart(c, TalosMachineSinceAnnotation, m.Name)
 	if !u.Now().Before(since.Add(talosQuorumWait)) {
@@ -377,7 +320,6 @@ func (u *TalosUpgrader) holdForMachine(ctx context.Context, c *clusterv1.Cluster
 	return u.annotate(ctx, c, patch)
 }
 
-// waitNote takes the machine wait's note and start off the Cluster once nothing is waited for.
 func (u *TalosUpgrader) waitNote(ctx context.Context, c *clusterv1.Cluster) error {
 	_, noted := c.Annotations[TalosUpgradeWaitingAnnotation]
 	_, started := c.Annotations[TalosMachineSinceAnnotation]
@@ -387,7 +329,6 @@ func (u *TalosUpgrader) waitNote(ctx context.Context, c *clusterv1.Cluster) erro
 	return u.annotate(ctx, c, map[string]any{TalosUpgradeWaitingAnnotation: nil, TalosMachineSinceAnnotation: nil})
 }
 
-// stepTo is the release a node on running moves to next on its way to target.
 func (u *TalosUpgrader) stepTo(ctx context.Context, running, target string) (string, error) {
 	if step, err := templates.TalosStep(running, target, nil); err == nil {
 		return step, nil
@@ -399,7 +340,6 @@ func (u *TalosUpgrader) stepTo(ctx context.Context, running, target string) (str
 	return templates.TalosStep(running, target, releases) //nolint:wrapcheck // its errors name both releases
 }
 
-// machines are a cluster's machines, those of the control plane first, each group by name.
 func (u *TalosUpgrader) machines(ctx context.Context, c *clusterv1.Cluster) ([]clusterv1.Machine, error) {
 	var list clusterv1.MachineList
 	if err := u.Client.List(ctx, &list, client.InNamespace(c.Namespace), client.MatchingLabels{clusterv1.ClusterNameLabel: c.Name}); err != nil {
@@ -419,11 +359,7 @@ func (u *TalosUpgrader) machines(ctx context.Context, c *clusterv1.Cluster) ([]c
 	return list.Items, nil
 }
 
-// follow carries a node upgrade under way on: one not rebooted yet is started again, after a
-// restart of the controller or a failed try, as each of its steps can be taken twice. One rebooted
-// is done once the node is Ready on the release, and failed when it is not by talosBootTimeout.
 func (u *TalosUpgrader) follow(ctx context.Context, c *clusterv1.Cluster, machines []clusterv1.Machine, p *talosProgress) (*talosStep, error) {
-	// A restore wipes etcd and a pause stops the cluster, so the upgrade waits, and goes on after.
 	if RestoreInProgress(c) || paused(c) {
 		return nil, nil //nolint:nilnil // waiting is no error
 	}
@@ -469,8 +405,6 @@ func (u *TalosUpgrader) follow(ctx context.Context, c *clusterv1.Cluster, machin
 	return nil, u.fail(ctx, c, p, fmt.Errorf("the node is not Ready %s after it rebooted", talosBootTimeout))
 }
 
-// upgrade writes the release's installer to the node's disk, drains it and reboots it. An install
-// that is done, as the annotation says, is not made again.
 func (u *TalosUpgrader) upgrade(ctx context.Context, c *clusterv1.Cluster, s *talosStep) error {
 	if err := u.annotate(ctx, c, map[string]any{TalosUpgradingAnnotation: s.String(), TalosWaitingAnnotation: nil}); err != nil {
 		return err
@@ -492,7 +426,6 @@ func (u *TalosUpgrader) upgrade(ctx context.Context, c *clusterv1.Cluster, s *ta
 			return err
 		}
 	}
-	// The install can take a quarter of an hour, in which another member may have fallen ill.
 	if wait, err := u.stillHoldsQuorum(ctx, c, s); err != nil {
 		return u.retryRead(ctx, c, s, err)
 	} else if wait {
@@ -509,13 +442,10 @@ func (u *TalosUpgrader) upgrade(ctx context.Context, c *clusterv1.Cluster, s *ta
 		_ = u.Nodes.Uncordon(ctx, c, s.node)
 		return u.fail(ctx, c, &s.talosProgress, err)
 	}
-	// Recorded only once the reboot was sent: a restart before it runs the step again.
 	s.rebooted = u.Now()
 	return u.annotate(ctx, c, map[string]any{TalosUpgradingAnnotation: s.String()})
 }
 
-// install writes the release's installer to the node's disk, and records that in the upgrade. When
-// it leaves s.installed false the upgrade is abandoned, tried again later, or failed.
 func (u *TalosUpgrader) install(ctx context.Context, c *clusterv1.Cluster, s *talosStep, node TalosNode) error {
 	image, err := u.Images.TalosInstaller(ctx, s.release)
 	if err != nil {
@@ -538,12 +468,10 @@ func (u *TalosUpgrader) install(ctx context.Context, c *clusterv1.Cluster, s *ta
 	return u.annotate(ctx, c, map[string]any{TalosUpgradingAnnotation: s.String()})
 }
 
-// retriable is the error of a read a later try may get through.
 type retriable struct{ error }
 
 func (r retriable) Unwrap() error { return r.error }
 
-// retryRead counts a failed read of the cluster or its node as a failed try, as an install's.
 func (u *TalosUpgrader) retryRead(ctx context.Context, c *clusterv1.Cluster, s *talosStep, err error) error {
 	if ctx.Err() != nil {
 		return err
@@ -551,8 +479,6 @@ func (u *TalosUpgrader) retryRead(ctx context.Context, c *clusterv1.Cluster, s *
 	return u.retryOrFail(ctx, c, s, retriable{err})
 }
 
-// holdRemediation keeps Cluster API's health check from replacing a node while it reboots, unless
-// the Machine already has a skip of someone else's.
 func (u *TalosUpgrader) holdRemediation(ctx context.Context, namespace, name string) error {
 	m := &clusterv1.Machine{}
 	if err := u.Client.Get(ctx, client.ObjectKey{Namespace: namespace, Name: name}, m); err != nil {
@@ -564,7 +490,6 @@ func (u *TalosUpgrader) holdRemediation(ctx context.Context, namespace, name str
 	return u.patchSkip(ctx, m, talosSkipRemediation)
 }
 
-// releaseRemediation ends holdRemediation's skip, and no other.
 func (u *TalosUpgrader) releaseRemediation(ctx context.Context, m *clusterv1.Machine) error {
 	if m.Annotations[clusterv1.MachineSkipRemediationAnnotation] != talosSkipRemediation {
 		return nil
@@ -585,16 +510,10 @@ func (u *TalosUpgrader) patchSkip(ctx context.Context, m *clusterv1.Machine, val
 	return nil
 }
 
-// errTalosPrepare marks a failure before the install starts, as the Image Factory or the
-// talosconfig being away: it may clear, and nothing on the node has changed.
 var errTalosPrepare = errors.New("preparing the install")
 
-// errMachineGone ends a node's install whose machine Cluster API deletes.
 var errMachineGone = errors.New("the node's machine is being deleted")
 
-// whileMachine is ctx ended with errMachineGone once the named Machine is deleted or being deleted,
-// as when the cluster scales down onto the node being upgraded: its VM goes, and nothing it was
-// told answers again. stop ends the watch.
 func (u *TalosUpgrader) whileMachine(ctx context.Context, namespace, name string) (context.Context, func()) {
 	wctx, cancel := context.WithCancelCause(ctx)
 	if name == "" {
@@ -626,7 +545,6 @@ func (u *TalosUpgrader) whileMachine(ctx context.Context, namespace, name string
 	}
 }
 
-// nodeMachine is the machine of a node, unless Cluster API is deleting it or has.
 func nodeMachine(machines []clusterv1.Machine, node string) *clusterv1.Machine {
 	i := slices.IndexFunc(machines, func(m clusterv1.Machine) bool {
 		return m.Status.NodeRef.Name == node && m.DeletionTimestamp.IsZero()
@@ -637,8 +555,6 @@ func nodeMachine(machines []clusterv1.Machine, node string) *clusterv1.Machine {
 	return &machines[i]
 }
 
-// abandon drops the upgrade of a node whose machine Cluster API deletes, or has replaced: the node
-// goes with it, and the rest of the cluster's nodes are looked at as before.
 func (u *TalosUpgrader) abandon(ctx context.Context, c *clusterv1.Cluster, p *talosProgress) error {
 	ctrl.LoggerFrom(ctx).WithName("talos-upgrader").Info("Talos upgrade abandoned, its machine is going",
 		"cluster", client.ObjectKeyFromObject(c), "node", p.node, "release", p.release)
@@ -646,8 +562,6 @@ func (u *TalosUpgrader) abandon(ctx context.Context, c *clusterv1.Cluster, p *ta
 	return u.annotate(ctx, c, map[string]any{TalosUpgradingAnnotation: nil, TalosWaitingAnnotation: nil})
 }
 
-// retryOrFail tries a failed install again later when it failed as a network or a busy node may,
-// up to talosInstallTries times, and fails the upgrade otherwise.
 func (u *TalosUpgrader) retryOrFail(ctx context.Context, c *clusterv1.Cluster, s *talosStep, err error) error {
 	if !transientInstall(err) || s.tries+1 >= talosInstallTries {
 		return u.fail(ctx, c, &s.talosProgress, err)
@@ -659,8 +573,6 @@ func (u *TalosUpgrader) retryOrFail(ctx context.Context, c *clusterv1.Cluster, s
 	return u.annotate(ctx, c, map[string]any{TalosUpgradingAnnotation: s.String()})
 }
 
-// transientInstall tells an install that a later try may get through, the node or the network
-// having been slow or away, from one that would fail again the same way.
 func transientInstall(err error) bool {
 	if _, ok := errors.AsType[retriable](err); ok {
 		return true
@@ -674,15 +586,13 @@ func transientInstall(err error) bool {
 	case codes.NotFound, codes.PermissionDenied, codes.Unauthenticated, codes.InvalidArgument:
 		return false
 	}
-	// Talos reports every other failed pull as Unknown, a registry's connection reset included.
+	// Talos reports every other failed pull as Unknown, a registry reset included.
 	if _, pulling := errors.AsType[*talosPullError](err); pulling {
 		return true
 	}
 	return errors.Is(err, context.DeadlineExceeded)
 }
 
-// fail records why a node's upgrade failed, which stops the cluster's upgrades. The upgrade of a
-// node whose machine is going is abandoned instead.
 func (u *TalosUpgrader) fail(ctx context.Context, c *clusterv1.Cluster, p *talosProgress, why error) error {
 	if machines, err := u.machines(ctx, c); err == nil {
 		m := nodeMachine(machines, p.node)
@@ -703,7 +613,6 @@ func (u *TalosUpgrader) fail(ctx context.Context, c *clusterv1.Cluster, p *talos
 	})
 }
 
-// annotate sets annotations on the cluster, and removes those whose value is nil.
 func (u *TalosUpgrader) annotate(ctx context.Context, c *clusterv1.Cluster, annotations map[string]any) error {
 	patch, err := json.Marshal(map[string]any{"metadata": map[string]any{annotationsKey: annotations}})
 	if err != nil {
@@ -723,17 +632,11 @@ func (u *TalosUpgrader) eventf(c *clusterv1.Cluster, kind, reason, format string
 	}
 }
 
-// RemoteDrainer drains a workload cluster's nodes as kubectl drain does, through the kubeconfig
-// Cluster API keeps for it: DaemonSets' pods stay, emptyDir data goes with its pod, and pods no
-// controller owns are deleted, as the node's reboot would stop them anyway.
 type RemoteDrainer struct {
-	Remotes *Remotes
-	// RetryDelay is the wait before the pods a disruption budget held are evicted again. Zero is
-	// drainRetryDelay.
+	Remotes    *Remotes
 	RetryDelay time.Duration
 }
 
-// Drain implements NodeDrainer.
 func (d *RemoteDrainer) Drain(ctx context.Context, c *clusterv1.Cluster, node string, o DrainOptions) error {
 	h, err := d.helper(ctx, c)
 	if err != nil {
@@ -750,7 +653,6 @@ func (d *RemoteDrainer) Drain(ctx context.Context, c *clusterv1.Cluster, node st
 	return d.evict(h, node, o)
 }
 
-// Uncordon implements NodeDrainer.
 func (d *RemoteDrainer) Uncordon(ctx context.Context, c *clusterv1.Cluster, node string) error {
 	h, err := d.helper(ctx, c)
 	if err != nil {
@@ -767,12 +669,8 @@ func (d *RemoteDrainer) Uncordon(ctx context.Context, c *clusterv1.Cluster, node
 	return clearRejectedDaemonPods(ctx, h.Client, node)
 }
 
-// clearRejectedDaemonPods deletes the DaemonSets' failed pods on a node. While a node shuts down,
-// its kubelet rejects every pod, and the DaemonSet controller makes a new one for it each time
-// (kubernetes/kubernetes#122912); the rejected pods stay behind Failed. The controller counts the
-// oldest pod on each node as the one that is ready or not, and deletes failed ones only one at a
-// time with a back-off growing to 15 minutes, so its DaemonSet would read not ready for that long
-// while its pod runs.
+// A shutting-down kubelet rejects DaemonSet pods, and the DaemonSet controller deletes failed ones
+// with a back-off up to 15 minutes (kubernetes/kubernetes#122912).
 func clearRejectedDaemonPods(ctx context.Context, cs kubernetes.Interface, node string) error {
 	pods, err := cs.CoreV1().Pods(metav1.NamespaceAll).List(ctx, metav1.ListOptions{
 		FieldSelector: "spec.nodeName=" + node + ",status.phase=" + string(corev1.PodFailed),

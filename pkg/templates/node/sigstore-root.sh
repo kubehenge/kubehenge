@@ -1,23 +1,10 @@
 #!/bin/sh
-# Fetches Sigstore's trusted root once into a file, and its signing config where a signer needs it,
-# so that no cosign or gh of the run dials Sigstore's TUF server again. One dropped connection to it
-# fails a client outright, which is why the fetch is retried here and only here. Only a failed
-# connection is retried: an answer TUF refuses (an expired root, a bad signature on its metadata)
-# would be refused the same way every time. A client that refuses a signature is never retried.
-#
-# It lives beside the node scripts because kubeadm nodes run it too, and the repository's checks
-# and workflows run it from here.
-#
-#   sigstore-root.sh <trusted root file> [<signing config file>]
 set -eu
 
 output=${1:?usage: $0 <trusted root file> [<signing config file>]}
 config=${2:-}
 attempts=5
-# Seconds one fetch may take. A server that accepts and never answers would otherwise hold it.
 limit=60
-# The errors of Go's HTTP client and of go-tuf's fetcher that a later attempt can cure. A connection
-# closed before any answer is Go's bare EOF at the end of the line.
 network='dial tcp|i/o timeout|connection refused|connection reset|no such host|network is unreachable|TLS handshake timeout|Client\.Timeout|unexpected EOF|: EOF$|proxyconnect|http status code: (429|5[0-9][0-9])'
 
 command -v cosign > /dev/null || {

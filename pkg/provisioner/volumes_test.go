@@ -71,81 +71,52 @@ func TestReleased(t *testing.T) {
 	}
 }
 
-// fakePVE is a Proxmox VE cluster of nodes a and b holding cluster web's volume owner VM 4242, with
-// node-local storage "local" and shared storage "ceph". Like Proxmox VE, it deletes an unused disk
-// on the node its VM is on, and migration copies a VM's unused disks along.
 type fakePVE struct {
-	mu      sync.Mutex
-	at      string
-	offline map[string]bool
-	config  map[string]string
-	// volumes maps node/storage to the volumes there. Shared storage is under */ceph.
-	volumes   map[string][]string
-	moves     []string
-	writes    int
-	acl       []map[string]any
-	aclWrites int
-	destroyed bool
-	// unlisted leaves the VM out of pool and resource listings, as for seconds after creating it.
-	unlisted bool
-	pool     string
-	// token is whether the cluster user's token exists. tokens counts those created.
-	token  bool
-	tokens int
-	// hang keeps every task running.
-	hang bool
-	// requests are those answered, as "<method> <path>".
-	requests []string
-	// clusterName, when set, is what /cluster/status names the Proxmox VE cluster.
-	clusterName string
-	// nextIDs are what /cluster/nextid offers, in turn. taken are VMIDs other VMs hold. Creating
-	// VM 4242 makes it the volume owner.
-	nextIDs []int
-	taken   map[int]bool
-	// unstarted are VMIDs whose create task Proxmox VE kills before it runs. The VM stays, locked.
-	unstarted map[int]bool
-	// userMissing has the cluster's user not exist yet. groups are those it is in, and userWrites
-	// the bodies of its creation and changes.
-	userMissing bool
-	// userInfo is added to the user's record, as enable, expire and comment.
-	userInfo map[string]any
-	// tokenInfo is added to the cluster token's record. otherTokens are the user's other tokens.
-	tokenInfo   map[string]any
-	otherTokens []string
-	groups      []string
-	userWrites  []map[string]any
-	// password is the cluster user's, which signs it in. tokenCreator is who created its token: the
-	// user itself, or the controller. Like Proxmox VE from libpve-access-control 9.2.1, the fake
-	// refuses the controller a token without privilege separation for another user, as it lacks
-	// Permissions.Modify on /.
+	mu           sync.Mutex
+	at           string
+	offline      map[string]bool
+	config       map[string]string
+	volumes      map[string][]string
+	moves        []string
+	writes       int
+	acl          []map[string]any
+	aclWrites    int
+	destroyed    bool
+	unlisted     bool
+	pool         string
+	token        bool
+	tokens       int
+	hang         bool
+	requests     []string
+	clusterName  string
+	nextIDs      []int
+	taken        map[int]bool
+	unstarted    map[int]bool
+	userMissing  bool
+	userInfo     map[string]any
+	tokenInfo    map[string]any
+	otherTokens  []string
+	groups       []string
+	userWrites   []map[string]any
 	password     string
 	tokenCreator string
-	// accounts sign in through the fake, and srv serves it, as serve sets them.
-	accounts *pve.Accounts
-	srv      *httptest.Server
-	// storageList, when set, replaces the cluster's storages. inactive are "<node>/<storage>" pairs
-	// that a node reports as not active, or disabled.
-	storageList []map[string]any
-	inactive    map[string]bool
-	// destroys counts the destroys that were allowed, and protections the writes of the flag.
-	destroys    int
-	protections []string
-	// poolPuts are the bodies of the writes that put a VM into a pool.
-	poolPuts []string
-	// vmidQuery is the vmid of the request being answered.
-	vmidQuery string
-	// members, when set, is the cluster's own node list. broken is a node whose VM paths answer
-	// with brokenCode.
-	members    []string
-	broken     string
-	brokenCode int
+	accounts     *pve.Accounts
+	srv          *httptest.Server
+	storageList  []map[string]any
+	inactive     map[string]bool
+	destroys     int
+	protections  []string
+	poolPuts     []string
+	vmidQuery    string
+	members      []string
+	broken       string
+	brokenCode   int
 }
 
 func newFakePVE(at string, volumes map[string][]string) *fakePVE {
 	return &fakePVE{at: at, offline: map[string]bool{}, config: map[string]string{"name": webNames.VolumeOwner}, volumes: volumes, pool: webNames.Pool, inactive: map[string]bool{}}
 }
 
-// webNames are the names of the cluster team-a/web, whose volume owner the fake holds.
 var webNames, _ = NamesFor("kubehenge", "team-a", "web")
 
 func (f *fakePVE) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -193,7 +164,6 @@ func (f *fakePVE) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// requestBody is a request's form or JSON body: go-proxmox sends JSON, a sign-in a form.
 func requestBody(r *http.Request) map[string]any {
 	body := map[string]any{}
 	if r.Body == nil {
@@ -211,8 +181,6 @@ func requestBody(r *http.Request) map[string]any {
 	return body
 }
 
-// nodeStorageRoutes answers a node's list of storages and the content of one. It reports whether
-// it answered.
 func (f *fakePVE) nodeStorageRoutes(a answer, path []string) bool {
 	switch {
 	case len(path) == 3 && path[0] == "nodes" && path[2] == "storage":
@@ -237,8 +205,6 @@ func (f *fakePVE) storages() []map[string]any {
 	}
 }
 
-// nodeStorages answers /nodes/{node}/storage: every storage the node may have, active and enabled
-// unless marked inactive.
 func (f *fakePVE) nodeStorages(node string) []map[string]any {
 	var list []map[string]any
 	for _, s := range f.storages() {
@@ -255,8 +221,6 @@ func (f *fakePVE) nodeStorages(node string) []map[string]any {
 	return list
 }
 
-// user answers for the cluster's user as Proxmox VE does: a change replaces its groups unless told
-// to append.
 func (f *fakePVE) user(a answer, method string, body map[string]any) {
 	switch method {
 	case http.MethodGet:
@@ -296,8 +260,6 @@ func (f *fakePVE) user(a answer, method string, body map[string]any) {
 	}
 }
 
-// clusterNodes answers the cluster's node list and a broken node's VM paths, where set. It reports
-// whether it answered.
 func (f *fakePVE) clusterNodes(a answer, r *http.Request, path []string) bool {
 	switch {
 	case r.URL.Path == "/api2/json/cluster/config/nodes" && f.members != nil:
@@ -365,10 +327,8 @@ func (f *fakePVE) writeACL(body map[string]any) {
 	}
 }
 
-// fakeTicket is the ticket the fake signs the cluster's user in with.
 const fakeTicket = "PVE:fake-ticket"
 
-// ticket signs the cluster's user in with its password.
 func (f *fakePVE) ticket(a answer, body map[string]any) {
 	if f.password == "" || body["username"] != webNames.User || body["password"] != f.password {
 		a.failWith(http.StatusUnauthorized, "authentication failure")
@@ -422,8 +382,6 @@ func (f *fakePVE) content(storage, vmid string) []map[string]any {
 	return content
 }
 
-// creation answers what creating a cluster's objects reads beyond its own VM: the cluster's status,
-// the user's sign-in, the next free VMID and the create itself. It reports whether it answered.
 func (f *fakePVE) creation(a answer, r *http.Request, path []string, body map[string]any) bool {
 	switch {
 	case r.URL.Path == "/api2/json/access/ticket" && r.Method == http.MethodPost:
@@ -441,8 +399,6 @@ func (f *fakePVE) creation(a answer, r *http.Request, path []string, body map[st
 	return true
 }
 
-// create creates a VM on node: VM 4242 becomes the volume owner, and a taken VMID is refused as
-// Proxmox VE refuses it.
 func (f *fakePVE) create(a answer, node string, body map[string]any) {
 	id, ok := body["vmid"].(float64)
 	if !ok {
@@ -466,7 +422,6 @@ func (f *fakePVE) create(a answer, node string, body map[string]any) {
 	}
 }
 
-// vm answers for the volume owner VM.
 func (f *fakePVE) vm(a answer, method string, path []string, body map[string]any) {
 	if f.destroyed || path[1] != f.at {
 		a.fail("Configuration file 'nodes/" + path[1] + "/qemu-server/4242.conf' does not exist")
@@ -555,7 +510,6 @@ func (f *fakePVE) free(node, volid string) bool {
 	return true
 }
 
-// answer replies as Proxmox VE does.
 type answer struct{ w http.ResponseWriter }
 
 func (a answer) reply(data any) {
@@ -564,10 +518,8 @@ func (a answer) reply(data any) {
 	}
 }
 
-// fail gives the reason for a failure in the status line, the only part go-proxmox reads.
 func (a answer) fail(msg string) { a.failWith(http.StatusInternalServerError, msg) }
 
-// refuse is Proxmox VE's answer to a request its caller lacks the privileges for.
 func (a answer) refuse(msg string) { a.failWith(http.StatusForbidden, msg) }
 
 func (a answer) failWith(code int, msg string) {
@@ -584,7 +536,6 @@ func (a answer) failWith(code int, msg string) {
 	_ = buf.Flush()
 }
 
-// moved records owner VM moves through the controller's token.
 type moved struct{ pve *proxmox.Client }
 
 func (m moved) MoveVolumeOwner(ctx context.Context, vmid int, from, to string) error {
@@ -618,13 +569,10 @@ func serve(t *testing.T, f *fakePVE) *proxmox.Client {
 	return proxmox.NewClient(srv.URL+"/api2/json", proxmox.WithHTTPClient(srv.Client()))
 }
 
-// roundTripper is a transport made of a function.
 type roundTripper func(*http.Request) (*http.Response, error)
 
 func (f roundTripper) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
-// tokenReadsAnswered has answer reply to the cluster client's reads of the token in place of the
-// fake, through the checks pve.Connect's client makes.
 func tokenReadsAnswered(f *fakePVE, p *Proxmox, answer func(*http.Request) (*http.Response, error)) {
 	next := f.srv.Client().Transport
 	p.Client = proxmox.NewClient(f.srv.URL+"/api2/json", proxmox.WithHTTPClient(&http.Client{Transport: pve.CheckStatus(roundTripper(func(r *http.Request) (*http.Response, error) {
@@ -635,20 +583,17 @@ func tokenReadsAnswered(f *fakePVE, p *Proxmox, answer func(*http.Request) (*htt
 	}))}))
 }
 
-// serveCloud is a Proxmox on the fake, which signs in as the cluster's user through the fake too.
 func serveCloud(t *testing.T, f *fakePVE) *Proxmox {
 	t.Helper()
 	c := serve(t, f)
 	return &Proxmox{Client: c, Accounts: f.accounts}
 }
 
-// withSettings gives p the settings.
 func withSettings(p *Proxmox, s *Settings) *Proxmox {
 	p.Settings = *s
 	return p
 }
 
-// cloudSettings are those of a cluster in the clusters' group, with the region given.
 var cloudSettings = Settings{Group: "kubehenge-clusters", Role: "kubehenge-cluster", Region: "lab"}
 
 func TestVolumeOwnerDescribedOnlyWhenItDiffers(t *testing.T) {
@@ -686,7 +631,6 @@ func TestGrantWrittenOnlyWhenItDiffers(t *testing.T) {
 	f := newFakePVE("a", nil)
 	p := withSettings(serveCloud(t, f), &Settings{Role: "kubehenge-cluster-vms"})
 	n := Names{Pool: "kubehenge/team-a.web", User: "kubehenge.team-a.web@pve"}
-	// Another user's grant on the same pool stays as it is.
 	f.acl = []map[string]any{{"path": "/pool/kubehenge/team-a.web", "type": "user", "ugid": "admin@pve", "roleid": "Administrator", "propagate": 1}}
 	for range 3 {
 		if err := p.ensureGrant(ctx, n, Access{}); err != nil {
@@ -772,7 +716,6 @@ func TestOwnerWithUnusedDisksDoesNotMove(t *testing.T) {
 	if len(f.moves) != 0 || len(f.volumes["a/local"]) != 1 {
 		t.Errorf("volumes %v, moves %v", f.volumes, f.moves)
 	}
-	// The half-done deletion finishes when its own volume comes round, and the move follows.
 	if err := o.deleteVolume(context.Background(), volume{node: "a", storage: "local", volid: "local:4242/vm-4242-pvc-0.raw", owner: 4242}); err != nil {
 		t.Fatal(err)
 	}
@@ -786,7 +729,6 @@ func TestOwnerWithUnusedDisksDoesNotMove(t *testing.T) {
 
 func TestRemoveDeletesVolumesOnEveryNode(t *testing.T) {
 	t.Parallel()
-	// The owner VM has moved to b since its creation on a, and a deletion there stopped half-way.
 	f := newFakePVE("b", map[string][]string{
 		"a/local": {"local:4242/vm-4242-pvc-0.raw", "local:100/vm-100-disk-0.raw"},
 		"b/local": {"local:4242/vm-4242-pvc-1.raw", "local:4242/vm-4242-pvc-2.raw"},
@@ -799,7 +741,6 @@ func TestRemoveDeletesVolumesOnEveryNode(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// The owner's unused disk names local, the cluster's storage variable ceph.
 	if _, err := p.Remove(context.Background(), n, Credentials{}, []string{"ceph"}, false); err != nil {
 		t.Fatal(err)
 	}
@@ -882,9 +823,6 @@ func TestReclaimLeavesAnAttachedVolume(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	// pvc-3 was restored from a snapshot: its volume is a copy on a holder VM, which the CSI proxy
-	// deletes when the plugin asks. The fake has no volume of that name, so deleting it through the
-	// owner VM would fail the reclaim.
 	restored := &corev1.ConfigMap{
 		Namespace: csiproxy.Namespace, Name: "copy-3", Labels: map[string]string{csiproxy.CopyLabel: ""},
 		Data: map[string]string{
@@ -921,8 +859,6 @@ func TestHangingTaskIsGivenUpOn(t *testing.T) {
 	}
 }
 
-// Every cluster is reconciled again every few minutes. Once its objects are there, that reads only
-// what is the cluster's own: no listing of every VM or user, and the region once.
 func TestSteadyReconcileReadsOnlyTheClustersOwn(t *testing.T) {
 	t.Parallel()
 	f := newFakePVE("a", nil)
@@ -954,8 +890,6 @@ func TestSteadyReconcileReadsOnlyTheClustersOwn(t *testing.T) {
 	}
 }
 
-// A host that joins a cluster later is named after the cluster. The clusters made before keep the
-// region they were given, unless --region says otherwise.
 func TestRecordedRegionSurvivesTheHostJoiningACluster(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct{ name, setting, want string }{
@@ -980,7 +914,6 @@ func TestRecordedRegionSurvivesTheHostJoiningACluster(t *testing.T) {
 func TestVolumeOwnerTakesAnotherVMIDWhenTheOfferedOneIsTaken(t *testing.T) {
 	t.Parallel()
 	f := newFakePVE("a", nil)
-	// No owner yet. VM 100 is created by something else between nextid and the create.
 	f.destroyed, f.token, f.clusterName = true, true, "lab"
 	f.nextIDs, f.taken = []int{100, 4242}, map[int]bool{100: true}
 	p := withSettings(serveCloud(t, f), &Settings{Role: "kubehenge-cluster"})
@@ -998,8 +931,6 @@ func TestVolumeOwnerTakesAnotherVMIDWhenTheOfferedOneIsTaken(t *testing.T) {
 	}
 }
 
-// A create whose task Proxmox VE killed before it ran leaves its VMID locked. The owner is created
-// under the next VMID.
 func TestVolumeOwnerTakesAnotherVMIDWhenItsCreateNeverStarted(t *testing.T) {
 	t.Parallel()
 	f := newFakePVE("a", nil)
@@ -1035,7 +966,6 @@ func TestVolumeOwnerGivesUpAfterItsAttempts(t *testing.T) {
 func TestNewTokenKeptBeforeALaterFailure(t *testing.T) {
 	t.Parallel()
 	f := newFakePVE("a", nil)
-	// No /cluster/status in the fake: reading the region fails after the token is created.
 	p := serveCloud(t, f)
 	var recorded Credentials
 	record := func(c Credentials) error { recorded = c; return nil }
@@ -1056,9 +986,6 @@ func TestNewTokenKeptBeforeALaterFailure(t *testing.T) {
 	}
 }
 
-// Proxmox VE refuses the controller a token without privilege separation for the cluster's user,
-// as it lacks Permissions.Modify on /. The user signs in with a password nobody keeps and creates
-// its token itself, and then gets its rights on the pool.
 func TestClusterTokenMadeByItsOwnUser(t *testing.T) {
 	t.Parallel()
 	f := newFakePVE("a", nil)
@@ -1084,8 +1011,6 @@ func TestClusterTokenMadeByItsOwnUser(t *testing.T) {
 	}
 }
 
-// A token whose secret is lost cannot be made again by the controller, and only the user's
-// creation knows its password, so the user is made again with a new token and its rights.
 func TestTokenWithoutItsSecretReplacesTheUser(t *testing.T) {
 	t.Parallel()
 	f := newFakePVE("a", nil)
@@ -1106,8 +1031,6 @@ func TestTokenWithoutItsSecretReplacesTheUser(t *testing.T) {
 	}
 }
 
-// existingCluster is a fake holding the cluster's user, its token and its grant on the pool, and a
-// Proxmox on it that knows the token's secret.
 func existingCluster(t *testing.T) (*fakePVE, *Proxmox, Credentials) {
 	t.Helper()
 	f := newFakePVE("a", nil)
@@ -1118,8 +1041,6 @@ func existingCluster(t *testing.T) (*fakePVE, *Proxmox, Credentials) {
 	return f, p, Credentials{TokenID: webNames.TokenID(), TokenSecret: "s3cret", VolumeOwner: 4242, VolumeOwnerNode: "a"}
 }
 
-// Only Proxmox VE's own answer says the token is gone. A read that got none, as when the name
-// lookup failed, fails the reconcile to retry it and deletes nothing.
 func TestTokenReadWithoutAnAnswerDeletesNothing(t *testing.T) {
 	t.Parallel()
 	f, p, held := existingCluster(t)
@@ -1134,7 +1055,6 @@ func TestTokenReadWithoutAnAnswerDeletesNothing(t *testing.T) {
 	}
 }
 
-// A token Proxmox VE says is gone, by a 404 or by its message, is made again with its user.
 func TestTokenGoneRenewsTheUser(t *testing.T) {
 	t.Parallel()
 	for name, answer := range map[string]func(*http.Request) (*http.Response, error){
@@ -1159,8 +1079,6 @@ func TestTokenGoneRenewsTheUser(t *testing.T) {
 	}
 }
 
-// A user with a group or a permission Kubehenge did not give it is not replaced for a new token,
-// which would drop them, and the error names them.
 func TestRenewalKeepsWhatAnAdministratorAdded(t *testing.T) {
 	t.Parallel()
 	for name, add := range map[string]func(*fakePVE){
@@ -1186,8 +1104,6 @@ func TestRenewalKeepsWhatAnAdministratorAdded(t *testing.T) {
 	}
 }
 
-// A deleted token Secret leaves the owner VM in the pool. It is adopted, never made twice, and the
-// token is replaced.
 func TestOwnerInThePoolIsAdoptedWhenTheTokenSecretIsGone(t *testing.T) {
 	t.Parallel()
 	f := newFakePVE("a", nil)
@@ -1232,7 +1148,6 @@ func TestOwnerOfTheSameNameInAnotherPoolIsNeverTaken(t *testing.T) {
 	if found, err := p.isVolumeOwner(context.Background(), webNames, 4242, "a", nil); err != nil || found.ours {
 		t.Fatalf("ours = %v, %v", found.ours, err)
 	}
-	// Nor through its own pool's members, where it is not.
 	members, _, err := p.poolMembers(context.Background(), webNames.Pool)
 	if err != nil {
 		t.Fatal(err)

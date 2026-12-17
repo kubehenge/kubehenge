@@ -10,7 +10,6 @@ const (
 	ghostEntry = "192.0.2.200 lladdr bc:24:11:aa:bb:cc REACHABLE\n"
 )
 
-// cleanupOf runs a removal of container 100 on a node whose table holds the given entry.
 func cleanupOf(t *testing.T, h *harness, entry string) {
 	t.Helper()
 	h.exec.on("pct config 100", ctNet0)
@@ -22,7 +21,6 @@ func cleanupOf(t *testing.T, h *harness, entry string) {
 	r.Cleanup(context.Background())
 }
 
-// A failed install's container leaves a neighbour entry, which is dropped so a retry gets the address.
 func TestCleanupDropsTheContainersNeighbour(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, opts{})
@@ -36,7 +34,6 @@ func TestCleanupDropsTheContainersNeighbour(t *testing.T) {
 	}
 }
 
-// An entry with another MAC is a real host and stays.
 func TestCleanupKeepsAnotherHostsNeighbour(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, opts{})
@@ -49,7 +46,6 @@ func TestCleanupKeepsAnotherHostsNeighbour(t *testing.T) {
 	}
 }
 
-// A delete that fails is only logged: the container is still destroyed and the run's own error stands.
 func TestFailedNeighbourDeleteDoesNotStopCleanup(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, opts{})

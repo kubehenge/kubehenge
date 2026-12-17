@@ -12,7 +12,6 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
-// readRunEvents reads healthHarness's cluster's events since a time.
 func readRunEvents(t *testing.T, b *browser, since time.Time) []eventView {
 	t.Helper()
 	rec := b.do("GET", "/api/clusters/default/one/events?since="+url.QueryEscape(since.Format(time.RFC3339)), "")
@@ -67,7 +66,6 @@ func TestRunEventsAreTheClustersSinceARunBegan(t *testing.T) {
 	expect(t, rec, http.StatusUnprocessableEntity)
 }
 
-// A repeating event keeps the line where it first showed, with its count and last time updated.
 func TestRunEventsKeepTheOrderTheyWereFirstSeenIn(t *testing.T) {
 	t.Parallel()
 	now := time.Date(2026, 10, 13, 9, 0, 0, 0, time.UTC)

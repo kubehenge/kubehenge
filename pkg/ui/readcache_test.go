@@ -6,7 +6,6 @@ import (
 	"time"
 )
 
-// A failed read that is forgotten is read again at the next look, while a good one stays fresh.
 func TestReadCacheForgetsAFailedRead(t *testing.T) {
 	t.Parallel()
 	var rc readCache[int]

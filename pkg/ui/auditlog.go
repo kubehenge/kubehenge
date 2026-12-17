@@ -24,35 +24,20 @@ import (
 )
 
 const (
-	// apiAuditLogKey is where the chart says, in the interface's ConfigMap, that the management
-	// cluster's API server writes the changes people make to its output.
-	apiAuditLogKey = "apiAuditLog"
-	// auditFollowEvery is how often the interface looks for new or restarted API servers and
-	// reopens a stream that ended.
+	apiAuditLogKey   = "apiAuditLog"
 	auditFollowEvery = 15 * time.Second
-	// auditQuiet is how long a stream may bring no line before it is reopened. The policy keeps
-	// every controller's reads, so the API server logs several lines a second. A stream this quiet
-	// hangs on a connection that died, or on a log file the kubelet rotated, which a followed
-	// stream does not move on from.
-	auditQuiet = 30 * time.Second
-	// auditCallBound is how long one of the loop's calls to the management cluster may take. It is
-	// well under auditQuiet, so a call on a dead connection does not hold up the next round for long.
+	// auditQuiet is how long a stream may bring no line before it is reopened: it may hang on a dead
+	// connection or a log file the kubelet rotated.
+	auditQuiet     = 30 * time.Second
 	auditCallBound = 10 * time.Second
-	// auditFirstLook is how far back the first read goes when the activity log holds no change of
-	// the API server's yet.
 	auditFirstLook = 24 * time.Hour
-	// auditVia marks an entry as the API server's, in its details.
-	auditVia    = "via"
-	auditViaAPI = "kubectl or the API"
-	// auditIDKey keeps an entry's audit ID, so a line read twice is kept once.
-	auditIDKey = "auditId"
-	// auditLineMax bounds one line of the log.
-	auditLineMax = 1 << 20
-	// auditRefused is the lowest status code of a change the API server turned down.
-	auditRefused = 400
+	auditVia       = "via"
+	auditViaAPI    = "kubectl or the API"
+	auditIDKey     = "auditId"
+	auditLineMax   = 1 << 20
+	auditRefused   = 400
 )
 
-// auditEvent is the part of a Kubernetes audit event the activity log keeps.
 type auditEvent struct {
 	Kind           string       `json:"kind"`
 	AuditID        string       `json:"auditID"`
@@ -82,21 +67,15 @@ type auditStatus struct {
 	Code int `json:"code"`
 }
 
-// auditVerbs are the changes as the activity page words them.
 var auditVerbs = map[string]string{
 	"create": "created", "update": "changed", "patch": "changed", "delete": "deleted", "deletecollection": "deleted",
 }
 
-// auditNotChanges are the API groups and resources whose creates and updates change nothing a
-// person set: access reviews, leases and events.
 var auditNotChanges = map[string]bool{
 	"authentication.k8s.io/": true, "authorization.k8s.io/": true, "coordination.k8s.io/": true,
 	"/events": true, "events.k8s.io/": true,
 }
 
-// platformNamespaces are the namespaces of the management cluster's controllers: Kubernetes',
-// Kubehenge's (the interface's account among them, its changes being in its record already) and
-// those of the providers the management cluster module installs.
 var platformNamespaces = map[string]bool{
 	"kube-system": true, "kubehenge-system": true, "cert-manager": true, "capi-operator-system": true,
 	"capi-system": true, "proxmox-infrastructure-system": true, "in-cluster-ipam-system": true, "helm-addon-system": true,
@@ -105,9 +84,6 @@ var platformNamespaces = map[string]bool{
 	"talos-bootstrap-system": true, "talos-control-plane-system": true,
 }
 
-// auditByPeople says whether a user's changes are people's: their own, or a GitOps tool's or a
-// script's through a service account. Nodes, the control plane and the platform's controllers are
-// left out.
 func auditByPeople(user string) bool {
 	sa, ok := strings.CutPrefix(user, "system:serviceaccount:")
 	if !ok {
@@ -117,8 +93,6 @@ func auditByPeople(user string) bool {
 	return !platformNamespaces[ns]
 }
 
-// auditEntry is an audit event as an activity entry, or nil for a line that is none, a stage other
-// than the answer's, or a change not made by people.
 func auditEntry(line []byte) *activityEntry {
 	var ev auditEvent
 	if len(line) == 0 || line[0] != '{' || json.Unmarshal(line, &ev) != nil || ev.Kind != "Event" || ev.Stage != "ResponseComplete" {
@@ -158,8 +132,6 @@ func auditEntry(line []byte) *activityEntry {
 	return e
 }
 
-// stampedLine splits a line the kubelet served with timestamps into its time and the API server's
-// message.
 func stampedLine(line []byte) (time.Time, []byte, bool) {
 	stamp, message, ok := bytes.Cut(line, []byte{' '})
 	if !ok {
@@ -172,35 +144,20 @@ func stampedLine(line []byte) (time.Time, []byte, bool) {
 	return at, message, true
 }
 
-// auditOpener opens one API server pod's log from since (the whole log when zero), with the
-// kubelet's timestamps. It follows the current container's log as the API server writes it, or
-// reads the previous container's to its end.
 type auditOpener func(ctx context.Context, pod string, since time.Time, previous bool) (io.ReadCloser, error)
 
-// auditPod is how far the follower has read one API server pod, and the stream that reads it.
 type auditPod struct {
-	// uid and restarts tell one run of the pod's container from another, each with a log of its own.
 	uid      string
 	restarts int
-	// previous says the stream first reads the previous container's log from from, for the lines
-	// written after the last read. The current container's log is then read from its start.
 	previous bool
-	// from is where the next stream starts, the last line read cut to the whole second SinceTime has.
-	from time.Time
-	// last is the time of the last line read.
-	last time.Time
-	// heard is when the stream last brought a line, by the interface's clock.
-	heard time.Time
-	// stop ends the stream, and done is closed once it has ended. Both are nil before the first.
-	stop context.CancelFunc
-	done chan struct{}
-	// finished says the stream reached the end of a container that stopped, so it read every line.
+	from     time.Time
+	last     time.Time
+	heard    time.Time
+	stop     context.CancelFunc
+	done     chan struct{}
 	finished bool
-	// fresh says the stream has brought no line yet.
-	fresh bool
-	// open says the stream is open on the current container's log, so what the API server writes
-	// from now on reaches it.
-	open bool
+	fresh    bool
+	open     bool
 }
 
 func (p *auditPod) streaming() bool {
@@ -221,26 +178,19 @@ func (p *auditPod) end() {
 	}
 }
 
-// auditFollower keeps one stream on each API server's log and what it has read of them. The
-// streams change it, so mu guards it.
 type auditFollower struct {
-	mu changeMutex
-	// start is where the first stream of a pod starts.
-	start time.Time
-	// pods are the positions in the logs, by pod name.
-	pods map[string]*auditPod
-	// seen are the audit IDs of the lines kept, so a line read again is not kept twice.
+	mu      changeMutex
+	start   time.Time
+	pods    map[string]*auditPod
 	seen    map[string]time.Time
 	streams sync.WaitGroup
-	// rounds counts the passes over the API servers, which tell the tests the loop has run.
-	rounds atomic.Int64
+	rounds  atomic.Int64
 }
 
 func newAuditFollower() *auditFollower {
 	return &auditFollower{pods: map[string]*auditPod{}, seen: map[string]time.Time{}}
 }
 
-// stopAll ends every stream and waits until they have. The positions stay.
 func (f *auditFollower) stopAll() {
 	f.mu.Lock()
 	for _, p := range f.pods {
@@ -250,8 +200,6 @@ func (f *auditFollower) stopAll() {
 	f.streams.Wait()
 }
 
-// followAuditLog copies the changes people make through the management cluster's API server into
-// the activity log, while the chart says the API server writes them, until ctx ends.
 func (s *Server) followAuditLog(ctx context.Context, every time.Duration) {
 	f := newAuditFollower()
 	defer f.stopAll()
@@ -263,8 +211,6 @@ func (s *Server) followAuditLog(ctx context.Context, every time.Duration) {
 			s.Log.WarnContext(ctx, "reading the API server's audit log", "error", err)
 		}
 		f.rounds.Add(1)
-		// The first management cluster wakes the loop at once. The tick is the retry, and finds
-		// API servers that restarted or were replaced.
 		select {
 		case <-ctx.Done():
 			return
@@ -274,13 +220,11 @@ func (s *Server) followAuditLog(ctx context.Context, every time.Duration) {
 	}
 }
 
-// followsAuditLog tells whether every API server's log is being followed as it is written.
 func (s *Server) followsAuditLog() bool {
 	f := s.auditFollower.Load()
 	return f != nil && f.attached()
 }
 
-// attached tells whether each API server has a stream open on its current log.
 func (f *auditFollower) attached() bool {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -295,12 +239,8 @@ func (f *auditFollower) attached() bool {
 	return true
 }
 
-// followAuditPods keeps a stream open on each API server's log, from where the last one stopped.
-// A stream reads each line as the API server writes it. The kubelet serves only a log's current
-// file, so lines left unread until it rotates the file are lost.
+// The kubelet serves only a log's current file, so lines left unread until it rotates the file are lost.
 func (s *Server) followAuditPods(ctx context.Context, f *auditFollower) error {
-	// Before any call that may hang, so a stream gone quiet ends even while the management cluster
-	// does not answer.
 	s.endQuietStreams(ctx, f)
 	kube := s.currentKube()
 	if kube == nil || s.NewClientset == nil {
@@ -348,7 +288,6 @@ func (s *Server) followAuditPods(ctx context.Context, f *auditFollower) error {
 	return nil
 }
 
-// endQuietStreams ends the streams that brought no line for auditQuiet. The round opens them again.
 func (s *Server) endQuietStreams(ctx context.Context, f *auditFollower) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -360,8 +299,6 @@ func (s *Server) endQuietStreams(ctx context.Context, f *auditFollower) {
 	}
 }
 
-// podRun is the pod's UID and its containers' restarts. Each restart starts a new log, and the
-// kubelet keeps the one before it. The API server's pod has one container.
 func podRun(pod *corev1.Pod) (string, int) {
 	restarts := 0
 	for i := range pod.Status.ContainerStatuses {
@@ -370,13 +307,10 @@ func podRun(pod *corev1.Pod) (string, int) {
 	return string(pod.UID), restarts
 }
 
-// keepStreaming opens a stream on one API server's log unless one is open and live. f.mu is held.
 func (s *Server) keepStreaming(ctx context.Context, f *auditFollower, open auditOpener, name, uid string, restarts int) {
 	p := f.pods[name]
 	switch {
 	case p == nil:
-		// A pod met after its container restarted (the interface started late, or restarted itself) has
-		// the changes made since f.start in the previous container's log too.
 		p = &auditPod{uid: uid, restarts: restarts, from: f.start, previous: restarts > 0}
 		f.pods[name] = p
 	case p.uid != uid:
@@ -393,14 +327,12 @@ func (s *Server) keepStreaming(ctx context.Context, f *auditFollower, open audit
 	case p.streaming() && s.now().Sub(p.heard) < auditQuiet:
 		return
 	case p.streaming():
-		// endQuietStreams warned of it at the start of the round.
 		p.end()
 	}
 	streamCtx, stop := context.WithCancel(ctx)
 	done := make(chan struct{})
 	p.stop, p.done, p.heard, p.finished, p.open = stop, done, s.now(), false, false
 	f.streams.Go(func() {
-		// Runs after done is closed, to wake whoever waits for the stream to end.
 		defer f.mu.wake()
 		defer close(done)
 		defer stop()
@@ -408,12 +340,6 @@ func (s *Server) keepStreaming(ctx context.Context, f *auditFollower, open audit
 	})
 }
 
-// restarted is the position after the pod's container restarted. The kubelet keeps only the log
-// of the container before the current one.
-//   - One restart: that log is the one the stream read. It is read on from the last line read.
-//   - Two: the stream's own container was read to its end or its last lines are gone. The
-//     previous log is read whole.
-//   - More: the logs of the containers in between are gone.
 func (s *Server) restarted(ctx context.Context, name string, p *auditPod, restarts int) *auditPod {
 	next := &auditPod{uid: p.uid, restarts: restarts, previous: true}
 	switch n := restarts - p.restarts; {
@@ -433,8 +359,6 @@ func (s *Server) warnLost(ctx context.Context, name string, last time.Time, why 
 		"pod", name, "lastRead", last, "why", why)
 }
 
-// streamPod reads the previous container's log where asked, then follows the current one's as
-// it is written, until the stream or ctx ends.
 func (s *Server) streamPod(ctx context.Context, f *auditFollower, open auditOpener, name string, p *auditPod) {
 	f.mu.Lock()
 	from, previous, last := p.from, p.previous, p.last
@@ -443,12 +367,10 @@ func (s *Server) streamPod(ctx context.Context, f *auditFollower, open auditOpen
 		err := s.readPodLog(ctx, f, open, name, p, from, true)
 		switch {
 		case apierrors.IsBadRequest(err) || apierrors.IsNotFound(err):
-			// A pod first met after a restart has read nothing yet, so nothing is known to be lost.
 			if !last.IsZero() {
 				s.warnLost(ctx, name, last, "the previous container's log is gone")
 			}
 		case err != nil:
-			// Read again at the next tick, as the previous log may still be there.
 			s.warnStream(ctx, name, err)
 			return
 		}
@@ -467,8 +389,6 @@ func (s *Server) streamPod(ctx context.Context, f *auditFollower, open auditOpen
 	f.mu.Unlock()
 }
 
-// readPodLog reads one log of a pod, from the given time until it ends, and is nil when it ended
-// whole.
 func (s *Server) readPodLog(ctx context.Context, f *auditFollower, open auditOpener, name string, p *auditPod, from time.Time, previous bool) error {
 	stream, err := open(ctx, name, from, previous)
 	if err != nil {
@@ -481,8 +401,6 @@ func (s *Server) readPodLog(ctx context.Context, f *auditFollower, open auditOpe
 	br := bufio.NewReaderSize(stream, scanStart)
 	for {
 		line, err := br.ReadBytes('\n')
-		// A line the stream cut short is left out. The next stream starts in its second and reads
-		// it whole.
 		at, message, ok := stampedLine(bytes.TrimRight(line, "\r\n"))
 		if ok && bytes.HasSuffix(line, []byte{'\n'}) {
 			if keepErr := s.auditLine(ctx, f, name, p, at, message); keepErr != nil {
@@ -498,9 +416,6 @@ func (s *Server) readPodLog(ctx context.Context, f *auditFollower, open auditOpe
 	}
 }
 
-// auditLine moves the pod's position to a line read and keeps its change, if it is one. A stream
-// starts in the second of the last line read before, so a first line later than that one says the
-// lines in between were rotated away.
 func (s *Server) auditLine(ctx context.Context, f *auditFollower, name string, p *auditPod, at time.Time, message []byte) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -539,7 +454,6 @@ func podLogOpener(cs kubernetes.Interface) auditOpener {
 	}
 }
 
-// keepAuditEntries adds the entries not kept before to the activity log, oldest first.
 func (s *Server) keepAuditEntries(f *auditFollower, read []activityEntry) error {
 	slices.SortFunc(read, func(a, b activityEntry) int { return a.At.Compare(b.At) })
 	for i := range read {
@@ -556,11 +470,8 @@ func (s *Server) keepAuditEntries(f *auditFollower, read []activityEntry) error 
 	return nil
 }
 
-// auditSeenMargin is how long before a read's start an audit ID is still remembered. An event's
-// own time precedes the kubelet's time on its line.
 const auditSeenMargin = time.Minute
 
-// forgetOld drops the IDs of lines no later read can reach.
 func (f *auditFollower) forgetOld() {
 	var oldest time.Time
 	for _, st := range f.pods {
@@ -574,8 +485,6 @@ func (f *auditFollower) forgetOld() {
 	maps.DeleteFunc(f.seen, func(_ string, at time.Time) bool { return at.Before(oldest.Add(-auditSeenMargin)) })
 }
 
-// startAuditFollower starts after the newest change the activity log holds of the API server's,
-// or a day back. A second early, since the kubelet's times are whole seconds.
 func (s *Server) startAuditFollower(f *auditFollower) {
 	f.start = s.now().Add(-auditFirstLook)
 	kept, err := s.activityLog.since(f.start, activityInMemory, func(e *activityEntry) bool { return e.Details[auditVia] == auditViaAPI })
@@ -590,8 +499,6 @@ func (s *Server) startAuditFollower(f *auditFollower) {
 	}
 }
 
-// auditLogOn learns from the interface's ConfigMap whether the API server writes its audit log
-// for the interface to read.
 func auditLogOn(ctx context.Context, kube client.Client, namespace string) (bool, error) {
 	cm := &corev1.ConfigMap{}
 	err := kube.Get(ctx, client.ObjectKey{Namespace: namespace, Name: interfaceConfigMap}, cm)

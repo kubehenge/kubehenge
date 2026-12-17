@@ -12,14 +12,12 @@ import { Detail, Info, Status, bytes, errorMessage, localDates } from "./ui";
 
 const effectOrder: Effect[] = ["none", "scales", "workers", "control-plane", "all"];
 
-/** PlanRead is what the API server makes of a version, checked without being made. */
 export interface PlanRead {
   version: string;
   plan?: Plan;
   error?: string;
 }
 
-/** usePlan has the API server check an upgrade to version, unless it is the version running. */
 export function usePlan(c: Cluster, version: string): PlanRead | undefined {
   const [read, setRead] = useState<PlanRead>();
   const { namespace, name, generation } = c;
@@ -48,27 +46,19 @@ export function usePlan(c: Cluster, version: string): PlanRead | undefined {
   return read?.version === version ? read : undefined;
 }
 
-// info is a fact about the change that is neither a pass nor a problem, so it gets no green tick.
 type CheckState = "ok" | "info" | "warning" | "error" | "progress";
 
-/** Check is one line of what to know before a change goes ahead. */
 export interface Check {
   what: string;
   state: CheckState;
   text: string;
-  /** The findings behind a warning, one per line. */
   detail?: string[];
-  /** Shows the findings in full, for a warning that must not be missed. */
   open?: boolean;
-  /** A limit the change cannot pass. It is refused, never accepted as a risk. */
   blocking?: boolean;
-  /** What the line means and the first step to take, behind the "i" beside it. */
   info?: string;
-  /** Reads again what the check could not read. */
   retry?: () => void;
 }
 
-/** useUpgradeChecks reads what the version would run into inside the cluster. */
 function useUpgradeChecks(c: Cluster, version: string | undefined): UpgradeChecks | string | undefined {
   const [read, setRead] = useState<{ version: string; checks: UpgradeChecks | string }>();
   const { namespace, name } = c;
@@ -96,7 +86,6 @@ function useUpgradeChecks(c: Cluster, version: string | undefined): UpgradeCheck
   return version !== undefined && read?.version === version ? read.checks : undefined;
 }
 
-// isoDateLength is the part of a timestamp that names the day.
 const isoDateLength = 10;
 
 function removedAPIsCheck(checks: UpgradeChecks | string | undefined): Check {
@@ -164,16 +153,13 @@ function changeCheck(read: PlanRead | undefined): Check {
   return { what: "Change", state: "info", text: effects[effectOrder[Math.max(0, ...effectIndexes)] ?? "none"] };
 }
 
-// A rollout makes each new node before it removes the old one, so it needs one address spare.
 function spareAddresses(c: Cluster): number | undefined {
   const room = addressRoom(c);
-  // The pools are what a plan changes, where the workers' status is what the cluster has now.
   return room === undefined
     ? undefined
     : room - c.controlPlane.desired - c.workerPools.reduce((sum, p) => sum + poolMost(p), 0);
 }
 
-// Like the server, a cluster already short is refused only when the change leaves it shorter.
 function addressCheck(before: Cluster, after: Cluster): Check | undefined {
   const spare = spareAddresses(after);
   if (spare === undefined) {
@@ -215,21 +201,16 @@ function healthCheck(health: ClusterHealth | string | undefined): Check {
 
 const bytesPerMiB = 1_048_576;
 
-// The memory the machines a change adds need, in MiB.
 function addedMiB(before: Cluster, after: Cluster): number {
   const controlPlane = sizeOf(after.variables["controlPlaneMachine"])?.memoryMiB ?? 0;
   const added = Math.max(0, after.controlPlane.desired - before.controlPlane.desired) * controlPlane;
   return after.workerPools.reduce((sum, p) => sum + addedWorkersMiB(before, after, p), added);
 }
 
-/** NodesRead is the Proxmox VE nodes, or why they could not be read, unset until they answer. */
 export type NodesRead = PveNode[] | string | undefined;
 
-// Said of the Nodes and Memory lines when the node list fails, its cause behind Detail.
 const notChecked = "Could not be checked";
 
-// memoryCheck compares the memory new machines need with what the nodes have free. Machines that
-// cannot fit are refused, as the server refuses them.
 function memoryCheck(before: Cluster, after: Cluster, read: NodesRead): Check | undefined {
   const wanted = addedMiB(before, after) * bytesPerMiB;
   if (typeof read === "string") {
@@ -244,8 +225,6 @@ function memoryCheck(before: Cluster, after: Cluster, read: NodesRead): Check | 
     : { what: "Memory", state: "ok", text: `${bytes(free)} free` };
 }
 
-// nodesCheck names the Proxmox VE nodes that run the cluster's machines and are offline, or are up
-// and out of the appliance's reach, which a change that deletes or makes a VM there runs into.
 function nodesCheck(c: Cluster, nodes: NodesRead): Check | undefined {
   if (nodes === undefined) {
     return { what: "Nodes", state: "progress", text: "Checking" };
@@ -282,11 +261,6 @@ function nodesCheck(c: Cluster, nodes: NodesRead): Check | undefined {
 
 const counted = (n: number, what: string): string => `${n} ${what}${n === 1 ? "" : "s"}`;
 
-/**
- * volumesCheck warns when the cluster would have fewer workers than Proxmox VE nodes holding its
- * volumes on node-local storage. An autoscaled pool counts at its minimum. A cluster that asks for
- * no workers runs its pods on its control planes and gets no line.
- */
 export function volumesCheck(after: Cluster): Check | undefined {
   const held = after.volumeNodes ?? [];
   if (held.length === 0 || !after.workerPools.some((p) => poolMost(p) > 0)) {
@@ -305,7 +279,6 @@ export function volumesCheck(after: Cluster): Check | undefined {
   };
 }
 
-// A cluster with no worker left has nowhere to run its pods. The admission webhook warns of it too.
 const workersMost = (c: Cluster): number => c.workerPools.reduce((sum, p) => sum + poolMost(p), 0);
 
 export function workersCheck(before: Cluster, after: Cluster): Check | undefined {
@@ -314,14 +287,12 @@ export function workersCheck(before: Cluster, after: Cluster): Check | undefined
     : undefined;
 }
 
-// Going from several control-plane nodes to one gives up the cluster's high availability.
 function controlPlaneCheck(before: Cluster, after: Cluster): Check | undefined {
   return after.controlPlane.desired === 1 && before.controlPlane.desired > 1
     ? { what: "Control plane", state: "warning", text: "One has no high availability" }
     : undefined;
 }
 
-// A paused cluster carries out nothing until it is resumed, and one upgrading is busy with that.
 function standingCheck(c: Cluster): Check | undefined {
   if (c.paused === true) {
     return { what: "Cluster", state: "warning", text: "Paused. Nothing runs until it is resumed" };
@@ -329,10 +300,6 @@ function standingCheck(c: Cluster): Check | undefined {
   return rollingOut(c) ? { what: "Upgrade", state: "warning", text: "Running" } : undefined;
 }
 
-/**
- * scaleChecks are the addresses and memory a change of the cluster's size needs, and the workers
- * its volumes need, from the same figures in the Scale dialog as in Review plan.
- */
 export function scaleChecks(before: Cluster, after: Cluster, nodes: NodesRead): Check[] {
   return [
     controlPlaneCheck(before, after),
@@ -343,12 +310,6 @@ export function scaleChecks(before: Cluster, after: Cluster, nodes: NodesRead): 
   ].filter((ch) => ch !== undefined);
 }
 
-/**
- * useChecks reads what to know before a change goes ahead: what it replaces, whether the nodes have
- * the addresses and memory it needs, the removed APIs and fail-closed webhooks an upgrade meets,
- * the offline nodes, and what is wrong with the cluster already. The dialog of a change and the
- * plan that applies it show the same list. Nothing is read while it is off.
- */
 export function useChecks({
   before,
   after = before,
@@ -358,21 +319,16 @@ export function useChecks({
   on = true,
 }: {
   before: Cluster;
-  /** The cluster as the change would leave it. */
   after?: Cluster;
-  /** The version to read the removed APIs and webhooks for, unless the change sets none. */
   version?: string | undefined;
-  /** What the API server makes of the version, for the Change line that a dialog shows. */
   read?: PlanRead | undefined;
   change?: boolean;
   on?: boolean;
 }): Check[] {
   const found = useUpgradeChecks(before, on ? version : undefined);
   const [health, setHealth] = useState<ClusterHealth | string>();
-  // Unread until the list answers, so that the plan waits for it.
   const [nodes, setNodes] = useState<NodesRead>();
   const { namespace, name } = before;
-  // Counts the times the reads were asked for again, which reads the health and the nodes anew.
   const [tries, setTries] = useState(0);
   useEffect(() => {
     let current = true;
@@ -393,7 +349,6 @@ export function useChecks({
           setNodes(listed);
         }
       } catch (err) {
-        // A list that fails leaves the offline nodes and the free memory unknown, which is a risk to accept.
         if (current) {
           setNodes(errorMessage(err));
         }
@@ -413,7 +368,6 @@ export function useChecks({
     setNodes(undefined);
     setTries((n) => n + 1);
   };
-  // A check that could not read what it needs offers to read it again.
   const retried = (check: Check | undefined, answer: unknown): Check | undefined =>
     check !== undefined && typeof answer === "string" ? { ...check, retry: again } : check;
   return [
@@ -426,17 +380,13 @@ export function useChecks({
   ];
 }
 
-/** needsAccepting is whether a list holds a problem that goes ahead only on the admin's say. */
 export const needsAccepting = (checks: Check[]): boolean =>
   checks.some((ch) => (ch.state === "warning" || ch.state === "error") && ch.blocking !== true);
 
-/** blocked is whether a list holds a limit the change cannot pass. */
 export const blocked = (checks: Check[]): boolean => checks.some((ch) => ch.blocking === true);
 
-/** stillChecking is whether a check has not answered yet, so that nothing it may find is passed over. */
 export const stillChecking = (checks: Check[]): boolean => checks.some((ch) => ch.state === "progress");
 
-/** ChecksList shows the checks, a problem with its findings behind Detail. */
 export function ChecksList({
   checks,
   healthPath,
@@ -454,7 +404,6 @@ export function ChecksList({
   );
 }
 
-// verdict is the one line over the checks: the worst of them, so that no part reads clear beside another that does not.
 function verdict(checks: Check[]): { state: "ok" | "progress" | "warning" | "error"; text: string } {
   const problems = checks.filter((ch) => ch.state === "warning" || ch.state === "error");
   if (problems.length > 0) {
@@ -511,10 +460,6 @@ function FindingList({ lines }: { lines: string[] }): JSX.Element {
   );
 }
 
-/**
- * Accept is the box to tick before a change goes ahead that met a problem or replaces nodes, as the
- * command line asks.
- */
 export function Accept({
   required,
   accepted,
@@ -535,7 +480,6 @@ export function Accept({
   );
 }
 
-/** ScaleChecks is the Scale dialog's list, the same checks Review plan makes of the cluster as scaled. */
 export function ScaleChecks({
   cluster,
   after,

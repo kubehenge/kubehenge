@@ -21,10 +21,6 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
 )
 
-// busyCluster is how a management cluster treats a Cluster that Cluster API and Kubehenge's
-// controllers keep updating. Just before each of the first n writes to a Cluster, they update its
-// status and annotations, which moves its resourceVersion on, so that write conflicts. between,
-// when set, also changes what the controllers' update stores. It counts the writes made.
 type busyCluster struct {
 	n       int
 	between func(*clusterv1.Cluster)
@@ -80,7 +76,6 @@ func busy(h *harness, n int, between func(*clusterv1.Cluster)) *busyCluster {
 	return b
 }
 
-// oneWorker is the worker one-md-0-a of the cluster "one", in its pool md-0.
 func oneWorker() *clusterv1.Machine {
 	m := clusterMachine("one", "one-md-0-a")
 	delete(m.Labels, clusterv1.MachineControlPlaneLabel)
@@ -88,7 +83,6 @@ func oneWorker() *clusterv1.Machine {
 	return m
 }
 
-// storedCluster reads a cluster of the harness, all of which are in the default namespace.
 func storedCluster(t *testing.T, h *harness, name string) *clusterv1.Cluster {
 	t.Helper()
 	c := &clusterv1.Cluster{}
@@ -244,7 +238,6 @@ func TestChangeAgainstAnOlderGenerationIsRefusedAtOnce(t *testing.T) {
 	}
 }
 
-// Another user's edit that lands while a change is retried is not undone by it.
 func TestChangeRefusesAnEditThatLandsDuringARetry(t *testing.T) {
 	t.Parallel()
 	one := cluster("default", "one")
@@ -285,7 +278,6 @@ func TestAskingForASnapshotSurvivesControllersUpdatingTheCluster(t *testing.T) {
 	}
 }
 
-// A restore that starts while a snapshot request is retried stops the request.
 func TestAskingForASnapshotChecksTheClusterAgainOnEachAttempt(t *testing.T) {
 	t.Parallel()
 	h := etcdSnapshotting(t)
@@ -304,8 +296,6 @@ func TestAskingForASnapshotChecksTheClusterAgainOnEachAttempt(t *testing.T) {
 	}
 }
 
-// Applying the waiting add-on changes now asks the controller with the time it was asked at, and
-// needs the right to change the cluster.
 func TestApplyingAddonChangesNow(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, cluster("default", "one"))

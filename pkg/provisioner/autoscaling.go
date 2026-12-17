@@ -13,33 +13,20 @@ import (
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 )
 
-// The annotations that have the cluster autoscaler scale a pool, Cluster API's own. Set on a pool of
-// the Cluster's topology, Cluster API copies them to the pool's MachineDeployment.
 const (
 	AutoscalerMinAnnotation = "cluster.x-k8s.io/cluster-api-autoscaler-node-group-min-size"
 	AutoscalerMaxAnnotation = "cluster.x-k8s.io/cluster-api-autoscaler-node-group-max-size"
-	// MaxAutoscaledWorkers is the most workers an autoscaled pool may grow to, as many as the
-	// interface lets a pool have.
-	MaxAutoscaledWorkers = 100
+	MaxAutoscaledWorkers    = 100
 )
 
-// capacityPrefix starts the annotations that tell the cluster autoscaler what a node of a pool
-// holds, so that it scales a pool up from no nodes, where it has none to look at.
 const capacityPrefix = "capacity.cluster-autoscaler.kubernetes.io/"
 
-// capacityShare is the part of a VM's memory and disk the capacity annotations give its node: the
-// kernel, the kubelet's eviction threshold and the disk's own partitions take the rest. Saying less
-// than a node holds costs a pod that would just have fitted a scale-up. Saying more has the
-// autoscaler add nodes the pod then does not fit on, again and again.
 const capacityShare = 0.9
 
-// mebibytesPerGibibyte converts a machine's disk size to the unit of the capacity annotations.
 const mebibytesPerGibibyte = 1024
 
-// workerBounds are the least and the most workers a pool runs.
 type workerBounds struct{ least, most int32 }
 
-// poolScale reads the autoscaler's bounds on a pool, and whether it is autoscaled at all.
 func poolScale(md *clusterv1.MachineDeploymentTopology) (workerBounds, bool, error) {
 	minValue, hasMin := md.Metadata.Annotations[AutoscalerMinAnnotation]
 	maxValue, hasMax := md.Metadata.Annotations[AutoscalerMaxAnnotation]
@@ -57,9 +44,6 @@ func poolScale(md *clusterv1.MachineDeploymentTopology) (workerBounds, bool, err
 	return workerBounds{least: int32(lo), most: int32(hi)}, true, nil
 }
 
-// workerRange is the least and the most workers a pool runs: its replicas, Cluster API's default of
-// one when unset, or the autoscaler's bounds. A pool whose bounds do not read counts by its
-// replicas. The validator refuses it.
 func workerRange(md *clusterv1.MachineDeploymentTopology) workerBounds {
 	if bounds, ok, err := poolScale(md); ok && err == nil {
 		return bounds
@@ -70,7 +54,6 @@ func workerRange(md *clusterv1.MachineDeploymentTopology) workerBounds {
 	return workerBounds{least: 1, most: 1}
 }
 
-// autoscaled tells whether any of the cluster's pools is autoscaled.
 func autoscaled(cluster *clusterv1.Cluster) bool {
 	return slices.ContainsFunc(cluster.Spec.Topology.Workers.MachineDeployments, func(md clusterv1.MachineDeploymentTopology) bool {
 		_, ok, _ := poolScale(&md)
@@ -78,18 +61,12 @@ func autoscaled(cluster *clusterv1.Cluster) bool {
 	})
 }
 
-// placedInCluster tells whether the cluster's autoscaler is set to run on its own control planes.
 func placedInCluster(c *clusterv1.Cluster) bool {
 	settings, err := autoscalerSettingsOf(c)
 	return err == nil && settings.Placement == PlacementWorkload
 }
 
-// validateAutoscaling holds each autoscaled pool to bounds the autoscaler can work with, and to
-// leaving its replicas unset: Cluster API would otherwise set them back on every change of the
-// cluster. That undoes what the autoscaler did. An autoscaler placed on the cluster's control planes
-// reaches the management cluster at managementAPI, so with none a new cluster, a change of the
-// placement to them, or autoscaling switched on there, is refused. A cluster already autoscaled there
-// keeps its other changes.
+// Replicas stay unset on autoscaled pools: Cluster API would otherwise set them back on every change.
 func validateAutoscaling(old, c *clusterv1.Cluster, managementAPI string) field.ErrorList {
 	var errs field.ErrorList
 	if managementAPI == "" && autoscaled(c) && placedInCluster(c) && (old == nil || !placedInCluster(old) || !autoscaled(old)) {
@@ -120,11 +97,6 @@ func validateAutoscaling(old, c *clusterv1.Cluster, managementAPI string) field.
 	return errs
 }
 
-// checkNodeAddresses refuses a cluster whose nodes' addresses are fewer than the machines it may run
-// at once: its control planes, every pool at its most and one more for a rollout, which makes each
-// new node before it removes an old one. Short of that, an upgrade or a node image refresh waits for
-// ever for an address, and an autoscaled pool grows into a machine without one. A change to a
-// cluster that was already short is refused only when it leaves it shorter.
 func checkNodeAddresses(old, c *clusterv1.Cluster) error {
 	now, ok := addressNeed(c)
 	if !ok || now.short() <= 0 {
@@ -138,20 +110,15 @@ func checkNodeAddresses(old, c *clusterv1.Cluster) error {
 	return fmt.Errorf("the cluster may run %d machines at once but has %d node addresses. Add addresses", now.need, now.have)
 }
 
-// addresses are the most machines a cluster runs at once and the addresses its nodes' network gives
-// them.
 type addresses struct{ need, have int }
 
 func (a addresses) short() int { return a.need - a.have }
 
-// addressNeed is what the cluster needs of its nodes' addresses. It is false where the variables do not
-// read, which Cluster API refuses itself.
 func addressNeed(c *clusterv1.Cluster) (addresses, bool) {
 	network, err := variable[nodeNetwork](c, networkVariable)
 	if err != nil {
 		return addresses{}, false
 	}
-	// Each node takes an address of every family, so the family with the fewest sets the bound.
 	have := maxCount
 	for _, family := range network.families() {
 		f := network.of(family)
@@ -176,9 +143,6 @@ func addressNeed(c *clusterv1.Cluster) (addresses, bool) {
 	return addresses{need: need, have: have}, true
 }
 
-// addressCount counts the addresses entries give nodes as the network variable writes them:
-// ranges, networks without the addresses no host answers at, and single addresses. It stops at
-// maxCount, which an IPv6 network passes.
 func addressCount(entries []string) (int, error) {
 	n := 0
 	for _, e := range entries {
@@ -196,10 +160,7 @@ func addressCount(entries []string) (int, error) {
 	return n, nil
 }
 
-// capacityAnnotations tell the autoscaler what a node of a pool holds, from its machine's size, and
-// the labels Cluster API gives its Node from the machines' own. The autoscaler's reading of those
-// labels from the MachineDeployment looks for them where a MachineDeployment has none, so a pool at
-// zero would otherwise seem to offer no pod with a node selector a node of its own.
+// The autoscaler looks for node labels in the MachineDeployment's own, so a pool at zero needs them here.
 func capacityAnnotations(size machineSize, machineLabels map[string]string, nodes NodeSettings) map[string]string {
 	a := map[string]string{
 		capacityPrefix + "cpu":    strconv.Itoa(*size.Cores),
@@ -214,8 +175,6 @@ func capacityAnnotations(size machineSize, machineLabels map[string]string, node
 			labels = append(labels, k+"="+machineLabels[k])
 		}
 	}
-	// The labels and taints the pool's nodes register with are the kubelet's, so Cluster API does not
-	// copy them from the machines.
 	if own := nodes.LabelList(); own != "" {
 		labels = append(labels, own)
 	}
@@ -228,8 +187,6 @@ func capacityAnnotations(size machineSize, machineLabels map[string]string, node
 	return a
 }
 
-// nodeLabel tells whether Cluster API copies a Machine's label of this key to its Node: those of
-// its own domain for nodes and of the node-role and node-restriction ones, subdomains included.
 func nodeLabel(key string) bool {
 	domain, _, found := strings.Cut(key, "/")
 	if !found {

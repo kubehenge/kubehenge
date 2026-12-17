@@ -99,7 +99,6 @@ describe("the site settings in Setup", () => {
     const { result, rerender } = renderHook(({ zone }) => useTimeZoneProblem(zone), { initialProps: { zone: "" } });
     expect(result.current).toBeUndefined();
     rerender({ zone: "Europe/zurich" });
-    // The field shows the server's words without the request id.
     await waitFor(() => expect(result.current).toBe(refusal));
     expect(calls.map((c) => c.body)).toStrictEqual([{ timeZone: "Europe/zurich" }]);
     fakeServer({ "POST /api/setup/time-zone": { body: {} } });

@@ -12,11 +12,8 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/templates"
 )
 
-// requireAlloyEnv makes a missing alloy a failure, as make test sets it: the generated
-// configurations are only proven to parse by the pinned Alloy (scripts/tools.sh).
 const requireAlloyEnv = "KUBEHENGE_REQUIRE_ALLOY"
 
-// alloyBinary finds the pinned Alloy, or skips the test where there is none.
 func alloyBinary(t *testing.T) string {
 	t.Helper()
 	path, err := exec.LookPath("alloy")
@@ -29,12 +26,9 @@ func alloyBinary(t *testing.T) string {
 	return path
 }
 
-// validateAlloy runs the config through `alloy validate`, which checks syntax, components,
-// references, required and unknown arguments at the stability level the chart starts Alloy with.
 func validateAlloy(t *testing.T, binary, name string, values map[string]any) {
 	t.Helper()
-	// Two template passes reach Alloy: the add-on provider renders the values, then the chart
-	// renders the configuration's content, which is why alloyCommon escapes the braces of Alloy's own templates.
+	// Two template passes reach Alloy: the add-on provider, then the chart, hence alloyCommon escapes the braces.
 	config := helmRendered(t, helmRendered(t, lookup[string](t, values, "alloy", "configMap", "content")))
 	level := "generally-available"
 	if l, ok := lookup[map[string]any](t, values, "alloy")["stabilityLevel"].(string); ok {
@@ -94,7 +88,6 @@ func TestGeneratedAlloyConfigurationsValidate(t *testing.T) {
 		{Name: "otlp-http", Kind: logOutputOTLP, Endpoint: "http://o.example.com:4318", Streams: []string{streamEvents}},
 	}
 	scenarios := map[string][]LogOutput{"no-outputs": nil, "plain": plain}
-	// Four outputs at most go into one cluster, so every output is checked in groups of four.
 	for i := 0; i < len(everyKind); i += maxLogOutputs {
 		scenarios["group-"+strings.Repeat("x", i/maxLogOutputs)] = everyKind[i:min(i+maxLogOutputs, len(everyKind))]
 	}

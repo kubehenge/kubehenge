@@ -1,20 +1,4 @@
 #!/bin/sh
-# Gives the kubelet the node's IPs: the source address of the default route of each of the
-# cluster's address families, in their order (/etc/kubehenge/ip-families, IPv4 alone when the file
-# is missing). With an external cloud provider the kubelet sets no node addresses of its own. The
-# Proxmox VE cloud controller manager takes them from the IPs the kubelet was given, and without
-# them the API server reaches no kubelet. The first is the node's primary address, which has to be
-# of the family of the Services' primary range. The documentation addresses 192.0.2.1 and
-# 2001:db8::1 only pick the route: nothing is sent to them.
-#
-# A BGP router id is a dotted 32-bit id, so kube-vip on a node whose primary address is IPv6 takes
-# the node's IPv4 address as its own. The ClusterClass leaves a placeholder for it in the manifest.
-#
-# kubeadm's API server advertises an address of the Services' primary family. Left unset, kubeadm
-# takes the node's IPv4 address, so where the primary family is IPv6 the ClusterClass leaves a
-# placeholder in the configuration kubeadm init or join reads, and the node's primary address
-# replaces it.
-#   node-ip.sh kubeadm|rke2|k3s
 set -eu
 
 families=IPv4

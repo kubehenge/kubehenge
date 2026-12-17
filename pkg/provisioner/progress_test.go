@@ -158,7 +158,6 @@ func TestProgressStalledClusterCarriesTheWorstReport(t *testing.T) {
 	if got := stalledCount(t); got < before+1 {
 		t.Errorf("stalled rollouts counted %v, were %v", got, before)
 	}
-	// Still stalled a minute later: no second event.
 	f.clock = f.clock.Add(time.Minute)
 	f.reconcile(t)
 	select {
@@ -168,8 +167,6 @@ func TestProgressStalledClusterCarriesTheWorstReport(t *testing.T) {
 	}
 }
 
-// A node that never joins is replaced by the health check every nodeStartupTimeout. The new
-// machines are no progress.
 func TestProgressReplacementsAreNoProgress(t *testing.T) {
 	t.Parallel()
 	first := progressMachine("web-cp-2", progressStart, metav1.ConditionFalse)
@@ -246,7 +243,6 @@ func TestProgressAMachineStallingOnASettledClusterIsReported(t *testing.T) {
 	if err := f.kube.Create(context.Background(), late); err != nil {
 		t.Fatal(err)
 	}
-	// The Cluster's spec does not change. Its machine does, and the machine watch asks for the cluster.
 	reqs := clusterOfLabelled(clusterv1.ClusterNameLabel, "")(context.Background(), late)
 	if len(reqs) != 1 || reqs[0].Namespace != "team-a" || reqs[0].Name != "web" {
 		t.Fatalf("a machine maps to %v, want its cluster", reqs)

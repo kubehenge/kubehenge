@@ -22,12 +22,6 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 )
 
-// haManagerStatusFixture is what `GET /cluster/ha/status/manager_status` returns, built from Proxmox VE's
-// source (pve-ha-manager, master, fetched 2026-11-07):
-//   - src/PVE/API2/HA/Status.pm, endpoint `manager_status`: `$data = { manager_status => $status }`,
-//     then `$data->{quorum}` and `$data->{lrm_status}->{$node}`, with `check => ['perm', '/', ['Sys.Audit']]`.
-//   - src/PVE/HA/Manager.pm, `flush_master_status`: `$ms->{node_status} = $ns->{status}`.
-//   - src/PVE/HA/NodeStatus.pm, `$valid_node_states`: online, maintenance, unknown, fence, gone.
 const haManagerStatusFixture = `{
   "manager_status": {
     "master_node": "pve1",
@@ -48,16 +42,12 @@ func TestHAMaintenanceIsOnlyTheMaintenanceState(t *testing.T) {
 	if len(got) != 1 || !got["pve2"] {
 		t.Errorf("maintenance = %v, want only pve2: unknown, fence and gone are failures, not maintenance", got)
 	}
-	// A cluster that never used HA has an empty status file.
 	got, err = haMaintenance(t.Context(), fakeProxmox{haStatusPath: `{"manager_status":{},"quorum":{"node":"pve1","quorate":1}}`})
 	if err != nil || len(got) != 0 {
 		t.Errorf("without HA: %v, %v", got, err)
 	}
 }
 
-// Only `gone` proves a host will not return. `PVE::HA::NodeStatus::update` sets it for a node that
-// was `unknown` and is missing from the cluster's member list. `unknown` and `fence` are failures a
-// rebooting or fenced host recovers from: `fence_node` moves a fenced node back to `unknown`.
 func TestHAGoneIsTheOnlyPermanentState(t *testing.T) {
 	t.Parallel()
 	maintenance, gone, err := haNodeSets(t.Context(), fakeProxmox{haStatusPath: haManagerStatusFixture})
@@ -72,7 +62,6 @@ func TestHAGoneIsTheOnlyPermanentState(t *testing.T) {
 	}
 }
 
-// haStates is the HA manager's status with each node in the state given.
 func (f *vmFixture) haStates(states map[string]string) {
 	parts := make([]string, 0, len(states))
 	for node, state := range states {
@@ -81,7 +70,6 @@ func (f *vmFixture) haStates(states map[string]string) {
 	f.pve[haStatusPath] = `{"manager_status":{"node_status":{` + strings.Join(parts, ",") + `}}}`
 }
 
-// members is the cluster's own node list, as /cluster/config/nodes returns it.
 func (f *vmFixture) members(names ...string) {
 	parts := make([]string, 0, len(names))
 	for _, n := range names {
@@ -97,7 +85,6 @@ func TestAHostTheHAManagerHasGoneEndsTheWaitAtOnce(t *testing.T) {
 	f.nodes([]string{"pve2"})
 	f.look(0, RemediationHeldCondition)
 	wantHeld(t, f.heldMachines(), heldSecond)
-	// pve2 left the cluster: it is still in the resource list as offline, and the HA manager has it as gone.
 	f.haStates(map[string]string{"pve1": "online", "pve2": "gone", "pve3": "online", "pve4": "online"})
 	if cond := f.look(time.Minute, RemediationHeldCondition); cond != nil {
 		t.Fatalf("a gone host still holds: %+v", cond)
@@ -131,7 +118,6 @@ func TestAHostMissingFromTheClustersMembersEndsTheWait(t *testing.T) {
 	f.members("pve1", "pve2", "pve3", "pve4")
 	f.look(0, RemediationHeldCondition)
 	wantHeld(t, f.heldMachines(), heldSecond)
-	// The HA manager has not yet moved pve2 to gone, but `pvecm delnode` took it out of the nodelist.
 	f.members("pve1", "pve3", "pve4")
 	if cond := f.look(time.Minute, RemediationHeldCondition); cond != nil {
 		t.Fatalf("a removed host still holds: %+v", cond)
@@ -185,7 +171,6 @@ func TestVMWatchReadsMaintenanceFromTheHAManagersStatus(t *testing.T) {
 	wantHeld(t, f.heldMachines(), heldSecond)
 }
 
-// refusingProxmox answers the HA status with a refusal, as a token without Sys.Audit on / gets.
 type refusingProxmox struct{ err error }
 
 func (r refusingProxmox) Get(context.Context, string, any) error { return r.err }

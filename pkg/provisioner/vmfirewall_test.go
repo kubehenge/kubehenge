@@ -26,27 +26,21 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 )
 
-// fakeFWVM is one VM's firewall and configuration as Proxmox VE holds them.
 type fakeFWVM struct {
-	guest  pveGuest
-	enable bool
-	policy string
-	rules  []pveRule
-	ipsets map[string][]string
-	config map[string]any
-	// Each digest changes with every write to what it covers, as Proxmox VE's do.
+	guest                      pveGuest
+	enable                     bool
+	policy                     string
+	rules                      []pveRule
+	ipsets                     map[string][]string
+	config                     map[string]any
 	optionsDigest, rulesDigest int
 }
 
-// fakeVMFirewall answers the routes the VM firewall reconciler uses, in memory.
 type fakeVMFirewall struct {
-	mu  sync.Mutex
-	vms map[int64]*fakeFWVM
-	// reads counts the reads of each VM's own routes, and writes lists every write as "<method> <path>".
-	reads  int
-	writes []string
-	// failWrite, when set, fails a write with what it returns. beforeWrite runs before the next
-	// write, once.
+	mu          sync.Mutex
+	vms         map[int64]*fakeFWVM
+	reads       int
+	writes      []string
 	failWrite   func(method, path string) error
 	beforeWrite func()
 }
@@ -251,7 +245,6 @@ func (f *fakeVMFirewall) vm(path string) (*fakeFWVM, string, error) {
 	return v, m[3], nil
 }
 
-// write checks a write, and counts it.
 func (f *fakeVMFirewall) write(method, path string) error {
 	if f.beforeWrite != nil {
 		hook := f.beforeWrite
@@ -273,7 +266,6 @@ func (f *fakeVMFirewall) written() []string {
 	return slices.Clone(f.writes)
 }
 
-// sum is a rule in a few words, in the order Proxmox VE lists them.
 func sum(p *pveRule) string {
 	parts := []string{p.Type, p.Action}
 	for _, kv := range [][2]string{{"from:", p.Source}, {"to:", p.Dest}, {"", p.Proto}, {"", p.Dport}, {"", p.ICMPType}} {
@@ -292,7 +284,6 @@ func sums(rules []pveRule) []string {
 	return out
 }
 
-// servingSums are the rules a firewalled kubeadm VM holds with the serving ports open and no group.
 var servingSums = []string{
 	"in ACCEPT from:+guest/kubehenge",
 	"in ACCEPT to:+guest/kubehenge-lb",
@@ -305,7 +296,6 @@ type fixedManagement []string
 
 func (m fixedManagement) Addresses(context.Context) ([]string, error) { return m, nil }
 
-// firewallFixture is one Kubehenge cluster, team-a/web, with a control-plane machine whose VM is VM 100.
 type firewallFixture struct {
 	t      *testing.T
 	kube   client.Client
@@ -363,7 +353,6 @@ func newFWFixture(t *testing.T, mods ...func(*clusterv1.Cluster)) *firewallFixtu
 	return fx
 }
 
-// newReconciler is a reconciler with no memory, as after a restart.
 func (fx *firewallFixture) newReconciler() *VMFirewall {
 	return &VMFirewall{
 		Client: fx.kube, Reader: fx.kube, ClassNamespace: "kubehenge-system", WorkloadPool: testPool, Proxmox: fx.pve,
@@ -424,10 +413,6 @@ func (fx *firewallFixture) setCluster(mod func(*clusterv1.Cluster)) {
 	}
 }
 
-// A VM cloned and stopped, with the firewall flag on none of its interfaces, gets all of its
-// firewall at its first reconcile, before it ever starts: both IPSets, the rules in order, the
-// options and the flag of each interface with the rest of the interface kept. A second reconcile
-// reads the five things and writes none.
 func TestVMFirewallIsWrittenBeforeTheVMServes(t *testing.T) {
 	t.Parallel()
 	fx := newFWFixture(t)
@@ -518,8 +503,6 @@ func TestVMFirewallRulesFollowTheClusterSettings(t *testing.T) {
 	}
 }
 
-// The load-balancer addresses go to the destinations' IPSet while the serving ports are open, and
-// a Cluster Mesh peer's addresses to the sources', but only one that lists the cluster back.
 func TestVMFirewallIPSetsCarryTheLoadBalancerAndTheMeshPeers(t *testing.T) {
 	t.Parallel()
 	mesh := func(name string, id int, endpoint, pods, peers string) (*clusterv1.Cluster, *unstructured.Unstructured) {
@@ -571,14 +554,11 @@ func TestVMFirewallIPSetsCarryTheLoadBalancerAndTheMeshPeers(t *testing.T) {
 	}
 }
 
-// A VM replaced under a machine, with a new VM ID, gets the firewall again, and a reconcile that
-// starts with no memory finishes what a failed one began.
 func TestVMFirewallSurvivesReplacementRestartAndRetry(t *testing.T) {
 	t.Parallel()
 	fx := newFWFixture(t)
 	fx.mustRun()
 	old := fx.vm()
-	// The machine is replaced: a new clone with its own ID.
 	pm := proxmoxMachineObject()
 	if err := fx.kube.Get(t.Context(), client.ObjectKey{Namespace: "team-a", Name: "web-cp-x7k2p"}, pm); err != nil {
 		t.Fatal(err)
@@ -598,7 +578,6 @@ func TestVMFirewallSurvivesReplacementRestartAndRetry(t *testing.T) {
 		t.Errorf("the replacement VM holds rules %q, enabled %v, net0 %v", got, fresh.enable, fresh.config["net0"])
 	}
 
-	// A write that fails part way, then a restart: a new reconciler reaches the same end state.
 	again := newFWFixture(t)
 	n := 0
 	again.pve.failWrite = func(string, string) error {
@@ -622,9 +601,6 @@ func TestVMFirewallSurvivesReplacementRestartAndRetry(t *testing.T) {
 	}
 }
 
-// A VM that is gone ends the reconcile with no error and no write, whether it was gone from the
-// start or went between the reads and a write. A machine with no VM ID yet and a VM that Proxmox
-// VE still locks are looked at again soon.
 func TestVMFirewallLeavesAbsentVMsAlone(t *testing.T) {
 	t.Parallel()
 	absent := newFWFixture(t)
@@ -659,8 +635,6 @@ func TestVMFirewallLeavesAbsentVMsAlone(t *testing.T) {
 	}
 }
 
-// A clone reserves its VM ID with only a lock, so Proxmox VE lists the VM as "VM <id>" until the
-// clone ends. That VM is not judged, and the machine says nothing.
 func TestVMFirewallJudgesNoVMMidClone(t *testing.T) {
 	t.Parallel()
 	fx := newFWFixture(t)
@@ -681,7 +655,6 @@ func TestVMFirewallJudgesNoVMMidClone(t *testing.T) {
 	}
 }
 
-// The warning names the Machine the user sees, not the ProxmoxMachine behind it.
 func TestVMFirewallWarningNamesTheMachine(t *testing.T) {
 	t.Parallel()
 	fx := newFWFixture(t)
@@ -704,8 +677,6 @@ func TestVMFirewallWarningNamesTheMachine(t *testing.T) {
 	}
 }
 
-// A VM ID that another pool or a VM of another name holds now is never written. The machine says
-// so at once, with one warning for the cause, and the condition goes when the VM is the machine's.
 func TestVMFirewallNeverWritesAnotherVM(t *testing.T) {
 	t.Parallel()
 	for name, mod := range map[string]func(*fakeFWVM, *firewallFixture){
@@ -740,8 +711,6 @@ func TestVMFirewallNeverWritesAnotherVM(t *testing.T) {
 	}
 }
 
-// The controller's block goes above an administrator's rules, which keep their order below it, and
-// its own rules that are not wanted any more go.
 func TestVMFirewallKeepsOtherPeoplesRulesBelowItsBlock(t *testing.T) {
 	t.Parallel()
 	fx := newFWFixture(t)
@@ -766,9 +735,6 @@ func TestVMFirewallKeepsOtherPeoplesRulesBelowItsBlock(t *testing.T) {
 	}
 }
 
-// What an administrator changes of the controller's firewall on a VM that was settled is set back,
-// each time with a FirewallSetBack event on the Cluster. The first write on a VM is no drift, and
-// capmox rewriting an interface without the flag is set back too.
 func TestVMFirewallSetsBackDrift(t *testing.T) {
 	t.Parallel()
 	fx := newFWFixture(t)
@@ -806,8 +772,6 @@ func TestVMFirewallSetsBackDrift(t *testing.T) {
 	}
 }
 
-// A write refused for a minute gives the Machine FirewallNotWritten and the Cluster one warning for
-// the cause, however often it is tried. The condition goes with the first write that works.
 func TestVMFirewallSaysWhenItCannotWrite(t *testing.T) {
 	t.Parallel()
 	fx := newFWFixture(t)
@@ -840,8 +804,6 @@ func TestVMFirewallSaysWhenItCannotWrite(t *testing.T) {
 	}
 }
 
-// A write whose digest another editor made stale is refused by Proxmox VE and tried again from a
-// fresh read, without a failure the Machine would carry.
 func TestVMFirewallRetriesAfterAnEditInBetween(t *testing.T) {
 	t.Parallel()
 	fx := newFWFixture(t)
@@ -864,8 +826,6 @@ func TestVMFirewallRetriesAfterAnEditInBetween(t *testing.T) {
 	}
 }
 
-// A security group added to a cluster reaches its running nodes in place, between the cluster's own
-// traffic and the serving ports. A new address of the appliance reaches the IPSet, and an old one goes.
 func TestVMFirewallFollowsTheClusterInPlace(t *testing.T) {
 	t.Parallel()
 	fx := newFWFixture(t)
@@ -889,7 +849,6 @@ func TestVMFirewallFollowsTheClusterInPlace(t *testing.T) {
 	if got := fx.vm().ipsets["kubehenge"]; !slices.Contains(got, "192.0.2.12") || slices.Contains(got, "192.0.2.11") {
 		t.Errorf("IPSet kubehenge holds %v, want the new address only", got)
 	}
-	// Entries Proxmox VE shows in another form are the same entries.
 	fx.vm().ipsets["kubehenge"] = slices.Concat(fx.vm().ipsets["kubehenge"], nil)
 	for i, e := range fx.vm().ipsets["kubehenge"] {
 		if !strings.Contains(e, "/") && !strings.Contains(e, ":") {
@@ -903,8 +862,6 @@ func TestVMFirewallFollowsTheClusterInPlace(t *testing.T) {
 	}
 }
 
-// The firewall off takes the controller's rules and IPSets and the options off a VM that has them,
-// and leaves a VM it never wrote, with the administrator's own firewall, untouched.
 func TestVMFirewallOffRemovesOnlyItsOwn(t *testing.T) {
 	t.Parallel()
 	fx := newFWFixture(t)
@@ -940,7 +897,6 @@ func TestVMFirewallOffRemovesOnlyItsOwn(t *testing.T) {
 	}
 }
 
-// A change of a Cluster, or of a Cluster Mesh peer, queues the machines whose IPSets it changes.
 func TestVMFirewallQueuesMachinesOfTheClusterAndItsPeers(t *testing.T) {
 	t.Parallel()
 	a := meshCluster("a", 1, "10.0.1.5", "10.244.0.0/16", "{\"enabled\": true, \"peers\": [\"b\"]}")

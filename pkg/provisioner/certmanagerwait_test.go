@@ -19,7 +19,6 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/templates"
 )
 
-// readyCertManager is a cluster's cert-manager proxy with its release deployed.
 func readyCertManager(c *clusterv1.Cluster) *unstructured.Unstructured {
 	p := &unstructured.Unstructured{}
 	p.SetGroupVersionKind(helmChartProxyGVK)
@@ -29,7 +28,6 @@ func readyCertManager(c *clusterv1.Cluster) *unstructured.Unstructured {
 	return p
 }
 
-// setCertManagerReady marks the cert-manager proxy the controller made as deployed.
 func setCertManagerReady(t *testing.T, kube client.Client, c *clusterv1.Cluster) {
 	t.Helper()
 	p := &unstructured.Unstructured{}
@@ -43,8 +41,6 @@ func setCertManagerReady(t *testing.T, kube client.Client, c *clusterv1.Cluster)
 	}
 }
 
-// answering gives the cluster an empty workload cluster, which Kubehenge reads for a cert-manager
-// of its own before it installs one.
 func answering(r *Reconciler, c *clusterv1.Cluster) {
 	workload := fake.NewClientBuilder().WithScheme(remoteScheme).Build()
 	r.Remotes = &Remotes{byCluster: map[string]remote{remoteKey(c): {client: workload, until: time.Now().Add(time.Hour)}}}
@@ -56,14 +52,11 @@ func proxyExists(kube client.Client, c *clusterv1.Cluster, name string) bool {
 	return kube.Get(context.Background(), client.ObjectKey{Namespace: c.Namespace, Name: name}, p) == nil
 }
 
-// The request the interface sends for a new RKE2 cluster with monitoring and logs on.
 const (
 	formMonitoring = `{"enabled":true}`
 	formLogs       = `{"enabled":true,"collector":"node","retentionDays":7,"sizeGiB":10}`
 )
 
-// Monitoring and logs make cert-manager objects, which Helm cannot install before cert-manager's
-// definitions exist: they wait for its release, and install once it is deployed.
 func TestMonitoringAndLogsWaitForCertManager(t *testing.T) {
 	t.Parallel()
 	c := withAddons(storageCluster(), map[string]string{"monitoring": formMonitoring, "logs": formLogs})
@@ -93,7 +86,6 @@ func TestMonitoringAndLogsWaitForCertManager(t *testing.T) {
 	}
 }
 
-// Without the Gateway API cert-manager is held back, and the add-ons that need it wait for it too.
 func TestAddonsWaitWhileCertManagerWaitsForTheGatewayAPI(t *testing.T) {
 	t.Parallel()
 	c := withAddons(storageCluster(), map[string]string{"monitoring": formMonitoring, "logs": formLogs})
@@ -108,7 +100,6 @@ func TestAddonsWaitWhileCertManagerWaitsForTheGatewayAPI(t *testing.T) {
 	}
 }
 
-// An add-on installed already gets its changes while cert-manager is upgraded.
 func TestInstalledAddonsChangeWhileCertManagerUpgrades(t *testing.T) {
 	t.Parallel()
 	c := withAddons(storageCluster(), map[string]string{"monitoring": formMonitoring})
@@ -151,7 +142,6 @@ func TestInstalledAddonsChangeWhileCertManagerUpgrades(t *testing.T) {
 	}
 }
 
-// Rancher, monitoring, Loki and both Alloys each wait for cert-manager's release.
 func TestEachCertManagerUserWaits(t *testing.T) {
 	t.Parallel()
 	c := storageCluster()
@@ -168,7 +158,6 @@ func TestEachCertManagerUserWaits(t *testing.T) {
 	}
 }
 
-// helmRelease is a deployed revision of a Helm release in kube-system, as Helm stores it.
 func helmRelease(name string) *corev1.Secret {
 	return &corev1.Secret{
 		Namespace: metav1.NamespaceSystem, Name: "sh.helm.release.v1." + name + ".v1",
@@ -176,8 +165,6 @@ func helmRelease(name string) *corev1.Secret {
 	}
 }
 
-// The add-ons that wait for cert-manager say so on the cluster, with what cert-manager waits for,
-// and the line goes once cert-manager is deployed.
 func TestAddonsWaitingSayWhatCertManagerWaitsFor(t *testing.T) {
 	t.Parallel()
 	now := time.Date(2026, 11, 26, 12, 0, 0, 0, time.UTC)
@@ -236,8 +223,6 @@ func TestAddonsWaitingSayWhatCertManagerWaitsFor(t *testing.T) {
 	}
 }
 
-// A cert-manager of the cluster's own holds Kubehenge's back, and its users with it: one line names
-// what was found and what waits.
 func TestForeignCertManagerHoldsItsUsersInOneLine(t *testing.T) {
 	t.Parallel()
 	c := withAddons(storageCluster(), map[string]string{"monitoring": formMonitoring, "logs": formLogs})
@@ -266,8 +251,6 @@ func TestForeignCertManagerHoldsItsUsersInOneLine(t *testing.T) {
 	}
 }
 
-// A cluster created with the retired useExisting.certManager keeps reconciling: the variable comes
-// off, and Kubehenge installs cert-manager for its monitoring and logs.
 func TestClusterThatUsedAnExistingCertManagerGetsKubehengesOwn(t *testing.T) {
 	t.Parallel()
 	c := withAddons(storageCluster(), map[string]string{"monitoring": formMonitoring, "logs": formLogs, "useExisting": `{"certManager":true}`})
@@ -298,7 +281,6 @@ func TestClusterThatUsedAnExistingCertManagerGetsKubehengesOwn(t *testing.T) {
 	}
 }
 
-// cert-manager comes with whichever of its users is on, and goes with the last.
 func TestCertManagerComesWithEachOfItsUsers(t *testing.T) {
 	t.Parallel()
 	for name, variables := range map[string]map[string]string{
@@ -331,7 +313,6 @@ func TestCertManagerComesWithEachOfItsUsers(t *testing.T) {
 	}
 }
 
-// Logs off leaves cert-manager to monitoring, and monitoring off after it takes cert-manager too.
 func TestCertManagerGoesWithItsLastUser(t *testing.T) {
 	t.Parallel()
 	c := withAddons(storageCluster(), map[string]string{"monitoring": formMonitoring, "logs": formLogs})
@@ -373,7 +354,6 @@ func TestCertManagerGoesWithItsLastUser(t *testing.T) {
 	}
 }
 
-// Each add-on that makes cert-manager objects gets them from a cert-manager the cluster installs.
 func TestEveryCertManagerUserHasACertManager(t *testing.T) {
 	t.Parallel()
 	c := withAddons(storageCluster(), map[string]string{

@@ -20,7 +20,6 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
 )
 
-// Storage is a storage of the node that takes a kind of content.
 type Storage struct {
 	Name    string
 	Type    string
@@ -28,44 +27,29 @@ type Storage struct {
 	rank    int
 }
 
-// Appliance is an installed Kubehenge container.
 type Appliance struct {
 	ID   string
 	Node string
 }
 
-// Facts is everything detected on the node before the first question.
 type Facts struct {
-	Node          string
-	FQDN          string
-	Bridges       []string
-	Networks      []Network
-	DefaultBridge string
-	// DefaultVLAN is the tag of the VLAN device (such as vmbr0.20) the default route leaves by.
-	DefaultVLAN string
-	// VLANFromRoute is set when the container's VLAN was taken from that device.
-	VLANFromRoute bool
-	// NodeDHCP is whether the node's own bridge address comes from DHCP, which is the best
-	// sign that its network has a DHCP server.
-	NodeDHCP bool
-	// Prefix and Gateway are the IPv4 subnet and gateway. Prefix6 and Gateway6 are the IPv6 ones,
-	// read only where the network has no IPv4 subnet.
-	Prefix   netip.Prefix
-	Gateway  string
-	Prefix6  netip.Prefix
-	Gateway6 string
-	// GatewayFrom says where Gateway was read, empty for none.
-	GatewayFrom string
-	// RouteGateway is the gateway of this node's own default route, whichever network the container
-	// goes on.
-	RouteGateway string
-	// Device is what the node asks the container's network through, and NodeHolds whether it holds an
-	// address there of its own.
-	Device    string
-	NodeHolds bool
-	DNS       []string
-	// TimeServers are the time servers this node keeps its clock with, empty where it uses only the
-	// public default pools.
+	Node             string
+	FQDN             string
+	Bridges          []string
+	Networks         []Network
+	DefaultBridge    string
+	DefaultVLAN      string
+	VLANFromRoute    bool
+	NodeDHCP         bool
+	Prefix           netip.Prefix
+	Gateway          string
+	Prefix6          netip.Prefix
+	Gateway6         string
+	GatewayFrom      string
+	RouteGateway     string
+	Device           string
+	NodeHolds        bool
+	DNS              []string
 	TimeServers      []string
 	LoopbackDNSOnly  bool
 	RootStorages     []Storage
@@ -78,37 +62,25 @@ type Facts struct {
 	SuggestedCheck   AddrCheck
 	Candidates       []APICandidate
 	Members          []Member
-	// Quorate is what Quorate answered while detecting.
-	Quorate bool
-	// TemplateTight holds the storages that take templates but have under 200 MiB free.
-	TemplateTight []Storage
-	// TemplateShort is set when TemplateStorages are all short of room, the one with the most free first.
-	TemplateShort bool
+	Quorate          bool
+	TemplateTight    []Storage
+	TemplateShort    bool
 }
 
-// Member is an address of one of the cluster's nodes.
 type Member struct {
 	Address string
 	Node    string
 }
 
-// Node reads and changes one Proxmox VE node.
 type Node struct {
-	Exec Exec
-	// Root is prepended to the node's file paths, empty on a real node.
-	Root string
-	// Hostname is the node's short name.
-	Hostname string
-	// LookupHost resolves a name, as the node's resolver does.
+	Exec       Exec
+	Root       string
+	Hostname   string
 	LookupHost func(ctx context.Context, name string) ([]string, error)
-	// Dial returns the certificates the API at host:port serves.
-	Dial func(ctx context.Context, host, port string) ([]*x509.Certificate, error)
-	// Probe sends an ARP probe for an address on a device and reports whether anything answered.
-	Probe func(ctx context.Context, dev string, target netip.Addr) (bool, error)
+	Dial       func(ctx context.Context, host, port string) ([]*x509.Certificate, error)
+	Probe      func(ctx context.Context, dev string, target netip.Addr) (bool, error)
 }
 
-// workKiB is what OpenTofu's archive and its copy need beside the release that install.sh unpacked
-// in the same TMPDIR after its own check for 1 GiB.
 const workKiB = 524288
 
 const (
@@ -126,9 +98,6 @@ const (
 
 var storageRank = map[string]int{"zfspool": rankLocal, "lvmthin": rankLocal, "lvm": rankLocal, "rbd": rankLocal, "dir": rankDir, "btrfs": rankDir, "nfs": rankNFS, "cifs": rankCIFS, "cephfs": rankCeph}
 
-// Storages lists the enabled, active storages that take the content and have that much free,
-// best first: local block storage, then directories, NFS, CIFS, CephFS and the rest, and within a
-// kind the most free space. A share is slower and goes away with its network.
 func (n *Node) Storages(ctx context.Context, content string, leastKiB int64) ([]Storage, []Storage, error) {
 	out, err := n.run(ctx, "pvesm", "status", "--content", content, "--enabled", "1")
 	if err != nil {
@@ -156,7 +125,6 @@ func (n *Node) Storages(ctx context.Context, content string, leastKiB int64) ([]
 			short = append(short, s)
 		}
 	}
-	// Where none has the room asked for, the one with the most free is the least short.
 	slices.SortStableFunc(short, func(a, b Storage) int { return cmp.Compare(b.FreeKiB, a.FreeKiB) })
 	slices.SortStableFunc(fit, func(a, b Storage) int {
 		if a.rank != b.rank {
@@ -167,7 +135,6 @@ func (n *Node) Storages(ctx context.Context, content string, leastKiB int64) ([]
 	return fit, short, nil
 }
 
-// FreeText formats a storage's free space.
 func (s Storage) FreeText() string { return fmt.Sprintf("%.1f GiB free", float64(s.FreeKiB)/kibPerGiB) }
 
 func jsonList(out string) []map[string]any {
@@ -195,7 +162,6 @@ var (
 	chronySRE = regexp.MustCompile(`^(?:server|pool|peer)\s+(\S+)`)
 )
 
-// ApplianceContainers lists the containers of the cluster tagged kubehenge.
 func (n *Node) ApplianceContainers(ctx context.Context) []Appliance {
 	out, err := n.run(ctx, "pvesh", "get", "/cluster/resources", "--type", "vm", "--output-format", "json")
 	if err != nil {
@@ -215,8 +181,6 @@ func (n *Node) ApplianceContainers(ctx context.Context) []Appliance {
 	return found
 }
 
-// ManagementRuns reports whether the cluster holds VMs of a management cluster: one in its pool, or
-// the backup VM.
 func (n *Node) ManagementRuns(ctx context.Context) bool {
 	out, err := n.run(ctx, "pvesh", "get", "/cluster/resources", "--type", "vm", "--output-format", "json")
 	if err != nil {
@@ -230,13 +194,11 @@ func (n *Node) ManagementRuns(ctx context.Context) bool {
 	return false
 }
 
-// IDFree reports whether no guest in the cluster has the id.
 func (n *Node) IDFree(ctx context.Context, id string) bool {
 	_, err := n.run(ctx, "pvesh", "get", "/cluster/nextid", "--vmid", id)
 	return err == nil
 }
 
-// TemplateHeld returns the storage that already holds the container template, if one does.
 func (n *Node) TemplateHeld(ctx context.Context, storages []Storage, template string) string {
 	for _, s := range storages {
 		out, err := n.run(ctx, "pvesm", "list", s.Name, "--content", "vztmpl")
@@ -247,8 +209,6 @@ func (n *Node) TemplateHeld(ctx context.Context, storages []Storage, template st
 	return ""
 }
 
-// Quorate reports whether this node can change the cluster's configuration. A node in no
-// cluster always can.
 func (n *Node) Quorate(ctx context.Context) bool {
 	out, err := n.run(ctx, "pvecm", "status")
 	if err != nil {
@@ -261,8 +221,6 @@ func (n *Node) Quorate(ctx context.Context) bool {
 	return strings.TrimSpace(out) == "" && errors.Is(statErr, os.ErrNotExist)
 }
 
-// parallel runs the functions at once and returns when all have. Each writes only its own results, and
-// each command in them ends with the context.
 func parallel(fns ...func()) {
 	var wg sync.WaitGroup
 	for _, fn := range fns {
@@ -271,8 +229,6 @@ func parallel(fns ...func()) {
 	wg.Wait()
 }
 
-// Detect gathers the facts the questions rest on. It changes nothing. Every Proxmox VE command costs
-// seconds of start-up, so the ones that need no answer of another run at once.
 func (n *Node) Detect(ctx context.Context, cfg *Config) (*Facts, error) {
 	f := &Facts{Node: n.Hostname}
 	var (
@@ -332,8 +288,6 @@ func (n *Node) Detect(ctx context.Context, cfg *Config) (*Facts, error) {
 	if templateErr != nil {
 		return nil, fmt.Errorf("listing storages: %w", templateErr)
 	}
-	// A storage with no room for the template is offered only where none has, so its own error
-	// names the shortage.
 	f.TemplateStorages, f.TemplateTight = roomy, tight
 	if len(roomy) == 0 {
 		f.TemplateStorages, f.TemplateShort = tight, len(tight) > 0
@@ -345,8 +299,6 @@ func (n *Node) Detect(ctx context.Context, cfg *Config) (*Facts, error) {
 	if bridge == "" {
 		bridge = f.DefaultBridge
 	}
-	// The template check and the network's own reads, the address probe among them, need only the
-	// storages and the bridge, so they run together.
 	held := func() { f.TemplateHeld = n.TemplateHeld(ctx, append(slices.Clone(roomy), tight...), Template) }
 	if bridge == "" {
 		held()
@@ -357,8 +309,6 @@ func (n *Node) Detect(ctx context.Context, cfg *Config) (*Facts, error) {
 	return f, nil
 }
 
-// vlanOfDevice splits a VLAN device such as vmbr0.20 into the bridge it sits on and its tag. Both
-// are empty for any other device.
 func vlanOfDevice(bridges []string, dev string) (string, string) {
 	i := strings.LastIndex(dev, ".")
 	if i <= 0 || !slices.Contains(bridges, dev[:i]) || !inRange(dev[i+1:], 1, vlanMax) {
@@ -375,7 +325,6 @@ func shortText(short []Storage) string {
 	return strings.Join(parts, ", ")
 }
 
-// pickDefaultBridge returns the bridge holding the default route, else vmbr0 where it exists.
 func pickDefaultBridge(bridges []string, routeDev string) string {
 	for _, want := range []string{routeDev, "vmbr0"} {
 		for _, b := range bridges {
@@ -387,9 +336,6 @@ func pickDefaultBridge(bridges []string, routeDev string) string {
 	return ""
 }
 
-// SuggestAddress returns a free-looking address in the subnet of the device, empty for none, and how
-// it was checked. It walks down from the top of the subnet, past the gateway, the node and every
-// neighbour that holds its address now. The check settles the ones the node only remembers.
 func (n *Node) SuggestAddress(ctx context.Context, dev string, f *Facts) (string, AddrCheck) {
 	prefix := f.Prefix.Masked()
 	if !prefix.Addr().Is4() || prefix.Bits() > maxSuggestBits {
@@ -422,8 +368,6 @@ func (n *Node) SuggestAddress(ctx context.Context, dev string, f *Facts) (string
 	return "", AddrCheck{}
 }
 
-// ovsPortOfDevice maps an Open vSwitch internal port that carries the node's address, such as vlan20,
-// to its bridge and tag (empty for an untagged port). Both are empty for any other device.
 func (n *Node) ovsPortOfDevice(ctx context.Context, bridges []string, dev string) (string, string) {
 	if dev == "" || slices.Contains(bridges, dev) {
 		return "", ""
@@ -471,7 +415,6 @@ func (n *Node) defaultRoute(ctx context.Context) (string, string) {
 	return "", ""
 }
 
-// bridgeAddress4 is the node's IPv4 address on the bridge, with its prefix.
 func (n *Node) bridgeAddress4(ctx context.Context, bridge string) netip.Prefix {
 	out, err := n.run(ctx, "ip", "-4", "-o", "addr", "show", "dev", bridge)
 	if err != nil {
@@ -486,7 +429,6 @@ func (n *Node) bridgeAddress4(ctx context.Context, bridge string) netip.Prefix {
 
 var mtuRE = regexp.MustCompile(`\bmtu (\d+)`)
 
-// bridgeMTU is the MTU of the bridge, 0 where it cannot be read.
 func (n *Node) bridgeMTU(ctx context.Context, bridge string) int {
 	out, err := n.run(ctx, "ip", "-o", "link", "show", "dev", bridge)
 	if err != nil {
@@ -499,7 +441,6 @@ func (n *Node) bridgeMTU(ctx context.Context, bridge string) int {
 	return 0
 }
 
-// bridgeAddress6 is the node's global IPv6 address on the bridge, with its prefix.
 func (n *Node) bridgeAddress6(ctx context.Context, bridge string) netip.Prefix {
 	out, err := n.run(ctx, "ip", "-6", "-o", "addr", "show", "dev", bridge, "scope", "global")
 	if err != nil {
@@ -518,7 +459,6 @@ func (n *Node) bridgeAddress6(ctx context.Context, bridge string) netip.Prefix {
 	return netip.Prefix{}
 }
 
-// bridgeIsDHCP reports whether /etc/network/interfaces configures the bridge by DHCP.
 func (n *Node) bridgeIsDHCP(bridge string) bool {
 	data, err := n.readFile(interfaces)
 	if err != nil {
@@ -530,9 +470,6 @@ func (n *Node) bridgeIsDHCP(bridge string) bool {
 
 var vlanAwareRE = regexp.MustCompile(`(?m)^\s*bridge[-_]vlan[-_]aware\s+(yes|1|true|on)\b`)
 
-// bridgeVLANAware reports whether the bridge carries VLAN tags on its own ports: from Proxmox VE's
-// view of the node's network, else of the SDN VNet, else from /etc/network/interfaces and the
-// files it sources. A bridge no source shows as aware is not.
 func (n *Node) bridgeVLANAware(ctx context.Context, bridge string) bool {
 	if out, err := n.run(ctx, "pvesh", "get", "/nodes/"+n.Hostname+"/network/"+bridge, "--output-format", "json"); err == nil {
 		if aware, known := vlanAwareFromJSON(out); known {
@@ -549,9 +486,6 @@ func (n *Node) bridgeVLANAware(ctx context.Context, bridge string) bool {
 	return n.vlanAwareInFiles(interfaces, bridge, map[string]bool{})
 }
 
-// vlanAwareFromJSON reads Proxmox VE's description of one interface. It is unknown when the text
-// describes no interface. An Open vSwitch bridge carries tags on its ports and has no VLAN-aware
-// setting.
 func vlanAwareFromJSON(out string) (bool, bool) {
 	var conf map[string]any
 	if json.Unmarshal([]byte(out), &conf) != nil {
@@ -567,8 +501,6 @@ func vlanAwareFromJSON(out string) (bool, bool) {
 	return false, described
 }
 
-// flagOn reads a Proxmox VE boolean, which its API gives as a number, a boolean or a string. The
-// second result is false when the value is missing.
 func flagOn(v any) (bool, bool) {
 	switch v := v.(type) {
 	case float64:
@@ -581,8 +513,6 @@ func flagOn(v any) (bool, bool) {
 	return false, false
 }
 
-// vlanAwareInFiles reports whether the bridge's stanza turns VLAN filtering on or makes it an Open
-// vSwitch bridge, in the file or one it sources, such as interfaces.d/sdn with the SDN's VNets.
 func (n *Node) vlanAwareInFiles(file, bridge string, seen map[string]bool) bool {
 	if seen[file] {
 		return false
@@ -609,7 +539,6 @@ func (n *Node) vlanAwareInFiles(file, bridge string, seen map[string]bool) bool 
 	return false
 }
 
-// glob lists the node's files that match the pattern, as paths on the node.
 func (n *Node) glob(pattern string) []string {
 	matches, _ := filepath.Glob(n.path(pattern))
 	var list []string
@@ -628,8 +557,6 @@ func (n *Node) glob(pattern string) []string {
 
 var ovsBridgeRE = regexp.MustCompile(`^\s*ovs_type\s+OVSBridge\b`)
 
-// vlanAwareInFile reports whether the bridge's stanza in an interfaces file turns VLAN filtering
-// on or makes it an Open vSwitch bridge, and lists the files the text sources.
 func vlanAwareInFile(data, bridge string) (bool, []string) {
 	stanza := false
 	var sources []string
@@ -653,9 +580,6 @@ func vlanAwareInFile(data, bridge string) (bool, []string) {
 	return false, sources
 }
 
-// timeServers are the servers and pools in chrony's configuration and its sources.d files, which
-// the nodes of a site without internet are given too. Debian's own pools are left out, as Talos's
-// default is a public pool as well.
 func (n *Node) timeServers() []string {
 	files := []string{chronyConf}
 	if entries, err := os.ReadDir(n.path(chronyDir)); err == nil {
@@ -700,7 +624,6 @@ func (n *Node) resolvers() ([]string, bool) {
 	return all, loopbackOnly && len(all) > 0
 }
 
-// lastAddress is the highest address of the subnet, of either family.
 func lastAddress(p netip.Prefix) netip.Addr {
 	b := p.Masked().Addr().AsSlice()
 	for i := p.Bits(); i < len(b)*8; i++ {
@@ -710,8 +633,6 @@ func lastAddress(p netip.Prefix) netip.Addr {
 	return a
 }
 
-// clusterAddresses lists the addresses this node knows of the cluster's nodes: its own, and each
-// other node's cluster address and those its name resolves to.
 func (n *Node) clusterAddresses(ctx context.Context) []Member {
 	seen := map[Member]bool{}
 	var members []Member
@@ -727,7 +648,6 @@ func (n *Node) clusterAddresses(ctx context.Context) []Member {
 	return members
 }
 
-// ownAddresses reports the global addresses of this node's interfaces.
 func (n *Node) ownAddresses(ctx context.Context, add func(address string)) {
 	for _, args := range [][]string{{"-4", "-o", "addr", "show"}, {"-6", "-o", "addr", "show", "scope", "global"}} {
 		out, err := n.run(ctx, "ip", args...)
@@ -753,8 +673,6 @@ func (n *Node) ownAddresses(ctx context.Context, add func(address string)) {
 	}
 }
 
-// peerAddresses reports the cluster address of every other node and the addresses its name
-// resolves to.
 func (n *Node) peerAddresses(ctx context.Context, add func(address, node string)) {
 	out, err := n.run(ctx, "pvesh", "get", "/cluster/status", "--output-format", "json")
 	if err != nil {

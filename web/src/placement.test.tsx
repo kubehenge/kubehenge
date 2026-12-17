@@ -69,7 +69,6 @@ describe("a cluster's placement", () => {
     expect(within(dialog).getByLabelText(/^pve9 \(not shown to you\)$/u)).toBeChecked();
     expect(within(dialog).getByLabelText(/^pve2 \(offline\)$/u)).not.toBeChecked();
     expect(within(dialog).getByLabelText(/^pve3 \(not reachable\)$/u)).not.toBeChecked();
-    // A node that is down cannot be newly chosen.
     expect(within(dialog).getByLabelText(/^pve2 \(offline\)$/u)).toBeDisabled();
     expect(within(dialog).getByLabelText(/^pve3 \(not reachable\)$/u)).toBeDisabled();
     expect(

@@ -18,37 +18,25 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
-// The annotations on the read-only location a cluster's Velero gets for the backups of each
-// cluster it reads, which tell the interface and kubectl whose backups the location holds.
 const (
-	// BackupSourceAnnotation names the cluster whose backups the location holds.
 	BackupSourceAnnotation = "kubehenge.dev/backups-of"
-	// VolumeDataAnnotation is "true" where Velero can read the volumes' data of the location's
-	// backups: the two clusters share one Kopia password.
-	VolumeDataAnnotation = "kubehenge.dev/volume-data"
+	VolumeDataAnnotation   = "kubehenge.dev/volume-data"
 )
 
 const (
-	// maxBackupSources bounds the clusters one reads the backups of.
-	maxBackupSources = 10
-	// sourceLocationPrefix begins the name of the location of another cluster's backups.
+	maxBackupSources     = 10
 	sourceLocationPrefix = "cluster-"
-	// sourceSSECPrefix begins the name of the Secret with another cluster's SSE-C key.
-	sourceSSECPrefix = veleroSSECSecret + "-"
+	sourceSSECPrefix     = veleroSSECSecret + "-"
 )
 
-// SourceLocation is the location in a cluster's Velero with the backups of the cluster source.
 func SourceLocation(source string) string { return sourceLocationPrefix + source }
 
-// backupSource is a cluster whose backups another reads.
 type backupSource struct {
-	name string
-	sseC []byte
-	// volumeData tells whether the reading cluster's Velero can read the volumes' data too.
+	name       string
+	sseC       []byte
 	volumeData bool
 }
 
-// checkReadFrom holds a cluster's readFrom to the names of other clusters, each named once.
 func (b *Backups) checkReadFrom(cluster string) error {
 	if len(b.ReadFrom) > maxBackupSources {
 		return fmt.Errorf("backups: readFrom names at most %d clusters", maxBackupSources)
@@ -68,9 +56,6 @@ func (b *Backups) checkReadFrom(cluster string) error {
 	return nil
 }
 
-// sourceKeys reads the backup keys of a cluster another reads the backups of, with why it may not
-// when it may not: the keys must be beside the cluster, and the source, while it exists, must back
-// up to the same target, where its backups are. A source deleted since keeps its backups and keys.
 func sourceKeys(ctx context.Context, c client.Reader, cluster *clusterv1.Cluster, target, source string) (*corev1.Secret, string, error) {
 	keys := &corev1.Secret{}
 	err := c.Get(ctx, client.ObjectKey{Namespace: cluster.Namespace, Name: BackupKeysSecretName(source)}, keys)
@@ -90,8 +75,6 @@ func sourceKeys(ctx context.Context, c client.Reader, cluster *clusterv1.Cluster
 	case err != nil:
 		return nil, "", fmt.Errorf("reading cluster %s: %w", source, err)
 	}
-	// A source whose variable cannot be read is refused like one backing up elsewhere: it is that
-	// cluster's to fix, and whether its backups are where this one's are cannot be told.
 	b, _, err := optionalVariable[Backups](other, backupsVariable)
 	if err != nil {
 		return nil, fmt.Sprintf("whether cluster %s backs up to target %s cannot be told: %v", source, target, err), nil
@@ -102,8 +85,6 @@ func sourceKeys(ctx context.Context, c client.Reader, cluster *clusterv1.Cluster
 	return keys, "", nil
 }
 
-// checkBackupSources refuses the clusters a cluster's backups newly read that it may not read. Those
-// it read before stay allowed, so that a source changed since holds no unrelated edit back.
 func checkBackupSources(ctx context.Context, c client.Reader, old, cluster *clusterv1.Cluster) error {
 	b, _, err := optionalVariable[Backups](cluster, backupsVariable)
 	if err != nil || !b.Enabled {
@@ -130,9 +111,6 @@ func checkBackupSources(ctx context.Context, c client.Reader, old, cluster *clus
 	return nil
 }
 
-// sourceRepository is the Kopia password a cluster's new keys take: that of the first cluster it
-// reads the backups of that has keys, or nil. Keys are never changed once made, so a variable that
-// cannot be read makes none rather than a password that might be the wrong one for good.
 func sourceRepository(ctx context.Context, c client.Reader, cluster *clusterv1.Cluster) ([]byte, error) {
 	b, _, err := optionalVariable[Backups](cluster, backupsVariable)
 	if err != nil {
@@ -150,8 +128,6 @@ func sourceRepository(ctx context.Context, c client.Reader, cluster *clusterv1.C
 	return nil, nil
 }
 
-// backupSources are the clusters whose backups the cluster reads, of those it names, with their
-// SSE-C keys. One it may not read is left out, with an event saying why.
 func (r *Reconciler) backupSources(ctx context.Context, cluster *clusterv1.Cluster, b *Backups) ([]backupSource, error) {
 	if len(b.ReadFrom) == 0 {
 		return nil, nil
@@ -176,13 +152,8 @@ func (r *Reconciler) backupSources(ctx context.Context, cluster *clusterv1.Clust
 	return out, nil
 }
 
-// veleroBackupGVK is Velero's Backup.
 var veleroBackupGVK = schema.GroupVersionKind{Group: veleroAPIGroup, Version: "v1", Kind: "Backup"}
 
-// removeOldSources takes out of the cluster what is left of the clusters it no longer reads the
-// backups of: their SSE-C keys, and the Backups Velero listed from their locations, which it keeps
-// once the location is gone. Deleting a Backup, unlike asking Velero to, leaves what is in the
-// target as it is.
 func removeOldSources(ctx context.Context, workload client.Client, sources []backupSource) error {
 	wanted := map[string]bool{}
 	for _, s := range sources {
@@ -204,7 +175,6 @@ func removeOldSources(ctx context.Context, workload client.Client, sources []bac
 	backups.SetGroupVersionKind(veleroBackupGVK.GroupVersion().WithKind(veleroBackupGVK.Kind + "List"))
 	err := workload.List(ctx, backups, client.InNamespace(VeleroNamespace))
 	if meta.IsNoMatchError(err) {
-		// Velero's chart has not put its resource definitions in yet.
 		return nil
 	}
 	if err != nil {

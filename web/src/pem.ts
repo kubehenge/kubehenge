@@ -1,19 +1,13 @@
-// The layout check of a certificate bundle, as the server's certificateBlocks
-// (pkg/provisioner/nodesite.go) makes it. testdata/pem-bundles.json holds both to the same
-// verdicts. The server also parses each certificate and checks its dates.
+// Mirrors the server's certificateBlocks (pkg/provisioner/nodesite.go), which testdata/pem-bundles.json
+// holds to the same verdicts.
 
 const begin = "-----BEGIN ";
 const end = "-----END ";
 const dashes = "-----";
 
-// labelLine finds a BEGIN or END with an upper-case label, as left of a boundary that lost its
-// dashes or some of them. A comment such as "# BEGIN of the chain" has no label.
 const labelLine = /\b(?:BEGIN|END) [A-Z][A-Z0-9 ]*[A-Z0-9](?:-|$)/u;
-// bodyLine is a line of base64 as long as most of a block's lines.
 const bodyLine = /^[A-Za-z0-9+/=]{40,}$/u;
 const base64 = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/u;
-// The server's limit of a cluster's bundles. The appliance's proxy and chart mirror authorities
-// take 256.
 const nodeKiB = 64;
 // space is what the server trims (Go's unicode.IsSpace), which differs from String.prototype.trim:
 // it takes U+0085 and leaves U+FEFF.
@@ -27,7 +21,6 @@ interface NumberedLine {
   text: string;
 }
 
-// lines splits a bundle into its lines, a block that starts on the line another ends on included.
 function lines(bundle: string): NumberedLine[] {
   const out: NumberedLine[] = [];
   for (const [i, raw] of bundle.split("\n").entries()) {
@@ -43,8 +36,6 @@ function lines(bundle: string): NumberedLine[] {
 
 const trimEnd = (s: string): string => s.replace(/[ \t]+$/u, "");
 
-// blockType is the type of a block from its BEGIN line to its END line, undefined when it is no
-// complete PEM block.
 function blockType(block: string[]): string | undefined {
   const head = trimEnd(block[0] ?? "");
   const tail = trimEnd(block.at(-1) ?? "");
@@ -61,7 +52,6 @@ function blockType(block: string[]): string | undefined {
   return tail === `${end}${type}${dashes}` && base64.test(data) ? type : undefined;
 }
 
-// outsideProblem is what is wrong with line n, which lies outside the blocks.
 function outsideProblem(text: string, n: number): string | undefined {
   const line = trim(text);
   if (labelLine.test(line) || (line.includes("--") && line.includes("CERTIFICATE"))) {
@@ -73,7 +63,6 @@ function outsideProblem(text: string, n: number): string | undefined {
   return undefined;
 }
 
-// blockTypes are the types of the bundle's blocks in turn, or what is wrong with its layout.
 function blockTypes(bundle: string): string[] | string {
   const all = lines(bundle);
   const types: string[] = [];
@@ -110,7 +99,6 @@ function blockTypes(bundle: string): string[] | string {
   return types;
 }
 
-/** certificateBundleProblem says what is wrong with the layout of a bundle, in the server's words, or nothing. */
 export function certificateBundleProblem(bundle: string, maxKiB = nodeKiB): string | undefined {
   // The server counts UTF-8 bytes.
   if (new TextEncoder().encode(bundle).length > maxKiB * kibibyte) {
@@ -127,5 +115,4 @@ export function certificateBundleProblem(bundle: string, maxKiB = nodeKiB): stri
   return types.length === 0 ? "holds no PEM certificate" : undefined;
 }
 
-/** sentence makes a problem the text of a field's error. */
 export const sentence = (problem: string): string => `${problem.charAt(0).toUpperCase()}${problem.slice(1)}`;

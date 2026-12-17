@@ -1,14 +1,4 @@
 #!/bin/sh
-# Writes the SPDX SBOM of a release archive or image with syft (scripts/syft.yaml), then checks it
-# lists what ships, since an SBOM that lists nothing looks exactly like a passing step:
-#
-#   scripts/sbom.sh archive <archive> <version> <sbom>
-#   scripts/sbom.sh image <repository@digest> <main module> <sbom>
-#
-# An archive's SBOM has to list every file in it with its SHA-256, every module each of its Go
-# binaries records, the interface's packages at the versions its lock file holds, and the OpenTofu
-# providers at the versions the module's lock file holds. An image's has to list the Go module its
-# program is built from and the base image's Debian packages.
 set -eu
 
 usage() {
@@ -27,8 +17,6 @@ fail() {
     failed=1
 }
 
-# need <name> [version]: fails the check unless the SBOM lists the package, at that version if one
-# is given.
 need() {
     jq -e --arg n "$1" --arg v "${2-}" \
         'any(.packages[]; .name == $n and ($v == "" or .versionInfo == $v))' "${sbom}" > /dev/null ||
@@ -40,8 +28,6 @@ case $1 in
         archive=$2 version=$3 sbom=$4
         mkdir "${work}/in"
         tar -xzf "${archive}" -C "${work}/in"
-        # The frontend's packages are bundled into the binary, which names none of them; the lock
-        # file they were installed from does, and it is the one file syft reads that is not shipped.
         cp "${scripts}/../web/package-lock.json" "${work}/in/package-lock.json"
         syft scan "dir:${work}/in" --config "${scripts}/syft.yaml" --quiet \
             --source-name kubehenge --source-version "${version}" --output "spdx-json=${sbom}"
@@ -53,9 +39,6 @@ case $1 in
             sed '/^package-lock\.json$/d' | LC_ALL=C sort > "${work}/listed"
         diff -u "${work}/members" "${work}/listed" || fail "the files ${sbom} lists with a SHA-256 are not the archive's"
 
-        # What each Go binary records: its main module, and every module it was built from, as the
-        # replacement where go.mod replaces one. The main module's version is the build's own
-        # account of its commit, which syft may spell otherwise, so only its name has to match.
         go version -m "${work}/in" | awk -F '\t' '
             function flush() { if (name != "") print kind, name, version; name = "" }
             $2 == "mod" || $2 == "dep" { flush(); kind = $2; name = $3; version = $4 }

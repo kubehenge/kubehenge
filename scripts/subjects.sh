@@ -1,10 +1,4 @@
 #!/bin/sh
-# Refuses a pull request title over 64 characters or a commit subject over 72, one per line on stdin,
-# and prints each with its length. A title gets 64 because the squash commit on main adds " (#N)" to
-# it. A merge subject in the form git writes it is let through, since git puts the branch names in it.
-#
-#   printf '%s\n' "${title}" | scripts/subjects.sh title
-#   git log --format=%s main..HEAD | scripts/subjects.sh commits
 set -eu
 
 kind=${1:?usage: $0 title | commits}

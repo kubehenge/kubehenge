@@ -17,7 +17,6 @@ func TestOwnTokens(t *testing.T) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api2/json/access/users/web@pve/token", func(w http.ResponseWriter, r *http.Request) {
 		calls = append(calls, r.Method+" "+r.URL.Path)
-		// Proxmox VE writes privsep as 1 or 0.
 		body := map[string]any{"data": []map[string]any{
 			{"tokenid": "ci", "comment": "pipeline", "expire": 1800000000, "privsep": 1},
 			{"tokenid": "all", "privsep": 0},

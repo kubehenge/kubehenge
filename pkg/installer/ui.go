@@ -16,7 +16,6 @@ import (
 	"charm.land/lipgloss/v2"
 )
 
-// The actions of the summary and of a failure.
 const (
 	actInstall = "install"
 	actChange  = "change"
@@ -27,7 +26,6 @@ const (
 	actFix     = "fix:"
 )
 
-// keyLeave stops a run, or leaves the installer.
 const keyLeave = "ctrl+c"
 
 type stage int
@@ -44,7 +42,6 @@ const (
 	stFail
 )
 
-// The crumbs of the header and the stages each one covers.
 var crumbNames = []string{"Network", "Interface", "Storage", "Summary", "Install", "Done"}
 
 const (
@@ -86,8 +83,6 @@ type (
 	resumedMsg struct{ err error }
 )
 
-// answers are the values the forms edit, copied from the options when a question opens and back
-// when it is answered.
 type answers struct {
 	family, mode4, mode6                 string
 	address, gateway, address6, gateway6 string
@@ -95,57 +90,43 @@ type answers struct {
 	ctid, hostname, name                 string
 	certChoice, certPaths, certFile      string
 	passphrase, proxies                  string
-	// certInput is the open files input, and completed the value its suggestions were made for.
-	certInput *huh.Input
-	completed string
-	// certStep is the step of the certificate question: the choice, its files, a passphrase or ACME.
-	certStep                          int
-	acme                              acmeAnswers
-	storage, templateStorage, apiHost string
-	apiURL, apiCA                     string
-	trust, pve, outside, apiCheck     bool
-	action                            string
-	setting                           string
-	gwNote                            string
-	// apiPick says the API question lists the addresses found, and apiTyped that the user asked
-	// for another.
-	apiPick, apiTyped bool
+	certInput                            *huh.Input
+	completed                            string
+	certStep                             int
+	acme                                 acmeAnswers
+	storage, templateStorage, apiHost    string
+	apiURL, apiCA                        string
+	trust, pve, outside, apiCheck        bool
+	action                               string
+	setting                              string
+	gwNote                               string
+	apiPick, apiTyped                    bool
 }
 
-// Model is the full-screen installer.
 type Model struct {
 	S         *Session
 	NewRunner func(emit func(Event)) *Runner
 
-	ctx    context.Context //nolint:containedctx // Bubble Tea runs commands outside Update, so the model carries the run's context.
-	cancel context.CancelFunc
-	stage  stage
-	width  int
-	height int
-	spin   spinner.Model
-	bar    progress.Model
-	form   *huh.Form
-	a      answers
-	// note stands under the open question: what the last answer got wrong.
-	note string
-	// busy says what is being checked while a command runs.
-	busy string
-	// keys are the keys of the open question, shown in the footer.
-	keys string
-	// asking is the setting the open question belongs to.
-	asking string
-	// trail is the settings asked, so that Esc goes back one.
-	trail []string
-	// answered and given say which settings have an answer from the user and which the options gave.
-	answered, given map[string]bool
-	// fromSummary and fixing say where a question returns to: the summary, or a failed run's retry.
+	ctx                 context.Context //nolint:containedctx // Bubble Tea runs commands outside Update, so the model carries the run's context.
+	cancel              context.CancelFunc
+	stage               stage
+	width               int
+	height              int
+	spin                spinner.Model
+	bar                 progress.Model
+	form                *huh.Form
+	a                   answers
+	note                string
+	busy                string
+	keys                string
+	asking              string
+	trail               []string
+	answered, given     map[string]bool
 	fromSummary, fixing bool
-	// fixed is the setting a failure sent the user to change.
-	fixed      string
-	table      map[string]*setting
-	leaveAsked bool
-	// dry is the user's choice to print the plan instead of installing.
-	dry bool
+	fixed               string
+	table               map[string]*setting
+	leaveAsked          bool
+	dry                 bool
 
 	runner  *Runner
 	steps   []StepInfo
@@ -155,19 +136,15 @@ type Model struct {
 	started map[string]time.Time
 	now     func() time.Time
 	events  chan any
-	// running closes when the runner's goroutine has returned.
 	running chan struct{}
 	res     *Result
 
 	fail      error
 	cancelled bool
 	cleaned   bool
-	// keep says the container stays when the installer ends without the user's choice to remove it:
-	// a failure screen said it is kept until they choose, or the installer crashed.
-	keep bool
+	keep      bool
 }
 
-// NewModel returns the installer for a session. The runner is built when the run starts.
 func NewModel(s *Session, newRunner func(emit func(Event)) *Runner) *Model {
 	ctx, cancel := context.WithCancel(context.Background())
 	sp := spinner.New(spinner.WithSpinner(spinner.MiniDot), spinner.WithStyle(accentS))
@@ -179,16 +156,12 @@ func NewModel(s *Session, newRunner func(emit func(Event)) *Runner) *Model {
 	}
 }
 
-// Err is the failure the installer ended on, nil after a success or a cancel.
 func (m *Model) Err() error { return m.fail }
 
-// Cancelled reports whether the user left before the run.
 func (m *Model) Cancelled() bool { return m.cancelled }
 
-// DryRun reports whether the user chose to print the plan and stop.
 func (m *Model) DryRun() bool { return m.dry }
 
-// Outcome says what a stopped run undid and what it left, empty when no run started.
 func (m *Model) Outcome() string {
 	if m.runner == nil {
 		return ""
@@ -196,13 +169,10 @@ func (m *Model) Outcome() string {
 	return m.runner.Outcome()
 }
 
-// Finished reports whether the run installed the appliance, which the end screen shows.
 func (m *Model) Finished() bool { return m.res != nil }
 
-// Result is what the run installed, nil before it finished.
 func (m *Model) Result() *Result { return m.res }
 
-// Left says what a stopped run left behind that the user must look after, empty for nothing.
 func (m *Model) Left() string {
 	if m.runner == nil {
 		return ""
@@ -210,10 +180,6 @@ func (m *Model) Left() string {
 	return m.runner.Left()
 }
 
-// Shutdown ends a run still going and removes what it made, unless it is to be kept: with
-// --keep-failed, or once a failure screen said the container stays until the user chooses. A signal
-// or a lost terminal ends the program without its own cleanup, which would leave a half-made
-// container behind.
 func (m *Model) Shutdown(ctx context.Context) {
 	m.cancel()
 	if m.running != nil {
@@ -227,13 +193,11 @@ func (m *Model) Shutdown(ctx context.Context) {
 	}
 }
 
-// Init starts the detection behind one spinner.
 func (m *Model) Init() tea.Cmd {
 	m.busy = "Detecting this node"
 	return tea.Batch(m.spin.Tick, m.detectCmd())
 }
 
-// Update implements tea.Model.
 func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) { //nolint:ireturn // tea.Model's method returns the interface.
 	var cmds []tea.Cmd
 	switch msg := msg.(type) {
@@ -279,14 +243,12 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) { //nolint:ireturn // t
 	return m, tea.Batch(cmds...)
 }
 
-// View implements tea.Model.
 func (m *Model) View() tea.View {
 	v := tea.NewView(m.render())
 	v.AltScreen = true
 	return v
 }
 
-// keeps says a stopped run keeps its container: --keep-failed asks it, or a failure screen said so.
 func (m *Model) keeps() bool { return m.S.Cfg.KeepFailed || m.keep }
 
 func (m *Model) detectCmd() tea.Cmd {
@@ -299,8 +261,6 @@ func (m *Model) advanceModel() (*Model, tea.Cmd) {
 	return m, cmd
 }
 
-// fitList sizes a list of count options to the terminal, and lets the user filter one that is
-// longer than the rows it gets.
 func (m *Model) fitList(sel *huh.Select[string], count int) *huh.Select[string] {
 	sel = sel.Height(max(m.height-listChrome, minListRows))
 	if count > m.height-listChrome {
@@ -309,7 +269,6 @@ func (m *Model) fitList(sel *huh.Select[string], count int) *huh.Select[string] 
 	return sel
 }
 
-// onKey handles the keys that act on the whole installer, and reports whether it did.
 func (m *Model) onKey(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 	key := msg.String()
 	switch {
@@ -330,7 +289,6 @@ func (m *Model) onKey(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 	return nil, false
 }
 
-// leaveKey asks once before leaving with answers given, then leaves.
 func (m *Model) leaveKey() tea.Cmd {
 	if len(m.answered) > 0 && !m.leaveAsked && m.stage != stDetect {
 		m.leaveAsked = true
@@ -345,11 +303,9 @@ func (m *Model) leave() tea.Cmd {
 	return tea.Quit
 }
 
-// afterDetect shows what the detection found, or its failure.
 func (m *Model) afterDetect(err error) (*Model, tea.Cmd) {
 	m.busy = ""
 	if m.S.Facts != nil {
-		// A failed check of the API still offers to change it, then goes on from the options.
 		m.initFromOptions()
 	}
 	if err != nil {
@@ -359,14 +315,12 @@ func (m *Model) afterDetect(err error) (*Model, tea.Cmd) {
 	return m, nil
 }
 
-// failWith ends on the failure screen, for a failure before any run.
 func (m *Model) failWith(err error) (*Model, tea.Cmd) {
 	m.fail, m.stage = err, stFail
 	cmd := m.failForm()
 	return m, cmd
 }
 
-// updateForm passes a message to the open form and acts on its end.
 func (m *Model) updateForm(msg tea.Msg) tea.Cmd {
 	f, cmd := m.form.Update(msg)
 	if form, ok := f.(*huh.Form); ok {
@@ -386,8 +340,6 @@ func (m *Model) updateForm(msg tea.Msg) tea.Cmd {
 	return tea.Batch(cmds...)
 }
 
-// formWidth is the terminal's width less its margin, so a long list row does not wrap on a wide
-// terminal. The 80 columns of the default terminal give 78.
 func (m *Model) formWidth() int { return m.width - formMargin }
 
 func (m *Model) startForm(groups ...*huh.Group) tea.Cmd {
@@ -395,7 +347,6 @@ func (m *Model) startForm(groups ...*huh.Group) tea.Cmd {
 	return tagged(m.form, m.form.Init())
 }
 
-// formMsg is a message a form's command sent, with the form that sent it.
 type formMsg struct {
 	form *huh.Form
 	msg  tea.Msg
@@ -403,9 +354,8 @@ type formMsg struct {
 
 var cmdList = reflect.TypeFor[[]tea.Cmd]()
 
-// tagged has every message of a form's command carry the form. huh's own messages, such as the
-// one an Enter sends to move to the next field, name no form. One still on its way when its form
-// was answered would otherwise reach the next form and answer it too.
+// huh's own messages name no form, so one still on its way when its form was answered would
+// reach the next form and answer it too.
 func tagged(f *huh.Form, cmd tea.Cmd) tea.Cmd {
 	if cmd == nil {
 		return nil
@@ -439,8 +389,6 @@ func taggedAll(f *huh.Form, cmds []tea.Cmd) []tea.Cmd {
 	return out
 }
 
-// onFormMsg passes a form's message on while the form is open, and drops it once the form is gone.
-// A message of Bubble Tea's own, such as a request for the window's size, goes back to the program.
 func (m *Model) onFormMsg(msg formMsg) tea.Cmd {
 	if m.form == nil || msg.form != m.form {
 		return nil
@@ -467,7 +415,6 @@ func theme(isDark bool) *huh.Styles {
 	return s
 }
 
-// formDone acts on the answer of the open form.
 func (m *Model) formDone() tea.Cmd {
 	m.leaveAsked = false
 	switch m.stage {
@@ -486,8 +433,6 @@ func (m *Model) formDone() tea.Cmd {
 	return nil
 }
 
-// back returns to the question before the open one, or to the summary or the failure the question
-// was opened from. The typed API address goes back to the list of addresses found.
 func (m *Model) back() tea.Cmd {
 	m.note = ""
 	switch {
@@ -513,7 +458,6 @@ func (m *Model) back() tea.Cmd {
 	return nil
 }
 
-// advance opens the first question still open, or checks the answers once none is.
 func (m *Model) advance() tea.Cmd {
 	for _, id := range settingOrder {
 		if m.needed(id) {
@@ -525,8 +469,6 @@ func (m *Model) advance() tea.Cmd {
 	return tea.Batch(m.spin.Tick, func() tea.Msg { return verifiedMsg{m.checkAll()} })
 }
 
-// checkAll checks the addresses, then looks the DNS name up for the addresses as they stand, and
-// reads an accepted certificate again for the name and address as they stand now.
 func (m *Model) checkAll() error {
 	if err := m.S.CheckAddressing(m.ctx); err != nil {
 		return err
@@ -541,7 +483,6 @@ func (m *Model) checkAll() error {
 	return m.S.CheckCertificate()
 }
 
-// afterVerify opens the setting a check refused, or moves on once all pass.
 func (m *Model) afterVerify(err error) (*Model, tea.Cmd) {
 	m.busy = ""
 	if err == nil {
@@ -572,7 +513,6 @@ func (m *Model) afterVerify(err error) (*Model, tea.Cmd) {
 	return m, cmd
 }
 
-// allAnswered goes on once every question has its answer: back to a failed run, or to the summary.
 func (m *Model) allAnswered() tea.Cmd {
 	if m.fixing {
 		return m.resume(m.fixed)
@@ -583,7 +523,6 @@ func (m *Model) allAnswered() tea.Cmd {
 	return m.showSummary()
 }
 
-// begin starts the run, or ends with the plan on a dry run.
 func (m *Model) begin() tea.Cmd {
 	if m.S.Cfg.DryRun {
 		m.dry = true
@@ -598,7 +537,6 @@ func (m *Model) confirmForm(title, yes, no string) tea.Cmd {
 	return m.startForm(huh.NewGroup(huh.NewConfirm().Title(title).Affirmative(yes).Negative(no).Value(&m.a.outside)))
 }
 
-// confirmDone applies the answer to an address outside the network's subnet.
 func (m *Model) confirmDone() tea.Cmd {
 	if !m.a.outside {
 		m.note = ""
@@ -610,7 +548,6 @@ func (m *Model) confirmDone() tea.Cmd {
 	return m.advance()
 }
 
-// showSummary opens the summary of what is about to be created.
 func (m *Model) showSummary() tea.Cmd {
 	m.stage, m.fromSummary, m.fixing, m.note = stSummary, false, false, ""
 	m.trail = nil
@@ -637,7 +574,6 @@ func (m *Model) summaryAction() tea.Cmd {
 	}
 }
 
-// settingList opens the list of settings, each with its value.
 func (m *Model) settingList() tea.Cmd {
 	m.stage, m.fromSummary = stList, true
 	opts := make([]huh.Option[string], 0, len(settingList))
@@ -659,7 +595,6 @@ func (m *Model) listDone() tea.Cmd {
 	return m.open(id)
 }
 
-// open asks one setting.
 func (m *Model) open(id string) tea.Cmd {
 	m.stage, m.asking = stAsk, id
 	if len(m.trail) == 0 || m.trail[len(m.trail)-1] != id {
@@ -670,7 +605,6 @@ func (m *Model) open(id string) tea.Cmd {
 	return m.startForm(huh.NewGroup(fields...))
 }
 
-// settingDone stores the answer of a setting and moves on.
 func (m *Model) settingDone(id string) tea.Cmd {
 	m.note = ""
 	m.answered[id] = true
@@ -680,7 +614,6 @@ func (m *Model) settingDone(id string) tea.Cmd {
 	return m.advance()
 }
 
-// refresh reads the network again after its answers changed.
 func (m *Model) refresh() tea.Cmd {
 	c := &m.S.Cfg
 	m.busy, m.stage = "Reading the network "+c.Bridge, stDetect
@@ -690,7 +623,6 @@ func (m *Model) refresh() tea.Cmd {
 	}
 }
 
-// resolve settles the API address and its CA again.
 func (m *Model) resolve() tea.Cmd {
 	m.busy, m.stage = "Checking the Proxmox VE API", stDetect
 	return func() tea.Msg { return resolvedMsg{m.S.ResolveAPI(m.ctx, AskTies)} }
@@ -705,7 +637,6 @@ func (m *Model) afterResolve(err error) (*Model, tea.Cmd) {
 	return m, cmd
 }
 
-// initFromOptions notes which settings the options and the restored answers already give.
 func (m *Model) initFromOptions() {
 	c, s := &m.S.Cfg, m.S
 	m.given = map[string]bool{}

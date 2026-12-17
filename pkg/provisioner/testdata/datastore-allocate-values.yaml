@@ -1,5 +1,4 @@
 ---
-# On top of integration-values.yaml: the module's values with cluster_datastore_allocate.
 proxmox:
   datastoreAllocate:
     role: kubehenge-cluster-datastore

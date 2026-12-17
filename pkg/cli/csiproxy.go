@@ -18,10 +18,8 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/pve"
 )
 
-// csiProxyPoll is how often a copy's task is looked at: a copy takes seconds at the least.
 const csiProxyPoll = 2 * time.Second
 
-// csiProxyOptions are the csi-proxy command's flags.
 type csiProxyOptions struct {
 	listen  string
 	owner   int
@@ -91,7 +89,6 @@ func runCSIProxy(ctx context.Context, conn *pve.Config, o *csiProxyOptions) erro
 	return serveProxy(ctx, o.listen, p.Handler())
 }
 
-// serveProxy serves handler on listen until ctx ends, then lets requests under way finish.
 func serveProxy(ctx context.Context, listen string, handler http.Handler) error {
 	srv := &http.Server{
 		Addr:              listen,

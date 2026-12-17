@@ -9,8 +9,6 @@ import (
 	"testing"
 )
 
-// gitopsAPI answers the deploy key routes of cluster web. The forge takes the key from the second
-// time the key is read, and a cluster named off has no deploy key.
 type gitopsAPI struct {
 	mu    sync.Mutex
 	reads int
@@ -37,8 +35,6 @@ func (g *gitopsAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// gitops rotate-key prints the new public key, then waits until the repository takes it. A cluster
-// with no deploy key is refused, and --no-wait stops after the key.
 func TestClusterGitOpsRotateKey(t *testing.T) {
 	t.Parallel()
 	srv := httptest.NewServer(&gitopsAPI{})

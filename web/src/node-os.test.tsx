@@ -147,19 +147,16 @@ describe("the node OS", () => {
     expect(nodeOS).toHaveValue("almalinux-10");
     await user.click(screen.getByRole("button", { name: "About Node OS" }));
     expect(screen.getByText("Minimal, from AlmaLinux 10's signed packages, with SELinux enforcing.")).toBeVisible();
-    // A release that is not out yet is not offered.
     expect(within(nodeOS).queryByRole("option", { name: /openSUSE/u })).not.toBeInTheDocument();
     await waitFor(() => expect(screen.getByLabelText("Kubernetes version")).toHaveValue("v1.37.1"));
 
     await user.selectOptions(nodeOS, "rocky-10");
     expect(nodeOS).toHaveAccessibleDescription(/^Needs Proxmox VE nodes with x86-64-v3 CPUs/u);
-    // v1.37.1 has no template on Rocky Linux 10, so the version moves to one that has.
     await waitFor(() => expect(screen.getByLabelText("Kubernetes version")).toHaveValue("v1.36.5"));
     const version = within(screen.getByLabelText("Kubernetes version"));
     expect(version.queryByRole("option", { name: /v1\.37\.1/u })).not.toBeInTheDocument();
     expect(calls.map((c) => c.key)).toContain("GET /api/versions/kubeadm?nodeOS=rocky-10");
 
-    // Talos nodes run Talos, so there is nothing to choose.
     await user.selectOptions(screen.getByLabelText("Distribution"), "kubehenge-talos");
     expect(screen.queryByLabelText("Node OS")).not.toBeInTheDocument();
   });
@@ -253,7 +250,6 @@ describe("the node OS", () => {
       ),
     ).toBeVisible();
 
-    // k3s has no FIPS mode, so the choice goes back to the default.
     await user.selectOptions(screen.getByLabelText("Distribution"), "kubehenge-k3s");
     expect(screen.getByLabelText("Node OS")).toHaveValue("almalinux-10");
     expect(within(screen.getByLabelText("Node OS")).queryByRole("option", { name: /FIPS/u })).not.toBeInTheDocument();

@@ -29,8 +29,6 @@ import (
 	"sigs.k8s.io/yaml"
 )
 
-// lbCluster is a cluster on 10.0.0.0/24 behind the gateway 10.0.0.1, on vmbr0 and the VLAN, with
-// these nodes' addresses, control-plane endpoint and loadBalancer variable, raw JSON, if any.
 func lbCluster(name string, vlan int, machines, endpoint, lb string) *clusterv1.Cluster {
 	c := cluster(
 		clusterv1.ClusterVariable{Name: "network", Value: apiextensionsv1.JSON{Raw: fmt.Appendf(nil,
@@ -186,7 +184,6 @@ func TestAddressesChanged(t *testing.T) {
 	}
 }
 
-// proxyValues are the spec and values of the proxy of that name, if there is one.
 func proxyValues(t *testing.T, proxies []*unstructured.Unstructured, name string) (map[string]any, map[string]any, bool) {
 	t.Helper()
 	for _, p := range proxies {
@@ -286,15 +283,12 @@ func TestMetalLBPoolHoldsTheAddresses(t *testing.T) {
 	}
 }
 
-// lbWorkload is a workload cluster holding objs, whose server-side applies go to applied by kind,
-// and fail as they would before MetalLB's CRDs exist while installed is false.
 type lbWorkload struct {
 	client.WithWatch
 
-	mu        sync.Mutex
-	installed bool
-	applied   map[string]map[string]any
-	// announcers are MetalLB's advertisements and peers in the cluster, by kind and name.
+	mu         sync.Mutex
+	installed  bool
+	applied    map[string]map[string]any
 	announcers map[string]*unstructured.Unstructured
 }
 
@@ -375,7 +369,6 @@ func (w *lbWorkload) install() {
 	w.installed = true
 }
 
-// uninstall stands for removing MetalLB, whose CRDs take the pool with them.
 func (w *lbWorkload) uninstall() {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -488,7 +481,6 @@ func TestReconcileReleasesServicesOnceKubeVipIsGone(t *testing.T) {
 	}
 }
 
-// setLoadBalancer gives the stored cluster another loadBalancer variable, raw JSON.
 func setLoadBalancer(t *testing.T, kube client.Client, c *clusterv1.Cluster, raw string) {
 	t.Helper()
 	current := &clusterv1.Cluster{}
@@ -651,7 +643,6 @@ func TestValidatorHoldsOnlyChangedAddresses(t *testing.T) {
 	}
 }
 
-// bgpOf is a loadBalancer variable in BGP mode with these routers, raw JSON, and addresses off the nodes' network.
 func bgpOf(asn string, peers ...string) string {
 	return `{"enabled":true,"mode":"bgp","addresses":["198.51.100.0/28"],"bgp":{"asn":` + asn + `,"peers":[` + strings.Join(peers, ",") + `]}}`
 }
@@ -692,7 +683,6 @@ func TestMetalLBPoolAnnouncesOverBGPFromTheWorkers(t *testing.T) {
 				if spec["myASN"] != int64(65001) || spec["peerASN"] != int64(p.ASN) || spec["peerAddress"] != p.Address {
 					t.Errorf("peer %s: %v", p.Address, spec)
 				}
-				// kube-vip on the control planes holds a session to the same routers from the same addresses.
 				selector := lookup[[]any](t, spec, "nodeSelectors")
 				want := []any{map[string]any{"matchExpressions": []any{map[string]any{"key": controlPlaneLabel, "operator": "DoesNotExist"}}}}
 				if !reflect.DeepEqual(selector, want) {
@@ -712,8 +702,6 @@ func TestMetalLBRunsFRRK8sOnlyInBGPMode(t *testing.T) {
 	}
 }
 
-// The pinned chart gives frr-k8s no requests, so each of its five containers and the status
-// cleaner, which shares the controller's value, gets one, and the class figures count them.
 func TestMetalLBGivesFRRK8sRequestsInBGPModeOnly(t *testing.T) {
 	t.Parallel()
 	if _, has := metalLBValues(LoadBalancer{Mode: modeL2})["frr-k8s"]; has {

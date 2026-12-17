@@ -49,7 +49,6 @@ func TestWorkloadPoolLengthHoldsTheUserID(t *testing.T) {
 
 func TestUserIDLimitCountsTheRealm(t *testing.T) {
 	t.Parallel()
-	// The user is kubehenge.<namespace>.<name>, so 10 + 1 + len(name) + 1 + len(namespace).
 	for _, tc := range []struct {
 		length int
 		digest bool

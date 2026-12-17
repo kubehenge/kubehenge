@@ -20,41 +20,26 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/templates"
 )
 
-// RKE2's and k3s's own upload of their etcd snapshots, an opt-in beside Kubehenge's. The servers
-// read the target from a Secret in the workload cluster's kube-system on every snapshot
-// (etcd-s3-config-secret), which keeps the store's keys out of the bootstrap data that would
-// otherwise carry them onto every server's cloud-init ISO, as the RKE2 provider's backupConfig
-// does. The k3s provider has no setting for it at all, so both get the same drop-in.
+// The RKE2 provider's backupConfig would put the store's keys on every server's cloud-init ISO,
+// and the k3s provider has no setting, so both read a Secret.
 const (
-	// EtcdUploadSecret is the Secret in the workload cluster's kube-system the servers read the
-	// target from, as the classes' drop-in names it.
-	EtcdUploadSecret = "kubehenge-etcd-s3" //nolint:gosec // a Secret's name, not a credential
-	// etcdUploadSecretType is the type RKE2 and k3s look for in that Secret.
-	etcdUploadSecretType corev1.SecretType = "etcd.k3s.cattle.io/s3-config-secret" //nolint:gosec // a Secret's type, not a credential
-	// etcdUploadInstalledAnnotation on the cluster's backup keys records that the Secret was put
-	// into the cluster, so that only a cluster that had it is reached to take it away.
-	etcdUploadInstalledAnnotation = "kubehenge.dev/etcd-upload-installed"
-	// etcdUploadDropIn is the file the classes write into the servers' config.yaml.d to have them
-	// upload, as the chart names it.
-	etcdUploadDropIn  = "60-kubehenge-etcd-s3.yaml"
-	defaultS3Endpoint = "s3.amazonaws.com"
-	defaultS3Region   = "us-east-1"
-	schemeHTTPS       = "https"
+	EtcdUploadSecret                                = "kubehenge-etcd-s3"                   //nolint:gosec // a Secret's name, not a credential
+	etcdUploadSecretType          corev1.SecretType = "etcd.k3s.cattle.io/s3-config-secret" //nolint:gosec // a Secret's type, not a credential
+	etcdUploadInstalledAnnotation                   = "kubehenge.dev/etcd-upload-installed"
+	etcdUploadDropIn                                = "60-kubehenge-etcd-s3.yaml"
+	defaultS3Endpoint                               = "s3.amazonaws.com"
+	defaultS3Region                                 = "us-east-1"
+	schemeHTTPS                                     = "https"
 )
 
-// uploads says whether a distribution uploads etcd snapshots of its own.
 func uploads(d templates.Distribution) bool {
 	return d == templates.RKE2 || d == templates.K3s
 }
 
-// EtcdUploadPrefix is the folder of a cluster's own in its target that its RKE2 or k3s servers
-// upload to, beside the snapshots Kubehenge takes.
 func EtcdUploadPrefix(prefix, namespace, cluster string, d templates.Distribution) string {
 	return targetFolder(prefix, namespace, cluster, string(d)+"-etcd")
 }
 
-// etcdUploadData is the Secret the servers read: the target, always with its certificate verified,
-// and the store's keys.
 func etcdUploadData(t *BackupTarget, folder string, creds map[string][]byte) (map[string][]byte, error) {
 	endpoint := defaultS3Endpoint
 	if t.Endpoint != "" {
@@ -80,8 +65,6 @@ func etcdUploadData(t *BackupTarget, folder string, creds map[string][]byte) (ma
 	return data, nil
 }
 
-// checkEtcdUpload holds the distribution's own upload to a cluster whose distribution has one and
-// whose etcd snapshots are on, whose target and schedule it shares.
 func checkEtcdUpload(c *clusterv1.Cluster, s *EtcdSnapshots) error {
 	if !s.DistributionUpload {
 		return nil
@@ -98,9 +81,6 @@ func checkEtcdUpload(c *clusterv1.Cluster, s *EtcdSnapshots) error {
 	return nil
 }
 
-// reconcileEtcdUpload puts the Secret the servers of an RKE2 or k3s cluster read their target from
-// into the cluster while they upload snapshots of their own, and takes it out again once they no
-// longer do. It reports whether it waits on the cluster's API.
 func (r *Reconciler) reconcileEtcdUpload(ctx context.Context, cluster *clusterv1.Cluster) (bool, error) {
 	d := distributionOf(cluster)
 	if !uploads(d) {
@@ -147,7 +127,6 @@ func (r *Reconciler) reconcileEtcdUpload(ctx context.Context, cluster *clusterv1
 		return true, err
 	}
 	if !installed {
-		// Marked first, so that a Secret put there is always taken away again.
 		err = r.patchKeys(ctx, keys, func(k *corev1.Secret) {
 			metav1.SetMetaDataAnnotation(&k.ObjectMeta, etcdUploadInstalledAnnotation, strconv.FormatBool(true))
 		})
@@ -167,10 +146,6 @@ func (r *Reconciler) reconcileEtcdUpload(ctx context.Context, cluster *clusterv1
 	return false, nil
 }
 
-// removeEtcdUpload takes the servers' Secret out of a cluster that no longer uploads, once no server
-// still runs with the drop-in: switching the upload off only rolls the control planes, and a server
-// not yet replaced reads the Secret on each scheduled snapshot, which fails without it. It reports
-// whether it waits, on those servers or on the cluster's API.
 func (r *Reconciler) removeEtcdUpload(ctx context.Context, cluster *clusterv1.Cluster, keys *corev1.Secret) (bool, error) {
 	if uploading, err := r.serversUpload(ctx, cluster); err != nil || uploading {
 		return uploading, err
@@ -187,9 +162,7 @@ func (r *Reconciler) removeEtcdUpload(ctx context.Context, cluster *clusterv1.Cl
 	return false, r.patchKeys(ctx, keys, func(k *corev1.Secret) { delete(k.Annotations, etcdUploadInstalledAnnotation) })
 }
 
-// serversUpload reports whether any of a cluster's control-plane machines, those being deleted
-// among them, may still run with the drop-in: one whose bootstrap data writes it, or one without
-// bootstrap data yet, which may still get it from the template it was made from.
+// Cluster API deletes the bootstrap data only after the machine's VM.
 func (r *Reconciler) serversUpload(ctx context.Context, cluster *clusterv1.Cluster) (bool, error) {
 	var machines clusterv1.MachineList
 	err := r.Client.List(ctx, &machines, client.InNamespace(cluster.Namespace),
@@ -206,7 +179,6 @@ func (r *Reconciler) serversUpload(ctx context.Context, cluster *clusterv1.Clust
 		data := &corev1.Secret{}
 		err := r.Client.Get(ctx, client.ObjectKey{Namespace: m.Namespace, Name: *name}, data)
 		switch {
-		// Cluster API deletes the bootstrap data only after the machine's VM.
 		case apierrors.IsNotFound(err):
 			continue
 		case err != nil:
@@ -227,7 +199,6 @@ func (r *Reconciler) patchKeys(ctx context.Context, keys *corev1.Secret, change 
 	return nil
 }
 
-// holdEtcdUpload reports on the cluster why its servers are given no target to upload to.
 func (r *Reconciler) holdEtcdUpload(ctx context.Context, cluster *clusterv1.Cluster, message string) {
 	ctrl.LoggerFrom(ctx).Info("holding the distribution's etcd upload: " + message)
 	if r.Events != nil {

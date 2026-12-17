@@ -9,21 +9,14 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/pve"
 )
 
-// Fit is what a cluster's machines ask of Proxmox VE: the memory of the largest machine, the disks
-// of the machines it starts with (each autoscaled pool at its minimum), and the nodes and storage it
-// chose.
 type Fit struct {
 	LargestMiB int64
 	DiskGiB    int64
-	// Pools are the control planes, then each worker pool, with the disk of one machine.
-	Pools   []PoolFit
-	Nodes   []string
-	Storage string
+	Pools      []PoolFit
+	Nodes      []string
+	Storage    string
 }
 
-// PoolFit is one pool's share of a Fit. Name is empty for the control planes. Machines are those the
-// pool runs without the autoscaler: its replicas, or the autoscaler's minimum. Most is what the
-// autoscaler may grow it to.
 type PoolFit struct {
 	Name     string
 	Machines int64
@@ -31,7 +24,6 @@ type PoolFit struct {
 	DiskGiB  int64
 }
 
-// FitOf reads what a cluster's machines ask for, with the class's sizes where the cluster sets none.
 func FitOf(c *clusterv1.Cluster, class *clusterv1.ClusterClass) (Fit, error) {
 	var f Fit
 	largest, err := largestMachineMiB(c, class)
@@ -68,10 +60,6 @@ func FitOf(c *clusterv1.Cluster, class *clusterv1.ClusterClass) (Fit, error) {
 	return f, nil
 }
 
-// MemoryRefusal says why no node could run the cluster's largest machine, or "" when one could.
-// totals are the memory in bytes of each online node the cluster may use, 0 where a node does not
-// report it. Memory merely in use now is left to the controller, whose NodesLackMemory condition has
-// the cluster wait for room, and so is an autoscaled pool's maximum.
 func (f *Fit) MemoryRefusal(totals []int64) string {
 	if len(totals) == 0 || slices.ContainsFunc(totals, func(total int64) bool { return total == 0 || total >= f.LargestMiB*bytesPerMiB }) {
 		return ""
@@ -79,8 +67,6 @@ func (f *Fit) MemoryRefusal(totals []int64) string {
 	return fmt.Sprintf("machines: no node this cluster may use has %s of memory for its largest machine. Lower the machine's memory", NeededGiB(f.LargestMiB))
 }
 
-// DiskRefusal says why the disks the cluster starts with exceed the free space of its storage on
-// the nodes it may use, or "" when they fit or the storage does not reserve a disk's whole size.
 func (f *Fit) DiskRefusal(storages []pve.Storage, nodes []string) string {
 	if f.Storage == "" {
 		return ""

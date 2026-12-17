@@ -10,8 +10,6 @@ import (
 	"testing"
 )
 
-// fakeKubernetesRegistry serves the releases given, each signed or not, as registry.k8s.io does: a
-// tag per release and the tag sha256-<digest>.sig beside a signed image. It counts the requests.
 func fakeKubernetesRegistry(t *testing.T, releases map[string]bool) (*ReleaseSignatures, *atomic.Int32) {
 	t.Helper()
 	digest := func(path string) string {
@@ -63,7 +61,6 @@ func TestReleaseSignaturesRefuseAnUnsignedRelease(t *testing.T) {
 			t.Errorf("Check(%s) = %q, %q, want %q", version, note, got, want)
 		}
 	}
-	// Each answer is kept: asking again reads nothing.
 	before := asked.Load()
 	if _, err := s.Check(t.Context(), "v1.35.0"); err == nil || asked.Load() != before {
 		t.Errorf("asking again: %v after %d more requests", err, asked.Load()-before)

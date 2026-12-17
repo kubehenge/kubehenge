@@ -22,30 +22,18 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/templates"
 )
 
-// trueText and falseText are how annotations, labels, Secret data and environment variables spell a
-// boolean.
 const trueText, falseText = "true", "false"
 
 const (
-	// TemplateRefreshName names the CronJob that builds the templates again, its ServiceAccount, and
-	// the ConfigMap that holds its schedule and how its last run went.
-	TemplateRefreshName = "kubehenge-template-refresh"
-	// TemplateRequestsName is the ConfigMap the interface asks for builds in: a key per request,
-	// RefreshRequest or a line (RequestLine), whose value is a TemplateRequest.
+	TemplateRefreshName  = "kubehenge-template-refresh"
 	TemplateRequestsName = "kubehenge-template-requests"
-	// TemplateRefreshLabel marks the refresh's Jobs, whoever started them.
 	TemplateRefreshLabel = "kubehenge.dev/template-refresh"
 
-	// RefreshRequest asks for a refresh of every line now, as the schedule would.
 	RefreshRequest = "refresh"
 
-	// OlderRequestPrefix starts the key of a request, by the controller, to build a line once more
-	// because its newest build has an older kernel than the build before: older.<line>.
 	OlderRequestPrefix = "older."
 )
 
-// The keys of TemplateRefreshName's ConfigMap. The chart writes the schedule's, the refresh its
-// run's.
 const (
 	RefreshWeekday       = "weekday"
 	RefreshTime          = "time"
@@ -61,17 +49,14 @@ const (
 	RefreshLog           = "log"
 )
 
-// RefreshSchedule is when the CronJob builds the templates again, as its ConfigMap records it.
 type RefreshSchedule struct {
-	Weekday  string
-	Time     string
-	TimeZone string
-	Soak     time.Duration
-	// CreatorBuilds lets those who may create clusters ask for a missing template.
+	Weekday       string
+	Time          string
+	TimeZone      string
+	Soak          time.Duration
 	CreatorBuilds bool
 }
 
-// ParseRefreshSchedule reads the schedule from the refresh's ConfigMap.
 func ParseRefreshSchedule(data map[string]string) (RefreshSchedule, error) {
 	hours, err := strconv.Atoi(data[RefreshSoakHours])
 	if err != nil || hours < 0 {
@@ -87,7 +72,6 @@ func ParseRefreshSchedule(data map[string]string) (RefreshSchedule, error) {
 	return s, nil
 }
 
-// Next is when the next scheduled run starts after from.
 func (s *RefreshSchedule) Next(from time.Time) (time.Time, error) {
 	loc, err := time.LoadLocation(cmp.Or(s.TimeZone, "UTC"))
 	if err != nil {
@@ -108,15 +92,11 @@ func (s *RefreshSchedule) Next(from time.Time) (time.Time, error) {
 	return time.Time{}, fmt.Errorf("%s: no weekday %q", TemplateRefreshName, s.Weekday)
 }
 
-// TemplateRequest is one request for a build: who asked, and when.
 type TemplateRequest struct {
 	By string    `json:"by"`
 	At time.Time `json:"at"`
 }
 
-// RequestLine is the request key of a missing line, or "" for none Kubehenge builds: the line's
-// name without the kubehenge- every line starts with, so talos-<release> for a Talos release's
-// template, which no node OS is part of.
 func RequestLine(req *templates.Request) string {
 	t, err := templates.Plan(req)
 	if err != nil {
@@ -127,9 +107,6 @@ func RequestLine(req *templates.Request) string {
 
 const lineNamePrefix = "kubehenge-"
 
-// ParseRequestLine is the template request a line key names: <distribution>-<node OS>, for kubeadm
-// <distribution>-<Kubernetes version>-<node OS>, and for Talos, which is its own OS,
-// talos-<Talos release>.
 func ParseRequestLine(key string) (templates.Request, error) {
 	dist, rest, _ := strings.Cut(key, "-")
 	req := templates.Request{Distribution: templates.Distribution(dist)}
@@ -158,22 +135,16 @@ func ParseRequestLine(key string) (templates.Request, error) {
 	return req, nil
 }
 
-// TemplateRequests starts a run of the refresh CronJob's Job for the builds asked for in
-// TemplateRequestsName, one run at a time: an administrator's Build now, or a cluster creator's
-// missing template. The interface never starts Jobs itself, which would let it run any pod.
 type TemplateRequests struct {
-	Client client.Client
-	// Reader reads past any cache: Jobs and these ConfigMaps are watched by nothing else here.
+	Client    client.Client
 	Reader    client.Reader
 	Namespace string
 	Interval  time.Duration
 	Now       func() time.Time
 }
 
-// NeedLeaderElection implements manager.LeaderElectionRunnable.
 func (*TemplateRequests) NeedLeaderElection() bool { return true }
 
-// Start implements manager.Runnable.
 func (t *TemplateRequests) Start(ctx context.Context) error {
 	tick := time.NewTicker(t.Interval)
 	defer tick.Stop()
@@ -218,8 +189,6 @@ func (t *TemplateRequests) runOnce(ctx context.Context) error {
 			return err
 		}
 	}
-	// Taken off first, so that a Job is never started twice for one request. A request whose Job
-	// cannot be created is put back. Those that do not read are not.
 	cm.Data = nil
 	if err = t.Client.Update(ctx, cm); err != nil {
 		return fmt.Errorf("taking the template requests: %w", err)
@@ -242,7 +211,6 @@ func (t *TemplateRequests) runOnce(ctx context.Context) error {
 	return nil
 }
 
-// running tells whether a run of the refresh, scheduled or asked for, has not finished.
 func (t *TemplateRequests) running(ctx context.Context) (bool, error) {
 	var jobs batchv1.JobList
 	if err := t.Reader.List(ctx, &jobs, client.InNamespace(t.Namespace), client.HasLabels{TemplateRefreshLabel}); err != nil {
@@ -257,8 +225,6 @@ func jobFinished(j *batchv1.Job) bool {
 	})
 }
 
-// readableRequests splits the requests into those requestedJob can read and the keys it cannot,
-// with why, since kubectl can write any key.
 func readableRequests(requests map[string]string) (map[string]string, map[string]error) {
 	good, unread := map[string]string{}, map[string]error{}
 	for key, value := range requests {
@@ -276,8 +242,6 @@ func readableRequests(requests map[string]string) (map[string]string, map[string
 	return good, unread
 }
 
-// requestedJob is the CronJob's Job for the requests: a full refresh for RefreshRequest, else only
-// the missing lines asked for, each as --missing, with --trigger saying who asked.
 func requestedJob(cron *batchv1.CronJob, requests map[string]string, now time.Time) (*batchv1.Job, error) {
 	tmpl := cron.Spec.JobTemplate
 	spec := tmpl.Spec.DeepCopy()

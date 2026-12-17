@@ -14,8 +14,6 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
 )
 
-// exportObjects reads Kubehenge's clusters as their specs, Secrets sealed with the recovery key,
-// and the ClusterClasses they use, as one YAML stream. Each management backup carries it.
 func (s *Server) exportObjects(ctx context.Context) ([]byte, error) {
 	kube := s.currentKube()
 	if kube == nil {

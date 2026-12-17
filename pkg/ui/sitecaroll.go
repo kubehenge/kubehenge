@@ -14,22 +14,15 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
-// siteCARoll is what saving a site CA does to the clusters: how many take it, how many replace
-// their nodes at once, how many wait for their upgrade window and how many for a free place.
 type siteCARoll struct {
-	Inherits int `json:"inherits"`
-	Now      int `json:"now"`
-	Windows  int `json:"windows"`
-	Waiting  int `json:"waiting"`
-	// Opens is when the first waiting window opens.
-	Opens *time.Time `json:"opens,omitempty"`
-	// Slow names the clusters that have held their place for over an hour.
-	Slow []string `json:"slow,omitempty"`
+	Inherits int        `json:"inherits"`
+	Now      int        `json:"now"`
+	Windows  int        `json:"windows"`
+	Waiting  int        `json:"waiting"`
+	Opens    *time.Time `json:"opens,omitempty"`
+	Slow     []string   `json:"slow,omitempty"`
 }
 
-// siteCARollOf plans the rollout of the site CA ca over the clusters, settling being the clusters
-// still taking up an earlier one. An upgrade window that names no zone opens in zone, the site's,
-// as the controller reads it.
 func siteCARollOf(ca, zone, classNamespace string, clusters []clusterv1.Cluster, settling map[client.ObjectKey]bool, now time.Time) siteCARoll {
 	rolls := provisioner.SiteRollClusters(clusters, classNamespace, settling)
 	for i := range rolls {
@@ -51,9 +44,6 @@ func siteCARollOf(ca, zone, classNamespace string, clusters []clusterv1.Cluster,
 	return out
 }
 
-// siteCAPlaces tells where the saved Site CA is in force: the appliance and the management nodes from
-// what the appliance recorded, the workload clusters from the plan of the rollout against them. A
-// place whose state cannot be read is left out.
 func (s *Server) siteCAPlaces(ctx context.Context) []appliance.SitePlace {
 	places := s.Appliance.SitePlaces()
 	kube := s.currentKube()
@@ -70,8 +60,6 @@ func (s *Server) siteCAPlaces(ctx context.Context) []appliance.SitePlace {
 	return withWorkloadPlace(places, roll)
 }
 
-// withWorkloadPlace adds the workload clusters to places: none is left out where no cluster takes the
-// Site CA, and those that still replace nodes for it are told as rolling out.
 func withWorkloadPlace(places []appliance.SitePlace, roll siteCARoll) []appliance.SitePlace {
 	if roll.Inherits == 0 {
 		return places
@@ -86,8 +74,6 @@ func withWorkloadPlace(places []appliance.SitePlace, roll siteCARoll) []applianc
 	return append(places, appliance.SitePlace{Place: "Workload clusters", State: state})
 }
 
-// siteZone is the time zone the controller runs schedules naming none in: the saved site time zone
-// when it is one, else UTC.
 func (s *Server) siteZone() string {
 	if s.Appliance != nil {
 		if saved := s.Appliance.SavedSettings(); saved != nil && provisioner.CheckTimeZone(saved.TimeZone) == nil {
@@ -97,8 +83,6 @@ func (s *Server) siteZone() string {
 	return provisioner.DefaultTimeZone
 }
 
-// timeZoneCheck answers whether the server's time zone database knows a time zone name, which is
-// the one the controller and the appliance read it with, so that Setup agrees with what saving does.
 func (s *Server) timeZoneCheck(w http.ResponseWriter, r *http.Request, u user) {
 	if s.Appliance == nil {
 		writeError(w, http.StatusNotFound, "this interface does not manage its management cluster")
@@ -120,9 +104,6 @@ func (s *Server) timeZoneCheck(w http.ResponseWriter, r *http.Request, u user) {
 	writeJSON(w, http.StatusOK, struct{}{})
 }
 
-// siteCARollPreview answers what saving a site CA would do to the clusters, so that the interface
-// says so before it saves. It validates the authority as saving does, and compares what the
-// clusters would get, the saved bundle for the saved Site CA, with what they run.
 func (s *Server) siteCARollPreview(w http.ResponseWriter, r *http.Request, u user) {
 	if s.Appliance == nil {
 		writeError(w, http.StatusNotFound, "this interface does not manage its management cluster")
@@ -142,7 +123,6 @@ func (s *Server) siteCARollPreview(w http.ResponseWriter, r *http.Request, u use
 		writeError(w, http.StatusUnprocessableEntity, err.Error())
 		return
 	}
-	// Before the first setup there is no management cluster, so no cluster rolls.
 	var list clusterv1.ClusterList
 	now := time.Now()
 	var settling map[client.ObjectKey]bool

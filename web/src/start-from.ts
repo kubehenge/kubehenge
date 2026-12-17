@@ -18,13 +18,10 @@ import { featuresOf } from "./start-from-features";
 import type { Cluster, Versions } from "./types";
 import { flag, quantity, record, text, texts } from "./values";
 
-/** clusterKey names a cluster across namespaces. */
 export const clusterKey = (c: Pick<Cluster, "namespace" | "name">): string => `${c.namespace}/${c.name}`;
 
-// numbersOf are the numbers a version is made of, in order: v1.37.1+rke2r1 is 1, 37, 1, 2, 1.
 const numbersOf = (v: string): number[] => (v.match(/\d+/gu) ?? []).map(Number);
 
-// compareVersions orders two versions by their numbers.
 function compareVersions(a: string, b: string): number {
   const x = numbersOf(a);
   const y = numbersOf(b);
@@ -37,11 +34,6 @@ function compareVersions(a: string, b: string): number {
   return 0;
 }
 
-/**
- * withOfferedVersion lets a copied version the wizard no longer offers give way to the nearest
- * newer one offered, or else the stable one, with a note saying so. It leaves a form that copies
- * nothing, or offers no list, as it is.
- */
 export function withOfferedVersion(f: Form, offered: Versions | undefined): Form {
   const stable = offered?.stable ?? offered?.versions[0];
   if (f.from === "" || stable === undefined || f.version === "" || offered?.versions.includes(f.version) === true) {
@@ -53,15 +45,9 @@ export function withOfferedVersion(f: Form, offered: Versions | undefined): Form
   return { ...f, version: use, versionNote: `${name}'s ${f.version} is not offered. Using ${use}` };
 }
 
-/** startable are the clusters a new one may start from, the newest first. */
 export const startable = (clusters: Cluster[]): Cluster[] =>
   clusters.filter((c) => !c.deleting).toSorted((a, b) => b.created.localeCompare(a.created));
 
-/**
- * startKeys are what a new cluster takes from the one it starts from. The rest each cluster has to
- * itself: its name, addresses, ranges, hostnames, credentials and Cluster Mesh peers, and the CSI
- * plugin's Datastore.Allocate, which no two clusters hold on one storage.
- */
 export const startKeys: ReadonlySet<keyof Form> = new Set<keyof Form>([
   "className",
   "version",
@@ -83,8 +69,6 @@ export const startKeys: ReadonlySet<keyof Form> = new Set<keyof Form>([
   "families",
   "prefix",
   "gateway",
-  // The IPv6 gateway is left out: one the other cluster has is taken all the same, and where it
-  // has none the bridge's fills it.
   "prefix6",
   "dnsServers",
   "searchDomains",
@@ -137,10 +121,6 @@ function machineOf(v: unknown, fallback: Machine): Machine {
   };
 }
 
-/**
- * fromCluster is a new cluster's form set up as c is, keeping the name and namespace already
- * entered, and the version while the distribution stays: its versions are not offered again.
- */
 export function fromCluster(
   c: Cluster,
   given: Pick<Form, "name" | "namespace" | "className" | "version"> &
@@ -150,7 +130,6 @@ export function fromCluster(
   const v = c.variables;
   const base = newForm();
   const lb = loadBalancerOf(v["loadBalancer"]);
-  // A cluster that never set the firewall variable has the class's default, which is on.
   const fw = v["firewall"] === undefined ? undefined : firewallOf(v["firewall"]);
   const autoscaling = c.workerPools.find((p) => p.autoscaling !== undefined)?.autoscaling;
   return {

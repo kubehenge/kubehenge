@@ -76,7 +76,6 @@ func TestSharedDNS01NeedsTheKubeconfigRight(t *testing.T) {
 	dev := h.browser()
 	dev.signIn("dev@pve")
 	expect(t, dev.do("POST", "/api/clusters", create("a", ownDNS01)), http.StatusCreated)
-	// Another issuer, or a Secret of the cluster's own, takes nothing stored for every cluster.
 	expect(t, dev.do("POST", "/api/clusters", create("b", strings.Replace(sharedDNS01, `"enabled":true`, `"enabled":true,"issuer":"ca"`, 1))), http.StatusCreated)
 	expect(t, dev.do("POST", "/api/clusters", create("c", strings.Replace(sharedDNS01, `"provider"`, `"existingSecret":"dns","provider"`, 1))), http.StatusCreated)
 	rec := dev.do("POST", "/api/clusters", create("d", sharedDNS01))
@@ -88,22 +87,17 @@ func TestSharedDNS01NeedsTheKubeconfigRight(t *testing.T) {
 	admin.signIn("admin@pve")
 	expect(t, admin.do("POST", "/api/clusters", create("e", sharedDNS01)), http.StatusCreated)
 
-	// dev holds Sys.Modify on one's pool, not on two's.
 	change := `{"variables":{"certificates":` + sharedDNS01 + `}}`
 	expect(t, dev.do("PATCH", "/api/clusters/default/one", change), http.StatusOK)
 	expect(t, dev.do("PATCH", "/api/clusters/default/two", change), http.StatusForbidden)
 	expect(t, dev.do("PATCH", "/api/clusters/default/two", `{"variables":{"certificates":`+ownDNS01+`}}`), http.StatusOK)
 
-	// Keeping what an administrator gave the cluster, or giving it up, needs nothing more. Taking it
-	// back once given up does.
 	expect(t, admin.do("PATCH", "/api/clusters/default/two", change), http.StatusOK)
 	expect(t, dev.do("PATCH", "/api/clusters/default/two", `{"variables":{"certificates":`+strings.Replace(sharedDNS01, "apps.example", "web.example", 1)+`}}`), http.StatusOK)
 	expect(t, dev.do("PATCH", "/api/clusters/default/two", `{"variables":{"certificates":`+strings.Replace(sharedDNS01, `"enabled":true`, `"enabled":false`, 1)+`}}`), http.StatusOK)
 	expect(t, dev.do("PATCH", "/api/clusters/default/two", change), http.StatusForbidden)
 }
 
-// Storing or removing a credential marks the clusters that use it, so the controller takes it to
-// them at once.
 func TestCredentialChangesMarkTheirClusters(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t,

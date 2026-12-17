@@ -21,31 +21,21 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
 )
 
-// maxCredentialValue bounds one value of a credential: a token, a key or a password, or a
-// provider's key file.
 const maxCredentialValue = 16 << 10
 
-// credentialView tells what is known of a stored credential, never its values: the API takes them
-// and gives none back.
 type credentialView struct {
-	Purpose string `json:"purpose"`
-	Set     bool   `json:"set"`
-	// ResourceVersion names the stored version. A store sends it back, to replace that version only.
-	ResourceVersion string `json:"resourceVersion,omitempty"`
-	// SetBy and SetAt are the Proxmox VE user who last stored it, and when.
-	SetBy string     `json:"setBy,omitempty"`
-	SetAt *time.Time `json:"setAt,omitempty"`
-	// CanChange tells whether the user may store, replace or remove it.
-	CanChange bool `json:"canChange"`
+	Purpose         string     `json:"purpose"`
+	Set             bool       `json:"set"`
+	ResourceVersion string     `json:"resourceVersion,omitempty"`
+	SetBy           string     `json:"setBy,omitempty"`
+	SetAt           *time.Time `json:"setAt,omitempty"`
+	CanChange       bool       `json:"canChange"`
 }
 
-// credentialTarget is where one credential lives: a cluster's, or with no cluster, the one that
-// serves every cluster.
 type credentialTarget struct {
-	purpose provisioner.CredentialPurpose
-	key     client.ObjectKey
-	cluster *clusterv1.Cluster
-	// canChange tells whether the user may store, replace or remove it.
+	purpose   provisioner.CredentialPurpose
+	key       client.ObjectKey
+	cluster   *clusterv1.Cluster
 	canChange bool
 }
 
@@ -56,10 +46,6 @@ func (t *credentialTarget) describe() string {
 	return t.purpose.Name + " of " + t.cluster.Namespace + "/" + t.cluster.Name
 }
 
-// clusterCredentialTarget finds the request's cluster and credential purpose, checking privs on the
-// cluster's pool. Nil when it has answered the request. Seeing a credential needs what seeing the
-// cluster does. Changing it needs Sys.Modify on the cluster's pool, as its admin kubeconfig does,
-// since a credential reaches as far into what the cluster runs.
 func (s *Server) clusterCredentialTarget(w http.ResponseWriter, r *http.Request, u user, privs ...string) *credentialTarget {
 	c, access, ok := s.cluster(w, r, u, privs...)
 	if !ok {
@@ -70,7 +56,6 @@ func (s *Server) clusterCredentialTarget(w http.ResponseWriter, r *http.Request,
 		writeError(w, http.StatusNotFound, "no such credential")
 		return nil
 	}
-	// The cluster's name is the credential's label, which holds at most 63 characters.
 	if len(validation.IsValidLabelValue(c.Name)) > 0 {
 		writeError(w, http.StatusUnprocessableEntity, "credentials need a cluster name of at most 63 characters")
 		return nil
@@ -83,7 +68,6 @@ func (s *Server) clusterCredentialTarget(w http.ResponseWriter, r *http.Request,
 	}
 }
 
-// changedClusterCredential is the cluster credential a request stores, replaces or removes.
 func (s *Server) changedClusterCredential(w http.ResponseWriter, r *http.Request, u user) *credentialTarget {
 	t := s.clusterCredentialTarget(w, r, u, privSee, privKubeconfig)
 	if t != nil && !t.cluster.DeletionTimestamp.IsZero() {
@@ -93,9 +77,6 @@ func (s *Server) changedClusterCredential(w http.ResponseWriter, r *http.Request
 	return t
 }
 
-// applianceCredentialTarget is the request's credential for every cluster, which only an
-// administrator sees and changes, as the appliance's other settings. Nil when it has answered the
-// request.
 func (s *Server) applianceCredentialTarget(w http.ResponseWriter, r *http.Request, u user) *credentialTarget {
 	if !s.require(w, r, u, "/", setupPrivileges...) {
 		return nil
@@ -112,8 +93,6 @@ func (s *Server) applianceCredentialTarget(w http.ResponseWriter, r *http.Reques
 	}
 }
 
-// Naming privSee has s.cluster refuse a cluster outside the namespaces the interface manages,
-// whose Secrets it may not read.
 func (s *Server) clusterCredential(w http.ResponseWriter, r *http.Request, u user) {
 	if t := s.clusterCredentialTarget(w, r, u, privSee); t != nil {
 		s.showCredential(w, r, u, t)
@@ -152,8 +131,6 @@ func (s *Server) removeApplianceCredential(w http.ResponseWriter, r *http.Reques
 
 var errNotCredential = errors.New("another Secret has the credential's name. An administrator has to delete it")
 
-// stored reads a credential's Secret. It tells whether there is one. A Secret of its name that is no
-// credential is an error, as the interface may not touch it.
 func stored(ctx context.Context, kube client.Client, t *credentialTarget) (*corev1.Secret, bool, error) {
 	secret := &corev1.Secret{}
 	if err := kube.Get(ctx, t.key, secret); err != nil {
@@ -168,7 +145,6 @@ func stored(ctx context.Context, kube client.Client, t *credentialTarget) (*core
 	return secret, true, nil
 }
 
-// viewOf describes a credential's Secret, nil while none is stored.
 func viewOf(t *credentialTarget, secret *corev1.Secret) credentialView {
 	v := credentialView{Purpose: t.purpose.Name, CanChange: t.canChange}
 	if secret == nil {
@@ -192,8 +168,6 @@ func (s *Server) showCredential(w http.ResponseWriter, r *http.Request, u user, 
 	writeJSON(w, http.StatusOK, viewOf(t, secret))
 }
 
-// credentialValues checks that a request gives every required value of the purpose, and nothing
-// it does not hold. An optional value left empty is not stored.
 func credentialValues(purpose provisioner.CredentialPurpose, values map[string]string) (map[string][]byte, string) {
 	keys := slices.Concat(purpose.Keys, purpose.Optional)
 	for k := range values {
@@ -203,7 +177,6 @@ func credentialValues(purpose provisioner.CredentialPurpose, values map[string]s
 	}
 	data := make(map[string][]byte, len(keys))
 	for _, k := range keys {
-		// A pasted value often carries a trailing newline or space that the provider would refuse.
 		v := strings.TrimSpace(values[k])
 		switch {
 		case v == "" && slices.Contains(purpose.Optional, k):
@@ -225,21 +198,16 @@ func credentialValues(purpose provisioner.CredentialPurpose, values map[string]s
 	return data, ""
 }
 
-// newCredential is a credential's Secret before its first values. storeCredential makes a
-// cluster's credential owned by the cluster, so that deleting the cluster deletes it with it.
 func newCredential(t *credentialTarget) *corev1.Secret {
 	return &corev1.Secret{Namespace: t.key.Namespace, Name: t.key.Name, Type: provisioner.CredentialType}
 }
 
-// credentialStale answers a store made against a credential someone has stored or removed since.
 const credentialStale = "the credential changed meanwhile. Reload and try again" //nolint:gosec // a message, not a credential
 
-// storeCredential stores a credential, or replaces the one stored, as a whole.
 func (s *Server) storeCredential(w http.ResponseWriter, r *http.Request, u user, t *credentialTarget) {
 	var req struct {
-		Values map[string]string `json:"values"`
-		// ResourceVersion is the version the form was opened against, empty for a new credential.
-		ResourceVersion string `json:"resourceVersion"`
+		Values          map[string]string `json:"values"`
+		ResourceVersion string            `json:"resourceVersion"`
 	}
 	if !readJSON(w, r, &req) {
 		return
@@ -268,8 +236,6 @@ func (s *Server) storeCredential(w http.ResponseWriter, r *http.Request, u user,
 	secret.Labels[provisioner.CredentialLabel] = t.purpose.Name
 	if t.cluster != nil {
 		secret.Labels[provisioner.CredentialClusterLabel] = t.cluster.Name
-		// The credential is the live cluster's from here on, whichever create stored it first. A
-		// create's mark would have the controller judge it by that create's Cluster.
 		delete(secret.Labels, provisioner.CreateRequestKey)
 		if !slices.ContainsFunc(secret.OwnerReferences, func(o metav1.OwnerReference) bool { return o.UID == t.cluster.UID }) {
 			secret.OwnerReferences = append(secret.OwnerReferences, provisioner.CredentialOwner(t.cluster))
@@ -312,8 +278,6 @@ func (s *Server) removeCredential(w http.ResponseWriter, r *http.Request, u user
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// credentialChanged marks the clusters that use a credential just stored or removed: its own
-// cluster, or for the DNS-01 credential of every cluster, those that chose it.
 func (s *Server) credentialChanged(r *http.Request, u user, t *credentialTarget) {
 	switch {
 	case t.cluster != nil:

@@ -9,7 +9,6 @@ import (
 	"time"
 )
 
-// The server's answer passes the checks of the client it answers, through a real socket.
 func TestServeAnswersAsAClientAccepts(t *testing.T) {
 	t.Parallel()
 	var config net.ListenConfig
@@ -63,7 +62,6 @@ func TestAnswer(t *testing.T) {
 	}
 }
 
-// Each fault a client refuses an answer for is refused here too.
 func TestUsableRefuses(t *testing.T) {
 	t.Parallel()
 	received := time.Date(2026, time.November, 26, 8, 0, 0, 0, time.UTC)
@@ -100,7 +98,6 @@ func TestUsableRefuses(t *testing.T) {
 	}
 }
 
-// ask fails, within its timeout, against an address where nothing answers.
 func TestAskWithoutServer(t *testing.T) {
 	t.Parallel()
 	var config net.ListenConfig

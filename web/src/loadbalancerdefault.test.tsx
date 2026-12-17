@@ -1,12 +1,14 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState, type JSX } from "react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { newForm, setLoadBalancer, type Form } from "./create-form";
 import { NetworkStep } from "./CreateSteps";
 import { LoadBalancerFields, recommendedImplementation, type LoadBalancerValue } from "./LoadBalancer";
 import type { ClusterClass } from "./types";
+
+const noop = vi.fn<() => void>();
 
 const fields = (
   distribution: string,
@@ -18,9 +20,7 @@ const fields = (
     families="ipv4"
     value={{ implementation, addresses, mode: "l2", asn: "", peers: "", routerID: "", authenticated: false }}
     errors={{}}
-    onChange={() => {
-      // The labels are read, not changed.
-    }}
+    onChange={noop}
     password={null}
   />
 );
@@ -31,7 +31,6 @@ const optionLabels = (): string[] =>
     .getAllByRole("option")
     .map((o) => o.textContent ?? "");
 
-/** A form that applies what setLoadBalancer sets, as the wizard's state does. */
 function typing(form: Form): { form: Form; patch: (p: Partial<LoadBalancerValue>) => void } {
   const state = { form };
   return {
@@ -101,10 +100,6 @@ describe("the load balancer in the wizard's Network step", () => {
     expect(screen.queryByLabelText("Load-balancer addresses")).toBeNull();
   });
 });
-
-const noop = (): void => {
-  // Only the field's state is read.
-};
 
 describe("the load-balancer addresses with no load balancer", () => {
   it("stay disabled until one is chosen, except on k3s whose own takes a range", () => {

@@ -16,8 +16,6 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
 )
 
-// --check only reads: it names the first Talos pin its registry no longer serves, prints no
-// success and leaves the file as it was.
 func TestPinsCheckWritesNothing(t *testing.T) { //nolint:paralleltest // points the package's registry address at its server
 	srv := httptest.NewServer(http.NotFoundHandler())
 	defer srv.Close()
@@ -53,7 +51,6 @@ func TestPinsCheckWritesNothing(t *testing.T) { //nolint:paralleltest // points 
 	}
 }
 
-// Pinning reads Sidero's images from the registry address the command holds.
 func TestPinsReadsTheRegistryForANewTalosRelease(t *testing.T) { //nolint:paralleltest // points the package's addresses at its server
 	var registryReads atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -81,7 +78,6 @@ func TestPinsReadsTheRegistryForANewTalosRelease(t *testing.T) { //nolint:parall
 	}
 }
 
-// A pin never changes, so a run that fails part way keeps the pins file whole for the next one.
 func TestPinsKeepsThePinsWhenGitHubFails(t *testing.T) { //nolint:paralleltest // points the package's GitHub addresses at its server
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		http.Error(w, "unavailable", http.StatusInternalServerError)
@@ -99,7 +95,6 @@ func TestPinsKeepsThePinsWhenGitHubFails(t *testing.T) { //nolint:paralleltest /
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The pins in reverse: only a file written again comes out sorted.
 	header := provisioner.PinsHeader(string(raw))
 	lines := strings.Split(strings.TrimSpace(strings.TrimPrefix(string(raw), header)), "\n")
 	slices.Reverse(lines)

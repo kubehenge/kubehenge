@@ -20,7 +20,6 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/appliance"
 )
 
-// runTrusting runs a command with the login in loginFile and trust in place of the system's.
 func runTrusting(t *testing.T, loginFile string, trust interfaceTrust, args ...string) (string, error) {
 	t.Helper()
 	ctx := context.WithValue(context.WithValue(t.Context(), loginFileKey{}, loginFile), trustKey{}, trust)
@@ -33,7 +32,6 @@ func runTrusting(t *testing.T, loginFile string, trust interfaceTrust, args ...s
 	return out.String(), err
 }
 
-// storedFileOf is cert as the interface keeps one an administrator gave it.
 func storedFileOf(t *testing.T, cert *tls.Certificate) []byte {
 	t.Helper()
 	key, err := x509.MarshalPKCS8PrivateKey(cert.PrivateKey)
@@ -50,9 +48,6 @@ func writeFileIn(t *testing.T, path string, data []byte) {
 	}
 }
 
-// The interface keeps the certificate an administrator gave it in the appliance's directory, which
-// container backups hold, so a restore serves it again. The key directory, which backups leave out,
-// holds none.
 func TestTheStoredCertificateIsReadFromTheApplianceDirectory(t *testing.T) {
 	t.Parallel()
 	o, _ := serveOptionsIn(t, t.TempDir())
@@ -79,9 +74,6 @@ func TestTheStoredCertificateIsReadFromTheApplianceDirectory(t *testing.T) {
 	}
 }
 
-// A login trusts a certificate its CA or the system's roots vouch for, so that a change of the
-// interface's certificate to one from a public or company CA keeps it working. A certificate
-// neither vouches for is refused with its fingerprint and the login that fixes it.
 func TestTheCLITrustsACertificateTheSavedCAOrTheSystemVouchesFor(t *testing.T) {
 	t.Parallel()
 	start, end := time.Now().Add(-time.Hour), time.Now().Add(time.Hour)
@@ -113,9 +105,6 @@ func TestTheCLITrustsACertificateTheSavedCAOrTheSystemVouchesFor(t *testing.T) {
 	}
 }
 
-// In the appliance a login made without --ca trusts the certificate the interface serves: the one an
-// administrator gave it while that reads cleanly, else the installer's. A change of it, and a reset
-// back to the installer's, keep the login working.
 func TestTheApplianceLoginFollowsTheServedCertificate(t *testing.T) {
 	t.Parallel()
 	start, end := time.Now().Add(-time.Hour), time.Now().Add(time.Hour)
@@ -148,8 +137,6 @@ func TestTheApplianceLoginFollowsTheServedCertificate(t *testing.T) {
 	upgrades("serving the installer's again")
 }
 
-// The upgrade's health check, in the updater and in kubehenge appliance health, expects the stored
-// certificate where the interface keeps it, and --stored-cert names another file.
 func TestHealthAndTheUpdaterExpectTheStoredCertificate(t *testing.T) {
 	t.Parallel()
 	if c := updateCheck(); c.StoredFile != appliance.InterfaceCertificatePath || c.CertFile != appliance.InstallerCertificatePath {
@@ -163,8 +150,6 @@ func TestHealthAndTheUpdaterExpectTheStoredCertificate(t *testing.T) {
 	}
 }
 
-// A request with a body says its type: JSON, which the interface takes only as application/json,
-// or the type of a form already encoded.
 func TestARequestSaysTheTypeOfItsBody(t *testing.T) {
 	t.Parallel()
 	types := make(chan string, 2)
@@ -194,7 +179,6 @@ func TestARequestSaysTheTypeOfItsBody(t *testing.T) {
 	}
 }
 
-// The demo given --tls-cert serves that certificate, not the demo's own.
 func TestTheDemoServesTheCertificateOfTLSCert(t *testing.T) {
 	t.Parallel()
 	certFile, keyFile := writeCertificate(t, t.TempDir())
@@ -213,8 +197,6 @@ func TestTheDemoServesTheCertificateOfTLSCert(t *testing.T) {
 
 var demoServed = regexp.MustCompile(`"msg":"serving","address":"([^"]+)"`)
 
-// demoCertificate runs the demo with the certificate on a port it picks itself and returns the
-// certificate it presents, and what the demo returned.
 func demoCertificate(t *testing.T, certFile, keyFile string) ([]byte, error) {
 	t.Helper()
 	logs := &syncBuffer{}
@@ -225,7 +207,6 @@ func demoCertificate(t *testing.T, certFile, keyFile string) ([]byte, error) {
 	done := make(chan error, 1)
 	go func() { done <- o.runDemo(ctx) }()
 	var address string
-	// The demo's start under -race on a busy runner took over 5 s once.
 	for deadline := time.Now().Add(30 * time.Second); address == "" && time.Now().Before(deadline); {
 		if m := demoServed.FindStringSubmatch(logs.String()); m != nil {
 			address = m[1]
@@ -257,8 +238,6 @@ func demoCertificate(t *testing.T, certFile, keyFile string) ([]byte, error) {
 	return got, <-done
 }
 
-// The certificate's table says when it is self-signed, when its chain lacks an issuer and whether
-// the public name resolves to the appliance. A passphrase file that cannot be read stops a replace.
 func TestTheCertificateTableSaysWhatIsKnownOfIt(t *testing.T) {
 	t.Parallel()
 	yes, no := true, false

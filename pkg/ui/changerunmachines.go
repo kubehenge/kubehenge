@@ -10,8 +10,6 @@ import (
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 )
 
-// Where a machine of a change is: a new one on its way to ready, an old one waiting for its turn
-// and on its way out.
 const (
 	machineCreating = "Creating VM"
 	machineBooting  = "Booting"
@@ -22,7 +20,6 @@ const (
 	machineDeleting = "Deleting"
 )
 
-// doing says what is happening to the machine named after it, by the state it is in.
 var doing = map[string]string{
 	machineCreating: "Creating VM for",
 	machineBooting:  "Booting",
@@ -31,40 +28,31 @@ var doing = map[string]string{
 	machineDeleting: machineDeleting,
 }
 
-// The order Cluster API takes in replacing machines, for the info beside the step.
 const (
 	controlPlaneHow = "One at a time. A new control plane joins before an old one is drained and deleted."
 	workersHow      = "Each pool by its rollout settings. New workers start before old ones are drained and deleted."
 )
 
-// vmPlace is where a machine's VM runs, as far as the user may see it.
 type vmPlace struct {
 	Node    string
 	ID      int
 	Console string
 }
 
-// placer finds where a machine's VM runs. Nil, or a zero place, says nothing of it.
 type placer func(m *clusterv1.Machine) vmPlace
 
-// runMachine is a machine a step of a change concerns: a new one the change made, or an old one it
-// leaves to go.
 type runMachine struct {
-	Name string `json:"name"`
-	Role string `json:"role"`
-	Pool string `json:"pool,omitempty"`
-	// ProxmoxNode, VMID and Console are set where the user may see the VM.
-	ProxmoxNode string `json:"proxmoxNode,omitempty"`
-	VMID        int    `json:"vmid,omitempty"`
-	Console     string `json:"console,omitempty"`
-	State       string `json:"state"`
-	// Waiting is what keeps a machine that is not ready, or not gone, from being so.
-	Waiting string    `json:"waiting,omitempty"`
-	Since   time.Time `json:"since"`
+	Name        string    `json:"name"`
+	Role        string    `json:"role"`
+	Pool        string    `json:"pool,omitempty"`
+	ProxmoxNode string    `json:"proxmoxNode,omitempty"`
+	VMID        int       `json:"vmid,omitempty"`
+	Console     string    `json:"console,omitempty"`
+	State       string    `json:"state"`
+	Waiting     string    `json:"waiting,omitempty"`
+	Since       time.Time `json:"since"`
 }
 
-// runMachinesOf lists, by name, the machines a change concerns that wanted accepts: those made
-// since it and those left from before it.
 func runMachinesOf(machines []clusterv1.Machine, at time.Time, where placer, wanted func(m *clusterv1.Machine, fresh bool) bool) []runMachine {
 	var list []runMachine
 	for i := range machines {
@@ -98,8 +86,6 @@ func runMachineOf(m *clusterv1.Machine, at time.Time, where placer) runMachine {
 	return rm
 }
 
-// runStateOf says where a machine of a change is, and since when it has been. A moment Cluster API
-// does not date counts from the last one it does.
 func runStateOf(m *clusterv1.Machine, at time.Time) (string, time.Time) {
 	created := m.CreationTimestamp.Time
 	since := func(condition string) time.Time {
@@ -132,8 +118,6 @@ func runStateOf(m *clusterv1.Machine, at time.Time) (string, time.Time) {
 	return machineCreating, created
 }
 
-// working is the machine a step is busy with now: the one being taken out, else the first new one
-// on its way up.
 func working(list []runMachine) (runMachine, bool) {
 	for _, states := range [][]string{{machineDraining, machineDeleting}, {machineJoining, machineBooting, machineCreating}} {
 		if i := slices.IndexFunc(list, func(m runMachine) bool { return slices.Contains(states, m.State) }); i >= 0 {
@@ -143,7 +127,6 @@ func working(list []runMachine) (runMachine, bool) {
 	return runMachine{}, false
 }
 
-// withMachines gives a step the machines it concerns, and its detail the one it works on now.
 func withMachines(st *runStep, list []runMachine, how string) runStep {
 	st.Machines, st.How = list, how
 	if m, ok := working(list); ok {

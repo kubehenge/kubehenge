@@ -11,8 +11,6 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
-// A repository the engine has failed to sync for 10 minutes is a condition of the Cluster with the
-// engine's message, and a synced one takes it off.
 func TestGitOpsNotSyncedIsAConditionAfterTenMinutes(t *testing.T) {
 	t.Parallel()
 	const said = "authentication required: wrong deploy key"

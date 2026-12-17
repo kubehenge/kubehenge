@@ -23,15 +23,10 @@ import (
 )
 
 const (
-	// registryAttempts is how often a registry exchange is tried in all, and registryFirstWait the
-	// wait before the second try, doubled before each further one.
 	registryAttempts  = 4
 	registryFirstWait = 2 * time.Second
-	// registryBodyLimit caps every body read, a layer's bytes after gunzip included. The live ones
-	// are a few KB.
 	registryBodyLimit = 1 << 20
-	// registryTarLimit caps the tar stream a layer unpacks to, which a gzip bomb would otherwise fill.
-	registryTarLimit = 16 << 20
+	registryTarLimit  = 16 << 20
 
 	talosVersionLabel = "alpha.talos.dev/version"
 	imageDigestsFile  = "image-digests"
@@ -44,7 +39,6 @@ const (
 	dockerManifest = "application/vnd.docker.distribution.manifest.v2+json"
 )
 
-// registryAccept names every form Sidero publishes an index or a manifest in.
 var registryAccept = strings.Join([]string{ociIndex, dockerIndex, ociManifest, dockerManifest}, ", ")
 
 var (
@@ -52,10 +46,8 @@ var (
 	versionSuffix = regexp.MustCompile(`-(v\d+\.\d+\.\d+)@sha256:`)
 )
 
-// talosImage is one of the images of a Talos release, as an error names it.
 type talosImage struct{ release, name, repository string }
 
-// notServedError is a 404 for a reference.
 type notServedError struct {
 	img       talosImage
 	reference string
@@ -65,7 +57,6 @@ func (e notServedError) Error() string {
 	return fmt.Sprintf("%s %s %s: 404 Not Found", e.img.release, e.img.name, e.reference)
 }
 
-// notOf says what a body that is no index or manifest is, with the parse error when there was one.
 func notOf(kind string, err error) error {
 	if err != nil {
 		return fmt.Errorf("not an image %s: %w", kind, err)
@@ -73,7 +64,6 @@ func notOf(kind string, err error) error {
 	return fmt.Errorf("not an image %s: its mediaType is neither of the forms Sidero publishes", kind)
 }
 
-// descriptor is an entry of an index or a manifest.
 type descriptor struct {
 	Digest   string    `json:"digest"`
 	Platform *platform `json:"platform"`
@@ -84,7 +74,6 @@ type platform struct {
 	Architecture string `json:"architecture"`
 }
 
-// imageConfig is the part of an image's config blob that names its release.
 type imageConfig struct {
 	Config configLabels `json:"config"`
 }
@@ -93,7 +82,6 @@ type configLabels struct {
 	Labels map[string]string `json:"Labels"`
 }
 
-// manifestDocument is an index or a manifest, whichever its mediaType says.
 type manifestDocument struct {
 	MediaType string       `json:"mediaType"`
 	Manifests []descriptor `json:"manifests"`
@@ -101,7 +89,6 @@ type manifestDocument struct {
 	Config    descriptor   `json:"config"`
 }
 
-// registryAnswer is what one exchange got that is no failure to try again.
 type registryAnswer struct {
 	status    int
 	challenge string
@@ -109,9 +96,6 @@ type registryAnswer struct {
 	over      bool
 }
 
-// talosImages reads the imager, the installer base and the extensions image of a Talos release,
-// each by a reference that is the release's tag or a pinned digest, and the guest agent the
-// extensions image names. It fails unless the images name the release themselves.
 func (p *ReleasePinner) talosImages(ctx context.Context, release, imager, installerBase, extensions string) (templates.TalosPin, error) {
 	var pin templates.TalosPin
 	var err error
@@ -127,8 +111,6 @@ func (p *ReleasePinner) talosImages(ctx context.Context, release, imager, instal
 	return pin, nil
 }
 
-// labelledImage reads an image that carries its release in the label alpha.talos.dev/version, and
-// returns the digest of its index.
 func (p *ReleasePinner) labelledImage(ctx context.Context, img talosImage, reference string) (string, error) {
 	digest, manifest, err := p.amd64Manifest(ctx, img, reference)
 	if err != nil {
@@ -148,8 +130,6 @@ func (p *ReleasePinner) labelledImage(ctx context.Context, img talosImage, refer
 	return digest, nil
 }
 
-// extensionsImage reads the extensions image, which has no label: its release is the one whose
-// own images its image-digests names most. It returns the image's digest and the guest agent.
 func (p *ReleasePinner) extensionsImage(ctx context.Context, img talosImage, reference string) (string, string, error) {
 	digest, manifest, err := p.amd64Manifest(ctx, img, reference)
 	if err != nil {
@@ -181,7 +161,6 @@ func (p *ReleasePinner) extensionsImage(ctx context.Context, img talosImage, ref
 	return digest, agent, nil
 }
 
-// imageDigestsOf returns the file image-digests of a gzipped tar layer, or nil when it holds none.
 func imageDigestsOf(img talosImage, digest string, layer []byte) ([]byte, error) {
 	gz, err := gzip.NewReader(bytes.NewReader(layer))
 	if err != nil {
@@ -196,7 +175,6 @@ func imageDigestsOf(img talosImage, digest string, layer []byte) ([]byte, error)
 		if err != nil {
 			return nil, fmt.Errorf("%s %s %s: reading the layer: %w", img.release, img.name, digest, err)
 		}
-		// A tar written with "./" names the same file, as the appliance's unpacking reads it.
 		if h.Typeflag != tar.TypeReg || path.Clean(strings.TrimPrefix(h.Name, "./")) != imageDigestsFile {
 			continue
 		}
@@ -211,9 +189,6 @@ func imageDigestsOf(img talosImage, digest string, layer []byte) ([]byte, error)
 	}
 }
 
-// checkSuffixes ties the extensions image to its release by its content. Its own images are tagged
-// <version>-<release>, and the release's suffix has to be on more lines than any other, as the
-// NVIDIA container toolkit's two images carry the toolkit's own version in that form.
 func checkSuffixes(img talosImage, digests string) error {
 	counts := map[string]int{}
 	for line := range strings.Lines(digests) {
@@ -234,7 +209,6 @@ func checkSuffixes(img talosImage, digests string) error {
 	return nil
 }
 
-// guestAgent reads the one QEMU guest agent line of image-digests, as <tag>@sha256:<digest>.
 func guestAgent(img talosImage, digests string) (string, error) {
 	var lines []string
 	scanner := bufio.NewScanner(strings.NewReader(digests))
@@ -253,8 +227,6 @@ func guestAgent(img talosImage, digests string) (string, error) {
 	return image.Tag + "@sha256:" + image.Digest, nil
 }
 
-// amd64Manifest reads an image's index by reference, then its one linux/amd64 manifest, and returns
-// the digest of the index as the bytes read hash to.
 func (p *ReleasePinner) amd64Manifest(ctx context.Context, img talosImage, reference string) (string, manifestDocument, error) {
 	body, err := p.manifest(ctx, img, reference)
 	if err != nil {
@@ -285,20 +257,14 @@ func (p *ReleasePinner) amd64Manifest(ctx context.Context, img talosImage, refer
 	return digest, manifest, nil
 }
 
-// manifest reads an index or manifest by a tag or a digest. By a digest it refuses bytes that do
-// not hash to it.
 func (p *ReleasePinner) manifest(ctx context.Context, img talosImage, reference string) ([]byte, error) {
 	return p.registryGet(ctx, img, "manifests", reference, registryAccept)
 }
 
-// blob reads a config or layer by its digest.
 func (p *ReleasePinner) blob(ctx context.Context, img talosImage, digest string) ([]byte, error) {
 	return p.registryGet(ctx, img, "blobs", digest, "")
 }
 
-// registryGet reads a manifest or blob. A reference with a colon is a digest, which has to be a
-// SHA-256 one so that the bytes can be checked against it. Any other is refused before it reaches
-// an address.
 func (p *ReleasePinner) registryGet(ctx context.Context, img talosImage, kind, reference, accept string) ([]byte, error) {
 	if algorithm, hex, isDigest := strings.Cut(reference, ":"); isDigest && (algorithm != "sha256" || !sha256Hex.MatchString(hex)) {
 		return nil, fmt.Errorf("%s %s: %q is not a SHA-256 digest", img.release, img.name, reference)
@@ -322,9 +288,6 @@ func (p *ReleasePinner) registryGet(ctx context.Context, img talosImage, kind, r
 	return ans.body, nil
 }
 
-// authorised sends a request with the repository's anonymous token. A 401 fetches a token from the
-// challenge and sends the request again. A 401 to a token already held gets one fresh token, and a
-// second one fails.
 func (p *ReleasePinner) authorised(ctx context.Context, img talosImage, address, accept string) (registryAnswer, error) {
 	if p.tokens == nil {
 		p.tokens = map[string]string{}
@@ -346,7 +309,6 @@ func (p *ReleasePinner) authorised(ctx context.Context, img talosImage, address,
 	}
 }
 
-// exchange is one request, tried again as far as its failure may pass. A 401 is no such failure.
 func (p *ReleasePinner) exchange(ctx context.Context, img talosImage, address, accept, token string) (registryAnswer, error) {
 	var ans registryAnswer
 	err := templates.Retrying(ctx, registryAttempts, p.firstWait(), func() error {
@@ -381,7 +343,6 @@ func (p *ReleasePinner) exchange(ctx context.Context, img talosImage, address, a
 	return ans, err //nolint:wrapcheck // try's own error, which names the release, the image and the address
 }
 
-// fetchToken gets the anonymous token a registry's Bearer challenge names. It sends no credentials.
 func (p *ReleasePinner) fetchToken(ctx context.Context, img talosImage, challenge string) (string, error) {
 	fields := map[string]string{}
 	for _, m := range bearerField.FindAllStringSubmatch(challenge, -1) {
@@ -404,7 +365,6 @@ func (p *ReleasePinner) fetchToken(ctx context.Context, img talosImage, challeng
 	return token, err //nolint:wrapcheck // try's own error, which names the release, the image and the address
 }
 
-// tokenOnce asks the token service once. A failure that may pass is marked Transient.
 func (p *ReleasePinner) tokenOnce(ctx context.Context, img talosImage, address string) (string, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, address, http.NoBody)
 	if err != nil {
@@ -442,9 +402,6 @@ func (p *ReleasePinner) firstWait() time.Duration {
 	return registryFirstWait
 }
 
-// CheckTalos reads every Talos pin by its digests, oldest first, and fails unless each image is
-// still served, names its release and holds the guest agent the pin has. It reads no tag and calls
-// no GitHub. It checks no signature: scripts/verify-talos-pins.sh does.
 func (p *ReleasePinner) CheckTalos(ctx context.Context, pins ReleasePins) error {
 	p.tokens = map[string]string{}
 	talos := pins.Talos()

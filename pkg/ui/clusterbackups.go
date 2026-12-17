@@ -24,7 +24,6 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
 )
 
-// Velero's resources the backups view reads and makes.
 var (
 	veleroV1        = schema.GroupVersion{Group: "velero.io", Version: "v1"}
 	veleroBackups   = veleroV1.WithResource("backups")
@@ -37,40 +36,27 @@ var (
 )
 
 const (
-	// veleroTimeout bounds each request to a workload cluster's API, so that a cluster that does
-	// not answer holds up the view for no longer.
-	veleroTimeout = 10 * time.Second
-	// veleroListLimit bounds what one list reads: with a backup a day kept a week, far more than
-	// a cluster holds.
-	veleroListLimit = 500
-	// requestedBy on a backup, restore or deletion names the Proxmox VE user who asked for it.
-	requestedBy = "kubehenge.dev/requested-by"
-	// ownLocation is the cluster's own backup location. The others hold the backups of the
-	// clusters it reads.
-	ownLocation = "default"
-	// Velero's labels on a deletion, which its CLI sets too. They name the backup it deletes.
+	veleroTimeout    = 10 * time.Second
+	veleroListLimit  = 500
+	requestedBy      = "kubehenge.dev/requested-by"
+	ownLocation      = "default"
 	veleroBackupName = "velero.io/backup-name"
 	veleroBackupUID  = "velero.io/backup-uid"
 )
 
-// Velero's phases of a backup or restore that the interface tells apart.
 const (
 	veleroCompleted       = "Completed"
 	veleroDeleting        = "Deleting"
 	veleroPartiallyFailed = "PartiallyFailed"
 	veleroFailed          = "Failed"
 	veleroInvalid         = "FailedValidation"
-	// veleroProcessed is where a DeleteBackupRequest or DownloadRequest ends.
-	veleroProcessed = "Processed"
+	veleroProcessed       = "Processed"
 )
 
-// veleroFinished tells whether a backup or restore in phase has ended, well or not.
 func veleroFinished(phase string) bool {
 	return slices.Contains([]string{veleroCompleted, veleroPartiallyFailed, veleroFailed, veleroInvalid}, phase)
 }
 
-// unfinished names the first of a Velero list's backups or restores that has not ended, or "".
-// A phase in also does not count: a backup being deleted is not running.
 func unfinished(items []unstructured.Unstructured, also ...string) string {
 	for i := range items {
 		phase, _, _ := unstructured.NestedString(items[i].Object, "status", "phase")
@@ -81,31 +67,26 @@ func unfinished(items []unstructured.Unstructured, also ...string) string {
 	return ""
 }
 
-// backupView is a backup as the view lists it.
 type backupView struct {
-	Name      string     `json:"name"`
-	Phase     string     `json:"phase"`
-	Scheduled bool       `json:"scheduled"`
-	By        string     `json:"by,omitempty"`
-	Started   *time.Time `json:"started,omitempty"`
-	Completed *time.Time `json:"completed,omitempty"`
-	Expires   *time.Time `json:"expires,omitempty"`
-	Items     int64      `json:"items"`
-	Total     int64      `json:"total"`
-	Warnings  int64      `json:"warnings"`
-	Errors    int64      `json:"errors"`
-	Failure   string     `json:"failure,omitempty"`
-	// From names the cluster whose backup it is, when it is not the cluster's own.
-	From string `json:"from,omitempty"`
-	// Deleting is set once a deletion is asked for, until Velero has deleted it.
-	Deleting bool `json:"deleting,omitempty"`
-	// DeleteErrors are why Velero did not delete it when last asked to.
-	DeleteErrors []string `json:"deleteErrors,omitempty"`
+	Name         string     `json:"name"`
+	Phase        string     `json:"phase"`
+	Scheduled    bool       `json:"scheduled"`
+	By           string     `json:"by,omitempty"`
+	Started      *time.Time `json:"started,omitempty"`
+	Completed    *time.Time `json:"completed,omitempty"`
+	Expires      *time.Time `json:"expires,omitempty"`
+	Items        int64      `json:"items"`
+	Total        int64      `json:"total"`
+	Warnings     int64      `json:"warnings"`
+	Errors       int64      `json:"errors"`
+	Failure      string     `json:"failure,omitempty"`
+	From         string     `json:"from,omitempty"`
+	Deleting     bool       `json:"deleting,omitempty"`
+	DeleteErrors []string   `json:"deleteErrors,omitempty"`
 
 	location string
 }
 
-// restoreView is a restore with how far its volumes have come.
 type restoreView struct {
 	Name               string     `json:"name"`
 	Backup             string     `json:"backup"`
@@ -124,51 +105,40 @@ type restoreView struct {
 	Warnings           int64      `json:"warnings"`
 	Errors             int64      `json:"errors"`
 	Failure            string     `json:"failure,omitempty"`
-	// Refused are why Velero refused the restore before it began.
-	Refused []string `json:"refused,omitempty"`
-	// Volumes counts the pod volumes being restored, those done and the bytes of them all.
-	Volumes     int   `json:"volumes"`
-	VolumesDone int   `json:"volumesDone"`
-	BytesDone   int64 `json:"bytesDone"`
-	BytesTotal  int64 `json:"bytesTotal"`
+	Refused            []string   `json:"refused,omitempty"`
+	Volumes            int        `json:"volumes"`
+	VolumesDone        int        `json:"volumesDone"`
+	BytesDone          int64      `json:"bytesDone"`
+	BytesTotal         int64      `json:"bytesTotal"`
 }
 
-// sourceView is a cluster whose backups the cluster reads, as its Velero's location for them stands.
 type sourceView struct {
-	Cluster string `json:"cluster"`
-	// Phase is Available once Velero reaches the location.
-	Phase   string `json:"phase,omitempty"`
-	Message string `json:"message,omitempty"`
-	// VolumeData tells whether the volumes' data of its backups can be restored here.
-	VolumeData bool `json:"volumeData"`
+	Cluster    string `json:"cluster"`
+	Phase      string `json:"phase,omitempty"`
+	Message    string `json:"message,omitempty"`
+	VolumeData bool   `json:"volumeData"`
 }
 
-// backupsView is what the backups view shows of a cluster.
 type backupsView struct {
-	Enabled bool   `json:"enabled"`
-	Target  string `json:"target,omitempty"`
-	// Reachable is false while Velero cannot be read, with the reason in Message.
-	Reachable bool   `json:"reachable"`
-	Message   string `json:"message,omitempty"`
-	// Location is the phase of the backup location: Available once Velero reaches the target.
-	Location        string        `json:"location,omitempty"`
-	LocationMessage string        `json:"locationMessage,omitempty"`
-	LastBackup      *time.Time    `json:"lastBackup,omitempty"`
-	Backups         []backupView  `json:"backups"`
-	Restores        []restoreView `json:"restores"`
-	Sources         []sourceView  `json:"sources"`
-	// Attention is what the health page says of the backups: overdue, or the last one failing.
-	Attention  []attentionView `json:"attention"`
-	CanBackUp  bool            `json:"canBackUp"`
-	CanDelete  bool            `json:"canDelete"`
-	CanRestore bool            `json:"canRestore"`
-	// Blocked are the actions Velero's not answering keeps from starting now, each with why.
-	Blocked map[string]block `json:"blocked,omitempty"`
+	Enabled         bool             `json:"enabled"`
+	Target          string           `json:"target,omitempty"`
+	Reachable       bool             `json:"reachable"`
+	Message         string           `json:"message,omitempty"`
+	Location        string           `json:"location,omitempty"`
+	LocationMessage string           `json:"locationMessage,omitempty"`
+	LastBackup      *time.Time       `json:"lastBackup,omitempty"`
+	Backups         []backupView     `json:"backups"`
+	Restores        []restoreView    `json:"restores"`
+	Sources         []sourceView     `json:"sources"`
+	Attention       []attentionView  `json:"attention"`
+	CanBackUp       bool             `json:"canBackUp"`
+	CanDelete       bool             `json:"canDelete"`
+	CanRestore      bool             `json:"canRestore"`
+	Blocked         map[string]block `json:"blocked,omitempty"`
 
 	schedule *unstructured.Unstructured
 }
 
-// velero reaches the cluster's Velero as one of its backup identities, or says why it cannot yet.
 func (s *Server) velero(ctx context.Context, u user, c *clusterv1.Cluster, id provisioner.Identity) (dynamic.Interface, string, error) {
 	w, ranOut, err := s.reach(ctx, u.kube, c, id)
 	switch {
@@ -189,8 +159,6 @@ func (s *Server) velero(ctx context.Context, u user, c *clusterv1.Cluster, id pr
 	return nil, "Setting up Velero.", nil
 }
 
-// openVelero reaches the cluster's Velero for a request that cannot do without it, answering the
-// request when it cannot.
 func (s *Server) openVelero(ctx context.Context, w http.ResponseWriter, r *http.Request, u user, c *clusterv1.Cluster, id provisioner.Identity) (dynamic.Interface, bool) {
 	v, why, err := s.velero(ctx, u, c, id)
 	if err != nil {
@@ -218,7 +186,6 @@ func (s *Server) clusterBackups(w http.ResponseWriter, r *http.Request, u user) 
 		writeJSON(w, http.StatusOK, view)
 		return
 	}
-	// The interface reads Secrets only in its own namespace, where it makes its clusters.
 	if c.Namespace != s.Namespace {
 		view.Message = "Backups show only for clusters in namespace " + s.Namespace + "."
 		view.Blocked = veleroBlocks(c, view.Message)
@@ -253,8 +220,6 @@ func (s *Server) clusterBackups(w http.ResponseWriter, r *http.Request, u user) 
 	writeJSON(w, http.StatusOK, view)
 }
 
-// veleroBlocks are the backup actions that wait for Velero to answer, with the first sentence of
-// what the view says of it as the reason, and the Options page where the cluster lacks its key.
 func veleroBlocks(c *clusterv1.Cluster, message string) map[string]block {
 	why, _, _ := strings.Cut(message, ". ")
 	b := block{Why: strings.TrimSuffix(why, ".")}
@@ -264,10 +229,7 @@ func veleroBlocks(c *clusterv1.Cluster, message string) map[string]block {
 	return map[string]block{actionBackUp: b, actionRestore: b, actionDeleteBackup: b}
 }
 
-// backupCredentialStored tells whether the Secret the controller takes Velero's keys for the store
-// from exists. Whether it holds the right keys is the controller's to say.
 func backupCredentialStored(ctx context.Context, kube client.Client, c *clusterv1.Cluster) (bool, error) {
-	// A Secret of the owner's own is in the workload cluster, where the interface does not look.
 	if backupsOf(c).ExistingSecret != "" {
 		return true, nil
 	}
@@ -282,7 +244,6 @@ func backupCredentialStored(ctx context.Context, kube client.Client, c *clusterv
 	return true, nil
 }
 
-// backupsOf reads a cluster's backups variable. Unset or unreadable, they are off.
 func backupsOf(c *clusterv1.Cluster) provisioner.Backups {
 	var b provisioner.Backups
 	if raw := variableValue(c, "backups"); raw != nil && json.Unmarshal(raw, &b) != nil {
@@ -291,8 +252,6 @@ func backupsOf(c *clusterv1.Cluster) provisioner.Backups {
 	return b
 }
 
-// readBackupRuns reads the schedule, which is nil when there is none, and the backups, of the
-// cluster's own location and of those of the clusters it reads, newest first.
 func readBackupRuns(ctx context.Context, v dynamic.Interface) (*unstructured.Unstructured, []backupView, error) {
 	ns := provisioner.VeleroNamespace
 	schedule, err := v.Resource(veleroSchedule).Namespace(ns).Get(ctx, provisioner.VeleroSchedule, metav1.GetOptions{})
@@ -314,7 +273,6 @@ func readBackupRuns(ctx context.Context, v dynamic.Interface) (*unstructured.Uns
 	return schedule, out, nil
 }
 
-// newest orders the newest first, then by name. One not yet started goes first.
 func newest(a, b *time.Time, an, bn string) int {
 	if c := cmpTime(b, a); c != 0 {
 		return c
@@ -322,7 +280,6 @@ func newest(a, b *time.Time, an, bn string) int {
 	return strings.Compare(bn, an)
 }
 
-// readVelero fills the view from Velero's resources.
 func readVelero(ctx context.Context, v dynamic.Interface, view *backupsView) error {
 	ns := provisioner.VeleroNamespace
 	locations, err := v.Resource(veleroLocation).Namespace(ns).List(ctx, metav1.ListOptions{Limit: veleroListLimit})
@@ -388,8 +345,6 @@ func readVelero(ctx context.Context, v dynamic.Interface, view *backupsView) err
 	return nil
 }
 
-// deletionOf marks a backup being deleted while a deletion of it waits or runs, and says why the
-// newest that ended did not delete it.
 func deletionOf(b *backupView, deletions []unstructured.Unstructured) {
 	var last *unstructured.Unstructured
 	for i := range deletions {
@@ -413,7 +368,6 @@ func deletionOf(b *backupView, deletions []unstructured.Unstructured) {
 	}
 }
 
-// cmpTime orders times, an unset one, not yet started, after every other.
 func cmpTime(a, b *time.Time) int {
 	switch {
 	case a == nil && b == nil:
@@ -476,8 +430,7 @@ func restoreOf(o *unstructured.Unstructured, volumes []unstructured.Unstructured
 	if len(resources) == 1 && resources[0] == "*" {
 		resources = nil
 	}
-	// Velero restores the volumes unless told otherwise. Kubehenge's restores without them leave the
-	// pods out too, for their controllers to start again on empty volumes.
+	// Velero restores the volumes unless told otherwise, so the pods are left out too.
 	excluded := list("spec", "excludedResources")
 	restorePVs, set, _ := unstructured.NestedBool(o.Object, "spec", "restorePVs")
 	view := restoreView{
@@ -508,7 +461,6 @@ func restoreOf(o *unstructured.Unstructured, volumes []unstructured.Unstructured
 	return view
 }
 
-// backUp starts a backup at once, as the schedule would make one.
 func (s *Server) backUp(w http.ResponseWriter, r *http.Request, u user) {
 	c, ok := s.liveCluster(w, r, u, privChange)
 	if !ok {
@@ -556,14 +508,10 @@ func (s *Server) backUp(w http.ResponseWriter, r *http.Request, u user) {
 	writeJSON(w, http.StatusCreated, backupOf(made))
 }
 
-// deleteRequest confirms a backup's deletion with the backup's name, typed again.
 type deleteRequest struct {
 	Confirm string `json:"confirm"`
 }
 
-// deleteBackup has Velero delete one of the cluster's own backups before it runs out, with what it
-// holds in the target, through a DeleteBackupRequest, as Velero's CLI does. It needs VM.Allocate on
-// the cluster's pool, as deleting the cluster does.
 func (s *Server) deleteBackup(w http.ResponseWriter, r *http.Request, u user) {
 	c, ok := s.liveCluster(w, r, u, privChange)
 	if !ok {
@@ -606,8 +554,6 @@ func (s *Server) deleteBackup(w http.ResponseWriter, r *http.Request, u user) {
 	writeJSON(w, http.StatusAccepted, view)
 }
 
-// deletableBackup reads one of the cluster's own backups that has finished and is not being deleted
-// yet, with its view. It answers the request when there is no such backup.
 func (s *Server) deletableBackup(ctx context.Context, w http.ResponseWriter, r *http.Request, v dynamic.Interface, c *clusterv1.Cluster, name string) (*unstructured.Unstructured, backupView, bool) {
 	ns := provisioner.VeleroNamespace
 	backup, err := v.Resource(veleroBackups).Namespace(ns).Get(ctx, name, metav1.GetOptions{})
@@ -652,8 +598,6 @@ func (s *Server) deletableBackup(ctx context.Context, w http.ResponseWriter, r *
 	return backup, view, true
 }
 
-// deleteBackupRequest is the DeleteBackupRequest that has Velero delete the backup, labelled as
-// Velero's CLI labels one. A name too long for a label's value goes by the backup's UID alone.
 func deleteBackupRequest(backup *unstructured.Unstructured, by string) *unstructured.Unstructured {
 	name := backup.GetName()
 	labels := map[string]string{veleroBackupUID: string(backup.GetUID())}
@@ -669,10 +613,6 @@ func deleteBackupRequest(backup *unstructured.Unstructured, by string) *unstruct
 	return deletion
 }
 
-// allowBackupSources checks the rights a cluster's backups variable needs to read the backups of
-// the clusters it newly names in readFrom: Sys.Modify on each one's pool, as the admin kubeconfig
-// does, since the cluster's Velero then holds the key to whatever their backups hold, Secrets
-// among it. It answers the request when they fail. The validator checks the rest.
 func (s *Server) allowBackupSources(w http.ResponseWriter, r *http.Request, u user, namespace string, value, old json.RawMessage) bool {
 	var now, before provisioner.Backups
 	if json.Unmarshal(value, &now) != nil {
@@ -697,7 +637,6 @@ func (s *Server) allowBackupSources(w http.ResponseWriter, r *http.Request, u us
 	return true
 }
 
-// veleroError answers with what the workload cluster refused.
 func (s *Server) veleroError(w http.ResponseWriter, r *http.Request, c *clusterv1.Cluster, err error) {
 	switch {
 	case apierrors.IsNotFound(err):

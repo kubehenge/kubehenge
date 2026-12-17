@@ -36,8 +36,6 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/templates"
 )
 
-// ClusterMesh is a cluster's clusterMesh variable: Cilium Cluster Mesh, with the clusters of its
-// namespace it links with. A link holds only while both list each other.
 type ClusterMesh struct {
 	Enabled bool     `json:"enabled"`
 	Peers   []string `json:"peers,omitempty"`
@@ -45,58 +43,40 @@ type ClusterMesh struct {
 
 const (
 	clusterMeshVariable = "clusterMesh"
-	// CiliumClusterIDAnnotation holds the Cilium cluster id of a cluster that runs Cilium: unique
-	// among the clusters of its namespace, the ones it can link with, and fixed for its life, since
-	// changing it means restarting every workload.
+	// CiliumClusterIDAnnotation is unique among a namespace's clusters and fixed for the cluster's life,
+	// since changing it means restarting every workload.
 	CiliumClusterIDAnnotation = "kubehenge.dev/cilium-cluster-id"
 	// MaxCiliumClusterName is the longest cluster name Cilium takes.
-	MaxCiliumClusterName = 32
-	maxCiliumClusterID   = 255
-	// meshWrittenAnnotation marks a cluster Kubehenge wrote Cluster Mesh's objects into, so that
-	// they are taken out again once it switches the mesh off.
+	MaxCiliumClusterName  = 32
+	maxCiliumClusterID    = 255
 	meshWrittenAnnotation = "kubehenge.dev/cluster-mesh"
-	// meshPort is the clustermesh-apiserver's NodePort, which peers reach on the control-plane
-	// endpoint.
-	meshPort = 32379
-	// meshAPIPort is the clustermesh-apiserver's own port.
-	meshAPIPort = 2379
-	// meshCASecret holds a namespace's Cluster Mesh CA.
-	meshCASecret = "kubehenge-cluster-mesh-ca" //nolint:gosec // a Secret's name, not a credential
-	// meshCAValidity is how long the CA is valid. meshCertValidity is how long what it signs is, renewed
-	// with 1/meshRenewalShare of it left.
-	meshCAValidity   = 10 * 365 * 24 * time.Hour
-	meshCertValidity = 365 * 24 * time.Hour
-	meshRenewalShare = 3
-	// meshServer is the clustermesh-apiserver's name inside its cluster, which the agents dial.
-	meshServer = "clustermesh-apiserver.kube-system.svc"
-	// The objects Cilium reads Cluster Mesh's peers from: their connection settings for the agents,
-	// which reach them through the local KVStoreMesh, and for KVStoreMesh itself, and the users
-	// peers sign in to this cluster's clustermesh-apiserver as.
-	meshAgentsSecret   = "cilium-clustermesh"
-	meshKVStoreMesh    = "cilium-kvstoremesh"
-	meshUsersConfigMap = "clustermesh-remote-users"
-	meshUsersKey       = "users.yaml"
-	meshFiles          = "/var/lib/cilium/clustermesh/"
-	// meshCAKey holds, beside a certificate, the CA that signed it, which its peers' share.
-	meshCAKey = "ca.crt"
+	meshPort              = 32379
+	meshAPIPort           = 2379
+	meshCASecret          = "kubehenge-cluster-mesh-ca" //nolint:gosec // a Secret's name, not a credential
+	meshCAValidity        = 10 * 365 * 24 * time.Hour
+	meshCertValidity      = 365 * 24 * time.Hour
+	meshRenewalShare      = 3
+	meshServer            = "clustermesh-apiserver.kube-system.svc"
+	meshAgentsSecret      = "cilium-clustermesh"
+	meshKVStoreMesh       = "cilium-kvstoremesh"
+	meshUsersConfigMap    = "clustermesh-remote-users"
+	meshUsersKey          = "users.yaml"
+	meshFiles             = "/var/lib/cilium/clustermesh/"
+	meshCAKey             = "ca.crt"
 	// meshPolicy lets the peers reach the clustermesh-apiserver where RKE2's CIS profile lets only
 	// kube-system's own pods reach the pods there.
 	meshPolicy = "kubehenge-clustermesh-apiserver"
 )
 
-// runsCilium tells whether the cluster runs Cilium, Kubehenge's or its distribution's own.
 func runsCilium(c *clusterv1.Cluster) bool {
 	return runsCNI(c, cniCilium)
 }
 
-// runsCNI tells whether the cluster runs the CNI named, Kubehenge's or its distribution's own.
 func runsCNI(c *clusterv1.Cluster, name string) bool {
 	cni, _, _ := optionalVariable[string](c, "cni")
 	return cni == name
 }
 
-// ciliumIDs hands out Cilium cluster ids one at a time, and remembers those handed out until the
-// cache shows them, so that clusters reconciled at once never get the same one.
 type ciliumIDs struct {
 	mu      sync.Mutex
 	pending map[types.UID]ciliumID
@@ -107,14 +87,11 @@ type ciliumID struct {
 	id        int
 }
 
-// CiliumClusterID is the Cilium cluster id recorded on a cluster, and whether it has one.
 func CiliumClusterID(c *clusterv1.Cluster) (int, bool) {
 	id, err := strconv.Atoi(c.Annotations[CiliumClusterIDAnnotation])
 	return id, err == nil && id >= 1 && id <= maxCiliumClusterID
 }
 
-// ciliumClusterID is the cluster's Cilium cluster id, given to it now if it has none: the lowest
-// that no other cluster of its namespace has.
 func (r *Reconciler) ciliumClusterID(ctx context.Context, cluster *clusterv1.Cluster) (int, error) {
 	if id, ok := CiliumClusterID(cluster); ok {
 		return id, nil
@@ -129,7 +106,6 @@ func (r *Reconciler) ciliumClusterID(ctx context.Context, cluster *clusterv1.Clu
 		return 0, fmt.Errorf("listing the clusters of namespace %s: %w", cluster.Namespace, err)
 	}
 	used := map[int]bool{}
-	// Those the cache shows without an id may have been given one it does not show yet.
 	without := map[types.UID]bool{}
 	for i := range list.Items {
 		c := &list.Items[i]
@@ -171,10 +147,6 @@ func (r *Reconciler) ciliumClusterID(ctx context.Context, cluster *clusterv1.Clu
 	return id, nil
 }
 
-// clusterMeshValues run the clustermesh-apiserver, which peers reach on a NodePort of the
-// control-plane endpoint, with KVStoreMesh caching the peers' state for the agents. Kubehenge writes
-// its certificates and peers itself, so that the mesh CA's key never goes into values and a peer
-// added or taken away restarts nothing.
 func clusterMeshValues() map[string]any {
 	return map[string]any{
 		"useAPIServer": true,
@@ -188,23 +160,18 @@ func clusterMeshValues() map[string]any {
 	}
 }
 
-// MeshPeer is a cluster another lists in its clusterMesh variable.
 type MeshPeer struct {
-	Name string `json:"name"`
-	// Refused says why the two are not linked. It is empty once they are.
+	Name    string `json:"name"`
 	Refused string `json:"refused,omitempty"`
 }
 
-// meshMember is what a cluster's links depend on.
 type meshMember struct {
 	name, endpoint string
 	mesh           ClusterMesh
 	cilium         bool
 	id             int
 	pods, services []string
-	// underlay is the family Cilium's tunnels between nodes run over: IPv4 where the nodes have it.
-	// Cilium links only clusters of one datapath mode, whose nodes reach each other.
-	underlay string
+	underlay       string
 }
 
 func memberOf(c *clusterv1.Cluster, classes []clusterv1.ClusterClass) meshMember {
@@ -219,7 +186,6 @@ func memberOf(c *clusterv1.Cluster, classes []clusterv1.ClusterClass) meshMember
 	return m
 }
 
-// ClusterRanges are a cluster's pod and service ranges: its own, or else its class's defaults.
 func ClusterRanges(c *clusterv1.Cluster, classes []clusterv1.ClusterClass) ([]string, []string) {
 	pods, services := c.Spec.ClusterNetwork.Pods.CIDRBlocks, c.Spec.ClusterNetwork.Services.CIDRBlocks
 	i := slices.IndexFunc(classes, func(class clusterv1.ClusterClass) bool { return class.Name == c.Spec.Topology.ClassRef.Name })
@@ -235,11 +201,6 @@ func ClusterRanges(c *clusterv1.Cluster, classes []clusterv1.ClusterClass) ([]st
 	return pods, services
 }
 
-// MeshPeers says, for each cluster the cluster lists, whether the two are linked: both in one
-// namespace and listing each other, both running Cilium with Cluster Mesh on, with Cilium cluster
-// ids of their own, control-plane endpoints to reach each other on, and pod ranges apart from each
-// other's pods and services, which a packet for a peer's pod would otherwise be taken for. classes
-// give the default ranges of clusters that name none.
 func MeshPeers(cluster *clusterv1.Cluster, clusters []clusterv1.Cluster, classes []clusterv1.ClusterClass) []MeshPeer {
 	self := memberOf(cluster, classes)
 	byName := map[string]*clusterv1.Cluster{}
@@ -261,7 +222,6 @@ func MeshPeers(cluster *clusterv1.Cluster, clusters []clusterv1.Cluster, classes
 	return peers
 }
 
-// meshRefusal says why self does not link with peer, or "" when it does.
 func meshRefusal(self, peer *meshMember) string {
 	switch {
 	case !peer.cilium:
@@ -297,7 +257,6 @@ func meshRefusal(self, peer *meshMember) string {
 	return ""
 }
 
-// overlapping finds a range of a that overlaps one of b. One that is no network overlaps all.
 func overlapping(a, b []string) (string, string, bool) {
 	for _, x := range a {
 		for _, y := range b {
@@ -311,14 +270,10 @@ func overlapping(a, b []string) (string, string, bool) {
 	return "", "", false
 }
 
-// meshLink is a peer a cluster is linked with, and where its clustermesh-apiserver is.
 type meshLink struct {
 	name, endpoint string
 }
 
-// meshCluster links a cluster that runs Cilium with Cluster Mesh on to its peers, and takes what it
-// wrote for the mesh out of a cluster that switched it off. It reports whether it waits for the
-// cluster's kubeconfig.
 func (r *Reconciler) meshCluster(ctx context.Context, cluster *clusterv1.Cluster, addons *Addons) (bool, error) {
 	on := runsCilium(cluster) && addons.ClusterMesh.Enabled
 	if !on && cluster.Annotations[meshWrittenAnnotation] == "" {
@@ -329,7 +284,6 @@ func (r *Reconciler) meshCluster(ctx context.Context, cluster *clusterv1.Cluster
 		return false, err
 	}
 	if !on {
-		// Keep the mark while the cluster cannot be reached: what it holds is still to be removed.
 		if !found {
 			return true, nil
 		}
@@ -357,7 +311,6 @@ func (r *Reconciler) meshCluster(ctx context.Context, cluster *clusterv1.Cluster
 		return false, err
 	}
 	err = writeMesh(ctx, workload.client, cluster.Name, cluster.Spec.ControlPlaneEndpoint.Host, ca, links, time.Now())
-	// RKE2's CIS profile lets only kube-system's own pods reach the pods there.
 	if err == nil && distributionOf(cluster) == templates.RKE2 && addons.CIS {
 		err = writeMeshPolicy(ctx, workload.client)
 	} else if err == nil {
@@ -370,8 +323,6 @@ func (r *Reconciler) meshCluster(ctx context.Context, cluster *clusterv1.Cluster
 	return false, nil
 }
 
-// meshLinks are the peers the cluster is linked with. Each it lists and is not linked with is
-// reported on the cluster, with why.
 func (r *Reconciler) meshLinks(ctx context.Context, cluster *clusterv1.Cluster) ([]meshLink, error) {
 	list := &clusterv1.ClusterList{}
 	if err := r.Client.List(ctx, list, client.InNamespace(cluster.Namespace)); err != nil {
@@ -398,8 +349,6 @@ func (r *Reconciler) meshLinks(ctx context.Context, cluster *clusterv1.Cluster) 
 	return links, nil
 }
 
-// markMesh records on the cluster that Kubehenge writes Cluster Mesh's objects into it, before it
-// does, so that they are found again once it switches the mesh off.
 func (r *Reconciler) markMesh(ctx context.Context, cluster *clusterv1.Cluster) error {
 	if cluster.Annotations[meshWrittenAnnotation] != "" {
 		return nil
@@ -412,7 +361,6 @@ func (r *Reconciler) markMesh(ctx context.Context, cluster *clusterv1.Cluster) e
 	return r.patchMeshMark(ctx, cluster, patch)
 }
 
-// unmarkMesh records on the cluster that Cluster Mesh's objects are out of it.
 func (r *Reconciler) unmarkMesh(ctx context.Context, cluster *clusterv1.Cluster) error {
 	if cluster.Annotations[meshWrittenAnnotation] == "" {
 		return nil
@@ -422,7 +370,6 @@ func (r *Reconciler) unmarkMesh(ctx context.Context, cluster *clusterv1.Cluster)
 	return r.patchMeshMark(ctx, cluster, patch)
 }
 
-// dropMeshCA deletes the namespace's CA once no live cluster of it has Cluster Mesh on.
 func (r *Reconciler) dropMeshCA(ctx context.Context, namespace string) error {
 	list := &clusterv1.ClusterList{}
 	if err := r.Client.List(ctx, list, client.InNamespace(namespace)); err != nil {
@@ -448,8 +395,6 @@ func (r *Reconciler) patchMeshMark(ctx context.Context, cluster *clusterv1.Clust
 	return nil
 }
 
-// meshPeersOf are the clusters to look at again when one changes: those of its namespace with
-// Cluster Mesh on that list it or that it lists, since a link needs both.
 func (r *Reconciler) meshPeersOf(ctx context.Context, obj client.Object) []ctrl.Request {
 	changed, ok := obj.(*clusterv1.Cluster)
 	if !ok {
@@ -474,17 +419,12 @@ func (r *Reconciler) meshPeersOf(ctx context.Context, obj client.Object) []ctrl.
 	return requests
 }
 
-// meshCA signs a namespace's Cluster Mesh certificates. Its key stays in the management cluster, so
-// that no workload cluster can make another's certificates. Names repeat across namespaces, and a
-// cluster's certificates are its name's, so every namespace has a CA of its own, trusted only by its
-// clusters.
 type meshCA struct {
 	cert    *x509.Certificate
 	key     *ecdsa.PrivateKey
 	certPEM []byte
 }
 
-// meshCA is the namespace's CA, made the first time one of its clusters needs it.
 func (r *Reconciler) meshCA(ctx context.Context, namespace string) (*meshCA, error) {
 	s := &corev1.Secret{}
 	err := r.Client.Get(ctx, client.ObjectKey{Namespace: namespace, Name: meshCASecret}, s)
@@ -570,8 +510,6 @@ func encodePair(der []byte, key *ecdsa.PrivateKey) ([]byte, []byte, error) {
 	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: keyDER}), nil
 }
 
-// meshCert is one of the certificates a cluster's clustermesh-apiserver and agents use, in the
-// Secret Cilium's chart reads it from. Its users are named by the common name.
 type meshCert struct {
 	secret, commonName string
 	dns                []string
@@ -579,9 +517,6 @@ type meshCert struct {
 	usage              x509.ExtKeyUsage
 }
 
-// meshCerts are a cluster's: the server's, for its own agents and for peers, which reach it on the
-// endpoint. The admin one sets up its store. The local one is what its agents read KVStoreMesh's cache with.
-// The remote one is what its KVStoreMesh reads the peers with.
 func meshCerts(name, endpoint string) []meshCert {
 	dns := []string{meshServer}
 	ips := []net.IP{net.ParseIP(loopback), net.IPv6loopback}
@@ -598,7 +533,6 @@ func meshCerts(name, endpoint string) []meshCert {
 	}
 }
 
-// issue signs a new certificate for c, valid no longer than the CA.
 func (ca *meshCA) issue(c *meshCert, now time.Time) ([]byte, []byte, error) {
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
@@ -629,8 +563,6 @@ func (ca *meshCA) issue(c *meshCert, now time.Time) ([]byte, []byte, error) {
 	return encodePair(der, key)
 }
 
-// current reports whether a Secret holds c's certificate with its key, signed by the CA, with more
-// than a third of its life left.
 func (ca *meshCA) current(s *corev1.Secret, c *meshCert, now time.Time) bool {
 	if !bytes.Equal(s.Data[meshCAKey], ca.certPEM) {
 		return false
@@ -648,8 +580,6 @@ func (ca *meshCA) current(s *corev1.Secret, c *meshCert, now time.Time) bool {
 	return now.Before(cert.NotAfter.Add(-cert.NotAfter.Sub(cert.NotBefore) / meshRenewalShare))
 }
 
-// meshEndpoint is a peer's connection settings, in the files Cilium's chart mounts: prefix names the
-// certificate it signs in with, local- for the agents and common- for KVStoreMesh.
 func meshEndpoint(url, prefix string) ([]byte, error) {
 	config, err := yaml.Marshal(map[string]any{
 		"endpoints":       []string{url},
@@ -663,10 +593,6 @@ func meshEndpoint(url, prefix string) ([]byte, error) {
 	return config, nil
 }
 
-// writeMesh writes a cluster's Cluster Mesh objects into kube-system: its certificates, renewed when
-// due, and its links. The agents reach every peer through the local KVStoreMesh, which reads the
-// peers' clustermesh-apiservers. Each peer signs in as its remote user, which may read this
-// cluster's state and nothing else.
 func writeMesh(ctx context.Context, workload client.Client, name, endpoint string, ca *meshCA, links []meshLink, now time.Time) error {
 	if err := writeMeshCerts(ctx, workload, name, endpoint, ca, now); err != nil {
 		return err
@@ -731,8 +657,8 @@ func writeMeshLinks(ctx context.Context, workload client.Client, links []meshLin
 	return nil
 }
 
-// writeMeshPolicy lets the peers through to the clustermesh-apiserver from anywhere: a peer's
-// connection reaches the pod from whichever node took it on the NodePort.
+// writeMeshPolicy lets the peers through from anywhere: a connection reaches the pod from whichever
+// node took it on the NodePort.
 func writeMeshPolicy(ctx context.Context, workload client.Client) error {
 	policy := &networkingv1.NetworkPolicy{Namespace: metav1.NamespaceSystem, Name: meshPolicy}
 	tcp := corev1.ProtocolTCP
@@ -752,7 +678,6 @@ func writeMeshPolicy(ctx context.Context, workload client.Client) error {
 	return nil
 }
 
-// removeMesh takes a cluster's Cluster Mesh objects out of it.
 func removeMesh(ctx context.Context, workload client.Client) error {
 	certs := meshCerts("", "")
 	objs := slices.Grow([]client.Object{
@@ -767,7 +692,6 @@ func removeMesh(ctx context.Context, workload client.Client) error {
 	return removeFromSystem(ctx, workload, objs...)
 }
 
-// removeFromSystem deletes objects of kube-system, those already gone too.
 func removeFromSystem(ctx context.Context, workload client.Client, objs ...client.Object) error {
 	for _, o := range objs {
 		o.SetNamespace(metav1.NamespaceSystem)

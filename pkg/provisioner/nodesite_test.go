@@ -17,7 +17,6 @@ import (
 	"time"
 )
 
-// testCertificate is a self-signed certificate as PEM, valid between the two times.
 func testCertificate(t *testing.T, name string, from, to time.Time) string {
 	t.Helper()
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
@@ -64,7 +63,6 @@ func TestAnAuthorityThatExpiredHoldsNoUnrelatedUpdateBack(t *testing.T) {
 	if _, err := v.ValidateUpdate(ctx, old, added); err == nil || !strings.Contains(err.Error(), "expired on") {
 		t.Errorf("an authority added beside the expired one: %v, want the expired one refused", err)
 	}
-	// A rule a later Kubehenge adds, which a stored cluster falls short of.
 	behind := withAddons(old.DeepCopy(), map[string]string{gitopsVariable: `{"enabled":true,"repository":{"url":"ssh://git@git.example.org/a/b.git"}}`})
 	if len(validateGitOps(behind)) == 0 {
 		t.Fatal("the GitOps settings meet every rule")
@@ -236,10 +234,6 @@ func TestAddOnsGoThroughTheHTTPSProxyForHTTPSAddresses(t *testing.T) {
 	}
 }
 
-// TestPEMBundleVariablesAreStoredAsCertificatesAlone holds the cluster webhook's rewrite of the
-// variables' PEM bundles: a hand-kept bundle on trustedCAs, a registry mirror and the release mirror
-// is stored as its certificates alone, the rest of each variable kept. A damaged one is refused by its
-// line without the bundle in the message, and an update leaves a variable it does not change as stored.
 func TestPEMBundleVariablesAreStoredAsCertificatesAlone(t *testing.T) {
 	t.Parallel()
 	raw, err := os.ReadFile("testdata/curl-cacert.txt")
@@ -280,7 +274,6 @@ func TestPEMBundleVariablesAreStoredAsCertificatesAlone(t *testing.T) {
 		t.Errorf("releaseMirror stored as %+v, want its caBundle as certificates alone", release)
 	}
 
-	// A bundle that is already plain, or a variable an update leaves as it was, is not rewritten.
 	asStored := cluster(jsonVar(trustedCAsVariable, `[`+quoted(strings.TrimSpace(plain))+`]`), jsonVar(releaseMirrorVariable, `{"url":"https://r.example.org","caBundle":`+quoted(curl)+`}`))
 	changed := cluster(jsonVar(trustedCAsVariable, `[`+quoted(strings.TrimSpace(plain))+`]`), jsonVar(releaseMirrorVariable, `{"url":"https://r.example.org","caBundle":`+quoted(curl)+`}`))
 	if errs := plainBundles(asStored, changed); len(errs) > 0 || !bytes.Equal(changed.Spec.Topology.Variables[0].Value.Raw, asStored.Spec.Topology.Variables[0].Value.Raw) ||

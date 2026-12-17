@@ -11,7 +11,6 @@ import (
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 )
 
-// beingDeleted is a copy of c being deleted, held by the finalizers Cluster API and Kubehenge set.
 func beingDeleted(c *clusterv1.Cluster) *clusterv1.Cluster {
 	out := c.DeepCopy()
 	out.DeletionTimestamp = &metav1.Time{Time: time.Now()}
@@ -40,9 +39,6 @@ func TestAdmissionRefusesASpecChangeToAClusterBeingDeleted(t *testing.T) {
 	}
 }
 
-// A cluster that still sets a retired variable can lose it while it is being deleted, since Cluster
-// API refuses every other write to it, the removal of its last finalizer included. Nothing else of
-// its spec changes with it.
 func TestAdmissionLetsAClusterBeingDeletedLoseARetiredVariable(t *testing.T) {
 	t.Parallel()
 	old := beingDeleted(storedCluster("team-a", "web", "ceph"))

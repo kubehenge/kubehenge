@@ -1,14 +1,10 @@
-// The home page's henge: one stone pair per cluster, raised, decorated with add-ons, linked and
-// toppled. The stones are drawn in box-drawing characters, so the final frame is text a reader can
-// select, and every frame of the animation is the same few strings rearranged.
-
 const rep = (c, n) => c.repeat(n);
-const W = 20; // columns of the stone laid on top
-const POST = 6; // columns of each standing stone
+const W = 20;
+const POST = 6;
 const GAP = 6;
 const EDGE = 1;
-const N = 7; // rows of each standing stone below the one on top
-const R = 4 + N + 1; // air, the top stone's three rows, the standing stones, the ground
+const N = 7;
+const R = 4 + N + 1;
 
 const s = {
   lt: "┏" + rep("━", W - 2) + "┓",
@@ -34,7 +30,6 @@ const s = {
 };
 const B = rep(" ", W);
 
-// The two standing stones h rows out of the ground, the topmost row their tops.
 function rising(h) {
   const rows = Array(R - 1).fill(B);
   for (let i = 0; i < h; i++) rows[R - 2 - i] = i === h - 1 ? s.cap : s.up;
@@ -56,7 +51,6 @@ const toppling = [
   [B, B, B, B, ...Array(N - 1).fill(B), rubble, s.g1],
   [B, B, B, B, ...Array(N - 1).fill(B), settle, s.g0],
 ];
-// Where the next cluster will stand: its outline, dashed.
 const ghost = [...done.slice(0, -1).map((r) => r.replace(/━/gu, "╍").replace(/┃/gu, "╏").replace(/░/gu, " ")), s.g0];
 
 function paint(rows, ground = true) {
@@ -75,15 +69,11 @@ function paint(rows, ground = true) {
     .join("\n");
 }
 
-// A slot with no stone in it, which the page ships so its first paint already has the ground line.
 export const bare = paint(rising(0));
 
-// The finished stone and the dashed place for the next, which the page ships for a reader whose
-// browser runs no script.
 export const built = paint(done);
 export const room = paint(ghost);
 
-// Columns and rows of the painted drawing (one column of margin each side), for the dust.
 const at = { ground: R - 1, joint: 3, feet: [2, 7, 14, 19], ends: [1, W] };
 
 const DRESS = ["Headlamp", "Monitoring", "Istio", "Pod security"];
@@ -100,15 +90,12 @@ const NS = "http://www.w3.org/2000/svg";
 const policy = globalThis.trustedTypes?.createPolicy("kubehenge-henge", { createHTML: (s) => s });
 const markup = (html) => policy?.createHTML(html) ?? html;
 
-// Starts the page's motion inside root and returns what stops it, for when the page is left.
 export function start(root) {
-  // Set again when a button is pressed while the stones still rise: the rest then happens at once.
   let still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   const timers = new Set();
   const intervals = new Set();
   const observers = [];
   let stopped = false;
-  // A wait on a page that has been left never resolves, so nothing after it runs.
   const wait = (ms) =>
     new Promise((resolve) => {
       if (stopped) return;
@@ -123,9 +110,8 @@ export function start(root) {
     });
   const $ = (q, el = root) => el.querySelector(q);
   const $$ = (q, el = root) => [...el.querySelectorAll(q)];
-  // Two animations on one element at once keep both off the compositor. Every one ends at rest,
-  // so the one still running is finished first. The last one is remembered here, because asking
-  // the element for its animations makes the browser recalculate styles on the spot.
+  // Two animations on one element keep both off the compositor, so the running one is finished first.
+  // It is remembered here, as asking the element for its animations recalculates styles.
   const last = new WeakMap();
   const anim = (el, frames, opts) => {
     if (still || !el.animate) return null;
@@ -136,8 +122,6 @@ export function start(root) {
     return next;
   };
 
-  // The page's links are full page loads, so the next page is fetched ahead once a reader reaches
-  // for its link, not for every link in view.
   const fetched = new Set();
   $$("a[href^='/']").forEach((a) => {
     const ahead = () => {
@@ -166,8 +150,6 @@ export function start(root) {
     });
   });
 
-  // The install line types itself while the first stones go up, keeping its break points, so it
-  // wraps at the same places throughout.
   (async () => {
     const cmd = $(".cmdbox .cmd");
     if (!cmd || still) return;
@@ -192,10 +174,8 @@ export function start(root) {
     }
   })();
 
-  // The interface rises when it comes into view.
   $$("[data-rise]").forEach((el) => {
     if (still) return;
-    // Sunk at once: a fade out at load would show the interface going before it rises.
     el.style.transition = "none";
     el.classList.add("sunk");
     el.getBoundingClientRect();
@@ -235,7 +215,6 @@ export function start(root) {
   let loading = true;
   let intro = Promise.resolve();
 
-  // The page ships the slots empty (HengeHome.vue), so the ring has its size from the first paint.
   const slots = Array.from(list.children, (li) => {
     return {
       li,
@@ -294,7 +273,6 @@ export function start(root) {
     sl.ph.className = "ph";
   }
 
-  // Dust in block characters, or sparks, thrown from a column and row of the drawing.
   function dust(sl, col, row, n, spread, lift, bits = BITS) {
     if (still) return;
     for (let k = 0; k < n; k++) {
@@ -332,8 +310,6 @@ export function start(root) {
       { duration: 380, easing: "ease-out" },
     );
 
-  // Links between clusters run underground, as arcs from foot to foot: Rancher's registrations
-  // solid, Cluster Mesh dashed, and the further apart two stones stand, the deeper the arc.
   function foot(sl) {
     const h = henge.getBoundingClientRect();
     const r = sl.aw.getBoundingClientRect();
@@ -345,11 +321,9 @@ export function start(root) {
     l.span = Math.abs(b.x - a.x) / henge.getBoundingClientRect().width;
     const depth = (l.kind === "mesh" ? 10 : 14) + l.span * 46;
     l.path.setAttribute("d", `M${a.x} ${a.y} Q${(a.x + b.x) / 2} ${a.y + depth * 2} ${b.x} ${b.y}`);
-    // A quadratic arc bottoms out at half its control point's depth; the label hangs just below.
     l.text.setAttribute("x", `${(a.x + b.x) / 2}`);
     l.text.setAttribute("y", `${a.y + depth + 13}`);
   }
-  // Every mesh line carries its name; Rancher's lines all say the same, so only the widest does.
   function relabel() {
     const widest = links.filter((l) => l.kind === "rancher").reduce((w, l) => (!w || l.span > w.span ? l : w), null);
     for (const l of links) l.text.style.display = l.kind === "mesh" || l === widest ? "" : "none";
@@ -368,8 +342,6 @@ export function start(root) {
     ley.append(g);
     const l = { a, b, kind, g, path, text, span: 0 };
     links.push(l);
-    // Measuring the stones waits for the next frame, when the layout is settled, instead of
-    // forcing it to be worked out in the middle of this one.
     g.setAttribute("visibility", "hidden");
     requestAnimationFrame(() => {
       if (stopped) return;
@@ -419,7 +391,6 @@ export function start(root) {
     return null;
   }
 
-  // A flag drops onto the stone on top, bites in and swings itself still.
   async function hang(sl, name) {
     const f = flag(sl, name);
     const drop = anim(
@@ -432,7 +403,6 @@ export function start(root) {
       { duration: 420, easing: "cubic-bezier(.55,0,1,.5)" },
     );
     if (drop) await drop.finished;
-    // Read once the drop has settled, when no write has dirtied the layout since the last frame.
     const col = (f.offsetLeft / sl.aw.offsetWidth) * 22 + 1;
     quake(2);
     dust(sl, col, 1, 4, 1.5, 0.8);
@@ -465,14 +435,12 @@ export function start(root) {
     await wait(380);
     c.phase = "Provisioning";
     label(sl);
-    // Out of the ground, a row at a time, each row a shove.
     for (let h = 1; h <= RISE; h++) {
       draw(sl, rising(h));
       for (const f of at.feet) dust(sl, f, at.ground, 1, 1.6, 1.4);
       anim(sl.aw, [{ transform: "translateY(0.06em)" }, { transform: "translateY(0)" }], { duration: 90 });
       await wait(h === RISE ? 220 : 95);
     }
-    // The stone on top comes down from well above and lands with its weight.
     sl.top.innerHTML = markup(paint(falling, false));
     sl.top.hidden = false;
     const fall = anim(
@@ -579,7 +547,6 @@ export function start(root) {
     const next = queue[0];
     $("code", raiseBtn).textContent =
       free && next ? `kubectl apply -f ${next.name}.yaml` : "the ring is full: topple one first";
-    // Until the stones stand, a press finishes them first, so the buttons are open to it.
     raiseBtn.disabled = busy || (loading ? false : !free || !next);
     const bare = plain();
     if (bare) {

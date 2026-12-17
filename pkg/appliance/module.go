@@ -18,14 +18,11 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/pve"
 )
 
-// A line of OpenTofu's -json output can carry a whole diagnostic, past bufio's default limit.
 const (
 	lineBuffer = 64 << 10
 	maxLine    = 4 << 20
 )
 
-// rootConfig calls the module with the wizard's settings. State encryption comes from
-// TF_ENCRYPTION, so the passphrase is never written down.
 const rootConfig = `# Written by Kubehenge's appliance; changes are overwritten.
 variable "settings" {
   type = any
@@ -106,8 +103,6 @@ output "api_endpoint" {
 }
 `
 
-// run applies the module with the settings, signing in to Proxmox VE as the ticket's user (a
-// session, or an API token), and returns the interface's kubeconfig.
 func (a *Appliance) run(ctx context.Context, j *Job, s *Settings, passphrase string, ticket *pve.Ticket) ([]byte, error) {
 	if err := os.MkdirAll(a.workdir(), privateDir); err != nil {
 		return nil, fmt.Errorf("preparing the module's working directory: %w", err)
@@ -142,7 +137,6 @@ func (a *Appliance) run(ctx context.Context, j *Job, s *Settings, passphrase str
 	err = a.applyPlanned(ctx, j, env, ticket)
 	if err != nil {
 		reason := a.explainWaits(ctx, j, env)
-		// The run page pins this error, and Helm's alone says only that a hook's Job gave up.
 		if reason != "" && strings.Contains(err.Error(), "BackoffLimitExceeded") {
 			err = fmt.Errorf("%w. The hook said: %s", err, reason)
 		}
@@ -178,9 +172,6 @@ func (a *Appliance) run(ctx context.Context, j *Job, s *Settings, passphrase str
 	return kubeconfig, nil
 }
 
-// setUpBackups readies the etcd backups for the applied cluster. The cluster runs as applied either
-// way, so a failure only goes into the job's log and the backups' status, which says why their
-// snapshots fail.
 func (a *Appliance) setUpBackups(ctx context.Context, j *Job, admin, talos []byte, passphrase string) {
 	if err := a.renewEtcdBackupCredential(ctx, talos); err != nil {
 		j.Add("Renewing the credential of the etcd backups failed: " + err.Error())
@@ -190,8 +181,6 @@ func (a *Appliance) setUpBackups(ctx context.Context, j *Job, admin, talos []byt
 		j.Add("Setting up the backups on the backup volume failed: " + err.Error())
 		a.volumeBackupFailed(err)
 	}
-	// The controller tries again within a minute, and before each wake of the backup store, so a
-	// failure holds no apply up.
 	unknown, err := a.labelZones(ctx, admin)
 	if err != nil {
 		j.Add("Setting the management nodes' zones failed: " + err.Error())
@@ -201,10 +190,8 @@ func (a *Appliance) setUpBackups(ctx context.Context, j *Job, admin, talos []byt
 	}
 }
 
-// init prepares OpenTofu for the module released with the appliance. OpenTofu reads the lock file
-// of the root module only, so the module's own, which holds its providers' checksums, is put there
-// first, and init refuses any provider that does not match it.
 func (a *Appliance) init(ctx context.Context, j *Job, env []string) error {
+	// OpenTofu reads the lock file of the root module only, so the module's own is copied there.
 	lock, err := os.ReadFile(filepath.Join(a.Module, ".terraform.lock.hcl"))
 	if err != nil {
 		return fmt.Errorf("the module's provider lock: %w", err)
@@ -222,8 +209,7 @@ func (a *Appliance) writeConfig(s *Settings, ids VMIDRange) error {
 		return err
 	}
 	dir := a.workdir()
-	// OpenTofu copies a module given by absolute path into .terraform; <package>//<subdir> copies
-	// the whole directory, so the module still finds the charts it installs beside it.
+	// <package>//<subdir> makes OpenTofu copy the whole directory, so the module still finds the charts beside it.
 	module := filepath.ToSlash(filepath.Dir(a.Module)) + "//" + filepath.Base(a.Module)
 	err = WriteFileAtomic(filepath.Join(dir, "main.tf"), fmt.Appendf(nil, rootConfig, module))
 	if err != nil {
@@ -269,10 +255,8 @@ func (a *Appliance) writeConfig(s *Settings, ids VMIDRange) error {
 		"nodeBootLogs":             s.ReadsNodeBootLogs(),
 		"apiAuditLog":              s.LogsAPIAudit(),
 		"proxy":                    moduleProxy(s, a.Endpoints()...),
-		// The module takes no null for a list.
-		"extraClusterNamespaces": append([]string{}, s.ExtraClusterNamespaces...),
+		"extraClusterNamespaces":   append([]string{}, s.ExtraClusterNamespaces...),
 	}
-	// Left out while unset, so that the module's defaults apply.
 	if trust := s.siteTrust(); trust != "" {
 		values["siteCA"] = trust
 	}
@@ -283,8 +267,6 @@ func (a *Appliance) writeConfig(s *Settings, ids VMIDRange) error {
 		values["workloadVMIDRange"] = s.WorkloadVMIDRange
 	}
 	if s.HasIPv6() {
-		// An IPv4 cluster leaves these out, so its variables stay as they were and the module's
-		// defaults apply.
 		values["ipFamilies"] = s.Families()
 		values["nodeAddressesIPv6"] = append([]string{}, s.NodeAddressesIPv6...)
 		values["gatewayIPv6"] = nilIfEmpty(s.GatewayIPv6)
@@ -301,9 +283,6 @@ func (a *Appliance) writeConfig(s *Settings, ids VMIDRange) error {
 	if err != nil {
 		return fmt.Errorf("encoding the settings: %w", err)
 	}
-	// Saved settings with HA off no longer tell that HA was on, which a run that fails after taking
-	// the HA token away would forget. Switched on again, the controller looks after what it left in
-	// HA itself.
 	switch {
 	case a.ReleasesHA(s):
 		err = WriteFileAtomic(a.haReleasePath(), nil)
@@ -319,8 +298,6 @@ func (a *Appliance) writeConfig(s *Settings, ids VMIDRange) error {
 	return WriteFileAtomic(filepath.Join(dir, "settings.json"), settings)
 }
 
-// HeadlampDirect sets the hosts Headlamp reaches without the proxy, which are the workload clusters'
-// API servers, and has its unit read them.
 func (a *Appliance) HeadlampDirect(hosts []string) error {
 	a.headlampMu.Lock()
 	same := slices.Equal(a.headlampDirect, hosts)
@@ -333,8 +310,6 @@ func (a *Appliance) HeadlampDirect(hosts []string) error {
 	return a.writeHeadlampProxyEnv(saved)
 }
 
-// writeHeadlampProxyEnv gives Headlamp's unit the proxy, empty without one so that a removed proxy
-// leaves nothing behind. A file left as it was is not written, since a change restarts Headlamp.
 func (a *Appliance) writeHeadlampProxyEnv(s *Settings) error {
 	var env []byte
 	if s.Proxy.Enabled() {
@@ -344,9 +319,8 @@ func (a *Appliance) writeHeadlampProxyEnv(s *Settings) error {
 		full := s.Proxy.FullURL()
 		env = []byte("HTTPS_PROXY=" + full + "\nHTTP_PROXY=" + full + "\nNO_PROXY=" +
 			strings.Join(append(s.NoProxyList(a.ProxmoxURL), direct...), ",") + "\n")
-		// Headlamp's own user reads the authorities, so they sit beside its kubeconfig, not in the
-		// private directory.
 		if ca := s.OutboundCA(); ca != "" && a.HeadlampDir != "" {
+			// Headlamp's own user reads the authorities, so they sit beside its kubeconfig, not in the private directory.
 			path := filepath.Join(a.HeadlampDir, "outbound-ca.pem")
 			if err := writeAtomicFrom(path, strings.NewReader(ca), publicFile); err != nil {
 				return err
@@ -354,14 +328,13 @@ func (a *Appliance) writeHeadlampProxyEnv(s *Settings) error {
 			env = append(env, "SSL_CERT_FILE="+path+"\n"...)
 		}
 	}
+	// A file left as it was is not written, since a change restarts Headlamp.
 	if old, err := os.ReadFile(filepath.Join(a.Dir, HeadlampProxyEnvFile)); err == nil && bytes.Equal(old, env) {
 		return nil
 	}
 	return WriteFileAtomic(filepath.Join(a.Dir, HeadlampProxyEnvFile), env)
 }
 
-// ticketAuth has the module's Proxmox VE provider act with a user's session, or with the API token
-// that signed the user in, which has no ticket.
 func ticketAuth(t *pve.Ticket) []string {
 	if t.Token != "" {
 		return tokenAuth(t.Token)
@@ -369,14 +342,10 @@ func ticketAuth(t *pve.Ticket) []string {
 	return []string{"PROXMOX_VE_AUTH_TICKET=" + t.Ticket, "PROXMOX_VE_CSRF_PREVENTION_TOKEN=" + t.CSRF}
 }
 
-// tokenAuth has it act with an API token, user@realm!name=secret.
 func tokenAuth(token string) []string {
 	return []string{"PROXMOX_VE_API_TOKEN=" + token}
 }
 
-// cliConfig has OpenTofu install providers from the release's own copies alone (make dist), which
-// init checks against the module's lock file. An apply then downloads no provider, so it works on a
-// closed network and while GitHub turns away anonymous downloads.
 const cliConfig = `# Written by Kubehenge's appliance; changes are overwritten.
 provider_installation {
   filesystem_mirror {
@@ -386,11 +355,8 @@ provider_installation {
 }
 `
 
-// providers is the release's directory of the module's providers, beside the module.
 func (a *Appliance) providers() string { return filepath.Join(filepath.Dir(a.Module), "providers") }
 
-// env is all OpenTofu gets: nothing of the appliance's own environment beyond the path and any
-// proxy, so no other credential reaches it.
 func (a *Appliance) env(passphrase string, auth []string) ([]string, error) {
 	config := filepath.Join(a.Dir, "tofu.tfrc")
 	if err := WriteFileAtomic(config, fmt.Appendf(nil, cliConfig, filepath.ToSlash(a.providers()))); err != nil {
@@ -412,11 +378,8 @@ func (a *Appliance) env(passphrase string, auth []string) ([]string, error) {
 	return append(env, out...), nil
 }
 
-// OutboundEnv is the proxy and the Site CA of the saved settings as environment variables, for the
-// tools the appliance runs that reach the internet.
 func (a *Appliance) OutboundEnv() ([]string, error) {
 	var env []string
-	// The setting wins over the service's own environment, which only the installer sets.
 	saved := a.SavedSettings()
 	if saved != nil && saved.Proxy.Enabled() {
 		env = append(env, saved.Proxy.Env(saved.NoProxyList(a.Endpoints()...))...)
@@ -433,13 +396,12 @@ func (a *Appliance) OutboundEnv() ([]string, error) {
 			return nil, err
 		}
 		// Go reads this file beside the system's certificate directories, so public hosts stay trusted.
+		// Go reads this file beside the system's certificate directories, so public hosts stay trusted.
 		env = append(env, "SSL_CERT_FILE="+path)
 	}
 	return env, nil
 }
 
-// moduleProxy is the module's proxy variable: empty strings for none, which the module reads as no
-// proxy.
 func moduleProxy(s *Settings, proxmoxURLs ...string) map[string]any {
 	out := map[string]any{"url": "", "no_proxy": "", moduleCABundle: ""}
 	if !s.Proxy.Enabled() {
@@ -451,21 +413,16 @@ func moduleProxy(s *Settings, proxmoxURLs ...string) map[string]any {
 	return out
 }
 
-// tofuGrace is how long OpenTofu has between an interrupt and a kill, to finish the operations in
-// flight and write its state. A killed apply loses the objects it made since its last write, and
-// the next run then fails on them as already there.
+// A killed apply loses the objects it made since its last write, and the next run then fails on them as already there.
 const tofuGrace = 5 * time.Minute
 
 const (
-	tofuApply = "apply"
-	// providersSize is what the pinned providers take in .terraform, and stateMargin what the state,
-	// its backup and a plan's files need beside them.
+	tofuApply     = "apply"
 	providersSize = 256 * mebibyte
 	stateMargin   = 64 * mebibyte
 )
 
-// checkRoom refuses an OpenTofu command that writes state or providers where the disk has no room
-// for them. A disk filling up mid-apply can leave a truncated state and VMs it no longer knows.
+// A disk filling up mid-apply can leave a truncated state and VMs it no longer knows.
 func (a *Appliance) checkRoom(command string) error {
 	switch command {
 	case "init", tofuApply, "destroy", "state":
@@ -483,15 +440,12 @@ func (a *Appliance) checkRoom(command string) error {
 	return checkRoom(free, a.workdir(), need, "OpenTofu")
 }
 
-// tofu runs one OpenTofu command in the working directory, logging into the job what message makes
-// of each line of its output. A job with a deadline interrupts it tofuGrace before, so that it
-// stops while the sign-in it runs on still holds, and kills it only at the deadline.
 func (a *Appliance) tofu(ctx context.Context, j *Job, env []string, message func(line string) string, args ...string) error {
 	if err := a.checkRoom(args[0]); err != nil {
 		return err
 	}
-	// OpenTofu echoes a failed request's proxy now and then, and the log goes to the interface.
 	if saved := a.SavedSettings(); saved != nil {
+		// OpenTofu echoes a failed request's proxy now and then, and the log goes to the interface.
 		j.Hide(saved.Proxy.Secrets()...)
 	}
 	run := ctx
@@ -514,6 +468,7 @@ func (a *Appliance) tofu(ctx context.Context, j *Job, env []string, message func
 		return fmt.Errorf("tofu %s: %w", args[0], err)
 	}
 	sc := bufio.NewScanner(out)
+	// A line of OpenTofu's -json output can carry a whole diagnostic, past bufio's default limit.
 	sc.Buffer(make([]byte, lineBuffer), maxLine)
 	var failures []string
 	for sc.Scan() {
@@ -524,8 +479,6 @@ func (a *Appliance) tofu(ctx context.Context, j *Job, env []string, message func
 			j.Add(line)
 		}
 	}
-	// Whatever stopped the scan, tofu runs on and its outcome below still counts. The log says what
-	// it is missing rather than ending as though tofu had said nothing more.
 	if scanErr := sc.Err(); scanErr != nil {
 		j.Add(fmt.Sprintf("The rest of tofu's output is left out of this log: %v", scanErr))
 	}
@@ -544,8 +497,6 @@ func (a *Appliance) tofu(ctx context.Context, j *Job, env []string, message func
 	return nil
 }
 
-// tofuError is a tofu run that failed with the error diagnostics it printed, each as
-// errorDiagnostic reads it.
 type tofuError struct {
 	err         error
 	diagnostics []string
@@ -555,8 +506,6 @@ func (e *tofuError) Error() string { return e.err.Error() }
 
 func (e *tofuError) Unwrap() error { return e.err }
 
-// errorDiagnostic is the summary and detail of a line of OpenTofu's -json output that reports an
-// error, or "" for any other line. The job's error carries them, as the log scrolls out of view.
 func errorDiagnostic(line string) string {
 	var m tofuMessage
 	if json.Unmarshal([]byte(line), &m) != nil || m.Type != "diagnostic" || m.Level != "error" {
@@ -573,14 +522,11 @@ func errorDiagnostic(line string) string {
 	return text
 }
 
-// output reads one output of the last apply.
 func (a *Appliance) output(ctx context.Context, env []string, name string) (string, error) {
 	out, err := a.read(ctx, env, "output", "-raw", name)
 	return string(out), err
 }
 
-// read runs one OpenTofu command that prints what it reads, and returns that. Its errors name the
-// command and what it read, its last argument.
 func (a *Appliance) read(ctx context.Context, env []string, args ...string) ([]byte, error) {
 	what := args[0] + " " + args[len(args)-1]
 	cmd := exec.CommandContext(ctx, a.Tofu, append([]string{"-chdir=" + a.workdir()}, args...)...) //nolint:gosec // the binary and arguments are the appliance's own
@@ -603,7 +549,6 @@ func (a *Appliance) read(ctx context.Context, env []string, args ...string) ([]b
 	return out, nil
 }
 
-// moduleOIDC names the providers as the module's cluster_oidc does. Null takes its default.
 func moduleOIDC(providers []OIDCProvider) []map[string]any {
 	out := make([]map[string]any, 0, len(providers))
 	for i := range providers {
@@ -627,7 +572,6 @@ func moduleOIDC(providers []OIDCProvider) []map[string]any {
 	return out
 }
 
-// nonNilMirrors and nilIfEmpty give the module its own defaults: no mirrors, the chart's image.
 func nonNilMirrors(m map[string][]string) map[string][]string {
 	if m == nil {
 		return map[string][]string{}
@@ -649,7 +593,6 @@ func nilIfEmpty(s string) any {
 	return s
 }
 
-// encryption is OpenTofu's state and plan encryption with a key derived from the passphrase.
 func encryption(passphrase string) string {
 	return fmt.Sprintf(`key_provider "pbkdf2" "passphrase" {
   passphrase = "%s"
@@ -668,15 +611,12 @@ plan {
 `, hclEscape(passphrase))
 }
 
-// hclEscape makes s safe inside an HCL quoted string, where ${ and %{ start templates.
 func hclEscape(s string) string {
 	return strings.NewReplacer(`\`, `\\`, `"`, `\"`, "${", "$${", "%{", "%%{").Replace(s)
 }
 
-// plainLine is a line of OpenTofu's plain output, as it is.
 func plainLine(line string) string { return strings.TrimRight(line, " \r") }
 
-// tofuMessage is the part of a line of OpenTofu's -json output a job's log shows.
 type tofuMessage struct {
 	Level      string         `json:"@level"`
 	Message    string         `json:"@message"`
@@ -690,17 +630,12 @@ type tofuDiagnostic struct {
 	Address string `json:"address"`
 }
 
-// guestAgentAuditRefused tells whether the Proxmox VE provider's wait for a VM's network addresses
-// from its guest agent met a 403. The module reads no address from it, so the run goes on, and the
-// provider's own wording does not say which privilege is missing.
 func guestAgentAuditRefused(d *tofuDiagnostic) bool {
 	text := d.Summary + " " + d.Detail
 	return strings.Contains(text, "network interfaces from QEMU agent") && strings.Contains(text, "403")
 }
 
-// jsonMessage is the human part of a line of OpenTofu's -json output: its message, or a
-// diagnostic's whole text with the resource it is about. OpenTofu prints an apply's diagnostics
-// only once the apply has ended, so the address is what ties one to the resource that failed.
+// OpenTofu prints an apply's diagnostics only once it has ended, so the address ties one to the resource that failed.
 func jsonMessage(line string) string {
 	var m tofuMessage
 	if json.Unmarshal([]byte(line), &m) != nil {

@@ -43,8 +43,6 @@ func TestHealthWarnsOfProxmoxNodesWhoseClockIsOff(t *testing.T) {
 		t.Errorf("a node exactly at the limit is warned of: %q", whats)
 	}
 
-	// Proxmox VE shows a node's time to users with Sys.Audit on it alone. The page then says nothing
-	// of clocks, and no error.
 	viewer := h.browser()
 	viewer.signIn("viewer@pve")
 	v, _ = readHealthView(t, viewer)
@@ -107,7 +105,6 @@ func TestAMachineOnAnOfflineNodeDegradesItsCluster(t *testing.T) {
 		t.Fatalf("with every node online: page %s %q, fleet %s %+v", page.Verdict, attentionWhats(&page), summary.Verdict, summary.Attention)
 	}
 
-	// pve2 runs a worker of the cluster and is down, which Cluster API notices only later.
 	h.accounts.mu.Lock()
 	h.accounts.nodes = []pve.Node{{Node: "pve1", Online: true, MaxMemory: 64 << 30}, {Node: "pve2"}}
 	h.accounts.mu.Unlock()
@@ -120,7 +117,6 @@ func TestAMachineOnAnOfflineNodeDegradesItsCluster(t *testing.T) {
 	}
 }
 
-// talosClockProbe answers for the addresses a test names.
 type talosClockProbe struct {
 	mu      sync.Mutex
 	synced  map[string]bool
@@ -207,13 +203,11 @@ func TestHealthSaysNothingOfAClockTalosDoesNotAnswerFor(t *testing.T) {
 	b := h.browser()
 	b.signIn("viewer@pve")
 
-	// Without a talosconfig nobody is asked.
 	v, _ := readHealthView(t, b)
 	if len(probe.asked) != 0 || slices.ContainsFunc(attentionWhats(&v), func(w string) bool { return strings.Contains(w, "clock not synced") }) {
 		t.Errorf("asked %q, attention %q", probe.asked, attentionWhats(&v))
 	}
 
-	// A node that does not answer says nothing.
 	secret := &corev1.Secret{Namespace: "default", Name: provisioner.TalosconfigSecret("one"), Data: map[string][]byte{provisioner.TalosconfigKey: []byte("x")}}
 	if err := h.kube.Create(ctx, secret); err != nil {
 		t.Fatal(err)

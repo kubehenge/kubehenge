@@ -17,18 +17,10 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/templates"
 )
 
-// olderRetriedBy is who a retry's request names, as a user's would be named.
 const olderRetriedBy = "the kernel check"
 
-// olderGiveUp is how long after its newest older build a line is still asked for. A run that fails
-// before it makes a build leaves that build as it was, so without a limit the line would be asked
-// for every OlderRetryAfter for ever.
 const olderGiveUp = 2 * OlderRetries * OlderRetryAfter
 
-// retryOlder asks, in TemplateRequestsName, for another build of each line whose newest build has
-// an older kernel than the build before, an hour after that build and OlderRetries times at most.
-// The controller's TemplateRequests starts the run, so no refresh run waits for the hour. Past the
-// last try the build stays out of the builds clusters move to, and the interface shows it as older.
 func (p *TemplateVersions) retryOlder(ctx context.Context, seen *poolTemplates) error {
 	if p.Reader == nil || len(seen.older) == 0 {
 		return nil
@@ -82,9 +74,6 @@ func (p *TemplateVersions) retryOlder(ctx context.Context, seen *poolTemplates) 
 	return nil
 }
 
-// olderLinesDue are the request keys of the lines to build again at now. A line is due when its
-// newest build is older, no accepted build is newer, fewer than OlderRetries older builds follow
-// the last accepted one, and the newest older build is OlderRetryAfter old.
 func olderLinesDue(accepted, older NodeImageBuilds, now time.Time) []string {
 	var due []string
 	for _, line := range older.Lines() {
@@ -102,7 +91,6 @@ func olderLinesDue(accepted, older NodeImageBuilds, now time.Time) []string {
 	return due
 }
 
-// retryDue tells whether a line with these accepted and older builds is built again at now.
 func retryDue(accepted, older []time.Time, now time.Time) bool {
 	if len(older) == 0 {
 		return false
@@ -124,6 +112,5 @@ func retryDue(accepted, older []time.Time, now time.Time) bool {
 			chain++
 		}
 	}
-	// The first older build is not a retry.
 	return chain <= OlderRetries
 }

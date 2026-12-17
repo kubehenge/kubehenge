@@ -20,74 +20,48 @@ import (
 	"unicode"
 )
 
-// SourceACME is the source the interface's certificate is given when ACME issued it.
 const SourceACME = "acme"
 
 const (
-	// retryFirst is the wait after a first failure. Each failure doubles it up to retryCap.
-	retryFirst = time.Minute
-	retryCap   = time.Hour
-	// giveUpAfter is how long failures may go on before the interface tries only once a day and tells.
+	retryFirst  = time.Minute
+	retryCap    = time.Hour
 	giveUpAfter = 24 * time.Hour
 	retryLate   = 24 * time.Hour
-	// ariEvery is how often the server is asked again when to renew, as RFC 9773 recommends.
-	ariEvery = 6 * time.Hour
-	// orderTimeout bounds one order, DNS propagation included.
+	// RFC 9773 recommends asking for renewal information again about every six hours.
+	ariEvery     = 6 * time.Hour
 	orderTimeout = 30 * time.Minute
 )
 
-// Served is the certificate the interface serves now.
 type Served struct {
-	Leaf *x509.Certificate
-	// Source is how it came: installer, uploaded, self-signed or acme.
+	Leaf   *x509.Certificate
 	Source string
-	// Order is the id of the order that issued it, for a certificate from ACME.
-	Order string
+	Order  string
 }
 
-// Manager holds the ACME setting and keeps the certificate renewed. Its files are read again at each
-// decision, so what it does follows what is on disk.
 type Manager struct {
-	// Name gives the appliance's public DNS name, empty when it has none.
-	Name func() string
-	// HTTPListening tells that the interface answers on port 80, which the http-01 proof needs.
+	Name          func() string
 	HTTPListening bool
 	Log           *slog.Logger
-	// Roots are the roots that vouch for the ACME directory, with the setting's own CA added. Nil takes
-	// the system's.
-	Roots *x509.CertPool
-	// Transport gives the transport requests to the directory start from, which carries the
-	// appliance's saved proxy and its authorities. Nil starts from a plain one.
-	Transport func() (*http.Transport, error)
-	// Served tells which certificate is served.
-	Served func() Served
-	// Deliver puts a certificate in place. It refuses one that is not valid for the public name, and
-	// one whose generation is no longer current.
-	Deliver func(ctx context.Context, in *Issued) error
-	Now     func() time.Time
-	// After gives a channel that receives once the duration has passed.
-	After func(time.Duration) <-chan time.Time
-	// Obtain asks the server for a certificate for name. Nil asks as lego does.
-	Obtain func(ctx context.Context, set *Setting, name string, replaces *x509.Certificate) (certPEM, keyPEM []byte, err error)
-	// ARI asks when the server wants the certificate renewed. Nil asks as lego does.
-	ARI func(ctx context.Context, set *Setting, leaf *x509.Certificate) (time.Time, error)
-	// NewProvider turns a DNS provider's name and credentials into a provider. Nil takes lego's.
-	NewProvider ProviderFunc
+	Roots         *x509.CertPool
+	Transport     func() (*http.Transport, error)
+	Served        func() Served
+	Deliver       func(ctx context.Context, in *Issued) error
+	Now           func() time.Time
+	After         func(time.Duration) <-chan time.Time
+	Obtain        func(ctx context.Context, set *Setting, name string, replaces *x509.Certificate) (certPEM, keyPEM []byte, err error)
+	ARI           func(ctx context.Context, set *Setting, leaf *x509.Certificate) (time.Time, error)
+	NewProvider   ProviderFunc
 
 	store      store
 	challenges challenges
-	// mu guards the files and the fields below it. It is never held while a request goes out.
-	mu       sync.Mutex
-	cancel   context.CancelFunc
-	ordering bool
-	wake     chan struct{}
-	// unsaved counts the progress writes that failed in a row. Until heldUntil nothing is asked or
-	// ordered, since the files do not show the last attempt and would make it due again at once.
-	unsaved   int
-	heldUntil time.Time
+	mu         sync.Mutex
+	cancel     context.CancelFunc
+	ordering   bool
+	wake       chan struct{}
+	unsaved    int
+	heldUntil  time.Time
 }
 
-// New makes a manager that keeps its files in dir, or in memory when dir is empty.
 func New(dir string) *Manager {
 	m := &Manager{Now: time.Now, After: time.After, wake: make(chan struct{}, 1)}
 	if dir == "" {
@@ -100,8 +74,6 @@ func New(dir string) *Manager {
 	return m
 }
 
-// Save keeps the setting and starts the first order. It refuses a setting the public name or the
-// DNS provider cannot satisfy, with the reason. The caller holds the certificate's change lock.
 func (m *Manager) Save(req *Request) (*View, error) {
 	name := m.PublicName()
 	if name == "" {
@@ -133,8 +105,6 @@ func (m *Manager) Save(req *Request) (*View, error) {
 	if err != nil {
 		return nil, err
 	}
-	// The account belongs to a directory and holds the contact and the binding. A change of any registers
-	// a new one.
 	if acct, ok := m.readAccount(); ok && (acct.Directory != set.Directory || (old != nil && (old.Email != set.Email || old.KeyID != set.KeyID || old.HMACKey != set.HMACKey))) {
 		if err = m.store.remove(accountFile); err != nil {
 			return nil, err
@@ -152,12 +122,10 @@ func (m *Manager) Save(req *Request) (*View, error) {
 	return m.viewLocked(set, st), nil
 }
 
-// NoPublicName is the refusal of ACME with a public address that is no DNS name.
 func NoPublicName() *RefusalError {
 	return refuse(CodeNoPublicName, "ACME needs a DNS name as the public address. Change the address to one")
 }
 
-// OrderNow asks for a certificate at once, as a renewal on demand.
 func (m *Manager) OrderNow() (*View, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -179,15 +147,11 @@ func (m *Manager) OrderNow() (*View, error) {
 	return m.viewLocked(set, st), nil
 }
 
-// Snapshot is what Disable removed, to put back when the change that asked for it fails.
 type Snapshot struct {
 	m     *Manager
 	files map[string][]byte
 }
 
-// Disable stops renewals and removes the setting, its secrets, its progress and its account. A
-// certificate chosen after ACME must never be replaced by it. The caller holds the certificate's
-// change lock.
 func (m *Manager) Disable() *Snapshot {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -204,7 +168,6 @@ func (m *Manager) Disable() *Snapshot {
 	return snap
 }
 
-// Restore puts back what Disable removed.
 func (s *Snapshot) Restore() {
 	if s == nil || len(s.files) == 0 {
 		return
@@ -219,7 +182,6 @@ func (s *Snapshot) Restore() {
 	s.m.poke()
 }
 
-// Current tells whether generation is the saved setting's.
 func (m *Manager) Current(generation string) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -227,7 +189,6 @@ func (m *Manager) Current(generation string) bool {
 	return err == nil && set != nil && set.Generation == generation
 }
 
-// CheckName refuses a DNS name no ACME server orders a certificate for: one without a dot.
 func CheckName(name string) *RefusalError {
 	if strings.Contains(name, ".") {
 		return nil
@@ -235,7 +196,6 @@ func CheckName(name string) *RefusalError {
 	return refuse(CodeNoPublicName, "ACME needs a name with a dot, such as kubehenge.example.org, not %q. Change the address", name)
 }
 
-// PublicName is the DNS name the certificate is ordered for, empty when the appliance has none.
 func (m *Manager) PublicName() string {
 	if m.Name == nil {
 		return ""
@@ -247,20 +207,17 @@ func (m *Manager) PublicName() string {
 	return name
 }
 
-// Providers are the names of the DNS providers lego knows.
 func Providers() []string {
 	names := providerNames()
 	slices.Sort(names)
 	return names
 }
 
-// Fingerprint is the SHA-256 of a certificate, as hex.
 func fingerprint(c *x509.Certificate) string {
 	sum := sha256.Sum256(c.Raw)
 	return hex.EncodeToString(sum[:])
 }
 
-// Run orders and renews until ctx ends. One order runs at a time.
 func (m *Manager) Run(ctx context.Context) {
 	for ctx.Err() == nil {
 		due, recheck, ok := m.decide(ctx)
@@ -270,7 +227,6 @@ func (m *Manager) Run(ctx context.Context) {
 		}
 		var timer <-chan time.Time
 		if ok {
-			// The server's renewal window can move, so it is asked again before the order is due.
 			if !recheck.IsZero() && recheck.Before(due) {
 				due = recheck
 			}
@@ -285,7 +241,6 @@ func (m *Manager) Run(ctx context.Context) {
 	}
 }
 
-// View is the setting and its progress, or nil when ACME is not set.
 func (m *Manager) View() *View {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -296,7 +251,6 @@ func (m *Manager) View() *View {
 	return m.viewLocked(set, st)
 }
 
-// Failed tells whether orders have failed for a day, with the error they failed on.
 func (m *Manager) Failed() (string, bool) {
 	v := m.View()
 	if v == nil || !v.GivenUp {
@@ -305,9 +259,6 @@ func (m *Manager) Failed() (string, bool) {
 	return strings.TrimSpace(v.Error), true
 }
 
-// decide reads the files and the served certificate and gives when the next order is due, when the
-// server is to be asked for renewal information again (zero when it is not to be), and whether
-// anything is to be ordered at all. It asks the server for renewal information when that is due.
 func (m *Manager) decide(ctx context.Context) (time.Time, time.Time, bool) {
 	m.mu.Lock()
 	set, st, err := m.load()
@@ -321,7 +272,6 @@ func (m *Manager) decide(ctx context.Context) (time.Time, time.Time, bool) {
 		return time.Time{}, time.Time{}, false
 	}
 	served := m.served()
-	// A setting whose certificate has since been replaced by an administrator is no longer wanted.
 	if st.Delivered && served.Source != SourceACME && served.Leaf != nil {
 		m.mu.Unlock()
 		m.Disable()
@@ -358,7 +308,6 @@ func (m *Manager) served() Served {
 	return m.Served()
 }
 
-// dueAt is when the next order is due, and whether the server is to be asked first when to renew.
 func dueAt(st *State, served Served, now time.Time) (time.Time, bool) {
 	if !st.NextAttempt.IsZero() {
 		return st.NextAttempt, false
@@ -374,7 +323,6 @@ func dueAt(st *State, served Served, now time.Time) (time.Time, bool) {
 	return due, st.ARIChecked.IsZero() || now.Sub(st.ARIChecked) >= ariEvery || st.RenewalFor != fingerprint(leaf)
 }
 
-// askARI asks the server when to renew and records the answer, or that it was asked.
 func (m *Manager) askARI(ctx context.Context, set *Setting, leaf *x509.Certificate) {
 	var at time.Time
 	var err error
@@ -401,7 +349,6 @@ func (m *Manager) askARI(ctx context.Context, set *Setting, leaf *x509.Certifica
 	}
 }
 
-// order runs one order for the saved setting and records how it ended.
 func (m *Manager) order(ctx context.Context) {
 	m.mu.Lock()
 	set, st, err := m.load()
@@ -463,8 +410,6 @@ func (m *Manager) obtainAndDeliver(ctx context.Context, set *Setting, id string,
 	return m.Deliver(ctx, &Issued{Generation: set.Generation, OrderID: id, CertPEM: cert, KeyPEM: key})
 }
 
-// sentence starts an error with a capital, as the interface shows it, unless its first word is a
-// name such as a domain or a path.
 func sentence(s string) string {
 	first, _, _ := strings.Cut(s, " ")
 	if first == "" || strings.ContainsAny(first, `./\`) {
@@ -475,8 +420,6 @@ func sentence(s string) string {
 	return string(r)
 }
 
-// fail records a failed order, with the time it ends. After a day of failures it flags GivenUp for
-// the notice and tries once a day.
 func (m *Manager) fail(set *Setting, st *State, err error) {
 	now := m.now()
 	st.Error, st.ErrorAt = sentence(set.scrub(err.Error())), now
@@ -508,8 +451,6 @@ func backoff(attempts int) time.Duration {
 	return min(d, retryCap)
 }
 
-// View is the setting and its progress, as administrators see it. It names which secrets are set and
-// never holds one.
 type View struct {
 	Directory              string       `json:"directory"`
 	Email                  string       `json:"email,omitempty"`
@@ -518,22 +459,18 @@ type View struct {
 	ExternalAccountBinding *BindingView `json:"externalAccountBinding,omitempty"`
 	DirectoryCASet         bool         `json:"directoryCASet"`
 	DNSProvider            string       `json:"dnsProvider,omitempty"`
-	// DNSCredentialsSet names the variables that have a value.
-	DNSCredentialsSet []string `json:"dnsCredentialsSet"`
-	Resolvers         []string `json:"resolvers"`
-	// State is ordering, issued or failing.
-	State string `json:"state"`
-	// GivenUp tells that orders have failed for a day, so that they are tried once a day.
-	GivenUp     bool       `json:"givenUp"`
-	Error       string     `json:"error,omitempty"`
-	ErrorAt     *time.Time `json:"errorAt,omitempty"`
-	NextAttempt *time.Time `json:"nextAttempt,omitempty"`
-	LastSuccess *time.Time `json:"lastSuccess,omitempty"`
-	NextRenewal *time.Time `json:"nextRenewal,omitempty"`
-	PublicName  string     `json:"publicName,omitempty"`
+	DNSCredentialsSet      []string     `json:"dnsCredentialsSet"`
+	Resolvers              []string     `json:"resolvers"`
+	State                  string       `json:"state"`
+	GivenUp                bool         `json:"givenUp"`
+	Error                  string       `json:"error,omitempty"`
+	ErrorAt                *time.Time   `json:"errorAt,omitempty"`
+	NextAttempt            *time.Time   `json:"nextAttempt,omitempty"`
+	LastSuccess            *time.Time   `json:"lastSuccess,omitempty"`
+	NextRenewal            *time.Time   `json:"nextRenewal,omitempty"`
+	PublicName             string       `json:"publicName,omitempty"`
 }
 
-// BindingView says which external account binding is set.
 type BindingView struct {
 	KeyID      string `json:"keyID"`
 	HMACKeySet bool   `json:"hmacKeySet"`
@@ -600,7 +537,6 @@ func (m *Manager) poke() {
 	}
 }
 
-// load reads the setting and the progress. A nil setting means ACME is not set.
 func (m *Manager) load() (*Setting, *State, error) {
 	raw, err := m.store.read(settingFile)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -640,7 +576,6 @@ func (m *Manager) saveState(st *State) error {
 	return nil
 }
 
-// stopOrderLocked ends the order under way, if any. The order's result is then not delivered.
 func (m *Manager) stopOrderLocked() {
 	if m.cancel != nil {
 		m.cancel()
@@ -668,8 +603,6 @@ func (m *Manager) checkProvider(set *Setting) *RefusalError {
 	return refuse(CodeDNSCredential, "The DNS provider %s refuses its credentials: %s. Check each variable it reads", set.DNSProvider, set.scrub(err.Error()))
 }
 
-// missingVariables reads the variables a DNS provider says are missing, as "A and B, or C" for a
-// provider that takes either set. It is empty when the error names none.
 func missingVariables(msg string) string {
 	const marker = "some credentials information are missing: "
 	parts := strings.Split(msg, marker)
@@ -690,7 +623,6 @@ func missingVariables(msg string) string {
 	return strings.Join(sets, ", or ")
 }
 
-// idBytes is the length of an order's or a setting's random id.
 const idBytes = 12
 
 func newID() string {
@@ -699,8 +631,6 @@ func newID() string {
 	return hex.EncodeToString(b)
 }
 
-// thirdLeft is when a third of the certificate's lifetime is left, the renewal time when the server
-// gives none.
 func thirdLeft(leaf *x509.Certificate) time.Time {
 	return leaf.NotAfter.Add(-leaf.NotAfter.Sub(leaf.NotBefore) / 3) //nolint:mnd // a third of the lifetime
 }

@@ -14,21 +14,16 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
 )
 
-// silenceView says that a cluster or node is silenced: its health items stay, greyed and out of the
-// counts, until Until or for as long as the change run lasts.
 type silenceView struct {
 	Until  time.Time `json:"until,omitzero"`
 	Change bool      `json:"change,omitempty"`
-	// Auto is a silence of a machine the change run creates or deletes, which has no annotation to
-	// take away.
-	Auto bool `json:"auto,omitempty"`
+	Auto   bool      `json:"auto,omitempty"`
 }
 
 func silenceViewOf(s provisioner.Silence) *silenceView {
 	return &silenceView{Until: s.Until, Change: s.Change, Auto: s.Auto}
 }
 
-// silences are the silences on at one moment: the cluster's, and each machine's by name.
 type silences struct {
 	cluster  *silenceView
 	machines map[string]*silenceView
@@ -36,8 +31,6 @@ type silences struct {
 
 func (s silences) none() bool { return s.cluster == nil && len(s.machines) == 0 }
 
-// silencesOf computes what is silenced now. A silence is never stored as on: an end time that has
-// passed, and a change run that has ended, are off.
 func silencesOf(c *clusterv1.Cluster, machines []clusterv1.Machine, now time.Time) silences {
 	var s silences
 	if on, ok := provisioner.ClusterSilence(c, machines, now); ok {
@@ -54,13 +47,10 @@ func silencesOf(c *clusterv1.Cluster, machines []clusterv1.Machine, now time.Tim
 	return s
 }
 
-// readSilences lists the cluster's machines for silencesOf. Machines that cannot be read leave the
-// cluster's own silence standing.
 func readSilences(ctx context.Context, kube client.Client, c *clusterv1.Cluster, now time.Time) silences {
 	return silencesOf(c, readMachines(ctx, kube, c), now)
 }
 
-// of is the silence on what a machine's node does, or on the cluster's when no machine is named.
 func (s silences) of(machine string) *silenceView {
 	if on := s.machines[machine]; machine != "" && on != nil {
 		return on
@@ -68,8 +58,6 @@ func (s silences) of(machine string) *silenceView {
 	return s.cluster
 }
 
-// apply flags the health page's items about what is silenced, puts them below the others, and
-// sums the verdict up from the rest. Nothing is dropped.
 func (s silences) apply(c *clusterv1.Cluster, v *healthView) {
 	if s.none() {
 		return
@@ -90,7 +78,6 @@ func (s silences) apply(c *clusterv1.Cluster, v *healthView) {
 	v.Verdict = verdict(c, v.unreachable && s.cluster == nil, counted)
 }
 
-// rankSilenced puts what is silenced after what is not.
 func rankSilenced(silenced bool) int { //nolint:revive // a rank, not control coupling
 	if silenced {
 		return 1
@@ -98,13 +85,11 @@ func rankSilenced(silenced bool) int { //nolint:revive // a rank, not control co
 	return 0
 }
 
-// silenceRequest is what silences a cluster or a machine: an end time, or the change run's end.
 type silenceRequest struct {
 	Until  time.Time `json:"until,omitzero"`
 	Change bool      `json:"change,omitempty"`
 }
 
-// value is the annotation's value, or why the request is not one.
 func (q silenceRequest) value(changing bool, now time.Time) (string, error) {
 	switch {
 	case q.Change && !q.Until.IsZero():
@@ -123,7 +108,6 @@ func (q silenceRequest) value(changing bool, now time.Time) (string, error) {
 	return value, nil
 }
 
-// silenceCluster silences the whole cluster, for whoever may change it.
 func (s *Server) silenceCluster(w http.ResponseWriter, r *http.Request, u user) {
 	c, _, ok := s.cluster(w, r, u, privChange)
 	if !ok {
@@ -132,7 +116,6 @@ func (s *Server) silenceCluster(w http.ResponseWriter, r *http.Request, u user) 
 	s.setSilence(w, r, u, c, c, true)
 }
 
-// unsilenceCluster takes the cluster's silence back.
 func (s *Server) unsilenceCluster(w http.ResponseWriter, r *http.Request, u user) {
 	c, _, ok := s.cluster(w, r, u, privChange)
 	if !ok {
@@ -141,7 +124,6 @@ func (s *Server) unsilenceCluster(w http.ResponseWriter, r *http.Request, u user
 	s.setSilence(w, r, u, c, c, false)
 }
 
-// silenceMachine silences one machine's node.
 func (s *Server) silenceMachine(w http.ResponseWriter, r *http.Request, u user) {
 	c, m, ok := s.clusterMachine(w, r, u, privChange)
 	if !ok {
@@ -150,7 +132,6 @@ func (s *Server) silenceMachine(w http.ResponseWriter, r *http.Request, u user) 
 	s.setSilence(w, r, u, c, m, true)
 }
 
-// unsilenceMachine takes the machine's silence back.
 func (s *Server) unsilenceMachine(w http.ResponseWriter, r *http.Request, u user) {
 	c, m, ok := s.clusterMachine(w, r, u, privChange)
 	if !ok {
@@ -159,8 +140,6 @@ func (s *Server) unsilenceMachine(w http.ResponseWriter, r *http.Request, u user
 	s.setSilence(w, r, u, c, m, false)
 }
 
-// setSilence writes or removes the silence annotation of obj. The controller's reconciler, which
-// the admission webhooks guard too, does the rest the same for kubectl and the CLI.
 func (s *Server) setSilence(w http.ResponseWriter, r *http.Request, u user, c *clusterv1.Cluster, obj client.Object, on bool) { //nolint:revive // one path for set and clear
 	if !c.DeletionTimestamp.IsZero() {
 		writeError(w, http.StatusConflict, beingDeleted)
@@ -188,7 +167,6 @@ func (s *Server) setSilence(w http.ResponseWriter, r *http.Request, u user, c *c
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// readMachines lists a cluster's machines, none where they cannot be read.
 func readMachines(ctx context.Context, kube client.Client, c *clusterv1.Cluster) []clusterv1.Machine {
 	var list clusterv1.MachineList
 	if err := kube.List(ctx, &list, client.InNamespace(c.Namespace), client.MatchingLabels{clusterv1.ClusterNameLabel: c.Name}); err != nil {

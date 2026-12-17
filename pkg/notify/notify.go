@@ -21,7 +21,6 @@ import (
 	"time"
 )
 
-// The severities of a notice.
 const (
 	Error    = "error"
 	Warning  = "warning"
@@ -30,17 +29,12 @@ const (
 )
 
 const (
-	// timeout bounds one sending, so that a target that never answers holds up no other.
-	timeout = 30 * time.Second
-	// answerShown is how much of a refusing server's answer an error carries.
-	answerShown = 200
-	// implicitTLSPort is SMTP's port that speaks TLS from the start (RFC 8314).
+	timeout         = 30 * time.Second
+	answerShown     = 200
 	implicitTLSPort = "465"
 )
 
-// Notice is one thing to tell.
 type Notice struct {
-	// Key names what the notice is about, the same for its problem and its resolution.
 	Key      string    `json:"key"`
 	Severity string    `json:"severity"`
 	Title    string    `json:"title"`
@@ -50,23 +44,18 @@ type Notice struct {
 	At       time.Time `json:"at"`
 }
 
-// Target is somewhere notices go.
 type Target interface {
-	// Kind names the target as its credential's purpose does.
 	Kind() string
 	Send(ctx context.Context, n *Notice) error
 }
 
-// Webhook posts each notice as JSON.
 type Webhook struct {
 	URL    string
 	Client *http.Client
 }
 
-// Kind is the webhook's purpose.
 func (*Webhook) Kind() string { return PurposeWebhook }
 
-// Send posts the notice.
 func (w *Webhook) Send(ctx context.Context, n *Notice) error {
 	body, err := json.Marshal(n)
 	if err != nil {
@@ -75,19 +64,14 @@ func (w *Webhook) Send(ctx context.Context, n *Notice) error {
 	return post(ctx, w.Client, w.URL, body, http.Header{"Content-Type": {"application/json"}})
 }
 
-// Ntfy publishes each notice to an ntfy topic.
 type Ntfy struct {
-	// URL is the topic's, as https://ntfy.sh/topic.
-	URL string
-	// Token is an access token, for a topic that needs one.
+	URL    string
 	Token  string
 	Client *http.Client
 }
 
-// Kind is ntfy's purpose.
 func (*Ntfy) Kind() string { return PurposeNtfy }
 
-// ntfyLook are the priority and tags ntfy shows a notice of each severity with.
 var ntfyLook = map[string][2]string{
 	Error:    {"high", "rotating_light"},
 	Warning:  {"default", "warning"},
@@ -95,7 +79,6 @@ var ntfyLook = map[string][2]string{
 	Info:     {"low", "information_source"},
 }
 
-// Send publishes the notice.
 func (t *Ntfy) Send(ctx context.Context, n *Notice) error {
 	look := ntfyLook[n.Severity]
 	h := http.Header{
@@ -117,8 +100,7 @@ func (t *Ntfy) Send(ctx context.Context, n *Notice) error {
 	return post(ctx, t.Client, t.URL, []byte(text), h)
 }
 
-// noRedirects makes a 3xx an answer the status check reports, since a followed redirect turns a
-// POST into a GET that some page answers with 200.
+// A followed redirect turns a POST into a GET that some page answers with 200.
 var noRedirects = &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 
 func post(ctx context.Context, c *http.Client, target string, body []byte, h http.Header) error {
@@ -134,7 +116,6 @@ func post(ctx context.Context, c *http.Client, target string, body []byte, h htt
 	}
 	resp, err := c.Do(req)
 	if err != nil {
-		// The URL can carry a secret, as a webhook's path often does.
 		if u, ok := errors.AsType[*url.Error](err); ok {
 			return fmt.Errorf("posting: %w", u.Err)
 		}
@@ -148,23 +129,16 @@ func post(ctx context.Context, c *http.Client, target string, body []byte, h htt
 	return nil
 }
 
-// Email sends each notice as a mail through an SMTP server.
 type Email struct {
-	// Server is host:port. Port 465 speaks TLS from the start, any other STARTTLS where the server
-	// offers it.
-	Server string
-	From   string
-	To     []string
-	// Username and Password sign in, only over TLS.
+	Server             string
+	From               string
+	To                 []string
 	Username, Password string
-	// TLS is for tests, which trust a server of their own.
-	TLS *tls.Config
+	TLS                *tls.Config
 }
 
-// Kind is email's purpose.
 func (*Email) Kind() string { return PurposeEmail }
 
-// Send mails the notice.
 func (e *Email) Send(ctx context.Context, n *Notice) error {
 	host, port, err := net.SplitHostPort(e.Server)
 	if err != nil {
@@ -203,7 +177,6 @@ func (e *Email) Send(ctx context.Context, n *Notice) error {
 	return err
 }
 
-// open greets the server, turns TLS on where it can and signs in.
 func (e *Email) open(c *smtp.Client, conn net.Conn, host string) error {
 	if err := c.Hello("kubehenge"); err != nil {
 		return fmt.Errorf("greeting: %w", err)
@@ -226,7 +199,6 @@ func (e *Email) open(c *smtp.Client, conn net.Conn, host string) error {
 	return nil
 }
 
-// deliver hands the message over. The envelope takes bare addresses, the headers keep the names.
 func (e *Email) deliver(c *smtp.Client, msg []byte) error {
 	from, err := mail.ParseAddress(e.From)
 	if err != nil {
@@ -273,8 +245,6 @@ func (e *Email) deliver(c *smtp.Client, msg []byte) error {
 	return nil
 }
 
-// RejectedError is a mail that reached the accepted recipients while the server refused others.
-// The mail is not to be sent again.
 type RejectedError struct{ errs []error }
 
 func (r *RejectedError) Error() string {
@@ -309,8 +279,7 @@ func (e *Email) tlsConfig(host string) *tls.Config {
 	return &tls.Config{ServerName: host, MinVersion: tls.VersionTLS12}
 }
 
-// message is the mail's headers and its text, quoted-printable so that any line length and
-// character arrive whole.
+// Quoted-printable, so that any line length and character arrive whole.
 func (e *Email) message(n *Notice) ([]byte, error) {
 	from, err := mail.ParseAddress(e.From)
 	if err != nil {

@@ -13,11 +13,8 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
 )
 
-// meshVariable is Cilium Cluster Mesh, with the clusters a cluster lists to link with.
 const meshVariable = "clusterMesh"
 
-// hiddenPeer is why a peer the user cannot see is not linked: whether a cluster of that name exists,
-// and how it is set up, is not theirs to know. That it linked back is: its owner agreed to.
 const hiddenPeer = "not linked, or not visible to you"
 
 func meshOn(raw json.RawMessage) bool {
@@ -29,8 +26,6 @@ func meshOn(raw json.RawMessage) bool {
 
 func clusterKey(namespace, name string) string { return namespace + "/" + name }
 
-// addMesh tells, on each view of a cluster with Cluster Mesh on, how each peer it lists stands.
-// visible are the clusters the user may see, by clusterKey.
 func (s *Server) addMesh(ctx context.Context, u user, clusters []clusterv1.Cluster, views []clusterView, visible map[string]bool) error {
 	var classes *clusterv1.ClusterClassList
 	for i := range views {
@@ -58,8 +53,6 @@ func (s *Server) addMesh(ctx context.Context, u user, clusters []clusterv1.Clust
 	return nil
 }
 
-// addClusterMesh is addMesh for one cluster's view, with its namespace's clusters and the user's
-// privileges on them looked up.
 func (s *Server) addClusterMesh(ctx context.Context, u user, v *clusterView) error {
 	if !meshOn(v.Variables[meshVariable]) {
 		return nil
@@ -84,8 +77,6 @@ func (s *Server) addClusterMesh(ctx context.Context, u user, v *clusterView) err
 	return nil
 }
 
-// runsCilium tells whether a create request's cluster runs Cilium, by its cni variable or else
-// the class's default.
 func runsCilium(req *createRequest, class *clusterv1.ClusterClass) bool {
 	raw := req.Variables["cni"]
 	if raw == nil {
@@ -97,9 +88,6 @@ func runsCilium(req *createRequest, class *clusterv1.ClusterClass) bool {
 	return raw != nil && json.Unmarshal(raw, &cni) == nil && cni == "cilium"
 }
 
-// ciliumNameFits answers the request unless the cluster's name is one Cilium takes, for a cluster
-// that runs it and may join a Cluster Mesh later. The controller's admission holds kubectl's
-// clusters to the same, and picks the ranges of both.
 func ciliumNameFits(w http.ResponseWriter, req *createRequest, class *clusterv1.ClusterClass) bool {
 	if runsCilium(req, class) && len(req.Name) > provisioner.MaxCiliumClusterName {
 		writeError(w, http.StatusUnprocessableEntity, fmt.Sprintf("name: at most %d characters with Cilium", provisioner.MaxCiliumClusterName))

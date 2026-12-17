@@ -7,30 +7,20 @@ import type { Cluster, DatacenterFirewall } from "./types";
 import { Dialog, ErrorBox, Field, stageLabel, useChange } from "./ui";
 import { quantity, record, text, texts } from "./values";
 
-/** securityGroupsOf reads the securityGroups variable into the text its field edits. */
 export const securityGroupsOf = (v: unknown): string => (texts(v) ?? []).join(", ");
 
-/** A port the nodes accept from anywhere, as the firewall variable holds it. */
 interface FirewallPort {
   protocol: "tcp" | "udp";
   port: number;
   endPort?: number;
 }
 
-/** The firewall as its fields edit it. */
 export interface FirewallFields {
   on: boolean;
-  /** Whether the API, ingress, the load balancer, the NodePorts and ping are open to anyone. */
   serving: boolean;
-  /** Further ports, comma-separated, such as tcp/8443, udp/4000-4010. */
   ports: string;
 }
 
-/**
- * firewallOf reads the firewall variable. The controller writes a VM firewall only where the variable
- * is on, so a cluster without it has none, whatever its security groups. Its serving ports are open
- * as the class defaults them, as Cluster API's defaulting gives it at its next change.
- */
 export function firewallOf(v: unknown): FirewallFields {
   if (v === undefined || v === null) {
     return { on: false, serving: true, ports: "" };
@@ -48,7 +38,6 @@ const portText = (p: Record<string, unknown>): string => {
 const portPattern = /^(?<protocol>tcp|udp)\/(?<port>\d{1,5})(?:-(?<end>\d{1,5}))?$/u;
 const maxPort = 65_535;
 
-/** parsePorts reads the ports' text, undefined where an entry is not a port or a range. */
 function parsePorts(s: string): FirewallPort[] | undefined {
   const ports: FirewallPort[] = [];
   for (const entry of list(s)) {
@@ -67,7 +56,6 @@ function parsePorts(s: string): FirewallPort[] | undefined {
   return ports;
 }
 
-/** firewallVariable is the firewall variable the fields give. */
 export function firewallVariable(f: FirewallFields): {
   enabled: boolean;
   servingPorts?: false;
@@ -83,10 +71,6 @@ export function firewallVariable(f: FirewallFields): {
 
 export type DatacenterFirewallState = DatacenterFirewall["state"];
 
-/**
- * useDatacenterFirewall reads whether Proxmox VE's datacenter firewall is on. A read that fails
- * leaves it unknown. Nothing waits on it, so it never stops a create.
- */
 export function useDatacenterFirewall(): DatacenterFirewallState | undefined {
   const [state, setState] = useState<DatacenterFirewallState>();
   useEffect(() => {
@@ -103,7 +87,6 @@ export function useDatacenterFirewall(): DatacenterFirewallState | undefined {
   return state;
 }
 
-/** datacenterNote is what a firewall that is on needs said of the datacenter firewall, if anything. */
 export function datacenterNote(state: DatacenterFirewallState | undefined): string | undefined {
   if (state === "off") {
     return "Proxmox VE's datacenter firewall is off, so this cluster's firewall does nothing";
@@ -111,10 +94,6 @@ export function datacenterNote(state: DatacenterFirewallState | undefined): stri
   return state === "unknown" ? "Datacenter firewall state unknown" : undefined;
 }
 
-/**
- * clusterFirewallText is the firewall's row on a cluster's page: its setting, then its state where
- * the controller found that it does nothing or could not tell.
- */
 export function clusterFirewallText(c: Cluster): string {
   const setting = firewallText(firewallOf(c.variables["firewall"]), securityGroupsOf(c.variables["securityGroups"]));
   const inactive = c.conditions.find((x) => x.type === "FirewallInactive");
@@ -124,7 +103,6 @@ export function clusterFirewallText(c: Cluster): string {
   return inactive?.status === "Unknown" ? `${setting}. State unknown` : setting;
 }
 
-/** firewallText is how Confirm and the settings list the firewall. */
 export function firewallText(f: FirewallFields, groups: string): string {
   if (!f.on) {
     return "Off";
@@ -139,12 +117,10 @@ export function firewallText(f: FirewallFields, groups: string): string {
   return parts.join(", ");
 }
 
-/** firewallPortsProblem names what is wrong with the ports, or nothing. */
 export function firewallPortsProblem(f: FirewallFields): string | undefined {
   return f.on && parsePorts(f.ports) === undefined ? "Ports as tcp/8443 or ranges as udp/4000-4010" : undefined;
 }
 
-/** securityGroupsProblem names what is wrong with the groups, or nothing. The server checks they exist. */
 export function securityGroupsProblem(s: string, on = true): string | undefined {
   const groups = list(s);
   if (groups.length > 0 && !on) {
@@ -156,7 +132,6 @@ export function securityGroupsProblem(s: string, on = true): string | undefined 
   return new Set(groups).size < groups.length ? "Each group once" : undefined;
 }
 
-/** FirewallField edits a cluster's firewall: on or off, its further ports and its security groups. */
 export function FirewallField({
   value,
   onChange,
@@ -172,7 +147,6 @@ export function FirewallField({
   onGroups: (s: string) => void;
   portsError?: string | undefined;
   groupsError?: string | undefined;
-  /** The datacenter firewall's state, where it was read. */
   datacenter?: DatacenterFirewallState | undefined;
 }): JSX.Element {
   const note = value.on ? datacenterNote(datacenter) : undefined;

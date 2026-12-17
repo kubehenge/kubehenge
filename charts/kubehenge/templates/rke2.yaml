@@ -1,6 +1,5 @@
 {{- $class := "kubehenge-rke2" }}
 {{- $clusterSpec := include "kubehenge.proxmoxClusterSpec" . }}
-{{- /* Placeholder tags: the controller's patch selects the build of the node OS's template. */}}
 {{- $machineSpec := include "kubehenge.proxmoxMachineSpec" (dict "tags" (list "kubehenge" "rke2-almalinux-10") "serviceJoins" true) }}
 {{- $controlPlaneSpec := include "kubehenge.rke2ControlPlaneSpec" . }}
 {{- $workerSpec := include "kubehenge.rke2WorkerSpec" . }}
@@ -14,10 +13,8 @@ metadata:
   name: {{ $class }}
   namespace: {{ .Release.Namespace }}
   annotations:
-    # RKE2's own ranges, for a Cluster that sets none.
     kubehenge.dev/default-pods: 10.42.0.0/16
     kubehenge.dev/default-services: 10.43.0.0/16
-    # RKE2's server sizing guide: the control planes' least vCPUs and memory from a number of workers.
     kubehenge.dev/control-plane-sizes: '[{"workers":0,"cores":2,"memoryMiB":4096},{"workers":226,"cores":4,"memoryMiB":8192},{"workers":451,"cores":8,"memoryMiB":16384},{"workers":1301,"cores":16,"memoryMiB":32768}]'
     {{- include "kubehenge.addonMemory" . | nindent 4 }}
     {{- include "kubehenge.addonControlPlaneMemory" . | nindent 4 }}
@@ -28,56 +25,24 @@ metadata:
     {{- if .Values.proxy.clusterDefault.caBundle }}
     kubehenge.dev/management-proxy-ca: "true"
     {{- end }}
-    # What a node uses before any add-on, measured by the end-to-end tests: a control plane with a
-    # quarter on top, which the kernel's caches and the API server's peaks take; a worker with a tenth.
     kubehenge.dev/node-memory: '{"controlPlane":3120,"worker":704}'
-    # What Cilium or Calico adds to a control plane in place of canal, which node-memory's figure
-    # runs. Cilium's is the most an idle control plane used with it in the end-to-end tests, less the
-    # least with canal at the same size, with a quarter on top, in steps of 8. Calico's comes from one
-    # run so far, against canal's in the same run: 2043 MiB in use against 1931.
     kubehenge.dev/cni-control-plane-memory: '{"cilium":504,"calico":144}'
     {{- include "kubehenge.addonCPU" . | nindent 4 }}
-    # The CPU, in millicores, a node's own pods request besides the add-ons': on a worker RKE2's
-    # kube-proxy at 250m and canal at 260m, its calico-node's 250m and flannel's 10m (RKE2's Cilium
-    # asks for 100m, its Calico for 50m), a CoreDNS replica's 100m, its autoscaler's 25m, the
-    # metrics server's 100m, which tolerates no taint and so moves to a worker once rescheduled,
-    # Traefik's 10m and the CSI plugin's 30m; a control plane without workers adds the API server's
-    # 250m, etcd's and the controller manager's 200m each, the scheduler's 100m, the CSI
-    # controller's 50m, and 10m each for the cloud controller manager, kube-vip and the snapshot
-    # controller.
     kubehenge.dev/node-cpu: '{"controlPlane":1605,"worker":775}'
     {{- include "kubehenge.addonMemoryRequests" . | nindent 4 }}
-    # The memory, in MiB, a node keeps from the add-ons' requests, counted as node-cpu counts CPU. On
-    # a worker the kernel's 198 of a 4096 MiB VM, as Talos's measured, the kubelet's 100 eviction
-    # threshold, RKE2's kube-proxy at 128 (RKE2's documented default, LAB), the CNI's agent (canal
-    # asks for none, RKE2's Calico agent for 128), a CoreDNS replica's 128 and its autoscaler's 16,
-    # the metrics server's 200, Traefik's 64 and the CSI plugin's 64. A control plane without workers
-    # adds the API server's 1024, etcd's 512, the controller manager's 256 and the scheduler's 128
-    # (RKE2's documented defaults, LAB), the CSI controller's 80, and 32 each for the cloud
-    # controller manager, kube-vip and the snapshot controller.
     kubehenge.dev/node-memory-requests: '{"controlPlane":3128,"worker":1032}'
-    # The memory, in MiB, the pods requested once per cluster by RKE2's own CNIs, which may all land
-    # on one worker. Its Cilium chart runs two operators at 64 each. Its Calico runs the Tigera
-    # operator, Typha and Calico's controllers at 64 each, and asks nothing for the rest.
     kubehenge.dev/cni-memory-requests: '{"cilium":128,"calico":192}'
     {{- if .Values.proxmox.ha }}
-    # Tells the interface to offer the proxmoxHA variable: an administrator switched Proxmox VE HA on.
     kubehenge.dev/proxmox-ha: "true"
     {{- end }}
     {{- if .Values.proxmox.datastoreAllocate.role }}
-    # Tells the interface to offer the csi variable's datastoreAllocate, on the storages the
-    # management cluster does not use: an administrator let clusters choose it.
     kubehenge.dev/datastore-allocate: "true"
     kubehenge.dev/management-storages: {{ join "," .Values.proxmox.datastoreAllocate.managementStorages | quote }}
     {{- end }}
     {{- if .Values.proxmox.sysAuditGroup }}
-    # Tells the interface to offer the ccm variable's haGroups: an administrator let clusters hold
-    # Sys.Audit on /.
     kubehenge.dev/sys-audit: "true"
     {{- end }}
     {{- if .Values.managementEndpoint }}
-    # Tells the interface to offer the autoscaler's placement on the cluster's control planes, which
-    # reach the management cluster at managementEndpoint.
     kubehenge.dev/management-endpoint: "true"
     {{- end }}
     {{- include "kubehenge.etcdRestore" . | nindent 4 }}
@@ -123,7 +88,6 @@ spec:
         deletion:
           {{- include "kubehenge.machineDeletion" . | nindent 10 }}
   variables:
-    {{- /* RKE2's static pods request 2 GiB between them (etcd, API server, controller manager, scheduler, kube-proxy). */}}
     {{- include "kubehenge.proxmoxVariables" (dict "controlPlaneDiskGiB" 30 "workerDiskGiB" 40 "minDiskGiB" 20 "workerMinCores" 2 "workerMinMemoryMiB" 4096 "clusters" .Values.clusters "sysAudit" (not (empty .Values.proxmox.sysAuditGroup))) | nindent 4 }}
     {{- include "kubehenge.addonVariables" . | nindent 4 }}
     {{- include "kubehenge.upgradeVariables" . | nindent 4 }}
@@ -172,14 +136,8 @@ spec:
               valueFrom:
                 template: |
                   GOMEMLIMIT: {{ include "kubehenge.apiServerMemoryLimit" (dict "share" 40) }}
-            # The file is on the control planes before RKE2 starts, so its Traefik never runs on
-            # RKE2's own values. RKE2's Traefik tolerates no taint, so it would leave the control planes once a
-            # worker joins, and the cluster's API address would serve no ingress. Routes whose TLS
-            # options conflict fail rather than fall back to the defaults, which would drop a host's
-            # client-certificate check (GHSA-g55h-rg46-x9c5). Its Gateway API provider is on, as in
-            # the Traefik Kubehenge installs into kubeadm clusters. What follows the cluster's
-            # certificates comes from the values Secret it names, which Kubehenge keeps in the
-            # running cluster: in the file, every change of it would replace the control planes.
+            # RKE2's Traefik tolerates no taint, so it would leave the control planes once a worker joins.
+            # Routes whose TLS options conflict fail rather than fall back to the defaults, which would drop a host's client-certificate check.
             - op: add
               path: /spec/template/spec/files/-
               valueFrom:
@@ -213,8 +171,7 @@ spec:
               path: /spec/template/spec/serverConfig/cni
               valueFrom:
                 variable: cni
-    # The RKE2 provider's own etcd.backupConfig would write the store's keys into the servers'
-    # bootstrap data and skip verifying its certificate unless told otherwise.
+    # The RKE2 provider's etcd.backupConfig would write the store's keys into the servers' bootstrap data and skip verifying its certificate unless told otherwise.
     - name: rke2-etcd-upload
       enabledIf: {{ include "kubehenge.etcdUploadEnabled" . }}
       definitions:
@@ -256,10 +213,7 @@ spec:
               valueFrom:
                 template: |
                   {{- include "kubehenge.oidcFile" (dict "root" . "path" "/var/lib/rancher/rke2/server/authentication-config.yaml" "anonymous" false) | nindent 18 }}
-            # RKE2 mounts every file an argument names into the API server's static pod; mounting it
-            # again as an extra mount makes the pod invalid (a mount path must be unique). The API
-            # server watches the file for changes, which RKE2's SELinux policy allows in RKE2's own
-            # directory, not in /etc.
+            # RKE2 mounts every file an argument names into the API server's static pod; mounting it again as an extra mount makes the pod invalid.
             - op: add
               path: /spec/template/spec/serverConfig/kubeAPIServer/extraArgs/-
               value: authentication-config=/var/lib/rancher/rke2/server/authentication-config.yaml
@@ -267,8 +221,6 @@ spec:
             - op: add
               path: /spec/template/spec/serverConfig/kubeAPIServer/extraArgs/-
               value: anonymous-auth=false
-    # RKE2's profile keeps the admission configuration it is given, which enforces restricted
-    # under cis already. The provider prepares a node for it, the etcd user and group included.
     - name: rke2-cis
       enabledIf: {{ include "kubehenge.cisEnabled" . }}
       definitions:
@@ -291,10 +243,7 @@ spec:
     {{- include "kubehenge.searchDomainsPatch" (dict "distribution" "rke2") | nindent 4 }}
     {{- include "kubehenge.nodeIPPatch" (dict "distribution" "rke2" "root" .) | nindent 4 }}
     {{- include "kubehenge.nodeSitePatches" (dict "root" . "distribution" "rke2" "pods" "10.42.0.0/16" "services" "10.43.0.0/16") | nindent 4 }}
-    # RKE2 installs from its RPM repository on an EL node. The controller has it install the release's
-    # tarball instead, which needs the proxy the node-site patches set up first.
     {{- include "kubehenge.controllerPatch" . | nindent 4 }}
-    # Last, so that Kubehenge's own settings come first.
     {{- include "kubehenge.nodeCustomisationPatches" "rke2" | nindent 4 }}
 ---
 apiVersion: infrastructure.cluster.x-k8s.io/v1alpha2
@@ -323,7 +272,6 @@ preRKE2Commands:
   - {{ include "kubehenge.clockCommand" . }}
   - sysctl --system
 agentConfig:
-  # The kubelet refuses to start on kernel settings other than its own (kubehenge.sysctlFile).
   protectKernelDefaults: true
   kubelet:
     extraArgs:
@@ -332,7 +280,6 @@ agentConfig:
       - tls-cipher-suites={{ include "kubehenge.tlsCipherSuites" . }}
   {{- if .controlPlane }}
   {{- include "kubehenge.controlPlaneTaints" . | nindent 2 }}
-  # In place of the one RKE2 writes, which enforces nothing.
   podSecurityAdmissionConfigFile: /etc/rancher/rke2/pod-security.yaml
   {{- end }}
 {{- end -}}
@@ -350,7 +297,6 @@ template:
       {{- include "kubehenge.forceConflictsFile" (dict "dir" "/var/lib/rancher/rke2" "chart" $chart) | nindent 6 }}
       {{- end }}
       {{- include "kubehenge.auditPolicyFile" (dict "root" . "path" "/etc/rancher/rke2/audit-policy.yaml") | nindent 6 }}
-      # Given a policy, RKE2 audits the API server and keeps a month of the log.
       - path: /etc/rancher/rke2/config.yaml.d/50-kubehenge-audit.yaml
         owner: root:root
         permissions: "0600"
@@ -361,9 +307,7 @@ template:
         permissions: "0600"
         content: |
           {{- include "kubehenge.directKubeletEgress" . | nindent 10 }}
-      # Requests RKE2's charts leave out, where a container without one gets the least CPU weight a
-      # node gives and fails its liveness probe while the node is busy. helm-controller passes over
-      # the configuration of a chart RKE2 does not install, canal's with another CNI.
+      # The charts leave out requests, so a container gets the least CPU weight a node gives and fails its liveness probe while the node is busy.
       {{- range $chart, $component := dict "rke2-canal" "flannel" "rke2-snapshot-controller" "controller" }}
       - path: /var/lib/rancher/rke2/server/manifests/{{ $chart }}-config.yaml
         owner: root:root
@@ -383,19 +327,14 @@ template:
                     memory: 32Mi
       {{- end }}
     serverConfig:
-      # The Proxmox VE cloud controller manager initialises the nodes instead of RKE2's own.
       cloudProviderName: external
       disableComponents:
         kubernetesComponents: [cloudController]
       kubeAPIServer:
         extraArgs:
           - enable-admission-plugins=NodeRestriction,EventRateLimit
-          # Every client reloads its projected token, so none needs it to outlast its hour.
           - service-account-extend-token-expiration=false
           - tls-cipher-suites={{ include "kubehenge.tlsCipherSuites" . }}
-      # Served on loopback only, RKE2's own default, with their metrics let through there without
-      # credentials, as etcd's and kube-proxy's are: the metrics proxy on the node's address
-      # authenticates Prometheus instead.
       kubeControllerManager:
         extraArgs:
           - authorization-always-allow-paths=/healthz,/readyz,/livez,/metrics

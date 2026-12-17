@@ -1,15 +1,4 @@
-// Command tlsca writes a certificate authority shaped like many companies' TLS inspection ones. A
-// root whose subject is in PrintableString signs an intermediate whose issuer names the root in
-// UTF8String, with the same characters. OpenSSL compares names after normalising them and links
-// the intermediate to the root, while Go compares their bytes and finds no parent for it.
-//
-//	tlsca <directory>
-//
-// It writes root.pem, the root alone, which a lane gives as its Site CA, and mitmproxy-ca.pem: the
-// intermediate's key, the intermediate and the root. mitmproxy signs every certificate with that
-// key and sends the intermediate with it. store-root.pem is a copy of the root, same key, under the
-// name in the bytes the intermediate gives it, so that Go links the intermediate to it: the root a
-// company installs in a host's own trust store.
+// Command tlsca writes a certificate authority shaped like many companies' TLS inspection ones.
 package main
 
 import (
@@ -29,22 +18,17 @@ import (
 )
 
 const (
-	keyBits = 2048
-	// A lane lasts hours. The margin before now covers clocks a little behind the runner's.
-	lifetime = 30 * 24 * time.Hour
-	skew     = time.Hour
-	// The serial numbers' bits, as RFC 5280 allows at most 20 bytes.
+	keyBits    = 2048
+	lifetime   = 30 * 24 * time.Hour
+	skew       = time.Hour
 	serialBits = 120
-	// The program's name and the directory.
-	argCount  = 2
-	exitUsage = 2
-	pemCert   = "CERTIFICATE"
-	// The key is the inspection's, so only its owner reads it.
-	dirMode  = 0o700
-	fileMode = 0o600
+	argCount   = 2
+	exitUsage  = 2
+	pemCert    = "CERTIFICATE"
+	dirMode    = 0o700
+	fileMode   = 0o600
 )
 
-// authority is the root and the intermediate it signed, with the intermediate's key.
 type authority struct {
 	root, intermediate, storeRoot *x509.Certificate
 	key                           *rsa.PrivateKey
@@ -74,8 +58,6 @@ func newAuthority(now time.Time) (*authority, error) {
 	if err != nil {
 		return nil, fmt.Errorf("making the root: %w", err)
 	}
-	// Go takes an issuer from its parent's raw subject, so a parent carrying the root's name in
-	// UTF8String writes it so into the intermediate.
 	issuer := *root
 	issuer.RawSubject, err = asUTF8(root.RawSubject)
 	if err != nil {
@@ -111,7 +93,6 @@ func caTemplate(now time.Time, name string) *x509.Certificate {
 	}
 }
 
-// sign makes the certificate, self-signed when parent is nil, with a random serial number.
 func sign(template, parent *x509.Certificate, public *rsa.PublicKey, signer *rsa.PrivateKey) (*x509.Certificate, error) {
 	serial, err := rand.Int(rand.Reader, new(big.Int).Lsh(big.NewInt(1), serialBits))
 	if err != nil {
@@ -132,7 +113,6 @@ func sign(template, parent *x509.Certificate, public *rsa.PublicKey, signer *rsa
 	return cert, nil
 }
 
-// asUTF8 is the DER name with every attribute's value as a UTF8String.
 func asUTF8(name []byte) ([]byte, error) {
 	var rdns pkix.RDNSequence
 	rest, err := asn1.Unmarshal(name, &rdns)

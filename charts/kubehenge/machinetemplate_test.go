@@ -19,7 +19,6 @@ import (
 
 const decodeBuffer = 4096
 
-// decodeObjects reads every object of a stream of YAML documents.
 func decodeObjects(t *testing.T, data []byte) []*unstructured.Unstructured {
 	t.Helper()
 	dec := utilyaml.NewYAMLOrJSONDecoder(bytes.NewReader(data), decodeBuffer)
@@ -37,8 +36,6 @@ func decodeObjects(t *testing.T, data []byte) []*unstructured.Unstructured {
 	}
 }
 
-// machineTemplateValidators are the validators of the Proxmox VE provider's CRDs, by kind and
-// version, from the release `make capmox-crds` downloads.
 func machineTemplateValidators(t *testing.T) map[string]validation.SchemaValidator {
 	t.Helper()
 	files, err := filepath.Glob("../../test/crds/capmox-*.yaml")
@@ -79,8 +76,6 @@ func machineTemplateValidators(t *testing.T) map[string]validation.SchemaValidat
 	return validators
 }
 
-// A value the CRD does not accept, such as a matchPolicy outside its enum, is refused by the API
-// server for every cluster class, so the chart's rendered machine templates must pass the schema.
 func TestMachineTemplatesFollowTheProviderSchema(t *testing.T) {
 	t.Parallel()
 	validators := machineTemplateValidators(t)
@@ -104,7 +99,6 @@ func TestMachineTemplatesFollowTheProviderSchema(t *testing.T) {
 		if errs := validation.ValidateCustomResource(nil, o.Object, validator); len(errs) > 0 {
 			t.Errorf("%s: %v", o.GetName(), errs.ToAggregate())
 		}
-		// The check has to be able to fail.
 		bad := o.DeepCopy()
 		if err := unstructured.SetNestedField(bad.Object, "subset", "spec", "template", "spec", "templateSelector", "matchPolicy"); err != nil {
 			t.Fatal(err)
@@ -118,9 +112,6 @@ func TestMachineTemplatesFollowTheProviderSchema(t *testing.T) {
 	}
 }
 
-// A clone takes its template's notes unless its machine names its own, and a template's describe
-// the template. Each class gives its control plane and its workers notes naming the cluster, the
-// role and the pool.
 func TestClonesGetNotesOfTheirOwn(t *testing.T) {
 	t.Parallel()
 	variables := map[string]any{"builtin": map[string]any{"cluster": map[string]any{"name": "web", "namespace": "clusters"}}}

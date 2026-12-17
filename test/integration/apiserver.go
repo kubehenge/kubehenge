@@ -1,10 +1,6 @@
 //go:build integration
 
-// Package integration runs the integration tier's API server: envtest's kube-apiserver and etcd,
-// with no kubelet, carrying the CRDs of the releases the management cluster installs (assets.sh) and
-// the objects a test installs, and where a test asks, Cluster API's own Cluster and ClusterClass
-// webhooks and ClusterClass controller beside them, set up as the management cluster runs them. Its
-// tests run it through `make integration`.
+// Package integration runs the integration tier's API server: envtest's kube-apiserver and etcd.
 package integration
 
 import (
@@ -55,35 +51,20 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/webhook"
 )
 
-// Options are what Start runs beside the API server.
 type Options struct {
-	// Objects are applied once the webhooks answer, after the namespaces they name and Namespaces.
 	Objects    []*unstructured.Unstructured
 	Namespaces []string
-	// Webhooks are webhook configurations whose services point at a local server. With ClusterAPI
-	// or Serve, Start serves it. Without them, nothing does until the test serves it at the address and
-	// with the certificates API.Webhooks holds.
-	Webhooks Webhooks
-	// ClusterAPI serves Cluster API's Cluster and ClusterClass webhooks, from the configurations its
-	// release ships, and the conversion of its kinds from the older version it still serves. It runs
-	// its ClusterClass controller, with the feature gates the management
-	// cluster sets: its defaulting and its checks of the classes and of the clusters' variables
-	// against them, their CEL rules included, then apply as they do in a management cluster.
+	Webhooks   Webhooks
 	ClusterAPI bool
-	// Serve returns more handlers for the same server by path, such as those of Webhooks, given the
-	// administrator's client.
-	Serve func(client.Client) map[string]http.Handler
+	Serve      func(client.Client) map[string]http.Handler
 }
 
-// API is a running API server.
 type API struct {
-	// Config is the administrator's.
 	Config   *rest.Config
 	Client   client.Client
 	Webhooks *envtest.WebhookInstallOptions
 }
 
-// Scheme holds the kinds the tier's tests read and write as typed objects.
 func Scheme(t *testing.T) *runtime.Scheme {
 	t.Helper()
 	scheme := runtime.NewScheme()
@@ -99,18 +80,12 @@ func Scheme(t *testing.T) *runtime.Scheme {
 }
 
 const (
-	// serverStart bounds the wait for the webhook server, which the API server's webhooks need
-	// before anything is installed.
-	serverStart = 30 * time.Second
-	// classReconcile bounds the wait for Cluster API to pass a class.
+	serverStart    = 30 * time.Second
 	classReconcile = time.Minute
-	// poll is how often a wait looks again.
-	poll = 100 * time.Millisecond
-	// decodeBuffer is how far the decoder looks ahead to tell YAML from JSON.
-	decodeBuffer = 4096
+	poll           = 100 * time.Millisecond
+	decodeBuffer   = 4096
 )
 
-// Start starts an API server for the test and stops it once the test ends.
 func Start(t *testing.T, o *Options) *API {
 	t.Helper()
 	crds := os.Getenv("KUBEHENGE_INTEGRATION_CRDS")
@@ -147,15 +122,8 @@ func Start(t *testing.T, o *Options) *API {
 	return &API{Config: cfg, Client: c, Webhooks: &env.WebhookInstallOptions}
 }
 
-// convertedKinds are the CRDs whose older version Cluster API's webhooks convert here, those of
-// the converters its Cluster and ClusterClass webhooks register.
 var convertedKinds = []string{"clusters.cluster.x-k8s.io", "clusterclasses.cluster.x-k8s.io"}
 
-// convertClusterAPI sends the conversion of Cluster API's Clusters and ClusterClasses to the local
-// server, as a management cluster sends it to Cluster API. envtest finds convertible kinds by the
-// scheme's hub and spokes, which Cluster API's registered converters are not, so it would leave
-// them to relabelling: a request through v1beta1 would then hand admission a shape no real API
-// server does.
 func convertClusterAPI(t *testing.T, c client.Client, w *envtest.WebhookInstallOptions) {
 	t.Helper()
 	ctx := context.Background()
@@ -178,7 +146,6 @@ func convertClusterAPI(t *testing.T, c client.Client, w *envtest.WebhookInstallO
 	}
 }
 
-// Stop stops an API server and its etcd. It ends them first where envtest cannot.
 func Stop(t *testing.T, env *envtest.Environment) {
 	t.Helper()
 	if err := EndChildren(); err != nil {
@@ -190,8 +157,6 @@ func Stop(t *testing.T, env *envtest.Environment) {
 	}
 }
 
-// clusterAPIWebhooks are the webhook configurations of Cluster API's release for Clusters and
-// ClusterClasses, as envtest points them at the local server.
 func clusterAPIWebhooks(t *testing.T, components string) ([]*admissionregistrationv1.MutatingWebhookConfiguration, []*admissionregistrationv1.ValidatingWebhookConfiguration) {
 	t.Helper()
 	data, err := os.ReadFile(components) //nolint:gosec // the tier's own assets
@@ -229,13 +194,10 @@ func clusterAPIWebhooks(t *testing.T, components string) ([]*admissionregistrati
 	return mutating, validating
 }
 
-// noExtensions stands for Cluster API's Runtime SDK client, which its ClusterClass controller calls
-// only for a class whose patches discover variables. None of Kubehenge's do, so any call panics.
 type noExtensions struct {
 	runtimeclient.Client
 }
 
-// clusterAPIScheme is Scheme with the older Cluster API version its webhooks convert from.
 func clusterAPIScheme(t *testing.T) *runtime.Scheme {
 	t.Helper()
 	scheme := Scheme(t)
@@ -245,15 +207,11 @@ func clusterAPIScheme(t *testing.T) *runtime.Scheme {
 	return scheme
 }
 
-// serveClusterAPI sets up Cluster API's Cluster and ClusterClass webhooks and its ClusterClass
-// controller in mgr, as the management cluster runs them.
 func serveClusterAPI(ctx context.Context, t *testing.T, mgr ctrl.Manager) {
 	t.Helper()
-	// What the management cluster's Cluster API runs with (management-cluster/cluster-api.tf).
 	if err := features.MutableGates.SetFromMap(map[string]bool{string(features.ClusterTopology): true, string(features.RuntimeSDK): true}); err != nil {
 		t.Fatal(err)
 	}
-	// The ClusterClass webhook finds a class's Clusters by Cluster API's index of their class.
 	if err := index.ByClusterClassRef(ctx, mgr); err != nil {
 		t.Fatal(err)
 	}
@@ -269,8 +227,6 @@ func serveClusterAPI(ctx context.Context, t *testing.T, mgr ctrl.Manager) {
 	}
 }
 
-// serve runs a manager with the webhook server and, with ClusterAPI, Cluster API's webhooks and
-// ClusterClass controller, until the test ends.
 func serve(t *testing.T, cfg *rest.Config, admin client.Client, w *envtest.WebhookInstallOptions, o *Options) {
 	t.Helper()
 	srv := webhook.NewServer(webhook.Options{Host: w.LocalServingHost, Port: w.LocalServingPort, CertDir: w.LocalServingCertDir})
@@ -280,8 +236,7 @@ func serve(t *testing.T, cfg *rest.Config, admin client.Client, w *envtest.Webho
 		Metrics:                metricsserver.Options{BindAddress: "0"},
 		HealthProbeBindAddress: "0",
 		WebhookServer:          srv,
-		// Each test runs a manager of its own in the one binary.
-		Controller: ctrlconfig.Controller{SkipNameValidation: new(true)},
+		Controller:             ctrlconfig.Controller{SkipNameValidation: new(true)},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -303,7 +258,6 @@ func serve(t *testing.T, cfg *rest.Config, admin client.Client, w *envtest.Webho
 			t.Error(err)
 		}
 	})
-	// The webhooks fail closed while nothing answers them.
 	started := srv.StartedChecker()
 	for deadline := time.Now().Add(serverStart); started(nil) != nil; time.Sleep(poll) {
 		if time.Now().After(deadline) {
@@ -312,17 +266,11 @@ func serve(t *testing.T, cfg *rest.Config, admin client.Client, w *envtest.Webho
 	}
 }
 
-// ClassNamespace is where the charts put Kubehenge's ClusterClasses and controller.
 const ClassNamespace = "kubehenge-system"
 
-// Charts renders the providers' chart and Kubehenge's as the management-cluster module installs
-// them, from the repository at root, with the tier's values (pkg/provisioner/testdata) and
-// Kubehenge's then with those of values, and parts out Kubehenge's webhook configurations, which
-// fail closed while nothing answers them.
 func Charts(t *testing.T, root string, values ...string) ([]*unstructured.Unstructured, Webhooks) {
 	t.Helper()
 	testdata := filepath.Join(root, "pkg", "provisioner", "testdata")
-	// The providers' release comes first, as in the module, and carries no webhooks of its own.
 	objects := RenderChart(t, "cluster-api-providers", filepath.Join(root, "management-cluster", "charts", "cluster-api-providers"), "capi-operator-system",
 		filepath.Join(testdata, "cluster-api-providers-values.yaml"))
 	var webhooks Webhooks
@@ -347,14 +295,11 @@ func Charts(t *testing.T, root string, values ...string) ([]*unstructured.Unstru
 	return objects, webhooks
 }
 
-// Webhooks are mutating and validating webhook configurations.
 type Webhooks struct {
 	Mutating   []*admissionregistrationv1.MutatingWebhookConfiguration
 	Validating []*admissionregistrationv1.ValidatingWebhookConfiguration
 }
 
-// Paths are the paths of the local server the webhooks call, failing the test for one that calls
-// none.
 func (w Webhooks) Paths(t *testing.T) []string {
 	t.Helper()
 	var paths []string
@@ -377,7 +322,6 @@ func (w Webhooks) Paths(t *testing.T) []string {
 	return paths
 }
 
-// RenderChart is what `helm template` makes of a chart with the values files given, hooks included.
 func RenderChart(t *testing.T, release, chart, namespace string, values ...string) []*unstructured.Unstructured {
 	t.Helper()
 	base := []string{"template", release, chart, "--namespace", namespace}
@@ -396,7 +340,6 @@ func RenderChart(t *testing.T, release, chart, namespace string, values ...strin
 	return Decode(t, out)
 }
 
-// Decode reads every object of a stream of YAML or JSON documents.
 func Decode(t *testing.T, data []byte) []*unstructured.Unstructured {
 	t.Helper()
 	dec := utilyaml.NewYAMLOrJSONDecoder(bytes.NewReader(data), decodeBuffer)
@@ -414,8 +357,6 @@ func Decode(t *testing.T, data []byte) []*unstructured.Unstructured {
 	}
 }
 
-// Install applies objects as Helm's server-side apply would, after making namespaces and those the
-// objects name.
 func Install(t *testing.T, c client.Client, namespaces []string, objects []*unstructured.Unstructured) {
 	t.Helper()
 	ctx := context.Background()
@@ -441,9 +382,6 @@ func Install(t *testing.T, c client.Client, namespaces []string, objects []*unst
 	}
 }
 
-// ApplyClassTemplates applies the templates a ClusterClass's ConfigMap of the same name holds under
-// key, as Kubehenge's controller does once the class's providers serve: Cluster API's ClusterClass
-// controller passes a class only once every template it names is there.
 func ApplyClassTemplates(t *testing.T, c client.Client, namespace, class, key string) {
 	t.Helper()
 	ctx := context.Background()
@@ -459,9 +397,6 @@ func ApplyClassTemplates(t *testing.T, c client.Client, namespace, class, key st
 	}
 }
 
-// WaitReconciled waits until Cluster API's ClusterClass controller has passed a class's current
-// generation and its variables, which its Cluster webhook needs before it defaults and checks a
-// cluster's variables: until then it lets every cluster of the class through unchecked.
 func WaitReconciled(t *testing.T, c client.Client, namespace, class string) *clusterv1.ClusterClass {
 	t.Helper()
 	cc := &clusterv1.ClusterClass{}

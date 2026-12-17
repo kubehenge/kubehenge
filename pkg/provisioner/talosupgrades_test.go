@@ -25,48 +25,31 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 )
 
-// fakeTalos records what the upgrader and the restorer do on each node through the Talos API. Its
-// nodes run etcd until wiped, boot again at once, and wait in Preparing until one of them is
-// bootstrapped, which the others then join.
 type fakeTalos struct {
-	mu        sync.Mutex
-	installed map[string]string
-	rebooted  []string
-	// rebootFails, when set, gives the error of each reboot, which nil lets through.
+	mu          sync.Mutex
+	installed   map[string]string
+	rebooted    []string
 	rebootFails func() error
 	installErr  error
-	// installing, when set, runs in place of each install, as a node that is slow or goes away.
-	installing func(ctx context.Context) error
+	installing  func(ctx context.Context) error
 
-	// calls are the restore's calls, "<address> <call>".
-	calls    []string
-	boots    map[string]int
-	wiped    map[string]bool
-	uploaded map[string][]byte
-	// down are the nodes whose API does not answer. fail decides which calls fail.
-	down map[string]bool
-	fail func(address, call string) error
-	// etcd are the members the nodes report by address, where a node reports a healthy voter of its
-	// own otherwise. listed is the member list every node answers with.
-	etcd   map[string]EtcdMember
-	listed []EtcdListed
-	// starting, when set, is the state etcd reads in place of a healthy Running once bootstrapped,
-	// given the node's bootstraps so far.
+	calls      []string
+	boots      map[string]int
+	wiped      map[string]bool
+	uploaded   map[string][]byte
+	down       map[string]bool
+	fail       func(address, call string) error
+	etcd       map[string]EtcdMember
+	listed     []EtcdListed
 	starting   func(bootstraps int) (string, bool)
 	bootstraps map[string]int
-	// pullFailed are the nodes whose etcd reads Failed once wiped, as after its image pull failed,
-	// until bootstrapped or rebooted.
 	pullFailed map[string]bool
-	// service is the etcd a node reports in place of the states above.
-	service map[string]TalosService
-	// kubelet is the kubelet a node reports, a running one where a node has none.
-	kubelet map[string]TalosService
+	service    map[string]TalosService
+	kubelet    map[string]TalosService
 }
 
-// fakePullFailure is the last event of a fake etcd that reads Failed.
 const fakePullFailure = "Failed to run pre stage: failed to pull image \"registry.k8s.io/etcd\": signature not found"
 
-// call records a restore's call, and fails it as the fake is told to.
 func (f *fakeTalos) call(address, name string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -261,7 +244,6 @@ func (n *fakeTalosNode) EtcdDisarm(context.Context) error {
 	return n.f.call(n.address, "disarm")
 }
 
-// fakeMemberID is the etcd ID the fake gives the member on a node that was told nothing of its own.
 func fakeMemberID(address string) uint64 {
 	var id uint64 = 1
 	for _, b := range []byte(address) {
@@ -272,8 +254,6 @@ func fakeMemberID(address string) uint64 {
 
 func (*fakeTalosNode) Close() error { return nil }
 
-// fakeDrainer records the drains and uncordons it is asked for. A test sets drainFn to act as the
-// drain does, and shortFn to answer which StatefulSets are short on its n-th look.
 type fakeDrainer struct {
 	mu                  sync.Mutex
 	drained, uncordoned []string
@@ -328,8 +308,6 @@ func talosCluster(name, talos string) *clusterv1.Cluster {
 	return c
 }
 
-// talosMachine is a Ready machine of cluster web on a Talos release. Those named web-cp-* are of
-// the control plane.
 func talosMachine(name, address, release string) *clusterv1.Machine {
 	m := &clusterv1.Machine{
 		Namespace: "clusters", Name: name,
@@ -347,8 +325,6 @@ func talosMachine(name, address, release string) *clusterv1.Machine {
 	return m
 }
 
-// talosRig is a TalosUpgrader over a fake API server, Talos API and drainer, on a clock the test
-// moves.
 type talosRig struct {
 	u       *TalosUpgrader
 	kube    client.Client
@@ -358,7 +334,6 @@ type talosRig struct {
 	now     time.Time
 }
 
-// drainEvents are the TalosDrained and TalosDrain events recorded so far.
 func (r *talosRig) drainEvents() []string {
 	var got []string
 	for {
@@ -392,7 +367,6 @@ func newTalosRig(t *testing.T, objects ...client.Object) *talosRig {
 	return r
 }
 
-// run looks at every cluster once, waits for the upgrades it starts, and returns cluster web.
 func (r *talosRig) run(t *testing.T) *clusterv1.Cluster {
 	t.Helper()
 	var running sync.WaitGroup
@@ -405,7 +379,6 @@ func (r *talosRig) run(t *testing.T) *clusterv1.Cluster {
 	return c
 }
 
-// setMachine reports a machine's node on a Talos release, Ready or not.
 func (r *talosRig) setMachine(t *testing.T, name, release string, ready metav1.ConditionStatus) {
 	t.Helper()
 	m := &clusterv1.Machine{}
@@ -436,7 +409,6 @@ func TestTalosUpgraderUpgradesOneNodeAtATimeControlPlaneFirst(t *testing.T) {
 	if got := r.drainEvents(); len(got) != 1 || got[0] != "Normal TalosDrained node web-cp-0 drained before its reboot" {
 		t.Fatalf("drain events %q", got)
 	}
-	// Until the node is back on the release, nothing else starts.
 	r.now = r.now.Add(time.Minute)
 	r.setMachine(t, "web-cp-0", "v1.14.3", metav1.ConditionFalse)
 	if c = r.run(t); c.Annotations[TalosUpgradingAnnotation] == "" || len(r.talos.rebooted) != 1 {
@@ -455,8 +427,6 @@ func TestTalosUpgraderUpgradesOneNodeAtATimeControlPlaneFirst(t *testing.T) {
 	}
 }
 
-// The reboot is recorded only after it was sent, so a restart between the two runs the step again
-// instead of waiting for a node that never rebooted.
 func TestTalosUpgraderRecordsTheRebootAfterSendingIt(t *testing.T) {
 	t.Parallel()
 	r := newTalosRig(t, talosCluster("web", "v1.14.4"), talosMachine("web-cp-0", "192.0.2.10", "v1.14.3"))
@@ -516,7 +486,6 @@ func TestTalosUpgraderCarriesOnAfterARestart(t *testing.T) {
 	t.Parallel()
 	c := talosCluster("web", "v1.14.4")
 	c.Annotations[TalosUpgradingAnnotation] = "web-cp-0 to v1.14.4 since " + day(9).Format(time.RFC3339)
-	// Not settled any more: the step under way goes on all the same.
 	c.Status.Conditions = nil
 	r := newTalosRig(t, c, talosMachine("web-cp-0", "192.0.2.10", "v1.14.3"))
 	r.run(t)
@@ -535,8 +504,6 @@ func TestTalosUpgraderLeavesOtherClustersAlone(t *testing.T) {
 	}
 }
 
-// A node whose machine the cluster deletes while it installs, as when it scales down onto the
-// node, takes its upgrade with it rather than failing it after the install's whole deadline.
 func TestTalosUpgraderAbandonsANodeWhoseMachineGoes(t *testing.T) {
 	t.Parallel()
 	for name, held := range map[string]bool{"deleted": false, "being deleted": true} {
@@ -558,7 +525,6 @@ func TestTalosUpgraderAbandonsANodeWhoseMachineGoes(t *testing.T) {
 			if _, upgrading := c.Annotations[TalosUpgradingAnnotation]; upgrading || c.Annotations[TalosUpgradeFailedAnnotation] != "" || len(r.talos.rebooted) != 0 {
 				t.Fatalf("annotations %v, rebooted %v", c.Annotations, r.talos.rebooted)
 			}
-			// The machine still being deleted is passed over.
 			r.talos.installing = nil
 			if c = r.run(t); c.Annotations[TalosUpgradingAnnotation] != "" || len(r.talos.installed) != 0 {
 				t.Fatalf("started on a machine being deleted: %v, installed %v", c.Annotations, r.talos.installed)
@@ -576,7 +542,6 @@ func TestTalosUpgraderTriesATransientInstallAgain(t *testing.T) {
 	if p.tries != 1 || c.Annotations[TalosUpgradeFailedAnnotation] != "" {
 		t.Fatalf("after one stalled install: %v", c.Annotations)
 	}
-	// Not before its wait.
 	r.talos.installErr = nil
 	r.run(t)
 	if len(r.talos.installed) != 0 {
@@ -589,8 +554,6 @@ func TestTalosUpgraderTriesATransientInstallAgain(t *testing.T) {
 	}
 }
 
-// A registry that drops the connection while the node pulls the installer leaves the upgrade
-// waiting for its next try, not failed.
 func TestTalosUpgraderTriesAPullTheRegistryBrokeOffAgain(t *testing.T) {
 	t.Parallel()
 	r := newTalosRig(t, talosCluster("web", "v1.14.4"), talosMachine("web-cp-0", "192.0.2.10", "v1.14.3"))
@@ -623,7 +586,6 @@ func TestTalosUpgraderFailsAfterTheLastTry(t *testing.T) {
 	}
 }
 
-// flakyImages fails its first fails installer lookups.
 type flakyImages struct {
 	fakeTalosImages
 
@@ -703,7 +665,6 @@ func TestTalosProgressReadsAsWritten(t *testing.T) {
 	}
 }
 
-// After a node's upgrade, the DaemonSets' pods its shutdown rejected go, and nothing else does.
 func TestClearRejectedDaemonPods(t *testing.T) {
 	t.Parallel()
 	pod := func(name, node, kind string, phase corev1.PodPhase) *corev1.Pod {

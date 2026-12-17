@@ -27,7 +27,6 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 )
 
-// localVolume is a bound volume of the CSI plugin on storage, kept to node, for claim db/<claim>.
 func localVolume(claim, node, storage string) *corev1.PersistentVolume {
 	return &corev1.PersistentVolume{
 		Name: "pvc-" + claim,
@@ -44,8 +43,6 @@ func localVolume(claim, node, storage string) *corev1.PersistentVolume {
 	}
 }
 
-// poolWorker is a ProxmoxMachine of web's pool in MachineSet set, its VM on node, or not cloned
-// yet where node is empty.
 func poolWorker(name, pool, set, node string) *unstructured.Unstructured {
 	pm := &unstructured.Unstructured{}
 	pm.SetGroupVersionKind(proxmoxMachineGVK)
@@ -54,7 +51,6 @@ func poolWorker(name, pool, set, node string) *unstructured.Unstructured {
 	pm.SetLabels(map[string]string{
 		clusterv1.ClusterNameLabel: "web", clusterv1.MachineDeploymentNameLabel: pool, clusterv1.MachineSetNameLabel: set,
 	})
-	// The spec every pool's machine template gives its machines.
 	pm.Object["spec"] = map[string]any{"sourceNode": "pve1", "templateID": int64(100)}
 	if node != "" {
 		_ = unstructured.SetNestedField(pm.Object, node, "status", "proxmoxNode")
@@ -62,12 +58,10 @@ func poolWorker(name, pool, set, node string) *unstructured.Unstructured {
 	return pm
 }
 
-// worker is a ProxmoxMachine of web's pool web-md-0.
 func worker(name, set, node string) *unstructured.Unstructured {
 	return poolWorker(name, "web-md-0", set, node)
 }
 
-// controlPlaneVM is a ProxmoxMachine of web's control plane, its VM on node.
 func controlPlaneVM(name, node string) *unstructured.Unstructured {
 	pm := &unstructured.Unstructured{}
 	pm.SetGroupVersionKind(proxmoxMachineGVK)
@@ -78,7 +72,6 @@ func controlPlaneVM(name, node string) *unstructured.Unstructured {
 	return pm
 }
 
-// machineOf is the Machine of a ProxmoxMachine of web, with conditions.
 func machineOf(pm *unstructured.Unstructured, conditions ...metav1.Condition) *clusterv1.Machine {
 	m := &clusterv1.Machine{Namespace: "team-a", Name: pm.GetName(), Labels: map[string]string{clusterv1.ClusterNameLabel: "web"}}
 	m.Spec.ClusterName = "web"
@@ -87,7 +80,6 @@ func machineOf(pm *unstructured.Unstructured, conditions ...metav1.Condition) *c
 	return m
 }
 
-// deleting marks an object as being deleted, held by a finalizer.
 func deleting[T client.Object](o T) T {
 	o.SetDeletionTimestamp(new(metav1.Now()))
 	o.SetFinalizers([]string{"e2e.kubehenge.dev/hold"})
@@ -118,9 +110,6 @@ func workloadOf(t *testing.T, volumes ...client.Object) client.Client {
 	return fake.NewClientBuilder().WithScheme(scheme).WithObjects(volumes...).Build()
 }
 
-// volumePlacer is a Placer of the clusters on local-lvm, or on storage as site describes it, whose
-// workload clusters all hold volumes, with three nodes in the Proxmox VE cluster of which online
-// are up.
 func volumePlacer(t *testing.T, clusters []client.Object, site StorageSite, online Nodes, volumes []client.Object, objs ...client.Object) (*Placer, client.Client, *int) {
 	t.Helper()
 	class := &clusterv1.ClusterClass{Name: "kubehenge-rke2", Namespace: "kubehenge-system"}
@@ -145,14 +134,12 @@ func volumePlacer(t *testing.T, clusters []client.Object, site StorageSite, onli
 	return p, c, &reads
 }
 
-// placeRound runs one round of the Placer and waits for its volume reads.
 func placeRound(t *testing.T, p *Placer) {
 	t.Helper()
 	p.placeAll(t.Context())
 	p.volumes.Wait()
 }
 
-// volumeCluster is web on local-lvm with a pool of two workers and its control plane up.
 func volumeCluster(t *testing.T, variables ...clusterv1.ClusterVariable) *clusterv1.Cluster {
 	t.Helper()
 	web := cluster(append([]clusterv1.ClusterVariable{clusterVariable(t, "storage", "local-lvm")}, variables...)...)
@@ -177,8 +164,6 @@ func volumesCondition(t *testing.T, c client.Client) *metav1.Condition {
 
 func allUp() *fakeNodes { return &fakeNodes{online: []string{"pve1", "pve2", "pve3"}} }
 
-// The Placer records the nodes that hold the cluster's volumes, the one with the most first, which
-// the webhook keeps a worker on. Each with its worker, nothing is wrong.
 func TestPlacerRecordsTheNodesHoldingVolumes(t *testing.T) {
 	t.Parallel()
 	volumes := []client.Object{
@@ -196,8 +181,6 @@ func TestPlacerRecordsTheNodesHoldingVolumes(t *testing.T) {
 	}
 }
 
-// slowClusters are two clusters on local-lvm, a-slow, whose workload cluster answers only after
-// wait or never, and b-fast.
 func slowClusters(t *testing.T, wait time.Duration) (*Placer, client.Client) {
 	t.Helper()
 	slow, fast := volumeCluster(t), volumeCluster(t)
@@ -217,8 +200,6 @@ func slowClusters(t *testing.T, wait time.Duration) (*Placer, client.Client) {
 	return p, c
 }
 
-// A workload cluster that does not answer holds up neither the record of the nodes online nor
-// another cluster's volumes.
 func TestPlacerRecordsTheOnlineNodesBesideAClusterThatDoesNotAnswer(t *testing.T) {
 	t.Parallel()
 	p, c := slowClusters(t, 3*time.Second)
@@ -243,7 +224,6 @@ func TestPlacerRecordsTheOnlineNodesBesideAClusterThatDoesNotAnswer(t *testing.T
 	p.volumes.Wait()
 }
 
-// A read of one cluster's volumes ends on the Placer's own timeout, the next round's reads with it.
 func TestPlacerGivesUpOnVolumesAfterItsTimeout(t *testing.T) {
 	t.Parallel()
 	p, c := slowClusters(t, time.Hour)
@@ -261,7 +241,6 @@ func TestPlacerGivesUpOnVolumesAfterItsTimeout(t *testing.T) {
 	}
 }
 
-// On shared storage every worker reaches every volume, so the Placer reads none and records nothing.
 func TestPlacerLeavesSharedStorageAlone(t *testing.T) {
 	t.Parallel()
 	web := volumeCluster(t)
@@ -277,8 +256,6 @@ func TestPlacerLeavesSharedStorageAlone(t *testing.T) {
 	}
 }
 
-// A volume's node that is offline or that the cluster may not use takes no worker: the condition
-// names the volumes and the fix.
 func TestVolumesWithoutWorkerWhereTheNodeCannotTakeOne(t *testing.T) {
 	t.Parallel()
 	web := volumeCluster(t, clusterVariable(t, allowedNodesVariable, []string{"pve1", "pve3"}))
@@ -296,8 +273,6 @@ func TestVolumesWithoutWorkerWhereTheNodeCannotTakeOne(t *testing.T) {
 	}
 }
 
-// With fewer workers than nodes holding volumes, some volumes go without: the condition says to
-// add workers.
 func TestVolumesWithoutWorkerWhenThePoolsAreTooSmall(t *testing.T) {
 	t.Parallel()
 	volumes := []client.Object{
@@ -316,8 +291,6 @@ func TestVolumesWithoutWorkerWhenThePoolsAreTooSmall(t *testing.T) {
 	}
 }
 
-// A cluster that asks for no workers runs its pods on its control planes, which cover their nodes.
-// A node with volumes and no control plane is not a shortage of workers.
 func TestControlPlanesRunTheVolumesOfAClusterWithoutWorkers(t *testing.T) {
 	t.Parallel()
 	web := volumeCluster(t)
@@ -340,7 +313,6 @@ func TestControlPlanesRunTheVolumesOfAClusterWithoutWorkers(t *testing.T) {
 	}
 }
 
-// A volume kept to a node that left the Proxmox VE cluster is reported, and no worker is sent there.
 func TestVolumeOnANodeThatIsGoneIsReported(t *testing.T) {
 	t.Parallel()
 	volumes := []client.Object{localVolume("data-0", "pve1", "local-lvm"), localVolume("data-9", "pve9", "local-lvm")}
@@ -356,8 +328,6 @@ func TestVolumeOnANodeThatIsGoneIsReported(t *testing.T) {
 	}
 }
 
-// The advice for a node with volumes and no worker names a worker whose deletion uncovers no other
-// node with volumes, and the webhook sends its replacement to the node named.
 func TestNoWorkerAdviceNamesAWorkerWhoseReplacementGoesThere(t *testing.T) {
 	t.Parallel()
 	volumes := []client.Object{
@@ -372,14 +342,11 @@ func TestNoWorkerAdviceNamesAWorkerWhoseReplacementGoesThere(t *testing.T) {
 	if cond == nil || cond.Reason != reasonNoWorker || cond.Message != want {
 		t.Fatalf("the condition is %+v", cond)
 	}
-	// After the deletion the MachineSet makes the replacement beside web-a.
 	if pinned := placeWorker(t, got, worker("web-c", "ms-1", ""), worker("web-a", "ms-1", "pve1")); !slices.Equal(pinned, []string{"pve2"}) {
 		t.Errorf("the replacement of web-b is kept to %v, not to pve2 as the advice says", pinned)
 	}
 }
 
-// With no worker on a node without volumes, the advice names the second worker on a node with
-// volumes, and the webhook sends its replacement to the node named.
 func TestNoWorkerAdviceNamesASecondWorkerOnAVolumeNode(t *testing.T) {
 	t.Parallel()
 	volumes := []client.Object{
@@ -399,7 +366,6 @@ func TestNoWorkerAdviceNamesASecondWorkerOnAVolumeNode(t *testing.T) {
 	}
 }
 
-// A node with volumes that no new VM of the cluster may go to now gets no advice to send one there.
 func TestNoWorkerAdviceLeavesOutNodesThatTakeNoVM(t *testing.T) {
 	t.Parallel()
 	volumes := []client.Object{localVolume("data-0", "pve1", "local-lvm"), localVolume("data-2", "pve2", "local-lvm")}
@@ -414,7 +380,6 @@ func TestNoWorkerAdviceLeavesOutNodesThatTakeNoVM(t *testing.T) {
 	}
 }
 
-// copyObjects are copies of objs, for subtests that run beside each other to build clients of.
 func copyObjects(t *testing.T, objs []client.Object) []client.Object {
 	t.Helper()
 	out := make([]client.Object, 0, len(objs))
@@ -428,7 +393,6 @@ func copyObjects(t *testing.T, objs []client.Object) []client.Object {
 	return out
 }
 
-// machineSizes give the cluster's machines their size, its workers 8 GiB of memory.
 func machineSizes(t *testing.T) []clusterv1.ClusterVariable {
 	t.Helper()
 	return []clusterv1.ClusterVariable{
@@ -437,20 +401,16 @@ func machineSizes(t *testing.T) []clusterv1.ClusterVariable {
 	}
 }
 
-// nodeList are online nodes as Proxmox VE reports them.
 type nodeList []Node
 
 func (n nodeList) OnlineNodes(context.Context) ([]Node, error) { return slices.Clone(n), nil }
 
-// threeUp are pve1 to pve3 online, pve2 as change makes it.
 func threeUp(change func(*Node)) nodeList {
 	nodes := nodeList{{Name: "pve1", CPULevel: 3}, {Name: "pve2", CPULevel: 3}, {Name: "pve3", CPULevel: 3}}
 	change(&nodes[1])
 	return nodes
 }
 
-// For each thing that keeps the cluster's new VMs off a node with volumes, the condition names it
-// and its fix.
 func TestVolumesWithoutWorkerSayWhatKeepsTheVMsOffTheirNode(t *testing.T) {
 	t.Parallel()
 	volumes := []client.Object{
@@ -526,8 +486,6 @@ func TestVolumesWithoutWorkerSayWhatKeepsTheVMsOffTheirNode(t *testing.T) {
 	}
 }
 
-// A machine kept to a node from a record that was out of date is let go of within a round once the
-// node is offline, before its VM is made. One whose VM is made keeps its node.
 func TestPlacerUnpinsAMachineKeptToAnOfflineNode(t *testing.T) {
 	t.Parallel()
 	web := volumeCluster(t)
@@ -561,8 +519,6 @@ func TestPlacerUnpinsAMachineKeptToAnOfflineNode(t *testing.T) {
 	}
 }
 
-// placeWorker asks WorkerPlacement about a new ProxmoxMachine and returns the nodes it is kept to,
-// nil where it is let through as it is.
 func placeWorker(t *testing.T, web *clusterv1.Cluster, created *unstructured.Unstructured, objs ...client.Object) []string {
 	t.Helper()
 	placed := patchedWorker(t, web, created, objs...)
@@ -576,8 +532,6 @@ func placeWorker(t *testing.T, web *clusterv1.Cluster, created *unstructured.Uns
 	return nodes
 }
 
-// patchedWorker is the new ProxmoxMachine as the API server stores it after WorkerPlacement's
-// patches, nil where it is let through as it is.
 func patchedWorker(t *testing.T, web *clusterv1.Cluster, created *unstructured.Unstructured, objs ...client.Object) *unstructured.Unstructured {
 	t.Helper()
 	c := fake.NewClientBuilder().WithScheme(volumeScheme(t)).WithObjects(append([]client.Object{web}, objs...)...).Build()
@@ -615,7 +569,6 @@ func patchedWorker(t *testing.T, web *clusterv1.Cluster, created *unstructured.U
 	return placed
 }
 
-// A new worker whose template gave it a spec keeps every field of it once it is kept to a node.
 func TestWorkerPlacementKeepsTheWorkersSpec(t *testing.T) {
 	t.Parallel()
 	placed := patchedWorker(t, placedCluster(t, "pve2"), worker("web-b", "ms-1", ""), worker("web-a", "ms-1", "pve1"))
@@ -635,8 +588,6 @@ func placedCluster(t *testing.T, volumeNodes string, variables ...clusterv1.Clus
 	return web
 }
 
-// In a rollout the old worker on a node with volumes still runs when its replacement is made, and
-// the replacement goes to that node.
 func TestWorkerPlacementSendsAReplacementToItsPredecessorsNode(t *testing.T) {
 	t.Parallel()
 	got := placeWorker(t, placedCluster(t, "pve2"), worker("web-new-b", "ms-2", ""),
@@ -646,15 +597,12 @@ func TestWorkerPlacementSendsAReplacementToItsPredecessorsNode(t *testing.T) {
 	}
 }
 
-// A growing pool fills the nodes with volumes and no worker first, the one with the most volumes
-// first, and nodes the cluster may not use are passed over.
 func TestWorkerPlacementPrefersVolumeNodesAsAPoolGrows(t *testing.T) {
 	t.Parallel()
 	running := worker("web-a", "ms-1", "pve1")
 	if got := placeWorker(t, placedCluster(t, "pve3,pve2"), worker("web-b", "ms-1", ""), running); !slices.Equal(got, []string{"pve3"}) {
 		t.Errorf("a new worker is kept to %v, want pve3, which holds the most volumes", got)
 	}
-	// A worker on its way to pve3 covers it.
 	pending := worker("web-c", "ms-1", "")
 	_ = unstructured.SetNestedStringSlice(pending.Object, []string{"pve3"}, "spec", "allowedNodes")
 	if got := placeWorker(t, placedCluster(t, "pve3,pve2"), worker("web-b", "ms-1", ""), running, pending); !slices.Equal(got, []string{"pve2"}) {
@@ -667,7 +615,6 @@ func TestWorkerPlacementPrefersVolumeNodesAsAPoolGrows(t *testing.T) {
 	if got := placeWorker(t, pinned, worker("web-b", "ms-1", ""), running); got != nil {
 		t.Errorf("a new worker is kept to %v, a node the cluster may not use", got)
 	}
-	// With every chosen node down the cluster stays kept to them, and no pin goes to one.
 	down := placedCluster(t, "pve2", clusterVariable(t, allowedNodesVariable, []string{"pve2"}))
 	down.Annotations[OnlineNodesAnnotation] = "pve1,pve3"
 	if got := placeWorker(t, down, worker("web-b", "ms-1", ""), running); got != nil {
@@ -675,8 +622,6 @@ func TestWorkerPlacementPrefersVolumeNodesAsAPoolGrows(t *testing.T) {
 	}
 }
 
-// A worker on its way out covers nothing: one out of date in another pool, one marked for
-// remediation, one whose ProxmoxMachine or Machine is being deleted.
 func TestWorkerPlacementPassesOverWorkersOnTheirWayOut(t *testing.T) {
 	t.Parallel()
 	web := placedCluster(t, "pve2")
@@ -701,8 +646,6 @@ func TestWorkerPlacementPassesOverWorkersOnTheirWayOut(t *testing.T) {
 	}
 }
 
-// While a worker is on its way out, the advice names only a machine whose replacement the webhook
-// sends to the node it names, and otherwise says what it waits for.
 func TestNoWorkerAdviceFollowsTheWebhookWhileWorkersLeave(t *testing.T) {
 	t.Parallel()
 	volumes := []client.Object{
@@ -715,10 +658,9 @@ func TestNoWorkerAdviceFollowsTheWebhookWhileWorkersLeave(t *testing.T) {
 	spare := worker("web-b", "ms-1", "pve3")
 	waits := "Volume db/data-2 is on node pve2, which has no worker. Machine web-a is on its way out. The fix shows here once it is replaced or gone."
 	for _, tc := range []struct {
-		name string
-		objs []client.Object
-		want string
-		// named is the machine the advice names, and node where its replacement goes.
+		name        string
+		objs        []client.Object
+		want        string
 		named, node string
 	}{
 		{"another pool's worker out of date on the top node", []client.Object{other, machineOf(other, outdated), spare, machineOf(spare)}, waits, "", ""},
@@ -742,7 +684,6 @@ func TestNoWorkerAdviceFollowsTheWebhookWhileWorkersLeave(t *testing.T) {
 			if cond == nil || cond.Reason != reasonNoWorker || cond.Message != tc.want {
 				t.Fatalf("the condition is %+v, want %q", cond, tc.want)
 			}
-			// Where the advice waits, the webhook sends the spare's replacement to the top node.
 			gone := own()
 			name, node := tc.named, tc.node
 			if name == "" {
@@ -760,8 +701,6 @@ func TestNoWorkerAdviceFollowsTheWebhookWhileWorkersLeave(t *testing.T) {
 	}
 }
 
-// A pin outlives the record of the nodes with volumes: once its node is offline it is taken off,
-// whatever the record holds.
 func TestPlacerUnpinsWhateverTheVolumeRecordHolds(t *testing.T) {
 	t.Parallel()
 	web := volumeCluster(t)
@@ -797,7 +736,6 @@ func TestPlacerUnpinsWhateverTheVolumeRecordHolds(t *testing.T) {
 	}
 }
 
-// A cluster deleted while its volumes are read logs no error.
 func TestPlacerSaysNothingOfAClusterDeletedDuringItsRead(t *testing.T) {
 	t.Parallel()
 	var mu sync.Mutex
@@ -827,7 +765,6 @@ func TestPlacerSaysNothingOfAClusterDeletedDuringItsRead(t *testing.T) {
 	}
 }
 
-// noWorkerCluster is placedCluster without workers.
 func noWorkerCluster(t *testing.T, volumeNodes string) *clusterv1.Cluster {
 	t.Helper()
 	web := placedCluster(t, volumeNodes)
@@ -842,8 +779,6 @@ func newControlPlane() *unstructured.Unstructured {
 	return pm
 }
 
-// In a cluster without workers a control plane's successor goes to a node with volumes and no
-// control plane, the old machine out of date, and a cluster with workers is left alone.
 func TestWorkerPlacementSendsAControlPlaneSuccessorToItsVolumes(t *testing.T) {
 	t.Parallel()
 	outdated := testCondition(clusterv1.MachineUpToDateCondition, metav1.ConditionFalse)
@@ -853,7 +788,6 @@ func TestWorkerPlacementSendsAControlPlaneSuccessorToItsVolumes(t *testing.T) {
 	if got := placeWorker(t, noWorkerCluster(t, "pve2,pve1"), newControlPlane(), objs...); !slices.Equal(got, []string{"pve2"}) {
 		t.Errorf("the successor is kept to %v, want pve2, which holds the most volumes", got)
 	}
-	// Volumes on two nodes, a control plane on each: nothing is left to cover.
 	both := []client.Object{controlPlaneVM("web-cp-a", "pve1"), old}
 	if got := placeWorker(t, noWorkerCluster(t, "pve2,pve1"), newControlPlane(), both...); got != nil {
 		t.Errorf("with every volume node covered the successor is kept to %v", got)
@@ -863,7 +797,6 @@ func TestWorkerPlacementSendsAControlPlaneSuccessorToItsVolumes(t *testing.T) {
 	}
 }
 
-// A node that holds a volume but is down takes no pin, so the roll goes on, and the condition says why.
 func TestControlPlaneRollGoesOnWhereTheVolumeNodeIsDown(t *testing.T) {
 	t.Parallel()
 	web := noWorkerCluster(t, "pve2")
@@ -881,7 +814,6 @@ func TestControlPlaneRollGoesOnWhereTheVolumeNodeIsDown(t *testing.T) {
 	}
 }
 
-// An extra StorageClass on node-local storage is read whatever the default storage is.
 func TestPlacerRecordsTheVolumesOfAnExtraClassOnLocalStorage(t *testing.T) {
 	t.Parallel()
 	web := volumeCluster(t)

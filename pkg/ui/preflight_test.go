@@ -105,7 +105,6 @@ func TestSetupRefusesWhatProxmoxVEWouldFailAndStartsNothing(t *testing.T) {
 	}
 }
 
-// A management cluster that runs here is never advised away.
 func TestSetupSaysAManagementClusterRunsInsteadOfAdvisingItsRemoval(t *testing.T) {
 	t.Parallel()
 	h, b := preflightHarness(t)
@@ -128,8 +127,6 @@ func TestSetupWarningsDoNotStopTheRun(t *testing.T) {
 	if len(f.Errors) != 0 || !strings.Contains(strings.Join(f.Warnings, "\n"), "Writes fail once it fills") {
 		t.Fatalf("findings = %+v, want the thin storage as a warning only", f)
 	}
-	// A passphrase that does not open the required one is refused by the run itself, after the
-	// pre-flight passed, which shows the warning did not stop it and starts nothing.
 	requireStatePassphrase(t, h.server.Appliance)
 	rec := b.do("POST", "/api/setup", strings.Replace(preflightApply, "correct horse battery staple", "short", 1))
 	expect(t, rec, http.StatusUnprocessableEntity)
@@ -176,17 +173,13 @@ func mentions(t *testing.T, messages []string, parts ...string) {
 	t.Errorf("no message holds all of %q in %q", parts, messages)
 }
 
-// An IPv6 management cluster is checked against its bridge's IPv6 network and the hosts answering
-// on IPv6, as an IPv4 one is.
 func TestSetupCheckOfAnIPv6Bridge(t *testing.T) {
 	t.Parallel()
 	h, b := preflightHarness(t)
 	h.accounts.bridgeList = dualStackBridges()
 	taken := netip.MustParseAddr("2001:db8:0:2::12")
 	h.server.Probe = (&answeringOn{hosts: map[netip.Addr]bool{taken: true}}).probe
-	// IPv6-only management nodes reach Proxmox VE at its IPv6 address.
 	h.server.Appliance.ProxmoxURL = "https://[2001:db8:0:1::5]:8006"
-	// The management VMs take a network of their own on the bridge, beside the node's 2001:db8:0:1::/64.
 	settings := `{"settings":{"nodes":["pve1"],"imageDatastore":"local","vmDatastore":"local-lvm","bridge":"vmbr0",
 "ipFamilies":["IPv6"],"nodeAddresses":[],"nodeAddressesIPv6":["2001:db8:0:2::11/64","2001:db8:0:2::12/64","2001:db8:0:2::13/64"],
 "apiAddress":"2001:db8:0:2::10","gatewayIPv6":"2001:db8:0:2::1","dnsServers":["2001:db8:0:2::53"],
@@ -201,7 +194,6 @@ func TestSetupCheckOfAnIPv6Bridge(t *testing.T) {
 	if !slices.Equal(f.PodRanges, []string{"2001:db8::/63"}) || !slices.Equal(f.ServiceRanges, []string{"fd5e:4b1c:9a21::/112"}) {
 		t.Errorf("ranges = %v and %v", f.PodRanges, f.ServiceRanges)
 	}
-	// An IPv4 cluster on the same dual-stack bridge passes.
 	h.server.Appliance.ProxmoxURL = "https://10.0.0.50:8006"
 	if f := checkFindings(t, b); len(f.Errors) != 0 {
 		t.Errorf("an IPv4 cluster on a dual-stack bridge: %q", f.Errors)

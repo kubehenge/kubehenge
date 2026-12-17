@@ -61,7 +61,6 @@ describe("cluster upgrades", () => {
     await expect(screen.findByText("Node images, daily 02:00 for 4 h UTC")).resolves.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Edit automatic upgrades" }));
     const dialog = screen.getByRole("dialog", { name: "Edit automatic upgrades" });
-    // Upgrades are off, but the nodes still move in the window.
     expect(within(dialog).getByLabelText("From")).toHaveValue("02:00");
     await user.click(within(dialog).getByLabelText("Update node images"));
     expect(within(dialog).queryByLabelText("From")).not.toBeInTheDocument();
@@ -118,7 +117,6 @@ describe("cluster upgrades", () => {
     await user.click(row.getByRole("button", { name: "Upgrade Talos" }));
     const dialog = within(screen.getByRole("dialog", { name: "Upgrade Talos on web" }));
     expect(dialog.getByText("Reboots the nodes one at a time, control planes first.")).toBeInTheDocument();
-    // A newer patch of its minor version or the next minor's newest. Not two minors on.
     await waitFor(() =>
       expect(
         within(dialog.getByLabelText("Talos release"))
@@ -135,7 +133,6 @@ describe("cluster upgrades", () => {
     await user.click(dialog.getByRole("button", { name: "Add to plan" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     await applyStaged(user);
-    // The refused release was planned, never sent.
     expect(calls.filter((c) => c.key === "PATCH /api/clusters/clusters/web").map((c) => c.body)).toStrictEqual([
       { variables: { talosVersion: "v1.15.3" } },
     ]);
@@ -205,7 +202,6 @@ describe("cluster upgrades", () => {
     await applyStaged(user);
     await waitFor(() =>
       expect(sent()).toStrictEqual({
-        // Weekdays in calendar order, whatever order they were ticked in.
         variables: {
           upgrades: {
             mode: "minor",

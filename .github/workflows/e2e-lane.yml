@@ -1,10 +1,6 @@
 ---
 name: e2e lane
 
-# One end-to-end lane, a test or two run one after the other (test/e2e/ci/scope.sh), in up to four
-# tries (e2e-try.yml): a try whose runner lacks pause-loop exiting hands the lane to the next one on
-# a fresh runner, and the last runs it wherever it lands. A try whose runner GitHub stops or loses
-# hands it on as well, since it never ran its last step. A test that fails ends the lane.
 # The calls keep the `./` form, which actionlint still requires; GitHub resolves a called workflow
 # from this commit either way.
 on:

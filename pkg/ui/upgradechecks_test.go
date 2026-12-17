@@ -21,8 +21,6 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
 )
 
-// A cluster on a Kubernetes minor older than any offered is a warning on its Health page, and an
-// automatic upgrade that waits is another.
 func TestHealthSaysOutOfSupportAndASkippedUpgrade(t *testing.T) {
 	t.Parallel()
 	since := time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)
@@ -50,8 +48,6 @@ func TestHealthSaysOutOfSupportAndASkippedUpgrade(t *testing.T) {
 	}
 }
 
-// A pause of a week or more is noted, with its date. A shorter one, a pause lifted and a condition
-// without the spec's pause are not.
 func TestHealthNotesAClusterPausedForAWeek(t *testing.T) {
 	t.Parallel()
 	now := time.Date(2026, 10, 20, 12, 0, 0, 0, time.UTC)
@@ -82,7 +78,6 @@ func TestHealthNotesAClusterPausedForAWeek(t *testing.T) {
 	}
 }
 
-// A paused cluster's certificate warning says it is paused, as a warning rather than a renewal.
 func TestHealthSaysPausedCertificatesExpire(t *testing.T) {
 	t.Parallel()
 	c := &clusterv1.Cluster{Name: "web", Status: clusterv1.ClusterStatus{Conditions: []metav1.Condition{{
@@ -96,7 +91,6 @@ func TestHealthSaysPausedCertificatesExpire(t *testing.T) {
 	}
 }
 
-// An out-of-support notice is told once it has stood, again a month later while it stands, and not in between.
 func TestOutOfSupportIsToldMonthly(t *testing.T) {
 	t.Parallel()
 	start := time.Date(2026, 10, 1, 9, 0, 0, 0, time.UTC)
@@ -132,7 +126,6 @@ func TestOutOfSupportIsToldMonthly(t *testing.T) {
 	}
 }
 
-// The appliance's notices for a cluster out of support repeat, and carry no other repeat.
 func TestClusterProblemsRepeatOutOfSupport(t *testing.T) {
 	t.Parallel()
 	h, _ := healthHarness(t)
@@ -189,8 +182,6 @@ func readUpgradeChecks(t *testing.T, b *browser, version string) upgradeChecksVi
 	return v
 }
 
-// The upgrade dialog reads the cluster as the health identity: the APIs in use that the target
-// removes, and the fail-closed webhooks whose backend is thin.
 func TestUpgradeChecksNameRemovedAPIsAndThinWebhooks(t *testing.T) {
 	t.Parallel()
 	h, workloads := healthHarness(t)
@@ -219,8 +210,6 @@ func TestUpgradeChecksNameRemovedAPIsAndThinWebhooks(t *testing.T) {
 		t.Errorf("read with %v, not the health identity", workloads.connected())
 	}
 
-	// An API removed after the target is not in the way, and one the running minor removed already
-	// is no concern of an upgrade within it.
 	if v = readUpgradeChecks(t, b, "v1.37.9"); len(v.RemovedAPIs) != 0 {
 		t.Errorf("removed APIs for 1.37: %+v", v.RemovedAPIs)
 	}
@@ -230,8 +219,6 @@ func TestUpgradeChecksNameRemovedAPIsAndThinWebhooks(t *testing.T) {
 	}
 }
 
-// Upgrade anyway stores the findings listed now on the cluster, by name, for the minor version
-// asked about. Findings that could not be read are not accepted.
 func TestAcceptUpgradeStoresTheListedFindings(t *testing.T) {
 	t.Parallel()
 	h, workloads := healthHarness(t)
@@ -283,8 +270,6 @@ func TestUpgradeChecksSayWhatCouldNotBeRead(t *testing.T) {
 	}
 }
 
-// The demo's clusters have a removed API in use and a thin fail-closed webhook, so its upgrade
-// dialog shows what the checks find.
 func TestDemoUpgradeChecksFindSomething(t *testing.T) {
 	t.Parallel()
 	_, b := newDemo(t)
@@ -296,7 +281,6 @@ func TestDemoUpgradeChecksFindSomething(t *testing.T) {
 	if len(v.RemovedAPIs) != 1 || len(v.Webhooks) != 1 || len(v.Unchecked) != 0 {
 		t.Errorf("findings %+v", v)
 	}
-	// web runs 1.37 already, so a patch release removes nothing it has not met.
 	rec = b.do("GET", "/api/clusters/clusters/web/upgrade-checks?version=v1.37.2", "")
 	expect(t, rec, http.StatusOK)
 	decodeDemo(t, rec, &v)
@@ -311,8 +295,6 @@ func TestDemoUpgradeChecksFindSomething(t *testing.T) {
 	}
 }
 
-// The demo fleet has a cluster out of support and paused, and one whose automatic upgrade waits for
-// a removed API, so its Health pages show these as they are read from the clusters.
 func TestDemoHealthShowsVersionAndPauseNotes(t *testing.T) {
 	t.Parallel()
 	_, b := newDemo(t)

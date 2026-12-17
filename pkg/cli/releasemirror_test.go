@@ -20,7 +20,6 @@ func TestControllerRefusesABadReleaseMirrorAndReportsABadAuthority(t *testing.T)
 	}
 	o = &controllerOptions{releaseMirrorCA: ca}
 	o.releaseMirror.URL = "https://mirror.example.org"
-	// An authority without a certificate stops no controller. It is reported on each cluster instead.
 	if err := o.parseReleaseMirror(); err != nil || !strings.Contains(o.r.ReleaseMirrorProblem, "--release-mirror-ca") ||
 		!strings.Contains(o.r.ReleaseMirrorProblem, "holds no PEM certificate") {
 		t.Errorf("an authority without a certificate gave %v with the problem %q", err, o.r.ReleaseMirrorProblem)

@@ -15,9 +15,6 @@ import (
 	"github.com/kubehenge/kubehenge/test/integration"
 )
 
-// TestIntegrationHARulesOfferedThroughTheChart holds the chart's accounts to the HA rules offered
-// to cluster creators: the controller keeps the record, and the interface may read it, and nothing
-// else of it, only while interface.offerHARules is on.
 func TestIntegrationHARulesOfferedThroughTheChart(t *testing.T) { //nolint:paralleltest // starts an API server and ends every child process of the binary after it
 	cfg, admin := startAPIConfig(t)
 	ctx := context.Background()

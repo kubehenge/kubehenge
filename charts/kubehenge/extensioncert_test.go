@@ -16,8 +16,6 @@ type certificate struct {
 	Spec certificateSpec `json:"spec"`
 }
 
-// A Certificate from a self-signed issuer with no subject is issued with an empty Issuer DN, which
-// cert-manager warns about (BadConfig) and RFC 5280 forbids.
 func TestExtensionCertificateHasASubject(t *testing.T) {
 	t.Parallel()
 	for doc := range strings.SplitSeq(helmTemplate(t, "templates/controller.yaml"), "\n---\n") {

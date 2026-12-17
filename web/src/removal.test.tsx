@@ -22,7 +22,6 @@ const cluster = (name: string): object => ({
   workers: { desired: 1, ready: 1, available: 1, upToDate: 1 },
 });
 
-// noClusters answers the fleet's reads with none, as removing needs.
 const noClusters: Record<string, Route> = {
   "GET /api/clusters": { body: [] },
   "GET /api/fleet/health": { body: [] },

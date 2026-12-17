@@ -25,20 +25,12 @@ const (
 	ownedEnd       = "<!-- addon-owned:end -->"
 )
 
-// footprint is what an add-on asks of a company's admission policy. The namespaces, the exempt ones
-// and the registries come from the code and the chart. The privileges are what the add-on's pods
-// do on the host, which no data of the code says.
 type footprint struct {
-	name string
-	// on switches the add-on on in a cluster of the base, and cni is the CNI it adds.
-	on  func(*Addons)
-	cni string
-	// after names the add-on whose proxies this one's include, which its row leaves out.
-	after string
-	// exempt names the field of PodSecurityExempt that holds the add-on's namespaces the chart
-	// creates itself.
-	exempt string
-	// charts are the keys of the chart's addons values whose images the add-on pulls.
+	name       string
+	on         func(*Addons)
+	cni        string
+	after      string
+	exempt     string
 	charts     []string
 	privileges string
 }
@@ -87,7 +79,6 @@ var footprints = []footprint{
 	},
 }
 
-// exemptOf are the namespaces the chart's podSecurityExempt lists under the field named.
 func exemptOf(e *PodSecurityExempt, field string) []string {
 	return slices.Compact(slices.Sorted(slices.Values(map[string][]string{
 		"always": e.Always, "calico": e.Calico, "monitoring": e.Monitoring, "logs": e.Logs, "backups": e.Backups,
@@ -124,8 +115,6 @@ var (
 	depName  = regexp.MustCompile(`depName=([^/\s]+)/`)
 )
 
-// registriesOf are the registries of the images each chart of the values' addons section pulls, by
-// the chart's key. Renovate's comment beside each image names its registry.
 func registriesOf(values string) map[string][]string {
 	out := map[string][]string{}
 	in, key := false, ""
@@ -147,8 +136,6 @@ func registriesOf(values string) map[string][]string {
 	return out
 }
 
-// footprintRows works out every row from the code: the proxies a cluster gets with the add-on on
-// beyond those it has without, with their namespaces and releases.
 func footprintRows(t *testing.T) []footprintRow {
 	t.Helper()
 	exempt, registries := footprintCluster(t)
@@ -167,7 +154,6 @@ func footprintRows(t *testing.T) []footprintRow {
 		}
 		return out
 	}
-	// proxiesWith are the proxies of a cluster with just the add-on of f on.
 	proxiesWith := func(f *footprint) map[string]releaseRow {
 		a := &Addons{}
 		if f.on != nil {
@@ -180,7 +166,6 @@ func footprintRows(t *testing.T) []footprintRow {
 	for i := range footprints {
 		f := &footprints[i]
 		row := footprintRow{footprint: *f}
-		// An add-on's row lists what it adds to the cluster, or to the add-on it needs.
 		var without map[string]releaseRow
 		switch {
 		case f.after != "":
@@ -229,7 +214,6 @@ func codeList(items []string) string {
 	return strings.Join(quoted, ", ")
 }
 
-// footprintTable is the table of what each add-on asks of an admission policy.
 func footprintTable(rows []footprintRow) string {
 	var b strings.Builder
 	b.WriteString("| Add-on | Namespaces | Pod Security | Privileges | Registries |\n| --- | --- | --- | --- | --- |\n")
@@ -251,8 +235,6 @@ func footprintTable(rows []footprintRow) string {
 	return b.String()
 }
 
-// ownedTable is the table of the releases, namespaces and custom resource definitions Kubehenge's
-// add-ons own, which a cluster's own install of the same software collides with.
 func ownedTable(rows []footprintRow) string {
 	owned := AddonCRDs()
 	var b strings.Builder
@@ -269,7 +251,6 @@ func ownedTable(rows []footprintRow) string {
 	return b.String()
 }
 
-// replaceBetween returns doc with what lies between the markers replaced by body.
 func replaceBetween(doc, start, end, body string) (string, bool) {
 	from, to := strings.Index(doc, start), strings.Index(doc, end)
 	if from < 0 || to < from {
@@ -326,7 +307,6 @@ func TestAddonTablesNameEveryNamespaceAClusterGets(t *testing.T) {
 			t.Errorf("the exempt namespace %s is in no row of the add-on table", ns)
 		}
 	}
-	// Everything switched on at once: no proxy lands in a namespace the table does not list.
 	everything := &Addons{}
 	for _, f := range footprints {
 		if f.on != nil {

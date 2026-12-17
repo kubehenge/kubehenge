@@ -20,7 +20,6 @@ import (
 	"time"
 )
 
-// clock is a time the test moves. A wait the manager asks for reaches the test, which ends it.
 type clock struct {
 	mu    sync.Mutex
 	now   time.Time
@@ -54,8 +53,6 @@ func (c *clock) advance(d time.Duration) {
 	c.mu.Unlock()
 }
 
-// next is the wait the manager asks for next. A save's wake-up can make the loop ask twice, the first
-// wait then being abandoned, so it gives the last one asked for once no other follows.
 func (c *clock) next(t *testing.T) wait {
 	t.Helper()
 	select {
@@ -77,14 +74,11 @@ func (c *clock) settle(w wait) wait {
 	}
 }
 
-// elapse moves the clock by the wait and ends it.
 func (c *clock) elapse(w wait) {
 	c.advance(w.d)
 	w.fire <- c.Now()
 }
 
-// selfSigned makes a certificate for testHost valid from notBefore for lifetime, and gives the
-// certificate and its key in PEM.
 func selfSigned(t *testing.T, notBefore time.Time, lifetime time.Duration) ([]byte, []byte) {
 	t.Helper()
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
@@ -104,7 +98,6 @@ func selfSigned(t *testing.T, notBefore time.Time, lifetime time.Duration) ([]by
 	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: keyDER})
 }
 
-// bench is a manager with a clock the test moves and a server that is a function.
 type bench struct {
 	m     *Manager
 	clock *clock
@@ -113,11 +106,11 @@ type bench struct {
 
 	mu        sync.Mutex
 	serving   Served
-	obtained  []*x509.Certificate // the certificate each order asked to replace
+	obtained  []*x509.Certificate
 	delivered int
 	obtain    func(call int) error
 	ari       func(leaf *x509.Certificate) (time.Time, error)
-	gate      chan struct{} // an order waits on it when it is not nil
+	gate      chan struct{}
 	entered   chan struct{}
 	lifetime  time.Duration
 }
@@ -130,7 +123,6 @@ func newBench(t *testing.T, dir string) *bench {
 	return b
 }
 
-// manager makes a manager over the bench's directory, as a process start does.
 func (b *bench) manager(t *testing.T) *Manager {
 	t.Helper()
 	m := newManager(t, b.dir)
@@ -199,8 +191,6 @@ func (l *lockedWriter) Write(p []byte) (int, error) {
 
 func httpRequest() *Request { return &Request{Directory: DirectoryLetsEncrypt, Proof: ProofHTTP} }
 
-// A failed order keeps the certificate served, records the error, waits a minute, then doubles up to
-// an hour, and after a day of failures flags it, logs it and tries once a day.
 func TestFailedOrdersBackOffAndTryOnceADayAfterADay(t *testing.T) {
 	t.Parallel()
 	b := newBench(t, t.TempDir())
@@ -236,7 +226,6 @@ func TestFailedOrdersBackOffAndTryOnceADayAfterADay(t *testing.T) {
 	if got := strings.Count(b.logs.String(), "has failed for a day"); got != 1 {
 		t.Errorf("%d lines say the interface gives up, want 1", got)
 	}
-	// A day later it orders again.
 	ordersBefore := b.orders()
 	b.clock.elapse(day)
 	b.clock.next(t)
@@ -249,7 +238,6 @@ func TestFailedOrdersBackOffAndTryOnceADayAfterADay(t *testing.T) {
 	if servedNow.Leaf != current.Leaf || delivered != 0 {
 		t.Error("a failed order replaced the certificate served")
 	}
-	// Saving the setting again starts afresh.
 	before := b.orders()
 	if _, err := b.m.Save(httpRequest()); err != nil {
 		t.Fatal(err)
@@ -271,7 +259,6 @@ func TestFailedOrdersBackOffAndTryOnceADayAfterADay(t *testing.T) {
 
 func first(a, _ []byte) []byte { return a }
 
-// stateRefused is a store that cannot write the progress file while refuse is set, as on a full disk.
 type stateRefused struct {
 	store
 
@@ -285,8 +272,6 @@ func (s *stateRefused) write(name string, data []byte) error {
 	return s.store.write(name, data)
 }
 
-// With the progress file not written, as on a full disk, a failed order and a question for renewal
-// information each wait the back-off. The files alone would make them due again at once.
 func TestProgressThatCannotBeKeptStillBacksOff(t *testing.T) {
 	t.Parallel()
 	b := newBench(t, t.TempDir())
@@ -334,7 +319,6 @@ func equalDurations(a, b []time.Duration) bool {
 	return true
 }
 
-// until polls for a condition the manager's goroutine brings about.
 func until(t *testing.T, what string, ok func() bool) {
 	t.Helper()
 	deadline := time.Now().Add(30 * time.Second)
@@ -353,7 +337,6 @@ func (b *bench) delivers() int {
 	return b.delivered
 }
 
-// issueFirst saves the setting and waits for the first certificate.
 func (b *bench) issueFirst(t *testing.T, m *Manager) *x509.Certificate {
 	t.Helper()
 	if _, err := m.Save(httpRequest()); err != nil {
@@ -365,8 +348,6 @@ func (b *bench) issueFirst(t *testing.T, m *Manager) *x509.Certificate {
 	return b.serving.Leaf
 }
 
-// The loop renews at the time the server's renewal information gives, asks the server again every
-// six hours, and asks it to replace the certificate it renews.
 func TestRenewalHappensAtTheTimeTheServerGives(t *testing.T) {
 	t.Parallel()
 	b := newBench(t, t.TempDir())
@@ -377,7 +358,6 @@ func TestRenewalHappensAtTheTimeTheServerGives(t *testing.T) {
 	if w.d != ariEvery {
 		t.Fatalf("the first wait is %v, want %v, the time to ask the server again", w.d, ariEvery)
 	}
-	// Six hours on, the server moves its window to two hours from then.
 	b.ari = func(*x509.Certificate) (time.Time, error) { return b.clock.Now().Add(2 * time.Hour), nil }
 	b.clock.elapse(w)
 	w = b.clock.next(t)
@@ -393,7 +373,6 @@ func TestRenewalHappensAtTheTimeTheServerGives(t *testing.T) {
 	}
 }
 
-// With no renewal information the loop renews when a third of the lifetime is left.
 func TestRenewalFallsBackToAThirdOfTheLifetime(t *testing.T) {
 	t.Parallel()
 	b := newBench(t, t.TempDir())
@@ -412,8 +391,6 @@ func TestRenewalFallsBackToAThirdOfTheLifetime(t *testing.T) {
 	until(t, "the renewal", func() bool { return b.delivers() == 2 })
 }
 
-// A restart in the middle of an order carries it on under the same id, and a restart between orders
-// renews at the time already worked out.
 func TestARestartCarriesTheOrderOn(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
@@ -436,7 +413,6 @@ func TestARestartCarriesTheOrderOn(t *testing.T) {
 	if v := b.m.View(); v == nil || v.Error != "" {
 		t.Fatalf("a stop recorded %+v as a failure", v)
 	}
-	// A new process reads the files.
 	m2 := b.manager(t)
 	close(b.gate)
 	runUntilCleanup(t, m2)
@@ -447,7 +423,6 @@ func TestARestartCarriesTheOrderOn(t *testing.T) {
 	if got != want {
 		t.Errorf("the certificate carries order %q, want the one started before the restart, %q", got, want)
 	}
-	// Another restart finds a certificate served and an order done, and orders nothing.
 	m3 := b.manager(t)
 	runUntilCleanup(t, m3)
 	w := b.clock.next(t)
@@ -456,8 +431,6 @@ func TestARestartCarriesTheOrderOn(t *testing.T) {
 	}
 }
 
-// One order runs at a time: a request to order while one runs is refused, and saving anew ends the
-// order under way, whose certificate is never served.
 func TestOneOrderRunsAtATime(t *testing.T) {
 	t.Parallel()
 	b := newBench(t, t.TempDir())
@@ -487,8 +460,6 @@ func TestOneOrderRunsAtATime(t *testing.T) {
 	}
 }
 
-// Switching away from ACME removes the setting, its secrets, its progress and its account, and the
-// loop never orders again. A change that fails puts them back.
 func TestDisablingRemovesTheSettingAndItsSecrets(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
@@ -497,7 +468,6 @@ func TestDisablingRemovesTheSettingAndItsSecrets(t *testing.T) {
 	if _, err := b.m.Save(httpRequest()); err != nil {
 		t.Fatal(err)
 	}
-	// The order is over once it says issued, its progress written. Until then it may still write.
 	until(t, "the first certificate", func() bool { v := b.m.View(); return b.delivers() == 1 && v != nil && v.State == "issued" })
 	if err := b.m.store.write(accountFile, []byte("{}")); err != nil {
 		t.Fatal(err)
@@ -510,7 +480,6 @@ func TestDisablingRemovesTheSettingAndItsSecrets(t *testing.T) {
 	if left := acmeFiles(t, b.m, dir); len(left) != 3 {
 		t.Errorf("a restore left %v", left)
 	}
-	// An administrator's own certificate after ACME's ends it without a request.
 	b.mu.Lock()
 	b.serving.Source = "uploaded"
 	b.mu.Unlock()
@@ -521,8 +490,6 @@ func TestDisablingRemovesTheSettingAndItsSecrets(t *testing.T) {
 	}
 }
 
-// acmeFiles lists the manager's files between its writes, which it makes under its lock, so a
-// write's temporary file never shows.
 func acmeFiles(t *testing.T, m *Manager, dir string) []string {
 	t.Helper()
 	m.mu.Lock()

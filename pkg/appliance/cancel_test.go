@@ -12,9 +12,6 @@ import (
 	"time"
 )
 
-// A cancel interrupts the apply under way so that OpenTofu writes its state, and the job ends failed
-// saying it was cancelled and by whom. A second cancel while it stops does nothing, and once it has
-// ended there is nothing to cancel.
 func TestCancelInterruptsTheRunAndLeavesItsState(t *testing.T) {
 	t.Parallel()
 	if runtime.GOOS == "windows" {
@@ -79,7 +76,6 @@ func TestCancelInterruptsTheRunAndLeavesItsState(t *testing.T) {
 	if err = a.startIn(&a.job, by, "apply", nil, func(context.Context, *Job) error { return nil }); err != nil {
 		t.Fatalf("running again after a cancel: %v", err)
 	}
-	// The new run writes into the appliance's folder, so the test waits for it before it is removed.
 	again := a.job
 	select {
 	case <-again.done:
@@ -94,7 +90,6 @@ func TestCancelWithNothingRunning(t *testing.T) {
 	if err := a.Cancel("admin@pve"); !errors.Is(err, ErrNothingRunning) {
 		t.Errorf("Cancel = %v, want ErrNothingRunning", err)
 	}
-	// A job read back from disk has nothing to stop, however it was recorded.
 	a.job = &Job{State: StateRunning}
 	if err := a.Cancel("admin@pve"); !errors.Is(err, ErrNothingRunning) {
 		t.Errorf("Cancel of a job read back = %v, want ErrNothingRunning", err)

@@ -186,7 +186,6 @@ func TestDecideCA(t *testing.T) {
 		t.Fatalf("insecure: %v %+v", err, ca)
 	}
 
-	// A CA in this node's trust store the chain rests on: that CA alone.
 	u := newHarness(t, opts{untrusted: true})
 	writeTestFile(t, filepath.Join(u.root, systemCA), encodeCerts(u.chain[1]))
 	ca, err = u.node.DecideCA(ctx, &Config{}, "https://pve1.example.com:8006")
@@ -194,7 +193,6 @@ func TestDecideCA(t *testing.T) {
 		t.Fatalf("trust store: %v %+v", err, ca)
 	}
 
-	// A CA given with --proxmox-ca that signed it, and one that did not.
 	given := filepath.Join(t.TempDir(), "ca.pem")
 	writeTestFile(t, given, encodeCerts(u.chain[1]))
 	if ca, err = u.node.DecideCA(ctx, &Config{ProxmoxCA: given}, "https://pve1.example.com:8006"); err != nil || ca.Kind != CAGiven {
@@ -206,13 +204,11 @@ func TestDecideCA(t *testing.T) {
 		t.Fatalf("a CA that did not sign: %v", err)
 	}
 
-	// A CA nothing here trusts needs the user's yes, and shows subject, issuer and fingerprint.
 	n := newHarness(t, opts{untrusted: true})
 	if ca, err = n.node.DecideCA(ctx, &Config{}, "https://pve1.example.com:8006"); err != nil || !ca.NeedsTrust || ca.Fingerprint == "" {
 		t.Fatalf("served CA: %v %+v", err, ca)
 	}
 
-	// A refused connection names the port, the firewall and pveproxy's address.
 	n.node.Dial = func(context.Context, string, string) ([]*x509.Certificate, error) { return nil, os.ErrNotExist }
 	_, err = n.node.DecideCA(ctx, &Config{}, "https://pve1.example.com:8006")
 	if err == nil || !strings.Contains(err.Error(), "cannot connect to the Proxmox VE API") || !strings.Contains(err.Error(), "LISTEN_IP") {
@@ -700,9 +696,6 @@ func TestReplaceCertificate(t *testing.T) {
 	}
 }
 
-// The installer's certificate is the one served unless an administrator gave the interface another,
-// which is kept in the appliance's directory. Replacing the installer's certificate takes that one,
-// and the appliance's CA that may have signed it, away before the interface restarts.
 func TestReplaceCertificateForgetsTheOneAnAdministratorGave(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -723,8 +716,6 @@ func TestReplaceCertificateForgetsTheOneAnAdministratorGave(t *testing.T) {
 	}
 }
 
-// An ACME setting would order a certificate over the one the installer replaces, so it goes too,
-// before the interface restarts, and a setting that cannot be removed stops the replacement.
 func TestReplaceCertificateRemovesTheACMESetting(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()

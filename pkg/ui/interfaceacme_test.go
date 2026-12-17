@@ -30,8 +30,6 @@ type quietProvider struct{}
 func (quietProvider) Present(context.Context, string, string, string) error { return nil }
 func (quietProvider) CleanUp(context.Context, string, string, string) error { return nil }
 
-// acmeRig is an administered interface, the browser signed in to it, its certificate and the ACME
-// manager that orders it.
 type acmeRig struct {
 	h *harness
 	a *browser
@@ -39,8 +37,6 @@ type acmeRig struct {
 	m *acme.Manager
 }
 
-// administeredWithACME is an administered interface whose certificate an ACME manager can order. The
-// server it asks is a function that issues for the public name.
 func administeredWithACME(t *testing.T) acmeRig {
 	t.Helper()
 	h, a, c := administered(t)
@@ -107,8 +103,6 @@ func acmeView(t *testing.T, rec *httptest.ResponseRecorder, status int) *acme.Vi
 
 const stagingRequest = `{"directory":"letsencrypt-staging","proof":"http-01","email":"admin@example.org"}`
 
-// The certificate answer carries the ACME state, saving starts the first order, and an order on
-// demand makes another.
 func TestACMEIsSetOrderedAndShownThroughTheAPI(t *testing.T) {
 	t.Parallel()
 	r := administeredWithACME(t)
@@ -136,7 +130,6 @@ func TestACMEIsSetOrderedAndShownThroughTheAPI(t *testing.T) {
 	waitFor(t, "the second certificate", func() bool { return c.fingerprint() != first })
 }
 
-// Every refusal has the shape {"error","code"} and a status the page can act on.
 func TestACMERefusalsHaveACodeAndAStatus(t *testing.T) {
 	t.Parallel()
 	r := administeredWithACME(t)
@@ -167,7 +160,6 @@ func TestACMERefusalsHaveACodeAndAStatus(t *testing.T) {
 	}
 }
 
-// The providers answer lists the names and says that it lists no variables.
 func TestACMEProvidersAnswerListsNamesAndNoVariables(t *testing.T) {
 	t.Parallel()
 	a := administeredWithACME(t).a
@@ -185,7 +177,6 @@ func TestACMEProvidersAnswerListsNamesAndNoVariables(t *testing.T) {
 	}
 }
 
-// No answer, log line or stored certificate repeats a secret, and the answer says which are set.
 func TestACMESecretsAppearInNoAnswerOrLog(t *testing.T) {
 	t.Parallel()
 	r := administeredWithACME(t)
@@ -215,8 +206,6 @@ func TestACMESecretsAppearInNoAnswerOrLog(t *testing.T) {
 	}
 }
 
-// Choosing another certificate removes the ACME setting and its secrets, and a change that fails
-// leaves them in place.
 func TestChoosingAnotherCertificateRemovesTheACMESetting(t *testing.T) {
 	t.Parallel()
 	r := administeredWithACME(t)
@@ -241,7 +230,6 @@ func TestChoosingAnotherCertificateRemovesTheACMESetting(t *testing.T) {
 	if files() == 0 {
 		t.Fatal("saving kept no file")
 	}
-	// A change that fails keeps the setting.
 	c.files = &failingFiles{step: "write"}
 	a.do("POST", "/api/appliance/certificate/self-signed", "")
 	c.files = nil
@@ -275,8 +263,6 @@ func TestChoosingAnotherCertificateRemovesTheACMESetting(t *testing.T) {
 	}
 }
 
-// A restart serves the ACME certificate again with the order that issued it, so that the loop
-// knows the setting's order was served and orders nothing more.
 func TestARestartKeepsTheACMECertificateAndItsOrder(t *testing.T) {
 	t.Parallel()
 	r := administeredWithACME(t)
@@ -293,8 +279,6 @@ func TestARestartKeepsTheACMECertificateAndItsOrder(t *testing.T) {
 	}
 }
 
-// An ACME certificate that ran out while the appliance was off is not served at the next start. The
-// setting stays, and a new certificate is ordered and served.
 func TestAnACMECertificateThatRanOutWhileOffIsOrderedAgain(t *testing.T) {
 	t.Parallel()
 	r := administeredWithACME(t)
@@ -324,7 +308,6 @@ func TestAnACMECertificateThatRanOutWhileOffIsOrderedAgain(t *testing.T) {
 	})
 }
 
-// An interface that gave up shows a notification, once, until the setting is saved again.
 func TestGivingUpOnACMEShowsOneNotification(t *testing.T) {
 	t.Parallel()
 	r := administeredWithACME(t)
@@ -336,10 +319,7 @@ func TestGivingUpOnACMEShowsOneNotification(t *testing.T) {
 	if len(found.problems) != 0 {
 		t.Fatalf("an interface that never failed shows %v", found.problems)
 	}
-	// The manager reads its files again at each decision, so the progress a day of failures leaves
-	// is written as it would be.
-	// The certificate is issued on the same real clock, since the rig's would put it past its
-	// renewal point once the fixed date is far enough behind today.
+	// The real clock, since the rig's fixed date would put the certificate past its renewal point.
 	m.Now = time.Now
 	m.Obtain = func(_ context.Context, _ *acme.Setting, name string, _ *x509.Certificate) ([]byte, []byte, error) {
 		b := issueCertificate(t, time.Now().Add(-time.Hour), time.Now().AddDate(0, 0, 90), []string{name}, certificateAddress.String())
@@ -351,8 +331,7 @@ func TestGivingUpOnACMEShowsOneNotification(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitFor(t, "the order to end", func() bool { return m.View().State == "issued" })
-	// The manager marks the certificate delivered and then records the server's renewal time, each a
-	// write of the whole progress file that would overwrite the state written below.
+	// The manager's own writes of the whole progress file would overwrite the state written below.
 	waitFor(t, "the renewal time to be recorded", func() bool {
 		v := m.View()
 		return v.NextRenewal != nil && v.NextRenewal.Equal(renewAt)

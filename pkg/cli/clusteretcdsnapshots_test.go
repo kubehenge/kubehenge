@@ -12,8 +12,6 @@ import (
 	"testing"
 )
 
-// etcdSnapshotsAPI answers the interface's snapshot routes for cluster web, its snapshots on the
-// backup volume, and records the changes it is sent.
 type etcdSnapshotsAPI struct {
 	mu   sync.Mutex
 	sent []string
@@ -50,8 +48,6 @@ func (f *etcdSnapshotsAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// The CLI lists a namespace's removed clusters whose snapshots the backup volume keeps, and deletes
-// one's through the interface's route, the cluster's name sent as the confirmation it asks for.
 func TestClusterRemovedEtcdSnapshots(t *testing.T) {
 	t.Parallel()
 	api := &etcdSnapshotsAPI{}
@@ -86,7 +82,6 @@ func TestClusterRemovedEtcdSnapshots(t *testing.T) {
 	}
 }
 
-// A cluster that no longer takes snapshots still lists the ones it holds.
 func TestClusterEtcdSnapshotsSwitchedOff(t *testing.T) {
 	t.Parallel()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -103,8 +98,6 @@ func TestClusterEtcdSnapshotsSwitchedOff(t *testing.T) {
 	}
 }
 
-// The CLI lists where a cluster's snapshots are kept and when the last was taken, takes one,
-// downloads one and restores from one, as the interface does.
 func TestClusterEtcdSnapshots(t *testing.T) {
 	t.Parallel()
 	api := &etcdSnapshotsAPI{}
@@ -166,8 +159,6 @@ func TestClusterEtcdSnapshots(t *testing.T) {
 	}
 }
 
-// restoreAPI answers the snapshot list with an older restore's status until the restore is asked for,
-// then with each of its phases once, the last for good.
 type restoreAPI struct {
 	mu     sync.Mutex
 	asked  bool
@@ -198,8 +189,6 @@ func (f *restoreAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// A restore is followed until it ends: one line per phase on standard error, and an older restore's
-// status is not taken for it.
 func TestClusterEtcdSnapshotsRestoreFollows(t *testing.T) {
 	t.Parallel()
 	srv := httptest.NewServer(&restoreAPI{phases: []string{
@@ -213,7 +202,6 @@ func TestClusterEtcdSnapshotsRestoreFollows(t *testing.T) {
 	}
 }
 
-// A failed restore exits non-zero with the controller's reason.
 func TestClusterEtcdSnapshotsRestoreFailure(t *testing.T) {
 	t.Parallel()
 	srv := httptest.NewServer(&restoreAPI{phases: []string{

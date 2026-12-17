@@ -6,8 +6,6 @@ import (
 	"testing"
 )
 
-// A token holding only the privileges the install guide once listed met a refusal at each of these
-// in the lab, one per run, and a sign-in with them is the only way a token user reaches the setup.
 func TestSetupPrivilegesHoldWhatARunNeeds(t *testing.T) {
 	t.Parallel()
 	for _, want := range []string{

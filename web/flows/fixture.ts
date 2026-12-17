@@ -1,5 +1,3 @@
-// The flow tests' shared set-up: one `kubehenge serve --demo` for the run, a browser clock fixed to
-// the demo's, and a log of what each page did wrong.
 import { resolve } from "node:path";
 
 import { test as base, expect, type Locator, type Page, type Request } from "@playwright/test";
@@ -8,16 +6,13 @@ import { demoTime, startDemo } from "./demo.ts";
 
 export { expect } from "@playwright/test";
 
-/** refusal is what the demo answers to every change, as the page shows it. */
 export const refusal = "The demo changes nothing. Install Kubehenge to manage clusters.";
 
-/** expectOff checks that a button is off before it is tried, for the reason the demo gives. */
 export async function expectOff(button: Locator): Promise<void> {
   await expect(button).toHaveAttribute("aria-disabled", "true");
   await expect(button).toHaveAttribute("data-reason", "Not in the demo");
 }
 
-/** Problems is what a page logged that the test expected: `allow` names one as `<status> <method> <path>`. */
 interface Problems {
   allow: (entry: string) => void;
 }
@@ -46,14 +41,11 @@ export const test = base.extend<{ problems: Problems }, { origin: string }>({
   baseURL: async ({ origin }, use) => {
     await use(origin);
   },
-  // Every test asserts that its page logged no console error, page error, failed request or error
-  // response beyond the ones it allowed, and that each one it allowed did happen.
   problems: [
     async ({ page }, use) => {
       const seen = new Set<string>();
       const allowed = new Set<string>();
       page.on("console", (m) => {
-        // The failed response is logged on its own, with its status and path.
         if (m.type() === "error" && !m.text().startsWith("Failed to load resource")) {
           seen.add(`console error: ${m.text()}`);
         }
@@ -63,8 +55,6 @@ export const test = base.extend<{ problems: Problems }, { origin: string }>({
       });
       page.on("requestfailed", (r) => {
         const error = r.failure()?.errorText ?? "";
-        // An aborted request is one the browser dropped on leaving the page, or the page cancelled,
-        // such as the live event stream or a poll still open on navigating away. Nobody sees it fail.
         if (error !== "net::ERR_ABORTED") {
           seen.add(`failed ${r.method()} ${pathOf(r)}: ${error}`);
         }
@@ -96,7 +86,6 @@ export const test = base.extend<{ problems: Problems }, { origin: string }>({
   },
 });
 
-/** sent waits for the page to send a request to the path, and returns it. Start it before the click that sends it. */
 export function sent(page: Page, method: string, path: string): Promise<Request> {
   return page.waitForRequest((r) => {
     const url = new URL(r.url());
@@ -104,12 +93,6 @@ export function sent(page: Page, method: string, path: string): Promise<Request>
   });
 }
 
-/**
- * written waits for the request, checks that it carries the headers the page sends with a write
- * (the anti-forgery token, and for a change the cluster's generation it was made against), and
- * returns its JSON body. The demo refuses a write before it looks at either header, so only this
- * check holds them.
- */
 export async function written(request: Promise<Request>, { generation = false } = {}): Promise<unknown> {
   const sentRequest = await request;
   const headers = await sentRequest.allHeaders();
@@ -123,7 +106,6 @@ export async function written(request: Promise<Request>, { generation = false } 
 
 export const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null;
 
-/** cluster reads a cluster back from the API, as the demo holds it. */
 export async function cluster(page: Page, name: string): Promise<Record<string, unknown> | undefined> {
   const res = await page.request.get("/api/clusters");
   expect(res.ok()).toBe(true);

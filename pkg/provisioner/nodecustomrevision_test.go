@@ -30,7 +30,6 @@ func newRevisionHarness(t *testing.T, class string) *revisionHarness {
 	return &revisionHarness{t: t, r: r, kube: kube}
 }
 
-// revision runs the controller's step and reads the Cluster as it leaves it.
 func (h *revisionHarness) revision() (string, *clusterv1.Cluster) {
 	h.t.Helper()
 	revs, c := h.revisions()
@@ -88,8 +87,6 @@ func TestChangedSecretContentReplacesTheNodes(t *testing.T) {
 	}
 }
 
-// A file read by workers alone moves the workers' revision and leaves the control planes' as it was,
-// and an audit policy does the reverse.
 func TestRevisionMovesOnlyForTheRolesThatReadTheSource(t *testing.T) {
 	t.Parallel()
 	h := newRevisionHarness(t, "kubeadm")

@@ -1,7 +1,4 @@
 ---
-# The management-cluster module's values for the cluster-api-providers chart, with its tests'
-# variables; its tests hold the module to them. Every version is v0.0.0 and every digest zeros, as
-# the tests compare them, so that a dependency update changes only the module.
 image: registry.example/kubehenge@sha256:0000000000000000000000000000000000000000000000000000000000000000
 namespaces:
   - kubehenge-system
