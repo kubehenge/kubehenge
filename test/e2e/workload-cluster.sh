@@ -1,120 +1,4 @@
 #!/bin/sh
-# End-to-end test of one Kubehenge ClusterClass on a Proxmox VE host, against a running management
-# cluster: create a cluster trusting an OpenID issuer, hardened to the CIS benchmark and enforcing
-# Pod Security's restricted level, check sign-in through it, Kubehenge's conditions on it, its
-# machines' boot logs, its support bundle, the controller's health and metrics, its nodes against
-# the benchmark, its
-# cloud controller manager, ingress controller, Gateway API, load balancer and persistent volumes,
-# what the health page's read-only identities may see in it, that the shared Headlamp's sign-in
-# identities are there for the interface's namespaces alone and do no more than they should, switch
-# Headlamp (and its read-only access for everyone), Kyverno, Istio (a namespace's traffic over mutual TLS
-# and a waypoint's layer 7 rule), monitoring (every
-# component scraped with its server verified) and logs (a pod's lines, and with the node collector
-# the journal and the audit log, read in Loki through Grafana) on and off, back a namespace with a
-# volume and a Secret up with Velero to an S3 store the test serves, check the store holds the
-# backup encrypted, delete the namespace and restore it alone of the backup's, restore one kind and
-# read the restore's results as the interface does, delete a backup, restore without the volumes'
-# data, check which clusters' backups a cluster may read and read a deleted one's, switch
-# certificates on (from the cluster's own CA, then from
-# an ACME server over DNS-01 and over HTTP-01) and GitOps (Flux, then Argo CD, syncing a repository
-# on a Git server in the cluster through a deploy key), on Talos upgrade the nodes in place to a
-# newer Talos release with every add-on on, switch backups, certificates and GitOps off, take an
-# etcd snapshot into the same store, read it back and restore etcd from it through the guest agent
-# (on Talos through the Talos API), on RKE2 and k3s have the servers upload a snapshot of their
-# own there and switch that off, switch the load balancer off, scale its workers up and down,
-# upgrade it by one minor version (for RKE2 and k3s with the first new server's join refused at
-# first), replace a node that dies, delete it, and check that nothing of it is left on Proxmox VE.
-#
-#   test/e2e/workload-cluster.sh <ClusterClass> <version> <upgrade version>
-#
-# KUBECONFIG points at the management cluster. KUBEHENGE_PROXMOX_URL and KUBEHENGE_PROXMOX_TOKEN
-# (user@realm!name=secret) reach Proxmox VE with rights to inspect everything, to destroy one of
-# the cluster's VMs, standing in for a node that dies, and to run commands in its VMs through the
-# guest agent (VM.GuestAgent.Unrestricted); KUBEHENGE_PROXMOX_CA is the API's CA if the
-# system does not trust it. The cluster's network and storage:
-#   KUBEHENGE_E2E_BRIDGE, KUBEHENGE_E2E_ADDRESSES (comma-separated ranges or networks),
-#   KUBEHENGE_E2E_PREFIX, KUBEHENGE_E2E_GATEWAY, KUBEHENGE_E2E_DNS (comma-separated),
-#   KUBEHENGE_E2E_ENDPOINT (the control plane's virtual IP), KUBEHENGE_E2E_STORAGE,
-#   KUBEHENGE_E2E_LOAD_BALANCER_ADDRESSES (comma-separated, unused, on the nodes' network and
-#   reached from the machine running this test). KUBEHENGE_E2E_LOAD_BALANCER is the load balancer,
-#   metallb (default) or kube-vip.
-# KUBEHENGE_E2E_CONTROL_PLANE_MEMORY and KUBEHENGE_E2E_WORKER_MEMORY (MiB),
-# KUBEHENGE_E2E_CONTROL_PLANE_CORES and KUBEHENGE_E2E_WORKER_CORES size the nodes; the memory, and
-# the worker's cores, are by default the least the class lets each have with the add-ons.
-# KUBEHENGE_E2E_RESTARTS=report prints restarts while every
-# add-on is on instead of failing, for a host whose KVM lacks pause-loop exiting: there guests that
-# outnumber its CPUs starve each other, whatever their sizes.
-# KUBEHENGE_E2E_NODE_OS is the nodes' operating system as one word, such as rocky-10, whose
-# template has to exist; unset, the class's default applies. Talos nodes run Talos and take none.
-# KUBEHENGE_E2E_IP_FAMILIES, IPv4,IPv6 or IPv6,IPv4 (the first is primary), makes the cluster
-# dual-stack and adds the checks that nodes, pods, Services and load balancers hold both. It needs
-# KUBEHENGE_E2E_IPV6_PREFIX, KUBEHENGE_E2E_IPV6_GATEWAY, KUBEHENGE_E2E_IPV6_DNS,
-# KUBEHENGE_E2E_IPV6_ENDPOINT (the control plane's virtual IP when IPv6 is first),
-# KUBEHENGE_E2E_IPV6_ADDRESSES and KUBEHENGE_E2E_IPV6_LOAD_BALANCER_ADDRESSES, on the nodes' network
-# like their IPv4 counterparts. With IPv6 first, the machine running this test reaches that network.
-# With -fips after the release (rocky-10-fips, RKE2 on canal alone) the nodes run in FIPS mode, and
-# the test checks each one's kernel, policy and RKE2's BoringCrypto binaries.
-# KUBEHENGE_E2E_CIS=false creates the cluster without CIS hardening, the class's default, and leaves
-# the benchmark out; by default the cluster is hardened and its nodes checked against it.
-# KUBEHENGE_E2E_CNI chooses the CNI (required by kubeadm). KUBEHENGE_E2E_PODS and
-# KUBEHENGE_E2E_SERVICES set the cluster's pod and service ranges, which must not overlap the nodes'
-# network; unset, the distribution's defaults apply.
-# KUBEHENGE_E2E_OIDC_ADDRESS is an IPv4 address of the machine running this test that the cluster's
-# nodes reach; the test serves an OpenID issuer there, on KUBEHENGE_E2E_OIDC_PORT (default 8943),
-# which the cluster trusts. Needs openssl, python3 and ssh-keygen.
-# KUBEHENGE_E2E_DATASTORE_ALLOCATE=1 switches the CSI plugin's newest release on and off again, on a
-# KUBEHENGE_E2E_STORAGE that the management cluster, the templates and other clusters leave alone,
-# with a management cluster that lets clusters choose it; KUBEHENGE_E2E_LOCAL_STORAGE names one of
-# the management cluster's storages, which a cluster asking for it is refused.
-# KUBEHENGE_E2E_BACKUP_TARGET names a backup target the management cluster was set up with whose
-# endpoint is on this machine, at an https:// address the cluster's nodes reach; the test serves
-# SeaweedFS's S3 gateway there with KUBEHENGE_E2E_BACKUP_CERT and KUBEHENGE_E2E_BACKUP_KEY, which
-# KUBEHENGE_E2E_BACKUP_CA, the target's CA, signed. KUBEHENGE_E2E_BACKUP_OTHER_TARGET names
-# another target of the management cluster's, which nothing backs up to, to check that a cluster
-# backing up there may not read this cluster's backups. The etcd snapshots go to the same target; the
-# management cluster restores etcd through the guest agent (etcd_restore; Talos clusters through
-# their Talos API either way), and Go builds the
-# kubehenge command that decrypts a snapshot.
-# KUBEHENGE_E2E_HA_GROUPS=1 checks the cloud controller manager's HA group labels, which a cluster
-# has by default where the management cluster leaves them on, then switches them off and on again;
-# the test makes an HA node-affinity rule over every node, which needs Proxmox VE 9, and removes it
-# again.
-# KUBEHENGE_E2E_NAMESPACE names one of the namespaces the management cluster's
-# extra_cluster_namespaces gives the web interface: the cluster is then created there with the
-# interface's own account, as the interface creates one in a namespace of its creator's choice, and
-# the namespace is left in place; with the management cluster's headlamp_sign_in, the cluster gets
-# the shared Headlamp's sign-in identities there. Unset, the cluster gets a namespace of its own,
-# created and deleted with it, and none of those identities.
-# KUBEHENGE_E2E_VOLUME_SNAPSHOTS=1 switches volume snapshots on, takes a snapshot of a volume with
-# data, restores it into a new one and clones the volume, and checks the data in both; has the proxy
-# refuse a copy of a volume that is not the cluster's, checks that a deleted snapshot's copy goes
-# from its holder VM, and switches them off again, on a KUBEHENGE_E2E_STORAGE local to each node.
-# KUBEHENGE_E2E_REGISTRY, when set, is the plain-HTTP registry the controller's image under test was
-# pushed to by its ghcr.io path. Every cluster's nodes pull ghcr.io's images from it first, through
-# the cluster's registryMirrors, for the CSI proxy that runs from that image.
-# KUBEHENGE_E2E_NODE_PROXY_URL, when set, is the proxy the cluster's nodes and add-ons go through
-# (egressProxy), with KUBEHENGE_E2E_NO_PROXY's exceptions, as a user sets it where the management
-# side's proxy asks for credentials. Unset, they take the management side's proxy.
-# KUBEHENGE_E2E_TALOS_VERSION and KUBEHENGE_E2E_TALOS_UPGRADE are, for kubehenge-talos, the Talos
-# release the cluster starts on and a newer one its nodes are upgraded to in place, both with a
-# template in the template pool. Talos has no SSH, no systemd and no guest agent that runs commands:
-# the steps that read a node from inside read it through Talos's API, with talosctl and the
-# cluster's talosconfig, or are left out. The datacenter firewall is on while talosctl reads the nodes
-# after they start and after their upgrade, so the class's default firewall is what lets it in.
-# KUBEHENGE_E2E_MANAGEMENT_DIR, when set, is the root configuration the management cluster was applied
-# from, with the providers held back (providers-behind.sh): once the cluster is reconciled, the test
-# applies the tested set there, with the cluster running, and checks that the providers are at it
-# and that the cluster is reconciled still. Its environment is the one the first apply ran in.
-# KUBEHENGE_E2E_PART runs part of the test, for a machine whose memory holds the guests of only one:
-# lifecycle sizes the nodes at the least the class lets them have with the add-ons a cluster starts
-# with, and switches on no other; addons-a, addons-b, addons-c but on k3s and addons-d on RKE2 each
-# size them for a group of the add-ons, switch on that group alone and leave out every step that
-# replaces machines
-# (the distribution's own etcd upload, the load balancer switched off on k3s, scaling, the upgrade
-# and the dead worker). On RKE2 and k3s, etcd and machines split lifecycle in two: etcd leaves out
-# the load balancer switched off, scaling, the upgrade and the paused, expiring and dead workers,
-# and machines the etcd snapshot, its restore and the distribution's own upload. Unset, the test runs
-# whole.
 set -eu
 
 class=${1:?usage: $0 <ClusterClass> <version> <upgrade version>}
@@ -129,7 +13,6 @@ upgrade=${3:?usage: $0 <ClusterClass> <version> <upgrade version>}
 load_balancer=${KUBEHENGE_E2E_LOAD_BALANCER:-metallb}
 part=${KUBEHENGE_E2E_PART:-all}
 
-# etcdutl, which reads the etcd snapshots back.
 # renovate: datasource=github-release-attachments depName=etcd-io/etcd
 ETCD_VERSION=v3.7.4
 ETCD_SHA256=a0d47d07d081c12611fe69dc81a16ae8dd758401c0fe3a83d508823a1dac558e
@@ -156,19 +39,9 @@ case ${cis} in
 esac
 
 work=$(mktemp -d)
-# The kubehenge command as `make build` makes it, which CI has just run: Go's cache holds its
-# packages built so, while `go run` would build every one again with other flags, minutes on a cold
-# cache.
 make -s -C "$(dirname "$0")/../.." build > /dev/null
 kubehenge="$(dirname "$0")/../../dist/kubehenge"
 distribution=$(echo "${class}" | sed 's/^kubehenge-//')
-# The add-ons this run switches on, by their keys in the class's kubehenge.dev/addon-memory; argocd
-# stands for GitOps, Flux and then Argo CD. Logs read Loki through monitoring's Grafana, and the
-# certificates step serves Headlamp and Grafana, so those four share a group. docs/testing.md gives
-# each group's guests with the management node, per CNI, against the runner's room. k3s's control
-# plane grows least and keeps the other four together. kubeadm and
-# Talos split them in two. RKE2's least worker of 4096 MiB leaves its control plane the least room,
-# so it splits them in three.
 case ${part}-${distribution} in
     all-*) addons='headlamp kyverno istio monitoring logs backups certManager argocd' ;;
     lifecycle-* | etcd-rke2 | etcd-k3s | machines-rke2 | machines-k3s) addons='' ;;
@@ -184,14 +57,11 @@ case ${part}-${distribution} in
         exit 2
         ;;
 esac
-# The steps that replace machines run whole and in the lifecycle and machines parts only, and every
-# part but machines takes, restores and uploads etcd.
 case ${part} in
     all | lifecycle) restores_etcd=true replaces_machines=true ;;
     machines) restores_etcd=false replaces_machines=true ;;
     *) restores_etcd=true replaces_machines=false ;;
 esac
-# on <add-on>: whether this run switches the add-on on.
 on() {
     case " ${addons} " in
         *" $1 "*) ;;
@@ -207,13 +77,9 @@ recorder_pid=
 interface_pid=
 metrics_pid=
 health_pid=
-# The HA rule the nodes are labelled with, and the guest it needs.
 ha_rule=''
 ha_vmid=''
 ha_node=''
-# cni_state: what the CNI Kubehenge installed says of a failed test's cluster, which no collected log
-# keeps while it runs without restarts: the Tigera operator's status and last lines for Calico, and
-# the packets each Cilium agent drops in twenty seconds, with why, and Headlamp's last lines.
 cni_state() {
     case ${KUBEHENGE_E2E_CNI:-} in
         calico | cilium) ;;
@@ -233,9 +99,6 @@ cni_state() {
         KUBECONFIG=${work}/state kubectl -n kube-system exec "${agent}" -c cilium-agent -- timeout 20 cilium-dbg monitor --type drop > "${work}/drops-${agent##*/}" 2>&1 &
         monitors="${monitors} $!"
     done
-    # Traffic for the monitors to see while they listen: the request Headlamp's checks send, which
-    # crosses from the API server's host network to a pod and from the pod back to the API server.
-    # Talos's machined retries its log stream to the node collector on its own.
     sleep 3
     for _ in 1 2 3; do
         KUBECONFIG=${work}/state kubectl get --raw '/api/v1/namespaces/headlamp/services/http:headlamp:80/proxy/clusters/main/api/v1/pods?limit=1' > /dev/null 2>&1 || true
@@ -249,8 +112,6 @@ cni_state() {
     done
     KUBECONFIG=${work}/state kubectl -n headlamp logs deployment/headlamp --tail=30 2>&1 || true
 }
-# state_kubeconfig: the cluster's kubeconfig in ${work}/state for a failed test's state, read from
-# the management cluster, as a test can fail before it wrote its own.
 state_kubeconfig() {
     kubectl -n "${ns}" get secret "${name}-kubeconfig" -o jsonpath='{.data.value}' 2> /dev/null | base64 -d > "${work}/state"
 }
@@ -287,22 +148,17 @@ curl_ca=
 # shellcheck disable=SC2086 # curl_ca is empty or one option and its argument.
 pve() { curl -sS --fail ${curl_ca} -H "Authorization: PVEAPIToken=${KUBEHENGE_PROXMOX_TOKEN}" "$@"; }
 pve_get() { pve "${KUBEHENGE_PROXMOX_URL}/api2/json/$1"; }
-# pve_post <path> <curl options...>, pve_delete <path>: change Proxmox VE as its administrator.
 pve_post() {
     api_path=$1
     shift
     pve -X POST "$@" "${KUBEHENGE_PROXMOX_URL}/api2/json/${api_path}" > /dev/null
 }
 pve_delete() { pve -X DELETE "${KUBEHENGE_PROXMOX_URL}/api2/json/$1" > /dev/null; }
-# datacenter_firewall <0|1>: switches Proxmox VE's datacenter firewall, keeping in datacenter_before
-# the state before the first switch, which cleanup puts back.
 datacenter_before=
 datacenter_firewall() {
     [ -n "${datacenter_before}" ] || datacenter_before=$(pve_get cluster/firewall/options | jq -r '.data.enable // 0')
     pve -X PUT -d "enable=$1" "${KUBEHENGE_PROXMOX_URL}/api2/json/cluster/firewall/options" > /dev/null
 }
-# remove_ha_rule: takes the HA rule the nodes are labelled with, its resource and guest away again,
-# in the order Proxmox VE allows.
 remove_ha_rule() {
     [ -n "${ha_vmid}" ] || return 0
     pve_delete "cluster/ha/rules/${ha_rule}"
@@ -311,15 +167,11 @@ remove_ha_rule() {
     ha_vmid=''
 }
 wl() { KUBECONFIG="${work}/workload" kubectl "$@"; }
-# none_of <kubectl get arguments>: the workload cluster's list is read, and empty.
 none_of() {
     # shellcheck disable=SC2310 # polled; a failed read is a no.
     names=$(wl get "$@" -o name) && [ -z "${names}" ]
 }
 json_list() { printf '%s' "$1" | jq -R 'split(",")'; }
-# guest <node> <vmid> <command>: runs a shell command in a VM through its guest agent and prints its
-# output; fails when the command or the agent does. It is polled with set -e off, so each step
-# returns its own failure.
 guest() {
     request=$(jq -cn --arg c "$3" '{command: ["sh", "-c", $c]}')
     # shellcheck disable=SC2310 # guest is polled with set -e off, so a failed request is returned.
@@ -336,7 +188,6 @@ guest() {
     printf '%s' "${result}" | jq -r '.data."out-data" // ""'
     printf '%s' "${result}" | jq -e '.data.exitcode == 0' > /dev/null
 }
-# on_machines "<Machine names>" <command>: runs the command on those Machines' VMs.
 on_machines() {
     for m in $1; do
         pm=$(kubectl -n "${ns}" get machine "${m}" -o jsonpath='{.spec.infrastructureRef.name}')
@@ -345,14 +196,11 @@ on_machines() {
         guest "${pm_node}" "${pm_vmid}" "$2"
     done
 }
-# worker_calm: whether each worker's CPU pressure over the last 10 seconds is under 10%.
 worker_calm() {
     worker_machines=$(kubectl -n "${ns}" get machines -l cluster.x-k8s.io/deployment-name -o jsonpath='{.items[*].metadata.name}')
     [ -n "${worker_machines}" ] || return 1
     on_machines "${worker_machines}" "awk '/^some/ { split(\$2, a, \"=\"); exit a[2] >= 10 }' /proc/pressure/cpu"
 }
-# vm_cpuunits <set|restore>: sets each of the cluster's VMs to the highest CPU weight, keeping its
-# earlier one in a file ("node vmid weight" lines, weight empty when unset), or puts that back.
 vm_cpuunits() {
     if [ "$1" = set ]; then
         for m in $(kubectl -n "${ns}" get machines -o jsonpath='{.items[*].metadata.name}'); do
@@ -408,7 +256,6 @@ s.serve_forever()' "${work}/issuer" "${KUBEHENGE_E2E_OIDC_PORT:-8943}" "${work}/
 issuer_pid=$!
 until_true 30 "the issuer answers" curl -sS --fail --cacert "${work}/ca.crt" -o /dev/null "${issuer}/.well-known/openid-configuration"
 
-# id_token <audience> <key>: an ID token of the test issuer for e2e@example.org in group e2e.
 id_token() {
     now=$(date +%s)
     head=$(printf '{"alg":"RS256","kid":"e2e","typ":"JWT"}' | b64url)
@@ -417,9 +264,6 @@ id_token() {
     sig=$(printf '%s.%s' "${head}" "${body}" | openssl dgst -sha256 -sign "$2" | b64url)
     printf '%s.%s.%s' "${head}" "${body}" "${sig}"
 }
-# signed_in <token>: who the cluster's API server takes the token's bearer for, or nothing when it
-# refuses the token. Any other outcome fails the test, so an API server that cannot be reached never
-# passes for one that refuses.
 signed_in() {
     server=$(wl config view --minify -o jsonpath='{.clusters[0].cluster.server}')
     if out=$(kubectl --kubeconfig=/dev/null --server="${server}" \
@@ -435,8 +279,6 @@ signed_in() {
 check_sign_in() {
     wl config view --minify --raw -o jsonpath='{.clusters[0].cluster.certificate-authority-data}' | base64 -d > "${work}/workload-ca"
     until_true 600 "the API server is ready" sh -c "KUBECONFIG=${work}/workload kubectl get --raw /readyz >/dev/null 2>&1"
-    # Requests without credentials reach the health checks on kubeadm and Talos, whose join and API
-    # server probes need them, and nothing else; on RKE2 and k3s, nothing at all.
     server=$(wl config view --minify -o jsonpath='{.clusters[0].cluster.server}')
     for path in /readyz /version; do
         code=$(curl -sS --cacert "${work}/workload-ca" -o /dev/null -w '%{http_code}' "${server}${path}")
@@ -446,8 +288,6 @@ check_sign_in() {
         esac
         [ "${code}" = "${want}" ] || fail "a request without credentials to ${path} got ${code}, not ${want}"
     done
-    # Each answer is assigned before it is tested: a failure inside a substitution within a test
-    # would go unnoticed, while a failed assignment stops the test.
     token=$(id_token kubehenge-e2e "${work}/signing.key")
     got=$(signed_in "${token}")
     [ "${got}" = '{"user":"oidc:e2e@example.org","groups":["oidc:e2e"]}' ] || fail "an ID token signed in as ${got}"
@@ -466,7 +306,6 @@ check_sign_in() {
         fail "ServiceAccount tokens no longer work beside the identity provider"
 }
 
-# cluster_network: the Cluster's clusterNetwork, when the test sets pod or service ranges.
 cluster_network() {
     [ -n "${KUBEHENGE_E2E_PODS:-}${KUBEHENGE_E2E_SERVICES:-}" ] || return 0
     echo "  clusterNetwork:"
@@ -479,7 +318,6 @@ cluster_network() {
 }
 
 step "create ${ns}/${name} from ${class} at ${version}"
-# creator: kubectl as whoever creates the cluster, the interface's account in one of its namespaces.
 if [ -n "${KUBEHENGE_E2E_NAMESPACE:-}" ]; then
     kubectl -n kubehenge-system get configmap kubehenge-interface -o jsonpath='{.data.namespaces}' |
         jq -e --arg n "${ns}" 'index($n) > 0' > /dev/null || fail "the interface is not given namespace ${ns}"
@@ -493,7 +331,6 @@ if [ -n "${KUBEHENGE_E2E_NAMESPACE:-}" ]; then
     kubectl --kubeconfig "${creator_config}" config set-context interface --cluster=management --user=interface > /dev/null
     kubectl --kubeconfig "${creator_config}" config use-context interface > /dev/null
     creator() { kubectl --kubeconfig "${creator_config}" "$@"; }
-    # can-i answers no with a non-zero exit as well as on the word.
     in_namespace=$(kubectl --kubeconfig "${creator_config}" auth can-i create clusters.cluster.x-k8s.io -n "${ns}" || true)
     in_default=$(kubectl --kubeconfig "${creator_config}" auth can-i create clusters.cluster.x-k8s.io -n default || true)
     [ "${in_namespace}" = yes ] || fail "the interface may not create clusters in ${ns}"
@@ -506,9 +343,6 @@ network_spec=$(cluster_network)
 addresses=$(json_list "${KUBEHENGE_E2E_ADDRESSES}")
 dns_servers=$(json_list "${KUBEHENGE_E2E_DNS}")
 load_balancer_addresses=$(json_list "${KUBEHENGE_E2E_LOAD_BALANCER_ADDRESSES}")
-# The control plane's virtual IP is of the primary family. Steps that reach it by name or over HTTP
-# read endpoint, endpoint_record (the DNS record type), endpoint_family and endpoint_host (as a URL
-# or curl --resolve takes it).
 endpoint=${KUBEHENGE_E2E_ENDPOINT}
 endpoint_record=A
 endpoint_family=IPv4
@@ -545,11 +379,6 @@ if [ -n "${KUBEHENGE_E2E_CNI:-}" ]; then
     cni_variable=$(printf '      - name: cni\n        value: %s\n' "${KUBEHENGE_E2E_CNI}")
 fi
 talos_variable=
-# Every cluster's CSI plugin runs Kubehenge's proxy from Kubehenge's own image, which ghcr.io holds
-# only once released. The cluster's registryMirrors, as a user sets them, send ghcr.io's pulls to the
-# registry this build was pushed to first, and ghcr.io serves the rest.
-# Unset, the nodes take the management side's proxy, its exceptions and its authority. The
-# exceptions hold the lab's networks, and so the registry above, which the nodes reach past the proxy.
 site_proxy=
 if [ -n "${KUBEHENGE_E2E_NODE_PROXY_URL:-}" ]; then
     exceptions=$(printf '%s' "${KUBEHENGE_E2E_NO_PROXY:?}" | jq -Rc 'split(",")')
@@ -560,11 +389,9 @@ if [ -n "${KUBEHENGE_E2E_REGISTRY:-}" ]; then
     own_registry=$(printf '      - name: registryMirrors\n        value: [{registry: ghcr.io, endpoints: ["http://%s"]}]\n' "${KUBEHENGE_E2E_REGISTRY}")
 fi
 node_os=
-# node_release is the node OS word without its family, and without -fips.
 node_release=
 fips=false
 if [ "${distribution}" = talos ]; then
-    # Talos is its own OS: its class has no nodeOS variable.
     [ -z "${KUBEHENGE_E2E_NODE_OS:-}" ] || fail "Talos nodes run Talos, not ${KUBEHENGE_E2E_NODE_OS}"
     talos_from=${KUBEHENGE_E2E_TALOS_VERSION:?the Talos release the cluster starts on}
     talos_to=${KUBEHENGE_E2E_TALOS_UPGRADE:?the Talos release its nodes are upgraded to}
@@ -575,7 +402,6 @@ else
         jq -r '.spec.variables[] | select(.name == "nodeOS") | .schema.openAPIV3Schema.default | "\(.family)-\(.release)"')
     if [ -n "${KUBEHENGE_E2E_NODE_OS:-}" ]; then
         node_os=${KUBEHENGE_E2E_NODE_OS}
-        # A FIPS node OS is the release with -fips after it, as the CLI names it.
         case ${node_os} in
             *-fips) fips=true ;;
             *) ;;
@@ -590,34 +416,22 @@ else
 fi
 oidc=$(jq -cn --arg i "${issuer}" --rawfile ca "${work}/ca.crt" '[{issuerURL: $i, clientID: "kubehenge-e2e", certificateAuthority: $ca}]')
 class_json=$(kubectl -n kubehenge-system get clusterclass "${class}" -o json)
-# The add-ons the nodes are sized for: those this run switches on, and those on from the start, the
-# load balancer and Rancher's agent, which registers a cluster by default.
 # shellcheck disable=SC2086 # one add-on per word.
 sized_for=$(jq -cn '$ARGS.positional + ["loadBalancer", "rancherAgent"]' --args ${addons})
-# With GitOps the worker also holds what the test's own pods request, which the scheduler keeps for
-# them beside the add-ons' requests: Gitea and the agnhost pods the steps before it leave running.
-# The other steps' few agnhost pods fit in the room the add-ons' figures leave.
 sized_gitops=false
 # shellcheck disable=SC2310 # on only answers whether the run switches the add-on on.
 if on argocd; then
     sized_gitops=true
 fi
-# Unless set, the worker gets the least Kubehenge lets it have with those add-ons on, so that they
-# are seen to fit in it (worker_memory_for, common.sh). worker_need is what a worker uses itself,
-# which the balloon below keeps.
 release_mirror=$(release_mirror_variable)
 worker_need=$(worker_need_for "${class_json}" "${sized_for}" "${sized_gitops}" "${KUBEHENGE_E2E_CNI:-}")
 worker_memory=${KUBEHENGE_E2E_WORKER_MEMORY:-$(worker_memory_for "${class_json}" "${sized_for}" "${sized_gitops}" "${KUBEHENGE_E2E_CNI:-}")}
-# Its cores likewise, for the CPU a worker's own pods, what the cluster runs once and each add-on's
-# request, the GitOps engine that asks for more of the two.
 worker_cores=${KUBEHENGE_E2E_WORKER_CORES:-$(printf '%s' "${class_json}" | jq -r --argjson on "${sized_for}" '
     (.metadata.annotations["kubehenge.dev/addon-cpu"] | fromjson) as $addon
     | (.metadata.annotations["kubehenge.dev/node-cpu"] | fromjson) as $node
     | [(.spec.variables[] | select(.name == "workerMachine") | .schema.openAPIV3Schema.properties.cores.minimum),
         (($node.worker + ($node.workers // 0) + ([$on[] | if . == "argocd" then ([$addon.argocd, $addon.flux] | max) else $addon[.] end] | add)) / 1000 | ceil)]
     | max')}
-# The control plane's memory likewise: the least the class's sizing guide gives it beside one worker, or what
-# it uses itself with those add-ons and its CNI, whichever is more.
 control_plane_need=$(printf '%s' "${class_json}" | jq -r --argjson on "${sized_for}" --arg cni "${KUBEHENGE_E2E_CNI:-}" '
     (.metadata.annotations["kubehenge.dev/addon-control-plane-memory"] // "{}" | fromjson) as $grows
     | (.metadata.annotations["kubehenge.dev/cni-control-plane-memory"] // "{}" | fromjson) as $cnis
@@ -629,10 +443,6 @@ control_plane_memory=${KUBEHENGE_E2E_CONTROL_PLANE_MEMORY:-$(printf '%s' "${clas
         $need]
     | max')}
 echo "workers with ${worker_memory} MiB of memory and ${worker_cores} cores, the control plane with ${control_plane_memory} MiB"
-# KUBEHENGE_E2E_BALLOON_FILE: where the recorder (ci/guests.sh) finds the least memory each node's
-# balloon may take it down to. The nodes keep the sizes above, the class's own least, and give
-# memory back only while the runner is short of it: down to what Kubehenge's figures say they need.
-# A node's name starts with the cluster's, and a worker's goes on with -md-.
 if [ -n "${KUBEHENGE_E2E_BALLOON_FILE:-}" ]; then
     balloon_floor "${worker_need}" "${worker_memory}"
     worker_floor=${floor}
@@ -742,14 +552,11 @@ step "sign-in through the cluster's identity provider, tokens beside it"
 check_sign_in
 
 step "the cluster uses its pod and service ranges"
-# The Cluster's own, or else the class's defaults, as Kubehenge's controller reads them. Only the
-# defaults go to jq as an argument: the whole class is larger than Linux allows one argument to be.
 class_ranges=$(printf '%s' "${class_json}" | jq -c '.metadata.annotations |
     {pods: [.["kubehenge.dev/default-pods"]], services: [.["kubehenge.dev/default-services"]]}')
 ranges=$(kubectl -n "${ns}" get "cluster/${name}" -o json | jq -c --argjson class "${class_ranges}" '{
     pods: (.spec.clusterNetwork.pods.cidrBlocks // $class.pods),
     services: (.spec.clusterNetwork.services.cidrBlocks // $class.services)}')
-# outside <ranges JSON list> <addresses...>: prints the addresses outside every range.
 outside() { python3 -c 'import ipaddress, json, sys
 nets = [ipaddress.ip_network(n) for n in json.loads(sys.argv[1])]
 print(" ".join(a for a in sys.argv[2:] if not any(ipaddress.ip_address(a) in n for n in nets)))' "$@"; }
@@ -772,30 +579,23 @@ until_true 180 "control planes tainted" sh -c "KUBECONFIG=${work}/workload kubec
 nodes=$(wl get nodes -o json)
 printf '%s' "${nodes}" | jq -e '.items | all(.spec.providerID | startswith("proxmox://")) and all(.metadata.labels["topology.kubernetes.io/region"] != null and .metadata.labels["topology.kubernetes.io/zone"] != null)' > /dev/null ||
     fail "nodes lack provider IDs or topology labels"
-# Without an InternalIP the API server cannot reach the kubelets: no logs, exec or port-forward.
 printf '%s' "${nodes}" | jq -e '.items | all(any(.status.addresses[]; .type == "InternalIP"))' > /dev/null ||
     fail "nodes have no InternalIP"
 wl get nodes -L topology.kubernetes.io/region,topology.kubernetes.io/zone
 
 if [ "${distribution}" = talos ]; then
-    # talos_addresses: the address of each of the cluster's machines, where its Talos API answers.
     talos_addresses() {
         kubectl -n "${ns}" get machines -l "cluster.x-k8s.io/cluster-name=${name}" -o json |
             jq -r '.items[] | [.status.addresses[]? | select(.type == "InternalIP") | .address][0] // empty'
     }
-    # machine_address <Machine name>: that machine's address.
     machine_address() {
         kubectl -n "${ns}" get machine "$1" -o json | jq -r '[.status.addresses[]? | select(.type == "InternalIP") | .address][0] // empty'
     }
-    # talos_api <address> <talosctl arguments...>: the Talos API of the node at the address, with the
-    # cluster's talosconfig, asked directly rather than through a control plane.
     talos_api() {
         talos_address=$1
         shift
         talosctl --talosconfig "${work}/talosconfig" --endpoints "${talos_address}" --nodes "${talos_address}" "$@"
     }
-    # talos_read <address> <file...>: each line of the files on the node after its file's name, as
-    # grep -H prints them where the guest agent reads a node.
     talos_read() {
         read_address=$1
         shift
@@ -805,8 +605,6 @@ if [ "${distribution}" = talos ]; then
             printf '%s\n' "${read_lines}" | sed "s|^|${read_file}:|"
         done
     }
-    # talos_cpu <address>: the CPU the node sees, as the guest agent reads it elsewhere: its model,
-    # whether it has PCID, and the kernel's word on each vulnerability.
     talos_cpu() {
         # shellcheck disable=SC2310 # its failure is returned.
         cpu_info=$(talos_api "$1" read /proc/cpuinfo) || return 1
@@ -818,24 +616,19 @@ if [ "${distribution}" = talos ]; then
         # shellcheck disable=SC2086 # one file per word
         talos_read "$1" ${cpu_files}
     }
-    # talos_release <address>: the Talos release the node at the address says it runs.
     talos_release() {
         # shellcheck disable=SC2310 # its failure is returned.
         talos_version=$(talos_api "$1" version) || return 1
         printf '%s\n' "${talos_version}" | awk '/^Server:/ { server = 1 } server && $1 == "Tag:" { print $2 }'
     }
-    # machines_on_talos <release>: every Machine's node is Ready, its kubelet reporting the release.
     machines_on_talos() {
         talos_machines=$(kubectl -n "${ns}" get machines -l "cluster.x-k8s.io/cluster-name=${name}" -o json) || return 1
         printf '%s' "${talos_machines}" | jq -e --arg os "Talos ($1)" '.items | length > 0 and all(.status.nodeInfo.osImage == $os and
             any(.status.conditions[]?; .type == "NodeReady" and .status == "True"))' > /dev/null
     }
-    # talos_annotation <name>: the Cluster's kubehenge.dev/<name> annotation, empty without one.
     talos_annotation() {
         kubectl -n "${ns}" get "cluster/${name}" -o json | jq -r --arg a "kubehenge.dev/$1" '.metadata.annotations[$a] // ""'
     }
-    # trustd_dropped <address>: whether the runner's connection to trustd's port times out, as the
-    # firewall's drop does. trustd is for the nodes alone, so the firewall keeps it closed.
     trustd_dropped() {
         trustd_host=$1
         case ${trustd_host} in *:*) trustd_host="[${trustd_host}]" ;; *) ;; esac
@@ -854,7 +647,6 @@ if [ "${distribution}" = talos ]; then
     [ "${talos_image}" = "${talos_from}" ] || fail "the cluster's machines boot Talos '${talos_image}', not ${talos_from}"
     # shellcheck disable=SC2310 # a failed read fails the step.
     machines_on_talos "${talos_from}" || fail "the machines' kubelets do not all report Talos ${talos_from}"
-    # As the interface hands it out: the Secret Talos's providers keep beside the cluster.
     talosconfig=$(kubectl -n "${ns}" get secret "${name}-talosconfig" -o jsonpath='{.data.talosconfig}')
     [ -n "${talosconfig}" ] || fail "the cluster has no talosconfig"
     (
@@ -873,13 +665,10 @@ if [ "${distribution}" = talos ]; then
 fi
 
 step "every VM has Kubehenge's firewall rules for the serving ports, tcp/50000 on Talos alone"
-# vm_serving_ports: the ports of the VM's rules that Kubehenge wrote, as proto/port, sorted.
 vm_serving_ports() {
     pve_get "nodes/$1/qemu/$2/firewall/rules" |
         jq -c '[.data[] | select(.comment // "" | startswith("kubehenge:")) | "\(.proto // "")/\(.dport // .["icmp-type"] // .dest // .source)"]'
 }
-# serving_rules: whether every machine's VM holds the rules for the API, ingress, the NodePorts and
-# ICMP echo of both families, and Talos's API port exactly when the distribution is Talos.
 # shellcheck disable=SC2310 # polled; a failed read is the poll's answer.
 serving_rules() {
     for pm in $(kubectl -n "${ns}" get proxmoxmachines -l "cluster.x-k8s.io/cluster-name=${name}" -o jsonpath='{.items[*].metadata.name}'); do
@@ -897,19 +686,12 @@ serving_rules() {
 until_true 120 "every VM's serving-port rules" serving_rules
 
 step "Kubehenge reports the cluster reconciled and its machines settled"
-# cluster_condition <type> <status> <reason>: whether the Cluster has the condition so.
 cluster_condition() {
     kubectl -n "${ns}" get "cluster/${name}" -o json |
         jq -e --arg t "$1" --arg s "$2" --arg r "$3" 'any(.status.conditions[]?; .type == $t and .status == $s and .reason == $r)' > /dev/null
 }
 until_true 300 "KubehengeReady True" cluster_condition KubehengeReady True Reconciled
 until_true 600 "MachinesStalled False, settled" cluster_condition MachinesStalled False Settled
-# cluster_rolled: whether the Cluster rolls, scales and remediates nothing, its control plane and workers
-# run as many up-to-date, ready replicas as they want, and every Machine is Ready, and that has held for
-# roll_stable seconds, and the workload cluster's Nodes are exactly the ones the Machines name, each
-# Ready: a replaced machine's Node can outlive it, NotReady, until the cloud controller deletes it,
-# and a Job that tolerates everything lands on it. The roll may begin a little after the step before it returns, so a moment of
-# calm alone is not enough.
 roll_stable=60 rolled_since=
 cluster_rolled() {
     rolled_json=$(kubectl -n "${ns}" get "cluster/${name}" -o json) || return 1
@@ -951,8 +733,6 @@ if [ -n "${KUBEHENGE_E2E_MANAGEMENT_DIR:-}" ]; then
     until_true 300 "KubehengeReady True" cluster_condition KubehengeReady True Reconciled
     until_true 600 "MachinesStalled False, settled" cluster_condition MachinesStalled False Settled
     step "the cluster's machines rolled out to the upgraded providers' templates, and stable"
-    # The upgraded Cluster API computes the machine templates afresh and rotates those that differ,
-    # which replaces the machines one at a time. Later steps need the nodes that stay.
     until_true 1500 "nothing rolling out, every machine up to date and Ready for ${roll_stable}s" cluster_rolled
     echo "rolled out: ${seen}"
 fi
@@ -963,7 +743,6 @@ workers=$(kubectl -n "${ns}" get machines -l "cluster.x-k8s.io/cluster-name=${na
 if [ -z "${control_planes}" ] || [ -z "${workers}" ]; then
     fail "the cluster has control planes '${control_planes}' and workers '${workers}'"
 fi
-# expect <Machine> <log> <pattern>: one log the machine's boot log is to hold, checked below.
 expected=
 expect() {
     expected="${expected}$1	$2	$3
@@ -1003,8 +782,6 @@ else
         done
     fi
 fi
-# boot_logs_hold_all: reads every machine's boot log afresh into boot_log; whether each holds what
-# it is to.
 boot_logs_hold_all() {
     # shellcheck disable=SC2086 # one Machine per word
     boot_log=$(boot_logs "${ns}" "${name}" ${control_planes} ${workers})
@@ -1013,10 +790,6 @@ boot_logs_hold_all() {
         boot_log_shows "${boot_log}" "${m}" "${log}" "${pattern}" || exit 1
     done
 }
-# A node's copy of its journals is a snapshot: kubehenge-boot-log.timer writes it 15 s after the
-# last copy ends, and a copy on a small node busy starting its pods can take seconds more. A worker
-# read moments after it joined can have started its agent after the last copy, so the logs are read
-# again until each copy has caught up, for six of the timer's periods.
 caught_up=$(($(date +%s) + 90))
 # shellcheck disable=SC2310 # a copy that never catches up is reported below, log by log.
 until boot_logs_hold_all; do
@@ -1024,10 +797,6 @@ until boot_logs_hold_all; do
     [ "${now}" -lt "${caught_up}" ] || break
     sleep 15
 done
-# expect_boot_log <Machine> <log> <pattern>: the machine's boot log holds the log with a line
-# matching the pattern; when not, what was read, and on a node with a guest agent that runs commands
-# what SELinux denied there, the likeliest reason its agent could not read a file, and how the timer
-# that writes the boot log has run.
 expect_boot_log() {
     # shellcheck disable=SC2310 # its failure is reported below.
     if boot_log_shows "${boot_log}" "$@"; then
@@ -1066,9 +835,6 @@ done
 [ ! -e "${bundled}/objects/core/Secret" ] || fail "the bundle holds Secrets in objects/core/Secret"
 secret_objects=$(grep -rlx 'kind: Secret' "${bundled}" || true)
 [ -z "${secret_objects}" ] || fail "the bundle holds Secrets in ${secret_objects}"
-# The secrets the test knows of the cluster, one per line, which no file of the bundle may hold:
-# its Proxmox VE token, its admin kubeconfig's key, RKE2's and k3s's join token, kubeadm's bootstrap
-# tokens and the talosconfig's key.
 (
     umask 077
     {
@@ -1099,8 +865,6 @@ echo "none of the cluster's ${known} secrets the test knows is in the bundle"
 
 step "Kubehenge's controller: its health check, and its metrics for those allowed them alone"
 controller_pod=$(kubectl -n kubehenge-system get pods -l app.kubernetes.io/name=kubehenge-controller -o jsonpath='{.items[0].metadata.name}')
-# Its NetworkPolicy keeps every other pod, the API server's proxy among them, from the health port;
-# a port-forward reaches it from the pod's own network, as the kubelet's probes do.
 kubectl -n kubehenge-system port-forward "pod/${controller_pod}" 0:8081 > "${work}/health-forward.log" 2>&1 &
 health_pid=$!
 await_forward "${work}/health-forward.log" "${health_pid}"
@@ -1118,8 +882,6 @@ metrics_pid=$!
 await_forward "${work}/metrics-forward.log" "${metrics_pid}"
 metrics_port=${forward_port}
 metrics_host='kubehenge-controller-metrics.kubehenge-system.svc'
-# metrics_status [curl options...]: the HTTP status the metrics endpoint answers with, verified
-# against the controller's CA under the Service's name; its body in ${work}/metrics.
 metrics_status() {
     curl -sS --max-time 30 -o "${work}/metrics" -w '%{http_code}' --cacert "${work}/metrics-ca.crt" \
         --resolve "${metrics_host}:${metrics_port}:127.0.0.1" "$@" "https://${metrics_host}:${metrics_port}/metrics"
@@ -1135,19 +897,16 @@ reader_token=$(kubectl -n kubehenge-system create token "${reader}" --duration=1
 answer=$(metrics_status -H "Authorization: Bearer ${reader_token}")
 [ "${answer}" = 403 ] || fail "the metrics endpoint answers ${answer} to an account without kubehenge-metrics-reader, not 403"
 kubectl create clusterrolebinding "${reader}" --clusterrole kubehenge-metrics-reader --serviceaccount "kubehenge-system:${reader}" > /dev/null
-# The binding reaches the API server's authoriser within moments.
 read_metrics() {
     # shellcheck disable=SC2310 # polled with set -e off, so a failed request is only a retry.
     answer=$(metrics_status -H "Authorization: Bearer ${reader_token}") || return 1
     [ "${answer}" = 200 ]
 }
 until_true 60 "the metrics endpoint answers kubehenge-metrics-reader" read_metrics
-# The boot logs read above were counted.
 if ! grep -qE '^controller_runtime_reconcile_total\{controller="boot-logs",result="success"\} [1-9]' "${work}/metrics"; then
     grep '^controller_runtime_reconcile_total' "${work}/metrics" >&2 || true
     fail "the controller's metrics count no reconcile of boot logs"
 fi
-# Kubehenge's own, of the hook Cluster API calls on every change of a cluster's topology.
 grep -E '^kubehenge_hook_duration_seconds_count\{hook="generate-patches"\} [1-9]' "${work}/metrics" ||
     fail "the controller's metrics time no call of its generate-patches hook"
 kill "${metrics_pid}"
@@ -1157,8 +916,6 @@ kubectl -n kubehenge-system delete serviceaccount "${reader}" > /dev/null
 
 cni=$(kubectl -n "${ns}" get "cluster/${name}" -o json | jq -r '.spec.topology.variables[] | select(.name == "cni") | .value')
 
-# kube-bench carries no benchmark for Talos, whose components keep their configuration where none
-# of its checks look.
 if [ "${distribution}" != talos ] && [ "${cis}" = true ]; then
     step "the nodes pass the CIS Kubernetes Benchmark"
     cis_benchmark
@@ -1169,7 +926,6 @@ case ${cni} in
     cilium) wl -n kube-system rollout status daemonset/cilium --timeout=10m ;;
     calico) until_true 600 "calico-node" sh -c "KUBECONFIG=${work}/workload kubectl -n calico-system rollout status daemonset/calico-node --timeout=10s >/dev/null 2>&1" ;;
     canal) wl -n kube-system rollout status daemonset/rke2-canal --timeout=10m ;;
-    # k3s's flannel runs inside k3s itself, Talos's as a DaemonSet of its own.
     flannel) [ "${distribution}" != talos ] || wl -n kube-system rollout status daemonset/kube-flannel --timeout=10m ;;
     *) fail "no check for CNI ${cni}" ;;
 esac
@@ -1179,12 +935,8 @@ case ${cni} in
         printf '%s' "${nodes}" | jq -e '.items | all(.metadata.annotations | keys | any(startswith("flannel.alpha.coreos.com/")) | not)' > /dev/null ||
             fail "flannel runs beside ${cni}"
         ;;
-    # Canal, and k3s's and Talos's own CNI, carry flannel by design.
     *) ;;
 esac
-# agnhost_pod <namespace> <name> <args...>: an agnhost pod at Pod Security's restricted level,
-# which the cluster enforces; the image runs as root unless told otherwise. The overrides merge into
-# the container by its name. sh has no local variables, so its own carry its prefix.
 # Every fixture pod here has a memory request: a pod without one is best-effort, and Talos's OOM
 # controller kills those first on a full worker, which restarts it and fails the lane's restart check.
 agnhost_pod() {
@@ -1193,9 +945,6 @@ agnhost_pod() {
     shift 2
     wl -n "${agnhost_namespace}" run "${agnhost_name}" --image="${agnhost}" --override-type=strategic --overrides="${agnhost_overrides}" -- "$@"
 }
-# agnhost_deployment <namespace> <name> <args...>: one agnhost pod as agnhost_pod makes it, kept by
-# a Deployment labelled app=<name>, for a pod that has to outlive a drain of its node. Its pods take
-# <name> as their host name, which netexec answers with.
 agnhost_deployment() {
     agnhost_namespace=$1 agnhost_name=$2
     shift 2
@@ -1217,9 +966,6 @@ wl -n e2e-policy wait --for=condition=Ready pod/server pod/client --timeout=5m
 server_ip=$(wl -n e2e-policy get pod server -o jsonpath='{.status.podIP}')
 connect() { KUBECONFIG=${work}/workload kubectl -n e2e-policy exec client -- /agnhost connect "${server_ip}:8080" --timeout=3s 2>&1; }
 reaches() { connect > /dev/null; }
-# Calico and Cilium drop the packets, so the attempt times out; k3s's own policy controller
-# (kube-router) rejects them, so it is refused, which with the server still running is the policy
-# too. Any other failure, a failing exec among them, does not count as blocked.
 blocked() { connect | grep -qxE 'TIMEOUT|REFUSED'; }
 until_true 120 "the client reaches the server" reaches
 wl -n e2e-policy apply -f - << 'EOF'
@@ -1238,9 +984,6 @@ wl -n e2e-policy wait --for=condition=Ready pod/server --timeout=10s > /dev/null
 wl delete namespace e2e-policy --wait=false
 
 step "the health page's identities see a crash loop, and nothing they need not"
-# identity_kubeconfig <health | health-logs | headlamp-issuer>: a kubeconfig of the token
-# Kubehenge's controller keeps beside the cluster, written to a file only this user reads rather
-# than passed as an argument.
 identity_kubeconfig() {
     identity_secret=$(kubectl -n "${ns}" get "secret/${name}-$1" -o json 2> /dev/null) || return 1
     (
@@ -1253,7 +996,6 @@ identity_kubeconfig() {
 }
 until_true 300 "the health identities' tokens beside the cluster" identity_kubeconfig health
 identity_kubeconfig health-logs
-# refused <identity> <can-i arguments...>: the identity may not do it.
 refused() {
     refused_identity=$1
     shift
@@ -1261,15 +1003,12 @@ refused() {
     [ "${refused_answer}" = no ] || fail "${refused_identity} may $*"
 }
 new_namespace wl e2e-health
-# An unknown command makes agnhost exit at once, so the pod restarts until it backs off.
 agnhost_pod e2e-health crasher no-such-command
 crash_seen() {
     crash_pod=$(KUBECONFIG="${work}/health" kubectl -n e2e-health get pod crasher -o json 2> /dev/null) || return 1
     printf '%s' "${crash_pod}" | jq -e '.status.containerStatuses[0].state.waiting.reason == "CrashLoopBackOff"' > /dev/null
 }
 until_true 300 "the health identity sees the pod crash-looping" crash_seen
-# How long the pod took to start and how often it restarted before it was seen, which is where a slow
-# step lost its time.
 printf '%s' "${crash_pod}" | jq -r '"crash-looping \(now - (.metadata.creationTimestamp | fromdate) | floor) s after the pod was made, after \(.status.containerStatuses[0].restartCount) restarts"'
 wl -n e2e-health get events --sort-by=.lastTimestamp -o custom-columns=AT:.lastTimestamp,REASON:.reason,MESSAGE:.message --no-headers | cut -c1-200
 health_ready=$(KUBECONFIG="${work}/health" kubectl get --raw /readyz) ||
@@ -1281,9 +1020,6 @@ refused health create pods -n e2e-health
 refused health delete nodes
 refused health-logs list pods -n e2e-health
 refused health-logs get secrets -n kube-system
-# Raw, as kubectl logs would first read the pod, which this identity may not. As the health page
-# reads: first the newest run, the crash, which the kubelet keeps. A restart just begun makes that a
-# run with nothing written yet, and then the run before it tells why.
 crash_log=$(KUBECONFIG="${work}/health-logs" kubectl get --raw "/api/v1/namespaces/e2e-health/pods/crasher/log") ||
     fail "the logs identity cannot read the pod's log"
 if [ -z "${crash_log}" ]; then
@@ -1303,8 +1039,6 @@ case " ${headlamp_namespaces} " in
 esac
 if [ -n "${signed_in}" ]; then
     until_true 300 "the Headlamp issuer's token beside the cluster" identity_kubeconfig headlamp-issuer
-    # The issuer makes the Headlamp account's tokens, as the interface does for a session, and
-    # nothing else; a token made acts as cluster-admin.
     (
         umask 077
         KUBECONFIG="${work}/headlamp-issuer" kubectl -n kube-system create token kubehenge-headlamp --duration=10m > "${work}/headlamp-token" ||
@@ -1335,30 +1069,22 @@ agnhost_pod e2e-ingress web netexec --http-port=8080
 wl -n e2e-ingress expose pod web --port=80 --target-port=8080
 wl -n e2e-ingress create ingress web --rule='e2e.test/*=web:80'
 wl -n e2e-ingress wait --for=condition=Ready pod/web --timeout=5m
-# served <address> [host name]: whether the address serves the web pod at the host name, e2e.test
-# unless given; netexec answers /hostname with its pod's name.
 served() {
     served_host=$1
     case ${served_host} in *:*) served_host="[${served_host}]" ;; *) ;; esac
     served_answer=$(curl -sS --max-time 5 -H "Host: ${2:-e2e.test}" "http://${served_host}/hostname" 2> /dev/null) || return 1
     [ "${served_answer}" = web ]
 }
-# The Gateway API's objects, as <kind>/<name>: its CRDs and the admission policy beside them.
 gateway_api_version=$(sed -n 's/^GATEWAY_API_TAG := //p' "$(dirname "$0")/../../Makefile")
 gateway_api_objects=
 for gateway_api_crd in backendtlspolicies gatewayclasses gateways grpcroutes httproutes listenersets referencegrants tcproutes tlsroutes udproutes; do
     gateway_api_objects="${gateway_api_objects} CustomResourceDefinition/${gateway_api_crd}.gateway.networking.k8s.io"
 done
 gateway_api_objects="${gateway_api_objects} ValidatingAdmissionPolicy/safe-upgrades.gateway.networking.k8s.io ValidatingAdmissionPolicyBinding/safe-upgrades.gateway.networking.k8s.io"
-# gateway_api_say <reason>: says why the Gateway API is not as it should be yet, once per reason,
-# as the checks below are polled.
 gateway_api_say() {
     [ "$1" = "${gateway_api_reason:-}" ] || printf 'the Gateway API: %s\n' "$1" >&2
     gateway_api_reason=$1
 }
-# gateway_api_shipped: the Gateway API's objects the latest revision of every Helm release ships,
-# where that revision is deployed, one per line as "<namespace>/<release> <kind> <name> <Gateway API
-# release>". Helm keeps a release gzipped and in base64, within the Secret's own base64.
 gateway_api_shipped() {
     # shellcheck disable=SC2310 # polled with set -e off, so a failed read is only a retry.
     gateway_api_revisions=$(wl get secret -A -l owner=helm -o json) || return 1
@@ -1380,12 +1106,6 @@ gateway_api_shipped() {
                     END { emit() }' || exit 1
         done
 }
-# gateway_api_held: every object of the Gateway API is held once. One that a Helm release ships is
-# that release's alone: no other release ships it, its annotations name that release, and it is of
-# the Gateway API release the chart ships, which nothing has replaced. One that no Helm release
-# ships is of Kubehenge's release or newer. The admission policy goes with the CRDs: Kubehenge keeps
-# it only on kubeadm and Talos, beside CRDs no Helm release ships, so that it never refuses the CRDs
-# a chart brings.
 gateway_api_held() {
     # shellcheck disable=SC2310 # polled with set -e off, so a failed read is only a retry.
     gateway_api_shipping=$(gateway_api_shipped) || return 1
@@ -1439,15 +1159,11 @@ gateway_api_held() {
         esac
     done
 }
-# The Gateway API chart of the distribution's own that the releases the test upgrades RKE2 and k3s
-# to have, which adopts what the Traefik CRD chart of the release before left behind.
 case ${distribution} in
     rke2) gateway_api_chart=rke2-gateway-api-crd ;;
     k3s) gateway_api_chart=gateway-api-crd ;;
     *) gateway_api_chart= ;;
 esac
-# gateway_api_chart_holds: the distribution's own Gateway API chart is installed and ships every
-# object of the Gateway API.
 gateway_api_chart_holds() {
     # shellcheck disable=SC2310 # polled with set -e off, so a failed read is only a retry.
     wl -n kube-system get helmchart "${gateway_api_chart}" > /dev/null 2>&1 || {
@@ -1459,17 +1175,14 @@ gateway_api_chart_holds() {
     for gateway_api_object in ${gateway_api_objects}; do
         printf '%s\n' "${gateway_api_shipping}" | awk -v r="kube-system/${gateway_api_chart}" -v k="${gateway_api_object%%/*}" -v n="${gateway_api_object#*/}" \
             '$1 == r && $2 == k && $3 == n { found = 1 } END { exit !found }' || {
-                # The release's revisions and their status tell a job that never ran from a chart without the object.
-                # shellcheck disable=SC2310 # polled with set -e off, so a failed read only leaves the note empty.
-                gateway_api_revisions=$(wl -n kube-system get secret -l "owner=helm,name=${gateway_api_chart}" -o json 2> /dev/null |
-                    jq -r '[.items[].metadata.labels] | sort_by(.version | tonumber) | map("v\(.version) \(.status)") | join(", ")' 2> /dev/null) || gateway_api_revisions=
-                gateway_api_say "the latest revision of ${gateway_api_chart} is not deployed, or does not ship ${gateway_api_object} (revisions: ${gateway_api_revisions:-none read})"
-                return 1
-            }
+            # shellcheck disable=SC2310 # polled with set -e off, so a failed read only leaves the note empty.
+            gateway_api_revisions=$(wl -n kube-system get secret -l "owner=helm,name=${gateway_api_chart}" -o json 2> /dev/null |
+                jq -r '[.items[].metadata.labels] | sort_by(.version | tonumber) | map("v\(.version) \(.status)") | join(", ")' 2> /dev/null) || gateway_api_revisions=
+            gateway_api_say "the latest revision of ${gateway_api_chart} is not deployed, or does not ship ${gateway_api_object} (revisions: ${gateway_api_revisions:-none read})"
+            return 1
+        }
     done
 }
-# gateway_api_chart_job: the chart's install Job and the logs of its pods, which tell why a release
-# that is not deployed failed or why its Job never ran.
 gateway_api_chart_job() {
     printf '\n%s:\n' "helm-install-${gateway_api_chart}"
     # shellcheck disable=SC2310 # best effort: what can be read is printed, a failed read too.
@@ -1489,7 +1202,6 @@ gateway_programmed() {
 }
 node_addresses=$(wl get nodes -o jsonpath='{.items[*].status.addresses[?(@.type=="InternalIP")].address}')
 if [ -n "${ip_families}" ]; then
-    # Traefik serves the primary family on the nodes, so the other family's address is left out.
     primary_addresses=
     for address in ${node_addresses}; do
         case ${address} in
@@ -1529,14 +1241,12 @@ wl delete namespace e2e-ingress --wait=false
 step "a Service of type LoadBalancer answers on an address from the cluster's range, with ${load_balancer}"
 new_namespace wl e2e-lb
 agnhost_pod e2e-lb web netexec --http-port=8080
-# Off port 80, which Traefik holds on every node, so that k3s's servicelb can answer for it later.
 wl -n e2e-lb expose pod web --type=LoadBalancer --port=8080 --target-port=8080
 wl -n e2e-lb wait --for=condition=Ready pod/web --timeout=5m
 # shellcheck disable=SC2310 # polled with set -e off, so a failed request is only a retry.
 lb_ips() { lb_ip=$(wl -n e2e-lb get service web -o jsonpath='{.status.loadBalancer.ingress[*].ip}') && [ -n "${lb_ip}" ]; }
 until_true 600 "the Service given an address" lb_ips
 lb_ip=${lb_ip%% *}
-# in_range <comma-separated ranges, networks or addresses> <address>: whether the address is in one.
 in_range() { python3 -c 'import ipaddress, sys
 a = ipaddress.ip_address(sys.argv[2])
 def holds(e):
@@ -1548,7 +1258,6 @@ sys.exit(0 if any(holds(e) for e in sys.argv[1].split(",")) else 1)' "$@"; }
 # shellcheck disable=SC2310 # the answer is the status.
 in_range "${load_balancer_both}" "${lb_ip}" ||
     fail "the Service's ${lb_ip} is not from ${load_balancer_both}"
-# netexec answers /hostname with its pod's name.
 answers() {
     answers_host=$1
     case ${answers_host} in *:*) answers_host="[${answers_host}]" ;; *) ;; esac
@@ -1563,13 +1272,10 @@ fi
 
 if [ -n "${ip_families}" ]; then
     step "dual stack, ${ip_families} first: nodes, ranges, pods, Services and load balancers hold both families"
-    # jq filters over a list of addresses or ranges that give its families: in list order, in order
-    # of first appearance, and sorted.
     family_list='map(if contains(":") then "IPv6" else "IPv4" end) | join(",")'
     # shellcheck disable=SC2016 # $f is jq's variable.
     family_order='map(if contains(":") then "IPv6" else "IPv4" end) | reduce .[] as $f ([]; if index($f) then . else . + [$f] end) | join(",")'
     family_set='map(if contains(":") then "IPv6" else "IPv4" end) | sort | join(",")'
-    # The cloud controller manager sets a node's addresses, so they may follow its first reading.
     # shellcheck disable=SC2310 # polled with set -e off, so a failed read is only a retry.
     dual_nodes() {
         dual_bad=$(wl get nodes -o json | jq -r --arg f "${ip_families}" \
@@ -1615,8 +1321,6 @@ spec:
     - port: 8080
       targetPort: 8080
 EOF
-    # dual_has <kind/name> <jq list of addresses> <jq family filter> <families>: whether the filter
-    # gives the families for the object's addresses.
     # shellcheck disable=SC2310 # polled with set -e off, so a failed read is only a retry.
     dual_has() {
         dual_found=$(wl -n e2e-dual get "$1" -o json | jq -r "$2 | ${3}") || return 1
@@ -1627,7 +1331,6 @@ EOF
         dual_has pod/web '[.status.podIPs[]?.ip]' "${family_list}" "${ip_families}"
     until_true 120 "the Service has a ClusterIP of each family, ${ip_families} first" \
         dual_has service/web '[.spec.clusterIPs[]?]' "${family_list}" "${ip_families}"
-    # The load balancer implementation may list the families in either order.
     until_true 600 "the LoadBalancer Service has an external address of each family" \
         dual_has service/web-lb '[.status.loadBalancer.ingress[]?.ip]' "${family_set}" IPv4,IPv6
     for dual_ip in $(wl -n e2e-dual get service web-lb -o jsonpath='{.status.loadBalancer.ingress[*].ip}'); do
@@ -1646,12 +1349,10 @@ owned() {
     first_node=$(pve_get nodes | jq -r '.data[0].node')
     pve_get "nodes/${first_node}/storage/${KUBEHENGE_E2E_STORAGE}/content?content=images&vmid=${owner}" | jq '.data | length'
 }
-# volume_node_is <node>: the cluster records the node as holding one of its volumes.
 volume_node_is() {
     kubectl -n "${ns}" get "cluster/${name}" -o json |
         jq -e --arg n "$1" '(.metadata.annotations["kubehenge.dev/volume-nodes"] // "") | split(",") | index($n) != null' > /dev/null
 }
-# persistent_volume: a pod writes to a volume of its own, which goes again with its claim.
 persistent_volume() {
     wl apply -f - << 'EOF'
 apiVersion: v1
@@ -1700,7 +1401,6 @@ EOF
     pv=$(wl -n default get pvc e2e -o jsonpath='{.spec.volumeName}')
     volume=$(wl get pv "${pv}" -o jsonpath='{.spec.csi.volumeHandle}')
     printf 'volume %s\n' "${volume}"
-    # On storage local to each node the cluster records the volume's node, where it keeps a worker.
     storage_config=$(pve_get "storage/${KUBEHENGE_E2E_STORAGE}")
     shared=$(printf '%s' "${storage_config}" | jq '.data.shared // 0')
     if [ "${shared}" = 0 ]; then
@@ -1713,7 +1413,6 @@ EOF
     owned_volumes=$(owned)
     [ "${owned_volumes}" -ge 1 ] || fail "no volume owned by the volume owner VM ${owner}"
     wl -n default delete pod/e2e pvc/e2e --wait --timeout=5m
-    # The CSI plugin retries a failed deletion with a back-off of up to five minutes.
     until_true 600 "volume deleted" none_of pv
     owned_volumes=$(owned)
     [ "${owned_volumes}" = 0 ] || fail "the volume is still on ${KUBEHENGE_E2E_STORAGE}"
@@ -1722,7 +1421,6 @@ EOF
 step "a persistent volume from the Proxmox VE CSI plugin"
 persistent_volume
 
-# set_variable <name> <JSON value>: sets one of the Cluster's topology variables.
 set_variable() {
     until_true 120 "cluster/${name} read" read_cluster "${name}"
     vars=$(printf '%s' "${cluster_json}" |
@@ -1732,8 +1430,6 @@ set_variable() {
 
 if [ "${KUBEHENGE_E2E_DATASTORE_ALLOCATE:-}" = 1 ]; then
     : "${KUBEHENGE_E2E_LOCAL_STORAGE:?}"
-    # The plugin's two releases, by the version of the controller image the controller's chart
-    # values name for each.
     controller_args=$(kubectl get deployments -A -o json |
         jq -c '[.items[].spec.template.spec.containers[].args // [] | select(any(startswith("--csi-newest-chart=")))][0]')
     release_of() {
@@ -1744,14 +1440,11 @@ if [ "${KUBEHENGE_E2E_DATASTORE_ALLOCATE:-}" = 1 ]; then
     held=$(release_of csi)
     [ -n "${newest}" ] && [ -n "${held}" ] && [ "${newest}" != "${held}" ] ||
         fail "the controller names no two releases of the CSI plugin: '${newest}' and '${held}'"
-    # allocate_is <true|false>: whether the cluster's token holds Datastore.Allocate on its storage.
     allocate_is() {
         # shellcheck disable=SC2310 # polled; a failed read is a no.
         perms=$(cluster_get "access/permissions?path=/storage/${KUBEHENGE_E2E_STORAGE}") || return 1
         printf '%s' "${perms}" | jq -e --argjson want "$1" '([.data[] | has("Datastore.Allocate")] | any) == $want' > /dev/null
     }
-    # csi_at <version>: every pod of the CSI plugin runs its images at the version, and is ready.
-    # Until then the plugin's HelmReleaseProxy says why Helm did not install or upgrade it.
     csi_at() {
         # shellcheck disable=SC2310 # polled; a failed read is a no.
         wl get pods -A -o json | jq -e --arg v "$1" '
@@ -1765,8 +1458,6 @@ if [ "${KUBEHENGE_E2E_DATASTORE_ALLOCATE:-}" = 1 ]; then
                 select(.type == "Ready" and .status != "True") | .message] | first // empty' | cut -c1-400)
         return 1
     }
-    # refused_with <message> <storage> <csi value>: a second cluster beside this one, on the storage
-    # and with the csi variable, is refused for the reason.
     refused_with() {
         other=$(kubectl -n "${ns}" get "cluster/${name}" -o json | jq -c --arg s "$2" --argjson c "$3" '
             {apiVersion, kind, metadata: {name: "e2e-refused", namespace: .metadata.namespace},
@@ -1794,9 +1485,6 @@ if [ "${KUBEHENGE_E2E_DATASTORE_ALLOCATE:-}" = 1 ]; then
 fi
 
 if [ "${KUBEHENGE_E2E_VOLUME_SNAPSHOTS:-}" = 1 ]; then
-    # csi_controller_is <true|false>: the CSI plugin's controller is rolled out reading its
-    # configuration through the proxy, with the snapshot sidecar beside it or without, and the proxy
-    # making copies or reaching Proxmox VE directly.
     csi_controller_is() {
         # shellcheck disable=SC2310 # polled; a failed read is a no.
         deployments=$(wl -n kube-system get deployments -o json) || return 1
@@ -1812,8 +1500,6 @@ if [ "${KUBEHENGE_E2E_VOLUME_SNAPSHOTS:-}" = 1 ]; then
                 (.status.updatedReplicas // 0) == .spec.replicas and (.status.readyReplicas // 0) == .spec.replicas and
                 (.status.replicas // 0) == .spec.replicas)' > /dev/null
     }
-    # proxied: the plugin's configuration for the proxy names the cluster's own token and the proxy on
-    # the loopback, and neither root@pam nor any password.
     proxied() {
         # shellcheck disable=SC2310 # polled; a failed read is a no.
         config=$(wl -n kube-system get secret kubehenge-proxmox-proxied -o jsonpath='{.data.csi\.yaml}' 2> /dev/null) || return 1
@@ -1823,14 +1509,11 @@ if [ "${KUBEHENGE_E2E_VOLUME_SNAPSHOTS:-}" = 1 ]; then
             printf '%s\n' "${decoded}" | grep -q '^  token_id: ' &&
             ! printf '%s\n' "${decoded}" | grep -qE 'root@pam|username|password'
     }
-    # csi_controller_pod: the name of the CSI plugin's controller's running pod, with the proxy.
     csi_controller_pod() {
         wl -n kube-system get pods -o json | jq -er '
             [.items[] | select(.status.phase == "Running" and any(.spec.initContainers[]?; .name == "kubehenge-csi-proxy"))] |
             first | .metadata.name'
     }
-    # copied <volume name part> <count>: the proxy logged at least count copies whose name, as the
-    # plugin asked for it, has the part.
     copied() {
         # shellcheck disable=SC2310 # polled; a failed read is a no.
         pod=$(csi_controller_pod) || return 1
@@ -1839,7 +1522,6 @@ if [ "${KUBEHENGE_E2E_VOLUME_SNAPSHOTS:-}" = 1 ]; then
         printf '%s\n' "${log}" | jq -Rsce --arg part "$1" --argjson n "$2" '
             [split("\n")[] | fromjson? | select(.msg == "copied a volume" and (.volume | contains($part)))] | length >= $n' > /dev/null
     }
-    # holder_vms: the cluster's holder VMs, as {vmid, node}, by the name beside the volume owner's.
     holder_vms() {
         # shellcheck disable=SC2310 # polled; a failed read is a no.
         all=$(pve_get "pools?poolid=${pool_uri}") || return 1
@@ -1848,7 +1530,6 @@ if [ "${KUBEHENGE_E2E_VOLUME_SNAPSHOTS:-}" = 1 ]; then
             ([$vms[] | select(.vmid == $o) | .name][0] | sub("-volumes$"; "-copies")) as $h |
             [$vms[] | select(.name == $h and .vmid != $o) | {vmid, node, status}]'
     }
-    # holders_ready: every holder VM is a stopped VM, and there is one at least.
     holders_ready() {
         # shellcheck disable=SC2310 # polled; a failed read is a no.
         vms=$(holder_vms) || return 1
@@ -1858,7 +1539,6 @@ if [ "${KUBEHENGE_E2E_VOLUME_SNAPSHOTS:-}" = 1 ]; then
         # shellcheck disable=SC2310 # polled; a failed read is a no.
         vms=$(holder_vms) && [ "${vms}" = '[]' ]
     }
-    # held: the volume IDs the holder VMs' disks are, one per line.
     held() {
         # shellcheck disable=SC2310 # a failed read fails the caller.
         vms=$(holder_vms) || return 1
@@ -1868,21 +1548,17 @@ if [ "${KUBEHENGE_E2E_VOLUME_SNAPSHOTS:-}" = 1 ]; then
                 return 1
         done
     }
-    # holds <count>: the holder VMs hold that many volumes.
     holds() {
         # shellcheck disable=SC2310 # polled; a failed read is a no.
         volumes=$(held) || return 1
         count=$(printf '%s' "${volumes}" | grep -c .) || true
         [ "${count}" = "$1" ]
     }
-    # holds_not <volume ID>: the holder VMs no longer hold the volume.
     holds_not() {
         # shellcheck disable=SC2310 # polled; a failed read is a no.
         volumes=$(held) || return 1
         ! printf '%s\n' "${volumes}" | grep -qxF "$1"
     }
-    # not_found <kubectl get arguments>: the object is not found, rather than out of reach for a
-    # moment.
     not_found() {
         # shellcheck disable=SC2310 # the request failing is the answer looked for.
         if answer=$(wl get "$@" 2>&1); then
@@ -1901,7 +1577,6 @@ if [ "${KUBEHENGE_E2E_VOLUME_SNAPSHOTS:-}" = 1 ]; then
         # shellcheck disable=SC2310 # polled; a failed read is a no.
         volumes=$(owned) && [ "${volumes}" = 0 ]
     }
-    # data_pod <name> <claim> <command>: runs a shell command against a volume, once.
     data_pod() {
         wl apply -f - << EOF
 apiVersion: v1
@@ -1968,8 +1643,6 @@ spec:
     requests:
       storage: 1Gi
 EOF
-    # 64 MiB of random data and its checksum, written and flushed, and the volume detached again
-    # before its snapshot and its clone are taken.
     data_pod e2e-write e2e-source 'head -c 67108864 /dev/urandom > /data/blob; cd /data; sha256sum blob > sum; sync'
     wl -n default delete pod/e2e-write --wait --timeout=5m
     wl apply -f - << 'EOF'
@@ -2034,7 +1707,6 @@ EOF
     proxy_port=${forward_port}
     proxy_answers() { curl -s -o /dev/null "http://127.0.0.1:${proxy_port}/api2/json/version"; }
     until_true 60 "the proxy reached through a port-forward" proxy_answers
-    # A node VM's disk is in the cluster's pool, but not one the plugin's volumes are copied from.
     refusal=$(curl -s -w '\n%{http_code}' -H "${token_auth}" -X POST \
         --data-urlencode "target=vm-${owner}-e2e-foreign" \
         "http://127.0.0.1:${proxy_port}/api2/json/nodes/${copy_node}/storage/${KUBEHENGE_E2E_STORAGE}/content/vm-${copy_vmid}-disk-0") || true
@@ -2043,7 +1715,6 @@ EOF
     if [ "${refusal_status}" != 403 ] || ! printf '%s\n' "${refusal}" | grep -q "is not one of the cluster's own"; then
         fail "the proxy did not refuse a copy of a node VM's disk: ${refusal}"
     fi
-    # refusal_recorded: the proxy recorded a VolumeCopyFailed event.
     refusal_recorded() {
         # shellcheck disable=SC2310 # polled; a failed read is a no.
         events=$(wl -n kube-system get events --field-selector reason=VolumeCopyFailed -o name) && [ -n "${events}" ]
@@ -2061,7 +1732,6 @@ EOF
     # shellcheck disable=SC2310 # a failed check fails the test with the reason.
     holds 2 || fail "deleting the snapshot took more than its copy from the holder VMs"
     wl -n default delete pod/e2e-check pod/e2e-clone-check pvc/e2e-restored pvc/e2e-clone pvc/e2e-source --wait --timeout=5m
-    # The CSI plugin retries a failed deletion with a back-off of up to five minutes.
     until_true 600 "the volumes deleted" none_of pv
     until_true 600 "no volume left on ${KUBEHENGE_E2E_STORAGE}" no_owned_volumes
     until_true 300 "no copy left on the holder VMs" holds 0
@@ -2080,29 +1750,23 @@ EOF
 fi
 
 if [ "${KUBEHENGE_E2E_HA_GROUPS:-}" = 1 ]; then
-    # audit_is <true|false>: whether the cluster's token holds Sys.Audit on /.
     audit_is() {
         # shellcheck disable=SC2310 # polled; a failed read is a no.
         perms=$(cluster_get "access/permissions?path=/") || return 1
         printf '%s' "${perms}" | jq -e --argjson want "$1" '([.data[] | has("Sys.Audit")] | any) == $want' > /dev/null
     }
-    # labelled: every node carries the label of the test's HA rule.
     labelled() {
         wl get nodes -o json | jq -e --arg l "group.topology.proxmox.sinextra.dev/${ha_rule}" \
             '.items | length > 0 and all(.metadata.labels | has($l))' > /dev/null
     }
-    # The guest exists once Proxmox VE answers for it.
     ha_guest_exists() { pve_get "nodes/${ha_node}/qemu/${ha_vmid}/status/current" > /dev/null 2>&1; }
 
     step "nodes labelled with their HA rule, with Sys.Audit on / for the cluster's token by default"
-    # The cluster was created without its ccm variable, so it has what the class defaults it to.
     ccm=$(kubectl -n "${ns}" get "cluster/${name}" -o json) || fail "cannot read cluster ${name}"
     ccm=$(printf '%s' "${ccm}" | jq -c '.spec.topology.variables[] | select(.name == "ccm") | .value')
     [ "${ccm}" = '{"haGroups":true}' ] ||
         fail "the class defaulted the cluster's ccm variable to ${ccm:-nothing}, not the HA group labels"
     until_true 300 "the cluster's token to hold Sys.Audit on /" audit_is true
-    # A node-affinity rule over every node, for a guest of its own: Proxmox VE takes a rule only for
-    # HA resources, and a resource only for a guest that exists.
     ha_node=$(pve_get nodes | jq -r '[.data[] | select(.status == "online") | .node][0]')
     ha_nodes=$(pve_get nodes | jq -r '[.data[] | select(.status == "online") | .node] | join(",")')
     ha_rule=${name}-labels
@@ -2110,11 +1774,9 @@ if [ "${KUBEHENGE_E2E_HA_GROUPS:-}" = 1 ]; then
     pve_post "nodes/${ha_node}/qemu" --data-urlencode "vmid=${ha_vmid}" --data-urlencode "name=${ha_rule}" \
         --data-urlencode memory=64
     until_true 120 "guest ${ha_vmid}" ha_guest_exists
-    # Ignored, so that Proxmox VE HA neither starts the guest nor arms a node's watchdog for it.
     pve_post cluster/ha/resources --data-urlencode "sid=vm:${ha_vmid}" --data-urlencode state=ignored
     pve_post cluster/ha/rules --data-urlencode type=node-affinity --data-urlencode "rule=${ha_rule}" \
         --data-urlencode "resources=vm:${ha_vmid}" --data-urlencode "nodes=${ha_nodes}"
-    # The cloud controller manager labels the nodes when it next syncs them.
     until_true 900 "every node labelled with HA rule ${ha_rule}" labelled
     wl get nodes -L "group.topology.proxmox.sinextra.dev/${ha_rule}"
 
@@ -2126,45 +1788,28 @@ if [ "${KUBEHENGE_E2E_HA_GROUPS:-}" = 1 ]; then
     remove_ha_rule
 fi
 
-# lease_times: each Lease's last renewal, by namespace/name. An API server's identity Lease names one
-# process and outlives it by an hour, and the nodes' Leases go with their nodes, so neither is in.
 lease_times() {
     wl get leases -A -l '!apiserver.kubernetes.io/identity' -o json |
         jq -c '[.items[] | select(.metadata.namespace != "kube-node-lease") |
             {key: "\(.metadata.namespace)/\(.metadata.name)", value: (.spec.renewTime // "")}] | from_entries'
 }
 
-# The nodes with their CNI and the add-ons a cluster starts with alone, settled, before etcd is
-# restored, any other add-on, scaling or upgrade: what a class's kubehenge.dev/cni-control-plane-memory
-# figures are measured from, in every part.
 measured "memory with the CNI alone" pod_memory "${work}/workload"
 
-# etcd is taken, restored and uploaded before any add-on runs: replacing a server holds two beside
-# the worker, which the runner has room for only while the cluster is this small, and every add-on
-# after it then runs on a restored cluster.
 if [ "${restores_etcd}" = true ]; then
     step "an S3 store for the backups and etcd snapshots"
     s3_store "${class_json}"
-    # Where the cluster's backups go in the bucket.
     prefix=$(target_folder "${name}" velero)
     backup_credential "${name}"
 
     step "etcd snapshots: one taken into the S3 store, encrypted, and read back"
-    # A ConfigMap rather than a Secret, which the cluster encrypts in etcd: the database holds it in
-    # plain text, so it is seen there and must not be seen in the store.
     etcd_marker=$(head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n')
     wl -n default create configmap e2e-before-snapshot --from-literal=marker="${etcd_marker}"
-    # Once a day, twelve hours from now: the default schedule's slot after the cluster was made can
-    # have passed already, and switching snapshots on would then take one of its own beside the one
-    # asked for.
     etcd_schedule="0 $((($(date -u +%-H) + 12) % 24)) * * *"
     set_variable etcdSnapshots "{\"enabled\":true,\"target\":\"${KUBEHENGE_E2E_BACKUP_TARGET}\",\"keep\":2,\"schedule\":\"${etcd_schedule}\"}"
-    # As the interface's Take a snapshot now asks for one.
     now=$(date -u +%Y-%m-%dT%H:%M:%SZ)
     webhook_retried kubectl -n "${ns}" annotate cluster "${name}" --overwrite \
         "kubehenge.dev/etcd-snapshot-requested={\"by\":\"e2e\",\"at\":\"${now}\"}"
-    # snapshot_taken: whether the controller has taken the snapshot asked for; one it tried and failed
-    # fails the test with why.
     snapshot_taken() {
         # shellcheck disable=SC2310 # polled with set -e off, so a failed request is only a retry.
         cluster_json=$(kubectl -n "${ns}" get cluster "${name}" -o json) || return 1
@@ -2183,7 +1828,6 @@ if [ "${restores_etcd}" = true ]; then
     snapshot_name=$(printf '%s' "${snapshot}" | jq -r .name)
     etcd_prefix=$(target_folder "${name}" etcd)
     keys=$(s3 "${s3_endpoint}/${bucket}?list-type=2&max-keys=1000&prefix=${etcd_prefix}/" | grep -o '<Key>[^<]*</Key>' | sed 's/<[^>]*>//g' | sort)
-    # Each snapshot has a record of its facts and checksum beside it.
     expected_keys=$(printf '%s/%s\n' "${etcd_prefix}" "${snapshot_name}" "${etcd_prefix}" "${snapshot_name}.json" | sort)
     [ "${keys}" = "${expected_keys}" ] ||
         fail "the store's etcd snapshots are not the one taken with its record: ${keys}"
@@ -2209,8 +1853,6 @@ if [ "${restores_etcd}" = true ]; then
         printf '%s' "${snapshot}" | jq -e 'has("revision") | not' > /dev/null ||
             fail "the snapshot records a revision Talos never told: ${snapshot}"
     else
-        # The revision recorded is the member's just before the snapshot began; writes in between add
-        # to the snapshot's.
         db_revision=$(printf '%s' "${status}" | jq .revision)
         taken_revision=$(printf '%s' "${snapshot}" | jq '.revision // 0')
         [ "${taken_revision}" -gt 0 ] || fail "no revision was recorded for the snapshot: ${snapshot}"
@@ -2219,8 +1861,6 @@ if [ "${restores_etcd}" = true ]; then
     fi
     grep -a -q -F "${etcd_marker}" "${work}/snapshot.db" || fail "the snapshot does not hold the ConfigMap made before it"
 
-    # etcd_restore_requested: asks for a restore from the snapshot, as the interface's Restore does,
-    # noting first the Leases the cluster's components renew, which the restart baseline waits on.
     etcd_restore_requested() {
         held_from=$(date +%s)
         held_since=$(date -u -d "@$((held_from - 60))" +%Y-%m-%dT%H:%M:%SZ)
@@ -2239,8 +1879,6 @@ if [ "${restores_etcd}" = true ]; then
     after_marker=$(head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n')
     wl -n default create configmap e2e-after-snapshot --from-literal=marker="${after_marker}"
     etcd_restore_requested
-    # etcd_restored: whether the restore has ended and the controller let the cluster go; a failed
-    # one fails the test with why.
     etcd_restored() {
         # shellcheck disable=SC2310 # polled with set -e off, so a failed request is only a retry.
         cluster_json=$(kubectl -n "${ns}" get cluster "${name}" -o json) || return 1
@@ -2262,13 +1900,9 @@ if [ "${restores_etcd}" = true ]; then
     # shellcheck disable=SC2310 # absent's answer is what is checked.
     absent wl -n default get configmap e2e-after-snapshot || fail "a ConfigMap made after the snapshot outlived the restore"
     wl -n default delete configmap e2e-before-snapshot
-    # The revision moves on past any a client of etcd from before saw. Every watch from before then
-    # ends and its client lists again.
     restored_revision=$(wl -n default create configmap e2e-after-restore -o jsonpath='{.metadata.resourceVersion}')
     wl -n default delete configmap e2e-after-restore
     [ "${restored_revision}" -gt 1000000000 ] || fail "etcd's revision did not move on with the restore: ${restored_revision}"
-    # The restore snapshots etcd as it was first, so that a restore from the wrong snapshot can be
-    # undone.
     before_name=$(printf '%s' "${restore}" | jq -r '.before // ""')
     [ -n "${before_name}" ] || fail "the restore took no snapshot of etcd as it was first: ${restore}"
     keys=$(s3 "${s3_endpoint}/${bucket}?list-type=2&max-keys=1000&prefix=${etcd_prefix}/" | grep -o '<Key>[^<]*</Key>' | sed 's/<[^>]*>//g' | sort)
@@ -2284,12 +1918,10 @@ if [ "${restores_etcd}" = true ]; then
     grep -a -q -F "${after_marker}" "${work}/before.db" ||
         fail "the snapshot of etcd as it was does not hold the ConfigMap made before the restore"
     if [ "${distribution}" = talos ]; then
-        # Talos's control planes join the restored etcd again rather than being made anew.
         restored_control_planes=$(kubectl -n "${ns}" get machines -l cluster.x-k8s.io/control-plane -o jsonpath='{.items[*].metadata.name}')
         [ "${restored_control_planes}" = "${control_planes}" ] ||
             fail "the restore replaced control planes: ${control_planes} became ${restored_control_planes}"
         first_control_plane=$(machine_address "${control_planes%% *}")
-        # etcd_rejoined: whether every control plane is a voting member of the restored etcd again.
         etcd_rejoined() {
             # shellcheck disable=SC2310 # polled with set -e off, so a failed request is only a retry.
             members=$(talos_api "${first_control_plane}" etcd members) || return 1
@@ -2302,7 +1934,6 @@ if [ "${restores_etcd}" = true ]; then
 
     step "etcd snapshots: one taken onto the management cluster's backup volume"
     set_variable etcdSnapshots "{\"enabled\":true,\"keep\":2,\"schedule\":\"${etcd_schedule}\"}"
-    # On RKE2 the change replaces the only control plane, so the workload API is gone for a while.
     until_true 1500 "nothing rolling out, every machine up to date and Ready for ${roll_stable}s" cluster_rolled
     volume_marker=$(head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n')
     wl -n default create configmap e2e-before-volume-snapshot --from-literal=marker="${volume_marker}"
@@ -2313,7 +1944,6 @@ if [ "${restores_etcd}" = true ]; then
     volume_snapshot=$(kubectl -n "${ns}" get cluster "${name}" -o json |
         jq -r '.metadata.annotations["kubehenge.dev/etcd-snapshot"] | fromjson | .name')
     [ "${volume_snapshot}" != "${snapshot_name}" ] || fail "no new snapshot was taken onto the backup volume"
-    # No target is what the interface and the CLI show as "Kept on: the backup volume".
     kubectl -n "${ns}" get cluster "${name}" -o json |
         jq -e '.spec.topology.variables[] | select(.name == "etcdSnapshots") | .value | (.target // "") == ""' > /dev/null ||
         fail "the cluster's etcdSnapshots name a target, not the backup volume"
@@ -2325,8 +1955,6 @@ if [ "${restores_etcd}" = true ]; then
     control_plane_count=$(printf '%s' "${control_planes}" | wc -w)
     if [ "${distribution}" != talos ] && [ "${control_plane_count}" -ge 3 ]; then
         step "etcd's quorum lost on purpose, then restored from the backup volume"
-        # Every member but the first drops etcd's peer traffic, so no member has a majority and the
-        # API server stops answering. Those machines are replaced by the restore.
         for machine in ${control_planes#* }; do
             on_machines "${machine}" "iptables -I INPUT -p tcp --dport 2380 -j DROP && iptables -I OUTPUT -p tcp --dport 2380 -j DROP" > /dev/null
         done
@@ -2345,7 +1973,6 @@ if [ "${restores_etcd}" = true ]; then
         "kubehenge.dev/etcd-restore={\"snapshot\":\"${volume_snapshot}\",\"by\":\"e2e\",\"at\":\"${now}\"}"
     until_true 2400 "etcd restored from the backup volume" etcd_restored
     if [ "${distribution}" = talos ]; then
-        # Each control plane that joins the restored etcd again takes the API server away a moment.
         until_true 900 "every control plane a member of the etcd restored from the volume" etcd_rejoined
     fi
     until_true 1200 "cluster ${name} available after the restore from the volume" available_or_failed
@@ -2355,7 +1982,6 @@ if [ "${restores_etcd}" = true ]; then
     absent wl -n default get configmap e2e-after-volume-snapshot ||
         fail "a ConfigMap made after the volume snapshot outlived the restore"
     wl -n default delete configmap e2e-before-volume-snapshot
-    # The pod is deleted once the snapshot is handed over, and may take a moment to terminate.
     until_true 120 "the pod that received the snapshot gone after the restore" \
         none_of -n kube-system pods -l app.kubernetes.io/name=kubehenge-restore
 fi
@@ -2363,7 +1989,6 @@ fi
 case ${part}-${distribution} in
     all-rke2 | all-k3s | lifecycle-rke2 | lifecycle-k3s | etcd-rke2 | etcd-k3s)
         step "${distribution}'s own etcd snapshots uploaded to the same store, and switched off"
-        # The drop-in is part of the servers' bootstrap, so switching the upload replaces them.
         servers=$(kubectl -n "${ns}" get machines -l cluster.x-k8s.io/control-plane -o jsonpath='{.items[*].metadata.name}')
         servers_replaced() {
             kubectl -n "${ns}" get machines -l cluster.x-k8s.io/control-plane -o json |
@@ -2381,7 +2006,6 @@ case ${part}-${distribution} in
         kubectl -n "${ns}" wait --for=condition=Available "cluster/${name}" --timeout=20m
         upload_prefix=$(target_folder "${name}" "${distribution}-etcd")
         servers=$(kubectl -n "${ns}" get machines -l cluster.x-k8s.io/control-plane -o jsonpath='{.items[*].metadata.name}')
-        # The server reads the drop-in and the Secret, so the snapshot asked for goes to the store too.
         # shellcheck disable=SC2310 # a failed save fails the test with the reason.
         on_machines "${servers%% *}" "PATH=\$PATH:/usr/local/bin:/opt/rke2/bin ${distribution} etcd-snapshot save --name e2e-upload" > /dev/null ||
             fail "${distribution} could not take a snapshot of its own"
@@ -2393,8 +2017,6 @@ case ${part}-${distribution} in
         until_true 300 "${distribution}'s snapshot in the store" uploaded
         servers=$(kubectl -n "${ns}" get machines -l cluster.x-k8s.io/control-plane -o jsonpath='{.items[*].metadata.name}')
         set_variable etcdSnapshots "{\"enabled\":false,\"target\":\"${KUBEHENGE_E2E_BACKUP_TARGET}\"}"
-        # The Secret stays until no server runs with the drop-in, which a server not yet replaced
-        # still reads on each scheduled snapshot, so it goes only once the servers are replaced.
         until_true 1800 "the control planes replaced without the upload" servers_replaced
         kubectl -n "${ns}" wait --for=condition=Available "cluster/${name}" --timeout=20m
         until_true 300 "the upload's Secret gone" absent wl -n kube-system get secret kubehenge-etcd-s3
@@ -2402,8 +2024,6 @@ case ${part}-${distribution} in
     *) set_variable etcdSnapshots "{\"enabled\":false,\"target\":\"${KUBEHENGE_E2E_BACKUP_TARGET}\"}" ;;
 esac
 
-# restarts [nodes]: each pod's container restarts, by namespace/name, leaving out the pods on the
-# nodes named and on nodes since removed, whose probes can fail while their node shuts down.
 restarts() {
     restarts_nodes=$(wl get nodes -o jsonpath='{.items[*].metadata.name}')
     wl get pods -A -o json |
@@ -2412,9 +2032,6 @@ restarts() {
             [.items[] | select(.spec.nodeName as $n | ($skip | index([$n]) | not) and ($nodes | index([$n]) != null)) |
             {key: "\(.metadata.namespace)/\(.metadata.name)", value: ([.status.containerStatuses[]?.restartCount] | add // 0)}] | from_entries'
 }
-# server_restarts: how often systemd has restarted the control planes' distribution service. k3s runs
-# every control-plane component in it, so it is the one place k3s's restarts show. Talos has no
-# systemd: its control planes' components are the kubelet's static pods, counted with the others.
 case ${class} in
     kubehenge-rke2) server_unit=rke2-server ;;
     kubehenge-k3s) server_unit=k3s ;;
@@ -2426,7 +2043,6 @@ server_restarts() {
     counts=$(on_machines "${servers}" "systemctl show -p NRestarts --value ${server_unit}") || return 1
     printf '%s\n' "${counts}" | awk '{ n += $1 } END { print n + 0 }'
 }
-# restart_baseline: notes the restarts so far, which restarts_since compares with.
 restart_baseline() {
     servers=$(kubectl -n "${ns}" get machines -l cluster.x-k8s.io/control-plane -o jsonpath='{.items[*].metadata.name}')
     baseline_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
@@ -2437,7 +2053,6 @@ restart_baseline() {
         servers_before=$(server_restarts) || fail "cannot read ${server_unit}'s restarts on the control planes"
     fi
 }
-# found_restarts: fails with its arguments, or only says them on a host that starves its guests.
 found_restarts() {
     if [ "${KUBEHENGE_E2E_RESTARTS:-fail}" = report ]; then
         echo "not failing, on a host that starves its guests: $*"
@@ -2445,11 +2060,6 @@ found_restarts() {
         fail "$*"
     fi
 }
-# restarts_since: whether anything restarted since restart_baseline, the same control planes still
-# there; $1 says while what, and $2 names nodes made since whose reboot was expected, whose pods are
-# left out. Why each container ended, and how starved each node has been of CPU, memory and IO over
-# the last minutes, tell a component's fault from nodes too small for the load. A container that
-# restarted after losing its leader lease is not counted: a slow API on a starved runner causes that.
 restarts_since() {
     if [ -n "${server_unit}" ]; then
         # shellcheck disable=SC2310 # a failed count fails the step.
@@ -2471,8 +2081,6 @@ restarts_since() {
         .items[] | select(.spec.nodeName as $n | $skip | index([$n]) | not) | .metadata as $m | .status.containerStatuses[]? |
         select(.restartCount > 0) | .lastState.terminated // {} |
         "\($m.namespace)/\($m.name): \(.reason // "?") exit \(.exitCode // "?") at \(.finishedAt // "?")"'
-    # A clean exit 0 is a kubelet stop, as after a failed liveness probe: the pod's node, its events
-    # and the ended run's last log lines say which.
     : > "${work}/lease-lost"
     : > "${work}/other-restarts"
     wl get pods -A -o json | jq -r --arg skip "${2:-}" '($skip | split(" ") | map(select(. != ""))) as $skip |
@@ -2494,7 +2102,6 @@ restarts_since() {
                 echo "${rns}/${rpod}" >> "${work}/other-restarts"
             fi
         done
-    # A pod stays counted when another of its containers restarted for any other reason.
     restarted=$(printf '%s\n' "${restarted}" | awk -v lease="${work}/lease-lost" -v other="${work}/other-restarts" '
         BEGIN { while ((getline l < lease) > 0) lost[l]; while ((getline o < other) > 0) kept[o] }
         !(($1 in lost) && !($1 in kept))')
@@ -2520,12 +2127,6 @@ restarts_since() {
 }
 
 if [ "${restores_etcd}" = true ]; then
-    # A component that could not renew its Lease while the API was away, through the restore or a
-    # control plane's replacement, exits only once its renew deadline has passed, which may be after the
-    # API is back. One that cannot reach the API as it starts exits again, each time later by the
-    # kubelet's back-off, as the CSI plugin's provisioner does. Once each Lease renewed before the
-    # restore is renewed again after this point, every such restart has happened, before any restart
-    # baseline is taken.
     leases_at=$(lease_times)
     leases_renewed() {
         # shellcheck disable=SC2310 # polled with set -e off, so a failed request is only a retry.
@@ -2541,8 +2142,6 @@ if [ -n "${addons}" ]; then
     restart_baseline
     measured "memory before the add-ons" pod_memory "${work}/workload"
     measured "CPU requested before the add-ons" pod_cpu "${work}/workload"
-    # What the guests are told of the CPU decides which mitigations their kernels run, and those cost
-    # the most under nested virtualisation: the figure to read beside a slow run.
     echo "the CPU a control plane sees:"
     if [ "${distribution}" = talos ]; then
         cpu_address=$(machine_address "${servers%% *}")
@@ -2559,9 +2158,6 @@ if [ -n "${addons}" ]; then
         set_variable headlamp '{"enabled":true}'
         until_true 600 "Headlamp installed" sh -c "KUBECONFIG=${work}/workload kubectl -n headlamp get deployment/headlamp >/dev/null 2>&1"
         wl -n headlamp rollout status deployment/headlamp --timeout=10m
-        # Through the API server's service proxy, as Kubehenge's interface reaches it. A rollout counts the
-        # pod available before the endpoints controller has published it, and until then the proxy answers
-        # that the Service has no endpoints.
         headlamp_page() {
             wl get --raw /api/v1/namespaces/headlamp/services/http:headlamp:80/proxy/ 2> /dev/null | grep -q -i '<html'
         }
@@ -2572,16 +2168,10 @@ if [ -n "${addons}" ]; then
         pod_security=$(wl label --dry-run=server --overwrite namespace headlamp pod-security.kubernetes.io/enforce=restricted 2>&1)
         case ${pod_security} in
             *violate*) fail "Headlamp's pod does not meet Pod Security's restricted level" ;;
-            # Only a pod that falls short of the level gets a warning.
             *) ;;
         esac
-        # headlamp_pods: Headlamp's answer to a list of pods in its in-cluster context, asked through the
-        # API server's service proxy. The admin kubeconfig signs in with a client certificate, which ends
-        # at the API server, so Headlamp is sent no credentials of anyone's.
         headlamp_pods() { wl get --raw '/api/v1/namespaces/headlamp/services/http:headlamp:80/proxy/clusters/main/api/v1/pods?limit=1' 2>&1; }
         headlamp_lists_pods() { headlamp_pods | jq -e '.kind == "PodList"' > /dev/null 2>&1; }
-        # headlamp_refuses: whether the API server refused Headlamp's request, rather than Headlamp being
-        # out of reach for a moment.
         headlamp_refuses() {
             # shellcheck disable=SC2310 # the request failing is the answer looked for.
             if answer=$(headlamp_pods); then
@@ -2594,7 +2184,6 @@ if [ -n "${addons}" ]; then
                 *) return 1 ;;
             esac
         }
-        # headlamp_flag <present|absent>: whether Headlamp's running Deployment uses its own account.
         headlamp_flag() {
             # shellcheck disable=SC2310 # a Deployment not read yet is no answer, polled again.
             args=$(wl -n headlamp get deployment/headlamp -o jsonpath='{.spec.template.spec.containers[0].args}') || return 1
@@ -2603,7 +2192,6 @@ if [ -n "${addons}" ]; then
                 *) [ "$1" = absent ] ;;
             esac
         }
-        # headlamp_can <verb> <resource>: what Headlamp's service account may do across the cluster.
         headlamp_can() {
             # shellcheck disable=SC2310 # can-i exits non-zero for its answer no, which the caller reads.
             wl auth can-i "$1" "$2" --all-namespaces --as=system:serviceaccount:headlamp:headlamp 2> /dev/null || true
@@ -2635,7 +2223,6 @@ if [ -n "${addons}" ]; then
 
     if on kyverno; then
         step "pod security enforced, with Kyverno switched on"
-        # privileged_pod <namespace>: asks the API server to admit a privileged pod, without creating it.
         privileged_pod() {
             wl -n "$1" run e2e-privileged --image="${pause_image}" --restart=Never --dry-run=server \
                 --overrides="{\"apiVersion\":\"v1\",\"spec\":{\"containers\":[{\"name\":\"e2e-privileged\",\"image\":\"${pause_image}\",\"securityContext\":{\"privileged\":true}}]}}" 2>&1
@@ -2646,12 +2233,9 @@ if [ -n "${addons}" ]; then
             *'violates PodSecurity "restricted'*) ;;
             *) fail "a privileged pod is refused for another reason: ${refused}" ;;
         esac
-        # A namespace labelled privileged is past Pod Security Admission, but not past Kyverno.
         new_namespace wl e2e-privileged
         wl label namespace e2e-privileged pod-security.kubernetes.io/enforce=privileged
         set_variable podSecurity '{"admission":"restricted","kyverno":"restricted"}'
-        # kyverno_ready: every Kyverno Deployment is available, so that a stuck image pull fails here
-        # and names the Deployment, not a later step that needs it.
         kyverno_ready() {
             seen=
             # shellcheck disable=SC2310 # a failed read is a no, polled.
@@ -2665,10 +2249,6 @@ if [ -n "${addons}" ]; then
             done
         }
         until_true 900 "every Kyverno Deployment ready" kyverno_ready
-        # kyverno_refuses: a Kyverno policy refuses the pod. The pod breaks several of them, and the
-        # API server answers with whichever webhook's denial came first, so any of them counts.
-        # Until then, seen holds why not, which a timeout names: the policy's state while the pod is
-        # admitted, or the answer of another refusal.
         kyverno_refuses() {
             # shellcheck disable=SC2310 # admitted is a retry until the policies are in place.
             out=$(privileged_pod e2e-privileged) && {
@@ -2692,8 +2272,6 @@ if [ -n "${addons}" ]; then
         measured "" control_plane_use "${work}/workload" kyverno
     fi
 
-    # Before monitoring: on Cilium, switching Istio on restarts Cilium's agents and operator, and with
-    # monitoring's pods busy beside them a worker of the least size runs short of CPU.
     if on istio; then
         step "Istio switched on, the mesh's traffic over mutual TLS"
         set_variable istio '{"enabled":true}'
@@ -2703,8 +2281,6 @@ if [ -n "${addons}" ]; then
         new_namespace wl e2e-mesh
         wl label namespace e2e-mesh istio.io/dataplane-mode=ambient
         new_namespace wl e2e-plain
-        # Kept by Deployments: they are used again once every add-on is switched off, and on Talos the
-        # upgrade before that drains every node, which deletes pods of their own.
         agnhost_deployment e2e-mesh server netexec --http-port=8080
         agnhost_deployment e2e-mesh client pause
         agnhost_deployment e2e-plain client pause
@@ -2716,8 +2292,6 @@ if [ -n "${addons}" ]; then
                 [ "${marks}" = "enabled enabled" ]
         }
         until_true 120 "the mesh's pods redirected through ztunnel" redirected
-        # fetch <namespace>: the server's host name, fetched over HTTP by the namespace's client at the
-        # address of the server's running pod, which a drain moves.
         fetch() {
             mesh_ip=$(KUBECONFIG=${work}/workload kubectl -n e2e-mesh get pods -l app=server --field-selector=status.phase=Running \
                 -o jsonpath='{.items[0].status.podIP}' 2>&1) &&
@@ -2735,17 +2309,12 @@ spec:
   mtls:
     mode: STRICT
 EOF
-        # ztunnel closes a plain-text connection the policy refuses, so curl gets no reply; any other
-        # failure, a failing exec among them, does not count as refused.
         plain_refused() { fetch e2e-plain | grep -qE '^curl: \((52|56)\)'; }
         until_true 120 "a client outside the mesh refused once mutual TLS is required" plain_refused
         until_true 60 "a client in the mesh reaches the server" fetches e2e-mesh
-        # What ztunnel let through carries the client's workload identity.
         mesh_identity() { wl -n istio-node logs -l app=ztunnel --tail=-1 --prefix=false | grep -q 'spiffe://cluster.local/ns/e2e-mesh/sa/default'; }
         until_true 60 "ztunnel names the client's workload identity" mesh_identity
 
-        # A waypoint, deployed by istiod under the restricted level and Kyverno, holds a layer 7 rule
-        # for the server's Service. It is removed again so that later steps meet the mesh as before.
         wl -n e2e-mesh expose deployment/server --port=8080
         wl -n e2e-mesh apply -f - << 'EOF'
 apiVersion: gateway.networking.k8s.io/v1
@@ -2776,7 +2345,6 @@ spec:
 EOF
         until_true 300 "the waypoint programmed" wl -n e2e-mesh wait --for=condition=Programmed gateway/waypoint --timeout=10s
         wl -n e2e-mesh label service server istio.io/use-waypoint=waypoint
-        # status <path>: the HTTP status the mesh's client gets for a path of the server's Service.
         status() { wl -n e2e-mesh exec deployment/client -- curl -sS --max-time 5 -o /dev/null -w '%{http_code}' "http://server:8080$1" 2>&1; }
         # shellcheck disable=SC2310 # polled with set -e off, so a failed request is only a retry.
         waypoint_denies() { denied=$(status '/echo?msg=x') && passed=$(status /hostname) && [ "${denied}" = 403 ] && [ "${passed}" = 200 ]; }
@@ -2793,10 +2361,6 @@ EOF
         prometheus=statefulset/prometheus-kube-prometheus-stack-prometheus
         until_true 1200 "Prometheus installed" sh -c "KUBECONFIG=${work}/workload kubectl -n monitoring get ${prometheus} >/dev/null 2>&1"
         wl -n monitoring rollout status "${prometheus}" --timeout=15m
-        # Every component's job, each scraped with its server verified; k3s's components are in its
-        # kubelet's metrics. Talos's controller manager and scheduler are scraped only on releases that pass
-        # them a serving certificate of the cluster CA; before those they sign their own, which nothing
-        # could verify.
         jobs="apiserver kubelet coredns kube-state-metrics node-exporter kube-etcd"
         case ${distribution} in
             k3s) ;;
@@ -2824,8 +2388,6 @@ EOF
         until all_up; do
             now=$(date +%s)
             if [ "${now}" -ge "${deadline}" ]; then
-                # A Service without ready endpoints leaves its job out of the targets altogether, so the
-                # missing jobs are named beside the ones down, with the pods that would serve them.
                 active=$(wl get --raw "${targets}")
                 for job in ${jobs}; do
                     printf '%s' "${active}" | jq -e --arg j "${job}" 'any(.data.activeTargets[]; .labels.job == $j)' > /dev/null ||
@@ -2840,8 +2402,6 @@ EOF
             sleep 10
         done
         if [ "${distribution}" = k3s ]; then
-            # The chart's rules and dashboards find k3s's controller manager, scheduler and kube-proxy in
-            # the kubelet's job, so their own series have to arrive there.
             has_series() {
                 query=$(printf '%s' "$1" | jq -sRr @uri)
                 # shellcheck disable=SC2310 # wl wraps one kubectl call; a failed request is only a retry.
@@ -2861,8 +2421,6 @@ EOF
         esac
         measured "" control_plane_use "${work}/workload" monitoring
 
-        # The alerts identity reads Alertmanager's alerts through the API server's proxy, the health
-        # page's way in, and may do nothing else there.
         until_true 300 "the alerts identity's token beside the cluster" identity_kubeconfig alerts
         alerts_read() {
             KUBECONFIG="${work}/alerts" kubectl get --raw \
@@ -2882,10 +2440,8 @@ EOF
         wl -n logging rollout status statefulset/loki --timeout=10m
         until_true 600 "Alloy installed on the nodes" sh -c "KUBECONFIG=${work}/workload kubectl -n logging-node get daemonset/alloy-node >/dev/null 2>&1"
         wl -n logging-node rollout status daemonset/alloy-node --timeout=10m
-        # The events collector is a release of its own, which can land after the node collector's.
         until_true 600 "Alloy's events collector installed" sh -c "KUBECONFIG=${work}/workload kubectl -n logging get deployment/alloy >/dev/null 2>&1"
         wl -n logging rollout status deployment/alloy --timeout=10m
-        # Grafana reads Loki with its client certificate once its Deployment mounts it, which replaces its pod.
         grafana_deployment=deployment/kube-prometheus-stack-grafana
         grafana_mounts() {
             wl -n monitoring get "${grafana_deployment}" -o json |
@@ -2899,7 +2455,6 @@ EOF
         grafana_pid=$!
         await_forward "${work}/grafana-forward.log" "${grafana_pid}"
         grafana_port=${forward_port}
-        # grafana <path> [curl options...]: Grafana's API, as its admin.
         grafana() {
             grafana_path=$1
             shift
@@ -2909,8 +2464,6 @@ EOF
         # shellcheck disable=SC2310 # polled with set -e off, so a failed request is only a retry.
         loki_healthy() { health=$(grafana /api/datasources/uid/loki/health) && printf '%s' "${health}" | jq -e '.status == "OK"' > /dev/null; }
         until_true 300 "Grafana reaches Loki with its client certificate" loki_healthy
-        # lines <LogQL query> <text>: how many of the last hour's lines the query finds in Loki through
-        # Grafana's Loki data source hold the text.
         lines() {
             query=$(jq -cn --arg e "$1" '{from: "now-1h", to: "now", queries: [{refId: "A", datasource: {uid: "loki", type: "loki"}, expr: $e, queryType: "range", maxLines: 1000}]}')
             # shellcheck disable=SC2310 # its failure is returned.
@@ -2919,14 +2472,10 @@ EOF
         }
         # shellcheck disable=SC2310 # polled with set -e off, so a failed query is only a retry.
         logged() { count=$(lines "$1" "$2") && [ "${count}" -ge 1 ]; }
-        # Without a client certificate or a token Loki's proxy lets nobody read, through the API server's
-        # service proxy no more than from anywhere else.
         # shellcheck disable=SC2310 # the refusal is the answer looked for.
         wl get --request-timeout=20s --raw /api/v1/namespaces/logging/services/https:loki:3100/proxy/loki/api/v1/labels > /dev/null 2>&1 &&
             fail "Loki answers a client it does not know"
         new_namespace wl e2e-logs
-        # log_pod <name> <line> <ports JSON> <then>: a pod at Pod Security's restricted level that writes the
-        # line, declares the ports and then runs the command.
         log_pod() {
             wl -n e2e-logs apply -f - << EOF
 apiVersion: v1
@@ -2954,14 +2503,11 @@ spec:
           drop: [ALL]
 EOF
         }
-        # A pod gone again within a second: the node collector reads its log from the node.
         short_line=e2e-short-lived-${suffix}
         log_pod short "${short_line}" '[]' 'true'
         wl -n e2e-logs wait --for=jsonpath='{.status.phase}'=Succeeded pod/short --timeout=5m
         until_true 300 "the short-lived pod's line in Loki" logged '{namespace="e2e-logs", pod="short", container="log", job="pods"}' "${short_line}"
         if [ "${distribution}" = talos ]; then
-            # Talos keeps no journal: it sends its services' and the kernel's logs to the collector on its
-            # node's own link-local address, and its API server's audit log lies in a directory of its own.
             collector=$(wl -n logging-node get daemonset/alloy-node -o json)
             audit_dir=$(printf '%s' "${collector}" | jq -r '.spec.template.spec.volumes[] | select(.name == "audit") | .hostPath.path')
             [ "${audit_dir}" = /var/log/audit/kube ] || fail "the collector reads the audit log from '${audit_dir}', not /var/log/audit/kube"
@@ -2972,7 +2518,6 @@ EOF
         else
             until_true 300 "the nodes' journals in Loki" logged '{job="journal"}' ""
         fi
-        # The API server audited the pod's creation, after the collector started reading the log.
         until_true 300 "the API server's audit log in Loki" logged '{job="audit"} |= "e2e-logs"' '"name":"short"'
         wl -n e2e-logs delete pod/short --wait --timeout=2m
         pod_security=$(wl label --dry-run=server --overwrite namespace logging pod-security.kubernetes.io/enforce=restricted 2>&1)
@@ -2986,7 +2531,6 @@ EOF
         set_variable logs '{"enabled":true,"collector":"api","retentionDays":7,"sizeGiB":10}'
         until_true 600 "Alloy removed from the nodes" absent wl -n logging-node get daemonset/alloy-node
         wl -n logging rollout status deployment/alloy --timeout=10m
-        # Two ports, which discovery gives the container once each: its line still arrives once.
         api_line=e2e-through-the-api-${suffix}
         log_pod ported "${api_line}" '[{"containerPort": 8080}, {"containerPort": 8081}]' 'exec /agnhost pause'
         wl -n e2e-logs wait --for=condition=Ready pod/ported --timeout=5m
@@ -3007,16 +2551,9 @@ EOF
         marker=$(head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n')
         set_variable backups "{\"enabled\":true,\"target\":\"${KUBEHENGE_E2E_BACKUP_TARGET}\"}"
         velero_ready "${work}/workload"
-        # The node agent reads every pod's volumes from the node, which takes a privileged pod; Velero's
-        # server needs nothing of the kind.
         pod_security=$(wl label --dry-run=server --overwrite namespace velero pod-security.kubernetes.io/enforce=restricted 2>&1)
         server_violations=$(printf '%s\n' "${pod_security}" | grep '^Warning: velero-' || true)
         [ -z "${server_violations}" ] || fail "Velero's server does not meet Pod Security's restricted level: ${server_violations}"
-        # The interface's two identities in the cluster: one that reads, starts and deletes backups (the
-        # last only through Velero, which removes what a backup holds in the store) and reads restores'
-        # results, one that restores, neither able to read the keys Velero holds. What the interface does
-        # in the cluster, the test does as these identities.
-        # can <Secret> <verb> <resource>: whether the identity may do it in the velero namespace.
         can() {
             # shellcheck disable=SC2310 # can-i exits non-zero for its answer no, which the caller reads.
             as_identity "${work}/workload" "$1" -n velero auth can-i "$2" "$3" 2> /dev/null || true
@@ -3037,7 +2574,6 @@ EOF
         new_namespace wl e2e-backup
         wl -n e2e-backup create secret generic e2e --from-literal=marker="${marker}"
         wl -n e2e-backup create configmap e2e --from-literal=marker="${marker}"
-        # A second namespace in the same backup, which a restore of the first leaves out.
         new_namespace wl e2e-backup-also
         wl -n e2e-backup-also create configmap e2e --from-literal=marker="${marker}"
         volume_claim "${work}/workload" e2e-backup
@@ -3056,12 +2592,10 @@ EOF
 
         step "the backup in the S3 store: under the cluster's own prefix, encrypted"
         keys=$(s3 "${s3_endpoint}/${bucket}?list-type=2&max-keys=1000" | grep -o '<Key>[^<]*</Key>' | sed 's/<[^>]*>//g')
-        # The etcd snapshots taken before stay in the store under the cluster's etcd prefixes.
         stray=$(printf '%s\n' "${keys}" | grep -v -e "^${prefix}/" -e "^${etcd_prefix}/" -e "^${upload_prefix:-${etcd_prefix}}/" -e '^$' || true)
         [ -z "${stray}" ] || fail "objects outside the cluster's prefix ${prefix}: ${stray}"
         printf '%s\n' "${keys}" | grep -q "^${prefix}/kopia/e2e-backup/" || fail "no Kopia repository for e2e-backup under ${prefix}"
         tarball="${s3_endpoint}/${bucket}/${prefix}/backups/e2e/e2e.tar.gz"
-        # Without the cluster's SSE-C key the store gives nothing out; with it, the backup.
         plain=$(curl -sS --cacert "${KUBEHENGE_E2E_BACKUP_CA}" --aws-sigv4 "aws:amz:${region}:s3" --user "${s3_key}:${s3_secret}" \
             -o /dev/null -w '%{http_code}' "${tarball}")
         [ "${plain}" = 400 ] || fail "the backup was read without its SSE-C key: HTTP ${plain}"
@@ -3076,12 +2610,10 @@ EOF
         [ "${backed_up}" = "${marker}" ] || fail "the backup does not hold the Secret"
         printf '%s\n' "${contents}" | grep -qx 'resources/configmaps/namespaces/e2e-backup-also/e2e.json' ||
             fail "the backup does not hold e2e-backup-also"
-        # What the store keeps on its disk: the volume's data encrypted by Kopia, the resources by SSE-C.
         grep -r -q -F "${marker}" "${work}/s3-data" && fail "the store keeps the volume's data unencrypted"
 
         step "the namespaces deleted, and one of them restored with its volume's data"
         wl delete namespace e2e-backup e2e-backup-also --wait --timeout=5m
-        # restore_e2e <name> <spec>: a restore of backup e2e, as restore_backup makes one.
         restore_e2e() {
             restore_spec=$(printf '%s' "$2" | jq -c '{backupName: "e2e"} + .')
             restore_backup "${work}/workload" "${name}" "$1" "${restore_spec}"
@@ -3100,25 +2632,19 @@ EOF
         restore_e2e e2e-secrets '{"includedNamespaces":["e2e-backup"],"includedResources":["secrets"],"restorePVs":true}'
         kept=$(wl -n e2e-backup get secret e2e -o jsonpath='{.data.marker}' | base64 -d)
         [ "${kept}" = changed ] || fail "the restore replaced the Secret the cluster had: ${kept}"
-        # Velero keeps a restore's results in the store, encrypted with the cluster's SSE-C key, and signs a
-        # link to them for a DownloadRequest; the interface follows it with the key.
         download=$(jq -n '{apiVersion: "velero.io/v1", kind: "DownloadRequest", metadata: {generateName: "e2e-secrets-", namespace: "velero"},
         spec: {target: {kind: "RestoreResults", name: "e2e-secrets"}}}' |
             as_identity "${work}/workload" "${name}-backups" create -f - -o jsonpath='{.metadata.name}')
-        # results_signed: whether Velero has signed the link to the results, in results_link.
         results_signed() {
             # shellcheck disable=SC2310 # polled with set -e off, so a failed request is only a retry.
             results_link=$(as_identity "${work}/workload" "${name}-backups" -n velero get downloadrequest "${download}" -o json |
                 jq -r 'select(.status.phase == "Processed") | .status.downloadURL // empty') && [ -n "${results_link}" ]
         }
         until_true 120 "Velero's link to the restore's results" results_signed
-        # The interface sends the key along only to the target itself, and the link must not carry it.
         host_of() { python3 -c 'import sys, urllib.parse; u = urllib.parse.urlsplit(sys.argv[1]); print(u.scheme + "://" + u.netloc)' "$1"; }
         link_host=$(host_of "${results_link}")
         target_host=$(host_of "${s3_endpoint}")
         [ "${link_host}" = "${target_host}" ] || fail "Velero's link leads to ${link_host}, not to the target at ${target_host}"
-        # The link names the SSE-C headers among those it signs, which the request then has to send; the
-        # key itself is neither a parameter of it nor anywhere in it.
         SSE_KEY=${sse_key} python3 -c 'import os, sys, urllib.parse
 link = sys.argv[1]
 params = {k.lower() for k in urllib.parse.parse_qs(urllib.parse.urlsplit(link).query)}
@@ -3142,7 +2668,6 @@ sys.exit(1 if "x-amz-server-side-encryption-customer-key" in params or os.enviro
         step "a backup deleted as the interface deletes one, gone from Velero and from the store"
         back_up_now "${work}/workload" "${name}" e2e-deleted
         until_true 1200 "the backup to delete completed" velero_phase "${work}/workload" backup e2e-deleted Completed
-        # store_keys <folder>: the keys in the store under the folder of the cluster's prefix.
         store_keys() {
             listing=$(s3 "${s3_endpoint}/${bucket}?list-type=2&max-keys=1000&prefix=${prefix}/$1/")
             printf '%s' "${listing}" | grep -o '<Key>[^<]*</Key>' | sed 's/<[^>]*>//g'
@@ -3150,11 +2675,9 @@ sys.exit(1 if "x-amz-server-side-encryption-customer-key" in params or os.enviro
         in_store=$(store_keys backups/e2e-deleted)
         [ -n "${in_store}" ] || fail "backup e2e-deleted is not in the store"
         uid=$(wl -n velero get backup e2e-deleted -o jsonpath='{.metadata.uid}')
-        # Labelled as Velero's CLI labels the request.
         jq -n --arg uid "${uid}" '{apiVersion: "velero.io/v1", kind: "DeleteBackupRequest",
         metadata: {generateName: "e2e-deleted-", namespace: "velero", labels: {"velero.io/backup-name": "e2e-deleted", "velero.io/backup-uid": $uid}},
         spec: {backupName: "e2e-deleted"}}' | as_identity "${work}/workload" "${name}-backups" create -f -
-        # backup_deleted: whether Velero has deleted the backup; a deletion it gave up on fails the test.
         backup_deleted() {
             # shellcheck disable=SC2310 # the absence is the answer looked for.
             absent wl -n velero get backup e2e-deleted && return
@@ -3172,8 +2695,6 @@ sys.exit(1 if "x-amz-server-side-encryption-customer-key" in params or os.enviro
 
         step "a restore without the volumes' data: the objects back, on a new, empty volume"
         wl delete namespace e2e-backup --wait --timeout=5m
-        # As the interface restores without the volumes' data, the pods left out for their controllers to
-        # start again; ConfigMaps left out as a kind not chosen.
         restore_e2e e2e-no-data '{"includedNamespaces":["e2e-backup"],"excludedResources":["configmaps","pods"],"restorePVs":false}'
         restored=$(wl -n e2e-backup get secret e2e -o jsonpath='{.data.marker}' | base64 -d)
         [ "${restored}" = "${marker}" ] || fail "the Secret did not come back"
@@ -3192,10 +2713,7 @@ sys.exit(1 if "x-amz-server-side-encryption-customer-key" in params or os.enviro
 
         step "backups of another cluster read, where they may be"
         backups_on=$(jq -cn --arg t "${KUBEHENGE_E2E_BACKUP_TARGET}" '{enabled: true, target: $t}')
-        # reading <cluster>: the backups variable reading that cluster's backups too.
         reading() { printf '%s' "${backups_on}" | jq -c --arg s "$1" '.readFrom = [$s]'; }
-        # refused_backups <message> <backups value>: the cluster's backups set to the value through kubectl
-        # are refused for the reason.
         refused_backups() {
             vars=$(kubectl -n "${ns}" get "cluster/${name}" -o json |
                 jq -c --argjson v "$2" '[.spec.topology.variables[] | select(.name != "backups")] + [{name: "backups", value: $v}]')
@@ -3210,8 +2728,6 @@ sys.exit(1 if "x-amz-server-side-encryption-customer-key" in params or os.enviro
         reads=$(reading "e2e-none-${suffix}")
         refused_backups "cluster e2e-none-${suffix} has no backup keys beside it" "${reads}"
         if [ -n "${KUBEHENGE_E2E_BACKUP_OTHER_TARGET:-}" ]; then
-            # A second cluster beside this one, backing up to the other target, may not read this one's
-            # backups, which are in another.
             reader=$(kubectl -n "${ns}" get "cluster/${name}" -o json |
                 jq -c --arg t "${KUBEHENGE_E2E_BACKUP_OTHER_TARGET}" --arg s "${name}" '
                 {apiVersion, kind, metadata: {name: "e2e-reader", namespace: .metadata.namespace},
@@ -3223,9 +2739,6 @@ sys.exit(1 if "x-amz-server-side-encryption-customer-key" in params or os.enviro
             printf '%s' "${out}" | grep -qF "cluster ${name} does not back up to target ${KUBEHENGE_E2E_BACKUP_OTHER_TARGET}" ||
                 fail "a cluster reading the backups of ${name} in another target was refused for another reason: ${out}"
         fi
-        # A cluster deleted since keeps its backups in the target and its keys beside it, which another
-        # may read: here one sharing this cluster's Kopia password, as a cluster made to read another's
-        # backups shares it, so that Velero reads its volumes' data too.
         gone=e2e-gone-${suffix}
         gone_key=$(head -c 32 /dev/urandom | base64 -w0)
         kubectl -n "${ns}" get secret "${name}-backup-keys" -o json |
@@ -3236,8 +2749,6 @@ sys.exit(1 if "x-amz-server-side-encryption-customer-key" in params or os.enviro
         gone_prefix=$(target_folder "${gone}" velero)
         reads=$(reading "${gone}")
         set_variable backups "${reads}"
-        # source_location: whether the restores identity sees the read-only location of the deleted cluster's
-        # backups as the interface reads it, available.
         source_location() {
             # shellcheck disable=SC2310 # polled with set -e off, so a failed request is only a retry.
             location=$(as_identity "${work}/workload" "${name}-restores" -n velero get backupstoragelocation "cluster-${gone}" -o json 2> /dev/null) || return 1
@@ -3264,8 +2775,6 @@ sys.exit(1 if "x-amz-server-side-encryption-customer-key" in params or os.enviro
         ca_data=$(kubectl -n "${ns}" get secret "${ingress_ca}" -o jsonpath='{.data.tls\.crt}')
         printf '%s' "${ca_data}" | base64 -d > "${work}/ingress-ca.crt"
         ca_text=$(openssl x509 -in "${work}/ingress-ca.crt" -noout -text)
-        # A CA that vouches only for names in the domain and for no address cannot stand in for any other
-        # server its users reach, however far it is trusted.
         printf '%s\n' "${ca_text}" | grep -A1 'Permitted:' | grep -qx ' *DNS:e2e.test' || fail "the cluster's CA is not constrained to e2e.test"
         printf '%s\n' "${ca_text}" | grep -q 'IP:0.0.0.0/0.0.0.0' || fail "the cluster's CA may vouch for IP addresses"
         printf '%s\n' "${ca_text}" | grep -q 'ASN1 OID: prime256v1' || fail "the cluster's CA's key is not ECDSA P-256"
@@ -3276,8 +2785,6 @@ sys.exit(1 if "x-amz-server-side-encryption-customer-key" in params or os.enviro
         ca_copied() { ca_copy=$(wl -n cert-manager get secret kubehenge-ingress-ca -o jsonpath='{.data.tls\.crt}' 2> /dev/null) && [ "${ca_copy}" = "${ca_data}" ]; }
         until_true 300 "the cluster's CA in the workload cluster" ca_copied
         until_true 600 "the default certificate issued" wl -n kube-system wait --for=condition=Ready certificate.cert-manager.io/kubehenge-ingress --timeout=10s
-        # default_certificate: whether the default certificate covers the domain and every name one level
-        # below it, with an ECDSA P-256 key.
         default_certificate() {
             leaf=$(wl -n kube-system get secret kubehenge-ingress-tls -o jsonpath='{.data.tls\.crt}')
             leaf=$(printf '%s' "${leaf}" | base64 -d | openssl x509 -noout -text)
@@ -3286,8 +2793,6 @@ sys.exit(1 if "x-amz-server-side-encryption-customer-key" in params or os.enviro
             printf '%s\n' "${leaf}" | grep -q 'ASN1 OID: prime256v1' || fail "the default certificate's key is not ECDSA P-256"
         }
         default_certificate
-        # websecure_programmed: whether Traefik's Gateway has its HTTPS listener, terminating TLS with the
-        # default certificate for routes from every namespace, and has programmed it.
         websecure_programmed() {
             wl -n kube-system get gateway traefik-gateway -o json 2> /dev/null | jq -e '
         any(.spec.listeners[]; .name == "websecure" and .port == 8443 and .protocol == "HTTPS" and .tls.mode == "Terminate" and
@@ -3299,7 +2804,6 @@ sys.exit(1 if "x-amz-server-side-encryption-customer-key" in params or os.enviro
         new_namespace wl e2e-certs
         agnhost_pod e2e-certs web netexec --http-port=8080
         wl -n e2e-certs expose pod web --port=80 --target-port=8080
-        # Neither names a certificate: the default one serves both.
         wl -n e2e-certs create ingress web --rule='web.e2e.test/*=web:80'
         wl -n e2e-certs apply -f - << 'EOF'
 apiVersion: gateway.networking.k8s.io/v1
@@ -3318,8 +2822,6 @@ spec:
           port: 80
 EOF
         wl -n e2e-certs wait --for=condition=Ready pod/web --timeout=5m
-        # https_answers <CA file> <host name> <path> <pattern>: whether the API address answers the path at
-        # the host name over HTTPS, with a certificate the CA vouches for, matching the pattern.
         https_answers() {
             https_answer=$(curl -sS --fail --max-time 5 --cacert "$1" --resolve "$2:443:${endpoint_host}" "https://$2$3" 2> /dev/null) || return 1
             printf '%s' "${https_answer}" | grep -qiE "$4"
@@ -3328,20 +2830,13 @@ EOF
         until_true 300 "an HTTPRoute served over HTTPS with the default certificate" https_answers "${work}/ingress-ca.crt" gateway.e2e.test /hostname '^web$'
         measured "" control_plane_use "${work}/workload" certificates
 
-        # Pebble, an ACME server made for tests, validates challenges against the DNS server it is given:
-        # BIND, which takes the DNS-01 records over RFC 2136 and answers for the HTTP-01 name.
         step "an ACME server, and a DNS server for its challenges"
         # renovate: datasource=docker depName=docker.io/internetsystemsconsortium/bind9
         bind_image=docker.io/internetsystemsconsortium/bind9:9.20@sha256:978201d91548ec63c3b1c1befd5e6a3c9fa127f79f9058fd82d8e3493fe90ce1
         # renovate: datasource=docker depName=ghcr.io/letsencrypt/pebble
         pebble_image=ghcr.io/letsencrypt/pebble:2.10.3@sha256:0c81f05db371f436c97fb894bd6d2ab8fc9c8e2ce40f8bef8a8e15941bcd75ef
-        # Pebble refuses an account without an external account binding, as ZeroSSL or Sectigo do. Its key
-        # and cert-manager's are base64url without padding.
         eab_key_id=e2e-eab
         eab_hmac=$(openssl rand -base64 32 | tr '+/' '-_' | tr -d '=\n')
-        # The HTTP-01 names live in the cluster's own DNS, as Services in e2e-certs whose endpoint is the API
-        # address, where Traefik answers on port 80; cert-manager's self-check finds them there, and Pebble
-        # in BIND's copy of the same records, so that nothing outside the cluster need resolve them.
         http01_zone=e2e-certs.svc.cluster.local
         http01_host=http01.${http01_zone}
         http01_headlamp=headlamp.${http01_zone}
@@ -3426,8 +2921,6 @@ EOF
         openssl x509 -req -in "${work}/pebble.csr" -CA "${work}/ca.crt" -CAkey "${work}/ca.key" -CAserial "${work}/ca.srl" \
             -days 1 -extfile "${work}/pebble.cnf" -out "${work}/pebble.crt" 2> /dev/null
         wl -n e2e-acme create secret tls pebble-tls --cert="${work}/pebble.crt" --key="${work}/pebble.key"
-        # Both run as Pod Security's restricted level and Kyverno require: BIND as an unprivileged user on
-        # an unprivileged port, with its zones copied where it may write their journals.
         wl -n e2e-acme apply -f - << EOF
 apiVersion: v1
 kind: ConfigMap
@@ -3550,13 +3043,10 @@ EOF
         # shellcheck disable=SC2310 # polled with set -e off, so a failed query is only a retry.
         dns_answers() {
             soa=$(wl -n e2e-acme exec client -- dig +short "@${dns_ip}" e2e.test SOA 2>&1) && [ -n "${soa}" ] && return
-            # A dig that dies says so only here: a timeout alone cannot tell a crashed client from a silent server.
             printf 'dig: %s\n' "${soa:-no answer}" >&2
             return 1
         }
         until_true 60 "BIND answers for e2e.test" dns_answers
-        # Pebble makes a new root each time it starts, which only its management interface hands out. The
-        # client fetches it there, verifying Pebble's own certificate.
         acme_root() {
             # shellcheck disable=SC2310 # polled with set -e off, so a failed fetch is only a retry.
             wl -n e2e-acme exec -i client -- sh -c 'cat > /tmp/ca.crt && curl -sS --fail --max-time 5 --cacert /tmp/ca.crt https://pebble.e2e-acme.svc:15000/roots/0' \
@@ -3564,15 +3054,12 @@ EOF
         }
         until_true 120 "Pebble's root" acme_root
         acme_server=https://pebble.e2e-acme.svc:14000/dir
-        # ingress_tls <namespace> <host name>: the cluster issuer the Ingress for the host name asks
-        # cert-manager for, and the Secrets it names, as JSON.
         ingress_tls() {
             wl -n "$1" get ingress -o json | jq -c --arg h "$2" '[.items[] | select(any(.spec.rules[]; .host == $h)) |
         {issuer: .metadata.annotations["cert-manager.io/cluster-issuer"], secrets: [.spec.tls[]?.secretName]}]'
         }
 
         step "certificates over ACME's DNS-01 challenge, with the cluster's own DNS credential"
-        # The credential as the interface stores it, and the mark it leaves on the Cluster.
         cluster_uid=$(kubectl -n "${ns}" get cluster "${name}" -o jsonpath='{.metadata.uid}')
         stored_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
         kubectl -n "${ns}" apply -f - << EOF
@@ -3618,7 +3105,6 @@ EOF
         dns01=$(jq -cn --arg s "${acme_server}" --rawfile ca "${work}/ca.crt" --arg d "${dns_ip}:53" --arg k "${eab_key_id}" '{enabled: true, issuer: "acme-dns01", domain: "e2e.test",
     acme: {server: $s, caBundle: $ca, externalAccountBinding: {keyID: $k}}, dns01: {provider: "rfc2136", nameservers: [$d], rfc2136: {nameserver: $d, tsigKeyName: "e2e", tsigAlgorithm: "HMACSHA256"}}}')
         set_variable certificates "${dns01}"
-        # One name one level too deep for the default certificate, and one it covers.
         set_variable headlamp '{"enabled":true,"hostname":"headlamp.apps.e2e.test"}'
         set_variable monitoring '{"enabled":true,"hostname":"grafana.e2e.test"}'
         # shellcheck disable=SC2310 # polled with set -e off, so a failed read is only a retry.
@@ -3639,14 +3125,12 @@ EOF
                 jq -e --arg k "${eab_key_id}" '.spec.acme.externalAccountBinding == {keyID: $k, keySecretRef: {name: "kubehenge-acme-eab", key: "hmacKey"}}' > /dev/null
         }
         until_true 300 "the issuer binds its ACME account with the key ID and the copied key" issuer_binds
-        # cert-manager looks for its records only at BIND, which alone knows e2e.test.
         recursive() {
             wl -n cert-manager get deployment cert-manager -o json 2> /dev/null |
                 jq -e --arg a "--dns01-recursive-nameservers=${dns_ip}:53" '.spec.template.spec.containers[0].args | index($a) and index("--dns01-recursive-nameservers-only=true")' > /dev/null
         }
         until_true 300 "cert-manager checks its records at BIND" recursive
         wl -n cert-manager rollout status deployment/cert-manager --timeout=5m
-        # Issued by Pebble, the default certificate is one its root vouches for; the CA's never is.
         until_true 900 "an Ingress served over HTTPS with the default certificate from the ACME server" \
             https_answers "${work}/acme-root.crt" web.e2e.test /hostname '^web$'
         until_true 120 "an HTTPRoute served over HTTPS with the default certificate from the ACME server" \
@@ -3663,7 +3147,6 @@ EOF
             fail "Grafana's Ingress asks for a certificate of its own, which the default one makes needless: ${grafana_tls}"
 
         step "certificates over ACME's HTTP-01 challenge, through Traefik's Ingress"
-        # Headless and without a selector, a Service resolves to the endpoints written for it.
         for http01_service in http01 headlamp; do
             wl -n e2e-certs apply -f - << EOF
 apiVersion: v1
@@ -3692,7 +3175,6 @@ endpoints:
   - addresses: ["${endpoint}"]
 EOF
         done
-        # http01_resolved <name>: whether the cluster's DNS and BIND both give the name the API address.
         # shellcheck disable=SC2310 # polled with set -e off, so a failed query is only a retry.
         http01_resolved() {
             http01_cluster=$(wl -n e2e-acme exec client -- dig +short "$1" "${endpoint_record}" 2>&1) &&
@@ -3701,8 +3183,6 @@ EOF
         }
         until_true 60 "${http01_host} resolved to the API address" http01_resolved "${http01_host}"
         until_true 60 "${http01_headlamp} resolved to the API address" http01_resolved "${http01_headlamp}"
-        # Pebble and cert-manager's self-check fetch the challenge from a pod; any answer at all is Traefik's,
-        # a 404 while nothing routes the name.
         # shellcheck disable=SC2310 # polled with set -e off, so a failed request is only a retry.
         http01_reached() {
             http01_status=$(wl -n e2e-acme exec client -- curl -sS -o /dev/null -w '%{http_code}' --max-time 5 "http://${http01_host}/" 2> /dev/null) &&
@@ -3718,8 +3198,6 @@ EOF
         until_true 300 "the DNS credential removed from the workload cluster" absent wl -n cert-manager get secret/kubehenge-dns01
         websecure_gone() { wl -n kube-system get gateway traefik-gateway -o json | jq -e 'all(.spec.listeners[]; .name != "websecure")' > /dev/null; }
         until_true 300 "the Gateway's HTTPS listener removed with the default certificate" websecure_gone
-        # On the HTTPS entry point alone, so that the challenge's route is the only one for the name over
-        # HTTP. ingress-shim gives it a certificate from the cluster's default issuer.
         wl -n e2e-certs apply -f - << EOF
 apiVersion: networking.k8s.io/v1
 kind: Ingress
@@ -3753,9 +3231,6 @@ EOF
 
     if on argocd; then
         step "GitOps with Flux, then Argo CD, from a Git server in the cluster through a deploy key"
-        # The repository lives in the cluster itself, so that no outside service is needed. The engine
-        # reads it over SSH with the deploy key the controller makes; its host key is given, since the
-        # controller, outside the cluster, cannot reach the server to read it.
         ssh-keygen -q -t ed25519 -N '' -C '' -f "${work}/git-host"
         git_host=gitea.e2e-git.svc.cluster.local
         known_hosts="[${git_host}]:2222 $(cut -d' ' -f1,2 "${work}/git-host.pub")"
@@ -3826,14 +3301,12 @@ EOF
             --email e2e@example.org --admin --must-change-password=false
         agnhost_pod e2e-git client pause
         wl -n e2e-git wait --for=condition=Ready pod/client --timeout=5m
-        # git_api <method> <path> [<curl options>]: a call to the Git server's API, as its admin.
         git_api() {
             git_method=$1 git_path=$2
             shift 2
             KUBECONFIG=${work}/workload kubectl -n e2e-git exec client -- curl -sS --fail --max-time 10 -u "e2e:${git_password}" \
                 -H 'Content-Type: application/json' -X "${git_method}" "$@" "http://gitea:3000/api/v1/${git_path}"
         }
-        # manifest <revision>: what the repository asks for, base64-encoded as the API takes a file.
         manifest() {
             printf 'apiVersion: v1\nkind: Namespace\nmetadata:\n  name: e2e-gitops\n---\napiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: synced\n  namespace: e2e-gitops\ndata:\n  revision: "%s"\n' "$1" | base64 -w0
         }
@@ -3842,22 +3315,16 @@ EOF
         git_file=$(manifest one)
         git_request=$(jq -cn --arg c "${git_file}" '{content: $c, branch: "main", message: "one"}')
         git_api POST "${contents}" -d "${git_request}" > /dev/null
-        # push <revision>: commits the manifest at a new revision. The Git server shares the worker with the
-        # GitOps engine being installed, which can hold up its answers past curl's limit, so the commit is
-        # tried until it is there.
         push() { until_true 120 "commit ${1} pushed to the Git server" pushed "$1"; }
-        # pushed <revision>: whether the manifest is at that revision, committing it if not.
         pushed() {
             # shellcheck disable=SC2310 # polled with set -e off, so a failed call is only a retry.
             git_current=$(git_api GET "${contents}") || return 1
             git_file=$(manifest "$1")
-            # A try whose answer was lost may have committed it already.
             git_now=$(printf '%s' "${git_current}" | jq -r '.content // "" | gsub("\\s"; "")')
             [ "${git_now}" != "${git_file}" ] || return 0
             git_request=$(printf '%s' "${git_current}" | jq -c --arg c "${git_file}" --arg m "$1" '{content: $c, sha: .sha, branch: "main", message: $m}')
             git_api PUT "${contents}" -d "${git_request}" > /dev/null
         }
-        # synced <revision>: whether the cluster runs the manifest at that revision.
         synced() {
             # shellcheck disable=SC2310 # wl wraps one kubectl call; a missing ConfigMap is only a retry.
             synced_revision=$(wl -n e2e-gitops get configmap synced -o jsonpath='{.data.revision}' 2> /dev/null) || return 1
@@ -3869,7 +3336,6 @@ EOF
         }
         gitops=$(gitops_value flux true)
         set_variable gitops "${gitops}"
-        # deploy_key: the public half of the deploy key the controller made, once it has made it.
         deploy_key() {
             encoded_key=$(kubectl -n "${ns}" get secret "${name}-gitops" -o jsonpath='{.data.identity\.pub}' 2> /dev/null) || return 1
             [ -n "${encoded_key}" ] && printf '%s' "${encoded_key}" | base64 -d
@@ -3877,7 +3343,6 @@ EOF
         has_deploy_key() { deploy_key > /dev/null; }
         until_true 300 "the cluster's deploy key made" has_deploy_key
         public_key=$(deploy_key)
-        # Read only, as the interface tells its users to add it.
         git_request=$(jq -cn --arg k "${public_key}" '{title: "kubehenge", key: $k, read_only: true}')
         git_api POST repos/e2e/clusters/keys -d "${git_request}" > /dev/null
         until_true 600 "Flux installed by its operator" flux_ready "${work}/workload"
@@ -3893,7 +3358,6 @@ EOF
 
         gitops=$(gitops_value argocd true)
         set_variable gitops "${gitops}"
-        # Flux goes first and leaves what it synced running, so that the two never fight over it.
         until_true 600 "Flux uninstalled" absent wl get crd kustomizations.kustomize.toolkit.fluxcd.io
         until_true 600 "the Flux Operator removed" absent wl -n flux-system get deployment/flux-operator
         # shellcheck disable=SC2310 # each answers the check.
@@ -3904,7 +3368,6 @@ EOF
         until_true 300 "Argo CD's application controller ready" wl -n argocd rollout status statefulset/argocd-application-controller --timeout=10s
         push three
         until_true 600 "Argo CD syncs a new commit" synced three
-        # The sync applies the ConfigMap before Argo CD records the sync's outcome on the application.
         app_settled() {
             # shellcheck disable=SC2310 # wl wraps one kubectl call; a failed read is only a retry.
             app_status=$(wl -n argocd get application kubehenge -o jsonpath='{.status.sync.status} {.status.health.status}') || return 1
@@ -3921,7 +3384,6 @@ EOF
         measured "" control_plane_use "${work}/workload" argocd
     fi
 
-    # The class's minimum sizes have to carry the run's add-ons at once.
     step "the run's add-ons at once, with nothing restarted"
     restarts_since "while the add-ons were installed"
     measured "memory with every add-on on" pod_memory "${work}/workload"
@@ -3936,9 +3398,6 @@ EOF
     fi
 
     step "every add-on's image named by digest"
-    # Every pod outside kube-system, which only the add-ons, their operators and these tests create,
-    # and in kube-system the workloads of the releases Kubehenge installs. RKE2's own Calico runs outside
-    # kube-system from images of RKE2's release, checked against its checksums as kube-system's are.
     releases=$(kubectl -n "${ns}" get helmreleaseproxies -l "cluster.x-k8s.io/cluster-name=${name}" -o json | jq -c '[.items[].spec.releaseName]')
     rke2_calico=false
     [ "${distribution}" = rke2 ] && [ "${cni}" = calico ] && rke2_calico=true
@@ -3953,15 +3412,12 @@ EOF
     [ -z "${unpinned}" ] || fail "images named without a digest (pod, image): ${unpinned}"
 
     step "no pod of the add-ons falls short of Pod Security's restricted level"
-    # The namespaces the cluster exempts from its level are the chart's list.
     exempt=$(sed -n '/^podSecurityExempt:/,/^$/s/^  [a-zA-Z0-9]*: \[\(.*\)\]$/\1/p' "$(dirname "$0")/../../charts/kubehenge/values.yaml" | tr -d ',')
     # shellcheck disable=SC2086 # one argument per namespace.
     check_restricted_pods "${work}/workload" ${exempt}
 fi
 
 if [ "${distribution}" = talos ]; then
-    # With the run's add-ons on, as a cluster in use is upgraded: the controller drains each node, has
-    # it reboot into the new release and lets it back, the control plane first, on the same machines.
     with_addons=", with ${addons} on"
     [ -n "${addons}" ] || with_addons=
     step "Talos upgraded in place to ${talos_to}, node by node${with_addons}"
@@ -3970,14 +3426,11 @@ if [ "${distribution}" = talos ]; then
     talos_since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
     talos_cordoned=' '
     set_variable talosVersion "\"${talos_to}\""
-    # talos_upgraded: whether every node runs the release, none being upgraded any more; notes each
-    # node seen cordoned on the way, and fails the test at a failed upgrade.
     talos_upgraded() {
         # shellcheck disable=SC2310 # polled with set -e off, so a failed read is only a retry.
         talos_cluster=$(kubectl -n "${ns}" get "cluster/${name}" -o json) || return 1
         talos_failed=$(printf '%s' "${talos_cluster}" | jq -r '.metadata.annotations["kubehenge.dev/talos-upgrade-failed"] // ""')
         [ -z "${talos_failed}" ] || fail "a node's Talos upgrade failed: ${talos_failed}"
-        # The API is down while the one control plane reboots.
         # shellcheck disable=SC2310 # polled with set -e off, so a failed read is only a retry.
         if talos_nodes=$(wl get nodes -o json 2> /dev/null); then
             for talos_node in $(printf '%s' "${talos_nodes}" | jq -r '.items[] | select(.spec.unschedulable == true) | .metadata.name'); do
@@ -3999,8 +3452,6 @@ if [ "${distribution}" = talos ]; then
         *" to ${talos_to} at "*) ;;
         *) fail "kubehenge.dev/talos-upgraded records '${talos_last}', not an upgrade to ${talos_to}" ;;
     esac
-    # A node is cordoned only for the seconds before its reboot, too short for a poll or its kubelet
-    # to see on a node with few pods. The controller's TalosDrained event is the lasting record.
     talos_events=$(kubectl -n "${ns}" get events -o json |
         jq -r --arg s "${talos_since}" '.items[] | select((.lastTimestamp // .eventTime // "") >= $s) | select(.reason == "TalosDrained" or .reason == "TalosDrain") | "\(.reason) \(.message)"')
     talos_undrained=$(printf '%s\n' "${talos_events}" | sed -n 's/^TalosDrain //p')
@@ -4023,18 +3474,14 @@ if [ "${distribution}" = talos ]; then
         [ "${release}" = "${talos_to}" ] || fail "the Talos API of ${address} reports '${release}', not ${talos_to}"
     done
     datacenter_firewall "${datacenter_before}"
-    # Machines made before the next Kubernetes upgrade still boot the release before, and the
-    # controller upgrades them in turn.
     talos_image=$(talos_annotation talos-image)
     [ "${talos_image}" = "${talos_from}" ] || fail "new machines boot Talos '${talos_image}' before a Kubernetes upgrade, not ${talos_from}"
-    # releases_deployed: every add-on's Helm release is deployed and ready.
     releases_deployed() {
         # shellcheck disable=SC2310 # polled with set -e off, so a failed read is only a retry.
         proxies=$(kubectl -n "${ns}" get helmreleaseproxies -l "cluster.x-k8s.io/cluster-name=${name}" -o json) || return 1
         printf '%s' "${proxies}" | jq -e '.items | length > 0 and all(.status.status == "deployed" and
             any(.status.conditions[]?; .type == "Ready" and .status == "True"))' > /dev/null
     }
-    # workloads_ready: every Deployment, StatefulSet and DaemonSet in the cluster has its pods ready.
     workloads_ready() {
         # shellcheck disable=SC2310 # polled with set -e off, so a failed read is only a retry.
         workloads=$(wl get deployments,statefulsets,daemonsets -A -o json) || return 1
@@ -4054,12 +3501,10 @@ fi
 # shellcheck disable=SC2310 # on only reads a list.
 if [ -n "${addons}" ]; then
     step "the run's add-ons switched off at once"
-    # Removing them all at once is the control planes' heaviest moment.
     control_plane_record "${work}/workload" &
     recorder_pid=$!
     ! on headlamp || set_variable headlamp '{"enabled":false}'
     if on logs; then
-        # Logs go first: they need monitoring, which is refused off while they are on.
         # shellcheck disable=SC2310 # the refusal is the answer looked for.
         set_variable monitoring '{"enabled":false}' > /dev/null 2>&1 && fail "monitoring was switched off under logs"
         kill "${grafana_pid}" 2> /dev/null || true
@@ -4100,7 +3545,6 @@ if [ -n "${addons}" ]; then
         until_true 300 "istiod removed" absent wl -n istio-system get deployment/istiod
         enrolled=$(wl get namespace e2e-mesh -o jsonpath='{.metadata.labels.istio\.io/dataplane-mode}')
         [ -z "${enrolled}" ] || fail "e2e-mesh is still enrolled in a mesh that has gone"
-        # Taken out of the mesh first, its pods reach each other and the rest without ztunnel.
         until_true 120 "a client outside the old mesh reaches the server" fetches e2e-plain
         until_true 60 "a client in the old mesh reaches the server" fetches e2e-mesh
         wl delete namespace e2e-mesh e2e-plain --wait --timeout=5m
@@ -4113,7 +3557,6 @@ if [ -n "${addons}" ]; then
         until_true 300 "the interface's identities in the cluster removed" absent kubectl -n "${ns}" get secret "${name}-backups"
         # shellcheck disable=SC2310 # absent's answer is what is checked.
         absent kubectl -n "${ns}" get secret "${name}-restores" || fail "the restores identity outlives backups"
-        # The keys stay, so that the backups, which stay in the store, can be read again.
         kubectl -n "${ns}" get secret "${name}-backup-keys" > /dev/null || fail "the backup keys went with Velero"
         # shellcheck disable=SC2310 # a failed read fails the test with the reason.
         s3 -o /dev/null "${tarball}" -H 'x-amz-server-side-encryption-customer-algorithm: AES256' \
@@ -4125,8 +3568,6 @@ if [ -n "${addons}" ]; then
     seaweedfs_stop "${s3_pid}"
     s3_pid=
     if on certManager; then
-        # removed <kubectl get...>: whether the object is gone, or its kind with it, as cert-manager's own
-        # kinds go once nothing needs cert-manager.
         removed() {
             # shellcheck disable=SC2310 # the absence is the answer looked for.
             absent "$@" && return
@@ -4146,7 +3587,6 @@ if [ -n "${addons}" ]; then
         }
         until_true 300 "the Cluster no longer marked as having certificates" unmarked
         until_true 900 "cert-manager removed, with nothing left that needs it" absent wl -n cert-manager get deployment/cert-manager
-        # The CA stays while the cluster lives, so that certificates switched on again keep it.
         kubectl -n "${ns}" get secret "${ingress_ca}" > /dev/null || fail "the cluster's CA went with its certificates"
         wl delete namespace e2e-certs e2e-acme --wait --timeout=5m
     fi
@@ -4173,8 +3613,6 @@ if [ "${replaces_machines}" = true ]; then
         *) until_true 600 "MetalLB removed" absent wl -n metallb-system get daemonset/metallb-speaker ;;
     esac
     if [ "${distribution}" = k3s ]; then
-        # Switching servicelb back on replaces the control planes, whose servicelb then answers for the
-        # Service on every node's own address.
         replaced() {
             kubectl -n "${ns}" get machines -l cluster.x-k8s.io/control-plane -o json |
                 jq -e --arg old " ${servers} " '(.items | length > 0) and all(.items[]; .metadata.name as $name |
@@ -4195,8 +3633,6 @@ if [ "${replaces_machines}" = true ]; then
     fi
     wl delete namespace e2e-lb --wait --timeout=5m
 
-    # A worker being removed still holds its VM's memory, so the count includes Machines being deleted:
-    # the next step's second control plane must not boot beside it.
     workers_ready() {
         until_true 1800 "$1 worker nodes ready" sh -c "[ \"\$(KUBECONFIG=${work}/workload kubectl get nodes -l '!node-role.kubernetes.io/control-plane' -o json | jq '[.items[] | select(any(.status.conditions[]; .type == \"Ready\" and .status == \"True\"))] | length')\" = $1 ] && [ \"\$(kubectl -n ${ns} get machines -l cluster.x-k8s.io/deployment-name -o json | jq '.items | length')\" = $1 ]"
     }
@@ -4206,9 +3642,6 @@ if [ "${replaces_machines}" = true ]; then
         workers_ready "$1"
     }
     if [ -n "${creator_config:-}" ]; then
-        # The interface as the appliance runs it, on the interface's own account, and the CLI acting
-        # through it as the test's Proxmox VE API token: every machine action of a cluster's
-        # Machines tab, as kubectl-free automation would take it.
         step "the interface and kubehenge cluster, as a Proxmox VE API token"
         openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 1 -subj /CN=127.0.0.1 \
             -addext subjectAltName=IP:127.0.0.1 -keyout "${work}/interface.key" -out "${work}/interface.crt" 2> /dev/null
@@ -4219,7 +3652,6 @@ if [ "${replaces_machines}" = true ]; then
         logged_in() { "${kubehenge}" login https://127.0.0.1:18443 --ca "${work}/interface.crt" > /dev/null; }
         until_true 60 "kubehenge login to the interface, with the token" logged_in
         kh_all() { "${kubehenge}" cluster "$@"; }
-        # -n goes last: only the commands that find one cluster by its name take it, never list.
         kh() { kh_all "$@" -n "${ns}"; }
         listed() { kh_all list -o json | jq -e --arg ns "${ns}" --arg n "${name}" 'any(.[]; .namespace == $ns and .name == $n)' > /dev/null; }
         until_true 120 "the interface listing ${ns}/${name} to the token" listed
@@ -4247,7 +3679,6 @@ if [ "${replaces_machines}" = true ]; then
         kh machine uncordon "${name}" "${machine}"
         until_true 60 "${worker_node} uncordoned" unschedulable ''
 
-        # Its containers restart with it, and go when it is replaced next.
         step "a worker rebooted"
         described=$(kh get "${name}")
         printf '%s' "${described}" | jq -e --arg m "${machine}" 'any(.machines[]; .name == $m and .reboot)' > /dev/null ||
@@ -4277,8 +3708,6 @@ if [ "${replaces_machines}" = true ]; then
         workers_ready 1
         replicas=$(kubectl -n "${ns}" get "cluster/${name}" -o jsonpath='{.spec.topology.workers.machineDeployments[0].replicas}')
         [ "${replicas}" = 1 ] || fail "the pool asks for ${replicas} workers after the deletion, not 1"
-        # What the interface shows of the cluster now, as the token's user reads it: the standalone
-        # interface has no Templates or Administration pages.
         step "the interface's pages for the cluster, as the token's user reads them"
         token=$(jq -r .token "${KUBEHENGE_LOGIN_FILE}")
         checks_fetch() {
@@ -4289,9 +3718,6 @@ if [ "${replaces_machines}" = true ]; then
         interface_pid=
     else
         step "scale workers to 2"
-        # The second worker's boot and image pulls take the host's CPUs from the first. Its probes time
-        # out if the first is still busy, so it begins once that CPU pressure has settled, and the
-        # existing VMs get the top CPU weight (10000 of 1 to 10000) for as long as it boots.
         calm_until=$(($(date +%s) + 300))
         # shellcheck disable=SC2310 # a worker that stays busy is said so, and the scale-up goes on.
         until worker_calm; do
@@ -4308,12 +3734,9 @@ if [ "${replaces_machines}" = true ]; then
         step "scale workers back to 1"
         workers 1
     fi
-    # Outside an upgrade, the second worker and its replacement put the most machines on the host.
     step "nothing restarted while workers came and went"
     upgraded_in_place=
     if [ "${distribution}" = talos ]; then
-        # A worker the scaling made boots the release before the in-place upgrade, and the controller
-        # upgrades it at once: it reboots, and so restarts its pods, which the window cannot count.
         until_true 2700 "every node on Talos ${talos_to}" talos_upgraded
         upgraded_in_place=$(kubectl -n "${ns}" get events -o json | jq -r --arg s "${baseline_at}" '[.items[] |
             select((.lastTimestamp // .eventTime // "") >= $s and .reason == "TalosUpgrading") |
@@ -4324,13 +3747,10 @@ if [ "${replaces_machines}" = true ]; then
 
     step "upgrade to ${upgrade}"
     if [ "${distribution}" = talos ]; then
-        # A worker the scaling made booted the release before, and is upgraded in place first.
         until_true 2700 "every node on Talos ${talos_to} before the upgrade" talos_upgraded
         talos_last=$(talos_annotation talos-upgraded)
     fi
     old_servers=$(kubectl -n "${ns}" get machines -l cluster.x-k8s.io/control-plane -o jsonpath='{.items[*].metadata.name}')
-    # The cluster has one control plane, so kubectl hears from the admission webhook what the
-    # interface's plan says before the same change.
     webhook_retried kubectl -n "${ns}" patch "cluster/${name}" --type=merge -p "{\"spec\":{\"topology\":{\"version\":\"${upgrade}\"}}}" 2> "${work}/upgrade-warnings"
     cat "${work}/upgrade-warnings" >&2
     grep -q "Replaces the only control plane" "${work}/upgrade-warnings" ||
@@ -4341,12 +3761,8 @@ if [ "${replaces_machines}" = true ]; then
     }
     case ${class} in
         kubehenge-rke2 | kubehenge-k3s)
-            # The first new server cannot reach the cluster's API at first, as when the old server is
-            # down while it joins, so its service's first start fails. The service keeps retrying and the
-            # roll still finishes. k3s's bootstrap then leaves cloud-init in error, which the class does
-            # not fail the machine on; RKE2's carries on past the failed start and ends cloud-init done.
-            # Kept from the old servers' side, the block is in place before the new one boots; RKE2's
-            # servers join through 9345, k3s's through 6443.
+            # The first new server cannot reach the cluster's API at first, so its service's first start fails and
+            # retries; k3s's bootstrap leaves cloud-init in error, which the class does not fail the machine on.
             case ${class} in
                 kubehenge-rke2) service=rke2-server expected='done' ;;
                 *) service=k3s expected=error ;;
@@ -4382,8 +3798,6 @@ if [ "${replaces_machines}" = true ]; then
             # shellcheck disable=SC2310 # guest returns the command's status, which is the one tested.
             guest "${joining_node}" "${joining_vmid}" "journalctl -u ${service}.service --no-pager | grep -q 'Failed to start'" > /dev/null ||
                 fail "${service} on ${joining} started although the cluster's API refused it"
-            # The old server still serves the API, so the controller says the new machine holds the
-            # roll up, rather than that the cluster is down.
             until_true 300 "the roll reported stalled on the Cluster" roll_stalled SuccessorNotReady
             kubectl -n "${ns}" get "cluster/${name}" -o json | jq -r '.status.conditions[] | select(.type == "ControlPlaneRollStalled") | .message'
             on_machines "${old_servers}" 'nft delete table inet e2e-join'
@@ -4408,18 +3822,13 @@ if [ "${replaces_machines}" = true ]; then
         *) ;;
     esac
     if [ "${distribution}" = talos ]; then
-        # The upgrade replaced every machine, so its new ones were cloned from the release the nodes
-        # run and need no upgrade in place.
         talos_image=$(talos_annotation talos-image)
         [ "${talos_image}" = "${talos_to}" ] || fail "the upgrade's machines boot Talos '${talos_image}', not ${talos_to}"
         until_true 600 "every machine on Talos ${talos_to} after the upgrade" machines_on_talos "${talos_to}"
         talos_now=$(talos_annotation talos-upgraded)
         [ "${talos_now}" = "${talos_last}" ] || fail "a machine the upgrade made was upgraded in place: ${talos_now}"
     fi
-    # The new control-plane nodes have to carry the authentication configuration too.
     check_sign_in
-    # The distribution's own Gateway API chart takes over what its Traefik CRD chart shipped before
-    # and brings its own policy, without Kubehenge applying anything beside it.
     if [ -n "${gateway_api_chart}" ]; then
         # shellcheck disable=SC2310 # until_true exits its subshell on a timeout, so the Job is dumped first.
         (until_true 300 "${gateway_api_chart} holds the Gateway API after the upgrade" gateway_api_chart_holds) || {
@@ -4431,11 +3840,8 @@ if [ "${replaces_machines}" = true ]; then
     until_true 300 "Traefik's Gateway is programmed after the upgrade" gateway_programmed
 fi
 
-# Talos is its own OS, with no shell for the guest agent to run the check in; its nodes' release is
-# checked through the Talos API above.
 if [ "${distribution}" != talos ]; then
     step "every node runs ${node_os} with SELinux enforcing, and nothing it ran was denied"
-    # After the restore and the add-ons or the upgrade, so that a denial any of them met shows here.
     case ${node_os} in
         almalinux-*) os_id=almalinux ;;
         rocky-*) os_id=rocky ;;
@@ -4461,8 +3867,6 @@ if [ "${distribution}" != talos ]; then
     done
     if [ "${fips}" = true ]; then
         step "every node runs in FIPS mode, and RKE2's binaries are its BoringCrypto builds"
-        # RKE2 builds every release with BoringCrypto: its own version output and the binaries it
-        # runs say so. The node checks of the template's build are repeated on the live node.
         fips_check="
             grep -qw fips=1 /proc/cmdline || { echo 'the kernel command line has no fips=1'; exit 1; }
             [ \"\$(cat /proc/sys/crypto/fips_enabled)\" = 1 ] || { echo \"fips_enabled is \$(cat /proc/sys/crypto/fips_enabled)\"; exit 1; }
@@ -4517,8 +3921,6 @@ if [ "${replaces_machines}" = true ]; then
     case ${class} in
         kubehenge-rke2 | kubehenge-k3s)
             step "a worker whose certificates run out within 60 days is replaced"
-            # The report RKE2's and k3s's own certificate monitor records on a node from 120 days before,
-            # as it would 45 days before; the controller renews from 60.
             worker=$(kubectl -n "${ns}" get machines -l "cluster.x-k8s.io/cluster-name=${name},!cluster.x-k8s.io/control-plane" -o jsonpath='{.items[0].metadata.name}')
             worker_node=$(kubectl -n "${ns}" get machine "${worker}" -o jsonpath='{.status.nodeRef.name}')
             [ -n "${worker_node}" ] || fail "no worker node to report certificates of"
@@ -4558,12 +3960,6 @@ EOF
     esac
 
     step "a dead worker is replaced"
-    # The class's 300 s before an unreachable node counts as dead only adds waiting here, so Unknown, which
-    # a stopped VM shows, gets 60 s. Ready=False stays at the class's 300 s, since a replacement worker
-    # reports it for longer than 60 s while its CNI starts. The integration tier pins the classes' own
-    # checks. The override has to repeat the class's remediation, or it would drop it. A stopped VM is
-    # held from replacement for hostOutageGraceMinutes, so the step sets it to its least, 5. The whole
-    # variables list is replaced, since a cluster that already sets it refuses a second entry.
     grace_vars=$(kubectl -n "${ns}" get "cluster/${name}" -o json |
         jq -c '[.spec.topology.variables // [] | .[] | select(.name != "hostOutageGraceMinutes")] + [{name: "hostOutageGraceMinutes", value: 5}]')
     webhook_retried kubectl -n "${ns}" patch "cluster/${name}" --type=json -p '[{"op": "add", "path": "/spec/topology/variables", "value": '"${grace_vars}"'}, {"op": "add", "path": "/spec/topology/workers/machineDeployments/0/healthCheck", "value": {
@@ -4589,7 +3985,6 @@ EOF
     workers 1
 
     step "a worker the management cluster forgot keeps its address"
-    # The state a restore leaves: the VM runs, and no object of the management cluster names it.
     worker=$(kubectl -n "${ns}" get machines -l "cluster.x-k8s.io/cluster-name=${name},!cluster.x-k8s.io/control-plane" -o json | jq -r '[.items[] | select(.metadata.deletionTimestamp == null)][0].metadata.name // empty')
     [ -n "${worker}" ] || fail "no worker machine to forget"
     infra=$(kubectl -n "${ns}" get machine "${worker}" -o jsonpath='{.spec.infrastructureRef.name}')
@@ -4624,7 +4019,6 @@ EOF
     esac
     held() { kubectl -n "${ns}" get ipaddresses.ipam.cluster.x-k8s.io -l "kubehenge.dev/held-for-vm=${vmid}" -o json | jq -e --arg a "${forgotten}" 'any(.items[]; .spec.address == $a)' > /dev/null; }
     until_true 60 "the address held for VM ${vmid}" held
-    # The forgotten VM's node still counts as a ready worker, so the replacement's address is waited for.
     replacement_address() {
         new_worker=$(kubectl -n "${ns}" get machines -l "cluster.x-k8s.io/cluster-name=${name},!cluster.x-k8s.io/control-plane" -o json | jq -r '[.items[] | select(.metadata.deletionTimestamp == null)][0].metadata.name // empty')
         [ -n "${new_worker}" ] || return 1
@@ -4650,13 +4044,10 @@ scan_cluster workload scan_get_workload
 scan_report "$(basename "$0" .sh)"
 
 step "delete, held up by a worker, reported stalled and abandoned"
-# A finalizer of the test's own holds a worker Machine, as a drain that never ends would. Cluster
-# API deletes its VM, and then waits for the Machine before it deletes the control plane.
 hold=e2e.kubehenge.dev/hold
 worker=$(kubectl -n "${ns}" get machines -l "cluster.x-k8s.io/cluster-name=${name},!cluster.x-k8s.io/control-plane" -o json | jq -r '[.items[] | select(.metadata.deletionTimestamp == null)][0].metadata.name // empty')
 [ -n "${worker}" ] || fail "no worker machine to hold the deletion up with"
 webhook_retried kubectl -n "${ns}" patch "machine/${worker}" --type json -p "[{\"op\":\"add\",\"path\":\"/metadata/finalizers/-\",\"value\":\"${hold}\"}]" > /dev/null
-# The chart's deletion guard refuses a delete until the cluster carries its annotation.
 set +e
 refusal=$(creator -n "${ns}" delete "cluster/${name}" --wait=false 2>&1)
 deleted=$?
@@ -4668,7 +4059,6 @@ case "${refusal}" in
 esac
 webhook_retried creator -n "${ns}" annotate "cluster/${name}" kubehenge.dev/allow-deletion=true > /dev/null
 creator -n "${ns}" delete "cluster/${name}" --wait=false
-# deletion_holds: the deletion's status names the held Machine and the test's finalizer.
 deletion_holds() {
     kubectl -n "${ns}" get "cluster/${name}" -o json | jq -e --arg m "${worker}" --arg h "${hold}" \
         '.metadata.annotations["kubehenge.dev/deletion-status"] // "{}" | fromjson | .waiting // [] | any(.kind == "Machine" and .name == $m and ((.finalizers // []) | index($h)))' > /dev/null
@@ -4686,14 +4076,11 @@ if webhook_retried kubectl -n "${ns}" annotate "cluster/${name}" "kubehenge.dev/
 fi
 webhook_retried kubectl -n "${ns}" annotate "cluster/${name}" "kubehenge.dev/abandon-deletion=${name}" > /dev/null
 kubectl -n "${ns}" wait --for=delete "cluster/${name}" --timeout=15m
-# Every VM could still be deleted within the grace, so nothing is left behind; the checks below
-# hold the abandoned deletion to that.
 abandoned=$(kubectl -n "${ns}" get events -o json)
 printf '%s' "${abandoned}" | jq -e --arg n "${name}" 'any(.items[]; .reason == "AbandoningDeletion" and .involvedObject.name == $n)' > /dev/null ||
     fail "no AbandoningDeletion event"
 left=$(printf '%s' "${abandoned}" | jq -r --arg n "${name}" '.items[] | select(.reason == "LeftBehind" and .involvedObject.name == $n) | .note // .message')
 [ -z "${left}" ] || fail "the abandoned deletion left behind: ${left}"
-# A failed request is not an empty list.
 # shellcheck disable=SC2310 # polled; a failed request leaves the pool counted as there.
 pool_removed() { pools=$(pve_get pools) && ! printf '%s' "${pools}" | jq -e --arg p "${pool}" '.data[] | select(.poolid == $p)' > /dev/null; }
 until_true 300 "pool ${pool} removed" pool_removed
@@ -4703,16 +4090,11 @@ vms=$(pve_get "cluster/resources?type=vm")
 printf '%s' "${vms}" | jq -e --argjson o "${owner}" --arg n "${name}" '[.data[] | select(.vmid == $o or (.name // "" | startswith($n + "-")))] | length == 0' > /dev/null ||
     fail "VMs of the cluster are still there"
 if [ -n "${KUBEHENGE_E2E_NAMESPACE:-}" ]; then
-    # The namespace is the appliance's and stays; nothing of the cluster may, once the garbage
-    # collector has taken what the Cluster owned, but its backup keys: they stay beside it, so that
-    # a cluster made again under its name reads its backups.
     keys=secret/${name}-backup-keys
-    # left_of_cluster: what of the cluster is still in its namespace, its backup keys aside.
     left_of_cluster() {
         objects=$(kubectl -n "${ns}" get secrets,configmaps,machines -l "cluster.x-k8s.io/cluster-name=${name}" -o name) || return 1
         printf '%s\n' "${objects}" | grep -vxF -e "${keys}" -e '' || true
     }
-    # A failed request is not an empty list.
     # shellcheck disable=SC2310 # polled; a failed request counts as something left.
     nothing_left() { left=$(left_of_cluster) && [ -z "${left}" ]; }
     # shellcheck disable=SC2310 # until_true fails on its own; the subshell lets the leftovers be named.
@@ -4720,31 +4102,23 @@ if [ -n "${KUBEHENGE_E2E_NAMESPACE:-}" ]; then
         left=$(left_of_cluster) || left='(no answer)'
         fail "still in ${ns}: ${left}"
     fi
-    # The controller makes them for the first backup or etcd snapshot. The machines part takes none
-    # itself, but a scheduled snapshot may fall inside it.
     if [ "${restores_etcd}" = true ]; then
         kubectl -n "${ns}" get "${keys}" > /dev/null || fail "${name}'s backup keys went with it"
     fi
-    # A test cluster's keys guard backups of nothing, and the namespace outlives the test.
     kubectl -n "${ns}" delete "${keys}" --ignore-not-found > /dev/null
 elif ! kubectl delete namespace "${ns}" --wait --timeout=5m; then
-    # Its conditions say what is left in it and whose finalizers hold that.
     left=$(kubectl get namespace "${ns}" -o jsonpath='{range .status.conditions[?(@.status=="True")]}{.message}; {end}' || true)
     fail "namespace ${ns} is still there: ${left}"
 fi
 if [ -n "${KUBEHENGE_E2E_NAMESPACE:-}" ]; then
-    # What was kept beside the cluster goes with it, Cluster API's Secrets and the controller's,
-    # which carry no label of the cluster. A failed request is not an empty list.
     secrets_gone() {
         secrets=$(kubectl -n "${ns}" get secrets -o json) || return 1
-        # until_true's timeout names what stayed, with its owners' kinds.
         seen=$(printf '%s' "${secrets}" | jq -r --arg n "${name}" '[.items[] | select(.metadata.name | startswith($n + "-")) | .metadata.name + " (owners: " + ([.metadata.ownerReferences[]?.kind] | join(",")) + ")"] | join(", ")')
         [ -z "${seen}" ]
     }
     until_true 300 "the cluster's Secrets in ${ns} removed" secrets_gone
 fi
 
-# Another test may be using the class on the same management cluster.
 if kubectl get clusters --all-namespaces -o json | jq -e --arg c "${class}" '[.items[] | select(.spec.topology.classRef.name == $c)] | length == 0' > /dev/null; then
     step "${class}'s providers stop with its last cluster"
     until_true 300 "${class}'s providers idle" providers_idle "${class}"

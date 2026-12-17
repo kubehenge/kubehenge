@@ -1,15 +1,8 @@
 #!/bin/sh
-# Fetches what the integration tier runs against: envtest's kube-apiserver and etcd for this platform,
-# and the CustomResourceDefinitions of Cluster API, of the Cluster API Operator and of the providers
-# whose objects Kubehenge's charts and controllers write, from the releases the management cluster
-# installs. Each download is checked
-# against its SHA-256, and nothing is fetched again while the versions stay the same.
-#   test/integration/assets.sh <directory>   ->  <directory>/bin, <directory>/crds
 set -eu
 
 dir=${1:?usage: $0 <directory>}
 ENVTEST=v1.37.0
-# Each file its own version and SHA-256, so that Renovate moves them together.
 # renovate: datasource=github-release-attachments depName=kubernetes-sigs/cluster-api
 CLUSTER_API=v1.15.0
 CLUSTER_API_SHA256=fe6bc7720ec035bfd3ce5a3daa156e4a9a28a47721856ca6a190a6edadb30a5b
@@ -63,13 +56,12 @@ case "${platform}" in
 esac
 
 stamp="${ENVTEST} ${platform} ${CLUSTER_API_SHA256} ${CLUSTER_API_BOOTSTRAP_SHA256} ${CLUSTER_API_CONTROL_PLANE_SHA256} ${CAPMOX_SHA256} ${HELM_ADDON_SHA256} ${RKE2_BOOTSTRAP_SHA256} ${RKE2_CONTROL_PLANE_SHA256} ${K3S_BOOTSTRAP_SHA256} ${K3S_CONTROL_PLANE_SHA256} ${TALOS_BOOTSTRAP_SHA256} ${TALOS_CONTROL_PLANE_SHA256} ${CERT_MANAGER_SHA256} ${CAPI_OPERATOR_SHA256}"
-# No stamp yet means nothing is installed.
 installed=$(cat "${dir}/versions" 2> /dev/null || true)
 [ "${installed}" = "${stamp}" ] && exit 0
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-fetch() { # url sha256 destination
+fetch() {
     "$(dirname "$0")/../../scripts/fetch.sh" "$1" "${work}/download" || {
         echo "integration-assets: could not download $1" >&2
         exit 1
@@ -85,7 +77,6 @@ fetch "https://github.com/kubernetes-sigs/controller-tools/releases/download/env
 tar -xzf "${work}/envtest.tar.gz" -C "${work}"
 cp "${work}"/controller-tools/envtest/* "${dir}/bin/"
 
-# The components files hold more than CRDs; envtest installs only the CRDs among them.
 gh=https://github.com
 fetch "${gh}/kubernetes-sigs/cluster-api/releases/download/${CLUSTER_API}/core-components.yaml" \
     "${CLUSTER_API_SHA256}" "${dir}/crds/cluster-api.yaml"
