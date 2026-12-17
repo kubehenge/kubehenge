@@ -491,7 +491,6 @@ export function Booting({
 }): JSX.Element {
   return (
     <div className="shell">
-      {/* Plain divs, so the page's landmarks appear once the console is there. */}
       <div className="topbar">
         <span className="brand">
           <img src={logo} alt="" />

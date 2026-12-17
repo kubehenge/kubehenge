@@ -36,9 +36,10 @@ import (
 )
 
 const (
-	fakeS3Bucket   = "backups"
-	fakeS3ID       = "AKIAKUBEHENGE"
-	fakeS3Secret   = "s3cret/key+value"
+	fakeS3Bucket = "backups"
+	fakeS3ID     = "AKIAKUBEHENGE"
+	fakeS3Secret = "s3cret/key+value"
+	// S3 caps a listing page at 1000 keys, whatever max-keys asks for.
 	fakeS3PageSize = 1000
 )
 

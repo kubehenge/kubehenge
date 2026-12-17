@@ -969,7 +969,6 @@ function OptionLine<A extends string>({
   const { stagedValue, word, detail } = optionShown(row, { value, after }, sw.on);
   return (
     <tr>
-      {/* The help button is not part of the row's name: a reader hears the label alone. */}
       <th scope="row" aria-label={label}>
         {label}
         {help !== undefined && <Info about={label}>{help}</Info>}

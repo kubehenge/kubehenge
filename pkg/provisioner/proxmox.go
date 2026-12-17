@@ -28,6 +28,7 @@ type Settings struct {
 	Group         string
 	Role          string
 	DatastoreRole string
+	// Only Permissions.Modify on / may grant anything on /, so a cluster gets Sys.Audit through this group.
 	SysAuditGroup string
 	Node          string
 	Region        string

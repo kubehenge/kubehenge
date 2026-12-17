@@ -263,7 +263,6 @@ function Shell({
           onBackupAdded={reloadSetup}
         />
       )}
-      {/* Keyed by path: a page that failed recovers by navigating away, the top bar stays. */}
       <ErrorBoundary key={pageKey}>
         <Suspense fallback={<Skeleton rows={6} />}>
           <RoutePage

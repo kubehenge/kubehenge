@@ -76,6 +76,7 @@ publish() {
     "${real_mkdir}" -p "${assets}" "${served}/$2"
     echo "k3s binary" > "${assets}/k3s"
     echo "k3s images" > "${assets}/k3s-airgap-images-amd64.tar.zst"
+    # The release lists them in text mode, which sha256sum on Windows does not default to.
     for asset in k3s k3s-airgap-images-amd64.tar.zst; do
         sum=$(sha256sum < "${assets}/${asset}")
         printf '%s  %s\n' "${sum%% *}" "${asset}"

@@ -19,6 +19,7 @@ import (
 )
 
 const (
+	// S3 takes at most 10,000 parts, so 8 MiB parts allow objects of 80 GiB.
 	storePartSize        = 8 << 20
 	storeDialTimeout     = 10 * time.Second
 	storeResponseTimeout = time.Minute

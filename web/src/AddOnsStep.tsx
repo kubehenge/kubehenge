@@ -241,7 +241,6 @@ function AccessKey({
   return (
     <fieldset className="group">
       <legend>Access key</legend>
-      {/* One line: what happens while no key exists, else where the key is limited to. */}
       {canTrust === false ? (
         <p className="hint">Storing it needs Sys.Modify on the workload pool</p>
       ) : (

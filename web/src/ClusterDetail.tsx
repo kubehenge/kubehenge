@@ -602,7 +602,6 @@ export function ClusterDetail({
           </div>
         </div>
 
-        {/* The bar is the page's last child, so that it holds the foot of the column and the page ends above it. */}
         <StagedBar cluster={c} />
         {action !== undefined && <ActionDialog action={action} cluster={c} onClose={close} />}
       </section>
