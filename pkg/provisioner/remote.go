@@ -31,11 +31,6 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
-// remoteScheme holds the types read and written in workload clusters: Secrets, ConfigMaps and the
-// other core types, persistent volumes, certificate signing requests, network policies, the
-// interface's identities' roles and token requests, CRDs and admission policies, the autoscaler
-// that runs inside a cluster, and Rancher's and Velero's own and the distributions' HelmCharts
-// through unstructured objects or their metadata.
 var remoteScheme = newRemoteScheme()
 
 func newRemoteScheme() *runtime.Scheme {
@@ -52,22 +47,15 @@ func newRemoteScheme() *runtime.Scheme {
 	return s
 }
 
-// remoteTTL is how long a workload cluster's client is kept. Cluster API renews a kubeconfig's
-// certificate long before it runs out, so a client this old still signs in.
 const remoteTTL = 10 * time.Minute
 
-// Remotes keeps one client per workload cluster for a while, shared by everything that reads
-// workload clusters: making one reads the cluster's kubeconfig Secret, and a new client discovers
-// the cluster's API again on its first request.
 type Remotes struct {
-	// Reader reads the kubeconfig Secrets, past any cache.
 	Reader client.Reader
 
 	mu        sync.Mutex
 	byCluster map[string]remote
 }
 
-// remoteKey tells clusters apart, one created again under an earlier one's name too.
 func remoteKey(c *clusterv1.Cluster) string {
 	return string(c.UID) + "/" + c.Namespace + "/" + c.Name
 }
@@ -78,13 +66,10 @@ type remote struct {
 	until  time.Time
 }
 
-// ClusterAPIs tells whether workload clusters' API servers answer.
 type ClusterAPIs interface {
-	// Ready fails until the cluster's API server answers on the cluster's address that it is ready.
 	Ready(ctx context.Context, cluster *clusterv1.Cluster) error
 }
 
-// Ready implements ClusterAPIs.
 func (rs *Remotes) Ready(ctx context.Context, cluster *clusterv1.Cluster) error {
 	r, found, err := rs.get(ctx, cluster)
 	if err != nil {
@@ -103,7 +88,6 @@ func (rs *Remotes) Ready(ctx context.Context, cluster *clusterv1.Cluster) error 
 	return nil
 }
 
-// Workload reads a workload cluster, and found is false until get finds it.
 func (rs *Remotes) Workload(ctx context.Context, cluster *clusterv1.Cluster) (client.Reader, bool, error) { //nolint:ireturn // a CertificateWatch's Workload, which tests stand in for with fake clients
 	r, found, err := rs.get(ctx, cluster)
 	if err != nil || !found {
@@ -112,7 +96,6 @@ func (rs *Remotes) Workload(ctx context.Context, cluster *clusterv1.Cluster) (cl
 	return r.client, true, nil
 }
 
-// Client reaches a workload cluster for writing, and found is false until get finds it.
 func (rs *Remotes) Client(ctx context.Context, cluster *clusterv1.Cluster) (client.Client, bool, error) {
 	r, found, err := rs.get(ctx, cluster)
 	if err != nil || !found {
@@ -121,9 +104,6 @@ func (rs *Remotes) Client(ctx context.Context, cluster *clusterv1.Cluster) (clie
 	return r.client, true, nil
 }
 
-// Attach streams stdin to a container of a pod in a workload cluster, as `kubectl attach -i` does,
-// over WebSocket where the API server speaks it and SPDY where not. It returns once the stream is
-// sent and the container closed its side.
 func (rs *Remotes) Attach(ctx context.Context, cluster *clusterv1.Cluster, namespace, pod, container string, stdin io.Reader) error {
 	r, found, err := rs.get(ctx, cluster)
 	if err != nil {
@@ -156,9 +136,6 @@ func (rs *Remotes) Attach(ctx context.Context, cluster *clusterv1.Cluster, names
 	return nil
 }
 
-// get returns the cluster's client and its configuration, and false until the cluster's control
-// plane is initialised and Cluster API has made its kubeconfig. Cluster API writes the kubeconfig
-// before the first API server answers, so a read before then fails on a cluster still coming up.
 func (rs *Remotes) get(ctx context.Context, cluster *clusterv1.Cluster) (remote, bool, error) {
 	if rs == nil {
 		return remote{}, false, nil
@@ -168,8 +145,6 @@ func (rs *Remotes) get(ctx context.Context, cluster *clusterv1.Cluster) (remote,
 	r, ok := rs.byCluster[remoteKey(cluster)]
 	rs.mu.Unlock()
 	if ok && now.Before(r.until) {
-		// A kept client was made once the control plane was initialised, which Cluster API never
-		// takes back.
 		return r, true, nil
 	}
 	if !controlPlaneInitialised(cluster) {
@@ -198,7 +173,6 @@ func (rs *Remotes) get(ctx context.Context, cluster *clusterv1.Cluster) (remote,
 	return r, true, nil
 }
 
-// forget drops a cluster's client after it failed, so the next use reads the kubeconfig afresh.
 func (rs *Remotes) forget(cluster *clusterv1.Cluster) {
 	if rs == nil || cluster == nil {
 		return
@@ -208,7 +182,6 @@ func (rs *Remotes) forget(cluster *clusterv1.Cluster) {
 	delete(rs.byCluster, remoteKey(cluster))
 }
 
-// controlPlaneInitialised tells whether Cluster API has seen the cluster's first API server answer.
 func controlPlaneInitialised(c *clusterv1.Cluster) bool {
 	if initialised := c.Status.Initialization.ControlPlaneInitialized; initialised != nil && *initialised {
 		return true
@@ -216,8 +189,6 @@ func controlPlaneInitialised(c *clusterv1.Cluster) bool {
 	return meta.IsStatusConditionTrue(c.Status.Conditions, clusterv1.ClusterControlPlaneInitializedCondition)
 }
 
-// apiDown words a failure to reach the cluster's own API on its address as its user would, and
-// reports false for any other error.
 func apiDown(c *clusterv1.Cluster, err error) (string, bool) {
 	op, ok := errors.AsType[*net.OpError](err)
 	endpoint := c.Spec.ControlPlaneEndpoint

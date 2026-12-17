@@ -39,7 +39,6 @@ func TestDefaulterChoosesRangesClearOfTheNodes(t *testing.T) {
 	if got := defaulted(networkCluster("10.0.0.1", 24)); got != "10.42.0.0/16 10.43.0.0/16" {
 		t.Errorf("the distribution's own ranges: %s", got)
 	}
-	// Nodes in 10.42.0.0/15 take both of the distribution's ranges.
 	if got := defaulted(networkCluster("10.42.0.1", 15)); got != "10.244.0.0/16 10.96.0.0/16" {
 		t.Errorf("ranges clear of the nodes: %s", got)
 	}
@@ -49,13 +48,11 @@ func TestDefaulterChoosesRangesClearOfTheNodes(t *testing.T) {
 	if got := defaulted(asked); got != "172.30.0.0/16 172.31.0.0/16" {
 		t.Errorf("the ranges asked for: %s", got)
 	}
-	// The one asked for is kept clear of before the other is chosen.
 	half := networkCluster("10.0.0.1", 24)
 	half.Spec.ClusterNetwork.Services.CIDRBlocks = []string{"10.42.0.0/16"}
 	if got := defaulted(half); got != "10.244.0.0/16 10.42.0.0/16" {
 		t.Errorf("a pod range beside the service range asked for: %s", got)
 	}
-	// 10.0.0.0/8 holds the distribution's ranges and every candidate but 172.21.0.0/16 and 172.20.0.0/16.
 	if got := defaulted(networkCluster("10.0.0.1", 8)); got != "172.21.0.0/16 172.20.0.0/16" {
 		t.Errorf("nodes in 10.0.0.0/8: %s", got)
 	}
@@ -83,9 +80,6 @@ func TestDefaulterChoosesRangesClearOfTheNodes(t *testing.T) {
 	}
 }
 
-// TestDefaulterKeepsTheStoredRangesOfAnUpdateThatLeavesThemOut covers a kubectl replace or a GitOps
-// sync of the manifest a cluster was created from, which names no ranges. Without the stored ones
-// the k3s class takes them off its servers, which replaces the nodes.
 func TestDefaulterKeepsTheStoredRangesOfAnUpdateThatLeavesThemOut(t *testing.T) {
 	t.Parallel()
 	hooks, _ := hooksFor(t)
@@ -150,8 +144,6 @@ func TestDefaulterKeepsCiliumClustersApart(t *testing.T) {
 		}
 		return c
 	}
-	// one has RKE2's own ranges, two Kubernetes' usual ones. Neither runs Cilium, and foreign is no
-	// cluster of Kubehenge's.
 	if got := rangesString(create("canal", "")); got != "10.42.0.0/16 10.43.0.0/16" {
 		t.Errorf("a cluster without Cilium got %s, want RKE2's own ranges", got)
 	}
@@ -161,7 +153,6 @@ func TestDefaulterKeepsCiliumClustersApart(t *testing.T) {
 	if got := rangesString(create("second", cniCilium)); got != "10.201.0.0/16 10.43.0.0/16" {
 		t.Errorf("the second Cilium cluster got %s, want pods clear of the first's too", got)
 	}
-	// A cluster is not kept clear of itself, as when the API server asks again.
 	again := &clusterv1.Cluster{}
 	if err := kube.Get(context.Background(), client.ObjectKey{Namespace: "team-a", Name: "second"}, again); err != nil {
 		t.Fatal(err)
@@ -171,7 +162,6 @@ func TestDefaulterKeepsCiliumClustersApart(t *testing.T) {
 		t.Errorf("the second Cilium cluster asked about again: %s, %v", rangesString(again), err)
 	}
 
-	// A class that runs Cilium by default.
 	class := &clusterv1.ClusterClass{}
 	if err := kube.Get(context.Background(), client.ObjectKey{Namespace: "kubehenge-system", Name: "kubehenge-rke2"}, class); err != nil {
 		t.Fatal(err)
@@ -238,7 +228,6 @@ func TestRangesKeepClearOfEndpointLoadBalancerAndDNSAddresses(t *testing.T) {
 	if err = checkRanges(c, class); err == nil || !strings.Contains(err.Error(), "pod range 172.31.0.0/16 overlaps the load-balancer addresses 172.31.4.0-172.31.4.255") {
 		t.Errorf("load-balancer addresses: %v", err)
 	}
-	// The defaulter's own picks keep clear too: RKE2's 10.42 pods hold the DNS server.
 	picked := familyCluster(strings.Replace(ipv4Network, `"dnsServers":["10.0.0.1"]`, `"dnsServers":["10.42.0.53"]`, 1), "10.0.0.5")
 	if err = (&ClusterDefaulter{Hooks: hooks}).Default(context.Background(), picked); err != nil {
 		t.Fatal(err)
@@ -257,7 +246,6 @@ func TestValidatorChecksTheRangesOfNewClusters(t *testing.T) {
 	if _, err := v.ValidateCreate(context.Background(), c); !apierrors.IsInvalid(err) || !strings.Contains(err.Error(), "overlaps the nodes' network") {
 		t.Errorf("a new cluster's pods over its nodes: %v", err)
 	}
-	// A running cluster's ranges are what they are: never checked again, and never changed.
 	if _, err := v.ValidateUpdate(context.Background(), c, c); err != nil && strings.Contains(err.Error(), "overlaps the nodes' network") {
 		t.Errorf("a running cluster held to its ranges again: %v", err)
 	}

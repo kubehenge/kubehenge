@@ -67,7 +67,6 @@ func TestReleasePatchesDownloadFromTheMirror(t *testing.T) {
 		{"the management cluster's with an authority", ReleaseMirror{URL: address, CABundle: ca}, "", releaseScriptPath + " --mirror " + address + " --mirror-ca " + releaseMirrorCAPath + " k3s ", ca},
 		{"the cluster's own", ReleaseMirror{}, `{"url":"` + site + `"}`, releaseScriptPath + " --mirror " + site + " k3s ", ""},
 		{"the cluster's own with an authority", ReleaseMirror{}, `{"url":"` + site + `","caBundle":` + quoted(t, own) + `}`, releaseScriptPath + " --mirror " + site + " --mirror-ca " + releaseMirrorCAPath + " k3s ", own},
-		// The cluster's own replaces the management cluster's whole, its authority too.
 		{"both", ReleaseMirror{URL: address, CABundle: ca}, `{"url":"` + site + `"}`, releaseScriptPath + " --mirror " + site + " k3s ", ""},
 		{"both with authorities", ReleaseMirror{URL: address, CABundle: ca}, `{"url":"` + site + `","caBundle":` + quoted(t, own) + `}`, releaseScriptPath + " --mirror " + site + " --mirror-ca " + releaseMirrorCAPath + " k3s ", own},
 	} {
@@ -98,8 +97,6 @@ func TestReleasePatchesDownloadFromTheMirror(t *testing.T) {
 	}
 }
 
-// mirrorCAOf is the mirror authority a patch gives the node, empty for none. It comes with the
-// release script in the same patch, so it is on disk before the download starts.
 func mirrorCAOf(t *testing.T, ops map[string]any, spec string) string {
 	t.Helper()
 	files, ok := ops[spec+"/files/-+"].([]any)
@@ -133,8 +130,6 @@ func TestAChangedReleaseMirrorChangesTheNodesTemplates(t *testing.T) {
 		}
 		return string(patch)
 	}
-	// Cluster API rolls a cluster's machines one at a time when its templates change, as it does
-	// for the other site settings.
 	seen := map[string]string{}
 	for _, variable := range []string{"", `{"url":"https://a.example.org"}`, `{"url":"https://b.example.org"}`} {
 		patch := patchOf(variable)
@@ -188,8 +183,6 @@ func TestAClustersReleaseMirrorIsHeldLikeTheManagementOne(t *testing.T) {
 	}
 }
 
-// mirrorOf serves the releases newReleaseChecksums pins on GitHub's paths beneath /github, as a
-// mirror does, and counts the requests that reach GitHub's own addresses.
 func mirrorOf(f *fakeReleases, github *atomic.Int32) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		path, mirrored := strings.CutPrefix(req.URL.Path, "/github")

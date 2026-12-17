@@ -13,7 +13,6 @@ import (
 
 func TestTemplateRefreshBuildsNoUnsignedKubernetesRelease(t *testing.T) {
 	t.Parallel()
-	// The registry holds v1.36.7 without its release signature, and no other release.
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasSuffix(r.URL.Path, "/manifests/v1.36.7") {
 			w.Header().Set("Docker-Content-Digest", "sha256:"+strings.Repeat("0", 64))

@@ -12,8 +12,6 @@ import (
 
 const apiTestVersion = "v1.37.1+rke2r1"
 
-// downloadsDown serves a release as GitHub does while its download address answers with the status
-// and its API still works. The counter holds the API's requests.
 func downloadsDown(t *testing.T, assets map[string]string, status int) (*ReleaseChecksums, *atomic.Int32) {
 	t.Helper()
 	var apiCalls atomic.Int32
