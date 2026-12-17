@@ -14,7 +14,7 @@ import (
 
 var ErrAuthentication = errors.New("authentication failure")
 
-// Proxmox VE accepts a ticket aged minus five minutes to two hours, so a fresh ticket it refuses
+// ErrNodesDisagree: Proxmox VE accepts a ticket aged minus five minutes to two hours, so a fresh ticket it refuses
 // means the checking node's clock runs behind the signing node's.
 var ErrNodesDisagree = fmt.Errorf("%w: Proxmox VE nodes disagree about the time", ErrAuthentication)
 

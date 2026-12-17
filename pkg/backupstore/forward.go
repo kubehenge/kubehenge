@@ -24,7 +24,7 @@ const containerPort = 8080
 // A store's pod lost with its node leaves the stream open with nothing on it.
 const forwardIdle = 2 * time.Minute
 
-// A port-forward arrives inside the pod's own network namespace, so the store's NetworkPolicy admits the controller's pods alone.
+// Forward reaches the store by port-forward, which arrives inside the pod's own network namespace, so the store's NetworkPolicy admits the controller's pods alone.
 type Forward struct {
 	Kube kubernetes.Interface
 	Dial func(ctx context.Context, pod string) (httpstream.Connection, error)

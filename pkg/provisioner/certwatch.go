@@ -41,7 +41,7 @@ const (
 
 const (
 	certDay = 24 * time.Hour
-	// kubeadm's control plane renews them itself, rollout.before in the kubeadm ClusterClass, which
+	// CertificateRenewWithin matches kubeadm's control plane, which renews them itself, rollout.before in the kubeadm ClusterClass, which
 	// must say the same.
 	CertificateRenewWithin = 60 * certDay
 	certificateWarnWithin  = 30 * certDay

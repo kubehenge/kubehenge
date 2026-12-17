@@ -35,7 +35,7 @@ func ProxmoxVMs(connect func(token string) (*proxmox.Client, error)) VMReader {
 	}
 }
 
-// The CSI plugin attaches the backup volume to the node with the disk's zone, and its node pod
+// FollowZones keeps zone labels right, since the CSI plugin attaches the backup volume to the node with the disk's zone, and its node pod
 // exits on a node without a zone label, so a stale or missing label breaks the attach.
 func FollowZones(ctx context.Context, kube kubernetes.Interface, read VMReader, zone string, log *slog.Logger) ([]string, error) {
 	secret, err := kube.CoreV1().Secrets(Namespace).Get(ctx, ZonesSecret, metav1.GetOptions{})

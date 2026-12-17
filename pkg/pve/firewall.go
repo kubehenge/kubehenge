@@ -10,7 +10,7 @@ import (
 	"strings"
 )
 
-// With the datacenter firewall on, each node's firewall accepts port 8006 only from its local network
+// APIReach: with the datacenter firewall on, each node's firewall accepts port 8006 only from its local network
 // and the IPSet management (PVE::Firewall::local_network, proxmox-ve-config HostConfig::management_ips).
 type APIReach struct {
 	Enabled      bool

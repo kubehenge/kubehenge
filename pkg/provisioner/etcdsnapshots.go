@@ -42,7 +42,7 @@ const (
 	EtcdSnapshotFolder            = "etcd"
 
 	EtcdSnapshotSuffix = ".db.age"
-	// A bucket with object lock keeps every version, so the checksum, known only after the upload,
+	// EtcdSnapshotInfoSuffix names a record beside each snapshot. A bucket with object lock keeps every version, so the checksum, known only after the upload,
 	// goes in this record beside the snapshot.
 	EtcdSnapshotInfoSuffix = ".json"
 	etcdSnapshotTimeLayout = "20060102T150405Z"

@@ -177,7 +177,7 @@ type EtcdStart struct {
 	Ran          bool   `json:"ran,omitempty"`
 }
 
-// Talos gives up an image pull after 20 minutes and starts neither etcd nor the kubelet again.
+// StartFirstEtcd exists since Talos gives up an image pull after 20 minutes and starts neither etcd nor the kubelet again.
 func (m *ManagementTalos) StartFirstEtcd(ctx context.Context, admin []byte, nodes []string, starts map[string]EtcdStart, record func() error, log func(string)) {
 	ran := false
 	for _, address := range nodes {

@@ -32,6 +32,7 @@ func DistributionNames() []string {
 	return names
 }
 
+// DefaultTalosVersion is the default Talos release.
 // renovate: datasource=github-releases depName=siderolabs/talos
 const DefaultTalosVersion = "v1.14.8"
 

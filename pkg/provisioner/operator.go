@@ -28,7 +28,7 @@ var providerKinds = []string{"CoreProvider", "BootstrapProvider", controlPlanePr
 
 const appliedSpecHashAnnotation = "operator.cluster.x-k8s.io/applied-spec-hash"
 
-// Right after an install the operator can install a provider again from a stale read, replacing its Deployments for about 15 s.
+// ProvidersSettle waits since right after an install the operator can install a provider again from a stale read, replacing its Deployments for about 15 s.
 const ProvidersSettle = 30 * time.Second
 
 const nudgeEvery = 30 * time.Second

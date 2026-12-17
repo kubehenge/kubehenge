@@ -122,7 +122,7 @@ var ErrNothingRunning = errors.New("no apply or removal of the management cluste
 
 var errLocked = errors.New("locked")
 
-// The installer takes the same lock on dir with flock(1).
+// LockJobs takes the lock the installer takes on dir with flock(1).
 func LockJobs(dir string) (func(), error) {
 	unlock, err := tryLock(dir)
 	if errors.Is(err, errLocked) {

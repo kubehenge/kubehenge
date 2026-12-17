@@ -20,7 +20,7 @@ func tokensPath(userid string) string {
 	return "/access/users/" + url.PathEscape(userid) + "/token"
 }
 
-// Proxmox VE lets a user manage their own tokens with no privilege, and refuses it to a token.
+// ListTokens: Proxmox VE lets a user manage their own tokens with no privilege, and refuses it to a token.
 func (a *Accounts) ListTokens(ctx context.Context, t *Ticket, userid string) ([]APIToken, error) {
 	var listed []struct {
 		Name    string `json:"tokenid"`

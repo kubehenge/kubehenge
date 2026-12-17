@@ -23,7 +23,7 @@ func Backoff(interval time.Duration) time.Duration {
 	return min(pollGrowth*interval, PollLongest)
 }
 
-// go-proxmox's own type declares err-truncated and signal as bools, which Proxmox VE sends as numbers,
+// ExecStatus replaces go-proxmox's own type, which declares err-truncated and signal as bools, which Proxmox VE sends as numbers,
 // so a command that writes to standard error fails to decode there.
 type ExecStatus struct {
 	Exited   int    `json:"exited"`

@@ -94,7 +94,7 @@ func ownedAndLive(c *clusterv1.Cluster, classNamespace string) bool {
 	return Owns(c, classNamespace) && c.DeletionTimestamp.IsZero()
 }
 
-// Concurrent reconciles may race for the same VMID. The loser's creation fails and is retried.
+// SetupWithManager allows concurrent reconciles, which may race for the same VMID. The loser's creation fails and is retried.
 func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 	err := ctrl.NewControllerManagedBy(mgr).
 		For(&clusterv1.Cluster{}, builder.WithPredicates(predicate.Or(

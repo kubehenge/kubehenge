@@ -19,7 +19,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
-// Cluster API asks an extension which hooks it serves only when its ExtensionConfig changes.
+// Announcer exists since Cluster API asks an extension which hooks it serves only when its ExtensionConfig changes.
 type Announcer struct {
 	Client          client.Client
 	ExtensionConfig string

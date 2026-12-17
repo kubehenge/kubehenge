@@ -10,7 +10,7 @@ import (
 )
 
 const (
-	// Proxmox VE hands a task's log out from its start only, and a download or an import logs a progress line every few seconds.
+	// TaskLogRead: Proxmox VE hands a task's log out from its start only, and a download or an import logs a progress line every few seconds.
 	TaskLogRead = 2000
 	taskLogTail = 15
 )
@@ -29,7 +29,7 @@ func (e *TaskError) Error() string {
 	return msg + "; its log ends:\n" + strings.Join(e.Log, "\n")
 }
 
-// The task was killed before it ran, after the VM's configuration was written and locked. Only root can remove that VM.
+// CreateNeverStarted means the task was killed before it ran, after the VM's configuration was written and locked. Only root can remove that VM.
 func CreateNeverStarted(err error) bool {
 	return err != nil && strings.Contains(err.Error(), "got no worker upid")
 }

@@ -28,10 +28,10 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/predicate"
 )
 
-// Proxmox VE refuses to destroy a VM that is an HA resource, and capmox destroys VMs without taking them out.
+// HAHook exists since Proxmox VE refuses to destroy a VM that is an HA resource, and capmox destroys VMs without taking them out.
 const HAHook = clusterv1.PreTerminateDeleteHookAnnotationPrefix + "/kubehenge-ha"
 
-// capmox destroys a VM on the node it recorded and takes a VM missing from there for one already gone.
+// LocateAnnotation exists since capmox destroys a VM on the node it recorded and takes a VM missing from there for one already gone.
 const LocateAnnotation = "kubehenge.dev/proxmox-node"
 
 const proxmoxHAVariable = "proxmoxHA"

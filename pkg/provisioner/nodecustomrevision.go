@@ -26,7 +26,7 @@ import (
 )
 
 const (
-	// Cluster API passes nothing else of a Cluster, such as an annotation, into a bootstrap template.
+	// NodeCustomisationRevisionVariable exists since Cluster API passes nothing else of a Cluster, such as an annotation, into a bootstrap template.
 	NodeCustomisationRevisionVariable = "nodeCustomisationRevision"
 
 	NodeCustomisationCondition = "NodeCustomisationInvalid"

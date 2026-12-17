@@ -15,7 +15,7 @@ const (
 	bandHalves       = 2
 )
 
-// Start is inclusive and End exclusive, as the provider draws rand.Intn(End-Start)+Start.
+// VMIDRange has Start inclusive and End exclusive, as the provider draws rand.Intn(End-Start)+Start.
 type VMIDRange struct {
 	Start int `json:"start"`
 	End   int `json:"end"`

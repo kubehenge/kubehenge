@@ -718,7 +718,7 @@ func (r *HARule) Allowed(nodes []string) []string {
 
 const NodeAffinityPath = "/cluster/ha/rules?type=node-affinity"
 
-// Proxmox VE leaves out a flag that is off, and writes one that is on as 1.
+// HARuleEntry: Proxmox VE leaves out a flag that is off, and writes one that is on as 1.
 type HARuleEntry struct {
 	Rule     string `json:"rule"`
 	Comment  string `json:"comment"`
@@ -860,7 +860,7 @@ func (a *Accounts) BackupCovers(ctx context.Context, t *Ticket, vmid int) (bool,
 	return JobsCover(jobs, vmid, node, pool), nil
 }
 
-// The cluster's resource view reads a VM's name and template flag from its node's last broadcast,
+// Templates reads each VM's configuration, since the cluster's resource view reads a VM's name and template flag from its node's last broadcast,
 // which can show a removed VM's under a reused ID. Each VM's configuration says it for certain.
 func (a *Accounts) Templates(ctx context.Context, t *Ticket, pool string) ([]Member, error) {
 	var guests []struct {
@@ -963,7 +963,7 @@ func cardMACs(entries map[string]string) []string {
 	return macs
 }
 
-// The search for disks the config does not list fails on one broken storage,
+// DeleteVM retries once without the search for disks the config does not list, which fails on one broken storage,
 // so a failed destroy is retried once without it.
 func (a *Accounts) DeleteVM(ctx context.Context, t *Ticket, node string, vmid int) error {
 	err := a.destroyVM(ctx, t, node, vmid, "purge=1&destroy-unreferenced-disks=1")

@@ -58,7 +58,7 @@ type Proxy struct {
 
 type namesKey struct{}
 
-// Paths are matched by hand: a mux would answer a call on a storage's content with a redirect.
+// Handler matches paths by hand: a mux would answer a call on a storage's content with a redirect.
 func (p *Proxy) Handler() http.Handler {
 	forward := &httputil.ReverseProxy{
 		Rewrite:        p.rewrite,

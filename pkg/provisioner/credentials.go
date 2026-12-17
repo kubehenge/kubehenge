@@ -11,13 +11,14 @@ import (
 const (
 	CredentialLabel        = "kubehenge.dev/user-credential"    //nolint:gosec // a label's name, not a credential
 	CredentialClusterLabel = "kubehenge.dev/credential-cluster" //nolint:gosec // a label's name, not a credential
-	// CredentialType is a type of its own, so the interface cannot make a Secret that Kubernetes or
-	// Cluster API acts on.
-	CredentialType   corev1.SecretType = "kubehenge.dev/user-credential"   //nolint:gosec // a Secret type, not a credential
-	CredentialSetBy                    = "kubehenge.dev/credential-set-by" //nolint:gosec // an annotation's name, not a credential
-	CredentialSetAt                    = "kubehenge.dev/credential-set-at" //nolint:gosec // an annotation's name, not a credential
-	CreateRequestKey                   = "kubehenge.dev/create-request"
+	CredentialSetBy        = "kubehenge.dev/credential-set-by"  //nolint:gosec // an annotation's name, not a credential
+	CredentialSetAt        = "kubehenge.dev/credential-set-at"  //nolint:gosec // an annotation's name, not a credential
+	CreateRequestKey       = "kubehenge.dev/create-request"
 )
+
+// CredentialType is a type of its own, so the interface cannot make a Secret that Kubernetes or
+// Cluster API acts on.
+const CredentialType corev1.SecretType = "kubehenge.dev/user-credential" //nolint:gosec // a Secret type, not a credential
 
 type CredentialPurpose struct {
 	Name          string
@@ -57,7 +58,7 @@ func CredentialPurposeNamed(name string) (CredentialPurpose, bool) {
 	return credentialPurposes[i], true
 }
 
-// CredentialName's dotted appliance-wide names cannot collide with Cluster API's <cluster>-<suffix>
+// CredentialName gives dotted appliance-wide names, which cannot collide with Cluster API's <cluster>-<suffix>
 // Secrets or the controller's kubehenge-<name> ones.
 func CredentialName(cluster, purpose string) string {
 	if cluster == "" {
