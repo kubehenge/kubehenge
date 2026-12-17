@@ -718,7 +718,7 @@ func (r *HARule) Allowed(nodes []string) []string {
 
 const NodeAffinityPath = "/cluster/ha/rules?type=node-affinity"
 
-// HARuleEntry: Proxmox VE leaves out a flag that is off, and writes one that is on as 1.
+// HARuleEntry reads flags as numbers, since Proxmox VE leaves out a flag that is off, and writes one that is on as 1.
 type HARuleEntry struct {
 	Rule     string `json:"rule"`
 	Comment  string `json:"comment"`

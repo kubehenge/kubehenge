@@ -196,7 +196,7 @@ func (g Grant) propagate() string {
 	return "0"
 }
 
-// RevokeToken: Proxmox VE allows that only with User.Modify on a group of the token's user.
+// RevokeToken needs a group right, since Proxmox VE allows that only with User.Modify on a group of the token's user.
 func (a *Accounts) RevokeToken(ctx context.Context, token string) error {
 	id, _, _ := strings.Cut(token, "=")
 	user, name, ok := strings.Cut(id, "!")
@@ -212,7 +212,7 @@ func (a *Accounts) RevokeToken(ctx context.Context, token string) error {
 	return nil
 }
 
-// CreateOwnToken: Proxmox VE lets another user create such a token only with Permissions.Modify on /.
+// CreateOwnToken signs in as the user, since Proxmox VE lets another user create such a token only with Permissions.Modify on /.
 func (a *Accounts) CreateOwnToken(ctx context.Context, userid, password, name, comment string) (string, error) {
 	t, challenge, err := a.SignIn(ctx, userid, password)
 	if err != nil {
