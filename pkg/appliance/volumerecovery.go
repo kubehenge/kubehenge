@@ -16,20 +16,11 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/pve"
 )
 
-// Where a recovery read its snapshot.
 const (
 	FromBackupVolume  = "the backup volume"
 	FromApplianceCopy = "the appliance's copy"
 )
 
-// RecoverManagement makes a lost management cluster again from Kubehenge's own backups, in
-// RecreateManagement's order. It applies the module for the VMs and the nodes' configuration only,
-// since a whole apply waits out the health read on nodes whose etcd is lost. It then restores the
-// newest snapshot of the volume and the appliance's copy, says which in the log and why, and
-// applies the module whole. The volume is read through the management cluster's own store, so it
-// answers only where etcd survived. With every VM lost no node holds etcd's data, the wait for the
-// volume is skipped and the appliance's copy is restored, and the whole apply brings the volume back
-// to the new nodes. ready is called as for Apply.
 func (a *Appliance) RecoverManagement(passphrase string, ticket *pve.Ticket, ready func(ctx context.Context, kubeconfig []byte) error) error {
 	if a.Talos == nil {
 		return errors.New("this appliance does not reach Talos nodes")
@@ -54,8 +45,6 @@ func (a *Appliance) RecoverManagement(passphrase string, ticket *pve.Ticket, rea
 	if err != nil {
 		return ErrPassphrase
 	}
-	// Read before the run, which the state's own reads wait for. The machine secrets, and so the
-	// nodes' addresses, stay the same across the apply.
 	admin, err := a.stateCredential(context.Background(), passphrase, talosconfigName)
 	if err != nil {
 		return err
@@ -66,7 +55,6 @@ func (a *Appliance) RecoverManagement(passphrase string, ticket *pve.Ticket, rea
 	}
 	vms := &recreation{passphrase: passphrase, ticket: ticket, settings: settings, targets: recreateTargets(len(settings.Nodes))}
 	return a.start(ticket, "recover", func(ctx context.Context, j *Job) error {
-		// A backup under way would put the store back to sleep under the recovery.
 		if err := a.stopEtcdSnapshot(ctx, j); err != nil {
 			return err
 		}
@@ -88,8 +76,6 @@ func (a *Appliance) RecoverManagement(passphrase string, ticket *pve.Ticket, rea
 	})
 }
 
-// restoreNewest restores the newest snapshot of the volume and the appliance's copy onto the nodes
-// the talosconfig admin reaches.
 func (a *Appliance) restoreNewest(ctx context.Context, j *Job, vms *recreation, identity *age.HybridIdentity, passphrase string, admin []byte, nodes []string) error {
 	read, err := a.newestBackup(ctx, j, identity, passphrase, admin, nodes)
 	if err != nil {
@@ -108,24 +94,16 @@ func (a *Appliance) restoreNewest(ctx context.Context, j *Job, vms *recreation, 
 }
 
 const (
-	// volumeWait bounds how long a recovery waits for the backup volume's store, which starts only
-	// once the apply's nodes run and the volume is attached to one of them.
 	volumeWait  = 10 * time.Minute
 	volumeRetry = 10 * time.Second
 )
 
-// errNoSnapshot is a store that answers and holds no snapshot.
 var errNoSnapshot = errors.New("it holds no snapshot")
 
-// readBackup is a snapshot decrypted into file, with its name and the place it was read from.
 type readBackup struct {
 	file, name, from string
 }
 
-// newestBackup decrypts the newest snapshot of the backup volume and the appliance's copy into a
-// file, and says which it read and why. It waits for the volume's store first, so that a store not
-// started yet never hands the restore to an older copy. Only where every node answers that it holds
-// no etcd data is the wait skipped, since the store then cannot start.
 func (a *Appliance) newestBackup(ctx context.Context, j *Job, identity *age.HybridIdentity, passphrase string, admin []byte, nodes []string) (readBackup, error) {
 	folder := provisioner.ManagementEtcdFolder("")
 	var (
@@ -167,12 +145,9 @@ func (a *Appliance) newestBackup(ctx context.Context, j *Job, identity *age.Hybr
 	return readBackup{file, inCopy.Name, FromApplianceCopy}, nil
 }
 
-// waitForVolume lists the backup volume's newest snapshot, retrying while its store does not
-// answer, up to volumeWait. A store that answers with no snapshot ends the wait.
 func (a *Appliance) waitForVolume(ctx context.Context, j *Job, folder string) (provisioner.ObjectStore, *provisioner.EtcdSnapshot, error) { //nolint:ireturn // the store openVolume gives, which tests stand in for
 	wait, retry := volumeWait, volumeRetry
 	if a.waitVolume > 0 {
-		// A shorter wait keeps the same number of tries.
 		wait, retry = a.waitVolume, a.waitVolume/(volumeWait/volumeRetry)
 	}
 	deadline := time.Now().Add(wait)
@@ -209,9 +184,6 @@ func newestIn(ctx context.Context, store provisioner.ObjectStore, folder string)
 	return &list[0], nil
 }
 
-// decryptWithKeys decrypts snapshot newest in store into a file of the appliance's and checks its
-// checksum. It opens it with identity, or with a key the store keeps that the passphrase opens,
-// which an earlier appliance left.
 func (a *Appliance) decryptWithKeys(ctx context.Context, store provisioner.ObjectStore, folder string, newest *provisioner.EtcdSnapshot, identity *age.HybridIdentity, passphrase string) (string, error) {
 	ids := []string{identity.String()}
 	if keys, err := newestFirst(ctx, store, "management/identities"); err == nil {

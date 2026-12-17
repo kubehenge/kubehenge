@@ -27,51 +27,34 @@ import (
 )
 
 const (
-	// volumeBackupEvery and volumeBackupKeep are the backup volume's schedule, which needs no input.
 	volumeBackupEvery = DefaultEtcdBackupHours * time.Hour
 	volumeBackupKeep  = DefaultEtcdBackupKeep
-	// ApplianceCopyCap bounds the appliance's copy of the latest backups on its own disk.
-	ApplianceCopyCap = 1 << 30
+	ApplianceCopyCap  = 1 << 30
 )
 
-// volumeTalosconfig takes the volume's snapshots. It is apart from the bucket's, which goes when
-// the bucket's backups are switched off.
 const volumeTalosconfig = "volume-talosconfig"
 
-// volumeBackupKeys is what the appliance keeps to back up onto the volume with nobody signed in:
-// the age recipient the snapshots are encrypted to, its identity sealed with the passphrase, and
-// the control-plane nodes.
 type volumeBackupKeys struct {
-	Recipient string    `json:"recipient"`
-	Sealed    string    `json:"sealed"`
-	Nodes     []string  `json:"nodes"`
-	Since     time.Time `json:"since"`
-	// SharesHost is the storage chart's word that one Proxmox VE host's loss takes the volume.
-	SharesHost bool `json:"sharesHost,omitempty"`
+	Recipient  string    `json:"recipient"`
+	Sealed     string    `json:"sealed"`
+	Nodes      []string  `json:"nodes"`
+	Since      time.Time `json:"since"`
+	SharesHost bool      `json:"sharesHost,omitempty"`
 }
 
-// sharesHost annotates the store's Deployment, from the module: "true" where the volume sits on a
-// node's own storage or the Proxmox VE cluster has one node, so that losing a host loses it.
 const sharesHost = "kubehenge.dev/shares-host"
 
-// VolumeBackupStatus is how the backups on the management cluster's volume go.
 type VolumeBackupStatus struct {
-	// Claim is the backup volume's PersistentVolumeClaim, namespace/name.
-	Claim  string                    `json:"claim"`
-	Last   *provisioner.EtcdSnapshot `json:"last,omitempty"`
-	Next   *time.Time                `json:"next,omitempty"`
-	Error  string                    `json:"error,omitempty"`
-	Failed *time.Time                `json:"failed,omitempty"`
-	// Copy is the appliance's own copy of the latest snapshot.
-	Copy *BackupCopy `json:"copy,omitempty"`
-	// Export is the last export of Kubehenge's objects taken with a snapshot.
-	Export *ExportRecord `json:"export,omitempty"`
-	// SharesHost is set where one Proxmox VE host's loss can take the volume, and the appliance's
-	// copy with it.
-	SharesHost bool `json:"sharesHost,omitempty"`
+	Claim      string                    `json:"claim"`
+	Last       *provisioner.EtcdSnapshot `json:"last,omitempty"`
+	Next       *time.Time                `json:"next,omitempty"`
+	Error      string                    `json:"error,omitempty"`
+	Failed     *time.Time                `json:"failed,omitempty"`
+	Copy       *BackupCopy               `json:"copy,omitempty"`
+	Export     *ExportRecord             `json:"export,omitempty"`
+	SharesHost bool                      `json:"sharesHost,omitempty"`
 }
 
-// BackupCopy is the copy of the latest backups the appliance keeps on its own disk.
 type BackupCopy struct {
 	Snapshot string `json:"snapshot,omitempty"`
 	Bytes    int64  `json:"bytes"`
@@ -91,17 +74,11 @@ func (a *Appliance) applianceCopy() backupstore.Dir {
 	return backupstore.Dir{Root: filepath.Join(a.Dir, "backup-copy")}
 }
 
-// volumeIdentityKey is where the volume keeps the sealed identity of the snapshots encrypted to
-// recipient, named by the recipient's hash, which is too long for a file name itself. Each
-// appliance that ever backed up there leaves its own.
 func volumeIdentityKey(recipient string) string {
 	sum := sha256.Sum256([]byte(recipient))
 	return path.Join("management", "identities", hex.EncodeToString(sum[:])+".age")
 }
 
-// setUpVolumeBackups prepares the backups onto the volume after an apply, with no input: a new key
-// sealed with the passphrase the first time, and the credential the snapshots are taken with. talos
-// is the management cluster's talosconfig and admin its admin kubeconfig.
 func (a *Appliance) setUpVolumeBackups(ctx context.Context, talos, admin []byte, passphrase string) error {
 	a.keysMu.Lock()
 	defer a.keysMu.Unlock()
@@ -131,8 +108,6 @@ func (a *Appliance) setUpVolumeBackups(ctx context.Context, talos, admin []byte,
 	return writeJSONFile(a.etcdBackupFile("volume.json"), keys)
 }
 
-// renewVolumeBackupCredential makes the volume snapshots' talosconfig again, when the volume's
-// backups are set up.
 func (a *Appliance) renewVolumeBackupCredential(ctx context.Context, admin []byte) error {
 	a.keysMu.Lock()
 	defer a.keysMu.Unlock()
@@ -155,8 +130,6 @@ func (a *Appliance) renewVolumeBackupCredential(ctx context.Context, admin []byt
 	return writeJSONFile(a.etcdBackupFile("volume.json"), keys)
 }
 
-// volumeSharesHost reads the store's sharesHost annotation. A cluster that does not answer keeps
-// what was read before, since the warning is advice and never holds an apply up.
 func (a *Appliance) volumeSharesHost(ctx context.Context, admin []byte, before bool) bool {
 	kube, err := a.managementClient(admin)
 	if err == nil {
@@ -196,7 +169,6 @@ func (a *Appliance) volumeBackupRecord() *volumeBackupRecord {
 	return rec
 }
 
-// VolumeBackups returns how the backups on the volume go, or nil before they are set up.
 func (a *Appliance) VolumeBackups() *VolumeBackupStatus {
 	keys := a.volumeBackupKeys()
 	if keys == nil {
@@ -208,7 +180,6 @@ func (a *Appliance) VolumeBackups() *VolumeBackupStatus {
 		Last:  rec.Last, Error: rec.Error, Failed: rec.Failed, Copy: rec.Copy, Export: rec.Export,
 		SharesHost: keys.SharesHost,
 	}
-	// The first snapshot is due from the setup on.
 	next := keys.Since
 	if rec.Last != nil {
 		next = rec.Last.Time.Add(volumeBackupEvery)
@@ -225,8 +196,6 @@ func (a *Appliance) volumeBackupDue(now time.Time) bool {
 	return st != nil && !now.Before(*st.Next)
 }
 
-// openVolume reaches the store on the backup volume through a port-forward to its pod, as the
-// interface.
 func (a *Appliance) openVolume(ctx context.Context) (provisioner.ObjectStore, error) { //nolint:ireturn // tests stand in for the store
 	if a.OpenVolume != nil {
 		return a.OpenVolume(ctx)
@@ -245,8 +214,6 @@ func (a *Appliance) openVolume(ctx context.Context) (provisioner.ObjectStore, er
 	return &backupstore.Client{Base: backupstore.ForwardBase, Token: string(secret.Data[backupstore.TokenKey]), HTTP: api.store.HTTPClient()}, nil
 }
 
-// interfaceAPI is the management cluster's API as the interface reaches it, and the store through
-// a port-forward to its pod.
 type interfaceAPI struct {
 	kube  kubernetes.Interface
 	store *backupstore.Forward
@@ -268,9 +235,6 @@ func (a *Appliance) interfaceAPI() (*interfaceAPI, error) {
 	return &interfaceAPI{kube: kube, store: backupstore.NewForward(cfg, kube)}, nil
 }
 
-// SnapshotVolume is the backup volume as the interface reaches it for the clusters' etcd
-// snapshots, through a port-forward to the store's pod. Opening it wakes it, under a request of the
-// interface's own that lives as long as a look.
 func (a *Appliance) SnapshotVolume() (provisioner.BackupVolume, error) { //nolint:ireturn // the controller's and the interface's volume are one interface
 	api, err := a.interfaceAPI()
 	if err != nil {
@@ -281,21 +245,14 @@ func (a *Appliance) SnapshotVolume() (provisioner.BackupVolume, error) { //nolin
 	return v, nil
 }
 
-// storeVolume is the backup volume as the appliance wakes it, under requests of its own.
 func (a *Appliance) storeVolume(kube kubernetes.Interface) *backupstore.Volume {
 	return &backupstore.Volume{Kube: kube, Annotation: backupstore.InterfaceWakeAnnotation, VMs: a.readVMHosts, Log: a.Log, Now: a.Now}
 }
 
-// applianceHolder holds the store awake through the appliance's own backups and recoveries.
 const applianceHolder = "the appliance's backups"
 
-// storeReadyPoll is how often a wake looks for the store's pod to be ready.
 var storeReadyPoll = 2 * time.Second
 
-// wakeStore holds the backup volume's store awake for the appliance's own backups, starts it when
-// it sleeps and waits, within ctx, until its pod is ready, which is once the plugin has attached the
-// disk to that pod's node. The store stays asleep only when no management VM runs on the node
-// holding the disk.
 func (a *Appliance) wakeStore(ctx context.Context, kube kubernetes.Interface) error {
 	v := a.storeVolume(kube)
 	for {
@@ -311,8 +268,6 @@ func (a *Appliance) wakeStore(ctx context.Context, kube kubernetes.Interface) er
 	}
 }
 
-// sleepVolume lets the store sleep again once a backup or a recovery is done with it. Tests that
-// stand in for the store have none.
 func (a *Appliance) sleepVolume(ctx context.Context) error {
 	if a.OpenVolume != nil {
 		return nil
@@ -324,10 +279,7 @@ func (a *Appliance) sleepVolume(ctx context.Context) error {
 	return a.storeVolume(kube).Done(ctx, applianceHolder) //nolint:wrapcheck // Done says what failed
 }
 
-// storeOnVolume stores the snapshot in file on the volume, encrypted, with the sealed key beside
-// it, and keeps the newest volumeBackupKeep. The appliance then keeps a copy of it alone.
 func (a *Appliance) storeOnVolume(ctx context.Context, keys *volumeBackupKeys, file string, taken *provisioner.EtcdSnapshot) (storedSnapshot, error) {
-	// Each place fills in its own record of the snapshot.
 	snap := *taken
 	to, err := age.ParseHybridRecipient(keys.Recipient)
 	if err != nil {
@@ -369,18 +321,12 @@ func storeFile(ctx context.Context, store provisioner.ObjectStore, folder string
 	return provisioner.StoreEtcdSnapshot(ctx, store, folder, taken, f, to) //nolint:wrapcheck // the caller names the store
 }
 
-// copyOwnerKey names, in the appliance's copy, the recipient of the management cluster the copy is
-// of. Each setup makes a key of its own, so a copy left by a removed cluster names another.
 const copyOwnerKey = "management/cluster"
 
-// maxRecipient bounds what is read of the owner's recipient, an age hybrid recipient of about 2 KB.
 const maxRecipient = 4096
 
-// ErrForeignCopy refuses the appliance's copy of a management cluster other than this one.
 var ErrForeignCopy = errors.New("the appliance's copy holds the backups of a management cluster removed since, not of this one. It is not restored onto this cluster")
 
-// checkCopyOwner tells whether the appliance's copy is of the management cluster whose snapshots
-// are encrypted to recipient.
 func (a *Appliance) checkCopyOwner(ctx context.Context, recipient string) error {
 	r, err := a.applianceCopy().Get(ctx, copyOwnerKey)
 	if err != nil {
@@ -407,9 +353,6 @@ func (a *Appliance) copyCap() int64 {
 	return ApplianceCopyCap
 }
 
-// copyOnAppliance keeps the snapshot, encrypted, with its export and key, as the appliance's one
-// copy, within its cap. A copy over the cap, or one that fails, leaves the copy before it, prev, in
-// place.
 func (a *Appliance) copyOnAppliance(ctx context.Context, keys *volumeBackupKeys, file string, taken *provisioner.EtcdSnapshot, export []byte, prev *BackupCopy) *BackupCopy {
 	c := &BackupCopy{Cap: a.copyCap()}
 	err := a.replaceCopy(ctx, keys, file, taken, export, c.Cap)
@@ -426,15 +369,12 @@ func (a *Appliance) copyOnAppliance(ctx context.Context, keys *volumeBackupKeys,
 	return c
 }
 
-// The appliance's copy is made whole beside the one in use, then swapped in, so that its size is
-// known before it replaces the last that fit, and a crash leaves one whole copy (sweepCopy).
 const (
 	copyStaging  = ".new"
 	copyReplaced = ".old"
 )
 
 func (a *Appliance) replaceCopy(ctx context.Context, keys *volumeBackupKeys, file string, taken *provisioner.EtcdSnapshot, export []byte, capBytes int64) error {
-	// The copy fills in its own record of the snapshot.
 	snap := *taken
 	to, err := age.ParseHybridRecipient(keys.Recipient)
 	if err != nil {
@@ -485,7 +425,6 @@ func (a *Appliance) replaceCopy(ctx context.Context, keys *volumeBackupKeys, fil
 	return nil
 }
 
-// sweepCopy finishes or undoes a swap of the appliance's copy a crash cut short.
 func (a *Appliance) sweepCopy() error {
 	live := a.applianceCopy().Root
 	if _, err := os.Stat(live); errors.Is(err, fs.ErrNotExist) {
@@ -496,7 +435,6 @@ func (a *Appliance) sweepCopy() error {
 	return errors.Join(os.RemoveAll(live+copyStaging), os.RemoveAll(live+copyReplaced))
 }
 
-// mebibytes writes a size in MiB, rounded up, so that a size just over a cap never reads as it.
 func mebibytes(n int64) string {
 	if n < mib {
 		return fmt.Sprintf("%d bytes", n)
@@ -504,14 +442,10 @@ func mebibytes(n int64) string {
 	return fmt.Sprintf("%d MiB", (n+mib-1)/mib)
 }
 
-// CleanUp clears what a run cut short by a crash or a power loss left on the appliance's disk. It
-// runs at start, before any run or backup.
 func (a *Appliance) CleanUp() error {
 	return errors.Join(a.sweepCopy(), os.RemoveAll(a.plainDir()))
 }
 
-// plainDir holds the unencrypted etcd snapshots a backup or a restore works on, each removed once
-// it is done, and the folder whole at the next start after a crash.
 func (a *Appliance) plainDir() string {
 	return filepath.Join(a.Dir, "plain")
 }
@@ -523,8 +457,6 @@ func (a *Appliance) plainFile(pattern string) (*os.File, error) {
 	return os.CreateTemp(a.plainDir(), pattern) //nolint:wrapcheck // the caller says what it made room for
 }
 
-// snapshotToFile streams a snapshot of the management cluster's etcd, taken with the talosconfig
-// in credential, into a file of the appliance's, from which each place the backups go reads it.
 func (a *Appliance) snapshotToFile(ctx context.Context, credential string, nodes []string) (string, error) {
 	talosconfig, err := os.ReadFile(a.etcdBackupFile(credential))
 	if err != nil {
@@ -562,7 +494,6 @@ func (c *ctxReader) Read(p []byte) (int, error) {
 	return c.r.Read(p) //nolint:wrapcheck // io.Reader's own errors, io.EOF among them
 }
 
-// backUpToVolume takes a snapshot onto the volume and the appliance's copy, and records how it went.
 func (a *Appliance) backUpToVolume(ctx context.Context, keys *volumeBackupKeys, file string, taken *provisioner.EtcdSnapshot) (*provisioner.EtcdSnapshot, error) {
 	stored, err := a.storeOnVolume(ctx, keys, file, taken)
 	rec := a.volumeBackupRecord()
@@ -571,7 +502,6 @@ func (a *Appliance) backUpToVolume(ctx context.Context, keys *volumeBackupKeys, 
 	if exportErr == nil {
 		rec.Export = export.record
 	}
-	// A copy cut short by a stop keeps the record of the last one, which is still in place.
 	if c := a.copyOnAppliance(ctx, keys, file, taken, export.sealed, rec.Copy); c.Error == "" || !snapshotStopped(ctx) {
 		rec.Copy = c
 	}
@@ -589,18 +519,13 @@ func (a *Appliance) backUpToVolume(ctx context.Context, keys *volumeBackupKeys, 
 	return stored.snap, err
 }
 
-// BackupSummary is where the management backups are, when the last was taken and why the last one
-// failed, over the backup volume, the appliance's copy and a target.
 type BackupSummary struct {
-	Where []string   `json:"where"`
-	Last  *time.Time `json:"last,omitempty"`
-	Error string     `json:"error,omitempty"`
-	// SameHost warns that every backup can be lost with one Proxmox VE host: the volume shares it
-	// and no bucket target is set.
-	SameHost bool `json:"sameHost,omitempty"`
+	Where    []string   `json:"where"`
+	Last     *time.Time `json:"last,omitempty"`
+	Error    string     `json:"error,omitempty"`
+	SameHost bool       `json:"sameHost,omitempty"`
 }
 
-// Summary sums the backups' status up.
 func (st *EtcdBackupStatus) Summary() *BackupSummary {
 	s := &BackupSummary{}
 	var errs []string
@@ -638,17 +563,10 @@ func (st *EtcdBackupStatus) Summary() *BackupSummary {
 	return s
 }
 
-// copyNearCap is the share of its cap, in per cent, from which the appliance's copy counts as near
-// it.
 const copyNearCap = 80
 
-// copyRoom is how many times the copy's size the next snapshot needs free on the disk: its plain
-// file, and its new copy beside the old one.
 const copyRoom = 2
 
-// CopyTight returns the appliance's copy of the latest backups when the next may not fit: the copy
-// is near its cap, or the disk's free bytes hold less than the next snapshot needs. Nil while there
-// is room.
 func (a *Appliance) CopyTight(free uint64) *BackupCopy {
 	st := a.VolumeBackups()
 	if st == nil || st.Copy == nil {
@@ -662,17 +580,11 @@ func (a *Appliance) CopyTight(free uint64) *BackupCopy {
 	return nil
 }
 
-// moduleAddress prefixes an address of the module's with the root config's call of it.
 const moduleAddress = "module.management."
 
-// backupVolumeAddress is the backup volume's VM, as the root config's state names it.
 const backupVolumeAddress = moduleAddress + "proxmox_virtual_environment_vm.backups"
 
-// liftBackupVolume lifts the backup volume's protection before a destroy of the module, so that
-// the destroy deletes it with its disk.
 func (a *Appliance) liftBackupVolume(ctx context.Context, j *Job, env []string) error {
-	// A targeted apply makes the backups VM when the state lacks it, as a removal of a cluster whose
-	// setup stopped before that VM must not.
 	held, err := a.backupVolumeHeld(ctx, j, env)
 	if err != nil || !held {
 		return err
@@ -682,8 +594,6 @@ func (a *Appliance) liftBackupVolume(ctx context.Context, j *Job, env []string) 
 		"-target="+backupVolumeAddress, "-var=backup_volume_protection=false")
 }
 
-// keepBackupVolume takes the backup volume's VM out of OpenTofu's state before a destroy of the
-// module, so that the destroy passes it by.
 func (a *Appliance) keepBackupVolume(ctx context.Context, j *Job, env []string) error {
 	held, err := a.backupVolumeHeld(ctx, j, env)
 	if err != nil || !held {
@@ -693,11 +603,9 @@ func (a *Appliance) keepBackupVolume(ctx context.Context, j *Job, env []string) 
 	return a.tofu(ctx, j, env, plainLine, "state", "rm", backupVolumeAddress)
 }
 
-// backupVolumeHeld reports whether OpenTofu's state holds the backup volume's VM. It reads the whole
-// list, since OpenTofu fails on an address the state does not hold, as with a cluster set up before
-// the backup volume existed or one whose setup stopped short of it.
 func (a *Appliance) backupVolumeHeld(ctx context.Context, j *Job, env []string) (bool, error) {
 	held := false
+	// OpenTofu fails on an address the state does not hold, so the whole list is read.
 	err := a.tofu(ctx, j, env, func(line string) string {
 		held = held || strings.TrimSpace(line) == backupVolumeAddress
 		return ""
@@ -705,7 +613,6 @@ func (a *Appliance) backupVolumeHeld(ctx context.Context, j *Job, env []string) 
 	return held, err
 }
 
-// volumeBackupFailed records why a snapshot for the volume could not be taken at all.
 func (a *Appliance) volumeBackupFailed(err error) {
 	rec := a.volumeBackupRecord()
 	now := a.now()

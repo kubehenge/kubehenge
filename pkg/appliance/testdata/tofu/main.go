@@ -1,6 +1,5 @@
-// Command tofu stands in for OpenTofu in the appliance's tests: called with -chdir=<dir> it records
-// its arguments and environment in <dir>/../fake-tofu.log and answers like OpenTofu. It is built
-// without the race detector, whose runtime takes about a second to start on some systems.
+// Command tofu stands in for OpenTofu in the appliance's tests.
+// It is built without the race detector, whose runtime takes about a second to start on some systems.
 package main
 
 import (
@@ -15,7 +14,6 @@ import (
 	"time"
 )
 
-// raceFailures prints one error diagnostic for each letter of run, as a "race" apply reads them.
 func raceFailures(run string) {
 	const upid = "received an HTTP 500 response - Reason: got no worker upid - start worker failed"
 	const (
@@ -48,7 +46,6 @@ func raceFailures(run string) {
 	}
 }
 
-// waitForInterrupt marks that it is applying, then writes its "state" once interrupted.
 func waitForInterrupt(dir string) int {
 	interrupted := make(chan os.Signal, 1)
 	signal.Notify(interrupted, os.Interrupt)
@@ -70,8 +67,6 @@ var passphrase = regexp.MustCompile(`passphrase = "([^"]+)"`)
 
 const talosconfig = "context: management\ncontexts:\n  management:\n    endpoints: [10.0.0.11, 10.0.0.12]\n"
 
-// opens reports whether the state opens, which it does only with the passphrase the tests use, or
-// with the key the first apply wrote it with, recorded in <dir>/../state-key.
 func opens(dir string) bool {
 	encryption := os.Getenv("TF_ENCRYPTION")
 	key, _ := os.ReadFile(filepath.Join(dir, "..", "state-key"))
@@ -102,8 +97,6 @@ func run(dir string, args []string) int {
 	case "init":
 		fmt.Println("OpenTofu has been initialised")
 	case "apply":
-		// As OpenTofu, an apply writes its resources to the state as it goes, and its outputs only
-		// once it ends.
 		if err := os.WriteFile(filepath.Join(dir, "..", "state-pushed"), nil, 0o600); err != nil {
 			return 3
 		}
@@ -112,8 +105,6 @@ func run(dir string, args []string) int {
 				_ = os.WriteFile(filepath.Join(dir, "..", "state-key"), []byte(m[1]), 0o600)
 			}
 		}
-		// A targeted apply, which the first run makes for the talosconfig alone, creates only the
-		// resources it names, so none of the full apply's behaviours below.
 		if slices.ContainsFunc(args, func(arg string) bool { return strings.HasPrefix(arg, "-target=") }) {
 			return 0
 		}
@@ -121,12 +112,9 @@ func run(dir string, args []string) int {
 			return 3
 		}
 		defer func() { _ = os.Remove(filepath.Join(dir, "..", "mid-apply")) }()
-		// A "slow" apply runs until it is interrupted, then writes <dir>/../state-written as
-		// OpenTofu writes its state, and fails.
 		if strings.Contains(string(vars), `"slow"`) {
 			interrupt := make(chan os.Signal, 1)
 			signal.Notify(interrupt, os.Interrupt)
-			// Said once it listens, so that a test interrupts it only from then on.
 			fmt.Println(`{"@level":"info","@message":"Applying.","type":"log"}`)
 			select {
 			case <-interrupt:
@@ -136,7 +124,6 @@ func run(dir string, args []string) int {
 			}
 			return 1
 		}
-		// A "held" apply runs until the test creates <dir>/../release.
 		if strings.Contains(string(vars), `"held"`) {
 			for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(5 * time.Millisecond) {
 				if _, err := os.Stat(filepath.Join(dir, "..", "release")); err == nil || time.Now().After(deadline) {
@@ -145,7 +132,6 @@ func run(dir string, args []string) int {
 			}
 		}
 		fmt.Println(`{"@level":"info","@message":"proxmox_virtual_environment_vm.node[0]: Creation complete","type":"apply_complete"}`)
-		// A line longer than the appliance reads, then a failure.
 		if strings.Contains(string(vars), `"long"`) {
 			fmt.Println(strings.Repeat("x", 5<<20))
 			fmt.Println(`{"@level":"error","@message":"Error: no such node","type":"diagnostic"}`)
@@ -157,13 +143,9 @@ func run(dir string, args []string) int {
 			fmt.Println(`{"@level":"error","@message":"Error: image","type":"diagnostic","diagnostic":{"summary":"Unable to download","detail":"storage ceph lacks import"}}`)
 			return 1
 		}
-		// An "interrupt" apply stands for a long one: it writes its state only when interrupted, as
-		// OpenTofu does.
 		if strings.Contains(string(vars), `"interrupt"`) {
 			return waitForInterrupt(dir)
 		}
-		// A "stall" apply fails on etcd timing out a request while <dir>/../stalls holds stalls left,
-		// one fewer each time.
 		if strings.Contains(string(vars), `"stall"`) {
 			left, _ := os.ReadFile(filepath.Join(dir, "..", "stalls"))
 			if n := len(left); n > 0 {
@@ -172,9 +154,6 @@ func run(dir string, args []string) int {
 				return 1
 			}
 		}
-		// A "race" apply fails with the errors of the first line left in <dir>/../races, which it
-		// takes away: d for a download Proxmox VE did not start a task for, v for a VM's create it
-		// did not, and n for a download that found no file.
 		if strings.Contains(string(vars), `"race"`) {
 			left, _ := os.ReadFile(filepath.Join(dir, "..", "races"))
 			if run, rest, _ := strings.Cut(string(left), "\n"); run != "" {
@@ -196,7 +175,6 @@ func run(dir string, args []string) int {
 			}
 		}
 	case "show":
-		// A test leaves the plan as `tofu show -json` prints it in <dir>/../plan.json.
 		if _, err := os.Stat(filepath.Join(dir, args[len(args)-1])); err != nil {
 			fmt.Fprintln(os.Stderr, "Error: no saved plan")
 			return 1
@@ -207,17 +185,13 @@ func run(dir string, args []string) int {
 		}
 		fmt.Print(string(shown))
 	case "state":
-		// A test lists what the state holds in <dir>/../state-list.
 		if len(args) > 1 && args[1] == "list" {
-			// A destroyed state holds nothing, and opens only with the key.
 			if _, err := os.Stat(filepath.Join(dir, "..", "destroyed")); err == nil && !opens(dir) {
 				return 1
 			}
 			held, _ := os.ReadFile(filepath.Join(dir, "..", "state-list"))
 			fmt.Print(string(held))
 		}
-		// The state an apply has written holds the module's client configuration, or what a test
-		// left in <dir>/../pulled-state.json.
 		if _, err := os.Stat(filepath.Join(dir, "..", "state-pushed")); err == nil && len(args) > 1 && args[1] == "pull" {
 			if !opens(dir) {
 				return 1
@@ -235,7 +209,6 @@ func run(dir string, args []string) int {
 		if !opens(dir) {
 			return 1
 		}
-		// A destroy that ended leaves a state without outputs, which a test marks with <dir>/../destroyed.
 		if _, err := os.Stat(filepath.Join(dir, "..", "destroyed")); err == nil {
 			fmt.Fprintf(os.Stderr, "Error: Output %q not found\n", args[len(args)-1])
 			return 1
@@ -246,8 +219,6 @@ func run(dir string, args []string) int {
 		}
 		switch args[len(args)-1] {
 		case "kubeconfig":
-			// A test that serves the cluster's API leaves the kubeconfig for it in
-			// <dir>/../admin.kubeconfig.
 			if admin, err := os.ReadFile(filepath.Join(dir, "..", "admin.kubeconfig")); err == nil {
 				fmt.Print(string(admin))
 				break

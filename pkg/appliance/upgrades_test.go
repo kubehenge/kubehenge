@@ -20,7 +20,6 @@ const (
 	upgraderAPI  = upgraderUser + "!apply=0f1e2d3c"
 )
 
-// The parser follows the module's own versions.tf, so a change of its layout shows here.
 func TestModuleVersionsOfTheReleasedModule(t *testing.T) {
 	t.Parallel()
 	a := &Appliance{Module: filepath.Join("..", "..", "management-cluster")}
@@ -114,7 +113,6 @@ func TestCheckPassphrase(t *testing.T) {
 	}
 }
 
-// tofuEnvs are the environments tofu ran with since the log was last cleared.
 func tofuEnvs(t *testing.T, a *Appliance) []string {
 	t.Helper()
 	raw, err := os.ReadFile(filepath.Join(a.Dir, "fake-tofu.log"))
@@ -134,7 +132,6 @@ func tofuEnvs(t *testing.T, a *Appliance) []string {
 	return envs
 }
 
-// Kept, forgotten, and refused while forgotten.
 func TestUnattendedKeptAndForgotten(t *testing.T) {
 	t.Parallel()
 	a, _ := newAppliance(t)
@@ -198,8 +195,6 @@ func TestUnattendedKeptAndForgotten(t *testing.T) {
 	}
 }
 
-// A backup holds the appliance's directory without the key volume: restored, what automatic
-// upgrades keep shows as on, and a run fails saying why instead of applying.
 func TestUnattendedWithoutItsKey(t *testing.T) {
 	t.Parallel()
 	a, _ := newAppliance(t)
@@ -257,7 +252,6 @@ func TestUnattendedApply(t *testing.T) {
 	}
 	waitFor(t, a)
 	<-ready
-	// The appliance upgraded itself since.
 	a.Release = "0.2.0"
 	if err := a.KeepUnattended(Unattended{Passphrase: "correct horse battery staple", Token: upgraderAPI}); err != nil {
 		t.Fatal(err)
@@ -272,7 +266,6 @@ func TestUnattendedApply(t *testing.T) {
 		t.Fatal(err)
 	}
 	j := waitFor(t, a)
-	// A token never expires, so the run is not held to a ticket's two hours.
 	if deadline.Sub(started) <= pve.TicketLifetime+time.Hour {
 		t.Errorf("an automatic run's deadline is %v after its start", deadline.Sub(started))
 	}
@@ -300,7 +293,6 @@ func TestUnattendedApply(t *testing.T) {
 	}
 }
 
-// An automatic run that cannot go ahead says why in its record, which the interface shows.
 func TestUnattendedApplyWithoutAManagementCluster(t *testing.T) {
 	t.Parallel()
 	a, _ := newAppliance(t)
@@ -315,8 +307,6 @@ func TestUnattendedApplyWithoutAManagementCluster(t *testing.T) {
 	}
 }
 
-// The upgrader's own token runs a release that changes no user, role or ACL, and stops before
-// applying one that does. A token made before, with Administrator on /, applies it.
 func TestNarrowUnattendedApplyStopsOnAccessChanges(t *testing.T) {
 	t.Parallel()
 	a, ready := newAppliance(t)
@@ -375,8 +365,6 @@ func TestChangesAccess(t *testing.T) {
 	}
 }
 
-// Automatic upgrades are on unless switched off, and a failure to switch them on is kept until
-// the choice is recorded again.
 func TestUnattendedChoice(t *testing.T) {
 	t.Parallel()
 	a, _ := newAppliance(t)
@@ -401,7 +389,6 @@ func TestUnattendedChoice(t *testing.T) {
 	}
 }
 
-// Switching off drops the passphrase first, and keeps the token until it is revoked.
 func TestForgetUnattendedPassphrase(t *testing.T) {
 	t.Parallel()
 	a, _ := newAppliance(t)

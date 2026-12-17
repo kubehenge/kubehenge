@@ -22,9 +22,6 @@ import (
 	"github.com/kubehenge/kubehenge/test/integration"
 )
 
-// TestIntegrationControllerWakesTheVolume runs Volume as the controller's account against the
-// storage chart the module installs for a backup volume. The account wakes the store, takes its
-// request away again and lets the store sleep, and changes nothing else of the store.
 func TestIntegrationControllerWakesTheVolume(t *testing.T) { //nolint:paralleltest // starts an API server and ends every child process of the binary after it
 	if err := integration.OwnChildren(); err != nil {
 		t.Fatal(err)
@@ -50,7 +47,6 @@ func TestIntegrationControllerWakesTheVolume(t *testing.T) { //nolint:parallelte
 		return perr
 	}
 
-	// The policy takes a moment to be enforced after it is made.
 	for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(200 * time.Millisecond) {
 		err = patch(controller, Service, `{"metadata":{"annotations":{"probe":"x"}}}`)
 		if apierrors.IsInvalid(err) {
@@ -74,8 +70,6 @@ func TestIntegrationControllerWakesTheVolume(t *testing.T) { //nolint:parallelte
 	if _, err = admin.CoreV1().Nodes().Create(ctx, node, metav1.CreateOptions{}); err != nil {
 		t.Fatal(err)
 	}
-	// The controller wakes the sleeping store itself: it sets the node's zone to where its VM runs,
-	// and starts the store through its scale.
 	onPVE1 := func(context.Context, string) (*VMIndex, error) {
 		return &VMIndex{ByUUID: map[string][]VM{"uuid-0": {{VMID: 100, Name: "mgmt-cp-0", Node: "pve1", Type: "qemu"}}}}, nil
 	}
@@ -99,7 +93,6 @@ func TestIntegrationControllerWakesTheVolume(t *testing.T) { //nolint:parallelte
 	if n, gerr := admin.CoreV1().Nodes().Get(ctx, "mgmt-cp-0", metav1.GetOptions{}); gerr != nil || n.Labels[corev1.LabelTopologyZone] != "pve1" {
 		t.Fatalf("the store was woken with its node labelled %v: %v", n.Labels, gerr)
 	}
-	// A Done that read the store before another holder asked for it again leaves it awake.
 	if err = v.scale(ctx, "1", 0); !apierrors.IsConflict(err) {
 		t.Fatalf("a scale from a stale read: %v, want a conflict", err)
 	}
@@ -133,9 +126,6 @@ func TestIntegrationControllerWakesTheVolume(t *testing.T) { //nolint:parallelte
 	}
 }
 
-// TestIntegrationControllerLeavesASharedStoreUp runs Volume as the controller's account against the
-// storage chart for shared storage, where the store never sleeps. The controller holds the store
-// and lets it go, and may not scale it.
 func TestIntegrationControllerLeavesASharedStoreUp(t *testing.T) { //nolint:paralleltest // starts an API server and ends every child process of the binary after it
 	if err := integration.OwnChildren(); err != nil {
 		t.Fatal(err)
@@ -167,8 +157,6 @@ func TestIntegrationControllerLeavesASharedStoreUp(t *testing.T) { //nolint:para
 		t.Fatalf("scaling the shared store: %v, want forbidden", err)
 	}
 
-	// The CSI node plugin needs a zone on shared storage too, so the controller labels a node that
-	// joined without one.
 	admin, err := kubernetes.NewForConfig(api.Config)
 	if err != nil {
 		t.Fatal(err)
@@ -191,10 +179,6 @@ func TestIntegrationControllerLeavesASharedStoreUp(t *testing.T) { //nolint:para
 	}
 }
 
-// TestIntegrationInterfaceForwardsToTheStoreAlone runs the interface's account against the storage
-// chart. It finds the store's pod in the Service's EndpointSlices and may open a port-forward to it,
-// and to no other pod. The harness runs no kubelet, so a forward the policy lets through ends where
-// the API server looks for the pod's node.
 func TestIntegrationInterfaceForwardsToTheStoreAlone(t *testing.T) { //nolint:paralleltest // starts an API server and ends every child process of the binary after it
 	if err := integration.OwnChildren(); err != nil {
 		t.Fatal(err)
@@ -205,7 +189,6 @@ func TestIntegrationInterfaceForwardsToTheStoreAlone(t *testing.T) { //nolint:pa
 	if err != nil {
 		t.Fatal(err)
 	}
-	// With the interface on a port-forward, the store's port admits the controller's pods alone.
 	nps, err := admin.NetworkingV1().NetworkPolicies(Namespace).List(context.Background(), metav1.ListOptions{})
 	if err != nil {
 		t.Fatal(err)
@@ -238,7 +221,6 @@ func TestIntegrationInterfaceForwardsToTheStoreAlone(t *testing.T) { //nolint:pa
 		return iface.CoreV1().RESTClient().Post().Namespace(Namespace).Resource("pods").Name(name).SubResource("portforward").Do(ctx).Error()
 	}
 	const refused = "the interface forwards to the backup store's pods only"
-	// The policy takes a moment to be enforced after it is made.
 	for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(200 * time.Millisecond) {
 		err = forward(other)
 		if err != nil && strings.Contains(err.Error(), refused) {
@@ -263,9 +245,6 @@ func TestIntegrationInterfaceForwardsToTheStoreAlone(t *testing.T) { //nolint:pa
 	}
 }
 
-// TestIntegrationInterfaceWakesTheVolume runs Volume as the interface's account against the storage
-// chart, as the appliance wakes the store for its own backups and a look at the snapshots. It sets
-// the node's zone, starts the store through its scale, and lets it sleep once done.
 func TestIntegrationInterfaceWakesTheVolume(t *testing.T) { //nolint:paralleltest // starts an API server and ends every child process of the binary after it
 	if err := integration.OwnChildren(); err != nil {
 		t.Fatal(err)

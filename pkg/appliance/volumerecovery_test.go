@@ -53,15 +53,11 @@ func TestRecoveryReadsTheVolumeElseTheCopy(t *testing.T) {
 	}
 	recoverFrom(FromBackupVolume)
 
-	// The volume was lost with the cluster, and the apply made an empty one.
 	empty := backupstore.Dir{Root: t.TempDir()}
 	a.OpenVolume = func(context.Context) (provisioner.ObjectStore, error) { return empty, nil }
 	recoverFrom(FromApplianceCopy)
 }
 
-// The bootstrap of a lost first node never runs again from the state, so a whole apply onto lost VMs
-// waits for etcd forever. The recovery makes the VMs and their node config first, restores, and only
-// then applies the whole module.
 func TestRecoveryMakesTheVMsBeforeTheRestoreAndAppliesWholeAfter(t *testing.T) {
 	t.Parallel()
 	now := time.Date(2027, 3, 1, 12, 0, 0, 0, time.UTC)
@@ -89,8 +85,6 @@ func TestRecoveryMakesTheVMsBeforeTheRestoreAndAppliesWholeAfter(t *testing.T) {
 	}
 }
 
-// Recovery waits for the volume's store before it reads the appliance's copy, never restores a copy
-// older than the volume's newest, and says which it read and why.
 func TestRecoveryWaitsForTheVolumeAndTakesTheNewest(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
@@ -103,7 +97,6 @@ func TestRecoveryWaitsForTheVolumeAndTakesTheNewest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The second goes onto the volume alone: the copy is over its cap.
 	now = now.Add(volumeBackupEvery)
 	a.CopyCap = 8
 	second, err := a.TakeEtcdSnapshot(ctx)
@@ -143,7 +136,6 @@ func TestRecoveryWaitsForTheVolumeAndTakesTheNewest(t *testing.T) {
 	notReady(-1)
 	recoverFrom(first.Name, FromApplianceCopy, "since the backup volume gives no snapshot: it did not answer within 200ms")
 
-	// A copy newer than the volume's newest, whose store failed on the last backup.
 	newer := backupstore.Dir{Root: t.TempDir()}
 	a.OpenVolume = func(context.Context) (provisioner.ObjectStore, error) { return newer, nil }
 	a.CopyCap = 0
@@ -156,8 +148,6 @@ func TestRecoveryWaitsForTheVolumeAndTakesTheNewest(t *testing.T) {
 	recoverFrom(third.Name, FromApplianceCopy, "which holds a snapshot newer than the backup volume's "+second.Name)
 }
 
-// Recovery skips the wait for the volume's store only where every node answers that it holds no
-// etcd data. A node that holds it, or one that does not answer, keeps the wait.
 func TestRecoveryWaitsForTheVolumeOnlyWhereItsStoreCanStart(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {

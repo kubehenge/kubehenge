@@ -22,7 +22,6 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/release"
 )
 
-// archive builds a release archive whose files say which version they are.
 func archive(t *testing.T, version string, extra ...*tar.Header) []byte {
 	t.Helper()
 	var buf bytes.Buffer
@@ -63,7 +62,6 @@ func archive(t *testing.T, version string, extra ...*tar.Header) []byte {
 	return buf.Bytes()
 }
 
-// tofuTarball is laid out as OpenTofu's own release archives are.
 func tofuTarball(t *testing.T, body string) []byte {
 	t.Helper()
 	var buf bytes.Buffer
@@ -94,8 +92,6 @@ type releaseServer struct {
 	files map[string][]byte
 }
 
-// newReleaseServer publishes 0.1.0 to 0.3.0 with a signed index. The 0.2.5 archive does not
-// match its checksum.
 func newReleaseServer(t *testing.T) *releaseServer {
 	t.Helper()
 	pub, priv, err := ed25519.GenerateKey(nil)
@@ -136,7 +132,6 @@ func newReleaseServer(t *testing.T) *releaseServer {
 	return rs
 }
 
-// publish signs ix and serves it as the index.
 func (rs *releaseServer) publish(t *testing.T, ix *release.Index) {
 	t.Helper()
 	raw, err := json.Marshal(ix)
@@ -181,8 +176,6 @@ func newUpdater(t *testing.T, rs *releaseServer) (*Updater, *int) {
 	}, &restarts
 }
 
-// The installer links /usr/bin/kubehenge to the binary for `pct exec`. The update replaces the
-// file the link names, so the link must reach the new release.
 func TestUpdateKeepsTheLinkOnPctExecPath(t *testing.T) {
 	t.Parallel()
 	rs := newReleaseServer(t)
@@ -233,7 +226,6 @@ func TestUpdateWaitsForTheRunToEnd(t *testing.T) {
 	if err != nil || *restarts != 1 {
 		t.Fatalf("update after the run: %v, restarts %d", err, *restarts)
 	}
-	// Released again, so the restarted interface can start runs.
 	unlock, err := LockJobs(u.ApplianceDir)
 	if err != nil {
 		t.Fatalf("lock left held: %v", err)
@@ -289,7 +281,6 @@ func TestUpdateToAVersion(t *testing.T) {
 	}
 }
 
-// installedIs checks that the binary, module, OpenTofu and interface unit in place are version's.
 func installedIs(t *testing.T, u *Updater, version, tofu string) {
 	t.Helper()
 	share := filepath.Join(u.Root, "usr", "local", "share")
@@ -315,7 +306,6 @@ func installedIs(t *testing.T, u *Updater, version, tofu string) {
 	}
 }
 
-// An upgrade whose interface does not serve is undone, and the status says so.
 func TestUpdateRollsBack(t *testing.T) {
 	t.Parallel()
 	rs := newReleaseServer(t)
@@ -340,14 +330,12 @@ func TestUpdateRollsBack(t *testing.T) {
 		st.Step != StepCheck {
 		t.Fatalf("status = %+v", st)
 	}
-	// Released again, so the interface can start runs.
 	unlock, err := LockJobs(u.ApplianceDir)
 	if err != nil {
 		t.Fatalf("lock left held: %v", err)
 	}
 	unlock()
 
-	// One that serves stays, and leaves nothing set aside.
 	if err := u.Spool.Request(UpdateRequest{Version: "0.3.0"}); err != nil {
 		t.Fatal(err)
 	}
@@ -381,7 +369,6 @@ func TestUpdateRollsBackWhenStopped(t *testing.T) {
 	installedIs(t, u, "0.1.0", "")
 }
 
-// A download a power loss cut off does not count against the room an upgrade needs.
 func TestUpdateClearsAnOldDownloadFirst(t *testing.T) {
 	t.Parallel()
 	rs := newReleaseServer(t)
@@ -408,14 +395,11 @@ func TestUpdateClearsAnOldDownloadFirst(t *testing.T) {
 	installedIs(t, u, "0.2.0", "tofu 1.14.0")
 }
 
-// A disk without room for three times what is installed refuses the upgrade before it downloads
-// or replaces anything.
 func TestUpdateNeedsRoom(t *testing.T) {
 	t.Parallel()
 	rs := newReleaseServer(t)
 	u, restarts := newUpdater(t, rs)
 	var asked string
-	// What newUpdater installs: the binary, the module and a unit in the share directory.
 	installed := uint64(len("binary 0.1.0") + len("module 0.1.0") + len("unit 0.1.0"))
 	room := 3*installed + spareSpace - 1
 	u.FreeSpace = func(path string) (uint64, error) { asked = path; return room, nil }
@@ -447,8 +431,6 @@ func TestUpdateNeedsRoom(t *testing.T) {
 	installedIs(t, u, "0.2.0", "tofu 1.14.0")
 }
 
-// halfUpgraded leaves the software as a reboot leaves it halfway through an upgrade to 0.2.0: the
-// old release set aside, the new binary and share directory in place, the units still the old ones.
 func halfUpgraded(t *testing.T, u *Updater) {
 	t.Helper()
 	if _, err := u.setAside("0.2.0", ""); err != nil {
@@ -469,8 +451,6 @@ func halfUpgraded(t *testing.T, u *Updater) {
 	u.write(&UpdateStatus{State: StateUpdating, From: "0.1.0", To: "0.2.0", Step: StepInstall})
 }
 
-// At the interface's next start, an upgrade cut off in the middle is undone: the old release is
-// put back, the units reloaded, and the start fails once so that systemd runs the old units.
 func TestRecoverUndoesAnUpgradeCutOff(t *testing.T) {
 	t.Parallel()
 	rs := newReleaseServer(t)
@@ -509,7 +489,6 @@ func TestRecoverUndoesAnUpgradeCutOff(t *testing.T) {
 	}
 }
 
-// An upgrade cut off before it replaced anything is only recorded as failed.
 func TestRecoverRecordsAnUpgradeCutOffBeforeTheSwap(t *testing.T) {
 	t.Parallel()
 	rs := newReleaseServer(t)
@@ -525,8 +504,6 @@ func TestRecoverRecordsAnUpgradeCutOffBeforeTheSwap(t *testing.T) {
 	installedIs(t, u, "0.1.0", "")
 }
 
-// The updater's unit runs RecoverAfterStop after every end of the run. A run killed before it
-// replaced anything leaves "updating", which becomes failed.
 func TestRecoverAfterStopRecordsAKilledRun(t *testing.T) {
 	t.Parallel()
 	rs := newReleaseServer(t)
@@ -543,7 +520,6 @@ func TestRecoverAfterStopRecordsAKilledRun(t *testing.T) {
 	}
 }
 
-// A run killed in the middle of the swap is undone and the interface restarted on the old release.
 func TestRecoverAfterStopUndoesAKilledSwap(t *testing.T) {
 	t.Parallel()
 	rs := newReleaseServer(t)
@@ -572,7 +548,6 @@ func TestRecoverAfterStopUndoesAKilledSwap(t *testing.T) {
 	}
 }
 
-// After a run that ended itself, the stop changes nothing.
 func TestRecoverAfterStopLeavesAFinishedRun(t *testing.T) {
 	t.Parallel()
 	rs := newReleaseServer(t)
@@ -607,8 +582,6 @@ func TestRecoverAfterStopLeavesAFinishedRun(t *testing.T) {
 	}
 }
 
-// The next request first puts back what an upgrade cut off in the middle set aside, instead of
-// setting the half-new software aside over it.
 func TestUpdateUndoesAnUpgradeCutOffFirst(t *testing.T) {
 	t.Parallel()
 	rs := newReleaseServer(t)
@@ -625,7 +598,6 @@ func TestUpdateUndoesAnUpgradeCutOffFirst(t *testing.T) {
 		t.Errorf("%d restarts, want one on the release put back and one on the new", *restarts)
 	}
 
-	// install.sh's own marker is left to install.sh, which knows its layout.
 	if err := os.MkdirAll(u.aside(), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -643,7 +615,6 @@ func TestUpdateUndoesAnUpgradeCutOffFirst(t *testing.T) {
 	}
 }
 
-// An upgrade that does not begin is recorded as failed, so that the interface shows why.
 func TestUpdateRefusalsAreRecordedAsFailed(t *testing.T) {
 	t.Parallel()
 	rs := newReleaseServer(t)
@@ -703,7 +674,6 @@ func TestUpdateRollsBackAFailedRestart(t *testing.T) {
 	restarts := 0
 	u.Restart = func(context.Context) error {
 		restarts++
-		// Each step is on record as it begins, for the interface to follow.
 		if st := u.Spool.Status(); restarts == 1 && (st == nil || st.State != StateUpdating || st.Step != StepRestart) {
 			t.Errorf("status while restarting = %+v", st)
 		}
@@ -725,7 +695,6 @@ func TestUpdateRollsBackAFailedRestart(t *testing.T) {
 	}
 }
 
-// When the old release does not serve either, the status says both.
 func TestUpdateRollBackFails(t *testing.T) {
 	t.Parallel()
 	rs := newReleaseServer(t)
@@ -890,8 +859,6 @@ func TestUnpackFollowsNoLinkOut(t *testing.T) {
 	}
 }
 
-// Whatever an archive's entry is called and whatever kind it is, unpacking writes nothing beside
-// the directory it unpacks into.
 func FuzzUnpackStaysInside(f *testing.F) {
 	for _, s := range []struct {
 		name string
@@ -950,8 +917,6 @@ func FuzzUnpackStaysInside(f *testing.F) {
 	})
 }
 
-// A second request queued while an upgrade runs is taken once the first has succeeded. It finds
-// nothing newer and must leave the record of the upgrade that happened.
 func TestUpdateSecondRequestKeepsTheSuccess(t *testing.T) {
 	t.Parallel()
 	for name, second := range map[string]UpdateRequest{
@@ -981,14 +946,11 @@ func TestUpdateSecondRequestKeepsTheSuccess(t *testing.T) {
 	}
 }
 
-// A rollback that fails after it began keeps the old release set aside, so the next run or start
-// undoes it again from there.
 func TestUpdateKeepsTheOldReleaseWhenRollBackFails(t *testing.T) {
 	t.Parallel()
 	rs := newReleaseServer(t)
 	u, _ := newUpdater(t, rs)
 	u.Healthy = func(context.Context) error {
-		// The binary's place becomes a directory, which the rollback cannot copy over.
 		if err := os.Remove(u.binary("kubehenge")); err != nil {
 			t.Error(err)
 		}
@@ -1017,7 +979,6 @@ func TestUpdateKeepsTheOldReleaseWhenRollBackFails(t *testing.T) {
 	}
 }
 
-// Where install.sh's script was cut off, the interface's start records it, once, for the interface to show.
 func TestRecoverRecordsAnInstallScriptCutOff(t *testing.T) {
 	t.Parallel()
 	rs := newReleaseServer(t)

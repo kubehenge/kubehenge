@@ -23,13 +23,8 @@ import (
 	spdystream "k8s.io/streaming/pkg/httpstream/spdy"
 )
 
-// storePod is the name the fake EndpointSlice gives the store's ready pod.
 const storePod = "kubehenge-backup-store-5d8f7c9b4-abcde"
 
-// kubelet stands in for the kubelet's port-forward over SPDY, to the store at target. cut, where
-// set, says how many bytes of the store's answer reach the client before the pod goes. stall, set,
-// passes nothing of the answer on without ending anything, as a node lost does. drip, set, passes
-// the answer on in pieces this far apart.
 type kubelet struct {
 	target string
 	cut    int
@@ -92,7 +87,6 @@ func (k *kubelet) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// forwardTo is a Forward to a store behind the fake kubelet k, with one ready pod.
 func forwardTo(t *testing.T, k *kubelet) (*Forward, *Client) {
 	t.Helper()
 	srv := httptest.NewServer(k)
@@ -120,7 +114,6 @@ func forwardTo(t *testing.T, k *kubelet) (*Forward, *Client) {
 	return f, &Client{Base: ForwardBase, Token: "secret", HTTP: f.HTTPClient()}
 }
 
-// storeAt serves a store with an object of size bytes under "big".
 func storeAt(t *testing.T, size int) string {
 	t.Helper()
 	l, err := new(net.ListenConfig).Listen(t.Context(), "tcp4", "127.0.0.1:0")
@@ -137,7 +130,6 @@ func storeAt(t *testing.T, size int) string {
 	return l.Addr().String()
 }
 
-// The store answers through a port-forward to its ready pod.
 func TestForwardReachesTheStoresReadyPod(t *testing.T) {
 	t.Parallel()
 	k := &kubelet{target: storeAt(t, 4096), pods: make(chan string, 4)}
@@ -156,7 +148,6 @@ func TestForwardReachesTheStoresReadyPod(t *testing.T) {
 	}
 }
 
-// A store's pod that goes mid-transfer ends the read at once with the kubelet's reason.
 func TestForwardFailsWhenThePodGoesMidTransfer(t *testing.T) {
 	t.Parallel()
 	k := &kubelet{target: storeAt(t, 1<<20), cut: 64 << 10, pods: make(chan string, 4)}
@@ -176,8 +167,6 @@ func TestForwardFailsWhenThePodGoesMidTransfer(t *testing.T) {
 	}
 }
 
-// A forward on which nothing moves, as when the pod's node is lost, ends after Idle instead of
-// hanging.
 func TestForwardEndsAStalledTransfer(t *testing.T) {
 	t.Parallel()
 	k := &kubelet{target: storeAt(t, 1<<20), stall: true, pods: make(chan string, 4)}
@@ -195,7 +184,6 @@ func TestForwardEndsAStalledTransfer(t *testing.T) {
 	}
 }
 
-// A transfer that keeps moving outlasts Idle, however long it takes in all.
 func TestForwardKeepsATransferThatMoves(t *testing.T) {
 	t.Parallel()
 	k := &kubelet{target: storeAt(t, 12*4096), drip: 100 * time.Millisecond, pods: make(chan string, 4)}
@@ -212,7 +200,6 @@ func TestForwardKeepsATransferThatMoves(t *testing.T) {
 	}
 }
 
-// With no ready pod, the forward says so before dialling.
 func TestForwardNeedsAReadyPod(t *testing.T) {
 	t.Parallel()
 	f := &Forward{Kube: fake.NewClientset(), Dial: func(context.Context, string) (httpstream.Connection, error) {

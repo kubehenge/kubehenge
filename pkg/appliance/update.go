@@ -26,8 +26,6 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/templates"
 )
 
-// The spool between the interface and the updater. The interface (unprivileged) may only drop
-// requests into Requests. The updater (root) writes Status, which the interface reads.
 const (
 	maxRequest   = 4 << 10
 	maxIndex     = 1 << 20
@@ -35,34 +33,26 @@ const (
 	maxArchive   = 512 << 20
 )
 
-// The updater's states besides succeeded and failed.
 const (
 	StateUpdating = "updating"
 	StateCurrent  = "current"
 )
 
-// UpdateRequest is what the interface asks of the updater: a named release, or the newest one a
-// policy allows.
 type UpdateRequest struct {
 	Version string         `json:"version,omitempty"`
 	Policy  release.Policy `json:"policy,omitempty"`
 }
 
-// UpdateStatus is the updater's last result.
 type UpdateStatus struct {
-	// State is updating, succeeded, current (nothing newer allowed) or failed.
-	State string    `json:"state"`
-	From  string    `json:"from,omitempty"`
-	To    string    `json:"to,omitempty"`
-	Time  time.Time `json:"time"`
-	Error string    `json:"error,omitempty"`
-	// RolledBack tells that a failed upgrade had replaced the software and put the old back.
-	RolledBack bool `json:"rolledBack,omitempty"`
-	// Step is the one of UpdateSteps the upgrade is in, or failed in.
-	Step string `json:"step,omitempty"`
+	State      string    `json:"state"`
+	From       string    `json:"from,omitempty"`
+	To         string    `json:"to,omitempty"`
+	Time       time.Time `json:"time"`
+	Error      string    `json:"error,omitempty"`
+	RolledBack bool      `json:"rolledBack,omitempty"`
+	Step       string    `json:"step,omitempty"`
 }
 
-// The steps of an upgrade, in the order it takes them.
 const (
 	StepIndex    = "Read the release index"
 	StepDownload = "Download the release"
@@ -71,16 +61,12 @@ const (
 	StepCheck    = "Check that it serves"
 )
 
-// UpdateSteps are the steps of an upgrade, in order.
 var UpdateSteps = []string{StepIndex, StepDownload, StepInstall, StepRestart, StepCheck}
 
-// Spool is the updater's directory: requests/ (group-writable by the interface) and status.json.
 type Spool string
 
-// StatusPath is where the updater writes its result.
 func (s Spool) StatusPath() string { return filepath.Join(string(s), "status.json") }
 
-// Request asks the updater for an upgrade, as the interface does.
 func (s Spool) Request(r UpdateRequest) error {
 	raw, err := json.Marshal(r)
 	if err != nil {
@@ -89,7 +75,6 @@ func (s Spool) Request(r UpdateRequest) error {
 	return WriteFileAtomic(filepath.Join(s.requests(), "upgrade.json"), raw)
 }
 
-// Status reads the updater's last result, or nil.
 func (s Spool) Status() *UpdateStatus {
 	raw, err := os.ReadFile(s.StatusPath())
 	if err != nil {
@@ -102,7 +87,6 @@ func (s Spool) Status() *UpdateStatus {
 	return &st
 }
 
-// Pending tells whether a request waits for the updater to take it.
 func (s Spool) Pending() bool {
 	_, err := os.Lstat(filepath.Join(s.requests(), "upgrade.json"))
 	return err == nil
@@ -110,36 +94,22 @@ func (s Spool) Pending() bool {
 
 func (s Spool) requests() string { return filepath.Join(string(s), "requests") }
 
-// Updater replaces the appliance's software with a signed newer release. It runs as root, so it
-// trusts nothing the interface wrote beyond a small JSON request.
 type Updater struct {
-	Spool Spool
-	// Index is the release index's URL. Its signature is at Index + ".sig".
-	Index string
-	// Root is the file system root, "/" but for tests.
-	Root string
-	HTTP *http.Client
-	// Restart restarts the interface on the new software, and Reload reloads systemd's units.
-	Restart func(ctx context.Context) error
-	Reload  func(ctx context.Context) error
-	// ApplianceDir is the interface's state directory. Its job lock keeps a restart from cutting
-	// off a run of the management-cluster module.
+	Spool        Spool
+	Index        string
+	Root         string
+	HTTP         *http.Client
+	Restart      func(ctx context.Context) error
+	Reload       func(ctx context.Context) error
 	ApplianceDir string
-	// Current is the installed release and Keys the release keys it trusts: release.Version and
-	// release.PublicKeys() of this build.
-	Current string
-	Keys    []ed25519.PublicKey
-	// Healthy tells whether the restarted interface serves. An upgrade it refuses is rolled back.
-	Healthy func(ctx context.Context) error
-	// FreeSpace tells how many bytes may still be written where the software lives. It is the
-	// file system's own answer when nil.
-	FreeSpace func(path string) (uint64, error)
+	Current      string
+	Keys         []ed25519.PublicKey
+	Healthy      func(ctx context.Context) error
+	FreeSpace    func(path string) (uint64, error)
 
-	// status is the upgrade under way, which each step records as it begins.
 	status *UpdateStatus
 }
 
-// Run takes one request from the spool, if any, and carries it out.
 func (u *Updater) Run(ctx context.Context) error {
 	req, ok, err := u.take()
 	if err != nil {
@@ -148,7 +118,6 @@ func (u *Updater) Run(ctx context.Context) error {
 	if !ok {
 		return nil
 	}
-	// Setting the software aside again would delete the only copy of the old release.
 	if err = u.recoverRestarting(ctx); err != nil {
 		return u.refuse(fmt.Errorf("undoing an earlier upgrade cut off in the middle: %w", err))
 	}
@@ -158,8 +127,6 @@ func (u *Updater) Run(ctx context.Context) error {
 	if exists(filepath.Join(u.aside(), shellPendingFile)) {
 		return u.refuse(errShellCutOff)
 	}
-	// A request queued during an upgrade is taken after it. Finding nothing newer, it leaves the
-	// record of the upgrade that happened.
 	prev := u.Spool.Status()
 	done := prev != nil && prev.State == StateSucceeded && prev.To == u.Current
 	if done && u.notNewer(req.Version) {
@@ -187,15 +154,8 @@ func (u *Updater) Run(ctx context.Context) error {
 	return err
 }
 
-// ErrRecovered is an upgrade cut off in the middle and undone by Recover, which reloaded systemd's
-// units. The interface's start fails once with it, so that systemd starts it again on the units of
-// the release put back.
 var ErrRecovered = errors.New("undone")
 
-// Recover undoes an upgrade cut off in the middle, as by a reboot or a kill, and records it as
-// failed. An upgrade that stopped before it replaced anything is only recorded. It does nothing
-// while an upgrade holds the job lock. Having undone one, it reloads systemd's units and returns
-// ErrRecovered. kubehenge.service runs it before it starts.
 func (u *Updater) Recover(ctx context.Context) error {
 	p, undone, err := u.undoCutOff()
 	if err != nil || !undone {
@@ -207,22 +167,15 @@ func (u *Updater) Recover(ctx context.Context) error {
 	return fmt.Errorf("the upgrade to %s was cut off in the middle and is %w, so the interface starts again on %s", p.To, ErrRecovered, p.From)
 }
 
-// RecoverAfterStop is what the updater's own unit runs once it ends, as it does however it ends.
-// An upgrade that died without recording its end, by a kill or an out-of-memory stop, is undone or
-// recorded as failed, and the interface restarted on the software put back. A run that ended
-// itself left nothing to do. It does nothing while another upgrade holds the job lock.
 func (u *Updater) RecoverAfterStop(ctx context.Context) error {
 	return u.recoverRestarting(ctx)
 }
 
-// refuse records an upgrade that did not begin as failed, so that the interface shows why, and
-// returns err.
 func (u *Updater) refuse(err error) error {
 	u.write(&UpdateStatus{State: StateFailed, From: u.Current, Time: time.Now(), Error: err.Error()})
 	return err
 }
 
-// notNewer tells whether version names the installed release or an older one.
 func (u *Updater) notNewer(version string) bool {
 	want, err := release.ParseVersion(version)
 	if err != nil {
@@ -232,8 +185,6 @@ func (u *Updater) notNewer(version string) bool {
 	return err == nil && !cur.Less(want)
 }
 
-// take reads and removes the request. A symbolic link or anything but a small regular file is
-// refused: the interface's user owns the directory, not the files root acts on.
 func (u *Updater) take() (UpdateRequest, bool, error) {
 	p := filepath.Join(u.Spool.requests(), "upgrade.json")
 	f, err := os.OpenFile(p, os.O_RDONLY|noFollow, 0) //nolint:gosec // a fixed name in the spool, opened without following links
@@ -244,7 +195,6 @@ func (u *Updater) take() (UpdateRequest, bool, error) {
 		_ = os.Remove(p)
 		return UpdateRequest{}, false, fmt.Errorf("upgrade request: %w", err)
 	}
-	// One request is taken once, whatever becomes of it.
 	defer func() {
 		_ = f.Close()
 		_ = os.Remove(p)
@@ -268,7 +218,6 @@ func (u *Updater) take() (UpdateRequest, bool, error) {
 	return req, true, nil
 }
 
-// at records that the upgrade under way has begun step.
 func (u *Updater) at(step string) {
 	if u.status != nil {
 		u.status.Step = step
@@ -276,7 +225,6 @@ func (u *Updater) at(step string) {
 	}
 }
 
-// write records st for the interface, which runs as another user and reads it.
 func (u *Updater) write(st *UpdateStatus) {
 	raw, err := json.Marshal(st)
 	if err == nil {
@@ -287,8 +235,6 @@ func (u *Updater) write(st *UpdateStatus) {
 	}
 }
 
-// FetchIndex downloads the release index and verifies it with keys, and that it has not expired at
-// now.
 func FetchIndex(ctx context.Context, client *http.Client, url string, keys []ed25519.PublicKey, now time.Time) (*release.Index, error) {
 	index, err := get(ctx, client, url, maxIndex)
 	if err != nil {
@@ -322,8 +268,6 @@ func (u *Updater) update(ctx context.Context, req UpdateRequest) (string, error)
 	if r == nil {
 		return "", nil
 	}
-	// Downloads go to disk, not memory: the appliance is small, the archive and OpenTofu large, and
-	// /tmp may be memory too. One cut off by a power loss is cleared before the space is measured.
 	downloads := filepath.Join(u.Root, "usr", "local", "share", ".kubehenge-download")
 	if err = os.RemoveAll(downloads); err != nil {
 		return "", fmt.Errorf("preparing the download directory: %w", err)
@@ -347,8 +291,6 @@ func (u *Updater) update(ctx context.Context, req UpdateRequest) (string, error)
 			return "", err
 		}
 	}
-	// Held until the new software serves or the old one is back: the old interface could otherwise
-	// start a run in between.
 	unlock, err := LockJobs(u.ApplianceDir)
 	if err != nil {
 		return "", err
@@ -358,16 +300,11 @@ func (u *Updater) update(ctx context.Context, req UpdateRequest) (string, error)
 }
 
 const (
-	mebibyte = 1 << 20
-	// spareSpace is what an upgrade leaves free on top of its own files.
-	spareSpace = 64 * mebibyte
-	// upgradeCopies is how many copies of the software an upgrade holds at once: the installed one,
-	// the download unpacked beside it and the old one kept aside until the new one serves.
+	mebibyte      = 1 << 20
+	spareSpace    = 64 * mebibyte
 	upgradeCopies = 3
 )
 
-// checkSpace refuses an upgrade the disk has no room for. A disk filling up halfway would leave the
-// old software half replaced.
 func (u *Updater) checkSpace() error {
 	var installed uint64
 	for _, p := range []string{u.share(), u.binary("kubehenge"), u.binary("tofu")} {
@@ -396,8 +333,6 @@ func diskFree(p string) (uint64, error) {
 	return f, err //nolint:wrapcheck // DiskUse names the path
 }
 
-// checkRoom refuses what needs more bytes than are free where dir is. Where the free space is not
-// known, a full disk still stops the work, only later.
 func checkRoom(free func(string) (uint64, error), dir string, need uint64, what string) error {
 	have, err := free(dir)
 	if err != nil {
@@ -415,14 +350,11 @@ func (u *Updater) binary(name string) string {
 
 func (u *Updater) share() string { return filepath.Join(u.Root, "usr", "local", "share", "kubehenge") }
 
-// replace installs the archive and OpenTofu's binary at tofu, when not empty, restarts the
-// interface on them and checks that it serves. Failing anywhere, it puts the old software back.
 func (u *Updater) replace(ctx context.Context, version, archive, tofu string) error {
 	sw, err := u.setAside(version, tofu)
 	if err != nil {
 		return err
 	}
-	// A restore that failed keeps the old software, which the next run or start undoes from pending.json.
 	defer func() {
 		if !sw.unrestored {
 			_ = os.RemoveAll(sw.aside)
@@ -451,42 +383,29 @@ func (u *Updater) replace(ctx context.Context, version, archive, tofu string) er
 	return sw.rollBack(ctx, err)
 }
 
-// swap is an upgrade's replacement of the installed software, kept in aside until the new one
-// serves: a copy of the binary and, where the upgrade replaces it, of OpenTofu, and the share
-// directory install moves there, which holds the units too.
 type swap struct {
-	u     *Updater
-	aside string
-	// tofu tells that the upgrade replaces OpenTofu, and restarted that it restarted the interface.
+	u               *Updater
+	aside           string
 	tofu, restarted bool
-	// unrestored tells that putting the old software back failed, so the copy in aside is the only one.
-	unrestored bool
+	unrestored      bool
 }
 
 func (u *Updater) aside() string {
 	return filepath.Join(u.Root, "usr", "local", "share", ".kubehenge-rollback")
 }
 
-// pendingFile, in the directory the old software is set aside in, marks a swap under way. Found
-// while no upgrade holds the job lock, it is an upgrade cut off in the middle, by a reboot or a
-// kill, and the old software is all there to put back.
 const pendingFile = "pending.json"
 
-// shellPendingFile is what install.sh's upgrade script leaves while it swaps. The script undoes it
-// itself, so the updater only reports it.
 const shellPendingFile = "shell-pending"
 
 var errShellCutOff = errors.New("an upgrade by install.sh was cut off in the middle. Run install.sh --upgrade again, which undoes it first")
 
-// pendingSwap is what pendingFile records.
 type pendingSwap struct {
 	From string `json:"from"`
 	To   string `json:"to"`
 	Tofu bool   `json:"tofu,omitempty"`
 }
 
-// setAside makes the swap of the software for release version, whose OpenTofu is at tofu, or
-// keeps OpenTofu when tofu is empty.
 func (u *Updater) setAside(version, tofu string) (*swap, error) {
 	sw := &swap{u: u, aside: u.aside(), tofu: tofu != ""}
 	err := os.RemoveAll(sw.aside)
@@ -516,8 +435,6 @@ func (u *Updater) setAside(version, tofu string) (*swap, error) {
 	return sw, nil
 }
 
-// recoverRestarting undoes an upgrade cut off in the middle as Recover does, then restarts the
-// interface on the software put back and checks it.
 func (u *Updater) recoverRestarting(ctx context.Context) error {
 	_, undone, err := u.undoCutOff()
 	if err != nil || !undone {
@@ -532,8 +449,6 @@ func (u *Updater) recoverRestarting(ctx context.Context) error {
 	return nil
 }
 
-// undoCutOff puts back the software of an upgrade cut off in the middle and returns that upgrade,
-// and whether there was one to undo.
 func (u *Updater) undoCutOff() (pendingSwap, bool, error) {
 	unlock, err := LockJobs(u.ApplianceDir)
 	if errors.Is(err, ErrBusy) {
@@ -584,12 +499,7 @@ func exists(p string) bool {
 	return err == nil
 }
 
-// rollBack puts the software set aside in place again after an upgrade failed with cause, and
-// restarts the interface on it when the upgrade had restarted it. The job lock stays held
-// throughout, so the interface starts no run on either release meanwhile.
 func (sw *swap) rollBack(ctx context.Context, cause error) error {
-	// A stop of the updater must not leave the interface running the release whose files went back.
-	// The unit's stop timeout bounds this.
 	ctx = context.WithoutCancel(ctx)
 	u := sw.u
 	err := sw.restore()
@@ -606,11 +516,8 @@ func (sw *swap) rollBack(ctx context.Context, cause error) error {
 	return fmt.Errorf("%w; %w to %s", cause, ErrRolledBack, u.Current)
 }
 
-// ErrRolledBack is an upgrade undone: the release installed before serves again.
 var ErrRolledBack = errors.New("rolled back")
 
-// restore puts the software set aside back. OpenTofu the upgrade brought where there was none
-// before goes, as does a unit the old software does not have.
 func (sw *swap) restore() error {
 	u := sw.u
 	if err := copyAtomic(filepath.Join(sw.aside, "kubehenge"), u.binary("kubehenge"), publicExecutable); err != nil {
@@ -638,7 +545,6 @@ func (sw *swap) restore() error {
 	return nil
 }
 
-// putBack replaces dest with a copy of src, or removes it when there is no src.
 func putBack(src, dest string, mode os.FileMode) error {
 	err := copyAtomic(src, dest, mode)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -650,11 +556,8 @@ func putBack(src, dest string, mode os.FileMode) error {
 	return nil
 }
 
-// install unpacks the archive beside the installed software and swaps it in: the share directory
-// exchanged whole, the old one moved aside, the binary and the units replaced.
 func (u *Updater) install(archive, aside string) error {
-	// Staged beside its destination: renames cannot cross file systems, and the service's sandbox
-	// mounts each writable directory on its own.
+	// Staged beside its destination: renames cannot cross file systems, and the service's sandbox mounts each writable directory on its own.
 	staging := filepath.Join(u.Root, "usr", "local", "share", ".kubehenge-staging")
 	err := os.RemoveAll(staging)
 	if err != nil {
@@ -676,8 +579,7 @@ func (u *Updater) install(archive, aside string) error {
 	if err != nil {
 		return fmt.Errorf("putting the new software in place: %w", err)
 	}
-	// Copied, not renamed: the service's sandbox mounts /usr/local/bin apart from the staging
-	// directory, and a rename cannot cross mounts.
+	// Copied, not renamed: the service's sandbox mounts /usr/local/bin apart from the staging directory.
 	err = copyAtomic(filepath.Join(staging, "bin", "kubehenge"), u.binary("kubehenge"), publicExecutable)
 	if err != nil {
 		return err
@@ -685,7 +587,6 @@ func (u *Updater) install(archive, aside string) error {
 	return u.installUnits()
 }
 
-// installUnits copies the units of the software in place to systemd.
 func (u *Updater) installUnits() error {
 	for _, name := range Units {
 		err := copyAtomic(filepath.Join(u.share(), "appliance", name), filepath.Join(u.Root, "etc", "systemd", "system", name), publicFile)
@@ -696,14 +597,12 @@ func (u *Updater) installUnits() error {
 	return nil
 }
 
-// Units are the appliance's systemd units, shipped in share/kubehenge/appliance.
 var Units = []string{
 	"kubehenge.service", "kubehenge-update.service", "kubehenge-update.path",
 	"kubehenge-headlamp.service", "kubehenge-headlamp.socket", "kubehenge-headlamp-proxy.service",
 	"kubehenge-headlamp-env.path", "kubehenge-headlamp-env.service",
 }
 
-// checkUnpacked makes sure an unpacked release holds everything install puts in place.
 func checkUnpacked(staging string) error {
 	for _, need := range []string{"bin/kubehenge", "share/kubehenge/management-cluster", "share/kubehenge/appliance/kubehenge.service"} {
 		if _, err := os.Stat(filepath.Join(staging, filepath.FromSlash(need))); err != nil {
@@ -713,7 +612,6 @@ func checkUnpacked(staging string) error {
 	return nil
 }
 
-// downloadTofu fetches the release's OpenTofu into dir and returns the path of its binary.
 func downloadTofu(ctx context.Context, client *http.Client, t *release.Artefact, dir string) (string, error) {
 	tarball, err := download(ctx, client, t.URL, t.SHA256, dir)
 	if err != nil {
@@ -727,8 +625,6 @@ func downloadTofu(ctx context.Context, client *http.Client, t *release.Artefact,
 	return tofu, nil
 }
 
-// download fetches url into a new file in dir, checking it against the signed index's checksum
-// as it arrives, and returns the file's path.
 func download(ctx context.Context, client *http.Client, url, want, dir string) (string, error) {
 	var name string
 	err := templates.Retrying(ctx, downloadAttempts, retryDelay, func() error {
@@ -769,7 +665,6 @@ func downloadOnce(ctx context.Context, client *http.Client, url, want, dir strin
 	return f.Name(), nil
 }
 
-// extractFile writes one regular file at the top of a gzipped tar to dest.
 func extractFile(archive, name, dest string) error {
 	tr, closeArchive, err := openTarball(archive)
 	if err != nil {
@@ -790,7 +685,6 @@ func extractFile(archive, name, dest string) error {
 	}
 }
 
-// copyAtomic replaces dest with a copy of src, with the given mode.
 func copyAtomic(src, dest string, mode os.FileMode) error {
 	f, err := os.Open(src) //nolint:gosec // the updater's own files
 	if err != nil {
@@ -800,18 +694,15 @@ func copyAtomic(src, dest string, mode os.FileMode) error {
 	return writeAtomicFrom(dest, f, mode)
 }
 
-// unpack extracts a gzipped tar of directories and regular files only, every path inside dir.
 func unpack(archive, dir string) error {
 	tr, closeArchive, err := openTarball(archive)
 	if err != nil {
 		return err
 	}
 	defer closeArchive()
-	if err = os.MkdirAll(dir, privateDir); err != nil { // only the updater reads the staging directory
+	if err = os.MkdirAll(dir, privateDir); err != nil {
 		return fmt.Errorf("unpacking the release archive: %w", err)
 	}
-	// Every write goes through the root, which refuses any path that would leave dir, through
-	// ".." or a symbolic link alike.
 	root, err := os.OpenRoot(dir)
 	if err != nil {
 		return fmt.Errorf("unpacking the release archive: %w", err)
@@ -831,7 +722,6 @@ func unpack(archive, dir string) error {
 	}
 }
 
-// unpackEntry writes one entry of the release archive, whose content r reads, under root.
 func unpackEntry(r io.Reader, h *tar.Header, root *os.Root) error {
 	name := path.Clean(strings.TrimPrefix(h.Name, "./"))
 	if name == "." {
@@ -841,8 +731,6 @@ func unpackEntry(r io.Reader, h *tar.Header, root *os.Root) error {
 	if !filepath.IsLocal(target) {
 		return fmt.Errorf("the release archive holds %q, outside itself", h.Name)
 	}
-	// The software is world-readable: the interface runs as its own user and reads the module and
-	// charts.
 	switch h.Typeflag {
 	case tar.TypeDir:
 		if err := root.MkdirAll(target, publicDir); err != nil {
@@ -874,7 +762,6 @@ func unpackEntry(r io.Reader, h *tar.Header, root *os.Root) error {
 	}
 }
 
-// openTarball opens a gzipped tar. The returned function closes it.
 func openTarball(archive string) (*tar.Reader, func(), error) {
 	f, err := os.Open(archive) //nolint:gosec // the updater's own download
 	if err != nil {
@@ -912,24 +799,17 @@ func get(ctx context.Context, client *http.Client, url string, limit int64) ([]b
 }
 
 const (
-	// downloadAttempts is how often a download is tried in all. Proxies and mirrors drop
-	// connections and answer 502 or 504 now and then.
 	downloadAttempts = 5
-	// retryDelay is the wait before the second try, doubled before each further one.
-	retryDelay = time.Second
+	retryDelay       = time.Second
 )
 
-// stallTimeout ends a download that receives nothing for that long. A slow link may take as long
-// as it needs, as long as data keeps arriving.
 var stallTimeout = 2 * time.Minute //nolint:gochecknoglobals // a test shortens it
 
 var errStalled = errors.New("nothing arrived for two minutes")
 
-// watchedBody cancels its request once no data has arrived for stallTimeout.
 type watchedBody struct {
 	io.ReadCloser
 
-	// cause is the request context's cause, errStalled once the timer fired.
 	cause func() error
 	timer *time.Timer
 	stop  context.CancelCauseFunc
@@ -952,9 +832,6 @@ func (b *watchedBody) Close() error {
 	return b.ReadCloser.Close() //nolint:wrapcheck // the body's own error
 }
 
-// fetch starts a GET of url, which has to be https, and returns the response once its status is
-// OK. The caller closes its body. A failed connection, a stalled one and an answer a busy or
-// failing server gives are templates.Transient.
 func fetch(ctx context.Context, client *http.Client, url string) (*http.Response, error) {
 	if !strings.HasPrefix(url, "https://") {
 		return nil, fmt.Errorf("%s is not https", url)
@@ -992,7 +869,6 @@ func fetch(ctx context.Context, client *http.Client, url string) (*http.Response
 	return resp, nil
 }
 
-// ReloadUnits has systemd read the units again.
 func ReloadUnits(ctx context.Context) error {
 	if out, err := exec.CommandContext(ctx, "systemctl", "daemon-reload").CombinedOutput(); err != nil {
 		return fmt.Errorf("systemctl daemon-reload: %w: %s", err, strings.TrimSpace(string(out)))
@@ -1000,7 +876,6 @@ func ReloadUnits(ctx context.Context) error {
 	return nil
 }
 
-// RestartService restarts the interface's systemd unit after reloading the units.
 func RestartService(ctx context.Context) error {
 	for _, args := range [][]string{{"daemon-reload"}, {"restart", "kubehenge.service"}} {
 		if out, err := exec.CommandContext(ctx, "systemctl", args...).CombinedOutput(); err != nil { //nolint:gosec // fixed arguments
