@@ -404,7 +404,7 @@ Every change to the cluster waits for etcd to sync its write-ahead log to the co
 
 Every 5 minutes Kubehenge reads each etcd member's sync times. On Talos it reads them from port 2379 of each control-plane node, with a certificate of the cluster's etcd CA. The management cluster's controller must reach that port.
 
-When a member's 99th percentile is above 25 ms, the cluster's Health shows **etcd disk slow**. `kubectl describe cluster` shows the `EtcdDiskSlow` condition. The figure covers the member's whole life. It clears slowly once the disk is fast again. A member with under 100 syncs is not judged.
+When a member's 99th percentile is above 25 ms, the cluster's Health shows **etcd disk slow**. `kubectl describe cluster` shows the `EtcdDiskSlow` condition. The figure covers the syncs made since the last reading that had at least 100 of them, so the warning clears within a few readings once the disk is fast again. A member with under 100 recent syncs is not judged, and keeps its state. After the controller restarts, a member is judged again from its second reading.
 
 ##### Storage slow for etcd
 

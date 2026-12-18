@@ -376,8 +376,7 @@ They also bring the warnings about the [backup](install-settings.md#back-up-the-
 | Rebuild VM templates weekly | On by default. The node OS VM templates are built again every week with their node OS's updates. Clusters' nodes move to each build in their upgrade windows once it is a day old ([templates.md](templates.md#the-weekly-build), [details](install-settings.md#what-the-template-builds-may-do)). |
 | Day, Time, Time zone | When the build runs. Sunday at 01:00 UTC unless changed. |
 | Template disks | The storage for clusters the builds go to. The first one by default. |
-| Build node, Build bridge, Build VLAN | Where the VM that writes a Talos image, the only build VM with a network, runs and attaches. They start as the first management cluster node and the first bridge for clusters, with no VLAN. |
-| Build address, Build gateway, Build DNS servers | A static address for that VM. The gateway and DNS servers appear once there is an address. They start as a free address in the nodes' network and its gateway and DNS servers. Empty, that VM takes DHCP. |
+| Build node | The node the builds run on. The first management cluster node unless changed. |
 | Build kubeadm patches | On by default. The weekly build also makes the kubeadm template of the newest patch of each Kubernetes version in use and of the next one. Off, clusters get only the versions you build. |
 | Let creators request builds | Off by default, recommended. When on, anyone with `VM.Allocate` on the workload pool may ask the create wizard for a missing RKE2, k3s or kubeadm template of their node OS. The build runs with the refresh's token, never theirs. |
 | HA rule labels | On by default. Each cluster's nodes are labelled with Proxmox VE's HA groups or node-affinity rules unless the cluster switches them off. Its token then reads the Proxmox VE cluster's configuration. Untick it to give no cluster that read ([details](install-settings.md#ha-rule-labels)). |

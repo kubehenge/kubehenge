@@ -55,11 +55,8 @@ cat > "${work}/intercepting.log" << 'EOF'
 [18:04:54.100][172.20.99.40:42900] client connect
 [18:04:54.101][172.20.99.40:42900] server connect github.com:443 (140.82.121.3:443)
 [18:04:54.119][172.20.99.40:42900] client disconnect
-[18:04:54.120][172.20.99.50:42901] client connect
-[18:04:54.121][172.20.99.50:42901] server connect deb.debian.org:443 (151.101.2.132:443)
-172.20.99.50:42901: POST https://deb.debian.org/x HTTP/2.0
 EOF
-passes_on "nodes and the build address, all re-signed" intercepted "${work}/intercepting.log" '172\.20\.99\.1[1-3]' '172\.20\.99\.2[1-9]' '172\.20\.99\.50'
+passes_on "nodes, all re-signed" intercepted "${work}/intercepting.log" '172\.20\.99\.1[1-3]' '172\.20\.99\.2[1-9]'
 fails_on "an appliance whose client refused the certificate" '172\.20\.99\.40 made no HTTPS request' \
     intercepted "${work}/intercepting.log" '172\.20\.99\.40'
 fails_on "a source that never connected" '172\.20\.99\.12 made no HTTPS request' \
@@ -80,10 +77,8 @@ cat > "${work}/tunnel.log" << 'EOF'
 [18:05:00.606][172.20.99.40:45632] client connect
 172.20.99.40:45632: CONNECT example.com:443
               << 407 Proxy Authentication Required 129b
-[18:05:00.700][172.20.99.50:45700] client connect
-[18:05:00.701][172.20.99.50:45700] server connect deb.debian.org:80 (151.101.2.132:80)
 EOF
-passes_on "nodes and the build address through the tunnel" tunnelled "${work}/tunnel.log" '172\.20\.99\.1[1-3]' '172\.20\.99\.50'
+passes_on "nodes through the tunnel" tunnelled "${work}/tunnel.log" '172\.20\.99\.1[1-3]'
 fails_on "an appliance the proxy refused" '172\.20\.99\.40 opened no connection through the proxy' \
     tunnelled "${work}/tunnel.log" '172\.20\.99\.40'
 fails_on "a worker that never used the proxy" '172\.20\.99\.21 opened no connection through the proxy' \
@@ -117,7 +112,7 @@ fails_on "an unknown kind" 'unknown kind tls' check "${work}" tls '172\.20\.99\.
 fails_on "no arguments" 'usage:' start
 mkdir "${work}/egress"
 cp "${work}/intercepting.log" "${work}/egress/flows.log"
-passes_on "check of an inspecting lane" check "${work}" tls-inspection '172\.20\.99\.11' '172\.20\.99\.50'
+passes_on "check of an inspecting lane" check "${work}" tls-inspection '172\.20\.99\.11'
 fails_on "check of a bypassing source" '172\.20\.99\.40 made no HTTPS request' check "${work}" tls-inspection-recovery '172\.20\.99\.40'
 cp "${work}/tunnel.log" "${work}/egress/flows.log"
 passes_on "check of a tunnelling lane" check "${work}" proxy '172\.20\.99\.11'

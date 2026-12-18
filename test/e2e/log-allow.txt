@@ -189,6 +189,7 @@ appliance-upgrade | cluster:kube-system/rke2/calico-node | log: goroutine [0-9]+
 * | workload:calico-system/calico-node | notready: pod calico-node-[a-z0-9]+ is Running and not Ready | a pod still starts when the lane stops reading
 * | workload:tigera-operator/tigera-operator/tigera-operator | restart: restarted, last exit Error 1 .* | the operator loses its leader lease while the control plane is slow, and restarts into a new one
 * | workload:tigera-operator/tigera-operator/tigera-operator | log: .*"problem running manager","error":"leader election lost" | the operator loses its leader lease while the control plane is slow, and restarts into a new one
+workload-cluster | workload:tigera-operator/tigera-operator/tigera-operator | log: .*"Failed to ensure CRDs are created".*raft: stopped | the operator starts while the lane restores etcd on purpose, and restarts once etcd answers
 * | workload:metallb-system/metallb/speaker | log: .*creating NDP responder for [\\]*"(vxlan\.calico|cilium_vxlan)[\\]*".*cannot assign requested address | the speaker tries every interface, and the CNI's vxlan device has no usable link-local address yet
 * | *:-/node/* | event: ImageGCFailed: .*code = NotFound .*not found | the kubelet's image collection asks for a container that containerd has just removed
 * | management:capi-system/capi-controller-manager/manager | log: .*"Failed to watch" err="(failed to list [^"]*: )?starting" | Cluster API's cluster cache lists a workload cluster's objects while it reconnects to an API that was away

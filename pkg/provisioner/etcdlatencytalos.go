@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net"
 	"strconv"
+	"time"
 
 	"github.com/siderolabs/talos/pkg/machinery/config/generate/secrets"
 	"gopkg.in/yaml.v3"
@@ -76,6 +77,7 @@ func (d *EtcdDialer) talosWALFsync(ctx context.Context, cluster *clusterv1.Clust
 	}
 	var out []MemberFsync
 	var errs []error
+	var seen []string
 	for i := range machines.Items {
 		address := machineAddress(&machines.Items[i])
 		if address == "" || !machines.Items[i].DeletionTimestamp.IsZero() {
@@ -89,14 +91,15 @@ func (d *EtcdDialer) talosWALFsync(ctx context.Context, cluster *clusterv1.Clust
 			}
 			return conn, nil
 		}
-		fsync, err := memberFsync(ctx, dial, tlsConfig)
+		seen = append(seen, machines.Items[i].Name)
+		buckets, err := memberFsync(ctx, dial, tlsConfig)
 		if err != nil {
 			errs = append(errs, fmt.Errorf("member %s: %w", machines.Items[i].Name, err))
 			continue
 		}
-		fsync.Member = machines.Items[i].Name
-		out = append(out, fsync)
+		out = append(out, d.windows.observe(cluster.UID, machines.Items[i].Name, buckets))
 	}
+	d.windows.retain(cluster.UID, time.Now(), seen)
 	if len(out) == 0 && len(errs) == 0 {
 		return nil, errors.New("no control-plane machine of the cluster has an address yet")
 	}

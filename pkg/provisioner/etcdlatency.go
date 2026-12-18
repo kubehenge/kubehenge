@@ -55,13 +55,14 @@ const (
 // walFsyncBucket is the metric of how long etcd's write-ahead log takes to be synced to disk.
 const walFsyncBucket = "etcd_disk_wal_fsync_duration_seconds_bucket"
 
-// MemberFsync is how long one etcd member's write-ahead log syncs take, over the time it has run.
+// MemberFsync is how long one etcd member's write-ahead log syncs take, over the syncs it made since
+// its last judged reading.
 type MemberFsync struct {
 	// Member is the pod the figure was read through.
 	Member string
 	// P99 is the 99th percentile of the syncs.
 	P99 time.Duration
-	// Syncs is how many it made.
+	// Syncs is how many it made in that window. Fewer than etcdFsyncSamples means it is not judged.
 	Syncs uint64
 }
 
@@ -114,25 +115,27 @@ func (d *EtcdDialer) WALFsync(ctx context.Context, cluster *clusterv1.Cluster) (
 	}
 	var out []MemberFsync
 	var errs []error
+	var seen []string
 	for i := range pods {
 		namespace, name := pods[i].Namespace, pods[i].Name
 		dial := func(context.Context) (net.Conn, error) {
 			return portForward(workload.config, namespace, name, etcdPort)
 		}
-		fsync, err := memberFsync(ctx, dial, tlsConfig)
+		seen = append(seen, name)
+		buckets, err := memberFsync(ctx, dial, tlsConfig)
 		if err != nil {
 			errs = append(errs, fmt.Errorf("member %s: %w", name, err))
 			continue
 		}
-		fsync.Member = name
-		out = append(out, fsync)
+		out = append(out, d.windows.observe(cluster.UID, name, buckets))
 	}
+	d.windows.retain(cluster.UID, time.Now(), seen)
 	return out, errors.Join(errs...)
 }
 
 // memberFsync reads one member's metrics over dial, from the client port that serves them beside
 // etcd's API.
-func memberFsync(ctx context.Context, dial func(context.Context) (net.Conn, error), tlsConfig *tls.Config) (MemberFsync, error) {
+func memberFsync(ctx context.Context, dial func(context.Context) (net.Conn, error), tlsConfig *tls.Config) ([]fsyncBucket, error) {
 	ctx, cancel := context.WithTimeout(ctx, etcdMetricsTimeout)
 	defer cancel()
 	transport := &http.Transport{
@@ -144,48 +147,43 @@ func memberFsync(ctx context.Context, dial func(context.Context) (net.Conn, erro
 	defer transport.CloseIdleConnections()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://"+net.JoinHostPort(etcdServerName, strconv.Itoa(etcdPort))+"/metrics", http.NoBody)
 	if err != nil {
-		return MemberFsync{}, fmt.Errorf("asking for the metrics: %w", err)
+		return nil, fmt.Errorf("asking for the metrics: %w", err)
 	}
 	resp, err := (&http.Client{Transport: transport}).Do(req)
 	if err != nil {
-		return MemberFsync{}, fmt.Errorf("reading the metrics: %w", err)
+		return nil, fmt.Errorf("reading the metrics: %w", err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
-		return MemberFsync{}, fmt.Errorf("the metrics answered %s", resp.Status)
+		return nil, fmt.Errorf("the metrics answered %s", resp.Status)
 	}
-	p99, syncs, err := fsyncQuantile(io.LimitReader(resp.Body, etcdMetricsMax))
-	return MemberFsync{P99: p99, Syncs: syncs}, err
+	return fsyncBuckets(io.LimitReader(resp.Body, etcdMetricsMax))
 }
 
-// fsyncQuantile is the 99th percentile of etcd's write-ahead log syncs, read from the cumulative
+// quantileOf is the 99th percentile of etcd's write-ahead log syncs, read from the cumulative
 // buckets of its histogram as Prometheus's histogram_quantile does: linearly within the bucket the
 // quantile falls in. Values past the last finite bucket give that bucket's bound.
-func fsyncQuantile(metrics io.Reader) (time.Duration, uint64, error) {
-	buckets, err := fsyncBuckets(metrics)
-	if err != nil {
-		return 0, 0, err
-	}
+func quantileOf(buckets []fsyncBucket) (time.Duration, uint64) {
 	total := buckets[len(buckets)-1].count
 	if total == 0 {
-		return 0, 0, nil
+		return 0, 0
 	}
 	rank := fsyncQuantileRank * total
 	lower, below := 0.0, 0.0
 	for _, b := range buckets {
 		if b.count >= rank {
 			if math.IsInf(b.le, 1) {
-				return seconds(lower), uint64(total), nil
+				return seconds(lower), uint64(total)
 			}
 			in := b.count - below
 			if in <= 0 {
-				return seconds(b.le), uint64(total), nil
+				return seconds(b.le), uint64(total)
 			}
-			return seconds(lower + (b.le-lower)*(rank-below)/in), uint64(total), nil
+			return seconds(lower + (b.le-lower)*(rank-below)/in), uint64(total)
 		}
 		lower, below = b.le, b.count
 	}
-	return seconds(lower), uint64(total), nil
+	return seconds(lower), uint64(total)
 }
 
 // fsyncBucket is one cumulative bucket of the histogram: the syncs that took at most le seconds.
@@ -277,7 +275,14 @@ func (w *EtcdLatencyWatch) watch(ctx context.Context, c *clusterv1.Cluster) erro
 		}
 		return nil
 	}
-	return errors.Join(err, w.mark(ctx, c, EtcdLatencyConditionOf(members)))
+	cond := EtcdLatencyConditionOf(members)
+	if cond == nil && slices.ContainsFunc(members, func(m MemberFsync) bool { return m.Syncs < etcdFsyncSamples }) {
+		if err != nil {
+			return fmt.Errorf("reading some etcd members of %s: %w", c.Name, err)
+		}
+		return nil
+	}
+	return errors.Join(err, w.mark(ctx, c, cond))
 }
 
 // EtcdLatencyConditionOf is the condition for the members read, nil when none is too slow.

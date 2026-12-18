@@ -331,24 +331,20 @@ func TestPreflightTemplateBuildPlace(t *testing.T) {
 		s.TemplateRefresh = &r
 		return s
 	}
-	// pve2 is online but carries no storage and no bridge.
+	// pve2 is online but carries no storage.
 	inv := healthy()
-	inv.Bridges["pve2"] = []pve.Bridge{{Bridge: "vmbr1", Node: "pve2"}}
 	f := build(TemplateRefresh{Node: "pve2"}).Preflight(inv, false)
 	mentions(t, f.Errors, "Storage local-lvm is not enabled on node pve2", "template build storage")
-	mentions(t, f.Warnings, "Node pve2 has no bridge vmbr0", "template build bridge", "Talos")
 
 	inv.Storages = append(inv.Storages, pve.Storage{Storage: "fast", Node: "pve2", Content: []string{"images"}, Active: true, Avail: 200 * gib})
-	f = build(TemplateRefresh{Node: "pve2", Storage: "fast", Bridge: "vmbr9"}).Preflight(inv, false)
-	mentions(t, f.Warnings, "Node pve2 has no bridge vmbr9")
+	f = build(TemplateRefresh{Node: "pve2", Storage: "fast"}).Preflight(inv, false)
 	if len(f.Errors) != 0 {
-		t.Errorf("storage fast is on pve2, and a missing bridge only warns: %v", f.Errors)
+		t.Errorf("storage fast is on pve2: %v", f.Errors)
 	}
 
 	inv = healthy()
 	inv.Storages[0].Content = []string{"rootdir"}
-	inv.Bridges["pve1"] = []pve.Bridge{{Bridge: "vmbr1", Node: "pve1"}}
-	s := build(TemplateRefresh{Storage: "local-lvm", Bridge: "vmbr1"})
+	s := build(TemplateRefresh{Storage: "local-lvm"})
 	f = s.Preflight(inv, false)
 	mentions(t, f.Errors, "Storage local-lvm on node pve1 lacks the images content type")
 
@@ -356,21 +352,6 @@ func TestPreflightTemplateBuildPlace(t *testing.T) {
 	inv.Nodes[1].Online = false
 	mentions(t, build(TemplateRefresh{Node: "pve2"}).Preflight(inv, false).Errors, "Node pve2 is offline", "template build node")
 	mentions(t, build(TemplateRefresh{Node: "pve9"}).Preflight(healthy(), false).Errors, "Node pve9 is not in the Proxmox VE cluster", "template build node")
-}
-
-func TestPreflightWarnsOfABuildVLANOnATaggingVNet(t *testing.T) {
-	t.Parallel()
-	inv := healthy()
-	inv.Networks = map[string]pve.Network{"corp": {Zone: "qz", ZoneType: "qinq"}}
-	s := settings("pve1")
-	s.TemplateRefresh = &TemplateRefresh{Enabled: true, Bridge: "qz/corp", VLAN: 20}
-	mentions(t, s.Preflight(inv, false).Warnings, "Template build: VNet corp is in a VLAN zone and tags already")
-	s.TemplateRefresh.VLAN = 0
-	for _, e := range s.Preflight(inv, false).Warnings {
-		if strings.Contains(e, "tags already") {
-			t.Errorf("an untagged build: %s", e)
-		}
-	}
 }
 
 func TestPreflightTemplateBuildDefaultsAndOff(t *testing.T) {
@@ -383,7 +364,6 @@ func TestPreflightTemplateBuildDefaultsAndOff(t *testing.T) {
 	withFast.Storages = append(withFast.Storages, pve.Storage{Storage: "fast", Node: "pve2", Content: []string{"images"}, Active: true, Avail: 200 * gib})
 	f := s.Preflight(withFast, false)
 	mentions(t, f.Errors, "Storage fast is not enabled on node pve1")
-	mentions(t, f.Warnings, "Node pve1 has no bridge vmbr7")
 
 	s.TemplateRefresh = &TemplateRefresh{Enabled: false}
 	if f = s.Preflight(withFast, false); len(f.Errors) != 0 {

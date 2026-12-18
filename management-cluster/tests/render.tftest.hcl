@@ -608,11 +608,6 @@ run "controller_and_clusters_are_least_privilege" {
         importStorage  = "local"
         isoStorage     = "local"
         pool           = "kubehenge-templates"
-        bridge         = "vmbr0"
-        vlan           = 0
-        address        = ""
-        gateway        = ""
-        dns            = []
         creatorBuilds  = false
         kubeadmPatches = true
       }
@@ -638,7 +633,6 @@ run "controller_and_clusters_are_least_privilege" {
         "/nodes kubehenge-audit",
         "/nodes/pve1 kubehenge-template-builder-network",
         "/pool/kubehenge-templates kubehenge-template-builder-vms",
-        "/sdn/zones/localnetwork/vmbr0 PVESDNUser",
         "/storage/local kubehenge-template-builder-files",
         "/storage/local-lvm kubehenge-cluster-storage",
       ]) &&
@@ -984,9 +978,6 @@ run "template_refresh_on_dedicated_storages" {
       storage          = "ceph"
       import_datastore = "images"
       iso_datastore    = "seeds"
-      vlan             = 120
-      address          = "192.0.2.50/24"
-      gateway          = "192.0.2.1"
       creator_builds   = true
     }
   }
@@ -997,7 +988,6 @@ run "template_refresh_on_dedicated_storages" {
       "/nodes kubehenge-audit",
       "/nodes/pve2 kubehenge-template-builder-network",
       "/pool/kubehenge-templates kubehenge-template-builder-vms",
-      "/sdn/zones/localnetwork/vmbr0 PVESDNUser",
       "/storage/images kubehenge-template-builder-files",
       "/storage/seeds kubehenge-template-builder-files",
       "/storage/ceph kubehenge-cluster-storage",
@@ -1007,12 +997,10 @@ run "template_refresh_on_dedicated_storages" {
 
   assert {
     condition = (
-      yamldecode(helm_release.kubehenge.values[0]).templateRefresh.address == "192.0.2.50/24" &&
-      yamldecode(helm_release.kubehenge.values[0]).templateRefresh.vlan == 120 &&
       yamldecode(helm_release.kubehenge.values[0]).templateRefresh.node == "pve2" &&
       yamldecode(helm_release.kubehenge.values[0]).templateRefresh.creatorBuilds
     )
-    error_message = "the chart builds with the node, VLAN, network and creator builds asked for"
+    error_message = "the chart builds with the node and creator builds asked for"
   }
 
   assert {
@@ -1038,7 +1026,6 @@ run "template_refresh_on_one_storage" {
       "/nodes kubehenge-audit",
       "/nodes/pve1 kubehenge-template-builder-network",
       "/pool/kubehenge-templates kubehenge-template-builder-vms",
-      "/sdn/zones/localnetwork/vmbr0 PVESDNUser",
       "/storage/local kubehenge-template-builder-files",
       "/storage/local kubehenge-cluster-storage",
     ])
@@ -1091,7 +1078,6 @@ run "vnets_are_granted_in_their_zones" {
   variables {
     bridge           = "vlanz/mgmt"
     workload_bridges = ["vmbr0", "evpn1/web", "vlanz/corp"]
-    template_refresh = { bridge = "evpn1/build" }
   }
 
   assert {
@@ -1104,19 +1090,11 @@ run "vnets_are_granted_in_their_zones" {
   }
 
   assert {
-    condition = toset([for k in keys(proxmox_acl.template_builder) : k if strcontains(k, "/sdn/")]) == toset([
-      "/sdn/zones/evpn1/build PVESDNUser",
-    ])
-    error_message = "the template builder gets its VNet in the VNet's zone"
-  }
-
-  assert {
     condition = (
       yamldecode(helm_release.kubehenge.values[0]).clusters.bridges == ["vmbr0", "web", "corp"] &&
-      yamldecode(helm_release.kubehenge.values[0]).clusters.bridgePaths == ["/sdn/zones/localnetwork/vmbr0", "/sdn/zones/evpn1/web", "/sdn/zones/vlanz/corp"] &&
-      yamldecode(helm_release.kubehenge.values[0]).templateRefresh.bridge == "build"
+      yamldecode(helm_release.kubehenge.values[0]).clusters.bridgePaths == ["/sdn/zones/localnetwork/vmbr0", "/sdn/zones/evpn1/web", "/sdn/zones/vlanz/corp"]
     )
-    error_message = "the ClusterClasses and the build take the VNets' names, which a VM's network device uses"
+    error_message = "the ClusterClasses take the VNets' names, which a VM's network device uses"
   }
 
   assert {

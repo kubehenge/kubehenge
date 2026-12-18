@@ -78,6 +78,8 @@ type EtcdDialer struct {
 	// Talos reaches a Talos cluster's control-plane nodes, whose etcd runs as a Talos service, not a
 	// pod: their Talos API streams the snapshot.
 	Talos TalosDialer
+
+	windows fsyncWindows
 }
 
 var _ EtcdSource = &EtcdDialer{}
