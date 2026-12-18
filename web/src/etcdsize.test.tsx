@@ -74,11 +74,11 @@ describe("etcd limit", () => {
 
   it("is a field of the wizard's Machines step, sent only when it differs from the default", () => {
     const form = { ...newForm(), name: "web", etcdQuotaGiB: 4 };
-    expect(fieldProblems("Machines", { ...form, storage: "local-lvm" }, rke2)["etcdQuotaGiB"]).toBeUndefined();
-    expect(fieldProblems("Machines", { ...form, etcdQuotaGiB: 9 }, rke2)["etcdQuotaGiB"]).toBe(
+    expect(fieldProblems("Machines", { ...form, storage: "local-lvm" }, rke2).etcdQuotaGiB).toBeUndefined();
+    expect(fieldProblems("Machines", { ...form, etcdQuotaGiB: 9 }, rke2).etcdQuotaGiB).toBe(
       "A whole number from 2 to 8",
     );
-    expect(fieldProblems("Machines", { ...form, etcdQuotaGiB: Number.NaN }, rke2)["etcdQuotaGiB"]).toBe(
+    expect(fieldProblems("Machines", { ...form, etcdQuotaGiB: Number.NaN }, rke2).etcdQuotaGiB).toBe(
       "A whole number from 2 to 8",
     );
     expect(request(form, rke2).variables["etcd"]).toStrictEqual({ quotaGiB: 4 });

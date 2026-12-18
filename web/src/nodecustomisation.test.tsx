@@ -217,7 +217,7 @@ describe("the nodes' files, commands and flags in the wizard", () => {
 
   it("refuse on Talos a Secret file, which the request would leave out", () => {
     const secret = { ...noNodeCustomisation, files: [{ ...newFile(), path: "/x", source: "secret" as const }] };
-    expect(fieldProblems("Machines", { ...form, nodeCustomisation: secret }, talos)["nodeCustomisation"]).toBe(
+    expect(fieldProblems("Machines", { ...form, nodeCustomisation: secret }, talos).nodeCustomisation).toBe(
       "Talos takes inline text only",
     );
   });
