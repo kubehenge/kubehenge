@@ -60,6 +60,14 @@ run "a Warning event" fail
 events='{"items":[]}'
 pods=$(printf '%s' "${pods}" | jq '.items[0].status.containerStatuses[0].restartCount = 2')
 run "a restart" fail
+KUBEHENGE_E2E_RESTARTS=report
+export KUBEHENGE_E2E_RESTARTS
+run "a restart on a host that starves its guests" pass
+scan_log=${log}
+log='2026-01-01T00:00:00Z panic: boom'
+run "a panic on a host that starves its guests" fail
+log=${scan_log}
+unset KUBEHENGE_E2E_RESTARTS
 pods=$(printf '%s' "${pods}" | jq '.items[0].status.containerStatuses[0].restartCount = 0 | .items[0].status.conditions[0].status = "False"')
 run "a pod not ready" fail
 pods=$(printf '%s' "${pods}" | jq '.items[0].spec.nodeName = "n1"')

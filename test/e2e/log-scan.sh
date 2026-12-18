@@ -184,6 +184,11 @@ scan_report() {
     done
     # The lanes inside the Proxmox VE container keep no files, so the log has the scan too.
     cat "${scan_out}"
+    if [ "${KUBEHENGE_E2E_RESTARTS:-fail}" = report ] && [ -s "${scan_dir}/unallowed" ]; then
+        awk -F '\t' '$2 == "restart" { printf "not failing, on a host that starves its guests: %s: %s: %s (x%s, first %s)\n", $1, $2, $3, $4, $5 }' "${scan_dir}/unallowed" >&2
+        awk -F '\t' '$2 != "restart"' "${scan_dir}/unallowed" > "${scan_dir}/failing"
+        mv "${scan_dir}/failing" "${scan_dir}/unallowed"
+    fi
     if [ -s "${scan_dir}/unallowed" ]; then
         scan_count=$(wc -l < "${scan_dir}/unallowed")
         printf '%s findings in the logs of %s that the allow-list does not name:\n' "${scan_count}" "${scan_lane}" >&2
