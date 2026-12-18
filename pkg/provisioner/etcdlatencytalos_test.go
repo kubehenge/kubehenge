@@ -94,6 +94,7 @@ func TestTalosEtcdMetricsReadAtTheNodes(t *testing.T) {
 		t.Fatal(err)
 	}
 	d := &EtcdDialer{Reader: f.kube}
+	d.windows.observe(c.UID, "web-cp-0", windowBuckets(t))
 	members, err := d.talosWALFsync(t.Context(), c, tlsConfig, port)
 	if err != nil || len(members) != 1 {
 		t.Fatalf("members %+v, %v", members, err)
