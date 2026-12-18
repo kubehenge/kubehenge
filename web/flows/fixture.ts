@@ -1,5 +1,6 @@
 // The flow tests' shared set-up: one `kubehenge serve --demo` for the run, a browser clock fixed to
 // the demo's, and a log of what each page did wrong.
+import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
 import { test as base, expect, type Locator, type Page, type Request } from "@playwright/test";
@@ -7,6 +8,14 @@ import { test as base, expect, type Locator, type Page, type Request } from "@pl
 import { demoTime, startDemo } from "./demo.ts";
 
 export { expect } from "@playwright/test";
+
+const pins = readFileSync(`${process.cwd()}/../pkg/provisioner/releasepins.txt`, "utf8");
+
+/** newestPin is the newest release of a distribution the demo offers, the last one releasepins.txt pins. */
+export function newestPin(distribution: "k3s" | "rke2"): string {
+  const line = new RegExp(String.raw`^(?<version>v\S+\+${distribution}r?\d+) `, "gmu");
+  return [...pins.matchAll(line)].at(-1)?.groups?.["version"] ?? "";
+}
 
 /** refusal is what the demo answers to every change, as the page shows it. */
 export const refusal = "The demo changes nothing. Install Kubehenge to manage clusters.";

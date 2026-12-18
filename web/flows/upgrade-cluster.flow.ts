@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 
-import { cluster, expect, expectOff, sent, test, written } from "./fixture.ts";
+import { cluster, expect, expectOff, newestPin, sent, test, written } from "./fixture.ts";
 
 async function openUpgrade(page: Page): Promise<ReturnType<Page["getByRole"]>> {
   await page.goto("/clusters/clusters/web");
@@ -8,8 +8,8 @@ async function openUpgrade(page: Page): Promise<ReturnType<Page["getByRole"]>> {
   const plan = sent(page, "POST", "/api/clusters/clusters/web/plan");
   await page.getByRole("button", { name: "Upgrade", exact: true }).click();
   const upgrade = page.getByRole("dialog", { name: "Upgrade web" });
-  expect(await written(plan)).toEqual({ version: "v1.37.3+rke2r1" });
-  await expect(upgrade.getByLabel("Kubernetes version")).toHaveValue("v1.37.3+rke2r1");
+  expect(await written(plan)).toEqual({ version: newestPin("rke2") });
+  await expect(upgrade.getByLabel("Kubernetes version")).toHaveValue(newestPin("rke2"));
   return upgrade;
 }
 
