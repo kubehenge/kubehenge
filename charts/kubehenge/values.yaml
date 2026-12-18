@@ -326,7 +326,7 @@ autoscaler:
 # The proxy on k3s control planes through which Cluster API reaches each node's etcd; the k3s
 # provider would otherwise pull it by tag alone.
 # renovate: datasource=docker depName=docker.io/alpine/socat
-etcdProxy: docker.io/alpine/socat:1.8.1.3@sha256:0e7fa20211dba39c1759e602901c4b0121a17ab626cdce7f2c001ad73a5f6771
+etcdProxy: docker.io/alpine/socat:1.8.1.3@sha256:2443f596b9f49110a2c7de7d55cf64f5398caa1943b9552ff11469afab3137ed
 
 # Installed into clusters: the Proxmox VE cloud controller manager and CSI plugin into every one,
 # the CNI chosen for a cluster whose distribution has none of its own (kubeadm), and the add-ons a
@@ -414,7 +414,7 @@ addons:
     repository: oci://ghcr.io/prometheus-community/charts
     chart: kube-prometheus-stack
     # renovate: datasource=docker depName=ghcr.io/prometheus-community/charts/kube-prometheus-stack
-    version: 95.0.0@sha256:d05ec2ed4944beb77f0786f00e30ed1b309b010b6ac0efbbccb63194fe016b95
+    version: 96.7.0@sha256:e6bc79f9e9a9e010b5fd186149984dc8b0ef8011d8e172014fff2482cc2cbb03
     # In front of the metrics etcd, kube-proxy and node-exporter serve without authentication.
     # renovate: datasource=docker depName=ghcr.io/kube-rbac-proxy/kube-rbac-proxy
     kubeRBACProxy: ghcr.io/kube-rbac-proxy/kube-rbac-proxy:v0.23.1@sha256:f723251bdd90a806b5331b6e9f9287cc2832d3dd9f9479378cdbbddb9856724f
@@ -426,24 +426,24 @@ addons:
           image:
             busybox:
               # renovate: datasource=docker depName=docker.io/library/busybox
-              tag: 1.38.0@sha256:a46257e06c82ad85242d0d38077d0a52d9896389ca60a1a59d3463db586e5fa4
+              tag: 1.38.0@sha256:850f8d5ddea5167d5818f023fbbf809d9dcffc9d3c844e597e26b27b401ab7d5
             kubectl:
               # renovate: datasource=docker depName=registry.k8s.io/kubectl
-              tag: v1.37.4@sha256:ffa73f706fa1bd37dee6b5300670334b0275a8754ac263f7623b1ff51e219c21
+              tag: v1.38.0@sha256:7e9c684fa950b451d3e0a1a70f58ed5896873280819abdf83987bddbac65e9c5
       prometheusOperator:
         image:
           # renovate: datasource=docker depName=quay.io/prometheus-operator/prometheus-operator
-          tag: v0.95.2@sha256:7986c2afa118c9dea07d01c5e1a29555824582e92f6ee8607591d1a7178acf29
+          tag: v0.96.0@sha256:a723905fc35f36f63aad2cfbf2487d284fc0f5250ab64995581798a4750aabb0
         prometheusConfigReloader:
           image:
             # yamllint disable-line rule:line-length
             # renovate: datasource=docker depName=quay.io/prometheus-operator/prometheus-config-reloader
-            tag: v0.95.2@sha256:cc74ddedad4ab1c49446971f6d51302ad4303d8660a2018af925c7f62c114304
+            tag: v0.96.0@sha256:02d6d5a3370df886addab82bc6c117c7b103899964e886d919a12bdd3a775a2d
         admissionWebhooks:
           deployment:
             image:
               # renovate: datasource=docker depName=quay.io/prometheus-operator/admission-webhook
-              tag: v0.95.2@sha256:1445e32820a3776de17f2165d56a0febfc43c79326ba535db98727a33dbbcd47
+              tag: v0.96.0@sha256:2527cfdb231e5f0d21206047779e0ddd57edabeec2c64c3e095cce55560eda98
           patch:
             image:
               # renovate: datasource=docker depName=ghcr.io/jkroepke/kube-webhook-certgen
@@ -464,9 +464,9 @@ addons:
         prometheusSpec:
           image:
             # renovate: datasource=docker depName=quay.io/prometheus/prometheus
-            tag: v3.16.0-distroless@sha256:9764044e09eb2c9e1abdb12d0f0188d4efb7384b0262d3c080f0fc59045c89ba
+            tag: v3.17.0-distroless@sha256:733d21052814f68f8d65a336342f7f6e946a9c0575cf5a61da8a5f81dec9dba7
           # renovate: datasource=docker depName=quay.io/prometheus/prometheus depType=version
-          version: v3.16.0
+          version: v3.17.0
       alertmanager:
         alertmanagerSpec:
           image:
@@ -486,7 +486,7 @@ addons:
         sidecar:
           image:
             # renovate: datasource=docker depName=quay.io/kiwigrid/k8s-sidecar
-            tag: 2.14.3@sha256:52d311dcedd587421a236c4d6c621f05614c40a51386e955e0699dca97ec0880
+            tag: 2.18.0@sha256:50fd64ea92f7b1091c221f5185db7566ef27e39e63277ff14cec5c1bed3b41c9
         testFramework:
           image:
             # renovate: datasource=docker depName=docker.io/bats/bats
@@ -507,7 +507,7 @@ addons:
     repository: oci://ghcr.io/grafana-community/helm-charts
     chart: loki
     # renovate: datasource=docker depName=ghcr.io/grafana-community/helm-charts/loki
-    version: 22.0.0@sha256:0e1bc42f53684ca97108f38a9b686eaa5c15e36dc3ef385e65233f6496f5fb2a
+    version: 22.4.0@sha256:0a4ee3915546a37845fefc803af4d6b328ea6d22c76d41c27db9301f59ac6853
     values:
       loki:
         image:
@@ -517,17 +517,17 @@ addons:
     repository: oci://ghcr.io/grafana/helm-charts
     chart: alloy
     # renovate: datasource=docker depName=ghcr.io/grafana/helm-charts/alloy
-    version: 1.16.1@sha256:1404eb7365e41ecddc7511ad5e4e0e976ff35b60c98535ad14624eed7a9318bc
+    version: 1.17.0@sha256:6210a850475c0e6aaba496b07c6b9c1f5413444fb29b40b7a39f21a02a8094d7
     # The whole reference: the chart puts its tag into a label, where a digest cannot go.
     # renovate: datasource=docker depName=docker.io/grafana/alloy
-    image: docker.io/grafana/alloy:v1.22.1@sha256:74a1164f67d9ca7aa08e2d83cbe757bfcc1347376f89b90ac41ab1b668881ee9
+    image: docker.io/grafana/alloy:v1.23.0@sha256:b209f37fad4426ba7ce4bc9911a5b4db3d369502543558845c7d3699fd48fb74
   # Velero, for clusters that switch backups on, with its plugin for S3. The chart's own image
   # trails Velero's releases, so the controller names Velero's image itself, which also restores
   # the volumes of the pods it brings back.
   velero:
     repository: https://vmware-tanzu.github.io/helm-charts
     chart: velero
-    version: 12.2.5@sha256:faf074aacc580ddffa63e85582cafd54b3dde018442af9623a710a3825f644b8
+    version: 12.2.6@sha256:c76ed250a97f50df5ea6247d75e46f3da8c1de5c5b6897b6c4a478ab13462e1b
     # renovate: datasource=docker depName=docker.io/velero/velero
     image: docker.io/velero/velero:v1.19.0@sha256:da94e0de154f837db0ada37ea0c168428943dab2c872efc10481189925de395f
     # renovate: datasource=docker depName=docker.io/velero/velero-plugin-for-aws
@@ -585,22 +585,22 @@ addons:
     repository: oci://ghcr.io/istio/release/charts
     chart: istiod
     # renovate: datasource=docker depName=ghcr.io/istio/release/charts/istiod
-    version: 1.32.1@sha256:9ff6144cf22f5d0da77a9c05daba036a0d7e92594eaaac438935d23433c929e4
+    version: 1.32.2@sha256:3cc819ff3bab7405a23069dabfc04526bc13580a545926c6e38946f30f027737
     # Istio's charts take an image with a slash in its name as the whole reference.
     values:
       # renovate: datasource=docker depName=docker.io/istio/pilot
-      image: docker.io/istio/pilot:1.32.1@sha256:7ab71cdb23ece0dfb2af6a517e370f1d78499c28325248131e72dbd009cc636f
+      image: docker.io/istio/pilot:1.32.2@sha256:4e01f68ed6978eb34384c30799a748f6b27f69201cb66e949e1dfef4486bcd9d
       global:
         # The proxies istiod injects into waypoints and gateways.
         proxy:
           # renovate: datasource=docker depName=docker.io/istio/proxyv2
-          image: docker.io/istio/proxyv2:1.32.1@sha256:1fff279f1949f8739496a194dd7ea73745303f6d20d0abff5d7fdb7ce5411384
+          image: docker.io/istio/proxyv2:1.32.2@sha256:70a3c7ecfb675488d3466bcca2e0ed9594aafc46b487ac76e209f37ca3214024
         proxy_init:
           # renovate: datasource=docker depName=docker.io/istio/proxyv2
-          image: docker.io/istio/proxyv2:1.32.1@sha256:1fff279f1949f8739496a194dd7ea73745303f6d20d0abff5d7fdb7ce5411384
+          image: docker.io/istio/proxyv2:1.32.2@sha256:70a3c7ecfb675488d3466bcca2e0ed9594aafc46b487ac76e209f37ca3214024
         agentgateway:
           # renovate: datasource=docker depName=docker.io/istio/agentgateway
-          image: docker.io/istio/agentgateway:1.32.1@sha256:97482f163b6ace139f12b195e531185c73c886aa5a4f19c35b2dce51f1eebee4
+          image: docker.io/istio/agentgateway:1.32.2@sha256:97482f163b6ace139f12b195e531185c73c886aa5a4f19c35b2dce51f1eebee4
       sidecarInjectorWebhook:
         templates:
           # Proxyless gRPC sidecars, which ambient mode never injects, from a template that names
@@ -610,50 +610,50 @@ addons:
     repository: oci://ghcr.io/istio/release/charts
     chart: base
     # renovate: datasource=docker depName=ghcr.io/istio/release/charts/base
-    version: 1.32.1@sha256:89e2e42ca40fefa95df59053b8fbf3658b08b825bd93be8f035e89be759ea831
+    version: 1.32.2@sha256:9f71dd9054c5edffb06429d29d4f1875a9d6a7f49691fa111c55a0906dfcb7f4
   istioCNI:
     repository: oci://ghcr.io/istio/release/charts
     chart: cni
     # renovate: datasource=docker depName=ghcr.io/istio/release/charts/cni
-    version: 1.32.1@sha256:c15f7c0f5e5f129b302548783768212c6df929ec18257814100235671a2a0904
+    version: 1.32.2@sha256:a1b38969af5d77e181496b35ce671dacd4bb0c05f75613cc1359a65a4cb16749
     values:
       # renovate: datasource=docker depName=docker.io/istio/install-cni
-      image: docker.io/istio/install-cni:1.32.1@sha256:b2f8f37f7ace812cd6848e03f63735e5da77e72456778fbb8dc6a427d7928d6f
+      image: docker.io/istio/install-cni:1.32.2@sha256:0fdd1b3170b2df7ec5558576fce1055390f68080df803954cd3b6bc6423914e6
   istioZtunnel:
     repository: oci://ghcr.io/istio/release/charts
     chart: ztunnel
     # renovate: datasource=docker depName=ghcr.io/istio/release/charts/ztunnel
-    version: 1.32.1@sha256:aec9ad95334573dc72630ef81551fadf75ddd8864a5089602574a560a9308e6b
+    version: 1.32.2@sha256:9358b213ea606d7eb6081c68c3ec068455581663739c2a78e6e3562fc3fb7d77
     values:
       # renovate: datasource=docker depName=docker.io/istio/ztunnel
-      image: docker.io/istio/ztunnel:1.32.1@sha256:3198862415adf48452464d5516b6ca47cf0a7f6cbe3ea384d4b9367635ebcab8
+      image: docker.io/istio/ztunnel:1.32.2@sha256:eb7b0c68a2697bf5f95736e3a08271b26d56469e6116f47ebd3a4c4b85b5d114
   # Installed with Rancher, which makes its CA and certificate through it, and with monitoring,
   # whose metrics proxies and Prometheus it gives their certificates.
   certManager:
     repository: oci://quay.io/jetstack/charts
     chart: cert-manager
     # renovate: datasource=docker depName=quay.io/jetstack/charts/cert-manager
-    version: v1.21.3@sha256:e482675aec32862d323a9218293ff7de81192337998615e4378c56498473f240
+    version: v1.22.0@sha256:dbc23aaa355e78f3c7e0d4d0fdeb677935bcd5d999b02675d05ee57a7c134016
     values:
       image:
         # renovate: datasource=docker depName=quay.io/jetstack/cert-manager-controller
-        tag: v1.21.3@sha256:9f4f96a33c7774cef24466fcd85031997531a03a8d117f151126baa8d1290dcc
+        tag: v1.22.0@sha256:cf1702d844d598bb53e8a4dd4effe4f841b3794859283f82fb8f450dd0e46802
       webhook:
         image:
           # renovate: datasource=docker depName=quay.io/jetstack/cert-manager-webhook
-          tag: v1.21.3@sha256:055ac8e9de6a0ba6763794838fe38944acc650f68ebe1b01dd8be079e580f458
+          tag: v1.22.0@sha256:22153db422d5069ee492b77d62891e4b8b9ab9dd11f18eaee0ff24d4af89ee5b
       cainjector:
         image:
           # renovate: datasource=docker depName=quay.io/jetstack/cert-manager-cainjector
-          tag: v1.21.3@sha256:083d0e906f8eb44e255fe4ff817ae54e49f9ed82e22f1011bb4e9e4f4b8a641f
+          tag: v1.22.0@sha256:bdadc8b553f396f148ad62586b573f8faf47a1e4fc4891114374e1ac387aa7ca
       startupapicheck:
         image:
           # renovate: datasource=docker depName=quay.io/jetstack/cert-manager-startupapicheck
-          tag: v1.21.3@sha256:1c519d4afca1413d1e4ccd78bdc756184418ab55a34569a3b3de39d32f9974e1
+          tag: v1.22.0@sha256:311055fc234654f6a1fa2d2ab3056e4e50c78bd5bad8874122da53ff19cb151b
       acmesolver:
         image:
           # renovate: datasource=docker depName=quay.io/jetstack/cert-manager-acmesolver
-          tag: v1.21.3@sha256:c8c1225bb2fe8ab37a330b77f0d8c2ee6a41210fcb54fc07ca606ab9a022b8b7
+          tag: v1.22.0@sha256:e2ee200a9dbff9adc03965c64177513412deae42f7a5b838f75567b58c5b9cbb
   cloudControllerManager:
     repository: oci://ghcr.io/sergelogvinov/charts
     chart: proxmox-cloud-controller-manager
@@ -772,7 +772,7 @@ addons:
     repository: oci://quay.io/cilium/charts
     chart: cilium
     # renovate: datasource=docker depName=quay.io/cilium/charts/cilium
-    version: 1.20.5@sha256:873a782bf1064b08fbb05f64c4ed50fcb66d6f05f981f817bddd91f038b69935
+    version: 1.20.6@sha256:f80f4a768cbf51123d989f9efcb3185143b8e372d5913a4c8ac70c090b414708
   calico:
     repository: https://docs.tigera.io/calico/charts
     chart: tigera-operator
@@ -817,11 +817,11 @@ addons:
     repository: oci://ghcr.io/traefik/helm
     chart: traefik
     # renovate: datasource=docker depName=ghcr.io/traefik/helm/traefik
-    version: 43.2.0@sha256:ceff4b735545ae7499e06b15a48b0bc4ceff45ceedccc086b1f5b067281c12ac
+    version: 43.3.0@sha256:ca730af0458d30a9a453eec0a75f6e344058652c755a05e95b59e4f3151206b6
     values:
       image:
         # renovate: datasource=docker depName=docker.io/library/traefik
-        tag: v3.8.2@sha256:085b2d802014a3bc80d592ed52a27375735e93b6041c72bac6f1479e1a7118da
+        tag: v3.8.3@sha256:06107e29a84b949f5c194b49407c5d09370ebc7e43d4fb1ae2b4652231cf7fb7
   # The load balancers a cluster chooses from for its Services of type LoadBalancer: MetalLB, or
   # kube-vip with its cloud provider, which hands out the addresses. kube-vip runs the image above.
   metallb:
@@ -865,19 +865,19 @@ addons:
     repository: oci://ghcr.io/argoproj/argo-helm
     chart: argo-cd
     # renovate: datasource=docker depName=ghcr.io/argoproj/argo-helm/argo-cd
-    version: 10.20.9@sha256:ed0bcac6875f023ba33bd9e1821d94a4fd1f1148c75a8141dedea44e691935e1
+    version: 10.20.12@sha256:d81b7d4997dc4ba6526d14188198abf5de300faf5d86d5f8e627a071fee1482b
     values:
       global:
         image:
           # renovate: datasource=docker depName=quay.io/argoproj/argocd
-          tag: v3.6.6@sha256:f9e5538c04b2939ba54b4b880af4eeefd5cd8a87b4c64c8eb7bafb2e7fa057dc
+          tag: v3.6.7@sha256:a7a33ec4006a976e962585ba7333777e5c065ba92e7860b4d5f8a91f6e826910
       redis:
         image:
           # The same image as the chart's ECR Public copy, whose anonymous data quota per address
           # refuses pulls from busy shared egress.
           repository: docker.io/library/redis
           # renovate: datasource=docker depName=docker.io/library/redis
-          tag: 8.12.2-alpine@sha256:1393c3a0ca1888254b6129002eec13320610ba7ca96932c8681d2ecf0cfd4740
+          tag: 8.12.2-alpine@sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2
   fluxOperator:
     repository: oci://ghcr.io/controlplaneio-fluxcd/charts
     chart: flux-operator
