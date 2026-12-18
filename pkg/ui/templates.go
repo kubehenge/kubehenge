@@ -380,7 +380,7 @@ func (req *templateRequest) placementProblems() []string {
 	}
 	// Every build is offline, from what the appliance downloaded.
 	if req.Bridge != "" || req.VLAN != 0 || req.BuildAddress != "" || req.BuildGateway != "" || len(req.BuildDNS) > 0 {
-		problems = append(problems, "Network: a build has none")
+		problems = append(problems, "Network: a template build has no network. Leave it out.")
 	}
 	return problems
 }

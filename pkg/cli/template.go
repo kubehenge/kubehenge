@@ -568,8 +568,8 @@ func newTemplateCreateCommand(conn *pve.Config) *cobra.Command {
 		Long: `Create the template for a distribution on a Proxmox VE node, unless it exists.
 
 Talos templates are baked from Sidero's imager, installer base and QEMU guest agent, each pinned by
-digest, which the appliance downloads and checks. RKE2, k3s and kubeadm templates are built from a node
-OS (--node-os) and its packages alone, which the appliance downloads and checks. They carry cloud-init, the QEMU guest agent and
+digest. RKE2, k3s and kubeadm templates are built from a node OS (--node-os) and its packages. The
+appliance downloads and checks all of them. They carry cloud-init, the QEMU guest agent and
 SELinux enforcing with the distribution's policy. kubeadm templates add containerd, the kubelet and
 kubeadm at one Kubernetes version. Every image and package is checked against its publisher's
 signature.
