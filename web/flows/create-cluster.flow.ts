@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 
-import { cluster, expect, expectOff, sent, test, written } from "./fixture.ts";
+import { cluster, expect, expectOff, newestPin, sent, test, written } from "./fixture.ts";
 
 // What each step shows that no other step does.
 const steps = [
@@ -12,10 +12,12 @@ const steps = [
 
 // What the wizard sends for a copy of ci named fresh: the name, the version and the 3 workers the
 // test sets or keeps, and the demo's own defaults for the rest.
+const k3s = newestPin("k3s");
+
 const freshCluster = {
   name: "fresh",
   class: "kubehenge-k3s",
-  version: "v1.37.3+k3s1",
+  version: k3s,
   controlPlaneReplicas: 1,
   workerReplicas: 3,
   variables: {
@@ -98,7 +100,7 @@ test("creates a cluster through each step to the confirmation", async ({ page })
   for (const [label, value] of [
     ["Name", "fresh"],
     ["Distribution", "k3s"],
-    ["Kubernetes version", "v1.37.3+k3s1"],
+    ["Kubernetes version", k3s],
     ["Workers", "3"],
     ["API address", "10.20.70.61"],
     ["Pod network", "Cilium"],
