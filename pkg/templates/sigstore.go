@@ -48,7 +48,7 @@ func (s *Sources) verifyImages(ctx context.Context, refs []string) error {
 	if s.VerifyImages != nil {
 		return s.VerifyImages(ctx, refs)
 	}
-	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
+	if runtime.GOOS != platformOS || runtime.GOARCH != platformArch {
 		return fmt.Errorf("checking the signatures of Kubernetes' images needs cosign, which is pinned for linux/amd64 only, not %s/%s", runtime.GOOS, runtime.GOARCH)
 	}
 	dir, err := os.MkdirTemp("", "kubehenge-cosign-*")

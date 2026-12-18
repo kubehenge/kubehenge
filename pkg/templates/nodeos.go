@@ -85,11 +85,11 @@ func (m BuildMode) String() string {
 }
 
 // BuildsOffline says the build of the distribution on the node OS runs in a VM with no network
-// device, which installs from the medium the runner made. Talos and the transactional releases
-// build with a network.
+// device, which installs from the medium the runner made. The transactional releases build with a
+// network.
 func BuildsOffline(d Distribution, o NodeOS) bool {
 	if d == Talos {
-		return false
+		return true
 	}
 	if o.Base() == (NodeOS{}) {
 		o = DefaultNodeOS

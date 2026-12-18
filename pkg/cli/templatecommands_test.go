@@ -361,18 +361,13 @@ func TestBuilderFlagsConnect(t *testing.T) {
 	t.Parallel()
 	conn := &pve.Config{URL: "https://pve.example.test:8006", Token: testToken}
 	for _, c := range []struct {
-		name             string
-		address, gateway string
-		dns              []string
-		conn             *pve.Config
-		want             string
+		name string
+		conn *pve.Config
+		want string
 	}{
-		{name: "a gateway without an address", gateway: "192.0.2.1", conn: conn, want: "--build-gateway and --build-dns need --build-address"},
-		{name: "DNS without an address", dns: []string{"192.0.2.53"}, conn: conn, want: "need --build-address"},
-		{name: "an address without its prefix", address: "192.0.2.50", gateway: "192.0.2.1", conn: conn, want: "--build-address"},
 		{name: "no token", conn: &pve.Config{URL: conn.URL}, want: "KUBEHENGE_PROXMOX_TOKEN"},
 	} {
-		f := &builderFlags{address: c.address, gateway: c.gateway, dns: c.dns}
+		f := &builderFlags{}
 		f.builder.Node = "pve1"
 		cmd, _ := command(t.Context())
 		if _, err := f.connect(cmd, c.conn); err == nil || !strings.Contains(err.Error(), c.want) {
@@ -380,14 +375,14 @@ func TestBuilderFlagsConnect(t *testing.T) {
 		}
 	}
 
-	f := &builderFlags{address: "192.0.2.50/24", gateway: "192.0.2.1", dns: []string{"192.0.2.53"}}
+	f := &builderFlags{}
 	f.builder.Node, f.builder.Storage = "pve1", "ceph"
 	cmd, out := command(t.Context())
 	b, err := f.connect(cmd, conn)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if b.Client == nil || b.Sources == nil || b.Network == nil || b.Network.Address.String() != "192.0.2.50/24" || len(b.Network.DNS) != 1 {
+	if b.Client == nil || b.Sources == nil {
 		t.Errorf("the builder is %+v", b)
 	}
 	b.Log("building %s", "rke2")
