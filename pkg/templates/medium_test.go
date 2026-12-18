@@ -148,6 +148,52 @@ func TestBuildMedium(t *testing.T) {
 	}
 }
 
+// A medium of pinned images alone, as a Talos bake's, holds each as an OCI layout tar whose index
+// names the platform the imager looks for, and needs no tools image.
+func TestBuildMediumOfPinnedImages(t *testing.T) {
+	t.Parallel()
+	g, ref := fakeRegistry(t, layerOf(t, map[string]string{"usr/bin/imager": "#!/bin/sh\n"}))
+	index, err := g.manifest(t.Context(), ref, ref.tag)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ref.tag, ref.digest = "", sha256Digest(index)
+	repo := newFixtureRepo(t, true,
+		fixturePackage{name: "podman", version: "5", release: "1", content: "podman rpm"},
+		fixturePackage{name: "crun", version: "1", release: "1", content: "x"},
+	)
+	plan := &MediumPlan{
+		Repos: []*rpmRepo{repo.repo}, Tooling: imagerTooling,
+		Images: []MediumImage{{Ref: ref.String(), Name: "localhost/imager:pinned"}},
+	}
+	iso := filepath.Join(t.TempDir(), "medium.iso")
+	if err = (&Sources{HTTP: g.http}).BuildMedium(t.Context(), plan, iso); err != nil {
+		t.Fatal(err)
+	}
+	fsys := readISO(t, iso)
+	if got := strings.Join(listDir(t, fsys, "."), " "); !strings.EqualFold(got, "images repo") {
+		t.Errorf("the medium holds %s", got)
+	}
+	if got := listDir(t, fsys, "/images"); len(got) != 1 || !strings.EqualFold(got[0], "00.tar") {
+		t.Errorf("the medium holds %v, not the one image", got)
+	}
+	img, err := g.image(t.Context(), ref)
+	if err != nil {
+		t.Fatal(err)
+	}
+	layoutIndex, err := ociIndex(img, "localhost/imager:pinned")
+	if err != nil || !strings.Contains(string(layoutIndex), `"platform":{"architecture":"amd64","os":"linux"}`) {
+		t.Errorf("the layout's index is %s, %v", layoutIndex, err)
+	}
+	// A tag can move, so it is no pin.
+	ref.digest = ""
+	ref.tag = "stream10"
+	plan.Images[0].Ref = ref.String()
+	if err = (&Sources{HTTP: g.http}).BuildMedium(t.Context(), plan, filepath.Join(t.TempDir(), "x.iso")); err == nil || !strings.Contains(err.Error(), "by its digest") {
+		t.Errorf("an image by its tag gave %v", err)
+	}
+}
+
 func TestBuildMediumFailureLeavesNothing(t *testing.T) {
 	t.Parallel()
 	g, ref := fakeRegistry(t, layerOf(t, map[string]string{composeDir + "minimal/manifest.yaml": "packages:\n  - kernel\n", "usr/libexec/bootc-base-imagectl": "x"}))
