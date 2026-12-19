@@ -423,6 +423,10 @@ addons:
               # renovate: datasource=docker depName=registry.k8s.io/kubectl
               tag: v1.38.0@sha256:7e9c684fa950b451d3e0a1a70f58ed5896873280819abdf83987bddbac65e9c5
       prometheusOperator:
+        # On, the operator puts a finalizer on each Prometheus and Alertmanager that only it removes,
+        # so switching monitoring off, which deletes the operator with them, leaves both running.
+        featureGates:
+          StatusForConfigurationResources: false
         image:
           # renovate: datasource=docker depName=quay.io/prometheus-operator/prometheus-operator
           tag: v0.96.0@sha256:a723905fc35f36f63aad2cfbf2487d284fc0f5250ab64995581798a4750aabb0
