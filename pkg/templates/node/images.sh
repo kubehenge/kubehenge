@@ -34,8 +34,8 @@ fi
 # Not v3.1.6: it verifies only signatures of cosign's own predicate type, so it refuses the ones
 # Kubernetes' release signs its images with.
 # renovate: datasource=github-release-attachments depName=sigstore/cosign
-COSIGN=v3.1.5
-COSIGN_SHA256=912502def4baf810eaf36b210a4f51e1da214f9f6d664e2a9a2154cfc67ee0d6
+COSIGN=v3.1.7
+COSIGN_SHA256=51c91de4d1a42872db0067b48518175e8cb08f6c1d53c21bdc8cb1c552f53afe
 
 work=$(mktemp -d -p /var/tmp)
 trap 'rm -rf "${work}"' EXIT

@@ -25,8 +25,8 @@ import (
 // Kubernetes' release signs its images with.
 const (
 	// renovate: datasource=github-release-attachments depName=sigstore/cosign
-	cosignVersion      = "v3.1.4"
-	cosignSHA256       = "424e2c97d0b45fd7a6b608a87f090f35633f4c23ece5f092d48bba11aaf4bbfa"
+	cosignVersion      = "v3.1.7"
+	cosignSHA256       = "51c91de4d1a42872db0067b48518175e8cb08f6c1d53c21bdc8cb1c552f53afe"
 	cosignAddress      = "https://github.com/sigstore/cosign/releases/download/" + cosignVersion + "/cosign-linux-amd64"
 	releaseIdentity    = "krel-trust@k8s-releng-prod.iam.gserviceaccount.com"
 	releaseIssuer      = "https://accounts.google.com"
