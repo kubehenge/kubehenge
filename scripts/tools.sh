@@ -139,18 +139,18 @@ GO_SHA256=174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91
 tree go "https://go.dev/dl/go${GO}.linux-amd64.tar.gz" "${GO_SHA256}" bin go gofmt
 
 # renovate: datasource=custom.node-linux-x64 depName=node
-NODE=26.15.0
-NODE_SHA256=a531f5c08156828506cb0db029ef0ed4c4411482a2961763bcb1408ff2dbc0c0
+NODE=26.15.1
+NODE_SHA256=1866b4e5a0116e006cdffd40c32980429760613406df18fa5e8900efd0a662cd
 tree node "https://nodejs.org/dist/v${NODE}/node-v${NODE}-linux-x64.tar.gz" "${NODE_SHA256}" bin node npm npx
 
 # renovate: datasource=github-release-attachments depName=astral-sh/uv
-UV=0.13.14
-UV_SHA256=7102a7a85acbd33cd847451ead0b1e955ce28029e17ddb6bcc2bbc35f8fa2595
+UV=0.14.0
+UV_SHA256=5ef099434875a9c9178db4c6d058b829f9b0619aaf9258ee38dec848acc216b9
 tree uv "https://github.com/astral-sh/uv/releases/download/${UV}/uv-x86_64-unknown-linux-gnu.tar.gz" "${UV_SHA256}" . uv
 
 # renovate: datasource=github-release-attachments depName=opentofu/opentofu
-TOFU=v1.13.11
-TOFU_SHA256=a1a6709a90d0e83a8ad8108df9a1aeec7e9d33127670e5a4ccbe244125a79e44
+TOFU=v1.13.12
+TOFU_SHA256=febcebe26ebe2929634b30af516666aa37ca41a96d327c05282180e3f135eaa7
 release tofu opentofu/opentofu "${TOFU}" "tofu_${TOFU#v}_linux_amd64.tar.gz" "${TOFU_SHA256}" tofu
 
 gobuild helm helm.sh/helm/v4/cmd/helm
@@ -169,7 +169,7 @@ release golangci-lint golangci/golangci-lint "${GOLANGCI_LINT}" \
     "golangci-lint-${GOLANGCI_LINT#v}-linux-amd64/golangci-lint"
 
 # renovate: datasource=docker depName=registry.k8s.io/kubectl
-KUBECTL=v1.37.4@sha256:ffa73f706fa1bd37dee6b5300670334b0275a8754ac263f7623b1ff51e219c21
+KUBECTL=v1.38.0@sha256:7e9c684fa950b451d3e0a1a70f58ed5896873280819abdf83987bddbac65e9c5
 image kubectl "registry.k8s.io/kubectl:${KUBECTL}" /bin/kubectl
 
 # The end-to-end tests reach Talos nodes through their API with it.
@@ -197,8 +197,8 @@ SHFMT_SHA256=f2492d84c0608cccadabf7b1f94f0b669352f17c5d19ecac5f1418b6835f5e41
 release shfmt mvdan/sh "${SHFMT}" "shfmt_${SHFMT}_linux_amd64" "${SHFMT_SHA256}"
 
 # renovate: datasource=github-release-attachments depName=hadolint/hadolint
-HADOLINT=v2.16.1
-HADOLINT_SHA256=a61d39d96e6567f80066a978f37374116392ebae7024f1e09130eb1c96402244
+HADOLINT=v2.17.0
+HADOLINT_SHA256=f6b18723466c74b16396a3d9a7018a7822592978a7246ddb6f4e2de1357706b3
 release hadolint hadolint/hadolint "${HADOLINT}" hadolint-linux-x86_64 "${HADOLINT_SHA256}"
 
 # renovate: datasource=github-release-attachments depName=crate-ci/typos
@@ -222,14 +222,14 @@ release lychee lycheeverse/lychee "${LYCHEE}" lychee-x86_64-unknown-linux-gnu.ta
 
 # The release signs its images with it.
 # renovate: datasource=github-release-attachments depName=sigstore/cosign
-COSIGN=v3.1.6
-COSIGN_SHA256=318a99ade4156a0c4113aa983b46c0a0830fa7896a096c63121ee47b610a94c6
+COSIGN=v3.1.7
+COSIGN_SHA256=51c91de4d1a42872db0067b48518175e8cb08f6c1d53c21bdc8cb1c552f53afe
 release cosign sigstore/cosign "${COSIGN}" cosign-linux-amd64 "${COSIGN_SHA256}"
 
 # The release writes the SBOMs of its archive and images with it (scripts/sbom.sh).
 # renovate: datasource=github-release-attachments depName=anchore/syft
-SYFT=v1.57.2
-SYFT_SHA256=ad92bd3ec1b94a3df01d4d0aec199afa9c42b72e86da436ff5f837914d32706b
+SYFT=v1.58.0
+SYFT_SHA256=8bf6b1b9f1cd0b9eaca595f8f4b45f5d2815850a5b0f78d31fac0023772d24e8
 release syft anchore/syft "${SYFT}" "syft_${SYFT#v}_linux_amd64.tar.gz" "${SYFT_SHA256}" syft
 
 # The end-to-end lanes behind TLS inspection and a proxy run it (test/e2e/ci/egress.sh).

@@ -11,7 +11,7 @@ agnhost=registry.k8s.io/e2e-test-images/agnhost:2.68.0@sha256:bca0907778bb7505ff
 pause_image=registry.k8s.io/pause:3.10.2@sha256:f548e0e8e3dc1896ca956272154dde3314e8cc4fde0a57577ee9fa1c63f5baf4
 # The Git server the GitOps engines sync from, rootless as Pod Security's restricted level needs.
 # renovate: datasource=docker depName=docker.io/gitea/gitea
-gitea=docker.io/gitea/gitea:28.4.0-rootless@sha256:15ab7fadb44981a2b781f40c712cad07066197f395100ea1c6326e14e5bb073a
+gitea=docker.io/gitea/gitea:28.5.0-rootless@sha256:90653821ae0010ec43d8cc186521dc4a967f24c48b28cece3200468e5409da06
 export agnhost pause_image gitea
 # What the test's own pods request, in MiB. The manifests and the worker's sizing both read these.
 # Every agnhost pod workload-cluster.sh creates is listed as <namespace>/<name> in one of two lists,
@@ -71,8 +71,8 @@ worker_memory_for() {
 }
 # The S3 store the backup tests write to.
 # renovate: datasource=github-release-attachments depName=seaweedfs/seaweedfs
-SEAWEEDFS_VERSION=4.57
-SEAWEEDFS_SHA256=e20d33496bb982551add00186127794731c61933f49d50e3c37ffbc80853cee9
+SEAWEEDFS_VERSION=4.58
+SEAWEEDFS_SHA256=3cb3b788cd8fee3405599af32ac06a47f19d9087b4beed57239befe765f2b7d7
 
 # Each step shows the time since the test started, which is how a slow run shows where it lost it.
 e2e_started=$(date +%s)

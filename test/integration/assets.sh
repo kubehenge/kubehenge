@@ -11,14 +11,14 @@ dir=${1:?usage: $0 <directory>}
 ENVTEST=v1.37.0
 # Each file its own version and SHA-256, so that Renovate moves them together.
 # renovate: datasource=github-release-attachments depName=kubernetes-sigs/cluster-api
-CLUSTER_API=v1.15.0
-CLUSTER_API_SHA256=fe6bc7720ec035bfd3ce5a3daa156e4a9a28a47721856ca6a190a6edadb30a5b
+CLUSTER_API=v1.15.1
+CLUSTER_API_SHA256=5e071a7813d8243614c34ff5d060d95b844edc20703b356696d175350c488966
 # renovate: datasource=github-release-attachments depName=kubernetes-sigs/cluster-api
-CLUSTER_API_BOOTSTRAP=v1.15.0
-CLUSTER_API_BOOTSTRAP_SHA256=6ff55d1c56f0f1fafdcfebbef129209adf52e345cd1c118740808c3215986bf4
+CLUSTER_API_BOOTSTRAP=v1.15.1
+CLUSTER_API_BOOTSTRAP_SHA256=5a8fc5d650ade99232f05e8613652dd3c49880328e86bcd4c986dd8196487d3d
 # renovate: datasource=github-release-attachments depName=kubernetes-sigs/cluster-api
-CLUSTER_API_CONTROL_PLANE=v1.15.0
-CLUSTER_API_CONTROL_PLANE_SHA256=ec07568859e5a599213cef8108eb3967c3fb3613304a9b76d43936fdf8e10b6f
+CLUSTER_API_CONTROL_PLANE=v1.15.1
+CLUSTER_API_CONTROL_PLANE_SHA256=9967f212812a55d444c3109e7ab44bb8649c06dc77236ba061c59840e74d09b1
 # renovate: datasource=github-release-attachments depName=ionos-cloud/cluster-api-provider-proxmox
 CAPMOX=v0.9.2
 CAPMOX_SHA256=6817322435b42cfda07a8f94006bacb709afb83445ce24545af253c7904755d8
@@ -44,8 +44,8 @@ TALOS_BOOTSTRAP_SHA256=0a46d57902fa63a9ad47d986f26596bd93c8a82b0ca6af8bc89753f9a
 TALOS_CONTROL_PLANE=v0.6.0
 TALOS_CONTROL_PLANE_SHA256=806f88d687dd87862004aee1a557d8a7974df7bdb6bfb28f1f44e7ec7f1a2092
 # renovate: datasource=github-release-attachments depName=cert-manager/cert-manager
-CERT_MANAGER=v1.21.3
-CERT_MANAGER_SHA256=29810b2a84c8ee0731a79679ee1dfd7e93cd750eb0244542eec47fa8700f2749
+CERT_MANAGER=v1.22.0
+CERT_MANAGER_SHA256=176cc64b25b0fe068bc2e5f474d29e0e2f11114d1cc9e313dd5e5035be48cf1c
 # renovate: datasource=github-release-attachments depName=kubernetes-sigs/cluster-api-operator
 CAPI_OPERATOR=v0.30.1
 CAPI_OPERATOR_SHA256=e1c91ebc22ced777c7f3be5c45bcaa8a04687e124b453c5b351f9f727ae1f63e

@@ -31,8 +31,8 @@ build: web gateway-api
 # and refused unless it matches its SHA-256. Every Go step waits for it, as for the frontend; .keep
 # is what lets Go compile pkg/provisioner before it is there.
 # renovate: datasource=github-release-attachments depName=kubernetes-sigs/gateway-api
-GATEWAY_API_TAG := v1.7.0
-GATEWAY_API_SHA256 := 4e2602c4cbe1afbc394d86f4ac6522e1a5263b01133bba1e40a6d1a549e753a1
+GATEWAY_API_TAG := v1.7.1
+GATEWAY_API_SHA256 := cf9ea2a1d53aec68bacc6cc47985cdd8143b6fb217ef6e6944693555acb67f54
 GATEWAY_API := pkg/provisioner/gatewayapi/standard-install-$(GATEWAY_API_TAG).yaml
 $(GATEWAY_API):
 	scripts/fetch.sh https://github.com/kubernetes-sigs/gateway-api/releases/download/$(GATEWAY_API_TAG)/standard-install.yaml $@.part
