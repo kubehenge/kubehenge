@@ -23,7 +23,7 @@ c675e598ab6414b2e2e1b4e8dc9d947dd2d3fd3138ad1107b07c83cfb4c96897  cis-2.0/contro
 6febdc4959f769153ffe3b605a8b4db794b29ed605e11cbe651575d0f7d768a5  cis-2.0/etcd.yaml
 716ac411115288c01553491b6fe96d85366c3d012af8bdc2abda9ae7d10884f9  cis-2.0/policies.yaml'
 # renovate: datasource=docker depName=docker.io/rancher/security-scan
-security_scan_image=docker.io/rancher/security-scan:v0.11.0@sha256:b412acac0499cddcb0934c4cae184d6e4065c3b2b0dfa5b3074d846d37bcbaff
+security_scan_image=docker.io/rancher/security-scan:v0.11.1@sha256:93009f278e91de90fb91c9462340d8a2cd88bf223b9ecc672e3d117a2d29c7d5
 
 # cis_exceptions: the checks the cluster fails by design, each with why, as a JSON list.
 cis_exceptions() {
