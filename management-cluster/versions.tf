@@ -5,7 +5,7 @@ terraform {
   required_providers {
     proxmox = {
       source  = "bpg/proxmox"
-      version = "~> 0.125"
+      version = "~> 0.127"
     }
     talos = {
       source  = "siderolabs/talos"
@@ -28,7 +28,7 @@ locals {
     # renovate: datasource=github-releases depName=kubernetes/kubernetes
     kubernetes = "v1.37.4"
     # renovate: datasource=github-releases depName=kubernetes-sigs/cluster-api
-    cluster_api = "v1.15.0"
+    cluster_api = "v1.15.1"
     # renovate: datasource=github-releases depName=ionos-cloud/cluster-api-provider-proxmox
     capmox = "v0.9.2"
     # renovate: datasource=github-releases depName=rancher/cluster-api-provider-rke2
@@ -53,18 +53,18 @@ locals {
   # depends on their versions.
   cert_manager = {
     # renovate: datasource=docker depName=quay.io/jetstack/charts/cert-manager
-    chart = "v1.21.3@sha256:e482675aec32862d323a9218293ff7de81192337998615e4378c56498473f240"
+    chart = "v1.22.0@sha256:dbc23aaa355e78f3c7e0d4d0fdeb677935bcd5d999b02675d05ee57a7c134016"
     images = {
       # renovate: datasource=docker depName=quay.io/jetstack/cert-manager-controller
-      controller = "v1.21.3@sha256:9f4f96a33c7774cef24466fcd85031997531a03a8d117f151126baa8d1290dcc"
+      controller = "v1.22.0@sha256:cf1702d844d598bb53e8a4dd4effe4f841b3794859283f82fb8f450dd0e46802"
       # renovate: datasource=docker depName=quay.io/jetstack/cert-manager-webhook
-      webhook = "v1.21.3@sha256:055ac8e9de6a0ba6763794838fe38944acc650f68ebe1b01dd8be079e580f458"
+      webhook = "v1.22.0@sha256:22153db422d5069ee492b77d62891e4b8b9ab9dd11f18eaee0ff24d4af89ee5b"
       # renovate: datasource=docker depName=quay.io/jetstack/cert-manager-cainjector
-      cainjector = "v1.21.3@sha256:083d0e906f8eb44e255fe4ff817ae54e49f9ed82e22f1011bb4e9e4f4b8a641f"
+      cainjector = "v1.22.0@sha256:bdadc8b553f396f148ad62586b573f8faf47a1e4fc4891114374e1ac387aa7ca"
       # renovate: datasource=docker depName=quay.io/jetstack/cert-manager-startupapicheck
-      startupapicheck = "v1.21.3@sha256:1c519d4afca1413d1e4ccd78bdc756184418ab55a34569a3b3de39d32f9974e1"
+      startupapicheck = "v1.22.0@sha256:311055fc234654f6a1fa2d2ab3056e4e50c78bd5bad8874122da53ff19cb151b"
       # renovate: datasource=docker depName=quay.io/jetstack/cert-manager-acmesolver
-      acmesolver = "v1.21.3@sha256:c8c1225bb2fe8ab37a330b77f0d8c2ee6a41210fcb54fc07ca606ab9a022b8b7"
+      acmesolver = "v1.22.0@sha256:e2ee200a9dbff9adc03965c64177513412deae42f7a5b838f75567b58c5b9cbb"
     }
   }
   capi_operator = {
@@ -95,13 +95,13 @@ locals {
   # under https://github.com/. A version held back brings its own in provider_manifests.
   tested_manifests = {
     # renovate: datasource=github-release-attachments depName=kubernetes-sigs/cluster-api
-    "kubernetes-sigs/cluster-api/releases/download/v1.15.0/metadata.yaml" = "82a36f78f0e16b547b23de41e2bceb0e8349de5188ec9eb5f7780b5d8cb5177d"
+    "kubernetes-sigs/cluster-api/releases/download/v1.15.1/metadata.yaml" = "82a36f78f0e16b547b23de41e2bceb0e8349de5188ec9eb5f7780b5d8cb5177d"
     # renovate: datasource=github-release-attachments depName=kubernetes-sigs/cluster-api
-    "kubernetes-sigs/cluster-api/releases/download/v1.15.0/core-components.yaml" = "fe6bc7720ec035bfd3ce5a3daa156e4a9a28a47721856ca6a190a6edadb30a5b"
+    "kubernetes-sigs/cluster-api/releases/download/v1.15.1/core-components.yaml" = "5e071a7813d8243614c34ff5d060d95b844edc20703b356696d175350c488966"
     # renovate: datasource=github-release-attachments depName=kubernetes-sigs/cluster-api
-    "kubernetes-sigs/cluster-api/releases/download/v1.15.0/bootstrap-components.yaml" = "6ff55d1c56f0f1fafdcfebbef129209adf52e345cd1c118740808c3215986bf4"
+    "kubernetes-sigs/cluster-api/releases/download/v1.15.1/bootstrap-components.yaml" = "5a8fc5d650ade99232f05e8613652dd3c49880328e86bcd4c986dd8196487d3d"
     # renovate: datasource=github-release-attachments depName=kubernetes-sigs/cluster-api
-    "kubernetes-sigs/cluster-api/releases/download/v1.15.0/control-plane-components.yaml" = "ec07568859e5a599213cef8108eb3967c3fb3613304a9b76d43936fdf8e10b6f"
+    "kubernetes-sigs/cluster-api/releases/download/v1.15.1/control-plane-components.yaml" = "9967f212812a55d444c3109e7ab44bb8649c06dc77236ba061c59840e74d09b1"
     # renovate: datasource=github-release-attachments depName=rancher/cluster-api-provider-rke2
     "rancher/cluster-api-provider-rke2/releases/download/v0.27.4/metadata.yaml" = "dc75670ce2d929e00c1b6cf1f2f91e0ad7c0e9b4637df101b2bb884ef8c74e0d"
     # renovate: datasource=github-release-attachments depName=rancher/cluster-api-provider-rke2
@@ -141,15 +141,15 @@ locals {
   # those apply. A version held back brings its own in provider_images.
   tested_provider_images = {
     # renovate: datasource=docker depName=registry.k8s.io/cluster-api/cluster-api-controller
-    "CoreProvider/cluster-api" = "registry.k8s.io/cluster-api/cluster-api-controller:v1.15.0@sha256:7cc145bbe00821bee6a710e29289bedf8f0dc567d2a2f4b57cc292bd81f181db"
+    "CoreProvider/cluster-api" = "registry.k8s.io/cluster-api/cluster-api-controller:v1.15.1@sha256:ce29836df2f118b7f5662fe3774aaec63dd247a0bf949a8c14e3ee4f0a8d2a23"
     # renovate: datasource=docker depName=registry.k8s.io/cluster-api/kubeadm-bootstrap-controller
-    "BootstrapProvider/kubeadm" = "registry.k8s.io/cluster-api/kubeadm-bootstrap-controller:v1.15.0@sha256:e8c30db6bb4d097a6be3fe22020205ff6d57b96576ce16038a6eb1a4c20675a3"
+    "BootstrapProvider/kubeadm" = "registry.k8s.io/cluster-api/kubeadm-bootstrap-controller:v1.15.1@sha256:1fc575e7c4fe13800b192ea6f20c5dd957473e6a977a509a6d4833dffa9fcd30"
     # renovate: datasource=docker depName=ghcr.io/rancher/cluster-api-provider-rke2-bootstrap
     "BootstrapProvider/rke2" = "ghcr.io/rancher/cluster-api-provider-rke2-bootstrap:v0.27.4@sha256:2d3e972dfa253f48a759c40d2fc5e6597c8d7d1ace77c40f73995cc5f1299dd9"
     # renovate: datasource=docker depName=ghcr.io/k3s-io/cluster-api-k3s/bootstrap-controller
     "BootstrapProvider/k3s" = "ghcr.io/k3s-io/cluster-api-k3s/bootstrap-controller:v0.5.1@sha256:6d561d932221751c6e714f87c062ac370dea4e3779be0759634d7c7fcfd29e34"
     # renovate: datasource=docker depName=registry.k8s.io/cluster-api/kubeadm-control-plane-controller
-    "ControlPlaneProvider/kubeadm" = "registry.k8s.io/cluster-api/kubeadm-control-plane-controller:v1.15.0@sha256:3d3626bbe5c23949638bb5698bf391e39a014057441e0421ee8102dc9f3b2349"
+    "ControlPlaneProvider/kubeadm" = "registry.k8s.io/cluster-api/kubeadm-control-plane-controller:v1.15.1@sha256:84959598f053d479789d7c3b21ce3f16d8bd1730c4f74f5a8289bfba73cc43e2"
     # renovate: datasource=docker depName=ghcr.io/rancher/cluster-api-provider-rke2-controlplane
     "ControlPlaneProvider/rke2" = "ghcr.io/rancher/cluster-api-provider-rke2-controlplane:v0.27.4@sha256:394615b689481220389b5068d8ccc86bca0106a09dfe655be3ad7bc5d0e8c66d"
     # renovate: datasource=docker depName=ghcr.io/k3s-io/cluster-api-k3s/controlplane-controller
