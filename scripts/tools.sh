@@ -209,8 +209,8 @@ release typos crate-ci/typos "${TYPOS}" "typos-${TYPOS}-x86_64-unknown-linux-mus
 # `alloy validate` proves that the Alloy configurations the controller generates parse, and that
 # their components and arguments exist. It is the release the charts run: TestAlloyToolIsTheChartsRelease holds the two together.
 # renovate: datasource=github-release-attachments depName=grafana/alloy
-ALLOY=v1.22.1
-ALLOY_SHA256=e4217fa90d5030aa2a1d4ea2b4300b0a4b54f9a11f5e81f2c83e6f1c80376e57
+ALLOY=v1.23.0
+ALLOY_SHA256=4f29754be839b01d336fc5cc1432a78f8e8c1dc6b827cc92d9f5adfcea5a7863
 release alloy grafana/alloy "${ALLOY}" alloy-linux-amd64.zip "${ALLOY_SHA256}" alloy-linux-amd64.zip
 
 # The nightly link check runs it (make links).
