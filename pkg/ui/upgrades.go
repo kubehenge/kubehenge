@@ -203,7 +203,7 @@ func (s *Server) upgradesStatus(w http.ResponseWriter, r *http.Request, u user) 
 func (s *Server) upgrade(w http.ResponseWriter, r *http.Request, u user) {
 	up := s.Upgrades
 	if up == nil {
-		writeError(w, http.StatusNotFound, "Kubehenge upgrades itself only on the appliance, and this is not running on one.")
+		writeError(w, http.StatusNotFound, "Kubehenge upgrades itself only on the appliance.")
 		return
 	}
 	var req struct {
@@ -343,7 +343,7 @@ func (s *Server) watchUpgrade(ctx context.Context) {
 func (s *Server) upgradeSettings(w http.ResponseWriter, r *http.Request, u user) {
 	up := s.Upgrades
 	if up == nil {
-		writeError(w, http.StatusNotFound, "Kubehenge upgrades itself only on the appliance, and this is not running on one.")
+		writeError(w, http.StatusNotFound, "Kubehenge upgrades itself only on the appliance.")
 		return
 	}
 	var req UpgradeSettings

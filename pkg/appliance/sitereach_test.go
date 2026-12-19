@@ -38,7 +38,7 @@ func TestCheckSiteNamesAProxyThatAsksForALogin(t *testing.T) {
 		return nil, errors.New("github.com: Proxy Authentication Required")
 	}}
 	got := a.CheckSite(t.Context(), &Settings{})
-	if len(got.Warnings) != 1 || !strings.HasPrefix(got.Warnings[0], "The proxy asks for a login.") {
+	if len(got.Warnings) != 1 || !strings.HasPrefix(got.Warnings[0], "The proxy asks for credentials.") {
 		t.Errorf("warnings %q", got.Warnings)
 	}
 }

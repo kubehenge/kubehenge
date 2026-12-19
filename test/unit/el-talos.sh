@@ -1,7 +1,7 @@
 #!/bin/sh
-# Unit test of the Talos disk write (pkg/templates/el/talos.sh): stand-ins for podman, blockdev, chown
-# and install go first on PATH, so that it runs as any user with no container runtime, no EL host and
-# no /etc/pki. The podman stand-in records its arguments and writes the raw images a case asks for
+# Unit test of the Talos disk write (pkg/templates/el/talos.sh): stand-ins for podman, blockdev and
+# chown go first on PATH, and a medium.sh whose medium is a folder, so that it runs as any user with
+# no container runtime, no EL host and no CD. The podman stand-in records its arguments and writes the raw images a case asks for
 # into the directory mounted as /out, and the target disk is a file. Needs nothing but POSIX tools.
 #
 #   test/unit/el-talos.sh
@@ -42,14 +42,7 @@ cat > "${bin}/chown" << 'EOF'
 #!/bin/sh
 echo "$*" >> "${CASE}/chown.log"
 EOF
-cat > "${bin}/install" << 'EOF'
-#!/bin/sh
-echo "$*" >> "${CASE}/install.log"
-for destination; do :; done
-mkdir -p "$(dirname "${destination}")"
-echo "test bundle" > "${destination}"
-EOF
-chmod +x "${bin}/podman" "${bin}/blockdev" "${bin}/chown" "${bin}/install"
+chmod +x "${bin}/podman" "${bin}/blockdev" "${bin}/chown"
 
 passes=0 failures=0
 pass() { passes=$((passes + 1)); }
@@ -104,7 +97,14 @@ prepare() {
     mkdir -p "${case_dir}/el"
     case_dir=$(cd "${case_dir}" && pwd)
     cp "${script}" "${case_dir}/el/talos.sh"
-    echo "ghcr.io/siderolabs/imager@sha256:aaaa" > "${case_dir}/el/talos-imager"
+    # The medium is a folder of the case, holding the three images the runner pinned.
+    mkdir -p "${case_dir}/medium/images" "${case_dir}/layout"
+    : > "${case_dir}/medium/images/00.tar"
+    echo "an OCI layout" > "${case_dir}/layout/oci-layout"
+    tar -cf "${case_dir}/medium/images/01.tar" -C "${case_dir}/layout" oci-layout
+    tar -cf "${case_dir}/medium/images/02.tar" -C "${case_dir}/layout" oci-layout
+    printf 'medium=%s\nmount_medium() { :; }\n' "${case_dir}/medium" > "${case_dir}/el/medium.sh"
+    echo "localhost/kubehenge-talos-imager:pinned" > "${case_dir}/el/talos-imager"
     echo "arch: amd64" > "${case_dir}/el/talos-profile.yaml"
     [ "${3:-}" != privileged ] || : > "${case_dir}/el/talos-privileged"
     dd if=/dev/urandom of="${case_dir}/target" bs="${mib}" count="$2" 2> /dev/null
@@ -125,29 +125,22 @@ log=${case_dir}/podman.log
 expect "an unprivileged run succeeds" 0 "${status}"
 same "the target holds the image" "${case_dir}/raw.copy" "${case_dir}/target"
 exists "the build leaves its marker" "${case_dir}/built"
-has "the imager is pulled by its pinned name" "${log}" "pull ghcr.io/siderolabs/imager@sha256:aaaa"
-has "the profile goes in on standard input" "${log}" " ghcr.io/siderolabs/imager@sha256:aaaa -"
-has "the container takes input" "${log}" "run --rm -i --network=host"
+has "the imager is loaded from the medium" "${log}" "load --input ${case_dir}/medium/images/00.tar"
+lacks "nothing is pulled" "${log}" "pull"
+has "the profile goes in on standard input" "${log}" " localhost/kubehenge-talos-imager:pinned -"
+has "the container takes input and no network" "${log}" "run --rm -i --network=none"
+has "the installer base is a layout" "${case_dir}/talos-oci/installer-base/oci-layout" "an OCI layout"
+has "the guest agent is a layout" "${case_dir}/talos-oci/guest-agent/oci-layout" "an OCI layout"
+has "the layouts are mounted read-only and relabelled" "${log}" "--volume ${case_dir}/talos-oci:/oci:ro,Z"
 has "the imager runs as nobody" "${log}" "--user 65534:65534"
 has "the build date is fixed" "${log}" "-e SOURCE_DATE_EPOCH=1559424892"
 has "the seed is fixed" "${log}" "-e DETERMINISTIC_SEED=1"
-has "the proxy's address passes through" "${log}" "-e HTTPS_PROXY"
+lacks "no proxy" "${log}" "PROXY"
 has "the output is relabelled for the container" "${log}" "--volume ${case_dir}/talos-out:/out:Z"
 lacks "no privilege" "${log}" "--privileged"
 lacks "no /dev" "${log}" "/dev:/dev"
 owner=$(cat "${case_dir}/chown.log" 2> /dev/null || true)
 expect "the output belongs to the imager's user" "65534:65534 ${case_dir}/talos-out" "${owner}"
-
-# The CA bundle: a copy of the builder's own, readable to the container, on every bake.
-has "the builder's bundle is copied" "${case_dir}/install.log" \
-    "-D -m 0644 /etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem ${case_dir}/talos-ca/ca.pem"
-has "the copy holds the bundle" "${case_dir}/talos-ca/ca.pem" "test bundle"
-has "the copy is mounted read-only and relabelled" "${log}" "--volume ${case_dir}/talos-ca:/etc/imager-trust:ro,Z"
-has "the file list is the copy" "${log}" "-e SSL_CERT_FILE=/etc/imager-trust/ca.pem"
-has "the folder list is the copy" "${log}" "-e SSL_CERT_DIR=/etc/imager-trust"
-lacks "the system bundle is not mounted" "${log}" "/etc/pki"
-lacks "no shared relabel" "${log}" ":z"
-lacks "no shared relabel after a comma" "${log}" ",z"
 
 # Privileged: an imager before v1.13 attaches a loop device.
 prepare privileged 2 privileged
@@ -158,10 +151,7 @@ has "the marker gives it privilege" "${log}" "--privileged"
 has "the marker gives it /dev" "${log}" "--volume /dev:/dev"
 lacks "it runs as the image's root" "${log}" "--user"
 absent "the privileged run changes no owner" "${case_dir}/chown.log"
-has "the privileged run gets the bundle too" "${log}" "--volume ${case_dir}/talos-ca:/etc/imager-trust:ro,Z"
-has "the privileged run sets SSL_CERT_DIR" "${log}" "-e SSL_CERT_DIR=/etc/imager-trust"
-has "the privileged run copies the bundle" "${case_dir}/install.log" "-D -m 0644 /etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem"
-lacks "the privileged run mounts no system bundle" "${log}" "/etc/pki"
+has "the privileged run has no network either" "${log}" "--network=none"
 
 # An image larger than the disk is refused before anything is written.
 prepare large 2

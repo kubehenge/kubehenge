@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"maps"
 	"net/http"
-	"net/netip"
 	"slices"
 	"strconv"
 	"strings"
@@ -147,7 +146,7 @@ func checkNames(flags map[string]string) error {
 	for _, flag := range slices.Sorted(maps.Keys(flags)) {
 		for value := range strings.SplitSeq(flags[flag], ",") {
 			if value = strings.TrimSpace(value); value != "" && !ui.ValidProxmoxName(value) {
-				return fmt.Errorf("--%s %q is no Proxmox VE name: it starts with a letter or digit and holds letters, digits, dots, dashes and underscores", flag, value)
+				return fmt.Errorf("--%s %q is not a valid Proxmox VE name: it starts with a letter or digit and holds letters, digits, dots, dashes and underscores", flag, value)
 			}
 		}
 	}
@@ -436,9 +435,6 @@ func reportDeleted(cmd *cobra.Command, id any, name string) error {
 // builderFlags are the flags that say where and how templates are built.
 type builderFlags struct {
 	builder templates.Builder
-	address string
-	gateway string
-	dns     []string
 	// vmIDRange is start-end, the VM IDs the builds take.
 	vmIDRange string
 }
@@ -447,15 +443,10 @@ func (b *builderFlags) add(cmd *cobra.Command) {
 	f := cmd.Flags()
 	f.StringVar(&b.builder.Node, "node", "", "Proxmox VE node to create the template on (required). Several, separated by commas, build on the first that is online and whose CPU runs the node OS")
 	f.StringVar(&b.builder.ImportStorage, "import-storage", "local", "file storage with the import content type, for the downloaded image")
-	f.StringVar(&b.builder.Storage, "storage", "", "storage for the template's disk (default: the shared storage with the most room that takes disk images, or on a one-node cluster its own). A template on storage that is not shared can be cloned on its own node only")
+	f.StringVar(&b.builder.Storage, "storage", "", "storage for the template's disk, by default the shared storage with the most room that takes disk images, or on a one-node cluster its own. A template on unshared storage can be cloned on its own node only")
 	f.StringVar(&b.builder.ISOStorage, "iso-storage", "", "storage for the cloud-init ISO while preparing an image, else the node's first ISO storage")
 	poolFlag(cmd, &b.builder.Pool, "pool the template is put in and looked for in, or empty to look in every pool")
-	f.StringVar(&b.builder.Bridge, "bridge", "vmbr0", "bridge for the VM that writes a Talos image, the only build with a network")
-	f.IntVar(&b.builder.VLAN, "vlan", 0, "VLAN tag for the Talos build's VM")
 	f.StringVar(&b.vmIDRange, "vm-id-range", "", "VM IDs the template's VMs take, as start-end, both included (default: Proxmox VE's next free ID)")
-	f.StringVar(&b.address, "build-address", "", "static address with prefix for the Talos build's VM, such as 192.0.2.50/24, else DHCP")
-	f.StringVar(&b.gateway, "build-gateway", "", "gateway for --build-address, Talos only")
-	f.StringSliceVar(&b.dns, "build-dns", nil, "DNS servers for --build-address, Talos only")
 	f.BoolVar(&b.builder.KeepOnFailure, "keep-on-failure", false, "leave the VM in place when preparing an image fails")
 	f.StringVar(&b.builder.Hardware.CPUType, "cpu-type", "", "QEMU CPU type of the template, which its clones keep. host gives them the node's own CPU (default: the newest build's, else the least its node OS runs on, "+templates.DefaultCPUType+" for most)")
 	for _, o := range b.options() {
@@ -524,27 +515,13 @@ func (b *builderFlags) idRange() error {
 	return nil
 }
 
-// refuseNetwork says why the build network flags do not apply to a build that has no network,
-// instead of ignoring them.
-func refuseNetwork(cmd *cobra.Command, d templates.Distribution, nodeOS templates.NodeOS) error {
-	if !templates.BuildsOffline(d, nodeOS) {
-		return nil
-	}
-	for _, name := range []string{"bridge", "vlan", "build-address", "build-gateway", "build-dns"} {
-		if cmd.Flags().Changed(name) {
-			return fmt.Errorf("--%s applies to Talos builds only. A %s template on %s builds with no network", name, d, nodeOS.Family)
-		}
-	}
-	return nil
-}
-
 // connect signs the builder in, with its log on the command's standard error.
 func (b *builderFlags) connect(cmd *cobra.Command, conn *pve.Config) (*templates.Builder, error) {
 	// Cobra's required check passes --node "", which would reach the API as /nodes//.
 	if len(splitNodes(b.builder.Node)) == 0 {
 		return nil, errors.New("--node needs the Proxmox VE node to build on, such as --node pve1")
 	}
-	if err := checkNames(map[string]string{"node": b.builder.Node, "storage": b.builder.Storage, "bridge": b.builder.Bridge, poolFlagName: b.builder.Pool}); err != nil {
+	if err := checkNames(map[string]string{"node": b.builder.Node, "storage": b.builder.Storage, poolFlagName: b.builder.Pool}); err != nil {
 		return nil, err
 	}
 	if err := b.hardware(cmd); err != nil {
@@ -552,15 +529,6 @@ func (b *builderFlags) connect(cmd *cobra.Command, conn *pve.Config) (*templates
 	}
 	if err := b.idRange(); err != nil {
 		return nil, err
-	}
-	var err error
-	switch {
-	case b.address != "":
-		if b.builder.Network, err = parseNetwork(b.address, b.gateway, b.dns); err != nil {
-			return nil, err
-		}
-	case b.gateway != "" || len(b.dns) > 0:
-		return nil, errors.New("--build-gateway and --build-dns need --build-address")
 	}
 	c, err := connect(cmd, conn)
 	if err != nil {
@@ -600,8 +568,8 @@ func newTemplateCreateCommand(conn *pve.Config) *cobra.Command {
 		Long: `Create the template for a distribution on a Proxmox VE node, unless it exists.
 
 Talos templates are baked from Sidero's imager, installer base and QEMU guest agent, each pinned by
-digest, and need the build VM's network. RKE2, k3s and kubeadm templates are built from a node
-OS (--node-os) and its packages alone, which the appliance downloads and checks. They carry cloud-init, the QEMU guest agent and
+digest. RKE2, k3s and kubeadm templates are built from a node OS (--node-os) and its packages. The
+appliance downloads and checks all of them. They carry cloud-init, the QEMU guest agent and
 SELinux enforcing with the distribution's policy. kubeadm templates add containerd, the kubelet and
 kubeadm at one Kubernetes version. Every image and package is checked against its publisher's
 signature.
@@ -612,8 +580,7 @@ with when it was made. Clusters move to a new build inside their upgrade windows
 
 A template is made by a VM that boots a node OS's cloud image and builds the node from the packages
 and images this command downloaded and checked, which the VM reads from a disk of its own. It has
-no network device. A Talos template's VM writes the pinned image and must reach the registries,
-through DHCP or the --build-address network.
+no network device, and a Talos template's VM writes its pinned image from the same disk.
 
 Signed in, the interface builds it, as its Administration page does, and the command follows the
 build to its end. Ending the command leaves the build running there. --pool, --vm-id-range,
@@ -666,7 +633,7 @@ build to its end. Ending the command leaves the build running there. --pool, --v
 		if args[0] == string(templates.Kubeadm) && req.KubernetesVersion == "" {
 			return errors.New("kubeadm templates need --kubernetes-version")
 		}
-		return refuseNetwork(cmd, templates.Distribution(args[0]), req.NodeOS)
+		return nil
 	}
 	return cmd
 }
@@ -722,8 +689,6 @@ func (b *builderFlags) createViaLogin(cmd *cobra.Command, req *templates.Request
 	}
 	if req.Distribution == templates.Talos {
 		body.TalosVersion = req.TalosVersion
-		body.Bridge, body.VLAN = b.builder.Bridge, b.builder.VLAN
-		body.BuildAddress, body.BuildGateway, body.BuildDNS = b.address, b.gateway, b.dns
 	} else {
 		body.NodeOS = req.NodeOS.String()
 	}
@@ -763,27 +728,4 @@ func planSigned(cmd *cobra.Command, req *templates.Request) (templates.Template,
 		_, _ = fmt.Fprintln(cmd.ErrOrStderr(), note)
 	}
 	return t, nil
-}
-
-// parseNetwork is the static network of the VM that prepares an image.
-func parseNetwork(address, gateway string, dns []string) (*templates.Network, error) {
-	n := &templates.Network{}
-	var err error
-	if n.Address, err = netip.ParsePrefix(address); err != nil {
-		return nil, fmt.Errorf("--build-address %q: give the address with its prefix, such as 192.0.2.50/24", address)
-	}
-	if n.Gateway, err = netip.ParseAddr(gateway); err != nil {
-		return nil, fmt.Errorf("--build-gateway %q is not an IP address", gateway)
-	}
-	if !n.Address.Contains(n.Gateway) {
-		return nil, fmt.Errorf("gateway %s is outside %s", n.Gateway, n.Address)
-	}
-	for _, d := range dns {
-		a, parseErr := netip.ParseAddr(d)
-		if parseErr != nil {
-			return nil, fmt.Errorf("--build-dns %q is not an IP address", d)
-		}
-		n.DNS = append(n.DNS, a)
-	}
-	return n, nil
 }

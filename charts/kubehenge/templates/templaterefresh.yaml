@@ -145,19 +145,8 @@ spec:
                 - --iso-storage={{ . }}
                 {{- end }}
                 - --pool={{ .pool }}
-                - --bridge={{ .bridge }}
-                - --vlan={{ .vlan }}
                 {{- if $.Values.vmIDRange }}
                 - --vm-id-range={{ include "kubehenge.vmIDRange" $ }}
-                {{- end }}
-                {{- with .address }}
-                - --build-address={{ . }}
-                {{- end }}
-                {{- with .gateway }}
-                - --build-gateway={{ . }}
-                {{- end }}
-                {{- with .dns }}
-                - --build-dns={{ join "," . }}
                 {{- end }}
                 - --soak={{ .soakHours }}h
                 - --kubeadm-patches={{ .kubeadmPatches }}

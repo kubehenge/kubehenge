@@ -83,7 +83,7 @@ describe("the workers' labels and taints in the wizard", () => {
 
   it("hold the step back with a problem, and only while the class has them and workers exist", () => {
     const bad = { ...form, workerNodes: { labels: [{ key: "k8s.io/x", value: "" }], taints: [] } };
-    expect(fieldProblems("Machines", bad, withNodes)["workerNodes"]).toMatch(/kubelet refuses labels/u);
+    expect(fieldProblems("Machines", bad, withNodes).workerNodes).toMatch(/kubelet refuses labels/u);
     expect(fieldProblems("Machines", bad, without)).not.toHaveProperty("workerNodes");
     expect(fieldProblems("Machines", { ...bad, workerReplicas: 0 }, withNodes)).not.toHaveProperty("workerNodes");
     expect(fieldProblems("Machines", form, withNodes)).not.toHaveProperty("workerNodes");

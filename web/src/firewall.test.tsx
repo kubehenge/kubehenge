@@ -210,7 +210,7 @@ describe("a new cluster's firewall", () => {
       );
     }
     for (const bad of ["8443", "sctp/9", "tcp/0", "tcp/70000", "udp/10-5"]) {
-      expect(fieldProblems("Network", { ...filled, firewallPorts: bad }, withFirewall)["firewallPorts"]).toBe(
+      expect(fieldProblems("Network", { ...filled, firewallPorts: bad }, withFirewall).firewallPorts).toBe(
         "Ports as tcp/8443 or ranges as udp/4000-4010",
       );
     }

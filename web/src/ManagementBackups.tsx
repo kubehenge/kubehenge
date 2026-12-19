@@ -534,7 +534,7 @@ function SetUpDialog({
       }
     >
       <Field label="Target">{(id) => <Choice id={id} value={target} options={b.targets} onChoose={setTarget} />}</Field>
-      <Field label="Every, hours" error={shown("every")}>
+      <Field label="Hours between backups" error={shown("every")}>
         {(id) => (
           <input
             id={id}
@@ -547,7 +547,7 @@ function SetUpDialog({
           />
         )}
       </Field>
-      <Field label="Keep, newest backups" error={shown("keep")}>
+      <Field label="Backups to keep" error={shown("keep")}>
         {(id) => (
           <input
             id={id}

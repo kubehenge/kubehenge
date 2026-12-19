@@ -15,7 +15,7 @@ describe("taking the management cluster over", () => {
 
     await user.click(screen.getByRole("button", { name: "Take over…" }));
     const dialog = screen.getByRole("dialog", { name: "Take over management" });
-    expect(dialog).toHaveTextContent("This state is from apply 2, the cluster at apply 3.");
+    expect(dialog).toHaveTextContent("The cluster is at apply 3 and this state at apply 2.");
     await user.type(screen.getByLabelText("State passphrase"), "correct horse battery staple{Enter}");
     expect(calls.filter((c) => c.key === "POST /api/setup/take-over")).toHaveLength(0);
 
@@ -38,7 +38,7 @@ describe("taking the management cluster over", () => {
     );
     await user.click(screen.getByRole("button", { name: "Take over…" }));
     expect(screen.getByRole("dialog")).toHaveTextContent(
-      "This appliance runs Kubehenge 0.2.0, the cluster was last applied by 0.1.0.",
+      "This appliance runs Kubehenge 0.2.0. The cluster was last applied by 0.1.0.",
     );
   });
 

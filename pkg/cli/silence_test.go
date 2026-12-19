@@ -35,10 +35,10 @@ func TestSilenceAndUnsilenceCallTheInterface(t *testing.T) {
 	if out, err := runTop(t, newSilenceCommand(), srv.URL, "web", "--for", "4h"); err != nil || out != "cluster web silenced\n" {
 		t.Fatalf("%q, %v", out, err)
 	}
-	if out, err := runTop(t, newUnsilenceCommand(), srv.URL, "web", "--machine", "web-w-1"); err != nil || out != "machine web-w-1 no longer silenced\n" {
+	if out, err := runTop(t, newUnsilenceCommand(), srv.URL, "web", "--machine", "web-w-1"); err != nil || out != "machine web-w-1 unsilenced\n" {
 		t.Fatalf("%q, %v", out, err)
 	}
-	if out, err := runTop(t, newUnsilenceCommand(), srv.URL, "web"); err != nil || out != "cluster web no longer silenced\n" {
+	if out, err := runTop(t, newUnsilenceCommand(), srv.URL, "web"); err != nil || out != "cluster web unsilenced\n" {
 		t.Fatalf("%q, %v", out, err)
 	}
 	fake.mu.Lock()

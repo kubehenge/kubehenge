@@ -95,23 +95,6 @@ func (f *elFamily) repositories(r *Release, b *Bake) []*repository {
 	return nil
 }
 
-// releaseFiles tell build.sh and node.sh the minor release every package comes from (el/release).
-// el/vault names each repository's folder on its own server and in its vault.
-func (f *elFamily) releaseFiles(files map[string]string, r *Release, repos []*repository) {
-	minor := elMinor(r)
-	files[imageModeFilesDir+"/release"] = minor + "\n"
-	var sb strings.Builder
-	for _, repo := range f.enabled {
-		fmt.Fprintf(&sb, "%s %s%s/%s %s%s/%s\n", repo.id, f.mirror, minor, repo.folder, f.vault, minor, repo.folder)
-	}
-	for _, repo := range repos {
-		if repo.vault != "" {
-			fmt.Fprintf(&sb, "kubehenge-%s %s %s\n", repo.id, repo.baseURL, repo.vault)
-		}
-	}
-	files[imageModeFilesDir+"/vault"] = sb.String()
-}
-
 // manifest is what bootc-base-imagectl composes the minimal root file system from: upstream's
 // minimal manifest, with what grows the root file system to a clone's disk. The kernel's extra
 // modules hold br_netfilter, which every distribution's pod network needs. Composed with the
@@ -137,7 +120,7 @@ func (f *elFamily) manifest(d Distribution, minor string) string {
 // template's disk (el/build.sh), then boots it as a clone would be.
 func (f *elFamily) recipe(r *Release, b *Bake, keys map[string]string) (Recipe, error) {
 	if b.Distribution == Talos {
-		return f.talosRecipe(r, b, keys)
+		return f.talosRecipe(r, b)
 	}
 	repos := f.repositories(r, b)
 	if repos == nil {
@@ -152,8 +135,8 @@ func (f *elFamily) recipe(r *Release, b *Bake, keys map[string]string) (Recipe, 
 		return Recipe{}, err
 	}
 	build[1] = path.Join(buildDir, imageModeFilesDir, "offline.sh")
-	// The files that reach for a network are Talos's.
-	for _, name := range []string{"build.sh", "mirrors.sh", "talos.sh"} {
+	// build.sh and talos.sh write a Talos template's disk.
+	for _, name := range []string{"build.sh", "talos.sh"} {
 		delete(files, path.Join(imageModeFilesDir, name))
 	}
 	plan, err := f.mediumPlan(r, b, repos, keys)
@@ -185,20 +168,27 @@ func (f *elFamily) recipe(r *Release, b *Bake, keys map[string]string) (Recipe, 
 	}, nil
 }
 
-// mediumPlan is what the bake's medium holds: the family's two main repositories at the release's
-// minor release, the distribution's own, and the packages the node installs.
-func (f *elFamily) mediumPlan(r *Release, b *Bake, repos []*repository, keys map[string]string) (*MediumPlan, error) {
-	minor := elMinor(r)
-	plan := &MediumPlan{Tools: bootcTools, Compose: f.manifest(b.Distribution, minor), Pins: map[string]string{}}
+// composeRepos are the family's main repositories at a minor release, which a medium's packages
+// come from.
+func (f *elFamily) composeRepos(minor string) []*rpmRepo {
+	var repos []*rpmRepo
 	for _, e := range f.enabled {
 		if !slices.Contains(elComposeRepos, e.id) {
 			continue
 		}
-		plan.Repos = append(plan.Repos, &rpmRepo{
+		repos = append(repos, &rpmRepo{
 			id: e.id, url: f.mirror + minor + "/" + e.folder, fallback: f.vault + minor + "/" + e.folder,
 			key: string(f.key), keyName: f.distro, fingerprints: []string{f.fingerprint},
 		})
 	}
+	return repos
+}
+
+// mediumPlan is what the bake's medium holds: the family's two main repositories at the release's
+// minor release, the distribution's own, and the packages the node installs.
+func (f *elFamily) mediumPlan(r *Release, b *Bake, repos []*repository, keys map[string]string) (*MediumPlan, error) {
+	minor := elMinor(r)
+	plan := &MediumPlan{Tools: bootcTools, Compose: f.manifest(b.Distribution, minor), Pins: map[string]string{}, Repos: f.composeRepos(minor)}
 	for _, repo := range repos {
 		armoured, ok := keys[repo.key.Name]
 		if !ok {

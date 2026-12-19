@@ -400,7 +400,7 @@ A build from the interface or the weekly build is tried three times, 2 and then 
 | "not signed by …'s key", "… serves a key other than …" or "… is not listed in its checksum file" | The publisher's checksum file, or a package repository's key, is not the one Kubehenge knows by its fingerprint. Nothing was imported. Check that nothing between the appliance and the publisher changes downloads, and try again later. A publisher that moved to a new key needs a Kubehenge release that carries it. |
 | "… lists … with the SHA-256 …, not the pinned …" | The publisher's signed checksum for the node OS's cloud image is not the one this Kubehenge release pins. Nothing was imported. Update Kubehenge. If the newest release fails the same way, report it. |
 | "the publisher keeps … in none of its folders" | Neither the publisher's mirror nor its vault holds the cloud image this Kubehenge release pins ([templates.md](templates.md#image-checks)). Check that the appliance reaches both, then try again. If they answer and the image is gone, update Kubehenge. |
-| A command in the build VM failed, such as the package manager, with the end of the build's log below the error | The VM has no network. Its packages come from the disk the appliance made, so a package that is missing there names the dependency the appliance could not resolve. A package whose signature does not check out stops the build the same way. A Talos build's VM has to reach the addresses the build needs ([architecture.md](architecture.md#hosts-each-part-reaches)), by DHCP on its bridge or its static address. |
+| A command in the build VM failed, such as the package manager, with the end of the build's log below the error | The VM has no network. Its packages come from the disk the appliance made, so a package that is missing there names the dependency the appliance could not resolve. A package whose signature does not check out stops the build the same way. |
 
 ### An address is held for a VM no machine owns
 
@@ -1031,7 +1031,7 @@ A warning event of the condition's name records each start and change. `VMsRunni
   - The Machines row shows the same text. Free the address or replace the machine with another range. The condition goes once the VM has its address or its node joins.
   - The controller reads the VM's addresses through its guest agent once, and again every 5 minutes while the condition stays. It needs `node_boot_logs`.
 - **`VMsNotRunning`** (**VM disk error**, **VM crashed**, **VM stopped** or **VM paused**) means a VM has not run for 3 minutes. The message names each machine, its VM and node, with the worst reason.
-  - For a stopped VM, the message also says when the bridge of its first network card is no longer on its node. Add the bridge again or give the VM another one.
+  - For a stopped VM, the message also says when the bridge of its first network card is missing from its node. Add the bridge again or give the VM another one.
   - Suspend-mode backups, migrations, reboots and locks for a backup, migration, snapshot or clone do not count.
   - `IOError` means QEMU paused the VM after a failed disk write, usually on a full storage. Free space, or fix the disk, then resume the VM (`qm resume <vmid>`).
   - `Panicked` means the guest's kernel crashed. Reset the VM (`qm reset <vmid>`), or delete its Machine.

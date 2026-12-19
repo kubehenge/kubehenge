@@ -50,7 +50,9 @@ test("upgrades a cluster through Add to plan and Review plan", async ({ page }) 
   await expect(staged.getByText("1 change in the plan")).toBeVisible();
   await staged.getByRole("button", { name: "Review plan" }).click();
   const review = page.getByRole("dialog", { name: "Review plan" });
-  await expect(review.getByRole("row", { name: /Kubernetes version v1.37.1\+rke2r1 v1.37.3\+rke2r1/u })).toBeVisible();
+  await expect(
+    review.getByRole("row", { name: `Kubernetes version v1.37.1+rke2r1 ${newestPin("rke2")}` }),
+  ).toBeVisible();
   // The demo's webhook is a risk, and the upgrade goes ahead once the admin accepts it. The box shows
   // only after the server's checks, so the flow waits for it.
   await review.getByLabel("Accept the risks").check();

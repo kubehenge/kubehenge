@@ -685,7 +685,7 @@ func TestUpdateRefusedForAPendingSwapIsRecordedAsFailed(t *testing.T) {
 		t.Fatal(err)
 	}
 	err = u.Run(context.Background())
-	if err == nil || !strings.Contains(err.Error(), "still to be undone") {
+	if err == nil || !strings.Contains(err.Error(), "It is undone once") {
 		t.Fatalf("Run = %v", err)
 	}
 	if st := u.Spool.Status(); st == nil || st.State != StateFailed || st.Error != err.Error() {

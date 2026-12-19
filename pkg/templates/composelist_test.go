@@ -83,7 +83,7 @@ func fakeRegistry(t *testing.T, layers ...[]byte) (*registry, imageRef) {
 			return
 		}
 		switch p := r.URL.Path; {
-		case p == "/v2/tools/manifests/stream10":
+		case p == "/v2/tools/manifests/stream10", p == "/v2/tools/manifests/"+sha256Digest(index):
 			_, _ = w.Write(index)
 		case p == "/v2/tools/manifests/"+manifestDigest:
 			_, _ = w.Write(manifest)

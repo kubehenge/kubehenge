@@ -304,7 +304,7 @@ The CPU and requested memory figures are the requests of the pinned charts and d
 
 - `lifecycle` (the `kubeadm`, `rke2`, `k3s` and `talos` tests) sizes the nodes at the least the class allows with the add-ons a cluster starts with, the load balancer and Rancher's agent. It switches on no other add-on.
 - `etcd` (`rke2-etcd`, `k3s-etcd`) is the first half of RKE2's and k3s's `lifecycle`: the snapshot, restore and own upload.
-- `machines` (`rke2-machines`, `k3s-machines`) is the second: the load balancer off, scaling, the upgrade and the paused, expiring and dead workers, and a worker the management cluster forgot (its object deleted while the VM runs), whose address is refused to a new machine and held until the VM is destroyed.
+- `machines` (`rke2-machines`, `k3s-machines`) is the second: the load balancer off, scaling, the upgrade and the paused, expiring and dead workers, and a worker the management cluster forgot (its object deleted while the VM runs), whose address a new machine is refused until the VM is destroyed.
 
 ##### The add-on parts
 
@@ -360,7 +360,7 @@ CI runs the end-to-end tier with Proxmox VE in a container (`.github/workflows/e
   - `appliance+recreate-bucket`, which deletes every management VM and recreates the cluster from the bucket's snapshot
   - `appliance+recreate-volume`, which does the same from the backup volume
   - the seven lanes [behind TLS inspection and proxies](#behind-tls-inspection-and-proxies)
-  - `offline-templates`, which builds every RKE2, k3s and kubeadm template on each node OS, FIPS mode included, and fails if any VM had a network device while it baked or a template lacks its line, node OS, build or hardware in the listing. Name it in a dispatch's `tests` to run it alone. The other lanes' templates are built the same way (no network device), Talos's aside.
+  - `offline-templates`, which builds every RKE2, k3s and kubeadm template on each node OS, FIPS mode included, and fails if any VM had a network device while it baked or a template lacks its line, node OS, build or hardware in the listing. Name it in a dispatch's `tests` to run it alone. The other lanes' templates, Talos's too, are built the same way (no network device).
 - It runs kubeadm's test on IPv4 and IPv6 too, as `kubeadm+calico+dual-stack`.
 - It runs every part of each workload distribution's test once more on another CNI of its class and another node OS. The run drops CIS hardening every other night and rotates the combination.
 - In that rotation, RKE2's and k3s's nodes download their releases from GitHub (`+github-releases`). Every other lane serves them from the runner as a release mirror (`test/e2e/ci/releases.sh`).
@@ -393,7 +393,7 @@ Proxmox VE's own downloads do not pass through the proxy, and the Site CA does n
 
 A machine whose KVM lacks pause-loop exiting hands its test to a fresh one, up to three times. There, guests that outnumber its CPUs starve each other whatever their sizes. The checks that nothing restarts would only measure the machine. A test still on such a machine at the fourth try runs there with restarts reported, not failed (`KUBEHENGE_E2E_RESTARTS=report`).
 
-A try whose runner GitHub stops or loses never runs its last step. The next try then runs the test again on a fresh machine. A test that fails ends its lane at once, unless the guard's record shows its runner starved of memory: a minute under the memory floor, or memory pressure past its line. The next try then runs it again, up to the fourth, which runs wherever it lands. The failed try stays a failed job with its own log.
+A try whose runner GitHub stops or loses never runs its last step. The next try then runs the test again on a fresh machine. A test that fails ends its lane at once, unless the guard's record shows the runner ran short of memory, either a minute under the memory floor or pressure past its limit. The next try then runs the test again, up to the fourth, which runs wherever it lands. The failed try stays a failed job with its own log.
 
 ### The Actions cache
 

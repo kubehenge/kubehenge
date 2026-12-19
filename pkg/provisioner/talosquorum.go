@@ -12,7 +12,7 @@ import (
 )
 
 // TalosUpgradeWaitingAnnotation on a Cluster says why the upgrade waits: a control-plane node's
-// reboot would cost etcd its quorum, "node <name> waits since <time>: <why>", or a machine is not
+// reboot would cost etcd its quorum, "node <name> has waited since <time>: <why>", or a machine is not
 // up or is going. It is gone once the upgrade goes on.
 const TalosUpgradeWaitingAnnotation = "kubehenge.dev/talos-upgrade-waiting"
 
@@ -179,7 +179,7 @@ func (u *TalosUpgrader) holdForQuorum(ctx context.Context, c *clusterv1.Cluster,
 	if !u.Now().Before(since.Add(talosQuorumWait)) {
 		return true, u.fail(ctx, c, p, fmt.Errorf("etcd did not let the node reboot within %s: %s", talosQuorumWait, reason))
 	}
-	note := fmt.Sprintf("node %s waits since %s: %s", m.Name, since.UTC().Format(time.RFC3339), reason)
+	note := fmt.Sprintf("node %s has waited since %s: %s", m.Name, since.UTC().Format(time.RFC3339), reason)
 	if note != waiting || fresh {
 		if note != waiting {
 			u.eventf(c, corev1.EventTypeWarning, "TalosUpgradeWaiting", "the upgrade of node %s waits for etcd: %s", m.Name, reason)

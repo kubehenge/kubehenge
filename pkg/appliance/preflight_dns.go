@@ -117,7 +117,7 @@ func (s *Settings) checkHostResolves(inv *Inventory, f *Findings, host string, t
 	}
 	if len(got) > 0 {
 		if firstDenied >= 0 && firstDenied < lastResolved {
-			f.Warnings = append(f.Warnings, fmt.Sprintf("%s resolves on some DNS servers for the management cluster but not on all (%s). A node takes the first answer as final, so servers that do not know the name must come after those that do, or be left out.", t.label, strings.Join(denied, ", ")))
+			f.Warnings = append(f.Warnings, fmt.Sprintf("%s resolves on some DNS servers for the management cluster but not on all (%s). A node takes the first answer as final, so list the servers that know the name first, or remove the others.", t.label, strings.Join(denied, ", ")))
 		}
 		return got
 	}
@@ -128,7 +128,7 @@ func (s *Settings) checkHostResolves(inv *Inventory, f *Findings, host string, t
 		if len(denied) > 0 {
 			known = " " + strings.Join(denied, ", ") + "."
 		}
-		f.Warnings = append(f.Warnings, fmt.Sprintf("Could not check from the appliance whether %s resolves, since the DNS servers for the management cluster (%s) did not answer it.%s If they do not know the name, %s once setup is done. %s, or check the name from a management VM's network.", t.label, strings.Join(silent, ", "), known, t.effect, t.useIP))
+		f.Warnings = append(f.Warnings, fmt.Sprintf("Could not check from the appliance whether %s resolves, since the DNS servers for the management cluster (%s) did not answer.%s If they do not know the name, %s once setup is done. %s, or check the name from a management VM's network.", t.label, strings.Join(silent, ", "), known, t.effect, t.useIP))
 		return nil
 	}
 	f.Errors = append(f.Errors, fmt.Sprintf("%s does not resolve on the DNS servers for the management cluster (%s). Without it, %s. %s, or add a DNS record to a server.", t.label, strings.Join(denied, ", "), t.effect, t.useIP))

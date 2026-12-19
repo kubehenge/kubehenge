@@ -153,7 +153,7 @@ func (u *Updater) Run(ctx context.Context) error {
 		return u.refuse(fmt.Errorf("undoing an earlier upgrade cut off in the middle: %w", err))
 	}
 	if exists(filepath.Join(u.aside(), pendingFile)) {
-		return u.refuse(errors.New("an earlier upgrade cut off in the middle is still to be undone, once the management cluster run under way ends. Ask again then"))
+		return u.refuse(errors.New("an earlier upgrade was cut off in the middle. It is undone once the management cluster run ends. Ask again then"))
 	}
 	if exists(filepath.Join(u.aside(), shellPendingFile)) {
 		return u.refuse(errShellCutOff)

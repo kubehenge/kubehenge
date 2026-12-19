@@ -52,7 +52,7 @@ func TestTalosUpgradeWaitsForAnUnhealthyEtcdMember(t *testing.T) {
 			if len(r.talos.installed) != 0 || len(r.talos.rebooted) != 0 || cl.Annotations[TalosUpgradingAnnotation] != "" {
 				t.Fatalf("started: installed %v, rebooted %v, %v", r.talos.installed, r.talos.rebooted, cl.Annotations)
 			}
-			if note := cl.Annotations[TalosUpgradeWaitingAnnotation]; !strings.Contains(note, "node web-cp-0 waits") || !strings.Contains(note, c.want) {
+			if note := cl.Annotations[TalosUpgradeWaitingAnnotation]; !strings.Contains(note, "node web-cp-0 has waited") || !strings.Contains(note, c.want) {
 				t.Fatalf("waiting note %q, want %q", note, c.want)
 			}
 			if event := <-rec.Events; !strings.Contains(event, "TalosUpgradeWaiting") || !strings.Contains(event, c.want) {
