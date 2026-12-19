@@ -4,6 +4,417 @@ Versions follow [Semantic Versioning](https://semver.org/). Before 1.0.0 a minor
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-19
+
+### Before you upgrade
+
+- Backups, snapshots and stored specs fail on an appliance installed with an earlier release, which cannot read its old keys. Install the appliance and the management cluster fresh.
+
+### Highlights
+
+- **Proxmox VE failover:** the appliance, interface, CLI, controller and each cluster's providers move to another node when one stops answering.
+- **Silence:** maintenance silences for health items and alerts, from the interface, CLI or an annotation.
+- **Post-quantum backups:** snapshots and specs are encrypted to age post-quantum keys.
+- **Talos templates:** build with no network.
+- **Rebuilt Administration pages:** one width, edits in place, Fix buttons named by what they fix.
+
+### Added
+
+- **Interface:** a cluster's page links to the web interfaces of its add-ons that have a host name: Headlamp, Grafana, Rancher, Argo CD and Flux. `kubehenge cluster get` lists them under `webInterfaces`.
+- **Setup:** the egress proxy choice says that add-ons do not trust the proxy's CA.
+- **Clusters:** a GitOps repository over SSH behind a proxy gets a warning, as SSH does not go through the proxy.
+- **Setup and `kubehenge appliance settings`:** warn when the proxy has credentials, which clusters do not get, or when a mirror host that looks internal is not in the proxy exceptions.
+- **Clusters:** the webhook warns when a cluster's own mirror host that looks internal would go through the proxy.
+- **Setup:** the check before the apply warns of each outside host the appliance cannot reach, naming the setting that would cover it. A saved mirror covers its host.
+- **CLI:** `cluster credential list`, `set` and `delete` manage a cluster's typed credentials as the interface does. Values come from a file or standard input, never from a flag.
+- **Automatic upgrades:** **New token** and `appliance management-upgrades --new-token` replace the API token in place. The old one is deleted only once the new one signs in.
+- **Automatic upgrades:** a new token is refused while an apply or upgrade runs, with the reason shown on the disabled button. A leftover token no longer blocks the next one.
+- **Automatic upgrades:** replacing the token right after a cancelled apply waits for the apply's follow-up.
+- **GitOps:** **New key** and `cluster gitops rotate-key NAME` replace a cluster's deploy key. They show the new public key and wait until the repository takes it.
+- **GitOps:** the cluster keeps using the old deploy key until the repository takes the new one.
+- **Setup check:** warns when the management VMs' storage is LVM, LVM-thin or ZFS on hard disks alone. etcd needs SSD or NVMe there.
+- **Proxmox VE failover:** the appliance, interface, CLI and controller move to another node's address when one gives no answer. The appliance finds the addresses at each apply.
+- **Failover for the clusters:** with several nodes, a relay beside the cluster provider, cloud controller manager and CSI plugin moves their Proxmox VE calls to another node's address.
+- **Machines of a change:** each machine step of a run's page lists its machines with node, state, reason and age, with their events, and its info mark says in what order they are replaced.
+- **Troubleshooting:** the page says how to revoke a leaked module token, by deleting it in Proxmox VE and applying the management cluster again.
+- **Troubleshooting:** the page says what to do when a cluster's admin kubeconfig, or the management cluster's talosconfig or kubeconfig, leaks, with the CA rotation steps for each distribution.
+- **CLI:** `kubehenge cluster health NAME` prints a cluster's standing as the Health page ranks it, what needs attention and its failed runs. It exits 2 unless the cluster is healthy.
+- **Support bundle:** it holds the Kubehenge and Proxmox VE versions and every Cluster API provider's log.
+- **Support bundle:** the management bundle also holds the newest 32 MiB of the upgrade journal and status.
+- **Support bundle:** the bundle text says a log can still hold a secret, so read it before sharing.
+- **Interface:** Report a problem is also offered on the Health view of a degraded or stuck cluster.
+- **Recovery key:** `kubehenge appliance spec-key rotate` and a **Replace key** button replace the key for stored specs' Secrets and re-seal every spec.
+- **Recovery key:** an export taken during a rotation carries both keys, so the next run finishes it.
+- **Recovery key:** a spec stored while the key is replaced is sealed to the new key. A spec no known key opens is skipped and listed.
+- **Recovery key:** the old key is kept while it holds Secrets only that key opens.
+- **Recovery key:** an export older than the last key replacement still imports, and says how many stored specs cannot be opened. A newer export is needed.
+- **Silence:** keep a cluster's or node's health items and alerts from counting during maintenance, from the interface, `kubehenge silence` or an annotation ([clusters.md](clusters.md#silence)).
+
+### Changed
+
+- **Management cluster:** its upgrade starts at once after an appliance upgrade, and no longer waits for the upgrade hour.
+- **Management cluster:** the upgrade starts with the first signed-in administrator who holds every right it needs, such as the one for Proxmox VE HA, or with the automatic upgrader.
+- **Certificates:** the ACME settings now say that `dns-01` reaches the DNS provider directly, not through the Setup proxy or the Site CA.
+- **Setup:** the proxy exceptions hint names the management nodes' network, and the docs say cluster networks must be listed.
+- **Docs:** the release mirror, the Talos image factory, the cert-manager chart and template build sources are said to need GitHub or the proxy.
+- **Docs:** an upgrade without GitHub or the proxy uses the shell.
+- **Docs:** the k3s CLI examples carry the `+k3s1` suffix and the sample installer output matches the real one.
+- **Docs:** the template CLI route says where it runs and how it signs in. The list of what stays after an add-on is switched off covers every add-on.
+- **Backups:** snapshots and specs are now encrypted to age post-quantum keys, and extra recipients must use one (`age1pq1...`).
+- **Cluster API:** clusters and the management cluster now run Cluster API v1.15.
+- **Installer:** it refuses a Proxmox VE node that is not amd64 at once, with a message.
+- **Talos upgrades:** the `TalosDrainBlocked` warning appears only once pods have refused to leave a node for 5 minutes. A brief eviction hold no longer warns.
+- **Events:** a node's start-up and removal warnings that have stopped fold into one line per node. During a change, so do the warnings of pods it moved, in one line that reads settling.
+- **Events:** the metrics server of RKE2, k3s, kubeadm and Talos is recognised. Cluster API's node link, volume detach and template replacement read in short words.
+- **A run before its machines:** a change shows a "Start rollout" step between Accepted and the machine steps. It names what the cluster waits for until its topology carries the change.
+- **A run's events:** they stand in the order they were first seen. A repeat updates its own line instead of jumping to the end.
+- **Passphrase:** setting or removing the state passphrase now says that the old key still opens older exports and backups. The export warning shows after each change.
+- **Administration layout:** every tab keeps forms and facts at one centred width with the action beside the value. Only tables use the full width.
+- **Administration layout:** a form's boxes keep one readable length on every screen. Cards run to one edge, so every action column ends together.
+- **Administration layout:** on wide screens the Setup and Create cluster pages keep one wide width.
+- **Management settings:** Edit settings is its own page, `/administration/management/edit`, with a section list and Apply always in view.
+- **Management settings:** a node that does not answer is named under that node, with only the cure. The Apply reason is short.
+- **Management settings:** the Pod and Service ranges no longer hang below the form, and its section headings sit above their groups.
+- **Management settings:** the form drops its "fixed after creation" hints and names its advanced groups.
+- **Management health:** the first fault has a primary Fix button. Fix buttons are named by what they fix, such as Fix pve3 or Fix etcd.
+- **Management health:** a reboot blocker shows once instead of on every node, and so does a node that does not answer.
+- **Templates:** builds are grouped by distribution and node OS, with their state, the clusters using them and one action per row.
+- **Templates:** the page opens with Build template, and a blocked Roll out or Unpin shows its reason beside the button.
+- **Notifications:** the page names the events it notifies on in one sentence. The schedule form shows Save only once something changed.
+- **Notifications:** targets are listed once set and added from one Add target list with a type select.
+- **Activity:** empty lists say so in one line, and the period joins the other filters.
+- **Administration tabs:** the Management tab shows the cluster's state, and the Appliance tab is hidden off an appliance. The side rail is compact on these pages.
+- **Backups:** one state line gives the schedule, the last snapshot and the next run.
+- **Backups:** backup targets are edited on this tab and identity providers on Management, each with its own Apply.
+- **Backups:** a list of backup targets or identity providers shows Apply only once it has changed, and adding a target says what is missing.
+- **Backups:** a backup target reads "name: bucket at host" and its button says Delete. The two S3 keys are named apart.
+- **Backups:** a stored key shows Replace instead of empty fields.
+- **Settings:** options that switch something on are switches. A disabled Save names the first problem or field to fill in.
+- **Settings:** buttons that open a form no longer end in dots.
+- **Certificates:** the page leads with Valid until and a one-line CA status. The fingerprint and chain are folded away.
+- **Certificates:** the public address and DNS-01 credential are edited in place, and Save shows only once the address differs.
+- **Certificates:** the new source is one select, with its description behind an info mark.
+- **Templates:** the build schedule is edited in place, Build now is one action, and a release is pinned from one Pin release field.
+- **Templates:** a pinned release's digests are checked first and shown once pinned. Deleting a template needs its VM ID typed.
+- **Dialogs:** the state passphrase and deleting a credential are edited in place.
+- **API tokens:** an Administration tab for administrators. Other users keep the link in the account menu.
+- **API tokens:** an empty list sits beside Create token.
+- The version stays in the top bar from 1300 px wide.
+- The set-up dialog's fields carry their units in the label.
+- The demo says it once beside the admin credential downloads.
+- Collapsible sections such as All settings and Fingerprint and chain show a marker.
+- Apply again has an info mark that says what it does, and names the Proxmox VE node that is not reachable, as the edit form does.
+- Fact labels sit on the baseline of their values, and the Templates hardware row has even room.
+- A form that opens in place scrolls into view.
+- **Templates build with no network:** a Talos template's imager, installer base and guest agent are downloaded by digest and checked before the build. The build VM has no network device.
+
+### Fixed
+
+- **k3s and RKE2:** upgrading to v1.35.11, v1.36.7 or v1.37.3 no longer fails on the bundled Gateway API CRD and runtime class charts with "forceConflicts enabled when serverSideApply disabled".
+- **Kubeadm templates:** a dropped connection or a busy registry no longer fails a template bake, because image pulls and signature downloads are tried five times. A bad signature still fails at once.
+- **Recovering the management cluster:** after losing every node, the recovery restores the appliance's own copy at once. It no longer waits ten minutes for the backup volume's store, which needs etcd.
+- **Install:** creating a cluster right after install no longer fails for minutes with "x509: certificate signed by unknown authority" from the cluster webhook.
+- **Add-ons:** switching an add-on on while its removal still runs now waits for the removal instead of rewriting the proxy.
+- **Add-ons:** a fixed chart from a new release is no longer held behind a closed upgrade window while the add-on's release is not Ready.
+- **Health:** a removal or install that does not finish, and cluster resources that do not apply, show as warnings after a while.
+- **Health:** failed and stuck add-on rows name `kubectl describe helmreleaseproxy`, and silent removal waits log what they wait for.
+- **Notifications:** the management cluster's admin credentials and an installer-made interface certificate send a weekly warning in their last 30 days, until an apply renews them.
+- **Notifications:** the credentials error once expired. `kubehenge appliance status` shows the expiry date.
+- **Autoscaling:** the cluster's Health page says when the autoscaler of an autoscaled pool has not run for five minutes, with the reason, instead of showing the pool as autoscaled.
+- **Certificates:** Health now shows "Certificate not issued" with cert-manager's reason, and notifies you when the default certificate is still missing after 10 minutes.
+- **etcd snapshots:** Health now shows "etcd snapshots failing", with the reason, once a cluster's snapshots have failed for longer than the time between two. The warning leads to the Backups view.
+- **GitOps:** Health now shows "Repository not synced" with the engine's message, and notifies you when Argo CD or Flux has not synced the repository for 10 minutes.
+- **Notifications:** a failing management cluster etcd backup is announced once, and again when it succeeds. A snapshot where only deleting older ones failed no longer counts as a failed backup.
+- **Proxy and Site CA:** the interface certificate's ACME requests and the notifications go through the saved proxy, and trust its certificate authority and the Site CA.
+- **Proxy and Site CA:** the appliance's backup targets, S3 included, and the Sigstore check of kubeadm templates go through the saved proxy and trust the Site CA.
+- **Clusters:** a VM stopped by hand, or locked by a backup, restore or migration, now keeps its machine from replacement for up to the host outage grace. The `VMsNotRunning` message says when.
+- **Clusters:** a VM moved out of its cluster's pool now shows as `VMLeftPool` and keeps its machine from replacement for up to the host outage grace.
+- **Templates:** a copy of a template that keeps its tags now shows as `TemplateDuplicate`, naming both VMs.
+- **Templates:** with template refresh off, a cluster that needs a template the pool lacks now shows `TemplateMissing` with the reason `RefreshOff` and the command that builds it. It stalled unnamed before.
+- **Clusters:** a VM whose cores, memory or boot disk were changed by hand in Proxmox VE now shows as `VMDrift`. The message says the change is lost on replacement.
+- **Sign-in:** the realm chosen in the interface is used for a user name with an @ of its own, unless the name ends in a realm.
+- **Proxmox VE:** a cluster without quorum shows "Proxmox VE has no quorum, changes wait" in the management cluster's health. Machines of offline nodes stay held and a stalled deletion names the quorum.
+- **Appliance:** an apply, removal or other OpenTofu run that writes state now refuses at once when the disk is too full. It names the free and needed space and the `pct resize` fix.
+- **Management cluster:** an apply no longer fails at once when a chart registry is briefly down. It runs again, up to three times in all, as it already does after an etcd stall.
+- **Installer:** a run after an install was cut off before the software went in names the empty container and the `pct destroy` command, instead of failing in the upgrade script with no reason.
+- **Installer:** an upgrade cut off while staging no longer applies the stale OpenTofu or Proxmox VE CA files it left, and a failed upgrade script gives its message.
+- **Installer:** a run on a container whose upgrade was cut off while moving the software aside goes on, and the upgrade script undoes it.
+- **Installer:** a run that turns into an upgrade says that `--pve-entry` was ignored, and a kill can no longer cut the saved answers short.
+- **Appliance:** a failed rollback keeps the old release set aside so the next start or upgrade undoes it again.
+- **Appliance:** the interface shows an upgrade by `install.sh` that was cut off. An upgrade asked for in the interface that cannot begin now shows why instead of only logging it.
+- **Management cluster:** its Helm releases keep their last 10 versions, so repeated upgrades no longer pile up release Secrets in its etcd.
+- **Management cluster:** the automatic upgrade waits until every management node answers, so that it no longer reboots a second control plane while one is already down.
+- **Management cluster:** a shown wait for an unanswering node is cleared when the automatic upgrade is off, not due or not behind.
+- **Appliance upgrade:** a download cut off by a power loss no longer counts against the free space the next upgrade needs.
+- **Management cluster:** a restore of its etcd late in a session is no longer cut short by the session's ticket, and an automatic upgrade of it is no longer capped at two hours.
+- **Appliance upgrades:** an upgrade whose updater was killed no longer leaves the interface showing "updating". The updater's unit now undoes a cut-off upgrade and restarts the interface.
+- **Appliance:** a second upgrade request queued while an upgrade runs no longer replaces the record of the upgrade that happened with a failure or "current".
+- **Automatic upgrades:** the upgrade policy and the last-run record are now written whole or not at all, so a crash can no longer switch upgrades off unseen.
+- **Automatic upgrades:** an unreadable policy file is logged and shown on the upgrades page, not taken for the defaults.
+- **Automatic upgrades:** a failed grant no longer deletes the working upgrader user, and an existing user of that name that Kubehenge did not make is refused instead of deleted.
+- **Automatic upgrades:** a deleted or disabled upgrader token is noticed within ten minutes, and Health and notifications warn. Renew or switching on again makes a new one.
+- **Headlamp:** it reaches every cluster's API server without the proxy, and gets the saved proxy. It restarts when a cluster's address changes.
+- **Headlamp:** it trusts the proxy's certificate for an outside sign-in provider, and the Site CA for an identity provider that names no CA of its own.
+- **Setup:** the reach check probes registry-1.docker.io, where images are pulled, not docker.io, and names it in the warning.
+- **Installer:** the appliance's apt uses a proxy that only the shell's environment names, and a failed install names the proxy.
+- **Site CA check:** it now also reads the chains of quay.io and docker.io.
+- **Proxy errors:** an unknown certificate authority or a refusing proxy fails at once and says to check the proxy and Site CA, in downloads and the installer too.
+- **Flux:** its web sign-in with an external identity provider goes through the cluster's proxy.
+- **RKE2 and k3s:** nodes behind a proxy now set it up before they download their release, so the download goes through it.
+- **kubeadm and Talos:** the API server gets the cluster's proxy, so OpenID Connect discovery behind a proxy works.
+- **Region:** a cluster keeps the Proxmox VE region it was made with after the host joins a cluster. `--region` still overrides it.
+- **Firewall lockout check:** where the API is reached through a proxy, on a port other than 8006 or at an address that is no node's, the check warns that it cannot judge and no longer refuses.
+- **etcd snapshots:** a snapshot dated ahead of the clock no longer holds back the schedule or takes the place of a real one when pruning.
+- **Reboot readiness:** the etcd record's age is counted on the checker's own clock, so a skewed clock no longer blocks reboots for good. After a restart, a record is fresh once it changes.
+- **Sign-in:** a ticket refused within five minutes of a renewal reads as nodes that disagree about the time, not as an ended session.
+- **Template builds:** the clean-up of leftover builds uses each node's own clock.
+- **Installer:** the Proxmox VE API address field says that port 8006 is used unless one is typed.
+- **Appliance export:** an install with only the backup volume can export and import too, and is reminded to export. Import then recovers from the volume.
+- **Import:** it carries the apply count, so the apply after an import is no longer refused as older than the management cluster.
+- **Setup:** where a management cluster already runs, the review and the installer say to restore it and no longer advise removing what it uses.
+- **State file:** a cut-short state is named as such, not blamed on the passphrase, and the copy OpenTofu keeps is offered when it can be read.
+- **Backups:** a snapshot that was stored but whose older snapshots could not be deleted now counts as taken, with a warning, and the next one follows at the usual interval instead of every 15 minutes.
+- **Certificates:** a control plane of under three machines with certificates expiring soon is no longer told to delete its machine. It is told to restart the server or run `kubeadm certs renew all`.
+- **CLI:** when `etcd-backups restore`, `recreate` or `recover` stops waiting early, the error now says the run goes on in the appliance and points to the Runs page.
+- **Restores:** a restore step still running on a node after a controller restart is waited for, and no control plane is started under it.
+- **Removal:** a removal cut off part way can be run again, and an apply waits until it has ended.
+- **Certificates:** `install.sh --certificate` puts the certificate and key in place together, so a cut-off leaves a pair that starts.
+- **Deleting a cluster:** a deletion held only by removing its etcd snapshots now gets `DeletionStalled` after 20 minutes. It names the wait and the failing error in the interface, the list and the CLI.
+- **Appliance:** the state export is now due again after any applied settings change, such as a management upgrade, so a restore no longer rolls the management cluster back.
+- **Backups and etcd snapshots:** a nearly full backup volume deletes the oldest snapshots beyond `keep` minus one to make room for the new one. Lowering `keep` frees room at the next try.
+- **Volume snapshots:** a holder VM that cannot be made, such as on a node that is down, no longer stops the cluster's add-ons or readiness. The failure is reported and retried.
+- **Restore:** an appliance restored from an older backup refuses to apply or take over a management cluster that a newer release made. The error names both releases and says to upgrade first.
+- **Management cluster:** when it does not answer, the interface and the troubleshooting guide say to start its VMs, then to restore or recreate it from a snapshot, instead of applying it again.
+- **etcd snapshots:** a deleted cluster's snapshots no longer fill the backup volume for good. A month after deletion, all but the newest are removed, and that one stays until you delete it.
+- **Removal lists:** `proxmox_objects`, the install check and the uninstall guide name every user, group and role the module makes, including `kubehenge-tokens`, and the backup volume's VM.
+- **Automatic upgrades off:** the answer names the user and roles it could not delete, and the guide names the four upgrader roles.
+- **HA:** a cluster gone from Kubernetes has its HA resources and rules taken out of Proxmox VE.
+- **Abandoned removal:** when a node that holds volumes is offline, the left-behind record names the volume owner VM and the node.
+- **Removal retries:** the tries before the abandon grace ends have a time limit and warn with the error.
+- **Restarts:** an interface restart after an apply no longer leaves Proxmox VE HA or automatic upgrades off.
+- **Restarts:** a controller restart after a zone move no longer skips the CSI plugin's restart.
+- **Restarts:** a controller restart during a Talos node upgrade, a token removal or a state import no longer leaves a node waiting for a reboot, a stuck token or an import that refuses its retry.
+- **Restore:** a worker VM that a management cluster restore forgot keeps its address, held until the VM is deleted, and is never renamed. Holds need **Nodes' boot logs** on.
+- **Restore from an export:** recreating the management cluster on a new appliance no longer fails with a stale state error after the etcd restore.
+- **Restore:** the admission webhook now refuses a different etcd restore request while one is unfinished, as the interface does. Restores through kubectl or GitOps can no longer pause the cluster.
+- **etcd restore:** a restore that recovery finished or undid after a failure now says which, "etcd was restored, the cluster runs again" or "etcd was not changed, every control plane runs as before".
+- **etcd restore:** a kubeadm, RKE2 or k3s control-plane VM that runs but whose guest agent does not answer is replaced, as one that is off, so it no longer stops the restore.
+- **etcd restore on RKE2 and k3s:** starting the nodes again enables the service the restore had disabled, so a node comes back after a reboot.
+- **etcd restore:** a controller restart during a restore no longer leaves the cluster paused or loses a reset's copy of etcd, and the restore's leftover files and receiving pod are removed.
+- **Machine deletion:** a machine stuck deleting because its VM holds a lock, such as a backup's, now says so and names the lock.
+- **Interface:** a cluster with a stalled upgrade, because a new machine never came up, can again be deleted, changed, and have machines replaced or deleted, in the interface and the CLI.
+- **Talos:** a template build whose pod was killed no longer leaves an unfinished VM that blocks every retry. A refresh removes such a VM once it is older than a build can take.
+- **Talos upgrades:** an upgrade that cannot reach Image Factory or use the talosconfig is tried four times, then reported as failed with its reason, instead of showing "Upgrading" for ever.
+- **Setup:** the review says one Proxmox VE cluster holds one Kubehenge install, and the docs say so too.
+- **HA release:** switching HA off releases only the install's own clusters, never those of a pool nested under it.
+- **Uninstalling:** with several installs made by hand, the docs say to remove each by its module state.
+- **etcd snapshots:** once a minor upgrade of the control plane completes, one snapshot is taken at once. A snapshot is labelled with the oldest version running.
+- **etcd snapshots:** snapshots already in the target stay listed, downloadable and restorable in the interface and CLI after snapshots are switched off.
+- **etcd snapshots:** an object left without its checksum by a failed upload is no longer counted among those kept, and is deleted by the next prune.
+- **etcd restore:** a single control-plane VM that is off now says to start it in Proxmox VE and ask again.
+- **Docs:** the kubectl form of a snapshot restore, the steps to bring back a deleted cluster and what happens to volumes after a restore are written down.
+- **Docs:** the steps to restore a lost appliance, how to rotate an ACME external account binding and what a backup older than 30 days shows are written down.
+- **Backups and encryption:** a deleted key Secret no longer gets a new key made over it. The cluster is held with a condition and an event until the Secret is restored.
+- **Backups:** the backup volume's store removes upload files a killed pod left behind, and no longer leaves an object without its metadata.
+- **Management cluster:** its etcd now gets the 8 GiB quota and hourly compaction that other clusters have, instead of etcd's 2 GiB default.
+- **Upgrades:** a stalled or held upgrade can be fixed forward or taken back to the version the control planes run, whichever way it is started.
+- **Upgrades:** a machine that stalls on a cluster nobody changed now raises `MachinesStalled`.
+- **Runs:** an upgrade stays on the Runs list while it runs or is stalled.
+- **kubeadm, RKE2 and k3s nodes:** once a node has joined, its boot log copy runs every five minutes instead of 15 seconds. Nodes from an older template keep the old pace until it is refreshed.
+- **kubeadm, RKE2 and k3s nodes:** the first boot log copy after every reboot is made at once.
+- **CLI:** `cluster` and `appliance` commands sign in from `KUBEHENGE_URL` and `KUBEHENGE_PROXMOX_TOKEN` for one run, with no login file. `KUBEHENGE_CA` names the CA, as `--ca` does.
+- **CLI:** `settings set` and `settings apply` send an unchanged settings file too, so a rerun after a failed apply works.
+- **CLI:** a change to a paused cluster ends once it is stored and says it takes effect on resume, instead of waiting.
+- **GitOps:** the forge is asked about a deploy key at most once in 20 seconds, however many ask.
+- **CLI:** `release pin` without `--yes` and `boot-log --refresh` with no answer from the controller now exit non-zero and say why.
+- **CLI:** `cluster list --node` with no match prints an empty list and exits 0. `cluster delete` of a cluster already gone, and an upgrade to the version it runs, say so and exit 0.
+- **CLI:** `appliance settings set` applies nothing when no setting differs. `cluster upgrade` and the certificate commands refuse at once when standard input is no terminal and `--yes` is missing.
+- **CLI:** a restore or recreate rides out failed polls for 5 minutes. `--timeout` sets the wait of `etcd-backups take` and `restore`, and of `boot-log --refresh`.
+- **CLI:** `appliance etcd-backups take` and `template create` ask again after a failed poll, and say the snapshot or build goes on when they stop.
+- **CLI:** warnings, the upgrade's list and question and a run's log go to standard error. Ctrl+C and SIGTERM print one line and exit 130 and 143.
+- **CLI:** `kubehenge cluster timeouts` refuses a timeout under a second, which the interface would have read as no timeout at all.
+- **CLI:** `kubehenge template create` with several `--node` values while signed in says it needs a Proxmox VE API token, instead of saying you are not signed in.
+- **CLI:** `cluster create`, `change`, `upgrade` and `delete` wait until the cluster is ready, upgraded or gone, and exit non-zero with the reason on failure. `--no-wait` returns at once.
+- **CLI:** `cluster etcd-snapshots restore` follows the restore the same way.
+- **CLI:** `cluster wait NAME --for ready|upgraded|deleted` waits for a change made elsewhere, such as by GitOps.
+- **CLI:** `appliance upgrade`, `settings set`, `settings apply` and `cancel` wait until the run ends and exit non-zero when it failed or rolled back.
+- **CLI:** a wait keeps going through errors the controller retries, shows each once and names the last at the timeout. A cluster that is not found ends it at once, as success for `deleted`.
+- **CLI:** a refused API token says to make a new one. A password login that has ended says scripts should use an API token, which lasts a year.
+- **Interface:** the skip link and the reason tips have a background. Field borders are easier to see, and a stale glance is dashed instead of faded.
+- **Interface:** an empty sign-in field takes the focus. Inline option forms take the focus, close on Escape and give it back.
+- **Interface:** the palette, list filters, upgrade steps and run state announce changes. The palette keeps the highlighted option in view.
+- **Interface:** scrolling logs take the keyboard, and a blocked Download shows its reason on focus.
+- **Interface:** below 1100px an open runs sheet takes the focus and leaves the page under it out of the tab order. Hiding it gives the focus back.
+- **Interface:** a "Keyboard shortcuts" item in the account menu switches off the single-key shortcuts. Ctrl K keeps working.
+- **Interface:** when the Proxmox VE session ends, the sign-in opens over the page instead of replacing it, so a half-filled form and its typed values stay once the same user signs in again.
+- **Interface:** the node checkboxes line up. The Templates actions and the top bar links, including API tokens, stay on one line on windows around 1440 and 1280 pixels wide.
+- **Setup:** a time zone check that gets no answer no longer marks the zone wrong or blocks the form. Only a refusal does.
+- **CLI and interface:** a write that times out, or gets no answer, says the request may still be running. The CLI says to check before running it again.
+- **Interface:** a dialog cannot be closed while its write runs.
+- **Setup:** the cloud-init images start on the one shared storage that holds ISOs, when the Proxmox VE cluster has one, so a cluster VM that restarts or migrates to another node finds its ISO.
+- **Networking:** a bridge that lists no MTU now takes the smallest MTU of its ports, as Linux does. A cluster MTU of 9000 on a bridge over a jumbo-frame bond is no longer refused.
+- **Health:** the management cluster's Health says when the saved Proxmox VE certificate is the API's own certificate, since a renewal then breaks the connection. It is a note, not a warning.
+- **Volumes:** volumes of extra StorageClasses on node-local storage now count for worker placement and the volumes-without-worker report.
+- **High availability:** control planes join HA only when the default and every extra class storage are shared, and the HA condition names the local one.
+- **Storage:** a cluster whose storage holds no disk images is now refused when it is created or applied, however that is done, instead of failing later at the clone.
+- **Local storage:** in a cluster with no workers, a new control plane now goes to a node whose volumes have no control plane running. The `VolumesWithoutWorker` condition reports any left without one.
+- **Delete:** deleting a cluster now also removes the volumes of its extra StorageClasses on node-local storage. It waits up to 24 hours for a shared storage that is inactive on every node.
+- **Deleting clusters, templates and failed installs** no longer fails when one storage is unavailable. Deleting a machine no longer stalls when another storage on the Proxmox VE host is unavailable.
+- **Cluster checks:** when node addresses fall outside the gateway's network, the refusal now names the gateway too, since a mistyped gateway is the usual cause.
+- **Proxmox VE HA:** a control-plane VM that is already someone else's HA resource is left alone, with a warning event naming it. A cluster with no usable HA node shows `HARulesPending`.
+- **Installer:** a failed install no longer leaves its container's address looking taken, so a retry gets the same address.
+- **Installer:** on a network with only an IPv6 subnet, the installer now offers that subnet and its gateway for a static IPv6 address.
+- **Installer:** on an Open vSwitch node whose default route leaves by a tagged internal port such as `vlan20`, the container now goes on that bridge and VLAN instead of untagged.
+- **Volume owner VM:** a volume owner VM still listed under a node removed with `pvecm delnode` now gets a message naming the node and the `mv` command that fixes it.
+- **Health:** a volume claim waiting for a volume shows the provisioning failure's reason. A claim whose resize is failing shows "resize failed" with its message.
+- **etcd restore:** the finished message says volume data is not restored and later disks and volumes stay as they are.
+- **Volumes:** a volume owner VM renamed or moved out of its pool by hand is put back, not replaced. Holder VMs renamed by hand are found by their tag and named again.
+- **Clusters:** a storage deleted in Proxmox VE now sets `StorageUnavailable` with the reason `Missing`. `VMsNotRunning` names a stopped VM's bridge that its node no longer has.
+- **Cluster delete:** a node-local storage inactive on the owner VM's node, or on an offline node with force, is reported as left behind. The owner VM stays then, so no disk is lost unchecked.
+- **Setup:** saving settings no longer fails because a workload storage that was saved earlier is one the signed-in user cannot see. Only a new or changed storage is refused, a saved one is a warning.
+- **Network setups:** a link-local IPv6 gateway such as fe80::1 no longer marks node addresses as outside the network. A VNet not yet applied in Proxmox VE is refused by name.
+- **Setup:** a workload storage that does not exist or takes no disk images is refused.
+- **Template builds:** a storage that is not active is refused, and so is a build VLAN on a VNet that tags already. QinQ VNets count as tagging.
+- **Addresses:** pod and service ranges keep clear of the control-plane endpoint, the load-balancer and DNS addresses, and each other.
+- **Setup:** the appliance's backup job prefers a storage on every node, and the install warns when only a node-limited one is left, since an HA move would fail the backup.
+- **Proxmox VE versions:** the installer and management cluster setup now check every online node. They refuse, naming the node, while one runs a release older than Proxmox VE 9.
+- **Host reboots:** the reboot-ready answer now places each management etcd member on the node its VM really runs on. A VM moved by HA or by hand no longer lets a reboot stop the management cluster.
+- **SDN simple zones:** a simple-zone VNet is refused when VMs may run on more than one node, as nodes never reached each other. Use a VLAN, VXLAN or EVPN zone, or one node.
+- **Disk room:** creating a cluster counts free space only on the nodes its templates can be cloned to. Space on a node the template cannot reach no longer hides a shortage.
+- **Disk room:** the warning counts only those nodes too.
+- **Cluster removal:** a node-local storage that an online node lists as not active now stops the volume sweep with an error naming node and storage, instead of leaving its volumes.
+- **Templates on node-local storage:** host choice now judges the build machines clone from, so a scale-out no longer stalls. The weekly build skips nodes with inactive storage.
+- **Templates:** `kubehenge template` on a one-node Proxmox VE now defaults to the node's own storage when no shared storage takes disk images, instead of asking for `--storage`.
+- **Cluster tokens:** a token that an administrator regenerated, or gave an expiry or privilege separation, is made again by Kubehenge, once an hour at most.
+- **Cluster tokens:** a disabled user, or one holding what an administrator added, is left alone and reported.
+- **Cluster tokens:** Health links to the token section of the troubleshooting guide, which says what Kubehenge repairs and what you do.
+- **Extra StorageClasses:** the token test covers their storages, and the full-storage warning covers them too and names the one that is full.
+- **Proxmox VE token or CA:** a new CA or token now restarts the controller, the management cluster's CSI plugin and each cluster's cloud controller manager and CSI plugin, which read them once.
+- **Network:** an interface MTU above the one a VNet's SDN zone gives, 1450 for a VXLAN or EVPN zone unless the zone sets another, is now refused instead of passing as 1500.
+- **IPv6:** a link-local IPv6 gateway without a node address range is refused with a message that says to give one.
+- **IPv6:** a GitOps ssh:// source with an IPv6 address now matches its known_hosts line, which before was always refused as for another host. The interface shows an IPv6 API endpoint in brackets.
+- **IPv6:** a registry mirror given as an IPv6 address in brackets is accepted.
+- **IPv6:** a BGP router at the API endpoint is refused however either address is written.
+- **Volumes:** deleting a cluster's `<name>-proxmox-token` Secret no longer makes a second volume owner VM. The one in the cluster's pool is kept, and a `TokenReplaced` event says the token was made again.
+- **Volume copies:** a record of a restored or cloned volume stays until its volume is deleted, and a skipped malformed record is logged with its name.
+- **Health:** the "VM firewall not written" warning no longer shows while a new node's VM is being cloned, and it names the machine as the rest of the interface does.
+- **ACME:** after a day of failed orders the interface tries once a day and keeps warning, where it used to stop for good.
+- **ACME:** a cancelled DNS-01 order removes its `_acme-challenge` record.
+- **ACME:** a new contact email or a changed external account binding registers a new account on the next order. Before, a changed binding was saved but never used until ACME was switched off and on.
+- **ACME:** changing the public address to an IP while ACME is set is refused.
+- **Interface certificate:** the appliance CA's certificate renews daily while running.
+- **Notifications:** a target that did not take a notice gets it again, with a delay that doubles up to an hour. A Resolved notice that no target took is retried too.
+- **Notifications:** a notice no target took in a day is raised again while its problem holds. The Administration page shows a rejected recipient.
+- **Notifications:** the Administration page no longer waits on a slow target, and webhook and ntfy redirects count as failures.
+- **Notifications:** an error when closing the connection after a sent mail no longer sends it again, and one rejected recipient no longer blocks the others.
+- **Notifications:** email to a remote server that offers no encryption (STARTTLS) is refused.
+- **Monitoring:** switching it off and on again installs over its kept custom resource definitions instead of reporting `AddonConflict`.
+- **Monitoring:** before it uninstalls, only the definitions its chart ships, and none of another Helm release, are labelled as its own.
+- **Add-ons:** a held chart update is released only by a change to settings that add-on uses, not by any setting of the cluster.
+- **GitOps:** removing an engine waits while the cluster's kubeconfig is missing, instead of dropping the chart and leaving Applications stuck terminating.
+- **Add-ons:** switching on monitoring, logs, backups, Istio or Rancher with Kyverno enforcing updates its pod security exemption at once, not when the upgrade window opens.
+- **Monitoring:** switching it off while the cluster's API does not answer waits for it, and no longer blocks the cluster's other add-on changes.
+- **GitOps:** with kubectl or the CLI, switching GitOps on or changing its repository or credentials needs the right to get the cluster's `<name>-kubeconfig` Secret, as in the interface.
+- **Interface:** Headlamp's open watch, log and exec streams close once a user loses the right to the cluster's kubeconfig, and the kept sign-in goes with them.
+- **Interface:** Headlamp's kept sign-in is also dropped on the first 401 and when the cluster leaves Headlamp's list, so the next request signs in afresh.
+- **Interface:** reads of a cluster follow a changed API server address or CA, even when the token stays the same.
+- **Interface:** a damaged deploy key no longer hides a cluster's GitOps keys. They show "Key unreadable" in place of the key.
+- **Backups:** the etcd backups' and the backup volume's credentials are renewed daily once under 30 days remain. A failure to renew warns at 14 days.
+- **Cluster Mesh:** a failing mesh step no longer stops the cluster's other add-ons.
+- **Cluster Mesh:** switching the mesh off on a cluster that cannot be reached keeps the record that its mesh objects are still to be removed.
+- **Cluster Mesh:** the namespace's mesh CA goes once no cluster there has the mesh on.
+- **Cluster Mesh:** a Cilium cluster id that another cluster of the namespace holds is refused, whether it comes from kubectl, GitOps or the interface.
+- **GitOps:** a rotated repository credential reaches the cluster within half a minute, and a missing token names its Secret.
+- **DNS servers:** a change of the cluster's DNS servers now replaces the nodes, as a change of the MTU or the search domains does, so running nodes no longer keep the old resolver.
+- **Talos node names:** with a name prefix, a Talos node's host name now carries the prefix, as its VM's name and the other distributions' host names do.
+- **Search domains:** the search domains also reach nodes whose `nmcli` names the connection type `ethernet`.
+- **Proxy:** a changed proxy address, password or authority restarts the operator, the Add-on Provider for Helm and the controller, which kept the old one.
+- **Setup:** the DNS check fails only when every server answered and none resolved the name. It also checks the proxy host and warns when a server that denies a name comes first.
+- **Setup:** a proxy host that nodes cannot carry, such as one with an underscore, is refused. A proxy that answers 407 is reported once as asking for a login.
+- **Setup:** the proxy address defaults to the Proxmox VE host's proxy, without its credentials.
+- **Management cluster:** the DNS servers are set in the nodes' resolver, in order, next to the search domains.
+- **Template node check:** when the templates cannot be listed, the template node condition becomes Unknown with the error, not the last verdict.
+- **Disk room:** a shared storage counts only on a node the cluster may use.
+- **Templates page:** one VM whose configuration cannot be read is shown as unread, and no longer fails the page.
+- **CLI:** `token create --help` names `-o json` as the form for scripts.
+- **Cluster deletion:** a deletion no longer stalls when Cluster API had already removed one of the cluster's finalizers.
+- **Templates:** building one creates the template pool when it is missing, or names the pool and the right it needs, Pool.Allocate, when creating it is refused.
+- **Addresses:** the address guard no longer holds up a new machine's address when Proxmox VE reuses the ID of a VM deleted moments before.
+- **Management cluster:** an apply or upgrade now names the clusters that are busy first, and the automatic upgrade waits until none is.
+- **Management cluster:** restoring etcd while clusters are busy needs a confirmation, **Restore anyway** or `--yes`.
+- **Management cluster:** trying a failed apply or etcd restore again names the busy clusters first, as the forms do.
+- A node's memory bar on the health page shows its use as Kubernetes metrics report it, and says so. Without metrics it shows the VM's figure, and says that.
+- A rollout shows as one change in progress on the health page, with no warnings for the machines being replaced. The cluster's conditions, the Health tab's count and a leaving node's row follow suit.
+- **Certificates:** a certificate authority for the ACME server that holds no PEM certificate, or holds a private key, is now refused whichever way it is set, as the interface already did.
+- **CLI:** `cluster addon enable`, `addon disable`, `backup-schedule` and `pool set` no longer overwrite a change made meanwhile. A cluster that changed ends the command with a line saying to run it again.
+- **Cluster tokens:** a deleted cluster Proxmox VE token is replaced within about 10 minutes. The cloud controller manager and CSI plugin restart with the new one.
+- **Workers:** deleting a worker twice, or from two places at once, now shrinks its pool once. A second request is refused as already being deleted.
+- **Clusters:** a cluster being deleted now refuses every change through the API, not only in the interface. Deleting a cluster made again under the same name leaves the new one.
+- **Backups:** a restore or backup is refused while another of the cluster runs. So is a restore of a backup being deleted, and deleting a backup a restore reads.
+- **Management cluster errors:** the interface and the CLI say whether it refused, was not trusted, refused the credential, denied the account or timed out, with the next step.
+- **Policy denials:** an admission policy's refusal of a management cluster request is shown in its own words, not as a missing right.
+- **Report a problem:** a saved-settings finding no longer hides a newer failed run's report.
+- **GitOps:** the deploy key is shown only for the repository it was made for, so moving GitOps to another repository no longer shows the old key to register there.
+- **GitOps:** a Secret of your own named `kubehenge-repository`, `kubehenge-oidc-client`, `kubehenge-gitops` or `kubehenge-flux-web` in `existingSecret` is now refused, as Kubehenge deleted it on every reconcile.
+- **Clusters:** clusters such as `web` and `web-ingress` no longer share Secrets. The CA and token Secrets are now `<cluster>.ingress-ca` and `<cluster>.proxmox-token`.
+- **Management cluster:** a workload pool over 43 characters is refused at install, in the chart and in the controller, since the clusters' Proxmox VE user IDs would not fit.
+- **Clusters:** a cluster whose Proxmox VE user ID reached 65 to 68 characters with the realm now gets a short one. The kube-vip proxy of a 40-character cluster name now fits a label.
+- **Certificates:** a domain or add-on host name with non-ASCII letters is refused with advice to use punycode, whichever issuer is chosen. Capitals and a trailing dot are accepted everywhere.
+- **Credentials:** white space around a pasted credential, ACME DNS token or etcd backup access key is removed when it is saved.
+- **Backup targets and identity providers:** endpoint and issuer URLs are checked alike on every path, by the chart's pattern and length. A backup prefix folder may not start with a dot.
+- **Identity providers:** claim names such as URLs or `realm-roles` now work in Flux's web sign-in. A claim name with `]`, a comma or white space is refused everywhere.
+- **Worker pools:** a label or taint key prefix must be a DNS name. Adding a pool counts the node name prefix, so the form refuses a name that is too long.
+- **Interface address:** with ACME on, an address without a dot is refused. A name in other letters is told to use punycode.
+- **GitOps:** an Argo CD admin group with a space or comma is now taken, and a Git path or revision may be any name git accepts, whichever way it is set.
+- **Installer and interface:** one host name check serves both, and a Proxmox VE address such as `https://-:::` is refused.
+- **Templates:** the command line checks `--node`, `--storage`, `--bridge` and `--pool` as the interface does.
+- **Backups:** a restore with a long name now shows its volumes, and a backup key that leaves no room for its metadata file name is refused.
+- **Sign-in:** a cluster's `oidc` variable set through kubectl, GitOps or the CLI is now refused for a repeated issuer, an issuer with a query, or a CA without a PEM certificate, as in the interface.
+- **Identity providers:** the site CA is no longer added for a public issuer such as Google, Entra ID or Okta, so signing in works again. An unreachable provider keeps its last saved answer.
+- **Sign-in:** a cluster's API server now refuses an OpenID Connect token whose user name or any group starts with `system:`, whatever the prefixes, so an empty prefix can no longer grant `system:masters`.
+- **Clusters:** an etcd restore is refused while a Kubernetes upgrade rolls out, in the interface, the CLI and through kubectl.
+- **Management settings:** applying the settings form no longer undoes what another administrator applied since it opened. It is refused with "the management settings changed meanwhile".
+- **Spec recipients:** removing an extra recipient re-seals the stored specs, so the removed key no longer opens them. If that fails, send the same request again.
+- **Talos upgrades:** the one-hour wait for etcd now keeps its start while other waits come and go. A machine that is still joining shows as a wait.
+- **Talos upgrades:** a wait for etcd quorum, or a machine that does not join or go, fails the upgrade after an hour and names the member or machine.
+- **Busy clusters:** the refusal says what clears the busy state: unpause the cluster or remove the stale annotation. The automatic management upgrade raises a notice while it waits.
+- **Cluster deletion:** the interface checks again that the cluster is not busy, and takes the deletion annotation back when the delete is refused.
+- **OIDC providers:** each all-clusters provider gets its own five seconds to answer the public-issuer check at a save.
+- **Credentials:** replacing a stored credential from a form opened before another administrator stored it is refused, with "the credential changed meanwhile".
+- **Clusters:** a finalizer or an etcd snapshot or defragmentation request added while the controller was writing is no longer dropped. A request made during a run waits for the next run.
+- **Upgrades:** the interface and `kubehenge cluster list` show the version the machines run, `from -> to`, for an upgrade made with kubectl or GitOps too.
+- **Upgrades:** a second minor step waits until the control plane has reached the first.
+- **Upgrades:** refusing a lower version now says that Kubernetes cannot go back and a backup restores the older version.
+- **Health:** a pod that is still starting shows as a change in progress, not as healthy, and raises no warning before its five minutes to start are up.
+- **etcd restore:** a restore is refused while a Talos node upgrade runs. While a restore runs, spec changes and Resume are refused, and kubectl also refuses a delete and a node image rollout.
+- **Talos upgrade:** a node upgrade under way waits while a restore runs or the cluster is paused, and carries on after.
+- **Delete:** deleting a cluster that is restoring etcd or upgrading a Talos node is refused through kubectl too, and `kubehenge.dev/allow-deletion` no longer lifts the refusal.
+- **Node image rollout:** a rollout requested with kubectl is refused while the cluster is busy, as the interface does.
+- **Release pins:** the API server refuses an edit of the `kubehenge-release-pins` ConfigMap with a malformed line, a Talos pin or a dropped pin in use. It refuses deleting it while a pin is in use.
+- **Release pins:** the check covers only lines an update adds or changes, so a label edit or an old bad line no longer blocks it.
+- **Release pins:** two administrators adding or removing pins at once no longer see a "cluster changed" error.
+- **Clusters:** creating a cluster, or changing its node OS or version, is refused through kubectl and GitOps when its VM template does not exist.
+- **Clusters:** creating a cluster whose machines no node can hold, or whose disks exceed thick storage, is refused through kubectl and GitOps in the interface's words.
+- **Autoscaler:** deleting the ConfigMap `kubehenge-autoscaler` no longer blocks every change to machines. The controller makes it again at once, and the autoscaled clusters' entries come back.
+- **Certificates:** a deleted or unreadable cluster CA Secret no longer gets a new CA made over it. The cluster is held with the condition `IngressCAGone` and an event until the Secret is restored.
+- **Template builds:** a request key in the template requests ConfigMap that does not read is dropped with a warning in the controller log, and the other requests build as usual.
+- **Node customisation:** an empty or malformed audit webhook kubeconfig, or an empty node file Secret, marks the cluster `NodeCustomisationInvalid` and rolls no nodes.
+- **Talos upgrades:** a failed node upgrade shows on the Health page, in the cluster's verdict and in notifications, with how to try again.
+- **Talos upgrades:** a node that is not Ready after its reboot is uncordoned, so Try again no longer leaves it cordoned.
+- **Talos upgrades:** the health check no longer replaces a node while it reboots for its upgrade.
+- **Talos upgrades:** a failed drain or quorum read counts as a try. A finished install is not repeated after a quorum wait.
+- **Management cluster upgrade:** an upgrade that crosses a provider version no longer stalls with a provider left on its old version.
+- **etcd disk slow:** the warning now judges a member's recent syncs, so a slow start no longer keeps it raised for hours on a disk that is fast now.
+- **Firewall:** a node no longer comes up without its network card when the VM firewall is written while it boots. The flag on its network cards now waits two minutes after the VM starts.
+
+### Removed
+
+- **Build network settings:** the Build bridge, VLAN, address, gateway and DNS settings, the `template_refresh` options and the `kubehenge template` flags for them. A request that sends one is refused.
+
+### Security
+
+- **Images:** the images Kubehenge ships are built with Go 1.27.5, and the providers and CSI controller with Go 1.26.12, which fix the standard library vulnerabilities in the earlier releases.
+
 ## [0.6.1] - 2026-12-06
 
 ### Highlights
