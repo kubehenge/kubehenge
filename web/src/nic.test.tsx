@@ -83,13 +83,13 @@ describe("a cluster's interface options", () => {
       expect(problems(ok)).not.toHaveProperty("mtu");
     }
     for (const bad of ["1279", "576", "1", "0", "65521", "1450.5", "jumbo", "-9000"]) {
-      expect(problems(bad)["mtu"]).toBe("A whole number from 1280 to 65520");
+      expect(problems(bad).mtu).toBe("A whole number from 1280 to 65520");
     }
     for (const ok of ["1", "64"]) {
       expect(problems("", ok)).not.toHaveProperty("queues");
     }
     for (const bad of ["0", "65", "1.5", "many"]) {
-      expect(problems("", bad)["queues"]).toBe("A whole number from 1 to 64");
+      expect(problems("", bad).queues).toBe("A whole number from 1 to 64");
     }
   });
 
