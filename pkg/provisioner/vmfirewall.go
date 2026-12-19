@@ -65,6 +65,9 @@ const (
 
 	firewallUnsettled = 5 * time.Second
 	firewallSettled   = time.Minute
+	// firewallBootWait keeps the interfaces of a VM that started this recently as they are: a guest
+	// whose network card Proxmox VE rewrote while it booted came up without the card.
+	firewallBootWait = 2 * time.Minute
 	// firewallFailing is how long a write fails before the Machine says so.
 	firewallFailing = time.Minute
 )
@@ -327,7 +330,7 @@ func (r *VMFirewall) reconcileOnce(ctx context.Context, req ctrl.Request) (ctrl.
 		return ctrl.Result{}, r.failed(ctx, cluster, pm, firewallWriteFailed, err)
 	}
 	r.succeeded(ctx, cluster, pm, guest, changed)
-	if len(changed) == 0 && guest.Status == guestRunning {
+	if len(changed) == 0 && guest.Status == guestRunning && !booting(guest) {
 		return ctrl.Result{RequeueAfter: firewallSettled}, nil
 	}
 	return ctrl.Result{RequeueAfter: firewallUnsettled}, nil
@@ -540,6 +543,9 @@ func (r *VMFirewall) sync(ctx context.Context, g *pveGuest, want *vmFirewall) ([
 		}
 		changed = append(changed, "the options")
 	}
+	if booting(g) {
+		return changed, nil
+	}
 	did, err = r.syncInterfaces(ctx, base, g.VMID)
 	if err != nil {
 		return changed, err
@@ -548,6 +554,10 @@ func (r *VMFirewall) sync(ctx context.Context, g *pveGuest, want *vmFirewall) ([
 		changed = append(changed, "the interfaces' firewall flag")
 	}
 	return changed, nil
+}
+
+func booting(g *pveGuest) bool {
+	return g.Status == guestRunning && time.Duration(g.Uptime)*time.Second < firewallBootWait
 }
 
 // syncOff takes Kubehenge's firewall off a VM that holds it, and leaves any other alone.

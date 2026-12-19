@@ -299,7 +299,7 @@ func (a *Appliance) CheckSite(ctx context.Context, s *Settings) SiteCheck {
 	}
 	warnings := slices.Clone(kept.Lines)
 	if len(unchecked) > 0 && a.proxyAsksForLogin(ctx, &c, unchecked[0]) {
-		warnings = append(warnings, "The proxy asks for a login. Add its user name and password to the proxy address.")
+		warnings = append(warnings, "The proxy asks for credentials. Add its user name and password to the proxy address.")
 		unchecked = nil
 	}
 	for _, host := range unchecked {

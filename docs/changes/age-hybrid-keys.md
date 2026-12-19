@@ -1,3 +1,7 @@
+### Before you upgrade
+
+- Backups, snapshots and stored specs fail on an appliance installed with an earlier release, which cannot read its old keys. Install the appliance and the management cluster fresh.
+
 ### Changed
 
-- **Backups:** the keys snapshots and specs are encrypted to are now age post-quantum keys, and extra recipients must be too (`age1pq1...`). Backups made before are not readable.
+- **Backups:** snapshots and specs are now encrypted to age post-quantum keys, and extra recipients must use one (`age1pq1...`).

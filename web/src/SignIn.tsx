@@ -197,7 +197,7 @@ export function SignIn({
             <>
               <Field
                 label="User name"
-                hint={isDemo() ? "Any user and password work" : undefined}
+                hint={isDemo() ? "Any user name and password work" : undefined}
                 error={emptyMessage(tried, username.trim(), "user name")}
               >
                 {(id) => (

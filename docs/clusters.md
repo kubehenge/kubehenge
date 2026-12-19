@@ -397,7 +397,7 @@ Every change to the cluster waits for etcd to sync its write-ahead log to the co
 - Put the control planes on local SSD or NVMe storage. It syncs in well under 5 ms.
 - Ceph and NFS are often slower, since each write crosses the network first.
 - Their latency swings with the load of every other VM. Ceph on SSD or NVMe can keep up, unlike spinning disks.
-- The setup check warns when the management VMs' datastore is LVM, LVM-thin or ZFS storage on hard disks alone. It reads the disk type Proxmox VE reports, so virtual and RAID disks it reports as unknown give no warning. It needs Sys.Audit on /, and stays quiet without it.
+- The setup check warns when the management VMs' storage is LVM, LVM-thin or ZFS on hard disks alone. It reads the disk type Proxmox VE reports, so a virtual or RAID disk reported as unknown gives no warning. It needs `Sys.Audit` on `/` and stays quiet without it.
 - The same holds for the management cluster's storage. Its etcd waits 15 s for a request rather than 7 s, so a stall of a few seconds slows an install without failing it.
 
 ##### The etcd disk slow warning
@@ -540,11 +540,11 @@ Give the repository's URL, branch or ref and directory, and how it is read:
 - With a user name and read-only token over HTTPS, stored under **Options** once the cluster exists.
 - With a Secret of your own.
 
-Over SSH the repository is reached directly, as an HTTP proxy does not carry SSH, so a site whose forge is reachable only through the proxy needs HTTPS. The cluster check warns of it.
+An HTTP proxy does not carry SSH, so over SSH the repository is reached directly. A site whose forge is reachable only through the proxy needs HTTPS, and the cluster check warns of it.
 
 Over SSH, give the server's host keys as `known_hosts` lines, from the forge's published keys or `ssh-keygen -F <host>`. Kubehenge never reads them from the network. It shows their fingerprints beside the deploy key.
 
-To replace the deploy key, use **New key** under **Options**, or `kubehenge cluster gitops rotate-key NAME`. The command prints the new public key to add at the forge, then waits until the repository's host takes it, or stops at once with `--no-wait`. The cluster keeps reading with the old key until the forge takes the new one, then the controller switches, so it is never cut off. A second rotation replaces only the pending key. With kubectl, make a key with `ssh-keygen -t ed25519 -N '' -f key` and store it as the pending key with `kubectl patch secret <name>-gitops --type merge -p "{\"data\":{\"pending-identity\":\"$(base64 -w0 key)\",\"pending-identity.pub\":\"$(base64 -w0 key.pub)\"}}"`. Add `key.pub` at the forge, then remove the old key.
+To replace the deploy key, use **New key** under **Options**, or `kubehenge cluster gitops rotate-key NAME`. The command prints the new public key to add at the forge, then waits until the repository's host takes it, or stops at once with `--no-wait`. The cluster keeps reading with the old key until the forge takes the new one, then switches, so it is never cut off. A second rotation replaces only the pending key. With kubectl, make a key with `ssh-keygen -t ed25519 -N '' -f key` and store it as the pending key with `kubectl patch secret <name>-gitops --type merge -p "{\"data\":{\"pending-identity\":\"$(base64 -w0 key)\",\"pending-identity.pub\":\"$(base64 -w0 key.pub)\"}}"`. Add `key.pub` at the forge, then remove the old key.
 
 The deploy key stays when GitOps is switched off, for switching it on again. Remove it from the repository if it is not coming back.
 
@@ -1954,7 +1954,7 @@ Without that, **Restore…** lists the steps for the chosen snapshot, with the c
 
 **Delete** asks for the cluster's name. It deletes the cluster's VMs and its persistent volumes, and removes it from Rancher first. It cannot be undone. Its backups and etcd snapshots stay in their target, and its backup keys beside it ([Back up and restore](#back-up-and-restore)). On the backup volume, a month later only its newest snapshot is left.
 
-Once the VMs are gone, Kubehenge's controller removes the cluster's pool, user, token and volume owner VM. If a node that may hold some of the cluster's volumes on its local storage is offline, the controller waits for it. So it does while a shared storage that holds some is active on no node, for up to 24 hours. After that, or for a storage Proxmox VE no longer has, it goes on and a `LeftBehind` event names the storage and the volume owner's VMID, so that you can remove the volumes by hand.
+Once the VMs are gone, Kubehenge's controller removes the cluster's pool, user, token and volume owner VM. If a node that may hold some of the cluster's volumes on its local storage is offline, the controller waits for it. It also waits while a shared storage that holds some is active on no node, for up to 24 hours. After that, or for a storage Proxmox VE no longer has, it goes on. A `LeftBehind` event then names the storage and the volume owner's VMID, so that you can remove the volumes by hand.
 
 Only a VM deleted by hand, outside Cluster API, leaves its cloud-init ISO (`user-data-<VMID>.iso` on the cloud-init storage) behind. Remove it under the storage's ISO Images in Proxmox VE.
 
@@ -2164,7 +2164,7 @@ Cluster creators can choose among more namespaces than `clusters`, such as one p
 
 `kubehenge cluster` lists, creates, scales, upgrades, pauses and deletes clusters through the interface, as the user `kubehenge login` signed in. That user is held to the privileges above. A Proxmox VE API token with privilege separation holds only what both it and its user are given. A token without it holds its user's. A token revoked in Proxmox VE stops working within a minute.
 
-`create`, `delete`, `upgrade` and every command that changes a cluster wait until the cluster has what was asked, and end with a verdict, so a script can chain on them. They read what the interface shows and print one line per status on standard error. `create` and the changes wait for a ready cluster, `upgrade` for the new version on every machine and `delete` for the cluster to be gone. A failed cluster ends the command with its reason. `--timeout` bounds the wait (1 hour for `create` and `upgrade`, 30 minutes for the changes and `delete`), and the change goes on in the controller if the wait stops. Reads that fail for up to 5 minutes are ridden out, and `--no-wait` returns once the change is asked for. `kubehenge cluster wait NAME --for ready|upgraded|deleted` waits for a change made elsewhere, such as by GitOps.
+`create`, `delete`, `upgrade` and every command that changes a cluster wait until the cluster has what was asked, and end with a verdict, so a script can chain on them. They read what the interface shows and print one line per status on standard error. `create` and the changes wait for a ready cluster. `upgrade` waits for the new version on every machine and `delete` for the cluster to be gone. A failed cluster ends the command with its reason. `--timeout` bounds the wait (1 hour for `create` and `upgrade`, 30 minutes for the changes and `delete`), and the change goes on in the controller if the wait stops. A read that fails is tried again for up to 5 minutes. `--no-wait` returns once the change is asked for. `kubehenge cluster wait NAME --for ready|upgraded|deleted` waits for a change made elsewhere, such as by GitOps.
 
 `kubehenge cluster credential list NAME` shows each typed credential and who set it. `credential set NAME PURPOSE --from-file [KEY=]FILE` stores or replaces one as a whole, and `credential delete NAME PURPOSE` removes it. Each value comes from a file, or from standard input with `-`, never from a flag. The privilege is the interface's: `Sys.Modify` on the cluster's pool.
 

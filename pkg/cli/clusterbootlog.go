@@ -98,7 +98,7 @@ func (o *clusterOptions) awaitBootLog(ctx context.Context, path string, wait tim
 			return log, err
 		}
 		if time.Now().After(deadline) {
-			return nil, fmt.Errorf("the controller did not read the boot log within %s. It may still, so run it again or give a longer --timeout", wait)
+			return nil, fmt.Errorf("the controller did not read the boot log within %s. Run it again, or give a longer --timeout", wait)
 		}
 		select {
 		case <-ctx.Done():

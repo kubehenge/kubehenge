@@ -772,7 +772,7 @@ func TestVMFirewallKeepsOtherPeoplesRulesBelowItsBlock(t *testing.T) {
 func TestVMFirewallSetsBackDrift(t *testing.T) {
 	t.Parallel()
 	fx := newFWFixture(t)
-	fx.vm().guest.Status = "running"
+	fx.vm().guest.Status, fx.vm().guest.Uptime = "running", 3600
 	if res := fx.mustRun(); res.RequeueAfter != firewallUnsettled {
 		t.Errorf("requeue after %v after a write, want %v", res.RequeueAfter, firewallUnsettled)
 	}
@@ -864,12 +864,40 @@ func TestVMFirewallRetriesAfterAnEditInBetween(t *testing.T) {
 	}
 }
 
+// A VM that started moments ago gets its rules and options at once, but its interfaces keep their
+// configuration until it has booted, and then get the flag.
+func TestVMFirewallLeavesABootingVMsInterfacesAlone(t *testing.T) {
+	t.Parallel()
+	fx := newFWFixture(t)
+	fx.vm().guest.Status, fx.vm().guest.Uptime = "running", 19
+	if res := fx.mustRun(); res.RequeueAfter != firewallUnsettled {
+		t.Errorf("requeue after %v while the VM boots, want %v", res.RequeueAfter, firewallUnsettled)
+	}
+	if res := fx.mustRun(); res.RequeueAfter != firewallUnsettled {
+		t.Errorf("requeue after %v with only the interfaces left, want %v", res.RequeueAfter, firewallUnsettled)
+	}
+	vm := fx.vm()
+	if !vm.enable || !slices.Equal(sums(vm.rules), servingSums) {
+		t.Errorf("rules %q, enabled %v, want the firewall written while the VM boots", sums(vm.rules), vm.enable)
+	}
+	for _, w := range fx.pve.written() {
+		if strings.HasSuffix(w, "/config") {
+			t.Errorf("a booting VM's configuration was written: %s", w)
+		}
+	}
+	vm.guest.Uptime = int64(firewallBootWait / time.Second)
+	fx.mustRun()
+	if got := vm.config["net0"]; got != "virtio=BC:24:11:00:00:01,bridge=vmbr0,tag=30,firewall=1" {
+		t.Errorf("net0 = %v once booted", got)
+	}
+}
+
 // A security group added to a cluster reaches its running nodes in place, between the cluster's own
 // traffic and the serving ports. A new address of the appliance reaches the IPSet, and an old one goes.
 func TestVMFirewallFollowsTheClusterInPlace(t *testing.T) {
 	t.Parallel()
 	fx := newFWFixture(t)
-	fx.vm().guest.Status = "running"
+	fx.vm().guest.Status, fx.vm().guest.Uptime = "running", 3600
 	fx.mustRun()
 	fx.recorded()
 	fx.setCluster(func(c *clusterv1.Cluster) { addVariable(c, SecurityGroupsVariable, "[\"k8s\"]") })
@@ -908,7 +936,7 @@ func TestVMFirewallFollowsTheClusterInPlace(t *testing.T) {
 func TestVMFirewallOffRemovesOnlyItsOwn(t *testing.T) {
 	t.Parallel()
 	fx := newFWFixture(t)
-	fx.vm().guest.Status = "running"
+	fx.vm().guest.Status, fx.vm().guest.Uptime = "running", 3600
 	fx.vm().rules = []pveRule{{Type: "in", Action: "DROP", Source: "203.0.113.9", Comment: "mine", Enable: true}}
 	fx.vm().renumber()
 	fx.mustRun()

@@ -96,7 +96,7 @@ func (s *Server) rotateDeployKey(w http.ResponseWriter, r *http.Request, u user)
 	}
 	if err := provisioner.RotateDeployKey(r.Context(), u.kube, c.Namespace, c.Name); err != nil {
 		if errors.Is(err, provisioner.ErrNoDeployKey) {
-			writeError(w, http.StatusConflict, "the cluster has no deploy key yet. The controller makes it once GitOps is applied")
+			writeError(w, http.StatusConflict, "the cluster has no deploy key yet. It is made once GitOps is applied")
 			return
 		}
 		s.kubeError(w, r, err)
@@ -111,7 +111,7 @@ func (s *Server) showDeployKey(w http.ResponseWriter, r *http.Request, u user, c
 	secret := &corev1.Secret{}
 	if err := u.kube.Get(r.Context(), client.ObjectKey{Namespace: c.Namespace, Name: provisioner.GitOpsSecretName(c.Name)}, secret); err != nil {
 		if apierrors.IsNotFound(err) {
-			writeError(w, http.StatusConflict, "the cluster has no deploy key yet. The controller makes it once GitOps is applied")
+			writeError(w, http.StatusConflict, "the cluster has no deploy key yet. It is made once GitOps is applied")
 			return
 		}
 		s.kubeError(w, r, err)

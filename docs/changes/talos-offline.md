@@ -1,6 +1,6 @@
 ### Changed
 
-- **Templates build with no network:** a Talos template's imager, installer base and guest agent are downloaded by digest and checked where the build runs. The build VM has no network device.
+- **Templates build with no network:** a Talos template's imager, installer base and guest agent are downloaded by digest and checked before the build. The build VM has no network device.
 
 ### Removed
 

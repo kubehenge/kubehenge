@@ -146,7 +146,7 @@ func checkNames(flags map[string]string) error {
 	for _, flag := range slices.Sorted(maps.Keys(flags)) {
 		for value := range strings.SplitSeq(flags[flag], ",") {
 			if value = strings.TrimSpace(value); value != "" && !ui.ValidProxmoxName(value) {
-				return fmt.Errorf("--%s %q is no Proxmox VE name: it starts with a letter or digit and holds letters, digits, dots, dashes and underscores", flag, value)
+				return fmt.Errorf("--%s %q is not a valid Proxmox VE name: it starts with a letter or digit and holds letters, digits, dots, dashes and underscores", flag, value)
 			}
 		}
 	}
@@ -443,7 +443,7 @@ func (b *builderFlags) add(cmd *cobra.Command) {
 	f := cmd.Flags()
 	f.StringVar(&b.builder.Node, "node", "", "Proxmox VE node to create the template on (required). Several, separated by commas, build on the first that is online and whose CPU runs the node OS")
 	f.StringVar(&b.builder.ImportStorage, "import-storage", "local", "file storage with the import content type, for the downloaded image")
-	f.StringVar(&b.builder.Storage, "storage", "", "storage for the template's disk (default: the shared storage with the most room that takes disk images, or on a one-node cluster its own). A template on storage that is not shared can be cloned on its own node only")
+	f.StringVar(&b.builder.Storage, "storage", "", "storage for the template's disk, by default the shared storage with the most room that takes disk images, or on a one-node cluster its own. A template on unshared storage can be cloned on its own node only")
 	f.StringVar(&b.builder.ISOStorage, "iso-storage", "", "storage for the cloud-init ISO while preparing an image, else the node's first ISO storage")
 	poolFlag(cmd, &b.builder.Pool, "pool the template is put in and looked for in, or empty to look in every pool")
 	f.StringVar(&b.vmIDRange, "vm-id-range", "", "VM IDs the template's VMs take, as start-end, both included (default: Proxmox VE's next free ID)")
@@ -568,8 +568,8 @@ func newTemplateCreateCommand(conn *pve.Config) *cobra.Command {
 		Long: `Create the template for a distribution on a Proxmox VE node, unless it exists.
 
 Talos templates are baked from Sidero's imager, installer base and QEMU guest agent, each pinned by
-digest, which the appliance downloads and checks. RKE2, k3s and kubeadm templates are built from a node
-OS (--node-os) and its packages alone, which the appliance downloads and checks. They carry cloud-init, the QEMU guest agent and
+digest. RKE2, k3s and kubeadm templates are built from a node OS (--node-os) and its packages. The
+appliance downloads and checks all of them. They carry cloud-init, the QEMU guest agent and
 SELinux enforcing with the distribution's policy. kubeadm templates add containerd, the kubelet and
 kubeadm at one Kubernetes version. Every image and package is checked against its publisher's
 signature.

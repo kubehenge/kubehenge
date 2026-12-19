@@ -138,7 +138,7 @@ The [changelog](changelog.md) says which classes a release changes. Apply such a
 - only after any Kubehenge upgrade asked for in the same hour has begun, so the run applies the newer release
 - as an ordinary run, marked on the page as started automatically
 
-The run waits while a management node does not answer, because its upgrade reboots the nodes one by one. The page names the node, and the next minute looks again.
+The run waits while a management node does not answer, because its upgrade reboots the nodes one by one. The page names the node and checks again a minute later.
 
 A run that fails stays on the page with its error and log. It is tried again in the next day's hour, not before. **Upgrade…** runs it at once.
 
@@ -288,7 +288,7 @@ data:
     v1.37.1+rke2r1 <SHA-256 of the checksum file> <SHA-256 of the install script> # added by alice at 2026-11-07T09:00:00Z
 ```
 
-Each line is a version, the checksum file's digest and the install script's digest. The comment is optional. The API server refuses a line that does not read, a Talos release, and an edit or deletion that drops a pin a cluster runs, as `kubehenge release pin` and `unpin` do. Readers skip a line that does not read.
+Each line is a version, the checksum file's digest and the install script's digest. The comment is optional. The API server refuses a line it cannot parse, a Talos release, and an edit or deletion that drops a pin a cluster runs, as `kubehenge release pin` and `unpin` do. Readers skip a line they cannot parse.
 
 ### The nodes' operating system
 
@@ -384,7 +384,7 @@ A Proxmox VE cluster that runs two major versions at once is only a stopover.
 
 ### A node whose API is down
 
-With several nodes, Kubehenge's calls, the Cluster API provider's included, move to another node's address while one node's API gives no connection, so an upgrade or a scale-up goes on. A node that stays down is left out of the placement as before.
+With several nodes, Kubehenge's calls, the Cluster API provider's included, move to another node's address while one node's API gives no connection, so an upgrade or a scale-up goes on. A node that stays down is left out of the placement.
 
 ### Patching Proxmox VE nodes
 

@@ -56,7 +56,7 @@ func TestApplianceUpgradeEndingTheLoginIsNoFailure(t *testing.T) {
 	f := newFakeInterface(t)
 	f.upgradeEndsLogin = true
 	out, err := f.run(f.args("admin@pve", "upgrade", "0.2.0")...)
-	if err != nil || !strings.Contains(out, "ended this login") {
+	if err != nil || !strings.Contains(out, "ended this sign-in") {
 		t.Errorf("upgrade: %v\n%s", err, out)
 	}
 }
