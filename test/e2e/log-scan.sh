@@ -72,12 +72,15 @@ scan_cluster() {
           # A pod its controller deletes, as in a rollout, may end Failed or not Ready on its way out.
           # A pod on a node a rollout removed waits for the pod collector, as DaemonSet pods do.
           # A pod of a Job still starting, such as a token Job made a moment ago, is not a fault.
+          # A pod the kubelet ended for a node shutdown stays Failed after its controller replaced it.
           (select(.metadata.deletionTimestamp == null or all(.metadata.ownerReferences[]?; .controller != true))
             | select(.spec.nodeName == null or (.spec.nodeName as $n | $live | index([$n]) != null))
             | select(.metadata.ownerReferences[0].kind != "Job" or now - ((.metadata.creationTimestamp // "1970-01-01T00:00:00Z") | fromdate) > 60)
+            | select(.status.phase != "Failed" or (.status.message // "" | test("node shutdown") | not)
+                  or all(.metadata.ownerReferences[]?; .controller != true))
             | select(.status.phase == "Pending" or .status.phase == "Failed"
                   or (.status.phase == "Running" and any(.status.conditions[]?; .type == "Ready" and .status != "True")))
-            | [$p + ":" + $c, "notready", "pod \(.metadata.name) is \(.status.phase) and not Ready", 1, .metadata.creationTimestamp])
+            | [$p + ":" + $c, "notready", "pod \(.metadata.name) is \(.status.phase) and not Ready\(if .status.phase == "Failed" then ": \(.status.reason // "") \(.status.message // "")" else "" end)", 1, .metadata.creationTimestamp])
         | @tsv' "${scan_one}/pods.json" >> "${scan_dir}/findings" || fail "the pods of ${scan_prefix} are not what the log scan reads"
     # shellcheck disable=SC2016 # jq's variables.
     jq -r --arg p "${scan_prefix}" '.items[] | select(.type == "Warning")
