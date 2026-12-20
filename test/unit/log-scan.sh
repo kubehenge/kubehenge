@@ -87,6 +87,11 @@ pods=$(printf '%s' "${pods}" | jq --arg t "${now}" '.items[0].metadata.ownerRefe
 run "a Job's pod pending just after its creation" pass
 pods=$(printf '%s' "${pods}" | jq '.items[0].metadata.creationTimestamp = "2020-01-01T00:00:00Z"')
 run "a Job's pod pending for long" fail
+pods=$(printf '%s' "${pods}" | jq '.items[0].metadata.ownerReferences = [{"kind":"ReplicaSet","name":"app-abcde","controller":true}] | .items[0].status.phase = "Failed" | .items[0].status.reason = "Terminated" | .items[0].status.message = "Pod was terminated in response to imminent node shutdown."')
+run "a replaced pod the kubelet ended for a node shutdown" pass
+pods=$(printf '%s' "${pods}" | jq '.items[0].status.reason = "Error" | .items[0].status.message = "x"')
+run "a pod failed for another reason" fail
+run "its reason in the allow-list" pass 'lane.sh | m:* | notready: pod .* is Failed and not Ready: Error | on purpose'
 # The mode: warn lists the findings and passes, and an unset switch fails.
 log='2026-01-01T00:00:00Z panic: boom'
 work=$(mktemp -d -p "${base}")
