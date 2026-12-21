@@ -10,8 +10,6 @@ import (
 	"strings"
 	"time"
 
-	"filippo.io/age"
-
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
 	"github.com/kubehenge/kubehenge/pkg/pve"
 )
@@ -90,7 +88,7 @@ func (a *Appliance) RecoverManagement(passphrase string, ticket *pve.Ticket, rea
 
 // restoreNewest restores the newest snapshot of the volume and the appliance's copy onto the nodes
 // the talosconfig admin reaches.
-func (a *Appliance) restoreNewest(ctx context.Context, j *Job, vms *recreation, identity *age.HybridIdentity, passphrase string, admin []byte, nodes []string) error {
+func (a *Appliance) restoreNewest(ctx context.Context, j *Job, vms *recreation, identity *provisioner.AgeKey, passphrase string, admin []byte, nodes []string) error {
 	read, err := a.newestBackup(ctx, j, identity, passphrase, admin, nodes)
 	if err != nil {
 		return err
@@ -126,7 +124,7 @@ type readBackup struct {
 // file, and says which it read and why. It waits for the volume's store first, so that a store not
 // started yet never hands the restore to an older copy. Only where every node answers that it holds
 // no etcd data is the wait skipped, since the store then cannot start.
-func (a *Appliance) newestBackup(ctx context.Context, j *Job, identity *age.HybridIdentity, passphrase string, admin []byte, nodes []string) (readBackup, error) {
+func (a *Appliance) newestBackup(ctx context.Context, j *Job, identity *provisioner.AgeKey, passphrase string, admin []byte, nodes []string) (readBackup, error) {
 	folder := provisioner.ManagementEtcdFolder("")
 	var (
 		store    provisioner.ObjectStore
@@ -212,7 +210,7 @@ func newestIn(ctx context.Context, store provisioner.ObjectStore, folder string)
 // decryptWithKeys decrypts snapshot newest in store into a file of the appliance's and checks its
 // checksum. It opens it with identity, or with a key the store keeps that the passphrase opens,
 // which an earlier appliance left.
-func (a *Appliance) decryptWithKeys(ctx context.Context, store provisioner.ObjectStore, folder string, newest *provisioner.EtcdSnapshot, identity *age.HybridIdentity, passphrase string) (string, error) {
+func (a *Appliance) decryptWithKeys(ctx context.Context, store provisioner.ObjectStore, folder string, newest *provisioner.EtcdSnapshot, identity *provisioner.AgeKey, passphrase string) (string, error) {
 	ids := []string{identity.String()}
 	if keys, err := newestFirst(ctx, store, "management/identities"); err == nil {
 		for _, k := range keys {
