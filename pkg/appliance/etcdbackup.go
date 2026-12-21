@@ -516,7 +516,7 @@ func (a *Appliance) openEtcdStore(t *BackupTarget, keys *etcdBackupKeys) (provis
 // etcdIdentity opens the identity the target keeps for the management cluster's snapshots with the
 // passphrase, or makes one and stores it there, encrypted with the passphrase at scrypt's work
 // factor, age's own when 0.
-func etcdIdentity(ctx context.Context, store provisioner.ObjectStore, prefix, passphrase string, workFactor int) (*age.HybridIdentity, error) {
+func etcdIdentity(ctx context.Context, store provisioner.ObjectStore, prefix, passphrase string, workFactor int) (*provisioner.AgeKey, error) {
 	key := provisioner.ManagementEtcdIdentity(prefix)
 	r, err := store.Get(ctx, key)
 	switch {
@@ -537,11 +537,11 @@ func etcdIdentity(ctx context.Context, store provisioner.ObjectStore, prefix, pa
 	if _, err := store.Put(ctx, key, bytes.NewReader(sealed), nil); err != nil {
 		return nil, fmt.Errorf("storing the snapshots' key: %w", err)
 	}
-	return identity, nil
+	return provisioner.NewAgeKey(identity), nil
 }
 
 // sealIdentity encrypts identity with the passphrase at scrypt's work factor, age's own when 0.
-func sealIdentity(identity *age.HybridIdentity, passphrase string, workFactor int) ([]byte, error) {
+func sealIdentity(identity fmt.Stringer, passphrase string, workFactor int) ([]byte, error) {
 	to, err := age.NewScryptRecipient(passphrase)
 	if err != nil {
 		return nil, fmt.Errorf("encrypting the snapshots' key: %w", err)
@@ -563,7 +563,7 @@ func sealIdentity(identity *age.HybridIdentity, passphrase string, workFactor in
 	return sealed.Bytes(), nil
 }
 
-func openIdentity(r io.Reader, passphrase string) (*age.HybridIdentity, error) {
+func openIdentity(r io.Reader, passphrase string) (*provisioner.AgeKey, error) {
 	with, err := age.NewScryptIdentity(passphrase)
 	if err != nil {
 		return nil, fmt.Errorf("opening the snapshots' key: %w", err)
@@ -576,7 +576,7 @@ func openIdentity(r io.Reader, passphrase string) (*age.HybridIdentity, error) {
 	if err != nil {
 		return nil, fmt.Errorf("reading the snapshots' key: %w", err)
 	}
-	identity, err := age.ParseHybridIdentity(strings.TrimSpace(string(raw)))
+	identity, err := provisioner.ParseAgeKey(string(raw))
 	if err != nil {
 		return nil, fmt.Errorf("reading the snapshots' key: %w", err)
 	}

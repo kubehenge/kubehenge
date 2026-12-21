@@ -54,7 +54,7 @@ func specBuilder(t *testing.T, name string) func(provisioner.SecretSealer) ([]by
 	return func(seal provisioner.SecretSealer) ([]byte, error) { return specOf(t, name, seal), nil }
 }
 
-func specKeyOf(t *testing.T, a *Appliance) *age.HybridIdentity {
+func specKeyOf(t *testing.T, a *Appliance) *provisioner.AgeKey {
 	t.Helper()
 	id, err := a.specIdentity()
 	if err != nil {
@@ -259,7 +259,7 @@ func TestSpecNoKnownKeyOpensIsSkippedAndTheOldKeyRetired(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	seal := func(plain []byte) (string, error) { return a.sealToRecipients(stranger, plain) }
+	seal := func(plain []byte) (string, error) { return a.sealToRecipients(provisioner.NewAgeKey(stranger), plain) }
 	foreign := specOf(t, "foreign", seal)
 	var foreignKey string
 	for key := range store.objects {
@@ -445,7 +445,7 @@ func TestRetiringKeyStaysWhileAnUnreadableSpecHasSecretsOnlyItOpens(t *testing.T
 		if calls == 1 {
 			return a.SealSpecSecret(plain)
 		}
-		return a.sealToRecipients(stranger, plain)
+		return a.sealToRecipients(provisioner.NewAgeKey(stranger), plain)
 	}
 	c := &clusterv1.Cluster{Name: "mixed", Namespace: "default"}
 	objs := []client.Object{
