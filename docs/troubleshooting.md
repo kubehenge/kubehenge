@@ -462,7 +462,7 @@ Either the cluster switched it off, or an administrator switched off **HA rule l
 
 ### A node's clock is off
 
-The Health page warns `clock is off by` when a ready node's lease, stamped by its own clock, differs from the controller's by over 30 seconds. Tokens and certificates then fail, with `certificate has expired or is not yet valid`.
+The Health page warns `clock is off by` when a ready node's lease, stamped by its own clock, differs by over 30 seconds from when its API server took the write. Tokens and certificates then fail, with `certificate has expired or is not yet valid`.
 
 - On a kubeadm, RKE2 or k3s node, look at `chronyc tracking` and `chronyc sources` (a debug shell, or the guest agent).
   - A network that blocks UDP port 123 to the public pools leaves chrony without a source. Allow it, or point the node at an internal time server.

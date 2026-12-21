@@ -140,7 +140,8 @@ func (v *healthView) addAttention(a attention) {
 }
 
 // addCrowding adds a warning when one Proxmox VE node runs most of the cluster's control-plane VMs,
-// since losing it then costs etcd its quorum. A user who cannot read the pool's VMs sees none.
+// since losing it then costs etcd its quorum. A user who cannot read the pool's VMs sees none, and
+// neither does a control plane in a roll, whose new machine is there beside the one it replaces.
 func (s *Server) addCrowding(ctx context.Context, u user, c *clusterv1.Cluster, poolPath string, v *healthView) {
 	members, err := s.Accounts.PoolMembers(ctx, u.ticket, strings.TrimPrefix(poolPath, "/pool/"))
 	if err != nil {
@@ -158,6 +159,9 @@ func (s *Server) addCrowding(ctx context.Context, u user, c *clusterv1.Cluster, 
 		if vm, ok := vms.of(n.vmName); ok && vm.Node != "" {
 			perNode[vm.Node]++
 		}
+	}
+	if r := c.Spec.Topology.ControlPlane.Replicas; r != nil && total > int(*r) {
+		return
 	}
 	var a attention
 	for _, node := range slices.Sorted(maps.Keys(perNode)) {

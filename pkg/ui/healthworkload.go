@@ -48,9 +48,9 @@ type workloadRead struct {
 	connectErr error
 	nodes      []corev1.Node
 	nodesErr   error
-	// leases are when each node's kubelet last renewed its lease, by node name, by the kubelet's
-	// own clock. A cluster whose leases cannot be read shows no clock skew.
-	leases map[string]time.Time
+	// leases are how far each node's clock is from the API server's, by node name. A cluster whose
+	// leases cannot be read shows no clock skew.
+	leases map[string]time.Duration
 	// unsynced are the Talos nodes whose time sync has not succeeded, by node name.
 	unsynced      map[string]bool
 	pods          []corev1.Pod
@@ -132,7 +132,7 @@ func (s *Server) readWorkload(ctx context.Context, kube client.Client, c *cluste
 	read(&leasesErr, func(ctx context.Context) error {
 		l, err := w.Kube.CoordinationV1().Leases(corev1.NamespaceNodeLease).List(ctx, list)
 		if err == nil {
-			wl.leases = leaseRenewals(l.Items)
+			wl.leases = leaseSkews(l.Items)
 		}
 		return err //nolint:wrapcheck // the lease is an extra: a failure shows no skew and nothing else
 	})

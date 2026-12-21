@@ -47,15 +47,18 @@ func TestNoMachineHealthChecksIsAWarning(t *testing.T) {
 func TestACrowdedControlPlaneNodeIsAWarning(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
-		name  string
-		hosts []string
-		want  string
+		name     string
+		replicas int32
+		hosts    []string
+		want     string
 	}{
-		{"all on one node", []string{"pve1", "pve1", "pve1"}, "Proxmox VE node pve1 runs 3 of 3 control-plane machines"},
-		{"most on one node", []string{"pve1", "pve1", "pve2"}, "Proxmox VE node pve1 runs 2 of 3 control-plane machines"},
-		{"half on one node", []string{"pve1", "pve1", "pve2", "pve2"}, ""},
-		{"spread", []string{"pve1", "pve2", "pve3"}, ""},
-		{"one machine", []string{"pve1"}, ""},
+		{"all on one node", 3, []string{"pve1", "pve1", "pve1"}, "Proxmox VE node pve1 runs 3 of 3 control-plane machines"},
+		{"most on one node", 3, []string{"pve1", "pve1", "pve2"}, "Proxmox VE node pve1 runs 2 of 3 control-plane machines"},
+		{"half on one node", 4, []string{"pve1", "pve1", "pve2", "pve2"}, ""},
+		{"spread", 3, []string{"pve1", "pve2", "pve3"}, ""},
+		{"one machine", 1, []string{"pve1"}, ""},
+		{"a roll of one", 1, []string{"pve1", "pve1"}, ""},
+		{"a roll of three", 3, []string{"pve1", "pve1", "pve2", "pve3"}, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -67,7 +70,9 @@ func TestACrowdedControlPlaneNodeIsAWarning(t *testing.T) {
 				h.accounts.members = append(h.accounts.members, pve.Member{VMID: 100 + i, Node: host, Type: "qemu", Name: name})
 				v.Nodes.Items = append(v.Nodes.Items, nodeView{Role: controlPlaneRole, vmName: name})
 			}
-			h.server.addCrowding(t.Context(), user{ticket: &pve.Ticket{}}, cluster("default", "one"), "/pool/one", &v)
+			c := cluster("default", "one")
+			c.Spec.Topology.ControlPlane.Replicas = &tc.replicas
+			h.server.addCrowding(t.Context(), user{ticket: &pve.Ticket{}}, c, "/pool/one", &v)
 			if tc.want == "" {
 				if len(v.Attention) != 0 || v.Verdict != verdictHealthy {
 					t.Errorf("%+v, verdict %s, want none", v.Attention, v.Verdict)
