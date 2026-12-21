@@ -8,4 +8,5 @@
 * | events | ^Unhealthy on Pod kube-system/kube-apiserver-[a-z0-9-]+: (Liveness|Readiness) probe failed: HTTP probe failed with statuscode: 500$ | etcd answers late while the runner's disk stalls, and the API server's etcd check fails with it
 * | control-plane | ^Control-plane roll stalled: | the management cluster in CI counts a roll stalled after 2 minutes, for the workload cluster lane's test of it
 * | control-plane | ^etcd disk slow: | the runner's one disk carries every guest's etcd at once
+* | events | ^EtcdDiskSlow on Cluster  | the runner's one disk carries every guest's etcd at once
 * | addons | ^Gateway API failed: .*(Client\.Timeout exceeded|context deadline exceeded) | the lane's one control plane answers late while its roll swaps the etcd member

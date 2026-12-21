@@ -259,6 +259,9 @@ var failingWaits = map[string]bool{
 	"CreateContainerConfigError": true, "CreateContainerError": true, "RunContainerError": true,
 }
 
+// kubeletStarting is the wait a kubelet reports until its first read of the API server's services.
+const kubeletStarting = "services have not yet been read at least once"
+
 // startupGrace is how long a pod may take to pull its images and start before it is a problem.
 const startupGrace = 5 * time.Minute
 
@@ -369,7 +372,7 @@ func starting(p *corev1.Pod, now time.Time) bool {
 // containerProblem fills in what keeps a container from running, or what stopped it lately.
 func containerProblem(cs *corev1.ContainerStatus, v *podView, now time.Time) bool {
 	last := cs.LastTerminationState.Terminated
-	if w := cs.State.Waiting; w != nil && failingWaits[w.Reason] {
+	if w := cs.State.Waiting; w != nil && failingWaits[w.Reason] && !strings.Contains(w.Message, kubeletStarting) {
 		v.Severity, v.Reason, v.Message = severityError, w.Reason, w.Message
 		if last != nil {
 			v.Since = last.FinishedAt.Time
