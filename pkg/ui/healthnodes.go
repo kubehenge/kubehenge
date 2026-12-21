@@ -16,27 +16,30 @@ import (
 // Certificates, tokens and OpenID sign-ins all trust the clock.
 const clockSkewLimit = 30 * time.Second
 
-// leaseRenewals are the times the nodes' kubelets last renewed their leases, by node name.
-func leaseRenewals(leases []coordinationv1.Lease) map[string]time.Time {
-	out := make(map[string]time.Time, len(leases))
+// leaseSkews are how far the nodes' clocks are from their API server's, by node name: when a
+// kubelet last renewed its lease, by its own clock, less when the API server recorded that write.
+// A lease a stopped kubelet left behind is stale, not skewed, and reads as in step.
+func leaseSkews(leases []coordinationv1.Lease) map[string]time.Duration {
+	out := make(map[string]time.Duration, len(leases))
 	for i := range leases {
-		if t := leases[i].Spec.RenewTime; t != nil {
-			out[leases[i].Name] = t.Time
+		var written time.Time
+		for _, f := range leases[i].ManagedFields {
+			if f.Time != nil && f.Time.After(written) {
+				written = f.Time.Time
+			}
+		}
+		if t := leases[i].Spec.RenewTime; t != nil && !written.IsZero() {
+			out[leases[i].Name] = t.Sub(written)
 		}
 	}
 	return out
 }
 
-// clockSkewAttention warns about a ready node whose lease was renewed, by its own clock, more than
-// clockSkewLimit from now. A ready node renews it every ten seconds, so a gap is the clock's and
-// not the node's. The Ready condition's heartbeat cannot say: the kubelet writes it only every few
+// clockSkewAttention warns about a ready node whose clock is more than clockSkewLimit from its API
+// server's. A node without a lease has no skew. The Ready condition's heartbeat cannot say: the kubelet writes it only every few
 // minutes while nothing changes.
-func clockSkewAttention(a *attention, v *nodeView, renewed, now time.Time) {
-	if !v.Ready || renewed.IsZero() {
-		return
-	}
-	skew := renewed.Sub(now)
-	if skew.Abs() <= clockSkewLimit {
+func clockSkewAttention(a *attention, v *nodeView, skew time.Duration) {
+	if !v.Ready || skew.Abs() <= clockSkewLimit {
 		return
 	}
 	direction := "ahead of"
@@ -44,14 +47,14 @@ func clockSkewAttention(a *attention, v *nodeView, renewed, now time.Time) {
 		direction = "behind"
 	}
 	a.addMachine(v.Machine, severityWarning, roleWord(v.Role)+" "+v.Name+" clock is off by "+skew.Abs().Round(time.Second).String(),
-		"The node's clock is "+direction+" the controller's. Tokens and certificates fail on a clock this far out. Check the time daemon on the node and the Proxmox VE host's time.", time.Time{})
+		"The node's clock is "+direction+" the cluster's API server's. Tokens and certificates fail on a clock this far out. Check the time daemon on the node and the Proxmox VE host's time.", time.Time{})
 }
 
 // ignoredTaint tells whether a taint on a node comes from the cluster itself and not from a person:
-// the scheduler's and the cloud controller manager's, Cluster API's, the autoscaler's and the
-// control-plane taint Kubehenge's controller keeps.
+// the scheduler's and the cloud controller manager's, Cluster API's, the autoscaler's, Cilium's
+// until its agent runs and the control-plane taint Kubehenge's controller keeps.
 func ignoredTaint(t corev1.Taint) bool {
-	return t.Key == controlPlaneTaint || strings.HasPrefix(t.Key, "node.kubernetes.io/") ||
+	return t.Key == controlPlaneTaint || strings.HasPrefix(t.Key, "node.kubernetes.io/") || strings.HasPrefix(t.Key, "node.cilium.io/") ||
 		strings.HasPrefix(t.Key, "node.cloudprovider.kubernetes.io/") || strings.HasPrefix(t.Key, "node.cluster.x-k8s.io/") ||
 		t.Key == "ToBeDeletedByClusterAutoscaler" || t.Key == "DeletionCandidateOfClusterAutoscaler"
 }

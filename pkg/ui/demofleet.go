@@ -1340,10 +1340,14 @@ func setPoolNodes(node *corev1.Node, pool provisioner.NodeSettings, driftTaint s
 	}
 }
 
-// demoLease is a node's lease, renewed as the controller's clock has it.
+// demoLease is a node's lease, renewed and written as the controller's clock has it.
 func demoLease(node string, now time.Time) *coordinationv1.Lease {
-	renewed := metav1.NewMicroTime(now)
-	return &coordinationv1.Lease{Namespace: corev1.NamespaceNodeLease, Name: node, Spec: coordinationv1.LeaseSpec{RenewTime: &renewed}}
+	renewed, written := metav1.NewMicroTime(now), metav1.NewTime(now)
+	return &coordinationv1.Lease{
+		Namespace: corev1.NamespaceNodeLease, Name: node,
+		ManagedFields: []metav1.ManagedFieldsEntry{{Manager: "kubelet", Operation: metav1.ManagedFieldsOperationUpdate, Time: &written}},
+		Spec:          coordinationv1.LeaseSpec{RenewTime: &renewed},
+	}
 }
 
 func demoPod(namespace, name, node string, started time.Time, cpu, memory string) *corev1.Pod {

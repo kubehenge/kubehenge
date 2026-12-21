@@ -142,8 +142,9 @@ func TestHealthNotesATaintThePoolDoesNotSet(t *testing.T) {
 		// By hand: a taint the pool lacks, beside the scheduler's own, which are not listed.
 		nodeWith("w1", corev1.Taint{Key: "dedicated", Value: "db", Effect: corev1.TaintEffectNoSchedule}, corev1.Taint{Key: "gpu", Effect: corev1.TaintEffectNoExecute},
 			corev1.Taint{Key: "node.kubernetes.io/unschedulable", Effect: corev1.TaintEffectNoSchedule}),
-		// As the pool sets it.
-		nodeWith("w2", corev1.Taint{Key: "dedicated", Value: "db", Effect: corev1.TaintEffectNoSchedule}),
+		// As the pool sets it, and Cilium's own until its agent runs.
+		nodeWith("w2", corev1.Taint{Key: "dedicated", Value: "db", Effect: corev1.TaintEffectNoSchedule},
+			corev1.Taint{Key: "node.cilium.io/agent-not-ready", Effect: corev1.TaintEffectNoSchedule}),
 		// Taken off by hand.
 		nodeWith("w3"),
 	}}
@@ -189,7 +190,7 @@ func TestHealthLeavesControlPlaneAndClusterTaintsAlone(t *testing.T) {
 	}
 }
 
-func TestHealthNotesAClockOffTheControllers(t *testing.T) {
+func TestHealthNotesAClockOffTheAPIServers(t *testing.T) {
 	t.Parallel()
 	now := time.Now()
 	c := cluster("default", "one")
@@ -199,11 +200,11 @@ func TestHealthNotesAClockOffTheControllers(t *testing.T) {
 	}}
 	wl := &workloadRead{
 		nodes: []corev1.Node{nodeWith("w1"), nodeWith("w2"), nodeWith("w3"), notReadyNode("w4")},
-		leases: leaseRenewals([]coordinationv1.Lease{
-			lease("w1", now.Add(-3*time.Minute)), // behind
-			lease("w2", now.Add(-25*time.Second)),
-			lease("w3", now.Add(90*time.Second)), // ahead
-			lease("w4", now.Add(-time.Hour)),     // not ready: its own finding
+		leases: leaseSkews([]coordinationv1.Lease{
+			lease("w1", now.Add(-3*time.Minute), now),                       // behind
+			lease("w2", now.Add(-55*time.Second), now.Add(-55*time.Second)), // stale, as a stopped kubelet leaves it
+			lease("w3", now.Add(90*time.Second), now),                       // ahead
+			lease("w4", now.Add(-time.Hour), now),                           // not ready: its own finding
 		}),
 	}
 	var a attention
@@ -214,8 +215,8 @@ func TestHealthNotesAClockOffTheControllers(t *testing.T) {
 			skewed[item.Machine] = item.What + " " + item.Message
 		}
 	}
-	if len(skewed) != 2 || !strings.Contains(skewed["one-md-0-a"], "off by 3m0s") || !strings.Contains(skewed["one-md-0-a"], "behind the controller's") ||
-		!strings.Contains(skewed["one-md-0-c"], "off by 1m30s") || !strings.Contains(skewed["one-md-0-c"], "ahead of the controller's") {
+	if len(skewed) != 2 || !strings.Contains(skewed["one-md-0-a"], "off by 3m0s") || !strings.Contains(skewed["one-md-0-a"], "behind the cluster's API server's") ||
+		!strings.Contains(skewed["one-md-0-c"], "off by 1m30s") || !strings.Contains(skewed["one-md-0-c"], "ahead of the cluster's API server's") {
 		t.Errorf("clock notes %v", skewed)
 	}
 	// A cluster whose leases cannot be read shows no skew.
@@ -229,9 +230,12 @@ func TestHealthNotesAClockOffTheControllers(t *testing.T) {
 	}
 }
 
-func lease(name string, renewed time.Time) coordinationv1.Lease {
-	t := metav1.NewMicroTime(renewed)
-	return coordinationv1.Lease{Name: name, Spec: coordinationv1.LeaseSpec{RenewTime: &t}}
+func lease(name string, renewed, written time.Time) coordinationv1.Lease {
+	r, w := metav1.NewMicroTime(renewed), metav1.NewTime(written)
+	return coordinationv1.Lease{
+		Name: name, ManagedFields: []metav1.ManagedFieldsEntry{{Manager: "kubelet", Time: &w}},
+		Spec: coordinationv1.LeaseSpec{RenewTime: &r},
+	}
 }
 
 func TestRestrictedCheckNamesThePodsItWouldRefuse(t *testing.T) {

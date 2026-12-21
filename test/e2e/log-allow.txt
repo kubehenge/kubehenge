@@ -24,7 +24,7 @@ change-mix | workload:*/pod/* | event: FailedScheduling: no nodes available to s
 * | *:*/certificate/* | event: RequestFailed: .*already exists | cert-manager races its own request on first issue
 workload-cluster | workload:*/certificate/* | event: RequestFailed: Failed to create CertificateRequest: Post .*context cancel+ed | a busy API server times out cert-manager's request, and cert-manager asks again
 * | *:capi-operator-system/certificaterequest/* | event: BadConfig: Certificate will be issued with an empty Issuer DN | the Cluster API operator chart signs its serving cert with a self-signed issuer that has no subject
-* | *:*/challenge/* | event: PresentError: .*SOA record | the lane's ACME test domain has no DNS zone on purpose
+* | *:*/challenge/* | event: PresentError: .*(SOA record|DNS update failed: dns: bad authentication) | the lane's ACME test domain has no public zone on purpose, so until cert-manager restarts to ask the lane's DNS server, it finds none or a parent zone that server refuses
 * | *:-/validatingpolicy/* | event: PolicyViolation: Pod e2e-privileged/e2e-privileged:  | the lane applies a privileged pod to prove the policies block it
 * | management:*/cluster/* | event: (AddonsWaiting|FirewallInactive|DeletionStalled|AbandoningDeletion|DeletionAbandoned):  | add-ons wait for their dependencies, and a test abandons a deletion on purpose
 * | management:*/cluster/* | event: (ControlPlaneRollStalled|EtcdUnreadable|VMsNotRunning|ReconcileFailed):  | the lane rolls, stops and restores nodes on purpose, so the API and etcd are away for a while
