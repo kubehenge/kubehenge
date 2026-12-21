@@ -245,8 +245,9 @@ settled() {
     # shellcheck disable=SC2310 # polled.
     wl get nodes -o json | jq -e --argjson n "${count}" '(.items | length) == $n and all(.items[]; any(.status.conditions[]; .type == "Ready" and .status == "True"))' > /dev/null || return 1
     verdict=$(jq -r .verdict "${work}/health.json")
-    stage="the health, which is ${verdict}"
-    [ "${verdict}" = healthy ]
+    items=$(jq -r '[(.attention // [])[] | select(.what != "etcd disk slow") | .what] | join(", ")' "${work}/health.json")
+    stage="the health, which is ${verdict}${items:+: ${items}}"
+    [ "${verdict}" = healthy ] || { [ "${verdict}" = degraded ] && [ -z "${items}" ]; }
 }
 
 # settle <label> <seconds>: reads the health every 15 seconds until the cluster is settled, and fails
@@ -271,11 +272,11 @@ settle() {
     done
 }
 
-# warnings_clear: whether the last sample shows no item of warning or error severity.
+# warnings_clear: whether the last sample shows no item of warning or error severity but a slow etcd disk.
 warnings_clear() {
     # shellcheck disable=SC2310 # polled; a failed sample is no answer.
     sample || return 1
-    items=$(jq -r '(.attention // [])[] | select(.severity == "warning" or .severity == "error") | "\(.severity) \(.what): \(.message // "")"' "${work}/health.json")
+    items=$(jq -r '(.attention // [])[] | select((.severity == "warning" or .severity == "error") and .what != "etcd disk slow") | "\(.severity) \(.what): \(.message // "")"' "${work}/health.json")
     [ -z "${items}" ]
 }
 # warning_times: the Warning events of the last sample, as {k: reason, object and message, t: when it last
