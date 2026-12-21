@@ -75,6 +75,8 @@ Each change is made as a user makes it, with `kubehenge cluster` or kubectl, and
 - the health holds a warning or error once settled, or
 - a Warning event keeps firing after that.
 
+A slow etcd disk alone does not keep a change from settling, since the runner's one disk carries every guest's etcd.
+
 The log scan runs before the clusters are deleted, as in every lane.
 
 ### The integration test
