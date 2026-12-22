@@ -8,9 +8,14 @@
 #   scan_text <component> <file>               a log file, such as the interface's or a journal
 #   scan_report <lane>                         the findings not in test/e2e/log-allow.txt
 #
+# Such a finding fails the lane when it is harm (scan_harms): an error of Kubehenge's own, a crash, a
+# memory kill, a container restarted more than once, or a pod not Ready at the end. Any other line of
+# a component Kubehenge only installs is reported, in <scan file without .txt>.reported, which
+# test/e2e/ci/reported.sh gathers from every lane of a run.
+#
 # A getter prints what a GET of the Kubernetes API path it is given answers: kubectl get --raw on
 # the runner, management_get in the appliance's lanes. KUBEHENGE_E2E_LOG_SCAN is fail or warn
-# (default fail; warn shows the findings and the job summary and the run goes on). The whole scan goes to
+# (default fail; warn shows the harm in the log and the job summary and the run goes on). The whole scan goes to
 # KUBEHENGE_E2E_SCAN_FILE, which the workflow keeps with the lane's artefacts, and the grouped findings
 # beside it (<scan file without .txt>.grouped) for test/e2e/ci/rescan.sh.
 #
@@ -119,8 +124,31 @@ scan_get_admin() {
     curl -sS --fail --cacert "${work}/management-ca.crt" --cert "${work}/management.crt" --key "${work}/management.key" "${management_api}$1"
 }
 
-# scan_judge <lane> <grouped> <allow-list> <unallowed out>: prints each grouped finding, marked allowed or
-# FINDING, and writes the findings the allow-list does not name to <unallowed out>.
+scan_crash='panic:|^panic|"level":"d?panic"|goroutine [0-9]+ \[|Traceback \(most recent|stack trace|out of memory|OOM'
+
+# scan_harms <component> <kind> <text> <count>: whether a finding the allow-list does not name fails the
+# lane. A restart's count is that of the container restarted most often.
+scan_harms() {
+    case $2 in
+        oom | notready) return 0 ;;
+        restart)
+            [ "${KUBEHENGE_E2E_RESTARTS:-fail}" != report ] || return 1
+            [ "$4" -le 1 ] || return 0
+            ;;
+        event)
+            case "$1 $3" in
+                management:*/cluster/* | *:kubehenge-system/configmap/* | *' VolumeCopyFailed: '*) return 0 ;;
+                *) return 1 ;;
+            esac
+            ;;
+        *) ! printf '%s\n' "$3" | grep -Eq -- "${scan_crash}" || return 0 ;;
+    esac
+    case $1 in appliance | *:kubehenge-system/*) return 0 ;; *) ;; esac
+    case ${1##*/} in kubehenge-*) return 0 ;; *) return 1 ;; esac
+}
+
+# scan_judge <lane> <grouped> <allow-list> <failing out> <reported out>: prints each grouped finding,
+# marked allowed, FINDING or REPORTED, and writes those the allow-list does not name to the two files.
 scan_judge() {
     scan_dir
     # The allow-list as lane, component, pattern and reason with tabs between. The pattern may hold a | of
@@ -129,6 +157,7 @@ scan_judge() {
         /^ *(#|$)/ { next }
         { p = $3; for (i = 4; i < NF; i++) p = p "|" $i; print trim($1), trim($2), trim(p), trim($NF) }' "$3" > "${scan_dir}/allow"
     : > "$4"
+    : > "$5"
     while IFS="$(printf '\t')" read -r scan_c scan_k scan_t scan_n scan_f; do
         scan_hit=
         while IFS="$(printf '\t')" read -r scan_al scan_ac scan_ap scan_ar; do
@@ -144,14 +173,21 @@ scan_judge() {
         if [ -n "${scan_hit}" ]; then
             printf 'allowed (%s): ' "${scan_hit}"
         else
-            printf 'FINDING: '
-            printf '%s\t%s\t%s\t%s\t%s\n' "${scan_c}" "${scan_k}" "${scan_t}" "${scan_n}" "${scan_f}" >> "$4"
+            # shellcheck disable=SC2310 # the answer is the condition.
+            if scan_harms "${scan_c}" "${scan_k}" "${scan_t}" "${scan_n}"; then
+                printf 'FINDING: '
+                scan_to=$4
+            else
+                printf 'REPORTED: '
+                scan_to=$5
+            fi
+            printf '%s\t%s\t%s\t%s\t%s\n' "${scan_c}" "${scan_k}" "${scan_t}" "${scan_n}" "${scan_f}" >> "${scan_to}"
         fi
         printf '%s | %s | %s | x%s | first %s\n' "${scan_c}" "${scan_k}" "${scan_t}" "${scan_n}" "${scan_f}"
     done < "$2"
 }
 
-# scan_summary <lane> <unallowed>: the findings in the job summary, where GitHub gives one.
+# scan_summary <lane> <failing>: the findings in the job summary, where GitHub gives one.
 scan_summary() {
     [ -n "${GITHUB_STEP_SUMMARY:-}" ] || return 0
     {
@@ -161,7 +197,7 @@ scan_summary() {
 }
 
 # scan_report <lane>: groups the findings, marks those the allow-list names, writes the whole scan
-# to KUBEHENGE_E2E_SCAN_FILE and fails (or warns) on the rest.
+# to KUBEHENGE_E2E_SCAN_FILE and fails (or warns) on the harm among the rest.
 scan_report() {
     scan_lane=$1
     scan_dir
@@ -169,17 +205,19 @@ scan_report() {
     mkdir -p "$(dirname "${scan_out}")"
     scan_allow=${KUBEHENGE_E2E_LOG_ALLOW:-$(dirname "$0")/log-allow.txt}
     touch "${scan_dir}/findings"
-    # One line per component, kind and text, with the count summed and the first occurrence kept.
+    # One line per component, kind and text, with the first occurrence kept and the count summed, or for
+    # restarts the highest of one container.
     awk -F '\t' 'BEGIN { OFS = "\t" } {
         key = $1 "\t" $2 "\t" $3
         if (!(key in n)) { order[++m] = key; first[key] = $5 }
-        n[key] += $4
+        if ($2 != "restart") n[key] += $4
+        else if ($4 + 0 > n[key]) n[key] = $4 + 0
         if ($5 != "" && (first[key] == "" || $5 < first[key])) first[key] = $5
     } END { for (i = 1; i <= m; i++) print order[i], n[order[i]], first[order[i]] }' "${scan_dir}/findings" > "${scan_dir}/grouped"
     cp "${scan_dir}/grouped" "${scan_out%.txt}.grouped"
     {
         printf 'log scan of %s: component, kind, text, count, first occurrence\n' "${scan_lane}"
-        scan_judge "${scan_lane}" "${scan_dir}/grouped" "${scan_allow}" "${scan_dir}/unallowed"
+        scan_judge "${scan_lane}" "${scan_dir}/grouped" "${scan_allow}" "${scan_dir}/failing" "${scan_out%.txt}.reported"
     } > "${scan_out}"
     # The whole scan, the logs too, for the lane's artefacts.
     for scan_all in "${scan_dir}"/*/all.log; do
@@ -187,19 +225,14 @@ scan_report() {
     done
     # The lanes inside the Proxmox VE container keep no files, so the log has the scan too.
     cat "${scan_out}"
-    if [ "${KUBEHENGE_E2E_RESTARTS:-fail}" = report ] && [ -s "${scan_dir}/unallowed" ]; then
-        awk -F '\t' '$2 == "restart" { printf "not failing, on a host that starves its guests: %s: %s: %s (x%s, first %s)\n", $1, $2, $3, $4, $5 }' "${scan_dir}/unallowed" >&2
-        awk -F '\t' '$2 != "restart"' "${scan_dir}/unallowed" > "${scan_dir}/failing"
-        mv "${scan_dir}/failing" "${scan_dir}/unallowed"
-    fi
-    if [ -s "${scan_dir}/unallowed" ]; then
-        scan_count=$(wc -l < "${scan_dir}/unallowed")
+    if [ -s "${scan_dir}/failing" ]; then
+        scan_count=$(wc -l < "${scan_dir}/failing")
         printf '%s findings in the logs of %s that the allow-list does not name:\n' "${scan_count}" "${scan_lane}" >&2
-        awk -F '\t' '{ printf "  %s: %s: %s (x%s, first %s)\n", $1, $2, $3, $4, $5 }' "${scan_dir}/unallowed" >&2
+        awk -F '\t' '{ printf "  %s: %s: %s (x%s, first %s)\n", $1, $2, $3, $4, $5 }' "${scan_dir}/failing" >&2
         if [ "${KUBEHENGE_E2E_LOG_SCAN:-fail}" = fail ]; then
             fail "the logs of ${scan_lane} hold ${scan_count} findings not in test/e2e/log-allow.txt, listed above (the whole scan: ${scan_out})"
         fi
         printf 'WARNING: the log scan only warns (KUBEHENGE_E2E_LOG_SCAN=warn), so the lane goes on\n' >&2
-        scan_summary "${scan_lane}" "${scan_dir}/unallowed"
+        scan_summary "${scan_lane}" "${scan_dir}/failing"
     fi
 }

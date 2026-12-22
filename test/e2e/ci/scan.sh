@@ -44,9 +44,9 @@ for journal in "${out}"/guests/*/journal* "${e2e}"/guests/*/journal*; do
     [ -f "${journal}" ] || continue
     scan_text "node-$(basename "$(dirname "${journal}")")" "${journal}"
 done
-scan_report "${lane}"
-# What the lane itself scanned before its teardown, for the same artefact.
+# What the lane itself scanned before its teardown, for the same artefact, before a finding below ends this.
 cp "${e2e}"/scan-in-lane/* "${out}/" 2> /dev/null || true
+scan_report "${lane}"
 # The lanes inside the Proxmox VE container see no job summary, so their findings go there from here.
 if [ "${KUBEHENGE_E2E_LOG_SCAN:-fail}" = warn ] && [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
     {

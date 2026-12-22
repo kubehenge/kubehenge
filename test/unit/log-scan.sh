@@ -1,6 +1,6 @@
 #!/bin/sh
-# Unit test of the log scan (test/e2e/log-scan.sh): a clean cluster passes, and a restart, a Warning
-# event, an unready pod and a panic each fail it unless the allow-list names them.
+# Unit test of the log scan (test/e2e/log-scan.sh): harm fails it unless the allow-list names it, and
+# any other line of an outside component is only reported (test/e2e/ci/reported.sh).
 #
 #   test/unit/log-scan.sh
 set -eu
@@ -29,7 +29,8 @@ getter() {
     esac
 }
 passes=0 failures=0
-# run <what> <expected: pass|fail> [allow-list line]
+prefix=m
+# run <what> <expected: pass|report|fail> [allow-list line]
 run() {
     work=$(mktemp -d -p "${base}")
     allow=${work}/allow
@@ -38,10 +39,11 @@ run() {
         KUBEHENGE_E2E_LOG_ALLOW=${allow} KUBEHENGE_E2E_LOG_SCAN=fail
         export KUBEHENGE_E2E_LOG_ALLOW KUBEHENGE_E2E_LOG_SCAN
         # shellcheck disable=SC2310 # the subshell's status is the result.
-        scan_cluster m getter
+        scan_cluster "${prefix}" getter
         # shellcheck disable=SC2310
         scan_report lane.sh
     ) 2>&1) && got=pass || got=fail
+    [ "${got}" = fail ] || [ ! -s "${work}/scan/log-scan-lane.sh.reported" ] || got=report
     if [ "${got}" = "$2" ]; then
         passes=$((passes + 1))
     else
@@ -54,15 +56,37 @@ log='2026-01-01T00:00:00Z panic: boom'
 run "a panic" fail
 run "a panic the lane allows" pass 'lane.sh | m:* | log: panic: boom | on purpose'
 run "a panic another lane allows" fail 'other.sh | m:* | log: panic: boom | on purpose'
+log='2026-01-01T00:00:00Z E0101 00:00:00.000000 1 main.go:1] "Lost connection"'
+run "an outside component's error" report
+run "an outside component's error the lane allows" pass 'lane.sh | m:* | log: .*Lost connection | on purpose'
+kubehenge_pods=$(printf '%s' "${pods}" | sed 's/"namespace":"ns"/"namespace":"kubehenge-system"/')
+outside_pods=${pods}
+pods=${kubehenge_pods}
+run "Kubehenge's own error" fail
+pods=$(printf '%s' "${outside_pods}" | jq '.items[0].status.containerStatuses[0].name = "kubehenge-csi-proxy"')
+run "the error of Kubehenge's container in an outside pod" fail
+pods=${outside_pods}
 log='ok'
 events='{"items":[{"type":"Warning","reason":"BackOff","message":"x","count":3,"involvedObject":{"kind":"Pod","namespace":"ns","name":"app"}}]}'
-run "a Warning event" fail
+run "a Warning event" report
+events='{"items":[{"type":"Warning","reason":"RemovingProxmoxFailed","message":"x","count":1,"involvedObject":{"kind":"Cluster","namespace":"team","name":"c"}}]}'
+prefix=management
+run "a Warning event on a cluster" fail
+prefix=m
+events='{"items":[{"type":"Warning","reason":"VolumeCopyFailed","message":"x","count":1,"involvedObject":{"kind":"Pod","namespace":"kube-system","name":"csi"}}]}'
+run "a Warning event of Kubehenge's on a pod" fail
 events='{"items":[]}'
-pods=$(printf '%s' "${pods}" | jq '.items[0].status.containerStatuses[0].restartCount = 2')
-run "a restart" fail
+pods=$(printf '%s' "${pods}" | jq '.items[0].status.containerStatuses[0].restartCount = 1')
+run "one restart" report
+pods=$(printf '%s' "${pods}" | jq '.items += [.items[0] | .metadata.name = "app-abcde-klmno"]')
+run "one restart of each of two pods" report
+pods=$(printf '%s' "${pods}" | jq '.items |= .[:1] | .items[0].status.containerStatuses[0].lastState.terminated.reason = "OOMKilled"')
+run "a memory kill" fail
+pods=$(printf '%s' "${pods}" | jq 'del(.items[0].status.containerStatuses[0].lastState) | .items[0].status.containerStatuses[0].restartCount = 2')
+run "a second restart" fail
 KUBEHENGE_E2E_RESTARTS=report
 export KUBEHENGE_E2E_RESTARTS
-run "a restart on a host that starves its guests" pass
+run "a second restart on a host that starves its guests" report
 scan_log=${log}
 log='2026-01-01T00:00:00Z panic: boom'
 run "a panic on a host that starves its guests" fail
@@ -77,9 +101,11 @@ run "a pod not ready on a node that is gone" pass
 pods=$(printf '%s' "${pods}" | jq 'del(.items[0].spec)')
 pods=$(printf '%s' "${pods}" | jq '.items[0].status.conditions[0].status = "True"')
 log='2026-01-01T00:00:00Z {"level":"error","ts":1.5,"msg":"Reconciler error","reconcileID":"abc","error":"dial tcp: refused","stacktrace":"x"}'
+pods=$(printf '%s' "${pods}" | jq '.items[0].metadata.namespace = "kubehenge-system"')
 run "an alternation in a pattern" pass 'lane.sh | m:* | log: .*(refused|reset) | on purpose'
 run "the error of a controller line, past its fields" fail 'lane.sh | m:* | log: .*dial tcp: reset | on purpose'
 run "the error of a controller line, named" pass 'lane.sh | m:* | log: .*dial tcp: refused | on purpose'
+pods=$(printf '%s' "${pods}" | jq '.items[0].metadata.namespace = "ns"')
 # A pod of a Job made a moment ago may be Pending, an old one may not.
 log=ok
 now=$(date -u +%Y-%m-%dT%H:%M:%SZ)
@@ -114,5 +140,9 @@ grep -q 'panic: boom' "${work}/summary" || fail "warn mode left the finding out 
     # shellcheck disable=SC2310
     scan_report lane.sh
 ) > /dev/null 2>&1 && fail "an unset switch passed a finding"
+mkdir -p "${base}/in/e2e-log-scan-a" "${base}/in/e2e-log-scan-b"
+printf 'm:ns/app/c\tlog\tLost connection\t1\t\n' | tee "${base}/in/e2e-log-scan-a/log-scan.reported" "${base}/in/e2e-log-scan-a/log-scan-lane.reported" > "${base}/in/e2e-log-scan-b/log-scan.reported"
+reported=$("${here}/../e2e/ci/reported.sh" "${base}/in" | cut -f1 | tr '\n' ' ')
+[ "${reported}" = "a b " ] || fail "the list of a run's reported lines names the lanes: ${reported}"
 printf '%d passed, %d failed\n' "${passes}" "${failures}"
 [ "${failures}" -eq 0 ]

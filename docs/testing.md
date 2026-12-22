@@ -145,7 +145,17 @@ Cluster API's Cluster and ClusterClass webhooks and ClusterClass controller run 
 
 Each lane that makes a cluster ends with the shared checks of `test/e2e/interface-checks.sh`, read as a signed-in user from the interface's API. Each names what it expected and what it saw: the clusters' verdicts and conditions, Needs-attention, add-ons deployed, Health checks, Templates (node OS, line, used by, hardware), Administration (version, release check without error, management health), Backups and Activity. The workload lanes read the standalone interface, so they skip Templates and Administration. `test/unit/interface-checks.sh` proves each check fails on the fault it names.
 
-Right before it tears its clusters down, each lane (`test/e2e/log-scan.sh`) scans the logs of the clusters it holds (every pod's current and previous containers) and their Warning events, so a passing lane is scanned as fully as a failing one. `test/e2e/ci/scan.sh` then scans what the lane leaves, the appliance's journal and the node journals, and any clusters still up for errors, panics, restarts, OOM kills, failed probes and pods not Ready. A finding not in `test/e2e/log-allow.txt` (lane, component, pattern and a one-line reason) fails the lane when `KUBEHENGE_E2E_LOG_SCAN` is `fail`. That is its default and its value in `e2e-try.yml`, except in pull requests. There it is `warn`, so the findings go to the job log and summary while the lane goes on. The whole scan is uploaded as `e2e-log-scan-<lane>`. `make rescan RUN=<run id>` matches a run's saved scans against the current allow-list. `test/unit/log-scan.sh` tests it.
+Right before it tears its clusters down, each lane (`test/e2e/log-scan.sh`) scans the logs of the clusters it holds (every pod's current and previous containers) and their Warning events, so a passing lane is scanned as fully as a failing one. `test/e2e/ci/scan.sh` then scans what the lane leaves, the appliance's journal and the node journals, and any clusters still up for errors, panics, restarts, OOM kills, failed probes and pods not Ready. `test/e2e/log-allow.txt` (lane, component, pattern and a one-line reason) names the findings that are known. Any other finding fails the lane when it is one of these:
+
+- an error, or a warning event on a cluster, of Kubehenge's own
+- a panic or another crash
+- an OOM kill
+- a second restart of the same container
+- a pod not Ready at the end
+
+Any other line of a component that Kubehenge only installs is reported and fails nothing. The `reported` job of a nightly run or a dispatch gathers these lines from every lane in one list, in its summary and in the artifact `e2e-reported`. Read the list after each full run: a line that shows a fault gets a fix.
+
+`KUBEHENGE_E2E_LOG_SCAN` is `fail` by default and in `e2e-try.yml`, except in pull requests. There it is `warn`, so what would fail goes to the job log and summary while the lane goes on. The whole scan is uploaded as `e2e-log-scan-<lane>`. `make rescan RUN=<run id>` matches a run's saved scans against the current allow-list. `test/unit/log-scan.sh` tests it.
 
 The appliance upgrade test also creates an RKE2 cluster on the published release, upgrades the appliance, grows the cluster by a worker, and runs the checks. The website build asserts that `releases/index.json` verifies with the release key and names the newest release.
 
@@ -395,7 +405,7 @@ Proxmox VE's own downloads do not pass through the proxy, and the Site CA does n
 
 A machine whose KVM lacks pause-loop exiting hands its test to a fresh one, up to three times. There, guests that outnumber its CPUs starve each other whatever their sizes. The checks that nothing restarts would only measure the machine. A test still on such a machine at the fourth try runs there with restarts reported, not failed (`KUBEHENGE_E2E_RESTARTS=report`).
 
-A try whose runner GitHub stops or loses never runs its last step. The next try then runs the test again on a fresh machine. A test that fails ends its lane at once, unless the guard's record shows the runner ran short of memory, either a minute under the memory floor or pressure past its limit. The next try then runs the test again, up to the fourth, which runs wherever it lands. The failed try stays a failed job with its own log.
+A try whose runner GitHub stops or loses never runs its last step. The next try then runs the test again on a fresh machine. A test that fails ends its lane at once, unless the guard's record shows the runner ran short of memory, either a minute under the memory floor or pressure past its limit. The next try then runs the test again, up to the fourth, which runs wherever it lands. The failed try stays a failed job with its own log, and GitHub shows the whole run as failed. The `e2e` job judges each lane by its last try, for a pull request and for a release.
 
 ### The Actions cache
 
