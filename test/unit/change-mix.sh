@@ -1,7 +1,7 @@
 #!/bin/sh
 # Unit test of test/e2e/ci/change-mix-draw.sh, which draws the change-mix lane's distribution and
 # changes: the draw is stable for a seed, differs across seeds, takes three distinct changes that
-# apply to the distribution, and over 60 seeds every change meets every distribution.
+# apply to the distribution, and over 60 seeds every change meets every distribution it applies to.
 #
 #   test/unit/change-mix.sh
 set -eu
@@ -56,7 +56,7 @@ first_distribution=${mix_distribution}
 change_mix_draw 1
 if [ "${mix_distribution}" != "${first_distribution}" ]; then ok; else bad "seeds 0 and 1 draw the same distribution"; fi
 
-# Every change meets every distribution within the 60 seeds.
+# Every change meets every distribution it applies to within the 60 seeds.
 for distribution in kubeadm rke2 k3s talos; do
     for change in ${change_mix_all}; do
         # shellcheck disable=SC2310 # its status is the answer.
