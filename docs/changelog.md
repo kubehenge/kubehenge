@@ -4,17 +4,18 @@ Versions follow [Semantic Versioning](https://semver.org/). Before 1.0.0 a minor
 
 ## [Unreleased]
 
-## [0.7.0] - 2026-12-19
+## [0.7.0] - 2026-12-22
 
 ### Before you upgrade
 
-- Backups, snapshots and stored specs fail on an appliance installed with an earlier release, which cannot read its old keys. Install the appliance and the management cluster fresh.
+- A cluster whose certificates come from its own CA gets a new CA and new certificates. Download the CA (**More**, **CA certificate**) and trust it wherever the old one was trusted.
+- Replace every extra recipient of the stored specs (`age1...`) with a post-quantum key (`age1pq1...`, made by `age-keygen -pq`) in the backup settings. Specs that hold Secrets are not stored until then.
 
 ### Highlights
 
 - **Proxmox VE failover:** the appliance, interface, CLI, controller and each cluster's providers move to another node when one stops answering.
 - **Silence:** maintenance silences for health items and alerts, from the interface, CLI or an annotation.
-- **Post-quantum backups:** snapshots and specs are encrypted to age post-quantum keys.
+- **Post-quantum backups:** a new install encrypts snapshots and specs to age post-quantum keys.
 - **Talos templates:** build with no network.
 - **Rebuilt Administration pages:** one width, edits in place, Fix buttons named by what they fix.
 
@@ -60,7 +61,7 @@ Versions follow [Semantic Versioning](https://semver.org/). Before 1.0.0 a minor
 - **Docs:** an upgrade without GitHub or the proxy uses the shell.
 - **Docs:** the k3s CLI examples carry the `+k3s1` suffix and the sample installer output matches the real one.
 - **Docs:** the template CLI route says where it runs and how it signs in. The list of what stays after an add-on is switched off covers every add-on.
-- **Backups:** snapshots and specs are now encrypted to age post-quantum keys, and extra recipients must use one (`age1pq1...`).
+- **Backups:** new keys for snapshots and specs are age post-quantum keys, and extra recipients must use one (`age1pq1...`). Keys made by an earlier release keep working.
 - **Cluster API:** clusters and the management cluster now run Cluster API v1.15.
 - **Installer:** it refuses a Proxmox VE node that is not amd64 at once, with a message.
 - **Talos upgrades:** the `TalosDrainBlocked` warning appears only once pods have refused to leave a node for 5 minutes. A brief eviction hold no longer warns.
@@ -405,6 +406,10 @@ Versions follow [Semantic Versioning](https://semver.org/). Before 1.0.0 a minor
 - **Talos upgrades:** a failed drain or quorum read counts as a try. A finished install is not repeated after a quorum wait.
 - **Management cluster upgrade:** an upgrade that crosses a provider version no longer stalls with a provider left on its old version.
 - **etcd disk slow:** the warning now judges a member's recent syncs, so a slow start no longer keeps it raised for hours on a disk that is fast now.
+- **Health:** a pod no longer shows as failing while its node's kubelet is still starting and has not yet read the cluster's services.
+- **Health:** a control-plane roll no longer warns that one Proxmox VE node runs most control-plane machines while a new machine stands beside the old one.
+- **Health:** a node whose kubelet is restarting no longer shows its clock as off. The check compares each lease with when the API server wrote it, not with the appliance's clock.
+- **Health:** Cilium's own startup taint no longer shows as one the pool does not set.
 - **Firewall:** a node no longer comes up without its network card when the VM firewall is written while it boots. The flag on its network cards now waits two minutes after the VM starts.
 
 ### Removed
