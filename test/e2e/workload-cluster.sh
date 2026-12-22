@@ -709,6 +709,11 @@ available_or_failed() {
     kubectl -n "${ns}" wait --for=condition=Available "cluster/${name}" --timeout=1s > /dev/null 2>&1
 }
 until_true 1200 "cluster ${name} available" available_or_failed
+if [ "${distribution}" = talos ]; then
+    # The default surge puts a fifth VM beside the rolling control plane, which does not fit the runner.
+    kubectl -n "${ns}" patch "cluster/${name}" --type=json -p '[{"op": "add", "path": "/spec/topology/workers/machineDeployments/0/rollout",
+        "value": {"strategy": {"type": "RollingUpdate", "rollingUpdate": {"maxSurge": 0, "maxUnavailable": 1}}}}]'
+fi
 kubectl -n "${ns}" get secret "${name}-kubeconfig" -o jsonpath='{.data.value}' | base64 -d > "${work}/workload"
 case ${distribution} in
     k3s) check_release_mirror "${ns}" "${name}" kthreescontrolplanes ;;
@@ -2450,6 +2455,7 @@ found_restarts() {
 # left out. Why each container ended, and how starved each node has been of CPU, memory and IO over
 # the last minutes, tell a component's fault from nodes too small for the load. A container that
 # restarted after losing its leader lease is not counted: a slow API on a starved runner causes that.
+# Neither is Calico's node agent, which exits once when another write to its Node beats its own.
 restarts_since() {
     if [ -n "${server_unit}" ]; then
         # shellcheck disable=SC2310 # a failed count fails the step.
@@ -2487,8 +2493,8 @@ restarts_since() {
             # shellcheck disable=SC2310 # as above
             previous_log=$(wl -n "${rns}" logs "${rpod}" -c "${rcontainer}" --previous --tail=15 2>&1) || true
             echo "${previous_log}"
-            if printf '%s\n' "${previous_log}" | grep -qE 'Failed to renew lease|leader election lost|Stopped leading'; then
-                echo "${rns}/${rpod} container ${rcontainer} restarted after losing its leader lease to a slow API, and is not counted"
+            if printf '%s\n' "${previous_log}" | grep -qE 'Failed to renew lease|leader election lost|Stopped leading|update conflict: Node\('; then
+                echo "${rns}/${rpod} container ${rcontainer} restarted after losing its leader lease or a write to its Node, and is not counted"
                 echo "${rns}/${rpod}" >> "${work}/lease-lost"
             else
                 echo "${rns}/${rpod}" >> "${work}/other-restarts"

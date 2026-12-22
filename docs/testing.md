@@ -294,7 +294,7 @@ The CPU and requested memory figures are the requests of the pinned charts and d
    - Nothing may restart meanwhile, the control planes' distribution service included. The rebooted worker is the one replaced, which takes its restarts with it.
 7. Upgrade by one minor version.
    - On RKE2 and k3s the old servers refuse the first new server until its cloud-init has ended. Its first start fails and the roll survives it.
-   - On Talos the new machines are cloned from the template of the release the nodes were upgraded to and need no upgrade in place.
+   - On Talos the new machines are cloned from the template of the release the nodes were upgraded to and need no upgrade in place. The worker pool replaces its machine without an extra one, so no fifth VM runs beside the rolling control plane.
 8. Check that every node runs the cluster's node OS (`KUBEHENGE_E2E_NODE_OS`, else the class's default), with SELinux enforcing, `/usr` read-only and no denial in its logs. Talos is skipped.
    - A FIPS node OS (`rocky-10-fips`, on RKE2 with canal) boots every node with `fips=1`.
    - Each of its nodes reads `fips_enabled` as 1, holds the `FIPS` policy and `fips.so` and runs `rke2`, `kubelet` and `containerd` as BoringCrypto builds.
