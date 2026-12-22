@@ -223,3 +223,35 @@ jobs:
             | . != null and .conclusion == "success"
             and ((.name | split(" / ")[2]) as $lane
             | any(.steps[]; .name == $lane and .conclusion == "success"))))' lanes.json > /dev/null
+
+  # The lines of outside components the lanes reported and did not fail on
+  # (test/e2e/log-scan.sh), in one list, to be read after each full run.
+  reported:
+    name: reported
+    needs: [scope, test]
+    if: >-
+      !cancelled() && github.event_name != 'pull_request' && needs.scope.outputs.tests != '[]'
+      && needs.scope.result == 'success'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: e2e-log-scan-*
+          path: ${{ runner.temp }}/scans
+      - run: |
+          test/e2e/ci/reported.sh "$RUNNER_TEMP/scans" > reported.tsv
+          {
+            echo "### Reported, not failing: $(wc -l < reported.tsv) lines of outside components"
+            echo '```text'
+            cut -c1-400 reported.tsv | head -500
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-reported
+          path: reported.tsv
+          retention-days: 90

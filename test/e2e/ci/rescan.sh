@@ -26,12 +26,12 @@ for grouped in "${base}"/in/*/*.grouped; do
     # The first line of the scan beside it names the lane the allow-list was matched for.
     lane=$(sed -n '1s/^log scan of \(.*\): component, kind.*$/\1/p' "${grouped%.grouped}.txt")
     : "${lane:?no lane in ${grouped%.grouped}.txt}"
-    scan_judge "${lane}" "${grouped}" "${here}/../log-allow.txt" "${base}/unallowed" > /dev/null
-    if [ -s "${base}/unallowed" ]; then
+    scan_judge "${lane}" "${grouped}" "${here}/../log-allow.txt" "${base}/failing" "${base}/reported" > /dev/null
+    if [ -s "${base}/failing" ]; then
         printf '%s (%s):\n' "${lane}" "${grouped#"${base}"/in/}"
-        awk -F '\t' '{ printf "  %s: %s: %s (x%s, first %s)\n", $1, $2, $3, $4, $5 }' "${base}/unallowed"
-        total=$((total + $(wc -l < "${base}/unallowed")))
+        awk -F '\t' '{ printf "  %s: %s: %s (x%s, first %s)\n", $1, $2, $3, $4, $5 }' "${base}/failing"
+        total=$((total + $(wc -l < "${base}/failing")))
     fi
 done
-printf '%s findings the current allow-list does not name\n' "${total}"
+printf '%s findings that would still fail\n' "${total}"
 [ "${total}" -eq 0 ]

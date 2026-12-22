@@ -132,7 +132,8 @@ trim() {
 }
 
 # balloon <notes file>: gives each running guest the least memory its balloon may take it down to,
-# once, and notes each in the file with the VM ID and MiB. KUBEHENGE_E2E_BALLOON_FILE (by default
+# once per QEMU process, as a new VM often takes the ID of a deleted one, and notes each in the file
+# with the VM ID and MiB. KUBEHENGE_E2E_BALLOON_FILE (by default
 # balloon.txt in RUNNER_TEMP) holds one "<name pattern> <MiB>" per line, the first pattern a
 # guest's name matches counting, which the workload test writes once it has sized the nodes. Proxmox VE takes memory back from a guest only
 # while the machine is over 80 % memory use, and the guest gives up its page cache first. A guest
@@ -148,7 +149,7 @@ balloon() {
             '' | *[!0-9]*) continue ;;
             *) ;;
         esac
-        eval "done_vm=\${ballooned_${vmid}:-}"
+        eval "done_vm=\${ballooned_${pid}:-}"
         [ -z "${done_vm}" ] || continue
         least=''
         while read -r pattern mib; do
@@ -160,7 +161,7 @@ balloon() {
         done < "${floors}"
         [ -n "${least}" ] || continue
         if timeout -k 5 30 docker exec kubehenge-e2e-pve qm set "${vmid}" --balloon "${least}" < /dev/null > /dev/null 2>&1; then
-            eval "ballooned_${vmid}=1"
+            eval "ballooned_${pid}=1"
             at=$(date -u +%T)
             printf '%s %s %s\n' "${at}" "${vmid}" "${least}" >> "$1"
         fi

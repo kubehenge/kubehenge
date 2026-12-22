@@ -36,6 +36,8 @@ set -eu
 . "$(dirname "$0")/log-scan.sh"
 # shellcheck source=ci/change-mix-draw.sh
 . "$(dirname "$0")/ci/change-mix-draw.sh"
+# shellcheck source=ci/room.sh
+. "$(dirname "$0")/ci/room.sh"
 
 change_mix_seed
 change_mix_draw "${mix_seed}"
@@ -104,16 +106,25 @@ worker_cores=$(printf '%s' "${class_json}" | jq -r --argjson on "${sized_for}" '
     | [(.spec.variables[] | select(.name == "workerMachine") | .schema.openAPIV3Schema.properties.cores.minimum),
         (($node.worker + ($node.workers // 0) + ([$on[] | $addon[.]] | add)) / 1000 | ceil)]
     | max')
-control_plane_memory=$(printf '%s' "${class_json}" | jq -r --argjson on "${sized_for}" --arg cni "${cni}" '
+control_plane_need=$(printf '%s' "${class_json}" | jq -r --argjson on "${sized_for}" --arg cni "${cni}" '
     (.metadata.annotations["kubehenge.dev/addon-control-plane-memory"] // "{}" | fromjson) as $grows
     | (.metadata.annotations["kubehenge.dev/cni-control-plane-memory"] // "{}" | fromjson) as $cnis
     | (.metadata.annotations["kubehenge.dev/node-memory"] | fromjson) as $node
-    | ($node.controlPlane + ([$on[] | $grows[.] // 0] | add) + ($cnis[$cni] // 0)) as $need
-    | [(.metadata.annotations["kubehenge.dev/control-plane-sizes"] | fromjson | map(select(.workers <= 1)) | last | .memoryMiB),
+    | $node.controlPlane + ([$on[] | $grows[.] // 0] | add) + ($cnis[$cni] // 0)')
+control_plane_memory=$(printf '%s' "${class_json}" | jq -r --argjson need "${control_plane_need}" '
+    [(.metadata.annotations["kubehenge.dev/control-plane-sizes"] | fromjson | map(select(.workers <= 1)) | last | .memoryMiB),
         (.spec.variables[] | select(.name == "controlPlaneMachine") | .schema.openAPIV3Schema.properties.memoryMiB.minimum),
         $need]
     | max')
 echo "workers with ${worker_memory} MiB of memory and ${worker_cores} cores, the control plane with ${control_plane_memory} MiB"
+# The balloon floors, as workload-cluster.sh writes them, with those of pool-add's worker.
+if [ -n "${KUBEHENGE_E2E_BALLOON_FILE:-}" ]; then
+    worker_need=$(worker_need_for "${class_json}" "${sized_for}" false "${cni}")
+    balloon_floor "${worker_need}" "${worker_memory}"
+    worker_floor=${floor}
+    balloon_floor "${control_plane_need}" "${control_plane_memory}"
+    printf '%s-md-* %s\n%s-extra-* %s\n%s-* %s\n' "${name}" "${worker_floor}" "${name}" "${worker_floor}" "${name}" "${floor}" > "${KUBEHENGE_E2E_BALLOON_FILE}"
+fi
 
 cni_variable=
 [ -z "${cni}" ] || cni_variable=$(printf '      - name: cni\n        value: %s\n' "${cni}")

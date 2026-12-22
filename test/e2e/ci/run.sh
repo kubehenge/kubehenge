@@ -710,6 +710,7 @@ export KUBECONFIG="${work}/kubeconfig.yaml"
 (umask 077 && tofu -chdir="${work}/mgmt" output -raw talosconfig > "${work}/mgmt/talosconfig")
 
 templates_made
+kubectl wait --for=condition=Discovered extensionconfig/kubehenge --timeout=5m
 
 # Nested vCPUs cost no memory, and with two an RKE2 control plane stopped answering its own lease
 # renewals while everything started.
