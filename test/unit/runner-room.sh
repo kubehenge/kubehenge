@@ -125,6 +125,12 @@ for balloon_test in ${balloon_tests}; do
             use_class "${repo}/charts/kubehenge/templates/kubeadm.yaml"
             at_most "kubeadm's workers' floors are below their size" "${worker}" "${worker_floor}"
             ;;
+        k3s-machines)
+            # At Calico's figure two control planes do not leave the headroom at their floors either.
+            use_class "${repo}/charts/kubehenge/templates/k3s.yaml"
+            at_most "k3s's control planes' floors are below their size" "$((control_plane - 1))" "${control_plane_floor}"
+            ;;
+        change-mix) fits "${balloon_test} on RKE2, a pool added" 1 2 ;;
         rke2-etcd) fits "${balloon_test}, a control plane replaced" 2 1 ;;
         rke2-machines)
             fits "${balloon_test}, a control plane replaced" 2 1
@@ -161,21 +167,25 @@ case ${workers_ready} in
         ;;
 esac
 
-# guests.sh sets a floor once per guest that a pattern names, and none for the management node.
+# guests.sh sets a floor once per guest that a pattern names, a new one with a deleted one's ID too,
+# and none for the management node.
 bin=${root}/bin
-mkdir "${bin}" "${root}/proc" "${root}/proc/7101" "${root}/proc/7102" "${root}/proc/7103"
+mkdir "${bin}" "${root}/proc" "${root}/proc/7101" "${root}/proc/7102" "${root}/proc/7103" "${root}/proc/7104"
 printf -- '-id\000101\000-name\000e2e-rke2-abc12345-xyz\000' > "${root}/proc/7101/cmdline"
 printf -- '-id\000102\000-name\000e2e-rke2-abc12345-md-0-uvw-rst\000' > "${root}/proc/7102/cmdline"
 printf -- '-id\000103\000-name\000kubehenge-mgmt-1\000' > "${root}/proc/7103/cmdline"
+printf -- '-id\000102\000-name\000e2e-rke2-abc12345-new\000' > "${root}/proc/7104/cmdline"
 printf 'MemTotal: 16000000 kB\nMemAvailable: %s kB\n' "$((8192 * 1024))" > "${root}/proc/meminfo"
 printf 'e2e-rke2-abc12345-md-* 1536\ne2e-rke2-abc12345-* 3312\n' > "${root}/balloon.txt"
 cat > "${bin}/docker" << EOF
 #!/bin/sh
 echo "\$*" >> "${root}/asked"
 EOF
-cat > "${bin}/pgrep" << 'EOF'
+cat > "${bin}/pgrep" << EOF
 #!/bin/sh
-printf '7101\n7102\n7103\n'
+worker=7102
+[ "\$(cat "${root}/rounds" 2> /dev/null || echo 0)" -lt 2 ] || worker=7104
+printf '7101\n%s\n7103\n' "\${worker}"
 EOF
 cat > "${bin}/date" << EOF
 #!/bin/sh
@@ -195,10 +205,12 @@ env PATH="${bin}:${PATH}" KUBEHENGE_E2E_GUESTS_PROC="${root}/proc" KUBEHENGE_E2E
 asked=$(cat "${root}/asked" 2> /dev/null || true)
 same "each node is set once, the worker by its name and the control plane by the cluster's" \
     "exec kubehenge-e2e-pve qm set 101 --balloon 3312
-exec kubehenge-e2e-pve qm set 102 --balloon 1536" "${asked}"
+exec kubehenge-e2e-pve qm set 102 --balloon 1536
+exec kubehenge-e2e-pve qm set 102 --balloon 3312" "${asked}"
 notes=$(cat "${root}/guests.txt.balloons")
 same "the notes hold each VM with its floor" "00:00:00 101 3312
-00:00:00 102 1536" "${notes}"
+00:00:00 102 1536
+00:00:30 102 3312" "${notes}"
 summary=$(sh "${guests}" summary "${root}/guests.txt" 2>&1 || true)
 same "the summary lists them" "  101: 3312 MiB, set at 00:00:00" "$(printf '%s\n' "${summary}" | grep '^  101:' || true)"
 

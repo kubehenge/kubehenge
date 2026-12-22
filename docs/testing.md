@@ -304,7 +304,8 @@ The CPU and requested memory figures are the requests of the pinned charts and d
    - Nothing may restart meanwhile, the control planes' distribution service included. The rebooted worker is the one replaced, which takes its restarts with it.
 7. Upgrade by one minor version.
    - On RKE2 and k3s the old servers refuse the first new server until its cloud-init has ended. Its first start fails and the roll survives it.
-   - On Talos the new machines are cloned from the template of the release the nodes were upgraded to and need no upgrade in place. The worker pool replaces its machine without an extra one, so no fifth VM runs beside the rolling control plane.
+   - On Talos the new machines are cloned from the template of the release the nodes were upgraded to and need no upgrade in place.
+   - The worker pool replaces its machine without an extra one, so no fifth VM runs beside the rolling control plane. On k3s, whose workers are small, it keeps the default and adds one first.
 8. Check that every node runs the cluster's node OS (`KUBEHENGE_E2E_NODE_OS`, else the class's default), with SELinux enforcing, `/usr` read-only and no denial in its logs. Talos is skipped.
    - A FIPS node OS (`rocky-10-fips`, on RKE2 with canal) boots every node with `fips=1`.
    - Each of its nodes reads `fips_enabled` as 1, holds the `FIPS` policy and `fips.so` and runs `rke2`, `kubelet` and `containerd` as BoringCrypto builds.
@@ -466,7 +467,7 @@ While the machine has under 2 GiB available, the recorder asks each guest throug
 
 The management node's balloon gives back at most 512 MiB, down to a minimum of 3584 MiB (`KUBEHENGE_E2E_MANAGEMENT_MEMORY_MIN`). Proxmox VE inflates the balloon towards it once the machine passes 80 % memory use.
 
-The nodes of `rke2-etcd`, `rke2-machines`, `appliance-upgrade` (whose cluster is `e2e-upgrade`), `kubeadm` and `talos` have balloons too. Their sizes stay as the class sizes them (4096 MiB for RKE2, the least it documents). The table is for RKE2, and the other classes' minimums follow the same rule from their own figures. Their minimums are the memory Kubehenge's figures say a node needs, plus the 192 MiB the guest's kernel keeps:
+The nodes of `rke2-etcd`, `rke2-machines`, `appliance-upgrade` (whose cluster is `e2e-upgrade`), `kubeadm`, `talos`, `k3s-machines` and `change-mix` have balloons too. Their sizes stay as the class sizes them (4096 MiB for RKE2, the least it documents). The table is for RKE2, and the other classes' minimums follow the same rule from their own figures. Their minimums are the memory Kubehenge's figures say a node needs, plus the 192 MiB the guest's kernel keeps:
 
 | Node | Size (MiB) | Balloon minimum (MiB) |
 | --- | --- | --- |
