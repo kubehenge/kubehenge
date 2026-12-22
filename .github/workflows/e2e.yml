@@ -224,8 +224,8 @@ jobs:
             and ((.name | split(" / ")[2]) as $lane
             | any(.steps[]; .name == $lane and .conclusion == "success"))))' lanes.json > /dev/null
 
-  # The lines of outside components the lanes reported and did not fail on (test/e2e/log-scan.sh), in
-  # one list, to be read after each full run.
+  # The lines of outside components the lanes reported and did not fail on
+  # (test/e2e/log-scan.sh), in one list, to be read after each full run.
   reported:
     name: reported
     needs: [scope, test]
