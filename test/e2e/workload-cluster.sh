@@ -709,6 +709,11 @@ available_or_failed() {
     kubectl -n "${ns}" wait --for=condition=Available "cluster/${name}" --timeout=1s > /dev/null 2>&1
 }
 until_true 1200 "cluster ${name} available" available_or_failed
+if [ "${distribution}" = talos ]; then
+    # The default surge puts a fifth VM beside the rolling control plane, which does not fit the runner.
+    kubectl -n "${ns}" patch "cluster/${name}" --type=json -p '[{"op": "add", "path": "/spec/topology/workers/machineDeployments/0/rollout",
+        "value": {"strategy": {"type": "RollingUpdate", "rollingUpdate": {"maxSurge": 0, "maxUnavailable": 1}}}}]'
+fi
 kubectl -n "${ns}" get secret "${name}-kubeconfig" -o jsonpath='{.data.value}' | base64 -d > "${work}/workload"
 case ${distribution} in
     k3s) check_release_mirror "${ns}" "${name}" kthreescontrolplanes ;;
