@@ -7,7 +7,12 @@
 #   change_mix_draw <seed>  sets mix_distribution and mix_changes (three, in the order they run)
 #
 # The distribution moves on each seed and the changes' places every four, so that over a few weeks
-# every change meets every distribution. A change that cannot be undone leaves its reverse out.
+# every change meets every distribution it is drawn for. A change that cannot be undone leaves its
+# reverse out.
+#
+# RKE2 draws no cis-on, which replaces the control plane and the worker at once, and no workers-up,
+# which would join pool-add's worker. Either makes five machines, and at RKE2's least size, 4 GiB,
+# the runner holds four. rke2-machines scales its workers.
 #
 # Left out of the catalogue: a node image refresh, which needs a second node template and has its own
 # lane (node-image-refresh); a Kubernetes patch upgrade, since the releases the lanes pin hold no
@@ -19,6 +24,10 @@ change_mix_all='cis-on addon-headlamp addon-monitoring firewall-off workers-up p
 
 # change_mix_applies <change> <distribution>
 change_mix_applies() {
+    case $1:$2 in
+        cis-on:rke2 | workers-up:rke2) return 1 ;;
+        *) ;;
+    esac
     case $1 in
         cis-on | addon-headlamp | addon-monitoring | firewall-off | workers-up | pool-add)
             case $2 in
