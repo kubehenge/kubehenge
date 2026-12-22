@@ -2455,6 +2455,7 @@ found_restarts() {
 # left out. Why each container ended, and how starved each node has been of CPU, memory and IO over
 # the last minutes, tell a component's fault from nodes too small for the load. A container that
 # restarted after losing its leader lease is not counted: a slow API on a starved runner causes that.
+# Neither is Calico's node agent, which exits once when another write to its Node beats its own.
 restarts_since() {
     if [ -n "${server_unit}" ]; then
         # shellcheck disable=SC2310 # a failed count fails the step.
@@ -2492,8 +2493,8 @@ restarts_since() {
             # shellcheck disable=SC2310 # as above
             previous_log=$(wl -n "${rns}" logs "${rpod}" -c "${rcontainer}" --previous --tail=15 2>&1) || true
             echo "${previous_log}"
-            if printf '%s\n' "${previous_log}" | grep -qE 'Failed to renew lease|leader election lost|Stopped leading'; then
-                echo "${rns}/${rpod} container ${rcontainer} restarted after losing its leader lease to a slow API, and is not counted"
+            if printf '%s\n' "${previous_log}" | grep -qE 'Failed to renew lease|leader election lost|Stopped leading|update conflict: Node\('; then
+                echo "${rns}/${rpod} container ${rcontainer} restarted after losing its leader lease or a write to its Node, and is not counted"
                 echo "${rns}/${rpod}" >> "${work}/lease-lost"
             else
                 echo "${rns}/${rpod}" >> "${work}/other-restarts"
