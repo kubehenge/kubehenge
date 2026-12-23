@@ -59,8 +59,7 @@ func attachMedium(ctx context.Context, node *proxmox.Node, vm *proxmox.VirtualMa
 	}
 	storage := node.StorageRef(isoStorage)
 	name := mediumName(vm)
-	// No checksum, as with the seed (attachSeed).
-	task, err := storage.UploadWithName("iso", recipe.mediumISO, name)
+	task, err := uploadISO(storage, recipe.mediumISO, name)
 	if err = waitTask(ctx, task, err, transferTimeout); err != nil {
 		return fmt.Errorf("uploading the medium: %w", err)
 	}
