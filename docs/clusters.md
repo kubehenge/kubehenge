@@ -869,7 +869,8 @@ A cluster runs the cluster autoscaler release of its Kubernetes minor version, s
 | 1.33 and older | 1.33.6 |
 | 1.34 | 1.34.5 |
 | 1.35 | 1.35.2 |
-| 1.36 and newer | 1.36.1 |
+| 1.36 | 1.36.1 |
+| 1.37 and newer | 1.37.0 |
 
 ### Where it runs
 
