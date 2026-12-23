@@ -217,6 +217,28 @@ func TestControlPlaneFalseBecauseAMachineIsLeavingIsProgress(t *testing.T) {
 	}
 }
 
+func TestControlPlaneStatusNamingAGoneMachineIsNotAWarning(t *testing.T) {
+	t.Parallel()
+	left := []clusterv1.Machine{rolloutMachine("new", metav1.ConditionTrue)}
+	resized := map[string]any{"type": "Resized", "status": "False", "reason": "ScalingDown", "message": "Scaling down control plane to 1 replicas (actual 2)"}
+	etcd := func(message string) map[string]any {
+		return map[string]any{"type": "EtcdClusterHealthyCondition", "status": "False", "message": "errors found: " + message}
+	}
+	if got, want := whatsOf(controlPlaneItems(t, left, resized, etcd("Following machines are reporting etcd member false: old"))), []string{"progress: Control plane scaling down"}; !slices.Equal(got, want) {
+		t.Errorf("a status naming a gone machine gives %q, want %q", got, want)
+	}
+	for _, message := range []string{
+		"Following machines are reporting etcd member false: new",
+		"Following machines are reporting etcd member false: new, old",
+		"etcd member old does not have a corresponding machine",
+		"etcd member stray does not have a corresponding machine; Following machines are reporting etcd member false: old",
+	} {
+		if got := whatsOf(controlPlaneItems(t, left, resized, etcd(message))); !slices.Contains(got, "warning: Control plane: etcd cluster healthy condition is false") {
+			t.Errorf("%q gives %q, want its warning", message, got)
+		}
+	}
+}
+
 func TestControlPlaneRolloutIsOneItem(t *testing.T) {
 	t.Parallel()
 	items := controlPlaneItems(t, []clusterv1.Machine{rolloutMachine("a", metav1.ConditionTrue), deletedMachine("b", metav1.ConditionTrue)},

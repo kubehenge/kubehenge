@@ -603,8 +603,32 @@ func controlPlaneChange(conds []conditionView) (bool, bool) {
 			changing = true
 			rolling = rolling || conds[i].Type == rollingOutType
 		}
+		changing = changing || resizing(&conds[i])
 	}
 	return rolling, changing
+}
+
+func resizing(cond *conditionView) bool {
+	return cond.Type == "Resized" && cond.Status == string(metav1.ConditionFalse) && changeConditions[cond.Reason]
+}
+
+func underWay(cond *conditionView) (string, bool, bool) {
+	if resizing(cond) {
+		return negativePolarity[cond.Reason], true, true
+	}
+	doing, ok := negativePolarity[cond.Type]
+	return doing, changeConditions[cond.Type], ok
+}
+
+func blamesOnlyGoneMachines(message string, m *managementRead) bool {
+	_, blamed, found := strings.Cut(message, "Following machines are reporting ")
+	_, names, named := strings.Cut(blamed, ": ")
+	if !found || !named || m.machinesErr != nil || strings.Contains(message, ";") {
+		return false
+	}
+	return !slices.ContainsFunc(strings.Split(names, ", "), func(name string) bool {
+		return slices.ContainsFunc(m.machines, func(mc clusterv1.Machine) bool { return mc.Name == name })
+	})
 }
 
 // changeConditions are the control-plane conditions that say machines are being replaced, added or removed.
@@ -706,8 +730,8 @@ func controlPlaneSection(c *clusterv1.Cluster, m *managementRead, now time.Time,
 		if machineSummaries[cond.Type] || !abnormal(cond) {
 			continue
 		}
-		if doing, ok := negativePolarity[cond.Type]; ok {
-			cond.Expected = changeConditions[cond.Type]
+		if doing, expected, ok := underWay(cond); ok {
+			cond.Expected = expected
 			// One rollout is one item, whatever it is made of.
 			if rolling && cond.Type != rollingOutType && cond.Expected {
 				continue
@@ -719,8 +743,7 @@ func controlPlaneSection(c *clusterv1.Cluster, m *managementRead, now time.Time,
 			a.add(severityProgress, sectionControlPlane, "Control plane "+doing, message, cond.Since)
 			continue
 		}
-		// What a machine coming or going leaves unread or unhealthy is part of the change.
-		cond.Expected = explainedByChange(cond.Status, changing, coming)
+		cond.Expected = explainedByChange(cond.Status, changing, coming) || blamesOnlyGoneMachines(cond.Message, m)
 		if cond.Expected {
 			continue
 		}
