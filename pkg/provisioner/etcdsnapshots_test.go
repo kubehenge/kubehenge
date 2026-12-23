@@ -465,7 +465,7 @@ func TestEtcdSnapshotterWaitsWhileTheAPIGivesNoAnswer(t *testing.T) {
 			}
 		})
 	}
-	if err := error(&net.OpError{Op: "dial", Net: "tcp", Err: syscall.ECONNREFUSED}); (&EtcdSnapshotter{}).failure(context.Background(), etcdCluster(`{"enabled":true}`), false, err).Reason != "Failed" {
+	if err := error(&net.OpError{Op: "dial", Net: "tcp", Err: syscall.ECONNREFUSED}); (&EtcdSnapshotter{}).failure(context.Background(), etcdCluster(`{"enabled":true}`), err).Reason != "Failed" {
 		t.Error("a target that refuses reads as etcd not answering")
 	}
 }

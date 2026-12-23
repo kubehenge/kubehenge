@@ -544,7 +544,7 @@ func (s *EtcdSnapshotter) Reconcile(ctx context.Context, req ctrl.Request) (ctrl
 		taken, err = s.take(tctx, cluster, t)
 	}
 	if err != nil {
-		return ctrl.Result{RequeueAfter: etcdSnapshotRetry}, s.record(ctx, cluster, cluster.Annotations[EtcdSnapshotRequestAnnotation], nil, s.failure(ctx, cluster, requested, err))
+		return ctrl.Result{RequeueAfter: etcdSnapshotRetry}, s.record(ctx, cluster, cluster.Annotations[EtcdSnapshotRequestAnnotation], nil, s.failure(ctx, cluster, err))
 	}
 	pruneErr := s.prune(tctx, t, settings.Keep)
 	return s.succeeded(ctx, cluster, &settings, &taken, pruneErr)
@@ -918,7 +918,7 @@ func (ts *ClusterTargets) Open(ctx context.Context, cluster *clusterv1.Cluster, 
 
 // failure holds the next try back and gives the condition of a snapshot not taken. The first
 // scheduled one to find the cluster's API not answering waits, without a warning.
-func (s *EtcdSnapshotter) failure(ctx context.Context, cluster *clusterv1.Cluster, requested bool, err error) *metav1.Condition {
+func (s *EtcdSnapshotter) failure(ctx context.Context, cluster *clusterv1.Cluster, err error) *metav1.Condition {
 	s.mu.Lock()
 	if s.failed == nil {
 		s.failed = map[string]time.Time{}
@@ -929,6 +929,7 @@ func (s *EtcdSnapshotter) failure(ctx context.Context, cluster *clusterv1.Cluste
 	cond := &metav1.Condition{Type: EtcdSnapshotCondition, Status: metav1.ConditionFalse, Reason: "Failed", Message: err.Error()}
 	var reach *etcdReachError
 	have := meta.FindStatusCondition(cluster.Status.Conditions, EtcdSnapshotCondition)
+	_, requested := cluster.Annotations[EtcdSnapshotRequestAnnotation]
 	first := have == nil || have.Status != metav1.ConditionFalse || s.now().Sub(have.LastTransitionTime.Time) < etcdSnapshotRetry
 	if first && !requested && errors.As(err, &reach) && notThereYet(err) {
 		cond.Reason, cond.Message = EtcdSnapshotWaitingForEtcd, unansweredWait+err.Error()
