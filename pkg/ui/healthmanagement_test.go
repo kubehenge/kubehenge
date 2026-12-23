@@ -255,6 +255,27 @@ func TestControlPlaneFalseForAMomentIsProgress(t *testing.T) {
 	}
 }
 
+func TestControlPlaneOutdatedMachinesBeingReplacedAreARollout(t *testing.T) {
+	t.Parallel()
+	ready := []clusterv1.Machine{rolloutMachine("old", metav1.ConditionTrue), rolloutMachine("new", metav1.ConditionTrue)}
+	outdated := func(reason string) map[string]any {
+		return map[string]any{
+			"type": "MachinesSpecUpToDate", "status": "False", "reason": reason,
+			"message":            "Rolling 1 replicas with outdated spec (1 replicas up to date)",
+			"lastTransitionTime": rolloutNow.Add(-10 * time.Minute).Format(time.RFC3339),
+		}
+	}
+	resized := map[string]any{"type": "Resized", "status": "False", "reason": "ScalingDown"}
+	for reason, want := range map[string][]string{
+		"RollingUpdateInProgress": {"progress: Control plane rolling out"},
+		"SomethingElse":           {"warning: Control plane: machines spec up to date is false", "progress: Control plane scaling down"},
+	} {
+		if got := whatsOf(controlPlaneItems(t, ready, outdated(reason), resized)); !slices.Equal(got, want) {
+			t.Errorf("reason %s gives %q, want %q", reason, got, want)
+		}
+	}
+}
+
 func TestControlPlaneRolloutIsOneItem(t *testing.T) {
 	t.Parallel()
 	items := controlPlaneItems(t, []clusterv1.Machine{rolloutMachine("a", metav1.ConditionTrue), deletedMachine("b", metav1.ConditionTrue)},
