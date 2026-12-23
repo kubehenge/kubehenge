@@ -128,6 +128,13 @@ func TestPreflightRefusesStoragesTheBuildCannotUseBeforeDownloading(t *testing.T
 			"needs Datastore.AllocateTemplate and Datastore.Allocate on /storage/isos",
 		},
 		{
+			"no local storage for the downloaded image",
+			[]map[string]any{storageOf("local-lvm", "images")},
+			writable,
+			Builder{},
+			"storage local is not on node pve1 or not visible to the builder's token. Choose another storage for the downloaded image, or pass --import-storage",
+		},
+		{
 			"no storage for ISO images",
 			[]map[string]any{storageOf("local", "import"), storageOf("local-lvm", "images")},
 			writable,

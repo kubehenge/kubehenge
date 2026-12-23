@@ -168,6 +168,8 @@ func (b *Builder) preflight(ctx context.Context, t *Template) ([]nodeStorage, er
 	for _, check := range []struct{ name, content string }{{b.ImportStorage, "import"}, {b.Storage, "images"}} {
 		s, ok := find(check.name)
 		switch {
+		case !ok && check.name == b.ImportStorage:
+			return nil, lasting(fmt.Errorf("storage %s is not on node %s or not visible to the builder's token. Choose another storage for the downloaded image, or pass --import-storage", check.name, b.Node))
 		case !ok:
 			return nil, lasting(fmt.Errorf("storage %s is not on node %s or not visible to the builder's token", check.name, b.Node))
 		case !s.takes(check.content):
