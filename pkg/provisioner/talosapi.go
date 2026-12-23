@@ -401,7 +401,7 @@ func (n *talosNode) Close() error {
 }
 
 func (n *talosNode) pullAndInstall(ctx context.Context, image string, heard func()) error {
-	pull, err := n.c.ImageClient.Pull(ctx, &machine.ImageServicePullRequest{Containerd: systemContainerd, ImageRef: image})
+	pull, err := n.c.ImageService().Pull(ctx, &machine.ImageServicePullRequest{Containerd: systemContainerd, ImageRef: image})
 	if err != nil {
 		return &talosPullError{fmt.Errorf("%s: pulling %s: %w", n.address, image, err)}
 	}
@@ -422,7 +422,7 @@ func (n *talosNode) pullAndInstall(ctx context.Context, image string, heard func
 	if name == "" {
 		return fmt.Errorf("%s: pulling %s named no image", n.address, image)
 	}
-	upgrade, err := n.c.LifecycleClient.Upgrade(ctx, &machine.LifecycleServiceUpgradeRequest{
+	upgrade, err := n.c.LifecycleService().Upgrade(ctx, &machine.LifecycleServiceUpgradeRequest{
 		Containerd: systemContainerd, Source: &machine.InstallArtifactsSource{ImageName: name},
 	})
 	if err != nil {
