@@ -3,20 +3,25 @@ package provisioner
 import (
 	"context"
 	"crypto/x509"
+	"errors"
 	"net"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
 
 	certificatesv1 "k8s.io/api/certificates/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/client-go/tools/events"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 )
 
 // drained is the events recorded so far.
@@ -236,6 +241,58 @@ func TestGatewayAPIReadySaysWhatItWaitsFor(t *testing.T) {
 	}
 	if cond := run(); cond == nil || cond.Status != metav1.ConditionTrue || cond.Reason != GatewayAPIRecordedReason || cond.Message != "release v1.6.3" {
 		t.Errorf("recorded: %+v", cond)
+	}
+}
+
+// While the only control plane is replaced, the cluster's API gives no answer. The Gateway API and
+// Rancher steps wait then, and fail only on an answer that refuses.
+func TestStepsWaitWhileAnAPIGivesNoAnswer(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		err              error
+		gateway, rancher string
+	}{
+		"refused":   {errors.New("failed to get server groups: dial tcp 10.0.0.20:6443: connect: connection refused"), GatewayAPIWaitingReason, RancherWaitingReason},
+		"too late":  {&url.Error{Op: "Get", URL: "https://10.0.0.20:6443/api", Err: context.DeadlineExceeded}, GatewayAPIWaitingReason, RancherWaitingReason},
+		"forbidden": {apierrors.NewForbidden(schema.GroupResource{Resource: "secrets"}, "", errors.New("no")), GatewayAPIFailedReason, RancherFailedReason},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			c := initialisedCluster(true)
+			_, kube := newReconciler(t, &fakeCloud{}, c)
+			workload := interceptor.NewClient(fake.NewClientBuilder().WithScheme(remoteScheme).Build(), interceptor.Funcs{
+				Get: func(context.Context, client.WithWatch, client.ObjectKey, client.Object, ...client.GetOption) error {
+					return tc.err
+				},
+				List: func(context.Context, client.WithWatch, client.ObjectList, ...client.ListOption) error { return tc.err },
+			})
+			r := &GatewayAPIReconciler{
+				Client: kube, ClassNamespace: "kubehenge-system", Bundle: testGatewayAPI(t),
+				Remotes: &Remotes{byCluster: map[string]remote{remoteKey(c): {client: workload, until: time.Now().Add(time.Hour)}}},
+			}
+			if _, err := r.Reconcile(t.Context(), ctrl.Request{NamespacedName: client.ObjectKeyFromObject(c)}); (err == nil) != (tc.gateway == GatewayAPIWaitingReason) {
+				t.Errorf("the Gateway API reconciler returned %v", err)
+			}
+			if cond := clusterCondition(t, kube, c, GatewayAPIReadyCondition); cond == nil || cond.Status != metav1.ConditionFalse ||
+				cond.Reason != tc.gateway || !strings.Contains(cond.Message, tc.err.Error()) {
+				t.Errorf("Gateway API: %+v", cond)
+			}
+
+			web := availableNow(clusterWithRancher("one", false))
+			f := newRancherFixture(t, web, &interceptor.Funcs{Get: func(ctx context.Context, c client.WithWatch, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
+				if key.Namespace == rancherWorkspace {
+					return tc.err
+				}
+				return c.Get(ctx, key, obj, opts...)
+			}})
+			if _, err := f.reconcile(t, web); err == nil {
+				t.Error("the registrar kept the error to itself")
+			}
+			if cond := clusterCondition(t, f.kube, web, RancherRegisteredCondition); cond == nil || cond.Status != metav1.ConditionFalse ||
+				cond.Reason != tc.rancher || !strings.Contains(cond.Message, tc.err.Error()) {
+				t.Errorf("Rancher: %+v", cond)
+			}
+		})
 	}
 }
 

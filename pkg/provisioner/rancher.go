@@ -212,6 +212,8 @@ func (r *Registrar) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resul
 	var cond *metav1.Condition
 	switch {
 	case !reg.registers:
+	case notThereYet(err):
+		cond = &metav1.Condition{Status: metav1.ConditionFalse, Reason: RancherWaitingReason, Message: unansweredWait + "registering with Rancher: " + err.Error()}
 	case err != nil:
 		cond = &metav1.Condition{Status: metav1.ConditionFalse, Reason: RancherFailedReason, Message: "registering with Rancher: " + err.Error()}
 	case reg.wait != "":
