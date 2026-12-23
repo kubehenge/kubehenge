@@ -412,6 +412,10 @@ Versions follow [Semantic Versioning](https://semver.org/). Before 1.0.0 a minor
 - **Health:** the Gateway API and Rancher registration show as waiting, not failed, while a cluster's API gives no answer, such as while its only control plane is replaced.
 - **Health:** a control plane condition that is false for less than two minutes shows as a change in progress, not as a warning.
 - **Health:** a k3s, RKE2 or Talos control-plane roll no longer warns that the machines are out of date in the moment between the new machine being ready and the old one leaving.
+- **Health:** a pool that waits for the node of a new machine shows as scaling, not as "not available". A pool being removed says so.
+- **Health:** a control-plane roll no longer warns about etcd or the control plane's components while the last word on them is about a machine that has left, or just after the new machine is ready.
+- **Health:** a node whose Talos is upgraded in place no longer shows as cordoned or not ready while it reboots.
+- **Health:** a pod that crashed after its cluster's API was away, and an installed add-on that is not ready for a moment, show as a change in progress first. A crash loop counts as an error after two minutes, an add-on as a warning after five.
 - **etcd snapshots:** a scheduled snapshot that falls due while the cluster's API gives no answer is tried again 15 minutes later, and warns only if there is still no answer then.
 - **Health:** a node whose kubelet is restarting no longer shows its clock as off. The check compares each lease with when the API server wrote it, not with the appliance's clock.
 - **Health:** Cilium's own startup taint no longer shows as one the pool does not set.

@@ -241,15 +241,22 @@ func (s *Server) readExtras(read func(*error, func(context.Context) error), kube
 	}
 }
 
+// changeChecks are the readiness checks that fail for a moment while etcd's members or the API servers change.
+var changeChecks = map[string]bool{"etcd": true, "etcd-readiness": true, "shutdown": true}
+
 // readinessAttention lists the API server's failing readiness checks, such as etcd's.
-func readinessAttention(wl *workloadRead, a *attention) {
+func readinessAttention(wl *workloadRead, changing bool, a *attention) {
 	for line := range strings.Lines(wl.readyz) {
 		check, ok := strings.CutPrefix(strings.TrimSpace(line), "[-]")
 		if !ok {
 			continue
 		}
 		name, _, _ := strings.Cut(check, " ")
-		a.add(severityError, sectionControlPlane, "API server check "+name+" failing", strings.TrimSpace(check), time.Time{})
+		severity := severityError
+		if changing && changeChecks[name] {
+			severity = severityProgress
+		}
+		a.add(severity, sectionControlPlane, "API server check "+name+" failing", strings.TrimSpace(check), time.Time{})
 	}
 }
 
@@ -320,6 +327,11 @@ func podProblem(p *corev1.Pod, now time.Time) (podView, bool) {
 		if unwell == "" && containerProblem(cs, &v, now) {
 			unwell = cs.Name
 		}
+	}
+	// A pod that was well until a moment ago often comes back by itself, such as after the API server was away.
+	if ready := podCondition(p, corev1.PodReady); v.Reason == "CrashLoopBackOff" && ready != nil &&
+		ready.Status != corev1.ConditionTrue && now.Sub(ready.LastTransitionTime.Time) < settling {
+		v.Severity = severityProgress
 	}
 	if unwell == "" && !phaseProblem(p, statuses, &v, now) {
 		if !starting(p, now) {
