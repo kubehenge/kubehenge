@@ -157,7 +157,7 @@ func TestHealthShowsEtcdSnapshotsFailingAfterOneInterval(t *testing.T) {
 			}
 			continue
 		}
-		if len(got) != 1 || got[0].What != "etcd snapshots failing" || got[0].Message != "the volume is offline" || got[0].Severity != severityWarning {
+		if len(got) != 1 || got[0].What != "etcd snapshots failing" || got[0].Message != "the volume is offline" || got[0].Severity != severityWarning || got[0].Section != sectionBackups {
 			t.Errorf("%s: %+v", c.name, got)
 		}
 	}

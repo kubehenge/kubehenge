@@ -410,6 +410,8 @@ Versions follow [Semantic Versioning](https://semver.org/). Before 1.0.0 a minor
 - **Health:** a control-plane roll no longer warns that one Proxmox VE node runs most control-plane machines while a new machine stands beside the old one.
 - **Health:** a k3s control-plane roll no longer warns about the machine it has just removed, and its scaling shows as a change in progress.
 - **Health:** the Gateway API and Rancher registration show as waiting, not failed, while a cluster's API gives no answer, such as while its only control plane is replaced.
+- **Health:** a control plane condition that is false for less than two minutes shows as a change in progress, not as a warning.
+- **etcd snapshots:** a scheduled snapshot that falls due while the cluster's API gives no answer is tried again 15 minutes later, and warns only if there is still no answer then.
 - **Health:** a node whose kubelet is restarting no longer shows its clock as off. The check compares each lease with when the API server wrote it, not with the appliance's clock.
 - **Health:** Cilium's own startup taint no longer shows as one the pool does not set.
 - **Firewall:** a node no longer comes up without its network card when the VM firewall is written while it boots. The flag on its network cards now waits two minutes after the VM starts.

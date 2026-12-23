@@ -76,7 +76,7 @@ func etcdSnapshotAttention(c *clusterv1.Cluster, now time.Time, a *attention) {
 	if err != nil || now.Sub(cond.LastTransitionTime.Time) <= interval {
 		return
 	}
-	a.add(severityWarning, sectionVolumes, "etcd snapshots failing", cond.Message, cond.LastTransitionTime.Time)
+	a.add(severityWarning, sectionBackups, "etcd snapshots failing", cond.Message, cond.LastTransitionTime.Time)
 }
 
 // defragRefusal says why an etcd defragmentation cannot be asked for now, or returns "".

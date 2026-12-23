@@ -12,11 +12,13 @@ import (
 	"io"
 	"maps"
 	"math/rand/v2"
+	"net"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -27,6 +29,7 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/client-go/tools/events"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -422,6 +425,48 @@ func TestEtcdSnapshotterRefusesAStreamCutOff(t *testing.T) {
 	res = reconcileEtcd(t, s)
 	if etcd.calls.Load() != 1 || res.RequeueAfter != 4*time.Minute {
 		t.Errorf("%d snapshots, next in %s", etcd.calls.Load(), res.RequeueAfter)
+	}
+}
+
+// The first scheduled snapshot to find the API not answering waits without a warning. One asked for,
+// one etcd refuses and one the target refuses warn.
+func TestEtcdSnapshotterWaitsWhileTheAPIGivesNoAnswer(t *testing.T) {
+	t.Parallel()
+	refused := &net.OpError{Op: "dial", Net: "tcp", Err: syscall.ECONNREFUSED}
+	for name, tc := range map[string]struct {
+		err    error
+		asked  bool
+		reason string
+	}{
+		"scheduled": {refused, false, EtcdSnapshotWaitingForEtcd},
+		"asked for": {refused, true, "Failed"},
+		"forbidden": {errors.New("pods is forbidden"), false, "Failed"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			c := etcdCluster(`{"enabled":true,"target":"store"}`)
+			c.CreationTimestamp = metav1.NewTime(etcdNow.Add(-24 * time.Hour))
+			if tc.asked {
+				c = withRequest(c)
+			}
+			f := newEtcdFixture(t, c)
+			s := f.snapshotter(&fakeEtcd{err: tc.err}, etcdNow)
+			recorder := events.NewFakeRecorder(4)
+			s.Events = recorder
+			if res := reconcileEtcd(t, s); res.RequeueAfter != etcdSnapshotRetry {
+				t.Errorf("next look in %s", res.RequeueAfter)
+			}
+			cond := meta.FindStatusCondition(f.cluster().Status.Conditions, EtcdSnapshotCondition)
+			if cond == nil || cond.Status != metav1.ConditionFalse || cond.Reason != tc.reason || !strings.Contains(cond.Message, "reaching etcd: "+tc.err.Error()) {
+				t.Errorf("condition %+v", cond)
+			}
+			if warned := len(recorder.Events) > 0; warned != (tc.reason == "Failed") {
+				t.Errorf("warned %v", warned)
+			}
+		})
+	}
+	if err := error(&net.OpError{Op: "dial", Net: "tcp", Err: syscall.ECONNREFUSED}); (&EtcdSnapshotter{}).failure(context.Background(), etcdCluster(`{"enabled":true}`), false, err).Reason != "Failed" {
+		t.Error("a target that refuses reads as etcd not answering")
 	}
 }
 

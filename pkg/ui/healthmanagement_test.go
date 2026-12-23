@@ -239,6 +239,19 @@ func TestControlPlaneStatusNamingAGoneMachineIsNotAWarning(t *testing.T) {
 	}
 }
 
+func TestControlPlaneFalseForAMomentIsProgress(t *testing.T) {
+	t.Parallel()
+	for since, want := range map[time.Duration]string{
+		time.Second: "progress: Control plane: etcd cluster healthy condition is false",
+		settling:    "warning: Control plane: etcd cluster healthy condition is false",
+	} {
+		etcd := map[string]any{"type": "EtcdClusterHealthyCondition", "status": "False", "lastTransitionTime": rolloutNow.Add(-since).Format(time.RFC3339)}
+		if got := whatsOf(controlPlaneItems(t, []clusterv1.Machine{rolloutMachine("a", metav1.ConditionTrue)}, etcd)); !slices.Equal(got, []string{want}) {
+			t.Errorf("false for %s gives %q, want %q", since, got, want)
+		}
+	}
+}
+
 func TestControlPlaneRolloutIsOneItem(t *testing.T) {
 	t.Parallel()
 	items := controlPlaneItems(t, []clusterv1.Machine{rolloutMachine("a", metav1.ConditionTrue), deletedMachine("b", metav1.ConditionTrue)},
