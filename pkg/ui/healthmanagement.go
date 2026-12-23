@@ -612,6 +612,14 @@ func resizing(cond *conditionView) bool {
 	return cond.Type == "Resized" && cond.Status == string(metav1.ConditionFalse) && changeConditions[cond.Reason]
 }
 
+func underWay(cond *conditionView) (string, bool, bool) {
+	if resizing(cond) {
+		return negativePolarity[cond.Reason], true, true
+	}
+	doing, ok := negativePolarity[cond.Type]
+	return doing, changeConditions[cond.Type], ok
+}
+
 func blamesOnlyGoneMachines(message string, m *managementRead) bool {
 	_, blamed, found := strings.Cut(message, "Following machines are reporting ")
 	_, names, named := strings.Cut(blamed, ": ")
@@ -722,8 +730,8 @@ func controlPlaneSection(c *clusterv1.Cluster, m *managementRead, now time.Time,
 		if machineSummaries[cond.Type] || !abnormal(cond) {
 			continue
 		}
-		if doing, ok := negativePolarity[cond.Type]; ok {
-			cond.Expected = changeConditions[cond.Type]
+		if doing, expected, ok := underWay(cond); ok {
+			cond.Expected = expected
 			// One rollout is one item, whatever it is made of.
 			if rolling && cond.Type != rollingOutType && cond.Expected {
 				continue
@@ -733,13 +741,6 @@ func controlPlaneSection(c *clusterv1.Cluster, m *managementRead, now time.Time,
 				message = rolloutMessage(c, coming, message)
 			}
 			a.add(severityProgress, sectionControlPlane, "Control plane "+doing, message, cond.Since)
-			continue
-		}
-		if resizing(cond) {
-			cond.Expected = true
-			if !rolling {
-				a.add(severityProgress, sectionControlPlane, "Control plane "+negativePolarity[cond.Reason], cond.Message, cond.Since)
-			}
 			continue
 		}
 		cond.Expected = explainedByChange(cond.Status, changing, coming) || blamesOnlyGoneMachines(cond.Message, m)
