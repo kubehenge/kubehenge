@@ -14,6 +14,9 @@ import (
 // peerWait is how long a controller waits before it looks again at a peer that is not there yet.
 const peerWait = 15 * time.Second
 
+// unansweredWait starts the message of a step that waits for a peer that is not there yet.
+const unansweredWait = "waits for an answer: "
+
 // notThereMarks are the texts of a failure to reach a peer, for the errors that carry them as text
 // only: a discovery failure, a webhook call, and a refusal that Windows words differently.
 var notThereMarks = []string{"connection refused", "actively refused", "no route to host", "i/o timeout", "no endpoints available for service"}

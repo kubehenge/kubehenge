@@ -168,6 +168,10 @@ func etcdCredentialMissing(ctx context.Context, c client.Reader, cluster *cluste
 // that says so.
 const EtcdSnapshotWaitingForKey = "WaitingForKey"
 
+// EtcdSnapshotWaitingForEtcd is the reason of the snapshot condition while the cluster's API gives a
+// scheduled snapshot no answer.
+const EtcdSnapshotWaitingForEtcd = "WaitingForEtcd"
+
 // checkSharedTarget holds etcd snapshots and backups that are both on to one target. Both are
 // written with the one access key the cluster has, which reaches one store. A cluster already on two
 // targets is refused only once it changes either.
@@ -540,14 +544,7 @@ func (s *EtcdSnapshotter) Reconcile(ctx context.Context, req ctrl.Request) (ctrl
 		taken, err = s.take(tctx, cluster, t)
 	}
 	if err != nil {
-		reason := "Failed"
-		if errors.Is(err, ErrVolumeFull) {
-			reason = EtcdSnapshotVolumeFull
-		}
-		s.failure(ctx, cluster, err)
-		return ctrl.Result{RequeueAfter: etcdSnapshotRetry}, s.record(ctx, cluster, cluster.Annotations[EtcdSnapshotRequestAnnotation], nil, &metav1.Condition{
-			Type: EtcdSnapshotCondition, Status: metav1.ConditionFalse, Reason: reason, Message: err.Error(),
-		})
+		return ctrl.Result{RequeueAfter: etcdSnapshotRetry}, s.record(ctx, cluster, cluster.Annotations[EtcdSnapshotRequestAnnotation], nil, s.failure(ctx, cluster, err))
 	}
 	pruneErr := s.prune(tctx, t, settings.Keep)
 	return s.succeeded(ctx, cluster, &settings, &taken, pruneErr)
@@ -732,6 +729,13 @@ func (s *EtcdSnapshotter) take(ctx context.Context, cluster *clusterv1.Cluster, 
 	return takeEtcdSnapshot(ctx, s.Etcd, s.now(), cluster, t)
 }
 
+// etcdReachError is a failure to reach etcd, apart from one of the target.
+type etcdReachError struct{ err error }
+
+func (e *etcdReachError) Error() string { return "reaching etcd: " + e.err.Error() }
+
+func (e *etcdReachError) Unwrap() error { return e.err }
+
 // takeEtcdSnapshot snapshots the cluster's etcd from etcd into target t, named for at.
 func takeEtcdSnapshot(ctx context.Context, etcd EtcdSource, at time.Time, cluster *clusterv1.Cluster, t *ClusterTarget) (EtcdSnapshot, error) {
 	identity, err := t.EtcdIdentity()
@@ -740,7 +744,7 @@ func takeEtcdSnapshot(ctx context.Context, etcd EtcdSource, at time.Time, cluste
 	}
 	stream, err := etcd.Snapshot(ctx, cluster)
 	if err != nil {
-		return EtcdSnapshot{}, fmt.Errorf("reaching etcd: %w", err)
+		return EtcdSnapshot{}, &etcdReachError{err}
 	}
 	defer func() { _ = stream.Close() }()
 	version := oldestControlPlaneVersion(cluster)
@@ -912,7 +916,9 @@ func (ts *ClusterTargets) Open(ctx context.Context, cluster *clusterv1.Cluster, 
 	}, nil
 }
 
-func (s *EtcdSnapshotter) failure(ctx context.Context, cluster *clusterv1.Cluster, err error) {
+// failure holds the next try back and gives the condition of a snapshot not taken. The first
+// scheduled one to find the cluster's API not answering waits, without a warning.
+func (s *EtcdSnapshotter) failure(ctx context.Context, cluster *clusterv1.Cluster, err error) *metav1.Condition {
 	s.mu.Lock()
 	if s.failed == nil {
 		s.failed = map[string]time.Time{}
@@ -920,7 +926,20 @@ func (s *EtcdSnapshotter) failure(ctx context.Context, cluster *clusterv1.Cluste
 	s.failed[string(cluster.UID)] = s.now()
 	s.mu.Unlock()
 	ctrl.LoggerFrom(ctx).Info("etcd snapshot failed", "error", err.Error())
+	cond := &metav1.Condition{Type: EtcdSnapshotCondition, Status: metav1.ConditionFalse, Reason: "Failed", Message: err.Error()}
+	var reach *etcdReachError
+	have := meta.FindStatusCondition(cluster.Status.Conditions, EtcdSnapshotCondition)
+	_, requested := cluster.Annotations[EtcdSnapshotRequestAnnotation]
+	first := have == nil || have.Status != metav1.ConditionFalse || s.now().Sub(have.LastTransitionTime.Time) < etcdSnapshotRetry
+	if first && !requested && errors.As(err, &reach) && notThereYet(err) {
+		cond.Reason, cond.Message = EtcdSnapshotWaitingForEtcd, unansweredWait+err.Error()
+		return cond
+	}
+	if errors.Is(err, ErrVolumeFull) {
+		cond.Reason = EtcdSnapshotVolumeFull
+	}
 	s.eventf(cluster, corev1.EventTypeWarning, "EtcdSnapshotFailed", "etcd snapshot failed: %v", err)
+	return cond
 }
 
 // release lets the backup volume sleep again after a snapshot. A request left behind runs out by

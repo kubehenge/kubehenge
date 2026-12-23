@@ -747,7 +747,11 @@ func controlPlaneSection(c *clusterv1.Cluster, m *managementRead, now time.Time,
 		if cond.Expected {
 			continue
 		}
-		a.add(severityWarning, sectionControlPlane, "Control plane: "+camelWords(cond.Type)+" is "+strings.ToLower(cond.Status), cond.Message, cond.Since)
+		severity := severityWarning
+		if now.Sub(cond.Since) < settling {
+			severity = severityProgress
+		}
+		a.add(severity, sectionControlPlane, "Control plane: "+camelWords(cond.Type)+" is "+strings.ToLower(cond.Status), cond.Message, cond.Since)
 	}
 	return v
 }

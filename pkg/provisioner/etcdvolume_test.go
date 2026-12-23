@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"k8s.io/apimachinery/pkg/api/meta"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/tools/events"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 )
@@ -303,11 +304,15 @@ func TestEtcdSnapshotsWaitForASleepingVolume(t *testing.T) {
 	}
 }
 
-// A cluster whose etcd does not answer in its slot fails that snapshot with a condition and an
-// event, lets the volume go, and is tried again later.
+// A cluster whose etcd still does not answer at the second try fails that snapshot with a condition
+// and an event, lets the volume go, and is tried again later.
 func TestEtcdSnapshotsOfAnUnreachableClusterTryAgain(t *testing.T) {
 	t.Parallel()
-	f := newEtcdFixture(t, etcdCluster(`{"enabled":true}`))
+	c := etcdCluster(`{"enabled":true}`)
+	c.Status.Conditions = append(c.Status.Conditions, metav1.Condition{
+		Type: EtcdSnapshotCondition, Status: metav1.ConditionFalse, Reason: EtcdSnapshotWaitingForEtcd, LastTransitionTime: metav1.NewTime(etcdNow.Add(12*time.Hour - etcdSnapshotRetry)),
+	})
+	f := newEtcdFixture(t, c)
 	vol := newFakeVolume()
 	f.targets.Volume = vol
 	etcd := &fakeEtcd{err: errors.New("dial tcp 10.0.0.5:6443: i/o timeout")}

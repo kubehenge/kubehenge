@@ -287,6 +287,8 @@ func (r *GatewayAPIReconciler) reconcileOnce(ctx context.Context, req ctrl.Reque
 	result, waits, err := r.reconcileCluster(ctx, cluster)
 	cond := &metav1.Condition{Status: metav1.ConditionTrue, Reason: GatewayAPIRecordedReason, Message: "release " + cluster.Annotations[gatewayAPIAnnotation]}
 	switch _, recorded := cluster.Annotations[gatewayAPIAnnotation]; {
+	case notThereYet(err):
+		cond = &metav1.Condition{Status: metav1.ConditionFalse, Reason: GatewayAPIWaitingReason, Message: unansweredWait + err.Error()}
 	case err != nil:
 		cond = &metav1.Condition{Status: metav1.ConditionFalse, Reason: GatewayAPIFailedReason, Message: err.Error()}
 	case waits != "":

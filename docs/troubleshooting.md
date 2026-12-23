@@ -786,7 +786,7 @@ Component names are `out_<name>`, with hyphens as underscores. Alloy drops what 
 
 ### etcd snapshots and restores
 
-- **`EtcdSnapshotFailed`**, "etcd snapshot failed: …", means no snapshot was taken, for the reason that follows. The controller tries again 15 minutes later.
+- **`EtcdSnapshotFailed`**, "etcd snapshot failed: …", means no snapshot was taken, for the reason that follows. The controller tries again 15 minutes later. A scheduled snapshot that finds the cluster's API not answering raises this only when the second try gets no answer either.
   - The **Backups** view shows it as the last try's error too.
   - A missing target or credential reads as for backups above.
   - An error from the target means the management cluster does not reach its bucket, or the credential is refused there. One from etcd means the cluster's API server or its etcd did not answer.
