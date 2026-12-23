@@ -225,12 +225,12 @@ locals {
   proxmox_csi_build = {
     upstream = "sergelogvinov/proxmox-csi-plugin"
     package  = "./cmd/controller"
-    release  = "v0.20.0"
-    commit   = "a7aacee7a2144a43be08503068fe0b9caf3d0b4e"
-    # The plugin's own image is built with Go 1.26 on distroless static.
-    go         = "go1.26.12"
+    release  = "v0.23.0"
+    commit   = "36a0a42bbea2779135a8074113e6d065111a8721"
+    # The plugin's own image is built with Go 1.27.
+    go         = "go1.27.5"
     base_image = "gcr.io/distroless/static:nonroot@sha256:e2e927ec666bae08560abb3c55d0659eceabb657f56b6782ab500a9fc7f555e3"
-    image      = "ghcr.io/kubehenge/proxmox-csi-controller@sha256:b9db806b6be119628f05c7c46aa27b9b133543a44345da3ffee60519e34e86c5"
+    image      = "ghcr.io/kubehenge/proxmox-csi-controller@sha256:63a245799ea3fe542923582b67342aac261e213df8222f626b4402c85e441bab"
     # The patched package's tests, which the build runs first. They build on Linux only.
     tests = "./pkg/csi/"
   }

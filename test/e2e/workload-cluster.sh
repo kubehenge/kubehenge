@@ -1748,8 +1748,8 @@ if [ "${KUBEHENGE_E2E_DATASTORE_ALLOCATE:-}" = 1 ]; then
     }
     newest=$(release_of csi-newest)
     held=$(release_of csi)
-    [ -n "${newest}" ] && [ -n "${held}" ] && [ "${newest}" != "${held}" ] ||
-        fail "the controller names no two releases of the CSI plugin: '${newest}' and '${held}'"
+    [ -n "${newest}" ] && [ -n "${held}" ] ||
+        fail "the controller names no release of the CSI plugin for a choice: '${newest}' and '${held}'"
     # allocate_is <true|false>: whether the cluster's token holds Datastore.Allocate on its storage.
     allocate_is() {
         # shellcheck disable=SC2310 # polled; a failed read is a no.
@@ -1792,7 +1792,7 @@ if [ "${KUBEHENGE_E2E_DATASTORE_ALLOCATE:-}" = 1 ]; then
     refused_with "holds Datastore.Allocate on storage ${KUBEHENGE_E2E_STORAGE}" "${KUBEHENGE_E2E_STORAGE}" '{"datastoreAllocate":false}'
     refused_with "Datastore.Allocate is not allowed on storage ${KUBEHENGE_E2E_LOCAL_STORAGE}" "${KUBEHENGE_E2E_LOCAL_STORAGE}" '{"datastoreAllocate":true}'
 
-    step "the CSI plugin's held release again, without Datastore.Allocate"
+    step "the CSI plugin's default release again, without Datastore.Allocate"
     set_variable csi '{"datastoreAllocate":false}'
     until_true 300 "the cluster's token to lose Datastore.Allocate on ${KUBEHENGE_E2E_STORAGE}" allocate_is false
     until_true 900 "the CSI plugin at ${held}" csi_at "${held}"

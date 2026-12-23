@@ -26,10 +26,8 @@ const (
 	prometheusNameLabel   = "operator.prometheus.io/name"
 	alertmanagerNameLabel = "alertmanager"
 
-	// The plugin's held release reads a storage it may not see as one of these. Its client turns
-	// every 403 into "not authorized to access endpoint", whatever Proxmox VE or the proxy said.
-	storageRefused = "storage config: not authorized to access endpoint"
-	storageUnseen  = "storage config: not found"
+	// What the plugin says, after the storage's name, of a storage its token may not see.
+	storageUnseen = " not found or not visible"
 )
 
 // addonClaims are, by add-on, where the claims Kubehenge's releases of the add-ons switched on make
@@ -143,17 +141,14 @@ func ProvisioningFailure(events *corev1.EventList, claim *corev1.PersistentVolum
 }
 
 // namedCause says what the plugin's reason means where Kubehenge knows it: a storage the cluster's
-// token may not see, which the held release names only as refused or not found.
+// token may not see, which the plugin names only as not found or not visible.
 func namedCause(cluster *clusterv1.Cluster, reason string) string {
 	storage, err := variable[string](cluster, "storage")
 	if err != nil || storage == "" {
 		return reason
 	}
 	audit := "needs Datastore.Audit on /storage/" + storage
-	switch {
-	case strings.Contains(reason, storageRefused):
-		return "the cluster's token may not see storage " + storage + " and " + audit
-	case strings.HasSuffix(reason, storageUnseen):
+	if strings.HasSuffix(reason, "storage config "+storage+storageUnseen) {
 		return "storage " + storage + " is not shown to the cluster's token, which " + audit + ", or it does not exist"
 	}
 	return reason

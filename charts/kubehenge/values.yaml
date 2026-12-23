@@ -661,22 +661,18 @@ addons:
         # yamllint disable-line rule:line-length
         # renovate: datasource=docker depName=ghcr.io/sergelogvinov/proxmox-cloud-controller-manager
         tag: v0.16.1@sha256:474dbfd3be5c2e0866e520bc6ddb60b7accef554ca7401488eee35252cdf8734
-  # The CSI plugin's last release that reads a storage's configuration without Datastore.Allocate,
-  # which clusters' tokens do not hold on their storage; Renovate keeps it below v0.21.0
-  # (depType held).
+  # The CSI plugin every cluster runs.
   csiPlugin:
     repository: oci://ghcr.io/sergelogvinov/charts
     chart: proxmox-csi-plugin
-    # yamllint disable-line rule:line-length
-    # renovate: datasource=docker depName=ghcr.io/sergelogvinov/charts/proxmox-csi-plugin depType=held
-    version: 0.5.12@sha256:bbd954924333b2c6dd0a01ed6b347f0798c4ed9f2de99b0c3d0bcef3e9f9efdd
+    # renovate: datasource=docker depName=ghcr.io/sergelogvinov/charts/proxmox-csi-plugin
+    version: 0.5.17@sha256:3bec3459e1aae65df3449094282c83bff850f06a57e27b8d5ae6c8bc74cd7e48
     values:
       controller:
         plugin:
           image:
-            # yamllint disable-line rule:line-length
-            # renovate: datasource=docker depName=ghcr.io/sergelogvinov/proxmox-csi-controller depType=held
-            tag: v0.20.0@sha256:95ef74cce03e89a1706d9b32888a84bf44e0db439c4fe2a4334ce123728d4c3b
+            # renovate: datasource=docker depName=ghcr.io/sergelogvinov/proxmox-csi-controller
+            tag: v0.23.0@sha256:11dcf6c087015b3df5db17fe47bd7a6e499a15471cdbbfdfd53ab52dab83399b
         attacher:
           image:
             # renovate: datasource=docker depName=registry.k8s.io/sig-storage/csi-attacher
@@ -696,9 +692,8 @@ addons:
       node:
         plugin:
           image:
-            # yamllint disable-line rule:line-length
-            # renovate: datasource=docker depName=ghcr.io/sergelogvinov/proxmox-csi-node depType=held
-            tag: v0.20.0@sha256:e0151137a1c5fa4faea9b4622436b203f1dc246ea37a3a77d09d3855c70aabd1
+            # renovate: datasource=docker depName=ghcr.io/sergelogvinov/proxmox-csi-node
+            tag: v0.23.0@sha256:923d079346c411c8f6f64225941638be45a59f61071df9dffadebf97b728fb1b
         driverRegistrar:
           image:
             # yamllint disable-line rule:line-length

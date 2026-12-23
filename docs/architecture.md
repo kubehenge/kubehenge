@@ -230,9 +230,9 @@ Kubehenge's controller instead deletes each released persistent volume's volume 
 
 ### The CSI plugin's release
 
-Every cluster runs the plugin's last release that works with `Datastore.AllocateSpace`. Its newer releases read the storage's configuration, which takes `Datastore.Allocate`. The default release reads it too on a shared storage. The cluster's proxy answers that read from the storage list ([the copy proxy](#the-copy-proxy)).
+Every cluster runs the plugin's newest release. It reads the storage's configuration from the storage list, which takes `Datastore.Audit` or `Datastore.AllocateSpace`.
 
-Where the management cluster allows it (`cluster_datastore_allocate`), a cluster's `csi` variable can choose the newest release. The controller then grants the cluster's user a role on `/storage/<storage>`, unpropagated. The role holds `Datastore.Allocate`, `Datastore.AllocateSpace` and `Datastore.Audit`. It takes the role back when the variable is switched off.
+Where the management cluster allows it (`cluster_datastore_allocate`), a cluster's `csi` variable can choose the newest release with `Datastore.Allocate`. It is the same release for now. The controller then grants the cluster's user a role on `/storage/<storage>`, unpropagated. The role holds `Datastore.Allocate`, `Datastore.AllocateSpace` and `Datastore.Audit`. It takes the role back when the variable is switched off.
 
 The admission webhook and `BeforeClusterCreate` allow that only on a storage the cluster has alone. That excludes:
 
@@ -240,7 +240,7 @@ The admission webhook and `BeforeClusterCreate` allow that only on a storage the
 - those the VM templates have disks on (recorded every 30 seconds on the ClusterClasses as `kubehenge.dev/template-storages`)
 - those another cluster uses
 
-They also refuse any cluster on a storage where another cluster holds the grant. The controller checks the same on every reconcile. When a check fails it takes the grant back, installs the earlier release and records a `DatastoreAllocateRefused` event.
+They also refuse any cluster on a storage where another cluster holds the grant. The controller checks the same on every reconcile. When a check fails it takes the grant back, installs the default release and records a `DatastoreAllocateRefused` event.
 
 ### HA rule labels
 
@@ -266,13 +266,13 @@ Switching snapshots off removes those releases. The proxy stays. Once no copy is
 
 Every cluster runs `kubehenge csi-proxy` from Kubehenge's own image, pinned by digest, as a native sidecar beside the plugin's controller. The plugin's configuration for it, `kube-system/kubehenge-proxmox-proxied`, holds the cluster's own token and points at the proxy on `127.0.0.1:8006`.
 
-The proxy passes every call on to Proxmox VE with that token. It verifies Proxmox VE's certificate against the cluster's CA. A call it cannot do gets status 500, which both of the plugin's releases take as a failure. The default release reads most other statuses as an empty success. It answers three kinds of call itself:
+The proxy passes every call on to Proxmox VE with that token. It verifies Proxmox VE's certificate against the cluster's CA. A call it cannot do gets status 500, which the plugin takes as a failure. It answers three kinds of call itself:
 
 - **A copy**, made with the cluster's token in the steps below.
 - **Deleting a copy**, through the holder (`delete=unusedN`), as the token may not delete storage content.
-- **A storage's configuration**, from the storage list. Proxmox VE shows it singly only to `Datastore.Allocate`. A storage the list does not show gets a refusal that names the storage and `Datastore.Audit`. Only the newest release shows that text. The default release says `not found` or `not authorized to access endpoint`, so the cluster's waiting line names the cause.
+- **A storage's configuration**, from the storage list. Proxmox VE shows it singly only to `Datastore.Allocate`. A storage the list does not show gets a refusal that names the storage and `Datastore.Audit`. The plugin reads the list itself and says `not found or not visible`, so the cluster's waiting line names the cause.
 
-With snapshots, the plugin runs its newest release with the snapshotter sidecar, and the proxy makes copies. Without them the proxy only finds copies made before. Once none is left it reads no copies' records, and a storage's configuration is the only call it answers itself.
+With snapshots, the plugin runs with the snapshotter sidecar, and the proxy makes copies. Without them the proxy only finds copies made before. Once none is left it reads no copies' records, and a storage's configuration is the only call it answers itself.
 
 #### How a copy is made
 

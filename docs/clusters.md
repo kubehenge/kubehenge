@@ -1555,13 +1555,13 @@ The create wizard and the change checks warn when a cluster has fewer workers th
 
 ### The CSI plugin's newest release
 
-By default a cluster runs the last release of the Proxmox VE CSI plugin that needs no more than `Datastore.AllocateSpace` on the cluster's storage. Its newer releases read the storage's configuration and need `Datastore.Allocate` there. That lets the cluster's token delete any volume on that storage and change the storage's definition.
+Every cluster runs the newest release of the Proxmox VE CSI plugin. It reads the storage's configuration from the storage list, which the token may read with `Datastore.Audit` or `Datastore.AllocateSpace`. It needs no `Datastore.Allocate`, which would let the cluster's token delete any volume on that storage and change the storage's definition.
 
-Both releases read a shared storage's configuration when they create a volume, which Proxmox VE shows singly only to `Datastore.Allocate`. The proxy beside the plugin, `kubehenge-csi-proxy` ([volume snapshots](#how-copies-are-made)), answers that read from the storage list, which the token may read with `Datastore.Audit` or `Datastore.AllocateSpace`. Every cluster runs it, so none needs `Datastore.Allocate` for it. In a cluster that takes no snapshots and has no copies left, it reads nothing in the cluster and passes every other call on as it came.
+The proxy beside the plugin, `kubehenge-csi-proxy` ([volume snapshots](#how-copies-are-made)), runs in every cluster. In a cluster that takes no snapshots and has no copies left, it reads nothing in the cluster and passes every other call on as it came.
 
-A claim of monitoring's Prometheus or Alertmanager, or of the logs add-on's Loki, that stays Pending because its volume cannot be made shows on the cluster as `<add-on> has no volume: <reason>`, under the condition `AddonsWaiting` ([troubleshooting.md](troubleshooting.md#add-ons-wait-for-a-volume)). The claim's own event gives the plugin's words. For a storage the token cannot see, the default release says only `not authorized to access endpoint` or `not found` there, so the cluster's line names the storage and `Datastore.Audit` instead.
+A claim of monitoring's Prometheus or Alertmanager, or of the logs add-on's Loki, that stays Pending because its volume cannot be made shows on the cluster as `<add-on> has no volume: <reason>`, under the condition `AddonsWaiting` ([troubleshooting.md](troubleshooting.md#add-ons-wait-for-a-volume)). The claim's own event gives the plugin's words. For a storage the token cannot see, the plugin says only `not found or not visible` there, so the cluster's line names the storage and `Datastore.Audit` instead.
 
-Where the administrator lets clusters choose it ([install-settings.md](install-settings.md#csi-plugin)), a cluster can run the newest release instead. Choose it with **Newest CSI plugin release**, or the `csi` variable's `datastoreAllocate`. Its token then gets `Datastore.Allocate` on the cluster's storage. It loses it again when switched off.
+Where the administrator lets clusters choose it ([install-settings.md](install-settings.md#csi-plugin)), a cluster can give the plugin `Datastore.Allocate`. The release is the same for now. Choose it with **Newest CSI plugin release**, or the `csi` variable's `datastoreAllocate`. Its token then gets `Datastore.Allocate` on the cluster's storage. It loses it again when switched off.
 
 ### Where the newest release is refused
 
@@ -1573,7 +1573,7 @@ The newest release needs a storage of the cluster's own. Kubehenge refuses it on
 
 It also refuses another cluster on a storage a cluster holds it on. Switching it on takes your own `Datastore.Allocate` on the storage.
 
-A refusal can come up after the cluster switched it on, such as a template built on its storage later. The cluster then goes back to the earlier release. `kubectl describe cluster` shows a `DatastoreAllocateRefused` event saying why.
+A refusal can come up after the cluster switched it on, such as a template built on its storage later. The cluster then goes back to the default release. `kubectl describe cluster` shows a `DatastoreAllocateRefused` event saying why.
 
 ### A worker moved to another Proxmox VE node
 
