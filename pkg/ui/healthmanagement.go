@@ -599,13 +599,21 @@ func unstructuredConditionsOf(u *unstructured.Unstructured) []conditionView {
 func controlPlaneChange(conds []conditionView) (bool, bool) {
 	rolling, changing := false, false
 	for i := range conds {
-		if conds[i].Status == string(metav1.ConditionTrue) && changeConditions[conds[i].Type] {
-			changing = true
-			rolling = rolling || conds[i].Type == rollingOutType
-		}
-		changing = changing || resizing(&conds[i])
+		rolling = rolling || rollingOut(&conds[i])
+		changing = changing || rolling || resizing(&conds[i]) ||
+			conds[i].Status == string(metav1.ConditionTrue) && changeConditions[conds[i].Type]
 	}
 	return rolling, changing
+}
+
+func rollingOut(cond *conditionView) bool {
+	switch cond.Type {
+	case rollingOutType:
+		return cond.Status == string(metav1.ConditionTrue)
+	case "MachinesSpecUpToDate":
+		return cond.Status == string(metav1.ConditionFalse) && cond.Reason == "RollingUpdateInProgress"
+	}
+	return false
 }
 
 func resizing(cond *conditionView) bool {
@@ -613,6 +621,9 @@ func resizing(cond *conditionView) bool {
 }
 
 func underWay(cond *conditionView) (string, bool, bool) {
+	if rollingOut(cond) {
+		return negativePolarity[rollingOutType], true, true
+	}
 	if resizing(cond) {
 		return negativePolarity[cond.Reason], true, true
 	}
@@ -733,11 +744,11 @@ func controlPlaneSection(c *clusterv1.Cluster, m *managementRead, now time.Time,
 		if doing, expected, ok := underWay(cond); ok {
 			cond.Expected = expected
 			// One rollout is one item, whatever it is made of.
-			if rolling && cond.Type != rollingOutType && cond.Expected {
+			if rolling && !rollingOut(cond) && cond.Expected {
 				continue
 			}
 			message := cond.Message
-			if cond.Type == rollingOutType {
+			if rollingOut(cond) {
 				message = rolloutMessage(c, coming, message)
 			}
 			a.add(severityProgress, sectionControlPlane, "Control plane "+doing, message, cond.Since)
