@@ -10,6 +10,7 @@ Versions follow [Semantic Versioning](https://semver.org/). Before 1.0.0 a minor
 
 - A cluster whose certificates come from its own CA gets a new CA and new certificates. Download the CA (**More**, **CA certificate**) and trust it wherever the old one was trusted.
 - Replace every extra recipient of the stored specs (`age1...`) with a post-quantum key (`age1pq1...`, made by `age-keygen -pq`) in the backup settings. Specs that hold Secrets are not stored until then.
+- Export the appliance again after replacing an extra recipient, which also replaces an older recovery key.
 
 ### Highlights
 
@@ -23,9 +24,9 @@ Versions follow [Semantic Versioning](https://semver.org/). Before 1.0.0 a minor
 
 - **Interface:** a cluster's page links to the web interfaces of its add-ons that have a host name: Headlamp, Grafana, Rancher, Argo CD and Flux. `kubehenge cluster get` lists them under `webInterfaces`.
 - **Setup:** the egress proxy choice says that add-ons do not trust the proxy's CA.
-- **Clusters:** a GitOps repository over SSH behind a proxy gets a warning, as SSH does not go through the proxy.
+- **kubectl:** warns when a cluster behind a proxy reads its GitOps repository over SSH, as SSH does not go through the proxy.
 - **Setup and `kubehenge appliance settings`:** warn when the proxy has credentials, which clusters do not get, or when a mirror host that looks internal is not in the proxy exceptions.
-- **Clusters:** the webhook warns when a cluster's own mirror host that looks internal would go through the proxy.
+- **kubectl:** warns when a cluster's own mirror host that looks internal would go through the proxy.
 - **Setup:** the check before the apply warns of each outside host the appliance cannot reach, naming the setting that would cover it. A saved mirror covers its host.
 - **CLI:** `cluster credential list`, `set` and `delete` manage a cluster's typed credentials as the interface does. Values come from a file or standard input, never from a flag.
 - **Automatic upgrades:** **New token** and `appliance management-upgrades --new-token` replace the API token in place. The old one is deleted only once the new one signs in.
@@ -55,7 +56,7 @@ Versions follow [Semantic Versioning](https://semver.org/). Before 1.0.0 a minor
 
 - **Management cluster:** its upgrade starts at once after an appliance upgrade, and no longer waits for the upgrade hour.
 - **Management cluster:** the upgrade starts with the first signed-in administrator who holds every right it needs, such as the one for Proxmox VE HA, or with the automatic upgrader.
-- **Certificates:** the ACME settings now say that `dns-01` reaches the DNS provider directly, not through the Setup proxy or the Site CA.
+- **Certificates:** the docs now say that `dns-01` reaches the DNS provider directly, not through the Setup proxy or the Site CA.
 - **Setup:** the proxy exceptions hint names the management nodes' network, and the docs say cluster networks must be listed.
 - **Docs:** the release mirror, the Talos image factory, the cert-manager chart and template build sources are said to need GitHub or the proxy.
 - **Docs:** an upgrade without GitHub or the proxy uses the shell.
@@ -126,7 +127,7 @@ Versions follow [Semantic Versioning](https://semver.org/). Before 1.0.0 a minor
 - **etcd snapshots:** Health now shows "etcd snapshots failing", with the reason, once a cluster's snapshots have failed for longer than the time between two. The warning leads to the Backups view.
 - **GitOps:** Health now shows "Repository not synced" with the engine's message, and notifies you when Argo CD or Flux has not synced the repository for 10 minutes.
 - **Notifications:** a failing management cluster etcd backup is announced once, and again when it succeeds. A snapshot where only deleting older ones failed no longer counts as a failed backup.
-- **Proxy and Site CA:** the interface certificate's ACME requests and the notifications go through the saved proxy, and trust its certificate authority and the Site CA.
+- **Proxy and Site CA:** the interface certificate's ACME requests, webhooks and ntfy go through the saved proxy, and trust its CA and the Site CA. Email connects directly and trusts both.
 - **Proxy and Site CA:** the appliance's backup targets, S3 included, and the Sigstore check of kubeadm templates go through the saved proxy and trust the Site CA.
 - **Clusters:** a VM stopped by hand, or locked by a backup, restore or migration, now keeps its machine from replacement for up to the host outage grace. The `VMsNotRunning` message says when.
 - **Clusters:** a VM moved out of its cluster's pool now shows as `VMLeftPool` and keeps its machine from replacement for up to the host outage grace.
@@ -229,7 +230,7 @@ Versions follow [Semantic Versioning](https://semver.org/). Before 1.0.0 a minor
 - **GitOps:** the forge is asked about a deploy key at most once in 20 seconds, however many ask.
 - **CLI:** `release pin` without `--yes` and `boot-log --refresh` with no answer from the controller now exit non-zero and say why.
 - **CLI:** `cluster list --node` with no match prints an empty list and exits 0. `cluster delete` of a cluster already gone, and an upgrade to the version it runs, say so and exit 0.
-- **CLI:** `appliance settings set` applies nothing when no setting differs. `cluster upgrade` and the certificate commands refuse at once when standard input is no terminal and `--yes` is missing.
+- **CLI:** `cluster upgrade` and the certificate commands refuse at once when standard input is no terminal and `--yes` is missing.
 - **CLI:** a restore or recreate rides out failed polls for 5 minutes. `--timeout` sets the wait of `etcd-backups take` and `restore`, and of `boot-log --refresh`.
 - **CLI:** `appliance etcd-backups take` and `template create` ask again after a failed poll, and say the snapshot or build goes on when they stop.
 - **CLI:** warnings, the upgrade's list and question and a run's log go to standard error. Ctrl+C and SIGTERM print one line and exit 130 and 143.
@@ -238,7 +239,7 @@ Versions follow [Semantic Versioning](https://semver.org/). Before 1.0.0 a minor
 - **CLI:** `cluster create`, `change`, `upgrade` and `delete` wait until the cluster is ready, upgraded or gone, and exit non-zero with the reason on failure. `--no-wait` returns at once.
 - **CLI:** `cluster etcd-snapshots restore` follows the restore the same way.
 - **CLI:** `cluster wait NAME --for ready|upgraded|deleted` waits for a change made elsewhere, such as by GitOps.
-- **CLI:** `appliance upgrade`, `settings set`, `settings apply` and `cancel` wait until the run ends and exit non-zero when it failed or rolled back.
+- **CLI:** `appliance upgrade`, `settings set` and `settings apply` wait until the run ends and exit non-zero when it failed or rolled back. `cancel` waits too.
 - **CLI:** a wait keeps going through errors the controller retries, shows each once and names the last at the timeout. A cluster that is not found ends it at once, as success for `deleted`.
 - **CLI:** a refused API token says to make a new one. A password login that has ended says scripts should use an API token, which lasts a year.
 - **Interface:** the skip link and the reason tips have a background. Field borders are easier to see, and a stale glance is dashed instead of faded.
@@ -411,8 +412,14 @@ Versions follow [Semantic Versioning](https://semver.org/). Before 1.0.0 a minor
 - **Health:** a k3s control-plane roll no longer warns about the machine it has just removed, and its scaling shows as a change in progress.
 - **Health:** the Gateway API and Rancher registration show as waiting, not failed, while a cluster's API gives no answer, such as while its only control plane is replaced.
 - **Health:** a control plane condition that is false for less than two minutes shows as a change in progress, not as a warning.
+- **Health:** a k3s cluster no longer shows etcd as unhealthy for up to 10 minutes after one missed check. The next check comes within two minutes.
 - **Health:** a k3s, RKE2 or Talos control-plane roll no longer warns that the machines are out of date in the moment between the new machine being ready and the old one leaving.
-- **etcd snapshots:** a scheduled snapshot that falls due while the cluster's API gives no answer is tried again 15 minutes later, and warns only if there is still no answer then.
+- **Health:** a pool that waits for the node of a new machine shows as scaling, not as "not available". A pool being removed says so.
+- **Health:** a control-plane roll no longer warns about etcd or the control plane's components while the last word on them is about a machine that has left, or just after the new machine is ready.
+- **Health:** a node whose Talos is upgraded in place no longer shows as cordoned or not ready while it reboots.
+- **Health:** a crash loop counts as an error after two minutes, and an installed add-on that is not ready warns after five. Until then both show as a change in progress.
+- **Health:** a failing etcd check of the API server counts as an error only once etcd has been unhealthy for two minutes.
+- **etcd snapshots:** a scheduled snapshot that falls due while the cluster's API or the backup volume gives no answer is tried again 15 minutes later, and warns only if there is still no answer then.
 - **Health:** a node whose kubelet is restarting no longer shows its clock as off. The check compares each lease with when the API server wrote it, not with the appliance's clock.
 - **Health:** Cilium's own startup taint no longer shows as one the pool does not set.
 - **Firewall:** a node no longer comes up without its network card when the VM firewall is written while it boots. The flag on its network cards now waits two minutes after the VM starts.

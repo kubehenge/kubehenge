@@ -18,6 +18,7 @@ import { Reason, blockOf, GateButton, Submit } from "./blocked";
 import { useFreeAddresses } from "./CreateSteps";
 import { DiscardDialog, useEditedPrompt } from "./Discard";
 import { FamiliesField } from "./Families";
+import { Snapshots, VolumeBox } from "./ManagementBackups";
 import { SameHostWarning } from "./ManagementHealth";
 import { ImportBox, TakeOver } from "./ManagementRecovery";
 import { ManagementBehind } from "./ManagementUpgrade";
@@ -1259,9 +1260,36 @@ export function Setup({ onReady }: { onReady?: () => void }): JSX.Element {
   };
   // A first run that failed shows the failure with the way on, not the wizard from its start.
   if (!editing && status.settings !== undefined && status.job?.state === "failed" && !status.job.stale) {
-    return <FailedSetup status={status} saved={status.settings} onEdit={() => setEditing(true)} onStarted={reloaded} />;
+    return (
+      <>
+        <RestoreImported status={status} />
+        <FailedSetup status={status} saved={status.settings} onEdit={() => setEditing(true)} onStarted={reloaded} />
+      </>
+    );
   }
-  return <SetupWizard status={status} onStarted={reloaded} />;
+  return (
+    <>
+      {status.settings !== undefined && <RestoreImported status={status} />}
+      <SetupWizard status={status} onStarted={reloaded} />
+    </>
+  );
+}
+
+// RestoreImported restores the management cluster once an export is imported, before the first apply.
+function RestoreImported({ status }: { status: SetupStatus }): JSX.Element | null {
+  const { data } = usePoll(api.managementBackups, pollIdle);
+  if (data?.settings === undefined && data?.volume === undefined) {
+    return null;
+  }
+  return (
+    <section className="panel setup-run">
+      <div className="toolbar">
+        <h2>Restore management cluster</h2>
+      </div>
+      {data.volume !== undefined && <VolumeBox volume={data.volume} sameHost={data.summary?.sameHost === true} />}
+      {data.settings !== undefined && <Snapshots blocked={status.blocked} busy={status.busyClusters} />}
+    </section>
+  );
 }
 
 // FailedSetup is the first run after it failed: Retry runs the saved settings again, Edit settings
@@ -1835,6 +1863,12 @@ function ManagedSummary({
   );
 }
 
+function BusyClusters({ names }: { names?: string[] | undefined }): JSX.Element | null {
+  return names !== undefined && names.length > 0 ? (
+    <p className="warning">Busy clusters: {names.join(", ")}. This may disturb them.</p>
+  ) : null;
+}
+
 // ApplyDialog applies the saved settings again as they are, given the state passphrase where one is
 // required. What it brings goes above the passphrase.
 export function ApplyDialog({
@@ -1862,7 +1896,6 @@ export function ApplyDialog({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const ask = useStatePassphrase();
-  const busyClusters = busyNames ?? [];
   const short = ask && passphraseShort(passphrase);
   const apply = async (): Promise<void> => {
     if (short) {
@@ -1896,9 +1929,7 @@ export function ApplyDialog({
         </>
       }
     >
-      {busyClusters.length > 0 && (
-        <p className="warning">Busy clusters: {busyClusters.join(", ")}. This may disturb them.</p>
-      )}
+      <BusyClusters names={busyNames} />
       {children}
       <p className="muted">Takes 10 to 20 minutes.</p>
       {ask && (
@@ -3306,6 +3337,7 @@ function SetupWizard({
             </>
           }
         >
+          <BusyClusters names={status.busyClusters} />
           <p>Applies the settings and brings the management cluster to them. Clusters keep running.</p>
           <p className="muted">Takes 10 to 20 minutes.</p>
         </Dialog>

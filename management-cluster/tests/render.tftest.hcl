@@ -1317,6 +1317,14 @@ run "providers" {
   }
 
   assert {
+    condition = {
+      for p in yamldecode(helm_release.cluster_api_providers.values[0]).providers :
+      "${p.kind}/${p.name}" => p.spec.manager.syncPeriod if can(p.spec.manager.syncPeriod)
+    } == { "ControlPlaneProvider/k3s" = "90s" }
+    error_message = "the k3s control plane provider, and only it, must check its clusters again within two minutes"
+  }
+
+  assert {
     condition = (alltrue([for kind in ["KubeControllerManagerConfig", "KubeSchedulerConfig"] : anytrue([
       for d in split("---\n", data.talos_machine_configuration.node[0].config_patches[1]) :
       try(yamldecode(d).kind == kind && yamldecode(d).extraArgs == {

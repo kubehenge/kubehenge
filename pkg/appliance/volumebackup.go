@@ -329,7 +329,7 @@ func (a *Appliance) sleepVolume(ctx context.Context) error {
 func (a *Appliance) storeOnVolume(ctx context.Context, keys *volumeBackupKeys, file string, taken *provisioner.EtcdSnapshot) (storedSnapshot, error) {
 	// Each place fills in its own record of the snapshot.
 	snap := *taken
-	to, err := age.ParseHybridRecipient(keys.Recipient)
+	to, err := provisioner.ParseAgeRecipient(keys.Recipient)
 	if err != nil {
 		return storedSnapshot{}, fmt.Errorf("the snapshots' key: %w", err)
 	}
@@ -436,7 +436,7 @@ const (
 func (a *Appliance) replaceCopy(ctx context.Context, keys *volumeBackupKeys, file string, taken *provisioner.EtcdSnapshot, export []byte, capBytes int64) error {
 	// The copy fills in its own record of the snapshot.
 	snap := *taken
-	to, err := age.ParseHybridRecipient(keys.Recipient)
+	to, err := provisioner.ParseAgeRecipient(keys.Recipient)
 	if err != nil {
 		return fmt.Errorf("the snapshots' key: %w", err)
 	}

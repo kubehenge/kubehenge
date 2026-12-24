@@ -917,7 +917,7 @@ func (ts *ClusterTargets) Open(ctx context.Context, cluster *clusterv1.Cluster, 
 }
 
 // failure holds the next try back and gives the condition of a snapshot not taken. The first
-// scheduled one to find the cluster's API not answering waits, without a warning.
+// scheduled one to find the cluster's API or the backup volume not answering waits, without a warning.
 func (s *EtcdSnapshotter) failure(ctx context.Context, cluster *clusterv1.Cluster, err error) *metav1.Condition {
 	s.mu.Lock()
 	if s.failed == nil {
@@ -927,13 +927,20 @@ func (s *EtcdSnapshotter) failure(ctx context.Context, cluster *clusterv1.Cluste
 	s.mu.Unlock()
 	ctrl.LoggerFrom(ctx).Info("etcd snapshot failed", "error", err.Error())
 	cond := &metav1.Condition{Type: EtcdSnapshotCondition, Status: metav1.ConditionFalse, Reason: "Failed", Message: err.Error()}
-	var reach *etcdReachError
+	var etcd *etcdReachError
+	var volume *volumeReachError
 	have := meta.FindStatusCondition(cluster.Status.Conditions, EtcdSnapshotCondition)
 	_, requested := cluster.Annotations[EtcdSnapshotRequestAnnotation]
 	first := have == nil || have.Status != metav1.ConditionFalse || s.now().Sub(have.LastTransitionTime.Time) < etcdSnapshotRetry
-	if first && !requested && errors.As(err, &reach) && notThereYet(err) {
-		cond.Reason, cond.Message = EtcdSnapshotWaitingForEtcd, unansweredWait+err.Error()
-		return cond
+	if first && !requested && notThereYet(err) {
+		switch {
+		case errors.As(err, &etcd):
+			cond.Reason, cond.Message = EtcdSnapshotWaitingForEtcd, unansweredWait+err.Error()
+			return cond
+		case errors.As(err, &volume):
+			cond.Reason, cond.Message = EtcdSnapshotWaitingForVolume, unansweredWait+err.Error()
+			return cond
+		}
 	}
 	if errors.Is(err, ErrVolumeFull) {
 		cond.Reason = EtcdSnapshotVolumeFull

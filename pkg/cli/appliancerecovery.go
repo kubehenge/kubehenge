@@ -164,7 +164,11 @@ func (o *applianceOptions) snapshotRunCommand(spec *snapshotRun) *cobra.Command 
 				name = args[0]
 			}
 			return o.signedIn(cmd, func(ctx context.Context, s *applianceSession) error {
-				if _, err := s.call(ctx, http.MethodPost, path, map[string]any{passphraseField: passphrase, confirmField: yes}, nil); err != nil {
+				body := map[string]any{passphraseField: passphrase}
+				if spec.action == actionRestore {
+					body[confirmField] = yes
+				}
+				if _, err := s.call(ctx, http.MethodPost, path, body, nil); err != nil {
 					return err
 				}
 				if !wait {

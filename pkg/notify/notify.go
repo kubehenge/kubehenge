@@ -157,7 +157,7 @@ type Email struct {
 	To     []string
 	// Username and Password sign in, only over TLS.
 	Username, Password string
-	// TLS is for tests, which trust a server of their own.
+	// TLS holds the authorities to trust. Nil takes the system's.
 	TLS *tls.Config
 }
 
@@ -303,10 +303,14 @@ func (e *Email) dial(ctx context.Context, host, port string) (net.Conn, error) {
 }
 
 func (e *Email) tlsConfig(host string) *tls.Config {
-	if e.TLS != nil {
-		return e.TLS.Clone()
+	if e.TLS == nil {
+		return &tls.Config{ServerName: host, MinVersion: tls.VersionTLS12}
 	}
-	return &tls.Config{ServerName: host, MinVersion: tls.VersionTLS12}
+	c := e.TLS.Clone()
+	if c.ServerName == "" {
+		c.ServerName = host
+	}
+	return c
 }
 
 // message is the mail's headers and its text, quoted-printable so that any line length and

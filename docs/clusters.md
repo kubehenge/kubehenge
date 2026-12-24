@@ -287,7 +287,7 @@ A node is left out while it lacks the cluster's storage, template, bridge or VNe
 - **A node back online** counts with the memory it reports itself, not the figures from before it went down.
 - **New clusters:** the create wizard warns, without blocking, when no node it may use has the free memory.
 - **No room anywhere:** the placement stays as it was. The cluster's `NodesLackMemory` condition names the memory needed and the best node's free memory.
-- **Thick storage full:** the interface refuses a new cluster whose disks do not fit a storage that reserves each disk's whole size. A cluster made with kubectl gets the `StorageLacksSpace` condition instead, naming the storage, its nodes, the space needed and the space free. An autoscaled pool counts at its fewest workers. Where only its most workers do not fit, the wizard warns on **Most workers** and on Confirm, and the cluster's events show `AutoscalerNoRoom`.
+- **Thick storage full:** a new cluster whose disks do not fit a storage that reserves each disk's whole size is refused, also through kubectl. A cluster that runs out of room later gets the `StorageLacksSpace` condition, naming the storage, its nodes, the space needed and the space free. An autoscaled pool counts at its fewest workers. Where only its most workers do not fit, the wizard warns on **Most workers** and on Confirm, and the cluster's events show `AutoscalerNoRoom`.
 - **Bridge or VNet:** a bridge on none of the nodes the cluster may use is refused on creation or change. A VNet counts as present where its zone is applied. A VNet in a simple zone is refused when the cluster may use more than one node, since a simple zone does not connect nodes.
 
 #### Proxmox VE HA
@@ -540,7 +540,7 @@ Give the repository's URL, branch or ref and directory, and how it is read:
 - With a user name and read-only token over HTTPS, stored under **Options** once the cluster exists.
 - With a Secret of your own.
 
-An HTTP proxy does not carry SSH, so over SSH the repository is reached directly. A site whose forge is reachable only through the proxy needs HTTPS, and the cluster check warns of it.
+An HTTP proxy does not carry SSH, so over SSH the repository is reached directly. A site whose forge is reachable only through the proxy needs HTTPS. `kubectl` warns of it when it applies such a cluster.
 
 Over SSH, give the server's host keys as `known_hosts` lines, from the forge's published keys or `ssh-keygen -F <host>`. Kubehenge never reads them from the network. It shows their fingerprints beside the deploy key.
 
@@ -1002,16 +1002,16 @@ Each node takes `sha256sum-amd64.txt` and `install.sh` of its release. RKE2 node
 
 Set the proxy under Site in the setup ([setup](install.md#network)), or `proxy` in the module ([variables](install-settings.md#module-variables)). It takes an address, a user and password if the proxy asks, exceptions and the authority of a proxy that re-signs TLS. The module's `proxy.url` is the one place the credentials sit inside the address.
 
-It reaches OpenTofu, the appliance's downloads, the Talos nodes, the Cluster API operator and providers, the controller and the VM template builds. A build's VM uses it for packages, `curl` and image pulls, and trusts the authority while it builds.
+It reaches OpenTofu, the appliance's downloads, the Talos nodes, the Cluster API operator and providers, the controller and the VM template builds. A build downloads all it needs through it first, and the build's VM has no network.
 
 Kubehenge adds these exceptions:
 
 - the Proxmox VE API host
-- the management nodes' network and the build VM's network
+- the management nodes' network
 - the management cluster's pod and service ranges
 - `localhost`, `127.0.0.1`, `.svc` and `.cluster.local`
 
-Add the workload clusters' node networks and any internal registry or release mirror. The setup check and the cluster webhook warn when a mirror host that looks internal is not covered.
+Add the workload clusters' node networks and any internal registry or release mirror. The setup check warns when a mirror host that looks internal is not covered. `kubectl` warns the same of a cluster's own mirrors.
 
 Proxmox VE downloads disk images through the datacenter's proxy. The Add-on Provider for Helm gets the authority too.
 

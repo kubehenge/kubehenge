@@ -192,7 +192,7 @@ export function ManagementBackups({
 
 // VolumeBox shows the backups on the management cluster's own volume, which run with no settings,
 // and the appliance's copy of the latest.
-function VolumeBox({
+export function VolumeBox({
   volume: v,
   sameHost,
 }: {
@@ -326,7 +326,13 @@ function StateLine({
   );
 }
 
-function Snapshots({ blocked, busy }: { blocked: Blocked | undefined; busy: string[] | undefined }): JSX.Element {
+export function Snapshots({
+  blocked,
+  busy,
+}: {
+  blocked: Blocked | undefined;
+  busy: string[] | undefined;
+}): JSX.Element {
   const restoreWhy = reasonOf(blocked, "managementRestore");
   const read = usePoll(api.managementSnapshots, pollIdle);
   const { data: v, error } = read;
