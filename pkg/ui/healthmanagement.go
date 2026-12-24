@@ -277,17 +277,22 @@ func nodesSection(c *clusterv1.Cluster, m *managementRead, wl *workloadRead, now
 		v.upgrading = v.Name == upgrading
 		v.Leaving = leaving[v.Name]
 		v.folded = folded[v.Machine]
-		nodeAttention(a, v, now)
-		if n := nodes[v.Name]; n != nil && !v.Leaving {
-			taintDriftAttention(a, c, v, n)
-			clockSkewAttention(a, v, wl.leases[n.Name])
-			clockSyncAttention(a, v, wl.unsynced)
-		}
+		joinedNodeAttention(a, c, v, nodes[v.Name], wl, now)
 	}
 	slices.SortFunc(s.Items, func(x, y nodeView) int {
 		return cmp.Or(cmp.Compare(roleOrder(x.Role), roleOrder(y.Role)), strings.Compare(x.Name, y.Name))
 	})
 	return s
+}
+
+func joinedNodeAttention(a *attention, c *clusterv1.Cluster, v *nodeView, n *corev1.Node, wl *workloadRead, now time.Time) {
+	nodeAttention(a, v, now)
+	if n == nil || v.Leaving {
+		return
+	}
+	taintDriftAttention(a, c, v, n)
+	clockSkewAttention(a, v, wl.leases[n.Name])
+	clockSyncAttention(a, v, wl.unsynced)
 }
 
 func roleOrder(role string) int {
