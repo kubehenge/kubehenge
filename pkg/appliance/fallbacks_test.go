@@ -114,13 +114,16 @@ func TestApplyGivesTheModuleTheSavedFallbacks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var vars struct {
-		Settings struct {
-			Fallbacks []string `json:"proxmoxFallbackEndpoints"`
-		} `json:"settings"`
+	type moduleSettings struct {
+		Fallbacks []string `json:"proxmoxFallbackEndpoints"`
 	}
-	if err := json.Unmarshal(raw, &vars); err != nil || !slices.Equal(vars.Settings.Fallbacks, []string{"https://192.0.2.2:8006"}) {
-		t.Errorf("the module gets the fallbacks %v, %v", vars.Settings.Fallbacks, err)
+	var vars map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &vars); err != nil {
+		t.Fatal(err)
+	}
+	var got moduleSettings
+	if err := json.Unmarshal(vars["settings"], &got); err != nil || !slices.Equal(got.Fallbacks, []string{"https://192.0.2.2:8006"}) {
+		t.Errorf("the module gets the fallbacks %v, %v", got.Fallbacks, err)
 	}
 }
 

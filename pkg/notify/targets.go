@@ -87,19 +87,23 @@ func trustOf(client *http.Client) (*tls.Config, error) {
 	if client == nil {
 		return c, nil
 	}
-	transport, _ := client.Transport.(*http.Transport)
-	if saved, ok := client.Transport.(interface {
-		Clone() (*http.Transport, error)
-	}); ok {
+	transport, ok := client.Transport.(*http.Transport)
+	if saved, isSaved := client.Transport.(savedTransport); isSaved {
 		var err error
 		if transport, err = saved.Clone(); err != nil {
 			return nil, fmt.Errorf("the trusted authorities: %w", err)
 		}
+		ok = true
 	}
-	if transport != nil && transport.TLSClientConfig != nil {
+	if ok && transport.TLSClientConfig != nil {
 		c.RootCAs = transport.TLSClientConfig.RootCAs
 	}
 	return c, nil
+}
+
+// savedTransport is a transport read from saved settings, copied as they are now.
+type savedTransport interface {
+	Clone() (*http.Transport, error)
 }
 
 // CheckURL accepts an http or https address with a host.

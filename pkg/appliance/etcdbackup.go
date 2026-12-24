@@ -335,13 +335,21 @@ func (a *Appliance) ConfigureEtcdBackups(ctx context.Context, s *EtcdBackupSetti
 	if err = writeJSONFile(a.etcdBackupFile("keys.json"), keys); err != nil {
 		return err
 	}
+	return a.applyEtcdBackupSettings(ctx, s, was)
+}
+
+// applyEtcdBackupSettings writes the settings, and seals the stored specs again where a recipient
+// is gone or the recovery key cannot stand beside the new ones.
+func (a *Appliance) applyEtcdBackupSettings(ctx context.Context, s *EtcdBackupSettings, was []string) error {
 	replace, err := a.specKeyCannotMix(s.SpecRecipients)
 	if err != nil {
 		return err
 	}
-	reseal, err := a.markSpecReseal(was, s.SpecRecipients, replace)
-	if err != nil {
-		return err
+	reseal := replace || a.specResealDue(was, s.SpecRecipients)
+	if reseal {
+		if err = WriteFileAtomic(a.etcdBackupFile("spec-reseal.pending"), nil); err != nil {
+			return err
+		}
 	}
 	if replace {
 		if err = a.beginSpecRotation(); err != nil {
@@ -379,16 +387,11 @@ func (a *Appliance) specKeyCannotMix(recipients []string) (bool, error) {
 	return !id.PostQuantum(), nil
 }
 
-// markSpecReseal writes a marker where a recipient is removed, the recovery key is replaced or a
-// marker is still there. The marker outlives a failed re-seal, so sending the same request again
-// finishes it.
-func (a *Appliance) markSpecReseal(was, now []string, keyReplaced bool) (bool, error) {
-	pending := a.etcdBackupFile("spec-reseal.pending")
-	_, err := os.Stat(pending)
-	if err != nil && !keyReplaced && !slices.ContainsFunc(was, func(k string) bool { return !slices.Contains(now, k) }) {
-		return false, nil
-	}
-	return true, WriteFileAtomic(pending, nil)
+// specResealDue tells whether a recipient is removed or an earlier re-seal never finished: its marker
+// outlives the failure, so sending the same request again finishes it.
+func (a *Appliance) specResealDue(was, now []string) bool {
+	_, err := os.Stat(a.etcdBackupFile("spec-reseal.pending"))
+	return err == nil || slices.ContainsFunc(was, func(k string) bool { return !slices.Contains(now, k) })
 }
 
 // etcdBackupCredential reads the control-plane nodes from the admin talosconfig into keys, and has
