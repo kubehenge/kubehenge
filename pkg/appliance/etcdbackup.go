@@ -335,9 +335,26 @@ func (a *Appliance) ConfigureEtcdBackups(ctx context.Context, s *EtcdBackupSetti
 	if err = writeJSONFile(a.etcdBackupFile("keys.json"), keys); err != nil {
 		return err
 	}
-	reseal, err := a.markSpecReseal(was, s.SpecRecipients)
+	return a.applyEtcdBackupSettings(ctx, s, was)
+}
+
+// applyEtcdBackupSettings writes the settings, and seals the stored specs again where a recipient
+// is gone or the recovery key cannot stand beside the new ones.
+func (a *Appliance) applyEtcdBackupSettings(ctx context.Context, s *EtcdBackupSettings, was []string) error {
+	replace, err := a.specKeyCannotMix(s.SpecRecipients)
 	if err != nil {
 		return err
+	}
+	reseal := replace || a.specResealDue(was, s.SpecRecipients)
+	if reseal {
+		if err = WriteFileAtomic(a.etcdBackupFile("spec-reseal.pending"), nil); err != nil {
+			return err
+		}
+	}
+	if replace {
+		if err = a.beginSpecRotation(); err != nil {
+			return err
+		}
 	}
 	if err = writeJSONFile(a.etcdBackupFile("settings.json"), s); err != nil {
 		return err
@@ -346,7 +363,7 @@ func (a *Appliance) ConfigureEtcdBackups(ctx context.Context, s *EtcdBackupSetti
 		return nil
 	}
 	if _, err = a.resealSpecs(ctx); err != nil {
-		return fmt.Errorf("a removed recipient still opens stored specs, send the request again or rotate the recovery key to finish: %w", err)
+		return fmt.Errorf("stored specs are still sealed to the old keys, send the request again or rotate the recovery key to finish: %w", err)
 	}
 	if err := os.Remove(a.etcdBackupFile("spec-reseal.pending")); err != nil {
 		return fmt.Errorf("finishing the re-seal: %w", err)
@@ -354,15 +371,27 @@ func (a *Appliance) ConfigureEtcdBackups(ctx context.Context, s *EtcdBackupSetti
 	return nil
 }
 
-// markSpecReseal writes a marker where a recipient is removed, or one is still there. The marker
-// outlives a failed re-seal, so sending the same request again finishes it.
-func (a *Appliance) markSpecReseal(was, now []string) (bool, error) {
-	pending := a.etcdBackupFile("spec-reseal.pending")
-	_, err := os.Stat(pending)
-	if err != nil && !slices.ContainsFunc(was, func(k string) bool { return !slices.Contains(now, k) }) {
+// specKeyCannotMix tells whether the recovery key is of the kind age refuses to seal to beside the
+// post-quantum recipients.
+func (a *Appliance) specKeyCannotMix(recipients []string) (bool, error) {
+	if len(recipients) == 0 {
 		return false, nil
 	}
-	return true, WriteFileAtomic(pending, nil)
+	id, err := a.specIdentity()
+	if errors.Is(err, ErrNoSpecKey) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return !id.PostQuantum(), nil
+}
+
+// specResealDue tells whether a recipient is removed or an earlier re-seal never finished: its marker
+// outlives the failure, so sending the same request again finishes it.
+func (a *Appliance) specResealDue(was, now []string) bool {
+	_, err := os.Stat(a.etcdBackupFile("spec-reseal.pending"))
+	return err == nil || slices.ContainsFunc(was, func(k string) bool { return !slices.Contains(now, k) })
 }
 
 // etcdBackupCredential reads the control-plane nodes from the admin talosconfig into keys, and has
@@ -409,8 +438,17 @@ func (a *Appliance) renewEtcdBackupCredential(ctx context.Context, admin []byte)
 	return writeJSONFile(a.etcdBackupFile("keys.json"), keys)
 }
 
-// EtcdBackupCredentialExpires is when the snapshots' talosconfig runs out, zero when there is none.
+// EtcdBackupCredentialExpires is when the first of the bucket's and the volume's snapshot
+// talosconfigs runs out, zero when there is none.
 func (a *Appliance) EtcdBackupCredentialExpires() time.Time {
+	bucket, volume := a.bucketBackupCredentialExpires(), a.volumeBackupCredentialExpires()
+	if bucket.IsZero() || !volume.IsZero() && volume.Before(bucket) {
+		return volume
+	}
+	return bucket
+}
+
+func (a *Appliance) bucketBackupCredentialExpires() time.Time {
 	raw, _ := os.ReadFile(a.etcdBackupFile(talosconfigName)) // none read gives the zero time
 	return CredentialsExpire(nil, raw)
 }
@@ -429,7 +467,7 @@ func (a *Appliance) renewEtcdBackupWhenDue(ctx context.Context, now time.Time) e
 	due := func(expires time.Time) bool {
 		return !expires.IsZero() && expires.Sub(now) < etcdBackupRenewWithin
 	}
-	bucketDue, volumeDue := due(a.EtcdBackupCredentialExpires()), due(a.volumeBackupCredentialExpires())
+	bucketDue, volumeDue := due(a.bucketBackupCredentialExpires()), due(a.volumeBackupCredentialExpires())
 	if !bucketDue && !volumeDue {
 		return nil
 	}
@@ -845,7 +883,7 @@ type storedSnapshot struct {
 func storeEtcdSnapshot(ctx context.Context, b *backupSetup, file string, taken *provisioner.EtcdSnapshot, now time.Time) (storedSnapshot, error) {
 	// The bucket fills in its own record of the snapshot.
 	snap := *taken
-	to, err := age.ParseHybridRecipient(b.keys.Recipient)
+	to, err := provisioner.ParseAgeRecipient(b.keys.Recipient)
 	if err != nil {
 		return storedSnapshot{}, fmt.Errorf("the snapshots' key: %w", err)
 	}

@@ -16,7 +16,7 @@ import (
 // tofuConfig is what the root config the appliance writes and the module it calls declare, read
 // from their files, so that an address the fake OpenTofu takes is checked as the real one checks it.
 type tofuConfig struct {
-	rootVars, moduleVars, resources, modules map[string]bool
+	rootVars, moduleVars, resources, modules, inputs map[string]bool
 }
 
 var (
@@ -27,7 +27,7 @@ var (
 
 func readTofuConfig(t *testing.T) tofuConfig {
 	t.Helper()
-	c := tofuConfig{map[string]bool{}, map[string]bool{}, map[string]bool{}, map[string]bool{}}
+	c := tofuConfig{map[string]bool{}, map[string]bool{}, map[string]bool{}, map[string]bool{}, map[string]bool{}}
 	files, err := filepath.Glob(filepath.Join("..", "..", "management-cluster", "*.tf"))
 	if err != nil || len(files) == 0 {
 		t.Fatalf("the module's files: %v", err)
@@ -74,6 +74,7 @@ func readTofuConfig(t *testing.T) tofuConfig {
 		t.Fatal("the root config has no whole module \"management\" block")
 	}
 	for _, m := range moduleInput.FindAllStringSubmatch(block, -1) {
+		c.inputs[m[1]] = true
 		if m[1] != "source" && !c.moduleVars[m[1]] {
 			t.Errorf("the root config passes %s, which the module does not declare", m[1])
 		}
@@ -171,6 +172,28 @@ func tofuCalls(t *testing.T, a *Appliance) [][]string {
 		t.Fatal(err)
 	}
 	return calls
+}
+
+// notOffered are the module's variables the appliance does not set.
+var notOffered = []string{
+	"cluster_name", "cpu_type", "management_pool", "node_cores", "node_cpu_units", "node_disk_gb", "node_memory_mb",
+	"node_memory_min_mb", "provider_images", "provider_manifests", "proxmox_api_token", "proxmox_apply_endpoint",
+	"template_pool", "version_overrides", "watch", "workload_pool",
+}
+
+func TestTheRootConfigPassesEveryModuleVariable(t *testing.T) {
+	t.Parallel()
+	c := readTofuConfig(t)
+	for name := range c.moduleVars {
+		if !c.inputs[name] && !slices.Contains(notOffered, name) {
+			t.Errorf("the root config does not pass %s: pass it, or list it in notOffered", name)
+		}
+	}
+	for _, name := range notOffered {
+		if !c.moduleVars[name] || c.inputs[name] {
+			t.Errorf("notOffered lists %s, which the root config passes or the module does not declare", name)
+		}
+	}
 }
 
 // Every address and variable the appliance hands OpenTofu names something the root config it

@@ -64,12 +64,20 @@ const volumeWakingMessage = "Waiting for the backup volume to wake."
 // ErrVolumeFull refuses a snapshot the volume has no room for.
 var ErrVolumeFull = errors.New("the backup volume is nearly full")
 
+type volumeReachError struct{ err error }
+
+func (e *volumeReachError) Error() string {
+	return "reading the backup volume's free space: " + e.err.Error()
+}
+
+func (e *volumeReachError) Unwrap() error { return e.err }
+
 // volumeRoom refuses a snapshot into folder when the volume would keep less than its reserve free
 // once the snapshot is stored. The snapshot is taken as large as the largest kept in folder.
 func volumeRoom(ctx context.Context, store VolumeStore, folder string) error {
 	free, size, err := store.Room(ctx)
 	if err != nil {
-		return fmt.Errorf("reading the backup volume's free space: %w", err)
+		return &volumeReachError{err}
 	}
 	objects, err := store.List(ctx, folder+"/")
 	if err != nil {

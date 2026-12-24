@@ -245,6 +245,8 @@ providers:
           matchLabels:
             kubehenge.dev/provider-manifests: controlplaneprovider-k3s
             provider.cluster.x-k8s.io/version: v0.0.0
+      manager:
+        syncPeriod: 90s
       patches:
         - patch: *left-to-scaling
           target:

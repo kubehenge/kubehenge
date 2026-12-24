@@ -19,7 +19,10 @@ const unansweredWait = "waits for an answer: "
 
 // notThereMarks are the texts of a failure to reach a peer, for the errors that carry them as text
 // only: a discovery failure, a webhook call, and a refusal that Windows words differently.
-var notThereMarks = []string{"connection refused", "actively refused", "no route to host", "i/o timeout", "no endpoints available for service"}
+var notThereMarks = []string{
+	"connection refused", "actively refused", "no route to host", "i/o timeout", "no endpoints available for service",
+	"connection reset by peer", "\": EOF", "etcdserver: leader changed",
+}
 
 // notThereYet reports whether err means the other side is not there yet: a workload cluster's API
 // server that refuses, times out or has no route, or a webhook whose service does not answer yet. An

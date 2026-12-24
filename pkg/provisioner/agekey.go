@@ -40,6 +40,26 @@ func ParseAgeKey(s string) (*AgeKey, error) {
 	return &AgeKey{Identity: x, recipient: x.Recipient(), secret: x.String()}, nil
 }
 
+// ParseAgeRecipient reads a public key of either kind age makes.
+func ParseAgeRecipient(s string) (AgeRecipient, error) { //nolint:ireturn // the two kinds have different types
+	hybrid, err := age.ParseHybridRecipient(s)
+	if err == nil {
+		return hybrid, nil
+	}
+	x, xerr := age.ParseX25519Recipient(s) //nolint:staticcheck // the keys 0.6 made still seal
+	if xerr != nil {
+		return nil, fmt.Errorf("parsing an age public key: %w", err)
+	}
+	return x, nil
+}
+
+// PostQuantum tells whether the key is of the kind that seals beside other post-quantum keys, as
+// age refuses to mix the two kinds.
+func (k *AgeKey) PostQuantum() bool {
+	_, ok := k.recipient.(*age.HybridRecipient)
+	return ok
+}
+
 // Recipient is the key the secret key decrypts for.
 func (k *AgeKey) Recipient() AgeRecipient { return k.recipient } //nolint:ireturn // the two kinds have different recipient types
 

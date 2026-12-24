@@ -9,3 +9,4 @@
 * | control-plane | ^Control-plane roll stalled: | the management cluster in CI counts a roll stalled after 2 minutes, for the workload cluster lane's test of it
 * | control-plane | ^etcd disk slow: | the runner's one disk carries every guest's etcd at once
 * | events | ^EtcdDiskSlow on Cluster  | the runner's one disk carries every guest's etcd at once
+* | events | ^FailedToUpdateEndpointSlices on Service [^:]+: .*Node [^ ]+ Not Found$ | Kubernetes keeps a deleted node's pods listed for up to a minute after the new control plane takes the lead, and warns until they are gone

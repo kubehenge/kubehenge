@@ -203,6 +203,8 @@ fi
 uid=$(id -u)
 [ "${uid}" -eq 0 ] || fail "run this as root on a Proxmox VE node"
 command -v pct > /dev/null || fail "this is not a Proxmox VE node"
+arch=$(uname -m)
+[ "${arch}" = x86_64 ] || fail "Kubehenge needs an amd64 node, and this one is ${arch}"
 if [ -n "${release}" ]; then
     [ -n "${release_sha}" ] || fail "--release needs --sha256"
     KUBEHENGE_SHA256=${release_sha}
