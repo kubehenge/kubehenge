@@ -741,15 +741,15 @@ case "${test}" in
         ;;
     k3s | k3s-*)
         # The one cluster on the storage of its own, whose machines are cloned there. Its etcd half
-        # switches volume snapshots on and off, with the copy proxy's image pulled from
-        # KUBEHENGE_E2E_REGISTRY, where this build was pushed.
+        # adds a StorageClass on another storage and switches volume snapshots on and off, with
+        # the copy proxy's image pulled from KUBEHENGE_E2E_REGISTRY, where this build was pushed.
         case "${test}" in
             k3s | k3s-etcd | k3s-machines) export KUBEHENGE_E2E_STORAGE=own ;;
             *) ;;
         esac
         case "${test}" in
             k3s | k3s-etcd)
-                export KUBEHENGE_E2E_VOLUME_SNAPSHOTS=1
+                export KUBEHENGE_E2E_LOCAL_STORAGE=local KUBEHENGE_E2E_VOLUME_SNAPSHOTS=1
                 ;;
             *) ;;
         esac

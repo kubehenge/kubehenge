@@ -62,6 +62,8 @@
 # KUBEHENGE_E2E_OIDC_ADDRESS is an IPv4 address of the machine running this test that the cluster's
 # nodes reach; the test serves an OpenID issuer there, on KUBEHENGE_E2E_OIDC_PORT (default 8943),
 # which the cluster trusts. Needs openssl, python3 and ssh-keygen.
+# KUBEHENGE_E2E_LOCAL_STORAGE names one of the management cluster's storages, on which an extra
+# StorageClass gets a volume.
 # KUBEHENGE_E2E_BACKUP_TARGET names a backup target the management cluster was set up with whose
 # endpoint is on this machine, at an https:// address the cluster's nodes reach; the test serves
 # SeaweedFS's S3 gateway there with KUBEHENGE_E2E_BACKUP_CERT and KUBEHENGE_E2E_BACKUP_KEY, which
@@ -1644,24 +1646,28 @@ EOF
     wl delete namespace e2e-dual --wait=false
 fi
 
+# owned [storage]: how many volumes the volume owner VM has there.
 owned() {
     first_node=$(pve_get nodes | jq -r '.data[0].node')
-    pve_get "nodes/${first_node}/storage/${KUBEHENGE_E2E_STORAGE}/content?content=images&vmid=${owner}" | jq '.data | length'
+    pve_get "nodes/${first_node}/storage/${1:-${KUBEHENGE_E2E_STORAGE}}/content?content=images&vmid=${owner}" | jq '.data | length'
 }
 # volume_node_is <node>: the cluster records the node as holding one of its volumes.
 volume_node_is() {
     kubectl -n "${ns}" get "cluster/${name}" -o json |
         jq -e --arg n "$1" '(.metadata.annotations["kubehenge.dev/volume-nodes"] // "") | split(",") | index($n) != null' > /dev/null
 }
-# persistent_volume: a pod writes to a volume of its own, which goes again with its claim.
+# persistent_volume [class storage]: a pod writes to a volume of its own, which goes again with its
+# claim. Without arguments the volume is from the default StorageClass.
 persistent_volume() {
-    wl apply -f - << 'EOF'
+    pv_storage=${2:-${KUBEHENGE_E2E_STORAGE}}
+    wl apply -f - << EOF
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
   name: e2e
   namespace: default
 spec:
+  ${1:+storageClassName: $1}
   accessModes: [ReadWriteOnce]
   resources:
     requests:
@@ -1703,7 +1709,7 @@ EOF
     volume=$(wl get pv "${pv}" -o jsonpath='{.spec.csi.volumeHandle}')
     printf 'volume %s\n' "${volume}"
     # On storage local to each node the cluster records the volume's node, where it keeps a worker.
-    storage_config=$(pve_get "storage/${KUBEHENGE_E2E_STORAGE}")
+    storage_config=$(pve_get "storage/${pv_storage}")
     shared=$(printf '%s' "${storage_config}" | jq '.data.shared // 0')
     if [ "${shared}" = 0 ]; then
         zone=$(printf '%s' "${volume}" | cut -d/ -f2)
@@ -1712,13 +1718,13 @@ EOF
             jq -r '.status.conditions[]? | select(.type == "VolumesWithoutWorker") | .message')
         [ -z "${without}" ] || fail "the volume's node has no worker: ${without}"
     fi
-    owned_volumes=$(owned)
+    owned_volumes=$(owned "${pv_storage}")
     [ "${owned_volumes}" -ge 1 ] || fail "no volume owned by the volume owner VM ${owner}"
     wl -n default delete pod/e2e pvc/e2e --wait --timeout=5m
     # The CSI plugin retries a failed deletion with a back-off of up to five minutes.
     until_true 600 "volume deleted" none_of pv
-    owned_volumes=$(owned)
-    [ "${owned_volumes}" = 0 ] || fail "the volume is still on ${KUBEHENGE_E2E_STORAGE}"
+    owned_volumes=$(owned "${pv_storage}")
+    [ "${owned_volumes}" = 0 ] || fail "the volume is still on ${pv_storage}"
 }
 
 step "a persistent volume from the Proxmox VE CSI plugin"
@@ -1731,6 +1737,15 @@ set_variable() {
         jq -c --arg n "$1" --argjson v "$2" '[.spec.topology.variables[] | select(.name != $n)] + [{name: $n, value: $v}]')
     webhook_retried kubectl -n "${ns}" patch "cluster/${name}" --type=merge -p "{\"spec\":{\"topology\":{\"variables\":${vars}}}}"
 }
+
+if [ -n "${KUBEHENGE_E2E_LOCAL_STORAGE:-}" ]; then
+    step "an extra StorageClass on ${KUBEHENGE_E2E_LOCAL_STORAGE}, added and removed again"
+    set_variable storageClasses "[{\"name\":\"extra\",\"storage\":\"${KUBEHENGE_E2E_LOCAL_STORAGE}\"}]"
+    until_true 900 "the StorageClass extra" wl get storageclass extra
+    persistent_volume extra "${KUBEHENGE_E2E_LOCAL_STORAGE}"
+    set_variable storageClasses '[]'
+    until_true 900 "the StorageClass extra gone" none_of storageclasses --field-selector=metadata.name=extra
+fi
 
 if [ "${KUBEHENGE_E2E_VOLUME_SNAPSHOTS:-}" = 1 ]; then
     # csi_controller_is <true|false>: the CSI plugin's controller is rolled out reading its
