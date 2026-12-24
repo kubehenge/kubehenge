@@ -247,17 +247,15 @@ func TestAnEmailSignsInOnlyAfterSTARTTLS(t *testing.T) {
 	srv := httptest.NewTLSServer(http.NotFoundHandler())
 	defer srv.Close()
 	s := newSMTPServer(t, &tls.Config{Certificates: srv.TLS.Certificates, MinVersion: tls.VersionTLS12})
-	transport, ok := srv.Client().Transport.(*http.Transport)
-	if !ok {
-		t.Fatalf("the test server's client has a %T", srv.Client().Transport)
-	}
-	trusted := transport.TLSClientConfig.RootCAs
-	e := &Email{
-		Server: s.addr, From: "kubehenge@example.com", To: []string{"ops@example.com"}, Username: "kh", Password: "pw",
-		TLS: &tls.Config{RootCAs: trusted, ServerName: "127.0.0.1", MinVersion: tls.VersionTLS12},
+	e, err := Parse(PurposeEmail, map[string][]byte{
+		"server": []byte(s.addr), "from": []byte("kubehenge@example.com"), "to": []byte("ops@example.com"),
+		"username": []byte("kh"), "password": []byte("pw"),
+	}, srv.Client())
+	if err != nil {
+		t.Fatal(err)
 	}
 	n := notice
-	if err := e.Send(t.Context(), &n); err != nil {
+	if err = e.Send(t.Context(), &n); err != nil {
 		t.Fatal(err)
 	}
 	s.mu.Lock()
