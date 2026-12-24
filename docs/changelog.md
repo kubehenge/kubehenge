@@ -416,6 +416,7 @@ Versions follow [Semantic Versioning](https://semver.org/). Before 1.0.0 a minor
 - **Health:** a control-plane roll no longer warns about etcd or the control plane's components while the last word on them is about a machine that has left, or just after the new machine is ready.
 - **Health:** a node whose Talos is upgraded in place no longer shows as cordoned or not ready while it reboots.
 - **Health:** a crash loop counts as an error after two minutes, and an installed add-on that is not ready warns after five. Until then both show as a change in progress.
+- **Health:** a failing etcd check of the API server counts as an error only once etcd has been unhealthy for two minutes.
 - **etcd snapshots:** a scheduled snapshot that falls due while the cluster's API gives no answer is tried again 15 minutes later, and warns only if there is still no answer then.
 - **Health:** a node whose kubelet is restarting no longer shows its clock as off. The check compares each lease with when the API server wrote it, not with the appliance's clock.
 - **Health:** Cilium's own startup taint no longer shows as one the pool does not set.

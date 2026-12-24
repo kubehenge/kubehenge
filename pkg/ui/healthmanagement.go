@@ -270,16 +270,18 @@ func nodesSection(c *clusterv1.Cluster, m *managementRead, wl *workloadRead, now
 	}
 	upgrading, _, _ := strings.Cut(c.Annotations[provisioner.TalosUpgradingAnnotation], " ")
 	for i := range s.Items {
-		if s.Items[i].Joined {
-			s.Items[i].upgrading = s.Items[i].Name == upgrading
-			s.Items[i].Leaving = leaving[s.Items[i].Name]
-			s.Items[i].folded = folded[s.Items[i].Machine]
-			nodeAttention(a, &s.Items[i], now)
-			if n := nodes[s.Items[i].Name]; n != nil && !s.Items[i].Leaving {
-				taintDriftAttention(a, c, &s.Items[i], n)
-				clockSkewAttention(a, &s.Items[i], wl.leases[n.Name])
-				clockSyncAttention(a, &s.Items[i], wl.unsynced)
-			}
+		v := &s.Items[i]
+		if !v.Joined {
+			continue
+		}
+		v.upgrading = v.Name == upgrading
+		v.Leaving = leaving[v.Name]
+		v.folded = folded[v.Machine]
+		nodeAttention(a, v, now)
+		if n := nodes[v.Name]; n != nil && !v.Leaving {
+			taintDriftAttention(a, c, v, n)
+			clockSkewAttention(a, v, wl.leases[n.Name])
+			clockSyncAttention(a, v, wl.unsynced)
 		}
 	}
 	slices.SortFunc(s.Items, func(x, y nodeView) int {

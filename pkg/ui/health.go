@@ -435,8 +435,7 @@ func assemble(c *clusterv1.Cluster, m *managementRead, wl *workloadRead, now tim
 		HealthChecks:      healthChecksSection(c, m, &a),
 		Events:            eventsSection(c, m, wl, now),
 	}
-	_, changing := controlPlaneChange(unstructuredConditionsOf(m.controlPlane))
-	readinessAttention(wl, changing, &a)
+	readinessAttention(wl, unstructuredConditionsOf(m.controlPlane), now, &a)
 	if wl.monitored {
 		alerts := alertsSection(wl, &a)
 		v.Alerts = &alerts

@@ -97,10 +97,13 @@ func TestAddonNeverStartingWarnsAfterFifteenMinutes(t *testing.T) {
 
 func TestDeployedAddonNotReadyWarnsAfterFiveMinutes(t *testing.T) {
 	t.Parallel()
-	for since, want := range map[time.Duration]string{time.Minute: severityProgress, resourcesStuckAfter: severityWarning} {
-		got := addonItems(testRelease("False", "deployed", healthNow.Add(-since), nil))
-		if len(got) != 1 || got[0].Severity != want || got[0].What != "Add-on headlamp not ready" {
-			t.Errorf("not ready for %s: %+v, want %s", since, got, want)
+	for _, tc := range []struct {
+		since time.Duration
+		want  string
+	}{{time.Minute, severityProgress}, {resourcesStuckAfter, severityWarning}} {
+		got := addonItems(testRelease("False", "deployed", healthNow.Add(-tc.since), nil))
+		if len(got) != 1 || got[0].Severity != tc.want || got[0].What != "Add-on headlamp not ready" {
+			t.Errorf("not ready for %s: %+v, want %s", tc.since, got, tc.want)
 		}
 	}
 }
@@ -297,27 +300,40 @@ func TestControlPlaneFalseJustAfterAMachineJoinedIsProgress(t *testing.T) {
 func TestReadinessChecksDuringAChangeAreProgress(t *testing.T) {
 	t.Parallel()
 	wl := &workloadRead{readyz: "[+]ping ok\n[-]etcd failed: reason withheld\n[-]informer-sync failed: reason withheld\n"}
-	for changing, want := range map[bool][]string{
-		true:  {"progress: API server check etcd failing", "error: API server check informer-sync failing"},
-		false: {"error: API server check etcd failing", "error: API server check informer-sync failing"},
+	etcd := func(status metav1.ConditionStatus, since time.Duration) conditionView {
+		return conditionView{Type: "EtcdClusterHealthyCondition", Status: string(status), Since: rolloutNow.Add(-since)}
+	}
+	for _, tc := range []struct {
+		conds []conditionView
+		want  string
+	}{
+		{nil, severityError},
+		{[]conditionView{{Type: rollingOutType, Status: string(metav1.ConditionTrue)}}, severityProgress},
+		{[]conditionView{etcd(metav1.ConditionTrue, time.Hour)}, severityProgress},
+		{[]conditionView{etcd(metav1.ConditionUnknown, time.Minute)}, severityProgress},
+		{[]conditionView{etcd(metav1.ConditionFalse, settling)}, severityError},
 	} {
 		var a attention
-		readinessAttention(wl, changing, &a)
+		readinessAttention(wl, tc.conds, rolloutNow, &a)
+		want := []string{tc.want + ": API server check etcd failing", "error: API server check informer-sync failing"}
 		if got := whatsOf(a); !slices.Equal(got, want) {
-			t.Errorf("changing %v gives %q, want %q", changing, got, want)
+			t.Errorf("%+v gives %q, want %q", tc.conds, got, want)
 		}
 	}
 }
 
 func TestCrashLoopOfAPodJustWellIsProgress(t *testing.T) {
 	t.Parallel()
-	for since, want := range map[time.Duration]string{time.Minute: severityProgress, settling: severityError} {
+	for _, tc := range []struct {
+		since time.Duration
+		want  string
+	}{{time.Minute, severityProgress}, {settling, severityError}} {
 		pod := corev1.Pod{Namespace: "kube-system", Name: "csi", CreationTimestamp: metav1.NewTime(healthNow.Add(-time.Hour))}
 		pod.Status.Phase = corev1.PodRunning
-		pod.Status.Conditions = []corev1.PodCondition{{Type: corev1.PodReady, Status: corev1.ConditionFalse, LastTransitionTime: metav1.NewTime(healthNow.Add(-since))}}
-		pod.Status.ContainerStatuses = []corev1.ContainerStatus{{Name: "csi", State: corev1.ContainerState{Waiting: &corev1.ContainerStateWaiting{Reason: "CrashLoopBackOff"}}}}
-		if v, ok := podProblem(&pod, healthNow); !ok || v.Severity != want {
-			t.Errorf("not ready for %s gives %q (%v), want %q", since, v.Severity, ok, want)
+		pod.Status.Conditions = []corev1.PodCondition{{Type: corev1.PodReady, Status: corev1.ConditionFalse, LastTransitionTime: metav1.NewTime(healthNow.Add(-tc.since))}}
+		pod.Status.ContainerStatuses = []corev1.ContainerStatus{{Name: "csi", State: corev1.ContainerState{Waiting: &corev1.ContainerStateWaiting{Reason: crashLoop}}}}
+		if v, ok := podProblem(&pod, healthNow); !ok || v.Severity != tc.want {
+			t.Errorf("not ready for %s gives %q (%v), want %q", tc.since, v.Severity, ok, tc.want)
 		}
 	}
 }
@@ -489,14 +505,17 @@ func TestANodeUpgradingTalosIsNotAWarning(t *testing.T) {
 
 func TestAMachineOfASilentClusterIsStillJoining(t *testing.T) {
 	t.Parallel()
-	for age, want := range map[time.Duration]string{5 * time.Minute: "progress: Worker new joining", time.Hour: "warning: Worker new not ready"} {
+	for _, tc := range []struct {
+		since time.Duration
+		want  string
+	}{{5 * time.Minute, "progress: Worker new joining"}, {time.Hour, "warning: Worker new not ready"}} {
 		m := rolloutMachine("new", metav1.ConditionFalse)
 		m.Labels = nil
-		m.CreationTimestamp = metav1.NewTime(rolloutNow.Add(-age))
+		m.CreationTimestamp = metav1.NewTime(rolloutNow.Add(-tc.since))
 		var a attention
 		nodesSection(&clusterv1.Cluster{}, &managementRead{machines: []clusterv1.Machine{m}}, &workloadRead{nodesErr: errors.New("i/o timeout")}, rolloutNow, &a)
-		if got := whatsOf(a); !slices.Equal(got, []string{want}) {
-			t.Errorf("a machine of %s gives %q, want %q", age, got, want)
+		if got := whatsOf(a); !slices.Equal(got, []string{tc.want}) {
+			t.Errorf("a machine of %s gives %q, want %q", tc.since, got, tc.want)
 		}
 	}
 }
