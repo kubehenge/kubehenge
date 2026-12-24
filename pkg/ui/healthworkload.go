@@ -241,21 +241,42 @@ func (s *Server) readExtras(read func(*error, func(context.Context) error), kube
 	}
 }
 
+// changeChecks are the readiness checks that fail for a moment while etcd's members or the API servers change.
+var changeChecks = map[string]bool{"etcd": true, "etcd-readiness": true, "shutdown": true}
+
+// etcdWasWell reports whether etcd is healthy by the control plane's own condition, or was until a moment ago.
+func etcdWasWell(conds []conditionView, now time.Time) bool {
+	for i := range conds {
+		if strings.HasPrefix(conds[i].Type, "EtcdCluster") {
+			return conds[i].Status == string(metav1.ConditionTrue) || now.Sub(conds[i].Since) < settling
+		}
+	}
+	return false
+}
+
 // readinessAttention lists the API server's failing readiness checks, such as etcd's.
-func readinessAttention(wl *workloadRead, a *attention) {
+func readinessAttention(wl *workloadRead, controlPlane []conditionView, now time.Time, a *attention) {
+	_, changing := controlPlaneChange(controlPlane)
+	passing := changing || etcdWasWell(controlPlane, now)
 	for line := range strings.Lines(wl.readyz) {
 		check, ok := strings.CutPrefix(strings.TrimSpace(line), "[-]")
 		if !ok {
 			continue
 		}
 		name, _, _ := strings.Cut(check, " ")
-		a.add(severityError, sectionControlPlane, "API server check "+name+" failing", strings.TrimSpace(check), time.Time{})
+		severity := severityError
+		if passing && changeChecks[name] {
+			severity = severityProgress
+		}
+		a.add(severity, sectionControlPlane, "API server check "+name+" failing", strings.TrimSpace(check), time.Time{})
 	}
 }
 
+const crashLoop = "CrashLoopBackOff"
+
 // failingWaits are why a container waits that keep it from ever running as it is.
 var failingWaits = map[string]bool{
-	"CrashLoopBackOff": true, "ImagePullBackOff": true, "ErrImagePull": true, "InvalidImageName": true,
+	crashLoop: true, "ImagePullBackOff": true, "ErrImagePull": true, "InvalidImageName": true,
 	"CreateContainerConfigError": true, "CreateContainerError": true, "RunContainerError": true,
 }
 
@@ -320,6 +341,11 @@ func podProblem(p *corev1.Pod, now time.Time) (podView, bool) {
 		if unwell == "" && containerProblem(cs, &v, now) {
 			unwell = cs.Name
 		}
+	}
+	// A pod that was well until a moment ago often comes back by itself, such as after the API server was away.
+	if ready := podCondition(p, corev1.PodReady); v.Reason == crashLoop && ready != nil &&
+		ready.Status != corev1.ConditionTrue && now.Sub(ready.LastTransitionTime.Time) < settling {
+		v.Severity = severityProgress
 	}
 	if unwell == "" && !phaseProblem(p, statuses, &v, now) {
 		if !starting(p, now) {

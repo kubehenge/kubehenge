@@ -287,6 +287,7 @@ settle() {
 warnings_clear() {
     # shellcheck disable=SC2310 # polled; a failed sample is no answer.
     sample || return 1
+    record "${settle_label}"
     items=$(jq -r '(.attention // [])[] | select((.severity == "warning" or .severity == "error") and .what != "etcd disk slow") | "\(.severity) \(.what): \(.message // "")"' "${work}/health.json")
     [ -z "${items}" ]
 }
@@ -296,9 +297,8 @@ warning_times() {
     jq -c '[(.events.items // [])[] | select(.type == "Warning") | {k: "\(.reason) on \(.object): \(.message)", t: (.last | sub("\\.[0-9]+"; "") | fromdate)}]' "${work}/health.json"
 }
 
-# check <label>: the three checks of a settled change.
-check() {
-    step "${1} settled: what the health showed while it ran"
+# judge_seen <label>: fails on a recorded item the allow-list does not name, and starts the record afresh.
+judge_seen() {
     sort -u "${work}/seen-$1" > "${work}/seen-$1.sorted"
     unallowed=
     while IFS="${tab}" read -r seen_change seen_severity seen_section seen_what seen_message; do
@@ -312,6 +312,13 @@ check() {
         fi
     done < "${work}/seen-$1.sorted"
     [ -z "${unallowed}" ] || fail "while ${1} ran, the health showed${unallowed}"
+    : > "${work}/seen-$1"
+}
+
+# check <label>: the checks of a settled change.
+check() {
+    step "${1} settled: what the health showed while it ran"
+    judge_seen "$1"
     step "${1} settled: the health holds no warning or error"
     until_true 300 "no warning or error in the health" warnings_clear
     step "${1} settled: no Warning event keeps firing"
@@ -338,6 +345,8 @@ check() {
 ${again}
 EOF
     [ -z "${fired}" ] || fail "after ${1} settled, these Warning events fired again: ${fired}"
+    step "${1} settled: what the health showed since"
+    judge_seen "$1"
 }
 
 # apply <change>, undo <change>: the change as a user makes it, and its reverse.
