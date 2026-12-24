@@ -42,7 +42,7 @@ const cluster: Cluster = {
   controlPlane: { desired: 1, ready: 1, available: 1, upToDate: 1 },
   workers: { desired: 1, ready: 1, available: 1, upToDate: 1 },
   workerPools: [{ name: "md-0", class: "worker", replicas: 1 }],
-  variables: { storage: "local-zfs", csi: { datastoreAllocate: true } },
+  variables: { storage: "local-zfs" },
   pool: "/pool/kubehenge/clusters.web",
   allowed: { change: true, kubeconfig: false },
   machines: [],
@@ -69,14 +69,10 @@ describe("volume snapshots", () => {
     ]);
   });
 
-  it("are asked for in the csi variable only when chosen, beside the newest release", () => {
+  it("are asked for in the csi variable only when chosen", () => {
     const form = { ...newForm(), storage: "local-zfs" };
     expect(request(form, k3s).variables).not.toHaveProperty("csi");
     expect(request({ ...form, volumeSnapshots: true }, k3s).variables).toHaveProperty("csi", { volumeSnapshots: true });
-    expect(request({ ...form, volumeSnapshots: true, datastoreAllocate: true }, k3s).variables).toHaveProperty("csi", {
-      datastoreAllocate: true,
-      volumeSnapshots: true,
-    });
     expect(
       Object.fromEntries(summary({ ...form, volumeSnapshots: true }, k3s, { snapshots: true }))["Volume snapshots"],
     ).toBe("On, with the cluster's token");
@@ -105,7 +101,6 @@ describe("volume snapshots", () => {
         usableStorages={[]}
         placed={false}
         haOffered={false}
-        csi={{ offered: false, problem: undefined }}
         snapshots={{ offered: true, problem: undefined }}
         haGroups={false}
         nodes={[]}
@@ -134,7 +129,7 @@ function openOptions(classes: ClusterClass[], shown: Cluster = cluster): () => u
 }
 
 describe("a cluster's volume snapshots", () => {
-  it("are switched on under Options, keeping the plugin's release", async () => {
+  it("are switched on under Options", async () => {
     const sent = openOptions([k3s]);
     const user = userEvent.setup({ delay: null });
     const snapshots = await screen.findByRole("switch", { name: "Volume snapshots" });
@@ -142,13 +137,11 @@ describe("a cluster's volume snapshots", () => {
     await waitFor(() => expect(snapshots).not.toHaveAttribute("aria-disabled"));
     await user.click(snapshots);
     await applyStaged(user);
-    await waitFor(() =>
-      expect(sent()).toStrictEqual({ variables: { csi: { datastoreAllocate: true, volumeSnapshots: true } } }),
-    );
+    await waitFor(() => expect(sent()).toStrictEqual({ variables: { csi: { volumeSnapshots: true } } }));
   });
 
   it("cannot be switched on where the cluster's storage is shared", async () => {
-    openOptions([k3s], { ...cluster, variables: { storage: "ceph", csi: { datastoreAllocate: true } } });
+    openOptions([k3s], { ...cluster, variables: { storage: "ceph" } });
     const snapshots = await screen.findByRole("switch", { name: "Volume snapshots" });
     await waitFor(() =>
       expect(snapshots).toHaveAttribute("data-reason", expect.stringMatching(/Unavailable on ceph/u)),

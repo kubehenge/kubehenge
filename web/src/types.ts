@@ -842,8 +842,6 @@ export interface Storage {
   avail: number;
   total: number;
   usable: boolean;
-  /** Whether the user may give a cluster's token Datastore.Allocate there. */
-  allocatable: boolean;
   /** The storage plugin, such as lvm, lvmthin, zfspool, rbd, dir or nfs. Absent where Proxmox VE did not say. */
   type?: string;
   /** Whether a ZFS pool allocates a disk's space on write. */
@@ -1006,8 +1004,6 @@ export interface ManagementSettings {
   proxmoxHA?: boolean;
   /** Those who may create or change a cluster are offered the HA rules' names and nodes without Sys.Audit on /. */
   offerHARules?: boolean;
-  /** Clusters may choose the CSI plugin's newest release, with Datastore.Allocate on their storage. */
-  clusterDatastoreAllocate?: boolean;
   backupTargets?: BackupTarget[];
   /** The controller restores clusters' etcd through the Proxmox VE guest agent. */
   etcdRestore?: boolean;

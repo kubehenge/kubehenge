@@ -24,7 +24,7 @@ import (
 // what the proxy reads from the storage list.
 func TestClusterWithoutSnapshotsReachesProxmoxThroughTheProxy(t *testing.T) {
 	t.Parallel()
-	web := storedCluster("team-a", "web", "shared-lvm")
+	web := storedCluster("web", "shared-lvm")
 	r, kube := newReconciler(t, &fakeCloud{}, web)
 	r.VolumeSnapshots = testVolumeSnapshots
 	if err := reconcile(t, r, web); err != nil {
@@ -54,7 +54,7 @@ func TestClusterWithoutSnapshotsReachesProxmoxThroughTheProxy(t *testing.T) {
 // Without the proxy's image the plugin reaches Proxmox VE directly, as before.
 func TestClusterGoesWithoutTheProxyWhenTheControllerHasNoImage(t *testing.T) {
 	t.Parallel()
-	web := storedCluster("team-a", "web", "shared-lvm")
+	web := storedCluster("web", "shared-lvm")
 	r, kube := newReconciler(t, &fakeCloud{}, web)
 	if err := reconcile(t, r, web); err != nil {
 		t.Fatal(err)
@@ -71,7 +71,7 @@ func TestClusterGoesWithoutTheProxyWhenTheControllerHasNoImage(t *testing.T) {
 // once the claim is bound.
 func TestPendingAddonClaimShowsAsAWaitingLine(t *testing.T) {
 	t.Parallel()
-	web := withAddons(storedCluster("team-a", "web", "shared-lvm"), map[string]string{"monitoring": formMonitoring, "logs": formLogs})
+	web := withAddons(storedCluster("web", "shared-lvm"), map[string]string{"monitoring": formMonitoring, "logs": formLogs})
 	web.Annotations = map[string]string{gatewayAPIAnnotation: "v1.6.3"}
 	r, kube := newReconciler(t, &fakeCloud{}, web)
 	pending := corev1.PersistentVolumeClaimStatus{Phase: corev1.ClaimPending}
@@ -156,7 +156,7 @@ func TestPendingAddonClaimShowsAsAWaitingLine(t *testing.T) {
 // Alertmanager's claim is monitoring's too: the operator labels it with the release's Alertmanager.
 func TestPendingAlertmanagerClaimShowsAsAWaitingLine(t *testing.T) {
 	t.Parallel()
-	web := withAddons(storedCluster("team-a", "web", "shared-lvm"), map[string]string{"monitoring": formMonitoring})
+	web := withAddons(storedCluster("web", "shared-lvm"), map[string]string{"monitoring": formMonitoring})
 	r, _ := newReconciler(t, &fakeCloud{}, web)
 	claim := &corev1.PersistentVolumeClaim{
 		Namespace: monitoringAddon, Name: "alertmanager-kube-prometheus-stack-alertmanager-db-alertmanager-kube-prometheus-stack-alertmanager-0",
@@ -186,7 +186,7 @@ func TestPendingAlertmanagerClaimShowsAsAWaitingLine(t *testing.T) {
 // Add-ons switched off say nothing of claims in their namespaces, whoever made them.
 func TestClaimsOfAddonsSwitchedOffShowNoLine(t *testing.T) {
 	t.Parallel()
-	web := storedCluster("team-a", "web", "shared-lvm")
+	web := storedCluster("web", "shared-lvm")
 	r, kube := newReconciler(t, &fakeCloud{}, web)
 	claim := &corev1.PersistentVolumeClaim{
 		Namespace: monitoringAddon, Name: "prometheus-db",
@@ -219,7 +219,7 @@ func TestClaimsOfAddonsSwitchedOffShowNoLine(t *testing.T) {
 // and the proxies are applied.
 func TestUnansweredWorkloadAPIKeepsTheAddonReconcile(t *testing.T) {
 	t.Parallel()
-	web := storedCluster("team-a", "web", "local-zfs")
+	web := storedCluster("web", "local-zfs")
 	r, kube := newReconciler(t, &fakeCloud{}, web)
 	r.VolumeSnapshots = testVolumeSnapshots
 	refused := errors.New("dial tcp 192.0.2.10:6443: connect: connection refused")

@@ -21,7 +21,7 @@ func beingDeleted(c *clusterv1.Cluster) *clusterv1.Cluster {
 
 func TestAdmissionRefusesASpecChangeToAClusterBeingDeleted(t *testing.T) {
 	t.Parallel()
-	old := beingDeleted(storedCluster("team-a", "web", "ceph"))
+	old := beingDeleted(storedCluster("web", "ceph"))
 	h, _ := hooksFor(t, old)
 	for name, change := range map[string]func(*clusterv1.Cluster){
 		"a variable": func(c *clusterv1.Cluster) {
@@ -45,7 +45,7 @@ func TestAdmissionRefusesASpecChangeToAClusterBeingDeleted(t *testing.T) {
 // its spec changes with it.
 func TestAdmissionLetsAClusterBeingDeletedLoseARetiredVariable(t *testing.T) {
 	t.Parallel()
-	old := beingDeleted(storedCluster("team-a", "web", "ceph"))
+	old := beingDeleted(storedCluster("web", "ceph"))
 	old.Spec.Topology.Variables = append(old.Spec.Topology.Variables, clusterv1.ClusterVariable{Name: "useExisting", Value: apiextensionsv1.JSON{Raw: []byte(`{"certManager":true}`)}})
 	h, _ := hooksFor(t, old)
 	stripped := old.DeepCopy()
@@ -78,7 +78,7 @@ func TestAdmissionLetsAClusterBeingDeletedLoseARetiredVariable(t *testing.T) {
 
 func TestAdmissionLeavesAClusterBeingDeletedToDeleteNotToTheCiliumCheck(t *testing.T) {
 	t.Parallel()
-	old := beingDeleted(storedCluster("team-a", "web", "ceph"))
+	old := beingDeleted(storedCluster("web", "ceph"))
 	old.Annotations = map[string]string{CiliumClusterIDAnnotation: "7"}
 	h, _ := hooksFor(t, old)
 	c := old.DeepCopy()
@@ -90,7 +90,7 @@ func TestAdmissionLeavesAClusterBeingDeletedToDeleteNotToTheCiliumCheck(t *testi
 
 func TestAdmissionAdmitsPausingAndTheEndpointOfAClusterBeingDeleted(t *testing.T) {
 	t.Parallel()
-	old := beingDeleted(storedCluster("team-a", "web", "ceph"))
+	old := beingDeleted(storedCluster("web", "ceph"))
 	h, _ := hooksFor(t, old)
 	c := old.DeepCopy()
 	c.Spec.Paused = new(true)
@@ -102,7 +102,7 @@ func TestAdmissionAdmitsPausingAndTheEndpointOfAClusterBeingDeleted(t *testing.T
 
 func TestAdmissionAdmitsWhatTheControllersWriteToAClusterBeingDeleted(t *testing.T) {
 	t.Parallel()
-	old := beingDeleted(storedCluster("team-a", "web", "ceph"))
+	old := beingDeleted(storedCluster("web", "ceph"))
 	h, _ := hooksFor(t, old)
 	for name, change := range map[string]func(*clusterv1.Cluster){
 		"a finalizer removed":    func(c *clusterv1.Cluster) { c.Finalizers = c.Finalizers[:1] },

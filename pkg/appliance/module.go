@@ -82,9 +82,8 @@ module "management" {
   headlamp_sign_in       = var.settings.headlampSignIn
   headlamp_actions       = var.settings.headlampActions
 
-  cluster_datastore_allocate = var.settings.clusterDatastoreAllocate
-  cluster_sys_audit          = var.settings.clusterSysAudit
-  node_boot_logs             = var.settings.nodeBootLogs
+  cluster_sys_audit = var.settings.clusterSysAudit
+  node_boot_logs    = var.settings.nodeBootLogs
 
   extra_cluster_namespaces = var.settings.extraClusterNamespaces
   api_audit_log            = var.settings.apiAuditLog
@@ -264,11 +263,10 @@ func (a *Appliance) writeConfig(s *Settings, ids VMIDRange) error {
 		"headlampSignIn":         s.HeadlampSignIn,
 		"headlampActions":        s.HeadlampActions,
 
-		"clusterDatastoreAllocate": s.ClusterDatastoreAllocate,
-		"clusterSysAudit":          s.GivesClusterSysAudit(),
-		"nodeBootLogs":             s.ReadsNodeBootLogs(),
-		"apiAuditLog":              s.LogsAPIAudit(),
-		"proxy":                    moduleProxy(s, a.Endpoints()...),
+		"clusterSysAudit": s.GivesClusterSysAudit(),
+		"nodeBootLogs":    s.ReadsNodeBootLogs(),
+		"apiAuditLog":     s.LogsAPIAudit(),
+		"proxy":           moduleProxy(s, a.Endpoints()...),
 		// The module takes no null for a list.
 		"extraClusterNamespaces": append([]string{}, s.ExtraClusterNamespaces...),
 	}

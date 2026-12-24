@@ -174,7 +174,6 @@ export interface SetupForm {
   clusterOIDC: OIDCProvider[];
   proxmoxHA: boolean;
   offerHARules: boolean;
-  clusterDatastoreAllocate: boolean;
   backupTargets: BackupTarget[];
   etcdRestore: boolean;
   // The weekly build of the node OS VM templates.
@@ -417,9 +416,6 @@ export function settings(f: SetupForm): ManagementSettings {
   if (f.offerHARules) {
     s.offerHARules = true;
   }
-  if (f.clusterDatastoreAllocate) {
-    s.clusterDatastoreAllocate = true;
-  }
   if (f.backupTargets.length > 0) {
     s.backupTargets = cleanTargets(f.backupTargets);
   }
@@ -565,7 +561,6 @@ export function formOf(saved: ManagementSettings = unsaved): SetupForm {
     clusterOIDC: saved.clusterOIDC ?? [],
     proxmoxHA: saved.proxmoxHA === true,
     offerHARules: saved.offerHARules === true,
-    clusterDatastoreAllocate: saved.clusterDatastoreAllocate === true,
     backupTargets: saved.backupTargets ?? [],
     etcdRestore: saved.etcdRestore === true,
     ...refreshFields(saved.templateRefresh),
@@ -1469,7 +1464,6 @@ function optInRows(s: ManagementSettings): [string, string][] {
   return [
     ["Proxmox VE HA", onOff(s.proxmoxHA === true)],
     ["HA rule placements", onOff(s.offerHARules === true)],
-    ["CSI plugin", onOff(s.clusterDatastoreAllocate === true)],
     ["HA rule labels", onOff(s.clusterSysAudit !== false)],
     ["Nodes' boot logs", onOff(s.nodeBootLogs !== false)],
     ["kubectl changes", onOff(s.apiAuditLog !== false)],
@@ -2238,18 +2232,6 @@ function EtcdRestoreChoice({ form, set, onAsk }: Omit<FieldsProps, "shown"> & { 
       }}
       label="Restore through guest agent"
       hint="Grants a root shell in every cluster VM."
-    />
-  );
-}
-
-function DatastoreAllocateChoice({ form, set }: Omit<FieldsProps, "shown">): JSX.Element {
-  return (
-    <SwitchRow
-      checked={form.clusterDatastoreAllocate}
-      onChange={(on) => set("clusterDatastoreAllocate", on)}
-      label="Offer newest CSI release"
-      about="CSI plugin"
-      hint="Needs Datastore.Allocate on a storage only that cluster uses."
     />
   );
 }
@@ -4212,7 +4194,6 @@ function setupFields({
           <HARulesChoice form={form} set={set} />
         </WizardGroup>
         <SetupAdvanced title="Cluster options" open={advancedProblem("Clusters")} note="Updates, labels, logs">
-          <DatastoreAllocateChoice form={form} set={set} />
           <RefreshChoice form={effective} set={set} shown={shown} nodes={nodes.map((n) => n.node)} />
           <SysAuditChoice form={form} set={set} />
           <BootLogsChoice form={form} set={set} />

@@ -1268,7 +1268,6 @@ describe("create", () => {
     vmIDRange: "",
     nodeNamePrefix: "",
     proxmoxHA: true,
-    datastoreAllocate: false,
     volumeSnapshots: false,
     haGroups: true,
     controlPlaneMachine: { cores: 2, memoryMiB: 4096, diskGiB: 30 },

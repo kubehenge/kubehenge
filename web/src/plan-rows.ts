@@ -38,7 +38,7 @@ const settingLabels: Record<string, string[]> = {
   clusterMesh: ["Cluster Mesh"],
   firewall: ["Firewall"],
   securityGroups: ["Firewall"],
-  csi: ["CSI plugin", "Volume snapshots"],
+  csi: ["Volume snapshots"],
   etcd: ["etcd"],
   etcdSnapshots: ["etcd snapshots"],
   egressProxy: ["Egress proxy"],

@@ -741,15 +741,14 @@ case "${test}" in
         ;;
     k3s | k3s-*)
         # The one cluster on the storage of its own, whose machines are cloned there. Its etcd half
-        # switches the CSI plugin's newest release on and off, and volume snapshots, with the copy
-        # proxy's image pulled from KUBEHENGE_E2E_REGISTRY, where this build was pushed.
+        # switches volume snapshots on and off, with the copy proxy's image pulled from
+        # KUBEHENGE_E2E_REGISTRY, where this build was pushed.
         case "${test}" in
             k3s | k3s-etcd | k3s-machines) export KUBEHENGE_E2E_STORAGE=own ;;
             *) ;;
         esac
         case "${test}" in
             k3s | k3s-etcd)
-                export KUBEHENGE_E2E_DATASTORE_ALLOCATE=1 KUBEHENGE_E2E_LOCAL_STORAGE=local
                 export KUBEHENGE_E2E_VOLUME_SNAPSHOTS=1
                 ;;
             *) ;;

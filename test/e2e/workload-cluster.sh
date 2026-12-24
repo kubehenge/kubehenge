@@ -62,10 +62,6 @@
 # KUBEHENGE_E2E_OIDC_ADDRESS is an IPv4 address of the machine running this test that the cluster's
 # nodes reach; the test serves an OpenID issuer there, on KUBEHENGE_E2E_OIDC_PORT (default 8943),
 # which the cluster trusts. Needs openssl, python3 and ssh-keygen.
-# KUBEHENGE_E2E_DATASTORE_ALLOCATE=1 switches the CSI plugin's newest release on and off again, on a
-# KUBEHENGE_E2E_STORAGE that the management cluster, the templates and other clusters leave alone,
-# with a management cluster that lets clusters choose it; KUBEHENGE_E2E_LOCAL_STORAGE names one of
-# the management cluster's storages, which a cluster asking for it is refused.
 # KUBEHENGE_E2E_BACKUP_TARGET names a backup target the management cluster was set up with whose
 # endpoint is on this machine, at an https:// address the cluster's nodes reach; the test serves
 # SeaweedFS's S3 gateway there with KUBEHENGE_E2E_BACKUP_CERT and KUBEHENGE_E2E_BACKUP_KEY, which
@@ -1735,69 +1731,6 @@ set_variable() {
         jq -c --arg n "$1" --argjson v "$2" '[.spec.topology.variables[] | select(.name != $n)] + [{name: $n, value: $v}]')
     webhook_retried kubectl -n "${ns}" patch "cluster/${name}" --type=merge -p "{\"spec\":{\"topology\":{\"variables\":${vars}}}}"
 }
-
-if [ "${KUBEHENGE_E2E_DATASTORE_ALLOCATE:-}" = 1 ]; then
-    : "${KUBEHENGE_E2E_LOCAL_STORAGE:?}"
-    # The plugin's two releases, by the version of the controller image the controller's chart
-    # values name for each.
-    controller_args=$(kubectl get deployments -A -o json |
-        jq -c '[.items[].spec.template.spec.containers[].args // [] | select(any(startswith("--csi-newest-chart=")))][0]')
-    release_of() {
-        printf '%s' "${controller_args}" | jq -r --arg c "$1" '.[] | select(startswith("--chart-values=")) |
-            sub("^--chart-values="; "") | fromjson | .[$c].controller.plugin.image.tag // "" | split("@")[0]'
-    }
-    newest=$(release_of csi-newest)
-    held=$(release_of csi)
-    [ -n "${newest}" ] && [ -n "${held}" ] ||
-        fail "the controller names no release of the CSI plugin for a choice: '${newest}' and '${held}'"
-    # allocate_is <true|false>: whether the cluster's token holds Datastore.Allocate on its storage.
-    allocate_is() {
-        # shellcheck disable=SC2310 # polled; a failed read is a no.
-        perms=$(cluster_get "access/permissions?path=/storage/${KUBEHENGE_E2E_STORAGE}") || return 1
-        printf '%s' "${perms}" | jq -e --argjson want "$1" '([.data[] | has("Datastore.Allocate")] | any) == $want' > /dev/null
-    }
-    # csi_at <version>: every pod of the CSI plugin runs its images at the version, and is ready.
-    # Until then the plugin's HelmReleaseProxy says why Helm did not install or upgrade it.
-    csi_at() {
-        # shellcheck disable=SC2310 # polled; a failed read is a no.
-        wl get pods -A -o json | jq -e --arg v "$1" '
-            def plugin: .image | test("/proxmox-csi-(controller|node):");
-            [.items[] | select(any(.spec.containers[]; plugin))] |
-            length > 0 and all(
-                all(.spec.containers[] | select(plugin); .image | split("@")[0] | endswith(":" + $v)) and
-                any(.status.conditions[]?; .type == "Ready" and .status == "True"))' > /dev/null && return 0
-        seen=$(kubectl -n "${ns}" get helmreleaseproxies -l "cluster.x-k8s.io/cluster-name=${name}" -o json 2> /dev/null |
-            jq -r '[.items[] | select(.spec.releaseName == "proxmox-csi-plugin") | .status.conditions[]? |
-                select(.type == "Ready" and .status != "True") | .message] | first // empty' | cut -c1-400)
-        return 1
-    }
-    # refused_with <message> <storage> <csi value>: a second cluster beside this one, on the storage
-    # and with the csi variable, is refused for the reason.
-    refused_with() {
-        other=$(kubectl -n "${ns}" get "cluster/${name}" -o json | jq -c --arg s "$2" --argjson c "$3" '
-            {apiVersion, kind, metadata: {name: "e2e-refused", namespace: .metadata.namespace},
-             spec: (.spec | del(.controlPlaneEndpoint) | .topology.variables = ([.topology.variables[] |
-                 select(.name != "storage" and .name != "csi")] + [{name: "storage", value: $s}, {name: "csi", value: $c}]))}')
-        if out=$(printf '%s' "${other}" | kubectl create --dry-run=server -f - 2>&1); then
-            fail "a cluster on storage $2 with csi $3 was let in"
-        fi
-        printf '%s' "${out}" | grep -qF "$1" || fail "a cluster on storage $2 was refused for another reason: ${out}"
-    }
-
-    step "the CSI plugin's newest release, with Datastore.Allocate on the cluster's own storage"
-    set_variable csi '{"datastoreAllocate":true}'
-    until_true 300 "the cluster's token to hold Datastore.Allocate on ${KUBEHENGE_E2E_STORAGE}" allocate_is true
-    until_true 900 "the CSI plugin at ${newest}" csi_at "${newest}"
-    persistent_volume
-    refused_with "holds Datastore.Allocate on storage ${KUBEHENGE_E2E_STORAGE}" "${KUBEHENGE_E2E_STORAGE}" '{"datastoreAllocate":false}'
-    refused_with "Datastore.Allocate is not allowed on storage ${KUBEHENGE_E2E_LOCAL_STORAGE}" "${KUBEHENGE_E2E_LOCAL_STORAGE}" '{"datastoreAllocate":true}'
-
-    step "the CSI plugin's default release again, without Datastore.Allocate"
-    set_variable csi '{"datastoreAllocate":false}'
-    until_true 300 "the cluster's token to lose Datastore.Allocate on ${KUBEHENGE_E2E_STORAGE}" allocate_is false
-    until_true 900 "the CSI plugin at ${held}" csi_at "${held}"
-    persistent_volume
-fi
 
 if [ "${KUBEHENGE_E2E_VOLUME_SNAPSHOTS:-}" = 1 ]; then
     # csi_controller_is <true|false>: the CSI plugin's controller is rolled out reading its

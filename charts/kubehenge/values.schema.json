@@ -287,7 +287,7 @@
     "proxmox": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["url", "insecure", "secret", "clusterGroup", "clusterRole", "volumeOwnerNode", "region", "ha", "datastoreAllocate", "sysAuditGroup", "etcdRestore", "bootLogs"],
+      "required": ["url", "insecure", "secret", "clusterGroup", "clusterRole", "volumeOwnerNode", "region", "ha", "sysAuditGroup", "etcdRestore", "bootLogs"],
       "properties": {
         "url": { "type": "string", "pattern": "^https://[^/]+" },
         "fallbackUrls": {
@@ -312,16 +312,6 @@
         "volumeOwnerNode": { "type": "string" },
         "region": { "type": "string" },
         "ha": { "type": "boolean" },
-        "datastoreAllocate": {
-          "description": "The role that gives a cluster Datastore.Allocate on its storage, empty when no cluster may choose it, and the storages the management cluster uses.",
-          "type": "object",
-          "additionalProperties": false,
-          "required": ["role", "managementStorages"],
-          "properties": {
-            "role": { "type": "string" },
-            "managementStorages": { "type": "array", "items": { "type": "string", "pattern": "^[A-Za-z][A-Za-z0-9._-]*$" }, "uniqueItems": true }
-          }
-        },
         "sysAuditGroup": {
           "description": "The group holding Sys.Audit on / that clusters asking for the cloud controller manager's HA rule labels join, empty when no cluster may.",
           "type": "string"
@@ -368,7 +358,7 @@
     "addons": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["headlamp", "rancher", "monitoring", "loki", "alloy", "velero", "kyverno", "kyvernoPolicies", "istio", "istioBase", "istioCNI", "istioZtunnel", "certManager", "cloudControllerManager", "csiPlugin", "csiPluginNewest", "snapshotController", "cilium", "calico", "traefik", "metallb", "kubeVip", "kubeVipCloudProvider", "argocd", "fluxOperator"],
+      "required": ["headlamp", "rancher", "monitoring", "loki", "alloy", "velero", "kyverno", "kyvernoPolicies", "istio", "istioBase", "istioCNI", "istioZtunnel", "certManager", "cloudControllerManager", "csiPlugin", "snapshotController", "cilium", "calico", "traefik", "metallb", "kubeVip", "kubeVipCloudProvider", "argocd", "fluxOperator"],
       "properties": {
         "headlamp": { "$ref": "#/$defs/chartOnly" },
         "rancher": {
@@ -440,7 +430,6 @@
         "certManager": { "$ref": "#/$defs/chartOnly" },
         "cloudControllerManager": { "$ref": "#/$defs/chartOnly" },
         "csiPlugin": { "$ref": "#/$defs/chartOnly" },
-        "csiPluginNewest": { "$ref": "#/$defs/chartOnly" },
         "snapshotController": { "$ref": "#/$defs/chartOnly" },
         "cilium": { "$ref": "#/$defs/chartOnly" },
         "calico": {

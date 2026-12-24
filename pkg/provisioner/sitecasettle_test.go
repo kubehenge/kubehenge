@@ -524,7 +524,7 @@ func TestHandKeptBundlesWithNamesAndCommentsBetweenTheBlocksPass(t *testing.T) {
 
 func TestAdmissionLeavesTheSiteCAsVariableToTheDefaulterAndHoldsTheWindowToAKnownZone(t *testing.T) {
 	t.Parallel()
-	old := storedCluster("team-a", "web", "ceph", variableOf("controlPlaneEndpoint", `"192.0.2.10"`))
+	old := storedCluster("web", "ceph", variableOf("controlPlaneEndpoint", `"192.0.2.10"`))
 	h, _ := hooksFor(t, old)
 	validator := &ClusterValidator{Hooks: h}
 	withCAs := changedVariable(old, SiteCAsVariable, `["x"]`)

@@ -46,7 +46,6 @@ function step(
       usableStorages={[]}
       placed={false}
       haOffered={false}
-      csi={{ offered: false, problem: undefined }}
       snapshots={{ offered: false, problem: undefined }}
       haGroups={false}
       nodes={[]}

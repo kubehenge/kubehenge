@@ -258,7 +258,6 @@ RKE2 installs its choice itself. For kubeadm, and for k3s and Talos given Cilium
 | Control plane, Workers | Cores, memory in GiB and disk in GiB. A worker's memory and cores follow the chosen add-ons' minimum, rounded up to a whole GiB, until edited. |
 | Placement | The Proxmox VE nodes the cluster's VMs may run on: **Any node**, **HA rule nodes**, or **Chosen nodes**. |
 | Proxmox VE HA | Shown when the management cluster has Proxmox VE HA and the storage is shared. On by default. |
-| Newest CSI plugin release | Shown when the management cluster lets clusters choose it. Off by default. See [Persistent volumes](#persistent-volumes). |
 | HA rule labels | Shown unless the management cluster switched them off for every cluster ([install-settings.md](install-settings.md#ha-rule-labels)). On by default. See below. |
 | Volume snapshots | Shown when the storage is local to each node. Off by default. See [Volume snapshots](#volume-snapshots). |
 
@@ -1151,7 +1150,7 @@ New machines, from scaling up or a repair, clone the template of the release the
 
 ![The Options view: node, network, storage and add-on settings, each with its value and Edit](images/options.png)
 
-A setting that is only on or off has a switch in its row. These are Proxmox VE HA, HA rule labels, the CSI plugin's newest release, volume snapshots, Istio and registering with Rancher. The switch says what switching it on brings, or why it cannot be. The rest have **Edit**. Firewall has both, a switch and **Edit** for its ports and groups.
+A setting that is only on or off has a switch in its row. These are Proxmox VE HA, HA rule labels, volume snapshots, Istio and registering with Rancher. The switch says what switching it on brings, or why it cannot be. The rest have **Edit**. Firewall has both, a switch and **Edit** for its ports and groups.
 
 | Group | Setting | Shown | Changing it |
 | --- | --- | --- | --- |
@@ -1168,7 +1167,6 @@ A setting that is only on or off has a switch in its row. These are Proxmox VE H
 | Network | Load balancer | always | See the list below. |
 | Network | Cluster Mesh | on a cluster that runs Cilium | See the list below. |
 | Network | Firewall | always | On or off, the serving ports open or closed, further ports and security groups. Reaches the running nodes in place ([Firewall](#firewall)). |
-| Add-ons | CSI plugin | where the management cluster lets clusters choose its newest release, or while the cluster runs it | [Persistent volumes](#persistent-volumes). |
 | Add-ons | Volume snapshots | where the management cluster lets clusters take them, or while they are on | [Volume snapshots](#volume-snapshots). |
 | Add-ons | Headlamp, Monitoring, Logs, Certificates, Istio, Rancher, GitOps | always | See the list below. |
 | Security | CIS hardening | always | Off to on only, which replaces every node ([Add-ons](#add-ons)). |
@@ -1553,27 +1551,13 @@ The create wizard and the change checks warn when a cluster has fewer workers th
 - **Moving a volume:** the CSI plugin's `pvecsictl migrate --config <file> -n <namespace> <pvc> <node>` moves the disk and rewrites its node affinity. It stops the pod using the volume.
 - **Root access:** the tool needs `root@pam` credentials, so Kubehenge never runs it.
 
-### The CSI plugin's newest release
+### The CSI plugin
 
 Every cluster runs the newest release of the Proxmox VE CSI plugin. It reads the storage's configuration from the storage list, which the token may read with `Datastore.Audit` or `Datastore.AllocateSpace`. It needs no `Datastore.Allocate`, which would let the cluster's token delete any volume on that storage and change the storage's definition.
 
 The proxy beside the plugin, `kubehenge-csi-proxy` ([volume snapshots](#how-copies-are-made)), runs in every cluster. In a cluster that takes no snapshots and has no copies left, it reads nothing in the cluster and passes every other call on as it came.
 
 A claim of monitoring's Prometheus or Alertmanager, or of the logs add-on's Loki, that stays Pending because its volume cannot be made shows on the cluster as `<add-on> has no volume: <reason>`, under the condition `AddonsWaiting` ([troubleshooting.md](troubleshooting.md#add-ons-wait-for-a-volume)). The claim's own event gives the plugin's words. For a storage the token cannot see, the plugin says only `not found or not visible` there, so the cluster's line names the storage and `Datastore.Audit` instead.
-
-Where the administrator lets clusters choose it ([install-settings.md](install-settings.md#csi-plugin)), a cluster can give the plugin `Datastore.Allocate`. The release is the same for now. Choose it with **Newest CSI plugin release**, or the `csi` variable's `datastoreAllocate`. Its token then gets `Datastore.Allocate` on the cluster's storage. It loses it again when switched off.
-
-### Where the newest release is refused
-
-The newest release needs a storage of the cluster's own. Kubehenge refuses it on:
-
-- a storage the management cluster uses (its disks, its Talos image and the cloud-init images, and those the template builds download and upload to)
-- a storage that VM templates have disks on
-- a storage another cluster uses
-
-It also refuses another cluster on a storage a cluster holds it on. Switching it on takes your own `Datastore.Allocate` on the storage.
-
-A refusal can come up after the cluster switched it on, such as a template built on its storage later. The cluster then goes back to the default release. `kubectl describe cluster` shows a `DatastoreAllocateRefused` event saying why.
 
 ### A worker moved to another Proxmox VE node
 
@@ -1744,7 +1728,7 @@ It is offered on storage local to each node of a type the plugin copies on: ZFS,
 
 #### What the cluster gets
 
-- The plugin's newest release with its `csi-snapshotter` sidecar and the proxy beside its controller.
+- The plugin's `csi-snapshotter` sidecar.
 - The VolumeSnapshotClass `proxmox` (the default, which deletes a snapshot's volume with it).
 - Holder VMs in its pool (`<cluster>-<digest>-copies`, stopped, one or more on each node).
 - On kubeadm and k3s, the external snapshotter's CustomResourceDefinitions and snapshot controller. RKE2 runs a snapshot controller of its own, which the cluster uses.
@@ -1762,9 +1746,8 @@ A copy takes as long as Proxmox VE needs, up to a day.
 
 Switching it off removes the sidecar, the VolumeSnapshotClass and the snapshot controller.
 
-- The proxy stays, as it does for every cluster, and makes no copies. While any copy is left, only it knows their names, and the plugin keeps its newest release.
-- Once the last restored or cloned claim and snapshot is deleted, the empty holder VMs go, and so do the namespace `kubehenge-volume-copies` and the proxy's rights. The proxy then reads nothing in the cluster. The plugin returns to the earlier release unless the cluster chose the newest.
-- The CustomResourceDefinitions stay, so VolumeSnapshots still in the cluster keep their copies. Delete them while the option is on, or they go when the cluster is deleted.
+- The proxy stays, as it does for every cluster, and makes no copies. While any copy is left, only it knows their names.
+- Once the last restored or cloned claim and snapshot is deleted, the empty holder VMs go, and so do the namespace `kubehenge-volume-copies` and the proxy's rights. The proxy then reads nothing in the cluster.- The CustomResourceDefinitions stay, so VolumeSnapshots still in the cluster keep their copies. Delete them while the option is on, or they go when the cluster is deleted.
 
 #### When it is refused
 
@@ -2091,7 +2074,6 @@ The interface checks the signed-in user's Proxmox VE privileges on each cluster'
 | See a Proxmox VE node's clock on the health page | `Sys.Audit` | `/nodes/<node>` |
 | Place a cluster by an HA rule's nodes | `Sys.Audit`, or `VM.Allocate` where the rules are offered to cluster creators | `/` for `Sys.Audit`, the workload pool or the cluster's pool for `VM.Allocate` |
 | Install Rancher | `Sys.Modify` | the workload pool |
-| Run the CSI plugin's newest release | `Datastore.Allocate` | `/storage/<storage>` |
 | Have a missing template built, where the administrator allows it | `VM.Allocate` | the workload pool |
 | Use the DNS-01 credential stored for every cluster | `Sys.Modify` | the workload pool when creating, the cluster's pool when changing |
 | Scale, upgrade, change add-ons, automatic upgrades and sign-in, delete | `VM.Allocate` | the cluster's pool |
@@ -2335,7 +2317,7 @@ kubectl -n clusters get secret prod-kubeconfig -o jsonpath='{.data.value}' | bas
 | `storage` | yes | The storage for the nodes' disks and the persistent volumes, one of the management cluster's `workload_datastores`. It has to be available on an online node the cluster may use. |
 | `allowedNodes` | no | Proxmox VE nodes the cluster's VMs may run on, at least one. Every node when unset. New VMs go to those of them that are online, where the storage is available and where the template can be cloned ([above](#machines)). A template on storage that is not shared can be cloned only on its own node. The interface takes only nodes the user can see, or those the cluster already has. A change applies to VMs created after it. |
 | `proxmoxHA` | no | Whether Proxmox VE HA keeps the control-plane VMs on separate nodes ([above](#machines)). Default true, where the management cluster has Proxmox VE HA and the storage is shared. |
-| `csi` | no | `datastoreAllocate` (default false) runs the CSI plugin's newest release, with `Datastore.Allocate` for the cluster's token on its storage ([above](#persistent-volumes)). It needs a management cluster that lets clusters choose it and a storage of the cluster's own. `volumeSnapshots` (default false) takes volume snapshots, with the cluster's own volumes copied with its own token ([above](#volume-snapshots)), on storage local to each node. |
+| `csi` | no | `volumeSnapshots` (default false) takes volume snapshots, with the cluster's own volumes copied with its own token ([above](#volume-snapshots)), on storage local to each node. |
 | `hostOutageGraceMinutes` | no | Minutes to hold the replacement of machines whose host is offline or in HA maintenance, or whose storage is unavailable ([troubleshooting.md](troubleshooting.md#machines-whose-replacement-waits-for-a-host)). Default 30. 0 waits for the node for ever, otherwise 5 to 10080. A server that needs longer to start than 30 minutes needs more. A host removed from the Proxmox VE cluster ends the wait at once. Set in the wizard's **Machines** step, in **Options**, or with `kubehenge cluster create --host-outage-grace-minutes` and `kubehenge cluster update NAME --host-outage-grace-minutes`. |
 | `ccm` | no | `haGroups` has the cloud controller manager label the nodes with their Proxmox VE HA groups, with `Sys.Audit` on `/` for the cluster's token ([above](#machines)). Default true, unless the management cluster switched the labels off for every cluster. Then it may not be true. |
 | `vmIDRange` | no | The VM IDs the cluster's VMs take, `start` and `end` both included, within 100 to 999999999. Unset, the cluster takes the site's **VM ID range**, else Proxmox VE's next free ID. Changing it replaces every node ([VM ID range](#vm-id-range)). Set in the wizard's **Machines** step or in **Options**. |

@@ -4,7 +4,6 @@ import { describe, expect, it } from "vitest";
 
 import { App } from "./App";
 import { Options } from "./ClusterOptions";
-import { datastoreAllocateAnnotation } from "./create-form";
 import { fakeServer, held, type Route } from "./fake-server";
 import { haAnnotation } from "./Placement";
 import { signedIn, unreadable, web } from "./readstates-fixtures";
@@ -14,12 +13,12 @@ const noop = (): void => {
   // The rows' edits are not followed here.
 };
 
-// A class that offers Proxmox VE HA and the CSI plugin's newest release, which wait on the storages.
+// A class that offers Proxmox VE HA, which waits on the storages.
 const offering: ClusterClass = {
   name: web.class,
   distribution: "rke2",
   versionFormat: { pattern: String.raw`^v1\.\d+\.\d+\+rke2r\d+$` },
-  annotations: { [haAnnotation]: "true", [datastoreAllocateAnnotation]: "true" },
+  annotations: { [haAnnotation]: "true" },
   variables: [
     { name: "proxmoxHA", required: false, schema: { type: "boolean" } },
     { name: "csi", required: false, schema: { type: "object" } },
@@ -51,20 +50,11 @@ describe("an option row whose own read has not answered", () => {
     await expect(screen.findByRole("switch", { name: "Proxmox VE HA" })).resolves.toBeInTheDocument();
   });
 
-  it("shows the HA and CSI rows' loading look while the storages are read", async () => {
+  it("shows the HA row's loading look while the storages are read", async () => {
     openOptions(held().route);
     const ha = await screen.findByRole("row", { name: /^Proxmox VE HA/u });
     expect(within(ha).getByText("Loading…")).toBeInTheDocument();
-    const csi = screen.getByRole("row", { name: /^CSI plugin/u });
-    expect(within(csi).getByText("Loading…")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /^Turn o\w+ Proxmox VE HA/u })).not.toBeInTheDocument();
-  });
-
-  it("shows the CSI row's failed storages read with a retry", async () => {
-    openOptions(unreadable);
-    const row = await screen.findByRole("row", { name: /^CSI plugin/u });
-    await expect(within(row).findByRole("alert")).resolves.toHaveTextContent("did not answer");
-    expect(within(row).getByRole("button", { name: "Try now" })).toBeInTheDocument();
   });
 
   it("shows the Volume snapshots row's failed classes read with a retry", async () => {

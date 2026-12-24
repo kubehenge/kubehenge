@@ -105,9 +105,6 @@ export function headlampText(enabled: boolean, hostname: string | undefined, vie
 export const istioHint = "Sidecar-free mesh, joined by labelling a namespace istio.io/dataplane-mode=ambient";
 export const istioText = (on: boolean): string => (on ? "On, ambient mode" : "Off");
 
-/** csiText describes the CSI plugin's release a cluster runs. */
-export const csiText = (on: boolean): string => (on ? "Newest, with Datastore.Allocate" : "Without Datastore.Allocate");
-
 /** snapshotsText describes whether a cluster takes volume snapshots. */
 export const snapshotsText = (on: boolean): string => (on ? "On, with the cluster's token" : "Off");
 

@@ -99,9 +99,6 @@ func (s *Settings) moduleNames() moduleObjects {
 	if s.GivesClusterSysAudit() {
 		groups = append(groups, "clusters-audit")
 	}
-	if s.ClusterDatastoreAllocate {
-		roles = append(roles, "cluster-datastore")
-	}
 	if s.ProxmoxHA {
 		roles, users = append(roles, "ha"), append(users, "ha")
 	}

@@ -30,7 +30,6 @@ const storage = (name: string, shared: boolean): Storage => ({
   avail: 1,
   total: 2,
   usable: true,
-  allocatable: false,
 });
 
 const storages = [storage("ceph", true), storage("local-lvm", false)];
@@ -66,7 +65,6 @@ describe("a new cluster's Proxmox VE HA", () => {
         usableStorages={storages}
         placed={false}
         haOffered={haOffered}
-        csi={{ offered: false, problem: undefined }}
         snapshots={{ offered: false, problem: undefined }}
         haGroups={false}
         nodes={[]}

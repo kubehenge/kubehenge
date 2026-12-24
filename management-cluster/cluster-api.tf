@@ -541,21 +541,17 @@ resource "helm_release" "kubehenge" {
         bridgePaths = [for b in var.workload_bridges : local.bridges[b].acl]
       }
       proxmox = {
-        url          = var.proxmox_endpoint
-        fallbackUrls = var.proxmox_fallback_endpoints
-        insecure     = var.proxmox_insecure
-        secret       = local.controller_secret.name
-        capmoxSecret = "${local.capmox_variables.namespace}/${local.capmox_variables.name}"
-        trustHash    = local.controller_trust_hash
-        clusterGroup = proxmox_virtual_environment_group.clusters.group_id
-        clusterRole  = proxmox_virtual_environment_role.cluster_vms.role_id
-        ha           = var.proxmox_ha
-        etcdRestore  = var.etcd_restore
-        bootLogs     = var.node_boot_logs
-        datastoreAllocate = {
-          role               = var.cluster_datastore_allocate ? proxmox_virtual_environment_role.cluster_datastore[0].role_id : ""
-          managementStorages = local.management_storages
-        }
+        url           = var.proxmox_endpoint
+        fallbackUrls  = var.proxmox_fallback_endpoints
+        insecure      = var.proxmox_insecure
+        secret        = local.controller_secret.name
+        capmoxSecret  = "${local.capmox_variables.namespace}/${local.capmox_variables.name}"
+        trustHash     = local.controller_trust_hash
+        clusterGroup  = proxmox_virtual_environment_group.clusters.group_id
+        clusterRole   = proxmox_virtual_environment_role.cluster_vms.role_id
+        ha            = var.proxmox_ha
+        etcdRestore   = var.etcd_restore
+        bootLogs      = var.node_boot_logs
         sysAuditGroup = var.cluster_sys_audit ? proxmox_virtual_environment_group.clusters_audit[0].group_id : ""
       }
       templateRefresh = {

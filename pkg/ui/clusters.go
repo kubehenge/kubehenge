@@ -1305,9 +1305,6 @@ func (s *Server) mayCreate(w http.ResponseWriter, r *http.Request, u user, class
 	if installsRancher(req.Variables["rancher"]) && !s.allowRancher(w, r, u, client.ObjectKey{Namespace: req.Namespace, Name: req.Name}) {
 		return false
 	}
-	if allocatesDatastore(req.Variables[csiVariable]) && !s.allowDatastoreAllocate(w, r, u, req.Variables["storage"]) {
-		return false
-	}
 	if !s.allowGitOps(w, r, u, s.workloadPoolPath(), req.Variables[gitopsVariable], nil) ||
 		!s.allowBackupSources(w, r, u, req.Namespace, req.Variables["backups"], nil) {
 		return false
@@ -1515,8 +1512,7 @@ func networkVariable(raw json.RawMessage) (string, string, bool) {
 	return v.Bridge, vlan, true
 }
 
-// csiVariable configures a cluster's CSI plugin. Its datastoreAllocate gives the cluster's token
-// Datastore.Allocate on the cluster's storage. Its volumeSnapshots takes no right of the user's
+// csiVariable configures a cluster's CSI plugin. Its volumeSnapshots takes no right of the user's
 // own: the controller copies only the cluster's own volumes onto its storage, where the cluster's
 // token may take the room anyway.
 const csiVariable = "csi"
@@ -1526,33 +1522,6 @@ const csiVariable = "csi"
 // and nothing of its guests, so it takes no right of the user's own: Kubehenge's administrator
 // decides whether clusters may hold it.
 const ccmVariable = "ccm"
-
-// csiOptions are the csi variable's switches. A value that is not one reads as all off.
-type csiOptions struct {
-	DatastoreAllocate bool `json:"datastoreAllocate"`
-}
-
-func csiOf(raw json.RawMessage) csiOptions {
-	var v csiOptions
-	if raw == nil || json.Unmarshal(raw, &v) != nil {
-		return csiOptions{}
-	}
-	return v
-}
-
-func allocatesDatastore(raw json.RawMessage) bool { return csiOf(raw).DatastoreAllocate }
-
-// allowDatastoreAllocate checks the right to give a cluster's token Datastore.Allocate on its
-// storage: the user's own Datastore.Allocate there. Whether the storage is the cluster's alone is
-// the controller's admission check, which refuses the cluster otherwise.
-func (s *Server) allowDatastoreAllocate(w http.ResponseWriter, r *http.Request, u user, storage json.RawMessage) bool {
-	name, ok := stringVariable(storage)
-	if !ok {
-		writeError(w, http.StatusUnprocessableEntity, "CSI plugin: choose a storage for Datastore.Allocate")
-		return false
-	}
-	return s.require(w, r, u, storagePath(name), privDatastoreAllocate)
-}
 
 func installsRancher(raw json.RawMessage) bool {
 	var v struct {
@@ -1820,8 +1789,6 @@ func (s *Server) allowVariable(w http.ResponseWriter, r *http.Request, u user, c
 	switch name {
 	case "rancher":
 		return !installsRancher(value) || installsRancher(old) || s.allowRancher(w, r, u, client.ObjectKeyFromObject(c))
-	case csiVariable:
-		return s.allowCSI(w, r, u, c, value, old)
 	case "backups":
 		return s.allowBackupSources(w, r, u, c.Namespace, value, old)
 	case oidcVariable:
@@ -1863,12 +1830,6 @@ func (s *Server) allowNodeOS(w http.ResponseWriter, r *http.Request, u user, c *
 		return false
 	}
 	return true
-}
-
-// allowCSI checks the rights a change of the cluster's csi variable from old to value needs: those
-// of what it switches on, never of what it keeps or switches off.
-func (s *Server) allowCSI(w http.ResponseWriter, r *http.Request, u user, c *clusterv1.Cluster, value, old json.RawMessage) bool {
-	return !allocatesDatastore(value) || allocatesDatastore(old) || s.allowDatastoreAllocate(w, r, u, variableValue(c, "storage"))
 }
 
 func variableValue(c *clusterv1.Cluster, name string) json.RawMessage {

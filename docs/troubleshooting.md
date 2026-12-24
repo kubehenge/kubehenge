@@ -555,7 +555,7 @@ Kubehenge checks a Cluster made with kubectl or GitOps by the same rules as the 
 - **Before its first VM**, Kubehenge's `BeforeClusterCreate` hook checks what needs Proxmox VE or the other clusters:
   - a node OS Kubehenge builds templates of, and a node whose CPU runs it
   - the pod and service ranges, and the load-balancer addresses
-  - Rancher, `Datastore.Allocate`, volume snapshots and `Sys.Audit` on `/`
+  - Rancher, volume snapshots and `Sys.Audit` on `/`
 
   kubectl accepts the Cluster, which then gets no VMs. Its `TopologyReconciled` condition is false with a message that ends in `got failure response with message:` and the rule. Correct the Cluster. Cluster API then asks again by itself.
 
@@ -723,11 +723,6 @@ The proxy's errors:
   - `pvecm updatecerts` puts the keys back where Proxmox VE expects them. The task's log shows the full error.
 - **A large volume's snapshot or restore fails, or holds less than it should.** The plugin waits up to 5 minutes for Proxmox VE's copy.
   - A longer copy can leave a snapshot reported ready before all its data is written ([clusters.md](clusters.md#volume-snapshots)). Delete it and take snapshots of smaller volumes.
-
-### The CSI plugin's newest release
-
-- **A `DatastoreAllocateRefused` event.** The cluster asks for the plugin's newest release, but Kubehenge refuses its token `Datastore.Allocate` on the storage, for the reason the event gives. The cluster runs the earlier release ([clusters.md](clusters.md#persistent-volumes)).
-  - Move whatever else uses the storage, or switch the option off.
 
 ### Backups
 
@@ -911,7 +906,7 @@ A Helm error "no matches for kind … cert-manager.io" in an add-on's message me
 
 A claim of monitoring's Prometheus or Alertmanager, or of the logs add-on's Loki, stays Pending because the CSI plugin cannot make its volume. The Cluster has the condition `AddonsWaiting` with the reason `VolumeMissing`, and the **Health** page lists it. Each line reads `<add-on> has no volume: <reason>`, and goes once the claim is bound.
 
-- **The claim's event**, in `kubectl describe pvc -n <namespace> <claim>`, gives the plugin's own words. For a storage the cluster's token cannot see, the default release says only `failed to get proxmox storage config: not authorized to access endpoint` or `failed to get proxmox storage config: not found`.
+- **The claim's event**, in `kubectl describe pvc -n <namespace> <claim>`, gives the plugin's own words. For a storage the cluster's token cannot see, the plugin says only `failed to get proxmox storage config: not authorized to access endpoint` or `failed to get proxmox storage config: not found`.
 - **The cluster's line** names the cause for those two: the storage, and `Datastore.Audit` on `/storage/<storage>`, which the token needs to see it. Check that the cluster's `storage` variable names a storage that exists, and that the cluster's token holds that privilege there.
 - **Any other reason** is the plugin's, as the claim's event gives it.
 

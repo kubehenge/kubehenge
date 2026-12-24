@@ -31,14 +31,6 @@ Everyone who may create or change a cluster learns the rules' names and which no
 
 Switching the setting off removes the ConfigMap and the interface's access to it.
 
-## CSI plugin
-
-The CSI plugin's newer releases need `Datastore.Allocate` on a cluster's storage, which covers every volume on it and its definition. Without this setting, clusters run the newest release that works without it. With it, a cluster may choose the newest release on a storage of its own ([clusters.md](clusters.md#persistent-volumes)). Its token then holds `Datastore.Allocate` there.
-
-The setting creates a role, `<name>-cluster-datastore`, holding `Datastore.Allocate`, `Datastore.AllocateSpace` and `Datastore.Audit`. It also gives Kubehenge's controller `Datastore.Allocate` on each storage for clusters, so that it can grant the role there. Storages that hold the management cluster's disks, its Talos image, the cloud-init images or the template builds' downloads and uploads are left out.
-
-Switching it off removes the role, and with it every cluster's grant. Those clusters go back to the earlier release.
-
 ## Several Proxmox VE nodes
 
 On a Proxmox VE cluster of several nodes, the appliance saves each node's API address at every apply and gives them to the management cluster and to every cluster as fallbacks. The Proxmox VE API address you chose stays the first.
@@ -445,7 +437,6 @@ The management cluster's module, `management-cluster/`, takes these variables. T
 | `controller_image` | the chart's | Kubehenge's controller image by digest, as `repository@sha256:<digest>`. A release's chart names the image it was released with. A checkout's names none, so a module taken from git needs one. |
 | `proxmox_ha` | `false` | Keep each cluster's control-plane VMs on separate nodes with Proxmox VE HA. It uses a token with `Sys.Audit` and `Sys.Console` on `/` that only a short-lived Job per write holds ([details](#proxmox-ve-ha)). After setting it back to false, remove the HA resources and rules whose comment starts with `Kubehenge cluster`, as the appliance does. Without the token the controller cannot. |
 | `offer_ha_rules` | `false` | Offer Proxmox VE's HA node-affinity rules (names and nodes) to those with `VM.Allocate` on the workload pool or a cluster's pool who lack `Sys.Audit` on `/`. The controller reads them with its own token and asks nothing new of Proxmox VE ([details](#ha-rule-placements)). |
-| `cluster_datastore_allocate` | `false` | Let clusters choose the CSI plugin's newest release. The controller grants the cluster's token `Datastore.Allocate` on a storage of its own ([details](#csi-plugin)). |
 | `template_refresh` | [below](#template_refresh-fields) | The weekly build of the node OS VM templates ([templates.md](templates.md#the-weekly-build)) and its own API token ([details](#what-the-template-builds-may-do)). |
 | `cluster_sys_audit` | `true` | Give each cluster the cloud controller manager's HA rule labels unless it switches them off. This gives the cluster's token `Sys.Audit` on `/`, unpropagated, through a group the controller adds its user to. It reads the Proxmox VE cluster's configuration and changes nothing ([details](#ha-rule-labels)). `false` gives no cluster `Sys.Audit` on `/`. |
 | `watch` | `stall_minutes = 20` | `stall_minutes` (1 to 1440) is how long Kubehenge's controller waits before it reports a stall on the Cluster and the Health page. That covers a new machine in the roll of a cluster's only control plane becoming ready ([troubleshooting.md](troubleshooting.md#one-control-plane-its-roll-stalled)) and a cluster's deletion finishing ([troubleshooting.md](troubleshooting.md#a-cluster-does-not-finish-deleting)). |

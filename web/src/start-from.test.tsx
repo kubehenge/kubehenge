@@ -94,7 +94,6 @@ const chosen: Form = {
   place: { placement: "nodes", haRule: "", nodes: ["pve1", "pve2"] },
   hostOutageGrace: "90",
   proxmoxHA: false,
-  datastoreAllocate: true,
   haGroups: false,
   controlPlaneMachine: { cores: 4, memoryMiB: 6144, diskGiB: 40 },
   workerMachine: { cores: 8, memoryMiB: 16_384, diskGiB: 80 },
@@ -188,7 +187,6 @@ describe("a new cluster started from another", () => {
       loadBalancerAddresses: "",
       headlampHostname: "",
       grafanaHostname: "",
-      datastoreAllocate: false,
     });
   });
 

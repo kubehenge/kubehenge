@@ -132,7 +132,6 @@ type controllerOptions struct {
 	leaderElect       bool
 	ccmChart          string
 	csiChart          string
-	csiNewestChart    string
 	snapshotChart     string
 	image             string
 	ciliumChart       string
@@ -311,21 +310,17 @@ func (o *controllerOptions) addonFlags(f *pflag.FlagSet) {
 	f.StringVar(&o.argoCDChart, "argocd-chart", "", "Argo CD chart, for clusters whose GitOps engine is Argo CD, as REPOSITORY/NAME:VERSION@sha256:DIGEST")
 	f.StringVar(&o.fluxOperatorChart, "flux-operator-chart", "", "Flux Operator chart, for clusters whose GitOps engine is Flux, as REPOSITORY/NAME:VERSION@sha256:DIGEST")
 	f.StringVar(&o.r.Charts.FluxVersion, "flux-version", "", "Flux release the Flux Operator installs from its own image, as MAJOR.MINOR.PATCH")
-	for _, flag := range []string{"ccm-chart", "csi-chart", "csi-newest-chart", "snapshot-controller-chart", "cilium-chart", "calico-chart", "calico-images", "headlamp-chart", "cert-manager-chart", "rancher-chart", "rancher-kubernetes", "rancher-turtles-image", "rancher-cluster-api-image", "monitoring-chart", "kube-rbac-proxy-image", "loki-chart", "alloy-chart", "alloy-image", "velero-chart", "velero-image", "velero-plugin-image", "kyverno-chart", "kyverno-policies-chart", "istio-chart", "istio-base-chart", "istio-cni-chart", "istio-ztunnel-chart", "traefik-chart", "metallb-chart", "kube-vip-chart", "kube-vip-image", "kube-vip-cloud-provider-chart", "argocd-chart", "flux-operator-chart", "flux-version"} {
+	for _, flag := range []string{"ccm-chart", "csi-chart", "snapshot-controller-chart", "cilium-chart", "calico-chart", "calico-images", "headlamp-chart", "cert-manager-chart", "rancher-chart", "rancher-kubernetes", "rancher-turtles-image", "rancher-cluster-api-image", "monitoring-chart", "kube-rbac-proxy-image", "loki-chart", "alloy-chart", "alloy-image", "velero-chart", "velero-image", "velero-plugin-image", "kyverno-chart", "kyverno-policies-chart", "istio-chart", "istio-base-chart", "istio-cni-chart", "istio-ztunnel-chart", "traefik-chart", "metallb-chart", "kube-vip-chart", "kube-vip-image", "kube-vip-cloud-provider-chart", "argocd-chart", "flux-operator-chart", "flux-version"} {
 		_ = cobra.MarkFlagRequired(f, flag)
 	}
 }
 
-// grantFlags are those that let clusters' tokens hold more than their pools: Datastore.Allocate
-// for the CSI plugin's newest release, Sys.Audit on / for the cloud controller manager's HA group
+// grantFlags are those that let clusters' tokens hold more than their pools: Sys.Audit on / for the cloud controller manager's HA group
 // labels, and the proxy that copies the volumes of clusters taking volume snapshots.
 func (o *controllerOptions) grantFlags(f *pflag.FlagSet) {
 	f.StringVar(&o.image, "image", "", "Kubehenge's own image, as REPOSITORY@sha256:DIGEST. Volume snapshots need it, and so do etcd restores from the backup volume on kubeadm, RKE2 and k3s")
 	f.StringVar(&o.snapshotChart, "snapshot-controller-chart", "", "the volume snapshot controller's chart, with its CRDs and the VolumeSnapshotClass, for clusters that take volume snapshots, as REPOSITORY/NAME:VERSION@sha256:DIGEST")
 	f.StringVar(&o.settings.SysAuditGroup, "sys-audit-group", "", "Proxmox VE group holding Sys.Audit on /, joined by the user of each cluster that asks for the cloud controller manager's HA rule labels. Empty, no cluster joins it")
-	f.StringVar(&o.csiNewestChart, "csi-newest-chart", "", "the CSI plugin's newest release, for clusters whose token holds Datastore.Allocate on their storage, as REPOSITORY/NAME:VERSION@sha256:DIGEST")
-	f.StringVar(&o.settings.DatastoreRole, "datastore-allocate-role", "", "Proxmox VE role holding Datastore.Allocate, given on its storage to each cluster that asks for it. Empty, no cluster holds it")
-	f.StringSliceVar(&o.r.DatastoreAllocate.Management, "management-storages", nil, "storages the management cluster uses, on which no cluster may hold Datastore.Allocate (comma-separated)")
 }
 
 // addAutoscalerFlags adds the flags of the cluster autoscalers the controller runs. Their images
@@ -466,14 +461,13 @@ func (o *controllerOptions) newHooks(mgr ctrl.Manager, registrar *provisioner.Re
 			Reader: mgr.GetAPIReader(), Namespace: o.r.ClassNamespace, Management: o.managementAddrs,
 			API: o.autoscaler.Management.Server, Bridge: o.managementBridge, VLAN: o.managementVLAN, Nodes: o.managementNodes,
 		},
-		DatastoreAllocate: o.r.DatastoreAllocate,
-		SysAuditGroup:     o.r.SysAuditGroup,
-		VolumeSnapshots:   o.r.VolumeSnapshots,
-		Releases:          o.releaseChecksums(mgr.GetAPIReader()),
-		Client:            mgr.GetClient(),
-		Soak:              o.nodeImageSoak,
-		Now:               time.Now,
-		SiteCA:            func() string { return o.r.SiteCA },
+		SysAuditGroup:   o.r.SysAuditGroup,
+		VolumeSnapshots: o.r.VolumeSnapshots,
+		Releases:        o.releaseChecksums(mgr.GetAPIReader()),
+		Client:          mgr.GetClient(),
+		Soak:            o.nodeImageSoak,
+		Now:             time.Now,
+		SiteCA:          func() string { return o.r.SiteCA },
 	}
 }
 
@@ -513,7 +507,6 @@ func (o *controllerOptions) parseFlags() (provisioner.KubernetesMinors, map[stri
 // grants clusters may ask for are the Proxmox VE settings', so both read the same flags.
 func (o *controllerOptions) completeReconciler(cloud *provisioner.Proxmox, endpoint provisioner.Endpoint, rancherMinors provisioner.KubernetesMinors) {
 	o.r.Cloud = cloud
-	o.r.DatastoreAllocate.Role = o.settings.DatastoreRole
 	o.r.SysAuditGroup = o.settings.SysAuditGroup
 	o.r.Endpoint = endpoint
 	o.r.RancherKubernetes = rancherMinors
@@ -586,7 +579,6 @@ func (o *controllerOptions) parseCharts() error {
 	}{
 		{"--ccm-chart", o.ccmChart, &o.r.Charts.CCM},
 		{"--csi-chart", o.csiChart, &o.r.Charts.CSI},
-		{"--csi-newest-chart", o.csiNewestChart, &o.r.Charts.CSINewest},
 		{"--snapshot-controller-chart", o.snapshotChart, &o.r.Charts.SnapshotController},
 		{"--cilium-chart", o.ciliumChart, &o.r.Charts.Cilium},
 		{"--calico-chart", o.calicoChart, &o.r.Charts.Calico},

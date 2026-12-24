@@ -579,21 +579,17 @@ run "controller_and_clusters_are_least_privilege" {
       interface = { extraNamespaces = [], offerHARules = false, headlampSignIn = false, headlampActions = false, apiAuditLog = false }
       clusters  = { storages = ["local-lvm", "ceph"], bridges = ["vmbr0", "vmbr1"], bridgePaths = ["/sdn/zones/localnetwork/vmbr0", "/sdn/zones/localnetwork/vmbr1"] }
       proxmox = {
-        url          = "https://pve.example.org:8006"
-        fallbackUrls = []
-        insecure     = false
-        secret       = "kubehenge-proxmox"
-        capmoxSecret = "proxmox-infrastructure-system/capmox-variables"
-        trustHash    = local.controller_trust_hash
-        clusterGroup = "kubehenge-clusters"
-        clusterRole  = "kubehenge-cluster-vms"
-        ha           = false
-        etcdRestore  = false
-        bootLogs     = true
-        datastoreAllocate = {
-          role               = ""
-          managementStorages = ["local-lvm", "local"]
-        }
+        url           = "https://pve.example.org:8006"
+        fallbackUrls  = []
+        insecure      = false
+        secret        = "kubehenge-proxmox"
+        capmoxSecret  = "proxmox-infrastructure-system/capmox-variables"
+        trustHash     = local.controller_trust_hash
+        clusterGroup  = "kubehenge-clusters"
+        clusterRole   = "kubehenge-cluster-vms"
+        ha            = false
+        etcdRestore   = false
+        bootLogs      = true
         sysAuditGroup = "kubehenge-clusters-audit"
       }
       templateRefresh = {
@@ -703,11 +699,6 @@ run "controller_and_clusters_are_least_privilege" {
       !contains(keys(yamldecode(helm_release.cluster_api_providers.values[0]).secrets), "kubehenge-proxmox-ha")
     )
     error_message = "no HA token unless Proxmox VE HA is asked for"
-  }
-
-  assert {
-    condition     = length(proxmox_virtual_environment_role.cluster_datastore) == 0
-    error_message = "no cluster may hold Datastore.Allocate unless the administrator lets clusters choose it"
   }
 
   assert {
@@ -938,37 +929,6 @@ run "offer_ha_rules" {
   }
 }
 
-run "cluster_datastore_allocate" {
-  command = plan
-
-  variables {
-    cluster_datastore_allocate = true
-    workload_datastores        = ["local-lvm", "ceph", "local"]
-  }
-
-  assert {
-    condition = (
-      toset(proxmox_virtual_environment_role.cluster_datastore[0].privileges) == toset(["Datastore.Allocate", "Datastore.AllocateSpace", "Datastore.Audit"]) &&
-      toset([for k, a in proxmox_acl.provisioner : k if a.role_id == "kubehenge-cluster-datastore"]) == toset(["/storage/ceph kubehenge-cluster-datastore"]) &&
-      !proxmox_acl.provisioner["/storage/ceph kubehenge-cluster-datastore"].propagate
-    )
-    error_message = "the controller may grant Datastore.Allocate on the workload storages the management cluster does not use, and on no other"
-  }
-
-  assert {
-    condition = (
-      length([for k, a in proxmox_acl.clusters : k if a.role_id == "kubehenge-cluster-datastore"]) == 0 &&
-      yamldecode(helm_release.kubehenge.values[0]).proxmox.datastoreAllocate == { role = "kubehenge-cluster-datastore", managementStorages = ["local-lvm", "local"] }
-    )
-    error_message = "the clusters' group gets nothing more; the controller learns the role and the management cluster's storages"
-  }
-
-  assert {
-    condition     = contains(output.proxmox_objects.roles, "kubehenge-cluster-datastore")
-    error_message = "a destroy is checked for the role too"
-  }
-}
-
 run "template_refresh_on_dedicated_storages" {
   command = plan
 
@@ -1001,11 +961,6 @@ run "template_refresh_on_dedicated_storages" {
       yamldecode(helm_release.kubehenge.values[0]).templateRefresh.creatorBuilds
     )
     error_message = "the chart builds with the node and creator builds asked for"
-  }
-
-  assert {
-    condition     = yamldecode(helm_release.kubehenge.values[0]).proxmox.datastoreAllocate.managementStorages == ["local-lvm", "local", "images", "seeds"]
-    error_message = "no cluster may hold Datastore.Allocate on the storages the builds download and upload to"
   }
 }
 
@@ -1067,8 +1022,8 @@ run "no_local_storage_leaves_nothing_naming_it" {
   }
 
   assert {
-    condition     = alltrue([for d in proxmox_download_file.talos : d.datastore_id == "images"]) && yamldecode(helm_release.kubehenge.values[0]).proxmox.datastoreAllocate.managementStorages == ["fast", "images", "seeds"]
-    error_message = "the disk image goes to the named image storage, and the management storages are the named ones alone"
+    condition     = alltrue([for d in proxmox_download_file.talos : d.datastore_id == "images"])
+    error_message = "the disk image goes to the named image storage"
   }
 }
 
@@ -1526,7 +1481,6 @@ run "api_audit_log" {
     ])
     error_message = "the API server writes its audit log to its output, and still keeps events a day"
   }
-
 }
 
 run "mtu" {
