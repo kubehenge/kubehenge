@@ -18,7 +18,7 @@ import { Reason, blockOf, GateButton, Submit } from "./blocked";
 import { useFreeAddresses } from "./CreateSteps";
 import { DiscardDialog, useEditedPrompt } from "./Discard";
 import { FamiliesField } from "./Families";
-import { ManagementBackups } from "./ManagementBackups";
+import { Snapshots, VolumeBox } from "./ManagementBackups";
 import { SameHostWarning } from "./ManagementHealth";
 import { ImportBox, TakeOver } from "./ManagementRecovery";
 import { ManagementBehind } from "./ManagementUpgrade";
@@ -1282,11 +1282,12 @@ function RestoreImported({ status }: { status: SetupStatus }): JSX.Element | nul
     return null;
   }
   return (
-    <section className="panel">
+    <section className="panel setup-run">
       <div className="toolbar">
         <h2>Restore management cluster</h2>
       </div>
-      <ManagementBackups blocked={status.blocked} busy={status.busyClusters} />
+      {data.volume !== undefined && <VolumeBox volume={data.volume} sameHost={data.summary?.sameHost === true} />}
+      {data.settings !== undefined && <Snapshots blocked={status.blocked} busy={status.busyClusters} />}
     </section>
   );
 }
