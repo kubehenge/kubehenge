@@ -1,6 +1,7 @@
 package notify
 
 import (
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"net"
@@ -68,9 +69,41 @@ func Parse(purpose string, values map[string][]byte, client *http.Client) (Targe
 				e.To = append(e.To, to)
 			}
 		}
-		return e, CheckEmail(e)
+		if err := CheckEmail(e); err != nil {
+			return nil, err
+		}
+		var err error
+		if e.TLS, err = trustOf(client); err != nil {
+			return nil, err
+		}
+		return e, nil
 	}
 	return nil, fmt.Errorf("no target is called %s", purpose)
+}
+
+// trustOf is a TLS configuration that trusts the authorities a client does.
+func trustOf(client *http.Client) (*tls.Config, error) {
+	c := &tls.Config{MinVersion: tls.VersionTLS12}
+	if client == nil {
+		return c, nil
+	}
+	transport, ok := client.Transport.(*http.Transport)
+	if saved, isSaved := client.Transport.(savedTransport); isSaved {
+		var err error
+		if transport, err = saved.Clone(); err != nil {
+			return nil, fmt.Errorf("the trusted authorities: %w", err)
+		}
+		ok = true
+	}
+	if ok && transport.TLSClientConfig != nil {
+		c.RootCAs = transport.TLSClientConfig.RootCAs
+	}
+	return c, nil
+}
+
+// savedTransport is a transport read from saved settings, copied as they are now.
+type savedTransport interface {
+	Clone() (*http.Transport, error)
 }
 
 // CheckURL accepts an http or https address with a host.
