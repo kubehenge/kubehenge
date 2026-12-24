@@ -33,6 +33,7 @@
     "podSubnets": [
       "10.244.0.0/16"
     ],
+    "proxmoxFallbackEndpoints": [],
     "proxmoxHA": false,
     "proxmox_ca_certificate": "-----BEGIN CERTIFICATE-----\n",
     "proxmox_endpoint": "https://pve.example:8006",

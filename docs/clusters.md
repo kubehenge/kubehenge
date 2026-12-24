@@ -539,7 +539,7 @@ Give the repository's URL, branch or ref and directory, and how it is read:
 - With a user name and read-only token over HTTPS, stored under **Options** once the cluster exists.
 - With a Secret of your own.
 
-An HTTP proxy does not carry SSH, so over SSH the repository is reached directly. A site whose forge is reachable only through the proxy needs HTTPS, and the cluster check warns of it.
+An HTTP proxy does not carry SSH, so over SSH the repository is reached directly. A site whose forge is reachable only through the proxy needs HTTPS. `kubectl` warns of it when it applies such a cluster.
 
 Over SSH, give the server's host keys as `known_hosts` lines, from the forge's published keys or `ssh-keygen -F <host>`. Kubehenge never reads them from the network. It shows their fingerprints beside the deploy key.
 
@@ -1010,7 +1010,7 @@ Kubehenge adds these exceptions:
 - the management cluster's pod and service ranges
 - `localhost`, `127.0.0.1`, `.svc` and `.cluster.local`
 
-Add the workload clusters' node networks and any internal registry or release mirror. The setup check and the cluster webhook warn when a mirror host that looks internal is not covered.
+Add the workload clusters' node networks and any internal registry or release mirror. The setup check warns when a mirror host that looks internal is not covered. `kubectl` warns the same of a cluster's own mirrors.
 
 Proxmox VE downloads disk images through the datacenter's proxy. The Add-on Provider for Helm gets the authority too.
 

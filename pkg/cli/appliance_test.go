@@ -612,8 +612,8 @@ func TestApplianceEtcdBackupsRecover(t *testing.T) {
 	if err != nil || !strings.HasSuffix(out, "Recovered the management cluster\n") {
 		t.Errorf("recover: %v\n%s", err, out)
 	}
-	if got := f.bodies["POST /api/appliance/etcd-backups/recover"]; got["passphrase"] != "right" {
-		t.Errorf("recover sent %v", got)
+	if got := f.bodies["POST /api/appliance/etcd-backups/recover"]; !maps.Equal(got, map[string]any{"passphrase": "right"}) {
+		t.Errorf("recover sent %v, and the interface refuses a field it does not know", got)
 	}
 }
 

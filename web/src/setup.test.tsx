@@ -202,12 +202,12 @@ const certificateIn = (days: number): void => {
 const problems = (over: Partial<SetupForm>) => setupFieldProblems({ ...form, ...over });
 
 // editStored opens Edit settings on an appliance whose stored settings are the ones given.
-async function editStored(stored: object): Promise<void> {
+async function editStored(stored: object, busyClusters: string[] = []): Promise<void> {
   fakeServer({
     ...administrator,
     ...administration,
     ...oneNode,
-    "GET /api/setup": { body: { appliance: true, ready: true, allowed: true, settings: stored } },
+    "GET /api/setup": { body: { appliance: true, ready: true, allowed: true, settings: stored, busyClusters } },
   });
   const user = userEvent.setup({ delay: null });
   render(<App />);
@@ -645,6 +645,45 @@ describe("setup", () => {
     expect(setupFieldProblems({ ...form, passphrase: "short" }, true).passphrase).toBe("Use at least 16 characters.");
     expect(setupFieldProblems({ ...form, passphrase: "correct horse battery staple" }, true)).not.toHaveProperty(
       "passphrase",
+    );
+  });
+
+  it("restores the management cluster from an imported export's backups before the first apply", async () => {
+    const snapshot = "20270301T120000Z-v1.36.5.db.age";
+    const calls = fakeServer({
+      ...administrator,
+      ...oneNode,
+      "GET /api/setup": {
+        body: {
+          appliance: true,
+          ready: false,
+          allowed: true,
+          settings: settings(form),
+        },
+      },
+      "GET /api/appliance/etcd-backups": {
+        body: {
+          settings: { target: "minio", everyHours: 6, keep: 28, by: "root@pam", since: "2027-03-01T12:00:00Z" },
+          targets: ["minio"],
+          keysStored: true,
+        },
+      },
+      "GET /api/appliance/etcd-backups/snapshots": {
+        body: { snapshots: [{ name: snapshot, time: "2027-03-01T12:00:00Z", kubernetesVersion: "v1.36.5" }] },
+      },
+      [`POST /api/appliance/etcd-backups/snapshots/${snapshot}/restore`]: {
+        status: 202,
+        body: { user: "root@pam", kind: "etcd-restore", started: "2027-03-01T19:00:00Z", state: "running", log: [] },
+      },
+    });
+    const user = userEvent.setup({ delay: null });
+    render(<App />);
+    await screen.findByRole("heading", { name: "Restore management cluster" });
+    await user.click(await screen.findByRole("button", { name: `Restore from ${snapshot}` }));
+    const dialog = within(screen.getByRole("dialog", { name: "Restore etcd snapshot" }));
+    await user.click(dialog.getByRole("button", { name: "Restore" }));
+    await waitFor(() =>
+      expect(calls.map((c) => c.key)).toContain(`POST /api/appliance/etcd-backups/snapshots/${snapshot}/restore`),
     );
   });
 
@@ -1134,19 +1173,22 @@ describe("setup", () => {
 
   it("holds Apply while a field is wrong, and asks before it applies or discards", async () => {
     window.history.replaceState(null, "", "/administration/management");
-    await editStored({
-      nodes: ["pve1"],
-      imageDatastore: "local",
-      vmDatastore: "local-lvm",
-      bridge: "vmbr0",
-      nodeAddresses: ["192.0.2.11/24"],
-      apiAddress: "192.0.2.10",
-      gateway: "192.0.2.1",
-      dnsServers: ["192.0.2.1"],
-      workloadDatastores: ["local-lvm"],
-      workloadBridges: ["vmbr0"],
-      bootstrapDatastore: "local",
-    });
+    await editStored(
+      {
+        nodes: ["pve1"],
+        imageDatastore: "local",
+        vmDatastore: "local-lvm",
+        bridge: "vmbr0",
+        nodeAddresses: ["192.0.2.11/24"],
+        apiAddress: "192.0.2.10",
+        gateway: "192.0.2.1",
+        dnsServers: ["192.0.2.1"],
+        workloadDatastores: ["local-lvm"],
+        workloadBridges: ["vmbr0"],
+        bootstrapDatastore: "local",
+      },
+      ["db", "web"],
+    );
     const user = userEvent.setup({ delay: null });
     const wizard = within(screen.getByRole("region", { name: "Edit settings" }));
     const vlan = await wizard.findByLabelText("VLAN tag");
@@ -1162,6 +1204,7 @@ describe("setup", () => {
     await user.click(wizard.getByRole("button", { name: "Apply" }));
     const ask = await screen.findByRole("dialog", { name: "Apply management cluster" });
     expect(ask).toHaveTextContent("Takes 10 to 20 minutes.");
+    expect(ask).toHaveTextContent("Busy clusters: db, web. This may disturb them.");
   });
 
   it("says the site CA reaches the management cluster's downloads", async () => {

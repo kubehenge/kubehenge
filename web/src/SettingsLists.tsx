@@ -57,6 +57,7 @@ function ListSection({
           title={`Apply ${title.toLowerCase()}`}
           action="Apply"
           settings={next}
+          busy={status.busyClusters}
           onClose={() => setApplying(false)}
           onStarted={() => {
             setApplying(false);

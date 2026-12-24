@@ -161,9 +161,12 @@ locals {
       patches = [local.replicas_left_to_scaling, local.patient_probes]
       manager = local.patient_leases
     } },
+    # The k3s provider looks again at an etcd member it could not reach only at its next sync, by
+    # default after 10 minutes. The interface warns after two.
     { kind = "ControlPlaneProvider", name = "k3s", namespace = "k3s-control-plane-system", spec = {
       version = local.versions.k3s
       patches = [local.replicas_left_to_scaling]
+      manager = { syncPeriod = "90s" }
     } },
     # Talos's providers take no lease flags either: only --enable-leader-election.
     { kind = "BootstrapProvider", name = "talos", namespace = "talos-bootstrap-system", spec = {

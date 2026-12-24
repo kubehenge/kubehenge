@@ -1289,7 +1289,7 @@ func (f *demoFleet) crashing(d *demoCluster, worker string, objects []runtime.Ob
 	pod.Status.Conditions = []corev1.PodCondition{{Type: corev1.PodReady, Status: corev1.ConditionFalse, LastTransitionTime: metav1.NewTime(f.now.Add(-48 * time.Minute))}}
 	pod.Status.ContainerStatuses = []corev1.ContainerStatus{{
 		Name: pod.Spec.Containers[0].Name, RestartCount: restarts,
-		State: corev1.ContainerState{Waiting: &corev1.ContainerStateWaiting{Reason: "CrashLoopBackOff", Message: "back-off 5m0s restarting failed container"}},
+		State: corev1.ContainerState{Waiting: &corev1.ContainerStateWaiting{Reason: crashLoop, Message: "back-off 5m0s restarting failed container"}},
 	}}
 	objects = append(objects, pod, &corev1.Event{
 		Namespace: namespace, Name: pod.Name + ".backoff",

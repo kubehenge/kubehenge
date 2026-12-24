@@ -46,6 +46,9 @@ module "management" {
   proxmox_ca_certificate = var.settings.proxmox_ca_certificate
   proxmox_insecure       = var.settings.proxmox_insecure
   proxmox_nodes          = var.settings.nodes
+
+  proxmox_fallback_endpoints = var.settings.proxmoxFallbackEndpoints
+
   image_datastore        = var.settings.imageDatastore
   vm_datastore           = var.settings.vmDatastore
   bridge                 = var.settings.bridge
@@ -263,10 +266,11 @@ func (a *Appliance) writeConfig(s *Settings, ids VMIDRange) error {
 		"headlampSignIn":         s.HeadlampSignIn,
 		"headlampActions":        s.HeadlampActions,
 
-		"clusterSysAudit": s.GivesClusterSysAudit(),
-		"nodeBootLogs":    s.ReadsNodeBootLogs(),
-		"apiAuditLog":     s.LogsAPIAudit(),
-		"proxy":           moduleProxy(s, a.Endpoints()...),
+		"proxmoxFallbackEndpoints": a.FallbackURLs(),
+		"clusterSysAudit":          s.GivesClusterSysAudit(),
+		"nodeBootLogs":             s.ReadsNodeBootLogs(),
+		"apiAuditLog":              s.LogsAPIAudit(),
+		"proxy":                    moduleProxy(s, a.Endpoints()...),
 		// The module takes no null for a list.
 		"extraClusterNamespaces": append([]string{}, s.ExtraClusterNamespaces...),
 	}

@@ -98,7 +98,7 @@ After the appliance is lost:
 
 1. Install a new appliance on the same Proxmox VE cluster.
 2. In its setup choose **Restore export…**, or run `kubehenge appliance import <file>`. Both ask for the export passphrase.
-3. Restore a snapshot under **Administration, Backups**. With no target, only the backup volume, use **Recover** there, or `kubehenge appliance etcd-backups recover`, which reads the volume.
+3. Restore a snapshot under **Restore management cluster**, which the setup now shows above its steps. With no target, only the backup volume, use **Recover** there, or `kubehenge appliance etcd-backups recover`, which reads the volume.
 4. Apply the settings once, which signs the interface in to the management cluster. The import carries the apply count, so the apply is not refused as older than the management cluster.
 
 An import is refused where a management cluster is already set up. A wrong passphrase and a changed file are refused before anything is written.

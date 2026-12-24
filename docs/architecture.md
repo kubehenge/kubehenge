@@ -649,7 +649,7 @@ etcd's snapshot stream goes straight into an S3 multipart upload in parts of 8 M
 - etcd ends the stream with the SHA-256 of what it sent, which the controller checks before keeping the object. One cut off is deleted.
 - A JSON object beside it (`<snapshot>.json`) holds the database's SHA-256 and size, the Kubernetes version, the distribution and the etcd revision, read just before the snapshot. The snapshot itself is never rewritten.
 - One snapshot runs at a time across clusters, each up to 10 minutes after the scheduled time.
-- A failure is retried after 15 minutes, with a `Warning` event and the reason in the condition `EtcdSnapshotSucceeded`. The first scheduled snapshot to find the cluster's API not answering gets no event, and the condition reads `WaitingForEtcd`. If the retry gets no answer either, it fails like any other.
+- A failure is retried after 15 minutes, with a `Warning` event and the reason in the condition `EtcdSnapshotSucceeded`. The first scheduled snapshot to find the cluster's API or the backup volume not answering gets no event, and the condition reads `WaitingForEtcd` or `WaitingForVolume`. If the retry gets no answer either, it fails like any other.
 - After each snapshot, all but the newest `keep` are deleted, each with its JSON object.
 
 #### Restoring

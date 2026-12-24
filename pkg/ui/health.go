@@ -170,6 +170,8 @@ type nodeView struct {
 	Leaving bool `json:"leaving,omitempty"`
 	// Silenced is set while the node's alerts and warnings are silenced.
 	Silenced *silenceView `json:"silenced,omitempty"`
+	// upgrading tells Talos is being upgraded on it in place, which cordons and reboots it.
+	upgrading bool
 	// folded tells a rollout's own item already says it is leaving.
 	folded bool
 }
@@ -427,13 +429,13 @@ func assemble(c *clusterv1.Cluster, m *managementRead, wl *workloadRead, now tim
 		Pods:              podsSection(wl, now, &a),
 		Volumes:           volumesSection(wl, now, &a),
 		Addons:            addonsSection(c, m, now, &a),
-		Pools:             poolsSection(m, &a),
+		Pools:             poolsSection(m, now, &a),
 		ControlPlane:      controlPlaneSection(c, m, now, &a),
 		ClusterConditions: clusterConditions(c, m, now),
 		HealthChecks:      healthChecksSection(c, m, &a),
 		Events:            eventsSection(c, m, wl, now),
 	}
-	readinessAttention(wl, &a)
+	readinessAttention(wl, unstructuredConditionsOf(m.controlPlane), now, &a)
 	if wl.monitored {
 		alerts := alertsSection(wl, &a)
 		v.Alerts = &alerts
