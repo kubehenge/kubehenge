@@ -412,6 +412,7 @@ Versions follow [Semantic Versioning](https://semver.org/). Before 1.0.0 a minor
 - **Health:** a k3s control-plane roll no longer warns about the machine it has just removed, and its scaling shows as a change in progress.
 - **Health:** the Gateway API and Rancher registration show as waiting, not failed, while a cluster's API gives no answer, such as while its only control plane is replaced.
 - **Health:** a control plane condition that is false for less than two minutes shows as a change in progress, not as a warning.
+- **Health:** a k3s cluster no longer shows etcd as unhealthy for up to 10 minutes after one missed check. The next check comes within two minutes.
 - **Health:** a k3s, RKE2 or Talos control-plane roll no longer warns that the machines are out of date in the moment between the new machine being ready and the old one leaving.
 - **Health:** a pool that waits for the node of a new machine shows as scaling, not as "not available". A pool being removed says so.
 - **Health:** a control-plane roll no longer warns about etcd or the control plane's components while the last word on them is about a machine that has left, or just after the new machine is ready.
