@@ -30,10 +30,8 @@ Versions follow [Semantic Versioning](https://semver.org/). Before 1.0.0 a minor
 - **Setup:** the check before the apply warns of each outside host the appliance cannot reach, naming the setting that would cover it. A saved mirror covers its host.
 - **CLI:** `cluster credential list`, `set` and `delete` manage a cluster's typed credentials as the interface does. Values come from a file or standard input, never from a flag.
 - **Automatic upgrades:** **New token** and `appliance management-upgrades --new-token` replace the API token in place. The old one is deleted only once the new one signs in.
-- **Automatic upgrades:** a new token is refused while an apply or upgrade runs, with the reason shown on the disabled button. A leftover token no longer blocks the next one.
-- **Automatic upgrades:** replacing the token right after a cancelled apply waits for the apply's follow-up.
-- **GitOps:** **New key** and `cluster gitops rotate-key NAME` replace a cluster's deploy key. They show the new public key and wait until the repository takes it.
-- **GitOps:** the cluster keeps using the old deploy key until the repository takes the new one.
+- **Automatic upgrades:** a new token is refused while an apply or upgrade runs, with the reason shown on the disabled button.
+- **GitOps:** **New key** and `cluster gitops rotate-key NAME` replace a cluster's deploy key. They show the new public key, and the old key stays in use until the repository takes the new one.
 - **Setup check:** warns when the management VMs' storage is LVM, LVM-thin or ZFS on hard disks alone. etcd needs SSD or NVMe there.
 - **Proxmox VE failover:** the appliance, interface, CLI and controller move to another node's address when one gives no answer. The appliance finds the addresses at each apply.
 - **Failover for the clusters:** with several nodes, a relay beside the cluster provider, cloud controller manager and CSI plugin moves their Proxmox VE calls to another node's address.
@@ -58,7 +56,7 @@ Versions follow [Semantic Versioning](https://semver.org/). Before 1.0.0 a minor
 - **Management cluster:** the upgrade starts with the first signed-in administrator who holds every right it needs, such as the one for Proxmox VE HA, or with the automatic upgrader.
 - **Certificates:** the docs now say that `dns-01` reaches the DNS provider directly, not through the Setup proxy or the Site CA.
 - **Setup:** the proxy exceptions hint names the management nodes' network, and the docs say cluster networks must be listed.
-- **Docs:** the release mirror, the Talos image factory, the cert-manager chart and template build sources are said to need GitHub or the proxy.
+- **Docs:** they now say that the release mirror, the Talos image factory, the cert-manager chart and template build sources need GitHub or the proxy.
 - **Docs:** an upgrade without GitHub or the proxy uses the shell.
 - **Docs:** the k3s CLI examples carry the `+k3s1` suffix and the sample installer output matches the real one.
 - **Docs:** the template CLI route says where it runs and how it signs in. The list of what stays after an add-on is switched off covers every add-on.
@@ -98,12 +96,12 @@ Versions follow [Semantic Versioning](https://semver.org/). Before 1.0.0 a minor
 - **Certificates:** the new source is one select, with its description behind an info mark.
 - **Templates:** the build schedule is edited in place, Build now is one action, and a release is pinned from one Pin release field.
 - **Templates:** a pinned release's digests are checked first and shown once pinned. Deleting a template needs its VM ID typed.
-- **Dialogs:** the state passphrase and deleting a credential are edited in place.
+- **Dialogs:** setting the state passphrase and deleting a credential now happen on the page, without a dialog.
 - **API tokens:** an Administration tab for administrators. Other users keep the link in the account menu.
 - **API tokens:** an empty list sits beside Create token.
 - The version stays in the top bar from 1300 px wide.
 - The set-up dialog's fields carry their units in the label.
-- The demo says it once beside the admin credential downloads.
+- **Demo:** a refused download of the admin credentials shows one note instead of an error.
 - Collapsible sections such as All settings and Fingerprint and chain show a marker.
 - Apply again has an info mark that says what it does, and names the Proxmox VE node that is not reachable, as the edit form does.
 - Fact labels sit on the baseline of their values, and the Templates hardware row has even room.
@@ -146,7 +144,6 @@ Versions follow [Semantic Versioning](https://semver.org/). Before 1.0.0 a minor
 - **Appliance:** the interface shows an upgrade by `install.sh` that was cut off. An upgrade asked for in the interface that cannot begin now shows why instead of only logging it.
 - **Management cluster:** its Helm releases keep their last 10 versions, so repeated upgrades no longer pile up release Secrets in its etcd.
 - **Management cluster:** the automatic upgrade waits until every management node answers, so that it no longer reboots a second control plane while one is already down.
-- **Management cluster:** a shown wait for an unanswering node is cleared when the automatic upgrade is off, not due or not behind.
 - **Appliance upgrade:** a download cut off by a power loss no longer counts against the free space the next upgrade needs.
 - **Management cluster:** a restore of its etcd late in a session is no longer cut short by the session's ticket, and an automatic upgrade of it is no longer capped at two hours.
 - **Appliance upgrades:** an upgrade whose updater was killed no longer leaves the interface showing "updating". The updater's unit now undoes a cut-off upgrade and restarts the interface.
@@ -155,9 +152,8 @@ Versions follow [Semantic Versioning](https://semver.org/). Before 1.0.0 a minor
 - **Automatic upgrades:** an unreadable policy file is logged and shown on the upgrades page, not taken for the defaults.
 - **Automatic upgrades:** a failed grant no longer deletes the working upgrader user, and an existing user of that name that Kubehenge did not make is refused instead of deleted.
 - **Automatic upgrades:** a deleted or disabled upgrader token is noticed within ten minutes, and Health and notifications warn. Renew or switching on again makes a new one.
-- **Headlamp:** it reaches every cluster's API server without the proxy, and gets the saved proxy. It restarts when a cluster's address changes.
+- **Headlamp:** it now gets the saved proxy, but reaches every cluster's API server directly. It restarts when a cluster's address changes.
 - **Headlamp:** it trusts the proxy's certificate for an outside sign-in provider, and the Site CA for an identity provider that names no CA of its own.
-- **Setup:** the reach check probes registry-1.docker.io, where images are pulled, not docker.io, and names it in the warning.
 - **Installer:** the appliance's apt uses a proxy that only the shell's environment names, and a failed install names the proxy.
 - **Site CA check:** it now also reads the chains of quay.io and docker.io.
 - **Proxy errors:** an unknown certificate authority or a refusing proxy fails at once and says to check the proxy and Site CA, in downloads and the installer too.
@@ -227,7 +223,6 @@ Versions follow [Semantic Versioning](https://semver.org/). Before 1.0.0 a minor
 - **CLI:** `cluster` and `appliance` commands sign in from `KUBEHENGE_URL` and `KUBEHENGE_PROXMOX_TOKEN` for one run, with no login file. `KUBEHENGE_CA` names the CA, as `--ca` does.
 - **CLI:** `settings set` and `settings apply` send an unchanged settings file too, so a rerun after a failed apply works.
 - **CLI:** a change to a paused cluster ends once it is stored and says it takes effect on resume, instead of waiting.
-- **GitOps:** the forge is asked about a deploy key at most once in 20 seconds, however many ask.
 - **CLI:** `release pin` without `--yes` and `boot-log --refresh` with no answer from the controller now exit non-zero and say why.
 - **CLI:** `cluster list --node` with no match prints an empty list and exits 0. `cluster delete` of a cluster already gone, and an upgrade to the version it runs, say so and exit 0.
 - **CLI:** `cluster upgrade` and the certificate commands refuse at once when standard input is no terminal and `--yes` is missing.
@@ -297,7 +292,7 @@ Versions follow [Semantic Versioning](https://semver.org/). Before 1.0.0 a minor
 - **IPv6:** a GitOps ssh:// source with an IPv6 address now matches its known_hosts line, which before was always refused as for another host. The interface shows an IPv6 API endpoint in brackets.
 - **IPv6:** a registry mirror given as an IPv6 address in brackets is accepted.
 - **IPv6:** a BGP router at the API endpoint is refused however either address is written.
-- **Volumes:** deleting a cluster's `<name>-proxmox-token` Secret no longer makes a second volume owner VM. The one in the cluster's pool is kept, and a `TokenReplaced` event says the token was made again.
+- **Volumes:** deleting a cluster's `<name>.proxmox-token` Secret no longer makes a second volume owner VM. The one in the cluster's pool is kept, and a `TokenReplaced` event says the token was made again.
 - **Volume copies:** a record of a restored or cloned volume stays until its volume is deleted, and a skipped malformed record is logged with its name.
 - **Health:** the "VM firewall not written" warning no longer shows while a new node's VM is being cloned, and it names the machine as the rest of the interface does.
 - **ACME:** after a day of failed orders the interface tries once a day and keeps warning, where it used to stop for good.
@@ -377,7 +372,6 @@ Versions follow [Semantic Versioning](https://semver.org/). Before 1.0.0 a minor
 - **Clusters:** an etcd restore is refused while a Kubernetes upgrade rolls out, in the interface, the CLI and through kubectl.
 - **Management settings:** applying the settings form no longer undoes what another administrator applied since it opened. It is refused with "the management settings changed meanwhile".
 - **Spec recipients:** removing an extra recipient re-seals the stored specs, so the removed key no longer opens them. If that fails, send the same request again.
-- **Talos upgrades:** the one-hour wait for etcd now keeps its start while other waits come and go. A machine that is still joining shows as a wait.
 - **Talos upgrades:** a wait for etcd quorum, or a machine that does not join or go, fails the upgrade after an hour and names the member or machine.
 - **Busy clusters:** the refusal says what clears the busy state: unpause the cluster or remove the stale annotation. The automatic management upgrade raises a notice while it waits.
 - **Cluster deletion:** the interface checks again that the cluster is not busy, and takes the deletion annotation back when the delete is refused.
