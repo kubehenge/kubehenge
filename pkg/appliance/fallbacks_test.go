@@ -100,6 +100,30 @@ func TestRefreshSavesTheNodesThatAnswerAndKeepsTheOnesThatGiveNoConnection(t *te
 	}
 }
 
+func TestApplyGivesTheModuleTheSavedFallbacks(t *testing.T) {
+	t.Parallel()
+	a, _ := newAppliance(t)
+	save(t, a, map[string]string{"pve2": "https://192.0.2.2:8006"})
+	if err := os.MkdirAll(a.workdir(), privateDir); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.writeConfig(settings("pve1"), VMIDRange{}); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(filepath.Join(a.workdir(), "terraform.tfvars.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var vars struct {
+		Settings struct {
+			Fallbacks []string `json:"proxmoxFallbackEndpoints"`
+		} `json:"settings"`
+	}
+	if err := json.Unmarshal(raw, &vars); err != nil || !slices.Equal(vars.Settings.Fallbacks, []string{"https://192.0.2.2:8006"}) {
+		t.Errorf("the module gets the fallbacks %v, %v", vars.Settings.Fallbacks, err)
+	}
+}
+
 func TestRefreshDropsANodeThatLeftTheCluster(t *testing.T) {
 	t.Parallel()
 	bAddress, bURL := liveNode(t)
