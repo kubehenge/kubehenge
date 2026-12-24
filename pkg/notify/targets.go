@@ -1,6 +1,7 @@
 package notify
 
 import (
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"net"
@@ -68,9 +69,37 @@ func Parse(purpose string, values map[string][]byte, client *http.Client) (Targe
 				e.To = append(e.To, to)
 			}
 		}
-		return e, CheckEmail(e)
+		if err := CheckEmail(e); err != nil {
+			return nil, err
+		}
+		var err error
+		if e.TLS, err = trustOf(client); err != nil {
+			return nil, err
+		}
+		return e, nil
 	}
 	return nil, fmt.Errorf("no target is called %s", purpose)
+}
+
+// trustOf is a TLS configuration that trusts the authorities a client does.
+func trustOf(client *http.Client) (*tls.Config, error) {
+	c := &tls.Config{MinVersion: tls.VersionTLS12}
+	if client == nil {
+		return c, nil
+	}
+	transport, _ := client.Transport.(*http.Transport)
+	if saved, ok := client.Transport.(interface {
+		Clone() (*http.Transport, error)
+	}); ok {
+		var err error
+		if transport, err = saved.Clone(); err != nil {
+			return nil, fmt.Errorf("the trusted authorities: %w", err)
+		}
+	}
+	if transport != nil && transport.TLSClientConfig != nil {
+		c.RootCAs = transport.TLSClientConfig.RootCAs
+	}
+	return c, nil
 }
 
 // CheckURL accepts an http or https address with a host.

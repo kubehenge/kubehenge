@@ -22,20 +22,29 @@ func TestEtcdBackupCredentialsAreWarnedOfOnlyOnceTheRenewalHadItsTries(t *testin
 	now := time.Date(2027, 3, 1, 12, 0, 0, 0, time.UTC)
 	for _, c := range []struct {
 		name string
-		left time.Duration
+		left map[string]time.Duration
 		want bool
 	}{
-		{"20 days left", 20 * 24 * time.Hour, false},
-		{"10 days left", 10 * 24 * time.Hour, true},
+		{"20 days left", map[string]time.Duration{"talosconfig": 20 * 24 * time.Hour}, false},
+		{"10 days left", map[string]time.Duration{"talosconfig": 10 * 24 * time.Hour}, true},
+		{"10 days left for the volume alone", map[string]time.Duration{"volume-talosconfig": 10 * 24 * time.Hour}, true},
+		{"10 days left for the volume, 20 for the bucket", map[string]time.Duration{
+			"talosconfig": 20 * 24 * time.Hour, "volume-talosconfig": 10 * 24 * time.Hour,
+		}, true},
+		{"10 days left for the bucket, 20 for the volume", map[string]time.Duration{
+			"talosconfig": 10 * 24 * time.Hour, "volume-talosconfig": 20 * 24 * time.Hour,
+		}, true},
 	} {
 		dir := t.TempDir()
 		a := &appliance.Appliance{Dir: dir}
 		if err := os.MkdirAll(filepath.Join(dir, "etcd-backup"), 0o750); err != nil {
 			t.Fatal(err)
 		}
-		cfg := "context: m\ncontexts:\n  m:\n    crt: " + certificateEnding(t, now.Add(c.left)) + "\n    key: a2V5\n"
-		if err := os.WriteFile(filepath.Join(dir, "etcd-backup", "talosconfig"), []byte(cfg), 0o600); err != nil {
-			t.Fatal(err)
+		for name, left := range c.left {
+			cfg := "context: m\ncontexts:\n  m:\n    crt: " + certificateEnding(t, now.Add(left)) + "\n    key: a2V5\n"
+			if err := os.WriteFile(filepath.Join(dir, "etcd-backup", name), []byte(cfg), 0o600); err != nil {
+				t.Fatal(err)
+			}
 		}
 		s := &Server{Appliance: a, clock: func() time.Time { return now }}
 		found := notifyFound{}

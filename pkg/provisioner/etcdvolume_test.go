@@ -340,6 +340,34 @@ func TestEtcdSnapshotsOfAnUnreachableClusterTryAgain(t *testing.T) {
 	}
 }
 
+// The first scheduled snapshot to find the volume's store not answering, as after the management
+// cluster's node restarts, waits without a warning. The second one warns.
+func TestEtcdSnapshotsWaitForAVolumeThatDoesNotAnswer(t *testing.T) {
+	t.Parallel()
+	c := etcdCluster(`{"enabled":true}`)
+	c.CreationTimestamp = metav1.NewTime(etcdNow.Add(-24 * time.Hour))
+	f := newEtcdFixture(t, c)
+	vol := newFakeVolume()
+	vol.roomErr = errors.New("dial tcp: lookup kubehenge-backup-store.kubehenge-system.svc: i/o timeout")
+	f.targets.Volume = vol
+	s := f.snapshotter(&fakeEtcd{data: etcdData(4096)}, etcdNow)
+	recorder := events.NewFakeRecorder(4)
+	s.Events = recorder
+	if res := reconcileEtcd(t, s); res.RequeueAfter != etcdSnapshotRetry {
+		t.Errorf("next look in %s", res.RequeueAfter)
+	}
+	cond := meta.FindStatusCondition(f.cluster().Status.Conditions, EtcdSnapshotCondition)
+	if cond == nil || cond.Reason != EtcdSnapshotWaitingForVolume || len(recorder.Events) != 0 {
+		t.Errorf("condition %+v, %d events", cond, len(recorder.Events))
+	}
+	s.Now = func() time.Time { return cond.LastTransitionTime.Add(etcdSnapshotRetry) }
+	reconcileEtcd(t, s)
+	cond = meta.FindStatusCondition(f.cluster().Status.Conditions, EtcdSnapshotCondition)
+	if cond == nil || cond.Reason != "Failed" || len(recorder.Events) != 1 {
+		t.Errorf("condition %+v, %d events", cond, len(recorder.Events))
+	}
+}
+
 // The volume needs no target and no key. The distributions' own upload still needs a bucket.
 func TestCheckEtcdSnapshotsOnTheVolume(t *testing.T) {
 	t.Parallel()

@@ -54,7 +54,7 @@ func (o *applianceOptions) settingsApplyCommand() *cobra.Command {
 		Long: `Save the settings in a YAML or JSON file, as "appliance settings get" prints them, and apply them to
 the management cluster, as Setup does. -f - reads standard input. The checks are Setup's. A masked secret
 left as it was printed keeps its saved value. --dry-run prints which fields differ from the saved
-settings and sends nothing. A file equal to the saved settings changes nothing. A passphrase the
+settings and sends nothing. A file equal to the saved settings applies them again. A passphrase the
 appliance requires comes from --passphrase-file or KUBEHENGE_PASSPHRASE.`,
 		Args: noArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
