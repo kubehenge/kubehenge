@@ -1,6 +1,6 @@
 import type { JSX, ReactNode } from "react";
 
-import { GateButton, reasonOf } from "./blocked";
+import { createNeeds, GateButton, reasonOf } from "./blocked";
 import { clonePath, issuesFromCA } from "./cluster-paths";
 import { rollingOut } from "./fleet";
 import { Link } from "./router";
@@ -88,11 +88,14 @@ export function ClusterActions({
             </GateButton>
           </MenuGroup>
         )}
-        {clonable && !c.deleting && (
-          <Link className="button" to={clonePath(c)}>
-            Clone…
-          </Link>
-        )}
+        {!c.deleting &&
+          (clonable ? (
+            <Link className="button" to={clonePath(c)}>
+              Clone…
+            </Link>
+          ) : (
+            <GateButton reason={createNeeds}>Clone…</GateButton>
+          ))}
         {c.allowed.kubeconfig && (
           <MenuGroup heading="Download">
             {c.distribution === "talos" && (

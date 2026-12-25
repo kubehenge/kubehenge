@@ -462,6 +462,27 @@ describe("a new cluster started from another", () => {
     expect(screen.getByLabelText("Control-plane nodes")).toHaveValue("3");
   });
 
+  it("shows Clone… off with the reason when creating is refused", async () => {
+    window.history.replaceState(null, "", "/clusters");
+    fakeServer({
+      "GET /api/session": () => ({ body: { user: "alice@pve", csrf: "c1", canCreate: false } }),
+      "GET /api/clusters": () => ({ body: [web] }),
+      "GET /api/clusters/default/web": () => ({ body: web }),
+    });
+    const user = userEvent.setup({ delay: null });
+    render(<App />);
+    const off = (): void => {
+      const clone = screen.getByRole("button", { name: "Clone…", hidden: true });
+      expect(clone).toHaveAttribute("aria-disabled", "true");
+      expect(clone).toHaveAttribute("data-reason", "Creating clusters needs VM.Allocate on the workload pool.");
+    };
+    await user.click(await screen.findByRole("button", { name: /^Actions for web/u }));
+    off();
+    await user.click(screen.getByRole("link", { name: "web" }));
+    await user.click(await screen.findByRole("button", { name: "More actions" }));
+    off();
+  });
+
   it("is not offered before there is a cluster", async () => {
     window.history.replaceState(null, "", "/clusters/new");
     const calls = fakeServer({

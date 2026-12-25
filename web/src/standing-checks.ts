@@ -105,7 +105,7 @@ export function backupCheck(read: LastBackups | undefined): Check {
     return { what, state: "progress", text: "Checking" };
   }
   if (read.found.length > 0) {
-    return { what, state: "ok", text: read.found.join(", ") };
+    return { what, state: "ok", text: read.found.join(", "), ...(read.unread.length > 0 && { detail: read.unread }) };
   }
   return read.unread.length > 0
     ? { what, state: "warning", text: "Not checked", detail: read.unread, informs: true }

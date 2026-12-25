@@ -180,8 +180,7 @@ function templateState(t: VMTemplate): { state: "ok" | "warning" | "idle"; text:
   if (t.older === true) {
     return { state: "warning", text: "Skipped, older kernel" };
   }
-  // A newest build that every cluster already runs has nothing left to roll out.
-  if (t.newest === true && !(filled(t.inUse) && (t.rollout?.clusters.length ?? 0) === 0)) {
+  if (t.newest === true && (t.rollout?.clusters.length ?? 0) > 0) {
     return { state: "ok", text: "Next to roll out" };
   }
   return filled(t.inUse) ? { state: "ok", text: "In use" } : { state: "idle", text: "Not used" };

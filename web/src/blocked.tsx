@@ -10,6 +10,9 @@ import type { Block, Blocked } from "./types";
  * free brings the button back.
  */
 
+/** createNeeds is why a user may not create clusters. */
+export const createNeeds = "Creating clusters needs VM.Allocate on the workload pool.";
+
 /** blockOf is what keeps an action from starting now, or undefined when it can. */
 export const blockOf = (blocked: Blocked | undefined, action: string): Block | undefined => blocked?.[action];
 

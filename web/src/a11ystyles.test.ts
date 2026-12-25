@@ -43,6 +43,14 @@ describe("accessible styles", () => {
     }
   });
 
+  it("leaves an add-on's cost unfaded", () => {
+    expect(css).not.toMatch(/\.addon-cost \{[^}]*opacity/u);
+  });
+
+  it("leaves an option's value column room in a narrow box", () => {
+    expect(css).toContain("inline-size: min(200px, 40cqi);");
+  });
+
   it("marks a stale glance without fading its text", () => {
     expect(css).not.toMatch(/\.glance-stale \{[^}]*opacity/u);
   });

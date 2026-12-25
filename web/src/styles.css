@@ -1826,7 +1826,7 @@ button.go {
 }
 
 .grid.options th {
-  inline-size: 200px;
+  inline-size: min(200px, 40cqi);
   font-size: 13.5px;
   font-weight: 400;
 }
@@ -2425,10 +2425,6 @@ fieldset.choices .check:has(+ .info-toggle) {
 .addon-card.corner .addon-cost {
   inset-block-start: 13px;
   inset-inline-end: 12px;
-}
-
-.addon-card:not(.chosen) .addon-cost {
-  opacity: 0.5;
 }
 
 .addon-card > fieldset.group {

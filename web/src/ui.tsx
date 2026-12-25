@@ -1215,7 +1215,9 @@ function InfoToggle({
     if (!open || tip === null) {
       return noCleanup;
     }
-    // Above its toggle where it would cover the buttons under the form.
+    // Above its toggle where it would cover the buttons under the form. A margin from before would
+    // be measured with it.
+    tip.style.marginBlockStart = "";
     const under = tip.getBoundingClientRect();
     const actions = tip.closest(".wizard, dialog")?.querySelector(".actions, .dialog-actions");
     const limit = actions?.getBoundingClientRect().top ?? window.innerHeight;

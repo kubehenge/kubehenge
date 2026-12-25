@@ -505,6 +505,16 @@ describe("vM templates", () => {
               tags: ["kubehenge", "k3s"],
               built: "2026-10-15T00:00:00Z",
               newest: true,
+              rollout: { clusters: ["default/one"] },
+            },
+            {
+              vmid: 9006,
+              node: "pve1",
+              name: "kubehenge-talos-build-202610150000",
+              line: "kubehenge-talos",
+              tags: ["kubehenge", "talos"],
+              built: "2026-10-15T00:00:00Z",
+              newest: true,
             },
           ],
         },
@@ -515,6 +525,8 @@ describe("vM templates", () => {
     await expect(screen.findByText("Next to roll out")).resolves.toBeInTheDocument();
     await expect(screen.findByText("Skipped, older kernel")).resolves.toBeInTheDocument();
     expect(screen.getAllByText("Skipped, older kernel")).toHaveLength(1);
+    expect(screen.getAllByText("Next to roll out")).toHaveLength(1);
+    expect(screen.getByText("Not used")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "About older kernel" })).toBeInTheDocument();
   });
 

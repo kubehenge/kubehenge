@@ -7,6 +7,7 @@ import { noAnswer } from "./api";
 import { App } from "./App";
 import { fakeServer, held, type Route } from "./fake-server";
 import { changeLines } from "./plan-rows";
+import { backupCheck } from "./standing-checks";
 import type { Cluster, Machine } from "./types";
 import { ChecksList, needsAccepting, useChecks, type Check } from "./Upgrade";
 
@@ -411,6 +412,16 @@ const line = (what: string): HTMLElement | null =>
 const accepting = (what: string): boolean => needsAccepting([found.get(what)].filter((ch) => ch !== undefined));
 
 describe("the checks of a change", () => {
+  it("keeps an unread Velero in the detail beside a found snapshot", () => {
+    const unread = ["Velero could not be read"];
+    expect(backupCheck({ found: ["1 h ago"], unread })).toStrictEqual({
+      what: "Backup",
+      state: "ok",
+      text: "1 h ago",
+      detail: unread,
+    });
+  });
+
   const hardened: Cluster = { ...cluster, variables: { cis: true } };
   const refused = [{ namespace: "shop", name: "web-1", reasons: ["runs as root"] }];
 

@@ -343,8 +343,16 @@ export function useRestoring(): {
   const [chosen, setChosen] = useState<BackupRun>();
   const asked = useQuery("restore") !== null;
   return {
-    opened: (newestFirst, allowed) =>
-      chosen ?? (asked && allowed ? newestFirst.find((b) => restorable(b) && b.deleting !== true) : undefined),
+    opened: (newestFirst, allowed) => {
+      if (chosen !== undefined || !asked || !allowed) {
+        return chosen;
+      }
+      const newest = newestFirst.find((b) => restorable(b) && b.deleting !== true);
+      if (newest !== undefined) {
+        setChosen(newest);
+      }
+      return newest;
+    },
     open: setChosen,
     close: () => {
       setChosen(undefined);

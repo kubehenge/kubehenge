@@ -73,6 +73,9 @@ function useOfferedVersions(wanted: boolean, clusters: Cluster[]): ReadonlyMap<s
   return offered;
 }
 
+// How many clusters search reads at once.
+const readsAtOnce = 4;
+
 // useMachines reads, while search is open, each cluster's machines, which the fleet list leaves out.
 // The server gives each user only the clusters and VMs they may see.
 function useMachines(wanted: boolean, clusters: Cluster[]): ReadonlyMap<string, Machine[]> {
@@ -84,17 +87,26 @@ function useMachines(wanted: boolean, clusters: Cluster[]): ReadonlyMap<string, 
         .join(" ")
     : "";
   useEffect(() => {
-    for (const key of asked.split(" ").filter((k) => k !== "")) {
+    const closed = new AbortController();
+    const queue = asked.split(" ").filter((k) => k !== "");
+    const readNext = async (): Promise<void> => {
+      const key = queue.shift();
+      if (key === undefined || closed.signal.aborted) {
+        return;
+      }
       const [namespace = "", name = ""] = key.split("/");
-      void (async () => {
-        try {
-          const { machines = [] } = await api.cluster(namespace, name);
-          setRead((m) => new Map(m).set(key, machines));
-        } catch {
-          // Unread, its machines are not found and the rest of search works.
-        }
-      })();
+      try {
+        const { machines = [] } = await api.cluster(namespace, name, closed.signal);
+        setRead((m) => new Map(m).set(key, machines));
+      } catch {
+        // Unread, its machines are not found and the rest of search works.
+      }
+      await readNext();
+    };
+    for (let i = 0; i < readsAtOnce; i++) {
+      void readNext();
     }
+    return () => closed.abort();
   }, [asked]);
   return read;
 }

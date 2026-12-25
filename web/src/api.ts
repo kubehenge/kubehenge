@@ -198,9 +198,10 @@ async function fetchAnswer(path: string, init: RequestInit): Promise<Response> {
 // asks again only once the read before has answered.
 const readDeadline = 30_000;
 
-// deadline is a signal that aborts a request once it has run for readDeadline.
-function deadline(): { signal: AbortSignal; clear: () => void } {
+// deadline is a signal that aborts a request once it has run for readDeadline, or once cancel does.
+function deadline(cancel?: AbortSignal): { signal: AbortSignal; clear: () => void } {
   const ctl = new AbortController();
+  cancel?.addEventListener("abort", () => ctl.abort(), { once: true });
   const t = setTimeout(() => ctl.abort(), readDeadline);
   return { signal: ctl.signal, clear: () => clearTimeout(t) };
 }
@@ -328,11 +329,11 @@ async function sendOnce(
 
 // request makes a call whose answer is JSON of type T. The server is the release this frontend came
 // with (noteRelease tells when it no longer is), so its answers have the types it declares.
-async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+async function request<T>(method: string, path: string, body?: unknown, cancel?: AbortSignal): Promise<T> {
   if (method !== "GET") {
     return answerOf<T>(await send(method, path, { body }));
   }
-  const d = deadline();
+  const d = deadline(cancel);
   try {
     return await answerOf<T>(await send(method, path, { signal: d.signal }));
   } catch (err) {
@@ -431,7 +432,7 @@ export interface Api {
 
   classes: () => Promise<ClusterClass[]>;
   clusters: () => Promise<Cluster[]>;
-  cluster: (ns: string, name: string) => Promise<Cluster>;
+  cluster: (ns: string, name: string, cancel?: AbortSignal) => Promise<Cluster>;
   create: (req: CreateRequest) => Promise<Cluster>;
   /** checkCreate has the API server check a cluster without creating it, and gives it as YAML to apply. */
   checkCreate: (req: CreateRequest) => Promise<CreateCheck>;
@@ -689,7 +690,7 @@ export const api: Api = {
 
   classes: () => request("GET", "/api/classes"),
   clusters: () => request("GET", "/api/clusters"),
-  cluster: (ns, name) => request("GET", clusterPath(ns, name)),
+  cluster: (ns, name, cancel) => request("GET", clusterPath(ns, name), undefined, cancel),
   create: (req) => request("POST", "/api/clusters", req),
   checkCreate: (req) => request("POST", "/api/clusters?dryRun=All", req),
   checkNamespace: (name) => request("POST", `/api/namespaces/${encodeURIComponent(name)}?dryRun=All`),

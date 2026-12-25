@@ -46,4 +46,18 @@ describe("an explanation", () => {
     expect(open().style.marginBlockStart).toBe("-94px");
     top.mockRestore();
   });
+
+  it("opens in the same place the second time", () => {
+    const top = vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function rect(this: Element) {
+      const at = rectOf(this);
+      const lifted = this instanceof HTMLElement ? Number.parseFloat(this.style.marginBlockStart || "0") : 0;
+      return new DOMRect(at.x, at.y + lifted, at.width, at.height);
+    });
+    const tip = open();
+    const toggle = screen.getByRole("button", { name: "About Distribution" });
+    fireEvent.click(toggle);
+    fireEvent.click(toggle);
+    expect(tip.style.marginBlockStart).toBe("-94px");
+    top.mockRestore();
+  });
 });

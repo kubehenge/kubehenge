@@ -6,7 +6,7 @@ import { App } from "./App";
 import { namespaceProblem, newRestoreFields, restoreProblems, restoreRequest, restoreScope } from "./backup-runs";
 import { backupsText, dailyTime, scheduleProblem, scheduleText } from "./Backups";
 import { fieldProblems, newForm, pendingCredentials, request, summary, withBackupChoices } from "./create-form";
-import { applyStaged, fakeServer } from "./fake-server";
+import { applyStaged, fakeServer, type Route } from "./fake-server";
 import type { ClusterBackups, ClusterClass, RestoreRun } from "./types";
 import { browserZone, dateTime } from "./ui";
 
@@ -570,6 +570,24 @@ describe("a restore", () => {
     await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(window.location.search).toBe("");
+  });
+
+  it("keeps the backup it opened on while a newer one finishes and restore is blocked", async () => {
+    window.history.replaceState(null, "", "/clusters/clusters/web/backups?restore=newest");
+    const served: Record<string, Route> = { ...routes };
+    fakeServer(served);
+    render(<App />);
+    const name = `Restore ${scheduledTitle}`;
+    await screen.findByRole("dialog", { name });
+
+    const newer = { ...view.backups[1], name: "kubehenge-newer" };
+    served["GET /api/clusters/clusters/web/backups"] = {
+      body: { ...view, canRestore: false, backups: [newer, ...view.backups] },
+    };
+    document.dispatchEvent(new Event("visibilitychange"));
+
+    await screen.findByRole("button", { name: "Restore kubehenge-newer", hidden: true });
+    expect(screen.getByRole("dialog", { name })).toBeInTheDocument();
   });
 });
 

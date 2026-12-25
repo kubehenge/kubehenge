@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type JSX } from "react";
 
 import { adminPath } from "./admin-views";
+import { createNeeds, GateButton } from "./blocked";
 import { backsUp, clonePath, clusterActions, clusterPath, intentPath, type Intent } from "./cluster-paths";
 import { FirstCluster } from "./FirstCluster";
 import {
@@ -35,9 +36,6 @@ import {
   unknownCount,
   RowMenu,
 } from "./ui";
-
-// The privilege creating a cluster needs, as Proxmox VE names it.
-const createNeeds = "Creating clusters needs VM.Allocate on the workload pool.";
 
 export function ClusterList({
   canCreate,
@@ -435,19 +433,21 @@ function RowActions({
   clonable: boolean;
 }): JSX.Element | null {
   const actions = clusterActions(c).filter((a) => rowIntents.has(a.intent) && a.blocked === undefined);
-  const clone = clonable && !c.deleting;
-  return actions.length === 0 && !clone ? null : (
+  return actions.length === 0 && c.deleting ? null : (
     <RowMenu label={`Actions for ${label}`}>
       {actions.map((a) => (
         <Link key={a.intent} className="button" to={intentPath(c, a.intent)}>
           {a.label}
         </Link>
       ))}
-      {clone && (
-        <Link className="button" to={clonePath(c)}>
-          Clone…
-        </Link>
-      )}
+      {!c.deleting &&
+        (clonable ? (
+          <Link className="button" to={clonePath(c)}>
+            Clone…
+          </Link>
+        ) : (
+          <GateButton reason={createNeeds}>Clone…</GateButton>
+        ))}
     </RowMenu>
   );
 }
