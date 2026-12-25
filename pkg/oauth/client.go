@@ -104,7 +104,7 @@ func (s *Server) client(id string) (registration, bool) {
 	return reg, err == nil && json.Unmarshal(data, &reg) == nil
 }
 
-// redirectURL parses an address a code may go to at all: http on loopback, or https on vscode.dev.
+// redirectURL parses an address a code may go to at all: http on loopback, or vscode.dev's /redirect.
 func redirectURL(raw string) (*url.URL, bool) {
 	u, err := url.Parse(raw)
 	if err != nil || u.User != nil || u.Opaque != "" || strings.Contains(raw, "#") {
@@ -114,7 +114,7 @@ func redirectURL(raw string) (*url.URL, bool) {
 	case schemeHTTP:
 		return u, loopback(u.Hostname())
 	case "https":
-		return u, u.Host == "vscode.dev" || u.Host == "insiders.vscode.dev"
+		return u, (u.Host == "vscode.dev" || u.Host == "insiders.vscode.dev") && u.EscapedPath() == "/redirect"
 	default:
 		return nil, false
 	}

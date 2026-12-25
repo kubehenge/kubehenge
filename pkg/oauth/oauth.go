@@ -68,7 +68,7 @@ var (
 	ErrInvalidToken = errors.New("invalid access token")
 	// ErrNoRequest means a pending request is gone, decided or another user's.
 	ErrNoRequest = errors.New("no such request")
-	// ErrUnrecorded is what Save answers when it kept the tokens but has not yet recorded that.
+	// ErrUnrecorded is what Make and Save answer when they kept the change but have not yet recorded that.
 	ErrUnrecorded = errors.New("kept, not yet recorded")
 )
 
@@ -76,7 +76,7 @@ var (
 type Store interface {
 	// Ready fails while the appliance cannot answer.
 	Ready(ctx context.Context) error
-	// Make makes a grant from the consent page's answer and returns its ID.
+	// Make makes a grant from the consent page's answer and returns its ID, which counts with ErrUnrecorded too.
 	Make(ctx context.Context, client Client, answer json.RawMessage) (string, error)
 	// Grant returns a live grant, or ErrNoGrant.
 	Grant(ctx context.Context, id string) (Grant, error)
@@ -84,6 +84,8 @@ type Store interface {
 	Save(ctx context.Context, id string, tokens *Tokens) error
 	// End ends a grant.
 	End(ctx context.Context, id string) error
+	// EndUnused ends each grant made through OAuth before the given time that has no tokens.
+	EndUnused(ctx context.Context, before time.Time) error
 }
 
 // Client is a registered client.

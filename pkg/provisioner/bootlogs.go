@@ -134,34 +134,32 @@ func readTalosStream(stream talosclient.MachineStream) ([]string, error) {
 // streamTail reads the last bootLogLines lines of r that fit in bootLogSectionBytes, with their
 // secrets taken out.
 func streamTail(r io.Reader) ([]string, error) {
-	var lines []string
+	var kept redact.Lines
 	scan := bufio.NewScanner(r)
 	scan.Buffer(make([]byte, 0, bufio.MaxScanTokenSize), bootLogSectionBytes)
 	for scan.Scan() {
-		lines = append(lines, logLine(scan.Text()))
-		if len(lines) > bootLogLines {
-			lines = lines[1:]
+		kept.Add(plainLine(scan.Text()))
+		if len(kept.Out) > bootLogLines {
+			kept.Out = kept.Out[1:]
 		}
 	}
-	return fitLines(lines), scan.Err()
+	return fitLines(kept.Out), scan.Err()
 }
 
 // terminalEscape is an escape sequence that colours or moves the cursor on a terminal, such as
 // systemd and the distributions' installers write.
 var terminalEscape = regexp.MustCompile(`\x1b(?:\[[\x30-\x3f]*[\x20-\x2f]*[\x40-\x7e]|\][^\x07\x1b]*(?:\x07|\x1b\\)?|[\x40-\x5a\x5c-\x5f])`)
 
-// logLine is a line of a boot log as the interface and a support bundle show it: its secrets taken
-// out, and without terminal escapes and control characters, which mean nothing outside a terminal
-// and which YAML refuses.
-func logLine(line string) string {
+// plainLine is a line of a boot log without terminal escapes and control characters, which mean
+// nothing outside a terminal and which YAML refuses. Its secrets are still in it.
+func plainLine(line string) string {
 	line = terminalEscape.ReplaceAllString(line, "")
-	line = strings.Map(func(r rune) rune {
+	return strings.Map(func(r rune) rune {
 		if r != '\t' && unicode.IsControl(r) {
 			return -1
 		}
 		return r
 	}, line)
-	return redact.Line(line)
 }
 
 // fitLines keeps the last of the lines that fit in bootLogSectionBytes.
@@ -315,12 +313,12 @@ func (r *BootLogReconciler) readGuest(ctx context.Context, m *clusterv1.Machine)
 // parseBootLogs splits the node's copy of its journals into one log each.
 func parseBootLogs(out string) []BootLogSection {
 	var sections []BootLogSection
-	var lines []string
+	var kept redact.Lines
 	flush := func() {
 		if n := len(sections); n > 0 {
-			sections[n-1].Lines = fitLines(lines)
+			sections[n-1].Lines = fitLines(kept.Out)
 		}
-		lines = nil
+		kept = redact.Lines{}
 	}
 	for l := range strings.SplitSeq(out, "\n") {
 		if name, ok := strings.CutPrefix(l, templates.BootLogMark); ok {
@@ -329,7 +327,7 @@ func parseBootLogs(out string) []BootLogSection {
 			continue
 		}
 		if len(sections) > 0 {
-			lines = append(lines, logLine(l))
+			kept.Add(plainLine(l))
 		}
 	}
 	flush()
