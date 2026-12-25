@@ -51,6 +51,8 @@ type contents struct {
 	Grants  []*record `json:"grants"`
 	// Requests are the changes assistants asked for.
 	Requests []*Request `json:"requests,omitempty"`
+	// Backups are each cluster's backup settings as last seen, by the cluster's UID.
+	Backups map[string]*backupsSeen `json:"backups,omitempty"`
 }
 
 // Store holds the grants in one sealed file.
@@ -198,10 +200,15 @@ func (s *Store) start(ctx context.Context) error {
 	s.state = c
 	// What was acting when the process ended may or may not have happened, so it is never repeated.
 	for _, r := range c.Requests {
-		if r.State == Acting {
+		switch r.State {
+		case Acting:
 			r.end(Unknown, cutOff, s.now())
-			s.unsaved = true
+		case Delayed:
+			r.hold("the interface restarted")
+		default:
+			continue
 		}
+		s.unsaved = true
 	}
 	if c.Counter > kept {
 		_ = s.keep(ctx) // retry tries it again

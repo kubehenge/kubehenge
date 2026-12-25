@@ -80,6 +80,7 @@ func (s *Server) AskChange(ctx context.Context, grantID, action string, args *as
 	if err != nil {
 		return none, err
 	}
+	s.seeClusters(ctx, u.kube)
 	p, secret, no := s.previewReplay(ctx, u, action, &rep)
 	if no != nil {
 		return none, errors.New(no.Message)
@@ -108,6 +109,8 @@ func (s *Server) AskChange(ctx context.Context, grantID, action string, args *as
 	case q.State == assist.Waiting:
 		s.tellWaiting(&q)
 		return q, nil
+	case q.State == assist.Delayed:
+		return s.delay(ctx, store, &q, u)
 	}
 	return s.act(ctx, store, &q, u, false)
 }
@@ -117,8 +120,9 @@ func stage(v assist.Verdict) assist.RequestState {
 	switch v {
 	case assist.Run:
 		return assist.Acting
-	case assist.Wait, assist.Delay, assist.Refuse:
-		// A delayed change is held here. Until delays exist, a person approves it.
+	case assist.Delay:
+		return assist.Delayed
+	case assist.Wait, assist.Refuse:
 	}
 	return assist.Waiting
 }
@@ -314,6 +318,7 @@ func (s *Server) perform(ctx context.Context, store *assist.Store, q *assist.Req
 		}
 		return assist.Outdated, no.Message
 	}
+	p.without(q.Backup)
 	digest, _, err := p.digest()
 	if err != nil || digest != q.Digest || secret {
 		return assist.Outdated, "what this change touches is no longer as previewed"
@@ -325,7 +330,7 @@ func (s *Server) perform(ctx context.Context, store *assist.Store, q *assist.Req
 	switch d := s.decide(ctx, u, grant, q.Action, p, secret); {
 	case d.Verdict == assist.Refuse:
 		return assist.Cancelled, d.Reason
-	case !approved && d.Verdict != assist.Run:
+	case !approved && d.Verdict != assist.Run && (q.RunsAt.IsZero() || d.Verdict != assist.Delay):
 		return assist.Outdated, d.Reason
 	}
 	return s.dispatch(ctx, u, &rep, p.generation)
@@ -352,16 +357,15 @@ type callerKey struct{}
 // caller marks a request the server sends itself, which no client can make.
 type caller struct{ user user }
 
-// dispatch sends the request to the interface's own routes. A failure that leaves open whether it
-// happened is unknown.
-func (s *Server) dispatch(ctx context.Context, u user, rep *assist.Replay, generation int64) (assist.RequestState, string) {
+// serve sends the request to the interface's own routes.
+func (s *Server) serve(ctx context.Context, u user, rep *assist.Replay, generation int64) (*answer, error) {
 	s.inner.once.Do(func() {
 		s.inner.mux = http.NewServeMux()
 		s.routes(s.inner.mux)
 	})
 	r, err := http.NewRequestWithContext(context.WithValue(ctx, callerKey{}, caller{user: u}), rep.Method, rep.Path, bytes.NewReader(rep.Body))
 	if err != nil {
-		return assist.Failed, err.Error()
+		return nil, fmt.Errorf("writing the request: %w", err)
 	}
 	if rep.Body != nil {
 		r.Header.Set("Content-Type", "application/json")
@@ -371,19 +375,32 @@ func (s *Server) dispatch(ctx context.Context, u user, rep *assist.Replay, gener
 	}
 	a := &answer{header: http.Header{}, status: http.StatusOK}
 	s.inner.mux.ServeHTTP(a, r)
+	return a, nil
+}
+
+func (a *answer) refusal() string {
 	said := struct {
 		Error string `json:"error"`
 	}{}
 	if a.status >= http.StatusBadRequest && json.Unmarshal(a.body.Bytes(), &said) != nil {
 		said.Error = http.StatusText(a.status)
 	}
+	return said.Error
+}
+
+// dispatch runs the request. A failure that leaves open whether it happened is unknown.
+func (s *Server) dispatch(ctx context.Context, u user, rep *assist.Replay, generation int64) (assist.RequestState, string) {
+	a, err := s.serve(ctx, u, rep, generation)
+	if err != nil {
+		return assist.Failed, err.Error()
+	}
 	switch {
 	case a.status < http.StatusBadRequest:
 		return assist.Done, ""
 	case a.status >= http.StatusInternalServerError || ctx.Err() != nil:
-		return assist.Unknown, said.Error
+		return assist.Unknown, a.refusal()
 	}
-	return assist.Failed, said.Error
+	return assist.Failed, a.refusal()
 }
 
 // readSettings reads a replayed body as the route's own handler does.
@@ -778,7 +795,7 @@ func (s *Server) approveRequest(w http.ResponseWriter, r *http.Request, u user) 
 		return
 	}
 	switch v := s.viewRequest(&q); {
-	case q.State != assist.Waiting:
+	case q.State != assist.Waiting && q.State != assist.Delayed:
 		s.requestError(w, r, assist.ErrNotWaiting)
 	case q.NeedsSecret:
 		writeError(w, http.StatusConflict, errNeedsSecret.Error())
@@ -849,23 +866,32 @@ func (s *Server) endRequest(w http.ResponseWriter, r *http.Request, store *assis
 
 // tellWaiting sends the notice of a waiting request through the notification targets.
 func (s *Server) tellWaiting(q *assist.Request) {
-	n := &s.notifier
-	n.mu.Lock()
-	defer n.mu.Unlock()
-	if !n.loaded {
-		n.state = s.loadNotifyState()
-		n.loaded = true
-	}
-	kinds := make([]string, len(n.targets))
-	for i, t := range n.targets {
+	s.notifier.mu.Lock()
+	defer s.notifier.mu.Unlock()
+	kinds := make([]string, len(s.notifier.targets))
+	for i, t := range s.notifier.targets {
 		kinds[i] = t.Kind()
 	}
+	s.queueNotice(s.requestNotice(q, "Approval waiting"), kinds)
+}
+
+func (s *Server) requestNotice(q *assist.Request, title string) notify.Notice {
 	notice := notify.Notice{
-		Key: "request/" + q.ID, Severity: notify.Warning, Title: "Approval waiting",
+		Key: "request/" + q.ID, Severity: notify.Warning, Title: title,
 		Text: q.Assistant + ": " + actionTitle(q.Action), Link: s.notifyLink("/approvals"), At: s.now(),
 	}
 	if len(q.Clusters) > 0 {
 		notice.Cluster = q.Clusters[0]
+	}
+	return notice
+}
+
+// queueNotice queues the notice for the targets of kinds. The caller holds the notifier's lock.
+func (s *Server) queueNotice(notice notify.Notice, kinds []string) {
+	n := &s.notifier
+	if !n.loaded {
+		n.state = s.loadNotifyState()
+		n.loaded = true
 	}
 	n.state.enqueue([]notify.Notice{notice}, kinds, s.now())
 }

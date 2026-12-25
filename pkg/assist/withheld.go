@@ -17,6 +17,7 @@ var Withheld = byRoute(map[string][]string{
 		"PUT /api/assistants/{id}/switches",
 		"DELETE /api/assistants/{id}",
 		"POST /api/assistants/stop",
+		"POST /api/assistants/stop-all",
 		"PUT /api/assistants/policy",
 		"GET /api/assistants/consent/{id}",
 		"POST /api/assistants/consent/{id}",

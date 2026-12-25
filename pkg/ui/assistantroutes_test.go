@@ -141,7 +141,7 @@ func TestACommandLineSessionOnlyLowersAndStops(t *testing.T) {
 	path := "/api/assistants/" + made.Grant.ID + "/switches"
 	expect(t, cli.do("PUT", path, `{"switches":{"add_nodes":"allowed"}}`), http.StatusForbidden)
 	expect(t, cli.do("PUT", path, `{"switches":{"add_nodes":"off"}}`), http.StatusOK)
-	rec := cli.do("POST", "/api/assistants/stop", `{"everyone":false}`)
+	rec := cli.do("POST", "/api/assistants/stop", `{}`)
 	expect(t, rec, http.StatusOK)
 	if !strings.Contains(rec.Body.String(), `"ended":1`) || len(tokenNames(h, "admin@pve")) != 0 {
 		t.Fatal(rec.Body, tokenNames(h, "admin@pve"))
@@ -163,9 +163,9 @@ func TestOnlyAnAdministratorReachesOthersAssistants(t *testing.T) {
 	}
 	expect(t, dev.do("DELETE", "/api/assistants/"+made.Grant.ID, ""), http.StatusNotFound)
 	expect(t, dev.do("PUT", "/api/assistants/"+made.Grant.ID+"/switches", `{"switches":{"add_nodes":"off"}}`), http.StatusNotFound)
-	expect(t, dev.do("POST", "/api/assistants/stop", `{"everyone":true}`), http.StatusForbidden)
+	expect(t, dev.do("POST", "/api/assistants/stop-all", `{}`), http.StatusForbidden)
 	expect(t, dev.do("PUT", "/api/assistants/policy", `{"forbidAllowed":true}`), http.StatusForbidden)
-	rec := admin.do("POST", "/api/assistants/stop", `{"everyone":true}`)
+	rec := admin.do("POST", "/api/assistants/stop-all", `{}`)
 	expect(t, rec, http.StatusOK)
 	// The other user's token stays for them to delete.
 	if !strings.Contains(rec.Body.String(), `"ended":2`) || len(listed(t, dev).LeftTokens) != 1 {
