@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"os/exec"
 	"regexp"
@@ -628,6 +629,98 @@ func TestEtcdRestorerReadsPastTheCache(t *testing.T) {
 	}
 	if st := f.status(); st.Phase != RestoreFailed || st.Message != ended.Message {
 		t.Errorf("the restore that ended %q now says %q", ended.Message, st.Message)
+	}
+}
+
+// newK3sRecovery is a k3s cluster whose roll has stalled, asked to recover keeping web-cp-0.
+func newK3sRecovery(t *testing.T, status string) *restoreFixture {
+	t.Helper()
+	return newRestoreFixture(t, func(c *clusterv1.Cluster) {
+		c.Spec.Topology.ClassRef.Name = ClassPrefix + string(templates.K3s)
+		meta.SetStatusCondition(&c.Status.Conditions, metav1.Condition{Type: RollStalledCondition, Status: metav1.ConditionTrue, Reason: "SuccessorNotReady"})
+		metav1.SetMetaDataAnnotation(&c.ObjectMeta, EtcdRestoreAnnotation,
+			fmt.Sprintf(`{"machine":"web-cp-0","by":"root@pam","at":%q}`, restoreAsked.Format(time.RFC3339)))
+		if status != "" {
+			metav1.SetMetaDataAnnotation(&c.ObjectMeta, EtcdRestoreStatusAnnotation, status)
+		}
+	})
+}
+
+// hooksAtDelete records each Machine's pre-terminate hook as it is deleted, and fails every patch
+// of a Machine with refuse.
+func hooksAtDelete(t *testing.T, f *restoreFixture, refuse error) map[string]string {
+	t.Helper()
+	kube, ok := f.kube.(client.WithWatch)
+	if !ok {
+		t.Fatal("the fixture's client does not watch")
+	}
+	hooks := map[string]string{}
+	f.r.Client = interceptor.NewClient(kube, interceptor.Funcs{
+		Patch: func(ctx context.Context, c client.WithWatch, obj client.Object, patch client.Patch, opts ...client.PatchOption) error {
+			if _, machine := obj.(*clusterv1.Machine); machine && refuse != nil {
+				return refuse
+			}
+			return c.Patch(ctx, obj, patch, opts...)
+		},
+		Delete: func(ctx context.Context, c client.WithWatch, obj client.Object, opts ...client.DeleteOption) error {
+			m := &clusterv1.Machine{}
+			if err := c.Get(ctx, client.ObjectKeyFromObject(obj), m); err != nil {
+				return err
+			}
+			hooks[m.Name] = m.Annotations[clusterv1.PreTerminateDeleteHookAnnotationPrefix]
+			return c.Delete(ctx, obj, opts...)
+		},
+	})
+	return hooks
+}
+
+// A k3s recovery whose API answers deletes the other machines with the hook that removes their
+// etcd members, also when the controller restarted while replacing them.
+func TestEtcdRestorerHooksK3sMembersItRemoves(t *testing.T) {
+	t.Parallel()
+	asked := restoreAsked.Format(time.RFC3339)
+	for name, status := range map[string]string{
+		"asked": "",
+		"restarted while replacing": fmt.Sprintf(
+			`{"reset":true,"answered":true,"requestedAt":%q,"phase":"Replacing","machine":"web-cp-0","replaced":["web-cp-1","web-cp-2"],"started":%q}`,
+			asked, asked),
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := newK3sRecovery(t, status)
+			hooks := hooksAtDelete(t, f, nil)
+			f.reconcile()
+			if want := map[string]string{"web-cp-1": "k3s", "web-cp-2": "k3s"}; !maps.Equal(hooks, want) {
+				t.Errorf("hooks at deletion %v, want %v", hooks, want)
+			}
+		})
+	}
+}
+
+func TestEtcdRestorerKeepsAK3sMachineItCannotHook(t *testing.T) {
+	t.Parallel()
+	f := newK3sRecovery(t, "")
+	hooks := hooksAtDelete(t, f, errors.New("admission refused"))
+	f.reconcile()
+	if len(hooks) != 0 {
+		t.Errorf("deleted %v", hooks)
+	}
+	if st := f.status(); st.Phase != RestoreFailed || !strings.Contains(st.Message, "admission refused") {
+		t.Errorf("status %+v", st)
+	}
+}
+
+func TestEtcdRestorerSetsNoHookAfterAK3sReset(t *testing.T) {
+	t.Parallel()
+	f := newK3sRecovery(t, "")
+	f.apis.down = 1
+	hooks := hooksAtDelete(t, f, nil)
+	f.reconcile()
+	if want := map[string]string{"web-cp-1": "", "web-cp-2": ""}; !maps.Equal(hooks, want) {
+		t.Errorf("hooks at deletion %v, want %v", hooks, want)
+	}
+	if st := f.status(); st.Phase != RestoreSucceeded || st.Answered {
+		t.Errorf("status %+v", st)
 	}
 }
 

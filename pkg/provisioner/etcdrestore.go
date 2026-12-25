@@ -18,6 +18,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/wait"
 	"k8s.io/client-go/tools/events"
@@ -28,6 +29,8 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/controller"
 	"sigs.k8s.io/controller-runtime/pkg/predicate"
+
+	"github.com/kubehenge/kubehenge/pkg/templates"
 )
 
 const (
@@ -56,6 +59,7 @@ const (
 	restoreObjectID     = 12
 	// pausedField is the Cluster's spec.paused, in a patch.
 	pausedField = "paused"
+	k3sHookName = "k3s"
 )
 
 // RestorePhase is where a restore is.
@@ -421,8 +425,8 @@ func (run *restoreRun) reachAll(ctx context.Context) error {
 }
 
 // prepareReset checks the machine a reset keeps, and asks whether the cluster's API answers on its
-// address. If it does, etcd has its quorum, and Cluster API removes each other machine's member
-// itself as it deletes the machine, so nothing is reset and nothing is stopped.
+// address. If it does, etcd has its quorum, so nothing is reset or stopped. Each other machine's
+// member leaves etcd as it is deleted, on k3s only with the hook replace sets.
 func (run *restoreRun) prepareReset(ctx context.Context) error {
 	// The one guard of a reset: the interface, the CLI, GitOps and kubectl all arrive here, and a
 	// reset of a healthy control plane would throw away what the other members hold.
@@ -833,13 +837,39 @@ func (run *restoreRun) replace(ctx context.Context) error {
 		return err
 	}
 	var errs []error
+	hook := run.status.Answered && distributionOf(run.cluster) == templates.K3s
 	for _, name := range run.status.Replaced {
 		m := &clusterv1.Machine{Namespace: run.key.Namespace, Name: name}
+		if hook {
+			if err := run.hookMemberRemoval(ctx, name); err != nil {
+				errs = append(errs, fmt.Errorf("setting the etcd removal hook on control-plane machine %s: %w", name, err))
+				continue
+			}
+		}
 		if err := run.r.Client.Delete(ctx, m); err != nil && !apierrors.IsNotFound(err) {
 			errs = append(errs, fmt.Errorf("deleting control-plane machine %s: %w", name, err))
 		}
 	}
 	return errors.Join(errs...)
+}
+
+func (run *restoreRun) hookMemberRemoval(ctx context.Context, name string) error {
+	m := &clusterv1.Machine{}
+	if err := run.r.Reader.Get(ctx, client.ObjectKey{Namespace: run.key.Namespace, Name: name}, m); err != nil {
+		if apierrors.IsNotFound(err) {
+			return nil
+		}
+		return fmt.Errorf("reading it: %w", err)
+	}
+	if !m.DeletionTimestamp.IsZero() {
+		return nil
+	}
+	was := m.DeepCopy()
+	metav1.SetMetaDataAnnotation(&m.ObjectMeta, clusterv1.PreTerminateDeleteHookAnnotationPrefix, k3sHookName)
+	if err := run.r.Client.Patch(ctx, m, client.MergeFrom(was)); err != nil && !apierrors.IsNotFound(err) {
+		return fmt.Errorf("patching it: %w", err)
+	}
+	return nil
 }
 
 // What recovery did to a failed restore (EtcdRestoreStatus.Recovered).
