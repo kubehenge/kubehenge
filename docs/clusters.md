@@ -1749,7 +1749,8 @@ A copy takes as long as Proxmox VE needs, up to a day.
 Switching it off removes the sidecar, the VolumeSnapshotClass and the snapshot controller.
 
 - The proxy stays, as it does for every cluster, and makes no copies. While any copy is left, only it knows their names.
-- Once the last restored or cloned claim and snapshot is deleted, the empty holder VMs go, and so do the namespace `kubehenge-volume-copies` and the proxy's rights. The proxy then reads nothing in the cluster.- The CustomResourceDefinitions stay, so VolumeSnapshots still in the cluster keep their copies. Delete them while the option is on, or they go when the cluster is deleted.
+- Once the last restored or cloned claim and snapshot is deleted, the empty holder VMs go, and so do the namespace `kubehenge-volume-copies` and the proxy's rights. The proxy then reads nothing in the cluster.
+- The CustomResourceDefinitions stay, so VolumeSnapshots still in the cluster keep their copies. Delete them while the option is on, or they go when the cluster is deleted.
 
 #### When it is refused
 

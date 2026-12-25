@@ -362,8 +362,8 @@ node's own memory with every CNI the class offers, so that a cluster of the defa
             volumes. A proxy beside the plugin makes each copy with the cluster's own Proxmox VE
             token, as an unused disk of one of the cluster's holder VMs, and only of the cluster's
             own volumes. Only on storage local to each node (ZFS, LVM, LVM-thin, directory or
-            btrfs), and a copy stays on its volume's node. Off, the snapshot components go, and
-            the plugin reaches Proxmox VE directly again once no copy is left.
+            btrfs), and a copy stays on its volume's node. Off, the snapshot components go and
+            no more copies are made.
 - name: ccm
   required: false
   schema:
