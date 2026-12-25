@@ -86,7 +86,11 @@ func demoFrom(ctx context.Context, s *Server, clock func() time.Time, raw []byte
 		running.Wait()
 		_ = os.RemoveAll(dir)
 	}
-	if err := fillDemo(s, clock, dir, raw); err != nil {
+	err = fillDemo(s, clock, dir, raw)
+	if err == nil {
+		err = s.fillDemoAssistants(ctx, dir)
+	}
+	if err != nil {
 		cleanup()
 		return nil, err
 	}

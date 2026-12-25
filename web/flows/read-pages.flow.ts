@@ -12,6 +12,8 @@ const pages = [
   ["its activity", "/clusters/clusters/web/activity", "changed cluster"],
   ["a run", "/runs/change/clusters/edge", "Upgrade Kubernetes to"],
   ["the cluster wizard", "/clusters/new", "Distribution"],
+  ["assistants", "/assistants", "Assistants"],
+  ["approvals", "/approvals", "Approvals"],
 ] as const;
 
 for (const [name, path, ready] of pages) {
