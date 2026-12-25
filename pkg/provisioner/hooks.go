@@ -113,6 +113,8 @@ type Hooks struct {
 	VolumeSnapshots VolumeSnapshots
 	// SiteCA is the site CA a new cluster is given. Nil, a new cluster gets none.
 	SiteCA func() string
+	// PodSecurityExempt are the namespaces Pod Security Admission leaves alone.
+	PodSecurityExempt PodSecurityExempt
 }
 
 // BeforeClusterUpgrade holds Rancher's cluster at the Kubernetes versions Rancher runs on, holds

@@ -119,6 +119,9 @@ func (v *ClusterValidator) validateOf(ctx context.Context, old, c *clusterv1.Clu
 	warnings = append(warnings, v.Hooks.mirrorProxyWarnings(old, c)...)
 	warnings = append(warnings, v.Hooks.sshSkipsProxy(c)...)
 	more, err := v.check(ctx, old, c, class, r)
+	if err == nil {
+		more = append(more, v.Hooks.restrictedWarnings(ctx, old, c)...)
+	}
 	return append(warnings, more...), err
 }
 

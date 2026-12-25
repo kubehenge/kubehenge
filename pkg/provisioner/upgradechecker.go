@@ -2,6 +2,7 @@ package provisioner
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"time"
@@ -40,6 +41,40 @@ type IdentityChecker struct {
 	Now    func() time.Time
 }
 
+var (
+	errNoReadAccess      = errors.New("Kubehenge's read access to the cluster is not set up yet")
+	errReadAccessExpired = errors.New("Kubehenge's read access to the cluster has expired")
+)
+
+// healthClient reaches a cluster as its health identity.
+func healthClient(ctx context.Context, reader client.Reader, cluster *clusterv1.Cluster, now time.Time, timeout time.Duration, agent string) (*kubernetes.Clientset, error) {
+	secret := &corev1.Secret{}
+	err := reader.Get(ctx, client.ObjectKey{Namespace: cluster.Namespace, Name: IdentitySecretName(cluster.Name, IdentityHealth)}, secret)
+	switch {
+	case apierrors.IsNotFound(err):
+		return nil, errNoReadAccess
+	case err != nil:
+		return nil, fmt.Errorf("reading the health identity (%w)", err)
+	}
+	expires, err := time.Parse(time.RFC3339, secret.Annotations[IdentityExpiresAnnotation])
+	token := string(secret.Data[IdentityTokenKey])
+	server := string(secret.Data[IdentityServerKey])
+	switch {
+	case err != nil || token == "" || server == "":
+		return nil, errNoReadAccess
+	case !now.Before(expires):
+		return nil, errReadAccessExpired
+	}
+	kube, err := kubernetes.NewForConfig(&rest.Config{
+		Host: server, BearerToken: token, CAData: secret.Data[IdentityCAKey],
+		Timeout: timeout, UserAgent: agent,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("reaching the cluster (%w)", err)
+	}
+	return kube, nil
+}
+
 // Check implements UpgradeChecker.
 func (k *IdentityChecker) Check(ctx context.Context, cluster *clusterv1.Cluster, target string) UpgradeFindings {
 	unread := func(why string) UpgradeFindings {
@@ -47,29 +82,9 @@ func (k *IdentityChecker) Check(ctx context.Context, cluster *clusterv1.Cluster,
 	}
 	ctx, cancel := context.WithTimeout(ctx, upgradeCheckTimeout)
 	defer cancel()
-	secret := &corev1.Secret{}
-	err := k.Reader.Get(ctx, client.ObjectKey{Namespace: cluster.Namespace, Name: IdentitySecretName(cluster.Name, IdentityHealth)}, secret)
-	switch {
-	case apierrors.IsNotFound(err):
-		return unread("Kubehenge's read access to the cluster is not set up yet")
-	case err != nil:
-		return unread(fmt.Sprintf("reading the health identity (%v)", err))
-	}
-	expires, err := time.Parse(time.RFC3339, secret.Annotations[IdentityExpiresAnnotation])
-	token := string(secret.Data[IdentityTokenKey])
-	server := string(secret.Data[IdentityServerKey])
-	switch {
-	case err != nil || token == "" || server == "":
-		return unread("Kubehenge's read access to the cluster is not set up yet")
-	case !k.now().Before(expires):
-		return unread("Kubehenge's read access to the cluster has expired")
-	}
-	kube, err := kubernetes.NewForConfig(&rest.Config{
-		Host: server, BearerToken: token, CAData: secret.Data[IdentityCAKey],
-		Timeout: upgradeCheckTimeout, UserAgent: "kubehenge-upgrader",
-	})
+	kube, err := healthClient(ctx, k.Reader, cluster, k.now(), upgradeCheckTimeout, "kubehenge-upgrader")
 	if err != nil {
-		return unread(fmt.Sprintf("reaching the cluster (%v)", err))
+		return unread(err.Error())
 	}
 	found := CheckUpgrade(ctx, kube, KubeMetrics(kube), target)
 	found.Beyond(cluster.Spec.Topology.Version)

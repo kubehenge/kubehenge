@@ -241,10 +241,16 @@ export function StagedBar({ cluster: c }: { cluster: Cluster }): JSX.Element | n
   return dock === null ? bar : createPortal(bar, dock);
 }
 
-/** planWarnings leaves out the server's word on memory where the Memory check already says it. */
+/** planWarnings leaves out the server's word on memory and pods where a check already says it. */
 function planWarnings(warnings: string[], checks: Check[]): string[] {
-  const said = checks.some((ch) => ch.what === "Memory" && ch.state === "error");
-  return said ? warnings.filter((w) => !w.startsWith("These machines need")) : warnings;
+  const said: string[] = [];
+  if (checks.some((ch) => ch.what === "Memory" && ch.state === "error")) {
+    said.push("These machines need");
+  }
+  if (checks.some((ch) => ch.what === "Pods" && ch.text.endsWith("would be refused"))) {
+    said.push("Pods: ");
+  }
+  return warnings.filter((w) => !said.some((start) => w.startsWith(start)));
 }
 
 function PlanDialog({

@@ -1214,6 +1214,7 @@ The sections below cover the add-ons and sign-in.
 - **Pod security:** choose the level Pod Security Admission and Kyverno each enforce.
   - On a cluster hardened to the CIS benchmark, Pod Security Admission's stays `restricted`.
   - A new Pod Security Admission level replaces the control-plane nodes one at a time. Switching Kyverno off uninstalls its policies, then Kyverno.
+  - A change that starts to enforce `restricted` through Pod Security Admission warns of the running pods it would refuse, in **Review plan** and in `kubectl`. It is not refused. A cluster that cannot be asked gets no warning.
 - **Identity providers:** change them.
   - Saving replaces the control-plane nodes one at a time, as any change of the API server's configuration does.
   - Adding or changing a provider needs `Sys.Modify` on the cluster's pool, unless the cluster's list or those set for every cluster already hold it.

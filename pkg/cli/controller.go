@@ -468,6 +468,8 @@ func (o *controllerOptions) newHooks(mgr ctrl.Manager, registrar *provisioner.Re
 		Soak:            o.nodeImageSoak,
 		Now:             time.Now,
 		SiteCA:          func() string { return o.r.SiteCA },
+
+		PodSecurityExempt: o.r.Charts.PodSecurityExempt,
 	}
 }
 

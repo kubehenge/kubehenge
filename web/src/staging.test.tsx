@@ -212,6 +212,33 @@ describe("staged changes", () => {
     await waitFor(() => expect(calls.map((c) => c.key)).toContain(`PATCH ${path}`));
   });
 
+  it("say the pods Pod Security would refuse once, the server's warning left out", async () => {
+    window.history.replaceState(null, "", "/clusters/clusters/web");
+    const after: Cluster = { ...cluster, variables: { ...cluster.variables, podSecurity: { admission: "restricted" } } };
+    const warned = "Pods: 1 would be refused: shop/web-1";
+    fakeServer({
+      "GET /api/session": { body: { user: "dev@pve", csrf: "c" } },
+      [`GET ${path}`]: { body: cluster },
+      [`GET ${path}/pod-security-check`]: {
+        body: { checked: 1, truncated: false, refused: [{ namespace: "shop", name: "web-1", reasons: "runs as root" }] },
+      },
+      [`POST ${path}/plan`]: {
+        body: { cluster: after, changes: [{ setting: "podSecurity", effect: "control-plane" }], warnings: [warned] },
+      },
+    });
+    const user = userEvent.setup({ delay: null });
+    render(<App />);
+    await user.click(await screen.findByRole("button", { name: "Scale" }));
+    const dialog = within(screen.getByRole("dialog", { name: "Scale web" }));
+    await user.clear(dialog.getByLabelText("Workers"));
+    await user.type(dialog.getByLabelText("Workers"), "6");
+    await user.click(dialog.getByRole("button", { name: "Add to plan" }));
+    await user.click(await screen.findByRole("button", { name: "Review plan" }));
+    const plan = within(screen.getByRole("dialog", { name: "Review plan" }));
+    await expect(plan.findByText("1 would be refused")).resolves.toBeInTheDocument();
+    expect(plan.queryByText(warned)).not.toBeInTheDocument();
+  });
+
   it("show what the API server warns of, the memory the check already names left out", async () => {
     window.history.replaceState(null, "", "/clusters/clusters/web");
     const workerMachine = { cores: 4, memoryMiB: 8192, diskGiB: 40 };
