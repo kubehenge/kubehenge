@@ -110,6 +110,8 @@ type Appliance struct {
 	stallPause time.Duration
 	// etcdPoll is how often watchFirstEtcd looks at the nodes, firstEtcdPoll when 0.
 	etcdPoll time.Duration
+	// certificatePoll is how often watchCertificates reads the nodes' logs, certificateLook when 0.
+	certificatePoll time.Duration
 	// vmHosts reads with token the VMs it may see, with the Proxmox VE node each runs on, by their
 	// SMBIOS UUID. Nil asks the Proxmox VE API.
 	vmHosts backupstore.VMReader

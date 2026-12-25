@@ -141,15 +141,8 @@ func (a *Appliance) run(ctx context.Context, j *Job, s *Settings, passphrase str
 	}
 	a.keepTalosconfig(ctx, j, env, passphrase)
 	j.Add("Applying the management cluster")
-	err = a.applyPlanned(ctx, j, env, ticket)
-	if err != nil {
-		reason := a.explainWaits(ctx, j, env)
-		// The run page pins this error, and Helm's alone says only that a hook's Job gave up.
-		if reason != "" && strings.Contains(err.Error(), "BackoffLimitExceeded") {
-			err = fmt.Errorf("%w. The hook said: %s", err, reason)
-		}
-		a.explainBlockedNetwork(ctx, j, s, ticket, err)
-		return nil, a.explainCertificates(ctx, j, env, s, err)
+	if err = a.applyWatched(ctx, j, env, s, ticket); err != nil {
+		return nil, err
 	}
 	admin, err := a.output(ctx, env, "kubeconfig")
 	if err != nil {
@@ -178,6 +171,28 @@ func (a *Appliance) run(ctx context.Context, j *Job, s *Settings, passphrase str
 	a.setSiteFault("")
 	a.setUpBackups(ctx, j, []byte(admin), []byte(talos), passphrase)
 	return kubeconfig, nil
+}
+
+// applyWatched applies the module, naming a node that refuses a certificate while it waits.
+func (a *Appliance) applyWatched(ctx context.Context, j *Job, env []string, s *Settings, ticket *pve.Ticket) error {
+	stopWatch := a.watchCertificates(ctx, j, env, s)
+	err := a.applyPlanned(ctx, j, env, ticket)
+	stopWatch()
+	if err != nil {
+		return a.explainApply(ctx, j, env, s, ticket, err)
+	}
+	return nil
+}
+
+// explainApply adds to a failed apply's log and error what the appliance can tell of the cause.
+func (a *Appliance) explainApply(ctx context.Context, j *Job, env []string, s *Settings, ticket *pve.Ticket, err error) error {
+	reason := a.explainWaits(ctx, j, env)
+	// The run page pins this error, and Helm's alone says only that a hook's Job gave up.
+	if reason != "" && strings.Contains(err.Error(), "BackoffLimitExceeded") {
+		err = fmt.Errorf("%w. The hook said: %s", err, reason)
+	}
+	a.explainBlockedNetwork(ctx, j, s, ticket, err)
+	return a.explainCertificates(ctx, j, env, s, err)
 }
 
 // setUpBackups readies the etcd backups for the applied cluster. The cluster runs as applied either

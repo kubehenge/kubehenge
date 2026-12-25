@@ -538,7 +538,7 @@ resource "proxmox_virtual_environment_vm" "node" {
     # lifts a node VM's protection for each detach and marks the description meanwhile, and the
     # appliance sets protection outside the plan (pkg/appliance/protection.go), so an apply in the
     # middle of a detach changes neither.
-    ignore_changes = [disk[0].import_from, description, protection]
+    ignore_changes = [disk[0].import_from, description, protection, network_device[0].firewall]
 
     precondition {
       condition     = length(local.address_overlaps) == 0
