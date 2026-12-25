@@ -427,6 +427,9 @@ if [ -n "${KUBEHENGE_E2E_DEAD_HOST:-}" ]; then
     pct exec "${ctid}" -- install -d -o kubehenge -g kubehenge -m 0700 /var/lib/kubehenge/management
     pct push "${ctid}" "${work}/memory_override.tf" /var/lib/kubehenge/management/memory_override.tf \
         --user kubehenge --group kubehenge --perms 0600
+    # The setup wants 12 GiB free for the three VMs, which this node has only without its file cache.
+    sync
+    echo 3 > /proc/sys/vm/drop_caches
 fi
 
 step "set the management cluster up from the interface"
