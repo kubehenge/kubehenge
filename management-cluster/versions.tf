@@ -45,7 +45,7 @@ locals {
     # renovate: datasource=github-releases depName=kubehenge/cluster-api-bootstrap-provider-talos
     talos_bootstrap = "v0.7.0"
     # renovate: datasource=github-releases depName=kubehenge/cluster-api-control-plane-provider-talos
-    talos_control_plane = "v0.6.0"
+    talos_control_plane = "v0.6.1"
   }
 
   # The charts the management cluster runs beneath its providers, with their images, by digest.
@@ -131,9 +131,9 @@ locals {
     # renovate: datasource=github-release-attachments depName=kubehenge/cluster-api-bootstrap-provider-talos
     "kubehenge/cluster-api-bootstrap-provider-talos/releases/download/v0.7.0/bootstrap-components.yaml" = "0a46d57902fa63a9ad47d986f26596bd93c8a82b0ca6af8bc89753f9a65eabd8"
     # renovate: datasource=github-release-attachments depName=kubehenge/cluster-api-control-plane-provider-talos
-    "kubehenge/cluster-api-control-plane-provider-talos/releases/download/v0.6.0/metadata.yaml" = "12f69f607250e060f7dc0b52cb58aa606c33cab227aa876182baa45475ddf0e1"
+    "kubehenge/cluster-api-control-plane-provider-talos/releases/download/v0.6.1/metadata.yaml" = "12f69f607250e060f7dc0b52cb58aa606c33cab227aa876182baa45475ddf0e1"
     # renovate: datasource=github-release-attachments depName=kubehenge/cluster-api-control-plane-provider-talos
-    "kubehenge/cluster-api-control-plane-provider-talos/releases/download/v0.6.0/control-plane-components.yaml" = "806f88d687dd87862004aee1a557d8a7974df7bdb6bfb28f1f44e7ec7f1a2092"
+    "kubehenge/cluster-api-control-plane-provider-talos/releases/download/v0.6.1/control-plane-components.yaml" = "94f68dbec9d158b27bdff48f3bd5f5bc2a98f5db5e970117b3322dafe9055797"
   }
 
   # Each provider's controller image by digest at its tested version, in place of the tag its
@@ -163,7 +163,7 @@ locals {
     # renovate: datasource=docker depName=ghcr.io/kubehenge/cluster-api-bootstrap-provider-talos
     "BootstrapProvider/talos" = "ghcr.io/kubehenge/cluster-api-bootstrap-provider-talos:v0.7.0@sha256:bda9e12fd1050afa0cffac31b53ed37c58b3a3fe23438ff9ab6cdedde41c170d"
     # renovate: datasource=docker depName=ghcr.io/kubehenge/cluster-api-control-plane-provider-talos
-    "ControlPlaneProvider/talos" = "ghcr.io/kubehenge/cluster-api-control-plane-provider-talos:v0.6.0@sha256:fdd30ae41424e6f36b30c5aa4ab13f46bf159050b365ed2d0194c053523c7bd2"
+    "ControlPlaneProvider/talos" = "ghcr.io/kubehenge/cluster-api-control-plane-provider-talos:v0.6.1@sha256:37d679caf83e46668eb076cbdf5fef5303f83a070cc4e698225fe937a7d15d00"
   }
 
   # capmox v0.9.2 lacks ten fixes, which scripts/capmox-patches adds to the
