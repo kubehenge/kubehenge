@@ -15,7 +15,7 @@ const hardened = "a passphrase only the admin knows"
 func setUp(t *testing.T) *Appliance {
 	t.Helper()
 	a, _ := newAppliance(t)
-	if err := a.Apply(settings("pve1"), "", ticket(), func(context.Context, []byte) error { return nil }); err != nil {
+	if err := a.Apply(settings("pve1"), nil, "", ticket(), func(context.Context, []byte) error { return nil }); err != nil {
 		t.Fatal(err)
 	}
 	if j := waitFor(t, a); j.State != StateSucceeded {

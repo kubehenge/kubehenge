@@ -99,6 +99,9 @@ type setupView struct {
 	// that refused a host's certificate in the last failed run.
 	SiteCAPlaces []appliance.SitePlace `json:"siteCAPlaces,omitempty"`
 	SiteFault    string                `json:"siteFault,omitempty"`
+	// ManagementMembers are the running management cluster's members and where Proxmox VE has their
+	// VMs, for choosing other nodes.
+	ManagementMembers []managementMember `json:"managementMembers,omitempty"`
 	// TimeServers are those of the Proxmox VE host, which the management cluster takes while the
 	// settings name none.
 	TimeServers []string `json:"timeServers,omitempty"`
@@ -144,6 +147,11 @@ func (s *Server) applianceStatus(w http.ResponseWriter, r *http.Request, u user,
 		v.ActivityFollows = s.followsAuditLog()
 		if last := a.LastApplied(); last != nil && !last.CredentialsExpire.IsZero() {
 			v.CredentialsExpire = &last.CredentialsExpire
+		}
+	}
+	if saved := a.SavedSettings(); v.Ready && saved != nil {
+		if v.ManagementMembers, err = s.memberViews(r.Context(), u, saved); err != nil {
+			s.Log.WarnContext(r.Context(), "reading where the management VMs are", "error", err)
 		}
 	}
 	v.SiteCAPlaces, v.SiteFault = s.siteCAPlaces(r.Context()), a.SiteFault()
@@ -563,13 +571,16 @@ func (s *Server) setup(w http.ResponseWriter, r *http.Request, u user) {
 		writeError(w, http.StatusConflict, inUse)
 		return
 	}
-	findings, err := s.setupPreflight(r.Context(), u, &req.Settings)
+	findings, placed, err := s.setupPreflight(r.Context(), u, &req.Settings)
 	if err != nil {
 		s.writeSetupError(w, r, err)
 		return
 	}
 	if len(findings.Errors) > 0 {
 		writeError(w, http.StatusUnprocessableEntity, strings.Join(findings.Errors, " "))
+		return
+	}
+	if req.Settings.Moves(placed) && !s.require(w, r, u, "/pool/"+managementPool, migratePrivilege) {
 		return
 	}
 	// The run needs the whole of a ticket's life, so it gets a new one rather than the session's.
@@ -581,7 +592,7 @@ func (s *Server) setup(w http.ResponseWriter, r *http.Request, u user) {
 	// A save sets the whole of the settings from what its user was shown, so without the stamp the
 	// second of two administrators would undo the first's change unseen. A request without the
 	// header is checked against nothing.
-	err = a.ApplyFrom(r.Header.Get(settingsHeader), &req.Settings, req.Passphrase, ticket, s.applied(ticket, req.Passphrase)) //nolint:contextcheck // the job outlives the request on purpose
+	err = a.ApplyFrom(r.Header.Get(settingsHeader), &req.Settings, placed, req.Passphrase, ticket, s.applied(ticket, req.Passphrase)) //nolint:contextcheck // the job outlives the request on purpose
 	if errors.Is(err, appliance.ErrSettingsChanged) {
 		writeError(w, http.StatusPreconditionFailed, settingsChanged)
 		return

@@ -28,7 +28,7 @@ const (
 // answers only where etcd survived. With every VM lost no node holds etcd's data, the wait for the
 // volume is skipped and the appliance's copy is restored, and the whole apply brings the volume back
 // to the new nodes. ready is called as for Apply.
-func (a *Appliance) RecoverManagement(passphrase string, ticket *pve.Ticket, ready func(ctx context.Context, kubeconfig []byte) error) error {
+func (a *Appliance) RecoverManagement(passphrase string, list, placed []string, ticket *pve.Ticket, ready func(ctx context.Context, kubeconfig []byte) error) error {
 	if a.Talos == nil {
 		return errors.New("this appliance does not reach Talos nodes")
 	}
@@ -36,11 +36,15 @@ func (a *Appliance) RecoverManagement(passphrase string, ticket *pve.Ticket, rea
 	if settings == nil || !a.HasState() {
 		return errors.New("there is no management cluster state to recover it from: import an export first")
 	}
+	settings, err := settings.onNodes(list, placed)
+	if err != nil {
+		return err
+	}
 	keys := a.volumeBackupKeys()
 	if keys == nil {
 		return errors.New("this appliance holds no backups of its own: recreate the management cluster from a backup target's snapshot")
 	}
-	passphrase, err := a.statePassphrase(context.Background(), passphrase)
+	passphrase, err = a.statePassphrase(context.Background(), passphrase)
 	if err != nil {
 		return err
 	}

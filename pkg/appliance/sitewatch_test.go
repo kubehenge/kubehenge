@@ -52,7 +52,7 @@ func TestAWaitingApplyNamesTheNodeThatKeepsRefusingACertificate(t *testing.T) {
 	s := settings("pve1")
 	s.ControllerImage = "held"
 	writePlan(t, a)
-	if err := a.Apply(s, passphrase, ticket(), func(context.Context, []byte) error { return nil }); err != nil {
+	if err := a.Apply(s, nil, passphrase, ticket(), func(context.Context, []byte) error { return nil }); err != nil {
 		t.Fatal(err)
 	}
 	said := func(line string) bool {

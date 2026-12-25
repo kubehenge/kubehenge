@@ -140,10 +140,22 @@ type snapshotRun struct {
 	own                                     bool
 }
 
+func (spec *snapshotRun) body(passphrase string, yes bool, nodes []string) map[string]any {
+	body := map[string]any{passphraseField: passphrase}
+	if spec.action == actionRestore {
+		body[confirmField] = yes
+	}
+	if len(nodes) > 0 {
+		body["nodes"] = nodes
+	}
+	return body
+}
+
 func (o *applianceOptions) snapshotRunCommand(spec *snapshotRun) *cobra.Command {
 	wait, yes := true, false
 	timeout := restoreWait
 	var passphraseFile string
+	var nodes []string
 	takes := argsSay(cobra.ExactArgs(1), "give the snapshot's name")
 	if spec.own {
 		takes = argsSay(cobra.NoArgs, "recover takes no snapshot name")
@@ -164,11 +176,7 @@ func (o *applianceOptions) snapshotRunCommand(spec *snapshotRun) *cobra.Command 
 				name = args[0]
 			}
 			return o.signedIn(cmd, func(ctx context.Context, s *applianceSession) error {
-				body := map[string]any{passphraseField: passphrase}
-				if spec.action == actionRestore {
-					body[confirmField] = yes
-				}
-				if _, err := s.call(ctx, http.MethodPost, path, body, nil); err != nil {
+				if _, err := s.call(ctx, http.MethodPost, path, spec.body(passphrase, yes, nodes), nil); err != nil {
 					return err
 				}
 				if !wait {
@@ -186,6 +194,8 @@ func (o *applianceOptions) snapshotRunCommand(spec *snapshotRun) *cobra.Command 
 	cmd.Flags().StringVar(&passphraseFile, "passphrase-file", "", passphraseFileUsage)
 	if spec.action == actionRestore {
 		cmd.Flags().BoolVar(&yes, "yes", false, "restore although clusters are busy, which loses their changes since the snapshot")
+	} else {
+		cmd.Flags().StringSliceVar(&nodes, "nodes", nil, "the Proxmox VE nodes to make the VMs on, to replace one that left the cluster")
 	}
 	return cmd
 }

@@ -43,6 +43,7 @@ module "management" {
   backup_volume = { protection = var.backup_volume_protection }
 
   proxmox_endpoint       = var.settings.proxmox_endpoint
+  proxmox_apply_endpoint = var.settings.proxmox_apply_endpoint
   proxmox_ca_certificate = var.settings.proxmox_ca_certificate
   proxmox_insecure       = var.settings.proxmox_insecure
   proxmox_nodes          = var.settings.nodes
@@ -114,19 +115,20 @@ func (a *Appliance) run(ctx context.Context, j *Job, s *Settings, passphrase str
 	if err := os.MkdirAll(a.workdir(), privateDir); err != nil {
 		return nil, fmt.Errorf("preparing the module's working directory: %w", err)
 	}
+	was := a.SavedSettings()
 	a.refreshFallbacks(ctx, ticket)
 	ids, err := a.vmIDRange(ctx, ticket, s)
+	if err != nil {
+		return nil, err
+	}
+	change, err := a.checkNodes(ctx, j, ticket, s, was)
 	if err != nil {
 		return nil, err
 	}
 	if err = a.writeConfig(s, ids); err != nil {
 		return nil, err
 	}
-	auth := ticketAuth(ticket)
-	if ticket.Token != "" {
-		auth = tokenAuth(ticket.Token)
-	}
-	env, err := a.env(passphrase, auth)
+	env, err := a.env(passphrase, ticketOrTokenAuth(ticket))
 	if err != nil {
 		return nil, err
 	}
@@ -134,6 +136,9 @@ func (a *Appliance) run(ctx context.Context, j *Job, s *Settings, passphrase str
 		return nil, err
 	}
 	if err = a.claimLease(ctx, j, env); err != nil {
+		return nil, err
+	}
+	if err = a.forgetGone(ctx, j, env, change, was != nil); err != nil {
 		return nil, err
 	}
 	if err = a.freshEtcdStarts(); err != nil {
@@ -195,6 +200,14 @@ func (a *Appliance) explainApply(ctx context.Context, j *Job, env []string, s *S
 	return a.explainCertificates(ctx, j, env, s, err)
 }
 
+// ticketOrTokenAuth is the sign-in of the ticket's user: the API token when it has one.
+func ticketOrTokenAuth(ticket *pve.Ticket) []string {
+	if ticket.Token != "" {
+		return tokenAuth(ticket.Token)
+	}
+	return ticketAuth(ticket)
+}
+
 // setUpBackups readies the etcd backups for the applied cluster. The cluster runs as applied either
 // way, so a failure only goes into the job's log and the backups' status, which says why their
 // snapshots fail.
@@ -248,6 +261,7 @@ func (a *Appliance) writeConfig(s *Settings, ids VMIDRange) error {
 	}
 	values := map[string]any{
 		"proxmox_endpoint":       a.ProxmoxURL,
+		"proxmox_apply_endpoint": nilIfEmpty(pve.Fallback(a.ProxmoxURL)),
 		"proxmox_ca_certificate": a.ProxmoxCA,
 		"proxmox_insecure":       a.ProxmoxInsecure,
 		"nodes":                  s.Nodes,

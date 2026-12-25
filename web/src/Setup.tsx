@@ -22,6 +22,7 @@ import { Snapshots, VolumeBox } from "./ManagementBackups";
 import { SameHostWarning } from "./ManagementHealth";
 import { ImportBox, TakeOver } from "./ManagementRecovery";
 import { ManagementBehind } from "./ManagementUpgrade";
+import { MemberNodes } from "./MemberNodes";
 import {
   bridgeLabel,
   bridgeRef,
@@ -64,6 +65,7 @@ import type {
   FreeAddresses,
   Job,
   JobStage,
+  ManagementMember,
   ManagementSettings,
   MissingRoot,
   NodeDNS,
@@ -3197,6 +3199,7 @@ function SetupWizard({
     nodes,
     toggle,
     fixed,
+    members: status.managementMembers,
     nodeCount: want,
     onNodeCount: setChosenCount,
     offers,
@@ -3464,7 +3467,7 @@ export function missingContent(
     return undefined;
   }
   const lacking = nodes.filter((n) => !storages.some((s) => s.node === n && s.active && s.content.includes(content)));
-  return `No ${content} storage on ${(lacking.length > 0 ? lacking : nodes).join(", ")}. Add one under Datacenter, Storage, Edit, Content.`;
+  return `No ${content} storage on ${unique(lacking.length > 0 ? lacking : nodes).join(", ")}. Add one under Datacenter, Storage, Edit, Content.`;
 }
 
 // PreflightFindings lists what Proxmox VE would refuse or what is likely a mistake, and the pod and
@@ -3967,6 +3970,7 @@ function setupFields({
   nodes: PveNode[];
   toggle: Toggle;
   fixed: ManagementSettings | undefined;
+  members: ManagementMember[] | undefined;
   nodeCount: number;
   onNodeCount: (n: number) => void;
   offers: Offers;
@@ -3992,35 +3996,51 @@ function setupFields({
   sameHost: boolean;
   ranges: { pods: string[]; services: string[] } | undefined;
 }): Record<SetupStep, ReactNode> {
-  const { nodes, toggle, fixed } = more;
+  const { nodes, toggle, fixed, members = [] } = more;
   const advancedProblem = (step: SetupStep): boolean => advancedFields[step].some((k) => shown(k) !== undefined);
   const companyUsed = companyInUse(effective, shown, more.siteRoots);
   return {
     Placement: (
       <>
-        <fieldset className="group node-row">
-          <legend>Proxmox VE nodes</legend>
-          {nodes.map((n) => (
-            <div key={n.node}>
-              <label className="check" title={nodeFault(n.node, n.fault)}>
-                <input
-                  type="checkbox"
-                  disabled={!n.online && !form.nodes.includes(n.node)}
-                  checked={form.nodes.includes(n.node)}
-                  onChange={(e) => toggle("nodes", n.node, e.target.checked)}
-                />{" "}
-                {n.node}
-                {!n.online && more.nodeFaults[n.node] === undefined && <span className="muted">{nodeNote(n)}</span>}
-              </label>
-              {more.nodeFaults[n.node] !== undefined && (
-                <p className="field-error" role="alert">
-                  <Said text={`${n.node}: ${nodeCure(more.nodeFaults[n.node] ?? "")}`} />
-                </p>
-              )}
-            </div>
-          ))}
-          <FieldError message={shown("nodes")} />
-        </fieldset>
+        {members.length > 0 ? (
+          <MemberNodes
+            members={members}
+            chosen={form.nodes}
+            options={nodes.map((n) => ({ node: n.node, label: `${n.node}${nodeNote(n)}`, online: n.online }))}
+            onChange={(chosen) => set("nodes", chosen)}
+          >
+            {Object.entries(more.nodeFaults).map(([node, fault]) => (
+              <p key={node} className="field-error" role="alert">
+                <Said text={`${node}: ${nodeCure(fault)}`} />
+              </p>
+            ))}
+            <FieldError message={shown("nodes")} />
+          </MemberNodes>
+        ) : (
+          <fieldset className="group node-row">
+            <legend>Proxmox VE nodes</legend>
+            {nodes.map((n) => (
+              <div key={n.node}>
+                <label className="check" title={nodeFault(n.node, n.fault)}>
+                  <input
+                    type="checkbox"
+                    disabled={!n.online && !form.nodes.includes(n.node)}
+                    checked={form.nodes.includes(n.node)}
+                    onChange={(e) => toggle("nodes", n.node, e.target.checked)}
+                  />{" "}
+                  {n.node}
+                  {!n.online && more.nodeFaults[n.node] === undefined && <span className="muted">{nodeNote(n)}</span>}
+                </label>
+                {more.nodeFaults[n.node] !== undefined && (
+                  <p className="field-error" role="alert">
+                    <Said text={`${n.node}: ${nodeCure(more.nodeFaults[n.node] ?? "")}`} />
+                  </p>
+                )}
+              </div>
+            ))}
+            <FieldError message={shown("nodes")} />
+          </fieldset>
+        )}
         <Faults
           label="Nodes not answering"
           problems={nodes

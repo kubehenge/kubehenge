@@ -134,7 +134,7 @@ func TestAttachSeedWaitsForTheUpload(t *testing.T) {
 	if n.attached != "local:iso/user-data-101.iso,media=cdrom" || !n.done {
 		t.Errorf("attached %q, upload ended first: %v", n.attached, n.done)
 	}
-	if n.filename != "user-data-101.iso" || n.content != "iso" || !slices.Equal(n.parts, []string{"content", "filename"}) {
+	if n.filename != "user-data-101.iso" || n.content != "iso" || !slices.Equal(n.parts, []string{"content", "checksum-algorithm", "checksum", "filename"}) {
 		t.Errorf("uploaded %s as %q in parts %v", n.filename, n.content, n.parts)
 	}
 	iso := filepath.Join(t.TempDir(), "seed.iso")

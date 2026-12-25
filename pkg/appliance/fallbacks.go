@@ -78,6 +78,12 @@ func (a *Appliance) refreshFallbacks(ctx context.Context, t *pve.Ticket) {
 		a.Log.Warn("reading the Proxmox VE cluster's nodes failed, so the saved fallbacks stay", "error", err)
 		next = saved
 	}
+	// The node that answers is not among the others, and it may be the only way in.
+	for name, u := range saved {
+		if strings.EqualFold(u, pve.Fallback(a.ProxmoxURL)) {
+			next[name] = u
+		}
+	}
 	if err == nil && (!parsed || !maps.Equal(next, saved)) {
 		if err = a.saveFallbacks(next); err != nil {
 			a.Log.Warn("saving the Proxmox VE fallbacks failed", "error", err)

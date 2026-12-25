@@ -1528,12 +1528,22 @@ export interface SetupStatus {
   siteFault?: string;
   /** The Proxmox VE host's time servers, which the management cluster takes while the settings name none. */
   timeServers?: string[];
+  /** The running management cluster's members and the nodes their VMs are on. */
+  managementMembers?: ManagementMember[];
   /** The clusters being upgraded, changed or restored now, which an apply or restore would disturb. */
   busyClusters?: string[];
   /** By backup target, what backs up to it, which keeps it from being removed. */
   targetUsers?: Record<string, string[]>;
   /** The Proxmox VE host's proxy address, without credentials, offered as the proxy's default. */
   hostProxy?: string;
+}
+
+export interface ManagementMember {
+  name: string;
+  /** Where the VM is, empty where the member has none. */
+  node?: string;
+  /** The Proxmox VE cluster no longer lists the node. Left out where the session cannot read its members. */
+  removed?: boolean;
 }
 
 export interface SitePlace {

@@ -19,8 +19,6 @@ const (
 const factsCommand = `uname -r && rpm -qa --qf '%{NAME}-%{VERSION}-%{RELEASE}.%{ARCH}\n' | LC_ALL=C sort | sha256sum | cut -d' ' -f1`
 
 // BuildFacts is what a node image build installed: the kernel it boots and a hash of every package.
-// A mirror one sync behind gives a build named newer than the last whose kernel is older, and the
-// hash tells two builds of the same kernel apart.
 type BuildFacts struct {
 	Kernel, Packages string
 }

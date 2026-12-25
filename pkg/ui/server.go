@@ -85,6 +85,7 @@ type Resources interface { //nolint:interfacebloat // one method per Proxmox VE 
 	DNS(ctx context.Context, t *pve.Ticket, node string) (pve.NodeDNS, error)
 	AccessNames(ctx context.Context, t *pve.Ticket) (pve.Names, error)
 	NodeAddresses(ctx context.Context, t *pve.Ticket) (map[string]string, error)
+	ClusterMembers(ctx context.Context, t *pve.Ticket) ([]string, error)
 	NodeAffinityRules(ctx context.Context, t *pve.Ticket) ([]pve.HARule, error)
 	Network(ctx context.Context, t *pve.Ticket, bridge string) (pve.Network, error)
 }
@@ -294,6 +295,7 @@ const (
 func (s *Server) Run(ctx context.Context) {
 	if s.Appliance != nil {
 		s.Appliance.ExportObjects = s.exportObjects
+		s.Appliance.ManagementEtcd = s.managementEtcd
 	}
 	s.init()
 	var wg sync.WaitGroup

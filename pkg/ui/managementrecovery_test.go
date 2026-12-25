@@ -228,6 +228,30 @@ func TestRecreateOverTheInterfaceChecksBeforeItStarts(t *testing.T) {
 	}
 }
 
+func TestRecreateNamesTheNodeThatLeftTheCluster(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.clock = time.Now()
+	a, _, _ := managementWithTarget(t, h)
+	admin := h.browser()
+	admin.signIn("admin@pve")
+	setUpBackups(t, admin)
+	taken, err := a.TakeEtcdSnapshot(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	node := a.SavedSettings().Nodes[0]
+	h.accounts.mu.Lock()
+	h.accounts.clusterNodes = []string{"pve-other"}
+	h.accounts.members = []pve.Member{{VMID: 100, Node: node, Type: "qemu", Name: "kubehenge-cp-0"}}
+	h.accounts.mu.Unlock()
+	path := "/api/appliance/etcd-backups/snapshots/" + taken.Name + "/recreate"
+	rec := admin.do("POST", path, `{"passphrase":"`+statePassphrase+`"}`)
+	if rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), "node "+node+" is no longer in the Proxmox VE cluster. Choose the node that replaces it") {
+		t.Errorf("recreate without a replacement: %d %s", rec.Code, rec.Body)
+	}
+}
+
 // A snapshot asked for while etcd is being restored would store the half-made cluster as the newest.
 func TestSnapshotIsRefusedDuringARecovery(t *testing.T) {
 	t.Parallel()

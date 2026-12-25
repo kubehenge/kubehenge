@@ -24,7 +24,7 @@ func TestABackupVolumeThatSharesItsHostWarnsUntilABucketIsSet(t *testing.T) {
 		store.Annotations[sharesHost] = tc.annotation
 		management := fake.NewClientset(store)
 		a.ManagementClient = func([]byte) (kubernetes.Interface, error) { return management, nil }
-		if err := a.Apply(settings("pve1"), passphrase, ticket(), func(context.Context, []byte) error { return nil }); err != nil {
+		if err := a.Apply(settings("pve1"), nil, passphrase, ticket(), func(context.Context, []byte) error { return nil }); err != nil {
 			t.Fatal(err)
 		}
 		if j := waitFor(t, a); j.State != StateSucceeded {

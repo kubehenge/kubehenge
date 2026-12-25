@@ -2,6 +2,7 @@ package ui
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -65,6 +66,20 @@ func (s *Server) rebootReadiness(ctx context.Context, kube client.Client, ticket
 		readiness.Unanswering(silent)
 	}
 	return readiness, nil
+}
+
+// managementEtcd reads the management cluster's etcd members now. found is false
+// where there is no cluster to read.
+func (s *Server) managementEtcd(ctx context.Context) (provisioner.EtcdSet, bool, error) {
+	kube := s.currentKube()
+	if kube == nil {
+		return provisioner.EtcdSet{}, false, nil
+	}
+	set, err := provisioner.ManagementEtcd(ctx, kube, nil)
+	if err != nil {
+		return set, false, fmt.Errorf("reading the management cluster's etcd: %w", err)
+	}
+	return set, true, nil
 }
 
 // managementPlaces is the Proxmox VE node each VM of the management pool runs on, by VM name, as
