@@ -24,6 +24,7 @@ import {
   Field,
   Info,
   ReadError,
+  RowMenu,
   Status,
   age,
   browserZone,
@@ -47,7 +48,7 @@ import {
   type Poll,
   Skeleton,
   Toast,
-  useInline,
+  useSwitched,
 } from "./ui";
 import { oneOf, quantity, record, records, text, texts } from "./values";
 
@@ -705,8 +706,8 @@ function BackupsForm({
 }): JSX.Element {
   const current = backupsOf(c.variables["backups"]);
   // Setting up starts with backups ticked where there is a target to send them to.
-  const inline = useInline();
-  const [enabled, setEnabled] = useState(inline?.on ?? (current.enabled || targets.length > 0));
+  const switched = useSwitched();
+  const [enabled, setEnabled] = useState(switched?.on ?? (current.enabled || targets.length > 0));
   const [typed, setTyped] = useState<BackupFields>(() => backupFieldsOf(current, zone.start, zone.inEffect));
   const { busy, error, send } = useChange(c, onClose);
   // Whether the access key is stored, once read. Backups with no key would send nothing.
@@ -743,7 +744,15 @@ function BackupsForm({
         </>
       }
     >
-      {inline === null && <BackupsMaster checked={enabled} none={none} onChange={setEnabled} />}
+      {switched === null && <BackupsMaster checked={enabled} none={none} onChange={setEnabled} />}
+      {enabled && (
+        <BackupKey
+          cluster={c}
+          existingSecret={current.existingSecret}
+          target={targets.find((t) => t.name === fields.target)}
+          onRead={(read, set) => setKeySet(read ? set : undefined)}
+        />
+      )}
       {enabled && <BackupFieldset value={fields} onChange={setTyped} targets={targets} problems={problems} />}
       {enabled && filled(fields.target) && (
         <BackupSourcesField
@@ -753,14 +762,6 @@ function BackupsForm({
           value={fields.readFrom}
           creating={false}
           onChange={(readFrom) => setTyped({ ...fields, readFrom })}
-        />
-      )}
-      {enabled && (
-        <BackupKey
-          cluster={c}
-          existingSecret={current.existingSecret}
-          target={targets.find((t) => t.name === fields.target)}
-          onRead={(read, set) => setKeySet(read ? set : undefined)}
         />
       )}
       {current.enabled && !enabled && <p className="warning">Removes Velero. Backups stay in the target.</p>}
@@ -793,6 +794,7 @@ function BackupKey({
         cluster={c}
         keys={backupKeys}
         hint={backupCredentialHint(c.namespace, c.name, target)}
+        setLabel="Set key"
         onRead={onRead}
       />
     </div>
@@ -833,10 +835,12 @@ function BackupsOff({
   const { targets } = useClassTargets(c.class);
   const why = targets?.length === 0 ? noTargets : reasonOf(c.blocked, "options");
   return (
-    <div className="box">
-      <p>Backups are off</p>
+    <div className="box backups-off">
+      <p>
+        <Status state="warning" text="Backups are off" />
+      </p>
       <SpecExport cluster={c}>
-        <GateButton disabled={!can} reason={why} onClick={() => onEdit("backups")}>
+        <GateButton className="primary" disabled={!can} reason={why} onClick={() => onEdit("backups")}>
           Set up backups…
         </GateButton>
         <Reason block={why === undefined ? undefined : { why }} />
@@ -1144,8 +1148,9 @@ function BackupsTable({
             return (
               <tr key={b.name}>
                 <td className="nowrap">
-                  <span className="id">{b.name}</span>
-                  {backupTitle(b) !== b.name && <div className="hint">{backupTitle(b)}</div>}
+                  <span className="id" title={b.name}>
+                    {backupTitle(b.name)}
+                  </span>
                 </td>
                 <td data-label="Started" className="started">
                   <span title={when(b.started)}>{ago(b.started)}</span>
@@ -1153,9 +1158,9 @@ function BackupsTable({
                     <div className="hint message">{b.scheduled ? "By the schedule" : `By ${b.by}`}</div>
                   )}
                 </td>
-                <td data-label="Status" className="state">
+                <td data-label="Status" className="run-state">
                   <Status state={s.state} text={s.text} />
-                  {b.total > 0 && (
+                  {b.items < b.total && (
                     <div className="hint">
                       {b.items} of {b.total} items
                     </div>
@@ -1171,26 +1176,25 @@ function BackupsTable({
                   {b.expires === undefined ? "" : dateOnly(b.expires)}
                 </td>
                 <td className="row-action">
-                  <GateButton
-                    reason={why(restoreBlock, restorable(b) && b.deleting !== true)}
-                    ariaLabel={`Restore ${b.name}`}
-                    onClick={() => onRestore(b)}
-                  >
-                    Restore…
-                  </GateButton>
-                  {onDelete !== undefined && (
-                    <>
-                      {" "}
+                  <RowMenu label={`Actions for ${backupTitle(b.name)}`}>
+                    <GateButton
+                      reason={why(restoreBlock, restorable(b) && b.deleting !== true)}
+                      ariaLabel={`Restore ${backupTitle(b.name)}`}
+                      onClick={() => onRestore(b)}
+                    >
+                      Restore…
+                    </GateButton>
+                    {onDelete !== undefined && (
                       <GateButton
                         className="danger"
                         reason={why(deleteBlock, deletable(b))}
-                        ariaLabel={`Delete ${b.name}`}
+                        ariaLabel={`Delete ${backupTitle(b.name)}`}
                         onClick={() => onDelete(b)}
                       >
                         Delete…
                       </GateButton>
-                    </>
-                  )}
+                    )}
+                  </RowMenu>
                 </td>
               </tr>
             );
@@ -1229,7 +1233,7 @@ function DeleteBackupDialog({
   };
   return (
     <Dialog
-      title={`Delete ${b.name}`}
+      title={`Delete ${backupTitle(b.name)}`}
       onClose={onClose}
       onSubmit={() => {
         void remove();

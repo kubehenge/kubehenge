@@ -173,6 +173,7 @@ export function Link({
   current,
   label,
   description,
+  onClick: chosen,
 }: {
   to: string;
   children: ReactNode;
@@ -182,6 +183,8 @@ export function Link({
   label?: string;
   /** Said after the name, such as a tab's badge, without becoming part of it. */
   description?: string | undefined;
+  /** Runs as the link is followed, such as to close the menu it sits in. */
+  onClick?: () => void;
 }): JSX.Element {
   const describedBy = useId();
   const onClick = (e: MouseEvent<HTMLAnchorElement>) => {
@@ -189,6 +192,7 @@ export function Link({
       return;
     }
     e.preventDefault();
+    chosen?.();
     navigate(to);
   };
   return (

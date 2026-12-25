@@ -39,7 +39,7 @@ type planView struct {
 	Cluster clusterView     `json:"cluster"`
 	Changes []plannedChange `json:"changes"`
 	// Warnings are what to know before applying the change, such as a roll of the only control
-	// plane. kubectl gets the same from the admission webhook.
+	// plane, the admission webhook's among them.
 	Warnings []string `json:"warnings,omitempty"`
 }
 
@@ -72,7 +72,8 @@ func planWarnings(after *clusterv1.Cluster, changes []plannedChange) []string {
 // planCluster checks a change as changeCluster would make it, the API server's admission included,
 // without making it, and says what each of its settings does to the machines.
 func (s *Server) planCluster(w http.ResponseWriter, r *http.Request, u user) {
-	ch, ok := s.writeChange(r.Context(), w, r, u, func(ctx context.Context, ch *changed) error {
+	ctx, warned := collectWarnings(r.Context())
+	ch, ok := s.writeChange(ctx, w, r, u, func(ctx context.Context, ch *changed) error {
 		return u.kube.Update(ctx, ch.c, client.DryRunAll)
 	})
 	if !ok {
@@ -86,6 +87,11 @@ func (s *Server) planCluster(w http.ResponseWriter, r *http.Request, u user) {
 	warnings := planWarnings(ch.c, changes)
 	if provisioner.RemovesEveryWorker(ch.before, ch.c) {
 		warnings = append(warnings, provisioner.NoWorkersLeft)
+	}
+	for _, warning := range *warned {
+		if !slices.Contains(warnings, warning) {
+			warnings = append(warnings, warning)
+		}
 	}
 	writeJSON(w, http.StatusOK, planView{
 		Cluster: s.view(ch.c, ch.access.path, ch.access.held, u.namespaces), Changes: changes, Warnings: warnings,
@@ -111,7 +117,14 @@ func classNamespace(ref, cluster string) string {
 }
 
 // settingVersion names the change of Kubernetes version among a change's settings.
-const settingVersion = "version"
+const (
+	settingVersion     = "version"
+	settingWorkerPools = "workerPools"
+	settingPools       = "pools"
+	settingAutoscaling = "autoscaling"
+)
+
+const switchedOff = "off"
 
 // settingPaused names the pause or resume of a cluster among a change's settings.
 const settingPaused = "paused"
@@ -130,16 +143,16 @@ func planned(ch *changed, reach map[string]provisioner.MachineReach) []plannedCh
 		out = append(out, plannedChange{Setting: settingPaused, Effect: effectNone})
 	}
 	if len(ch.req.WorkerPools) > 0 {
-		out = append(out, plannedChange{Setting: "workerPools", Effect: effectScales})
+		out = append(out, plannedChange{Setting: settingWorkerPools, Effect: effectScales})
 	}
 	if len(ch.req.Pools) > 0 {
-		out = append(out, plannedChange{Setting: "pools", Effect: poolsEffect(ch.before, ch.req.Pools)})
+		out = append(out, plannedChange{Setting: settingPools, Effect: poolsEffect(ch.before, ch.req.Pools)})
 	}
 	if ch.req.ControlPlaneTimeouts != nil {
 		out = append(out, plannedChange{Setting: "controlPlaneTimeouts", Effect: effectNone})
 	}
 	if len(ch.req.Autoscaling) > 0 {
-		out = append(out, plannedChange{Setting: "autoscaling", Effect: effectNone})
+		out = append(out, plannedChange{Setting: settingAutoscaling, Effect: effectNone})
 	}
 	for _, name := range slices.Sorted(maps.Keys(ch.req.Variables)) {
 		if sameJSON(variableValue(ch.before, name), ch.req.Variables[name]) {

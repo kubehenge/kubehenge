@@ -67,7 +67,7 @@ func TestReleaseMirrorReachesTheModule(t *testing.T) {
 	a, _ := newAppliance(t)
 	s := settings("pve1")
 	s.ReleaseMirror = &ReleaseMirror{URL: "https://mirror.example.org/github", CABundle: validAuthority(t)}
-	if err := a.Apply(s, "correct horse battery staple", ticket(), func(context.Context, []byte) error { return nil }); err != nil {
+	if err := a.Apply(s, nil, "correct horse battery staple", ticket(), func(context.Context, []byte) error { return nil }); err != nil {
 		t.Fatal(err)
 	}
 	if j := waitFor(t, a); j.State != "succeeded" {

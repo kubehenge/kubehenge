@@ -51,7 +51,7 @@ func TestChartRepositoriesReachTheModule(t *testing.T) {
 	a, _ := newAppliance(t)
 	s := settings("pve1")
 	s.ChartRepositories = &ChartRepositories{Mirrors: map[string]string{"ghcr.io": "oci://registry.example.org/ghcr"}, CABundle: chartAuthority}
-	if err := a.Apply(s, "correct horse battery staple", ticket(), func(context.Context, []byte) error { return nil }); err != nil {
+	if err := a.Apply(s, nil, "correct horse battery staple", ticket(), func(context.Context, []byte) error { return nil }); err != nil {
 		t.Fatal(err)
 	}
 	if j := waitFor(t, a); j.State != "succeeded" {

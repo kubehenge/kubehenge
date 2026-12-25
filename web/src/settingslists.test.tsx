@@ -30,6 +30,35 @@ describe("backup targets section", () => {
     expect(screen.getByRole("button", { name: "Apply" })).toBeEnabled();
   });
 
+  it("keeps an edited target listed and saves it only as the list shows it", async () => {
+    const user = userEvent.setup({ delay: null });
+    render(
+      <BackupTargetsSection status={statusOf({ ...minimalSettings, backupTargets: [offsite] })} onStarted={none} />,
+    );
+    await user.click(screen.getByRole("button", { name: "Edit offsite" }));
+    await user.type(screen.getByLabelText("Bucket"), "-new");
+    expect(screen.getByText("offsite: backups at AWS S3")).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Apply" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Discard" }));
+    expect(screen.queryByRole("button", { name: "Apply" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Edit offsite" }));
+    await user.type(screen.getByLabelText("Bucket"), "-new");
+    await user.click(screen.getByRole("button", { name: "Update target" }));
+    expect(screen.getByText("offsite: backups-new at AWS S3")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Apply" })).toBeEnabled();
+  });
+
+  it("keeps a target in use and names what uses it", async () => {
+    const user = userEvent.setup({ delay: null });
+    const status = statusOf({ ...minimalSettings, backupTargets: [offsite] });
+    render(<BackupTargetsSection status={{ ...status, targetUsers: { offsite: ["default/web"] } }} onStarted={none} />);
+    expect(screen.getByText("Used by default/web")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Delete offsite" }));
+    expect(screen.getByRole("button", { name: "Delete offsite" })).toHaveAttribute("aria-disabled", "true");
+    await user.click(screen.getByRole("button", { name: "Edit offsite" }));
+    expect(screen.getByLabelText("Name")).toHaveAttribute("readonly");
+  });
+
   it("shows why Apply is off while the management cluster cannot apply", async () => {
     const user = userEvent.setup({ delay: null });
     render(

@@ -20,7 +20,7 @@ func TestANodeOnlineThatDoesNotAnswerIsRefusedWithItsReasonAndTheFix(t *testing.
 	if checkNodeExists(inv, &f, "pve2", "Choose a node that is.", "Start it.") || len(f.Errors) != 1 {
 		t.Fatalf("the node that does not answer passed: %v", f.Errors)
 	}
-	for _, want := range []string{"Node pve2 is online but not reachable through the cluster", "HTTP 596: certificate verify failed", "pvecm updatecerts --force", "restart pveproxy"} {
+	for _, want := range []string{"Node pve2 is online but not answering through the cluster", "HTTP 596: certificate verify failed", "pvecm updatecerts --force", "restart pveproxy"} {
 		if !strings.Contains(f.Errors[0], want) {
 			t.Errorf("the refusal %q lacks %q", f.Errors[0], want)
 		}

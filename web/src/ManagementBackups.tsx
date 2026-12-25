@@ -266,17 +266,18 @@ export function VolumeBox({
 }
 
 function NotSetUp({ backups: b, onSetUp }: { backups: Backups; onSetUp: () => void }): JSX.Element {
+  const state = <Status state={b.volume === undefined ? "warning" : "idle"} text="Off" />;
   if (b.targets.length === 0) {
     return (
       <>
-        <Status state="idle" text="Off" />
+        {state}
         <p className="muted">Add a backup target below.</p>
       </>
     );
   }
   return (
     <div className="state-row">
-      <Status state="idle" text="Off" />
+      {state}
       <button type="button" className="primary" onClick={onSetUp}>
         Set up
       </button>

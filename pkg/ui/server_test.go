@@ -69,8 +69,11 @@ type fakeAccounts struct {
 	nodeSkew map[string]time.Duration
 	// nodes, when set, replace the Proxmox VE nodes listed.
 	nodes []pve.Node
+	// clusterNodes are the nodes the Proxmox VE cluster lists, none for a node outside a cluster.
+	clusterNodes []string
 	// members are every pool's guests. deleted and stopped record the VMs deleted and stopped.
 	members []pve.Member
+	vmReads int
 	// macs are the MAC addresses of the VMs' network cards, by ID.
 	macs    map[int][]string
 	deleted []int
@@ -362,6 +365,13 @@ func (*fakeAccounts) NodeAddresses(context.Context, *pve.Ticket) (map[string]str
 	return map[string]string{"pve1": "10.0.0.5"}, nil
 }
 
+// ClusterMembers lists the nodes the test set, or none, as a node outside a cluster does.
+func (f *fakeAccounts) ClusterMembers(context.Context, *pve.Ticket) ([]string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.clusterNodes), nil
+}
+
 func (f *fakeAccounts) NextID(context.Context, *pve.Ticket) (pve.NextID, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -434,6 +444,14 @@ func (f *fakeAccounts) NodeTime(_ context.Context, t *pve.Ticket, node string) (
 		return time.Time{}, pve.ErrForbidden
 	}
 	return f.now().Add(f.nodeSkew[node]), nil
+}
+
+// VMs answers with every pool's guests.
+func (f *fakeAccounts) VMs(context.Context, *pve.Ticket) ([]pve.Member, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.vmReads++
+	return slices.Clone(f.members), nil
 }
 
 // PoolMembers answers as Proxmox VE does, without the tags.

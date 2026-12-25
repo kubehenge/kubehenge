@@ -5,7 +5,7 @@ import { useClusterHealth } from "./cluster-health";
 import { clusterPath } from "./cluster-paths";
 import { MachineActions, MachineAsk, MachineSilence } from "./MachineMenu";
 import { offlineOf, unreachable, unreachableProblem, useProxmoxNodes, useProxmoxNodesRead } from "./offline-nodes";
-import { poolLabel } from "./pool-machine";
+import { machineStatus, poolLabel } from "./pool-machine";
 import { Link, useQuery } from "./router";
 import type { Cluster, HealthNode, Machine, PveNode } from "./types";
 import {
@@ -22,7 +22,6 @@ import {
   errorMessage,
   filled,
   silenceText,
-  type Health,
   Toast,
 } from "./ui";
 
@@ -40,7 +39,7 @@ function intoView(row: HTMLTableRowElement | null): void {
 // heldText says why a machine is not replaced yet, and the latest time it is.
 /** foldedOf is what a narrow table keeps of a machine's lesser columns, under its name. */
 const foldedOf = (m: Machine): string[] => [
-  m.role === "control-plane" ? "Control plane" : "Worker",
+  m.vmid === undefined ? "" : `VM ${m.vmid}`,
   m.talos ?? "",
   (m.addresses ?? []).join(", "),
   age(m.created),
@@ -53,34 +52,6 @@ function heldText(m: Machine): string {
   }
   const until = timeOnly(m.heldUntil);
   return `${held}. Replaced after ${until} at the latest.`;
-}
-
-// machineStatus says how far a machine is, as the cluster list says it of clusters. A machine on a
-// Proxmox VE node that is offline is down whatever Cluster API last read of it, and so is one whose
-// Kubernetes node has been not ready for longer than a start or a reboot takes.
-export function machineStatus(m: Machine, offline = false, node?: HealthNode): { state: Health; text: string } {
-  if (offline) {
-    return { state: "error", text: "Node offline" };
-  }
-  if (m.phase === "Deleting") {
-    return { state: "deleting", text: "Deleting" };
-  }
-  if (m.replacing === true) {
-    return { state: "progress", text: filled(m.waiting) ? "Replacement waits" : "Replacing" };
-  }
-  if (filled(m.held)) {
-    return { state: "progress", text: "Replacement held" };
-  }
-  if (node?.down === true) {
-    return { state: "error", text: node.silent === true ? "Not reporting" : "Not ready" };
-  }
-  if (m.ready) {
-    return { state: "ok", text: "Ready" };
-  }
-  if (m.phase === "Failed") {
-    return { state: "error", text: "Failed" };
-  }
-  return { state: "progress", text: "Not ready" };
 }
 
 /**
@@ -131,6 +102,7 @@ export function Machines({
   const [rowError, setRowError] = useState<{ what: string; message: string }>();
   const nodeOf = new Map((health.data?.nodes.items ?? []).map((n) => [n.machine ?? n.name, n]));
   const offline = offlineOf(nodes);
+  const silent = new Set((nodes ?? []).filter((n) => unreachable(n)).map((n) => n.node));
   const machines = c.machines ?? [];
   const unlisted = failed ? "Unknown" : <Skeleton />;
   const autoscaled = new Set(c.workerPools.filter((p) => p.autoscaling !== undefined).map((p) => p.name));
@@ -156,7 +128,7 @@ export function Machines({
   const versionLabel = talos ? "Kubernetes" : "Version";
   const columns = [
     "Name",
-    "Role",
+    "VM ID",
     "Pool",
     "Proxmox VE node",
     "Status",
@@ -166,7 +138,7 @@ export function Machines({
     "Age",
   ];
   // The columns a user can do without when the table is narrow: they drop out below 1000px.
-  const lesser = new Set(["Role", "Addresses", "Age", "Talos"]);
+  const lesser = new Set(["VM ID", "Addresses", "Age", "Talos"]);
   return (
     <section className="box scroll" aria-label="Machines">
       <div className="section-head">
@@ -210,16 +182,19 @@ export function Machines({
                   <Folded items={foldedOf(m)} />
                   {m.replacing !== true && filled(m.waiting) && <div className="hint message">{m.waiting}</div>}
                 </td>
-                <td data-label="Role" className="nowrap lesser">
-                  {m.role === "control-plane" ? "Control plane" : "Worker"}
+                <td data-label="VM ID" className="lesser">
+                  {m.vmid}
                 </td>
-                <td data-label="Pool" className="id">
-                  {poolOf(m, c)}
-                </td>
+                <td data-label="Pool">{poolOf(m, c)}</td>
                 <td data-label="Proxmox VE node">
                   {m.proxmoxNode ?? (m.notReporting === true ? "Not reporting" : "")}
                 </td>
-                <MachineStatusCell machine={m} offline={offline.has(m.proxmoxNode ?? "")} node={node} />
+                <MachineStatusCell
+                  machine={m}
+                  offline={offline.has(m.proxmoxNode ?? "")}
+                  silent={silent.has(m.proxmoxNode ?? "")}
+                  node={node}
+                />
                 <td data-label={versionLabel}>{m.version ?? ""}</td>
                 {talos && (
                   <td data-label="Talos" className="lesser">
@@ -340,16 +315,20 @@ const poolOf = (m: Machine, c: Cluster): string =>
 function MachineStatusCell({
   machine: m,
   offline,
+  silent,
   node,
 }: {
   machine: Machine;
   offline: boolean;
+  /** Its Proxmox VE node is up but does not answer. */
+  silent: boolean;
   node: HealthNode | undefined;
 }): JSX.Element {
   const s = machineStatus(m, offline, node);
   return (
     <td data-label="Status" className="nowrap">
       <Status state={s.state} text={s.text} />
+      {silent && <div className="hint">{m.proxmoxNode} not answering</div>}
       {node?.unschedulable === true && <div className="hint">Cordoned</div>}
       {m.silenced !== undefined && <div className="hint silenced">{silenceText(m.silenced)}</div>}
       {node?.down === true && filled(node.message) && (
@@ -417,12 +396,14 @@ const countedRoles = (machines: Machine[]): string => {
   return parts.join(", ");
 };
 
+const placeholderTiles = 3;
+
 // hostState is a node tile's line: whether it is offline or out of the appliance's reach, and which
 // of the cluster's machines it runs.
 function hostState(h: Host): string {
   const roles = countedRoles(h.machines);
   if (h.online === false) {
-    const state = down(h) ? "Offline" : "Not reachable";
+    const state = down(h) ? "Offline" : "Not answering";
     return roles === "" ? state : `${state}, ${roles}`;
   }
   return roles === "" ? "Empty" : roles;
@@ -444,11 +425,13 @@ export function Placement({ cluster: c, failed = false }: { cluster: Cluster; fa
   // nodes, only those running the machines show.
   const nodesPending = nodes === undefined && nodesRead.error === undefined;
   const list = c.machines === undefined || nodesPending ? [] : hosts(machines, nodes, allowedOf(c));
+  const spread = new Set(machines.map((m) => m.proxmoxNode)).size;
+  const taken = spread > 0 ? spread : placeholderTiles;
   let unread: JSX.Element | null = null;
   if (c.machines === undefined) {
     unread = failed ? <p className="muted">Unknown</p> : <Skeleton rows={3} shape="tiles" />;
   } else if (nodesPending) {
-    unread = <Skeleton rows={3} shape="tiles" />;
+    unread = <Skeleton rows={taken} shape="tiles" />;
   }
   return (
     <section className="box placement" aria-label="Placement">
@@ -462,40 +445,45 @@ export function Placement({ cluster: c, failed = false }: { cluster: Cluster; fa
         problems={list.filter((h) => filled(h.fault)).map((h) => unreachableProblem(h.name, h.fault ?? ""))}
       />
       <ul className="hosts" aria-label="Proxmox VE nodes">
-        {list.map((h) => (
-          <li
-            key={h.name}
-            className={`host${h.machines.length === 0 ? " host-empty" : ""}${down(h) ? " host-offline" : ""}${filled(h.fault) ? " host-unreachable" : ""}`}
-          >
-            <div className="host-head">
-              <span className="host-name">{h.name === unplaced ? "Hidden node" : h.name}</span>
-              <span className="host-count">{hostState(h)}</span>
-            </div>
-            {h.machines.length > 0 && (
-              <ul className="host-machines">
-                {h.machines.map((m) => {
-                  const s = machineStatus(m, down(h), nodeOf.get(m.name));
-                  const full = m.node ?? m.name;
-                  return (
-                    <li key={m.name}>
-                      <Link
-                        to={`${clusterPath(c.namespace, c.name, "machines")}?machine=${encodeURIComponent(m.name)}`}
-                        className="host-machine"
-                        label={`${m.node ?? m.name}, ${m.role === "control-plane" ? "control plane" : "worker"}, ${s.text}`}
-                      >
-                        <span className={`dot dot-${s.state}`} aria-hidden="true" />
-                        <span className="host-machine-name" title={full}>
-                          {full.startsWith(`${c.name}-`) ? full.slice(c.name.length + 1) : full}
-                        </span>
-                        <span className="host-machine-role">{m.role === "control-plane" ? "CP" : "W"}</span>
-                      </Link>
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-          </li>
-        ))}
+        {list.map((h) => {
+          const clock = `Proxmox VE node ${h.name} clock`;
+          const skew = health.data?.attention.find((a) => a.what.startsWith(`${clock} `))?.what;
+          return (
+            <li
+              key={h.name}
+              className={`host${h.machines.length === 0 ? " host-empty" : ""}${down(h) ? " host-offline" : ""}${filled(h.fault) || skew !== undefined ? " host-unreachable" : ""}`}
+            >
+              <div className="host-head">
+                <span className="host-name">{h.name === unplaced ? "Hidden node" : h.name}</span>
+                <span className="host-count">{hostState(h)}</span>
+              </div>
+              {skew !== undefined && <Status state="warning" text={`Clock${skew.slice(clock.length)}`} />}
+              {h.machines.length > 0 && (
+                <ul className="host-machines">
+                  {h.machines.map((m) => {
+                    const s = machineStatus(m, down(h), nodeOf.get(m.name));
+                    const full = m.node ?? m.name;
+                    return (
+                      <li key={m.name}>
+                        <Link
+                          to={`${clusterPath(c.namespace, c.name, "machines")}?machine=${encodeURIComponent(m.name)}`}
+                          className="host-machine"
+                          label={`${m.node ?? m.name}, ${m.role === "control-plane" ? "control plane" : "worker"}, ${s.text}`}
+                        >
+                          <span className={`dot dot-${s.state}`} aria-hidden="true" />
+                          <span className="host-machine-name" title={full}>
+                            {full.startsWith(`${c.name}-`) ? full.slice(c.name.length + 1) : full}
+                          </span>
+                          <span className="host-machine-role">{m.role === "control-plane" ? "CP" : "W"}</span>
+                        </Link>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </li>
+          );
+        })}
       </ul>
     </section>
   );

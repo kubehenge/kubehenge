@@ -28,15 +28,16 @@ export function markDemoOff(root: ParentNode): void {
     el.setAttribute("aria-disabled", "true");
     el.dataset["reason"] = demoReason;
     el.title = demoReason;
-    // A submit says why beside itself, and a menu's items say it once at the foot of the menu.
+    // A submit says why beside itself, and a menu says it once, under its first item that is off.
     const menu = el.closest(".row-menu, .actions");
     const submit = el instanceof HTMLButtonElement && el.type === "submit";
-    if (submit || (menu !== null && menu.querySelector(":scope > [data-demo-note]") === null)) {
+    if (submit || (menu !== null && menu.querySelector("[data-demo-note]") === null)) {
       const note = document.createElement("span");
       note.className = "action-reason";
       note.dataset["demoNote"] = "";
       note.textContent = demoReason;
-      if (submit) {
+      // In a row menu the note sits with its entry, not under entries it does not speak of.
+      if (submit || menu?.matches(".row-menu") === true) {
         el.after(note);
       } else {
         menu?.append(note);

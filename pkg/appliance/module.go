@@ -43,6 +43,7 @@ module "management" {
   backup_volume = { protection = var.backup_volume_protection }
 
   proxmox_endpoint       = var.settings.proxmox_endpoint
+  proxmox_apply_endpoint = var.settings.proxmox_apply_endpoint
   proxmox_ca_certificate = var.settings.proxmox_ca_certificate
   proxmox_insecure       = var.settings.proxmox_insecure
   proxmox_nodes          = var.settings.nodes
@@ -115,19 +116,20 @@ func (a *Appliance) run(ctx context.Context, j *Job, s *Settings, passphrase str
 	if err := os.MkdirAll(a.workdir(), privateDir); err != nil {
 		return nil, fmt.Errorf("preparing the module's working directory: %w", err)
 	}
+	was := a.SavedSettings()
 	a.refreshFallbacks(ctx, ticket)
 	ids, err := a.vmIDRange(ctx, ticket, s)
+	if err != nil {
+		return nil, err
+	}
+	change, err := a.checkNodes(ctx, j, ticket, s, was)
 	if err != nil {
 		return nil, err
 	}
 	if err = a.writeConfig(s, ids); err != nil {
 		return nil, err
 	}
-	auth := ticketAuth(ticket)
-	if ticket.Token != "" {
-		auth = tokenAuth(ticket.Token)
-	}
-	env, err := a.env(passphrase, auth)
+	env, err := a.env(passphrase, ticketOrTokenAuth(ticket))
 	if err != nil {
 		return nil, err
 	}
@@ -137,20 +139,16 @@ func (a *Appliance) run(ctx context.Context, j *Job, s *Settings, passphrase str
 	if err = a.claimLease(ctx, j, env); err != nil {
 		return nil, err
 	}
+	if err = a.forgetGone(ctx, j, env, change, was != nil); err != nil {
+		return nil, err
+	}
 	if err = a.freshEtcdStarts(); err != nil {
 		return nil, err
 	}
 	a.keepTalosconfig(ctx, j, env, passphrase)
 	j.Add("Applying the management cluster")
-	err = a.applyPlanned(ctx, j, env, ticket)
-	if err != nil {
-		reason := a.explainWaits(ctx, j, env)
-		// The run page pins this error, and Helm's alone says only that a hook's Job gave up.
-		if reason != "" && strings.Contains(err.Error(), "BackoffLimitExceeded") {
-			err = fmt.Errorf("%w. The hook said: %s", err, reason)
-		}
-		a.explainBlockedNetwork(ctx, j, s, ticket, err)
-		return nil, a.explainCertificates(ctx, j, env, s, err)
+	if err = a.applyWatched(ctx, j, env, s, ticket); err != nil {
+		return nil, err
 	}
 	admin, err := a.output(ctx, env, "kubeconfig")
 	if err != nil {
@@ -179,6 +177,36 @@ func (a *Appliance) run(ctx context.Context, j *Job, s *Settings, passphrase str
 	a.setSiteFault("")
 	a.setUpBackups(ctx, j, []byte(admin), []byte(talos), passphrase)
 	return kubeconfig, nil
+}
+
+// applyWatched applies the module, naming a node that refuses a certificate while it waits.
+func (a *Appliance) applyWatched(ctx context.Context, j *Job, env []string, s *Settings, ticket *pve.Ticket) error {
+	stopWatch := a.watchCertificates(ctx, j, env, s)
+	err := a.applyPlanned(ctx, j, env, ticket)
+	stopWatch()
+	if err != nil {
+		return a.explainApply(ctx, j, env, s, ticket, err)
+	}
+	return nil
+}
+
+// explainApply adds to a failed apply's log and error what the appliance can tell of the cause.
+func (a *Appliance) explainApply(ctx context.Context, j *Job, env []string, s *Settings, ticket *pve.Ticket, err error) error {
+	reason := a.explainWaits(ctx, j, env)
+	// The run page pins this error, and Helm's alone says only that a hook's Job gave up.
+	if reason != "" && strings.Contains(err.Error(), "BackoffLimitExceeded") {
+		err = fmt.Errorf("%w. The hook said: %s", err, reason)
+	}
+	a.explainBlockedNetwork(ctx, j, s, ticket, err)
+	return a.explainCertificates(ctx, j, env, s, err)
+}
+
+// ticketOrTokenAuth is the sign-in of the ticket's user: the API token when it has one.
+func ticketOrTokenAuth(ticket *pve.Ticket) []string {
+	if ticket.Token != "" {
+		return tokenAuth(ticket.Token)
+	}
+	return ticketAuth(ticket)
 }
 
 // setUpBackups readies the etcd backups for the applied cluster. The cluster runs as applied either
@@ -234,6 +262,7 @@ func (a *Appliance) writeConfig(s *Settings, ids VMIDRange) error {
 	}
 	values := map[string]any{
 		"proxmox_endpoint":       a.ProxmoxURL,
+		"proxmox_apply_endpoint": nilIfEmpty(pve.Fallback(a.ProxmoxURL)),
 		"proxmox_ca_certificate": a.ProxmoxCA,
 		"proxmox_insecure":       a.ProxmoxInsecure,
 		"nodes":                  s.Nodes,

@@ -318,7 +318,7 @@ func TestPickNodeSkipsAnOnlineNodeThatAnswers596AndSaysWhy(t *testing.T) {
 		t.Fatalf("pickNode = %v with node %q; want pve2, since pve1 does not answer", err, b.Node)
 	}
 	b.Candidates = []string{"pve1"}
-	if err = b.pickNode(t.Context(), &tmpl); err == nil || !strings.Contains(err.Error(), "pve1 is not reachable through the cluster (HTTP 596: certificate verify failed)") {
+	if err = b.pickNode(t.Context(), &tmpl); err == nil || !strings.Contains(err.Error(), "pve1 is not answering through the cluster (HTTP 596: certificate verify failed)") {
 		t.Errorf("pickNode = %v, want pve1's 596 and its reason", err)
 	}
 }

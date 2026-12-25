@@ -7,8 +7,13 @@ import type { AddonChange, Cluster } from "./types";
 import { Detail, Dialog, ErrorBox, Said, errorMessage, filled } from "./ui";
 
 /** changeText is one waiting change. Equal versions mean only the add-on's values change. */
-export const changeText = (c: AddonChange): string =>
-  c.from === c.to ? `${c.addon}: new values` : `${c.addon}: ${c.chart} ${c.from} to ${c.to}`;
+export const changeText = (c: AddonChange): string => {
+  const addon = c.addon.charAt(0).toUpperCase() + c.addon.slice(1);
+  if (c.from === c.to) {
+    return `${addon}: new values`;
+  }
+  return `${c.addon === c.chart ? addon : `${addon}: ${c.chart}`} ${c.from} to ${c.to}`;
+};
 
 /**
  * AddonChangesWaiting lists the add-on chart changes that wait for the upgrade window, with a
@@ -54,7 +59,7 @@ export function AddonChangesWaiting({
             <li key={`${x.addon}/${x.chart}`}>{changeText(x)}</li>
           ))}
         </ul>
-        <p className="muted">Applies at {windowTime(waiting.opens)}, when the upgrade window opens.</p>
+        <p className="muted">Applies at {windowTime(c, waiting.opens)}, when the upgrade window opens.</p>
       </div>
       {c.allowed.change && (
         <GateButton
@@ -62,7 +67,7 @@ export function AddonChangesWaiting({
           reason={reasonOf(c.blocked, "addonChanges") ?? why}
           onClick={() => setAsking(true)}
         >
-          Apply now
+          Apply now…
         </GateButton>
       )}
       {asking && (
@@ -83,7 +88,7 @@ export function AddonChangesWaiting({
             </>
           }
         >
-          <p>These upgrade now, not at {windowTime(waiting.opens)}.</p>
+          <p>These upgrade now, not at {windowTime(c, waiting.opens)}.</p>
           <ul>
             {waiting.changes.map((x) => (
               <li key={`${x.addon}/${x.chart}`}>{changeText(x)}</li>

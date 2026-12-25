@@ -80,16 +80,16 @@ describe("waiting add-on changes", () => {
     const user = userEvent.setup({ delay: null });
     render(<App />);
     const block = await screen.findByRole("region", { name: "Add-on changes" });
-    expect(within(block).getByText("monitoring: kube-prometheus-stack 70.0.0 to 71.0.0")).toBeInTheDocument();
-    expect(within(block).getByText("headlamp: new values")).toBeInTheDocument();
+    expect(within(block).getByText("Monitoring: kube-prometheus-stack 70.0.0 to 71.0.0")).toBeInTheDocument();
+    expect(within(block).getByText("Headlamp: new values")).toBeInTheDocument();
     expect(
-      within(block).getByText(`Applies at ${windowTime(opens)}, when the upgrade window opens.`),
+      within(block).getByText(`Applies at ${windowTime(waiting, opens)}, when the upgrade window opens.`),
     ).toBeInTheDocument();
     expect(within(block).queryByText(/Otherwise/u)).not.toBeInTheDocument();
     const before = reads(calls, "GET /api/clusters/default/web");
-    await user.click(within(block).getByRole("button", { name: "Apply now" }));
+    await user.click(within(block).getByRole("button", { name: "Apply now…" }));
     const dialog = await screen.findByRole("dialog", { name: "Apply add-on changes" });
-    expect(within(dialog).getByText("headlamp: new values")).toBeInTheDocument();
+    expect(within(dialog).getByText("Headlamp: new values")).toBeInTheDocument();
     expect(calls.map((c) => c.key)).not.toContain(`POST ${applyPath}`);
     await user.click(within(dialog).getByRole("button", { name: "Apply now" }));
     await waitFor(() => expect(calls.map((c) => c.key)).toContain(`POST ${applyPath}`));
@@ -105,7 +105,7 @@ describe("waiting add-on changes", () => {
     });
     const user = userEvent.setup({ delay: null });
     render(<App />);
-    await user.click(await screen.findByRole("button", { name: "Apply now" }));
+    await user.click(await screen.findByRole("button", { name: "Apply now…" }));
     const dialog = await screen.findByRole("dialog", { name: "Apply add-on changes" });
     await user.click(within(dialog).getByRole("button", { name: "Apply now" }));
     await expect(screen.findByText("The cluster is changing. Try again later.")).resolves.toBeInTheDocument();
@@ -117,7 +117,7 @@ describe("waiting add-on changes", () => {
     render(<App />);
     await screen.findByText("Namespace");
     expect(screen.queryByRole("region", { name: "Add-on changes" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Apply now" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Apply now…" })).not.toBeInTheDocument();
   });
 
   it("offers Apply now only to those who may change the cluster", async () => {
@@ -128,8 +128,8 @@ describe("waiting add-on changes", () => {
     });
     render(<App />);
     const block = await screen.findByRole("region", { name: "Add-on changes" });
-    expect(within(block).getByText("headlamp: new values")).toBeInTheDocument();
-    expect(within(block).queryByRole("button", { name: "Apply now" })).not.toBeInTheDocument();
+    expect(within(block).getByText("Headlamp: new values")).toBeInTheDocument();
+    expect(within(block).queryByRole("button", { name: "Apply now…" })).not.toBeInTheDocument();
   });
 
   it("leaves them out of the Upgrade dialog, which holds only the upgrade", async () => {
@@ -226,6 +226,11 @@ describe("the add-on conditions", () => {
     expect(reason).toMatch(/^Add-ons update \S/u);
     expect(reason).not.toContain(opens.slice(0, 4));
     expect(reason).not.toMatch(/\d:\d{2}:\d{2}/u);
+  });
+
+  it("names the window's zone where the browser is in another", () => {
+    const variables = { upgrades: { window: { timeZone: "Pacific/Auckland" } } };
+    expect(windowTime({ ...waiting, variables }, opens)).toMatch(/15:00 Pacific\/Auckland$/u);
   });
 
   it("stands for a template the controller builds as a wait, and a failed build as a need", () => {

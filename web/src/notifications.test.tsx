@@ -88,7 +88,7 @@ describe("notifications", () => {
     render(<Notifications />);
 
     await expect(screen.findByText("No target set.")).resolves.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Send test" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Send test" })).toHaveAttribute("aria-disabled", "true");
     expect(screen.queryByText(/Port 465/u)).not.toBeInTheDocument();
   });
 });

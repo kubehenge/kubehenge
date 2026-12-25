@@ -5,7 +5,7 @@ import { clusterPath } from "./cluster-paths";
 import { useClusterLabel } from "./fleet";
 import { Link } from "./router";
 import type { HealthEvent, RunInfo, RunMachine, RunStep } from "./types";
-import { age, dateTime, Info, pollIdle, pollRunning, Status, timeOnly, usePoll, type Health } from "./ui";
+import { age, dateTime, Detail, Info, pollIdle, pollRunning, Status, timeOnly, usePoll, type Health } from "./ui";
 
 const dots: Record<string, Health | "idle"> = {
   Ready: "ok",
@@ -14,10 +14,42 @@ const dots: Record<string, Health | "idle"> = {
   Deleting: "deleting",
 };
 
+// says is whether an event tells more than the name of what it is about.
+function says(e: HealthEvent): boolean {
+  return e.message !== "" && e.message !== e.object.split(" ").at(-1);
+}
+
+// The plain sentences for the controller's messages people meet often.
+const plainEvents: Partial<Record<string, string>> = {
+  ControlPlaneUnhealthy: "Waiting for the control plane to be healthy",
+  FailedDrainNode: "Node not drained yet, trying again",
+  TopologyCreate: "Cluster objects created",
+  TopologyUpdate: "Cluster objects updated",
+  TalosDrainBlocked: "Node held while it drains",
+};
+
+// The length from which a controller's message stands behind Details.
+const longMessage = 140;
+
+/** EventMessage is what an event says, in plain words where it is long, with its own words behind them. */
+export function EventMessage({ event: e }: { event: HealthEvent }): JSX.Element {
+  const times = e.count > 1 ? ` (${e.count} times)` : "";
+  const long = e.message.length > longMessage || e.message.includes("\n");
+  const reason = e.reason.replaceAll(/(?<=[a-z])(?=[A-Z])/gu, " ").toLowerCase();
+  const plain = plainEvents[e.reason] ?? (long ? reason.charAt(0).toUpperCase() + reason.slice(1) : undefined);
+  return (
+    <>
+      {plain ?? e.message}
+      {times}
+      {plain !== undefined && <Detail>{e.message}</Detail>}
+    </>
+  );
+}
+
 // eventsOfMachine are the events about one machine: of the machine itself or of what Cluster API
 // makes for it, which an event names after its kind.
 function eventsOfMachine(events: HealthEvent[], name: string): HealthEvent[] {
-  return events.filter((e) => e.object.split(" ").at(-1) === name);
+  return events.filter((e) => e.object.split(" ").at(-1) === name && says(e));
 }
 
 /** StepHow says in what order a step takes its machines. */
@@ -125,8 +157,7 @@ function MachineRows({
               <ul className="machine-events" aria-label={`Events of ${m.name}`}>
                 {events.map((e) => (
                   <li key={`${e.object}|${e.reason}|${e.message}`}>
-                    {e.object}: {e.message}
-                    {e.count > 1 ? ` (${e.count} times)` : ""}
+                    {e.object}: <EventMessage event={e} />
                   </li>
                 ))}
               </ul>
@@ -154,16 +185,6 @@ function stamp(iso: string, now = new Date()): string {
   return at.toDateString() === now.toDateString() ? timeOnly(at) : dateTime(at);
 }
 
-/** eventLines are those of a run's events its kind reports, in the order the server gives them. */
-export function eventLines(events: HealthEvent[], of: (e: HealthEvent) => boolean): string[] {
-  return events
-    .filter((e) => of(e))
-    .map((e) => {
-      const times = e.count > 1 ? ` (${e.count} times)` : "";
-      return `${stamp(e.last)} ${e.object}: ${e.message}${times}`;
-    });
-}
-
 /**
  * useRunEvents reads what the controller and Cluster API reported of a run since it began, for a
  * run that keeps no log of its own. The server lists them in the order they were first seen.
@@ -185,9 +206,9 @@ export function RunEvents({
   events: HealthEvent[];
   of: (e: HealthEvent) => boolean;
 }): JSX.Element | null {
-  const log = useRef<HTMLPreElement>(null);
+  const log = useRef<HTMLDivElement>(null);
   const atBottom = useRef(true);
-  const text = eventLines(events, of).join("\n");
+  const shown = events.filter((e) => of(e) && says(e));
   useLayoutEffect(() => {
     const el = log.current;
     if (el !== null && atBottom.current) {
@@ -195,23 +216,41 @@ export function RunEvents({
     }
   });
   // No events is no section: it would only say that nothing is there.
-  if (text === "") {
+  if (shown.length === 0) {
     return null;
   }
   return (
     <section className="box run-log">
       <h3>Events</h3>
-      <pre
+      <div
         ref={log}
-        className="log log-follow"
-        aria-label="Events"
+        className="scroll log-follow"
         onScroll={(e) => {
           const el = e.currentTarget;
           atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < bottomSlack;
         }}
       >
-        {text}
-      </pre>
+        <table className="grid stack" aria-label="Events">
+          <thead>
+            <tr>
+              <th>Time</th>
+              <th>Machine</th>
+              <th>Event</th>
+            </tr>
+          </thead>
+          <tbody>
+            {shown.map((e) => (
+              <tr key={`${e.object}|${e.reason}|${e.message}`}>
+                <td className="nowrap">{stamp(e.last)}</td>
+                <td data-label="Machine">{e.object.replace(/^Machine /u, "")}</td>
+                <td data-label="Event">
+                  <EventMessage event={e} />
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </section>
   );
 }

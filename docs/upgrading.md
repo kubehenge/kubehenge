@@ -103,7 +103,7 @@ On the Administration page, the **Management cluster** section shows the setting
 - upgrades each Cluster API provider through the Cluster API Operator, and Kubehenge's ClusterClasses and controller
 - puts back anything that drifted from the settings
 
-The same page can add nodes to the management cluster, after the ones it has. Its Proxmox VE nodes stay as they were set up, since moving a VM would move a running etcd member.
+The same page can add nodes to the management cluster, after the ones it has. A management node stays on the Proxmox VE node its VM is on. Two changes are accepted. One management node per apply, never the first, can move while running from a Proxmox VE node with several to one with none. A management node whose Proxmox VE node left the cluster is replaced ([steps](troubleshooting.md#a-proxmox-ve-node-of-the-management-cluster-is-gone)).
 
 #### Duration and failures
 
@@ -164,13 +164,13 @@ The user holds four roles of its own, never Administrator:
 
 It cannot change users, roles or ACLs. A release that does stops before applying and says so. **Upgrade…** runs it with your session.
 
-**New token** on the page, or `kubehenge appliance management-upgrades --new-token`, replaces the token while automatic upgrades stay on. It makes a new token, checks that it signs in, keeps it, and only then deletes the old one. A new token that fails leaves the old one in use. Needs the same setup privileges.
+**Renew token** on the page, or `kubehenge appliance management-upgrades --new-token`, replaces the token while automatic upgrades stay on. It makes a new token, checks that it signs in, keeps it, and only then deletes the old one. A new token that fails leaves the old one in use. Needs the same setup privileges.
 
 #### Where they are kept
 
 Both are kept sealed (AES-256-GCM) in a file in the appliance's state directory that only the interface's own user and root can read. The key that opens them is kept on a volume of its own (`/var/lib/kubehenge-keys`), which Proxmox VE's backups of the container leave out (`backup=0`).
 
-An appliance restored from a backup has no key. The page says so, and **Renew** makes the user and its token anew.
+An appliance restored from a backup has no key. The page says so, and **Renew token** makes the user and its token anew.
 
 #### Switching it off
 

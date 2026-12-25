@@ -83,10 +83,25 @@ func SetFallbacks(primary string, fallbacks []string) error {
 	switch old := rings.byPrimary[host]; {
 	case len(hosts) == 1:
 		delete(rings.byPrimary, host)
-	case old == nil || !slices.Equal(old.hosts, hosts):
+	case old == nil:
 		rings.byPrimary[host] = &ring{hosts: hosts}
+	case !slices.Equal(old.hosts, hosts):
+		rings.byPrimary[host] = &ring{hosts: hosts, inUse: max(slices.Index(hosts, old.hosts[old.inUse]), 0)}
 	}
 	return nil
+}
+
+// Fallback is the URL of the fallback in use for the API at primary, "" while the primary is.
+func Fallback(primary string) string {
+	host, err := endpointHost(primary)
+	if err != nil {
+		return ""
+	}
+	r, i := current(host)
+	if i == 0 {
+		return ""
+	}
+	return "https://" + r.hosts[i]
 }
 
 // current is the ring of the API a request goes to, and the index in it that is in use.

@@ -2,9 +2,10 @@ import { useState, type JSX } from "react";
 
 import { api } from "./api";
 import { clusterPath } from "./cluster-paths";
-import { useClusterLabel } from "./fleet";
+import { useClusterLabel, useFleet } from "./fleet";
 import { Link } from "./router";
-import type { Activity, ActivityEntry, HealthEvent, HealthSection } from "./types";
+import { runPath, runTitle } from "./Runs";
+import type { Activity, ActivityEntry, HealthEvent, HealthSection, RunInfo } from "./types";
 import { dateTime, age, Detail, ErrorBox, filled, pollIdle, Said, Skeleton, Status, usePoll, ReadError } from "./ui";
 
 const windows = [
@@ -19,12 +20,65 @@ const hiddenDetails = new Set(["requestId", "auditId"]);
 
 /** ApplianceActivity is everything done through the appliance's interface. */
 export function ApplianceActivity(): JSX.Element {
-  return <ActivityPanel load={api.activity} withCluster />;
+  return (
+    <>
+      <FinishedRuns />
+      <ActivityPanel load={api.activity} withCluster />
+    </>
+  );
 }
 
 /** ClusterActivity is what was done to one cluster. */
 export function ClusterActivity({ cluster: c }: { cluster: { namespace: string; name: string } }): JSX.Element {
-  return <ActivityPanel load={(days) => api.clusterActivity(c.namespace, c.name, days)} withCluster={false} />;
+  return (
+    <>
+      <FinishedRuns cluster={c} />
+      <ActivityPanel load={(days) => api.clusterActivity(c.namespace, c.name, days)} withCluster={false} />
+    </>
+  );
+}
+
+// FinishedRuns links the runs that ended lately, as far back as the server keeps them.
+function FinishedRuns({ cluster }: { cluster?: { namespace: string; name: string } }): JSX.Element | null {
+  const runs = (useFleet()?.runs ?? []).filter(
+    (r): r is RunInfo & { finished: string } =>
+      r.finished !== undefined &&
+      (cluster === undefined || (r.namespace === cluster.namespace && r.cluster === cluster.name)),
+  );
+  if (runs.length === 0) {
+    return null;
+  }
+  return (
+    <div className="box scroll">
+      <h3>Finished runs</h3>
+      <table className="grid">
+        <thead>
+          <tr>
+            <th>Finished</th>
+            <th>Run</th>
+            {cluster === undefined && <th>Cluster</th>}
+            <th>Result</th>
+          </tr>
+        </thead>
+        <tbody>
+          {runs.map((r) => (
+            <tr key={r.id} className={r.state === "failed" ? "attention" : ""}>
+              <When at={r.finished} absolute />
+              <td>
+                <Link to={runPath(r.id)}>{runTitle(r)}</Link>
+              </td>
+              {cluster === undefined && (
+                <td>{filled(r.cluster) && <ClusterLink at={`${r.namespace ?? ""}/${r.cluster}`} />}</td>
+              )}
+              <td>
+                <Status state={r.state === "failed" ? "error" : "ok"} text={r.state === "failed" ? "Failed" : "Done"} />
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
 }
 
 /**
@@ -195,6 +249,9 @@ const refused = (e: ActivityEntry): boolean =>
 // detailText names a detail for an administrator: a cluster's class is its distribution. Its entry
 // already says "changed", so the settings changed are not given a verb again.
 function detailText(key: string, value: string): string {
+  if (key === "settings") {
+    return value.charAt(0).toUpperCase() + value.slice(1);
+  }
   return key === "class" ? `distribution ${value.replace(/^kubehenge-/u, "")}` : `${key}: ${value}`;
 }
 

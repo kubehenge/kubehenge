@@ -391,14 +391,14 @@ func TestTemplateInUseIsKept(t *testing.T) {
 	old.Namespace, old.Name = "default", "two-old"
 	old.Labels = map[string]string{clusterv1.ClusterNameLabel: "two"}
 	old.Spec.ClusterName, old.Spec.Version = "two", "v1.36.5"
-	h := newHarness(t, cluster("default", "one"), kubeadm, old)
+	h := newHarness(t, cluster("default", "one"), cluster("default", "also"), kubeadm, old)
 	withTemplates(t, h)
 	h.server.MakeTemplate = func(context.Context, *pve.Ticket, templates.Builder, *templates.Template) (int, error) { return 0, nil }
 	a := h.browser()
 	a.signIn("admin@pve")
 	rec := a.do("DELETE", "/api/templates/9001", "")
 	expect(t, rec, http.StatusConflict)
-	if !strings.Contains(rec.Body.String(), "default/one") {
+	if !strings.Contains(rec.Body.String(), "default/also, default/one") {
 		t.Fatalf("refusal = %s", rec.Body)
 	}
 	// A build no cluster's node image time picks can go.

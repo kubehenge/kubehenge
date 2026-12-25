@@ -303,19 +303,17 @@ export function nodeCustomisationVariable(v: NodeCustomisation, talos: boolean):
 export const sameNodeCustomisation = (a: NodeCustomisation, b: NodeCustomisation, talos: boolean): boolean =>
   JSON.stringify(nodeCustomisationVariable(a, talos)) === JSON.stringify(nodeCustomisationVariable(b, talos));
 
-const plural = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
-
-/** nodeCustomisationText sums the settings up in a line, for a summary. */
+/** nodeCustomisationText says what the settings do to the nodes, for a summary. */
 export function nodeCustomisationText(v: NodeCustomisation): string {
-  const flags = argLists.reduce((n, l) => n + v[l].length, 0);
   const audit = v.auditConfigMap !== "" || v.inlinePolicy !== undefined || v.webhookSecret !== "";
   const parts = [
-    ...(v.files.length > 0 ? [plural(v.files.length, "file", "files")] : []),
-    ...(v.commands.length > 0 ? [plural(v.commands.length, "command", "commands")] : []),
-    ...(flags > 0 ? [plural(flags, "flag", "flags")] : []),
-    ...(audit ? ["audit"] : []),
+    ...(v.files.length > 0 ? ["writes files"] : []),
+    ...(v.commands.length > 0 ? ["runs commands"] : []),
+    ...(argLists.some((l) => v[l].length > 0) ? ["sets flags"] : []),
+    ...(audit ? ["logs audits"] : []),
   ];
-  return parts.length > 0 ? parts.join(", ") : "None";
+  const said = parts.join(", ");
+  return said === "" ? "None" : said.charAt(0).toUpperCase() + said.slice(1);
 }
 
 // A short, stable tag of a text, so that an edit of a file's content shows in a plan without the text.

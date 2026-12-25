@@ -94,7 +94,7 @@ func withManagementCluster(t *testing.T, h *harness) *appliance.Appliance {
 		BootstrapDatastore: "local",
 	}
 	ticket := &pve.Ticket{Username: "admin@pve", Ticket: "PVE:admin@pve:1", CSRF: "csrf", Issued: time.Now()}
-	if err := a.Apply(s, statePassphrase, ticket, func(context.Context, []byte) error { return a.UpgradesSettled() }); err != nil {
+	if err := a.Apply(s, nil, statePassphrase, ticket, func(context.Context, []byte) error { return a.UpgradesSettled() }); err != nil {
 		t.Fatal(err)
 	}
 	if j := jobEnded(t, a); j.State != "succeeded" {
@@ -306,7 +306,7 @@ func applyAs(t *testing.T, a *appliance.Appliance, s *Server) *appliance.JobView
 func applyWith(t *testing.T, a *appliance.Appliance, s *Server, user string, settings *appliance.Settings) *appliance.JobView {
 	t.Helper()
 	ticket := &pve.Ticket{Username: user, Ticket: "PVE:" + user + ":1", CSRF: "csrf", Issued: time.Now()}
-	if err := a.Apply(settings, "", ticket, s.applied(ticket, "")); err != nil {
+	if err := a.Apply(settings, nil, "", ticket, s.applied(ticket, "")); err != nil {
 		t.Fatal(err)
 	}
 	return jobEnded(t, a)
@@ -414,7 +414,7 @@ func TestReplacingTheUpgradeTokenWaitsForARun(t *testing.T) {
 	h.accounts.upgraderTokens = []string{"apply"}
 	ticket := &pve.Ticket{Username: "admin@pve", Ticket: "PVE:admin@pve:1", CSRF: "csrf", Issued: time.Now()}
 	waiting := make(chan struct{})
-	err := a.Apply(a.SavedSettings(), statePassphrase, ticket, func(ctx context.Context, _ []byte) error {
+	err := a.Apply(a.SavedSettings(), nil, statePassphrase, ticket, func(ctx context.Context, _ []byte) error {
 		if err := a.UpgradesSettled(); err != nil {
 			return err
 		}
@@ -874,7 +874,7 @@ func TestTakingTheManagementClusterOver(t *testing.T) {
 	ticket := &pve.Ticket{Username: "admin@pve", Ticket: "PVE:admin@pve:1", CSRF: "csrf", Issued: time.Now()}
 	apply := func() *appliance.JobView {
 		t.Helper()
-		if err := a.Apply(a.SavedSettings(), statePassphrase, ticket, func(context.Context, []byte) error { return nil }); err != nil {
+		if err := a.Apply(a.SavedSettings(), nil, statePassphrase, ticket, func(context.Context, []byte) error { return nil }); err != nil {
 			t.Fatal(err)
 		}
 		return jobEnded(t, a)

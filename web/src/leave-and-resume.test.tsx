@@ -90,7 +90,7 @@ describe("a cluster page", () => {
     const first = render(<App />);
     await user.click(await screen.findByRole("switch", { name: "Headlamp" }));
     await user.click(
-      within(await screen.findByRole("form", { name: "Edit Headlamp" })).getByRole("button", { name: "Add to plan" }),
+      within(await screen.findByRole("dialog", { name: "Edit Headlamp" })).getByRole("button", { name: "Add to plan" }),
     );
     await screen.findByText("1 change in the plan");
     first.unmount();

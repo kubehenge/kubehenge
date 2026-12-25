@@ -52,9 +52,19 @@ export const deletable = (b: BackupRun): boolean => b.from === undefined && b.de
 
 export const when = (iso: string | undefined, zone?: string): string => (iso === undefined ? "" : dateTime(iso, zone));
 
-/** backupTitle names a backup by how it was taken: a scheduled one by its time, one made by hand by its own name. */
-export const backupTitle = (b: BackupRun): string =>
-  b.scheduled && b.started !== undefined ? `Scheduled, ${when(b.started)}` : b.name;
+// Velero names a scheduled backup after its schedule and the moment in UTC.
+const scheduledName =
+  /^velero-scheduled-(?<year>\d{4})(?<month>\d\d)(?<day>\d\d)(?<hour>\d\d)(?<minute>\d\d)(?<second>\d\d)$/u;
+
+/** backupTitle names a backup for people: a scheduled one by its time, any other by its own name. */
+export const backupTitle = (name: string): string => {
+  const at = scheduledName.exec(name)?.groups;
+  if (at === undefined) {
+    return name;
+  }
+  const { year, month, day, hour, minute, second } = at;
+  return `${dateTime(`${year}-${month}-${day}T${hour}:${minute}:${second}Z`)} backup`;
+};
 
 export const ago = (iso: string | undefined): string => (iso === undefined ? "" : `${age(iso)} ago`);
 

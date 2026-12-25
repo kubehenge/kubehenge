@@ -591,9 +591,9 @@ export interface Api {
   /** restoreManagement restores the management cluster's etcd as a run of the appliance's. */
   restoreManagement: (snapshot: string, passphrase: string, confirm: boolean) => Promise<Job>;
   /** recreateManagement makes the management cluster's VMs again and restores a snapshot into them. */
-  recreateManagement: (snapshot: string, passphrase: string) => Promise<Job>;
+  recreateManagement: (snapshot: string, passphrase: string, nodes?: string[]) => Promise<Job>;
   /** recoverManagement makes the management cluster again from the backup volume or the appliance's copy. */
-  recoverManagement: (passphrase: string) => Promise<Job>;
+  recoverManagement: (passphrase: string, nodes?: string[]) => Promise<Job>;
   dismissBackupWarning: () => Promise<ManagementBackups>;
   /** rotateSpecKey replaces the recovery key and re-seals every stored spec to it. */
   rotateSpecKey: () => Promise<ManagementBackups>;
@@ -832,9 +832,13 @@ export const api: Api = {
       passphrase,
       confirm,
     }),
-  recreateManagement: (snapshot, passphrase) =>
-    request("POST", `/api/appliance/etcd-backups/snapshots/${encodeURIComponent(snapshot)}/recreate`, { passphrase }),
-  recoverManagement: (passphrase) => request("POST", "/api/appliance/etcd-backups/recover", { passphrase }),
+  recreateManagement: (snapshot, passphrase, nodes) =>
+    request("POST", `/api/appliance/etcd-backups/snapshots/${encodeURIComponent(snapshot)}/recreate`, {
+      passphrase,
+      nodes,
+    }),
+  recoverManagement: (passphrase, nodes) =>
+    request("POST", "/api/appliance/etcd-backups/recover", { passphrase, nodes }),
   dismissBackupWarning: () => request("POST", "/api/appliance/etcd-backups/warning/dismissal"),
   rotateSpecKey: () => request("POST", "/api/appliance/spec-key/rotation"),
   exportManagement: (passphrase, exportPassphrase) =>

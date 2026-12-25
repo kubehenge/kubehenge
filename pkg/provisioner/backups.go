@@ -190,6 +190,26 @@ func BackupTargets(class *clusterv1.ClusterClass) ([]BackupTarget, error) {
 	return targets, nil
 }
 
+// BackupTargetsInUse are the targets a cluster backs up to, with Velero or its etcd snapshots.
+func BackupTargetsInUse(c *clusterv1.Cluster) ([]string, error) {
+	b, _, err := optionalVariable[Backups](c, backupsVariable)
+	if err != nil {
+		return nil, err
+	}
+	snapshots, err := EtcdSnapshotsOf(c)
+	if err != nil {
+		return nil, err
+	}
+	var names []string
+	if b.Enabled && b.Target != "" {
+		names = append(names, b.Target)
+	}
+	if snapshots.Enabled && snapshots.Target != "" && !slices.Contains(names, snapshots.Target) {
+		names = append(names, snapshots.Target)
+	}
+	return names, nil
+}
+
 // BackupPrefix is where a cluster's backups go in its target: under the target's prefix, a folder
 // of the cluster's own, named for its namespace and name as its Proxmox VE pool is.
 func BackupPrefix(prefix, namespace, cluster string) string {

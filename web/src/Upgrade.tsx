@@ -56,6 +56,8 @@ export interface Check {
   what: string;
   state: CheckState;
   text: string;
+  /** What the box says when this is the only problem to accept. */
+  accept?: string;
   /** The findings behind a warning, one per line. */
   detail?: string[];
   /** Shows the findings in full, for a warning that must not be missed. */
@@ -141,8 +143,9 @@ function webhooksCheck(checks: UpgradeChecks | string | undefined): Check | unde
     return {
       what,
       state: "warning",
-      text: "Check before upgrading",
-      info: "A webhook with one endpoint blocks changes while its node drains. Add a second replica before upgrading.",
+      text: "Blocks changes while its node drains",
+      accept: "Accept blocked changes",
+      info: "Add a second replica before upgrading.",
       open: true,
       detail: checks.webhooks.map((w) => `${w.name}: Service ${w.service} ${w.why}`),
     };
@@ -273,11 +276,13 @@ function nodesCheck(c: Cluster, nodes: NodesRead): Check | undefined {
     return {
       what: "Nodes",
       state: "warning",
-      text: `${away.map((n) => n.node).join(", ")} not reachable`,
+      text: `${away.map((n) => n.node).join(", ")} not answering`,
       detail: away.map((n) => `${n.node}: ${n.fault ?? ""}`),
     };
   }
-  return { what: "Nodes", state: "ok", text: "All online" };
+  return used.length === 0
+    ? undefined
+    : { what: "Nodes", state: "ok", text: `${used.map((n) => n.node).join(", ")} online` };
 }
 
 const counted = (n: number, what: string): string => `${n} ${what}${n === 1 ? "" : "s"}`;
@@ -466,6 +471,10 @@ function verdict(checks: Check[]): { state: "ok" | "progress" | "warning" | "err
   return stillChecking(checks) ? { state: "progress", text: "Checking…" } : { state: "ok", text: "No problems" };
 }
 
+// Problems first, the worst at the top.
+const stateRank: Partial<Record<CheckState, number>> = { error: 0, warning: 1 };
+const rank = (ch: Check): number => stateRank[ch.state] ?? Object.keys(stateRank).length;
+
 function ChecksParts({
   checks,
   healthPath,
@@ -477,26 +486,28 @@ function ChecksParts({
 }): JSX.Element {
   return (
     <dl className="preflight" aria-label={label}>
-      {checks.map((ch) => (
-        <div key={ch.what}>
-          <dt>{ch.what === "Health" ? <Link to={healthPath}>Health</Link> : ch.what}</dt>
-          <dd>
-            {ch.state === "info" ? <span>{ch.text}</span> : <Status state={ch.state} text={ch.text} />}
-            {ch.info !== undefined && <Info about={ch.what}>{ch.info}</Info>}
-            {ch.detail !== undefined && ch.open === true && <FindingList lines={ch.detail} />}
-            {ch.detail !== undefined && ch.open !== true && (
-              <Detail>
-                <FindingList lines={ch.detail} />
-              </Detail>
-            )}
-            {ch.retry !== undefined && (
-              <button type="button" onClick={() => ch.retry?.()}>
-                Try now
-              </button>
-            )}
-          </dd>
-        </div>
-      ))}
+      {checks
+        .toSorted((a, b) => rank(a) - rank(b))
+        .map((ch) => (
+          <div key={ch.what}>
+            <dt>{ch.what === "Health" ? <Link to={healthPath}>Health</Link> : ch.what}</dt>
+            <dd>
+              {ch.state === "info" ? <span>{ch.text}</span> : <Status state={ch.state} text={ch.text} />}
+              {ch.info !== undefined && <Info about={ch.what}>{ch.info}</Info>}
+              {ch.detail !== undefined && ch.open === true && <FindingList lines={ch.detail} />}
+              {ch.detail !== undefined && ch.open !== true && (
+                <Detail>
+                  <FindingList lines={ch.detail} />
+                </Detail>
+              )}
+              {ch.retry !== undefined && (
+                <button type="button" onClick={() => ch.retry?.()}>
+                  Try now
+                </button>
+              )}
+            </dd>
+          </div>
+        ))}
     </dl>
   );
 }
@@ -516,10 +527,12 @@ function FindingList({ lines }: { lines: string[] }): JSX.Element {
  * command line asks.
  */
 export function Accept({
+  checks,
   required,
   accepted,
   onChange,
 }: {
+  checks: Check[];
   required: boolean;
   accepted: boolean;
   onChange: (accepted: boolean) => void;
@@ -527,10 +540,12 @@ export function Accept({
   if (!required) {
     return null;
   }
+  const problems = checks.filter((ch) => ch.state === "warning" || ch.state === "error");
+  const only = problems.length === 1 ? problems[0]?.accept : undefined;
   return (
     <label className="accept">
       <input type="checkbox" checked={accepted} onChange={(e) => onChange(e.target.checked)} />
-      Accept the risks
+      {only ?? "Accept the risks"}
     </label>
   );
 }

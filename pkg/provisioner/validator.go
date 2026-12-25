@@ -445,7 +445,7 @@ func validateEgress(c *clusterv1.Cluster) field.ErrorList {
 }
 
 // SSHSkipsProxy warns that Git over SSH goes direct, as an HTTP proxy does not carry it.
-const SSHSkipsProxy = "the GitOps repository is read over SSH, which does not go through the proxy the cluster's add-ons use, so the forge has to be reachable directly"
+const SSHSkipsProxy = "SSH does not go through the proxy. The GitOps repository's server must be reachable directly."
 
 // sshSkipsProxy warns, without refusing, when a proxy applies to the cluster and its GitOps
 // repository is an ssh:// one.

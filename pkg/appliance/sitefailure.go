@@ -2,6 +2,7 @@ package appliance
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/x509"
 	"fmt"
@@ -15,6 +16,9 @@ import (
 
 // nodeLogTimeout bounds the read of one node's log after a failed run.
 const nodeLogTimeout = 10 * time.Second
+
+// certificateLook is how often a run's watch reads the nodes' logs for refused certificates.
+const certificateLook = time.Minute
 
 // rejectedHost finds the host a node's log says it could not verify, in the address of the request
 // the error ends.
@@ -39,15 +43,7 @@ func (a *Appliance) explainCertificates(ctx context.Context, j *Job, env []strin
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), waitsTimeout)
 	defer cancel()
-	pulled, readErr := a.read(ctx, env, "state", "pull")
-	if readErr != nil {
-		return err
-	}
-	admin := stateTalosconfig(pulled)
-	nodes, endpointsErr := provisioner.TalosEndpoints(admin)
-	if endpointsErr != nil {
-		return err
-	}
+	admin, nodes := a.stateNodes(ctx, env)
 	var said []string
 	for _, node := range nodes {
 		lines := a.nodeLog(ctx, admin, node)
@@ -66,6 +62,74 @@ func (a *Appliance) explainCertificates(ctx context.Context, j *Job, env []strin
 	a.setSiteFault(said[0])
 	// The log names every node, so that the error stays two sentences.
 	return fmt.Errorf("%s The run failed: %w", said[0], err)
+}
+
+// stateNodes are the management nodes in the module's state, with the talosconfig that reaches them.
+func (a *Appliance) stateNodes(ctx context.Context, env []string) ([]byte, []string) {
+	pulled, err := a.read(ctx, env, "state", "pull")
+	if err != nil {
+		return nil, nil
+	}
+	admin := stateTalosconfig(pulled)
+	nodes, err := provisioner.TalosEndpoints(admin)
+	if err != nil {
+		return nil, nil
+	}
+	return admin, nodes
+}
+
+// refusals are what a run's watch read of each node's refused certificates.
+type refusals struct {
+	last map[string]string
+	said map[string]bool
+}
+
+// repeated finds a certificate the node refused again since an earlier look and that was not said
+// yet. A line that only stands in the log from before may be settled.
+func (r *refusals) repeated(node string, lines []string) (rejection, bool) {
+	found, ok := rejectedCertificate(lines)
+	if !ok {
+		return rejection{}, false
+	}
+	before := r.last[node]
+	r.last[node] = found.line
+	key := node + " " + found.host
+	if before == "" || before == found.line || r.said[key] {
+		return rejection{}, false
+	}
+	r.said[key] = true
+	return found, true
+}
+
+// watchCertificates says in the job's log, while an apply waits, which management node keeps
+// refusing a host's certificate. The func it returns ends the watch and waits until it has stopped.
+func (a *Appliance) watchCertificates(ctx context.Context, j *Job, env []string, s *Settings) func() {
+	if a.TalosLogs == nil {
+		return func() {}
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		seen := &refusals{last: map[string]string{}, said: map[string]bool{}}
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(cmp.Or(a.certificatePoll, certificateLook)):
+			}
+			admin, nodes := a.stateNodes(ctx, env)
+			for _, node := range nodes {
+				if rejected, again := seen.repeated(node, a.nodeLog(ctx, admin, node)); again {
+					j.Add(a.refusalLine(ctx, s, node, rejected))
+				}
+			}
+		}
+	}()
+	return func() {
+		cancel()
+		<-done
+	}
 }
 
 // nodeLog is a node's kernel and Talos messages, or none where the node does not answer.
@@ -170,8 +234,8 @@ func endOf(chain []*x509.Certificate) (*x509.Certificate, bool) {
 }
 
 // rejection is a certificate a node's log says it could not verify: the host it was presented by,
-// Go's reason, and the authority the line names where it does.
-type rejection struct{ host, reason, authority string }
+// Go's reason, the authority the line names where it does, and the line.
+type rejection struct{ host, reason, authority, line string }
 
 // rejectedCertificate finds the last line that says a certificate could not be verified.
 func rejectedCertificate(lines []string) (rejection, bool) {
@@ -183,7 +247,7 @@ func rejectedCertificate(lines []string) (rejection, bool) {
 		if m == nil {
 			continue
 		}
-		found := rejection{host: m[1], reason: unknownAuthority}
+		found := rejection{host: m[1], reason: unknownAuthority, line: line}
 		if reason := rejectedReason.FindStringSubmatch(line); reason != nil {
 			found.reason = strings.TrimSpace(reason[1])
 		}

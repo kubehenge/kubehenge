@@ -180,7 +180,7 @@ describe("the shell", () => {
       within(list).getByText("Create the token again in Proxmox VE, then give it to Kubehenge."),
     ).toBeInTheDocument();
     await user.click(within(list).getByRole("button", { name: "2 more" }));
-    expect(within(list).getAllByRole("button", { name: /^Fix\b/u })).toHaveLength(5);
+    expect(within(list).getAllByRole("button", { name: /^(?:Fix|Close)\b/u })).toHaveLength(5);
   });
 });
 
@@ -208,7 +208,7 @@ describe("the runs where the user is", () => {
     await waitFor(() => expect(toggle).toHaveTextContent(/^Running 1.*1 min/u));
   });
 
-  it("shows the steps and the first error on the page the run belongs to", async () => {
+  it("shows how far it is and the first error on the page the run belongs to", async () => {
     window.history.replaceState(null, "", "/clusters/clusters/web");
     const failed = {
       id: "r9",
@@ -227,7 +227,7 @@ describe("the runs where the user is", () => {
     render(<App />);
     const block = await screen.findByRole("region", { name: "Restore web progress" });
     expect(within(block).getByText("No backup found")).toBeInTheDocument();
-    expect(within(block).getByRole("list", { name: "Steps" })).toBeInTheDocument();
+    expect(within(block).getByText(/1 of 2 steps done/u)).toBeInTheDocument();
     expect(within(block).getByRole("link", { name: "Open run" })).toHaveAttribute("href", "/runs/r9");
   });
 });
@@ -238,7 +238,7 @@ describe("the fleet list", () => {
     fakeServer(routes());
     const user = userEvent.setup({ delay: null });
     render(<App />);
-    const filter = await screen.findByLabelText("Name, state, host");
+    const filter = await screen.findByLabelText("Name, state, node");
     await within(await screen.findByRole("main")).findByText("web");
     await user.type(filter, "unknown");
     expect(within(screen.getByRole("main")).getByText("web")).toBeInTheDocument();
@@ -252,7 +252,7 @@ describe("the fleet list", () => {
     fakeServer(routes({ "GET /api/clusters": { body: [{ ...web, paused: true }] } }));
     const user = userEvent.setup({ delay: null });
     render(<App />);
-    await user.type(await screen.findByLabelText("Name, state, host"), "paused");
+    await user.type(await screen.findByLabelText("Name, state, node"), "paused");
     expect(within(await screen.findByRole("table")).getByText("Paused")).toBeInTheDocument();
   });
 });
@@ -264,17 +264,19 @@ describe("the fleet hosts", () => {
     window.history.replaceState(null, "", "/");
     fakeServer(
       routes({
-        "GET /api/clusters": { body: [on("web", ["pve1", "pve2", "pve3"]), on("db", ["pve1", "pve2"])] },
+        "GET /api/clusters": { body: [on("web", ["pve1", "pve2", "pve3", "pve4"]), on("db", ["pve1", "pve2"])] },
       }),
     );
     const user = userEvent.setup({ delay: null });
     render(<App />);
     const table = await screen.findByRole("table");
-    expect(within(table).getAllByText("pve1, pve2")).toHaveLength(2);
-    expect(within(table).getByText("+1")).toBeInTheDocument();
-    await user.type(screen.getByLabelText("Name, state, host"), "pve3");
+    expect(within(table).getByText("pve1, pve2, pve3")).toBeInTheDocument();
+    await user.click(within(table).getByRole("button", { name: "+1" }));
+    expect(within(table).getByText("pve1, pve2, pve3, pve4")).toBeInTheDocument();
+    await user.click(within(table).getByRole("button", { name: "Less" }));
+    await user.type(screen.getByLabelText("Name, state, node"), "pve4");
     await waitFor(() => expect(within(table).queryByText("db")).not.toBeInTheDocument());
-    expect(within(table).getByText("pve3, pve1")).toBeInTheDocument();
+    expect(within(table).getByText("pve4, pve1, pve2")).toBeInTheDocument();
   });
 });
 

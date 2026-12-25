@@ -217,18 +217,18 @@ describe("vM templates", () => {
 
     const inUse = within(await screen.findByRole("row", { name: /9001/u }));
     expect(inUse.getByText("Newest")).toBeInTheDocument();
-    expect(screen.getByText("AlmaLinux 10")).toBeInTheDocument();
+    expect(screen.getByText("RKE2, AlmaLinux 10")).toBeInTheDocument();
     // Every build here has its own hardware, so each row says it.
     expect(inUse.getByText("x86-64-v2-AES, SSD, discard")).toBeInTheDocument();
     // A build in use has no Delete, and the Used by column names the cluster.
     expect(inUse.queryByRole("button", { name: /^Delete/u })).not.toBeInTheDocument();
     expect(inUse.getByRole("cell", { name: "default/web" })).toBeVisible();
     const kubeadm = within(screen.getByRole("row", { name: /9002/u }));
-    expect(screen.getByText("Rocky Linux 10")).toBeInTheDocument();
+    expect(screen.getByText("kubeadm, v1.36.5, Rocky Linux 10")).toBeInTheDocument();
     expect(kubeadm.getByText("Not recorded")).toBeInTheDocument();
     const talos = within(screen.getByRole("row", { name: /9003/u }));
     expect(talos.getByText("Not rebuilt")).toBeInTheDocument();
-    expect(screen.getByText("Talos Linux")).toBeInTheDocument();
+    expect(screen.getByText("Talos Linux, v1.12.0")).toBeInTheDocument();
     const old = within(screen.getByRole("row", { name: /9005/u }));
     expect(old.getByText("Old build, not used")).toBeInTheDocument();
     expect(old.getByRole("button", { name: "Delete kubehenge-rke2-almalinux-10" })).toBeEnabled();
@@ -376,7 +376,7 @@ describe("vM templates", () => {
     await waitFor(() => expect(screen.getByText(first)).toBeInTheDocument());
     expect(screen.getByText("Template VM 9006 is on node pve3, which is down.")).toBeInTheDocument();
     expect(screen.getByText("Template VM 9007 on node pve1 is unread.")).toBeInTheDocument();
-    expect(screen.getByRole("row", { name: /kubehenge-talos-v1\.14\.4/u })).toBeInTheDocument();
+    expect(screen.getByRole("row", { name: /9002/u })).toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     // On a phone the table scrolls inside its card. Outside a scroller it widens the whole page.
     expect(screen.getByRole("table").closest(".scroll")).not.toBeNull();

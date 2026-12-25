@@ -22,6 +22,7 @@ import { Snapshots, VolumeBox } from "./ManagementBackups";
 import { SameHostWarning } from "./ManagementHealth";
 import { ImportBox, TakeOver } from "./ManagementRecovery";
 import { ManagementBehind } from "./ManagementUpgrade";
+import { MemberNodes } from "./MemberNodes";
 import {
   bridgeLabel,
   bridgeRef,
@@ -52,7 +53,7 @@ import {
   type Family,
   type FamilyChoice,
 } from "./network";
-import { unreachable, useProxmoxNodes } from "./offline-nodes";
+import { unreachable, unreachableProblem, useProxmoxNodes } from "./offline-nodes";
 import { OIDCProviders, cleanProviders, oidcProblems } from "./OIDCProviders";
 import { certificateBundleProblem, sentence } from "./pem";
 import { nodeFault, nodeNote } from "./Placement";
@@ -64,6 +65,7 @@ import type {
   FreeAddresses,
   Job,
   JobStage,
+  ManagementMember,
   ManagementSettings,
   MissingRoot,
   NodeDNS,
@@ -102,6 +104,7 @@ import {
   ReadError,
   useOpenAtTop,
   useStatePassphrase,
+  Faults,
 } from "./ui";
 import { vmIDRangeOf, vmIDRangeProblem, vmIDRangeText, vmIDRangeVariable } from "./VmidRange";
 import { WizardGroup } from "./WizardGroup";
@@ -1242,11 +1245,9 @@ export function Setup({ onReady }: { onReady?: () => void }): JSX.Element {
   }
   if (!status.allowed) {
     return (
-      <section className="panel">
-        <div className="toolbar">
-          <h2>Not set up yet</h2>
-        </div>
-        <p className="pad">
+      <section className="signin-panel not-set-up">
+        <h2>Not set up yet</h2>
+        <p>
           Ask a Proxmox VE user with the Administrator role on the root path <code>/</code> to set it up.
         </p>
       </section>
@@ -1774,17 +1775,17 @@ function ReviewSettings({
         );
       })}
       {kept.length > 0 && (
-        <>
-          <h4>Defaults</h4>
-          <dl className="summary dense">
+        <details className="advanced">
+          <summary>Defaults</summary>
+          <dl className="summary">
             {kept.map(({ k, shown }) => (
-              <div key={k}>
+              <Fragment key={k}>
                 <dt>{k}</dt>
                 <dd>{shown}</dd>
-              </div>
+              </Fragment>
             ))}
           </dl>
-        </>
+        </details>
       )}
     </>
   );
@@ -1806,7 +1807,7 @@ function ManagedSummary({
   const applyWhy = applyBlock?.why;
   const groups = summaryGroups(s, undefined);
   const cut = (useProxmoxNodes() ?? []).filter((n) => s.nodes.includes(n.node) && unreachable(n));
-  const nodeWhy = cut.length === 0 ? undefined : `${cut.map((n) => n.node).join(", ")} not reachable`;
+  const nodeWhy = cut.length === 0 ? undefined : `${cut.map((n) => n.node).join(", ")} not answering`;
   const againWhy = applyWhy ?? nodeWhy;
   return (
     <section className="panel">
@@ -2240,7 +2241,7 @@ function HeadlampChoice({ form, set }: Omit<FieldsProps, "shown">): JSX.Element 
       checked={form.headlampSignIn}
       onChange={(on) => set("headlampSignIn", on)}
       label="Sign in as cluster-admin"
-      hint="Kubeconfig holders open clusters in Headlamp as cluster-admin."
+      hint="Anyone with a kubeconfig gets full rights in Headlamp."
     />
   );
 }
@@ -3216,6 +3217,7 @@ function SetupWizard({
     nodes,
     toggle,
     fixed,
+    members: status.managementMembers,
     nodeCount: want,
     onNodeCount: setChosenCount,
     offers,
@@ -3405,8 +3407,8 @@ const siteCAFaultsOf = (findings: SetupFindings | undefined): string | undefined
   return faults.length > 0 ? faults.join("\n") : undefined;
 };
 
-// A node that is up but not reachable through the cluster shows under its own row in Placement.
-const unreachableNode = /^Node (?<node>\S+) is online but not reachable /u;
+// A node that is up but not answering through the cluster shows under its own row in Placement.
+const unreachableNode = /^Node (?<node>\S+) is online but not answering /u;
 
 const nodeFaultsOf = (stepped: boolean, findings: SetupFindings | undefined): Record<string, string> =>
   stepped ? {} : nodeFaultsIn(findings);
@@ -3483,7 +3485,7 @@ export function missingContent(
     return undefined;
   }
   const lacking = nodes.filter((n) => !storages.some((s) => s.node === n && s.active && s.content.includes(content)));
-  return `No ${content} storage on ${(lacking.length > 0 ? lacking : nodes).join(", ")}. Add one under Datacenter, Storage, Edit, Content.`;
+  return `No ${content} storage on ${unique(lacking.length > 0 ? lacking : nodes).join(", ")}. Add one under Datacenter, Storage, Edit, Content.`;
 }
 
 // PreflightFindings lists what Proxmox VE would refuse or what is likely a mistake, and the pod and
@@ -3514,13 +3516,16 @@ export function PreflightFindings({ findings }: { findings: SetupFindings | unde
         </ul>
       )}
       {findings.warnings.length > 0 && (
-        <ul className="warning warning-lines findings-warnings" aria-label="Warnings">
-          {findings.warnings.map((m) => (
-            <li key={m}>
-              <Said text={m} />
-            </li>
-          ))}
-        </ul>
+        <>
+          <ul className="warning warning-lines findings-warnings" aria-label="Warnings">
+            {findings.warnings.map((m) => (
+              <li key={m}>
+                <Said text={m} />
+              </li>
+            ))}
+          </ul>
+          <p className="muted">Warnings do not stop setup.</p>
+        </>
       )}
     </>
   );
@@ -3983,6 +3988,7 @@ function setupFields({
   nodes: PveNode[];
   toggle: Toggle;
   fixed: ManagementSettings | undefined;
+  members: ManagementMember[] | undefined;
   nodeCount: number;
   onNodeCount: (n: number) => void;
   offers: Offers;
@@ -4008,35 +4014,57 @@ function setupFields({
   sameHost: boolean;
   ranges: { pods: string[]; services: string[] } | undefined;
 }): Record<SetupStep, ReactNode> {
-  const { nodes, toggle, fixed } = more;
+  const { nodes, toggle, fixed, members = [] } = more;
   const advancedProblem = (step: SetupStep): boolean => advancedFields[step].some((k) => shown(k) !== undefined);
   const companyUsed = companyInUse(effective, shown, more.siteRoots);
   return {
     Placement: (
       <>
-        <fieldset className="group node-row">
-          <legend>Proxmox VE nodes</legend>
-          {nodes.map((n) => (
-            <Fragment key={n.node}>
-              <label className="check" title={nodeFault(n.node, n.fault)}>
-                <input
-                  type="checkbox"
-                  disabled={!n.online && !form.nodes.includes(n.node)}
-                  checked={form.nodes.includes(n.node)}
-                  onChange={(e) => toggle("nodes", n.node, e.target.checked)}
-                />{" "}
-                {n.node}
-                {!n.online && more.nodeFaults[n.node] === undefined && <span className="muted">{nodeNote(n)}</span>}
-              </label>
-              {more.nodeFaults[n.node] !== undefined && (
-                <p className="field-error" role="alert">
-                  <Said text={nodeCure(more.nodeFaults[n.node] ?? "")} />
-                </p>
-              )}
-            </Fragment>
-          ))}
-          <FieldError message={shown("nodes")} />
-        </fieldset>
+        {members.length > 0 ? (
+          <MemberNodes
+            members={members}
+            chosen={form.nodes}
+            options={nodes.map((n) => ({ node: n.node, label: `${n.node}${nodeNote(n)}`, online: n.online }))}
+            onChange={(chosen) => set("nodes", chosen)}
+          >
+            {Object.entries(more.nodeFaults).map(([node, fault]) => (
+              <p key={node} className="field-error" role="alert">
+                <Said text={`${node}: ${nodeCure(fault)}`} />
+              </p>
+            ))}
+            <FieldError message={shown("nodes")} />
+          </MemberNodes>
+        ) : (
+          <fieldset className="group node-row">
+            <legend>Proxmox VE nodes</legend>
+            {nodes.map((n) => (
+              <div key={n.node}>
+                <label className="check" title={nodeFault(n.node, n.fault)}>
+                  <input
+                    type="checkbox"
+                    disabled={!n.online && !form.nodes.includes(n.node)}
+                    checked={form.nodes.includes(n.node)}
+                    onChange={(e) => toggle("nodes", n.node, e.target.checked)}
+                  />{" "}
+                  {n.node}
+                  {!n.online && more.nodeFaults[n.node] === undefined && <span className="muted">{nodeNote(n)}</span>}
+                </label>
+                {more.nodeFaults[n.node] !== undefined && (
+                  <p className="field-error" role="alert">
+                    <Said text={`${n.node}: ${nodeCure(more.nodeFaults[n.node] ?? "")}`} />
+                  </p>
+                )}
+              </div>
+            ))}
+            <FieldError message={shown("nodes")} />
+          </fieldset>
+        )}
+        <Faults
+          label="Nodes not answering"
+          problems={nodes
+            .filter((n) => unreachable(n) && more.nodeFaults[n.node] === undefined)
+            .map((n) => unreachableProblem(n.node, n.fault ?? ""))}
+        />
         {more.sharedNodes.map((w) => (
           <output key={w} className="field-warning">
             {w}

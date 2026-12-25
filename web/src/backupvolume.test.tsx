@@ -99,4 +99,20 @@ describe("the backup volume", () => {
     const sent = calls.find((c) => c.key === "POST /api/appliance/etcd-backups/recover");
     expect(sent?.body).toStrictEqual({ passphrase });
   });
+
+  it("names the nodes that replace one that left the Proxmox VE cluster", async () => {
+    const calls = fakeServer({
+      "GET /api/appliance/etcd-backups": { body: volume },
+      "POST /api/appliance/etcd-backups/recover": { status: 202, body: {} },
+    });
+    const user = userEvent.setup({ delay: null });
+    render(<ManagementBackups />);
+    await user.click(await screen.findByRole("button", { name: "Recover…" }));
+    await user.type(screen.getByLabelText("State passphrase"), passphrase);
+    await user.type(screen.getByLabelText("Replacement nodes"), "pve1, pve4");
+    await user.click(screen.getByRole("button", { name: "Recover" }));
+    await screen.findByRole("link", { name: "Follow the run" });
+    const sent = calls.find((c) => c.key === "POST /api/appliance/etcd-backups/recover");
+    expect(sent?.body).toStrictEqual({ passphrase, nodes: ["pve1", "pve4"] });
+  });
 });

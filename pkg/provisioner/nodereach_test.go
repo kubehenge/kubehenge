@@ -299,7 +299,7 @@ func TestPlacerRefusesAndPicksNothingWhenEveryNodeIsUnreachable(t *testing.T) {
 		t.Errorf("placement records %q, want no node", v)
 	}
 	blocked := got.Annotations[PlacementBlockedAnnotation]
-	if !strings.Contains(blocked, "not reachable through the cluster") || !strings.Contains(blocked, "pve1 (HTTP 596") || !strings.Contains(blocked, "pve2 (HTTP 596") {
+	if !strings.Contains(blocked, "not answering through the cluster") || !strings.Contains(blocked, "pve1 (HTTP 596") || !strings.Contains(blocked, "pve2 (HTTP 596") {
 		t.Errorf("placement-blocked = %q, want the refusal naming both nodes with their 596", blocked)
 	}
 	cond := meta.FindStatusCondition(got.Status.Conditions, NodesSkippedCondition)

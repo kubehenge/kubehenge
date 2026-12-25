@@ -43,7 +43,7 @@ func (b *Builder) pickNode(ctx context.Context, t *Template) error {
 		}
 		var status nodeStatus
 		if err := b.Client.Get(ctx, "/nodes/"+url.PathEscape(name)+"/status", &status); err != nil {
-			why = append(why, name+" is not reachable through the cluster ("+pve.Reason(err)+")")
+			why = append(why, name+" is not answering through the cluster ("+pve.Reason(err)+")")
 			continue
 		}
 		if have := CPULevelOf(status.CPUInfo.Flags); have < need {
