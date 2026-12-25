@@ -22,7 +22,9 @@ const (
 	codeLifetime    = time.Minute
 	maxPending      = 100
 	maxPerAddress   = 5
-	codePrefix      = "khx_"
+	// Longer than a code lives, since a grant is made a little before its code.
+	unusedLifetime = 5 * time.Minute
+	codePrefix     = "khx_"
 )
 
 // pending is a checked authorisation request that waits for the consent page's answer.
@@ -53,7 +55,9 @@ type Request struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
 	// Host is where the answer goes.
-	Host     string `json:"host"`
+	Host string `json:"host"`
+	// Onward is where that host passes the answer on to, if it does.
+	Onward   string `json:"onward,omitempty"`
 	Loopback bool   `json:"loopback"`
 }
 
@@ -68,7 +72,24 @@ func (s *Server) Pending(id, viewer string) (Request, error) {
 	p.viewer = viewer
 	// The address was parsed when the request was checked.
 	u, _ := url.Parse(p.redirect)
-	return Request{ID: id, Name: p.name, Host: u.Host, Loopback: loopback(u.Hostname())}, nil
+	shown := Request{ID: id, Name: p.name, Host: u.Host, Loopback: loopback(u.Hostname())}
+	if to, _ := passedOn(p.redirect, p.state); to != nil {
+		shown.Onward, shown.Loopback = to.Scheme+"://"+to.Host, loopback(strings.ToLower(to.Hostname()))
+	}
+	return shown, nil
+}
+
+// passedOn is the address in state that vscode.dev sends the answer on to, and nil for a loopback
+// redirect. It reports false for a state that is not such an address.
+func passedOn(redirect, state string) (*url.URL, bool) {
+	if u, ok := redirectURL(redirect); !ok || u.Scheme == schemeHTTP {
+		return nil, true
+	}
+	to, err := url.Parse(state)
+	if err != nil || to.Scheme == "" || to.Host == "" || to.User != nil {
+		return nil, false
+	}
+	return to, true
 }
 
 // Finish decides a request with the consent page's answer and returns where the browser goes.
@@ -95,7 +116,7 @@ func (s *Server) Finish(ctx context.Context, id, viewer string, allow bool, answ
 		return "", ErrUnavailable
 	}
 	grant, err := s.config.Store.Make(ctx, Client{ID: p.clientID, Name: p.name}, answer)
-	if err != nil {
+	if err != nil && !errors.Is(err, ErrUnrecorded) {
 		return "", fmt.Errorf("make the grant: %w", err)
 	}
 	decided = true
@@ -113,13 +134,26 @@ func (s *Server) Finish(ctx context.Context, id, viewer string, allow bool, answ
 	return s.answer(p.redirect, p.state, url.Values{paramCode: {secret}}), nil
 }
 
+// Tidy ends the grants that never got their tokens. The appliance runs it at start and every minute.
+func (s *Server) Tidy(ctx context.Context) {
+	if !s.ready(ctx) {
+		return
+	}
+	s.consume.Lock()
+	defer s.consume.Unlock()
+	s.sweep(ctx)
+}
+
 // sweep ends the grants of codes that ran out unused, and tries again next time where that fails.
-// A used code is kept for as long as its grant can live, to notice a second use. s.consume is held.
+// The store finds those whose code a restart lost. A used code is kept for as long as its grant can live, to notice a second use. s.consume is held.
 func (s *Server) sweep(ctx context.Context) {
 	s.mu.Lock()
 	codes := maps.Clone(s.codes)
 	s.mu.Unlock()
 	now := s.config.Now()
+	if err := s.config.Store.EndUnused(ctx, now.Add(-unusedLifetime)); err != nil {
+		slog.ErrorContext(ctx, "OAuth grant store", keyError, err)
+	}
 	for key, c := range codes {
 		if age := now.Sub(c.made); age < codeLifetime || (c.used && age < grantLifetime) {
 			continue
@@ -160,6 +194,11 @@ func (s *Server) authorise(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	state := q.Get(paramState)
+	// Refused here, since an error answer would follow the same state.
+	if _, ok := passedOn(redirect, state); !ok {
+		http.Error(w, "invalid_request: state is not an address", http.StatusBadRequest)
+		return
+	}
 	failure := s.checkAuthorisation(q)
 	var id string
 	if failure == "" {
@@ -227,7 +266,7 @@ func (s *Server) ourResource(q url.Values) bool {
 	return u.String() == issuer.String()+resourcePath
 }
 
-// keep stores a pending request and returns its ID, or "" when too many wait.
+// keep stores a pending request and returns its ID, or "" when too many opened ones wait.
 func (s *Server) keep(p *pending) string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -239,13 +278,29 @@ func (s *Server) keep(p *pending) string {
 			same++
 		}
 	}
-	if len(s.pending) >= maxPending || same >= maxPerAddress {
+	mine := func(other *pending) bool { return other.from == p.from }
+	if same >= maxPerAddress && !s.drop(mine) {
+		return ""
+	}
+	if len(s.pending) >= maxPending && !s.drop(mine) && !s.drop(func(*pending) bool { return true }) {
 		return ""
 	}
 	id := rand.Text()
 	p.expires = now.Add(pendingLifetime)
 	s.pending[id] = p
 	return id
+}
+
+// drop removes the oldest matching request that nobody has opened. s.mu is held.
+func (s *Server) drop(match func(*pending) bool) bool {
+	oldest := ""
+	for id, p := range s.pending {
+		if p.viewer == "" && match(p) && (oldest == "" || p.expires.Before(s.pending[oldest].expires)) {
+			oldest = id
+		}
+	}
+	delete(s.pending, oldest)
+	return oldest != ""
 }
 
 // answer is the client's address with the authorisation response, which names the issuer (RFC 9207).
