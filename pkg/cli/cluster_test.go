@@ -333,6 +333,10 @@ func TestClusterCreateInANamespace(t *testing.T) {
 			_, _ = io.WriteString(w, `{"error":"namespace: kube-system holds Kubernetes', the providers' or Kubehenge's own objects"}`)
 			return
 		}
+		if r.URL.Path == "/api/clusters/proposal" {
+			_, _ = io.WriteString(w, `{"cluster":{"name":"web","namespace":"team-a"},"choices":[],"questions":[]}`)
+			return
+		}
 		w.WriteHeader(http.StatusCreated)
 		_, _ = io.WriteString(w, `{"namespace":"team-a","name":"web"}`)
 	}))
@@ -345,7 +349,10 @@ func TestClusterCreateInANamespace(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "kube-system holds Kubernetes'") {
 		t.Errorf("create in kube-system: %v", err)
 	}
-	want := []string{`{"class":"talos","name":"web","namespace":"team-a"}`, `{"class":"talos","name":"web","namespace":"kube-system"}`}
+	want := []string{
+		`{"distribution":"talos","name":"web","namespace":"team-a"}`, `{"name":"web","namespace":"team-a"}`,
+		`{"distribution":"talos","name":"web","namespace":"kube-system"}`,
+	}
 	mu.Lock()
 	defer mu.Unlock()
 	if !slices.Equal(sent, want) {

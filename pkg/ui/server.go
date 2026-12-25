@@ -368,9 +368,7 @@ func (s *Server) routes(mux router) {
 	mux.HandleFunc("GET /api/runs", s.managed(s.runs))
 	mux.HandleFunc("GET /api/activity", s.managed(s.activity))
 	mux.HandleFunc("GET /api/events", s.managed(s.changeStream))
-	mux.HandleFunc("POST /api/clusters", s.managed(s.createCluster))
-	mux.HandleFunc("POST /api/cluster-specs", s.managed(s.createFromSpec))
-	mux.HandleFunc("POST /api/namespaces/{namespace}", s.managed(s.newNamespace))
+	s.createRoutes(mux)
 	s.clusterRoutes(mux)
 	s.assistantRoutes(mux)
 	mux.HandleFunc("GET /api/removed-etcd-snapshots/{namespace}", s.managed(s.removedEtcdSnapshots))
@@ -446,6 +444,14 @@ func (s *Server) applianceRoutes(mux router) {
 	mux.HandleFunc("POST /api/appliance/export", s.signedIn(s.exportManagement))
 	mux.HandleFunc("POST /api/appliance/import", s.signedIn(s.importManagement))
 	s.templateRoutes(mux)
+}
+
+// createRoutes are the routes a new cluster is made with.
+func (s *Server) createRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("POST /api/clusters", s.managed(s.createCluster))
+	mux.HandleFunc("POST /api/clusters/proposal", s.managed(s.proposeCluster))
+	mux.HandleFunc("POST /api/cluster-specs", s.managed(s.createFromSpec))
+	mux.HandleFunc("POST /api/namespaces/{namespace}", s.managed(s.newNamespace))
 }
 
 // templateRoutes are the routes of the templates and release pins.

@@ -21,6 +21,13 @@ func (p *poolAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch r.Method + " " + r.URL.Path {
 	case "GET /api/clusters":
 		_, _ = io.WriteString(w, `[{"namespace":"clusters","name":"web"}]`)
+	case "POST /api/clusters/proposal":
+		p.record(r.Method + " " + r.URL.Path + " " + string(body))
+		if strings.Contains(string(body), `"storage"`) || !strings.Contains(string(body), "asks") {
+			_, _ = io.WriteString(w, `{"cluster":{"name":"web"},"choices":[{"field":"storage","value":"b","reason":"given"}],"questions":[]}`)
+			return
+		}
+		_, _ = io.WriteString(w, `{"cluster":{},"choices":[],"questions":[{"field":"storage","question":"choose a storage","answers":["a","b"]}]}`)
 	case "GET /api/classes":
 		_, _ = io.WriteString(w, `[{"name":"talos"}]`)
 	case "GET /api/clusters/clusters/web":
@@ -55,9 +62,23 @@ func TestClusterCreateBuildsTheWizardsRequestFromFlags(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create: %v\n%s", err, out)
 	}
-	want := `POST /api/clusters {"class":"talos","name":"web","version":"v1.37.1","workerReplicas":2}`
+	want := `POST /api/clusters/proposal {"distribution":"talos","name":"web","version":"v1.37.1","workerReplicas":2}` + "\n" +
+		`POST /api/clusters {"name":"web"}`
 	if got := api.all(); got != want {
 		t.Errorf("sent %q, want %q", got, want)
+	}
+	if !strings.HasPrefix(out, "storage: b (given)\n") {
+		t.Errorf("printed %q", out)
+	}
+	_, err = runCluster(t, srv.URL, "dev@pve!ci=secret", "create", "asks", "--class", "talos")
+	if err == nil || !strings.Contains(err.Error(), "--storage: choose a storage (a, b)") || strings.HasSuffix(api.all(), `POST /api/clusters {"name":"web"}`) {
+		t.Errorf("an open question: %v, sent %q", err, api.all())
+	}
+	if _, err = runCluster(t, srv.URL, "dev@pve!ci=secret", "create", "asks", "--class", "talos", "--storage", "b"); err != nil {
+		t.Errorf("the answered question: %v", err)
+	}
+	if _, err = runCluster(t, srv.URL, "dev@pve!ci=secret", "create", "-f", "x.yaml", "--storage", "b"); err == nil {
+		t.Error("--storage with a file was accepted")
 	}
 	if _, err = runCluster(t, srv.URL, "dev@pve!ci=secret", "create", "web", "-f", "x.yaml"); err == nil {
 		t.Error("a name with a file was accepted")

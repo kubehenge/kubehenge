@@ -239,35 +239,90 @@ const listClusterUse = "list NAME"
 // createFlags are the values of the create command's flags.
 type createFlags struct {
 	file, from, identity, class, version, namespace string
+	bridge, storage, endpoint, gateway              string
+	addresses, dns                                  []string
 	withoutSecrets                                  bool
 	grace, workers                                  int
 	custom                                          *nodeCustomFlags
 }
 
-// createNamed builds the request from a NAME and the --class, --version and --workers flags.
+// proposalFlags go with a NAME, beside --class, --version, --namespace and --workers.
+var proposalFlags = []string{"bridge", "storage", "endpoint", "addresses", "gateway", "dns"}
+
+// clusterProposal is the interface's answer to a proposal.
+type clusterProposal struct {
+	Cluster   json.RawMessage    `json:"cluster"`
+	Choices   []proposedChoice   `json:"choices"`
+	Questions []proposedQuestion `json:"questions"`
+}
+
+type proposedChoice struct {
+	Field  string `json:"field"`
+	Value  string `json:"value"`
+	Reason string `json:"reason"`
+}
+
+type proposedQuestion struct {
+	Field    string   `json:"field"`
+	Question string   `json:"question"`
+	Answers  []string `json:"answers"`
+}
+
+// createNamed asks the interface to propose the cluster NAME and the flags describe, prints what
+// was chosen and creates it, unless a question is left.
 func (o *clusterOptions) createNamed(cmd *cobra.Command, name string, f *createFlags) error {
 	if f.file != "" || f.from != "" {
 		return errors.New("give a name, or the request with -f, or an exported spec with --from, not more than one")
 	}
 	req := map[string]any{"name": name}
-	for key, set := range map[string]string{"class": f.class, versionFlag: f.version} {
+	for key, set := range map[string]string{
+		"distribution": f.class, versionFlag: f.version, "namespace": f.namespace,
+		"bridge": f.bridge, "storage": f.storage, "endpoint": f.endpoint, "gateway": f.gateway,
+	} {
 		if set != "" {
+			req[key] = set
+		}
+	}
+	for key, set := range map[string][]string{"addresses": f.addresses, "dns": f.dns} {
+		if len(set) > 0 {
 			req[key] = set
 		}
 	}
 	if cmd.Flags().Changed("workers") {
 		req["workerReplicas"] = f.workers
 	}
-	if f.namespace != "" {
-		req["namespace"] = f.namespace
+	body, err := o.call(cmd.Context(), http.MethodPost, "/api/clusters/proposal", req)
+	if err != nil {
+		return err
 	}
-	return o.created(cmd.Context(), cmd.OutOrStdout(), "/api/clusters", req)
+	var proposed clusterProposal
+	if err = json.Unmarshal(body, &proposed); err != nil {
+		return fmt.Errorf("reading the proposal: %w", err)
+	}
+	out := cmd.OutOrStdout()
+	for _, c := range proposed.Choices {
+		_, _ = fmt.Fprintf(out, "%s: %s (%s)\n", c.Field, c.Value, c.Reason)
+	}
+	if len(proposed.Questions) > 0 {
+		var open strings.Builder
+		for _, q := range proposed.Questions {
+			_, _ = fmt.Fprintf(&open, "\n--%s: %s", q.Field, q.Question)
+			if len(q.Answers) > 0 {
+				_, _ = fmt.Fprintf(&open, " (%s)", strings.Join(q.Answers, ", "))
+			}
+		}
+		return fmt.Errorf("not created, answer with a flag:%s", open.String())
+	}
+	return o.created(cmd.Context(), out, "/api/clusters", proposed.Cluster)
 }
 
 // createFromFile creates the cluster a request file (-f) or an exported spec (--from) describes.
 func (o *clusterOptions) createFromFile(cmd *cobra.Command, f *createFlags) error {
 	if f.class != "" || f.version != "" || f.namespace != "" || cmd.Flags().Changed("workers") {
 		return errors.New("--class, --version, --namespace and --workers go with a NAME")
+	}
+	if slices.ContainsFunc(proposalFlags, cmd.Flags().Changed) {
+		return fmt.Errorf("--%s go with a NAME", strings.Join(proposalFlags, ", --"))
 	}
 	if (f.file == "") == (f.from == "") {
 		return errors.New("give a name, the request with -f, or an exported spec with --from")
@@ -302,8 +357,9 @@ The request is checked as the wizard's request is. The variables are the class's
 wizard's "Copy as YAML" button on the last step writes a complete file to start from. The
 smallest request is: name: web, class: talos, controlPlaneReplicas: 1, workerReplicas: 2.
 
-With a NAME and no file, --class, --version and --workers build that request, and the interface
-fills in the rest as it does for the wizard's defaults.
+With a NAME and no file, --class names the distribution, and the interface proposes the rest as the
+wizard's defaults do. What it chose is printed. Where it cannot choose, the command stops and names
+the flag that answers: --version, --bridge, --storage, --endpoint, --addresses, --gateway or --dns.
 
 With -f, --` + graceFlag + ` sets hostOutageGraceMinutes over the file's value. The --node-*,
 --kubelet-arg, --apiserver-arg, --controller-manager-arg, --scheduler-arg and --audit-* flags set the
@@ -319,6 +375,7 @@ opened the command stops and names it. --without-secrets creates the cluster wit
 set in the backup settings. It opens them on this machine, so a new appliance needs no recovery key.`,
 		Example: `  kubehenge cluster create web --class talos --workers 2
   kubehenge cluster create web --class talos --namespace team-a
+  kubehenge cluster create web --class talos --storage local-lvm --bridge vmbr0
   kubehenge cluster create -f web.yaml
   kubehenge cluster create -f - --host-outage-grace-minutes 60 < web.yaml
   kubehenge cluster create --from web-export.yaml`,
@@ -336,6 +393,12 @@ set in the backup settings. It opens them on this machine, so a new appliance ne
 	create.Flags().StringVar(&f.version, versionFlag, "", "with a NAME, the Kubernetes version")
 	create.Flags().IntVar(&f.workers, "workers", 0, "with a NAME, the number of workers")
 	create.Flags().StringVar(&f.namespace, "namespace", "", "with a NAME, the namespace the cluster goes to: one the interface manages, or a new one, which is made")
+	create.Flags().StringVar(&f.bridge, "bridge", "", "with a NAME, the network bridge")
+	create.Flags().StringVar(&f.storage, "storage", "", "with a NAME, the storage for the VM disks")
+	create.Flags().StringVar(&f.endpoint, "endpoint", "", "with a NAME, the Kubernetes API address")
+	create.Flags().StringSliceVar(&f.addresses, "addresses", nil, "with a NAME, the node addresses, such as 192.0.2.10-192.0.2.19")
+	create.Flags().StringVar(&f.gateway, "gateway", "", "with a NAME, the nodes' gateway as ADDRESS/PREFIX")
+	create.Flags().StringSliceVar(&f.dns, "dns", nil, "with a NAME, the DNS servers")
 	create.Flags().IntVar(&f.grace, graceFlag, 0, graceHelp())
 	create.Flags().StringVarP(&f.file, "filename", "f", "", "the create request, or - for standard input")
 	create.Flags().StringVar(&f.from, "from", "", "an exported cluster spec, or - for standard input")
