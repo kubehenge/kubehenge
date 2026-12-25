@@ -644,11 +644,12 @@ body_has "a node lacks topology.kubernetes.io/region=kubehenge or its Proxmox VE
         and (.metadata.labels["topology.kubernetes.io/zone"] as $z | $s[0].nodes | index($z) != null))'
 
 if [ -n "${KUBEHENGE_E2E_DEAD_HOST:-}" ]; then
-    # The management nodes' VMs as Proxmox VE has them, by name: node, ID, memory, SMBIOS UUID, MAC
-    # addresses and uptime.
+    # The management nodes' VMs on the Proxmox VE cluster's nodes, by name: node, ID, memory, SMBIOS UUID,
+    # MAC addresses and uptime.
     member_facts() {
+        in_cluster=$(pvesh get /nodes --output-format json | jq -c '[.[].node]')
         pvesh get /cluster/resources --type vm --output-format json |
-            jq -c '.[] | select(.name | test("-cp-[0-9]+$")) | {name, vmid, node}' |
+            jq -c --argjson in "${in_cluster}" '.[] | select((.name // "" | test("-cp-[0-9]+$")) and (.node | IN($in[]))) | {name, vmid, node}' |
             while read -r vm; do
                 vm_node=$(printf '%s' "${vm}" | jq -r .node) vm_id=$(printf '%s' "${vm}" | jq -r .vmid)
                 config=$(pvesh get "/nodes/${vm_node}/qemu/${vm_id}/config" --output-format json)
@@ -667,6 +668,12 @@ if [ -n "${KUBEHENGE_E2E_DEAD_HOST:-}" ]; then
     check_nodes() {
         check_body=$(jq -c --argjson n "$1" '{settings: (. + {nodes: $n})}' "${work}/settings.json")
         expect 200 "the check of the nodes $1" post "${work}/admin.jar" "${admin_csrf}" "${ui}/api/setup/check" "${check_body}"
+    }
+    # refuse_nodes <JSON list> <regular expression> <message>: the check refuses those nodes with that error.
+    refuse_nodes() {
+        check_body=$(jq -c --argjson n "$1" '{settings: (. + {nodes: $n})}' "${work}/settings.json")
+        expect 422 "the check of the nodes $1" post "${work}/admin.jar" "${admin_csrf}" "${ui}/api/setup/check" "${check_body}"
+        body_has "$3" --arg e "$2" '.error | test($e)'
     }
     # apply_nodes <JSON list>: applies the settings with those nodes and waits for the job.
     apply_nodes() {
@@ -696,8 +703,8 @@ if [ -n "${KUBEHENGE_E2E_DEAD_HOST:-}" ]; then
     cp0=$(printf '%s' "${facts_before}" | jq -r '.[0].name') cp1=$(printf '%s' "${facts_before}" | jq -r '.[1].name')
     cp2=$(printf '%s' "${facts_before}" | jq -r '.[2].name') old_vmid=$(printf '%s' "${facts_before}" | jq -r '.[1].vmid')
     # The first member holds the backup volume's host, so it never moves.
-    check_nodes '["pve2","pve"]'
-    body_is ".errors | any(test(\"${cp0}\"))" "the check lets the first management node move"
+    refuse_nodes '["pve2","pve","pve"]' "${cp0} stays on pve" "the check lets the first management node move"
+    refuse_nodes '["pve2","pve"]' "One management node moves at a time" "the check lets two management nodes move at once"
     check_nodes '["pve","pve2"]'
     body_is '.errors == []' "the check refuses a move of one management node to the second node"
     body_is ".warnings | any(test(\"${cp1} moves to pve2\"))" "the check does not warn that ${cp1} moves to pve2 while running"
@@ -730,8 +737,7 @@ if [ -n "${KUBEHENGE_E2E_DEAD_HOST:-}" ]; then
     ip route add blackhole 172.21.99.4/32
     pvecm expected 1
     until_true 180 "pve2 to show offline" pve2_offline
-    check_nodes '["pve"]'
-    body_is '.errors | any(test("pve2"))' "the check accepts the removal of pve2 while it is only offline"
+    refuse_nodes '["pve"]' "node pve2 is offline" "the check accepts the removal of pve2 while it is only offline"
     expect 200 "the interface while pve2 is offline" request "${work}/admin.jar" "${ui}/api/setup"
     body_is ".managementMembers | all(.name != \"${cp1}\" or .removed != true)" "the interface calls pve2 removed while it is only offline"
 
