@@ -424,8 +424,9 @@ fi
 # reached by an override file, since the appliance's root module passes no memory (docs/testing.md).
 if [ -n "${KUBEHENGE_E2E_DEAD_HOST:-}" ]; then
     printf 'module "management" {\n  node_memory_mb     = 3584\n  node_memory_min_mb = 3584\n}\n' > "${work}/memory_override.tf"
-    pct exec "${ctid}" -- mkdir -p /var/lib/kubehenge/management
-    pct push "${ctid}" "${work}/memory_override.tf" /var/lib/kubehenge/management/memory_override.tf
+    pct exec "${ctid}" -- install -d -o kubehenge -g kubehenge -m 0700 /var/lib/kubehenge/management
+    pct push "${ctid}" "${work}/memory_override.tf" /var/lib/kubehenge/management/memory_override.tf \
+        --user kubehenge --group kubehenge --perms 0600
 fi
 
 step "set the management cluster up from the interface"
