@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"maps"
 	"net/http"
 	"slices"
@@ -35,6 +36,7 @@ func (s *Server) assistantRoutes(mux router) {
 	mux.HandleFunc("PUT /api/assistants/{id}/switches", s.withGrants(s.setAssistantSwitches))
 	mux.HandleFunc("DELETE /api/assistants/{id}", s.withGrants(s.endAssistant))
 	mux.HandleFunc("POST /api/assistants/stop", s.withGrants(s.stopAssistants))
+	mux.HandleFunc("POST /api/assistants/stop-all", s.withGrants(s.stopAllAssistants))
 	mux.HandleFunc("PUT /api/assistants/policy", s.withGrants(s.setAssistantPolicy))
 	mux.HandleFunc("GET /api/assistants/consent/{id}", s.withGrants(s.pendingConsent))
 	mux.HandleFunc("POST /api/assistants/consent/{id}", s.withGrants(s.decideConsent))
@@ -82,6 +84,9 @@ func (s *Server) assistantError(w http.ResponseWriter, r *http.Request, err erro
 	var why conflict
 	var refused refusedToken
 	switch {
+	case errors.Is(err, errStopUnsaved):
+		s.Log.ErrorContext(r.Context(), "assistants failed", "error", err)
+		writeError(w, http.StatusServiceUnavailable, errStopUnsaved.Error())
 	case errors.As(err, &why):
 		writeError(w, http.StatusConflict, why.Error())
 	case errors.As(err, &refused):
@@ -183,11 +188,13 @@ type grantView struct {
 	assist.Grant
 
 	Mine bool `json:"mine"`
+	// AllowedUntil is when each switch that ends by itself does.
+	AllowedUntil map[string]time.Time `json:"allowedUntil,omitempty"`
 }
 
 // shown is a grant without its tokens.
 func shown(g *assist.Grant, u user) grantView {
-	v := grantView{Grant: *g, Mine: g.Person == person(u)}
+	v := grantView{Grant: *g, Mine: g.Person == person(u), AllowedUntil: g.AllowedUntil()}
 	v.Tokens = nil
 	return v
 }
@@ -455,9 +462,14 @@ func (s *Server) endGrants(ctx context.Context, u user, end func(context.Context
 		}
 		held = s.heldTokens(ctx, owner, grants)
 	}
+	// An ending that cannot be written still holds in memory.
 	ids, err := end(ctx)
+	var unsaved error
 	if !s.stands(ctx, err) {
-		return 0, err
+		if len(ids) == 0 {
+			return 0, err
+		}
+		unsaved = fmt.Errorf("%w: %w", errStopUnsaved, err)
 	}
 	for _, id := range ids {
 		if name := held[id]; name != "" {
@@ -465,7 +477,7 @@ func (s *Server) endGrants(ctx context.Context, u user, end func(context.Context
 		}
 	}
 	s.Log.InfoContext(ctx, "assistants ended", "user", u.ticket.Username, "ended", len(ids))
-	return len(ids), nil
+	return len(ids), unsaved
 }
 
 func (s *Server) endAssistant(w http.ResponseWriter, r *http.Request, u user) {
@@ -479,25 +491,6 @@ func (s *Server) endAssistant(w http.ResponseWriter, r *http.Request, u user) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
-}
-
-func (s *Server) stopAssistants(w http.ResponseWriter, r *http.Request, u user) {
-	var req struct {
-		Everyone bool `json:"everyone"`
-	}
-	if !readJSON(w, r, &req) || req.Everyone && !s.require(w, r, u, "/", setupPrivileges...) {
-		return
-	}
-	end := func(ctx context.Context) ([]string, error) { return s.grants.StopAll(ctx, person(u)) }
-	if req.Everyone {
-		end = s.grants.StopEveryone
-	}
-	ended, err := s.endGrants(r.Context(), u, end)
-	if err != nil {
-		s.assistantError(w, r, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]int{"ended": ended})
 }
 
 func (s *Server) setAssistantPolicy(w http.ResponseWriter, r *http.Request, u user) {

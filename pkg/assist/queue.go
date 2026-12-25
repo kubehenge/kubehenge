@@ -15,9 +15,10 @@ import (
 // RequestState is where a change request stands.
 type RequestState string
 
-// The states of a request. Waiting and acting are open, the others are final.
+// The states of a request. Waiting, delayed and acting are open, the others are final.
 const (
 	Waiting   RequestState = "waiting"
+	Delayed   RequestState = "delayed"
 	Acting    RequestState = "acting"
 	Done      RequestState = "done"
 	Failed    RequestState = "failed"
@@ -76,6 +77,11 @@ type Request struct {
 	State       RequestState    `json:"state"`
 	Created     time.Time       `json:"created"`
 	Finished    time.Time       `json:"finished,omitzero"`
+	// Loses marks a change that takes something and runs on its own at RunsAt.
+	Loses  bool      `json:"loses,omitempty"`
+	RunsAt time.Time `json:"runsAt,omitzero"`
+	// Backup is the backup taken before a cluster is deleted.
+	Backup string `json:"backup,omitempty"`
 	// By is who approved or refused it.
 	By      string `json:"by,omitempty"`
 	Note    string `json:"note,omitempty"`
@@ -83,7 +89,7 @@ type Request struct {
 }
 
 // Open tells whether the request may still change.
-func (r *Request) Open() bool { return r.State == Waiting || r.State == Acting }
+func (r *Request) Open() bool { return r.pending() || r.State == Acting }
 
 func (r *Request) clone() Request {
 	c := *r
@@ -115,11 +121,11 @@ func (c *contents) request(id string) *Request {
 	return nil
 }
 
-// cancel ends the waiting requests that match, and tells whether there were any.
+// cancel ends the waiting and delayed requests that match, and tells whether there were any.
 func (c *contents) cancel(match func(*Request) bool, why string, now time.Time) bool {
 	found := false
 	for _, r := range c.Requests {
-		if r.State == Waiting && match(r) {
+		if r.pending() && match(r) {
 			r.end(Cancelled, why, now)
 			found = true
 		}
@@ -138,7 +144,9 @@ func (c *contents) admit(n *Request, now time.Time) (*Request, bool, error) {
 			return r, true, nil
 		case same && r.State == Refused && now.Sub(r.Finished) < refusedFor:
 			return nil, false, ErrRefusedBefore
-		case r.State != Waiting:
+		case n.State == Delayed && r.Person == n.Person && r.Loses && (r.State == Delayed || r.State == Acting):
+			return nil, false, &OneLosingError{ID: r.ID}
+		case !r.pending():
 			continue
 		}
 		if r.Grant == n.Grant {
@@ -149,7 +157,7 @@ func (c *contents) admit(n *Request, now time.Time) (*Request, bool, error) {
 		}
 	}
 	switch {
-	case n.State != Waiting:
+	case n.State == Acting:
 	case waiting >= maxWaiting:
 		return nil, false, ErrTooManyWaiting
 	case other != "" && n.Action != actionPause:
@@ -158,7 +166,7 @@ func (c *contents) admit(n *Request, now time.Time) (*Request, bool, error) {
 	return nil, false, nil
 }
 
-// Submit stores a new request, waiting, or acting for one that runs at once. The same call asked
+// Submit stores a new request: waiting, delayed, or acting for one that runs at once. The same call asked
 // again while its request is open answers that request and false. An acting request comes with
 // ErrCounter when it must not run.
 func (s *Store) Submit(ctx context.Context, n *Request) (Request, bool, error) {
@@ -177,6 +185,9 @@ func (s *Store) Submit(ctx context.Context, n *Request) (Request, bool, error) {
 			return unchanged, ErrNoGrant
 		}
 		r.ID, r.Person, r.Assistant, r.Created = id, g.Person, g.Name, now
+		if r.State == Delayed {
+			r.Loses, r.RunsAt = true, now.Add(LossDelay)
+		}
 		open, found, err := c.admit(&r, now)
 		if err != nil {
 			return unchanged, err
@@ -189,7 +200,7 @@ func (s *Store) Submit(ctx context.Context, n *Request) (Request, bool, error) {
 		out, added = r.clone(), true
 		return widens, nil
 	})
-	if errors.Is(err, ErrCounter) && (!added || out.State == Waiting) {
+	if errors.Is(err, ErrCounter) && (!added || out.State != Acting) {
 		err = nil
 	}
 	if err != nil && !errors.Is(err, ErrCounter) {
@@ -227,15 +238,15 @@ func (s *Store) Requests(ctx context.Context) ([]Request, error) {
 	return all, err
 }
 
-// move edits one request that is in the state from.
-func (s *Store) move(ctx context.Context, id string, from RequestState, does effect, edit func(*Request)) (Request, error) {
+// move edits one request that is in one of the states from.
+func (s *Store) move(ctx context.Context, id string, does effect, edit func(*Request), from ...RequestState) (Request, error) {
 	var out Request
 	err := s.change(ctx, func(c *contents) (effect, error) {
 		r := c.request(id)
 		if r == nil {
 			return unchanged, ErrNoRequest
 		}
-		if r.State != from {
+		if !slices.Contains(from, r.State) {
 			return unchanged, ErrNotWaiting
 		}
 		edit(r)
@@ -245,30 +256,30 @@ func (s *Store) move(ctx context.Context, id string, from RequestState, does eff
 	return out, err
 }
 
-// Claim takes a waiting request to run it. Of any number of callers one gets it. With ErrCounter it
+// Claim takes a waiting or delayed request to run it for a person. Of any number of callers one gets it. With ErrCounter it
 // is claimed and must not run.
 func (s *Store) Claim(ctx context.Context, id, by, note string) (Request, error) {
-	return s.move(ctx, id, Waiting, widens, func(r *Request) { r.State, r.By, r.Note = Acting, by, plain(note) })
+	return s.move(ctx, id, widens, func(r *Request) { r.State, r.By, r.Note = Acting, by, plain(note) }, Waiting, Delayed)
 }
 
 // Release puts a claimed request back to wait, when nothing was done.
 func (s *Store) Release(ctx context.Context, id string) (Request, error) {
-	return s.move(ctx, id, Acting, narrows, func(r *Request) { r.State, r.By, r.Note = Waiting, "", "" })
+	return s.move(ctx, id, narrows, func(r *Request) { r.State, r.By, r.Note = Waiting, "", "" }, Acting)
 }
 
 // Finish ends a claimed request.
 func (s *Store) Finish(ctx context.Context, id string, state RequestState, outcome string) (Request, error) {
 	now := s.now()
-	return s.move(ctx, id, Acting, narrows, func(r *Request) { r.end(state, outcome, now) })
+	return s.move(ctx, id, narrows, func(r *Request) { r.end(state, outcome, now) }, Acting)
 }
 
-// Close ends a waiting request, as refused or withdrawn.
+// Close ends a waiting or delayed request, as refused or withdrawn.
 func (s *Store) Close(ctx context.Context, id string, state RequestState, by, note string) (Request, error) {
 	now := s.now()
-	return s.move(ctx, id, Waiting, narrows, func(r *Request) {
+	return s.move(ctx, id, narrows, func(r *Request) {
 		r.end(state, "", now)
 		r.By, r.Note = by, plain(note)
-	})
+	}, Waiting, Delayed)
 }
 
 // Changed is closed at the next change of what the store holds.

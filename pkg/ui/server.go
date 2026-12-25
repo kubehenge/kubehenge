@@ -317,6 +317,7 @@ func (s *Server) Run(ctx context.Context) {
 	wg.Go(func() { s.notifyLoop(ctx) })
 	wg.Go(func() { s.renewCertificateLoop(ctx) })
 	wg.Go(func() { s.tidyAssistants(ctx) })
+	wg.Go(func() { s.brakeLoop(ctx) })
 	if s.Headlamp != nil {
 		wg.Go(func() { s.syncHeadlamp(ctx, headlampSyncEvery) })
 	}
