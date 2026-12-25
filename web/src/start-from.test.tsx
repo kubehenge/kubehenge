@@ -174,6 +174,8 @@ const families: ClusterClass = {
 
 const zones = (f: Form): unknown => [f.backupFields.timeZone, f.etcdFields.timeZone, f.upgradeWindow?.timeZone];
 
+const cloneButton = (): HTMLElement => screen.getByRole("button", { name: "Clone…", hidden: true });
+
 describe("a new cluster started from another", () => {
   it("takes all but what each cluster has to itself", () => {
     const existing = { ...web, variables: request(chosen, rke2).variables };
@@ -471,16 +473,14 @@ describe("a new cluster started from another", () => {
     });
     const user = userEvent.setup({ delay: null });
     render(<App />);
-    const off = (): void => {
-      const clone = screen.getByRole("button", { name: "Clone…", hidden: true });
-      expect(clone).toHaveAttribute("aria-disabled", "true");
-      expect(clone).toHaveAttribute("data-reason", "Creating clusters needs VM.Allocate on the workload pool.");
-    };
+    const reason = "Creating clusters needs VM.Allocate on the workload pool.";
     await user.click(await screen.findByRole("button", { name: /^Actions for web/u }));
-    off();
+    expect(cloneButton()).toHaveAttribute("aria-disabled", "true");
+    expect(cloneButton()).toHaveAttribute("data-reason", reason);
     await user.click(screen.getByRole("link", { name: "web" }));
     await user.click(await screen.findByRole("button", { name: "More actions" }));
-    off();
+    expect(cloneButton()).toHaveAttribute("aria-disabled", "true");
+    expect(cloneButton()).toHaveAttribute("data-reason", reason);
   });
 
   it("is not offered before there is a cluster", async () => {

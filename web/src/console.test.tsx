@@ -271,6 +271,12 @@ function serve(): Record<string, Route> {
   return routes;
 }
 
+const machineReads = (): (AbortSignal | null | undefined)[] =>
+  vi
+    .mocked(fetch)
+    .mock.calls.filter(([path]) => typeof path === "string" && /\/clusters\/default\/a\d$/u.test(path))
+    .map(([, init]) => init?.signal);
+
 describe("the console", () => {
   it("shows the running version, and the newest release for those who may upgrade", async () => {
     window.history.replaceState(null, "", "/");
@@ -1317,25 +1323,20 @@ describe("the console", () => {
   it("reads four clusters' machines at a time for search, and stops on close", async () => {
     window.history.replaceState(null, "", "/");
     const routes = serve();
-    const more = ["a1", "a2", "a3", "a4", "a5", "a6"].map((name) => ({ ...base, name }));
+    const more = Array.from(["a1", "a2", "a3", "a4", "a5", "a6"], (name) => ({ ...base, name }));
     routes["GET /api/clusters"] = { body: [...fleet, ...more] };
     for (const c of more) {
       routes[`GET /api/clusters/default/${c.name}`] = held().route;
     }
-    const read = (): (AbortSignal | null | undefined)[] =>
-      vi
-        .mocked(fetch)
-        .mock.calls.filter(([path]) => typeof path === "string" && /\/clusters\/default\/a\d$/u.test(path))
-        .map(([, init]) => init?.signal);
     const user = userEvent.setup({ delay: null });
     renderOpen();
     await screen.findAllByRole("link", { name: /^db/u });
 
     await user.keyboard("{Control>}k{/Control}");
-    await waitFor(() => expect(read()).toHaveLength(4));
+    await waitFor(() => expect(machineReads()).toHaveLength(4));
     await user.keyboard("{Escape}");
 
-    expect(read().map((s) => s?.aborted)).toStrictEqual([true, true, true, true]);
+    expect(machineReads().map((s) => s?.aborted)).toStrictEqual([true, true, true, true]);
   });
 
   it("finds a machine by address and VM ID, and a Proxmox VE node by name", async () => {

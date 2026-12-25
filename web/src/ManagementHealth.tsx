@@ -261,6 +261,10 @@ export function ManagementMark({
   );
 }
 
+export function ManagementLink(): JSX.Element {
+  return <Link to={adminPath("management")}>Management cluster</Link>;
+}
+
 /** FleetFaults lists what is wrong with the management cluster above the fleet, where it blocks every cluster. */
 export function FleetFaults(): JSX.Element | null {
   const { data: h } = usePoll(api.managementHealth, pollIdle, managementKept);
@@ -278,7 +282,7 @@ export function FleetFaults(): JSX.Element | null {
           state={found.some((p) => p.severity === "error") ? "error" : "warning"}
           text={`${found.length} ${found.length === 1 ? "problem" : "problems"}`}
         />{" "}
-        <Link to={adminPath("management")}>Management cluster</Link>
+        <ManagementLink />
       </p>
     );
   }

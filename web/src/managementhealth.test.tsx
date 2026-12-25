@@ -389,8 +389,8 @@ describe("the management cluster's health", () => {
   });
 
   it.each([
-    { applyOff: false, offered: true },
-    { applyOff: true, offered: false },
+    { applyOff: false, offered: true, parts: 2 },
+    { applyOff: true, offered: false, parts: 1 },
   ])("leaves the server's grant to stand, offering to apply only when it can: $offered", async (tc) => {
     const grant = "role mgmt-provisioner-realm on /access/realm/pve to mgmt-provisioner@pve";
     fakeServer({
@@ -418,6 +418,6 @@ describe("the management cluster's health", () => {
     const list = screen.getByRole("list", { name: "Problems" });
     expect(list).toHaveTextContent(grant);
     expect(list).not.toHaveTextContent("the token's user");
-    expect(list.textContent.split("Or apply the management cluster again.")).toHaveLength(tc.offered ? 2 : 1);
+    expect(list.textContent.split("Or apply the management cluster again.")).toHaveLength(tc.parts);
   });
 });
