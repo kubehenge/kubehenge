@@ -81,6 +81,8 @@ type Appliance struct {
 	// NextID reads the datacenter's next-id option as the ticket's user, for the range the
 	// management VMs' IDs are drawn from. Nil keeps the default range.
 	NextID func(ctx context.Context, t *pve.Ticket) (pve.NextID, error)
+	// Reads is what a change of the management nodes reads of Proxmox VE. Nil changes none.
+	Reads NodeReads
 	// Talos reaches the management cluster's nodes for its etcd backups and its first etcd start.
 	// OpenStore opens the backups' target, provisioner.OpenTarget when nil.
 	Talos     TalosAccess
@@ -99,6 +101,10 @@ type Appliance struct {
 	// ExportObjects reads Kubehenge's own objects from the management cluster as a YAML stream, for
 	// the export taken with each snapshot onto the backup volume.
 	ExportObjects func(ctx context.Context) ([]byte, error)
+	// ManagementEtcd reads the management cluster's etcd members afresh, for the check a change of
+	// nodes repeats before it removes anything. found is false where there is no cluster to read.
+	// Nil skips the check.
+	ManagementEtcd func(ctx context.Context) (set provisioner.EtcdSet, found bool, err error)
 	// FreeSpace tells how many bytes may still be written where path is. Nil asks the file system.
 	FreeSpace func(path string) (uint64, error)
 	// CopyCap bounds the appliance's copy of the latest backups, ApplianceCopyCap when 0.
@@ -217,14 +223,14 @@ func (a *Appliance) Current() *JobView {
 // and returns at once. ready is called with the interface's kubeconfig once it succeeds, and the
 // run fails with its error, since the interface cannot use the cluster then. The ticket has to
 // last the whole run, so the caller passes a freshly renewed one.
-func (a *Appliance) Apply(settings *Settings, passphrase string, ticket *pve.Ticket, ready func(ctx context.Context, kubeconfig []byte) error) error {
-	return a.ApplyFrom("", settings, passphrase, ticket, ready)
+func (a *Appliance) Apply(settings *Settings, placed []string, passphrase string, ticket *pve.Ticket, ready func(ctx context.Context, kubeconfig []byte) error) error {
+	return a.ApplyFrom("", settings, placed, passphrase, ticket, ready)
 }
 
 // ApplyFrom is Apply for settings made from the saved ones that stamp names, as SettingsStamp gave
 // it. It starts nothing and returns ErrSettingsChanged when the saved ones are other by then, the
 // check being made under the lock that starts the run. An empty stamp is checked against nothing.
-func (a *Appliance) ApplyFrom(stamp string, settings *Settings, passphrase string, ticket *pve.Ticket, ready func(ctx context.Context, kubeconfig []byte) error) error {
+func (a *Appliance) ApplyFrom(stamp string, settings *Settings, placed []string, passphrase string, ticket *pve.Ticket, ready func(ctx context.Context, kubeconfig []byte) error) error {
 	if a.removalUnfinished() {
 		return ErrRemovalUnfinished
 	}
@@ -235,7 +241,7 @@ func (a *Appliance) ApplyFrom(stamp string, settings *Settings, passphrase strin
 		return err
 	}
 	if was != nil && a.Ready() {
-		if err := s.KeepsFixed(was); err != nil {
+		if err := s.KeepsFixed(was, placed); err != nil {
 			return err
 		}
 	}
@@ -278,13 +284,13 @@ func (a *Appliance) ApplyFrom(stamp string, settings *Settings, passphrase strin
 
 // Check validates settings as Apply would, against the running management cluster's too, without
 // starting a run.
-func (a *Appliance) Check(settings *Settings) error {
+func (a *Appliance) Check(settings *Settings, placed []string) error {
 	was := a.SavedSettings()
 	if err := settings.ValidateAgainst(was); err != nil {
 		return err
 	}
 	if was != nil && a.Ready() {
-		return settings.KeepsFixed(was)
+		return settings.KeepsFixed(was, placed)
 	}
 	return nil
 }

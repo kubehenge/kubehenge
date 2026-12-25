@@ -325,6 +325,14 @@
   margin-block: 0;
 }
 
+:is(.wizard.setup, .setup-manage) fieldset.group.node-row.member-nodes {
+  grid-template-columns: repeat(auto-fill, 20rem);
+}
+
+.member-nodes label {
+  white-space: nowrap;
+}
+
 /* On a wide screen a step's short fields sit in two columns. Everything else takes the width. */
 @media (width >= 1600px) {
   .wizard.setup {

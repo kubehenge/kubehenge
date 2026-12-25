@@ -140,6 +140,31 @@ func TestRefreshDropsANodeThatLeftTheCluster(t *testing.T) {
 	}
 }
 
+func TestRefreshKeepsTheFallbackThatAnswersForADeadPrimary(t *testing.T) {
+	t.Parallel()
+	a, ticket := clusterOf(t, func() (int, []map[string]any) {
+		return http.StatusOK, []map[string]any{nodeEntry("b", "127.0.0.1", 1)}
+	})
+	up := a.ProxmoxURL
+	a.ProxmoxURL = "https://" + deadNode(t)
+	save(t, a, map[string]string{"b": up})
+	t.Cleanup(func() {
+		if err := pve.SetFallbacks(a.ProxmoxURL, nil); err != nil {
+			t.Error(err)
+		}
+	})
+	if err := a.UseFallbacks(); err != nil {
+		t.Fatal(err)
+	}
+	a.refreshFallbacks(t.Context(), ticket)
+	if got := saved(t, a); got["b"] != up {
+		t.Errorf("saved %v", got)
+	}
+	if got := pve.Fallback(a.ProxmoxURL); got != up {
+		t.Errorf("the fallback in use is %q, want %q", got, up)
+	}
+}
+
 func TestRefreshLeavesTheFileAloneWhereProxmoxVERefusesTheList(t *testing.T) {
 	t.Parallel()
 	a, ticket := clusterOf(t, func() (int, []map[string]any) { return http.StatusForbidden, nil })

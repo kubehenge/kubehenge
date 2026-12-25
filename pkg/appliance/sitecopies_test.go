@@ -74,7 +74,7 @@ func TestASaveThatKeepsTheSiteCAKeepsTheCopiesTheOtherHostsNeed(t *testing.T) {
 	a.SiteChains = fakeChains(nil)
 	apply := func(s *Settings) *JobView {
 		t.Helper()
-		if err := a.Apply(s, "correct horse battery staple", ticket(), func(_ context.Context, k []byte) error { ready <- k; return nil }); err != nil {
+		if err := a.Apply(s, nil, "correct horse battery staple", ticket(), func(_ context.Context, k []byte) error { ready <- k; return nil }); err != nil {
 			t.Fatal(err)
 		}
 		j := waitFor(t, a)

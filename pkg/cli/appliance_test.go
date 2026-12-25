@@ -617,6 +617,21 @@ func TestApplianceEtcdBackupsRecover(t *testing.T) {
 	}
 }
 
+func TestApplianceEtcdBackupsRecoverSendsTheNodes(t *testing.T) {
+	t.Parallel()
+	f := newFakeInterface(t)
+	if _, err := f.run(f.args("admin@pve", "etcd-backups", "recover", "--nodes", "pve1,pve2", "--passphrase-file", writeTemp(t, "right"))...); err != nil {
+		t.Fatal(err)
+	}
+	got, ok := f.bodies["POST /api/appliance/etcd-backups/recover"]["nodes"].([]any)
+	if !ok || len(got) != 2 || got[0] != "pve1" || got[1] != "pve2" {
+		t.Errorf("recover sent nodes %v", got)
+	}
+	if _, sent := f.bodies["POST /api/appliance/etcd-backups/recover"]["confirm"]; sent {
+		t.Error("recover sent confirm, which the interface refuses as an unknown field")
+	}
+}
+
 func TestApplianceEtcdBackupsShowTheVolume(t *testing.T) {
 	t.Parallel()
 	last := time.Date(2027, 3, 1, 12, 0, 0, 0, time.UTC)

@@ -117,6 +117,8 @@ The backup volume is the disk of a stopped VM, `kubehenge-backups`, outside the 
 
 The appliance alone sets each management node's `topology.kubernetes.io/zone` label, to the Proxmox VE node its VM runs on. It reads that with a read-only token on the management pool, after each apply and before each backup. A node whose VM it cannot find keeps its label. A node restart never puts back an old label.
 
+A management node stays on the Proxmox VE node its VM runs on. Two cases change that. A node that left the Proxmox VE cluster (`pvecm delnode`) is gone for good: the run forgets what OpenTofu holds there, and the node's VM is made again on the node the list names, joining etcd under its old name. A node that is only offline is still a cluster member and is waited for. The other case is one planned move per apply, never of the first node, from a host with several management nodes to one with none, which migrates the running VM. Both go through the same apply, and etcd must be healthy first.
+
 A restore of a kubeadm, RKE2 or k3s cluster from the volume first checks the snapshot whole, as `etcdutl snapshot status` does. The controller then starts a pod of Kubehenge's image on the first control-plane node and streams the snapshot to it through the cluster's API server. Nothing stops until the node holds the snapshot in full and checked. The restore then runs as from a bucket ([clusters.md](clusters.md#on-the-backup-volume)).
 
 ## ClusterClasses
