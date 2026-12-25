@@ -162,7 +162,8 @@ jobs:
 
       # The release pull request runs no end-to-end lane. The newest finished run of e2e.yml on
       # main that qualifies must have passed, on the tagged commit or on an earlier one that the
-      # release commit changes only by its version, changelog and fragments. Its e2e job says
+      # release commit changes only by its version, changelog, fragments and the release's own
+      # workflows, their page and their test, which no lane uses. Its e2e job says
       # whether it passed, as for a pull request: each lane counts by its last try, while a failed
       # earlier try marks the whole run as failed. A run the schedule started qualifies. A run
       # dispatched by hand qualifies only if it ran the lanes of the newest scheduled run, so a
@@ -210,6 +211,8 @@ jobs:
           for path in ${files:-}; do
             case $path in
               charts/kubehenge/Chart.yaml | docs/changelog.md | docs/changes/*) ;;
+              docs/releasing.md | test/unit/release-permissions.sh) ;;
+              .github/workflows/release.yml | .github/workflows/release-build.yml) ;;
               *) fail "${GITHUB_SHA} changes $path since the nightly run $url on $nightly" ;;
             esac
           done
