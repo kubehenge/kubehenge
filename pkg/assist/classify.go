@@ -48,13 +48,14 @@ var queried = regexp.MustCompile(`://\S*[?#]`)
 // Classify lists what a change from before to after does, or what creating after does where there
 // is no before. class gives the variables' and timeouts' defaults. What no rule names, and anything
 // without a class, counts as trusted.
-func Classify(before, after *clusterv1.Cluster, class *clusterv1.ClusterClass) []Change {
+// The site's registry mirrors, like the class, are what a new cluster may take without trusting anything.
+func Classify(before, after *clusterv1.Cluster, class *clusterv1.ClusterClass, mirrors ...provisioner.RegistryMirror) []Change {
 	if class == nil {
-		return append(Classify(before, after, &clusterv1.ClusterClass{}),
+		return append(Classify(before, after, &clusterv1.ClusterClass{}, mirrors...),
 			Change{Action: actionTrust, Field: "class", Old: changedValue, New: changedValue})
 	}
 	if before == nil {
-		return created(after, class)
+		return created(after, class, mirrors)
 	}
 	c := &classifier{before: before, after: after, class: class, schemas: map[string]*clusterv1.JSONSchemaProps{}}
 	for i := range class.Spec.Variables {
@@ -74,9 +75,9 @@ func Classify(before, after *clusterv1.Cluster, class *clusterv1.ClusterClass) [
 }
 
 // created lists a creation: what it trusts or loses, against what every new cluster has to give.
-func created(after *clusterv1.Cluster, class *clusterv1.ClusterClass) []Change {
+func created(after *clusterv1.Cluster, class *clusterv1.ClusterClass, mirrors []provisioner.RegistryMirror) []Change {
 	out := []Change{{Action: actionCreate, Field: "cluster", Old: noValue, New: after.Name}}
-	for _, change := range Classify(baseline(after, class), after, class) {
+	for _, change := range Classify(baseline(after, class, mirrors), after, class) {
 		if change.Action == actionTrust || change.Lost {
 			change.Credential = false
 			out = append(out, change)
@@ -85,9 +86,8 @@ func created(after *clusterv1.Cluster, class *clusterv1.ClusterClass) []Change {
 	return out
 }
 
-// baseline is a cluster that asks for nothing: its class, its creator's marks and the known fields
-// of its network, which no default gives.
-func baseline(after *clusterv1.Cluster, class *clusterv1.ClusterClass) *clusterv1.Cluster {
+// baseline is a cluster that asks for nothing beyond what given answers.
+func baseline(after *clusterv1.Cluster, class *clusterv1.ClusterClass, mirrors []provisioner.RegistryMirror) *clusterv1.Cluster {
 	b := &clusterv1.Cluster{}
 	b.Spec.Topology.ClassRef = after.Spec.Topology.ClassRef
 	b.Annotations = map[string]string{}
@@ -97,15 +97,36 @@ func baseline(after *clusterv1.Cluster, class *clusterv1.ClusterClass) *clusterv
 		}
 	}
 	for _, v := range after.Spec.Topology.Variables {
-		for _, s := range class.Spec.Variables {
-			if v.Name == "network" && s.Name == v.Name {
-				value := jsonOf(known(&s.Schema.OpenAPIV3Schema, decode(v.Value.Raw)))
-				b.Spec.Topology.Variables = append(b.Spec.Topology.Variables,
-					clusterv1.ClusterVariable{Name: v.Name, Value: apiextensionsv1.JSON{Raw: []byte(value)}})
-			}
+		if value, ok := given(v, class, mirrors); ok {
+			b.Spec.Topology.Variables = append(b.Spec.Topology.Variables,
+				clusterv1.ClusterVariable{Name: v.Name, Value: apiextensionsv1.JSON{Raw: []byte(jsonOf(value))}})
 		}
 	}
 	return b
+}
+
+// given is what of a variable a new cluster takes from its class or site: the known fields of its
+// network, a backup target the class names and the site's own mirrors.
+func given(v clusterv1.ClusterVariable, class *clusterv1.ClusterClass, mirrors []provisioner.RegistryMirror) (any, bool) {
+	value := decode(v.Value.Raw)
+	switch v.Name {
+	case "network":
+		for i := range class.Spec.Variables {
+			if s := &class.Spec.Variables[i]; s.Name == v.Name {
+				return known(&s.Schema.OpenAPIV3Schema, value), true
+			}
+		}
+	case "backups", "etcdSnapshots":
+		m, ok := value.(map[string]any)
+		// A class whose targets do not read names none.
+		targets, err := provisioner.BackupTargets(class)
+		if ok && err == nil && slices.ContainsFunc(targets, func(t provisioner.BackupTarget) bool { return t.Name != "" && m["target"] == t.Name }) {
+			return map[string]any{"target": m["target"]}, true
+		}
+	case registryMirrorsVariable:
+		return value, len(mirrors) > 0 && reflect.DeepEqual(value, decode([]byte(jsonOf(mirrors))))
+	}
+	return nil, false
 }
 
 // known is value without the fields its schema does not name.

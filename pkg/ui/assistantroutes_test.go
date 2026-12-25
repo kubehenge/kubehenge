@@ -117,7 +117,7 @@ func TestRaisingNeedsAFreshSignIn(t *testing.T) {
 	for _, rec := range []*httptest.ResponseRecorder{
 		b.do("POST", "/api/assistants", newGrantBody(h, assist.Approval)),
 		b.do("PUT", path, `{"switches":{"add_nodes":"allowed"}}`),
-		b.do("PUT", "/api/assistants/policy", `{"forbidAllowed":true}`),
+		b.do("PUT", "/api/assistants/policy", `{"forbidAllowed":false}`),
 	} {
 		expect(t, rec, http.StatusForbidden)
 		if !strings.Contains(rec.Body.String(), `"code":"sign-in-again"`) {
@@ -125,7 +125,9 @@ func TestRaisingNeedsAFreshSignIn(t *testing.T) {
 		}
 	}
 	expect(t, b.do("PUT", path, `{"switches":{"add_nodes":"off"}}`), http.StatusOK)
+	expect(t, b.do("PUT", "/api/assistants/policy", `{"forbidAllowed":true}`), http.StatusNoContent)
 	b.signIn("admin@pve")
+	expect(t, b.do("PUT", "/api/assistants/policy", `{"forbidAllowed":false}`), http.StatusNoContent)
 	expect(t, b.do("PUT", path, `{"switches":{"add_nodes":"allowed"}}`), http.StatusOK)
 }
 

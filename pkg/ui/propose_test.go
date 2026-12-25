@@ -2,8 +2,11 @@ package ui
 
 import (
 	"encoding/json"
+	"log/slog"
 	"net/http"
 	"net/netip"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -11,6 +14,8 @@ import (
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	"github.com/kubehenge/kubehenge/pkg/appliance"
+	"github.com/kubehenge/kubehenge/pkg/assist"
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
 	"github.com/kubehenge/kubehenge/pkg/pve"
 )
@@ -65,6 +70,49 @@ func TestProposalWithOneChoiceOfEachIsAcceptedByCreate(t *testing.T) {
 		t.Fatal(err)
 	}
 	expect(t, b.do("POST", "/api/clusters", string(request)), http.StatusCreated)
+}
+
+func TestAnOrdinaryProposalIsClassedAsCreationAlone(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.accounts.nodes = []pve.Node{{Node: "pve1", Online: true, MaxMemory: 256 << 30}}
+	h.accounts.bridgeList = []pve.Bridge{{Bridge: "vmbr0", Node: "pve1", CIDR: "10.0.0.5/24", Gateway: "10.0.0.1"}}
+	h.server.Probe = (&answeringOn{}).probe
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "management"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	saved := `{"registryMirrors":{"docker.io":["https://hub.example"]}}`
+	if err := os.WriteFile(filepath.Join(dir, "management", "settings.json"), []byte(saved), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h.server.Appliance = &appliance.Appliance{Dir: dir, Log: slog.New(slog.DiscardHandler)}
+	var chart []clusterv1.ClusterClass
+	if err := json.Unmarshal(demoClassesJSON, &chart); err != nil {
+		t.Fatal(err)
+	}
+	class := &clusterv1.ClusterClass{}
+	if err := h.kube.Get(t.Context(), client.ObjectKey{Namespace: "kubehenge-system", Name: "kubehenge-rke2"}, class); err != nil {
+		t.Fatal(err)
+	}
+	class.Spec.Variables = chart[slices.IndexFunc(chart, func(c clusterv1.ClusterClass) bool { return c.Name == class.Name })].Spec.Variables
+	class.Annotations[provisioner.BackupTargetsAnnotation] = `[{"name":"store","bucket":"backups"}]`
+	if err := h.kube.Update(t.Context(), class); err != nil {
+		t.Fatal(err)
+	}
+	b := h.browser()
+	b.signIn("dev@pve")
+	v := propose(t, b, "")
+	for name, want := range map[string]string{"rancher": "false", "backups": "store", "etcdSnapshots": "store", "registryMirrors": "hub.example"} {
+		if !strings.Contains(string(v.Cluster.Variables[name]), want) {
+			t.Fatalf("%s = %s, want %s in it", name, v.Cluster.Variables[name], want)
+		}
+	}
+	made := h.server.newCluster(user{ticket: &pve.Ticket{Username: "dev@pve"}}, &v.Cluster)
+	site := provisioner.RegistryMirror{Registry: "docker.io", Endpoints: []string{"https://hub.example"}}
+	if got := assist.Classify(nil, made, class, site); len(got) != 1 || got[0].Action != "create_cluster" {
+		t.Errorf("classed as %+v", got)
+	}
 }
 
 func TestProposalAsksWhichStorage(t *testing.T) {

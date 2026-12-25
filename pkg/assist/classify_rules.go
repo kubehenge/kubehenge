@@ -19,6 +19,8 @@ const (
 	actionCreate   = "create_cluster"
 )
 
+const registryMirrorsVariable = "registryMirrors"
+
 // rule classes one field of a variable.
 type rule struct {
 	judge func(was, is any) Change
@@ -30,7 +32,7 @@ type rule struct {
 
 // listKeys name the entries of the lists that are compared entry by entry.
 var listKeys = map[string][]string{
-	"registryMirrors":                         {"registry"},
+	registryMirrorsVariable:                   {"registry"},
 	"logs.outputs":                            {"name"},
 	"monitoring.alertReceivers":               {"type"},
 	"nodeCustomisation.files":                 {"path"},
@@ -46,7 +48,7 @@ var listKeys = map[string][]string{
 }
 
 // orderedLists are tried or run in their order, or their first entry counts.
-var orderedLists = []string{"nodeCustomisation.commands", "registryMirrors.endpoints", "securityGroups", "oidc"}
+var orderedLists = []string{"nodeCustomisation.commands", registryMirrorsVariable + ".endpoints", "securityGroups", "oidc"}
 
 func verdict(action string) func(any, any) Change {
 	return func(any, any) Change { return Change{Action: action} }
@@ -209,7 +211,7 @@ func fieldRules() map[string]rule {
 		nodeCustomisation.files.permissions nodeCustomisation.files.roles nodeCustomisation.files.secret.key
 		nodeCustomisation.files.secret.name nodeCustomisation.kubeletArgs.name nodeCustomisation.schedulerArgs.name
 		oidc.clientID oidc.groupsClaim oidc.groupsPrefix oidc.scopes oidc.usernameClaim oidc.usernamePrefix rancher.hostname
-		rancher.install rancher.register registryMirrors.endpoints registryMirrors.registry releaseMirror.url`)
+		rancher.install registryMirrors.endpoints registryMirrors.registry releaseMirror.url`)
 	class(secret, `
 		certificates.acme.caBundle certificates.acme.externalAccountBinding.keyID certificates.dns01.route53.accessKeyID
 		gitops.repository.caBundle logs.outputs.caBundle nodeCustomisation.apiServerArgs.value nodeCustomisation.auditPolicy.policy
@@ -217,6 +219,14 @@ func fieldRules() map[string]rule {
 		nodeCustomisation.kubeletArgs.value nodeCustomisation.schedulerArgs.value nodeCustomisationRevision.controlPlane
 		nodeCustomisationRevision.worker oidc.certificateAuthority registryMirrors.caBundle releaseMirror.caBundle siteCAs
 		trustedCAs`)
+
+	// Registering with nobody trusts nobody.
+	class(rule{judge: func(_, is any) Change {
+		if is == true {
+			return trusted.judge(nil, is)
+		}
+		return setting.judge(nil, is)
+	}}, "rancher.register")
 
 	class(sends(authenticates), "logs.outputs.endpoint monitoring.remoteWrite.url monitoring.externalAlertmanagers.urls")
 	class(sends(func(parent, _ map[string]any) bool { return parent["username"] != nil }), "monitoring.alertReceivers.smarthost")

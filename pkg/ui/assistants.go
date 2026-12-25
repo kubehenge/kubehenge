@@ -503,7 +503,7 @@ func (s *Server) setAssistantPolicy(w http.ResponseWriter, r *http.Request, u us
 	var req struct {
 		ForbidAllowed bool `json:"forbidAllowed"`
 	}
-	if !readJSON(w, r, &req) || !s.require(w, r, u, "/", setupPrivileges...) || !s.fresh(w, u) {
+	if !readJSON(w, r, &req) || !s.require(w, r, u, "/", setupPrivileges...) || !req.ForbidAllowed && !s.fresh(w, u) {
 		return
 	}
 	if err := s.forbidAllowed(r.Context(), req.ForbidAllowed); err != nil {

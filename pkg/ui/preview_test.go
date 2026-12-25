@@ -124,6 +124,26 @@ func versions(t *testing.T, h *harness) []string {
 	return out
 }
 
+func TestPreviewOfDeletingAClusterLosesVolumeSnapshotsWhateverTheSettings(t *testing.T) {
+	t.Parallel()
+	h, _ := onTheVolume(t)
+	c := h.cluster()
+	settled(c, time.Date(2026, 10, 13, 8, 0, 0, 0, time.UTC))
+	for i := range c.Spec.Topology.Variables {
+		if c.Spec.Topology.Variables[i].Name == "etcdSnapshots" {
+			c.Spec.Topology.Variables[i].Value.Raw = []byte(`{"enabled":false}`)
+		}
+	}
+	if err := h.kube.Update(t.Context(), c); err != nil {
+		t.Fatal(err)
+	}
+	u := previewUser(t, h.harness, "admin@pve")
+	p := mustPreview(t)(h.server.previewDeleteCluster(t.Context(), u, client.ObjectKeyFromObject(c), &confirmRequest{DeleteEtcdSnapshots: true}))
+	if !has(p.Lost, "Snapshot", h.name) || has(p.Kept, "Snapshot", h.name) {
+		t.Errorf("kept %+v, lost %+v", p.Kept, p.Lost)
+	}
+}
+
 func TestPreviewOfDeletingAClusterListsWhatGoesAndWhatStays(t *testing.T) {
 	t.Parallel()
 	h, key := previewHarness(t, nil)

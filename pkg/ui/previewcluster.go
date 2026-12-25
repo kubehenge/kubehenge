@@ -3,6 +3,7 @@ package ui
 import (
 	"cmp"
 	"context"
+	"errors"
 	"net/http"
 	"strconv"
 	"strings"
@@ -291,21 +292,28 @@ func (s *Server) previewDeleteCluster(ctx context.Context, u user, key client.Ob
 	}
 	s.previewVolumes(ctx, u, p, c)
 	s.previewClusterBackups(ctx, u, p, c)
-	if settings, _ := provisioner.EtcdSnapshotsOf(c); settings.Enabled {
-		snapshots, err := s.listSnapshots(ctx, u, c, settings.Target)
-		if err != nil {
-			p.note(warnUnread, "Etcd snapshots not read")
-		}
-		for i := range snapshots {
-			p.readValue("Snapshot", snapshots[i].Name, snapshots[i])
-			if req.DeleteEtcdSnapshots && settings.Target == provisioner.VolumeTarget {
-				p.lose("Snapshot", snapshots[i].Name)
-			} else {
-				p.keep("Snapshot", snapshots[i].Name)
-			}
-		}
+	settings, _ := provisioner.EtcdSnapshotsOf(c)
+	// The deletion empties the cluster's folder on the backup volume, whatever the settings say now.
+	if req.DeleteEtcdSnapshots {
+		s.previewSnapshots(ctx, u, p, c, provisioner.VolumeTarget, p.lose)
+	}
+	if settings.Enabled && (!req.DeleteEtcdSnapshots || settings.Target != provisioner.VolumeTarget) {
+		s.previewSnapshots(ctx, u, p, c, settings.Target, p.keep)
 	}
 	return p.done()
+}
+
+// previewSnapshots lists one target's snapshots and gives each its fate.
+func (s *Server) previewSnapshots(ctx context.Context, u user, p *preview, c *clusterv1.Cluster, target string, fate func(kind, name string)) {
+	snapshots, err := s.listSnapshots(ctx, u, c, target)
+	// The keys are made with the first snapshot.
+	if err != nil && !errors.Is(err, provisioner.ErrNoBackupKeys) {
+		p.note(warnUnread, "Etcd snapshots not read")
+	}
+	for i := range snapshots {
+		p.readValue("Snapshot", snapshots[i].Name, snapshots[i])
+		fate("Snapshot", snapshots[i].Name)
+	}
 }
 
 func (s *Server) previewVolumes(ctx context.Context, u user, p *preview, c *clusterv1.Cluster) {

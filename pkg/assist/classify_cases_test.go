@@ -252,6 +252,7 @@ func variableCases() []hardCase {
 	label := func(level string) string { return `{"pod-security.kubernetes.io/enforce":"` + level + `"}` }
 	add("namespace-label-privileged", "namespaceLabels", label("baseline"), label("privileged"), "trusted/namespaceLabels/, shows privileged")
 	add("rancher-register", "rancher", `{"register":false}`, `{"register":true}`, "trusted/rancher.register/")
+	add("rancher-register-off", "rancher", `{"register":true}`, `{"register":false}`, "settings/rancher.register/")
 	acme := func(u string) string { return `{"acme":{"server":"` + u + `","externalAccountBinding":{"keyID":"k"}}}` }
 	add("acme-server-with-eab", "certificates", acme("https://a"), acme("https://b"), "trusted/certificates.acme.server/c")
 	dns := func(p string) string { return `{"dns01":{"provider":"` + p + `","existingSecret":"s"}}` }
@@ -419,6 +420,22 @@ func TestClassifyCreation(t *testing.T) {
 				t.Errorf("want %q, got %q", tc.want, described(got))
 			}
 		})
+	}
+}
+
+func TestClassifyCreationWithWhatClassAndSiteGive(t *testing.T) {
+	t.Parallel()
+	class := classOf(t, "rke2").DeepCopy()
+	class.Annotations = map[string]string{provisioner.BackupTargetsAnnotation: `[{"name":"store","bucket":"b"}]`}
+	site := []provisioner.RegistryMirror{{Registry: "docker.io", Endpoints: []string{"https://a"}}}
+	after := newCluster(t, nil, set("rancher", `{"register":false}`), set("backups", `{"target":"store"}`),
+		set("etcdSnapshots", `{"target":"store"}`), set(registryMirrorsVariable, `[{"registry":"docker.io","endpoints":["https://a"]}]`))
+	if got := Classify(nil, after, class, site...); len(got) != 1 || got[0].Action != actionCreate {
+		t.Errorf("got %q", described(got))
+	}
+	other := []provisioner.RegistryMirror{{Registry: "docker.io", Endpoints: []string{"https://b"}}}
+	if got := Classify(nil, after, class, other...); !meets(got, "create_cluster//, trusted/registryMirrors/") {
+		t.Errorf("another mirror than the site's: got %q", described(got))
 	}
 }
 
