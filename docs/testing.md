@@ -383,7 +383,7 @@ CI runs the end-to-end tier with Proxmox VE in a container (`.github/workflows/e
 
 ### Behind TLS inspection and proxies
 
-Four options put the guests behind mitmproxy (`test/e2e/ci/egress.sh`). The appliance and the workload tests take one each, after a `+`. The runner's rules touch only the guests' bridge, and they go when the test ends.
+Four options put the guests behind mitmproxy (`test/e2e/ci/egress.sh`). The appliance and the workload tests take one each, after a `+`. The runner's rules touch only the guests' bridge, and they go when the test ends. mitmproxy streams bodies over 1 MiB, so that image layers do not fill the runner's memory.
 
 - `+tls-inspection`: nft redirects the guests' port 443 to mitmproxy in transparent mode, which re-signs each connection with an intermediate and sends it in the chain. The Site CA is the root alone, whose name the intermediate gives in another string encoding (`test/e2e/tlsca`). Plain HTTP and DNS go as before.
 - `+tls-inspection-recovery`: the appliance's own store holds a copy of the proxy's root that Go links its intermediate to. A Site CA of another root must be refused before any Apply, naming the root. The first setup then lacks the Site CA and must fail with the interface naming a certificate a node rejected. The same setup with the CA then finishes with no node touched.
