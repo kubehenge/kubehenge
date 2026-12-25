@@ -45,6 +45,8 @@ type preview struct {
 	Changes  []previewChange  `json:"changes,omitempty"`
 	Warnings []previewWarning `json:"warnings,omitempty"`
 	err      error
+	// generation is a changed cluster's, which the change is sent with.
+	generation int64
 }
 
 // previewObject is one object the preview read, as it was then.

@@ -1,0 +1,222 @@
+package assist
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+)
+
+// Args is what a change tool call names.
+type Args struct {
+	Namespace string `json:"namespace,omitempty"`
+	Cluster   string `json:"cluster,omitempty"`
+	Machine   string `json:"machine,omitempty"`
+	Backup    string `json:"backup,omitempty"`
+	Snapshot  string `json:"snapshot,omitempty"`
+	Version   string `json:"version,omitempty"`
+	VMID      int    `json:"vmid,omitempty"`
+	// Undo resumes, uncordons, lifts a silence or removes a release pin.
+	Undo bool `json:"undo,omitempty"`
+	// Step picks between the two things a tool does: "addon-changes" or "removed-snapshots".
+	Step string `json:"step,omitempty"`
+	// Body holds the settings of the change.
+	Body json.RawMessage `json:"body,omitempty"`
+}
+
+// Replay is a tool call as the request the interface's pages would send.
+type Replay struct {
+	Method string
+	// Route is the method and pattern the request matches.
+	Route  string
+	Path   string
+	Values map[string]string
+	Body   json.RawMessage
+	// Confirm is the name the page has its user type, which the body repeats.
+	Confirm string
+}
+
+// ErrNoReplay says that the tool cannot be asked for in this way.
+var ErrNoReplay = errors.New("this cannot be asked for by an assistant")
+
+type replayed struct {
+	method, pattern string
+	// confirm is the path value or body field the user types to confirm.
+	confirm string
+	// fill are the body fields taken from the arguments.
+	fill []string
+	// body passes the call's settings on.
+	body bool
+}
+
+const (
+	clusterPattern = "/api/clusters/{namespace}/{name}"
+	machinePattern = clusterPattern + "/machines/{machine}"
+)
+
+var (
+	patched = replayed{method: http.MethodPatch, pattern: clusterPattern, body: true}
+	replays = map[string]replayed{
+		"pause_or_resume_cluster":        {method: http.MethodPatch, pattern: clusterPattern, fill: []string{"paused"}},
+		"add_nodes":                      patched,
+		"remove_nodes":                   patched,
+		"remove_nodes/machine":           {method: http.MethodDelete, pattern: machinePattern},
+		"upgrade_cluster":                {method: http.MethodPatch, pattern: clusterPattern, fill: []string{"version"}},
+		"change_settings":                patched,
+		"change_lossy_settings":          patched,
+		"change_trusted_settings":        patched,
+		"cordon_machine":                 {method: http.MethodPut, pattern: machinePattern + "/cordon"},
+		"cordon_machine/undo":            {method: http.MethodDelete, pattern: machinePattern + "/cordon"},
+		"silence_alerts":                 {method: http.MethodPut, pattern: clusterPattern + "/silence", body: true},
+		"silence_alerts/undo":            {method: http.MethodDelete, pattern: clusterPattern + "/silence"},
+		"silence_alerts/machine":         {method: http.MethodPut, pattern: machinePattern + "/silence", body: true},
+		"silence_alerts/machine/undo":    {method: http.MethodDelete, pattern: machinePattern + "/silence"},
+		"defragment_etcd":                {method: http.MethodPost, pattern: clusterPattern + "/etcd-defrag"},
+		"test_notifications":             {method: http.MethodPost, pattern: "/api/notifications/test"},
+		"back_up_cluster":                {method: http.MethodPost, pattern: clusterPattern + "/backups"},
+		"take_etcd_snapshot":             {method: http.MethodPost, pattern: clusterPattern + "/etcd-snapshots"},
+		"snapshot_management_cluster":    {method: http.MethodPost, pattern: "/api/appliance/etcd-backups/snapshots"},
+		"continue_upgrade":               {method: http.MethodDelete, pattern: clusterPattern + "/talos-upgrade-failure"},
+		"continue_upgrade/addon-changes": {method: http.MethodPost, pattern: clusterPattern + "/addon-changes"},
+		"reboot_machine":                 {method: http.MethodPost, pattern: machinePattern + "/reboot"},
+		"replace_machine":                {method: http.MethodPut, pattern: machinePattern + "/replacement"},
+		"delete_cluster":                 {method: http.MethodDelete, pattern: clusterPattern, confirm: "name", body: true},
+		"delete_backup":                  {method: http.MethodDelete, pattern: clusterPattern + "/backups/{backup}", confirm: "backup"},
+		"delete_backup/removed-snapshots": {
+			method: http.MethodDelete, pattern: "/api/removed-etcd-snapshots/{namespace}/{name}", confirm: "name",
+		},
+		"restore_backup":            {method: http.MethodPost, pattern: clusterPattern + "/restores", body: true},
+		"restore_etcd":              {method: http.MethodPost, pattern: clusterPattern + "/etcd-restores", confirm: "name", fill: []string{"snapshot"}},
+		"recover_control_plane":     {method: http.MethodPost, pattern: clusterPattern + "/control-plane-recovery", confirm: "name", fill: []string{"machine"}},
+		"forget_machine":            {method: http.MethodPut, pattern: machinePattern + "/forgotten", confirm: "machine"},
+		"abandon_deletion":          {method: http.MethodPost, pattern: clusterPattern + "/abandon-deletion", confirm: "name"},
+		"rotate_deploy_key":         {method: http.MethodPost, pattern: clusterPattern + "/gitops/rotate-key"},
+		"set_release_pin":           {method: http.MethodPost, pattern: "/api/release-pins", body: true},
+		"set_release_pin/undo":      {method: http.MethodDelete, pattern: "/api/release-pins/{version}"},
+		"upgrade_appliance":         {method: http.MethodPost, pattern: "/api/appliance/upgrades", fill: []string{"version"}},
+		"set_appliance_upgrades":    {method: http.MethodPut, pattern: "/api/appliance/upgrades/settings", body: true},
+		"change_management_cluster": {method: http.MethodPost, pattern: "/api/setup", body: true},
+		"build_template":            {method: http.MethodPost, pattern: "/api/templates", body: true},
+		"roll_out_template":         {method: http.MethodPost, pattern: "/api/templates/{vmid}/rollout"},
+		"delete_template":           {method: http.MethodDelete, pattern: "/api/templates/{vmid}"},
+		"add_appliance_backup":      {method: http.MethodPost, pattern: "/api/appliance/backup-job"},
+	}
+)
+
+// Canonical is the arguments in one spelling, the same for the same call.
+func (a *Args) Canonical() (json.RawMessage, error) {
+	c := *a
+	if len(c.Body) > 0 {
+		var body map[string]any
+		if err := decodeOne(c.Body, &body); err != nil {
+			return nil, err
+		}
+		raw, err := json.Marshal(body)
+		if err != nil {
+			return nil, fmt.Errorf("writing the settings: %w", err)
+		}
+		c.Body = raw
+	}
+	raw, err := json.Marshal(c)
+	if err != nil {
+		return nil, fmt.Errorf("writing the arguments: %w", err)
+	}
+	return raw, nil
+}
+
+// decodeOne reads the settings, keeping numbers as they were written.
+func decodeOne(raw json.RawMessage, into *map[string]any) error {
+	d := json.NewDecoder(bytes.NewReader(raw))
+	d.UseNumber()
+	if err := d.Decode(into); err != nil {
+		return fmt.Errorf("%w: the settings are not an object", ErrNoReplay)
+	}
+	return nil
+}
+
+func (a *Args) variant(action string) string {
+	key := action
+	if action == "silence_alerts" && a.Machine != "" || action == "remove_nodes" && a.Machine != "" {
+		key += "/machine"
+	}
+	if a.Undo && action != pauseAction {
+		key += "/undo"
+	}
+	if a.Step != "" {
+		key += "/" + a.Step
+	}
+	return key
+}
+
+// ReplayOf is the request a call of the action stands for.
+func ReplayOf(action string, a *Args) (Replay, error) {
+	r, ok := replays[a.variant(action)]
+	if !ok {
+		return Replay{}, ErrNoReplay
+	}
+	vmid := ""
+	if a.VMID > 0 {
+		vmid = strconv.Itoa(a.VMID)
+	}
+	given := map[string]string{
+		"namespace": a.Namespace, "name": a.Cluster, "machine": a.Machine, "backup": a.Backup,
+		"version": a.Version, "vmid": vmid,
+	}
+	out := Replay{Method: r.method, Route: r.method + " " + r.pattern, Values: map[string]string{}}
+	parts := strings.Split(r.pattern, "/")
+	for i, part := range parts {
+		key, ok := strings.CutPrefix(part, "{")
+		if !ok {
+			continue
+		}
+		key = strings.TrimSuffix(key, "}")
+		value := given[key]
+		if value == "" || value == "." || value == ".." || strings.Contains(value, "/") {
+			return Replay{}, fmt.Errorf("%w: %s is missing or not a name", ErrNoReplay, key)
+		}
+		out.Values[key] = value
+		parts[i] = url.PathEscape(value)
+	}
+	out.Path = strings.Join(parts, "/")
+	body, err := r.bodyOf(a, out.Values)
+	if err != nil {
+		return Replay{}, err
+	}
+	out.Body, out.Confirm = body, out.Values[r.confirm]
+	return out, nil
+}
+
+// bodyOf is the request's body, nil when it has none.
+func (r *replayed) bodyOf(a *Args, values map[string]string) (json.RawMessage, error) {
+	body := map[string]any{}
+	if len(a.Body) > 0 {
+		if !r.body {
+			return nil, fmt.Errorf("%w: it takes no settings", ErrNoReplay)
+		}
+		if err := decodeOne(a.Body, &body); err != nil {
+			return nil, err
+		}
+	}
+	from := map[string]any{"paused": !a.Undo, "version": a.Version, "snapshot": a.Snapshot, "machine": a.Machine}
+	for _, field := range r.fill {
+		if from[field] == "" {
+			return nil, fmt.Errorf("%w: %s is missing", ErrNoReplay, field)
+		}
+		body[field] = from[field]
+	}
+	if r.confirm != "" {
+		body["confirm"] = values[r.confirm]
+	}
+	if len(body) == 0 && !r.body {
+		return nil, nil
+	}
+	raw, err := json.Marshal(body)
+	if err != nil {
+		return nil, fmt.Errorf("writing the settings: %w", err)
+	}
+	return raw, nil
+}

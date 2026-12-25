@@ -1,0 +1,854 @@
+package ui
+
+import (
+	"bytes"
+	"cmp"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	"github.com/kubehenge/kubehenge/pkg/appliance"
+	"github.com/kubehenge/kubehenge/pkg/assist"
+	"github.com/kubehenge/kubehenge/pkg/notify"
+	"github.com/kubehenge/kubehenge/pkg/provisioner"
+	"github.com/kubehenge/kubehenge/pkg/pve"
+	"github.com/kubehenge/kubehenge/pkg/release"
+)
+
+const (
+	// requestWait is how long one read of a request waits for it to end.
+	requestWait = 45 * time.Second
+	actTimeout  = 5 * time.Minute
+
+	assistantsAnnotation = "kubehenge.dev/assistants"
+	assistantsReadOnly   = "read-only"
+	upgradeAppliance     = "upgrade_appliance"
+	replaceMachineAction = "replace_machine"
+	kindSetting          = "Setting"
+	kindClusterClass     = "ClusterClass"
+)
+
+var (
+	errNoAssistants = errors.New("assistants are not set up here")
+	errClusterBusy  = errors.New("the cluster is busy. Approve again once it has finished")
+	errNeedsSecret  = errors.New("this needs a secret. Make the change on its own page")
+)
+
+func (s *Server) requestRoutes(mux router) {
+	mux.HandleFunc("GET /api/assistants/requests", s.signedIn(s.listRequests))
+	mux.HandleFunc("GET /api/assistants/requests/{id}", s.signedIn(s.readRequest))
+	mux.HandleFunc("POST /api/assistants/requests/{id}/approve", s.signedIn(s.approveRequest))
+	mux.HandleFunc("POST /api/assistants/requests/{id}/refuse", s.signedIn(s.refuseRequest))
+	mux.HandleFunc("POST /api/assistants/requests/{id}/withdraw", s.signedIn(s.withdrawRequest))
+}
+
+func readOnlyForAssistants(c *clusterv1.Cluster) bool {
+	return c.Annotations[assistantsAnnotation] == assistantsReadOnly
+}
+
+// AskChange takes a change an assistant asks for, and runs it or keeps it waiting.
+func (s *Server) AskChange(ctx context.Context, grantID, action string, args *assist.Args, reason string) (assist.Request, error) {
+	var none assist.Request
+	store := s.Assistants
+	if store == nil {
+		return none, errNoAssistants
+	}
+	if s.upgrading() {
+		return none, errors.New("Kubehenge is upgrading")
+	}
+	grant, err := store.Grant(ctx, grantID)
+	if err != nil {
+		return none, err //nolint:wrapcheck // the store's own words
+	}
+	rep, err := assist.ReplayOf(action, args)
+	if err != nil {
+		return none, err //nolint:wrapcheck // the replay's own words
+	}
+	canonical, err := args.Canonical()
+	if err != nil {
+		return none, err //nolint:wrapcheck // the replay's own words
+	}
+	u, err := s.grantUser(ctx, store, grant)
+	if err != nil {
+		return none, err
+	}
+	p, secret, no := s.previewReplay(ctx, u, action, &rep)
+	if no != nil {
+		return none, errors.New(no.Message)
+	}
+	d := s.decide(ctx, u, grant, action, p, secret)
+	if d.Verdict == assist.Refuse {
+		return none, errors.New(d.Reason)
+	}
+	digest, raw, err := p.digest()
+	if err != nil {
+		return none, err
+	}
+	q, added, err := store.Submit(ctx, &assist.Request{
+		Grant: grant.ID, Action: action, Args: canonical, Reason: reason, Clusters: p.clusters(),
+		Preview: raw, Digest: digest, NeedsSecret: secret, State: stage(d.Verdict),
+	})
+	switch {
+	case err != nil:
+		if added {
+			_, finished := store.Finish(ctx, q.ID, assist.Failed, err.Error())
+			err = errors.Join(err, finished)
+		}
+		return none, err //nolint:wrapcheck // the store's own words
+	case !added:
+		return q, nil
+	case q.State == assist.Waiting:
+		s.tellWaiting(&q)
+		return q, nil
+	}
+	return s.act(ctx, store, &q, u, false)
+}
+
+// stage is where a new request starts.
+func stage(v assist.Verdict) assist.RequestState {
+	switch v {
+	case assist.Run:
+		return assist.Acting
+	case assist.Wait, assist.Delay, assist.Refuse:
+		// A delayed change is held here. Until delays exist, a person approves it.
+	}
+	return assist.Waiting
+}
+
+// AwaitRequest is a request of the grant, after waiting a while for it to end.
+func (s *Server) AwaitRequest(ctx context.Context, grantID, id string) (assist.Request, error) {
+	store := s.Assistants
+	if store == nil {
+		return assist.Request{}, errNoAssistants
+	}
+	q, err := s.ownRequest(ctx, store, grantID, id)
+	if err != nil {
+		return q, err
+	}
+	q, err = await(ctx, store, id)
+	s.outcomeOf(&q)
+	return q, err
+}
+
+// WithdrawRequest ends a request of the grant that still waits.
+func (s *Server) WithdrawRequest(ctx context.Context, grantID, id string) (assist.Request, error) {
+	store := s.Assistants
+	if store == nil {
+		return assist.Request{}, errNoAssistants
+	}
+	if q, err := s.ownRequest(ctx, store, grantID, id); err != nil {
+		return q, err
+	}
+	return closed(store.Close(ctx, id, assist.Withdrawn, "", ""))
+}
+
+func (s *Server) ownRequest(ctx context.Context, store *assist.Store, grantID, id string) (assist.Request, error) {
+	q, err := store.Request(ctx, id)
+	if err == nil && q.Grant != grantID {
+		return assist.Request{}, assist.ErrNoRequest
+	}
+	return q, err //nolint:wrapcheck // the store's own words
+}
+
+// closed lets a change that is on disk stand, although its counter was not kept.
+func closed(q assist.Request, err error) (assist.Request, error) {
+	if errors.Is(err, assist.ErrCounter) {
+		err = nil
+	}
+	return q, err
+}
+
+func await(ctx context.Context, store *assist.Store, id string) (assist.Request, error) {
+	ctx, cancel := context.WithTimeout(ctx, requestWait)
+	defer cancel()
+	for {
+		changed := store.Changed()
+		q, err := store.Request(ctx, id)
+		if err != nil || !q.Open() {
+			return q, err //nolint:wrapcheck // the store's own words
+		}
+		select {
+		case <-changed:
+		case <-ctx.Done():
+			return q, nil
+		}
+	}
+}
+
+// grantUser is the person who connected the assistant, with the rights of its Proxmox VE token.
+func (s *Server) grantUser(ctx context.Context, store *assist.Store, g *assist.Grant) (user, error) {
+	token, err := store.PVEToken(ctx, g.ID)
+	if err != nil {
+		return user{}, err //nolint:wrapcheck // the store's own words
+	}
+	ticket, err := s.Accounts.TokenUser(ctx, token)
+	if err != nil {
+		return user{}, fmt.Errorf("signing in as %s: %w", g.Person, err)
+	}
+	if owner(ticket) != g.Person {
+		return user{}, fmt.Errorf("the assistant's token is not %s's", g.Person)
+	}
+	return s.kubeUser(ctx, user{ticket: ticket})
+}
+
+// owner is the user a ticket is of, without the name of an API token.
+func owner(t *pve.Ticket) string {
+	name, _, _ := strings.Cut(t.Username, "!")
+	return name
+}
+
+// kubeUser gives the user the management cluster, once there is one.
+func (s *Server) kubeUser(ctx context.Context, u user) (user, error) {
+	if u.kube = s.currentKube(); u.kube == nil {
+		return u, nil
+	}
+	var err error
+	if u.namespaces, err = s.namespaces(ctx, u.kube); err != nil {
+		return u, fmt.Errorf("reading the management cluster: %w", err)
+	}
+	return u, nil
+}
+
+// decide reads the read-only marks and asks the policy.
+func (s *Server) decide(ctx context.Context, u user, g *assist.Grant, action string, p *preview, secret bool) assist.Decision {
+	clusters := p.clusters()
+	facts := &assist.Facts{Loses: action != replaceMachineAction && len(p.Lost) > 0, NeedsSecret: secret, Clusters: clusters}
+	if i := slices.IndexFunc(p.Warnings, func(w previewWarning) bool { return w.Stops }); i >= 0 {
+		facts.Warning = p.Warnings[i].Text
+	}
+	return assist.Decide(&assist.Call{
+		Grant: g, Action: action, Facts: facts, ReadOnly: readOnlyMarks(ctx, u, clusters),
+		NoAllowed: new(false), Now: s.now(),
+	})
+}
+
+// readOnlyMarks is nil when a mark cannot be read, which refuses.
+func readOnlyMarks(ctx context.Context, u user, clusters []string) map[string]bool {
+	marks := map[string]bool{}
+	for _, name := range clusters {
+		if u.kube == nil {
+			return nil
+		}
+		ns, n, _ := strings.Cut(name, "/")
+		c := &clusterv1.Cluster{}
+		err := u.kube.Get(ctx, client.ObjectKey{Namespace: ns, Name: n}, c)
+		switch {
+		case apierrors.IsNotFound(err):
+		case err != nil:
+			return nil
+		case readOnlyForAssistants(c):
+			marks[name] = true
+		}
+	}
+	return marks
+}
+
+func (p *preview) clusters() []string {
+	var names []string
+	for _, item := range p.Touched {
+		if item.Kind == kindCluster && !slices.Contains(names, item.Name) {
+			names = append(names, item.Name)
+		}
+	}
+	slices.Sort(names)
+	return names
+}
+
+// digest orders the preview, whose lists come in no fixed order, and names its content.
+func (p *preview) digest() (string, json.RawMessage, error) {
+	byName := func(a, b previewItem) int { return cmp.Or(cmp.Compare(a.Kind, b.Kind), cmp.Compare(a.Name, b.Name)) }
+	slices.SortFunc(p.Read, func(a, b previewObject) int { return cmp.Or(cmp.Compare(a.Kind, b.Kind), cmp.Compare(a.Name, b.Name)) })
+	slices.SortFunc(p.Touched, byName)
+	slices.SortFunc(p.Lost, byName)
+	slices.SortFunc(p.Kept, byName)
+	slices.SortFunc(p.Changes, func(a, b previewChange) int { return cmp.Or(cmp.Compare(a.Name, b.Name), cmp.Compare(a.New, b.New)) })
+	slices.SortFunc(p.Warnings, func(a, b previewWarning) int { return cmp.Or(cmp.Compare(a.Code, b.Code), cmp.Compare(a.Text, b.Text)) })
+	raw, err := json.Marshal(p)
+	if err != nil {
+		return "", nil, fmt.Errorf("writing the preview: %w", err)
+	}
+	sum := sha256.Sum256(raw)
+	return hex.EncodeToString(sum[:]), raw, nil
+}
+
+// act runs a claimed request, after checking everything again.
+func (s *Server) act(ctx context.Context, store *assist.Store, q *assist.Request, u user, approved bool) (assist.Request, error) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), actTimeout)
+	defer cancel()
+	state, outcome := s.perform(ctx, store, q, u, approved)
+	if state == assist.Waiting {
+		if _, err := closed(store.Release(ctx, q.ID)); err != nil {
+			return *q, err
+		}
+		return *q, errClusterBusy
+	}
+	return closed(store.Finish(ctx, q.ID, state, outcome))
+}
+
+// perform checks the request as of now and sends it. It answers waiting when a busy cluster holds
+// an approved request back.
+func (s *Server) perform(ctx context.Context, store *assist.Store, q *assist.Request, u user, approved bool) (assist.RequestState, string) {
+	rep, err := replayOfRequest(q)
+	if err != nil {
+		return assist.Outdated, err.Error()
+	}
+	p, secret, no := s.previewReplay(ctx, u, q.Action, &rep)
+	if no != nil {
+		if approved && clusterBusy(ctx, u, q.Clusters) {
+			return assist.Waiting, ""
+		}
+		return assist.Outdated, no.Message
+	}
+	digest, _, err := p.digest()
+	if err != nil || digest != q.Digest || secret {
+		return assist.Outdated, "what this change touches is no longer as previewed"
+	}
+	grant, err := store.Grant(ctx, q.Grant)
+	if err != nil {
+		return assist.Cancelled, err.Error()
+	}
+	switch d := s.decide(ctx, u, grant, q.Action, p, secret); {
+	case d.Verdict == assist.Refuse:
+		return assist.Cancelled, d.Reason
+	case !approved && d.Verdict != assist.Run:
+		return assist.Outdated, d.Reason
+	}
+	return s.dispatch(ctx, u, &rep, p.generation)
+}
+
+func replayOfRequest(q *assist.Request) (assist.Replay, error) {
+	var args assist.Args
+	if err := json.Unmarshal(q.Args, &args); err != nil {
+		return assist.Replay{}, fmt.Errorf("reading the request: %w", err)
+	}
+	return assist.ReplayOf(q.Action, &args) //nolint:wrapcheck // the replay's own words
+}
+
+func clusterBusy(ctx context.Context, u user, clusters []string) bool {
+	return u.kube != nil && slices.ContainsFunc(clusters, func(name string) bool {
+		ns, n, _ := strings.Cut(name, "/")
+		c := &clusterv1.Cluster{}
+		return u.kube.Get(ctx, client.ObjectKey{Namespace: ns, Name: n}, c) == nil && provisioner.Busy(c) != ""
+	})
+}
+
+type callerKey struct{}
+
+// caller marks a request the server sends itself, which no client can make.
+type caller struct{ user user }
+
+// dispatch sends the request to the interface's own routes. A failure that leaves open whether it
+// happened is unknown.
+func (s *Server) dispatch(ctx context.Context, u user, rep *assist.Replay, generation int64) (assist.RequestState, string) {
+	s.inner.once.Do(func() {
+		s.inner.mux = http.NewServeMux()
+		s.routes(s.inner.mux)
+	})
+	r, err := http.NewRequestWithContext(context.WithValue(ctx, callerKey{}, caller{user: u}), rep.Method, rep.Path, bytes.NewReader(rep.Body))
+	if err != nil {
+		return assist.Failed, err.Error()
+	}
+	if rep.Body != nil {
+		r.Header.Set("Content-Type", "application/json")
+	}
+	if generation > 0 {
+		r.Header.Set(generationHeader, strconv.FormatInt(generation, 10))
+	}
+	a := &answer{header: http.Header{}, status: http.StatusOK}
+	s.inner.mux.ServeHTTP(a, r)
+	said := struct {
+		Error string `json:"error"`
+	}{}
+	if a.status >= http.StatusBadRequest && json.Unmarshal(a.body.Bytes(), &said) != nil {
+		said.Error = http.StatusText(a.status)
+	}
+	switch {
+	case a.status < http.StatusBadRequest:
+		return assist.Done, ""
+	case a.status >= http.StatusInternalServerError || ctx.Err() != nil:
+		return assist.Unknown, said.Error
+	}
+	return assist.Failed, said.Error
+}
+
+// readSettings reads a replayed body as the route's own handler does.
+func readSettings(body json.RawMessage, into any) *previewRefusal {
+	if len(body) == 0 {
+		return nil
+	}
+	d := json.NewDecoder(bytes.NewReader(body))
+	d.DisallowUnknownFields()
+	if err := d.Decode(into); err != nil && !errors.Is(err, io.EOF) {
+		return &previewRefusal{Status: http.StatusBadRequest, Message: "the settings are not as the change takes them: " + err.Error()}
+	}
+	return nil
+}
+
+// previewReplay runs the preview of the route a call replays, and says whether the change needs a
+// secret a person has to enter.
+func (s *Server) previewReplay(ctx context.Context, u user, action string, rep *assist.Replay) (*preview, bool, *previewRefusal) {
+	key := client.ObjectKey{Namespace: rep.Values["namespace"], Name: rep.Values["name"]}
+	if u.kube == nil && key.Namespace != "" {
+		return nil, false, &previewRefusal{Status: http.StatusServiceUnavailable, Message: "the management cluster is not set up yet"}
+	}
+	machine, version := rep.Values["machine"], rep.Values["version"]
+	vmid, _ := strconv.Atoi(rep.Values["vmid"]) // the replay writes it from a number
+	var p *preview
+	var no *previewRefusal
+	secret := false
+	switch rep.Route {
+	case "PATCH /api/clusters/{namespace}/{name}":
+		return s.previewChangeCluster(ctx, u, key, action, rep.Body)
+	case "DELETE /api/clusters/{namespace}/{name}/machines/{machine}":
+		p, no = s.previewRemoveMachine(ctx, u, key, machine)
+	case "PUT /api/clusters/{namespace}/{name}/machines/{machine}/cordon", "DELETE /api/clusters/{namespace}/{name}/machines/{machine}/cordon":
+		p, no = s.previewCordon(ctx, u, key, machine, rep.Method == http.MethodPut)
+	case "PUT /api/clusters/{namespace}/{name}/silence", "PUT /api/clusters/{namespace}/{name}/machines/{machine}/silence":
+		var q silenceRequest
+		if no = readSettings(rep.Body, &q); no == nil {
+			p, no = s.previewSilence(ctx, u, key, machine, &q)
+		}
+	case "DELETE /api/clusters/{namespace}/{name}/silence", "DELETE /api/clusters/{namespace}/{name}/machines/{machine}/silence":
+		p, no = s.previewSilence(ctx, u, key, machine, nil)
+	case "POST /api/clusters/{namespace}/{name}/etcd-defrag":
+		p, no = s.previewDefrag(ctx, u, key)
+	case "POST /api/notifications/test":
+		p, no = s.previewTestNotifications(ctx, u)
+	case "POST /api/clusters/{namespace}/{name}/backups":
+		p, no = s.previewBackUp(ctx, u, key)
+	case "POST /api/clusters/{namespace}/{name}/etcd-snapshots":
+		p, no = s.previewEtcdSnapshot(ctx, u, key)
+	case "POST /api/appliance/etcd-backups/snapshots":
+		p, no = s.previewManagementSnapshot(ctx, u)
+	case "DELETE /api/clusters/{namespace}/{name}/talos-upgrade-failure":
+		p, no = s.previewRetryTalosUpgrade(ctx, u, key)
+	case "POST /api/clusters/{namespace}/{name}/addon-changes":
+		p, no = s.previewAddonChanges(ctx, u, key)
+	case "POST /api/clusters/{namespace}/{name}/machines/{machine}/reboot":
+		p, no = s.previewRebootMachine(ctx, u, key, machine)
+	case "PUT /api/clusters/{namespace}/{name}/machines/{machine}/replacement":
+		p, no = s.previewReplaceMachine(ctx, u, key, machine)
+	case "DELETE /api/clusters/{namespace}/{name}":
+		var req confirmRequest
+		if no = readSettings(rep.Body, &req); no == nil {
+			p, no = s.previewDeleteCluster(ctx, u, key, &req)
+		}
+	case "DELETE /api/clusters/{namespace}/{name}/backups/{backup}":
+		p, no = s.previewDeleteBackup(ctx, u, key, rep.Values["backup"])
+	case "DELETE /api/removed-etcd-snapshots/{namespace}/{name}":
+		p, no = s.previewDeleteRemovedSnapshots(ctx, u, key)
+	case "POST /api/clusters/{namespace}/{name}/restores":
+		var req restoreRequest
+		if no = readSettings(rep.Body, &req); no == nil {
+			p, no = s.previewRestoreBackup(ctx, u, key, &req)
+		}
+	case "POST /api/clusters/{namespace}/{name}/etcd-restores":
+		var req etcdRestoreRequest
+		if no = readSettings(rep.Body, &req); no == nil {
+			p, no = s.previewRestoreEtcd(ctx, u, key, req.Snapshot)
+		}
+	case "POST /api/clusters/{namespace}/{name}/control-plane-recovery":
+		var req recoveryRequest
+		if no = readSettings(rep.Body, &req); no == nil {
+			p, no = s.previewRecoverControlPlane(ctx, u, key, req.Machine)
+		}
+	case "PUT /api/clusters/{namespace}/{name}/machines/{machine}/forgotten":
+		p, no = s.previewForgetMachine(ctx, u, key, machine)
+	case "POST /api/clusters/{namespace}/{name}/abandon-deletion":
+		p, no = s.previewAbandonDeletion(ctx, u, key)
+	case "POST /api/clusters/{namespace}/{name}/gitops/rotate-key":
+		p, no = s.previewRotateDeployKey(ctx, u, key)
+	case "POST /api/release-pins":
+		var req releasePinRequest
+		if no = readSettings(rep.Body, &req); no == nil {
+			p, no = s.previewAddPin(ctx, u, req.Version)
+		}
+	case "DELETE /api/release-pins/{version}":
+		p, no = s.previewRemovePin(ctx, u, version)
+	case "POST /api/appliance/upgrades":
+		var req struct {
+			Version string `json:"version"`
+		}
+		if no = readSettings(rep.Body, &req); no == nil {
+			p, no = s.previewApplianceUpgrade(ctx, u, req.Version)
+		}
+	case "PUT /api/appliance/upgrades/settings":
+		var req UpgradeSettings
+		if no = readSettings(rep.Body, &req); no == nil {
+			p, no = s.previewUpgradeSettings(ctx, u, req)
+		}
+	case "POST /api/setup":
+		var req appliance.Settings
+		if no = readSettings(rep.Body, &req); no == nil {
+			if secret, no = holdsSecret(&req); no == nil {
+				p, no = s.previewManagementChange(ctx, u, req)
+			}
+		}
+	case "POST /api/templates":
+		var req templateRequest
+		if no = readSettings(rep.Body, &req); no == nil {
+			p, no = s.previewBuildTemplate(ctx, u, &req)
+		}
+	case "POST /api/templates/{vmid}/rollout":
+		p, no = s.previewRollOut(ctx, u, vmid)
+	case "DELETE /api/templates/{vmid}":
+		p, no = s.previewDeleteTemplate(ctx, u, vmid)
+	case "POST /api/appliance/backup-job":
+		p, no = s.previewApplianceBackup(ctx, u)
+	default:
+		no = &previewRefusal{Status: http.StatusNotFound, Message: "this change has no preview"}
+	}
+	if no != nil {
+		return nil, false, no
+	}
+	return p, secret, nil
+}
+
+// holdsSecret refuses settings that carry a secret, which no tool takes.
+func holdsSecret(settings *appliance.Settings) (bool, *previewRefusal) {
+	given, err := json.Marshal(settings)
+	if err == nil {
+		var shown []byte
+		if shown, err = json.Marshal(settings.Redacted()); err == nil && bytes.Equal(given, shown) {
+			return false, nil
+		}
+	}
+	return true, &previewRefusal{Status: http.StatusUnprocessableEntity, Message: errNeedsSecret.Error()}
+}
+
+// previewChangeCluster previews a change of a cluster's settings, and refuses one that is another
+// tool's by what it does to the objects.
+func (s *Server) previewChangeCluster(ctx context.Context, u user, key client.ObjectKey, action string, body json.RawMessage) (*preview, bool, *previewRefusal) {
+	var req changeRequest
+	if no := readSettings(body, &req); no != nil {
+		return nil, false, no
+	}
+	var ch *changed
+	class := &clusterv1.ClusterClass{}
+	no := ask(ctx, clusterPath(key), func(w http.ResponseWriter, r *http.Request) bool {
+		var ok bool
+		if ch, ok = s.prepareChange(w, r, u, &req); !ok {
+			return false
+		}
+		ref := ch.before.Spec.Topology.ClassRef
+		classKey := client.ObjectKey{Namespace: classNamespace(ref.Namespace, ch.before.Namespace), Name: ref.Name}
+		err := u.kube.Get(r.Context(), classKey, class)
+		if err == nil {
+			err = u.kube.Update(r.Context(), ch.c, client.DryRunAll)
+		}
+		if err != nil {
+			s.kubeError(w, r, err)
+			return false
+		}
+		return true
+	})
+	if no != nil {
+		return nil, false, no
+	}
+	p := &preview{generation: ch.before.Generation}
+	s.previewCluster(ctx, u, p, ch.before)
+	p.read(kindClusterClass, class)
+	changes := assist.Classify(ch.before, ch.c, class)
+	if len(changes) == 0 {
+		return nil, false, &previewRefusal{Status: http.StatusConflict, Message: "nothing would change"}
+	}
+	secret := false
+	for _, c := range changes {
+		if c.Action != action {
+			return nil, false, &previewRefusal{Status: http.StatusConflict, Message: "this is " + c.Action + ": call that tool"}
+		}
+		p.change(c.Field, c.Old, c.New)
+		if c.Lost {
+			p.lose(kindSetting, c.Field)
+		}
+		if c.Weaker {
+			p.stop(warnGuardWeaker, c.Field+" is weaker")
+		}
+		secret = secret || c.Credential
+	}
+	if provisioner.RemovesEveryWorker(ch.before, ch.c) {
+		p.stop(warnEveryWorker, provisioner.NoWorkersLeft)
+	}
+	if version := ch.c.Spec.Topology.Version; version != ch.before.Spec.Topology.Version {
+		found := s.checkUpgrade(ctx, u, ch.before, version)
+		found.Unacknowledged(ch.before, version)
+		if !found.Clean() {
+			p.stop(warnFindings, strings.Join(found.Lines(), " "))
+		}
+	}
+	p, no = p.done()
+	return p, secret, no
+}
+
+type requestView struct {
+	assist.Request
+
+	Title   string    `json:"title"`
+	Expires time.Time `json:"expires"`
+	// Confirm is what the approver types, empty when nothing.
+	Confirm string `json:"confirm,omitempty"`
+	// Fresh says that approving asks the approver to sign in again.
+	Fresh bool `json:"fresh,omitempty"`
+}
+
+func actionTitle(name string) string {
+	if i := slices.IndexFunc(assist.Actions, func(a assist.Action) bool { return a.Name == name }); i >= 0 {
+		return assist.Actions[i].Title
+	}
+	return name
+}
+
+func (s *Server) viewRequest(q *assist.Request) requestView {
+	shown := *q
+	s.outcomeOf(&shown)
+	v := requestView{Request: shown, Title: actionTitle(q.Action), Expires: q.Created.Add(assist.RequestLife), Fresh: assist.NeedsFreshProof(q.Action)}
+	if rep, err := replayOfRequest(q); err == nil {
+		v.Confirm = rep.Confirm
+	}
+	return v
+}
+
+// outcomeOf takes an appliance upgrade's outcome from the updater's report, as the request that
+// started it only learns that it began.
+func (s *Server) outcomeOf(q *assist.Request) {
+	if q.Action != upgradeAppliance || q.State != assist.Done && q.State != assist.Unknown {
+		return
+	}
+	var args assist.Args
+	if json.Unmarshal(q.Args, &args) != nil {
+		return
+	}
+	if args.Version == release.Version {
+		q.State, q.Outcome = assist.Done, ""
+		return
+	}
+	now := s.upgradeNow()
+	if now.To != args.Version {
+		return
+	}
+	switch now.State {
+	case appliance.StateFailed:
+		q.State, q.Outcome = assist.Failed, now.Error
+	case appliance.StateUpdating:
+		q.State = assist.Acting
+	}
+}
+
+// sees tells whether a person may see a request: their own, or one for clusters they may change.
+func (s *Server) sees(ctx context.Context, u user, q *assist.Request) bool {
+	if q.Person == owner(u.ticket) {
+		return true
+	}
+	if len(q.Clusters) == 0 {
+		return ask(ctx, nil, func(w http.ResponseWriter, r *http.Request) bool {
+			return s.require(w, r, u, "/", setupPrivileges...)
+		}) == nil
+	}
+	u, err := s.kubeUser(ctx, u)
+	if err != nil || u.kube == nil {
+		return false
+	}
+	return !slices.ContainsFunc(q.Clusters, func(name string) bool {
+		ns, n, _ := strings.Cut(name, "/")
+		return ask(ctx, clusterPath(client.ObjectKey{Namespace: ns, Name: n}), func(w http.ResponseWriter, r *http.Request) bool {
+			_, _, ok := s.cluster(w, r, u, privChange)
+			return ok
+		}) != nil
+	})
+}
+
+func (s *Server) requestStore(w http.ResponseWriter) (*assist.Store, bool) {
+	if s.Assistants == nil {
+		writeError(w, http.StatusNotFound, errNoAssistants.Error())
+		return nil, false
+	}
+	return s.Assistants, true
+}
+
+func (s *Server) requestError(w http.ResponseWriter, r *http.Request, err error) {
+	switch {
+	case errors.Is(err, assist.ErrNoRequest):
+		writeError(w, http.StatusNotFound, err.Error())
+	case errors.Is(err, assist.ErrNotWaiting), errors.Is(err, errClusterBusy):
+		writeError(w, http.StatusConflict, err.Error())
+	default:
+		s.Log.ErrorContext(r.Context(), "assistant request failed", "error", err)
+		writeError(w, http.StatusInternalServerError, err.Error())
+	}
+}
+
+// seenRequest is the request of the path, when the user may see it.
+func (s *Server) seenRequest(w http.ResponseWriter, r *http.Request, u user) (*assist.Store, assist.Request, bool) {
+	store, ok := s.requestStore(w)
+	if !ok {
+		return nil, assist.Request{}, false
+	}
+	q, err := store.Request(r.Context(), r.PathValue("id"))
+	if err == nil && !s.sees(r.Context(), u, &q) {
+		err = assist.ErrNoRequest
+	}
+	if err != nil {
+		s.requestError(w, r, err)
+		return nil, assist.Request{}, false
+	}
+	return store, q, true
+}
+
+func (s *Server) listRequests(w http.ResponseWriter, r *http.Request, u user) {
+	store, ok := s.requestStore(w)
+	if !ok {
+		return
+	}
+	all, err := store.Requests(r.Context())
+	if err != nil {
+		s.requestError(w, r, err)
+		return
+	}
+	views := []requestView{}
+	for i := range slices.Backward(all) {
+		if s.sees(r.Context(), u, &all[i]) {
+			views = append(views, s.viewRequest(&all[i]))
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"requests": views})
+}
+
+func (s *Server) readRequest(w http.ResponseWriter, r *http.Request, u user) {
+	store, q, ok := s.seenRequest(w, r, u)
+	if !ok {
+		return
+	}
+	if r.URL.Query().Get("wait") == "true" {
+		var err error
+		if q, err = await(r.Context(), store, q.ID); err != nil {
+			s.requestError(w, r, err)
+			return
+		}
+	}
+	writeJSON(w, http.StatusOK, s.viewRequest(&q))
+}
+
+type decisionRequest struct {
+	Confirm string `json:"confirm"`
+	Note    string `json:"note"`
+}
+
+func (s *Server) approveRequest(w http.ResponseWriter, r *http.Request, u user) {
+	if u.session == nil || u.session.cli {
+		writeError(w, http.StatusForbidden, "approve in the web interface")
+		return
+	}
+	var req decisionRequest
+	if !readJSON(w, r, &req) {
+		return
+	}
+	store, q, ok := s.seenRequest(w, r, u)
+	if !ok {
+		return
+	}
+	switch v := s.viewRequest(&q); {
+	case q.State != assist.Waiting:
+		s.requestError(w, r, assist.ErrNotWaiting)
+	case q.NeedsSecret:
+		writeError(w, http.StatusConflict, errNeedsSecret.Error())
+	case v.Fresh && (s.freshProof == nil || !s.freshProof(u.session)):
+		writeError(w, http.StatusForbidden, "sign in again to approve")
+	case v.Confirm != "" && req.Confirm != v.Confirm:
+		writeError(w, http.StatusUnprocessableEntity, fmt.Sprintf("confirm with %q", v.Confirm))
+	default:
+		s.approve(w, r, u, store, q.ID, req.Note)
+	}
+}
+
+func (s *Server) approve(w http.ResponseWriter, r *http.Request, u user, store *assist.Store, id, note string) {
+	ctx := r.Context()
+	u, err := s.kubeUser(ctx, u)
+	if err != nil {
+		s.requestError(w, r, err)
+		return
+	}
+	q, err := store.Claim(ctx, id, u.ticket.Username, note)
+	if err != nil {
+		if errors.Is(err, assist.ErrCounter) {
+			_, finished := store.Finish(ctx, id, assist.Failed, err.Error())
+			err = errors.Join(err, finished)
+		}
+		s.requestError(w, r, err)
+		return
+	}
+	s.Log.InfoContext(ctx, "approved an assistant's request", "user", u.ticket.Username, "assistant", q.Assistant, "person", q.Person, "action", q.Action)
+	if q, err = s.act(ctx, store, &q, u, true); err != nil {
+		s.requestError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, s.viewRequest(&q))
+}
+
+func (s *Server) refuseRequest(w http.ResponseWriter, r *http.Request, u user) {
+	var req decisionRequest
+	if !readJSON(w, r, &req) {
+		return
+	}
+	store, q, ok := s.seenRequest(w, r, u)
+	if !ok {
+		return
+	}
+	s.endRequest(w, r, store, q.ID, assist.Refused, u.ticket.Username, req.Note)
+}
+
+func (s *Server) withdrawRequest(w http.ResponseWriter, r *http.Request, u user) {
+	store, q, ok := s.seenRequest(w, r, u)
+	if !ok {
+		return
+	}
+	if q.Person != owner(u.ticket) {
+		writeError(w, http.StatusForbidden, "only "+q.Person+" withdraws this")
+		return
+	}
+	s.endRequest(w, r, store, q.ID, assist.Withdrawn, u.ticket.Username, "")
+}
+
+func (s *Server) endRequest(w http.ResponseWriter, r *http.Request, store *assist.Store, id string, state assist.RequestState, by, note string) {
+	q, err := closed(store.Close(r.Context(), id, state, by, note))
+	if err != nil {
+		s.requestError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, s.viewRequest(&q))
+}
+
+// tellWaiting sends the notice of a waiting request through the notification targets.
+func (s *Server) tellWaiting(q *assist.Request) {
+	n := &s.notifier
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if !n.loaded {
+		n.state = s.loadNotifyState()
+		n.loaded = true
+	}
+	kinds := make([]string, len(n.targets))
+	for i, t := range n.targets {
+		kinds[i] = t.Kind()
+	}
+	notice := notify.Notice{
+		Key: "request/" + q.ID, Severity: notify.Warning, Title: "Approval waiting",
+		Text: q.Assistant + ": " + actionTitle(q.Action), Link: s.notifyLink("/approvals"), At: s.now(),
+	}
+	if len(q.Clusters) > 0 {
+		notice.Cluster = q.Clusters[0]
+	}
+	n.state.enqueue([]notify.Notice{notice}, kinds, s.now())
+}

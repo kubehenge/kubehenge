@@ -9,6 +9,7 @@ import (
 // assistantRoutes are the routes of AI assistants.
 func (s *Server) assistantRoutes(mux router) {
 	mux.HandleFunc("GET /api/assistants/actions", s.signedIn(assistantActions))
+	s.requestRoutes(mux)
 }
 
 type assistantAction struct {
