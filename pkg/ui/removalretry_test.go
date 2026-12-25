@@ -2,10 +2,13 @@ package ui
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
@@ -48,6 +51,52 @@ func TestRemovalGoesOnWhenTheUnansweringManagementClusterHasNoVMs(t *testing.T) 
 	expect(t, rec, http.StatusUnprocessableEntity)
 	if !strings.Contains(rec.Body.String(), "no management cluster to remove") {
 		t.Fatalf("removal answered %s, want it to go past the check", rec.Body)
+	}
+}
+
+// A status asked for during a removal waits on a management cluster that is going, and the removal
+// can end meanwhile.
+func TestAnEndedRemovalNeverShowsTheManagementClusterReady(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.clock = time.Now()
+	a := withManagementCluster(t, h)
+	kube, ok := h.kube.(client.WithWatch)
+	if !ok {
+		t.Fatal("the harness's client does not watch")
+	}
+	b, other := h.browser(), h.browser()
+	b.signIn("admin@pve")
+	other.signIn("admin@pve")
+	var asked, removed atomic.Bool
+	h.server.setKube(interceptor.NewClient(kube, interceptor.Funcs{
+		List: func(ctx context.Context, c client.WithWatch, list client.ObjectList, opts ...client.ListOption) error {
+			if asked.Load() && removed.CompareAndSwap(false, true) {
+				expect(t, other.do("POST", "/api/setup/remove", `{"passphrase":"`+statePassphrase+`","confirm":"remove"}`), http.StatusAccepted)
+				if j := jobEnded(t, a); j.State != "succeeded" {
+					t.Errorf("removal = %+v", j)
+				}
+				return errors.New("dial tcp 10.0.0.10:6443: i/o timeout")
+			}
+			return c.List(ctx, list, opts...)
+		},
+	}))
+	asked.Store(true)
+	var got setupView
+	if err := json.Unmarshal(b.do("GET", "/api/setup", "").Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	if !removed.Load() {
+		t.Fatal("the status never asked the management cluster")
+	}
+	if got.Ready && got.Job != nil && got.Job.Kind == "remove" && got.Job.State == "succeeded" {
+		t.Error("the status shows the removal ended and the management cluster ready")
+	}
+	if err := json.Unmarshal(b.do("GET", "/api/setup", "").Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Ready || got.Job == nil || got.Job.Kind != "remove" || got.Job.State != "succeeded" {
+		t.Errorf("the next status shows ready %v and the job as %+v", got.Ready, got.Job)
 	}
 }
 

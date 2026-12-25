@@ -300,13 +300,21 @@ func parsePrimary(repo *rpmRepo, compressed []byte, keep map[string]bool) ([]*rp
 			pkg.raw = p.Raw
 		}
 		for _, e := range p.Format.Provides {
-			pkg.provides = append(pkg.provides, e.Name)
+			if !kernelInternal(e.Name) {
+				pkg.provides = append(pkg.provides, e.Name)
+			}
 		}
 		for _, e := range p.Format.Requires {
 			pkg.requires = append(pkg.requires, e.Name)
 		}
 		out = append(out, pkg)
 	}
+}
+
+// kernelInternal tells a kernel's own symbols and hardware aliases, millions in a distribution that
+// keeps every kernel, which only third-party driver packages require.
+func kernelInternal(capability string) bool {
+	return strings.HasPrefix(capability, "kernel(") || strings.HasPrefix(capability, "modalias(")
 }
 
 // getLarge reads an answer that may be as big as a distribution's package list.
