@@ -3,19 +3,28 @@ import { Suspense, lazy, useEffect, useState, type JSX } from "react";
 import { ClusterActivity } from "./Activity";
 import { AddonChangesWaiting, AddonConflict } from "./AddonChanges";
 import { AddPoolDialog } from "./AddPool";
-import { adminPath } from "./admin-views";
 import { api } from "./api";
 import { AutoscalerDialog, ScaleDialog, autoscalerText, poolText } from "./Autoscaling";
 import { BackupsDialog, BackupsView, backupsOf, useClassTargets } from "./Backups";
 import { GateButton, Reason, Submit, reasonOf } from "./blocked";
 import { saveCA } from "./Certificates";
-import { attentionFix, clusterActions, clusterPath, headlampURL, views, type Intent, type View } from "./cluster-paths";
+import {
+  attentionFix,
+  backsUp,
+  clusterActions,
+  clusterPath,
+  headlampURL,
+  views,
+  type Intent,
+  type View,
+} from "./cluster-paths";
 import { ClusterActions } from "./ClusterActions";
 import { OptionDialog, Options, backupsRows, type OptionAction, type OptionRow } from "./ClusterOptions";
+import { upgradePolicy } from "./ClusterUpgrades";
 import { Deleting } from "./Deletion";
 import { EtcdSizeView } from "./EtcdSize";
 import { EtcdSnapshotsDialog, EtcdSnapshotsView, etcdSnapshotsOf, etcdSnapshotsRows } from "./EtcdSnapshots";
-import { ClusterStatus, fleetKey, rollingOut, useFleet } from "./fleet";
+import { ClusterStatus, PodsNote, faultsOf, fleetKey, noConnection, rollingOut, useFleet } from "./fleet";
 import { useClusterChanges } from "./live";
 import { Machines, Placement } from "./Machines";
 import { nodeOSKey } from "./node-os";
@@ -24,11 +33,12 @@ import { Pools } from "./Pools";
 import { QuorumLost, RecoveryState, RollStalled } from "./Recovery";
 import { Link, navigate, useQuery } from "./router";
 import { RunsProgress } from "./RunPage";
+import { useListedRun } from "./Runs";
 import { SilenceLine, SilenceMenu } from "./silence";
 import { DroppedNote, StagedBar, StagingProvider } from "./Staging";
 import { useStaging } from "./staging-context";
 import { TalosFailure, TalosRows, runsKubernetes, useTalosReleases } from "./Talos";
-import type { Block, Cluster, FleetHealth, Severity, Versions } from "./types";
+import type { Block, Cluster, ClusterBackups, FleetHealth, Machine, Severity, Versions } from "./types";
 import {
   dateTime,
   Detail,
@@ -45,16 +55,23 @@ import {
   filled,
   pollCache,
   pollIdle,
+  scheduleTime,
   bundleName,
+  onlyChanging,
   saveFile,
   settled,
   stageLabel,
   useChange,
   usePoll,
+  HealthSkeleton,
   Skeleton,
   Views,
+  age,
+  cpuText,
+  memoryText,
 } from "./ui";
 import { ChecksList, ScaleChecks, useChecks, usePlan } from "./Upgrade";
+import { noUpgrade, templatesPath, upgradeTargets, versionKey, versionsAsked } from "./upgrade-offer";
 
 type Action =
   | "scale"
@@ -190,7 +207,11 @@ const severityState: Record<Severity, "error" | "warning" | "progress"> = {
 // AttentionStrip carries the worst thing the cluster's health found onto its other views, with the
 // way to the details, so nobody has to open Health to learn something is wrong. Health lists it all.
 function AttentionStrip({ cluster: c, view }: { cluster: Cluster; view: View }): JSX.Element | null {
-  const found = useFleet()?.health?.get(fleetKey(c));
+  const fleet = useFleet();
+  const found = fleet?.health?.get(fleetKey(c));
+  const underWay = fleet?.runs?.some(
+    (r) => r.namespace === c.namespace && r.cluster === c.name && (r.state === "running" || r.state === "stalled"),
+  );
   if (found === undefined || view === "health") {
     return null;
   }
@@ -204,11 +225,16 @@ function AttentionStrip({ cluster: c, view }: { cluster: Cluster; view: View }):
       </section>
     );
   }
-  const [first] = found.attention;
-  if (first === undefined) {
+  // The run's own line tells its progress.
+  const faults = faultsOf(
+    underWay === true
+      ? { ...found, attention: found.attention.filter((a) => a.severity !== "progress" || a.section === "addons") }
+      : found,
+  );
+  if (faults === undefined) {
     return null;
   }
-  const more = found.attention.length - 1 + (found.more ?? 0);
+  const { worst: first, more } = faults;
   const fix = attentionFix(c, first);
   return (
     <section className={`attention-strip attention-strip-${first.severity}`} aria-label="Needs attention">
@@ -256,16 +282,22 @@ function nodeRefreshText(refreshed: string): string {
 
 // NodeImageRows say which template builds a cluster's nodes are clones of, and when they move to a
 // newer one.
-function NodeImageRows({ image, paused }: { image: NonNullable<Cluster["nodeImage"]>; paused: boolean }): JSX.Element {
+function NodeImageRows({ cluster: c }: { cluster: Cluster }): JSX.Element | null {
+  const image = c.nodeImage;
+  if (!image) {
+    return null;
+  }
+  const paused = c.paused === true;
+  const zone = upgradePolicy(c.variables["upgrades"]).window?.timeZone;
   let next = "None due";
   if (!image.refreshes) {
     next = "Off";
   } else if (paused) {
     next = "Not while paused";
   } else if (image.next?.build !== undefined) {
-    next = `${dateTime(image.next.due)}, to ${buildText(image.next.build)}`;
+    next = `${scheduleTime(image.next.due, zone)}, to ${buildText(image.next.build)}`;
   } else if (image.next !== undefined) {
-    next = `With the next build, from ${dateTime(image.next.due)}`;
+    next = `With the next build, from ${scheduleTime(image.next.due, zone)}`;
   }
   return (
     <>
@@ -276,7 +308,12 @@ function NodeImageRows({ image, paused }: { image: NonNullable<Cluster["nodeImag
           : image.builds.map((b) => <div key={b.template}>{`${b.template}, ${buildText(b.build)}`}</div>)}
       </dd>
       <dt>Next node refresh</dt>
-      <dd>{next}</dd>
+      <dd>
+        {next}
+        {image.skipped !== undefined && (
+          <div className="muted">{`${buildText(image.skipped)} skipped: older kernel`}</div>
+        )}
+      </dd>
       {filled(image.last) && (
         <>
           <dt>Last node refresh</dt>
@@ -288,7 +325,10 @@ function NodeImageRows({ image, paused }: { image: NonNullable<Cluster["nodeImag
 }
 
 // whyNot says why a cluster's actions are off, for the disabled buttons to say.
-function whyNot(c: Cluster): string | undefined {
+function whyNot(c: Cluster, unread: boolean): string | undefined {
+  if (unread) {
+    return noConnection;
+  }
   if (c.deleting) {
     return "Being deleted";
   }
@@ -300,11 +340,11 @@ const headerActions = ["scale", "upgrade", "pause", "resume", "delete"];
 
 // pageNote is why the actions are off, under them, naming what is in the way. A cluster being deleted
 // says so in its status.
-function pageNote(c: Cluster): Block | undefined {
-  if (c.deleting) {
+function pageNote(c: Cluster, unread: boolean): Block | undefined {
+  if (c.deleting && !unread) {
     return undefined;
   }
-  const why = whyNot(c);
+  const why = whyNot(c, unread);
   if (why !== undefined) {
     return { why };
   }
@@ -315,6 +355,26 @@ function pageNote(c: Cluster): Block | undefined {
       : undefined;
   }
   return c.blocked?.[action];
+}
+
+// Namespace names the cluster's namespace only where the fleet has more than one.
+function Namespace({ name }: { name: string }): JSX.Element | null {
+  const clusters = useFleet()?.clusters ?? [];
+  return clusters.some((c) => c.namespace !== name) ? <span className="hint">{name}</span> : null;
+}
+
+// PageNote leaves out a reason that only names a run the page already shows.
+function PageNote({ cluster: c, unread }: { cluster: Cluster; unread: boolean }): JSX.Element | null {
+  const note = pageNote(c, unread);
+  const told = useListedRun(note?.link);
+  if (note === undefined || told) {
+    return null;
+  }
+  return (
+    <p className="muted page-note">
+      <Reason block={note} />
+    </p>
+  );
 }
 
 // The page opens on the cluster as last read, or as the fleet list has it, while it reads it again.
@@ -347,13 +407,14 @@ export function ClusterDetail({
     { cache: clusterCache, key: `${namespace}/${name}`, seed: listed },
   );
   const { data: c, error, errorStatus, reload } = read;
-  const noUpgrade = useNoUpgrade(c);
+  const upgradeBlock = useNoUpgrade(c);
   useClusterChanges(() => {
     void reload();
   });
   const [action, setAction] = useState<Action>();
   const [downloadError, setDownloadError] = useState<string>();
   const [saved, setSaved] = useState<string>();
+  const [resumeError, setResumeError] = useState<string>();
   useEffect(() => {
     void loadHealth();
   }, []);
@@ -445,10 +506,11 @@ export function ClusterDetail({
       </section>
     );
   }
-  const can = c.allowed.change && !c.deleting;
-  const why = whyNot(c);
+  const unread = error !== undefined;
+  const can = c.allowed.change && !c.deleting && !unread;
+  const why = whyNot(c, unread);
   // The header's own view adds what the versions read says, so that Upgrade is off before it opens.
-  const shown: Cluster = noUpgrade === undefined ? c : { ...c, blocked: { ...c.blocked, upgrade: noUpgrade } };
+  const shown: Cluster = upgradeBlock === undefined ? c : { ...c, blocked: { ...c.blocked, upgrade: upgradeBlock } };
   const inHeadlamp = headlampOf(headlamp, c);
   const close = (): void => {
     setAction(undefined);
@@ -468,11 +530,12 @@ export function ClusterDetail({
         <div className="page-head">
           <div className="page-title">
             <h2>
-              <span className="id">{c.name}</span> <span className="hint">{c.namespace}</span>{" "}
-              <ClusterStatus cluster={c} unread={error !== undefined} />{" "}
+              <span className="id">{c.name}</span> <Namespace name={c.namespace} />{" "}
+              <ClusterStatus cluster={c} unread={unread} />{" "}
               {c.paused === true && <Status state="warning" text="Paused" />}
             </h2>
             <Facts cluster={c} />
+            <PodsNote cluster={c} />
             {c.silenced !== undefined && (
               <SilenceLine
                 namespace={c.namespace}
@@ -499,7 +562,7 @@ export function ClusterDetail({
             why={why}
             headlamp={inHeadlamp}
             bundling={bundling}
-            resume={<ResumeButton cluster={c} can={can} why={why} onResumed={close} />}
+            resume={<ResumeButton cluster={c} can={can} why={why} onResumed={close} onFailed={setResumeError} />}
             onAction={setAction}
             onConfig={setConfigAsk}
             onBundle={() => {
@@ -510,11 +573,8 @@ export function ClusterDetail({
             }}
           />
         </div>
-        {pageNote(shown) !== undefined && (
-          <p className="muted page-note">
-            <Reason block={pageNote(shown)} />
-          </p>
-        )}
+        <PageNote cluster={shown} unread={unread} />
+        <Toast what={`Resume ${c.name} failed`} message={resumeError} onDismiss={() => setResumeError(undefined)} />
         <RunsProgress cluster={c} />
         <HeldUp cluster={c} />
         <AddonConflict cluster={c} />
@@ -575,6 +635,7 @@ export function ClusterDetail({
           <div className="object-view">
             {view === "" && (
               <>
+                <SummaryChecks cluster={c} />
                 <AddonChangesWaiting
                   cluster={c}
                   can={can}
@@ -595,7 +656,7 @@ export function ClusterDetail({
               </>
             )}
             {view === "health" && (
-              <Suspense fallback={<Skeleton rows={6} shape="tiles" />}>
+              <Suspense fallback={<HealthSkeleton />}>
                 <HealthView cluster={c} headlamp={inHeadlamp} />
               </Suspense>
             )}
@@ -616,7 +677,7 @@ export function ClusterDetail({
             {view === "backups" && (
               <>
                 <BackupsView cluster={c} can={can} onEdit={setAction} />
-                <EtcdSnapshotsView cluster={c} />
+                <EtcdSnapshotsView cluster={c} can={can} onEdit={setAction} />
                 <EtcdSizeView
                   cluster={c}
                   can={can}
@@ -775,7 +836,6 @@ function OptionsView({
     ...etcdSnapshotsRows(shown, offered),
     {
       label: "Autoscaler",
-      help: "Adds and removes nodes in pools that scale",
       value: autoscalerText(shown),
       group: "Nodes",
       action: "autoscaler",
@@ -789,7 +849,73 @@ function OptionsView({
   );
 }
 
-const short = (n: { ready: number; desired: number }): boolean => n.ready < n.desired;
+interface Check {
+  label: string;
+  view: View;
+  /** Absent for a figure, which is no state. */
+  state?: "ok" | "warning" | "progress";
+  value: string;
+}
+
+function readyCheck(label: string, { ready, desired }: Cluster["workers"], machines: Machine[]): Check {
+  const short = onlyChanging(machines) && machines.some((m) => !m.ready) ? "progress" : "warning";
+  return { label, view: "machines", state: ready < desired ? short : "ok", value: `${ready} of ${desired} ready` };
+}
+
+// certificateCheck is undefined while the fleet's health does not tell.
+function certificateCheck(health: FleetHealth | undefined): Check | undefined {
+  if (health === undefined || health.verdict === "unreachable") {
+    return undefined;
+  }
+  const check = { label: "Certificates", view: "health" } as const;
+  if (health.attention.some((a) => a.what === "Certificates expire")) {
+    return { ...check, state: "warning", value: "Expire soon" };
+  }
+  if (health.attention.some((a) => a.what === "Renewing certificates")) {
+    return { ...check, state: "progress", value: "Renewing" };
+  }
+  return (health.more ?? 0) > 0 ? undefined : { ...check, state: "ok", value: "None expire in 60 days" };
+}
+
+function backupCheck(read: ClusterBackups | undefined): Check | undefined {
+  if (read === undefined || !read.reachable) {
+    return undefined;
+  }
+  const check = { label: "Last backup", view: "backups" } as const;
+  return read.lastBackup === undefined
+    ? { ...check, state: "warning", value: "None yet" }
+    : { ...check, state: read.attention.length > 0 ? "warning" : "ok", value: `${age(read.lastBackup)} ago` };
+}
+
+// SummaryChecks leads the summary with how the cluster stands.
+function SummaryChecks({ cluster: c }: { cluster: Cluster }): JSX.Element {
+  const health = useFleet()?.health?.get(fleetKey(c));
+  const { enabled } = backupsOf(c.variables["backups"]);
+  const backups = usePoll(async () => (enabled ? api.backups(c.namespace, c.name) : undefined), pollIdle);
+  const machines = (role: Machine["role"]): Machine[] => (c.machines ?? []).filter((m) => m.role === role);
+  const checks = [
+    readyCheck("Control plane", c.controlPlane, machines("control-plane")),
+    readyCheck("Workers", c.workers, machines("worker")),
+    { label: "CPU", view: "machines" as const, value: cpuText(c.usage) },
+    { label: "Memory", view: "machines" as const, value: memoryText(c.usage) },
+    backupCheck(backups.data),
+    certificateCheck(health),
+  ].filter((x) => x !== undefined);
+  return (
+    <div className="box">
+      <ul className="glance summary-checks" aria-label="At a glance">
+        {checks.map((x) => (
+          <li key={x.label}>
+            <Link className="glance-item" to={clusterPath(c.namespace, c.name, x.view)}>
+              <span className="muted">{x.label}</span>
+              {x.state === undefined ? <span>{x.value}</span> : <Status state={x.state} text={x.value} />}
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
 
 function Summary({
   cluster: c,
@@ -806,6 +932,12 @@ function Summary({
   return (
     <div className="box">
       <dl className="summary summary-columns">
+        {!backsUp(c) && (
+          <>
+            <dt>Backups</dt>
+            <dd className="muted">No backups</dd>
+          </>
+        )}
         {c.nodeOS && (
           <>
             <dt>Node OS</dt>
@@ -837,22 +969,6 @@ function Summary({
             </dd>
           </>
         )}
-        {short(c.controlPlane) && (
-          <>
-            <dt>Control plane</dt>
-            <dd>
-              {c.controlPlane.ready} of {c.controlPlane.desired} ready
-            </dd>
-          </>
-        )}
-        {short(c.workers) && (
-          <>
-            <dt>Workers</dt>
-            <dd>
-              {c.workers.ready} of {c.workers.desired} ready
-            </dd>
-          </>
-        )}
         {c.talos && <TalosRows talos={c.talos} />}
         {c.workerPools.some((p) => p.autoscaling) && (
           <>
@@ -879,7 +995,7 @@ function Summary({
             <dd>{autoUpgradeText(c.autoUpgraded)}</dd>
           </>
         )}
-        {c.nodeImage && <NodeImageRows image={c.nodeImage} paused={c.paused === true} />}
+        <NodeImageRows cluster={c} />
       </dl>
       {filled(c.talos?.failed) && (
         <TalosFailure cluster={c} failed={c.talos.failed} can={can} why={why} onRetried={onChanged} />
@@ -887,36 +1003,6 @@ function Summary({
       <RecoveryState cluster={c} />
     </div>
   );
-}
-
-// parse reads a Kubernetes version, with RKE2's or k3s's build of it.
-function parse(v: string): { minor: number; patch: number; build: number } | undefined {
-  const g = /^v1\.(?<minor>\d+)\.(?<patch>\d+)(?:\+(?:rke2r|k3s)(?<build>\d+))?$/u.exec(v)?.groups;
-  return g ? { minor: Number(g["minor"]), patch: Number(g["patch"]), build: Number(g["build"] ?? 0) } : undefined;
-}
-
-// upgradeTargets are the offered versions a cluster may move to: a newer release of its own minor
-// version, or of the next one.
-export function upgradeTargets(current: string, offered: string[]): string[] {
-  const cur = parse(current);
-  if (!cur) {
-    return [];
-  }
-  return offered.filter((v) => {
-    const t = parse(v);
-    if (!t) {
-      return false;
-    }
-    if (t.minor === cur.minor + 1) {
-      return true;
-    }
-    return t.minor === cur.minor && (t.patch > cur.patch || (t.patch === cur.patch && t.build > cur.build));
-  });
-}
-
-function versionKey(v: string): number[] {
-  const p = parse(v);
-  return p ? [p.minor, p.patch, p.build] : [];
 }
 
 // preferredTarget is the newest version the cluster may move to, by minor, patch and build, or the
@@ -939,39 +1025,22 @@ function offeredOf(read: { data: Versions | undefined; error: string | undefined
   return { versions: [] };
 }
 
-/** The Templates page, where a newer kubeadm version gets its VM template. */
-const templatesPath = adminPath("templates");
-
-/**
- * useNoUpgrade says why the upgrade has no version to go to, for the header to show before the dialog
- * opens. It is undefined while a version is offered, while the read is out, and where another reason
- * already stands.
- */
+// useNoUpgrade is noUpgrade with the versions read for it.
 function useNoUpgrade(c: Cluster | undefined): Block | undefined {
-  const distribution = c?.distribution;
-  const os = c?.distribution === "kubeadm" && c.nodeOS ? nodeOSKey(c.nodeOS) : undefined;
-  const read = usePoll(async () => (distribution === undefined ? undefined : api.versions(distribution, os)), pollIdle);
+  const asked = c === undefined ? undefined : versionsAsked(c);
+  const read = usePoll(
+    async () => (asked === undefined ? undefined : api.versions(asked.distribution, asked.os)),
+    pollIdle,
+  );
   const { reload } = read;
   // A page that opens before the cluster is read reads the versions once it is.
-  const key = distribution === undefined ? undefined : `${distribution}/${os ?? ""}`;
+  const key = asked === undefined ? undefined : `${asked.distribution}/${asked.os ?? ""}`;
   useEffect(() => {
     if (key !== undefined) {
       void reload();
     }
   }, [key, reload]);
-  if (c === undefined || c.paused === true || rollingOut(c) || reasonOf(c.blocked, "upgrade") !== undefined) {
-    return undefined;
-  }
-  const offered = read.data;
-  if (offered === undefined || offered.error !== undefined || read.error !== undefined) {
-    return undefined;
-  }
-  if (upgradeTargets(c.version, [...offered.versions, ...(offered.older ?? [])]).length > 0) {
-    return undefined;
-  }
-  return c.distribution === "kubeadm"
-    ? { why: "No newer VM template", link: templatesPath }
-    : { why: "No newer version" };
+  return c === undefined || read.error !== undefined ? undefined : noUpgrade(c, read.data);
 }
 
 // versionState names the version the plan holds: planned apart from the one running, else as it goes.
@@ -1080,42 +1149,41 @@ function ResumeButton({
   can,
   why,
   onResumed,
+  onFailed,
 }: {
   cluster: Cluster;
   can: boolean;
   why: string | undefined;
   onResumed: () => void;
+  onFailed: (message: string | undefined) => void;
 }): JSX.Element {
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string>();
+  const planned = useStaging()?.staged !== undefined;
   const resume = async (): Promise<void> => {
     setBusy(true);
-    setError(undefined);
+    onFailed(undefined);
     try {
       await api.change(c, { paused: false });
       onResumed();
     } catch (err) {
-      setError(errorMessage(err));
+      onFailed(errorMessage(err));
     } finally {
       setBusy(false);
     }
   };
   return (
-    <>
-      <GateButton
-        type="button"
-        className="primary"
-        disabled={!can || busy}
-        title={why}
-        reason={reasonOf(c.blocked, "resume")}
-        onClick={() => {
-          void resume();
-        }}
-      >
-        Resume
-      </GateButton>
-      <Toast what={`Resume ${c.name} failed`} message={error} onDismiss={() => setError(undefined)} />
-    </>
+    <GateButton
+      type="button"
+      className={planned ? "" : "primary"}
+      disabled={!can || busy}
+      title={why}
+      reason={reasonOf(c.blocked, "resume")}
+      onClick={() => {
+        void resume();
+      }}
+    >
+      Resume
+    </GateButton>
   );
 }
 

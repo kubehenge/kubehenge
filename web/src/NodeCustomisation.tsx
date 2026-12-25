@@ -491,20 +491,32 @@ export function NodeCustomisationFields({
   talos,
   showAll = false,
   refusal,
-  only,
 }: {
   value: NodeCustomisation;
   onChange: (v: NodeCustomisation) => void;
   talos: boolean;
   showAll?: boolean;
-  /** The sections to show, where the others are added on request. */
-  only?: ReadonlySet<string>;
   /** The server's refusal of the settings, shown with them. */
   refusal?: string | undefined;
 }): JSX.Element {
   const base = useId();
   const rows = useShown(showAll);
   const can = carries(talos);
+  const [added, setAdded] = useState<ReadonlySet<string>>(new Set());
+  const sections: [string, string][] = [
+    ["files", "Files"],
+    ...(can.commands ? [["commands", "Commands"] as [string, string]] : []),
+    ...argLists.map((l): [string, string] => [l, argListNames[l]]),
+    ...(can.auditConfigMap || can.webhook ? [["audit", "Audit"] as [string, string]] : []),
+  ];
+  const shownSections = new Set<string>([
+    ...added,
+    ...(value.files.length > 0 ? ["files"] : []),
+    ...(value.commands.length > 0 ? ["commands"] : []),
+    ...argLists.filter((l) => value[l].length > 0),
+    ...(value.auditConfigMap !== "" || value.webhookSecret !== "" || value.inlinePolicy !== undefined ? ["audit"] : []),
+  ]);
+  const left = sections.filter(([k]) => !shownSections.has(k));
   const on = <K extends keyof NodeCustomisation>(field: K) => ({
     value: value[field],
     onChange: (v: NodeCustomisation[K]) => onChange({ ...value, [field]: v }),
@@ -518,10 +530,29 @@ export function NodeCustomisationFields({
   return (
     <>
       {talosNote}
-      {(only?.has("files") ?? true) && <Files editor={on("files")} can={can} />}
-      {can.commands && (only?.has("commands") ?? true) && <Commands editor={on("commands")} />}
-      {argLists.map((list) => (only?.has(list) ?? true) && <Args key={list} list={list} editor={on(list)} />)}
-      {(only?.has("audit") ?? true) && <Audit editor={{ value, onChange, rows, base }} can={can} />}
+      {shownSections.has("files") && <Files editor={on("files")} can={can} />}
+      {can.commands && shownSections.has("commands") && <Commands editor={on("commands")} />}
+      {argLists.map((list) => shownSections.has(list) && <Args key={list} list={list} editor={on(list)} />)}
+      {shownSections.has("audit") && <Audit editor={{ value, onChange, rows, base }} can={can} />}
+      {left.length > 0 && (
+        <label className="add-section">
+          Add
+          <select
+            value=""
+            onChange={(e) => {
+              const key = e.target.value;
+              setAdded((s) => new Set([...s, key]));
+            }}
+          >
+            <option value="">Choose a section</option>
+            {left.map(([k, label]) => (
+              <option key={k} value={k}>
+                {label}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
       <ErrorBox message={refusal} />
     </>
   );
@@ -542,22 +573,6 @@ export function NodeCustomisationDialog({
   const problem = nodeCustomisationProblem(value, talos);
   const [attempted, setAttempted] = useState(false);
   const unchanged = sameNodeCustomisation(value, was, talos);
-  const can = carries(talos);
-  const [added, setAdded] = useState<ReadonlySet<string>>(new Set());
-  const sections: [string, string][] = [
-    ["files", "Files"],
-    ...(can.commands ? [["commands", "Commands"] as [string, string]] : []),
-    ...argLists.map((l): [string, string] => [l, argListNames[l]]),
-    ...(can.auditConfigMap || can.webhook ? [["audit", "Audit"] as [string, string]] : []),
-  ];
-  const set = new Set<string>([
-    ...added,
-    ...(value.files.length > 0 ? ["files"] : []),
-    ...(value.commands.length > 0 ? ["commands"] : []),
-    ...argLists.filter((l) => value[l].length > 0),
-    ...(value.auditConfigMap !== "" || value.webhookSecret !== "" || value.inlinePolicy !== undefined ? ["audit"] : []),
-  ]);
-  const left = sections.filter(([k]) => !set.has(k));
   return (
     <Dialog
       title="Edit node customisation"
@@ -581,33 +596,7 @@ export function NodeCustomisationDialog({
       }
       consequence={unchanged ? undefined : "Replaces every node, one at a time."}
     >
-      <NodeCustomisationFields
-        value={value}
-        onChange={setValue}
-        talos={talos}
-        showAll={attempted}
-        refusal={error}
-        only={set}
-      />
-      {left.length > 0 && (
-        <label className="add-section">
-          Add
-          <select
-            value=""
-            onChange={(e) => {
-              const key = e.target.value;
-              setAdded((s) => new Set([...s, key]));
-            }}
-          >
-            <option value="">Choose a section</option>
-            {left.map(([k, label]) => (
-              <option key={k} value={k}>
-                {label}
-              </option>
-            ))}
-          </select>
-        </label>
-      )}
+      <NodeCustomisationFields value={value} onChange={setValue} talos={talos} showAll={attempted} refusal={error} />
     </Dialog>
   );
 }

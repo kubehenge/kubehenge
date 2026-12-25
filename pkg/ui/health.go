@@ -107,6 +107,8 @@ type healthView struct {
 
 	// unreachable is kept for the verdict that silences recompute.
 	unreachable bool
+	// backups is for the fleet's list, set where the cluster's backups were read.
+	backups *fleetBackups
 }
 
 type attentionView struct {
@@ -442,6 +444,7 @@ func assemble(c *clusterv1.Cluster, m *managementRead, wl *workloadRead, now tim
 	}
 	if wl.velero {
 		a = append(a, backupsAttention(wl.veleroSchedule, wl.veleroBackups, now)...)
+		v.backups = &fleetBackups{Last: timeAt(wl.veleroSchedule, "status", "lastBackup")}
 	}
 	watchAttention(c, &a)
 	etcdAttention(c, &a)

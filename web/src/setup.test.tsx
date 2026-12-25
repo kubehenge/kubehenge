@@ -1368,7 +1368,7 @@ describe("setup", () => {
 
     const signIn = screen.getByLabelText("Sign in as cluster-admin");
     expect(signIn).not.toBeChecked();
-    expect(signIn).toHaveAccessibleDescription(/Headlamp as cluster-admin/u);
+    expect(signIn).toHaveAccessibleDescription(/gets full rights in Headlamp/u);
     await user.click(signIn);
     const actions = screen.getByLabelText("Helm and Prometheus charts");
     expect(actions).not.toBeChecked();
@@ -1703,7 +1703,7 @@ describe("setup", () => {
     expect(screen.getAllByText("local-lvm").length).toBeGreaterThan(0);
     // What was set is listed under its step's name, and what keeps its default sits in one block.
     expect(screen.getByRole("heading", { name: "Network" })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Defaults" })).toBeInTheDocument();
+    expect(screen.getByText("Defaults", { selector: "summary" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Create management cluster" })).toBeInTheDocument();
   });
 

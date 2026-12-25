@@ -1,11 +1,11 @@
-import { useEffect, useState, type JSX } from "react";
+import { useEffect, useState, type JSX, type ReactNode } from "react";
 
 import { adminPath } from "./admin-views";
 import { api } from "./api";
-import { useNotAnswering } from "./fleet";
+import { CreateButton, useNotAnswering } from "./fleet";
 import { Link } from "./router";
 import type { ClusterClass } from "./types";
-import { Status, distributionName } from "./ui";
+import { distributionName } from "./ui";
 
 // hasTemplate is whether a class has a VM template to build clusters from, on at least one node OS.
 const hasTemplate = (c: ClusterClass): boolean =>
@@ -40,59 +40,36 @@ function useClasses(): ClusterClass[] | undefined {
   return classes;
 }
 
-/** FirstCluster is the fleet list while there is no cluster: what a first one needs, each ready or not. */
+/** FirstCluster is the fleet list while there is no cluster: the next step, and the button for it. */
 export function FirstCluster({
   canCreate,
   canManage,
+  createNeeds,
 }: {
   canCreate: boolean | undefined;
   canManage: boolean;
+  createNeeds: string;
 }): JSX.Element {
   const classes = useClasses();
-  const built = classes === undefined ? undefined : withTemplate(classes);
   const refused = canCreate === false;
   const down = useNotAnswering();
+  const unbuilt = classes !== undefined && withTemplate(classes).length === 0;
+  const step = (): ReactNode => {
+    if (down !== undefined && canManage) {
+      return <Link to={adminPath("management")}>Management cluster</Link>;
+    }
+    if (refused) {
+      return createNeeds;
+    }
+    if (unbuilt) {
+      return <>Build a VM template first. {canManage && <Link to={adminPath("templates")}>Build one</Link>}</>;
+    }
+    return "No clusters in your pools.";
+  };
   return (
     <div className="pad first-cluster">
-      <dl className="preflight" aria-label="First cluster">
-        {built !== undefined && (
-          <div>
-            <dt>VM template</dt>
-            <dd>
-              {built.length > 0 ? (
-                <Status state="ok" text={built.join(", ")} />
-              ) : (
-                <>
-                  <Status state="warning" text="None yet" />
-                  {canManage && <Link to={adminPath("templates")}>Build one</Link>}
-                </>
-              )}
-            </dd>
-          </div>
-        )}
-        {down !== undefined && (
-          <div>
-            <dt>Management</dt>
-            <dd>
-              <Status state="warning" text="Not answering" />
-              {canManage && <Link to={adminPath("management")}>Details</Link>}
-            </dd>
-          </div>
-        )}
-        <div>
-          <dt>Rights</dt>
-          <dd>
-            <Status state={refused ? "warning" : "ok"} text={refused ? "Needs VM.Allocate" : "May create clusters"} />
-          </dd>
-        </div>
-        <div>
-          <dt>Clusters</dt>
-          <dd>
-            <Status state="idle" text="None yet" />
-          </dd>
-        </div>
-      </dl>
-      <p className="muted">Seeing a cluster needs VM.Audit on its pool.</p>
+      <p>{step()}</p>
+      <CreateButton refused={refused} title={refused ? createNeeds : undefined} />
     </div>
   );
 }

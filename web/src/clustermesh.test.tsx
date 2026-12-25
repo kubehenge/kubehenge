@@ -62,7 +62,7 @@ describe("a Cluster Mesh", () => {
     const row = await screen.findByRole("row", { name: /Cluster Mesh/u });
     expect(row).toHaveTextContent("Waiting for db");
     await user.click(screen.getByRole("button", { name: "Edit Cluster Mesh" }));
-    const dialog = screen.getByRole("form", { name: "Edit Cluster Mesh" });
+    const dialog = screen.getByRole("dialog", { name: "Edit Cluster Mesh" });
     const db = await within(dialog).findByRole("checkbox", { name: /^db/u });
     expect(db).toBeChecked();
     expect(within(dialog).getByText("(Not linked)")).toBeInTheDocument();
@@ -71,7 +71,7 @@ describe("a Cluster Mesh", () => {
     expect(within(dialog).getByRole("button", { name: "Add to plan" })).toHaveAttribute("aria-disabled", "true");
     await user.click(within(dialog).getByRole("checkbox", { name: "api" }));
     await user.click(within(dialog).getByRole("button", { name: "Add to plan" }));
-    await waitFor(() => expect(screen.queryByRole("form")).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     await applyStaged(user);
     expect(calls.findLast((c) => c.key === "PATCH /api/clusters/clusters/web")?.body).toStrictEqual({
       variables: { clusterMesh: { enabled: true, peers: ["api", "db"] } },
@@ -79,8 +79,8 @@ describe("a Cluster Mesh", () => {
   });
 
   it.each([
-    [[], "OnNo peers"],
-    [[{ name: "db" }, { name: "api", refused: "it is off" }], "OnLinked with db, waiting for api"],
+    [[], "No peers"],
+    [[{ name: "db" }, { name: "api", refused: "it is off" }], "Linked with db, waiting for api"],
   ])("says in a line what a cluster is linked with", async (mesh, line) => {
     const on: Cluster = { ...cluster("clusters", "web", { cni: "cilium", clusterMesh: { enabled: true } }), mesh };
     window.history.replaceState(null, "", "/clusters/clusters/web/options");

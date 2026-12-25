@@ -79,6 +79,7 @@ type Resources interface { //nolint:interfacebloat // one method per Proxmox VE 
 	AllPrivileges(ctx context.Context, t *pve.Ticket) (map[string]pve.Privileges, error)
 	Storages(ctx context.Context, t *pve.Ticket) ([]pve.Storage, error)
 	Nodes(ctx context.Context, t *pve.Ticket) ([]pve.Node, error)
+	VMs(ctx context.Context, t *pve.Ticket) ([]pve.Member, error)
 	NodeVersions(ctx context.Context, t *pve.Ticket, nodes []pve.Node) map[string]string
 	Bridges(ctx context.Context, t *pve.Ticket, node string) ([]pve.Bridge, error)
 	DNS(ctx context.Context, t *pve.Ticket, node string) (pve.NodeDNS, error)

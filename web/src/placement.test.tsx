@@ -68,10 +68,10 @@ describe("a cluster's placement", () => {
     expect(within(dialog).queryByText("Placement")).toBeNull();
     expect(within(dialog).getByLabelText(/^pve9 \(not shown to you\)$/u)).toBeChecked();
     expect(within(dialog).getByLabelText(/^pve2 \(offline\)$/u)).not.toBeChecked();
-    expect(within(dialog).getByLabelText(/^pve3 \(not reachable\)$/u)).not.toBeChecked();
+    expect(within(dialog).getByLabelText(/^pve3 \(not answering\)$/u)).not.toBeChecked();
     // A node that is down cannot be newly chosen.
     expect(within(dialog).getByLabelText(/^pve2 \(offline\)$/u)).toBeDisabled();
-    expect(within(dialog).getByLabelText(/^pve3 \(not reachable\)$/u)).toBeDisabled();
+    expect(within(dialog).getByLabelText(/^pve3 \(not answering\)$/u)).toBeDisabled();
     expect(
       within(dialog).getByTitle(
         "HTTP 596: certificate verify failed. Run pvecm updatecerts --force && systemctl restart pveproxy on pve3.",

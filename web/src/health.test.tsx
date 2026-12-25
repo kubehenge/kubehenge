@@ -461,9 +461,9 @@ describe("health page", () => {
     const item = {
       severity: "warning" as const,
       section: "nodes",
-      what: "Proxmox VE node not reachable",
+      what: "pve3 not answering",
       message:
-        "Not reachable through the cluster: pve3 (HTTP 596: certificate verify failed). Run this on that node, then restart pveproxy:",
+        "Not answering through the cluster: pve3 (HTTP 596: certificate verify failed). Run this on that node, then restart pveproxy:",
       command: "pvecm updatecerts --force",
       docs,
     };
@@ -476,7 +476,7 @@ describe("health page", () => {
     });
     fakeServer({ [healthPath]: { body: { ...degraded, attention: [item] } } });
     const { unmount } = render(<HealthView cluster={cluster} headlamp={undefined} />);
-    const row = await fault(userEvent.setup({ delay: null }), "Proxmox VE node not reachable");
+    const row = await fault(userEvent.setup({ delay: null }), "pve3 not answering");
     expect(row.getByText(/pve3 \(HTTP 596: certificate verify failed\)/u)).toBeInTheDocument();
     expect(row.getByText("pvecm updatecerts --force").tagName).toBe("CODE");
     expect(row.getByRole("link", { name: "How to fix" })).toHaveAttribute("href", docs);
@@ -484,14 +484,14 @@ describe("health page", () => {
       group: "needs",
       state: "warning",
       verdict: "Degraded",
-      reason: "Proxmox VE node not reachable",
+      reason: "pve3 not answering",
     });
     unmount();
 
     fakeServer({ [healthPath]: { body: { ...degraded, verdict: "healthy", attention: [] } } });
     render(<HealthView cluster={cluster} headlamp={undefined} />);
     // The page first shows the cached answer, so the fault drops only once the new one arrives.
-    await waitFor(() => expect(screen.queryByText("Proxmox VE node not reachable")).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByText("pve3 not answering")).not.toBeInTheDocument());
     expect(standing(cluster, fleet("healthy", []))).toMatchObject({ group: "healthy", verdict: "Available" });
   });
 
@@ -741,6 +741,19 @@ describe("health page", () => {
         name: /Workers\s*None\s*Autoscaled from 0/u,
       }),
     ).toBeInTheDocument();
+  });
+
+  it.each([
+    { silenced: { change: true }, tile: "glance-progress" },
+    { silenced: undefined, tile: "glance-error" },
+  ])("marks workers that are all down $tile with silence $silenced", async ({ silenced, tile }) => {
+    const [cp, worker] = degraded.nodes.items;
+    fakeServer({
+      [healthPath]: { body: { ...degraded, nodes: { items: [cp, { ...worker, ready: false, silenced }] } } },
+    });
+    render(<HealthView cluster={cluster} />);
+    const tiles = within(await screen.findByRole("list", { name: "At a glance" }));
+    expect(tiles.getByRole("link", { name: /Workers\s*0 of 1 ready/u })).toHaveClass(tile);
   });
 
   it("says on the pool's line that its autoscaler does not run, and why", async () => {

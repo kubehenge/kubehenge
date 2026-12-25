@@ -4,15 +4,16 @@ import { adminPath } from "./admin-views";
 import { api } from "./api";
 import { GateButton, Reason } from "./blocked";
 import { clusterPath, type View } from "./cluster-paths";
+import { upgradePolicy } from "./ClusterUpgrades";
 import { keptCache } from "./kept-state";
 import { useClusterChanges } from "./live";
 import { Link, navigate } from "./router";
 import { hasKeptPlan } from "./staging-context";
-import type { Cluster, FleetHealth, Replicas, RunInfo } from "./types";
+import type { Attention, Cluster, FleetHealth, Replicas, RunInfo } from "./types";
 import {
-  age,
-  dateTime,
   ReadError,
+  age,
+  scheduleTime,
   Skeleton,
   Status,
   distributionName,
@@ -40,6 +41,7 @@ export interface Fleet {
   /** The work running or lately finished that the user may see. Undefined until read. */
   runs: RunInfo[] | undefined;
   error: string | undefined;
+  errorStatus?: number | undefined;
   /** How the health read stands: why it failed, if it did, and how to read it again. */
   healthRead: ReadOf;
   /** The same for the runs. */
@@ -117,7 +119,7 @@ export function FleetProvider({ reads = true, children }: { reads?: boolean; chi
     setKept((k) => (k.health ? { ...k, health: false } : k));
     return found;
   }, []);
-  const { data, error, stale, reload, next, put } = usePoll<Cluster[] | undefined>(
+  const { data, error, errorStatus, stale, reload, next, put } = usePoll<Cluster[] | undefined>(
     reads ? readClusters : noFleet(keptClusters),
     (list) => (list?.every((c) => settled(c)) === true ? pollIdle : pollChanging),
     { cache: keptClusters, key: "" },
@@ -171,6 +173,7 @@ export function FleetProvider({ reads = true, children }: { reads?: boolean; chi
       health: read && new Map(read.map((h) => [fleetKey(h), h])),
       runs,
       error,
+      errorStatus,
       healthRead: {
         error: healthError,
         stale: healthStale,
@@ -189,6 +192,7 @@ export function FleetProvider({ reads = true, children }: { reads?: boolean; chi
       read,
       runs,
       error,
+      errorStatus,
       healthError,
       healthStale,
       nextHealth,
@@ -272,11 +276,17 @@ export function standing(c: Cluster, found?: FleetHealth, now = Date.now()): Sta
       verdict: "Deleting",
     };
   }
+  const own = failure(c) ?? (templateWait(c) === undefined && c.available ? underWay(c) : undefined);
+  const seen = finding(found);
+  if (own !== undefined && seen?.group === "needs" && found?.verdict !== "unreachable") {
+    const state = own.state === "error" ? own.state : seen.state;
+    return { ...own, state, reason: seen.reason, view: seen.view };
+  }
   return (
-    failure(c) ??
+    own ??
     templateWait(c) ??
-    (c.available ? underWay(c) : comingUp(c, now)) ??
-    finding(found) ?? {
+    (c.available ? undefined : comingUp(c, now)) ??
+    seen ?? {
       group: "healthy",
       state: "ok",
       reason: restingReason(c),
@@ -421,8 +431,9 @@ export const addonChangesPendingCondition = "AddonChangesPending";
 
 const isTrue = (c: Cluster, type: string): boolean => c.conditions.some((x) => x.type === type && x.status === "True");
 
-/** windowTime is when an upgrade window opens, to the minute. */
-export const windowTime = dateTime;
+/** windowTime is when a cluster's upgrade window opens, in the window's own zone. */
+export const windowTime = (c: Cluster, opens: string): string =>
+  scheduleTime(opens, upgradePolicy(c.variables["upgrades"]).window?.timeZone);
 
 // addonStanding is what the add-ons hold up: a conflict, or a volume an add-on cannot get, which
 // needs someone. Changes that wait for the upgrade window leave the cluster as it is, since nothing
@@ -454,7 +465,7 @@ function addonStanding(c: Cluster): Standing | undefined {
 // restingReason is the line of a cluster that is available and has nothing going on.
 function restingReason(c: Cluster): string {
   if (isTrue(c, addonChangesPendingCondition) && c.addonChanges !== undefined) {
-    return `Add-ons update ${windowTime(c.addonChanges.opens)}`;
+    return `Add-ons update ${windowTime(c, c.addonChanges.opens)}`;
   }
   const version = shortVersion(c.running ?? c.version);
   return c.talos ? `Talos ${c.talos.version}, Kubernetes ${version}` : `${distributionName(c.distribution)} ${version}`;
@@ -496,6 +507,20 @@ function underWay(c: Cluster): Standing | undefined {
 }
 
 // finding is the worst its health page found in a cluster, if it found anything.
+export function faultsOf(h: FleetHealth): { worst: Attention; more: number } | undefined {
+  // A workload's pods are listed on the health page, and say nothing of the cluster itself.
+  const items = h.attention.filter((x) => x.silenced === undefined && x.section !== "pods");
+  const [worst] = items;
+  if (worst === undefined) {
+    return undefined;
+  }
+  if (worst.severity === "progress") {
+    return { worst, more: items.length - 1 + (h.more ?? 0) };
+  }
+  const faults = h.problems ?? items.filter((x) => x.severity !== "progress").length + (h.more ?? 0);
+  return { worst, more: faults - 1 };
+}
+
 function finding(h: FleetHealth | undefined): Standing | undefined {
   if (h === undefined) {
     return undefined;
@@ -509,20 +534,32 @@ function finding(h: FleetHealth | undefined): Standing | undefined {
       verdict: "Unreachable",
     };
   }
-  // A workload's pods are listed on the health page, and say nothing of the cluster itself.
-  const items = h.attention.filter((x) => x.section !== "pods");
-  const [worst] = items;
-  if (worst === undefined) {
+  const faults = faultsOf(h);
+  if (faults === undefined) {
     return undefined;
   }
-  const others = items.length - 1 + (h.more ?? 0);
-  const reason = others > 0 ? `${worst.what} and ${others} more` : worst.what;
+  const { worst, more } = faults;
+  const reason = more > 0 ? `${worst.what} and ${more} more` : worst.what;
   // The backups view, not the health page, has the details of the cluster's backups.
   const view: View = worst.section === "backups" ? "backups" : "health";
   if (worst.severity === "progress") {
     return { group: "running", state: "progress", reason, view, verdict: "Updating" };
   }
   return { group: "needs", state: worst.severity, reason, view, verdict: "Degraded" };
+}
+
+export function PodsNote({ cluster: c }: { cluster: Cluster }): JSX.Element | null {
+  const pods = useFleet()?.health?.get(fleetKey(c))?.failingPods ?? 0;
+  if (c.deleting || pods === 0) {
+    return null;
+  }
+  return (
+    <div className="hint">
+      <Link className="pods-note" to={clusterPath(c.namespace, c.name, "health")}>
+        {pods} {pods === 1 ? "pod" : "pods"} failing
+      </Link>
+    </div>
+  );
 }
 
 /**
@@ -569,15 +606,25 @@ export const groupLabel = (g: { group: Group; label: string }, failed: boolean):
 
 const notAnswering = "Management cluster not answering";
 
+export const noConnection = "No connection";
+
+const downWhy = (fleet: Fleet | null): string | undefined => {
+  if (fleet?.error === undefined) {
+    return undefined;
+  }
+  return fleet.errorStatus === 0 ? noConnection : notAnswering;
+};
+
 /** useNotAnswering is the reason to hold back what starts work on the management cluster, while its read fails. */
 export function useNotAnswering(): string | undefined {
-  return useFleet()?.error === undefined ? undefined : notAnswering;
+  return downWhy(useFleet());
 }
 
 /** CreateButton opens the create form, or says why it cannot while the management cluster does not answer. */
 export function CreateButton({ refused, title }: { refused: boolean; title: string | undefined }): JSX.Element {
   const fleet = useFleet();
-  const block = fleet?.error === undefined ? undefined : { why: notAnswering, link: adminPath("management") };
+  const why = downWhy(fleet);
+  const block = why === undefined ? undefined : { why, link: adminPath("management") };
   return (
     <>
       <Reason block={block} />
@@ -602,7 +649,7 @@ function RailCreate({ refused, onCreate }: { refused: boolean; onCreate: () => v
       ariaLabel="Create cluster"
       title={refused ? "Needs VM.Allocate" : "Create cluster (G N)"}
       disabled={refused}
-      reason={fleet?.error === undefined ? undefined : notAnswering}
+      reason={downWhy(fleet)}
       onClick={onCreate}
     >
       +
@@ -666,7 +713,15 @@ export function ranked(
 }
 
 // RailRead is the rail's loading look while the clusters are read, and the error of a read that failed.
-function RailRead({ fleet, listed }: { fleet: Fleet; listed: boolean }): JSX.Element | null {
+function RailRead({
+  fleet,
+  listed,
+  onCluster,
+}: {
+  fleet: Fleet;
+  listed: boolean;
+  onCluster: boolean;
+}): JSX.Element | null {
   if (!listed) {
     return fleet.error === undefined ? (
       <Skeleton rows={4} />
@@ -676,7 +731,8 @@ function RailRead({ fleet, listed }: { fleet: Fleet; listed: boolean }): JSX.Ele
       </p>
     );
   }
-  if (fleet.healthRead.error === undefined) {
+  // The fleet's own page shows this error itself.
+  if (!onCluster || fleet.healthRead.error === undefined) {
     return null;
   }
   return (
@@ -686,20 +742,16 @@ function RailRead({ fleet, listed }: { fleet: Fleet; listed: boolean }): JSX.Ele
   );
 }
 
-const railClass = (greyed: boolean, compact: boolean): string =>
-  `rail${greyed ? " rail-stale" : ""}${compact ? " rail-compact" : ""}`;
+const railClass = (greyed: boolean): string => `rail${greyed ? " rail-stale" : ""}`;
 
 /** FleetRail lists every cluster by where it stands, each with why, beside every page. */
 export function FleetRail({
   current,
   canCreate,
-  compact = false,
   onCreate,
 }: {
   current: { namespace: string; name: string } | undefined;
   canCreate: boolean | undefined;
-  /** Only the group counts, for pages that are about no cluster. */
-  compact?: boolean;
   onCreate: () => void;
 }): JSX.Element {
   const fleet = useFleet();
@@ -715,13 +767,13 @@ export function FleetRail({
   const failed = fleet?.healthRead.error !== undefined;
   const readAt = healthReadAt(fleet?.health);
   return (
-    <nav className={railClass(stale || kept, compact)} aria-label="Clusters" aria-busy={kept}>
+    <nav className={railClass(stale || kept)} aria-label="Clusters" aria-busy={kept}>
       <div className="rail-head">
         <h2>Clusters {list !== undefined && <span className="count">{list.length}</span>}</h2>
         <RailCreate refused={canCreate === false} onCreate={onCreate} />
       </div>
-      {fleet !== null && <RailRead fleet={fleet} listed={list !== undefined} />}
-      {stale && (
+      {fleet !== null && <RailRead fleet={fleet} listed={list !== undefined} onCluster={current !== undefined} />}
+      {stale && current !== undefined && (
         <p className="rail-note hint-warning" title={fleet.error ?? fleet.healthRead.error}>
           {staleNote(readAt)}
         </p>
@@ -740,7 +792,7 @@ export function FleetRail({
               <h3>
                 {heading} <span className="count">{members.length}</span>
               </h3>
-              <ul hidden={compact}>
+              <ul>
                 {members.map(({ cluster: c, standing: s }) => (
                   <li key={`${c.namespace}/${c.name}`}>
                     <Link

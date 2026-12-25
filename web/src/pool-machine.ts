@@ -4,7 +4,8 @@ import { api } from "./api";
 import { coresText, machineMinimums, maxMachine, memoryStepMiB } from "./create-form";
 import { sizeOf } from "./MachineFields";
 import { whole } from "./network";
-import type { Cluster, ClusterClass, MachineSize, WorkerPool } from "./types";
+import type { Cluster, ClusterClass, HealthNode, Machine, MachineSize, WorkerPool } from "./types";
+import { filled, type Health } from "./ui";
 
 const mibPerGiB = 1024;
 
@@ -81,4 +82,32 @@ export function useClass(name: string): ClusterClass | undefined {
     void load();
   }, [name]);
   return cls;
+}
+
+// machineStatus says how far a machine is, as the cluster list says it of clusters. A machine on a
+// Proxmox VE node that is offline is down whatever Cluster API last read of it, and so is one whose
+// Kubernetes node has been not ready for longer than a start or a reboot takes.
+export function machineStatus(m: Machine, offline = false, node?: HealthNode): { state: Health; text: string } {
+  if (offline) {
+    return { state: "error", text: "Node offline" };
+  }
+  if (m.phase === "Deleting") {
+    return { state: "deleting", text: m.state ?? "Deleting" };
+  }
+  if (m.replacing === true) {
+    return { state: "progress", text: filled(m.waiting) ? "Replacement waits" : "Replacing" };
+  }
+  if (filled(m.held)) {
+    return { state: "progress", text: "Replacement held" };
+  }
+  if (node?.down === true) {
+    return { state: "error", text: node.silent === true ? "Not reporting" : "Not ready" };
+  }
+  if (m.ready) {
+    return { state: "ok", text: "Ready" };
+  }
+  if (m.phase === "Failed") {
+    return { state: "error", text: "Failed" };
+  }
+  return { state: "progress", text: m.state ?? "Not ready" };
 }

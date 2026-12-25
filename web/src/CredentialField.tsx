@@ -64,6 +64,7 @@ export function CredentialField({
   onRead,
   startOpen,
   onCancel,
+  setLabel = "Set",
 }: CredentialFieldProps): JSX.Element {
   return (
     <StoredCredentialField
@@ -77,6 +78,7 @@ export function CredentialField({
       onRead={onRead}
       startOpen={startOpen}
       onCancel={onCancel}
+      setLabel={setLabel}
     />
   );
 }
@@ -95,6 +97,7 @@ interface CredentialFieldProps {
   startOpen?: boolean | undefined;
   /** Called when typing is cancelled, so a field that was only being added can go. */
   onCancel?: (() => void) | undefined;
+  setLabel?: string | undefined;
 }
 
 /** ValueInput is a value being typed. A masked one has a button that shows what was typed. */
@@ -152,6 +155,7 @@ function StoredCredentialField({
   onRead,
   startOpen,
   onCancel,
+  setLabel,
 }: CredentialFieldProps): JSX.Element {
   const namespace = cluster?.namespace;
   const name = cluster?.name;
@@ -306,7 +310,7 @@ function StoredCredentialField({
               setValues({});
             }}
           >
-            {stored.set ? "Replace" : "Set"}
+            {stored.set ? "Replace" : setLabel}
           </button>
         </div>
       )}

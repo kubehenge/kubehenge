@@ -90,6 +90,8 @@ type setupView struct {
 	// BusyClusters are the clusters being upgraded, changed or restored now, which an apply or upgrade
 	// of the management cluster would disturb.
 	BusyClusters []string `json:"busyClusters,omitempty"`
+	// TargetUsers names, by backup target, what backs up to it, which keeps it from being removed.
+	TargetUsers map[string][]string `json:"targetUsers,omitempty"`
 	// ActivityFollows tells that the interface reads every API server's log as it is written, so
 	// a change made now reaches Activity.
 	ActivityFollows bool `json:"activityFollows,omitempty"`
@@ -129,6 +131,8 @@ func (s *Server) applianceStatus(w http.ResponseWriter, r *http.Request, u user,
 		return true
 	}
 	v.Blocked = s.applianceBlocks(v.Ready)
+	// Where the clusters cannot be read the page shows no user, and a save still refuses.
+	v.TargetUsers, _ = s.targetUsers(r.Context())
 	v.Job, v.Settings, v.TimeServers = a.Current(), a.SavedSettings().Redacted(), a.HostTimeServers
 	v.SettingsStamp = a.SettingsStamp()
 	v.HostProxy = a.HostProxy
@@ -548,6 +552,15 @@ func (s *Server) setup(w http.ResponseWriter, r *http.Request, u user) {
 	req.Settings.KeepsProxySecret(a.SavedSettings())
 	releasing := a.ReleasesHA(&req.Settings)
 	if !s.require(w, r, u, "/", runPrivileges(req.Settings.ProxmoxHA || releasing, req.Settings.EtcdRestore)...) {
+		return
+	}
+	inUse, err := s.droppedInUse(r.Context(), &req.Settings)
+	switch {
+	case err != nil:
+		s.kubeError(w, r, err)
+		return
+	case inUse != "":
+		writeError(w, http.StatusConflict, inUse)
 		return
 	}
 	findings, err := s.setupPreflight(r.Context(), u, &req.Settings)

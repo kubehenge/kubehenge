@@ -133,7 +133,7 @@ describe("a cluster's volume snapshots", () => {
     const sent = openOptions([k3s]);
     const user = userEvent.setup({ delay: null });
     const snapshots = await screen.findByRole("switch", { name: "Volume snapshots" });
-    expect(snapshots.closest("tr")).toHaveTextContent("Off");
+    expect(snapshots).not.toBeChecked();
     await waitFor(() => expect(snapshots).not.toHaveAttribute("aria-disabled"));
     await user.click(snapshots);
     await applyStaged(user);
@@ -156,7 +156,8 @@ describe("a cluster's volume snapshots", () => {
     });
     const user = userEvent.setup({ delay: null });
     const snapshots = await screen.findByRole("switch", { name: "Volume snapshots" });
-    expect(snapshots.closest("tr")).toHaveTextContent("OnWith the cluster's token");
+    expect(snapshots).toBeChecked();
+    expect(snapshots.closest("tr")).toHaveTextContent("With the cluster's token");
     await user.click(snapshots);
     await applyStaged(user);
     await waitFor(() => expect(sent()).toStrictEqual({ variables: { csi: { volumeSnapshots: false } } }));

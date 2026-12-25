@@ -306,9 +306,7 @@ describe("the autoscaler's options", () => {
     });
     const user = userEvent.setup({ delay: null });
     render(<App />);
-    await expect(screen.findByRole("row", { name: /Autoscaler/u })).resolves.toHaveTextContent(
-      "Management cluster, 1 pool, down after 10 min",
-    );
+    await expect(screen.findByRole("row", { name: /Autoscaler/u })).resolves.toHaveTextContent("On for 1 pool");
     await user.click(screen.getByRole("button", { name: "Edit the autoscaler" }));
     const dialog = screen.getByRole("dialog", { name: "Edit autoscaler" });
     expect(within(dialog).getByRole("button", { name: "Add to plan" })).toHaveAttribute("aria-disabled", "true");

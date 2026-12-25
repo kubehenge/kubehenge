@@ -82,8 +82,8 @@ import {
   ReadDialog,
   siteZone,
   useClasses,
-  InlineForm,
-  useInline,
+  SwitchedTo,
+  useSwitched,
 } from "./ui";
 import { flag, record, text, texts } from "./values";
 import { VMIDRangeDialog, vmIDRangeOf, vmIDRangeText, vmIDVariable } from "./VmidRange";
@@ -257,7 +257,6 @@ const nodeOSRows = (c: Cluster, offered: Offered): OptionRow[] =>
     ? [
         {
           label: "Node OS",
-          help: "The operating system on every node",
           value: c.nodeOS.title,
           group: "Nodes",
           action: "nodeOS",
@@ -355,7 +354,6 @@ function offeredRows(c: Cluster, offered: Offered): OptionRow[] {
   if (offered.ha || offered.haRead) {
     rows.push({
       label: "Proxmox VE HA",
-      help: "Restarts VMs on another node when theirs fails",
       value: haText(haOn(c)),
       group: "Nodes",
       toggle: haToggle,
@@ -365,7 +363,6 @@ function offeredRows(c: Cluster, offered: Offered): OptionRow[] {
   if (offered.snapshots || snapshotsOn(c) || offered.snapshotsRead) {
     rows.push({
       label: "Volume snapshots",
-      help: "Lets pods snapshot their volumes",
       value: snapshotsText(snapshotsOn(c)),
       group: "Add-ons",
       toggle: snapshotsToggle(offered.snapshotsProblem),
@@ -405,7 +402,6 @@ export function optionRows<A extends string = never>(
       ? [
           {
             label: "Talos release",
-            help: "The Talos version on the nodes",
             value: talosOf(c),
             group: "Nodes",
             action: "talos",
@@ -419,21 +415,18 @@ export function optionRows<A extends string = never>(
     ...talos,
     {
       label: "Address families",
-      help: "Which IP versions pods and services use",
       value: familyLabels[choiceOf(record(c.variables["network"])["ipFamilies"])],
       group: "Network",
       note: "Fixed at creation",
     },
     {
       label: "Pod network",
-      help: "The network plugin that connects pods",
       value: clusterCNI(text(c.variables["cni"]), c.distribution),
       group: "Network",
       note: "Fixed at creation",
     },
     {
       label: "Load balancer",
-      help: "Gives each LoadBalancer service an address",
       value: loadBalancerText(loadBalancerOf(c.variables["loadBalancer"]), c.distribution),
       group: "Network",
       action: "loadBalancer",
@@ -474,7 +467,6 @@ export function optionRows<A extends string = never>(
     },
     {
       label: "VM ID range",
-      help: "The VM IDs new machines may take",
       value: vmIDRangeText(vmIDRangeOf(c.variables[vmIDVariable]), ""),
       group: "Nodes",
       action: "vmIDRange",
@@ -492,7 +484,6 @@ export function optionRows<A extends string = never>(
     },
     {
       label: "Monitoring",
-      help: "Metrics, dashboards and alerts for the cluster",
       value:
         monitoring.enabled === true
           ? `On${filled(monitoring.hostname) ? `, Grafana at ${monitoring.hostname}` : ""}${sends === "" ? "" : `, sends to ${sends}`}`
@@ -518,7 +509,6 @@ export function optionRows<A extends string = never>(
     },
     {
       label: "Logs",
-      help: "Collects the cluster's logs and keeps them for days",
       value: logsText(logsOf(c.variables["logs"])),
       group: "Add-ons",
       form: {
@@ -580,7 +570,6 @@ export function optionRows<A extends string = never>(
   rows.push(
     {
       label: "Rancher",
-      help: "The Rancher console, installed in the cluster",
       value: rancherText(rancher),
       group: "Add-ons",
       toggle: rancherToggle,
@@ -601,7 +590,6 @@ export function optionRows<A extends string = never>(
     },
     {
       label: "Egress proxy",
-      help: "Sends outbound traffic through a proxy",
       value: egressText(egressOf(c.variables["egressProxy"]), offered.managementProxy ?? true),
       group: "Network",
       action: "egressProxy",
@@ -609,7 +597,6 @@ export function optionRows<A extends string = never>(
     },
     {
       label: "Registry mirrors",
-      help: "Pulls images from your registry, not the internet",
       value: mirrorsText(mirrorsOf(c.variables["registryMirrors"])),
       group: "Network",
       action: "registryMirrors",
@@ -617,7 +604,6 @@ export function optionRows<A extends string = never>(
     },
     {
       label: "Trusted CAs",
-      help: "Certificate authorities the nodes trust besides the defaults",
       value: trustedText(trustedOf(c.variables["trustedCAs"])),
       group: "Network",
       action: "trustedCAs",
@@ -637,7 +623,6 @@ export function optionRows<A extends string = never>(
       : []),
     {
       label: "Firewall",
-      help: "Proxmox VE firewall rules for the cluster's VMs",
       value: clusterFirewallText(c),
       group: "Network",
       toggle: firewallToggle,
@@ -646,7 +631,6 @@ export function optionRows<A extends string = never>(
     },
     {
       label: "Automatic upgrades",
-      help: "Moves the cluster to new versions on a schedule",
       value: describe(inZone(upgrades, offered.zone), refreshesNodes(upgrades), c.distribution),
       group: "Maintenance",
       action: "upgrades",
@@ -667,7 +651,6 @@ export function optionRows<A extends string = never>(
     const hosts = providers(c).map((p) => (URL.canParse(p.issuerURL) ? new URL(p.issuerURL).host : p.issuerURL));
     rows.push({
       label: "Identity providers",
-      help: "Single sign-on providers the cluster trusts",
       value: hosts.length > 0 ? hosts.join(", ") : "None",
       group: "Security",
       action: "oidc",
@@ -686,7 +669,6 @@ export function backupsRows(c: Cluster, offered: boolean): OptionRow<"backups">[
   return [
     {
       label: "Backups",
-      help: "Scheduled backups of the cluster and its volumes",
       value: backupsText(b),
       group: "Maintenance",
       form: {
@@ -721,7 +703,7 @@ export function Options<A extends string = never>({
   can: boolean;
   onEdit: (a: OptionAction | A) => void;
   more?: (c: Cluster) => OptionRow<A>[];
-  /** The dialog of an action, shown under its row for an on or off setting. */
+  /** The dialog of an action of an on or off setting. */
   Form?: ComponentType<{ cluster: Cluster; action: OptionAction | A; onClose: () => void }>;
 }): JSX.Element {
   const [active, setActive] = useState<string>();
@@ -763,21 +745,22 @@ export function Options<A extends string = never>({
           />
         </label>
         <nav aria-label="Option groups" hidden={found === 0}>
-          {groups.map(({ group, listed }) => (
-            <button
-              key={group}
-              type="button"
-              className="side-link"
-              disabled={listed.length === 0}
-              aria-current={active === group ? "true" : undefined}
-              onClick={() => {
-                setActive(group);
-                document.querySelector(`#options-${group}`)?.scrollIntoView({ block: "start" });
-              }}
-            >
-              {group} <span className="count">{listed.length}</span>
-            </button>
-          ))}
+          {groups
+            .filter(({ listed }) => listed.length > 0)
+            .map(({ group, listed }) => (
+              <button
+                key={group}
+                type="button"
+                className="side-link"
+                aria-current={active === group ? "true" : undefined}
+                onClick={() => {
+                  setActive(group);
+                  document.querySelector(`#options-${group}`)?.scrollIntoView({ block: "start" });
+                }}
+              >
+                {group} <span className="count">{listed.length}</span>
+              </button>
+            ))}
         </nav>
       </div>
       <div className="option-groups">
@@ -791,28 +774,19 @@ export function Options<A extends string = never>({
                   <caption>{group}</caption>
                   <tbody>
                     {listed.map((row) => (
-                      <Fragment key={row.label}>
-                        <OptionLine
-                          row={row}
-                          after={afterOf(after.find((r) => r.label === row.label))}
-                          at={{
-                            cluster: c,
-                            staged,
-                            can,
-                            onEdit,
-                            inline: (a, on) => setOpen({ label: row.label, action: a, on }),
-                          }}
-                        />
-                        {open?.label === row.label && (
-                          <tr className="inline-row">
-                            <td colSpan={3}>
-                              <InlineForm value={{ on: open.on }}>
-                                <Form cluster={c} action={open.action} onClose={() => setOpen(undefined)} />
-                              </InlineForm>
-                            </td>
-                          </tr>
-                        )}
-                      </Fragment>
+                      <OptionLine
+                        key={row.label}
+                        row={row}
+                        after={afterOf(after.find((r) => r.label === row.label))}
+                        at={{
+                          cluster: c,
+                          staged,
+                          can,
+                          onEdit,
+                          switchTo: (a, on) => setOpen({ label: row.label, action: a, on }),
+                        }}
+                        opening={open?.label === row.label && open.on}
+                      />
                     ))}
                   </tbody>
                 </table>
@@ -820,12 +794,17 @@ export function Options<A extends string = never>({
             ),
         )}
       </div>
+      {open !== undefined && (
+        <SwitchedTo value={{ on: open.on }}>
+          <Form cluster={c} action={open.action} onClose={() => setOpen(undefined)} />
+        </SwitchedTo>
+      )}
     </div>
   );
 }
 
 const afterOf = (r: OptionRow<string> | undefined): After | undefined =>
-  r === undefined ? undefined : { value: r.value, on: r.form?.on, off: r.form?.off };
+  r === undefined ? undefined : { value: r.value, on: r.form?.on, lock: r.form?.lock, off: r.form?.off };
 
 // Where an option's row is shown: the cluster as it is and as staged, and whether the user may change it.
 interface RowAt<A extends string> {
@@ -833,8 +812,8 @@ interface RowAt<A extends string> {
   staged: Cluster | undefined;
   can: boolean;
   onEdit: (a: A) => void;
-  /** Opens the form of an on or off setting under its row, set to on or off. */
-  inline: (a: A, on: boolean) => void;
+  /** Opens the dialog of an on or off setting, set to on or off. */
+  switchTo: (a: A, on: boolean) => void;
 }
 
 // RowRead is a row's read while it has not answered: its loading look, or its error with a retry.
@@ -923,7 +902,7 @@ function useFormSwitch<A extends string>(
     } else if (form.on) {
       undo();
     } else {
-      at.inline(action, true);
+      at.switchTo(action, true);
     }
   };
   return { flip, undo: names.length > 0 ? undo : undefined };
@@ -984,7 +963,7 @@ function optionShown(
     };
   }
   if (toggle === undefined) {
-    return { stagedValue, word: shown.word, detail: shown.rest };
+    return { stagedValue, word: undefined, detail: stagedValue ? after.value : value };
   }
   return { stagedValue, word: on ? "On" : "Off", detail: shown.word === undefined ? value : shown.rest };
 }
@@ -995,6 +974,7 @@ type Switch = ReturnType<typeof useSwitch>;
 interface After {
   value: string;
   on: boolean | undefined;
+  lock: string | undefined;
   off: ChangeRequest | undefined;
 }
 
@@ -1002,10 +982,13 @@ function OptionLine<A extends string>({
   row,
   after,
   at,
+  opening,
 }: {
   row: OptionRow<A>;
   after: After | undefined;
   at: RowAt<A>;
+  /** The row's dialog is open to switch it on. */
+  opening: boolean;
 }): JSX.Element {
   const { label, help, value, toggle, read } = row;
   const sw = useSwitch(toggle, at);
@@ -1018,21 +1001,30 @@ function OptionLine<A extends string>({
         {label}
         {help !== undefined && <Info about={label}>{help}</Info>}
       </th>
-      <td className="option-state">
-        {read === undefined && <OptionState row={row} at={at} sw={sw} word={word} formFlip={formSwitch.flip} />}
-      </td>
       <td className="option-value">
         <div className="option-body">
           {read === undefined ? (
-            <OptionBody
-              row={row}
-              at={at}
-              sw={sw}
-              detail={detail}
-              stagedValue={stagedValue}
-              undoForm={formSwitch.undo}
-              offNote={after?.on === false ? row.form?.offNote : undefined}
-            />
+            <>
+              <OptionSwitch
+                row={row}
+                at={at}
+                sw={sw}
+                formOn={word === "On"}
+                opening={opening}
+                lock={after === undefined ? row.form?.lock : after.lock}
+                formFlip={formSwitch.flip}
+              />
+              <OptionBody
+                row={row}
+                at={at}
+                sw={sw}
+                detail={detail}
+                stagedValue={stagedValue}
+                undoForm={formSwitch.undo}
+                undoLock={after?.lock}
+                offNote={after?.on === false ? row.form?.offNote : undefined}
+              />
+            </>
           ) : (
             <RowRead read={read} />
           )}
@@ -1042,29 +1034,32 @@ function OptionLine<A extends string>({
   );
 }
 
-function OptionState<A extends string>({
+function OptionSwitch<A extends string>({
   row: { label, toggle, form, action },
   at,
   sw: { on, busy, flip },
-  word,
+  formOn,
+  opening,
+  lock,
   formFlip,
 }: {
   row: OptionRow<A>;
   at: RowAt<A>;
   sw: Switch;
-  word: "On" | "Off" | undefined;
+  formOn: boolean;
+  opening: boolean;
+  lock: string | undefined;
   formFlip: (on: boolean) => void;
 }): JSX.Element {
   const holds = on ? toggle?.holds?.(at.staged ?? at.cluster) : toggle?.problem;
-  const formOn = word === "On";
   return (
     <>
       {form !== undefined && action !== undefined && (
         <GateButton
           className="switch"
-          switchOn={formOn}
+          switchOn={opening || formOn}
           disabled={!at.can}
-          reason={form.lock ?? at.cluster.blocked?.["options"]?.why}
+          reason={lock ?? at.cluster.blocked?.["options"]?.why}
           ariaLabel={label}
           onClick={() => formFlip(formOn)}
         >
@@ -1083,7 +1078,6 @@ function OptionState<A extends string>({
           <span className="switch-thumb" aria-hidden="true" />
         </GateButton>
       )}
-      {word !== undefined && <span className={`state state-${word.toLowerCase()}`}>{word}</span>}
     </>
   );
 }
@@ -1112,7 +1106,7 @@ function OptionEdit<A extends string>({
       reason={off ?? at.cluster.blocked?.["options"]?.why}
       quiet={off !== undefined}
       ariaLabel={`${button} ${name}`}
-      onClick={() => (form === undefined ? at.onEdit(action) : at.inline(action, true))}
+      onClick={() => (form === undefined ? at.onEdit(action) : at.switchTo(action, true))}
     >
       {button}
     </GateButton>
@@ -1126,6 +1120,7 @@ function OptionBody<A extends string>({
   detail,
   stagedValue,
   undoForm,
+  undoLock,
   offNote,
 }: {
   row: OptionRow<A>;
@@ -1134,6 +1129,8 @@ function OptionBody<A extends string>({
   detail: string;
   stagedValue: boolean;
   undoForm: (() => void) | undefined;
+  /** Why the planned change cannot be taken back by itself. */
+  undoLock: string | undefined;
   offNote: string | undefined;
 }): JSX.Element {
   const { note, off, toggle } = row;
@@ -1141,13 +1138,13 @@ function OptionBody<A extends string>({
   return (
     <>
       <span className="option-text">{detail}</span>
-      {(planned || stagedValue) && <span className="staged-value">Planned</span>}
       {(planned || (stagedValue && undoForm !== undefined)) && (
-        <button type="button" disabled={!at.can || busy} onClick={planned ? flip : undoForm}>
+        <GateButton disabled={!at.can || busy} reason={undoLock} onClick={planned ? flip : undoForm}>
           Undo
-        </button>
+        </GateButton>
       )}
       <OptionEdit row={row} at={at} on={on} />
+      {(planned || stagedValue) && <span className="staged-value">Planned</span>}
       {hint !== undefined && <div className="hint option-hint">{hint}</div>}
       {error !== undefined && (
         <span className="field-error" role="alert">
@@ -1342,38 +1339,42 @@ function PodSecurityCheckResult({ check }: { check: PodSecurityCheck }): JSX.Ele
       {check.refused.length === 0 ? (
         <p>No running pod would be refused.</p>
       ) : (
-        <>
-          <p className="warning">
-            {`${check.refused.length} running ${check.refused.length === 1 ? "pod" : "pods"} would be refused at the restricted level and could not start again.`}
-          </p>
-          <details>
-            <summary>Pods</summary>
-            <ul>
-              {check.refused.slice(0, shownPods).map((p) => (
-                <li key={`${p.namespace}/${p.name}`}>
-                  <span className="id">{`${p.namespace}/${p.name}`}</span>
-                  <div className="hint">{p.reasons}</div>
-                </li>
-              ))}
-            </ul>
-            {more > 0 && <p className="muted">{`and ${more} more`}</p>}
-          </details>
-        </>
+        <details>
+          <summary>Pods</summary>
+          <ul>
+            {check.refused.slice(0, shownPods).map((p) => (
+              <li key={`${p.namespace}/${p.name}`}>
+                <span className="id">{`${p.namespace}/${p.name}`}</span>
+                <div className="hint">{p.reasons}</div>
+              </li>
+            ))}
+          </ul>
+          {more > 0 && <p className="muted">{`and ${more} more`}</p>}
+        </details>
       )}
     </div>
   );
 }
 
+// What switching CIS hardening on does, with the pods it would refuse, in the one bar above the buttons.
+function cisConsequence(check: PodSecurityCheck | undefined): string {
+  const does = "Replaces every node, one at a time, and enforces the restricted level.";
+  const n = check?.refused.length ?? 0;
+  return n === 0
+    ? does
+    : `${does} ${n} running ${n === 1 ? "pod" : "pods"} would be refused and could not start again.`;
+}
+
 function CISDialog({ cluster: c, onClose }: { cluster: Cluster; onClose: () => void }): JSX.Element {
   const cis = c.variables["cis"] === true;
-  const inline = useInline();
-  const [on, setOn] = useState(cis || inline !== null);
+  const switched = useSwitched();
+  const [on, setOn] = useState(cis || switched !== null);
   const { check, error: checkError } = usePodSecurityCheck(c, !cis);
   const { busy, error, send } = useChange(c, onClose);
   return (
     <Dialog
       title="Edit CIS hardening"
-      consequence={cis ? undefined : "Replaces every node, one at a time, and enforces the restricted level."}
+      consequence={cis ? undefined : cisConsequence(check)}
       onClose={onClose}
       onSubmit={() => {
         void send({ variables: { cis: true } });
@@ -1389,7 +1390,7 @@ function CISDialog({ cluster: c, onClose }: { cluster: Cluster; onClose: () => v
         </>
       }
     >
-      {inline === null && (
+      {switched === null && (
         <div className="check-row">
           <label className="check">
             <input
@@ -1562,8 +1563,8 @@ function HostedAddonDialog({
 }): JSX.Element {
   const words = hostedAddons[addon];
   const current = hostedValue(c.variables[addon]);
-  const inline = useInline();
-  const [enabled, setEnabled] = useState(inline?.on ?? current.enabled === true);
+  const switched = useSwitched();
+  const [enabled, setEnabled] = useState(switched?.on ?? current.enabled === true);
   const [hostname, setHostname] = useState(current.hostname ?? "");
   const [view, setView] = useState(current.access === "view");
   const { busy, error, send } = useChange(c, onClose);
@@ -1600,7 +1601,7 @@ function HostedAddonDialog({
         </>
       }
     >
-      {inline === null && (
+      {switched === null && (
         <div className="check-row">
           <label className="check">
             <input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} /> {words.install}

@@ -120,7 +120,7 @@ describe("a cluster's Proxmox VE HA", () => {
     const sent = openOptions([rke2]);
     const user = userEvent.setup({ delay: null });
     const ha = await screen.findByRole("switch", { name: "Proxmox VE HA" });
-    expect(ha.closest("tr")).toHaveTextContent("On");
+    expect(ha).toBeChecked();
     await user.click(ha);
     await applyStaged(user);
     await waitFor(() => expect(sent()).toStrictEqual({ variables: { proxmoxHA: false } }));

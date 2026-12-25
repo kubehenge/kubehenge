@@ -424,7 +424,7 @@ func TestPlacerCountsTheNodesItLeftOut(t *testing.T) {
 		}
 		return meta.FindStatusCondition(got.Status.Conditions, NodesSkippedCondition)
 	}
-	if cond := read(); cond == nil || cond.Status != metav1.ConditionTrue || cond.Message != "Not reachable through the cluster: pve2 (HTTP 596: certificate verify failed)" {
+	if cond := read(); cond == nil || cond.Status != metav1.ConditionTrue || cond.Message != "Not answering through the cluster: pve2 (HTTP 596: certificate verify failed)" {
 		t.Errorf("%s = %+v, want it to name pve2 with the 596 and its reason", NodesSkippedCondition, cond)
 	}
 	nodes.skipped = nil

@@ -4,6 +4,7 @@ import { api } from "./api";
 import { anyBlocked, Reason, blockOf, GateButton } from "./blocked";
 import { useNotAnswering } from "./fleet";
 import { choosable, cpuNote, defaultNodeOS, findNodeOS, forDistribution, nodeOSKey, nodeOSLabel } from "./node-os";
+import { offlineOf, unreachable } from "./offline-nodes";
 import { ReleasePins } from "./ReleasePins";
 import { loadingReleases, offeredReleases, releaseToMake, talosExample, talosRelease, useTalosReleases } from "./Talos";
 import { ScheduleEdit } from "./TemplateSchedule";
@@ -31,6 +32,7 @@ import {
   Field,
   Info,
   Status,
+  distributionName,
   errorMessage,
   filled,
   logLines,
@@ -105,9 +107,8 @@ function TemplatesBox({ status, onStarted }: { status: SetupStatus; onStarted: (
 
   return (
     <div className="box">
-      <h3>VM templates</h3>
-      <ReadError read={read} />
-      <div className="actions">
+      <div className="section-head">
+        <h3>VM templates</h3>
         <GateButton
           type="button"
           className="primary"
@@ -120,6 +121,7 @@ function TemplatesBox({ status, onStarted }: { status: SetupStatus; onStarted: (
         </GateButton>
         <Reason block={block} />
       </div>
+      <ReadError read={read} />
       <LeftOutTemplates down={data?.down} unread={data?.unread} />
       {data && data.templates.length === 0 && <p>No templates yet</p>}
       {data && data.templates.length > 0 && (
@@ -171,29 +173,34 @@ function TemplatesBox({ status, onStarted }: { status: SetupStatus; onStarted: (
 }
 
 // templateState is the word a build's row carries, from its own facts and what a roll out would do.
-function templateState(t: VMTemplate): { state: "ok" | "warning" | "idle" | "progress"; text: string } {
-  const why = t.rollout?.why ?? "";
+function templateState(t: VMTemplate): { state: "ok" | "warning" | "idle"; text: string } {
   if (t.unused === true) {
     return { state: "warning", text: "Old build, not used" };
   }
   if (t.older === true) {
     return { state: "warning", text: "Older kernel" };
   }
-  if (why.startsWith("Busy")) {
-    return { state: "progress", text: "Rolling out" };
+  if (t.newest === true) {
+    return { state: "ok", text: "Newest" };
   }
-  if (t.rollout !== undefined && why === "") {
-    return { state: "warning", text: "Clusters behind" };
-  }
-  if (t.rollout !== undefined) {
-    return { state: "ok", text: "Up to date" };
-  }
-  return { state: t.newest === true ? "ok" : "idle", text: t.newest === true ? "Newest" : "Older build" };
+  return filled(t.inUse) ? { state: "ok", text: "In use" } : { state: "idle", text: "Not used" };
 }
 
 function TemplateStatus({ t }: { t: VMTemplate }): JSX.Element {
   const { state, text } = templateState(t);
   return <Status state={state} text={text} />;
+}
+
+// lineTitle names a group of builds as a person would, such as "RKE2, AlmaLinux 10". A template
+// named otherwise, or one not used, keeps its own name.
+function lineTitle(line: string, [first]: VMTemplate[]): string {
+  const distribution = /^kubehenge-(?<distribution>rke2|k3s|kubeadm|talos)\b/u.exec(line)?.groups?.["distribution"];
+  if (distribution === undefined || first?.unused === true) {
+    return line;
+  }
+  const version = /v\d+\.\d+(?:\.\d+)?/u.exec(line)?.[0];
+  const name = distribution === "talos" ? "Talos Linux" : distributionName(distribution);
+  return [name, version, first?.nodeOS].filter(Boolean).join(", ");
 }
 
 // TemplateTable lists the builds under their template, each with its state and the one action it
@@ -242,10 +249,7 @@ function TemplateTable({
             <tbody key={line}>
               <tr className="group-row">
                 <th colSpan={5} scope="colgroup">
-                  {line}{" "}
-                  <span className="muted">
-                    {builds[0]?.unused === true ? "Unknown" : (builds[0]?.nodeOS ?? "Talos Linux")}
-                  </span>
+                  <h3>{lineTitle(line, builds)}</h3>
                 </th>
               </tr>
               {builds.map((t) => (
@@ -781,7 +785,12 @@ function BuildDialog({
     .filter((s) => s.node === entered.node && s.content.includes("images"))
     .toSorted((a, b) => Number(b.shared) - Number(a.shared))
     .map((s) => s.storage);
-  const offline = nodes.filter((n) => !n.online).map((n) => n.node);
+  const offline = offlineOf(nodes);
+  const silent = nodes.filter((n) => unreachable(n)).map((n) => n.node);
+  const away = [
+    ...(offline.size > 0 ? [`${[...offline].join(", ")} offline`] : []),
+    ...(silent.length > 0 ? [`${silent.join(", ")} not answering`] : []),
+  ].join(", ");
   const talos = entered.distribution === "talos";
   const releases = useTalosReleases(talos);
   const kubernetesVersions = useKubeadmVersions(entered.distribution === "kubeadm", entered.nodeOS);
@@ -884,11 +893,7 @@ function BuildDialog({
           )}
         </Field>
       )}
-      <Field
-        label="Proxmox VE node"
-        error={shown("node")}
-        hint={offline.length > 0 ? `${offline.join(", ")} offline` : undefined}
-      >
+      <Field label="Proxmox VE node" error={shown("node")} hint={away === "" ? undefined : away}>
         {(id) => (
           <Choice
             id={id}

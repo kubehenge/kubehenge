@@ -44,7 +44,7 @@ test("turns Istio on and discards the change", async ({ page }) => {
 test("turns certificates on through Add to plan", async ({ page }) => {
   await page.goto("/clusters/clusters/web/options");
   await page.getByRole("switch", { name: "Certificates" }).click();
-  const dialog = page.getByRole("form", { name: "Edit certificates" });
+  const dialog = page.getByRole("dialog", { name: "Edit certificates" });
   await dialog.getByLabel("Domain").fill("apps.example.com");
   const plan = sent(page, "POST", "/api/clusters/clusters/web/plan");
   await dialog.getByRole("button", { name: "Add to plan" }).click();

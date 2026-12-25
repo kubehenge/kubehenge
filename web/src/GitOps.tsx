@@ -14,7 +14,7 @@ import {
   pollIdle,
   stageLabel,
   useChange,
-  useInline,
+  useSwitched,
   usePoll,
 } from "./ui";
 import { flag, oneOf, record, text, texts } from "./values";
@@ -630,9 +630,11 @@ function DeployKeyPanel({ cluster: c }: { cluster: Cluster }): JSX.Element {
 export function GitOpsDialog({ cluster: c, onClose }: { cluster: Cluster; onClose: () => void }): JSX.Element {
   const held = record(c.variables["gitops"]);
   const current = gitOpsOf(held);
-  const inline = useInline();
-  const off = inline !== null && !inline.on;
-  const [value, setValue] = useState(off ? gitOpsOf(undefined) : current);
+  const switched = useSwitched();
+  const off = switched !== null && !switched.on;
+  // Switched on, the form starts with a tool chosen, not with "Off".
+  const start = switched?.on === true && current.engine === "" ? { ...current, engine: "argocd" as const } : current;
+  const [value, setValue] = useState(off ? gitOpsOf(undefined) : start);
   const { busy, error, send } = useChange(c, onClose);
   const problems = gitOpsProblems(value);
   const next = gitOpsVariable(value, held);

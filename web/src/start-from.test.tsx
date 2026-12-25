@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 
 import { newAlerting } from "./Alerting";
 import { App } from "./App";
-import { newForm, request, type Form } from "./create-form";
+import { newForm, request, withSiteZone, type Form } from "./create-form";
 import { fakeServer, reads, type Route } from "./fake-server";
 import { fromCluster, startKeys, withOfferedVersion } from "./start-from";
 import type { Cluster, ClusterClass } from "./types";
@@ -172,6 +172,8 @@ const families: ClusterClass = {
   ),
 };
 
+const zones = (f: Form): unknown => [f.backupFields.timeZone, f.etcdFields.timeZone, f.upgradeWindow?.timeZone];
+
 describe("a new cluster started from another", () => {
   it("takes all but what each cluster has to itself", () => {
     const existing = { ...web, variables: request(chosen, rke2).variables };
@@ -192,6 +194,15 @@ describe("a new cluster started from another", () => {
 
   it("takes the version of the cluster it copies", () => {
     expect(fromCluster({ ...web, version: "v1.36.2+rke2r1" }, chosen).version).toBe("v1.36.2+rke2r1");
+  });
+
+  it("runs its schedules in the site's zone where the other names none", () => {
+    const site = "Pacific/Chatham";
+    const form = withSiteZone(newForm(), site);
+    expect(zones(fromCluster(web, form, site))).toStrictEqual([site, site, undefined]);
+    const on = { backups: { enabled: true }, etcdSnapshots: { enabled: true }, upgrades: { mode: "patch" } };
+    expect(zones(fromCluster({ ...web, variables: on }, form, site))).toStrictEqual([site, site, undefined]);
+    expect(zones(fromCluster({ ...web, variables: on }, form))).toStrictEqual(["UTC", "UTC", "UTC"]);
   });
 
   it("starts with the firewall on where the other never set one", () => {

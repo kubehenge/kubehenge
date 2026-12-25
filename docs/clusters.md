@@ -539,7 +539,7 @@ Give the repository's URL, branch or ref and directory, and how it is read:
 - With a user name and read-only token over HTTPS, stored under **Options** once the cluster exists.
 - With a Secret of your own.
 
-An HTTP proxy does not carry SSH, so over SSH the repository is reached directly. A site whose forge is reachable only through the proxy needs HTTPS. `kubectl` warns of it when it applies such a cluster.
+An HTTP proxy does not carry SSH, so over SSH the repository is reached directly. A site whose forge is reachable only through the proxy needs HTTPS. The interface, the CLI and `kubectl` warn of it for such a cluster.
 
 Over SSH, give the server's host keys as `known_hosts` lines, from the forge's published keys or `ssh-keygen -F <host>`. Kubehenge never reads them from the network. It shows their fingerprints beside the deploy key.
 
@@ -614,6 +614,8 @@ Every page shows the fleet down its left side, grouped by where each cluster sta
 - **Healthy:** nothing is going on and its health page finds nothing. The line under the name says what it runs.
 
 The health pages are read for the whole fleet at most every 30 seconds.
+
+The list on the Clusters page also shows the share of its VMs' CPU and memory each cluster uses, and when its last backup ran. A dash stands where that is not known, for one where you may not see the VMs. The cluster's Summary and the management cluster's page show the same use in cores and bytes. Proxmox VE does not tell how full a VM's disk is, so the management cluster shows only its disks' size.
 
 ### Runs
 
@@ -1010,7 +1012,7 @@ Kubehenge adds these exceptions:
 - the management cluster's pod and service ranges
 - `localhost`, `127.0.0.1`, `.svc` and `.cluster.local`
 
-Add the workload clusters' node networks and any internal registry or release mirror. The setup check warns when a mirror host that looks internal is not covered. `kubectl` warns the same of a cluster's own mirrors.
+Add the workload clusters' node networks and any internal registry or release mirror. The setup check warns when a mirror host that looks internal is not covered. The interface, the CLI and `kubectl` warn the same of a cluster's own mirrors.
 
 Proxmox VE downloads disk images through the datacenter's proxy. The Add-on Provider for Helm gets the authority too.
 

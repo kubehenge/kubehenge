@@ -15,6 +15,7 @@ import {
 import { NodeSettingsFields } from "./NodeSettings";
 import { isDefaultLabel, sizeProblem, useClass } from "./pool-machine";
 import { useNewPoolRoom } from "./pool-room";
+import { useListedRun } from "./Runs";
 import type { Cluster, MachineSize } from "./types";
 import { Dialog, ErrorBox, Field, maxWorkers, shownNumber, typedNumber, stageLabel, useChange } from "./ui";
 
@@ -57,7 +58,7 @@ export function AddPoolDialog({ cluster: c, onClose }: { cluster: Cluster; onClo
   const min = machineMinimums(cls, "workerMachine");
   const nameProblem = name === "" ? undefined : poolNameProblem(c, name);
   const workersProblem = whole(workers, 0, maxWorkers) ? undefined : `A whole number from 0 to ${maxWorkers}`;
-  const { room, addresses: addressProblem, memory: memoryShort } = useNewPoolRoom(c, workers, size);
+  const { addresses: addressProblem, memory: memoryShort, left } = useNewPoolRoom(c, workers, size);
   const problem = sizeProblem(size, min);
   const nodesProblem = nodeSettingsProblem(nodes);
   const ready =
@@ -101,11 +102,7 @@ export function AddPoolDialog({ cluster: c, onClose }: { cluster: Cluster; onClo
       <Field label="Name" error={nameProblem}>
         {(id) => <input id={id} value={name} autoComplete="off" onChange={(e) => setName(e.target.value.trim())} />}
       </Field>
-      <Field
-        label="Workers"
-        error={workersProblem ?? addressProblem}
-        hint={memoryShort ?? (room === undefined ? undefined : `Addresses leave room for ${room}`)}
-      >
+      <Field label="Workers" error={workersProblem ?? addressProblem} hint={memoryShort ?? left}>
         {(id) => (
           <input
             id={id}
@@ -137,12 +134,14 @@ export function AddPoolButton({
   onClick: () => void;
 }): JSX.Element {
   const block = blockOf(c.blocked, "addPool") ?? (why === undefined ? undefined : { why });
+  // The run's line on the page says it already.
+  const told = useListedRun(block?.link);
   return (
     <>
-      <GateButton className="primary" disabled={!can} reason={block?.why} onClick={onClick}>
+      <GateButton disabled={!can} reason={block?.why} onClick={onClick}>
         Add pool…
       </GateButton>
-      <Reason block={block} />
+      {!told && <Reason block={block} />}
     </>
   );
 }

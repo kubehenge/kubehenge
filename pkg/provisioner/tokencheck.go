@@ -84,7 +84,7 @@ func (s *TokenState) Message() string {
 		if strings.Contains(s.Error, certificateNames) {
 			return fmt.Sprintf("%s token cannot verify the Proxmox VE API's certificate: %s", who, s.Error)
 		}
-		return who + " token cannot verify the API's certificate. On the Proxmox VE node, run sh install.sh --upgrade --proxmox-ca <file>."
+		return who + " does not trust the Proxmox VE certificate. On the Proxmox VE node, run sh install.sh --upgrade --proxmox-ca <file>."
 	case TokenPrivileges:
 		needs := make([]string, len(s.Missing))
 		for i, n := range s.Missing {

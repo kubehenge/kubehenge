@@ -28,6 +28,15 @@ type fleetHealthView struct {
 	Silenced *silenceView `json:"silenced,omitempty"`
 	// Problems counts all the warnings and errors, which the tab's badge shows. Progress is no problem.
 	Problems int `json:"problems,omitempty"`
+	// FailingPods counts workload pods, which are no part of the fields above.
+	FailingPods int `json:"failingPods,omitempty"`
+	// Backups is absent for a cluster without backups, or whose backups could not be read.
+	Backups *fleetBackups `json:"backups,omitempty"`
+}
+
+// fleetBackups is when the backup schedule last ran, absent before its first run.
+type fleetBackups struct {
+	Last *time.Time `json:"last,omitempty"`
 }
 
 // fleetHealth answers with the verdict and the worst items needing attention of every cluster the
@@ -82,6 +91,15 @@ func (s *Server) fleetHealth(w http.ResponseWriter, r *http.Request, u user) {
 // summed is a cluster's health page cut down to what the fleet shows of it.
 func summed(c *clusterv1.Cluster, v *healthView) *fleetHealthView {
 	items := slices.DeleteFunc(slices.Clone(v.Attention), func(a attentionView) bool { return a.Silenced != nil })
+	pods := 0
+	if slices.ContainsFunc(items, func(a attentionView) bool { return a.Section == sectionPods && a.Severity != severityProgress }) {
+		for i := range v.Pods.Items {
+			if v.Pods.Items[i].Severity != severityProgress {
+				pods++
+			}
+		}
+	}
+	items = slices.DeleteFunc(items, func(a attentionView) bool { return a.Section == sectionPods })
 	problems := 0
 	for i := range items {
 		if items[i].Severity != severityProgress {
@@ -94,14 +112,16 @@ func summed(c *clusterv1.Cluster, v *healthView) *fleetHealthView {
 		items = items[:fleetHealthItems]
 	}
 	return &fleetHealthView{
-		Namespace: c.Namespace,
-		Name:      c.Name,
-		Read:      v.Read,
-		Verdict:   v.Verdict,
-		Workload:  v.Workload,
-		Attention: slices.Clone(items),
-		More:      more,
-		Problems:  problems,
+		Namespace:   c.Namespace,
+		Name:        c.Name,
+		Read:        v.Read,
+		Verdict:     v.Verdict,
+		Workload:    v.Workload,
+		Attention:   slices.Clone(items),
+		More:        more,
+		Problems:    problems,
+		FailingPods: pods,
+		Backups:     v.backups,
 	}
 }
 

@@ -1,4 +1,4 @@
-import { useEffect, useRef, type JSX } from "react";
+import type { JSX } from "react";
 
 import { adminPath } from "./admin-views";
 import { headlampURL } from "./cluster-paths";
@@ -9,9 +9,6 @@ import { worstRun, type Run } from "./Runs";
 import { setShortcuts, useShortcutsOn } from "./shortcut-setting";
 import { setTheme, themes, useTheme, type Theme } from "./theme";
 import { Elapsed } from "./ui";
-
-// Below this width the account controls move into a menu (styles.css, the 1100px media query).
-const narrowBar = 1100;
 
 /** TopBar is the bar across the top: the brand, the pages, the management cluster's state, the palette, the runs toggle and the account. */
 // runsChip is the runs button's word and dot, which say the same thing: work under way leads, then
@@ -41,10 +38,6 @@ function runsChip(runs: Run[]): {
   const managing = runs.find((r) => r.group === "running" && r.kind === "management-cluster");
   return { running, chip, also, managing };
 }
-
-// Administration shows the management cluster's state in its own tab, so the bar's mark joins in only for a run.
-const markShown = (canManage: boolean, path: string, managing: Run | undefined): boolean =>
-  canManage && (!path.startsWith("/administration") || managing !== undefined);
 
 // An administrator has the tokens in Administration, so the account area links them only for others.
 const tokensLinked = (settingUp: boolean, canManage: boolean): boolean => !settingUp && !canManage;
@@ -84,20 +77,6 @@ export function TopBar({
   onRuns: () => void;
   onSignOut: () => void;
 }): JSX.Element {
-  const account = useRef<HTMLDivElement>(null);
-  // An account menu left open while the window widens would float over the bar it now sits in.
-  useEffect(() => {
-    const close = (): void => {
-      const menu = account.current;
-      if (window.innerWidth >= narrowBar && menu !== null && "hidePopover" in menu) {
-        menu.hidePopover();
-      }
-    };
-    window.addEventListener("resize", close);
-    return () => {
-      window.removeEventListener("resize", close);
-    };
-  }, []);
   const { running, chip, also, managing } = runsChip(runs);
   // The run named beside the count is the first one under way: what it is, how far, how long.
   const under = runs.filter((r) => r.group === "running");
@@ -125,7 +104,7 @@ export function TopBar({
       {!settingUp && (
         <>
           <nav className="nav" aria-label="Pages">
-            <Link to="/" current={path === "/" || path === "/clusters" || path.startsWith("/clusters/")}>
+            <Link to="/" current={path === "/" || /^\/(?:clusters|runs)(?:\/|$)/u.test(path)}>
               Clusters
             </Link>
             {canManage && (
@@ -134,7 +113,7 @@ export function TopBar({
               </Link>
             )}
           </nav>
-          {markShown(canManage, path, managing) && <ManagementMark run={managing} />}
+          {canManage && <ManagementMark run={managing} />}
           <button type="button" className="go" onClick={() => onPalette()}>
             <svg className="go-icon" viewBox="0 0 16 16" aria-hidden="true">
               <path
@@ -169,13 +148,13 @@ export function TopBar({
           )}
         </button>
       )}
-      <button type="button" className="account-toggle icon" popoverTarget="account" aria-label="Account">
+      <button type="button" className="account-toggle" popoverTarget="account" aria-label={`Account, ${user}`}>
         <svg viewBox="0 0 16 16" aria-hidden="true">
           <path d="M2 4h12M2 8h12M2 12h12" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
         </svg>
+        <span className="user">{user}</span>
       </button>
-      {/* One set of controls: in the bar on wide screens, in a popover behind the button above on narrow ones. */}
-      <div id="account" ref={account} className="account" popover="auto">
+      <div id="account" className="account" popover="auto">
         {headlamp !== undefined && (
           <a href={headlampURL(headlamp)} target="_blank" rel="noopener noreferrer">
             Headlamp
@@ -194,7 +173,6 @@ export function TopBar({
             {newer} available
           </Link>
         )}
-        <span className="user">{user}</span>
         <button type="button" onClick={onSignOut}>
           Sign out
         </button>
@@ -233,6 +211,15 @@ function ShortcutsToggle(): JSX.Element {
   return (
     <label className="shortcuts-toggle" title="Keyboard shortcuts">
       <input type="checkbox" checked={on} onChange={(e) => setShortcuts(e.target.checked)} />
+      <svg viewBox="0 0 20 16" aria-hidden="true">
+        <rect x="1" y="2.5" width="18" height="11" rx="2" fill="none" stroke="currentColor" strokeWidth="1.5" />
+        <path
+          d="M4.5 6h.01M8 6h.01M11.5 6h.01M15 6h.01M6 10.2h8"
+          stroke="currentColor"
+          strokeWidth="1.8"
+          strokeLinecap="round"
+        />
+      </svg>
       <span className="shortcuts-label">Keyboard shortcuts</span>
     </label>
   );

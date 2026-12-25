@@ -95,7 +95,7 @@ describe("the management cluster's health", () => {
     fix();
     const item = within(screen.getByRole("list", { name: "Problems" })).getByRole("listitem");
     expect(item).toHaveTextContent("pve2 not answering");
-    expect(item).toHaveTextContent("HTTP 596: certificate verify failed");
+    expect(item).toHaveTextContent("Proxmox VE cannot verify its certificate.");
     // The command is on a line of its own, to copy.
     expect(within(item).getByText("pvecm updatecerts --force && systemctl restart pveproxy").tagName).toBe("CODE");
   });

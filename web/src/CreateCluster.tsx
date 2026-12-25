@@ -34,7 +34,6 @@ import {
   nodesNeeded,
   backupsWait,
   snapshotsWait,
-  keyWaitText,
   snapshotsWaitText,
   withBackupChoices,
   withBridgeNetwork,
@@ -61,9 +60,22 @@ import { useDatacenterFirewall } from "./Firewall";
 import { useFleet } from "./fleet";
 import { offersHA, offersHAGroups, useHARules } from "./Placement";
 import { navigate, pushQuery, replaceQuery, useQuery } from "./router";
+import { StepBar, type StepState } from "./SetupParts";
 import { clusterKey, fromCluster, startable, startKeys, withOfferedVersion } from "./start-from";
+import { notCopied } from "./start-from-features";
 import type { Block, Bridge, Cluster, ClusterClass, CreateRequest, NodeDNS, PveNode, Storage, Versions } from "./types";
-import { CopiedFrom, Detail, ErrorBox, ReadError, errorMessage, filled, siteZoneOf, sole, useOpenAtTop } from "./ui";
+import {
+  CopiedFrom,
+  Detail,
+  ErrorBox,
+  ReadError,
+  errorMessage,
+  filled,
+  siteZone,
+  siteZoneOf,
+  sole,
+  useOpenAtTop,
+} from "./ui";
 import { record } from "./values";
 
 // customisationRefusal is the server's error where it names the node customisation, which then shows with it.
@@ -203,9 +215,19 @@ const copiedLabels: Partial<Record<keyof Form, string>> = {
 // copiedFields lists the labels of the copied values that differ from a new form's.
 function copiedFields(form: Form): string[] {
   const fresh = newForm();
+  // A version no longer offered has its own note.
   return Object.entries(copiedLabels).flatMap(([key, label]) =>
-    isCopiedKey(key) && startKeys.has(key) && JSON.stringify(form[key]) !== JSON.stringify(fresh[key]) ? [label] : [],
+    isCopiedKey(key) &&
+    startKeys.has(key) &&
+    !(key === "version" && filled(form.versionNote)) &&
+    JSON.stringify(form[key]) !== JSON.stringify(fresh[key])
+      ? [label]
+      : [],
   );
+}
+
+function copyGaps(from: Cluster | undefined): { from: string; names: string[] } | undefined {
+  return from === undefined ? undefined : { from: from.name, names: notCopied(from) };
 }
 
 // storageOf is the storage entered, or else the only one offered.
@@ -297,15 +319,6 @@ function CreateButton({
 // is, the box starts off, since registering then asks for a Rancher the user may not have, until ticked.
 const registers = (on: boolean, seen: boolean, chosen: boolean): boolean => on && (seen || chosen);
 
-type StepState = "current" | "done" | "error" | "todo";
-
-const stepDescription: Record<StepState, string | undefined> = {
-  current: undefined,
-  done: "Done",
-  error: "Needs attention",
-  todo: undefined,
-};
-
 // stepState marks a step before the current one that is complete as done, and one that Next found
 // incomplete as an error.
 function stepState(before: boolean, open: boolean, attempted: boolean): StepState {
@@ -315,12 +328,11 @@ function stepState(before: boolean, open: boolean, attempted: boolean): StepStat
   return before ? "done" : "todo";
 }
 
-// firstToFill says which step to fill in while a step before the last is incomplete: the tabs after it are off.
-function FillFirst({ form, cls }: { form: Form; cls: ClusterClass | undefined }): JSX.Element | null {
-  const first = steps.findIndex((p) => problems(p, form, cls).length > 0);
-  return first === -1 || first >= steps.length - 1 ? null : (
-    <p className="action-reason">{`Fill in ${steps[first]} first`}</p>
-  );
+// useStepsLeft gives the steps that were shown and then left.
+function useStepsLeft(step: Step): ReadonlySet<Step> {
+  const [left, setLeft] = useState<ReadonlySet<Step>>(new Set());
+  useEffect(() => () => setLeft((l) => new Set([...l, step])), [step]);
+  return left;
 }
 
 // The server checks the name of a new namespace once it is well formed and is not one already managed.
@@ -578,13 +590,16 @@ export function CreateCluster({
     setEntered((f) =>
       c === undefined
         ? {
-            ...newForm(),
+            ...withSiteZone(newForm(), f.siteZone),
             name: f.name,
             namespace: f.namespace,
             newNamespace: f.newNamespace,
             typedNamespace: f.typedNamespace,
           }
-        : withOfferedVersion(fromCluster(c, f), c.class === f.className ? offered : undefined),
+        : withOfferedVersion(
+            fromCluster(c, f, siteZone(classes).inEffect),
+            c.class === f.className ? offered : undefined,
+          ),
     );
     setTouched((t) => new Set(["from", ...[...t].filter((k) => k === "name")]));
   };
@@ -603,6 +618,7 @@ export function CreateCluster({
   const copied = copiedContext(form, copiedFrom);
   const step = shownStep(wizardStep, form, cls);
   const index = steps.indexOf(step);
+  const visited = useStepsLeft(step);
   // A reload shows the first step, as the form is empty, so the address says so too.
   useEffect(() => {
     if (wizardStep !== null && wizardStep !== step.toLowerCase()) {
@@ -748,30 +764,21 @@ export function CreateCluster({
         <h2>Create cluster</h2>
       </div>
       <div className="wizard create">
-        <nav className="wizard-steps" aria-label="Steps" ref={stepsRef}>
-          {steps.map((s, i) => {
+        <StepBar
+          steps={steps}
+          navRef={stepsRef}
+          states={steps.map((s, i): StepState => {
+            if (i === index) {
+              return "current";
+            }
             const blocked = problems(s, form, cls).length > 0;
-            // The number or mark is drawn by the style, so the button's name stays the step's.
-            const waits = s === "Add-ons" && (backupsWait(form, cls) || snapshotsWait(form, cls));
-            const state = i === index ? "current" : stepState(i < index, blocked || waits, attempted.has(s) || waits);
-            return (
-              <button
-                key={s}
-                type="button"
-                className={s === step ? "tab active" : "tab"}
-                data-state={state}
-                aria-current={s === step ? "step" : undefined}
-                aria-label={s}
-                title={waits && state === "error" ? keyWaitText : stepDescription[state]}
-                disabled={i > index && steps.slice(0, i).some((p) => problems(p, form, cls).length > 0)}
-                onClick={() => goTo(s)}
-              >
-                {s}
-              </button>
-            );
+            const passed = i < index || visited.has(s);
+            const waits = s === "Add-ons" && passed && (backupsWait(form, cls) || snapshotsWait(form, cls));
+            return waits && !blocked ? "waits" : stepState(i < index, blocked, attempted.has(s));
           })}
-        </nav>
-        <FillFirst form={form} cls={cls} />
+          locked={steps.map((_, i) => i > index && steps.slice(0, i).some((p) => problems(p, form, cls).length > 0))}
+          onGo={(i) => goTo(steps[i] ?? step)}
+        />
         <h3 ref={stepHeadingRef} tabIndex={-1} className="visually-hidden">
           {step}
         </h3>
@@ -874,6 +881,7 @@ export function CreateCluster({
                   );
                 }}
                 summary={confirmRows}
+                notCopied={copyGaps(clusters.find((x) => clusterKey(x) === form.from))}
                 onStep={goTo}
               />
             )}

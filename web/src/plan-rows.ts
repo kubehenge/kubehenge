@@ -166,6 +166,37 @@ function nodeRows(row: PlanRow, before: Cluster, after: Cluster): PlanRow[] {
   }));
 }
 
+// The nodes a cluster has in each group: its control plane and each worker pool.
+const groups = (c: Cluster): Map<string, number> =>
+  new Map([["", c.controlPlane.desired], ...c.workerPools.map((p) => [p.name, p.replicas] as const)]);
+
+/** scaleText says how many machines a change adds and removes, or nothing where it does neither. */
+export function scaleText(before: Cluster, after: Cluster): string | undefined {
+  const [was, is] = [groups(before), groups(after)];
+  const by = [...new Set([...was.keys(), ...is.keys()])].map((n) => (is.get(n) ?? 0) - (was.get(n) ?? 0));
+  const adds = by.reduce((sum, n) => sum + Math.max(n, 0), 0);
+  const removes = by.reduce((sum, n) => sum - Math.min(n, 0), 0);
+  if (adds > 0 && removes > 0) {
+    return `Adds ${machinesText(adds)}, removes ${removes}`;
+  }
+  if (adds > 0) {
+    return `Adds ${machinesText(adds)}`;
+  }
+  return removes > 0 ? `Removes ${machinesText(removes)}` : undefined;
+}
+
+// A row that changes a number of nodes says how many machines that adds or removes.
+function counted(row: PlanRow, before: Cluster, after: Cluster): PlanRow {
+  if (row.label !== "Control plane" && row.label !== "Workers") {
+    return row;
+  }
+  // The row speaks for its own nodes alone.
+  const own = (c: Cluster): Cluster =>
+    row.label === "Workers" ? { ...c, controlPlane: before.controlPlane } : { ...c, workerPools: before.workerPools };
+  const machines = scaleText(own(before), own(after));
+  return machines === undefined ? row : { ...row, machines };
+}
+
 /** planRows are the rows of a plan: one per row of the page whose value a change sets anew. */
 export function planRows(
   { before, after }: { before: Cluster; after: Cluster },
@@ -187,7 +218,7 @@ export function planRows(
       effect,
     }));
     const changed = rows.filter((r) => r.now !== r.after);
-    const shown = changed.length > 0 ? changed : rows.slice(0, 1);
+    const shown = (changed.length > 0 ? changed : rows.slice(0, 1)).map((r) => counted(r, before, after));
     return shown.flatMap((r) => (r.label === "Node customisation" ? nodeRows(r, before, after) : [r]));
   });
 }

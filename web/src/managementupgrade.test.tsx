@@ -278,9 +278,11 @@ describe("automatic upgrades of the management cluster", () => {
         <ApplianceUpgrades />
       </StatePassphrase>,
     );
-    await expect(screen.findByText("Its key is gone, as after a restore. Renew the key.")).resolves.toBeInTheDocument();
+    await expect(
+      screen.findByText("Automatic upgrades are off. Their API token is gone."),
+    ).resolves.toBeInTheDocument();
     expect(screen.getByLabelText("Management cluster")).toHaveValue("on");
-    await user.click(screen.getByRole("button", { name: "Renew" }));
+    await user.click(screen.getByRole("button", { name: "Renew token" }));
     await waitFor(() => expect(calls.map((c) => c.key)).toContain("PUT /api/appliance/upgrades/management"));
   });
 
@@ -303,9 +305,9 @@ describe("automatic upgrades of the management cluster", () => {
     const calls = fakeServer(routes);
     const user = userEvent.setup({ delay: null });
     render(<ApplianceUpgrades />);
-    await user.click(await screen.findByRole("button", { name: "New token" }));
+    await user.click(await screen.findByRole("button", { name: "Renew token" }));
     await expect(screen.findByText(/does not sign in/u)).resolves.toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "New token" }));
+    await user.click(screen.getByRole("button", { name: "Renew token" }));
     await waitFor(() =>
       expect(calls.filter((c) => c.key === "POST /api/appliance/upgrades/management/token")).toHaveLength(2),
     );
@@ -327,7 +329,7 @@ describe("automatic upgrades of the management cluster", () => {
       ),
     });
     render(<ApplianceUpgrades />);
-    await expect(screen.findByRole("button", { name: "New token" })).resolves.toBeDisabled();
+    await expect(screen.findByRole("button", { name: "Renew token" })).resolves.toBeDisabled();
     expect(screen.getByText("The management cluster is being applied or removed.")).toBeInTheDocument();
   });
 
@@ -347,7 +349,7 @@ describe("automatic upgrades of the management cluster", () => {
       </StatePassphrase>,
     );
     await expect(screen.findByText(failed)).resolves.toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Renew" }));
+    await user.click(screen.getByRole("button", { name: "Renew token" }));
     await waitFor(() => expect(calls.map((c) => c.key)).toContain("PUT /api/appliance/upgrades/management"));
   });
 

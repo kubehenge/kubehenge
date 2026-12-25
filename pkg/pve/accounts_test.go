@@ -323,10 +323,10 @@ func TestTemplatesOfAPoolWithTheirTags(t *testing.T) {
 	a := fakeTicketAPI(t)
 	got, err := a.Templates(context.Background(), &Ticket{Username: "alice@pve", Ticket: "PVE:alice@pve:1"}, "kubehenge-templates")
 	want := []Member{
-		{VMID: 160, Node: "one", Type: "qemu", Name: "kubehenge-rke2-almalinux-10", Template: 1, Tags: "kubehenge;rke2-almalinux-10", Notes: "Kubehenge template\nkubehenge-hardware: host"},
-		{VMID: 166, Node: "two", Type: "qemu", Status: StatusUnknown, Tags: "kubehenge;talos-v1.14.4", Down: true},
-		{VMID: 167, Node: "one", Type: "qemu", Name: "kubehenge-k3s", Template: 1, Tags: "k3s;kubehenge", Down: true},
-		{VMID: 169, Node: "one", Type: "qemu", Name: "kubehenge-refused", Template: 1, Tags: "kubehenge;rke2-rocky-10", Unread: true},
+		{VMID: 160, Node: "one", Type: "qemu", Pool: "kubehenge-templates", Name: "kubehenge-rke2-almalinux-10", Template: 1, Tags: "kubehenge;rke2-almalinux-10", Notes: "Kubehenge template\nkubehenge-hardware: host"},
+		{VMID: 166, Node: "two", Type: "qemu", Pool: "kubehenge-templates", Status: StatusUnknown, Tags: "kubehenge;talos-v1.14.4", Down: true},
+		{VMID: 167, Node: "one", Type: "qemu", Pool: "kubehenge-templates", Name: "kubehenge-k3s", Template: 1, Tags: "k3s;kubehenge", Down: true},
+		{VMID: 169, Node: "one", Type: "qemu", Pool: "kubehenge-templates", Name: "kubehenge-refused", Template: 1, Tags: "kubehenge;rke2-rocky-10", Unread: true},
 	}
 	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Fatalf("Templates = %+v, %v; want %+v", got, err, want)

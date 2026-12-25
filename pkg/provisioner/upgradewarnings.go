@@ -103,6 +103,9 @@ func (u *Upgrader) keepHistory(ctx context.Context, c *clusterv1.Cluster, histor
 	}
 }
 
+// UpgradeWarningPrefix starts each warning of a stored finding.
+const UpgradeWarningPrefix = "Upgrading to "
+
 // upgradeWarnings are the stored findings for the version a change sets, one warning each, empty
 // when the version does not change or nothing is stored for it. They are only as fresh as the last
 // look of the controller, and never refuse the change.
@@ -133,7 +136,7 @@ func upgradeWarnings(old, c *clusterv1.Cluster) admission.Warnings {
 	var out admission.Warnings
 	for line := range strings.SplitSeq(rest, "\n") {
 		if line != "" {
-			out = append(out, "Upgrading to "+c.Spec.Topology.Version+": "+line)
+			out = append(out, UpgradeWarningPrefix+c.Spec.Topology.Version+": "+line)
 		}
 	}
 	return out

@@ -164,10 +164,10 @@ describe("the nodes' files, commands and flags in the wizard", () => {
     const empty = Object.fromEntries(summary(newForm(), k3s));
     const lacking = Object.fromEntries(summary(form, without));
     const one = nodeCustomisationText({ ...noNodeCustomisation, files: [newFile()] });
-    expect(rows["Node customisation"]).toBe("2 files, 1 command, 2 flags, audit");
+    expect(rows["Node customisation"]).toBe("Writes files, runs commands, sets flags, logs audits");
     expect(empty["Node customisation"]).toBe("None");
     expect(lacking).not.toHaveProperty("Node customisation");
-    expect(one).toBe("1 file");
+    expect(one).toBe("Writes files");
   });
 
   it("hold the step back with the first row's problem", () => {
@@ -239,8 +239,10 @@ describe("the nodes' files, commands and flags in the wizard", () => {
     const set = vi.fn<StepProps["set"]>();
     step(k3s, set, { form: { ...form, nodeCustomisation: noNodeCustomisation } });
     const user = userEvent.setup({ delay: null });
+    await user.selectOptions(screen.getByRole("combobox", { name: /^Add/u }), "Files");
     await user.click(within(screen.getByRole("group", { name: "Files" })).getByRole("button", { name: "Add file" }));
     expect(set).toHaveBeenLastCalledWith("nodeCustomisation", { ...noNodeCustomisation, files: [newFile()] });
+    await user.selectOptions(screen.getByRole("combobox", { name: /^Add/u }), "Commands");
     await user.click(
       within(screen.getByRole("group", { name: "Commands" })).getByRole("button", { name: "Add command" }),
     );
@@ -248,6 +250,7 @@ describe("the nodes' files, commands and flags in the wizard", () => {
       ...noNodeCustomisation,
       commands: [{ run: "", roles: "both" }],
     });
+    await user.selectOptions(screen.getByRole("combobox", { name: /^Add/u }), "Scheduler flags");
     await user.click(
       within(screen.getByRole("group", { name: "Scheduler flags" })).getByRole("button", { name: "Add flag" }),
     );
@@ -369,7 +372,7 @@ describe("a cluster's node customisation in its options", () => {
     });
     render(<App />);
     await expect(screen.findByRole("row", { name: /Node customisation/u })).resolves.toHaveTextContent(
-      "2 files, 1 command, 2 flags, audit",
+      "Writes files, runs commands, sets flags, logs audits",
     );
   });
 

@@ -21,7 +21,7 @@ import { docsLink } from "./docs";
 import { giveFocusBack } from "./focus";
 import { keepCache } from "./poll-cache";
 import { useStaging } from "./staging-context";
-import type { ChangeRequest, Cluster, ClusterClass, Silence } from "./types";
+import type { ChangeRequest, Cluster, ClusterClass, Silence, Usage } from "./types";
 import { useWriteSinceMount } from "./writes";
 
 // minPassphrase is the fewest characters the appliance takes for the state passphrase.
@@ -423,6 +423,9 @@ export function Status({ state, text }: { state: Health | "idle" | "warning"; te
   return <span className={`status status-${state}`}>{text}</span>;
 }
 
+export const onlyChanging = (nodes: { ready: boolean; silenced?: Silence }[]): boolean =>
+  nodes.every((n) => n.ready || n.silenced?.change === true);
+
 const clockOf = (d: Date): string => d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 
 /** silenceText says how long a silence lasts: "Silenced until 10:30", with the day when it is not today. */
@@ -457,6 +460,7 @@ export interface Problem {
   since?: string | undefined;
   /** What its silence says, for an item that counts for nothing. */
   silenced?: string | undefined;
+  direct?: ReactNode;
 }
 
 // plain drops the backticks that mark a command in the server's text, for a line that cannot show code.
@@ -490,13 +494,6 @@ export function Copy({ text, label }: { text: string; label: string }): JSX.Elem
   );
 }
 
-const faultButtonClass = (fix: boolean, lead: boolean): string => {
-  if (!fix) {
-    return "fault-button";
-  }
-  return lead ? "fault-fix primary" : "fault-fix";
-};
-
 const hasSteps = (p: Problem): boolean =>
   filled(p.detail) || filled(p.remedy) || p.command !== undefined || p.actions !== undefined;
 
@@ -508,43 +505,51 @@ const faultWords = (p: Problem, fix: boolean): { text: string; name: string | un
     : { text: fix ? `Fix ${p.subject}` : verb, name: undefined };
 };
 
-function Fault({ p, lead = false }: { p: Problem; lead?: boolean }): JSX.Element {
+const faultDetail = (p: Problem): [string, string] => {
+  const detail = p.detail ?? "";
+  const cause = p.direct === undefined ? firstSentence(detail) : detail;
+  return [cause, detail.slice(cause.length).trim()];
+};
+
+function Fault({ p }: { p: Problem }): JSX.Element {
   const [open, setOpen] = useState(false);
   const id = useId();
   // A step to carry out is a Fix. Only a cause to read is Details.
   const fix = p.command !== undefined || p.acts === true;
   const steps = hasSteps(p);
   const words = faultWords(p, fix);
+  const [cause, rest] = faultDetail(p);
   return (
     <li className={`problem problem-${p.severity}${p.silenced === undefined ? "" : " silenced"}`}>
       <div className="fault-line">
         <Status state={p.silenced === undefined ? p.severity : "idle"} text={p.title} />
         {p.silenced !== undefined && <span className="muted">{p.silenced}</span>}
         {p.scope}
-        {filled(p.detail) && !open && <span className="fault-cause muted">{firstSentence(plain(p.detail))}</span>}
+        {filled(cause) && <span className="fault-cause muted">{open ? <Said text={cause} /> : plain(cause)}</span>}
         {filled(p.since) && (
           <span className="fault-since muted" title={dateTime(p.since)}>
             {age(p.since)}
           </span>
         )}
-        {steps && (
+        {p.direct}
+        {p.direct === undefined && steps && (
           <button
             type="button"
-            className={faultButtonClass(fix, lead)}
+            className={fix ? "fault-fix" : "fault-button"}
             aria-expanded={open}
             aria-controls={id}
-            aria-label={words.name}
+            aria-label={open ? `Close ${p.title}` : words.name}
             onClick={() => setOpen(!open)}
           >
-            {words.text}
+            {open ? "Close" : words.text}
           </button>
         )}
       </div>
       {open && (
         <div id={id} className="fault-steps">
-          {filled(p.detail) && (
+          {filled(rest) && (
             <div className="problem-detail muted">
-              <Said text={p.detail ?? ""} />
+              <Said text={rest} />
             </div>
           )}
           {filled(p.remedy) && <div className="problem-remedy">{p.remedy}</div>}
@@ -571,13 +576,10 @@ export function Faults({
   problems,
   limit,
   label = "Problems",
-  lead = false,
 }: {
   problems: Problem[];
   limit?: number;
   label?: string;
-  /** Whether the first fault with a fix has the page's one primary button. */
-  lead?: boolean;
 }): JSX.Element | null {
   const [all, setAll] = useState(false);
   if (problems.length === 0) {
@@ -587,12 +589,8 @@ export function Faults({
   const more = problems.length - shown.length;
   return (
     <ul className="problems" aria-label={label}>
-      {shown.map((p, i) => (
-        <Fault
-          key={p.key}
-          p={p}
-          lead={lead && i === shown.findIndex((q) => q.command !== undefined || q.acts === true)}
-        />
+      {shown.map((p) => (
+        <Fault key={p.key} p={p} />
       ))}
       {more > 0 && (
         <li className="fault-more">
@@ -765,6 +763,13 @@ export function bytes(n: number): string {
   return `${value.toFixed(i === 0 ? 0 : 1)} ${byteUnits[i] ?? ""}`;
 }
 
+/** cpuText and memoryText say what VMs use of what they have, a dash where that is unknown. */
+export const cpuText = (u: Usage | undefined): string =>
+  u === undefined ? unknownCount : `${String(Number(u.cpu.toFixed(1)))} of ${String(u.cores)} cores`;
+
+export const memoryText = (u: Usage | undefined): string =>
+  u === undefined ? unknownCount : `${bytes(u.memory)} of ${bytes(u.maxMemory)}`;
+
 // Number fields keep an empty or unfinished entry as NaN, which the checks refuse, rather than
 // turning it into 0 under the cursor.
 export const shownNumber = (n: number): string => (Number.isNaN(n) ? "" : String(n));
@@ -820,6 +825,20 @@ export function Skeleton({ rows = 3, shape = "rows" }: { rows?: number; shape?: 
         <span key={k} className="skeleton-bar" aria-hidden="true" />
       ))}
     </output>
+  );
+}
+
+/** HealthSkeleton stands where a cluster's health page will: its verdict's box, then its nodes. */
+export function HealthSkeleton(): JSX.Element {
+  return (
+    <>
+      <div className="box">
+        <Skeleton rows={2} />
+      </div>
+      <div className="box">
+        <Skeleton rows={8} />
+      </div>
+    </>
   );
 }
 
@@ -1089,6 +1108,10 @@ export function saveFile(blob: Blob, name: string): void {
 
 /** browserZone is the browser's IANA time zone, UTC when it names none. */
 export const browserZone = (): string => new Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+
+/** scheduleTime is when a schedule runs, in its own zone and naming it where the browser is in another. */
+export const scheduleTime = (at: string, zone: string | undefined): string =>
+  zone === undefined || zone === browserZone() ? dateTime(at) : `${dateTime(at, zone)} ${zone}`;
 
 /** siteZoneOf is the time zone the site set for schedules, which every class carries. Empty when it set none. */
 export const siteZoneOf = (classes: { annotations?: Record<string, string> | undefined }[]): string =>
@@ -1579,10 +1602,10 @@ function showFirstError(d: HTMLDialogElement | null): void {
   setTimeout(() => watch.disconnect(), errorWait);
 }
 
-/** Where a dialog's form is shown under its option's row instead of in a window. on is the state the row's switch is set to. */
-const InlineContext = createContext<{ on: boolean } | null>(null);
-export const InlineForm = InlineContext.Provider;
-export const useInline = (): { on: boolean } | null => useContext(InlineContext);
+/** Set where a row's switch opens its dialog: on is what the switch was set to, so the dialog asks no on or off of its own. */
+const SwitchedContext = createContext<{ on: boolean } | null>(null);
+export const SwitchedTo = SwitchedContext.Provider;
+export const useSwitched = (): { on: boolean } | null => useContext(SwitchedContext);
 
 const noCleanup = (): void => undefined;
 
@@ -1607,10 +1630,8 @@ export function Dialog({
   actions: ReactNode;
 }): JSX.Element {
   const ref = useRef<HTMLDialogElement>(null);
-  const formRef = useRef<HTMLFormElement>(null);
   const titleId = useId();
   const docs = docsLink(title);
-  const inline = useInline() !== null;
   const busy = useWriteSinceMount();
   useEffect(() => {
     if (!busy) {
@@ -1630,14 +1651,6 @@ export function Dialog({
   }, [busy]);
   useLayoutEffect(() => {
     const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    if (inline) {
-      // Under its row the form takes the focus in and gives it back, like the window does.
-      const f = formRef.current;
-      if (f !== null) {
-        (firstField(f) ?? f).focus();
-      }
-      return () => giveFocusBack(opener, null);
-    }
     const d = ref.current;
     if (d && !d.open) {
       d.showModal();
@@ -1645,32 +1658,7 @@ export function Dialog({
       firstField(d)?.focus();
     }
     return () => giveFocusBack(opener, d);
-  }, [inline]);
-  if (inline) {
-    return (
-      // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- Escape from any field closes the form
-      <form
-        ref={formRef}
-        tabIndex={-1}
-        className="inline-form"
-        aria-label={title}
-        onKeyDown={(e) => {
-          if (e.key === "Escape" && !busy) {
-            e.stopPropagation();
-            onClose();
-          }
-        }}
-        onSubmit={(e) => {
-          e.preventDefault();
-          onSubmit?.();
-        }}
-      >
-        <div className="dialog-body">{children}</div>
-        {consequence !== undefined && <output className="warning consequence">{consequence}</output>}
-        <div className="dialog-actions">{actions}</div>
-      </form>
-    );
-  }
+  }, []);
   return (
     <dialog
       ref={ref}

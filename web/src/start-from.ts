@@ -4,6 +4,7 @@ import {
   newForm,
   nodeCustomisationOf,
   storageClassesVariable,
+  withSiteZone,
   type Form,
   type Machine,
   type StorageClassRow,
@@ -14,7 +15,7 @@ import { nodeOSKey } from "./node-os";
 import { nodesOf } from "./node-settings";
 import { entryOf } from "./NodeTimeouts";
 import { placeOf } from "./Placement";
-import { featuresOf } from "./start-from-features";
+import { featuresOf, settingsOf } from "./start-from-features";
 import type { Cluster, Versions } from "./types";
 import { flag, quantity, record, text, texts } from "./values";
 
@@ -59,7 +60,7 @@ export const startable = (clusters: Cluster[]): Cluster[] =>
 
 /**
  * startKeys are what a new cluster takes from the one it starts from. The rest each cluster has to
- * itself: its name, addresses, ranges, hostnames, credentials and Cluster Mesh peers, and the CSI
+ * itself: its name, addresses, ranges, host names, credentials and Cluster Mesh peers, and the CSI
  * plugin's Datastore.Allocate, which no two clusters hold on one storage.
  */
 export const startKeys: ReadonlySet<keyof Form> = new Set<keyof Form>([
@@ -120,6 +121,20 @@ export const startKeys: ReadonlySet<keyof Form> = new Set<keyof Form>([
   "etcdSnapshots",
   "etcdFields",
   "namespaceLabels",
+  "egress",
+  "registryMirrors",
+  "trustedCAs",
+  "releaseMirror",
+  "releaseMirrorCA",
+  "certificates",
+  "gitops",
+  "volumeSnapshots",
+  "vmIDRange",
+  "backups",
+  "backupFields",
+  "upgradeMode",
+  "nodeImages",
+  "upgradeWindow",
 ]);
 
 function storageClassesOf(v: unknown): StorageClassRow[] {
@@ -140,15 +155,18 @@ function machineOf(v: unknown, fallback: Machine): Machine {
 /**
  * fromCluster is a new cluster's form set up as c is, keeping the name and namespace already
  * entered, and the version while the distribution stays: its versions are not offered again.
+ * inEffect is the zone a schedule of c naming none runs in.
  */
 export function fromCluster(
   c: Cluster,
   given: Pick<Form, "name" | "namespace" | "className" | "version"> &
-    Partial<Pick<Form, "newNamespace" | "typedNamespace">>,
+    Partial<Pick<Form, "newNamespace" | "typedNamespace" | "siteZone">>,
+  inEffect = "UTC",
 ): Form {
-  const entered = { newNamespace: false, typedNamespace: "", ...given };
+  const fresh = newForm();
+  const entered = { newNamespace: false, typedNamespace: "", siteZone: fresh.siteZone, ...given };
   const v = c.variables;
-  const base = newForm();
+  const base = withSiteZone(fresh, entered.siteZone);
   const lb = loadBalancerOf(v["loadBalancer"]);
   // A cluster that never set the firewall variable has the class's default, which is on.
   const fw = v["firewall"] === undefined ? undefined : firewallOf(v["firewall"]);
@@ -191,6 +209,7 @@ export function fromCluster(
     workerMachine: machineOf(v["workerMachine"], base.workerMachine),
     workerNodes: nodesOf(v["workerNodes"]),
     nodeCustomisation: nodeCustomisationOf(v["nodeCustomisation"]),
-    ...featuresOf(v, base),
+    ...featuresOf(v, base, inEffect),
+    ...settingsOf(v, base, inEffect),
   };
 }

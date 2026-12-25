@@ -70,6 +70,6 @@ describe("what Administration shows of a failed or pending read", () => {
     });
     render(<Notifications />);
     await expect(screen.findByText("Targets not read.")).resolves.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Send test" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Send test" })).toHaveAttribute("aria-disabled", "true");
   });
 });

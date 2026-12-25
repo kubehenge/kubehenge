@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 
-import { upgradeTargets } from "./ClusterDetail";
 import { offeredBridges, offeredStorages, versionLabel } from "./create-form";
 import { bridgeLabel, bridgeRef } from "./network";
+import { upgradeTargets } from "./upgrade-offer";
 
 describe("bridges and VNets", () => {
   it("names a VNet by its zone and a node's bridge by itself", () => {

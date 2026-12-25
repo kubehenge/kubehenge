@@ -140,6 +140,16 @@ func readControlPlane(ctx context.Context, kube client.Client, c *clusterv1.Clus
 
 const rollingOutType = "RollingOut"
 
+// rolloutReason drops Cluster API's first line, "Rolling out N not up-to-date replicas", a second
+// count beside the replaced one.
+func rolloutReason(message string) string {
+	if !strings.HasPrefix(message, "Rolling out ") {
+		return message
+	}
+	_, reasons, _ := strings.Cut(message, "\n")
+	return strings.TrimPrefix(reasons, "* ")
+}
+
 // Cluster API conditions that are normal when False. While True, something is under way.
 var negativePolarity = map[string]string{
 	"Paused": "paused", machineDeleting: "being deleted", rollingOutType: "rolling out", "Remediating": "replacing a machine",
@@ -322,10 +332,10 @@ func machineAttention(a *attention, m *clusterv1.Machine, nodeRead, fold, young 
 	joining := young || now.Sub(since) < settling
 	switch {
 	case fold && (!m.DeletionTimestamp.IsZero() || m.Status.NodeRef.Name == "" || !nodeRead && joining):
-	case !m.DeletionTimestamp.IsZero() || m.Status.Phase == string(clusterv1.MachinePhaseDeleting):
-		a.addMachine(m.Name, severityProgress, who+" being deleted", message, since)
-	case m.Status.NodeRef.Name == "":
-		a.addMachine(m.Name, severityProgress, who+" being created", message, since)
+	case !m.DeletionTimestamp.IsZero() || m.Status.NodeRef.Name == "":
+		a.addMachine(m.Name, severityProgress, who+" "+stateWord(m), message, since)
+	case m.Status.Phase == string(clusterv1.MachinePhaseDeleting):
+		a.addMachine(m.Name, severityProgress, who+" deleting", message, since)
 	case !nodeRead && joining:
 		a.addMachine(m.Name, severityProgress, who+" joining", message, since)
 	case !nodeRead:
@@ -566,7 +576,10 @@ func poolsSection(m *managementRead, now time.Time, a *attention) section[poolVi
 		v := poolView{
 			Name:    cmp.Or(md.Labels[clusterv1.ClusterTopologyMachineDeploymentNameLabel], md.Name),
 			Desired: deref(md.Spec.Replicas), Ready: deref(md.Status.ReadyReplicas),
-			Available: deref(md.Status.AvailableReplicas), UpToDate: deref(md.Status.UpToDateReplicas),
+			Available: deref(md.Status.AvailableReplicas),
+			UpToDate: replacedCount(deref(md.Status.UpToDateReplicas), deref(md.Spec.Replicas), m.machines, func(mc *clusterv1.Machine) bool {
+				return mc.Labels[clusterv1.MachineDeploymentNameLabel] == md.Name
+			}),
 			Autoscaling: autoscalingOf(md.Annotations),
 		}
 		if v.Autoscaling != nil {
@@ -583,9 +596,9 @@ func poolsSection(m *managementRead, now time.Time, a *attention) section[poolVi
 		switch available, notAvailable := isFalse(conds, clusterv1.MachineDeploymentAvailableCondition); {
 		case v.RollingOut:
 			if rolling != nil {
-				v.Message = rolling.Message
+				v.Message = rolloutReason(rolling.Message)
 			}
-			a.add(severityProgress, sectionClusterAPI, fmt.Sprintf("%s rolling out: %d of %d up to date", who, v.UpToDate, v.Desired), v.Message, time.Time{})
+			a.add(severityProgress, sectionClusterAPI, fmt.Sprintf("%s rolling out: %d of %d replaced", who, v.UpToDate, v.Desired), v.Message, time.Time{})
 		case scaling != nil && scaling.Status == metav1.ConditionTrue:
 			v.Message = scaling.Message
 			a.add(severityProgress, sectionClusterAPI, fmt.Sprintf("%s scaling to %d", who, v.Desired), v.Message, scaling.LastTransitionTime.Time)
@@ -810,7 +823,7 @@ func controlPlaneSection(c *clusterv1.Cluster, m *managementRead, now time.Time,
 			}
 			message := cond.Message
 			if rollingOut(cond) {
-				message = rolloutMessage(c, coming, message)
+				message = rolloutMessage(c, m.machines, coming, message)
 			}
 			a.add(severityProgress, sectionControlPlane, "Control plane "+doing, message, cond.Since)
 			continue
@@ -830,17 +843,17 @@ func controlPlaneSection(c *clusterv1.Cluster, m *managementRead, now time.Time,
 
 // rolloutMessage says how far a control plane's rollout is and which machines come and go, or
 // falls back to the provider's own words.
-func rolloutMessage(c *clusterv1.Cluster, coming comingAndGoing, fallback string) string {
+func rolloutMessage(c *clusterv1.Cluster, machines []clusterv1.Machine, coming comingAndGoing, fallback string) string {
 	cp := c.Status.ControlPlane
 	if cp == nil || cp.DesiredReplicas == nil {
 		return fallback
 	}
-	parts := []string{fmt.Sprintf("%d of %d replaced", deref(cp.UpToDateReplicas), deref(cp.DesiredReplicas))}
-	if len(coming.draining) > 0 {
-		parts = append(parts, strings.Join(coming.draining, ", ")+" draining")
-	}
-	if len(coming.joining) > 0 {
-		parts = append(parts, strings.Join(coming.joining, ", ")+" joining")
+	done := replacedCount(deref(cp.UpToDateReplicas), deref(cp.DesiredReplicas), machines, isControlPlane)
+	parts := []string{fmt.Sprintf("%d of %d replaced", done, deref(cp.DesiredReplicas))}
+	for _, name := range slices.Concat(coming.draining, coming.joining) {
+		if i := slices.IndexFunc(machines, func(m clusterv1.Machine) bool { return m.Name == name }); i >= 0 {
+			parts = append(parts, name+" "+stateWord(&machines[i]))
+		}
 	}
 	return strings.Join(parts, ", ")
 }
