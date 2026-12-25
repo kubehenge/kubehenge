@@ -827,7 +827,7 @@ func TestChangedSettingsAreWords(t *testing.T) {
 	}
 }
 
-func TestFleetSummaryCountsFailingPodsApart(t *testing.T) {
+func TestFleetSummaryCountsFailingPodsWithTheRest(t *testing.T) {
 	t.Parallel()
 	v := healthView{
 		Attention: []attentionView{
@@ -837,7 +837,7 @@ func TestFleetSummaryCountsFailingPodsApart(t *testing.T) {
 		Pods: section[podView]{Items: []podView{{Name: "api", Severity: severityError}}},
 	}
 	got := summed(&clusterv1.Cluster{}, &v)
-	if len(got.Attention) != 1 || got.Problems != 1 || got.More != 0 || got.FailingPods != 1 {
-		t.Errorf("summary = %+v, want the one cluster fault and one pod apart", got)
+	if len(got.Attention) != 2 || got.Problems != 2 || got.More != 0 || got.FailingPods != 1 {
+		t.Errorf("summary = %+v, want both faults counted", got)
 	}
 }

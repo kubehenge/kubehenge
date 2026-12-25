@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type JSX, type KeyboardEvent } from "react";
+import { useEffect, useEffectEvent, useRef, useState, type JSX, type KeyboardEvent } from "react";
 
 import { AddOnsStep, PoliciesStep } from "./AddOnsStep";
 import { api, bridgesOf, dnsOf } from "./api";
@@ -57,6 +57,7 @@ import { ConfirmStep, namespaceRefusal, useCreateCheck, useNamespaceCheck } from
 import { GeneralStep, IdentityStep, MachinesStep, NetworkStep, useClassTalos, useFreeAddresses } from "./CreateSteps";
 import { DiscardDialog, useDiscardPrompt } from "./Discard";
 import { useDatacenterFirewall } from "./Firewall";
+import { hasTemplate } from "./FirstCluster";
 import { useFleet } from "./fleet";
 import { offersHA, offersHAGroups, useHARules } from "./Placement";
 import { navigate, pushQuery, replaceQuery, useQuery } from "./router";
@@ -160,6 +161,17 @@ function withDefaults(form: Form, cls: ClusterClass, touched: ReadonlySet<string
     }
   }
   return base;
+}
+
+// Talos is preselected where it can be built: the management cluster runs on it too.
+function withTalos(f: Form, classes: ClusterClass[]): Form {
+  const c = classes.find((x) => x.distribution === "talos" && hasTemplate(x));
+  return c === undefined || f.className !== ""
+    ? f
+    : withRoom(
+        withClass(f, c, () => false),
+        c,
+      );
 }
 
 // versionsKey is where the versions offered are kept: a distribution's, kubeadm's per node OS.
@@ -467,9 +479,7 @@ export function CreateCluster({
       try {
         const listed = await api.classes();
         const zone = siteZoneOf(listed);
-        if (zone !== "") {
-          setEntered((f) => withSiteZone(f, zone));
-        }
+        setEntered((f) => withTalos(zone === "" ? f : withSiteZone(f, zone), listed));
         setClasses(listed);
       } catch (err) {
         failedReads.current.push(loadClasses);
@@ -589,13 +599,16 @@ export function CreateCluster({
     // chosen, and held to then.
     setEntered((f) =>
       c === undefined
-        ? {
-            ...withSiteZone(newForm(), f.siteZone),
-            name: f.name,
-            namespace: f.namespace,
-            newNamespace: f.newNamespace,
-            typedNamespace: f.typedNamespace,
-          }
+        ? withTalos(
+            {
+              ...withSiteZone(newForm(), f.siteZone),
+              name: f.name,
+              namespace: f.namespace,
+              newNamespace: f.newNamespace,
+              typedNamespace: f.typedNamespace,
+            },
+            classes,
+          )
         : withOfferedVersion(
             fromCluster(c, f, siteZone(classes).inEffect),
             c.class === f.className ? offered : undefined,
@@ -603,6 +616,16 @@ export function CreateCluster({
     );
     setTouched((t) => new Set(["from", ...[...t].filter((k) => k === "name")]));
   };
+  // A cluster's "Clone…" opens the wizard with it in "Start from".
+  const asked = useQuery("from");
+  const cloned = useRef(false);
+  const startFrom = useEffectEvent(chooseFrom);
+  useEffect(() => {
+    if (!cloned.current && classes.length > 0 && startable(clusters).some((x) => clusterKey(x) === asked)) {
+      cloned.current = true;
+      startFrom(asked ?? "");
+    }
+  }, [asked, classes, clusters]);
   const chooseNamespace = (namespace: string): void => {
     setEntered((f) =>
       namespace === newNamespaceChoice ? withNewNamespace(f) : withNamespace(f, namespace, namespaceOf(f, namespaces)),

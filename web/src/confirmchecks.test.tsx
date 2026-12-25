@@ -2,7 +2,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import type { JSX } from "react";
 import { describe, expect, it, vi } from "vitest";
 
-import type { Room } from "./create-form";
+import { changedRows, type Room } from "./create-form";
 import { ConfirmStep, CreateChecks, useCreateCheck } from "./CreateCheck";
 import { fakeServer } from "./fake-server";
 import type { CreateRequest } from "./types";
@@ -44,6 +44,36 @@ describe("the checks before creating", () => {
     render(<CreateChecks read={undefined} room={room} backupsWait onKey={onKey} />);
     fireEvent.click(screen.getByRole("button", { name: "Enter a key" }));
     expect(onKey).toHaveBeenCalledOnce();
+  });
+
+  it("fix a key that both backups and snapshots wait for in one row", () => {
+    render(<CreateChecks read={undefined} room={room} backupsWait snapshotsWait="Needs a storage access key" />);
+    expect(screen.getByLabelText("Before creating")).toHaveTextContent("Backups, etcd snapshots");
+    expect(screen.getAllByRole("button", { name: "Enter a key" })).toHaveLength(1);
+  });
+
+  it("call settings the API server took valid, and name each Edit for its step", () => {
+    const onStep = vi.fn<() => void>();
+    render(
+      <ConfirmStep
+        read={{ check: { manifest: "" } }}
+        room={room}
+        summary={[{ step: "Network", changed: [["Load balancer", "kube-vip"]], rest: [] }]}
+        onStep={onStep}
+      />,
+    );
+    expect(screen.getByLabelText("Before creating")).toHaveTextContent("SettingsValid");
+    fireEvent.click(screen.getByRole("button", { name: "Edit Network" }));
+    expect(onStep).toHaveBeenCalledWith("Network");
+  });
+
+  it("show the node OS and the load balancer even where they are the defaults'", () => {
+    const rows: [string, string][] = [
+      ["Node OS", "Ubuntu"],
+      ["Load balancer", "kube-vip"],
+      ["MTU", "1500"],
+    ];
+    expect(changedRows(rows, rows).changed).toStrictEqual(rows.slice(0, 2));
   });
 
   it("show what the API server warns of", async () => {

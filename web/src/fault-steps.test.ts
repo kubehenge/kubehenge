@@ -22,7 +22,7 @@ describe("a fault's step", () => {
   });
 
   it("gives a clock fault its command for the node it names", () => {
-    const step = faultStep(c, fault("Proxmox VE node pve2 clock is off by 1m"), undefined);
+    const step = faultStep(c, fault("pve2 clock off"), undefined);
     expect(step?.remedy).toBe("Run this on pve2:");
     expect(step?.command).toBe("timedatectl set-ntp true && chronyc makestep");
   });
@@ -43,10 +43,10 @@ describe("a fault's step", () => {
   });
 
   it("gives a refused token the CA fix only when the certificate is the cause", () => {
-    expect(faultStep(c, fault("Proxmox VE access refused", "cannot verify the certificate"), undefined)).toStrictEqual(
-      caFix(),
-    );
-    expect(faultStep(c, fault("Proxmox VE access refused", "bad secret"), undefined)).toBeUndefined();
+    expect(
+      faultStep(c, fault("Proxmox VE certificate not trusted", "cannot verify the certificate"), undefined),
+    ).toStrictEqual(caFix());
+    expect(faultStep(c, fault("Proxmox VE token refused", "bad secret"), undefined)).toBeUndefined();
   });
 
   it("gives the CA fix one command to a line, on the appliance's node", () => {

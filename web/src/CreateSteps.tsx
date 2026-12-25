@@ -682,7 +682,9 @@ export function GeneralStep({
             </option>
             {classes.map((c) => (
               <option key={c.name} value={c.name}>
-                {distributionName(c.distribution)}
+                {c.distribution === "talos"
+                  ? `${distributionName(c.distribution)} (recommended)`
+                  : distributionName(c.distribution)}
               </option>
             ))}
           </select>

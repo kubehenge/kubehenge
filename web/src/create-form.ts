@@ -1799,6 +1799,8 @@ function proxmoxRows(form: Form, defined: ReadonlySet<string>, offered: SummaryO
 
 /** alwaysShown are the rows of the summary that Confirm shows whether or not they differ from the defaults. */
 const alwaysShown = new Set([
+  "Node OS",
+  "Load balancer",
   "Namespace",
   "Name",
   "Distribution",

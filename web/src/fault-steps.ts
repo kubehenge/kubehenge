@@ -39,7 +39,7 @@ export const withoutGrant = (text: string): string =>
   text.replace(/ Grant (?:it|them) to the token's user under Datacenter, Permissions\.$/u, "");
 
 const logReasons = new Set(["CrashLoopBackOff", "Error"]);
-const clockOfNode = /^Proxmox VE node (?<node>\S+) clock is off/u;
+const clockOfNode = /^(?<node>\S+) clock off$/u;
 const notAnsweringNode = /^(?<node>\S+) not answering$/u;
 
 // podStep is the command to find out why a pod does not run: its last log for one that exits, else what the cluster says of it.
@@ -83,8 +83,8 @@ export function faultStep(
             link: { label: "Open machines", to: clusterPath(c.namespace, c.name, "machines") },
           };
     }
-    case "Proxmox VE access refused": {
-      return a.message?.includes("certificate") === true ? caFix() : undefined;
+    case "Proxmox VE certificate not trusted": {
+      return caFix();
     }
     case "etcd disk slow": {
       return {

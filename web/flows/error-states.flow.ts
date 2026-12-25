@@ -62,7 +62,7 @@ test("payments shows a crash-looping pod, a slow etcd disk and a firing alert", 
   });
   await needsAttention(page, {
     severity: "Warning",
-    what: "Proxmox VE node pve2 clock is off by 1m35s",
+    what: "pve2 clock off",
     message: "sign-ins fail when nodes differ by over 5 minutes",
   });
 });

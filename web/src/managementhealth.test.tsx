@@ -174,11 +174,13 @@ describe("the management cluster's health", () => {
           {
             name: "Controller",
             problem: "Privileges",
+            title: "Proxmox VE privileges missing",
             message: "Controller token lacks Realm.AllocateUser on /access/realm/pve.",
           },
           {
             name: "Cluster team-a/web",
             problem: "Certificate",
+            title: "Proxmox VE certificate not trusted",
             message: "Cluster team-a/web token cannot verify the API.",
           },
         ],
@@ -187,7 +189,7 @@ describe("the management cluster's health", () => {
     await expect(screen.findByText("Degraded")).resolves.toBeInTheDocument();
     const list = screen.getByRole("list", { name: "Problems" });
     expect(list).toHaveTextContent("Controller token lacks Realm.AllocateUser on /access/realm/pve.");
-    expect(list).toHaveTextContent("Certificate");
+    expect(list).toHaveTextContent("Proxmox VE certificate not trusted");
   });
 
   it("shows a command in a token's message as code", async () => {
@@ -199,7 +201,14 @@ describe("the management cluster's health", () => {
       proxmox: {
         ok: true,
         checked: "2026-01-02T12:00:00Z",
-        tokens: [{ name: "Controller", problem: "Privileges", message: "Grant it with `pveum acl modify /`." }],
+        tokens: [
+          {
+            name: "Controller",
+            problem: "Privileges",
+            title: "Proxmox VE privileges missing",
+            message: "Grant it with `pveum acl modify /`.",
+          },
+        ],
       },
     });
     await screen.findByText("Degraded");

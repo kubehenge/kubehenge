@@ -31,7 +31,7 @@ type fleetHealthView struct {
 	Silenced *silenceView `json:"silenced,omitempty"`
 	// Problems counts all the warnings and errors, which the tab's badge shows. Progress is no problem.
 	Problems int `json:"problems,omitempty"`
-	// FailingPods counts workload pods, which are no part of the fields above.
+	// FailingPods counts all the failing workload pods, of which the fields above list only some.
 	FailingPods int `json:"failingPods,omitempty"`
 	// Backups is absent for a cluster without backups, or whose backups could not be read.
 	Backups *fleetBackups `json:"backups,omitempty"`
@@ -128,7 +128,6 @@ func summed(c *clusterv1.Cluster, v *healthView) *fleetHealthView {
 			}
 		}
 	}
-	items = slices.DeleteFunc(items, func(a attentionView) bool { return a.Section == sectionPods })
 	problems := 0
 	for i := range items {
 		if items[i].Severity != severityProgress {

@@ -92,17 +92,17 @@ func TestClusterBackupAndRestoreUseTheInterfacesCalls(t *testing.T) {
 
 func TestClusterListGivesTheFleetsReason(t *testing.T) {
 	t.Parallel()
-	items := []fleetItem{{Section: "pods", What: "a pod"}, {Section: "health", What: "etcd disk slow"}, {Section: "health", What: "x"}}
+	items := []fleetItem{{What: "etcd disk slow"}, {What: "Pod web/api: CrashLoopBackOff"}, {What: "x"}}
 	for _, tc := range []struct {
 		verdict string
 		items   []fleetItem
 		more    int
 		want    string
 	}{
-		{"degraded", items, 1, "etcd disk slow and 2 more"},
-		{"degraded", items[:2], 0, "etcd disk slow"},
+		{"degraded", items, 1, "etcd disk slow and 3 more"},
+		{"degraded", items[:1], 0, "etcd disk slow"},
 		{"unreachable", nil, 0, "API server unreachable"},
-		{"healthy", items[:1], 0, ""},
+		{"healthy", nil, 0, ""},
 	} {
 		if got := fleetReason(tc.verdict, tc.items, tc.more); got != tc.want {
 			t.Errorf("reason = %q, want %q", got, tc.want)

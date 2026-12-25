@@ -10,9 +10,11 @@ import {
 } from "react";
 
 import { api } from "./api";
+import { clusterPath } from "./cluster-paths";
 import { giveFocusBack } from "./focus";
+import { navigate } from "./router";
 import { shortcutsOn } from "./shortcut-setting";
-import type { Cluster, Versions } from "./types";
+import type { Cluster, Machine, Versions } from "./types";
 import { Dialog } from "./ui";
 import { noUpgrade, versionsAsked } from "./upgrade-offer";
 
@@ -71,6 +73,57 @@ function useOfferedVersions(wanted: boolean, clusters: Cluster[]): ReadonlyMap<s
   return offered;
 }
 
+// useMachines reads, while search is open, each cluster's machines, which the fleet list leaves out.
+// The server gives each user only the clusters and VMs they may see.
+function useMachines(wanted: boolean, clusters: Cluster[]): ReadonlyMap<string, Machine[]> {
+  const [read, setRead] = useState<ReadonlyMap<string, Machine[]>>(new Map());
+  const asked = wanted
+    ? clusters
+        .map((c) => `${c.namespace}/${c.name}`)
+        .toSorted()
+        .join(" ")
+    : "";
+  useEffect(() => {
+    for (const key of asked.split(" ").filter((k) => k !== "")) {
+      const [namespace = "", name = ""] = key.split("/");
+      void (async () => {
+        try {
+          const { machines = [] } = await api.cluster(namespace, name);
+          setRead((m) => new Map(m).set(key, machines));
+        } catch {
+          // Unread, its machines are not found and the rest of search works.
+        }
+      })();
+    }
+  }, [asked]);
+  return read;
+}
+
+// places are the machines and the Proxmox VE nodes search finds, each leading to a cluster's machines.
+function places(clusters: Cluster[], machines: ReadonlyMap<string, Machine[]>): Command[] {
+  return clusters.flatMap((c) => {
+    const key = `${c.namespace}/${c.name}`;
+    const path = clusterPath(c.namespace, c.name, "machines");
+    return [
+      ...(machines.get(key) ?? []).map((m) => ({
+        id: `machine-${key}/${m.name}`,
+        label: m.name,
+        kind: "Machine",
+        words: [m.vmid, ...(m.addresses ?? [])].join(" "),
+        sought: true,
+        run: () => navigate(`${path}?machine=${encodeURIComponent(m.name)}`),
+      })),
+      ...(c.hosts ?? []).map((node) => ({
+        id: `node-${key}/${node}`,
+        label: `${node}: ${c.name} machines`,
+        kind: "Proxmox VE node",
+        sought: true,
+        run: () => navigate(path),
+      })),
+    ];
+  });
+}
+
 /** upgradeRefused says why a cluster has no version to upgrade to, as its header does. */
 export const upgradeRefused = (c: Cluster, offered: ReadonlyMap<string, Versions>): string | undefined =>
   noUpgrade(c, offered.get(versionsKey(c)))?.why;
@@ -79,6 +132,7 @@ export const upgradeRefused = (c: Cluster, offered: ReadonlyMap<string, Versions
 export interface SearchStart {
   opening: string[];
   offered: ReadonlyMap<string, Versions>;
+  places: Command[];
 }
 
 /** useSearchStart puts the clusters that need the reader first, then those last visited, without the one open. */
@@ -89,15 +143,14 @@ export function useSearchStart(
 ): SearchStart {
   const open = here === undefined ? undefined : `${here.namespace}/${here.name}`;
   useKeepRecent(open);
-  const offered = useOfferedVersions(
-    searching,
-    stands.map((r) => r.cluster),
-  );
+  const clusters = stands.map((r) => r.cluster);
+  const offered = useOfferedVersions(searching, clusters);
+  const machines = useMachines(searching, clusters);
   const needing = stands
     .filter((r) => r.standing.group === "needs")
     .map((r) => `${r.cluster.namespace}/${r.cluster.name}`);
   const opening = [...new Set([...needing, ...(searching ? readRecent() : [])])].filter((key) => key !== open);
-  return { opening, offered };
+  return { opening, offered, places: searching ? places(clusters, machines) : [] };
 }
 
 /** Something the palette can do: go to a page, or start an action. */
@@ -114,6 +167,8 @@ export interface Command {
   blocked?: string | undefined;
   /** Where it stands among those listed first before anything is typed. */
   opens?: number | undefined;
+  /** Listed only once something is typed. */
+  sought?: boolean;
   run: () => void;
 }
 
@@ -169,7 +224,9 @@ const opensAt = (c: Command): number =>
 // same action of another cluster.
 function matches(commands: Command[], query: string): Command[] {
   if (query.trim() === "") {
-    return commands.toSorted((a, b) => isBlocked(a) - isBlocked(b) || opensAt(a) - opensAt(b));
+    return commands
+      .filter((c) => c.sought !== true)
+      .toSorted((a, b) => isBlocked(a) - isBlocked(b) || opensAt(a) - opensAt(b));
   }
   return commands
     .map((c) => ({ c, s: score(query, `${c.label} ${c.words ?? ""}`) }))

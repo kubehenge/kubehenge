@@ -181,7 +181,15 @@ export function RoutePage({
       return <CreateCluster canTrust={canTrust} namespaces={namespaces} />;
     }
     case "cluster": {
-      return <ClusterDetail namespace={route.namespace} name={route.name} view={route.view} headlamp={headlamp} />;
+      return (
+        <ClusterDetail
+          namespace={route.namespace}
+          name={route.name}
+          view={route.view}
+          headlamp={headlamp}
+          canCreate={canCreate}
+        />
+      );
     }
     case "list": {
       return <ClusterList canCreate={canCreate} canManage={canManage} />;

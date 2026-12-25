@@ -188,8 +188,7 @@ func underWay(c *clusterState) (standing, bool) {
 	return standing{}, false
 }
 
-// finding is the worst its health page found in a cluster, if it found anything. A workload's pods
-// say nothing of the cluster itself.
+// finding is the worst its health page found in a cluster, if it found anything.
 func finding(h *healthAnswer) (standing, bool) {
 	if h == nil {
 		return standing{}, false
@@ -197,14 +196,11 @@ func finding(h *healthAnswer) (standing, bool) {
 	if h.Verdict == verdictUnreachable {
 		return needs("Unreachable"), true
 	}
-	for _, a := range h.Attention {
-		if a.Section == "pods" {
-			continue
-		}
-		if a.Severity == "progress" {
-			return moving("Updating"), true
-		}
-		return needs("Degraded"), true
+	if len(h.Attention) == 0 {
+		return standing{}, false
 	}
-	return standing{}, false
+	if h.Attention[0].Severity == "progress" {
+		return moving("Updating"), true
+	}
+	return needs("Degraded"), true
 }

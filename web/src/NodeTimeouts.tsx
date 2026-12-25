@@ -114,13 +114,9 @@ export function timeoutsText(own: NodeTimeouts, fallback: NodeTimeouts = {}): st
 
 const noLimitHint = "0 for no limit";
 
-// emptyHint says what an empty field takes, the class's wait where it sets one, as text and not a grey value.
-const emptyHint = (classes: number | undefined): string =>
-  classes === undefined ? noLimitHint : `Empty takes ${classes / secondsPerMinute}, ${noLimitHint}`;
-
 /**
  * NodeTimeoutFields are the waits a removed machine's node is given: for its pods to drain, for its
- * volumes to detach, and for its Node to be removed. The class's, where set, show as the hint.
+ * volumes to detach, and for its Node to be removed. The class's, where set, show in the empty field.
  */
 export function NodeTimeoutFields({
   value,
@@ -138,7 +134,7 @@ export function NodeTimeoutFields({
       <Field
         label="Drain (minutes)"
         error={problems.drain}
-        hint={emptyHint(fallback?.nodeDrainTimeoutSeconds)}
+        hint={noLimitHint}
         info="How long a removed node gets to move its pods elsewhere."
       >
         {(id) => (
@@ -149,6 +145,7 @@ export function NodeTimeoutFields({
             max={maxMinutes}
             step="any"
             value={value.drain}
+            placeholder={minutesOf(fallback?.nodeDrainTimeoutSeconds)}
             onChange={(e) => onChange({ ...value, drain: e.target.value })}
           />
         )}
@@ -156,7 +153,7 @@ export function NodeTimeoutFields({
       <Field
         label="Volume detach (minutes)"
         error={problems.detach}
-        hint={emptyHint(fallback?.nodeVolumeDetachTimeoutSeconds)}
+        hint={noLimitHint}
         info="How long to wait for its volumes to detach from the VM."
       >
         {(id) => (
@@ -167,6 +164,7 @@ export function NodeTimeoutFields({
             max={maxMinutes}
             step="any"
             value={value.detach}
+            placeholder={minutesOf(fallback?.nodeVolumeDetachTimeoutSeconds)}
             onChange={(e) => onChange({ ...value, detach: e.target.value })}
           />
         )}
@@ -174,7 +172,7 @@ export function NodeTimeoutFields({
       <Field
         label="Node removal (minutes)"
         error={problems.deletion}
-        hint={emptyHint(fallback?.nodeDeletionTimeoutSeconds)}
+        hint={noLimitHint}
         info="How long to wait for the node to leave the cluster."
       >
         {(id) => (
@@ -185,6 +183,7 @@ export function NodeTimeoutFields({
             max={maxMinutes}
             step="any"
             value={value.deletion}
+            placeholder={minutesOf(fallback?.nodeDeletionTimeoutSeconds)}
             onChange={(e) => onChange({ ...value, deletion: e.target.value })}
           />
         )}

@@ -512,8 +512,7 @@ function underWay(c: Cluster): Standing | undefined {
 
 // finding is the worst its health page found in a cluster, if it found anything.
 export function faultsOf(h: FleetHealth): { worst: Attention; more: number } | undefined {
-  // A workload's pods are listed on the health page, and say nothing of the cluster itself.
-  const items = h.attention.filter((x) => x.silenced === undefined && x.section !== "pods");
+  const items = h.attention.filter((x) => x.silenced === undefined);
   const [worst] = items;
   if (worst === undefined) {
     return undefined;

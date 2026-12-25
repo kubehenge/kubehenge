@@ -93,11 +93,19 @@ func TestEtcdLatencyConditionThreshold(t *testing.T) {
 			t.Errorf("%s: condition %+v", tc.name, cond)
 		}
 	}
+	three := []MemberFsync{{Member: "etcd-a", P99: 41 * time.Millisecond, Syncs: 5000}, {Member: "etcd-b", P99: 41 * time.Millisecond, Syncs: 5000}, {Member: "etcd-c", P99: 41 * time.Millisecond, Syncs: 5000}}
+	if got := EtcdLatencyConditionOf(three).Message; !strings.Contains(got, ": 41 ms on 3 of 3 nodes.") {
+		t.Errorf("all slow: %q", got)
+	}
+	three[0].P99, three[2].P99 = time.Millisecond, 90*time.Millisecond
+	if got := EtcdLatencyConditionOf(three).Message; !strings.Contains(got, ": up to 90 ms on 2 of 3 nodes (etcd-b, etcd-c).") {
+		t.Errorf("two slow: %q", got)
+	}
 	cond := EtcdLatencyConditionOf([]MemberFsync{{Member: "etcd-b", P99: 90 * time.Millisecond, Syncs: 5000}})
-	if cond == nil || !strings.Contains(cond.Message, "etcd-b 90 ms") || !strings.Contains(cond.Message, "Ceph and NFS") {
+	if cond == nil || !strings.Contains(cond.Message, "90 ms on the only node") || !strings.Contains(cond.Message, "Ceph and NFS") {
 		t.Fatalf("message %+v", cond)
 	}
-	if summary := EtcdLatencySummary(cond.Message); strings.Contains(summary, "Ceph") || !strings.Contains(summary, "etcd-b 90 ms.") || !strings.Contains(summary, "local SSD or NVMe") {
+	if summary := EtcdLatencySummary(cond.Message); strings.Contains(summary, "Ceph") || !strings.Contains(summary, "90 ms on the only node.") || !strings.Contains(summary, "local SSD or NVMe") {
 		t.Errorf("summary %q", summary)
 	}
 }

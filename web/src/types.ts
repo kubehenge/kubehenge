@@ -1579,6 +1579,8 @@ export interface ManagementHealth {
     tokens?: {
       name: string;
       problem: "Refused" | "Certificate" | "Unreachable" | "Privileges";
+      /** The cause, named as a cluster's health names it. */
+      title: string;
       message: string;
     }[];
     checked: string;

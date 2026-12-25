@@ -16,13 +16,13 @@ func machineHealthCheckOf(c *clusterv1.Cluster) *clusterv1.MachineHealthCheck {
 	}
 }
 
-func TestAWorkloadPodDoesNotDegradeItsCluster(t *testing.T) {
+func TestEveryListedRowCountsInTheVerdict(t *testing.T) {
 	t.Parallel()
 	pod := attentionView{Severity: severityError, Section: sectionPods, What: "Pod web/api: CrashLoopBackOff"}
 	node := attentionView{Severity: severityError, Section: sectionNodes, What: "Worker a not ready"}
 	c := &clusterv1.Cluster{}
-	if got := verdict(c, false, []attentionView{pod}); got != verdictHealthy {
-		t.Errorf("a crash-looping pod: verdict %s, want %s", got, verdictHealthy)
+	if got := verdict(c, false, []attentionView{pod}); got != verdictDegraded {
+		t.Errorf("a crash-looping pod: verdict %s, want %s", got, verdictDegraded)
 	}
 	if got := verdict(c, false, []attentionView{pod, node}); got != verdictDegraded {
 		t.Errorf("a crash-looping pod and a node down: verdict %s, want %s", got, verdictDegraded)
@@ -83,5 +83,19 @@ func TestACrowdedControlPlaneNodeIsAWarning(t *testing.T) {
 				t.Errorf("%+v, verdict %s, want the warning %q", v.Attention, v.Verdict, tc.want)
 			}
 		})
+	}
+}
+
+// An alert is listed by its name even where the pod it names has a row of its own.
+func TestAlertAboutAListedPodIsListedByName(t *testing.T) {
+	t.Parallel()
+	wl := &workloadRead{alerts: []alertmanagerAlert{{
+		Labels:      map[string]string{"alertname": "KubePodCrashLooping", "severity": "warning"},
+		Annotations: map[string]string{"summary": "Pod billing/invoice-worker-x7 is crash looping."},
+	}}}
+	a := attention{{What: "Pod invoice-worker-x7: CrashLoopBackOff", Pod: &podRef{Namespace: "billing", Name: "invoice-worker-x7"}}}
+	alertsSection(wl, &a)
+	if len(a) != 2 || a[1].What != "Pod crash looping" {
+		t.Errorf("needing attention %+v", a)
 	}
 }

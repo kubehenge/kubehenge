@@ -7,6 +7,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useEffectEvent,
   useId,
   useLayoutEffect,
   useRef,
@@ -1207,8 +1208,34 @@ function InfoToggle({
   target: string;
   onToggle: () => void;
 }): JSX.Element {
+  const toggle = useRef<HTMLButtonElement>(null);
+  const close = useEffectEvent(onToggle);
+  useLayoutEffect(() => {
+    const tip = document.querySelector<HTMLElement>(`[id="${target}"]`);
+    if (!open || tip === null) {
+      return noCleanup;
+    }
+    // Above its toggle where it would cover the buttons under the form.
+    const under = tip.getBoundingClientRect();
+    const actions = tip.closest(".wizard, dialog")?.querySelector(".actions, .dialog-actions");
+    const limit = actions?.getBoundingClientRect().top ?? window.innerHeight;
+    const above = toggle.current?.getBoundingClientRect().top ?? 0;
+    const lifted = under.bottom > limit && above - tipGap >= under.height;
+    tip.style.marginBlockStart = lifted ? `${above - tipGap - under.bottom}px` : "";
+    // Capture, so that Escape closes the explanation alone and not the dialog or page under it.
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        close();
+      }
+    };
+    document.addEventListener("keydown", onKey, true);
+    return () => document.removeEventListener("keydown", onKey, true);
+  }, [open, target]);
   return (
     <button
+      ref={toggle}
       type="button"
       className="info-toggle"
       aria-label={`About ${about}`}
@@ -1248,6 +1275,7 @@ export function Detail({ children }: { children: ReactNode }): JSX.Element {
   );
 }
 
+const tipGap = 4;
 const rowMenuGap = 4;
 const rowMenuEdge = 16;
 

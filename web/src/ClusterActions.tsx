@@ -1,8 +1,9 @@
 import type { JSX, ReactNode } from "react";
 
 import { GateButton, reasonOf } from "./blocked";
-import { issuesFromCA } from "./cluster-paths";
+import { clonePath, issuesFromCA } from "./cluster-paths";
 import { rollingOut } from "./fleet";
+import { Link } from "./router";
 import { useListedRun } from "./Runs";
 import { useStaging } from "./staging-context";
 import type { Cluster } from "./types";
@@ -15,9 +16,11 @@ type HeaderAction = "upgrade" | "scale" | "pause" | "delete";
  * neutral ones, and one menu that holds the rest, the downloads grouped.
  */
 export function ClusterActions({
+  note,
   cluster: c,
   can,
   why,
+  clonable,
   headlamp,
   bundling,
   resume,
@@ -29,9 +32,13 @@ export function ClusterActions({
   cluster: Cluster;
   can: boolean;
   why: string | undefined;
+  /** Whether the user may create clusters, this one's settings copied. */
+  clonable: boolean;
   headlamp: string | undefined;
   bundling: boolean;
   resume: ReactNode;
+  /** Why an action is off, told in the row of the buttons. */
+  note: ReactNode;
   onAction: (action: HeaderAction) => void;
   onConfig: (kind: "kubeconfig" | "talosconfig") => void;
   onBundle: () => void;
@@ -46,6 +53,7 @@ export function ClusterActions({
   const told = useListedRun(c.blocked?.["upgrade"]?.link);
   return (
     <div className="page-actions">
+      {note}
       {paused ? (
         resume
       ) : (
@@ -79,6 +87,11 @@ export function ClusterActions({
               {paused ? "Upgrade" : "Pause"}
             </GateButton>
           </MenuGroup>
+        )}
+        {clonable && !c.deleting && (
+          <Link className="button" to={clonePath(c)}>
+            Clone…
+          </Link>
         )}
         {c.allowed.kubeconfig && (
           <MenuGroup heading="Download">

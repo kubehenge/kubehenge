@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type JSX } from "react";
 
 import { adminPath } from "./admin-views";
-import { backsUp, clusterActions, clusterPath, intentPath, type Intent } from "./cluster-paths";
+import { backsUp, clonePath, clusterActions, clusterPath, intentPath, type Intent } from "./cluster-paths";
 import { FirstCluster } from "./FirstCluster";
 import {
   PodsNote,
@@ -80,7 +80,12 @@ function FleetList({ canCreate, canManage }: { canCreate: boolean | undefined; c
         {fleet !== null && (
           <ReadError read={fleet.healthRead} readAt={fleet.healthRead.stale ? healthReadAt(fleet.health) : undefined} />
         )}
-        <Clusters clusters={shown} found={fleet?.health} failed={fleet?.healthRead.error !== undefined} />
+        <Clusters
+          clonable={!refused}
+          clusters={shown}
+          found={fleet?.health}
+          failed={fleet?.healthRead.error !== undefined}
+        />
       </>
     );
   // Without the clusters, administrators get the management cluster's page, which works without them.
@@ -269,10 +274,12 @@ function SortHeader({
 }
 
 function Clusters({
+  clonable,
   clusters,
   found,
   failed,
 }: {
+  clonable: boolean;
   clusters: Cluster[];
   found: Map<string, FleetHealth> | undefined;
   failed: boolean;
@@ -352,7 +359,15 @@ function Clusters({
           </button>
         </div>
       ) : (
-        <ClusterTable found={found} rows={rows.shown} silenced={silenced} query={query} sort={sort} onSort={setSort} />
+        <ClusterTable
+          clonable={clonable}
+          found={found}
+          rows={rows.shown}
+          silenced={silenced}
+          query={query}
+          sort={sort}
+          onSort={setSort}
+        />
       )}
       {narrowed && rows.shown.length > 0 && (
         <p className="muted pad fleet-shown">
@@ -410,20 +425,35 @@ function useTablePages(total: number): {
 
 const rowIntents: ReadonlySet<Intent> = new Set(["scale", "pause", "resume", "backUp", "kubeconfig"]);
 
-function RowActions({ cluster: c, label }: { cluster: Cluster; label: string }): JSX.Element | null {
+function RowActions({
+  cluster: c,
+  label,
+  clonable,
+}: {
+  cluster: Cluster;
+  label: string;
+  clonable: boolean;
+}): JSX.Element | null {
   const actions = clusterActions(c).filter((a) => rowIntents.has(a.intent) && a.blocked === undefined);
-  return actions.length === 0 ? null : (
+  const clone = clonable && !c.deleting;
+  return actions.length === 0 && !clone ? null : (
     <RowMenu label={`Actions for ${label}`}>
       {actions.map((a) => (
         <Link key={a.intent} className="button" to={intentPath(c, a.intent)}>
           {a.label}
         </Link>
       ))}
+      {clone && (
+        <Link className="button" to={clonePath(c)}>
+          Clone…
+        </Link>
+      )}
     </RowMenu>
   );
 }
 
 function ClusterTable({
+  clonable,
   found,
   rows,
   silenced,
@@ -431,6 +461,7 @@ function ClusterTable({
   sort,
   onSort,
 }: {
+  clonable: boolean;
   found: Map<string, FleetHealth> | undefined;
   rows: { cluster: Cluster; standing: Standing }[];
   silenced: ReadonlySet<string>;
@@ -525,7 +556,7 @@ function ClusterTable({
                   {age(c.created)}
                 </td>
                 <td className="fleet-menu">
-                  <RowActions cluster={c} label={shown} />
+                  <RowActions cluster={c} label={shown} clonable={clonable} />
                 </td>
               </tr>
             );

@@ -306,7 +306,9 @@ function EtcdSnapshotsChoice({
         Take etcd snapshots
       </label>
       <Info about="etcd snapshots">{etcdSnapshotsInfo}</Info>
-      {form.etcdSnapshots && snapshotsWait(form, cls) && <Status state="warning" text={keyWaitText} />}
+      {form.etcdSnapshots && snapshotsWait(form, cls) && (
+        <Status state="warning" text={backupsWait(form, cls) ? "Uses the key above" : keyWaitText} />
+      )}
       {form.etcdSnapshots && (
         <>
           {!backupsChosen(form, cls) && toTarget(form.etcdFields.target) && (
@@ -637,16 +639,21 @@ function AddonCard({
   on,
   children,
   corner = false,
+  neededBy,
 }: {
   mib: number;
   on: boolean;
   children: ReactNode;
   corner?: boolean;
+  /** What installs it although the card is off, so that its memory counts. */
+  neededBy?: string | undefined;
 }): JSX.Element {
+  const chosen = on || neededBy !== undefined;
   return (
-    <div className={["addon-card", on && "chosen", corner && "corner"].filter(Boolean).join(" ")}>
+    <div className={["addon-card", chosen && "chosen", corner && "corner"].filter(Boolean).join(" ")}>
       {mib > 0 && <span className="addon-cost">{`+${memoryText(mib)} memory`}</span>}
       {children}
+      {!on && neededBy !== undefined && <p className="hint">{`Needed by ${neededBy}`}</p>}
     </div>
   );
 }
@@ -657,6 +664,14 @@ type AddOnsProps = StepProps & {
   namespace: string | undefined;
   showAll?: boolean;
 };
+
+// The add-ons that install cert-manager along, as addonTotal counts it.
+function certManagerNeededBy(form: Form): string | undefined {
+  if (form.monitoring) {
+    return "monitoring";
+  }
+  return form.rancherInstall ? "Rancher" : undefined;
+}
 
 // AddonCards are the add-ons a class offers, each a card with what it costs in memory.
 function AddonCards({
@@ -702,7 +717,7 @@ function AddonCards({
         </AddonCard>
       )}
       {variable(cls, "certificates") && (
-        <AddonCard mib={cost("certManager")} on={form.certificates.enabled}>
+        <AddonCard mib={cost("certManager")} on={form.certificates.enabled} neededBy={certManagerNeededBy(form)}>
           <CertificatesAddOn form={form} set={set} canTrust={canTrust} showAll={showAll} />
         </AddonCard>
       )}

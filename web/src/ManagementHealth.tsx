@@ -92,7 +92,7 @@ function tokenProblem(t: ProxmoxToken, applyOff: boolean): Problem {
   return {
     key: `token/${t.name}`,
     severity: "error",
-    title: t.problem,
+    title: t.title,
     subject: tokenSubject[t.problem] ?? "token",
     detail: t.message === undefined ? undefined : withoutGrant(withoutInstall(t.message)),
     ...tokenFix[t.problem],

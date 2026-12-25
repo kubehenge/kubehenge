@@ -1476,11 +1476,6 @@ button.go {
   flex: 1 0 100%;
 }
 
-.page-note {
-  margin: -6px 0 12px;
-  text-align: end;
-}
-
 .page-note a {
   color: inherit;
   text-decoration: underline;
@@ -2430,6 +2425,10 @@ fieldset.choices .check:has(+ .info-toggle) {
 .addon-card.corner .addon-cost {
   inset-block-start: 13px;
   inset-inline-end: 12px;
+}
+
+.addon-card:not(.chosen) .addon-cost {
+  opacity: 0.5;
 }
 
 .addon-card > fieldset.group {
@@ -6085,24 +6084,18 @@ fieldset.plain {
 }
 
 .wizard.create .confirm-group h4 button {
+  margin-inline-start: 12px;
   padding: 0;
   border: none;
 
   font: inherit;
-  color: inherit;
-  text-transform: inherit;
-  letter-spacing: inherit;
+  text-transform: none;
+  letter-spacing: normal;
 
   background: none;
 }
 
-.wizard.create .confirm-group h4 button::after {
-  content: "\2192";
-  margin-inline-start: 6px;
-}
-
 .wizard.create .confirm-group h4 button:hover {
-  color: var(--accent);
   background: none;
 }
 
@@ -6114,7 +6107,7 @@ fieldset.plain {
 /* Back, Next and the add-ons' total stay in reach while a step scrolls. */
 .wizard.create .actions {
   position: sticky;
-  z-index: 1;
+  z-index: 31;
   inset-block-end: 0;
 
   align-items: center;

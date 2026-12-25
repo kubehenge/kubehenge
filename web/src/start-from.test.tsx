@@ -436,6 +436,32 @@ describe("a new cluster started from another", () => {
     expect(screen.getByLabelText("Gateway")).toHaveValue("2001:db8:7::1");
   });
 
+  it("is chosen when a cluster's Clone… opened the wizard", async () => {
+    window.history.replaceState(null, "", "/clusters");
+    fakeServer({
+      "GET /api/session": () => ({ body: { user: "alice@pve", csrf: "c1", canCreate: true } }),
+      "GET /api/classes": () => ({ body: [rke2] }),
+      "GET /api/versions/rke2": () => ({ body: { versions: ["v1.36.5+rke2r1"], stable: "v1.36.5+rke2r1" } }),
+      "GET /api/clusters": () => ({ body: [web] }),
+      "GET /api/clusters/default/web": () => ({ body: web }),
+      "GET /api/proxmox/storages": () => ({ body: [] }),
+      "GET /api/proxmox/nodes": () => ({ body: [] }),
+    });
+    const user = userEvent.setup({ delay: null });
+    render(<App />);
+    const row = await screen.findByRole("button", { name: /^Actions for web/u });
+    const clone = "/clusters/new?from=default%2Fweb";
+    await user.click(row);
+    expect(screen.getByRole("link", { name: "Clone…", hidden: true })).toHaveAttribute("href", clone);
+    await user.click(screen.getByRole("link", { name: "web" }));
+    await user.click(await screen.findByRole("button", { name: "More actions" }));
+    const more = screen.getByRole("link", { name: "Clone…", hidden: true });
+    expect(more).toHaveAttribute("href", clone);
+    await user.click(more);
+    await waitFor(() => expect(screen.getByLabelText("Start from")).toHaveValue("default/web"));
+    expect(screen.getByLabelText("Control-plane nodes")).toHaveValue("3");
+  });
+
   it("is not offered before there is a cluster", async () => {
     window.history.replaceState(null, "", "/clusters/new");
     const calls = fakeServer({

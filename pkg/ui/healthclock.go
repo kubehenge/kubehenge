@@ -187,8 +187,8 @@ func (s *Server) addNodeClocks(ctx context.Context, u user, poolPath string, v *
 			if found[i] < 0 {
 				direction = "behind"
 			}
-			a.add(severityWarning, sectionNodes, "Proxmox VE node "+name+" clock is off by "+found[i].Abs().Round(time.Second).String(),
-				name+"'s clock is "+found[i].Abs().Round(time.Second).String()+" "+direction+" Kubehenge. Its VMs start with that clock, and sign-ins fail when nodes differ by over "+strconv.Itoa(proxmoxTicketGraceMinutes)+" minutes.", time.Time{})
+			a.add(severityWarning, sectionNodes, name+" clock off",
+				found[i].Abs().Round(time.Second).String()+" "+direction+" Kubehenge. Its VMs start with that clock, and sign-ins fail when nodes differ by over "+strconv.Itoa(proxmoxTicketGraceMinutes)+" minutes.", time.Time{})
 		}
 	}
 	v.addAttention(a)

@@ -186,15 +186,15 @@ describe("the fleet", () => {
       }),
     ).toMatchObject({ group: "running", reason: "Add-on x installing" });
     expect(standing(base, { ...crashing, verdict: "healthy", attention: [] })).toMatchObject({ group: "healthy" });
-    // A workload's pods are listed on the health page and do not move the cluster.
+    // A workload's pods are listed on the health page, and count as every row there does.
     expect(
       standing(base, {
         ...crashing,
-        verdict: "healthy",
+        verdict: "degraded",
         attention: [{ severity: "error", section: "pods", what: "Pod shop/api: CrashLoopBackOff" }],
         more: 0,
       }),
-    ).toMatchObject({ group: "healthy", verdict: "Available" });
+    ).toMatchObject({ group: "needs", verdict: "Degraded" });
     // The backups view, not the health page, says why backups need a look.
     expect(
       standing(base, {
@@ -1312,6 +1312,44 @@ describe("the console", () => {
 
     expect(window.location.pathname).toBe("/clusters/default/db/options");
     expect(screen.queryByRole("dialog", { name: "Go to or run" })).not.toBeInTheDocument();
+  });
+
+  it("finds a machine by address and VM ID, and a Proxmox VE node by name", async () => {
+    window.history.replaceState(null, "", "/");
+    const routes = serve();
+    const [first] = fleet;
+    const name = String(first?.name);
+    routes["GET /api/clusters"] = { body: [{ ...first, hosts: ["pve3"] }, ...fleet.slice(1)] };
+    routes[`GET /api/clusters/default/${name}`] = {
+      body: {
+        ...first,
+        machines: [{ name: "worker-x1", role: "worker", vmid: 4711, addresses: ["192.0.2.77"], phase: "Running" }],
+      },
+    };
+    const user = userEvent.setup({ delay: null });
+    renderOpen();
+    await screen.findAllByRole("link", { name: /^db/u });
+
+    await user.keyboard("{Control>}k{/Control}");
+    const palette = screen.getByRole("dialog", { name: "Go to or run" });
+    const field = within(palette).getByRole("combobox");
+    expect(within(palette).queryByRole("option", { name: /worker-x1/u })).not.toBeInTheDocument();
+    const found = async (query: string): Promise<void> => {
+      await user.clear(field);
+      await user.type(field, query);
+      await expect(within(palette).findByRole("option", { name: /worker-x1/u })).resolves.toBeInTheDocument();
+    };
+    await found("192.0.2.77");
+    await found("4711");
+    await user.clear(field);
+    await user.type(field, "pve3");
+    expect(within(palette).getByRole("option")).toHaveTextContent(`pve3: ${name} machines`);
+    await user.clear(field);
+    await user.type(field, "4711");
+    await user.keyboard("{Enter}");
+    expect(window.location.pathname + window.location.search).toBe(
+      `/clusters/default/${name}/machines?machine=worker-x1`,
+    );
   });
 
   it("starts a cluster's actions from the palette, only those the user may", async () => {

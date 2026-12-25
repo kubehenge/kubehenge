@@ -422,7 +422,7 @@ describe("health page", () => {
             {
               severity: "warning",
               section: "nodes",
-              what: "Proxmox VE node pve2 clock is off by 1m35s",
+              what: "pve2 clock off",
               message: "The node's clock is ahead of this machine's.",
             },
           ],
@@ -436,7 +436,7 @@ describe("health page", () => {
       "href",
       "/clusters/default/web/machines?machine=web-md-0-a",
     );
-    expect(screen.getByText("Proxmox VE node pve2 clock is off by 1m35s")).toBeInTheDocument();
+    expect(screen.getByText("pve2 clock off")).toBeInTheDocument();
     expect(screen.getByText("The node's clock is ahead of this machine's.")).toBeInTheDocument();
   });
 
