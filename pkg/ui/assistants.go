@@ -86,7 +86,7 @@ func (s *Server) assistantError(w http.ResponseWriter, r *http.Request, err erro
 	switch {
 	case errors.Is(err, errStopUnsaved):
 		s.Log.ErrorContext(r.Context(), "assistants failed", "error", err)
-		writeError(w, http.StatusServiceUnavailable, errStopUnsaved.Error())
+		writeError(w, http.StatusServiceUnavailable, "Stopped, but not saved: a restart undoes it")
 	case errors.As(err, &why):
 		writeError(w, http.StatusConflict, why.Error())
 	case errors.As(err, &refused):
