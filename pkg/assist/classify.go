@@ -2,14 +2,18 @@ package assist
 
 import (
 	"encoding/json"
-	"fmt"
 	"maps"
 	"reflect"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 
+	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
+
+	"github.com/kubehenge/kubehenge/pkg/provisioner"
+	"github.com/kubehenge/kubehenge/pkg/redact"
 )
 
 // Change is one kind of change to a cluster, as Kubehenge reads it from the objects.
@@ -31,11 +35,27 @@ const (
 	onValue      = "on"
 	offValue     = "off"
 	longestValue = 100
+	// createdByAnnotation names the user who created a cluster through the interface.
+	createdByAnnotation = "kubehenge.dev/created-by"
 )
 
-// Classify lists what a change from before to after does. class gives the variables' and timeouts'
-// defaults. What no rule names counts as trusted.
+// login is the user and password of an address, with or without a scheme.
+var login = regexp.MustCompile(`^([A-Za-z][\w+.-]*://)\S*@|^[^/\s@]+:\S*@|(://)\S*@`)
+
+// queried is an address with a query or a fragment, either of which can hold a token.
+var queried = regexp.MustCompile(`://\S*[?#]`)
+
+// Classify lists what a change from before to after does, or what creating after does where there
+// is no before. class gives the variables' and timeouts' defaults. What no rule names, and anything
+// without a class, counts as trusted.
 func Classify(before, after *clusterv1.Cluster, class *clusterv1.ClusterClass) []Change {
+	if class == nil {
+		return append(Classify(before, after, &clusterv1.ClusterClass{}),
+			Change{Action: actionTrust, Field: "class", Old: changedValue, New: changedValue})
+	}
+	if before == nil {
+		return created(after, class)
+	}
 	c := &classifier{before: before, after: after, class: class, schemas: map[string]*clusterv1.JSONSchemaProps{}}
 	for i := range class.Spec.Variables {
 		v := &class.Spec.Variables[i]
@@ -51,6 +71,56 @@ func Classify(before, after *clusterv1.Cluster, class *clusterv1.ClusterClass) [
 	c.marks("labels", before.Labels, after.Labels)
 	c.rest("spec", specRest(before), specRest(after))
 	return c.changes
+}
+
+// created lists a creation: what it trusts or loses, against what every new cluster has to give.
+func created(after *clusterv1.Cluster, class *clusterv1.ClusterClass) []Change {
+	out := []Change{{Action: actionCreate, Field: "cluster", Old: noValue, New: after.Name}}
+	for _, change := range Classify(baseline(after, class), after, class) {
+		if change.Action == actionTrust || change.Lost {
+			change.Credential = false
+			out = append(out, change)
+		}
+	}
+	return out
+}
+
+// baseline is a cluster that asks for nothing: its class, its creator's marks and the known fields
+// of its network, which no default gives.
+func baseline(after *clusterv1.Cluster, class *clusterv1.ClusterClass) *clusterv1.Cluster {
+	b := &clusterv1.Cluster{}
+	b.Spec.Topology.ClassRef = after.Spec.Topology.ClassRef
+	b.Annotations = map[string]string{}
+	for _, key := range []string{createdByAnnotation, provisioner.CreateRequestKey} {
+		if value, ok := after.Annotations[key]; ok {
+			b.Annotations[key] = value
+		}
+	}
+	for _, v := range after.Spec.Topology.Variables {
+		for _, s := range class.Spec.Variables {
+			if v.Name == "network" && s.Name == v.Name {
+				value := jsonOf(known(&s.Schema.OpenAPIV3Schema, decode(v.Value.Raw)))
+				b.Spec.Topology.Variables = append(b.Spec.Topology.Variables,
+					clusterv1.ClusterVariable{Name: v.Name, Value: apiextensionsv1.JSON{Raw: []byte(value)}})
+			}
+		}
+	}
+	return b
+}
+
+// known is value without the fields its schema does not name.
+func known(s *clusterv1.JSONSchemaProps, value any) any {
+	m, ok := value.(map[string]any)
+	if !ok || len(s.Properties) == 0 {
+		return value
+	}
+	out := map[string]any{}
+	for k, x := range m {
+		if p, ok := s.Properties[k]; ok {
+			out[k] = known(&p, x)
+		}
+	}
+	return out
 }
 
 type classifier struct {
@@ -204,9 +274,13 @@ func (c *classifier) diffKeyed(path, field string, s *clusterv1.JSONSchemaProps,
 	if !ok1 || !ok2 {
 		return false
 	}
-	for _, k := range union(a, b) {
+	for i, k := range union(a, b) {
 		entry, _ := asObject(b[k])
-		c.diff(path, field+"["+k+"]", s.Items, a[k], b[k], entry)
+		name := k
+		if text, ok := showText(k); !ok || text != k {
+			name = "#" + strconv.Itoa(i+1)
+		}
+		c.diff(path, field+"["+name+"]", s.Items, a[k], b[k], entry)
 	}
 	if slices.Contains(orderedLists, path) && !slices.Equal(common(order1, b), common(order2, a)) {
 		c.changes = append(c.changes, Change{Action: actionTrust, Field: field + " order", Old: changedValue, New: changedValue})
@@ -259,7 +333,7 @@ func sortValues(list []any) {
 // leaf adds one field's change by its rule.
 func (c *classifier) leaf(path, field string, s *clusterv1.JSONSchemaProps, was, is any, parent map[string]any) {
 	r, ok := rules[path]
-	if !ok {
+	if !ok || !fits(s, was) || !fits(s, is) {
 		c.changes = append(c.changes, Change{Action: actionTrust, Field: field, Old: changedValue, New: changedValue})
 		return
 	}
@@ -274,14 +348,40 @@ func (c *classifier) leaf(path, field string, s *clusterv1.JSONSchemaProps, was,
 			change.Old, change.New = old, now
 		}
 	}
-	change.Credential = r.credential != nil && is != nil && r.credential(parent, c.is)
+	change.Credential = r.credential != nil && is != nil && introduces(was, is) && r.credential(parent, c.is)
 	c.changes = append(c.changes, change)
 }
 
-// show is a value fit to show a person, or false for one that may hold a secret, as an address with
-// a user or a query does, or is too long to read.
+// fits tells whether a value has the type its schema asks for. A rule reads no other.
+func fits(s *clusterv1.JSONSchemaProps, value any) bool {
+	if s == nil || value == nil {
+		return true
+	}
+	ok := true
+	switch s.Type {
+	case "string":
+		_, ok = value.(string)
+	case "integer", "number":
+		_, ok = value.(float64)
+	case "boolean":
+		_, ok = value.(bool)
+	case "array":
+		_, ok = value.([]any)
+	case "object":
+		_, ok = value.(map[string]any)
+	}
+	return ok
+}
+
+// introduces tells whether a new value holds an address the old one did not.
+func introduces(was, is any) bool {
+	_, list := is.([]any)
+	return !list || added(was, is)
+}
+
+// show is a value fit to show a person, or false for one that may hold a secret or is too long to
+// read.
 func show(v any, boolean bool) (string, bool) {
-	var text string
 	switch x := v.(type) {
 	case nil:
 		if boolean {
@@ -296,22 +396,28 @@ func show(v any, boolean bool) (string, bool) {
 	case float64:
 		return strconv.FormatFloat(x, 'f', -1, 64), true
 	case string:
-		text = x
+		return showText(x)
 	case []any:
 		parts := make([]string, len(x))
 		for i := range x {
-			switch x[i].(type) {
-			case string, float64:
-				parts[i] = fmt.Sprint(x[i])
-			default:
+			part, ok := x[i], true
+			if entry, isObject := part.(map[string]any); isObject {
+				part = jsonOf(entry)
+			}
+			if parts[i], ok = show(part, false); !ok {
 				return "", false
 			}
 		}
-		text = strings.Join(parts, ", ")
-	default:
-		return "", false
+		return strings.Join(parts, ", "), true
 	}
-	return text, len(text) <= longestValue && !strings.ContainsAny(text, "@?\n")
+	return "", false
+}
+
+// showText is a text with the login of an address taken out, so that its host still shows.
+func showText(text string) (string, bool) {
+	out := login.ReplaceAllString(text, "${1}${2}"+changedValue+"@")
+	ok := len(out) <= longestValue && !strings.Contains(out, "\n") && !queried.MatchString(out) && redact.Text(out) == out
+	return out, ok
 }
 
 func union[A, B any](a map[string]A, b map[string]B) []string {

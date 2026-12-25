@@ -27,6 +27,7 @@ var marks = map[string]Change{
 	provisioner.AutoSilenceAnnotation:         {Action: "silence_alerts"},
 	provisioner.ApplyAddonChangesAnnotation:   {Action: "continue_upgrade"},
 	provisioner.TalosUpgradeFailedAnnotation:  {Action: "continue_upgrade"},
+	provisioner.AllowDeletionAnnotation:       {Action: "delete_cluster", Lost: true},
 	provisioner.EtcdDefragRequestAnnotation:   {Action: "defragment_etcd"},
 	provisioner.EtcdSnapshotRequestAnnotation: {Action: "take_etcd_snapshot"},
 	provisioner.EtcdRestoreAnnotation:         {Action: "restore_etcd", Lost: true},
@@ -34,7 +35,6 @@ var marks = map[string]Change{
 	provisioner.DeleteEtcdSnapshotsAnnotation: {Action: "delete_backup", Lost: true},
 	provisioner.AbandonAnnotation:             {Action: "abandon_deletion", Lost: true},
 	provisioner.NodeImageRolloutAnnotation:    {Action: "roll_out_template"},
-	provisioner.AllowDeletionAnnotation:       {Action: actionTrust, Weaker: true},
 	provisioner.AcknowledgedAnnotation:        {Action: actionTrust, Weaker: true},
 }
 
@@ -46,7 +46,10 @@ func (c *classifier) marks(kind string, was, is map[string]string) {
 			continue
 		}
 		change, ok := marks[key]
-		if !ok || kind != "annotations" {
+		// Only Kubehenge sets a failed upgrade, and taking back an allowed deletion deletes nothing.
+		forged := key == provisioner.TalosUpgradeFailedAnnotation && has
+		takenBack := key == provisioner.AllowDeletionAnnotation && !has
+		if !ok || kind != "annotations" || forged || takenBack {
 			change = Change{Action: actionTrust}
 		}
 		change.Weaker = change.Weaker && has
@@ -162,11 +165,21 @@ func (c *classifier) poolSize(field string, a, b *clusterv1.MachineDeploymentTop
 		// An autoscaled pool may run as many as its maximum.
 		c.count(field+".replicas", most, replicas)
 	}
+	if halfBounded(b) {
+		return
+	}
 	for _, limit := range []struct{ name, annotation string }{
 		{"min", provisioner.AutoscalerMinAnnotation}, {"max", provisioner.AutoscalerMaxAnnotation},
 	} {
 		c.bound(field+".autoscaling."+limit.name, limit.annotation, a, b)
 	}
+}
+
+// halfBounded tells whether a pool has one autoscaler bound without the other, which no rule reads.
+func halfBounded(md *clusterv1.MachineDeploymentTopology) bool {
+	_, least := md.Metadata.Annotations[provisioner.AutoscalerMinAnnotation]
+	_, most := md.Metadata.Annotations[provisioner.AutoscalerMaxAnnotation]
+	return least != most
 }
 
 func (c *classifier) bound(field, annotation string, a, b *clusterv1.MachineDeploymentTopology) {
@@ -301,7 +314,9 @@ func specRest(c *clusterv1.Cluster) map[string]any {
 // poolRest is what of a pool nothing else classes.
 func poolRest(md *clusterv1.MachineDeploymentTopology) map[string]any {
 	m := object(md)
-	without(m, []string{"metadata", "annotations"}, provisioner.AutoscalerMinAnnotation, provisioner.AutoscalerMaxAnnotation)
+	if !halfBounded(md) {
+		without(m, []string{"metadata", "annotations"}, provisioner.AutoscalerMinAnnotation, provisioner.AutoscalerMaxAnnotation)
+	}
 	without(m, []string{"deletion"}, slices.Concat(timeoutFields, []string{"order"})...)
 	without(m, []string{"variables"}, "overrides")
 	without(m, nil, "name", "replicas")

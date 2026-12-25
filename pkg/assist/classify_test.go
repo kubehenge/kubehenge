@@ -18,24 +18,24 @@ import (
 )
 
 var renderClasses = sync.OnceValues(func() ([]*clusterv1.ClusterClass, error) {
+	cmd := exec.Command("helm", "template", "kubehenge", ".", "--namespace", "kubehenge-system", //nolint:noctx // rendered once for all tests
+		"--values", "../../pkg/provisioner/testdata/integration-values.yaml",
+		"--set", "proxmox.ha=true", "--set", "proxmox.sysAuditGroup=x",
+		"--show-only", "templates/kubeadm.yaml", "--show-only", "templates/rke2.yaml",
+		"--show-only", "templates/k3s.yaml", "--show-only", "templates/talos.yaml")
+	cmd.Dir = "../../charts/kubehenge"
+	out, err := cmd.Output()
+	if err != nil {
+		return nil, fmt.Errorf("helm template: %w", err)
+	}
 	var classes []*clusterv1.ClusterClass
-	for _, file := range []string{"kubeadm.yaml", "rke2.yaml", "k3s.yaml", "talos.yaml"} {
-		cmd := exec.Command("helm", "template", "kubehenge", ".", "--namespace", "kubehenge-system", //nolint:gosec,noctx // the chart's own files, rendered once for all tests
-			"--values", "../../pkg/provisioner/testdata/integration-values.yaml",
-			"--set", "proxmox.ha=true", "--set", "proxmox.sysAuditGroup=x", "--show-only", "templates/"+file)
-		cmd.Dir = "../../charts/kubehenge"
-		out, err := cmd.Output()
-		if err != nil {
-			return nil, fmt.Errorf("helm template %s: %w", file, err)
+	for doc := range strings.SplitSeq(string(out), "\n---\n") {
+		class := &clusterv1.ClusterClass{}
+		if err := yaml.Unmarshal([]byte(doc), class); err != nil {
+			return nil, fmt.Errorf("parse the classes: %w", err)
 		}
-		for doc := range strings.SplitSeq(string(out), "\n---\n") {
-			class := &clusterv1.ClusterClass{}
-			if err := yaml.Unmarshal([]byte(doc), class); err != nil {
-				return nil, fmt.Errorf("parse %s: %w", file, err)
-			}
-			if class.Kind == "ClusterClass" {
-				classes = append(classes, class)
-			}
+		if class.Kind == "ClusterClass" {
+			classes = append(classes, class)
 		}
 	}
 	return classes, nil
@@ -63,6 +63,9 @@ func leafPaths(path string, s *clusterv1.JSONSchemaProps) []string {
 		return out
 	case listKeys[path] != nil:
 		return leafPaths(path, s.Items)
+	case s.Items != nil && len(s.Items.Properties) > 0:
+		// A list compared whole: its own rule, and one per field of its entries.
+		return append(leafPaths(path+"[]", s.Items), path)
 	default:
 		return []string{path}
 	}
@@ -88,7 +91,7 @@ func TestEveryVariableFieldIsClassed(t *testing.T) {
 }
 
 // newCluster is a cluster with one control plane and a pool md-0 of 2 workers.
-func newCluster(t *testing.T, variables map[string]string) *clusterv1.Cluster {
+func newCluster(t *testing.T, variables map[string]string, edits ...edit) *clusterv1.Cluster {
 	t.Helper()
 	c := &clusterv1.Cluster{}
 	c.Spec.Topology.Version = "v1.34.1"
@@ -103,6 +106,7 @@ func newCluster(t *testing.T, variables map[string]string) *clusterv1.Cluster {
 		c.Spec.Topology.Variables = append(c.Spec.Topology.Variables,
 			clusterv1.ClusterVariable{Name: name, Value: apiextensionsv1.JSON{Raw: []byte(value)}})
 	}
+	all(edits...)(c)
 	return c
 }
 
@@ -189,7 +193,7 @@ func TestClassifyVariables(t *testing.T) {
 		},
 		"address with a password": {
 			"egressProxy", `{}`, `{"url":"http://u:p@proxy.example"}`,
-			[]string{"change_trusted_settings egressProxy.url changed > changed"},
+			[]string{"change_trusted_settings egressProxy.url none > http://changed@proxy.example"},
 		},
 		"unknown variable": {
 			"brandNew", `1`, `2`, []string{"change_trusted_settings brandNew changed > changed"},
@@ -244,7 +248,7 @@ func TestClassifyTopology(t *testing.T) {
 		}, []string{"change_settings pools[md-0].workerMachine.cores 2 > 8"}},
 		"deletion allowed": {nil, func(c *clusterv1.Cluster) {
 			c.Annotations = map[string]string{provisioner.AllowDeletionAnnotation: "true"}
-		}, []string{"change_trusted_settings annotations[kubehenge.dev/allow-deletion] changed > changed weaker"}},
+		}, []string{"delete_cluster annotations[kubehenge.dev/allow-deletion] changed > changed lost"}},
 		"unknown field": {nil, func(c *clusterv1.Cluster) { c.Spec.ControlPlaneEndpoint.Host = "10.0.0.1" },
 			[]string{"change_trusted_settings spec.controlPlaneEndpoint.host changed > changed"}},
 	} {
@@ -262,7 +266,7 @@ func TestClassifyTopology(t *testing.T) {
 }
 
 func TestClassifiedActionsExist(t *testing.T) {
-	named := []string{actionAdd, actionRemove, actionSettings, actionLossy, actionTrust, actionUpgrade, actionPause}
+	named := []string{actionAdd, actionRemove, actionSettings, actionLossy, actionTrust, actionUpgrade, actionPause, actionCreate}
 	for _, m := range marks {
 		named = append(named, m.Action)
 	}

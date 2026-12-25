@@ -16,6 +16,7 @@ const (
 	actionTrust    = "change_trusted_settings"
 	actionUpgrade  = "upgrade_cluster"
 	actionPause    = "pause_or_resume_cluster"
+	actionCreate   = "create_cluster"
 )
 
 // rule classes one field of a variable.
@@ -105,29 +106,37 @@ func added(was, is any) bool {
 	return slices.ContainsFunc(b, func(x any) bool { return !old[jsonOf(x)] })
 }
 
-// runsCompared is how many runs of two schedules are timed against each other.
-const runsCompared = 100
-
-// fewerRuns tells whether a schedule runs less often than the one before. A schedule that cannot be
-// read counts as less often.
-func fewerRuns(was, is any) bool {
-	at := func(v any) (time.Time, bool) {
-		text, _ := v.(string)
-		s, err := cron.ParseStandard(text)
-		if err != nil {
-			return time.Time{}, false
-		}
-		t := time.Date(2001, 1, 1, 0, 0, 0, 0, time.UTC)
-		for range runsCompared {
-			if t = s.Next(t); t.IsZero() {
-				return t, false
-			}
-		}
-		return t, true
+// runsOf counts a schedule's runs in a leap year and finds the longest wait between two, the year
+// taken as a circle. A schedule that cannot be read never runs.
+func runsOf(v any) (count int, longest time.Duration) {
+	text, _ := v.(string)
+	s, err := cron.ParseStandard(text)
+	if err != nil {
+		return 0, 0
 	}
-	a, ok1 := at(was)
-	b, ok2 := at(is)
-	return !ok1 || !ok2 || b.Sub(a) > 24*time.Hour
+	from := time.Date(2004, 1, 1, 0, 0, 0, 0, time.UTC)
+	var first, last time.Time
+	for t := s.Next(from.Add(-time.Second)); !t.IsZero() && t.Before(from.AddDate(1, 0, 0)); t = s.Next(t) {
+		if count == 0 {
+			first = t
+		} else {
+			longest = max(longest, t.Sub(last))
+		}
+		last = t
+		count++
+	}
+	if count > 0 {
+		longest = max(longest, first.AddDate(1, 0, 0).Sub(last))
+	}
+	return count, longest
+}
+
+// fewerRuns tells whether a schedule runs less often than the one before, or waits longer between
+// two runs.
+func fewerRuns(was, is any) bool {
+	before, wait := runsOf(was)
+	after, longer := runsOf(is)
+	return after < before || longer > wait
 }
 
 func valueAt(v map[string]any, path ...string) any {
@@ -167,34 +176,34 @@ func fieldRules() map[string]rule {
 	class(setting, `
 		allowedNodes autoscaler.expander autoscaler.scaleDownDelayAfterAddMinutes autoscaler.scaleDownUnneededMinutes
 		backups.timeZone cni controlPlaneEndpoint controlPlaneMachine.cores controlPlaneMachine.diskGiB controlPlaneMachine.memoryMiB
-		csi.volumeSnapshots etcd.quotaGiB etcdSnapshots.timeZone headlamp.enabled headlamp.hostname headlamp.tlsSecret
+		etcd.quotaGiB etcdSnapshots.timeZone headlamp.enabled headlamp.hostname headlamp.tlsSecret
 		hostOutageGraceMinutes istio.enabled loadBalancer.addresses loadBalancer.bgp.asn loadBalancer.bgp.peers.asn
 		loadBalancer.bgp.routerID loadBalancer.enabled loadBalancer.implementation loadBalancer.mode logs.collector logs.enabled
 		logs.retentionDays logs.sizeGiB monitoring.enabled monitoring.hostname monitoring.tlsSecret network.addresses
-		network.bridge network.gateway network.ipFamilies network.ipv6.addresses network.ipv6.gateway network.ipv6.prefix
-		network.mtu network.prefix network.queues network.vlan nodeNamePrefix nodeOS.family nodeOS.release proxmoxHA storage
+		network.bridge network.ipFamilies network.ipv6.addresses network.ipv6.prefix
+		network.mtu network.prefix network.queues network.vlan nodeNamePrefix proxmoxHA storage
 		storageClasses.name storageClasses.storage upgrades.mode upgrades.nodeImages upgrades.window.durationMinutes
 		upgrades.window.monthDays upgrades.window.start upgrades.window.timeZone upgrades.window.weekdays vmIDRange.end
 		vmIDRange.start workerMachine.cores workerMachine.diskGiB workerMachine.memoryMiB workerNodes.labels.key
 		workerNodes.labels.value workerNodes.taints.effect workerNodes.taints.key workerNodes.taints.value`)
-	class(upgrade, "talosVersion")
+	class(upgrade, "nodeOS.family nodeOS.release talosVersion")
 	class(trusted, `
-		backups.existingSecret backups.readFrom backups.target certificates.acme.email
+		backups.existingSecret backups.readFrom certificates.acme.email
 		certificates.acme.staging certificates.dns01.akamai.serviceConsumerDomain certificates.dns01.azureDNS.clientID
 		certificates.dns01.azureDNS.environment certificates.dns01.azureDNS.hostedZoneName
 		certificates.dns01.azureDNS.resourceGroupName certificates.dns01.azureDNS.subscriptionID certificates.dns01.azureDNS.tenantID
 		certificates.dns01.cloudDNS.hostedZoneName certificates.dns01.cloudDNS.project certificates.dns01.existingSecret
-		certificates.dns01.nameservers certificates.dns01.provider certificates.dns01.rfc2136.tsigAlgorithm certificates.dns01.rfc2136.tsigKeyName
+		certificates.dns01.nameservers certificates.dns01.rfc2136.tsigAlgorithm certificates.dns01.rfc2136.tsigKeyName
 		certificates.dns01.route53.hostedZoneID certificates.dns01.route53.region certificates.dns01.sharedCredential
 		certificates.domain certificates.enabled certificates.issuer certificates.issuerGroup certificates.issuerKind
 		certificates.issuerName clusterMesh.enabled clusterMesh.peers egressProxy.disabled egressProxy.httpsUrl egressProxy.noProxy
-		egressProxy.url etcdSnapshots.target gitops.admins gitops.auth gitops.enabled gitops.engine gitops.existingSecret
+		egressProxy.url gitops.admins gitops.auth gitops.enabled gitops.engine gitops.existingSecret
 		gitops.hostname gitops.knownHosts gitops.repository.path gitops.repository.revision gitops.signIn.clientID
 		gitops.signIn.clientSecret gitops.signIn.existingSecret gitops.tlsSecret gitops.ui logs.outputs.auth logs.outputs.kind
 		logs.outputs.name logs.outputs.streams monitoring.alertReceivers.channel monitoring.alertReceivers.from
 		monitoring.alertReceivers.to monitoring.alertReceivers.type monitoring.alertReceivers.username
 		monitoring.externalAlertmanagers.auth monitoring.externalAlertmanagers.username monitoring.remoteWrite.auth
-		monitoring.remoteWrite.username namespaceLabels.* network.dnsServers network.ntp network.searchDomains
+		monitoring.remoteWrite.username namespaceLabels.* network.dnsServers network.gateway network.ipv6.gateway network.ntp network.searchDomains
 		nodeCustomisation.apiServerArgs.name nodeCustomisation.auditPolicy.configMap nodeCustomisation.auditWebhook.key
 		nodeCustomisation.auditWebhook.secret nodeCustomisation.controllerManagerArgs.name nodeCustomisation.files.path
 		nodeCustomisation.files.permissions nodeCustomisation.files.roles nodeCustomisation.files.secret.key
@@ -211,7 +220,8 @@ func fieldRules() map[string]rule {
 
 	class(sends(authenticates), "logs.outputs.endpoint monitoring.remoteWrite.url monitoring.externalAlertmanagers.urls")
 	class(sends(func(parent, _ map[string]any) bool { return parent["username"] != nil }), "monitoring.alertReceivers.smarthost")
-	class(sends(always), "certificates.dns01.acmeDNS.host certificates.dns01.rfc2136.nameserver")
+	class(sends(always), `backups.target etcdSnapshots.target certificates.dns01.provider certificates.dns01.acmeDNS.host
+		certificates.dns01.rfc2136.nameserver`)
 	class(sends(func(_, v map[string]any) bool {
 		return valueAt(v, "certificates", "acme", "externalAccountBinding") != nil
 	}), "certificates.acme.server")
@@ -219,15 +229,23 @@ func fieldRules() map[string]rule {
 	class(sends(func(_, v map[string]any) bool { return valueAt(v, "gitops", "signIn", "clientSecret") == "stored" }), "oidc.issuerURL")
 	class(sends(func(_, v map[string]any) bool { return valueAt(v, "loadBalancer", "bgp", "authenticated") == true }), "loadBalancer.bgp.peers.address")
 
-	class(lossyWhen(switchedOffNow), "backups.enabled etcdSnapshots.enabled")
+	class(lossyWhen(switchedOffNow), "backups.enabled etcdSnapshots.enabled csi.volumeSnapshots")
 	class(lossyWhen(lower), "backups.retentionDays etcdSnapshots.keep")
 	class(lossyWhen(becomes("annotated")), "backups.volumes")
 	class(lossyWhen(fewerRuns), "backups.schedule etcdSnapshots.schedule")
 
 	class(weakerWhen(switchedOffNow), "cis firewall.enabled nodeOS.fips loadBalancer.bgp.authenticated")
 	class(weakerWhen(func(_, is any) bool { return is == false }), "monitoring.alertReceivers.requireTLS")
-	class(weakerWhen(switchedOnNow), "firewall.servingPorts ccm.haGroups etcdSnapshots.distributionUpload")
-	class(weakerWhen(added), "firewall.ports")
+	class(weakerWhen(switchedOnNow), "firewall.servingPorts ccm.haGroups")
+	off, on := lossyWhen(switchedOffNow), weakerWhen(switchedOnNow)
+	class(rule{judge: func(was, is any) Change {
+		if switchedOffNow(was, is) {
+			return off.judge(was, is)
+		}
+		return on.judge(was, is)
+	}}, "etcdSnapshots.distributionUpload")
+	class(weakerWhen(added), "firewall.ports firewall.ports[].port firewall.ports[].protocol firewall.ports[].endPort")
+	class(trusted, "nodeCustomisation.commands[].run nodeCustomisation.commands[].roles")
 	class(weakerWhen(func(any, any) bool { return true }), "securityGroups")
 	class(weakerWhen(becomes("view")), "headlamp.access")
 	class(weakerWhen(becomes("workload")), "autoscaler.placement")
