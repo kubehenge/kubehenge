@@ -2154,12 +2154,15 @@ Cluster creators can choose among more namespaces than `clusters`, such as one p
 
 `kubehenge cluster credential list NAME` shows each typed credential and who set it. `credential set NAME PURPOSE --from-file [KEY=]FILE` stores or replaces one as a whole, and `credential delete NAME PURPOSE` removes it. Each value comes from a file, or from standard input with `-`, never from a flag. The privilege is the interface's: `Sys.Modify` on the cluster's pool.
 
+`kubehenge cluster create NAME --class DISTRIBUTION` needs no request file. The interface chooses the rest as the wizard's defaults do, and the command prints each choice with its reason. The time zone is the site's, or UTC. Where it cannot choose, nothing is created and the command names the flag that answers: `--version`, `--bridge`, `--storage`, `--endpoint`, `--addresses`, `--gateway` or `--dns`.
+
 The exit code is 0 when the command did what it was asked, 1 when it failed or its wait timed out, and 130 or 143 when Ctrl+C or SIGTERM stopped it. The appliance's `upgrade`, `settings set`, `settings apply` and `cancel` follow their run the same way, with `--timeout` (30 minutes for `upgrade`, 1 hour otherwise) and `--no-wait`. A rolled-back upgrade exits 1.
 
 ```sh
 kubehenge login https://kubehenge.example.org --token-file ~/kubehenge-token
 kubehenge cluster list
 kubehenge cluster create -f web.yaml
+kubehenge cluster create web --class talos --workers 2
 kubehenge cluster create web --class k3s --version v1.37.1+k3s1 --workers 3
 kubehenge cluster backup web
 kubehenge cluster backups list web
