@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, type JSX } from "react";
 
 import { api } from "./api";
+import { GateButton, Reason } from "./blocked";
 import { CredentialField } from "./CredentialField";
 import type { NotificationSent } from "./types";
 import { Field, ErrorBox, ReadError, Status, age, errorMessage, filled, pollIdle, usePoll } from "./ui";
@@ -152,7 +153,15 @@ export function Notifications(): JSX.Element {
           label="Webhook"
           purpose="notify-webhook"
           onRead={handleWebhookRead}
-          keys={[{ key: "url", label: "URL", plain: true, address: true, hint: "Each notice is a JSON POST to it." }]}
+          keys={[
+            {
+              key: "url",
+              label: "URL",
+              plain: true,
+              address: true,
+              hint: "Each notice is a JSON POST to it.",
+            },
+          ]}
           startOpen={adding.includes("notify-webhook")}
           onCancel={() => cancelAdd("notify-webhook")}
           status={<SentLine sent={sent["notify-webhook"]} />}
@@ -200,21 +209,23 @@ export function Notifications(): JSX.Element {
           status={<SentLine sent={sent["notify-email"]} />}
         />
       )}
-      <AddTarget
-        options={addable}
-        locked={targets.every((t) => canChange[t] === false)}
-        value={pick}
-        onPick={setPick}
-        onAdd={(purpose) => {
-          setAdding((was) => [...was, purpose]);
-          setPick("");
-        }}
-      />
+      {!adding.some((t) => states[t] !== "set") && (
+        <AddTarget
+          options={addable}
+          locked={targets.every((t) => canChange[t] === false)}
+          value={pick}
+          onPick={setPick}
+          onAdd={(purpose) => {
+            setAdding((was) => [...was, purpose]);
+            setPick("");
+          }}
+        />
+      )}
       <div className="actions">
-        <button type="button" disabled={testing || noTest !== undefined} title={noTest} onClick={startTest}>
+        <GateButton type="button" disabled={testing} reason={noTest} onClick={startTest}>
           Send test
-        </button>
-        {noTest !== undefined && <span className="action-reason">{noTest}</span>}
+        </GateButton>
+        <Reason block={noTest === undefined ? undefined : { why: noTest }} />
       </div>
       <ErrorBox message={error} />
       <ReadError read={read} />

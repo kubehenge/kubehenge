@@ -18,6 +18,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
+	"github.com/kubehenge/kubehenge/pkg/ui"
 )
 
 // versionFlag is the flag and the API field that carry the Kubernetes version.
@@ -139,7 +140,7 @@ func (o *clusterOptions) upgrade(ctx context.Context, out io.Writer, name, versi
 		return err
 	}
 	var found upgradeChecks
-	if err := json.Unmarshal(body, &found); err != nil {
+	if err = json.Unmarshal(body, &found); err != nil {
 		return fmt.Errorf("reading the upgrade checks: %w", err)
 	}
 	for _, line := range found.Lines {
@@ -159,9 +160,15 @@ func (o *clusterOptions) upgrade(ctx context.Context, out io.Writer, name, versi
 	if o.dryRun {
 		return o.showPlan(ctx, out, path, name, map[string]any{versionFlag: version})
 	}
-	if _, err := o.call(ctx, http.MethodPatch, path, map[string]any{versionFlag: version}); err != nil {
+	body, err = o.call(ctx, http.MethodPatch, path, map[string]any{versionFlag: version})
+	if err != nil {
 		return err
 	}
+	var said []string
+	if paused {
+		said = []string{ui.PausedWarning}
+	}
+	o.sayWarnings(body, said)
 	_, _ = fmt.Fprintf(out, "cluster %s upgrading to %s\n", name, version)
 	if paused {
 		_, _ = fmt.Fprintf(out, "It takes effect when cluster %s is resumed\n", name)

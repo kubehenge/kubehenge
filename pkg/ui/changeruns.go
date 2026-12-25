@@ -168,7 +168,12 @@ func changeRun(c *clusterv1.Cluster, machines []clusterv1.Machine, rec *changeRe
 // cluster's current generation, or a machine made since the change shows the rollout began.
 func pickedUp(c *clusterv1.Cluster, machines []clusterv1.Machine, at time.Time) runStep {
 	step := runStep{Name: "Start rollout", State: stepDone}
-	if slices.ContainsFunc(machines, func(m clusterv1.Machine) bool { return m.CreationTimestamp.After(at) }) {
+	for i := range machines {
+		if t := machines[i].CreationTimestamp.Time; t.After(at) && (step.At == nil || t.Before(*step.At)) {
+			step.At = &t
+		}
+	}
+	if step.At != nil {
 		return step
 	}
 	reconciled := meta.FindStatusCondition(c.Status.Conditions, clusterv1.ClusterTopologyReconciledCondition)

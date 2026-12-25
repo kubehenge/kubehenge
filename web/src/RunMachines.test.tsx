@@ -1,6 +1,6 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 
 import { RunEvents, StepHow, StepMachines } from "./RunMachines";
 import type { HealthEvent, RunInfo, RunStep } from "./types";
@@ -96,6 +96,13 @@ describe("a step's machines", () => {
   });
 });
 
+describe("the events table", () => {
+  it("leaves out an event that says nothing but its machine's name", () => {
+    render(<RunEvents events={[event({ object: "Machine db-md-1", message: "db-md-1" })]} of={every} />);
+    expect(screen.queryByRole("table")).toBeNull();
+  });
+});
+
 describe("a step's how", () => {
   it("is nothing for a step without one", () => {
     const { container } = render(<StepHow step={{ name: "Accepted", state: "done" }} />);
@@ -109,7 +116,9 @@ describe("the events of a run", () => {
     const cloned = event({ object: "Machine x", message: "cloned", last: ago(90) });
     const { rerender } = render(<RunEvents events={[event(waiting), cloned]} of={every} />);
     rerender(<RunEvents events={[event({ ...waiting, count: 5, last: ago(1) }), cloned]} of={every} />);
-    expect(screen.getByLabelText("Events").textContent).toMatch(/waiting for the VM \(5 times\)\n.*cloned/u);
+    expect(screen.getByRole("table", { name: "Events" }).textContent).toMatch(
+      /waiting for the VM \(5 times\).*cloned/u,
+    );
   });
 
   it("follow the bottom only while the reader is at it", () => {
@@ -121,7 +130,8 @@ describe("the events of a run", () => {
       const two = event({ object: "Machine x", message: "two" });
       const three = event({ object: "Machine x", message: "three" });
       const { rerender } = render(<RunEvents events={[one]} of={every} />);
-      const log = screen.getByLabelText("Events");
+      const log = screen.getByRole("table", { name: "Events" }).parentElement;
+      assert(log !== null);
       expect(log.scrollTop).toBe(500);
       log.scrollTop = 100;
       log.dispatchEvent(new Event("scroll"));

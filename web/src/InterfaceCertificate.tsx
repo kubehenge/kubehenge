@@ -625,7 +625,12 @@ type WayId = "upload" | "acme" | "cluster-ca" | "appliance-ca" | "self-signed" |
 const acmeRemoved = "The ACME setting and its DNS credentials are removed.";
 
 // The ways to change the certificate. A further way is one more entry here.
-const ways: { id: WayId; label: string; info: string; body: (p: WayProps) => JSX.Element }[] = [
+const ways: {
+  id: WayId;
+  label: string;
+  info: string;
+  body: (p: WayProps) => JSX.Element;
+}[] = [
   {
     id: "upload",
     label: "Upload files",
@@ -782,34 +787,36 @@ export function InterfaceCertificate({ onChanged }: { onChanged?: () => void }):
       </div>
       {data.applianceCA !== undefined && <OwnCA ca={data.applianceCA} />}
       <div className="box fields">
-        <h3>Change certificate</h3>
-        {locked && <p className="muted">This interface cannot keep changes</p>}
-        <Field label="New source" info={current?.info}>
-          {(id) => (
-            <select
-              id={id}
-              value={way}
-              disabled={waiting || locked}
-              onChange={(e) => setChosenWay(ways.find((w) => w.id === e.target.value)?.id)}
-            >
-              {ways.map((w) => (
-                <option key={w.id} value={w.id}>
-                  {w.label}
-                </option>
-              ))}
-            </select>
-          )}
-        </Field>
-        {current?.body({
-          waiting,
-          running: running === current.id,
-          locked,
-          run: runFor(current.id),
-          acme: data.acme,
-          source: data.source,
-          hasCA: data.applianceCA !== undefined,
-          name: dnsNameOf(data.publicURL),
-        })}
+        <details className="detail fold" open={data.acme !== undefined || undefined}>
+          <summary>Replace certificate</summary>
+          {locked && <p className="muted">This interface cannot keep changes</p>}
+          <Field label="New source" info={current?.info}>
+            {(id) => (
+              <select
+                id={id}
+                value={way}
+                disabled={waiting || locked}
+                onChange={(e) => setChosenWay(ways.find((w) => w.id === e.target.value)?.id)}
+              >
+                {ways.map((w) => (
+                  <option key={w.id} value={w.id}>
+                    {w.label}
+                  </option>
+                ))}
+              </select>
+            )}
+          </Field>
+          {current?.body({
+            waiting,
+            running: running === current.id,
+            locked,
+            run: runFor(current.id),
+            acme: data.acme,
+            source: data.source,
+            hasCA: data.applianceCA !== undefined,
+            name: dnsNameOf(data.publicURL),
+          })}
+        </details>
       </div>
     </>
   );

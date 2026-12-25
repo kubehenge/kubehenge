@@ -17,6 +17,7 @@ import (
 
 	"github.com/kubehenge/kubehenge/pkg/appliance"
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
+	"github.com/kubehenge/kubehenge/pkg/pve"
 )
 
 // managementHealthTimeout keeps the Administration page from waiting on a management cluster
@@ -49,6 +50,8 @@ type managementHealthView struct {
 	// Verdict is the one word for the whole: Healthy, Degraded, Down or Not answering. The interface
 	// and the CLI both show it, so they never disagree.
 	Verdict string `json:"verdict"`
+	// Usage is what the management cluster's VMs use, as the signed-in user sees them.
+	Usage *usageView `json:"usage,omitempty"`
 }
 
 // Management cluster verdicts.
@@ -90,6 +93,7 @@ type managementNode struct {
 	Ready   bool   `json:"ready"`
 	Message string `json:"message,omitempty"`
 	Kubelet string `json:"kubelet,omitempty"`
+	OS      string `json:"os,omitempty"`
 }
 
 type managementController struct {
@@ -97,6 +101,16 @@ type managementController struct {
 	Name      string `json:"name"`
 	Ready     int32  `json:"ready"`
 	Wanted    int32  `json:"wanted"`
+}
+
+// managementUsage is what the management cluster's VMs use, or nil where Proxmox VE does not tell.
+func (s *Server) managementUsage(ctx context.Context, u user) *usageView {
+	vms, err := s.Accounts.VMs(ctx, u.ticket)
+	if err != nil {
+		s.Log.WarnContext(ctx, "listing the management cluster's VMs", "error", err)
+		return nil
+	}
+	return usageOf(slices.DeleteFunc(vms, func(m pve.Member) bool { return m.Pool != managementPool }))
 }
 
 // managementHealth answers those who may set Kubehenge up, also while the management cluster is
@@ -122,6 +136,7 @@ func (s *Server) managementHealth(w http.ResponseWriter, r *http.Request, u user
 		v.Etcd = s.managementMembers(ctx, kube)
 		v.Unowned = s.unownedVMs(ctx, kube)
 		v.SlowStorage = s.slowStorage(ctx)
+		v.Usage = s.managementUsage(ctx, u)
 	}
 	if s.Appliance != nil {
 		v.ProxmoxNote = pinnedLeafNote(s.Appliance.ProxmoxCA)
@@ -240,7 +255,7 @@ func readManagementHealth(ctx context.Context, kube client.Client) (managementHe
 	v := managementHealthView{Answers: true}
 	for i := range nodes.Items {
 		n := &nodes.Items[i]
-		mn := managementNode{Name: n.Name, Kubelet: n.Status.NodeInfo.KubeletVersion}
+		mn := managementNode{Name: n.Name, Kubelet: n.Status.NodeInfo.KubeletVersion, OS: n.Status.NodeInfo.OSImage}
 		for _, c := range n.Status.Conditions {
 			if c.Type == corev1.NodeReady {
 				mn.Ready = c.Status == corev1.ConditionTrue

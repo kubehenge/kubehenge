@@ -534,7 +534,7 @@ A VNet counts as present on the nodes where its zone is applied. Where Kubehenge
 Proxmox VE lists a node as online while every call forwarded to it through another node fails with HTTP 596. Clones and starts on it then fail and machines hang. Kubehenge asks each online node for its status on every read and leaves out the ones that do not answer.
 
 - Each cluster has a `NodesSkipped` condition naming the node with the status and Proxmox VE's reason, such as `pve2 (HTTP 596: certificate verify failed)`.
-- The management cluster's Health page lists the node as not reachable. The create wizard and the placement choices show it as unavailable.
+- Kubehenge shows the node as **not answering**, on the management cluster's Health page too. The create wizard and the placement choices show it as unavailable.
 - When no node answers, new VMs are refused with the same reasons.
 
 The usual causes are a node certificate that is missing, expired or replaced. A second node joining a one-node cluster can also lose the new node's certificate. Run `pvecm updatecerts --force` on the node, then `systemctl restart pveproxy`. The condition clears on the next read, within about 15 seconds.

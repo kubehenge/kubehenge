@@ -19,6 +19,6 @@ for (const [name, path, ready] of pages) {
     await page.goto(path);
     await expect(page.getByText(ready).first()).toBeVisible();
     await expect(page.locator(".skeleton, .loading")).toHaveCount(0);
-    await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
+    await expect(page.getByRole("button", { name: /^Account/u })).toBeVisible();
   });
 }

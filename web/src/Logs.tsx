@@ -4,7 +4,7 @@ import { Submit } from "./blocked";
 import { LogOutputsFields } from "./LogOutputs";
 import { outputProblems, outputVariable, outputsOf, type LogOutput } from "./output-model";
 import type { Cluster, ClusterRef } from "./types";
-import { Dialog, ErrorBox, Field, Info, stageLabel, useChange, useInline } from "./ui";
+import { Dialog, ErrorBox, Field, Info, stageLabel, useChange, useSwitched } from "./ui";
 import { flag, quantity, record, text } from "./values";
 
 /** How a cluster's logs are collected, by its logs variable's collector. */
@@ -191,8 +191,8 @@ export function LogsDialog({ cluster: c, onClose }: { cluster: Cluster; onClose:
   const monitoring = flag(record(c.variables["monitoring"])["enabled"]) === true;
   // The volume only grows once there is one. A cluster that never had logs starts from nothing.
   const least = "sizeGiB" in held ? current.sizeGiB : 1;
-  const inline = useInline();
-  const [next, setNext] = useState(inline === null ? current : { ...current, enabled: inline.on });
+  const switched = useSwitched();
+  const [next, setNext] = useState(switched === null ? current : { ...current, enabled: switched.on });
   const { busy, error, send } = useChange(c, onClose);
   const hint = useId();
   const problem = logsProblem(next, least);
@@ -215,7 +215,7 @@ export function LogsDialog({ cluster: c, onClose }: { cluster: Cluster; onClose:
         </>
       }
     >
-      {inline === null && (
+      {switched === null && (
         <div className="check-row">
           <label className="check">
             <input
@@ -230,7 +230,7 @@ export function LogsDialog({ cluster: c, onClose }: { cluster: Cluster; onClose:
           <Info about="Keep logs">{logsHint} Switching off keeps the volume.</Info>
         </div>
       )}
-      {inline === null && !monitoring && (
+      {switched === null && !monitoring && (
         <p className="hint" id={hint}>
           {logsNeedMonitoring}
         </p>

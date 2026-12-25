@@ -107,7 +107,7 @@ const noop = (): void => {
 };
 
 describe("the load-balancer addresses with no load balancer", () => {
-  it("stay disabled until one is chosen, except on k3s whose own takes a range", () => {
+  it("are asked only once one is chosen, except on k3s whose own takes a range", () => {
     const value = {
       implementation: "" as const,
       addresses: "",
@@ -128,7 +128,7 @@ describe("the load-balancer addresses with no load balancer", () => {
         rangeOffered
       />,
     );
-    expect(screen.getByLabelText("Load-balancer addresses")).toBeDisabled();
+    expect(screen.queryByLabelText("Load-balancer addresses")).not.toBeInTheDocument();
     unmount();
     render(
       <LoadBalancerFields

@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -286,6 +287,8 @@ type nodeImageView struct {
 	Builds []nodeBuildView  `json:"builds"`
 	Last   string           `json:"last,omitempty"`
 	Next   *nodeRefreshView `json:"next,omitempty"`
+	// Skipped is a newer build the nodes leave out, as its kernel is older than the previous one's.
+	Skipped string `json:"skipped,omitempty"`
 }
 
 type nodeBuildView struct {
@@ -325,15 +328,15 @@ func (s *Server) nodeImage(ctx context.Context, kube client.Client, c *clusterv1
 		return nil, fmt.Errorf("reading the cluster's node OS: %w", err)
 	}
 	v := &nodeImageView{Refreshes: policy.RefreshesNodeImages(), Since: since, Builds: []nodeBuildView{}, Last: c.Annotations[provisioner.NodeImageRefreshedAnnotation]}
-	seen := map[string]bool{}
+	seen := map[string][]string{}
 	var due *nodeRefreshView
 	soak := state.soak()
 	for _, version := range statusVersions(c) {
-		t, err := provisioner.MachineTemplate(dist, version, nodeOS)
-		if err != nil || seen[t.LineName] {
+		t, unknown := provisioner.MachineTemplate(dist, version, nodeOS)
+		if unknown != nil || seen[t.LineName] != nil {
 			continue
 		}
-		seen[t.LineName] = true
+		seen[t.LineName] = t.Tags
 		at, ok := builds.Pick(t.Tags, since, soak)
 		if !ok {
 			continue
@@ -351,7 +354,38 @@ func (s *Server) nodeImage(ctx context.Context, kube client.Client, c *clusterv1
 		// The upgrader's own decision, which outranks working the move out again here.
 		v.Next = held
 	}
+	if v.Skipped, err = skippedBuild(ctx, kube, c, v, seen); err != nil {
+		return nil, err
+	}
 	return v, nil
+}
+
+// skippedBuild is the newest build left out for an older kernel, made after what the cluster's
+// nodes run or move to. lines are those of the cluster's templates, by name.
+func skippedBuild(ctx context.Context, kube client.Client, c *clusterv1.Cluster, v *nodeImageView, lines map[string][]string) (string, error) {
+	if !v.Refreshes {
+		return "", nil
+	}
+	older, err := provisioner.OlderBuilds(ctx, kube, cmp.Or(c.Spec.Topology.ClassRef.Namespace, c.Namespace))
+	if err != nil {
+		return "", fmt.Errorf("reading the builds with an older kernel: %w", err)
+	}
+	taken := ""
+	if v.Next != nil {
+		taken = v.Next.Build
+	}
+	for _, b := range v.Builds {
+		taken = max(taken, b.Build)
+	}
+	newest := ""
+	for _, tags := range lines {
+		for _, at := range older[templates.LineKey(tags)] {
+			if tag := templates.BuildTag(at); tag > taken {
+				newest = max(newest, tag)
+			}
+		}
+	}
+	return newest, nil
 }
 
 // heldRefresh reads provisioner.NodeImageHeldAnnotation: "<build> at <time the window opens>".

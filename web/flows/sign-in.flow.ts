@@ -10,6 +10,7 @@ test("signs out and in again", async ({ page }) => {
 
   for (const password of ["first", "second"]) {
     const out = sent(page, "DELETE", "/api/session");
+    await page.getByRole("button", { name: /^Account/u }).click();
     await page.getByRole("button", { name: "Sign out" }).click();
     expect(await written(out)).toBeNull();
     await expect(page.getByRole("button", { name: "Sign in" })).toBeVisible();

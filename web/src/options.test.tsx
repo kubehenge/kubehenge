@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { render, screen, waitFor, within, fireEvent } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 
@@ -41,15 +41,14 @@ async function cisDialog(
   const user = userEvent.setup({ delay: null });
   render(<App />);
   await user.click(await screen.findByRole("switch", { name: "CIS hardening" }));
-  return { calls, dialog: screen.getByRole("form", { name: "Edit CIS hardening" }), user };
+  return { calls, dialog: screen.getByRole("dialog", { name: "Edit CIS hardening" }), user };
 }
 
 describe("a cluster's options, for the keyboard", () => {
-  it("takes the focus into an inline form, closes it on Escape and gives the focus back", async () => {
-    const { dialog, user } = await cisDialog({ checked: 40, truncated: false, refused: [] });
-    expect(dialog).toHaveFocus();
-    await user.keyboard("{Escape}");
-    expect(screen.queryByRole("form", { name: "Edit CIS hardening" })).not.toBeInTheDocument();
+  it("closes a switch's dialog on Escape and gives the focus back", async () => {
+    const { dialog } = await cisDialog({ checked: 40, truncated: false, refused: [] });
+    fireEvent(dialog, new Event("cancel", { cancelable: true }));
+    expect(screen.queryByRole("dialog", { name: "Edit CIS hardening" })).not.toBeInTheDocument();
     await waitFor(() => expect(screen.getByRole("switch", { name: "CIS hardening" })).toHaveFocus());
   });
 
@@ -85,7 +84,7 @@ describe("a cluster's options", () => {
     expect(headlamp).not.toBeChecked();
     await user.click(headlamp);
     await user.click(
-      within(await screen.findByRole("form", { name: "Edit Headlamp" })).getByRole("button", { name: "Add to plan" }),
+      within(await screen.findByRole("dialog", { name: "Edit Headlamp" })).getByRole("button", { name: "Add to plan" }),
     );
     await applyStaged(user);
     expect(calls.find((c) => c.key === "PATCH /api/clusters/clusters/web")?.body).toStrictEqual({
@@ -93,10 +92,10 @@ describe("a cluster's options", () => {
     });
 
     await user.click(screen.getByRole("switch", { name: "Monitoring" }));
-    let dialog = screen.getByRole("form", { name: "Edit monitoring" });
+    let dialog = screen.getByRole("dialog", { name: "Edit monitoring" });
     await user.type(within(dialog).getByLabelText("Grafana host name (optional)"), "grafana.example.org");
     await user.click(within(dialog).getByRole("button", { name: "Add to plan" }));
-    await waitFor(() => expect(screen.queryByRole("form")).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     await applyStaged(user);
     expect(calls.findLast((c) => c.key === "PATCH /api/clusters/clusters/web")?.body).toStrictEqual({
       variables: { monitoring: { enabled: true, hostname: "grafana.example.org" } },
@@ -114,14 +113,14 @@ describe("a cluster's options", () => {
     await user.selectOptions(admission, "privileged");
     await user.selectOptions(within(dialog).getByLabelText("Kyverno"), "restricted");
     await user.click(within(dialog).getByRole("button", { name: "Add to plan" }));
-    await waitFor(() => expect(screen.queryByRole("form")).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     await applyStaged(user);
     expect(calls.findLast((c) => c.key === "PATCH /api/clusters/clusters/web")?.body).toStrictEqual({
       variables: { podSecurity: { admission: "privileged", kyverno: "restricted" } },
     });
 
     const istio = screen.getByRole("switch", { name: "Istio" });
-    expect(istio.closest("tr")).toHaveTextContent("Off");
+    expect(istio).not.toBeChecked();
     await user.click(istio);
     await applyStaged(user);
     expect(calls.findLast((c) => c.key === "PATCH /api/clusters/clusters/web")?.body).toStrictEqual({
@@ -153,8 +152,8 @@ describe("a cluster's options", () => {
     const user = userEvent.setup({ delay: null });
     render(<App />);
 
-    const row = await screen.findByRole("row", { name: /CIS hardening/u });
-    expect(row).toHaveTextContent("On");
+    await screen.findByRole("row", { name: /CIS hardening/u });
+    expect(screen.getByRole("switch", { name: "CIS hardening" })).toBeChecked();
     expect(screen.getByRole("row", { name: /Pod security/u })).toHaveTextContent("Restricted, Kyverno baseline");
     await user.click(screen.getByRole("button", { name: "Edit pod security" }));
     const dialog = screen.getByRole("dialog", { name: "Edit pod security" });
@@ -163,7 +162,7 @@ describe("a cluster's options", () => {
     expect(admission).toHaveValue("restricted");
     await user.selectOptions(within(dialog).getByLabelText("Kyverno"), "restricted");
     await user.click(within(dialog).getByRole("button", { name: "Add to plan" }));
-    await waitFor(() => expect(screen.queryByRole("form")).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     await applyStaged(user);
     expect(calls.findLast((c) => c.key === "PATCH /api/clusters/clusters/web")?.body).toStrictEqual({
       variables: { podSecurity: { admission: "restricted", kyverno: "restricted" } },
@@ -187,7 +186,7 @@ describe("a cluster's options", () => {
     expect(items[0]).toHaveTextContent("apps/pod-0privileged containers; host namespaces");
     expect(within(dialog).getByText("and 2 more")).toBeVisible();
     await user.click(within(dialog).getByRole("button", { name: "Add to plan" }));
-    await waitFor(() => expect(screen.queryByRole("form")).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     await applyStaged(user);
     expect(calls.findLast((c) => c.key === "PATCH /api/clusters/clusters/web")?.body).toStrictEqual({
       variables: { cis: true },
@@ -258,7 +257,7 @@ describe("a cluster's options", () => {
     await user.clear(addresses);
     await user.type(addresses, "10.0.0.100-10.0.0.120");
     await user.click(save);
-    await waitFor(() => expect(screen.queryByRole("form")).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     await applyStaged(user);
     expect(calls.findLast((c) => c.key === "PATCH /api/clusters/clusters/web")?.body).toStrictEqual({
       variables: { loadBalancer: { enabled: true, implementation: "metallb", addresses: ["10.0.0.100-10.0.0.120"] } },
@@ -289,7 +288,7 @@ describe("a cluster's options", () => {
     await user.selectOptions(within(dialog).getByLabelText("Load balancer"), "");
     expect(within(dialog).queryByLabelText("Load-balancer addresses")).not.toBeInTheDocument();
     await user.click(within(dialog).getByRole("button", { name: "Add to plan" }));
-    await waitFor(() => expect(screen.queryByRole("form")).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     await applyStaged(user);
     expect(calls.findLast((c) => c.key === "PATCH /api/clusters/clusters/web")?.body).toStrictEqual({
       variables: { loadBalancer: { enabled: false, implementation: "kube-vip", addresses: ["10.0.0.100-10.0.0.120"] } },
@@ -336,7 +335,7 @@ describe("a cluster's options", () => {
     await user.type(addresses, "198.51.100.0/28");
     expect(addresses).not.toHaveAccessibleDescription(/network/u);
     await user.click(save);
-    await waitFor(() => expect(screen.queryByRole("form")).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     await applyStaged(user);
     expect(calls.findLast((c) => c.key === "PATCH /api/clusters/clusters/web")?.body).toStrictEqual({
       variables: {
@@ -383,7 +382,7 @@ describe("a cluster's options", () => {
     await user.click(within(dialog).getByLabelText("Use a BGP password"));
     await expect(within(dialog).findByRole("group", { name: "BGP password" })).resolves.toBeInTheDocument();
     await user.click(within(dialog).getByRole("button", { name: "Add to plan" }));
-    await waitFor(() => expect(screen.queryByRole("form")).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     await applyStaged(user);
     expect(calls.findLast((c) => c.key === "PATCH /api/clusters/clusters/web")?.body).toStrictEqual({
       variables: {
@@ -408,12 +407,12 @@ describe("a cluster's options", () => {
     const user = userEvent.setup({ delay: null });
     render(<App />);
 
-    await expect(screen.findByRole("row", { name: /Logs/u })).resolves.toHaveTextContent("Off");
-    const keep = screen.getByRole("switch", { name: "Logs" });
+    const keep = await screen.findByRole("switch", { name: "Logs" });
+    expect(keep).not.toBeChecked();
     expect(keep).toHaveAttribute("aria-disabled", "true");
     expect(keep).toHaveAttribute("title", "Needs monitoring on");
     await user.click(keep);
-    expect(screen.queryByRole("form")).not.toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(calls.map((c) => c.key)).not.toContain("PATCH /api/clusters/clusters/web");
   });
 
@@ -435,11 +434,9 @@ describe("a cluster's options", () => {
     const user = userEvent.setup({ delay: null });
     render(<App />);
 
-    await expect(screen.findByRole("row", { name: /Logs/u })).resolves.toHaveTextContent(
-      "OnEvery node, 7 days, 10 GiB",
-    );
+    await expect(screen.findByRole("row", { name: /Logs/u })).resolves.toHaveTextContent("Every node, 7 days, 10 GiB");
     await user.click(screen.getByRole("button", { name: "Edit logs" }));
-    const dialog = screen.getByRole("form", { name: "Edit logs" });
+    const dialog = screen.getByRole("dialog", { name: "Edit logs" });
     const save = within(dialog).getByRole("button", { name: "Add to plan" });
     expect(save).toHaveAttribute("aria-disabled", "true");
     const node = within(dialog).getByLabelText("On every node (recommended)");
@@ -456,7 +453,7 @@ describe("a cluster's options", () => {
     await user.clear(size);
     await user.type(size, "20");
     await user.click(save);
-    await waitFor(() => expect(screen.queryByRole("form")).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     await applyStaged(user);
     expect(calls.findLast((c) => c.key === "PATCH /api/clusters/clusters/web")?.body).toStrictEqual({
       variables: { logs: { enabled: true, collector: "api", retentionDays: 7, sizeGiB: 20 } },
@@ -482,7 +479,7 @@ describe("a cluster's options", () => {
     render(<App />);
 
     await user.click(await screen.findByRole("switch", { name: "Monitoring" }));
-    expect(screen.queryByRole("form")).not.toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     await applyStaged(user);
     expect(calls.findLast((c) => c.key === "PATCH /api/clusters/clusters/web")?.body).toStrictEqual({
       variables: {
@@ -507,10 +504,10 @@ describe("a cluster's options", () => {
     render(<App />);
 
     await expect(screen.findByRole("row", { name: /Headlamp/u })).resolves.toHaveTextContent(
-      /OnAt headlamp\.example\.orgEdit$/u,
+      /At headlamp\.example\.orgEdit$/u,
     );
     await user.click(screen.getByRole("button", { name: "Edit Headlamp" }));
-    let dialog = screen.getByRole("form", { name: "Edit Headlamp" });
+    let dialog = screen.getByRole("dialog", { name: "Edit Headlamp" });
     const view = within(dialog).getByLabelText("Read-only without sign-in");
     expect(view).not.toBeChecked();
     expect(within(dialog).getByRole("button", { name: "Add to plan" })).toHaveAttribute("aria-disabled", "true");
@@ -520,7 +517,7 @@ describe("a cluster's options", () => {
       variables: { headlamp: { enabled: true, hostname: "headlamp.example.org", access: "view" }, oidc: [] },
     };
     await user.click(within(dialog).getByRole("button", { name: "Add to plan" }));
-    await waitFor(() => expect(screen.queryByRole("form")).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     await applyStaged(user);
     expect(calls.findLast((c) => c.key === "PATCH /api/clusters/clusters/web")?.body).toStrictEqual({
       variables: { headlamp: { enabled: true, hostname: "headlamp.example.org", access: "view" } },
@@ -532,10 +529,10 @@ describe("a cluster's options", () => {
     );
 
     await user.click(screen.getByRole("button", { name: "Edit Headlamp" }));
-    dialog = screen.getByRole("form", { name: "Edit Headlamp" });
+    dialog = screen.getByRole("dialog", { name: "Edit Headlamp" });
     await user.click(within(dialog).getByLabelText("Read-only without sign-in"));
     await user.click(within(dialog).getByRole("button", { name: "Add to plan" }));
-    await waitFor(() => expect(screen.queryByRole("form")).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     await applyStaged(user);
     expect(calls.findLast((c) => c.key === "PATCH /api/clusters/clusters/web")?.body).toStrictEqual({
       variables: { headlamp: { enabled: true, hostname: "headlamp.example.org" } },

@@ -334,7 +334,7 @@ func TestDemoShowsItsFleet(t *testing.T) {
 	// Staging is the cluster that shows what the node the appliance cannot reach means.
 	var staging healthView
 	decodeDemo(t, b.do("GET", "/api/clusters/"+demoNamespace+"/staging/health", ""), &staging)
-	if !slices.ContainsFunc(staging.Attention, func(a attentionView) bool { return a.What == "Proxmox VE node not reachable" }) {
+	if !slices.ContainsFunc(staging.Attention, func(a attentionView) bool { return strings.HasSuffix(a.What, " not answering") }) {
 		t.Errorf("staging lists %q, want the node it cannot reach", attentionWhats(&staging))
 	}
 	var runs []runView

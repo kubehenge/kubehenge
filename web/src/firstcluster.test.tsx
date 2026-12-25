@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { ClusterList } from "./ClusterList";
@@ -48,18 +48,15 @@ describe("the fleet list before the first cluster", () => {
     expect(withTemplate([k3s, { ...talos, noTemplate: "No template" }])).toStrictEqual([]);
   });
 
-  it("says what a first cluster needs, beside the button that creates it", async () => {
+  it("says there is no cluster, beside the button that creates one", async () => {
     list([rke2, k3s], {});
-    const checks = await screen.findByLabelText("First cluster");
-    await expect(within(checks).findByText("RKE2")).resolves.toHaveClass("status-ok");
-    expect(within(checks).getByText("May create clusters")).toBeInTheDocument();
+    await expect(screen.findByText("No clusters in your pools.")).resolves.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Create cluster" })).toBeEnabled();
   });
 
   it("sends administrators to build a template, and others nowhere", async () => {
     list([k3s], { canManage: true });
-    const checks = await screen.findByLabelText("First cluster");
-    await expect(within(checks).findByRole("link", { name: "Build one" })).resolves.toHaveAttribute(
+    await expect(screen.findByRole("link", { name: "Build one" })).resolves.toHaveAttribute(
       "href",
       "/administration/templates",
     );
@@ -80,11 +77,10 @@ describe("the fleet list before the first cluster", () => {
 
   it("names the privilege a creator lacks", async () => {
     list([k3s], { canCreate: false });
-    const checks = await screen.findByLabelText("First cluster");
-    await expect(within(checks).findByText("None yet", { selector: ".status-warning" })).resolves.toBeVisible();
-    expect(within(checks).queryByRole("link")).not.toBeInTheDocument();
-    expect(within(checks).getByText("Needs VM.Allocate")).toHaveClass("status-warning");
+    await expect(
+      screen.findByText("Creating clusters needs VM.Allocate on the workload pool.", { selector: ".first-cluster p" }),
+    ).resolves.toBeVisible();
+    expect(screen.queryByRole("link", { name: "Build one" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Create cluster" })).toBeDisabled();
-    expect(screen.queryByText(/workload pool/u)).not.toBeInTheDocument();
   });
 });

@@ -19,9 +19,9 @@ test("shows the upgrade's checks and applies the waiting add-on changes now", as
   await expect(upgrade.getByText("Replaces every machine one by one")).toBeVisible();
   for (const [check, answer] of [
     ["Addresses", /spare/u],
-    ["Nodes", "All online"],
+    ["Nodes", /pve\d.* online$/u],
     ["Removed APIs", "None in use"],
-    ["Webhooks", "Check before upgrading"],
+    ["Webhooks", "Blocks changes while its node drains"],
     ["Health", "No problems"],
   ] as const) {
     await expect(upgrade.getByText(check, { exact: true })).toBeVisible();
@@ -31,11 +31,11 @@ test("shows the upgrade's checks and applies the waiting add-on changes now", as
   await expect(upgrade).toBeHidden();
 
   // The waiting add-on changes are on the cluster's page.
-  await expect(page.getByText("monitoring: kube-prometheus-stack 84.3.0 to 85.0.1")).toBeVisible();
-  await expect(page.getByText("headlamp: headlamp 0.40.1 to 0.41.0")).toBeVisible();
+  await expect(page.getByText("Monitoring: kube-prometheus-stack 84.3.0 to 85.0.1")).toBeVisible();
+  await expect(page.getByText("Headlamp 0.40.1 to 0.41.0")).toBeVisible();
   await expect(page.getByText("Applies at 17 Oct, 00:00, when the upgrade window opens.")).toBeVisible();
 
-  const apply = page.getByRole("button", { name: "Apply now" });
+  const apply = page.getByRole("button", { name: "Apply now…" });
   await apply.click();
   const ask = page.getByRole("dialog", { name: "Apply add-on changes" });
   await expectOff(ask.getByRole("button", { name: "Apply now" }));
@@ -55,7 +55,7 @@ test("upgrades a cluster through Add to plan and Review plan", async ({ page }) 
   ).toBeVisible();
   // The demo's webhook is a risk, and the upgrade goes ahead once the admin accepts it. The box shows
   // only after the server's checks, so the flow waits for it.
-  await review.getByLabel("Accept the risks").check();
+  await review.getByLabel("Accept blocked changes").check();
 
   await expectOff(review.getByRole("button", { name: "Apply" }));
 

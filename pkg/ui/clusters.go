@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/url"
 	"reflect"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -327,6 +328,8 @@ type clusterView struct {
 	Changing bool `json:"changing,omitempty"`
 	// Hosts are the Proxmox VE nodes the cluster's VMs run on now, for the fleet list.
 	Hosts []string `json:"hosts,omitempty"`
+	// Usage is what the cluster's VMs use, absent where Proxmox VE does not tell.
+	Usage *usageView `json:"usage,omitempty"`
 	// VolumeNodes are the Proxmox VE nodes that hold the cluster's volumes on storage local to each
 	// node, each of which needs a worker for its volumes' pods to start.
 	VolumeNodes []string `json:"volumeNodes,omitempty"`
@@ -461,7 +464,8 @@ const (
 )
 
 type machineView struct {
-	Name string `json:"name"`
+	State string `json:"state"`
+	Name  string `json:"name"`
 	// Blocked holds the actions on the machine that cannot start now, each with its reason.
 	Blocked map[string]block `json:"blocked,omitempty"`
 	// Silenced is set while the machine's node is silenced, by itself or with its cluster.
@@ -471,6 +475,7 @@ type machineView struct {
 	ProxmoxNode string `json:"proxmoxNode,omitempty"`
 	// VM is the state Proxmox VE gives the VM (running, stopped), where the user may see it.
 	VM   string `json:"vm,omitempty"`
+	VMID int    `json:"vmid,omitempty"`
 	Role string `json:"role"`
 	// Pool is the worker pool a worker belongs to.
 	Pool    string `json:"pool,omitempty"`
@@ -666,8 +671,32 @@ func unreportedUpToDate(c *clusterv1.Cluster, machines []clusterv1.Machine) bool
 	return found
 }
 
+// replacedCount is how many of a rollout's desired machines are new and ready, as a run counts
+// them: Cluster API's up-to-date count has the new ones still on their way up too.
+func replacedCount(upToDate, desired int32, machines []clusterv1.Machine, counts func(*clusterv1.Machine) bool) int32 {
+	if upToDate >= desired {
+		return upToDate
+	}
+	for i := range machines {
+		m := &machines[i]
+		if counts(m) && m.DeletionTimestamp.IsZero() && meta.IsStatusConditionTrue(m.Status.Conditions, clusterv1.MachineUpToDateCondition) &&
+			!meta.IsStatusConditionTrue(m.Status.Conditions, clusterv1.MachineReadyCondition) {
+			upToDate--
+		}
+	}
+	return max(upToDate, 0)
+}
+
 // needsMachines tells whether the view of c is to be completed from its Machines.
 func needsMachines(c *clusterv1.Cluster) bool {
+	rolling := func(r replicasView) bool { return r.UpToDate < r.Desired }
+	var workers replicasView
+	if ws := c.Status.Workers; ws != nil {
+		workers = replicas(ws.DesiredReplicas, ws.ReadyReplicas, ws.AvailableReplicas, ws.UpToDateReplicas)
+	}
+	if rolling(workers) || reportsControlPlane(c) && rolling(replicas(c.Status.ControlPlane.DesiredReplicas, nil, nil, c.Status.ControlPlane.UpToDateReplicas)) {
+		return true
+	}
 	return !reportsControlPlane(c) || meta.IsStatusConditionPresentAndEqual(c.Status.Conditions, clusterv1.ClusterControlPlaneMachinesUpToDateCondition, metav1.ConditionUnknown)
 }
 
@@ -689,6 +718,8 @@ func fillControlPlane(c *clusterv1.Cluster, v *clusterView, machines []clusterv1
 	if unreported || cp == nil || cp.UpToDateReplicas == nil {
 		v.ControlPlane.UpToDate = counted.UpToDate
 	}
+	v.ControlPlane.UpToDate = replacedCount(v.ControlPlane.UpToDate, v.ControlPlane.Desired, machines, isControlPlane)
+	v.Workers.UpToDate = replacedCount(v.Workers.UpToDate, v.Workers.Desired, machines, func(m *clusterv1.Machine) bool { return !isControlPlane(m) })
 	if unreported {
 		v.Conditions = slices.DeleteFunc(v.Conditions, func(x conditionView) bool {
 			return x.Type == clusterv1.ClusterControlPlaneMachinesUpToDateCondition
@@ -759,37 +790,39 @@ func (s *Server) listClusters(w http.ResponseWriter, r *http.Request, u user) {
 	if err := s.addMesh(r.Context(), u, list.Items, views, visibleKeys(views)); err != nil {
 		s.Log.ErrorContext(r.Context(), "reading the clusters' Cluster Mesh peers", "error", err)
 	}
-	s.addHosts(r.Context(), u, views)
+	s.addFootprints(r.Context(), u, views)
 	slices.SortFunc(views, func(a, b clusterView) int {
 		return cmp.Or(strings.Compare(a.Namespace, b.Namespace), strings.Compare(a.Name, b.Name))
 	})
 	writeJSON(w, http.StatusOK, views)
 }
 
-// addHosts tells, on each view, the Proxmox VE nodes its pool's VMs run on. It is an addition, so a
-// cluster whose pool cannot be read shows without hosts.
-func (s *Server) addHosts(ctx context.Context, u user, views []clusterView) {
-	sem := make(chan struct{}, privilegeAsks)
-	var wg sync.WaitGroup
+// addFootprints tells, on each view, the Proxmox VE nodes its pool's VMs run on and what they use, from one
+// read for every cluster. It is an addition, so the clusters show without it.
+func (s *Server) addFootprints(ctx context.Context, u user, views []clusterView) {
+	if len(views) == 0 {
+		return
+	}
+	vms, err := s.Accounts.VMs(ctx, u.ticket)
+	if err != nil {
+		s.Log.WarnContext(ctx, "listing the clusters' VMs", "error", err)
+		return
+	}
+	pools := map[string][]pve.Member{}
+	for i := range vms {
+		pools[vms[i].Pool] = append(pools[vms[i].Pool], vms[i])
+	}
 	for i := range views {
 		v := &views[i]
-		wg.Go(func() {
-			sem <- struct{}{}
-			defer func() { <-sem }()
-			members, err := s.Accounts.PoolMembers(ctx, u.ticket, strings.TrimPrefix(v.Pool, "/pool/"))
-			if err != nil {
-				s.Log.WarnContext(ctx, "listing a cluster's hosts", "cluster", v.Namespace+"/"+v.Name, "error", err)
-				return
+		members := pools[strings.TrimPrefix(v.Pool, "/pool/")]
+		for j := range members {
+			if node := members[j].Node; node != "" && !slices.Contains(v.Hosts, node) {
+				v.Hosts = append(v.Hosts, node)
 			}
-			for i := range members {
-				if node := members[i].Node; node != "" && !slices.Contains(v.Hosts, node) {
-					v.Hosts = append(v.Hosts, node)
-				}
-			}
-			slices.Sort(v.Hosts)
-		})
+		}
+		slices.Sort(v.Hosts)
+		v.Usage = usageOf(members)
 	}
-	wg.Wait()
 }
 
 // privilegeAsks is how many pools' privileges are asked about at once.
@@ -979,6 +1012,9 @@ func (s *Server) getCluster(w http.ResponseWriter, r *http.Request, u user) {
 		s.Log.ErrorContext(r.Context(), "listing a cluster's VMs", "cluster", c.Namespace+"/"+c.Name, "error", err)
 	}
 	fillControlPlane(c, &v, machines.Items)
+	if vms != nil {
+		v.Usage = usageOf(vms.members)
+	}
 	v.Machines = s.machineViews(machines.Items, vms, machineAccess{
 		console: access.held.Has(privConsole),
 		reboot:  access.held.Has(privPower) && u.namespaces.has(c.Namespace),
@@ -1023,6 +1059,7 @@ func (s *Server) machineViews(machines []clusterv1.Machine, vms *vmSet, can mach
 		vm := &found[i]
 		mv := machineOf(m, vm.Node)
 		mv.VM = vm.Status
+		mv.VMID = vm.VMID
 		mv.NotReporting = !matched[i] && vms.silent() && m.Status.NodeRef.Name != ""
 		if can.console {
 			mv.Console = consoleURL(s.ProxmoxURL, vm)
@@ -1054,7 +1091,7 @@ func consoleURL(base string, vm *pve.Member) string {
 		return ""
 	}
 	u.Path, u.RawQuery = "/", url.Values{
-		"console": {"kvm"}, "novnc": {"1"}, "vmid": {strconv.Itoa(vm.VMID)}, "vmname": {vm.Name}, "node": {vm.Node}, "resize": {"off"}, "cmd": {""},
+		"console": {"kvm"}, "novnc": {"1"}, "vmid": {strconv.Itoa(vm.VMID)}, "vmname": {vm.Name}, "node": {vm.Node}, "resize": {switchedOff}, "cmd": {""},
 	}.Encode()
 	return u.String()
 }
@@ -1134,7 +1171,8 @@ func (s *Server) createCluster(w http.ResponseWriter, r *http.Request, u user) {
 		s.checkCreate(w, r, u, c)
 		return
 	}
-	if err = u.kube.Create(ctx, c); err != nil {
+	warnCtx, warned := collectWarnings(ctx)
+	if err = u.kube.Create(warnCtx, c); err != nil {
 		s.dropKeyAhead(r, u, key)
 		s.kubeError(w, r, err)
 		return
@@ -1145,7 +1183,7 @@ func (s *Server) createCluster(w http.ResponseWriter, r *http.Request, u user) {
 	if err != nil {
 		privs = pve.Privileges{}
 	}
-	writeJSON(w, http.StatusCreated, s.view(c, pool, privs, u.namespaces))
+	writeJSON(w, http.StatusCreated, writtenCluster{s.view(c, pool, privs, u.namespaces), *warned})
 }
 
 // createNamespace fills in the namespace of a create request, the interface's first unless one is
@@ -1703,16 +1741,24 @@ func unchangedSince(w http.ResponseWriter, r *http.Request, c *clusterv1.Cluster
 	return true
 }
 
+// writtenCluster answers a create or a change: the cluster, and what the API server warned of.
+type writtenCluster struct {
+	clusterView
+
+	Warnings []string `json:"warnings,omitempty"`
+}
+
 func (s *Server) changeCluster(w http.ResponseWriter, r *http.Request, u user) {
 	var settings []string
-	ch, ok := s.writeChange(r.Context(), w, r, u, func(ctx context.Context, ch *changed) error {
+	ctx, warned := collectWarnings(r.Context())
+	ch, ok := s.writeChange(ctx, w, r, u, func(ctx context.Context, ch *changed) error {
 		changes, err := plannedOf(ctx, u, ch)
 		if err != nil {
 			return err
 		}
 		settings = settings[:0]
 		for _, change := range changes {
-			settings = append(settings, camelWords(change.Setting))
+			settings = append(settings, changeText(ch, change.Setting))
 		}
 		if len(changes) > 0 {
 			from := ""
@@ -1728,7 +1774,168 @@ func (s *Server) changeCluster(w http.ResponseWriter, r *http.Request, u user) {
 	}
 	c, access := ch.c, ch.access
 	s.Log.InfoContext(r.Context(), "changed cluster", "user", u.ticket.Username, "cluster", c.Namespace+"/"+c.Name, "settings", strings.Join(settings, ", "))
-	writeJSON(w, http.StatusOK, s.view(c, access.path, access.held, u.namespaces))
+	writeJSON(w, http.StatusOK, writtenCluster{s.view(c, access.path, access.held, u.namespaces), *warned})
+}
+
+// changeText names a changed setting for the activity log, with its old and new values where they
+// are short and hold no secret.
+func changeText(ch *changed, setting string) string {
+	name := camelWords(setting)
+	before, after := ch.before.Spec.Topology, ch.c.Spec.Topology
+	switch setting {
+	case settingVersion:
+		return fmt.Sprintf("%s %s to %s", name, before.Version, after.Version)
+	case "controlPlaneReplicas":
+		return fmt.Sprintf("%s %d to %d", name, ptr.Deref(before.ControlPlane.Replicas, 0), ptr.Deref(after.ControlPlane.Replicas, 0))
+	case settingWorkerPools, settingPools:
+		if was, is := poolReplicas(&before), poolReplicas(&after); was != is {
+			return fmt.Sprintf("workers %d to %d", was, is)
+		}
+	case "nodeCustomisation":
+		return name
+	}
+	was, is := map[string]any{}, map[string]any{}
+	leaves(was, "", settingValue(ch.before, setting))
+	leaves(is, "", settingValue(ch.c, setting))
+	if values := changedValues(was, is); values != "" {
+		return name + " " + values
+	}
+	return name
+}
+
+// settingValue is a setting of the cluster as plain JSON values.
+func settingValue(c *clusterv1.Cluster, setting string) any {
+	var value any
+	switch setting {
+	case "paused":
+		value = ptr.Deref(c.Spec.Paused, false)
+	case "controlPlaneTimeouts":
+		value = c.Spec.Topology.ControlPlane.Deletion
+	case settingAutoscaling, settingWorkerPools, settingPools:
+		pools := map[string]any{}
+		for i := range c.Spec.Topology.Workers.MachineDeployments {
+			md := &c.Spec.Topology.Workers.MachineDeployments[i]
+			label := provisioner.PoolLabel(md.Name, provisioner.TopologyPools(c))
+			if setting == settingAutoscaling {
+				pools[label] = switchedOff
+				if a := autoscalingOf(md.Metadata.Annotations); a != nil {
+					pools[label] = fmt.Sprintf("%d-%d", a.Min, a.Max)
+				}
+				continue
+			}
+			pool := map[string]any{"": md.Deletion}
+			for _, v := range md.Variables.Overrides {
+				pool[v.Name] = json.RawMessage(v.Value.Raw)
+			}
+			pools[label] = pool
+		}
+		value = pools
+	default:
+		value = variableValue(c, setting)
+	}
+	var plain any
+	raw, err := json.Marshal(value)
+	if err != nil || json.Unmarshal(raw, &plain) != nil {
+		return nil
+	}
+	return plain
+}
+
+// leaves lays out a value's single values under the words that lead to each. A list's entries go
+// by their names, and a list without names is one value.
+func leaves(into map[string]any, path string, value any) {
+	at := func(key string) string {
+		if key == "enabled" {
+			return path
+		}
+		return strings.TrimSpace(path + " " + camelWords(key))
+	}
+	switch v := value.(type) {
+	case map[string]any:
+		for key, x := range v {
+			leaves(into, at(key), x)
+		}
+	case []any:
+		plain := make([]string, 0, len(v))
+		for _, x := range v {
+			entry, ok := x.(map[string]any)
+			if !ok {
+				plain = append(plain, fmt.Sprint(x))
+				continue
+			}
+			key, named := entry["name"].(string)
+			if !named {
+				key = ""
+			}
+			leaves(into, at(key), entry)
+		}
+		if len(plain) > 0 {
+			into[path] = strings.Join(plain, " ")
+		}
+	case nil:
+	default:
+		into[path] = v
+	}
+}
+
+const (
+	namedValues = 3
+	longValue   = 60
+)
+
+var secretWords = regexp.MustCompile(`(?i)secret|password|token|key|credential`)
+
+// changedValues says what each value that differs was and is.
+func changedValues(was, is map[string]any) string {
+	all := maps.Clone(was)
+	maps.Copy(all, is)
+	var texts []string
+	for _, path := range slices.Sorted(maps.Keys(all)) {
+		a, b := was[path], is[path]
+		if a == b {
+			continue
+		}
+		from, to := valueText(a, b), valueText(b, a)
+		if secretWords.MatchString(path) || from == "" || to == "" {
+			texts = append(texts, strings.TrimSpace(path+" changed"))
+			continue
+		}
+		texts = append(texts, strings.TrimSpace(fmt.Sprintf("%s %s to %s", path, from, to)))
+	}
+	if more := len(texts) - namedValues; more > 0 {
+		texts = append(texts[:namedValues], fmt.Sprintf("%d more", more))
+	}
+	return strings.Join(texts, " and ")
+}
+
+// valueText is a value as the log shows it, or "" for one too long to show or one that may carry
+// a password, as an address with a user does. A switch that is missing is off.
+func valueText(value, other any) string {
+	switch v := value.(type) {
+	case bool:
+		if v {
+			return "on"
+		}
+		return switchedOff
+	case nil:
+		if _, ok := other.(bool); ok {
+			return switchedOff
+		}
+		return "none"
+	}
+	text := fmt.Sprint(value)
+	if len(text) > longValue || strings.ContainsAny(text, "\n@") {
+		return ""
+	}
+	return cmp.Or(text, "none")
+}
+
+func poolReplicas(t *clusterv1.Topology) int32 {
+	total := int32(0)
+	for i := range t.Workers.MachineDeployments {
+		total += ptr.Deref(t.Workers.MachineDeployments[i].Replicas, 0)
+	}
+	return total
 }
 
 // onlyPauses tells whether a change asks for nothing but pausing or resuming.

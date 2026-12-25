@@ -2,6 +2,7 @@ import type { JSX, ReactNode } from "react";
 
 import { GateButton, reasonOf } from "./blocked";
 import { issuesFromCA } from "./cluster-paths";
+import { useStaging } from "./staging-context";
 import type { Cluster } from "./types";
 import { MenuGroup, RowMenu } from "./ui";
 
@@ -35,6 +36,8 @@ export function ClusterActions({
   onCA: () => void;
 }): JSX.Element {
   const paused = c.paused === true;
+  // An open plan's Review plan is then the one primary action.
+  const planned = useStaging()?.staged !== undefined;
   // Why an action cannot start: the server's reason for it, else why the cluster's actions are off.
   const offReason = (action: string): string | undefined => reasonOf(c.blocked, action) ?? (can ? undefined : why);
   return (
@@ -44,7 +47,7 @@ export function ClusterActions({
       ) : (
         <GateButton
           type="button"
-          className="primary"
+          className={planned ? "" : "primary"}
           reason={offReason("upgrade")}
           disabled={!can}
           onClick={() => onAction("upgrade")}

@@ -136,15 +136,11 @@ func (o *clusterOptions) failedRuns(ctx context.Context, path string) ([]failedR
 	return runs, nil
 }
 
-func printHealth(out io.Writer, name string, st standing, h *healthAnswer, runs []failedRun, runsErr error) {
-	_, _ = fmt.Fprintf(out, "Health of %s: %s\n", name, st.Verdict)
-	if h.Workload != "" {
-		_, _ = fmt.Fprintln(out, h.Workload)
+func printItems(out io.Writer, heading string, items []healthItem) {
+	if len(items) > 0 {
+		_, _ = fmt.Fprintln(out, "\n"+heading)
 	}
-	if len(h.Attention) > 0 {
-		_, _ = fmt.Fprintln(out, "\nNeeds attention")
-	}
-	for _, a := range h.Attention {
+	for _, a := range items {
 		_, _ = fmt.Fprintf(out, "  %s  %s\n", a.Severity, a.What)
 		if a.Message != "" {
 			_, _ = fmt.Fprintf(out, "    %s\n", a.Message)
@@ -153,6 +149,23 @@ func printHealth(out io.Writer, name string, st standing, h *healthAnswer, runs 
 			_, _ = fmt.Fprintf(out, "    run: %s\n", a.Command)
 		}
 	}
+}
+
+func printHealth(out io.Writer, name string, st standing, h *healthAnswer, runs []failedRun, runsErr error) {
+	_, _ = fmt.Fprintf(out, "Health of %s: %s\n", name, st.Verdict)
+	if h.Workload != "" {
+		_, _ = fmt.Fprintln(out, h.Workload)
+	}
+	var faults, workloads []healthItem
+	for _, a := range h.Attention {
+		if a.Section == "pods" {
+			workloads = append(workloads, a)
+		} else {
+			faults = append(faults, a)
+		}
+	}
+	printItems(out, "Needs attention", faults)
+	printItems(out, "Workloads", workloads)
 	if runsErr != nil {
 		_, _ = fmt.Fprintf(out, "\nThe runs could not be read: %v\n", runsErr)
 	}

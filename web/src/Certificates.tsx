@@ -6,7 +6,18 @@ import { issuesFromCA } from "./cluster-paths";
 import { CredentialField } from "./CredentialField";
 import { list } from "./network";
 import type { Cluster } from "./types";
-import { Dialog, ErrorBox, Field, Info, errorMessage, filled, saveFile, stageLabel, useChange, useInline } from "./ui";
+import {
+  Dialog,
+  ErrorBox,
+  Field,
+  Info,
+  errorMessage,
+  filled,
+  saveFile,
+  stageLabel,
+  useChange,
+  useSwitched,
+} from "./ui";
 import { flag, oneOf, record, text, texts } from "./values";
 
 export const issuers = ["acme-dns01", "acme-http01", "ca", "external"] as const;
@@ -640,7 +651,7 @@ export function CertificatesFields({
   // How the external account binding's HMAC key is entered, as the DNS credential is.
   renderBinding: (label: string, hint: ReactNode) => ReactNode;
 }): JSX.Element {
-  const inline = useInline();
+  const switched = useSwitched();
   const [edited, setEdited] = useState<ReadonlySet<string>>(new Set());
   const sourceName = useId();
   const sharedHint = useId();
@@ -657,7 +668,7 @@ export function CertificatesFields({
   const refused = !mayShare && source !== "shared";
   return (
     <>
-      {inline === null && (
+      {switched === null && (
         <label className="check">
           <input type="checkbox" checked={f.enabled} onChange={(e) => onChange({ ...f, enabled: e.target.checked })} />{" "}
           Issue certificates
@@ -864,8 +875,8 @@ export function CertificatesDialog({ cluster: c, onClose }: { cluster: Cluster; 
   // Switched off, the variable keeps what else it holds, for switching on again.
   const held = record(c.variables["certificates"]);
   const current = certificatesOf(held);
-  const inline = useInline();
-  const [value, setValue] = useState(inline === null ? current : { ...current, enabled: inline.on });
+  const switched = useSwitched();
+  const [value, setValue] = useState(switched === null ? current : { ...current, enabled: switched.on });
   const [attempted, setAttempted] = useState(false);
   const { busy, error, send } = useChange(c, onClose);
   const [caError, setCAError] = useState<string>();
@@ -951,9 +962,9 @@ export function CertificatesDialog({ cluster: c, onClose }: { cluster: Cluster; 
 export function SharedDNS01(): JSX.Element {
   return (
     <div className="box">
-      <h3>DNS-01 credential</h3>
       <CredentialField
-        label="Shared DNS-01 credential"
+        label="DNS-01 credential"
+        setLabel="Set credential"
         purpose="dns01"
         keys={[{ key: "token", label: "Credential" }]}
         hint={

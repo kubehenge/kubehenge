@@ -52,7 +52,7 @@ import {
   Skeleton,
   type Health,
   Toast,
-  useInline,
+  useSwitched,
 } from "./ui";
 import { quantity, record, text } from "./values";
 
@@ -190,7 +190,6 @@ export function etcdSnapshotsRows(c: Cluster, offered: boolean): OptionRow<"etcd
   return [
     {
       label: "etcd snapshots",
-      help: "Regular copies of the control plane's database",
       value: etcdSnapshotsText(v, c.distribution),
       group: "Maintenance",
       form: { on: v.enabled, off: { variables: { etcdSnapshots: { enabled: false } } } },
@@ -247,8 +246,8 @@ function EtcdSnapshotsForm({
   const current = etcdSnapshotsOf(c.variables["etcdSnapshots"]);
   const backups = record(c.variables["backups"]);
   const backupsTarget = backups["enabled"] === true ? text(backups["target"]) : undefined;
-  const inline = useInline();
-  const [enabled, setEnabled] = useState(inline?.on ?? current.enabled);
+  const switched = useSwitched();
+  const [enabled, setEnabled] = useState(switched?.on ?? current.enabled);
   const [typed, setTyped] = useState<EtcdSnapshotFields>(() => etcdFieldsOf(current, zone.start, zone.inEffect));
   const { busy, error, send } = useChange(c, onClose);
   const fields = withEtcdTarget(typed, targets, backupsTarget);
@@ -283,7 +282,7 @@ function EtcdSnapshotsForm({
         </>
       }
     >
-      {inline === null && (
+      {switched === null && (
         <div className="check-row">
           <label className="check">
             <input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} /> Take etcd
@@ -426,11 +425,33 @@ function snapshotState(v: ClusterEtcdSnapshots, unread: boolean): { state: Healt
       text: filled(v.message) ? `${filled(v.target) ? v.target : volumeName} not readable` : "None yet",
     };
   }
-  return v.condition.status === "True" ? { state: "ok", text: "Taken" } : { state: "error", text: "Failed" };
+  if (v.condition.status === "True") {
+    return { state: "ok", text: "Taken" };
+  }
+  return v.condition.reason?.startsWith("WaitingFor") === true
+    ? { state: "idle", text: "Waiting" }
+    : { state: "error", text: "Failed" };
+}
+
+// A snapshot asked for and not yet taken says so, whatever the last one did.
+function askedState(v: ClusterEtcdSnapshots, unread: boolean): { state: Health | "idle"; text: string } {
+  const s = snapshotState(v, unread);
+  if (!v.requested) {
+    return s;
+  }
+  return s.text === "Waiting" ? s : { state: "progress", text: "Running" };
 }
 
 /** EtcdSnapshotsView lists a cluster's etcd snapshots, takes one and restores from one. */
-export function EtcdSnapshotsView({ cluster: c }: { cluster: Cluster }): JSX.Element {
+export function EtcdSnapshotsView({
+  cluster: c,
+  can,
+  onEdit,
+}: {
+  cluster: Cluster;
+  can: boolean;
+  onEdit: (a: "etcdSnapshots") => void;
+}): JSX.Element {
   const read = usePoll(
     () => api.etcdSnapshots(c.namespace, c.name),
     (d) => (d !== undefined && (d.requested || d.restoring) ? pollRunning : pollIdle),
@@ -471,33 +492,29 @@ export function EtcdSnapshotsView({ cluster: c }: { cluster: Cluster }): JSX.Ele
   return (
     <>
       <div className="box">
-        <h3>etcd snapshots</h3>
-        <p className="muted">Restores the cluster's state, not its volumes.</p>
-        <SnapshotsSummary cluster={c} view={v} unread={error !== undefined} />
-        {v.restore !== undefined && <RestoreState restore={v.restore} snapshots={v.snapshots} />}
-        {filled(v.message) && <p className="warning">{v.message}</p>}
-        <div className="actions">
-          {v.enabled ? (
-            <>
-              <GateButton
-                type="button"
-                disabled={busy || v.requested || v.restoring}
-                reason={snapshotWhy}
-                onClick={() => {
-                  void take();
-                }}
-              >
-                {v.requested ? "Taking snapshot…" : "Take snapshot"}
-              </GateButton>
-              <Reason block={snapshotWhy === undefined ? undefined : { why: snapshotWhy }} />
-            </>
-          ) : (
-            <span className="muted">Off</span>
+        <div className="section-head">
+          <h3>etcd snapshots</h3>
+          {v.enabled && (
+            <GateButton
+              type="button"
+              disabled={busy || v.requested || v.restoring}
+              reason={snapshotWhy}
+              onClick={() => {
+                void take();
+              }}
+            >
+              {v.requested ? "Taking snapshot…" : "Take snapshot"}
+            </GateButton>
           )}
         </div>
+        <p className="muted">Restores the cluster's state, not its volumes.</p>
+        {v.enabled && <Reason block={snapshotWhy === undefined ? undefined : { why: snapshotWhy }} />}
+        <SnapshotsSummary cluster={c} view={v} unread={error !== undefined} can={can} onEdit={onEdit} />
+        {v.restore !== undefined && <RestoreState restore={v.restore} snapshots={v.snapshots} />}
+        {filled(v.message) && <p className="warning">{v.message}</p>}
         <Toast what="Snapshot failed" message={actionError} onDismiss={() => setActionError(undefined)} />
         <ReadError read={read} />
-        {(v.enabled || v.snapshots.length > 0) && (
+        {v.snapshots.length > 0 && (
           <SnapshotsTable cluster={c} view={v} noRestore={noRestore} onRestore={setRestoring} />
         )}
       </div>
@@ -524,22 +541,42 @@ function SnapshotsSummary({
   cluster: c,
   view: v,
   unread,
+  can,
+  onEdit,
 }: {
   cluster: Cluster;
   view: ClusterEtcdSnapshots;
   unread: boolean;
+  can: boolean;
+  onEdit: (a: "etcdSnapshots") => void;
 }): JSX.Element {
+  const editWhy = reasonOf(c.blocked, "options");
+  const edit = (
+    <>
+      <GateButton
+        disabled={!can}
+        reason={editWhy}
+        ariaLabel="Edit etcd snapshots"
+        onClick={() => onEdit("etcdSnapshots")}
+      >
+        Edit…
+      </GateButton>{" "}
+      <Reason block={editWhy === undefined ? undefined : { why: editWhy }} />
+    </>
+  );
   if (!v.enabled) {
-    return <p>etcd snapshots are off</p>;
+    return <p>etcd snapshots are off {edit}</p>;
   }
-  const s = snapshotState(v, unread);
+  const s = askedState(v, unread);
   const zone = etcdFieldsOf(etcdSnapshotsOf(c.variables["etcdSnapshots"])).timeZone;
   return (
     <dl className="summary">
       <dt>Kept on</dt>
       <dd>{filled(v.target) ? v.target : volumeName}</dd>
       <dt>Schedule</dt>
-      <dd>{etcdSnapshotsText({ ...etcdSnapshotsOf(c.variables["etcdSnapshots"]), distributionUpload: false })}</dd>
+      <dd>
+        {etcdSnapshotsText({ ...etcdSnapshotsOf(c.variables["etcdSnapshots"]), distributionUpload: false })} {edit}
+      </dd>
       {v.distributionUpload === true && (
         <>
           <dt>{distributionName(c.distribution)} snapshots</dt>
@@ -548,10 +585,10 @@ function SnapshotsSummary({
       )}
       <dt>Last taken</dt>
       <dd>
-        {v.last === undefined || s.state === "error" ? <Status state={s.state} text={s.text} /> : null}
+        {v.last === undefined || s.state !== "ok" ? <Status state={s.state} text={s.text} /> : null}
         {v.last !== undefined && (
-          <span className={s.state === "error" ? "muted" : undefined}>
-            {s.state === "error" ? " " : ""}
+          <span className={s.state === "ok" ? undefined : "muted"}>
+            {s.state === "ok" ? "" : " "}
             {when(v.last.time, zone)} ({age(v.last.time)} ago)
           </span>
         )}
@@ -637,13 +674,6 @@ function SnapshotsTable({
           </tr>
         </thead>
         <tbody>
-          {v.snapshots.length === 0 && (
-            <tr>
-              <td colSpan={5} className="muted">
-                {filled(v.message) ? "Not readable" : "No snapshots yet"}
-              </td>
-            </tr>
-          )}
           {v.snapshots.map((s) => {
             const problem = restoreProblem(c, s);
             return (

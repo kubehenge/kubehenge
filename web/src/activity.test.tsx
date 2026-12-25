@@ -16,7 +16,7 @@ const appliance: Activity = {
       user: "admin@pve",
       what: "changed cluster",
       cluster: "default/web",
-      details: { requestId: "ab12", settings: "control plane replicas" },
+      details: { requestId: "ab12", settings: "control plane replicas 1 to 3" },
     },
     { at: minutesAgo(9), user: "mallory@pve", what: "sign-in refused", details: { address: "10.0.0.9" } },
     { at: minutesAgo(12), user: "bob@pve", what: "headlamp sign-in", cluster: "default/web", failed: true },
@@ -46,7 +46,7 @@ describe("activity", () => {
     expect(row.getByRole("link", { name: "web" })).toHaveAttribute("href", "/clusters/default/web");
     expect(row.queryByText(/ab12/u)).toBeNull();
     // The entry says changed once.
-    expect(row.getByText("settings: control plane replicas")).toBeInTheDocument();
+    expect(row.getByText("Control plane replicas 1 to 3")).toBeInTheDocument();
     expect(row.queryByText("Failed")).toBeNull();
     expect(within(screen.getByRole("row", { name: /Headlamp sign-in/u })).getByText("Failed")).toBeInTheDocument();
     // A long value breaks inside the card, as a certificate fingerprint does.

@@ -119,7 +119,8 @@
       "workers": 3,
       "subnet": 40,
       "ageDays": 120,
-      "addOns": ["headlamp", "monitoring"]
+      "addOns": ["headlamp", "monitoring"],
+      "etcdSnapshotAgoMinutes": 180
     },
     {
       "name": "staging",
@@ -148,7 +149,7 @@
           "type": "NodesSkipped",
           "reason": "NotReachable",
           "agoHours": 1,
-          "message": "Not reachable through the cluster: pve3 (HTTP 596: certificate verify failed)"
+          "message": "Not answering through the cluster: pve3 (HTTP 596: certificate verify failed)"
         }
       ]
     },
@@ -206,7 +207,7 @@
           "type": "ProxmoxAccessRefused",
           "reason": "Certificate",
           "agoHours": 1,
-          "message": "Cluster clusters/legacy token cannot verify the API's certificate. On the Proxmox VE node, run sh install.sh --upgrade --proxmox-ca <file>."
+          "message": "Cluster clusters/legacy does not trust the Proxmox VE certificate. On the Proxmox VE node, run sh install.sh --upgrade --proxmox-ca <file>."
         }
       ]
     }
@@ -241,14 +242,14 @@
   ],
   "activity": [
     { "agoMinutes": 20160, "user": "admin@pve", "what": "created cluster", "cluster": "staging", "details": { "class": "kubehenge-rke2" } },
-    { "agoMinutes": 7320, "user": "admin@pve", "what": "changed cluster", "cluster": "payments", "details": { "settings": "version" } },
+    { "agoMinutes": 7320, "user": "admin@pve", "what": "changed cluster", "cluster": "payments", "details": { "settings": "version v1.36.5 to v1.37.1" } },
     { "agoMinutes": 3180, "user": "admin@pve", "what": "started a backup", "cluster": "web", "details": { "backup": "before-ingress-change" } },
-    { "agoMinutes": 3120, "user": "admin@pve", "what": "changed cluster", "cluster": "web", "details": { "settings": "workers, backups" } },
+    { "agoMinutes": 3120, "user": "admin@pve", "what": "changed cluster", "cluster": "web", "details": { "settings": "workers 3 to 4, backups off to on" } },
     { "agoMinutes": 1560, "user": "lee@pve", "what": "handed out kubeconfig", "cluster": "payments" },
     { "agoMinutes": 420, "user": "dana@pve", "what": "signed in", "details": { "address": "10.20.0.41" } },
     { "agoMinutes": 360, "user": "dana@pve", "what": "handed out kubeconfig", "cluster": "staging" },
     { "agoMinutes": 180, "user": "admin@pve", "what": "asked for an etcd snapshot", "cluster": "platform" },
     { "agoMinutes": 40, "user": "admin@pve", "what": "signed in", "details": { "address": "10.20.0.17" } },
-    { "agoMinutes": 14, "user": "admin@pve", "what": "changed cluster", "cluster": "edge", "details": { "settings": "control plane replicas" } }
+    { "agoMinutes": 14, "user": "admin@pve", "what": "changed cluster", "cluster": "edge", "details": { "settings": "version v1.36.5+k3s1 to v1.37.1+k3s1" } }
   ]
 }

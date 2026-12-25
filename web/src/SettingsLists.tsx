@@ -21,6 +21,7 @@ function ListSection({
   status,
   next,
   problem,
+  held = false,
   unchanged,
   onStarted,
   children,
@@ -30,6 +31,8 @@ function ListSection({
   status: SetupStatus;
   next: ManagementSettings;
   problem: string | undefined;
+  /** Apply is off without saying why while a new entry has nothing typed in it. */
+  held?: boolean;
   unchanged: boolean;
   onStarted: () => void;
   children: ReactNode;
@@ -37,7 +40,7 @@ function ListSection({
   const [applying, setApplying] = useState(false);
   const block = blockOf(status.blocked, "apply");
   let why = block;
-  if (problem !== undefined) {
+  if (problem !== undefined && !held) {
     why = { why: problem };
   }
   return (
@@ -46,7 +49,13 @@ function ListSection({
       {children}
       {!unchanged && (
         <div className="actions">
-          <GateButton type="button" className="primary" reason={why?.why} onClick={() => setApplying(true)}>
+          <GateButton
+            type="button"
+            className="primary"
+            disabled={held}
+            reason={why?.why}
+            onClick={() => setApplying(true)}
+          >
             Apply
           </GateButton>
           <Reason block={why} />
@@ -81,6 +90,7 @@ export function BackupTargetsSection({
 }): JSX.Element | null {
   const saved = status.settings;
   const [targets, setTargets] = useState(saved?.backupTargets ?? []);
+  const [editing, setEditing] = useState(false);
   if (saved === undefined) {
     return null;
   }
@@ -93,10 +103,10 @@ export function BackupTargetsSection({
       status={status}
       next={next}
       problem={targetProblems(targets)[0]}
-      unchanged={JSON.stringify(cleaned) === JSON.stringify(cleanTargets(saved.backupTargets ?? []))}
+      unchanged={editing || JSON.stringify(cleaned) === JSON.stringify(cleanTargets(saved.backupTargets ?? []))}
       onStarted={onStarted}
     >
-      <BackupTargets initial={targets} onChange={setTargets} />
+      <BackupTargets initial={targets} usedBy={status.targetUsers} onForm={setEditing} onChange={setTargets} />
     </ListSection>
   );
 }
@@ -123,6 +133,7 @@ export function IdentityProvidersSection({
       status={status}
       next={next}
       problem={oidcProblems(providers)[0]}
+      held={providers.some((p) => p.issuerURL === "" && p.clientID === "" && Object.keys(p).length === 2)}
       unchanged={JSON.stringify(cleaned) === JSON.stringify(cleanProviders(saved.clusterOIDC ?? []))}
       onStarted={onStarted}
     >

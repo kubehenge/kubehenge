@@ -370,6 +370,8 @@ export interface Form {
   upgradeMode: UpgradeMode;
   /** Whether the nodes move to new node images (on Talos, patch releases) inside the window. */
   nodeImages: boolean;
+  /** What the window of a copied policy states beside a new cluster's own. */
+  upgradeWindow: UpgradePolicy["window"];
   backups: boolean;
   /** The time zone a schedule not yet named starts in: the site's once the classes are read, else the browser's. */
   siteZone: string;
@@ -384,13 +386,18 @@ export interface Form {
 }
 
 /** newUpgrades is the policy a new cluster starts with: every day from 02:00 for four hours, in the browser's time zone. */
-export const newUpgrades = (mode: Form["upgradeMode"], timeZone: string, nodeImages = true): UpgradePolicy => ({
+export const newUpgrades = ({
+  upgradeMode: mode,
+  siteZone: timeZone,
+  nodeImages,
+  upgradeWindow: copied,
+}: Pick<Form, "upgradeMode" | "siteZone" | "nodeImages" | "upgradeWindow">): UpgradePolicy => ({
   mode,
   ...(nodeImages ? {} : { nodeImages: false }),
   // With nothing to run there is no window to keep.
   ...(mode === "off" && !nodeImages
     ? {}
-    : { window: { start: defaultStart, durationMinutes: defaultMinutes, timeZone } }),
+    : { window: { start: defaultStart, durationMinutes: defaultMinutes, timeZone, ...copied } }),
 });
 
 export const versionExamples: Record<string, string> = {
@@ -1175,6 +1182,7 @@ export const newForm = (): Form => ({
   oidc: [],
   upgradeMode: "patch",
   nodeImages: true,
+  upgradeWindow: {},
   backups: true,
   siteZone: browserZone(),
   backupFields: newBackupFields(),
@@ -1631,7 +1639,7 @@ export function request(form: Form, c: ClusterClass): CreateRequest {
   // A cluster whose nodes move to new template builds needs its window in the browser's time zone
   // even with Kubernetes upgrades off.
   if (form.upgradeMode !== "off" || defined.has("upgrades")) {
-    variables["upgrades"] = newUpgrades(form.upgradeMode, form.siteZone, form.nodeImages);
+    variables["upgrades"] = newUpgrades(form);
   }
   const req: CreateRequest = {
     ...(form.namespace ? { namespace: form.namespace } : {}),
@@ -1927,7 +1935,7 @@ export function summary(form: Form, c: ClusterClass, offered: SummaryOffered = {
   }
   rows.push(...customisationRows(form, defined), ...addOnRows(form, c, defined));
   if (defined.has("upgrades")) {
-    const upgrades = newUpgrades(form.upgradeMode, form.siteZone, form.nodeImages);
+    const upgrades = newUpgrades(form);
     rows.push(["Automatic upgrades", describe(upgrades, refreshesNodes(upgrades), c.distribution)]);
   }
   if (defined.has("oidc")) {
@@ -2194,12 +2202,6 @@ function generalProblems(form: Form, c: ClusterClass | undefined): Problems {
     if (!whole(form.workerMax, least, maxWorkers)) {
       p.workerMax = `A whole number from ${least} to ${maxWorkers}`;
     }
-  }
-  if (
-    Object.keys(timeoutProblems(form.controlPlaneTimeouts)).length > 0 ||
-    Object.keys(timeoutProblems(form.workerTimeouts)).length > 0
-  ) {
-    p.timeouts = "Check the node timeouts";
   }
   return p;
 }
@@ -2518,6 +2520,13 @@ function machineProblem(
   return m.diskGiB > maxMachine.diskGiB ? `At most ${maxMachine.diskGiB} GiB of disk` : undefined;
 }
 
+function timeoutFieldProblems(form: Form): Problems {
+  const wrong = [form.controlPlaneTimeouts, form.workerTimeouts].some(
+    (t) => Object.keys(timeoutProblems(t)).length > 0,
+  );
+  return wrong ? { timeouts: "Check the node timeouts" } : {};
+}
+
 function machineProblems(form: Form, c: ClusterClass | undefined): Problems {
   const p: Problems = {};
   if (!form.storage) {
@@ -2538,7 +2547,7 @@ function machineProblems(form: Form, c: ClusterClass | undefined): Problems {
   if (grace !== undefined) {
     p.hostOutageGrace = grace;
   }
-  Object.assign(p, vmIDProblems(form, c));
+  Object.assign(p, vmIDProblems(form, c), timeoutFieldProblems(form));
   for (const key of ["controlPlaneMachine", "workerMachine"] as const) {
     const problem = machineProblem(form, c, key);
     if (problem !== undefined) {

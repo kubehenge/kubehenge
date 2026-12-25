@@ -1,10 +1,27 @@
 import { fireEvent, render, screen } from "@testing-library/react";
+import type { JSX } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 import type { Room } from "./create-form";
-import { CreateChecks } from "./CreateCheck";
+import { ConfirmStep, CreateChecks, useCreateCheck } from "./CreateCheck";
+import { fakeServer } from "./fake-server";
+import type { CreateRequest } from "./types";
 
 const room: Room = { memory: 56 * 1024 ** 3, freeMemory: 450 * 1024 ** 3, disk: 0, startDisk: 0 };
+
+const request: CreateRequest = {
+  name: "web",
+  class: "kubehenge-k3s",
+  version: "v1.35.9+k3s1",
+  controlPlaneReplicas: 1,
+  workerReplicas: 1,
+  variables: {},
+};
+
+function Confirm(): JSX.Element {
+  const { read } = useCreateCheck(request, true);
+  return <ConfirmStep read={read} room={room} summary={[]} onStep={vi.fn<() => void>()} />;
+}
 
 describe("the checks before creating", () => {
   it("read memory as needed against free and name the settings check in plain words", () => {
@@ -27,6 +44,13 @@ describe("the checks before creating", () => {
     render(<CreateChecks read={undefined} room={room} backupsWait onKey={onKey} />);
     fireEvent.click(screen.getByRole("button", { name: "Enter a key" }));
     expect(onKey).toHaveBeenCalledOnce();
+  });
+
+  it("show what the API server warns of", async () => {
+    const warning = "SSH does not go through the proxy.";
+    fakeServer({ "POST /api/clusters?dryRun=All": { body: { manifest: "kind: Cluster", warnings: [warning] } } });
+    render(<Confirm />);
+    await expect(screen.findByText(warning)).resolves.toHaveClass("warning");
   });
 
   it("warn once that no backups run while a key is missing", () => {

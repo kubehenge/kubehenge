@@ -75,6 +75,11 @@ export function runTitle(r: RunInfo): string {
   return `Change ${(r.settings ?? []).map((x) => settingLabel(x)).join(", ")}`;
 }
 
+/** useListedRun tells whether a link leads to a run the fleet lists, whose line the cluster's page shows. */
+export function useListedRun(link: string | undefined): boolean {
+  return useFleet()?.runs?.some((r) => runPath(r.id) === link) === true;
+}
+
 /** runView is where a run's work shows in the rest of the interface, and how a link there reads. */
 export function runView(r: RunInfo): { to: string; place: string } {
   if (r.cluster === undefined) {
@@ -205,7 +210,7 @@ export function useCovered(open: boolean): boolean {
 
 const runsToggle = (): HTMLElement | null => document.querySelector<HTMLElement>(".runs-toggle");
 
-/** RunsPanel follows the work under way beside whatever page is open, and folds away. */
+/** RunsPanel is the menu under the Runs button: the work under way and lately finished. */
 export function RunsPanel({ runs, onFold }: { runs: Run[]; onFold: () => void }): JSX.Element {
   const fleet = useFleet();
   const head = useRef<HTMLHeadingElement>(null);
@@ -224,7 +229,7 @@ export function RunsPanel({ runs, onFold }: { runs: Run[]; onFold: () => void })
   if (unread) {
     count = fleet?.runsRead.error === undefined ? "Loading…" : unknownCount;
   }
-  // Escape folds the drawer and gives the focus back to the button that opens it, unless a dialog or menu above it takes the key.
+  // Escape folds the menu and gives the focus back to the button that opens it, unless a dialog or menu above it takes the key.
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
       if (e.key !== "Escape" || e.defaultPrevented || document.querySelector("dialog[open], :popover-open") !== null) {
@@ -233,8 +238,19 @@ export function RunsPanel({ runs, onFold }: { runs: Run[]; onFold: () => void })
       onFold();
       runsToggle()?.focus();
     };
+    // A press anywhere else closes the menu, as it does any menu. The button toggles it itself.
+    const onPress = (e: PointerEvent): void => {
+      const at = e.target instanceof Element ? e.target : null;
+      if (at !== null && at.closest("aside.runs, .runs-toggle") === null) {
+        onFold();
+      }
+    };
     document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
+    document.addEventListener("pointerdown", onPress);
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      document.removeEventListener("pointerdown", onPress);
+    };
   }, [onFold]);
   return (
     <aside className="runs" aria-label="Runs">
@@ -266,7 +282,7 @@ export function RunsPanel({ runs, onFold }: { runs: Run[]; onFold: () => void })
             <ul>
               {members.map((r) => (
                 <li key={r.key}>
-                  <Link to={r.to} className="run">
+                  <Link to={r.to} className="run" onClick={onFold}>
                     <span className={`dot dot-${r.state}`} aria-hidden="true" />
                     <span className="run-title">{r.title}</span>
                     <span className="run-what">{r.what}</span>

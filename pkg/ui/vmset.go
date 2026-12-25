@@ -16,8 +16,9 @@ import (
 // statistics, and the ID finds that one too. Before capmox records an ID, as while it clones the
 // VM, the VM is found by the name capmox gives it.
 type vmSet struct {
-	byID   map[int]pve.Member
-	byName map[string]pve.Member
+	members []pve.Member
+	byID    map[int]pve.Member
+	byName  map[string]pve.Member
 	// ids are the guest IDs on the ProxmoxMachines, by their names.
 	ids map[string]int
 	// unnamed are the VMs listed without a name, and claimed those of them a machine matched.
@@ -26,7 +27,7 @@ type vmSet struct {
 }
 
 func (s *Server) newVMSet(ctx context.Context, kube client.Reader, c *clusterv1.Cluster, members []pve.Member) *vmSet {
-	v := &vmSet{byID: make(map[int]pve.Member, len(members)), byName: make(map[string]pve.Member, len(members)), claimed: map[int]bool{}}
+	v := &vmSet{members: members, byID: make(map[int]pve.Member, len(members)), byName: make(map[string]pve.Member, len(members)), claimed: map[int]bool{}}
 	for i := range members {
 		m := members[i]
 		if m.VMID != 0 {

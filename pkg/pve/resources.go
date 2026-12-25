@@ -251,6 +251,10 @@ type Member struct {
 	Memory int64   `json:"mem"`
 	MaxMem int64   `json:"maxmem"`
 	Uptime int64   `json:"uptime"`
+	// MaxDisk is the size of the boot disk in bytes. Proxmox VE does not tell how full a VM's is.
+	MaxDisk int64 `json:"maxdisk"`
+	// Pool is set by VMs, which lists every pool's guests.
+	Pool string `json:"pool"`
 	// Down is set by Templates on a member whose node is not online. Its configuration cannot be
 	// read then, so its name and whether it is a template may be missing.
 	Down bool `json:"-"`
@@ -1034,22 +1038,18 @@ func (a *Accounts) BackupCovers(ctx context.Context, t *Ticket, vmid int) (bool,
 // since no other node can read its configuration. One whose configuration cannot be read is listed
 // with Unread set.
 func (a *Accounts) Templates(ctx context.Context, t *Ticket, pool string) ([]Member, error) {
-	var guests []struct {
-		Member
-
-		Pool string `json:"pool"`
-	}
 	// A pool's own member list leaves the tags out.
-	if err := a.get(ctx, t, "/cluster/resources?type=vm", &guests); err != nil {
+	guests, err := a.VMs(ctx, t)
+	if err != nil {
 		return nil, err
 	}
 	var list []Member
 	for i := range guests {
 		g := &guests[i]
-		if g.Type != "qemu" || g.Pool != pool {
+		if g.Pool != pool {
 			continue
 		}
-		m, ok, err := a.templateMember(ctx, t, &g.Member)
+		m, ok, err := a.templateMember(ctx, t, g)
 		if err != nil {
 			return nil, err
 		}
@@ -1090,6 +1090,15 @@ func (a *Accounts) templateMember(ctx context.Context, t *Ticket, g *Member) (Me
 	}
 	g.Name, g.Template, g.Notes = config.Name, config.Template, config.Description
 	return *g, true, nil
+}
+
+// VMs lists every QEMU VM the user may see, of every pool, in one read.
+func (a *Accounts) VMs(ctx context.Context, t *Ticket) ([]Member, error) {
+	var guests []Member
+	if err := a.get(ctx, t, "/cluster/resources?type=vm", &guests); err != nil {
+		return nil, err
+	}
+	return slices.DeleteFunc(guests, func(m Member) bool { return m.Type != "qemu" }), nil
 }
 
 // PoolMembers lists a pool's VMs, without their tags.

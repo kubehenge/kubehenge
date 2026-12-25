@@ -5,7 +5,7 @@ import { runsOutSoon } from "./certificate-expiry";
 import { Console } from "./Console";
 import { FleetProvider } from "./fleet";
 import { RoutePage, routeAt } from "./Pages";
-import { Link, usePath } from "./router";
+import { Link, navigate, usePath } from "./router";
 import { Booting, SignIn, SignInDialog } from "./SignIn";
 import type { Session, SetupStatus } from "./types";
 import { dateOnly, DemoNotice, ErrorBoundary, Skeleton, StatePassphrase, errorMessage } from "./ui";
@@ -249,6 +249,13 @@ function Shell({
     reload: loadSetup,
   };
   const { route, title, key: pageKey } = routeAt(path, needsSetup, unread ? undefined : canManage);
+
+  // An administrator's tokens are a tab of Administration, so their other address leads there.
+  useEffect(() => {
+    if (canManage && path === "/tokens") {
+      navigate("/administration/tokens", true);
+    }
+  }, [canManage, path]);
 
   useEffect(() => {
     document.title = title === "Kubehenge" ? title : `${title} · Kubehenge`;

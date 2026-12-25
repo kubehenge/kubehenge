@@ -39,7 +39,7 @@ type templateView struct {
 	Newest bool `json:"newest,omitempty"`
 	// Older says its kernel is older than the previous build's, so no cluster moves to it.
 	Older bool `json:"older,omitempty"`
-	// InUse names a cluster that clones from it, which keeps it from being deleted.
+	// InUse names the clusters that clone from it, comma separated. They keep it from being deleted.
 	InUse string `json:"inUse,omitempty"`
 	// NodeOS is the operating system its machines run, such as AlmaLinux 10. A Talos template has
 	// none.
@@ -246,14 +246,37 @@ func (s *Server) templates(ctx context.Context, t *pve.Ticket) ([]templateView, 
 	return list, leftOut{down: down, unread: unread}, nil
 }
 
-// templateUsers tells, by a template's tags, which cluster clones from it: the build of each line
-// its machines run that its node image time picks. During an upgrade a kubeadm cluster runs two
+// templateUsers tells, by a template's tags, which clusters clone from it: the build of each line
+// their machines run that their node image time picks. During an upgrade a kubeadm cluster runs two
 // lines, the Kubernetes version it leaves and the one it goes to.
-type templateUsers map[string]string
+type templateUsers map[string][]string
 
-// of names a cluster that clones from the template with these tags, or is "".
+// of names the clusters that clone from the template with these tags, or is "".
 func (t templateUsers) of(tags []string) string {
-	return t[strings.Join(templates.NormaliseTags(tags), ";")]
+	return strings.Join(t[tagsKey(tags)], ", ")
+}
+
+func (t templateUsers) record(tags []string, c *clusterv1.Cluster) {
+	key, name := tagsKey(tags), c.Namespace+"/"+c.Name
+	if !slices.Contains(t[key], name) {
+		t[key] = append(t[key], name)
+	}
+}
+
+func tagsKey(tags []string) string {
+	return strings.Join(templates.NormaliseTags(tags), ";")
+}
+
+// addTalos records the template of the Talos release a cluster's new machines boot. A cluster that
+// names none clones nothing.
+func (t templateUsers) addTalos(c *clusterv1.Cluster) {
+	version, err := provisioner.TalosImage(c)
+	if err != nil {
+		return
+	}
+	if line, err := provisioner.TalosLine(version); err == nil {
+		t.record(line, c)
+	}
 }
 
 func (s *Server) templateNeeds(ctx context.Context, list []templateView, soak time.Duration) (templateUsers, error) {
@@ -266,7 +289,11 @@ func (s *Server) templateNeeds(ctx context.Context, list []templateView, soak ti
 	users := templateUsers{}
 	for i := range clusters.Items {
 		c := &clusters.Items[i]
-		if !provisioner.Owns(c, s.ClassNamespace) || !provisioner.RefreshesNodes(c) {
+		if !provisioner.Owns(c, s.ClassNamespace) {
+			continue
+		}
+		if !provisioner.RefreshesNodes(c) {
+			users.addTalos(c)
 			continue
 		}
 		if err := users.add(ctx, kube, c, builds, soak); err != nil {
@@ -313,7 +340,7 @@ func (t templateUsers) add(ctx context.Context, kube client.Client, c *clusterv1
 			continue
 		}
 		if at, ok := builds.Pick(line, since, soak); ok {
-			t[strings.Join(templates.NormaliseTags(append(slices.Clone(line), templates.BuildTag(at))), ";")] = c.Namespace + "/" + c.Name
+			t.record(append(slices.Clone(line), templates.BuildTag(at)), c)
 		}
 	}
 	return nil
@@ -623,7 +650,7 @@ func (s *Server) deleteTemplate(w http.ResponseWriter, r *http.Request, u user) 
 		return
 	}
 	if c := needs.of(list[i].Tags); c != "" {
-		writeError(w, http.StatusConflict, fmt.Sprintf("cluster %s still uses %s", c, list[i].Name))
+		writeError(w, http.StatusConflict, fmt.Sprintf("%s is still used by %s", list[i].Name, c))
 		return
 	}
 	if err := s.Accounts.DeleteVM(r.Context(), u.ticket, list[i].Node, vmid); err != nil {

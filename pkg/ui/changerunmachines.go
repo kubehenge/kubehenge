@@ -132,6 +132,15 @@ func runStateOf(m *clusterv1.Machine, at time.Time) (string, time.Time) {
 	return machineCreating, created
 }
 
+// stateWord is a machine's state as it reads inside a sentence.
+func stateWord(m *clusterv1.Machine) string {
+	state, _ := runStateOf(m, time.Time{})
+	if state == machineCreating {
+		return "creating VM"
+	}
+	return strings.ToLower(state)
+}
+
 // working is the machine a step is busy with now: the one being taken out, else the first new one
 // on its way up.
 func working(list []runMachine) (runMachine, bool) {

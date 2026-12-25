@@ -282,7 +282,7 @@ func TestHealthSaysWhatIsWrong(t *testing.T) {
 		"warning: Pod web/big: Unschedulable",
 		"warning: Worker one-md-0-a: memory pressure",
 		"warning: Control plane: etcd cluster healthy is false",
-		"progress: Pool Workers rolling out: 1 of 2 up to date",
+		"progress: Pool Workers rolling out: 1 of 2 replaced",
 	} {
 		if !slices.Contains(whats, want) {
 			t.Errorf("needs attention lacks %q: %q", want, whats)
@@ -459,6 +459,7 @@ func TestHealthSaysWhenBackupsFail(t *testing.T) {
 		velero("Schedule", provisioner.VeleroSchedule, nil, map[string]any{
 			"metadata": map[string]any{"creationTimestamp": "2026-10-01T00:00:00Z"},
 			"spec":     map[string]any{"schedule": "CRON_TZ=UTC 0 2 * * *"},
+			"status":   map[string]any{"lastBackup": "2026-10-13T02:00:00Z"},
 		}),
 		backupAt("velero-scheduled-20261013020000", "default", "Failed", "2026-10-13T02:00:00Z"),
 		backupAt("velero-scheduled-20261012020000", "default", "Completed", "2026-10-12T02:00:00Z"),
@@ -472,6 +473,15 @@ func TestHealthSaysWhenBackupsFail(t *testing.T) {
 	}
 	if !slices.Contains(workloads.connected(), "backups-token") {
 		t.Errorf("read with %v, not the backups identity", workloads.connected())
+	}
+	rec := b.do("GET", "/api/fleet/health", "")
+	expect(t, rec, http.StatusOK)
+	var fleet []fleetHealthView
+	if err := json.Unmarshal(rec.Body.Bytes(), &fleet); err != nil {
+		t.Fatal(err)
+	}
+	if len(fleet) != 1 || fleet[0].Backups == nil || fleet[0].Backups.Last == nil || !fleet[0].Backups.Last.Equal(time.Date(2026, 10, 13, 2, 0, 0, 0, time.UTC)) {
+		t.Errorf("fleet %+v lacks the last backup", fleet)
 	}
 }
 
@@ -510,7 +520,7 @@ func TestFleetHealthCountsWhatThePageListsForANodeThatIsNotReachable(t *testing.
 	two.UID = "uid-two"
 	two.Status.Conditions = append(two.Status.Conditions, metav1.Condition{
 		Type: provisioner.NodesSkippedCondition, Status: metav1.ConditionTrue, Reason: "NotReachable",
-		Message: "Not reachable through the cluster: pve3 (HTTP 596: certificate verify failed)",
+		Message: "Not answering through the cluster: pve3 (HTTP 596: certificate verify failed)",
 	})
 	h, _ := healthHarness(t, two)
 	h.accounts.nodeSkew = map[string]time.Duration{"pve2": 95 * time.Second}
@@ -533,7 +543,7 @@ func TestFleetHealthCountsWhatThePageListsForANodeThatIsNotReachable(t *testing.
 		t.Fatalf("fleet %+v lacks cluster two", fleet)
 	}
 	listed := slices.ContainsFunc(page.Attention, func(a attentionView) bool {
-		return a.What == "Proxmox VE node not reachable" && a.Command == notReachableCommand && !strings.Contains(a.Message, "`")
+		return a.What == "pve3 not answering" && a.Command == notReachableCommand && !strings.Contains(a.Message, "`")
 	})
 	if !listed {
 		t.Errorf("the page lacks the not-reachable item: %+v", page.Attention)
@@ -814,5 +824,20 @@ func TestChangedSettingsAreWords(t *testing.T) {
 		if got := camelWords(name); got != want {
 			t.Errorf("camelWords(%q) = %q, want %q", name, got, want)
 		}
+	}
+}
+
+func TestFleetSummaryCountsFailingPodsApart(t *testing.T) {
+	t.Parallel()
+	v := healthView{
+		Attention: []attentionView{
+			{Severity: severityError, Section: sectionPods, What: "Pod web/api: CrashLoopBackOff"},
+			{Severity: severityWarning, Section: sectionNodes, What: "etcd disk slow"},
+		},
+		Pods: section[podView]{Items: []podView{{Name: "api", Severity: severityError}}},
+	}
+	got := summed(&clusterv1.Cluster{}, &v)
+	if len(got.Attention) != 1 || got.Problems != 1 || got.More != 0 || got.FailingPods != 1 {
+		t.Errorf("summary = %+v, want the one cluster fault and one pod apart", got)
 	}
 }
