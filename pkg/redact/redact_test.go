@@ -1,6 +1,7 @@
 package redact
 
 import (
+	"encoding/base64"
 	"strings"
 	"testing"
 )
@@ -164,5 +165,63 @@ func TestLinesBoundAnUnterminatedKey(t *testing.T) {
 	k.Add("after")
 	if got := strings.Join(k.Out, ","); got != Mark+",after" {
 		t.Errorf("got %q", got)
+	}
+}
+
+func TestSecretsGoAndOrdinaryLinesStay(t *testing.T) {
+	t.Parallel()
+	// Put together here so that no scanner takes a test value for a real one.
+	const s = "Zx9planted"
+	slack := "https://hooks.slack" + ".com/services/"
+	discord := "https://discord" + ".com/api/webhooks/"
+	telegram := "https://api.telegram" + ".org/bot"
+	begin := "-----BEGIN " + "PRIVATE KEY-----"
+	hex := strings.Repeat("ab12", 16)
+	chain := base64.StdEncoding.EncodeToString([]byte("-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n" + begin + "\n" + s))
+	taken := []struct{ in, want string }{
+		{`Post "` + slack + "T000/B000/" + s + `": dial tcp: timeout`, `Post "` + slack + `[REDACTED]": dial tcp: timeout`},
+		{discord + "123/" + s, discord + Mark},
+		{telegram + "123456:" + s + "/sendMessage", telegram + Mark},
+		{"GET https://x.blob.core.windows.net/c?sv=2021&sig=" + s, "GET https://x.blob.core.windows.net/c?sv=2021&sig=" + Mark},
+		{"GET https://s3.example/b?X-Amz-Signature=" + s, "GET https://s3.example/b?X-Amz-Signature=" + Mark},
+		{"GET https://maps.example/a?key=" + s, "GET https://maps.example/a?key=" + Mark},
+		{"Authorization: Bearer kubeconfig-u-abc12:" + s, "Authorization: Bearer " + Mark},
+		{`{"auths":{"r.io":{"password":"` + s + `","auth":"dTpTRUNSRVQ="}}}`, `{"auths":{"r.io":{"password":"[REDACTED]","auth":"[REDACTED]"}}}`},
+		{"password: pa;" + s, "password: " + Mark},
+		{"password=ab&" + s, "password=" + Mark},
+		{"KUBEHENGE_PASSPHRASE=" + s, "KUBEHENGE_PASSPHRASE=" + Mark},
+		{"passphrase: " + s, "passphrase: " + Mark},
+		{"SMTP_PASS: " + s, "SMTP_PASS: " + Mark},
+		{"ADMIN_PASS=" + s, "ADMIN_PASS=" + Mark},
+		{"--etcd-s3-secret-key " + s, "--etcd-s3-secret-key " + Mark},
+		{"--node-token " + s, "--node-token " + Mark},
+		{"k3s agent -t " + s, "k3s agent -t " + Mark},
+		{"[upload-certs] Using certificate key:\n" + hex, "[upload-certs] Using certificate key:\n" + Mark},
+		{"data: " + chain, "data: " + Mark},
+	}
+	for _, line := range []string{
+		"Failed to watch *v1.Secret: failed to list *v1.Secret: secrets is forbidden",
+		`failed to get token: Get "https://10.0.0.1:6443": EOF`,
+		"token: context deadline exceeded",
+		`secret="default/db-creds"`,
+		"secretName: web-tls",
+		`env secretName=\"web-tls\"`,
+		"Created secret: kubehenge/web-kubeconfig",
+		"secrets.go:12] syncing secret: default/db-creds",
+		"token_manager.go:45] rotated",
+		`"Secret":{"name":"x","namespace":"y"}`,
+		"open /var/run/secrets/kubernetes.io/serviceaccount/token: no such file or directory",
+		"automountServiceAccountToken: false",
+		"tokenTTL: 24h0m0s",
+		"--service-account-token-expiration=3600",
+		"invalid bearer token",
+		"failed: " + begin + " expected\nthe next line",
+	} {
+		taken = append(taken, struct{ in, want string }{line, line})
+	}
+	for _, tc := range taken {
+		if got := Text(tc.in); got != tc.want {
+			t.Errorf("Text(%q) = %q, want %q", tc.in, got, tc.want)
+		}
 	}
 }
