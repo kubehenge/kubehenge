@@ -2,7 +2,10 @@ package templates
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
+	"io"
 	"maps"
 	"os"
 	"path/filepath"
@@ -43,10 +46,7 @@ func attachSeed(ctx context.Context, node *proxmox.Node, storageName string, vm 
 	if err = writeSeed(iso, files); err != nil {
 		return err
 	}
-	// No checksum: Proxmox VE's proxy takes an upload's form fields only in the order content,
-	// checksum-algorithm, checksum, and go-proxmox writes them in a map's order, so an upload with
-	// a checksum is refused at random.
-	task, err := storage.UploadWithName("iso", iso, name)
+	task, err := uploadISO(storage, iso, name)
 	if err = waitTask(ctx, task, err, shortTaskTimeout); err != nil {
 		return fmt.Errorf("uploading the cloud-init ISO: %w", err)
 	}
@@ -55,6 +55,24 @@ func attachSeed(ctx context.Context, node *proxmox.Node, storageName string, vm 
 		return fmt.Errorf("attaching the cloud-init ISO: %w", err)
 	}
 	return nil
+}
+
+// uploadISO uploads the image at path as name, with its SHA-256 for Proxmox VE to check.
+func uploadISO(storage *proxmox.Storage, path, name string) (*proxmox.Task, error) {
+	f, err := os.Open(path) //nolint:gosec // an image the builder wrote itself
+	if err != nil {
+		return nil, fmt.Errorf("opening the image: %w", err)
+	}
+	defer func() { _ = f.Close() }()
+	sum := sha256.New()
+	if _, err = io.Copy(sum, f); err != nil {
+		return nil, fmt.Errorf("reading the image: %w", err)
+	}
+	task, err := storage.UploadWithHash("iso", path, &name, hex.EncodeToString(sum.Sum(nil)), "sha256")
+	if err != nil {
+		return nil, fmt.Errorf("sending %s: %w", name, err)
+	}
+	return task, nil
 }
 
 // writeSeed writes files into a new ISO image at path, labelled for cloud-init. The image is built
