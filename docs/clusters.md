@@ -616,7 +616,7 @@ Every page shows the fleet down its left side, grouped by where each cluster sta
 
 The health pages are read for the whole fleet at most every 30 seconds.
 
-The list on the Clusters page also shows the share of its VMs' CPU and memory each cluster uses, and when its last backup ran. A dash stands where that is not known, for one where you may not see the VMs. The cluster's Summary and the management cluster's page show the same use in cores and bytes. Proxmox VE does not tell how full a VM's disk is, so the management cluster shows only its disks' size.
+The list on the Clusters page also shows the share of its VMs' CPU and memory each cluster uses, and when its last backup ran. A dash shows where that is not known, such as where you may not see the VMs. The cluster's Summary and the management cluster's page show the same use in cores and bytes. Proxmox VE does not tell how full a VM's disk is, so the management cluster shows only its disks' size.
 
 ### Runs
 

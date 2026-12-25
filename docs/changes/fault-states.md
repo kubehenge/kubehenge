@@ -8,6 +8,6 @@
 
 ### Fixed
 
-- Fixes name the node and VM they are about, and a node that does not answer reads the same everywhere.
+- Suggested fixes name the node and VM they are about, and a node that does not answer reads the same everywhere.
 - Actions are off while the cluster's state cannot be read.
 - Why an action is off shows under the cluster's buttons.
