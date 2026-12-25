@@ -18,6 +18,18 @@ const exceptions: readonly { file: string; rule: string; text: string; reason: s
     text: "user@realm!name",
     reason: "the ! separates a Proxmox VE API token's user from its name, not punctuation",
   },
+  {
+    file: "AssistantAccess.tsx",
+    rule: "banned-word",
+    text: "We strongly recommend",
+    reason: "the warning before full control is agreed word for word",
+  },
+  {
+    file: "Consent.tsx",
+    rule: "banned-word",
+    text: "Kubehenge cannot check",
+    reason: "just says the request has to be the person's own and recent",
+  },
 ];
 
 type Exception = (typeof exceptions)[number];

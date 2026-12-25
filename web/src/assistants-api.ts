@@ -32,7 +32,7 @@ export interface Grant {
   made: "key" | "oauth";
   client?: string;
   switches: Switches;
-  allowedAt: string;
+  allowedAt: Record<string, string>;
   created: string;
   ends: string;
   lastUse: string;

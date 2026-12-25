@@ -6156,11 +6156,6 @@ fieldset.plain {
   margin-block-end: 10px;
 }
 
-.access-category summary {
-  cursor: pointer;
-  padding-block: 4px;
-}
-
 .access-row {
   display: flex;
   gap: 8px 16px;
@@ -6168,11 +6163,16 @@ fieldset.plain {
   justify-content: space-between;
 
   padding-block: 3px;
-  padding-inline-start: 18px;
 }
 
-.access-all {
-  font-weight: 600;
+.access-controls {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.access-action {
+  padding-inline-start: 18px;
 }
 
 .setup-steps {

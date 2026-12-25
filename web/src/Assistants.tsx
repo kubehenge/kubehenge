@@ -1,7 +1,16 @@
-import { useId, useState, type JSX, type ReactNode } from "react";
+import { useId, useState, type JSX } from "react";
 
-import { Access, choiceOf, useEndDate, useFreshProof, useFullControl } from "./AssistantAccess";
-import { assistantClients, keyVariable, type AssistantClient, type Way } from "./assistant-clients";
+import {
+  Access,
+  allowanceOf,
+  allowedSummary,
+  choiceOf,
+  grantProblem,
+  useEndDate,
+  useFreshProof,
+  useFullControl,
+} from "./AssistantAccess";
+import { assistantClients, type AssistantClient, type Way } from "./assistant-clients";
 import {
   assistantActions,
   createGrant,
@@ -15,6 +24,7 @@ import {
   type Grant,
   type Switches,
 } from "./assistants-api";
+import { GateButton, Submit } from "./blocked";
 import { Copy, Dialog, ErrorBox, Field, ReadSection, dateOnly, dateTime, errorMessage, pollIdle, usePoll } from "./ui";
 
 const trustGuide = "https://kubehenge.dev/docs/upgrading#trusting-a-ca";
@@ -46,6 +56,7 @@ export function Assistants(): JSX.Element {
   const read = usePoll(load, pollIdle);
   const [connecting, setConnecting] = useState(false);
   const [changing, setChanging] = useState<Grant>();
+  const [renewing, setRenewing] = useState<Grant>();
   const [stopping, setStopping] = useState<Stopping>();
   const [note, setNote] = useState<string>();
   const reload = (): void => {
@@ -72,7 +83,13 @@ export function Assistants(): JSX.Element {
                 )}
                 {list.why !== undefined && list.why !== "" && <p className="warning">{list.why}</p>}
                 {note !== undefined && <output className="muted">{note}</output>}
-                <Grants list={list} actions={actions} onChange={setChanging} onStop={setStopping} />
+                <Grants
+                  list={list}
+                  actions={actions}
+                  onChange={setChanging}
+                  onRenew={setRenewing}
+                  onStop={setStopping}
+                />
                 <div className={list.grants.length === 0 ? "state-row" : "actions"}>
                   {list.grants.length === 0 && <span>No assistants yet</span>}
                   {list.grants.some((g) => g.mine) && (
@@ -91,14 +108,14 @@ export function Assistants(): JSX.Element {
                       Stop every assistant
                     </button>
                   )}
-                  <button
-                    type="button"
+                  <GateButton
                     className="primary"
-                    disabled={!list.key && !list.oauth}
+                    reason={list.key || list.oauth ? undefined : (list.why ?? "Nothing can connect")}
+                    quiet={list.why !== undefined}
                     onClick={() => setConnecting(true)}
                   >
                     Connect an assistant…
-                  </button>
+                  </GateButton>
                 </div>
                 <p className="muted">
                   An assistant holding your password, token, admin kubeconfig or browser acts as you
@@ -124,7 +141,18 @@ export function Assistants(): JSX.Element {
                     onClose={() => setChanging(undefined)}
                     onSaved={(raised) => {
                       setChanging(undefined);
-                      setNote(raised ? "Reconnect the client" : undefined);
+                      setNote(raised ? "Reconnect the client to see new switches." : undefined);
+                      reload();
+                    }}
+                  />
+                )}
+                {renewing !== undefined && (
+                  <RenewDialog
+                    grant={renewing}
+                    actions={actions}
+                    onClose={() => setRenewing(undefined)}
+                    onRenewed={() => {
+                      setRenewing(undefined);
                       reload();
                     }}
                   />
@@ -152,11 +180,13 @@ function Grants({
   list,
   actions,
   onChange,
+  onRenew,
   onStop,
 }: {
   list: Listing;
   actions: AssistantActions;
   onChange: (grant: Grant) => void;
+  onRenew: (grant: Grant) => void;
   onStop: (stopping: Stopping) => void;
 }): JSX.Element | null {
   if (list.grants.length === 0) {
@@ -185,13 +215,20 @@ function Grants({
               <td>{g.name}</td>
               {others && <td data-label="Person">{g.person}</td>}
               <td data-label="Client">{g.client ?? (g.made === "key" ? "API key" : "Browser")}</td>
-              <td data-label="Access">{choiceOf(actions, g.switches) ?? "Custom"}</td>
+              <td data-label="Access">
+                <AccessCell grant={g} actions={actions} />
+              </td>
               <td data-label="Last used">{used(g.lastUse)}</td>
               <td data-label="Ends">{dateOnly(g.ends)}</td>
               <td className="row-action">
                 {g.mine && (
                   <button type="button" aria-label={`Change ${g.name}`} onClick={() => onChange(g)}>
                     Change
+                  </button>
+                )}
+                {g.mine && !list.forbidAllowed && Object.keys(allowanceOf(actions, g).renewable).length > 0 && (
+                  <button type="button" aria-label={`Renew ${g.name}`} onClick={() => onRenew(g)}>
+                    Renew
                   </button>
                 )}
                 <button
@@ -207,6 +244,19 @@ function Grants({
         </tbody>
       </table>
     </div>
+  );
+}
+
+function AccessCell({ grant, actions }: { grant: Grant; actions: AssistantActions }): JSX.Element {
+  const { switches, until } = allowanceOf(actions, grant);
+  const choice = choiceOf(actions, switches);
+  const summary = choice === undefined ? allowedSummary(actions, switches) : "";
+  return (
+    <>
+      {choice ?? "Custom"}
+      {summary !== "" && <div className="muted">{summary}</div>}
+      {until !== undefined && <div className="muted">{`Allowed until ${dateTime(until)}`}</div>}
+    </>
   );
 }
 
@@ -272,20 +322,30 @@ function ConnectDialog({
   onMade: () => void;
   onClose: () => void;
 }): JSX.Element {
-  const group = useId();
   const [client, setClient] = useState<AssistantClient>();
-  const [way, setWay] = useState<Way>();
+  const [picked, setPicked] = useState<Way>();
   const [name, setName] = useState("");
   const [switches, setSwitchesTo] = useState<Switches>();
   const [key, setKey] = useState<string>();
+  const [copied, setCopied] = useState(false);
+  const [asking, setAsking] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const end = useEndDate();
   const full = useFullControl(actions, switches);
   const proof = useFreshProof();
   const offered: Record<Way, boolean> = { browser: list.oauth, key: list.key };
+  const methods = client?.ways.filter((w) => offered[w]) ?? [];
+  const way = methods.length === 1 ? methods[0] : picked;
   const keyForm = way === "key" && key === undefined;
-  const ready = name.trim() !== "" && switches !== undefined && end.ends !== undefined && full.confirmed;
+  const problem = grantProblem({ name, ends: end.ends, switches, confirmed: full.confirmed });
+  const close = (): void => {
+    if (key === undefined || copied) {
+      onClose();
+    } else {
+      setAsking(true);
+    }
+  };
   const make = async (): Promise<void> => {
     if (switches === undefined || end.ends === undefined) {
       return;
@@ -306,66 +366,38 @@ function ConnectDialog({
     <>
       <Dialog
         title="Connect an assistant"
-        onClose={onClose}
+        onClose={close}
         onSubmit={() => {
-          if (keyForm && ready) {
+          if (keyForm && problem === undefined) {
             void make();
           }
         }}
+        consequence={asking ? "The key is not copied" : undefined}
         actions={
-          keyForm ? (
-            <>
-              <button type="button" onClick={onClose}>
-                Cancel
-              </button>
-              <button type="submit" className="primary" disabled={busy || !ready}>
-                Create key
-              </button>
-            </>
-          ) : (
-            <button type="button" onClick={onClose}>
-              Done
-            </button>
-          )
+          <ConnectActions
+            asking={asking}
+            keyForm={keyForm}
+            shown={way !== undefined && !keyForm}
+            busy={busy}
+            problem={problem}
+            onClose={close}
+            onKeep={() => setAsking(false)}
+            onLeave={onClose}
+          />
         }
       >
         {key === undefined && (
-          <>
-            <fieldset className="choices">
-              <legend>Client</legend>
-              {assistantClients.map((c) => (
-                <label key={c.name} className="check inline">
-                  <input
-                    type="radio"
-                    name={`${group}-client`}
-                    checked={client === c}
-                    onChange={() => {
-                      setClient(c);
-                      setWay(undefined);
-                    }}
-                  />
-                  {c.name}
-                </label>
-              ))}
-            </fieldset>
-            {client !== undefined && (
-              <fieldset className="choices">
-                <legend>Sign in with</legend>
-                {client.ways.map((w) => (
-                  <label key={w} className="check inline">
-                    <input
-                      type="radio"
-                      name={`${group}-way`}
-                      checked={way === w}
-                      disabled={!offered[w]}
-                      onChange={() => setWay(w)}
-                    />
-                    {wayNames[w]}
-                  </label>
-                ))}
-              </fieldset>
-            )}
-          </>
+          <ClientChoices
+            client={client}
+            methods={methods}
+            way={way}
+            why={list.why}
+            onClient={(c) => {
+              setClient(c);
+              setPicked(undefined);
+            }}
+            onWay={setPicked}
+          />
         )}
         {keyForm && (
           <>
@@ -377,16 +409,9 @@ function ConnectDialog({
             {end.field}
           </>
         )}
-        {key !== undefined && (
-          <>
-            <p>The key shows once.</p>
-            <code className="command">{key}</code>
-            <div className="fault-actions">
-              <Copy text={key} label="Copy key" />
-            </div>
-          </>
+        {client !== undefined && way !== undefined && !keyForm && (
+          <Setup client={client} way={way} list={list} secret={key} onCopied={() => setCopied(true)} />
         )}
-        {client !== undefined && way !== undefined && !keyForm && <Setup client={client} way={way} list={list} />}
         <ErrorBox message={error} />
       </Dialog>
       {proof.prompt}
@@ -394,22 +419,129 @@ function ConnectDialog({
   );
 }
 
-function Setup({ client, way, list }: { client: AssistantClient; way: Way; list: Listing }): JSX.Element {
-  const trust: ReactNode = list.privateCA && (
-    <li>
-      {client.trust}
-      <div>
-        <a href={trustGuide} target="_blank" rel="noreferrer">
-          How to trust a CA
-        </a>
-      </div>
-    </li>
+function ConnectActions({
+  asking,
+  keyForm,
+  shown,
+  busy,
+  problem,
+  onClose,
+  onKeep,
+  onLeave,
+}: {
+  asking: boolean;
+  keyForm: boolean;
+  shown: boolean;
+  busy: boolean;
+  problem: string | boolean | undefined;
+  onClose: () => void;
+  onKeep: () => void;
+  onLeave: () => void;
+}): JSX.Element {
+  if (asking) {
+    return (
+      <>
+        <button type="button" onClick={onKeep}>
+          Keep open
+        </button>
+        <button type="button" className="danger" onClick={onLeave}>
+          Close anyway
+        </button>
+      </>
+    );
+  }
+  return (
+    <>
+      <button type="button" onClick={onClose}>
+        {shown ? "Done" : "Cancel"}
+      </button>
+      {keyForm && (
+        <Submit busy={busy} problem={problem}>
+          Create key
+        </Submit>
+      )}
+    </>
   );
+}
+
+function ClientChoices({
+  client,
+  methods,
+  way,
+  why,
+  onClient,
+  onWay,
+}: {
+  client: AssistantClient | undefined;
+  methods: readonly Way[];
+  way: Way | undefined;
+  why: string | undefined;
+  onClient: (client: AssistantClient) => void;
+  onWay: (way: Way) => void;
+}): JSX.Element {
+  const group = useId();
+  return (
+    <>
+      <fieldset className="choices">
+        <legend>Client</legend>
+        {assistantClients.map((c) => (
+          <label key={c.name} className="check inline">
+            <input type="radio" name={`${group}-client`} checked={client === c} onChange={() => onClient(c)} />
+            {c.name}
+          </label>
+        ))}
+      </fieldset>
+      {methods.length > 0 && (
+        <fieldset className="choices">
+          <legend>Sign in with</legend>
+          {methods.map((w) => (
+            <label key={w} className="check inline">
+              <input type="radio" name={`${group}-way`} checked={way === w} onChange={() => onWay(w)} />
+              {wayNames[w]}
+            </label>
+          ))}
+        </fieldset>
+      )}
+      {client !== undefined && methods.length < client.ways.length && <p className="muted">{why}</p>}
+    </>
+  );
+}
+
+function Setup({
+  client,
+  way,
+  list,
+  secret,
+  onCopied,
+}: {
+  client: AssistantClient;
+  way: Way;
+  list: Listing;
+  secret: string | undefined;
+  onCopied: () => void;
+}): JSX.Element {
   return (
     <ol className="setup-steps">
-      {trust}
-      {way === "key" && <li>{`Set ${keyVariable} to the key`}</li>}
-      {client.steps(serverURL(list.address), way).map((s) => (
+      {list.privateCA && (
+        <li>
+          {client.trust}
+          <div>
+            <a href={trustGuide} target="_blank" rel="noreferrer">
+              How to trust a CA
+            </a>
+          </div>
+        </li>
+      )}
+      {secret !== undefined && (
+        <li>
+          {client.keep}
+          <code className="command">{secret}</code>
+          <div className="fault-actions">
+            <Copy text={secret} label="Copy key" onCopied={onCopied} />
+          </div>
+        </li>
+      )}
+      {client.steps(serverURL(list.address), way, list.privateCA).map((s) => (
         <li key={s.say}>
           {s.say}
           {s.code !== undefined && (
@@ -439,18 +571,28 @@ function ChangeDialog({
   onClose: () => void;
   onSaved: (raised: boolean) => void;
 }): JSX.Element {
-  const [switches, setSwitchesTo] = useState<Switches>(grant.switches);
+  const [before] = useState(() => allowanceOf(actions, grant).switches);
+  const [switches, setSwitchesTo] = useState<Switches>(before);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
-  const full = useFullControl(actions, switches, grant.switches);
+  const full = useFullControl(actions, switches, before);
   const proof = useFreshProof();
+  const changed = Object.entries(switches).filter(([n, s]) => s !== (before[n] ?? "off"));
+  const send = async (part: typeof changed): Promise<void> => {
+    if (part.length > 0) {
+      await proof.proven(async () => setSwitches(grant.id, Object.fromEntries(part)));
+    }
+  };
   const save = async (): Promise<void> => {
+    // The server renews an ended "allowed" only in a call that lowers nothing.
+    const renewed = changed.filter(([n, s]) => s === "allowed" && grant.switches[n] === "allowed");
     setBusy(true);
     setError(undefined);
     try {
-      await proof.proven(async () => setSwitches(grant.id, switches));
+      await send(changed.filter((c) => !renewed.includes(c)));
+      await send(renewed);
       // A client lists its tools when it connects, so one switched on shows only after that.
-      onSaved(Object.entries(switches).some(([n, s]) => s !== "off" && (grant.switches[n] ?? "off") === "off"));
+      onSaved(changed.some(([n, s]) => s !== "off" && (before[n] ?? "off") === "off"));
     } catch (err) {
       setError(errorMessage(err));
       setBusy(false);
@@ -462,7 +604,7 @@ function ChangeDialog({
         title={`Change ${grant.name}`}
         onClose={onClose}
         onSubmit={() => {
-          if (full.confirmed) {
+          if (full.confirmed && changed.length > 0) {
             void save();
           }
         }}
@@ -471,13 +613,81 @@ function ChangeDialog({
             <button type="button" onClick={onClose}>
               Cancel
             </button>
-            <button type="submit" className="primary" disabled={busy || !full.confirmed}>
+            <Submit
+              busy={busy}
+              unchanged={changed.length === 0}
+              problem={full.confirmed ? undefined : 'Type "full control" to confirm'}
+            >
               Save
-            </button>
+            </Submit>
           </>
         }
       >
         <Access actions={actions} value={switches} forbidAllowed={forbidAllowed} onChange={setSwitchesTo} />
+        {full.field}
+        <ErrorBox message={error} />
+      </Dialog>
+      {proof.prompt}
+    </>
+  );
+}
+
+function RenewDialog({
+  grant,
+  actions,
+  onClose,
+  onRenewed,
+}: {
+  grant: Grant;
+  actions: AssistantActions;
+  onClose: () => void;
+  onRenewed: () => void;
+}): JSX.Element {
+  const [{ renewable }] = useState(() => allowanceOf(actions, grant));
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+  const full = useFullControl(actions, renewable);
+  const proof = useFreshProof();
+  const renew = async (): Promise<void> => {
+    setBusy(true);
+    setError(undefined);
+    try {
+      await proof.proven(async () => setSwitches(grant.id, renewable));
+      onRenewed();
+    } catch (err) {
+      setError(errorMessage(err));
+      setBusy(false);
+    }
+  };
+  return (
+    <>
+      <Dialog
+        title={`Renew ${grant.name}`}
+        onClose={onClose}
+        onSubmit={() => {
+          if (full.confirmed) {
+            void renew();
+          }
+        }}
+        actions={
+          <>
+            <button type="button" onClick={onClose}>
+              Cancel
+            </button>
+            <Submit busy={busy} problem={full.confirmed ? undefined : 'Type "full control" to confirm'}>
+              Renew
+            </Submit>
+          </>
+        }
+      >
+        <ul>
+          {actions.categories
+            .flatMap((c) => c.actions)
+            .filter((a) => a.name in renewable)
+            .map((a) => (
+              <li key={a.name}>{a.title}</li>
+            ))}
+        </ul>
         {full.field}
         <ErrorBox message={error} />
       </Dialog>

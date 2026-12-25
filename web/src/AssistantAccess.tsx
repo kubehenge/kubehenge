@@ -1,16 +1,16 @@
-import { useId, useLayoutEffect, useRef, useState, type JSX, type ReactNode } from "react";
+import { useId, useState, type JSX, type ReactNode } from "react";
 
 import { api, ApiError } from "./api";
 import {
   setReadOnly,
   type AssistantActions,
   type Category,
+  type Grant,
   type MarkedCluster,
   type State,
   type Switches,
 } from "./assistants-api";
-import { SignIn } from "./SignIn";
-import type { Session } from "./types";
+import { SignInDialog } from "./SignIn";
 import { ErrorBox, Field, errorMessage } from "./ui";
 
 const stateNames: Record<State, string> = { off: "Off", on: "On", approval: "Ask me", allowed: "Allowed" };
@@ -21,6 +21,10 @@ const confirmation = "full control";
 // A grant lasts 90 days at most, and an end date counts to the end of its day.
 const defaultDays = 30;
 const maxDays = 89;
+
+// The server ends these after 8 hours, and the actions route does not mark the one outside guarded.
+const allowedFor = 28_800_000;
+const endingOutsideGuarded = "remove_nodes";
 
 const switchable = (actions: AssistantActions): AssistantActions["categories"] =>
   actions.categories
@@ -33,8 +37,64 @@ const switchesOf = (actions: AssistantActions, states: Record<Category, State>):
 /** choiceOf is the named choice the switches match, or undefined. */
 export function choiceOf(actions: AssistantActions, switches: Switches): string | undefined {
   return actions.choices.find((choice) =>
-    Object.entries(switchesOf(actions, choice.states)).every(([name, state]) => switches[name] === state),
+    Object.entries(switchesOf(actions, choice.states)).every(([name, state]) => (switches[name] ?? "off") === state),
   )?.name;
+}
+
+export function allowedSummary(actions: AssistantActions, switches: Switches): string {
+  return switchable(actions)
+    .flatMap((c) => {
+      const states = c.actions.map((a) => switches[a.name]);
+      if (c.name === "Secrets" && states.includes("on")) {
+        return [`${c.name} on`];
+      }
+      return states.includes("allowed") ? [`${c.name} allowed`] : [];
+    })
+    .join(", ");
+}
+
+interface Allowance {
+  switches: Switches;
+  until: string | undefined;
+  renewable: Switches;
+}
+
+export function allowanceOf(actions: AssistantActions, grant: Grant): Allowance {
+  const ending = switchable(actions)
+    .flatMap((c) => c.actions.filter((a) => guarded.has(c.name) || a.name === endingOutsideGuarded))
+    .map((a) => a.name)
+    .filter((name) => grant.switches[name] === "allowed");
+  const endOf = (name: string): number => Date.parse(grant.allowedAt[name] ?? "1970-01-01") + allowedFor;
+  const running = ending.filter((name) => endOf(name) > Date.now());
+  const ended = ending.filter((name) => endOf(name) <= Date.now());
+  return {
+    switches: { ...grant.switches, ...Object.fromEntries(ended.map((name) => [name, "approval" as const])) },
+    until: running.length === 0 ? undefined : new Date(Math.min(...running.map((n) => endOf(n)))).toISOString(),
+    renewable: Object.fromEntries(ending.map((name) => [name, "allowed" as const])),
+  };
+}
+
+export function grantProblem({
+  name,
+  ends,
+  switches,
+  confirmed,
+}: {
+  name: string;
+  ends: string | undefined;
+  switches: Switches | undefined;
+  confirmed: boolean;
+}): string | boolean | undefined {
+  if (name.trim() === "") {
+    return "Enter a name";
+  }
+  if (ends === undefined) {
+    return true;
+  }
+  if (switches === undefined) {
+    return "Choose what it may do";
+  }
+  return confirmed ? undefined : 'Type "full control" to confirm';
 }
 
 export function Access({
@@ -80,7 +140,7 @@ export function Access({
       {value !== undefined && (
         <div className="access">
           {switchable(actions).map((c) => (
-            <CategorySwitches
+            <CategoryRow
               key={c.name}
               category={c}
               value={value}
@@ -94,7 +154,7 @@ export function Access({
   );
 }
 
-function CategorySwitches({
+function CategoryRow({
   category,
   value,
   forbidAllowed,
@@ -105,11 +165,13 @@ function CategorySwitches({
   forbidAllowed: boolean;
   onChange: (changed: Switches) => void;
 }): JSX.Element {
+  const [open, setOpen] = useState(false);
   const { name, actions } = category;
   const states: State[] = onOff.has(name) ? ["off", "on"] : ["off", "approval", "allowed"];
   const held = new Set(actions.map((a) => value[a.name] ?? "off"));
   const [only] = held;
   const all = held.size === 1 ? only : undefined;
+  const on = actions.some((a) => (value[a.name] ?? "off") !== "off");
   const select = (label: string, current: State | undefined, set: (state: State) => void): JSX.Element => (
     <select
       aria-label={label}
@@ -135,23 +197,24 @@ function CategorySwitches({
   );
   return (
     <>
-      <details className="access-category">
-        <summary>
-          {name} <span className="muted">{all === undefined ? "Mixed" : stateNames[all]}</span>
-        </summary>
-        <div className="access-row access-all">
-          <span>All</span>
-          {select(`All of ${name}`, all, (s) => onChange(Object.fromEntries(actions.map((a) => [a.name, s]))))}
-        </div>
-        {actions.map((a) => (
-          <div key={a.name} className="access-row">
+      <div className="access-row">
+        <span>{name}</span>
+        <span className="access-controls">
+          {select(name, all, (s) => onChange(Object.fromEntries(actions.map((a) => [a.name, s]))))}
+          <button type="button" aria-expanded={open} aria-label={`${name} actions`} onClick={() => setOpen(!open)}>
+            Actions
+          </button>
+        </span>
+      </div>
+      {open &&
+        actions.map((a) => (
+          <div key={a.name} className="access-row access-action">
             <span>{a.title}</span>
             {select(a.title, value[a.name] ?? "off", (s) => onChange({ [a.name]: s }))}
           </div>
         ))}
-      </details>
-      {name === "Logs" && <p className="hint">Logs can hold passwords and planted instructions</p>}
-      {name === "Secrets" && (
+      {on && name === "Logs" && <p className="hint">Logs can hold passwords and planted instructions</p>}
+      {on && name === "Secrets" && (
         <div className="warning">
           <p>With this file the assistant can do anything in the cluster, past every switch here.</p>
           <p>It keeps working after you stop or remove the assistant.</p>
@@ -175,7 +238,7 @@ export function useFullControl(
     confirmed: !needed || typed.trim().toLowerCase() === confirmation,
     field: needed && (
       <div className="warning">
-        <p>Kubehenge strongly recommends that you do not use this.</p>
+        <p>We strongly recommend that you do not use this.</p>
         <p>The assistant will change and delete clusters without asking you.</p>
         <p>It can misunderstand you, make things up, or follow instructions hidden in logs and other text it reads.</p>
         <p>Deleted data may not come back.</p>
@@ -195,13 +258,14 @@ const dayIn = (days: number): string => {
   return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
 };
 
-/** useEndDate is the field for a grant's end, filled with a month from now. */
-export function useEndDate(): { ends: string | undefined; field: ReactNode } {
-  const [day, setDay] = useState(() => dayIn(defaultDays));
+/** useEndDate is the field for a grant's end, filled with the saved day, else a month from now. */
+export function useEndDate(saved?: string): { day: string; ends: string | undefined; field: ReactNode } {
+  const [day, setDay] = useState(() => saved ?? dayIn(defaultDays));
   const min = dayIn(0);
   const max = dayIn(maxDays);
   const valid = day >= min && day <= max;
   return {
+    day,
     ends: valid ? new Date(`${day}T23:59:59`).toISOString() : undefined,
     field: (
       <Field label="Ends" error={valid ? undefined : "Within 90 days"}>
@@ -241,7 +305,8 @@ export function useFreshProof(): { proven: <T>(call: () => Promise<T>) => Promis
   return {
     proven,
     prompt: waiting !== undefined && (
-      <ProofDialog
+      <SignInDialog
+        notice="An API token is a weaker check"
         onCancel={() => {
           setWaiting(undefined);
           waiting.reject(new Error("Sign in again to continue"));
@@ -258,38 +323,6 @@ export function useFreshProof(): { proven: <T>(call: () => Promise<T>) => Promis
       />
     ),
   };
-}
-
-function ProofDialog(props: { onSignedIn: (s: Session) => void; onCancel: () => void }): JSX.Element {
-  const { onSignedIn, onCancel } = props;
-  const ref = useRef<HTMLDialogElement>(null);
-  const titleId = useId();
-  useLayoutEffect(() => {
-    const d = ref.current;
-    if (d && !d.open) {
-      d.showModal();
-      d.querySelector("input")?.focus();
-    }
-  }, []);
-  return (
-    <dialog
-      ref={ref}
-      className="dialog"
-      aria-labelledby={titleId}
-      onCancel={(e) => {
-        e.preventDefault();
-        onCancel();
-      }}
-    >
-      <div className="dialog-title">
-        <h2 id={titleId}>Sign in again</h2>
-        <button type="button" className="dialog-close" aria-label="Close" onClick={onCancel}>
-          ×
-        </button>
-      </div>
-      <SignIn over notice="An API token is a weaker check" onSignedIn={onSignedIn} />
-    </dialog>
-  );
 }
 
 /** ReadOnlyMark keeps every assistant to reading one cluster. */
