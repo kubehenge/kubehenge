@@ -24,7 +24,7 @@ locals {
   # The tested set. Raising one of these upgrades that component on the next apply.
   tested_versions = {
     # renovate: datasource=github-releases depName=siderolabs/talos
-    talos = "v1.14.8"
+    talos = "v1.15.0"
     # renovate: datasource=github-releases depName=kubernetes/kubernetes
     kubernetes = "v1.37.4"
     # renovate: datasource=github-releases depName=kubernetes-sigs/cluster-api

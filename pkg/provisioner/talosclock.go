@@ -23,7 +23,7 @@ func ProbeTalosClock(ctx context.Context, raw []byte, address string) (bool, err
 	if err != nil {
 		return false, err
 	}
-	r, err := n.c.COSI.Get(ctx, resource.NewMetadata(talosnamespace.NamespaceName, timeres.StatusType, timeres.StatusID, resource.VersionUndefined))
+	r, err := n.c.State().Get(ctx, resource.NewMetadata(talosnamespace.NamespaceName, timeres.StatusType, timeres.StatusID, resource.VersionUndefined))
 	closeErr := n.Close()
 	if err != nil {
 		return false, fmt.Errorf("reading the time status of %s: %w", address, err)
