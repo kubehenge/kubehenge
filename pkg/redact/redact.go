@@ -18,16 +18,62 @@ var (
 	bearer  = regexp.MustCompile(`(?i)(bearer\s+)[a-z0-9._~+/=-]+`)
 	// A kubeadm bootstrap token, wherever it stands.
 	bootstrapToken = regexp.MustCompile(`\b[a-z0-9]{6}\.[a-z0-9]{16}\b`)
-	privateKey     = regexp.MustCompile(`-{5}BEGIN [A-Z ]*PRIVATE KEY-{5}`)
+	privateKey     = regexp.MustCompile(`-{5}BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?-{5}`)
+	privateKeyEnd  = regexp.MustCompile(`-{5}END [A-Z ]*PRIVATE KEY(?: BLOCK)?-{5}`)
+	// The last line of a key's body, which can be short, and the ones before it.
+	keyLast = regexp.MustCompile(`(?:^|\s)[A-Za-z0-9+/]+={0,2}\s*$`)
+	keyBody = regexp.MustCompile(`(?:^|\s)[A-Za-z0-9+/]{16,}={0,2}\s*$`)
+	// A PEM block in base64, as kubeconfigs and Secrets hold them.
+	encodedPEM = regexp.MustCompile(`LS0tLS1CRUdJTi[A-Za-z0-9+/]*={0,2}`)
+	// An image's tag, which follows a name such as external-secrets as a value would.
+	imageTag = regexp.MustCompile(`^(?:latest|v?\d+\.\d+[\w.-]*(?:@sha256:[0-9a-f]{64})?)[:.)'\]\\]*$`)
 )
+
+// How base64 starts for a PEM block that holds a certificate, which is no secret.
+const encodedCertificate = "LS0tLS1CRUdJTiBDRVJUSUZJQ0FU"
+
+// Secrets that no key above names. These run first, as keyed would cut a quoted value short.
+var shaped = []struct {
+	pattern *regexp.Regexp
+	with    string
+}{
+	{regexp.MustCompile(`(?i)((?:password|passwd|secret|token|apikey)[a-z0-9_.-]*\s*[:=]\s*)'[^']*'`), "${1}" + Mark},
+	// A quoted value inside a quoted message.
+	{regexp.MustCompile(`(?i)((?:password|passwd|secret|token|apikey)[a-z0-9_.-]*(?:\\")?\s*[:=]\s*\\")(?:[^"\\]|\\[^"])+`), "${1}" + Mark},
+	{regexp.MustCompile(`(?i)((?:client-key-data|client-key|key-data|tls\.key|ssh-privatekey|api-key|access-key|account_?key|sharedaccesskey)"?\s*[:=]\s*"?)[^\s"',;}/\[][^\s"',;}]*`), "${1}" + Mark},
+	{regexp.MustCompile(`(?i)\b((?:requirepass|masterauth)\s+)\S+`), "${1}" + Mark},
+	{regexp.MustCompile(`(?i)(;\s*pwd=)[^;"'\s]+`), "${1}" + Mark},
+	{regexp.MustCompile(`(?i)(authorization"?\s*[:=]\s*\[?"?(?:basic|token)\s+)[^\s"\]]+`), "${1}" + Mark},
+	{regexp.MustCompile(`(PVEAuthCookie=)[^\s;"]+`), "${1}" + Mark},
+	// The password, or a token alone, before the host of an address.
+	{regexp.MustCompile(`([a-zA-Z][a-zA-Z0-9+.-]*://[^\s/:@"']*:)[^\s/"']+@`), "${1}" + Mark + "@"},
+	{regexp.MustCompile(`(://)[A-Za-z0-9_-]{20,}@`), "${1}" + Mark + "@"},
+	{regexp.MustCompile(`(\b[\w.-]+:)[^\s@"']+(@tcp\()`), "${1}" + Mark + "${2}"},
+	// Tokens known by their shape: JWTs, GitHub, GitLab, AWS, Slack, API keys, k3s and age.
+	{regexp.MustCompile(`\beyJ[\w-]+\.eyJ[\w-]+\.[\w-]*`), Mark},
+	{regexp.MustCompile(`\b(?:gh[pousr]_[A-Za-z0-9]{36,}|github_pat_\w{22,}|glpat-[\w-]{20,}|AKIA[0-9A-Z]{16}|xox[abprs]-[\w-]{10,}|sk-[\w-]{20,})`), Mark},
+	{regexp.MustCompile(`\bK10[0-9a-f]{64}::[\w.:-]+|\bAGE-SECRET-KEY-1[0-9A-Z]{58}`), Mark},
+}
 
 // Line takes the secrets out of one line of a log.
 func Line(s string) string {
 	if privateKey.MatchString(s) {
 		return Mark
 	}
+	for _, p := range shaped {
+		s = p.pattern.ReplaceAllString(s, p.with)
+	}
+	s = encodedPEM.ReplaceAllStringFunc(s, func(m string) string {
+		if strings.HasPrefix(m, encodedCertificate) {
+			return m
+		}
+		return Mark
+	})
 	s = keyed.ReplaceAllStringFunc(s, func(m string) string {
 		parts := keyed.FindStringSubmatch(m)
+		if strings.HasSuffix(parts[1], ":") && imageTag.MatchString(parts[2]) {
+			return m
+		}
 		if strings.HasPrefix(parts[2], `"`) {
 			return parts[1] + `"` + Mark + `"`
 		}
@@ -38,11 +84,27 @@ func Line(s string) string {
 	return bootstrapToken.ReplaceAllString(s, Mark)
 }
 
-// Text takes the secrets out of every line of a text.
+// Text takes the secrets out of every line of a text, and a private key's lines with them.
 func Text(s string) string {
-	lines := strings.Split(s, "\n")
-	for i, l := range lines {
-		lines[i] = Line(l)
+	var lines []string
+	inKey := false
+	for l := range strings.SplitSeq(s, "\n") {
+		switch {
+		case inKey:
+			inKey = !privateKeyEnd.MatchString(l)
+		case privateKey.MatchString(l):
+			inKey = !privateKeyEnd.MatchString(l)
+			lines = append(lines, Mark)
+		case privateKeyEnd.MatchString(l):
+			// The key's start was cut off, so what stands before its end is taken back.
+			kept := len(lines)
+			for body := keyLast; kept > 0 && body.MatchString(lines[kept-1]); body = keyBody {
+				kept--
+			}
+			lines = append(lines[:kept], Mark)
+		default:
+			lines = append(lines, Line(l))
+		}
 	}
 	return strings.Join(lines, "\n")
 }
