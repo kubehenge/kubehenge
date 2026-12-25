@@ -21,30 +21,64 @@ import (
 )
 
 const (
-	// assistantsCounter is the ConfigMap, made by the chart, that keeps the grants' counter.
-	assistantsCounter = "kubehenge-assistants"
-	counterKey        = "counter"
-	assistantTimeout  = 30 * time.Second
-	tidyEvery         = time.Minute
+	// assistantsConfigMap, made by the chart, keeps the grants' counter and the ban on "allowed".
+	assistantsConfigMap = "kubehenge-assistants"
+	counterKey          = "counter"
+	forbidAllowedKey    = "forbidAllowed"
+	assistantTimeout    = 30 * time.Second
+	tidyEvery           = time.Minute
 )
+
+func (s *Server) assistantsState(ctx context.Context) (client.Client, *corev1.ConfigMap, error) {
+	kube := s.currentKube()
+	if kube == nil {
+		return nil, nil, errors.New("the management cluster is not set up yet")
+	}
+	cm := &corev1.ConfigMap{}
+	if err := kube.Get(ctx, client.ObjectKey{Namespace: s.ClassNamespace, Name: assistantsConfigMap}, cm); err != nil {
+		return nil, nil, fmt.Errorf("reading ConfigMap %s: %w", assistantsConfigMap, err)
+	}
+	return kube, cm, nil
+}
+
+// noAllowed is an administrator's ban on "allowed". What cannot be read counts as banned.
+func (s *Server) noAllowed(ctx context.Context) bool {
+	_, cm, err := s.assistantsState(ctx)
+	if err != nil {
+		s.Log.WarnContext(ctx, "assistants: reading the ban on allowed", "error", err)
+		return true
+	}
+	value, set := cm.Data[forbidAllowedKey]
+	return set && value != "false"
+}
+
+func (s *Server) forbidAllowed(ctx context.Context, forbid bool) error {
+	kube, cm, err := s.assistantsState(ctx)
+	if err != nil {
+		return err
+	}
+	if cm.Data == nil {
+		cm.Data = map[string]string{}
+	}
+	cm.Data[forbidAllowedKey] = strconv.FormatBool(forbid)
+	if err := kube.Update(ctx, cm); err != nil {
+		return fmt.Errorf("updating ConfigMap %s: %w", assistantsConfigMap, err)
+	}
+	return nil
+}
 
 // grantCounter keeps the grants' counter in the management cluster.
 type grantCounter struct{ s *Server }
 
 func (g grantCounter) read(ctx context.Context) (client.Client, *corev1.ConfigMap, uint64, error) {
-	kube := g.s.currentKube()
-	if kube == nil {
-		return nil, nil, 0, errors.New("the management cluster is not set up yet")
-	}
-	cm := &corev1.ConfigMap{}
-	if err := kube.Get(ctx, client.ObjectKey{Namespace: g.s.ClassNamespace, Name: assistantsCounter}, cm); err != nil {
-		return nil, nil, 0, fmt.Errorf("reading ConfigMap %s: %w", assistantsCounter, err)
+	kube, cm, err := g.s.assistantsState(ctx)
+	if err != nil {
+		return nil, nil, 0, err
 	}
 	var n uint64
 	if raw := cm.Data[counterKey]; raw != "" {
-		var err error
 		if n, err = strconv.ParseUint(raw, 10, 64); err != nil {
-			return nil, nil, 0, fmt.Errorf("reading ConfigMap %s: %w", assistantsCounter, err)
+			return nil, nil, 0, fmt.Errorf("reading ConfigMap %s: %w", assistantsConfigMap, err)
 		}
 	}
 	return kube, cm, n, nil
@@ -65,9 +99,12 @@ func (g grantCounter) Keep(ctx context.Context, n uint64) error {
 	if n < kept {
 		return fmt.Errorf("the kept counter %d is higher than %d", kept, n)
 	}
-	cm.Data = map[string]string{counterKey: strconv.FormatUint(n, 10)}
+	if cm.Data == nil {
+		cm.Data = map[string]string{}
+	}
+	cm.Data[counterKey] = strconv.FormatUint(n, 10)
 	if err := kube.Update(ctx, cm); err != nil {
-		return fmt.Errorf("updating ConfigMap %s: %w", assistantsCounter, err)
+		return fmt.Errorf("updating ConfigMap %s: %w", assistantsConfigMap, err)
 	}
 	return nil
 }

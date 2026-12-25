@@ -230,6 +230,7 @@ func (s *Server) listAssistants(w http.ResponseWriter, r *http.Request, u user) 
 		v.OAuth = v.Why == ""
 	}
 	if s.grants != nil {
+		v.ForbidAllowed = s.noAllowed(ctx)
 		s.readAssistants(ctx, u, &v)
 	}
 	writeJSON(w, http.StatusOK, v)
@@ -243,7 +244,6 @@ func (s *Server) readAssistants(ctx context.Context, u user, v *assistantsView) 
 	}
 	// The grants were just read, so these cannot fail to.
 	v.Lost, _ = s.grants.Lost(ctx)
-	v.ForbidAllowed, _ = s.grants.NoAllowed(ctx)
 	for i := range grants {
 		if g := shown(&grants[i], u); g.Mine || v.Administrator {
 			v.Grants = append(v.Grants, g)
@@ -315,10 +315,7 @@ func (s *Server) connectAssistant(ctx context.Context, u user, req *grantRequest
 	if owner == "" {
 		return none, "", conflict(keyLoginRefused)
 	}
-	forbidden, err := s.grants.NoAllowed(ctx)
-	if err != nil {
-		return none, "", err //nolint:wrapcheck // the store's error says it
-	}
+	forbidden := s.noAllowed(ctx)
 	for _, state := range req.Switches {
 		if forbidden && state == assist.Allowed {
 			return none, "", allowedForbidden
@@ -434,11 +431,7 @@ func (s *Server) mayRaise(w http.ResponseWriter, r *http.Request, u user, g *ass
 		writeError(w, http.StatusForbidden, "Only its owner raises a switch")
 		return false
 	}
-	forbidden, err := s.grants.NoAllowed(r.Context())
-	if err != nil {
-		s.assistantError(w, r, err)
-		return false
-	}
+	forbidden := s.noAllowed(r.Context())
 	for name, state := range raise {
 		if !forbidden || state != assist.Allowed {
 			continue
@@ -514,7 +507,7 @@ func (s *Server) setAssistantPolicy(w http.ResponseWriter, r *http.Request, u us
 	if !readJSON(w, r, &req) || !s.require(w, r, u, "/", setupPrivileges...) || !s.fresh(w, u) {
 		return
 	}
-	if err := s.grants.ForbidAllowed(r.Context(), req.ForbidAllowed); !s.stands(r.Context(), err) {
+	if err := s.forbidAllowed(r.Context(), req.ForbidAllowed); err != nil {
 		s.assistantError(w, r, err)
 		return
 	}

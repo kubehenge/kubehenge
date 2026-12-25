@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	corev1 "k8s.io/api/core/v1"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
@@ -54,6 +55,10 @@ func newAsking(t *testing.T, state assist.State, actions ...string) *asking {
 	h, key := previewHarness(t, nil)
 	a := &asking{harness: h, key: key, dir: t.TempDir(), keys: t.TempDir()}
 	a.restart(t)
+	ban := &corev1.ConfigMap{Namespace: h.server.ClassNamespace, Name: assistantsConfigMap}
+	if err := h.kube.Create(t.Context(), ban); err != nil {
+		t.Fatal(err)
+	}
 	switches := map[string]assist.State{}
 	for _, name := range actions {
 		switches[name] = state

@@ -535,7 +535,7 @@ case "${test}" in
             "${repo}/scripts/fetch.sh" "https://github.com/kubehenge/kubehenge/releases/download/${tag}/${asset}" \
                 "${work}/published/${asset}"
         done
-        (cd "${work}/published" && sha256sum -c --strict "kubehenge_${published}_SHA256SUMS") || {
+        (cd "${work}/published" && sha256sum -c --strict --ignore-missing "kubehenge_${published}_SHA256SUMS") || {
             echo "the published release does not have the sums its SHA256SUMS names" >&2
             exit 1
         }

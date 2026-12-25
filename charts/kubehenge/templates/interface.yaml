@@ -83,8 +83,9 @@ metadata:
   name: kubehenge-release-pins
   namespace: {{ .Release.Namespace }}
 ---
-# The counter of the assistants' grants, which a restore of the appliance does not reach. The chart
-# holds no data, so an upgrade leaves it as it is.
+# What a restore of the appliance must not undo: the counter of the assistants' grants, and the key
+# forbidAllowed, which forbids "allowed" to every assistant with any value but "false" and which
+# kubectl and GitOps may set. The chart holds no data, so an upgrade leaves them as they are.
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -201,7 +202,7 @@ rules:
     resources: [configmaps]
     resourceNames: [kubehenge-release-pins]
     verbs: [get, update]
-  # The counter of the assistants' grants.
+  # The assistants' grant counter and ban on "allowed".
   - apiGroups: [""]
     resources: [configmaps]
     resourceNames: [kubehenge-assistants]

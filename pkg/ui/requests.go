@@ -217,13 +217,10 @@ func (s *Server) decide(ctx context.Context, u user, g *assist.Grant, action str
 	if i := slices.IndexFunc(p.Warnings, func(w previewWarning) bool { return w.Stops }); i >= 0 {
 		facts.Warning = p.Warnings[i].Text
 	}
-	var noAllowed *bool
-	if forbidden, err := s.grants.NoAllowed(ctx); err == nil {
-		noAllowed = &forbidden
-	}
+	forbidden := s.noAllowed(ctx)
 	return assist.Decide(&assist.Call{
 		Grant: g, Action: action, Facts: facts, ReadOnly: readOnlyMarks(ctx, u, clusters),
-		NoAllowed: noAllowed, Now: s.now(),
+		NoAllowed: &forbidden, Now: s.now(),
 	})
 }
 

@@ -37,13 +37,13 @@ const (
 	CodeUnreadableCall Code = "unreadable"
 )
 
-// ReadOnlyAnnotation is set on a Cluster that assistants only read.
+// ReadOnlyAnnotation marks a Cluster that assistants only read.
 const ReadOnlyAnnotation = "kubehenge.dev/assistants-read-only"
 
-// ReadOnly tells whether annotations mark a cluster that assistants only read.
+// ReadOnly is on with any value of the annotation but "false", so that a typo errs on the safe side.
 func ReadOnly(annotations map[string]string) bool {
-	v, set := annotations[ReadOnlyAnnotation]
-	return set && v != "false"
+	value, marked := annotations[ReadOnlyAnnotation]
+	return marked && value != "false"
 }
 
 const (
