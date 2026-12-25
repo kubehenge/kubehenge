@@ -408,7 +408,7 @@ func (s *Settings) checkDiskSpace(inv *Inventory, f *Findings) {
 			where = ", shared by every node,"
 		}
 		if need := int64(count) * vmDiskGiB * gib; st.Avail < need {
-			diskShortage(&st, fmt.Sprintf("has %s free%s for %s of disks.", size(st.Avail), where, size(need)), f)
+			diskShortage(&st, fmt.Sprintf("has %s free%s for %s of disks.", freeSize(st.Avail), where, size(need)), f)
 		}
 		if st.Shared {
 			return
@@ -548,7 +548,11 @@ func checkNodeRoom(inv *Inventory, f *Findings, vms map[string]int) {
 		}
 		free, need := inv.Nodes[i].MaxMemory-inv.Nodes[i].Memory, int64(count)*vmMemoryMiB*mib
 		if free < need {
-			f.Errors = append(f.Errors, fmt.Sprintf("Node %s has %s memory free, and its %s need %s. Free memory there, or add nodes.", node, size(free), plural(count, "management VM"), size(need)))
+			verb := "need"
+			if count == 1 {
+				verb = "needs"
+			}
+			f.Errors = append(f.Errors, fmt.Sprintf("Node %s has %s memory free, and its %s %s %s. Free memory there, or add nodes.", node, freeSize(free), plural(count, "management VM"), verb, size(need)))
 		}
 	}
 }
@@ -708,6 +712,14 @@ func plural(n int, noun string) string {
 		return "1 " + noun
 	}
 	return fmt.Sprintf("%d %ss", n, noun)
+}
+
+// freeSize is size rounded down, so that too little free never reads as enough.
+func freeSize(b int64) string {
+	if b < gib {
+		return size(b)
+	}
+	return fmt.Sprintf("%.1f GiB", float64(b*10/gib)/10)
 }
 
 // size is a byte count in GiB with one decimal, or MiB below one GiB.
