@@ -570,7 +570,7 @@ export function ClusterDetail({
             cluster={shown}
             can={can}
             why={why}
-            clonable={canCreate !== false}
+            cloneable={canCreate !== false}
             headlamp={inHeadlamp}
             bundling={bundling}
             resume={<ResumeButton cluster={c} can={can} why={why} onResumed={close} onFailed={setResumeError} />}

@@ -20,7 +20,7 @@ export function ClusterActions({
   cluster: c,
   can,
   why,
-  clonable,
+  cloneable,
   headlamp,
   bundling,
   resume,
@@ -33,7 +33,7 @@ export function ClusterActions({
   can: boolean;
   why: string | undefined;
   /** Whether the user may create clusters, this one's settings copied. */
-  clonable: boolean;
+  cloneable: boolean;
   headlamp: string | undefined;
   bundling: boolean;
   resume: ReactNode;
@@ -89,7 +89,7 @@ export function ClusterActions({
           </MenuGroup>
         )}
         {!c.deleting &&
-          (clonable ? (
+          (cloneable ? (
             <Link className="button" to={clonePath(c)}>
               Clone…
             </Link>

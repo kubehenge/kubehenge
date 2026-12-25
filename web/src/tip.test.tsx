@@ -20,6 +20,8 @@ const rects = new Map([
 ]);
 const rectOf = (e: Element): DOMRect => rects.get(e.classList.item(0) ?? "") ?? new DOMRect(0, 440, 20, 20);
 
+const liftOf = (e: Element): number => e instanceof HTMLElement ? Number(e.style.marginBlockStart.replace("px", "")) : 0;
+
 const escape = (): KeyboardEvent => {
   const e = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
   fireEvent(document.body, e);
@@ -50,8 +52,7 @@ describe("an explanation", () => {
   it("opens in the same place the second time", () => {
     const top = vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function rect(this: Element) {
       const at = rectOf(this);
-      const lifted = this instanceof HTMLElement ? Number.parseFloat(this.style.marginBlockStart || "0") : 0;
-      return new DOMRect(at.x, at.y + lifted, at.width, at.height);
+      return new DOMRect(at.x, at.y + liftOf(this), at.width, at.height);
     });
     const tip = open();
     const toggle = screen.getByRole("button", { name: "About Distribution" });

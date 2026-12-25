@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type JSX } from "react";
 
-import { adminPath } from "./admin-views";
 import { createNeeds, GateButton } from "./blocked";
 import { backsUp, clonePath, clusterActions, clusterPath, intentPath, type Intent } from "./cluster-paths";
 import { FirstCluster } from "./FirstCluster";
@@ -20,7 +19,7 @@ import {
   type Group,
   type Standing,
 } from "./fleet";
-import { FleetNotices } from "./ManagementHealth";
+import { FleetNotices, ManagementLink } from "./ManagementHealth";
 import { score } from "./Palette";
 import { Link } from "./router";
 import type { Cluster, FleetHealth, Usage } from "./types";
@@ -79,7 +78,7 @@ function FleetList({ canCreate, canManage }: { canCreate: boolean | undefined; c
           <ReadError read={fleet.healthRead} readAt={fleet.healthRead.stale ? healthReadAt(fleet.health) : undefined} />
         )}
         <Clusters
-          clonable={!refused}
+          cloneable={!refused}
           clusters={shown}
           found={fleet?.health}
           failed={fleet?.healthRead.error !== undefined}
@@ -94,7 +93,7 @@ function FleetList({ canCreate, canManage }: { canCreate: boolean | undefined; c
     if (error !== undefined) {
       return canManage ? (
         <div className="pad unread">
-          <Link to={adminPath("management")}>Management cluster</Link>
+          <ManagementLink />
         </div>
       ) : null;
     }
@@ -272,12 +271,12 @@ function SortHeader({
 }
 
 function Clusters({
-  clonable,
+  cloneable,
   clusters,
   found,
   failed,
 }: {
-  clonable: boolean;
+  cloneable: boolean;
   clusters: Cluster[];
   found: Map<string, FleetHealth> | undefined;
   failed: boolean;
@@ -358,7 +357,7 @@ function Clusters({
         </div>
       ) : (
         <ClusterTable
-          clonable={clonable}
+          cloneable={cloneable}
           found={found}
           rows={rows.shown}
           silenced={silenced}
@@ -426,11 +425,11 @@ const rowIntents: ReadonlySet<Intent> = new Set(["scale", "pause", "resume", "ba
 function RowActions({
   cluster: c,
   label,
-  clonable,
+  cloneable,
 }: {
   cluster: Cluster;
   label: string;
-  clonable: boolean;
+  cloneable: boolean;
 }): JSX.Element | null {
   const actions = clusterActions(c).filter((a) => rowIntents.has(a.intent) && a.blocked === undefined);
   return actions.length === 0 && c.deleting ? null : (
@@ -441,7 +440,7 @@ function RowActions({
         </Link>
       ))}
       {!c.deleting &&
-        (clonable ? (
+        (cloneable ? (
           <Link className="button" to={clonePath(c)}>
             Clone…
           </Link>
@@ -453,7 +452,7 @@ function RowActions({
 }
 
 function ClusterTable({
-  clonable,
+  cloneable,
   found,
   rows,
   silenced,
@@ -461,7 +460,7 @@ function ClusterTable({
   sort,
   onSort,
 }: {
-  clonable: boolean;
+  cloneable: boolean;
   found: Map<string, FleetHealth> | undefined;
   rows: { cluster: Cluster; standing: Standing }[];
   silenced: ReadonlySet<string>;
@@ -556,7 +555,7 @@ function ClusterTable({
                   {age(c.created)}
                 </td>
                 <td className="fleet-menu">
-                  <RowActions cluster={c} label={shown} clonable={clonable} />
+                  <RowActions cluster={c} label={shown} cloneable={cloneable} />
                 </td>
               </tr>
             );

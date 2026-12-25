@@ -329,13 +329,18 @@ async function sendOnce(
 
 // request makes a call whose answer is JSON of type T. The server is the release this frontend came
 // with (noteRelease tells when it no longer is), so its answers have the types it declares.
-async function request<T>(method: string, path: string, body?: unknown, cancel?: AbortSignal): Promise<T> {
-  if (method !== "GET") {
-    return answerOf<T>(await send(method, path, { body }));
+async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+  if (method === "GET") {
+    return read<T>(path);
   }
+  return answerOf<T>(await send(method, path, { body }));
+}
+
+// read is a GET, which gives up after readDeadline or once cancel does.
+async function read<T>(path: string, cancel?: AbortSignal): Promise<T> {
   const d = deadline(cancel);
   try {
-    return await answerOf<T>(await send(method, path, { signal: d.signal }));
+    return await answerOf<T>(await send("GET", path, { signal: d.signal }));
   } catch (err) {
     throw d.signal.aborted ? new ApiError(0, noAnswer) : err;
   } finally {
@@ -690,7 +695,7 @@ export const api: Api = {
 
   classes: () => request("GET", "/api/classes"),
   clusters: () => request("GET", "/api/clusters"),
-  cluster: (ns, name, cancel) => request("GET", clusterPath(ns, name), undefined, cancel),
+  cluster: (ns, name, cancel) => read(clusterPath(ns, name), cancel),
   create: (req) => request("POST", "/api/clusters", req),
   checkCreate: (req) => request("POST", "/api/clusters?dryRun=All", req),
   checkNamespace: (name) => request("POST", `/api/namespaces/${encodeURIComponent(name)}?dryRun=All`),
