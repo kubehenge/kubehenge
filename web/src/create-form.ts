@@ -1051,16 +1051,6 @@ export function withBridgeNetwork(f: Form, net: BridgeNetwork | undefined, touch
 export const proposedBridge = (p: ClusterProposal | undefined): string =>
   p?.choices.find((c) => c.field === "bridge")?.value ?? "";
 
-// The proposal chooses for the default node OS, so kubeadm's version moves to one the chosen OS offers.
-function proposedVersion(chosen: string, proposed: string, offered: Versions | undefined, perOS: boolean): string {
-  const version = chosen || proposed;
-  const versions = offered?.versions ?? [];
-  if (!perOS || version === "" || versions.length === 0 || versions.includes(version)) {
-    return version;
-  }
-  return offered?.stable ?? versions[0] ?? "";
-}
-
 function proposedNetwork(
   f: Form,
   p: ClusterProposal | undefined,
@@ -1091,6 +1081,9 @@ export function withProposal(
   of: { offered: Versions | undefined; perOS: boolean; cls: ClusterClass | undefined },
 ): Form {
   const variables = p?.cluster.variables ?? {};
+  const offered = of.offered?.versions ?? [];
+  // A version the node OS chosen now has no template of gives way to the proposal's.
+  const dropped = of.perOS && offered.length > 0 && !offered.includes(f.version);
   const rancher = p !== undefined && record(variables["rancher"])["register"] !== false;
   const mirrors = records(variables["registryMirrors"]).map((m) => ({
     registry: text(m["registry"]) ?? "",
@@ -1100,7 +1093,7 @@ export function withProposal(
   return {
     ...f,
     ...proposedNetwork(f, p, kept, of.cls?.searchDomains ?? []),
-    version: proposedVersion(f.version, p?.cluster.version ?? "", of.offered, of.perOS),
+    version: (dropped ? "" : f.version) || (p?.cluster.version ?? ""),
     talosVersion: f.talosVersion || (text(variables["talosVersion"]) ?? ""),
     storage: f.storage || (text(variables["storage"]) ?? ""),
     rancherRegister: f.rancherRegister && (kept("rancherRegister") || rancher),

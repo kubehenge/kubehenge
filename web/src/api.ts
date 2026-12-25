@@ -442,6 +442,7 @@ export interface Api {
     distribution: string;
     bridge: string;
     namespace: string;
+    nodeOS?: string | undefined;
   }) => Promise<ClusterProposal>;
   /** checkNamespace asks whether clusters may go to a new namespace of this name, which it does not make. */
   checkNamespace: (name: string) => Promise<unknown>;

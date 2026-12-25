@@ -208,7 +208,9 @@ async function proposalOf(routes: Record<string, Route>, req: unknown): Promise<
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- a test's classes are what its route answers
   const classes = records(await get("/api/classes")) as unknown as ClusterClass[];
   const cls = classes.find((c) => c.distribution === distribution);
-  const offered = record(await get(`/api/versions/${distribution}`));
+  const nodeOS = str(asked["nodeOS"]);
+  const query = nodeOS === undefined ? "" : `?nodeOS=${nodeOS}`;
+  const offered = record(await get(`/api/versions/${distribution}${query}`));
   const { bridge, network } = await networkOf(get, cls, str(asked["bridge"]) ?? "");
   const storage = await storageOf(get, cls);
   const talos = await talosOf(get, distribution);

@@ -130,11 +130,67 @@ describe("the create wizard's proposed defaults", () => {
   });
 });
 
-describe("a proposed Kubernetes version the node OS has no template for", () => {
-  it("moves to one it has", () => {
-    const offered = { versions: ["v1.36.5", "v1.35.4"], stable: "v1.35.4" };
+const alma = { family: "almalinux", release: "10", title: "AlmaLinux 10", default: true };
+const rocky = { family: "rocky", release: "10", title: "Rocky Linux 10", default: false };
+const missing = "no kubeadm VM template on AlmaLinux 10 yet. An administrator builds it in Administration";
+const kubeadm = {
+  name: "kubehenge-kubeadm",
+  distribution: "kubeadm",
+  versionFormat: { pattern: String.raw`^v1\.\d+\.\d+$` },
+  variables: [{ name: "nodeOS", required: false, schema: { type: "object" } }, ...k3s.variables],
+  nodeOSes: [
+    { ...alma, mac: "selinux", noTemplate: missing },
+    { ...rocky, mac: "selinux" },
+  ],
+};
+
+describe("a default node OS without a template", () => {
+  it("is said on its field, and the rest is still proposed", async () => {
+    window.history.replaceState(null, "", "/clusters/new");
+    const calls = fakeServer({
+      "GET /api/session": { body: { user: "alice@pve", csrf: "c1" } },
+      "GET /api/classes": { body: [kubeadm] },
+      "GET /api/versions/kubeadm?nodeOS=almalinux-10": { body: { versions: [], error: missing } },
+      "GET /api/versions/kubeadm?nodeOS=rocky-10": { body: { versions: ["v1.36.5"] } },
+      "GET /api/clusters": { body: [] },
+      "GET /api/proxmox/storages": { body: [] },
+      "GET /api/proxmox/nodes": { body: [] },
+      "POST /api/clusters/proposal": {
+        body: {
+          ...proposalOf("", proposed.cluster.variables, "vmbr1"),
+          questions: [{ field: "nodeOS", question: missing }],
+        },
+      },
+    });
+    const user = userEvent.setup({ delay: null });
+    render(<App />);
+    await user.type(await screen.findByLabelText("Name"), "lab");
+    await waitFor(() => expect(screen.getByRole("option", { name: "kubeadm" })).toBeInTheDocument());
+    await user.selectOptions(screen.getByLabelText("Distribution"), kubeadm.name);
+    await waitFor(() =>
+      expect(calls.find((c) => c.key === "POST /api/clusters/proposal")?.body).toMatchObject({
+        nodeOS: "almalinux-10",
+      }),
+    );
+    await next(user);
+    expect(screen.getAllByText(/no kubeadm VM template on AlmaLinux 10 yet/iu)).not.toHaveLength(0);
+    expect(screen.queryByRole("button", { name: "Try now" })).not.toBeInTheDocument();
+
+    await user.selectOptions(screen.getByLabelText("Node OS"), "rocky-10");
+    await waitFor(() => expect(screen.getByRole("option", { name: /v1\.36\.5/u })).toBeInTheDocument());
+    await user.selectOptions(version(), "v1.36.5");
+    await next(user);
+    await waitFor(() => expect(screen.getByLabelText("Bridge")).toHaveValue("vmbr1"));
+    expect(screen.getByLabelText("Gateway")).toHaveValue("10.1.0.1");
+  });
+});
+
+describe("a chosen Kubernetes version the node OS has no template for", () => {
+  it("gives way to the proposal's", () => {
+    const offered = { versions: ["v1.35.4"] };
     const of = { offered, perOS: true, cls: undefined };
-    const form = withProposal(newForm(), proposalOf("v1.37.1", {}, ""), () => false, of);
+    const chosen = { ...newForm(), version: "v1.36.5" };
+    const form = withProposal(chosen, proposalOf("v1.35.4", {}, ""), () => false, of);
     expect(form.version).toBe("v1.35.4");
   });
 });

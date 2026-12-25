@@ -376,6 +376,7 @@ function useProposal(
     namespaces: string[];
     bridgeOptions: Bridge[];
     talos: ReturnType<typeof useClassTalos>;
+    nodeOS: string | undefined;
   },
 ): {
   proposal: ClusterProposal | undefined;
@@ -391,8 +392,9 @@ function useProposal(
   // A typed bridge changes with each key, and each question probes hosts.
   const wait = of.bridgeOptions.length === 0 && chosenBridge !== "" ? probeAfter : 0;
   const templates = of.talos?.templates.join() ?? "";
+  const { nodeOS } = of;
   const [attempt, setAttempt] = useState(0);
-  const key = [distribution, chosenBridge, namespace, templates, attempt].join(" ");
+  const key = [distribution, chosenBridge, namespace, nodeOS, templates, attempt].join(" ");
   const [answer, setAnswer] = useState<{
     key: string;
     distribution: string;
@@ -404,7 +406,13 @@ function useProposal(
     async function ask(d: string): Promise<void> {
       try {
         // The name changes no default, so any valid one asks.
-        const proposal = await api.proposeCluster({ name: "cluster", distribution: d, bridge: chosenBridge, namespace });
+        const proposal = await api.proposeCluster({
+          name: "cluster",
+          distribution: d,
+          bridge: chosenBridge,
+          namespace,
+          nodeOS,
+        });
         if (current) {
           setAnswer({ key, distribution: d, proposal });
         }
@@ -424,7 +432,7 @@ function useProposal(
       current = false;
       clearTimeout(timer);
     };
-  }, [distribution, chosenBridge, namespace, wait, key]);
+  }, [distribution, chosenBridge, namespace, nodeOS, wait, key]);
   // The last answer stays while the next is asked for, so that no field empties in between.
   const last = answer !== undefined && answer.distribution === distribution ? answer : undefined;
   return {
@@ -599,7 +607,7 @@ export function CreateCluster({
   // bridge is typed in.
   const bridgeOptions = offeredBridges(bridgesByNode, classBridges(cls));
   const usableStorages = offeredStorages(storages, classStorages(cls));
-  const proposed = useProposal(entered, { cls, block: createBlock, namespaces, bridgeOptions, talos });
+  const proposed = useProposal(entered, { cls, block: createBlock, namespaces, bridgeOptions, talos, nodeOS: kubeadmOS });
   const { bridge } = proposed;
   // A VLAN's network is not the one a node reports on the bridge.
   const { net, network, network6, node } = filled(entered.vlan)
