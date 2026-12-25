@@ -55,3 +55,15 @@ func TestDemoAnswersTheSetupCheck(t *testing.T) {
 		t.Errorf("POST /api/setup/check: %d %s, want the check's answer", rec.Code, rec.Body)
 	}
 }
+
+// The wizard's defaults are a proposal, which only reads.
+func TestDemoAnswersAProposal(t *testing.T) {
+	t.Parallel()
+	_, b := newDemo(t)
+	b.signIn()
+	var proposal proposalView
+	decodeDemo(t, b.do(http.MethodPost, "/api/clusters/proposal", `{"name":"fresh","distribution":"k3s"}`), &proposal)
+	if proposal.Cluster.Version == "" || proposal.Cluster.ControlPlaneReplicas == 0 {
+		t.Errorf("the demo proposes %+v", proposal.Cluster)
+	}
+}

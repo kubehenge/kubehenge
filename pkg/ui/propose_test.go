@@ -5,8 +5,13 @@ import (
 	"net/http"
 	"net/netip"
 	"slices"
+	"strings"
 	"testing"
 
+	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	"github.com/kubehenge/kubehenge/pkg/provisioner"
 	"github.com/kubehenge/kubehenge/pkg/pve"
 )
 
@@ -95,6 +100,51 @@ func TestProposalAsksForAddressesWhenNoneIsFree(t *testing.T) {
 	v := propose(t, b, `,"endpoint":"10.0.0.20","addresses":["10.0.0.21-10.0.0.29"]`)
 	if len(v.Questions) != 0 || string(v.Cluster.Variables["controlPlaneEndpoint"]) != `"10.0.0.20"` {
 		t.Errorf("answered: %+v", v.Questions)
+	}
+}
+
+func TestProposalAsksAboutAMissingTemplateAndAnswersTheRest(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.accounts.nodes = []pve.Node{{Node: "pve1", Online: true, MaxMemory: 256 << 30}}
+	h.accounts.bridgeList = []pve.Bridge{{Bridge: "vmbr0", Node: "pve1", CIDR: "10.0.0.5/24", Gateway: "10.0.0.1"}}
+	h.server.Probe = (&answeringOn{}).probe
+	class := &clusterv1.ClusterClass{}
+	if err := h.kube.Get(t.Context(), client.ObjectKey{Namespace: "kubehenge-system", Name: "kubehenge-rke2"}, class); err != nil {
+		t.Fatal(err)
+	}
+	class.Annotations[provisioner.NodeOSTemplatesAnnotation] = "rocky-10"
+	if err := h.kube.Update(t.Context(), class); err != nil {
+		t.Fatal(err)
+	}
+	b := h.browser()
+	b.signIn("dev@pve")
+	v := propose(t, b, "")
+	if !slices.Equal(asked(&v), []string{"nodeOS"}) || !strings.Contains(v.Questions[0].Question, "no RKE2 VM template on AlmaLinux 10") {
+		t.Fatalf("questions = %+v", v.Questions)
+	}
+	if v.Cluster.Version != "v1.36.5+rke2r1" || v.Cluster.Variables["network"] == nil {
+		t.Errorf("proposal = %+v", v.Cluster)
+	}
+}
+
+func TestProposalTakesAVersionTheNodeOSHasATemplateFor(t *testing.T) {
+	t.Parallel()
+	class := &clusterv1.ClusterClass{Namespace: "kubehenge-system", Name: "kubehenge-kubeadm", Annotations: map[string]string{
+		provisioner.KubeadmVersionsAnnotation: `{"almalinux-10":["v1.37.1"],"rocky-10":["v1.36.5"]}`,
+	}, Spec: clusterv1.ClusterClassSpec{Variables: []clusterv1.ClusterClassVariable{{Name: "nodeOS"}}}}
+	h := newHarness(t, class)
+	h.server.Probe = (&answeringOn{}).probe
+	b := h.browser()
+	b.signIn("dev@pve")
+	rec := b.do("POST", "/api/clusters/proposal", `{"name":"web","distribution":"kubeadm","nodeOS":"rocky-10"}`)
+	expect(t, rec, http.StatusOK)
+	var v proposalView
+	if err := json.Unmarshal(rec.Body.Bytes(), &v); err != nil {
+		t.Fatal(err)
+	}
+	if v.Cluster.Version != "v1.36.5" || !strings.Contains(string(v.Cluster.Variables["nodeOS"]), "rocky") {
+		t.Errorf("proposal = %+v", v.Cluster)
 	}
 }
 

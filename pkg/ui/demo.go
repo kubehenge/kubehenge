@@ -242,7 +242,7 @@ type demoState struct {
 }
 
 // demoGuard marks every answer as the demo's, signs in whoever opens it, and refuses every change.
-// Reads that are sent as POSTs pass: free addresses, a change's plan and a dry run of a creation.
+// Reads that are sent as POSTs pass: free addresses, a proposal, a change's plan and a dry run of a creation.
 func (s *Server) demoGuard(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set(demoHeader, "1")
@@ -271,7 +271,7 @@ func demoRead(r *http.Request) bool {
 	case r.Method != http.MethodPost:
 		return false
 	case p == "/api/release-pins/check", p == "/api/setup/time-zone", p == "/api/setup/site-ca-roll",
-		p == "/api/setup/check":
+		p == "/api/setup/check", p == "/api/clusters/proposal":
 		return true
 	case p == "/api/clusters":
 		return r.URL.Query().Get("dryRun") == "All"

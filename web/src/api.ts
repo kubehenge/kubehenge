@@ -12,6 +12,7 @@ import type {
   Cluster,
   ClusterBackups,
   ClusterClass,
+  ClusterProposal,
   ClusterHealth,
   ClusterRef,
   RemovedCluster,
@@ -435,6 +436,14 @@ export interface Api {
   create: (req: CreateRequest) => Promise<Cluster>;
   /** checkCreate has the API server check a cluster without creating it, and gives it as YAML to apply. */
   checkCreate: (req: CreateRequest) => Promise<CreateCheck>;
+  /** proposeCluster asks for a new cluster's defaults. It writes nothing. */
+  proposeCluster: (req: {
+    name: string;
+    distribution: string;
+    bridge: string;
+    namespace: string;
+    nodeOS?: string | undefined;
+  }) => Promise<ClusterProposal>;
   /** checkNamespace asks whether clusters may go to a new namespace of this name, which it does not make. */
   checkNamespace: (name: string) => Promise<unknown>;
   /** makeNamespace has the controller make a new namespace for clusters, and waits for it. */
@@ -690,6 +699,7 @@ export const api: Api = {
   cluster: (ns, name) => request("GET", clusterPath(ns, name)),
   create: (req) => request("POST", "/api/clusters", req),
   checkCreate: (req) => request("POST", "/api/clusters?dryRun=All", req),
+  proposeCluster: (req) => request("POST", "/api/clusters/proposal", req),
   checkNamespace: (name) => request("POST", `/api/namespaces/${encodeURIComponent(name)}?dryRun=All`),
   makeNamespace: (name) => request("POST", `/api/namespaces/${encodeURIComponent(name)}`),
   change: (c, req) =>
