@@ -543,10 +543,48 @@ const settingsHeader = "X-Kubehenge-Settings"
 // settingsChanged answers a save made against settings someone has saved over since.
 const settingsChanged = "the management settings changed meanwhile. Reload and try again"
 
+func (s *Server) setupChecks(w http.ResponseWriter, r *http.Request, u user, settings *appliance.Settings) (appliance.Findings, []string, bool) {
+	a := s.Appliance
+	if a == nil {
+		writeError(w, http.StatusNotFound, notManaged)
+		return appliance.Findings{}, nil, false
+	}
+	// The interface never had the proxy's password, so it comes back empty unless typed anew.
+	settings.KeepsProxySecret(a.SavedSettings())
+	releasing := a.ReleasesHA(settings)
+	if !s.require(w, r, u, "/", runPrivileges(settings.ProxmoxHA || releasing, settings.EtcdRestore)...) {
+		return appliance.Findings{}, nil, false
+	}
+	inUse, err := s.droppedInUse(r.Context(), settings)
+	switch {
+	case err != nil:
+		s.kubeError(w, r, err)
+		return appliance.Findings{}, nil, false
+	case inUse != "":
+		writeError(w, http.StatusConflict, inUse)
+		return appliance.Findings{}, nil, false
+	}
+	findings, placed, err := s.setupPreflight(r.Context(), u, settings)
+	if err != nil {
+		s.writeSetupError(w, r, err)
+		return appliance.Findings{}, nil, false
+	}
+	if len(findings.Errors) > 0 {
+		writeError(w, http.StatusUnprocessableEntity, strings.Join(findings.Errors, " "))
+		return appliance.Findings{}, nil, false
+	}
+	if settings.Moves(placed) && !s.require(w, r, u, "/pool/"+managementPool, migratePrivilege) {
+		return appliance.Findings{}, nil, false
+	}
+	return findings, placed, true
+}
+
+const notManaged = "this interface does not manage its management cluster"
+
 func (s *Server) setup(w http.ResponseWriter, r *http.Request, u user) {
 	a := s.Appliance
 	if a == nil {
-		writeError(w, http.StatusNotFound, "this interface does not manage its management cluster")
+		writeError(w, http.StatusNotFound, notManaged)
 		return
 	}
 	var req struct {
@@ -556,31 +594,8 @@ func (s *Server) setup(w http.ResponseWriter, r *http.Request, u user) {
 	if !readJSON(w, r, &req) {
 		return
 	}
-	// The interface never had the proxy's password, so it comes back empty unless typed anew.
-	req.Settings.KeepsProxySecret(a.SavedSettings())
-	releasing := a.ReleasesHA(&req.Settings)
-	if !s.require(w, r, u, "/", runPrivileges(req.Settings.ProxmoxHA || releasing, req.Settings.EtcdRestore)...) {
-		return
-	}
-	inUse, err := s.droppedInUse(r.Context(), &req.Settings)
-	switch {
-	case err != nil:
-		s.kubeError(w, r, err)
-		return
-	case inUse != "":
-		writeError(w, http.StatusConflict, inUse)
-		return
-	}
-	findings, placed, err := s.setupPreflight(r.Context(), u, &req.Settings)
-	if err != nil {
-		s.writeSetupError(w, r, err)
-		return
-	}
-	if len(findings.Errors) > 0 {
-		writeError(w, http.StatusUnprocessableEntity, strings.Join(findings.Errors, " "))
-		return
-	}
-	if req.Settings.Moves(placed) && !s.require(w, r, u, "/pool/"+managementPool, migratePrivilege) {
+	_, placed, ok := s.setupChecks(w, r, u, &req.Settings)
+	if !ok {
 		return
 	}
 	// The run needs the whole of a ticket's life, so it gets a new one rather than the session's.

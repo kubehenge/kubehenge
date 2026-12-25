@@ -159,11 +159,24 @@ func (s *Server) unsilenceMachine(w http.ResponseWriter, r *http.Request, u user
 	s.setSilence(w, r, u, c, m, false)
 }
 
+func refuseSilenceDeleting(w http.ResponseWriter, c *clusterv1.Cluster) bool {
+	return !c.DeletionTimestamp.IsZero() && refuse(w, beingDeleted)
+}
+
+func (s *Server) silenceValue(w http.ResponseWriter, r *http.Request, u user, c *clusterv1.Cluster, q silenceRequest) (string, bool) {
+	list := readMachines(r.Context(), u.kube, c)
+	text, err := q.value(provisioner.ChangeRunning(list, s.now()), s.now())
+	if err != nil {
+		writeError(w, http.StatusUnprocessableEntity, err.Error())
+		return "", false
+	}
+	return text, true
+}
+
 // setSilence writes or removes the silence annotation of obj. The controller's reconciler, which
 // the admission webhooks guard too, does the rest the same for kubectl and the CLI.
 func (s *Server) setSilence(w http.ResponseWriter, r *http.Request, u user, c *clusterv1.Cluster, obj client.Object, on bool) { //nolint:revive // one path for set and clear
-	if !c.DeletionTimestamp.IsZero() {
-		writeError(w, http.StatusConflict, beingDeleted)
+	if refuseSilenceDeleting(w, c) {
 		return
 	}
 	var value any
@@ -172,10 +185,8 @@ func (s *Server) setSilence(w http.ResponseWriter, r *http.Request, u user, c *c
 		if !readJSON(w, r, &q) {
 			return
 		}
-		list := readMachines(r.Context(), u.kube, c)
-		text, err := q.value(provisioner.ChangeRunning(list, s.now()), s.now())
-		if err != nil {
-			writeError(w, http.StatusUnprocessableEntity, err.Error())
+		text, ok := s.silenceValue(w, r, u, c, q)
+		if !ok {
 			return
 		}
 		value = text

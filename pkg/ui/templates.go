@@ -483,26 +483,42 @@ func (s *Server) signedRelease(w http.ResponseWriter, r *http.Request, distribut
 	return note, true
 }
 
+type templateBuild struct {
+	builder  templates.Builder
+	template templates.Template
+	note     string
+}
+
+func (s *Server) buildable(w http.ResponseWriter, r *http.Request, u user, req *templateRequest) (*templateBuild, bool) {
+	if !s.templatesReady(w, r, u) {
+		return nil, false
+	}
+	b, t, err := req.builder()
+	if err != nil {
+		writeError(w, http.StatusUnprocessableEntity, err.Error())
+		return nil, false
+	}
+	note, signed := s.signedRelease(w, r, req.Distribution, req.KubernetesVersion)
+	if !signed {
+		return nil, false
+	}
+	return &templateBuild{builder: b, template: t, note: note}, true
+}
+
 func (s *Server) createTemplate(w http.ResponseWriter, r *http.Request, u user) {
 	var req templateRequest
 	if !readJSON(w, r, &req) {
 		return
 	}
-	if !s.templatesReady(w, r, u) {
+	build, ok := s.buildable(w, r, u, &req)
+	if !ok {
 		return
 	}
-	b, t, err := req.builder()
-	if err != nil {
-		writeError(w, http.StatusUnprocessableEntity, err.Error())
-		return
-	}
-	note, signed := s.signedRelease(w, r, req.Distribution, req.KubernetesVersion)
-	if !signed {
-		return
-	}
+	b, t, note := build.builder, build.template, build.note
 	// Each build is a template of its own, which clusters move to inside their windows. A Talos
 	// release's template is made once: its nodes take updates as Talos releases.
 	if t.Refreshed() {
+		var err error
 		if t, err = t.Build(s.now()); err != nil {
 			writeError(w, http.StatusInternalServerError, err.Error())
 			return
@@ -553,56 +569,64 @@ func (s *Server) offerTemplates(ctx context.Context, ticket *pve.Ticket, name st
 	}
 }
 
-// rollOutTemplate moves the clusters that clone from a build's line and run an older build to it
-// now, as the scheduled refresh does inside their windows: it asks the upgrader, which moves each
-// once it is settled.
-func (s *Server) rollOutTemplate(w http.ResponseWriter, r *http.Request, u user) {
+func (s *Server) rollable(w http.ResponseWriter, r *http.Request, u user) (*templateView, provisioner.RolloutPlan, *rolloutView) {
 	vmid, err := strconv.Atoi(r.PathValue("vmid"))
 	if err != nil || vmid <= 0 {
 		writeError(w, http.StatusNotFound, "no such template")
-		return
+		return nil, provisioner.RolloutPlan{}, nil
 	}
 	if s.refuseUnanswered(w, r, s.currentKube()) {
-		return
+		return nil, provisioner.RolloutPlan{}, nil
 	}
 	if !s.templatesReady(w, r, u) {
-		return
+		return nil, provisioner.RolloutPlan{}, nil
 	}
 	list, _, err := s.templates(r.Context(), u.ticket)
 	if err != nil {
 		s.proxmoxError(w, r, err)
-		return
+		return nil, provisioner.RolloutPlan{}, nil
 	}
 	i := slices.IndexFunc(list, func(t templateView) bool { return t.VMID == vmid })
 	if i < 0 {
 		writeError(w, http.StatusNotFound, "no such template")
-		return
+		return nil, provisioner.RolloutPlan{}, nil
 	}
 	state, err := s.refreshState(r.Context(), s.currentKube())
 	if err != nil {
 		s.kubeError(w, r, err)
-		return
+		return nil, provisioner.RolloutPlan{}, nil
 	}
 	// Whether the build is older is the controller's record, which listTemplates reads too.
 	older, err := provisioner.OlderBuilds(r.Context(), s.currentKube(), s.ClassNamespace)
 	if err != nil {
 		s.kubeError(w, r, err)
-		return
+		return nil, provisioner.RolloutPlan{}, nil
 	}
 	t := &list[i]
 	t.Older = t.Built != nil && slices.ContainsFunc(older[templates.LineKey(t.Tags)], t.Built.Equal)
 	if t.Built == nil || t.Older || t.Unused {
 		writeError(w, http.StatusConflict, "no cluster moves to "+t.Name)
-		return
+		return nil, provisioner.RolloutPlan{}, nil
 	}
 	plan, err := s.rolloutPlan(r.Context(), t, state.soak())
 	if err != nil {
 		s.kubeError(w, r, err)
-		return
+		return nil, provisioner.RolloutPlan{}, nil
 	}
 	view := rolloutOf(plan)
 	if view == nil || view.Why != "" {
 		writeError(w, http.StatusConflict, cmp.Or(rolloutWhy(view), "no cluster clones from "+t.Line))
+		return nil, provisioner.RolloutPlan{}, nil
+	}
+	return t, plan, view
+}
+
+// rollOutTemplate moves the clusters that clone from a build's line and run an older build to it
+// now, as the scheduled refresh does inside their windows: it asks the upgrader, which moves each
+// once it is settled.
+func (s *Server) rollOutTemplate(w http.ResponseWriter, r *http.Request, u user) {
+	t, plan, view := s.rollable(w, r, u)
+	if view == nil {
 		return
 	}
 	if err := provisioner.RequestRollout(r.Context(), s.currentKube(), plan.Move, t.Build); err != nil {
@@ -620,43 +644,51 @@ func rolloutWhy(v *rolloutView) string {
 	return v.Why
 }
 
-func (s *Server) deleteTemplate(w http.ResponseWriter, r *http.Request, u user) {
+func (s *Server) deletableTemplate(w http.ResponseWriter, r *http.Request, u user) (*templateView, bool) {
 	vmid, err := strconv.Atoi(r.PathValue("vmid"))
 	if err != nil || vmid <= 0 {
 		writeError(w, http.StatusNotFound, "no such template")
-		return
+		return nil, false
 	}
 	if !s.templatesReady(w, r, u) {
-		return
+		return nil, false
 	}
 	list, _, err := s.templates(r.Context(), u.ticket)
 	if err != nil {
 		s.proxmoxError(w, r, err)
-		return
+		return nil, false
 	}
 	i := slices.IndexFunc(list, func(t templateView) bool { return t.VMID == vmid })
 	if i < 0 {
 		writeError(w, http.StatusNotFound, "no such template")
-		return
+		return nil, false
 	}
 	state, err := s.refreshState(r.Context(), s.currentKube())
 	if err != nil {
 		s.kubeError(w, r, err)
-		return
+		return nil, false
 	}
 	needs, err := s.templateNeeds(r.Context(), list, state.soak())
 	if err != nil {
 		s.kubeError(w, r, err)
-		return
+		return nil, false
 	}
 	if c := needs.of(list[i].Tags); c != "" {
 		writeError(w, http.StatusConflict, fmt.Sprintf("%s is still used by %s", list[i].Name, c))
+		return nil, false
+	}
+	return &list[i], true
+}
+
+func (s *Server) deleteTemplate(w http.ResponseWriter, r *http.Request, u user) {
+	t, ok := s.deletableTemplate(w, r, u)
+	if !ok {
 		return
 	}
-	if err := s.Accounts.DeleteVM(r.Context(), u.ticket, list[i].Node, vmid); err != nil {
+	if err := s.Accounts.DeleteVM(r.Context(), u.ticket, t.Node, t.VMID); err != nil {
 		s.proxmoxError(w, r, err)
 		return
 	}
-	s.Log.InfoContext(r.Context(), "deleted template", "user", u.ticket.Username, "template", list[i].Name, "vmid", vmid)
+	s.Log.InfoContext(r.Context(), "deleted template", "user", u.ticket.Username, "template", t.Name, "vmid", t.VMID)
 	w.WriteHeader(http.StatusNoContent)
 }

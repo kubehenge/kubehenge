@@ -239,6 +239,42 @@ type etcdRestoreRequest struct {
 	Confirm  string `json:"confirm"`
 }
 
+func (s *Server) etcdRestorable(w http.ResponseWriter, r *http.Request, u user, c *clusterv1.Cluster, name string) (*provisioner.EtcdSnapshot, bool) {
+	if msg := restoreRefusal(c); msg != "" {
+		writeError(w, http.StatusConflict, msg)
+		return nil, false
+	}
+	automatic, err := s.automaticRestore(r.Context(), u, c)
+	if err != nil {
+		s.kubeError(w, r, err)
+		return nil, false
+	}
+	if !automatic {
+		writeError(w, http.StatusConflict, "automatic restore is off. Restore by hand as the steps say")
+		return nil, false
+	}
+	snapshot, ok := s.findSnapshot(w, r, u, c, name)
+	if !ok {
+		return nil, false
+	}
+	if err := provisioner.Restorable(c, snapshot); err != nil {
+		writeError(w, http.StatusConflict, err.Error())
+		return nil, false
+	}
+	return snapshot, true
+}
+
+// listSnapshots lists a cluster's etcd snapshots on the target.
+func (s *Server) listSnapshots(ctx context.Context, u user, c *clusterv1.Cluster, target string) ([]provisioner.EtcdSnapshot, error) {
+	ctx, cancel := context.WithTimeout(ctx, etcdStoreTimeout)
+	defer cancel()
+	t, err := s.etcdTarget(ctx, u, c, target)
+	if err != nil {
+		return nil, err
+	}
+	return provisioner.ListEtcdSnapshots(ctx, t.Store, t.Folder) //nolint:wrapcheck // findSnapshot answers it as it is
+}
+
 // restoreEtcd asks the controller to restore the cluster's etcd from a snapshot, through the guest
 // agent. It needs Sys.Modify on the cluster's pool: the restore takes every object of the cluster
 // back to the snapshot.
@@ -251,25 +287,8 @@ func (s *Server) restoreEtcd(w http.ResponseWriter, r *http.Request, u user) {
 	if !readJSON(w, r, &req) || !confirmed(w, c, req.Confirm) {
 		return
 	}
-	if msg := restoreRefusal(c); msg != "" {
-		writeError(w, http.StatusConflict, msg)
-		return
-	}
-	automatic, err := s.automaticRestore(r.Context(), u, c)
-	if err != nil {
-		s.kubeError(w, r, err)
-		return
-	}
-	if !automatic {
-		writeError(w, http.StatusConflict, "automatic restore is off. Restore by hand as the steps say")
-		return
-	}
-	snapshot, ok := s.findSnapshot(w, r, u, c, req.Snapshot)
+	snapshot, ok := s.etcdRestorable(w, r, u, c, req.Snapshot)
 	if !ok {
-		return
-	}
-	if err := provisioner.Restorable(c, snapshot); err != nil {
-		writeError(w, http.StatusConflict, err.Error())
 		return
 	}
 	settings, _ := provisioner.EtcdSnapshotsOf(c)
@@ -288,13 +307,7 @@ func (s *Server) findSnapshot(w http.ResponseWriter, r *http.Request, u user, c 
 	if !ok {
 		return nil, false
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), etcdStoreTimeout)
-	defer cancel()
-	t, err := s.etcdTarget(ctx, u, c, target)
-	var all []provisioner.EtcdSnapshot
-	if err == nil {
-		all, err = provisioner.ListEtcdSnapshots(ctx, t.Store, t.Folder)
-	}
+	all, err := s.listSnapshots(r.Context(), u, c, target)
 	if errors.Is(err, provisioner.ErrVolumeAsleep) {
 		writeError(w, http.StatusConflict, "the backup volume is waking. Try again in a minute")
 		return nil, false

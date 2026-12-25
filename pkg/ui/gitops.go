@@ -79,24 +79,34 @@ func (s *Server) deployKey(w http.ResponseWriter, r *http.Request, u user) {
 	}
 }
 
-// rotateDeployKey replaces the cluster's deploy key. Like the admin kubeconfig, a key reaches as
-// far into the cluster as its repository does, so it needs Sys.Modify on the pool.
-func (s *Server) rotateDeployKey(w http.ResponseWriter, r *http.Request, u user) {
+const noDeployKeyYet = "the cluster has no deploy key yet. It is made once GitOps is applied"
+
+func (s *Server) rotatable(w http.ResponseWriter, r *http.Request, u user) (*clusterv1.Cluster, *provisioner.GitOps, bool) {
 	c, _, ok := s.cluster(w, r, u, privSee, privKubeconfig)
 	if !ok {
-		return
+		return nil, nil, false
 	}
 	if !c.DeletionTimestamp.IsZero() {
 		writeError(w, http.StatusConflict, provisioner.ClusterBeingDeleted)
-		return
+		return nil, nil, false
 	}
 	g := deployKeyOf(w, c)
 	if g == nil {
+		return nil, nil, false
+	}
+	return c, g, true
+}
+
+// rotateDeployKey replaces the cluster's deploy key. Like the admin kubeconfig, a key reaches as
+// far into the cluster as its repository does, so it needs Sys.Modify on the pool.
+func (s *Server) rotateDeployKey(w http.ResponseWriter, r *http.Request, u user) {
+	c, g, ok := s.rotatable(w, r, u)
+	if !ok {
 		return
 	}
 	if err := provisioner.RotateDeployKey(r.Context(), u.kube, c.Namespace, c.Name); err != nil {
 		if errors.Is(err, provisioner.ErrNoDeployKey) {
-			writeError(w, http.StatusConflict, "the cluster has no deploy key yet. It is made once GitOps is applied")
+			writeError(w, http.StatusConflict, noDeployKeyYet)
 			return
 		}
 		s.kubeError(w, r, err)
@@ -111,7 +121,7 @@ func (s *Server) showDeployKey(w http.ResponseWriter, r *http.Request, u user, c
 	secret := &corev1.Secret{}
 	if err := u.kube.Get(r.Context(), client.ObjectKey{Namespace: c.Namespace, Name: provisioner.GitOpsSecretName(c.Name)}, secret); err != nil {
 		if apierrors.IsNotFound(err) {
-			writeError(w, http.StatusConflict, "the cluster has no deploy key yet. It is made once GitOps is applied")
+			writeError(w, http.StatusConflict, noDeployKeyYet)
 			return
 		}
 		s.kubeError(w, r, err)
