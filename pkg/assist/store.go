@@ -2,8 +2,6 @@ package assist
 
 import (
 	"context"
-	"crypto/aes"
-	"crypto/cipher"
 	"crypto/rand"
 	"encoding/json"
 	"errors"
@@ -11,27 +9,33 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"time"
 
 	"github.com/kubehenge/kubehenge/pkg/appliance"
+	"github.com/kubehenge/kubehenge/pkg/seal"
 )
 
 const (
-	sealKeySize    = 32
 	counterTimeout = 10 * time.Second
+	// retryPause keeps a dead disk or management cluster from being tried by every call.
+	retryPause = 30 * time.Second
 )
 
 // grantsSealing binds the sealed file to its use, so that no other sealed value opens as it.
 var grantsSealing = []byte("kubehenge assistant grants")
 
-// ErrCounter says that the change is on disk but its counter was not kept elsewhere.
+// ErrCounter says that the change is on disk but its counter was not kept elsewhere. A change that
+// was not written never answers it.
 var ErrCounter = errors.New("the grants' counter was not kept")
 
 // Counter keeps the sealed file's counter somewhere a restore of the appliance does not reach.
 type Counter interface {
 	// Kept is the counter last kept, zero when none was.
 	Kept(ctx context.Context) (uint64, error)
+	// Keep never lowers the counter: it refuses an n below the value it reads, in one write with
+	// that read.
 	Keep(ctx context.Context, n uint64) error
 }
 
@@ -57,8 +61,11 @@ type Store struct {
 	mu    sync.Mutex
 	state *contents
 	key   []byte
-	// unsaved is set while memory holds what the file or the counter does not.
-	unsaved bool
+	// unsaved is set while the file lacks an ending or a lowering that memory holds.
+	unsaved   bool
+	uncounted bool
+	failed    time.Time
+	dropped   []Dropped
 }
 
 // NewStore keeps the grants in dir and their key in keyDir, a volume that backups leave out. It
@@ -107,9 +114,18 @@ func (s *Store) use(ctx context.Context, f func(*contents) (noted bool)) error {
 	})
 }
 
-// change edits a copy of the grants and saves it. A change that narrows holds in memory even when
-// it cannot be written.
-func (s *Store) change(ctx context.Context, narrows bool, edit func(*contents) (bool, error)) error { //nolint:revive // flag-parameter: narrows says what a failed write leaves in memory
+// effect is what an edit does to what the grants allow.
+type effect int
+
+const (
+	unchanged effect = iota
+	widens
+	// narrows holds in memory even when it cannot be written.
+	narrows
+)
+
+// change edits a copy of the grants and saves it.
+func (s *Store) change(ctx context.Context, edit func(*contents) (effect, error)) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if err := s.load(ctx); err != nil {
@@ -120,32 +136,41 @@ func (s *Store) change(ctx context.Context, narrows bool, edit func(*contents) (
 		return fmt.Errorf("copying the grants: %w", err)
 	}
 	var next contents
-	if err := json.Unmarshal(raw, &next); err != nil {
+	if err = json.Unmarshal(raw, &next); err != nil {
 		return fmt.Errorf("copying the grants: %w", err)
 	}
-	changed, err := edit(&next)
-	if err != nil || !changed && !s.unsaved {
+	did, err := edit(&next)
+	if err != nil || did == unchanged && !s.unsaved {
 		return err
 	}
 	next.Counter++
 	if err := s.write(&next); err != nil {
-		if narrows {
+		s.failed = s.now()
+		if did == narrows {
 			s.state, s.unsaved = &next, true
 		}
 		return err
 	}
-	s.state = &next
-	err = s.keep(ctx, next.Counter)
-	s.unsaved = err != nil
-	return err
+	s.state, s.unsaved = &next, false
+	return s.keep(ctx)
 }
 
-// load reads the file and holds it against the counter. The file is written before the counter, so
-// one that is ahead is from a crash between the two, and one that is behind was restored.
+// load reads the grants once. Each call also drops the grants past their end date and tries again
+// what a failed write left out.
 func (s *Store) load(ctx context.Context) error {
-	if s.state != nil {
-		return nil
+	if s.state == nil {
+		if err := s.start(ctx); err != nil {
+			return err
+		}
 	}
+	s.expire()
+	s.retry(ctx)
+	return nil
+}
+
+// start reads the file and holds it against the counter. The file is written before the counter, so
+// one that is ahead is from a crash between the two, and one that is behind was restored.
+func (s *Store) start(ctx context.Context) error {
 	bounded, cancel := context.WithTimeout(ctx, counterTimeout)
 	defer cancel()
 	kept, err := s.counter.Kept(bounded)
@@ -162,13 +187,40 @@ func (s *Store) load(ctx context.Context) error {
 			return err
 		}
 	}
-	if c.Counter > kept {
-		if err := s.keep(ctx, c.Counter); err != nil {
-			return err
-		}
-	}
 	s.state = c
+	if c.Counter > kept {
+		_ = s.keep(ctx) // retry tries it again
+	}
 	return nil
+}
+
+func (s *Store) expire() {
+	now := s.now()
+	s.state.Grants = slices.DeleteFunc(s.state.Grants, func(r *record) bool {
+		if now.Before(r.Ends) {
+			return false
+		}
+		s.dropped = append(s.dropped, Dropped{Grant: r.clone(), PVEToken: string(r.PVE)})
+		s.unsaved = true
+		return true
+	})
+}
+
+func (s *Store) retry(ctx context.Context) {
+	if !s.unsaved && !s.uncounted {
+		return
+	}
+	if since := s.now().Sub(s.failed); since >= 0 && since < retryPause {
+		return
+	}
+	if s.unsaved {
+		if err := s.write(s.state); err != nil {
+			s.failed = s.now()
+			return
+		}
+		s.unsaved = false
+	}
+	_ = s.keep(ctx) // tried again after the pause
 }
 
 // fromDisk reads the key, made anew when there is none, and the grants. why says what makes them
@@ -194,8 +246,8 @@ func (s *Store) fromDisk(kept uint64) (*contents, string, error) {
 			why = "older than its counter"
 		}
 	}
-	if len(key) != sealKeySize {
-		key = make([]byte, sealKeySize)
+	if len(key) != seal.KeySize {
+		key = make([]byte, seal.KeySize)
 		_, _ = rand.Read(key) // crypto/rand.Read never fails
 		if err := appliance.WriteFileAtomic(s.keyFile, key); err != nil {
 			return nil, "", fmt.Errorf("keeping the grants' key: %w", err)
@@ -207,7 +259,7 @@ func (s *Store) fromDisk(kept uint64) (*contents, string, error) {
 
 // readIfThere is nil for a file that does not exist.
 func readIfThere(path string) ([]byte, error) {
-	raw, err := os.ReadFile(path)
+	raw, err := os.ReadFile(filepath.Clean(path))
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
 	}
@@ -218,10 +270,13 @@ func readIfThere(path string) ([]byte, error) {
 }
 
 // keep outlives the request that made the change, whose file is already written.
-func (s *Store) keep(ctx context.Context, n uint64) error {
+func (s *Store) keep(ctx context.Context) error {
 	bounded, cancel := context.WithTimeout(context.WithoutCancel(ctx), counterTimeout)
 	defer cancel()
-	if err := s.counter.Keep(bounded, n); err != nil {
+	err := s.counter.Keep(bounded, s.state.Counter)
+	s.uncounted = err != nil
+	if err != nil {
+		s.failed = s.now()
 		return fmt.Errorf("%w: %w", ErrCounter, err)
 	}
 	return nil
@@ -232,22 +287,18 @@ func (s *Store) write(c *contents) error {
 	if err != nil {
 		return fmt.Errorf("encoding the grants: %w", err)
 	}
-	gcm, err := sealCipher(s.key)
+	sealed, err := seal.Seal(s.key, plain, grantsSealing)
 	if err != nil {
-		return err
+		return fmt.Errorf("sealing the grants: %w", err)
 	}
-	if err := appliance.WriteFileAtomic(s.file, gcm.Seal(nil, nil, plain, grantsSealing)); err != nil {
+	if err := appliance.WriteFileAtomic(s.file, sealed); err != nil {
 		return fmt.Errorf("keeping the grants: %w", err)
 	}
 	return nil
 }
 
 func open(key, sealed []byte) (*contents, error) {
-	gcm, err := sealCipher(key)
-	if err != nil {
-		return nil, err
-	}
-	plain, err := gcm.Open(nil, nil, sealed, grantsSealing)
+	plain, err := seal.Open(key, sealed, grantsSealing)
 	if err != nil {
 		return nil, fmt.Errorf("opening the grants: %w", err)
 	}
@@ -256,17 +307,4 @@ func open(key, sealed []byte) (*contents, error) {
 		return nil, fmt.Errorf("reading the grants: %w", err)
 	}
 	return &c, nil
-}
-
-// sealCipher is AES-256-GCM with the random nonce before the sealed text, as the appliance seals.
-func sealCipher(key []byte) (cipher.AEAD, error) {
-	block, err := aes.NewCipher(key)
-	if err != nil {
-		return nil, fmt.Errorf("the grants' key: %w", err)
-	}
-	gcm, err := cipher.NewGCMWithRandomNonce(block)
-	if err != nil {
-		return nil, fmt.Errorf("the grants' key: %w", err)
-	}
-	return gcm, nil
 }

@@ -27,6 +27,7 @@ const (
 	CodeAllowedBanned  Code = "allowed_forbidden"
 	CodeAllowedEnded   Code = "allowed_ended"
 	CodeWarning        Code = "warning"
+	CodeSecret         Code = "needs_secret"
 	CodeDelayed        Code = "delayed"
 	CodeNoGrant        Code = "no_grant"
 	CodeGrantEnded     Code = "grant_ended"
@@ -50,6 +51,8 @@ type Facts struct {
 	Loses bool
 	// Warning is why an allowed change waits for a person, or empty.
 	Warning string
+	// NeedsSecret is a change that takes a secret, which only a person enters.
+	NeedsSecret bool
 	// Clusters are the clusters touched, as namespace/name.
 	Clusters []string
 }
@@ -95,12 +98,14 @@ func (g *Grant) allowedEnded(name string, now time.Time) bool {
 	return at.IsZero() || now.Before(at) || now.Sub(at) >= allowedFor
 }
 
+// loses says whether a tool's own effect is a loss. One healthy worker's replacement is not.
+func loses(a *Action) bool { return a.Effect == Loses && a.Name != "replace_machine" }
+
 // State is a switch as it holds now, with an ended "allowed" shown as approval.
 func (g *Grant) State(name string, now time.Time) State {
 	state := cmp.Or(g.Switches[name], Off)
 	a, ok := actionNamed(name)
-	// One healthy worker's replacement stays allowed, so the switch keeps saying so.
-	if ok && state == Allowed && (guarded(a.Category) || a.Effect == Loses && a.Name != "replace_machine") && g.allowedEnded(name, now) {
+	if ok && state == Allowed && (guarded(a.Category) || loses(a)) && g.allowedEnded(name, now) {
 		return Approval
 	}
 	return state
@@ -159,16 +164,19 @@ func Decide(c *Call) Decision {
 }
 
 func decideAllowed(c *Call, a *Action) Decision {
+	lost := c.Facts.Loses || loses(a)
 	switch {
 	case c.NoAllowed == nil:
 		return refuse(CodeUnreadableCall, "Administrator's setting unreadable")
 	case *c.NoAllowed:
 		return wait(CodeAllowedBanned, "An administrator forbids allowed")
+	case c.Facts.NeedsSecret:
+		return wait(CodeSecret, "Needs a secret")
 	case c.Facts.Warning != "":
 		return wait(CodeWarning, c.Facts.Warning)
-	case (c.Facts.Loses || guarded(a.Category)) && c.Grant.allowedEnded(a.Name, c.Now):
+	case (lost || guarded(a.Category)) && c.Grant.allowedEnded(a.Name, c.Now):
 		return wait(CodeAllowedEnded, "Allowed ended after 8 hours")
-	case c.Facts.Loses:
+	case lost:
 		return Decision{Delay, CodeDelayed, "Waits 15 minutes"}
 	}
 	return Decision{Run, CodeAllowed, "Allowed"}
