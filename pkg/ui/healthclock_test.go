@@ -111,6 +111,7 @@ func TestAMachineOnAnOfflineNodeDegradesItsCluster(t *testing.T) {
 	h.accounts.mu.Lock()
 	h.accounts.nodes = []pve.Node{{Node: "pve1", Online: true, MaxMemory: 64 << 30}, {Node: "pve2"}}
 	h.accounts.mu.Unlock()
+	h.clock = h.clock.Add(fleetHealthShared + time.Second)
 	page, summary = read()
 	if page.Verdict != verdictDegraded || !listsOffline(page.Attention) {
 		t.Errorf("page: %s %q, want degraded with %q", page.Verdict, attentionWhats(&page), offline)
