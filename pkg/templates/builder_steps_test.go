@@ -3,6 +3,8 @@ package templates
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -365,6 +367,7 @@ func (h *bakeHost) upload(r *http.Request, storage string) string {
 		h.t.Error(err)
 		return ""
 	}
+	fields := map[string]string{}
 	for {
 		p, err := mr.NextPart()
 		if errors.Is(err, io.EOF) {
@@ -378,7 +381,12 @@ func (h *bakeHost) upload(r *http.Request, storage string) string {
 		if err != nil {
 			h.t.Error(err)
 		}
+		fields[p.FormName()] = string(body)
 		if p.FormName() == "filename" {
+			sum := sha256.Sum256(body)
+			if fields["checksum-algorithm"] != "sha256" || fields["checksum"] != hex.EncodeToString(sum[:]) {
+				h.t.Errorf("upload of %s sent checksum %q %q", p.FileName(), fields["checksum-algorithm"], fields["checksum"])
+			}
 			volume := storage + ":iso/" + p.FileName()
 			h.volumes = append(h.volumes, volume)
 			h.uploads = append(h.uploads, body)

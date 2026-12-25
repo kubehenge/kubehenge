@@ -271,11 +271,8 @@ spec:
                 content: |
                   flannel-backend: none
                   disable-network-policy: true
-    # With flannel, k3s's network policy controller (kube-router) writes the whole iptables filter
-    # table back from a copy it read moments before, which drops the chains and jumps kube-proxy
-    # created in between. kube-proxy's first sync then fails, and kube-proxy retries it only once a
-    # Service changes or an hour has passed, so a node's pods reach no Service until then. kube-proxy's
-    # nftables mode keeps its rules in a table of its own, which the policy controller never writes.
+    # Only k3s releases with a kube-router older than v2.12.1 need this: with flannel, its policy
+    # controller can drop kube-proxy's iptables chains. nftables mode keeps them out of its reach.
     - name: k3s-kube-proxy-nftables
       enabledIf: {{ "{{ if eq .cni \"flannel\" }}true{{ end }}" | quote }}
       definitions:
