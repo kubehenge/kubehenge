@@ -179,14 +179,50 @@ func TestFiftyApprovalsRunAChangeOnce(t *testing.T) {
 	}
 }
 
-func TestAChangedObjectMakesARequestOutOfDate(t *testing.T) {
+// revise writes the cluster, which has a generation as on a real API server.
+func (a *asking) revise(t *testing.T, change func(*clusterv1.Cluster)) {
+	t.Helper()
+	c := a.cluster(t)
+	change(c)
+	if err := a.kube.Update(t.Context(), c); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestAStatusWriteKeepsARequestValid(t *testing.T) {
 	t.Parallel()
 	a := newAsking(t, assist.Approval, "silence_alerts")
+	a.revise(t, func(c *clusterv1.Cluster) { c.Generation = 1 })
 	q := a.silence(t)
-	a.annotate(t, "example.com/touched", "yes")
+	a.revise(t, func(c *clusterv1.Cluster) { c.Status.Phase = "Provisioned" })
 	expect(t, a.admin.do("POST", approvePath(q.ID), `{}`), http.StatusOK)
-	if a.state(t, q.ID) != assist.Outdated || a.silenced(t) {
+	if a.state(t, q.ID) != assist.Done || !a.silenced(t) {
 		t.Fatal(a.state(t, q.ID))
+	}
+}
+
+func TestAChangedObjectMakesARequestOutOfDate(t *testing.T) {
+	t.Parallel()
+	for name, change := range map[string]func(*clusterv1.Cluster){
+		"the spec": func(c *clusterv1.Cluster) {
+			c.Generation = 2
+			c.Spec.ControlPlaneEndpoint.Host = "10.0.0.99"
+		},
+		"a mark": func(c *clusterv1.Cluster) {
+			c.Annotations = map[string]string{provisioner.AcknowledgedAnnotation: "v1.36.5"}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			a := newAsking(t, assist.Approval, "silence_alerts")
+			a.revise(t, func(c *clusterv1.Cluster) { c.Generation = 1 })
+			q := a.silence(t)
+			a.revise(t, change)
+			expect(t, a.admin.do("POST", approvePath(q.ID), `{}`), http.StatusOK)
+			if a.state(t, q.ID) != assist.Outdated || a.silenced(t) {
+				t.Fatal(a.state(t, q.ID))
+			}
+		})
 	}
 }
 
@@ -349,5 +385,67 @@ func TestAnUpgradeToTheRunningReleaseIsDone(t *testing.T) {
 	(&Server{}).outcomeOf(&q)
 	if q.State != assist.Done {
 		t.Fatal(q.State)
+	}
+}
+
+func (a *asking) create(t *testing.T, body string) (assist.Request, error) {
+	t.Helper()
+	return a.server.AskChange(t.Context(), a.grant.ID, createClusterAction, &assist.Args{Body: []byte(body)}, "a new one")
+}
+
+func TestAnApprovedCreateMakesTheCluster(t *testing.T) {
+	t.Parallel()
+	a := newAsking(t, assist.Approval, createClusterAction)
+	web := client.ObjectKey{Namespace: "default", Name: "web"}
+	q, err := a.create(t, createBody)
+	if err != nil || q.State != assist.Waiting || !slices.Equal(q.Clusters, []string{"default/web"}) {
+		t.Fatalf("%+v %v", q, err)
+	}
+	if err := a.kube.Get(t.Context(), web, &clusterv1.Cluster{}); err == nil {
+		t.Fatal("created before approval")
+	}
+	expect(t, a.admin.do("POST", approvePath(q.ID), `{}`), http.StatusOK)
+	if err := a.kube.Get(t.Context(), web, &clusterv1.Cluster{}); err != nil || a.state(t, q.ID) != assist.Done {
+		t.Fatal(a.state(t, q.ID), err)
+	}
+}
+
+func TestACreateThatCannotBePreviewedIsRefused(t *testing.T) {
+	t.Parallel()
+	a := newAsking(t, assist.Approval, createClusterAction)
+	for name, body := range map[string]string{
+		"a name that exists": strings.Replace(createBody, `"name":"web"`, `"name":"one"`, 1),
+		"a backup key":       withKey(bothKeys),
+	} {
+		if q, err := a.create(t, body); err == nil {
+			t.Errorf("%s: %+v", name, q)
+		}
+	}
+}
+
+func TestAMachineIsKeptThroughItsReplay(t *testing.T) {
+	t.Parallel()
+	a := newAsking(t, assist.Approval, "replace_machine")
+	m := &clusterv1.Machine{}
+	key := client.ObjectKey{Namespace: a.key.Namespace, Name: "one-w-1"}
+	if err := a.kube.Get(t.Context(), key, m); err != nil {
+		t.Fatal(err)
+	}
+	m.Annotations = map[string]string{clusterv1.RemediateMachineAnnotation: ""}
+	if err := a.kube.Update(t.Context(), m); err != nil {
+		t.Fatal(err)
+	}
+	args := a.args()
+	args.Machine, args.Undo = key.Name, true
+	q, err := a.server.AskChange(t.Context(), a.grant.ID, "replace_machine", args, "it recovered")
+	if err != nil {
+		t.Fatal(err)
+	}
+	expect(t, a.admin.do("POST", approvePath(q.ID), `{}`), http.StatusOK)
+	if err := a.kube.Get(t.Context(), key, m); err != nil {
+		t.Fatal(err)
+	}
+	if _, asked := m.Annotations[clusterv1.RemediateMachineAnnotation]; asked || a.state(t, q.ID) != assist.Done {
+		t.Fatal(a.state(t, q.ID), m.Annotations)
 	}
 }

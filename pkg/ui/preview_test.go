@@ -281,6 +281,13 @@ func previews(ctx context.Context, s *Server, u user, key client.ObjectKey) []fu
 		func() (*preview, *previewRefusal) { return s.previewApplianceBackup(ctx, u) },
 		func() (*preview, *previewRefusal) { return s.previewAddPin(ctx, u, "v1.36.6+k3s1") },
 		func() (*preview, *previewRefusal) { return s.previewRemovePin(ctx, u, "v1.36.6+k3s1") },
+		func() (*preview, *previewRefusal) { return s.previewKeepMachine(ctx, u, key, "one-w-1") },
+		func() (*preview, *previewRefusal) { return s.previewRefreshTemplates(ctx, u) },
+		func() (*preview, *previewRefusal) { return s.previewStopManagementBackups(ctx, u) },
+		func() (*preview, *previewRefusal) { return s.previewStopUnattended(ctx, u) },
+		func() (*preview, *previewRefusal) {
+			return s.previewCreate(ctx, u, createClusterAction, []byte(createBody))
+		},
 	}
 }
 

@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -33,6 +34,7 @@ const (
 	requestWait = 45 * time.Second
 	actTimeout  = 5 * time.Minute
 
+	createClusterAction  = "create_cluster"
 	upgradeAppliance     = "upgrade_appliance"
 	replaceMachineAction = "replace_machine"
 	kindSetting          = "Setting"
@@ -256,6 +258,9 @@ func (p *preview) clusters() []string {
 	return names
 }
 
+// liveFigures move on their own and decide nothing.
+var liveFigures = regexp.MustCompile(`[0-9.]+ [KMGT]iB free|, last requested [0-9-]+`)
+
 // digest orders the preview, whose lists come in no fixed order, and names its content.
 func (p *preview) digest() (string, json.RawMessage, error) {
 	byName := func(a, b previewItem) int { return cmp.Or(cmp.Compare(a.Kind, b.Kind), cmp.Compare(a.Name, b.Name)) }
@@ -269,7 +274,16 @@ func (p *preview) digest() (string, json.RawMessage, error) {
 	if err != nil {
 		return "", nil, fmt.Errorf("writing the preview: %w", err)
 	}
-	sum := sha256.Sum256(raw)
+	held := *p
+	held.Warnings = slices.Clone(p.Warnings)
+	for i := range held.Warnings {
+		held.Warnings[i].Text = liveFigures.ReplaceAllString(held.Warnings[i].Text, "")
+	}
+	content, err := json.Marshal(&held)
+	if err != nil {
+		return "", nil, fmt.Errorf("writing the preview: %w", err)
+	}
+	sum := sha256.Sum256(content)
 	return hex.EncodeToString(sum[:]), raw, nil
 }
 
@@ -390,7 +404,7 @@ func readSettings(body json.RawMessage, into any) *previewRefusal {
 // secret a person has to enter.
 func (s *Server) previewReplay(ctx context.Context, u user, action string, rep *assist.Replay) (*preview, bool, *previewRefusal) {
 	key := client.ObjectKey{Namespace: rep.Values["namespace"], Name: rep.Values["name"]}
-	if u.kube == nil && key.Namespace != "" {
+	if u.kube == nil && (key.Namespace != "" || rep.Route == "POST /api/clusters") {
 		return nil, false, &previewRefusal{Status: http.StatusServiceUnavailable, Message: "the management cluster is not set up yet"}
 	}
 	machine, version := rep.Values["machine"], rep.Values["version"]
@@ -399,6 +413,8 @@ func (s *Server) previewReplay(ctx context.Context, u user, action string, rep *
 	var no *previewRefusal
 	secret := false
 	switch rep.Route {
+	case "POST /api/clusters":
+		p, no = s.previewCreate(ctx, u, action, rep.Body)
 	case "PATCH /api/clusters/{namespace}/{name}":
 		return s.previewChangeCluster(ctx, u, key, action, rep.Body)
 	case "DELETE /api/clusters/{namespace}/{name}/machines/{machine}":
@@ -430,6 +446,14 @@ func (s *Server) previewReplay(ctx context.Context, u user, action string, rep *
 		p, no = s.previewRebootMachine(ctx, u, key, machine)
 	case "PUT /api/clusters/{namespace}/{name}/machines/{machine}/replacement":
 		p, no = s.previewReplaceMachine(ctx, u, key, machine)
+	case "DELETE /api/clusters/{namespace}/{name}/machines/{machine}/replacement":
+		p, no = s.previewKeepMachine(ctx, u, key, machine)
+	case "DELETE /api/appliance/etcd-backups":
+		p, no = s.previewStopManagementBackups(ctx, u)
+	case "DELETE /api/appliance/upgrades/management":
+		p, no = s.previewStopUnattended(ctx, u)
+	case "POST /api/templates/refresh":
+		p, no = s.previewRefreshTemplates(ctx, u)
 	case "DELETE /api/clusters/{namespace}/{name}":
 		var req confirmRequest
 		if no = readSettings(rep.Body, &req); no == nil {
@@ -640,6 +664,12 @@ func (s *Server) outcomeOf(q *assist.Request) {
 func (s *Server) sees(ctx context.Context, u user, q *assist.Request) bool {
 	if q.Person == person(u) {
 		return true
+	}
+	if q.Action == createClusterAction {
+		// The cluster may not exist yet, so who may create it sees it.
+		return ask(ctx, nil, func(w http.ResponseWriter, r *http.Request) bool {
+			return s.require(w, r, u, s.workloadPoolPath(), privChange)
+		}) == nil
 	}
 	if len(q.Clusters) == 0 {
 		return ask(ctx, nil, func(w http.ResponseWriter, r *http.Request) bool {
