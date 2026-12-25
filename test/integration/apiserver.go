@@ -10,6 +10,7 @@ package integration
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -24,6 +25,7 @@ import (
 	"testing"
 	"time"
 
+	jsonpatch "github.com/evanphx/json-patch/v5"
 	"github.com/go-logr/logr/testr"
 	admissionregistrationv1 "k8s.io/api/admissionregistration/v1"
 	appsv1 "k8s.io/api/apps/v1"
@@ -53,6 +55,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/envtest"
 	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
 	"sigs.k8s.io/controller-runtime/pkg/webhook"
+	"sigs.k8s.io/yaml"
 )
 
 // Options are what Start runs beside the API server.
@@ -123,11 +126,7 @@ func Start(t *testing.T, o *Options) *API {
 		install.MutatingWebhooks = append(install.MutatingWebhooks, mutating...)
 		install.ValidatingWebhooks = append(install.ValidatingWebhooks, validating...)
 	}
-	env := &envtest.Environment{
-		CRDDirectoryPaths:     []string{crds},
-		ErrorIfCRDPathMissing: true,
-		WebhookInstallOptions: install,
-	}
+	env := &envtest.Environment{CRDs: patchedCRDs(t, crds, o.Objects), WebhookInstallOptions: install}
 	cfg, err := env.Start()
 	if err != nil {
 		t.Fatal(err)
@@ -145,6 +144,79 @@ func Start(t *testing.T, o *Options) *API {
 	}
 	Install(t, c, o.Namespaces, o.Objects)
 	return &API{Config: cfg, Client: c, Webhooks: &env.WebhookInstallOptions}
+}
+
+type operatorProvider struct {
+	Spec operatorProviderSpec `json:"spec"`
+}
+
+type operatorProviderSpec struct {
+	Patches []operatorPatch `json:"patches"`
+}
+
+type operatorPatch struct {
+	Patch  string              `json:"patch"`
+	Target operatorPatchTarget `json:"target"`
+}
+
+type operatorPatchTarget struct {
+	Kind string `json:"kind"`
+	Name string `json:"name"`
+}
+
+// patchedCRDs are the CRDs in dir with the patches that the providers among objects carry for them,
+// which the operator applies in a management cluster.
+func patchedCRDs(t *testing.T, dir string, objects []*unstructured.Unstructured) []*apiextensionsv1.CustomResourceDefinition {
+	t.Helper()
+	files := &envtest.CRDInstallOptions{Paths: []string{dir}, ErrorIfPathMissing: true}
+	if err := envtest.ReadCRDFiles(files); err != nil {
+		t.Fatal(err)
+	}
+	for _, o := range objects {
+		if o.GroupVersionKind().Group != "operator.cluster.x-k8s.io" {
+			continue
+		}
+		var provider operatorProvider
+		if err := runtime.DefaultUnstructuredConverter.FromUnstructured(o.Object, &provider); err != nil {
+			t.Fatal(err)
+		}
+		for _, p := range provider.Spec.Patches {
+			if p.Target.Kind != "CustomResourceDefinition" {
+				continue
+			}
+			i := slices.IndexFunc(files.CRDs, func(crd *apiextensionsv1.CustomResourceDefinition) bool { return crd.Name == p.Target.Name })
+			if i < 0 {
+				t.Fatalf("%s patches the CRD %q, which the tier does not install", o.GetName(), p.Target.Name)
+			}
+			files.CRDs[i] = patchedCRD(t, files.CRDs[i], p.Patch)
+		}
+	}
+	return files.CRDs
+}
+
+func patchedCRD(t *testing.T, crd *apiextensionsv1.CustomResourceDefinition, patch string) *apiextensionsv1.CustomResourceDefinition {
+	t.Helper()
+	operations, err := yaml.YAMLToJSON([]byte(patch))
+	if err != nil {
+		t.Fatal(err)
+	}
+	decoded, err := jsonpatch.DecodePatch(operations)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := json.Marshal(crd)
+	if err != nil {
+		t.Fatal(err)
+	}
+	patched, err := decoded.Apply(raw)
+	if err != nil {
+		t.Fatalf("patch of %s: %v", crd.Name, err)
+	}
+	out := &apiextensionsv1.CustomResourceDefinition{}
+	if err := json.Unmarshal(patched, out); err != nil {
+		t.Fatal(err)
+	}
+	return out
 }
 
 // convertedKinds are the CRDs whose older version Cluster API's webhooks convert here, those of

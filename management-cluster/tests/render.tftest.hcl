@@ -579,18 +579,18 @@ run "controller_and_clusters_are_least_privilege" {
       interface = { extraNamespaces = [], offerHARules = false, headlampSignIn = false, headlampActions = false, apiAuditLog = false }
       clusters  = { storages = ["local-lvm", "ceph"], bridges = ["vmbr0", "vmbr1"], bridgePaths = ["/sdn/zones/localnetwork/vmbr0", "/sdn/zones/localnetwork/vmbr1"] }
       proxmox = {
-        url          = "https://pve.example.org:8006"
-        fallbackUrls = []
-        insecure     = false
-        secret       = "kubehenge-proxmox"
-        capmoxSecret = "proxmox-infrastructure-system/capmox-variables"
-        trustHash    = local.controller_trust_hash
+        url              = "https://pve.example.org:8006"
+        fallbackUrls     = []
+        insecure         = false
+        secret           = "kubehenge-proxmox"
+        capmoxSecret     = "proxmox-infrastructure-system/capmox-variables"
+        trustHash        = local.controller_trust_hash
         bootstrapStorage = "local"
-        clusterGroup = "kubehenge-clusters"
-        clusterRole  = "kubehenge-cluster-vms"
-        ha           = false
-        etcdRestore  = false
-        bootLogs     = true
+        clusterGroup     = "kubehenge-clusters"
+        clusterRole      = "kubehenge-cluster-vms"
+        ha               = false
+        etcdRestore      = false
+        bootLogs         = true
         datastoreAllocate = {
           role               = ""
           managementStorages = ["local-lvm", "local"]
