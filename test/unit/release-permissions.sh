@@ -18,7 +18,10 @@ permissions() {
 
 granted=$(permissions release.yml build)
 asked=$(permissions release-build.yml)
-[ -n "${asked}" ] || { echo "FAIL: found no permissions in release-build.yml"; exit 1; }
+[ -n "${asked}" ] || {
+    echo "FAIL: found no permissions in release-build.yml"
+    exit 1
+}
 
 missing=$(echo "${asked}" | while read -r scope level; do
     echo "${granted}" | grep -Eqx "${scope} (${level}|write)" || echo "${scope}: ${level}"
