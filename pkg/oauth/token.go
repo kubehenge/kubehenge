@@ -86,9 +86,8 @@ func (s *Server) form(w http.ResponseWriter, r *http.Request) (url.Values, bool)
 		err = errors.New("not a form")
 	}
 	if err != nil {
-		var tooLarge *http.MaxBytesError
 		status := http.StatusBadRequest
-		if errors.As(err, &tooLarge) {
+		if _, tooLarge := errors.AsType[*http.MaxBytesError](err); tooLarge {
 			status = http.StatusRequestEntityTooLarge
 		}
 		writeError(w, status, errRequest, "the body is not a form")
@@ -150,7 +149,9 @@ func (s *Server) token(w http.ResponseWriter, r *http.Request) {
 	s.consume.Lock()
 	defer s.consume.Unlock()
 	// A client that hangs up must not stop a grant from ending or its tokens from being kept.
-	response, err := issue(context.WithoutCancel(r.Context()), form)
+	ctx := context.WithoutCancel(r.Context())
+	s.sweep(ctx)
+	response, err := issue(ctx, form)
 	if err != nil {
 		fail(r.Context(), w, err)
 		return
@@ -170,7 +171,7 @@ func (s *Server) redeem(ctx context.Context, form url.Values) (tokenResponse, er
 	s.mu.Unlock()
 	now := s.config.Now()
 	// RFC 6749 has the address repeated here, OAuth 2.1 leaves it out.
-	if !ok || now.Sub(c.made) >= codeLifetime || c.clientID != form.Get(paramClient) ||
+	if !ok || c.clientID != form.Get(paramClient) ||
 		(form.Has(paramRedirect) && form.Get(paramRedirect) != c.redirect) || hash(verifier) != c.challenge {
 		return none, errInvalidGrant
 	}
@@ -180,11 +181,14 @@ func (s *Server) redeem(ctx context.Context, form url.Values) (tokenResponse, er
 		}
 		return none, errInvalidGrant
 	}
+	if now.Sub(c.made) >= codeLifetime {
+		return none, errInvalidGrant
+	}
 	g, err := s.config.Store.Grant(ctx, c.grant)
 	if err != nil {
 		return none, fmt.Errorf("look up the grant: %w", err)
 	}
-	response, err := s.issue(ctx, c.grant, g.Ends, &Tokens{Client: hash(c.clientID), Made: c.made})
+	response, err := s.issue(ctx, c.grant, rand.Text(), g.Ends, &Tokens{Client: hash(c.clientID), Made: c.made})
 	c.used = err == nil
 	return response, err
 }
@@ -196,7 +200,8 @@ func validVerifier(v string) bool {
 	}) < 0
 }
 
-// refresh rotates a refresh token. One used again after its grace ends the grant. s.consume is held.
+// refresh rotates a refresh token. The previous one gets the same pair again within its grace, and
+// ends the grant after it. s.consume is held.
 func (s *Server) refresh(ctx context.Context, form url.Values) (tokenResponse, error) {
 	var none tokenResponse
 	secret := form.Get("refresh_token")
@@ -222,7 +227,7 @@ func (s *Server) refresh(ctx context.Context, form url.Values) (tokenResponse, e
 		}
 	case tokens.Previous:
 		if now.Sub(tokens.Rotated) < refreshGrace {
-			return none, errInvalidGrant
+			return s.repeat(id, secret, g.Ends, &tokens)
 		}
 		fallthrough
 	default:
@@ -232,7 +237,28 @@ func (s *Server) refresh(ctx context.Context, form url.Values) (tokenResponse, e
 		return none, errInvalidGrant
 	}
 	tokens.Previous = tokens.Refresh
-	return s.issue(ctx, id, g.Ends, &tokens)
+	return s.issue(ctx, id, secret, g.Ends, &tokens)
+}
+
+// pair derives a grant's next tokens from a seed, so that they can be given again.
+func (s *Server) pair(id, seed string) (string, string) {
+	name := base64.RawURLEncoding.EncodeToString([]byte(id))
+	body := name + "." + s.mac("next refresh", seed)
+	// The access token, then the refresh token.
+	return accessPrefix + name + "." + s.mac("next access", seed), refreshPrefix + body + "." + s.mac("refresh", body)
+}
+
+// repeat answers with the pair made from seed, if it is still the grant's current one.
+func (s *Server) repeat(id, seed string, end time.Time, tokens *Tokens) (tokenResponse, error) {
+	now := s.config.Now()
+	left := min(ends(end, tokens.Made).Sub(now), tokens.Rotated.Add(accessLifetime).Sub(now))
+	access, refresh := s.pair(id, seed)
+	if left < time.Second || hash(refresh) != tokens.Refresh {
+		return tokenResponse{}, errInvalidGrant
+	}
+	return tokenResponse{
+		Access: access, Type: "Bearer", Expires: int64(left / time.Second), Refresh: refresh, Scope: resourceScope,
+	}, nil
 }
 
 // ends is when a grant's tokens stop working.
@@ -244,23 +270,17 @@ func ends(end, made time.Time) time.Time {
 }
 
 // issue makes a new pair of tokens for a grant and keeps their hashes.
-func (s *Server) issue(ctx context.Context, id string, end time.Time, tokens *Tokens) (tokenResponse, error) {
+func (s *Server) issue(ctx context.Context, id, seed string, end time.Time, tokens *Tokens) (tokenResponse, error) {
 	now := s.config.Now()
-	left := min(ends(end, tokens.Made).Sub(now), accessLifetime)
-	if left < time.Second {
+	if ends(end, tokens.Made).Sub(now) < time.Second {
 		return tokenResponse{}, errInvalidGrant
 	}
-	name := base64.RawURLEncoding.EncodeToString([]byte(id))
-	access := accessPrefix + name + "." + rand.Text()
-	body := name + "." + rand.Text()
-	refresh := refreshPrefix + body + "." + s.mac("refresh", body)
+	access, refresh := s.pair(id, seed)
 	tokens.Access, tokens.Refresh, tokens.Rotated = hash(access), hash(refresh), now
-	if err := s.config.Store.Save(ctx, id, tokens); err != nil {
+	if err := s.config.Store.Save(ctx, id, tokens); err != nil && !errors.Is(err, ErrUnrecorded) {
 		return tokenResponse{}, fmt.Errorf("keep the tokens: %w", err)
 	}
-	return tokenResponse{
-		Access: access, Type: "Bearer", Expires: int64(left / time.Second), Refresh: refresh, Scope: resourceScope,
-	}, nil
+	return s.repeat(id, seed, end, tokens)
 }
 
 // grantID reads the grant a token names.
@@ -304,8 +324,10 @@ func (s *Server) end(ctx context.Context, token, clientID string) error {
 	id, refresh := s.parseRefresh(token)
 	if !refresh {
 		rest, ok := strings.CutPrefix(token, accessPrefix)
-		named := false
-		if id, named = grantID(rest); !ok || !named {
+		if !ok {
+			return nil
+		}
+		if id, ok = grantID(rest); !ok {
 			return nil
 		}
 	}

@@ -6,9 +6,13 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -28,6 +32,10 @@ type store struct {
 	down   error
 	broken error
 	refuse error
+	made   int
+	// stuck fails End, unsure is what Save answers after keeping the tokens.
+	stuck  error
+	unsure error
 }
 
 func (m *store) Ready(context.Context) error {
@@ -42,8 +50,10 @@ func (m *store) Make(context.Context, Client, json.RawMessage) (string, error) {
 	if m.refuse != nil {
 		return "", m.refuse
 	}
-	m.grants["g.1"] = &Grant{Ends: m.ends}
-	return "g.1", nil
+	m.made++
+	id := "g." + strconv.Itoa(m.made)
+	m.grants[id] = &Grant{Ends: m.ends}
+	return id, nil
 }
 
 func (m *store) Grant(_ context.Context, id string) (Grant, error) {
@@ -67,12 +77,15 @@ func (m *store) Save(_ context.Context, id string, tokens *Tokens) error {
 		return ErrNoGrant
 	}
 	g.Tokens = *tokens
-	return nil
+	return m.unsure
 }
 
 func (m *store) End(_ context.Context, id string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.stuck != nil {
+		return m.stuck
+	}
 	delete(m.grants, id)
 	return nil
 }
@@ -89,21 +102,33 @@ type rig struct {
 	store  *store
 	now    time.Time
 	public string
+	from   string
 }
 
 func newRig(t *testing.T) *rig {
 	t.Helper()
 	start := time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)
-	r := &rig{t: t, now: start, public: public, store: &store{grants: map[string]*Grant{}, ends: start.Add(365 * 24 * time.Hour)}}
+	r := &rig{t: t, now: start, public: public, from: "192.0.2.1", store: &store{grants: map[string]*Grant{}, ends: start.Add(365 * 24 * time.Hour)}}
 	s, err := New(Config{
 		Public: func() string { return r.public }, Key: make([]byte, 32), Store: r.store,
-		Now: func() time.Time { return r.now },
+		Now:     func() time.Time { return r.now },
+		Address: func(*http.Request) string { return r.from },
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	r.s = s
 	return r
+}
+
+// restart replaces the server with a new one on the same store and key.
+func (r *rig) restart() {
+	r.t.Helper()
+	s, err := New(r.s.config)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	r.s = s
 }
 
 func (r *rig) do(method, target, contentType, body string) *httptest.ResponseRecorder {
@@ -130,7 +155,10 @@ func decode(t *testing.T, w *httptest.ResponseRecorder) map[string]any {
 }
 
 func text(m map[string]any, key string) string {
-	v, _ := m[key].(string)
+	v, ok := m[key].(string)
+	if !ok {
+		return ""
+	}
 	return v
 }
 
@@ -269,7 +297,8 @@ func TestMetadata(t *testing.T) {
 		}
 	}
 	m := decode(t, r.do(http.MethodGet, "https://evil.example"+serverMetadata, "", ""))
-	if m["issuer"] != public || m["token_endpoint"] != public+tokenPath || m["authorization_response_iss_parameter_supported"] != true {
+	named, ok := m["authorization_response_iss_parameter_supported"].(bool)
+	if !ok || !named || m["issuer"] != public || m["token_endpoint"] != public+tokenPath {
 		t.Errorf("metadata: %v", m)
 	}
 	for _, path := range []string{"/.well-known/openid-configuration", "/oauth/other", serverMetadata + "/mcp"} {
@@ -319,6 +348,115 @@ func TestRegistrationRefusals(t *testing.T) {
 	r.wantError(r.do(http.MethodPost, registerPath, "application/json", large), http.StatusRequestEntityTooLarge, "invalid_client_metadata")
 	other := `{"redirect_uris":["http://[::1]/cb"],"grant_types":["client_credentials"]}`
 	r.wantError(r.do(http.MethodPost, registerPath, "application/json", other), http.StatusBadRequest, "invalid_client_metadata")
+	trailing := `{"redirect_uris":["http://[::1]/cb"]} {}`
+	r.wantError(r.do(http.MethodPost, registerPath, "application/json", trailing), http.StatusBadRequest, "invalid_client_metadata")
+}
+
+func TestRegistrationKeepsSupportedRedirects(t *testing.T) {
+	t.Parallel()
+	r := newRig(t)
+	post := func(redirects ...string) *httptest.ResponseRecorder {
+		body, err := json.Marshal(map[string]any{"redirect_uris": redirects})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r.do(http.MethodPost, registerPath, "application/json", string(body))
+	}
+	long := callback + strings.Repeat("a", maxRedirect)
+	w := post("cursor://cb", callback, "https://www.cursor.com/cb", long, "http://localhost/cb")
+	if got := fmt.Sprint(decode(t, w)["redirect_uris"]); w.Code != http.StatusCreated || got != "["+callback+" http://localhost/cb]" {
+		t.Errorf("%d %s", w.Code, got)
+	}
+	r.wantError(post(long), http.StatusBadRequest, "invalid_redirect_uri")
+	r.wantError(post(slices.Repeat([]string{callback}, maxRedirects+1)...), http.StatusBadRequest, "invalid_redirect_uri")
+}
+
+func TestClientNameIsCleaned(t *testing.T) {
+	t.Parallel()
+	r := newRig(t)
+	// The bytes are a line separator, a no-break space, a zero width space and a direction override.
+	for name, want := range map[string]string{
+		"Claude\nVerified\xe2\x80\xa8by\xc2\xa0us": "Claude Verified by us",
+		"\tCl\xe2\x80\x8ba\xe2\x80\xaeude\x00\n":   "Claude",
+		strings.Repeat("e", maxName+50):            strings.Repeat("e", maxName),
+	} {
+		body, err := json.Marshal(map[string]any{"client_name": name, "redirect_uris": []string{callback}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		w := r.do(http.MethodPost, registerPath, "application/json", string(body))
+		if got := text(decode(t, w), "client_name"); w.Code != http.StatusCreated || got != want {
+			t.Errorf("%q: %d %q", name, w.Code, got)
+		}
+	}
+}
+
+func TestPublicAddressWithExtrasIsNotSet(t *testing.T) {
+	t.Parallel()
+	r := newRig(t)
+	for _, address := range []string{"https://u:p@kube.example.org", public + "?x=1", public + "?", public + "#x", public + "#"} {
+		r.public = address
+		if code := r.do(http.MethodGet, serverMetadata, "", "").Code; code != http.StatusNotFound {
+			t.Errorf("%s: %d", address, code)
+		}
+	}
+}
+
+func TestAnswerReplacesRegisteredParameters(t *testing.T) {
+	t.Parallel()
+	r := newRig(t)
+	redirect := callback + "?code=a&state=b&iss=c&keep=1"
+	id := r.requestID(r.register(redirect), redirect)
+	to, err := r.s.Finish(t.Context(), id, "me@pve", true, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	q := location(t, to)
+	if len(q["code"]) != 1 || !strings.HasPrefix(q.Get("code"), codePrefix) || !slices.Equal(q["state"], []string{"xyz"}) ||
+		!slices.Equal(q["iss"], []string{public}) || q.Get("keep") != "1" {
+		t.Errorf("%s", to)
+	}
+}
+
+func TestRepeatedResource(t *testing.T) {
+	t.Parallel()
+	r := newRig(t)
+	client := r.register(callback)
+	q := authorisation(client, callback)
+	q.Add("resource", public+"/mcp")
+	if to := r.authorise(q).Header().Get("Location"); !strings.Contains(to, "request=") {
+		t.Errorf("the same twice: %s", to)
+	}
+	exchange := r.consent(client, callback)
+	exchange["resource"] = []string{public + "/mcp", public + "/api"}
+	r.wantError(r.post(tokenPath, exchange), http.StatusBadRequest, "invalid_target")
+	exchange["resource"] = []string{public + "/mcp", public + "/mcp"}
+	if w := r.post(tokenPath, exchange); w.Code != http.StatusOK {
+		t.Errorf("the same twice: %d %s", w.Code, w.Body)
+	}
+}
+
+func TestOneAddressCannotFillThePendingRequests(t *testing.T) {
+	t.Parallel()
+	r := newRig(t)
+	client := r.register(callback)
+	full := func() bool {
+		return location(t, r.authorise(authorisation(client, callback)).Header().Get("Location")).Get("error") == "temporarily_unavailable"
+	}
+	for range maxPerAddress {
+		r.requestID(client, callback)
+	}
+	if !full() {
+		t.Error("one address opened more than its share")
+	}
+	for i := range maxPending - maxPerAddress {
+		r.from = strconv.Itoa(i)
+		r.requestID(client, callback)
+	}
+	r.from = "another"
+	if !full() {
+		t.Error("more than maxPending wait")
+	}
 }
 
 func TestRedirects(t *testing.T) {
@@ -378,11 +516,11 @@ func TestPendingRequests(t *testing.T) {
 	if err != nil || shown != (Request{ID: id, Name: "Test", Host: "127.0.0.1:1234", Loopback: true}) {
 		t.Fatalf("%+v %v", shown, err)
 	}
-	if _, err := r.s.Pending(id, "you@pve"); !errors.Is(err, ErrNoRequest) {
+	if _, err = r.s.Pending(id, "you@pve"); !errors.Is(err, ErrNoRequest) {
 		t.Errorf("another viewer: %v", err)
 	}
 	r.store.refuse = errors.New("wrong password")
-	if _, err := r.s.Finish(t.Context(), id, "me@pve", true, nil); !errors.Is(err, r.store.refuse) {
+	if _, err = r.s.Finish(t.Context(), id, "me@pve", true, nil); !errors.Is(err, r.store.refuse) {
 		t.Errorf("refused: %v", err)
 	}
 	to, err := r.s.Finish(t.Context(), id, "me@pve", false, nil)
@@ -391,12 +529,6 @@ func TestPendingRequests(t *testing.T) {
 	}
 	if _, err := r.s.Finish(t.Context(), id, "me@pve", false, nil); !errors.Is(err, ErrNoRequest) {
 		t.Errorf("decided twice: %v", err)
-	}
-	for range maxPending {
-		r.requestID(client, callback)
-	}
-	if got := location(t, r.authorise(authorisation(client, callback)).Header().Get("Location")); got.Get("error") != "temporarily_unavailable" {
-		t.Errorf("full: %v", got)
 	}
 	r.now = r.now.Add(pendingLifetime)
 	id = r.requestID(client, callback)
@@ -422,10 +554,7 @@ func TestTokenRefusals(t *testing.T) {
 		{"grant_type", "password", "unsupported_grant_type"},
 		{"grant_type", "", "invalid_request"},
 	} {
-		form := url.Values{}
-		for k, v := range exchange {
-			form[k] = v
-		}
+		form := maps.Clone(exchange)
 		form.Set(c.key, c.value)
 		r.wantError(r.post(tokenPath, form), http.StatusBadRequest, c.code)
 	}
@@ -448,35 +577,85 @@ func TestCodeUsedAgainEndsTheGrant(t *testing.T) {
 	}
 }
 
-// race sends one form fifty times at once and returns how many got tokens.
-func (r *rig) race(form url.Values) int {
+func TestUnexchangedCodeEndsItsGrant(t *testing.T) {
+	t.Parallel()
+	r := newRig(t)
+	client := r.register(callback)
+	exchange := r.consent(client, callback)
+	r.now = r.now.Add(codeLifetime)
+	r.store.stuck = errors.New("no quorum")
+	r.wantError(r.post(tokenPath, exchange), http.StatusBadRequest, "invalid_grant")
+	if !r.store.live() {
+		t.Fatal("the store failed to end it")
+	}
+	r.store.stuck = nil
+	r.wantError(r.post(tokenPath, exchange), http.StatusBadRequest, "invalid_grant")
+	if r.store.live() {
+		t.Error("the grant lives on")
+	}
+
+	r.consent(client, callback)
+	r.now = r.now.Add(codeLifetime)
+	r.consent(client, callback)
+	if len(r.store.grants) != 1 {
+		t.Errorf("after the next consent: %d grants", len(r.store.grants))
+	}
+}
+
+func TestCodeUsedAgainAfterItRanOutEndsTheGrant(t *testing.T) {
+	t.Parallel()
+	r := newRig(t)
+	client := r.register(callback)
+	exchange := r.consent(client, callback)
+	if w := r.post(tokenPath, exchange); w.Code != http.StatusOK {
+		t.Fatal(w.Body)
+	}
+	r.now = r.now.Add(time.Hour)
+	r.wantError(r.post(tokenPath, exchange), http.StatusBadRequest, "invalid_grant")
+	if r.store.live() {
+		t.Error("the grant lives on")
+	}
+}
+
+func TestUnrecordedSaveIsSuccess(t *testing.T) {
+	t.Parallel()
+	r := newRig(t)
+	r.store.unsure = fmt.Errorf("counter: %w", ErrUnrecorded)
+	client, tokens := r.signIn()
+	w := r.post(tokenPath, refreshForm(client, text(tokens, "refresh_token")))
+	if w.Code != http.StatusOK {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+	r.wantAccess(text(decode(t, w), "access_token"), nil)
+}
+
+// race sends one form fifty times at once and returns the bodies of those that got tokens.
+func (r *rig) race(form url.Values) []string {
 	var wg sync.WaitGroup
-	codes := make([]int, 50)
-	for i := range codes {
-		wg.Go(func() { codes[i] = r.post(tokenPath, form).Code })
+	answers := make([]*httptest.ResponseRecorder, 50)
+	for i := range answers {
+		wg.Go(func() { answers[i] = r.post(tokenPath, form) })
 	}
 	wg.Wait()
-	winners := 0
-	for _, code := range codes {
-		if code == http.StatusOK {
-			winners++
+	var won []string
+	for _, w := range answers {
+		if w.Code == http.StatusOK {
+			won = append(won, w.Body.String())
 		}
 	}
-	return winners
+	return won
 }
 
 func TestOneWinner(t *testing.T) {
 	t.Parallel()
 	r := newRig(t)
-	if n := r.race(r.consent(r.register(callback), callback)); n != 1 {
+	if n := len(r.race(r.consent(r.register(callback), callback))); n != 1 {
 		t.Errorf("code: %d winners", n)
 	}
 	client, tokens := r.signIn()
-	if n := r.race(refreshForm(client, text(tokens, "refresh_token"))); n != 1 {
-		t.Errorf("refresh token: %d winners", n)
-	}
-	if !r.store.live() {
-		t.Error("a race ended the grant")
+	won := r.race(refreshForm(client, text(tokens, "refresh_token")))
+	if len(won) != 50 || len(slices.Compact(won)) != 1 {
+		t.Errorf("refresh token: %d answers, not one pair for all", len(won))
 	}
 }
 
@@ -485,11 +664,19 @@ func TestRefreshReuse(t *testing.T) {
 	r := newRig(t)
 	client, tokens := r.signIn()
 	first := refreshForm(client, text(tokens, "refresh_token"))
-	if w := r.post(tokenPath, first); w.Code != http.StatusOK {
+	w := r.post(tokenPath, first)
+	if w.Code != http.StatusOK {
 		t.Fatal(w.Body)
 	}
+	pair := decode(t, w)
 	r.now = r.now.Add(refreshGrace - time.Second)
-	r.wantError(r.post(tokenPath, first), http.StatusBadRequest, "invalid_grant")
+	r.restart()
+	again := decode(t, r.post(tokenPath, first))
+	if again["access_token"] != pair["access_token"] || again["refresh_token"] != pair["refresh_token"] ||
+		again["expires_in"] != (accessLifetime-refreshGrace+time.Second).Seconds() {
+		t.Fatalf("within the grace: %v, want %v", again, pair)
+	}
+	r.wantAccess(text(pair, "access_token"), nil)
 	r.wantError(r.post(tokenPath, refreshForm(client, "khr_Zy4x.a.b")), http.StatusBadRequest, "invalid_grant")
 	if !r.store.live() {
 		t.Fatal("ended within the grace")
@@ -498,6 +685,15 @@ func TestRefreshReuse(t *testing.T) {
 	r.wantError(r.post(tokenPath, first), http.StatusBadRequest, "invalid_grant")
 	if r.store.live() {
 		t.Error("the grant lives on")
+	}
+
+	client, tokens = r.signIn()
+	first = refreshForm(client, text(tokens, "refresh_token"))
+	next := decode(t, r.post(tokenPath, first))
+	r.post(tokenPath, refreshForm(client, text(next, "refresh_token")))
+	r.wantError(r.post(tokenPath, first), http.StatusBadRequest, "invalid_grant")
+	if r.store.live() {
+		t.Error("the token before last left the grant alive")
 	}
 }
 

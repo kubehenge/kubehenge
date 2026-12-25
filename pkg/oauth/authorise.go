@@ -6,10 +6,13 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"log/slog"
 	"maps"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 )
@@ -18,6 +21,7 @@ const (
 	pendingLifetime = 10 * time.Minute
 	codeLifetime    = time.Minute
 	maxPending      = 100
+	maxPerAddress   = 5
 	codePrefix      = "khx_"
 )
 
@@ -29,6 +33,7 @@ type pending struct {
 	state     string
 	challenge string
 	expires   time.Time
+	from      string
 	// viewer is the user who saw it first, who alone may decide it.
 	viewer   string
 	deciding bool
@@ -68,7 +73,7 @@ func (s *Server) Pending(id, viewer string) (Request, error) {
 
 // Finish decides a request with the consent page's answer and returns where the browser goes.
 // A request the store refuses to make a grant for stays, so the page can try again.
-func (s *Server) Finish(ctx context.Context, id, viewer string, allow bool, answer json.RawMessage) (string, error) {
+func (s *Server) Finish(ctx context.Context, id, viewer string, allow bool, answer json.RawMessage) (string, error) { //nolint:revive // flag-parameter: allow is the viewer's answer, not a mode
 	p, ok := s.claim(id, viewer)
 	if !ok {
 		return "", ErrNoRequest
@@ -94,13 +99,41 @@ func (s *Server) Finish(ctx context.Context, id, viewer string, allow bool, answ
 		return "", fmt.Errorf("make the grant: %w", err)
 	}
 	decided = true
+	// The page does not wait for a token request that holds the lock.
+	if s.consume.TryLock() {
+		s.sweep(context.WithoutCancel(ctx))
+		s.consume.Unlock()
+	}
 	secret := codePrefix + rand.Text()
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	now := s.config.Now()
-	maps.DeleteFunc(s.codes, func(_ string, c *code) bool { return now.Sub(c.made) >= codeLifetime })
-	s.codes[hash(secret)] = &code{clientID: p.clientID, redirect: p.redirect, challenge: p.challenge, grant: grant, made: now}
+	s.codes[hash(secret)] = &code{
+		clientID: p.clientID, redirect: p.redirect, challenge: p.challenge, grant: grant, made: s.config.Now(),
+	}
 	return s.answer(p.redirect, p.state, url.Values{paramCode: {secret}}), nil
+}
+
+// sweep ends the grants of codes that ran out unused, and tries again next time where that fails.
+// A used code is kept for as long as its grant can live, to notice a second use. s.consume is held.
+func (s *Server) sweep(ctx context.Context) {
+	s.mu.Lock()
+	codes := maps.Clone(s.codes)
+	s.mu.Unlock()
+	now := s.config.Now()
+	for key, c := range codes {
+		if age := now.Sub(c.made); age < codeLifetime || (c.used && age < grantLifetime) {
+			continue
+		}
+		if !c.used {
+			if err := s.config.Store.End(ctx, c.grant); err != nil && !errors.Is(err, ErrNoGrant) {
+				slog.ErrorContext(ctx, "OAuth grant store", keyError, err)
+				continue
+			}
+		}
+		s.mu.Lock()
+		delete(s.codes, key)
+		s.mu.Unlock()
+	}
 }
 
 // authorise checks an authorisation request and sends the browser to the consent page. Nothing is
@@ -132,7 +165,7 @@ func (s *Server) authorise(w http.ResponseWriter, r *http.Request) {
 	if failure == "" {
 		id = s.keep(&pending{
 			clientID: q.Get(paramClient), name: reg.Name, redirect: redirect, state: state,
-			challenge: q.Get("code_challenge"),
+			challenge: q.Get("code_challenge"), from: s.config.Address(r),
 		})
 		if id == "" {
 			failure = errUnavailable
@@ -177,7 +210,7 @@ func (s *Server) ourResource(q url.Values) bool {
 	if !given {
 		return true
 	}
-	if len(values) != 1 {
+	if slices.ContainsFunc(values, func(v string) bool { return v != values[0] }) {
 		return false
 	}
 	u, err := url.Parse(values[0])
@@ -200,7 +233,13 @@ func (s *Server) keep(p *pending) string {
 	defer s.mu.Unlock()
 	now := s.config.Now()
 	maps.DeleteFunc(s.pending, func(_ string, other *pending) bool { return !now.Before(other.expires) })
-	if len(s.pending) >= maxPending {
+	same := 0
+	for _, other := range s.pending {
+		if other.from == p.from {
+			same++
+		}
+	}
+	if len(s.pending) >= maxPending || same >= maxPerAddress {
 		return ""
 	}
 	id := rand.Text()
@@ -211,15 +250,18 @@ func (s *Server) keep(p *pending) string {
 
 // answer is the client's address with the authorisation response, which names the issuer (RFC 9207).
 func (s *Server) answer(redirect, state string, params url.Values) string {
-	params.Set("iss", s.issuer())
+	// The address was parsed when the request was checked.
+	u, _ := url.Parse(redirect)
+	query := u.Query()
+	query.Del(paramCode)
+	query.Del(paramState)
+	maps.Copy(query, params)
+	query.Set("iss", s.issuer())
 	if state != "" {
-		params.Set(paramState, state)
+		query.Set(paramState, state)
 	}
-	separator := "?"
-	if strings.Contains(redirect, "?") {
-		separator = "&"
-	}
-	return redirect + separator + params.Encode()
+	u.RawQuery = query.Encode()
+	return u.String()
 }
 
 // find returns the viewer's pending request. s.mu is held.

@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/url"
 	"slices"
@@ -15,6 +16,8 @@ import (
 const (
 	clientPrefix = "khc_"
 	maxName      = 100
+	maxRedirects = 8
+	maxRedirect  = 256
 )
 
 // registration is what a client ID carries, so that registering stores nothing.
@@ -34,39 +37,58 @@ type registrationRequest struct {
 // register is dynamic client registration (RFC 7591) for public clients.
 func (s *Server) register(w http.ResponseWriter, r *http.Request) {
 	var req registrationRequest
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBody)).Decode(&req); err != nil {
+	// Unmarshal, unlike a decoder, refuses data after the JSON.
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBody))
+	if err == nil {
+		err = json.Unmarshal(body, &req)
+	}
+	if err != nil {
 		status := http.StatusBadRequest
-		var tooLarge *http.MaxBytesError
-		if errors.As(err, &tooLarge) {
+		if _, tooLarge := errors.AsType[*http.MaxBytesError](err); tooLarge {
 			status = http.StatusRequestEntityTooLarge
 		}
 		writeError(w, status, errMetadata, "the body is not the JSON of a client")
 		return
 	}
-	if len(req.Redirects) == 0 || slices.ContainsFunc(req.Redirects, func(u string) bool { return !allowedRedirect(u) }) {
-		writeError(w, http.StatusBadRequest, "invalid_redirect_uri", "only loopback and vscode.dev addresses can be registered")
+	// RFC 7591 section 2 lets the server drop what it does not take.
+	redirects := slices.DeleteFunc(req.Redirects, func(u string) bool { return len(u) > maxRedirect || !allowedRedirect(u) })
+	if len(redirects) == 0 || len(redirects) > maxRedirects {
+		writeError(w, http.StatusBadRequest, "invalid_redirect_uri", "register 1 to 8 short loopback or vscode.dev addresses")
 		return
 	}
-	if len([]rune(req.Name)) > maxName || strings.ContainsFunc(req.Name, func(c rune) bool { return !unicode.IsPrint(c) }) ||
-		(len(req.GrantTypes) > 0 && !slices.Contains(req.GrantTypes, grantCode)) ||
+	if (len(req.GrantTypes) > 0 && !slices.Contains(req.GrantTypes, grantCode)) ||
 		(len(req.Responses) > 0 && !slices.Contains(req.Responses, paramCode)) {
-		writeError(w, http.StatusBadRequest, errMetadata, "the name, grant types or response types are not supported")
+		writeError(w, http.StatusBadRequest, errMetadata, "the grant types or response types are not supported")
 		return
 	}
-	issued := s.config.Now().Unix()
-	// Strings and a number always marshal.
-	data, _ := json.Marshal(registration{Name: req.Name, Redirects: req.Redirects, Issued: issued})
+	name, issuedSec := cleanName(req.Name), s.config.Now().Unix()
+	data, err := json.Marshal(registration{Name: name, Redirects: redirects, Issued: issuedSec})
+	if err != nil {
+		writeError(w, http.StatusBadRequest, errMetadata, "the metadata cannot be kept")
+		return
+	}
 	payload := base64.RawURLEncoding.EncodeToString(data)
 	w.Header().Set(cacheControl, noStore)
 	writeJSON(w, http.StatusCreated, map[string]any{
 		paramClient:                  clientPrefix + payload + "." + s.mac("client", payload),
-		"client_id_issued_at":        issued,
-		"client_name":                req.Name,
-		"redirect_uris":              req.Redirects,
+		"client_id_issued_at":        issuedSec,
+		"client_name":                name,
+		"redirect_uris":              redirects,
 		"grant_types":                []string{grantCode, grantRefresh},
 		"response_types":             []string{paramCode},
-		"token_endpoint_auth_method": "none",
+		"token_endpoint_auth_method": authNone,
 	})
+}
+
+// cleanName makes one plain line of a name, with nothing hidden that could disguise it.
+func cleanName(name string) string {
+	kept := []rune(strings.Map(func(c rune) rune {
+		if unicode.IsPrint(c) {
+			return c
+		}
+		return -1
+	}, strings.Join(strings.Fields(name), " ")))
+	return strings.TrimSpace(string(kept[:min(len(kept), maxName)]))
 }
 
 // client reads a client ID this server signed. The signature is compared as text, so that no
@@ -89,7 +111,7 @@ func redirectURL(raw string) (*url.URL, bool) {
 		return nil, false
 	}
 	switch u.Scheme {
-	case "http":
+	case schemeHTTP:
 		return u, loopback(u.Hostname())
 	case "https":
 		return u, u.Host == "vscode.dev" || u.Host == "insiders.vscode.dev"
@@ -116,7 +138,7 @@ func registered(reg registration, raw string) bool {
 	}
 	return slices.ContainsFunc(reg.Redirects, func(other string) bool {
 		o, valid := redirectURL(other)
-		if !valid || u.Scheme != "http" || o.Scheme != "http" {
+		if !valid || u.Scheme != schemeHTTP || o.Scheme != schemeHTTP {
 			return other == raw
 		}
 		return o.Hostname() == u.Hostname() && o.EscapedPath() == u.EscapedPath() &&

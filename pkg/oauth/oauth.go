@@ -27,7 +27,7 @@ const (
 	serverMetadata    = "/.well-known/oauth-authorization-server"
 	registerPath      = "/oauth/register"
 	authorisationPath = "/oauth/authorize"
-	tokenPath         = "/oauth/token"
+	tokenPath         = "/oauth/token" //nolint:gosec // a path, not a credential
 	revokePath        = "/oauth/revoke"
 
 	maxBody    = 8 << 10
@@ -53,6 +53,10 @@ const (
 
 	cacheControl = "Cache-Control"
 	noStore      = "no-store"
+
+	// A public client has no authentication of its own.
+	authNone   = "none"
+	schemeHTTP = "http"
 )
 
 var (
@@ -64,6 +68,8 @@ var (
 	ErrInvalidToken = errors.New("invalid access token")
 	// ErrNoRequest means a pending request is gone, decided or another user's.
 	ErrNoRequest = errors.New("no such request")
+	// ErrUnrecorded is what Save answers when it kept the tokens but has not yet recorded that.
+	ErrUnrecorded = errors.New("kept, not yet recorded")
 )
 
 // Store is what the server needs from the appliance.
@@ -110,6 +116,8 @@ type Config struct {
 	Key   []byte
 	Store Store
 	Now   func() time.Time
+	// Address is the viewer's address, which limits the requests one sender holds open.
+	Address func(*http.Request) string
 }
 
 // Server serves the paths under /.well-known/ and /oauth/.
@@ -127,8 +135,8 @@ type Server struct {
 
 // New returns the server.
 func New(config Config) (*Server, error) {
-	if config.Public == nil || config.Store == nil || config.Now == nil || len(config.Key) < minKey {
-		return nil, errors.New("oauth: the public address, a store, a clock and a key of 32 bytes are needed")
+	if config.Public == nil || config.Store == nil || config.Now == nil || config.Address == nil || len(config.Key) < minKey {
+		return nil, errors.New("oauth: the public address, a store, a clock, the viewer's address and a key of 32 bytes are needed")
 	}
 	s := &Server{config: config, mux: http.NewServeMux(), pending: map[string]*pending{}, codes: map[string]*code{}}
 	s.mux.HandleFunc("GET "+resourceMetadata, s.protectedResource)
@@ -170,8 +178,9 @@ func (s *Server) Refuse(w http.ResponseWriter, r *http.Request, err error) {
 
 // issuer is the public address, never the Host header, which the client chooses.
 func (s *Server) issuer() string {
-	u, err := url.Parse(strings.TrimSuffix(s.config.Public(), "/"))
-	if err != nil || u.Scheme != "https" || u.Host == "" || u.Path != "" {
+	public := strings.TrimSuffix(s.config.Public(), "/")
+	u, err := url.Parse(public)
+	if err != nil || u.Scheme != "https" || u.Host == "" || u.Path != "" || u.User != nil || strings.ContainsAny(public, "?#") {
 		return ""
 	}
 	return u.String()
@@ -199,8 +208,8 @@ func (s *Server) authorisationServer(w http.ResponseWriter, _ *http.Request) {
 		"response_types_supported":                       []string{paramCode},
 		"grant_types_supported":                          []string{grantCode, grantRefresh},
 		"code_challenge_methods_supported":               []string{"S256"},
-		"token_endpoint_auth_methods_supported":          []string{"none"},
-		"revocation_endpoint_auth_methods_supported":     []string{"none"},
+		"token_endpoint_auth_methods_supported":          []string{authNone},
+		"revocation_endpoint_auth_methods_supported":     []string{authNone},
 		"scopes_supported":                               []string{resourceScope, "offline_access"},
 		"authorization_response_iss_parameter_supported": true,
 	})
