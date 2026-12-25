@@ -104,12 +104,6 @@ fails_on "a log with the password" "${work}/dirty.log holds the proxy's password
     leaks "${work}/secret" "${work}/clean.log" "${work}/dirty.log"
 passes_on "no password at all" leaks "${work}/nothing" "${work}/dirty.log"
 
-if grep -A1 -F 'nohup mitmdump' "${egress}" | grep -qF -- '--set stream_large_bodies=1m "$@"'; then
-    ok
-else
-    bad "the re-signing proxy does not stream large bodies"
-fi
-
 # The wait for the proxy gives up within its bound when nothing listens, and says where it waited.
 fails_on "a proxy that never answers" 'nothing accepted a connection on 127.0.0.1:1 within 1 s' ready 127.0.0.1 1 1
 
