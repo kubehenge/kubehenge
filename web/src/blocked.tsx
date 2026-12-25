@@ -103,6 +103,7 @@ export function Submit({
   busy = false,
   unchanged = false,
   problem,
+  told = false,
   className = "primary",
   children,
   onClick,
@@ -111,6 +112,8 @@ export function Submit({
   busy?: boolean;
   unchanged?: boolean;
   problem?: string | boolean | undefined;
+  /** The form already says why, so the line beside the button is left out. */
+  told?: boolean;
   className?: string;
   children: ReactNode;
   onClick?: () => void;
@@ -130,7 +133,7 @@ export function Submit({
       <GateButton type={type} className={className} disabled={busy} reason={reason} onClick={onClick}>
         {children}
       </GateButton>
-      <Reason block={reason === undefined ? undefined : { why: reason }} />
+      <Reason block={reason === undefined || told ? undefined : { why: reason }} />
     </>
   );
 }

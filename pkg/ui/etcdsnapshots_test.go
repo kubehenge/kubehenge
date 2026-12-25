@@ -284,7 +284,8 @@ func TestFirstSnapshotOverdue(t *testing.T) {
 	t.Parallel()
 	made := time.Date(2026, 10, 13, 1, 0, 0, 0, time.UTC)
 	c := cluster("default", "one")
-	c.CreationTimestamp = metav1.NewTime(made)
+	c.CreationTimestamp = metav1.NewTime(made.AddDate(0, -1, 0))
+	c.Annotations = map[string]string{provisioner.EtcdSnapshotsSinceAnnotation: made.Format(time.RFC3339)}
 	settings := &provisioner.EtcdSnapshots{Enabled: true, Schedule: "0 */12 * * *", TimeZone: "UTC"}
 	for name, test := range map[string]struct {
 		view etcdSnapshotsView
@@ -302,6 +303,10 @@ func TestFirstSnapshotOverdue(t *testing.T) {
 		if got := firstSnapshotOverdue(c, settings, &test.view, made.Add(test.age)); got != test.want {
 			t.Errorf("%s: overdue %v, want %v", name, got, test.want)
 		}
+	}
+	c.Annotations = nil
+	if firstSnapshotOverdue(c, settings, &etcdSnapshotsView{Enabled: true}, made.Add(25*time.Hour)) {
+		t.Error("overdue before the controller saw snapshots switched on")
 	}
 }
 

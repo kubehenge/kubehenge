@@ -384,6 +384,20 @@ describe("automatic snapshots whose first is long due", () => {
 
     await expect(screen.findByText("Overdue")).resolves.toBeInTheDocument();
   });
+
+  it("are not before the first is long due", async () => {
+    window.history.replaceState(null, "", "/clusters/clusters/web/backups");
+    fakeServer({
+      ...base,
+      "GET /api/clusters/clusters/web/etcd-snapshots": {
+        body: { ...view, last: undefined, condition: undefined, snapshots: [], overdue: false },
+      },
+    });
+    render(<App />);
+
+    await expect(screen.findByText("None yet")).resolves.toBeInTheDocument();
+    expect(screen.queryByText("Overdue")).not.toBeInTheDocument();
+  });
 });
 
 describe("a snapshot schedule that names no zone", () => {

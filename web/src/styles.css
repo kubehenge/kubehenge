@@ -3972,6 +3972,10 @@ form.box > *,
   max-inline-size: var(--form-width);
 }
 
+.state-row > .field {
+  margin-block-end: 0;
+}
+
 /* A box's fields start their controls where the fields around the box do: its label column gives
    up the box's border and left padding. An add-on card is such a box. */
 .group > .field,

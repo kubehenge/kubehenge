@@ -578,6 +578,17 @@ func TestEtcdSnapshotterWaits(t *testing.T) {
 	}
 }
 
+func TestEtcdSnapshotterRecordsSwitchOn(t *testing.T) {
+	t.Parallel()
+	c := etcdCluster(`{"enabled":true,"target":"store"}`)
+	c.Status.Conditions = nil
+	f := newEtcdFixture(t, c)
+	reconcileEtcd(t, f.snapshotter(&fakeEtcd{}, etcdNow))
+	if got := f.cluster().Annotations[EtcdSnapshotsSinceAnnotation]; got != etcdNow.UTC().Format(time.RFC3339) {
+		t.Errorf("switched on at %q", got)
+	}
+}
+
 // Switched off, a request nobody will answer and the condition go. The last snapshot stays known.
 func TestEtcdSnapshotterOff(t *testing.T) {
 	t.Parallel()
@@ -586,10 +597,14 @@ func TestEtcdSnapshotterOff(t *testing.T) {
 		Type: EtcdSnapshotCondition, Status: metav1.ConditionFalse, Reason: "Failed", LastTransitionTime: metav1.Now(),
 	})
 	metav1.SetMetaDataAnnotation(&c.ObjectMeta, EtcdSnapshotAnnotation, `{"name":"20261021T000000Z-v1.37.1-rke2r1.db.age","time":"2026-10-21T00:00:00Z"}`)
+	metav1.SetMetaDataAnnotation(&c.ObjectMeta, EtcdSnapshotsSinceAnnotation, "2026-10-20T00:00:00Z")
 	f := newEtcdFixture(t, c)
 	etcd := &fakeEtcd{}
 	reconcileEtcd(t, f.snapshotter(etcd, etcdNow))
 	got := f.cluster()
+	if _, kept := got.Annotations[EtcdSnapshotsSinceAnnotation]; kept {
+		t.Error("the switch-on time stayed")
+	}
 	if _, requested := got.Annotations[EtcdSnapshotRequestAnnotation]; requested || etcd.calls.Load() != 0 {
 		t.Errorf("request kept %v, %d snapshots", requested, etcd.calls.Load())
 	}

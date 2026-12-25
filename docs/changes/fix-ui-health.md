@@ -16,4 +16,3 @@
 - A tip closes on Esc without closing the dialog under it, and no longer covers its buttons.
 - A node timeout with no limit shows its default instead of an empty field.
 - The add-on cards say which add-on installs cert-manager.
-- Why **Upgrade** is off shows in the row of the cluster's buttons.

@@ -428,7 +428,7 @@ function snapshotState(v: ClusterEtcdSnapshots, unread: boolean): SnapshotState 
     if (filled(v.message)) {
       return { state: "idle", text: `${filled(v.target) ? v.target : volumeName} not readable` };
     }
-    return v.overdue === true ? { state: "warning", text: "Overdue" } : { state: "idle", text: "None yet" };
+    return { state: "warning", text: v.overdue === true ? "Overdue" : "None yet" };
   }
   if (v.condition.status === "True") {
     return { state: "ok", text: "Taken" };

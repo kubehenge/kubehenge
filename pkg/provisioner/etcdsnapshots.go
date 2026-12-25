@@ -41,6 +41,9 @@ const (
 	// EtcdSnapshotRequestAnnotation asks for a snapshot at once, as an EtcdSnapshotRequest in JSON.
 	// The controller takes it away once it has tried.
 	EtcdSnapshotRequestAnnotation = "kubehenge.dev/etcd-snapshot-requested"
+	// EtcdSnapshotsSinceAnnotation on a Cluster with no snapshot yet is when the controller first saw
+	// snapshots switched on, in RFC 3339.
+	EtcdSnapshotsSinceAnnotation = "kubehenge.dev/etcd-snapshots-since"
 	// EtcdSnapshotCondition on a Cluster says whether its last etcd snapshot was taken.
 	EtcdSnapshotCondition = "EtcdSnapshotSucceeded"
 	// EtcdSnapshotFolder is the folder of a cluster's own in its target that holds its snapshots.
@@ -514,6 +517,9 @@ func (s *EtcdSnapshotter) Reconcile(ctx context.Context, req ctrl.Request) (ctrl
 	if !settings.Enabled {
 		return ctrl.Result{}, s.off(ctx, cluster)
 	}
+	if err := s.since(ctx, cluster); err != nil {
+		return ctrl.Result{}, err
+	}
 	if waiting, werr := s.snapshotsWaitForKey(ctx, cluster); werr != nil || waiting {
 		return ctrl.Result{RequeueAfter: etcdSnapshotWait}, werr
 	}
@@ -600,14 +606,33 @@ func (s *EtcdSnapshotter) snapshotsWaitForKey(ctx context.Context, cluster *clus
 	})
 }
 
+// since records when snapshots were switched on, which the first one is overdue from.
+func (s *EtcdSnapshotter) since(ctx context.Context, cluster *clusterv1.Cluster) error {
+	if _, ok := cluster.Annotations[EtcdSnapshotsSinceAnnotation]; ok {
+		return nil
+	}
+	if _, taken := LastEtcdSnapshot(cluster); taken {
+		return nil
+	}
+	patch := client.MergeFromWithOptions(cluster.DeepCopy(), client.MergeFromWithOptimisticLock{})
+	metav1.SetMetaDataAnnotation(&cluster.ObjectMeta, EtcdSnapshotsSinceAnnotation, s.now().UTC().Format(time.RFC3339))
+	if err := s.Client.Patch(ctx, cluster, patch); err != nil {
+		return fmt.Errorf("recording when snapshots were switched on: %w", err)
+	}
+	return nil
+}
+
 // off clears what a cluster that no longer snapshots shows of its snapshots: a request nobody will
-// answer, and the condition. The last snapshot stays recorded.
+// answer, when they were switched on, and the condition. The last snapshot stays recorded.
 func (s *EtcdSnapshotter) off(ctx context.Context, cluster *clusterv1.Cluster) error {
-	if _, requested := cluster.Annotations[EtcdSnapshotRequestAnnotation]; requested {
+	_, requested := cluster.Annotations[EtcdSnapshotRequestAnnotation]
+	_, since := cluster.Annotations[EtcdSnapshotsSinceAnnotation]
+	if requested || since {
 		patch := client.MergeFromWithOptions(cluster.DeepCopy(), client.MergeFromWithOptimisticLock{})
 		delete(cluster.Annotations, EtcdSnapshotRequestAnnotation)
+		delete(cluster.Annotations, EtcdSnapshotsSinceAnnotation)
 		if err := s.Client.Patch(ctx, cluster, patch); err != nil {
-			return fmt.Errorf("taking the snapshot request away: %w", err)
+			return fmt.Errorf("taking the snapshot annotations away: %w", err)
 		}
 	}
 	if meta.FindStatusCondition(cluster.Status.Conditions, EtcdSnapshotCondition) == nil {

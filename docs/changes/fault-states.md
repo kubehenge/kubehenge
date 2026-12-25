@@ -1,7 +1,7 @@
 ### Changed
 
 - The fleet, the cluster's header and its Health tab count, order and word a cluster's faults the same way. Failing workload pods are noted apart and listed under Workloads.
-- A cluster without backups says so on its Summary and in the fleet table.
+- A cluster without backups says so on its Summary, and the fleet table marks it with a warning.
 - The fleet table's rows have the cluster's actions.
 - The account controls sit in a menu behind your user name.
 - The next node refresh names its time zone when your browser is in another one.
