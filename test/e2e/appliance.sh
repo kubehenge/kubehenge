@@ -424,8 +424,9 @@ fi
 # reached by an override file, since the appliance's root module passes no memory (docs/testing.md).
 if [ -n "${KUBEHENGE_E2E_DEAD_HOST:-}" ]; then
     printf 'module "management" {\n  node_memory_mb     = 3584\n  node_memory_min_mb = 3584\n}\n' > "${work}/memory_override.tf"
-    pct exec "${ctid}" -- mkdir -p /var/lib/kubehenge/management
-    pct push "${ctid}" "${work}/memory_override.tf" /var/lib/kubehenge/management/memory_override.tf
+    pct exec "${ctid}" -- install -d -o kubehenge -g kubehenge -m 0700 /var/lib/kubehenge/management
+    pct push "${ctid}" "${work}/memory_override.tf" /var/lib/kubehenge/management/memory_override.tf \
+        --user kubehenge --group kubehenge --perms 0600
 fi
 
 step "set the management cluster up from the interface"
@@ -535,13 +536,18 @@ mapi() {
     [ "${code}" -lt 300 ] || fail_with_body "$1 $2 answered ${code}"
 }
 
-# One node: no fallback addresses, so no relay.
-if pct exec "${ctid}" -- test -e /var/lib/kubehenge/proxmox-fallbacks.json; then
-    fail "the appliance saved fallback addresses on a Proxmox VE of one node"
-fi
-mapi GET /api/v1/pods
-jq -e '[.items[].spec | (.containers + (.initContainers // []))[] | select(.name == "kubehenge-pve-relay")] | length == 0' "${work}/body" > /dev/null ||
-    fail "a pod of the management cluster runs the Proxmox VE relay on a Proxmox VE of one node"
+# relayed <true or false>: whether the appliance saved fallback addresses and pods run the relay to them.
+relayed() {
+    saved=false
+    if pct exec "${ctid}" -- test -e /var/lib/kubehenge/proxmox-fallbacks.json; then saved=true; fi
+    [ "${saved}" = "$1" ] || fail "the appliance saved fallback addresses: ${saved} instead of $1"
+    mapi GET /api/v1/pods
+    jq -e --argjson want "$1" '[.items[].spec | (.containers + (.initContainers // []))[] | select(.name == "kubehenge-pve-relay")]
+        | (length > 0) == $want' "${work}/body" > /dev/null ||
+        fail "pods of the management cluster running the Proxmox VE relay: expected $1"
+}
+# A Proxmox VE of one node has no other address to fall back to.
+if [ -n "${KUBEHENGE_E2E_DEAD_HOST:-}" ]; then relayed true; else relayed false; fi
 store_deployment=/apis/apps/v1/namespaces/kubehenge-system/deployments/kubehenge-backup-store
 store_ready() {
     mapi GET "${store_deployment}"
@@ -703,7 +709,16 @@ if [ -n "${KUBEHENGE_E2E_DEAD_HOST:-}" ]; then
 
     # pve2 stops without a clean shutdown: its guests and cluster services are killed, and pve drops its
     # traffic. pve alone then keeps the quorum.
-    ssh -o BatchMode=yes pve2 'pkill -9 -f qemu-system; systemctl kill --kill-who=all -s KILL pve-ha-lrm pve-ha-crm pve-cluster corosync' || true
+    # shellcheck disable=SC2016 # expanded by pve2's shell
+    ssh -o BatchMode=yes -o HostKeyAlias=pve2 -o UserKnownHostsFile=/etc/pve/nodes/pve2/ssh_known_hosts root@172.21.99.4 '
+        pkill -9 -x kvm || exit 1
+        systemctl kill --kill-who=all -s KILL pve-ha-lrm pve-ha-crm pve-cluster corosync
+        i=0
+        while pgrep -x kvm > /dev/null; do
+            i=$((i + 1))
+            [ "${i}" -lt 30 ] || exit 1
+            sleep 1
+        done' || fail "the guests on pve2 were not killed"
     ip route add blackhole 172.21.99.4/32
     pvecm expected 1
     until_true 180 "pve2 to show offline" pve2_offline
