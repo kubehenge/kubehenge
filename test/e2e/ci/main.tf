@@ -149,10 +149,10 @@ module "management_cluster" {
   proxmox_fallback_endpoints = var.proxmox_fallback_endpoints
 
   # The container's storage, a directory, and another the k3s test's cluster is on.
-  image_datastore            = var.datastore
-  vm_datastore               = var.datastore
-  bootstrap_datastore        = var.datastore
-  workload_datastores        = distinct([var.datastore, "local", "own"])
+  image_datastore     = var.datastore
+  vm_datastore        = var.datastore
+  bootstrap_datastore = var.datastore
+  workload_datastores = distinct([var.datastore, "local", "own"])
 
   ip_families         = var.ipv6 ? ["IPv4", "IPv6"] : ["IPv4"]
   node_addresses      = [for i in range(var.node_count) : "172.20.99.${11 + i}/24"]
