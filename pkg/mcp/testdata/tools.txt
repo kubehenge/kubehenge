@@ -1,0 +1,52 @@
+abandon_deletion loses
+add_appliance_backup changes
+add_nodes changes
+back_up_cluster changes
+build_template changes
+change_lossy_settings loses
+change_management_cluster changes
+change_settings changes
+change_trusted_settings changes
+check_cluster_health reads cluster namespace view
+check_upgrade reads cluster namespace version
+continue_upgrade changes
+cordon_machine changes
+create_cluster changes
+defragment_etcd changes
+delete_backup loses
+delete_cluster loses
+delete_template loses
+forget_machine loses
+get_appliance reads node view
+get_boot_log reads cluster machine namespace view
+get_capacity reads view
+get_cluster reads cluster namespace view
+get_history reads cluster days namespace since view
+get_kubeconfig reads cluster namespace
+get_logs reads backup cluster container namespace pod pod_namespace restore view
+get_request reads id
+get_setting_options reads bridge check class distribution families gateway gateway6 node nodeOS nodes prefix prefix6 view vlan
+list_backups reads cluster namespace view
+list_clusters reads
+list_templates reads view
+pause_or_resume_cluster changes
+plan_change reads change cluster namespace view
+propose_cluster reads addresses bridge controlPlaneReplicas distribution dns endpoint gateway name namespace storage timeZone version workerReplicas
+reboot_machine changes
+recover_control_plane loses
+remove_nodes loses
+replace_machine loses
+report_problem reads action code distribution proxmox
+restore_backup loses
+restore_etcd loses
+roll_out_template changes
+rotate_deploy_key changes
+set_appliance_upgrades changes
+set_release_pin changes
+silence_alerts changes
+snapshot_management_cluster changes
+take_etcd_snapshot changes
+test_notifications changes
+upgrade_appliance changes
+upgrade_cluster changes
+withdraw_request changes id
