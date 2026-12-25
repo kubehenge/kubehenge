@@ -157,9 +157,9 @@ jobs:
             ~/.npm
           key: ${{ steps.go-cache.outputs.cache-primary-key }}
 
-  # Each lane (e2e-lane.yml), a test or two run one after the other, on a runner of its own. A runner
-  # holds one management cluster and one test's workload clusters at a time; the lane needs no
-  # secrets, so pull requests from forks run it as they are.
+  # Each lane (e2e-lane.yml), a test or two run one after the other, on a runner of its own.
+  # A runner holds one management cluster and one test's workload clusters at a time; the lane needs
+  # no secrets, so pull requests from forks run it as they are.
   test:
     name: e2e (${{ matrix.test }})
     needs: [scope, build]
