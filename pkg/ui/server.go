@@ -447,7 +447,7 @@ func (s *Server) applianceRoutes(mux router) {
 }
 
 // createRoutes are the routes a new cluster is made with.
-func (s *Server) createRoutes(mux *http.ServeMux) {
+func (s *Server) createRoutes(mux router) {
 	mux.HandleFunc("POST /api/clusters", s.managed(s.createCluster))
 	mux.HandleFunc("POST /api/clusters/proposal", s.managed(s.proposeCluster))
 	mux.HandleFunc("POST /api/cluster-specs", s.managed(s.createFromSpec))
