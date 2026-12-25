@@ -84,29 +84,52 @@ func Line(s string) string {
 	return bootstrapToken.ReplaceAllString(s, Mark)
 }
 
+// maxKeyLines is how far a private key without an end is taken out. A PEM key is shorter.
+const maxKeyLines = 256
+
+// Lines redacts a log one line after another, and takes a private key's lines out with them.
+type Lines struct {
+	Out []string
+	// left is how many more lines the open key may take.
+	left int
+}
+
+// Add redacts the next line.
+func (k *Lines) Add(line string) {
+	switch {
+	case k.left > 0:
+		switch {
+		case privateKeyEnd.MatchString(line):
+			k.left = 0
+		case privateKey.MatchString(line):
+			k.left = maxKeyLines
+		default:
+			k.left--
+		}
+	case privateKey.MatchString(line):
+		if !privateKeyEnd.MatchString(line) {
+			k.left = maxKeyLines
+		}
+		k.Out = append(k.Out, Mark)
+	case privateKeyEnd.MatchString(line):
+		// The key's start was cut off, so what stands before its end is taken back.
+		kept := len(k.Out)
+		for body := keyLast; kept > 0 && body.MatchString(k.Out[kept-1]); body = keyBody {
+			kept--
+		}
+		k.Out = append(k.Out[:kept], Mark)
+	default:
+		k.Out = append(k.Out, Line(line))
+	}
+}
+
 // Text takes the secrets out of every line of a text, and a private key's lines with them.
 func Text(s string) string {
-	var lines []string
-	inKey := false
+	var k Lines
 	for l := range strings.SplitSeq(s, "\n") {
-		switch {
-		case inKey:
-			inKey = !privateKeyEnd.MatchString(l)
-		case privateKey.MatchString(l):
-			inKey = !privateKeyEnd.MatchString(l)
-			lines = append(lines, Mark)
-		case privateKeyEnd.MatchString(l):
-			// The key's start was cut off, so what stands before its end is taken back.
-			kept := len(lines)
-			for body := keyLast; kept > 0 && body.MatchString(lines[kept-1]); body = keyBody {
-				kept--
-			}
-			lines = append(lines[:kept], Mark)
-		default:
-			lines = append(lines, Line(l))
-		}
+		k.Add(l)
 	}
-	return strings.Join(lines, "\n")
+	return strings.Join(k.Out, "\n")
 }
 
 // What names a secret in an object's field: such a key's text is taken out whole.
