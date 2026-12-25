@@ -306,12 +306,16 @@ func (o *clusterOptions) createNamed(cmd *cobra.Command, name string, f *createF
 	if len(proposed.Questions) > 0 {
 		var open strings.Builder
 		for _, q := range proposed.Questions {
-			_, _ = fmt.Fprintf(&open, "\n--%s: %s", q.Field, q.Question)
+			flag := ""
+			if cmd.Flags().Lookup(q.Field) != nil {
+				flag = "--" + q.Field + ": "
+			}
+			_, _ = fmt.Fprintf(&open, "\n%s%s", flag, q.Question)
 			if len(q.Answers) > 0 {
 				_, _ = fmt.Fprintf(&open, " (%s)", strings.Join(q.Answers, ", "))
 			}
 		}
-		return fmt.Errorf("not created, answer with a flag:%s", open.String())
+		return fmt.Errorf("not created, left to answer:%s", open.String())
 	}
 	return o.created(cmd.Context(), out, "/api/clusters", proposed.Cluster)
 }

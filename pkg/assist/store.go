@@ -82,6 +82,9 @@ func NewStore(dir, keyDir string, counter Counter) (*Store, error) {
 	}, nil
 }
 
+// SetClock replaces the system's clock.
+func (s *Store) SetClock(now func() time.Time) { s.now = now }
+
 // Lost is the last time every grant was ended, nil when never or once a new grant was made.
 func (s *Store) Lost(ctx context.Context) (*Lost, error) {
 	var lost *Lost

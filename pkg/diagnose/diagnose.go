@@ -134,12 +134,19 @@ func WriteManagement(ctx context.Context, w io.Writer, src *Source) error {
 }
 
 func redactLines(lines []string) string {
-	var s strings.Builder
+	var kept redact.Lines
 	for _, l := range lines {
-		s.WriteString(redact.Line(l))
-		s.WriteByte('\n')
+		kept.Add(l)
 	}
-	return s.String()
+	return ended(kept.Out)
+}
+
+// ended is the lines, each with its line end.
+func ended(lines []string) string {
+	if len(lines) == 0 {
+		return ""
+	}
+	return strings.Join(lines, "\n") + "\n"
 }
 
 type bundle struct {
@@ -473,19 +480,18 @@ var quoted = regexp.MustCompile(`"((?:[^"\\]|\\.)*)"`)
 // cluster's namespace or as namespace/name: a line about another cluster, in another namespace or
 // whose objects' names start the same, is never kept.
 func (b *bundle) filter(r io.Reader) ([]byte, error) {
-	var out strings.Builder
+	var kept redact.Lines
 	scan := bufio.NewScanner(r)
 	scan.Buffer(make([]byte, 0, bufio.MaxScanTokenSize), logBytes)
 	for scan.Scan() {
 		if line := scan.Text(); b.all || b.mentions(line) {
-			out.WriteString(redact.Line(line))
-			out.WriteByte('\n')
+			kept.Add(line)
 		}
 	}
 	if err := scan.Err(); err != nil {
-		return []byte(out.String()), fmt.Errorf("reading the log: %w", err)
+		return []byte(ended(kept.Out)), fmt.Errorf("reading the log: %w", err)
 	}
-	return []byte(out.String()), nil
+	return []byte(ended(kept.Out)), nil
 }
 
 // mentions tells whether a log line names one of the cluster's objects.

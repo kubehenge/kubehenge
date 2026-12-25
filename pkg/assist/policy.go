@@ -37,6 +37,15 @@ const (
 	CodeUnreadableCall Code = "unreadable"
 )
 
+// ReadOnlyAnnotation marks a Cluster that assistants only read.
+const ReadOnlyAnnotation = "kubehenge.dev/assistants-read-only"
+
+// ReadOnly is on with any value of the annotation but "false", so that a typo errs on the safe side.
+func ReadOnly(annotations map[string]string) bool {
+	value, marked := annotations[ReadOnlyAnnotation]
+	return marked && value != "false"
+}
+
 const (
 	// allowedFor is how long "allowed" lasts for a change the brakes apply to.
 	allowedFor = 8 * time.Hour

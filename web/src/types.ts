@@ -1912,6 +1912,12 @@ export interface CreateRequest {
   backupKey?: Record<string, string>;
 }
 
+/** The server's proposed defaults for a new cluster. */
+export interface ClusterProposal {
+  cluster: CreateRequest;
+  choices: { field: string; value: string }[];
+}
+
 export interface ChangeRequest {
   version?: string;
   /** Stops Cluster API reconciling the cluster, or resumes it. */

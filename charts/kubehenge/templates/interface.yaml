@@ -83,6 +83,15 @@ metadata:
   name: kubehenge-release-pins
   namespace: {{ .Release.Namespace }}
 ---
+# What a restore of the appliance must not undo: the counter of the assistants' grants, and the key
+# forbidAllowed, which forbids "allowed" to every assistant with any value but "false" and which
+# kubectl and GitOps may set. The chart holds no data, so an upgrade leaves them as they are.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: kubehenge-assistants
+  namespace: {{ .Release.Namespace }}
+---
 apiVersion: v1
 kind: ServiceAccount
 metadata:
@@ -192,6 +201,11 @@ rules:
   - apiGroups: [""]
     resources: [configmaps]
     resourceNames: [kubehenge-release-pins]
+    verbs: [get, update]
+  # The assistants' grant counter and ban on "allowed".
+  - apiGroups: [""]
+    resources: [configmaps]
+    resourceNames: [kubehenge-assistants]
     verbs: [get, update]
   # The namespaces the controller made for clusters created in a new namespace, and the asking for
   # one, which the controller answers.

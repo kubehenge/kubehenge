@@ -210,7 +210,8 @@ func TestInterfaceRequestsAreAllowedByTheChartsRBAC(t *testing.T) {
 	rights := renderInterfaceRights(t)
 	one := cluster("clusters", "one")
 	// The chart makes the pins' ConfigMap, so the interface never creates it.
-	h := newHarness(t, one, &corev1.ConfigMap{Namespace: "kubehenge-system", Name: provisioner.ReleasePinsName})
+	h := newHarness(t, one, &corev1.ConfigMap{Namespace: "kubehenge-system", Name: provisioner.ReleasePinsName},
+		&corev1.ConfigMap{Namespace: "kubehenge-system", Name: assistantsConfigMap})
 	h.server.Namespace = "clusters"
 	srv := releaseServer(t)
 	h.server.PinChecks = &provisioner.ReleaseChecksums{HTTP: srv.Client(), GitHub: srv.URL, Raw: srv.URL}
@@ -255,6 +256,11 @@ func TestInterfaceRequestsAreAllowedByTheChartsRBAC(t *testing.T) {
 	expect(t, a.do("POST", "/api/release-pins", fmt.Sprintf(`{"version":%q,"file":%q,"script":%q}`, pinnedK3s, shown.File, shown.Script)), http.StatusCreated)
 	expect(t, a.do("DELETE", "/api/release-pins/"+pinned, ""), http.StatusNoContent)
 
+	// The assistants' counter, which only an appliance's interface reads.
+	if err := (grantCounter{h.server}).Keep(t.Context(), 1); err != nil {
+		t.Fatal(err)
+	}
+
 	// What the requests above must have asked, so that a page whose request stops reaching the
 	// management cluster fails here rather than going unchecked.
 	for _, want := range []apiAccess{
@@ -266,6 +272,8 @@ func TestInterfaceRequestsAreAllowedByTheChartsRBAC(t *testing.T) {
 		{"list", "", "pods", "kube-system", ""},
 		{"list", "", "configmaps", "clusters", ""},
 		{"get", "", "configmaps", "clusters", provisioner.SpecSecretsConfigMap("one")},
+		{"get", "", "configmaps", "kubehenge-system", assistantsConfigMap},
+		{"update", "", "configmaps", "kubehenge-system", assistantsConfigMap},
 	} {
 		if !log.seen[want] {
 			t.Errorf("no request made: %s", want)

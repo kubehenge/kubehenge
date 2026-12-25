@@ -31,6 +31,8 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/kubehenge/kubehenge/pkg/appliance"
+	"github.com/kubehenge/kubehenge/pkg/assist"
+	"github.com/kubehenge/kubehenge/pkg/oauth"
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
 	"github.com/kubehenge/kubehenge/pkg/pve"
 	"github.com/kubehenge/kubehenge/pkg/release"
@@ -277,6 +279,9 @@ type Server struct {
 	clock func() time.Time
 	// demo is set by SetUpDemo: the answers say so and changes are refused.
 	demo *demoState
+	// grants and oauth are nil without the appliance's key volume.
+	grants *assist.Store
+	oauth  *oauth.Server
 }
 
 const (
@@ -307,6 +312,7 @@ func (s *Server) Run(ctx context.Context) {
 	wg.Go(func() { s.storeClusterSpecs(ctx) })
 	wg.Go(func() { s.notifyLoop(ctx) })
 	wg.Go(func() { s.renewCertificateLoop(ctx) })
+	wg.Go(func() { s.tidyAssistants(ctx) })
 	if s.Headlamp != nil {
 		wg.Go(func() { s.syncHeadlamp(ctx, headlampSyncEvery) })
 	}
@@ -447,7 +453,7 @@ func (s *Server) applianceRoutes(mux router) {
 }
 
 // createRoutes are the routes a new cluster is made with.
-func (s *Server) createRoutes(mux *http.ServeMux) {
+func (s *Server) createRoutes(mux router) {
 	mux.HandleFunc("POST /api/clusters", s.managed(s.createCluster))
 	mux.HandleFunc("POST /api/clusters/proposal", s.managed(s.proposeCluster))
 	mux.HandleFunc("POST /api/cluster-specs", s.managed(s.createFromSpec))
@@ -551,6 +557,7 @@ func (s *Server) init() {
 			store = s.Appliance
 		}
 		s.sessions = newSessions(s.Accounts, s.SessionMaxAge, s.CLISessionMaxAge, store, s.Log)
+		s.openAssistants()
 	})
 }
 

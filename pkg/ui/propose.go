@@ -24,6 +24,7 @@ type proposalRequest struct {
 	Name                 string   `json:"name"`
 	Distribution         string   `json:"distribution"`
 	Version              string   `json:"version"`
+	NodeOS               string   `json:"nodeOS"`
 	ControlPlaneReplicas *int32   `json:"controlPlaneReplicas"`
 	WorkerReplicas       *int32   `json:"workerReplicas"`
 	Namespace            string   `json:"namespace"`
@@ -43,8 +44,8 @@ type proposalChoice struct {
 	Reason string `json:"reason"`
 }
 
-// proposalQuestion is what only the person can answer. Field is the proposalRequest's that takes
-// the answer.
+// proposalQuestion is what only the person can answer, or an administrator must do first. Field is
+// the proposalRequest's it is about.
 type proposalQuestion struct {
 	Field    string   `json:"field"`
 	Question string   `json:"question"`
@@ -210,18 +211,26 @@ func (s *Server) startProposal(w http.ResponseWriter, r *http.Request, u user, p
 	return true
 }
 
-// proposeRelease sets the node OS or Talos release and the Kubernetes version, or answers the
-// request when the class has no template for them.
+// proposeRelease sets the node OS or Talos release and the Kubernetes version, and asks about the
+// VM template where the class has none for them, or answers the request.
 func (s *Server) proposeRelease(w http.ResponseWriter, r *http.Request, p *proposal) bool {
 	ctx := r.Context()
 	dist := p.in.Distribution
-	nodeOS := templates.DefaultNodeOS
+	nodeOS, osReason := templates.DefaultNodeOS, "default"
 	if i := slices.IndexFunc(p.view.NodeOSes, func(o nodeOSChoice) bool { return o.Default }); i >= 0 {
 		nodeOS = p.view.NodeOSes[i].NodeOS
 	}
+	if p.in.NodeOS != "" {
+		given, err := templates.ParseNodeOS(p.in.NodeOS)
+		if err != nil {
+			writeError(w, http.StatusUnprocessableEntity, err.Error())
+			return false
+		}
+		nodeOS, osReason = given, givenReason
+	}
 	if len(p.view.NodeOSes) > 0 {
 		p.set(provisioner.NodeOSVariable, nodeOS)
-		p.choose(provisioner.NodeOSVariable, nodeOS.String(), "default")
+		p.choose(provisioner.NodeOSVariable, nodeOS.String(), osReason)
 	}
 	var offered versionsView
 	if dist == string(templates.Kubeadm) {
@@ -250,12 +259,18 @@ func (s *Server) proposeRelease(w http.ResponseWriter, r *http.Request, p *propo
 			}
 		}
 	}
-	if missing := provisioner.MissingTemplate(p.class, dist, cmp.Or(talos, version), nodeOS); missing != "" {
-		writeError(w, http.StatusConflict, missing)
-		return false
+	missing := provisioner.MissingTemplate(p.class, dist, cmp.Or(talos, version), nodeOS)
+	if missing != "" {
+		field := "version"
+		if len(p.view.NodeOSes) > 0 && provisioner.MissingTemplate(p.class, dist, "", nodeOS) != "" {
+			field = provisioner.NodeOSVariable
+		}
+		p.ask(field, missing)
 	}
 	if version == "" {
-		p.ask("version", cmp.Or(offered.Error, "no version offered"))
+		if missing == "" {
+			p.ask("version", cmp.Or(offered.Error, "no version offered"))
+		}
 		return true
 	}
 	p.Cluster.Version = version
