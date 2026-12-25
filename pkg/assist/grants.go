@@ -1,0 +1,333 @@
+package assist
+
+import (
+	"cmp"
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/subtle"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"maps"
+	"slices"
+	"time"
+)
+
+// Made is how a grant was made.
+type Made string
+
+// The ways a grant is made.
+const (
+	ByKey   Made = "key"
+	ByOAuth Made = "oauth"
+)
+
+const (
+	// GrantMaxAge is the longest a grant lasts.
+	GrantMaxAge = 90 * 24 * time.Hour
+	secretBytes = 32
+)
+
+var (
+	// ErrNoGrant says that no live grant answers to what was given.
+	ErrNoGrant = errors.New("no such grant")
+	errSwitch  = errors.New("no such switch or state")
+)
+
+// Grant is what one person lets one assistant do.
+type Grant struct {
+	ID     string `json:"id"`
+	Person string `json:"person"`
+	Name   string `json:"name"`
+	Made   Made   `json:"made"`
+	// Client is the OAuth client id the grant was made for.
+	Client string `json:"client,omitempty"`
+	// Tokens is what the OAuth server keeps of its tokens, which holds no secret.
+	Tokens   json.RawMessage  `json:"tokens,omitempty"`
+	Switches map[string]State `json:"switches"`
+	// AllowedAt says when each switch was last set to allowed.
+	AllowedAt map[string]time.Time `json:"allowedAt"`
+	Created   time.Time            `json:"created"`
+	Ends      time.Time            `json:"ends"`
+	LastUse   time.Time            `json:"lastUse"`
+}
+
+// NewGrant is what a person chose when connecting an assistant.
+type NewGrant struct {
+	Person string
+	Name   string
+	Made   Made
+	Client string
+	// PVEToken is the Proxmox VE API token the assistant's calls run with.
+	PVEToken string
+	Switches map[string]State
+	Ends     time.Time
+}
+
+// Dropped is a grant past its end date, whose Proxmox VE token is still to be deleted.
+type Dropped struct {
+	Grant
+
+	PVEToken string
+}
+
+type record struct {
+	Grant
+
+	PVE     []byte `json:"pve"`
+	KeyHash []byte `json:"keyHash,omitempty"`
+}
+
+func (g *Grant) clone() Grant {
+	c := *g
+	c.Switches, c.AllowedAt = maps.Clone(g.Switches), maps.Clone(g.AllowedAt)
+	c.Tokens = slices.Clone(g.Tokens)
+	return c
+}
+
+func newSecret(prefix string) (string, []byte) {
+	b := make([]byte, secretBytes)
+	_, _ = rand.Read(b) // crypto/rand.Read never fails
+	secret := prefix + base64.RawURLEncoding.EncodeToString(b)
+	return secret, hashOf(secret)
+}
+
+func hashOf(secret string) []byte {
+	h := sha256.Sum256([]byte(secret))
+	return h[:]
+}
+
+func (c *contents) find(id string) *record {
+	for _, r := range c.Grants {
+		if r.ID == id {
+			return r
+		}
+	}
+	return nil
+}
+
+// Dropped returns the grants dropped at their end date, each once. A restart forgets them.
+func (s *Store) Dropped(ctx context.Context) ([]Dropped, error) {
+	var all []Dropped
+	err := s.read(ctx, func(*contents) { all, s.dropped = s.dropped, nil })
+	return all, err
+}
+
+// Grants are all live grants.
+func (s *Store) Grants(ctx context.Context) ([]Grant, error) {
+	var all []Grant
+	err := s.read(ctx, func(c *contents) {
+		for _, r := range c.Grants {
+			all = append(all, r.clone())
+		}
+	})
+	return all, err
+}
+
+// Grant is the grant with this id.
+func (s *Store) Grant(ctx context.Context, id string) (*Grant, error) {
+	var found *Grant
+	err := s.read(ctx, func(c *contents) {
+		if r := c.find(id); r != nil {
+			g := r.clone()
+			found = &g
+		}
+	})
+	if err == nil && found == nil {
+		err = ErrNoGrant
+	}
+	return found, err
+}
+
+// PVEToken is the Proxmox VE API token of a grant.
+func (s *Store) PVEToken(ctx context.Context, id string) (string, error) {
+	var token string
+	err := s.read(ctx, func(c *contents) {
+		if r := c.find(id); r != nil {
+			token = string(r.PVE)
+		}
+	})
+	if err == nil && token == "" {
+		err = ErrNoGrant
+	}
+	return token, err
+}
+
+// Add makes a grant and, when it is made by key, its key. With ErrCounter the grant stands.
+func (s *Store) Add(ctx context.Context, n *NewGrant) (Grant, string, error) {
+	now := s.now()
+	if n.Person == "" || n.Name == "" || n.PVEToken == "" || n.Made != ByKey && n.Made != ByOAuth {
+		return Grant{}, "", errors.New("a grant needs a person, a name, a token and how it is made")
+	}
+	if !n.Ends.After(now) || n.Ends.After(now.Add(GrantMaxAge)) {
+		return Grant{}, "", errors.New("a grant ends within 90 days")
+	}
+	r := &record{
+		Person: n.Person, Name: n.Name, Made: n.Made, Client: n.Client, Created: now, Ends: n.Ends,
+		Switches: map[string]State{}, AllowedAt: map[string]time.Time{},
+		PVE: []byte(n.PVEToken),
+	}
+	r.ID, _ = newSecret("")
+	for name, state := range n.Switches {
+		if !validSwitch(name, state) {
+			return Grant{}, "", fmt.Errorf("%s: %w", name, errSwitch)
+		}
+		r.set(name, state, now)
+	}
+	var key string
+	if n.Made == ByKey {
+		key, r.KeyHash = newSecret("khk_")
+	}
+	g := r.clone()
+	err := s.change(ctx, func(c *contents) (effect, error) {
+		c.Grants = append(c.Grants, r)
+		c.Lost = nil
+		return widens, nil
+	})
+	if err != nil && !errors.Is(err, ErrCounter) {
+		return Grant{}, "", err
+	}
+	return g, key, err
+}
+
+// Authenticate finds the live grant of a key and notes the use.
+func (s *Store) Authenticate(ctx context.Context, secret string) (Grant, error) {
+	hash, now := hashOf(secret), s.now()
+	var g Grant
+	err := s.use(ctx, func(c *contents) bool {
+		for _, r := range c.Grants {
+			if subtle.ConstantTimeCompare(r.KeyHash, hash) == 1 {
+				stale := now.Sub(r.LastUse) >= time.Minute
+				if stale {
+					r.LastUse = now
+				}
+				g = r.clone()
+				return stale
+			}
+		}
+		return false
+	})
+	if err == nil && g.ID == "" {
+		err = ErrNoGrant
+	}
+	return g, err
+}
+
+// SaveTokens keeps the tokens of a grant made through OAuth. With ErrCounter they are kept.
+func (s *Store) SaveTokens(ctx context.Context, id string, tokens json.RawMessage) error {
+	return s.change(ctx, func(c *contents) (effect, error) {
+		r := c.find(id)
+		if r == nil || r.Made != ByOAuth {
+			return unchanged, ErrNoGrant
+		}
+		r.Tokens = tokens
+		return widens, nil
+	})
+}
+
+func validSwitch(name string, state State) bool {
+	a, ok := actionNamed(name)
+	return ok && a.Switch && validState(a, state)
+}
+
+func (r *record) set(name string, state State, now time.Time) {
+	r.Switches[name] = state
+	if state == Allowed {
+		r.AllowedAt[name] = now
+	} else {
+		delete(r.AllowedAt, name)
+	}
+}
+
+// The ranks order the states of one switch.
+const (
+	rankOff = iota
+	rankAsk
+	rankRun
+)
+
+var ranks = map[State]int{Off: rankOff, Approval: rankAsk, On: rankRun, Allowed: rankRun}
+
+// apply sets the switches in one direction and says whether that wrote any.
+func (r *record) apply(switches map[string]State, lower bool, now time.Time) (bool, error) {
+	wrote := false
+	for name, state := range switches {
+		step := ranks[state] - ranks[cmp.Or(r.Switches[name], Off)]
+		if !validSwitch(name, state) || lower && step > 0 || !lower && step < 0 {
+			return false, fmt.Errorf("%s: %w", name, errSwitch)
+		}
+		// Raising to allowed again is how a person renews it.
+		if step != 0 || !lower && state == Allowed {
+			r.set(name, state, now)
+			wrote = true
+		}
+	}
+	return wrote, nil
+}
+
+// Raise sets switches a person chose anew, and starts the 8 hours of each set to allowed.
+func (s *Store) Raise(ctx context.Context, id string, switches map[string]State) error {
+	_, err := s.setSwitches(ctx, id, switches, false)
+	return err
+}
+
+// Lower lowers switches and returns the grant's id when one changed. With ErrCounter it stands.
+func (s *Store) Lower(ctx context.Context, id string, switches map[string]State) ([]string, error) {
+	return s.setSwitches(ctx, id, switches, true)
+}
+
+func (s *Store) setSwitches(ctx context.Context, id string, switches map[string]State, lower bool) ([]string, error) { //nolint:revive // flag-parameter: the two directions share every check
+	now := s.now()
+	var changed []string
+	err := s.change(ctx, func(c *contents) (effect, error) {
+		r := c.find(id)
+		if r == nil {
+			return unchanged, ErrNoGrant
+		}
+		wrote, err := r.apply(switches, lower, now)
+		if err != nil || !wrote {
+			return unchanged, err
+		}
+		changed = []string{id}
+		if lower {
+			return narrows, nil
+		}
+		return widens, nil
+	})
+	return changed, err
+}
+
+// End ends a grant and returns its id when it was there. With ErrCounter it stands.
+func (s *Store) End(ctx context.Context, id string) ([]string, error) {
+	return s.endWhere(ctx, func(r *record) bool { return r.ID == id })
+}
+
+// StopAll ends every grant of a person and returns their ids. With ErrCounter it stands.
+func (s *Store) StopAll(ctx context.Context, person string) ([]string, error) {
+	return s.endWhere(ctx, func(r *record) bool { return r.Person == person })
+}
+
+// StopEveryone ends every grant and returns their ids. With ErrCounter it stands.
+func (s *Store) StopEveryone(ctx context.Context) ([]string, error) {
+	return s.endWhere(ctx, func(*record) bool { return true })
+}
+
+func (s *Store) endWhere(ctx context.Context, ends func(*record) bool) ([]string, error) {
+	var ended []string
+	err := s.change(ctx, func(c *contents) (effect, error) {
+		c.Grants = slices.DeleteFunc(c.Grants, func(r *record) bool {
+			if !ends(r) {
+				return false
+			}
+			ended = append(ended, r.ID)
+			return true
+		})
+		if len(ended) == 0 {
+			return unchanged, nil
+		}
+		return narrows, nil
+	})
+	return ended, err
+}

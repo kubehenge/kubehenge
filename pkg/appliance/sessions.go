@@ -7,6 +7,8 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+
+	"github.com/kubehenge/kubehenge/pkg/seal"
 )
 
 // sessionsSealing binds the kept sessions to their use, so that no other sealed value opens as them.
@@ -36,9 +38,9 @@ func (a *Appliance) KeepSessions(plain []byte) error {
 	if err != nil {
 		return fmt.Errorf("the key of sessions: %w", err)
 	}
-	sealed, err := seal(key, plain, sessionsSealing)
+	sealed, err := seal.Seal(key, plain, sessionsSealing)
 	if err != nil {
-		return err
+		return fmt.Errorf("sealing the sessions: %w", err)
 	}
 	return WriteFileAtomic(a.sessionsPath(), sealed)
 }

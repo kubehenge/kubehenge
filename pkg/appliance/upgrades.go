@@ -2,8 +2,6 @@ package appliance
 
 import (
 	"context"
-	"crypto/aes"
-	"crypto/cipher"
 	"crypto/rand"
 	"encoding/json"
 	"errors"
@@ -17,6 +15,7 @@ import (
 	"time"
 
 	"github.com/kubehenge/kubehenge/pkg/pve"
+	"github.com/kubehenge/kubehenge/pkg/seal"
 )
 
 // Applied is what the last successful apply ran: the appliance's release and the versions its
@@ -172,7 +171,7 @@ type unattendedSecrets struct {
 var unattendedSealing = []byte("kubehenge unattended upgrades")
 
 // sealKeySize is AES-256's key size.
-const sealKeySize = 32
+const sealKeySize = seal.KeySize
 
 // KeepUnattended keeps what an unattended apply needs, sealed with a new key. The caller has
 // checked the passphrase against the state (CheckPassphrase) and made the token. The passphrase is
@@ -203,9 +202,9 @@ func (a *Appliance) sealUnattended(u *Unattended) error {
 	if err != nil {
 		return fmt.Errorf("encoding what automatic upgrades keep: %w", err)
 	}
-	sealed, err := seal(key, plain, unattendedSealing)
+	sealed, err := seal.Seal(key, plain, unattendedSealing)
 	if err != nil {
-		return err
+		return fmt.Errorf("sealing what automatic upgrades keep: %w", err)
 	}
 	user, _, _ := strings.Cut(id, "!")
 	raw, err := json.Marshal(unattendedFile{By: u.By, Since: u.Since, User: user, Narrow: u.Narrow, Sealed: sealed})
@@ -232,47 +231,13 @@ func (a *Appliance) ForgetUnattended() error {
 	return nil
 }
 
-// seal encrypts plain with key for one use, whose name only unseal with the same use takes back.
-func seal(key, plain, use []byte) ([]byte, error) {
-	gcm, err := sealCipher(key)
-	if err != nil {
-		return nil, err
-	}
-	nonce := make([]byte, gcm.NonceSize())
-	if _, err := rand.Read(nonce); err != nil {
-		return nil, fmt.Errorf("sealing: %w", err)
-	}
-	return gcm.Seal(nonce, nonce, plain, use), nil
-}
-
+// unseal opens what was sealed for one use. Whatever fails means the key no longer opens it.
 func unseal(key, sealed, use []byte) ([]byte, error) {
-	gcm, err := sealCipher(key)
-	if err != nil {
-		return nil, err
-	}
-	if len(sealed) < gcm.NonceSize() {
-		return nil, ErrUnattendedKey
-	}
-	plain, err := gcm.Open(nil, sealed[:gcm.NonceSize()], sealed[gcm.NonceSize():], use)
+	plain, err := seal.Open(key, sealed, use)
 	if err != nil {
 		return nil, ErrUnattendedKey
 	}
 	return plain, nil
-}
-
-func sealCipher(key []byte) (cipher.AEAD, error) {
-	if len(key) != sealKeySize {
-		return nil, ErrUnattendedKey
-	}
-	block, err := aes.NewCipher(key)
-	if err != nil {
-		return nil, fmt.Errorf("the key of automatic upgrades: %w", err)
-	}
-	gcm, err := cipher.NewGCM(block)
-	if err != nil {
-		return nil, fmt.Errorf("the key of automatic upgrades: %w", err)
-	}
-	return gcm, nil
 }
 
 // UnattendedInfo is what may be shown of what KeepUnattended kept: who chose it and when, and the
