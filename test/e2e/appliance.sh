@@ -673,6 +673,7 @@ if [ -n "${KUBEHENGE_E2E_DEAD_HOST:-}" ]; then
     refuse_nodes() {
         check_body=$(jq -c --argjson n "$1" '{settings: (. + {nodes: $n})}' "${work}/settings.json")
         expect 422 "the check of the nodes $1" post "${work}/admin.jar" "${admin_csrf}" "${ui}/api/setup/check" "${check_body}"
+        # shellcheck disable=SC2016 # jq's variable, not the shell's.
         body_has "$3" --arg e "$2" '.error | test($e)'
     }
     # apply_nodes <JSON list>: applies the settings with those nodes and waits for the job.
