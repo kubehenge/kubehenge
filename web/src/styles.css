@@ -892,6 +892,17 @@ button.go {
   white-space: normal;
 }
 
+.runs .run {
+  grid-template-columns: 12px 1fr auto;
+}
+
+.runs .run::after {
+  content: "›" / "";
+  grid-column: 3;
+  grid-row: 1 / span 2;
+  color: var(--dim);
+}
+
 .rail-group h3,
 .runs-group h3 {
   margin: 12px 16px 4px;
@@ -1749,6 +1760,12 @@ button.go {
   grid-column: 2 / -1;
   min-inline-size: 0;
   font-size: 12.5px;
+}
+
+/* The drain's message comes in lines, with pod names too long to break at spaces alone. */
+.step-machines td.waiting {
+  overflow-wrap: anywhere;
+  white-space: pre-line;
 }
 
 .machine-events {

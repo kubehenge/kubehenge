@@ -2,6 +2,8 @@ import type { JSX, ReactNode } from "react";
 
 import { GateButton, reasonOf } from "./blocked";
 import { issuesFromCA } from "./cluster-paths";
+import { rollingOut } from "./fleet";
+import { useListedRun } from "./Runs";
 import { useStaging } from "./staging-context";
 import type { Cluster } from "./types";
 import { MenuGroup, RowMenu } from "./ui";
@@ -40,6 +42,8 @@ export function ClusterActions({
   const planned = useStaging()?.staged !== undefined;
   // Why an action cannot start: the server's reason for it, else why the cluster's actions are off.
   const offReason = (action: string): string | undefined => reasonOf(c.blocked, action) ?? (can ? undefined : why);
+  // The note under the buttons leaves out a reason that only names a run the page shows.
+  const told = useListedRun(c.blocked?.["upgrade"]?.link);
   return (
     <div className="page-actions">
       {paused ? (
@@ -111,6 +115,7 @@ export function ClusterActions({
           Delete
         </GateButton>
       </RowMenu>
+      {told && rollingOut(c) && <span className="action-reason">Upgrade running</span>}
     </div>
   );
 }

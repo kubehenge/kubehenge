@@ -4,9 +4,19 @@ import { api } from "./api";
 import { addedWorkersMiB, addressRoom, freeMemory, poolMost } from "./Autoscaling";
 import { rollingOut } from "./fleet";
 import { sizeOf } from "./MachineFields";
-import { offlineOf, unreachable } from "./offline-nodes";
 import { effects } from "./plan-rows";
 import { Link } from "./router";
+import {
+  backupCheck,
+  counted,
+  healthCheck,
+  nodesCheck,
+  notChecked,
+  podsCheck,
+  restricts,
+  useBackups,
+  usePods,
+} from "./standing-checks";
 import type { Cluster, ClusterHealth, Effect, Plan, PveNode, UpgradeChecks } from "./types";
 import { Detail, Info, Status, bytes, errorMessage, localDates } from "./ui";
 
@@ -64,6 +74,8 @@ export interface Check {
   open?: boolean;
   /** A limit the change cannot pass. It is refused, never accepted as a risk. */
   blocking?: boolean;
+  /** A warning that only informs, so nothing is accepted for it. */
+  informs?: boolean;
   /** What the line means and the first step to take, behind the "i" beside it. */
   info?: string;
   /** Reads again what the check could not read. */
@@ -113,7 +125,7 @@ function removedAPIsCheck(checks: UpgradeChecks | string | undefined): Check {
     return {
       what,
       state: "warning",
-      text: "In use. Accept to upgrade",
+      text: "In use",
       info: "Clients still call APIs this release removes, so they will fail. Move them to the new API, then upgrade.",
       open: true,
       detail: [
@@ -192,30 +204,6 @@ function addressCheck(before: Cluster, after: Cluster): Check | undefined {
       };
 }
 
-function healthCheck(health: ClusterHealth | string | undefined): Check {
-  if (health === undefined) {
-    return { what: "Health", state: "progress", text: "Checking" };
-  }
-  if (typeof health === "string") {
-    return { what: "Health", state: "warning", text: health };
-  }
-  if (health.verdict === "unreachable") {
-    return { what: "Health", state: "error", text: "Unreachable" };
-  }
-  const found = health.attention;
-  const errors = found.filter((a) => a.severity === "error").length;
-  const warnings = found.filter((a) => a.severity === "warning").length;
-  if (errors + warnings === 0) {
-    return { what: "Health", state: "ok", text: "No problems" };
-  }
-  const count = errors + warnings;
-  return {
-    what: "Health",
-    state: errors > 0 ? "error" : "warning",
-    text: `${count} ${count === 1 ? "problem" : "problems"}`,
-  };
-}
-
 const bytesPerMiB = 1_048_576;
 
 // The memory the machines a change adds need, in MiB.
@@ -227,9 +215,6 @@ function addedMiB(before: Cluster, after: Cluster): number {
 
 /** NodesRead is the Proxmox VE nodes, or why they could not be read, unset until they answer. */
 export type NodesRead = PveNode[] | string | undefined;
-
-// Said of the Nodes and Memory lines when the node list fails, its cause behind Detail.
-const notChecked = "Could not be checked";
 
 // memoryCheck compares the memory new machines need with what the nodes have free. Machines that
 // cannot fit are refused, as the server refuses them.
@@ -246,46 +231,6 @@ function memoryCheck(before: Cluster, after: Cluster, read: NodesRead): Check | 
     ? { what: "Memory", state: "error", text: `Needs ${bytes(wanted)}, ${bytes(free)} free`, blocking: true }
     : { what: "Memory", state: "ok", text: `${bytes(free)} free` };
 }
-
-// nodesCheck names the Proxmox VE nodes that run the cluster's machines and are offline, or are up
-// and out of the appliance's reach, which a change that deletes or makes a VM there runs into.
-function nodesCheck(c: Cluster, nodes: NodesRead): Check | undefined {
-  if (nodes === undefined) {
-    return { what: "Nodes", state: "progress", text: "Checking" };
-  }
-  if (typeof nodes === "string") {
-    return { what: "Nodes", state: "warning", text: notChecked, detail: [nodes] };
-  }
-  if (nodes.length === 0) {
-    return undefined;
-  }
-  const placed = c.machines ?? [];
-  const used = nodes.filter((n) => placed.some((m) => m.proxmoxNode === n.node));
-  const offline = offlineOf(used);
-  const down = used.filter((n) => offline.has(n.node));
-  if (down.length > 0) {
-    const machines = placed.filter((m) => offline.has(m.proxmoxNode ?? "")).length;
-    return {
-      what: "Nodes",
-      state: "error",
-      text: `${down.map((n) => n.node).join(", ")} offline, ${counted(machines, "machine")}`,
-    };
-  }
-  const away = used.filter((n) => unreachable(n));
-  if (away.length > 0) {
-    return {
-      what: "Nodes",
-      state: "warning",
-      text: `${away.map((n) => n.node).join(", ")} not answering`,
-      detail: away.map((n) => `${n.node}: ${n.fault ?? ""}`),
-    };
-  }
-  return used.length === 0
-    ? undefined
-    : { what: "Nodes", state: "ok", text: `${used.map((n) => n.node).join(", ")} online` };
-}
-
-const counted = (n: number, what: string): string => `${n} ${what}${n === 1 ? "" : "s"}`;
 
 /**
  * volumesCheck warns when the cluster would have fewer workers than Proxmox VE nodes holding its
@@ -412,6 +357,8 @@ export function useChecks({
     };
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- tries asks for the reads again
   }, [namespace, name, on, tries]);
+  const pods = usePods(before, on && restricts(before, after), tries);
+  const backups = useBackups(before, on && version !== undefined, tries);
   const optional = (check: Check | undefined): Check[] => (check === undefined ? [] : [check]);
   const again = (): void => {
     setHealth(undefined);
@@ -421,11 +368,14 @@ export function useChecks({
   // A check that could not read what it needs offers to read it again.
   const retried = (check: Check | undefined, answer: unknown): Check | undefined =>
     check !== undefined && typeof answer === "string" ? { ...check, retry: again } : check;
+  const unchecked = (check: Check): Check => (check.text === "Not checked" ? { ...check, retry: again } : check);
   return [
     ...(change ? [changeCheck(read)] : []),
     ...optional(standingCheck(before)),
     ...scaleChecks(before, after, nodes),
-    ...optional(retried(nodesCheck(before, nodes), nodes)),
+    ...optional(retried(nodesCheck(before, nodes, health), nodes)),
+    ...(restricts(before, after) ? [unchecked(podsCheck(pods))] : []),
+    ...(version === undefined ? [] : [unchecked(backupCheck(backups))]),
     ...(version === undefined ? [] : [removedAPIsCheck(found), ...optional(webhooksCheck(found))]),
     ...optional(retried(healthCheck(health), health)),
   ];
@@ -433,7 +383,7 @@ export function useChecks({
 
 /** needsAccepting is whether a list holds a problem that goes ahead only on the admin's say. */
 export const needsAccepting = (checks: Check[]): boolean =>
-  checks.some((ch) => (ch.state === "warning" || ch.state === "error") && ch.blocking !== true);
+  checks.some((ch) => (ch.state === "warning" || ch.state === "error") && ch.blocking !== true && ch.informs !== true);
 
 /** blocked is whether a list holds a limit the change cannot pass. */
 export const blocked = (checks: Check[]): boolean => checks.some((ch) => ch.blocking === true);
@@ -540,7 +490,7 @@ export function Accept({
   if (!required) {
     return null;
   }
-  const problems = checks.filter((ch) => ch.state === "warning" || ch.state === "error");
+  const problems = checks.filter((ch) => (ch.state === "warning" || ch.state === "error") && ch.informs !== true);
   const only = problems.length === 1 ? problems[0]?.accept : undefined;
   return (
     <label className="accept">

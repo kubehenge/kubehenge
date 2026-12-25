@@ -13,6 +13,7 @@ import {
   hasKeptPlan,
   healthReadAt,
   ranked,
+  shownVersion,
   useClusterLabel,
   useFleet,
   type Group,
@@ -498,7 +499,7 @@ function ClusterTable({
                   {c.talos && <div className="hint">Talos {c.talos.version}</div>}
                 </td>
                 <td className="nowrap fleet-version">
-                  <span className="id">{shortVersion(c.running ?? c.version)}</span>
+                  <span className="id">{shownVersion(c)}</span>
                   <div className="hint fleet-dist-fold">{distributionName(c.distribution)}</div>
                 </td>
                 <td className="number" data-label="Control plane">

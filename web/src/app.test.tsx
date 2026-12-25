@@ -648,7 +648,10 @@ describe("clusters", () => {
     await waitFor(() => expect(dialog.getByLabelText("Kubernetes version")).toHaveValue("v1.33.13+rke2r3"));
     await waitFor(() => expect(dialog.getByText("version v1.33.13+rke2r3 has no VM template")).toBeInTheDocument());
     expect(dialog.getByText("None spare. Choose fewer nodes.")).toBeInTheDocument();
-    await waitFor(() => expect(dialog.getByText("2 problems")).toBeInTheDocument());
+    await waitFor(() => expect(dialog.getByText("1 problem")).toBeInTheDocument());
+    // The pods have their own list, so the line names only what is wrong with the cluster.
+    expect(dialog.getByText("Node web-md-0-a not ready")).toBeInTheDocument();
+    expect(dialog.queryByText("Pod crash-looping")).not.toBeInTheDocument();
     expect(dialog.getByRole("link", { name: "Health" })).toHaveAttribute("href", "/clusters/default/web/health");
     expect(dialog.getByRole("button", { name: "Add to plan" })).toHaveAttribute("aria-disabled", "true");
   });
@@ -676,7 +679,7 @@ describe("clusters", () => {
     render(<App />);
     await user.click(await screen.findByRole("button", { name: "Upgrade" }));
     const dialog = within(screen.getByRole("dialog"));
-    await waitFor(() => expect(dialog.getByText("In use. Accept to upgrade")).toBeInTheDocument());
+    await waitFor(() => expect(dialog.getByText("In use")).toBeInTheDocument());
     expect(dialog.getByText("Blocks changes while its node drains")).toBeInTheDocument();
     // What each means and the first step sit behind its "i".
     expect(dialog.getByRole("button", { name: "About Removed APIs" })).toHaveAttribute("aria-expanded", "false");
@@ -789,6 +792,36 @@ describe("clusters", () => {
     const dialog = within(screen.getByRole("dialog"));
     await waitFor(() => expect(dialog.getByRole("option", { name: "v1.37.1+rke2r1 (upgrading)" })).toBeInTheDocument());
     expect(dialog.queryByRole("option", { name: /\(running\)/u })).not.toBeInTheDocument();
+    expect(screen.getByText("v1.36.5 to v1.37.1")).toBeInTheDocument();
+    expect(dialog.getByText("One minor version at a time, now v1.36.5")).toBeInTheDocument();
+  });
+
+  it("says an upgrade is running beside the buttons while its run stands on the page", async () => {
+    window.history.replaceState(null, "", "/clusters/default/web");
+    const link = "/runs/change/default/web";
+    const going: Cluster = {
+      ...web,
+      conditions: [{ type: "TopologyReconciled", status: "False", reason: "ClusterUpgrading", since: web.created }],
+      blocked: { upgrade: { why: "An upgrade is running", link } },
+    };
+    fakeServer({
+      ...signedIn,
+      "GET /api/clusters/default/web": () => ({ body: going }),
+      "GET /api/runs": () => ({
+        body: [
+          {
+            id: "change/default/web",
+            kind: "change",
+            namespace: "default",
+            cluster: "web",
+            what: "Change cluster",
+            state: "running",
+          },
+        ],
+      }),
+    });
+    render(<App />);
+    await expect(screen.findByText("Upgrade running")).resolves.toBeInTheDocument();
   });
 
   it("reminds administrators to back up the appliance and adds the job", async () => {
@@ -1098,6 +1131,8 @@ describe("clusters", () => {
     expect(screen.queryByRole("button", { name: "Reboot md-a" })).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Reboot cp-a" }));
     const dialog = screen.getByRole("dialog", { name: "Reboot cp-a" });
+    // web has one control plane.
+    expect(dialog).toHaveTextContent("The API stops until it is back.");
     await user.click(within(dialog).getByRole("button", { name: "Reboot" }));
     await waitFor(() => expect(reads(calls, "POST /api/clusters/default/web/machines/cp-a/reboot")).toBe(1));
   });

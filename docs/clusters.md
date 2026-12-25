@@ -640,7 +640,7 @@ A change [applied here](#staged-changes) is a run too, kept for a day in place o
 - A replacement counts the control-plane machines or the workers, as the new ones are ready and the old ones gone.
 - An addition or removal counts the machines it adds or removes.
 
-Each of those steps has a **Machines** table, open while the step runs. It lists the new machines and the ones they replace, each with its Proxmox VE node, a state, why it waits, and since when. A new machine is creating its VM, booting, joining or ready. An old one is waiting, draining or deleting. A machine links to the Machines view, and to its console for those who may open it. The node and the console show only for VMs you may see. **Events** opens the events of that machine. The step's detail names the machine being worked on, such as "Draining db-cp-x7k2 on pve2". The info beside a replacement says in what order Cluster API takes the machines.
+Each of those steps has a **Machines** table, open while the step runs. It lists the new machines and the ones they replace, each with its Proxmox VE node, a state, why it waits, and since when. A new machine is creating its VM, booting, joining or ready. An old one is waiting, draining or deleting. A draining one shows what Cluster API says holds it, such as pods and their disruption budget, and when the drain times out. A machine links to the Machines view, and to its console for those who may open it. The node and the console show only for VMs you may see. **Events** opens the events of that machine. The step's detail names the machine being worked on, such as "Draining db-cp-x7k2 on pve2". The info beside a replacement says in what order Cluster API takes the machines.
 
 The cluster then settles, available with its topology updated.
 

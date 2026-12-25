@@ -280,7 +280,11 @@ function PlanDialog({
   }
   const { plan } = staged;
   const rows = shownChanges(plan.changes);
-  const answers = checks.map((ch) => `${ch.what}: ${ch.state} ${ch.text}`).join("\n");
+  // A backup's age moves on by itself and asks nothing, so it unticks nothing.
+  const answers = checks
+    .filter((ch) => ch.what !== "Backup")
+    .map((ch) => `${ch.what}: ${ch.state} ${ch.text}`)
+    .join("\n");
   const accepted = acceptedFor === answers;
   // Applying is the confirmation of the change itself. A tick is for a problem a check found.
   const risky = needsAccepting(checks);
@@ -320,14 +324,6 @@ function PlanDialog({
           <button type="button" onClick={onClose}>
             Keep in plan
           </button>
-          <Accept
-            checks={checks}
-            required={risky}
-            accepted={accepted}
-            onChange={(yes) => {
-              setAcceptedFor(yes ? answers : undefined);
-            }}
-          />
           <button type="submit" className="primary" disabled={busy || stopped}>
             Apply
           </button>
@@ -384,6 +380,14 @@ function PlanDialog({
         </p>
       ))}
       <ChecksList checks={checks} healthPath={clusterPath(c.namespace, c.name, "health")} label="Before applying" />
+      <Accept
+        checks={checks}
+        required={risky}
+        accepted={accepted}
+        onChange={(yes) => {
+          setAcceptedFor(yes ? answers : undefined);
+        }}
+      />
       <ErrorBox message={error} />
     </Dialog>
   );

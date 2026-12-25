@@ -218,6 +218,8 @@ The dialog warns of two things inside the cluster. A warning does not stop the u
 
 Kubehenge reads both as the cluster's health identity, which may read `/metrics`, webhook configurations and endpoint slices. What cannot be read shows as **Not checked**.
 
+The dialog and **Review plan** also show the last backup or etcd snapshot, which never stops an upgrade, and name the health problems. **Review plan** names the pods that Pod Security would refuse when a change restricts it, and asks you to accept them.
+
 #### Per distribution
 
 - **kubeadm** nodes boot from a template built for their exact Kubernetes version. Create the template of the new version first ([templates.md](templates.md)).

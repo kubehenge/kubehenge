@@ -893,6 +893,12 @@ func (f *demoFleet) cluster(d *demoCluster, created time.Time) *clusterv1.Cluste
 			Message: provisioner.VMsMissingMessage(int(d.ControlPlanes + d.Workers)), LastTransitionTime: since,
 		})
 	}
+	var cpVersions, workerVersions []clusterv1.StatusVersion
+	if u := d.Upgrade; u != nil {
+		// The control plane is done, and one worker has been made anew.
+		cpVersions = []clusterv1.StatusVersion{{Version: d.Version, Replicas: cp}}
+		workerVersions = []clusterv1.StatusVersion{{Version: u.From, Replicas: workers - 1}, {Version: d.Version, Replicas: 1}}
+	}
 	c.Status = clusterv1.ClusterStatus{
 		Phase:              string(clusterv1.ClusterPhaseProvisioned),
 		ObservedGeneration: c.Generation,
@@ -900,9 +906,11 @@ func (f *demoFleet) cluster(d *demoCluster, created time.Time) *clusterv1.Cluste
 		Conditions:         conditions,
 		ControlPlane: &clusterv1.ClusterControlPlaneStatus{
 			DesiredReplicas: &cp, Replicas: &cp, ReadyReplicas: &cp, AvailableReplicas: &cp, UpToDateReplicas: &upToDateCP,
+			Versions: cpVersions,
 		},
 		Workers: &clusterv1.WorkersStatus{
 			DesiredReplicas: &workers, Replicas: &workers, ReadyReplicas: &readyWorkers, AvailableReplicas: &readyWorkers, UpToDateReplicas: &upToDateWorkers,
+			Versions: workerVersions,
 		},
 	}
 	c.Status.Conditions = append(c.Status.Conditions, f.heldConditions(d)...)
@@ -1090,9 +1098,12 @@ func (f *demoFleet) midRollout(m *clusterv1.Machine, i int) {
 		m.DeletionTimestamp = new(metav1.NewTime(f.now.Add(-3 * time.Minute)))
 		m.Status.Phase = string(clusterv1.MachinePhaseDeleting)
 		m.Status.Deletion = &clusterv1.MachineDeletionStatus{NodeDrainStartTime: metav1.NewTime(f.now.Add(-2 * time.Minute))}
+		m.Spec.Deletion.NodeDrainTimeoutSeconds = new(provisioner.DefaultNodeDrainTimeoutSeconds)
 		m.Status.Conditions = append(m.Status.Conditions, metav1.Condition{
 			Type: clusterv1.MachineDeletingCondition, Status: metav1.ConditionTrue, Reason: clusterv1.MachineDeletingDrainingNodeReason,
-			Message: "Drain not completed yet: 2 pods are waiting to be evicted", LastTransitionTime: *m.DeletionTimestamp,
+			Message: "Drain not completed yet (started at " + m.Status.Deletion.NodeDrainStartTime.UTC().Format(time.RFC3339) + "):\n" +
+				"* Pod shop/checkout-6d9f7c-4kq2z, shop/checkout-6d9f7c-9xw7m: cannot evict pod as it would violate the pod's disruption budget. " +
+				"The disruption budget checkout needs 2 healthy pods and has 2 currently", LastTransitionTime: *m.DeletionTimestamp,
 		})
 	}
 }

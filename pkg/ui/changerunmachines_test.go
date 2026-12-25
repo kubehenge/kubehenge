@@ -33,6 +33,12 @@ func TestAMachineOfAChangeSaysWhereItIs(t *testing.T) {
 	}
 	draining := deleting(clusterv1.MachineDeletingDrainingNodeReason)
 	draining.Status.Deletion = &clusterv1.MachineDeletionStatus{NodeDrainStartTime: metav1.NewTime(at.Add(6 * time.Minute))}
+	// Ready names only the stage, where the Deleting condition names the pods and their budget.
+	budgeted := *draining.DeepCopy()
+	budgeted.Status.Conditions[0].Status, budgeted.Status.Conditions[0].Message = metav1.ConditionFalse, "Machine deletion in progress"
+	budgeted.Spec.Deletion.NodeDrainTimeoutSeconds = new(int32(600))
+	const held = "* Pod shop/web-1: cannot evict pod as it would violate the pod's disruption budget"
+	budgeted.Status.Conditions[len(budgeted.Status.Conditions)-1].Message = held
 	tests := []struct {
 		name    string
 		machine clusterv1.Machine
@@ -41,7 +47,8 @@ func TestAMachineOfAChangeSaysWhereItIs(t *testing.T) {
 		waiting string
 	}{
 		{"old one", machineAt("one-w-old", workerRole, metav1.ConditionTrue, at.Add(-time.Hour)), machineWaiting, at, ""},
-		{"draining", draining, machineDraining, at.Add(6 * time.Minute), "waiting on DrainingNode"},
+		{"draining", draining, machineDraining, at.Add(6 * time.Minute), "waiting on DrainingNode\nNo drain time limit"},
+		{"held by a budget", budgeted, machineDraining, at.Add(6 * time.Minute), held + "\nDrain times out 2026-10-13T09:16:00Z"},
 		{"deleting", deleting(clusterv1.MachineDeletingWaitingForInfrastructureDeletionReason), machineDeleting, at.Add(5 * time.Minute), "waiting on WaitingForInfrastructureDeletion"},
 		{"no VM yet", fresh("Provisioning", "", metav1.ConditionFalse), machineCreating, made, "one-w-new waits"},
 		{"booting", fresh("Provisioned", "", metav1.ConditionFalse), machineBooting, infra.Time, "one-w-new waits"},

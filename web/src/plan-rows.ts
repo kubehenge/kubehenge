@@ -26,7 +26,7 @@ const settingLabels: Record<string, string[]> = {
   controlPlaneMachine: ["Control-plane size"],
   workerMachine: ["Worker size"],
   workerNodes: ["Worker node settings"],
-  cis: ["CIS hardening"],
+  cis: ["CIS hardening", "Pod security"],
   nodeCustomisation: ["Node customisation"],
   autoscaling: ["Autoscaling"],
   allowedNodes: ["Placement"],

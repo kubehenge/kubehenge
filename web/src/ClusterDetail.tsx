@@ -1099,7 +1099,10 @@ function UpgradeDialog({
         </>
       }
     >
-      <Field label="Kubernetes version" hint="One minor version at a time">
+      <Field
+        label="Kubernetes version"
+        hint={`One minor version at a time, now ${shortVersion(c.running ?? c.version)}`}
+      >
         {(id) => {
           if (offered === undefined) {
             return (
