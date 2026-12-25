@@ -153,3 +153,16 @@ func TestLineKeepsNearMisses(t *testing.T) {
 		}
 	}
 }
+
+func TestLinesBoundAnUnterminatedKey(t *testing.T) {
+	t.Parallel()
+	var k Lines
+	k.Add("-----BEGIN " + "PRIVATE KEY-----")
+	for range maxKeyLines {
+		k.Add("MIIEplanted")
+	}
+	k.Add("after")
+	if got := strings.Join(k.Out, ","); got != Mark+",after" {
+		t.Errorf("got %q", got)
+	}
+}

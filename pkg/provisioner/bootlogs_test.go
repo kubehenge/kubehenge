@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/iotest"
 	"time"
 
 	"github.com/luthermonson/go-proxmox"
@@ -304,8 +305,10 @@ func TestBootLogLinesHoldNoTerminalEscapesOrControls(t *testing.T) {
 		{"a\ttab and ✓ stay", "a\ttab and ✓ stay"},
 		{"--token abc", "--token " + redact.Mark},
 	} {
-		if got := logLine(tc.in); got != tc.want {
-			t.Errorf("logLine(%q) = %q, want %q", tc.in, got, tc.want)
+		var kept redact.Lines
+		kept.Add(plainLine(tc.in))
+		if got := kept.Out[0]; got != tc.want {
+			t.Errorf("%q is shown as %q, want %q", tc.in, got, tc.want)
 		}
 	}
 }
@@ -354,5 +357,26 @@ func TestParseBootLogsKeepsTheEnd(t *testing.T) {
 	}
 	if size > bootLogSectionBytes {
 		t.Errorf("kept %d bytes", size)
+	}
+}
+
+func TestBootLogsHoldNoKeySplitOverLinesAndReads(t *testing.T) {
+	t.Parallel()
+	// Put together here so that no scanner takes a test value for a real one.
+	begin, end := "-----BEGIN "+"PRIVATE KEY-----", "-----END "+"PRIVATE KEY-----"
+	text := strings.Join([]string{"before:", begin, "MIIEplanted", "abc=", end, "after"}, "\n")
+	want := []string{"before:", redact.Mark, "after"}
+	tail, err := streamTail(iotest.OneByteReader(strings.NewReader(text)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sections := parseBootLogs(templates.BootLogMark + "journal of kubelet\n" + text)
+	if len(sections) != 1 {
+		t.Fatalf("got %d sections", len(sections))
+	}
+	for name, got := range map[string][]string{"streamTail": tail, "parseBootLogs": sections[0].Lines} {
+		if !slices.Equal(got, want) {
+			t.Errorf("%s = %q, want %q", name, got, want)
+		}
 	}
 }
