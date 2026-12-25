@@ -461,12 +461,12 @@ func (s *Server) proposeNetwork(ctx context.Context, u user, p *proposal) error 
 	}
 	p.choose("bridge", bridge, reason)
 	on := bridgeOn(bridges, bridge)
-	gateway, prefix, ok := p.proposeGateway(on)
+	gateway, prefix, ok := p.proposeGateway(&on)
 	if !ok {
 		return nil
 	}
 	dns, search := s.proposeDNS(ctx, u, p, on.Node)
-	endpoint, addresses, err := s.proposeAddresses(ctx, u, p, on, gateway, prefix)
+	endpoint, addresses, err := s.proposeAddresses(ctx, u, p, &on, gateway, prefix)
 	if err != nil {
 		return err
 	}
@@ -509,7 +509,7 @@ const defaultPrefix = 24
 
 // proposeGateway is the gateway and prefix length given, else the bridge's. It is false when the one
 // given does not read.
-func (p *proposal) proposeGateway(on bridgeView) (string, int, bool) {
+func (p *proposal) proposeGateway(on *bridgeView) (string, int, bool) {
 	gateway, prefix, reason := on.Gateway, defaultPrefix, "the bridge's network"
 	if network, err := netip.ParsePrefix(on.CIDR); err == nil {
 		prefix = network.Bits()
@@ -559,7 +559,7 @@ func (s *Server) proposeDNS(ctx context.Context, u user, p *proposal, node strin
 }
 
 // proposeAddresses are the API address and the node addresses: those given, else found free.
-func (s *Server) proposeAddresses(ctx context.Context, u user, p *proposal, on bridgeView, gateway string, prefix int) (string, []string, error) {
+func (s *Server) proposeAddresses(ctx context.Context, u user, p *proposal, on *bridgeView, gateway string, prefix int) (string, []string, error) {
 	endpoint, addresses := p.in.Endpoint, p.in.Addresses
 	endpointReason, addressesReason := givenReason, givenReason
 	if endpoint == "" || len(addresses) == 0 {
@@ -589,7 +589,7 @@ func (s *Server) proposeAddresses(ctx context.Context, u user, p *proposal, on b
 
 // freeForProposal is an API address and node addresses free on the bridge's network, found as the
 // free-address route finds them, each "" when there is none.
-func (s *Server) freeForProposal(ctx context.Context, u user, p *proposal, on bridgeView, gateway string, prefix int) (string, string, error) {
+func (s *Server) freeForProposal(ctx context.Context, u user, p *proposal, on *bridgeView, gateway string, prefix int) (string, string, error) {
 	if on.Node == "" || gateway == "" {
 		return "", "", nil
 	}

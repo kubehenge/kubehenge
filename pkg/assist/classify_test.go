@@ -10,7 +10,6 @@ import (
 	"testing"
 
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
-	"k8s.io/utils/ptr"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	"sigs.k8s.io/yaml"
 
@@ -18,7 +17,7 @@ import (
 )
 
 var renderClasses = sync.OnceValues(func() ([]*clusterv1.ClusterClass, error) {
-	cmd := exec.Command("helm", "template", "kubehenge", ".", "--namespace", "kubehenge-system", //nolint:noctx // rendered once for all tests
+	cmd := exec.Command("helm", "template", "kubehenge", ".", "--namespace", "kubehenge-system",
 		"--values", "../../pkg/provisioner/testdata/integration-values.yaml",
 		"--set", "proxmox.ha=true", "--set", "proxmox.sysAuditGroup=x",
 		"--show-only", "templates/kubeadm.yaml", "--show-only", "templates/rke2.yaml",
@@ -54,7 +53,8 @@ func leafPaths(path string, s *clusterv1.JSONSchemaProps) []string {
 	switch {
 	case len(s.Properties) > 0 || s.AdditionalProperties != nil:
 		var out []string
-		for name, p := range s.Properties {
+		for name := range s.Properties {
+			p := s.Properties[name]
 			out = append(out, leafPaths(path+"."+name, &p)...)
 		}
 		if s.AdditionalProperties != nil {
@@ -72,9 +72,11 @@ func leafPaths(path string, s *clusterv1.JSONSchemaProps) []string {
 }
 
 func TestEveryVariableFieldIsClassed(t *testing.T) {
+	t.Parallel()
 	seen := map[string]bool{}
 	for _, class := range classes(t) {
-		for _, v := range class.Spec.Variables {
+		for i := range class.Spec.Variables {
+			v := &class.Spec.Variables[i]
 			for _, path := range leafPaths(v.Name, &v.Schema.OpenAPIV3Schema) {
 				seen[path] = true
 				if _, ok := rules[path]; !ok {
@@ -95,9 +97,9 @@ func newCluster(t *testing.T, variables map[string]string, edits ...edit) *clust
 	t.Helper()
 	c := &clusterv1.Cluster{}
 	c.Spec.Topology.Version = "v1.34.1"
-	c.Spec.Topology.ControlPlane.Replicas = ptr.To[int32](1)
+	c.Spec.Topology.ControlPlane.Replicas = new(int32(1))
 	c.Spec.Topology.Workers.MachineDeployments = []clusterv1.MachineDeploymentTopology{
-		{Class: "worker", Name: "md-0", Replicas: ptr.To[int32](2)},
+		{Class: "worker", Name: "md-0", Replicas: new(int32(2))},
 	}
 	for name, value := range variables {
 		if !json.Valid([]byte(value)) {
@@ -111,13 +113,17 @@ func newCluster(t *testing.T, variables map[string]string, edits ...edit) *clust
 }
 
 func described(changes []Change) []string {
-	out := []string{}
+	out := make([]string, 0, len(changes))
 	for _, c := range changes {
 		line := c.Action + " " + c.Field + " " + c.Old + " > " + c.New
-		for mark, set := range map[string]bool{" lost": c.Lost, " weaker": c.Weaker, " credential": c.Credential} {
-			if set {
-				line += mark
-			}
+		if c.Lost {
+			line += " lost"
+		}
+		if c.Weaker {
+			line += " weaker"
+		}
+		if c.Credential {
+			line += " credential"
 		}
 		out = append(out, line)
 	}
@@ -135,6 +141,7 @@ func check(t *testing.T, before, after *clusterv1.Cluster, want ...string) {
 }
 
 func TestClassifyVariables(t *testing.T) {
+	t.Parallel()
 	for name, tc := range map[string]struct {
 		variable, before, after string
 		want                    []string
@@ -209,6 +216,7 @@ func TestClassifyVariables(t *testing.T) {
 }
 
 func TestClassifyTopology(t *testing.T) {
+	t.Parallel()
 	pool := func(c *clusterv1.Cluster) *clusterv1.MachineDeploymentTopology {
 		return &c.Spec.Topology.Workers.MachineDeployments[0]
 	}
@@ -222,35 +230,66 @@ func TestClassifyTopology(t *testing.T) {
 		before, after func(c *clusterv1.Cluster)
 		want          []string
 	}{
-		"pool grows": {nil, func(c *clusterv1.Cluster) { pool(c).Replicas = ptr.To[int32](3) },
-			[]string{"add_nodes pools[md-0].replicas 2 > 3"}},
-		"pool shrinks": {nil, func(c *clusterv1.Cluster) { pool(c).Replicas = ptr.To[int32](1) },
-			[]string{"remove_nodes pools[md-0].replicas 2 > 1 lost"}},
-		"pool removed": {nil, func(c *clusterv1.Cluster) { c.Spec.Topology.Workers.MachineDeployments = nil },
-			[]string{"change_lossy_settings pools[md-0] 2 > none lost"}},
-		"version and pause": {nil, func(c *clusterv1.Cluster) {
-			c.Spec.Topology.Version = "v1.35.0"
-			c.Spec.Paused = ptr.To(true)
-		}, []string{"upgrade_cluster version v1.34.1 > v1.35.0", "pause_or_resume_cluster paused off > on"}},
+		"pool grows": {
+			nil,
+			func(c *clusterv1.Cluster) { pool(c).Replicas = new(int32(3)) },
+			[]string{"add_nodes pools[md-0].replicas 2 > 3"},
+		},
+		"pool shrinks": {
+			nil,
+			func(c *clusterv1.Cluster) { pool(c).Replicas = new(int32(1)) },
+			[]string{"remove_nodes pools[md-0].replicas 2 > 1 lost"},
+		},
+		"pool removed": {
+			nil,
+			func(c *clusterv1.Cluster) { c.Spec.Topology.Workers.MachineDeployments = nil },
+			[]string{"change_lossy_settings pools[md-0] 2 > none lost"},
+		},
+		"version and pause": {
+			nil,
+			func(c *clusterv1.Cluster) {
+				c.Spec.Topology.Version = "v1.35.0"
+				c.Spec.Paused = new(true)
+			},
+			[]string{"upgrade_cluster version v1.34.1 > v1.35.0", "pause_or_resume_cluster paused off > on"},
+		},
 		"maximum lowered": {
-			func(c *clusterv1.Cluster) { scaled(c, "1", "5") }, func(c *clusterv1.Cluster) { scaled(c, "1", "3") },
-			[]string{"remove_nodes pools[md-0].autoscaling.max 5 > 3 lost"}},
+			func(c *clusterv1.Cluster) { scaled(c, "1", "5") },
+			func(c *clusterv1.Cluster) { scaled(c, "1", "3") },
+			[]string{"remove_nodes pools[md-0].autoscaling.max 5 > 3 lost"},
+		},
 		"autoscaling off below the maximum": {
-			func(c *clusterv1.Cluster) { scaled(c, "1", "5") }, nil,
+			func(c *clusterv1.Cluster) { scaled(c, "1", "5") },
+			nil,
 			[]string{
 				"change_settings pools[md-0].autoscaling.max 5 > off", "change_settings pools[md-0].autoscaling.min 1 > off",
 				"remove_nodes pools[md-0].replicas 5 > 2 lost",
-			}},
-		"shorter drain": {nil, func(c *clusterv1.Cluster) { pool(c).Deletion.NodeDrainTimeoutSeconds = ptr.To[int32](1) },
-			[]string{"change_trusted_settings pools[md-0].nodeDrainTimeoutSeconds 3600 > 1 weaker"}},
-		"bigger pool machine": {nil, func(c *clusterv1.Cluster) {
-			pool(c).Variables.Overrides = []clusterv1.ClusterVariable{{Name: "workerMachine", Value: apiextensionsv1.JSON{Raw: []byte(`{"cores":8}`)}}}
-		}, []string{"change_settings pools[md-0].workerMachine.cores 2 > 8"}},
-		"deletion allowed": {nil, func(c *clusterv1.Cluster) {
-			c.Annotations = map[string]string{provisioner.AllowDeletionAnnotation: "true"}
-		}, []string{"delete_cluster annotations[kubehenge.dev/allow-deletion] changed > changed lost"}},
-		"unknown field": {nil, func(c *clusterv1.Cluster) { c.Spec.ControlPlaneEndpoint.Host = "10.0.0.1" },
-			[]string{"change_trusted_settings spec.controlPlaneEndpoint.host changed > changed"}},
+			},
+		},
+		"shorter drain": {
+			nil,
+			func(c *clusterv1.Cluster) { pool(c).Deletion.NodeDrainTimeoutSeconds = new(int32(1)) },
+			[]string{"change_trusted_settings pools[md-0].nodeDrainTimeoutSeconds 3600 > 1 weaker"},
+		},
+		"bigger pool machine": {
+			nil,
+			func(c *clusterv1.Cluster) {
+				pool(c).Variables.Overrides = []clusterv1.ClusterVariable{{Name: "workerMachine", Value: apiextensionsv1.JSON{Raw: []byte(`{"cores":8}`)}}}
+			},
+			[]string{"change_settings pools[md-0].workerMachine.cores 2 > 8"},
+		},
+		"deletion allowed": {
+			nil,
+			func(c *clusterv1.Cluster) {
+				c.Annotations = map[string]string{provisioner.AllowDeletionAnnotation: "true"}
+			},
+			[]string{"delete_cluster annotations[kubehenge.dev/allow-deletion] changed > changed lost"},
+		},
+		"unknown field": {
+			nil,
+			func(c *clusterv1.Cluster) { c.Spec.ControlPlaneEndpoint.Host = "10.0.0.1" },
+			[]string{"change_trusted_settings spec.controlPlaneEndpoint.host changed > changed"},
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			before, after := newCluster(t, nil), newCluster(t, nil)
@@ -266,7 +305,9 @@ func TestClassifyTopology(t *testing.T) {
 }
 
 func TestClassifiedActionsExist(t *testing.T) {
-	named := []string{actionAdd, actionRemove, actionSettings, actionLossy, actionTrust, actionUpgrade, actionPause, actionCreate}
+	t.Parallel()
+	named := append(make([]string, 0, 8+len(marks)),
+		actionAdd, actionRemove, actionSettings, actionLossy, actionTrust, actionUpgrade, actionPause, actionCreate)
 	for _, m := range marks {
 		named = append(named, m.Action)
 	}

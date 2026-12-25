@@ -294,7 +294,7 @@ func previews(ctx context.Context, s *Server, u user, key client.ObjectKey) []fu
 		func() (*preview, *previewRefusal) { return s.previewManagementSnapshot(ctx, u) },
 		func() (*preview, *previewRefusal) { return s.previewApplianceUpgrade(ctx, u, "v9.9.9") },
 		func() (*preview, *previewRefusal) { return s.previewUpgradeSettings(ctx, u, UpgradeSettings{}) },
-		func() (*preview, *previewRefusal) { return s.previewManagementChange(ctx, u, appliance.Settings{}) },
+		func() (*preview, *previewRefusal) { return s.previewManagementChange(ctx, u, &appliance.Settings{}) },
 		func() (*preview, *previewRefusal) { return s.previewBuildTemplate(ctx, u, &templateRequest{}) },
 		func() (*preview, *previewRefusal) { return s.previewRollOut(ctx, u, 9000) },
 		func() (*preview, *previewRefusal) { return s.previewDeleteTemplate(ctx, u, 9000) },

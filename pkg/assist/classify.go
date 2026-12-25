@@ -200,12 +200,13 @@ func fill(path string, s *clusterv1.JSONSchemaProps, value any) any {
 	if s == nil {
 		return value
 	}
+	on, boolean := value.(bool)
 	switch {
 	case len(s.Properties) > 0 || s.AdditionalProperties != nil:
 		return fillObject(path, s, value)
 	case s.Items != nil:
 		return fillList(path, s.Items, value, def)
-	case value == false && def != true, value == "" && (def == nil || def == ""):
+	case boolean && !on && !as[bool](def), value == "" && (def == nil || def == ""):
 		return nil
 	}
 	return value
@@ -328,8 +329,7 @@ func byKey(v any, names []string) (map[string]any, []string, bool) {
 		}
 		parts := make([]string, 0, len(names))
 		for _, n := range names {
-			part, _ := entry[n].(string)
-			parts = append(parts, part)
+			parts = append(parts, as[string](entry[n]))
 		}
 		key := strings.Join(parts, " ")
 		if _, twice := out[key]; twice {
@@ -362,9 +362,12 @@ func (c *classifier) leaf(path, field string, s *clusterv1.JSONSchemaProps, was,
 	change.Field = field
 	change.Old, change.New = changedValue, changedValue
 	if !r.hidden {
-		boolean := s != nil && s.Type == "boolean"
-		old, ok1 := show(was, boolean)
-		now, ok2 := show(is, boolean)
+		unset := noValue
+		if s != nil && s.Type == "boolean" {
+			unset = offValue
+		}
+		old, ok1 := show(was, unset)
+		now, ok2 := show(is, unset)
 		if ok1 && ok2 {
 			change.Old, change.New = old, now
 		}
@@ -402,13 +405,10 @@ func introduces(was, is any) bool {
 
 // show is a value fit to show a person, or false for one that may hold a secret or is too long to
 // read.
-func show(v any, boolean bool) (string, bool) {
+func show(v any, unset string) (string, bool) {
 	switch x := v.(type) {
 	case nil:
-		if boolean {
-			return offValue, true
-		}
-		return noValue, true
+		return unset, true
 	case bool:
 		if x {
 			return onValue, true
@@ -420,14 +420,15 @@ func show(v any, boolean bool) (string, bool) {
 		return showText(x)
 	case []any:
 		parts := make([]string, len(x))
-		for i := range x {
-			part, ok := x[i], true
+		for i, part := range x {
 			if entry, isObject := part.(map[string]any); isObject {
 				part = jsonOf(entry)
 			}
-			if parts[i], ok = show(part, false); !ok {
+			text, ok := show(part, noValue)
+			if !ok {
 				return "", false
 			}
+			parts[i] = text
 		}
 		return strings.Join(parts, ", "), true
 	}

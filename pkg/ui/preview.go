@@ -196,7 +196,8 @@ func (s *Server) previewOn(ctx context.Context, u user, path map[string]string,
 	check func(http.ResponseWriter, *http.Request) (*clusterv1.Cluster, bool),
 ) (*preview, *clusterv1.Cluster, *previewRefusal) {
 	var c *clusterv1.Cluster
-	no := ask(ctx, path, func(w http.ResponseWriter, r *http.Request) (ok bool) {
+	no := ask(ctx, path, func(w http.ResponseWriter, r *http.Request) bool {
+		var ok bool
 		c, ok = check(w, r)
 		return ok
 	})

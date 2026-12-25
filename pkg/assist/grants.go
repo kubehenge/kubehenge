@@ -250,16 +250,24 @@ const (
 
 var ranks = map[State]int{Off: rankOff, Approval: rankAsk, On: rankRun, Allowed: rankRun}
 
+// direction is the sign of the steps a change of switches may take.
+type direction int
+
+const (
+	lowering direction = -1
+	raising  direction = 1
+)
+
 // apply sets the switches in one direction and says whether that wrote any.
-func (r *record) apply(switches map[string]State, lower bool, now time.Time) (bool, error) {
+func (r *record) apply(switches map[string]State, way direction, now time.Time) (bool, error) {
 	wrote := false
 	for name, state := range switches {
 		step := ranks[state] - ranks[cmp.Or(r.Switches[name], Off)]
-		if !validSwitch(name, state) || lower && step > 0 || !lower && step < 0 {
+		if !validSwitch(name, state) || step*int(way) < 0 {
 			return false, fmt.Errorf("%s: %w", name, ErrSwitch)
 		}
 		// Raising to allowed again is how a person renews it.
-		if step != 0 || !lower && state == Allowed {
+		if step != 0 || way == raising && state == Allowed {
 			r.set(name, state, now)
 			wrote = true
 		}
@@ -303,16 +311,16 @@ func (s *Store) EndUnused(ctx context.Context, before time.Time) ([]string, erro
 
 // Raise sets switches a person chose anew, and starts the 8 hours of each set to allowed.
 func (s *Store) Raise(ctx context.Context, id string, switches map[string]State) error {
-	_, err := s.setSwitches(ctx, id, switches, false)
+	_, err := s.setSwitches(ctx, id, switches, raising)
 	return err
 }
 
 // Lower lowers switches and returns the grant's id when one changed. With ErrCounter it stands.
 func (s *Store) Lower(ctx context.Context, id string, switches map[string]State) ([]string, error) {
-	return s.setSwitches(ctx, id, switches, true)
+	return s.setSwitches(ctx, id, switches, lowering)
 }
 
-func (s *Store) setSwitches(ctx context.Context, id string, switches map[string]State, lower bool) ([]string, error) { //nolint:revive // flag-parameter: the two directions share every check
+func (s *Store) setSwitches(ctx context.Context, id string, switches map[string]State, way direction) ([]string, error) {
 	now := s.now()
 	var changed []string
 	err := s.change(ctx, func(c *contents) (effect, error) {
@@ -320,12 +328,12 @@ func (s *Store) setSwitches(ctx context.Context, id string, switches map[string]
 		if r == nil {
 			return unchanged, ErrNoGrant
 		}
-		wrote, err := r.apply(switches, lower, now)
+		wrote, err := r.apply(switches, way, now)
 		if err != nil || !wrote {
 			return unchanged, err
 		}
 		changed = []string{id}
-		if lower {
+		if way == lowering {
 			return narrows, nil
 		}
 		return widens, nil

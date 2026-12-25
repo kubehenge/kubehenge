@@ -75,7 +75,8 @@ func (s *Server) previewManagementSnapshot(ctx context.Context, u user) (*previe
 
 func (s *Server) previewApplianceUpgrade(ctx context.Context, u user, version string) (*preview, *previewRefusal) {
 	var up *Upgrades
-	no := ask(ctx, nil, func(w http.ResponseWriter, r *http.Request) (ok bool) {
+	no := ask(ctx, nil, func(w http.ResponseWriter, r *http.Request) bool {
+		var ok bool
 		up, ok = s.upgradable(w, r, u, version)
 		return ok
 	})
@@ -120,12 +121,13 @@ func (s *Server) previewUpgradeSettings(ctx context.Context, u user, req Upgrade
 	return p.done()
 }
 
-func (s *Server) previewManagementChange(ctx context.Context, u user, settings appliance.Settings) (*preview, *previewRefusal) {
+func (s *Server) previewManagementChange(ctx context.Context, u user, settings *appliance.Settings) (*preview, *previewRefusal) {
 	var findings appliance.Findings
 	var placed []string
 	var was *appliance.Settings
-	no := ask(ctx, nil, func(w http.ResponseWriter, r *http.Request) (ok bool) {
-		if findings, placed, ok = s.setupChecks(w, r, u, &settings); !ok {
+	no := ask(ctx, nil, func(w http.ResponseWriter, r *http.Request) bool {
+		var ok bool
+		if findings, placed, ok = s.setupChecks(w, r, u, settings); !ok {
 			return false
 		}
 		// What applying checks before it starts.
@@ -157,11 +159,11 @@ func (s *Server) previewManagementChange(ctx context.Context, u user, settings a
 	if settings.Moves(placed) {
 		p.note(warnMoves, "Management VMs move")
 	}
-	if err := settingsChanges(p, was, &settings); err != nil {
+	if err := settingsChanges(p, was, settings); err != nil {
 		return nil, &previewRefusal{Status: http.StatusInternalServerError, Message: err.Error()}
 	}
 	if was != nil {
-		weakerGuards(p, was, &settings)
+		weakerGuards(p, was, settings)
 	}
 	no = s.previewAllClusters(ctx, u, p)
 	if no != nil {
@@ -247,7 +249,7 @@ func (s *Server) previewBuildTemplate(ctx context.Context, u user, req *template
 func (s *Server) previewRollOut(ctx context.Context, u user, vmid int) (*preview, *previewRefusal) {
 	var t *templateView
 	var plan provisioner.RolloutPlan
-	no := ask(ctx, vmidPath(vmid), func(w http.ResponseWriter, r *http.Request) (ok bool) {
+	no := ask(ctx, vmidPath(vmid), func(w http.ResponseWriter, r *http.Request) bool {
 		found, move, view := s.rollable(w, r, u)
 		t, plan = found, move
 		return view != nil
@@ -278,7 +280,8 @@ func (s *Server) previewRollOut(ctx context.Context, u user, vmid int) (*preview
 
 func (s *Server) previewDeleteTemplate(ctx context.Context, u user, vmid int) (*preview, *previewRefusal) {
 	var t *templateView
-	no := ask(ctx, vmidPath(vmid), func(w http.ResponseWriter, r *http.Request) (ok bool) {
+	no := ask(ctx, vmidPath(vmid), func(w http.ResponseWriter, r *http.Request) bool {
+		var ok bool
 		t, ok = s.deletableTemplate(w, r, u)
 		return ok
 	})
@@ -294,7 +297,8 @@ func (s *Server) previewDeleteTemplate(ctx context.Context, u user, vmid int) (*
 func (s *Server) previewApplianceBackup(ctx context.Context, u user) (*preview, *previewRefusal) {
 	var vmid int
 	var covered bool
-	no := ask(ctx, nil, func(w http.ResponseWriter, r *http.Request) (ok bool) {
+	no := ask(ctx, nil, func(w http.ResponseWriter, r *http.Request) bool {
+		var ok bool
 		if vmid, ok = s.applianceGuest(w, r, u); !ok {
 			return false
 		}
@@ -333,7 +337,8 @@ func (s *Server) previewPins(ctx context.Context, store *provisioner.PinStore, p
 func (s *Server) previewAddPin(ctx context.Context, u user, version string) (*preview, *previewRefusal) {
 	var store *provisioner.PinStore
 	var pin provisioner.ReleasePin
-	no := ask(ctx, nil, func(w http.ResponseWriter, r *http.Request) (ok bool) {
+	no := ask(ctx, nil, func(w http.ResponseWriter, r *http.Request) bool {
+		var ok bool
 		if store, ok = s.pinsReady(w, r, u); !ok {
 			return false
 		}
@@ -363,7 +368,8 @@ func (s *Server) previewAddPin(ctx context.Context, u user, version string) (*pr
 
 func (s *Server) previewRemovePin(ctx context.Context, u user, version string) (*preview, *previewRefusal) {
 	var store *provisioner.PinStore
-	no := ask(ctx, nil, func(w http.ResponseWriter, r *http.Request) (ok bool) {
+	no := ask(ctx, nil, func(w http.ResponseWriter, r *http.Request) bool {
+		var ok bool
 		if store, ok = s.pinsReady(w, r, u); !ok {
 			return false
 		}

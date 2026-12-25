@@ -4,6 +4,7 @@ import (
 	"reflect"
 	"slices"
 	"strconv"
+	"strings"
 
 	"k8s.io/utils/ptr"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
@@ -23,10 +24,10 @@ const (
 // trusted.
 var marks = map[string]Change{
 	clusterv1.PausedAnnotation:                {Action: actionPause},
-	provisioner.SilenceAnnotation:             {Action: "silence_alerts"},
-	provisioner.AutoSilenceAnnotation:         {Action: "silence_alerts"},
-	provisioner.ApplyAddonChangesAnnotation:   {Action: "continue_upgrade"},
-	provisioner.TalosUpgradeFailedAnnotation:  {Action: "continue_upgrade"},
+	provisioner.SilenceAnnotation:             {Action: actionSilence},
+	provisioner.AutoSilenceAnnotation:         {Action: actionSilence},
+	provisioner.ApplyAddonChangesAnnotation:   {Action: actionContinue},
+	provisioner.TalosUpgradeFailedAnnotation:  {Action: actionContinue},
 	provisioner.AllowDeletionAnnotation:       {Action: "delete_cluster", Lost: true},
 	provisioner.EtcdDefragRequestAnnotation:   {Action: "defragment_etcd"},
 	provisioner.EtcdSnapshotRequestAnnotation: {Action: "take_etcd_snapshot"},
@@ -65,8 +66,8 @@ func (c *classifier) topology() {
 		c.changes = append(c.changes, Change{Action: actionUpgrade, Field: "version", Old: a, New: b})
 	}
 	if a, b := ptr.Deref(was.Paused, false), ptr.Deref(is.Paused, false); a != b {
-		old, _ := show(a, true)
-		now, _ := show(b, true)
+		old, _ := show(a, offValue)
+		now, _ := show(b, offValue)
 		c.changes = append(c.changes, Change{Action: actionPause, Field: "paused", Old: old, New: now})
 	}
 	c.count("controlPlaneReplicas", ptr.Deref(was.Topology.ControlPlane.Replicas, 1), ptr.Deref(is.Topology.ControlPlane.Replicas, 1))
@@ -258,8 +259,7 @@ func (c *classifier) overrides(field string, a, b *clusterv1.MachineDeploymentTo
 
 // object is a value of the API as plain JSON, without what holds nothing.
 func object(v any) map[string]any {
-	m, _ := prune(decode([]byte(jsonOf(v)))).(map[string]any)
-	return m
+	return as[map[string]any](prune(decode([]byte(jsonOf(v)))))
 }
 
 func prune(v any) any {
@@ -282,32 +282,33 @@ func prune(v any) any {
 
 var timeoutFields = []string{"nodeDrainTimeoutSeconds", "nodeVolumeDetachTimeoutSeconds", "nodeDeletionTimeoutSeconds"}
 
-// without drops the keys at path, and path itself once it is empty.
-func without(m map[string]any, path []string, keys ...string) {
-	if len(path) == 0 {
+// without drops the keys at the dotted path, and path itself once it is empty.
+func without(m map[string]any, path string, keys ...string) {
+	if path == "" {
 		for _, k := range keys {
 			delete(m, k)
 		}
 		return
 	}
-	child, ok := m[path[0]].(map[string]any)
+	head, tail, _ := strings.Cut(path, ".")
+	child, ok := m[head].(map[string]any)
 	if !ok {
 		return
 	}
-	without(child, path[1:], keys...)
+	without(child, tail, keys...)
 	if len(child) == 0 {
-		delete(m, path[0])
+		delete(m, head)
 	}
 }
 
 // specRest is what of a cluster's spec nothing else classes.
 func specRest(c *clusterv1.Cluster) map[string]any {
 	m := object(c.Spec)
-	without(m, []string{"topology", "controlPlane", "deletion"}, timeoutFields...)
-	without(m, []string{"topology", "controlPlane"}, "replicas")
-	without(m, []string{"topology", "workers"}, "machineDeployments")
-	without(m, []string{"topology"}, "version", "variables")
-	without(m, nil, "paused")
+	without(m, "topology.controlPlane.deletion", timeoutFields...)
+	without(m, "topology.controlPlane", "replicas")
+	without(m, "topology.workers", "machineDeployments")
+	without(m, "topology", "version", "variables")
+	without(m, "", "paused")
 	return m
 }
 
@@ -315,11 +316,11 @@ func specRest(c *clusterv1.Cluster) map[string]any {
 func poolRest(md *clusterv1.MachineDeploymentTopology) map[string]any {
 	m := object(md)
 	if !halfBounded(md) {
-		without(m, []string{"metadata", "annotations"}, provisioner.AutoscalerMinAnnotation, provisioner.AutoscalerMaxAnnotation)
+		without(m, "metadata.annotations", provisioner.AutoscalerMinAnnotation, provisioner.AutoscalerMaxAnnotation)
 	}
-	without(m, []string{"deletion"}, slices.Concat(timeoutFields, []string{"order"})...)
-	without(m, []string{"variables"}, "overrides")
-	without(m, nil, "name", "replicas")
+	without(m, "deletion", slices.Concat(timeoutFields, []string{"order"})...)
+	without(m, "variables", "overrides")
+	without(m, "", "name", "replicas")
 	return m
 }
 

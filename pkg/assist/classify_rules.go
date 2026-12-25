@@ -17,6 +17,8 @@ const (
 	actionUpgrade  = "upgrade_cluster"
 	actionPause    = "pause_or_resume_cluster"
 	actionCreate   = "create_cluster"
+	actionSilence  = "silence_alerts"
+	actionContinue = "continue_upgrade"
 )
 
 const registryMirrorsVariable = "registryMirrors"
@@ -74,9 +76,9 @@ func weakerWhen(weaker func(was, is any) bool) rule {
 	}}
 }
 
-func switchedOffNow(was, is any) bool { return was == true && is != true }
+func switchedOffNow(was, is any) bool { return as[bool](was) && !as[bool](is) }
 
-func switchedOnNow(was, is any) bool { return was != true && is == true }
+func switchedOnNow(was, is any) bool { return !as[bool](was) && as[bool](is) }
 
 func lower(was, is any) bool {
 	a, ok1 := was.(float64)
@@ -87,8 +89,7 @@ func lower(was, is any) bool {
 // rankedDown tells whether is comes before was in levels, the loosest first.
 func rankedDown(levels ...string) func(was, is any) bool {
 	return func(was, is any) bool {
-		a, _ := was.(string)
-		b, _ := is.(string)
+		a, b := as[string](was), as[string](is)
 		return slices.Index(levels, b) < slices.Index(levels, a)
 	}
 }
@@ -99,8 +100,7 @@ func becomes(value string) func(was, is any) bool {
 
 // added tells whether a list gained an entry.
 func added(was, is any) bool {
-	a, _ := was.([]any)
-	b, _ := is.([]any)
+	a, b := as[[]any](was), as[[]any](is)
 	old := map[string]bool{}
 	for _, x := range a {
 		old[jsonOf(x)] = true
@@ -110,13 +110,14 @@ func added(was, is any) bool {
 
 // runsOf counts a schedule's runs in a leap year and finds the longest wait between two, the year
 // taken as a circle. A schedule that cannot be read never runs.
-func runsOf(v any) (count int, longest time.Duration) {
-	text, _ := v.(string)
-	s, err := cron.ParseStandard(text)
+func runsOf(v any) (int, time.Duration) {
+	s, err := cron.ParseStandard(as[string](v))
 	if err != nil {
 		return 0, 0
 	}
 	from := time.Date(2004, 1, 1, 0, 0, 0, 0, time.UTC)
+	var count int
+	var longest time.Duration
 	var first, last time.Time
 	for t := s.Next(from.Add(-time.Second)); !t.IsZero() && t.Before(from.AddDate(1, 0, 0)); t = s.Next(t) {
 		if count == 0 {
@@ -143,9 +144,18 @@ func fewerRuns(was, is any) bool {
 
 func valueAt(v map[string]any, path ...string) any {
 	for _, key := range path[:len(path)-1] {
-		v, _ = v[key].(map[string]any)
+		v = as[map[string]any](v[key])
 	}
 	return v[path[len(path)-1]]
+}
+
+// as is v as a T, or the zero value of T.
+func as[T any](v any) T {
+	if t, ok := v.(T); ok {
+		return t
+	}
+	var zero T
+	return zero
 }
 
 func authenticates(parent, _ map[string]any) bool {
@@ -222,7 +232,7 @@ func fieldRules() map[string]rule {
 
 	// Registering with nobody trusts nobody.
 	class(rule{judge: func(_, is any) Change {
-		if is == true {
+		if as[bool](is) {
 			return trusted.judge(nil, is)
 		}
 		return setting.judge(nil, is)
@@ -237,7 +247,7 @@ func fieldRules() map[string]rule {
 	}), "certificates.acme.server")
 	class(sends(func(_, v map[string]any) bool { return valueAt(v, "gitops", "auth") == "token" }), "gitops.repository.url")
 	class(sends(func(_, v map[string]any) bool { return valueAt(v, "gitops", "signIn", "clientSecret") == "stored" }), "oidc.issuerURL")
-	class(sends(func(_, v map[string]any) bool { return valueAt(v, "loadBalancer", "bgp", "authenticated") == true }), "loadBalancer.bgp.peers.address")
+	class(sends(func(_, v map[string]any) bool { return as[bool](valueAt(v, "loadBalancer", "bgp", "authenticated")) }), "loadBalancer.bgp.peers.address")
 
 	class(lossyWhen(switchedOffNow), "backups.enabled etcdSnapshots.enabled csi.volumeSnapshots")
 	class(lossyWhen(lower), "backups.retentionDays etcdSnapshots.keep")
@@ -245,7 +255,10 @@ func fieldRules() map[string]rule {
 	class(lossyWhen(fewerRuns), "backups.schedule etcdSnapshots.schedule")
 
 	class(weakerWhen(switchedOffNow), "cis firewall.enabled nodeOS.fips loadBalancer.bgp.authenticated")
-	class(weakerWhen(func(_, is any) bool { return is == false }), "monitoring.alertReceivers.requireTLS")
+	class(weakerWhen(func(_, is any) bool {
+		on, ok := is.(bool)
+		return ok && !on
+	}), "monitoring.alertReceivers.requireTLS")
 	class(weakerWhen(switchedOnNow), "firewall.servingPorts ccm.haGroups")
 	off, on := lossyWhen(switchedOffNow), weakerWhen(switchedOnNow)
 	class(rule{judge: func(was, is any) Change {

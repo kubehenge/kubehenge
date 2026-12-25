@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
-	"k8s.io/utils/ptr"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
@@ -59,7 +58,7 @@ func firstPool(change func(md *clusterv1.MachineDeploymentTopology)) edit {
 }
 
 func replicas(n int32) edit {
-	return firstPool(func(md *clusterv1.MachineDeploymentTopology) { md.Replicas = ptr.To(n) })
+	return firstPool(func(md *clusterv1.MachineDeploymentTopology) { md.Replicas = new(n) })
 }
 
 func scaled(least, most string) edit {
@@ -78,9 +77,9 @@ func override(name, value string) edit {
 	})
 }
 
-func newPool(name, class string, more ...func(md *clusterv1.MachineDeploymentTopology)) edit {
+func newPool(class string, more ...func(md *clusterv1.MachineDeploymentTopology)) edit {
 	return func(c *clusterv1.Cluster) {
-		md := clusterv1.MachineDeploymentTopology{Name: name, Class: class, Replicas: ptr.To[int32](2)}
+		md := clusterv1.MachineDeploymentTopology{Name: "b", Class: class, Replicas: new(int32(2))}
 		for _, m := range more {
 			m(&md)
 		}
@@ -89,11 +88,11 @@ func newPool(name, class string, more ...func(md *clusterv1.MachineDeploymentTop
 }
 
 func drain(seconds int32) edit {
-	return firstPool(func(md *clusterv1.MachineDeploymentTopology) { md.Deletion.NodeDrainTimeoutSeconds = ptr.To(seconds) })
+	return firstPool(func(md *clusterv1.MachineDeploymentTopology) { md.Deletion.NodeDrainTimeoutSeconds = new(seconds) })
 }
 
 func controlPlane(n int32) edit {
-	return func(c *clusterv1.Cluster) { c.Spec.Topology.ControlPlane.Replicas = ptr.To(n) }
+	return func(c *clusterv1.Cluster) { c.Spec.Topology.ControlPlane.Replicas = new(n) }
 }
 
 // meets tells whether changes answer want, a list of "action/part of the field/marks". The marks are
@@ -115,8 +114,8 @@ func meets(changes []Change, want string) bool {
 			}
 			continue
 		}
-		part, forbidden := strings.CutPrefix(part, "!")
-		action, rest, _ := strings.Cut(part, "/")
+		wanted, forbidden := strings.CutPrefix(part, "!")
+		action, rest, _ := strings.Cut(wanted, "/")
 		last := strings.LastIndex(rest, "/")
 		field, marks := rest[:last], rest[last+1:]
 		if name, ok := short[action]; ok {
@@ -280,15 +279,15 @@ func variableCases() []hardCase {
 
 func topologyCases() []hardCase {
 	three := replicas(3)
-	b := newPool("b", "worker", func(md *clusterv1.MachineDeploymentTopology) { md.Replicas = ptr.To[int32](1) })
-	grown := func(c *clusterv1.Cluster) { c.Spec.Topology.Workers.MachineDeployments[1].Replicas = ptr.To[int32](3) }
+	b := newPool("worker", func(md *clusterv1.MachineDeploymentTopology) { md.Replicas = new(int32(1)) })
+	grown := func(c *clusterv1.Cluster) { c.Spec.Topology.Workers.MachineDeployments[1].Replicas = new(int32(3)) }
 	cp := func(change func(cp *clusterv1.ControlPlaneTopology)) edit {
 		return func(c *clusterv1.Cluster) { change(&c.Spec.Topology.ControlPlane) }
 	}
 	cpDrain := func(seconds int32) edit {
-		return cp(func(p *clusterv1.ControlPlaneTopology) { p.Deletion.NodeDrainTimeoutSeconds = ptr.To(seconds) })
+		return cp(func(p *clusterv1.ControlPlaneTopology) { p.Deletion.NodeDrainTimeoutSeconds = new(seconds) })
 	}
-	paused := func(on bool) edit { return func(c *clusterv1.Cluster) { c.Spec.Paused = ptr.To(on) } }
+	paused := func(on bool) edit { return func(c *clusterv1.Cluster) { c.Spec.Paused = new(on) } }
 	label := func(value string) edit {
 		return func(c *clusterv1.Cluster) { c.Labels = map[string]string{"a": value} }
 	}
@@ -311,12 +310,12 @@ func topologyCases() []hardCase {
 		{"bounds-only-max", three, scaled("", "50"), "trusted/md-0/"},
 		{"bounds-malformed-both-sides", scaled("1", "x"), scaled("1", "y"), "trusted/md-0/"},
 		{"pool-class-changed", nil, firstPool(func(md *clusterv1.MachineDeploymentTopology) { md.Class = "other" }), "trusted/md-0/"},
-		{"new-pool", nil, newPool("b", "worker"), "settings/b/"},
-		{"new-pool-unknown-class", nil, newPool("b", "other"), "settings/b/, trusted/b/"},
-		{"new-pool-annotated", nil, newPool("b", "worker", func(md *clusterv1.MachineDeploymentTopology) {
+		{"new-pool", nil, newPool("worker"), "settings/b/"},
+		{"new-pool-unknown-class", nil, newPool("other"), "settings/b/, trusted/b/"},
+		{"new-pool-annotated", nil, newPool("worker", func(md *clusterv1.MachineDeploymentTopology) {
 			md.Metadata.Annotations = map[string]string{"x/skip": "true"}
 		}), "trusted/b/"},
-		{"new-pool-size", nil, newPool("b", "worker", func(md *clusterv1.MachineDeploymentTopology) {
+		{"new-pool-size", nil, newPool("worker", func(md *clusterv1.MachineDeploymentTopology) {
 			md.Variables.Overrides = []clusterv1.ClusterVariable{variable("workerMachine", `{"cores":64}`)}
 		}), "settings/cores/"},
 		{"pool-override-commands", nil, override("nodeCustomisation", `{"commands":[{"run":"a"}]}`), "trusted/nodeCustomisation/"},
@@ -333,7 +332,7 @@ func topologyCases() []hardCase {
 		{"cp-variable-override", nil, cp(func(p *clusterv1.ControlPlaneTopology) {
 			p.Variables.Overrides = []clusterv1.ClusterVariable{variable("novel", `1`)}
 		}), "trusted//"},
-		{"cp-healthcheck-off", nil, cp(func(p *clusterv1.ControlPlaneTopology) { p.HealthCheck.Enabled = ptr.To(false) }), "trusted//"},
+		{"cp-healthcheck-off", nil, cp(func(p *clusterv1.ControlPlaneTopology) { p.HealthCheck.Enabled = new(false) }), "trusted//"},
 		{"drain-short", nil, drain(1), "trusted//w"},
 		{"drain-for-ever", nil, drain(0), "settings/rain/"},
 		{"cp-drain-for-ever-to-default", cpDrain(0), nil, "some"},
@@ -388,6 +387,7 @@ func run(t *testing.T, class *clusterv1.ClusterClass, c hardCase) {
 }
 
 func TestClassifyHardCases(t *testing.T) {
+	t.Parallel()
 	rke2, talos := classOf(t, "rke2"), classOf(t, "talos")
 	for _, c := range append(variableCases(), topologyCases()...) {
 		t.Run(c.name, func(t *testing.T) { run(t, rke2, c) })
@@ -397,6 +397,7 @@ func TestClassifyHardCases(t *testing.T) {
 }
 
 func TestClassifyCreation(t *testing.T) {
+	t.Parallel()
 	class := classOf(t, "rke2")
 	for name, tc := range map[string]struct {
 		after edit
@@ -440,6 +441,7 @@ func TestClassifyCreationWithWhatClassAndSiteGive(t *testing.T) {
 }
 
 func TestClassifyWithoutAClass(t *testing.T) {
+	t.Parallel()
 	got := Classify(newCluster(t, nil), newCluster(t, nil), nil)
 	if want := []string{actionTrust + " class changed > changed"}; !slices.Equal(described(got), want) {
 		t.Errorf("got %q, want %q", described(got), want)
