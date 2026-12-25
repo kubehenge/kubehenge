@@ -126,7 +126,6 @@ appliance | management:*/pod/* | event: FailedScheduling: .* nodes are available
 
 # Found in the nightly and batch runs of 2026-12-01 and 2026-12-02.
 * | management:kube-system/proxmox-csi-proxmox-csi-plugin-node/* | restart: restarted, last exit Error (1|2|255) | the plugin exits until the appliance sets the node's zone label after the first apply or while its node reboots, and its sidecars exit with its socket
-workload-cluster | workload:kube-system/proxmox-csi-plugin-node/csi-node-driver-registrar | restart: restarted, last exit Error 1 | Talos's shared address stays away for its one-minute lease when the node that holds it is replaced, so the plugin exits and its registrar gives up on the socket and starts again
 * | *:kube-system/*csi-plugin-controller/csi-* | restart: restarted, last exit Error (1|255) | a CSI sidecar loses its leader lease while the API server of the lane's first node settles or restarts
 * | *:kube-system/*csi-plugin-controller/csi-* | log: .*"Stopped leading" | a CSI sidecar loses its leader lease while the API server of the lane's first node settles or restarts
 * | *:kube-system/proxmox-cloud-controller*/proxmox-cloud-controller-manager | restart: restarted, last exit Error (1|143) | the cloud controller manager loses its leader lease while the API server of a node restarts
@@ -138,7 +137,6 @@ appliance-upgrade | cluster:kube-system/proxmox-cloud-controller/proxmox-cloud-c
 * | *:kube-system/kube-vip*/kube-vip | log: .*"Unexpected error when reading response body" err="net/http: request cancel | kube-vip's API read times out while the API server is busy
 * | *:kube-system/kube-vip/kube-vip | restart: restarted, last exit Error 1 | kube-vip exits when it loses its leader lease while the API server of a node restarts
 * | *:kube-system/cilium-operator/cilium-operator | restart: restarted, last exit Error 255 .*(Leader election lost|Establishing connection to apiserver) | upstream Cilium's operator exits when its leader lease expires or the API server is away at start, and starts again
-workload-cluster | workload:kube-system/cilium/cilium-agent | restart: restarted, last exit Error 255 .*unable to run agent: failed to start: .*dial tcp [0-9.]+:443: i/o timeout | Talos's shared address stays away for its one-minute lease when the node that holds it is replaced, and an agent that starts meanwhile exits and starts again
 * | workload:kube-system/cilium/cilium-agent | log: .*level=error msg="Cannot update CEP" .*error="ciliumendpoints\.cilium\.io .{1,2}[a-z0-9.-]+.{1,2} not found" | a restarted agent syncs its endpoints before their CiliumEndpoint objects exist again, and its controller retries
 * | *:kube-system/cilium-operator/cilium-operator | log: .*level=fatal msg="Leader election lost | upstream Cilium's operator exits when its leader lease expires while the API server is away, and starts again
 * | *:kube-system/cilium/cilium-agent | log: .*level=error msg=k8sError error=".* is forbidden: User .{1,2}system:serviceaccount:kube-system:cilium.{1,2} cannot watch resource  | upstream Cilium's agent watches before a starting API server's authoriser has its ClusterRole
