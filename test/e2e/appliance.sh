@@ -735,7 +735,8 @@ if [ -n "${KUBEHENGE_E2E_DEAD_HOST:-}" ]; then
             sleep 1
         done' || fail "the guests on pve2 were not killed"
     ip route add blackhole 172.21.99.4/32
-    pvecm expected 1
+    # Corosync refuses fewer votes than it counts, so this waits until it drops pve2.
+    until_true 120 "pve to keep the quorum alone" pvecm expected 1
     until_true 180 "pve2 to show offline" pve2_offline
     refuse_nodes '["pve"]' "node pve2 is offline" "the check accepts the removal of pve2 while it is only offline"
     expect 200 "the interface while pve2 is offline" request "${work}/admin.jar" "${ui}/api/setup"
