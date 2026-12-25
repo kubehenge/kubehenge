@@ -102,6 +102,9 @@ until pve systemctl is-active --quiet pveproxy.service && pve pvesh get /version
 done
 # Each lane's log names the version it ran on.
 pve pveversion
+# The kernel refuses an unprivileged container a /proc of its own ("Mount too revealing") unless
+# this node has one with nothing mounted over any part of it.
+[ -z "${KUBEHENGE_E2E_PVE_MEMORY_MIB:-}" ] || pve mount --mkdir -t proc proc /run/whole-proc
 # The firewall on nftables (proxmox-firewall), set before any VM starts, since a running guest moves
 # to it only once it restarts. pve-firewall cannot load the legacy iptables tables on runner kernels
 # and applies no rule. The nftables backend makes no fwbr bridges, so the NAT needs no conntrack zone.
