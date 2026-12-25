@@ -315,10 +315,23 @@ func (s *Server) Run(ctx context.Context) {
 	wg.Wait()
 }
 
+// router is where the routes are registered: an http.ServeMux, or a test's record of them.
+type router interface {
+	HandleFunc(pattern string, handler func(http.ResponseWriter, *http.Request))
+}
+
 // Handler returns the interface's routes.
 func (s *Server) Handler() http.Handler {
 	s.init()
 	mux := http.NewServeMux()
+	s.routes(mux)
+	if s.demo != nil {
+		return withRequestID(s.withClientAddress(securityHeaders(s.demoGuard(mux))))
+	}
+	return withRequestID(s.withClientAddress(securityHeaders(mux)))
+}
+
+func (s *Server) routes(mux router) {
 	// The appliance's updater asks it whether the interface serves on the software it installed.
 	mux.HandleFunc("GET /api/health", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
 	mux.HandleFunc("GET /api/upgrade", s.upgradeState)
@@ -359,6 +372,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/cluster-specs", s.managed(s.createFromSpec))
 	mux.HandleFunc("POST /api/namespaces/{namespace}", s.managed(s.newNamespace))
 	s.clusterRoutes(mux)
+	s.assistantRoutes(mux)
 	mux.HandleFunc("GET /api/removed-etcd-snapshots/{namespace}", s.managed(s.removedEtcdSnapshots))
 	mux.HandleFunc("DELETE /api/removed-etcd-snapshots/{namespace}/{name}", s.managed(s.deleteRemovedEtcdSnapshots))
 	mux.HandleFunc("GET /api/credentials/{purpose}", s.managed(s.applianceCredential))
@@ -372,10 +386,6 @@ func (s *Server) Handler() http.Handler {
 	})
 	mux.HandleFunc("GET /healthz", healthz)
 	mux.HandleFunc("/", s.assets)
-	if s.demo != nil {
-		return withRequestID(s.withClientAddress(securityHeaders(s.demoGuard(mux))))
-	}
-	return withRequestID(s.withClientAddress(securityHeaders(mux)))
 }
 
 // healthz tells a monitor that the interface answers, unauthenticated. It says nothing more, so it
@@ -387,14 +397,14 @@ func healthz(w http.ResponseWriter, _ *http.Request) {
 }
 
 // setupAdviceRoutes are the setup form's questions, which change nothing.
-func (s *Server) setupAdviceRoutes(mux *http.ServeMux) {
+func (s *Server) setupAdviceRoutes(mux router) {
 	mux.HandleFunc("POST /api/setup/site-ca-roll", s.signedIn(s.siteCARollPreview))
 	mux.HandleFunc("POST /api/setup/time-zone", s.signedIn(s.timeZoneCheck))
 	mux.HandleFunc("GET /api/setup/vm-id-range", s.signedIn(s.vmIDRangeSuggestion))
 }
 
 // applianceRoutes are the routes of the appliance, its management cluster and its templates.
-func (s *Server) applianceRoutes(mux *http.ServeMux) {
+func (s *Server) applianceRoutes(mux router) {
 	mux.HandleFunc("GET /api/setup", s.signedIn(s.setupStatus))
 	mux.HandleFunc("POST /api/setup", s.signedIn(s.setup))
 	mux.HandleFunc("POST /api/setup/check", s.signedIn(s.setupCheck))
@@ -439,7 +449,7 @@ func (s *Server) applianceRoutes(mux *http.ServeMux) {
 }
 
 // templateRoutes are the routes of the templates and release pins.
-func (s *Server) templateRoutes(mux *http.ServeMux) {
+func (s *Server) templateRoutes(mux router) {
 	mux.HandleFunc("GET /api/templates", s.signedIn(s.listTemplates))
 	mux.HandleFunc("POST /api/templates", s.signedIn(s.createTemplate))
 	mux.HandleFunc("DELETE /api/templates/{vmid}", s.signedIn(s.deleteTemplate))
@@ -454,14 +464,14 @@ func (s *Server) templateRoutes(mux *http.ServeMux) {
 }
 
 // clusterRoutes are the routes of one cluster.
-func (s *Server) silenceRoutes(mux *http.ServeMux) {
+func (s *Server) silenceRoutes(mux router) {
 	mux.HandleFunc("PUT /api/clusters/{namespace}/{name}/silence", s.managed(s.silenceCluster))
 	mux.HandleFunc("DELETE /api/clusters/{namespace}/{name}/silence", s.managed(s.unsilenceCluster))
 	mux.HandleFunc("PUT /api/clusters/{namespace}/{name}/machines/{machine}/silence", s.managed(s.silenceMachine))
 	mux.HandleFunc("DELETE /api/clusters/{namespace}/{name}/machines/{machine}/silence", s.managed(s.unsilenceMachine))
 }
 
-func (s *Server) clusterRoutes(mux *http.ServeMux) {
+func (s *Server) clusterRoutes(mux router) {
 	mux.HandleFunc("POST /api/clusters/{namespace}/{name}/problem", s.managed(s.clusterProblem))
 	mux.HandleFunc("GET /api/clusters/{namespace}/{name}", s.managed(s.getCluster))
 	mux.HandleFunc("PATCH /api/clusters/{namespace}/{name}", s.managed(s.changeCluster))

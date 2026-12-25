@@ -1,0 +1,39 @@
+import { render, screen } from "@testing-library/react";
+import { describe, expect, it } from "vitest";
+
+import { App } from "./App";
+import { assistantActions } from "./assistants-api";
+import { fakeServer } from "./fake-server";
+
+const signedIn = {
+  "GET /api/session": { body: { user: "dev@pve", csrf: "c1" } },
+  "GET /api/setup": { body: { appliance: false, ready: true, allowed: false } },
+  "GET /api/clusters": { body: [] },
+};
+
+describe("the pages for assistants", () => {
+  it.each([
+    ["/assistants", "Assistants", "No assistants yet"],
+    ["/approvals", "Approvals", "Nothing to approve"],
+  ])("shows %s without a link to it", async (path, heading, empty) => {
+    fakeServer(signedIn);
+    window.history.replaceState(null, "", path);
+    render(<App />);
+    await expect(screen.findByRole("heading", { name: heading })).resolves.toBeInTheDocument();
+    expect(screen.getByText(empty)).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: heading })).not.toBeInTheDocument();
+  });
+});
+
+describe("the assistants' actions route", () => {
+  it("reads the actions and choices", async () => {
+    const body = { categories: [], choices: [] };
+    fakeServer({ "GET /api/assistants/actions": { body } });
+    await expect(assistantActions()).resolves.toStrictEqual(body);
+  });
+
+  it("fails as the other calls do", async () => {
+    fakeServer({ "GET /api/assistants/actions": { status: 401 } });
+    await expect(assistantActions()).rejects.toMatchObject({ status: 401 });
+  });
+});

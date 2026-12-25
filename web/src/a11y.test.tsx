@@ -21,6 +21,8 @@ await Promise.all([
   import("./ClusterDetail"),
   import("./CreateCluster"),
   import("./Health"),
+  import("./Assistants"),
+  import("./Approvals"),
 ]);
 
 const when = "2026-01-02T03:04:05Z";
@@ -1019,6 +1021,8 @@ const interfaceCertificate = (over: Record<string, unknown> = {}): Record<string
 const certificatePath = "/administration/certificates";
 
 const cases: Case[] = [
+  { name: "assistants", path: "/assistants", ready: text("No assistants yet") },
+  { name: "approvals", path: "/approvals", ready: text("Nothing to approve") },
   {
     name: "keyboard shortcuts and palette",
     path: "/",
