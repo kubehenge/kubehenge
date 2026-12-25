@@ -7,11 +7,13 @@ A pushed version tag releases Kubehenge with no further step. CI checks the tag,
 | Asset | What it is |
 | --- | --- |
 | `kubehenge_<version>_linux_amd64.tar.gz` | The appliance, made of the `kubehenge` binary, the management-cluster module with its charts, the shared Headlamp and the service units. The chart runs the controller image by digest. |
-| `kubehenge_<version>_SHA256SUMS` | Checksums of the archive and of `install.sh`. |
+| `kubehenge-cli_<version>_<os>_<arch>.tar.gz`, `.zip` for Windows | The `kubehenge` binary and the licence, for [your own computer](#the-command-line-for-your-computer): `linux_arm64`, `windows_amd64`, `windows_arm64`, `darwin_amd64` and `darwin_arm64`. |
+| `kubehenge_<version>_SHA256SUMS` | Checksums of the archives and of `install.sh`. |
 | `install.sh` | The installer. It carries this release's version and archive checksum. |
 | `index.json`, `index.json.sig` | Every published release with its archive's URL and checksum, when the index expires, and the signatures appliances check it against. |
 | `kubehenge_<version>_linux_amd64.spdx.json` | The archive's SBOM (SPDX 2.3). It lists every file with its SHA-256. It also lists the Go modules of the `kubehenge` binary and Headlamp's server, the interface's npm packages and the module's OpenTofu providers, at their exact versions. |
-| `kubehenge_<version>.intoto.jsonl` | The files' build provenance and the archive's SBOM, as signed Sigstore bundles that verify from the file alone. |
+| `kubehenge-cli_<version>.spdx.json` | One SBOM for the five command line archives, with every file, Go module and npm package. |
+| `kubehenge_<version>.intoto.jsonl` | The files' build provenance and the two SBOMs, as signed Sigstore bundles that verify from the file alone. |
 | `ghcr.io/kubehenge/kubehenge:v<version>` | The controller image. |
 | `ghcr.io/kubehenge/cluster-api-provider-proxmox:<capmox release>-<commit>` | The build of Cluster API's Proxmox VE provider (capmox), released only while the module uses one. It is built from the upstream release commit `capmox_build` names in `management-cluster/versions.tf`, with the fixes in `scripts/capmox-patches`. `scripts/provider-image.sh` builds it reproducibly and refuses an image whose digest differs from the module's. Anyone can rebuild it and compare. |
 | `ghcr.io/kubehenge/cluster-api-addon-provider-helm:<release>-<commit>` | The build of the Add-on Provider for Helm that `helm_addon_build` names, with the fixes in `scripts/helm-addon-patches`. It is built and released as capmox's is. |
@@ -30,11 +32,11 @@ A pushed tag starts `.github/workflows/release.yml`. It calls `.github/workflows
    - the newest finished full run of the end-to-end tests on main passed, on the tagged commit or on an earlier one. Each lane counts by its last try, as in a pull request ([testing.md](testing.md#retries-and-lost-runners)). The commits between may change only `charts/kubehenge/Chart.yaml`, `docs/changelog.md`, `docs/changes/` and what no end-to-end test uses: the two release workflows, their unit test and this page. A scheduled run counts, and so does one dispatched by hand that ran the same lanes.
    - `docs/changelog.md` has a section for the version and `pkg/release/release.pub` is there.
 2. `test` stops the release on a vulnerability published since the merge, in a Go module or an action (`make advisories`). The pull request ran every other test on this tree.
-3. `build` pushes the four images and builds the archive, `install.sh` and `index.json`. The index is the previous release's signed index, checked against the release keys, with this release added.
+3. `build` pushes the four images and builds the archives, `install.sh` and `index.json`. The index is the previous release's signed index, checked against the release keys, with this release added.
 4. `sign` signs `index.json` into `index.json.sig` with the archive's `kubehenge` binary, which accepts only the keys it was built to trust. The release's only job that holds the key (the `release` environment's `RELEASE_KEY` secret), it checks out nothing and checks the archive against its checksum.
-5. `sbom` writes the SPDX SBOMs of the archive and of each image with syft (`scripts/sbom.sh`, `scripts/syft.yaml`) and checks each lists what ships. For the archive that is everything the table above names, for an image its program's Go module and the base image's packages.
+5. `sbom` writes the SPDX SBOMs of the appliance's archive, of the command line's archives and of each image with syft (`scripts/sbom.sh`, `scripts/syft.yaml`) and checks each lists what ships. For the appliance's archive that is everything the table above names, for the command line's archives the same but the providers, for an image its program's Go module and the base image's packages.
 6. `attest` signs the images with Sigstore (keyless) and attests build provenance and the SBOMs ([below](#what-is-attested)). It alone holds the OpenID Connect token Sigstore signs against and runs no code but cosign (installed by its checksum) and the attest action.
-7. `verify` checks everything from the files alone, as a user would, with `release-build.yml` at this tag as the builder. It checks the checksums, each file's provenance, the archive's SBOM, and each image's provenance, SBOM and signature.
+7. `verify` checks everything from the files alone, as a user would, with `release-build.yml` at this tag as the builder. It checks the checksums, each file's provenance, the archives' SBOMs, and each image's provenance, SBOM and signature.
 8. `publish` creates the release with every file and starts the website's workflow.
    - It publishes the release as the latest, with the changelog section as notes (opened before 1.0.0 by the README's alpha warning). Its links to docs pages go to kubehenge.dev (`scripts/changelog.sh notes`).
    - It remakes a draft a failed run left and never rewrites a published release.
@@ -56,7 +58,8 @@ Its `Release index` job downloads the latest release's index, archive and proven
 | Subject | Attestations | Stored |
 | --- | --- | --- |
 | The archive | build provenance (SLSA v1), SBOM (SPDX 2.3) | on the repository, and in `kubehenge_<version>.intoto.jsonl` |
-| `kubehenge_<version>_SHA256SUMS`, `install.sh`, `index.json`, `index.json.sig`, the archive's SBOM | build provenance | on the repository, and in `kubehenge_<version>.intoto.jsonl` |
+| Each command line archive | build provenance (SLSA v1), SBOM (SPDX 2.3) | on the repository, and in `kubehenge_<version>.intoto.jsonl` |
+| `kubehenge_<version>_SHA256SUMS`, `install.sh`, `index.json`, `index.json.sig`, the two SBOMs | build provenance | on the repository, and in `kubehenge_<version>.intoto.jsonl` |
 | Each of the four images | build provenance, SBOM, cosign signature | on the repository, and beside the image in ghcr.io |
 | `index.json` | the release key's signature, `index.json.sig` | the release, and signed again on kubehenge.dev |
 
@@ -121,12 +124,14 @@ verify() {
     --signer-workflow kubehenge/kubehenge/.github/workflows/release-build.yml \
     --source-ref refs/tags/v<version> --deny-self-hosted-runners
 }
-for file in kubehenge_<version>_linux_amd64.tar.gz kubehenge_<version>_SHA256SUMS install.sh index.json \
-  index.json.sig kubehenge_<version>_linux_amd64.spdx.json; do
+for file in kubehenge_<version>_linux_amd64.tar.gz kubehenge-cli_<version>_*_* \
+  kubehenge_<version>_SHA256SUMS install.sh index.json index.json.sig \
+  kubehenge_<version>_linux_amd64.spdx.json kubehenge-cli_<version>.spdx.json; do
   verify "$file" --bundle kubehenge_<version>.intoto.jsonl
 done
-verify kubehenge_<version>_linux_amd64.tar.gz --bundle kubehenge_<version>.intoto.jsonl \
-  --predicate-type https://spdx.dev/Document/v2.3
+for file in kubehenge_<version>_linux_amd64.tar.gz kubehenge-cli_<version>_*_*; do
+  verify "$file" --bundle kubehenge_<version>.intoto.jsonl --predicate-type https://spdx.dev/Document/v2.3
+done
 for image in ghcr.io/kubehenge/kubehenge:v<version> \
   "$(sed -n 's/^ *image *= *"\(ghcr.io\/kubehenge\/cluster-api-provider-proxmox@.*\)"/\1/p' ../management-cluster/versions.tf)" \
   "$(sed -n 's/^ *image *= *"\(ghcr.io\/kubehenge\/cluster-api-addon-provider-helm@.*\)"/\1/p' ../management-cluster/versions.tf)" \
@@ -163,9 +168,26 @@ done
 
 The checksums prove the files are the ones the release lists. The attestation proves the release workflow built them, from this repository at that tag, with the steps in `release-build.yml`.
 
-### The SBOM
+### The command line for your computer
 
-`kubehenge_<version>_linux_amd64.spdx.json` lists every file in the archive with its SHA-256 and every package in it at its exact version. A vulnerability scanner such as Grype or Trivy can read it. Add `--predicate-type https://spdx.dev/Document/v2.3` to the command above to check the SBOM attested to the archive instead of its provenance.
+The [releases page](https://github.com/kubehenge/kubehenge/releases) has `kubehenge` for Linux on arm64 and for Windows and macOS on amd64 and arm64. `darwin` is macOS, and `arm64` there is Apple silicon. For Linux on amd64, take `./bin/kubehenge` from `kubehenge_<version>_linux_amd64.tar.gz`.
+
+Download one archive and check it before you unpack it. Windows archives end in `.zip`.
+
+```sh
+gh release download v<version> --repo kubehenge/kubehenge \
+  --pattern kubehenge-cli_<version>_darwin_arm64.tar.gz --pattern kubehenge_<version>.intoto.jsonl
+gh attestation verify kubehenge-cli_<version>_darwin_arm64.tar.gz --repo kubehenge/kubehenge \
+  --bundle kubehenge_<version>.intoto.jsonl \
+  --signer-workflow kubehenge/kubehenge/.github/workflows/release-build.yml \
+  --source-ref refs/tags/v<version> --deny-self-hosted-runners
+```
+
+The binaries carry no Apple or Microsoft signature. macOS quarantines what a browser downloads and then refuses to run it. Once the archive has passed the check, remove the mark with `xattr -d com.apple.quarantine kubehenge`.
+
+### The SBOMs
+
+`kubehenge_<version>_linux_amd64.spdx.json` lists every file in the appliance's archive with its SHA-256 and every package in it at its exact version. `kubehenge-cli_<version>.spdx.json` does the same for the command line's archives. A vulnerability scanner such as Grype or Trivy can read it. Add `--predicate-type https://spdx.dev/Document/v2.3` to the command above to check the SBOM attested to an archive instead of its provenance.
 
 ### The images
 

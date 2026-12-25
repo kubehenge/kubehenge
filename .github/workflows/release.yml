@@ -102,12 +102,14 @@ jobs:
               --custom-trusted-root "$RUNNER_TEMP/trusted_root.json"
           }
           archive=dist/kubehenge_${VERSION}_linux_amd64.tar.gz
-          for file in "$archive" "dist/kubehenge_${VERSION}_SHA256SUMS" dist/install.sh \
-            dist/index.json dist/index.json.sig \
-            "sbom/kubehenge_${VERSION}_linux_amd64.spdx.json"; do
+          for file in "$archive" "dist/kubehenge-cli_${VERSION}_"* \
+            "dist/kubehenge_${VERSION}_SHA256SUMS" dist/install.sh dist/index.json dist/index.json.sig \
+            "sbom/kubehenge_${VERSION}_linux_amd64.spdx.json" "sbom/kubehenge-cli_${VERSION}.spdx.json"; do
             verify "$file"
           done
-          verify "$archive" --predicate-type https://spdx.dev/Document/v2.3
+          for file in "$archive" "dist/kubehenge-cli_${VERSION}_"*; do
+            verify "$file" --predicate-type https://spdx.dev/Document/v2.3
+          done
 
       - name: Images
         env:
@@ -184,9 +186,9 @@ jobs:
           esac
           gh release create "$GITHUB_REF_NAME" --verify-tag --latest \
             --title "Kubehenge $VERSION" --notes-file notes/notes.md \
-            "dist/kubehenge_${VERSION}_linux_amd64.tar.gz" "dist/kubehenge_${VERSION}_SHA256SUMS" \
-            dist/install.sh dist/index.json dist/index.json.sig \
-            "sbom/kubehenge_${VERSION}_linux_amd64.spdx.json" \
+            "dist/kubehenge_${VERSION}_linux_amd64.tar.gz" "dist/kubehenge-cli_${VERSION}_"* \
+            "dist/kubehenge_${VERSION}_SHA256SUMS" dist/install.sh dist/index.json dist/index.json.sig \
+            "sbom/kubehenge_${VERSION}_linux_amd64.spdx.json" "sbom/kubehenge-cli_${VERSION}.spdx.json" \
             "dist/kubehenge_${VERSION}.intoto.jsonl"
 
       # Appliances read the index from kubehenge.dev, which the website's workflow signs again from
