@@ -86,6 +86,14 @@ func TestTheStoredSpecKeepsALostKeySecretUntilItIsRestored(t *testing.T) {
 	ctx := t.Context()
 	h.server.storeSpecsOnce(ctx, map[string]string{})
 	loseSecrets(t, h, "web-backup-keys", "web.backup")
+	emptied, err := readSecret(h, "web-encryption")
+	if err != nil {
+		t.Fatal(err)
+	}
+	emptied.Data["value"] = nil
+	if err = h.kube.Update(ctx, emptied); err != nil {
+		t.Fatal(err)
+	}
 
 	// The second look has no memory of the first, as after a restart.
 	for range 2 {
@@ -100,13 +108,32 @@ func TestTheStoredSpecKeepsALostKeySecretUntilItIsRestored(t *testing.T) {
 	}
 	rec := dev.do("GET", "/api/clusters/default/web/spec", "")
 	expect(t, rec, http.StatusOK)
+	loseSecrets(t, h, "web-encryption")
 	expect(t, dev.do("POST", webSecretsPath, secretsRequest(t, rec.Body.String())), http.StatusOK)
-	got, err := readSecret(h, "web-backup-keys")
-	if err != nil {
-		t.Fatal(err)
+	for _, name := range []string{"web-backup-keys", "web-encryption"} {
+		got, err := readSecret(h, name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(got.Data["value"]) != controllerSecrets[name] {
+			t.Errorf("restored %s as %v", name, got.Data)
+		}
 	}
-	if string(got.Data["value"]) != "backup-keys-value" {
-		t.Errorf("restored %v", got.Data)
+}
+
+func TestASealedSecretOpensInNoOtherClustersSpec(t *testing.T) {
+	t.Parallel()
+	h, dev, store := webWithSecrets(t)
+	h.server.storeSpecsOnce(t.Context(), map[string]string{})
+	spec := strings.ReplaceAll(string(store.data[storedWebSpec]), "name: web", "name: evil")
+
+	rec := dev.do("POST", "/api/cluster-specs", specRequest(t, spec, false))
+	expect(t, rec, http.StatusUnprocessableEntity)
+	if !strings.Contains(rec.Body.String(), "Secret default/evil-backup-keys (the sealed values belong to another cluster)") {
+		t.Errorf("the refusal: %s", rec.Body)
+	}
+	if _, err := readSecret(h, "evil-backup-keys"); err == nil {
+		t.Error("another cluster's Secret was opened")
 	}
 }
 

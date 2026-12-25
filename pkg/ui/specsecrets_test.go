@@ -178,9 +178,9 @@ func TestSpecSecretsOpenOfflineWithAnExtraRecipientsKey(t *testing.T) {
 		if openErr != nil {
 			t.Fatalf("the offline key does not open %s: %v", secrets[i].Name, openErr)
 		}
-		var data map[string][]byte
-		if err = json.Unmarshal(plain, &data); err != nil {
-			t.Fatal(err)
+		data, openErr := secrets[i].OpenedData(plain)
+		if openErr != nil {
+			t.Fatal(openErr)
 		}
 		opened = append(opened, map[string]any{"namespace": secrets[i].Namespace, "name": secrets[i].Name, "data": data})
 	}

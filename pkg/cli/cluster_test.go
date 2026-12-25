@@ -532,8 +532,8 @@ func TestCreateFromOpensSecretsOfflineWithAnIdentityFile(t *testing.T) {
 			provisioner.SealedSecretAnnotation + ": " + sealed + "\n"
 	}
 	spec := "# Secrets: sealed, 2\nkind: Cluster\nname: web\n" +
-		secret("web-gitops", seal(offline.Recipient(), `{"key":"dmFsdWU="}`)) +
-		secret("web-encryption", seal(stranger.Recipient(), `{"key":"b3RoZXI="}`))
+		secret("web-gitops", seal(offline.Recipient(), `{"for":"clusters/web-gitops","data":{"key":"dmFsdWU="}}`)) +
+		secret("web-encryption", seal(stranger.Recipient(), `{"for":"clusters/web-encryption","data":{"key":"b3RoZXI="}}`))
 	dir := t.TempDir()
 	specFile, identityFile := filepath.Join(dir, "web.yaml"), filepath.Join(dir, "offline.key")
 	if err = os.WriteFile(specFile, []byte(spec), 0o600); err != nil {
@@ -544,6 +544,19 @@ func TestCreateFromOpensSecretsOfflineWithAnIdentityFile(t *testing.T) {
 	}
 	if out, runErr := runCluster(t, srv.URL, token, "create", "--from", specFile, "--identity", identityFile); runErr != nil || out != "cluster clusters/web created\n" {
 		t.Fatalf("create --from --identity = %q, %v", out, runErr)
+	}
+	for plain, want := range map[string]string{
+		`{"for":"clusters/other-ca","data":{"key":"dmFsdWU="}}`: "belong to another cluster",
+		`{"key":"dmFsdWU="}`: "Download the spec again",
+	} {
+		refused := filepath.Join(dir, "refused.yaml")
+		if err = os.WriteFile(refused, []byte("kind: Cluster\nname: web\n"+secret("web-ca", seal(offline.Recipient(), plain))), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		_, err = runCluster(t, srv.URL, token, "create", "--from", refused, "--identity", identityFile)
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: error %v, want %q", plain, err, want)
+		}
 	}
 	if _, err = runCluster(t, srv.URL, token, "create", "--from", specFile, "--identity", filepath.Join(dir, "missing")); err == nil {
 		t.Error("a missing identity file was accepted")

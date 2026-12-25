@@ -1647,13 +1647,15 @@ A key Secret the cluster loses stays in the stored spec and in the download, sea
 
 A Secret it cannot open stops the command, which names it. `--without-secrets` goes on without it.
 
+A sealed value opens only for the Secret it was made of, by namespace and name. So the Secrets come back only under the cluster's own namespace and name. A spec saved by an older version has to be downloaded again.
+
 #### Putting back a lost Secret
 
 A cluster that exists and has lost a Secret of its spec gets it back with `kubehenge cluster restore-secrets --from <file>`, or with **Restore Secrets…** on its **Health** tab. It takes the same rights as creating the cluster, and the appliance's key or `--identity`.
 
 Only the missing Secrets are made. A Secret that exists is never replaced, and the cluster is not changed. Where one cannot be opened, nothing is made. Where the management cluster refuses one, the others are still made and the answer names it. The spec of an earlier cluster of the same name is refused.
 
-A Secret that exists but is unreadable has to be deleted first, with `kubectl delete secret`. The stored spec and the download then hold the broken values, so restore from a copy of the spec made before the Secret broke.
+A Secret that exists but is unreadable has to be deleted first, with `kubectl delete secret`. An emptied key Secret counts as lost, so the stored spec and the download keep its good copy. One with damaged values replaces that copy, so restore from a spec made before the damage.
 
 The values in a spec are sealed, so `kubectl apply` or a GitOps sync of it does not bring them back. If you manage the cluster with kubectl or GitOps, either:
 

@@ -129,6 +129,25 @@ func SpecSecretsState(raw []byte) (string, int) {
 	return state, count
 }
 
+// sealedValues is what a spec seals of a Secret. For names it as namespace/name, so that its values open
+// under no other name.
+type sealedValues struct {
+	For  string            `json:"for"`
+	Data map[string][]byte `json:"data"`
+}
+
+// OpenedData reads the opened values of the Secret, and refuses those sealed for another.
+func (s *SpecSecret) OpenedData(plain []byte) (map[string][]byte, error) {
+	var in sealedValues
+	if err := json.Unmarshal(plain, &in); err != nil || in.For == "" {
+		return nil, errors.New("the sealed values are damaged or from an older version. Download the spec again")
+	}
+	if in.For != s.Namespace+"/"+s.Name {
+		return nil, errors.New("the sealed values belong to another cluster")
+	}
+	return in.Data, nil
+}
+
 // sealedCopy is the Secret as a spec keeps it: the keys with no value, and the values sealed.
 func sealedCopy(s *corev1.Secret, seal SecretSealer) (*corev1.Secret, error) {
 	out := s.DeepCopy()
@@ -142,7 +161,7 @@ func sealedCopy(s *corev1.Secret, seal SecretSealer) (*corev1.Secret, error) {
 	if seal == nil {
 		return out, nil
 	}
-	raw, err := json.Marshal(plain)
+	raw, err := json.Marshal(sealedValues{For: s.Namespace + "/" + s.Name, Data: plain})
 	if err != nil {
 		return nil, fmt.Errorf("encoding Secret %s: %w", s.Name, err)
 	}
@@ -356,8 +375,8 @@ func SpecSecretBelongs(c *clusterv1.Cluster, s *SpecSecret) bool {
 // Secrets named by ClusterSpecSecretNames, and every ConfigMap and Secret labelled
 // kubehenge.dev/cluster-name for the cluster, for what a user wants kept besides. The labelled
 // Secrets are found by the names in the cluster's SpecSecretsConfigMap, since the reader may get a
-// Secret but not list them. One with a reserved name is left out, as no spec may restore it. The
-// Secrets keep their values, which ClusterSpecYAML seals or leaves out.
+// Secret but not list them. One with a reserved name is left out, as no spec may restore it. A key
+// Secret that was emptied counts as lost, so that a stored copy of it stays. The Secrets keep their values, which ClusterSpecYAML seals or leaves out.
 func ClusterSpecObjects(ctx context.Context, kube client.Reader, c *clusterv1.Cluster) ([]client.Object, error) {
 	in := client.InNamespace(c.Namespace)
 	label := client.MatchingLabels{ClusterSpecClusterLabel: c.Name}
@@ -370,6 +389,7 @@ func ClusterSpecObjects(ctx context.Context, kube client.Reader, c *clusterv1.Cl
 		return nil, err
 	}
 	labelled = slices.DeleteFunc(labelled, reservedSecretName)
+	keys := keySecretNames(c)
 	have := map[string]bool{}
 	var out []client.Object
 	for i := range maps.Items {
@@ -389,6 +409,9 @@ func ClusterSpecObjects(ctx context.Context, kube client.Reader, c *clusterv1.Cl
 		case err != nil:
 			return nil, fmt.Errorf("reading Secret %s: %w", name, err)
 		}
+		if slices.Contains(keys, name) && !holdsValue(s) {
+			continue
+		}
 		have[name] = true
 		out = append(out, s)
 	}
@@ -402,6 +425,15 @@ func ClusterSpecObjects(ctx context.Context, kube client.Reader, c *clusterv1.Cl
 		return strings.Compare(a.GetObjectKind().GroupVersionKind().Kind+a.GetName(), b.GetObjectKind().GroupVersionKind().Kind+b.GetName())
 	})
 	return out, nil
+}
+
+func holdsValue(s *corev1.Secret) bool {
+	for _, v := range s.Data {
+		if len(v) > 0 {
+			return true
+		}
+	}
+	return false
 }
 
 // ClusterSpecSum identifies a cluster's spec with its Secrets' values, so that a write happens on a

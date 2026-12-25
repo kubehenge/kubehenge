@@ -878,9 +878,9 @@ func openWithIdentity(spec []byte, identityFile string) ([]map[string]any, error
 		if err != nil {
 			return nil, fmt.Errorf("secret %s/%s: %w", sp.Namespace, sp.Name, err)
 		}
-		var data map[string][]byte
-		if err = json.Unmarshal(plain, &data); err != nil {
-			return nil, fmt.Errorf("secret %s/%s: the sealed values are damaged", sp.Namespace, sp.Name)
+		data, err := sp.OpenedData(plain)
+		if err != nil {
+			return nil, fmt.Errorf("secret %s/%s: %w", sp.Namespace, sp.Name, err)
 		}
 		opened = append(opened, map[string]any{"namespace": sp.Namespace, "name": sp.Name, "data": data})
 	}

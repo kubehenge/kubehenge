@@ -122,6 +122,54 @@ func TestClusterSpecSealsSecretValuesAndLeavesNoneInPlainText(t *testing.T) {
 	}
 }
 
+func TestSealedValuesOpenForTheirOwnSecretOnly(t *testing.T) {
+	t.Parallel()
+	var sealed []byte
+	_, err := ClusterSpecYAML(cluster(), []client.Object{
+		&corev1.Secret{Name: "web-ca", Namespace: "team-a", Data: map[string][]byte{"k": []byte("v")}},
+	}, func(plain []byte) (string, error) {
+		sealed = plain
+		return "sealed", nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if data, err := (&SpecSecret{Namespace: "team-a", Name: "web-ca"}).OpenedData(sealed); err != nil || string(data["k"]) != "v" {
+		t.Errorf("its own Secret gives %v, %v", data, err)
+	}
+	for _, s := range []SpecSecret{{Namespace: "team-a", Name: "other-ca"}, {Namespace: "team-b", Name: "web-ca"}} {
+		if _, err := s.OpenedData(sealed); err == nil || !strings.Contains(err.Error(), "another cluster") {
+			t.Errorf("%s/%s: %v", s.Namespace, s.Name, err)
+		}
+	}
+	for _, old := range []string{`{"k":"dg=="}`, `{"data":"dg=="}`, "x"} {
+		if _, err := (&SpecSecret{Namespace: "team-a", Name: "web-ca"}).OpenedData([]byte(old)); err == nil || !strings.Contains(err.Error(), "Download the spec again") {
+			t.Errorf("%s: %v", old, err)
+		}
+	}
+}
+
+func TestAnEmptiedKeySecretCountsAsLost(t *testing.T) {
+	t.Parallel()
+	scheme := runtime.NewScheme()
+	if err := corev1.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	kube := fake.NewClientBuilder().WithScheme(scheme).WithObjects(
+		&corev1.Secret{Name: "web-backup-keys", Namespace: "team-a", Data: map[string][]byte{"k": {}}},
+		&corev1.Secret{Name: "web-ca", Namespace: "team-a"},
+		&corev1.Secret{Name: "web-gitops", Namespace: "team-a"},
+		&corev1.Secret{Name: "web-sa", Namespace: "team-a", Data: map[string][]byte{"k": {}, "l": []byte("v")}},
+	).Build()
+	objects, err := ClusterSpecObjects(t.Context(), kube, cluster())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(objects) != 2 || objects[0].GetName() != "web-gitops" || objects[1].GetName() != "web-sa" {
+		t.Errorf("the spec takes %v", objects)
+	}
+}
+
 func TestClusterSpecObjectsFollowTheClusterAndNotALabel(t *testing.T) {
 	t.Parallel()
 	c := cluster()

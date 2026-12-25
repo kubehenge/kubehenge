@@ -254,9 +254,9 @@ func (s *Server) openSpecSecrets(in []provisioner.SpecSecret, opened []openedSec
 			lost = append(lost, name+" ("+err.Error()+")")
 			continue
 		}
-		data := map[string][]byte{}
-		if err = json.Unmarshal(plain, &data); err != nil {
-			lost = append(lost, name+" (the sealed values are damaged)")
+		data, err := sp.OpenedData(plain)
+		if err != nil {
+			lost = append(lost, name+" ("+err.Error()+")")
 			continue
 		}
 		restore = append(restore, &corev1.Secret{
