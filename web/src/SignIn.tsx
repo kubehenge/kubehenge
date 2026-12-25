@@ -36,6 +36,13 @@ function rememberedRealm(): string | null {
   }
 }
 
+// The page's address without a failed sign-in's reason.
+function here(): string {
+  const query = new URLSearchParams(window.location.search);
+  query.delete("signin-error");
+  return window.location.pathname + (query.size > 0 ? `?${query.toString()}` : "");
+}
+
 // focusInvalid moves the focus to the form's first empty field once its messages have rendered, so a
 // screen reader hears the message and a submit never seems dead.
 function focusInvalid(form: HTMLFormElement): void {
@@ -127,7 +134,7 @@ export function SignIn({
   const loadFirst = useEffectEvent(reloadRealms);
   useEffect(() => {
     if (window.location.search.includes("signin-error")) {
-      window.history.replaceState(null, "", "/");
+      window.history.replaceState(null, "", here());
     }
     // oxlint-disable-next-line react/set-state-in-effect -- the read sets state once the server answers
     loadFirst();
@@ -180,7 +187,7 @@ export function SignIn({
                   key={r.realm}
                   ref={r.realm === last ? focusLast : undefined}
                   className={`button${r.realm === last ? " primary" : ""}`}
-                  href={`/api/openid/start?realm=${encodeURIComponent(r.realm)}`}
+                  href={`/api/openid/start?realm=${encodeURIComponent(r.realm)}&return=${encodeURIComponent(here())}`}
                   onClick={() => rememberRealm(r.realm)}
                 >
                   Continue with {filled(r.comment) ? r.comment : r.realm}

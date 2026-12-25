@@ -219,10 +219,24 @@ describe("sign-in", () => {
     );
     // One click away beside the password form, and not among the password realms.
     const sso = await screen.findByRole("link", { name: "Continue with Company SSO" });
-    expect(sso).toHaveAttribute("href", "/api/openid/start?realm=sso");
+    expect(sso).toHaveAttribute("href", "/api/openid/start?realm=sso&return=%2F");
     expect(screen.getByLabelText("Realm")).toHaveValue("pve");
     expect(screen.queryByRole("option", { name: /sso/u })).not.toBeInTheDocument();
     expect(screen.getByLabelText("User name")).toHaveFocus();
+  });
+
+  it("returns an OpenID sign-in to the waiting request and drops only the failure", async () => {
+    window.history.replaceState(null, "", "/assistants/consent?request=ABC&signin-error=refused");
+    fakeServer({
+      "GET /api/session": () => ({ status: 401 }),
+      "GET /api/realms": () => ({ body: [{ realm: "sso", type: "openid" }] }),
+    });
+    render(<App />);
+    await expect(screen.findByRole("link", { name: "Continue with sso" })).resolves.toHaveAttribute(
+      "href",
+      "/api/openid/start?realm=sso&return=%2Fassistants%2Fconsent%3Frequest%3DABC",
+    );
+    expect(window.location.pathname + window.location.search).toBe("/assistants/consent?request=ABC");
   });
 
   it("offers the identity provider last signed in with first", async () => {

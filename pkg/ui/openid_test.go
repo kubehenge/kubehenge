@@ -1,11 +1,14 @@
 package ui
 
 import (
+	"crypto/rand"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
+
+	"github.com/kubehenge/kubehenge/pkg/oauth"
 )
 
 func get(t *testing.T, h *harness, path string, cookies ...*http.Cookie) *httptest.ResponseRecorder {
@@ -153,5 +156,112 @@ func TestOpenIDFromAnotherNameStartsAtThePublicURL(t *testing.T) {
 	rec = getAt(t, h, "192.0.2.40", "/api/openid/start?moved=1&realm=sso")
 	if loc := rec.Header().Get("Location"); !strings.HasPrefix(loc, "https://idp.example") {
 		t.Errorf("a start already moved: %s", loc)
+	}
+}
+
+func cleared(rec *httptest.ResponseRecorder, name string) bool {
+	for _, c := range rec.Result().Cookies() {
+		if c.Name == name && c.MaxAge < 0 {
+			return true
+		}
+	}
+	return false
+}
+
+func TestOpenIDReturnsToTheWaitingPage(t *testing.T) {
+	t.Parallel()
+	consent := oauth.ConsentPath + "?request=" + rand.Text()
+	for to, failed := range map[string]string{
+		"/assistants": "/assistants?signin-error=",
+		"/approvals":  "/approvals?signin-error=",
+		consent:       consent + "&signin-error=",
+	} {
+		h := newHarness(t)
+		h.server.PublicURL = "https://kubehenge.example"
+		start := "/api/openid/start?realm=sso&return=" + url.QueryEscape(to)
+		rec := get(t, h, start)
+		state, back := cookie(rec, openIDCookie), cookie(rec, openIDReturnCookie)
+		if state == nil || back == nil || back.Value != to {
+			t.Fatalf("%s: cookies %+v %+v", to, state, back)
+		}
+		if !back.HttpOnly || !back.Secure || back.SameSite != state.SameSite || back.Path != state.Path || back.MaxAge != state.MaxAge {
+			t.Errorf("%s: return cookie %+v, state cookie %+v", to, back, state)
+		}
+		st := url.QueryEscape(`"st-sso"`)
+		rec = get(t, h, "/api/openid/callback?code=bad&state="+st, state, back)
+		if loc := rec.Header().Get("Location"); !strings.HasPrefix(loc, failed) || !cleared(rec, openIDReturnCookie) {
+			t.Errorf("%s: failed callback %s", to, loc)
+		}
+		rec = get(t, h, "/api/openid/callback?code=good&state="+st, state, back)
+		if loc := rec.Header().Get("Location"); loc != to || !cleared(rec, openIDReturnCookie) {
+			t.Errorf("%s: callback %s", to, loc)
+		}
+		rec = get(t, h, "/api/openid/start?realm=nope&return="+url.QueryEscape(to))
+		if loc := rec.Header().Get("Location"); !strings.HasPrefix(loc, failed) {
+			t.Errorf("%s: failed start %s", to, loc)
+		}
+	}
+}
+
+func TestOpenIDNeverRedirectsElsewhere(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.server.PublicURL = "https://kubehenge.example"
+	id := rand.Text()
+	consent := oauth.ConsentPath + "?request=" + id
+	// Each is the query as sent, so the encoded forms arrive as written.
+	queries := []string{""}
+	for _, to := range []string{
+		"https://evil.example/assistants",
+		"https:evil.example",
+		"javascript:alert(1)",
+		"//evil.example",
+		"//evil.example/assistants",
+		"///evil.example",
+		`/\evil.example`,
+		`\\evil.example`,
+		"/\t/evil.example",
+		"/assistants/../../evil",
+		"/assistants/",
+		"/assistantsx",
+		"/assistants?next=//evil.example",
+		"/assistants#//evil.example",
+		"/assistants\n",
+		"/assistants/consent",
+		"/assistants/consent?request=",
+		"/assistants/consent?request=short",
+		consent + "&next=//evil.example",
+		consent + "A",
+		oauth.ConsentPath + "?request=" + strings.ToLower(id),
+		"%2Fassistants",
+		"%2F%2Fevil.example",
+	} {
+		queries = append(queries, "&return="+url.QueryEscape(to))
+	}
+	queries = append(queries, "&return=%2F%2Fevil.example", "&return=%5C%5Cevil.example", "&return=%252F%252Fevil.example", "&return=%25252Fassistants")
+	st := url.QueryEscape(`"st-sso"`)
+	for _, q := range queries {
+		rec := get(t, h, "/api/openid/start?realm=sso"+q)
+		state, back := cookie(rec, openIDCookie), cookie(rec, openIDReturnCookie)
+		if state == nil || back == nil || back.Value != "/" {
+			t.Fatalf("%q: cookies %+v %+v", q, state, back)
+		}
+		rec = get(t, h, "/api/openid/callback?code=good&state="+st, state, back)
+		if loc := rec.Header().Get("Location"); loc != "/" {
+			t.Errorf("%q: callback %s", q, loc)
+		}
+		rec = get(t, h, "/api/openid/start?realm=nope"+q)
+		if loc := rec.Header().Get("Location"); !strings.HasPrefix(loc, "/?signin-error=") {
+			t.Errorf("%q: failed start %s", q, loc)
+		}
+	}
+
+	// A return cookie this server did not write is checked again.
+	state := cookie(get(t, h, "/api/openid/start?realm=sso"), openIDCookie)
+	for _, forged := range []string{"//evil.example", "https://evil.example", "%2F%2Fevil.example"} {
+		rec := get(t, h, "/api/openid/callback?code=good&state="+st, state, &http.Cookie{Name: openIDReturnCookie, Value: forged})
+		if loc := rec.Header().Get("Location"); loc != "/" {
+			t.Errorf("cookie %s: %s", forged, loc)
+		}
 	}
 }

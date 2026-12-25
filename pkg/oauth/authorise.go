@@ -18,7 +18,8 @@ import (
 )
 
 const (
-	pendingLifetime = 10 * time.Minute
+	// Longer than an OpenID sign-in may take, which the consent page may wait through.
+	pendingLifetime = 20 * time.Minute
 	codeLifetime    = time.Minute
 	maxPending      = 100
 	maxPerAddress   = 5
