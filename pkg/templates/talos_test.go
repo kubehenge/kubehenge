@@ -51,7 +51,7 @@ func TestTalosRunsTheKubernetesItsTableNames(t *testing.T) {
 	if err := TalosRunsKubernetes(DefaultTalosVersion, TalosDefaultKubernetes); err != nil {
 		t.Errorf("the default release's own Kubernetes: %v", err)
 	}
-	for _, kubernetes := range []string{"v1.20.0", "v1.38.0", "v1.99.0"} {
+	for _, kubernetes := range []string{"v1.20.0", "v1.99.0"} {
 		if TalosRunsKubernetes(DefaultTalosVersion, kubernetes) == nil {
 			t.Errorf("Talos %s runs Kubernetes %s", DefaultTalosVersion, kubernetes)
 		}

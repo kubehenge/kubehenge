@@ -261,7 +261,7 @@ Cluster API then rolls the nodes as for any upgrade. A rollout that has started 
 | --- | --- |
 | RKE2, k3s | the distribution's own release channels. The management cluster's nodes need to reach them. |
 | kubeadm | the newest version a kubeadm template on Proxmox VE exists for. Building a template of a newer version offers it. |
-| Talos | Kubernetes' own newest release of each minor version (`dl.k8s.io`). The stable one is 1.37, the newest Kubehenge runs on Talos. Never a newer one, never one the cluster's Talos release does not run, and never while its nodes are being upgraded. |
+| Talos | Kubernetes' own newest release of each minor version (`dl.k8s.io`). The stable one is what the Talos release Kubehenge carries installs by default. Never one the cluster's Talos release does not run, and never while its nodes are being upgraded. |
 
 #### Releases Kubehenge does not pin
 

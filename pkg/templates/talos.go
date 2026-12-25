@@ -9,11 +9,12 @@ import (
 
 	"github.com/siderolabs/talos/pkg/machinery/api/machine"
 	"github.com/siderolabs/talos/pkg/machinery/compatibility"
+	"github.com/siderolabs/talos/pkg/machinery/constants"
 )
 
-// TalosDefaultKubernetes is the Kubernetes release Kubehenge offers Talos clusters as the stable
-// one. Its minor is the newest Kubehenge runs on Talos, whatever Talos's own table allows.
-const TalosDefaultKubernetes = "v1.37.4"
+// TalosDefaultKubernetes is the Kubernetes release DefaultTalosVersion's Talos runs by default,
+// which Kubehenge offers Talos clusters as the stable one.
+var TalosDefaultKubernetes = "v" + constants.DefaultKubernetesVersion
 
 // TalosPin is the images of one Talos release, each by its digest, as Kubehenge captured them
 // once. Imager, InstallerBase and Extensions are "sha256:<64 hex>", GuestAgent "<tag>@sha256:<64 hex>".
@@ -83,19 +84,8 @@ func TalosRunsKubernetes(talos, kubernetes string) error {
 	if err != nil {
 		return fmt.Errorf("the Kubernetes version %q: %w", kubernetes, err)
 	}
-	if err = k.SupportedWith(t); err != nil {
+	if err := k.SupportedWith(t); err != nil {
 		return fmt.Errorf("this Talos release %s does not run Kubernetes %s: %w", talos, kubernetes, err)
-	}
-	newest, err := TalosMinor(TalosDefaultKubernetes)
-	if err != nil {
-		return err
-	}
-	minor, err := TalosMinor(kubernetes)
-	if err != nil {
-		return err
-	}
-	if minor > newest {
-		return fmt.Errorf("kubernetes %s is too new, Kubehenge runs up to 1.%d on Talos", kubernetes, newest)
 	}
 	return nil
 }
