@@ -57,7 +57,10 @@ const DefaultStallAfter = 20 * time.Minute
 type RollWatch struct {
 	Client client.Client
 	// Reader reads a cluster past the cache, after a write to it conflicted.
-	Reader         client.Reader
+	Reader client.Reader
+	// Cache lists Machines and ProxmoxMachines for what only informs, past the API server. Unset, those
+	// lists are live.
+	Cache          client.Reader
 	ClassNamespace string
 	// APIs tells whether the cluster's API still answers.
 	APIs   ClusterAPIs
@@ -152,7 +155,7 @@ func (w *RollWatch) stalledRoll(ctx context.Context, c *clusterv1.Cluster) (roll
 		return roll{}, false, nil
 	}
 	var machines clusterv1.MachineList
-	err := w.Client.List(ctx, &machines, client.InNamespace(c.Namespace),
+	err := readOnly(w.Cache, w.Client).List(ctx, &machines, client.InNamespace(c.Namespace),
 		client.MatchingLabels{clusterv1.ClusterNameLabel: c.Name}, client.HasLabels{clusterv1.MachineControlPlaneLabel})
 	if err != nil {
 		return roll{}, false, fmt.Errorf("listing the control-plane machines: %w", err)

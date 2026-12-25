@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"net"
 	"strconv"
-	"time"
 
 	"github.com/siderolabs/talos/pkg/machinery/config/generate/secrets"
 	"gopkg.in/yaml.v3"
@@ -75,9 +74,7 @@ func (d *EtcdDialer) talosWALFsync(ctx context.Context, cluster *clusterv1.Clust
 	if err != nil {
 		return nil, fmt.Errorf("listing the control-plane machines: %w", err)
 	}
-	var out []MemberFsync
-	var errs []error
-	var seen []string
+	var reads []memberRead
 	for i := range machines.Items {
 		address := machineAddress(&machines.Items[i])
 		if address == "" || !machines.Items[i].DeletionTimestamp.IsZero() {
@@ -91,17 +88,10 @@ func (d *EtcdDialer) talosWALFsync(ctx context.Context, cluster *clusterv1.Clust
 			}
 			return conn, nil
 		}
-		seen = append(seen, machines.Items[i].Name)
-		buckets, err := memberFsync(ctx, dial, tlsConfig)
-		if err != nil {
-			errs = append(errs, fmt.Errorf("member %s: %w", machines.Items[i].Name, err))
-			continue
-		}
-		out = append(out, d.windows.observe(cluster.UID, machines.Items[i].Name, buckets))
+		reads = append(reads, memberRead{machines.Items[i].Name, dial})
 	}
-	d.windows.retain(cluster.UID, time.Now(), seen)
-	if len(out) == 0 && len(errs) == 0 {
+	if len(reads) == 0 {
 		return nil, errors.New("no control-plane machine of the cluster has an address yet")
 	}
-	return out, errors.Join(errs...)
+	return d.readMembers(ctx, cluster.UID, reads, tlsConfig)
 }

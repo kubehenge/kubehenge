@@ -151,3 +151,16 @@ func TestClonesGetNotesOfTheirOwn(t *testing.T) {
 		})
 	}
 }
+
+func TestMachineTemplatesNameTheBootstrapStorageForCloudInit(t *testing.T) {
+	t.Parallel()
+	for _, file := range []string{"rke2.yaml", "k3s.yaml", "kubeadm.yaml", "talos.yaml"} {
+		t.Run(file, func(t *testing.T) {
+			t.Parallel()
+			got, _, err := unstructured.NestedString(renderClass(t, file, "--set", "proxmox.bootstrapStorage=seeds").templates["ProxmoxMachineTemplate"], "spec", "template", "spec", "cloudInitStorage")
+			if err != nil || got != "seeds" {
+				t.Errorf("cloudInitStorage is %q (%v), want the bootstrap storage seeds", got, err)
+			}
+		})
+	}
+}

@@ -7,6 +7,7 @@ import (
 	"crypto/x509"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/url"
@@ -37,11 +38,10 @@ func Connect(cfg Config) (*proxmox.Client, error) {
 	if !ok || !strings.Contains(id, "!") || secret == "" {
 		return nil, errors.New("the Proxmox VE API token must be user@realm!name=secret")
 	}
-	base, httpClient, err := cfg.transport()
+	base, httpClient, err := cfg.apiClient()
 	if err != nil {
 		return nil, err
 	}
-	httpClient.Transport = statusChecked{httpClient.Transport}
 	return proxmox.NewClient(base, proxmox.WithHTTPClient(httpClient), proxmox.WithAPIToken(id, secret)), nil
 }
 
@@ -54,11 +54,10 @@ func ConnectSession(cfg Config, t *Ticket) (*proxmox.Client, error) {
 	if t == nil || t.Ticket == "" || t.CSRF == "" {
 		return nil, errors.New("a Proxmox VE session ticket with its CSRF token is needed")
 	}
-	base, httpClient, err := cfg.transport()
+	base, httpClient, err := cfg.apiClient()
 	if err != nil {
 		return nil, err
 	}
-	httpClient.Transport = statusChecked{httpClient.Transport}
 	return proxmox.NewClient(base, proxmox.WithHTTPClient(httpClient), proxmox.WithSession(t.Ticket, t.CSRF)), nil
 }
 
@@ -157,6 +156,21 @@ func (cfg Config) transport() (string, *http.Client, error) {
 	return strings.TrimSuffix(u.String(), "/") + "/api2/json", &http.Client{Timeout: requestTimeout, Transport: failover{t}}, nil
 }
 
+// apiClient is transport for Connect and ConnectSession. A read's timeout holds for each address it
+// tries, so that a node that hangs leaves the next one time to answer.
+func (cfg Config) apiClient() (string, *http.Client, error) {
+	base, httpClient, err := cfg.transport()
+	if err != nil {
+		return "", nil, err
+	}
+	t, err := cfg.pool()
+	if err != nil {
+		return "", nil, err
+	}
+	httpClient.Transport = statusChecked{failover{readBounded{t}}}
+	return base, httpClient, nil
+}
+
 // pool returns the connection pool for the CA cfg trusts.
 func (cfg Config) pool() (connections, error) {
 	var pem []byte
@@ -171,6 +185,40 @@ func (cfg Config) pool() (connections, error) {
 		return connections{}, fmt.Errorf("%s: %w", cfg.CAFile, err)
 	}
 	return t, nil
+}
+
+// readRequestTimeout bounds a read of one address, which Proxmox VE answers from its own state. Writes and the calls
+// that wait on a task keep requestTimeout. It is a variable only for the test that waits it out.
+var readRequestTimeout = 30 * time.Second
+
+// readBounded ends a GET or HEAD after readRequestTimeout. The method tells a read from a write, so
+// no caller has to name itself. Calls passed on through Upstream do not go through it.
+type readBounded struct{ next http.RoundTripper }
+
+func (r readBounded) RoundTrip(req *http.Request) (*http.Response, error) {
+	if req.Method != http.MethodGet && req.Method != http.MethodHead {
+		return r.next.RoundTrip(req) //nolint:wrapcheck // a RoundTripper passes its transport's error on
+	}
+	ctx, cancel := context.WithTimeout(req.Context(), readRequestTimeout)
+	resp, err := r.next.RoundTrip(req.WithContext(ctx))
+	if err != nil {
+		cancel()
+		return nil, err //nolint:wrapcheck // a RoundTripper passes its transport's error on
+	}
+	resp.Body = &cancelOnClose{ReadCloser: resp.Body, cancel: cancel}
+	return resp, nil
+}
+
+// cancelOnClose keeps a read's deadline running until its body has been read.
+type cancelOnClose struct {
+	io.ReadCloser
+
+	cancel context.CancelFunc
+}
+
+func (c *cancelOnClose) Close() error {
+	defer c.cancel()
+	return c.ReadCloser.Close() //nolint:wrapcheck // passes the body's error on
 }
 
 const (

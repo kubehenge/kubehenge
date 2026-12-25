@@ -585,6 +585,7 @@ run "controller_and_clusters_are_least_privilege" {
         secret       = "kubehenge-proxmox"
         capmoxSecret = "proxmox-infrastructure-system/capmox-variables"
         trustHash    = local.controller_trust_hash
+        bootstrapStorage = "local"
         clusterGroup = "kubehenge-clusters"
         clusterRole  = "kubehenge-cluster-vms"
         ha           = false
@@ -1272,6 +1273,16 @@ run "providers" {
       if p.name == "proxmox"
     ])
     error_message = "capmox must verify the Proxmox VE certificate"
+  }
+
+  assert {
+    condition = alltrue([
+      for p in yamldecode(helm_release.cluster_api_providers.values[0]).providers :
+      toset([for patch in p.spec.patches : patch.target.name if patch.target.kind == "CustomResourceDefinition"]) ==
+      toset(["proxmoxmachines.infrastructure.cluster.x-k8s.io", "proxmoxmachinetemplates.infrastructure.cluster.x-k8s.io"])
+      if p.name == "proxmox"
+    ])
+    error_message = "Kubehenge's capmox build needs the cloudInitStorage field in the machine and machine template CRDs"
   }
 
   assert {
