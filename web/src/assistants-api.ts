@@ -1,4 +1,4 @@
-import { ApiError, noAnswer } from "./api";
+import { request } from "./api";
 
 export type Category =
   | "Read"
@@ -23,15 +23,5 @@ export interface AssistantActions {
 }
 
 export async function assistantActions(): Promise<AssistantActions> {
-  let res: Response;
-  try {
-    res = await fetch("/api/assistants/actions", { credentials: "same-origin" });
-  } catch {
-    throw new ApiError(0, noAnswer);
-  }
-  if (!res.ok) {
-    throw new ApiError(res.status, res.statusText);
-  }
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the server's declared answer
-  return (await res.json()) as AssistantActions;
+  return request("GET", "/api/assistants/actions");
 }

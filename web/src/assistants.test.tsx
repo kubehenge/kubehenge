@@ -32,8 +32,12 @@ describe("the assistants' actions route", () => {
     await expect(assistantActions()).resolves.toStrictEqual(body);
   });
 
-  it("fails as the other calls do", async () => {
-    fakeServer({ "GET /api/assistants/actions": { status: 401 } });
-    await expect(assistantActions()).rejects.toMatchObject({ status: 401 });
+  it("asks to sign in again on a lost session, as every page does", async () => {
+    fakeServer({ ...signedIn, "GET /api/assistants/actions": { status: 401, body: { error: "not signed in" } } });
+    window.history.replaceState(null, "", "/assistants");
+    render(<App />);
+    await expect(screen.findByRole("heading", { name: "Assistants" })).resolves.toBeInTheDocument();
+    await expect(assistantActions()).rejects.toThrow("not signed in");
+    await expect(screen.findByRole("dialog", { name: "Sign in" })).resolves.toBeInTheDocument();
   });
 });

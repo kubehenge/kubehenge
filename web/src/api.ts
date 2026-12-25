@@ -328,7 +328,7 @@ async function sendOnce(
 
 // request makes a call whose answer is JSON of type T. The server is the release this frontend came
 // with (noteRelease tells when it no longer is), so its answers have the types it declares.
-async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+export async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
   if (method !== "GET") {
     return answerOf<T>(await send(method, path, { body }));
   }
