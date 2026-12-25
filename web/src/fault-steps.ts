@@ -11,16 +11,9 @@ export interface FaultStep {
 export const fetchInstaller = "curl -fsSLO https://github.com/kubehenge/kubehenge/releases/latest/download/install.sh";
 
 /** caFix is the cure for a token that cannot verify the Proxmox VE API's certificate, wherever the fault shows. */
-export const caFix = (node?: string): Pick<FaultStep, "remedy" | "command"> => ({
-  remedy:
-    node === undefined
-      ? "Copy /etc/pve/pve-root-ca.pem from a Proxmox VE node to where the appliance runs. Then run this beside it:"
-      : "Run this where the appliance runs:",
-  command: [
-    fetchInstaller,
-    ...(node === undefined ? [] : [`scp root@${node}:/etc/pve/pve-root-ca.pem .`]),
-    "sh install.sh --upgrade --proxmox-ca pve-root-ca.pem",
-  ].join("\n"),
+export const caFix = (): Pick<FaultStep, "remedy" | "command"> => ({
+  remedy: "On the Proxmox VE node that runs the appliance, as root:",
+  command: [fetchInstaller, "sh install.sh --upgrade --proxmox-ca /etc/pve/pve-root-ca.pem"].join("\n"),
 });
 
 type PlacedNode = Pick<HealthNode, "name" | "role" | "machine"> & { vm?: { id: number; node: string } | undefined };
@@ -91,7 +84,7 @@ export function faultStep(
           };
     }
     case "Proxmox VE access refused": {
-      return a.message?.includes("certificate") === true ? caFix(c.online) : undefined;
+      return a.message?.includes("certificate") === true ? caFix() : undefined;
     }
     case "etcd disk slow": {
       return {

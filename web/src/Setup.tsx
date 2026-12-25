@@ -1651,11 +1651,17 @@ const withoutRanges = (found: SetupFindings | undefined): SetupFindings | undefi
 function FindingsAt({
   review,
   inline,
+  edit = false,
+  onServices,
 }: {
   review: ReturnType<typeof reviewLayout>;
   inline: boolean;
+  edit?: boolean;
+  onServices?: () => void;
 }): JSX.Element | null {
-  return review.inline === inline ? <PreflightFindings findings={review.checks} /> : null;
+  return review.inline === inline ? (
+    <PreflightFindings findings={review.checks} edit={edit} onServices={onServices} />
+  ) : null;
 }
 
 // reviewLayout says where the check's findings show. The stepped setup's review leads with them and
@@ -3262,13 +3268,13 @@ function SetupWizard({
             <h3 ref={stepHeadingRef} tabIndex={-1} className="visually-hidden">
               {step}
             </h3>
-            <FindingsAt review={review} inline />
+            <FindingsAt review={review} inline onServices={() => setStep("Services")} />
             {fields[step]}
           </>
         ) : (
           <ManageSections headingId={headingId} steps={setupSteps} bad={problemsIn} fields={fields} />
         )}
-        <FindingsAt review={review} inline={false} />
+        <FindingsAt review={review} inline={false} edit={manage} />
         <ErrorBox message={error} focus />
         <div className={stepped ? "actions" : "actions actions-sticky"}>
           <CreateHint show={blocked && !manage} id={blockedId} />
@@ -3472,7 +3478,15 @@ export function missingContent(
 
 // PreflightFindings lists what Proxmox VE would refuse or what is likely a mistake, and the pod and
 // service ranges the cluster gets.
-export function PreflightFindings({ findings }: { findings: SetupFindings | undefined }): JSX.Element | null {
+export function PreflightFindings({
+  findings,
+  edit = false,
+  onServices,
+}: {
+  findings: SetupFindings | undefined;
+  edit?: boolean;
+  onServices?: (() => void) | undefined;
+}): JSX.Element | null {
   if (findings === undefined) {
     return null;
   }
@@ -3503,10 +3517,18 @@ export function PreflightFindings({ findings }: { findings: SetupFindings | unde
             {findings.warnings.map((m) => (
               <li key={m}>
                 <Said text={m} />
+                {onServices !== undefined && m.includes("lose every backup") && (
+                  <>
+                    {" "}
+                    <button type="button" className="summary-link" onClick={onServices}>
+                      Services
+                    </button>
+                  </>
+                )}
               </li>
             ))}
           </ul>
-          <p className="muted">Warnings do not stop setup.</p>
+          {!edit && <p className="muted">Warnings do not stop setup.</p>}
         </>
       )}
     </>
@@ -4263,19 +4285,8 @@ function setupFields({
     ),
     Services: (
       <>
-        <WizardGroup title="Headlamp">
-          <HeadlampChoice form={form} set={set} />
-          <HeadlampActionsChoice form={form} set={set} />
-        </WizardGroup>
         {!more.manage && (
           <>
-            <WizardGroup title="Identity providers" id="identity-providers">
-              <OIDCProviders
-                initial={form.clusterOIDC}
-                showAll={more.attempted}
-                onChange={(v) => set("clusterOIDC", v)}
-              />
-            </WizardGroup>
             <WizardGroup title="Backup targets" id="backup-targets">
               <BackupTargets
                 initial={form.backupTargets}
@@ -4284,8 +4295,19 @@ function setupFields({
               />
               {more.sameHost && form.backupTargets.length === 0 && <SameHostWarning />}
             </WizardGroup>
+            <WizardGroup title="Identity providers" id="identity-providers">
+              <OIDCProviders
+                initial={form.clusterOIDC}
+                showAll={more.attempted}
+                onChange={(v) => set("clusterOIDC", v)}
+              />
+            </WizardGroup>
           </>
         )}
+        <SetupAdvanced title="Headlamp" note="Sign-in, actions" open={form.headlampSignIn || form.headlampActions}>
+          <HeadlampChoice form={form} set={set} />
+          <HeadlampActionsChoice form={form} set={set} />
+        </SetupAdvanced>
         <SetupAdvanced title="Restore" note="Etcd restore" open={form.etcdRestore}>
           <EtcdRestoreChoice form={form} set={set} onAsk={more.handleAskRestore} />
         </SetupAdvanced>

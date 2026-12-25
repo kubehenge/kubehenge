@@ -39,7 +39,7 @@ describe("backup targets section", () => {
     await user.type(screen.getByLabelText("Bucket"), "-new");
     expect(screen.getByText("offsite: backups at AWS S3")).toBeVisible();
     expect(screen.queryByRole("button", { name: "Apply" })).not.toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Discard" }));
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
     expect(screen.queryByRole("button", { name: "Apply" })).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Edit offsite" }));
     await user.type(screen.getByLabelText("Bucket"), "-new");

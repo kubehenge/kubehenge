@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
@@ -154,7 +154,7 @@ describe("the shell", () => {
     expect(screen.queryByRole("link", { name: /^Management cluster/u })).not.toBeInTheDocument();
   });
 
-  it("shows each fault on one line, three at most, with its steps behind Fix", async () => {
+  it("keeps the fleet's faults to one line that leads to the management cluster", async () => {
     window.history.replaceState(null, "", "/");
     const tokens = ["a", "b", "c", "d", "e"].map((n) => ({ name: n, problem: "Refused", message: "No access." }));
     fakeServer(
@@ -164,23 +164,13 @@ describe("the shell", () => {
         },
       }),
     );
-    const user = userEvent.setup({ delay: null });
     render(<App />);
-    const list = await screen.findByRole("list", { name: "Problems" });
-    expect(within(list).getAllByRole("listitem")).toHaveLength(4);
-    expect(
-      within(list).queryByText("Create the token again in Proxmox VE, then give it to Kubehenge."),
-    ).not.toBeInTheDocument();
-    for (const b of within(list)
-      .getAllByRole("button", { name: /^Fix\b/u })
-      .slice(0, 1)) {
-      fireEvent.click(b);
-    }
-    expect(
-      within(list).getByText("Create the token again in Proxmox VE, then give it to Kubehenge."),
-    ).toBeInTheDocument();
-    await user.click(within(list).getByRole("button", { name: "2 more" }));
-    expect(within(list).getAllByRole("button", { name: /^(?:Fix|Close)\b/u })).toHaveLength(5);
+    await expect(screen.findByText("5 problems")).resolves.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Management cluster" })).toHaveAttribute(
+      "href",
+      expect.stringContaining("management"),
+    );
+    expect(screen.queryByRole("list", { name: "Problems" })).not.toBeInTheDocument();
   });
 });
 

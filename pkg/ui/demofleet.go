@@ -439,6 +439,7 @@ func (f *demoFleet) proxmoxReach() (*corev1.ConfigMap, error) {
 		{Name: "Controller", Problem: provisioner.TokenPrivileges, Missing: []provisioner.Need{{Path: "/access/realm/pve", Privilege: provisioner.PrivRealmAllocateUser}}},
 		{Name: "Template builder", OK: true},
 	}
+	tokens[0].Grant = provisioner.ControllerGrant(&provisioner.Places{ClusterGroup: "kubehenge-clusters"}, tokens[0].Missing)
 	// The token of legacy, which is already in trouble, so that the fleet keeps its healthy clusters.
 	if i := slices.IndexFunc(f.data.Clusters, func(d demoCluster) bool { return d.Name == "legacy" }); i >= 0 {
 		name := f.data.Clusters[i].Name

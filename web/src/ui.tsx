@@ -570,35 +570,17 @@ function Fault({ p }: { p: Problem }): JSX.Element {
 
 /**
  * Faults lists what is wrong, a line each: the state, what, a short cause and a Details button that
- * opens the steps in place. Past the limit the rest wait behind a button.
+ * opens the steps in place.
  */
-export function Faults({
-  problems,
-  limit,
-  label = "Problems",
-}: {
-  problems: Problem[];
-  limit?: number;
-  label?: string;
-}): JSX.Element | null {
-  const [all, setAll] = useState(false);
+export function Faults({ problems, label = "Problems" }: { problems: Problem[]; label?: string }): JSX.Element | null {
   if (problems.length === 0) {
     return null;
   }
-  const shown = all || limit === undefined ? problems : problems.slice(0, limit);
-  const more = problems.length - shown.length;
   return (
     <ul className="problems" aria-label={label}>
-      {shown.map((p) => (
+      {problems.map((p) => (
         <Fault key={p.key} p={p} />
       ))}
-      {more > 0 && (
-        <li className="fault-more">
-          <button type="button" className="fault-button" onClick={() => setAll(true)}>
-            {more} more
-          </button>
-        </li>
-      )}
     </ul>
   );
 }

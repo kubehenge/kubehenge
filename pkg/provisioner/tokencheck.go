@@ -59,6 +59,8 @@ type TokenState struct {
 	Error string `json:"error,omitempty"`
 	// Missing are the privileges the token lacks, each with the path it is needed on.
 	Missing []Need `json:"missing,omitempty"`
+	// Grant is the roles that give the missing privileges, and whom to give them to, where known.
+	Grant string `json:"grant,omitempty"`
 	// Cluster is "<namespace>/<name>" for a cluster's token.
 	Cluster string `json:"cluster,omitempty"`
 	// Repaired is when Kubehenge last made a refused cluster token again, empty if it did not.
@@ -90,7 +92,11 @@ func (s *TokenState) Message() string {
 		for i, n := range s.Missing {
 			needs[i] = n.String()
 		}
-		return fmt.Sprintf("%s token lacks %s. Grant %s to the token's user under Datacenter, Permissions.", who, strings.Join(needs, ", "), pronoun(needs))
+		grant := pronoun(needs) + " to the token's user"
+		if s.Grant != "" {
+			grant = s.Grant
+		}
+		return fmt.Sprintf("%s token lacks %s. Grant %s under Datacenter, Permissions.", who, strings.Join(needs, ", "), grant)
 	default:
 		return fmt.Sprintf("%s token could not be tested: %s.", who, s.Error)
 	}
@@ -112,6 +118,8 @@ type TokenProbe struct {
 	Name    string
 	Cluster string
 	Needs   []Need
+	// Grant names the roles that give missing privileges, for a token whose roles are known.
+	Grant func(missing []Need) string
 	// Repaired says when Kubehenge made the token again, where it can tell.
 	Repaired func(ctx context.Context) (time.Time, bool)
 	// Ask reads the token's effective permissions on each path.
@@ -178,7 +186,7 @@ func servePermissions(ctx context.Context, c *proxmox.Client, raw []byte) (strin
 }
 
 // Check tests the token.
-func (p TokenProbe) Check(ctx context.Context) TokenState {
+func (p *TokenProbe) Check(ctx context.Context) TokenState {
 	state := TokenState{Name: p.Name, Cluster: p.Cluster}
 	paths := make([]string, 0, len(p.Needs))
 	for _, n := range p.Needs {
@@ -204,6 +212,9 @@ func (p TokenProbe) Check(ctx context.Context) TokenState {
 	}
 	if len(state.Missing) > 0 {
 		state.Problem = TokenPrivileges
+		if p.Grant != nil {
+			state.Grant = p.Grant(state.Missing)
+		}
 		return state
 	}
 	state.OK = true
@@ -234,8 +245,8 @@ func classifyTokenError(err error) string {
 // CheckTokens tests every token of probes.
 func CheckTokens(ctx context.Context, probes []TokenProbe) []TokenState {
 	states := make([]TokenState, 0, len(probes))
-	for _, p := range probes {
-		states = append(states, p.Check(ctx))
+	for i := range probes {
+		states = append(states, probes[i].Check(ctx))
 	}
 	return states
 }

@@ -40,6 +40,29 @@ func moduleRoles(t *testing.T) map[string][]string {
 	return roles
 }
 
+// The role named for a missing privilege is one of the module's that holds it.
+func TestControllerGrantNamesTheModulesRoles(t *testing.T) {
+	t.Parallel()
+	roles := moduleRoles(t)
+	places := testPlaces()
+	places.ClusterGroup = "mgmt-clusters"
+	for _, n := range ControllerNeeds(&places) {
+		role := strings.ReplaceAll(controllerRole(&places, n.Path), "-", "_")
+		if !slices.Contains(roles[role], n.Privilege) {
+			t.Errorf("%v: the role %s does not hold it", n, role)
+		}
+	}
+	got := ControllerGrant(&places, []Need{{"/access/realm/pve", PrivRealmAllocateUser}})
+	if want := "role mgmt-provisioner-realm on /access/realm/pve to mgmt-provisioner@pve"; got != want {
+		t.Errorf("grant %q, want %q", got, want)
+	}
+	state := TokenState{Name: "Controller", Problem: TokenPrivileges, Missing: []Need{{"/access/realm/pve", PrivRealmAllocateUser}}, Grant: got}
+	want := "Controller token lacks Realm.AllocateUser on /access/realm/pve. Grant " + got + " under Datacenter, Permissions."
+	if msg := state.Message(); msg != want {
+		t.Errorf("message %q, want %q", msg, want)
+	}
+}
+
 // grantedAt lists what the roles hold together on a path.
 func grantedAt(roles map[string][]string, names ...string) []string {
 	var out []string

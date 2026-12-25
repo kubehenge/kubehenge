@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { fakeServer, held, type Route } from "./fake-server";
-import { ManagementHealthCard, healthVerdict } from "./ManagementHealth";
+import { FleetFaults, ManagementHealthCard, healthVerdict } from "./ManagementHealth";
 import type { ManagementHealth } from "./types";
 
 // fix opens the steps of every fault, which a line keeps behind its Fix button.
@@ -351,5 +351,64 @@ describe("the management cluster's health", () => {
   it("shows the server's verdict, so that the CLI says the same", () => {
     expect(healthVerdict({ answers: true, verdict: "Down" })).toStrictEqual({ state: "error", text: "Down" });
     expect(healthVerdict({ answers: true, verdict: "Degraded" })).toStrictEqual({ state: "warning", text: "Degraded" });
+  });
+
+  it("colours the verdict by its worst fault", () => {
+    const nodes = [{ name: "mgmt-1", ready: false }];
+    expect(healthVerdict({ answers: true, verdict: "Degraded", nodes })).toStrictEqual({
+      state: "error",
+      text: "Degraded",
+    });
+  });
+
+  it("keeps the fleet's faults to one line with a link", async () => {
+    fakeServer({
+      "GET /api/setup/health": {
+        status: 200,
+        body: {
+          answers: true,
+          verdict: "Degraded",
+          nodes: [{ name: "mgmt-1", ready: false }],
+          etcd: { healthy: 2, members: 3 },
+        },
+      },
+    });
+    render(<FleetFaults />);
+    await expect(screen.findByText("2 problems")).resolves.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Management cluster" })).toBeInTheDocument();
+    expect(screen.queryByRole("list")).not.toBeInTheDocument();
+  });
+
+  it.each([
+    { applyOff: false, offered: true },
+    { applyOff: true, offered: false },
+  ])("leaves the server's grant to stand, offering to apply only when it can: $offered", async (tc) => {
+    const grant = "role mgmt-provisioner-realm on /access/realm/pve to mgmt-provisioner@pve";
+    fakeServer({
+      "GET /api/setup/health": {
+        status: 200,
+        body: {
+          answers: true,
+          verdict: "Degraded",
+          proxmox: {
+            ok: true,
+            tokens: [
+              {
+                name: "Controller",
+                problem: "Privileges",
+                message: `Controller token lacks a privilege. Grant ${grant} under Datacenter, Permissions.`,
+              },
+            ],
+          },
+        },
+      },
+    });
+    render(<ManagementHealthCard applyOff={tc.applyOff} />);
+    await screen.findByText("Degraded");
+    fix();
+    const list = screen.getByRole("list", { name: "Problems" });
+    expect(list).toHaveTextContent(grant);
+    expect(list).not.toHaveTextContent("the token's user");
+    expect(list.textContent.includes("Or apply the management cluster again.")).toBe(tc.offered);
   });
 });

@@ -385,7 +385,7 @@ The Templates list on the Administration page names each such template (`Templat
 
 ### A build is shown as older
 
-**Older kernel** means the build installed an older kernel than the one before, as from a mirror one sync behind. No cluster moves to it. The controller asks for another build an hour later, 3 times at most. Its log line names the build.
+**Skipped, older kernel** means the build installed an older kernel than the one before, as from a mirror one sync behind. No cluster moves to it. The controller asks for another build an hour later, 3 times at most. Its log line names the build.
 
 If the mirror stays behind, the build stays out until a newer one arrives. **Build now** makes another. `kubehenge template list` shows the builds. Each template's description holds `kubehenge-build: kernel=… packages=…`.
 
@@ -1255,7 +1255,7 @@ The problem is one of these:
 - **Refused.** The token expired, was disabled, or lost its user. Make a new token, or apply the management cluster again. The management cluster's own tokens have no expiry date: revoke a leaked one by deleting it in Proxmox VE (Datacenter, Permissions, API Tokens), then apply the management cluster again. A cluster's token that was made again by hand is made again by Kubehenge itself, once an hour at most, and the message says when. A cluster's user that is disabled stays so: enable it in Proxmox VE, or delete it for Kubehenge to make it again.
 - **Certificate.** The API's certificate is from another CA ([below](#the-proxmox-ve-certificate-or-ca-changed)).
 - **Unreachable.** The API did not answer, or the Secret with the token cannot be read.
-- **Privileges.** For example `Controller token lacks Realm.AllocateUser on /access/realm/pve.` Give the token's user that privilege on that path, or apply the management cluster again.
+- **Privileges.** For example `Controller token lacks Realm.AllocateUser on /access/realm/pve.` The controller's message also names the role to grant, its path and the user. For another token, give its user that privilege on that path. Or apply the management cluster again.
 
 The warning clears at the next test.
 

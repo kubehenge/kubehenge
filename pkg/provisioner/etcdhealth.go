@@ -125,18 +125,19 @@ func majority(n int) int { return n/2 + 1 }
 // RebootBlocker says why the Proxmox VE host node cannot go down now, or "" when it can. With node
 // empty it asks that every member of every cluster is healthy. With a node it asks only whether
 // stopping that node's members leaves each cluster a majority of healthy members, counting those
-// already down anywhere. A degraded cluster with no member on the node does not block it.
+// already down anywhere. A degraded cluster with no member on the node does not block it. The answer
+// names every cluster that would stop.
 func RebootBlocker(sets []EtcdSet, node string) string {
 	if node == "" {
 		return unhealthyMember(sets)
 	}
+	var names []string
+	var first string
 	for i := range sets {
 		healthy, onThis := 0, 0
-		var names []string
 		for _, m := range sets[i].Members {
 			switch {
 			case m.Node == node:
-				names = append(names, m.Machine)
 				if m.Healthy {
 					onThis++
 				}
@@ -145,12 +146,19 @@ func RebootBlocker(sets []EtcdSet, node string) string {
 			}
 		}
 		total := len(sets[i].Members)
-		if len(names) > 0 && onThis > 0 && healthy < majority(total) {
-			return fmt.Sprintf("Stopping %s stops cluster %s: %d of %d control-plane nodes stay up, %d needed.",
-				node, bareName(sets[i].Cluster), healthy, total, majority(total))
+		if onThis > 0 && healthy < majority(total) {
+			if len(names) == 0 {
+				first = fmt.Sprintf("Stopping %s stops cluster %s: %d of %d control-plane nodes stay up, %d needed.",
+					node, bareName(sets[i].Cluster), healthy, total, majority(total))
+			}
+			names = append(names, bareName(sets[i].Cluster))
 		}
 	}
-	return ""
+	if len(names) <= 1 {
+		return first
+	}
+	last := len(names) - 1
+	return fmt.Sprintf("Stopping %s stops clusters %s and %s.", node, strings.Join(names[:last], ", "), names[last])
 }
 
 // bareName is a cluster without its namespace, as every page names it.

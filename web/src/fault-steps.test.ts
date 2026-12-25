@@ -32,7 +32,6 @@ describe("a fault's step", () => {
     expect(faultStep(c, fault("pve3 not answering"), undefined)?.remedy).toBe(
       "Check that pve3 answers the other nodes.",
     );
-    expect(caFix("pve1").command).toContain("scp root@pve1:/etc/pve/pve-root-ca.pem");
     expect(faultStep({ ...c, nodes }, fault("etcd disk slow"), undefined)?.remedy).toBe(
       "Move the disks of web-cp-a (VM 101 on pve1) to a local SSD in Proxmox VE.",
     );
@@ -50,12 +49,11 @@ describe("a fault's step", () => {
     expect(faultStep(c, fault("Proxmox VE access refused", "bad secret"), undefined)).toBeUndefined();
   });
 
-  it("gives the CA fix one command to a line, and words for the copy when no node is known", () => {
+  it("gives the CA fix one command to a line, on the appliance's node", () => {
     const fetched = "curl -fsSLO https://github.com/kubehenge/kubehenge/releases/latest/download/install.sh";
-    const install = "sh install.sh --upgrade --proxmox-ca pve-root-ca.pem";
-    expect(caFix("pve1").command).toBe([fetched, "scp root@pve1:/etc/pve/pve-root-ca.pem .", install].join("\n"));
+    const install = "sh install.sh --upgrade --proxmox-ca /etc/pve/pve-root-ca.pem";
     expect(caFix().command).toBe([fetched, install].join("\n"));
-    expect(caFix().remedy).toContain("Copy /etc/pve/pve-root-ca.pem from a Proxmox VE node");
+    expect(caFix().remedy).toBe("On the Proxmox VE node that runs the appliance, as root:");
   });
 
   it("gives nothing for a fault Kubehenge has no fix for", () => {

@@ -52,6 +52,19 @@ describe("the pre-flight findings", () => {
     expect(within(screen.getByRole("list", { name: "Warnings" })).getByText("qm unlock 100").tagName).toBe("CODE");
   });
 
+  it("leaves setup's words off the edit page", () => {
+    render(<PreflightFindings findings={{ errors: [], warnings: ["One node holds every VM."] }} edit />);
+    expect(screen.queryByText("Warnings do not stop setup.")).not.toBeInTheDocument();
+  });
+
+  it("links the lost-backups warning to the step that fixes it", () => {
+    const onServices = vi.fn<() => void>();
+    const warnings = ["Losing one Proxmox VE node can lose every backup. Add a bucket target."];
+    render(<PreflightFindings findings={{ errors: [], warnings }} onServices={onServices} />);
+    screen.getByRole("button", { name: "Services" }).click();
+    expect(onServices).toHaveBeenCalledOnce();
+  });
+
   it("shows nothing before Proxmox VE has been asked", () => {
     const { container } = render(<PreflightFindings findings={undefined} />);
     expect(container).toBeEmptyDOMElement();
