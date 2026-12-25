@@ -282,8 +282,8 @@
         }
       ],
       "expect": {
-        "group": "needs",
-        "verdict": "Degraded"
+        "group": "healthy",
+        "verdict": "Available"
       }
     }
   ]

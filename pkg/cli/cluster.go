@@ -615,21 +615,24 @@ type fleetEntry struct {
 }
 
 type fleetItem struct {
-	What string `json:"what"`
+	Section string `json:"section"`
+	What    string `json:"what"`
 }
 
 // fleetReason is the reason the fleet shows for a cluster: its worst item and how many more there are.
+// A workload's pods say nothing of the cluster itself, so they are left out as there.
 func fleetReason(verdict string, attention []fleetItem, more int) string {
 	if verdict == verdictUnreachable {
 		return "API server unreachable"
 	}
-	if len(attention) == 0 {
+	items := slices.DeleteFunc(slices.Clone(attention), func(i fleetItem) bool { return i.Section == "pods" })
+	if len(items) == 0 {
 		return ""
 	}
-	if others := len(attention) - 1 + more; others > 0 {
-		return fmt.Sprintf("%s and %d more", attention[0].What, others)
+	if others := len(items) - 1 + more; others > 0 {
+		return fmt.Sprintf("%s and %d more", items[0].What, others)
 	}
-	return attention[0].What
+	return items[0].What
 }
 
 // addVerdicts gives each cluster the verdict the interface shows for it. A list that cannot be read

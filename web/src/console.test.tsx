@@ -186,15 +186,15 @@ describe("the fleet", () => {
       }),
     ).toMatchObject({ group: "running", reason: "Add-on x installing" });
     expect(standing(base, { ...crashing, verdict: "healthy", attention: [] })).toMatchObject({ group: "healthy" });
-    // A workload's pods are listed on the health page, and count as every row there does.
+    // A workload's pods are listed on the health page and do not move the cluster.
     expect(
       standing(base, {
         ...crashing,
-        verdict: "degraded",
+        verdict: "healthy",
         attention: [{ severity: "error", section: "pods", what: "Pod shop/api: CrashLoopBackOff" }],
         more: 0,
       }),
-    ).toMatchObject({ group: "needs", verdict: "Degraded" });
+    ).toMatchObject({ group: "healthy", verdict: "Available" });
     // The backups view, not the health page, says why backups need a look.
     expect(
       standing(base, {

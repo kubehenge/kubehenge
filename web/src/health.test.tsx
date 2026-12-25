@@ -287,6 +287,10 @@ describe("health page", () => {
       "href",
       "/clusters/default/web/machines?machine=web-md-0-a",
     );
+    expect(screen.getByRole("heading", { name: "Workloads 1" })).toBeInTheDocument();
+    expect(
+      within(screen.getByRole("list", { name: "Needs attention" })).queryByText(/api-7d9f/u),
+    ).not.toBeInTheDocument();
     const pod = await fault(user, "Pod shop/api-7d9f: CrashLoopBackOff");
     expect(pod.getByText("Read its log for why it keeps exiting.")).toBeInTheDocument();
     expect(screen.getByText("Memory pressure")).toBeInTheDocument();

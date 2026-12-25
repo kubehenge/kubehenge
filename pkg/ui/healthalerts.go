@@ -115,9 +115,19 @@ func alertsSection(wl *workloadRead, a *attention) section[alertView] {
 		if v.Namespace != "" {
 			what += " in " + v.Namespace
 		}
-		a.add(v.Severity, sectionAlerts, what, v.Summary, v.Since)
+		where := sectionAlerts
+		if namesListedPod(*a, v.Summary) {
+			where = sectionPods
+		}
+		a.add(v.Severity, where, what, v.Summary, v.Since)
 	}
 	return s
+}
+
+func namesListedPod(rows []attentionView, summary string) bool {
+	return slices.ContainsFunc(rows, func(r attentionView) bool {
+		return r.Pod != nil && strings.Contains(summary, r.Pod.Namespace+"/"+r.Pod.Name)
+	})
 }
 
 // alertTitle writes an alert's CamelCase name as plain words, without the Kube prefix of the

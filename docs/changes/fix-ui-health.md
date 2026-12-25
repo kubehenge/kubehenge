@@ -5,7 +5,7 @@
 
 ### Changed
 
-- Every row under what needs attention counts towards a cluster's verdict, failing workload pods too.
+- On **Health**, workload problems and their alerts have a group of their own with its count, and do not degrade the cluster.
 - A new cluster starts on **Talos**, marked as recommended.
 - Confirm names each **Edit** button, shows the node OS and load balancer, and asks once for a missing access key.
 - A Proxmox VE node's clock reads **clock off**, and the slow etcd disk warning names how many nodes and how slow.
