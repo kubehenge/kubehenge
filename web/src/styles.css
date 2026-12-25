@@ -5264,7 +5264,8 @@ fieldset.kinds {
   gap: 4px 12px;
 }
 
-fieldset.kinds > .field-error {
+fieldset.kinds > .field-error,
+.kinds-hint {
   grid-column: 1 / -1;
 }
 
@@ -5467,7 +5468,7 @@ span.state {
   vertical-align: middle;
 }
 
-/* The value, its mark and its buttons run on in one line, so an action stays beside what it changes. */
+/* The value has a column of its own width, so the buttons stand under one another. */
 .grid.options .option-body {
   display: flex;
   flex-wrap: wrap;
@@ -5481,9 +5482,14 @@ span.state {
 }
 
 .grid.options .option-text {
-  flex: 0 1 auto;
+  flex: 0 0 min(30rem, 100% - 80px);
   min-inline-size: 0;
   overflow-wrap: anywhere;
+}
+
+/* The switch and its gap take 44px of the value's column. */
+.grid.options .switch + .option-text {
+  flex-basis: min(30rem - 44px, 100% - 124px);
 }
 
 .grid.options .option-body > .staged-value {

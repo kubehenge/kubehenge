@@ -56,6 +56,7 @@ import {
   pollCache,
   pollIdle,
   scheduleTime,
+  siteZone,
   bundleName,
   onlyChanging,
   saveFile,
@@ -478,7 +479,7 @@ export function ClusterDetail({
     } else if (intent === "backUp" || intent === "etcdSnapshot") {
       void startFromPalette(asked, intent);
     } else if (intent === "restore") {
-      navigate(clusterPath(asked.namespace, asked.name, "backups"), true);
+      navigate(`${clusterPath(asked.namespace, asked.name, "backups")}?restore=newest`, true);
     } else if (intent === "review") {
       navigate(`${clusterPath(asked.namespace, asked.name)}?review=1`, true);
     } else {
@@ -831,9 +832,10 @@ function OptionsView({
   const { targets, read: classesRead } = useClassTargets(c.class);
   const offered = targets === undefined || targets.length > 0;
   const staged = useStaging()?.staged?.plan.cluster;
+  const { inEffect } = siteZone(classesRead.data ?? []);
   const more = (shown: Cluster): OptionRow<"backups" | "etcdSnapshots" | "autoscaler">[] => [
-    ...backupsRows(shown, offered),
-    ...etcdSnapshotsRows(shown, offered),
+    ...backupsRows(shown, offered, inEffect),
+    ...etcdSnapshotsRows(shown, offered, inEffect),
     {
       label: "Autoscaler",
       value: autoscalerText(shown),

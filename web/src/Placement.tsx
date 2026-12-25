@@ -361,7 +361,7 @@ export function PlacementDialog({ cluster: c, onClose }: { cluster: Cluster; onC
           <button type="button" onClick={onClose}>
             Cancel
           </button>
-          <Submit busy={busy} unchanged={!changed} problem={problem !== undefined}>
+          <Submit busy={busy} unchanged={!changed} problem={problem}>
             {stageLabel}
           </Submit>
         </>

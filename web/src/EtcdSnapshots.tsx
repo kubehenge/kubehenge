@@ -171,18 +171,18 @@ export const etcdSnapshotsVariable = (f: EtcdSnapshotFields): EtcdSnapshotsValue
 });
 
 /** etcdSnapshotsText sums up a cluster's etcd snapshots. */
-export function etcdSnapshotsText(v: EtcdSnapshotsValue, distribution = ""): string {
+export function etcdSnapshotsText(v: EtcdSnapshotsValue, distribution = "", inEffect = "UTC"): string {
   if (!v.enabled) {
     return "Off";
   }
-  const f = etcdFieldsOf(v);
+  const f = etcdFieldsOf(v, undefined, inEffect);
   const upload = f.upload ? `, plus ${distributionName(distribution)}'s own` : "";
   const to = toTarget(f.target) ? f.target : "the backup volume";
   return `${scheduleText(f.schedule)} (${f.timeZone}), keeps ${f.keep}, to ${to}${upload}`;
 }
 
 /** etcdSnapshotsRows is the Options view's row of a cluster's etcd snapshots, where its class offers a target. */
-export function etcdSnapshotsRows(c: Cluster, offered: boolean): OptionRow<"etcdSnapshots">[] {
+export function etcdSnapshotsRows(c: Cluster, offered: boolean, inEffect = "UTC"): OptionRow<"etcdSnapshots">[] {
   const v = etcdSnapshotsOf(c.variables["etcdSnapshots"]);
   if (!v.enabled && !offered) {
     return [];
@@ -190,7 +190,7 @@ export function etcdSnapshotsRows(c: Cluster, offered: boolean): OptionRow<"etcd
   return [
     {
       label: "etcd snapshots",
-      value: etcdSnapshotsText(v, c.distribution),
+      value: etcdSnapshotsText(v, c.distribution, inEffect),
       group: "Maintenance",
       form: { on: v.enabled, off: { variables: { etcdSnapshots: { enabled: false } } } },
       action: "etcdSnapshots",
@@ -411,7 +411,12 @@ export function restoreState(r: EtcdRestoreStatus): { state: Health; text: strin
   return { state: "progress", text: "Replacing control-plane nodes" };
 }
 
-function snapshotState(v: ClusterEtcdSnapshots, unread: boolean): { state: Health | "idle"; text: string } {
+interface SnapshotState {
+  state: Health | "idle" | "warning";
+  text: string;
+}
+
+function snapshotState(v: ClusterEtcdSnapshots, unread: boolean): SnapshotState {
   if (v.condition === undefined) {
     if (!v.enabled) {
       return { state: "idle", text: "Off" };
@@ -420,21 +425,22 @@ function snapshotState(v: ClusterEtcdSnapshots, unread: boolean): { state: Healt
     if (unread) {
       return { state: "idle", text: "Unknown" };
     }
-    return {
-      state: "idle",
-      text: filled(v.message) ? `${filled(v.target) ? v.target : volumeName} not readable` : "None yet",
-    };
+    if (filled(v.message)) {
+      return { state: "idle", text: `${filled(v.target) ? v.target : volumeName} not readable` };
+    }
+    return v.overdue === true ? { state: "warning", text: "Overdue" } : { state: "idle", text: "None yet" };
   }
   if (v.condition.status === "True") {
     return { state: "ok", text: "Taken" };
   }
-  return v.condition.reason?.startsWith("WaitingFor") === true
-    ? { state: "idle", text: "Waiting" }
-    : { state: "error", text: "Failed" };
+  if (v.condition.reason?.startsWith("WaitingFor") !== true) {
+    return { state: "error", text: "Failed" };
+  }
+  return v.overdue === true ? { state: "warning", text: "Overdue" } : { state: "idle", text: "Waiting" };
 }
 
 // A snapshot asked for and not yet taken says so, whatever the last one did.
-function askedState(v: ClusterEtcdSnapshots, unread: boolean): { state: Health | "idle"; text: string } {
+function askedState(v: ClusterEtcdSnapshots, unread: boolean): SnapshotState {
   const s = snapshotState(v, unread);
   if (!v.requested) {
     return s;
@@ -550,6 +556,7 @@ function SnapshotsSummary({
   can: boolean;
   onEdit: (a: "etcdSnapshots") => void;
 }): JSX.Element {
+  const { inEffect } = siteZone(useClasses().data ?? []);
   const editWhy = reasonOf(c.blocked, "options");
   const edit = (
     <>
@@ -568,14 +575,19 @@ function SnapshotsSummary({
     return <p>etcd snapshots are off {edit}</p>;
   }
   const s = askedState(v, unread);
-  const zone = etcdFieldsOf(etcdSnapshotsOf(c.variables["etcdSnapshots"])).timeZone;
+  const zone = etcdFieldsOf(etcdSnapshotsOf(c.variables["etcdSnapshots"]), undefined, inEffect).timeZone;
   return (
     <dl className="summary">
       <dt>Kept on</dt>
       <dd>{filled(v.target) ? v.target : volumeName}</dd>
       <dt>Schedule</dt>
       <dd>
-        {etcdSnapshotsText({ ...etcdSnapshotsOf(c.variables["etcdSnapshots"]), distributionUpload: false })} {edit}
+        {etcdSnapshotsText(
+          { ...etcdSnapshotsOf(c.variables["etcdSnapshots"]), distributionUpload: false },
+          c.distribution,
+          inEffect,
+        )}{" "}
+        {edit}
       </dd>
       {v.distributionUpload === true && (
         <>

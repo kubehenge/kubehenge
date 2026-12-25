@@ -81,6 +81,7 @@ describe("a cluster's placement", () => {
     await user.click(within(dialog).getByLabelText(/^pve9/u));
     expect(save).toHaveAttribute("aria-disabled", "true");
     expect(within(dialog).getByRole("alert")).toHaveTextContent("Choose at least one node");
+    expect(save).toHaveAttribute("data-reason", "Choose at least one node");
     await user.click(within(dialog).getByLabelText(/^pve1/u));
     await user.click(within(dialog).getByLabelText(/^pve9/u));
     await user.click(save);

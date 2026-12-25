@@ -528,3 +528,53 @@ describe("a daily backup's time", () => {
     expect(dailyTime("0 24 * * *")).toBeUndefined();
   });
 });
+
+describe("a restore", () => {
+  const routes = {
+    "GET /api/session": { body: { user: "dev@pve", csrf: "c" } },
+    "GET /api/clusters/clusters/web": { body: backingUp },
+    "GET /api/clusters/clusters/web/backups": { body: view },
+    [`GET /api/clusters/clusters/web/backups/${scheduledBackup}/namespaces`]: { body: { present: ["shop", "web"] } },
+    "POST /api/clusters/clusters/web/restores": { status: 201, body: view.restores[0] },
+  };
+
+  it("offers the namespaces in the cluster now, and says the backup may not hold them", async () => {
+    window.history.replaceState(null, "", "/clusters/clusters/web/backups");
+    const calls = fakeServer(routes);
+    const user = userEvent.setup({ delay: null });
+    render(<App />);
+
+    await user.click(await screen.findByRole("button", { name: `Restore ${scheduledTitle}` }));
+    const dialog = screen.getByRole("dialog", { name: `Restore ${scheduledTitle}` });
+    expect(within(dialog).getByText("40 items in the backup")).toBeInTheDocument();
+    await user.click(within(dialog).getByLabelText("Only some namespaces"));
+    await user.click(await within(dialog).findByLabelText("shop"));
+    expect(within(dialog).getByRole("group", { name: "In web now" })).toHaveTextContent(
+      "The backup may not hold all of these",
+    );
+    await user.click(within(dialog).getByRole("button", { name: "Restore" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(calls.findLast((c) => c.key === "POST /api/clusters/clusters/web/restores")?.body).toStrictEqual({
+      backup: scheduledBackup,
+      namespaces: ["shop"],
+    });
+  });
+
+  it("asked for by the address opens on the newest backup that can be restored", async () => {
+    window.history.replaceState(null, "", "/clusters/clusters/web/backups?restore=newest");
+    fakeServer(routes);
+    const user = userEvent.setup({ delay: null });
+    render(<App />);
+
+    const dialog = await screen.findByRole("dialog", { name: `Restore ${scheduledTitle}` });
+    await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(window.location.search).toBe("");
+  });
+});
+
+describe("a schedule that names no zone", () => {
+  it("is said in the site's zone", () => {
+    expect(backupsText({ enabled: true, target: "store" }, "Europe/Zurich")).toContain("(Europe/Zurich)");
+  });
+});

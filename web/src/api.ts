@@ -451,6 +451,8 @@ export interface Api {
   backUp: (ns: string, name: string) => Promise<BackupRun>;
   /** deleteBackup has Velero delete a backup before it runs out, once its name is typed to confirm. */
   deleteBackup: (ns: string, name: string, typed: { backup: string; confirm: string }) => Promise<BackupRun>;
+  /** backupNamespaces are the namespaces there now that the backup does not leave out. */
+  backupNamespaces: (ns: string, name: string, backup: string) => Promise<{ present: string[] }>;
   /** restore brings back a backup into the cluster, whole or what the request picks of it. */
   restore: (ns: string, name: string, req: RestoreRequest) => Promise<RestoreRun>;
   restoreResults: (ns: string, name: string, restore: string) => Promise<RestoreResults>;
@@ -700,6 +702,8 @@ export const api: Api = {
     act("DELETE", clusterPath(ns, name), deleteEtcdSnapshots ? { confirm, deleteEtcdSnapshots } : { confirm }),
   backups: (ns, name) => request("GET", `${clusterPath(ns, name)}/backups`),
   backUp: (ns, name) => request("POST", `${clusterPath(ns, name)}/backups`),
+  backupNamespaces: (ns, name, backup) =>
+    request("GET", `${clusterPath(ns, name)}/backups/${encodeURIComponent(backup)}/namespaces`),
   deleteBackup: (ns, name, { backup, confirm }) =>
     request("DELETE", `${clusterPath(ns, name)}/backups/${encodeURIComponent(backup)}`, { confirm }),
   restore: (ns, name, req) => request("POST", `${clusterPath(ns, name)}/restores`, req),

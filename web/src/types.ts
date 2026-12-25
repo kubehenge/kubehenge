@@ -1324,6 +1324,8 @@ export interface ClusterEtcdSnapshots {
   condition?: Condition;
   /** A snapshot asked for has not been taken yet. */
   requested: boolean;
+  /** Set once a first snapshot is past due and none is there. */
+  overdue?: boolean;
   snapshots: EtcdSnapshot[];
   message?: string;
   restore?: EtcdRestoreStatus;

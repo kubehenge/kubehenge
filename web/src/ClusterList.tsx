@@ -229,9 +229,9 @@ function Use({ usage: u }: { usage: Usage | undefined }): JSX.Element | string {
   );
 }
 
-function lastBackup(c: Cluster, h: FleetHealth | undefined): string {
+function lastBackup(c: Cluster, h: FleetHealth | undefined): JSX.Element | string {
   if (!c.deleting && !backsUp(c)) {
-    return "No backups";
+    return <Status state="warning" text="No backups" />;
   }
   if (h?.backups === undefined) {
     return unknownCount;

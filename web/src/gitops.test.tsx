@@ -328,6 +328,8 @@ describe("a cluster's GitOps options", () => {
     const dialog = screen.getByRole("dialog", { name: "Edit GitOps" });
     expect(within(dialog).getByLabelText("URL")).toBeDisabled();
     expect(within(dialog).getByRole("option", { name: "Argo CD (recommended)" })).toBeDisabled();
+    // Nothing is marked before anything is changed.
+    expect(within(dialog).queryByRole("alert")).not.toBeInTheDocument();
     expect(within(dialog).getByText(/needs Sys.Modify/u)).toBeInTheDocument();
     await user.selectOptions(within(dialog).getByLabelText("GitOps"), "");
     await user.click(within(dialog).getByRole("button", { name: "Add to plan" }));

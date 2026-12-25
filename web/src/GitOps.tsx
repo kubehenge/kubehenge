@@ -635,8 +635,11 @@ export function GitOpsDialog({ cluster: c, onClose }: { cluster: Cluster; onClos
   // Switched on, the form starts with a tool chosen, not with "Off".
   const start = switched?.on === true && current.engine === "" ? { ...current, engine: "argocd" as const } : current;
   const [value, setValue] = useState(off ? gitOpsOf(undefined) : start);
+  // Fields are marked once the user has changed one. Until then the footer gives the first problem.
+  const [edited, setEdited] = useState(false);
   const { busy, error, send } = useChange(c, onClose);
   const problems = gitOpsProblems(value);
+  const [firstProblem] = Object.values(problems);
   const next = gitOpsVariable(value, held);
   const changed = JSON.stringify(next) !== JSON.stringify(gitOpsVariable(current, held));
   // Without the right to choose a repository, GitOps can still be switched off.
@@ -656,13 +659,27 @@ export function GitOpsDialog({ cluster: c, onClose }: { cluster: Cluster; onClos
           <button type="button" onClick={onClose}>
             Cancel
           </button>
-          <Submit busy={busy} unchanged={!changed} problem={next === undefined || Object.keys(problems).length > 0}>
+          <Submit
+            busy={busy}
+            unchanged={!changed}
+            problem={(next === undefined || firstProblem !== undefined) && (edited ? true : firstProblem)}
+          >
             {stageLabel}
           </Submit>
         </>
       }
     >
-      {!off && <GitOpsFields value={value} onChange={setValue} problems={problems} locked={locked} />}
+      {!off && (
+        <GitOpsFields
+          value={value}
+          onChange={(v) => {
+            setEdited(true);
+            setValue(v);
+          }}
+          problems={edited ? problems : {}}
+          locked={locked}
+        />
+      )}
       {locked && !off && <p className="hint">{gitOpsTrustHint}</p>}
       {value.engine !== "" && (value.auth === "deployKey" || value.url.startsWith("ssh://")) && (
         <DeployKey cluster={c} auth={value.auth} url={value.url} />

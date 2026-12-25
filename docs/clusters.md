@@ -1607,7 +1607,7 @@ Each cluster writes under its own prefix, but an access key that several cluster
 
 **Restore…**, beside a finished backup, brings back the whole backup or part of it. The restores show what each brings back and how far it has come.
 
-- Choose the namespaces named, or every one but those left out.
+- Choose the namespaces named, or every one but those left out. For the cluster's own backups, the dialog offers the namespaces that hold pods or claims now, without those the backup leaves out. A backup may not hold all of them, so it can miss one made since. Type any other name.
 - Under **Limit by type**, tick the kinds to bring back (**Only these types**) or to leave out (**Skip these types**), by their plural names as kubectl lists them (`deployments`, `secrets`).
 - Choose the volumes' data, or not.
   - Without it the restore leaves the pods out. Their Deployments and StatefulSets start them again on new, empty volumes.

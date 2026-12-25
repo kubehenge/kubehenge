@@ -259,6 +259,16 @@ describe("the fleet list", () => {
 
 const on = (n: string, hosts: string[]): Cluster => ({ ...web, name: n, hosts });
 
+describe("the fleet's backup column", () => {
+  it("warns of a cluster without backups, in words and an icon", async () => {
+    window.history.replaceState(null, "", "/clusters");
+    fakeServer(routes({ "GET /api/clusters": { body: [{ ...web, variables: {} }] } }));
+    render(<App />);
+    const word = await within(await screen.findByRole("table")).findByText("No backups");
+    expect(word).toHaveClass("status", "status-warning");
+  });
+});
+
 describe("the fleet hosts", () => {
   it("shows each cluster's hosts and filters by them", async () => {
     window.history.replaceState(null, "", "/");

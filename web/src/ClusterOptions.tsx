@@ -661,7 +661,7 @@ export function optionRows<A extends string = never>(
 }
 
 /** backupsRows is the Options view's row of a cluster's backups, where its class offers them. */
-export function backupsRows(c: Cluster, offered: boolean): OptionRow<"backups">[] {
+export function backupsRows(c: Cluster, offered: boolean, inEffect = "UTC"): OptionRow<"backups">[] {
   const b = backupsOf(c.variables["backups"]);
   if (!b.enabled && !offered) {
     return [];
@@ -669,7 +669,7 @@ export function backupsRows(c: Cluster, offered: boolean): OptionRow<"backups">[
   return [
     {
       label: "Backups",
-      value: backupsText(b),
+      value: backupsText(b, inEffect),
       group: "Maintenance",
       form: {
         on: b.enabled,
@@ -1138,12 +1138,12 @@ function OptionBody<A extends string>({
   return (
     <>
       <span className="option-text">{detail}</span>
+      <OptionEdit row={row} at={at} on={on} />
       {(planned || (stagedValue && undoForm !== undefined)) && (
         <GateButton disabled={!at.can || busy} reason={undoLock} onClick={planned ? flip : undoForm}>
           Undo
         </GateButton>
       )}
-      <OptionEdit row={row} at={at} on={on} />
       {(planned || stagedValue) && <span className="staged-value">Planned</span>}
       {hint !== undefined && <div className="hint option-hint">{hint}</div>}
       {error !== undefined && (

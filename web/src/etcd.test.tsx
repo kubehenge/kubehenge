@@ -370,3 +370,24 @@ describe("a cluster's etcd snapshots", () => {
     expect(screen.queryByRole("button", { name: "Set up snapshots…" })).not.toBeInTheDocument();
   });
 });
+
+describe("automatic snapshots whose first is long due", () => {
+  it("are overdue", async () => {
+    window.history.replaceState(null, "", "/clusters/clusters/web/backups");
+    fakeServer({
+      ...base,
+      "GET /api/clusters/clusters/web/etcd-snapshots": {
+        body: { ...view, last: undefined, condition: undefined, snapshots: [], overdue: true },
+      },
+    });
+    render(<App />);
+
+    await expect(screen.findByText("Overdue")).resolves.toBeInTheDocument();
+  });
+});
+
+describe("a snapshot schedule that names no zone", () => {
+  it("is said in the site's zone", () => {
+    expect(etcdSnapshotsText({ enabled: true }, undefined, "Europe/Zurich")).toContain("(Europe/Zurich)");
+  });
+});
