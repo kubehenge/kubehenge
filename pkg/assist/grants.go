@@ -33,7 +33,7 @@ const (
 var (
 	// ErrNoGrant says that no live grant answers to what was given.
 	ErrNoGrant = errors.New("no such grant")
-	errSwitch  = errors.New("no such switch or state")
+	ErrSwitch  = errors.New("no such switch or state")
 )
 
 // Grant is what one person lets one assistant do.
@@ -172,7 +172,7 @@ func (s *Store) Add(ctx context.Context, n *NewGrant) (Grant, string, error) {
 	r.ID, _ = newSecret("")
 	for name, state := range n.Switches {
 		if !validSwitch(name, state) {
-			return Grant{}, "", fmt.Errorf("%s: %w", name, errSwitch)
+			return Grant{}, "", fmt.Errorf("%s: %w", name, ErrSwitch)
 		}
 		r.set(name, state, now)
 	}
@@ -256,7 +256,7 @@ func (r *record) apply(switches map[string]State, lower bool, now time.Time) (bo
 	for name, state := range switches {
 		step := ranks[state] - ranks[cmp.Or(r.Switches[name], Off)]
 		if !validSwitch(name, state) || lower && step > 0 || !lower && step < 0 {
-			return false, fmt.Errorf("%s: %w", name, errSwitch)
+			return false, fmt.Errorf("%s: %w", name, ErrSwitch)
 		}
 		// Raising to allowed again is how a person renews it.
 		if step != 0 || !lower && state == Allowed {
@@ -265,6 +265,40 @@ func (r *record) apply(switches map[string]State, lower bool, now time.Time) (bo
 		}
 	}
 	return wrote, nil
+}
+
+// Split parts the switches asked for into those that lower the grant and those that raise it. An
+// unchanged "allowed" renews it, unless the same request lowers another switch.
+func (g *Grant) Split(switches map[string]State) (lower, raise map[string]State, err error) {
+	lower, raise = map[string]State{}, map[string]State{}
+	renewed := []string{}
+	for name, state := range switches {
+		if !validSwitch(name, state) {
+			return nil, nil, fmt.Errorf("%s: %w", name, ErrSwitch)
+		}
+		switch step := ranks[state] - ranks[cmp.Or(g.Switches[name], Off)]; {
+		case step < 0:
+			lower[name] = state
+		case step > 0:
+			raise[name] = state
+		case state == Allowed:
+			renewed = append(renewed, name)
+		}
+	}
+	if len(lower) == 0 {
+		for _, name := range renewed {
+			raise[name] = Allowed
+		}
+	}
+	return lower, raise, nil
+}
+
+// EndUnused ends every grant made through OAuth before then that never got tokens. With ErrCounter
+// it stands.
+func (s *Store) EndUnused(ctx context.Context, before time.Time) ([]string, error) {
+	return s.endWhere(ctx, func(r *record) bool {
+		return r.Made == ByOAuth && len(r.Tokens) == 0 && r.Created.Before(before)
+	})
 }
 
 // Raise sets switches a person chose anew, and starts the 8 hours of each set to allowed.

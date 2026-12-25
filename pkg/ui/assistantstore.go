@@ -1,0 +1,132 @@
+package ui
+
+import (
+	"context"
+	"crypto/rand"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strconv"
+	"time"
+
+	corev1 "k8s.io/api/core/v1"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	"github.com/kubehenge/kubehenge/pkg/appliance"
+	"github.com/kubehenge/kubehenge/pkg/assist"
+	"github.com/kubehenge/kubehenge/pkg/oauth"
+	"github.com/kubehenge/kubehenge/pkg/seal"
+)
+
+const (
+	// assistantsCounter is the ConfigMap, made by the chart, that keeps the grants' counter.
+	assistantsCounter = "kubehenge-assistants"
+	counterKey        = "counter"
+	assistantTimeout  = 30 * time.Second
+	tidyEvery         = time.Minute
+)
+
+// grantCounter keeps the grants' counter in the management cluster.
+type grantCounter struct{ s *Server }
+
+func (g grantCounter) read(ctx context.Context) (client.Client, *corev1.ConfigMap, uint64, error) {
+	kube := g.s.currentKube()
+	if kube == nil {
+		return nil, nil, 0, errors.New("the management cluster is not set up yet")
+	}
+	cm := &corev1.ConfigMap{}
+	if err := kube.Get(ctx, client.ObjectKey{Namespace: g.s.ClassNamespace, Name: assistantsCounter}, cm); err != nil {
+		return nil, nil, 0, fmt.Errorf("reading ConfigMap %s: %w", assistantsCounter, err)
+	}
+	var n uint64
+	if raw := cm.Data[counterKey]; raw != "" {
+		var err error
+		if n, err = strconv.ParseUint(raw, 10, 64); err != nil {
+			return nil, nil, 0, fmt.Errorf("reading ConfigMap %s: %w", assistantsCounter, err)
+		}
+	}
+	return kube, cm, n, nil
+}
+
+// Kept is the counter last kept, zero when none was.
+func (g grantCounter) Kept(ctx context.Context) (uint64, error) {
+	_, _, n, err := g.read(ctx)
+	return n, err
+}
+
+// Keep writes n unless the kept counter is higher. The update carries the read's resourceVersion.
+func (g grantCounter) Keep(ctx context.Context, n uint64) error {
+	kube, cm, kept, err := g.read(ctx)
+	if err != nil {
+		return err
+	}
+	if n < kept {
+		return fmt.Errorf("the kept counter %d is higher than %d", kept, n)
+	}
+	cm.Data = map[string]string{counterKey: strconv.FormatUint(n, 10)}
+	if err := kube.Update(ctx, cm); err != nil {
+		return fmt.Errorf("updating ConfigMap %s: %w", assistantsCounter, err)
+	}
+	return nil
+}
+
+// openAssistants sets up the grants and the OAuth server, which need the appliance's key volume.
+func (s *Server) openAssistants() {
+	if s.Appliance == nil || s.Appliance.KeyDir == "" {
+		return
+	}
+	store, err := assist.NewStore(s.Appliance.Dir, s.Appliance.KeyDir, grantCounter{s})
+	if err != nil {
+		s.Log.Error("assistants are off", "error", err)
+		return
+	}
+	store.SetClock(s.now)
+	s.grants = store
+	key, err := oauthKey(filepath.Join(s.Appliance.KeyDir, "oauth.key"))
+	if err == nil {
+		s.oauth, err = oauth.New(oauth.Config{
+			Public: s.PublicAddress, Key: key, Store: oauthGrants{s}, Now: s.now, Address: clientAddress,
+		})
+	}
+	if err != nil {
+		s.Log.Error("assistants cannot sign in with OAuth", "error", err)
+	}
+}
+
+// oauthKey reads the key in path, made anew when there is none.
+func oauthKey(path string) ([]byte, error) {
+	key, err := os.ReadFile(filepath.Clean(path))
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return nil, fmt.Errorf("reading the OAuth key: %w", err)
+	}
+	if len(key) == seal.KeySize {
+		return key, nil
+	}
+	key = make([]byte, seal.KeySize)
+	_, _ = rand.Read(key) // crypto/rand.Read never fails
+	if err := appliance.WriteFileAtomic(path, key); err != nil {
+		return nil, fmt.Errorf("keeping the OAuth key: %w", err)
+	}
+	return key, nil
+}
+
+// tidyAssistants ends the grants whose codes ran out unused, at start and every minute.
+func (s *Server) tidyAssistants(ctx context.Context) {
+	if s.oauth == nil {
+		return
+	}
+	t := time.NewTicker(tidyEvery)
+	defer t.Stop()
+	for {
+		bounded, cancel := context.WithTimeout(ctx, assistantTimeout)
+		s.oauth.Tidy(bounded)
+		cancel()
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
+}

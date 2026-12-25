@@ -83,6 +83,14 @@ metadata:
   name: kubehenge-release-pins
   namespace: {{ .Release.Namespace }}
 ---
+# The counter of the assistants' grants, which a restore of the appliance does not reach. The chart
+# holds no data, so an upgrade leaves it as it is.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: kubehenge-assistants
+  namespace: {{ .Release.Namespace }}
+---
 apiVersion: v1
 kind: ServiceAccount
 metadata:
@@ -192,6 +200,11 @@ rules:
   - apiGroups: [""]
     resources: [configmaps]
     resourceNames: [kubehenge-release-pins]
+    verbs: [get, update]
+  # The counter of the assistants' grants.
+  - apiGroups: [""]
+    resources: [configmaps]
+    resourceNames: [kubehenge-assistants]
     verbs: [get, update]
   # The namespaces the controller made for clusters created in a new namespace, and the asking for
   # one, which the controller answers.

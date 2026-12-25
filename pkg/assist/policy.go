@@ -37,6 +37,9 @@ const (
 	CodeUnreadableCall Code = "unreadable"
 )
 
+// ReadOnlyAnnotation is "true" on a Cluster that assistants only read.
+const ReadOnlyAnnotation = "kubehenge.dev/assistants-read-only"
+
 const (
 	// allowedFor is how long "allowed" lasts for a change the brakes apply to.
 	allowedFor = 8 * time.Hour
