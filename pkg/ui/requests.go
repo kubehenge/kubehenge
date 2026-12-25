@@ -506,7 +506,7 @@ func (s *Server) previewReplay(ctx context.Context, u user, action string, rep *
 		var req appliance.Settings
 		if no = readSettings(rep.Body, &req); no == nil {
 			if secret, no = holdsSecret(&req); no == nil {
-				p, no = s.previewManagementChange(ctx, u, req)
+				p, no = s.previewManagementChange(ctx, u, &req)
 			}
 		}
 	case "POST /api/templates":

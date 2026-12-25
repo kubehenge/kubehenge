@@ -152,8 +152,8 @@ func TestFiftyClaimsHaveOneWinner(t *testing.T) {
 func TestARestartKeepsWaitingAndMakesActingUnknown(t *testing.T) {
 	t.Parallel()
 	f, s, g := queued(t)
-	waits := submit(t, s, asked(&g, "add_nodes", `{}`, "default/one"))
-	acts := submit(t, s, asked(&g, "add_nodes", `{}`, "default/two"))
+	waits := submit(t, s, asked(&g, "add_nodes", `{"cluster":"one"}`, "default/one"))
+	acts := submit(t, s, asked(&g, "add_nodes", `{"cluster":"two"}`, "default/two"))
 	if _, err := s.Claim(t.Context(), acts.ID, "b@pve", ""); err != nil {
 		t.Fatal(err)
 	}
