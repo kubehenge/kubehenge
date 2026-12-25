@@ -1645,6 +1645,12 @@ The **Backups** tab downloads it, as does `kubehenge cluster export <name>`. Bot
 
 A Secret it cannot open stops the command, which names it. `--without-secrets` goes on without it.
 
+#### Putting back a lost Secret
+
+A cluster that exists and has lost a Secret of its spec gets it back with `kubehenge cluster restore-secrets --from <file>`, or with **Restore Secrets…** on its **Health** tab. It takes the same rights as creating the cluster, and the appliance's key or `--identity`.
+
+Only the missing Secrets are made. A Secret that exists is never replaced, and the cluster is not changed. Where one cannot be opened, nothing is made.
+
 #### Recovery keys
 
 The appliance export carries the key and opens every stored Secret. Keep it like a password vault. A new appliance reads every stored spec from it.
@@ -1661,7 +1667,7 @@ The spec collects these by name, whatever labels they carry:
 
 | Secret | Why it is kept |
 | --- | --- |
-| `<name>.backup`, `<name>.dns01`, `<name>.gitops`, `<name>.oidc-client` | The credentials typed into the interface exist nowhere else. |
+| `<name>.backup`, `<name>.dns01`, `<name>.gitops`, `<name>.oidc-client`, `<name>.log-<output>` | The credentials typed into the interface exist nowhere else. |
 | `<name>-gitops` | It holds the deploy key registered at the repository host. |
 | `<name>-backup-keys` | It decrypts the cluster's backups in the target. |
 | `<name>-encryption` | It decrypts the Secrets in a restored etcd (kubeadm). |

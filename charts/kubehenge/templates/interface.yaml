@@ -363,8 +363,9 @@ subjects:
 RBAC cannot tell one Secret from another on create, so this policy holds the interface's writes
 and deletions of Secrets to the user credentials it stores (pkg/provisioner's credentialPurposes,
 whose purposes and scopes this follows): labelled with their purpose, of their own type, named for
-their cluster and purpose, and never another Secret, such as a cluster's kubeconfig, CA or
-Proxmox VE token. It runs inside the API server, so no webhook has to answer for it, and it fails
+their cluster and purpose. It may also create, never change or delete, the other Secrets a cluster's
+spec holds (ClusterSpecSecretNames), to restore them. It may write no other Secret, such as a
+cluster's kubeconfig or Proxmox VE token. It runs inside the API server, so no webhook has to answer for it, and it fails
 closed.
 */}}
 {{- $credential := "kubehenge.dev/user-credential" }}
@@ -397,25 +398,33 @@ spec:
       expression: >-
         has(variables.secret.metadata.labels) && '{{ $credentialCluster }}' in variables.secret.metadata.labels
         ? variables.secret.metadata.labels['{{ $credentialCluster }}'] : ''
+    - name: restored
+      expression: >-
+        request.operation == 'CREATE' && request.namespace != '{{ .Release.Namespace }}' && variables.purpose == ''
+        && has(variables.secret.type) && variables.secret.type in ['Opaque', 'kubernetes.io/tls', 'cluster.x-k8s.io/secret']
+        && (!has(variables.secret.metadata.finalizers) || size(variables.secret.metadata.finalizers) == 0)
+        && (variables.secret.metadata.name.matches('(-(gitops|backup-keys|encryption|ca|cca|etcd|peer-etcd|proxy|sa|token|talos)|[.]ingress-ca)$')
+          || (has(variables.secret.metadata.labels) && 'kubehenge.dev/cluster-name' in variables.secret.metadata.labels
+            && !variables.secret.metadata.name.matches('-(kubeconfig|talosconfig|credentials)$')))
   validations:
     - expression: >-
         request.operation != 'UPDATE'
         || (has(oldObject.metadata.labels) && '{{ $credential }}' in oldObject.metadata.labels)
       message: the interface changes no Secret but the credentials it stores
     - expression: >-
-        variables.cluster == ''
+        variables.restored || (variables.cluster == ''
         ? variables.purpose in ['backup', 'dns01', 'notify-webhook', 'notify-ntfy', 'notify-email']
         : variables.purpose in ['backup', 'dns01', 'acme-eab', 'bgp', 'gitops', 'oidc-client',
           'alerts-email', 'alerts-webhook', 'alerts-slack', 'alerts-teams',
           'remote-write', 'external-alertmanager']
-          || variables.purpose.matches('^log-[a-z0-9]([a-z0-9-]{0,18}[a-z0-9])?$')
+          || variables.purpose.matches('^log-[a-z0-9]([a-z0-9-]{0,18}[a-z0-9])?$'))
       messageExpression: >-
         'the interface writes and deletes only credentials labelled {{ $credential }} with a purpose it knows, not '
         + (variables.purpose == '' ? 'an unlabelled Secret' : 'one for ' + variables.purpose)
-    - expression: has(variables.secret.type) && variables.secret.type == '{{ $credential }}'
+    - expression: variables.restored || (has(variables.secret.type) && variables.secret.type == '{{ $credential }}')
       message: a credential is of type {{ $credential }}
     - expression: >-
-        variables.secret.metadata.name == (variables.cluster == ''
+        variables.restored || variables.secret.metadata.name == (variables.cluster == ''
         ? 'kubehenge-' + variables.purpose : variables.cluster + '.' + variables.purpose)
       message: a credential is named <cluster>.<purpose>, or kubehenge-<purpose> for every cluster
     - expression: >-

@@ -16,6 +16,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/kubehenge/kubehenge/pkg/appliance"
@@ -56,30 +57,15 @@ func (s *Server) createFromSpec(w http.ResponseWriter, r *http.Request, u user) 
 		return
 	}
 	var in struct {
-		Spec           string `json:"spec"`
-		WithoutSecrets bool   `json:"withoutSecrets"`
-		// Opened holds Secrets the client opened with an identity it keeps offline, so that the
-		// private key never reaches the appliance.
-		Opened []openedSecret `json:"opened"`
+		specUpload
+		WithoutSecrets bool `json:"withoutSecrets"`
 	}
 	if !readJSON(w, r, &in) {
 		return
 	}
-	spec, err := provisioner.ParseClusterSpec([]byte(in.Spec))
-	if err != nil {
-		writeError(w, http.StatusUnprocessableEntity, err.Error())
+	spec, secrets, ok := readSpec(w, in.Spec)
+	if !ok {
 		return
-	}
-	secrets, err := provisioner.ParseSpecSecrets([]byte(in.Spec))
-	if err != nil {
-		writeError(w, http.StatusUnprocessableEntity, err.Error())
-		return
-	}
-	for i := range secrets {
-		if !provisioner.SpecSecretBelongs(spec, &secrets[i]) {
-			writeError(w, http.StatusUnprocessableEntity, fmt.Sprintf("secret %s/%s does not belong to cluster %s/%s", secrets[i].Namespace, secrets[i].Name, spec.Namespace, spec.Name))
-			return
-		}
 	}
 	restore, lost := s.openSpecSecrets(secrets, in.Opened)
 	if len(lost) > 0 && !in.WithoutSecrets {
@@ -109,6 +95,92 @@ func (s *Server) createFromSpec(w http.ResponseWriter, r *http.Request, u user) 
 		s.removeSecrets(r.Context(), made)
 	}
 	got.relay(w)
+}
+
+// restoreClusterSecrets puts back the Secrets of an existing cluster's spec that are missing, with
+// the rights creating the cluster needs. It replaces no Secret and leaves the Cluster as it is.
+func (s *Server) restoreClusterSecrets(w http.ResponseWriter, r *http.Request, u user) {
+	c, ok := s.liveCluster(w, r, u, privChange)
+	if !ok {
+		return
+	}
+	class := &clusterv1.ClusterClass{}
+	if err := u.kube.Get(r.Context(), client.ObjectKey{Namespace: s.ClassNamespace, Name: c.Spec.Topology.ClassRef.Name}, class); err != nil {
+		s.kubeError(w, r, err)
+		return
+	}
+	req := createRequestOf(c)
+	if !s.mayCreate(w, r, u, class, &req) {
+		return
+	}
+	var in specUpload
+	if !readJSON(w, r, &in) {
+		return
+	}
+	spec, secrets, ok := readSpec(w, in.Spec)
+	if !ok {
+		return
+	}
+	if spec.Namespace != c.Namespace || spec.Name != c.Name {
+		writeError(w, http.StatusUnprocessableEntity, fmt.Sprintf("the file is the spec of cluster %s/%s, not of %s/%s", spec.Namespace, spec.Name, c.Namespace, c.Name))
+		return
+	}
+	var missing []provisioner.SpecSecret
+	for i := range secrets {
+		err := u.kube.Get(r.Context(), client.ObjectKey{Namespace: secrets[i].Namespace, Name: secrets[i].Name}, &corev1.Secret{})
+		switch {
+		case apierrors.IsNotFound(err):
+			missing = append(missing, secrets[i])
+		case err != nil:
+			s.kubeError(w, r, err)
+			return
+		}
+	}
+	restore, lost := s.openSpecSecrets(missing, in.Opened)
+	if len(lost) > 0 {
+		writeError(w, http.StatusUnprocessableEntity, "nothing was restored: cannot restore "+strings.Join(lost, ", "))
+		return
+	}
+	made, err := s.restoreSecrets(r.Context(), restore)
+	names := []string{}
+	for _, sec := range made {
+		names = append(names, sec.Name)
+	}
+	s.Log.InfoContext(r.Context(), "restored cluster Secrets", "user", u.ticket.Username, "cluster", c.Namespace+"/"+c.Name, "secrets", names)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "not every Secret was restored: "+err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string][]string{"restored": names})
+}
+
+// specUpload is a spec as a client sends it.
+type specUpload struct {
+	Spec string `json:"spec"`
+	// Opened holds Secrets the client opened with an identity it keeps offline, so that the
+	// private key never reaches the appliance.
+	Opened []openedSecret `json:"opened"`
+}
+
+// readSpec reads the Cluster and the Secrets of a spec, each of which must belong to it.
+func readSpec(w http.ResponseWriter, raw string) (*clusterv1.Cluster, []provisioner.SpecSecret, bool) {
+	spec, err := provisioner.ParseClusterSpec([]byte(raw))
+	if err != nil {
+		writeError(w, http.StatusUnprocessableEntity, err.Error())
+		return nil, nil, false
+	}
+	secrets, err := provisioner.ParseSpecSecrets([]byte(raw))
+	if err != nil {
+		writeError(w, http.StatusUnprocessableEntity, err.Error())
+		return nil, nil, false
+	}
+	for i := range secrets {
+		if !provisioner.SpecSecretBelongs(spec, &secrets[i]) {
+			writeError(w, http.StatusUnprocessableEntity, fmt.Sprintf("secret %s/%s does not belong to cluster %s/%s", secrets[i].Namespace, secrets[i].Name, spec.Namespace, spec.Name))
+			return nil, nil, false
+		}
+	}
+	return spec, secrets, true
 }
 
 // createWith runs the create handler on a request body of its own.

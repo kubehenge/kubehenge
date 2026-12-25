@@ -688,6 +688,26 @@ describe("health page", () => {
     expect(labels).toStrictEqual(expect.arrayContaining([["Status", "CPU", "Memory", "Pods", "Kubelet", "Up"]]));
   });
 
+  it("restores a lost Secret from the spec the condition asks for", async () => {
+    const calls = fakeServer({
+      [healthPath]: {
+        body: {
+          ...degraded,
+          clusterConditions: [{ type: "BackupKeysGone", status: "True", message: "Restore it", since: minutesAgo(5) }],
+        },
+      },
+      "POST /api/clusters/default/web/secrets": { body: { restored: ["web-backup-keys"] } },
+    });
+    const user = userEvent.setup({ delay: null });
+    render(<HealthView cluster={cluster} />);
+
+    await user.click(await screen.findByRole("button", { name: "Restore Secrets…" }));
+    await user.upload(screen.getByLabelText("Cluster spec"), new File(["kind: Cluster"], "web.yaml"));
+    await user.click(screen.getByRole("button", { name: "Restore" }));
+    await expect(screen.findByText("Restored web-backup-keys")).resolves.toBeInTheDocument();
+    expect(JSON.stringify(calls)).toContain("kind: Cluster");
+  });
+
   it("gives a cluster with no health checks a warning and keeps the raw conditions behind the support fold", async () => {
     fakeServer({
       [healthPath]: { body: { ...degraded, healthChecks: { items: [] } } },

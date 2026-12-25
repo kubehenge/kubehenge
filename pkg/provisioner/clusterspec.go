@@ -228,8 +228,8 @@ const (
 // without, by the names the controller and the interface give them. Each is here because it cannot
 // be made again, or only at a cost:
 //   - the credentials typed into the interface for the cluster (a backup target's keys, a DNS
-//     provider's token, a Git repository's login, an identity provider's client secret) exist
-//     nowhere else
+//     provider's token, a Git repository's login, an identity provider's client secret, a log
+//     output's login) exist nowhere else
 //   - the GitOps Secret holds the deploy key registered at the repository host
 //   - the backup keys decrypt the cluster's backups in the target
 //   - the encryption key decrypts the Secrets in a restored etcd
@@ -254,6 +254,11 @@ func ClusterSpecSecretNames(c *clusterv1.Cluster) []string {
 	for _, p := range credentialPurposes {
 		if !p.ApplianceOnly {
 			names = append(names, CredentialName(c.Name, p.Name))
+		}
+	}
+	if addons, err := addonsOf(c); err == nil {
+		for i := range addons.Logs.Outputs {
+			names = append(names, CredentialName(c.Name, addons.Logs.Outputs[i].CredentialPurpose()))
 		}
 	}
 	return names

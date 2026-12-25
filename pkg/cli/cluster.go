@@ -133,7 +133,7 @@ warnings, and changes nothing.`,
 	o.namespaceFlag(deleteCmd.Flags())
 
 	cmd.AddCommand(slices.Concat([]*cobra.Command{
-		list, get, o.healthCommand(), kubeconfig, o.createCommand(), o.waitCommand(), o.backupCommand(), o.backupsCommand(), o.restoreCommand(), o.exportCommand(), scale, o.upgradeCommand(), o.acceptUpgradeCommand(), o.timeoutsCommand(), pause, resume, deleteCmd,
+		list, get, o.healthCommand(), kubeconfig, o.createCommand(), o.waitCommand(), o.backupCommand(), o.backupsCommand(), o.restoreCommand(), o.exportCommand(), o.restoreSecretsCommand(), scale, o.upgradeCommand(), o.acceptUpgradeCommand(), o.timeoutsCommand(), pause, resume, deleteCmd,
 		o.poolCommand(), o.updateCommand(), o.credentialCommand(), o.gitopsCommand(), o.machineCommand(), o.etcdCommand(), o.etcdSnapshotsCommand(), o.removedEtcdSnapshotsCommand(),
 	}, o.addonCommands())...)
 	return cmd
@@ -723,6 +723,55 @@ func (o *clusterOptions) export(ctx context.Context, out io.Writer, name, file s
 	}
 	_, _ = fmt.Fprintln(out, "spec saved to "+file+". "+secretsNote(state, count))
 	return nil
+}
+
+func (o *clusterOptions) restoreSecretsCommand() *cobra.Command {
+	var file, identity string
+	cmd := &cobra.Command{
+		Use:   "restore-secrets --from FILE",
+		Short: "Put a cluster's missing Secrets back from its exported spec",
+		Long: `Put back the Secrets an existing cluster has lost, from its exported spec.
+
+Only the missing Secrets of the spec are made. A Secret that exists is never replaced, and the
+cluster is not changed. It takes the rights creating the cluster takes.
+
+The Secrets are opened with the appliance's recovery key. --identity takes an age identity file that
+opens those sealed to one of the extra recipients set in the backup settings, on this machine.`,
+		Example: `  kubehenge cluster restore-secrets --from web-export.yaml`,
+		Args:    cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			return o.restoreSecrets(cmd.Context(), cmd.OutOrStdout(), file, identity)
+		},
+	}
+	cmd.Flags().StringVar(&file, "from", "", "the exported spec")
+	cmd.Flags().StringVar(&identity, "identity", "", "an age identity file that opens the Secrets")
+	_ = cmd.MarkFlagRequired("from")
+	return cmd
+}
+
+// restoreSecrets sends a saved spec to the cluster it names, which restores what is missing.
+func (o *clusterOptions) restoreSecrets(ctx context.Context, out io.Writer, file, identityFile string) error {
+	raw, err := readInput(file)
+	if err != nil {
+		return err
+	}
+	spec, err := provisioner.ParseClusterSpec(raw)
+	if err != nil {
+		return fmt.Errorf("reading the spec: %w", err)
+	}
+	request := map[string]any{"spec": string(raw)}
+	if identityFile != "" {
+		opened, err := openWithIdentity(raw, identityFile)
+		if err != nil {
+			return err
+		}
+		request["opened"] = opened
+	}
+	body, err := o.call(ctx, http.MethodPost, clusterAPIPath(spec.Namespace, spec.Name)+"/secrets", request)
+	if err != nil {
+		return err
+	}
+	return o.writeBody(out, body)
 }
 
 // secretsNote says whether a saved spec holds its Secrets' values.

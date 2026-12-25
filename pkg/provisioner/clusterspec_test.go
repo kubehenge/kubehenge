@@ -5,10 +5,12 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
 	corev1 "k8s.io/api/core/v1"
+	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -159,6 +161,15 @@ func TestClusterSpecObjectsFollowTheClusterAndNotALabel(t *testing.T) {
 		if SpecSecretBelongs(c, &s) {
 			t.Errorf("%s/%s was taken for the cluster's", s.Namespace, s.Name)
 		}
+	}
+}
+
+func TestClusterSpecKeepsTheCredentialsOfLogOutputs(t *testing.T) {
+	t.Parallel()
+	c := cluster()
+	c.Spec.Topology.Variables = []clusterv1.ClusterVariable{{Name: "logs", Value: apiextensionsv1.JSON{Raw: []byte(`{"enabled":true,"outputs":[{"name":"siem"}]}`)}}}
+	if !slices.Contains(ClusterSpecSecretNames(c), "web.log-siem") {
+		t.Errorf("kept %v", ClusterSpecSecretNames(c))
 	}
 }
 
