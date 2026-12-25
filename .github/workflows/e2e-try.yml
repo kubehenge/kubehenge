@@ -1,14 +1,13 @@
 ---
 name: e2e try
 
-# One try at an end-to-end test (e2e-lane.yml), on a runner of its own, or handed back for the next
-# try when the runner's KVM lacks pause-loop exiting. Without it a vCPU spinning on a lock whose
-# holder lost its CPU keeps spinning, so guests that outnumber the runner's CPUs starve each other,
-# whatever their sizes. A runner that loads Proxmox VE's image several times slower than the others
-# is handed back too: its guests run as slowly, past the tests' timeouts. A runner is assigned at
-# random, so the next try likely gets a sound one; the last try runs wherever it lands, with
-# restarts reported instead of failing. A test that a registry's or download host's outage ended is
-# handed back too.
+# One try at an end-to-end test (e2e-lane.yml), on a runner of its own. Where the runner's KVM lacks
+# pause-loop exiting, a vCPU spinning on a lock whose holder lost its CPU keeps spinning, so guests
+# that outnumber the runner's CPUs can starve each other, whatever their sizes. The test runs there
+# too, with restarts reported instead of failing. A runner that loads Proxmox VE's image several
+# times slower than the others is handed back for the next try: its guests run as slowly, past the
+# tests' timeouts. The last try runs there, with restarts reported. A test that a registry's or
+# download host's outage ended is handed back too.
 on:
   workflow_call:
     inputs:
@@ -67,29 +66,20 @@ jobs:
     timeout-minutes: 220
     outputs:
       handed-back: >-
-        ${{ steps.host.outputs.handed-back || steps.load.outputs.handed-back
-        || steps.outage.outputs.handed-back }}
+        ${{ steps.load.outputs.handed-back || steps.outage.outputs.handed-back }}
       failed: ${{ steps.failed.outputs.test }}
       ended: ${{ steps.ended.outputs.ended }}
       starved: ${{ steps.ended.outputs.starved }}
     steps:
       - name: Host
-        id: host
-        env:
-          LAST: ${{ inputs.last }}
         run: |
           grep -m1 'model name' /proc/cpuinfo
           ple=$(cat /sys/module/kvm_intel/parameters/ple_gap \
             /sys/module/kvm_amd/parameters/pause_filter_count 2>/dev/null | head -1)
           echo "pause-loop exiting: ${ple:-unknown}"
-          if [ "${ple:-0}" != 0 ]; then
-            echo E2E_RUN=true >> "$GITHUB_ENV"
-          elif [ "$LAST" = true ]; then
-            echo E2E_RUN=true >> "$GITHUB_ENV"
+          echo E2E_RUN=true >> "$GITHUB_ENV"
+          if [ "${ple:-0}" = 0 ]; then
             echo KUBEHENGE_E2E_RESTARTS=report >> "$GITHUB_ENV"
-          else
-            echo "handed back for the next try"
-            echo handed-back=true >> "$GITHUB_OUTPUT"
           fi
       - if: env.E2E_RUN == 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
