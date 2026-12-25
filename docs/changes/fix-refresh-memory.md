@@ -1,3 +1,3 @@
 ### Fixed
 
-- **Template builds:** the weekly template refresh needs less than half the memory it did when it builds a node image from RPM repositories, and no longer starves a small management node.
+- **Template builds:** building a node image from package repositories needs less than half the memory, so the weekly refresh no longer starves a small management node.
