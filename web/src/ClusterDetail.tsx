@@ -4,6 +4,7 @@ import { ClusterActivity } from "./Activity";
 import { AddonChangesWaiting, AddonConflict } from "./AddonChanges";
 import { AddPoolDialog } from "./AddPool";
 import { api } from "./api";
+import { ReadOnlyMark } from "./AssistantAccess";
 import { AutoscalerDialog, ScaleDialog, autoscalerText, poolText } from "./Autoscaling";
 import { BackupsDialog, BackupsView, backupsOf, useClassTargets } from "./Backups";
 import { GateButton, Reason, Submit, reasonOf } from "./blocked";
@@ -969,6 +970,10 @@ function Summary({
             </dd>
           </>
         )}
+        <dt>Assistants</dt>
+        <dd>
+          <ReadOnlyMark cluster={c} can={can} onChanged={onChanged} />
+        </dd>
         {c.talos && <TalosRows talos={c.talos} />}
         {c.workerPools.some((p) => p.autoscaling) && (
           <>

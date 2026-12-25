@@ -6150,3 +6150,40 @@ fieldset.plain {
 .templates .group-row h3 {
   margin: 0;
 }
+
+/* The switches of a grant, one fold per category, and a connected client's setup steps. */
+.access {
+  margin-block-end: 10px;
+}
+
+.access-category summary {
+  cursor: pointer;
+  padding-block: 4px;
+}
+
+.access-row {
+  display: flex;
+  gap: 8px 16px;
+  align-items: center;
+  justify-content: space-between;
+
+  padding-block: 3px;
+  padding-inline-start: 18px;
+}
+
+.access-all {
+  font-weight: 600;
+}
+
+.setup-steps {
+  padding-inline-start: 20px;
+}
+
+.setup-steps li {
+  margin-block-end: 8px;
+}
+
+/* A configuration file's lines stay as they are. */
+.setup-steps .command {
+  white-space: pre-wrap;
+}

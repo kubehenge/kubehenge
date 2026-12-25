@@ -1,4 +1,5 @@
 import { request } from "./api";
+import type { Cluster } from "./types";
 
 export type Category =
   | "Read"
@@ -17,11 +18,109 @@ export type Category =
 
 export type State = "off" | "on" | "approval" | "allowed";
 
+export type Switches = Record<string, State>;
+
 export interface AssistantActions {
   categories: { name: Category; actions: { name: string; title: string; switch: boolean }[] }[];
   choices: { name: string; states: Record<Category, State> }[];
 }
 
+export interface Grant {
+  id: string;
+  person: string;
+  name: string;
+  made: "key" | "oauth";
+  client?: string;
+  switches: Switches;
+  allowedAt: string;
+  created: string;
+  ends: string;
+  lastUse: string;
+  mine: boolean;
+}
+
+export interface Assistants {
+  key: boolean;
+  oauth: boolean;
+  why?: string;
+  address: string;
+  privateCA: boolean;
+  administrator: boolean;
+  forbidAllowed: boolean;
+  lost?: { at: string; why: string };
+  grants: Grant[];
+  leftTokens: { person: string; id: string }[];
+}
+
+export interface NewGrant {
+  name: string;
+  switches: Switches;
+  ends: string;
+}
+
+export interface ConsentRequest {
+  client: string;
+  redirect: string;
+  onward: string;
+  ends: string;
+}
+
+export type ConsentAnswer = { allow: false } | ({ allow: true } & NewGrant);
+
+export type MarkedCluster = Cluster & { assistantsReadOnly?: boolean };
+
+const base = "/api/assistants";
+const grantPath = (id: string): string => `${base}/${encodeURIComponent(id)}`;
+const consentPath = (id: string): string => `${base}/consent/${encodeURIComponent(id)}`;
+
+// done makes a call whose answer is not read and may have no body, which request cannot parse.
+async function done(method: string, path: string, body?: unknown): Promise<void> {
+  try {
+    await request(method, path, body);
+  } catch (err) {
+    if (!(err instanceof SyntaxError)) {
+      throw err;
+    }
+  }
+}
+
 export async function assistantActions(): Promise<AssistantActions> {
-  return request("GET", "/api/assistants/actions");
+  return request("GET", `${base}/actions`);
+}
+
+export async function listAssistants(): Promise<Assistants> {
+  return request("GET", base);
+}
+
+export async function createGrant(grant: NewGrant): Promise<{ grant: Grant; key: string }> {
+  return request("POST", base, grant);
+}
+
+export async function setSwitches(id: string, switches: Switches): Promise<void> {
+  await done("PUT", `${grantPath(id)}/switches`, { switches });
+}
+
+export async function stopGrant(id: string): Promise<void> {
+  await done("DELETE", grantPath(id));
+}
+
+export async function stopAll(everyone: boolean): Promise<void> {
+  await done("POST", `${base}/stop`, { everyone });
+}
+
+export async function setPolicy(forbidAllowed: boolean): Promise<void> {
+  await done("PUT", `${base}/policy`, { forbidAllowed });
+}
+
+export async function consentRequest(id: string): Promise<ConsentRequest> {
+  return request("GET", consentPath(id));
+}
+
+export async function answerConsent(id: string, answer: ConsentAnswer): Promise<{ location: string }> {
+  return request("POST", consentPath(id), answer);
+}
+
+export async function setReadOnly(namespace: string, name: string, readOnly: boolean): Promise<void> {
+  const cluster = `/api/clusters/${encodeURIComponent(namespace)}/${encodeURIComponent(name)}`;
+  await done("PUT", `${cluster}/assistants`, { readOnly });
 }
