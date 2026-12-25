@@ -444,6 +444,15 @@ Each cluster's API address, and the management cluster's, is a virtual IP that o
 - Keep it in the same subnet as the nodes.
 - Check it is free before creating the cluster, for example with `ping` or `arping` from a machine on the same network.
 
+### An app does not answer from the LAN
+
+With the cluster's kubeconfig, for an app `web` in the namespace `shop`:
+
+1. `kubectl -n shop get pods`: the pods are `Running` and ready.
+2. `kubectl -n shop describe httproute web`: the host name is right, and the route is `Accepted` with `ResolvedRefs`. For an Ingress, use `describe ingress web` and check the host name and the backends.
+3. `curl -H "Host: shop.example.org" http://<API address>/`: an answer here means DNS is wrong.
+4. Otherwise, check the [firewall](clusters.md#what-the-firewall-accepts) and anything else between your computer and the nodes.
+
 ### A Service has an `EXTERNAL-IP` that nobody answers for
 
 The load balancer assigned the address, but nothing on the network answers for it. In layer 2 (ARP), a switch with dynamic ARP inspection or port security drops the nodes' gratuitous ARP for addresses it has not learnt. The same switch can break the API address.
@@ -1333,4 +1342,4 @@ Rotate the CAs yourself with `talosctl`, as for a workload cluster running Talos
 
 ## Reporting a problem
 
-Report bugs on GitHub with what you did, what happened, and the relevant lines of the logs above. Report vulnerabilities privately, as `SECURITY.md` describes.
+Report bugs as a [GitHub issue](https://github.com/kubehenge/kubehenge/issues) with what you did, what happened, and the relevant lines of the logs above. Report vulnerabilities privately, as [SECURITY.md](https://github.com/kubehenge/kubehenge/blob/main/.github/SECURITY.md) describes.

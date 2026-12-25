@@ -1,10 +1,14 @@
 # Clusters
 
-Every cluster Kubehenge creates is a Cluster API Cluster built from one of Kubehenge's ClusterClasses: kubeadm, RKE2, k3s or Talos. Its VMs live in a Proxmox VE pool of their own under the workload pool, `<workload pool>/<namespace>.<name>`. A cluster `prod` created in the interface lands in `kubehenge/clusters.prod`.
+Every cluster is made by [Cluster API](https://cluster-api.sigs.k8s.io/), the Kubernetes project that creates clusters, from a ClusterClass, Kubehenge's blueprint for one distribution: kubeadm, RKE2, k3s or Talos. Its VMs live in a Proxmox VE pool of their own under the workload pool, `<workload pool>/<namespace>.<name>`. A cluster `prod` created in the interface lands in `kubehenge/clusters.prod`.
+
+With no preference of your own: a k3s control plane uses the least memory. Talos is its own operating system, with no SSH and no node OS to choose. kubeadm needs a VM template for each node OS and Kubernetes version. RKE2 and k3s need one per node OS.
 
 Before the first cluster, the VM templates for its distribution have to exist ([install.md](install.md#create-the-vm-templates)).
 
 ## What every cluster gets
+
+In the list below, a virtual IP is an address that can move between nodes. A CNI is the software that connects pods.
 
 - **The Proxmox VE cloud controller manager** labels each new node. Its region is the Proxmox VE cluster's name (outside a cluster, the node's), its zone the node.
 - **The Proxmox CSI plugin**, with a default StorageClass `proxmox`: ext4 volumes on the cluster's storage, deleted when released. With `discard` and `ssd`, thin storage takes back deleted data.
@@ -194,7 +198,7 @@ Much of what the nodes and add-ons download has no IPv6 address (GitHub among th
 
 #### Load balancer
 
-Without one, kubeadm and RKE2 clusters give Services of type `LoadBalancer` no address. On k3s, servicelb answers for each on every node's address, on any port but 80 and 443 (the ingress controller's).
+Without one, kubeadm, RKE2 and Talos clusters give Services of type `LoadBalancer` no address, and they stay `Pending`. On k3s, servicelb answers for each on every node's address, on any port but 80 and 443 (the ingress controller's).
 
 With one, each such Service takes its own address from the load-balancer addresses. One node at a time answers for it. When that node fails, another takes over. Choose:
 
@@ -469,7 +473,9 @@ Kubehenge copies the credential into the Secret `kubehenge-log-outputs` in the n
 
 #### Backups
 
-Velero backs up every namespace but Kubernetes' own and the add-ons', with the data in its pods' volumes. It writes to one of the S3 stores an administrator set ([install-settings.md](install-settings.md#backup-targets)). The cluster writes under a folder of its own, encrypted with keys of its own ([Back up and restore](#back-up-and-restore)). Backups run daily at 02:00 by default, each kept for 7 days.
+Velero backs up every namespace but Kubernetes' own and the add-ons', with the data in its pods' volumes. It writes to one of the S3 stores an administrator set ([what a store must support](install-settings.md#backup-targets)). The cluster writes under a folder of its own, encrypted with keys of its own ([Back up and restore](#back-up-and-restore)). Backups run daily at 02:00 by default, each kept for 7 days.
+
+The **Backup volume** takes only etcd snapshots, which hold no volume data. With no S3 store yet, run one on another machine, such as a NAS, or rent a bucket. A store on the same Proxmox VE host is lost with that host.
 
 Choose the target, the schedule, its time zone, how long each backup is kept and the access key Velero signs in with. Storing that key needs `Sys.Modify` on the workload pool. Without it, backups wait until someone holding that stores one. The key an administrator stored for every cluster never goes into a cluster. Without any target, the choice is off and says so.
 
@@ -1250,6 +1256,24 @@ The sections below cover the add-ons and sign-in.
 
 On a Talos cluster, **Talosconfig** in the **More** menu downloads `<name>.talosconfig`. It is the credential for the nodes' Talos API (`talosctl`) as the Talos bootstrap provider keeps it. It needs the same privilege and is logged the same way.
 
+### Run a first app
+
+This example takes a cluster named `web`. On a computer in your network, install [kubectl](https://kubernetes.io/docs/tasks/tools/), download the kubeconfig and wait until the cluster is available.
+
+```sh
+export KUBECONFIG=web.kubeconfig
+kubectl get nodes
+kubectl create namespace shop
+kubectl -n shop create deployment web --image=docker.io/traefik/whoami
+kubectl -n shop expose deployment web --port=80
+```
+
+In Windows PowerShell, use `$env:KUBECONFIG="web.kubeconfig"` instead of `export`, and `curl.exe` instead of `curl`.
+
+Save the route from [Routes through the Gateway API](#routes-through-the-gateway-api) as `route.yaml` and run `kubectl apply -f route.yaml`. In your router or DNS server, point `shop.example.org` at the cluster's API address. Use a name under your own domain, or `shop.home.arpa`, and put the same name in the route. `curl http://shop.example.org/` then answers with the pod's name. To try it before DNS, run `curl -H "Host: shop.example.org" http://<API address>/`.
+
+A cluster that enforces the `restricted` Pod Security level refuses this image's pod. At `baseline`, kubectl may warn about `restricted` and the pod still runs.
+
 ## Open a cluster in Headlamp
 
 The appliance runs one Headlamp for the clusters of the interface's namespaces, on port 8443 of the appliance, behind the interface's sign-in. **Headlamp** in the top bar opens it. **Headlamp** on a cluster's page opens that cluster (`https://<appliance>:8443/kubehenge/open/<namespace>.<name>`, which leads on to `/c/<namespace>.<name>`, such as `/c/clusters.web`). It lists only the clusters you may see, checked against `VM.Audit` on each cluster's pool.
@@ -1365,6 +1389,13 @@ The annotation `kubehenge.dev/gateway-api` on the Cluster names the oldest relea
 ## Certificates
 
 The certificates add-on (`certificates: {enabled: true, …}`) installs cert-manager and a ClusterIssuer `kubehenge-ingress`, which signs or orders every certificate the cluster asks for.
+
+In the wizard's **Add-ons** step, under **Certificates**, tick **Issue certificates**. Choose an **Issuer** and type the **Domain**.
+
+- **A public domain at a listed [DNS provider](#dns-providers):** keep **ACME, DNS-01 (recommended)** and enter the provider's credential. Browsers trust the result.
+- **No public domain:** choose **Cluster's own CA** with a domain such as `apps.home.arpa`. Point `*.apps.home.arpa` at the API address in your DNS. On the cluster's page, choose **More**, **CA certificate**, and add the file to each device's trust store.
+
+A route or Ingress for `shop.apps.home.arpa` then uses the default certificate. Put a route on `sectionName: websecure`. Check it with `curl --cacert <CA file> https://shop.apps.home.arpa/`.
 
 ### The four issuers
 

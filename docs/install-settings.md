@@ -49,9 +49,9 @@ The controller never holds it. A short-lived Job holds it for each step that som
 
 ## Backup targets
 
-Each target is an S3 store and a bucket in it. Any S3-compatible store serves, such as AWS S3, MinIO, Ceph's RADOS Gateway, SeaweedFS and Garage. So does the S3 store a Proxmox Backup Server 4.2 or later keeps a datastore on. Then the clusters' backups and the Proxmox VE backups share one store.
+Each target is an S3 store and a bucket in it. Add one in the setup under **Services**, **Backup targets**, or later under **Administration**, **Backups**. Any S3-compatible store serves, such as AWS S3, MinIO, Ceph's RADOS Gateway, SeaweedFS and Garage. So does the S3 store a Proxmox Backup Server 4.2 or later keeps a datastore on. Then the clusters' backups and the Proxmox VE backups share one store.
 
-The store must take server-side encryption with keys the client sends (SSE-C). Every cluster encrypts what it writes with it.
+The store must take server-side encryption with keys the client sends (SSE-C). Every cluster encrypts what it writes with it. AWS S3 now blocks SSE-C on new buckets, and on existing buckets in accounts that hold no SSE-C objects. Allow it on the bucket first ([AWS's steps](https://docs.aws.amazon.com/AmazonS3/latest/userguide/blocking-unblocking-s3-c-encryption-gpb.html)).
 
 | Field | What it is |
 | --- | --- |
@@ -65,7 +65,7 @@ The store must take server-side encryption with keys the client sends (SSE-C). E
 
 ### Keys
 
-Velero signs in to a target with an S3 access key of the cluster's own, limited by the store to the cluster's folder. Whoever creates or looks after a cluster with `Sys.Modify` on its pool stores it on the cluster ([clusters.md](clusters.md#change-settings)).
+Velero signs in to a target with an S3 access key of the cluster's own. Before you create the cluster, make the key in the store and limit it to `<prefix>/<namespace>.<cluster>/` in the bucket, such as `clusters.web/` with no prefix. Whoever creates or looks after a cluster with `Sys.Modify` on its pool stores it on the cluster ([clusters.md](clusters.md#change-settings)).
 
 The shared backup key, shown below the targets once the management cluster runs, holds one key. Kubehenge uses it for the etcd snapshots of every cluster without a key of its own. It reaches every cluster's folder and stays in the management cluster, never in a cluster.
 

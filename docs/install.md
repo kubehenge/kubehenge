@@ -29,11 +29,13 @@ Then [create clusters](clusters.md).
 | The management cluster's disks | `images` | 32 GB per node. |
 | Cloud-init images | `iso` | Cluster API keeps each new cluster VM's cloud-init ISO here and gets full control of the storage. Give it a storage of its own with the content type `ISO image` alone, which the setup starts from where there is one. On one node that is a directory storage (Datacenter, Storage, Add, Directory), in the shell `pvesm add dir kubehenge-iso --path /var/lib/kubehenge-iso --content iso`. With several nodes or HA and the disks on shared storage, choose a shared storage instead, since a VM that restarts on another node cannot find its ISO. The setup warns about a node-local one. Choose it as **Cloud-init images** in the setup. |
 | Clusters' disks and persistent volumes | `images` | One or more storages, chosen when the management cluster is set up. |
-| VM templates | `images` | Shared storage in a Proxmox VE cluster, so that clones can start on any node. |
+| VM templates | `images` | Shared storage lets clones start on any node. On local storage, such as ZFS or LVM-thin, clusters run only on the template's node. |
 
 ### Network and addresses
 
 Kubehenge gives every node of every cluster a static address, with no DHCP server needed. Each cluster, the management cluster too, is IPv4, IPv6 or dual-stack. IPv6 and dual-stack are unsupported until an end-to-end test passes on them ([clusters.md](clusters.md#ipv6-and-dual-stack)).
+
+Take every static address and virtual IP from outside your DHCP server's pool. Your router or DHCP server shows the pool in its DHCP settings. A device that is switched off answers no probe, so an address inside the pool can look free and clash later.
 
 - **The appliance** takes an IPv4 address, an IPv6 address or both on a bridge, each by DHCP or static (`--ip`, `--ip6`). IPv6 also takes one from the router's advertisements (`--ip6 auto`).
   - Its certificate and the redirect URLs registered with identity providers contain it. Give it a static `--ip`, a DHCP reservation or a `--name`.
@@ -54,7 +56,6 @@ Kubehenge gives every node of every cluster a static address, with no DHCP serve
   - Leave spare addresses in the range, because an upgrade or a node replacement creates the new node before it removes the old one.
   - The management cluster reaches the virtual IP on port 6443.
 - **Pod and service ranges** must stay clear of the nodes' networks. Kubehenge refuses overlapping ranges and picks clear ones when given none.
-- **The VM that prepares a template** takes an address by DHCP on its bridge, or a static one given when the template is built ([below](#create-the-vm-templates)).
 
 ### Internet access
 
@@ -71,9 +72,7 @@ A site that blocks them sets up a [proxy](clusters.md#behind-a-proxy), registry 
 | A cluster's control-plane node, by default | 2 | 4 GiB (kubeadm: 5 GiB) | 30 GiB |
 | A cluster's worker, by default | 2 | 6 GiB | 40 GiB |
 
-The appliance, a one-node management cluster and a cluster at the create wizard's defaults (one control plane, one worker) take about 110 GB of disk. They take 10 vCPUs and 15 GiB of memory, beside the appliance's swap. Three management cluster nodes add 8 vCPUs, 8 GiB and 64 GB. Add-ons raise a cluster's machines to what they need ([clusters.md](clusters.md#machines)).
-
-Each node OS template build takes 12 GiB on the template storage. The two newest builds of each stay. While one is made, the VM that prepares it takes 2 vCPUs, up to 4 GiB of memory and 20 GiB of disk more.
+The appliance, a one-node management cluster and a cluster at the create wizard's defaults (one control plane, one worker) take about 110 GB of disk, 10 vCPUs and 15 GiB of memory, beside the appliance's swap. Each node OS template build takes 12 GiB on the template storage, and the two newest builds of each stay. While one is built, keep 2 vCPUs, 4 GiB of memory and 20 GiB of disk free besides. Three management cluster nodes add 8 vCPUs, 8 GiB and 64 GB. Add-ons raise a cluster's machines to what they need ([clusters.md](clusters.md#machines)).
 
 ## Install the appliance
 
@@ -88,6 +87,14 @@ The same with a static address:
 ```sh
 sh install.sh --ip 192.0.2.40/24 --gateway 192.0.2.1
 ```
+
+Behind a proxy, set it under Datacenter, Options, **HTTP proxy**, which the installer uses. Give `curl` the same proxy:
+
+```sh
+curl -x http://proxy.example:3128 -fsSLO https://github.com/kubehenge/kubehenge/releases/latest/download/install.sh && sh install.sh
+```
+
+Where the proxy re-signs TLS, add the company CA to the node's trust store first.
 
 On a terminal, the installer is a full-screen guide. It says what it found on the node, and any answers restored from an unfinished run (never a secret).
 
@@ -454,6 +461,8 @@ Every cluster's nodes are clones of a VM template that `kubehenge template creat
 | kubeadm | one per node OS and Kubernetes version: `kubehenge template create kubeadm --kubernetes-version v1.36.5 --node pve1` |
 | Talos | one per Talos release, Talos being its own OS: `kubehenge template create talos --node pve1`, for the default release or one named with `--talos-version` |
 
+In the interface, use **Build template** under **Administration**, **Templates** ([below](#building-from-the-interface)). One template is enough for a first cluster. `kubehenge` is not installed on the Proxmox VE node, so see [where the table's commands run](#building-from-the-command-line).
+
 Create them after the management cluster, which makes their pool, `kubehenge-templates`. A kubeadm cluster can only be created at, or upgraded to, a version that has a template on its node OS. A Talos cluster can only be created on a Talos release that has one.
 
 ### Building from the interface
@@ -468,8 +477,8 @@ Under **Administration**, **Templates**, **VM templates** lists them, each with 
 | Template disk | Where the template's disk goes. Shared storage, listed first, lets clones start on any node of a Proxmox VE cluster. |
 | Downloaded image | A storage with the `import` content type, for the node OS's downloaded cloud image, or Talos's. |
 | Cloud-init image | A storage with the `iso` content type, used while the image is prepared. The node's first one when left empty. |
-| Bridge, VLAN tag | Only for Talos: where the VM that writes the image attaches. The other builds have no network. |
-| Static address | Only for Talos, optional: an address with prefix length, a gateway and DNS servers for that VM, instead of DHCP. |
+
+No template build needs a network, a DHCP server or an address.
 
 A build takes about twenty minutes, most of it composing the node image from the node OS's packages. The page follows its log. Only one runs at a time, never during a run of the management cluster or an upgrade of the appliance.
 

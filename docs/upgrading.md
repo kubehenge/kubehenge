@@ -207,7 +207,9 @@ With kubectl, set `spec.topology.version` ([clusters.md](clusters.md#day-two)). 
 
 #### Going back
 
-Kubernetes cannot go back: restore a backup to return to the older version. A second minor step waits until the control plane has reached the first.
+Kubernetes cannot go back, and an etcd snapshot of another minor version is refused. To return to the older version, create a new cluster on it, in the same namespace and on the same backup target, and [restore a Velero backup into it](clusters.md#restore-into-another-cluster). Before you upgrade, check that backups are on and one has finished. Keep the old cluster until the restore is done.
+
+A second minor step waits until the control plane has reached the first.
 
 #### Warnings before an upgrade
 
