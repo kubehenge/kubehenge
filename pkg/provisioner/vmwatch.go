@@ -111,7 +111,10 @@ type proxmoxEditor interface {
 type VMWatch struct {
 	Client client.Client
 	// Reader reads a cluster past the cache, after a write to it conflicted.
-	Reader         client.Reader
+	Reader client.Reader
+	// Cache lists Machines and ProxmoxMachines for what only informs, past the API server. Unset, those
+	// lists are live.
+	Cache          client.Reader
 	ClassNamespace string
 	// WorkloadPool is the pool the clusters' own pools nest under.
 	WorkloadPool string
@@ -216,7 +219,7 @@ func (w *VMWatch) Start(ctx context.Context) error {
 				ctrl.LoggerFrom(ctx).WithName("vm-watch").Error(err, "releasing the address holds")
 			}
 		}
-		eachCluster(ctx, w.Client, w.ClassNamespace, "vm-watch", func(ctx context.Context, c *clusterv1.Cluster) error {
+		eachClusterSerially(ctx, w.Client, w.ClassNamespace, "vm-watch", func(ctx context.Context, c *clusterv1.Cluster) error {
 			return w.watch(ctx, c, look)
 		})
 	})
@@ -227,7 +230,7 @@ func (w *VMWatch) read(ctx context.Context) (*vmLook, error) {
 	ctx, cancel := context.WithTimeout(ctx, watchReadTimeout)
 	defer cancel()
 	var guests []pveResource
-	if err := w.Proxmox.Get(ctx, "/cluster/resources?type=vm", &guests); err != nil {
+	if err := pve.ListVMsUncached(ctx, w.Proxmox, &guests); err != nil {
 		return nil, fmt.Errorf("listing the VMs: %w", err)
 	}
 	look := &vmLook{guests: map[int64]pveGuest{}, hardware: map[int64]vmHardware{}, down: map[int64]string{}}
@@ -332,10 +335,15 @@ func (w *VMWatch) watch(ctx context.Context, c *clusterv1.Cluster, look *vmLook)
 		w.mark(ctx, c, VMLeftPoolCondition, vmLeftPoolCondition(vms, names.Pool, look), "VMBackInPool", "every VM of the cluster is back in its pool"),
 		w.mark(ctx, c, VMDriftCondition, vmDriftCondition(vms, look), "VMMatchesSettings", "every VM of the cluster has the hardware its settings give"),
 		w.mark(ctx, c, TemplateDuplicateCondition, templateDuplicateCondition(c, look), "TemplateUnique", "no VM template copies another's tags"),
-		w.watchAddresses(ctx, c, look),
 	)
+	// Last, since a guest agent that does not answer can use up the round's deadline.
+	return errors.Join(w.watchHeld(ctx, c, vms, names.Pool, look, ceiling, vmsErr), w.watchAddresses(ctx, c, look))
+}
+
+// watchHeld holds the machines of a lost host and marks the storage conditions.
+func (w *VMWatch) watchHeld(ctx context.Context, c *clusterv1.Cluster, vms []clusterVM, pool string, look *vmLook, ceiling time.Duration, vmsErr error) error {
 	storage, _, err := optionalVariable[string](c, "storage")
-	held, holdErr := w.holdMachines(ctx, vms, storage, names.Pool, look, ceiling)
+	held, holdErr := w.holdMachines(ctx, vms, storage, pool, look, ceiling)
 	errs := errors.Join(vmsErr, err, holdErr,
 		w.mark(ctx, c, RemediationHeldCondition, held, "RemediationReleased", "replacement of the cluster's machines is no longer held"))
 	storages, storagesErr := clusterStorages(c)
@@ -369,12 +377,12 @@ type clusterVM struct {
 
 // clusterVMs lists the VMs of the cluster's machines that joined and are not being deleted.
 func (w *VMWatch) clusterVMs(ctx context.Context, c *clusterv1.Cluster) ([]clusterVM, error) {
-	machines, err := clusterMachines(ctx, w.Client, c)
+	machines, err := clusterMachines(ctx, readOnly(w.Cache, w.Client), c)
 	if err != nil {
 		return nil, err
 	}
 	pms := proxmoxMachineList()
-	if err := w.Client.List(ctx, pms, client.InNamespace(c.Namespace), client.MatchingLabels{clusterv1.ClusterNameLabel: c.Name}); err != nil {
+	if err := readOnly(w.Cache, w.Client).List(ctx, pms, client.InNamespace(c.Namespace), client.MatchingLabels{clusterv1.ClusterNameLabel: c.Name}); err != nil {
 		return nil, fmt.Errorf("listing the cluster's ProxmoxMachines: %w", err)
 	}
 	ids := map[string]int64{}

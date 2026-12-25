@@ -68,7 +68,7 @@ func TestRetryOlderAsksOnceForALineAndNeverBesideARun(t *testing.T) {
 		t.Fatalf("requests: %v", got.Data)
 	}
 	// The request becomes a Job that rebuilds just that line.
-	job, err := requestedJob(refreshCronJob(), got.Data, day(9))
+	job, err := requestedJob(refreshCronJob(), got.Data)
 	if err != nil {
 		t.Fatal(err)
 	}

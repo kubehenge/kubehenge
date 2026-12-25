@@ -422,7 +422,7 @@ The management cluster's module, `management-cluster/`, takes these variables. T
 | `management_pool` | `kubehenge-management` | Pool of the management cluster's own VMs, out of Cluster API's reach. |
 | `workload_datastores` | `["local-lvm"]` | Storages clusters may use. |
 | `workload_bridges` | `["vmbr0"]` | Bridges clusters may attach to, with any VLAN on them. A node's bridge is its name. An SDN VNet is `zone/vnet`, such as `evpn1/web`. |
-| `bootstrap_datastore` | `local` | Storage for cloud-init ISOs. Cluster API gets full control of it. |
+| `bootstrap_datastore` | `local` | Storage for cloud-init ISOs. It must allow ISO content and exist on every node. Cluster API gets full control of it. |
 | `proxy` | `{}` | The HTTP(S) proxy for downloads, the interface certificate's ACME requests and notifications: `url`, `no_proxy` (comma-separated, with the Proxmox VE host, the nodes' network and the pod and service ranges) and `ca_bundle` (PEM). Sensitive. Workload clusters without a proxy of their own take it for their nodes and add-ons, unless `url` holds credentials. The workload clusters' networks must be in `no_proxy`, as Kubehenge cannot know them. |
 | `site_ca` | `""` | PEM of your site's private CA, which every connection that names no CA of its own trusts: the management cluster's nodes and downloads, the nodes of clusters without `trustedCAs`, the release mirror, the backup targets with an endpoint and the identity providers. Proxmox VE's own downloads do not use it. Empty, none. |
 | `time_zone` | `""` | The IANA time zone, such as `Europe/Zurich`, that schedules without one of their own run in, such as a cluster's etcd snapshots. Empty, UTC. |

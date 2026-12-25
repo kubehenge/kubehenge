@@ -12,6 +12,7 @@ clusters:
 proxmox:
   url: https://pve.example.org:8006
   secret: kubehenge-proxmox
+  bootstrapStorage: local
   clusterGroup: kubehenge-clusters
   clusterRole: KubehengeClusterVMs
   ha: false

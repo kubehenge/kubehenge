@@ -20,7 +20,7 @@ func (f *vmFixture) deleting() {
 	f.t.Helper()
 	ctx := f.t.Context()
 	name := heldSecond
-	pm := f.proxmoxMachine(name)
+	pm := f.proxmoxMachine()
 	pm.SetFinalizers([]string{capmoxFinalizer})
 	if err := f.kube.Update(ctx, pm); err != nil {
 		f.t.Fatal(err)
@@ -28,16 +28,16 @@ func (f *vmFixture) deleting() {
 	if err := f.kube.Delete(ctx, f.machine(name)); err != nil {
 		f.t.Fatal(err)
 	}
-	if err := f.kube.Delete(ctx, f.proxmoxMachine(name)); err != nil {
+	if err := f.kube.Delete(ctx, f.proxmoxMachine()); err != nil {
 		f.t.Fatal(err)
 	}
 }
 
-func (f *vmFixture) proxmoxMachine(name string) *unstructured.Unstructured {
+func (f *vmFixture) proxmoxMachine() *unstructured.Unstructured {
 	f.t.Helper()
 	pm := &unstructured.Unstructured{}
 	pm.SetGroupVersionKind(proxmoxMachineGVK)
-	if err := f.kube.Get(f.t.Context(), client.ObjectKey{Namespace: "team-a", Name: name}, pm); err != nil {
+	if err := f.kube.Get(f.t.Context(), client.ObjectKey{Namespace: "team-a", Name: heldSecond}, pm); err != nil {
 		f.t.Fatal(err)
 	}
 	return pm
@@ -189,6 +189,64 @@ func TestAMachineStuckDeletingSaysWhy(t *testing.T) {
 	}
 }
 
+func TestAMachineHeldByTheHAHookSaysSoAndIsNotForgotten(t *testing.T) {
+	t.Parallel()
+	f := newVMFixture(t)
+	ctx := t.Context()
+	pm := f.proxmoxMachine()
+	pm.SetFinalizers([]string{capmoxFinalizer})
+	if err := f.kube.Update(ctx, pm); err != nil {
+		t.Fatal(err)
+	}
+	m := f.machine(heldSecond)
+	m.Annotations = map[string]string{HAHook: "kubehenge", ForgetAnnotation: heldSecond}
+	if err := f.kube.Update(ctx, m); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.kube.Delete(ctx, f.machine(heldSecond)); err != nil {
+		t.Fatal(err)
+	}
+	f.members("pve1", "pve3", "pve4")
+	f.stallAge(DeletionStallAfter)
+	f.look(0, RemediationHeldCondition)
+	// The first pass refuses the request and takes it off, the next says why the machine waits.
+	f.look(0, RemediationHeldCondition)
+	cond := meta.FindStatusCondition(f.machine(heldSecond).Status.Conditions, MachineDeletionStalledCondition)
+	if cond == nil || cond.Status != metav1.ConditionTrue || !strings.Contains(cond.Message, "take VM 102 out of Proxmox VE HA") {
+		t.Fatalf("condition %+v, want one that says the machine waits for Kubehenge to take VM 102 out of HA", cond)
+	}
+	if !slices.Contains(f.proxmoxMachine().GetFinalizers(), capmoxFinalizer) {
+		t.Fatal("the machine held by the HA hook was forgotten")
+	}
+}
+
+func TestForgettingAMachineHeldByTheHAHookIsRefusedWithAnAnswer(t *testing.T) {
+	t.Parallel()
+	f := newVMFixture(t)
+	ctx := t.Context()
+	pm := f.proxmoxMachine()
+	pm.SetFinalizers([]string{capmoxFinalizer})
+	if err := f.kube.Update(ctx, pm); err != nil {
+		t.Fatal(err)
+	}
+	m := f.machine(heldSecond)
+	m.Annotations = map[string]string{HAHook: "kubehenge", ForgetAnnotation: heldSecond}
+	if err := f.kube.Update(ctx, m); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.kube.Delete(ctx, f.machine(heldSecond)); err != nil {
+		t.Fatal(err)
+	}
+	f.stallAge(DeletionStallAfter)
+	f.look(0, RemediationHeldCondition)
+	if got := f.forgetRefusal(); !strings.Contains(got, "HA") {
+		t.Fatalf("refusal %q, want it to say the VM is still an HA resource", got)
+	}
+	if _, still := f.machine(heldSecond).Annotations[ForgetAnnotation]; still {
+		t.Error("a refused request stays on the machine")
+	}
+}
+
 func TestForgettingAMachineOfAnOfflineNodeReleasesItAndItsLocation(t *testing.T) {
 	t.Parallel()
 	f := newVMFixture(t)
@@ -289,7 +347,7 @@ func TestOnlyMachinesBeingDeletedAreLetGo(t *testing.T) {
 	t.Parallel()
 	f := newVMFixture(t)
 	f.nodes([]string{"pve2"})
-	pm := f.proxmoxMachine(heldSecond)
+	pm := f.proxmoxMachine()
 	pm.SetFinalizers([]string{capmoxFinalizer})
 	if err := f.kube.Update(t.Context(), pm); err != nil {
 		t.Fatal(err)

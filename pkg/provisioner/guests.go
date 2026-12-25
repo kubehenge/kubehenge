@@ -100,8 +100,9 @@ func ServeGuestRequest(ctx context.Context, restore *proxmox.Client, raw []byte)
 	return (&ProxmoxGuests{Client: restore}).Run(ctx, req.VMID, req.Script, req.Timeout)
 }
 
+// locate reads fresh: Run starts scripts as root, and Running tells a restore what has stopped.
 func (g *ProxmoxGuests) locate(ctx context.Context, vmid int64) (string, bool, error) {
-	return locateVM(ctx, g.Client, vmid)
+	return locateVM(ctx, g.Client, vmid, pve.ListVMsUncached)
 }
 
 // GuestFiles reads files inside clusters' VMs.
@@ -124,13 +125,13 @@ var _ GuestFiles = &ProxmoxGuestFiles{}
 
 // Running implements GuestFiles.
 func (g *ProxmoxGuestFiles) Running(ctx context.Context, vmid int64) (bool, error) {
-	_, running, err := locateVM(ctx, g.Client, vmid)
+	_, running, err := locateVM(ctx, g.Client, vmid, pve.ListVMs)
 	return running, err
 }
 
 // ReadFile implements GuestFiles.
 func (g *ProxmoxGuestFiles) ReadFile(ctx context.Context, vmid int64, file string, limit int) (string, bool, error) {
-	node, _, err := locateVM(ctx, g.Client, vmid)
+	node, _, err := locateVM(ctx, g.Client, vmid, pve.ListVMs)
 	if err != nil {
 		return "", false, err
 	}
@@ -141,14 +142,14 @@ func (g *ProxmoxGuestFiles) ReadFile(ctx context.Context, vmid int64, file strin
 	return content, truncated, nil
 }
 
-// locateVM finds the node a VM is on, and whether it runs.
-func locateVM(ctx context.Context, c *proxmox.Client, vmid int64) (string, bool, error) {
+// locateVM finds the node a VM is on, and whether it runs, from the list that list reads.
+func locateVM(ctx context.Context, c *proxmox.Client, vmid int64, list func(context.Context, pve.Reader, any) error) (string, bool, error) {
 	var vms []struct {
 		VMID   int64  `json:"vmid"`
 		Node   string `json:"node"`
 		Status string `json:"status"`
 	}
-	if err := c.Get(ctx, "/cluster/resources?type=vm", &vms); err != nil {
+	if err := list(ctx, c, &vms); err != nil {
 		return "", false, fmt.Errorf("listing the VMs: %w", err)
 	}
 	for _, vm := range vms {

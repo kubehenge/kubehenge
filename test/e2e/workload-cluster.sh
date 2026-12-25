@@ -720,6 +720,14 @@ case ${distribution} in
     *) ;;
 esac
 
+# A CRD without the field makes the API server drop it, and capmox then picks any ISO storage, which
+# the CI host's single one hides. The module's bootstrap storage is KUBEHENGE_E2E_BOOTSTRAP_STORAGE, local by default.
+bootstrap_storage=${KUBEHENGE_E2E_BOOTSTRAP_STORAGE:-local}
+step "every machine names the bootstrap storage for its cloud-init ISO"
+kubectl -n "${ns}" get proxmoxmachines -l "cluster.x-k8s.io/cluster-name=${name}" -o json |
+    jq -e --arg s "${bootstrap_storage}" '(.items | length > 0) and all(.items[]; .spec.cloudInitStorage == $s)' > /dev/null ||
+    fail "a machine of ${name} does not name the bootstrap storage ${bootstrap_storage} as its cloud-init storage"
+
 step "the cluster's own Proxmox VE pool, user and volume owner"
 creds=$(kubectl -n "${ns}" get secret "${name}.proxmox-token" -o json | jq -c '.data | map_values(@base64d)')
 owner=$(printf '%s' "${creds}" | jq -r .volumeOwner)

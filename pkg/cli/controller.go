@@ -743,10 +743,6 @@ func (o *controllerOptions) newManager(scheme *runtime.Scheme, extensions *serve
 	if err != nil {
 		return nil, fmt.Errorf("the ClusterClass label's selector: %w", err)
 	}
-	controlPlane, err := labels.NewRequirement(clusterv1.MachineControlPlaneLabel, selection.Exists, nil)
-	if err != nil {
-		return nil, fmt.Errorf("the control-plane label's selector: %w", err)
-	}
 	configMaps := map[string]cache.Config{o.r.ClassNamespace: {}}
 	// The admission policy's ConfigMap alone, whose deletion the autoscaler reconciler answers. A
 	// shared class namespace keeps its own selector.
@@ -758,9 +754,7 @@ func (o *controllerOptions) newManager(scheme *runtime.Scheme, extensions *serve
 	}
 	cached := map[client.Object]cache.ByObject{
 		&clusterv1.ClusterClass{}: {Namespaces: map[string]cache.Config{o.r.ClassNamespace: {}}},
-		// Watched for Proxmox VE HA, which takes part only for control-plane VMs.
-		&clusterv1.Machine{}: {Label: labels.NewSelector().Add(*controlPlane)},
-		&corev1.ConfigMap{}:  {Namespaces: configMaps, Label: labels.NewSelector().Add(*ofClass)},
+		&corev1.ConfigMap{}:       {Namespaces: configMaps, Label: labels.NewSelector().Add(*ofClass)},
 	}
 	// Only the chart's own webhook configurations, which is also all the controller may list.
 	cached[&admissionv1.ValidatingWebhookConfiguration{}] = cache.ByObject{Field: fields.OneTermEqualSelector("metadata.name", provisioner.ValidatingWebhookName)}
@@ -789,8 +783,8 @@ func (o *controllerOptions) newManager(scheme *runtime.Scheme, extensions *serve
 		},
 		// Secrets are read directly: caching them would mean watching every Secret in the
 		// management cluster, and the same goes for the autoscalers' ServiceAccounts and
-		// RoleBindings. Machines too: the cache holds only control-plane ones, and every Machine is
-		// counted while a cluster is deleted.
+		// RoleBindings. Machines too: every Machine is counted while a cluster is deleted, which
+		// must be live. The watches' lists that only inform read the cache itself.
 		Client: client.Options{Cache: &client.CacheOptions{DisableFor: []client.Object{
 			&corev1.Secret{}, &clusterv1.Machine{}, &corev1.ServiceAccount{}, &rbacv1.RoleBinding{},
 		}}},
@@ -1045,7 +1039,6 @@ func (o *controllerOptions) addUpgrader(mgr manager.Manager, c *proxmox.Client, 
 		Reader:    mgr.GetAPIReader(),
 		Namespace: o.r.ClassNamespace,
 		Interval:  templateRequestsInterval,
-		Now:       time.Now,
 	}
 	if err := mgr.Add(requests); err != nil {
 		return fmt.Errorf("the template requests: %w", err)
@@ -1120,7 +1113,7 @@ func (o *controllerOptions) addEtcd(mgr manager.Manager, c *proxmox.Client, remo
 // storage nearly full.
 func (o *controllerOptions) addWatches(mgr manager.Manager, remotes *provisioner.Remotes, c *proxmox.Client, holds *provisioner.AddressHolds) error {
 	rolls := &provisioner.RollWatch{
-		Client: mgr.GetClient(), Reader: mgr.GetAPIReader(), ClassNamespace: o.r.ClassNamespace, APIs: remotes, Events: mgr.GetEventRecorder("kubehenge"),
+		Client: mgr.GetClient(), Reader: mgr.GetAPIReader(), Cache: mgr.GetCache(), ClassNamespace: o.r.ClassNamespace, APIs: remotes, Events: mgr.GetEventRecorder("kubehenge"),
 		Interval: time.Minute, StallAfter: o.r.StallAfter,
 	}
 	if err := mgr.Add(rolls); err != nil {
@@ -1134,7 +1127,7 @@ func (o *controllerOptions) addWatches(mgr manager.Manager, remotes *provisioner
 		return fmt.Errorf("the certificate watch: %w", err)
 	}
 	vms := &provisioner.VMWatch{
-		Client: mgr.GetClient(), Reader: mgr.GetAPIReader(), ClassNamespace: o.r.ClassNamespace, WorkloadPool: o.r.WorkloadPool,
+		Client: mgr.GetClient(), Reader: mgr.GetAPIReader(), Cache: mgr.GetCache(), ClassNamespace: o.r.ClassNamespace, WorkloadPool: o.r.WorkloadPool,
 		Proxmox: c, Workloads: remotes, Events: mgr.GetEventRecorder("kubehenge"),
 		Interval: vmWatchInterval, Holds: holds,
 	}
@@ -1145,7 +1138,7 @@ func (o *controllerOptions) addWatches(mgr manager.Manager, remotes *provisioner
 		return fmt.Errorf("the VM watch: %w", err)
 	}
 	etcd := &provisioner.EtcdWatch{
-		Client: mgr.GetClient(), Reader: mgr.GetAPIReader(), ClassNamespace: o.r.ClassNamespace, Proxmox: c, APIs: remotes, Workload: remotes.Workload,
+		Client: mgr.GetClient(), Reader: mgr.GetAPIReader(), Cache: mgr.GetCache(), ClassNamespace: o.r.ClassNamespace, Proxmox: c, APIs: remotes, Workload: remotes.Workload,
 		Talos: provisioner.DialTalos, Events: mgr.GetEventRecorder("kubehenge"), Interval: etcdWatchInterval,
 	}
 	if err := mgr.Add(etcd); err != nil {

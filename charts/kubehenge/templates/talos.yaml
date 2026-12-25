@@ -4,7 +4,7 @@
 Placeholder tags: the controller's patch selects the template of the Talos release each machine
 boots. Talos has no cloud-init for capmox to wait for, only the guest agent baked into its disk.
 */}}
-{{- $machineSpec := include "kubehenge.proxmoxMachineSpec" (dict "tags" (list "kubehenge") "serviceJoins" true) }}
+{{- $machineSpec := include "kubehenge.proxmoxMachineSpec" (dict "tags" (list "kubehenge") "bootstrapStorage" .Values.proxmox.bootstrapStorage "serviceJoins" true) }}
 {{- $controlPlaneSpec := include "kubehenge.talosControlPlaneSpec" . }}
 {{- $workerSpec := include "kubehenge.talosWorkerSpec" . }}
 {{- $clusterName := include "kubehenge.hashedName" (dict "name" $class "spec" $clusterSpec) }}

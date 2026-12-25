@@ -14,11 +14,13 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/tools/events"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -48,6 +50,9 @@ const (
 	fsyncQuantileRank = 0.99
 	// etcdMetricsTimeout bounds one member's reading.
 	etcdMetricsTimeout = 20 * time.Second
+	// etcdLatencyDeadline bounds a cluster's whole look: its members are read at once, so one
+	// member's time plus what the cluster's own reads take.
+	etcdLatencyDeadline = etcdMetricsTimeout + 5*time.Second
 	// etcdLatencySuffix ends the condition's message: why it matters and what to do.
 	etcdLatencySuffix = " etcd needs local SSD or NVMe storage. Ceph and NFS add latency to every write. Move the control-plane disks (storage variable), or the machines to faster storage."
 )
@@ -113,23 +118,44 @@ func (d *EtcdDialer) WALFsync(ctx context.Context, cluster *clusterv1.Cluster) (
 		d.Remotes.forget(cluster)
 		return nil, err
 	}
-	var out []MemberFsync
-	var errs []error
-	var seen []string
+	reads := make([]memberRead, len(pods))
 	for i := range pods {
 		namespace, name := pods[i].Namespace, pods[i].Name
-		dial := func(context.Context) (net.Conn, error) {
+		reads[i] = memberRead{name, func(context.Context) (net.Conn, error) {
 			return portForward(workload.config, namespace, name, etcdPort)
-		}
-		seen = append(seen, name)
-		buckets, err := memberFsync(ctx, dial, tlsConfig)
-		if err != nil {
-			errs = append(errs, fmt.Errorf("member %s: %w", name, err))
+		}}
+	}
+	return d.readMembers(ctx, cluster.UID, reads, tlsConfig)
+}
+
+// memberRead is one member to read: its name and how to reach it.
+type memberRead struct {
+	name string
+	dial func(context.Context) (net.Conn, error)
+}
+
+// readMembers reads the members at once, each within etcdMetricsTimeout of its own, so that slow
+// members do not use up the time of the others. It returns those read, with what failed.
+func (d *EtcdDialer) readMembers(ctx context.Context, uid types.UID, reads []memberRead, tlsConfig *tls.Config) ([]MemberFsync, error) {
+	buckets := make([][]fsyncBucket, len(reads))
+	failed := make([]error, len(reads))
+	var wg sync.WaitGroup
+	for i, r := range reads {
+		wg.Go(func() { buckets[i], failed[i] = memberFsync(ctx, r.dial, tlsConfig) })
+	}
+	wg.Wait()
+	var out []MemberFsync
+	var errs []error
+	seen := make([]string, len(reads))
+	for i, r := range reads {
+		seen[i] = r.name
+		if failed[i] != nil {
+			errs = append(errs, fmt.Errorf("member %s: %w", r.name, failed[i]))
 			continue
 		}
-		out = append(out, d.windows.observe(cluster.UID, name, buckets))
+		out = append(out, d.windows.observe(uid, r.name, buckets[i]))
 	}
-	d.windows.retain(cluster.UID, time.Now(), seen)
+	d.windows.retain(uid, time.Now(), seen)
 	return out, errors.Join(errs...)
 }
 
@@ -258,7 +284,7 @@ func (*EtcdLatencyWatch) NeedLeaderElection() bool { return true }
 // Start implements manager.Runnable.
 func (w *EtcdLatencyWatch) Start(ctx context.Context) error {
 	return every(ctx, w.Interval, func(ctx context.Context) {
-		eachCluster(ctx, w.Client, w.ClassNamespace, "etcd-latency-watch", w.watch)
+		eachClusterBounded(ctx, w.Client, w.ClassNamespace, "etcd-latency-watch", roundWorkers, etcdLatencyDeadline, w.watch)
 	})
 }
 
@@ -276,7 +302,7 @@ func (w *EtcdLatencyWatch) watch(ctx context.Context, c *clusterv1.Cluster) erro
 		return nil
 	}
 	cond := EtcdLatencyConditionOf(members)
-	if cond == nil && slices.ContainsFunc(members, func(m MemberFsync) bool { return m.Syncs < etcdFsyncSamples }) {
+	if cond == nil && (err != nil || slices.ContainsFunc(members, func(m MemberFsync) bool { return m.Syncs < etcdFsyncSamples })) {
 		if err != nil {
 			return fmt.Errorf("reading some etcd members of %s: %w", c.Name, err)
 		}

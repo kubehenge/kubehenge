@@ -276,8 +276,8 @@ func TestPackageChecksumIsChecked(t *testing.T) {
 func TestWriteRepoMetadataReadsBack(t *testing.T) {
 	t.Parallel()
 	repo := newFixtureRepo(t, false,
-		fixturePackage{name: "app", version: "1", release: "1", requires: []string{"libx"}, content: "rpm"},
-		fixturePackage{name: "libx", version: "2", release: "1", content: "rpm"},
+		fixturePackage{name: "app", version: "1", release: "1", requires: []string{"libx"}, content: "app rpm"},
+		fixturePackage{name: "libx", version: "2", release: "1", content: "libx rpm"},
 	)
 	src := &Sources{HTTP: http.DefaultClient}
 	pkgs, err := src.readRepo(context.Background(), repo.repo)
@@ -285,6 +285,9 @@ func TestWriteRepoMetadataReadsBack(t *testing.T) {
 		t.Fatal(err)
 	}
 	root := t.TempDir()
+	if err = src.stageEntries(context.Background(), pkgs); err != nil {
+		t.Fatal(err)
+	}
 	lists, err := src.stageFilelists(context.Background(), pkgs)
 	if err != nil {
 		t.Fatal(err)
@@ -296,7 +299,7 @@ func TestWriteRepoMetadataReadsBack(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	back, err := parsePrimary(&rpmRepo{id: "medium"}, primary)
+	back, err := parsePrimary(&rpmRepo{id: "medium"}, primary, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -305,6 +308,28 @@ func TestWriteRepoMetadataReadsBack(t *testing.T) {
 	}
 	if strings.Contains(string(primary), "elsewhere.example") {
 		t.Error("the medium's list points to the repository it was made from")
+	}
+}
+
+func TestStageEntriesFillsOnlyThePackagesKept(t *testing.T) {
+	t.Parallel()
+	repo := newFixtureRepo(t, false,
+		fixturePackage{name: "bash", version: "5", release: "1", content: "bash rpm"},
+		fixturePackage{name: "other", version: "1", release: "1", content: "other rpm"},
+	)
+	src := &Sources{HTTP: http.DefaultClient}
+	pkgs, err := src.readRepo(context.Background(), repo.repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pkgs[0].raw != "" || pkgs[1].raw != "" {
+		t.Fatal("the package list kept entries before any package was chosen")
+	}
+	if err = src.stageEntries(context.Background(), pkgs[:1]); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(pkgs[0].raw, "<name>bash</name>") || pkgs[1].raw != "" {
+		t.Errorf("entries are %q and %q", pkgs[0].raw, pkgs[1].raw)
 	}
 }
 
@@ -320,6 +345,9 @@ func TestFilelistsKeepOnlyThePackagesKept(t *testing.T) {
 		t.Fatal(err)
 	}
 	kept := pkgs[:1]
+	if err = src.stageEntries(context.Background(), kept); err != nil {
+		t.Fatal(err)
+	}
 	lists, err := src.stageFilelists(context.Background(), kept)
 	if err != nil {
 		t.Fatal(err)
@@ -402,7 +430,7 @@ func TestParsePrimaryReadsZstd(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, err := parsePrimary(&rpmRepo{id: "epel"}, enc.EncodeAll([]byte(plain), nil))
+	got, err := parsePrimary(&rpmRepo{id: "epel"}, enc.EncodeAll([]byte(plain), nil), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

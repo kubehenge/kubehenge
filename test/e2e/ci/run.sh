@@ -109,7 +109,7 @@ fi
 if [ "${test}" = two-nodes ]; then
     : "${KUBEHENGE_E2E_NODES:?}" "${KUBEHENGE_E2E_SHARED_STORAGE:?}"
     TF_VAR_proxmox_nodes=$(printf '%s' "${KUBEHENGE_E2E_NODES}" | jq -Rc 'split(",")')
-    export TF_VAR_proxmox_nodes TF_VAR_datastore="${KUBEHENGE_E2E_SHARED_STORAGE}"
+    export TF_VAR_proxmox_nodes TF_VAR_datastore="${KUBEHENGE_E2E_SHARED_STORAGE}" KUBEHENGE_E2E_BOOTSTRAP_STORAGE="${KUBEHENGE_E2E_SHARED_STORAGE}"
     # The second node's address, which its certificate lists and the cluster's CA signs once it has joined.
     export KUBEHENGE_E2E_API_FALLBACK_URL=https://172.21.99.4:8006
     TF_VAR_proxmox_fallback_endpoints=$(jq -cn --arg u "${KUBEHENGE_E2E_API_FALLBACK_URL}" '[$u]')

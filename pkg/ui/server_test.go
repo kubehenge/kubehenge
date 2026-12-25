@@ -118,6 +118,8 @@ type fakeAccounts struct {
 	accessControlErr error
 	// nodeReads counts the listings of the nodes.
 	nodeReads int
+	// poolReads counts the listings of a pool's members.
+	poolReads int
 }
 
 func (f *fakeAccounts) CheckAccessControl(context.Context, *pve.Ticket) error {
@@ -458,6 +460,7 @@ func (f *fakeAccounts) VMs(context.Context, *pve.Ticket) ([]pve.Member, error) {
 func (f *fakeAccounts) PoolMembers(context.Context, *pve.Ticket, string) ([]pve.Member, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.poolReads++
 	members := slices.Clone(f.members)
 	for i := range members {
 		members[i].Tags = ""

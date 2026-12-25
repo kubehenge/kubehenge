@@ -41,8 +41,8 @@ K3S_CONTROL_PLANE_SHA256=0bc90f349c46f3c11f8451082d4433f8b71c0569eb21d4f1a792372
 TALOS_BOOTSTRAP=v0.7.0
 TALOS_BOOTSTRAP_SHA256=0a46d57902fa63a9ad47d986f26596bd93c8a82b0ca6af8bc89753f9a65eabd8
 # renovate: datasource=github-release-attachments depName=kubehenge/cluster-api-control-plane-provider-talos
-TALOS_CONTROL_PLANE=v0.6.0
-TALOS_CONTROL_PLANE_SHA256=806f88d687dd87862004aee1a557d8a7974df7bdb6bfb28f1f44e7ec7f1a2092
+TALOS_CONTROL_PLANE=v0.6.1
+TALOS_CONTROL_PLANE_SHA256=94f68dbec9d158b27bdff48f3bd5f5bc2a98f5db5e970117b3322dafe9055797
 # renovate: datasource=github-release-attachments depName=cert-manager/cert-manager
 CERT_MANAGER=v1.22.0
 CERT_MANAGER_SHA256=176cc64b25b0fe068bc2e5f474d29e0e2f11114d1cc9e313dd5e5035be48cf1c
