@@ -23,14 +23,15 @@ func TestSplit(t *testing.T) {
 	}
 }
 
-func TestTheBanOnAllowedIsKept(t *testing.T) {
+func TestReadOnly(t *testing.T) {
 	t.Parallel()
-	f := newFixture(t)
-	if err := f.open(t).ForbidAllowed(t.Context(), true); err != nil {
-		t.Fatal(err)
+	for value, want := range map[string]bool{"true": true, "": true, "flase": true, "False": true, "false": false} {
+		if ReadOnly(map[string]string{ReadOnlyAnnotation: value}) != want {
+			t.Errorf("%q: want %v", value, want)
+		}
 	}
-	if forbidden, err := f.open(t).NoAllowed(t.Context()); err != nil || !forbidden {
-		t.Fatal(forbidden, err)
+	if ReadOnly(nil) {
+		t.Error("no mark")
 	}
 }
 

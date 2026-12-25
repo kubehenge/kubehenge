@@ -535,7 +535,7 @@ func (s *Server) view(c *clusterv1.Cluster, pool string, privs pve.Privileges, m
 		CreatedBy:          c.Annotations[createdBy],
 		AutoUpgraded:       c.Annotations[autoUpgraded],
 		Deleting:           !c.DeletionTimestamp.IsZero(),
-		AssistantsReadOnly: c.Annotations[assist.ReadOnlyAnnotation] == "true",
+		AssistantsReadOnly: assist.ReadOnly(c.Annotations),
 		Phase:              c.Status.Phase,
 		Available:          meta.IsStatusConditionTrue(c.Status.Conditions, clusterv1.AvailableCondition),
 		Conditions:         []conditionView{},
