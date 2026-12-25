@@ -59,7 +59,7 @@ func (s *Settings) keepsPlaced(placed []string, p *problems) {
 	case m.member == 0:
 		p.addf("Proxmox VE nodes: %s stays on %s, where the backup volume is.", MemberName(0), m.from)
 	case held(m.from) <= 1:
-		p.addf("Proxmox VE nodes: %s stays on %s, where its VM runs. %s holds only %s.", MemberName(m.member), m.from, m.from, MemberName(m.member))
+		p.addf("Proxmox VE nodes: %s stays on %s. A move needs a node holding several management nodes.", MemberName(m.member), m.from)
 	case held(m.to) > 0:
 		p.addf("Proxmox VE nodes: %s already holds a management node.", m.to)
 	}

@@ -30,7 +30,7 @@ func TestAMemberStaysOnItsNodeUnlessOneMovesToAnEmptyNode(t *testing.T) {
 		"unchanged":             {[]string{"a", "b", "c"}, []string{"a", "b", "c"}, ""},
 		"a doubled list":        {[]string{"a", "b", "a"}, []string{"a", "b", "a"}, ""},
 		"first member moves":    {[]string{"b", "b", "a"}, []string{"a", "b", "a"}, "kubehenge-cp-0 stays on a, where the backup volume is."},
-		"a sole member moves":   {[]string{"a", "d", "c"}, []string{"a", "b", "c"}, "kubehenge-cp-1 stays on b, where its VM runs. b holds only kubehenge-cp-1."},
+		"a sole member moves":   {[]string{"a", "d", "c"}, []string{"a", "b", "c"}, "kubehenge-cp-1 stays on b. A move needs a node holding several management nodes."},
 		"move off the double":   {[]string{"a", "b", "c"}, []string{"a", "b", "a"}, ""},
 		"move onto a holder":    {[]string{"a", "b", "b"}, []string{"a", "b", "a"}, "b already holds a management node."},
 		"two moves":             {[]string{"a", "c", "c"}, []string{"a", "b", "a"}, "One management node moves at a time."},

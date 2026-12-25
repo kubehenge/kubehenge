@@ -103,7 +103,7 @@ On the Administration page, the **Management cluster** section shows the setting
 - upgrades each Cluster API provider through the Cluster API Operator, and Kubehenge's ClusterClasses and controller
 - puts back anything that drifted from the settings
 
-The same page can add nodes to the management cluster, after the ones it has. A management node stays on the Proxmox VE node its VM is on. Two changes are accepted: one node per apply, never the first, moves while running from a host with several to one with none, and a node that left the Proxmox VE cluster is replaced ([steps](troubleshooting.md#a-proxmox-ve-node-of-the-management-cluster-is-gone)).
+The same page can add nodes to the management cluster, after the ones it has. A management node stays on the Proxmox VE node its VM is on. Two changes are accepted. One management node per apply, never the first, can move while running from a Proxmox VE node with several to one with none. A management node whose Proxmox VE node left the cluster is replaced ([steps](troubleshooting.md#a-proxmox-ve-node-of-the-management-cluster-is-gone)).
 
 #### Duration and failures
 
