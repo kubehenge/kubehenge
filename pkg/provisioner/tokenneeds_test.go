@@ -57,7 +57,7 @@ func TestControllerGrantNamesTheModulesRoles(t *testing.T) {
 		t.Errorf("grant %q, want %q", got, want)
 	}
 	state := TokenState{Name: "Controller", Problem: TokenPrivileges, Missing: []Need{{"/access/realm/pve", PrivRealmAllocateUser}}, Grant: got}
-	want := "Controller token lacks Realm.AllocateUser on /access/realm/pve. Grant " + got + " under Datacenter, Permissions."
+	want := "Controller token lacks Realm.AllocateUser on /access/realm/pve. Grant " + got + " under Datacenter, Permissions. Or apply the management cluster again."
 	if msg := state.Message(); msg != want {
 		t.Errorf("message %q, want %q", msg, want)
 	}

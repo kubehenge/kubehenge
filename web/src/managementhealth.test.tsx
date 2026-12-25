@@ -405,7 +405,7 @@ describe("the management cluster's health", () => {
               {
                 name: "Controller",
                 problem: "Privileges",
-                message: `Controller token lacks a privilege. Grant ${grant} under Datacenter, Permissions.`,
+                message: `Controller token lacks a privilege. Grant ${grant} under Datacenter, Permissions. Or apply the management cluster again.`,
               },
             ],
           },
@@ -418,6 +418,6 @@ describe("the management cluster's health", () => {
     const list = screen.getByRole("list", { name: "Problems" });
     expect(list).toHaveTextContent(grant);
     expect(list).not.toHaveTextContent("the token's user");
-    expect(list.textContent.includes("Or apply the management cluster again.")).toBe(tc.offered);
+    expect(list.textContent.split("Or apply the management cluster again.")).toHaveLength(tc.offered ? 2 : 1);
   });
 });

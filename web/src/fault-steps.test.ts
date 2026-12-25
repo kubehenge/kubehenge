@@ -53,7 +53,7 @@ describe("a fault's step", () => {
     const fetched = "curl -fsSLO https://github.com/kubehenge/kubehenge/releases/latest/download/install.sh";
     const install = "sh install.sh --upgrade --proxmox-ca /etc/pve/pve-root-ca.pem";
     expect(caFix().command).toBe([fetched, install].join("\n"));
-    expect(caFix().remedy).toBe("On the Proxmox VE node that runs the appliance, as root:");
+    expect(caFix().remedy).toBe("If Proxmox VE's own CA is not trusted, run as root on the appliance's node:");
   });
 
   it("gives nothing for a fault Kubehenge has no fix for", () => {

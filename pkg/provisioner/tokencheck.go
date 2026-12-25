@@ -96,7 +96,12 @@ func (s *TokenState) Message() string {
 		if s.Grant != "" {
 			grant = s.Grant
 		}
-		return fmt.Sprintf("%s token lacks %s. Grant %s under Datacenter, Permissions.", who, strings.Join(needs, ", "), grant)
+		advice := fmt.Sprintf("%s token lacks %s. Grant %s under Datacenter, Permissions.", who, strings.Join(needs, ", "), grant)
+		// A privilege removed from the granted role itself only comes back with the module.
+		if s.Grant != "" {
+			advice += " Or apply the management cluster again."
+		}
+		return advice
 	default:
 		return fmt.Sprintf("%s token could not be tested: %s.", who, s.Error)
 	}
