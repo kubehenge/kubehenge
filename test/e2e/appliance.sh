@@ -693,6 +693,11 @@ if [ -n "${KUBEHENGE_E2E_DEAD_HOST:-}" ]; then
         setup_status
         jq -e --arg n "${cp1}" '.managementMembers | any(.name == $n and .removed == true)' "${work}/body" > /dev/null
     }
+    # Kubernetes calls the killed node ready for some 40 seconds, and the check refuses while it does.
+    one_member_lost() {
+        expect 200 "the management cluster's health" request "${work}/admin.jar" "${ui}/api/setup/health"
+        jq -e '.etcd.members == 3 and .etcd.healthy == 2' "${work}/body" > /dev/null
+    }
     pve2_offline() {
         pvesh get /nodes --output-format json | jq -e '.[] | select(.node == "pve2" and .status == "offline")' > /dev/null
     }
@@ -742,6 +747,7 @@ if [ -n "${KUBEHENGE_E2E_DEAD_HOST:-}" ]; then
     expect 200 "the interface while pve2 is offline" request "${work}/admin.jar" "${ui}/api/setup"
     body_is ".managementMembers | all(.name != \"${cp1}\" or .removed != true)" "the interface calls pve2 removed while it is only offline"
 
+    until_true 300 "the management cluster's etcd to show ${cp1} lost" one_member_lost
     pvecm delnode pve2
     until_true 120 "the interface to show ${cp1} on a removed node" removed_member
     check_nodes '["pve"]'
