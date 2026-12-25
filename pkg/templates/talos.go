@@ -95,7 +95,7 @@ func TalosRunsKubernetes(talos, kubernetes string) error {
 		return err
 	}
 	if minor > newest {
-		return fmt.Errorf("kubernetes %s is newer than Kubehenge runs on Talos, at most 1.%d", kubernetes, newest)
+		return fmt.Errorf("kubernetes %s is too new, Kubehenge runs up to 1.%d on Talos", kubernetes, newest)
 	}
 	return nil
 }
