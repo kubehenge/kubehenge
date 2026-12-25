@@ -776,10 +776,11 @@ if [ -n "${KUBEHENGE_E2E_DEAD_HOST:-}" ]; then
     ip route del blackhole 172.21.99.4/32
 fi
 
-# Nothing here depends on the way out or on a recreation, so the plain lane alone runs it.
+# Nothing here depends on the way out or on a recreation, so the plain lane alone runs it. The dead
+# host's lane has replaced a VM already, and its one node left has no memory to spare.
 step "a management VM deleted and made again: the backup volume keeps its snapshots"
-if [ -n "${KUBEHENGE_E2E_EGRESS:-}${KUBEHENGE_E2E_RECREATE:-}" ]; then
-    echo "skipped: the plain appliance lane covers it, and this lane's way out or recreation does not change it"
+if [ -n "${KUBEHENGE_E2E_EGRESS:-}${KUBEHENGE_E2E_RECREATE:-}${KUBEHENGE_E2E_DEAD_HOST:-}" ]; then
+    echo "skipped: the plain appliance lane covers it, and nothing this lane adds changes it"
 else
     jq -r '[.[].key | select(startswith("management/etcd/"))] | sort | .[]' "${work}/volume-list" > "${work}/volume-before"
     pvesh get /cluster/resources --type vm --output-format json |
