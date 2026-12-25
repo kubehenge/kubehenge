@@ -730,7 +730,8 @@ describe("health page", () => {
     });
     render(<HealthView cluster={cluster} />);
 
-    expect((await screen.findAllByText(message)).length).toBeGreaterThan(0);
+    const shown = await screen.findAllByText(message);
+    expect(shown.length).toBeGreaterThan(0);
     expect(screen.queryByRole("button", { name: "Restore Secrets…" })).not.toBeInTheDocument();
   });
 
