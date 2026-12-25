@@ -537,7 +537,10 @@ func clusterKeys(ctx context.Context, c client.Client, cluster *clusterv1.Cluste
 	switch {
 	case err == nil:
 		if len(s.Data[BackupKeysKeyRepository]) == 0 || len(s.Data[BackupKeysKeySSEC]) != sseCKeyBytes || len(s.Data[BackupKeysKeyEtcd]) == 0 {
-			return nil, fmt.Errorf("the Secret %s holds no backup keys of the cluster", BackupKeysSecretName(cluster.Name))
+			return nil, &KeysGoneError{
+				Secret: BackupKeysSecretName(cluster.Name), What: "the cluster's backup keys",
+				Loss: "Its backups cannot be read without it", Unreadable: true,
+			}
 		}
 		return s, markKeysMade(ctx, c, cluster)
 	case !apierrors.IsNotFound(err):
