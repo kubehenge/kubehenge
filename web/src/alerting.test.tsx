@@ -158,7 +158,7 @@ describe("a cluster's monitoring options", () => {
     render(<App />);
 
     await user.click(await screen.findByRole("button", { name: "Edit monitoring" }));
-    const dialog = screen.getByRole("form", { name: "Edit monitoring" });
+    const dialog = screen.getByRole("dialog", { name: "Edit monitoring" });
     expect(within(dialog).getByRole("button", { name: "Add to plan" })).toHaveAttribute("aria-disabled", "true");
     await user.click(within(dialog).getByLabelText("Slack"));
     expect(within(dialog).getByRole("button", { name: "Add to plan" })).toBeEnabled();
@@ -210,7 +210,7 @@ describe("a cluster's monitoring options", () => {
     render(<App />);
 
     await user.click(await screen.findByRole("switch", { name: "Monitoring" }));
-    expect(screen.queryByRole("form")).not.toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     const row = screen.getByRole("row", { name: /^Monitoring/u });
     await waitFor(() => expect(row).toHaveTextContent("The volumes of Prometheus and Alertmanager stay."));
   });

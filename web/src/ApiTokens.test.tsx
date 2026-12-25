@@ -29,7 +29,7 @@ describe("api tokens", () => {
 
     await user.click(screen.getByRole("button", { name: "Create token…" }));
     const create = screen.getByRole("dialog");
-    expect(within(create).getByText("Holds none until granted in Proxmox VE.")).toBeInTheDocument();
+    expect(within(create).getByText("Starts with no rights. Grant them in Proxmox VE.")).toBeInTheDocument();
     await user.type(within(create).getByLabelText("Name"), "new");
     await user.click(within(create).getByRole("button", { name: "Create" }));
     const secret = await screen.findByRole("dialog", { name: "Token dev@pve!new" });

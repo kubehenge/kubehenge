@@ -158,6 +158,8 @@ type demoCluster struct {
 	Unsynced bool `json:"unsynced"`
 	// Paused is a cluster whose reconciling is paused.
 	Paused bool `json:"paused"`
+	// EtcdSnapshotAgoMinutes, when set, is how long ago its last etcd snapshot was taken.
+	EtcdSnapshotAgoMinutes int `json:"etcdSnapshotAgoMinutes"`
 	// Conditions are what Kubehenge's controller has noted on the cluster.
 	Conditions []demoNote `json:"conditions"`
 	// TalosHold is a Talos upgrade of the first control-plane node that a disruption budget holds.
@@ -332,7 +334,11 @@ func (f *demoFleet) etcdHealth() ([]client.Object, error) {
 			Spec:   clusterv1.MachineSpec{Version: "v1.37.1"},
 			Status: clusterv1.MachineStatus{NodeRef: clusterv1.MachineNodeReference{Name: name}},
 		})
-		f.members[managementPool] = append(f.members[managementPool], pve.Member{VMID: 100 + i, Node: hosts[i], Type: memberQEMU, Name: name})
+		node.Status.NodeInfo.OSImage = "Talos (" + templates.DefaultTalosVersion + ")"
+		f.members[managementPool] = append(f.members[managementPool], pve.Member{
+			VMID: 100 + i, Node: hosts[i], Type: memberQEMU, Name: name,
+			Status: vmRunning, CPU: 0.11 + float64(i)/20, Cores: 4, Memory: int64(3+i) * demoGiB, MaxMem: 8 * demoGiB, MaxDisk: 40 * demoGiB,
+		})
 		pod := demoPod(metav1.NamespaceSystem, "kube-apiserver-"+name, name, f.now.AddDate(0, 0, -30), "250m", "512Mi")
 		objects = append(objects, node, pod)
 	}
@@ -750,6 +756,8 @@ func (f *demoFleet) clusterVariables(d *demoCluster) []clusterv1.ClusterVariable
 	}
 	maps.Copy(vars, f.data.Settings)
 	vars[etcdVariable] = json.RawMessage(fmt.Sprintf(`{"quotaGiB":%d}`, provisioner.DefaultEtcdQuotaGiB))
+	// The class defaults snapshots on, as a real cluster has them.
+	vars["etcdSnapshots"] = json.RawMessage(`{"enabled":true,"schedule":"0 */12 * * *","keep":14}`)
 	if d.Distribution == templates.Talos {
 		vars[provisioner.TalosVersionVariable] = json.RawMessage(`"` + templates.DefaultTalosVersion + `"`)
 	} else {
@@ -836,14 +844,18 @@ func (f *demoFleet) cluster(d *demoCluster, created time.Time) *clusterv1.Cluste
 		},
 	}
 	c.Annotations[provisioner.EtcdStatusAnnotation] = f.etcdStatus(d)
+	taken := f.now.Add(-time.Duration(d.EtcdSnapshotAgoMinutes) * time.Minute)
+	if d.EtcdSnapshotAgoMinutes > 0 {
+		c.Annotations[provisioner.EtcdSnapshotAnnotation] = fmt.Sprintf(`{"name":"etcd-%s.db.age","time":%q}`, taken.UTC().Format("20060102T150405Z"), taken.UTC().Format(time.RFC3339))
+	}
 	since := metav1.NewTime(created.Add(9 * time.Minute))
-	upToDateCP, upToDateWorkers := cp, workers
+	upToDateCP, upToDateWorkers, readyWorkers := cp, workers, workers
 	reconciled := metav1.Condition{
 		Type: clusterv1.ClusterTopologyReconciledCondition, Status: metav1.ConditionTrue, Reason: clusterv1.ClusterTopologyReconcileSucceededReason, LastTransitionTime: since,
 	}
 	if u := d.Upgrade; u != nil {
 		started := f.now.Add(-14 * time.Minute)
-		upToDateWorkers = workers - 1
+		upToDateWorkers, readyWorkers = workers-1, workers-1
 		reconciled = metav1.Condition{
 			Type: clusterv1.ClusterTopologyReconciledCondition, Status: metav1.ConditionFalse, Reason: clusterv1.ClusterTopologyReconciledClusterUpgradingReason,
 			Message: "Cluster is upgrading to " + d.Version, LastTransitionTime: metav1.NewTime(started),
@@ -870,6 +882,11 @@ func (f *demoFleet) cluster(d *demoCluster, created time.Time) *clusterv1.Cluste
 		{Type: provisioner.KubehengeReadyCondition, Status: metav1.ConditionTrue, Reason: clusterv1.ReadyReason, LastTransitionTime: since},
 		reconciled,
 	}
+	if d.EtcdSnapshotAgoMinutes > 0 {
+		conditions = append(conditions, metav1.Condition{
+			Type: provisioner.EtcdSnapshotCondition, Status: metav1.ConditionTrue, Reason: "Taken", LastTransitionTime: metav1.NewTime(taken),
+		})
+	}
 	if d.VMsMissing {
 		conditions = append(conditions, metav1.Condition{
 			Type: provisioner.VMsMissingCondition, Status: metav1.ConditionTrue, Reason: provisioner.VMsMissingReason,
@@ -885,7 +902,7 @@ func (f *demoFleet) cluster(d *demoCluster, created time.Time) *clusterv1.Cluste
 			DesiredReplicas: &cp, Replicas: &cp, ReadyReplicas: &cp, AvailableReplicas: &cp, UpToDateReplicas: &upToDateCP,
 		},
 		Workers: &clusterv1.WorkersStatus{
-			DesiredReplicas: &workers, Replicas: &workers, ReadyReplicas: &workers, AvailableReplicas: &workers, UpToDateReplicas: &upToDateWorkers,
+			DesiredReplicas: &workers, Replicas: &workers, ReadyReplicas: &readyWorkers, AvailableReplicas: &readyWorkers, UpToDateReplicas: &upToDateWorkers,
 		},
 	}
 	c.Status.Conditions = append(c.Status.Conditions, f.heldConditions(d)...)
@@ -967,15 +984,16 @@ func demoControlPlaneObject(d *demoCluster, created time.Time) *unstructured.Uns
 
 func (f *demoFleet) workerPool(d *demoCluster, created time.Time) *clusterv1.MachineDeployment {
 	replicas := d.Workers
-	upToDate := replicas
+	upToDate, ready := replicas, replicas
 	conditions := []metav1.Condition{{
 		Type: clusterv1.AvailableCondition, Status: metav1.ConditionTrue, Reason: clusterv1.MachineDeploymentAvailableReason, LastTransitionTime: metav1.NewTime(created),
 	}}
 	if d.Upgrade != nil {
 		upToDate--
+		ready--
 		conditions = append(conditions, metav1.Condition{
 			Type: clusterv1.MachineDeploymentRollingOutCondition, Status: metav1.ConditionTrue, Reason: clusterv1.MachineDeploymentRollingOutReason,
-			Message: fmt.Sprintf("Rolling out %d of %d workers", replicas-upToDate, replicas), LastTransitionTime: metav1.NewTime(f.now.Add(-6 * time.Minute)),
+			Message: fmt.Sprintf("Rolling out %d not up-to-date replicas\n* Version %s is required", replicas-upToDate, d.Version), LastTransitionTime: metav1.NewTime(f.now.Add(-6 * time.Minute)),
 		})
 	}
 	return &clusterv1.MachineDeployment{
@@ -983,7 +1001,7 @@ func (f *demoFleet) workerPool(d *demoCluster, created time.Time) *clusterv1.Mac
 		Labels: map[string]string{clusterv1.ClusterNameLabel: d.Name, clusterv1.ClusterTopologyMachineDeploymentNameLabel: workerPool},
 		Spec:   clusterv1.MachineDeploymentSpec{ClusterName: d.Name, Replicas: &replicas},
 		Status: clusterv1.MachineDeploymentStatus{
-			Replicas: &replicas, ReadyReplicas: &replicas, AvailableReplicas: &replicas, UpToDateReplicas: &upToDate, Conditions: conditions,
+			Replicas: &replicas, ReadyReplicas: &ready, AvailableReplicas: &ready, UpToDateReplicas: &upToDate, Conditions: conditions,
 		},
 	}
 }
@@ -1015,6 +1033,7 @@ func (f *demoFleet) machine(d *demoCluster, role string, i int, created time.Tim
 		labels[clusterv1.MachineControlPlaneLabel] = ""
 	} else {
 		labels[clusterv1.ClusterTopologyMachineDeploymentNameLabel] = role
+		labels[clusterv1.MachineDeploymentNameLabel] = d.Name + "-" + role
 	}
 	name := fmt.Sprintf("%s-%s-%s", d.Name, role, demoSuffix(d.Name, role, i))
 	version, born := d.Version, created.Add(time.Duration(3+i)*time.Minute)
@@ -1064,6 +1083,7 @@ func (f *demoFleet) midRollout(m *clusterv1.Machine, i int) {
 		m.Status.Conditions = []metav1.Condition{
 			{Type: clusterv1.MachineReadyCondition, Status: metav1.ConditionFalse, Reason: "NotReady", Message: "Waiting for the node to join", LastTransitionTime: m.CreationTimestamp},
 			{Type: clusterv1.MachineInfrastructureReadyCondition, Status: metav1.ConditionTrue, Reason: clusterv1.ReadyReason, LastTransitionTime: metav1.NewTime(f.now.Add(-time.Minute))},
+			{Type: clusterv1.MachineUpToDateCondition, Status: metav1.ConditionTrue, Reason: clusterv1.ReadyReason, LastTransitionTime: m.CreationTimestamp},
 		}
 	case 1:
 		m.Finalizers = []string{clusterv1.MachineFinalizer}
@@ -1158,6 +1178,10 @@ func (f *demoFleet) workload(d *demoCluster, machines []*clusterv1.Machine) *Wor
 		_ = json.Unmarshal(d.WorkerNodes, &pool) // checked in demo-fleet.json by the tests
 	}
 	for i, m := range machines {
+		// A machine still booting has no node yet.
+		if m.Status.NodeRef.Name == "" {
+			continue
+		}
 		node := demoNode(m)
 		if d.Unsynced && i == len(machines)-1 {
 			node.Status.Addresses[0].Address = demoUnsyncedAddress
@@ -1171,19 +1195,7 @@ func (f *demoFleet) workload(d *demoCluster, machines []*clusterv1.Machine) *Wor
 		}
 		objects = append(objects, node)
 		leased = append(leased, node.Name)
-		for j, app := range []string{"api", "frontend", "cache"} {
-			if isControlPlane(m) && j > 0 {
-				break
-			}
-			ns := "apps"
-			if isControlPlane(m) {
-				ns, app = "kube-system", metricsServer
-			}
-			name := fmt.Sprintf("%s-%s", app, demoSuffix(d.Name, m.Name, j))
-			pod := demoPod(ns, name, m.Name, m.CreationTimestamp.Time, "500m", fmt.Sprintf("%dMi", 512*(1+(i+j)%3)))
-			pod.Labels = map[string]string{"k8s-app": app}
-			objects = append(objects, pod)
-		}
+		objects = append(objects, demoNodePods(d.Name, m, i)...)
 	}
 	objects = append(objects, f.settlingWarnings(d, machines)...)
 	alerts := "[]"
@@ -1202,21 +1214,31 @@ func (f *demoFleet) workload(d *demoCluster, machines []*clusterv1.Machine) *Wor
 	}
 }
 
+// demoNodePods are the pods on the i-th machine: a control plane's metrics-server, a worker's apps.
+func demoNodePods(cluster string, m *clusterv1.Machine, i int) []runtime.Object {
+	ns, apps := "apps", []string{"api", "frontend", "cache"}
+	if isControlPlane(m) {
+		ns, apps = "kube-system", []string{metricsServer}
+	}
+	pods := make([]runtime.Object, 0, len(apps))
+	for j, app := range apps {
+		name := fmt.Sprintf("%s-%s", app, demoSuffix(cluster, m.Name, j))
+		pod := demoPod(ns, name, m.Name, m.CreationTimestamp.Time, "500m", fmt.Sprintf("%dMi", 512*(1+(i+j)%3)))
+		pod.Labels = map[string]string{"k8s-app": app}
+		pods = append(pods, pod)
+	}
+	return pods
+}
+
 // settlingWarnings are the warnings an upgrade's new nodes and a node it replaced leave behind in the
 // cluster, and one that keeps repeating on a node that has been Ready a while.
 func (f *demoFleet) settlingWarnings(d *demoCluster, machines []*clusterv1.Machine) []runtime.Object {
 	if d.Upgrade == nil {
 		return nil
 	}
-	var joined, control *clusterv1.Machine
-	for _, m := range machines {
-		switch {
-		case isControlPlane(m) && control == nil:
-			control = m
-		case !isControlPlane(m) && joined == nil:
-			joined = m
-		}
-	}
+	// The control plane is the new node that has joined: the new worker has none yet.
+	control := machines[slices.IndexFunc(machines, isControlPlane)]
+	joined := control
 	warn := func(kind, namespace, name, reason, message string, ago time.Duration, count int32) *corev1.Event {
 		return &corev1.Event{
 			Namespace: namespace, Name: strings.ToLower(fmt.Sprintf("%s-%s.%s.%d", kind, name, reason, int(ago.Seconds()))),
@@ -1261,7 +1283,6 @@ func (f *demoFleet) settlingEvents(c *clusterv1.Cluster, d *demoCluster, machine
 		}
 	}
 	return []client.Object{
-		event("Machine", joined.Name, "SuccessfulSetNodeRef", joined.Name, corev1.EventTypeNormal, 2*time.Minute, 1),
 		event("Cluster", c.Name, "ControlPlaneUnhealthy",
 			"Waiting for control plane to pass preflight checks to continue reconciliation: [machine "+joined.Name+" does not have a node: condition is unknown (Waiting for node to be provisioned)]",
 			corev1.EventTypeWarning, 2*time.Minute, 25),
@@ -1608,6 +1629,19 @@ func (*demoAccounts) VMMACs(context.Context, *pve.Ticket, string, int) ([]string
 }
 
 func (*demoAccounts) ManagementRuns(context.Context, *pve.Ticket) (bool, error) { return false, nil }
+
+func (a *demoAccounts) VMs(context.Context, *pve.Ticket) ([]pve.Member, error) {
+	var vms []pve.Member
+	for _, pool := range slices.Sorted(maps.Keys(a.fleet.members)) {
+		members := a.fleet.members[pool]
+		for i := range members {
+			m := members[i]
+			m.Pool = pool
+			vms = append(vms, m)
+		}
+	}
+	return vms, nil
+}
 
 func (a *demoAccounts) PoolMembers(_ context.Context, _ *pve.Ticket, pool string) ([]pve.Member, error) {
 	return a.fleet.members[pool], nil

@@ -23,80 +23,8 @@
   margin-inline: 20px;
 }
 
-.wizard.setup .wizard-steps {
-  overflow-x: auto;
-  display: flex;
-
-  margin: 0;
-  padding: 0;
-  border-block-end: 1px solid var(--line);
-
-  list-style: none;
-}
-
-.wizard.setup .wizard-steps .tab {
-  counter-increment: step;
-
-  display: flex;
-  flex: 1 1 0;
-  gap: 8px;
-  align-items: center;
-
-  min-inline-size: max-content;
-  padding: 12px 14px;
-  border: 0;
-  border-block-end: 2px solid transparent;
-  border-radius: 0;
-
-  color: var(--dim);
-  white-space: nowrap;
-
-  background: none;
-}
-
-.wizard.setup .wizard-steps .tab::before {
-  content: counter(step);
-
-  display: grid;
-  flex: none;
-  place-items: center;
-
-  inline-size: 20px;
-  block-size: 20px;
-  border: 1px solid var(--line-strong);
-  border-radius: 50%;
-
-  font-size: 0.75rem;
-}
-
-.wizard.setup .wizard-steps .tab[data-state="current"] {
-  border-block-end-color: var(--accent);
-  color: var(--text);
-}
-
-.wizard.setup .wizard-steps .tab[data-state="current"]::before {
-  border-color: var(--accent-fill);
-  color: var(--accent-text);
-  background: var(--accent-fill);
-}
-
-.wizard.setup .wizard-steps .tab[data-state="done"]::before {
-  content: "\2713";
-  border-color: var(--ok);
-  color: var(--ok);
-}
-
-.wizard.setup .wizard-steps .tab[data-state="error"] {
-  color: var(--error);
-}
-
-.wizard.setup .wizard-steps .tab[data-state="error"]::before {
-  content: "!";
-  border-color: var(--error);
-}
-
-.wizard.setup .wizard-steps .tab:disabled {
-  opacity: 0.5;
+.wizard.setup > .wizard-steps {
+  margin: 18px 20px 0;
 }
 
 .wizard-group {
@@ -187,6 +115,10 @@
 
 .wizard.setup h4 {
   margin-block: 14px 4px;
+}
+
+.wizard.setup .advanced-group > summary h4 {
+  margin-block: 0;
 }
 
 .choice-columns {
@@ -384,7 +316,7 @@
   display: grid;
   grid-template-columns: repeat(auto-fill, 15rem);
   gap: 8px 16px;
-  align-items: center;
+  align-items: start;
 
   padding-block-end: 10px;
 }
@@ -403,6 +335,45 @@
 
   .wizard.setup > :not(.field) {
     grid-column: 1 / -1;
+  }
+}
+
+/* Beside the rail of steps everything else keeps to the columns right of it. */
+@media (width >= 1280px) {
+  .wizard.setup {
+    display: grid;
+    grid-template-columns: 9.5rem minmax(0, 1fr);
+    gap: 0 36px;
+  }
+
+  .wizard.setup > * {
+    grid-column: 2;
+    margin-block-end: 18px;
+    margin-inline: 0 20px;
+  }
+
+  .wizard.setup > .wizard-steps {
+    grid-column: 1;
+    grid-row: 1 / span 99;
+    margin: 18px 0 0 20px;
+  }
+
+  .wizard.setup > .actions {
+    margin-block-end: 0;
+  }
+}
+
+@media (width >= 1600px) {
+  .wizard.setup {
+    grid-template-columns: 9.5rem repeat(2, minmax(0, 1fr));
+  }
+
+  .wizard.setup > :not(.field, .wizard-steps) {
+    grid-column: 2 / -1;
+  }
+
+  .wizard.setup > .field {
+    grid-column: auto;
   }
 }
 
@@ -426,32 +397,6 @@
   text-decoration: underline;
 }
 
-/* The defaults run as one block of pairs. */
-.wizard.setup .summary.dense {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 2px 20px;
-  color: var(--dim);
-}
-
-.wizard.setup .summary.dense > div {
-  display: flex;
-  gap: 6px;
-}
-
-/* From 1600px the pairs are the same two columns as the rows above, two pairs to a line. */
-@media (width >= 1600px) {
-  .wizard.setup .summary.dense {
-    display: grid;
-    grid-template-columns: repeat(2, 12rem minmax(0, 1fr));
-    gap: 2px 20px;
-  }
-
-  .wizard.setup .summary.dense > div {
-    display: contents;
-  }
-}
-
 /* Restore is a rare action, so it reads as a link beside the title. */
 .shell-setup .toolbar h2 + button {
   border-color: transparent;
@@ -459,8 +404,9 @@
   background: none;
 }
 
-:is(.wizard.setup, .setup-manage) .switch-row > .hint {
+:is(.wizard.setup, .setup-manage) .switch-row > :is(.hint, .info-text) {
   margin-block-start: 8px;
+  margin-inline-start: 0;
   padding-inline-start: 38px;
 }
 

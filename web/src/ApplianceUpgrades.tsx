@@ -224,6 +224,7 @@ function ReleaseBox({
 }): JSX.Element {
   const newest = data.available.at(-1);
   const updating = data.status?.state === "updating";
+  const retry = data.status?.state === "failed" && data.status.to === newest;
   return (
     <div className="box release">
       <h3>Kubehenge</h3>
@@ -236,8 +237,13 @@ function ReleaseBox({
           <ReleaseState upgrades={data} upgrading={upgrading} busy={busy} onCheck={onCheck} />
         </div>
         {newest !== undefined && !upgrading && (
-          <button type="button" className="primary" disabled={busy} onClick={() => onUpgrade(newest)}>
-            {data.status?.state === "failed" && data.status.to === newest ? "Try again" : `Upgrade to ${newest}`}
+          <button
+            type="button"
+            className={retry ? undefined : "primary"}
+            disabled={busy}
+            onClick={() => onUpgrade(newest)}
+          >
+            {retry ? "Try again" : `Upgrade to ${newest}`}
           </button>
         )}
       </div>
@@ -394,12 +400,9 @@ function LastUpgrade({ upgrades: u }: { upgrades: Upgrades }): JSX.Element | nul
         {filled(s.step) ? ` Failed at: ${s.step}` : null}
       </p>
       {reason !== undefined && (
-        <details className="detail">
-          <summary>Details</summary>
-          <div className="detail-text">
-            <BreakableText text={reason} />
-          </div>
-        </details>
+        <div className="detail-text">
+          <BreakableText text={reason} />
+        </div>
       )}
     </div>
   );

@@ -382,8 +382,8 @@ func TestControlPlaneRolloutIsOneItem(t *testing.T) {
 		map[string]any{"type": "ScalingDown", "status": "True"},
 		map[string]any{"type": "Remediating", "status": "True"},
 	)
-	if len(items) != 1 || items[0].What != "Control plane rolling out" || items[0].Message != "2 of 3 replaced, b draining" {
-		t.Errorf("items are %+v, want one rolling out item saying 2 of 3 replaced, b draining", items)
+	if len(items) != 1 || items[0].What != "Control plane rolling out" || items[0].Message != "2 of 3 replaced, b deleting" {
+		t.Errorf("items are %+v, want one rolling out item saying 2 of 3 replaced, b deleting", items)
 	}
 	scaling := controlPlaneItems(t, nil, map[string]any{"type": "ScalingUp", "status": "True"})
 	if got := whatsOf(scaling); !slices.Equal(got, []string{"progress: Control plane scaling up"}) {
@@ -522,7 +522,7 @@ func TestAMachineOfASilentClusterIsStillJoining(t *testing.T) {
 
 func TestADeletedMachineWhoseNodeIsGoneIsNoFailedCheck(t *testing.T) {
 	t.Parallel()
-	for reason, want := range map[string]string{clusterv1.MachineHealthCheckNodeDeletedReason: "progress: Control plane a being deleted", "Other": "error: Control plane a failed health check"} {
+	for reason, want := range map[string]string{clusterv1.MachineHealthCheckNodeDeletedReason: "progress: Control plane a deleting", "Other": "error: Control plane a failed health check"} {
 		m := deletedMachine("a", metav1.ConditionFalse)
 		m.Status.Conditions = append(m.Status.Conditions, metav1.Condition{Type: clusterv1.MachineHealthCheckSucceededCondition, Status: metav1.ConditionFalse, Reason: reason})
 		var a attention

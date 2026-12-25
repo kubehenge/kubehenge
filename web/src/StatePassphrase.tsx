@@ -103,13 +103,12 @@ function SwitchForm({
   return (
     <form
       ref={revealed}
-      className="inline-edit"
       onSubmit={(e) => {
         e.preventDefault();
         void submit();
       }}
     >
-      <p>The old key still opens older exports and backups.</p>
+      {(on || current) && <p>The old key still opens older exports and backups.</p>}
       {current && (
         <PasswordField label="State passphrase" value={passphrase} onChange={setPassphrase} auto="current-password" />
       )}

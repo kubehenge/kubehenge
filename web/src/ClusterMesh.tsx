@@ -13,7 +13,7 @@ import {
   filled,
   stageLabel,
   useChange,
-  useInline,
+  useSwitched,
   useOnce,
 } from "./ui";
 import { flag, record, text, texts } from "./values";
@@ -110,8 +110,8 @@ export function MeshPeersField({
 
 export function ClusterMeshDialog({ cluster: c, onClose }: { cluster: Cluster; onClose: () => void }): JSX.Element {
   const current = meshOf(c.variables["clusterMesh"]);
-  const inline = useInline();
-  const [value, setValue] = useState(inline === null ? current : { ...current, enabled: inline.on });
+  const switched = useSwitched();
+  const [value, setValue] = useState(switched === null ? current : { ...current, enabled: switched.on });
   const { busy, error, send } = useChange(c, onClose);
   const peers = value.enabled ? value.peers.toSorted() : [];
   const changed =
@@ -128,13 +128,17 @@ export function ClusterMeshDialog({ cluster: c, onClose }: { cluster: Cluster; o
           <button type="button" onClick={onClose}>
             Cancel
           </button>
-          <Submit busy={busy} unchanged={!changed}>
+          <Submit
+            busy={busy}
+            unchanged={!changed}
+            problem={value.enabled && peers.length === 0 ? "Choose a peer first" : undefined}
+          >
             {stageLabel}
           </Submit>
         </>
       }
     >
-      {inline === null && (
+      {switched === null && (
         <div className="check-row">
           <label className="check">
             <input

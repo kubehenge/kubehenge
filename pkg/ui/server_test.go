@@ -71,6 +71,7 @@ type fakeAccounts struct {
 	nodes []pve.Node
 	// members are every pool's guests. deleted and stopped record the VMs deleted and stopped.
 	members []pve.Member
+	vmReads int
 	// macs are the MAC addresses of the VMs' network cards, by ID.
 	macs    map[int][]string
 	deleted []int
@@ -434,6 +435,14 @@ func (f *fakeAccounts) NodeTime(_ context.Context, t *pve.Ticket, node string) (
 		return time.Time{}, pve.ErrForbidden
 	}
 	return f.now().Add(f.nodeSkew[node]), nil
+}
+
+// VMs answers with every pool's guests.
+func (f *fakeAccounts) VMs(context.Context, *pve.Ticket) ([]pve.Member, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.vmReads++
+	return slices.Clone(f.members), nil
 }
 
 // PoolMembers answers as Proxmox VE does, without the tags.

@@ -1156,7 +1156,7 @@ One page says how a cluster stands, in this order:
 Anyone who sees the cluster (`VM.Audit` on its pool) sees it. It shows names, reasons and messages, never a spec, an environment or a Secret.
 
 - **Cheap to keep open:** each cluster is read once for every viewer, at most every 10 seconds. The read has a deadline, list limits and the API server's cache.
-- Each VM's CPU line for the last hour comes from Proxmox VE with the viewer's own ticket. It shows only the VMs that viewer may see.
+- Each VM's CPU use comes from Proxmox VE with the viewer's own ticket. It shows only the VMs that viewer may see.
 
 #### Where the health page reads
 

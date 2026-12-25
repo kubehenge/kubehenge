@@ -1,4 +1,4 @@
-import { useState, type JSX } from "react";
+import { useState, type JSX, type ReactNode } from "react";
 
 import { api } from "./api";
 import { useFleet } from "./fleet";
@@ -145,6 +145,11 @@ export function RunSteps({ run, events }: { run: RunInfo; events?: HealthEvent[]
             <span className="step-name">{s.name}</span>
             <span className="step-state">{stepStates[s.state]}</span>
             {s.at !== undefined && <span className="step-detail">{stepTime(run, i)}</span>}
+            {s.state === "running" && run.steps?.[i - 1]?.at !== undefined && (
+              <span className="step-detail">
+                <Elapsed since={run.steps[i - 1]?.at ?? ""} />
+              </span>
+            )}
             {(s.detail !== undefined || s.how !== undefined) && (
               <span className="step-detail">
                 {s.detail}
@@ -171,7 +176,7 @@ const progressStates = { running: "Running", stalled: "Stalled", failed: "Failed
  * RunProgress is a run's progress where the work belongs: what it is, how long it has gone, the
  * steps done, current and next, and its first error pinned. The run page is one click further.
  */
-export function RunProgress({ run }: { run: RunInfo }): JSX.Element {
+export function RunProgress({ run, children }: { run: RunInfo; children?: ReactNode }): JSX.Element {
   return (
     <section className={`run-progress run-progress-${run.state}`} aria-label={`${runTitle(run)} progress`}>
       <div className="run-progress-head">
@@ -189,8 +194,20 @@ export function RunProgress({ run }: { run: RunInfo }): JSX.Element {
         <Link to={runPath(run.id)}>Open run</Link>
       </div>
       <PinnedError run={run} />
-      <RunSteps run={run} />
+      {children}
     </section>
+  );
+}
+
+// RunLine is a run's progress in one line, for a cluster page, whose own content comes first.
+function RunLine({ run }: { run: RunInfo }): JSX.Element {
+  const steps = run.steps ?? [];
+  const done = steps.filter((s) => s.state === "done").length;
+  return (
+    <p className="muted">
+      {steps.length > 0 && <span>{`${done} of ${steps.length} steps done. `}</span>}
+      {run.phase}
+    </p>
   );
 }
 
@@ -217,7 +234,9 @@ export function RunsProgress({
   return (
     <div className="run-progresses">
       {runs.map((r) => (
-        <RunProgress key={r.id} run={r} />
+        <RunProgress key={r.id} run={r}>
+          {cluster === undefined ? <RunSteps run={r} /> : <RunLine run={r} />}
+        </RunProgress>
       ))}
     </div>
   );

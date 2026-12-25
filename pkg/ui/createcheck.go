@@ -14,7 +14,8 @@ import (
 // createCheck is what a dry run of creating a cluster answers: the Cluster as the API server would
 // store it, every webhook and admission policy having passed, as kubectl would apply it.
 type createCheck struct {
-	Manifest string `json:"manifest"`
+	Manifest string   `json:"manifest"`
+	Warnings []string `json:"warnings,omitempty"`
 }
 
 // checkCreate has the API server run every check of creating a cluster without creating it.
@@ -23,25 +24,26 @@ func (s *Server) checkCreate(w http.ResponseWriter, r *http.Request, u user, c *
 		// A new namespace is not made by a dry run, so there is none to try the create in. The
 		// request for it is tried instead.
 		if s.mayAskForNamespace(w, r, u.kube, c.Namespace) {
-			showCreate(w, c)
+			showCreate(w, c, nil)
 		}
 		return
 	}
-	if err := u.kube.Create(r.Context(), c, client.DryRunAll); err != nil {
+	ctx, warned := collectWarnings(r.Context())
+	if err := u.kube.Create(ctx, c, client.DryRunAll); err != nil {
 		s.kubeError(w, r, err)
 		return
 	}
-	showCreate(w, c)
+	showCreate(w, c, *warned)
 }
 
 // showCreate answers a dry run with the cluster as YAML to apply.
-func showCreate(w http.ResponseWriter, c *clusterv1.Cluster) {
+func showCreate(w http.ResponseWriter, c *clusterv1.Cluster, warnings []string) {
 	manifest, err := clusterManifest(c)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, createCheck{Manifest: manifest})
+	writeJSON(w, http.StatusOK, createCheck{Manifest: manifest, Warnings: warnings})
 }
 
 // clusterManifest is a Cluster as YAML to apply: what the API server sets of its own, its identity,

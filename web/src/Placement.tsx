@@ -120,7 +120,7 @@ export const nodeNote = (n: PveNode): string => {
   if (n.online) {
     return "";
   }
-  return filled(n.fault) ? " (not reachable)" : " (offline)";
+  return filled(n.fault) ? " (not answering)" : " (offline)";
 };
 
 /**

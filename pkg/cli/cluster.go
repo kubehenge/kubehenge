@@ -846,6 +846,7 @@ func (o *clusterOptions) created(ctx context.Context, out io.Writer, path string
 	if err != nil {
 		return err
 	}
+	o.sayWarnings(body, nil)
 	var made listedCluster
 	if err = json.Unmarshal(body, &made); err != nil || made.Name == "" {
 		_, _ = fmt.Fprintln(out, "cluster created")
@@ -1074,10 +1075,16 @@ func (o *clusterOptions) change(ctx context.Context, out io.Writer, name string,
 	if o.dryRun {
 		return o.showPlan(ctx, out, path, name, req)
 	}
-	o.warnOf(ctx, path, req)
-	if _, err := o.call(ctx, http.MethodPatch, path, req); err != nil {
+	var said []string
+	if paused {
+		said = []string{ui.PausedWarning}
+	}
+	said = o.warnOf(ctx, path, req, said)
+	body, err := o.call(ctx, http.MethodPatch, path, req)
+	if err != nil {
 		return err
 	}
+	o.sayWarnings(body, said)
 	_, _ = fmt.Fprintf(out, "cluster %s changed\n", name)
 	if _, held := req["paused"]; held {
 		return nil
@@ -1108,19 +1115,37 @@ func (o *clusterOptions) warnIfPaused(ctx context.Context, path, name string) bo
 }
 
 // warnOf prints what the interface's plan warns of for a change, such as scaling away every
-// worker, which kubectl gets from the admission webhook. A plan that cannot be read says nothing:
-// the change itself reports what is wrong.
-func (o *clusterOptions) warnOf(ctx context.Context, path string, req map[string]any) {
+// worker, but for what said already holds, and returns said with what it printed. A plan that cannot
+// be read says nothing: the change itself reports what is wrong.
+func (o *clusterOptions) warnOf(ctx context.Context, path string, req map[string]any, said []string) []string {
 	if _, held := req["paused"]; held {
-		return
+		return said
 	}
 	plan, err := o.plan(ctx, path, req)
 	if err != nil {
-		return
+		return said
 	}
-	for _, w := range plan.Warnings {
-		_, _ = fmt.Fprintf(o.errOut, "warning: %s\n", w)
+	return o.printWarnings(plan.Warnings, said)
+}
+
+// sayWarnings prints the warnings an answer to a create or a change carries.
+func (o *clusterOptions) sayWarnings(body []byte, said []string) {
+	var answer struct {
+		Warnings []string `json:"warnings"`
 	}
+	if json.Unmarshal(body, &answer) == nil {
+		o.printWarnings(answer.Warnings, said)
+	}
+}
+
+func (o *clusterOptions) printWarnings(warnings, said []string) []string {
+	for _, w := range warnings {
+		if !slices.Contains(said, w) {
+			_, _ = fmt.Fprintf(o.errOut, "Warning: %s\n", w)
+			said = append(said, w)
+		}
+	}
+	return said
 }
 
 // poolNames is the pools of a cluster's description, by name and label.

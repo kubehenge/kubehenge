@@ -458,8 +458,7 @@ output.notice {
   color: var(--dim);
 }
 
-/* The console: the top bar over the fleet rail and the page. The running work is a drawer over
-   the page's edge, outside the frame. */
+/* The console: the top bar over the fleet rail and the page. The runs menu lies over the page. */
 
 .shell {
   display: grid;
@@ -559,29 +558,28 @@ output.notice {
   color: var(--accent);
 }
 
-/* The account controls sit in the bar. Only on narrow screens are they a popover. */
 .topbar a {
   white-space: nowrap;
 }
 
-.account {
-  position: static;
-  inset: auto;
+.account:popover-open {
+  position: fixed;
+  inset: calc(var(--top) + 4px) 8px auto auto;
 
-  overflow: visible;
-  display: flex;
-  gap: 14px;
-  align-items: center;
+  display: grid;
+  gap: 10px;
+  justify-items: start;
 
-  inline-size: auto;
-  block-size: auto;
+  min-inline-size: 200px;
   margin: 0;
-  padding: 0;
-  border: 0;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
 
   color: inherit;
 
-  background: none;
+  background: var(--surface);
+  box-shadow: var(--shadow);
 }
 
 /* A control that cannot shrink below its words keeps them on one line. */
@@ -589,9 +587,34 @@ output.notice {
   white-space: nowrap;
 }
 
-.account-toggle,
 .rail-toggle {
   display: none;
+}
+
+.account-toggle {
+  display: inline-flex;
+  align-items: center;
+}
+
+.account-toggle .user {
+  overflow: hidden;
+  max-inline-size: 24ch;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.account-toggle svg {
+  display: none;
+}
+
+@media (width < 700px) {
+  .account-toggle .user {
+    display: none;
+  }
+
+  .account-toggle svg {
+    display: block;
+  }
 }
 
 .shortcuts-toggle {
@@ -602,6 +625,11 @@ output.notice {
   font-size: 12px;
   color: var(--dim);
   white-space: nowrap;
+}
+
+.shortcuts-toggle svg {
+  inline-size: 20px;
+  block-size: 16px;
 }
 
 .theme-label {
@@ -810,34 +838,41 @@ button.go {
   filter: grayscale(1);
 }
 
-/* The running work: a drawer over the page's right edge, opened from the top bar. An open drawer takes room on a wide screen, so the page is not cut under it. */
+/* The runs: a menu under the top bar's button. */
 
-@media (width >= 1100px) {
-  .shell-runs :is(.content, .dock) {
-    margin-inline-end: var(--runs);
-  }
+.runs-toggle {
+  anchor-name: --runs-button;
 }
 
 .runs {
   position: fixed;
   z-index: 5;
-  inset-block: var(--top) 0;
-  inset-inline-end: 0;
+  inset-block: var(--top) auto;
+  inset-inline-end: 12px;
+  inset-inline-end: anchor(right);
+  position-anchor: --runs-button;
 
   overflow-y: auto;
 
   inline-size: min(var(--runs), 100vi);
-  padding: 10px 0 24px;
-  border-inline-start: 1px solid var(--line);
+  max-block-size: calc(100vb - var(--top) - 12px);
+  padding: 10px 0;
+  border: 1px solid var(--line);
+  border-radius: 6px;
 
   background: var(--surface);
   box-shadow: var(--shadow);
 }
 
-/* Narrower, the page has no room beside it, so the open drawer is a sheet over the whole page, never over part of it. It follows the rule above, which would otherwise set the width. */
+/* On a narrow window the open menu is a sheet over the whole page, never over part of it. It follows the rule above, which would otherwise set the width. */
 @media (width < 1100px) {
   .runs {
+    inset: var(--top) 0 0;
+
     inline-size: 100vi;
+    max-block-size: none;
+    border: 0;
+    border-radius: 0;
   }
 }
 
@@ -931,17 +966,6 @@ button.go {
   }
 }
 
-/* Beside the rail a bar of 1024px has no room for the account controls, so they fold early. */
-@media (width < 1100px) {
-  .account:not(:popover-open) {
-    display: none;
-  }
-
-  .account-toggle {
-    display: inline-flex;
-  }
-}
-
 /* A phone keeps the logo and the count. The words stay for screen readers. */
 @media (width < 600px) {
   /* The pages take a row of their own, so the bar holds every control without scrolling at 320 wide. */
@@ -1008,44 +1032,6 @@ button.go {
 
   .nav a {
     padding: 4px 6px;
-  }
-}
-
-@media (width < 1100px) {
-  .account:popover-open {
-    position: fixed;
-    inset: calc(var(--top) + 4px) 8px auto auto;
-
-    display: grid;
-    gap: 10px;
-    justify-items: start;
-
-    min-inline-size: 200px;
-    padding: 12px;
-    border: 1px solid var(--line);
-    border-radius: 8px;
-
-    background: var(--surface);
-    box-shadow: var(--shadow);
-  }
-}
-
-@media (width < 900px) {
-  .account:popover-open {
-    position: fixed;
-    inset: calc(var(--top) + 4px) 8px auto auto;
-
-    display: grid;
-    gap: 10px;
-    justify-items: start;
-
-    min-inline-size: 200px;
-    padding: 12px;
-    border: 1px solid var(--line);
-    border-radius: 8px;
-
-    background: var(--surface);
-    box-shadow: var(--shadow);
   }
 }
 
@@ -1185,25 +1171,10 @@ button.go {
   .runs-now-text {
     max-inline-size: 20ch;
   }
-
-  /* The bar has no room for the words. The checkbox keeps its name for screen readers and as a tooltip. */
-  .shortcuts-label {
-    position: absolute;
-
-    overflow: hidden;
-
-    inline-size: 1px;
-    block-size: 1px;
-
-    white-space: nowrap;
-
-    clip-path: inset(50%);
-  }
 }
 
 @media (width < 1300px) {
-  .runs-now,
-  .topbar .version {
+  .runs-now {
     display: none;
   }
 }
@@ -1409,7 +1380,7 @@ button.go {
 }
 
 /* A rule drawn as a background, since a fieldset's own border runs behind its legend. */
-.menu-group + .menu-group {
+* + .menu-group {
   margin-block-start: 4px;
   padding-block-start: 4px;
   background: linear-gradient(var(--line), var(--line)) top / 100% 1px no-repeat;
@@ -1444,7 +1415,21 @@ button.go {
 /* What is wrong with the management cluster stands over the fleet it keeps. */
 .fleet-faults {
   padding: 6px 14px;
-  border-block-end: 1px solid var(--line);
+}
+
+.fleet-notices {
+  margin-block-end: 16px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+}
+
+.fleet-notices:empty {
+  display: none;
+}
+
+.fleet-notices > * + * {
+  border-block-start: 1px solid var(--line);
 }
 
 /* A refusal or a note on an action stands in the page's flow and sticks under the bar while the
@@ -1482,6 +1467,12 @@ button.go {
 
 .page-note {
   margin: -6px 0 12px;
+  text-align: end;
+}
+
+.page-note a {
+  color: inherit;
+  text-decoration: underline;
 }
 
 .attention-strip {
@@ -1729,7 +1720,7 @@ button.go {
 
 .step {
   display: grid;
-  grid-template-columns: 16px minmax(0, 1fr) auto;
+  grid-template-columns: 16px max-content minmax(0, 1fr);
   gap: 4px 10px;
   align-items: center;
 
@@ -1763,7 +1754,6 @@ button.go {
 .machine-events {
   margin: 0;
   padding-inline-start: 16px;
-  font-family: var(--mono);
   font-size: 12px;
 }
 
@@ -1848,8 +1838,8 @@ button.go {
 }
 
 .templates .group-row th {
-  padding-block: 10px 4px;
-  font-size: 0.8125rem;
+  padding-block: 16px 4px;
+  color: var(--text);
   text-align: start;
 }
 
@@ -1874,15 +1864,9 @@ h4.subsection {
   min-inline-size: 0;
 }
 
-/* Forms and fact lists keep one measure on every Administration page. Only a table takes the page's width. */
-.admin-view > :not(dialog) {
-  inline-size: 100%;
-  max-inline-size: 1100px;
-  margin-inline: auto;
-}
-
 /* One box width for every value in a form: none is longer than a name or an address needs. */
-.admin-view .field-control > :is(input:not([type="checkbox"], [type="radio"]), select) {
+.admin-view .field-control > :is(input:not([type="checkbox"], [type="radio"]), select),
+:where(.admin-view) .reveal > input {
   max-inline-size: 36ch;
 }
 
@@ -1959,6 +1943,12 @@ h4.subsection {
 
 .box h3 {
   margin-block-end: 10px;
+}
+
+.run-page > .run-log {
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
 }
 
 /* A form under a table sits clear of its last row. */
@@ -2117,13 +2107,34 @@ h4.subsection {
 
 .hosts {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
   gap: 10px;
 
   margin: 0;
   padding: 0;
 
   list-style: none;
+}
+
+/* The placeholder tiles stand where the node tiles will. */
+.placement .skeleton-tiles {
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 10px;
+  padding: 0;
+}
+
+.placement .skeleton-tiles .skeleton-bar {
+  block-size: 118px;
+}
+
+.no-page {
+  display: grid;
+  gap: 12px;
+  justify-items: center;
+
+  padding: 48px 16px;
+
+  text-align: center;
 }
 
 .host {
@@ -2278,7 +2289,8 @@ h4.subsection {
 }
 
 /* A state's reason runs on beside it rather than squeezing into a column of a few words. */
-.grid td.state {
+.grid td.state,
+.grid td.run-state {
   min-inline-size: 180px;
 }
 
@@ -2381,6 +2393,7 @@ fieldset.choices .check:has(+ .info-toggle) {
   display: inline-flex;
   margin-inline-end: 6px;
   padding-inline-end: 0;
+  vertical-align: middle;
 }
 
 .addon-card > fieldset.group > .check:first-of-type {
@@ -2745,6 +2758,10 @@ fieldset.choices .check:has(+ .info-toggle) {
   margin-block-start: 14px;
 }
 
+.backups-off .actions {
+  justify-content: flex-start;
+}
+
 /* Apply stays in reach of a form that scrolls through every section. */
 .actions-sticky {
   position: sticky;
@@ -3018,6 +3035,13 @@ fieldset.choices .check:has(+ .info-toggle) {
   inset: 0;
 }
 
+.pods-note {
+  position: relative;
+  z-index: 1;
+  color: inherit;
+  text-decoration: underline;
+}
+
 /* Above the row's link, so its title still tells when and by whom. */
 .fleet-age {
   position: relative;
@@ -3026,7 +3050,8 @@ fieldset.choices .check:has(+ .info-toggle) {
 
 /* The status column takes what the facts leave. The rest is as wide as its figures. */
 .fleet-table .fleet-status {
-  inline-size: 38%;
+  inline-size: 24%;
+  overflow-wrap: anywhere;
 }
 
 .fleet-table .fleet-dist-fold {
@@ -3035,6 +3060,12 @@ fieldset.choices .check:has(+ .info-toggle) {
 
 /* Its two-word header may wrap, so that the narrow table keeps the column. */
 .fleet-table .fleet-hosts {
+  inline-size: 16%;
+}
+
+.fleet-menu {
+  position: relative;
+  z-index: 1;
   inline-size: 1%;
 }
 
@@ -3042,15 +3073,49 @@ fieldset.choices .check:has(+ .info-toggle) {
   white-space: normal;
 }
 
-@container fleet (width < 1000px) {
+/* Above the row's link, so that it opens the rest of the list. */
+.hosts-more {
+  position: relative;
+  z-index: 1;
+
+  margin-inline-start: 6px;
+  padding: 0;
+  border: none;
+
+  color: var(--dim);
+
+  background: none;
+}
+
+.fleet-table td.fleet-hosts:has([aria-expanded="true"]) {
+  white-space: normal;
+}
+
+@container fleet (width < 1300px) {
   .fleet-table .fleet-endpoint {
     display: none;
   }
 }
 
+@container fleet (width >= 1000px) {
+  .fleet-table td.fleet-hosts {
+    white-space: nowrap;
+  }
+}
+
+@container fleet (900px <= width < 1200px) {
+  .fleet-table :is(th, td) {
+    padding-inline: 5px;
+  }
+
+  .fleet-table :is(th, td):first-child {
+    padding-inline-start: 14px;
+  }
+}
+
 /* Beside the rail the table has about 700px at 1024: the distribution folds away, the Kubernetes
-   column keeping the version. Under 640px each row is a grid and shows everything. */
-@container fleet (640px <= width < 1000px) {
+   column keeping the version. Under 900px each row is a grid and shows everything. */
+@container fleet (900px <= width < 1200px) {
   .fleet-table .fleet-dist {
     display: none;
   }
@@ -3059,23 +3124,12 @@ fieldset.choices .check:has(+ .info-toggle) {
     display: block;
   }
 
-  .fleet-table :is(th, td) {
-    padding-inline: 6px;
-  }
-
   .fleet-table td.state {
     min-inline-size: 150px;
   }
 }
 
-/* With the runs drawer open beside the rail the table has about 650px: the hosts give way, as the endpoint does. */
-@container fleet (640px <= width < 680px) {
-  .fleet-table :is(th, td).fleet-hosts {
-    display: none;
-  }
-}
-
-@container fleet (width < 640px) {
+@container fleet (width < 900px) {
   .fleet-table :is(table, tbody) {
     display: block;
   }
@@ -3098,7 +3152,8 @@ fieldset.choices .check:has(+ .info-toggle) {
       "status status status" auto
       "dist version version" auto
       "plane workers workers" auto
-      "hosts hosts hosts" auto
+      "use backup backup" auto
+      "hosts hosts menu" auto
       / max-content minmax(0, 1fr) auto;
     gap: 6px 16px;
 
@@ -3119,6 +3174,10 @@ fieldset.choices .check:has(+ .info-toggle) {
 
   .fleet-table td.state {
     min-inline-size: 0;
+  }
+
+  .fleet-table :is(.fleet-status, .fleet-hosts) {
+    inline-size: auto;
   }
 
   .fleet-name {
@@ -3153,6 +3212,20 @@ fieldset.choices .check:has(+ .info-toggle) {
 
   .fleet-hosts {
     grid-area: hosts;
+  }
+
+  .fleet-use {
+    grid-area: use;
+  }
+
+  .fleet-backup {
+    grid-area: backup;
+  }
+
+  .fleet-table .fleet-menu {
+    grid-area: menu;
+    justify-self: end;
+    inline-size: auto;
   }
 
   .fleet-hosts:empty {
@@ -3372,18 +3445,8 @@ fieldset.choices .check:has(+ .info-toggle) {
   padding-inline-start: 18px;
 }
 
-.first-cluster .preflight {
-  align-items: center;
-  margin: 0 0 14px;
-  padding: 0;
-  border: 0;
-}
-
-.first-cluster dd {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 12px;
-  align-items: center;
+.first-cluster p {
+  margin-block: 0 12px;
 }
 
 .hint-warning {
@@ -3408,6 +3471,12 @@ fieldset.choices .check:has(+ .info-toggle) {
 .hint > .info-text {
   flex-basis: 100%;
   max-inline-size: none;
+}
+
+/* A step's explanation stands in the flow, clear of the machines under it. */
+.step-detail > .info-text:not([hidden]) {
+  position: static;
+  box-shadow: none;
 }
 
 /* A small round "?", level with the label's first line, quiet until wanted. */
@@ -3887,25 +3956,6 @@ form.box > *,
   max-inline-size: var(--form-width);
 }
 
-/* Fields that belong together sit side by side while there is room, each with its label above. */
-.field-row {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-  column-gap: 16px;
-  align-items: start;
-
-  max-inline-size: var(--form-width);
-}
-
-.field-row > .field {
-  grid-template-columns: minmax(0, 1fr);
-  gap: 4px;
-}
-
-.field-row > .field label {
-  padding-block-start: 0;
-}
-
 /* A box's fields start their controls where the fields around the box do: its label column gives
    up the box's border and left padding. An add-on card is such a box. */
 .group > .field,
@@ -3976,6 +4026,10 @@ form.box > *,
 
 .signin-over {
   padding: 16px;
+}
+
+.not-set-up {
+  margin: 10vb auto;
 }
 
 .signin .field,
@@ -4205,12 +4259,6 @@ form.box > *,
   }
 }
 
-/* An Administration page is as wide as a wide form: its border, banners and boxes share one width. */
-.page:has(> nav[aria-label="Administration pages"]) {
-  max-inline-size: var(--wide-form-width);
-  margin-inline: auto;
-}
-
 /* A notification target's last sending, inside its box. */
 .sent {
   margin: 0 0 10px;
@@ -4266,7 +4314,11 @@ details.advanced > summary {
   background: var(--surface-2);
 }
 
-.log.log-follow {
+.run-log .log {
+  margin: 0;
+}
+
+.log-follow {
   overflow-y: auto;
   max-block-size: 24rem;
 }
@@ -4318,6 +4370,7 @@ details.advanced > summary {
 .dialog-actions {
   display: flex;
   gap: 8px;
+  align-items: center;
   justify-content: flex-end;
 
   padding: 10px 16px;
@@ -4325,6 +4378,10 @@ details.advanced > summary {
 }
 
 /* What keeps the primary off is read at the footer's start, so the buttons stand at the same place in every dialog. */
+.dialog-actions > .accept {
+  margin-block: 0;
+}
+
 .dialog-actions > .action-reason {
   order: -1;
   margin-inline-end: auto;
@@ -4354,6 +4411,12 @@ details.advanced > summary {
 input:read-only:not([type="checkbox"], [type="radio"]) {
   color: var(--dim);
   background: transparent;
+}
+
+:where(.admin-view .field-control) > input:read-only:not([type="checkbox"], [type="radio"]) {
+  padding-inline: 0;
+  border-color: transparent;
+  color: var(--text);
 }
 
 .palette-list {
@@ -4590,8 +4653,7 @@ input:read-only:not([type="checkbox"], [type="radio"]) {
   white-space: nowrap;
 }
 
-/* A VM's use beside its figure: a line for the last hour's CPU, a bar for memory. The figure drops
-   under the line or bar before its column outgrows the table. */
+/* A VM's use beside its figure. The figure drops under the bar before its column outgrows the table. */
 .use {
   display: flex;
   flex-wrap: wrap;
@@ -4601,20 +4663,6 @@ input:read-only:not([type="checkbox"], [type="radio"]) {
 
 .use-figure {
   white-space: nowrap;
-}
-
-.sparkline {
-  flex: none;
-  inline-size: 64px;
-  block-size: 16px;
-  border-block-end: 1px solid var(--line);
-}
-
-.sparkline path {
-  fill: none;
-  stroke: var(--accent);
-  stroke-width: 1.5;
-  vector-effect: non-scaling-stroke;
 }
 
 .bar {
@@ -4812,10 +4860,6 @@ input:read-only:not([type="checkbox"], [type="radio"]) {
   margin-block-end: 4px;
 }
 
-.node-tags .taint {
-  border-color: var(--warning);
-}
-
 .release-head {
   display: flex;
   flex-wrap: wrap;
@@ -4969,7 +5013,8 @@ input:read-only:not([type="checkbox"], [type="radio"]) {
 
 /* The state, cause, age and button each keep a column, so that the rows of a list line up. */
 .fault-line > :first-child {
-  flex: 0 0 14rem;
+  flex: 0 1 auto;
+  min-inline-size: 14rem;
 }
 
 .fault-cause {
@@ -5046,6 +5091,7 @@ input:read-only:not([type="checkbox"], [type="radio"]) {
   padding: 6px 10px;
 
   overflow-wrap: anywhere;
+  white-space: pre-wrap;
 }
 
 .summary-head {
@@ -5134,6 +5180,15 @@ output.notice.callout {
   padding: 0;
 
   list-style: none;
+}
+
+/* An upgrading cluster's verdict row can be empty: the tiles then open the box. */
+.verdict:has(> .spacer:only-child) ~ .glance {
+  margin-block-start: 0;
+}
+
+.summary-checks {
+  margin: 0;
 }
 
 .glance-item {
@@ -5283,13 +5338,31 @@ details.progress-log > .log {
   margin-block-start: 16px;
 }
 
-.wizard.create details.advanced-group > summary::after {
-  content: "▸";
+/* The triangle on the left, as on every section that folds. */
+.wizard.create details.wizard-group.advanced-group > summary {
+  gap: 6px;
+  justify-content: flex-start;
+}
+
+.wizard.create details.advanced-group > summary::before {
+  content: "▶";
+
+  rotate: none;
+
+  align-self: center;
+
+  inline-size: auto;
+  block-size: auto;
+  margin: 0;
+  border: 0;
+
+  font-size: 0.7em;
   color: var(--dim);
 }
 
-.wizard.create details.advanced-group[open] > summary::after {
-  content: "▾";
+.wizard.create details.advanced-group[open] > summary::before {
+  content: "▼";
+  rotate: none;
 }
 
 .wizard.create .addon-card.corner,
@@ -5297,16 +5370,16 @@ details.progress-log > .log {
   padding-inline-end: 15ch;
 }
 
-.wizard.create .field-row {
-  display: grid;
-  grid-template-columns: 9rem minmax(0, 1fr);
-  gap: 0 16px;
-}
-
 .wizard.create .machine-row {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 0 16px;
+}
+
+@media (width > 1300px) {
+  .wizard.create .machine-row .field {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
 }
 
 @media (width <= 1300px) {
@@ -5324,6 +5397,11 @@ details.progress-log > .log {
 ul.findings-warnings {
   margin-block: 16px 0;
   list-style: none;
+}
+
+ul.findings-warnings li + li {
+  padding-block-start: 4px;
+  border-block-start: 1px solid var(--line);
 }
 
 /* The sections and a filter stand beside the settings where there is room, and above them where
@@ -5376,18 +5454,9 @@ button.side-link {
     border-color: transparent;
     background: transparent;
   }
-
-  button.side-link:disabled {
-    opacity: 0.4;
-  }
 }
 
-.grid.options .option-state {
-  inline-size: 7.5rem;
-  white-space: nowrap;
-}
-
-.state {
+span.state {
   margin-inline-start: 8px;
 
   font-size: 12px;
@@ -5396,10 +5465,6 @@ button.side-link {
   text-transform: uppercase;
   letter-spacing: 0.04em;
   vertical-align: middle;
-}
-
-.state-on {
-  color: var(--ok);
 }
 
 /* The value, its mark and its buttons run on in one line, so an action stays beside what it changes. */
@@ -5416,12 +5481,13 @@ button.side-link {
 }
 
 .grid.options .option-text {
-  flex: 1 1 12rem;
+  flex: 0 1 auto;
   min-inline-size: 0;
   overflow-wrap: anywhere;
 }
 
 .grid.options .option-body > .staged-value {
+  flex-basis: 100%;
   font-size: 12px;
   text-transform: uppercase;
   letter-spacing: 0.04em;
@@ -5497,8 +5563,7 @@ fieldset.group > .actions:not(:has(.primary)) {
 }
 
 /* The Options list: values wrap in their own column, so a button never drops under a long value. */
-.grid.options .option-body > button,
-.grid.options .option-body > .staged-value {
+.grid.options .option-body > button {
   flex: none;
 }
 
@@ -5518,29 +5583,6 @@ button.side-link[aria-current="true"]:hover:not(:disabled) {
 
 .options-side nav[hidden] {
   display: none;
-}
-
-.grid.options tr.inline-row > td {
-  padding: 0 14px 16px;
-}
-
-.inline-form {
-  display: grid;
-  gap: 12px;
-
-  max-inline-size: var(--form-width);
-  padding: 14px 16px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-
-  background: var(--surface);
-}
-
-.inline-form .dialog-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-  align-items: center;
 }
 
 .grid.options th > .info-toggle {
@@ -5571,7 +5613,7 @@ button.side-link[aria-current="true"]:hover:not(:disabled) {
 
 /* The create wizard: a numbered rail of steps beside one column of headed groups. */
 .panel:has(> .wizard.create) {
-  max-inline-size: var(--form-width);
+  max-inline-size: min(var(--form-width), 68rem);
   margin-inline: auto;
   padding-block-end: 0;
 }
@@ -5593,6 +5635,15 @@ fieldset.plain {
   margin-block-start: 4px;
 }
 
+.wizard.create .check:has(> input[type="checkbox"]) + .hint,
+.wizard.create .check:has(> input[type="checkbox"]) + .info-toggle + .info-text + .hint {
+  margin-inline-start: 38px;
+}
+
+.wizard.create .check + .info-toggle + .info-text + .status {
+  margin-inline-start: 8px;
+}
+
 .wizard.create button.info-toggle {
   inline-size: 24px;
   block-size: 24px;
@@ -5610,7 +5661,7 @@ fieldset.plain {
   max-inline-size: none;
 }
 
-.wizard.create .wizard-steps {
+.wizard .wizard-steps {
   counter-reset: step;
 
   display: flex;
@@ -5622,7 +5673,7 @@ fieldset.plain {
   border-block-end: 1px solid var(--line);
 }
 
-.wizard.create .wizard-steps .tab {
+.wizard .wizard-steps .tab {
   counter-increment: step;
 
   display: flex;
@@ -5637,7 +5688,7 @@ fieldset.plain {
   color: var(--dim);
 }
 
-.wizard.create .wizard-steps .tab::before {
+.wizard .wizard-steps .tab::before {
   content: counter(step);
 
   display: grid;
@@ -5654,33 +5705,39 @@ fieldset.plain {
   line-height: 1;
 }
 
-.wizard.create .wizard-steps .tab[data-state="current"] {
+.wizard .wizard-steps .tab[data-state="current"] {
   color: var(--text);
 }
 
-.wizard.create .wizard-steps .tab[data-state="current"]::before {
+.wizard .wizard-steps .tab[data-state="current"]::before {
   border-color: var(--accent-fill);
   color: var(--accent-text);
   background: var(--accent-fill);
 }
 
-.wizard.create .wizard-steps .tab[data-state="done"]::before {
+.wizard .wizard-steps .tab[data-state="done"]::before {
   content: "\2713";
   border-color: var(--accent);
   color: var(--accent);
 }
 
-.wizard.create .wizard-steps .tab[data-state="error"] {
+.wizard .wizard-steps .tab[data-state="error"] {
   color: var(--error);
 }
 
-.wizard.create .wizard-steps .tab[data-state="error"]::before {
+.wizard .wizard-steps .tab[data-state="error"]::before {
   content: "!";
   border-color: var(--error);
   color: var(--error);
 }
 
-.wizard.create .wizard-steps .tab:disabled {
+.wizard .wizard-steps .tab[data-state="waits"]::before {
+  content: "!";
+  border-color: var(--warning);
+  color: var(--warning);
+}
+
+.wizard .wizard-steps .tab:disabled {
   opacity: 0.55;
 }
 
@@ -5695,12 +5752,10 @@ fieldset.plain {
     grid-column: 2;
   }
 
-  .wizard.create .wizard-steps {
+  .wizard .wizard-steps {
     position: sticky;
     inset-block-start: 8px;
 
-    grid-column: 1;
-    grid-row: 1 / span 4;
     flex-flow: column nowrap;
     gap: 2px;
     align-self: start;
@@ -5710,13 +5765,18 @@ fieldset.plain {
     border: none;
   }
 
-  .wizard.create .wizard-steps .tab {
+  .wizard.create > .wizard-steps {
+    grid-column: 1;
+    grid-row: 1 / span 4;
+  }
+
+  .wizard .wizard-steps .tab {
     position: relative;
     padding: 7px 0;
   }
 
   /* A line joins the numbers of the rail. */
-  .wizard.create .wizard-steps .tab:not(:last-child)::after {
+  .wizard .wizard-steps .tab:not(:last-child)::after {
     content: "";
 
     position: absolute;
@@ -5905,11 +5965,12 @@ fieldset.plain {
   display: inline-flex;
   margin-inline-end: 6px;
   padding-inline-end: 0;
+  vertical-align: middle;
 }
 
 .wizard.create .check + .info-toggle {
   float: none;
-  margin: 0;
+  margin: 0 6px 0 0;
   vertical-align: middle;
 }
 
@@ -5918,7 +5979,15 @@ fieldset.plain {
   margin: 2px 0 8px 38px;
 }
 
+/* The checks open the last step, so nothing stands above them to be ruled off. */
+.wizard.create .preflight {
+  margin: 0 0 22px;
+  padding: 0;
+  border: 0;
+}
+
 /* An add-on is a row: its switch, its cost in a column at the right edge, its settings under it. */
+
 .wizard.create .addon-cards {
   display: block;
   max-inline-size: 52rem;
@@ -5939,7 +6008,7 @@ fieldset.plain {
 }
 
 .wizard.create .addon-card .check {
-  margin: 4px 0;
+  margin-block: 4px;
 }
 
 .wizard.create .addon-card > .check:first-of-type,
@@ -6075,4 +6144,9 @@ fieldset.plain {
   display: flex;
   gap: 0.5em;
   align-items: center;
+}
+
+/* A template's title in its table row, without a box heading's space below it. */
+.templates .group-row h3 {
+  margin: 0;
 }

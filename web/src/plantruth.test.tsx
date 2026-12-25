@@ -368,7 +368,7 @@ describe("a Proxmox VE node the appliance cannot reach", () => {
     const user = userEvent.setup({ delay: null });
     render(<App />);
     const map = await screen.findByRole("region", { name: "Placement" });
-    await expect(within(map).findByText("Not reachable, 1 control plane")).resolves.toBeInTheDocument();
+    await expect(within(map).findByText("Not answering, 1 control plane")).resolves.toBeInTheDocument();
     expect(within(map).getByRole("link", { name: "c, control plane, Ready" })).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Scale" }));
@@ -380,7 +380,7 @@ describe("a Proxmox VE node the appliance cannot reach", () => {
     const checks = within(
       within(screen.getByRole("dialog", { name: "Review plan" })).getByLabelText("Before applying"),
     );
-    await expect(checks.findByText("pve3 not reachable")).resolves.toBeInTheDocument();
+    await expect(checks.findByText("pve3 not answering")).resolves.toBeInTheDocument();
     await waitFor(() => expect(checks.queryByText(/offline/u)).toBeNull());
   });
 });

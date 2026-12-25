@@ -9,9 +9,96 @@ import {
   type KeyboardEvent,
 } from "react";
 
+import { api } from "./api";
 import { giveFocusBack } from "./focus";
 import { shortcutsOn } from "./shortcut-setting";
+import type { Cluster, Versions } from "./types";
 import { Dialog } from "./ui";
+import { noUpgrade, versionsAsked } from "./upgrade-offer";
+
+// The clusters last visited, which search opens on.
+const recentKey = "kubehenge-recent-clusters";
+const recentKept = 3;
+
+function readRecent(): string[] {
+  try {
+    const kept: unknown = JSON.parse(localStorage.getItem(recentKey) ?? "[]");
+    return Array.isArray(kept) ? kept.filter((k): k is string => typeof k === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+function useKeepRecent(open: string | undefined): void {
+  useEffect(() => {
+    if (open === undefined) {
+      return;
+    }
+    try {
+      localStorage.setItem(
+        recentKey,
+        JSON.stringify([open, ...readRecent().filter((k) => k !== open)].slice(0, recentKept + 1)),
+      );
+    } catch {
+      // A browser that keeps nothing still searches.
+    }
+  }, [open]);
+}
+
+const versionsKey = (c: Cluster): string => {
+  const { distribution, os } = versionsAsked(c);
+  return `${distribution}/${os ?? ""}`;
+};
+
+// useOfferedVersions reads, while search is open, what each cluster may be upgraded to, so that search
+// offers an upgrade only where the cluster's header does.
+function useOfferedVersions(wanted: boolean, clusters: Cluster[]): ReadonlyMap<string, Versions> {
+  const [offered, setOffered] = useState<ReadonlyMap<string, Versions>>(new Map());
+  const asked = wanted ? [...new Set(clusters.map((c) => versionsKey(c)))].toSorted().join(" ") : "";
+  useEffect(() => {
+    for (const key of asked.split(" ").filter((k) => k !== "")) {
+      const [distribution = "", os = ""] = key.split("/");
+      void (async () => {
+        try {
+          const read = await api.versions(distribution, os === "" ? undefined : os);
+          setOffered((m) => new Map(m).set(key, read));
+        } catch {
+          // Unread, the upgrade stays offered and its dialog says why it cannot.
+        }
+      })();
+    }
+  }, [asked]);
+  return offered;
+}
+
+/** upgradeRefused says why a cluster has no version to upgrade to, as its header does. */
+export const upgradeRefused = (c: Cluster, offered: ReadonlyMap<string, Versions>): string | undefined =>
+  noUpgrade(c, offered.get(versionsKey(c)))?.why;
+
+/** What search starts from: the clusters it opens on, and what each may be upgraded to. */
+export interface SearchStart {
+  opening: string[];
+  offered: ReadonlyMap<string, Versions>;
+}
+
+/** useSearchStart puts the clusters that need the reader first, then those last visited, without the one open. */
+export function useSearchStart(
+  stands: readonly { cluster: Cluster; standing: { group: string } }[],
+  here: { namespace: string; name: string } | undefined,
+  searching: boolean,
+): SearchStart {
+  const open = here === undefined ? undefined : `${here.namespace}/${here.name}`;
+  useKeepRecent(open);
+  const offered = useOfferedVersions(
+    searching,
+    stands.map((r) => r.cluster),
+  );
+  const needing = stands
+    .filter((r) => r.standing.group === "needs")
+    .map((r) => `${r.cluster.namespace}/${r.cluster.name}`);
+  const opening = [...new Set([...needing, ...(searching ? readRecent() : [])])].filter((key) => key !== open);
+  return { opening, offered };
+}
 
 /** Something the palette can do: go to a page, or start an action. */
 export interface Command {
@@ -25,6 +112,8 @@ export interface Command {
   words?: string;
   /** Why it cannot start now. It stays listed, off, with the reason. */
   blocked?: string | undefined;
+  /** Where it stands among those listed first before anything is typed. */
+  opens?: number | undefined;
   run: () => void;
 }
 
@@ -71,12 +160,16 @@ const doesFirst = (c: Command): number => kindOrder[c.kind] ?? 2;
 
 const isBlocked = (c: Command): number => (c.blocked === undefined ? 0 : 1);
 
+// Without a query the list opens on those marked for it, then on the other clusters.
+const opensAt = (c: Command): number =>
+  c.opens ?? (c.kind === "Cluster" ? Number.MAX_SAFE_INTEGER - 1 : Number.MAX_SAFE_INTEGER);
+
 // Without a query, blocked entries stay listed after those that can run. With one, rank decides and
 // the open cluster's entries come first among equals, so a blocked one is never passed over for the
 // same action of another cluster.
 function matches(commands: Command[], query: string): Command[] {
   if (query.trim() === "") {
-    return commands.toSorted((a, b) => isBlocked(a) - isBlocked(b));
+    return commands.toSorted((a, b) => isBlocked(a) - isBlocked(b) || opensAt(a) - opensAt(b));
   }
   return commands
     .map((c) => ({ c, s: score(query, `${c.label} ${c.words ?? ""}`) }))

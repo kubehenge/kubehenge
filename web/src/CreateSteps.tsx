@@ -745,21 +745,6 @@ export function GeneralStep({
         )}
       </Field>
       <WorkerFields form={form} set={set} shown={shown} cls={cls} growthWarning={growthWarning} />
-      <details className="advanced" open={shown("timeouts") === undefined ? undefined : true}>
-        <summary>Node timeouts</summary>
-        <h4 className="subsection">Control planes</h4>
-        <NodeTimeoutFields
-          value={form.controlPlaneTimeouts}
-          onChange={(v) => set("controlPlaneTimeouts", v)}
-          fallback={cls?.controlPlaneTimeouts}
-        />
-        <h4 className="subsection">Workers</h4>
-        <NodeTimeoutFields
-          value={form.workerTimeouts}
-          onChange={(v) => set("workerTimeouts", v)}
-          fallback={cls?.workerTimeouts}
-        />
-      </details>
       {variable(cls, nodeNamePrefixVariable) !== undefined && (
         <details className="advanced" open={shown("nodeNamePrefix") === undefined ? undefined : true}>
           <summary>Node names</summary>
@@ -832,23 +817,21 @@ function FamilyFields({
       >
         {(id) => <textarea id={id} rows={3} value={form[addresses]} onChange={(e) => set(addresses, e.target.value)} />}
       </Field>
-      <div className="field-row">
-        <Field label={label("Prefix length")} error={shown(prefix)}>
-          {(id) => (
-            <input
-              id={id}
-              type="number"
-              min={1}
-              max={bitsOf(family)}
-              value={shownNumber(form[prefix])}
-              onChange={(e) => set(prefix, typedNumber(e.target.value))}
-            />
-          )}
-        </Field>
-        <Field label={label("Gateway")} error={shown(gateway)}>
-          {(id) => <input id={id} value={form[gateway]} onChange={(e) => set(gateway, e.target.value.trim())} />}
-        </Field>
-      </div>
+      <Field label={label("Prefix length")} error={shown(prefix)}>
+        {(id) => (
+          <input
+            id={id}
+            type="number"
+            min={1}
+            max={bitsOf(family)}
+            value={shownNumber(form[prefix])}
+            onChange={(e) => set(prefix, typedNumber(e.target.value))}
+          />
+        )}
+      </Field>
+      <Field label={label("Gateway")} error={shown(gateway)}>
+        {(id) => <input id={id} value={form[gateway]} onChange={(e) => set(gateway, e.target.value.trim())} />}
+      </Field>
     </>
   );
 }
@@ -892,42 +875,40 @@ function InterfaceFields({
   const network = variable(cls, "network")?.properties;
   return (
     <>
-      <div className="field-row">
-        {network?.["mtu"] === undefined ? null : (
-          <Field
-            label="MTU"
-            hint={shown("mtu") === undefined ? optionalRange("Bytes", network["mtu"]) : undefined}
-            error={shown("mtu")}
-          >
-            {(id) => (
-              <input
-                id={id}
-                inputMode="numeric"
-                maxLength={String(maxMTU).length}
-                value={form.mtu}
-                onChange={(e) => set("mtu", e.target.value.trim())}
-              />
-            )}
-          </Field>
-        )}
-        {network?.["queues"] === undefined ? null : (
-          <Field
-            label="Multiqueue"
-            hint={shown("queues") === undefined ? optionalRange("Queues", network["queues"]) : undefined}
-            error={shown("queues")}
-          >
-            {(id) => (
-              <input
-                id={id}
-                inputMode="numeric"
-                maxLength={String(maxQueues).length}
-                value={form.queues}
-                onChange={(e) => set("queues", e.target.value.trim())}
-              />
-            )}
-          </Field>
-        )}
-      </div>
+      {network?.["mtu"] === undefined ? null : (
+        <Field
+          label="MTU"
+          hint={shown("mtu") === undefined ? optionalRange("Bytes", network["mtu"]) : undefined}
+          error={shown("mtu")}
+        >
+          {(id) => (
+            <input
+              id={id}
+              inputMode="numeric"
+              maxLength={String(maxMTU).length}
+              value={form.mtu}
+              onChange={(e) => set("mtu", e.target.value.trim())}
+            />
+          )}
+        </Field>
+      )}
+      {network?.["queues"] === undefined ? null : (
+        <Field
+          label="Multiqueue"
+          hint={shown("queues") === undefined ? optionalRange("Queues", network["queues"]) : undefined}
+          error={shown("queues")}
+        >
+          {(id) => (
+            <input
+              id={id}
+              inputMode="numeric"
+              maxLength={String(maxQueues).length}
+              value={form.queues}
+              onChange={(e) => set("queues", e.target.value.trim())}
+            />
+          )}
+        </Field>
+      )}
       {variable(cls, "firewall") === undefined ? null : (
         <FirewallField
           value={firewallFieldsOf(form)}
@@ -1230,7 +1211,7 @@ function RangeFields({ form, set, shown, cls }: StepProps & { cls: ClusterClass 
   );
 }
 
-const machineAdvancedKeys: FieldKey[] = ["storageClasses", "hostOutageGrace", "vmIDRange", "etcdQuotaGiB"];
+const machineAdvancedKeys: FieldKey[] = ["storageClasses", "timeouts", "hostOutageGrace", "vmIDRange", "etcdQuotaGiB"];
 
 type MachinesProps = StepProps & {
   /** Next was pressed on the step: every row's problem shows. */
@@ -1249,6 +1230,31 @@ type MachinesProps = StepProps & {
 };
 
 // MachinesAdvanced holds what few clusters change on the machines step.
+function CreateTimeouts({
+  form,
+  set,
+  cls,
+  open,
+}: Pick<MachinesProps, "form" | "set" | "cls"> & { open: true | undefined }): JSX.Element {
+  return (
+    <details className="advanced" open={open}>
+      <summary>Node timeouts</summary>
+      <h4 className="subsection">Control planes</h4>
+      <NodeTimeoutFields
+        value={form.controlPlaneTimeouts}
+        onChange={(v) => set("controlPlaneTimeouts", v)}
+        fallback={cls?.controlPlaneTimeouts}
+      />
+      <h4 className="subsection">Workers</h4>
+      <NodeTimeoutFields
+        value={form.workerTimeouts}
+        onChange={(v) => set("workerTimeouts", v)}
+        fallback={cls?.workerTimeouts}
+      />
+    </details>
+  );
+}
+
 function MachinesAdvanced({ props }: { props: MachinesProps }): JSX.Element {
   const {
     form,
@@ -1281,6 +1287,7 @@ function MachinesAdvanced({ props }: { props: MachinesProps }): JSX.Element {
           onChange={(rows) => set("storageClasses", rows)}
         />
       )}
+      <CreateTimeouts form={form} set={set} cls={cls} open={shown("timeouts") === undefined ? undefined : true} />
       {variable(cls, graceVariable) !== undefined && (
         <HostOutageField
           value={form.hostOutageGrace}

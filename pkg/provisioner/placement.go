@@ -224,7 +224,7 @@ func refusedForFaults(blocked string, hosts []string, faults []NodeFault) string
 	if answering {
 		return ""
 	}
-	return "No Proxmox VE node can take a new VM: not reachable through the cluster: " + faultList(faults)
+	return "No Proxmox VE node can take a new VM: not answering through the cluster: " + faultList(faults)
 }
 
 // record writes on the cluster the nodes its VMs may use, and why none can take a new VM, when
@@ -261,7 +261,7 @@ func (p *Placer) markSkipped(ctx context.Context, c *clusterv1.Cluster, skipped 
 	if len(skipped) > 0 {
 		cond = &metav1.Condition{
 			Status: metav1.ConditionTrue, Reason: "NotReachable",
-			Message: "Not reachable through the cluster: " + faultList(skipped),
+			Message: "Not answering through the cluster: " + faultList(skipped),
 		}
 		if have != nil && have.Message == cond.Message {
 			return

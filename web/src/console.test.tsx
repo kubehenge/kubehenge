@@ -246,9 +246,7 @@ const run = (kind: RunInfo["kind"]): RunInfo => ({ id: kind, kind, what: kind, s
 
 // names are the clusters the fleet table lists, in its order.
 const names = (): (string | null)[] =>
-  within(screen.getByRole("table"))
-    .getAllByRole("link")
-    .map((l) => l.textContent);
+  [...screen.getByRole("table").querySelectorAll(".fleet-name a")].map((l) => l.textContent);
 
 function serve(): Record<string, Route> {
   const routes: Record<string, Route> = {
@@ -906,10 +904,10 @@ describe("the console", () => {
       ],
     };
     renderOpen();
-    const log = await screen.findByLabelText("Events");
+    const log = await screen.findByRole("table", { name: "Events" });
     const text = log.textContent;
     expect(text).toMatch(
-      /Cluster web: restore from s1\.db\.age: fetching the snapshot\n.*Cluster web: restore from s1\.db\.age: stopping etcd$/u,
+      /Cluster webrestore from s1\.db\.age: fetching the snapshot.*Cluster webrestore from s1\.db\.age: stopping etcd$/u,
     );
     expect(text).not.toContain("snapshot taken");
   });
@@ -1019,14 +1017,14 @@ describe("the console", () => {
     expect(names()).toStrictEqual(["db", "ci"]);
 
     await user.click(show.getByRole("button", { name: "All 4" }));
-    await user.type(screen.getByLabelText("Name, state, host"), "upgrading");
+    await user.type(screen.getByLabelText("Name, state, node"), "upgrading");
     expect(names()).toStrictEqual(["db"]);
-    await user.clear(screen.getByLabelText("Name, state, host"));
-    await user.type(screen.getByLabelText("Name, state, host"), "dge");
+    await user.clear(screen.getByLabelText("Name, state, node"));
+    await user.type(screen.getByLabelText("Name, state, node"), "dge");
     expect(names()).toStrictEqual(["edge"]);
     expect(screen.getByText("1 of 4")).toBeInTheDocument();
     expect(screen.getByText("1 of 4 clusters").tagName).toBe("OUTPUT");
-    await user.type(screen.getByLabelText("Name, state, host"), "zz");
+    await user.type(screen.getByLabelText("Name, state, node"), "zz");
     expect(screen.getByText("No clusters match")).toBeInTheDocument();
     expect(screen.getByText("0 of 4 clusters").tagName).toBe("OUTPUT");
     await user.click(screen.getByRole("button", { name: "Clear filter" }));
@@ -1107,7 +1105,7 @@ describe("the console", () => {
     // The worst of it shows on every view but Health, which lists it all.
     const strip = within(screen.getByRole("region", { name: "Needs attention" }));
     expect(strip.getByText("Add-on ingress: pending-install")).toHaveClass("status-warning");
-    expect(strip.getByRole("link", { name: "Health, 2 more" })).toHaveAttribute("href", "/clusters/default/web/health");
+    expect(strip.getByRole("link", { name: "Health, 1 more" })).toHaveAttribute("href", "/clusters/default/web/health");
     const user = userEvent.setup({ delay: null });
     await user.click(tabs.getByRole("link", { name: "Health" }));
     expect(screen.queryByRole("region", { name: "Needs attention" })).not.toBeInTheDocument();

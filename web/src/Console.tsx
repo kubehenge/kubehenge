@@ -13,12 +13,21 @@ import {
   type View,
 } from "./cluster-paths";
 import { FleetRail, clusterLabel, ranked, useFleet, useNotAnswering } from "./fleet";
-import { Palette, ShortcutsDialog, useShortcuts, type Command, type Shortcut } from "./Palette";
+import {
+  Palette,
+  ShortcutsDialog,
+  upgradeRefused,
+  useSearchStart,
+  useShortcuts,
+  type Command,
+  type SearchStart,
+  type Shortcut,
+} from "./Palette";
 import { DockContext, navigate } from "./router";
 import { RunsPanel, hasRuns, useCovered, useRuns } from "./Runs";
 import { setTheme, themes } from "./theme";
 import { TopBar } from "./TopBar";
-import type { Cluster } from "./types";
+import type { Cluster, Versions } from "./types";
 
 /** The cluster whose page is open, and which of its views. */
 export interface Here {
@@ -30,7 +39,7 @@ export interface Here {
 // The views of a cluster's page, by the digit that opens each.
 const viewKeys = views.map((v, i) => ({ view: v, key: String(i + 1) }));
 
-// The running work is a drawer over the page's right edge. Whether it is open is kept across reloads.
+// Whether the runs menu is open is kept across reloads.
 const runsKey = "kubehenge-runs";
 
 function useRunsShown(): [boolean, () => void] {
@@ -47,7 +56,7 @@ function useRunsShown(): [boolean, () => void] {
     try {
       localStorage.setItem(runsKey, next ? "shown" : "folded");
     } catch {
-      // A browser that keeps nothing still opens and folds the drawer.
+      // A browser that keeps nothing still opens and folds the menu.
     }
   };
   return [shown, toggle];
@@ -154,21 +163,31 @@ const actionWords: Partial<Record<Intent, string>> = {
 
 // actionCommands are what the user may start on a cluster, on its page.
 // Changing a setting is offered for the open cluster only, so that the other clusters' entries stay few.
-const actionCommands = (c: Cluster, label: { id: string; shown: string; settings?: boolean }): Command[] =>
-  clusterActions(c)
+const actionCommands = (
+  c: Cluster,
+  label: { id: string; shown: string; settings?: boolean; offered: ReadonlyMap<string, Versions> },
+): Command[] => {
+  const upgrade = upgradeRefused(c, label.offered);
+  return clusterActions(c)
     .filter((a) => label.settings === true || !isEdit(a.intent))
     .map((a) => ({
       id: `${label.id}-${a.intent}`,
       label: `${label.shown}: ${a.label}`,
       kind: "Action",
-      blocked: a.blocked?.why,
+      blocked: a.blocked?.why ?? (a.intent === "upgrade" ? upgrade : undefined),
       words: isEdit(a.intent) ? "settings options change" : (actionWords[a.intent] ?? ""),
       run: () => navigate(intentPath(c, a.intent)),
     }));
+};
 
 // clusterCommands are the open cluster's views and actions first, then every cluster, then every
 // cluster's views and actions.
-function clusterCommands(order: Cluster[], here: Here | undefined): Command[] {
+function clusterCommands(order: Cluster[], here: Here | undefined, search: SearchStart): Command[] {
+  const { offered } = search;
+  const opensAt = (c: Cluster): number | undefined => {
+    const at = search.opening.indexOf(`${c.namespace}/${c.name}`);
+    return at === -1 ? undefined : at;
+  };
   const shown = (c: Cluster): string => clusterLabel(c, order);
   const open = order.find((c) => c.namespace === here?.namespace && c.name === here.name);
   const hereViews: Command[] = here
@@ -185,6 +204,7 @@ function clusterCommands(order: Cluster[], here: Here | undefined): Command[] {
     label: shown(c),
     kind: "Cluster",
     words: `${c.distribution} ${c.version}`,
+    opens: opensAt(c),
     run: () => navigate(clusterPath(c.namespace, c.name)),
   }));
   // The open cluster's views and actions are listed first, once.
@@ -200,8 +220,10 @@ function clusterCommands(order: Cluster[], here: Here | undefined): Command[] {
       })),
   );
   const hereActions =
-    open === undefined ? [] : actionCommands(open, { id: "here-do", shown: shown(open), settings: true });
-  const everyAction = others.flatMap((c) => actionCommands(c, { id: `do-${c.namespace}/${c.name}`, shown: shown(c) }));
+    open === undefined ? [] : actionCommands(open, { id: "here-do", shown: shown(open), settings: true, offered });
+  const everyAction = others.flatMap((c) =>
+    actionCommands(c, { id: `do-${c.namespace}/${c.name}`, shown: shown(c), offered }),
+  );
   return [...hereViews, ...hereActions, ...clusters, ...everyView, ...everyAction];
 }
 
@@ -259,7 +281,9 @@ export function Console({
   const [railAt, setRailAt] = useState<string>();
   const railOpen = railAt === path;
   const [runsShown, toggleRuns] = useRunsShown();
-  const order = fleet?.clusters === undefined ? [] : ranked(fleet.clusters, fleet.health).map((r) => r.cluster);
+  const stands = fleet?.clusters === undefined ? [] : ranked(fleet.clusters, fleet.health);
+  const order = stands.map((r) => r.cluster);
+  const search = useSearchStart(stands, here, palette);
   const port = headlamp !== undefined && headlamp > 0 && !settingUp ? headlamp : undefined;
 
   const open: Opens = {
@@ -278,7 +302,7 @@ export function Console({
 
   const commands: Command[] = [
     ...pageCommands(canCreate, canManage, down),
-    ...clusterCommands(order, here),
+    ...clusterCommands(order, here, search),
     ...(port === undefined
       ? []
       : [
@@ -354,7 +378,7 @@ export function Console({
   const covered = useCovered(runsOpen);
   return (
     <DockContext value={dock}>
-      <div className={`${shellClass(settingUp)}${runsOpen ? " shell-runs" : ""}${railOpen ? " shell-rail" : ""}`}>
+      <div className={`${shellClass(settingUp)}${railOpen ? " shell-rail" : ""}`}>
         <a
           className="skip-link"
           href="#content"
@@ -383,14 +407,7 @@ export function Console({
           onRail={() => setRailAt((at) => (at === path ? undefined : path))}
           onSignOut={onSignOut}
         />
-        {!settingUp && (
-          <FleetRail
-            current={here}
-            canCreate={canCreate}
-            compact={path.startsWith("/administration")}
-            onCreate={() => navigate("/clusters/new")}
-          />
-        )}
+        {!settingUp && <FleetRail current={here} canCreate={canCreate} onCreate={() => navigate("/clusters/new")} />}
         <main id="content" className="content" ref={main} tabIndex={-1} inert={covered}>
           {banner}
           <div className="frame">{children}</div>

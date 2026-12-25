@@ -27,20 +27,35 @@ describe("a fault's step", () => {
     expect(step?.command).toBe("timedatectl set-ntp true && chronyc makestep");
   });
 
+  it("names the node, the CA's source and the control planes' VMs", () => {
+    const nodes = [{ name: "a", machine: "web-cp-a", role: "control-plane" as const, vm: { id: 101, node: "pve1" } }];
+    expect(faultStep(c, fault("pve3 not answering"), undefined)?.remedy).toBe(
+      "Check that pve3 answers the other nodes.",
+    );
+    expect(caFix("pve1").command).toContain("scp root@pve1:/etc/pve/pve-root-ca.pem");
+    expect(faultStep({ ...c, nodes }, fault("etcd disk slow"), undefined)?.remedy).toBe(
+      "Move the disks of web-cp-a (VM 101 on pve1) to a local SSD in Proxmox VE.",
+    );
+  });
+
   it("resumes a paused cluster before it renews certificates", () => {
     expect(faultStep(c, fault("Certificates expire", "Resume it first."), undefined)?.link?.label).toBe("Resume");
     expect(faultStep(c, fault("Certificates expire"), undefined)?.link?.label).toBe("Open machines");
   });
 
   it("gives a refused token the CA fix only when the certificate is the cause", () => {
-    expect(faultStep(c, fault("Proxmox VE access refused", "cannot verify the certificate"), undefined)).toBe(caFix);
+    expect(faultStep(c, fault("Proxmox VE access refused", "cannot verify the certificate"), undefined)).toStrictEqual(
+      caFix(),
+    );
     expect(faultStep(c, fault("Proxmox VE access refused", "bad secret"), undefined)).toBeUndefined();
   });
 
-  it("fetches the Proxmox VE CA in the same command that installs it", () => {
-    expect(caFix.command).toBe(
-      "curl -fsSLO https://github.com/kubehenge/kubehenge/releases/latest/download/install.sh && scp root@<node>:/etc/pve/pve-root-ca.pem . && sh install.sh --upgrade --proxmox-ca pve-root-ca.pem",
-    );
+  it("gives the CA fix one command to a line, and words for the copy when no node is known", () => {
+    const fetched = "curl -fsSLO https://github.com/kubehenge/kubehenge/releases/latest/download/install.sh";
+    const install = "sh install.sh --upgrade --proxmox-ca pve-root-ca.pem";
+    expect(caFix("pve1").command).toBe([fetched, "scp root@pve1:/etc/pve/pve-root-ca.pem .", install].join("\n"));
+    expect(caFix().command).toBe([fetched, install].join("\n"));
+    expect(caFix().remedy).toContain("Copy /etc/pve/pve-root-ca.pem from a Proxmox VE node");
   });
 
   it("gives nothing for a fault Kubehenge has no fix for", () => {

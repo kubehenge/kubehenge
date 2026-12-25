@@ -13,12 +13,14 @@ import {
 } from "./Backups";
 import { CertificatesFields } from "./Certificates";
 import { MeshPeersField, meshInfo } from "./ClusterMesh";
-import { ModeSelect } from "./ClusterUpgrades";
+import { ModeSelect, describe } from "./ClusterUpgrades";
 import {
   addonCPU,
   addonCostMiB,
   gibText,
   addonMemory,
+  newUpgrades,
+  type Form,
   type AddonKey,
   addonRoomProblem,
   addonsProblem,
@@ -461,7 +463,7 @@ function RancherAddOn({ form, set, shown, canTrust }: StepProps & { canTrust: bo
         </Field>
       ) : (
         // Shown where no Rancher is seen too: the user may not see the cluster that runs it.
-        <>
+        <div>
           <label className="check">
             <input
               type="checkbox"
@@ -471,7 +473,7 @@ function RancherAddOn({ form, set, shown, canTrust }: StepProps & { canTrust: bo
             Register with Rancher
           </label>
           <Info about="registering with Rancher">{registerHint}</Info>
-        </>
+        </div>
       )}
     </>
   );
@@ -713,6 +715,12 @@ function AddonCards({
   );
 }
 
+function windowHint(form: Form): string {
+  return Object.keys(form.upgradeWindow ?? {}).length === 0
+    ? `Upgrades run daily 02:00 to 06:00, ${form.siteZone} time`
+    : describe(newUpgrades(form), form.nodeImages);
+}
+
 // AdvancedAddons are the add-ons few clusters want.
 function AdvancedAddons({ step: { form, set, cls, namespace } }: { step: AddOnsProps }): JSX.Element | null {
   const cost = (key: AddonKey): number => addonCostMiB(cls, [key]);
@@ -789,9 +797,7 @@ export function PoliciesStep(props: AddOnsProps & { advanced?: ReactNode }): JSX
               ? "Upgrades the nodes in place, one at a time."
               : "Replaces the nodes with each new template build."}
           </Info>
-          {(form.upgradeMode !== "off" || form.nodeImages) && (
-            <p className="hint">Upgrades run daily 02:00 to 06:00, {form.siteZone} time</p>
-          )}
+          {(form.upgradeMode !== "off" || form.nodeImages) && <p className="hint">{windowHint(form)}</p>}
         </>
       )}
       <AdvancedGroup problem={shown("namespaceLabels") !== undefined}>

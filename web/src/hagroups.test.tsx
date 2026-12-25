@@ -119,7 +119,8 @@ describe("a cluster's HA rule labels", () => {
     const sent = openOptions([rke2]);
     const user = userEvent.setup({ delay: null });
     const labels = await screen.findByRole("switch", { name: "HA rule labels" });
-    expect(labels.closest("tr")).toHaveTextContent("OnSys.Audit on / for the token");
+    expect(labels).toBeChecked();
+    expect(labels.closest("tr")).toHaveTextContent("Sys.Audit on / for the token");
     await user.click(labels);
     await applyStaged(user);
     await waitFor(() => expect(sent()).toStrictEqual({ variables: { ccm: { haGroups: false } } }));
@@ -129,7 +130,7 @@ describe("a cluster's HA rule labels", () => {
     const sent = openOptions([rke2], { ...cluster, variables: { storage: "ceph", ccm: { haGroups: false } } });
     const user = userEvent.setup({ delay: null });
     const labels = await screen.findByRole("switch", { name: "HA rule labels" });
-    expect(labels.closest("tr")).toHaveTextContent("Off");
+    expect(labels).not.toBeChecked();
     await user.click(labels);
     await applyStaged(user);
     await waitFor(() => expect(sent()).toStrictEqual({ variables: { ccm: { haGroups: true } } }));
@@ -139,7 +140,8 @@ describe("a cluster's HA rule labels", () => {
     const sent = openOptions([{ ...rke2, annotations: {} }]);
     const user = userEvent.setup({ delay: null });
     const labels = await screen.findByRole("switch", { name: "HA rule labels" });
-    expect(labels.closest("tr")).toHaveTextContent("OnSys.Audit on / for the token");
+    expect(labels).toBeChecked();
+    expect(labels.closest("tr")).toHaveTextContent("Sys.Audit on / for the token");
     await user.click(labels);
     await applyStaged(user);
     await waitFor(() => expect(sent()).toStrictEqual({ variables: { ccm: { haGroups: false } } }));

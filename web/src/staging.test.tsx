@@ -57,17 +57,17 @@ describe("staged changes", () => {
 
     await user.click(await screen.findByRole("switch", { name: "Headlamp" }));
     await user.click(
-      within(await screen.findByRole("form", { name: "Edit Headlamp" })).getByRole("button", { name: "Add to plan" }),
+      within(await screen.findByRole("dialog", { name: "Edit Headlamp" })).getByRole("button", { name: "Add to plan" }),
     );
     const bar = within(await screen.findByRole("region", { name: "Plan" }));
     expect(bar.getByText("1 change in the plan")).toBeInTheDocument();
     expect(bar.getByText("Replaces no machine")).toBeInTheDocument();
     expect(screen.getByRole("row", { name: /^Headlamp/u })).toHaveTextContent(
-      /^HeadlampiA web dashboard for the clusterOnPlanned/u,
+      /^HeadlampiA web dashboard for the cluster.*Planned/u,
     );
 
     await user.click(screen.getByRole("switch", { name: "Monitoring" }));
-    const monitoring = within(screen.getByRole("form", { name: "Edit monitoring" }));
+    const monitoring = within(screen.getByRole("dialog", { name: "Edit monitoring" }));
     await user.click(monitoring.getByRole("button", { name: "Add to plan" }));
     await waitFor(() => expect(bar.getByText("2 changes in the plan")).toBeInTheDocument());
     expect(bar.getByText("Replaces workers one by one")).toBeInTheDocument();
@@ -114,7 +114,7 @@ describe("staged changes", () => {
 
     await user.click(await screen.findByRole("switch", { name: "Headlamp" }));
     await user.click(
-      within(await screen.findByRole("form", { name: "Edit Headlamp" })).getByRole("button", { name: "Add to plan" }),
+      within(await screen.findByRole("dialog", { name: "Edit Headlamp" })).getByRole("button", { name: "Add to plan" }),
     );
     await screen.findByRole("region", { name: "Plan" });
     shown = { ...cluster, generation: 2, variables: { headlamp: { enabled: true } } };
@@ -126,11 +126,11 @@ describe("staged changes", () => {
     );
     expect(screen.queryByRole("region", { name: "Plan" })).not.toBeInTheDocument();
     await waitFor(() => expect(calls.filter((c) => c.key === `GET ${path}`).length).toBeGreaterThan(reads));
-    await waitFor(() => expect(screen.getByRole("row", { name: /^Headlamp/u })).toHaveTextContent(/On/u));
+    await waitFor(() => expect(screen.getByRole("switch", { name: "Headlamp" })).toBeChecked());
 
     // What is staged next is made against the cluster as it is now.
     await user.click(screen.getByRole("switch", { name: "Monitoring" }));
-    const monitoring = within(screen.getByRole("form", { name: "Edit monitoring" }));
+    const monitoring = within(screen.getByRole("dialog", { name: "Edit monitoring" }));
     await user.click(monitoring.getByRole("button", { name: "Add to plan" }));
     await screen.findByRole("region", { name: "Plan" });
     expect(calls.findLast((c) => c.key === `POST ${path}/plan`)?.headers.get("X-Kubehenge-Generation")).toBe("2");
@@ -149,7 +149,7 @@ describe("staged changes", () => {
 
     await user.click(await screen.findByRole("switch", { name: "Headlamp" }));
     await user.click(
-      within(await screen.findByRole("form", { name: "Edit Headlamp" })).getByRole("button", { name: "Add to plan" }),
+      within(await screen.findByRole("dialog", { name: "Edit Headlamp" })).getByRole("button", { name: "Add to plan" }),
     );
     const bar = within(await screen.findByRole("region", { name: "Plan" }));
     await user.click(bar.getByRole("button", { name: "Discard" }));
@@ -210,6 +210,38 @@ describe("staged changes", () => {
     expect(plan.getByRole("button", { name: "Apply" })).toBeEnabled();
     await user.click(plan.getByRole("button", { name: "Apply" }));
     await waitFor(() => expect(calls.map((c) => c.key)).toContain(`PATCH ${path}`));
+  });
+
+  it("show what the API server warns of, the memory the check already names left out", async () => {
+    window.history.replaceState(null, "", "/clusters/clusters/web");
+    const workerMachine = { cores: 4, memoryMiB: 8192, diskGiB: 40 };
+    const before: Cluster = { ...cluster, variables: { ...cluster.variables, workerMachine } };
+    const grown: Cluster = { ...before, workerPools: [{ name: "md-0", class: "worker", replicas: 6 }] };
+    const ssh = "SSH does not go through the proxy.";
+    fakeServer({
+      "GET /api/session": { body: { user: "dev@pve", csrf: "c" } },
+      "GET /api/proxmox/nodes": { body: [{ node: "pve1", online: true, memory: 0, maxMemory: 2 ** 32 }] },
+      [`GET ${path}`]: { body: before },
+      [`POST ${path}/plan`]: {
+        body: {
+          cluster: grown,
+          changes: [{ setting: "workerPools", effect: "scales" }],
+          warnings: ["These machines need 40.0 GiB and the Proxmox VE nodes have 4.0 GiB free.", ssh],
+        },
+      },
+    });
+    const user = userEvent.setup({ delay: null });
+    render(<App />);
+    await user.click(await screen.findByRole("button", { name: "Scale" }));
+    const dialog = within(screen.getByRole("dialog", { name: "Scale web" }));
+    await user.clear(dialog.getByLabelText("Workers"));
+    await user.type(dialog.getByLabelText("Workers"), "6");
+    await user.click(dialog.getByRole("button", { name: "Add to plan" }));
+    await user.click(await screen.findByRole("button", { name: "Review plan" }));
+    const plan = within(screen.getByRole("dialog", { name: "Review plan" }));
+    await expect(plan.findByText("Needs 40.0 GiB, 4.0 GiB free")).resolves.toBeInTheDocument();
+    expect(plan.getByText(ssh)).toHaveClass("warning");
+    expect(plan.queryByText(/^These machines need/u)).not.toBeInTheDocument();
   });
 
   it("hold Apply for the acknowledgement when the workers outgrow the addresses", async () => {

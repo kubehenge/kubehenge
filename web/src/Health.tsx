@@ -3,8 +3,8 @@ import { Fragment, useState, type JSX } from "react";
 import { api } from "./api";
 import { useClusterHealth, pollUnwell } from "./cluster-health";
 import { attentionFix } from "./cluster-paths";
-import { faultStep, withoutInstall, type FaultStep } from "./fault-steps";
-import { poolLabel } from "./pool-machine";
+import { faultStep, withoutInstall, type FaultPlaces, type FaultStep } from "./fault-steps";
+import { machineStatus, poolLabel } from "./pool-machine";
 import { Link } from "./router";
 import type {
   AddonRelease,
@@ -19,6 +19,7 @@ import type {
   HealthNode,
   HealthSection,
   HealthVM,
+  Machine,
   PodLogs,
   PoolState,
   Severity,
@@ -37,6 +38,7 @@ import {
   abnormal,
   age,
   bytes,
+  onlyChanging,
   ErrorBox,
   errorMessage,
   filled,
@@ -48,7 +50,7 @@ import {
   Skeleton,
   type Problem,
 } from "./ui";
-import { Verdict } from "./Verdict";
+import { useUpgradeTold, Verdict } from "./Verdict";
 
 const msPerSecond = 1000;
 const percent = 100;
@@ -123,12 +125,15 @@ interface Tile {
   detail?: string | undefined;
 }
 
-// readyState is how a group of nodes stands: well with all ready, badly when half or more are not.
-function readyState(ready: number, total: number): State {
-  if (ready === total) {
+function readyState(nodes: HealthNode[]): State {
+  const ready = nodes.filter((n) => n.ready).length;
+  if (ready === nodes.length) {
     return "ok";
   }
-  return ready * 2 <= total ? "error" : "warning";
+  if (onlyChanging(nodes)) {
+    return "progress";
+  }
+  return ready * 2 <= nodes.length ? "error" : "warning";
 }
 
 const notRead = { value: "Not read", state: "idle" } as const;
@@ -163,7 +168,7 @@ function controlPlaneTile(h: ClusterHealth): Tile {
   const leaving = nodes.filter((n) => n.leaving === true).length;
   const staying = nodes.filter((n) => n.leaving !== true);
   const ready = staying.filter((n) => n.ready).length;
-  const state = etcd?.healthy === false ? "error" : readyState(ready, staying.length);
+  const state = etcd?.healthy === false ? "error" : readyState(staying);
   return {
     section: "nodes",
     label: "Control plane",
@@ -197,7 +202,7 @@ function workersTile(h: ClusterHealth): Tile {
     section: "nodes",
     label: "Workers",
     value: `${ready} of ${nodes.length} ready`,
-    state: readyState(ready, nodes.length),
+    state: readyState(nodes),
   };
 }
 
@@ -491,16 +496,34 @@ function FaultButtons({
   );
 }
 
+function machinePlace(a: Attention, { nodes }: FaultPlaces): string | undefined {
+  const vm = nodes?.find((n) => n.machine !== undefined && n.machine === a.machine)?.vm;
+  return vm === undefined ? undefined : `Machine ${a.machine} is VM ${vm.id} on ${vm.node}.`;
+}
+
+function resumeButton(a: Attention, step: FaultStep | undefined): JSX.Element | undefined {
+  const resume = a.what === "Paused" ? step?.link : undefined;
+  return (
+    resume && (
+      <Link className="fault-button" to={resume.to}>
+        {resume.label}
+      </Link>
+    )
+  );
+}
+
 // faultProblem is one attention item as the fault line shows it, with the buttons its fix opens.
 function faultProblem(
   a: Attention,
   pod: UnwellPod | undefined,
-  on: { actions: PodActions; cluster: FaultCluster },
+  on: { actions: PodActions; cluster: FaultCluster; places: FaultPlaces },
 ): Problem {
-  const { actions, cluster } = on;
+  const { actions, cluster, places } = on;
   const fix = attentionFix(cluster, a);
   const podActions = pod === undefined ? undefined : podButtons(pod, actions);
-  const step = faultStep(cluster, a, pod);
+  const step = faultStep({ ...cluster, ...places }, a, pod);
+  const where = machinePlace(a, places);
+  const remedy = (pod === undefined ? undefined : podRemedy[pod.reason]) ?? step?.remedy;
   const command = filled(a.command) ? a.command : step?.command;
   const acts = [
     command,
@@ -511,11 +534,12 @@ function faultProblem(
     filled(a.docs) ? a.docs : undefined,
   ].some((x) => x !== undefined);
   return {
+    direct: resumeButton(a, step),
     key: `${a.section}/${a.what}/${a.message ?? ""}`,
     severity: a.severity,
     title: a.what,
     detail: filled(a.message) ? withoutInstall(localDates(a.message)) : undefined,
-    remedy: (pod === undefined ? undefined : podRemedy[pod.reason]) ?? step?.remedy,
+    remedy: acts && where !== undefined ? [remedy, where].filter((s) => filled(s)).join(" ") : remedy,
     command,
     acts,
     actions:
@@ -528,22 +552,41 @@ function faultProblem(
 }
 
 // HealthFaults lists everything the cluster's read found wrong, once each, worst first, with what to do next.
+// The progress of Cluster API's own objects, which an upgrade's run line counts.
+const rollout = (a: Attention): boolean =>
+  a.severity === "progress" && (a.section === "cluster-api" || a.section === "control-plane");
+
 function HealthFaults({
   health: h,
   actions,
   cluster,
+  told,
 }: {
   health: ClusterHealth;
   actions: PodActions;
   cluster: { namespace: string; name: string };
+  told: boolean;
 }): JSX.Element | null {
   const pods = new Map(h.pods.items.map((p) => [podKey(p), p]));
-  const problems = h.attention.map((a) =>
-    faultProblem(a, a.pod === undefined ? undefined : pods.get(podKey(a.pod)), { actions, cluster }),
-  );
+  const places: FaultPlaces = {
+    online: h.nodes.items.find((n) => n.vm?.status === "running")?.vm?.node,
+    nodes: h.nodes.items,
+  };
+  const problem = (a: Attention): Problem =>
+    faultProblem(a, a.pod === undefined ? undefined : pods.get(podKey(a.pod)), { actions, cluster, places });
+  const workloads = h.attention.filter((a) => a.section === "pods").map((a) => problem(a));
   return (
     <div id={anchor("faults")}>
-      <Faults problems={problems} label="Needs attention" />
+      <Faults
+        problems={h.attention.filter((a) => a.section !== "pods" && !(told && rollout(a))).map((a) => problem(a))}
+        label="Needs attention"
+      />
+      {workloads.length > 0 && (
+        <>
+          <h3>Workloads</h3>
+          <Faults problems={workloads} label="Workloads" />
+        </>
+      )}
     </div>
   );
 }
@@ -568,41 +611,6 @@ function SilencedAlerts({ alerts }: { alerts: FiringAlert[] }): JSX.Element | nu
   );
 }
 
-// The sparkline's drawing box: an hour of minutes across, the load from none to all cores up.
-const sparkWidth = 60;
-const sparkHeight = 16;
-
-// sparkPath draws the load as a line, broken where the VM did not run.
-function sparkPath(load: (number | null)[]): string {
-  const step = load.length > 1 ? sparkWidth / (load.length - 1) : 0;
-  let path = "";
-  let drawing = false;
-  for (const [i, v] of load.entries()) {
-    if (v !== null) {
-      const y = sparkHeight - Math.min(1, Math.max(0, v)) * sparkHeight;
-      path += `${drawing ? "L" : "M"}${(i * step).toFixed(1)} ${y.toFixed(1)} `;
-    }
-    drawing = v !== null;
-  }
-  return path.trim();
-}
-
-function Sparkline({ load }: { load: (number | null)[] }): JSX.Element | null {
-  if (!load.some((v) => v !== null)) {
-    return null;
-  }
-  return (
-    <svg
-      className="sparkline"
-      viewBox={`0 0 ${sparkWidth} ${sparkHeight}`}
-      preserveAspectRatio="none"
-      aria-hidden="true"
-    >
-      <path d={sparkPath(load)} />
-    </svg>
-  );
-}
-
 const share = (part: number, whole: number): string => `${Math.round((part / whole) * percent)}%`;
 
 // uptime is how long a VM has run, as the page says how long ago things happened.
@@ -617,7 +625,7 @@ function CPUCell({ node: n, vm }: { node: HealthNode; vm: HealthVM | undefined }
     <td data-label="CPU">
       {vm !== undefined && vm.status === "running" && (
         <div className="use">
-          <Sparkline load={vm.load ?? []} />
+          <meter className="bar" min={0} max={1} value={vm.cpu} aria-label={`${n.name}'s CPU use`} />
           <span className="use-figure">
             {share(vm.cpu, 1)} of {vm.cores} {vm.cores === 1 ? "core" : "cores"}
           </span>
@@ -711,14 +719,18 @@ function rowClass(n: HealthNode, state: string): string {
 
 function NodeRow({
   node: n,
+  machine,
   inside,
   pools,
 }: {
   node: HealthNode;
+  machine: Machine | undefined;
   inside: boolean;
   pools: readonly { name: string }[];
 }): JSX.Element {
-  const s = nodeStatus(n, inside);
+  // A machine not ready or on its way out reads here as it does on Machines and in its run.
+  const own = machine !== undefined && (n.leaving === true || !machine.ready);
+  const s = own ? machineStatus(machine, false, n) : nodeStatus(n, inside);
   const { vm } = n;
   return (
     <tr className={rowClass(n, s.state)}>
@@ -733,7 +745,7 @@ function NodeRow({
         {(n.taints ?? []).length > 0 && (
           <ul className="node-tags" aria-label={`${n.name} taints`}>
             {(n.taints ?? []).map((t) => (
-              <li key={t} className="taint">
+              <li key={t} className="taint" title="Not from the pool">
                 <BreakableText text={t} />
               </li>
             ))}
@@ -768,16 +780,10 @@ function NodeRow({
   );
 }
 
-function Nodes({ health: h }: { health: ClusterHealth }): JSX.Element {
+function Nodes({ health: h, machines }: { health: ClusterHealth; machines: Machine[] }): JSX.Element {
   return (
     <div className="box scroll" id={anchor("nodes")}>
-      <h3>
-        Nodes{" "}
-        <Info about="taints">
-          A taint reads key=value:effect. NoSchedule keeps new pods off, NoExecute also evicts running ones, and only
-          pods tolerating the key stay.
-        </Info>
-      </h3>
+      <h3>Nodes</h3>
       <SectionNote section={h.nodes} what="nodes" />
       {filled(h.vms) && (
         <div className="muted">
@@ -806,7 +812,13 @@ function Nodes({ health: h }: { health: ClusterHealth }): JSX.Element {
             </tr>
           )}
           {h.nodes.items.map((n) => (
-            <NodeRow key={n.name} node={n} inside={!filled(h.workload)} pools={h.pools.items} />
+            <NodeRow
+              key={n.name}
+              node={n}
+              machine={machines.find((m) => m.name === n.machine)}
+              inside={!filled(h.workload)}
+              pools={h.pools.items}
+            />
           ))}
         </tbody>
       </table>
@@ -1033,7 +1045,7 @@ function ConditionTable({ conditions, empty }: { conditions: Condition[]; empty:
               <td>{x.status}</td>
               <td className="nowrap">{x.reason ?? ""}</td>
               <td className="message">
-                <Said text={localDates(x.message ?? "")} />
+                <Said text={withoutInstall(localDates(x.message ?? ""))} />
               </td>
               <Since at={x.since} />
             </tr>
@@ -1248,12 +1260,20 @@ export function HealthView({ cluster: c, headlamp }: { cluster: Cluster; headlam
   const read = useClusterHealth(ref);
   const { data: h, error, stale } = read;
   const [logsOf, setLogsOf] = useState<UnwellPod>();
+  const told = useUpgradeTold(c);
   if (!h) {
     return (
-      <div className="box">
-        <ReadError read={read} />
-        {!filled(error) && <Skeleton rows={6} shape="tiles" />}
-      </div>
+      <>
+        <div className="box">
+          <ReadError read={read} />
+          {!filled(error) && <Skeleton rows={2} />}
+        </div>
+        {!filled(error) && (
+          <div className="box">
+            <Skeleton rows={8} />
+          </div>
+        )}
+      </>
     );
   }
   const actions: PodActions = {
@@ -1263,16 +1283,16 @@ export function HealthView({ cluster: c, headlamp }: { cluster: Cluster; headlam
   return (
     <>
       <div className="box">
-        <Verdict cluster={c} health={h} stale={stale} />
+        <Verdict cluster={c} health={h} stale={stale} told={told} />
         <ReadError read={read} />
-        <HealthFaults health={h} actions={actions} cluster={ref} />
+        <HealthFaults health={h} actions={actions} cluster={ref} told={told} />
         <Tiles health={h} stale={stale} />
         <ReadNote section={h.pods} what="pods" />
         <ReadNote section={h.volumes} what="volume claims" />
         {h.alerts !== undefined && <ReadNote section={h.alerts} what="alerts" />}
         <SilencedAlerts alerts={h.alerts?.items ?? []} />
       </div>
-      <Nodes health={h} />
+      <Nodes health={h} machines={c.machines ?? []} />
       <Events events={h.events} />
       <details className="box support">
         <summary>For support</summary>

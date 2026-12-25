@@ -86,6 +86,7 @@ func taintDriftAttention(a *attention, c *clusterv1.Cluster, v *nodeView, n *cor
 			missing = append(missing, taintText(w))
 		}
 	}
+	v.Taints = extra
 	if len(extra) == 0 && len(missing) == 0 {
 		return
 	}

@@ -1,14 +1,16 @@
 import { useEffect, useId, useState, type JSX, type ReactNode, type RefObject } from "react";
 
+import { keyWaitText } from "./create-form";
 import { Info } from "./ui";
 
 /** How a step shows in the step bar. */
-export type StepState = "current" | "done" | "error" | "todo";
+export type StepState = "current" | "done" | "error" | "waits" | "todo";
 
 const stepTitle: Record<StepState, string> = {
   current: "Current step",
   done: "Done",
   error: "Needs a fix",
+  waits: keyWaitText,
   todo: "Not done yet",
 };
 

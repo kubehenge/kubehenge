@@ -187,10 +187,7 @@ layout("layout of the fleet, the run, the sign-in and a missing page", async (pa
       open: async () => {
         await page.goto("/");
         await settle(page);
-        // Narrow windows fold the account controls behind a button.
-        if (!(await page.getByRole("button", { name: "Sign out" }).isVisible())) {
-          await page.getByRole("button", { name: "Account" }).click();
-        }
+        await page.getByRole("button", { name: /^Account/u }).click();
         await page.getByRole("button", { name: "Sign out" }).click();
         await expect(page.getByRole("button", { name: "Sign in" })).toBeVisible();
       },

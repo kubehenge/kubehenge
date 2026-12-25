@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type JSX, type KeyboardEvent } from "react";
 
+import { GateButton } from "./blocked";
 import type { BackupTarget } from "./types";
 import { Field, filled, revealed, sentence } from "./ui";
 
@@ -122,14 +123,20 @@ const blank = (): BackupTarget => ({ name: "", bucket: "" });
 export function BackupTargets({
   initial,
   showAll = false,
+  usedBy,
+  onForm,
   onChange,
 }: {
   initial: BackupTarget[];
   showAll?: boolean;
+  usedBy?: Record<string, string[]> | undefined;
+  /** onForm says whether the form is open, during which the list is not ready to be saved. */
+  onForm?: (open: boolean) => void;
   onChange: (v: BackupTarget[]) => void;
 }): JSX.Element {
   const [targets, setTargets] = useState<BackupTarget[]>(initial);
   const [draft, setDraft] = useState<BackupTarget>();
+  const [editing, setEditing] = useState<string>();
   const [edited, setEdited] = useState<ReadonlySet<string>>(new Set());
   const change = (next: BackupTarget[]) => {
     setTargets(next);
@@ -139,16 +146,23 @@ export function BackupTargets({
     setEdited((s) => new Set([...s, ...Object.keys(patch)]));
     setDraft((d) => ({ ...(d ?? blank()), ...patch }));
   };
-  const open = (target: BackupTarget) => {
+  const open = (target: BackupTarget, name?: string) => {
     setEdited(new Set());
+    setEditing(name);
     setDraft(target);
+    onForm?.(true);
   };
-  const found = draft === undefined ? {} : (fieldProblemsOf([...targets, draft])[targets.length] ?? {});
+  const close = () => {
+    setDraft(undefined);
+    onForm?.(false);
+  };
+  const others = targets.filter((t) => t.name !== editing);
+  const found = draft === undefined ? {} : (fieldProblemsOf([...others, draft])[others.length] ?? {});
   const complete = draft !== undefined && Object.keys(found).length === 0;
   const add = () => {
     if (draft !== undefined && complete) {
-      change([...targets, draft]);
-      setDraft(undefined);
+      change(editing === undefined ? [...targets, draft] : targets.map((t) => (t.name === editing ? draft : t)));
+      close();
     }
   };
   // Enter in a field adds the target, not the whole setup's next step.
@@ -158,11 +172,12 @@ export function BackupTargets({
       add();
     }
   };
-  const nameRef = useRef<HTMLInputElement>(null);
+  const inUse = editing !== undefined && usedBy?.[editing] !== undefined;
+  const firstRef = useRef<HTMLInputElement>(null);
   const opened = draft !== undefined;
   useEffect(() => {
     if (opened) {
-      nameRef.current?.focus();
+      firstRef.current?.focus();
     }
   }, [opened]);
   const error = (k: TargetField): string | undefined => {
@@ -174,34 +189,43 @@ export function BackupTargets({
       {targets.length === 0 && draft === undefined && <p className="muted">No backup targets</p>}
       {targets.length > 0 && (
         <ul className="target-list">
-          {targets.map((target, i) => (
-            <li key={target.name}>
-              <span>{targetSummary(target)}</span>
-              <button
-                type="button"
-
-                onClick={() => {
-                  change(targets.filter((_, j) => j !== i));
-                  open(target);
-                }}
-              >
-                Edit {target.name}
-              </button>
-              <button type="button" onClick={() => change(targets.filter((_, j) => j !== i))}>
-                Delete {target.name}
-              </button>
-            </li>
-          ))}
+          {targets.map((target) => {
+            const users = usedBy?.[target.name]?.join(", ");
+            return (
+              <li key={target.name}>
+                <span>
+                  {targetSummary(target)}
+                  {users !== undefined && <span className="muted"> Used by {users}</span>}
+                </span>
+                <button type="button" onClick={() => open(target, target.name)}>
+                  Edit {target.name}
+                </button>
+                <GateButton
+                  quiet
+                  reason={users === undefined ? undefined : `Used by ${users}`}
+                  onClick={() => {
+                    change(targets.filter((t) => t.name !== target.name));
+                    if (editing === target.name) {
+                      close();
+                    }
+                  }}
+                >
+                  Delete {target.name}
+                </GateButton>
+              </li>
+            );
+          })}
         </ul>
       )}
       {draft !== undefined && (
         <fieldset ref={revealed} className="group">
-          <legend>New backup target</legend>
-          <Field label="Name" error={error("name")}>
+          <legend>{editing === undefined ? "New backup target" : `Edit ${editing}`}</legend>
+          <Field label="Name" hint={inUse ? "In use, so the name stays" : undefined} error={error("name")}>
             {(id) => (
               <input
                 id={id}
-                ref={nameRef}
+                ref={inUse ? undefined : firstRef}
+                readOnly={inUse}
                 onKeyDown={enter}
                 value={draft.name}
                 onChange={(e) => update({ name: e.target.value.trim() })}
@@ -212,6 +236,7 @@ export function BackupTargets({
             {(id) => (
               <input
                 id={id}
+                ref={inUse ? firstRef : undefined}
                 onKeyDown={enter}
                 value={draft.endpoint ?? ""}
                 onChange={(e) => update({ endpoint: e.target.value.trim() })}
@@ -269,10 +294,10 @@ export function BackupTargets({
           <p className="hint">Switch off if the store refuses checksums.</p>
           <div className="row-actions">
             <button type="button" disabled={!complete} onClick={add}>
-              Add target
+              {editing === undefined ? "Add target" : "Update target"}
             </button>
             {!complete && <span className="action-reason">Enter a name and a bucket</span>}
-            <button type="button" onClick={() => setDraft(undefined)}>
+            <button type="button" onClick={close}>
               Discard
             </button>
           </div>

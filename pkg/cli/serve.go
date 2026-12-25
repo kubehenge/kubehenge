@@ -27,6 +27,7 @@ import (
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/log"
 
 	"github.com/kubehenge/kubehenge/pkg/acme"
 	"github.com/kubehenge/kubehenge/pkg/appliance"
@@ -340,6 +341,8 @@ func managementKube(cfg *rest.Config) (client.Client, error) {
 }
 
 func newClient(cfg *rest.Config, scheme *runtime.Scheme) (client.Client, error) {
+	cfg = rest.CopyConfig(cfg)
+	cfg.WarningHandlerWithContext = ui.WarningHandler{Otherwise: log.NewKubeAPIWarningLogger(log.KubeAPIWarningLoggerOptions{})}
 	c, err := client.New(cfg, client.Options{Scheme: scheme})
 	if err != nil {
 		return nil, fmt.Errorf("a client of the management cluster: %w", err)

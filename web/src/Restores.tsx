@@ -3,6 +3,7 @@ import { useEffect, useId, useState, type JSX, type ReactNode } from "react";
 import { api } from "./api";
 import {
   ago,
+  backupTitle,
   finished,
   newRestoreFields,
   outcome,
@@ -129,7 +130,7 @@ export function RestoresTable({
             return (
               <tr key={r.name}>
                 <td>
-                  {r.backup}
+                  <span title={r.backup}>{backupTitle(r.backup)}</span>
                   {filled(r.from) && <div className="hint">Of {r.from}</div>}
                 </td>
                 <td>{restoreScope(r)}</td>
@@ -137,7 +138,7 @@ export function RestoresTable({
                   <span title={when(r.started)}>{ago(r.started)}</span>
                   {filled(r.by) && <div className="hint message">By {r.by}</div>}
                 </td>
-                <td className="state">
+                <td className="run-state">
                   <Status state={s.state} text={s.text} />
                   {progress.map((p) => (
                     <div key={p} className="hint">
@@ -146,7 +147,11 @@ export function RestoresTable({
                   ))}
                   {r.bytesTotal > 0 && runningPhases.has(r.phase) && (
                     <div>
-                      <progress value={r.bytesDone} max={r.bytesTotal} aria-label={`Restore of ${r.backup}`} />
+                      <progress
+                        value={r.bytesDone}
+                        max={r.bytesTotal}
+                        aria-label={`Restore of ${backupTitle(r.backup)}`}
+                      />
                     </div>
                   )}
                   {said && <div className="hint message">{said}</div>}
@@ -242,7 +247,7 @@ export function ResultsDialog({
         </button>
       }
     >
-      <p className="hint">{sentence(`${restoreScope(restore)}, from ${restore.backup}`)}</p>
+      <p className="hint">{sentence(`${restoreScope(restore)}, from ${backupTitle(restore.backup)}`)}</p>
       {results === undefined && !filled(error) && <p className="muted">Reading the results from the target…</p>}
       {results !== undefined && (
         <>
@@ -428,7 +433,7 @@ export function RestoreDialog({
   const shown = (f: RestoreField): string | undefined => problems[f];
   return (
     <Dialog
-      title={`Restore ${backup.name}`}
+      title={`Restore ${backupTitle(backup.name)}`}
       onClose={onClose}
       onSubmit={() => {
         void restore();

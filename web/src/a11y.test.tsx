@@ -1044,7 +1044,9 @@ const cases: Case[] = [
     walk: async (check, user) => {
       await user.click(await screen.findByRole("switch", { name: "Headlamp" }));
       await user.click(
-        within(await screen.findByRole("form", { name: "Edit Headlamp" })).getByRole("button", { name: "Add to plan" }),
+        within(await screen.findByRole("dialog", { name: "Edit Headlamp" })).getByRole("button", {
+          name: "Add to plan",
+        }),
       );
       await screen.findByRole("region", { name: "Plan" });
       await check("Staged changes bar");
@@ -1563,9 +1565,6 @@ function noteDialogs(container: Element): void {
   for (const d of container.querySelectorAll("dialog[open]")) {
     opened.add(d.querySelector("h2")?.textContent ?? d.getAttribute("aria-label") ?? "untitled");
   }
-  for (const f of container.querySelectorAll("form.inline-form[aria-label]")) {
-    opened.add(f.getAttribute("aria-label") ?? "untitled");
-  }
 }
 
 const dialogsExpected = [
@@ -1690,12 +1689,6 @@ async function sweep(
         await expectNoViolations(container, `${c.name}, after "${label}"`, parts);
       }
       noteDialogs(container);
-      const form = container.querySelector("form.inline-form");
-      if (form instanceof HTMLElement) {
-        const cancel = within(form).getByRole("button", { name: "Cancel" });
-        await user.click(cancel);
-        await settle(container);
-      }
       const dialog = container.querySelector("dialog[open]");
       if (dialog !== null) {
         const close = dialog.querySelector<HTMLElement>("button[aria-label='Close']");

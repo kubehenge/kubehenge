@@ -196,7 +196,7 @@ export function AutomaticManagement({
         </button>
       )}
       <ErrorBox
-        message={error ?? (m.keyLost === true ? "Its key is gone, as after a restore. Renew the key." : m.failed)}
+        message={error ?? (m.keyLost === true ? "Automatic upgrades are off. Their API token is gone." : m.failed)}
       />
       {m.on && (m.keyLost === true || m.refused === true) && !asking && (
         <button
@@ -210,7 +210,7 @@ export function AutomaticManagement({
             }
           }}
         >
-          Renew
+          Renew token
         </button>
       )}
       {m.on && m.keyLost !== true && m.refused !== true && !asking && (
@@ -250,7 +250,7 @@ function NewToken({
   return (
     <>
       <button type="button" disabled={busy || blocked !== undefined} onClick={onClick}>
-        New token
+        Renew token
       </button>
       {blocked !== undefined && <p className="muted">{blocked}</p>}
     </>

@@ -41,13 +41,16 @@ const freshCluster = {
       enabled: true,
       target: "offsite",
       schedule: "0 2 * * *",
-      timeZone: "UTC",
+      timeZone: "Europe/Zurich",
       retentionDays: 7,
       volumes: "all",
     },
-    etcdSnapshots: { enabled: true, target: "offsite", schedule: "0 */12 * * *", timeZone: "UTC", keep: 14 },
+    etcdSnapshots: { enabled: true, schedule: "0 */12 * * *", timeZone: "Europe/Zurich", keep: 14 },
     oidc: [],
-    upgrades: { mode: "patch", window: { start: "02:00", durationMinutes: 240, timeZone: "UTC" } },
+    upgrades: {
+      mode: "patch",
+      window: { start: "02:00", durationMinutes: 240, timeZone: "Europe/Zurich", weekdays: ["Sat"] },
+    },
   },
 };
 
@@ -96,7 +99,7 @@ test("creates a cluster through each step to the confirmation", async ({ page })
   expect(await written(dryRun)).toEqual(freshCluster);
 
   const summary = page.locator(".wizard-body");
-  await expect(summary.getByText("Incomplete: key missing", { exact: true })).toBeVisible();
+  await expect(summary.getByText("Creates now, backups wait for key", { exact: true })).toBeVisible();
   for (const [label, value] of [
     ["Name", "fresh"],
     ["Distribution", "k3s"],
