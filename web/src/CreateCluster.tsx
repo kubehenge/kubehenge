@@ -66,7 +66,18 @@ import { StepBar, type StepState } from "./SetupParts";
 import { clusterKey, fromCluster, startable, startKeys, withOfferedVersion } from "./start-from";
 import { notCopied } from "./start-from-features";
 import type { Block, Bridge, Cluster, ClusterClass, CreateRequest, NodeDNS, PveNode, Storage, Versions } from "./types";
-import { CopiedFrom, Detail, ErrorBox, ReadError, errorMessage, filled, siteZoneOf, sole, useOpenAtTop } from "./ui";
+import {
+  CopiedFrom,
+  Detail,
+  ErrorBox,
+  ReadError,
+  errorMessage,
+  filled,
+  siteZone,
+  siteZoneOf,
+  sole,
+  useOpenAtTop,
+} from "./ui";
 import { record } from "./values";
 
 // customisationRefusal is the server's error where it names the node customisation, which then shows with it.
@@ -588,7 +599,10 @@ export function CreateCluster({
             newNamespace: f.newNamespace,
             typedNamespace: f.typedNamespace,
           }
-        : withOfferedVersion(fromCluster(c, f), c.class === f.className ? offered : undefined),
+        : withOfferedVersion(
+            fromCluster(c, f, siteZone(classes).inEffect),
+            c.class === f.className ? offered : undefined,
+          ),
     );
     setTouched((t) => new Set(["from", ...[...t].filter((k) => k === "name")]));
   };

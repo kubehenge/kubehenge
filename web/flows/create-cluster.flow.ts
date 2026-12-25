@@ -45,7 +45,7 @@ const freshCluster = {
       retentionDays: 7,
       volumes: "all",
     },
-    etcdSnapshots: { enabled: true, target: "offsite", schedule: "0 */12 * * *", timeZone: "Europe/Zurich", keep: 14 },
+    etcdSnapshots: { enabled: true, schedule: "0 */12 * * *", timeZone: "Europe/Zurich", keep: 14 },
     oidc: [],
     upgrades: {
       mode: "patch",

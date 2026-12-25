@@ -4,7 +4,7 @@ import { expect, expectOff, refusal, sent, test, written } from "./fixture.ts";
 
 // Each state the demo can show, as its page renders it. The demo's clusters are in pkg/ui/demo-fleet.json.
 
-const severityClass = { Error: /problem-error/u, Warning: /problem-warning/u, "In progress": /problem-progress/u };
+const severityClass = { Error: /problem-error/u, Warning: /problem-warning/u };
 
 interface Attention {
   severity: keyof typeof severityClass;
@@ -115,11 +115,9 @@ test("staging shows a tainted worker, a skipped upgrade and a node that is not r
 
 test("edge shows an upgrade under way", async ({ page }) => {
   await page.goto("/clusters/clusters/edge/health");
-  await needsAttention(page, {
-    severity: "In progress",
-    what: "Pool Workers rolling out: 0 of 2 replaced",
-    message: "Version v1.37.1+k3s1 is required",
-  });
+  const progress = page.getByRole("region", { name: "Upgrade Kubernetes to v1.37.1 progress" });
+  await expect(progress.getByText(/Replace workers: 0 of 2 replaced/u)).toBeVisible();
+  await expect(page.getByRole("list", { name: "Needs attention" })).toHaveCount(0);
   await page.getByText("For support", { exact: true }).click();
   await expect(
     page
@@ -139,7 +137,7 @@ test("web shows only the nodes it uses, not another cluster's node that is not r
 test("payments shows backups that are off and no etcd snapshot taken yet", async ({ page }) => {
   await page.goto("/clusters/clusters/payments/backups");
   await expect(page.getByText("Backups are off")).toBeVisible();
-  await expect(page.getByText("No snapshots yet")).toBeVisible();
+  await expect(page.getByText("None yet")).toBeVisible();
 });
 
 test("a cluster that does not exist says so", async ({ page, problems }) => {
@@ -157,5 +155,5 @@ test("a change the demo refuses shows its reason and leaves the page usable", as
   expect(await written(post)).toBeNull();
   await expect(page.getByText(refusal)).toBeVisible();
   await expect(page.getByRole("button", { name: "Back up now" })).toBeEnabled();
-  await expect(page.getByText("Scheduled, 13 Oct, 01:00")).toBeVisible();
+  await expect(page.getByRole("row", { name: /^13 Oct, 01:00 backup .*By the schedule/u })).toBeVisible();
 });
