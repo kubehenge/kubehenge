@@ -11,6 +11,21 @@ var Withheld = byRoute(map[string][]string{
 		"GET /api/openid/callback",
 		"DELETE /api/session",
 	},
+	"managing assistants": {
+		"GET /api/assistants",
+		"POST /api/assistants",
+		"PUT /api/assistants/{id}/switches",
+		"DELETE /api/assistants/{id}",
+		"POST /api/assistants/stop",
+		"PUT /api/assistants/policy",
+		"GET /api/assistants/consent/{id}",
+		"POST /api/assistants/consent/{id}",
+		"PUT /api/clusters/{namespace}/{name}/assistants",
+	},
+	"an assistant's OAuth sign-in": {
+		"/.well-known/",
+		"/oauth/",
+	},
 	"for the interface's pages": {
 		"GET /api/session",
 		"GET /api/upgrade",

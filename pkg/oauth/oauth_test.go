@@ -33,6 +33,8 @@ type store struct {
 	broken error
 	refuse error
 	made   int
+	now    func() time.Time
+	born   map[string]time.Time
 	// stuck fails End, unsure is what Save answers after keeping the tokens.
 	stuck  error
 	unsure error
@@ -53,7 +55,18 @@ func (m *store) Make(context.Context, Client, json.RawMessage) (string, error) {
 	m.made++
 	id := "g." + strconv.Itoa(m.made)
 	m.grants[id] = &Grant{Ends: m.ends}
-	return id, nil
+	m.born[id] = m.now()
+	return id, m.unsure
+}
+
+func (m *store) EndUnused(_ context.Context, before time.Time) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.stuck != nil {
+		return m.stuck
+	}
+	maps.DeleteFunc(m.grants, func(id string, g *Grant) bool { return g.Tokens == Tokens{} && m.born[id].Before(before) })
+	return nil
 }
 
 func (m *store) Grant(_ context.Context, id string) (Grant, error) {
@@ -108,7 +121,8 @@ type rig struct {
 func newRig(t *testing.T) *rig {
 	t.Helper()
 	start := time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)
-	r := &rig{t: t, now: start, public: public, from: "192.0.2.1", store: &store{grants: map[string]*Grant{}, ends: start.Add(365 * 24 * time.Hour)}}
+	r := &rig{t: t, now: start, public: public, from: "192.0.2.1", store: &store{grants: map[string]*Grant{}, born: map[string]time.Time{}, ends: start.Add(365 * 24 * time.Hour)}}
+	r.store.now = func() time.Time { return r.now }
 	s, err := New(Config{
 		Public: func() string { return r.public }, Key: make([]byte, 32), Store: r.store,
 		Now:     func() time.Time { return r.now },
@@ -339,6 +353,7 @@ func TestRegistrationRefusals(t *testing.T) {
 	for _, redirect := range []string{
 		"https://example.org/callback", "http://example.org/callback", "http://127.0.0.2/cb", "http://localhost.evil.com/cb",
 		"http://a@localhost/cb", "http://localhost/cb#x", "https://vscode.dev:8443/redirect", "https://localhost/cb", "cursor://cb",
+		"https://vscode.dev", "https://vscode.dev/other", "https://insiders.vscode.dev/redirect/x",
 	} {
 		body := `{"redirect_uris":["` + redirect + `"]}`
 		r.wantError(r.do(http.MethodPost, registerPath, "application/json", body), http.StatusBadRequest, "invalid_redirect_uri")
@@ -443,20 +458,131 @@ func TestOneAddressCannotFillThePendingRequests(t *testing.T) {
 	full := func() bool {
 		return location(t, r.authorise(authorisation(client, callback)).Header().Get("Location")).Get("error") == "temporarily_unavailable"
 	}
+	open := func() {
+		if _, err := r.s.Pending(r.requestID(client, callback), "me@pve"); err != nil {
+			t.Fatal(err)
+		}
+	}
 	for range maxPerAddress {
-		r.requestID(client, callback)
+		open()
 	}
 	if !full() {
 		t.Error("one address opened more than its share")
 	}
 	for i := range maxPending - maxPerAddress {
 		r.from = strconv.Itoa(i)
-		r.requestID(client, callback)
+		open()
 	}
 	r.from = "another"
 	if !full() {
 		t.Error("more than maxPending wait")
 	}
+}
+
+// waits tells whether a request still waits, without opening it.
+func (r *rig) waits(id string) bool {
+	_, ok := r.s.pending[id]
+	return ok
+}
+
+func TestFullAddressDropsItsOldestUnopenedRequest(t *testing.T) {
+	t.Parallel()
+	r := newRig(t)
+	client := r.register(callback)
+	next := func() string {
+		r.now = r.now.Add(time.Second)
+		return r.requestID(client, callback)
+	}
+	r.from = "other"
+	others := next()
+	r.from = "mine"
+	ids := make([]string, maxPerAddress)
+	for i := range ids {
+		ids[i] = next()
+	}
+	if _, err := r.s.Pending(ids[0], "me@pve"); err != nil {
+		t.Fatal(err)
+	}
+	next()
+	if !r.waits(ids[0]) || r.waits(ids[1]) || !r.waits(ids[2]) || !r.waits(others) {
+		t.Error("not the oldest unopened request of the address was dropped")
+	}
+}
+
+func TestFullServerDropsTheOldestUnopenedRequest(t *testing.T) {
+	t.Parallel()
+	r := newRig(t)
+	client := r.register(callback)
+	ids := make([]string, maxPending)
+	for i := range ids {
+		r.now = r.now.Add(time.Second)
+		r.from = strconv.Itoa(i)
+		ids[i] = r.requestID(client, callback)
+	}
+	if _, err := r.s.Pending(ids[0], "me@pve"); err != nil {
+		t.Fatal(err)
+	}
+	r.from = "2"
+	r.requestID(client, callback)
+	if !r.waits(ids[1]) || r.waits(ids[2]) {
+		t.Error("the sender's own request was not dropped first")
+	}
+	r.from = "another"
+	r.requestID(client, callback)
+	if !r.waits(ids[0]) || r.waits(ids[1]) {
+		t.Error("not the oldest unopened request was dropped")
+	}
+}
+
+func TestVSCodeConsentShowsTheOnwardAddress(t *testing.T) {
+	t.Parallel()
+	r := newRig(t)
+	const redirect = "https://vscode.dev/redirect"
+	client := r.register(redirect)
+	for state, want := range map[string]Request{
+		"vscode://publisher.extension/cb?nonce=1": {Onward: "vscode://publisher.extension"},
+		"http://127.0.0.1:5000/cb":                {Onward: "http://127.0.0.1:5000", Loopback: true},
+		"https://LOCALHOST/cb":                    {Onward: "https://LOCALHOST", Loopback: true},
+	} {
+		q := authorisation(client, redirect)
+		q.Set("state", state)
+		id := location(t, r.authorise(q).Header().Get("Location")).Get("request")
+		want.ID, want.Name, want.Host = id, "Test", "vscode.dev"
+		if shown, err := r.s.Pending(id, "me@pve"); err != nil || shown != want {
+			t.Errorf("%s: %+v %v", state, shown, err)
+		}
+	}
+	for _, state := range []string{"", "xyz", "/cb", "mailto:a@b", "http://a@127.0.0.1/cb", "http://[::1/cb"} {
+		q := authorisation(client, redirect)
+		q.Set("state", state)
+		if w := r.authorise(q); w.Code != http.StatusBadRequest || w.Header().Get("Location") != "" {
+			t.Errorf("%q: %d %s", state, w.Code, w.Header().Get("Location"))
+		}
+	}
+}
+
+func TestLostCodeEndsItsGrantAfterARestart(t *testing.T) {
+	t.Parallel()
+	r := newRig(t)
+	r.signIn()
+	r.consent(r.register(callback), callback)
+	r.restart()
+	r.s.Tidy(t.Context())
+	if len(r.store.grants) != 2 {
+		t.Fatalf("a new grant was ended: %d left", len(r.store.grants))
+	}
+	r.now = r.now.Add(unusedLifetime + time.Second)
+	r.s.Tidy(t.Context())
+	if _, ok := r.store.grants["g.1"]; !ok || len(r.store.grants) != 1 {
+		t.Errorf("%d grants left", len(r.store.grants))
+	}
+}
+
+func TestUnrecordedGrantIsMade(t *testing.T) {
+	t.Parallel()
+	r := newRig(t)
+	r.store.unsure = fmt.Errorf("counter: %w", ErrUnrecorded)
+	r.signIn()
 }
 
 func TestRedirects(t *testing.T) {
@@ -705,6 +831,9 @@ func TestLifetimes(t *testing.T) {
 	r.wantAccess(text(tokens, "access_token"), ErrInvalidToken)
 	r.now = r.now.Add(refreshIdle)
 	r.wantError(r.post(tokenPath, refreshForm(client, text(tokens, "refresh_token"))), http.StatusBadRequest, "invalid_grant")
+	if r.store.live() {
+		t.Error("the idle grant lives on")
+	}
 
 	r = newRig(t)
 	client, tokens = r.signIn()

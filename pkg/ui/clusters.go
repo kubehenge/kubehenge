@@ -29,6 +29,7 @@ import (
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	"github.com/kubehenge/kubehenge/pkg/assist"
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
 	"github.com/kubehenge/kubehenge/pkg/pve"
 	"github.com/kubehenge/kubehenge/pkg/templates"
@@ -304,6 +305,8 @@ type clusterView struct {
 	CreatedBy    string    `json:"createdBy,omitempty"`
 	AutoUpgraded string    `json:"autoUpgraded,omitempty"`
 	Deleting     bool      `json:"deleting"`
+	// AssistantsReadOnly is whether assistants only read the cluster.
+	AssistantsReadOnly bool `json:"assistantsReadOnly"`
 	// Paused is whether Cluster API has stopped reconciling the cluster, so that nothing upgrades,
 	// renews certificates or replaces machines.
 	Paused       bool                       `json:"paused"`
@@ -521,26 +524,27 @@ func (s *Server) view(c *clusterv1.Cluster, pool string, privs pve.Privileges, m
 	ours := managed.has(c.Namespace)
 	dist, _ := distribution(c.Spec.Topology.ClassRef.Name)
 	v := clusterView{
-		Namespace:    c.Namespace,
-		Name:         c.Name,
-		Class:        c.Spec.Topology.ClassRef.Name,
-		Distribution: dist,
-		Version:      c.Spec.Topology.Version,
-		Generation:   c.Generation,
-		Paused:       ptr.Deref(c.Spec.Paused, false),
-		Created:      c.CreationTimestamp.Time,
-		CreatedBy:    c.Annotations[createdBy],
-		AutoUpgraded: c.Annotations[autoUpgraded],
-		Deleting:     !c.DeletionTimestamp.IsZero(),
-		Phase:        c.Status.Phase,
-		Available:    meta.IsStatusConditionTrue(c.Status.Conditions, clusterv1.AvailableCondition),
-		Conditions:   []conditionView{},
-		Variables:    map[string]json.RawMessage{},
-		Pool:         pool,
-		Pods:         c.Spec.ClusterNetwork.Pods.CIDRBlocks,
-		Services:     c.Spec.ClusterNetwork.Services.CIDRBlocks,
-		Blocked:      clusterBlocks(c, s.now()),
-		Allowed:      allowedView{Change: ours && privs.Has(privChange), Kubeconfig: ours && privs.Has(privKubeconfig)},
+		Namespace:          c.Namespace,
+		Name:               c.Name,
+		Class:              c.Spec.Topology.ClassRef.Name,
+		Distribution:       dist,
+		Version:            c.Spec.Topology.Version,
+		Generation:         c.Generation,
+		Paused:             ptr.Deref(c.Spec.Paused, false),
+		Created:            c.CreationTimestamp.Time,
+		CreatedBy:          c.Annotations[createdBy],
+		AutoUpgraded:       c.Annotations[autoUpgraded],
+		Deleting:           !c.DeletionTimestamp.IsZero(),
+		AssistantsReadOnly: c.Annotations[assist.ReadOnlyAnnotation] == "true",
+		Phase:              c.Status.Phase,
+		Available:          meta.IsStatusConditionTrue(c.Status.Conditions, clusterv1.AvailableCondition),
+		Conditions:         []conditionView{},
+		Variables:          map[string]json.RawMessage{},
+		Pool:               pool,
+		Pods:               c.Spec.ClusterNetwork.Pods.CIDRBlocks,
+		Services:           c.Spec.ClusterNetwork.Services.CIDRBlocks,
+		Blocked:            clusterBlocks(c, s.now()),
+		Allowed:            allowedView{Change: ours && privs.Has(privChange), Kubeconfig: ours && privs.Has(privKubeconfig)},
 	}
 	if nodes := c.Annotations[provisioner.VolumeNodesAnnotation]; nodes != "" {
 		v.VolumeNodes = strings.Split(nodes, ",")

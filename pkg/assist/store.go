@@ -46,9 +46,10 @@ type Lost struct {
 }
 
 type contents struct {
-	Counter uint64    `json:"counter"`
-	Lost    *Lost     `json:"lost,omitempty"`
-	Grants  []*record `json:"grants"`
+	Counter   uint64    `json:"counter"`
+	Lost      *Lost     `json:"lost,omitempty"`
+	NoAllowed bool      `json:"noAllowed,omitempty"`
+	Grants    []*record `json:"grants"`
 	// Requests are the changes assistants asked for.
 	Requests []*Request `json:"requests,omitempty"`
 }
@@ -83,6 +84,30 @@ func NewStore(dir, keyDir string, counter Counter) (*Store, error) {
 		counter: counter,
 		now:     time.Now,
 	}, nil
+}
+
+// SetClock replaces the system's clock.
+func (s *Store) SetClock(now func() time.Time) { s.now = now }
+
+// NoAllowed is an administrator's ban on "allowed".
+func (s *Store) NoAllowed(ctx context.Context) (bool, error) {
+	var forbidden bool
+	err := s.read(ctx, func(c *contents) { forbidden = c.NoAllowed })
+	return forbidden, err
+}
+
+// ForbidAllowed sets or lifts the ban on "allowed". With ErrCounter it stands.
+func (s *Store) ForbidAllowed(ctx context.Context, forbid bool) error {
+	return s.change(ctx, func(c *contents) (effect, error) {
+		if c.NoAllowed == forbid {
+			return unchanged, nil
+		}
+		c.NoAllowed = forbid
+		if forbid {
+			return narrows, nil
+		}
+		return widens, nil
+	})
 }
 
 // Lost is the last time every grant was ended, nil when never or once a new grant was made.

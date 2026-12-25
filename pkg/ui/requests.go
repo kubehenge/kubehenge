@@ -33,8 +33,6 @@ const (
 	requestWait = 45 * time.Second
 	actTimeout  = 5 * time.Minute
 
-	assistantsAnnotation = "kubehenge.dev/assistants"
-	assistantsReadOnly   = "read-only"
 	upgradeAppliance     = "upgrade_appliance"
 	replaceMachineAction = "replace_machine"
 	kindSetting          = "Setting"
@@ -42,7 +40,7 @@ const (
 )
 
 var (
-	errNoAssistants = errors.New("assistants are not set up here")
+	errNoAssistants = conflict(noAssistants)
 	errClusterBusy  = errors.New("the cluster is busy. Approve again once it has finished")
 	errNeedsSecret  = errors.New("this needs a secret. Make the change on its own page")
 )
@@ -55,14 +53,10 @@ func (s *Server) requestRoutes(mux router) {
 	mux.HandleFunc("POST /api/assistants/requests/{id}/withdraw", s.signedIn(s.withdrawRequest))
 }
 
-func readOnlyForAssistants(c *clusterv1.Cluster) bool {
-	return c.Annotations[assistantsAnnotation] == assistantsReadOnly
-}
-
 // AskChange takes a change an assistant asks for, and runs it or keeps it waiting.
 func (s *Server) AskChange(ctx context.Context, grantID, action string, args *assist.Args, reason string) (assist.Request, error) {
 	var none assist.Request
-	store := s.Assistants
+	store := s.grants
 	if store == nil {
 		return none, errNoAssistants
 	}
@@ -130,7 +124,7 @@ func stage(v assist.Verdict) assist.RequestState {
 
 // AwaitRequest is a request of the grant, after waiting a while for it to end.
 func (s *Server) AwaitRequest(ctx context.Context, grantID, id string) (assist.Request, error) {
-	store := s.Assistants
+	store := s.grants
 	if store == nil {
 		return assist.Request{}, errNoAssistants
 	}
@@ -145,7 +139,7 @@ func (s *Server) AwaitRequest(ctx context.Context, grantID, id string) (assist.R
 
 // WithdrawRequest ends a request of the grant that still waits.
 func (s *Server) WithdrawRequest(ctx context.Context, grantID, id string) (assist.Request, error) {
-	store := s.Assistants
+	store := s.grants
 	if store == nil {
 		return assist.Request{}, errNoAssistants
 	}
@@ -198,16 +192,10 @@ func (s *Server) grantUser(ctx context.Context, store *assist.Store, g *assist.G
 	if err != nil {
 		return user{}, fmt.Errorf("signing in as %s: %w", g.Person, err)
 	}
-	if owner(ticket) != g.Person {
+	if person(user{ticket: ticket}) != g.Person {
 		return user{}, fmt.Errorf("the assistant's token is not %s's", g.Person)
 	}
 	return s.kubeUser(ctx, user{ticket: ticket})
-}
-
-// owner is the user a ticket is of, without the name of an API token.
-func owner(t *pve.Ticket) string {
-	name, _, _ := strings.Cut(t.Username, "!")
-	return name
 }
 
 // kubeUser gives the user the management cluster, once there is one.
@@ -229,9 +217,13 @@ func (s *Server) decide(ctx context.Context, u user, g *assist.Grant, action str
 	if i := slices.IndexFunc(p.Warnings, func(w previewWarning) bool { return w.Stops }); i >= 0 {
 		facts.Warning = p.Warnings[i].Text
 	}
+	var noAllowed *bool
+	if forbidden, err := s.grants.NoAllowed(ctx); err == nil {
+		noAllowed = &forbidden
+	}
 	return assist.Decide(&assist.Call{
 		Grant: g, Action: action, Facts: facts, ReadOnly: readOnlyMarks(ctx, u, clusters),
-		NoAllowed: new(false), Now: s.now(),
+		NoAllowed: noAllowed, Now: s.now(),
 	})
 }
 
@@ -249,7 +241,7 @@ func readOnlyMarks(ctx context.Context, u user, clusters []string) map[string]bo
 		case apierrors.IsNotFound(err):
 		case err != nil:
 			return nil
-		case readOnlyForAssistants(c):
+		case assist.ReadOnly(c.Annotations):
 			marks[name] = true
 		}
 	}
@@ -649,7 +641,7 @@ func (s *Server) outcomeOf(q *assist.Request) {
 
 // sees tells whether a person may see a request: their own, or one for clusters they may change.
 func (s *Server) sees(ctx context.Context, u user, q *assist.Request) bool {
-	if q.Person == owner(u.ticket) {
+	if q.Person == person(u) {
 		return true
 	}
 	if len(q.Clusters) == 0 {
@@ -671,11 +663,11 @@ func (s *Server) sees(ctx context.Context, u user, q *assist.Request) bool {
 }
 
 func (s *Server) requestStore(w http.ResponseWriter) (*assist.Store, bool) {
-	if s.Assistants == nil {
+	if s.grants == nil {
 		writeError(w, http.StatusNotFound, errNoAssistants.Error())
 		return nil, false
 	}
-	return s.Assistants, true
+	return s.grants, true
 }
 
 func (s *Server) requestError(w http.ResponseWriter, r *http.Request, err error) {
@@ -764,8 +756,7 @@ func (s *Server) approveRequest(w http.ResponseWriter, r *http.Request, u user) 
 		s.requestError(w, r, assist.ErrNotWaiting)
 	case q.NeedsSecret:
 		writeError(w, http.StatusConflict, errNeedsSecret.Error())
-	case v.Fresh && (s.freshProof == nil || !s.freshProof(u.session)):
-		writeError(w, http.StatusForbidden, "sign in again to approve")
+	case v.Fresh && !s.fresh(w, u):
 	case v.Confirm != "" && req.Confirm != v.Confirm:
 		writeError(w, http.StatusUnprocessableEntity, fmt.Sprintf("confirm with %q", v.Confirm))
 	default:
@@ -814,7 +805,7 @@ func (s *Server) withdrawRequest(w http.ResponseWriter, r *http.Request, u user)
 	if !ok {
 		return
 	}
-	if q.Person != owner(u.ticket) {
+	if q.Person != person(u) {
 		writeError(w, http.StatusForbidden, "only "+q.Person+" withdraws this")
 		return
 	}

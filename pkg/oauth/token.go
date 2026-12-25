@@ -222,22 +222,20 @@ func (s *Server) refresh(ctx context.Context, form url.Values) (tokenResponse, e
 	}
 	switch hash(secret) {
 	case tokens.Refresh:
-		if now.Sub(tokens.Rotated) >= refreshIdle {
-			return none, errInvalidGrant
+		if now.Sub(tokens.Rotated) < refreshIdle {
+			tokens.Previous = tokens.Refresh
+			return s.issue(ctx, id, secret, g.Ends, &tokens)
 		}
 	case tokens.Previous:
 		if now.Sub(tokens.Rotated) < refreshGrace {
 			return s.repeat(id, secret, g.Ends, &tokens)
 		}
-		fallthrough
-	default:
-		if err := s.config.Store.End(ctx, id); err != nil {
-			return none, fmt.Errorf("end the grant: %w", err)
-		}
-		return none, errInvalidGrant
 	}
-	tokens.Previous = tokens.Refresh
-	return s.issue(ctx, id, secret, g.Ends, &tokens)
+	// An idle token or an older one ends the grant.
+	if err := s.config.Store.End(ctx, id); err != nil {
+		return none, fmt.Errorf("end the grant: %w", err)
+	}
+	return none, errInvalidGrant
 }
 
 // pair derives a grant's next tokens from a seed, so that they can be given again.

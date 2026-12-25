@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/iotest"
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
@@ -354,4 +355,22 @@ func keys(m map[string]string) []string {
 		out = append(out, k)
 	}
 	return out
+}
+
+func TestAKeySplitOverLinesAndReadsStaysOut(t *testing.T) {
+	t.Parallel()
+	// Put together here so that no scanner takes a test value for a real one.
+	begin, end := "-----BEGIN "+"PRIVATE KEY-----", "-----END "+"PRIVATE KEY-----"
+	lines := []string{"before:", begin, "MIIEplanted", "abc=", end, "after"}
+	b := &bundle{all: true}
+	filtered, err := b.filter(iotest.OneByteReader(strings.NewReader(strings.Join(lines, "\n"))))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "before:\n" + redact.Mark + "\nafter\n"
+	for name, got := range map[string]string{"filter": string(filtered), "redactLines": redactLines(lines)} {
+		if got != want {
+			t.Errorf("%s = %q, want %q", name, got, want)
+		}
+	}
 }

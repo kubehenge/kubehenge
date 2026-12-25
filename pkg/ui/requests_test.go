@@ -58,9 +58,9 @@ func newAsking(t *testing.T, state assist.State, actions ...string) *asking {
 	for _, name := range actions {
 		switches[name] = state
 	}
-	g, _, err := h.server.Assistants.Add(t.Context(), &assist.NewGrant{
+	g, _, err := h.server.grants.Add(t.Context(), &assist.NewGrant{
 		Person: "admin@pve", Name: "laptop", Made: assist.ByKey, PVEToken: "admin@pve!assistant=secret",
-		Switches: switches, Ends: time.Now().Add(time.Hour),
+		Switches: switches, Ends: h.clock.Add(time.Hour),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -76,7 +76,8 @@ func (a *asking) restart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	a.server.Assistants = store
+	store.SetClock(a.server.now)
+	a.server.grants = store
 }
 
 func (a *asking) args() *assist.Args {
@@ -127,7 +128,7 @@ func (a *asking) silenced(t *testing.T) bool {
 
 func (a *asking) state(t *testing.T, id string) assist.RequestState {
 	t.Helper()
-	q, err := a.server.Assistants.Request(t.Context(), id)
+	q, err := a.server.grants.Request(t.Context(), id)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -187,11 +188,11 @@ func TestAChangedObjectMakesARequestOutOfDate(t *testing.T) {
 func TestAReadOnlyMarkRefusesAndStoresNothing(t *testing.T) {
 	t.Parallel()
 	a := newAsking(t, assist.Approval, "pause_or_resume_cluster")
-	a.annotate(t, assistantsAnnotation, assistantsReadOnly)
+	a.annotate(t, assist.ReadOnlyAnnotation, "true")
 	if _, err := a.server.AskChange(t.Context(), a.grant.ID, "pause_or_resume_cluster", a.args(), ""); err == nil {
 		t.Fatal("a marked cluster takes a change")
 	}
-	if all, err := a.server.Assistants.Requests(t.Context()); err != nil || len(all) != 0 {
+	if all, err := a.server.grants.Requests(t.Context()); err != nil || len(all) != 0 {
 		t.Fatal(all, err)
 	}
 }
@@ -200,7 +201,7 @@ func TestAGrantEndedWhileWaitingRunsNothing(t *testing.T) {
 	t.Parallel()
 	a := newAsking(t, assist.Approval, "silence_alerts")
 	q := a.silence(t)
-	if _, err := a.server.Assistants.End(t.Context(), a.grant.ID); err != nil {
+	if _, err := a.server.grants.End(t.Context(), a.grant.ID); err != nil {
 		t.Fatal(err)
 	}
 	expect(t, a.admin.do("POST", approvePath(q.ID), `{}`), http.StatusConflict)
@@ -213,7 +214,7 @@ func TestAGrantEndedAfterTheClaimRunsNothing(t *testing.T) {
 	t.Parallel()
 	a := newAsking(t, assist.Approval, "silence_alerts")
 	q := a.silence(t)
-	store := a.server.Assistants
+	store := a.server.grants
 	claimed, err := store.Claim(t.Context(), q.ID, "admin@pve", "")
 	if err != nil {
 		t.Fatal(err)
@@ -231,7 +232,7 @@ func TestAChangeCutOffByARestartIsNotRepeated(t *testing.T) {
 	t.Parallel()
 	a := newAsking(t, assist.Approval, "silence_alerts")
 	q := a.silence(t)
-	if _, err := a.server.Assistants.Claim(t.Context(), q.ID, "admin@pve", ""); err != nil {
+	if _, err := a.server.grants.Claim(t.Context(), q.ID, "admin@pve", ""); err != nil {
 		t.Fatal(err)
 	}
 	a.restart(t)
@@ -271,8 +272,9 @@ func TestDeletingAClusterAsksForFreshProofAndItsName(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	a.clock = a.clock.Add(freshFor)
 	expect(t, a.admin.do("POST", approvePath(q.ID), `{"confirm":"one"}`), http.StatusForbidden)
-	a.server.freshProof = func(*session) bool { return true }
+	a.admin.signIn("admin@pve")
 	expect(t, a.admin.do("POST", approvePath(q.ID), `{"confirm":"two"}`), http.StatusUnprocessableEntity)
 	a.annotate(t, provisioner.TalosUpgradingAnnotation, "v1.34.1")
 	expect(t, a.admin.do("POST", approvePath(q.ID), `{"confirm":"one"}`), http.StatusConflict)
