@@ -47,12 +47,12 @@ func TestClusterSpecRoundTripsAndKeepsNoSecretValue(t *testing.T) {
 		t.Errorf("a spec made without a sealer says %q, %d", state, n)
 	}
 	text := string(raw)
-	for _, bad := range []string{"hunter2", "aHVudGVyMg", "uid-1", "last-applied", "Provisioned", "other"} {
+	for _, bad := range []string{"hunter2", "aHVudGVyMg", "  uid: uid-1", "last-applied", "Provisioned", "other"} {
 		if strings.Contains(text, bad) {
 			t.Errorf("the spec holds %q:\n%s", bad, text)
 		}
 	}
-	for _, want := range []string{"kind: Cluster", "local-lvm", "web-settings", "kind: Secret", "created-by"} {
+	for _, want := range []string{"kind: Cluster", "local-lvm", "web-settings", "kind: Secret", "created-by", ClusterUIDAnnotation + ": uid-1"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("the spec lacks %q:\n%s", want, text)
 		}
@@ -160,6 +160,75 @@ func TestClusterSpecObjectsFollowTheClusterAndNotALabel(t *testing.T) {
 	for _, s := range []SpecSecret{{Namespace: "team-a", Name: "other-gitops"}, {Namespace: "kube-system", Name: "web-gitops"}, {Namespace: "team-a", Name: "web-kubeconfig"}} {
 		if SpecSecretBelongs(c, &s) {
 			t.Errorf("%s/%s was taken for the cluster's", s.Namespace, s.Name)
+		}
+	}
+}
+
+func TestALabelGivesNoClusterASecretWithAReservedName(t *testing.T) {
+	t.Parallel()
+	c := cluster()
+	labels := map[string]string{ClusterSpecClusterLabel: "web"}
+	for name, want := range map[string]bool{
+		"registry-login": true, "web-extra": true, "web-ca": true, "web.ingress-ca": true,
+		"other-ca": false, "web-peer-ca": false, "other-backup-keys": false, "other.ingress-ca": false, "other.backup": false,
+		"other.log-siem": false, "web.proxmox-token": false, "web-kubeconfig": false, "web-talosconfig": false,
+		"web-credentials": false, "web-proxmox": false, "web-kube-vip": false, "web-audit-policy": false,
+		"web-health": false, "web-nodes": false,
+	} {
+		if got := SpecSecretBelongs(c, &SpecSecret{Namespace: "team-a", Name: name, Labels: labels}); got != want {
+			t.Errorf("%s belongs = %v, want %v", name, got, want)
+		}
+	}
+	scheme := runtime.NewScheme()
+	if err := corev1.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	kube := fake.NewClientBuilder().WithScheme(scheme).WithObjects(
+		&corev1.Secret{Name: "other-ca", Namespace: "team-a", Labels: labels},
+		&corev1.ConfigMap{Name: SpecSecretsConfigMap("web"), Namespace: "team-a", Data: map[string]string{specSecretsKey: "other-ca"}},
+	).Build()
+	if objects, err := ClusterSpecObjects(t.Context(), kube, c); err != nil || len(objects) != 0 {
+		t.Errorf("the spec takes %v, %v", objects, err)
+	}
+}
+
+func TestLostKeySecretsAreCarriedOverForTheSameClusterOnly(t *testing.T) {
+	t.Parallel()
+	c := cluster()
+	c.UID = "uid-1"
+	var objects []client.Object
+	for _, name := range []string{"web-backup-keys", "web-ca", "web-gitops", "web-sa", "web.backup"} {
+		objects = append(objects, &corev1.Secret{Name: name, Namespace: "team-a", Labels: map[string]string{"of": name}, Data: map[string][]byte{"k": []byte(name)}})
+	}
+	seal := func(plain []byte) (string, error) { return hex.EncodeToString(plain), nil }
+	stored, err := ClusterSpecYAML(c, objects, seal)
+	if err != nil {
+		t.Fatal(err)
+	}
+	left := objects[3:4]
+	lost := LostSpecSecrets(c, left, stored)
+	if len(lost) != 2 || lost[0].Name != "web-backup-keys" || lost[1].Name != "web-ca" {
+		t.Fatalf("lost %+v", lost)
+	}
+	next, err := ClusterSpecYAML(c, left, seal, lost...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if state, n := SpecSecretsState(next); state != SpecSecretsSealed || n != 3 {
+		t.Errorf("the next spec says %q, %d", state, n)
+	}
+	again := LostSpecSecrets(c, left, next)
+	if len(again) != 2 || again[0].Sealed == "" || again[0].Sealed != lost[0].Sealed || again[0].Labels["of"] != "web-backup-keys" {
+		t.Errorf("carried on as %+v", again)
+	}
+	unnamed, err := ClusterSpecYAML(cluster(), objects, seal)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.UID = "uid-2"
+	for name, raw := range map[string][]byte{"another cluster's": stored, "one without a UID": unnamed, "none": nil} {
+		if got := LostSpecSecrets(c, left, raw); len(got) != 0 {
+			t.Errorf("%s spec gave %+v", name, got)
 		}
 	}
 }

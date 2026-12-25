@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"path"
 	"slices"
 	"strconv"
@@ -39,6 +40,10 @@ func ClusterSpecKey(prefix, namespace, name string) string {
 // SealedSecretAnnotation holds a Secret's values in a spec, sealed.
 const SealedSecretAnnotation = "kubehenge.dev/sealed-data" //nolint:gosec // an annotation's name
 
+// ClusterUIDAnnotation holds, on the Cluster in a spec, the UID of the cluster the spec was made of. It
+// tells that cluster from another of the same name.
+const ClusterUIDAnnotation = "kubehenge.dev/cluster-uid"
+
 // SecretSealer seals a Secret's data, as JSON, for a spec, so that only the holder of a recovery key
 // reads it again. A spec made without one holds no Secret value at all.
 type SecretSealer func(plain []byte) (string, error)
@@ -57,11 +62,19 @@ const (
 // status and the fields the API server fills in, then the Kubehenge objects that belong to it.
 // A Secret keeps its keys. Its values are sealed by seal into an annotation, or left out where seal
 // is nil. The first line says which. The same cluster gives the same bytes where seal does.
-func ClusterSpecYAML(c *clusterv1.Cluster, referenced []client.Object, seal SecretSealer) ([]byte, error) {
+// The lost Secrets are added sealed as they are.
+func ClusterSpecYAML(c *clusterv1.Cluster, referenced []client.Object, seal SecretSealer, lost ...SpecSecret) ([]byte, error) {
 	keep := &clusterv1.Cluster{
 		Name: c.Name, Namespace: c.Namespace, Labels: c.Labels, Annotations: withoutKubectl(c.Annotations), Spec: c.Spec,
 	}
 	keep.APIVersion, keep.Kind = clusterv1.GroupVersion.String(), clusterSpecKind
+	delete(keep.Annotations, ClusterUIDAnnotation)
+	if c.UID != "" {
+		if keep.Annotations == nil {
+			keep.Annotations = map[string]string{}
+		}
+		keep.Annotations[ClusterUIDAnnotation] = string(c.UID)
+	}
 	docs := [][]byte{}
 	doc, err := cleanYAML(keep)
 	if err != nil {
@@ -81,6 +94,14 @@ func ClusterSpecYAML(c *clusterv1.Cluster, referenced []client.Object, seal Secr
 			return nil, err
 		}
 		docs = append(docs, doc)
+	}
+	for i := range lost {
+		doc, err := cleanYAML(lost[i].sealedSecret())
+		if err != nil {
+			return nil, err
+		}
+		docs = append(docs, doc)
+		secrets++
 	}
 	state := SpecSecretsNone
 	switch {
@@ -144,6 +165,37 @@ type SpecSecret struct {
 	Type            corev1.SecretType
 	// Sealed is the values, sealed. It is empty where the spec was made without them.
 	Sealed string
+}
+
+func (s *SpecSecret) sealedSecret() *corev1.Secret {
+	annotations := map[string]string{SealedSecretAnnotation: s.Sealed}
+	maps.Copy(annotations, s.Annotations)
+	out := &corev1.Secret{Name: s.Name, Namespace: s.Namespace, Labels: s.Labels, Annotations: annotations, Type: s.Type}
+	out.APIVersion, out.Kind = "v1", secretKind
+	return out
+}
+
+// LostSpecSecrets are the sealed Secrets of a cluster's stored spec that hold its keys and are missing
+// from objects, so that the next spec keeps them. A spec of another cluster of that name, or one that
+// does not say which cluster it is of, gives none. A credential someone typed in is none of them, since
+// people remove those on purpose.
+func LostSpecSecrets(c *clusterv1.Cluster, objects []client.Object, stored []byte) []SpecSecret {
+	of, err := ParseClusterSpec(stored)
+	if err != nil || c.UID == "" || of.Annotations[ClusterUIDAnnotation] != string(c.UID) {
+		return nil
+	}
+	secrets, err := ParseSpecSecrets(stored)
+	if err != nil {
+		return nil
+	}
+	keys := keySecretNames(c)
+	return slices.DeleteFunc(secrets, func(s SpecSecret) bool {
+		return s.Sealed == "" || s.Namespace != c.Namespace || !slices.Contains(keys, s.Name) ||
+			slices.ContainsFunc(objects, func(o client.Object) bool {
+				_, isSecret := o.(*corev1.Secret)
+				return isSecret && o.GetName() == s.Name
+			})
+	})
 }
 
 // ParseSpecSecrets reads the Secrets out of an exported spec.
@@ -247,10 +299,7 @@ const (
 // cluster's owner inside the workload cluster, named by existingSecret, is not in the management
 // cluster.
 func ClusterSpecSecretNames(c *clusterv1.Cluster) []string {
-	names := []string{GitOpsSecretName(c.Name), BackupKeysSecretName(c.Name), encryptionSecretName(c), IngressCAName(c.Name)}
-	for _, suffix := range providerSecretSuffixes {
-		names = append(names, c.Name+"-"+suffix)
-	}
+	names := append(keySecretNames(c), GitOpsSecretName(c.Name))
 	for _, p := range credentialPurposes {
 		if !p.ApplianceOnly {
 			names = append(names, CredentialName(c.Name, p.Name))
@@ -264,20 +313,51 @@ func ClusterSpecSecretNames(c *clusterv1.Cluster) []string {
 	return names
 }
 
+// keySecretNames are the Secrets that hold a cluster's keys and authorities, which nothing makes again.
+func keySecretNames(c *clusterv1.Cluster) []string {
+	names := []string{BackupKeysSecretName(c.Name), encryptionSecretName(c), IngressCAName(c.Name)}
+	for _, suffix := range providerSecretSuffixes {
+		names = append(names, c.Name+"-"+suffix)
+	}
+	return names
+}
+
+// reservedSecretName tells whether a name ends as those Kubehenge and the providers give a cluster's
+// Secrets, so that it may be another cluster's.
+func reservedSecretName(name string) bool {
+	if i := strings.LastIndex(name, "."); i >= 0 {
+		if _, ok := CredentialPurposeNamed(name[i+1:]); ok {
+			return true
+		}
+	}
+	unnamed := &clusterv1.Cluster{}
+	suffixes := append(keySecretNames(unnamed),
+		GitOpsSecretName(""), credentialsSecretName(unnamed), KubeVipSecretName(""), auditPolicySecretName(unnamed),
+		"-kubeconfig", "-talosconfig", "-credentials", "-proxmox",
+		IdentitySecretName("", IdentityHealth), IdentitySecretName("", IdentityLogs), IdentitySecretName("", IdentityAlerts),
+		IdentitySecretName("", IdentityBackups), IdentitySecretName("", IdentityRestores), IdentitySecretName("", IdentityNodes),
+		IdentitySecretName("", IdentityAutoscaler), IdentitySecretName("", IdentityHeadlampIssuer),
+	)
+	return slices.ContainsFunc(suffixes, func(suffix string) bool { return strings.HasSuffix(name, suffix) })
+}
+
 // SpecSecretBelongs tells whether a Secret of a spec may be restored for the cluster in it: one the
-// cluster is known by, in the cluster's own namespace, or one labelled for it.
+// cluster is known by, in the cluster's own namespace, or one labelled for it whose name is not
+// reserved. The label comes from the file, so it proves nothing about another cluster's Secret.
 func SpecSecretBelongs(c *clusterv1.Cluster, s *SpecSecret) bool {
 	if s.Namespace != c.Namespace {
 		return false
 	}
-	return slices.Contains(ClusterSpecSecretNames(c), s.Name) || s.Labels[ClusterSpecClusterLabel] == c.Name
+	return slices.Contains(ClusterSpecSecretNames(c), s.Name) ||
+		s.Labels[ClusterSpecClusterLabel] == c.Name && !reservedSecretName(s.Name)
 }
 
 // ClusterSpecObjects collects what a cluster is rebuilt from besides itself, in a fixed order: the
 // Secrets named by ClusterSpecSecretNames, and every ConfigMap and Secret labelled
 // kubehenge.dev/cluster-name for the cluster, for what a user wants kept besides. The labelled
 // Secrets are found by the names in the cluster's SpecSecretsConfigMap, since the reader may get a
-// Secret but not list them. The Secrets keep their values, which ClusterSpecYAML seals or leaves out.
+// Secret but not list them. One with a reserved name is left out, as no spec may restore it. The
+// Secrets keep their values, which ClusterSpecYAML seals or leaves out.
 func ClusterSpecObjects(ctx context.Context, kube client.Reader, c *clusterv1.Cluster) ([]client.Object, error) {
 	in := client.InNamespace(c.Namespace)
 	label := client.MatchingLabels{ClusterSpecClusterLabel: c.Name}
@@ -289,6 +369,7 @@ func ClusterSpecObjects(ctx context.Context, kube client.Reader, c *clusterv1.Cl
 	if err != nil {
 		return nil, err
 	}
+	labelled = slices.DeleteFunc(labelled, reservedSecretName)
 	have := map[string]bool{}
 	var out []client.Object
 	for i := range maps.Items {

@@ -1639,6 +1639,8 @@ After every change, the appliance writes the cluster to `<prefix>/clusters/<name
 
 The **Backups** tab downloads it, as does `kubehenge cluster export <name>`. Both say whether the Secrets are included. Without a target the download still works.
 
+A key Secret the cluster loses stays in the stored spec and in the download, sealed, until it is restored. These are the backup keys, the encryption key, the ingress CA and the control-plane providers' Secrets. A credential that was typed in and then removed goes from both.
+
 #### Creating a cluster again from its spec
 
 `kubehenge cluster create --from <file>` creates the cluster again with the wizard's checks. It opens the sealed Secrets with the appliance's key and makes them first. The controller then finds the old keys. A Secret that already exists is left as it is.
@@ -1649,7 +1651,14 @@ A Secret it cannot open stops the command, which names it. `--without-secrets` g
 
 A cluster that exists and has lost a Secret of its spec gets it back with `kubehenge cluster restore-secrets --from <file>`, or with **Restore Secrets…** on its **Health** tab. It takes the same rights as creating the cluster, and the appliance's key or `--identity`.
 
-Only the missing Secrets are made. A Secret that exists is never replaced, and the cluster is not changed. Where one cannot be opened, nothing is made.
+Only the missing Secrets are made. A Secret that exists is never replaced, and the cluster is not changed. Where one cannot be opened, nothing is made. Where the management cluster refuses one, the others are still made and the answer names it. The spec of an earlier cluster of the same name is refused.
+
+A Secret that exists but is unreadable has to be deleted first, with `kubectl delete secret`. The stored spec and the download then hold the broken values, so restore from a copy of the spec made before the Secret broke.
+
+The values in a spec are sealed, so `kubectl apply` or a GitOps sync of it does not bring them back. If you manage the cluster with kubectl or GitOps, either:
+
+- Run `kubehenge cluster restore-secrets --from <file>`. Add `--identity <identity file>` if the spec is sealed to an offline key of yours.
+- Apply the Secret again from your own copy or repository, with the same name, namespace, type and values.
 
 #### Recovery keys
 
@@ -1680,6 +1689,8 @@ The spec collects these by name, whatever labels they carry:
 The providers use a Secret that exists when the control plane is created. `create --from` restores these before the Cluster.
 
 Anything labelled `kubehenge.dev/cluster-name: <name>`, ConfigMaps included, is kept too. A Secret is picked up within half a minute of its label.
+
+A labelled Secret is left out, and refused on a restore, if its name ends like one Kubehenge or a provider makes, such as `-ca`, `-token`, `-backups` or `.backup`. It could be another cluster's. The Secrets in the table are kept under their own cluster's name.
 
 The controller makes the rest again. These are left out:
 

@@ -148,4 +148,17 @@ func TestReconcileHoldsAClusterWhoseEncryptionKeyWentAfterInitialisation(t *test
 	if err := kube.Get(ctx, key, restored); err != nil || !bytes.Equal(restored.Data[encryptionConfigKey], made.Data[encryptionConfigKey]) {
 		t.Errorf("the restored key changed: %v", err)
 	}
+	restored.Data = nil
+	if err := kube.Update(ctx, restored); err != nil {
+		t.Fatal(err)
+	}
+	if err := reconcile(t, r, c); err != nil {
+		t.Fatal(err)
+	}
+	if err := kube.Get(ctx, client.ObjectKeyFromObject(c), got); err != nil {
+		t.Fatal(err)
+	}
+	if cond := meta.FindStatusCondition(got.Status.Conditions, EncryptionKeyGoneCondition); cond == nil || cond.Reason != "SecretUnreadable" {
+		t.Errorf("an emptied key gives the condition %+v", cond)
+	}
 }

@@ -693,7 +693,15 @@ describe("health page", () => {
       [healthPath]: {
         body: {
           ...degraded,
-          clusterConditions: [{ type: "BackupKeysGone", status: "True", message: "Restore it", since: minutesAgo(5) }],
+          clusterConditions: [
+            {
+              type: "BackupKeysGone",
+              status: "True",
+              reason: "SecretGone",
+              message: "Restore it",
+              since: minutesAgo(5),
+            },
+          ],
         },
       },
       "POST /api/clusters/default/web/secrets": { body: { restored: ["web-backup-keys"] } },
@@ -706,6 +714,24 @@ describe("health page", () => {
     await user.click(screen.getByRole("button", { name: "Restore" }));
     await expect(screen.findByText("Restored web-backup-keys")).resolves.toBeInTheDocument();
     expect(JSON.stringify(calls)).toContain("kind: Cluster");
+  });
+
+  it("offers no restore of a Secret that is there but unreadable", async () => {
+    const message = "Secret web.ingress-ca with the cluster's CA is unreadable";
+    fakeServer({
+      [healthPath]: {
+        body: {
+          ...degraded,
+          clusterConditions: [
+            { type: "IngressCAGone", status: "True", reason: "SecretUnreadable", message, since: minutesAgo(5) },
+          ],
+        },
+      },
+    });
+    render(<HealthView cluster={cluster} />);
+
+    expect((await screen.findAllByText(message)).length).toBeGreaterThan(0);
+    expect(screen.queryByRole("button", { name: "Restore Secrets…" })).not.toBeInTheDocument();
   });
 
   it("gives a cluster with no health checks a warning and keeps the raw conditions behind the support fold", async () => {

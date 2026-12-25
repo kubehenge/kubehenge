@@ -247,6 +247,9 @@ func checkRestored(t *testing.T, h *harness, want map[string]string) {
 	if typed.Type != provisioner.CredentialType || typed.Labels[provisioner.CredentialClusterLabel] != "web" || typed.Annotations[provisioner.CredentialSetBy] != "admin@pve" {
 		t.Errorf("the restored credential lost its type, labels or annotations: %+v", typed.ObjectMeta)
 	}
+	if typed.Labels[provisioner.CreateRequestKey] == "" {
+		t.Error("the restored credential lacks the mark that has its Cluster own it")
+	}
 	for name := range regenerated {
 		if err := h.kube.Get(ctx, client.ObjectKey{Namespace: "default", Name: name}, &corev1.Secret{}); err == nil {
 			t.Errorf("Secret %s, which the controller makes again, was restored", name)

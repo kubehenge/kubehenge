@@ -88,3 +88,31 @@ func TestInterfaceCreatesButNeverChangesAClusterSpecSecret(t *testing.T) {
 		}
 	}
 }
+
+func TestInterfaceRestoresNoSecretThatIsMadeAgain(t *testing.T) {
+	t.Parallel()
+	admitted := func(name string, labels map[string]any) bool {
+		return secretAdmitted(t, "CREATE", map[string]any{"type": "Opaque", "metadata": map[string]any{"name": name, "labels": labels}})
+	}
+	labelled := map[string]any{"kubehenge.dev/cluster-name": "web"}
+	for _, name := range []string{
+		"web.proxmox-token", "web-kubeconfig", "web-talosconfig", "web-credentials", "web-proxmox", "web-kube-vip",
+		"web-audit-policy", "web-health", "web-health-logs", "web-alerts", "web-backups", "web-restores", "web-nodes",
+		"web-autoscaler", "web-headlamp-issuer", "web.backup", "web.log-siem",
+	} {
+		if admitted(name, map[string]any{}) || admitted(name, labelled) {
+			t.Errorf("the interface may create %s", name)
+		}
+	}
+	for _, name := range []string{
+		"web-gitops", "web-backup-keys", "web-encryption", "web.ingress-ca", "web-ca", "web-cca", "web-etcd",
+		"web-peer-etcd", "web-proxy", "web-sa", "web-token", "web-talos",
+	} {
+		if !admitted(name, map[string]any{}) {
+			t.Errorf("the interface may not restore %s", name)
+		}
+	}
+	if admitted("registry-login", map[string]any{}) || !admitted("registry-login", labelled) {
+		t.Error("a Secret of the user's own is restored only with its cluster's label")
+	}
+}

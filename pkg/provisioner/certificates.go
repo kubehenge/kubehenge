@@ -753,7 +753,10 @@ func (r *Reconciler) ingressCA(ctx context.Context, cluster *clusterv1.Cluster, 
 	case readable && s.Annotations[IngressCADomainAnnotation] == domain:
 		return s, r.settleIngressCA(ctx, cluster)
 	case !readable && cluster.Annotations[ingressCAMadeAnnotation] != "":
-		return nil, r.holdIngressCA(ctx, cluster)
+		return nil, r.holdKeys(ctx, cluster, IngressCAGoneCondition, &KeysGoneError{
+			Secret: IngressCAName(cluster.Name), What: "the cluster's CA",
+			Loss: "A new CA would break whoever trusts the old one", Unreadable: err == nil,
+		})
 	}
 	certPEM, keyPEM, err := newIngressCA(cluster.Name, domain, time.Now())
 	if err != nil {
@@ -794,20 +797,6 @@ func (r *Reconciler) settleIngressCA(ctx context.Context, cluster *clusterv1.Clu
 		cluster.Annotations[ingressCAMadeAnnotation] = strconv.FormatBool(true)
 	}
 	_, err := keepCondition(ctx, r.Client, r.Reader, cluster, IngressCAGoneCondition, nil)
-	return err
-}
-
-// holdIngressCA sets the condition for a CA Secret that is gone, with a Warning event when it is
-// new. The next reconcile that finds the Secret clears it.
-func (r *Reconciler) holdIngressCA(ctx context.Context, cluster *clusterv1.Cluster) error {
-	cond := &metav1.Condition{
-		Status: metav1.ConditionTrue, Reason: "SecretGone",
-		Message: fmt.Sprintf("Secret %s with the cluster's CA is gone or unreadable. Restore it. A new CA would break whoever trusts the old one", IngressCAName(cluster.Name)),
-	}
-	wrote, err := keepCondition(ctx, r.Client, r.Reader, cluster, IngressCAGoneCondition, cond)
-	if wrote && r.Events != nil {
-		r.Events.Eventf(cluster, nil, corev1.EventTypeWarning, IngressCAGoneCondition, "KeepCA", "%s", clip(cond.Message, eventNoteMax))
-	}
 	return err
 }
 

@@ -6,7 +6,7 @@ import { Detail, Dialog, ErrorBox, Field, errorMessage } from "./ui";
 
 const goneConditions = new Set(["BackupKeysGone", "EncryptionKeyGone", "IngressCAGone"]);
 
-/** RestoreSecrets puts a cluster's lost Secrets back from its spec, while a condition says one is gone. */
+/** RestoreSecrets shows which Secrets a cluster lost, and puts back from its spec those that are gone. */
 export function RestoreSecrets({
   cluster,
   conditions,
@@ -24,9 +24,11 @@ export function RestoreSecrets({
       {gone.map((c) => (
         <Detail key={c.type}>{c.message}</Detail>
       ))}
-      <button type="button" data-write="" onClick={() => setOpen(true)}>
-        Restore Secrets…
-      </button>
+      {gone.some((c) => c.reason === "SecretGone") && (
+        <button type="button" data-write="" onClick={() => setOpen(true)}>
+          Restore Secrets…
+        </button>
+      )}
       {open && <RestoreDialog cluster={cluster} onClose={() => setOpen(false)} />}
     </>
   );

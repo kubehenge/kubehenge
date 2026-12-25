@@ -44,7 +44,7 @@ func (r *Reconciler) ensureEncryption(ctx context.Context, cluster *clusterv1.Cl
 		if apierrors.IsNotFound(err) || err == nil && len(got.Data[encryptionConfigKey]) == 0 {
 			return r.holdKeys(ctx, cluster, EncryptionKeyGoneCondition, &KeysGoneError{
 				Secret: encryptionSecretName(cluster), What: "the cluster's etcd encryption key",
-				Loss: "A new key could not read what etcd holds",
+				Loss: "A new key could not read what etcd holds", Unreadable: err == nil,
 			})
 		}
 		if err != nil {

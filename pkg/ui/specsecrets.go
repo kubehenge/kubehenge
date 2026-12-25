@@ -3,6 +3,7 @@ package ui
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -84,6 +85,16 @@ func (s *Server) createFromSpec(w http.ResponseWriter, r *http.Request, u user) 
 		dry.relay(w)
 		return
 	}
+	// The mark has the controller give each credential its Cluster as owner, or delete it if none comes.
+	mark := rand.Text()
+	for _, sec := range restore {
+		if sec.Type == provisioner.CredentialType {
+			if sec.Labels == nil {
+				sec.Labels = map[string]string{}
+			}
+			sec.Labels[provisioner.CreateRequestKey] = mark
+		}
+	}
 	made, err := s.restoreSecrets(r.Context(), restore)
 	if err != nil {
 		s.removeSecrets(r.Context(), made)
@@ -125,6 +136,10 @@ func (s *Server) restoreClusterSecrets(w http.ResponseWriter, r *http.Request, u
 		writeError(w, http.StatusUnprocessableEntity, fmt.Sprintf("the file is the spec of cluster %s/%s, not of %s/%s", spec.Namespace, spec.Name, c.Namespace, c.Name))
 		return
 	}
+	if uid, ok := spec.Annotations[provisioner.ClusterUIDAnnotation]; ok && uid != string(c.UID) {
+		writeError(w, http.StatusUnprocessableEntity, fmt.Sprintf("the file is the spec of another cluster that was named %s/%s", c.Namespace, c.Name))
+		return
+	}
 	var missing []provisioner.SpecSecret
 	for i := range secrets {
 		err := u.kube.Get(r.Context(), client.ObjectKey{Namespace: secrets[i].Namespace, Name: secrets[i].Name}, &corev1.Secret{})
@@ -141,12 +156,19 @@ func (s *Server) restoreClusterSecrets(w http.ResponseWriter, r *http.Request, u
 		writeError(w, http.StatusUnprocessableEntity, "nothing was restored: cannot restore "+strings.Join(lost, ", "))
 		return
 	}
+	for _, sec := range restore {
+		if sec.Type == provisioner.CredentialType {
+			sec.OwnerReferences = []metav1.OwnerReference{provisioner.CredentialOwner(c)}
+		}
+	}
 	made, err := s.restoreSecrets(r.Context(), restore)
 	names := []string{}
 	for _, sec := range made {
 		names = append(names, sec.Name)
 	}
-	s.Log.InfoContext(r.Context(), "restored cluster Secrets", "user", u.ticket.Username, "cluster", c.Namespace+"/"+c.Name, "secrets", names)
+	if len(names) > 0 {
+		s.Log.InfoContext(r.Context(), "restored cluster Secrets", "user", u.ticket.Username, "cluster", c.Namespace+"/"+c.Name, "secrets", names)
+	}
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "not every Secret was restored: "+err.Error())
 		return
@@ -245,7 +267,8 @@ func (s *Server) openSpecSecrets(in []provisioner.SpecSecret, opened []openedSec
 }
 
 // restoreSecrets makes the opened Secrets and returns those it made. A Secret that exists is left as
-// it is: it is another cluster's, or a leftover that the controller already uses.
+// it is: it is another cluster's, or a leftover that the controller already uses. One that is refused
+// does not stop the rest, and the error names each.
 func (s *Server) restoreSecrets(ctx context.Context, secrets []*corev1.Secret) ([]*corev1.Secret, error) {
 	if len(secrets) == 0 {
 		return nil, nil
@@ -255,17 +278,19 @@ func (s *Server) restoreSecrets(ctx context.Context, secrets []*corev1.Secret) (
 		return nil, errors.New("the management cluster does not answer")
 	}
 	var made []*corev1.Secret
+	var failed []error
 	for _, sec := range secrets {
 		err := kube.Create(ctx, sec)
 		switch {
 		case apierrors.IsAlreadyExists(err):
 			continue
 		case err != nil:
-			return made, fmt.Errorf("secret %s/%s: %w", sec.Namespace, sec.Name, err)
+			failed = append(failed, fmt.Errorf("secret %s/%s: %w", sec.Namespace, sec.Name, err))
+			continue
 		}
 		made = append(made, sec)
 	}
-	return made, nil
+	return made, errors.Join(failed...)
 }
 
 // removeSecrets deletes Secrets restoreSecrets made for a cluster that was not created.

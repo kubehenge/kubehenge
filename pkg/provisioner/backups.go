@@ -498,16 +498,27 @@ func (r *Reconciler) backupKeys(ctx context.Context, cluster *clusterv1.Cluster,
 
 // KeysGoneError says that a Secret with keys made once is gone, and that a new one would replace
 // what it unlocks.
-type KeysGoneError struct{ Secret, What, Loss string }
+type KeysGoneError struct {
+	Secret, What, Loss string
+	// Unreadable says that the Secret is there without what it should hold, so nothing restores it
+	// until it is deleted.
+	Unreadable bool
+}
 
 func (e *KeysGoneError) Error() string {
+	if e.Unreadable {
+		return fmt.Sprintf("Secret %s with %s is unreadable. Delete it, then restore it. %s", e.Secret, e.What, e.Loss)
+	}
 	return fmt.Sprintf("Secret %s with %s is gone. Restore it. %s", e.Secret, e.What, e.Loss)
 }
 
-// holdKeys sets the condition for a Secret that is gone, with a Warning event when it is new. The
-// next reconcile that finds the Secret clears it.
+// holdKeys sets the condition for a Secret that is gone or unreadable, with a Warning event when it is
+// new. The next reconcile that can read the Secret clears it.
 func (r *Reconciler) holdKeys(ctx context.Context, cluster *clusterv1.Cluster, condType string, gone *KeysGoneError) error {
 	cond := &metav1.Condition{Status: metav1.ConditionTrue, Reason: "SecretGone", Message: gone.Error()}
+	if gone.Unreadable {
+		cond.Reason = "SecretUnreadable"
+	}
 	wrote, err := keepCondition(ctx, r.Client, r.Reader, cluster, condType, cond)
 	if wrote && r.Events != nil {
 		r.Events.Eventf(cluster, nil, corev1.EventTypeWarning, condType, "KeepKeys", "%s", clip(gone.Error(), eventNoteMax))
