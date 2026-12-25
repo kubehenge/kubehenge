@@ -39,6 +39,13 @@ var Withheld = byRoute(map[string][]string{
 		"/api/",
 		"/",
 	},
+	"a person's decision": {
+		"GET /api/assistants/requests",
+		"GET /api/assistants/requests/{id}",
+		"POST /api/assistants/requests/{id}/approve",
+		"POST /api/assistants/requests/{id}/refuse",
+		"POST /api/assistants/requests/{id}/withdraw",
+	},
 	"for the updater's check": {
 		"GET /api/health",
 	},

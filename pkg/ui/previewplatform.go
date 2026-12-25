@@ -386,3 +386,78 @@ func (s *Server) previewRemovePin(ctx context.Context, u user, version string) (
 	p.touch("Release pin", version)
 	return p.done()
 }
+
+func (s *Server) previewRefreshTemplates(ctx context.Context, u user) (*preview, *previewRefusal) {
+	p := &preview{}
+	no := ask(ctx, nil, func(w http.ResponseWriter, r *http.Request) bool {
+		if !s.templatesReady(w, r, u) {
+			return false
+		}
+		state, err := s.refreshState(r.Context(), s.currentKube())
+		if err != nil {
+			s.kubeError(w, r, err)
+			return false
+		}
+		if state.schedule == nil {
+			return !refuse(w, "template refresh is off. Switch it on in the management cluster settings")
+		}
+		p.readValue("Appliance part", "template refresh", state.schedule)
+		return true
+	})
+	if no != nil {
+		return nil, no
+	}
+	p.touch("Appliance part", "template refresh")
+	p.change("template refresh", "", "now")
+	return p.done()
+}
+
+func (s *Server) previewStopManagementBackups(ctx context.Context, u user) (*preview, *previewRefusal) {
+	p := &preview{}
+	no := ask(ctx, nil, func(w http.ResponseWriter, r *http.Request) bool {
+		if !s.mayBackUpManagement(w, r, u) {
+			return false
+		}
+		settings := s.Appliance.EtcdBackups().Settings
+		if settings == nil {
+			return !refuse(w, appliance.ErrNoEtcdBackups.Error())
+		}
+		p.readValue("Appliance part", "etcd backups", settings)
+		p.change("management cluster backups", settings.Target, "off")
+		return true
+	})
+	if no != nil {
+		return nil, no
+	}
+	p.lose(kindSetting, "management cluster backups")
+	return p.done()
+}
+
+func (s *Server) previewStopUnattended(ctx context.Context, u user) (*preview, *previewRefusal) {
+	no := ask(ctx, nil, func(w http.ResponseWriter, r *http.Request) bool {
+		if s.Appliance == nil || s.Upgrades == nil {
+			writeError(w, http.StatusNotFound, "Automatic upgrades run only on the appliance.")
+			return false
+		}
+		return s.require(w, r, u, "/", setupPrivileges...)
+	})
+	if no != nil {
+		return nil, no
+	}
+	on := s.Appliance.UnattendedOn() != nil && !s.Appliance.UnattendedChoice().Off
+	p := &preview{}
+	p.readValue("Appliance part", "automatic management cluster upgrades", on)
+	p.touch("Appliance part", "automatic management cluster upgrades")
+	if on {
+		p.stop(warnGuardWeaker, "Fewer automatic upgrades")
+	}
+	p.change("automatic upgrades", onOff(on), onOff(false))
+	return p.done()
+}
+
+func onOff(on bool) string {
+	if on {
+		return "on"
+	}
+	return "off"
+}

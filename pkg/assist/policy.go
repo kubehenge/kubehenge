@@ -102,6 +102,12 @@ func validState(a *Action, state State) bool {
 
 func guarded(c Category) bool { return c == Destroy || c == Trust || c == Platform }
 
+// NeedsFreshProof says whether approving the action asks the approver to sign in again.
+func NeedsFreshProof(name string) bool {
+	a, ok := actionNamed(name)
+	return !ok || guarded(a.Category)
+}
+
 func (g *Grant) allowedEnded(name string, now time.Time) bool {
 	at := g.AllowedAt[name]
 	return at.IsZero() || now.Before(at) || now.Sub(at) >= allowedFor

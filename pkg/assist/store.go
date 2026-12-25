@@ -49,6 +49,8 @@ type contents struct {
 	Counter uint64    `json:"counter"`
 	Lost    *Lost     `json:"lost,omitempty"`
 	Grants  []*record `json:"grants"`
+	// Requests are the changes assistants asked for.
+	Requests []*Request `json:"requests,omitempty"`
 }
 
 // Store holds the grants in one sealed file.
@@ -66,6 +68,7 @@ type Store struct {
 	uncounted bool
 	failed    time.Time
 	dropped   []Dropped
+	changed   chan struct{}
 }
 
 // NewStore keeps the grants in dir and their key in keyDir, a volume that backups leave out. It
@@ -151,10 +154,12 @@ func (s *Store) change(ctx context.Context, edit func(*contents) (effect, error)
 		s.failed = s.now()
 		if did == narrows {
 			s.state, s.unsaved = &next, true
+			s.wake()
 		}
 		return err
 	}
 	s.state, s.unsaved = &next, false
+	s.wake()
 	return s.keep(ctx)
 }
 
@@ -191,6 +196,13 @@ func (s *Store) start(ctx context.Context) error {
 		}
 	}
 	s.state = c
+	// What was acting when the process ended may or may not have happened, so it is never repeated.
+	for _, r := range c.Requests {
+		if r.State == Acting {
+			r.end(Unknown, cutOff, s.now())
+			s.unsaved = true
+		}
+	}
 	if c.Counter > kept {
 		_ = s.keep(ctx) // retry tries it again
 	}
@@ -205,7 +217,19 @@ func (s *Store) expire() {
 		}
 		s.dropped = append(s.dropped, Dropped{Grant: r.clone(), PVEToken: string(r.PVE)})
 		s.unsaved = true
+		s.state.cancel(func(q *Request) bool { return q.Grant == r.ID }, "the assistant's access ended", now)
 		return true
+	})
+	s.state.Requests = slices.DeleteFunc(s.state.Requests, func(r *Request) bool {
+		switch {
+		case r.State == Waiting && now.Sub(r.Created) >= RequestLife:
+			r.end(Expired, "", now)
+			s.unsaved = true
+		case !r.Open() && now.Sub(r.Finished) >= RequestLife:
+			s.unsaved = true
+			return true
+		}
+		return false
 	})
 }
 

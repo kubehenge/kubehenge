@@ -328,12 +328,14 @@ func (s *Store) setSwitches(ctx context.Context, id string, switches map[string]
 		if r == nil {
 			return unchanged, ErrNoGrant
 		}
+		before := maps.Clone(r.Switches)
 		wrote, err := r.apply(switches, way, now)
 		if err != nil || !wrote {
 			return unchanged, err
 		}
 		changed = []string{id}
 		if way == lowering {
+			c.cancel(func(q *Request) bool { return q.Grant == id && r.Switches[q.Action] != before[q.Action] }, "the switch was lowered", now)
 			return narrows, nil
 		}
 		return widens, nil
@@ -366,6 +368,7 @@ func (s *Store) endWhere(ctx context.Context, ends func(*record) bool) ([]string
 			ended = append(ended, r.ID)
 			return true
 		})
+		c.cancel(func(q *Request) bool { return slices.Contains(ended, q.Grant) }, "the assistant's access ended", s.now())
 		if len(ended) == 0 {
 			return unchanged, nil
 		}

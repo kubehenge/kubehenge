@@ -29,6 +29,7 @@ const (
 // assistantRoutes are the routes of AI assistants.
 func (s *Server) assistantRoutes(mux router) {
 	mux.HandleFunc("GET /api/assistants/actions", s.signedIn(assistantActions))
+	s.requestRoutes(mux)
 	mux.HandleFunc("GET /api/assistants", s.signedIn(bounded(s.listAssistants)))
 	mux.HandleFunc("POST /api/assistants", s.withGrants(s.addAssistant))
 	mux.HandleFunc("PUT /api/assistants/{id}/switches", s.withGrants(s.setAssistantSwitches))

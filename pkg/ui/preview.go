@@ -10,8 +10,12 @@ import (
 	"fmt"
 	"net/http"
 
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	"github.com/kubehenge/kubehenge/pkg/assist"
+	"github.com/kubehenge/kubehenge/pkg/provisioner"
 )
 
 const (
@@ -45,6 +49,8 @@ type preview struct {
 	Changes  []previewChange  `json:"changes,omitempty"`
 	Warnings []previewWarning `json:"warnings,omitempty"`
 	err      error
+	// generation is a changed cluster's, which the change is sent with.
+	generation int64
 }
 
 // previewObject is one object the preview read, as it was then.
@@ -83,18 +89,51 @@ func (p *preview) read(kind string, o client.Object) {
 	if ns := o.GetNamespace(); ns != "" {
 		name = ns + "/" + name
 	}
-	p.readAt(previewObject{Kind: kind, Name: name, UID: string(o.GetUID()), ResourceVersion: o.GetResourceVersion()})
+	p.readAt(previewObject{Kind: kind, Name: name, UID: string(o.GetUID()), ResourceVersion: p.versionOf(o)})
+}
+
+// steeringAnnotations are the marks that change what a change does without moving the generation.
+var steeringAnnotations = []string{
+	clusterv1.PausedAnnotation, clusterv1.RemediateMachineAnnotation, clusterv1.DeleteMachineAnnotation,
+	assist.ReadOnlyAnnotation, provisioner.AbandonAnnotation, provisioner.AcknowledgedAnnotation,
+	provisioner.AllowDeletionAnnotation, provisioner.ApplyAddonChangesAnnotation, provisioner.AutomaticRestoreAnnotation,
+	provisioner.EtcdDefragRequestAnnotation, provisioner.EtcdRestoreAnnotation, provisioner.EtcdSnapshotRequestAnnotation,
+	provisioner.ForgetAnnotation, provisioner.HoldAnnotation, provisioner.SilenceAnnotation,
+	provisioner.TalosUpgradeFailedAnnotation,
+}
+
+// versionOf moves with what decides a change, not with the status a controller writes.
+func (p *preview) versionOf(o client.Object) string {
+	if u, ok := o.(*unstructured.Unstructured); ok {
+		// Velero's kinds have no status subresource, so their generation moves with every write.
+		phase, _, _ := unstructured.NestedString(u.Object, "status", "phase")
+		return p.hash(u.GetKind(), []any{u.Object["spec"], phase})
+	}
+	if o.GetGeneration() == 0 {
+		return o.GetResourceVersion()
+	}
+	marks := map[string]string{}
+	for _, name := range steeringAnnotations {
+		if value, ok := o.GetAnnotations()[name]; ok {
+			marks[name] = value
+		}
+	}
+	return fmt.Sprintf("generation %d %s", o.GetGeneration(), p.hash(o.GetName(), marks))
+}
+
+func (p *preview) hash(what string, value any) string {
+	raw, err := json.Marshal(value)
+	if err != nil {
+		p.err = errors.Join(p.err, fmt.Errorf("%s: %w", what, err))
+		return ""
+	}
+	sum := sha256.Sum256(raw)
+	return hex.EncodeToString(sum[:8])
 }
 
 // readValue holds what Kubernetes does not version, such as a template, by a digest of itself.
 func (p *preview) readValue(kind, name string, value any) {
-	raw, err := json.Marshal(value)
-	if err != nil {
-		p.err = errors.Join(p.err, fmt.Errorf("%s %s: %w", kind, name, err))
-		return
-	}
-	sum := sha256.Sum256(raw)
-	p.readAt(previewObject{Kind: kind, Name: name, ResourceVersion: hex.EncodeToString(sum[:8])})
+	p.readAt(previewObject{Kind: kind, Name: name, ResourceVersion: p.hash(kind+" "+name, value)})
 }
 
 func (p *preview) readAt(o previewObject) {

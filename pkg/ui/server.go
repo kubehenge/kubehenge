@@ -269,6 +269,10 @@ type Server struct {
 	workloads     workloadConns
 	changes       changes
 	notifier      notifier
+	inner         struct {
+		once sync.Once
+		mux  *http.ServeMux
+	}
 
 	// auditWake wakes the audit follower between its ticks. auditFollower is the one it runs.
 	auditWake     chan struct{}
@@ -770,6 +774,15 @@ func (s *Server) managed(next func(http.ResponseWriter, *http.Request, user)) ht
 // but a read.
 func (s *Server) signedIn(next func(http.ResponseWriter, *http.Request, user)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		// The server's own request has no session, so it starts and finishes nothing as a page's does.
+		if own, ok := r.Context().Value(callerKey{}).(caller); ok {
+			if s.upgrading() {
+				writeError(w, http.StatusConflict, "Kubehenge is upgrading")
+				return
+			}
+			s.running(next, w, r, own.user)
+			return
+		}
 		if token, ok := strings.CutPrefix(r.Header.Get("Authorization"), tokenPrefix); ok {
 			if ticket := s.tokenUser(w, r, token); ticket != nil {
 				w.Header().Set(versionHeader, release.Version)

@@ -521,3 +521,27 @@ func (s *Server) previewRotateDeployKey(ctx context.Context, u user, key client.
 	p.touch("Deploy key", secret.Name)
 	return p.done()
 }
+
+func (s *Server) previewKeepMachine(ctx context.Context, u user, key client.ObjectKey, machine string) (*preview, *previewRefusal) {
+	var m *clusterv1.Machine
+	path := clusterPath(key)
+	path["machine"] = machine
+	p, _, no := s.previewOn(ctx, u, path, func(w http.ResponseWriter, r *http.Request) (*clusterv1.Cluster, bool) {
+		c, found, ok := s.liveMachine(w, r, u, privChange)
+		if !ok {
+			return nil, false
+		}
+		if _, marked := found.Annotations[clusterv1.RemediateMachineAnnotation]; !marked {
+			return nil, !refuse(w, "no replacement is asked for this machine")
+		}
+		m = found
+		return c, true
+	})
+	if no != nil {
+		return nil, no
+	}
+	p.read(kindMachine, m)
+	p.touch(kindMachine, m.Name)
+	p.change("replacement", "asked for", "cancelled")
+	return p.done()
+}
