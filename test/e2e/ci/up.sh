@@ -9,7 +9,8 @@
 # With KUBEHENGE_E2E_PVE_BUILT=1, the image kubehenge-e2e-pve already loaded is run as it is rather
 # than built. A build installs the pve-manager version in KUBEHENGE_E2E_PVE_VERSION, by default the
 # newest of the repository (scripts/pve-version.sh). With KUBEHENGE_E2E_IPV6=1, the Docker network and the route to the VMs' bridge carry
-# IPv6 as well, which a cluster with IPv6 first needs to reach its API.
+# IPv6 as well, which a cluster with IPv6 first needs to reach its API. With
+# KUBEHENGE_E2E_PVE_MEMORY_MIB, Proxmox VE has and reports that much memory rather than this machine's.
 #
 # The registry serves the images test/e2e/ci/build.sh left in <work directory>/build/registry.
 #
@@ -62,6 +63,10 @@ if [ "${KUBEHENGE_E2E_IPV6:-}" = 1 ]; then
 else
     set --
     docker network create --subnet 172.21.99.0/24 --gateway 172.21.99.1 kubehenge-e2e > /dev/null
+fi
+if [ -n "${KUBEHENGE_E2E_PVE_MEMORY_MIB:-}" ]; then
+    sh "${here}/lxcfs.sh" "${work}"
+    set -- "$@" --memory "${KUBEHENGE_E2E_PVE_MEMORY_MIB}m" -v "${work}/lxcfs/proc/meminfo:/proc/meminfo"
 fi
 # Privileged for /dev/kvm, /dev/net/tun, /dev/fuse (Proxmox VE's configuration file system) and the
 # bridge and NAT it sets up in its own network namespace. On a kernel with AppArmor, LXC loads a

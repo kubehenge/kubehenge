@@ -10,7 +10,8 @@
 # cluster's storage `shared`, as shared storage is to Proxmox VE: a template there is cloned onto
 # either node. pve2 has memory of its own, as a second host would: its container's limit is the
 # total it reports, and what its container uses, guests included, is its use. pve reports the
-# runner's memory, pve2's use counted. Adds the second node's settings to <work directory>/env.
+# runner's memory, pve2's use counted, unless up.sh gave it memory of its own. Adds the
+# second node's settings to <work directory>/env.
 set -eu
 
 work=$(readlink -f "${1:?usage: $0 <work directory>}")
@@ -30,24 +31,7 @@ on() {
 # that control plane.
 pve2_mib=6656
 
-# Proxmox VE reads a node's memory from /proc/meminfo, which in a container is the runner's. lxcfs,
-# from the same image and run on the runner, serves a container a /proc/meminfo of its cgroup: its
-# limit as the total and the memory its processes use. Its mount reaches the runner through the
-# shared bind of its directory.
-mkdir -p "${work}/lxcfs"
-docker run -d --name kubehenge-e2e-lxcfs --privileged --pid=host --cgroupns=host \
-    --mount "type=bind,source=${work}/lxcfs,target=/var/lib/lxcfs,bind-propagation=rshared" \
-    kubehenge-e2e-pve lxcfs -f /var/lib/lxcfs > /dev/null
-deadline=$(($(date +%s) + 30))
-until [ -r "${work}/lxcfs/proc/meminfo" ]; do
-    now=$(date +%s)
-    if [ "${now}" -ge "${deadline}" ]; then
-        echo "lxcfs did not mount within 30 seconds" >&2
-        docker logs kubehenge-e2e-lxcfs >&2 || true
-        exit 1
-    fi
-    sleep 1
-done
+sh "$(dirname "$0")/lxcfs.sh" "${work}"
 
 # The shared directory is in pve's own /var/lib/vz, which pve2 mounts again under the same path.
 mkdir -p "${work}/vz/shared" "${work}/vz2"
