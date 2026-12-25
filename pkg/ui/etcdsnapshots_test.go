@@ -304,6 +304,14 @@ func TestFirstSnapshotOverdue(t *testing.T) {
 			t.Errorf("%s: overdue %v, want %v", name, got, test.want)
 		}
 	}
+	friday := time.Date(2026, 10, 16, 3, 0, 0, 0, time.UTC)
+	c.Annotations[provisioner.EtcdSnapshotsSinceAnnotation] = friday.Format(time.RFC3339)
+	workdays := &provisioner.EtcdSnapshots{Enabled: true, Schedule: "0 2 * * 1-5", TimeZone: "UTC"}
+	for at, want := range map[time.Time]bool{friday.AddDate(0, 0, 2): false, friday.AddDate(0, 0, 4): true} {
+		if got := firstSnapshotOverdue(c, workdays, &etcdSnapshotsView{Enabled: true}, at); got != want {
+			t.Errorf("on workdays at %s: overdue %v, want %v", at, got, want)
+		}
+	}
 	c.Annotations = nil
 	if firstSnapshotOverdue(c, settings, &etcdSnapshotsView{Enabled: true}, made.Add(25*time.Hour)) {
 		t.Error("overdue before the controller saw snapshots switched on")

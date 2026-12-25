@@ -580,12 +580,23 @@ func TestEtcdSnapshotterWaits(t *testing.T) {
 
 func TestEtcdSnapshotterRecordsSwitchOn(t *testing.T) {
 	t.Parallel()
-	c := etcdCluster(`{"enabled":true,"target":"store"}`)
-	c.Status.Conditions = nil
-	f := newEtcdFixture(t, c)
-	reconcileEtcd(t, f.snapshotter(&fakeEtcd{}, etcdNow))
-	if got := f.cluster().Annotations[EtcdSnapshotsSinceAnnotation]; got != etcdNow.UTC().Format(time.RFC3339) {
-		t.Errorf("switched on at %q", got)
+	uninitialised := etcdCluster(`{"enabled":true,"target":"store"}`)
+	uninitialised.Status.Conditions = nil
+	restoring := etcdCluster(`{"enabled":true,"target":"store"}`)
+	metav1.SetMetaDataAnnotation(&restoring.ObjectMeta, EtcdRestoreAnnotation, `{}`)
+	for name, test := range map[string]struct {
+		cluster *clusterv1.Cluster
+		want    string
+	}{
+		"before its control plane": {cluster: uninitialised},
+		"during a restore":         {cluster: restoring},
+		"ready for a snapshot":     {cluster: etcdCluster(`{"enabled":true,"target":"store"}`), want: etcdNow.UTC().Format(time.RFC3339)},
+	} {
+		f := newEtcdFixture(t, test.cluster)
+		reconcileEtcd(t, f.snapshotter(&fakeEtcd{data: etcdData(1024)}, etcdNow))
+		if got := f.cluster().Annotations[EtcdSnapshotsSinceAnnotation]; got != test.want {
+			t.Errorf("%s: switched on at %q, want %q", name, got, test.want)
+		}
 	}
 }
 

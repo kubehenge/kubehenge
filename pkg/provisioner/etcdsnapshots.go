@@ -517,15 +517,15 @@ func (s *EtcdSnapshotter) Reconcile(ctx context.Context, req ctrl.Request) (ctrl
 	if !settings.Enabled {
 		return ctrl.Result{}, s.off(ctx, cluster)
 	}
-	if err := s.since(ctx, cluster); err != nil {
-		return ctrl.Result{}, err
-	}
 	if waiting, werr := s.snapshotsWaitForKey(ctx, cluster); werr != nil || waiting {
 		return ctrl.Result{RequeueAfter: etcdSnapshotWait}, werr
 	}
 	_, requested := cluster.Annotations[EtcdSnapshotRequestAnnotation]
 	if RestoreInProgress(cluster) || !meta.IsStatusConditionTrue(cluster.Status.Conditions, clusterv1.ClusterControlPlaneInitializedCondition) {
 		return ctrl.Result{RequeueAfter: etcdSnapshotWait}, nil
+	}
+	if err := s.since(ctx, cluster); err != nil {
+		return ctrl.Result{}, err
 	}
 	now := s.now()
 	next, err := s.nextSnapshot(cluster, &settings)
@@ -679,6 +679,15 @@ func EtcdSnapshotInterval(s *EtcdSnapshots, after time.Time) (time.Duration, err
 	}
 	first := schedule.Next(after)
 	return schedule.Next(first).Sub(first), nil
+}
+
+// SecondEtcdSnapshotRun is the second run of a cluster's schedule after the given time.
+func SecondEtcdSnapshotRun(s *EtcdSnapshots, after time.Time) (time.Time, error) {
+	schedule, err := parseSchedule(etcdSnapshotsVariable, s.Schedule, s.TimeZone)
+	if err != nil {
+		return time.Time{}, err
+	}
+	return schedule.Next(schedule.Next(after)), nil
 }
 
 // jitter is a cluster's own offset within spread, the same every time.

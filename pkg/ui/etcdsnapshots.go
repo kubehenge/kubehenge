@@ -113,8 +113,8 @@ func (s *Server) etcdSnapshots(w http.ResponseWriter, r *http.Request, u user) {
 	writeJSON(w, http.StatusOK, view)
 }
 
-// firstSnapshotOverdue tells whether a cluster has had no snapshot for two times of its schedule since
-// snapshots were switched on: the first one due, and as long again to take it.
+// firstSnapshotOverdue tells whether a cluster still has no snapshot after its schedule's second run since
+// snapshots were switched on: the first one due, and until the next to take it.
 func firstSnapshotOverdue(c *clusterv1.Cluster, settings *provisioner.EtcdSnapshots, v *etcdSnapshotsView, now time.Time) bool {
 	if !v.Enabled || v.Last != nil || len(v.Snapshots) > 0 || v.Message != "" {
 		return false
@@ -123,8 +123,8 @@ func firstSnapshotOverdue(c *clusterv1.Cluster, settings *provisioner.EtcdSnapsh
 	if err != nil {
 		return false
 	}
-	interval, err := provisioner.EtcdSnapshotInterval(settings, since)
-	return err == nil && now.Sub(since) > 2*interval
+	due, err := provisioner.SecondEtcdSnapshotRun(settings, since)
+	return err == nil && now.After(due)
 }
 
 // etcdTarget opens a cluster's snapshot folder with its own credential and keys, never making them.
