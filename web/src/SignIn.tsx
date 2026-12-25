@@ -286,9 +286,12 @@ function Brand(): JSX.Element {
 // what was typed there survives. It cannot be closed, only signed in through.
 export function SignInDialog({
   onSignedIn,
+  onCancel,
   notice,
 }: {
   onSignedIn: (s: Session) => void;
+  /** Lets the dialog close, where the session still stands. */
+  onCancel?: () => void;
   notice: string;
 }): JSX.Element {
   const ref = useRef<HTMLDialogElement>(null);
@@ -306,10 +309,16 @@ export function SignInDialog({
       aria-labelledby="signin-dialog-title"
       onCancel={(e) => {
         e.preventDefault();
+        onCancel?.();
       }}
     >
       <div className="dialog-title">
         <h2 id="signin-dialog-title">Sign in</h2>
+        {onCancel !== undefined && (
+          <button type="button" className="dialog-close" aria-label="Close" onClick={onCancel}>
+            ×
+          </button>
+        )}
       </div>
       <SignIn over notice={notice} onSignedIn={onSignedIn} />
     </dialog>

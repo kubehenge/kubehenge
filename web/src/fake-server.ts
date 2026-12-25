@@ -117,7 +117,10 @@ const planPath = /^POST (?<path>.+)\/plan$/u;
 
 // What the server answers unless a test says otherwise. A cluster's options and dialogs wait for
 // the classes, so a test that names none is answered that there are none.
-const defaults: Record<string, Route> = { "GET /api/classes": { body: [] } };
+const defaults: Record<string, Route> = {
+  "GET /api/classes": { body: [] },
+  "GET /api/assistants/requests": { body: { requests: [] } },
+};
 
 /**
  * fakeServer answers fetch from routes keyed by "METHOD path" and records the requests made. It
