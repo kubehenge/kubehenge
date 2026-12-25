@@ -35,7 +35,6 @@ const (
 	refusedFor  = time.Hour
 	maxWaiting  = 20
 	maxReason   = 500
-	pauseAction = "pause_or_resume_cluster"
 	cutOff      = "cut off by a restart"
 )
 
@@ -145,7 +144,7 @@ func (c *contents) admit(n *Request, now time.Time) (*Request, bool, error) {
 		if r.Grant == n.Grant {
 			waiting++
 		}
-		if r.Action != pauseAction && slices.ContainsFunc(r.Clusters, func(cl string) bool { return slices.Contains(n.Clusters, cl) }) {
+		if r.Action != actionPause && slices.ContainsFunc(r.Clusters, func(cl string) bool { return slices.Contains(n.Clusters, cl) }) {
 			other = r.ID
 		}
 	}
@@ -153,7 +152,7 @@ func (c *contents) admit(n *Request, now time.Time) (*Request, bool, error) {
 	case n.State != Waiting:
 	case waiting >= maxWaiting:
 		return nil, false, ErrTooManyWaiting
-	case other != "" && n.Action != pauseAction:
+	case other != "" && n.Action != actionPause:
 		return nil, false, &OneWaitingError{ID: other}
 	}
 	return nil, false, nil

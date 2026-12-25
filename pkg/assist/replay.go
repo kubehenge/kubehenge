@@ -143,7 +143,7 @@ func (a *Args) variant(action string) string {
 	if action == "silence_alerts" && a.Machine != "" || action == "remove_nodes" && a.Machine != "" {
 		key += "/machine"
 	}
-	if a.Undo && action != pauseAction {
+	if a.Undo && action != actionPause {
 		key += "/undo"
 	}
 	if a.Step != "" {

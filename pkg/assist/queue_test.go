@@ -65,7 +65,7 @@ func TestOneChangeWaitsPerClusterExceptAPause(t *testing.T) {
 	if waits, ok := errors.AsType[*OneWaitingError](err); !ok || waits.ID != q.ID {
 		t.Fatal("a second change waits", err)
 	}
-	submit(t, s, asked(&g, pauseAction, `{}`, "default/one"))
+	submit(t, s, asked(&g, actionPause, `{}`, "default/one"))
 	submit(t, s, asked(&g, "add_nodes", `{"a":2}`, "default/two"))
 }
 
@@ -173,7 +173,7 @@ func TestEndingAGrantOrLoweringASwitchCancelsWhatWaits(t *testing.T) {
 	t.Parallel()
 	_, s, g := queued(t)
 	lowered := submit(t, s, asked(&g, "add_nodes", `{}`, "default/one"))
-	ended := submit(t, s, asked(&g, pauseAction, `{}`, "default/two"))
+	ended := submit(t, s, asked(&g, actionPause, `{}`, "default/two"))
 	if _, err := s.Lower(t.Context(), g.ID, map[string]State{"add_nodes": Off}); err != nil {
 		t.Fatal(err)
 	}
