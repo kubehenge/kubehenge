@@ -693,6 +693,9 @@ func TestEtcdRestorerHooksK3sMembersItRemoves(t *testing.T) {
 			if want := map[string]string{"web-cp-1": "k3s", "web-cp-2": "k3s"}; !maps.Equal(hooks, want) {
 				t.Errorf("hooks at deletion %v, want %v", hooks, want)
 			}
+			if st := f.status(); st.Phase != RestoreSucceeded || !strings.Contains(st.Message, "nothing was reset") {
+				t.Errorf("status %+v", st)
+			}
 		})
 	}
 }

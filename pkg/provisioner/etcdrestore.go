@@ -278,6 +278,9 @@ func (r *EtcdRestorer) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Re
 		if was.Finished != nil {
 			return ctrl.Result{}, run.saveFinal(ctx)
 		}
+		if was.Answered {
+			return ctrl.Result{}, run.finish(ctx, run.replace(ctx))
+		}
 		// The controller stopped during this restore, so what it did is finished or undone now.
 		defer run.dropOwn()
 		err := run.recover(ctx, errors.New("the controller restarted during the restore"))
