@@ -20,20 +20,24 @@ type createCheck struct {
 
 // checkCreate has the API server run every check of creating a cluster without creating it.
 func (s *Server) checkCreate(w http.ResponseWriter, r *http.Request, u user, c *clusterv1.Cluster) {
+	if warnings, ok := s.dryCreate(w, r, u, c); ok {
+		showCreate(w, c, warnings)
+	}
+}
+
+// dryCreate tries the create of a cluster and answers its warnings.
+func (s *Server) dryCreate(w http.ResponseWriter, r *http.Request, u user, c *clusterv1.Cluster) ([]string, bool) {
 	if !u.namespaces.has(c.Namespace) {
 		// A new namespace is not made by a dry run, so there is none to try the create in. The
 		// request for it is tried instead.
-		if s.mayAskForNamespace(w, r, u.kube, c.Namespace) {
-			showCreate(w, c, nil)
-		}
-		return
+		return nil, s.mayAskForNamespace(w, r, u.kube, c.Namespace)
 	}
 	ctx, warned := collectWarnings(r.Context())
 	if err := u.kube.Create(ctx, c, client.DryRunAll); err != nil {
 		s.kubeError(w, r, err)
-		return
+		return nil, false
 	}
-	showCreate(w, c, *warned)
+	return *warned, true
 }
 
 // showCreate answers a dry run with the cluster as YAML to apply.

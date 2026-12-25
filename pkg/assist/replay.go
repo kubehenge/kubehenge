@@ -20,9 +20,10 @@ type Args struct {
 	Snapshot  string `json:"snapshot,omitempty"`
 	Version   string `json:"version,omitempty"`
 	VMID      int    `json:"vmid,omitempty"`
-	// Undo resumes, uncordons, lifts a silence or removes a release pin.
+	// Undo resumes, uncordons, lifts a silence, keeps a machine, removes a release pin or switches
+	// the management cluster's backups or automatic upgrades off.
 	Undo bool `json:"undo,omitempty"`
-	// Step picks between the two things a tool does: "addon-changes" or "removed-snapshots".
+	// Step picks another thing a tool does: "addon-changes", "removed-snapshots" or "refresh".
 	Step string `json:"step,omitempty"`
 	// Body holds the settings of the change.
 	Body json.RawMessage `json:"body,omitempty"`
@@ -63,6 +64,7 @@ var (
 	replays = map[string]replayed{
 		"pause_or_resume_cluster":        {method: http.MethodPatch, pattern: clusterPattern, fill: []string{"paused"}},
 		"add_nodes":                      patched,
+		"create_cluster":                 {method: http.MethodPost, pattern: "/api/clusters", body: true},
 		"remove_nodes":                   patched,
 		"remove_nodes/machine":           {method: http.MethodDelete, pattern: machinePattern},
 		"upgrade_cluster":                {method: http.MethodPatch, pattern: clusterPattern, fill: []string{"version"}},
@@ -84,26 +86,30 @@ var (
 		"continue_upgrade/addon-changes": {method: http.MethodPost, pattern: clusterPattern + "/addon-changes"},
 		"reboot_machine":                 {method: http.MethodPost, pattern: machinePattern + "/reboot"},
 		"replace_machine":                {method: http.MethodPut, pattern: machinePattern + "/replacement"},
+		"replace_machine/undo":           {method: http.MethodDelete, pattern: machinePattern + "/replacement"},
 		"delete_cluster":                 {method: http.MethodDelete, pattern: clusterPattern, confirm: "name", body: true},
 		"delete_backup":                  {method: http.MethodDelete, pattern: clusterPattern + "/backups/{backup}", confirm: "backup"},
 		"delete_backup/removed-snapshots": {
 			method: http.MethodDelete, pattern: "/api/removed-etcd-snapshots/{namespace}/{name}", confirm: "name",
 		},
-		"restore_backup":            {method: http.MethodPost, pattern: clusterPattern + "/restores", body: true},
-		"restore_etcd":              {method: http.MethodPost, pattern: clusterPattern + "/etcd-restores", confirm: "name", fill: []string{"snapshot"}},
-		"recover_control_plane":     {method: http.MethodPost, pattern: clusterPattern + "/control-plane-recovery", confirm: "name", fill: []string{"machine"}},
-		"forget_machine":            {method: http.MethodPut, pattern: machinePattern + "/forgotten", confirm: "machine"},
-		"abandon_deletion":          {method: http.MethodPost, pattern: clusterPattern + "/abandon-deletion", confirm: "name"},
-		"rotate_deploy_key":         {method: http.MethodPost, pattern: clusterPattern + "/gitops/rotate-key"},
-		"set_release_pin":           {method: http.MethodPost, pattern: "/api/release-pins", body: true},
-		"set_release_pin/undo":      {method: http.MethodDelete, pattern: "/api/release-pins/{version}"},
-		"upgrade_appliance":         {method: http.MethodPost, pattern: "/api/appliance/upgrades", fill: []string{"version"}},
-		"set_appliance_upgrades":    {method: http.MethodPut, pattern: "/api/appliance/upgrades/settings", body: true},
-		"change_management_cluster": {method: http.MethodPost, pattern: "/api/setup", body: true},
-		"build_template":            {method: http.MethodPost, pattern: "/api/templates", body: true},
-		"roll_out_template":         {method: http.MethodPost, pattern: "/api/templates/{vmid}/rollout"},
-		"delete_template":           {method: http.MethodDelete, pattern: "/api/templates/{vmid}"},
-		"add_appliance_backup":      {method: http.MethodPost, pattern: "/api/appliance/backup-job"},
+		"restore_backup":              {method: http.MethodPost, pattern: clusterPattern + "/restores", body: true},
+		"restore_etcd":                {method: http.MethodPost, pattern: clusterPattern + "/etcd-restores", confirm: "name", fill: []string{"snapshot"}},
+		"recover_control_plane":       {method: http.MethodPost, pattern: clusterPattern + "/control-plane-recovery", confirm: "name", fill: []string{"machine"}},
+		"forget_machine":              {method: http.MethodPut, pattern: machinePattern + "/forgotten", confirm: "machine"},
+		"abandon_deletion":            {method: http.MethodPost, pattern: clusterPattern + "/abandon-deletion", confirm: "name"},
+		"rotate_deploy_key":           {method: http.MethodPost, pattern: clusterPattern + "/gitops/rotate-key"},
+		"set_release_pin":             {method: http.MethodPost, pattern: "/api/release-pins", body: true},
+		"set_release_pin/undo":        {method: http.MethodDelete, pattern: "/api/release-pins/{version}"},
+		"upgrade_appliance":           {method: http.MethodPost, pattern: "/api/appliance/upgrades", fill: []string{"version"}},
+		"change_lossy_settings/undo":  {method: http.MethodDelete, pattern: "/api/appliance/etcd-backups"},
+		"set_appliance_upgrades/undo": {method: http.MethodDelete, pattern: "/api/appliance/upgrades/management"},
+		"build_template/refresh":      {method: http.MethodPost, pattern: "/api/templates/refresh"},
+		"set_appliance_upgrades":      {method: http.MethodPut, pattern: "/api/appliance/upgrades/settings", body: true},
+		"change_management_cluster":   {method: http.MethodPost, pattern: "/api/setup", body: true},
+		"build_template":              {method: http.MethodPost, pattern: "/api/templates", body: true},
+		"roll_out_template":           {method: http.MethodPost, pattern: "/api/templates/{vmid}/rollout"},
+		"delete_template":             {method: http.MethodDelete, pattern: "/api/templates/{vmid}"},
+		"add_appliance_backup":        {method: http.MethodPost, pattern: "/api/appliance/backup-job"},
 	}
 )
 

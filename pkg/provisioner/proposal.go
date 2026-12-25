@@ -47,6 +47,15 @@ func ProposedMachines(cluster *clusterv1.Cluster, class *clusterv1.ClusterClass)
 	return controlPlane, worker, nil
 }
 
+// MachineOf is the size of the machines a variable sets, with the class's where the cluster sets none.
+func MachineOf(cluster *clusterv1.Cluster, class *clusterv1.ClusterClass, variable string) (Machine, error) {
+	set, err := nodeShape(cluster, class, variable, nil)
+	if err != nil {
+		return Machine{}, err
+	}
+	return Machine{Cores: *set.Cores, MemoryMiB: *set.MemoryMiB, DiskGiB: int(diskOf(set))}, nil
+}
+
 func defaultMachine(class *clusterv1.ClusterClass, name string) (Machine, error) {
 	m := Machine{Cores: plainCores, MemoryMiB: plainMemoryMiB, DiskGiB: plainDiskGiB}
 	d, err := classDefaultSize(class, name)

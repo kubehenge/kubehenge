@@ -38,7 +38,7 @@ func TestAReplayRefusesWhatItCannotName(t *testing.T) {
 	}{
 		"a path in a name":  {"defragment_etcd", Args{Namespace: "default", Cluster: "../x"}},
 		"no name":           {"defragment_etcd", Args{Namespace: "default"}},
-		"no preview":        {"create_cluster", Args{}},
+		"no preview":        {"get_logs", Args{}},
 		"an unknown step":   {"delete_backup", Args{Namespace: "default", Cluster: "one", Step: "all"}},
 		"settings not took": {"defragment_etcd", Args{Namespace: "default", Cluster: "one", Body: []byte(`{}`)}},
 	} {

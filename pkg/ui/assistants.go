@@ -313,7 +313,7 @@ func (g *grantRequest) problem(now time.Time) string {
 }
 
 // connectAssistant makes a grant and the Proxmox VE token it acts with. With assist.ErrCounter it stands.
-func (s *Server) connectAssistant(ctx context.Context, u user, req *grantRequest, made, client string) (assist.Grant, string, error) {
+func (s *Server) connectAssistant(ctx context.Context, u user, req *grantRequest, made assist.Made, client string) (assist.Grant, string, error) {
 	var none assist.Grant
 	if why := s.assistantsStopped(ctx, u); why != "" {
 		return none, "", conflict(why)

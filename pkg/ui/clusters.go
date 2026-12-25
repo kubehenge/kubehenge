@@ -1124,6 +1124,48 @@ type createRequest struct {
 	BackupKey map[string]string `json:"backupKey,omitempty"`
 }
 
+// plannedCluster is a create request that passed its checks.
+type plannedCluster struct {
+	class *clusterv1.ClusterClass
+	c     *clusterv1.Cluster
+	pool  string
+	// fresh says that the namespace is made for it.
+	fresh bool
+}
+
+// prepareCreate runs the checks of a create request and builds its cluster.
+func (s *Server) prepareCreate(w http.ResponseWriter, r *http.Request, u user, req *createRequest) (plannedCluster, bool) {
+	var none plannedCluster
+	if msg := req.invalid(); msg != "" {
+		writeError(w, http.StatusUnprocessableEntity, msg)
+		return none, false
+	}
+	fresh, ok := s.createNamespace(w, r, req, u)
+	if !ok {
+		return none, false
+	}
+	class, ok := s.createClass(w, r, u, req)
+	if !ok {
+		return none, false
+	}
+	if !ciliumNameFits(w, req, class) {
+		return none, false
+	}
+	pool, err := s.poolPath(req.Namespace, req.Name)
+	if err != nil {
+		writeError(w, http.StatusUnprocessableEntity, "name: "+err.Error())
+		return none, false
+	}
+	if !s.mayCreate(w, r, u, class, req) {
+		return none, false
+	}
+	c := s.newCluster(u, req)
+	if !s.machinesFit(w, r, u, class, c) {
+		return none, false
+	}
+	return plannedCluster{class: class, c: c, pool: pool, fresh: fresh}, true
+}
+
 func (s *Server) createCluster(w http.ResponseWriter, r *http.Request, u user) {
 	ctx, cancel := context.WithTimeout(r.Context(), createTimeout)
 	defer cancel()
@@ -1136,33 +1178,11 @@ func (s *Server) createCluster(w http.ResponseWriter, r *http.Request, u user) {
 	if !readJSON(w, r, &req) {
 		return
 	}
-	if msg := req.invalid(); msg != "" {
-		writeError(w, http.StatusUnprocessableEntity, msg)
-		return
-	}
-	fresh, ok := s.createNamespace(w, r, &req, u)
+	planned, ok := s.prepareCreate(w, r, u, &req)
 	if !ok {
 		return
 	}
-	class, ok := s.createClass(w, r, u, &req)
-	if !ok {
-		return
-	}
-	if !ciliumNameFits(w, &req, class) {
-		return
-	}
-	pool, err := s.poolPath(req.Namespace, req.Name)
-	if err != nil {
-		writeError(w, http.StatusUnprocessableEntity, "name: "+err.Error())
-		return
-	}
-	if !s.mayCreate(w, r, u, class, &req) {
-		return
-	}
-	c := s.newCluster(u, &req)
-	if !s.machinesFit(w, r, u, class, c) {
-		return
-	}
+	c, pool, fresh := planned.c, planned.pool, planned.fresh
 	dryRun := r.URL.Query().Get("dryRun") == metav1.DryRunAll
 	if fresh && !dryRun && !s.makeNamespace(ctx, w, &u, c.Namespace) {
 		return
@@ -1176,7 +1196,7 @@ func (s *Server) createCluster(w http.ResponseWriter, r *http.Request, u user) {
 		return
 	}
 	warnCtx, warned := collectWarnings(ctx)
-	if err = u.kube.Create(warnCtx, c); err != nil {
+	if err := u.kube.Create(warnCtx, c); err != nil {
 		s.dropKeyAhead(r, u, key)
 		s.kubeError(w, r, err)
 		return
