@@ -3,12 +3,21 @@ package ui
 import (
 	"net/http"
 
+	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
+
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
 )
 
 // abandonRequest is the cluster's name typed to confirm that its deletion is abandoned.
 type abandonRequest struct {
 	Confirm string `json:"confirm"`
+}
+
+func abandonRefusal(c *clusterv1.Cluster) string {
+	if c.DeletionTimestamp.IsZero() {
+		return "the cluster is not being deleted"
+	}
+	return ""
 }
 
 // abandonDeletion has the controller give up on what a cluster's deletion waits for, as the
@@ -27,8 +36,7 @@ func (s *Server) abandonDeletion(w http.ResponseWriter, r *http.Request, u user)
 		writeError(w, http.StatusUnprocessableEntity, "type the cluster's name to confirm")
 		return
 	}
-	if c.DeletionTimestamp.IsZero() {
-		writeError(w, http.StatusConflict, "the cluster is not being deleted")
+	if refuse(w, abandonRefusal(c)) {
 		return
 	}
 	if provisioner.Abandoned(c) {

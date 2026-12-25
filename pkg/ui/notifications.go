@@ -863,20 +863,28 @@ func (s *Server) notifications(w http.ResponseWriter, r *http.Request, u user) {
 	writeJSON(w, http.StatusOK, out)
 }
 
-// testNotifications sends a notice to every target stored, and answers with how each went.
-func (s *Server) testNotifications(w http.ResponseWriter, r *http.Request, u user) {
+func (s *Server) testTargets(w http.ResponseWriter, r *http.Request, u user) ([]notify.Target, []error, bool) {
 	if !s.require(w, r, u, "/", setupPrivileges...) {
-		return
+		return nil, nil, false
 	}
 	targets, errs := notifyTargetsAt(r.Context(), u.kube, u.namespaces[0], s.NotifyClient)
+	if len(targets) == 0 && len(errs) == 0 {
+		writeError(w, http.StatusConflict, "no notification target is set")
+		return nil, nil, false
+	}
+	return targets, errs, true
+}
+
+// testNotifications sends a notice to every target stored, and answers with how each went.
+func (s *Server) testNotifications(w http.ResponseWriter, r *http.Request, u user) {
+	targets, errs, ok := s.testTargets(w, r, u)
+	if !ok {
+		return
+	}
 	out := []notificationView{}
 	for _, err := range errs {
 		kind, _, _ := strings.Cut(err.Error(), ":")
 		out = append(out, notificationView{Kind: kind, Error: err.Error()})
-	}
-	if len(targets) == 0 && len(errs) == 0 {
-		writeError(w, http.StatusConflict, "no notification target is set")
-		return
 	}
 	now := s.now()
 	msg := notify.Notice{Key: "test", Severity: notify.Info, Title: "Kubehenge test", Text: "Sent by " + u.ticket.Username + ".", Link: s.notifyLink("/administration/notifications"), At: now}

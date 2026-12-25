@@ -48,6 +48,42 @@ type restoreRequest struct {
 
 func (req *restoreRequest) volumeData() bool { return req.VolumeData == nil || *req.VolumeData }
 
+func (s *Server) restoreChecks(ctx context.Context, w http.ResponseWriter, r *http.Request, u user, c *clusterv1.Cluster, req *restoreRequest,
+) (dynamic.Interface, *unstructured.Unstructured, string) {
+	if err := req.valid(); err != nil {
+		writeError(w, http.StatusUnprocessableEntity, err.Error())
+		return nil, nil, ""
+	}
+	if !backupsOf(c).Enabled {
+		writeError(w, http.StatusConflict, "backups are off for this cluster")
+		return nil, nil, ""
+	}
+	if s.refuseWhileChanging(w, c) {
+		return nil, nil, ""
+	}
+	v, ok := s.openVelero(ctx, w, r, u, c, provisioner.IdentityRestores)
+	if !ok {
+		return nil, nil, ""
+	}
+	backup, err := v.Resource(veleroBackups).Namespace(provisioner.VeleroNamespace).Get(ctx, req.Backup, metav1.GetOptions{})
+	if err != nil {
+		s.veleroError(w, r, c, err)
+		return nil, nil, ""
+	}
+	if phase, _, _ := unstructured.NestedString(backup.Object, "status", "phase"); phase != veleroCompleted && phase != veleroPartiallyFailed {
+		writeError(w, http.StatusConflict, fmt.Sprintf("backup %s is %s. Restore a finished backup", req.Backup, cmp.Or(phase, "new")))
+		return nil, nil, ""
+	}
+	if s.refuseBusyRestore(ctx, w, r, v, c, backup) {
+		return nil, nil, ""
+	}
+	from, ok := s.restoreSource(ctx, w, r, u, c, v, backup, req)
+	if !ok {
+		return nil, nil, ""
+	}
+	return v, backup, from
+}
+
 // restore brings back a backup into the cluster, of the cluster's own or of one whose backups it
 // reads, whole or in part. What the cluster still has is left as it is. It needs Sys.Modify on the
 // cluster's pool, as the admin kubeconfig does: a restore writes whatever the backup holds, Secrets
@@ -61,37 +97,10 @@ func (s *Server) restore(w http.ResponseWriter, r *http.Request, u user) {
 	if !readJSON(w, r, &req) {
 		return
 	}
-	if err := req.valid(); err != nil {
-		writeError(w, http.StatusUnprocessableEntity, err.Error())
-		return
-	}
-	if !backupsOf(c).Enabled {
-		writeError(w, http.StatusConflict, "backups are off for this cluster")
-		return
-	}
-	if s.refuseWhileChanging(w, c) {
-		return
-	}
 	ctx, cancel := context.WithTimeout(r.Context(), veleroTimeout)
 	defer cancel()
-	v, ok := s.openVelero(ctx, w, r, u, c, provisioner.IdentityRestores)
-	if !ok {
-		return
-	}
-	backup, err := v.Resource(veleroBackups).Namespace(provisioner.VeleroNamespace).Get(ctx, req.Backup, metav1.GetOptions{})
-	if err != nil {
-		s.veleroError(w, r, c, err)
-		return
-	}
-	if phase, _, _ := unstructured.NestedString(backup.Object, "status", "phase"); phase != veleroCompleted && phase != veleroPartiallyFailed {
-		writeError(w, http.StatusConflict, fmt.Sprintf("backup %s is %s. Restore a finished backup", req.Backup, cmp.Or(phase, "new")))
-		return
-	}
-	if s.refuseBusyRestore(ctx, w, r, v, c, backup) {
-		return
-	}
-	from, ok := s.restoreSource(ctx, w, r, u, c, v, backup, &req)
-	if !ok {
+	v, _, from := s.restoreChecks(ctx, w, r, u, c, &req)
+	if v == nil {
 		return
 	}
 	made, err := v.Resource(veleroRestores).Namespace(provisioner.VeleroNamespace).Create(ctx, req.restore(u.ticket.Username), metav1.CreateOptions{})

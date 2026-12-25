@@ -7,16 +7,24 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/pve"
 )
 
-// addApplianceBackup adds the Proxmox VE backup job for the appliance's container that the
-// installer adds, with the signed-in user's rights, for an appliance no job includes.
-func (s *Server) addApplianceBackup(w http.ResponseWriter, r *http.Request, u user) {
+func (s *Server) applianceGuest(w http.ResponseWriter, r *http.Request, u user) (int, bool) {
 	if s.Appliance == nil {
 		writeError(w, http.StatusNotFound, "the interface runs outside the appliance")
-		return
+		return 0, false
 	}
 	vmid := s.applianceID(r.Context(), u)
 	if vmid == 0 {
 		writeError(w, http.StatusConflict, "the appliance's container is not among the guests you see in Proxmox VE")
+		return 0, false
+	}
+	return vmid, true
+}
+
+// addApplianceBackup adds the Proxmox VE backup job for the appliance's container that the
+// installer adds, with the signed-in user's rights, for an appliance no job includes.
+func (s *Server) addApplianceBackup(w http.ResponseWriter, r *http.Request, u user) {
+	vmid, ok := s.applianceGuest(w, r, u)
+	if !ok {
 		return
 	}
 	storage, err := s.Accounts.AddApplianceBackup(r.Context(), u.ticket, vmid)

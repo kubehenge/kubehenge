@@ -109,14 +109,10 @@ func machineBlocks(c *clusterv1.Cluster, role string, now time.Time) map[string]
 	return b
 }
 
-// replaceMachine marks one of a cluster's machines for its health check to replace, as
-// `kubectl annotate machine <name> cluster.x-k8s.io/remediate-machine=` does. Cluster API then
-// replaces it as it would a node that stays not ready: workers one at a time, and a control plane
-// only while etcd keeps its majority.
-func (s *Server) replaceMachine(w http.ResponseWriter, r *http.Request, u user) {
+func (s *Server) replaceableMachine(w http.ResponseWriter, r *http.Request, u user) (*clusterv1.Cluster, *clusterv1.Machine, bool) {
 	c, m, ok := s.liveMachine(w, r, u, privChange)
 	if !ok {
-		return
+		return nil, nil, false
 	}
 	role := workerRole
 	if _, cp := m.Labels[clusterv1.MachineControlPlaneLabel]; cp {
@@ -124,6 +120,18 @@ func (s *Server) replaceMachine(w http.ResponseWriter, r *http.Request, u user) 
 	}
 	if b, blocked := machineBlocks(c, role, s.now())[actionReplace]; blocked {
 		writeError(w, http.StatusConflict, b.refusal())
+		return nil, nil, false
+	}
+	return c, m, true
+}
+
+// replaceMachine marks one of a cluster's machines for its health check to replace, as
+// `kubectl annotate machine <name> cluster.x-k8s.io/remediate-machine=` does. Cluster API then
+// replaces it as it would a node that stays not ready: workers one at a time, and a control plane
+// only while etcd keeps its majority.
+func (s *Server) replaceMachine(w http.ResponseWriter, r *http.Request, u user) {
+	c, m, ok := s.replaceableMachine(w, r, u)
+	if !ok {
 		return
 	}
 	s.annotateMachine(w, r, u, c, m, fmt.Appendf(nil, `{"metadata":{"annotations":{%q:""}}}`, clusterv1.RemediateMachineAnnotation))
@@ -137,6 +145,13 @@ func (s *Server) keepMachine(w http.ResponseWriter, r *http.Request, u user) {
 // forgetRequest confirms by the machine's name which machine to let go of.
 type forgetRequest struct {
 	Confirm string `json:"confirm"`
+}
+
+func forgetRefusal(m *clusterv1.Machine) string {
+	if m.DeletionTimestamp.IsZero() {
+		return "The machine is not being deleted."
+	}
+	return ""
 }
 
 // forgetMachine asks Kubehenge to let go of a machine that cannot finish deleting, without destroying
@@ -155,8 +170,7 @@ func (s *Server) forgetMachine(w http.ResponseWriter, r *http.Request, u user) {
 	case req.Confirm != m.Name:
 		writeError(w, http.StatusUnprocessableEntity, "type the machine's name to confirm")
 		return
-	case m.DeletionTimestamp.IsZero():
-		writeError(w, http.StatusConflict, "The machine is not being deleted.")
+	case refuse(w, forgetRefusal(m)):
 		return
 	}
 	if err := annotate(r.Context(), u.kube, m, map[string]any{provisioner.ForgetAnnotation: m.Name, provisioner.ForgetRefusedAnnotation: nil}); err != nil {
@@ -177,32 +191,39 @@ func (s *Server) uncordonMachine(w http.ResponseWriter, r *http.Request, u user)
 	s.cordon(w, r, u, false)
 }
 
-// cordon sets whether pods may be scheduled on a machine's node, as the cluster's nodes identity,
-// which may change nothing else of a node.
-func (s *Server) cordon(w http.ResponseWriter, r *http.Request, u user, cordoned bool) {
+func (s *Server) cordonTarget(ctx context.Context, w http.ResponseWriter, r *http.Request, u user) (*clusterv1.Cluster, *clusterv1.Machine, *Workload) {
 	c, m, ok := s.liveMachine(w, r, u, privChange)
 	if !ok {
-		return
+		return nil, nil, nil
 	}
-	node := m.Status.NodeRef.Name
-	if node == "" {
+	if m.Status.NodeRef.Name == "" {
 		writeError(w, http.StatusConflict, "The machine has no node yet.")
-		return
+		return nil, nil, nil
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), healthDeadline)
-	defer cancel()
 	wl, ranOut, err := s.reach(ctx, u.kube, c, provisioner.IdentityNodes)
 	switch {
 	case err != nil:
 		s.kubeError(w, r, err)
-		return
 	case wl == nil && ranOut.IsZero():
 		writeError(w, http.StatusConflict, "Node access to this cluster is not set up yet.")
-		return
 	case wl == nil:
 		writeError(w, http.StatusConflict, "Access to the cluster expired. Waiting for it to answer.")
+	default:
+		return c, m, wl
+	}
+	return nil, nil, nil
+}
+
+// cordon sets whether pods may be scheduled on a machine's node, as the cluster's nodes identity,
+// which may change nothing else of a node.
+func (s *Server) cordon(w http.ResponseWriter, r *http.Request, u user, cordoned bool) {
+	ctx, cancel := context.WithTimeout(r.Context(), healthDeadline)
+	defer cancel()
+	c, m, wl := s.cordonTarget(ctx, w, r, u)
+	if wl == nil {
 		return
 	}
+	node := m.Status.NodeRef.Name
 	patch := fmt.Appendf(nil, `{"spec":{"unschedulable":%t}}`, cordoned)
 	if _, err := wl.Kube.CoreV1().Nodes().Patch(ctx, node, types.MergePatchType, patch, metav1.PatchOptions{}); err != nil {
 		if apierrors.IsNotFound(err) {
@@ -217,30 +238,38 @@ func (s *Server) cordon(w http.ResponseWriter, r *http.Request, u user, cordoned
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// rebootMachine reboots a machine's VM in Proxmox VE as the user, who needs VM.PowerMgmt on it.
-// Proxmox VE shuts the guest down and starts it again. The request does not wait for that.
-func (s *Server) rebootMachine(w http.ResponseWriter, r *http.Request, u user) {
+func (s *Server) rebootTarget(w http.ResponseWriter, r *http.Request, u user) (*clusterv1.Cluster, *clusterv1.Machine, *pve.Member) {
 	c, m, ok := s.liveMachine(w, r, u, privPower)
 	if !ok {
-		return
+		return nil, nil, nil
 	}
 	pool, err := s.poolPath(c.Namespace, c.Name)
 	if err != nil {
 		writeError(w, http.StatusNotFound, "no such cluster")
-		return
+		return nil, nil, nil
 	}
 	vms, err := s.clusterVMs(r, u, c, pool)
 	if errors.Is(err, pve.ErrForbidden) {
 		writeError(w, http.StatusForbidden, missingPrivilege(u, privPoolAudit, pool))
-		return
+		return nil, nil, nil
 	}
 	if err != nil {
 		s.proxmoxError(w, r, err)
-		return
+		return nil, nil, nil
 	}
 	vm, found := vms.of(m.Spec.InfrastructureRef.Name)
 	if !found || vm.VMID == 0 || vm.Node == "" {
 		writeError(w, http.StatusConflict, "The machine has no VM in the cluster's pool.")
+		return nil, nil, nil
+	}
+	return c, m, &vm
+}
+
+// rebootMachine reboots a machine's VM in Proxmox VE as the user, who needs VM.PowerMgmt on it.
+// Proxmox VE shuts the guest down and starts it again. The request does not wait for that.
+func (s *Server) rebootMachine(w http.ResponseWriter, r *http.Request, u user) {
+	c, m, vm := s.rebootTarget(w, r, u)
+	if vm == nil {
 		return
 	}
 	if err := s.Accounts.RebootVM(r.Context(), u.ticket, vm.Node, vm.VMID); err != nil {
@@ -251,23 +280,35 @@ func (s *Server) rebootMachine(w http.ResponseWriter, r *http.Request, u user) {
 	w.WriteHeader(http.StatusAccepted)
 }
 
+func (s *Server) deletableMachine(w http.ResponseWriter, r *http.Request, u user) (*clusterv1.Cluster, *clusterv1.Machine, bool) {
+	c, m, ok := s.liveMachine(w, r, u, privChange)
+	if !ok {
+		return nil, nil, false
+	}
+	if b, blocked := machineBlocks(c, workerRole, s.now())[actionDeleteMachine]; blocked {
+		writeError(w, http.StatusConflict, b.refusal())
+		return nil, nil, false
+	}
+	if _, msg := deletablePool(c, m.Labels[clusterv1.ClusterTopologyMachineDeploymentNameLabel]); msg != "" {
+		writeError(w, http.StatusConflict, msg)
+		return nil, nil, false
+	}
+	if _, marked := m.Annotations[clusterv1.DeleteMachineAnnotation]; marked || !m.DeletionTimestamp.IsZero() {
+		writeError(w, http.StatusConflict, machineBeingDeleted)
+		return nil, nil, false
+	}
+	return c, m, true
+}
+
 // deleteMachine deletes one of a cluster's workers and shrinks its pool by one, as
 // `kubectl annotate machine <name> cluster.x-k8s.io/delete-machine=` and lowering the pool's
 // replicas in the Cluster do: Cluster API then drains and deletes that machine before any other.
 func (s *Server) deleteMachine(w http.ResponseWriter, r *http.Request, u user) {
-	c, m, ok := s.liveMachine(w, r, u, privChange)
+	c, m, ok := s.deletableMachine(w, r, u)
 	if !ok {
 		return
 	}
-	if b, blocked := machineBlocks(c, workerRole, s.now())[actionDeleteMachine]; blocked {
-		writeError(w, http.StatusConflict, b.refusal())
-		return
-	}
 	pool := m.Labels[clusterv1.ClusterTopologyMachineDeploymentNameLabel]
-	if _, msg := deletablePool(c, pool); msg != "" {
-		writeError(w, http.StatusConflict, msg)
-		return
-	}
 	ctx := r.Context()
 	// Marked first: a pool that shrank before would delete whichever machine it picks. Only the
 	// request that wins the mark shrinks the pool, so a repeated or racing one never shrinks it twice.

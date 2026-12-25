@@ -53,6 +53,26 @@ func (s *Server) controlPlaneRecovery(w http.ResponseWriter, r *http.Request, u 
 	writeJSON(w, http.StatusOK, view)
 }
 
+func (s *Server) recoverable(w http.ResponseWriter, r *http.Request, u user, c *clusterv1.Cluster, machine string) bool {
+	if msg := recoveryRefusal(c); msg != "" {
+		writeError(w, http.StatusConflict, msg)
+		return false
+	}
+	if !s.isControlPlaneMachine(w, r, u, c, machine) {
+		return false
+	}
+	automatic, err := s.automaticRestore(r.Context(), u, c)
+	if err != nil {
+		s.kubeError(w, r, err)
+		return false
+	}
+	if !automatic {
+		writeError(w, http.StatusConflict, "no guest agent access: recover by hand with the steps")
+		return false
+	}
+	return true
+}
+
 // recoverControlPlane asks the controller to reset the cluster's etcd to one control-plane
 // machine's own and replace the others, as the way out of a roll that stalled or a quorum that is
 // lost. It takes what an etcd restore takes, Sys.Modify on the cluster's pool, and the cluster's name
@@ -71,20 +91,7 @@ func (s *Server) recoverControlPlane(w http.ResponseWriter, r *http.Request, u u
 		writeError(w, http.StatusUnprocessableEntity, "type the cluster's name to confirm")
 		return
 	}
-	if msg := recoveryRefusal(c); msg != "" {
-		writeError(w, http.StatusConflict, msg)
-		return
-	}
-	if !s.isControlPlaneMachine(w, r, u, c, req.Machine) {
-		return
-	}
-	automatic, err := s.automaticRestore(r.Context(), u, c)
-	if err != nil {
-		s.kubeError(w, r, err)
-		return
-	}
-	if !automatic {
-		writeError(w, http.StatusConflict, "no guest agent access: recover by hand with the steps")
+	if !s.recoverable(w, r, u, c, req.Machine) {
 		return
 	}
 	request := provisioner.EtcdRestoreRequest{Machine: req.Machine, By: u.ticket.Username, At: time.Now().UTC()}

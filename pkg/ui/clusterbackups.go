@@ -508,37 +508,45 @@ func restoreOf(o *unstructured.Unstructured, volumes []unstructured.Unstructured
 	return view
 }
 
+func (s *Server) backUpChecks(ctx context.Context, w http.ResponseWriter, r *http.Request, u user, c *clusterv1.Cluster) (dynamic.Interface, *unstructured.Unstructured, bool) {
+	if !backupsOf(c).Enabled {
+		writeError(w, http.StatusConflict, "backups are off for this cluster")
+		return nil, nil, false
+	}
+	if s.refuseWhileChanging(w, c) {
+		return nil, nil, false
+	}
+	v, ok := s.openVelero(ctx, w, r, u, c, provisioner.IdentityBackups)
+	if !ok {
+		return nil, nil, false
+	}
+	backups, err := v.Resource(veleroBackups).Namespace(provisioner.VeleroNamespace).List(ctx, metav1.ListOptions{Limit: veleroListLimit})
+	if err != nil {
+		s.veleroError(w, r, c, err)
+		return nil, nil, false
+	}
+	if name := unfinished(backups.Items, veleroDeleting); name != "" {
+		writeError(w, http.StatusConflict, fmt.Sprintf("backup %s is still running. Back up again once it has finished", name))
+		return nil, nil, false
+	}
+	schedule, err := v.Resource(veleroSchedule).Namespace(provisioner.VeleroNamespace).Get(ctx, provisioner.VeleroSchedule, metav1.GetOptions{})
+	if err != nil {
+		s.veleroError(w, r, c, err)
+		return nil, nil, false
+	}
+	return v, schedule, true
+}
+
 // backUp starts a backup at once, as the schedule would make one.
 func (s *Server) backUp(w http.ResponseWriter, r *http.Request, u user) {
 	c, ok := s.liveCluster(w, r, u, privChange)
 	if !ok {
 		return
 	}
-	if !backupsOf(c).Enabled {
-		writeError(w, http.StatusConflict, "backups are off for this cluster")
-		return
-	}
-	if s.refuseWhileChanging(w, c) {
-		return
-	}
 	ctx, cancel := context.WithTimeout(r.Context(), veleroTimeout)
 	defer cancel()
-	v, ok := s.openVelero(ctx, w, r, u, c, provisioner.IdentityBackups)
+	v, schedule, ok := s.backUpChecks(ctx, w, r, u, c)
 	if !ok {
-		return
-	}
-	backups, err := v.Resource(veleroBackups).Namespace(provisioner.VeleroNamespace).List(ctx, metav1.ListOptions{Limit: veleroListLimit})
-	if err != nil {
-		s.veleroError(w, r, c, err)
-		return
-	}
-	if name := unfinished(backups.Items, veleroDeleting); name != "" {
-		writeError(w, http.StatusConflict, fmt.Sprintf("backup %s is still running. Back up again once it has finished", name))
-		return
-	}
-	schedule, err := v.Resource(veleroSchedule).Namespace(provisioner.VeleroNamespace).Get(ctx, provisioner.VeleroSchedule, metav1.GetOptions{})
-	if err != nil {
-		s.veleroError(w, r, c, err)
 		return
 	}
 	template, _, _ := unstructured.NestedMap(schedule.Object, "spec", "template")
@@ -561,6 +569,27 @@ type deleteRequest struct {
 	Confirm string `json:"confirm"`
 }
 
+func (s *Server) backupToDelete(ctx context.Context, w http.ResponseWriter, r *http.Request, u user, c *clusterv1.Cluster, name string,
+) (dynamic.Interface, *unstructured.Unstructured, backupView) {
+	if len(validation.IsDNS1123Subdomain(name)) > 0 {
+		writeError(w, http.StatusNotFound, "no such backup")
+		return nil, nil, backupView{}
+	}
+	if !backupsOf(c).Enabled {
+		writeError(w, http.StatusConflict, "backups are off for this cluster")
+		return nil, nil, backupView{}
+	}
+	v, ok := s.openVelero(ctx, w, r, u, c, provisioner.IdentityBackups)
+	if !ok {
+		return nil, nil, backupView{}
+	}
+	backup, view, ok := s.deletableBackup(ctx, w, r, v, c, name)
+	if !ok {
+		return nil, nil, backupView{}
+	}
+	return v, backup, view
+}
+
 // deleteBackup has Velero delete one of the cluster's own backups before it runs out, with what it
 // holds in the target, through a DeleteBackupRequest, as Velero's CLI does. It needs VM.Allocate on
 // the cluster's pool, as deleting the cluster does.
@@ -574,26 +603,14 @@ func (s *Server) deleteBackup(w http.ResponseWriter, r *http.Request, u user) {
 	if !readJSON(w, r, &req) {
 		return
 	}
-	if len(validation.IsDNS1123Subdomain(name)) > 0 {
-		writeError(w, http.StatusNotFound, "no such backup")
-		return
-	}
 	if req.Confirm != name {
 		writeError(w, http.StatusUnprocessableEntity, "type the backup's name to confirm")
 		return
 	}
-	if !backupsOf(c).Enabled {
-		writeError(w, http.StatusConflict, "backups are off for this cluster")
-		return
-	}
 	ctx, cancel := context.WithTimeout(r.Context(), veleroTimeout)
 	defer cancel()
-	v, ok := s.openVelero(ctx, w, r, u, c, provisioner.IdentityBackups)
-	if !ok {
-		return
-	}
-	backup, view, ok := s.deletableBackup(ctx, w, r, v, c, name)
-	if !ok {
+	v, backup, view := s.backupToDelete(ctx, w, r, u, c, name)
+	if backup == nil {
 		return
 	}
 	deletion := deleteBackupRequest(backup, u.ticket.Username)
