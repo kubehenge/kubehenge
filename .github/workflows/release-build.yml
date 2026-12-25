@@ -406,7 +406,8 @@ jobs:
           retention-days: 1
           overwrite: true
 
-  # SPDX SBOMs of the appliance's archive, of the command line's archives together and of each image, each checked to list what ships (scripts/sbom.sh).
+  # SPDX SBOMs of the appliance's archive, of the command line's archives together and of each
+  # image, each checked to list what ships (scripts/sbom.sh).
   sbom:
     name: sbom
     needs: [gate, build]

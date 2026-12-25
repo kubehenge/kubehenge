@@ -103,8 +103,10 @@ jobs:
           }
           archive=dist/kubehenge_${VERSION}_linux_amd64.tar.gz
           for file in "$archive" "dist/kubehenge-cli_${VERSION}_"* \
-            "dist/kubehenge_${VERSION}_SHA256SUMS" dist/install.sh dist/index.json dist/index.json.sig \
-            "sbom/kubehenge_${VERSION}_linux_amd64.spdx.json" "sbom/kubehenge-cli_${VERSION}.spdx.json"; do
+            "dist/kubehenge_${VERSION}_SHA256SUMS" \
+            dist/install.sh dist/index.json dist/index.json.sig \
+            "sbom/kubehenge_${VERSION}_linux_amd64.spdx.json" \
+            "sbom/kubehenge-cli_${VERSION}.spdx.json"; do
             verify "$file"
           done
           for file in "$archive" "dist/kubehenge-cli_${VERSION}_"*; do
@@ -187,8 +189,10 @@ jobs:
           gh release create "$GITHUB_REF_NAME" --verify-tag --latest \
             --title "Kubehenge $VERSION" --notes-file notes/notes.md \
             "dist/kubehenge_${VERSION}_linux_amd64.tar.gz" "dist/kubehenge-cli_${VERSION}_"* \
-            "dist/kubehenge_${VERSION}_SHA256SUMS" dist/install.sh dist/index.json dist/index.json.sig \
-            "sbom/kubehenge_${VERSION}_linux_amd64.spdx.json" "sbom/kubehenge-cli_${VERSION}.spdx.json" \
+            "dist/kubehenge_${VERSION}_SHA256SUMS" \
+            dist/install.sh dist/index.json dist/index.json.sig \
+            "sbom/kubehenge_${VERSION}_linux_amd64.spdx.json" \
+            "sbom/kubehenge-cli_${VERSION}.spdx.json" \
             "dist/kubehenge_${VERSION}.intoto.jsonl"
 
       # Appliances read the index from kubehenge.dev, which the website's workflow signs again from
