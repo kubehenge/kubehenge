@@ -658,10 +658,10 @@ if [ -n "${KUBEHENGE_E2E_DEAD_HOST:-}" ]; then
                     macs: [$c | to_entries[] | select(.key | test("^net[0-9]+$")) | .value | capture("=(?<mac>[0-9A-Fa-f:]{17})").mac]}'
             done | jq -sc 'sort_by(.name)'
     }
-    # same_vms <facts before> <facts after>: whether no VM changed or restarted between the two.
+    # same_vms <facts before> <facts after> <message>: fails with it when a VM changed or restarted between the two.
     same_vms() {
         printf '%s\n' "$1" "$2" | jq -se '.[0] as $b | .[1] as $a | ($a | length) == ($b | length)
-        and all(range($b | length); ($a[.] | del(.uptime)) == ($b[.] | del(.uptime)) and $a[.].uptime >= $b[.].uptime)' > /dev/null
+        and all(range($b | length); ($a[.] | del(.uptime)) == ($b[.] | del(.uptime)) and $a[.].uptime >= $b[.].uptime)' > /dev/null || fail "$3 (before $1, after $2)"
     }
     # check_nodes <JSON list>: the check of the settings with those nodes, its answer in $work/body.
     check_nodes() {
@@ -713,7 +713,7 @@ if [ -n "${KUBEHENGE_E2E_DEAD_HOST:-}" ]; then
     body_is '.etcd.members == 3 and .etcd.healthy == 3' "etcd lost a member in the move"
     apply_nodes '["pve","pve2"]'
     facts_again=$(member_facts)
-    same_vms "${facts_moved}" "${facts_again}" || fail "a second apply of the same nodes changed a management VM (before ${facts_moved}, after ${facts_again})"
+    same_vms "${facts_moved}" "${facts_again}" "a second apply of the same nodes changed a management VM"
 
     # pve2 stops without a clean shutdown: its guests and cluster services are killed, and pve drops its
     # traffic. pve alone then keeps the quorum.
@@ -754,7 +754,7 @@ if [ -n "${KUBEHENGE_E2E_DEAD_HOST:-}" ]; then
     body_is '.etcd.members == 3 and .etcd.healthy == 3' "etcd does not have three healthy members after the replacement"
     apply_nodes '["pve"]'
     facts_again=$(member_facts)
-    same_vms "${facts_replaced}" "${facts_again}" || fail "a second apply after the replacement changed a management VM (before ${facts_replaced}, after ${facts_again})"
+    same_vms "${facts_replaced}" "${facts_again}" "a second apply after the replacement changed a management VM"
     # What the guide has an administrator remove: Proxmox VE keeps the VM's file for the node that left.
     test -f "/etc/pve/nodes/pve2/qemu-server/${old_vmid}.conf" || fail "the old VM's configuration is not left under pve2"
     rm "/etc/pve/nodes/pve2/qemu-server/${old_vmid}.conf"
