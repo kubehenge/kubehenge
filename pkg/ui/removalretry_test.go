@@ -69,13 +69,16 @@ func TestAnEndedRemovalNeverShowsTheManagementClusterReady(t *testing.T) {
 	b.signIn("admin@pve")
 	other.signIn("admin@pve")
 	var asked, removed atomic.Bool
+	remove := func() {
+		expect(t, other.do("POST", "/api/setup/remove", `{"passphrase":"`+statePassphrase+`","confirm":"remove"}`), http.StatusAccepted)
+		if j := jobEnded(t, a); j.State != "succeeded" {
+			t.Errorf("removal = %+v", j)
+		}
+	}
 	h.server.setKube(interceptor.NewClient(kube, interceptor.Funcs{
 		List: func(ctx context.Context, c client.WithWatch, list client.ObjectList, opts ...client.ListOption) error {
 			if asked.Load() && removed.CompareAndSwap(false, true) {
-				expect(t, other.do("POST", "/api/setup/remove", `{"passphrase":"`+statePassphrase+`","confirm":"remove"}`), http.StatusAccepted)
-				if j := jobEnded(t, a); j.State != "succeeded" {
-					t.Errorf("removal = %+v", j)
-				}
+				remove()
 				return errors.New("dial tcp 10.0.0.10:6443: i/o timeout")
 			}
 			return c.List(ctx, list, opts...)
