@@ -1,6 +1,6 @@
 ### Changed
 
-- Web interface: the create wizard shows warnings first on Confirm, folds the defaults and puts node timeouts under Machines.
+- Web interface: the create wizard shows warnings first on Confirm, collapses the defaults and puts node timeouts under **Machines**.
 - Web interface: first-run setup explains warnings, unreachable nodes and Headlamp sign-in rights.
 
 ### Fixed
