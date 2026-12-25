@@ -30,14 +30,14 @@ import {
   versionsNodeOS,
   addressesOf,
   bridgeNetwork,
-  bridgeOf,
   nodesNeeded,
   backupsWait,
   snapshotsWait,
   snapshotsWaitText,
   withBackupChoices,
   withBridgeNetwork,
-  withSiteDefaults,
+  withProposal,
+  proposedBridge,
   withFreeAddresses,
   withClass,
   chosenNamespace,
@@ -54,7 +54,15 @@ import {
   type Step,
 } from "./create-form";
 import { ConfirmStep, namespaceRefusal, useCreateCheck, useNamespaceCheck } from "./CreateCheck";
-import { GeneralStep, IdentityStep, MachinesStep, NetworkStep, useClassTalos, useFreeAddresses } from "./CreateSteps";
+import {
+  GeneralStep,
+  IdentityStep,
+  MachinesStep,
+  NetworkStep,
+  probeAfter,
+  useClassTalos,
+  useFreeAddresses,
+} from "./CreateSteps";
 import { DiscardDialog, useDiscardPrompt } from "./Discard";
 import { useDatacenterFirewall } from "./Firewall";
 import { useFleet } from "./fleet";
@@ -63,7 +71,18 @@ import { navigate, pushQuery, replaceQuery, useQuery } from "./router";
 import { StepBar, type StepState } from "./SetupParts";
 import { clusterKey, fromCluster, startable, startKeys, withOfferedVersion } from "./start-from";
 import { notCopied } from "./start-from-features";
-import type { Block, Bridge, Cluster, ClusterClass, CreateRequest, NodeDNS, PveNode, Storage, Versions } from "./types";
+import type {
+  Block,
+  Bridge,
+  Cluster,
+  ClusterClass,
+  ClusterProposal,
+  CreateRequest,
+  NodeDNS,
+  PveNode,
+  Storage,
+  Versions,
+} from "./types";
 import {
   CopiedFrom,
   Detail,
@@ -73,7 +92,6 @@ import {
   filled,
   siteZone,
   siteZoneOf,
-  sole,
   useOpenAtTop,
 } from "./ui";
 import { record } from "./values";
@@ -230,11 +248,6 @@ function copyGaps(from: Cluster | undefined): { from: string; names: string[] } 
   return from === undefined ? undefined : { from: from.name, names: notCopied(from) };
 }
 
-// storageOf is the storage entered, or else the only one offered.
-function storageOf(entered: Form, usable: Storage[]): string {
-  return filled(entered.storage) ? entered.storage : (sole(usable.map((s) => s.storage)) ?? "");
-}
-
 // lacksSharedKey tells whether the namespace the cluster goes to, or else the user's own, is known
 // to hold no access key for every cluster.
 function lacksSharedKey(
@@ -315,10 +328,6 @@ function CreateButton({
   );
 }
 
-// registers is whether the cluster registers with Rancher. It does where a Rancher is seen. Where none
-// is, the box starts off, since registering then asks for a Rancher the user may not have, until ticked.
-const registers = (on: boolean, seen: boolean, chosen: boolean): boolean => on && (seen || chosen);
-
 // stepState marks a step before the current one that is complete as done, and one that Next found
 // incomplete as an error.
 function stepState(before: boolean, open: boolean, attempted: boolean): StepState {
@@ -355,6 +364,78 @@ function createButtonLabel(busy: boolean, making: boolean, idle: string): string
     return idle;
   }
   return making ? "Making namespace…" : "Creating…";
+}
+
+// useProposal asks for a new cluster's defaults, again when what they follow from changes, and gives
+// the bridge the cluster attaches to: the one entered, else the one proposed.
+function useProposal(
+  entered: Form,
+  of: {
+    cls: ClusterClass | undefined;
+    block: Block | undefined;
+    namespaces: string[];
+    bridgeOptions: Bridge[];
+    talos: ReturnType<typeof useClassTalos>;
+  },
+): {
+  proposal: ClusterProposal | undefined;
+  bridge: string;
+  error: string | undefined;
+  reload: () => Promise<void>;
+} {
+  // A refused create says why above the form.
+  const distribution = of.block === undefined ? of.cls?.distribution : undefined;
+  const formNamespace = chosenNamespace(entered, of.namespaces);
+  const namespace = !entered.newNamespace && of.namespaces.includes(formNamespace) ? formNamespace : "";
+  const chosenBridge = entered.bridge;
+  // A typed bridge changes with each key, and each question probes hosts.
+  const wait = of.bridgeOptions.length === 0 && chosenBridge !== "" ? probeAfter : 0;
+  const templates = of.talos?.templates.join() ?? "";
+  const [attempt, setAttempt] = useState(0);
+  const key = [distribution, chosenBridge, namespace, templates, attempt].join(" ");
+  const [answer, setAnswer] = useState<{
+    key: string;
+    distribution: string;
+    proposal?: ClusterProposal;
+    error?: string;
+  }>();
+  useEffect(() => {
+    let current = true;
+    async function ask(d: string): Promise<void> {
+      try {
+        // The name changes no default, so any valid one asks.
+        const proposal = await api.proposeCluster({ name: "cluster", distribution: d, bridge: chosenBridge, namespace });
+        if (current) {
+          setAnswer({ key, distribution: d, proposal });
+        }
+      } catch (err) {
+        if (current) {
+          setAnswer({ key, distribution: d, error: errorMessage(err) });
+        }
+      }
+    }
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    if (distribution !== undefined) {
+      timer = setTimeout(() => {
+        void ask(distribution);
+      }, wait);
+    }
+    return () => {
+      current = false;
+      clearTimeout(timer);
+    };
+  }, [distribution, chosenBridge, namespace, wait, key]);
+  // The last answer stays while the next is asked for, so that no field empties in between.
+  const last = answer !== undefined && answer.distribution === distribution ? answer : undefined;
+  return {
+    proposal: last?.proposal,
+    bridge: chosenBridge || proposedBridge(last?.proposal),
+    error: last?.key === key ? last.error : undefined,
+    reload: async () => {
+      await Promise.resolve();
+      setAttempt((n) => n + 1);
+    },
+  };
 }
 
 export function CreateCluster({
@@ -434,17 +515,7 @@ export function CreateCluster({
         return;
       }
       setVersionsBy((all) => ({ ...all, [versionsKey(distribution, kubeadmOS)]: v }));
-      // A distribution's stable release, or kubeadm's newest template, unless one was chosen. A
-      // kubeadm version without a template on the node OS chosen now is not kept.
-      const first = v.stable ?? v.versions[0];
-      if (filled(first)) {
-        setEntered((f0) => {
-          const f = withOfferedVersion(f0, v);
-          return f.version && (kubeadmOS === undefined || v.versions.includes(f.version))
-            ? f
-            : { ...f, version: first };
-        });
-      }
+      setEntered((f) => withOfferedVersion(f, v));
     };
     async function loadVersions(distribution: string): Promise<void> {
       try {
@@ -528,8 +599,8 @@ export function CreateCluster({
   // bridge is typed in.
   const bridgeOptions = offeredBridges(bridgesByNode, classBridges(cls));
   const usableStorages = offeredStorages(storages, classStorages(cls));
-  // Where there is only one bridge or storage to choose, it is chosen until another is.
-  const bridge = bridgeOf(entered.bridge, bridgeOptions, bridgesByNode);
+  const proposed = useProposal(entered, { cls, block: createBlock, namespaces, bridgeOptions, talos });
+  const { bridge } = proposed;
   // A VLAN's network is not the one a node reports on the bridge.
   const { net, network, network6, node } = filled(entered.vlan)
     ? noNetwork
@@ -538,10 +609,14 @@ export function CreateCluster({
   const rancherExists = clusters.some((x) => record(x.variables["rancher"])["install"] === true);
   const formNamespace = chosenNamespace(entered, namespaces);
   const newNamespaceRefusal = useNewNamespaceRefusal(entered, namespaces, refusedNamespace);
-  const siteStarted = withSiteDefaults(withTalosRelease(entered, talos, offered), cls, kept);
+  const filledIn = withProposal(withBridgeNetwork({ ...entered, bridge }, net, kept), proposed.proposal, kept, {
+    offered,
+    perOS: kubeadmOS !== undefined,
+    cls,
+  });
   const chosen: Form = withBackupChoices(
     {
-      ...withBridgeNetwork(siteStarted, net, kept),
+      ...withTalosRelease(filledIn, talos, offered),
       namespace: formNamespace,
       // A new namespace holds no cluster yet, so no name is in use there.
       taken: clusters
@@ -551,9 +626,6 @@ export function CreateCluster({
       rancherExists,
       controlPlaneReplicas: controlPlanesFor(entered, nodes, kept("controlPlaneReplicas")),
       noSharedKey: lacksSharedKey(sharedKeys, namespaceOf(entered, namespaces), sessionNamespace),
-      rancherRegister: registers(entered.rancherRegister, rancherExists, kept("rancherRegister")),
-      bridge,
-      storage: storageOf(entered, usableStorages),
     },
     cls,
     canTrust,
@@ -887,6 +959,7 @@ export function CreateCluster({
             )}
 
             <ReadError read={{ error: readError, reload: readAgain }} />
+            <ReadError read={{ error: proposed.error, reload: proposed.reload }} />
             {/* A refusal of Create belongs to Confirm. The Machines step shows its own part of it. */}
             <ErrorBox message={step === "Confirm" ? error : networkRefusal} focus />
             {step === "Confirm" && reasons.length > 0 && <Detail>{reasons.join(" ")}</Detail>}

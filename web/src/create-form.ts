@@ -164,6 +164,7 @@ import type {
   Bridge,
   NodeDNS,
   ClusterClass,
+  ClusterProposal,
   CreateRequest,
   FreeAddresses,
   NodeOSChoice,
@@ -187,9 +188,8 @@ import {
   maxWorkers,
   registeredWithRancher,
   sentence,
-  sole,
 } from "./ui";
-import { quantity, record, text, texts } from "./values";
+import { quantity, record, records, text, texts } from "./values";
 import { siteVMIDAnnotation, vmIDRangeProblem, vmIDRangeText, vmIDRangeVariable, vmIDVariable } from "./VmidRange";
 
 export { firewallOf } from "./Firewall";
@@ -916,14 +916,13 @@ const etcdVariable = (f: Form, c: ClusterClass): EtcdSnapshotsValue =>
   etcdSnapshotsVariable({ ...f.etcdFields, upload: f.etcdFields.upload && uploadsItself(c.distribution) });
 
 /**
- * withTalosRelease takes the newest Talos release with a template until another is chosen, and
- * the newest Kubernetes version offered that the release runs whenever the one chosen is not.
+ * withTalosRelease takes the newest Kubernetes version offered that the Talos release runs whenever
+ * the one chosen is not.
  */
 export function withTalosRelease(f: Form, talos: TalosReleases | undefined, offered: Versions | undefined): Form {
-  const talosVersion = filled(f.talosVersion) ? f.talosVersion : (talos?.templates[0] ?? "");
-  const runs = forRelease(offered, talos, talosVersion)?.versions ?? [];
+  const runs = forRelease(offered, talos, f.talosVersion)?.versions ?? [];
   const version = filled(f.version) && runs.length > 0 && !runs.includes(f.version) ? (runs[0] ?? "") : f.version;
-  return { ...f, talosVersion, version };
+  return { ...f, version };
 }
 
 /** BridgeNetwork is what a node says of the network on a bridge: its own address there, its gateway and its DNS servers. */
@@ -1029,56 +1028,83 @@ export function withFreeAddresses(f: Form, free: FreeAddresses | undefined, touc
 }
 
 /**
- * bridgeOf is the bridge the cluster attaches to: the one chosen, else the only one it may use, else
- * the first it may use that a node reaches its gateway through.
- */
-export function bridgeOf(chosen: string, options: Bridge[], bridgesByNode: Record<string, Bridge[]>): string {
-  if (filled(chosen)) {
-    return chosen;
-  }
-  const usable = options.filter((b) => b.usable).map((b) => b.bridge);
-  const uplink = usable.find((name) => bridgeNetwork(name, bridgesByNode, {}).net !== undefined);
-  return sole(usable) ?? uplink ?? "";
-}
-
-/**
- * withBridgeNetwork fills the prefix length, gateway and DNS servers from the bridge's network,
- * where the user has given none of their own.
+ * withBridgeNetwork fills the IPv6 prefix length and gateway, and the DNS servers of a cluster with
+ * IPv6, from the bridge's network, where the user has given none of their own.
  */
 export function withBridgeNetwork(f: Form, net: BridgeNetwork | undefined, touched: (k: keyof Form) => boolean): Form {
   if (net === undefined) {
     return f;
   }
-  const bits = Number(net.cidr?.split("/")[1]);
   const bits6 = Number(net.cidr6?.split("/")[1]);
   return {
     ...f,
-    prefix: touched("prefix") || !whole(bits, 1, bitsOf("IPv4")) ? f.prefix : bits,
     prefix6: touched("prefix6") || !whole(bits6, 1, bitsOf("IPv6")) ? f.prefix6 : bits6,
-    gateway: f.gateway === "" && !touched("gateway") ? (net.gateway ?? "") : f.gateway,
     gateway6: f.gateway6 === "" && !touched("gateway6") ? (net.gateway6 ?? "") : f.gateway6,
     dnsServers:
-      f.dnsServers === "" && !touched("dnsServers")
+      f.dnsServers === "" && !touched("dnsServers") && hasFamily(f.families, "IPv6")
         ? net.dns.filter((d) => familiesOf(f.families).includes(familyOf(d) ?? "IPv4")).join(", ")
         : f.dnsServers,
-    searchDomains: f.searchDomains === "" && !touched("searchDomains") ? net.search : f.searchDomains,
   };
 }
 
-/**
- * withSiteDefaults starts the search domains and registry mirrors from the appliance's settings, where
- * the user and the cluster started from have set none. The site CA and release mirror are the server's.
- */
-export function withSiteDefaults(f: Form, c: ClusterClass | undefined, kept: (k: keyof Form) => boolean): Form {
-  const domains = c?.searchDomains ?? [];
-  const mirrors = c?.registryMirrors ?? [];
+/** proposedBridge is the bridge the server's proposal chose, or "" where it asks for one. */
+export const proposedBridge = (p: ClusterProposal | undefined): string =>
+  p?.choices.find((c) => c.field === "bridge")?.value ?? "";
+
+// The proposal chooses for the default node OS, so kubeadm's version moves to one the chosen OS offers.
+function proposedVersion(chosen: string, proposed: string, offered: Versions | undefined, perOS: boolean): string {
+  const version = chosen || proposed;
+  const versions = offered?.versions ?? [];
+  if (!perOS || version === "" || versions.length === 0 || versions.includes(version)) {
+    return version;
+  }
+  return offered?.stable ?? versions[0] ?? "";
+}
+
+function proposedNetwork(
+  f: Form,
+  p: ClusterProposal | undefined,
+  kept: (k: keyof Form) => boolean,
+  siteDomains: string[],
+): Pick<Form, "prefix" | "gateway" | "dnsServers" | "searchDomains"> {
+  const proposed = record(p?.cluster.variables["network"]);
+  // A VLAN's network is not the one the server read on the bridge.
+  const network = f.vlan === "" && proposed["bridge"] === f.bridge ? proposed : {};
+  const open = (k: "gateway" | "dnsServers" | "searchDomains"): boolean => f[k] === "" && !kept(k);
+  const domains = f.vlan === "" ? (texts(network["searchDomains"]) ?? []) : siteDomains;
+  return {
+    prefix: kept("prefix") ? f.prefix : (quantity(network["prefix"]) ?? f.prefix),
+    gateway: open("gateway") ? (text(network["gateway"]) ?? "") : f.gateway,
+    dnsServers:
+      open("dnsServers") && !hasFamily(f.families, "IPv6")
+        ? (texts(network["dnsServers"]) ?? []).join(", ")
+        : f.dnsServers,
+    searchDomains: open("searchDomains") ? domains.join(", ") : f.searchDomains,
+  };
+}
+
+/** withProposal fills what neither the user nor the cluster started from chose with the server's proposal. */
+export function withProposal(
+  f: Form,
+  p: ClusterProposal | undefined,
+  kept: (k: keyof Form) => boolean,
+  of: { offered: Versions | undefined; perOS: boolean; cls: ClusterClass | undefined },
+): Form {
+  const variables = p?.cluster.variables ?? {};
+  const rancher = p !== undefined && record(variables["rancher"])["register"] !== false;
+  const mirrors = records(variables["registryMirrors"]).map((m) => ({
+    registry: text(m["registry"]) ?? "",
+    endpoints: (texts(m["endpoints"]) ?? []).join("\n"),
+    caBundle: "",
+  }));
   return {
     ...f,
-    searchDomains: f.searchDomains === "" && !kept("searchDomains") ? domains.join(", ") : f.searchDomains,
-    registryMirrors:
-      f.registryMirrors.length === 0 && !kept("registryMirrors")
-        ? mirrors.map((m) => ({ registry: m.registry, endpoints: m.endpoints.join("\n"), caBundle: "" }))
-        : f.registryMirrors,
+    ...proposedNetwork(f, p, kept, of.cls?.searchDomains ?? []),
+    version: proposedVersion(f.version, p?.cluster.version ?? "", of.offered, of.perOS),
+    talosVersion: f.talosVersion || (text(variables["talosVersion"]) ?? ""),
+    storage: f.storage || (text(variables["storage"]) ?? ""),
+    rancherRegister: f.rancherRegister && (kept("rancherRegister") || rancher),
+    registryMirrors: f.registryMirrors.length === 0 && !kept("registryMirrors") ? mirrors : f.registryMirrors,
   };
 }
 

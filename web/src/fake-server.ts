@@ -2,6 +2,11 @@ import { screen, waitFor, within } from "@testing-library/react";
 import type { UserEvent } from "@testing-library/user-event";
 import { expect, vi } from "vitest";
 
+import { classBridges, classStorages } from "./create-form";
+import type { ClusterClass } from "./types";
+import { sole } from "./ui";
+import { record, records, text as str, texts } from "./values";
+
 /** What a route answers: a status, 200 unless given, and a JSON body or else a text. */
 export interface Answer {
   status?: number;
@@ -115,6 +120,122 @@ function effectOf(setting: string, req: unknown): string {
 
 const planPath = /^POST (?<path>.+)\/plan$/u;
 
+type Reading = (path: string) => Promise<unknown>;
+
+// readingOf is what a test's GET route answers, or nothing where it has none or refuses.
+const readingOf =
+  (routes: Record<string, Route>): Reading =>
+  async (path) => {
+    const route = routes[`GET ${path}`] ?? Object.entries(routes).find(([k]) => k.startsWith(`GET ${path}?`))?.[1];
+    if (route === undefined) {
+      return undefined;
+    }
+    const answer = await answerOf(route, undefined);
+    return (answer.status ?? httpOK) < httpBadRequest ? answer.body : undefined;
+  };
+
+const hasGateway = (b: Record<string, unknown>): boolean => Boolean(b["gateway"] ?? b["gateway6"]);
+
+// The bridge the server chooses, and its network on a node.
+async function networkOf(
+  get: Reading,
+  cls: ClusterClass | undefined,
+  given: string,
+): Promise<{ bridge: string; network?: Record<string, unknown> }> {
+  const online = records(await get("/api/proxmox/nodes")).filter((node) => node["online"] === true);
+  const nodes = await Promise.all(
+    online.map(async (node) => {
+      const at = `/api/proxmox/nodes/${str(node["node"]) ?? ""}`;
+      const dns = record(await get(`${at}/dns`));
+      return records(await get(`${at}/bridges`)).map((b) => ({ ...b, dns }) as Record<string, unknown>);
+    }),
+  );
+  const bridges = nodes.flat();
+  const bridge = given === "" ? chosenBridge(bridges, classBridges(cls)) : given;
+  if (bridge === "") {
+    return { bridge };
+  }
+  const named = bridges.filter((b) => b["bridge"] === bridge);
+  const on = record(named.find((b) => hasGateway(b)) ?? named[0]);
+  const resolver = record(on["dns"]);
+  const domains = cls?.searchDomains ?? [];
+  return {
+    bridge,
+    network: {
+      bridge,
+      prefix: Number(str(on["cidr"])?.split("/")[1] ?? "24"),
+      gateway: str(on["gateway"]) ?? "",
+      dnsServers: (texts(resolver["servers"]) ?? []).filter((d) => !d.includes(":")),
+      searchDomains: domains.length > 0 ? domains : (str(resolver["search"]) ?? "").split(/[\s,]+/u).filter(Boolean),
+    },
+  };
+}
+
+// The only usable bridge, else the first that reaches a gateway.
+function chosenBridge(bridges: Record<string, unknown>[], allowed: string[] | undefined): string {
+  const usable = [
+    ...new Set([
+      ...bridges.filter((b) => b["usable"] === true).map((b) => str(b["bridge"]) ?? ""),
+      ...(allowed ?? []).filter((a) => !bridges.some((b) => b["bridge"] === a)),
+    ]),
+  ].filter((name) => allowed?.includes(name) ?? true);
+  const uplink = usable.find((name) => bridges.some((b) => b["bridge"] === name && hasGateway(b)));
+  return sole(usable) ?? uplink ?? "";
+}
+
+async function storageOf(get: Reading, cls: ClusterClass | undefined): Promise<string | undefined> {
+  const usable = records(await get("/api/proxmox/storages"))
+    .filter((s) => s["usable"] === true)
+    .map((s) => str(s["storage"]) ?? "")
+    .filter((name) => classStorages(cls)?.includes(name) ?? true);
+  return sole([...new Set(usable)]);
+}
+
+async function talosOf(get: Reading, distribution: string): Promise<string | undefined> {
+  return distribution === "talos" ? texts(record(await get("/api/talos/releases"))["templates"])?.[0] : undefined;
+}
+
+async function rancherOf(get: Reading): Promise<boolean> {
+  const clusters = records(await get("/api/clusters"));
+  return clusters.some((c) => record(record(c["variables"])["rancher"])["install"] === true);
+}
+
+// The proposal the server would make of a test's routes, for a test that gives none of its own.
+async function proposalOf(routes: Record<string, Route>, req: unknown): Promise<Answer> {
+  const get = readingOf(routes);
+  const asked = record(req);
+  const distribution = str(asked["distribution"]) ?? "";
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- a test's classes are what its route answers
+  const classes = records(await get("/api/classes")) as unknown as ClusterClass[];
+  const cls = classes.find((c) => c.distribution === distribution);
+  const offered = record(await get(`/api/versions/${distribution}`));
+  const { bridge, network } = await networkOf(get, cls, str(asked["bridge"]) ?? "");
+  const storage = await storageOf(get, cls);
+  const talos = await talosOf(get, distribution);
+  const variables = {
+    ...(talos === undefined ? {} : { talosVersion: talos }),
+    ...(storage === undefined ? {} : { storage }),
+    ...(network === undefined ? {} : { network }),
+    ...(cls?.registryMirrors === undefined ? {} : { registryMirrors: cls.registryMirrors }),
+    ...((await rancherOf(get)) ? {} : { rancher: { register: false } }),
+  };
+  return {
+    body: {
+      cluster: {
+        name: "cluster",
+        class: cls?.name ?? "",
+        version: str(offered["stable"]) ?? texts(offered["versions"])?.[0] ?? "",
+        controlPlaneReplicas: 1,
+        workerReplicas: 1,
+        variables,
+      },
+      choices: bridge === "" ? [] : [{ field: "bridge", value: bridge }],
+    },
+  };
+}
+
+const proposalKey = "POST /api/clusters/proposal";
+
 // What the server answers unless a test says otherwise. A cluster's options and dialogs wait for
 // the classes, so a test that names none is answered that there are none.
 const defaults: Record<string, Route> = { "GET /api/classes": { body: [] } };
@@ -132,8 +253,10 @@ export function fakeServer(routes: Record<string, Route>, headers: Record<string
     calls.push({ key, body, headers: new Headers(init.headers) });
     const plan = planPath.exec(key)?.groups?.["path"];
     const planned = routes[key] === undefined && plan !== undefined ? await planOf(routes, plan, body) : undefined;
+    const proposed = routes[key] === undefined && key === proposalKey ? await proposalOf(routes, body) : undefined;
     const route = routes[key] ??
       planned ??
+      proposed ??
       defaults[key] ?? { status: httpNotFound, body: { error: `no route ${key}` } };
     const answer = await Promise.race([answerOf(route, body), abortOf(init.signal)]);
     const status = answer.status ?? httpOK;
