@@ -214,6 +214,15 @@ for (const [label, path] of [
   });
 }
 
+for (const [label, path] of [
+  ["assistants", "/assistants"],
+  ["approvals", "/approvals"],
+] as const) {
+  layout(`layout of ${label}`, async (page, width) => {
+    expect(await inspect(page, [at(page, label, path)], width), "what overlaps or is cut off").toEqual([]);
+  });
+}
+
 layout("layout of the appliance's upgrades", async (page, width) => {
   const contexts = Object.entries(applianceStates).map(([label, body]): Context => ({
     label: `the appliance with ${label}`,
