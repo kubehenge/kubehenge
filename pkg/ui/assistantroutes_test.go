@@ -8,6 +8,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -22,7 +24,7 @@ import (
 // assisting is an appliance's interface with assistants, and admin@pve signed in.
 func assisting(t *testing.T) (*harness, *browser) {
 	t.Helper()
-	h := newHarness(t, cluster("default", "one"), &corev1.ConfigMap{Namespace: "kubehenge-system", Name: assistantsCounter})
+	h := newHarness(t, cluster("default", "one"), &corev1.ConfigMap{Namespace: "kubehenge-system", Name: assistantsConfigMap})
 	h.restart(onAppliance(t))
 	h.server.PublicURL = "https://kubehenge.example"
 	b := h.browser()
@@ -90,7 +92,7 @@ func TestConnectingAndEndingAnAssistant(t *testing.T) {
 		t.Fatalf("%+v", got)
 	}
 	cm := &corev1.ConfigMap{}
-	if err := h.kube.Get(t.Context(), client.ObjectKey{Namespace: "kubehenge-system", Name: assistantsCounter}, cm); err != nil {
+	if err := h.kube.Get(t.Context(), client.ObjectKey{Namespace: "kubehenge-system", Name: assistantsConfigMap}, cm); err != nil {
 		t.Fatal(err)
 	}
 	if cm.Data[counterKey] != "1" {
@@ -179,6 +181,60 @@ func TestAForbiddenAllowedIsRefused(t *testing.T) {
 	}
 	expect(t, b.do("POST", "/api/assistants", newGrantBody(h, assist.Allowed)), http.StatusConflict)
 	expect(t, b.do("PUT", "/api/assistants/"+made.Grant.ID+"/switches", `{"switches":{"add_nodes":"allowed"}}`), http.StatusConflict)
+}
+
+func assistantsData(t *testing.T, h *harness) *corev1.ConfigMap {
+	t.Helper()
+	cm := &corev1.ConfigMap{}
+	if err := h.kube.Get(t.Context(), client.ObjectKey{Namespace: "kubehenge-system", Name: assistantsConfigMap}, cm); err != nil {
+		t.Fatal(err)
+	}
+	return cm
+}
+
+func TestTheBanOnAllowedOutlivesTheGrantsFile(t *testing.T) {
+	t.Parallel()
+	h, b := assisting(t)
+	connectKey(h, b)
+	expect(t, b.do("PUT", "/api/assistants/policy", `{"forbidAllowed":true}`), http.StatusNoContent)
+	connectKey(h, b)
+	if data := assistantsData(t, h).Data; data[forbidAllowedKey] != "true" || data[counterKey] != "2" {
+		t.Fatal(data)
+	}
+	a := h.server.Appliance
+	if err := os.Remove(filepath.Join(a.Dir, "assistants.sealed")); err != nil {
+		t.Fatal(err)
+	}
+	h.restart(a)
+	b.signIn("admin@pve")
+	if got := listed(t, b); got.Lost == nil || !got.ForbidAllowed {
+		t.Fatalf("%+v", got)
+	}
+}
+
+func TestAnUnreadableBanForbids(t *testing.T) {
+	t.Parallel()
+	h, b := assisting(t)
+	for _, c := range []struct {
+		value  string
+		status int
+	}{{"yes", http.StatusConflict}, {"", http.StatusConflict}, {"false", http.StatusCreated}} {
+		cm := assistantsData(t, h)
+		if cm.Data == nil {
+			cm.Data = map[string]string{}
+		}
+		cm.Data[forbidAllowedKey] = c.value
+		if err := h.kube.Update(t.Context(), cm); err != nil {
+			t.Fatal(err)
+		}
+		expect(t, b.do("POST", "/api/assistants", newGrantBody(h, assist.Allowed)), c.status)
+	}
+	if err := h.kube.Delete(t.Context(), assistantsData(t, h)); err != nil {
+		t.Fatal(err)
+	}
+	if !h.server.noAllowed(t.Context()) {
+		t.Fatal("a missing ConfigMap does not forbid")
+	}
 }
 
 func TestAnOldAccessControlStopsAssistants(t *testing.T) {
