@@ -45,11 +45,9 @@ func upgradeAttention(c *clusterv1.Cluster, a *attention) {
 			strings.Join(parts, ", ")+". Set the network's MTU so every node gets the same.", time.Time{})
 	}
 	if cond := trueCondition(c, provisioner.NodesSkippedCondition); cond != nil {
-		*a = append(*a, attentionView{
-			Severity: severityWarning, Section: sectionNodes, What: "Proxmox VE node not reachable",
-			Message: cond.Message + ".",
-			Since:   cond.LastTransitionTime.Time, Docs: notReachableDocs, Command: notReachableCommand,
-		})
+		for _, f := range provisioner.SkippedNodes(cond.Message) {
+			*a = append(*a, nodeNotAnswering(f, cond.LastTransitionTime.Time))
+		}
 	}
 	if cond := trueCondition(c, provisioner.ProxmoxAccessRefusedCondition); cond != nil {
 		*a = append(*a, attentionView{
@@ -60,4 +58,15 @@ func upgradeAttention(c *clusterv1.Cluster, a *attention) {
 	if cond := trueCondition(c, provisioner.HARulesPendingCondition); cond != nil {
 		a.add(severityWarning, sectionNodes, "HA rules wait for the Proxmox VE upgrade", cond.Message, cond.LastTransitionTime.Time)
 	}
+}
+
+func nodeNotAnswering(f provisioner.NodeFault, since time.Time) attentionView {
+	v := attentionView{
+		Severity: severityError, Section: sectionNodes, What: f.Node + " not answering",
+		Message: f.Reason + ".", Since: since, Docs: notReachableDocs,
+	}
+	if strings.Contains(f.Reason, "certificate verify failed") {
+		v.Message, v.Command = "Proxmox VE cannot verify its certificate.", notReachableCommand
+	}
+	return v
 }

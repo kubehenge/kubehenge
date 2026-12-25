@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -92,6 +93,19 @@ func faultList(faults []NodeFault) string {
 		parts[i] = f.Node + " (" + f.Reason + ")"
 	}
 	return strings.Join(parts, ", ")
+}
+
+var faultInList = regexp.MustCompile(`([^\s,]+) \((.*?)\)(?:, |$)`)
+
+// SkippedNodes are the nodes a NodesSkipped condition's message names, each with why.
+func SkippedNodes(message string) []NodeFault {
+	_, list, _ := strings.Cut(message, ": ")
+	found := faultInList.FindAllStringSubmatch(list, -1)
+	faults := make([]NodeFault, len(found))
+	for i, m := range found {
+		faults[i] = NodeFault{Node: m[1], Reason: m[2]}
+	}
+	return faults
 }
 
 // nodeProbeTimeout bounds the status call to one node, so that a node that hangs costs a read this

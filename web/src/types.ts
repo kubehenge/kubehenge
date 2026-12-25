@@ -268,11 +268,15 @@ export interface Machine {
   notReporting?: boolean;
   /** The state Proxmox VE gives its VM, such as running or stopped, where the user may see the VM. */
   vm?: string;
+  /** Its VM's ID, where the user may see the VM. */
+  vmid?: number;
   role: "control-plane" | "worker";
   /** The worker pool a worker belongs to. */
   pool?: string;
   version?: string;
   phase: string;
+  /** Where it is in its life, in the same word as a run says it. */
+  state?: string;
   ready: boolean;
   /** What keeps it from being ready, as Cluster API sums it up. */
   waiting?: string;
@@ -490,6 +494,9 @@ export interface FleetHealth {
   more?: number;
   /** How many warnings and errors there are in all. */
   problems?: number;
+  failingPods?: number;
+  /** Absent for a cluster without backups, or whose backups could not be read. */
+  backups?: { last?: string };
 }
 
 /** A piece of work that runs on its own once started, with how far it is or what went wrong. */
@@ -645,6 +652,15 @@ export interface BootLog {
   };
 }
 
+/** What VMs use of what they have: CPU in cores, the rest in bytes. */
+export interface Usage {
+  cpu: number;
+  cores: number;
+  memory: number;
+  maxMemory: number;
+  disk: number;
+}
+
 export interface Cluster {
   namespace: string;
   name: string;
@@ -688,6 +704,8 @@ export interface Cluster {
   machines?: Machine[];
   /** The Proxmox VE nodes the cluster's VMs run on, in the fleet list. */
   hosts?: string[];
+  /** Absent where Proxmox VE does not tell. */
+  usage?: Usage;
   /** The Proxmox VE nodes holding the cluster's volumes on node-local storage. Each needs a worker. */
   volumeNodes?: string[];
   /** The cluster's name in the shared Headlamp. */
@@ -794,6 +812,8 @@ export interface NodeImage {
   last?: string;
   /** The coming refresh: the build it takes, none while it is not built yet, and its earliest start. */
   next?: { build?: string; due: string };
+  /** A newer build the nodes leave out, as its kernel is older than the previous one's. */
+  skipped?: string;
 }
 
 /** What the controller made for a cluster's GitOps: public halves and fingerprints only. */
@@ -929,6 +949,7 @@ export interface FreeAddresses {
 /** CreateCheck is a new cluster the API server checked without creating it, as YAML to apply. */
 export interface CreateCheck {
   manifest: string;
+  warnings?: string[];
 }
 
 /** NodeDNS is how a Proxmox VE node resolves names: its DNS servers, and its search domain, empty where it has none. */
@@ -1511,10 +1532,22 @@ export interface SetupStatus {
   siteFault?: string;
   /** The Proxmox VE host's time servers, which the management cluster takes while the settings name none. */
   timeServers?: string[];
+  /** The running management cluster's members and the nodes their VMs are on. */
+  managementMembers?: ManagementMember[];
   /** The clusters being upgraded, changed or restored now, which an apply or restore would disturb. */
   busyClusters?: string[];
+  /** By backup target, what backs up to it, which keeps it from being removed. */
+  targetUsers?: Record<string, string[]>;
   /** The Proxmox VE host's proxy address, without credentials, offered as the proxy's default. */
   hostProxy?: string;
+}
+
+export interface ManagementMember {
+  name: string;
+  /** Where the VM is, empty where the member has none. */
+  node?: string;
+  /** The Proxmox VE cluster no longer lists the node. Left out where the session cannot read its members. */
+  removed?: boolean;
 }
 
 export interface SitePlace {
@@ -1524,12 +1557,15 @@ export interface SitePlace {
 
 /** How the management cluster itself is doing. For administrators only. */
 export interface ManagementHealth {
+  usage?: Usage;
   /** Whether its API answered. error says why not. */
   answers: boolean;
   /** The overall verdict, worked out by the server so that the CLI reads the same. */
   verdict: "Healthy" | "Degraded" | "Down" | "Not answering";
   error?: string;
-  nodes?: { name: string; ready: boolean; message?: string; kubelet?: string }[];
+  nodes?: { name: string; ready: boolean; message?: string; kubelet?: string; os?: string }[];
+  /** Set while its etcd is not backed up. */
+  backupWarning?: object;
   /** Its deployments: Cluster API's providers, Kubehenge's controller and the cluster's own. */
   controllers?: { namespace: string; name: string; ready: number; wanted: number }[];
   /** Whether the controller reaches the Proxmox VE API from inside the cluster. Unset until it has asked. */
@@ -1691,7 +1727,7 @@ export interface VMTemplate {
   older?: boolean;
   /** A template whose tags name no line: no new machine is cloned from it. */
   unused?: boolean;
-  /** The cluster that clones from it, which keeps it from being deleted. */
+  /** The clusters that clone from it, comma separated. They keep it from being deleted. */
   inUse?: string;
   /** The operating system its machines run, such as AlmaLinux 10. Absent for a Talos template. */
   nodeOS?: string;

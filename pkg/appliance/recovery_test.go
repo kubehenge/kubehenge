@@ -480,7 +480,7 @@ func TestRecreateAdoptsTheRestoredClustersLease(t *testing.T) {
 		t.Fatal(err)
 	}
 	var ready bool
-	if err = a.RecreateManagement(ctx, taken.Name, passphrase, ticket(), func(context.Context, []byte) error { ready = true; return nil }); err != nil {
+	if err = a.RecreateManagement(ctx, taken.Name, passphrase, nil, nil, ticket(), func(context.Context, []byte) error { ready = true; return nil }); err != nil {
 		t.Fatal(err)
 	}
 	if j := waitFor(t, a); j.State != "succeeded" || !ready {
@@ -505,14 +505,14 @@ func TestRecreateMakesTheVMsBeforeTheRestoreAndAppliesWholeAfter(t *testing.T) {
 	var kubeconfig []byte
 	ready := func(_ context.Context, k []byte) error { kubeconfig = k; return nil }
 
-	if err = a.RecreateManagement(ctx, "../identity.age", passphrase, ticket(), ready); err == nil {
+	if err = a.RecreateManagement(ctx, "../identity.age", passphrase, nil, nil, ticket(), ready); err == nil {
 		t.Fatal("recreated from something that is no snapshot")
 	}
 	requirePassphrase(t, a)
-	if err = a.RecreateManagement(ctx, taken.Name, "wrong passphrase, long enough", ticket(), ready); !errors.Is(err, ErrPassphrase) {
+	if err = a.RecreateManagement(ctx, taken.Name, "wrong passphrase, long enough", nil, nil, ticket(), ready); !errors.Is(err, ErrPassphrase) {
 		t.Fatalf("wrong passphrase: %v", err)
 	}
-	if err = a.RecreateManagement(ctx, taken.Name, passphrase, ticket(), ready); err != nil {
+	if err = a.RecreateManagement(ctx, taken.Name, passphrase, nil, nil, ticket(), ready); err != nil {
 		t.Fatal(err)
 	}
 	j := waitFor(t, a)
@@ -598,7 +598,7 @@ func TestVolumeOnlyInstallExportsAndImportsAndRecovers(t *testing.T) {
 	if fresh.volumeBackupKeys() == nil || fresh.localGeneration() != 5 {
 		t.Fatalf("imported volume keys %v, generation %d", fresh.volumeBackupKeys(), fresh.localGeneration())
 	}
-	if err = fresh.RecoverManagement(passphrase, ticket(), func(context.Context, []byte) error { return nil }); err != nil {
+	if err = fresh.RecoverManagement(passphrase, nil, nil, ticket(), func(context.Context, []byte) error { return nil }); err != nil {
 		t.Fatal(err)
 	}
 	if j := waitFor(t, fresh); j.State != StateSucceeded || !bytes.Equal(talos.restored, etcdDatabase()) {

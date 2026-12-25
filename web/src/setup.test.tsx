@@ -1088,6 +1088,57 @@ describe("setup", () => {
     expect(screen.getByRole("button", { name: "Network" })).not.toHaveAttribute("aria-current", "step");
   });
 
+  it("replaces the node of a management node that left the Proxmox VE cluster", async () => {
+    window.history.replaceState(null, "", "/administration/management");
+    fakeServer({
+      ...administrator,
+      ...administration,
+      ...oneNode,
+      "GET /api/proxmox/nodes": {
+        body: [
+          { node: "pve1", online: true },
+          { node: "pve2", online: true },
+        ],
+      },
+      "GET /api/setup": {
+        body: {
+          appliance: true,
+          ready: true,
+          allowed: true,
+          managementMembers: [
+            { name: "kubehenge-cp-0", node: "pve1", removed: false },
+            { name: "kubehenge-cp-1", node: "pve3", removed: true },
+            { name: "kubehenge-cp-2", node: "pve1", removed: false },
+          ],
+          settings: {
+            nodes: ["pve1", "pve3"],
+            imageDatastore: "local",
+            vmDatastore: "local-lvm",
+            bridge: "vmbr0",
+            nodeAddresses: ["192.0.2.11/24", "192.0.2.12/24", "192.0.2.13/24"],
+            apiAddress: "192.0.2.10",
+            gateway: "192.0.2.1",
+            dnsServers: ["192.0.2.1"],
+            workloadDatastores: ["local-lvm"],
+            workloadBridges: ["vmbr0"],
+            bootstrapDatastore: "local",
+          },
+        },
+      },
+    });
+    const user = userEvent.setup({ delay: null });
+    render(<App />);
+    await user.click(await screen.findByRole("button", { name: "Edit" }));
+    const wizard = within(screen.getByRole("region", { name: "Edit settings" }));
+    const second = await wizard.findByLabelText("kubehenge-cp-1");
+    expect(second).toHaveValue("pve3");
+    expect(within(second).getByRole("option", { name: "pve3 (removed)" })).toBeInTheDocument();
+    await user.selectOptions(second, "pve2");
+    expect(wizard.getByLabelText("kubehenge-cp-1")).toHaveValue("pve2");
+    expect(wizard.getByLabelText("kubehenge-cp-0")).toHaveValue("pve1");
+    expect(wizard.getByLabelText("kubehenge-cp-2")).toHaveValue("pve1");
+  });
+
   it("shows a stored management cluster as it is saved, past a node that does not answer", async () => {
     window.history.replaceState(null, "", "/administration/management");
     fakeServer({
@@ -1379,7 +1430,7 @@ describe("setup", () => {
 
     const signIn = screen.getByLabelText("Sign in as cluster-admin");
     expect(signIn).not.toBeChecked();
-    expect(signIn).toHaveAccessibleDescription(/Headlamp as cluster-admin/u);
+    expect(signIn).toHaveAccessibleDescription(/gets full rights in Headlamp/u);
     await user.click(signIn);
     const actions = screen.getByLabelText("Helm and Prometheus charts");
     expect(actions).not.toBeChecked();
@@ -1714,7 +1765,7 @@ describe("setup", () => {
     expect(screen.getAllByText("local-lvm").length).toBeGreaterThan(0);
     // What was set is listed under its step's name, and what keeps its default sits in one block.
     expect(screen.getByRole("heading", { name: "Network" })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Defaults" })).toBeInTheDocument();
+    expect(screen.getByText("Defaults", { selector: "summary" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Create management cluster" })).toBeInTheDocument();
   });
 

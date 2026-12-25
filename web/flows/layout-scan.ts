@@ -123,8 +123,8 @@ export async function inspectPage({ press, from }: { press: boolean; from: numbe
     const open =
       document.querySelector("dialog[open]") ??
       [...document.querySelectorAll("[popover]")].find((e) => e.matches(":popover-open")) ??
-      // The runs drawer covers the page's whole width on a narrow window, as a sheet does.
-      [...document.querySelectorAll("aside.runs")].find((e) => e.getBoundingClientRect().left <= 1);
+      // The runs menu lies over the page, as any menu does.
+      document.querySelectorAll("aside.runs")[0];
     const root: ParentNode = open ?? document;
     if (open !== undefined) {
       const r = open.getBoundingClientRect();

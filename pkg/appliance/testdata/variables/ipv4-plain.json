@@ -36,6 +36,7 @@
     ],
     "proxmoxFallbackEndpoints": [],
     "proxmoxHA": false,
+    "proxmox_apply_endpoint": null,
     "proxmox_ca_certificate": "-----BEGIN CERTIFICATE-----\n",
     "proxmox_endpoint": "https://pve.example:8006",
     "proxmox_insecure": false,

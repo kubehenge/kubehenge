@@ -373,6 +373,7 @@ try {
     }
     // The demo signs everyone in. Signing out shows the sign-in page, which the next page signs past.
     if (shot.signOut === true) {
+      await page.getByRole("button", { name: /^Account/u }).click();
       await page.getByRole("button", { name: "Sign out" }).click();
       await page.getByRole("button", { name: "Sign in" }).waitFor();
     }

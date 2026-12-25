@@ -175,7 +175,7 @@ func TestApplySetsUpVolumeBackups(t *testing.T) {
 		t.Fatal("a snapshot is due before any apply")
 	}
 	setUp := time.Now()
-	if err := a.Apply(settings("pve1"), passphrase, ticket(), func(context.Context, []byte) error { return nil }); err != nil {
+	if err := a.Apply(settings("pve1"), nil, passphrase, ticket(), func(context.Context, []byte) error { return nil }); err != nil {
 		t.Fatal(err)
 	}
 	if j := waitFor(t, a); j.State != StateSucceeded {

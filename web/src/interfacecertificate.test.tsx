@@ -591,6 +591,9 @@ describe("interface certificate", () => {
     await user.tab();
     expect(screen.getByRole("button", { name: "Copy fingerprint" })).toHaveFocus();
     await user.tab();
+    expect(screen.getByText("Replace certificate")).toHaveFocus();
+    await user.click(screen.getByText("Replace certificate"));
+    await user.tab();
     expect(screen.getByRole("button", { name: "About New source" })).toHaveFocus();
     await user.tab();
     expect(screen.getByLabelText("New source")).toHaveFocus();

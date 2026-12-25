@@ -71,6 +71,8 @@ export interface ClusterAction {
   blocked?: Block | undefined;
 }
 
+export const backsUp = (c: Cluster): boolean => flag(record(c.variables["backups"])["enabled"]) === true;
+
 /** clusterActions are what the user may start on a cluster from anywhere, as its page offers them. */
 export function clusterActions(c: Cluster): ClusterAction[] {
   const can = c.allowed.change && !c.deleting;
@@ -82,7 +84,7 @@ export function clusterActions(c: Cluster): ClusterAction[] {
       c.paused === true ? { intent: "resume", label: "Resume" } : { intent: "pause", label: "Pause" },
       { intent: "addPool", label: "Add pool" },
     );
-    if (flag(record(c.variables["backups"])["enabled"]) === true) {
+    if (backsUp(c)) {
       actions.push({ intent: "backUp", label: "Back up now" }, { intent: "restore", label: "Restore from backup" });
     }
     if (flag(record(c.variables["etcdSnapshots"])["enabled"]) === true) {

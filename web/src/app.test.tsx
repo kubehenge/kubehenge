@@ -677,7 +677,7 @@ describe("clusters", () => {
     await user.click(await screen.findByRole("button", { name: "Upgrade" }));
     const dialog = within(screen.getByRole("dialog"));
     await waitFor(() => expect(dialog.getByText("In use. Accept to upgrade")).toBeInTheDocument());
-    expect(dialog.getByText("Check before upgrading")).toBeInTheDocument();
+    expect(dialog.getByText("Blocks changes while its node drains")).toBeInTheDocument();
     // What each means and the first step sit behind its "i".
     expect(dialog.getByRole("button", { name: "About Removed APIs" })).toHaveAttribute("aria-expanded", "false");
     expect(dialog.getByText(/Move them to the new API/u)).not.toBeVisible();
@@ -1306,6 +1306,7 @@ describe("create", () => {
     upgradeMode: "off",
     siteZone: newForm().siteZone,
     nodeImages: true,
+    upgradeWindow: {},
     backups: false,
     backupFields: {
       target: "",
@@ -1731,9 +1732,9 @@ describe("create", () => {
     });
     expect(problems("General", timed, rke2)).toStrictEqual([]);
     const bad = { ...form, workerTimeouts: { drain: "-1", detach: "", deletion: "" } };
-    expect(fieldProblems("General", bad, rke2)).toStrictEqual({ timeouts: "Check the node timeouts" });
+    expect(fieldProblems("Machines", bad, rke2)).toStrictEqual({ timeouts: "Check the node timeouts" });
     const late = { ...form, controlPlaneTimeouts: { drain: "", detach: "1441", deletion: "" } };
-    expect(fieldProblems("General", late, rke2)).toStrictEqual({ timeouts: "Check the node timeouts" });
+    expect(fieldProblems("Machines", late, rke2)).toStrictEqual({ timeouts: "Check the node timeouts" });
   });
 
   it("autoscales the workers between the fewest and the most", () => {

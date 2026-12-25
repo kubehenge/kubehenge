@@ -3,12 +3,12 @@ import { createPortal } from "react-dom";
 
 import { api, ApiError, httpPreconditionFailed } from "./api";
 import { clusterPath } from "./cluster-paths";
-import { changeLines, effects, planRows, settingsOfRow, shownChanges, worstEffect } from "./plan-rows";
+import { changeLines, effects, planRows, scaleText, settingsOfRow, shownChanges, worstEffect } from "./plan-rows";
 import { DockContext, navigate, useQuery } from "./router";
 import { keep, readKept, StagingContext, useStaging, type Staging } from "./staging-context";
 import type { ChangeRequest, Cluster, ClusterClass } from "./types";
 import { Dialog, ErrorBox, errorMessage } from "./ui";
-import { Accept, blocked, ChecksList, needsAccepting, stillChecking, useChecks } from "./Upgrade";
+import { Accept, blocked, type Check, ChecksList, needsAccepting, stillChecking, useChecks } from "./Upgrade";
 
 // The part of a request each planned setting comes from. Any other setting is a variable.
 const requestKeys = [
@@ -185,13 +185,15 @@ export function StagedBar({ cluster: c }: { cluster: Cluster }): JSX.Element | n
   // The bar keeps its height: it names the first lines and counts the rest.
   const lines = [...new Set(changeLines({ before: c, after: staging.staged.plan.cluster }, shownChanges(changes)))];
   const listed = 2;
+  const worst = worstEffect(changes);
+  const scaled = worst === "scales" ? scaleText(c, staging.staged.plan.cluster) : undefined;
   const bar = (
     <section className="staged" aria-label="Plan">
       <div className="staged-body">
         <strong>
           {lines.length} {lines.length === 1 ? "change" : "changes"} in the plan
         </strong>
-        <span className="staged-effect">{effects[worstEffect(changes)]}</span>
+        <span className="staged-effect">{scaled ?? effects[worst]}</span>
         <ul className="staged-lines">
           {lines.slice(0, listed).map((line) => (
             <li key={line} title={line}>
@@ -237,6 +239,12 @@ export function StagedBar({ cluster: c }: { cluster: Cluster }): JSX.Element | n
     </section>
   );
   return dock === null ? bar : createPortal(bar, dock);
+}
+
+/** planWarnings leaves out the server's word on memory where the Memory check already says it. */
+function planWarnings(warnings: string[], checks: Check[]): string[] {
+  const said = checks.some((ch) => ch.what === "Memory" && ch.state === "error");
+  return said ? warnings.filter((w) => !w.startsWith("These machines need")) : warnings;
 }
 
 function PlanDialog({
@@ -312,25 +320,20 @@ function PlanDialog({
           <button type="button" onClick={onClose}>
             Keep in plan
           </button>
+          <Accept
+            checks={checks}
+            required={risky}
+            accepted={accepted}
+            onChange={(yes) => {
+              setAcceptedFor(yes ? answers : undefined);
+            }}
+          />
           <button type="submit" className="primary" disabled={busy || stopped}>
             Apply
           </button>
         </>
       }
     >
-      {(plan.warnings ?? []).map((w) => (
-        <p key={w} className="warning">
-          {w}
-        </p>
-      ))}
-      <ChecksList checks={checks} healthPath={clusterPath(c.namespace, c.name, "health")} label="Before applying" />
-      <Accept
-        required={risky}
-        accepted={accepted}
-        onChange={(yes) => {
-          setAcceptedFor(yes ? answers : undefined);
-        }}
-      />
       <div className="scroll">
         <table className="grid plan stack">
           <thead>
@@ -375,6 +378,12 @@ function PlanDialog({
           </tbody>
         </table>
       </div>
+      {planWarnings(plan.warnings ?? [], checks).map((w) => (
+        <p key={w} className="warning">
+          {w}
+        </p>
+      ))}
+      <ChecksList checks={checks} healthPath={clusterPath(c.namespace, c.name, "health")} label="Before applying" />
       <ErrorBox message={error} />
     </Dialog>
   );

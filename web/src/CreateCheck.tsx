@@ -120,19 +120,34 @@ export const sharedKeyLink = (text: string): JSX.Element => (
   </a>
 );
 
-// serverCheck is what the API server made of these very settings. Settings that parts of will not
-// run are not called valid without saying so.
-function serverCheck(read: CheckRead | undefined, waits: boolean): Check {
+// serverCheck is what the API server made of these very settings. waits says what will not run yet.
+function serverCheck(read: CheckRead | undefined, waits: string | undefined): Check {
   if (read === undefined) {
     return { what: "Settings", state: "progress", text: "Checking" };
   }
   if (read.check === undefined) {
     return { what: "Settings", state: "error", text: read.error ?? "Refused" };
   }
-  return waits
-    ? { what: "Settings", state: "warning", text: "Incomplete: key missing" }
-    : { what: "Settings", state: "ok", text: "Valid" };
+  return waits === undefined
+    ? { what: "Settings", state: "ok", text: "Valid" }
+    : { what: "Settings", state: "warning", text: `Creates now, ${waits} wait for key` };
 }
+
+function waitingFor(backups: boolean, snapshots: boolean): string | undefined {
+  if (backups) {
+    return "backups";
+  }
+  return snapshots ? "snapshots" : undefined;
+}
+
+/** NotCopied names what a cluster started from another does not get from it. */
+export interface NotCopied {
+  from: string;
+  names: string[];
+}
+
+const notCopiedCheck = (n: NotCopied | undefined): Check[] =>
+  n === undefined ? [] : [{ what: `Not copied from ${n.from}`, state: "warning", text: n.names.join(", ") }];
 
 // roomCheck weighs what the VMs take against what is free: advice, since memory and disk free and
 // fill as other VMs come and go.
@@ -152,7 +167,9 @@ export function CreateChecks({
   backupsWait,
   snapshotsWait,
   onKey,
+  notCopied,
 }: {
+  notCopied?: NotCopied | undefined;
   read: CheckRead | undefined;
   room: Room;
   backupsWait?: boolean | undefined;
@@ -162,7 +179,8 @@ export function CreateChecks({
   onKey?: (() => void) | undefined;
 }): JSX.Element {
   const checks: Check[] = [
-    serverCheck(read, backupsWait === true || snapshotsWait !== undefined),
+    serverCheck(read, waitingFor(backupsWait === true, snapshotsWait !== undefined)),
+    ...notCopiedCheck(notCopied),
     ...(backupsWait === true
       ? [
           {
@@ -215,6 +233,66 @@ export function CreateChecks({
   );
 }
 
+interface SummaryRows {
+  step: Step;
+  changed: [string, string][];
+  rest: [string, string][];
+}
+
+function SummaryGroup({
+  step,
+  label,
+  rows,
+  onStep,
+}: {
+  step: Step;
+  label: string;
+  rows: [string, string][];
+  onStep?: ((step: Step) => void) | undefined;
+}): JSX.Element {
+  return (
+    <section className="confirm-group">
+      <h4>
+        {onStep === undefined ? (
+          step
+        ) : (
+          <button type="button" className="link" aria-label={`Edit ${step}`} onClick={() => onStep(step)}>
+            {step}
+          </button>
+        )}
+      </h4>
+      <SummaryList label={label} rows={rows} />
+    </section>
+  );
+}
+
+// Summary is what differs from the defaults, by step, and the rest folded away.
+function Summary({ groups, onStep }: { groups: SummaryRows[]; onStep: (step: Step) => void }): JSX.Element {
+  const changed = groups.filter((g) => g.changed.length > 0);
+  const rest = groups.filter((g) => g.rest.length > 0);
+  return (
+    <>
+      {changed.map((g) => (
+        <SummaryGroup key={g.step} step={g.step} label={`${g.step} summary`} rows={g.changed} onStep={onStep} />
+      ))}
+      {rest.length > 0 && (
+        <details className="advanced">
+          <summary>Defaults</summary>
+          {rest.map((g) => (
+            <SummaryGroup
+              key={g.step}
+              step={g.step}
+              label={`${g.step} defaults`}
+              rows={g.rest}
+              onStep={g.changed.length > 0 ? undefined : onStep}
+            />
+          ))}
+        </details>
+      )}
+    </>
+  );
+}
+
 /** ConfirmStep is the wizard's last step: the checks, what the cluster will be, and the cluster as YAML. */
 export function ConfirmStep({
   read,
@@ -224,11 +302,13 @@ export function ConfirmStep({
   snapshotsWait,
   onKey,
   onStep,
+  notCopied,
 }: {
+  notCopied?: NotCopied | undefined;
   read: CheckRead | undefined;
   room: Room;
   /** By step: what differs from the defaults and the addresses, and the rest. */
-  summary: { step: Step; changed: [string, string][]; rest: [string, string][] }[] | undefined;
+  summary: SummaryRows[] | undefined;
   backupsWait?: boolean | undefined;
   snapshotsWait?: string | undefined;
   onKey?: (() => void) | undefined;
@@ -238,17 +318,20 @@ export function ConfirmStep({
   const manifest = read?.check?.manifest;
   return (
     <>
-      {(summary ?? []).map((g) => (
-        <section key={g.step} className="confirm-group">
-          <h4>
-            <button type="button" className="link" aria-label={`Edit ${g.step}`} onClick={() => onStep(g.step)}>
-              {g.step}
-            </button>
-          </h4>
-          <SummaryList label={`${g.step} summary`} rows={[...g.changed, ...g.rest]} />
-        </section>
+      <CreateChecks
+        read={read}
+        room={room}
+        backupsWait={backupsWait}
+        snapshotsWait={snapshotsWait}
+        onKey={onKey}
+        notCopied={notCopied}
+      />
+      {(read?.check?.warnings ?? []).map((w) => (
+        <p key={w} className="warning">
+          {w}
+        </p>
       ))}
-      <CreateChecks read={read} room={room} backupsWait={backupsWait} snapshotsWait={snapshotsWait} onKey={onKey} />
+      <Summary groups={summary ?? []} onStep={onStep} />
       <details className="advanced">
         <summary>YAML</summary>
         <div className="actions">

@@ -40,6 +40,7 @@ func machineOf(m *clusterv1.Machine, proxmoxNode string) machineView {
 		mv.Pool = m.Labels[clusterv1.ClusterTopologyMachineDeploymentNameLabel]
 	}
 	mv.Waiting = waitingOn(m)
+	mv.State, _ = runStateOf(m, time.Time{})
 	if _, marked := m.Annotations[clusterv1.RemediateMachineAnnotation]; marked {
 		mv.Replacing = true
 		// What holds the replacement back, such as a control plane that would lose etcd's majority.

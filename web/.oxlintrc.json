@@ -123,13 +123,14 @@
     },
     {
       // Each gathers every feature's own module: the create form's fields and checks, the wizard,
-      // its steps, the add-ons step, the options view, the cluster page, Administration's pages and
-      // the management cluster's settings import one module per feature.
+      // its steps, the add-ons step, what a clone carries, the options view, the cluster page,
+      // Administration's pages and the management cluster's settings import one module per feature.
       "files": [
         "src/create-form.ts",
         "src/CreateCluster.tsx",
         "src/CreateSteps.tsx",
         "src/AddOnsStep.tsx",
+        "src/start-from-features.ts",
         "src/ClusterOptions.tsx",
         "src/ClusterDetail.tsx",
         "src/AdminPages.tsx",

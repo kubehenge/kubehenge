@@ -371,7 +371,7 @@ func TestSavedSiteCAIsWhatWasPastedAndTheBundleReachesEveryConsumer(t *testing.T
 	s := settings("pve1")
 	s.SiteCA = c.root.pem()
 	s.ReleaseMirror = &ReleaseMirror{URL: "https://mirror.example.org"}
-	if err := a.Apply(s, "correct horse battery staple", ticket(), func(context.Context, []byte) error { return nil }); err != nil {
+	if err := a.Apply(s, nil, "correct horse battery staple", ticket(), func(context.Context, []byte) error { return nil }); err != nil {
 		t.Fatal(err)
 	}
 	if j := waitFor(t, a); j.State != StateSucceeded {
@@ -545,7 +545,7 @@ func TestASiteRunWithoutAnswersKeepsTheRenamedRoots(t *testing.T) {
 	s.SiteCA = c.root.pem()
 	apply := func(s *Settings) {
 		t.Helper()
-		if err := a.Apply(s, "correct horse battery staple", ticket(), func(_ context.Context, k []byte) error { ready <- k; return nil }); err != nil {
+		if err := a.Apply(s, nil, "correct horse battery staple", ticket(), func(_ context.Context, k []byte) error { ready <- k; return nil }); err != nil {
 			t.Fatal(err)
 		}
 		if j := waitFor(t, a); j.State != StateSucceeded {
@@ -598,7 +598,7 @@ func TestAnAutomaticRunDerivesTheBundle(t *testing.T) {
 	a.SiteChains = fakeChains(nil)
 	s := settings("pve1")
 	s.SiteCA = c.root.pem()
-	if err := a.Apply(s, "correct horse battery staple", ticket(), func(_ context.Context, k []byte) error { ready <- k; return nil }); err != nil {
+	if err := a.Apply(s, nil, "correct horse battery staple", ticket(), func(_ context.Context, k []byte) error { ready <- k; return nil }); err != nil {
 		t.Fatal(err)
 	}
 	waitFor(t, a)
@@ -902,7 +902,7 @@ func TestAnUnattendedRunKeepsTheLastBundleThroughAChainFault(t *testing.T) {
 	a.SiteChains = fakeChains(map[string][]*x509.Certificate{"ghcr.io": good})
 	s := settings("pve1")
 	s.SiteCA = c.root.pem()
-	if err := a.Apply(s, "correct horse battery staple", ticket(), func(_ context.Context, k []byte) error { ready <- k; return nil }); err != nil {
+	if err := a.Apply(s, nil, "correct horse battery staple", ticket(), func(_ context.Context, k []byte) error { ready <- k; return nil }); err != nil {
 		t.Fatal(err)
 	}
 	waitFor(t, a)
@@ -1003,7 +1003,7 @@ func TestAFailedApplyNamesTheNodeAndTheHostOfARejectedCertificate(t *testing.T) 
 			`[talos] controller failed {"controller": "security.TUFTrustedRootController", "error": "Get \"https://tuf-repo-cdn.sigstore.dev/root.json\": tls: failed to verify certificate: x509: certificate signed by unknown authority"}`,
 		}}, nil
 	}
-	if err := a.Apply(settings("fail"), "correct horse battery staple", ticket(), func(context.Context, []byte) error { return nil }); err != nil {
+	if err := a.Apply(settings("fail"), nil, "correct horse battery staple", ticket(), func(context.Context, []byte) error { return nil }); err != nil {
 		t.Fatal(err)
 	}
 	j := waitFor(t, a)
@@ -1028,7 +1028,7 @@ func TestAFailedApplyNamesTheRootTheRejectedChainEndsAt(t *testing.T) {
 			`[talos] controller failed {"controller": "security.TUFTrustedRootController", "error": "Get \"https://tuf-repo-cdn.sigstore.dev/root.json\": tls: failed to verify certificate: x509: certificate signed by unknown authority"}`,
 		}}, nil
 	}
-	if err := a.Apply(settings("fail"), "correct horse battery staple", ticket(), func(context.Context, []byte) error { return nil }); err != nil {
+	if err := a.Apply(settings("fail"), nil, "correct horse battery staple", ticket(), func(context.Context, []byte) error { return nil }); err != nil {
 		t.Fatal(err)
 	}
 	j := waitFor(t, a)
@@ -1091,7 +1091,7 @@ func TestASaveThatKeepsTheSiteCAGoesOnPastAChainFault(t *testing.T) {
 	a.SiteChains = fakeChains(map[string][]*x509.Certificate{"ghcr.io": good})
 	apply := func(s *Settings) *JobView {
 		t.Helper()
-		if err := a.Apply(s, "correct horse battery staple", ticket(), func(_ context.Context, k []byte) error { ready <- k; return nil }); err != nil {
+		if err := a.Apply(s, nil, "correct horse battery staple", ticket(), func(_ context.Context, k []byte) error { ready <- k; return nil }); err != nil {
 			t.Fatal(err)
 		}
 		j := waitFor(t, a)
@@ -1135,14 +1135,14 @@ func TestASaveThatChangesTheSiteCARefusesAChainFault(t *testing.T) {
 	a.SiteChains = missing
 	first := settings("pve1")
 	first.SiteCA = c.root.pem()
-	if err := a.Apply(first, "correct horse battery staple", ticket(), func(context.Context, []byte) error { return nil }); err == nil || err.Error() != fault {
+	if err := a.Apply(first, nil, "correct horse battery staple", ticket(), func(context.Context, []byte) error { return nil }); err == nil || err.Error() != fault {
 		t.Errorf("a first save gave %v", err)
 	}
 
 	a.SiteChains = fakeChains(nil)
 	other := settings("pve1")
 	other.SiteCA = newTestRoot(t, "Other Root").pem()
-	if err := a.Apply(other, "correct horse battery staple", ticket(), func(_ context.Context, k []byte) error { ready <- k; return nil }); err != nil {
+	if err := a.Apply(other, nil, "correct horse battery staple", ticket(), func(_ context.Context, k []byte) error { ready <- k; return nil }); err != nil {
 		t.Fatal(err)
 	}
 	waitFor(t, a)
@@ -1153,7 +1153,7 @@ func TestASaveThatChangesTheSiteCARefusesAChainFault(t *testing.T) {
 	if got := a.CheckSite(t.Context(), changed); !slices.Equal(got.Errors, []string{fault}) || len(got.Warnings) != 0 {
 		t.Errorf("the live check gave errors %q and warnings %q", got.Errors, got.Warnings)
 	}
-	if err := a.Apply(changed, "correct horse battery staple", ticket(), func(context.Context, []byte) error { return nil }); err == nil || err.Error() != fault {
+	if err := a.Apply(changed, nil, "correct horse battery staple", ticket(), func(context.Context, []byte) error { return nil }); err == nil || err.Error() != fault {
 		t.Errorf("a changed Site CA gave %v", err)
 	}
 }
@@ -1382,7 +1382,7 @@ func TestSiteCheckHandsOverTheMissingRootWithAWarning(t *testing.T) {
 	a.SiteChains = fakeChains(map[string][]*x509.Certificate{"ghcr.io": certs(c.leaf, c.intermediate)})
 	s := settings("pve1")
 	s.SiteCA = c.root.pem()
-	if err := a.Apply(s, "correct horse battery staple", ticket(), func(_ context.Context, k []byte) error { ready <- k; return nil }); err != nil {
+	if err := a.Apply(s, nil, "correct horse battery staple", ticket(), func(_ context.Context, k []byte) error { ready <- k; return nil }); err != nil {
 		t.Fatal(err)
 	}
 	if j := waitFor(t, a); j.State != StateSucceeded {

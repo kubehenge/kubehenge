@@ -177,7 +177,7 @@ func tofuCalls(t *testing.T, a *Appliance) [][]string {
 // notOffered are the module's variables the appliance does not set.
 var notOffered = []string{
 	"cluster_name", "cpu_type", "management_pool", "node_cores", "node_cpu_units", "node_disk_gb", "node_memory_mb",
-	"node_memory_min_mb", "provider_images", "provider_manifests", "proxmox_api_token", "proxmox_apply_endpoint",
+	"node_memory_min_mb", "provider_images", "provider_manifests", "proxmox_api_token",
 	"template_pool", "version_overrides", "watch", "workload_pool",
 }
 
@@ -215,7 +215,7 @@ func TestTofuAddressesNameTheRootConfig(t *testing.T) {
 		t.Run(fmt.Sprintf("delete volume %v", deleteVolume), func(t *testing.T) {
 			t.Parallel()
 			a, ready := newAppliance(t)
-			if err := a.Apply(settings("pve1"), "correct horse battery staple", ticket(), func(_ context.Context, k []byte) error { ready <- k; return nil }); err != nil {
+			if err := a.Apply(settings("pve1"), nil, "correct horse battery staple", ticket(), func(_ context.Context, k []byte) error { ready <- k; return nil }); err != nil {
 				t.Fatal(err)
 			}
 			waitFor(t, a)
@@ -253,7 +253,7 @@ func TestTofuAddressesNameTheRootConfig(t *testing.T) {
 func TestRemovingAPartMadeClusterAppliesNothing(t *testing.T) {
 	t.Parallel()
 	a, ready := newAppliance(t)
-	if err := a.Apply(settings("pve1"), "correct horse battery staple", ticket(), func(_ context.Context, k []byte) error { ready <- k; return nil }); err != nil {
+	if err := a.Apply(settings("pve1"), nil, "correct horse battery staple", ticket(), func(_ context.Context, k []byte) error { ready <- k; return nil }); err != nil {
 		t.Fatal(err)
 	}
 	waitFor(t, a)

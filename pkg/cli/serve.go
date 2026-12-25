@@ -27,6 +27,7 @@ import (
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/log"
 
 	"github.com/kubehenge/kubehenge/pkg/acme"
 	"github.com/kubehenge/kubehenge/pkg/appliance"
@@ -340,11 +341,24 @@ func managementKube(cfg *rest.Config) (client.Client, error) {
 }
 
 func newClient(cfg *rest.Config, scheme *runtime.Scheme) (client.Client, error) {
+	cfg = rest.CopyConfig(cfg)
+	cfg.WarningHandlerWithContext = ui.WarningHandler{Otherwise: log.NewKubeAPIWarningLogger(log.KubeAPIWarningLoggerOptions{})}
 	c, err := client.New(cfg, client.Options{Scheme: scheme})
 	if err != nil {
 		return nil, fmt.Errorf("a client of the management cluster: %w", err)
 	}
 	return c, nil
+}
+
+// useAccounts lets the appliance ask Proxmox VE through the interface's accounts, as the user.
+func useAccounts(a *appliance.Appliance, accounts ui.Accounts) {
+	if accounts == nil {
+		return
+	}
+	a.NextID = accounts.NextID
+	if reads, ok := accounts.(appliance.NodeReads); ok {
+		a.Reads = reads
+	}
 }
 
 // readProxmoxCA reads the CA the appliance needs, which the management cluster verifies the API with.
@@ -373,9 +387,7 @@ func (o *serveOptions) setUpAppliance(conn *pve.Config) error {
 		return fmt.Errorf("the saved Proxmox VE fallbacks: %w", err)
 	}
 	a.InterfaceKubeconfig = appliance.InterfaceKubeconfig
-	if s.Accounts != nil {
-		a.NextID = s.Accounts.NextID
-	}
+	useAccounts(a, s.Accounts)
 	a.Talos = &provisioner.ManagementTalos{}
 	a.TalosLogs, a.SiteChains = provisioner.DialTalosLogs, a.DialChain
 	if err = a.CleanUp(); err != nil {

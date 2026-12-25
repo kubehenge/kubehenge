@@ -100,7 +100,7 @@ func (s *Server) datacenterFirewall(w http.ResponseWriter, r *http.Request, u us
 	case reach.Enabled:
 		writeJSON(w, http.StatusOK, datacenterFirewallView{State: "on"})
 	default:
-		writeJSON(w, http.StatusOK, datacenterFirewallView{State: "off"})
+		writeJSON(w, http.StatusOK, datacenterFirewallView{State: switchedOff})
 	}
 }
 

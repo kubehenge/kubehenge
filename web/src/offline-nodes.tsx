@@ -69,8 +69,8 @@ export function unreachableProblem(node: string, reason: string, clusters?: read
     severity: "error",
     title: `${node} not answering`,
     subject: node,
-    detail: reason,
-    remedy: cert ? "Run this on the node:" : `Check that ${node} answers the other nodes.`,
+    detail: cert ? "Proxmox VE cannot verify its certificate." : reason,
+    remedy: cert ? `Run this on ${node}:` : `Check that ${node} answers the other nodes.`,
     ...(cert ? { command: nodeCommand } : {}),
     ...(clusters === undefined ? {} : { scope: <HostClusters node={node} clusters={clusters} /> }),
   };

@@ -138,13 +138,15 @@ export function oidcProviders(v: unknown): OIDCProvider[] {
 interface Entry {
   key: number;
   provider: OIDCProvider;
+  added: boolean;
   // scopes as typed, which parsing on every keystroke would rob of its commas and spaces.
   scopesText: string;
 }
 
 let nextKey = 0;
-const entry = (provider: OIDCProvider): Entry => ({
+const entry = (provider: OIDCProvider, added = false): Entry => ({
   key: nextKey++,
+  added,
   provider,
   scopesText: (provider.scopes ?? []).join(", "),
 });
@@ -159,8 +161,8 @@ export const parseScopes = (scopes: string): string[] =>
  * OIDCProviders edits a list of identity providers. It starts from initial. Each entry keeps its
  * key while those before it are removed, so its inputs keep their contents and focus. Fixed, the
  * providers can only be removed: a changed or added one would be one of the user's own, which
- * needs Sys.Modify on the pool. A field shows its problem once it was edited, or every field once
- * the user tried to go on (showAll), as Proxmox VE's forms do.
+ * needs Sys.Modify on the pool. A field of a provider added here shows its problem once it was
+ * edited, or every field once the user tried to go on (showAll), as Proxmox VE's forms do.
  */
 export function OIDCProviders({
   initial,
@@ -199,10 +201,10 @@ export function OIDCProviders({
   return (
     <div className="providers">
       {value.length === 0 && <p className="muted">No identity providers</p>}
-      {entries.map(({ key, provider: x, scopesText }, i) => {
+      {entries.map(({ key, added: isNew, provider: x, scopesText }, i) => {
         const error = (k: ProviderField): string | undefined => {
           const found = problems[i]?.[k];
-          return found !== undefined && (showAll || edited.has(`${key}.${k}`)) ? found : undefined;
+          return found !== undefined && (showAll || !isNew || edited.has(`${key}.${k}`)) ? found : undefined;
         };
         return (
           <fieldset key={key} ref={key === added ? revealed : undefined} className="group">
@@ -296,7 +298,7 @@ export function OIDCProviders({
           disabled={fixed}
           aria-describedby={fixed ? fixedHint : undefined}
           onClick={() => {
-            const fresh = entry({ issuerURL: "", clientID: "" });
+            const fresh = entry({ issuerURL: "", clientID: "" }, true);
             setAdded(fresh.key);
             change([...entries, fresh]);
           }}

@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -251,6 +252,10 @@ type Member struct {
 	Memory int64   `json:"mem"`
 	MaxMem int64   `json:"maxmem"`
 	Uptime int64   `json:"uptime"`
+	// MaxDisk is the size of the boot disk in bytes. Proxmox VE does not tell how full a VM's is.
+	MaxDisk int64 `json:"maxdisk"`
+	// Pool is set by VMs, which lists every pool's guests.
+	Pool string `json:"pool"`
 	// Down is set by Templates on a member whose node is not online. Its configuration cannot be
 	// read then, so its name and whether it is a template may be missing.
 	Down bool `json:"-"`
@@ -463,6 +468,29 @@ func (a *Accounts) Storages(ctx context.Context, t *Ticket) ([]Storage, error) {
 		configs = nil
 	}
 	return StoragesOf(res, configs), nil
+}
+
+// ClusterMembersPath is the cluster's own list of members. Proxmox VE's `src/PVE/API2/ClusterConfig.pm`
+// registers it as `nodes`, checks `Sys.Audit` on `/`, and builds it from the nodelist of
+// `corosync.conf`. `pvecm delnode` takes a node out of that list, while its VMs stay in the
+// resource list until their configuration files are removed.
+const ClusterMembersPath = "/cluster/config/nodes"
+
+// ClusterMembers lists the nodes of the Proxmox VE cluster. A node outside a cluster has none, which
+// proves nothing about any node. Reading it needs Sys.Audit on /, and a user without it gets
+// ErrForbidden.
+func (a *Accounts) ClusterMembers(ctx context.Context, t *Ticket) ([]string, error) {
+	var res []struct {
+		Node string `json:"node"`
+	}
+	if err := a.get(ctx, t, ClusterMembersPath, &res); err != nil {
+		return nil, err
+	}
+	members := make([]string, len(res))
+	for i, m := range res {
+		members[i] = m.Node
+	}
+	return members, nil
 }
 
 // Nodes lists the nodes the user may see.
@@ -1034,22 +1062,18 @@ func (a *Accounts) BackupCovers(ctx context.Context, t *Ticket, vmid int) (bool,
 // since no other node can read its configuration. One whose configuration cannot be read is listed
 // with Unread set.
 func (a *Accounts) Templates(ctx context.Context, t *Ticket, pool string) ([]Member, error) {
-	var guests []struct {
-		Member
-
-		Pool string `json:"pool"`
-	}
 	// A pool's own member list leaves the tags out.
-	if err := a.get(ctx, t, "/cluster/resources?type=vm", &guests); err != nil {
+	guests, err := a.VMs(ctx, t)
+	if err != nil {
 		return nil, err
 	}
 	var list []Member
 	for i := range guests {
 		g := &guests[i]
-		if g.Type != "qemu" || g.Pool != pool {
+		if g.Pool != pool {
 			continue
 		}
-		m, ok, err := a.templateMember(ctx, t, &g.Member)
+		m, ok, err := a.templateMember(ctx, t, g)
 		if err != nil {
 			return nil, err
 		}
@@ -1092,6 +1116,15 @@ func (a *Accounts) templateMember(ctx context.Context, t *Ticket, g *Member) (Me
 	return *g, true, nil
 }
 
+// VMs lists every QEMU VM the user may see, of every pool, in one read.
+func (a *Accounts) VMs(ctx context.Context, t *Ticket) ([]Member, error) {
+	var guests []Member
+	if err := a.get(ctx, t, "/cluster/resources?type=vm", &guests); err != nil {
+		return nil, err
+	}
+	return slices.DeleteFunc(guests, func(m Member) bool { return m.Type != "qemu" }), nil
+}
+
 // PoolMembers lists a pool's VMs, without their tags.
 func (a *Accounts) PoolMembers(ctx context.Context, t *Ticket, pool string) ([]Member, error) {
 	var pools []struct {
@@ -1121,6 +1154,27 @@ func (a *Accounts) VMMACs(ctx context.Context, t *Ticket, node string, vmid int)
 		return nil, err
 	}
 	return cardMACs(textEntries(config)), nil
+}
+
+// diskKey matches the entries of a VM's configuration that hold a disk.
+var diskKey = regexp.MustCompile(`^((scsi|virtio|sata|ide)\d+|efidisk0|tpmstate0)$`)
+
+// VMDisks are the volumes of a VM's disks, as "storage:volume", from its configuration. CD-ROM
+// drives are left out.
+func (a *Accounts) VMDisks(ctx context.Context, t *Ticket, node string, vmid int) ([]string, error) {
+	var config map[string]any
+	if err := a.get(ctx, t, "/nodes/"+url.PathEscape(node)+"/qemu/"+strconv.Itoa(vmid)+"/config", &config); err != nil {
+		return nil, err
+	}
+	var disks []string
+	for key, entry := range textEntries(config) {
+		volume, _, _ := strings.Cut(entry, ",")
+		if diskKey.MatchString(key) && !strings.Contains(entry, "media=cdrom") && volume != "none" {
+			disks = append(disks, volume)
+		}
+	}
+	slices.Sort(disks)
+	return disks, nil
 }
 
 // cardMACs are the MAC addresses in the net entries of a VM's configuration, which read

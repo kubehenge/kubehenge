@@ -139,7 +139,7 @@ func TestABucketBackupARecreationStopsIsNoFailure(t *testing.T) {
 		backup <- serr
 	}()
 	<-stalling.entered
-	if err = a.RecreateManagement(t.Context(), taken.Name, passphrase, ticket(), func(context.Context, []byte) error { return nil }); err != nil {
+	if err = a.RecreateManagement(t.Context(), taken.Name, passphrase, nil, nil, ticket(), func(context.Context, []byte) error { return nil }); err != nil {
 		t.Fatal(err)
 	}
 	if j := waitFor(t, a); j.State != StateSucceeded {
@@ -166,7 +166,7 @@ func TestABackupARecoveryStopsIsNoFailure(t *testing.T) {
 	}
 	now = now.Add(volumeBackupEvery)
 	_, backup := backupHeld(t, a, vol)
-	if err = a.RecoverManagement(passphrase, ticket(), func(context.Context, []byte) error { return nil }); err != nil {
+	if err = a.RecoverManagement(passphrase, nil, nil, ticket(), func(context.Context, []byte) error { return nil }); err != nil {
 		t.Fatal(err)
 	}
 	if j := waitFor(t, a); j.State != StateSucceeded {

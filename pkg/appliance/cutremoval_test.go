@@ -12,7 +12,7 @@ import (
 func appliedForRemoval(t *testing.T) *Appliance {
 	t.Helper()
 	a, ready := newAppliance(t)
-	if err := a.Apply(settings("pve1"), testPassphrase, ticket(), func(_ context.Context, k []byte) error { ready <- k; return nil }); err != nil {
+	if err := a.Apply(settings("pve1"), nil, testPassphrase, ticket(), func(_ context.Context, k []byte) error { ready <- k; return nil }); err != nil {
 		t.Fatal(err)
 	}
 	waitFor(t, a)
@@ -90,7 +90,7 @@ func TestApplyWaitsForAnUnfinishedRemoval(t *testing.T) {
 	if j := waitFor(t, a); j.State != StateFailed {
 		t.Fatalf("the destroy that was made to fail: %+v", j)
 	}
-	if err := a.Apply(settings("pve1"), testPassphrase, ticket(), func(context.Context, []byte) error { return nil }); !errors.Is(err, ErrRemovalUnfinished) {
+	if err := a.Apply(settings("pve1"), nil, testPassphrase, ticket(), func(context.Context, []byte) error { return nil }); !errors.Is(err, ErrRemovalUnfinished) {
 		t.Fatalf("apply after a removal that failed: %v", err)
 	}
 	if err := os.WriteFile(tfvars, good, 0o600); err != nil { //nolint:gosec // the test's own file

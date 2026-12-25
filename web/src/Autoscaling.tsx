@@ -279,6 +279,20 @@ export function freeMemory(c: Cluster, nodes: PveNode[]): number | undefined {
   return usable.reduce((sum, n) => sum + Math.max(0, (n.maxMemory ?? 0) - (n.memory ?? 0)), 0);
 }
 
+/** roomLine says what the cluster has left for more workers: free memory and node addresses. */
+export function roomLine(c: Cluster, nodes: PveNode[]): string | undefined {
+  const free = freeMemory(c, nodes);
+  const have = addressRoom(c);
+  // The control planes, each pool at its most and the one spare a rollout needs come first.
+  const taken = c.controlPlane.desired + 1 + c.workerPools.reduce((n, p) => n + poolMost(p), 0);
+  const parts = [
+    free === undefined ? "" : `${bytes(free)} memory free`,
+    have === undefined ? "" : `addresses for ${Math.max(0, have - taken)} more nodes`,
+  ].filter(Boolean);
+  const line = parts.join(", ");
+  return line === "" ? undefined : line.charAt(0).toUpperCase() + line.slice(1);
+}
+
 /** addedWorkers is how many more workers pool p of a changed cluster may run than it could before. */
 export function addedWorkers(before: Cluster, p: WorkerPool): number {
   const was = before.workerPools.find((x) => x.name === p.name);
@@ -420,7 +434,7 @@ export function usePveNodes(): PveNode[] {
 }
 
 const expanders = [
-  ["least-waste", "Least unused room"],
+  ["least-waste", "Tightest fit"],
   ["most-pods", "Most waiting pods"],
   ["random", "Random"],
 ] as const;
@@ -443,10 +457,13 @@ function settingsOf(v: unknown): Required<AutoscalerSettings> {
 /** autoscalerText sums up how the cluster autoscaler runs, for the Options view. */
 export function autoscalerText(c: Cluster): string {
   const s = settingsOf(c.variables["autoscaler"]);
-  const where = s.placement === "workload" ? "Control planes" : "Management cluster";
   const pools = c.workerPools.filter((p) => p.autoscaling).length;
-  const scaled = pools === 0 ? "no pools" : `${pools} ${pools === 1 ? "pool" : "pools"}`;
-  return `${where}, ${scaled}, down after ${s.scaleDownUnneededMinutes} min`;
+  // Only what is not the default follows the pools, so that a change of it still reads in a plan.
+  return [
+    pools === 0 ? "Off for every pool" : `On for ${pools} ${pools === 1 ? "pool" : "pools"}`,
+    ...(s.placement === "workload" ? ["runs on control planes"] : []),
+    ...(s.scaleDownUnneededMinutes === defaultMinutes ? [] : [`down after ${s.scaleDownUnneededMinutes} min`]),
+  ].join(", ");
 }
 
 function MinutesField({
@@ -678,6 +695,7 @@ export function ScaleDialog({
           </Fragment>
         );
       })}
+      <p className="hint">{roomLine(after, nodes)}</p>
       {(changed || c.paused === true) && Object.keys(invalid).length === 0 && renderChecks(after)}
       <ErrorBox message={error} />
     </Dialog>

@@ -42,7 +42,7 @@ describe("the pre-flight findings", () => {
     render(
       <PreflightFindings
         findings={{
-          errors: ["Not reachable through the cluster: pve3 (HTTP 596). Run `pvecm updatecerts --force` there."],
+          errors: ["Not answering through the cluster: pve3 (HTTP 596). Run `pvecm updatecerts --force` there."],
           warnings: ["Run `qm unlock 100` first."],
         }}
       />,

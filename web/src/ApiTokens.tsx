@@ -76,7 +76,12 @@ export function ApiTokens({ embedded = false }: { embedded?: boolean }): JSX.Ele
                   </div>
                 )}
                 <div className={data.tokens.length === 0 ? "state-row" : "actions"}>
-                  {data.tokens.length === 0 && <span>No tokens yet</span>}
+                  {data.tokens.length === 0 && (
+                    <>
+                      <span>No tokens yet</span>
+                      <span className="muted">For scripts and CI</span>
+                    </>
+                  )}
                   <button
                     type="button"
                     className="primary"
@@ -187,7 +192,7 @@ function CreateDialog({ onClose, onMade }: { onClose: () => void; onMade: (t: Cr
       <label className="check">
         <input type="checkbox" checked={separate} onChange={(e) => setSeparate(e.target.checked)} /> Separate privileges
       </label>
-      {separate && <p className="muted">Holds none until granted in Proxmox VE.</p>}
+      {separate && <p className="muted">Starts with no rights. Grant them in Proxmox VE.</p>}
       <ErrorBox message={error} />
     </Dialog>
   );

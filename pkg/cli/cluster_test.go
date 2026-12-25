@@ -146,6 +146,10 @@ func (f *fakeClusterAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "GET /api/clusters/clusters/web/kubeconfig":
 		_, _ = io.WriteString(w, "apiVersion: v1\nkind: Config\n")
 	case "PATCH /api/clusters/clusters/web", "DELETE /api/clusters/clusters/web":
+		if strings.Contains(string(body), `"md-0":0`) {
+			_, _ = io.WriteString(w, `{"warnings":["Removes every worker. Pods stay pending until one is added.","The forge is reached directly."]}`)
+			return
+		}
 		_, _ = io.WriteString(w, `{}`)
 	case "POST /api/clusters/clusters/web/etcd-defrag":
 		w.WriteHeader(http.StatusAccepted)
@@ -213,7 +217,8 @@ func TestClusterScaleToNoWorkersWarns(t *testing.T) {
 	srv := httptest.NewServer(&fakeClusterAPI{})
 	t.Cleanup(srv.Close)
 	out, errOut, err := runClusterStreams(t, srv.URL, "dev@pve!ci=secret", "scale", "web", "--workers", "md-0=0")
-	if err != nil || !strings.HasPrefix(errOut, "warning: Removes every worker.") || out != "cluster web changed\n" {
+	const warned = "Warning: Removes every worker. Pods stay pending until one is added.\nWarning: The forge is reached directly.\n"
+	if err != nil || errOut != warned || out != "cluster web changed\n" {
 		t.Errorf("scale to none = %q, %q, %v", out, errOut, err)
 	}
 }

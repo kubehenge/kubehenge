@@ -223,7 +223,7 @@ describe("a cluster's GitOps options", () => {
     const user = userEvent.setup({ delay: null });
     render(<App />);
     await user.click(await screen.findByRole("button", { name: "Edit GitOps" }));
-    const dialog = screen.getByRole("form", { name: "Edit GitOps" });
+    const dialog = screen.getByRole("dialog", { name: "Edit GitOps" });
     await expect(within(dialog).findByText("Accepted")).resolves.toBeInTheDocument();
 
     await user.click(within(dialog).getByRole("button", { name: "New key" }));
@@ -252,11 +252,11 @@ describe("a cluster's GitOps options", () => {
 
     await expect(
       screen.findByRole("cell", {
-        name: /^Flux from ssh:\/\/git@git\.example\.org\/platform\/clusters\.git \(main\)/u,
+        name: /Flux from ssh:\/\/git@git\.example\.org\/platform\/clusters\.git \(main\)/u,
       }),
     ).resolves.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Edit GitOps" }));
-    const dialog = screen.getByRole("form", { name: "Edit GitOps" });
+    const dialog = screen.getByRole("dialog", { name: "Edit GitOps" });
     expect(within(dialog).getByLabelText("Deploy key")).toHaveTextContent(
       "ssh-ed25519 AAAAC3Nza kubehenge clusters/web",
     );
@@ -274,7 +274,7 @@ describe("a cluster's GitOps options", () => {
     await expect(within(dialog).findByRole("group", { name: "Repository token" })).resolves.toBeInTheDocument();
     await user.selectOptions(within(dialog).getByLabelText("Access"), "deployKey");
     await user.click(save);
-    await waitFor(() => expect(screen.queryByRole("form")).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     await applyStaged(user);
     expect(calls.find((c) => c.key === "PATCH /api/clusters/clusters/web")?.body).toStrictEqual({
       variables: {
@@ -305,7 +305,7 @@ describe("a cluster's GitOps options", () => {
     render(<App />);
 
     await user.click(await screen.findByRole("button", { name: "Edit GitOps" }));
-    const dialog = screen.getByRole("form", { name: "Edit GitOps" });
+    const dialog = screen.getByRole("dialog", { name: "Edit GitOps" });
     expect(within(dialog).getByLabelText("Deploy key")).toBeInTheDocument();
     await user.clear(within(dialog).getByLabelText("URL"));
     await user.type(within(dialog).getByLabelText("URL"), "ssh://git@git.example.org/other.git");
@@ -325,13 +325,13 @@ describe("a cluster's GitOps options", () => {
     render(<App />);
 
     await user.click(await screen.findByRole("button", { name: "Edit GitOps" }));
-    const dialog = screen.getByRole("form", { name: "Edit GitOps" });
+    const dialog = screen.getByRole("dialog", { name: "Edit GitOps" });
     expect(within(dialog).getByLabelText("URL")).toBeDisabled();
     expect(within(dialog).getByRole("option", { name: "Argo CD (recommended)" })).toBeDisabled();
     expect(within(dialog).getByText(/needs Sys.Modify/u)).toBeInTheDocument();
     await user.selectOptions(within(dialog).getByLabelText("GitOps"), "");
     await user.click(within(dialog).getByRole("button", { name: "Add to plan" }));
-    await waitFor(() => expect(screen.queryByRole("form")).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     await applyStaged(user);
     expect(calls.find((c) => c.key === "PATCH /api/clusters/clusters/web")?.body).toMatchObject({
       variables: { gitops: { enabled: false, engine: "flux" } },

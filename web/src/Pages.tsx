@@ -204,20 +204,18 @@ const notFound = "Page not found";
 function NoPage({ title = notFound, children }: { title?: string; children?: ReactNode }): JSX.Element {
   const path = usePath();
   return (
-    <section className="panel">
-      <div className="toolbar">
-        <h2>{title}</h2>
-      </div>
-      <p className="pad">
+    <section className="panel no-page">
+      <h2>{title}</h2>
+      <p>
         {children ?? (
           <>
             Nothing at <code>{path}</code>.
           </>
         )}
       </p>
-      <p className="pad">
-        <Link to="/">Go to clusters</Link>
-      </p>
+      <Link className="button primary" to="/">
+        Go to clusters
+      </Link>
     </section>
   );
 }
