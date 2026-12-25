@@ -217,6 +217,30 @@ dist: web gateway-api capi-operator-chart
 		appliance/install.sh > dist/install.sh
 	cd dist && sha256sum install.sh >> kubehenge_$(VERSION)_SHA256SUMS
 
+# The command line for a person's own computer, one archive per system, added to the checksums
+# `make dist` wrote. Run after dist. Times and modes are fixed, so the same binary packs the same.
+CLIENT_PLATFORMS := linux/arm64 windows/amd64 windows/arm64 darwin/amd64 darwin/arm64
+.PHONY: client
+client: web gateway-api
+	rm -rf dist/client dist/kubehenge-cli_*
+	set -e; for p in $(CLIENT_PLATFORMS); do \
+		os=$${p%/*}; name=kubehenge-cli_$(VERSION)_$${os}_$${p#*/}; dir=dist/client/$$name; \
+		exe=kubehenge; [ $$os != windows ] || exe=kubehenge.exe; \
+		CGO_ENABLED=0 GOOS=$$os GOARCH=$${p#*/} go build -trimpath -ldflags='$(RELEASE_LDFLAGS)' -o $$dir/$$exe ./cmd/kubehenge; \
+		cp LICENSE $$dir/; chmod 644 $$dir/LICENSE; chmod 755 $$dir/$$exe; TZ=UTC touch -t 198001010000 $$dir/*; \
+		if [ $$os = windows ]; then file=$$name.zip; (cd $$dir && TZ=UTC zip -q -X ../../$$file LICENSE $$exe); \
+		else file=$$name.tar.gz; tar -cf - --owner=0 --group=0 -C $$dir LICENSE $$exe | gzip -n > dist/$$file; fi; \
+		(cd dist && sha256sum $$file >> kubehenge_$(VERSION)_SHA256SUMS); \
+	done
+	rm -rf dist/client
+
+# Compiles the command line for the systems its archives add, one architecture each. The Go lint
+# compiles windows/amd64 and linux/amd64.
+CLIENT_CHECKS := linux/arm64 windows/arm64 darwin/arm64
+.PHONY: lint-client
+lint-client:
+	set -e; for p in $(CLIENT_CHECKS); do CGO_ENABLED=0 GOOS=$${p%/*} GOARCH=$${p#*/} go build -o /dev/null ./cmd/kubehenge; done
+
 # Pins the RKE2, k3s and Talos releases published since (pkg/provisioner/releasepins.txt), so that
 # clusters may run them. GH_TOKEN, when set, reads GitHub's API with a higher rate limit.
 .PHONY: release-pins
@@ -279,7 +303,7 @@ verify-talos-pins: web gateway-api
 # own, as git lists them.
 # CI runs the Go analysis and the rest on separate runners, so `lint-other` is everything but Go.
 .PHONY: lint
-lint: lint-go lint-gopls lint-other
+lint: lint-go lint-client lint-gopls lint-other
 
 .PHONY: lint-other
 lint-other: lint-web lint-tofu lint-helm lint-shell lint-actions lint-yaml lint-markdown lint-changelog lint-docker lint-typos lint-renovate

@@ -276,12 +276,12 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
 
   # The images, pushed to ghcr.io, and the appliance archive, whose chart runs the controller image
-  # by digest, with install.sh and the index to sign.
+  # by digest, with install.sh, the command line's archives and the index to sign.
   build:
     name: build
     needs: [gate, test]
     runs-on: ubuntu-26.04
-    timeout-minutes: 45
+    timeout-minutes: 60
     permissions:
       contents: read # Reads the tagged source and the previous release's index.
       packages: write # Pushes the controller's and the providers' images.
@@ -331,7 +331,7 @@ jobs:
             tail -n 1)
           digest proxmox-csi "$PROXMOX_CSI_REPOSITORY" "$printed"
 
-      - name: Appliance archive and index
+      - name: Archives and index
         env:
           CONTROLLER: ${{ steps.images.outputs.controller }}
           GH_TOKEN: ${{ github.token }}
@@ -339,6 +339,7 @@ jobs:
         run: |
           set -eu
           make dist VERSION="$VERSION" CONTROLLER_IMAGE="$CONTROLLER_REPOSITORY@$CONTROLLER"
+          make client VERSION="$VERSION"
           previous=
           if gh release view --json tagName >/dev/null 2>&1; then
             gh release download --pattern index.json --pattern index.json.sig \
@@ -354,6 +355,7 @@ jobs:
           path: |
             dist/kubehenge_${{ env.VERSION }}_linux_amd64.tar.gz
             dist/kubehenge_${{ env.VERSION }}_SHA256SUMS
+            dist/kubehenge-cli_${{ env.VERSION }}_*
             dist/install.sh
             dist/index.json
           if-no-files-found: error
@@ -404,7 +406,7 @@ jobs:
           retention-days: 1
           overwrite: true
 
-  # SPDX SBOMs of the archive and of each image, each checked to list what ships (scripts/sbom.sh).
+  # SPDX SBOMs of the appliance's archive, of the command line's archives together and of each image, each checked to list what ships (scripts/sbom.sh).
   sbom:
     name: sbom
     needs: [gate, build]
@@ -443,6 +445,8 @@ jobs:
           mkdir sbom
           scripts/sbom.sh archive "dist/kubehenge_${VERSION}_linux_amd64.tar.gz" "$VERSION" \
             "sbom/kubehenge_${VERSION}_linux_amd64.spdx.json"
+          scripts/sbom.sh client "$VERSION" "sbom/kubehenge-cli_${VERSION}.spdx.json" \
+            "dist/kubehenge-cli_${VERSION}_"*
           scripts/sbom.sh image "$CONTROLLER_REPOSITORY@$CONTROLLER" \
             github.com/kubehenge/kubehenge sbom/kubehenge.spdx.json
           scripts/sbom.sh image "$CAPMOX_REPOSITORY@$CAPMOX" \
@@ -532,17 +536,25 @@ jobs:
         with:
           subject-path: |
             dist/kubehenge_${{ env.VERSION }}_linux_amd64.tar.gz
+            dist/kubehenge-cli_${{ env.VERSION }}_*
             dist/kubehenge_${{ env.VERSION }}_SHA256SUMS
             dist/install.sh
             dist/index.json
             dist/index.json.sig
             sbom/kubehenge_${{ env.VERSION }}_linux_amd64.spdx.json
+            sbom/kubehenge-cli_${{ env.VERSION }}.spdx.json
       - name: SBOM of the archive
         id: sbom
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           subject-path: dist/kubehenge_${{ env.VERSION }}_linux_amd64.tar.gz
           sbom-path: sbom/kubehenge_${{ env.VERSION }}_linux_amd64.spdx.json
+      - name: SBOM of the command line's archives
+        id: client-sbom
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: dist/kubehenge-cli_${{ env.VERSION }}_*
+          sbom-path: sbom/kubehenge-cli_${{ env.VERSION }}.spdx.json
 
       - name: Provenance of the controller image
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
@@ -605,15 +617,16 @@ jobs:
         env:
           PROVENANCE: ${{ steps.provenance.outputs.bundle-path }}
           SBOM: ${{ steps.sbom.outputs.bundle-path }}
+          CLIENT_SBOM: ${{ steps.client-sbom.outputs.bundle-path }}
         run: |
           set -eu
           mkdir attestations
           bundle="attestations/kubehenge_${VERSION}.intoto.jsonl"
-          cat "$PROVENANCE" "$SBOM" > "$bundle"
+          cat "$PROVENANCE" "$SBOM" "$CLIENT_SBOM" > "$bundle"
           lines=$(wc -l < "$bundle")
           fail() { echo "::error::$*"; exit 1; }
-          [ "$lines" -eq 2 ] ||
-            fail "expected one provenance and one SBOM attestation, found $lines lines"
+          [ "$lines" -eq 3 ] ||
+            fail "expected one provenance and two SBOM attestations, found $lines lines"
           jq -e '.dsseEnvelope.payload | @base64d | fromjson
             | .predicateType == "https://slsa.dev/provenance/v1"' "$PROVENANCE" > /dev/null ||
             fail "$PROVENANCE is not SLSA provenance"
