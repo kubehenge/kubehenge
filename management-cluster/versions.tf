@@ -200,13 +200,9 @@ locals {
     tests = "./pkg/proxmox/goproxmox/ ./internal/service/vmservice/ ./internal/inject/"
   }
 
-  # The Add-on Provider for Helm creates a cluster's HelmReleaseProxy under a generated name and
-  # looks for it in its cache on the next reconcile, which its own status patch starts at once; when
-  # the cache lags, that reconcile creates a second one, and from then on every reconcile of the
-  # HelmChartProxy fails and its changes never reach the release. scripts/helm-addon-patches waits
-  # after the create until the cache has it, and pins each chart by the digest a HelmChartProxy's
-  # version carries after an @: an OCI chart is pulled by it, and an HTTP repository's archive is
-  # checked against it. Built as capmox's is; it applies only while the provider is at `release`.
+  # scripts/helm-addon-patches pins each chart by the digest a HelmChartProxy's version carries
+  # after an @: an OCI chart is pulled by it, and an HTTP repository's archive is checked against
+  # it. Built as capmox's is. It applies only while the provider is at `release`.
   helm_addon_build = {
     upstream = "kubernetes-sigs/cluster-api-addon-provider-helm"
     package  = "."
