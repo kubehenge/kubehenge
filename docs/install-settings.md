@@ -117,7 +117,6 @@ The weekly build runs in the management cluster with a user and API token of its
 | the storages of the downloaded images and the cloud-init ISO (Talos image and Cloud-init images in the setup, unless the module names others) | `Datastore.Allocate`, `Datastore.AllocateTemplate`, `Datastore.Audit` | downloading the node OS's cloud image and uploading the ISO, and deleting both afterwards |
 | the template disks' storage, also when it is one of those | `Datastore.AllocateSpace`, `Datastore.Audit` | the templates' disks. `Datastore.Allocate` does not include `Datastore.AllocateSpace` |
 | `/nodes/<node>` the builds run on | `Sys.AccessNetwork`, `Sys.Audit` | Proxmox VE's download of the image |
-| `/sdn/zones/localnetwork/<bridge>`, or `/sdn/zones/<zone>/<vnet>` for a VNet | `PVESDNUser` | attaching the VM that prepares an image |
 | `/`, and `/nodes` propagated | `Sys.Audit` | reading the cluster's resources and the nodes' storages |
 
 ### Remaining gaps
@@ -298,7 +297,7 @@ Every 6 hours the appliance puts an etcd snapshot there, encrypted with the stat
 
 On shared storage (Ceph RBD, NFS, shared LVM) the volume follows the management VM that serves it. On node-local storage (directory, LVM, LVM-thin, ZFS) it stays on the setup's first Proxmox VE node and attaches only during a backup or a recovery. The disk is detached the rest of the time, so Proxmox VE can migrate the management VMs and a node can go into maintenance. A backup needs one management VM on the disk's node.
 
-On node-local storage, or in a Proxmox VE cluster of one node, losing that node can lose the backup volume. The appliance's copy can go with it when the appliance runs there too. Only a [backup target](#backup-targets) survives that, so set one up as above. Setup, its check, Administration, Health and `kubehenge appliance etcd-backups` warn until one is set.
+On node-local storage, or in a Proxmox VE cluster of one node, losing that node can lose the backup volume. The appliance's copy can go with it when the appliance runs there too. Only a [backup target](#backup-targets) survives that, so set one up as above. Setup, its check, the management cluster's Health and `kubehenge appliance etcd-backups` warn until one is set.
 
 The appliance keeps a copy of the latest snapshot, its export and its key, up to 1 GiB in all. A copy over that cap is not made, and the last copy that fit stays. The disk warning names the copy once it reaches 80 % of its cap, or once the disk has no room for the next one.
 

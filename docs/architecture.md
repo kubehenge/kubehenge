@@ -1204,7 +1204,7 @@ Each cluster's **Activity** view lists what was done to that cluster, for everyo
 The management cluster's API server audits with the workload clusters' policy (`charts/kubehenge/files/audit-policy.yaml`), set through Talos's `KubeAuditPolicyConfig`. With `api_audit_log`, it writes those events to its output instead of a file on the node.
 
 - The interface follows each API server pod's log as it is written. After a restart it first reads the old container's last lines.
-- A stream that ends, or brings nothing for 5 minutes, opens again within a minute at the last line read.
+- A stream that ends, or brings nothing for 30 seconds, opens again within about 15 seconds at the last line read.
 - The interface warns when the kubelet rotated lines away before it read them.
 - It adds each create, change and deletion once, by its audit ID. A GitOps tool's or a script's service account counts as a person.
 - Nodes, the control plane's own users and the service accounts in the module's namespaces are left out. The interface's own changes are in its own record.
@@ -1540,7 +1540,7 @@ Pod and service ranges must stay clear of the nodes' network and of each other.
 
 Where the Proxmox VE cluster has several nodes, `kubehenge pve-proxy` runs as a sidecar beside the Cluster API provider, the cloud controller manager and the CSI plugin. It is a reverse proxy on a loopback address. It keeps a request's body (up to 1 MiB), so a write can go to the next address when the first gave no connection. Each call tries the first address, then each fallback, as Kubehenge's own calls do. The proxy holds no token, and the caller's `Authorization` header passes through. It refuses a listen address that is not loopback. The workload clusters' cloud controller manager gets the sidecar from the controller's own image. With one node, no sidecar runs and the pods call the one address directly.
 
-The management cluster's nodes can pull images through registry mirrors instead ([setup](install.md#network), Site). Registry mirrors cover images only. The Add-on Provider for Helm fetches every chart from its own repository, the cloud controller manager and CSI plugin included. A site without access to those hosts also needs [chart mirrors](clusters.md#mirroring-the-charts).
+The management cluster's nodes can pull images through registry mirrors instead ([setup](install.md#network), Company network). Registry mirrors cover images only. The Add-on Provider for Helm fetches every chart from its own repository, the cloud controller manager and CSI plugin included. A site without access to those hosts also needs [chart mirrors](clusters.md#mirroring-the-charts).
 
 A site without GitHub also needs a [release mirror](clusters.md#mirroring-the-releases) for RKE2 and k3s.
 

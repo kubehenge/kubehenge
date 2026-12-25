@@ -793,7 +793,7 @@ Each change is staged with the others. The API server holds it to the class's le
 
 **Timeouts…** sets how long a removed machine waits for its node's drain, its volumes' detach and the node's removal. It applies to the control plane or to one pool. An empty field takes the class's, shown beside it. 0 waits for ever.
 
-A new cluster sets them under **Node timeouts** in **General**. [upgrading.md](upgrading.md#what-holds-an-upgrade-back) says what each does.
+A new cluster sets them under **Node timeouts**, in the **Advanced** group of the **Machines** step. [upgrading.md](upgrading.md#what-holds-an-upgrade-back) says what each does.
 
 ### Labels and taints
 
@@ -1661,7 +1661,7 @@ The spec collects these by name, whatever labels they carry:
 
 | Secret | Why it is kept |
 | --- | --- |
-| `<name>.backup`, `<name>.dns01`, `<name>.gitops`, `<name>.oidc-client` | The credentials typed into the interface exist nowhere else. |
+| `<name>.backup`, `.dns01`, `.acme-eab`, `.bgp`, `.gitops`, `.oidc-client`, and the alert, remote write and external Alertmanager credentials | The credentials typed into the interface exist nowhere else. |
 | `<name>-gitops` | It holds the deploy key registered at the repository host. |
 | `<name>-backup-keys` | It decrypts the cluster's backups in the target. |
 | `<name>-encryption` | It decrypts the Secrets in a restored etcd (kubeadm). |
@@ -1674,6 +1674,8 @@ The spec collects these by name, whatever labels they carry:
 The providers use a Secret that exists when the control plane is created. `create --from` restores these before the Cluster.
 
 Anything labelled `kubehenge.dev/cluster-name: <name>`, ConfigMaps included, is kept too. A Secret is picked up within half a minute of its label.
+
+Log output credentials (`<name>.log-<output>`) are not collected by name, and nothing makes them again. Label each one `kubehenge.dev/cluster-name: <name>` to keep it. Otherwise type it in again after a rebuild.
 
 The controller makes the rest again. These are left out:
 
@@ -1763,7 +1765,7 @@ A copy the proxy refuses or that fails shows as a `VolumeCopyFailed` event on th
 
 Every cluster gives etcd a database limit and periodic compaction. At its limit etcd refuses every write while the API server still answers reads.
 
-The `etcd` variable sets the limit as `quotaGiB`, from 2 to 8 GiB, default 8. It can be raised, and lowered while every member's database stays under 60% of the new limit. Lowering needs a read of every member from the last 18 minutes. A change replaces the control-plane nodes one at a time. The wizard sets it under **etcd** on the Machines step, and Options under Maintenance changes it. With the CLI, `kubehenge cluster etcd set NAME --quota-gib 6`.
+The `etcd` variable sets the limit as `quotaGiB`, from 2 to 8 GiB, default 8. It can be raised, and lowered while every member's database stays under 60% of the new limit. Lowering needs a read of every member from the last 18 minutes. A change replaces the control-plane nodes one at a time. The wizard sets it in **Database limit (GiB)**, in the **Advanced** group of the Machines step, and Options under Maintenance changes it. With the CLI, `kubehenge cluster etcd set NAME --quota-gib 6`.
 
 Every ten minutes the controller reads each member's database size and the part in use. The **etcd size** section of the Backups view shows them with the limit. The Health view warns above 60 percent of the limit and when a member has a `NOSPACE` alarm. An `EtcdDatabaseLarge` event says the same.
 
@@ -2327,7 +2329,7 @@ kubectl -n clusters get secret prod-kubeconfig -o jsonpath='{.data.value}' | bas
 | `vmIDRange` | no | The VM IDs the cluster's VMs take, `start` and `end` both included, within 100 to 999999999. Unset, the cluster takes the site's **VM ID range**, else Proxmox VE's next free ID. Changing it replaces every node ([VM ID range](#vm-id-range)). Set in the wizard's **Machines** step or in **Options**. |
 | `storageClasses` | no | StorageClasses beside `proxmox`, each a `name` and a `storage` ([More StorageClasses](#more-storageclasses)). Set in the wizard's **Machines** step. |
 | `nodeNamePrefix` | no | What the names of the VMs and nodes start with in place of the cluster's name ([Node names](#node-names)). Empty by default, which takes the cluster's name. Changing it replaces every node. Set in the wizard's **General** step. |
-| `controlPlaneMachine`, `workerMachine` | no | `cores` (default 2), `memoryMiB` (a multiple of 8, default 4096 for the control plane and 6144 for workers, with the minimums [above](#machines)), `diskGiB` (default 30 for the control plane and 40 for workers, at least 20). A disk only grows. |
+| `controlPlaneMachine`, `workerMachine` | no | `cores` (default 2), `memoryMiB` (a multiple of 8, default 4096 for the control plane (5120 on kubeadm) and 6144 for workers, with the minimums [above](#machines)), `diskGiB` (default 30 for the control plane and 40 for workers, at least 20). A disk only grows. |
 | `cni` | kubeadm only | kubeadm: `cilium` or `calico`. RKE2: `canal` (default), `calico` or `cilium`. k3s and Talos: `flannel` (default), `cilium` or `calico`. The class refuses a change once the cluster exists. |
 | `nodeOS` | no | kubeadm, RKE2 and k3s: `family` and `release`, a node OS Kubehenge builds templates of ([templates.md](templates.md#node-oses)). Default AlmaLinux 10. `fips: true` boots the nodes in [FIPS mode](templates.md#fips-mode), on RKE2 with `cni` canal alone. kubeadm and k3s refuse it. Changing it replaces every node ([above](#change-settings)). |
 | `cis` | no | Harden the cluster to the CIS Kubernetes Benchmark ([above](#add-ons)). Default false. It may change from false to true, which replaces every node. The class refuses true to false. |
