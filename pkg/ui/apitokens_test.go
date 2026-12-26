@@ -51,6 +51,9 @@ func (f *fakeAccounts) DeleteToken(_ context.Context, t *pve.Ticket, userid, nam
 	if t.Token != "" || t.Username != userid {
 		return pve.ErrForbidden
 	}
+	if f.apiTokens == nil {
+		return nil
+	}
 	kept := f.apiTokens[userid][:0]
 	for _, k := range f.apiTokens[userid] {
 		if k.Name != name {

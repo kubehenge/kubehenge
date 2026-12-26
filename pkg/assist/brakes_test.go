@@ -99,7 +99,7 @@ func TestRaisingASwitchAgainKeepsTheBrakes(t *testing.T) {
 	}
 	forbidden := false
 	d := Decide(&Call{
-		Grant: &again, Action: actionDelete, Facts: &Facts{}, ReadOnly: map[string]bool{},
+		Grant: again, Action: actionDelete, Facts: &Facts{}, ReadOnly: map[string]bool{},
 		NoAllowed: &forbidden, Now: f.clock,
 	})
 	if d.Verdict != Delay {
