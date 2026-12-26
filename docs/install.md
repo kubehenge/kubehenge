@@ -442,7 +442,7 @@ If it fails, the page shows the error and the log, with the settings still fille
 
 ### After setup
 
-Back up the [appliance](install-settings.md#back-up-the-appliance) and the [management cluster's etcd](install-settings.md#back-up-the-management-clusters-etcd), and set up [notifications](install-settings.md#notifications). Patch nodes with [`ready-for-reboot`](upgrading.md#patching-proxmox-ve-nodes).
+Back up the [appliance](install-settings.md#back-up-the-appliance) and the [management cluster's etcd](install-settings.md#back-up-the-management-clusters-etcd), and set up [notifications](install-settings.md#notifications). Patch nodes with [`ready-for-reboot`](upgrading.md#patching-proxmox-ve-nodes). To let an AI assistant work with your clusters, see [assistants.md](assistants.md).
 
 ## Create the VM templates
 

@@ -1210,6 +1210,15 @@ The management cluster's API server audits with the workload clusters' policy (`
 - Nodes, the control plane's own users and the service accounts in the module's namespaces are left out. The interface's own changes are in its own record.
 - For this it may list pods and read their logs in `kube-system`.
 
+### AI assistants
+
+The interface serves AI assistants over MCP at `/mcp`, on its own listener. [assistants.md](assistants.md) is the user's guide.
+
+- **Endpoint.** Stateless Streamable HTTP. It checks `Host` and `Origin` against the appliance's names. A tool is a fixed method, path and body, served in process by the handlers the interface uses.
+- **Grants.** A key or a browser sign-in points at one grant: the person, a Proxmox VE API token of theirs, the switches and an end date. Neither works anywhere but `/mcp`. Browser sign-in is a small OAuth 2.1 server in the interface, offered under an `https` public address with no path.
+- **Store.** Grants and requests are in one sealed file, its key on a volume that backups leave out. Only hashes of keys and tokens are kept. A counter in the management cluster catches an older file, and every grant then ends.
+- **Queue.** A change that needs approval, or that the brakes delay, waits as a request with the identity and version of every object its preview read. The whole check runs again at the moment of acting. An approved change runs with the approver's rights, an allowed or delayed one with the grant's.
+
 ### Headlamp in the appliance
 
 One Headlamp serves the clusters of the interface's namespaces on port 8443, behind the interface's sign-in.

@@ -123,6 +123,7 @@ Build the VM templates clusters are cloned from (**Administration**, **Templates
 | --- | --- |
 | [Installing](docs/install.md) | requirements, the appliance, the management cluster |
 | [Clusters](docs/clusters.md) | creating, scaling, upgrading and deleting clusters, add-ons, permissions |
+| [AI assistants](docs/assistants.md) | connecting, limiting, approving and stopping assistants |
 | [Upgrading](docs/upgrading.md) | the appliance, the management cluster and the clusters |
 | [Uninstalling](docs/uninstalling.md) | removing clusters, the management cluster and the appliance |
 | [Troubleshooting](docs/troubleshooting.md) | logs and the common failures |
