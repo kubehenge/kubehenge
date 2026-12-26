@@ -1220,7 +1220,7 @@ The sections below cover the add-ons and sign-in.
 - **Pod security:** choose the level Pod Security Admission and Kyverno each enforce.
   - On a cluster hardened to the CIS benchmark, Pod Security Admission's stays `restricted`.
   - A new Pod Security Admission level replaces the control-plane nodes one at a time. Switching Kyverno off uninstalls its policies, then Kyverno.
-  - A change that starts to enforce `restricted` through Pod Security Admission warns of the running pods it would refuse, in **Review plan** and in `kubectl`. It is not refused. Where the cluster cannot be asked, the warning is that running pods were not checked.
+  - A change that makes Pod Security Admission's level stricter warns of the running pods it would refuse, in **Review plan** and in `kubectl`. It is not refused. Where the cluster cannot be asked, the warning is that running pods were not checked.
 - **Identity providers:** change them.
   - Saving replaces the control-plane nodes one at a time, as any change of the API server's configuration does.
   - Adding or changing a provider needs `Sys.Modify` on the cluster's pool, unless the cluster's list or those set for every cluster already hold it.
@@ -1273,7 +1273,7 @@ In Windows PowerShell, use `$env:KUBECONFIG="web.kubeconfig"` instead of `export
 
 Save the route from [Routes through the Gateway API](#routes-through-the-gateway-api) as `route.yaml` and run `kubectl apply -f route.yaml`. In your router or DNS server, point `shop.example.org` at the cluster's API address. Use a name under your own domain, or `shop.home.arpa`, and put the same name in the route. `curl http://shop.example.org/` then answers with the pod's name. To try it before DNS, run `curl -H "Host: shop.example.org" http://<API address>/`.
 
-A cluster that enforces the `restricted` Pod Security level refuses this image's pod. At `baseline`, kubectl may warn about `restricted` and the pod still runs.
+A cluster that enforces the `restricted` Pod Security level refuses this image's pod. It runs at `baseline` and `privileged`.
 
 ## Open a cluster in Headlamp
 

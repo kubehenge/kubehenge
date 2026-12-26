@@ -19,6 +19,7 @@ import {
   problems,
   request,
   summary,
+  withClass,
   withRoom,
   type Form,
 } from "./create-form";
@@ -1421,6 +1422,25 @@ describe("create", () => {
     });
     const unhardened = { ...rke2, variables: rke2.variables.filter((v) => v.name !== "cis") };
     expect(request({ ...defaults, cis: true }, unhardened).variables).not.toHaveProperty("podSecurity");
+  });
+
+  it("keeps to a class that still defaults to baseline until another level is chosen", () => {
+    const older: ClusterClass = {
+      ...rke2,
+      variables: [
+        ...rke2.variables.filter((v) => v.name !== "podSecurity"),
+        {
+          name: "podSecurity",
+          required: false,
+          schema: { type: "object", properties: { admission: { type: "string", default: "baseline" } } },
+        },
+      ],
+    };
+    const chosen = withClass(form, older, () => false);
+    expect(chosen.podSecurity.admission).toBe("baseline");
+    expect(request(chosen, older).variables).not.toHaveProperty("podSecurity");
+    const privileged = { ...chosen, podSecurity: { admission: "privileged" as const, kyverno: "off" as const } };
+    expect(request(privileged, older).variables).toMatchObject({ podSecurity: { admission: "privileged" } });
   });
 
   it("sends the search domains only when entered, and refuses what the schema would", () => {

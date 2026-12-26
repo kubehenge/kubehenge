@@ -466,8 +466,8 @@ export interface Api {
   backupLog: (ns: string, name: string, backup: string) => Promise<VeleroLog>;
   restoreLog: (ns: string, name: string, restore: string) => Promise<VeleroLog>;
   etcdSnapshots: (ns: string, name: string) => Promise<ClusterEtcdSnapshots>;
-  /** podSecurityCheck lists the running pods the restricted Pod Security level would refuse. */
-  podSecurityCheck: (ns: string, name: string) => Promise<PodSecurityCheck>;
+  /** podSecurityCheck lists the running pods a Pod Security level would refuse, restricted by default. */
+  podSecurityCheck: (ns: string, name: string, level?: string) => Promise<PodSecurityCheck>;
   takeEtcdSnapshot: (ns: string, name: string) => Promise<void>;
   /** removedClusters lists the removed clusters of a namespace whose snapshots the backup volume keeps. */
   removedClusters: (ns: string) => Promise<RemovedCluster[]>;
@@ -719,7 +719,8 @@ export const api: Api = {
   restoreLog: (ns, name, restore) =>
     request("GET", `${clusterPath(ns, name)}/restores/${encodeURIComponent(restore)}/log`),
   etcdSnapshots: (ns, name) => request("GET", `${clusterPath(ns, name)}/etcd-snapshots`),
-  podSecurityCheck: (ns, name) => request("GET", `${clusterPath(ns, name)}/pod-security-check`),
+  podSecurityCheck: (ns, name, level) =>
+    request("GET", `${clusterPath(ns, name)}/pod-security-check${level === "baseline" ? "?level=baseline" : ""}`),
   takeEtcdSnapshot: (ns, name) => act("POST", `${clusterPath(ns, name)}/etcd-snapshots`),
   removedClusters: (ns) => request("GET", `/api/removed-etcd-snapshots/${encodeURIComponent(ns)}`),
   deleteRemoved: (ns, name, confirm) =>

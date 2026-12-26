@@ -422,6 +422,15 @@ describe("the checks of a change", () => {
     expect({ accept: accepting("Pods") }).toStrictEqual({ accept: false });
   });
 
+  it("check the pods against baseline when a change starts to enforce it", async () => {
+    fakeServer({
+      [`GET ${path}/pod-security-check?level=baseline`]: { body: { checked: 3, truncated: false, refused } },
+    });
+    const baseline: Cluster = { ...cluster, variables: { podSecurity: { admission: "baseline" } } };
+    render(<Checks before={cluster} after={baseline} />);
+    await expect(screen.findByText("1 would be refused")).resolves.toBeInTheDocument();
+  });
+
   it("never pass pods that could not be read", async () => {
     fakeServer({
       [`GET ${path}/pod-security-check`]: {

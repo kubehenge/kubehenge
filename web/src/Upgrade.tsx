@@ -13,7 +13,7 @@ import {
   nodesCheck,
   notChecked,
   podsCheck,
-  restricts,
+  useTightensTo,
   useBackups,
   usePods,
 } from "./standing-checks";
@@ -357,7 +357,8 @@ export function useChecks({
     };
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- tries asks for the reads again
   }, [namespace, name, on, tries]);
-  const pods = usePods(before, on && restricts(before, after), tries);
+  const tightened = useTightensTo(before, after);
+  const pods = usePods(before, on ? tightened : undefined, tries);
   const backups = useBackups(before, on && version !== undefined, tries);
   const optional = (check: Check | undefined): Check[] => (check === undefined ? [] : [check]);
   const again = (): void => {
@@ -374,7 +375,7 @@ export function useChecks({
     ...optional(standingCheck(before)),
     ...scaleChecks(before, after, nodes),
     ...optional(retried(nodesCheck(before, nodes, health), nodes)),
-    ...(restricts(before, after) ? [unchecked(podsCheck(pods))] : []),
+    ...(tightened === undefined ? [] : [unchecked(podsCheck(pods))]),
     ...(version === undefined ? [] : [unchecked(backupCheck(backups))]),
     ...(version === undefined ? [] : [removedAPIsCheck(found), ...optional(webhooksCheck(found))]),
     ...optional(retried(healthCheck(health), health)),

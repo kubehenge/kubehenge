@@ -154,6 +154,7 @@ import { allowedNodes, anyNode, haText, placeProblem, placeText, type Place } fr
 import {
   cisText,
   enforced,
+  admissionDefault,
   podSecurityOf,
   podSecurityText,
   podSecurityVariable,
@@ -1304,14 +1305,15 @@ export function withClass(f: Form, c: ClusterClass | undefined, kept: (k: keyof 
     workerNodes: variable(c, "workerNodes") ? f.workerNodes : noNodeSettings,
     workerAutoscale: f.workerAutoscale && variable(c, "autoscaler") !== undefined,
     oidc: kept("oidc") ? f.oidc : oidcProviders(variable(c, "oidc")?.default),
+    podSecurity: kept("podSecurity") ? f.podSecurity : { ...f.podSecurity, admission: admissionDefault(c) },
   };
 }
 
 // hardeningVariables are the variables of the cluster's pod security, CIS profile and etcd limit.
-function hardeningVariables(form: Form, defined: Set<string>): Record<string, unknown> {
+function hardeningVariables(form: Form, c: ClusterClass, defined: Set<string>): Record<string, unknown> {
   const variables: Record<string, unknown> = {};
   const cis = form.cis && defined.has("cis");
-  const podSecurity = podSecurityVariable(enforced(form.podSecurity, cis));
+  const podSecurity = podSecurityVariable(enforced(form.podSecurity, cis), admissionDefault(c));
   if (podSecurity) {
     variables["podSecurity"] = podSecurity;
   }
@@ -1363,7 +1365,7 @@ function addOnVariables(form: Form, c: ClusterClass, defined: Set<string>): Reco
   if (logsChosen(form)) {
     variables["logs"] = logsVariable(form.logs);
   }
-  Object.assign(variables, hardeningVariables(form, defined));
+  Object.assign(variables, hardeningVariables(form, c, defined));
   if (form.istio && defined.has("istio")) {
     variables["istio"] = { enabled: true };
   }

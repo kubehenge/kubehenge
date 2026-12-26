@@ -14,6 +14,7 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
+	psapi "k8s.io/pod-security-admission/api"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
@@ -38,14 +39,14 @@ func TestRestrictedCheckNamesThePodsItWouldRefuse(t *testing.T) {
 	done := root
 	done.Name, done.Status.Phase = "done", corev1.PodSucceeded
 
-	got, err := restrictedCheck([]corev1.Pod{hardened, root, privileged, done}, []string{"kube-system"})
+	got, err := judgePods([]corev1.Pod{hardened, root, privileged, done}, psapi.LevelRestricted, []string{"kube-system"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if got.Checked != 2 || len(got.Refused) != 1 || got.Refused[0].Namespace != "apps" || got.Refused[0].Name != "plain" || got.Refused[0].Reasons == "" {
 		t.Errorf("check = %+v", got)
 	}
-	if none, err := restrictedCheck([]corev1.Pod{hardened}, nil); err != nil || len(none.Refused) != 0 || none.Checked != 1 {
+	if none, err := judgePods([]corev1.Pod{hardened}, psapi.LevelRestricted, nil); err != nil || len(none.Refused) != 0 || none.Checked != 1 {
 		t.Errorf("a hardened pod: %+v, %v", none, err)
 	}
 }
@@ -98,7 +99,7 @@ func TestClusterValidatorWarnsOfPodsRestrictedWouldRefuse(t *testing.T) {
 	if err != nil || !slices.Contains([]string(warnings), want) {
 		t.Fatalf("warnings %q, %v", warnings, err)
 	}
-	if got := h.restrictedWarnings(context.Background(), old, withSetting(old, "cis", "true")); !slices.Equal([]string(got), []string{want}) {
+	if got := h.tighteningWarnings(context.Background(), old, withSetting(old, "cis", "true")); !slices.Equal([]string(got), []string{want}) {
 		t.Errorf("CIS hardening: %q", got)
 	}
 	for _, tc := range []struct {
@@ -111,9 +112,30 @@ func TestClusterValidatorWarnsOfPodsRestrictedWouldRefuse(t *testing.T) {
 		{"baseline", old, withSetting(old, "podSecurity", `{"admission":"baseline"}`)},
 		{"Kyverno's level", old, withSetting(old, "podSecurity", `{"kyverno":"restricted"}`)},
 	} {
-		if got := h.restrictedWarnings(context.Background(), tc.old, tc.now); len(got) != 0 {
+		if got := h.tighteningWarnings(context.Background(), tc.old, tc.now); len(got) != 0 {
 			t.Errorf("%s: %q", tc.name, got)
 		}
+	}
+}
+
+func TestClusterValidatorWarnsOfPodsBaselineWouldRefuse(t *testing.T) {
+	t.Parallel()
+	old := networkCluster("192.168.1.1", 16)
+	secret := podsServer(t, old, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if strings.HasSuffix(r.URL.Path, "/namespaces") {
+			_, _ = w.Write([]byte(`{"kind":"NamespaceList","apiVersion":"v1","items":[]}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"kind":"PodList","apiVersion":"v1","items":[` +
+			`{"metadata":{"namespace":"shop","name":"web-1"},"spec":{"containers":[{"name":"c"}]}},` +
+			`{"metadata":{"namespace":"shop","name":"agent"},"spec":{"hostNetwork":true,"containers":[{"name":"c"}]}}]}`))
+	})
+	h, _ := hooksFor(t, secret)
+	baseline := withSetting(old, "podSecurity", `{"admission":"baseline"}`)
+	warnings, err := (&ClusterValidator{Hooks: h}).ValidateUpdate(t.Context(), old, baseline)
+	if want := "Pods: 1 would be refused: shop/agent"; err != nil || !slices.Contains([]string(warnings), want) {
+		t.Errorf("warnings %q, %v", warnings, err)
 	}
 }
 
@@ -132,7 +154,7 @@ func TestRestrictedWarningsSayWhenTheClusterCannotBeAsked(t *testing.T) {
 			h, _ = hooksFor(t, tc.secret)
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
-		if got := h.restrictedWarnings(ctx, old, restricted); !slices.Equal([]string(got), []string{"Running pods were not checked"}) {
+		if got := h.tighteningWarnings(ctx, old, restricted); !slices.Equal([]string(got), []string{"Running pods were not checked"}) {
 			t.Errorf("%s: %q", tc.name, got)
 		}
 		cancel()
@@ -176,7 +198,7 @@ func TestRestrictedWarningsSayWhatWasNotRead(t *testing.T) {
 				}
 			})
 			h, _ := hooksFor(t, secret)
-			if got := h.restrictedWarnings(t.Context(), old, restricted); !slices.Equal([]string(got), []string{tc.want}) {
+			if got := h.tighteningWarnings(t.Context(), old, restricted); !slices.Equal([]string(got), []string{tc.want}) {
 				t.Errorf("warnings %q, want %q", got, tc.want)
 			}
 		})

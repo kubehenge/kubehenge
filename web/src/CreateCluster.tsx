@@ -610,7 +610,7 @@ export function CreateCluster({
             classes,
           )
         : withOfferedVersion(
-            fromCluster(c, f, siteZone(classes).inEffect),
+            fromCluster(c, { ...f, cls: classes.find((k) => k.name === c.class) }, siteZone(classes).inEffect),
             c.class === f.className ? offered : undefined,
           ),
     );

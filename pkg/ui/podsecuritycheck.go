@@ -9,6 +9,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	psapi "k8s.io/pod-security-admission/api"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
@@ -39,8 +40,8 @@ func (s *Server) exemptNamespaces(ctx context.Context, kube client.Client) ([]st
 	return exempt, nil
 }
 
-// checkPodSecurity answers which running pods the restricted Pod Security level would refuse, for
-// the dialog that switches CIS hardening on. The pods are read as the cluster's health identity, and
+// checkPodSecurity answers which running pods a stricter Pod Security level would refuse, restricted
+// unless the query asks for baseline. The pods are read as the cluster's health identity, and
 // judged by Kubernetes' own checks.
 func (s *Server) checkPodSecurity(w http.ResponseWriter, r *http.Request, u user) {
 	c, _, ok := s.cluster(w, r, u)
@@ -63,7 +64,11 @@ func (s *Server) checkPodSecurity(w http.ResponseWriter, r *http.Request, u user
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), healthDeadline)
 	defer cancel()
-	check, err := provisioner.CheckRestricted(ctx, reached.Kube, exempt)
+	level := psapi.LevelRestricted
+	if r.URL.Query().Get("level") == string(psapi.LevelBaseline) {
+		level = psapi.LevelBaseline
+	}
+	check, err := provisioner.CheckPods(ctx, reached.Kube, level, exempt)
 	if err != nil {
 		writeJSON(w, http.StatusOK, provisioner.PodSecurityCheck{Refused: []provisioner.RefusedPod{}, Skipped: "The cluster's pods could not be read: " + problem(err)})
 		return

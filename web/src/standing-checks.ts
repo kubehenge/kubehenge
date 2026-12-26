@@ -4,7 +4,7 @@ import { api } from "./api";
 import { backupsOf } from "./Backups";
 import { etcdSnapshotsOf } from "./EtcdSnapshots";
 import { offlineOf, unreachable } from "./offline-nodes";
-import { enforced, podSecurityOf } from "./PodSecurity";
+import { admissionLevels, enforced, podSecurityOf, useAdmissionDefault, type AdmissionLevel } from "./PodSecurity";
 import type { Cluster, ClusterHealth, PodSecurityCheck } from "./types";
 import { age, errorMessage } from "./ui";
 import type { Check, NodesRead } from "./Upgrade";
@@ -16,12 +16,15 @@ export const counted = (n: number, what: string): string => `${n} ${what}${n ===
 /** Said of a line whose node list failed, its cause behind Detail. */
 export const notChecked = "Could not be checked";
 
-const admissionOf = (c: Cluster): string =>
-  enforced(podSecurityOf(c.variables["podSecurity"]), c.variables["cis"] === true).admission;
+const admissionOf = (c: Cluster, unset: AdmissionLevel): AdmissionLevel =>
+  enforced(podSecurityOf(c.variables["podSecurity"], unset), c.variables["cis"] === true).admission;
 
-// Whether the change has Pod Security Admission start to enforce restricted.
-export const restricts = (before: Cluster, after: Cluster): boolean =>
-  admissionOf(after) === "restricted" && admissionOf(before) !== "restricted";
+/** useTightensTo is the level the change has Pod Security Admission start to enforce, if stricter. */
+export function useTightensTo(before: Cluster, after: Cluster): AdmissionLevel | undefined {
+  const unset = useAdmissionDefault(before.class);
+  const to = admissionOf(after, unset);
+  return admissionLevels.indexOf(to) > admissionLevels.indexOf(admissionOf(before, unset)) ? to : undefined;
+}
 
 const shownPods = 10;
 
@@ -113,32 +116,37 @@ export function backupCheck(read: LastBackups | undefined): Check {
     : { what, state: "warning", text: "None", informs: true };
 }
 
-/** usePods reads the running pods the restricted level would refuse, or why it could not. */
-export function usePods(c: Cluster, wanted: boolean, tries: number): PodSecurityCheck | string | undefined {
-  const [result, setResult] = useState<{ tries: number; pods: PodSecurityCheck | string }>();
+/** usePods reads the running pods the level would refuse, or why it could not. */
+export function usePods(
+  c: Cluster,
+  level: AdmissionLevel | undefined,
+  tries: number,
+): PodSecurityCheck | string | undefined {
+  const [result, setResult] = useState<{ of: string; pods: PodSecurityCheck | string }>();
+  const of = `${level ?? ""} ${tries}`;
   const { namespace, name } = c;
   useEffect(() => {
     let current = true;
     async function load(): Promise<void> {
       try {
-        const pods = await api.podSecurityCheck(namespace, name);
+        const pods = await api.podSecurityCheck(namespace, name, level);
         if (current) {
-          setResult({ tries, pods });
+          setResult({ of, pods });
         }
       } catch (err) {
         if (current) {
-          setResult({ tries, pods: errorMessage(err) });
+          setResult({ of, pods: errorMessage(err) });
         }
       }
     }
-    if (wanted) {
+    if (level !== undefined) {
       void load();
     }
     return () => {
       current = false;
     };
-  }, [namespace, name, wanted, tries]);
-  return result?.tries === tries ? result.pods : undefined;
+  }, [namespace, name, level, of]);
+  return result?.of === of ? result.pods : undefined;
 }
 
 /** useBackups reads the newest backup of each kind the cluster takes. */

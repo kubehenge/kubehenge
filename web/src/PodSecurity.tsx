@@ -1,6 +1,7 @@
 import type { JSX } from "react";
 
-import { Field } from "./ui";
+import type { ClusterClass } from "./types";
+import { Field, useClasses } from "./ui";
 import { oneOf, record, text } from "./values";
 
 /** The Pod Security Standard levels Pod Security Admission enforces. Privileged is the classes' default. */
@@ -23,13 +24,22 @@ const levelNames: Record<AdmissionLevel | KyvernoLevel, string> = {
   restricted: "Restricted",
 };
 
+/** admissionDefault is the level a class gives a cluster that names none. */
+export function admissionDefault(c: ClusterClass | undefined): AdmissionLevel {
+  const d = text(c?.variables.find((v) => v.name === "podSecurity")?.schema?.properties?.["admission"]?.default);
+  return oneOf(admissionLevels, d) ? d : "privileged";
+}
+
+export const useAdmissionDefault = (className: string): AdmissionLevel =>
+  admissionDefault(useClasses().data?.find((c) => c.name === className));
+
 /** podSecurityOf reads a cluster's podSecurity variable, with the class's defaults for what it leaves out. */
-export function podSecurityOf(v: unknown): PodSecurity {
+export function podSecurityOf(v: unknown, unset: AdmissionLevel = "privileged"): PodSecurity {
   const r = record(v);
   const admission = text(r["admission"]);
   const kyverno = text(r["kyverno"]);
   return {
-    admission: oneOf(admissionLevels, admission) ? admission : "privileged",
+    admission: oneOf(admissionLevels, admission) ? admission : unset,
     kyverno: oneOf(kyvernoLevels, kyverno) ? kyverno : "off",
   };
 }
@@ -49,9 +59,12 @@ export function enforced(p: PodSecurity, cis: boolean): PodSecurity {
 }
 
 /** podSecurityVariable is the variable for a choice, or undefined for the defaults, which need none. */
-export function podSecurityVariable(p: PodSecurity): Partial<PodSecurity> | undefined {
+export function podSecurityVariable(
+  p: PodSecurity,
+  unset: AdmissionLevel = "privileged",
+): Partial<PodSecurity> | undefined {
   const v: Partial<PodSecurity> = {};
-  if (p.admission !== "privileged") {
+  if (p.admission !== unset) {
     v.admission = p.admission;
   }
   if (p.kyverno !== "off") {

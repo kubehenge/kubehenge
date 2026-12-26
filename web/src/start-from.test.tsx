@@ -177,6 +177,21 @@ const zones = (f: Form): unknown => [f.backupFields.timeZone, f.etcdFields.timeZ
 const cloneButton = (): HTMLElement => screen.getByRole("button", { name: "Clone…", hidden: true });
 
 describe("a new cluster started from another", () => {
+  it("copies the level an older class gives a cluster that names none", () => {
+    const cls: ClusterClass = {
+      ...families,
+      variables: [
+        {
+          name: "podSecurity",
+          required: false,
+          schema: { type: "object", properties: { admission: { type: "string", default: "baseline" } } },
+        },
+      ],
+    };
+    expect(fromCluster(web, { ...newForm(), cls }).podSecurity.admission).toBe("baseline");
+    expect(fromCluster(web, newForm()).podSecurity.admission).toBe("privileged");
+  });
+
   it("takes all but what each cluster has to itself", () => {
     const existing = { ...web, variables: request(chosen, rke2).variables };
     const started = fromCluster(existing, { ...newForm(), name: "next" });
