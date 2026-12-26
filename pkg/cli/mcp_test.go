@@ -64,6 +64,9 @@ func startMCP(t *testing.T, loginFile string, args ...string) *mcpRun {
 		for scanner.Scan() {
 			r.lines <- scanner.Text()
 		}
+		if err := scanner.Err(); err != nil {
+			t.Errorf("reading stdout: %v", err)
+		}
 	}()
 	t.Cleanup(func() { _ = inWrite.Close() })
 	return r
