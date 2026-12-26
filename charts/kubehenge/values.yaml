@@ -265,7 +265,7 @@ templateRefresh:
 # kube-vip, which holds each cluster's API address on its control planes and, where it is the
 # cluster's load balancer, its Services' addresses.
 # renovate: datasource=docker depName=ghcr.io/kube-vip/kube-vip
-kubeVip: ghcr.io/kube-vip/kube-vip:v1.3.2@sha256:50b25c001fe19628a932b42ec6f8ec31bb65a5e1811a723a57ceddbc5cd5aade
+kubeVip: ghcr.io/kube-vip/kube-vip:v1.3.3@sha256:6ffacb684a7931640c402e41c027e3a45ec687df648eb3ade28943893248312f
 
 # The management cluster's API as workload clusters reach it, such as https://192.0.2.10:6443; the
 # management cluster's module sets it. Without it, no cluster's autoscaler can run inside the
@@ -316,7 +316,7 @@ autoscaler:
 # The proxy on k3s control planes through which Cluster API reaches each node's etcd; the k3s
 # provider would otherwise pull it by tag alone.
 # renovate: datasource=docker depName=docker.io/alpine/socat
-etcdProxy: docker.io/alpine/socat:1.8.1.3@sha256:2443f596b9f49110a2c7de7d55cf64f5398caa1943b9552ff11469afab3137ed
+etcdProxy: docker.io/alpine/socat:1.8.1.3@sha256:c20bdf9720e300a0bf4995b28f795e45ff76ad1ad154a659e8e5f4e8e91e9ef6
 
 # Installed into clusters: the Proxmox VE cloud controller manager and CSI plugin into every one,
 # the CNI chosen for a cluster whose distribution has none of its own (kubeadm), and the add-ons a
@@ -328,11 +328,11 @@ addons:
   headlamp:
     repository: https://kubernetes-sigs.github.io/headlamp
     chart: headlamp
-    version: 0.46.0@sha256:faa471a8c5c55125b3dceed1cf73000e1ced18f07e2088e5e12e75292fb9ae62
+    version: 0.47.0@sha256:f9cccc58fbb4a3da393a482ac73415fd6b42666999c8f1cfe8469d1094a5be2f
     values:
       image:
         # renovate: datasource=docker depName=ghcr.io/headlamp-k8s/headlamp
-        tag: v0.46.0@sha256:8a0ef97527544baa2b35825940ddf4db6e2d09c30cd5aa31fd269ff604cc8b75
+        tag: v0.47.0@sha256:184b32c5df4ee137cd250dc9a8a70749bc4849b772f2842a56f44480500c43da
   rancher:
     repository: https://releases.rancher.com/server-charts/stable
     chart: rancher
@@ -404,7 +404,7 @@ addons:
     repository: oci://ghcr.io/prometheus-community/charts
     chart: kube-prometheus-stack
     # renovate: datasource=docker depName=ghcr.io/prometheus-community/charts/kube-prometheus-stack
-    version: 96.7.0@sha256:e6bc79f9e9a9e010b5fd186149984dc8b0ef8011d8e172014fff2482cc2cbb03
+    version: 96.11.0@sha256:ffcc222ba0fb7e5a634475df6b6d4636dca8a4b69b3238a355e8a0ac5dce064a
     # In front of the metrics etcd, kube-proxy and node-exporter serve without authentication.
     # renovate: datasource=docker depName=ghcr.io/kube-rbac-proxy/kube-rbac-proxy
     kubeRBACProxy: ghcr.io/kube-rbac-proxy/kube-rbac-proxy:v0.23.1@sha256:f723251bdd90a806b5331b6e9f9287cc2832d3dd9f9479378cdbbddb9856724f
@@ -441,7 +441,7 @@ addons:
           patch:
             image:
               # renovate: datasource=docker depName=ghcr.io/jkroepke/kube-webhook-certgen
-              tag: 1.11.2@sha256:37829ee2ea964422ab07eaac6b33d81245918173e69f0db9396724f48895672d
+              tag: 1.11.4@sha256:47ee819f8729d47e80fb1b030e1e28e751b78e77422192bbc929dc87ab01136d
         thanosImage:
           # renovate: datasource=docker depName=quay.io/thanos/thanos
           tag: v0.42.5@sha256:0a546b98a8dd47735456ab389983675ee363d68127e334937a9fceeea10da5e7
@@ -476,11 +476,11 @@ addons:
       grafana:
         image:
           # renovate: datasource=docker depName=docker.io/grafana/grafana
-          tag: 13.4.0-distroless@sha256:c8375d4bd9cdcf5c1fb69c501ed108a775df732778a7e1926f8570ab2b64b88c
+          tag: 13.4.1-distroless@sha256:f7c88e29d25c4fa73c4fdce494830fa7141a7ade75d1afcb03df277590eddf4c
         sidecar:
           image:
             # renovate: datasource=docker depName=quay.io/kiwigrid/k8s-sidecar
-            tag: 2.18.0@sha256:50fd64ea92f7b1091c221f5185db7566ef27e39e63277ff14cec5c1bed3b41c9
+            tag: 2.20.0@sha256:938a2115249efe1b4505444844760222303ea0965f6a640944f83612c819006a
         testFramework:
           image:
             # renovate: datasource=docker depName=docker.io/bats/bats
@@ -501,7 +501,7 @@ addons:
     repository: oci://ghcr.io/grafana-community/helm-charts
     chart: loki
     # renovate: datasource=docker depName=ghcr.io/grafana-community/helm-charts/loki
-    version: 22.4.0@sha256:0a4ee3915546a37845fefc803af4d6b328ea6d22c76d41c27db9301f59ac6853
+    version: 22.8.0@sha256:d9c85386ed81abac06747ae9c15e097b0a895086a2880b7d412e86095eb453b5
     values:
       loki:
         image:
@@ -653,18 +653,18 @@ addons:
     chart: proxmox-cloud-controller-manager
     # yamllint disable-line rule:line-length
     # renovate: datasource=docker depName=ghcr.io/sergelogvinov/charts/proxmox-cloud-controller-manager
-    version: 0.2.32@sha256:2e7fbb98e1554d198d28b0f1365d1391bc646664cbaba2628b7f3031c4a66308
+    version: 0.2.33@sha256:a7956c0477363552f3089ca3ea52010173d4a1d189823651217f03f7f8956761
     values:
       image:
         # yamllint disable-line rule:line-length
         # renovate: datasource=docker depName=ghcr.io/sergelogvinov/proxmox-cloud-controller-manager
-        tag: v0.16.1@sha256:474dbfd3be5c2e0866e520bc6ddb60b7accef554ca7401488eee35252cdf8734
+        tag: v0.16.2@sha256:bf398fe1a86df33d698541c09cacc2c8b78492a77846be6ca38216a6853f4d1b
   # The CSI plugin every cluster runs.
   csiPlugin:
     repository: oci://ghcr.io/sergelogvinov/charts
     chart: proxmox-csi-plugin
     # renovate: datasource=docker depName=ghcr.io/sergelogvinov/charts/proxmox-csi-plugin
-    version: 0.5.17@sha256:3bec3459e1aae65df3449094282c83bff850f06a57e27b8d5ae6c8bc74cd7e48
+    version: 0.5.19@sha256:a447bbaaa1d21e272daec75d23d79e13430e1ebbb1ff66f265ea2f2868a5a755
     values:
       controller:
         plugin:
@@ -763,11 +763,11 @@ addons:
     repository: oci://ghcr.io/traefik/helm
     chart: traefik
     # renovate: datasource=docker depName=ghcr.io/traefik/helm/traefik
-    version: 43.3.0@sha256:ca730af0458d30a9a453eec0a75f6e344058652c755a05e95b59e4f3151206b6
+    version: 43.4.0@sha256:c3c9be48ef522fe06d82ae4c00556c8702be4a7149c6be2e0530f884358bbba0
     values:
       image:
         # renovate: datasource=docker depName=docker.io/library/traefik
-        tag: v3.8.3@sha256:06107e29a84b949f5c194b49407c5d09370ebc7e43d4fb1ae2b4652231cf7fb7
+        tag: v3.8.3@sha256:1b619d8d1a5b81c0669c88bb131d09e8fbf578f5105e6d4bc516121ef7db0a09
   # The load balancers a cluster chooses from for its Services of type LoadBalancer: MetalLB, or
   # kube-vip with its cloud provider, which hands out the addresses. kube-vip runs the image above.
   metallb:
@@ -811,7 +811,7 @@ addons:
     repository: oci://ghcr.io/argoproj/argo-helm
     chart: argo-cd
     # renovate: datasource=docker depName=ghcr.io/argoproj/argo-helm/argo-cd
-    version: 10.20.12@sha256:d81b7d4997dc4ba6526d14188198abf5de300faf5d86d5f8e627a071fee1482b
+    version: 10.20.14@sha256:2709b205f2cc5c2e9e013e2c7bb47b6ae295978e4a2bbcd02778862ecbdcaca3
     values:
       global:
         image:
