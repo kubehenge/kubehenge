@@ -214,16 +214,28 @@ describe("staged changes", () => {
 
   it("say the pods Pod Security would refuse once, the server's warning left out", async () => {
     window.history.replaceState(null, "", "/clusters/clusters/web");
-    const after: Cluster = { ...cluster, variables: { ...cluster.variables, podSecurity: { admission: "restricted" } } };
+    const after: Cluster = {
+      ...cluster,
+      variables: { ...cluster.variables, podSecurity: { admission: "restricted" } },
+    };
     const warned = "Pods: 1 would be refused: shop/web-1";
+    const unread = "Running pods were not checked";
     fakeServer({
       "GET /api/session": { body: { user: "dev@pve", csrf: "c" } },
       [`GET ${path}`]: { body: cluster },
       [`GET ${path}/pod-security-check`]: {
-        body: { checked: 1, truncated: false, refused: [{ namespace: "shop", name: "web-1", reasons: "runs as root" }] },
+        body: {
+          checked: 1,
+          truncated: false,
+          refused: [{ namespace: "shop", name: "web-1", reasons: "runs as root" }],
+        },
       },
       [`POST ${path}/plan`]: {
-        body: { cluster: after, changes: [{ setting: "podSecurity", effect: "control-plane" }], warnings: [warned] },
+        body: {
+          cluster: after,
+          changes: [{ setting: "podSecurity", effect: "control-plane" }],
+          warnings: [warned, unread],
+        },
       },
     });
     const user = userEvent.setup({ delay: null });
@@ -237,6 +249,7 @@ describe("staged changes", () => {
     const plan = within(screen.getByRole("dialog", { name: "Review plan" }));
     await expect(plan.findByText("1 would be refused")).resolves.toBeInTheDocument();
     expect(plan.queryByText(warned)).not.toBeInTheDocument();
+    expect(plan.queryByText(unread)).not.toBeInTheDocument();
   });
 
   it("show what the API server warns of, the memory the check already names left out", async () => {

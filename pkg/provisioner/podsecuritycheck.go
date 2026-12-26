@@ -93,8 +93,8 @@ func enforcesRestricted(c *clusterv1.Cluster) bool {
 	return cis || p.Admission == string(psapi.LevelRestricted)
 }
 
-// restrictedWarnings warns of the running pods a change to the restricted level would refuse. A
-// cluster that cannot be asked gets no warning.
+// restrictedWarnings warns of the running pods a change to the restricted level would refuse, or
+// that they could not be checked.
 func (h *Hooks) restrictedWarnings(ctx context.Context, old, c *clusterv1.Cluster) admission.Warnings {
 	if old == nil || !enforcesRestricted(c) || enforcesRestricted(old) {
 		return nil
@@ -108,7 +108,8 @@ func (h *Hooks) restrictedWarnings(ctx context.Context, old, c *clusterv1.Cluste
 	}
 	if err != nil {
 		ctrl.LoggerFrom(ctx).Info("the running pods were not checked against restricted", "why", err.Error())
-		return nil
+		// The interface drops this warning by its start, where its own Pods check says it.
+		return admission.Warnings{"Running pods were not checked"}
 	}
 	n := len(check.Refused)
 	if n == 0 {

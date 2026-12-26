@@ -734,7 +734,7 @@ webhooks:
         expression: >-
           request.operation != 'DELETE' || (has(oldObject.metadata.annotations) &&
           ['kubehenge.dev/etcd-restore', 'kubehenge.dev/talos-upgrading'].exists(k, k in oldObject.metadata.annotations))
-    timeoutSeconds: 10
+    timeoutSeconds: 5
     clientConfig:
       service:
         name: {{ $extension }}
