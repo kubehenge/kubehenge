@@ -8,6 +8,7 @@ import { upgradePolicy } from "./ClusterUpgrades";
 import { keptCache } from "./kept-state";
 import { useClusterChanges } from "./live";
 import { Link, navigate } from "./router";
+import { listRequests, type AssistantRequest } from "./requests-api";
 import { hasKeptPlan } from "./staging-context";
 import type { Attention, Cluster, FleetHealth, Replicas, RunInfo } from "./types";
 import {
@@ -19,6 +20,7 @@ import {
   distributionName,
   filled,
   pollIdle,
+  pollRunning,
   settled,
   shortVersion,
   usePoll,
@@ -46,6 +48,11 @@ export interface Fleet {
   healthRead: ReadOf;
   /** The same for the runs. */
   runsRead: ReadOf;
+  /** What assistants have asked to change that the user may see, newest first. Undefined until read. */
+  requests: AssistantRequest[] | undefined;
+  requestsRead: ReadOf;
+  /** showRequest puts a request as a call just returned it into the list. */
+  showRequest: (q: AssistantRequest) => void;
   /** Whether the clusters shown may no longer hold, as usePoll tells. */
   stale: boolean;
   /** Whether what is shown is what this tab kept from before a refresh, not yet read again. */
@@ -98,6 +105,7 @@ const noFleet =
   (): Promise<T | undefined> =>
     Promise.resolve(cache.get(""));
 const noRuns = (): Promise<undefined> => Promise.resolve(undefined);
+const noRequests = (): Promise<undefined> => Promise.resolve(undefined);
 
 /**
  * FleetProvider reads the fleet for everything inside it, once `reads` is on. It stays in place
@@ -144,6 +152,22 @@ export function FleetProvider({ reads = true, children }: { reads?: boolean; chi
   } = usePoll<RunInfo[] | undefined>(reads ? api.runs : noRuns, (list) =>
     list?.some((r) => r.state === "running" || r.state === "stalled") === true ? pollChanging : pollIdle,
   );
+  const {
+    data: requests,
+    error: requestsError,
+    stale: requestsStale,
+    next: nextRequests,
+    reload: reloadRequests,
+    put: putRequests,
+  } = usePoll<AssistantRequest[] | undefined>(reads ? listRequests : noRequests, (list) =>
+    list?.some((q) => q.state === "acting" || q.state === "delayed") === true ? pollRunning : pollIdle,
+  );
+  const showRequest = useCallback(
+    (q: AssistantRequest) => {
+      putRequests((list) => list?.map((x) => (x.id === q.id ? q : x)));
+    },
+    [putRequests],
+  );
   useClusterChanges(() => {
     void reload();
     void reloadRuns();
@@ -156,8 +180,9 @@ export function FleetProvider({ reads = true, children }: { reads?: boolean; chi
       void reload();
       void reloadHealth();
       void reloadRuns();
+      void reloadRequests();
     }
-  }, [reads, reload, reloadHealth, reloadRuns]);
+  }, [reads, reload, reloadHealth, reloadRuns, reloadRequests]);
   // Not read again at once: the server's view of the clusters may not have the change yet, and the
   // list polls often while a cluster is not settled anyway.
   const show = useCallback(
@@ -181,6 +206,9 @@ export function FleetProvider({ reads = true, children }: { reads?: boolean; chi
         reload: reloadHealth,
       },
       runsRead: { error: runsError, stale: runsStale, next: nextRuns, reload: reloadRuns },
+      requests,
+      requestsRead: { error: requestsError, stale: requestsStale, next: nextRequests, reload: reloadRequests },
+      showRequest,
       stale,
       kept: kept.clusters || kept.health,
       reload,
@@ -201,6 +229,12 @@ export function FleetProvider({ reads = true, children }: { reads?: boolean; chi
       runsStale,
       nextRuns,
       reloadRuns,
+      requests,
+      requestsError,
+      requestsStale,
+      nextRequests,
+      reloadRequests,
+      showRequest,
       stale,
       kept,
       reload,

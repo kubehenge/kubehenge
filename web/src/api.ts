@@ -199,10 +199,13 @@ async function fetchAnswer(path: string, init: RequestInit): Promise<Response> {
 // asks again only once the read before has answered.
 const readDeadline = 30_000;
 
-// deadline is a signal that aborts a request once it has run for readDeadline.
-function deadline(): { signal: AbortSignal; clear: () => void } {
+// A read with ?wait=true is one the server holds for up to 45 seconds.
+const waitDeadline = 60_000;
+
+// deadline is a signal that aborts a request once it has run for long.
+function deadline(long = readDeadline): { signal: AbortSignal; clear: () => void } {
   const ctl = new AbortController();
-  const t = setTimeout(() => ctl.abort(), readDeadline);
+  const t = setTimeout(() => ctl.abort(), long);
   return { signal: ctl.signal, clear: () => clearTimeout(t) };
 }
 
@@ -333,7 +336,7 @@ export async function request<T>(method: string, path: string, body?: unknown): 
   if (method !== "GET") {
     return answerOf<T>(await send(method, path, { body }));
   }
-  const d = deadline();
+  const d = deadline(path.endsWith("?wait=true") ? waitDeadline : readDeadline);
   try {
     return await answerOf<T>(await send(method, path, { signal: d.signal }));
   } catch (err) {

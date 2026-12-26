@@ -293,10 +293,13 @@ function Brand(): JSX.Element {
 // what was typed there survives. It closes only where the session still stands and onCancel is given.
 export function SignInDialog({
   onSignedIn,
+  onCancel,
   notice,
   onCancel,
 }: {
   onSignedIn: (s: Session) => void;
+  /** Lets the dialog close, where the session still stands. */
+  onCancel?: () => void;
   notice: string;
   onCancel?: () => void;
 }): JSX.Element {

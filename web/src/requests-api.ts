@@ -1,0 +1,73 @@
+import { request } from "./api";
+
+export type RequestState =
+  | "waiting"
+  | "delayed"
+  | "acting"
+  | "done"
+  | "failed"
+  | "refused"
+  | "withdrawn"
+  | "cancelled"
+  | "expired"
+  | "outdated"
+  | "unknown";
+
+export interface Thing {
+  kind: string;
+  name: string;
+}
+
+export interface Preview {
+  touched?: Thing[] | null;
+  lost?: Thing[];
+  kept?: Thing[];
+  changes?: { name: string; old?: string; new?: string }[];
+  warnings?: { code: string; text: string; stops?: boolean }[];
+}
+
+/** AssistantRequest is one change an assistant has asked for. */
+export interface AssistantRequest {
+  id: string;
+  assistant: string;
+  person: string;
+  title: string;
+  reason?: string;
+  /** Each as namespace/name. */
+  clusters?: string[];
+  preview: Preview;
+  needsSecret?: boolean;
+  /** What the approver types, when anything. */
+  confirm?: string;
+  state: RequestState;
+  /** When a delayed request runs. */
+  runs?: string;
+  by?: string;
+  note?: string;
+  outcome?: string;
+}
+
+export interface Decision {
+  confirm: string;
+  note: string;
+}
+
+/** toDecide tells whether a person may still approve or refuse a request. */
+export const toDecide = (q: AssistantRequest): boolean => q.state === "waiting" || q.state === "delayed";
+
+const all = "/api/assistants/requests";
+const one = (id: string, rest: string): string => `${all}/${encodeURIComponent(id)}${rest}`;
+
+export async function listRequests(): Promise<AssistantRequest[]> {
+  const { requests } = await request<{ requests: AssistantRequest[] }>("GET", all);
+  return requests;
+}
+
+/** followRequest reads a request once it has ended, or as it stands after a while. */
+export const followRequest = (id: string): Promise<AssistantRequest> => request("GET", one(id, "?wait=true"));
+
+export const approveRequest = (id: string, decision: Decision): Promise<AssistantRequest> =>
+  request("POST", one(id, "/approve"), decision);
+
+export const refuseRequest = (id: string, decision: Decision): Promise<AssistantRequest> =>
+  request("POST", one(id, "/refuse"), decision);

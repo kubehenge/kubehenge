@@ -6187,3 +6187,23 @@ fieldset.plain {
 .setup-steps .command {
   white-space: pre-wrap;
 }
+
+/* A request's names, paths and an assistant's words may have no space to break at. */
+.request {
+  overflow-wrap: anywhere;
+}
+
+.request figure {
+  margin: 8px 0;
+}
+
+.request figcaption {
+  color: var(--dim);
+}
+
+.request blockquote {
+  margin: 4px 0 0;
+  padding-inline-start: 10px;
+  border-inline-start: 3px solid var(--line);
+  white-space: pre-wrap;
+}
