@@ -19,9 +19,11 @@ import (
 )
 
 const (
-	// refusedPodsLimit bounds the pods a check lists, podCheckListLimit those it reads.
+	// refusedPodsLimit bounds the pods a check lists, podCheckListLimit those it reads, a page of
+	// podCheckPage at a time.
 	refusedPodsLimit  = 500
 	podCheckListLimit = 5000
+	podCheckPage      = 250
 	// podCheckTimeout bounds admission's check, which also ends with the validation's own deadline.
 	podCheckTimeout = 3 * time.Second
 	// warnedPods is how many refused pods the admission warning names.
@@ -35,6 +37,7 @@ type PodSecurityCheck struct {
 	Checked int `json:"checked"`
 	// Truncated says the cluster has more pods than were read, or more refused than are listed.
 	Truncated bool         `json:"truncated"`
+	Unread    bool         `json:"-"`
 	Refused   []RefusedPod `json:"refused"`
 	Skipped   string       `json:"skipped,omitempty"`
 }
@@ -46,16 +49,48 @@ type RefusedPod struct {
 	Reasons   string `json:"reasons"`
 }
 
-// CheckRestricted reads a cluster's pods and judges them by the restricted level.
+// CheckRestricted reads a cluster's pods and judges them by the restricted level. Namespaces with an
+// enforce label of their own keep it, so theirs are left out. A read that stops short, at the time
+// limit or the number of pods, returns what it judged as Unread.
 func CheckRestricted(ctx context.Context, kube kubernetes.Interface, exempt []string) (PodSecurityCheck, error) {
-	// From the API server's cache, which is enough here.
-	pods, err := kube.CoreV1().Pods(metav1.NamespaceAll).List(ctx, metav1.ListOptions{ResourceVersion: "0", Limit: podCheckListLimit})
+	out := PodSecurityCheck{Refused: []RefusedPod{}}
+	labelled, err := kube.CoreV1().Namespaces().List(ctx, metav1.ListOptions{LabelSelector: psapi.EnforceLevelLabel})
 	if err != nil {
-		return PodSecurityCheck{}, err //nolint:wrapcheck // the interface says it as the API server did
+		return out, err //nolint:wrapcheck // the interface says it as the API server did
 	}
-	check, err := restrictedCheck(pods.Items, exempt)
-	check.Truncated = check.Truncated || pods.Continue != ""
-	return check, err
+	exempt = slices.Clone(exempt)
+	for i := range labelled.Items {
+		exempt = append(exempt, labelled.Items[i].Name)
+	}
+	// No resourceVersion: at "0" the API server ignores the limit and sends every pod at once.
+	page := metav1.ListOptions{Limit: podCheckPage}
+	for read := 0; ; {
+		pods, err := kube.CoreV1().Pods(metav1.NamespaceAll).List(ctx, page)
+		switch {
+		case err != nil && page.Continue == "":
+			return out, err //nolint:wrapcheck // the interface says it as the API server did
+		case err != nil:
+			out.Truncated, out.Unread = true, true
+			return out, nil
+		}
+		judged, err := restrictedCheck(pods.Items, exempt)
+		if err != nil {
+			return out, err
+		}
+		keep := min(len(judged.Refused), refusedPodsLimit-len(out.Refused))
+		out.Checked += judged.Checked
+		out.Refused = append(out.Refused, judged.Refused[:keep]...)
+		out.Truncated = out.Truncated || judged.Truncated || keep < len(judged.Refused)
+		read += len(pods.Items)
+		page.Continue = pods.Continue
+		if page.Continue == "" {
+			return out, nil
+		}
+		if read >= podCheckListLimit || ctx.Err() != nil {
+			out.Truncated, out.Unread = true, true
+			return out, nil
+		}
+	}
 }
 
 // restrictedCheck judges pods by the restricted level at the newest version, as the cluster's
@@ -113,6 +148,9 @@ func (h *Hooks) restrictedWarnings(ctx context.Context, old, c *clusterv1.Cluste
 	}
 	n := len(check.Refused)
 	if n == 0 {
+		if check.Unread {
+			return admission.Warnings{fmt.Sprintf("Running pods were not checked in full: none of the %d checked would be refused", check.Checked)}
+		}
 		return nil
 	}
 	names := make([]string, 0, warnedPods)
@@ -125,6 +163,9 @@ func (h *Hooks) restrictedWarnings(ctx context.Context, old, c *clusterv1.Cluste
 	}
 	if n > warnedPods {
 		more = fmt.Sprintf(" and %d more", n-warnedPods)
+	}
+	if check.Unread {
+		more += "; the rest were not checked"
 	}
 	// The interface drops this warning by its start, where its own Pods check says it.
 	return admission.Warnings{fmt.Sprintf("Pods: %s would be refused: %s%s", count, strings.Join(names, ", "), more)}

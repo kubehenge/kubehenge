@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strconv"
+	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -75,12 +77,17 @@ func podsServer(t *testing.T, c *clusterv1.Cluster, list http.HandlerFunc) *core
 func TestClusterValidatorWarnsOfPodsRestrictedWouldRefuse(t *testing.T) {
 	t.Parallel()
 	old := networkCluster("192.168.1.1", 16)
-	secret := podsServer(t, old, func(w http.ResponseWriter, _ *http.Request) {
+	secret := podsServer(t, old, func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
+		if strings.HasSuffix(r.URL.Path, "/namespaces") {
+			_, _ = w.Write([]byte(`{"kind":"NamespaceList","apiVersion":"v1","items":[{"metadata":{"name":"ci"}}]}`))
+			return
+		}
 		_, _ = w.Write([]byte(`{"kind":"PodList","apiVersion":"v1","items":[` +
 			`{"metadata":{"namespace":"shop","name":"web-1"},"spec":{"containers":[{"name":"c"}]}},` +
 			`{"metadata":{"namespace":"kube-system","name":"cni"},"spec":{"containers":[{"name":"c"}]}},` +
-			`{"metadata":{"namespace":"velero","name":"agent"},"spec":{"containers":[{"name":"c"}]}}]}`))
+			`{"metadata":{"namespace":"velero","name":"agent"},"spec":{"containers":[{"name":"c"}]}},` +
+			`{"metadata":{"namespace":"ci","name":"runner"},"spec":{"containers":[{"name":"c"}]}}]}`))
 	})
 	h, _ := hooksFor(t, secret)
 	h.PodSecurityExempt = PodSecurityExempt{Backups: []string{"velero"}}
@@ -132,6 +139,50 @@ func TestRestrictedWarningsSayWhenTheClusterCannotBeAsked(t *testing.T) {
 	}
 }
 
+// The pods are read in pages from the API server's storage, and a read that stops short says so.
+func TestRestrictedWarningsSayWhatWasNotRead(t *testing.T) {
+	t.Parallel()
+	old := networkCluster("192.168.1.1", 16)
+	restricted := withSetting(old, "podSecurity", `{"admission":"restricted"}`)
+	const plain = `{"metadata":{"namespace":"shop","name":"web-1"},"spec":{"containers":[{"name":"c"}]}}`
+	finished := `{"status":{"phase":"Succeeded"}}`
+	for name, tc := range map[string]struct {
+		first, second, want string
+	}{
+		"every page":        {finished, plain, "Pods: 1 would be refused: shop/web-1"},
+		"refused, then cut": {plain, "", "Pods: 1 or more would be refused: shop/web-1; the rest were not checked"},
+		"none, then cut":    {finished, "", "Running pods were not checked in full: none of the 0 checked would be refused"},
+		"too many pods": {
+			strings.Repeat(finished+",", podCheckListLimit-1) + finished, plain,
+			"Running pods were not checked in full: none of the 0 checked would be refused",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			secret := podsServer(t, old, func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				q := r.URL.Query()
+				switch {
+				case strings.HasSuffix(r.URL.Path, "/namespaces"):
+					_, _ = w.Write([]byte(`{"kind":"NamespaceList","apiVersion":"v1","items":[]}`))
+				case q.Has("resourceVersion") || q.Get("limit") != strconv.Itoa(podCheckPage):
+					w.WriteHeader(http.StatusBadRequest)
+				case q.Get("continue") == "":
+					_, _ = w.Write([]byte(`{"kind":"PodList","apiVersion":"v1","metadata":{"continue":"next"},"items":[` + tc.first + `]}`))
+				case tc.second == "":
+					w.WriteHeader(http.StatusGone)
+				default:
+					_, _ = w.Write([]byte(`{"kind":"PodList","apiVersion":"v1","items":[` + tc.second + `]}`))
+				}
+			})
+			h, _ := hooksFor(t, secret)
+			if got := h.restrictedWarnings(t.Context(), old, restricted); !slices.Equal([]string(got), []string{tc.want}) {
+				t.Errorf("warnings %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
 // The pod check gets 3 s at most, and only what the validation's one deadline has left after
 // Proxmox VE. The change goes through either way.
 func TestPodCheckTakesOnlyTheTimeValidationHasLeft(t *testing.T) {
@@ -174,4 +225,20 @@ func TestPodCheckTakesOnlyTheTimeValidationHasLeft(t *testing.T) {
 			})
 		})
 	}
+}
+
+// The check reads the namespaces' labels with the health identity.
+func TestRestrictedCheckMayListNamespaces(t *testing.T) {
+	t.Parallel()
+	for _, w := range workloadIdentities {
+		if w.id != IdentityHealth {
+			continue
+		}
+		for _, r := range w.clusterRules {
+			if slices.Contains(r.Resources, "namespaces") && slices.Contains(r.Verbs, "list") {
+				return
+			}
+		}
+	}
+	t.Error("the health identity may not list namespaces")
 }
