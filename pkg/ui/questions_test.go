@@ -25,7 +25,7 @@ func (a *asking) question(t *testing.T, action string, args *assist.Args, argume
 	if !errors.As(err, &asked) || asked.Argument != argument || q.ID != "" {
 		t.Fatalf("asked %+v, got %+v %v", asked, q, err)
 	}
-	var values []string
+	values := make([]string, 0, len(asked.Options))
 	for _, o := range asked.Options {
 		values = append(values, o.Value)
 	}

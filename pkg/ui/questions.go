@@ -27,6 +27,11 @@ const (
 	stepAddonChanges = "addon-changes"
 	stepTalosUpgrade = "talos-upgrade"
 	answerStop       = "stop"
+
+	actionRestoreBackup = "restore_backup"
+	actionRestoreEtcd   = "restore_etcd"
+	settingReplicas     = "controlPlaneReplicas"
+	silenceShift        = 8 * time.Hour
 )
 
 var errStopped = errors.New("nothing changed: they said stop")
@@ -76,7 +81,7 @@ func theCluster(ctx context.Context, u user, a *assist.Args) *clusterv1.Cluster 
 func (s *Server) settle(ctx context.Context, u user, action string, a *assist.Args) error {
 	body := map[string]any{}
 	if len(a.Body) > 0 && json.Unmarshal(a.Body, &body) != nil {
-		return nil // The replay says what is wrong with it.
+		return nil //nolint:nilerr // the replay says what is wrong with it
 	}
 	if action == createClusterAction {
 		return s.settleCreate(ctx, a, body)
@@ -98,17 +103,17 @@ func (s *Server) settle(ctx context.Context, u user, action string, a *assist.Ar
 		return s.settleVersion(ctx, c, a)
 	case "continue_upgrade":
 		return settleUpgradeStep(c, a)
-	case "restore_backup":
+	case actionRestoreBackup:
 		err = s.settleBackup(ctx, u, c, body)
-	case "restore_etcd":
+	case actionRestoreEtcd:
 		return s.settleSnapshot(ctx, u, c, a)
 	case "silence_alerts":
-		if a.Undo || body["until"] != nil || body["change"] == true {
+		if change, ok := body["change"].(bool); a.Undo || body["until"] != nil || ok && change {
 			return nil
 		}
 		at := func(d time.Duration) string { return s.now().Add(d).UTC().Truncate(time.Minute).Format(time.RFC3339) }
 		return &assist.Question{Argument: "until", Question: "Silence the alerts until when?", Options: []assist.Option{
-			option(at(time.Hour), "One hour"), option(at(8*time.Hour), "Eight hours"), option(at(24*time.Hour), "One day"),
+			option(at(time.Hour), "One hour"), option(at(silenceShift), "Eight hours"), option(at(24*time.Hour), "One day"),
 		}}
 	default:
 		return nil
@@ -142,17 +147,32 @@ func settleMachine(ctx context.Context, u user, c *clusterv1.Cluster, a *assist.
 	return picked(&a.Machine, "machine", "Which machine of "+c.Name+"?", options)
 }
 
+// textOf and objectOf are a setting of the wanted kind, empty otherwise.
+func textOf(body map[string]any, key string) string {
+	if text, ok := body[key].(string); ok {
+		return text
+	}
+	return ""
+}
+
+func objectOf(body map[string]any, key string) map[string]any {
+	if object, ok := body[key].(map[string]any); ok {
+		return object
+	}
+	return nil
+}
+
 // settlePools turns a pool and its count into the change's workers, and asks for what is missing.
 func settlePools(c *clusterv1.Cluster, a *assist.Args, body map[string]any) error {
-	workers, _ := body["workerPools"].(map[string]any)
+	workers := objectOf(body, "workerPools")
 	pools := provisioner.TopologyPools(c)
-	var options []assist.Option
+	options := make([]assist.Option, 0, len(pools))
 	for i := range c.Spec.Topology.Workers.MachineDeployments {
 		md := &c.Spec.Topology.Workers.MachineDeployments[i]
 		options = append(options, option(md.Name, fmt.Sprintf("%d workers", ptr.Deref(md.Replicas, 0))))
 	}
 	if len(body) == 0 || body["pool"] != nil || body["count"] != nil {
-		name, _ := body["pool"].(string)
+		name := textOf(body, "pool")
 		for named := range poolsNamed(c, map[string]bool{name: true}, map[string][]string{}) {
 			name = named
 		}
@@ -168,27 +188,35 @@ func settlePools(c *clusterv1.Cluster, a *assist.Args, body map[string]any) erro
 		delete(body, "pool")
 		delete(body, "count")
 	}
-	autoscaling, _ := body["autoscaling"].(map[string]any)
 	for given := range poolsNamed(c, workers, map[string][]string{}) {
 		if !slices.Contains(pools, given) {
 			return &assist.Question{Argument: "pool", Question: c.Name + " has no pool " + given + ". Which one?", Options: options}
 		}
-		if _, set := autoscaling[given]; set || !isAutoscaled(c, given) {
-			continue
-		}
-		if err := mustAnswer(a, "autoscaling", "Pool "+given+" is autoscaled. Switch autoscaling off to set its workers?",
-			option("turn_off", "Switch it off"), option(answerStop, "Change nothing")); err != nil {
+		if err := turnOffAutoscaling(c, a, body, given); err != nil {
 			return err
 		}
-		if a.Answers["autoscaling"] == answerStop {
-			return errStopped
-		}
-		if autoscaling == nil {
-			autoscaling = map[string]any{}
-			body["autoscaling"] = autoscaling
-		}
-		autoscaling[given] = nil
 	}
+	return nil
+}
+
+// turnOffAutoscaling asks before it sets the workers of an autoscaled pool.
+func turnOffAutoscaling(c *clusterv1.Cluster, a *assist.Args, body map[string]any, pool string) error {
+	autoscaling := objectOf(body, "autoscaling")
+	if _, set := autoscaling[pool]; set || !isAutoscaled(c, pool) {
+		return nil
+	}
+	if err := mustAnswer(a, "autoscaling", "Pool "+pool+" is autoscaled. Switch autoscaling off to set its workers?",
+		option("turn_off", "Switch it off"), option(answerStop, "Change nothing")); err != nil {
+		return err
+	}
+	if a.Answers["autoscaling"] == answerStop {
+		return errStopped
+	}
+	if autoscaling == nil {
+		autoscaling = map[string]any{}
+		body["autoscaling"] = autoscaling
+	}
+	autoscaling[pool] = nil
 	return nil
 }
 
@@ -219,7 +247,7 @@ func (s *Server) settleVersion(ctx context.Context, c *clusterv1.Cluster, a *ass
 	case len(options) == 0 || checkUpgrade(c, a.Version) == "":
 		return nil
 	}
-	return picked(&a.Version, "version", "Upgrade "+c.Name+" to which version?", options)
+	return picked(&a.Version, settingVersion, "Upgrade "+c.Name+" to which version?", options)
 }
 
 func settleUpgradeStep(c *clusterv1.Cluster, a *assist.Args) error {
@@ -245,8 +273,11 @@ func (s *Server) backupList(ctx context.Context, u user, c *clusterv1.Cluster) (
 	ctx, cancel := context.WithTimeout(ctx, veleroTimeout)
 	defer cancel()
 	v, why, err := s.velero(ctx, u, c, provisioner.IdentityBackups)
-	if err != nil || v == nil {
-		return nil, cmp.Or(err, errors.New(why))
+	switch {
+	case err != nil:
+		return nil, fmt.Errorf("reading the backups: %w", err)
+	case v == nil:
+		return nil, errors.New(why)
 	}
 	_, all, err := readBackupRuns(ctx, v)
 	return slices.DeleteFunc(all, func(b backupView) bool { return b.Phase != veleroCompleted }), err
@@ -260,7 +291,7 @@ func dated(at *time.Time) string {
 }
 
 func (s *Server) settleBackup(ctx context.Context, u user, c *clusterv1.Cluster, body map[string]any) error {
-	name, _ := body["backup"].(string)
+	name := textOf(body, runBackup)
 	if name != "" {
 		return nil
 	}
@@ -269,13 +300,13 @@ func (s *Server) settleBackup(ctx context.Context, u user, c *clusterv1.Cluster,
 		return fmt.Errorf("%s has no backup that can be read. Call list_backups", c.Name)
 	}
 	var options []assist.Option
-	for _, b := range list {
-		options = append(options, option(b.Name, dated(b.Started)))
+	for i := range list {
+		options = append(options, option(list[i].Name, dated(list[i].Started)))
 	}
-	if err := picked(&name, "backup", "Restore which backup of "+c.Name+"?", options); err != nil {
+	if err := picked(&name, runBackup, "Restore which backup of "+c.Name+"?", options); err != nil {
 		return err
 	}
-	body["backup"] = name
+	body[runBackup] = name
 	return nil
 }
 
@@ -296,28 +327,28 @@ func (s *Server) settleSnapshot(ctx context.Context, u user, c *clusterv1.Cluste
 }
 
 func (s *Server) settleCreate(ctx context.Context, a *assist.Args, body map[string]any) error {
-	for _, name := range []string{"name", "class", "version", "controlPlaneReplicas"} {
+	for _, name := range []string{"name", "class", settingVersion, settingReplicas} {
 		if body[name] != nil && body[name] != "" {
 			continue
 		}
 		q := &assist.Question{Argument: name, Question: "Which " + name + " shall the new cluster have?"}
-		if name == "controlPlaneReplicas" {
+		if name == settingReplicas {
 			for _, n := range []int{1, 3, 5} {
 				q.Options = append(q.Options, option(strconv.Itoa(n), strconv.Itoa(n)+" control planes"))
 			}
 		}
 		return q
 	}
-	class, _ := body["class"].(string)
-	version, _ := body["version"].(string)
+	class, version := textOf(body, "class"), textOf(body, settingVersion)
 	if d, _ := distribution(class); d != string(templates.Kubeadm) || slices.Contains(s.publishedFor(ctx, class, templates.DefaultNodeOS), version) {
 		return nil
 	}
-	if variables, _ := body["variables"].(map[string]any); variables[provisioner.NodeOSVariable] != nil {
+	if objectOf(body, "variables")[provisioner.NodeOSVariable] != nil {
 		return nil
 	}
-	if err := mustAnswer(a, "template", "No template runs "+version+" yet. Build one first?",
-		option("build", "Call build_template, then create the cluster")); err != nil {
+	err := mustAnswer(a, "template", "No template runs "+version+" yet. Build one first?",
+		option("build", "Call build_template, then create the cluster"))
+	if err != nil {
 		return err
 	}
 	return errors.New("nothing changed: call build_template for " + version + ", then create_cluster again")
@@ -329,8 +360,9 @@ func instead(ctx context.Context, u user, action string, a *assist.Args) error {
 	if action != "back_up_cluster" || c == nil || backupsOf(c).Enabled {
 		return nil
 	}
-	if err := mustAnswer(a, "instead", c.Name+" has no backup target. Set one on its Backups page, or take an etcd snapshot now?",
-		option("etcd_snapshot", "Take an etcd snapshot"), option(answerStop, "Change nothing")); err != nil {
+	err := mustAnswer(a, "instead", c.Name+" has no backup target. Set one on its Backups page, or take an etcd snapshot now?",
+		option("etcd_snapshot", "Take an etcd snapshot"), option(answerStop, "Change nothing"))
+	if err != nil {
 		return err
 	}
 	if a.Answers["instead"] == answerStop {
@@ -354,7 +386,7 @@ func (s *Server) consequences(ctx context.Context, u user, action string, a *ass
 			return err
 		}
 		return askSnapshots(c, a, p)
-	case "restore_backup", "restore_etcd":
+	case actionRestoreBackup, actionRestoreEtcd:
 		if meta.IsStatusConditionTrue(c.Status.Conditions, clusterv1.ClusterControlPlaneAvailableCondition) {
 			return s.askBackup(ctx, u, c, a)
 		}
@@ -375,7 +407,7 @@ func (s *Server) consequences(ctx context.Context, u user, action string, a *ass
 
 func (s *Server) askBackup(ctx context.Context, u user, c *clusterv1.Cluster, a *assist.Args) error {
 	question := c.Name + " has no backup target. Set one on its Backups page first, or go on without a backup?"
-	options := []assist.Option{option("have_one", "There is one already"), option("none", "No backup")}
+	options := []assist.Option{option("have_one", "There is one already"), option(effectNone, "No backup")}
 	if backupsOf(c).Enabled {
 		question = "Back up " + c.Name + " first?"
 		switch list, err := s.backupList(ctx, u, c); {
@@ -393,14 +425,16 @@ func (s *Server) askBackup(ctx context.Context, u user, c *clusterv1.Cluster, a 
 func askSnapshots(c *clusterv1.Cluster, a *assist.Args, p *preview) error {
 	var body map[string]any
 	if len(a.Body) > 0 && json.Unmarshal(a.Body, &body) != nil {
-		return nil
+		return nil //nolint:nilerr // the preview says what is wrong with it
 	}
 	has := slices.ContainsFunc(append(slices.Clone(p.Kept), p.Lost...), func(i previewItem) bool { return i.Kind == "Snapshot" })
 	if _, given := body["deleteEtcdSnapshots"]; given || !has {
 		return nil
 	}
-	return &assist.Question{Argument: "deleteEtcdSnapshots", Question: "Delete the etcd snapshots of " + c.Name + " too?",
-		Options: []assist.Option{option("false", "Keep them"), option("true", "Delete them")}}
+	return &assist.Question{
+		Argument: "deleteEtcdSnapshots", Question: "Delete the etcd snapshots of " + c.Name + " too?",
+		Options: []assist.Option{option("false", "Keep them"), option("true", "Delete them")},
+	}
 }
 
 // allowQuestion offers to change the rights that refuse a call.
@@ -409,8 +443,10 @@ func allowQuestion(action string, d assist.Decision) error {
 	if d.Code == assist.CodeSwitchOff {
 		why = actionTitle(action) + " is switched off for this assistant"
 	}
-	return &assist.Question{Argument: assist.ActionChangeAccess, Question: why + ". Allow this?",
-		Options: []assist.Option{option(assist.ActionChangeAccess, "They allow it: call change_access")}}
+	return &assist.Question{
+		Argument: assist.ActionChangeAccess, Question: why + ". Allow this?",
+		Options: []assist.Option{option(assist.ActionChangeAccess, "They allow it: call change_access")},
+	}
 }
 
 // notTaken turns a request the store does not take into what to ask.

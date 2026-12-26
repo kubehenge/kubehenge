@@ -41,7 +41,7 @@ func answersOf(q *assist.Request) map[string]string {
 }
 
 // startBackup takes a backup of the cluster and names it, or says why there is none.
-func (s *Server) startBackup(ctx context.Context, u user, c *clusterv1.Cluster) (name, why string) {
+func (s *Server) startBackup(ctx context.Context, u user, c *clusterv1.Cluster) (string, string) {
 	backUp, err := assist.ReplayOf("back_up_cluster", &assist.Args{Namespace: c.Namespace, Cluster: c.Name})
 	if err != nil {
 		return "", err.Error()
@@ -58,7 +58,7 @@ func (s *Server) startBackup(ctx context.Context, u user, c *clusterv1.Cluster) 
 }
 
 // backupState tells whether the backup is complete, and why it never will be.
-func (s *Server) backupState(ctx context.Context, u user, c *clusterv1.Cluster, name string) (complete bool, failed string) {
+func (s *Server) backupState(ctx context.Context, u user, c *clusterv1.Cluster, name string) (bool, string) {
 	ctx, cancel := context.WithTimeout(ctx, veleroTimeout)
 	defer cancel()
 	v, why, err := s.velero(ctx, u, c, provisioner.IdentityBackups)
@@ -85,7 +85,7 @@ func (s *Server) backupState(ctx context.Context, u user, c *clusterv1.Cluster, 
 }
 
 // backupGate is why the change waits for the backup it takes first, or nil once that is complete.
-func (s *Server) backupGate(ctx context.Context, u user, q *assist.Request, rep *assist.Replay, approved bool) *assist.Later {
+func (s *Server) backupGate(ctx context.Context, u user, q *assist.Request, rep *assist.Replay, approved bool) *assist.Later { //nolint:revive // whether a person approved is a fact of the run
 	a := answersOf(q)
 	if s.demo != nil || a[assist.AnswerBackup] != assist.BackupTakeFirst && a[assist.AnswerLastBackup] != assist.BackUpFirst {
 		return nil
@@ -121,8 +121,8 @@ func (s *Server) backupGate(ctx context.Context, u user, q *assist.Request, rep 
 
 // secretFields are the settings that send a stored credential somewhere, and the credential's purpose.
 var secretFields = []struct{ field, purpose string }{
-	{"backups.", "backup"},
-	{"etcdSnapshots.", "backup"},
+	{"backups.", runBackup},
+	{"etcdSnapshots.", runBackup},
 	{"certificates.dns01.", "dns01"},
 	{"certificates.acme.", "acme-eab"},
 	{"gitops.", "gitops"},
@@ -232,22 +232,22 @@ func (s *Server) storeSecrets(ctx context.Context, u user, q *assist.Request, re
 }
 
 // cardChoices are the actions whose card offers the backup choice.
-var cardChoices = []string{deleteClusterAction, "restore_backup", "restore_etcd"}
+var cardChoices = []string{deleteClusterAction, actionRestoreBackup, actionRestoreEtcd}
 
 // tick keeps what the approver chose on the card. It answers when it has refused.
 func (s *Server) tick(w http.ResponseWriter, r *http.Request, u user, store *assist.Store, q *assist.Request, answers map[string]string) bool {
 	for name, value := range answers {
 		ok := name == assist.AnswerBackup && slices.Contains(cardChoices, q.Action) &&
-			slices.Contains([]string{assist.BackupTakeFirst, "have_one", "none"}, value)
+			slices.Contains([]string{assist.BackupTakeFirst, "have_one", effectNone}, value)
 		if !ok {
 			writeError(w, http.StatusUnprocessableEntity, "the card offers no "+name+" "+value)
 			return false
 		}
 		if value == assist.BackupTakeFirst {
-			u, err := s.kubeUser(r.Context(), u)
+			approver, err := s.kubeUser(r.Context(), u)
 			c := &clusterv1.Cluster{}
 			ns, n, _ := strings.Cut(strings.Join(q.Clusters, ""), "/")
-			if err != nil || u.kube == nil || u.kube.Get(r.Context(), client.ObjectKey{Namespace: ns, Name: n}, c) != nil || !backupsOf(c).Enabled {
+			if err != nil || approver.kube == nil || approver.kube.Get(r.Context(), client.ObjectKey{Namespace: ns, Name: n}, c) != nil || !backupsOf(c).Enabled {
 				writeError(w, http.StatusConflict, "the cluster has no backup target. Set one on its Backups page")
 				return false
 			}

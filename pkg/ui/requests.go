@@ -113,6 +113,12 @@ func (s *Server) AskChange(ctx context.Context, grantID, action string, args *as
 		Grant: grant.ID, Action: action, Args: canonical, Reason: reason, Clusters: p.clusters(),
 		Preview: raw, Digest: digest, Secrets: secrets, State: stage(d.Verdict), Answers: args.Answers,
 	}
+	return s.submit(ctx, store, wanted, u)
+}
+
+// submit keeps the request and starts it where its verdict put it.
+func (s *Server) submit(ctx context.Context, store *assist.Store, wanted *assist.Request, u user) (assist.Request, error) {
+	var none assist.Request
 	q, added, err := store.Submit(ctx, wanted)
 	switch {
 	case err != nil:
@@ -236,9 +242,10 @@ func (s *Server) kubeUser(ctx context.Context, u user) (user, error) {
 func (s *Server) decide(ctx context.Context, u user, g *assist.Grant, action string, p *preview, secrets []string, answers map[string]string) assist.Decision {
 	clusters := p.clusters()
 	facts := &assist.Facts{Loses: !p.oneWorker && len(p.Lost) > 0, NeedsSecret: len(secrets) > 0, Clusters: clusters}
-	if i := slices.IndexFunc(p.Warnings, func(w previewWarning) bool {
+	i := slices.IndexFunc(p.Warnings, func(w previewWarning) bool {
 		return w.Stops && (w.Code != warnFindings || answers["findings"] != "accept")
-	}); i >= 0 {
+	})
+	if i >= 0 {
 		facts.Warning = p.Warnings[i].Text
 	}
 	forbidden := s.noAllowed(ctx)
@@ -377,13 +384,8 @@ func (s *Server) perform(ctx context.Context, store *assist.Store, q *assist.Req
 		s.Log.InfoContext(ctx, "assistant's change has notes", "user", q.Person, "assistant", q.Assistant,
 			"action", q.Action, "cluster", strings.Join(q.Clusters, ", "), "notes", notes)
 	}
-	if later := s.backupGate(ctx, u, q, &rep, approved); later != nil {
+	if later := s.beforeSend(ctx, u, q, &rep, approved); later != nil {
 		return assist.Waiting, "", later
-	}
-	if len(q.Secrets) > 0 {
-		if err := s.storeSecrets(ctx, u, q, &rep); err != nil {
-			return assist.Waiting, "", &assist.Later{Why: err.Error()}
-		}
 	}
 	state, outcome, answer := s.dispatch(ctx, u, &rep, p.generation)
 	if state == assist.Failed && due && clusterBusy(ctx, u, q.Clusters) {
@@ -394,6 +396,20 @@ func (s *Server) perform(ctx context.Context, store *assist.Store, q *assist.Req
 		s.minted.Store(q.ID, token.ID+"="+token.Secret)
 	}
 	return state, outcome, nil
+}
+
+// beforeSend takes the backup and stores the secrets the change waits for.
+func (s *Server) beforeSend(ctx context.Context, u user, q *assist.Request, rep *assist.Replay, approved bool) *assist.Later { //nolint:revive // whether a person approved is a fact of the run
+	if later := s.backupGate(ctx, u, q, rep, approved); later != nil {
+		return later
+	}
+	if len(q.Secrets) == 0 {
+		return nil
+	}
+	if err := s.storeSecrets(ctx, u, q, rep); err != nil {
+		return &assist.Later{Why: err.Error()}
+	}
+	return nil
 }
 
 func (p *preview) noted() string {
@@ -1015,7 +1031,9 @@ func (s *Server) approve(w http.ResponseWriter, r *http.Request, u user, store *
 	}
 	view := s.viewRequest(&q)
 	if token, ok := s.minted.LoadAndDelete(q.ID); ok {
-		view.Once, _ = token.(string)
+		if text, is := token.(string); is {
+			view.Once = text
+		}
 	}
 	writeJSON(w, http.StatusOK, view)
 }

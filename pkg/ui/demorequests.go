@@ -80,7 +80,7 @@ func demoWaitingRequests() []demoRequest {
 	upgrade.Answers = map[string]string{"findings": "accept"}
 
 	deletion := demoArgs(demoLegacy)
-	deletion.Answers = map[string]string{assist.AnswerBackup: "none"}
+	deletion.Answers = map[string]string{assist.AnswerBackup: effectNone}
 
 	return []demoRequest{
 		{
