@@ -230,6 +230,12 @@
       "allowedVersions": "<0.5.13"
     },
     {
+      "description": "siderolabs/talos v0.12, the newest release of the OpenTofu provider, cannot upgrade Kubernetes on a node that runs Talos 1.15, so Talos and its Go module stay on 1.14 until a provider release can.",
+      "matchDatasources": ["github-releases", "github-release-attachments", "go"],
+      "matchPackageNames": ["siderolabs/talos", "github.com/siderolabs/talos/pkg/machinery"],
+      "allowedVersions": "<1.15.0"
+    },
+    {
       "description": "BIND's odd minor releases are its development line; the stable ones, which the certificates test runs, are the even ones.",
       "matchDepNames": ["docker.io/internetsystemsconsortium/bind9"],
       "allowedVersions": "/^\\d+\\.\\d*[02468]$/"
