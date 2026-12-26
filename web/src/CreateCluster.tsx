@@ -391,7 +391,7 @@ function useProposal(
   const chosenBridge = entered.bridge;
   // A typed bridge changes with each key, and each question probes hosts.
   const wait = of.bridgeOptions.length === 0 && chosenBridge !== "" ? probeAfter : 0;
-  const templates = of.talos?.templates.join() ?? "";
+  const templates = of.talos?.templates.join(",") ?? "";
   const { nodeOS } = of;
   const [attempt, setAttempt] = useState(0);
   const key = [distribution, chosenBridge, namespace, nodeOS, templates, attempt].join(",");

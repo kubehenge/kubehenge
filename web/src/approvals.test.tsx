@@ -271,8 +271,8 @@ describe("a read that waits for a request", () => {
   it("lasts longer than the server holds it", async () => {
     vi.useFakeTimers();
     fakeServer({
-      // oxlint-disable-next-line promise/avoid-new -- the server answers late
       [follow]: () =>
+        // oxlint-disable-next-line promise/avoid-new -- the server answers late
         new Promise((resolve) => {
           setTimeout(() => {
             resolve({ body: waiting });
