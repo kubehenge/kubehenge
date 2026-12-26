@@ -7,11 +7,14 @@ import (
 	"net/http/httptest"
 	"slices"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 )
 
 func TestRestrictedCheckNamesThePodsItWouldRefuse(t *testing.T) {
@@ -126,5 +129,40 @@ func TestRestrictedWarningsSayWhenTheClusterCannotBeAsked(t *testing.T) {
 			t.Errorf("%s: %q", tc.name, got)
 		}
 		cancel()
+	}
+}
+
+// The pod check gets 3 s at most, and only what the validation's one deadline has left after
+// Proxmox VE. The change goes through either way.
+func TestPodCheckTakesOnlyTheTimeValidationHasLeft(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct{ pve, want time.Duration }{
+		"its own limit": {time.Millisecond, 3*time.Second + time.Millisecond},
+		"what is left":  {4 * time.Second, validationBudget},
+		"nothing left":  {time.Minute, validationBudget},
+	} {
+		synctest.Test(t, func(t *testing.T) {
+			old := storedCluster("web", "ceph")
+			_, stored := hooksFor(t)
+			slow := interceptor.NewClient(stored.(client.WithWatch), interceptor.Funcs{
+				Get: func(ctx context.Context, c client.WithWatch, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
+					if key.Name == IdentitySecretName(old.Name, IdentityHealth) {
+						<-ctx.Done()
+						return ctx.Err()
+					}
+					return c.Get(ctx, key, obj, opts...)
+				},
+			})
+			h := &Hooks{Reader: slow, ClassNamespace: "kubehenge-system", Nodes: &lateNodes{}, Sites: lateSites{}, AdmissionBudget: tc.pve}
+			restricted := withSetting(old, "podSecurity", `{"admission":"restricted"}`)
+			start := time.Now()
+			warnings, err := (&ClusterValidator{Hooks: h}).ValidateUpdate(t.Context(), old, restricted)
+			if err != nil || !slices.Contains([]string(warnings), "Running pods were not checked") {
+				t.Errorf("%s: warnings %q, %v", name, warnings, err)
+			}
+			if took := time.Since(start); took != tc.want {
+				t.Errorf("%s: validation took %s, want %s", name, took, tc.want)
+			}
+		})
 	}
 }
