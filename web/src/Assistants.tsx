@@ -317,13 +317,11 @@ function Grants({
                   </button>
                 )}
                 {g.stopped === true ? (
-                  <>
-                    {g.mine && (
-                      <button type="button" data-write aria-label={`Start ${g.name}`} onClick={() => onStart(g)}>
-                        Start
-                      </button>
-                    )}
-                  </>
+                  g.mine && (
+                    <button type="button" data-write aria-label={`Start ${g.name}`} onClick={() => onStart(g)}>
+                      Start
+                    </button>
+                  )
                 ) : (
                   <button
                     type="button"

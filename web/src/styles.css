@@ -6185,11 +6185,9 @@ fieldset.plain {
 }
 
 .setup-steps {
+  display: grid;
+  gap: 8px;
   padding-inline-start: 20px;
-}
-
-.setup-steps li {
-  margin-block-end: 8px;
 }
 
 /* A configuration file's lines stay as they are. */

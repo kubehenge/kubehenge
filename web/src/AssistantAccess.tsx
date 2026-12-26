@@ -296,7 +296,7 @@ export function useEndDate(saved = ""): {
   const group = useId();
   const [on, setOn] = useState(saved !== "");
   const [day, setDay] = useState(saved);
-  const min = dayOf(new Date());
+  const [min] = useState(() => dayOf(new Date()));
   const valid = !on || day >= min;
   return {
     day: on ? day : "",

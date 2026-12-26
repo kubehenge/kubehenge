@@ -267,12 +267,15 @@ describe("connecting an assistant", () => {
   it("repeats the call after a fresh sign-in", async () => {
     let made = 0;
     const stale = { status: 403, body: { error: "sign in again", code: "sign-in-again" } };
-    const answers = [stale, { body: { grant, key: "khk_secret" } }];
+    let answer = (): { status?: number; body: unknown } => {
+      answer = () => ({ body: { grant, key: "khk_secret" } });
+      return stale;
+    };
     const { user } = show("/assistants", {
       ...assistants(),
       "POST /api/assistants": () => {
         made += 1;
-        return answers[made - 1] ?? stale;
+        return answer();
       },
       "GET /api/realms": { body: [{ realm: "pve", type: "pve" }] },
       "POST /api/session": { body: { user: "dev@pve", csrf: "c2" } },

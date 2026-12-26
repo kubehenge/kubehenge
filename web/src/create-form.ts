@@ -1079,6 +1079,8 @@ const proposedMirrors = (v: unknown): Form["registryMirrors"] =>
     caBundle: "",
   }));
 
+const chosenVersion = (chosen: string, p: ClusterProposal | undefined): string => chosen || (p?.cluster.version ?? "");
+
 /** withProposal fills what neither the user nor the cluster started from chose with the server's proposal. */
 export function withProposal(
   f: Form,
@@ -1099,7 +1101,7 @@ export function withProposal(
   return {
     ...f,
     ...proposedNetwork(f, p, { kept, siteDomains: of.cls?.searchDomains ?? [] }),
-    version: (dropped ? "" : f.version) || (p?.cluster.version ?? ""),
+    version: chosenVersion(dropped ? "" : f.version, p),
     talosVersion: f.talosVersion || (text(variables["talosVersion"]) ?? ""),
     storage: f.storage || (text(variables["storage"]) ?? ""),
     rancherRegister: f.rancherRegister && (kept("rancherRegister") || rancher),

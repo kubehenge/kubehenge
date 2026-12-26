@@ -10,7 +10,7 @@ Put your appliance's address in place of `kubehenge.example.org`. Any client tha
 
 Each assistant acts for one person. It never has more rights than that person has in Proxmox VE. On top of those rights, switches say what it may do.
 
-To stop one at once, open **Assistants** and press **Stop** (see [Stop an assistant](#stop-an-assistant)).
+To stop one at once, open **Assistants** and press **Stop** ([stop an assistant](#stop-an-assistant)).
 
 What the assistant reads goes to the company or computer that runs its model. Decide what that may include before you connect one.
 
@@ -388,7 +388,7 @@ If an assistant may have your password, an API token, your admin kubeconfig, you
 
 ## What is recorded
 
-**Administration**, **Activity** lists who connected, changed and stopped assistants, and who approved what. An approval names the assistant and the person it acts for. It keeps 90 days (see [Activity](architecture.md#activity)). What an assistant only reads is mostly not listed.
+**Administration**, **Activity** lists who connected, changed and stopped assistants, and who approved what. An approval names the assistant and the person it acts for. It keeps 90 days ([the activity log](architecture.md#activity)). What an assistant only reads is mostly not listed.
 
 A change cut off by a restart shows **Unknown** and is never repeated. Check the cluster before you ask again. After a restart, delayed changes wait for approval.
 
@@ -398,7 +398,7 @@ A change cut off by a restart shows **Unknown** and is never repeated. Check the
 | --- | --- |
 | A certificate error | [Trust the CA](#company-and-private-certificates). Check that you use a name or address the certificate lists. |
 | The client cannot reach the server | Open the appliance's address in a browser on the same computer. Web assistants cannot reach a private network. |
-| `403` | Use the address the Assistants page shows. A reverse proxy has to pass the `Host` header on unchanged (see [Behind a reverse proxy](architecture.md#behind-a-reverse-proxy)). |
+| `403` | Use the address the Assistants page shows. A reverse proxy has to pass the `Host` header on unchanged ([behind a reverse proxy](architecture.md#behind-a-reverse-proxy)). |
 | No **Browser** choice, or **Set a public https address** | Set the [public address](upgrading.md#the-public-address), or use a key. |
 | `401`, or sign-in asked again | The key is wrong, or the assistant has ended, was stopped or was removed. Check the Assistants page. |
 | `503` | The appliance is upgrading, or Proxmox VE does not answer or its nodes disagree. Try again later. |
