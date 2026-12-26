@@ -64,14 +64,15 @@ func CheckRestricted(ctx context.Context, kube kubernetes.Interface, exempt []st
 	}
 	// No resourceVersion: at "0" the API server ignores the limit and sends every pod at once.
 	page := metav1.ListOptions{Limit: podCheckPage}
-	for read := 0; ; {
+	read := 0
+reading:
+	for {
 		pods, err := kube.CoreV1().Pods(metav1.NamespaceAll).List(ctx, page)
 		switch {
 		case err != nil && page.Continue == "":
 			return out, err //nolint:wrapcheck // the interface says it as the API server did
 		case err != nil:
-			out.Truncated, out.Unread = true, true
-			return out, nil
+			break reading
 		}
 		judged, err := restrictedCheck(pods.Items, exempt)
 		if err != nil {
@@ -87,10 +88,11 @@ func CheckRestricted(ctx context.Context, kube kubernetes.Interface, exempt []st
 			return out, nil
 		}
 		if read >= podCheckListLimit || ctx.Err() != nil {
-			out.Truncated, out.Unread = true, true
-			return out, nil
+			break
 		}
 	}
+	out.Truncated, out.Unread = true, true
+	return out, nil
 }
 
 // restrictedCheck judges pods by the restricted level at the newest version, as the cluster's
