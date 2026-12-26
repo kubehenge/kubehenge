@@ -198,7 +198,7 @@ func fieldRules() map[string]rule {
 	}
 	class(setting, `
 		allowedNodes autoscaler.expander autoscaler.scaleDownDelayAfterAddMinutes autoscaler.scaleDownUnneededMinutes
-		backups.timeZone cni controlPlaneEndpoint controlPlaneMachine.cores controlPlaneMachine.diskGiB controlPlaneMachine.memoryMiB
+		backups.timeZone cni controlPlaneEndpoint controlPlaneMachine.cores controlPlaneMachine.diskGiB controlPlaneMachine.memoryMiB csi.datastoreAllocate
 		etcd.quotaGiB etcdSnapshots.timeZone headlamp.enabled headlamp.hostname headlamp.tlsSecret
 		hostOutageGraceMinutes istio.enabled loadBalancer.addresses loadBalancer.bgp.asn loadBalancer.bgp.peers.asn
 		loadBalancer.bgp.routerID loadBalancer.enabled loadBalancer.implementation loadBalancer.mode logs.collector logs.enabled
