@@ -101,6 +101,9 @@ func SplitNoProxy(s string) []string {
 // but letters, digits and -_.~ percent-encoded, so that shells, units and YAML take them as they are.
 func splitProxy(address string) (string, string) {
 	u, err := url.Parse(address)
+	if err != nil && strings.Contains(address, "@") {
+		return "", ""
+	}
 	if err != nil || u.User == nil {
 		return address, ""
 	}
@@ -124,11 +127,11 @@ func withUserinfo(address, userinfo string) string {
 // egressNamePrefix starts the name of every Secret in a workload cluster with the proxy's addresses.
 const egressNamePrefix = "kubehenge-proxy-"
 
-// nameSuffix changes with the credentials, so that what refers to the Secret is rolled out again.
+// nameSuffix changes with what it is given, so that what refers to the Secret is rolled out again.
 // It is keyed with the cluster's UID, so that the name gives no password away to a guess.
-func nameSuffix(cluster *clusterv1.Cluster, userinfo string) string {
+func nameSuffix(cluster *clusterv1.Cluster, secret string) string {
 	h := hmac.New(sha256.New, []byte(cluster.UID))
-	h.Write([]byte(userinfo))
+	h.Write([]byte(secret))
 	return hex.EncodeToString(h.Sum(nil))[:8]
 }
 
@@ -161,9 +164,21 @@ func (e Egress) resolve(cluster *clusterv1.Cluster, v *EgressProxy) egressEnv {
 	exceptions = append(exceptions, extra...)
 	env := egressEnv{url: address, httpsURL: secure, noProxy: unique(exceptions)}
 	if userinfo != "" {
-		env.auth = &proxyAuth{userinfo: userinfo, name: egressNamePrefix + nameSuffix(cluster, userinfo)}
+		env.auth = &proxyAuth{userinfo: userinfo, name: egressNamePrefix + nameSuffix(cluster, withUserinfo(address, userinfo))}
 	}
 	return env
+}
+
+// ProxyInheritors counts the clusters that take the management side's proxy.
+func ProxyInheritors(clusters []clusterv1.Cluster, classNamespace string) int {
+	n := 0
+	for i := range clusters {
+		set, _, err := optionalVariable[EgressProxy](&clusters[i], egressVariable)
+		if err == nil && Owns(&clusters[i], classNamespace) && clusters[i].DeletionTimestamp.IsZero() && set.URL == "" && !set.Disabled {
+			n++
+		}
+	}
+	return n
 }
 
 // unique drops repeats and keeps the order, so that the same settings always give the same values.

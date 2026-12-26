@@ -1934,6 +1934,18 @@ run "proxy_without_credentials_reaches_workload_nodes" {
   }
 }
 
+run "proxy_password_that_is_not_percent_encoded_is_refused" {
+  command = plan
+
+  variables {
+    proxy = {
+      url = "http://user:p%ss@proxy.example.com:3128"
+    }
+  }
+
+  expect_failures = [var.proxy]
+}
+
 run "proxy_reaches_every_downloader" {
   command = plan
 

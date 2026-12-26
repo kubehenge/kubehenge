@@ -5,6 +5,7 @@ import {
   type SetStateAction,
   useId,
   useLayoutEffect,
+  useReducer,
   useRef,
   useState,
   type JSX,
@@ -1175,6 +1176,40 @@ function SiteCARollNote({ siteCA }: { siteCA: string }): JSX.Element | null {
     };
   }, [asks, candidate]);
   return text === "" ? null : <div>{text}</div>;
+}
+
+// ProxyRollNote tells, before a changed proxy is saved, how many clusters replace their nodes for it.
+function ProxyRollNote({ form }: { form: SetupForm }): JSX.Element | null {
+  const [saved] = useReducer(<T,>(first: T) => first, { url: form.proxyURL.trim(), user: form.proxyUser.trim() });
+  const changed =
+    form.proxyURL.trim() !== saved.url ||
+    form.proxyUser.trim() !== saved.user ||
+    form.proxyPassword !== "" ||
+    form.proxyPasswordAction === "remove";
+  const [clusters, setClusters] = useState(0);
+  useEffect(() => {
+    let current = true;
+    async function load(): Promise<void> {
+      try {
+        const roll = await api.siteCARoll("");
+        if (current) {
+          setClusters(roll.proxied ?? 0);
+        }
+      } catch {
+        // Saving says what is wrong.
+      }
+    }
+    if (changed) {
+      void load();
+    }
+    return () => {
+      current = false;
+    };
+  }, [changed]);
+  if (!changed || clusters === 0) {
+    return null;
+  }
+  return <p className="warning">{`Replaces nodes of ${clusters} ${clusters === 1 ? "cluster" : "clusters"}.`}</p>;
 }
 
 // offerProblems are those of what the management cluster offers the clusters it makes.
@@ -2533,7 +2568,10 @@ function ProxyPassword({ form, set }: FieldsProps): JSX.Element {
     );
   }
   return (
-    <Field label="Proxy password">
+    <Field
+      label="Proxy password"
+      info="With an outside OIDC issuer or audit webhook on kubeadm or Talos, anyone viewing kube-system pods reads it."
+    >
       {(id) => (
         <div className="secret-state">
           <input
@@ -2761,6 +2799,7 @@ export function SiteFields({
                 )}
               </Field>
               <ProxyPassword form={form} set={set} shown={shown} />
+              <ProxyRollNote form={form} />
               <Field
                 label="Proxy exceptions"
                 hint="Kubehenge adds Proxmox VE, the node network and API servers."

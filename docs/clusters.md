@@ -1023,7 +1023,7 @@ Add the workload clusters' node networks and any internal registry or release mi
 
 Proxmox VE downloads disk images through the datacenter's proxy. The Add-on Provider for Helm gets the authority too.
 
-A workload cluster that sets no proxy of its own sends its nodes and add-ons through this one, with its exceptions ([below](#sites-with-limited-access)). Its nodes trust the proxy's authority. A user name and password go along. The clusters' administrators, and the management cluster's, can read them, and they sit on the nodes. A change of the proxy replaces their nodes one at a time.
+A workload cluster that sets no proxy of its own sends its nodes and add-ons through this one, with its exceptions ([below](#sites-with-limited-access)). Its nodes trust the proxy's authority. A user name and password go along and sit on the nodes. The clusters' administrators, and the management cluster's, can read them. A kubeadm or Talos cluster gives them to its API server too where the exceptions do not cover its OIDC issuer or audit webhook. Anyone who can view its `kube-system` pods, or on kubeadm its ConfigMaps, then reads them. A change of the proxy replaces their nodes one at a time.
 
 The site CA reaches the same downloads and the management nodes, with or without a proxy. Behind TLS inspection without a proxy, set the site CA alone. Proxmox VE downloads disk images with each node's own trust store. Add the CA to every Proxmox VE node.
 

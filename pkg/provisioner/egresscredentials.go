@@ -1,17 +1,23 @@
 package provisioner
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
 
+	"golang.org/x/net/http/httpproxy"
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/client-go/tools/clientcmd"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	runtimehooksv1 "sigs.k8s.io/cluster-api/api/runtime/hooks/v1alpha1"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
 // The file node-site.sh reads the credentials from, and its key in the Secret.
@@ -38,7 +44,9 @@ func (r *Reconciler) putProxySecrets(ctx context.Context, cluster *clusterv1.Clu
 		return false, nil
 	}
 	namespaces := proxyNamespaces(slices.DeleteFunc(slices.Clone(proxies), func(p *unstructured.Unstructured) bool {
-		return !strings.Contains(specText(p.Object["spec"], "valuesTemplate"), env.auth.name)
+		// Flux's controllers take the Secret through its FluxInstance, not through a chart's values.
+		return specText(p.Object["spec"], "namespace") != fluxNamespace &&
+			!strings.Contains(specText(p.Object["spec"], "valuesTemplate"), env.auth.name)
 	}))
 	if len(namespaces) == 0 {
 		return false, nil
@@ -91,18 +99,16 @@ func (h *Hooks) proxyCredentials(ctx context.Context, cluster *clusterv1.Cluster
 	if err := json.Unmarshal(item.Object.Raw, &object); err != nil {
 		return nil, fmt.Errorf("reading the %s: %w", kind, err)
 	}
+	outside, err := h.apiServerNeedsProxy(ctx, cluster, env)
+	if err != nil {
+		return nil, err
+	}
 	if patches != "" {
-		return talosProxyOps(object, patches, env.auth.userinfo), nil
+		return talosProxyOps(object, patches, env.auth.userinfo, outside), nil
 	}
 	var ops []map[string]any
-	// Talos and the API server's static pod can read no file, so their variables take the address.
-	envs := spec + "/clusterConfiguration/apiServer/extraEnvs"
-	for i, e := range listAt(object, envs) {
-		if m, ok := e.(map[string]any); ok && (m["name"] == httpProxyVar || m["name"] == httpsProxyVar) {
-			if address, ok := m[valueKey].(string); ok {
-				ops = append(ops, replaceOp(envs+"/"+strconv.Itoa(i)+"/value", withUserinfo(address, env.auth.userinfo)))
-			}
-		}
+	if outside {
+		ops = apiServerProxyOps(object, spec+"/clusterConfiguration/apiServer/extraEnvs", env.auth.userinfo)
 	}
 	if !slices.ContainsFunc(listAt(object, spec+"/files"), func(f any) bool {
 		m, ok := f.(map[string]any)
@@ -122,6 +128,71 @@ func (h *Hooks) proxyCredentials(ctx context.Context, cluster *clusterv1.Cluster
 	})), nil
 }
 
+// apiServerNeedsProxy reports whether the API server calls an outside address through the proxy: an
+// OIDC issuer or an audit webhook that no exception covers. Its variables show the password in plain
+// text, so it gets none otherwise.
+func (h *Hooks) apiServerNeedsProxy(ctx context.Context, cluster *clusterv1.Cluster, env egressEnv) (bool, error) {
+	providers, _, err := optionalVariable[[]OIDCProvider](cluster, "oidc")
+	if err != nil {
+		return false, err
+	}
+	addresses := make([]string, 0, len(providers))
+	for i := range providers {
+		addresses = append(addresses, providers[i].IssuerURL)
+	}
+	webhooks, err := h.auditWebhookServers(ctx, cluster)
+	if err != nil {
+		return false, err
+	}
+	proxyFor := (&httpproxy.Config{HTTPProxy: env.url, HTTPSProxy: env.https(), NoProxy: env.exceptions()}).ProxyFunc()
+	return slices.ContainsFunc(append(addresses, webhooks...), func(address string) bool {
+		u, err := url.Parse(address)
+		if err != nil {
+			return false
+		}
+		via, err := proxyFor(u)
+		return err == nil && via != nil
+	}), nil
+}
+
+// auditWebhookServers are the addresses in the kubeconfig of the cluster's audit webhook, none
+// while its Secret is not there.
+func (h *Hooks) auditWebhookServers(ctx context.Context, cluster *clusterv1.Cluster) ([]string, error) {
+	custom, _, err := optionalVariable[NodeCustomisation](cluster, NodeCustomisationVariable)
+	if err != nil || custom.AuditWebhook == nil {
+		return nil, err
+	}
+	secret := &corev1.Secret{}
+	if err := h.Reader.Get(ctx, client.ObjectKey{Namespace: cluster.Namespace, Name: custom.AuditWebhook.Secret}, secret); err != nil {
+		if apierrors.IsNotFound(err) {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("reading the audit webhook's Secret: %w", err)
+	}
+	config, err := clientcmd.Load(secret.Data[cmp.Or(custom.AuditWebhook.Key, IdentityKubeconfigKey)])
+	if err != nil {
+		return nil, fmt.Errorf("reading the audit webhook's kubeconfig: %w", err)
+	}
+	var servers []string
+	for _, c := range config.Clusters {
+		servers = append(servers, c.Server)
+	}
+	return servers, nil
+}
+
+func apiServerProxyOps(object map[string]any, envs, userinfo string) []map[string]any {
+	var ops []map[string]any
+	// The API server's static pod can read no file, so its variables take the address.
+	for i, e := range listAt(object, envs) {
+		if m, ok := e.(map[string]any); ok && (m["name"] == httpProxyVar || m["name"] == httpsProxyVar) {
+			if address, ok := m[valueKey].(string); ok {
+				ops = append(ops, replaceOp(envs+"/"+strconv.Itoa(i)+"/value", withUserinfo(address, userinfo)))
+			}
+		}
+	}
+	return ops
+}
+
 func listAt(object map[string]any, path string) []any {
 	list, _, err := unstructured.NestedSlice(object, strings.Split(strings.TrimPrefix(path, "/"), "/")...)
 	if err != nil {
@@ -134,8 +205,9 @@ func replaceOp(path string, value any) map[string]any {
 	return map[string]any{"op": "replace", "path": path, valueKey: value}
 }
 
-// talosProxyOps rewrite the proxy variables of machine.env and of the API server's document.
-func talosProxyOps(object map[string]any, path, userinfo string) []map[string]any {
+// talosProxyOps rewrite the proxy variables of machine.env, and with apiServer those of the API
+// server's document.
+func talosProxyOps(object map[string]any, path, userinfo string, apiServer bool) []map[string]any {
 	var ops []map[string]any
 	for i, p := range listAt(object, path) {
 		text, ok := p.(string)
@@ -146,6 +218,8 @@ func talosProxyOps(object map[string]any, path, userinfo string) []map[string]an
 		holder := doc
 		if machine, found := doc["machine"].(map[string]any); found {
 			holder = machine
+		} else if !apiServer {
+			continue
 		}
 		env, ok := holder[envKey].(map[string]any)
 		if !ok {

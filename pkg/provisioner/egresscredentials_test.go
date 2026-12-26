@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/runtime"
 	runtimehooksv1 "sigs.k8s.io/cluster-api/api/runtime/hooks/v1alpha1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -26,6 +27,74 @@ func TestAddOnsTakeAProxyWithCredentialsFromASecret(t *testing.T) {
 	}
 	if got := withUserinfo(env.url, env.auth.userinfo); got != credentialedProxy {
 		t.Errorf("the address in the Secret is %q", got)
+	}
+	moved := Egress{URL: strings.Replace(credentialedProxy, "proxy.example.org", "moved.example.org", 1)}.resolve(clusterWithRanges(), &EgressProxy{})
+	if moved.auth.name == env.auth.name {
+		t.Error("a new address keeps the Secret's name, so the add-ons keep the old one")
+	}
+}
+
+func TestAProxyThatCannotBeReadStaysOutOfTheValues(t *testing.T) {
+	t.Parallel()
+	unreadable := strings.Replace(credentialedProxy, "%40", " %", 1)
+	env := Egress{URL: unreadable}.resolve(clusterWithRanges(), &EgressProxy{})
+	values, err := json.Marshal(env.values())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if env.on() || strings.Contains(string(values), "word") {
+		t.Errorf("add-on values: %s", values)
+	}
+}
+
+func TestFluxTakesTheProxysSecretWithoutItsWebInterface(t *testing.T) {
+	t.Parallel()
+	h := newGitOpsHarness(t, `{"enabled":true,"engine":"flux"}`)
+	h.r.Egress = Egress{URL: credentialedProxy}
+	h.run()
+	name := h.r.Egress.resolve(h.c, &EgressProxy{}).auth.name
+	err := h.workload.Create(t.Context(), &corev1.Secret{Namespace: fluxNamespace, Name: name})
+	if !apierrors.IsAlreadyExists(err) {
+		t.Errorf("flux-system had no Secret of the proxy: %v", err)
+	}
+}
+
+func TestTheAPIServerTakesThePasswordOnlyForAnOutsideAddressThroughTheProxy(t *testing.T) {
+	t.Parallel()
+	const (
+		kubeadm = `{"kind":"KubeadmControlPlaneTemplate","spec":{"template":{"spec":{"kubeadmConfigSpec":{"clusterConfiguration":{"apiServer":{"extraEnvs":[{"name":"HTTPS_PROXY","value":"http://proxy.example.org:3128"}]}}}}}}}`
+		talos   = `{"kind":"TalosControlPlaneTemplate","spec":{"template":{"spec":{"controlPlaneConfig":{"controlplane":{"strategicPatches":["{\"kind\":\"KubeAPIServerConfig\",\"env\":{\"HTTPS_PROXY\":\"http://proxy.example.org:3128\"}}"]}}}}}}`
+		issuer  = `[{"issuerURL":"https://sso.example.net","clientID":"kubernetes"}]`
+		webhook = `{"auditWebhook":{"secret":"audit"}}`
+	)
+	for name, tc := range map[string]struct {
+		variables map[string]string
+		noProxy   []string
+		want      bool
+	}{
+		"nothing outside":    {want: false},
+		"an issuer":          {variables: map[string]string{"oidc": issuer}, want: true},
+		"an excepted issuer": {variables: map[string]string{"oidc": issuer}, noProxy: []string{".example.net"}, want: false},
+		"an audit webhook":   {variables: map[string]string{NodeCustomisationVariable: webhook}, want: true},
+	} {
+		c := withAddons(cluster(), tc.variables)
+		h, kube := hooksFor(t, c, &corev1.Secret{Namespace: c.Namespace, Name: "audit", Data: map[string][]byte{
+			"kubeconfig": []byte("apiVersion: v1\nkind: Config\nclusters:\n- name: a\n  cluster:\n    server: https://audit.example.net\n"),
+		}})
+		h.Egress, h.Client = Egress{URL: credentialedProxy, NoProxy: tc.noProxy}, kube
+		for _, object := range []string{kubeadm, talos} {
+			ops, err := h.proxyCredentials(t.Context(), c, &runtimehooksv1.GeneratePatchesRequestItem{Object: runtime.RawExtension{Raw: []byte(object)}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			out, err := json.Marshal(ops)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := strings.Contains(string(out), "p%40ss"); got != tc.want {
+				t.Errorf("%s: %s", name, out)
+			}
+		}
 	}
 }
 
