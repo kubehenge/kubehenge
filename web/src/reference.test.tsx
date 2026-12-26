@@ -1,5 +1,5 @@
-import { render, screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { act, render, screen } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
 
 import { api } from "./api";
 import { fakeServer } from "./fake-server";
@@ -73,5 +73,16 @@ describe("error references", () => {
     const box = screen.getByRole("alert");
     expect(box).toHaveTextContent("Not found.");
     expect(box).not.toHaveTextContent("Reference");
+  });
+
+  it("counts down the wait a refusal names", () => {
+    vi.useFakeTimers();
+    render(<ErrorBox message="too many failed sign-ins. Try again in 2 s" />);
+    const box = screen.getByRole("alert");
+    act(() => vi.advanceTimersByTime(1000));
+    expect(box).toHaveTextContent("Try again in 1 s.");
+    act(() => vi.advanceTimersByTime(1000));
+    expect(box).toHaveTextContent("Try again now.");
+    vi.useRealTimers();
   });
 });

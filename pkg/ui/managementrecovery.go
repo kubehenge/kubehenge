@@ -63,7 +63,7 @@ func (s *Server) exportManagement(w http.ResponseWriter, r *http.Request, u user
 	}
 	bundle, err := s.Appliance.ExportState(r.Context(), req.Passphrase, req.ExportPassphrase)
 	if errors.Is(err, appliance.ErrNoEtcdBackups) {
-		done(false)
+		done(false, false)
 		writeError(w, http.StatusConflict, err.Error())
 		return
 	}
@@ -98,7 +98,8 @@ func (s *Server) importManagement(w http.ResponseWriter, r *http.Request, u user
 		return
 	}
 	unreadable, err := s.Appliance.ImportState(r.Context(), req.Bundle, req.ExportPassphrase)
-	done(errors.Is(err, appliance.ErrExportPassphrase))
+	// Not a right guess: a bundle of the caller's own would clear the count of the state passphrase.
+	done(errors.Is(err, appliance.ErrExportPassphrase), false)
 	switch {
 	case errors.Is(err, appliance.ErrExportPassphrase):
 		writeError(w, http.StatusForbidden, err.Error())
@@ -136,7 +137,7 @@ func (s *Server) recreateManagement(w http.ResponseWriter, r *http.Request, u us
 	}
 	err := a.RecreateManagement(r.Context(), r.PathValue("name"), req.Passphrase, req.Nodes, placed, ticket, s.applied(ticket, req.Passphrase))
 	if jobConflict(err) {
-		done(false)
+		done(false, false)
 		writeError(w, http.StatusConflict, err.Error())
 		return
 	}
@@ -180,7 +181,7 @@ func (s *Server) recreationPlacement(w http.ResponseWriter, r *http.Request, u u
 
 // recreationTicket checks that the user may make the management cluster again and reserves the
 // passphrase's tries, then renews the user's ticket for the run, which needs its whole life.
-func (s *Server) recreationTicket(w http.ResponseWriter, r *http.Request, u user) (*pve.Ticket, func(bool), bool) {
+func (s *Server) recreationTicket(w http.ResponseWriter, r *http.Request, u user) (*pve.Ticket, func(wrong, right bool), bool) {
 	saved := s.Appliance.SavedSettings()
 	if saved == nil {
 		writeError(w, http.StatusConflict, "there is no management cluster to recreate")
@@ -195,7 +196,7 @@ func (s *Server) recreationTicket(w http.ResponseWriter, r *http.Request, u user
 	}
 	ticket, err := s.Accounts.Renew(r.Context(), u.ticket)
 	if err != nil {
-		done(false)
+		done(false, false)
 		s.proxmoxError(w, r, err)
 		return nil, nil, false
 	}
@@ -222,7 +223,7 @@ func (s *Server) recoverManagement(w http.ResponseWriter, r *http.Request, u use
 	}
 	err := s.Appliance.RecoverManagement(req.Passphrase, req.Nodes, placed, ticket, s.applied(ticket, req.Passphrase))
 	if jobConflict(err) {
-		done(false)
+		done(false, false)
 		writeError(w, http.StatusConflict, err.Error())
 		return
 	}

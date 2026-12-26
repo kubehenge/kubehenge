@@ -60,7 +60,7 @@ The interface writes a request that `kubehenge-update`, a service running as roo
 curl -fsSLO https://github.com/kubehenge/kubehenge/releases/latest/download/install.sh && sh install.sh --upgrade
 ```
 
-- It checks every download against the checksums it carries, as when installing ([install.md](install.md#downloads-and-checksums)). `--release <file> --sha256 <hex>` installs a local archive instead.
+- It checks every download against the checksums it carries, as when installing ([install.md](install.md#downloads-and-checksums)). `--release <file>` installs a local archive instead, checked as when installing.
 - With several appliances in the cluster, name one with `--ctid <id>`. It refuses a container that is not Kubehenge's appliance (tagged `kubehenge`) and a release older than the installed one. The same release may be installed again.
 - It keeps the appliance's state, settings and certificate. It also keeps a newer OpenTofu that the appliance's own upgrades brought.
 - It stops, changing nothing, while the management cluster is applied or removed, a VM template is built, or the appliance is upgraded.

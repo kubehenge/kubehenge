@@ -871,9 +871,24 @@ export function ErrorBox({
   }
   return (
     <div className="error" role="alert" ref={ref} tabIndex={focus ? -1 : undefined}>
-      <ErrorText message={message} />
+      <CountedError key={message} message={message} />
     </div>
   );
+}
+
+const waitPattern = /in (\d+) s\b/u;
+
+// CountedError is ErrorText that counts down the seconds a refusal asks to wait.
+function CountedError({ message }: { message: string }): JSX.Element {
+  const [passed, setPassed] = useState(0);
+  useEffect(() => {
+    const timer = waitPattern.test(message) ? window.setInterval(() => setPassed((p) => p + 1), 1000) : undefined;
+    return () => window.clearInterval(timer);
+  }, [message]);
+  const counted = message.replace(waitPattern, (_, s: string) =>
+    Number(s) > passed ? `in ${Number(s) - passed} s` : "now",
+  );
+  return <ErrorText message={counted} />;
 }
 
 /**

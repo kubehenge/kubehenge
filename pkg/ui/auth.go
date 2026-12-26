@@ -4,9 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"net"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -117,16 +119,18 @@ func (s *Server) signIn(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, fmt.Sprintf("the user name and realm together are at most %d characters", maxUsernameLength))
 		return
 	}
-	done, ok := s.limiter.reserve(signInCounts(username, r)...)
-	if !ok {
-		writeError(w, http.StatusTooManyRequests, "too many failed sign-ins. Try again later")
+	done, wait := s.limiter.reserve(signInCounts(username, r)...)
+	if wait > 0 {
+		tooMany(w, signInsFailed, wait)
 		return
 	}
 	s.sessions.end(w, r)
 	cli := r.Header.Get(clientHeader) == cliClient
 	ticket, challenge, err := s.Accounts.SignIn(r.Context(), username, req.Password)
 	refused := errors.Is(err, pve.ErrAuthentication) || refusedAsClient(err)
-	done(refused)
+	// A password that only reaches the second factor clears nothing, or it would undo the count of
+	// the factor's wrong codes.
+	done(refused, err == nil && ticket != nil)
 	if err != nil {
 		if refused {
 			s.Log.InfoContext(r.Context(), "sign-in refused", "user", username, "address", clientAddress(r), "error", err)
@@ -240,14 +244,14 @@ func (s *Server) secondFactor(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "kind is totp, yubico or recovery")
 		return
 	}
-	done, ok := s.limiter.reserve(signInCounts(challenge.Username, r)...)
-	if !ok {
-		writeError(w, http.StatusTooManyRequests, "too many failed sign-ins. Try again later")
+	done, wait := s.limiter.reserve(signInCounts(challenge.Username, r)...)
+	if wait > 0 {
+		tooMany(w, signInsFailed, wait)
 		return
 	}
 	ticket, err := s.Accounts.Answer(r.Context(), challenge, req.Kind, strings.TrimSpace(req.Code))
 	refused := errors.Is(err, pve.ErrAuthentication) || refusedAsClient(err)
-	done(refused)
+	done(refused, err == nil)
 	if err != nil {
 		if refused {
 			s.Log.InfoContext(r.Context(), "second factor refused", "user", challenge.Username, "address", clientAddress(r), "error", err)
@@ -322,7 +326,7 @@ func clientAddress(r *http.Request) string {
 func signInCounts(username string, r *http.Request) []count {
 	address := clientAddress(r)
 	return []count{
-		{key: "user:" + strings.ToLower(username) + "\x00" + address, allowed: failuresAllowed},
+		{key: "user:" + strings.ToLower(username) + "\x00" + address, allowed: failuresAllowed, clears: true},
 		{key: "address:" + address, allowed: addressFailuresAllowed},
 	}
 }
@@ -330,20 +334,23 @@ func signInCounts(username string, r *http.Request) []count {
 // passphraseCount is what a guess at the appliance's state passphrase counts against: the
 // signed-in user who makes it.
 func passphraseCount(u user) count {
-	return count{key: "passphrase:" + u.ticket.Username, allowed: failuresAllowed}
+	return count{key: "passphrase:" + u.ticket.Username, allowed: failuresAllowed, clears: true}
 }
 
 // maxLimiterKeys bounds the memory an attacker can make the limiter use with many keys.
 const maxLimiterKeys = 10000
 
-// count is one key a guess counts against, with the failures it allows within the window.
+// count is one key a guess counts against, with the failures it allows within the window. clears is
+// whether a right guess forgets them. An address's stay, or one account of an attacker's own would
+// reset the count of every other account guessed from there.
 type count struct {
 	key     string
 	allowed int
+	clears  bool
 }
 
-// limiter refuses a key once it has used up its failures within window, so passwords and codes
-// cannot be guessed through the interface faster than an attacker could on Proxmox VE's own page.
+// limiter makes a key wait before each guess once it has used up its failures within window, so
+// passwords and codes cannot be guessed quickly through the interface.
 type limiter struct {
 	window time.Duration
 	now    func() time.Time
@@ -360,30 +367,79 @@ func newLimiter(window time.Duration) *limiter {
 }
 
 // reserve takes a guess from every count and returns what to call once the guess is checked, with
-// whether it was wrong. False when one of the counts has none left, and none is taken.
-func (l *limiter) reserve(counts ...count) (func(failed bool), bool) {
+// whether it was wrong or right. Where one of the counts has to wait, it takes none and returns how
+// long.
+func (l *limiter) reserve(counts ...count) (func(wrong, right bool), time.Duration) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	now := l.now()
+	var wait time.Duration
 	for _, c := range counts {
-		if len(l.recent(c.key, now))+l.pending[c.key] >= c.allowed {
-			return nil, false
+		failed := l.recent(c.key, now)
+		over := len(failed) + l.pending[c.key] - c.allowed
+		if over < 0 {
+			continue
 		}
+		left := holdOff(over)
+		if l.pending[c.key] == 0 {
+			left -= now.Sub(failed[len(failed)-1])
+		}
+		wait = max(wait, left)
+	}
+	if wait > 0 {
+		return nil, wait
 	}
 	for _, c := range counts {
 		l.pending[c.key]++
 	}
 	var once sync.Once
-	return func(failed bool) {
+	return func(wrong, right bool) {
 		once.Do(func() {
 			l.mu.Lock()
 			defer l.mu.Unlock()
 			l.settle(counts)
-			if failed {
+			switch {
+			case wrong:
 				l.fail(counts)
+			case right:
+				l.clear(counts)
 			}
 		})
-	}, true
+	}, 0
+}
+
+// holdOff is the wait after the over'th failure beyond those allowed: 1 s, doubling to a minute.
+func holdOff(over int) time.Duration {
+	return min(time.Second<<min(over, 6), time.Minute)
+}
+
+// clear forgets the failures of each count that was waiting and clears. l.mu is held.
+func (l *limiter) clear(counts []count) {
+	now := l.now()
+	for _, c := range counts {
+		if c.clears && len(l.recent(c.key, now)) >= c.allowed {
+			delete(l.failures, c.key)
+		}
+	}
+}
+
+const (
+	signInsFailed    = "failed sign-ins"
+	passphrasesWrong = "wrong passphrases"
+)
+
+func tooManyMessage(what string, wait time.Duration) string {
+	return fmt.Sprintf("too many %s. Try again in %d s", what, seconds(wait))
+}
+
+func seconds(wait time.Duration) int {
+	return int(math.Ceil(wait.Seconds()))
+}
+
+// tooMany refuses a guess that has to wait, naming the seconds left.
+func tooMany(w http.ResponseWriter, what string, wait time.Duration) {
+	w.Header().Set("Retry-After", strconv.Itoa(seconds(wait)))
+	writeError(w, http.StatusTooManyRequests, tooManyMessage(what, wait))
 }
 
 // settle gives back the guesses counts took. l.mu is held.

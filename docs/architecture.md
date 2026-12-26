@@ -986,8 +986,9 @@ Users sign in through the Proxmox VE API, with no second user directory. Every P
 - Failed sign-ins are limited per user at an address and per address, never per user alone. Nobody can lock an administrator out from elsewhere.
 - The address is the connection's peer. From a peer listed in `--trusted-proxy` it is the right-most `X-Forwarded-For` entry that is not listed.
 - The frontend loads no inline script or style. The Content-Security-Policy allows none.
-- **Five failed sign-ins** for one user from one address within 15 minutes block that user from that address for the rest of the 15 minutes.
-- **Twenty failed sign-ins** from one address in that time refuse the address, whatever users they name.
+- **Five failed sign-ins** for one user from one address within 15 minutes make each further try from there wait. The wait starts at 1 s, doubles with each further failure and ends at one minute. The answer names it, also in `Retry-After`.
+- **Twenty failed sign-ins** from one address in that time do the same to the address, whatever users they name.
+- A right password after the wait clears that user's count at that address. The address's own count runs out with time.
 - The appliance keeps sessions across restarts and upgrades, encrypted (AES-256-GCM) in its state directory, a token sign-in's token with them. The key sits on a volume that backups leave out.
 - No session acts while an upgrade is under way.
 - A ticket lasts two hours. The interface renews each session's ticket every 15 minutes, used or not. The session ends when Proxmox VE refuses the renewal.
@@ -1058,8 +1059,8 @@ The appliance's ACME client is lego, run inside the interface. Its setting, prog
 The interface needs a host name of its own, never a path such as `https://tools.example.org/kubehenge/`, because its pages and API use absolute paths.
 
 - **Ports.** Forward 443 to the appliance's 443. Headlamp is served on port 8443 of the same name, which the interface's Headlamp links use, so forward that port too.
-- **Host.** Pass the `Host` header on unchanged, and set `--public-url` (the installer's `--name`) to the name users type.
-- **Sign-in limits.** The limits count the connection's address, which behind a proxy is the proxy's, so five wrong passwords lock a user out for everyone. List the proxy with `--trusted-proxy`.
+- **Host.** Set `--public-url` (the installer's `--name`) to the name users type. Pass the `Host` header on where you can. Headlamp also takes changes from its pages at that name where the proxy rewrites it.
+- **Sign-in limits.** The limits count the connection's address, which behind a proxy is the proxy's, so five wrong passwords make that user wait, whoever signs in. List the proxy with `--trusted-proxy`.
   - From a listed proxy, the client is the right-most `X-Forwarded-For` entry that is not itself listed. The proxy must append to that header, as most do.
   - Requests from any other address count under their own address, whatever headers they carry.
 

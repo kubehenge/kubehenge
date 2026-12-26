@@ -284,12 +284,12 @@ type Server struct {
 const (
 	// headlampSyncEvery is how soon a new cluster shows in Headlamp.
 	headlampSyncEvery = 30 * time.Second
-	// failuresAllowed failed sign-ins or wrong passphrases within failureWindow hold their source
-	// back for the rest of it.
+	// failuresAllowed failed sign-ins or wrong passphrases within failureWindow make each further
+	// guess from their source wait.
 	failuresAllowed = 5
 	failureWindow   = 15 * time.Minute
-	// addressFailuresAllowed failed sign-ins from one address, whichever users they name, hold it
-	// back: more than one user's, since several people may share an address behind NAT.
+	// addressFailuresAllowed failed sign-ins from one address, whichever users they name, make it
+	// wait: more than one user's, since several people may share an address behind NAT.
 	addressFailuresAllowed = 20
 )
 
@@ -558,11 +558,9 @@ func (s *Server) currentKube() client.Client {
 	return nil
 }
 
-// hsts keeps browsers on HTTPS for a year once they have reached the interface or Headlamp, which
-// serve nothing else, so that a plain-HTTP address typed in or followed later never reaches whoever
-// sits on the network. Subdomains are left alone: the interface's host name may be the parent of
-// others it does not serve.
-const hsts = "max-age=31536000"
+// hsts is max-age=0, which also clears what browsers still hold: a remembered rule turns a later
+// certificate error into a page nobody can pass.
+const hsts = "max-age=0"
 
 func securityHeaders(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
