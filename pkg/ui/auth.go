@@ -327,7 +327,7 @@ func signInCounts(username string, r *http.Request) []count {
 	address := clientAddress(r)
 	return []count{
 		{key: "user:" + strings.ToLower(username) + "\x00" + address, allowed: failuresAllowed, clears: true},
-		{key: "address:" + address, allowed: addressFailuresAllowed},
+		{key: "address:" + address, allowed: addressFailuresAllowed, unless: "user:" + strings.ToLower(username) + "\x00" + address},
 	}
 }
 
@@ -342,11 +342,13 @@ const maxLimiterKeys = 10000
 
 // count is one key a guess counts against, with the failures it allows within the window. clears is
 // whether a right guess forgets them. An address's stay, or one account of an attacker's own would
-// reset the count of every other account guessed from there.
+// reset the count of every other account guessed from there. unless names the key whose right guess
+// exempts it from this count from then on.
 type count struct {
 	key     string
 	allowed int
 	clears  bool
+	unless  string
 }
 
 // limiter makes a key wait before each guess once it has used up its failures within window, so
@@ -360,10 +362,12 @@ type limiter struct {
 	// pending are the guesses still being checked, by key, which count as failures until they are
 	// known: parallel requests would otherwise all pass before the first of them failed.
 	pending map[string]int
+	// known are the keys that have guessed right since the start.
+	known map[string]bool
 }
 
 func newLimiter(window time.Duration) *limiter {
-	return &limiter{window: window, now: time.Now, failures: map[string][]time.Time{}, pending: map[string]int{}}
+	return &limiter{window: window, now: time.Now, failures: map[string][]time.Time{}, pending: map[string]int{}, known: map[string]bool{}}
 }
 
 // reserve takes a guess from every count and returns what to call once the guess is checked, with
@@ -373,6 +377,8 @@ func (l *limiter) reserve(counts ...count) (func(wrong, right bool), time.Durati
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	now := l.now()
+	all := counts
+	counts = slices.DeleteFunc(slices.Clone(counts), func(c count) bool { return l.known[c.unless] })
 	var wait time.Duration
 	for _, c := range counts {
 		failed := l.recent(c.key, now)
@@ -403,6 +409,7 @@ func (l *limiter) reserve(counts ...count) (func(wrong, right bool), time.Durati
 				l.fail(counts)
 			case right:
 				l.clear(counts)
+				l.remember(all)
 			}
 		})
 	}, 0
@@ -421,6 +428,16 @@ func (l *limiter) clear(counts []count) {
 	for _, c := range counts {
 		if c.clears && len(l.recent(c.key, now)) >= c.allowed {
 			delete(l.failures, c.key)
+		}
+	}
+}
+
+// remember keeps who guessed right, so that others at their address cannot make them wait. l.mu is
+// held.
+func (l *limiter) remember(counts []count) {
+	for _, c := range counts {
+		if c.unless != "" && len(l.known) < maxLimiterKeys {
+			l.known[c.unless] = true
 		}
 	}
 }

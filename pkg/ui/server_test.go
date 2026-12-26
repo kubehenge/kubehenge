@@ -905,6 +905,9 @@ func TestFailedSignInsHoldBackTheirAddress(t *testing.T) {
 	h := newHarness(t)
 	attacker := h.browser()
 	attacker.address = "198.51.100.7"
+	known := h.browser()
+	known.address = attacker.address
+	known.signIn("dev@pve")
 	for range failuresAllowed {
 		expect(t, attacker.do("POST", "/api/session", `{"username":"admin@pve","password":"wrong"}`), http.StatusUnauthorized)
 	}
@@ -915,8 +918,15 @@ func TestFailedSignInsHoldBackTheirAddress(t *testing.T) {
 	for i := failuresAllowed; i < addressFailuresAllowed; i++ {
 		expect(t, attacker.do("POST", "/api/session", fmt.Sprintf(`{"username":"user%d@pve","password":"wrong"}`, i)), http.StatusUnauthorized)
 	}
-	expect(t, attacker.do("POST", "/api/session", `{"username":"dev@pve","password":"secret"}`), http.StatusTooManyRequests)
+	expect(t, attacker.do("POST", "/api/session", `{"username":"user99@pve","password":"secret"}`), http.StatusTooManyRequests)
 	h.browser().signIn("dev@pve")
+
+	// Who has signed in from that address before is held back by their own count only.
+	known.signIn("dev@pve")
+	for range failuresAllowed {
+		expect(t, known.do("POST", "/api/session", `{"username":"dev@pve","password":"wrong"}`), http.StatusUnauthorized)
+	}
+	expect(t, known.do("POST", "/api/session", `{"username":"dev@pve","password":"secret"}`), http.StatusTooManyRequests)
 }
 
 // Guesses still being checked count as failures, so parallel requests get no more than the limit.

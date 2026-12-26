@@ -987,7 +987,7 @@ Users sign in through the Proxmox VE API, with no second user directory. Every P
 - The address is the connection's peer. From a peer listed in `--trusted-proxy` it is the right-most `X-Forwarded-For` entry that is not listed.
 - The frontend loads no inline script or style. The Content-Security-Policy allows none.
 - **Five failed sign-ins** for one user from one address within 15 minutes make each further try from there wait. The wait starts at 1 s, doubles with each further failure and ends at one minute. The answer names it, also in `Retry-After`.
-- **Twenty failed sign-ins** from one address in that time do the same to the address, whatever users they name.
+- **Twenty failed sign-ins** from one address in that time do the same to the address, whatever users they name. A user or API token that has signed in from that address since the interface started is not held back by this, only by its own count.
 - A right password after the wait clears that user's count at that address. The address's own count runs out with time.
 - The appliance keeps sessions across restarts and upgrades, encrypted (AES-256-GCM) in its state directory, a token sign-in's token with them. The key sits on a volume that backups leave out.
 - No session acts while an upgrade is under way.

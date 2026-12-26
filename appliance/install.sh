@@ -177,12 +177,19 @@ Certificate:
 OPTIONS
 }
 
-# release_checksum <archive>: its SHA-256 from the checksum file the release publishes, when that
-# file is beside it.
+# release_checksum <archive>: its SHA-256. The script's own release has the one built in, any other
+# the one in the checksum file the release publishes, beside the archive.
 release_checksum() {
+    name=${1##*/}
+    if [ -n "${KUBEHENGE_SHA256}" ] && [ "${name}" = "kubehenge_${KUBEHENGE_VERSION}_linux_amd64.tar.gz" ]; then
+        echo "${KUBEHENGE_SHA256}"
+        return
+    fi
     sums=${1%_linux_amd64.tar.gz}_SHA256SUMS
-    [ -f "${sums}" ] || return 0
-    awk -v name="${1##*/}" '$2 == name { print $1 }' "${sums}"
+    [ -f "${sums}" ] || fail "--release needs --sha256, or the release's _SHA256SUMS file beside it"
+    sum=$(awk -v name="${name}" '{ sub(/\r$/, ""); listed = $2; sub(/^\*/, "", listed) } listed == name { print $1 }' "${sums}")
+    [ -n "${sum}" ] || fail "${sums##*/} lists no ${name}"
+    echo "${sum}"
 }
 
 release='' release_sha='' help=''
@@ -216,7 +223,6 @@ arch=$(uname -m)
 if [ -n "${release}" ]; then
     if [ -z "${release_sha}" ]; then
         release_sha=$(release_checksum "${release}")
-        [ -n "${release_sha}" ] || fail "--release needs --sha256, or the release's _SHA256SUMS file beside it"
         # The installer asks for the checksum too.
         set -- "$@" --sha256 "${release_sha}"
     fi
