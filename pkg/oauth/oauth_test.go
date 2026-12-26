@@ -103,6 +103,21 @@ func (m *store) End(_ context.Context, id string) error {
 	return nil
 }
 
+func (m *store) ProofKey(_ context.Context, hashed [sha256.Size]byte) ([]byte, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.broken != nil {
+		return nil, m.broken
+	}
+	for _, g := range m.grants {
+		h, err := base64.RawURLEncoding.DecodeString(g.Tokens.Access)
+		if err == nil && sha256.Sum256(h) == hashed {
+			return h, nil
+		}
+	}
+	return nil, nil
+}
+
 // signedOut reports whether every grant stays, without tokens.
 func (m *store) signedOut() bool {
 	m.mu.Lock()

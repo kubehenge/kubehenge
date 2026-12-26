@@ -81,6 +81,7 @@ type Store struct {
 	changed   chan struct{}
 	began     map[string]time.Time
 	restarted []string
+	proofs    proofIndex
 }
 
 // NewStore keeps the grants and their key in dir, so that a backup of the appliance holds both. It

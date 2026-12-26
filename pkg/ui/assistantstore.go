@@ -3,9 +3,11 @@ package ui
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io/fs"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -130,6 +132,7 @@ func (s *Server) openAssistants() {
 	if err == nil {
 		s.oauth, err = oauth.New(oauth.Config{
 			Public: s.PublicAddress, Key: key, Store: oauthGrants{s}, Now: s.now, Address: clientAddress, Covers: s.covers,
+			Fingerprint: s.fingerprint,
 		})
 	}
 	if err != nil {
@@ -141,6 +144,18 @@ func (s *Server) openAssistants() {
 func (s *Server) covers(host string) bool {
 	served := s.servedCertificate()
 	return served != nil && served.pair.Leaf.VerifyHostname(host) == nil
+}
+
+// fingerprint is the SHA-256 of the certificate being served. A trusted proxy shows its own, and so
+// does whatever ends TLS in front of an interface that serves plain HTTP.
+func (s *Server) fingerprint(r *http.Request) ([]byte, bool) {
+	_, proxied := r.Context().Value(clientAddressKey{}).(string)
+	var sum []byte
+	if served := s.servedCertificate(); served != nil {
+		h := sha256.Sum256(served.pair.Leaf.Raw)
+		sum = h[:]
+	}
+	return sum, proxied || r.TLS == nil
 }
 
 // oauthKey reads the key in path, made anew when there is none.

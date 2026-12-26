@@ -88,7 +88,9 @@ func (s *Server) openDemoAssistants(ctx context.Context, dir string) error {
 	}
 	key := make([]byte, seal.KeySize)
 	_, _ = rand.Read(key) // crypto/rand.Read never fails
-	server, err := oauth.New(oauth.Config{Public: s.PublicAddress, Key: key, Store: oauthGrants{s}, Now: s.now, Address: clientAddress})
+	server, err := oauth.New(oauth.Config{
+		Public: s.PublicAddress, Key: key, Store: oauthGrants{s}, Now: s.now, Address: clientAddress, Fingerprint: s.fingerprint,
+	})
 	if err != nil {
 		return err //nolint:wrapcheck // the caller says what failed
 	}

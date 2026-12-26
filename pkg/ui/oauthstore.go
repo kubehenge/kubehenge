@@ -108,6 +108,11 @@ func (o oauthGrants) Save(ctx context.Context, id string, tokens *oauth.Tokens) 
 	return oauthError(o.s.grants.SaveTokens(ctx, id, raw))
 }
 
+func (o oauthGrants) ProofKey(ctx context.Context, hashed [sha256.Size]byte) ([]byte, error) {
+	key, err := o.s.grants.ProofKey(ctx, hashed)
+	return key, oauthError(err)
+}
+
 // End leaves the Proxmox VE token, which only its owner's sign-in deletes: it shows as left over.
 func (o oauthGrants) End(ctx context.Context, id string) error {
 	_, err := o.s.grants.End(ctx, id)

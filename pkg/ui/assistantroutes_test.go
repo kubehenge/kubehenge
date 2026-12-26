@@ -325,7 +325,7 @@ func consentTo(h *harness, b *browser) url.Values {
 	}
 	return url.Values{
 		"grant_type": {"authorization_code"}, "code": {back.Query().Get("code")}, "client_id": {id},
-		"redirect_uri": {oauthRedirect}, "code_verifier": {oauthVerifier},
+		"redirect_uri": {oauthRedirect}, "code_verifier": {oauthVerifier}, "fingerprint": {back.Query().Get("fingerprint")},
 	}
 }
 
