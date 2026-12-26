@@ -161,8 +161,8 @@ describe("connecting an assistant", () => {
   it("says what still keeps the key from being made", async () => {
     const { user, calls } = show("/assistants", assistants());
     const dialog = await keyForm(user);
-    expect(button(dialog, "Create key")).toHaveAttribute("data-reason", "Enter a name");
     await user.clear(within(dialog).getByRole("textbox", { name: "Name" }));
+    expect(button(dialog, "Create key")).toHaveAttribute("data-reason", "Enter a name");
     await user.type(within(dialog).getByRole("textbox", { name: "Name" }), "laptop");
     expect(button(dialog, "Create key")).toHaveAttribute("data-reason", "Choose what it may do");
     await user.click(button(dialog, "Create key"));

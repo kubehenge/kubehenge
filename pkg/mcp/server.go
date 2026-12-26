@@ -64,9 +64,7 @@ type Config struct {
 	Version  string
 	// Hosts are the names the appliance answers to. None refuses every request.
 	Hosts func() []string
-	// Address is the public address, which a refused request is told.
-	Address func() string
-	// Address is the interface's public base address, for page links.
+	// Address is the interface's public base address, for page links and refusals.
 	Address func() string
 }
 

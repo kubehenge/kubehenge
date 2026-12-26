@@ -264,6 +264,19 @@ func (s *Server) sweepTokens(ctx context.Context, u user) {
 }
 
 func (s *Server) deleteUnheld(ctx context.Context, u user, owner string) error {
+	listed, err := s.Accounts.ListTokens(ctx, u.ticket, owner)
+	if err != nil {
+		return err //nolint:wrapcheck // Proxmox VE's error says it
+	}
+	var names []string
+	for i := range listed {
+		if strings.HasPrefix(listed[i].Name, assistantTokenPrefix) {
+			names = append(names, listed[i].Name)
+		}
+	}
+	if len(names) == 0 {
+		return nil
+	}
 	mark, err := s.grants.Mark(ctx)
 	if err != nil {
 		return err //nolint:wrapcheck // the store's error says it
@@ -285,12 +298,8 @@ func (s *Server) deleteUnheld(ctx context.Context, u user, owner string) error {
 		_, name, _ := strings.Cut(id, "!")
 		held[name] = true
 	}
-	listed, err := s.Accounts.ListTokens(ctx, u.ticket, owner)
-	if err != nil {
-		return err //nolint:wrapcheck // Proxmox VE's error says it
-	}
-	for i := range listed {
-		if name := listed[i].Name; strings.HasPrefix(name, assistantTokenPrefix+mark+"-") && !held[name] {
+	for _, name := range names {
+		if strings.HasPrefix(name, assistantTokenPrefix+mark+"-") && !held[name] {
 			if err := s.Accounts.DeleteToken(ctx, u.ticket, owner, name); err != nil {
 				return err //nolint:wrapcheck // Proxmox VE's error says it
 			}
