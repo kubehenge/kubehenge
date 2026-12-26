@@ -147,6 +147,7 @@ func fillDemo(s *Server, clock func() time.Time, dir string, raw []byte) error {
 	}
 	s.Releases = &provisioner.ChannelServer{
 		HTTP: &http.Client{Transport: demoChannels{}}, URLs: provisioner.DefaultChannelURLs, Pins: provisioner.DefaultReleasePins(),
+		Checksums: s.PinChecks,
 	}
 	s.TalosClock = func(_ context.Context, _ []byte, address string) (bool, error) {
 		return address != demoUnsyncedAddress, nil

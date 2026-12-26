@@ -13,6 +13,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
+	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 
 	"github.com/kubehenge/kubehenge/pkg/templates"
 )
@@ -66,7 +67,7 @@ func TestPinStoreRefusesWhatIsNoReleaseOrAlreadyPinned(t *testing.T) {
 
 // Only a Kubehenge build pins a Talos release, so a ConfigMap holding one is refused as Added reads
 // it and as Add extends it, and Add saves nothing.
-func TestThePinStoreRefusesATalosLine(t *testing.T) {
+func TestThePinStoreAddsBesideALineItDoesNotRead(t *testing.T) {
 	t.Parallel()
 	var talosLine string
 	for line := range strings.Lines(releasePinsFile) {
@@ -88,12 +89,15 @@ func TestThePinStoreRefusesATalosLine(t *testing.T) {
 	}
 	pin := ReleasePin{File: strings.Repeat("c", 64), Script: strings.Repeat("d", 64)}
 	err = s.Add(context.Background(), "v1.30.9+rke2r1", pin, "admin", time.Now())
-	if err == nil || !strings.Contains(err.Error(), "is a Talos release") {
-		t.Errorf("Add gave %v", err)
+	if err != nil {
+		t.Fatalf("Add gave %v", err)
 	}
 	got := &corev1.ConfigMap{}
-	if err = s.Reader.Get(context.Background(), client.ObjectKeyFromObject(cm), got); err != nil || got.Data["pins"] != file {
-		t.Errorf("the ConfigMap changed: %q, %v", got.Data["pins"], err)
+	if err = s.Reader.Get(context.Background(), client.ObjectKeyFromObject(cm), got); err != nil || !strings.HasPrefix(got.Data["pins"], file+"v1.30.9+rke2r1 ") {
+		t.Errorf("the ConfigMap holds %q, %v", got.Data["pins"], err)
+	}
+	if err = s.Add(context.Background(), "v1.30.9+rke2r1", pin, "admin", time.Now()); !errors.Is(err, errPinned) {
+		t.Errorf("adding it twice gave %v", err)
 	}
 }
 
@@ -227,6 +231,84 @@ func TestANewPatchIsPinnedOnFirstUseAndHeldToThatPin(t *testing.T) {
 	}
 }
 
+// The check before keeps the checksums, so that the nodes need no second read, and a dry run keeps none.
+func TestTheValidatorKeepsTheChecksumsOfANewPatch(t *testing.T) {
+	t.Parallel()
+	const newer = "v1.37.88+k3s1"
+	r, f := newReleaseChecksums(t)
+	r.Store = pinStore(t)
+	h, _ := hooksFor(t)
+	h.Releases = r
+	v := &ClusterValidator{Hooks: h}
+	c := cluster()
+	c.Spec.Topology.Version = newer
+	maps.Copy(f.files, releaseFiles(k3sRelease, newer, k3sListing))
+	want := f.pin(k3sRelease, newer)
+	dry := admission.NewContextWithRequest(t.Context(), admission.Request{DryRun: new(true)})
+	if errs := v.validatePinned(dry, nil, c); len(errs) != 0 {
+		t.Fatalf("a dry run: %v", errs)
+	}
+	if added, err := r.Store.Added(t.Context()); err != nil || len(added) != 0 {
+		t.Errorf("a dry run stored %v, %v", added, err)
+	}
+	if errs := v.validatePinned(t.Context(), nil, c); len(errs) != 0 {
+		t.Fatalf("a create: %v", errs)
+	}
+	clear(f.files)
+	patch, err := r.patch(t.Context(), releaseItem(t, "KThreesControlPlaneTemplate", newer, newer), cluster())
+	if err != nil || !strings.Contains(string(patch), want.File+" "+want.Script) {
+		t.Errorf("without the release's files: %s, %v", patch, err)
+	}
+}
+
+func TestAStoredPinWinsOverTheOneThisBuildShips(t *testing.T) {
+	t.Parallel()
+	r, _ := newReleaseChecksums(t)
+	const version = "v1.37.1+k3s1"
+	line := version + " " + strings.Repeat("a", 64) + " " + strings.Repeat("b", 64) + "\n"
+	r.Store = pinStore(t, &corev1.ConfigMap{Namespace: "kubehenge-system", Name: ReleasePinsName, Data: map[string]string{"pins": line}})
+	patch, err := r.patch(t.Context(), releaseItem(t, "KThreesControlPlaneTemplate", version, version), cluster())
+	if err != nil || !strings.Contains(string(patch), strings.TrimSpace(strings.TrimPrefix(line, version))) {
+		t.Errorf("got %s, %v, want the stored digests", patch, err)
+	}
+}
+
+func TestDigestsRefuseWhatIsNoRelease(t *testing.T) {
+	t.Parallel()
+	const newer = "v1.37.88+k3s1"
+	const page = "<!DOCTYPE html><html><body>Sign in</body></html>"
+	script := "/" + k3sRelease.repository + "/" + newer + "/install.sh"
+	sums := "/" + k3sRelease.repository + "/releases/download/" + newer + "/sha256sum-amd64.txt"
+	for name, tc := range map[string]struct{ path, content, want string }{
+		"a web page for the checksums": {sums, page, "is a web page"},
+		"a web page for the script":    {script, page, "is a web page"},
+		"no shell script":              {script, "404: not here\n", "is no shell script"},
+		"short checksums":              {sums, "abc  k3s\n", "list no k3s"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			r, f := newReleaseChecksums(t)
+			maps.Copy(f.files, releaseFiles(k3sRelease, newer, k3sListing))
+			f.set(tc.path, tc.content)
+			if _, err := r.Digests(t.Context(), newer); err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Errorf("got %v, want %q", err, tc.want)
+			}
+		})
+	}
+}
+
+func TestAReleaseThatDoesNotAnswerIsRefusedInTime(t *testing.T) {
+	t.Parallel()
+	srv := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { <-r.Context().Done() }))
+	defer srv.Close()
+	r := &ReleaseChecksums{Store: pinStore(t), HTTP: srv.Client(), GitHub: srv.URL, Raw: srv.URL}
+	start := time.Now()
+	_, err := r.pinned(t.Context(), "v1.37.88+k3s1")
+	if err == nil || !strings.Contains(err.Error(), "did not answer in time") || time.Since(start) > 4*time.Second {
+		t.Errorf("after %s: %v", time.Since(start), err)
+	}
+}
+
 // The patch hook installs a release only an administrator pinned, with the digests they pinned.
 func TestThePatchHookReadsThePinsAnAdministratorAdded(t *testing.T) {
 	t.Parallel()
@@ -258,7 +340,7 @@ func TestChannelsAndTheValidatorAdmitAReleaseAnAdministratorPinned(t *testing.T)
 	embedded := ReleasePins{"v1.36.5+rke2r1": {}}
 	s := &ChannelServer{HTTP: srv.Client(), URLs: map[string]string{"rke2": srv.URL}, Pins: embedded, Store: store}
 	ch, err := s.Channels(context.Background(), "rke2", templates.DefaultNodeOS)
-	if err != nil || ch.Latest[36].Raw != newer {
+	if err != nil || ch.Latest[36].Raw != "v1.36.5+rke2r1" {
 		t.Fatalf("before the pin: %+v, %v", ch, err)
 	}
 	pin := ReleasePin{File: strings.Repeat("a", 64), Script: strings.Repeat("b", 64)}

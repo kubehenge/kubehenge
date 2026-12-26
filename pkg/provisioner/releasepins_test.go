@@ -311,8 +311,17 @@ func TestChannelsOfferNewPatchesOfAPinnedMinor(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if ch.StableMinor != 36 || len(ch.Latest) != 2 || ch.Latest[36].Raw != "v1.36.6+rke2r1" || ch.Latest[37].Raw != "v1.37.3+rke2r1" {
-		t.Errorf("channels %+v", ch)
+	if ch.StableMinor != 36 || len(ch.Latest) != 2 || ch.Latest[36].Raw != "v1.36.5+rke2r1" || ch.Latest[37].Raw != "v1.37.3+rke2r1" {
+		t.Errorf("channels without a readable release %+v", ch)
+	}
+	r, f := newReleaseChecksums(t)
+	s.Checksums = r
+	if ch, err = s.Channels(context.Background(), "rke2", templates.DefaultNodeOS); err != nil || ch.Latest[36].Raw != "v1.36.5+rke2r1" {
+		t.Errorf("channels with a release that has no files yet %+v, %v", ch, err)
+	}
+	maps.Copy(f.files, releaseFiles(rke2Release, "v1.36.6+rke2r1", rke2Listing))
+	if ch, err = s.Channels(context.Background(), "rke2", templates.DefaultNodeOS); err != nil || ch.Latest[36].Raw != "v1.36.6+rke2r1" || ch.Latest[37].Raw != "v1.37.3+rke2r1" {
+		t.Errorf("channels with a readable release %+v, %v", ch, err)
 	}
 }
 

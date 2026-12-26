@@ -864,11 +864,14 @@ A Kubernetes upgrade waits while the Cluster has the condition `UpgradeHeld`. It
 kubectl -n <namespace> get cluster <name> -o jsonpath='{.status.conditions[?(@.type=="UpgradeHeld")].reason}'
 ```
 
-### A release is refused as not pinned
+### An RKE2 or k3s release is refused
 
-RKE2 and k3s nodes install only releases whose checksum file and install script are pinned. A release Kubehenge does not ship is pinned on its first use. It is refused when its checksums cannot be read, so check that the management cluster reaches the release page or its mirror. An administrator can also add the pin under **Administration**, **Release pins**, or with `kubehenge release pin <version>` ([upgrading.md](upgrading.md#releases-kubehenge-does-not-pin)).
+RKE2 and k3s nodes install only releases whose checksum file and install script are pinned. A release Kubehenge does not ship is pinned on its first use, and refused when its checksums cannot be read. The interface and automatic upgrades then stay on the newest pinned patch. An administrator can also add the pin under **Administration**, **Release pins**, or with `kubehenge release pin <version>` ([upgrading.md](upgrading.md#releases-kubehenge-does-not-pin)).
 
 - **"not an RKE2 or k3s release"** or **"has no usable checksum file"** means the version does not exist or its release has no checksum file. Check its spelling against the release page.
+- **"did not answer in time"** or a connection error means the management cluster does not reach the address named. Check its proxy, or the release mirror.
+- **"is a web page"** means a proxy or sign-in page answered in place of the release. Let the address through.
+- **"is no shell script"** means the mirror serves another file as `install.sh`.
 - **"a cluster runs it"** means the pin stays until the cluster upgrades.
 - **"this Kubehenge release carries it"** means a built-in pin is never removed.
 

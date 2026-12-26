@@ -474,7 +474,13 @@ func (o *controllerOptions) newHooks(mgr ctrl.Manager, registrar *provisioner.Re
 // releaseChecksums reads the release pins and, from the mirror when one is set, the releases. The
 // mirror's authority is its own, else the site CA.
 func (o *controllerOptions) releaseChecksums(reader client.Reader, writer client.Writer) *provisioner.ReleaseChecksums {
+	httpClient, err := releaseClient(o.releaseMirror.WithSiteCA(o.r.SiteCA))
+	if err != nil {
+		// The controller reports an authority it cannot read elsewhere, and runs without it.
+		httpClient = &http.Client{Timeout: pinFetchTimeout}
+	}
 	return &provisioner.ReleaseChecksums{
+		HTTP: httpClient, GitHub: pinsSources.github, Raw: pinsSources.raw,
 		Pins:   provisioner.DefaultReleasePins(),
 		Store:  &provisioner.PinStore{Reader: reader, Writer: writer, Namespace: o.r.ClassNamespace},
 		Mirror: func() provisioner.ReleaseMirror { return o.releaseMirror },
@@ -990,11 +996,12 @@ func (o *controllerOptions) addUpgrader(mgr manager.Manager, c *proxmox.Client, 
 		Client:         mgr.GetClient(),
 		ClassNamespace: o.r.ClassNamespace,
 		Releases: &provisioner.ChannelServer{
-			HTTP:    &http.Client{Timeout: time.Minute},
-			URLs:    provisioner.DefaultChannelURLs,
-			Proxmox: c,
-			Pins:    provisioner.DefaultReleasePins(),
-			Store:   &provisioner.PinStore{Reader: mgr.GetAPIReader(), Namespace: o.r.ClassNamespace},
+			HTTP:      &http.Client{Timeout: time.Minute},
+			URLs:      provisioner.DefaultChannelURLs,
+			Proxmox:   c,
+			Pins:      provisioner.DefaultReleasePins(),
+			Store:     &provisioner.PinStore{Reader: mgr.GetAPIReader(), Namespace: o.r.ClassNamespace},
+			Checksums: o.releaseChecksums(mgr.GetAPIReader(), nil),
 		},
 		RancherKubernetes: rancherMinors,
 		Interval:          o.upgradeInterval,

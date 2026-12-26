@@ -267,7 +267,13 @@ Cluster API then rolls the nodes as for any upgrade. A rollout that has started 
 
 #### Releases Kubehenge does not pin
 
-RKE2 and k3s nodes install only releases whose checksum file and install script are pinned. The releases Kubehenge ships are pinned in the build. Any other, such as a new patch, works at once. On its first use Kubehenge reads both files from the release, stores their digests beside the other pins, and every later download has to match them. A version that does not exist or has no checksum file is refused. The interface and automatic upgrades offer new patches of each minor version that has a pin.
+RKE2 and k3s nodes install only releases whose checksum file and install script are pinned. The releases Kubehenge ships are pinned in the build. Any other, such as a new patch, works at once. As a cluster is created on it or upgraded to it, Kubehenge reads both files from the release and stores their digests beside the other pins. Every later download has to match them. A version that does not exist, has no checksum file or cannot be read is refused with the reason, and the cluster stays as it was.
+
+The interface and automatic upgrades offer new patches of each minor version that has a pin. A patch that cannot be read is not offered, and the newest pinned one is used instead.
+
+The files come from the release mirror set for the management cluster, or else from GitHub. A mirror set for a single cluster is not read, so without a way to GitHub, such a cluster needs the pin added beforehand.
+
+A stored pin stays in use after a later Kubehenge ships its own for the same release, so no node is replaced. If the two differ, **Release pins** says so. Once no cluster runs the release, unpin it to use the built-in one.
 
 An administrator can also add a pin beforehand from **Administration**, **Templates**, **Release pins**, or with `kubehenge release pin <version>`. Without `--yes` the command prints the digests, saves nothing and exits with an error.
 
@@ -279,7 +285,7 @@ Talos releases are pinned too. A Talos patch reaches clusters with the Kubehenge
 
 #### Pinning with kubectl
 
-The pins are one key of the ConfigMap `kubehenge-release-pins` in the namespace of the ClusterClasses. The admission check and the release channels read it beside the built-in list. Only administrators may write it.
+The pins are one key of the ConfigMap `kubehenge-release-pins` in the namespace of the ClusterClasses. The admission check and the release channels read it beside the built-in list. Kubehenge adds releases to it on first use, marked `added by kubehenge`. Otherwise only administrators may write it.
 
 ```yaml
 apiVersion: v1

@@ -262,6 +262,11 @@ rules:
     resources: [configmaps]
     resourceNames: [kubehenge-ha-rules, kubehenge-proxmox-reach]
     verbs: [update, delete]
+  # The checksums of a release this version does not ship, kept on its first use.
+  - apiGroups: [""]
+    resources: [configmaps]
+    resourceNames: [kubehenge-release-pins]
+    verbs: [update]
   - apiGroups: [controlplane.cluster.x-k8s.io]
     resources: [kubeadmcontrolplanetemplates, rke2controlplanetemplates, kthreescontrolplanetemplates, taloscontrolplanetemplates]
     verbs: [create, patch, deletecollection]
@@ -714,7 +719,7 @@ metadata:
 webhooks:
   - name: clusters.kubehenge.dev
     admissionReviewVersions: [v1]
-    sideEffects: None
+    sideEffects: NoneOnDryRun
     failurePolicy: Fail
     matchConditions:
       - name: not-being-deleted-or-abandoned
@@ -746,7 +751,7 @@ webhooks:
         apiVersions: [v1beta2]
         operations: [CREATE, UPDATE, DELETE]
         resources: [clusters]
-  # The release pins an administrator added (pkg/provisioner's PinsAdmission) are held to what the
+  # The stored release pins (pkg/provisioner's PinsAdmission) are held to what the
   # interface and the CLI refuse: a line that does not read, a Talos pin, and the loss of a pin a
   # cluster runs, by an edit or by deleting the ConfigMap. It fails open, since nothing here may hold
   # up the removal of the release.
