@@ -107,7 +107,7 @@ func TestClusterValidatorWarnsOfPodsRestrictedWouldRefuse(t *testing.T) {
 	}
 }
 
-func TestRestrictedWarningsStaySilentWhenTheClusterCannotBeAsked(t *testing.T) {
+func TestRestrictedWarningsSayWhenTheClusterCannotBeAsked(t *testing.T) {
 	t.Parallel()
 	old := networkCluster("192.168.1.1", 16)
 	restricted := withSetting(old, "podSecurity", `{"admission":"restricted"}`)
@@ -122,7 +122,7 @@ func TestRestrictedWarningsStaySilentWhenTheClusterCannotBeAsked(t *testing.T) {
 			h, _ = hooksFor(t, tc.secret)
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
-		if got := h.restrictedWarnings(ctx, old, restricted); len(got) != 0 {
+		if got := h.restrictedWarnings(ctx, old, restricted); !slices.Equal([]string(got), []string{"Running pods were not checked"}) {
 			t.Errorf("%s: %q", tc.name, got)
 		}
 		cancel()
