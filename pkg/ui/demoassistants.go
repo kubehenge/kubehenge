@@ -11,7 +11,6 @@ import (
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 
 	"github.com/kubehenge/kubehenge/pkg/assist"
@@ -72,7 +71,7 @@ func (s *Server) fillDemoAssistants(ctx context.Context, dir string) error {
 		err = s.fillDemoGrantsAndRequests(ctx)
 	}
 	if err == nil {
-		cluster := &clusterv1.Cluster{ObjectMeta: metav1.ObjectMeta{Namespace: demoNamespace, Name: demoReadOnlyCluster}}
+		cluster := &clusterv1.Cluster{Namespace: demoNamespace, Name: demoReadOnlyCluster}
 		err = annotate(ctx, s.Kube, cluster, map[string]any{assist.ReadOnlyAnnotation: "true"})
 	}
 	if err != nil {
@@ -86,7 +85,7 @@ func (s *Server) openDemoAssistants(ctx context.Context, dir string) error {
 	if err := os.MkdirAll(keys, demoKeysMode); err != nil {
 		return err //nolint:wrapcheck // the caller says what failed
 	}
-	counter := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Namespace: s.ClassNamespace, Name: assistantsConfigMap}}
+	counter := &corev1.ConfigMap{Namespace: s.ClassNamespace, Name: assistantsConfigMap}
 	if err := s.Kube.Create(ctx, counter); err != nil {
 		return err //nolint:wrapcheck // the caller says what failed
 	}

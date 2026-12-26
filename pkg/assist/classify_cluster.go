@@ -28,14 +28,14 @@ var marks = map[string]Change{
 	provisioner.AutoSilenceAnnotation:         {Action: actionSilence},
 	provisioner.ApplyAddonChangesAnnotation:   {Action: actionContinue},
 	provisioner.TalosUpgradeFailedAnnotation:  {Action: actionContinue},
-	provisioner.AllowDeletionAnnotation:       {Action: "delete_cluster", Lost: true},
-	provisioner.EtcdDefragRequestAnnotation:   {Action: "defragment_etcd"},
-	provisioner.EtcdSnapshotRequestAnnotation: {Action: "take_etcd_snapshot"},
-	provisioner.EtcdRestoreAnnotation:         {Action: "restore_etcd", Lost: true},
+	provisioner.AllowDeletionAnnotation:       {Action: actionDelete, Lost: true},
+	provisioner.EtcdDefragRequestAnnotation:   {Action: actionDefrag},
+	provisioner.EtcdSnapshotRequestAnnotation: {Action: actionSnapshot},
+	provisioner.EtcdRestoreAnnotation:         {Action: actionRestoreEtcd, Lost: true},
 	provisioner.BootLogRequestAnnotation:      {Action: "get_boot_log"},
-	provisioner.DeleteEtcdSnapshotsAnnotation: {Action: "delete_backup", Lost: true},
-	provisioner.AbandonAnnotation:             {Action: "abandon_deletion", Lost: true},
-	provisioner.NodeImageRolloutAnnotation:    {Action: "roll_out_template"},
+	provisioner.DeleteEtcdSnapshotsAnnotation: {Action: actionDeleteBackup, Lost: true},
+	provisioner.AbandonAnnotation:             {Action: actionAbandon, Lost: true},
+	provisioner.NodeImageRolloutAnnotation:    {Action: actionRollOut},
 	provisioner.AcknowledgedAnnotation:        {Action: actionTrust, Weaker: true},
 }
 
@@ -66,12 +66,12 @@ func (c *classifier) marks(kind string, was, is map[string]string) {
 func (c *classifier) topology() {
 	was, is := &c.before.Spec, &c.after.Spec
 	if a, b := was.Topology.Version, is.Topology.Version; a != b {
-		c.changes = append(c.changes, Change{Action: actionUpgrade, Field: "version", Old: a, New: b})
+		c.changes = append(c.changes, Change{Action: actionUpgrade, Field: keyVersion, Old: a, New: b})
 	}
 	if a, b := ptr.Deref(was.Paused, false), ptr.Deref(is.Paused, false); a != b {
 		old, _ := show(a, offValue)
 		now, _ := show(b, offValue)
-		c.changes = append(c.changes, Change{Action: actionPause, Field: "paused", Old: old, New: now})
+		c.changes = append(c.changes, Change{Action: actionPause, Field: keyPaused, Old: old, New: now})
 	}
 	c.count("controlPlaneReplicas", ptr.Deref(was.Topology.ControlPlane.Replicas, 1), ptr.Deref(is.Topology.ControlPlane.Replicas, 1))
 	class := provisioner.NodeTimeouts{
@@ -310,8 +310,8 @@ func specRest(c *clusterv1.Cluster) map[string]any {
 	without(m, "topology.controlPlane.deletion", timeoutFields...)
 	without(m, "topology.controlPlane", "replicas")
 	without(m, "topology.workers", "machineDeployments")
-	without(m, "topology", "version", "variables")
-	without(m, "", "paused")
+	without(m, "topology", keyVersion, "variables")
+	without(m, "", keyPaused)
 	return m
 }
 

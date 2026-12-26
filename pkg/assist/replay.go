@@ -67,52 +67,52 @@ const (
 var (
 	patched = replayed{method: http.MethodPatch, pattern: clusterPattern, body: true}
 	replays = map[string]replayed{
-		"pause_or_resume_cluster":        {method: http.MethodPatch, pattern: clusterPattern, fill: []string{"paused"}},
+		"pause_or_resume_cluster":        {method: http.MethodPatch, pattern: clusterPattern, fill: []string{keyPaused}},
 		"add_nodes":                      patched,
 		"create_cluster":                 {method: http.MethodPost, pattern: "/api/clusters", body: true},
-		"remove_nodes":                   patched,
+		actionRemove:                     patched,
 		"remove_nodes/machine":           {method: http.MethodDelete, pattern: machinePattern},
-		"upgrade_cluster":                {method: http.MethodPatch, pattern: clusterPattern, fill: []string{"version"}},
+		"upgrade_cluster":                {method: http.MethodPatch, pattern: clusterPattern, fill: []string{keyVersion}},
 		"change_settings":                patched,
 		"change_lossy_settings":          patched,
 		"change_trusted_settings":        patched,
 		"cordon_machine":                 {method: http.MethodPut, pattern: machinePattern + "/cordon"},
 		"cordon_machine/undo":            {method: http.MethodDelete, pattern: machinePattern + "/cordon"},
-		"silence_alerts":                 {method: http.MethodPut, pattern: clusterPattern + "/silence", body: true},
+		actionSilence:                    {method: http.MethodPut, pattern: clusterPattern + "/silence", body: true},
 		"silence_alerts/undo":            {method: http.MethodDelete, pattern: clusterPattern + "/silence"},
 		"silence_alerts/machine":         {method: http.MethodPut, pattern: machinePattern + "/silence", body: true},
 		"silence_alerts/machine/undo":    {method: http.MethodDelete, pattern: machinePattern + "/silence"},
-		"defragment_etcd":                {method: http.MethodPost, pattern: clusterPattern + "/etcd-defrag"},
+		actionDefrag:                     {method: http.MethodPost, pattern: clusterPattern + "/etcd-defrag"},
 		"test_notifications":             {method: http.MethodPost, pattern: "/api/notifications/test"},
 		"back_up_cluster":                {method: http.MethodPost, pattern: clusterPattern + "/backups"},
-		"take_etcd_snapshot":             {method: http.MethodPost, pattern: clusterPattern + "/etcd-snapshots"},
+		actionSnapshot:                   {method: http.MethodPost, pattern: clusterPattern + "/etcd-snapshots"},
 		"snapshot_management_cluster":    {method: http.MethodPost, pattern: "/api/appliance/etcd-backups/snapshots"},
 		"continue_upgrade":               {method: http.MethodDelete, pattern: clusterPattern + "/talos-upgrade-failure"},
 		"continue_upgrade/addon-changes": {method: http.MethodPost, pattern: clusterPattern + "/addon-changes"},
 		"reboot_machine":                 {method: http.MethodPost, pattern: machinePattern + "/reboot"},
-		"replace_machine":                {method: http.MethodPut, pattern: machinePattern + "/replacement"},
+		actionReplace:                    {method: http.MethodPut, pattern: machinePattern + "/replacement"},
 		"replace_machine/undo":           {method: http.MethodDelete, pattern: machinePattern + "/replacement"},
-		"delete_cluster":                 {method: http.MethodDelete, pattern: clusterPattern, confirm: "name", body: true},
-		"delete_backup":                  {method: http.MethodDelete, pattern: clusterPattern + "/backups/{backup}", confirm: "backup"},
+		actionDelete:                     {method: http.MethodDelete, pattern: clusterPattern, confirm: "name", body: true},
+		actionDeleteBackup:               {method: http.MethodDelete, pattern: clusterPattern + "/backups/{backup}", confirm: "backup"},
 		"delete_backup/removed-snapshots": {
 			method: http.MethodDelete, pattern: "/api/removed-etcd-snapshots/{namespace}/{name}", confirm: "name",
 		},
 		"restore_backup":              {method: http.MethodPost, pattern: clusterPattern + "/restores", body: true},
-		"restore_etcd":                {method: http.MethodPost, pattern: clusterPattern + "/etcd-restores", confirm: "name", fill: []string{"snapshot"}},
-		"recover_control_plane":       {method: http.MethodPost, pattern: clusterPattern + "/control-plane-recovery", confirm: "name", fill: []string{"machine"}},
-		"forget_machine":              {method: http.MethodPut, pattern: machinePattern + "/forgotten", confirm: "machine"},
-		"abandon_deletion":            {method: http.MethodPost, pattern: clusterPattern + "/abandon-deletion", confirm: "name"},
+		actionRestoreEtcd:             {method: http.MethodPost, pattern: clusterPattern + "/etcd-restores", confirm: "name", fill: []string{"snapshot"}},
+		"recover_control_plane":       {method: http.MethodPost, pattern: clusterPattern + "/control-plane-recovery", confirm: "name", fill: []string{keyMachine}},
+		"forget_machine":              {method: http.MethodPut, pattern: machinePattern + "/forgotten", confirm: keyMachine},
+		actionAbandon:                 {method: http.MethodPost, pattern: clusterPattern + "/abandon-deletion", confirm: "name"},
 		"rotate_deploy_key":           {method: http.MethodPost, pattern: clusterPattern + "/gitops/rotate-key"},
 		"set_release_pin":             {method: http.MethodPost, pattern: "/api/release-pins", body: true},
 		"set_release_pin/undo":        {method: http.MethodDelete, pattern: "/api/release-pins/{version}"},
-		"upgrade_appliance":           {method: http.MethodPost, pattern: "/api/appliance/upgrades", fill: []string{"version"}},
+		"upgrade_appliance":           {method: http.MethodPost, pattern: "/api/appliance/upgrades", fill: []string{keyVersion}},
 		"change_lossy_settings/undo":  {method: http.MethodDelete, pattern: "/api/appliance/etcd-backups"},
 		"set_appliance_upgrades/undo": {method: http.MethodDelete, pattern: "/api/appliance/upgrades/management"},
 		"build_template/refresh":      {method: http.MethodPost, pattern: "/api/templates/refresh"},
 		"set_appliance_upgrades":      {method: http.MethodPut, pattern: "/api/appliance/upgrades/settings", body: true},
 		"change_management_cluster":   {method: http.MethodPost, pattern: "/api/setup", body: true, wrap: "settings"},
 		"build_template":              {method: http.MethodPost, pattern: "/api/templates", body: true},
-		"roll_out_template":           {method: http.MethodPost, pattern: "/api/templates/{vmid}/rollout"},
+		actionRollOut:                 {method: http.MethodPost, pattern: "/api/templates/{vmid}/rollout"},
 		"delete_template":             {method: http.MethodDelete, pattern: "/api/templates/{vmid}"},
 		"add_appliance_backup":        {method: http.MethodPost, pattern: "/api/appliance/backup-job"},
 	}
@@ -140,7 +140,7 @@ func (a *Args) Canonical() (json.RawMessage, error) {
 }
 
 // decodeOne reads the settings, keeping numbers as they were written.
-func decodeOne(raw json.RawMessage, into *map[string]any) error {
+func decodeOne(raw json.RawMessage, into any) error {
 	d := json.NewDecoder(bytes.NewReader(raw))
 	d.UseNumber()
 	if err := d.Decode(into); err != nil {
@@ -151,7 +151,7 @@ func decodeOne(raw json.RawMessage, into *map[string]any) error {
 
 func (a *Args) variant(action string) string {
 	key := action
-	if action == "silence_alerts" && a.Machine != "" || action == "remove_nodes" && a.Machine != "" {
+	if action == actionSilence && a.Machine != "" || action == actionRemove && a.Machine != "" {
 		key += "/machine"
 	}
 	if a.Undo && action != actionPause {
@@ -184,8 +184,8 @@ func ReplayOf(action string, a *Args) (Replay, error) {
 		vmid = strconv.Itoa(a.VMID)
 	}
 	given := map[string]string{
-		"namespace": a.Namespace, "name": a.Cluster, "machine": a.Machine, "backup": a.Backup,
-		"version": a.Version, "vmid": vmid,
+		"namespace": a.Namespace, "name": a.Cluster, keyMachine: a.Machine, "backup": a.Backup,
+		keyVersion: a.Version, "vmid": vmid,
 	}
 	out := Replay{Method: r.method, Route: r.method + " " + r.pattern, Values: map[string]string{}}
 	parts := strings.Split(r.pattern, "/")
@@ -225,7 +225,7 @@ func (r *replayed) bodyOf(a *Args, values map[string]string) (json.RawMessage, e
 	if r.wrap != "" {
 		body = map[string]any{r.wrap: body}
 	}
-	from := map[string]any{"paused": !a.Undo, "version": a.Version, "snapshot": a.Snapshot, "machine": a.Machine}
+	from := map[string]any{keyPaused: !a.Undo, keyVersion: a.Version, "snapshot": a.Snapshot, keyMachine: a.Machine}
 	for _, field := range r.fill {
 		if from[field] == "" {
 			return nil, fmt.Errorf("%w: %s is missing", ErrNoReplay, field)

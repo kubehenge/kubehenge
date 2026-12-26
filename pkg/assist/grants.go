@@ -33,7 +33,8 @@ const (
 var (
 	// ErrNoGrant says that no live grant answers to what was given.
 	ErrNoGrant = errors.New("no such grant")
-	ErrSwitch  = errors.New("no such switch or state")
+	// ErrSwitch is a switch or state that does not exist.
+	ErrSwitch = errors.New("no such switch or state")
 )
 
 // Loss is when an allowed change that loses something runs.
@@ -88,13 +89,6 @@ type record struct {
 
 	PVE     []byte `json:"pve"`
 	KeyHash []byte `json:"keyHash,omitempty"`
-}
-
-func (g *Grant) clone() Grant {
-	c := *g
-	c.Switches = maps.Clone(g.Switches)
-	c.Tokens = slices.Clone(g.Tokens)
-	return c
 }
 
 func newSecret(prefix string) (string, []byte) {
@@ -275,8 +269,8 @@ func (r *record) apply(switches map[string]State, way direction) (bool, error) {
 }
 
 // Split parts the switches asked for into those that lower the grant and those that raise it.
-func (g *Grant) Split(switches map[string]State) (lower, raise map[string]State, err error) {
-	lower, raise = map[string]State{}, map[string]State{}
+func (g *Grant) Split(switches map[string]State) (map[string]State, map[string]State, error) {
+	lower, raise := map[string]State{}, map[string]State{}
 	for name, state := range switches {
 		if !validSwitch(name, state) {
 			return nil, nil, fmt.Errorf("%s: %w", name, ErrSwitch)
@@ -289,6 +283,13 @@ func (g *Grant) Split(switches map[string]State) (lower, raise map[string]State,
 		}
 	}
 	return lower, raise, nil
+}
+
+func (g *Grant) clone() Grant {
+	c := *g
+	c.Switches = maps.Clone(g.Switches)
+	c.Tokens = slices.Clone(g.Tokens)
+	return c
 }
 
 // EndUnused ends every grant made through OAuth before then that never got tokens. With ErrCounter

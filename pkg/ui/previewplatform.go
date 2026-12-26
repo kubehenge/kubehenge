@@ -354,7 +354,7 @@ func (s *Server) previewAddPin(ctx context.Context, u user, req *releasePinReque
 		if store, ok = s.pinsReady(w, r, u); !ok {
 			return false
 		}
-		if pin, ok = s.digests(w, r, req.Version); !ok || !pinAsShown(w, req, pin) {
+		if pin, ok = s.digests(w, r, req.Version); !ok || !pinAsShown(w, req, &pin) {
 			return false
 		}
 		if err := store.CheckAdd(ctx, req.Version, pin); err != nil {
@@ -468,8 +468,5 @@ func (s *Server) previewStopUnattended(ctx context.Context, u user) (*preview, *
 }
 
 func onOff(on bool) string {
-	if on {
-		return "on"
-	}
-	return "off"
+	return map[bool]string{true: "on", false: "off"}[on]
 }

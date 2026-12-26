@@ -28,6 +28,8 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/release"
 )
 
+var errUpgrading = errors.New("Kubehenge is upgrading") //nolint:staticcheck // the product's name opens it
+
 const (
 	// requestWait is how long one read of a request waits for it to end.
 	requestWait = 45 * time.Second
@@ -49,7 +51,7 @@ func (s *Server) requestRoutes(mux router) {
 	mux.HandleFunc("GET /api/assistants/requests/{id}", s.signedIn(s.readRequest))
 	mux.HandleFunc("POST /api/assistants/requests/{id}/approve", s.signedIn(s.approveRequest))
 	mux.HandleFunc("POST /api/assistants/requests/{id}/refuse", s.signedIn(s.refuseRequest))
-	mux.HandleFunc("POST /api/assistants/requests/{id}/withdraw", s.signedIn(s.withdrawRequest))
+	mux.HandleFunc("POST /api/assistants/requests/{id}/withdraw", s.signedIn(s.handleWithdraw))
 	mux.HandleFunc("POST /api/assistants/requests/{id}/ask-again", s.signedIn(s.askAgainRequest))
 }
 
@@ -61,7 +63,7 @@ func (s *Server) AskChange(ctx context.Context, grantID, action string, args *as
 		return none, errNoAssistants
 	}
 	if s.upgrading() {
-		return none, errors.New("Kubehenge is upgrading")
+		return none, errUpgrading
 	}
 	grant, err := store.Grant(ctx, grantID)
 	if err != nil {
@@ -101,7 +103,7 @@ func (s *Server) AskChange(ctx context.Context, grantID, action string, args *as
 			_, finished := store.Finish(ctx, q.ID, assist.Failed, err.Error())
 			err = errors.Join(err, finished)
 		}
-		return none, err //nolint:wrapcheck // the store's own words
+		return none, err
 	case !added:
 		return q, nil
 	case q.State == assist.Waiting:
@@ -131,7 +133,7 @@ func (s *Server) AwaitRequest(ctx context.Context, grantID, id string) (assist.R
 	if store == nil {
 		return assist.Request{}, errNoAssistants
 	}
-	q, err := s.ownRequest(ctx, store, grantID, id)
+	q, err := ownRequest(ctx, store, grantID, id)
 	if err != nil {
 		return q, err
 	}
@@ -146,13 +148,13 @@ func (s *Server) WithdrawRequest(ctx context.Context, grantID, id string) (assis
 	if store == nil {
 		return assist.Request{}, errNoAssistants
 	}
-	if q, err := s.ownRequest(ctx, store, grantID, id); err != nil {
+	if q, err := ownRequest(ctx, store, grantID, id); err != nil {
 		return q, err
 	}
 	return closed(store.Close(ctx, id, assist.Withdrawn, "", ""))
 }
 
-func (s *Server) ownRequest(ctx context.Context, store *assist.Store, grantID, id string) (assist.Request, error) {
+func ownRequest(ctx context.Context, store *assist.Store, grantID, id string) (assist.Request, error) {
 	q, err := store.Request(ctx, id)
 	if err == nil && q.Grant != grantID {
 		return assist.Request{}, assist.ErrNoRequest
@@ -161,7 +163,7 @@ func (s *Server) ownRequest(ctx context.Context, store *assist.Store, grantID, i
 }
 
 // closed lets a change that is on disk stand, although its counter was not kept.
-func closed(q assist.Request, err error) (assist.Request, error) {
+func closed(q assist.Request, err error) (assist.Request, error) { //nolint:gocritic // it takes a store call's results as they come
 	if errors.Is(err, assist.ErrCounter) {
 		err = nil
 	}
@@ -400,7 +402,7 @@ func (s *Server) serve(ctx context.Context, u user, rep *assist.Replay, generati
 		s.inner.mux = http.NewServeMux()
 		s.routes(s.inner.mux)
 	})
-	r, err := http.NewRequestWithContext(context.WithValue(ctx, callerKey{}, caller{user: u}), rep.Method, rep.Path, bytes.NewReader(rep.Body))
+	r, err := http.NewRequestWithContext(context.WithValue(ctx, callerKey{}, caller{user: u}), rep.Method, rep.Path, bytes.NewReader(rep.Body)) //nolint:gosec // served by the interface's own routes, never sent
 	if err != nil {
 		return nil, fmt.Errorf("writing the request: %w", err)
 	}
@@ -481,10 +483,9 @@ func (s *Server) previewReplay(ctx context.Context, u user, action string, rep *
 	case "PUT /api/clusters/{namespace}/{name}/machines/{machine}/cordon", "DELETE /api/clusters/{namespace}/{name}/machines/{machine}/cordon":
 		p, no = s.previewCordon(ctx, u, key, machine, rep.Method == http.MethodPut)
 	case "PUT /api/clusters/{namespace}/{name}/silence", "PUT /api/clusters/{namespace}/{name}/machines/{machine}/silence":
-		var q silenceRequest
-		if no = readSettings(rep.Body, &q); no == nil {
-			p, no = s.previewSilence(ctx, u, key, machine, &q)
-		}
+		p, no = withSettings(rep.Body, func(req *silenceRequest) (*preview, *previewRefusal) {
+			return s.previewSilence(ctx, u, key, machine, req)
+		})
 	case "DELETE /api/clusters/{namespace}/{name}/silence", "DELETE /api/clusters/{namespace}/{name}/machines/{machine}/silence":
 		p, no = s.previewSilence(ctx, u, key, machine, nil)
 	case "POST /api/clusters/{namespace}/{name}/etcd-defrag":
@@ -514,29 +515,25 @@ func (s *Server) previewReplay(ctx context.Context, u user, action string, rep *
 	case "POST /api/templates/refresh":
 		p, no = s.previewRefreshTemplates(ctx, u)
 	case "DELETE /api/clusters/{namespace}/{name}":
-		var req confirmRequest
-		if no = readSettings(rep.Body, &req); no == nil {
-			p, no = s.previewDeleteCluster(ctx, u, key, &req)
-		}
+		p, no = withSettings(rep.Body, func(req *confirmRequest) (*preview, *previewRefusal) {
+			return s.previewDeleteCluster(ctx, u, key, req)
+		})
 	case "DELETE /api/clusters/{namespace}/{name}/backups/{backup}":
 		p, no = s.previewDeleteBackup(ctx, u, key, rep.Values["backup"])
 	case "DELETE /api/removed-etcd-snapshots/{namespace}/{name}":
 		p, no = s.previewDeleteRemovedSnapshots(ctx, u, key)
 	case "POST /api/clusters/{namespace}/{name}/restores":
-		var req restoreRequest
-		if no = readSettings(rep.Body, &req); no == nil {
-			p, no = s.previewRestoreBackup(ctx, u, key, &req)
-		}
+		p, no = withSettings(rep.Body, func(req *restoreRequest) (*preview, *previewRefusal) {
+			return s.previewRestoreBackup(ctx, u, key, req)
+		})
 	case "POST /api/clusters/{namespace}/{name}/etcd-restores":
-		var req etcdRestoreRequest
-		if no = readSettings(rep.Body, &req); no == nil {
-			p, no = s.previewRestoreEtcd(ctx, u, key, req.Snapshot)
-		}
+		p, no = withSettings(rep.Body, func(req *etcdRestoreRequest) (*preview, *previewRefusal) {
+			return s.previewRestoreEtcd(ctx, u, key, req.Snapshot)
+		})
 	case "POST /api/clusters/{namespace}/{name}/control-plane-recovery":
-		var req recoveryRequest
-		if no = readSettings(rep.Body, &req); no == nil {
-			p, no = s.previewRecoverControlPlane(ctx, u, key, req.Machine)
-		}
+		p, no = withSettings(rep.Body, func(req *recoveryRequest) (*preview, *previewRefusal) {
+			return s.previewRecoverControlPlane(ctx, u, key, req.Machine)
+		})
 	case "PUT /api/clusters/{namespace}/{name}/machines/{machine}/forgotten":
 		p, no = s.previewForgetMachine(ctx, u, key, machine)
 	case "POST /api/clusters/{namespace}/{name}/abandon-deletion":
@@ -544,41 +541,27 @@ func (s *Server) previewReplay(ctx context.Context, u user, action string, rep *
 	case "POST /api/clusters/{namespace}/{name}/gitops/rotate-key":
 		p, no = s.previewRotateDeployKey(ctx, u, key)
 	case "POST /api/release-pins":
-		var req releasePinRequest
-		if no = readSettings(rep.Body, &req); no == nil {
-			p, no = s.previewAddPin(ctx, u, &req)
-		}
+		p, no = withSettings(rep.Body, func(req *releasePinRequest) (*preview, *previewRefusal) {
+			return s.previewAddPin(ctx, u, req)
+		})
 	case "DELETE /api/release-pins/{version}":
 		p, no = s.previewRemovePin(ctx, u, version)
 	case "POST /api/appliance/upgrades":
-		var req struct {
+		p, no = withSettings(rep.Body, func(req *struct {
 			Version string `json:"version"`
-		}
-		if no = readSettings(rep.Body, &req); no == nil {
-			p, no = s.previewApplianceUpgrade(ctx, u, req.Version)
-		}
+		}) (*preview, *previewRefusal) {
+			return s.previewApplianceUpgrade(ctx, u, req.Version)
+		})
 	case "PUT /api/appliance/upgrades/settings":
-		var req UpgradeSettings
-		if no = readSettings(rep.Body, &req); no == nil {
-			p, no = s.previewUpgradeSettings(ctx, u, req)
-		}
+		p, no = withSettings(rep.Body, func(req *UpgradeSettings) (*preview, *previewRefusal) {
+			return s.previewUpgradeSettings(ctx, u, *req)
+		})
 	case "POST /api/setup":
-		var req struct {
-			Settings appliance.Settings `json:"settings"`
-		}
-		if no = readSettings(rep.Body, &req); no == nil {
-			if secret, no = holdsSecret(&req.Settings); no == nil {
-				if s.Appliance != nil {
-					rep.Stamp = s.Appliance.SettingsStamp()
-				}
-				p, no = s.previewManagementChange(ctx, u, &req.Settings)
-			}
-		}
+		p, secret, no = s.previewSetup(ctx, u, rep)
 	case "POST /api/templates":
-		var req templateRequest
-		if no = readSettings(rep.Body, &req); no == nil {
-			p, no = s.previewBuildTemplate(ctx, u, &req)
-		}
+		p, no = withSettings(rep.Body, func(req *templateRequest) (*preview, *previewRefusal) {
+			return s.previewBuildTemplate(ctx, u, req)
+		})
 	case "POST /api/templates/{vmid}/rollout":
 		p, no = s.previewRollOut(ctx, u, vmid)
 	case "DELETE /api/templates/{vmid}":
@@ -594,6 +577,34 @@ func (s *Server) previewReplay(ctx context.Context, u user, action string, rep *
 	return p, secret, nil
 }
 
+// withSettings reads a change's settings and previews them.
+func withSettings[T any](body json.RawMessage, then func(*T) (*preview, *previewRefusal)) (*preview, *previewRefusal) {
+	var req T
+	if no := readSettings(body, &req); no != nil {
+		return nil, no
+	}
+	return then(&req)
+}
+
+// previewSetup previews a change of the management cluster's settings, and whether it holds a secret.
+func (s *Server) previewSetup(ctx context.Context, u user, rep *assist.Replay) (*preview, bool, *previewRefusal) {
+	var req struct {
+		Settings appliance.Settings `json:"settings"`
+	}
+	if no := readSettings(rep.Body, &req); no != nil {
+		return nil, false, no
+	}
+	secret, no := holdsSecret(&req.Settings)
+	if no != nil {
+		return nil, false, no
+	}
+	if s.Appliance != nil {
+		rep.Stamp = s.Appliance.SettingsStamp()
+	}
+	p, no := s.previewManagementChange(ctx, u, &req.Settings)
+	return p, secret, no
+}
+
 // holdsSecret refuses settings that carry a secret, which no tool takes.
 func holdsSecret(settings *appliance.Settings) (bool, *previewRefusal) {
 	given, err := json.Marshal(settings)
@@ -604,6 +615,26 @@ func holdsSecret(settings *appliance.Settings) (bool, *previewRefusal) {
 		}
 	}
 	return true, &previewRefusal{Status: http.StatusUnprocessableEntity, Message: errNeedsSecret.Error()}
+}
+
+// classified adds what a cluster's change does, all of it of one action, and tells whether it holds
+// a secret.
+func (p *preview) classified(changes []assist.Change, action string) (bool, *previewRefusal) {
+	secret := false
+	for _, c := range changes {
+		if c.Action != action {
+			return false, &previewRefusal{Status: http.StatusConflict, Message: "this is " + c.Action + ": call that tool"}
+		}
+		p.change(c.Field, c.Old, c.New)
+		if c.Lost {
+			p.lose(kindSetting, c.Field)
+		}
+		if c.Weaker {
+			p.note(warnGuardWeaker, c.Field+" is weaker")
+		}
+		secret = secret || c.Credential
+	}
+	return secret, nil
 }
 
 // previewChangeCluster previews a change of a cluster's settings, and refuses one that is another
@@ -801,7 +832,8 @@ func (s *Server) listRequests(w http.ResponseWriter, r *http.Request, u user) {
 		return
 	}
 	views := []requestView{}
-	for i := range slices.Backward(all) {
+	slices.Reverse(all)
+	for i := range all {
 		if s.sees(r.Context(), u, &all[i]) {
 			views = append(views, s.viewRequest(&all[i]))
 		}
@@ -911,7 +943,7 @@ func (s *Server) refuseRequest(w http.ResponseWriter, r *http.Request, u user) {
 	s.endRequest(w, r, store, q.ID, assist.Refused, u.ticket.Username, req.Note)
 }
 
-func (s *Server) withdrawRequest(w http.ResponseWriter, r *http.Request, u user) {
+func (s *Server) handleWithdraw(w http.ResponseWriter, r *http.Request, u user) {
 	store, q, ok := s.seenRequest(w, r, u)
 	if !ok {
 		return
@@ -950,7 +982,7 @@ func (s *Server) tell(q *assist.Request, title string) {
 		s.notifier.held = append(s.notifier.held, notice)
 		return
 	}
-	s.queueNotice(notice, kinds)
+	s.queueNotice(&notice, kinds)
 }
 
 func (s *Server) requestNotice(q *assist.Request, title string) notify.Notice {
@@ -965,11 +997,11 @@ func (s *Server) requestNotice(q *assist.Request, title string) notify.Notice {
 }
 
 // queueNotice queues the notice for the targets of kinds. The caller holds the notifier's lock.
-func (s *Server) queueNotice(notice notify.Notice, kinds []string) {
+func (s *Server) queueNotice(notice *notify.Notice, kinds []string) {
 	n := &s.notifier
 	if !n.loaded {
 		n.state = s.loadNotifyState()
 		n.loaded = true
 	}
-	n.state.enqueue([]notify.Notice{notice}, kinds, s.now())
+	n.state.enqueue([]notify.Notice{*notice}, kinds, s.now())
 }

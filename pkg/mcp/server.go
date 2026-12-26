@@ -152,8 +152,18 @@ func (s *server) ours(r *http.Request) bool {
 	return len(origins) == 1 && err == nil && origin.Scheme == "https" && known(origin.Hostname())
 }
 
+// asType is v as a T, or T's zero.
+func asType[T any](v any) T {
+	t, ok := v.(T)
+	if !ok {
+		var zero T
+		return zero
+	}
+	return t
+}
+
 func grantFrom(ctx context.Context) *assist.Grant {
-	g, _ := ctx.Value(grantKey{}).(*assist.Grant)
+	g := asType[*assist.Grant](ctx.Value(grantKey{}))
 	return g
 }
 
@@ -231,14 +241,14 @@ func (s *server) kind(a *assist.Action) (map[string]any, map[string]any, call) {
 	case "withdraw_request":
 		return inputSchema([]string{"id"}, "id"), requestSchema(), s.withdrawRequest
 	case "report_problem":
-		return inputSchema([]string{"code", "action", "distribution", "proxmox"}), reportSchema(), s.reportProblem
+		return inputSchema([]string{keyCode, "action", argDistribution, "proxmox"}), reportSchema(), s.reportProblem
 	}
 	if views, ok := reads[a.Name]; ok {
 		return readInput(views), readOutput(a, views), s.read(a, views)
 	}
 	c := changes()[a.Name]
 	// No output schema, which keeps the tool list within its size.
-	return c.input(), nil, s.ask(a, c)
+	return c.input(), nil, s.ask(a, &c)
 }
 
 // The error codes, stable from the first release on, beside those of assist.Decide.
@@ -265,7 +275,7 @@ func (s *server) refused(d assist.Decision) *sdk.CallToolResult {
 func (s *server) page() string { return strings.TrimSuffix(s.Address(), "/") + switchPage }
 
 func failed(code, message, next string) *sdk.CallToolResult {
-	return failedWith(map[string]any{"code": code, "message": message, "next": next})
+	return failedWith(map[string]any{keyCode: code, "message": message, "next": next})
 }
 
 func failedWith(body map[string]any) *sdk.CallToolResult {

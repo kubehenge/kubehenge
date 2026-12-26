@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 
@@ -210,7 +211,7 @@ func TestOpenIDNeverRedirectsElsewhere(t *testing.T) {
 	id := rand.Text()
 	consent := oauth.ConsentPath + "?request=" + id
 	// Each is the query as sent, so the encoded forms arrive as written.
-	queries := []string{""}
+	queries := slices.Grow([]string{""}, 32)
 	for _, to := range []string{
 		"https://evil.example/assistants",
 		"https:evil.example",
@@ -259,7 +260,7 @@ func TestOpenIDNeverRedirectsElsewhere(t *testing.T) {
 	// A return cookie this server did not write is checked again.
 	state := cookie(get(t, h, "/api/openid/start?realm=sso"), openIDCookie)
 	for _, forged := range []string{"//evil.example", "https://evil.example", "%2F%2Fevil.example"} {
-		rec := get(t, h, "/api/openid/callback?code=good&state="+st, state, &http.Cookie{Name: openIDReturnCookie, Value: forged})
+		rec := get(t, h, "/api/openid/callback?code=good&state="+st, state, &http.Cookie{Name: openIDReturnCookie, Value: forged, Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode})
 		if loc := rec.Header().Get("Location"); loc != "/" {
 			t.Errorf("cookie %s: %s", forged, loc)
 		}

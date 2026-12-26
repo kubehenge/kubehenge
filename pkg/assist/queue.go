@@ -120,20 +120,17 @@ func (c *contents) request(id string) *Request {
 }
 
 // cancel ends the open requests that match, an acting one once released, and tells of any.
-func (c *contents) cancel(match func(*Request) bool, why string, now time.Time) bool {
-	found := false
+func (c *contents) cancel(match func(*Request) bool, why string, now time.Time) {
 	for _, r := range c.Requests {
 		if !r.Open() || !match(r) {
 			continue
 		}
-		found = true
 		if r.State == Acting {
 			r.Stopped = why
 		} else {
 			r.end(Cancelled, why, now)
 		}
 	}
-	return found
 }
 
 func effectOf(action string, args json.RawMessage) []byte {

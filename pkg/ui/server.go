@@ -125,6 +125,12 @@ type Removals interface {
 	ReleaseHA(ctx context.Context, t *pve.Ticket, prefix string) error
 }
 
+// ownRoutes is the interface's mux for the requests it sends itself.
+type ownRoutes struct {
+	once sync.Once
+	mux  *http.ServeMux
+}
+
 // Server serves the interface and its API.
 type Server struct {
 	Accounts Accounts
@@ -271,10 +277,7 @@ type Server struct {
 	workloads     workloadConns
 	changes       changes
 	notifier      notifier
-	inner         struct {
-		once sync.Once
-		mux  *http.ServeMux
-	}
+	inner         ownRoutes
 
 	// auditWake wakes the audit follower between its ticks. auditFollower is the one it runs.
 	auditWake     chan struct{}
@@ -993,7 +996,7 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 
 // writeError answers with the API's own message, and the request's id for the user to quote.
 func writeError(w http.ResponseWriter, status int, message string) {
-	answer := map[string]string{"error": message}
+	answer := map[string]string{severityError: message}
 	if id := w.Header().Get(requestIDHeader); id != "" {
 		answer["requestId"] = id
 	}

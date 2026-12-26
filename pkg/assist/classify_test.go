@@ -210,6 +210,7 @@ func TestClassifyVariables(t *testing.T) {
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			check(t, newCluster(t, map[string]string{tc.variable: tc.before}), newCluster(t, map[string]string{tc.variable: tc.after}), tc.want...)
 		})
 	}
@@ -292,6 +293,7 @@ func TestClassifyTopology(t *testing.T) {
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			before, after := newCluster(t, nil), newCluster(t, nil)
 			if tc.before != nil {
 				tc.before(before)

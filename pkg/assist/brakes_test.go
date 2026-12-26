@@ -5,8 +5,6 @@ import (
 	"time"
 )
 
-const actionDelete = "delete_cluster"
-
 func losing(g *Grant, args, cluster string) *Request {
 	r := asked(g, actionDelete, args, cluster)
 	r.State = Delayed
@@ -69,11 +67,11 @@ func TestRaisingASwitchAgainKeepsTheBrakes(t *testing.T) {
 		t.Fatal(err)
 	}
 	q := submit(t, s, losing(&g, `{}`, "default/one"))
-	if _, err := s.Lower(t.Context(), g.ID, map[string]State{actionDelete: Off}); err != nil {
+	if _, err = s.Lower(t.Context(), g.ID, map[string]State{actionDelete: Off}); err != nil {
 		t.Fatal(err)
 	}
 	f.clock = f.clock.Add(time.Hour)
-	if err := s.Raise(t.Context(), g.ID, map[string]State{actionDelete: Allowed}); err != nil {
+	if err = s.Raise(t.Context(), g.ID, map[string]State{actionDelete: Allowed}); err != nil {
 		t.Fatal(err)
 	}
 	if got := stateOf(t, s, q.ID); got != Cancelled {

@@ -128,7 +128,7 @@ func TestAddingNodesAnswersWithTheWaitingRequest(t *testing.T) {
 	f := newFake()
 	f.request.Link = "https://pve.test/approvals"
 	got := callTool(t, f, "add_nodes", sample(t, `{"namespace":"a","cluster":"b","workerPools":{"md-0":5}}`))
-	next, _ := got.fields["next"].(string)
+	next := asType[string](got.fields["next"])
 	if got.IsError || got.fields["id"] != "r1" || got.fields["state"] != "waiting" ||
 		got.fields["link"] != "https://pve.test/approvals" || !strings.Contains(next, "get_request") {
 		t.Errorf("%s", got.text)
@@ -166,7 +166,7 @@ func TestBadChangesSayWhatToCorrect(t *testing.T) {
 			t.Fatal(err)
 		}
 		got := callTool(t, f, c.tool, args)
-		message, _ := got.fields["message"].(string)
+		message := asType[string](got.fields["message"])
 		if got.fields["code"] != "bad_input" || !strings.Contains(message, c.says) || len(f.asked) != 0 {
 			t.Errorf("%s %s: %s", c.tool, c.args, got.text)
 		}
@@ -200,7 +200,7 @@ func TestARefusedRequestSaysWhatNext(t *testing.T) {
 		f := newFake()
 		f.askErr = c.err
 		got := callTool(t, f, "add_nodes", sample(t, samples["add_nodes"][0]))
-		next, _ := got.fields["next"].(string)
+		next := asType[string](got.fields["next"])
 		if !got.IsError || got.fields["code"] != c.code || got.fields["message"] != c.err.Error() || !strings.Contains(next, c.next) {
 			t.Errorf("%v: %s", c.err, got.text)
 		}

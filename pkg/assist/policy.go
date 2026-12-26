@@ -98,7 +98,7 @@ func validState(a *Action, state State) bool {
 }
 
 // loses says whether a tool's own effect is a loss. One healthy worker's replacement is not.
-func loses(a *Action) bool { return a.Effect == Loses && a.Name != "replace_machine" }
+func loses(a *Action) bool { return a.Effect == Loses && a.Name != actionReplace }
 
 // State is a switch as it is set.
 func (g *Grant) State(name string) State { return cmp.Or(g.Switches[name], Off) }

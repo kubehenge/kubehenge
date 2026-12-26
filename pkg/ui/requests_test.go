@@ -394,9 +394,9 @@ func TestAWaitingRequestIsTold(t *testing.T) {
 	a := newAsking(t, assist.Approval, "silence_alerts")
 	a.server.notifier.targets = []notify.Target{heardTarget{}}
 	q := a.silence(t)
-	keys := []string{}
+	keys := make([]string, 0, len(a.server.notifier.state.Queue))
 	for _, p := range a.server.notifier.state.Queue {
-		keys = append(keys, p.Notice.Key)
+		keys = append(keys, p.Key)
 	}
 	if !slices.Equal(keys, []string{"request/" + q.ID}) {
 		t.Fatal(keys)

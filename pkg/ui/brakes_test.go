@@ -37,7 +37,7 @@ func (a *asking) deletion(t *testing.T) assist.Request {
 	return q
 }
 
-func (a *asking) veleroBackups(t *testing.T) dynamic.ResourceInterface {
+func (a *asking) veleroBackups(t *testing.T) dynamic.ResourceInterface { //nolint:ireturn // client-go hands it out only as this interface
 	t.Helper()
 	w, err := a.server.ConnectWorkload("https://one.example:6443", []byte("CA"), "t")
 	if err != nil {
