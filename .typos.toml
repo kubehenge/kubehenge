@@ -34,6 +34,8 @@ extend-ignore-re = [
   "/oauth/authorize",
   "\\[?\"authorization\"(:|\\]|,)",
   "credentialsAuthKey += \"authorization\"",
+  # The same header in the pattern that redacts it.
+  "\\(authorization\"\\?",
   # Istio's policy kind.
   "AuthorizationPolicy",
   # The kubelet's configuration field.
@@ -103,6 +105,9 @@ extend-ignore-identifiers-re = [
   "^Organization$",
   "^Initialization$",
   "^ClusterInitializationStatus$",
+  # MCP's handshake method, in names and comments.
+  "^(mcpI|i)nitialize$",
+  "^TestMCPKeepsWhatAnInitializeAgreed$",
   "^ControlPlaneInitialized$",
   "^ClusterControlPlaneInitialized(Condition|Reason)$",
   "^Finalize(Options)?$",
@@ -119,6 +124,8 @@ extend-ignore-identifiers-re = [
 extend-ignore-identifiers-re = ["^currentColor$", "^fulfill$"]
 extend-ignore-re = [
   "block: \"center\"",
+  # VS Code's command, by its name.
+  "Chat: Open Customizations",
   # Velero's backup phases.
   "\"Finalizing(PartiallyFailed)?\"",
 ]

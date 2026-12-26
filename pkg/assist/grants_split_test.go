@@ -25,6 +25,7 @@ func TestSplit(t *testing.T) {
 
 func TestReadOnly(t *testing.T) {
 	t.Parallel()
+	// spellchecker:disable-next-line
 	for value, want := range map[string]bool{"true": true, "": true, "flase": true, "False": true, "false": false} {
 		if ReadOnly(map[string]string{ReadOnlyAnnotation: value}) != want {
 			t.Errorf("%q: want %v", value, want)
