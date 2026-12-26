@@ -122,6 +122,6 @@ Kubehenge is written with AI coding agents. Every change passes lint, unit tests
 
 Each release publishes the appliance archive and `index.json`. The index lists every release's archive URL and SHA-256, expires two weeks later and is signed with Kubehenge's release key. The website publishes the latest index, signed again, every week.
 
-The public keys are the lines of `pkg/release/release.pub`, built into every release. Appliances install nothing one of them has not signed, never from an expired index and never an older release.
+The public keys are the lines of `pkg/release/release.pub`, built into every release. Appliances install nothing one of them has not signed, and never an older release. An expired index is taken with a warning.
 
 The release workflow builds everything in a reusable workflow (`release-build.yml`, SLSA Build Level 3). It attests build provenance and SPDX SBOMs for every file and image. It signs the images with Sigstore and the index with the release key, then publishes the release once everything verifies. The steps are in `docs/releasing.md`.

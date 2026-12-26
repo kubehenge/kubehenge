@@ -198,6 +198,7 @@ func (o *applianceOptions) upgradesCommand() *cobra.Command {
 					Version    string                  `json:"version"`
 					Available  []string                `json:"available"`
 					Error      string                  `json:"error"`
+					Warning    string                  `json:"warning"`
 					Status     *appliance.UpdateStatus `json:"status"`
 					Management *managementUpgrade      `json:"management"`
 				}
@@ -212,6 +213,9 @@ func (o *applianceOptions) upgradesCommand() *cobra.Command {
 				row(t, "Available", orNone(strings.Join(v.Available, ", ")))
 				if v.Error != "" {
 					row(t, "Index", v.Error)
+				}
+				if v.Warning != "" {
+					row(t, "Warning", v.Warning)
 				}
 				for _, line := range upgradeLines(v.Status) {
 					row(t, line[0], line[1])

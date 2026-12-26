@@ -1873,6 +1873,7 @@ export interface Upgrades {
   version: string;
   available: string[];
   error?: string;
+  warning?: string;
   /** Why the saved automatic upgrade settings could not be read, when they could not. */
   settingsError?: string;
   /** When the releases were last looked for, whether that worked or not. */
