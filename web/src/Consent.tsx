@@ -1,6 +1,6 @@
 import { useEffect, useState, type JSX } from "react";
 
-import { Access, grantProblem, useEndDate, useFreshProof, useFullControl } from "./AssistantAccess";
+import { Access, grantProblem, useEndDate, useFullControl } from "./AssistantAccess";
 import {
   answerConsent,
   assistantActions,
@@ -80,7 +80,6 @@ function ConsentForm({
   const [error, setError] = useState<string>();
   const end = useEndDate(draft.day);
   const full = useFullControl(actions, switches);
-  const proof = useFreshProof();
   const host = hostOf(request.redirect);
   const to = request.onward === "" ? host : hostOf(request.onward);
   const here = loopback(to);
@@ -92,7 +91,7 @@ function ConsentForm({
     setBusy(true);
     setError(undefined);
     try {
-      const { location } = await proof.proven(async () => answerConsent(id, given));
+      const { location } = await answerConsent(id, given);
       sessionStorage.removeItem(draftKey(id));
       window.location.assign(location);
     } catch (err) {
@@ -143,7 +142,6 @@ function ConsentForm({
           </Submit>
         </div>
       </form>
-      {proof.prompt}
     </>
   );
 }

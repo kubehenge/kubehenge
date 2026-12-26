@@ -67,12 +67,12 @@ func TestDemoShowsItsRequests(t *testing.T) {
 	}
 	want := []assist.RequestState{
 		assist.Waiting, assist.Waiting, assist.Waiting, assist.Waiting,
-		assist.Unknown, assist.Refused, assist.Failed, assist.Done, assist.Expired,
+		assist.Unknown, assist.Refused, assist.Failed, assist.Done,
 	}
 	if !slices.Equal(states, want) {
 		t.Fatalf("states %v, want %v", states, want)
 	}
-	if q := byAction["delete_cluster"]; q.Confirm != demoLegacy || !q.Fresh {
+	if q := byAction["delete_cluster"]; q.Confirm != demoLegacy {
 		t.Errorf("the deletion %+v", q)
 	}
 	if q := byAction["change_management_cluster"]; !q.NeedsSecret {

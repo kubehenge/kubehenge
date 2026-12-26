@@ -39,7 +39,6 @@ const (
 )
 
 const (
-	demoExpiredAgo  = 30 * time.Hour
 	demoDoneAgo     = 5 * time.Hour
 	demoFailedAgo   = 4 * time.Hour
 	demoRefusedAgo  = 3 * time.Hour

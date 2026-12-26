@@ -1,16 +1,15 @@
 import { useId, useState, type JSX } from "react";
 
+import { assistantClients, type AssistantClient, type Way } from "./assistant-clients";
 import {
   Access,
-  allowanceOf,
   allowedSummary,
   choiceOf,
+  confirmFull,
   grantProblem,
   useEndDate,
-  useFreshProof,
   useFullControl,
 } from "./AssistantAccess";
-import { assistantClients, type AssistantClient, type Way } from "./assistant-clients";
 import {
   assistantActions,
   createGrant,
@@ -22,12 +21,18 @@ import {
   type AssistantActions,
   type Assistants as Listing,
   type Grant,
+  type Loss,
   type Switches,
 } from "./assistants-api";
 import { GateButton, Submit } from "./blocked";
 import { Copy, Dialog, ErrorBox, Field, ReadSection, dateOnly, dateTime, errorMessage, pollIdle, usePoll } from "./ui";
 
 const trustGuide = "https://kubehenge.dev/docs/upgrading#trusting-a-ca";
+const losses: readonly (readonly [Loss, string])[] = [
+  ["now", "Runs at once"],
+  ["wait", "Waits 15 minutes, with Cancel"],
+  ["ask", "Asks me"],
+];
 const wayNames: Record<Way, string> = { browser: "Browser", key: "API key" };
 
 // Go writes a time never set as year 1.
@@ -56,7 +61,6 @@ export function Assistants(): JSX.Element {
   const read = usePoll(load, pollIdle);
   const [connecting, setConnecting] = useState(false);
   const [changing, setChanging] = useState<Grant>();
-  const [renewing, setRenewing] = useState<Grant>();
   const [stopping, setStopping] = useState<Stopping>();
   const [note, setNote] = useState<string>();
   const reload = (): void => {
@@ -83,13 +87,7 @@ export function Assistants(): JSX.Element {
                 )}
                 {list.why !== undefined && list.why !== "" && <p className="warning">{list.why}</p>}
                 {note !== undefined && <output className="muted">{note}</output>}
-                <Grants
-                  list={list}
-                  actions={actions}
-                  onChange={setChanging}
-                  onRenew={setRenewing}
-                  onStop={setStopping}
-                />
+                <Grants list={list} actions={actions} onChange={setChanging} onStop={setStopping} />
                 <div className={list.grants.length === 0 ? "state-row" : "actions"}>
                   {list.grants.length === 0 && <span>No assistants yet</span>}
                   {list.grants.some((g) => g.mine) && (
@@ -146,17 +144,6 @@ export function Assistants(): JSX.Element {
                     }}
                   />
                 )}
-                {renewing !== undefined && (
-                  <RenewDialog
-                    grant={renewing}
-                    actions={actions}
-                    onClose={() => setRenewing(undefined)}
-                    onRenewed={() => {
-                      setRenewing(undefined);
-                      reload();
-                    }}
-                  />
-                )}
               </>
             )}
           </ReadSection>
@@ -180,13 +167,11 @@ function Grants({
   list,
   actions,
   onChange,
-  onRenew,
   onStop,
 }: {
   list: Listing;
   actions: AssistantActions;
   onChange: (grant: Grant) => void;
-  onRenew: (grant: Grant) => void;
   onStop: (stopping: Stopping) => void;
 }): JSX.Element | null {
   if (list.grants.length === 0) {
@@ -226,11 +211,6 @@ function Grants({
                     Change
                   </button>
                 )}
-                {g.mine && !list.forbidAllowed && Object.keys(allowanceOf(actions, g).renewable).length > 0 && (
-                  <button type="button" aria-label={`Renew ${g.name}`} onClick={() => onRenew(g)}>
-                    Renew
-                  </button>
-                )}
                 <button
                   type="button"
                   aria-label={`Stop ${g.name}`}
@@ -248,14 +228,13 @@ function Grants({
 }
 
 function AccessCell({ grant, actions }: { grant: Grant; actions: AssistantActions }): JSX.Element {
-  const { switches, until } = allowanceOf(actions, grant);
+  const { switches } = grant;
   const choice = choiceOf(actions, switches);
   const summary = choice === undefined ? allowedSummary(actions, switches) : "";
   return (
     <>
       {choice ?? "Custom"}
       {summary !== "" && <div className="muted">{summary}</div>}
-      {until !== undefined && <div className="muted">{`Allowed until ${dateTime(until)}`}</div>}
     </>
   );
 }
@@ -263,12 +242,11 @@ function AccessCell({ grant, actions }: { grant: Grant; actions: AssistantAction
 function ForbidAllowed({ forbidden, onChanged }: { forbidden: boolean; onChanged: () => void }): JSX.Element {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
-  const proof = useFreshProof();
   const set = async (forbid: boolean): Promise<void> => {
     setBusy(true);
     setError(undefined);
     try {
-      await proof.proven(async () => setPolicy(forbid));
+      await setPolicy(forbid);
       onChanged();
     } catch (err) {
       setError(errorMessage(err));
@@ -290,7 +268,6 @@ function ForbidAllowed({ forbidden, onChanged }: { forbidden: boolean; onChanged
         Forbid allowed for everyone
       </label>
       <ErrorBox message={error} />
-      {proof.prompt}
     </>
   );
 }
@@ -333,7 +310,6 @@ function ConnectDialog({
   const [error, setError] = useState<string>();
   const end = useEndDate();
   const full = useFullControl(actions, switches);
-  const proof = useFreshProof();
   const offered: Record<Way, boolean> = { browser: list.oauth, key: list.key };
   const methods = client?.ways.filter((w) => offered[w]) ?? [];
   const way = methods.length === 1 ? methods[0] : picked;
@@ -354,7 +330,7 @@ function ConnectDialog({
     setBusy(true);
     setError(undefined);
     try {
-      const made = await proof.proven(async () => createGrant(grant));
+      const made = await createGrant(grant);
       setKey(made.key);
       onMade();
     } catch (err) {
@@ -414,7 +390,6 @@ function ConnectDialog({
         )}
         <ErrorBox message={error} />
       </Dialog>
-      {proof.prompt}
     </>
   );
 }
@@ -571,26 +546,20 @@ function ChangeDialog({
   onClose: () => void;
   onSaved: (raised: boolean) => void;
 }): JSX.Element {
-  const [before] = useState(() => allowanceOf(actions, grant).switches);
+  const [before] = useState(() => grant.switches);
   const [switches, setSwitchesTo] = useState<Switches>(before);
+  const [loss, setLoss] = useState<Loss>(grant.loss ?? "wait");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const full = useFullControl(actions, switches, before);
-  const proof = useFreshProof();
   const changed = Object.entries(switches).filter(([n, s]) => s !== (before[n] ?? "off"));
-  const send = async (part: typeof changed): Promise<void> => {
-    if (part.length > 0) {
-      await proof.proven(async () => setSwitches(grant.id, Object.fromEntries(part)));
-    }
-  };
+  const newLoss = loss === (grant.loss ?? "wait") ? undefined : loss;
+  const unchanged = changed.length === 0 && newLoss === undefined;
   const save = async (): Promise<void> => {
-    // The server renews an ended "allowed" only in a call that lowers nothing.
-    const renewed = changed.filter(([n, s]) => s === "allowed" && grant.switches[n] === "allowed");
     setBusy(true);
     setError(undefined);
     try {
-      await send(changed.filter((c) => !renewed.includes(c)));
-      await send(renewed);
+      await setSwitches(grant.id, Object.fromEntries(changed), newLoss);
       // A client lists its tools when it connects, so one switched on shows only after that.
       onSaved(changed.some(([n, s]) => s !== "off" && (before[n] ?? "off") === "off"));
     } catch (err) {
@@ -599,100 +568,46 @@ function ChangeDialog({
     }
   };
   return (
-    <>
-      <Dialog
-        title={`Change ${grant.name}`}
-        onClose={onClose}
-        onSubmit={() => {
-          if (full.confirmed && changed.length > 0) {
-            void save();
-          }
-        }}
-        actions={
-          <>
-            <button type="button" onClick={onClose}>
-              Cancel
-            </button>
-            <Submit
-              busy={busy}
-              unchanged={changed.length === 0}
-              problem={full.confirmed ? undefined : 'Type "full control" to confirm'}
+    <Dialog
+      title={`Change ${grant.name}`}
+      onClose={onClose}
+      onSubmit={() => {
+        if (full.confirmed && !unchanged) {
+          void save();
+        }
+      }}
+      actions={
+        <>
+          <button type="button" onClick={onClose}>
+            Cancel
+          </button>
+          <Submit busy={busy} unchanged={unchanged} problem={full.confirmed ? undefined : confirmFull}>
+            Save
+          </Submit>
+        </>
+      }
+    >
+      <Access actions={actions} value={switches} forbidAllowed={forbidAllowed} onChange={setSwitchesTo} />
+      {Object.values(switches).includes("allowed") && (
+        <Field label="Changes that lose something">
+          {(id) => (
+            <select
+              id={id}
+              value={loss}
+              onChange={(e) => setLoss(losses.find(([v]) => v === e.target.value)?.[0] ?? loss)}
             >
-              Save
-            </Submit>
-          </>
-        }
-      >
-        <Access actions={actions} value={switches} forbidAllowed={forbidAllowed} onChange={setSwitchesTo} />
-        {full.field}
-        <ErrorBox message={error} />
-      </Dialog>
-      {proof.prompt}
-    </>
-  );
-}
-
-function RenewDialog({
-  grant,
-  actions,
-  onClose,
-  onRenewed,
-}: {
-  grant: Grant;
-  actions: AssistantActions;
-  onClose: () => void;
-  onRenewed: () => void;
-}): JSX.Element {
-  const [{ renewable }] = useState(() => allowanceOf(actions, grant));
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string>();
-  const full = useFullControl(actions, renewable);
-  const proof = useFreshProof();
-  const renew = async (): Promise<void> => {
-    setBusy(true);
-    setError(undefined);
-    try {
-      await proof.proven(async () => setSwitches(grant.id, renewable));
-      onRenewed();
-    } catch (err) {
-      setError(errorMessage(err));
-      setBusy(false);
-    }
-  };
-  return (
-    <>
-      <Dialog
-        title={`Renew ${grant.name}`}
-        onClose={onClose}
-        onSubmit={() => {
-          if (full.confirmed) {
-            void renew();
-          }
-        }}
-        actions={
-          <>
-            <button type="button" onClick={onClose}>
-              Cancel
-            </button>
-            <Submit busy={busy} problem={full.confirmed ? undefined : 'Type "full control" to confirm'}>
-              Renew
-            </Submit>
-          </>
-        }
-      >
-        <ul>
-          {actions.categories
-            .flatMap((c) => c.actions)
-            .filter((a) => a.name in renewable)
-            .map((a) => (
-              <li key={a.name}>{a.title}</li>
-            ))}
-        </ul>
-        {full.field}
-        <ErrorBox message={error} />
-      </Dialog>
-      {proof.prompt}
-    </>
+              {losses.map(([v, text]) => (
+                <option key={v} value={v}>
+                  {text}
+                </option>
+              ))}
+            </select>
+          )}
+        </Field>
+      )}
+      {full.field}
+      <ErrorBox message={error} />
+    </Dialog>
   );
 }
 

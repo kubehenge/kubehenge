@@ -4,10 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"net/http"
-	"slices"
-	"strings"
 	"time"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -24,37 +21,26 @@ const (
 	brakeEvery = 15 * time.Second
 	// brakeLate is how far past its moment a delayed change may still run: one act before it can
 	// hold the loop for actTimeout.
-	brakeLate = actTimeout + time.Minute
-	// backupCutHold is how long a weakened backup setting keeps a deletion waiting for approval.
-	backupCutHold     = 7 * 24 * time.Hour
-	noticeTimeout     = 10 * time.Second
-	classTimeout      = 10 * time.Second
+	brakeLate         = actTimeout + time.Minute
 	backupNotComplete = "the backup is not complete"
 )
-
-var backupVariables = []string{"backups", "etcdSnapshots", "csi"}
 
 var errStopUnsaved = errors.New("stopped, but not saved: a restart undoes it")
 
 // delay holds a new delayed request to what its brakes need, or leaves it waiting for approval.
 func (s *Server) delay(ctx context.Context, store *assist.Store, q *assist.Request, u user) (assist.Request, error) {
 	ctx = context.WithoutCancel(ctx)
-	why := ""
 	if q.Action == deleteClusterAction {
-		why = s.backUpFirst(ctx, store, q, u)
+		if why := s.backUpFirst(ctx, store, q, u); why != "" {
+			held, err := closed(store.Hold(ctx, q.ID, why))
+			if err == nil {
+				s.tellWaiting(&held)
+			}
+			return held, err
+		}
 	}
-	if why == "" && !s.tellDelayed(ctx, q) {
-		why = "no notification target answers"
-	}
-	if why == "" {
-		return closed(store.Request(ctx, q.ID))
-	}
-	held, err := closed(store.Hold(ctx, q.ID, why))
-	if err != nil {
-		return held, err
-	}
-	s.tellWaiting(&held)
-	return held, nil
+	s.tell(q, "Delayed change")
+	return closed(store.Request(ctx, q.ID))
 }
 
 // deletionHold is why the cluster may not be deleted without a person, or "".
@@ -68,23 +54,13 @@ func (s *Server) deletionHold(ctx context.Context, u user, q *assist.Request) (*
 	if u.kube == nil || u.kube.Get(ctx, key, c) != nil {
 		return nil, "the cluster cannot be read"
 	}
-	if !backupsOf(c).Enabled {
-		return nil, "the cluster has no backup target"
-	}
-	weakened, err := s.seeBackups(ctx, u.kube, c)
-	switch {
-	case err != nil:
-		return nil, "the backup settings cannot be checked"
-	case !weakened.IsZero() && s.now().Sub(weakened) < backupCutHold:
-		return nil, "a backup setting was weakened in the last seven days"
-	}
 	return c, ""
 }
 
 // backUpFirst takes the backup a delayed deletion waits for. It answers why it cannot be delayed.
 func (s *Server) backUpFirst(ctx context.Context, store *assist.Store, q *assist.Request, u user) string {
 	c, why := s.deletionHold(ctx, u, q)
-	if why != "" {
+	if why != "" || !backupsOf(c).Enabled {
 		return why
 	}
 	backUp, err := assist.ReplayOf("back_up_cluster", &assist.Args{Namespace: c.Namespace, Cluster: c.Name})
@@ -108,7 +84,7 @@ func (s *Server) backUpFirst(ctx context.Context, store *assist.Store, q *assist
 // backupHold is why the backup taken for a deletion does not let it run, or "".
 func (s *Server) backupHold(ctx context.Context, u user, q *assist.Request) string {
 	c, why := s.deletionHold(ctx, u, q)
-	if why != "" {
+	if why != "" || !backupsOf(c).Enabled {
 		return why
 	}
 	if q.Backup == "" {
@@ -127,44 +103,6 @@ func (s *Server) backupHold(ctx context.Context, u user, q *assist.Request) stri
 	return ""
 }
 
-// without drops the backup a deletion took itself, which the preview it was asked with lacks.
-func (p *preview) without(backup string) {
-	if backup == "" {
-		return
-	}
-	p.Read = slices.DeleteFunc(p.Read, func(o previewObject) bool {
-		return o.Kind == "Backup" && (o.Name == backup || strings.HasSuffix(o.Name, "/"+backup))
-	})
-	p.Kept = slices.DeleteFunc(p.Kept, func(i previewItem) bool { return i.Kind == "Backup" && i.Name == backup })
-}
-
-// tellDelayed sends the notice of a delayed request at once, and tells whether a target took it.
-func (s *Server) tellDelayed(ctx context.Context, q *assist.Request) bool {
-	s.notifier.mu.Lock()
-	targets := slices.Clone(s.notifier.targets)
-	s.notifier.mu.Unlock()
-	notice := s.requestNotice(q, "Delayed change")
-	var failed []string
-	for _, t := range targets {
-		msg := notice
-		sendCtx, cancel := context.WithTimeout(ctx, noticeTimeout)
-		if err := t.Send(sendCtx, &msg); err != nil {
-			s.Log.WarnContext(ctx, "a notification was not sent", "target", t.Kind(), "error", err)
-			failed = append(failed, t.Kind())
-		}
-		cancel()
-	}
-	if len(failed) == len(targets) {
-		return false
-	}
-	if len(failed) > 0 {
-		s.notifier.mu.Lock()
-		defer s.notifier.mu.Unlock()
-		s.queueNotice(notice, failed)
-	}
-	return true
-}
-
 func (s *Server) brakeLoop(ctx context.Context) {
 	if s.grants == nil {
 		return
@@ -179,10 +117,17 @@ func (s *Server) brakeLoop(ctx context.Context) {
 	}
 }
 
-// brake notes the backup settings and runs the delayed changes whose moment has come.
+// brake runs the delayed changes whose moment has come, and the approved ones that waited.
 func (s *Server) brake(ctx context.Context) {
 	store := s.grants
-	s.seeClusters(ctx, s.currentKube())
+	restarted, err := store.Restarted(ctx)
+	if err != nil {
+		s.Log.ErrorContext(ctx, "delayed changes were not read", "error", err)
+		return
+	}
+	for i := range restarted {
+		s.tell(&restarted[i], "Delayed change")
+	}
 	requests, err := store.Requests(ctx)
 	if err != nil {
 		s.Log.ErrorContext(ctx, "delayed changes were not read", "error", err)
@@ -190,16 +135,67 @@ func (s *Server) brake(ctx context.Context) {
 	}
 	now := s.now()
 	for i := range requests {
-		if q := &requests[i]; q.State == assist.Delayed && !now.Before(q.RunsAt) && store.Waited(q.ID) {
-			if err := s.runDelayed(ctx, store, q, now); err != nil {
-				s.Log.ErrorContext(ctx, "a delayed change did not run", "request", q.ID, "error", err)
-			}
+		q := &requests[i]
+		var err error
+		switch {
+		case q.State == assist.Delayed && !now.Before(q.RunsAt) && store.Waited(q.ID):
+			err = s.runDelayed(ctx, store, q, now)
+		case q.State == assist.Waiting && q.By != "":
+			err = s.runApproved(ctx, store, q)
+		}
+		if err != nil {
+			s.Log.ErrorContext(ctx, "a change did not run", "request", q.ID, "error", err)
 		}
 	}
 }
 
+// runApproved runs an approved change that a busy cluster held back, as who approved it.
+func (s *Server) runApproved(ctx context.Context, store *assist.Store, q *assist.Request) error {
+	kept, ok := s.approvers.Load(q.ID)
+	if !ok || s.upgrading() {
+		return nil
+	}
+	u, ok := kept.(user)
+	if !ok {
+		return nil
+	}
+	if sess := u.session; sess != nil {
+		u.ticket = nil
+		if !s.sessions.ended(sess, s.now()) {
+			u.ticket = s.sessions.signedIn(ctx, sess)
+		}
+	}
+	signedOut := u.ticket == nil
+	if !signedOut {
+		var err error
+		if u, err = s.kubeUser(ctx, u); err != nil {
+			return err
+		}
+		if clusterBusy(ctx, u, q.Clusters) {
+			return nil
+		}
+	}
+	claimed, err := store.Claim(ctx, q.ID, q.By, q.Note)
+	if err != nil {
+		return err //nolint:wrapcheck // the store's own words
+	}
+	if signedOut {
+		s.approvers.Delete(q.ID)
+		held, err := closed(store.Postpone(ctx, q.ID, &assist.Later{Why: "the approver signed out: approve again"}))
+		if err == nil {
+			s.tellWaiting(&held)
+		}
+		return err
+	}
+	_, err = s.act(ctx, store, &claimed, u, true)
+	return err
+}
+
 func (s *Server) runDelayed(ctx context.Context, store *assist.Store, q *assist.Request, now time.Time) error {
 	u, why := s.stillDue(ctx, store, q, now)
+	if why == "" && q.Held != "" && clusterBusy(ctx, u, q.Clusters) {
+		return nil
+	}
 	if why != "" {
 		held, err := closed(store.Hold(ctx, q.ID, why))
 		if err == nil {
@@ -222,7 +218,7 @@ func (s *Server) runDelayed(ctx context.Context, store *assist.Store, q *assist.
 // stillDue is who a delayed change runs as, or why it waits for approval instead.
 func (s *Server) stillDue(ctx context.Context, store *assist.Store, q *assist.Request, now time.Time) (user, string) {
 	switch {
-	case now.Sub(q.RunsAt) > brakeLate:
+	case q.Held == "" && now.Sub(q.RunsAt) > brakeLate:
 		return user{}, "the interface did not answer in time"
 	case s.upgrading():
 		return user{}, "Kubehenge is upgrading"
@@ -239,73 +235,6 @@ func (s *Server) stillDue(ctx context.Context, store *assist.Store, q *assist.Re
 		return u, s.backupHold(ctx, u, q)
 	}
 	return u, ""
-}
-
-// seeClusters notes every cluster's backup settings, so that a cut is known later.
-func (s *Server) seeClusters(ctx context.Context, kube client.Client) {
-	if kube == nil || s.grants == nil {
-		return
-	}
-	var list clusterv1.ClusterList
-	if err := kube.List(ctx, &list); err != nil {
-		s.Log.WarnContext(ctx, "backup settings were not read", "error", err)
-		return
-	}
-	for i := range list.Items {
-		c := &list.Items[i]
-		if !provisioner.Owns(c, s.ClassNamespace) {
-			continue
-		}
-		if _, err := s.seeBackups(ctx, kube, c); err != nil {
-			s.Log.WarnContext(ctx, "backup settings were not noted", "error", err)
-		}
-	}
-}
-
-// seeBackups notes the cluster's backup settings and answers when they were last weakened.
-func (s *Server) seeBackups(ctx context.Context, kube client.Client, c *clusterv1.Cluster) (time.Time, error) {
-	seen := map[string]any{}
-	for _, name := range backupVariables {
-		var v any
-		if raw := variableValue(c, name); raw != nil && json.Unmarshal(raw, &v) == nil {
-			seen[name] = v
-		}
-	}
-	now, err := json.Marshal(seen)
-	if err != nil {
-		return time.Time{}, fmt.Errorf("writing the backup settings: %w", err)
-	}
-	bounded, cancel := context.WithTimeout(ctx, classTimeout)
-	defer cancel()
-	class := &clusterv1.ClusterClass{}
-	unread := kube.Get(bounded, client.ObjectKey{Namespace: s.ClassNamespace, Name: c.Spec.Topology.ClassRef.Name}, class)
-	cut := func(was string) bool {
-		if unread != nil {
-			return true
-		}
-		before, after := withVariables(c, was), withVariables(c, string(now))
-		return slices.ContainsFunc(assist.Classify(before, after, class), func(ch assist.Change) bool { return ch.Lost })
-	}
-	cluster := client.ObjectKeyFromObject(c).String() + " " + string(c.UID)
-	return s.grants.SeeBackups(ctx, cluster, string(now), cut) //nolint:wrapcheck // the store's own words
-}
-
-// withVariables is the cluster with only the variables of settings.
-func withVariables(c *clusterv1.Cluster, settings string) *clusterv1.Cluster {
-	values := map[string]json.RawMessage{}
-	out := c.DeepCopy()
-	out.Spec.Topology.Variables = nil
-	if json.Unmarshal([]byte(settings), &values) != nil {
-		return out
-	}
-	for _, name := range backupVariables {
-		if raw, ok := values[name]; ok {
-			v := clusterv1.ClusterVariable{Name: name}
-			v.Value.Raw = raw
-			out.Spec.Topology.Variables = append(out.Spec.Topology.Variables, v)
-		}
-	}
-	return out
 }
 
 // stopAssistants ends every grant of the person, and with them what waits or is delayed.

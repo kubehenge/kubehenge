@@ -27,6 +27,8 @@ const waiting: AssistantRequest = {
   reason: "The pool is idle.",
   clusters: ["default/web"],
   state: "waiting",
+  digest: "d1",
+  created: new Date().toISOString(),
   preview: {
     touched: [
       { kind: "Node", name: "web-3" },
@@ -113,7 +115,6 @@ describe("the approvals page", () => {
     ["refused", "Refused"],
     ["withdrawn", "Withdrawn"],
     ["cancelled", "Cancelled"],
-    ["expired", "Expired"],
     ["outdated", "Outdated"],
     ["unknown", "Unknown"],
   ])("says %s as %s", async (state, word) => {
@@ -121,14 +122,11 @@ describe("the approvals page", () => {
     await expect(card().then((c) => within(c).getByRole("status"))).resolves.toHaveTextContent(word);
   });
 
-  it.each<RequestState>(["acting", "done", "refused", "expired", "unknown"])(
-    "offers no decision once %s",
-    async (state) => {
-      open([request({ state })], { [follow]: { body: request({ state }) } });
-      const shown = await card();
-      expect(within(shown).queryByRole("button")).not.toBeInTheDocument();
-    },
-  );
+  it.each<RequestState>(["acting", "done", "refused", "unknown"])("offers no decision once %s", async (state) => {
+    open([request({ state })], { [follow]: { body: request({ state }) } });
+    const shown = await card();
+    expect(within(shown).queryByRole("button")).not.toBeInTheDocument();
+  });
 
   it("says to check the cluster when the outcome is unknown", async () => {
     open([request({ state: "unknown" })]);
@@ -149,13 +147,11 @@ describe("the approvals page", () => {
   });
 
   it("puts what waits or runs above what has ended", async () => {
-    open(
-      [
-        request({ id: "a", title: "Ended", state: "done" }),
-        request({ id: "b", title: "Asked" }),
-        request({ id: "c", title: "Timed", state: "delayed" }),
-      ],
-    );
+    open([
+      request({ id: "a", title: "Ended", state: "done" }),
+      request({ id: "b", title: "Asked" }),
+      request({ id: "c", title: "Timed", state: "delayed" }),
+    ]);
     await card("Ended");
     expect(screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toStrictEqual([
       "Asked on default/web",
@@ -171,7 +167,7 @@ describe("the approvals page", () => {
     await user.type(within(asked).getByLabelText("Note for the assistant"), "Go on");
     await user.click(named(asked, "Approve"));
     await waitFor(() => expect(asked).toHaveTextContent("Removed web-3"));
-    expect(calls.find((c) => c.key === approve)?.body).toStrictEqual({ confirm: "", note: "Go on" });
+    expect(calls.find((c) => c.key === approve)?.body).toStrictEqual({ confirm: "", note: "Go on", digest: "d1" });
   });
 
   it("refuses with a note", async () => {
@@ -195,7 +191,7 @@ describe("the approvals page", () => {
     expect(reads(calls, approve)).toBe(0);
     await user.type(within(asked).getByLabelText("Type web"), "b{Enter}");
     await waitFor(() => expect(reads(calls, approve)).toBe(1));
-    expect(calls.find((c) => c.key === approve)?.body).toStrictEqual({ confirm: "web", note: "" });
+    expect(calls.find((c) => c.key === approve)?.body).toStrictEqual({ confirm: "web", note: "", digest: "d1" });
   });
 
   it.each([
@@ -215,45 +211,14 @@ describe("the approvals page", () => {
     expect(reads(calls, approve)).toBe(0);
   });
 
-  it("asks for a fresh sign-in and approves then", async () => {
-    let fresh = false;
-    let now = waiting;
-    const { calls, user } = open([], {
-      [list]: () => ({ body: { requests: [now] } }),
-      "GET /api/realms": { body: [{ realm: "pve", type: "pve", default: true }] },
-      "POST /api/session": () => {
-        fresh = true;
-        return { body: { user: "dev@pve", csrf: "c2" } };
-      },
-      [approve]: () => {
-        if (fresh) {
-          now = request({ state: "done" });
-          return { body: now };
-        }
-        return { status: 403, body: { error: "sign in again", code: "sign-in-again" } };
-      },
-    });
+  it("lets a refused change be asked again", async () => {
+    const refused = request({ state: "refused", finished: new Date().toISOString() });
+    const again = "POST /api/assistants/requests/r1/ask-again";
+    const { calls, user } = open([refused], deciding(again, { ...refused, askAgain: true }, refused));
     const asked = await card();
-    await user.click(named(asked, "Approve"));
-    const proof = await screen.findByRole("dialog", { name: "Sign in" });
-    await user.type(within(proof).getByLabelText("User name"), "dev");
-    await user.type(within(proof).getByLabelText("Password"), "secret");
-    await user.click(within(proof).getByRole("button", { name: "Sign in" }));
-    await waitFor(() => expect(within(asked).getByRole("status")).toHaveTextContent("Done"));
-    expect(reads(calls, approve)).toBe(2);
-  });
-
-  it("approves nothing when the fresh sign-in is closed", async () => {
-    const { calls, user } = open([waiting], {
-      "GET /api/realms": { body: [{ realm: "pve", type: "pve", default: true }] },
-      [approve]: { status: 403, body: { error: "sign in again", code: "sign-in-again" } },
-    });
-    const asked = await card();
-    await user.click(named(asked, "Approve"));
-    const proof = await screen.findByRole("dialog", { name: "Sign in" });
-    await user.click(within(proof).getByRole("button", { name: "Close" }));
-    await expect(within(asked).findByRole("alert")).resolves.toHaveTextContent("Sign in again");
-    expect(reads(calls, approve)).toBe(1);
+    await user.click(named(asked, "Allow asking again"));
+    await waitFor(() => expect(within(asked).queryByRole("button")).not.toBeInTheDocument());
+    expect(reads(calls, again)).toBe(1);
   });
 
   it("shows a refusal of the approval and reads the list again", async () => {

@@ -354,6 +354,9 @@ func sortValues(list []any) {
 // leaf adds one field's change by its rule.
 func (c *classifier) leaf(path, field string, s *clusterv1.JSONSchemaProps, was, is any, parent map[string]any) {
 	r, ok := rules[path]
+	if path == "namespaceLabels.*" && !strings.HasPrefix(field, "namespaceLabels.pod-security.kubernetes.io/") {
+		r = setting
+	}
 	if !ok || !fits(s, was) || !fits(s, is) {
 		c.changes = append(c.changes, Change{Action: actionTrust, Field: field, Old: changedValue, New: changedValue})
 		return

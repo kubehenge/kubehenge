@@ -50,7 +50,6 @@ export const grant: Grant = {
     silence_alerts: "approval",
     delete_cluster: "approval",
   },
-  allowedAt: {},
   created: "2026-01-01T00:00:00Z",
   ends: "2026-02-01T00:00:00Z",
   lastUse: "0001-01-01T00:00:00Z",

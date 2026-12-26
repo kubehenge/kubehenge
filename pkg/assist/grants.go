@@ -36,6 +36,16 @@ var (
 	ErrSwitch  = errors.New("no such switch or state")
 )
 
+// Loss is when an allowed change that loses something runs.
+type Loss string
+
+// When an allowed change that loses something runs.
+const (
+	LossNow  Loss = "now"
+	LossWait Loss = "wait"
+	LossAsk  Loss = "ask"
+)
+
 // Grant is what one person lets one assistant do.
 type Grant struct {
 	ID     string `json:"id"`
@@ -47,11 +57,10 @@ type Grant struct {
 	// Tokens is what the OAuth server keeps of its tokens, which holds no secret.
 	Tokens   json.RawMessage  `json:"tokens,omitempty"`
 	Switches map[string]State `json:"switches"`
-	// AllowedAt says when each switch was last set to allowed.
-	AllowedAt map[string]time.Time `json:"allowedAt"`
-	Created   time.Time            `json:"created"`
-	Ends      time.Time            `json:"ends"`
-	LastUse   time.Time            `json:"lastUse"`
+	Loss     Loss             `json:"loss,omitempty"`
+	Created  time.Time        `json:"created"`
+	Ends     time.Time        `json:"ends"`
+	LastUse  time.Time        `json:"lastUse"`
 }
 
 // NewGrant is what a person chose when connecting an assistant.
@@ -63,6 +72,7 @@ type NewGrant struct {
 	// PVEToken is the Proxmox VE API token the assistant's calls run with.
 	PVEToken string
 	Switches map[string]State
+	Loss     Loss
 	Ends     time.Time
 }
 
@@ -82,7 +92,7 @@ type record struct {
 
 func (g *Grant) clone() Grant {
 	c := *g
-	c.Switches, c.AllowedAt = maps.Clone(g.Switches), maps.Clone(g.AllowedAt)
+	c.Switches = maps.Clone(g.Switches)
 	c.Tokens = slices.Clone(g.Tokens)
 	return c
 }
@@ -166,15 +176,14 @@ func (s *Store) Add(ctx context.Context, n *NewGrant) (Grant, string, error) {
 	}
 	r := &record{
 		Person: n.Person, Name: n.Name, Made: n.Made, Client: n.Client, Created: now, Ends: n.Ends,
-		Switches: map[string]State{}, AllowedAt: map[string]time.Time{},
-		PVE: []byte(n.PVEToken),
+		Switches: map[string]State{}, Loss: n.Loss, PVE: []byte(n.PVEToken),
 	}
 	r.ID, _ = newSecret("")
 	for name, state := range n.Switches {
 		if !validSwitch(name, state) {
 			return Grant{}, "", fmt.Errorf("%s: %w", name, ErrSwitch)
 		}
-		r.set(name, state, now)
+		r.Switches[name] = state
 	}
 	var key string
 	if n.Made == ByKey {
@@ -232,15 +241,6 @@ func validSwitch(name string, state State) bool {
 	return ok && a.Switch && validState(a, state)
 }
 
-func (r *record) set(name string, state State, now time.Time) {
-	r.Switches[name] = state
-	if state == Allowed {
-		r.AllowedAt[name] = now
-	} else {
-		delete(r.AllowedAt, name)
-	}
-}
-
 // The ranks order the states of one switch.
 const (
 	rankOff = iota
@@ -259,27 +259,24 @@ const (
 )
 
 // apply sets the switches in one direction and says whether that wrote any.
-func (r *record) apply(switches map[string]State, way direction, now time.Time) (bool, error) {
+func (r *record) apply(switches map[string]State, way direction) (bool, error) {
 	wrote := false
 	for name, state := range switches {
 		step := ranks[state] - ranks[cmp.Or(r.Switches[name], Off)]
 		if !validSwitch(name, state) || step*int(way) < 0 {
 			return false, fmt.Errorf("%s: %w", name, ErrSwitch)
 		}
-		// Raising to allowed again is how a person renews it.
-		if step != 0 || way == raising && state == Allowed {
-			r.set(name, state, now)
+		if step != 0 {
+			r.Switches[name] = state
 			wrote = true
 		}
 	}
 	return wrote, nil
 }
 
-// Split parts the switches asked for into those that lower the grant and those that raise it. An
-// unchanged "allowed" renews it, unless the same request lowers another switch.
+// Split parts the switches asked for into those that lower the grant and those that raise it.
 func (g *Grant) Split(switches map[string]State) (lower, raise map[string]State, err error) {
 	lower, raise = map[string]State{}, map[string]State{}
-	renewed := []string{}
 	for name, state := range switches {
 		if !validSwitch(name, state) {
 			return nil, nil, fmt.Errorf("%s: %w", name, ErrSwitch)
@@ -289,13 +286,6 @@ func (g *Grant) Split(switches map[string]State) (lower, raise map[string]State,
 			lower[name] = state
 		case step > 0:
 			raise[name] = state
-		case state == Allowed:
-			renewed = append(renewed, name)
-		}
-	}
-	if len(lower) == 0 {
-		for _, name := range renewed {
-			raise[name] = Allowed
 		}
 	}
 	return lower, raise, nil
@@ -309,7 +299,7 @@ func (s *Store) EndUnused(ctx context.Context, before time.Time) ([]string, erro
 	})
 }
 
-// Raise sets switches a person chose anew, and starts the 8 hours of each set to allowed.
+// Raise sets switches a person chose anew.
 func (s *Store) Raise(ctx context.Context, id string, switches map[string]State) error {
 	_, err := s.setSwitches(ctx, id, switches, raising)
 	return err
@@ -329,18 +319,51 @@ func (s *Store) setSwitches(ctx context.Context, id string, switches map[string]
 			return unchanged, ErrNoGrant
 		}
 		before := maps.Clone(r.Switches)
-		wrote, err := r.apply(switches, way, now)
+		wrote, err := r.apply(switches, way)
 		if err != nil || !wrote {
 			return unchanged, err
 		}
 		changed = []string{id}
 		if way == lowering {
-			c.cancel(func(q *Request) bool { return q.Grant == id && r.Switches[q.Action] != before[q.Action] }, "the switch was lowered", now)
+			c.cancel(func(q *Request) bool {
+				return q.Grant == id && r.Switches[q.Action] != before[q.Action] && r.State(q.Action) == Off
+			}, "the switch was lowered", now)
+			for _, q := range c.Requests {
+				if q.Grant == id && q.State == Delayed && r.Switches[q.Action] != before[q.Action] {
+					q.hold("the switch was lowered to Ask me")
+				}
+			}
 			return narrows, nil
 		}
 		return widens, nil
 	})
 	return changed, err
+}
+
+// SetLoss changes when an allowed loss runs. With ErrCounter it stands.
+func (s *Store) SetLoss(ctx context.Context, id string, loss Loss) error {
+	return s.change(ctx, func(c *contents) (effect, error) {
+		r := c.find(id)
+		if r == nil {
+			return unchanged, ErrNoGrant
+		}
+		if r.Loss == loss {
+			return unchanged, nil
+		}
+		was := r.Loss
+		r.Loss = loss
+		if loss == LossAsk {
+			for _, q := range c.Requests {
+				if q.Grant == id && q.State == Delayed {
+					q.hold("a loss now asks you first")
+				}
+			}
+		}
+		if loss == LossNow || was == LossAsk {
+			return widens, nil
+		}
+		return narrows, nil
+	})
 }
 
 // End ends a grant and returns its id when it was there. With ErrCounter it stands.

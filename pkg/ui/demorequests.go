@@ -41,11 +41,6 @@ func demoFinishedRequests() []demoRequest {
 	remove.Backup = "before-ingress-change"
 	return []demoRequest{
 		{
-			grant: demoOpsGrant, action: "add_nodes", args: demoArgs("staging"), ago: demoExpiredAgo,
-			reason:  "The load test on Friday needs a third worker.",
-			preview: demoPreview(kindCluster, clusterKey(demoNamespace, "staging")),
-		},
-		{
 			grant: demoOpsGrant, action: "back_up_cluster", args: demoArgs(demoWeb), ago: demoDoneAgo, end: assist.Done,
 			reason:  "Backup before the certificate work this afternoon.",
 			preview: demoPreview(kindCluster, clusterKey(demoNamespace, demoWeb)),

@@ -221,13 +221,13 @@ describe("connecting an assistant", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
-  it("asks for the words full control before it allows a guarded action", async () => {
+  it("asks for a tick before it allows a guarded action", async () => {
     const { user } = show("/assistants", assistants());
     const dialog = await keyForm(user);
     await fill(user, dialog, /^Full control/u);
     expect(dialog).toHaveTextContent("We strongly recommend that you do not use this.");
-    expect(button(dialog, "Create key")).toHaveAttribute("data-reason", 'Type "full control" to confirm');
-    await user.type(within(dialog).getByRole("textbox", { name: "Type full control" }), "full control");
+    expect(button(dialog, "Create key")).toHaveAttribute("data-reason", "Tick the full control box");
+    await user.click(within(dialog).getByRole("checkbox", { name: "Allow full control" }));
     expect(button(dialog, "Create key")).not.toHaveAttribute("aria-disabled");
   });
 
@@ -239,47 +239,6 @@ describe("connecting an assistant", () => {
     await user.click(within(dialog).getByRole("radio", { name: "Look only" }));
     const select = within(dialog).getByRole("combobox", { name: "Care" });
     expect(within(select).getByRole("option", { name: "Allowed" })).toBeDisabled();
-  });
-
-  it("repeats the call after a fresh sign-in", async () => {
-    let made = 0;
-    const { user } = show("/assistants", {
-      ...assistants(),
-      "POST /api/assistants": () => {
-        made += 1;
-        return made === 1
-          ? { status: 403, body: { error: "sign in again", code: "sign-in-again" } }
-          : { body: { grant, key: "khk_secret" } };
-      },
-      "GET /api/realms": { body: [{ realm: "pve", type: "pve" }] },
-      "POST /api/session": { body: { user: "dev@pve", csrf: "c2" } },
-    });
-    const dialog = await keyForm(user);
-    await user.type(within(dialog).getByRole("textbox", { name: "Name" }), "laptop");
-    await user.click(within(dialog).getByRole("radio", { name: "Look only" }));
-    await user.click(within(dialog).getByRole("button", { name: "Create key" }));
-    const proof = await screen.findByRole("dialog", { name: "Sign in" });
-    expect(proof).toHaveTextContent("An API token is a weaker check");
-    await user.type(within(proof).getByRole("textbox", { name: "User name" }), "dev");
-    await user.type(within(proof).getByLabelText("Password"), "secret");
-    await user.click(within(proof).getByRole("button", { name: "Sign in" }));
-    await expect(screen.findByText("khk_secret")).resolves.toBeInTheDocument();
-    expect(made).toBe(2);
-  });
-
-  it("lets the fresh sign-in be closed", async () => {
-    const { user } = show("/assistants", {
-      ...assistants(),
-      "POST /api/assistants": { status: 403, body: { error: "sign in again", code: "sign-in-again" } },
-      "GET /api/realms": { body: [{ realm: "pve", type: "pve" }] },
-    });
-    const dialog = await keyForm(user);
-    await fill(user, dialog, /^Look only/u);
-    await user.click(button(dialog, "Create key"));
-    const proof = await screen.findByRole("dialog", { name: "Sign in" });
-    await user.click(button(proof, "Close"));
-    expect(screen.queryByRole("dialog", { name: "Sign in" })).not.toBeInTheDocument();
-    expect(dialog).toHaveTextContent("Sign in again to continue");
   });
 
   it("gives each shell its own way to read the key", () => {
@@ -317,14 +276,6 @@ const change = async (user: UserEvent): Promise<HTMLElement> => {
 };
 const sent = (calls: Call[]): unknown[] =>
   calls.filter((c) => c.key === "PUT /api/assistants/g1/switches").map((c) => c.body);
-const allowed = (hoursAgo: number): Grant => {
-  const at = new Date(Date.now() - hoursAgo * 60 * 60 * 1000).toISOString();
-  return {
-    ...grant,
-    switches: { ...grant.switches, get_kubeconfig: "on", delete_cluster: "allowed" },
-    allowedAt: { delete_cluster: at },
-  };
-};
 const withGrant = (held: Grant): Record<string, Route> => ({
   ...assistants({ grants: [held] }),
   "PUT /api/assistants/g1/switches": { body: { grant: held } },
@@ -354,74 +305,22 @@ describe("the list of assistants", () => {
     expect(calls.map((c) => c.key)).toContain("DELETE /api/assistants/g1");
   });
 
-  it.each([
-    [1, /Custom.*Secrets on, Destroy allowed.*Allowed until/u],
-    [9, /Custom.*Secrets on(?!, Destroy)/u],
-  ])("shows what a grant allows %s hours on", async (hours, row) => {
-    show("/assistants", withGrant(allowed(hours)));
-    await expect(screen.findByRole("row", { name: row })).resolves.toBeInTheDocument();
-  });
-
-  it("shows an ended allowed as Ask me and sends only what changed", async () => {
-    const { user, calls } = show("/assistants", withGrant(allowed(9)));
+  it("changes what an allowed loss does, without touching the switches", async () => {
+    const held: Grant = { ...grant, switches: { ...grant.switches, delete_cluster: "allowed" } };
+    const { user, calls } = show("/assistants", withGrant(held));
     const dialog = await change(user);
-    expect(within(dialog).getByRole("combobox", { name: "Destroy" })).toHaveValue("approval");
+    const loss = within(dialog).getByRole("combobox", { name: "Changes that lose something" });
+    expect(loss).toHaveValue("wait");
     expect(button(dialog, "Save")).toHaveAttribute("aria-disabled", "true");
-    await user.selectOptions(within(dialog).getByRole("combobox", { name: "Logs" }), "off");
+    await user.selectOptions(loss, "ask");
     await user.click(button(dialog, "Save"));
-    await waitFor(() => expect(sent(calls)).toStrictEqual([{ switches: { get_logs: "off" } }]));
-  });
-
-  it("renews an ended allowed in a call of its own beside a lowering", async () => {
-    const { user, calls } = show("/assistants", withGrant(allowed(9)));
-    const dialog = await change(user);
-    await user.selectOptions(within(dialog).getByRole("combobox", { name: "Logs" }), "off");
-    await user.selectOptions(within(dialog).getByRole("combobox", { name: "Destroy" }), "allowed");
-    await user.type(within(dialog).getByRole("textbox", { name: "Type full control" }), "full control");
-    await user.click(button(dialog, "Save"));
-    await waitFor(() =>
-      expect(sent(calls)).toStrictEqual([
-        { switches: { get_logs: "off" } },
-        { switches: { delete_cluster: "allowed" } },
-      ]),
-    );
-  });
-
-  it("renews with its own button and the typed words", async () => {
-    const { user, calls } = show("/assistants", withGrant(allowed(9)));
-    await user.click(await screen.findByRole("button", { name: "Renew laptop" }));
-    const dialog = await screen.findByRole("dialog", { name: "Renew laptop" });
-    expect(dialog).toHaveTextContent("Delete a cluster");
-    expect(button(dialog, "Renew")).toHaveAttribute("aria-disabled", "true");
-    await user.type(within(dialog).getByRole("textbox", { name: "Type full control" }), "full control");
-    await user.click(button(dialog, "Renew"));
-    await waitFor(() => expect(sent(calls)).toStrictEqual([{ switches: { delete_cluster: "allowed" } }]));
+    await waitFor(() => expect(sent(calls)).toStrictEqual([{ switches: {}, loss: "ask" }]));
   });
 
   it("reads a switch the grant does not hold as off", async () => {
     const switches = Object.fromEntries(Object.entries(grant.switches).filter(([n]) => n !== "get_kubeconfig"));
     show("/assistants", withGrant({ ...grant, switches }));
     await expect(screen.findByRole("row", { name: /laptop.*Ask me first/u })).resolves.toBeInTheDocument();
-  });
-
-  it("renews an ended node removal, which needs no typed words", async () => {
-    const removal = { name: "remove_nodes", title: "Remove nodes", switch: true };
-    const held: Grant = {
-      ...grant,
-      switches: { ...grant.switches, remove_nodes: "allowed" },
-      allowedAt: { remove_nodes: "2026-01-01T00:00:00Z" },
-    };
-    const { user, calls } = show("/assistants", {
-      ...withGrant(held),
-      "GET /api/assistants/actions": {
-        body: { ...actions, categories: [...actions.categories, { name: "Repair", actions: [removal] }] },
-      },
-    });
-    await user.click(await screen.findByRole("button", { name: "Renew laptop" }));
-    const dialog = await screen.findByRole("dialog", { name: "Renew laptop" });
-    expect(dialog).toHaveTextContent("Remove nodes");
-    await user.click(button(dialog, "Renew"));
-    await waitFor(() => expect(sent(calls)).toStrictEqual([{ switches: { remove_nodes: "allowed" } }]));
   });
 
   it("changes a grant's switches and says to reconnect", async () => {
@@ -496,13 +395,13 @@ describe("the consent page", () => {
     });
   });
 
-  it("keeps the name, switches and end date over a reload, not the typed words", async () => {
+  it("keeps the name, switches and end date over a reload, not the tick", async () => {
     const { user } = show("/assistants/consent?request=r1", consent());
     const name = await screen.findByRole("textbox", { name: "Name" });
     await user.clear(name);
     await user.type(name, "desk");
     await user.click(screen.getByRole("radio", { name: "Full control" }));
-    await user.type(screen.getByRole("textbox", { name: "Type full control" }), "full control");
+    await user.click(screen.getByRole("checkbox", { name: "Allow full control" }));
     const ends = screen.getByLabelText("Ends");
     const chosen = String(ends.getAttribute("max"));
     fireEvent.change(ends, { target: { value: chosen } });
@@ -511,7 +410,7 @@ describe("the consent page", () => {
     await expect(screen.findByRole("textbox", { name: "Name" })).resolves.toHaveValue("desk");
     expect(screen.getByRole("radio", { name: "Full control" })).toBeChecked();
     expect(screen.getByLabelText("Ends")).toHaveValue(chosen);
-    expect(screen.getByRole("textbox", { name: "Type full control" })).toHaveValue("");
+    expect(screen.getByRole("checkbox", { name: "Allow full control" })).not.toBeChecked();
   });
 
   it("refuses without a choice", async () => {

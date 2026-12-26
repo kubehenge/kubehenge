@@ -25,7 +25,6 @@ const (
 	CodeAllowed        Code = "allowed"
 	CodeNeedsApproval  Code = "needs_approval"
 	CodeAllowedBanned  Code = "allowed_forbidden"
-	CodeAllowedEnded   Code = "allowed_ended"
 	CodeWarning        Code = "warning"
 	CodeSecret         Code = "needs_secret"
 	CodeDelayed        Code = "delayed"
@@ -46,19 +45,15 @@ func ReadOnly(annotations map[string]string) bool {
 	return marked && value != "false"
 }
 
-const (
-	// allowedFor is how long "allowed" lasts for a change the brakes apply to.
-	allowedFor = 8 * time.Hour
-	// LossDelay is how long an allowed change that loses something waits.
-	LossDelay = 15 * time.Minute
-)
+// LossDelay is how long an allowed change that loses something waits.
+const LossDelay = 15 * time.Minute
 
 // Facts are what an action's preview found.
 type Facts struct {
 	// Loses is a cluster, machine, volume, backup or snapshot going, or a backup setting cut.
 	// Replacing one worker in a healthy pool does not count.
 	Loses bool
-	// Warning is why an allowed change waits for a person, or empty.
+	// Warning is an upgrade finding a person has to accept, or empty.
 	Warning string
 	// NeedsSecret is a change that takes a secret, which only a person enters.
 	NeedsSecret bool
@@ -100,31 +95,11 @@ func validState(a *Action, state State) bool {
 	return state == Off || state == Approval || state == Allowed
 }
 
-func guarded(c Category) bool { return c == Destroy || c == Trust || c == Platform }
-
-// NeedsFreshProof says whether approving the action asks the approver to sign in again.
-func NeedsFreshProof(name string) bool {
-	a, ok := actionNamed(name)
-	return !ok || guarded(a.Category)
-}
-
-func (g *Grant) allowedEnded(name string, now time.Time) bool {
-	at := g.AllowedAt[name]
-	return at.IsZero() || now.Before(at) || now.Sub(at) >= allowedFor
-}
-
 // loses says whether a tool's own effect is a loss. One healthy worker's replacement is not.
 func loses(a *Action) bool { return a.Effect == Loses && a.Name != "replace_machine" }
 
-// State is a switch as it holds now, with an ended "allowed" shown as approval.
-func (g *Grant) State(name string, now time.Time) State {
-	state := cmp.Or(g.Switches[name], Off)
-	a, ok := actionNamed(name)
-	if ok && state == Allowed && (guarded(a.Category) || loses(a)) && g.allowedEnded(name, now) {
-		return Approval
-	}
-	return state
-}
+// State is a switch as it is set.
+func (g *Grant) State(name string) State { return cmp.Or(g.Switches[name], Off) }
 
 func refuse(code Code, reason string) Decision { return Decision{Refuse, code, reason} }
 
@@ -162,7 +137,11 @@ func Decide(c *Call) Decision {
 		return refuse(CodeUnreadableCall, "Preview or read-only marks unreadable")
 	}
 	for _, cluster := range c.Facts.Clusters {
-		if c.ReadOnly[cluster] {
+		switch {
+		case !c.ReadOnly[cluster]:
+		case a.Category == Platform:
+			return wait(CodeReadOnly, cluster+" is read only for assistants")
+		default:
 			return refuse(CodeReadOnly, cluster+" is read only for assistants")
 		}
 	}
@@ -179,7 +158,6 @@ func Decide(c *Call) Decision {
 }
 
 func decideAllowed(c *Call, a *Action) Decision {
-	lost := c.Facts.Loses || loses(a)
 	switch {
 	case c.NoAllowed == nil:
 		return refuse(CodeUnreadableCall, "Administrator's setting unreadable")
@@ -189,10 +167,13 @@ func decideAllowed(c *Call, a *Action) Decision {
 		return wait(CodeSecret, "Needs a secret")
 	case c.Facts.Warning != "":
 		return wait(CodeWarning, c.Facts.Warning)
-	case (lost || guarded(a.Category)) && c.Grant.allowedEnded(a.Name, c.Now):
-		return wait(CodeAllowedEnded, "Allowed ended after 8 hours")
-	case lost:
-		return Decision{Delay, CodeDelayed, "Waits 15 minutes"}
+	case !c.Facts.Loses && !loses(a):
+		return Decision{Run, CodeAllowed, "Allowed"}
+	case c.Grant.Loss == LossAsk:
+		return wait(CodeNeedsApproval, "Needs approval")
+	// A deletion keeps its wait, in which its backup is taken.
+	case c.Grant.Loss == LossNow && a.Name != "delete_cluster":
+		return Decision{Run, CodeAllowed, "Allowed"}
 	}
-	return Decision{Run, CodeAllowed, "Allowed"}
+	return Decision{Delay, CodeDelayed, "Waits 15 minutes"}
 }

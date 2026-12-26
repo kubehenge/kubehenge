@@ -1,7 +1,6 @@
 package assist
 
 import (
-	"errors"
 	"testing"
 	"time"
 )
@@ -14,42 +13,29 @@ func losing(g *Grant, args, cluster string) *Request {
 	return r
 }
 
-func TestOneLosingChangeAtATimeForEachPerson(t *testing.T) {
+func TestSeveralLossesAreDelayedAtOnce(t *testing.T) {
 	t.Parallel()
 	f, s, g := queued(t)
-	second, _ := f.add(t, s, "a@pve")
-	other, _ := f.add(t, s, "b@pve")
-	q := submit(t, s, losing(&g, `{"a":1}`, "default/one"))
-	if q.State != Delayed || !q.Loses || !q.RunsAt.Equal(f.clock.Add(LossDelay)) {
-		t.Fatalf("%+v", q)
-	}
-	refused := func(r *Request) {
-		t.Helper()
-		_, _, err := s.Submit(t.Context(), r)
-		if under, ok := errors.AsType[*OneLosingError](err); !ok || under.ID != q.ID {
-			t.Fatal("a second losing change starts", err)
+	for _, args := range []string{`{"a":1}`, `{"a":2}`} {
+		q := submit(t, s, losing(&g, args, "default/one"))
+		if q.State != Delayed || !q.Loses || !q.RunsAt.Equal(f.clock.Add(LossDelay)) {
+			t.Fatalf("%+v", q)
 		}
 	}
-	refused(losing(&g, `{"a":2}`, "default/two"))
-	refused(losing(&second, `{"a":2}`, "default/two"))
-	submit(t, s, losing(&other, `{"a":2}`, "default/two"))
-	if _, err := s.Due(t.Context(), q.ID); err != nil {
-		t.Fatal(err)
-	}
-	refused(losing(&second, `{"a":3}`, "default/three"))
 }
 
-func TestARestartTurnsADelayedRequestIntoAWaitingOne(t *testing.T) {
+func TestARestartStartsTheDelayAgain(t *testing.T) {
 	t.Parallel()
 	f, s, g := queued(t)
 	q := submit(t, s, losing(&g, `{}`, "default/one"))
+	f.clock = f.clock.Add(time.Hour)
 	after := f.open(t)
-	got, err := after.Request(t.Context(), q.ID)
-	if err != nil || got.State != Waiting || !got.RunsAt.IsZero() {
-		t.Fatalf("%+v %v", got, err)
+	told, err := after.Restarted(t.Context())
+	if err != nil || len(told) != 1 || told[0].ID != q.ID || told[0].State != Delayed || !told[0].RunsAt.Equal(f.clock.Add(LossDelay)) {
+		t.Fatalf("%+v %v", told, err)
 	}
-	if _, err := after.Due(t.Context(), q.ID); !errors.Is(err, ErrNotWaiting) {
-		t.Fatal("it runs after the restart", err)
+	if again, err := after.Restarted(t.Context()); err != nil || len(again) != 0 {
+		t.Fatal("told twice", again, err)
 	}
 }
 
@@ -86,7 +72,7 @@ func TestRaisingASwitchAgainKeepsTheBrakes(t *testing.T) {
 	if _, err := s.Lower(t.Context(), g.ID, map[string]State{actionDelete: Off}); err != nil {
 		t.Fatal(err)
 	}
-	f.clock = f.clock.Add(allowedFor)
+	f.clock = f.clock.Add(time.Hour)
 	if err := s.Raise(t.Context(), g.ID, map[string]State{actionDelete: Allowed}); err != nil {
 		t.Fatal(err)
 	}
@@ -117,49 +103,5 @@ func TestStoppingStandsInMemoryWhenTheStoreCannotBeWritten(t *testing.T) {
 	}
 	if count(t, s) != 0 || stateOf(t, s, q.ID) != Cancelled {
 		t.Fatal("it did not stop", count(t, s), stateOf(t, s, q.ID))
-	}
-}
-
-func TestAWeakenedBackupSettingIsRemembered(t *testing.T) {
-	t.Parallel()
-	f := newFixture(t)
-	s := f.open(t)
-	see := func(s *Store, settings string, weaker bool) time.Time {
-		t.Helper()
-		at, err := s.SeeBackups(t.Context(), "default/one", settings, func(string) bool { return weaker })
-		if err != nil {
-			t.Fatal(err)
-		}
-		return at
-	}
-	if !see(s, "a", true).IsZero() {
-		t.Fatal("the first sight is a cut")
-	}
-	cut := f.clock
-	if got := see(s, "b", true); !got.Equal(cut) {
-		t.Fatal(got)
-	}
-	f.clock = f.clock.Add(time.Hour)
-	if got := see(s, "a", false); !got.Equal(cut) {
-		t.Fatal("restoring the setting forgets the cut", got)
-	}
-	if got := see(f.open(t), "a", false); !got.Equal(cut) {
-		t.Fatal("a restart forgets the cut", got)
-	}
-}
-
-func TestOnlyAllowedThatEndsShowsWhen(t *testing.T) {
-	t.Parallel()
-	f := newFixture(t)
-	g, _, err := f.open(t).Add(t.Context(), &NewGrant{
-		Person: "a@pve", Name: "laptop", Made: ByKey, PVEToken: "u@pve!t=secret",
-		Switches: map[string]State{"add_nodes": Allowed, actionDelete: Allowed}, Ends: f.clock.Add(GrantMaxAge),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	until := g.AllowedUntil()
-	if len(until) != 1 || !until[actionDelete].Equal(f.clock.Add(allowedFor)) {
-		t.Fatal(until)
 	}
 }

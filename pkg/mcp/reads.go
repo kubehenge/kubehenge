@@ -573,7 +573,7 @@ func addOutput(body map[string]any, g *assist.Grant, lines []string) {
 	if len(lines) == 0 {
 		return
 	}
-	if g.State("get_logs", time.Now()) == assist.Off {
+	if g.State("get_logs") == assist.Off {
 		body["cluster_output_left_out"] = "Logs off"
 		return
 	}

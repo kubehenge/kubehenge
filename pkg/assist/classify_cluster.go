@@ -50,7 +50,10 @@ func (c *classifier) marks(kind string, was, is map[string]string) {
 		// Only Kubehenge sets a failed upgrade, and taking back an allowed deletion deletes nothing.
 		forged := key == provisioner.TalosUpgradeFailedAnnotation && has
 		takenBack := key == provisioner.AllowDeletionAnnotation && !has
-		if !ok || kind != "annotations" || forged || takenBack {
+		switch {
+		case !ok && kind == "labels":
+			change = Change{Action: actionSettings}
+		case !ok || kind != "annotations" || forged || takenBack:
 			change = Change{Action: actionTrust}
 		}
 		change.Weaker = change.Weaker && has

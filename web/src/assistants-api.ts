@@ -20,6 +20,9 @@ export type State = "off" | "on" | "approval" | "allowed";
 
 export type Switches = Record<string, State>;
 
+/** Loss is what an allowed change that loses something does. */
+export type Loss = "now" | "wait" | "ask";
+
 export interface AssistantActions {
   categories: { name: Category; actions: { name: string; title: string; switch: boolean }[] }[];
   choices: { name: string; states: Record<Category, State> }[];
@@ -32,7 +35,7 @@ export interface Grant {
   made: "key" | "oauth";
   client?: string;
   switches: Switches;
-  allowedAt: Record<string, string>;
+  loss?: Loss;
   created: string;
   ends: string;
   lastUse: string;
@@ -96,8 +99,8 @@ export async function createGrant(grant: NewGrant): Promise<{ grant: Grant; key:
   return request("POST", base, grant);
 }
 
-export async function setSwitches(id: string, switches: Switches): Promise<void> {
-  await done("PUT", `${grantPath(id)}/switches`, { switches });
+export async function setSwitches(id: string, switches: Switches, loss?: Loss): Promise<void> {
+  await done("PUT", `${grantPath(id)}/switches`, { switches, loss });
 }
 
 export async function stopGrant(id: string): Promise<void> {

@@ -25,14 +25,13 @@ const (
 	Refused   RequestState = "refused"
 	Withdrawn RequestState = "withdrawn"
 	Cancelled RequestState = "cancelled"
-	Expired   RequestState = "expired"
 	Outdated  RequestState = "outdated"
 	Unknown   RequestState = "unknown"
 )
 
 const (
-	// RequestLife is how long a request waits, and how long a finished one is kept.
-	RequestLife  = 24 * time.Hour
+	// keptFor is how long a finished request is kept.
+	keptFor      = 24 * time.Hour
 	refusedFor   = time.Hour
 	maxWaiting   = 20
 	maxReason    = 500
@@ -52,13 +51,6 @@ var (
 	// ErrLongReason says that the reason is over its limit.
 	ErrLongReason = errors.New("the reason is over 500 characters")
 )
-
-// OneWaitingError says that another change already waits for one of the clusters.
-type OneWaitingError struct{ ID string }
-
-func (e *OneWaitingError) Error() string {
-	return "another change already waits for this cluster: request " + e.ID
-}
 
 // Request is one change an assistant asked for.
 type Request struct {
@@ -88,6 +80,10 @@ type Request struct {
 	Note    string `json:"note,omitempty"`
 	Outcome string `json:"outcome,omitempty"`
 	Stopped string `json:"stopped,omitempty"`
+	// Held is why a request that is still open has not run.
+	Held string `json:"held,omitempty"`
+	// AskAgain lifts the block a refusal puts on the same change.
+	AskAgain bool `json:"askAgain,omitempty"`
 }
 
 // Open tells whether the request may still change.
@@ -155,33 +151,20 @@ func effectOf(action string, args json.RawMessage) []byte {
 // admit answers with the open request for the same call, or why the new one is not taken.
 func (c *contents) admit(n *Request, now time.Time) (*Request, bool, error) {
 	waiting := 0
-	var other string
 	does := effectOf(n.Action, n.Args)
 	for _, r := range c.Requests {
 		same := r.Person == n.Person && r.Action == n.Action && bytes.Equal(effectOf(r.Action, r.Args), does)
 		switch {
 		case same && r.Grant == n.Grant && r.Open():
 			return r, true, nil
-		case same && r.State == Refused && now.Sub(r.Finished) < refusedFor:
+		case same && r.State == Refused && !r.AskAgain && now.Sub(r.Finished) < refusedFor:
 			return nil, false, ErrRefusedBefore
-		case n.State == Delayed && r.Person == n.Person && r.Loses && (r.State == Delayed || r.State == Acting):
-			return nil, false, &OneLosingError{ID: r.ID}
-		case !r.pending():
-			continue
-		}
-		if r.Grant == n.Grant {
+		case r.pending() && r.Grant == n.Grant:
 			waiting++
 		}
-		if r.Action != actionPause && slices.ContainsFunc(r.Clusters, func(cl string) bool { return slices.Contains(n.Clusters, cl) }) {
-			other = r.ID
-		}
 	}
-	switch {
-	case n.State == Acting:
-	case waiting >= maxWaiting:
+	if n.State != Acting && waiting >= maxWaiting {
 		return nil, false, ErrTooManyWaiting
-	case other != "" && n.Action != actionPause:
-		return nil, false, &OneWaitingError{ID: other}
 	}
 	return nil, false, nil
 }
@@ -285,19 +268,47 @@ func (s *Store) move(ctx context.Context, id string, does effect, edit func(*Req
 // Claim takes a waiting or delayed request to run it for a person. Of any number of callers one gets it. With ErrCounter it
 // is claimed and must not run.
 func (s *Store) Claim(ctx context.Context, id, by, note string) (Request, error) {
-	return s.move(ctx, id, widens, func(r *Request) { r.State, r.By, r.Note = Acting, by, plain(note) }, Waiting, Delayed)
+	return s.move(ctx, id, widens, func(r *Request) { r.State, r.By, r.Note, r.Held = Acting, by, plain(note), "" }, Waiting, Delayed)
 }
 
-// Release puts a claimed request back to wait, or cancels it if stopped meanwhile.
-func (s *Store) Release(ctx context.Context, id string) (Request, error) {
+// Later is why a claimed request did not run.
+type Later struct {
+	Why string
+	// Keep holds on to the approval, or to the delay of a request nobody approved.
+	Keep bool
+	// Preview replaces the request's own when what would happen has changed.
+	Preview     json.RawMessage
+	Digest      string
+	NeedsSecret bool
+	Clusters    []string
+}
+
+// Postpone puts a claimed request back, or cancels it if stopped meanwhile.
+func (s *Store) Postpone(ctx context.Context, id string, l *Later) (Request, error) {
 	now := s.now()
 	return s.move(ctx, id, narrows, func(r *Request) {
 		if r.Stopped != "" {
 			r.end(Cancelled, r.Stopped, now)
 			return
 		}
-		r.State, r.By, r.Note = Waiting, "", ""
+		if l.Preview != nil {
+			r.Preview, r.Digest, r.NeedsSecret, r.Clusters = l.Preview, l.Digest, l.NeedsSecret, l.Clusters
+		}
+		switch {
+		case !l.Keep:
+			r.By, r.Note = "", ""
+			r.hold(l.Why)
+		case r.By == "" && !r.RunsAt.IsZero():
+			r.State, r.Held = Delayed, l.Why
+		default:
+			r.hold(l.Why)
+		}
 	}, Acting)
+}
+
+// AskAgain lets a refused change be asked for again.
+func (s *Store) AskAgain(ctx context.Context, id string) (Request, error) {
+	return s.move(ctx, id, widens, func(r *Request) { r.AskAgain = true }, Refused)
 }
 
 // Finish ends a claimed request.
@@ -311,7 +322,7 @@ func (s *Store) Close(ctx context.Context, id string, state RequestState, by, no
 	now := s.now()
 	return s.move(ctx, id, narrows, func(r *Request) {
 		r.end(state, "", now)
-		r.By, r.Note = by, plain(note)
+		r.By, r.Note, r.Held = by, plain(note), ""
 	}, Waiting, Delayed)
 }
 

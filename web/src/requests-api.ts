@@ -9,7 +9,6 @@ export type RequestState =
   | "refused"
   | "withdrawn"
   | "cancelled"
-  | "expired"
   | "outdated"
   | "unknown";
 
@@ -49,6 +48,13 @@ export interface AssistantRequest {
   /** What the approver types, when anything. */
   confirm?: string;
   state: RequestState;
+  /** Names the preview shown, which an approval is for. */
+  digest: string;
+  created: string;
+  finished?: string;
+  /** Why an open request has not run. */
+  held?: string;
+  askAgain?: boolean;
   /** When a delayed request runs. */
   runs?: string;
   by?: string;
@@ -59,6 +65,7 @@ export interface AssistantRequest {
 export interface Decision {
   confirm: string;
   note: string;
+  digest?: string;
 }
 
 /** toDecide tells whether a person may still approve or refuse a request. */
@@ -77,6 +84,8 @@ export const followRequest = (id: string): Promise<AssistantRequest> => request(
 
 export const approveRequest = (id: string, decision: Decision): Promise<AssistantRequest> =>
   request("POST", one(id, "/approve"), decision);
+
+export const askAgainRequest = (id: string): Promise<AssistantRequest> => request("POST", one(id, "/ask-again"), {});
 
 export const refuseRequest = (id: string, decision: Decision): Promise<AssistantRequest> =>
   request("POST", one(id, "/refuse"), decision);

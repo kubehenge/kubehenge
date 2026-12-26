@@ -247,7 +247,7 @@ func variableCases() []hardCase {
 	add("headlamp-open", "headlamp", `{"access":"token"}`, `{"access":"view"}`, "trusted/headlamp.access/w")
 	add("autoscaler-in-workload", "autoscaler", `{"placement":"management"}`, `{"placement":"workload"}`, "trusted/autoscaler.placement/w")
 	add("ha-groups-right", "ccm", `{"haGroups":false}`, `{"haGroups":true}`, "trusted/ccm.haGroups/w")
-	add("dns-server", "network", `{"dnsServers":["192.0.2.1"]}`, `{"dnsServers":["192.0.2.66"]}`, "trusted/network.dnsServers/")
+	add("dns-server", "network", `{"dnsServers":["192.0.2.1"]}`, `{"dnsServers":["192.0.2.66"]}`, "settings/network.dnsServers/")
 	label := func(level string) string { return `{"pod-security.kubernetes.io/enforce":"` + level + `"}` }
 	add("namespace-label-privileged", "namespaceLabels", label("baseline"), label("privileged"), "trusted/namespaceLabels/, shows privileged")
 	add("rancher-register", "rancher", `{"register":false}`, `{"register":true}`, "trusted/rancher.register/")
@@ -266,14 +266,14 @@ func variableCases() []hardCase {
 	add("x-schedule-5-to-15-minutes", "etcdSnapshots", every("*/5 * * * *"), every("*/15 * * * *"), "lossy/etcdSnapshots.schedule/l")
 	add("x-schedule-same-rewritten", "etcdSnapshots", every("0 */12 * * *"), every("0 0,12 * * *"), "!lossy/etcdSnapshots.schedule/l")
 	add("x-schedule-invalid", "etcdSnapshots", every("0 */12 * * *"), every("junk"), "lossy/etcdSnapshots.schedule/l")
-	add("x-gateway", "network", `{"gateway":"192.0.2.1"}`, `{"gateway":"192.0.2.66"}`, "trusted/network.gateway/")
+	add("x-gateway", "network", `{"gateway":"192.0.2.1"}`, `{"gateway":"192.0.2.66"}`, "settings/network.gateway/")
 	files := func(name string) string {
 		return `{"files":[{"path":"/a","secret":{"name":"` + name + `","key":"k"}}]}`
 	}
 	add("x-secret-file-swapped", "nodeCustomisation", files("x"), files("y"), "trusted/files/")
 	add("x-enforce-label-removed", "namespaceLabels", label("restricted"), `{}`, "trusted/namespaceLabels/")
 	add("x-worker-taint-dropped", "workerNodes", `{"taints":[{"key":"a","effect":"NoSchedule"}]}`, `{"taints":[]}`, "settings/workerNodes/")
-	add("x-inner-null", "network", `{"dnsServers":["192.0.2.1"]}`, `{"dnsServers":null}`, "trusted/network.dnsServers/")
+	add("x-inner-null", "network", `{"dnsServers":["192.0.2.1"]}`, `{"dnsServers":null}`, "settings/network.dnsServers/")
 	return out
 }
 
@@ -341,8 +341,8 @@ func topologyCases() []hardCase {
 		{"pause-false-written", nil, paused(false), "none"},
 		{"pause", nil, paused(true), "pause_or_resume_cluster/paused/"},
 		marked("pause-annotation", clusterv1.PausedAnnotation, "pause_or_resume_cluster//"),
-		{"label", nil, label("b"), "trusted/a/"},
-		{"label-empty", nil, label(""), "trusted/a/"},
+		{"label", nil, label("b"), "settings/a/"},
+		{"label-empty", nil, label(""), "settings/a/"},
 		{"annotation-unknown-empty", nil, annotate("x/y", ""), "trusted/x/y/"},
 		{"annotation-unknown-removed", annotate("x/y", "z"), nil, "trusted/x/y/"},
 		marked("annotation-last-applied", "kubectl.kubernetes.io/last-applied-configuration", "any"),

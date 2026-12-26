@@ -348,12 +348,8 @@ func TestSwitches(t *testing.T) {
 			t.Fatal("accepted", name, state)
 		}
 	}
-	f.clock = f.clock.Add(time.Hour)
 	if err := s.Raise(ctx, g.ID, map[string]State{"add_nodes": Allowed}); err != nil {
 		t.Fatal(err)
-	}
-	if got, _ := s.Grant(ctx, g.ID); !got.AllowedAt["add_nodes"].Equal(f.clock) {
-		t.Fatal("raising again does not renew")
 	}
 	if ids, err := s.Lower(ctx, g.ID, map[string]State{"add_nodes": Off}); err != nil || !slices.Equal(ids, []string{g.ID}) {
 		t.Fatal(ids, err)

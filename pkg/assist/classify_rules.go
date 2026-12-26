@@ -192,7 +192,8 @@ func fieldRules() map[string]rule {
 		hostOutageGraceMinutes istio.enabled loadBalancer.addresses loadBalancer.bgp.asn loadBalancer.bgp.peers.asn
 		loadBalancer.bgp.routerID loadBalancer.enabled loadBalancer.implementation loadBalancer.mode logs.collector logs.enabled
 		logs.retentionDays logs.sizeGiB monitoring.enabled monitoring.hostname monitoring.tlsSecret network.addresses
-		network.bridge network.ipFamilies network.ipv6.addresses network.ipv6.prefix
+		network.bridge network.dnsServers network.gateway network.ipFamilies network.ipv6.addresses network.ipv6.gateway
+		network.ipv6.prefix network.ntp network.searchDomains
 		network.mtu network.prefix network.queues network.vlan nodeNamePrefix proxmoxHA storage
 		storageClasses.name storageClasses.storage upgrades.mode upgrades.nodeImages upgrades.window.durationMinutes
 		upgrades.window.monthDays upgrades.window.start upgrades.window.timeZone upgrades.window.weekdays vmIDRange.end
@@ -215,7 +216,7 @@ func fieldRules() map[string]rule {
 		logs.outputs.name logs.outputs.streams monitoring.alertReceivers.channel monitoring.alertReceivers.from
 		monitoring.alertReceivers.to monitoring.alertReceivers.type monitoring.alertReceivers.username
 		monitoring.externalAlertmanagers.auth monitoring.externalAlertmanagers.username monitoring.remoteWrite.auth
-		monitoring.remoteWrite.username namespaceLabels.* network.dnsServers network.gateway network.ipv6.gateway network.ntp network.searchDomains
+		monitoring.remoteWrite.username namespaceLabels.*
 		nodeCustomisation.apiServerArgs.name nodeCustomisation.auditPolicy.configMap nodeCustomisation.auditWebhook.key
 		nodeCustomisation.auditWebhook.secret nodeCustomisation.controllerManagerArgs.name nodeCustomisation.files.path
 		nodeCustomisation.files.permissions nodeCustomisation.files.roles nodeCustomisation.files.secret.key

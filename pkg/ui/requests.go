@@ -41,7 +41,6 @@ const (
 
 var (
 	errNoAssistants = conflict(noAssistants)
-	errClusterBusy  = errors.New("the cluster is busy. Approve again once it has finished")
 	errNeedsSecret  = errors.New("this needs a secret. Make the change on its own page")
 )
 
@@ -51,6 +50,7 @@ func (s *Server) requestRoutes(mux router) {
 	mux.HandleFunc("POST /api/assistants/requests/{id}/approve", s.signedIn(s.approveRequest))
 	mux.HandleFunc("POST /api/assistants/requests/{id}/refuse", s.signedIn(s.refuseRequest))
 	mux.HandleFunc("POST /api/assistants/requests/{id}/withdraw", s.signedIn(s.withdrawRequest))
+	mux.HandleFunc("POST /api/assistants/requests/{id}/ask-again", s.signedIn(s.askAgainRequest))
 }
 
 // AskChange takes a change an assistant asks for, and runs it or keeps it waiting.
@@ -79,7 +79,6 @@ func (s *Server) AskChange(ctx context.Context, grantID, action string, args *as
 	if err != nil {
 		return none, err
 	}
-	s.seeClusters(ctx, u.kube)
 	p, secret, no := s.previewReplay(ctx, u, action, &rep)
 	if no != nil {
 		return none, errors.New(no.Message)
@@ -263,7 +262,8 @@ func (p *preview) clusters() []string {
 // liveFigures move on their own and decide nothing.
 var liveFigures = regexp.MustCompile(`[0-9.]+ [KMGT]iB free|, last requested [0-9-]+`)
 
-// digest orders the preview, whose lists come in no fixed order, and names its content.
+// digest orders the preview, whose lists come in no fixed order, and names what it would do: what it
+// touches, loses and changes, and what stops it.
 func (p *preview) digest() (string, json.RawMessage, error) {
 	byName := func(a, b previewItem) int { return cmp.Or(cmp.Compare(a.Kind, b.Kind), cmp.Compare(a.Name, b.Name)) }
 	slices.SortFunc(p.Read, func(a, b previewObject) int { return cmp.Or(cmp.Compare(a.Kind, b.Kind), cmp.Compare(a.Name, b.Name)) })
@@ -276,12 +276,19 @@ func (p *preview) digest() (string, json.RawMessage, error) {
 	if err != nil {
 		return "", nil, fmt.Errorf("writing the preview: %w", err)
 	}
-	held := *p
-	held.Warnings = slices.Clone(p.Warnings)
-	for i := range held.Warnings {
-		held.Warnings[i].Text = liveFigures.ReplaceAllString(held.Warnings[i].Text, "")
+	effect := preview{Touched: p.Touched, Lost: p.Lost, Changes: p.Changes}
+	for _, o := range p.Read {
+		if o.Kind == kindCluster {
+			effect.Read = append(effect.Read, previewObject{Kind: o.Kind, Name: o.Name, UID: o.UID})
+		}
 	}
-	content, err := json.Marshal(&held)
+	for _, w := range p.Warnings {
+		if w.Stops {
+			w.Text = liveFigures.ReplaceAllString(w.Text, "")
+			effect.Warnings = append(effect.Warnings, w)
+		}
+	}
+	content, err := json.Marshal(&effect)
 	if err != nil {
 		return "", nil, fmt.Errorf("writing the preview: %w", err)
 	}
@@ -289,54 +296,81 @@ func (p *preview) digest() (string, json.RawMessage, error) {
 	return hex.EncodeToString(sum[:]), raw, nil
 }
 
-// act runs a claimed request, after checking everything again.
+// act runs a claimed request, after checking everything again. Changes run one after another.
 func (s *Server) act(ctx context.Context, store *assist.Store, q *assist.Request, u user, approved bool) (assist.Request, error) {
+	s.acting.Lock()
+	defer s.acting.Unlock()
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), actTimeout)
 	defer cancel()
-	state, outcome := s.perform(ctx, store, q, u, approved)
-	if state == assist.Waiting {
-		released, err := closed(store.Release(ctx, q.ID))
-		switch {
-		case err != nil:
-			return *q, err
-		case released.State != assist.Waiting:
-			return released, nil
-		}
-		return *q, errClusterBusy
+	state, outcome, later := s.perform(ctx, store, q, u, approved)
+	if later == nil {
+		s.approvers.Delete(q.ID)
+		return closed(store.Finish(ctx, q.ID, state, outcome))
 	}
-	return closed(store.Finish(ctx, q.ID, state, outcome))
+	kept, err := closed(store.Postpone(ctx, q.ID, later))
+	if err == nil && !approved && kept.State == assist.Waiting && kept.By == "" {
+		s.tellWaiting(&kept)
+	}
+	return kept, err
 }
 
-// perform checks the request as of now and sends it. It answers waiting when a busy cluster holds
-// an approved request back.
-func (s *Server) perform(ctx context.Context, store *assist.Store, q *assist.Request, u user, approved bool) (assist.RequestState, string) {
+// perform checks the request as of now and sends it. It answers with what to keep of a request that
+// cannot run yet.
+func (s *Server) perform(ctx context.Context, store *assist.Store, q *assist.Request, u user, approved bool) (assist.RequestState, string, *assist.Later) {
 	rep, err := replayOfRequest(q)
 	if err != nil {
-		return assist.Outdated, err.Error()
+		return assist.Outdated, err.Error(), nil
 	}
+	due := approved || !q.RunsAt.IsZero()
+	busy := &assist.Later{Why: "the cluster is busy", Keep: true}
 	p, secret, no := s.previewReplay(ctx, u, q.Action, &rep)
 	if no != nil {
-		if approved && clusterBusy(ctx, u, q.Clusters) {
-			return assist.Waiting, ""
+		switch {
+		case due && clusterBusy(ctx, u, q.Clusters):
+			return assist.Waiting, "", busy
+		case due && no.Status >= http.StatusInternalServerError:
+			return assist.Waiting, "", &assist.Later{Why: no.Message, Keep: !approved}
 		}
-		return assist.Outdated, no.Message
+		return assist.Outdated, no.Message, nil
 	}
-	p.without(q.Backup)
-	digest, _, err := p.digest()
-	if err != nil || digest != q.Digest || secret {
-		return assist.Outdated, "what this change touches is no longer as previewed"
+	digest, raw, err := p.digest()
+	if err != nil {
+		return assist.Outdated, err.Error(), nil
+	}
+	if digest != q.Digest || secret != q.NeedsSecret {
+		return assist.Waiting, "", &assist.Later{
+			Why: "what this does has changed", Preview: raw, Digest: digest, NeedsSecret: secret, Clusters: p.clusters(),
+		}
 	}
 	grant, err := store.Grant(ctx, q.Grant)
 	if err != nil {
-		return assist.Cancelled, err.Error()
+		return assist.Cancelled, err.Error(), nil
 	}
 	switch d := s.decide(ctx, u, grant, q.Action, p, secret); {
 	case d.Verdict == assist.Refuse:
-		return assist.Cancelled, d.Reason
+		return assist.Cancelled, d.Reason, nil
 	case !approved && d.Verdict != assist.Run && (q.RunsAt.IsZero() || d.Verdict != assist.Delay):
-		return assist.Outdated, d.Reason
+		return assist.Waiting, "", &assist.Later{Why: d.Reason}
 	}
-	return s.dispatch(ctx, u, &rep, p.generation)
+	if notes := p.noted(); notes != "" {
+		s.Log.InfoContext(ctx, "assistant's change has notes", "user", q.Person, "assistant", q.Assistant,
+			"action", q.Action, "cluster", strings.Join(q.Clusters, ", "), "notes", notes)
+	}
+	state, outcome := s.dispatch(ctx, u, &rep, p.generation)
+	if state == assist.Failed && due && clusterBusy(ctx, u, q.Clusters) {
+		return assist.Waiting, "", busy
+	}
+	return state, outcome, nil
+}
+
+func (p *preview) noted() string {
+	var notes []string
+	for _, w := range p.Warnings {
+		if !w.Stops {
+			notes = append(notes, w.Text)
+		}
+	}
+	return strings.Join(notes, "; ")
 }
 
 func replayOfRequest(q *assist.Request) (assist.Replay, error) {
@@ -618,12 +652,12 @@ func (s *Server) previewChangeCluster(ctx context.Context, u user, key client.Ob
 			p.lose(kindSetting, c.Field)
 		}
 		if c.Weaker {
-			p.stop(warnGuardWeaker, c.Field+" is weaker")
+			p.note(warnGuardWeaker, c.Field+" is weaker")
 		}
 		secret = secret || c.Credential
 	}
 	if provisioner.RemovesEveryWorker(ch.before, ch.c) {
-		p.stop(warnEveryWorker, provisioner.NoWorkersLeft)
+		p.note(warnEveryWorker, provisioner.NoWorkersLeft)
 	}
 	if version := ch.c.Spec.Topology.Version; version != ch.before.Spec.Topology.Version {
 		found := s.checkUpgrade(ctx, u, ch.before, version)
@@ -639,12 +673,9 @@ func (s *Server) previewChangeCluster(ctx context.Context, u user, key client.Ob
 type requestView struct {
 	assist.Request
 
-	Title   string    `json:"title"`
-	Expires time.Time `json:"expires"`
+	Title string `json:"title"`
 	// Confirm is what the approver types, empty when nothing.
 	Confirm string `json:"confirm,omitempty"`
-	// Fresh says that approving asks the approver to sign in again.
-	Fresh bool `json:"fresh,omitempty"`
 	// Input is every value the assistant wrote that will run.
 	Input []assist.Input `json:"input,omitempty"`
 }
@@ -659,7 +690,7 @@ func actionTitle(name string) string {
 func (s *Server) viewRequest(q *assist.Request) requestView {
 	shown := *q
 	s.outcomeOf(&shown)
-	v := requestView{Request: shown, Title: actionTitle(q.Action), Expires: q.Created.Add(assist.RequestLife), Fresh: assist.NeedsFreshProof(q.Action)}
+	v := requestView{Request: shown, Title: actionTitle(q.Action)}
 	if rep, err := replayOfRequest(q); err == nil {
 		v.Confirm, v.Input = rep.Confirm, assist.InputOf(&rep)
 	}
@@ -734,7 +765,7 @@ func (s *Server) requestError(w http.ResponseWriter, r *http.Request, err error)
 	switch {
 	case errors.Is(err, assist.ErrNoRequest):
 		writeError(w, http.StatusNotFound, err.Error())
-	case errors.Is(err, assist.ErrNotWaiting), errors.Is(err, errClusterBusy):
+	case errors.Is(err, assist.ErrNotWaiting):
 		writeError(w, http.StatusConflict, err.Error())
 	default:
 		s.Log.ErrorContext(r.Context(), "assistant request failed", "error", err)
@@ -796,11 +827,13 @@ func (s *Server) readRequest(w http.ResponseWriter, r *http.Request, u user) {
 type decisionRequest struct {
 	Confirm string `json:"confirm"`
 	Note    string `json:"note"`
+	// Digest names the preview the approver saw.
+	Digest string `json:"digest"`
 }
 
 func (s *Server) approveRequest(w http.ResponseWriter, r *http.Request, u user) {
-	if u.session == nil || u.session.cli {
-		writeError(w, http.StatusForbidden, "approve in the web interface")
+	if _, own := r.Context().Value(callerKey{}).(caller); own {
+		writeError(w, http.StatusForbidden, "a person approves this")
 		return
 	}
 	var req decisionRequest
@@ -814,9 +847,10 @@ func (s *Server) approveRequest(w http.ResponseWriter, r *http.Request, u user) 
 	switch v := s.viewRequest(&q); {
 	case q.State != assist.Waiting && q.State != assist.Delayed:
 		s.requestError(w, r, assist.ErrNotWaiting)
+	case req.Digest != "" && req.Digest != q.Digest:
+		writeJSON(w, http.StatusOK, v)
 	case q.NeedsSecret:
 		writeError(w, http.StatusConflict, errNeedsSecret.Error())
-	case v.Fresh && !s.fresh(w, u):
 	case v.Confirm != "" && req.Confirm != v.Confirm:
 		writeError(w, http.StatusUnprocessableEntity, fmt.Sprintf("confirm with %q", v.Confirm))
 	default:
@@ -841,7 +875,22 @@ func (s *Server) approve(w http.ResponseWriter, r *http.Request, u user, store *
 		return
 	}
 	s.Log.InfoContext(ctx, "approved an assistant's request", "user", u.ticket.Username, "assistant", q.Assistant, "person", q.Person, "action", q.Action)
+	s.approvers.Store(q.ID, user{session: u.session, ticket: u.ticket})
 	if q, err = s.act(ctx, store, &q, u, true); err != nil {
+		s.requestError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, s.viewRequest(&q))
+}
+
+// askAgainRequest lets an assistant ask again for what was just refused.
+func (s *Server) askAgainRequest(w http.ResponseWriter, r *http.Request, u user) {
+	store, q, ok := s.seenRequest(w, r, u)
+	if !ok {
+		return
+	}
+	q, err := closed(store.AskAgain(r.Context(), q.ID))
+	if err != nil {
 		s.requestError(w, r, err)
 		return
 	}
@@ -883,13 +932,18 @@ func (s *Server) endRequest(w http.ResponseWriter, r *http.Request, store *assis
 
 // tellWaiting sends the notice of a waiting request through the notification targets.
 func (s *Server) tellWaiting(q *assist.Request) {
+	s.tell(q, "Approval waiting")
+}
+
+// tell queues a notice of a request for every notification target.
+func (s *Server) tell(q *assist.Request, title string) {
 	s.notifier.mu.Lock()
 	defer s.notifier.mu.Unlock()
 	kinds := make([]string, len(s.notifier.targets))
 	for i, t := range s.notifier.targets {
 		kinds[i] = t.Kind()
 	}
-	notice := s.requestNotice(q, "Approval waiting")
+	notice := s.requestNotice(q, title)
 	if !s.notifier.looked && len(kinds) == 0 {
 		s.notifier.held = append(s.notifier.held, notice)
 		return

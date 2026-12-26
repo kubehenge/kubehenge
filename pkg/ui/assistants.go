@@ -24,7 +24,6 @@ const (
 	// assistantTokenPrefix starts the name of every Proxmox VE token made for a grant.
 	assistantTokenPrefix = "kubehenge-mcp-"
 	assistantNameMax     = 64
-	freshFor             = 5 * time.Minute
 )
 
 // assistantRoutes are the routes of AI assistants.
@@ -116,19 +115,14 @@ func person(u user) string {
 	return name
 }
 
-// fresh reports whether the user signed in within the last five minutes, and answers when not.
-func (s *Server) fresh(w http.ResponseWriter, u user) bool {
-	switch {
-	case u.session == nil || u.session.cli:
-		writeError(w, http.StatusForbidden, "A command-line session may only lower, end and stop")
-	case s.sessions.now().Sub(u.session.created) >= freshFor:
-		writeJSON(w, http.StatusForbidden, map[string]string{
-			"error": "Sign in again", "code": "sign-in-again", "requestId": w.Header().Get(requestIDHeader),
-		})
-	default:
-		return true
+// inBrowser reports whether the user signed in here rather than for the command line, and answers
+// when not.
+func (s *Server) inBrowser(w http.ResponseWriter, u user) bool {
+	if u.session == nil || u.session.cli {
+		writeError(w, http.StatusForbidden, "A command-line session may only approve, refuse, lower, end and stop")
+		return false
 	}
-	return false
+	return true
 }
 
 func (s *Server) administrator(ctx context.Context, u user) (bool, error) {
@@ -188,13 +182,11 @@ type grantView struct {
 	assist.Grant
 
 	Mine bool `json:"mine"`
-	// AllowedUntil is when each switch that ends by itself does.
-	AllowedUntil map[string]time.Time `json:"allowedUntil,omitempty"`
 }
 
 // shown is a grant without its tokens.
 func shown(g *assist.Grant, u user) grantView {
-	v := grantView{Grant: *g, Mine: g.Person == person(u), AllowedUntil: g.AllowedUntil()}
+	v := grantView{Grant: *g, Mine: g.Person == person(u)}
 	v.Tokens = nil
 	return v
 }
@@ -299,7 +291,12 @@ func (s *Server) heldTokens(ctx context.Context, owner string, grants []assist.G
 type grantRequest struct {
 	Name     string                  `json:"name"`
 	Switches map[string]assist.State `json:"switches"`
+	Loss     assist.Loss             `json:"loss"`
 	Ends     time.Time               `json:"ends"`
+}
+
+func validLoss(l assist.Loss) bool {
+	return l == "" || l == assist.LossNow || l == assist.LossWait || l == assist.LossAsk
 }
 
 func hidden(r rune) bool { return unicode.IsControl(r) || unicode.Is(unicode.Cf, r) }
@@ -310,6 +307,8 @@ func (g *grantRequest) problem(now time.Time) string {
 		return "Name it in 1 to 64 characters"
 	case !g.Ends.After(now) || g.Ends.After(now.Add(assist.GrantMaxAge)):
 		return "It ends within 90 days"
+	case !validLoss(g.Loss):
+		return "A loss runs now, waits or asks"
 	}
 	return ""
 }
@@ -339,7 +338,7 @@ func (s *Server) connectAssistant(ctx context.Context, u user, req *grantRequest
 	}
 	g, key, err := s.grants.Add(ctx, &assist.NewGrant{
 		Person: owner, Name: req.Name, Made: made, Client: client, PVEToken: id + "=" + secret,
-		Switches: req.Switches, Ends: req.Ends,
+		Switches: req.Switches, Loss: req.Loss, Ends: req.Ends,
 	})
 	if err != nil && !errors.Is(err, assist.ErrCounter) {
 		s.deleteToken(ctx, u, name)
@@ -356,7 +355,7 @@ func (s *Server) deleteToken(ctx context.Context, u user, name string) {
 
 func (s *Server) addAssistant(w http.ResponseWriter, r *http.Request, u user) {
 	var req grantRequest
-	if !readJSON(w, r, &req) || !s.fresh(w, u) {
+	if !readJSON(w, r, &req) || !s.inBrowser(w, u) {
 		return
 	}
 	if problem := req.problem(s.now()); problem != "" {
@@ -397,8 +396,13 @@ func (s *Server) reachable(w http.ResponseWriter, r *http.Request, u user) (*ass
 func (s *Server) setAssistantSwitches(w http.ResponseWriter, r *http.Request, u user) {
 	var req struct {
 		Switches map[string]assist.State `json:"switches"`
+		Loss     assist.Loss             `json:"loss"`
 	}
 	if !readJSON(w, r, &req) {
+		return
+	}
+	if !validLoss(req.Loss) {
+		writeError(w, http.StatusUnprocessableEntity, "A loss runs now, waits or asks")
 		return
 	}
 	g, ok := s.reachable(w, r, u)
@@ -413,7 +417,18 @@ func (s *Server) setAssistantSwitches(w http.ResponseWriter, r *http.Request, u 
 	if len(raise) > 0 && !s.mayRaise(w, r, u, g, raise) {
 		return
 	}
+	loosens := req.Loss == assist.LossNow && g.Loss != assist.LossNow ||
+		req.Loss == assist.LossWait && g.Loss == assist.LossAsk
+	if loosens && !s.mayLoosen(w, u, g) {
+		return
+	}
 	ctx := r.Context()
+	if req.Loss != "" {
+		if err := s.grants.SetLoss(ctx, g.ID, req.Loss); !s.stands(ctx, err) {
+			s.assistantError(w, r, err)
+			return
+		}
+	}
 	if len(lower) > 0 {
 		if _, err := s.grants.Lower(ctx, g.ID, lower); !s.stands(ctx, err) {
 			s.assistantError(w, r, err)
@@ -434,6 +449,15 @@ func (s *Server) setAssistantSwitches(w http.ResponseWriter, r *http.Request, u 
 	writeJSON(w, http.StatusOK, map[string]any{"grant": shown(g, u)})
 }
 
+// mayLoosen checks who lets a loss run sooner.
+func (s *Server) mayLoosen(w http.ResponseWriter, u user, g *assist.Grant) bool {
+	if g.Person != person(u) {
+		writeError(w, http.StatusForbidden, "Only its owner changes this")
+		return false
+	}
+	return s.inBrowser(w, u)
+}
+
 // mayRaise checks who raises, and takes renewals of a forbidden "allowed" out of raise.
 func (s *Server) mayRaise(w http.ResponseWriter, r *http.Request, u user, g *assist.Grant, raise map[string]assist.State) bool {
 	if g.Person != person(u) {
@@ -451,7 +475,7 @@ func (s *Server) mayRaise(w http.ResponseWriter, r *http.Request, u user, g *ass
 		}
 		delete(raise, name)
 	}
-	return len(raise) == 0 || s.fresh(w, u)
+	return len(raise) == 0 || s.inBrowser(w, u)
 }
 
 // endGrants runs end and deletes the Proxmox VE tokens of the user's own grants that it ended.
@@ -499,7 +523,7 @@ func (s *Server) setAssistantPolicy(w http.ResponseWriter, r *http.Request, u us
 	var req struct {
 		ForbidAllowed bool `json:"forbidAllowed"`
 	}
-	if !readJSON(w, r, &req) || !s.require(w, r, u, "/", setupPrivileges...) || !req.ForbidAllowed && !s.fresh(w, u) {
+	if !readJSON(w, r, &req) || !s.require(w, r, u, "/", setupPrivileges...) || !req.ForbidAllowed && !s.inBrowser(w, u) {
 		return
 	}
 	if err := s.forbidAllowed(r.Context(), req.ForbidAllowed); err != nil {
@@ -523,7 +547,7 @@ func (s *Server) setAssistantsReadOnly(w http.ResponseWriter, r *http.Request, u
 		return
 	}
 	c, ok := s.liveCluster(w, r, u, privChange)
-	if !ok || !*req.ReadOnly && !s.fresh(w, u) {
+	if !ok || !*req.ReadOnly && !s.inBrowser(w, u) {
 		return
 	}
 	var mark any

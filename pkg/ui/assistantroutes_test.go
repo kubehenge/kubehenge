@@ -108,27 +108,16 @@ func TestConnectingAndEndingAnAssistant(t *testing.T) {
 	}
 }
 
-func TestRaisingNeedsAFreshSignIn(t *testing.T) {
+func TestAnOldSignInMayRaiseAndLift(t *testing.T) {
 	t.Parallel()
 	h, b := assisting(t)
 	made := connectKey(h, b)
-	h.clock = h.clock.Add(freshFor)
+	h.clock = h.clock.Add(time.Hour)
 	path := "/api/assistants/" + made.Grant.ID + "/switches"
-	for _, rec := range []*httptest.ResponseRecorder{
-		b.do("POST", "/api/assistants", newGrantBody(h, assist.Approval)),
-		b.do("PUT", path, `{"switches":{"add_nodes":"allowed"}}`),
-		b.do("PUT", "/api/assistants/policy", `{"forbidAllowed":false}`),
-	} {
-		expect(t, rec, http.StatusForbidden)
-		if !strings.Contains(rec.Body.String(), `"code":"sign-in-again"`) {
-			t.Fatal(rec.Body)
-		}
-	}
-	expect(t, b.do("PUT", path, `{"switches":{"add_nodes":"off"}}`), http.StatusOK)
-	expect(t, b.do("PUT", "/api/assistants/policy", `{"forbidAllowed":true}`), http.StatusNoContent)
-	b.signIn("admin@pve")
-	expect(t, b.do("PUT", "/api/assistants/policy", `{"forbidAllowed":false}`), http.StatusNoContent)
 	expect(t, b.do("PUT", path, `{"switches":{"add_nodes":"allowed"}}`), http.StatusOK)
+	expect(t, b.do("PUT", "/api/clusters/default/one/assistants", `{"readOnly":true}`), http.StatusNoContent)
+	expect(t, b.do("PUT", "/api/clusters/default/one/assistants", `{"readOnly":false}`), http.StatusNoContent)
+	expect(t, b.do("PUT", "/api/assistants/policy", `{"forbidAllowed":false}`), http.StatusNoContent)
 }
 
 func TestACommandLineSessionOnlyLowersAndStops(t *testing.T) {
@@ -254,7 +243,7 @@ func TestAnOldAccessControlStopsAssistants(t *testing.T) {
 
 func TestTheReadOnlyMark(t *testing.T) {
 	t.Parallel()
-	h, b := assisting(t)
+	_, b := assisting(t)
 	path := "/api/clusters/default/one/assistants"
 	expect(t, b.do("PUT", path, `{"readOnly":true}`), http.StatusNoContent)
 	rec := b.do("GET", "/api/clusters/default/one", "")
@@ -262,10 +251,6 @@ func TestTheReadOnlyMark(t *testing.T) {
 	if !strings.Contains(rec.Body.String(), `"assistantsReadOnly":true`) {
 		t.Fatal(rec.Body)
 	}
-	h.clock = h.clock.Add(freshFor)
-	expect(t, b.do("PUT", path, `{"readOnly":true}`), http.StatusNoContent)
-	expect(t, b.do("PUT", path, `{"readOnly":false}`), http.StatusForbidden)
-	b.signIn("admin@pve")
 	expect(t, b.do("PUT", path, `{"readOnly":false}`), http.StatusNoContent)
 }
 

@@ -11,8 +11,8 @@ func TestSplit(t *testing.T) {
 	t.Parallel()
 	g := &Grant{Switches: map[string]State{"add_nodes": Allowed}}
 	lower, raise, err := g.Split(map[string]State{"add_nodes": Allowed})
-	if err != nil || len(lower) != 0 || !maps.Equal(raise, map[string]State{"add_nodes": Allowed}) {
-		t.Fatal("a renewal", lower, raise, err)
+	if err != nil || len(lower) != 0 || len(raise) != 0 {
+		t.Fatal("no change", lower, raise, err)
 	}
 	lower, raise, err = g.Split(map[string]State{"add_nodes": Off})
 	if err != nil || len(raise) != 0 || !maps.Equal(lower, map[string]State{"add_nodes": Off}) {

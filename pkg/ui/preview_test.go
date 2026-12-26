@@ -187,8 +187,8 @@ func TestPreviewStopsWhenTheLastWorkerGoes(t *testing.T) {
 		c.Spec.Topology.Workers.MachineDeployments[0].Replicas = new(int32(1))
 	})
 	p = mustPreview(t)(h.server.previewReplaceMachine(t.Context(), previewUser(t, h, "admin@pve"), key, "one-w-1"))
-	if !slices.Equal(stops(p), []string{warnEveryWorker}) {
-		t.Errorf("replacing the only worker is stopped by %v", stops(p))
+	if len(stops(p)) != 0 || !slices.Equal(notes(p), []string{warnEveryWorker}) {
+		t.Errorf("replacing the only worker warns %+v", p.Warnings)
 	}
 }
 
@@ -215,7 +215,7 @@ func TestPreviewWarnsOfAnUnhealthyCluster(t *testing.T) {
 		t.Fatal(err)
 	}
 	p := mustPreview(t)(h.server.previewSilence(t.Context(), previewUser(t, h, "admin@pve"), key, "", &silenceRequest{Change: false, Until: h.clock.Add(time.Hour)}))
-	if !slices.Contains(stops(p), warnUnhealthy) {
+	if slices.Contains(stops(p), warnUnhealthy) || !slices.Contains(notes(p), warnUnhealthy) {
 		t.Errorf("warnings %+v", p.Warnings)
 	}
 }
@@ -322,7 +322,17 @@ func TestPreviewRefusesAnObjectWithoutAVersion(t *testing.T) {
 	}
 }
 
-func TestAMovedBackupTargetStops(t *testing.T) {
+func notes(p *preview) []string {
+	var out []string
+	for _, w := range p.Warnings {
+		if !w.Stops && w.Code != warnNoBackup {
+			out = append(out, w.Code)
+		}
+	}
+	return out
+}
+
+func TestAMovedBackupTargetIsNoted(t *testing.T) {
 	t.Parallel()
 	was := appliance.BackupTarget{Name: "primary", Endpoint: "https://a.example", Bucket: "b"}
 	changed := func(change func(*appliance.BackupTarget)) []string {
@@ -330,7 +340,10 @@ func TestAMovedBackupTargetStops(t *testing.T) {
 		change(&is)
 		p := &preview{}
 		weakerGuards(p, &appliance.Settings{BackupTargets: []appliance.BackupTarget{was}}, &appliance.Settings{BackupTargets: []appliance.BackupTarget{is}})
-		return stops(p)
+		if len(stops(p)) != 0 {
+			t.Error("a note stops it", p.Warnings)
+		}
+		return notes(p)
 	}
 	for _, change := range []func(*appliance.BackupTarget){
 		func(t *appliance.BackupTarget) { t.Endpoint = "https://b.example" },

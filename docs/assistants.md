@@ -66,7 +66,7 @@ You choose when you connect an assistant. Nothing is chosen for you.
 | Secrets | Off | Off | Off | Off |
 | Care, Backup | Off | Ask me | Allowed | Allowed |
 | Scale, Create, Upgrade, Settings, Repair | Off | Ask me | Ask me | Allowed |
-| Trust, Platform, Destroy | Off | Ask me | Ask me | Allowed, with brakes |
+| Trust, Platform, Destroy | Off | Ask me | Ask me | Allowed (see below) |
 
 - **Look only** suits questions such as "why is this cluster unhealthy?".
 - **Ask me first** lets the assistant prepare changes. Nothing changes until you approve it.
@@ -77,32 +77,32 @@ You can set each category, or open its **Actions** and set single switches. The 
 
 ### Why full control is a bad idea
 
-We strongly recommend that you do not use it. You have to type "full control" to confirm it.
+We strongly recommend that you do not use it. You have to tick a box to confirm it.
 
 - An assistant can misunderstand you or make things up.
 - It reads logs and names that others can write. Such text can hold instructions, and the assistant may follow them.
 - Deleted data may not come back.
 - You remain responsible for everything it does.
 
-### The brakes
+### Changes that lose something
 
-Brakes apply to allowed changes in Trust, Platform and Destroy. They also apply to any change that loses a cluster, a machine, a volume, a backup or a snapshot, or cuts a backup setting. Replacing one worker in a healthy pool is the one exception.
+Some changes lose a cluster, a machine, a volume, a backup or a snapshot, or cut a backup setting. Replacing one worker in a healthy pool does not count. You choose for each assistant what an **Allowed** one does:
 
-- **Allowed** ends after 8 hours for these. It then falls back to **Ask me** until you press **Renew**.
-- A change that loses something waits 15 minutes first. Every notification target gets a notice with a link to **Approvals**, where you can press **Cancel**. With no working target, the change waits for approval instead.
-- Each person has one such change at a time. If the interface cannot run it on time, it waits for approval.
-- Deleting a cluster takes a fresh backup first. It waits for approval instead when there is no backup target, the backup is incomplete, or a backup setting was weakened in the last seven days.
+| Choice | What happens |
+| --- | --- |
+| Runs at once | The change runs. Deleting a cluster still waits 15 minutes, while its backup is taken. |
+| Waits 15 minutes, with Cancel | It shows in **Approvals** with its time and **Cancel**. Every notification target gets a notice with a link there. |
+| Asks me | It waits for your approval. |
 
-An allowed change also waits for you when:
+**Change** on the Assistants page switches it later.
 
-- every worker would go,
-- the upgrade checks found something nobody has accepted,
-- a guard would get weaker, or
-- the cluster is unhealthy.
+Deleting a cluster takes a fresh backup first. With no backup target, it runs after its 15 minutes and the request says there is no backup. With an incomplete backup, it waits for approval.
+
+An allowed change also waits for you when the upgrade checks found something nobody has accepted, or when it needs a secret. A weaker guard, losing every worker, an unhealthy cluster or another cordoned node does not stop it. The preview and **Activity** say so.
 
 ### Keep one cluster read-only
 
-On the cluster's page, under **Assistants**, tick **Read only for assistants**. No assistant can then change it, roll a template out to it, or get its kubeconfig or boot log. It needs `VM.Allocate` on the cluster's pool. Lifting the mark asks you to sign in again. The mark is stored with the cluster, so a restored appliance still knows it.
+On the cluster's page, under **Assistants**, tick **Read only for assistants**. No assistant can then change it, roll a template out to it, or get its kubeconfig or boot log. It needs `VM.Allocate` on the cluster's pool. The mark is stored with the cluster, so a restored appliance still knows it.
 
 ## Secrets and logs
 
@@ -128,7 +128,7 @@ There are two ways to prove who the assistant is:
 5. Follow the steps the page shows, or your client's section below.
 6. For browser sign-in: on the consent page, choose what it may do and the end date, then **Allow**. Allow it only if you started it just now. Kubehenge cannot check which program is asking. **Answer goes to** should say **This computer**, unless you know why not.
 
-An assistant ends on its end date, at most 90 days away. Allowing it or creating its key asks you to sign in again, unless you did in the last five minutes.
+An assistant ends on its end date, at most 90 days away.
 
 ### The key on your computer
 
@@ -336,14 +336,14 @@ Open **Approvals**. Each request shows:
 Trust Kubehenge's list over the assistant's words. Then press **Approve** or **Refuse**. A delayed change has **Cancel** in place of **Refuse**. You can add a note, which the assistant can read.
 
 - Some changes ask you to type a name first, as their normal page does.
-- Destroy, Trust and Platform also ask you to sign in again, unless you did in the last five minutes. If you have only a security key, paste a Proxmox VE API token instead. That is a weaker check.
 - A change that needs a secret cannot be approved. Make it on its own page.
-- Only a person signed in to the web interface can approve.
+- A person signed in to the web interface approves, or a script with a Proxmox VE API token. The assistant's own key never can.
 - An approved change runs once, with your rights.
-- Before it runs, Kubehenge checks everything again. If anything it read has changed, the request shows **Outdated** and never runs.
-- A request ends after 24 hours.
-- Each cluster has one waiting change at a time. Pausing is the exception. If the cluster is busy, approve again once it has finished.
-- A refused change cannot be asked again for an hour.
+- Before it runs, Kubehenge checks everything again. If what it would do or lose has changed, the request shows the new preview for you to approve.
+- A request waits until it is decided, withdrawn or its assistant ends. Its age shows beside it.
+- Several changes may wait for one cluster. They run one after another. An approved change for a busy cluster runs when the cluster is free.
+- When the management cluster cannot be reached, an approved change keeps waiting and shows why.
+- A refused change cannot be asked again for an hour. **Allow asking again** on its card lifts that.
 - Each assistant can have 20 requests waiting.
 
 You see your own assistants' requests, and requests for clusters you may change.
@@ -366,7 +366,7 @@ If the interface is down, delete its API token in Proxmox VE, under **Datacenter
 
 For less than that:
 
-- **Change** one of its switches to less. What waits under it is cancelled.
+- **Change** one of its switches to less. Turning one **Off** cancels what waits under it.
 - Mark a cluster **Read only for assistants**.
 - **Cancel** a delayed change in **Approvals**.
 
@@ -378,7 +378,7 @@ If an assistant may have your password, an API token, your admin kubeconfig, you
 
 **Administration**, **Activity** lists who connected, changed and stopped assistants, and who approved what. An approval names the assistant and the person it acts for. It keeps 90 days ([more](architecture.md#activity)). What an assistant only reads is mostly not listed.
 
-A change cut off by a restart shows **Unknown** and is never repeated. Check the cluster before you ask again. After a restart, delayed changes wait for approval.
+A change cut off by a restart shows **Unknown** and is never repeated. Check the cluster before you ask again. After a restart, a delayed change starts its 15 minutes again, with a new notice.
 
 ## When something does not work
 
@@ -393,7 +393,7 @@ A change cut off by a restart shows **Unknown** and is never repeated. Check the
 | **libpve-access-control is too old** | Update every Proxmox VE node. |
 | **Upgrade the management cluster** | [Upgrade it](upgrading.md#the-management-cluster). |
 | An action is missing | Its switch is off. Switch it on, then reconnect the client. |
-| A change is refused at once | You lack the Proxmox VE right, the switch is off, the cluster is read only for assistants, or another change already waits. The message says which. |
+| A change is refused at once | You lack the Proxmox VE right, the switch is off or the cluster is read only for assistants. The message says which. |
 | A long job is refused | The assistant ends within hours. Connect again. |
 | **Every assistant ended** | The appliance's record of them was lost or is older than expected, for example after a restore. Connect again, and delete the **Left-over tokens** the page lists in Proxmox VE. |
 

@@ -1,7 +1,6 @@
 package ui
 
 import (
-	"context"
 	"net/http"
 	"slices"
 	"strings"
@@ -14,7 +13,6 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/client-go/dynamic"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
-	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/kubehenge/kubehenge/pkg/assist"
 	"github.com/kubehenge/kubehenge/pkg/notify"
@@ -97,7 +95,7 @@ func (a *asking) deleted(t *testing.T) bool {
 func (a *asking) waits(t *testing.T, id, why string) {
 	t.Helper()
 	q, err := a.server.grants.Request(t.Context(), id)
-	if err != nil || q.State != assist.Waiting || !strings.Contains(q.Note, why) || a.deleted(t) {
+	if err != nil || q.State != assist.Waiting || !strings.Contains(q.Held, why) || a.deleted(t) {
 		t.Fatalf("%+v %v", q, err)
 	}
 }
@@ -129,63 +127,51 @@ func TestADeletionWithAnIncompleteBackupNeedsApproval(t *testing.T) {
 	a.waits(t, q.ID, backupNotComplete)
 }
 
-func TestADeletionWithoutABackupTargetNeedsApproval(t *testing.T) {
+func TestADeletionWithoutABackupTargetRunsAfterItsDelay(t *testing.T) {
 	t.Parallel()
 	a := newBraked(t)
 	a.backupSettings(t, `{"enabled":false}`)
-	q := a.deletion(t)
-	a.waits(t, q.ID, "no backup target")
+	a.ranAfterItsDelay(t, a.deletion(t))
 }
 
-// knowBackups gives the class the schema of the backup settings, which the policy reads a cut from.
-func (a *asking) knowBackups(t *testing.T) {
-	t.Helper()
-	class := &clusterv1.ClusterClass{}
-	key := client.ObjectKey{Namespace: a.server.ClassNamespace, Name: a.cluster(t).Spec.Topology.ClassRef.Name}
-	if err := a.kube.Get(t.Context(), key, class); err != nil {
-		t.Fatal(err)
-	}
-	class.Spec.Variables = append(class.Spec.Variables, clusterv1.ClusterClassVariable{
-		Name: "backups", Schema: clusterv1.VariableSchema{OpenAPIV3Schema: clusterv1.JSONSchemaProps{
-			Type: "object", Properties: map[string]clusterv1.JSONSchemaProps{
-				"enabled": {Type: "boolean"}, "target": {Type: "string"}, "retentionDays": {Type: "integer"},
-			},
-		}},
-	})
-	if err := a.kube.Update(t.Context(), class); err != nil {
-		t.Fatal(err)
-	}
-}
-
-func TestWeakeningABackupSettingFirstKeepsADeletionWaiting(t *testing.T) {
-	t.Parallel()
-	a := newBraked(t)
-	a.knowBackups(t)
-	a.backupSettings(t, `{"enabled":true,"target":"store","retentionDays":30}`)
-	a.server.brake(t.Context())
-	a.backupSettings(t, `{"enabled":true,"target":"store","retentionDays":1}`)
-	a.server.brake(t.Context())
-	a.backupSettings(t, `{"enabled":true,"target":"store","retentionDays":30}`)
-	q := a.deletion(t)
-	a.waits(t, q.ID, "weakened")
-}
-
-func TestADelayedChangeNobodyCanBeToldOfNeedsApproval(t *testing.T) {
+func TestADelayedChangeNobodyCanBeToldOfRuns(t *testing.T) {
 	t.Parallel()
 	a := newBraked(t)
 	a.server.notifier.targets = nil
 	q := a.deletion(t)
-	a.waits(t, q.ID, "no notification target")
+	a.completeBackup(t)
+	a.ranAfterItsDelay(t, q)
 }
 
-func TestARestartMakesADelayedDeletionWait(t *testing.T) {
+func (a *asking) ranAfterItsDelay(t *testing.T, q assist.Request) {
+	t.Helper()
+	if q.State != assist.Delayed {
+		t.Fatalf("%+v", q)
+	}
+	a.later(t, assist.LossDelay)
+	if a.state(t, q.ID) != assist.Done || !a.deleted(t) {
+		got, err := a.server.grants.Request(t.Context(), q.ID)
+		t.Fatalf("%+v %v", got, err)
+	}
+}
+
+func TestARestartStartsADeletionsDelayAgain(t *testing.T) {
 	t.Parallel()
 	a := newBraked(t)
 	q := a.deletion(t)
 	a.completeBackup(t)
+	a.clock = a.clock.Add(30 * time.Minute)
 	a.restart(t)
-	a.later(t, assist.LossDelay)
-	a.waits(t, q.ID, "restarted")
+	a.later(t, 0)
+	a.later(t, assist.LossDelay-time.Second)
+	if a.state(t, q.ID) != assist.Delayed || a.deleted(t) {
+		t.Fatal("it did not start again", a.state(t, q.ID))
+	}
+	a.later(t, time.Second)
+	if a.state(t, q.ID) != assist.Done || !a.deleted(t) {
+		got, err := a.server.grants.Request(t.Context(), q.ID)
+		t.Fatalf("%+v %v", got, err)
+	}
 }
 
 func TestALateDelayedChangeNeedsApproval(t *testing.T) {
@@ -265,47 +251,4 @@ func TestAClockStepDoesNotCutADelayShort(t *testing.T) {
 	if a.state(t, q.ID) != assist.Delayed || a.deleted(t) {
 		t.Fatal(a.state(t, q.ID))
 	}
-}
-
-type stuckClass struct {
-	client.Client
-
-	reading, release chan struct{}
-}
-
-func (s stuckClass) Get(ctx context.Context, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
-	if _, ok := obj.(*clusterv1.ClusterClass); ok {
-		s.reading <- struct{}{}
-		<-s.release
-	}
-	return s.Client.Get(ctx, key, obj, opts...)
-}
-
-func TestStopReturnsWhileAClusterReadHangs(t *testing.T) {
-	t.Parallel()
-	a := newBraked(t)
-	a.knowBackups(t)
-	a.server.brake(t.Context())
-	a.backupSettings(t, `{"enabled":true,"target":"store","retentionDays":1}`)
-	stuck := stuckClass{Client: a.kube, reading: make(chan struct{}, 1), release: make(chan struct{})}
-	seen, stopped := make(chan struct{}), make(chan error, 1)
-	go func() {
-		defer close(seen)
-		a.server.seeClusters(t.Context(), stuck)
-	}()
-	<-stuck.reading
-	go func() {
-		_, err := a.server.grants.StopEveryone(t.Context())
-		stopped <- err
-	}()
-	select {
-	case err := <-stopped:
-		if err != nil {
-			t.Error(err)
-		}
-	case <-time.After(5 * time.Second):
-		t.Error("Stop waits for the cluster")
-	}
-	close(stuck.release)
-	<-seen
 }

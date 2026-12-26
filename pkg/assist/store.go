@@ -52,8 +52,6 @@ type contents struct {
 	Grants  []*record `json:"grants"`
 	// Requests are the changes assistants asked for.
 	Requests []*Request `json:"requests,omitempty"`
-	// Backups are each cluster's backup settings as last seen, by the cluster's UID.
-	Backups map[string]*backupsSeen `json:"backups,omitempty"`
 }
 
 // Store holds the grants in one sealed file.
@@ -73,6 +71,7 @@ type Store struct {
 	dropped   []Dropped
 	changed   chan struct{}
 	began     map[string]time.Time
+	restarted []string
 }
 
 // NewStore keeps the grants in dir and their key in keyDir, a volume that backups leave out. It
@@ -206,7 +205,18 @@ func (s *Store) start(ctx context.Context) error {
 		case Acting:
 			r.end(Unknown, cutOff, s.now())
 		case Delayed:
-			r.hold("the interface restarted")
+			r.RunsAt = s.now().Add(LossDelay)
+			if s.began == nil {
+				s.began = map[string]time.Time{}
+			}
+			s.began[r.ID] = s.now()
+			s.restarted = append(s.restarted, r.ID)
+		case Waiting:
+			// The approver's sign-in does not outlast the process.
+			if r.By == "" {
+				continue
+			}
+			r.By, r.Note, r.Held = "", "", "the interface restarted: approve again"
 		default:
 			continue
 		}
@@ -230,15 +240,9 @@ func (s *Store) expire() {
 		return true
 	})
 	s.state.Requests = slices.DeleteFunc(s.state.Requests, func(r *Request) bool {
-		switch {
-		case r.State == Waiting && now.Sub(r.Created) >= RequestLife:
-			r.end(Expired, "", now)
-			s.unsaved = true
-		case !r.Open() && now.Sub(r.Finished) >= RequestLife:
-			s.unsaved = true
-			return true
-		}
-		return false
+		old := !r.Open() && now.Sub(r.Finished) >= keptFor
+		s.unsaved = s.unsaved || old
+		return old
 	})
 	s.trim(now)
 	maps.DeleteFunc(s.began, func(id string, _ time.Time) bool { return s.state.request(id) == nil })

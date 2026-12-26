@@ -160,7 +160,7 @@ func grantFrom(ctx context.Context) *assist.Grant {
 }
 
 func switchedOff(g *assist.Grant, a *assist.Action) bool {
-	return a.Switch && (g == nil || g.State(a.Name, time.Now()) == assist.Off)
+	return a.Switch && (g == nil || g.State(a.Name) == assist.Off)
 }
 
 // listSwitchedOn leaves switched-off tools out of the list. They stay callable, to be refused with

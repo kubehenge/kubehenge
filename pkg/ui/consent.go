@@ -44,7 +44,7 @@ func (s *Server) pendingConsent(w http.ResponseWriter, r *http.Request, u user) 
 	})
 }
 
-// decideConsent allows or denies a waiting request. Denying needs no fresh sign-in.
+// decideConsent allows or denies a waiting request. Denying needs no sign-in in a browser.
 func (s *Server) decideConsent(w http.ResponseWriter, r *http.Request, u user) {
 	var req struct {
 		Allow bool `json:"allow"`
@@ -60,7 +60,7 @@ func (s *Server) decideConsent(w http.ResponseWriter, r *http.Request, u user) {
 	id, ctx := r.PathValue("id"), r.Context()
 	var answer json.RawMessage
 	if req.Allow {
-		if !s.fresh(w, u) {
+		if !s.inBrowser(w, u) {
 			return
 		}
 		if why := s.oauthStopped(); why != "" {

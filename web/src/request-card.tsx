@@ -1,11 +1,12 @@
 import { useEffect, useId, useRef, useState, type JSX, type RefObject } from "react";
 
 import { useFleet } from "./fleet";
-import { useProof, useSend } from "./proof";
+import { useSend } from "./proof";
 import { RequestDecision } from "./request-decision";
 import { RequestInput, RequestPreview } from "./request-preview";
 import {
   approveRequest,
+  askAgainRequest,
   followRequest,
   refuseRequest,
   toDecide,
@@ -13,7 +14,7 @@ import {
   type Decision,
   type RequestState,
 } from "./requests-api";
-import { duration, ErrorBox, pollRunning, Said, Status } from "./ui";
+import { age, duration, ErrorBox, pollRunning, Said, Status } from "./ui";
 
 const states: Record<RequestState, { state: Parameters<typeof Status>[0]["state"]; text: string }> = {
   waiting: { state: "warning", text: "Waiting" },
@@ -24,7 +25,6 @@ const states: Record<RequestState, { state: Parameters<typeof Status>[0]["state"
   refused: { state: "idle", text: "Refused" },
   withdrawn: { state: "idle", text: "Withdrawn" },
   cancelled: { state: "idle", text: "Cancelled" },
-  expired: { state: "idle", text: "Expired" },
   outdated: { state: "warning", text: "Outdated" },
   unknown: { state: "warning", text: "Unknown" },
 };
@@ -37,6 +37,8 @@ const deciders: Partial<Record<RequestState, string>> = {
 };
 
 const tick = 1000;
+// A refusal blocks the same change for this long.
+const blocked = 3_600_000;
 
 function Countdown({ at }: { at: string }): JSX.Element {
   const [now, setNow] = useState(Date.now);
@@ -104,20 +106,18 @@ export function RequestCard({ q, linked }: { q: AssistantRequest; linked: boolea
   const [unfolded] = useState(() => open || q.state === "acting" || linked);
   const heading = useHeadingFocus(open, linked);
   const { busy, error, send } = useSend();
-  const { prove, dialog } = useProof();
   useFollow(q.id, q.state === "acting", fleet?.showRequest);
 
   const decide = (call: () => Promise<AssistantRequest>): void => {
     void send(async () => {
       try {
-        const now = await prove(call);
-        fleet?.showRequest(now);
+        fleet?.showRequest(await call());
       } finally {
         void fleet?.requestsRead.reload();
       }
     });
   };
-  const approve = (decision: Decision): void => decide(() => approveRequest(q.id, decision));
+  const approve = (decision: Decision): void => decide(() => approveRequest(q.id, { ...decision, digest: q.digest }));
   const refuse = (decision: Decision): void => decide(() => refuseRequest(q.id, decision));
 
   return (
@@ -127,7 +127,7 @@ export function RequestCard({ q, linked }: { q: AssistantRequest; linked: boolea
         {q.clusters?.length ? ` on ${q.clusters.join(", ")}` : ""}
       </h3>
       <p className="muted">
-        {q.assistant}, for {q.person}
+        {q.assistant}, for {q.person}, {age(q.created)} ago
       </p>
       <output>
         <Status state={states[q.state].state} text={states[q.state].text} />
@@ -145,6 +145,16 @@ export function RequestCard({ q, linked }: { q: AssistantRequest; linked: boolea
         </p>
       )}
       {q.note && <p>Note: {q.note}</p>}
+      {q.held && (open || q.state === "acting") && (
+        <p className="warning">{q.held[0]?.toUpperCase() + q.held.slice(1)}</p>
+      )}
+      {q.state === "refused" && q.askAgain !== true && Date.now() - Date.parse(q.finished ?? "") < blocked && (
+        <div className="actions">
+          <button type="button" disabled={busy} onClick={() => decide(() => askAgainRequest(q.id))}>
+            Allow asking again
+          </button>
+        </div>
+      )}
       <details open={unfolded}>
         <summary>Details</summary>
         {q.reason && (
@@ -158,7 +168,6 @@ export function RequestCard({ q, linked }: { q: AssistantRequest; linked: boolea
       </details>
       {open && <RequestDecision q={q} busy={busy} onApprove={approve} onRefuse={refuse} />}
       <ErrorBox message={error} focus />
-      {dialog}
     </article>
   );
 }

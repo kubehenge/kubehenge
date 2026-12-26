@@ -23,22 +23,19 @@ const (
 	kindMachine = "Machine"
 )
 
-// The warnings that stop an allowed change.
 const (
 	warnCordoned    = "cordoned"
 	warnEveryWorker = "every-worker"
 	warnFindings    = "unaccepted-findings"
 	warnGuardWeaker = "guard-weaker"
 	warnUnhealthy   = "unhealthy"
-)
-
-const (
-	warnUnread    = "unread"
-	warnSignsOut  = "signs-out"
-	warnMoves     = "moves"
-	warnSetup     = "setup-check"
-	warnCovered   = "covered"
-	warnOtherData = "other-cluster-data"
+	warnNoBackup    = "no-backup"
+	warnUnread      = "unread"
+	warnSignsOut    = "signs-out"
+	warnMoves       = "moves"
+	warnSetup       = "setup-check"
+	warnCovered     = "covered"
+	warnOtherData   = "other-cluster-data"
 )
 
 // preview is what an action would touch, read without changing anything.
@@ -228,7 +225,7 @@ func (s *Server) previewCluster(ctx context.Context, u user, p *preview, c *clus
 	p.read(kindCluster, c)
 	p.touch(kindCluster, name)
 	if v := s.readHealth(ctx, u.kube, c, u.namespaces).Verdict; v == verdictDegraded || v == verdictUnreachable {
-		p.stop(warnUnhealthy, name+" "+v)
+		p.note(warnUnhealthy, name+" "+v)
 	}
 }
 

@@ -286,6 +286,10 @@ type Server struct {
 	// grants and oauth are nil without the appliance's key volume.
 	grants *assist.Store
 	oauth  *oauth.Server
+	// acting lets one assistant's change run at a time.
+	acting sync.Mutex
+	// approvers is who approved each request that a busy cluster holds back.
+	approvers sync.Map
 }
 
 const (
