@@ -313,7 +313,7 @@ async function sendOnce(
   noteDemo(res);
   if (!res.ok) {
     const { message, requestId, code, names } = await errorOf(res);
-    // A session ends in an upgrade, which the server refuses sessions during.
+    // The server refuses sessions during an upgrade.
     if (res.status === httpUnauthorised) {
       await lostSession(method, path);
     }
@@ -604,7 +604,7 @@ export interface Api {
   /** clusterSpec downloads the cluster's spec as the backup target keeps it. */
   clusterSpec: (ns: string, name: string) => Promise<Blob>;
   upgrades: () => Promise<Upgrades>;
-  /** upgrade asks the updater for version. The server ends every session at once, so the interface shows the upgrade screen. */
+  /** upgrade asks the updater for version. The interface then shows the upgrade screen. */
   upgrade: (version: string) => Promise<void>;
   /** upgradeState tells, signed in or not, which release runs and whether an upgrade is under way. */
   upgradeState: () => Promise<UpgradeState>;

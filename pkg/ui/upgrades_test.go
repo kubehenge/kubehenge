@@ -170,8 +170,8 @@ func TestApplianceUpgrades(t *testing.T) {
 	_ = up
 }
 
-// Asking for an upgrade signs everyone out, and nobody signs in again until the updater reports.
-func TestUpgradeEndsEverySession(t *testing.T) {
+// Nobody acts while an upgrade is under way, and everyone is still signed in after it.
+func TestUpgradeKeepsSessions(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
 	up := withUpgrades(t, h)
@@ -210,20 +210,8 @@ func TestUpgradeEndsEverySession(t *testing.T) {
 	if got := anyone.do("GET", "/api/upgrade", "").Body.String(); !strings.Contains(got, `"state":"failed"`) {
 		t.Fatalf("state = %s, want failed", got)
 	}
-	anyone.signIn("admin@pve")
-	expect(t, anyone.do("GET", "/api/session", ""), http.StatusOK)
-}
-
-// An upgrade the schedule starts ends the sessions too, once the updater reports it is at work.
-func TestScheduledUpgradeEndsSessions(t *testing.T) {
-	t.Parallel()
-	h := newHarness(t)
-	up := withUpgrades(t, h)
-	a := h.browser()
-	a.signIn("admin@pve")
-	writeStatus(t, up, &appliance.UpdateStatus{State: appliance.StateUpdating, From: "0.1.0", Step: appliance.StepDownload, Time: h.clock})
-	h.browser().do("GET", "/api/upgrade", "")
-	expect(t, a.do("GET", "/api/session", ""), http.StatusUnauthorized)
+	expect(t, a.do("GET", "/api/session", ""), http.StatusOK)
+	expect(t, other.do("GET", "/api/session", ""), http.StatusOK)
 }
 
 // A failed upgrade says why and what runs now.
@@ -248,11 +236,11 @@ func TestUpgradeAskedGivesUp(t *testing.T) {
 	a := h.browser()
 	a.signIn("admin@pve")
 	expect(t, a.do("POST", "/api/appliance/upgrades", `{"version":"0.3.0"}`), http.StatusAccepted)
-	if func() string { v, _ := up.state(); return v.State }() != "updating" {
+	if up.state().State != "updating" {
 		t.Fatal("not under way right after the request")
 	}
 	h.clock = h.clock.Add(askedFor)
-	if got, _ := up.state(); got.State != "idle" || got.To != "" {
+	if got := up.state(); got.State != "idle" || got.To != "" {
 		t.Fatalf("state = %+v, want idle", got)
 	}
 }

@@ -282,7 +282,7 @@ Sign in with a Proxmox VE account of any realm: Proxmox VE, PAM, LDAP, Active Di
   - WebAuthn keys are bound to Proxmox VE's own address and do not work here. Their users choose **Use API token** and give a Proxmox VE API token (`user@realm!name` and its secret).
 - **OpenID realms** return from the identity provider to `https://<appliance>/api/openid/callback`, which the provider needs as a redirect URL. Install with `--name`, since many providers refuse a bare IP.
 
-Session lengths and sign-in limits are under [Sessions](architecture.md#sessions). A reverse proxy in front of the interface needs the settings under [Behind a reverse proxy](architecture.md#behind-a-reverse-proxy).
+A browser sign-in ends after 8 hours unused or 30 days in all. To change either, add `KUBEHENGE_SESSION_IDLE_TIMEOUT` or `KUBEHENGE_SESSION_MAX_AGE` (such as `12h` or `168h`) to `/etc/kubehenge/appliance.env` and restart `kubehenge`. Upgrades keep both. Sign-in limits are under [Sessions](architecture.md#sessions). A reverse proxy in front of the interface needs the settings under [Behind a reverse proxy](architecture.md#behind-a-reverse-proxy).
 
 ## Set up the management cluster
 

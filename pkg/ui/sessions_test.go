@@ -38,7 +38,7 @@ func (h *harness) restart(a *appliance.Appliance) *bytes.Buffer {
 	old := h.server
 	h.server = &Server{
 		Accounts: old.Accounts, Kube: old.Kube, WorkloadPool: old.WorkloadPool, ClassNamespace: old.ClassNamespace,
-		Namespace: old.Namespace, SessionMaxAge: old.SessionMaxAge, CLISessionMaxAge: old.CLISessionMaxAge, Assets: old.Assets,
+		Namespace: old.Namespace, SessionMaxAge: old.SessionMaxAge, SessionIdleTimeout: old.SessionIdleTimeout, CLISessionMaxAge: old.CLISessionMaxAge, Assets: old.Assets,
 		Appliance: a, Log: slog.New(slog.NewTextHandler(&logged, nil)),
 	}
 	h.handler = h.server.Handler()
@@ -87,7 +87,7 @@ func TestACLIPasswordSignInLastsAWeek(t *testing.T) {
 	expect(t, cli.do("GET", "/api/session", ""), http.StatusUnauthorized)
 }
 
-// A token sign-in keeps a browser's time and is never kept, whoever makes it.
+// A token sign-in keeps a browser's time, whoever makes it.
 func TestATokenSignInFromTheCLIKeepsTheBrowsersRules(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
@@ -97,8 +97,8 @@ func TestATokenSignInFromTheCLIKeepsTheBrowsersRules(t *testing.T) {
 	b := h.browser()
 	b.cli = true
 	expect(t, b.do("POST", "/api/session/token", tokenSignIn), http.StatusOK)
-	if kept := keptOn(t, a); len(kept) != 0 {
-		t.Fatalf("a token session is kept: %d", len(kept))
+	if kept := keptOn(t, a); len(kept) != 1 || !kept[0].Browser {
+		t.Fatalf("a token session is kept as %+v", kept)
 	}
 	for h.clock.Sub(start) < h.server.SessionMaxAge-time.Hour {
 		h.clock = h.clock.Add(time.Hour + time.Minute)
@@ -108,9 +108,8 @@ func TestATokenSignInFromTheCLIKeepsTheBrowsersRules(t *testing.T) {
 	expect(t, b.do("GET", "/api/session", ""), http.StatusUnauthorized)
 }
 
-// The CLI's sessions outlive a restart, sealed in a file of the appliance's user alone, while a
-// browser's end.
-func TestCLISessionsOutliveARestart(t *testing.T) {
+// Sessions outlive a restart, sealed in a file of the appliance's user alone.
+func TestSessionsOutliveARestart(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
 	a := onAppliance(t)
@@ -137,7 +136,7 @@ func TestCLISessionsOutliveARestart(t *testing.T) {
 
 	logged := h.restart(a)
 	expect(t, cli.do("GET", "/api/session", ""), http.StatusOK)
-	expect(t, web.do("GET", "/api/session", ""), http.StatusUnauthorized)
+	expect(t, web.do("GET", "/api/session", ""), http.StatusOK)
 	if strings.Contains(logged.String(), "ticket:") || strings.Contains(logged.String(), cli.csrf) {
 		t.Errorf("the log holds a secret: %s", logged)
 	}
@@ -420,55 +419,36 @@ func TestAnUnansweredRenewalIsTriedAgain(t *testing.T) {
 	expect(t, cli.do("GET", "/api/session", ""), http.StatusUnauthorized)
 }
 
-// Only the CLI's password sessions are renewed unused. A browser's, an OpenID and a token session
-// run out with their ticket.
-func TestOtherSessionsAreNotRenewedUnused(t *testing.T) {
+// A browser sign-in holds through a sleep and a restart, renews while used and ends when left
+// unused or at its hard limit.
+func TestABrowserSignInRenewsWhileUsedUpToItsLimit(t *testing.T) {
 	t.Parallel()
+	const idle, limit = 8 * time.Hour, 30 * 24 * time.Hour
 	h := newHarness(t)
-	h.server.PublicURL = "https://kubehenge.example"
-	counted := &unansweredRenewals{Accounts: h.accounts}
-	h.server.sessions.accounts = counted
-	web := h.browser()
+	a := onAppliance(t)
+	h.server.SessionIdleTimeout, h.server.SessionMaxAge = idle, limit
+	h.restart(a)
+	start := h.clock
+	web, left := h.browser(), h.browser()
 	web.signIn("admin@pve")
-	token := h.browser()
-	token.cli = true
-	expect(t, token.do("POST", "/api/session/token", tokenSignIn), http.StatusOK)
-	rec := get(t, h, "/api/openid/start?realm=sso")
-	rec = get(t, h, "/api/openid/callback?code=good&state="+url.QueryEscape(`"st-sso"`), cookie(rec, openIDCookie))
-	openID := h.browser()
-	if c := cookie(rec, sessionCookie); c != nil {
-		openID.cookie = c.Value
+	left.signIn("dev@pve")
+	sleep := func(d time.Duration) {
+		for end := h.clock.Add(d); h.clock.Before(end); {
+			h.clock = h.clock.Add(renewUnusedAfter)
+			h.tend()
+		}
 	}
-	for _, b := range []*browser{web, token, openID} {
-		expect(t, b.do("GET", "/api/session", ""), http.StatusOK)
+	sleep(idle - time.Hour)
+	h.restart(a)
+	expect(t, web.do("GET", "/api/session", ""), http.StatusOK)
+	sleep(time.Hour)
+	expect(t, left.do("GET", "/api/session", ""), http.StatusUnauthorized)
+	for h.clock.Sub(start) < limit-idle {
+		sleep(idle - time.Hour)
+		expect(t, web.do("GET", "/api/session", ""), http.StatusOK)
 	}
-
-	h.clock = h.clock.Add(renewAfter + time.Minute)
-	h.tend()
-	if calls := counted.answer(nil); calls != 0 || h.held() != 3 {
-		t.Fatalf("%d renewals, %d sessions held", calls, h.held())
-	}
-	h.clock = h.clock.Add(renewAfter)
-	h.tend()
-	if calls := counted.answer(nil); calls != 0 || h.held() != 0 {
-		t.Fatalf("%d renewals, %d sessions held after the tickets ran out", calls, h.held())
-	}
-}
-
-// The demo's session is not renewed unused either.
-func TestTheDemosSessionIsNotRenewedUnused(t *testing.T) {
-	t.Parallel()
-	s, b := newDemo(t)
-	b.signIn()
-	counted := &unansweredRenewals{Accounts: s.sessions.accounts}
-	s.sessions.accounts = counted
-	// The demo's ticket is of the machine's own time.
-	later := time.Now().Add(renewAfter + time.Minute)
-	s.sessions.now = func() time.Time { return later }
-	s.sessions.tend(t.Context())
-	if calls := counted.answer(nil); calls != 0 {
-		t.Fatalf("%d renewals", calls)
-	}
+	sleep(start.Add(limit).Sub(h.clock))
+	expect(t, web.do("GET", "/api/session", ""), http.StatusUnauthorized)
 }
 
 // Renewals never carry a CLI session past its week.

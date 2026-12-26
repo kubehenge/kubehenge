@@ -220,10 +220,12 @@ type Server struct {
 	// one of them, the sign-in limits count the client in X-Forwarded-For instead of the proxy.
 	// Empty means every request counts under the address it came from.
 	TrustedProxies []netip.Prefix
-	// SessionMaxAge ends every session this long after sign-in.
-	SessionMaxAge time.Duration
-	// CLISessionMaxAge does so for a password sign-in by the kubehenge CLI, which an appliance with
-	// a key volume also keeps across restarts. Zero is SessionMaxAge.
+	// SessionMaxAge ends every session this long after sign-in, and SessionIdleTimeout one left unused
+	// this long. Zero is no idle limit.
+	SessionMaxAge      time.Duration
+	SessionIdleTimeout time.Duration
+	// CLISessionMaxAge is the whole lifetime of a password sign-in by the kubehenge CLI. Zero is
+	// SessionMaxAge.
 	CLISessionMaxAge time.Duration
 	// ConnectWorkload reaches a workload cluster's API server with the token of one of Kubehenge's
 	// identities in it. Unset, it connects over HTTPS trusting the cluster's CA alone.
@@ -301,7 +303,6 @@ func (s *Server) Run(ctx context.Context) {
 	s.init()
 	var wg sync.WaitGroup
 	wg.Go(func() { s.autoUpgrade(ctx) })
-	wg.Go(func() { s.watchUpgrade(ctx) })
 	wg.Go(func() { s.watchChanges(ctx) })
 	wg.Go(func() { s.backUpManagementEtcd(ctx) })
 	wg.Go(func() { s.storeClusterSpecs(ctx) })
@@ -535,6 +536,7 @@ func (s *Server) init() {
 			store = s.Appliance
 		}
 		s.sessions = newSessions(s.Accounts, s.SessionMaxAge, s.CLISessionMaxAge, store, s.Log)
+		s.sessions.idle = s.SessionIdleTimeout
 	})
 }
 
@@ -755,7 +757,8 @@ func (s *Server) signedIn(next func(http.ResponseWriter, *http.Request, user)) h
 			return
 		}
 		if s.upgrading() {
-			writeError(w, http.StatusUnauthorized, "Kubehenge is upgrading. Sign in once it finishes")
+			w.Header().Set(versionHeader, release.Version)
+			writeError(w, http.StatusUnauthorized, "Kubehenge is upgrading. Try again once it finishes")
 			return
 		}
 		sess := s.sessions.lookup(r)

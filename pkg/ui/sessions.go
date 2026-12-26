@@ -27,7 +27,7 @@ const (
 	challengeLifetime = 5 * time.Minute
 	// Renewing a ticket this old leaves room for requests that run long before it expires.
 	renewAfter = pve.TicketLifetime / 2
-	// A CLI session's ticket is renewed unused once it is this old, as often as Proxmox VE's own
+	// A session's ticket is renewed unused once it is this old, as often as Proxmox VE's own
 	// interface does. The session then outlasts a break of an hour and a half, in which the
 	// interface is stopped or cannot reach Proxmox VE.
 	renewUnusedAfter = 15 * time.Minute
@@ -44,11 +44,12 @@ type session struct {
 	csrf    string
 	created time.Time
 	// cli marks a password sign-in by the kubehenge CLI. A script cannot type the password again
-	// every few hours, so it lasts longer and is kept across restarts.
+	// every few hours, so it has a lifetime of its own.
 	cli bool
 
 	// mu is held only for moments, never across a call to Proxmox VE: lookup and tend wait on it.
 	mu        sync.Mutex
+	used      time.Time
 	ticket    *pve.Ticket
 	challenge *pve.Challenge
 	// renewing is set while one request, or tend, renews the ticket. The session's requests go on
@@ -56,16 +57,18 @@ type session struct {
 	renewing bool
 }
 
-// sessions holds every session in memory. The CLI's alone are also kept sealed in store, so that a
-// restart signs browsers out but not scripts.
+// sessions holds every session in memory and keeps the signed-in ones sealed in store, so that a
+// restart signs nobody out.
 type sessions struct {
 	accounts Accounts
 	// maxAge ends a session however often its ticket was renewed: Proxmox VE renews tickets without
-	// asking the realm or the second factor again. cliMaxAge does so for the CLI's.
+	// asking the realm or the second factor again. cliMaxAge does so for the CLI's, and idle ends the
+	// others when unused.
 	maxAge    time.Duration
 	cliMaxAge time.Duration
+	idle      time.Duration
 	now       func() time.Time
-	// store keeps the CLI's sessions across restarts. Nil keeps them in memory only.
+	// store keeps the sessions across restarts. Nil keeps them in memory only.
 	store sessionStore
 	log   *slog.Logger
 
@@ -76,22 +79,24 @@ type sessions struct {
 	byID   map[string]*session
 }
 
-// sessionStore keeps the CLI's sessions encrypted, so that a ticket never touches the disk in the
+// sessionStore keeps the sessions encrypted, so that a ticket never touches the disk in the
 // clear.
 type sessionStore interface {
 	KeepSessions(plain []byte) error
 	KeptSessions() ([]byte, error)
 }
 
-// keptSession is what is kept of a CLI session and its Proxmox VE ticket. A password sign-in's
-// ticket has no API token.
+// keptSession is what is kept of a session and its Proxmox VE ticket.
 type keptSession struct {
 	ID         string    `json:"id"`
 	CSRF       string    `json:"csrf"`
 	Created    time.Time `json:"created"`
+	Used       time.Time `json:"used"`
+	Browser    bool      `json:"browser,omitempty"`
 	User       string    `json:"user"`
-	Ticket     string    `json:"ticket"`
-	TicketCSRF string    `json:"ticketCsrf"`
+	Ticket     string    `json:"ticket,omitempty"`
+	TicketCSRF string    `json:"ticketCsrf,omitempty"`
+	Token      string    `json:"token,omitempty"`
 	Issued     time.Time `json:"issued"`
 }
 
@@ -123,12 +128,12 @@ func (s *sessions) load() {
 	}
 	for i := range kept {
 		k := &kept[i]
-		ticket := &pve.Ticket{Username: k.User, Ticket: k.Ticket, CSRF: k.TicketCSRF, Issued: k.Issued}
-		s.byID[k.ID] = &session{id: k.ID, csrf: k.CSRF, created: k.Created, cli: true, ticket: ticket}
+		ticket := &pve.Ticket{Username: k.User, Ticket: k.Ticket, CSRF: k.TicketCSRF, Token: k.Token, Issued: k.Issued}
+		s.byID[k.ID] = &session{id: k.ID, csrf: k.CSRF, created: k.Created, used: k.Used, cli: !k.Browser, ticket: ticket}
 	}
 }
 
-// save replaces what store keeps with the CLI's signed-in sessions. Call it without holding s.mu
+// save replaces what store keeps with the signed-in sessions. Call it without holding s.mu
 // or a session's lock.
 func (s *sessions) save() {
 	if s.store == nil {
@@ -141,14 +146,12 @@ func (s *sessions) save() {
 	s.mu.Unlock()
 	kept := []keptSession{}
 	for _, sess := range all {
-		if !sess.cli {
-			continue
-		}
 		sess.mu.Lock()
 		if sess.ticket != nil {
 			t := sess.ticket
 			kept = append(kept, keptSession{
-				ID: sess.id, CSRF: sess.csrf, Created: sess.created, User: t.Username, Ticket: t.Ticket, TicketCSRF: t.CSRF, Issued: t.Issued,
+				ID: sess.id, CSRF: sess.csrf, Created: sess.created, Used: sess.used, Browser: !sess.cli,
+				User: t.Username, Ticket: t.Ticket, TicketCSRF: t.CSRF, Token: t.Token, Issued: t.Issued,
 			})
 		}
 		sess.mu.Unlock()
@@ -158,7 +161,7 @@ func (s *sessions) save() {
 		err = s.store.KeepSessions(raw)
 	}
 	if err != nil {
-		s.log.Error("keeping the CLI's sessions", "error", err)
+		s.log.Error("keeping the sessions", "error", err)
 	}
 }
 
@@ -172,14 +175,15 @@ func randomToken() string {
 }
 
 // start opens a session with a ticket or a pending challenge, and sets its cookie. Every sign-in
-// step gets a new ID, so an ID seen before sign-in is worthless after it. A CLI session is kept once
-// it holds a ticket, never while it waits for a second factor.
+// step gets a new ID, so an ID seen before sign-in is worthless after it. A session is kept once it
+// holds a ticket, never while it waits for a second factor.
 func (s *sessions) start(w http.ResponseWriter, ticket *pve.Ticket, challenge *pve.Challenge, cli bool) *session { //nolint:revive // flag-parameter: cli is what the session is, which it keeps, not a mode of start
-	sess := &session{id: randomToken(), csrf: randomToken(), created: s.now(), cli: cli, ticket: ticket, challenge: challenge}
+	now := s.now()
+	sess := &session{id: randomToken(), csrf: randomToken(), created: now, used: now, cli: cli, ticket: ticket, challenge: challenge}
 	s.mu.Lock()
 	s.byID[sess.id] = sess
 	s.mu.Unlock()
-	if cli && ticket != nil {
+	if ticket != nil {
 		s.save()
 	}
 	setSessionCookie(w, sess.id)
@@ -204,7 +208,7 @@ func (s *sessions) end(w http.ResponseWriter, r *http.Request) {
 		sess := s.byID[c.Value]
 		delete(s.byID, c.Value)
 		s.mu.Unlock()
-		if sess != nil && sess.cli {
+		if sess != nil {
 			s.save()
 		}
 	}
@@ -213,14 +217,6 @@ func (s *sessions) end(w http.ResponseWriter, r *http.Request) {
 
 func clearSessionCookie(w http.ResponseWriter) {
 	http.SetCookie(w, &http.Cookie{Name: sessionCookie, Value: "", Path: "/", Secure: true, HttpOnly: true, SameSite: http.SameSiteStrictMode, MaxAge: -1})
-}
-
-// endAll forgets every session, the CLI's kept ones too.
-func (s *sessions) endAll() {
-	s.mu.Lock()
-	clear(s.byID)
-	s.mu.Unlock()
-	s.save()
 }
 
 // lookup returns the request's session, or nil when it has none or it has ended.
@@ -248,7 +244,7 @@ func (s *sessions) forget(sess *session) {
 	}
 }
 
-// drop takes sess out of memory and tells whether store still keeps it.
+// drop takes sess out of memory and tells whether it was still there.
 func (s *sessions) drop(sess *session) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -256,7 +252,7 @@ func (s *sessions) drop(sess *session) bool {
 		return false
 	}
 	delete(s.byID, sess.id)
-	return sess.cli
+	return true
 }
 
 func (s *sessions) ended(sess *session, now time.Time) bool {
@@ -269,6 +265,8 @@ func (s *sessions) ended(sess *session, now time.Time) bool {
 	switch {
 	case now.Sub(sess.created) >= maxAge:
 		return true
+	case !sess.cli && s.idle > 0 && now.Sub(sess.used) >= s.idle:
+		return true
 	case sess.challenge != nil:
 		return now.Sub(sess.created) >= challengeLifetime
 	case sess.ticket != nil:
@@ -279,10 +277,9 @@ func (s *sessions) ended(sess *session, now time.Time) bool {
 }
 
 // tend forgets ended sessions, which lookup does for the ones still asked for, and renews the
-// tickets of the CLI's sessions that are left: a script may leave its sign-in unused for longer than
-// a ticket lasts. One that Proxmox VE refuses ends. A browser's ticket is renewed by its own
-// requests alone, so a closed tab's session runs out. Every user's requests look their session up
-// under s.mu, so no session's lock is waited for while holding it. The kept sessions are written
+// tickets of those left: a script, a suspended tab or a sleeping laptop may leave a sign-in unused
+// for longer than a ticket lasts. One that Proxmox VE refuses ends. Every user's requests look
+// their session up under s.mu, so no session's lock is waited for while holding it. The kept sessions are written
 // once, however many changed.
 func (s *sessions) tend(ctx context.Context) {
 	now := s.now()
@@ -298,7 +295,7 @@ func (s *sessions) tend(ctx context.Context) {
 			if s.drop(sess) {
 				changed.Store(true)
 			}
-		case sess.cli:
+		default:
 			slots <- struct{}{}
 			renewals.Go(func() {
 				defer func() { <-slots }()
@@ -327,6 +324,7 @@ func (s *sessions) pruneEvery(ctx context.Context, d time.Duration) {
 	for {
 		select {
 		case <-ctx.Done():
+			s.save()
 			return
 		case <-t.C:
 			s.tend(ctx)
@@ -340,9 +338,12 @@ func (s *sessions) pruneEvery(ctx context.Context, d time.Duration) {
 // One request renews at a time, without the session's lock: a slow Proxmox VE holds up that request
 // alone.
 func (s *sessions) signedIn(ctx context.Context, sess *session) *pve.Ticket {
+	sess.mu.Lock()
+	sess.used = s.now()
+	sess.mu.Unlock()
 	ticket, changed := s.renew(ctx, sess, renewAfter)
 	// A kept session needs its renewed ticket after a restart, since the old one runs out sooner.
-	if changed && sess.cli {
+	if changed {
 		s.save()
 	}
 	return ticket

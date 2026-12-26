@@ -18,7 +18,7 @@ Before 1.0.0, any release may change behaviour, a patch release included. Read i
 - Beside it, **Up to date**, or the newest newer release with **All n newer** to list the rest. When the release index could not be fetched or checked, it says **Check failed** with the reason, and **Check again** tries once more.
 - The last upgrade, as **Upgraded from** a release with the time. A failed one shows its error, the step it failed in and whether it was rolled back.
 
-**Upgrade to `<version>`** installs the newest release, once confirmed. The interface restarts and is unavailable for about a minute. The restart signs browsers out, but not `kubehenge login`. No upgrade starts while the management cluster is being applied or removed or a VM template is being built. A page left open across an upgrade says so and offers to reload.
+**Upgrade to `<version>`** installs the newest release, once confirmed. The interface restarts and is unavailable for about a minute. Sign-ins carry over, in browsers and by `kubehenge login`. No upgrade starts while the management cluster is being applied or removed or a VM template is being built. A page left open across an upgrade says so and offers to reload.
 
 ### Automatically
 

@@ -40,7 +40,8 @@ import (
 )
 
 const (
-	defaultSessionMaxAge = 8 * time.Hour
+	defaultSessionIdleTimeout = 8 * time.Hour
+	defaultSessionMaxAge      = 30 * 24 * time.Hour
 	// defaultCLISessionMaxAge lets a script signed in once a week keep running.
 	defaultCLISessionMaxAge = 7 * 24 * time.Hour
 	// releaseChannelTimeout bounds a read of RKE2's and k3s's release channels, which a wizard
@@ -109,6 +110,13 @@ on a loopback address only.`,
 			if err := useFallbacks(); err != nil {
 				return err
 			}
+			for flag, env := range map[string]string{"session-idle-timeout": "KUBEHENGE_SESSION_IDLE_TIMEOUT", "session-max-age": "KUBEHENGE_SESSION_MAX_AGE"} {
+				if v := os.Getenv(env); v != "" && !cmd.Flags().Changed(flag) {
+					if err := cmd.Flags().Set(flag, v); err != nil {
+						return fmt.Errorf("%s: %w", env, err)
+					}
+				}
+			}
 			o.listenChanged = cmd.Flags().Changed("listen")
 			return o.run(cmd.Context(), conn)
 		},
@@ -123,7 +131,10 @@ on a loopback address only.`,
 	f.StringVar(&s.ClassNamespace, "class-namespace", "kubehenge-system", "namespace of Kubehenge's ClusterClasses")
 	f.StringVar(&s.Namespace, "namespace", provisioner.InterfaceNamespace,
 		"namespace clusters are created in")
-	f.DurationVar(&s.SessionMaxAge, "session-max-age", defaultSessionMaxAge, "how long a sign-in lasts, however active the user")
+	f.DurationVar(&s.SessionIdleTimeout, "session-idle-timeout", defaultSessionIdleTimeout,
+		"how long a sign-in lasts unused (env KUBEHENGE_SESSION_IDLE_TIMEOUT)")
+	f.DurationVar(&s.SessionMaxAge, "session-max-age", defaultSessionMaxAge,
+		"how long a sign-in lasts, however much it is used (env KUBEHENGE_SESSION_MAX_AGE)")
 	f.DurationVar(&s.CLISessionMaxAge, "cli-session-max-age", defaultCLISessionMaxAge, "how long a password sign-in by kubehenge login lasts, however active the user")
 	f.StringVar(&s.PublicURL, "public-url", os.Getenv("KUBEHENGE_PUBLIC_URL"),
 		"address users reach the interface at, such as https://kubehenge.example (env KUBEHENGE_PUBLIC_URL)")

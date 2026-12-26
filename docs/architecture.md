@@ -980,19 +980,20 @@ Users sign in through the Proxmox VE API, with no second user directory. Every P
 
 - The Proxmox VE ticket stays on the server. The browser holds a random session ID in a `__Host-` cookie (Secure, HttpOnly, SameSite=Strict).
 - Every change also carries a per-session CSRF token.
-- Proxmox VE renews a ticket without asking the realm or the second factor again. A session therefore ends after a fixed time however active it is: eight hours by default (`--session-max-age`).
-- A password sign-in by `kubehenge login` lasts seven days by default (`--cli-session-max-age`). A token sign-in keeps the browser's time.
+- A browser sign-in ends after eight hours unused (`--session-idle-timeout`, `KUBEHENGE_SESSION_IDLE_TIMEOUT`). Each request starts the time again, those an open page makes by itself included.
+- Proxmox VE renews a ticket without asking the realm or the second factor again. A browser sign-in therefore ends 30 days after it started, however much it is used (`--session-max-age`, `KUBEHENGE_SESSION_MAX_AGE`).
+- A password sign-in by `kubehenge login` lasts seven days by default (`--cli-session-max-age`). A token sign-in keeps the browser's times.
 - Failed sign-ins are limited per user at an address and per address, never per user alone. Nobody can lock an administrator out from elsewhere.
 - The address is the connection's peer. From a peer listed in `--trusted-proxy` it is the right-most `X-Forwarded-For` entry that is not listed.
 - The frontend loads no inline script or style. The Content-Security-Policy allows none.
 - **Five failed sign-ins** for one user from one address within 15 minutes block that user from that address for the rest of the 15 minutes.
 - **Twenty failed sign-ins** from one address in that time refuse the address, whatever users they name.
-- Browser sessions end when the interface restarts on an upgrade or a certificate renewal.
-- The appliance keeps `kubehenge login` sessions across restarts, encrypted (AES-256-GCM) in its state directory. The key sits on a volume that backups leave out.
-- A ticket lasts two hours. The interface renews the ticket of a `kubehenge login` password session every 15 minutes, used or not. The session ends when Proxmox VE refuses the renewal.
+- The appliance keeps sessions across restarts and upgrades, encrypted (AES-256-GCM) in its state directory, a token sign-in's token with them. The key sits on a volume that backups leave out.
+- No session acts while an upgrade is under way.
+- A ticket lasts two hours. The interface renews each session's ticket every 15 minutes, used or not. The session ends when Proxmox VE refuses the renewal.
 - A renewal that gets no answer is tried again in the next round, until the ticket has run out. A break of an hour and a half therefore ends no session.
 - A round starts every minute, or once the round before it has ended. A round waits ten seconds for an answer, for eight sessions at a time.
-- After a restart a kept session works while its ticket is valid. If the sessions file cannot be read, every kept session is dropped and its user runs `kubehenge login` again.
+- After a restart a kept session works while its ticket is valid. If the sessions file cannot be read, every kept session is dropped and its user signs in again.
 
 #### The interface's certificate
 

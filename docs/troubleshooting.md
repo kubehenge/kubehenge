@@ -8,7 +8,7 @@ The appliance is the container tagged `kubehenge`. It runs no SSH server. Reach 
 
 | Unit | What it runs |
 | --- | --- |
-| `kubehenge.service` | The interface on port 443 and the gate in front of the shared Headlamp on port 8443. It also runs the management cluster's applies and the VM template builds. A restart signs browsers out, but not `kubehenge login`. |
+| `kubehenge.service` | The interface on port 443 and the gate in front of the shared Headlamp on port 8443. It also runs the management cluster's applies and the VM template builds. A restart signs nobody out. |
 | `kubehenge-headlamp.service` | The shared Headlamp server, on loopback only. `kubehenge-headlamp.socket` starts it on the first visit, through `kubehenge-headlamp-proxy.service`. The proxy and Headlamp stop after 15 minutes without an open Headlamp page. `inactive` is therefore normal. |
 | `kubehenge-update.path` | Watches for upgrade requests from the interface. |
 | `kubehenge-update.service` | Installs a newer signed release on request. |
@@ -257,7 +257,7 @@ On a Proxmox VE of several nodes, a pod's `kubehenge-pve-relay` container logs e
 | "Sign-in failed" with a right password | Proxmox VE gives one answer to a wrong password, an unknown or disabled user, and a realm that requires a second factor the user lacks. Ask an administrator to set up the factor. |
 | "Wrong code, a locked factor or a cluster without quorum" | Eight wrong TOTP codes lock TOTP until a recovery key is used. Proxmox VE says nothing of it. Sign in with a recovery key. Without one, an administrator resets the user's factors. A cluster without quorum refuses every code, a right one too, because Proxmox VE records each use in its cluster files. Sign in on a node's console until quorum returns. |
 | "Wrong recovery key, or the cluster has no quorum" | A recovery key is written to Proxmox VE's cluster files, which a cluster without quorum cannot change. Sign in on a node's console until quorum returns. |
-| `"Session ended. Sign in again."` | Proxmox VE no longer accepts the session. A browser session lasts 8 h at most, and a `kubehenge login` password sign-in 7 days. |
+| `"Session ended. Sign in again."` | Proxmox VE no longer accepts the session. A browser session ends after 8 h unused or 30 days in all, and a `kubehenge login` password sign-in after 7 days. |
 | Signed in, but every management cluster read fails after a restore | The backup is older than the interface's token for the management cluster, which lasts 30 days. The appliance's log says "The token ran out while the appliance was off". Apply the management cluster again on the Administration page. |
 | Sign-in refused after several tries | Five failures within 15 minutes lock a user out from that address until the 15 minutes are up. Twenty failures from one address, whichever users they name, lock the address out. |
 | Everyone is locked out after one person's typos | Behind a reverse proxy, every sign-in counts under the proxy's address. List the proxy with `--trusted-proxy` ([architecture.md](architecture.md#behind-a-reverse-proxy)). |

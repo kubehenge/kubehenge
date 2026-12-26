@@ -48,7 +48,7 @@ describe("upgrade screen", () => {
       await vi.advanceTimersByTimeAsync(3000);
     });
     await expect(screen.findByRole("heading", { name: "Upgraded to 0.2.0" })).resolves.toBeInTheDocument();
-    expect(screen.getByText("Opening sign-in")).toBeInTheDocument();
+    expect(screen.getByText("Reloading")).toBeInTheDocument();
     expect(leave).not.toHaveBeenCalled();
     await act(async () => {
       await vi.advanceTimersByTimeAsync(3000);
@@ -83,7 +83,7 @@ describe("upgrade screen", () => {
     expect(leave).not.toHaveBeenCalled();
     await userEvent
       .setup({ advanceTimers: vi.advanceTimersByTime })
-      .click(screen.getByRole("button", { name: "Sign in" }));
+      .click(screen.getByRole("button", { name: "Reload" }));
     expect(leave).toHaveBeenCalledOnce();
     vi.useRealTimers();
   });
@@ -93,7 +93,7 @@ describe("upgrade screen", () => {
     render(<UpgradeScreen from="0.1.0" to="0.2.0" onLeave={vi.fn<() => void>()} />);
     await expect(screen.findByRole("heading", { name: "Upgrade to 0.2.0 failed" })).resolves.toBeInTheDocument();
     expect(screen.getByText("Still on 0.1.0")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Sign in" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Reload" })).toBeInTheDocument();
   });
 
   it("replaces the app when an upgrade is asked for", async () => {
@@ -123,7 +123,7 @@ describe("upgrade screen", () => {
 
   it("drops a tab whose session ended in an upgrade to the screen", async () => {
     fakeServer({
-      "GET /api/session": { status: 401, body: { error: "Kubehenge is upgrading. Sign in once it finishes" } },
+      "GET /api/session": { status: 401, body: { error: "Kubehenge is upgrading. Try again once it finishes" } },
       "GET /api/upgrade": { body: { version: "0.1.0", state: "updating", to: "0.2.0", step: "Install" } },
     });
     render(

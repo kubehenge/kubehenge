@@ -152,7 +152,7 @@ func TestSessionLifetimesComeFromTheFlags(t *testing.T) {
 		cli      time.Duration
 		scenario string
 	}{
-		{nil, 8 * time.Hour, 7 * 24 * time.Hour, "defaults"},
+		{nil, 30 * 24 * time.Hour, 7 * 24 * time.Hour, "defaults"},
 		{[]string{"--session-max-age=1h", "--cli-session-max-age=48h"}, time.Hour, 48 * time.Hour, "flags"},
 	} {
 		cmd := newServeCommand(&pve.Config{})
