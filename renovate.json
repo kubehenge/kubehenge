@@ -16,6 +16,7 @@
   ],
   "timezone": "Europe/Zurich",
   "schedule": ["before 6am on monday"],
+  "rebaseWhen": "conflicted",
   "lockFileMaintenance": {
     "enabled": true,
     "schedule": ["before 6am on tuesday"]
