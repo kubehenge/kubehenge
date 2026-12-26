@@ -3,7 +3,7 @@ import { useState, type JSX, type ReactNode } from "react";
 import { api } from "./api";
 import { blockOf, GateButton, Reason, reasonOf, Submit } from "./blocked";
 import { SameHostWarning } from "./ManagementHealth";
-import { BackupWarning, RecoverDialog, RecreateDialog } from "./ManagementRecovery";
+import { BackupWarning, RecoverDialog, RecreateDialog, SnapshotKey } from "./ManagementRecovery";
 import { Link } from "./router";
 import { SharedBackupKey } from "./SharedBackupKey";
 import type { Blocked, EtcdSnapshot, ManagementBackups as Backups, ManagementBackupSettings } from "./types";
@@ -167,6 +167,7 @@ export function ManagementBackups({
                 Switch off
               </button>
             </div>
+            <SnapshotKey />
           </>
         )}
         {b.settings !== undefined && noRead !== undefined && <p className="muted">{noRead}</p>}

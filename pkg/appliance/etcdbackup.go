@@ -983,12 +983,7 @@ func (a *Appliance) etcdRestoreAccess(ctx context.Context, passphrase string) (*
 // fetchEtcdSnapshot decrypts a snapshot into a file of the appliance's and checks it against the
 // checksum stored with it, before anything is wiped.
 func (a *Appliance) fetchEtcdSnapshot(ctx context.Context, b *backupSetup, folder, name, passphrase string) (string, error) {
-	r, err := b.store.Get(ctx, provisioner.ManagementEtcdIdentity(b.target.Prefix))
-	if err != nil {
-		return "", fmt.Errorf("reading the snapshots' key: %w", err)
-	}
-	identity, err := openIdentity(r, passphrase)
-	_ = r.Close()
+	identity, err := b.snapshotIdentity(ctx, passphrase)
 	if err != nil {
 		return "", err
 	}
@@ -1018,6 +1013,33 @@ func (a *Appliance) fetchEtcdSnapshot(ctx context.Context, b *backupSetup, folde
 		return "", err
 	}
 	return f.Name(), nil
+}
+
+func (b *backupSetup) snapshotIdentity(ctx context.Context, passphrase string) (*provisioner.AgeKey, error) {
+	r, err := b.store.Get(ctx, provisioner.ManagementEtcdIdentity(b.target.Prefix))
+	if err != nil {
+		return nil, fmt.Errorf("reading the snapshots' key: %w", err)
+	}
+	defer func() { _ = r.Close() }()
+	return openIdentity(r, passphrase)
+}
+
+// SnapshotKey is the age identity that opens the management cluster's snapshots in the target
+// without the appliance.
+func (a *Appliance) SnapshotKey(ctx context.Context, passphrase string) ([]byte, error) {
+	b, err := a.backupSetup()
+	if err != nil {
+		return nil, err
+	}
+	key, err := a.statePassphrase(ctx, passphrase)
+	if err != nil {
+		return nil, err
+	}
+	identity, err := b.snapshotIdentity(ctx, key)
+	if err != nil {
+		return nil, err
+	}
+	return []byte(identity.String() + "\n"), nil
 }
 
 func (a *Appliance) now() time.Time {

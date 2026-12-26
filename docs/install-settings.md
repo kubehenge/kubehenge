@@ -82,6 +82,8 @@ A snapshot holds every Secret of the management cluster, so the appliance encryp
 
 The key that opens the snapshots is kept in the target as `<prefix>/management/identity.age`, encrypted with the state's key. It is never stored on the appliance.
 
+**Download snapshot key**, under **Administration, Backups** and under **Administration, Appliance**, or `kubehenge appliance etcd-backups key`, saves that key as a file. Keep it apart from the appliance and like a password. Should the appliance and its exports be lost, it opens any of the snapshots with age 1.3 or newer: `age -d -i kubehenge-snapshot-key.txt -o snapshot.db <snapshot>.db.age`.
+
 An appliance set up later on the same target with another state's key cannot open the key and is refused. Deleting `<prefix>/management` in the bucket starts afresh. The snapshots taken so far then stay unreadable.
 
 ### Restoring a snapshot
@@ -90,7 +92,7 @@ A restore opens the state with the appliance's kept key, or asks for the passphr
 
 ### Export for a new appliance
 
-The state, the settings and the target's access key live only in the appliance. **Export…** under **Administration, Appliance**, or `kubehenge appliance export`, saves them in one file. The file is encrypted with an export passphrase you set, with [age](https://age-encryption.org). It holds the admin talosconfig, OpenTofu's state and its key, the applied settings, the apply count that lets the next apply go ahead, and the target with its access key. An install with only the backup volume has no target, so the file holds the volume's keys instead. The key is sealed where a passphrase is required.
+The state, the settings and the target's access key live only in the appliance. **Export…** under **Administration, Appliance**, or `kubehenge appliance export`, saves them in one file. The file is encrypted with an export passphrase, with [age](https://age-encryption.org). The dialog fills in a generated one to copy, and `kubehenge appliance export` prints one when given none. You can set your own of 16 characters or more. Keep it, since the file opens only with it. It holds the admin talosconfig, OpenTofu's state and its key, the applied settings, the apply count that lets the next apply go ahead, and the target with its access key. An install with only the backup volume has no target, so the file holds the volume's keys instead. The key is sealed where a passphrase is required.
 
 ### Restore from an export
 
@@ -266,7 +268,7 @@ pct set <new ctid> --onboot 0 --net0 <that net0>,link_down=1
 
 Use this when the appliance's container is lost or broken. The management cluster and the clusters' VMs keep running without it.
 
-1. Check that the management cluster's VMs run in Proxmox VE, and note the release the backup holds. A backup older than 30 days leaves the interface unable to read the management cluster until you apply it again ([Troubleshooting](troubleshooting.md#sign-in-and-permissions)).
+1. Check that the management cluster's VMs run in Proxmox VE, and note the release the backup holds. A backup older than 30 days holds a token that has run out. The appliance gets a new one by itself. With a required passphrase, press **Reconnect…** ([Troubleshooting](troubleshooting.md#sign-in-and-permissions)).
 2. Where the container still exists, stop it and take its protection off with `pct set <ctid> --protection 0`, or restore to a new ID.
 3. Restore the backup with `pct restore <ctid> <backup> --storage <storage>`. On another node, give a storage and a bridge that exist there, since the installer's choice may have been on the lost node. Keep the old address, and keep the old container off.
 4. Start it, then switch automatic upgrades off and on again on the Administration page.
@@ -337,8 +339,10 @@ The appliance's shell has the same commands, with the page's privileges and refu
 | `kubehenge appliance etcd-backups restore … --passphrase-file …` | restores a snapshot by name and prints the run's log to standard error until it ends, for `--timeout` (1 hour) at most. A poll that fails is tried again for up to 5 minutes, and the run goes on in the appliance if the command stops |
 | `kubehenge appliance etcd-backups recreate … --passphrase-file …` | makes the management cluster's VMs again, then restores a snapshot into them |
 | `kubehenge appliance etcd-backups recover --passphrase-file …` | makes the management cluster again from the newest snapshot on the backup volume or the appliance's copy |
+| `kubehenge appliance etcd-backups key --passphrase-file …` | saves the key that opens the snapshots without the appliance ([details](#snapshot-key)) |
+| `kubehenge appliance reconnect --passphrase-file …` | gets a new token for the management cluster after it ran out, needed only with a required passphrase |
 | `kubehenge appliance etcd-backups dismiss-warning` | silences the warning that the backups are off for 30 days |
-| `kubehenge appliance export` | saves the appliance's state, encrypted with `--export-passphrase-file`, for a new appliance ([details](#export-for-a-new-appliance)) |
+| `kubehenge appliance export` | saves the appliance's state for a new appliance, encrypted with `--export-passphrase-file` or with a passphrase it makes and prints ([details](#export-for-a-new-appliance)) |
 | `kubehenge appliance import <file>` | reads an export into a new appliance |
 
 ## Notifications

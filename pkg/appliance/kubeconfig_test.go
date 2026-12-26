@@ -1,7 +1,6 @@
 package appliance
 
 import (
-	"bytes"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -23,6 +22,7 @@ import (
 	authenticationv1 "k8s.io/api/authentication/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/kubernetes/fake"
 	k8stesting "k8s.io/client-go/testing"
 	"k8s.io/client-go/tools/clientcmd"
@@ -144,16 +144,36 @@ func TestInterfaceTokenRenewal(t *testing.T) {
 	if issued, _, ok := tokenTimes(string(raw)); !ok || !issued.Equal(start.Add(25*time.Hour)) {
 		t.Fatalf("the token file holds one issued %v", issued)
 	}
+}
 
-	issuer.mu.Lock()
-	issuer.refuse = apierrors.NewUnauthorized("token expired")
-	issuer.mu.Unlock()
-	err = a.renewTokenWhenDue(t.Context(), start.Add(60*24*time.Hour), kube)
-	if err == nil || !strings.Contains(err.Error(), "Apply the management cluster again") {
-		t.Fatalf("a token run out: %v", err)
+func TestExpiredTokenIsRenewedFromTheState(t *testing.T) {
+	t.Parallel()
+	a := setUp(t)
+	now := time.Now()
+	old := serviceAccountToken(now.Add(-2*interfaceTokenLifetime), interfaceTokenLifetime)
+	expired := func() {
+		t.Helper()
+		if err := WriteFileAtomic(a.TokenPath(), []byte(old)); err != nil {
+			t.Fatal(err)
+		}
 	}
-	if after, _ := os.ReadFile(a.TokenPath()); !bytes.Equal(after, raw) {
-		t.Fatal("a refused renewal replaced the token")
+	admin := &tokenIssuer{now: now}
+	a.ManagementClient = func([]byte) (kubernetes.Interface, error) { return admin.client(), nil }
+	refused := (&tokenIssuer{refuse: apierrors.NewUnauthorized("token expired")}).client()
+
+	expired()
+	if err := a.renewTokenWhenDue(t.Context(), now, refused); err != nil || a.TokenExpired(now) || admin.requests() != 1 {
+		t.Fatalf("with the kept key: %v, expired %v, %d requests", err, a.TokenExpired(now), admin.requests())
+	}
+
+	requirePassphrase(t, a)
+	expired()
+	err := a.renewTokenWhenDue(t.Context(), now, refused)
+	if err == nil || !strings.Contains(err.Error(), "Reconnect") || !a.TokenExpired(now) {
+		t.Fatalf("with a required passphrase: %v", err)
+	}
+	if err := a.Reconnect(t.Context(), passphrase); err != nil || a.TokenExpired(now) {
+		t.Fatalf("reconnecting: %v", err)
 	}
 }
 

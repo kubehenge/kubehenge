@@ -8,7 +8,7 @@ import { RoutePage, routeAt } from "./Pages";
 import { Link, navigate, usePath } from "./router";
 import { Booting, SignIn, SignInDialog } from "./SignIn";
 import type { Session, SetupStatus } from "./types";
-import { dateOnly, DemoNotice, ErrorBoundary, Skeleton, StatePassphrase, errorMessage } from "./ui";
+import { dateOnly, DemoNotice, ErrorBoundary, PassphraseDialog, Skeleton, StatePassphrase, errorMessage } from "./ui";
 
 const mibPerGiB = 1024;
 
@@ -361,6 +361,7 @@ function ApplianceWarnings({
   const ctid = setup.applianceVMID ?? "<container ID>";
   return (
     <>
+      {setup.tokenExpired && <TokenWarning onReconnected={onBackupAdded} />}
       {setup.backup === false && !settingUp && <BackupWarning ctid={ctid} onAdded={onBackupAdded} />}
       {setup.addressMoved && (
         <p className="warning" role="alert">
@@ -391,6 +392,25 @@ function ApplianceWarnings({
         </p>
       )}
     </>
+  );
+}
+
+// TokenWarning says that the interface's token for the management cluster ran out, and gets a new
+// one with the state passphrase.
+function TokenWarning({ onReconnected }: { onReconnected: () => void }): JSX.Element {
+  const [open, setOpen] = useState(false);
+  const reconnect = async (passphrase: string): Promise<void> => {
+    await api.reconnectManagement(passphrase);
+    onReconnected();
+  };
+  return (
+    <p className="warning" role="alert">
+      The appliance's access to the management cluster expired.{" "}
+      <button type="button" onClick={() => setOpen(true)}>
+        Reconnect…
+      </button>
+      {open && <PassphraseDialog title="Reconnect" action="Reconnect" run={reconnect} onClose={() => setOpen(false)} />}
+    </p>
   );
 }
 

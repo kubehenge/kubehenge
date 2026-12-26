@@ -1089,7 +1089,7 @@ The interface's account is the ServiceAccount `kubehenge-interface` in `kubeheng
 
 - Each apply asks for one lasting 30 days with the admin kubeconfig, which stays in the encrypted state. The token goes into a file of its own in the container.
 - While the appliance runs, the interface asks for the next token once the one it holds is a day old. It asks with that token, which may make tokens of its own account and no other.
-- A token copied out with a backup of the container stops working within a month. An appliance switched off for longer gets a new one from the next apply on the Administration page.
+- A token copied out with a backup of the container stops working within a month. An appliance switched off for longer asks for a new one with the admin kubeconfig from the state, at start. Where a passphrase is required to open the state, **Reconnect…** asks for it.
 - Deleting the ServiceAccount ends every token of it at once.
 
 #### Credentials typed in

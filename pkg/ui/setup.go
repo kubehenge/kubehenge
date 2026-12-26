@@ -84,6 +84,9 @@ type setupView struct {
 	// PassphraseRequired that an administrator chose so. Otherwise the appliance keeps the key.
 	Passphrase         bool `json:"passphrase,omitempty"`
 	PassphraseRequired bool `json:"passphraseRequired,omitempty"`
+	// TokenExpired tells that the interface's token for the management cluster ran out and only the
+	// state passphrase gets a new one.
+	TokenExpired bool `json:"tokenExpired,omitempty"`
 	// Upgrade tells which release last applied the management cluster, and what applying the
 	// appliance's own would change.
 	Upgrade *managementUpgrade `json:"upgrade,omitempty"`
@@ -146,6 +149,7 @@ func (s *Server) applianceStatus(w http.ResponseWriter, r *http.Request, u user,
 	v.HostProxy = a.HostProxy
 	v.Resumes = !v.Ready && a.HasState()
 	v.Passphrase, v.PassphraseRequired = a.PassphraseNeeded(), a.PassphraseRequired()
+	v.TokenExpired = v.Passphrase && a.TokenExpired(time.Now())
 	if v.Ready {
 		v.Upgrade = s.managementUpgrade()
 		v.BusyClusters = s.busyClusters(r.Context())
@@ -381,6 +385,28 @@ func (s *Server) credential(w http.ResponseWriter, r *http.Request, u user) {
 	w.Header().Set("Content-Type", "application/yaml")
 	w.Header().Set("Content-Disposition", `attachment; filename="management.`+req.Name+`"`)
 	_, _ = w.Write(data)
+}
+
+// reconnect gets the interface a new token for the management cluster from the state, after its
+// own ran out while the appliance was off.
+func (s *Server) reconnect(w http.ResponseWriter, r *http.Request, u user) {
+	a := s.Appliance
+	if a == nil {
+		writeError(w, http.StatusNotFound, "this interface does not manage its management cluster")
+		return
+	}
+	var req struct {
+		Passphrase string `json:"passphrase"`
+	}
+	if !readJSON(w, r, &req) || !s.require(w, r, u, "/", setupPrivileges...) {
+		return
+	}
+	done, ok := s.reservePassphrase(w, u)
+	if !ok || !checkPassphrase(w, done, a.Reconnect(r.Context(), req.Passphrase)) {
+		return
+	}
+	s.Log.WarnContext(r.Context(), "renewed the interface's token from the state", "user", u.ticket.Username)
+	w.WriteHeader(http.StatusNoContent)
 }
 
 // cancelRun stops the apply or removal under way. It needs the privileges that start one.

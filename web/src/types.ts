@@ -1518,6 +1518,8 @@ export interface SetupStatus {
   passphrase?: boolean;
   /** An administrator requires a passphrase to open the state. */
   passphraseRequired?: boolean;
+  /** The interface's token for the management cluster ran out, and only the state passphrase gets a new one. */
+  tokenExpired?: boolean;
   /** Which release last applied the management cluster, and what applying this one changes. */
   upgrade?: ManagementUpgrade;
   /** The interface reads every API server's log as it is written. For administrators only. */

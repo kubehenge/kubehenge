@@ -7,6 +7,7 @@ import { fakeServer, type Route } from "./fake-server";
 import { ManagementBackups } from "./ManagementBackups";
 import { ExportBox, FleetBackupWarning } from "./ManagementRecovery";
 import type { ManagementBackups as Backups } from "./types";
+import { StatePassphrase } from "./ui";
 
 const passphrase = "correct horse battery staple";
 
@@ -192,6 +193,34 @@ describe("management cluster backups", () => {
   it("says how many specs a key replacement could not re-seal", async () => {
     await replaceKey(["a", "b"]);
     expect(screen.getByText("Did not re-seal 2 stored specs. They cannot be opened.")).toBeInTheDocument();
+  });
+
+  it("offers a generated export passphrase in view, and the snapshot key as a download", async () => {
+    const calls = fakeServer({
+      "POST /api/appliance/export": { text: "bundle" },
+      "POST /api/appliance/etcd-backups/key": { text: "AGE-SECRET-KEY-PQ-1EXAMPLE\n" },
+    });
+    const saved = vi.fn<(b: Blob) => string>(() => "blob:file");
+    vi.stubGlobal("URL", Object.assign(URL, { createObjectURL: saved, revokeObjectURL: vi.fn<() => void>() }));
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockReturnValue();
+    const user = userEvent.setup({ delay: null });
+    render(
+      <StatePassphrase value={false}>
+        <ExportBox backups={on} onChanged={vi.fn<() => void>()} />
+      </StatePassphrase>,
+    );
+
+    await user.click(screen.getByRole("button", { name: "Download snapshot key" }));
+    await waitFor(() => expect(saved).toHaveBeenCalledOnce());
+
+    await user.click(screen.getByRole("button", { name: "Export…" }));
+    const dialog = within(screen.getByRole("dialog", { name: "Export state" }));
+    const field = dialog.getByRole("textbox", { name: "Export passphrase" });
+    expect(field).toHaveProperty("value", expect.stringMatching(/^(?:[a-z2-9]{4}-){4}[a-z2-9]{4}$/u));
+    expect(dialog.getByRole("button", { name: "Copy" })).toBeEnabled();
+    await user.click(dialog.getByRole("button", { name: "Export" }));
+    await waitFor(() => expect(saved).toHaveBeenCalledTimes(2));
+    expect(calls.map((c) => c.key)).toContain("POST /api/appliance/export");
   });
 
   it("warns for an install with only the backup volume, and offers its export", async () => {

@@ -256,6 +256,16 @@ func TestEtcdBackups(t *testing.T) {
 		t.Fatalf("kept %+v, %v; took %v", list, err, names)
 	}
 
+	// The downloaded key opens a stored snapshot without the appliance.
+	offline, err := a.SnapshotKey(ctx, passphrase)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sealedSnapshot := bytes.NewReader(store.objects["kubehenge/management/etcd/"+names[2]])
+	if _, _, err := provisioner.DecryptEtcdSnapshot(sealedSnapshot, string(offline), io.Discard); err != nil {
+		t.Errorf("opening a snapshot with the downloaded key: %v", err)
+	}
+
 	// A wrong passphrase starts nothing. The right one restores the checked snapshot.
 	requirePassphrase(t, a)
 	if err := a.RestoreEtcd(ctx, list[1].Name, "wrong passphrase, long enough", ticket()); !errors.Is(err, ErrPassphrase) {

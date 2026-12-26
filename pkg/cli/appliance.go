@@ -76,7 +76,7 @@ Sign in first, in the appliance with
 "kubehenge login https://127.0.0.1 --user root@pam --password-file FILE".`,
 	}
 	cmd.AddCommand(o.healthCommand(), o.upgradesCommand(), o.upgradeCommand(), o.etcdBackupsCommand(), o.specKeyCommand(), o.notificationsCommand(),
-		o.activityCommand(), o.takeOverCommand(), o.cancelCommand(), o.readyForRebootCommand(), o.exportCommand(), o.importCommand(),
+		o.activityCommand(), o.takeOverCommand(), o.reconnectCommand(), o.cancelCommand(), o.readyForRebootCommand(), o.exportCommand(), o.importCommand(),
 		o.settingsCommand(), o.statusCommand(), o.certificateCommand(), o.statePassphraseCommand(), o.managementUpgradesCommand())
 	return cmd
 }
@@ -356,7 +356,7 @@ func (o *applianceOptions) etcdBackupsCommand() *cobra.Command {
 	}
 	o.outputFlag(cmd)
 	cmd.AddCommand(o.setUpBackupsCommand(), o.backupsOffCommand(), o.snapshotsCommand(), o.takeSnapshotCommand(), o.restoreEtcdCommand(),
-		o.recreateCommand(), o.recoverCommand(), o.dismissWarningCommand())
+		o.recreateCommand(), o.recoverCommand(), o.dismissWarningCommand(), o.snapshotKeyCommand())
 	return cmd
 }
 
@@ -670,6 +670,32 @@ needs --overwrite. A required passphrase comes from --passphrase-file or KUBEHEN
 		},
 	}
 	cmd.Flags().BoolVar(&overwrite, "overwrite", false, "undo the newer changes at the next apply")
+	cmd.Flags().StringVar(&passphraseFile, "passphrase-file", "", passphraseFileUsage)
+	return cmd
+}
+
+func (o *applianceOptions) reconnectCommand() *cobra.Command {
+	var passphraseFile string
+	cmd := &cobra.Command{
+		Use:   "reconnect",
+		Short: "Get a new token for the management cluster after the appliance's ran out",
+		Long: `Get the appliance a new token for the management cluster from the state, after its token ran out
+while it was off. The appliance does this itself unless it requires a passphrase, which comes from
+--passphrase-file or KUBEHENGE_PASSPHRASE.`,
+		Args: noArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			passphrase, err := secretFrom(passphraseFile, "KUBEHENGE_PASSPHRASE")
+			if err != nil {
+				return err
+			}
+			return o.signedIn(cmd, func(ctx context.Context, s *applianceSession) error {
+				if _, err := s.call(ctx, http.MethodPost, "/api/setup/reconnect", map[string]string{passphraseField: passphrase}, nil); err != nil {
+					return err
+				}
+				return say(cmd, "Reconnected to the management cluster")
+			})
+		},
+	}
 	cmd.Flags().StringVar(&passphraseFile, "passphrase-file", "", passphraseFileUsage)
 	return cmd
 }

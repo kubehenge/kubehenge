@@ -181,6 +181,11 @@ func newFakeInterface(t *testing.T) *fakeInterface {
 		}
 		answer(w, http.StatusAccepted, `{}`)
 	}))
+	for _, path := range []string{"/api/appliance/export", "/api/appliance/etcd-backups/key", "/api/setup/reconnect"} {
+		mux.HandleFunc("POST "+path, f.admin(func(w http.ResponseWriter, r *http.Request) {
+			answer(w, http.StatusOK, "file")
+		}))
+	}
 	mux.HandleFunc("POST /api/setup/take-over", f.admin(func(w http.ResponseWriter, r *http.Request) {
 		if f.bodies[r.Method+" "+r.URL.Path]["passphrase"] != "right" {
 			answer(w, http.StatusForbidden, `{"error":"wrong passphrase"}`)
@@ -688,6 +693,30 @@ func TestApplianceCancel(t *testing.T) {
 	}
 	if _, err := f.run(f.args("admin@pve", "cancel")...); err == nil || !strings.Contains(err.Error(), "no apply or removal") {
 		t.Errorf("cancel with nothing running: %v", err)
+	}
+}
+
+// Export makes and prints a passphrase when given none, the snapshot key is saved to a file, and
+// reconnect sends the state passphrase.
+func TestApplianceRecovery(t *testing.T) {
+	t.Parallel()
+	f := newFakeInterface(t)
+	dir := t.TempDir()
+	out, err := f.run(f.args("admin@pve", "export", "-f", filepath.Join(dir, "export.age"))...)
+	made := fmt.Sprint(f.bodies["POST /api/appliance/export"]["exportPassphrase"])
+	if err != nil || len(made) < appliance.MinPassphrase || !strings.Contains(out, made) {
+		t.Errorf("export: %v, sent %q\n%q", err, made, out)
+	}
+	saved := filepath.Join(dir, "key.txt")
+	if _, err = f.run(f.args("admin@pve", "etcd-backups", "key", "-f", saved)...); err != nil {
+		t.Fatal(err)
+	}
+	if raw, readErr := os.ReadFile(saved); readErr != nil || string(raw) != "file" {
+		t.Errorf("the key: %q, %v", raw, readErr)
+	}
+	_, err = f.run(f.args("admin@pve", "reconnect", "--passphrase-file", writeTemp(t, "right"))...)
+	if sent := f.bodies["POST /api/setup/reconnect"]; err != nil || sent["passphrase"] != "right" {
+		t.Errorf("reconnect: %v %v", err, sent)
 	}
 }
 

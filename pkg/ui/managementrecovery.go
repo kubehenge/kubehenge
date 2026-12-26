@@ -79,6 +79,34 @@ func (s *Server) exportManagement(w http.ResponseWriter, r *http.Request, u user
 	_, _ = w.Write(bundle)
 }
 
+// snapshotKey hands out the key that opens the management cluster's snapshots without the appliance.
+func (s *Server) snapshotKey(w http.ResponseWriter, r *http.Request, u user) {
+	var req struct {
+		Passphrase string `json:"passphrase"`
+	}
+	if !readJSON(w, r, &req) || !s.mayBackUpManagement(w, r, u) {
+		return
+	}
+	done, ok := s.reservePassphrase(w, u)
+	if !ok {
+		return
+	}
+	key, err := s.Appliance.SnapshotKey(r.Context(), req.Passphrase)
+	if errors.Is(err, appliance.ErrNoEtcdBackups) {
+		done(false)
+		writeError(w, http.StatusConflict, err.Error())
+		return
+	}
+	if !checkPassphrase(w, done, err) {
+		return
+	}
+	s.Log.Warn("management cluster snapshot key downloaded", "user", u.ticket.Username)
+	w.Header().Set("Content-Type", "text/plain")
+	w.Header().Set("Content-Disposition", `attachment; filename="kubehenge-snapshot-key.txt"`)
+	w.Header().Set("Cache-Control", "no-store")
+	_, _ = w.Write(key)
+}
+
 // importManagement puts an export into an appliance with no management cluster, so that it can
 // restore the management cluster's etcd from the target.
 func (s *Server) importManagement(w http.ResponseWriter, r *http.Request, u user) {

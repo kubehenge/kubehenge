@@ -5,12 +5,14 @@ import { api } from "./api";
 import { Link } from "./router";
 import type { EtcdSnapshot, ManagementBackups, StaleState } from "./types";
 import {
+  Copy,
   dateTime,
   dateOnly,
   Dialog,
   ErrorBox,
   Field,
   errorMessage,
+  PassphraseDialog,
   passphraseShort,
   saveFile,
   usePoll,
@@ -26,6 +28,56 @@ const password = (value: string, set: (v: string) => void) =>
       <input id={id} type="password" autoComplete="new-password" value={value} onChange={(e) => set(e.target.value)} />
     );
   };
+
+// Letters and digits not taken for one another, 32 of them so that each random byte picks evenly.
+const readable = "abcdefghijkmnpqrstuvwxyz23456789";
+const generatedLength = 20;
+
+const generatedPassphrase = (): string =>
+  Array.from(crypto.getRandomValues(new Uint8Array(generatedLength)), (b) => readable[b % readable.length])
+    .join("")
+    .replaceAll(/.{4}(?=.)/gu, "$&-");
+
+/** SnapshotKey offers the key that opens the etcd snapshots should the appliance be lost. */
+export function SnapshotKey(): JSX.Element {
+  const ask = useStatePassphrase();
+  const [open, setOpen] = useState(false);
+  const [error, setError] = useState<string>();
+  const download = async (passphrase: string): Promise<void> => {
+    saveFile(await api.snapshotKey(passphrase), "kubehenge-snapshot-key.txt");
+  };
+  const press = async (): Promise<void> => {
+    if (ask) {
+      setOpen(true);
+      return;
+    }
+    setError(undefined);
+    try {
+      await download("");
+    } catch (err) {
+      setError(errorMessage(err));
+    }
+  };
+  return (
+    <>
+      <p className="muted">The snapshot key opens the etcd snapshots without this appliance.</p>
+      <div className="actions">
+        <button
+          type="button"
+          onClick={() => {
+            void press();
+          }}
+        >
+          Download snapshot key
+        </button>
+      </div>
+      <ErrorBox message={error} />
+      {open && (
+        <PassphraseDialog title="Snapshot key" action="Download" run={download} onClose={() => setOpen(false)} />
+      )}
+    </>
+  );
+}
 
 const nodeList = (text: string): string[] | undefined => {
   const nodes = text
@@ -174,6 +226,7 @@ export function ExportBox({
         </p>
       )}
       <ErrorBox message={error} />
+      {b.settings !== undefined && <SnapshotKey />}
       {open && <ExportDialog onClose={() => setOpen(false)} />}
     </div>
   );
@@ -181,7 +234,7 @@ export function ExportBox({
 
 function ExportDialog({ onClose }: { onClose: () => void }): JSX.Element {
   const [state, setState] = useState("");
-  const [exportPassphrase, setExportPassphrase] = useState("");
+  const [exportPassphrase, setExportPassphrase] = useState(generatedPassphrase);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const ask = useStatePassphrase();
@@ -217,7 +270,18 @@ function ExportDialog({ onClose }: { onClose: () => void }): JSX.Element {
       }
     >
       {ask && <Field label="State passphrase">{password(state, setState)}</Field>}
-      <Field label="Export passphrase">{password(exportPassphrase, setExportPassphrase)}</Field>
+      <Field label="Export passphrase" hint="The export opens only with it, so keep it.">
+        {(id) => (
+          <input
+            id={id}
+            autoComplete="off"
+            spellCheck={false}
+            value={exportPassphrase}
+            onChange={(e) => setExportPassphrase(e.target.value)}
+          />
+        )}
+      </Field>
+      <Copy key={exportPassphrase} text={exportPassphrase} label="Copy" />
       <ErrorBox message={error} />
     </Dialog>
   );
