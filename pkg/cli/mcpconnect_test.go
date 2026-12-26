@@ -606,7 +606,7 @@ func TestMCPConnectReturnsAtOnceForAnAssistant(t *testing.T) {
 		}
 	}
 	signIn("Test", f.served, func(c mcpConnection) bool { return c.Access != "" })
-	if out, err := connect("Test"); err != nil || !strings.Contains(out, "Connected.") || strings.Contains(out, authorizePath) {
+	if out, err := connect("Test"); err != nil || !strings.Contains(out, "Connected.") || strings.Contains(out, authorisePath) {
 		t.Errorf("the next run: %v: %s", err, out)
 	}
 	signIn("Old", func() string { return "" }, func(c mcpConnection) bool { return c.Failed != "" })

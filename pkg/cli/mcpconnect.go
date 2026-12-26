@@ -47,7 +47,7 @@ const (
 	proxiedPrint     = "proxied"
 	answerStop       = "stop"
 	signInEnv        = "KUBEHENGE_MCP_SIGNIN"
-	authorizePath    = "/oauth/authorize?"
+	authorisePath    = "/oauth/authorize?"
 	failedProxy      = "proxy"
 	failedOld        = "old"
 	firstRetry       = 2 * time.Second
@@ -427,7 +427,7 @@ func (b *mcpBridge) signIn(ctx context.Context) (*mcpSignIn, error) {
 	}
 	state, verifier := rand.Text(), rand.Text()+rand.Text()
 	challenge := sha256.Sum256([]byte(verifier))
-	s := &mcpSignIn{done: make(chan struct{}), link: b.base + authorizePath + url.Values{
+	s := &mcpSignIn{done: make(chan struct{}), link: b.base + authorisePath + url.Values{
 		"response_type": {codeParam}, "client_id": {clientID}, "redirect_uri": {redirect}, "state": {state},
 		"code_challenge": {base64.RawURLEncoding.EncodeToString(challenge[:])}, "code_challenge_method": {"S256"},
 	}.Encode()}
@@ -1038,7 +1038,7 @@ func signInBeside(ctx context.Context, args []string) (string, error) {
 		return "", fmt.Errorf("starting the sign-in: %w", err)
 	}
 	said, err := io.ReadAll(read)
-	if err == nil && strings.Contains(string(said), authorizePath) {
+	if err == nil && strings.Contains(string(said), authorisePath) {
 		_ = child.Process.Release()
 		return string(said), nil
 	}
