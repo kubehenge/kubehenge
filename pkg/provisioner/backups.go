@@ -744,7 +744,7 @@ func veleroSecrets(keys *corev1.Secret, creds map[string][]byte, sources []backu
 // there: what is left of clusters no longer read, and store's keys put there before the owner named
 // a Secret of their own, which would outlive their use.
 func fillVeleroNamespace(ctx context.Context, workload client.Client, secrets map[string]map[string][]byte, sources []backupSource) error {
-	if err := putVeleroSecrets(ctx, workload, secrets); err != nil {
+	if err := putSecrets(ctx, workload, VeleroNamespace, secrets); err != nil {
 		return err
 	}
 	if err := removeOldSources(ctx, workload, sources); err != nil {
@@ -760,11 +760,11 @@ func fillVeleroNamespace(ctx context.Context, workload client.Client, secrets ma
 	return nil
 }
 
-// putVeleroSecrets creates the velero namespace and puts the Secrets into it as given.
-func putVeleroSecrets(ctx context.Context, workload client.Client, secrets map[string]map[string][]byte) error {
-	ns := &corev1.Namespace{Name: VeleroNamespace}
+// putSecrets creates the namespace and puts the Secrets into it as given.
+func putSecrets(ctx context.Context, workload client.Client, namespace string, secrets map[string]map[string][]byte) error {
+	ns := &corev1.Namespace{Name: namespace}
 	if err := workload.Create(ctx, ns); err != nil && !apierrors.IsAlreadyExists(err) {
-		return fmt.Errorf("creating the velero namespace: %w", err)
+		return fmt.Errorf("creating the %s namespace: %w", namespace, err)
 	}
 	names := make([]string, 0, len(secrets))
 	for name := range secrets {
@@ -773,14 +773,14 @@ func putVeleroSecrets(ctx context.Context, workload client.Client, secrets map[s
 	slices.Sort(names)
 	for _, name := range names {
 		data := secrets[name]
-		s := &corev1.Secret{Namespace: VeleroNamespace, Name: name}
+		s := &corev1.Secret{Namespace: namespace, Name: name}
 		_, err := controllerutil.CreateOrUpdate(ctx, workload, s, func() error {
 			s.Type = corev1.SecretTypeOpaque
 			s.Data = data
 			return nil
 		})
 		if err != nil {
-			return fmt.Errorf("applying Secret %s/%s: %w", VeleroNamespace, name, err)
+			return fmt.Errorf("applying Secret %s/%s: %w", namespace, name, err)
 		}
 	}
 	return nil

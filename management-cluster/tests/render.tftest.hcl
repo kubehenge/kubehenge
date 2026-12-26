@@ -1934,6 +1934,18 @@ run "proxy_without_credentials_reaches_workload_nodes" {
   }
 }
 
+run "proxy_password_that_is_not_percent_encoded_is_refused" {
+  command = plan
+
+  variables {
+    proxy = {
+      url = "http://user:p%ss@proxy.example.com:3128"
+    }
+  }
+
+  expect_failures = [var.proxy]
+}
+
 run "proxy_reaches_every_downloader" {
   command = plan
 
@@ -1943,6 +1955,11 @@ run "proxy_reaches_every_downloader" {
       no_proxy  = "pve.example.org,192.0.2.0/24,10.244.0.0/16"
       ca_bundle = "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n"
     }
+  }
+
+  assert {
+    condition     = yamldecode(helm_release.kubehenge.values[0]).proxy.clusterDefault.url == "http://proxy.example.com:3128"
+    error_message = "workload clusters get the address without its credentials"
   }
 
   assert {

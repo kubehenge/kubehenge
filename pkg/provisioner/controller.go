@@ -598,7 +598,7 @@ func (r *Reconciler) addons(ctx context.Context, cluster *clusterv1.Cluster) (Ad
 	if addons.gitOpsFound, err = r.gitOpsState(ctx, cluster, &addons.GitOps); err != nil {
 		return addons, "", err
 	}
-	addons.viaProxy = r.resolveEgress(ctx, cluster, &addons.Egress)
+	addons.viaProxy = r.Egress.resolve(cluster, &addons.Egress)
 	addons.gitOpsFound.egress = addons.viaProxy
 	if addons.monitoringFound, err = r.monitoringCredentials(ctx, cluster, &addons.Monitoring); err != nil {
 		return addons, "", err
@@ -760,11 +760,11 @@ func (r *Reconciler) applyProxies(ctx context.Context, cluster *clusterv1.Cluste
 	addons.certManagerConflict, addons.certManagerWaiting = addonConflict{}, nil
 	addons.clusterCertManager, addons.certManagerUnread, addons.waits = false, false, nil
 	labels := proxyNamespaces(proxies)
-	labelsWait, err := r.applyNamespaceLabels(ctx, cluster, labels, addons.NamespaceLabels)
+	labelsWait, secretsWait, err := r.prepareNamespaces(ctx, cluster, proxies, addons)
 	if err != nil {
 		return false, err
 	}
-	waiting := labelsWait
+	waiting := labelsWait || secretsWait
 	if labelsWait {
 		addons.waits = namespaceLabelWaits(labels)
 	}

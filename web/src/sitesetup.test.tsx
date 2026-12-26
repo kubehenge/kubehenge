@@ -58,6 +58,16 @@ describe("the site settings in Setup", () => {
     });
   });
 
+  it("say, before saving, how many clusters a changed proxy replaces the nodes of", async () => {
+    const user = userEvent.setup({ delay: null });
+    fakeServer({
+      "POST /api/setup/site-ca-roll": { body: { inherits: 2, now: 0, windows: 0, waiting: 0, proxied: 2 } },
+    });
+    render(<Fields />);
+    await user.type(screen.getByLabelText("Proxy address"), "http://proxy.example:3128");
+    await expect(screen.findByText("Replaces nodes of 2 clusters.")).resolves.toBeInTheDocument();
+  });
+
   it("asks nothing and says nothing for text that is no certificate", async () => {
     const user = userEvent.setup({ delay: null });
     const calls = fakeServer({});

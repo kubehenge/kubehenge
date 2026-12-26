@@ -226,16 +226,13 @@ func (s *Settings) NoProxyList(proxmoxURLs ...string) []string {
 	})
 }
 
-// EgressWarnings are what the proxy settings cost the clusters, one line each: the clusters' nodes do
-// not carry the proxy's credentials, and mirrors that look internal are not among the exceptions.
+// EgressWarnings are what the proxy settings cost the clusters, one line each: mirrors that look
+// internal are not among the exceptions.
 func (s *Settings) EgressWarnings() []string {
 	if !s.Proxy.Enabled() {
 		return nil
 	}
 	var out []string
-	if s.Proxy.User != "" {
-		out = append(out, "The proxy needs credentials, so clusters reach the internet only through a cluster proxy that needs none.")
-	}
 	var addresses []string
 	for _, registry := range slices.Sorted(maps.Keys(s.RegistryMirrors)) {
 		addresses = append(addresses, s.RegistryMirrors[registry]...)

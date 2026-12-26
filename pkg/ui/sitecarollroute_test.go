@@ -62,6 +62,9 @@ func TestSiteCARollRouteCountsClustersStillTakingUpTheLastSiteCA(t *testing.T) {
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"now":0`) || !strings.Contains(rec.Body.String(), `"waiting":1`) {
 		t.Errorf("answered %d %s, want the clusters still taking up the last site CA to hold every place", rec.Code, rec.Body.String())
 	}
+	if want := fmt.Sprintf(`"proxied":%d`, provisioner.SiteRollLimit+1); !strings.Contains(rec.Body.String(), want) {
+		t.Errorf("answered %s, want every cluster without a proxy of its own counted", rec.Body.String())
+	}
 }
 
 func TestTimeZoneRouteAnswersAsTheServersTimeZoneDatabaseDoes(t *testing.T) {

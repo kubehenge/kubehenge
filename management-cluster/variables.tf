@@ -738,7 +738,7 @@ variable "workload_vm_id_range" {
 }
 
 variable "proxy" {
-  description = "The HTTP(S) proxy every download from the management side goes through: url (with credentials if it needs them), no_proxy (comma-separated hosts, domains and networks that bypass it, which has to name the Proxmox VE API host, the nodes' networks and the pod and service ranges) and ca_bundle (PEM, for a proxy that re-signs TLS). Empty strings go direct. Workload clusters without a proxy of their own send their add-ons and nodes through it, and their nodes trust ca_bundle, unless url holds credentials."
+  description = "The HTTP(S) proxy every download from the management side goes through: url (with credentials if it needs them), no_proxy (comma-separated hosts, domains and networks that bypass it, which has to name the Proxmox VE API host, the nodes' networks and the pod and service ranges) and ca_bundle (PEM, for a proxy that re-signs TLS). Empty strings go direct. Workload clusters without a proxy of their own send their add-ons and nodes through it, and their nodes trust ca_bundle. A user name and password in url go along."
   type = object({
     url       = optional(string, "")
     no_proxy  = optional(string, "")
@@ -751,6 +751,10 @@ variable "proxy" {
   validation {
     condition     = nonsensitive(var.proxy.url == "" || can(regex("^https?://[^/?#]+/?$", var.proxy.url)))
     error_message = "proxy.url is an http:// or https:// address with a host and no path."
+  }
+  validation {
+    condition     = nonsensitive(!strcontains(var.proxy.url, "@") || can(regex("^https?://([-A-Za-z0-9._~!$&'()*+,;=:@]|%[0-9A-Fa-f]{2})*@[^@/?#]+/?$", var.proxy.url)))
+    error_message = "proxy.url has a character in its user name or password that has to be percent-encoded, such as a space as %20 or a % as %25."
   }
   validation {
     condition     = nonsensitive(var.proxy.url != "" || (var.proxy.no_proxy == "" && var.proxy.ca_bundle == ""))

@@ -319,6 +319,12 @@ func (h *Hooks) GeneratePatches(ctx context.Context, req *runtimehooksv1.Generat
 		case h.Releases != nil:
 			patch, err = h.Releases.patch(ctx, item, cluster)
 		}
+		if err == nil {
+			var ops []map[string]any
+			if ops, err = h.proxyCredentials(ctx, cluster, item); err == nil {
+				patch, err = withOps(patch, ops)
+			}
+		}
 		if err != nil {
 			resp.Status, resp.Message = runtimehooksv1.ResponseStatusFailure, err.Error()
 			return

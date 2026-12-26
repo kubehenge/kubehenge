@@ -1635,6 +1635,8 @@ export interface SiteCARoll {
   opens?: string;
   /** Clusters that wait for a free place among those rolling. */
   waiting: number;
+  /** Clusters that take the management proxy. */
+  proxied?: number;
 }
 
 /** A root a host presented that the Site CA lacks. */

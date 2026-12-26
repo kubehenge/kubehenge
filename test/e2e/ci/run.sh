@@ -139,7 +139,7 @@ if [ -n "${egress}" ]; then
         [ -z "${KUBEHENGE_E2E_PROXY_CA:-}" ] || proxy_ca=$(cat "${KUBEHENGE_E2E_PROXY_CA}")
         proxy_url=${KUBEHENGE_E2E_PROXY_URL}
         if [ -n "${KUBEHENGE_E2E_PROXY_USER:-}" ]; then
-            proxy_url=http://${KUBEHENGE_E2E_PROXY_USER}:$(cat "${KUBEHENGE_E2E_PROXY_PASSWORD_FILE:?}")@${KUBEHENGE_E2E_PROXY_URL#http://}
+            proxy_url=http://${KUBEHENGE_E2E_PROXY_USER}:$(jq -rRs '@uri' "${KUBEHENGE_E2E_PROXY_PASSWORD_FILE:?}")@${KUBEHENGE_E2E_PROXY_URL#http://}
         fi
         TF_VAR_proxy=$(jq -cn --arg u "${proxy_url}" --arg n "${KUBEHENGE_E2E_NO_PROXY:?}" --arg ca "${proxy_ca}" \
             '{url: $u, no_proxy: $n, ca_bundle: $ca}')

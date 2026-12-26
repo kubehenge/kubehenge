@@ -10,16 +10,19 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/appliance"
 )
 
-func TestPrintSettingsWarnsOfAProxyWithCredentials(t *testing.T) {
+func TestPrintSettingsWarnsOfAMirrorBehindTheProxy(t *testing.T) {
 	t.Parallel()
 	cmd := &cobra.Command{}
 	var out bytes.Buffer
 	cmd.SetOut(&out)
-	s := &appliance.Settings{Proxy: &appliance.Proxy{URL: "http://proxy.example.org:3128", User: "u", PasswordSet: true}}
+	s := &appliance.Settings{
+		Proxy:         &appliance.Proxy{URL: "http://proxy.example.org:3128"},
+		ReleaseMirror: &appliance.ReleaseMirror{URL: "https://10.1.1.1/releases"},
+	}
 	if err := printSettings(cmd, s); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(out.String(), "Warning: The proxy needs credentials, so clusters reach the internet only through a cluster proxy that needs none.") {
+	if !strings.Contains(out.String(), "Warning: ") || !strings.Contains(out.String(), "10.1.1.1") {
 		t.Errorf("no warning in\n%s", out.String())
 	}
 }
