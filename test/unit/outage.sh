@@ -1,7 +1,7 @@
 #!/bin/sh
 # Unit test of test/e2e/ci/outage.sh, which tells a test that an outside outage ended, a registry
 # or a download host answering 5xx, from one that failed on its own: only the last "Error:" block of
-# the log counts.
+# the log, an image pull that timed out and Talos's etcd left Failed on a pull count.
 #
 #   test/unit/outage.sh
 set -eu
@@ -78,6 +78,33 @@ check "an earlier outage, a later test failure" test "${chart}
 Error: expected 3 replicas, got 2"
 check "an outage the test went on from, only a lowercase error after" outage "${chart}
 error: error from server (NotFound): namespaces \"headlamp\" not found"
+
+# etcd as a lane applying the module left it, in OpenTofu's warning.
+etcd='Warning: failed checks
+
+etcd to be healthy: 1 error occurred:
+	* 172.20.99.11: service "etcd" not in expected state "Running": current
+state [Failed] Failed to run pre stage: failed to pull image
+"registry.k8s.io/etcd:v3.7.4": 1 error(s) occurred:
+	image verification failed: no valid signature found: bundle tag not found'
+check "etcd's signature lookup answered 429" outage "${etcd}
+failed to resolve .sig tag
+unexpected status from HEAD request to
+https://us-central1-docker.pkg.dev/v2/k8s-artifacts-prod/images/etcd/manifests/sha256-47d2.sig:
+429 Too Many Requests
+
+
+
+Error: error waiting for cluster health
+
+context deadline exceeded"
+check "etcd's image refused for its signature" test "${etcd}
+
+
+
+Error: error waiting for cluster health
+
+context deadline exceeded"
 
 rm -f "${log}"
 code=0
