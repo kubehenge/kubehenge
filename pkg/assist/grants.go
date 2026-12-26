@@ -410,6 +410,7 @@ func (s *Store) NewKey(ctx context.Context, id string) (string, error) {
 	return key, err
 }
 
+// SetClient names the OAuth client that holds a grant.
 func (s *Store) SetClient(ctx context.Context, id, client string) error {
 	return s.edit(ctx, id, func(r *record) { r.Client = client })
 }

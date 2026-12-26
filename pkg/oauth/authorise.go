@@ -233,10 +233,10 @@ func (s *Server) authorise(w http.ResponseWriter, r *http.Request) {
 		if failure == errTarget {
 			params.Set("error_description", useAddress(p.issuer))
 		}
-		http.Redirect(w, r, redirected(p, params), http.StatusFound) //nolint:gosec // a registered address
+		http.Redirect(w, r, redirected(p, params), http.StatusFound)
 		return
 	}
-	http.Redirect(w, r, p.issuer+ConsentPath+"?request="+id, http.StatusFound)
+	http.Redirect(w, r, p.issuer+ConsentPath+"?request="+id, http.StatusFound) //nolint:gosec // one of the certificate's names
 }
 
 // useAddress is what a refused address is told.

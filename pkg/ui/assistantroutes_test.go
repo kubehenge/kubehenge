@@ -29,6 +29,7 @@ func assisting(t *testing.T) (*harness, *browser) {
 	h.server.PublicURL = "https://kubehenge.example"
 	b := h.browser()
 	b.signIn("admin@pve")
+	h.server.finishing.Wait()
 	return h, b
 }
 

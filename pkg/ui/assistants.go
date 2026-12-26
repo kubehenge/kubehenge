@@ -308,6 +308,8 @@ func (s *Server) deleteUnheld(ctx context.Context, u user, owner string) error {
 	return nil
 }
 
+const tokenSuffixBytes = 8
+
 // sweepSoon sweeps after a sign-in without making it wait.
 func (s *Server) sweepSoon(ctx context.Context, ticket *pve.Ticket) {
 	s.finishing.Go(func() {
@@ -372,7 +374,7 @@ func (s *Server) addGrant(ctx context.Context, u user, req *grantRequest, made a
 		if err != nil {
 			return none, "", err //nolint:wrapcheck // the store's error says it
 		}
-		suffix := make([]byte, 8)
+		suffix := make([]byte, tokenSuffixBytes)
 		_, _ = rand.Read(suffix) // crypto/rand.Read never fails
 		name := assistantTokenPrefix + mark + "-" + hex.EncodeToString(suffix)
 		id, secret, err := s.Accounts.CreateToken(ctx, u.ticket, owner, name, "Kubehenge assistant: "+req.Name, 0, false)

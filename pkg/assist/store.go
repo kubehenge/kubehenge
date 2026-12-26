@@ -204,7 +204,7 @@ func (s *Store) change(ctx context.Context, edit func(*contents) (effect, error)
 // what a failed write left out.
 func (s *Store) load(ctx context.Context) error {
 	if s.state == nil {
-		if err := s.start(ctx); err != nil {
+		if err := s.readAndCheck(ctx); err != nil {
 			return err
 		}
 	}
@@ -231,8 +231,8 @@ func (s *Store) kept(ctx context.Context) (uint64, error) {
 	return n, nil
 }
 
-// start reads the file and holds it against the counter. An unread counter stops no grant.
-func (s *Store) start(ctx context.Context) error {
+// readAndCheck reads the file and holds it against the counter. An unread counter stops no grant.
+func (s *Store) readAndCheck(ctx context.Context) error {
 	kept, unread := s.kept(ctx)
 	c, why, err := s.fromDisk(kept)
 	if err != nil {
@@ -262,7 +262,7 @@ func (s *Store) start(ctx context.Context) error {
 	}
 	if unread != nil {
 		s.unsaved, s.failed = true, s.now()
-		return nil
+		return nil //nolint:nilerr // an unread counter stops no grant
 	}
 	s.check(kept)
 	if c.Counter > kept {
