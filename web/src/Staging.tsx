@@ -250,6 +250,9 @@ function planWarnings(warnings: string[], checks: Check[]): string[] {
   if (checks.some((ch) => ch.what === "Pods" && ch.text.endsWith("would be refused"))) {
     said.push("Pods: ");
   }
+  if (checks.some((ch) => ch.what === "Pods")) {
+    said.push("Running pods were not checked");
+  }
   return warnings.filter((w) => !said.some((start) => w.startsWith(start)));
 }
 
