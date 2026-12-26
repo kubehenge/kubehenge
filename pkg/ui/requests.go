@@ -81,11 +81,11 @@ func (s *Server) AskChange(ctx context.Context, grantID, action string, args *as
 	if err != nil {
 		return none, err
 	}
-	p, secret, no := s.previewReplay(ctx, u, action, &rep)
+	p, secrets, no := s.previewReplay(ctx, u, action, &rep)
 	if no != nil {
 		return none, errors.New(no.Message)
 	}
-	d := s.decide(ctx, u, grant, action, p, secret)
+	d := s.decide(ctx, u, grant, action, p, secrets)
 	if d.Verdict == assist.Refuse {
 		return none, errors.New(d.Reason)
 	}
@@ -95,7 +95,7 @@ func (s *Server) AskChange(ctx context.Context, grantID, action string, args *as
 	}
 	q, added, err := store.Submit(ctx, &assist.Request{
 		Grant: grant.ID, Action: action, Args: canonical, Reason: reason, Clusters: p.clusters(),
-		Preview: raw, Digest: digest, NeedsSecret: secret, State: stage(d.Verdict),
+		Preview: raw, Digest: digest, Secrets: secrets, State: stage(d.Verdict),
 	})
 	switch {
 	case err != nil:
@@ -216,9 +216,9 @@ func (s *Server) kubeUser(ctx context.Context, u user) (user, error) {
 }
 
 // decide reads the read-only marks and asks the policy.
-func (s *Server) decide(ctx context.Context, u user, g *assist.Grant, action string, p *preview, secret bool) assist.Decision {
+func (s *Server) decide(ctx context.Context, u user, g *assist.Grant, action string, p *preview, secrets []string) assist.Decision {
 	clusters := p.clusters()
-	facts := &assist.Facts{Loses: !p.oneWorker && len(p.Lost) > 0, NeedsSecret: secret, Clusters: clusters}
+	facts := &assist.Facts{Loses: !p.oneWorker && len(p.Lost) > 0, NeedsSecret: len(secrets) > 0, Clusters: clusters}
 	if i := slices.IndexFunc(p.Warnings, func(w previewWarning) bool { return w.Stops }); i >= 0 {
 		facts.Warning = p.Warnings[i].Text
 	}
@@ -325,7 +325,7 @@ func (s *Server) perform(ctx context.Context, store *assist.Store, q *assist.Req
 	}
 	due := approved || !q.RunsAt.IsZero()
 	busy := &assist.Later{Why: "the cluster is busy", Keep: true}
-	p, secret, no := s.previewReplay(ctx, u, q.Action, &rep)
+	p, secrets, no := s.previewReplay(ctx, u, q.Action, &rep)
 	if no != nil {
 		switch {
 		case due && clusterBusy(ctx, u, q.Clusters):
@@ -339,16 +339,16 @@ func (s *Server) perform(ctx context.Context, store *assist.Store, q *assist.Req
 	if err != nil {
 		return assist.Outdated, err.Error(), nil
 	}
-	if digest != q.Digest || secret != q.NeedsSecret {
+	if digest != q.Digest || !slices.Equal(secrets, q.Secrets) {
 		return assist.Waiting, "", &assist.Later{
-			Why: "what this does has changed", Preview: raw, Digest: digest, NeedsSecret: secret, Clusters: p.clusters(),
+			Why: "what this does has changed", Preview: raw, Digest: digest, Secrets: secrets, Clusters: p.clusters(),
 		}
 	}
 	grant, err := store.Grant(ctx, q.Grant)
 	if err != nil {
 		return assist.Cancelled, err.Error(), nil
 	}
-	switch d := s.decide(ctx, u, grant, q.Action, p, secret); {
+	switch d := s.decide(ctx, u, grant, q.Action, p, secrets); {
 	case d.Verdict == assist.Refuse:
 		return assist.Cancelled, d.Reason, nil
 	case !approved && d.Verdict != assist.Run && (q.RunsAt.IsZero() || d.Verdict != assist.Delay):
@@ -465,12 +465,12 @@ type applianceVersion struct {
 	Version string `json:"version"`
 }
 
-// previewReplay runs the preview of the route a call replays, and says whether the change needs a
-// secret a person has to enter.
-func (s *Server) previewReplay(ctx context.Context, u user, action string, rep *assist.Replay) (*preview, bool, *previewRefusal) {
+// previewReplay runs the preview of the route a call replays, and names the secrets a person has to
+// enter for it.
+func (s *Server) previewReplay(ctx context.Context, u user, action string, rep *assist.Replay) (*preview, []string, *previewRefusal) {
 	key := client.ObjectKey{Namespace: rep.Values["namespace"], Name: rep.Values["name"]}
 	if u.kube == nil && (key.Namespace != "" || rep.Route == "POST /api/clusters") {
-		return nil, false, &previewRefusal{Status: http.StatusServiceUnavailable, Message: "the management cluster is not set up yet"}
+		return nil, nil, &previewRefusal{Status: http.StatusServiceUnavailable, Message: "the management cluster is not set up yet"}
 	}
 	machine := rep.Values["machine"]
 	var p *preview
@@ -516,13 +516,13 @@ func (s *Server) previewReplay(ctx context.Context, u user, action string, rep *
 		return s.previewData(ctx, u, key, rep)
 	}
 	if no != nil {
-		return nil, false, no
+		return nil, nil, no
 	}
-	return p, false, nil
+	return p, nil, nil
 }
 
 // previewData previews the backups, snapshots and restores, and hands on what acts on no one cluster.
-func (s *Server) previewData(ctx context.Context, u user, key client.ObjectKey, rep *assist.Replay) (*preview, bool, *previewRefusal) {
+func (s *Server) previewData(ctx context.Context, u user, key client.ObjectKey, rep *assist.Replay) (*preview, []string, *previewRefusal) {
 	var p *preview
 	var no *previewRefusal
 	switch rep.Route {
@@ -550,18 +550,17 @@ func (s *Server) previewData(ctx context.Context, u user, key client.ObjectKey, 
 		return s.previewAppliance(ctx, u, rep)
 	}
 	if no != nil {
-		return nil, false, no
+		return nil, nil, no
 	}
-	return p, false, nil
+	return p, nil, nil
 }
 
 // previewAppliance previews the routes that act on no one cluster.
-func (s *Server) previewAppliance(ctx context.Context, u user, rep *assist.Replay) (*preview, bool, *previewRefusal) {
+func (s *Server) previewAppliance(ctx context.Context, u user, rep *assist.Replay) (*preview, []string, *previewRefusal) {
 	version := rep.Values["version"]
 	vmid, _ := strconv.Atoi(rep.Values["vmid"]) // the replay writes it from a number
 	var p *preview
 	var no *previewRefusal
-	secret := false
 	switch rep.Route {
 	case "POST /api/notifications/test":
 		p, no = s.previewTestNotifications(ctx, u)
@@ -588,7 +587,7 @@ func (s *Server) previewAppliance(ctx context.Context, u user, rep *assist.Repla
 			return s.previewUpgradeSettings(ctx, u, *req)
 		})
 	case "POST /api/setup":
-		p, secret, no = s.previewSetup(ctx, u, rep)
+		p, no = s.previewSetup(ctx, u, rep)
 	case "POST /api/templates":
 		p, no = withSettings(rep.Body, func(req *templateRequest) (*preview, *previewRefusal) {
 			return s.previewBuildTemplate(ctx, u, req)
@@ -603,9 +602,9 @@ func (s *Server) previewAppliance(ctx context.Context, u user, rep *assist.Repla
 		no = &previewRefusal{Status: http.StatusNotFound, Message: "this change has no preview"}
 	}
 	if no != nil {
-		return nil, false, no
+		return nil, nil, no
 	}
-	return p, secret, nil
+	return p, nil, nil
 }
 
 // withSettings reads a change's settings and previews them.
@@ -617,44 +616,42 @@ func withSettings[T any](body json.RawMessage, then func(*T) (*preview, *preview
 	return then(&req)
 }
 
-// previewSetup previews a change of the management cluster's settings, and whether it holds a secret.
-func (s *Server) previewSetup(ctx context.Context, u user, rep *assist.Replay) (*preview, bool, *previewRefusal) {
+// previewSetup previews a change of the management cluster's settings.
+func (s *Server) previewSetup(ctx context.Context, u user, rep *assist.Replay) (*preview, *previewRefusal) {
 	var req struct {
 		Settings appliance.Settings `json:"settings"`
 	}
 	if no := readSettings(rep.Body, &req); no != nil {
-		return nil, false, no
+		return nil, no
 	}
-	secret, no := holdsSecret(&req.Settings)
-	if no != nil {
-		return nil, false, no
+	if no := holdsSecret(&req.Settings); no != nil {
+		return nil, no
 	}
 	if s.Appliance != nil {
 		rep.Stamp = s.Appliance.SettingsStamp()
 	}
-	p, no := s.previewManagementChange(ctx, u, &req.Settings)
-	return p, secret, no
+	return s.previewManagementChange(ctx, u, &req.Settings)
 }
 
 // holdsSecret refuses settings that carry a secret, which no tool takes.
-func holdsSecret(settings *appliance.Settings) (bool, *previewRefusal) {
+func holdsSecret(settings *appliance.Settings) *previewRefusal {
 	given, err := json.Marshal(settings)
 	if err == nil {
 		var shown []byte
 		if shown, err = json.Marshal(settings.Redacted()); err == nil && bytes.Equal(given, shown) {
-			return false, nil
+			return nil
 		}
 	}
-	return true, &previewRefusal{Status: http.StatusUnprocessableEntity, Message: errNeedsSecret.Error()}
+	return &previewRefusal{Status: http.StatusUnprocessableEntity, Message: errNeedsSecret.Error()}
 }
 
-// classified adds what a cluster's change does, all of it of one action, and tells whether it holds
-// a secret.
-func (p *preview) classified(changes []assist.Change, action string) (bool, *previewRefusal) {
-	secret := false
+// classified adds what a cluster's change does, all of it of one action, and names the secrets it
+// takes.
+func (p *preview) classified(changes []assist.Change, action string) ([]string, *previewRefusal) {
+	var secrets []string
 	for _, c := range changes {
 		if c.Action != action {
-			return false, &previewRefusal{Status: http.StatusConflict, Message: "this is " + c.Action + ": call that tool"}
+			return nil, &previewRefusal{Status: http.StatusConflict, Message: "this is " + c.Action + ": call that tool"}
 		}
 		p.change(c.Field, c.Old, c.New)
 		if c.Lost {
@@ -663,17 +660,20 @@ func (p *preview) classified(changes []assist.Change, action string) (bool, *pre
 		if c.Weaker {
 			p.note(warnGuardWeaker, c.Field+" is weaker")
 		}
-		secret = secret || c.Credential
+		if c.Credential {
+			secrets = append(secrets, c.Field)
+		}
 	}
-	return secret, nil
+	slices.Sort(secrets)
+	return secrets, nil
 }
 
 // previewChangeCluster previews a change of a cluster's settings, and refuses one that is another
 // tool's by what it does to the objects.
-func (s *Server) previewChangeCluster(ctx context.Context, u user, key client.ObjectKey, action string, body json.RawMessage) (*preview, bool, *previewRefusal) {
+func (s *Server) previewChangeCluster(ctx context.Context, u user, key client.ObjectKey, action string, body json.RawMessage) (*preview, []string, *previewRefusal) {
 	var req changeRequest
 	if no := readSettings(body, &req); no != nil {
-		return nil, false, no
+		return nil, nil, no
 	}
 	var ch *changed
 	class := &clusterv1.ClusterClass{}
@@ -695,18 +695,18 @@ func (s *Server) previewChangeCluster(ctx context.Context, u user, key client.Ob
 		return true
 	})
 	if no != nil {
-		return nil, false, no
+		return nil, nil, no
 	}
 	p := &preview{generation: ch.before.Generation}
 	s.previewCluster(ctx, u, p, ch.before)
 	p.read(kindClusterClass, class)
 	changes := assist.Classify(ch.before, ch.c, class, s.siteMirrors()...)
 	if len(changes) == 0 {
-		return nil, false, &previewRefusal{Status: http.StatusConflict, Message: "nothing would change"}
+		return nil, nil, &previewRefusal{Status: http.StatusConflict, Message: "nothing would change"}
 	}
-	secret, no := p.classified(changes, action)
+	secrets, no := p.classified(changes, action)
 	if no != nil {
-		return nil, false, no
+		return nil, nil, no
 	}
 	if provisioner.RemovesEveryWorker(ch.before, ch.c) {
 		p.note(warnEveryWorker, provisioner.NoWorkersLeft)
@@ -719,7 +719,7 @@ func (s *Server) previewChangeCluster(ctx context.Context, u user, key client.Ob
 		}
 	}
 	p, no = p.done()
-	return p, secret, no
+	return p, secrets, no
 }
 
 type requestView struct {
@@ -730,6 +730,8 @@ type requestView struct {
 	Confirm string `json:"confirm,omitempty"`
 	// Input is every value the assistant wrote that will run.
 	Input []assist.Input `json:"input,omitempty"`
+	// Once is a new API token, answered to the approver this one time and never stored.
+	Once string `json:"once,omitempty"`
 }
 
 func actionTitle(name string) string {
@@ -882,6 +884,10 @@ type decisionRequest struct {
 	Note    string `json:"note"`
 	// Digest names the preview the approver saw.
 	Digest string `json:"digest"`
+	// Answers are what the approver chose on the card, by the name after "answers.".
+	Answers map[string]string `json:"answers,omitempty"`
+	// Secrets are the values of the request's secrets, used once and never stored.
+	Secrets map[string]string `json:"secrets,omitempty"`
 }
 
 func (s *Server) approveRequest(w http.ResponseWriter, r *http.Request, u user) {
@@ -902,7 +908,7 @@ func (s *Server) approveRequest(w http.ResponseWriter, r *http.Request, u user) 
 		s.requestError(w, r, assist.ErrNotWaiting)
 	case req.Digest != "" && req.Digest != q.Digest:
 		writeJSON(w, http.StatusOK, v)
-	case q.NeedsSecret:
+	case len(q.Secrets) > 0:
 		writeError(w, http.StatusConflict, errNeedsSecret.Error())
 	case v.Confirm != "" && req.Confirm != v.Confirm:
 		writeError(w, http.StatusUnprocessableEntity, fmt.Sprintf("confirm with %q", v.Confirm))

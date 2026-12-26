@@ -84,7 +84,7 @@ func demoWaitingRequests() []demoRequest {
 			reason: "The payment workers ran out of memory twice last night.",
 		},
 		{
-			grant: demoOpsGrant, action: "change_management_cluster", ago: demoSecretAgo, secret: true,
+			grant: demoOpsGrant, action: "change_management_cluster", ago: demoSecretAgo, secrets: []string{"proxmox.token"},
 			args:   assist.Args{Body: []byte(`{"tokenId":"kubehenge@pve!capmox-2"}`)},
 			reason: "The Proxmox VE token is due for rotation this week.", preview: rotate,
 		},

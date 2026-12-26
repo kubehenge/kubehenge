@@ -28,6 +28,8 @@ type Args struct {
 	Step string `json:"step,omitempty"`
 	// Body holds the settings of the change.
 	Body json.RawMessage `json:"body,omitempty"`
+	// Answers are the person's answers, by the name after "answers.".
+	Answers map[string]string `json:"answers,omitempty"`
 }
 
 // Replay is a tool call as the request the interface's pages would send.

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -62,14 +63,17 @@ type Request struct {
 	// Args is the call's canonical arguments, which tell one change from another.
 	Args json.RawMessage `json:"args"`
 	// Reason is the assistant's own words.
-	Reason      string          `json:"reason,omitempty"`
-	Clusters    []string        `json:"clusters,omitempty"`
-	Preview     json.RawMessage `json:"preview"`
-	Digest      string          `json:"digest"`
-	NeedsSecret bool            `json:"needsSecret,omitempty"`
-	State       RequestState    `json:"state"`
-	Created     time.Time       `json:"created"`
-	Finished    time.Time       `json:"finished,omitzero"`
+	Reason   string          `json:"reason,omitempty"`
+	Clusters []string        `json:"clusters,omitempty"`
+	Preview  json.RawMessage `json:"preview"`
+	Digest   string          `json:"digest"`
+	// Answers are the person's answers the assistant passed on or the approver gave.
+	Answers map[string]string `json:"answers,omitempty"`
+	// Secrets names what only the approver enters.
+	Secrets  []string     `json:"secrets,omitempty"`
+	State    RequestState `json:"state"`
+	Created  time.Time    `json:"created"`
+	Finished time.Time    `json:"finished,omitzero"`
 	// Loses marks a change that takes something and runs on its own at RunsAt.
 	Loses  bool      `json:"loses,omitempty"`
 	RunsAt time.Time `json:"runsAt,omitzero"`
@@ -92,7 +96,8 @@ func (r *Request) Open() bool { return r.pending() || r.State == Acting }
 func (r *Request) clone() Request {
 	c := *r
 	c.Args, c.Preview = slices.Clone(r.Args), slices.Clone(r.Preview)
-	c.Clusters = slices.Clone(r.Clusters)
+	c.Clusters, c.Secrets = slices.Clone(r.Clusters), slices.Clone(r.Secrets)
+	c.Answers = maps.Clone(r.Answers)
 	return c
 }
 
@@ -274,10 +279,10 @@ type Later struct {
 	// Keep holds on to the approval, or to the delay of a request nobody approved.
 	Keep bool
 	// Preview replaces the request's own when what would happen has changed.
-	Preview     json.RawMessage
-	Digest      string
-	NeedsSecret bool
-	Clusters    []string
+	Preview  json.RawMessage
+	Digest   string
+	Secrets  []string
+	Clusters []string
 }
 
 // Postpone puts a claimed request back, or cancels it if stopped meanwhile.
@@ -289,7 +294,7 @@ func (s *Store) Postpone(ctx context.Context, id string, l *Later) (Request, err
 			return
 		}
 		if l.Preview != nil {
-			r.Preview, r.Digest, r.NeedsSecret, r.Clusters = l.Preview, l.Digest, l.NeedsSecret, l.Clusters
+			r.Preview, r.Digest, r.Secrets, r.Clusters = l.Preview, l.Digest, l.Secrets, l.Clusters
 		}
 		switch {
 		case !l.Keep:
