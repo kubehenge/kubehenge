@@ -189,6 +189,8 @@ func (s *Server) headlampSameOrigin(r *http.Request) bool {
 	return r.Header.Get("Sec-Fetch-Site") == "same-origin"
 }
 
+const httpsPort = 443
+
 // headlampPublicOrigin is Headlamp's origin at the public address, which a proxy that rewrites Host
 // hides from the request. Empty without one.
 func (s *Server) headlampPublicOrigin() string {
@@ -197,8 +199,8 @@ func (s *Server) headlampPublicOrigin() string {
 		return ""
 	}
 	host := net.JoinHostPort(public.Hostname(), strconv.Itoa(s.Headlamp.Port))
-	if s.Headlamp.Port == 443 {
-		host = strings.TrimSuffix(host, ":443")
+	if s.Headlamp.Port == httpsPort {
+		host = strings.TrimSuffix(host, ":"+strconv.Itoa(httpsPort))
 	}
 	return "https://" + host
 }
@@ -389,7 +391,7 @@ func (s *Server) interfaceURL(r *http.Request) string {
 	} else if !hostName.MatchString(host) {
 		host = "localhost"
 	}
-	if p := s.Headlamp.InterfacePort; p != 0 && p != 443 {
+	if p := s.Headlamp.InterfacePort; p != 0 && p != httpsPort {
 		host += ":" + strconv.Itoa(p)
 	}
 	return (&url.URL{Scheme: schemeHTTPS, Host: host, Path: "/"}).String()

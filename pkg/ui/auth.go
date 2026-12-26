@@ -410,7 +410,9 @@ func (l *limiter) reserve(counts ...count) (func(wrong, right bool), time.Durati
 
 // holdOff is the wait after the over'th failure beyond those allowed: 1 s, doubling to a minute.
 func holdOff(over int) time.Duration {
-	return min(time.Second<<min(over, 6), time.Minute)
+	// Enough doublings to pass a minute, and few enough not to overflow.
+	const doublings = 6
+	return min(time.Second<<min(over, doublings), time.Minute)
 }
 
 // clear forgets the failures of each count that was waiting and clears. l.mu is held.

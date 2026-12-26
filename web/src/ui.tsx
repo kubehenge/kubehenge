@@ -876,13 +876,15 @@ export function ErrorBox({
   );
 }
 
-const waitPattern = /in (\d+) s\b/u;
+const waitPattern = /in (?<seconds>\d+) s\b/u;
 
 // CountedError is ErrorText that counts down the seconds a refusal asks to wait.
 function CountedError({ message }: { message: string }): JSX.Element {
   const [passed, setPassed] = useState(0);
   useEffect(() => {
-    const timer = waitPattern.test(message) ? window.setInterval(() => setPassed((p) => p + 1), 1000) : undefined;
+    const timer = waitPattern.test(message)
+      ? window.setInterval(() => setPassed((p) => p + 1), msPerSecond)
+      : undefined;
     return () => window.clearInterval(timer);
   }, [message]);
   const counted = message.replace(waitPattern, (_, s: string) =>

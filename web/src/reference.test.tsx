@@ -79,9 +79,13 @@ describe("error references", () => {
     vi.useFakeTimers();
     render(<ErrorBox message="too many failed sign-ins. Try again in 2 s" />);
     const box = screen.getByRole("alert");
-    act(() => vi.advanceTimersByTime(1000));
+    act(() => {
+      vi.advanceTimersByTime(1000);
+    });
     expect(box).toHaveTextContent("Try again in 1 s.");
-    act(() => vi.advanceTimersByTime(1000));
+    act(() => {
+      vi.advanceTimersByTime(1000);
+    });
     expect(box).toHaveTextContent("Try again now.");
     vi.useRealTimers();
   });

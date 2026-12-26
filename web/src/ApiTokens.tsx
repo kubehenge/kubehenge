@@ -28,7 +28,7 @@ export const loginLine = (token: CreatedApiToken): string =>
 /** ApiTokens lists the signed-in user's own Proxmox VE API tokens, makes new ones and revokes them. */
 export function ApiTokens({ embedded = false }: { embedded?: boolean }): JSX.Element {
   const read = usePoll(api.apiTokens, pollIdle);
-  const [creating, setCreating] = useState(false);
+  const [creating, setCreating] = useState<number>();
   const [made, setMade] = useState<CreatedApiToken>();
   const [revoking, setRevoking] = useState<ApiToken>();
   const Frame = embedded ? Fragment : PageFrame;
@@ -87,7 +87,7 @@ export function ApiTokens({ embedded = false }: { embedded?: boolean }): JSX.Ele
                     type="button"
                     className="primary"
                     disabled={filled(data.readOnly)}
-                    onClick={() => setCreating(true)}
+                    onClick={() => setCreating(Date.now())}
                   >
                     Create token…
                   </button>
@@ -98,11 +98,12 @@ export function ApiTokens({ embedded = false }: { embedded?: boolean }): JSX.Ele
           </ReadSection>
         </div>
       </section>
-      {creating && (
+      {creating !== undefined && (
         <CreateDialog
-          onClose={() => setCreating(false)}
+          opened={creating}
+          onClose={() => setCreating(undefined)}
           onMade={(t) => {
-            setCreating(false);
+            setCreating(undefined);
             setMade(t);
             void read.reload();
           }}
@@ -137,7 +138,15 @@ function PageFrame({ children }: { children: ReactNode }): JSX.Element {
   );
 }
 
-function CreateDialog({ onClose, onMade }: { onClose: () => void; onMade: (t: CreatedApiToken) => void }): JSX.Element {
+function CreateDialog({
+  opened,
+  onClose,
+  onMade,
+}: {
+  opened: number;
+  onClose: () => void;
+  onMade: (t: CreatedApiToken) => void;
+}): JSX.Element {
   const [name, setName] = useState("");
   const [days, setDays] = useState("365");
   const [comment, setComment] = useState("");
@@ -187,7 +196,7 @@ function CreateDialog({ onClose, onMade }: { onClose: () => void; onMade: (t: Cr
       </Field>
       <Field
         label="Expires in days"
-        hint={expire > 0 && problems.days === undefined ? `Until ${dateOnly(Date.now() + expire * dayMs)}` : undefined}
+        hint={expire > 0 && problems.days === undefined ? `Until ${dateOnly(opened + expire * dayMs)}` : undefined}
         error={problems.days}
       >
         {(id) => (
