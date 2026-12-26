@@ -32,6 +32,8 @@
 - **Management cluster apply:** it names a node that keeps refusing a host's certificate while it still runs, not only after it fails.
 - **Template builds:** each ISO upload carries its SHA-256, so Proxmox VE checks the file. A missing import storage error now says what to do.
 - **Account:** the account controls are in a menu behind your user name.
+- **Add-ons:** clusters get Headlamp 0.47.0, kube-vip v1.3.3, Grafana 13.4.1 and Proxmox cloud controller manager v0.16.2, with newer Argo CD, Loki, monitoring, Traefik and CSI plugin charts.
+- **Appliance:** it runs OpenTofu 1.13.13.
 
 ### Fixed
 
