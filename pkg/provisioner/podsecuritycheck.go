@@ -88,7 +88,7 @@ reading:
 		if page.Continue == "" {
 			return out, nil
 		}
-		if read >= podCheckListLimit || ctx.Err() != nil {
+		if read >= podCheckListLimit {
 			break
 		}
 	}
