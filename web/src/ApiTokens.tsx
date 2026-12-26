@@ -1,6 +1,7 @@
 import { Fragment, useState, type JSX, type ReactNode } from "react";
 
 import { api } from "./api";
+import { docsHome } from "./cluster-paths";
 import type { ApiToken, CreatedApiToken } from "./types";
 import {
   Copy,
@@ -192,7 +193,15 @@ function CreateDialog({ onClose, onMade }: { onClose: () => void; onMade: (t: Cr
       <label className="check">
         <input type="checkbox" checked={separate} onChange={(e) => setSeparate(e.target.checked)} /> Separate privileges
       </label>
-      {separate && <p className="muted">Starts with no rights. Grant them in Proxmox VE.</p>}
+      {separate && (
+        <p className="muted">
+          Starts with no rights. Grant{" "}
+          <a href={`${docsHome}/clusters#who-may-do-what`} target="_blank" rel="noreferrer">
+            the privileges needed
+          </a>{" "}
+          under Datacenter, Permissions.
+        </p>
+      )}
       <ErrorBox message={error} />
     </Dialog>
   );

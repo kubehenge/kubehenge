@@ -51,10 +51,10 @@ Without `VM.Allocate` on the workload pool, **Create cluster** is off and says s
 
 | Field | What it is |
 | --- | --- |
-| Start from | Once there is a cluster: the cluster to copy settings from, or **Defaults**, which is chosen until another is. The later steps say **Copied from** that cluster. It copies the distribution, node OS, node counts and sizes, bridge, VLAN, MTU, queues, prefix length, gateway, DNS servers, load balancer, pod network and storage. It also copies placement, Proxmox VE HA, HA rule labels, Headlamp, monitoring, logs, Pod Security, CIS hardening, Istio, Rancher registration and identity providers. Everything else starts at its default. Choosing another cluster keeps the name and the namespace. It keeps the Kubernetes version too where the distribution stays the same. |
+| Start from | Once there is a cluster: the cluster to copy settings from, or **Defaults**, which is chosen until another is. **Clone…** on a cluster's **More** menu, or on its row in the cluster list, opens the wizard with that cluster chosen. The later steps say **Copied from** that cluster. It copies the distribution, node OS, node counts and sizes, bridge, VLAN, MTU, queues, prefix length, gateway, DNS servers, load balancer, pod network and storage. It also copies placement, Proxmox VE HA, HA rule labels, Headlamp, monitoring, logs, Pod Security, CIS hardening, Istio, Rancher registration and identity providers. Everything else starts at its default. Choosing another cluster keeps the name and the namespace. It keeps the Kubernetes version too where the distribution stays the same. |
 | Namespace | The namespace in the management cluster the cluster goes to, `clusters` unless another is chosen. Beside the [namespaces the interface manages](#more-namespaces-for-clusters) it offers **New namespace**, with a name field, which is made when the cluster is created. |
 | Name | Lowercase letters, digits and dashes, starting with a letter and ending with a letter or digit, at most 40 characters. It also names the cluster's Proxmox VE pool, and starts the names of its VMs and nodes ([below](#node-names)). |
-| Distribution | kubeadm, RKE2, k3s or Talos: one per ClusterClass in the management cluster. A distribution without a VM template in the template pool says so. Its clusters cannot be created until an administrator builds one ([templates.md](templates.md)). Where cluster creators may have missing templates built, **Build template** does it from the wizard. |
+| Distribution | kubeadm, RKE2, k3s or Talos: one per ClusterClass in the management cluster. Talos, which the management cluster runs on too, is chosen until another is, once it has a VM template. A distribution without a VM template in the template pool says so. Its clusters cannot be created until an administrator builds one ([templates.md](templates.md)). Where cluster creators may have missing templates built, **Build template** does it from the wizard. |
 | Node OS | For kubeadm, RKE2 and k3s: the operating system of the nodes, AlmaLinux 10 unless another is chosen ([templates.md](templates.md#node-oses)). One not released yet is shown but cannot be chosen. One without a template on the distribution says so. For RKE2, each node OS is also offered in [FIPS mode](templates.md#fips-mode). A Talos cluster's nodes run Talos, so there is none to choose. |
 | Talos release | For Talos only: the release the nodes run, among those the template pool has a template of, the newest chosen first. The newest release of each minor version the Talos Image Factory builds is listed too, marked as having no template yet. Where cluster creators may have missing templates built, one of those can be asked for here. Later releases are an upgrade away ([below](#talos-upgrades)). |
 | Kubernetes version | For RKE2 and k3s: the newest release of each of the four newest minor versions. They come from the distribution's release channels as far as this Kubehenge release pins them ([architecture.md](architecture.md#release-pins-for-rke2-and-k3s)). The stable one is chosen first. A release it does not pin is refused, from kubectl too. A cluster on an older minor version can still be upgraded from it. For kubeadm: the newest version of each minor version a VM template has been built for on the chosen node OS, the newest chosen first. Where cluster creators may have missing templates built, **Kubernetes version to build** asks for another version's template. It is offered here once built, after about twenty minutes. For Talos: Kubernetes' newest release of each minor version the chosen Talos release runs, its default chosen first. Versions are in the distribution's own form: `v1.36.5` for kubeadm and Talos, `v1.36.5+rke2r1` for RKE2, `v1.36.5+k3s1` for k3s. When the list cannot be read, type the version in. |
@@ -487,9 +487,9 @@ On a backup target they use the backups' access key, entered once for both. With
 
 #### Pod security
 
-Pods are held to a [Pod Security Standard](https://kubernetes.io/docs/concepts/security/pod-security-standards/), `baseline` or `restricted`. Kubernetes' Pod Security Admission, Kyverno or both enforce it, each at a level of its own.
+A new cluster allows every pod, privileged and host-access ones too. You can hold its pods to a stricter [Pod Security Standard](https://kubernetes.io/docs/concepts/security/pod-security-standards/): `baseline` refuses privileged and host-access pods, `restricted` also root. Kubernetes' Pod Security Admission, Kyverno or both enforce it, each at a level of its own.
 
-- Pod Security Admission sets the level of every namespace that labels none of its own, `baseline` unless another is chosen. It warns about and audits pods short of `restricted` at every level.
+- Pod Security Admission sets the level of every namespace that labels none of its own, `privileged` unless another is chosen. It warns about pods short of that level, and audits pods short of `restricted` at every level.
 - Kyverno holds every namespace to its level whatever the labels say. It reports what falls short.
 - `kube-system` and the namespaces of add-ons that need the host are exempt from Pod Security Admission. They are exempt from Kyverno only where the cluster runs that add-on ([architecture.md](architecture.md#add-ons)).
 - Who may create and label namespaces decides who may run privileged pods. A namespace's labels set its own level.
@@ -500,7 +500,7 @@ Pods are held to a [Pod Security Standard](https://kubernetes.io/docs/concepts/s
 CIS hardening applies the CIS Kubernetes Benchmark beyond the baseline every cluster gets ([architecture.md](architecture.md#add-ons)). It can be switched on after creation, never off again. From the command line: `kubehenge cluster update NAME --cis`.
 
 - Switching it on replaces the control plane and the workers, one node at a time.
-- **Options** lists the running pods the `restricted` level would refuse, before you save. They keep running until their node is replaced.
+- **Options** lists the running pods the `restricted` level would refuse, before you save, leaving out namespaces with a `pod-security.kubernetes.io/enforce` label of their own. They keep running until their node is replaced.
 - Pod Security Admission enforces `restricted` outside the exempt namespaces.
 - Every container that asks for no seccomp profile runs under the container runtime's default.
 - Exec, attach and port-forward sessions end after five idle minutes.
@@ -646,7 +646,7 @@ A change [applied here](#staged-changes) is a run too, kept for a day in place o
 - A replacement counts the control-plane machines or the workers, as the new ones are ready and the old ones gone.
 - An addition or removal counts the machines it adds or removes.
 
-Each of those steps has a **Machines** table, open while the step runs. It lists the new machines and the ones they replace, each with its Proxmox VE node, a state, why it waits, and since when. A new machine is creating its VM, booting, joining or ready. An old one is waiting, draining or deleting. A machine links to the Machines view, and to its console for those who may open it. The node and the console show only for VMs you may see. **Events** opens the events of that machine. The step's detail names the machine being worked on, such as "Draining db-cp-x7k2 on pve2". The info beside a replacement says in what order Cluster API takes the machines.
+Each of those steps has a **Machines** table, open while the step runs. It lists the new machines and the ones they replace, each with its Proxmox VE node, a state, why it waits, and since when. A new machine is creating its VM, booting, joining or ready. An old one is waiting, draining or deleting. A draining one shows what Cluster API says holds it, such as pods and their disruption budget, and when the drain times out. A machine links to the Machines view, and to its console for those who may open it. The node and the console show only for VMs you may see. **Events** opens the events of that machine. The step's detail names the machine being worked on, such as "Draining db-cp-x7k2 on pve2". The info beside a replacement says in what order Cluster API takes the machines.
 
 The cluster then settles, available with its topology updated.
 
@@ -656,7 +656,7 @@ Applies and template builds show the end of their log. A finished backup or rest
 
 ### Go to or run
 
-**Go to or run…** in the top bar, or `Ctrl K` (`⌘ K` on a Mac), finds any cluster, view, page or action you may start. Type the start of each word. Actions come before pages. `db opt` finds the options of `db` and `db upg` opens its upgrade. The actions are those of the cluster's page: Scale, Upgrade, Pause or Resume, Add pool, Back up now, Restore from backup, Take etcd snapshot, Review plan, the downloads and Delete. For the open cluster, each setting under **Options** is an action too.
+**Go to or run…** in the top bar, or `Ctrl K` (`⌘ K` on a Mac), finds any cluster, view, page or action you may start. It also finds a machine by name, address or VM ID, and a Proxmox VE node that holds a cluster's machines. Type the start of each word. Actions come before pages. `db opt` finds the options of `db` and `db upg` opens its upgrade. The actions are those of the cluster's page: Scale, Upgrade, Pause or Resume, Add pool, Back up now, Restore from backup, Take etcd snapshot, Review plan, the downloads and Delete. For the open cluster, each setting under **Options** is an action too.
 
 Each action is an address too: the cluster's page with `?do=` and the action's name, such as `?do=scale`, `upgrade`, `pause`, `delete` or `kubeconfig`. Opening it starts the action once and removes `?do=` from the address.
 
@@ -676,7 +676,7 @@ Outside fields, keys work too, and `?` lists them. Those that leave the page or 
 
 ![A cluster's Summary: its machines laid out by Proxmox VE node, then its settings](images/cluster.png)
 
-The buttons beside the cluster's name act on the whole cluster: **Upgrade** (**Resume** while the cluster is paused) and **Scale**. Once the cluster is available, **Kubeconfig** appears for those with `Sys.Modify` on its pool. **More** holds **Pause**, **Talosconfig** (Talos only), **Support bundle**, **CA certificate** (where the cluster's certificates come from its own CA), **Headlamp** (for clusters in the interface's namespaces) and **Delete**. The downloads appear for those with `Sys.Modify` on the cluster's pool. **Support bundle** is the same bundle as `kubehenge diagnose` ([troubleshooting.md](troubleshooting.md#a-clusters-support-bundle)). Without `VM.Allocate` on its pool, or while it is being deleted, the actions that change the cluster are disabled and the page says why.
+The buttons beside the cluster's name act on the whole cluster: **Upgrade** (**Resume** while the cluster is paused) and **Scale**. Once the cluster is available, **Kubeconfig** appears for those with `Sys.Modify` on its pool. **More** holds **Pause**, **Talosconfig** (Talos only), **Support bundle**, **CA certificate** (where the cluster's certificates come from its own CA), **Headlamp** (for clusters in the interface's namespaces), **Clone…** and **Delete**. The downloads appear for those with `Sys.Modify` on the cluster's pool. **Support bundle** is the same bundle as `kubehenge diagnose` ([troubleshooting.md](troubleshooting.md#a-clusters-support-bundle)). Without `VM.Allocate` on its pool, or while it is being deleted, the actions that change the cluster are disabled and the page says why.
 
 The tabs under the name switch between its views.
 
@@ -695,7 +695,7 @@ The Summary shows, in order:
 
 ### Health
 
-Health says whether the cluster is healthy, changing, degraded or unreachable. Pods with problems are listed but do not degrade the cluster, whose nodes, control plane and add-ons decide. A cluster with no machine health checks, or with most of its control plane on one Proxmox VE node, gets a warning and so reads degraded. `kubehenge cluster list` shows the same word in STATUS for a provisioned cluster. It has tiles for the control plane (and etcd, on kubeadm), workers, node pressure, unwell pods, add-ons and machine health checks. Below them comes what needs attention, most serious first, each linking to its details.
+Health says whether the cluster is healthy, changing, degraded or unreachable. Workload problems are listed in a group of their own, **Workloads**, with their alerts, and do not degrade the cluster: its nodes, control plane and add-ons decide. A cluster with no machine health checks, or with most of its control plane on one Proxmox VE node, gets a warning and so reads degraded. `kubehenge cluster list` shows the same word in STATUS for a provisioned cluster. It has tiles for the control plane (and etcd, on kubeadm), workers, node pressure, unwell pods, add-ons and machine health checks. Below them comes what needs attention, most serious first, each linking to its details.
 
 - A cluster on a Kubernetes minor older than the oldest offered for new clusters shows **Kubernetes out of support**, also as the condition `KubernetesOutOfSupport`.
 - A cluster paused for 7 days or more shows **Paused since** with the date.
@@ -1220,6 +1220,7 @@ The sections below cover the add-ons and sign-in.
 - **Pod security:** choose the level Pod Security Admission and Kyverno each enforce.
   - On a cluster hardened to the CIS benchmark, Pod Security Admission's stays `restricted`.
   - A new Pod Security Admission level replaces the control-plane nodes one at a time. Switching Kyverno off uninstalls its policies, then Kyverno.
+  - A change that makes Pod Security Admission's level stricter warns of the running pods it would refuse, in **Review plan** and in `kubectl`. It is not refused. Where the cluster cannot be asked, the warning is that running pods were not checked.
 - **Identity providers:** change them.
   - Saving replaces the control-plane nodes one at a time, as any change of the API server's configuration does.
   - Adding or changing a provider needs `Sys.Modify` on the cluster's pool, unless the cluster's list or those set for every cluster already hold it.
@@ -1272,7 +1273,7 @@ In Windows PowerShell, use `$env:KUBECONFIG="web.kubeconfig"` instead of `export
 
 Save the route from [Routes through the Gateway API](#routes-through-the-gateway-api) as `route.yaml` and run `kubectl apply -f route.yaml`. In your router or DNS server, point `shop.example.org` at the cluster's API address. Use a name under your own domain, or `shop.home.arpa`, and put the same name in the route. `curl http://shop.example.org/` then answers with the pod's name. To try it before DNS, run `curl -H "Host: shop.example.org" http://<API address>/`.
 
-A cluster that enforces the `restricted` Pod Security level refuses this image's pod. At `baseline`, kubectl may warn about `restricted` and the pod still runs.
+A cluster that enforces the `restricted` Pod Security level refuses this image's pod. It runs at `baseline` and `privileged`.
 
 ## Open a cluster in Headlamp
 
@@ -1638,7 +1639,7 @@ Each cluster writes under its own prefix, but an access key that several cluster
 
 **Restore…**, beside a finished backup, brings back the whole backup or part of it. The restores show what each brings back and how far it has come.
 
-- Choose the namespaces named, or every one but those left out.
+- Choose the namespaces named, or every one but those left out. For the cluster's own backups, the dialog offers the namespaces that hold pods or claims now, without those the backup leaves out. A backup may not hold all of them, so it can miss one made since. Type any other name.
 - Under **Limit by type**, tick the kinds to bring back (**Only these types**) or to leave out (**Skip these types**), by their plural names as kubectl lists them (`deployments`, `secrets`).
 - Choose the volumes' data, or not.
   - Without it the restore leaves the pods out. Their Deployments and StatefulSets start them again on new, empty volumes.
@@ -2372,7 +2373,7 @@ kubectl -n clusters get secret prod-kubeconfig -o jsonpath='{.data.value}' | bas
 | `logs` | no | Loki and Grafana Alloy, which need `monitoring` ([above](#add-ons)). `enabled` (default false). `collector`, `node` (default) or `api`. `retentionDays` (1 to 366, default 7). `sizeGiB`, Loki's volume (1 to 1024, default 10), which only grows. `outputs`, up to 4 more destinations ([above](#add-ons)). Each has `name`, `kind` (`syslog`, `otlp` or `loki`), `endpoint`, optional `caBundle` (PEM), `streams` (a list of `containers`, `events`, `nodes` and `audit`, default all) and `auth` (`none`, `basic` or `bearer`, default `none`). |
 | `backups` | no | Velero ([above](#back-up-and-restore)). `enabled` (default false). `target`, the name of one of the administrator's targets, needed while `enabled`. `schedule`, a cron expression of five fields or a descriptor such as `@weekly` (default `0 2 * * *`). `timeZone` (default the site time zone, else `UTC`). `retentionDays` (1 to 3650, default 7). `volumes`, `all` (default) or `annotated`, only the volumes a pod names in its `backup.velero.io/backup-volumes` annotation. `existingSecret`, a Secret of your own in the cluster's `velero` namespace. It holds the store's keys as Velero's credentials file under the key `cloud`. It replaces the credential stored through the interface for the cluster, or else for every cluster. Kubehenge creates the namespace, and switching backups off deletes it with the Secret. `readFrom`, up to 10 clusters of the same namespace backing up to the same target whose backups this one lists to restore ([Restore into another cluster](#restore-into-another-cluster)). |
 | `etcdSnapshots` | no | etcd snapshots ([above](#etcd-snapshots)). `enabled` (default true). `target`, the name of one of the administrator's targets. Without one the snapshots go to the management cluster's backup volume. `schedule`, as for `backups` (default `0 */12 * * *`). `timeZone` (default the site time zone, else `UTC`). `keep`, the number of snapshots kept (1 to 1000, default 14). `distributionUpload` (default false), on RKE2 and k3s only and while `enabled`, with a `target`, the distribution's own upload ([above](#the-distributions-own-upload)). They are written with the credential stored through the interface for the cluster, or else for every cluster. While `backups` is enabled too, `target` must be the backups' target. |
-| `podSecurity` | no | `admission`, the level Pod Security Admission enforces in every namespace that labels none of its own: `privileged`, `baseline` (default) or `restricted`. Changing it replaces the control-plane machines. `kyverno`, the level Kyverno enforces in every namespace: `off` (default), `baseline` or `restricted` ([above](#add-ons)). |
+| `podSecurity` | no | `admission`, the level Pod Security Admission enforces in every namespace that labels none of its own: `privileged` (default), `baseline` or `restricted`. Changing it replaces the control-plane machines. `kyverno`, the level Kyverno enforces in every namespace: `off` (default), `baseline` or `restricted` ([above](#add-ons)). |
 | `istio` | no | `enabled` (default false): Istio in ambient mode ([above](#add-ons)). |
 | `namespaceLabels` | no | Up to 20 labels, as key and value, put on the namespaces the add-ons install into ([above](#add-ons-and-your-policies)). Keys and values follow Kubernetes' label syntax. The webhook refuses `kubernetes.io/metadata.name`. |
 | `clusterMesh` | no | For a cluster that runs Cilium ([above](#add-ons)). `enabled` (default false). `peers`, the clusters of this namespace to link with, by name. |

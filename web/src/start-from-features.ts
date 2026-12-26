@@ -48,7 +48,7 @@ export function featuresOf(v: Cluster["variables"], base: Features, inEffect: st
     monitoring: flag(record(v["monitoring"])["enabled"]) === true,
     alerting: alertingOf(v["monitoring"]),
     logs: logsOf(v["logs"]),
-    podSecurity: podSecurityOf(v["podSecurity"]),
+    podSecurity: podSecurityOf(v["podSecurity"], base.podSecurity.admission),
     cis: flag(v["cis"]) === true,
     etcdQuotaGiB: etcdQuotaOf(v["etcd"]),
     istio: flag(record(v["istio"])["enabled"]) === true,

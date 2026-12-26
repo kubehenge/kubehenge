@@ -91,11 +91,32 @@ func runMachineOf(m *clusterv1.Machine, at time.Time, where placer) runMachine {
 	case machineReady, machineWaiting:
 		rm.Waiting = ""
 	case machineDraining, machineDeleting:
-		if c := meta.FindStatusCondition(m.Status.Conditions, clusterv1.MachineDeletingCondition); c != nil && rm.Waiting == "" {
+		c := meta.FindStatusCondition(m.Status.Conditions, clusterv1.MachineDeletingCondition)
+		if c == nil {
+			break
+		}
+		// A drain's Ready message only names the stage, where this one names the pods and budgets.
+		if c.Message != "" && (rm.Waiting == "" || rm.State == machineDraining) {
 			rm.Waiting = c.Message
+		}
+		if c.Reason == clusterv1.MachineDeletingDrainingNodeReason {
+			rm.Waiting = strings.TrimSpace(rm.Waiting + "\n" + drainLimit(m))
 		}
 	}
 	return rm
+}
+
+// drainLimit says when Cluster API gives a machine's drain up and deletes it all the same.
+func drainLimit(m *clusterv1.Machine) string {
+	seconds := m.Spec.Deletion.NodeDrainTimeoutSeconds
+	if seconds == nil || *seconds == 0 {
+		return "No drain time limit"
+	}
+	if d := m.Status.Deletion; d != nil && !d.NodeDrainStartTime.IsZero() {
+		until := d.NodeDrainStartTime.Add(time.Duration(*seconds) * time.Second)
+		return "Drain times out " + until.UTC().Format(time.RFC3339)
+	}
+	return ""
 }
 
 // runStateOf says where a machine of a change is, and since when it has been. A moment Cluster API

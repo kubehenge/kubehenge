@@ -40,6 +40,8 @@ type etcdSnapshotsView struct {
 	// Snapshots are those in the target, newest first. Message says why they could not be read.
 	Snapshots []provisioner.EtcdSnapshot `json:"snapshots"`
 	Message   string                     `json:"message,omitempty"`
+	// Overdue is set once a first snapshot is past due and none is there.
+	Overdue bool `json:"overdue,omitempty"`
 	// Restore is the cluster's last restore, and Restoring is set while one runs.
 	Restore   *provisioner.EtcdRestoreStatus `json:"restore,omitempty"`
 	Restoring bool                           `json:"restoring"`
@@ -107,7 +109,22 @@ func (s *Server) etcdSnapshots(w http.ResponseWriter, r *http.Request, u user) {
 		view.Snapshots = []provisioner.EtcdSnapshot{}
 		view.Message = "Target " + settings.Target + " could not be read: " + err.Error()
 	}
+	view.Overdue = firstSnapshotOverdue(c, &settings, &view, s.now())
 	writeJSON(w, http.StatusOK, view)
+}
+
+// firstSnapshotOverdue tells whether a cluster still has no snapshot after its schedule's second run since
+// snapshots were switched on: the first one due, and until the next to take it.
+func firstSnapshotOverdue(c *clusterv1.Cluster, settings *provisioner.EtcdSnapshots, v *etcdSnapshotsView, now time.Time) bool {
+	if !v.Enabled || v.Last != nil || len(v.Snapshots) > 0 || v.Message != "" {
+		return false
+	}
+	since, err := time.Parse(time.RFC3339, c.Annotations[provisioner.EtcdSnapshotsSinceAnnotation])
+	if err != nil {
+		return false
+	}
+	due, err := provisioner.SecondEtcdSnapshotRun(settings, since)
+	return err == nil && now.After(due)
 }
 
 // etcdTarget opens a cluster's snapshot folder with its own credential and keys, never making them.

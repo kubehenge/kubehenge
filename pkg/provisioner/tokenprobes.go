@@ -122,6 +122,46 @@ func ControllerNeeds(p *Places) []Need {
 	return needs
 }
 
+// ControllerGrant names the role of the management cluster's configuration that holds each missing
+// privilege of the controller, its path and the controller's user. It is empty when the clusters'
+// group does not tell the names.
+func ControllerGrant(p *Places, missing []Need) string {
+	prefix, ok := strings.CutSuffix(p.ClusterGroup, "-clusters")
+	if !ok {
+		return ""
+	}
+	var grants []string
+	for _, n := range missing {
+		grant := "role " + prefix + "-" + controllerRole(p, n.Path) + " on " + n.Path
+		if !slices.Contains(grants, grant) {
+			grants = append(grants, grant)
+		}
+	}
+	return strings.Join(grants, " and ") + " to " + prefix + "-provisioner@pve"
+}
+
+// controllerRole is the module's role the controller holds on a path of ControllerNeeds, without
+// the cluster's name.
+func controllerRole(p *Places, path string) string {
+	switch {
+	case path == pathPool+p.WorkloadPool:
+		return "provisioner-pools"
+	case path == pathPool+p.TemplatePool:
+		return "templates-audit"
+	case path == "/access/realm/pve":
+		return "provisioner-realm"
+	case strings.HasPrefix(path, "/access/groups/"):
+		return "provisioner-users"
+	case strings.HasPrefix(path, pathStorage):
+		return "cluster-storage"
+	case strings.HasPrefix(path, "/sdn/"):
+		return "cluster-api-network"
+	}
+	return auditRole
+}
+
+const auditRole = "audit"
+
 // CapmoxNeeds are what Cluster API's provider holds on the pools and the clusters' storages: the
 // privileges its calls need, which the module's cluster_api roles list. Its bootstrap storage and
 // bridges are not named in Places and stay untested.
@@ -182,7 +222,10 @@ func ClusterNeeds(pool string, p *Places, extra []string) []Need {
 // Probes lists a test for each token that exists. A token whose Secret cannot be read tests as
 // unreachable, so that a missing Secret shows as well.
 func (t *TokenProbes) Probes(ctx context.Context) []TokenProbe {
-	probes := []TokenProbe{{Name: "Controller", Needs: ControllerNeeds(&t.Places), Ask: AskPermissions(t.Controller)}}
+	probes := []TokenProbe{{
+		Name: "Controller", Needs: ControllerNeeds(&t.Places), Ask: AskPermissions(t.Controller),
+		Grant: func(missing []Need) string { return ControllerGrant(&t.Places, missing) },
+	}}
 	if t.HA != nil {
 		probes = append(probes, TokenProbe{Name: "Proxmox VE HA", Needs: HANeeds(), Ask: AskThroughJob(t.HA)})
 	}

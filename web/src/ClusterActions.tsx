@@ -1,7 +1,10 @@
 import type { JSX, ReactNode } from "react";
 
-import { GateButton, reasonOf } from "./blocked";
-import { issuesFromCA } from "./cluster-paths";
+import { createNeeds, GateButton, reasonOf } from "./blocked";
+import { clonePath, issuesFromCA } from "./cluster-paths";
+import { rollingOut } from "./fleet";
+import { Link } from "./router";
+import { useListedRun } from "./Runs";
 import { useStaging } from "./staging-context";
 import type { Cluster } from "./types";
 import { MenuGroup, RowMenu } from "./ui";
@@ -13,9 +16,11 @@ type HeaderAction = "upgrade" | "scale" | "pause" | "delete";
  * neutral ones, and one menu that holds the rest, the downloads grouped.
  */
 export function ClusterActions({
+  note,
   cluster: c,
   can,
   why,
+  cloneable,
   headlamp,
   bundling,
   resume,
@@ -27,9 +32,13 @@ export function ClusterActions({
   cluster: Cluster;
   can: boolean;
   why: string | undefined;
+  /** Whether the user may create clusters, this one's settings copied. */
+  cloneable: boolean;
   headlamp: string | undefined;
   bundling: boolean;
   resume: ReactNode;
+  /** Why an action is off, told in the row of the buttons. */
+  note: ReactNode;
   onAction: (action: HeaderAction) => void;
   onConfig: (kind: "kubeconfig" | "talosconfig") => void;
   onBundle: () => void;
@@ -40,8 +49,11 @@ export function ClusterActions({
   const planned = useStaging()?.staged !== undefined;
   // Why an action cannot start: the server's reason for it, else why the cluster's actions are off.
   const offReason = (action: string): string | undefined => reasonOf(c.blocked, action) ?? (can ? undefined : why);
+  // The note under the buttons leaves out a reason that only names a run the page shows.
+  const told = useListedRun(c.blocked?.["upgrade"]?.link);
   return (
     <div className="page-actions">
+      {note}
       {paused ? (
         resume
       ) : (
@@ -76,6 +88,14 @@ export function ClusterActions({
             </GateButton>
           </MenuGroup>
         )}
+        {!c.deleting &&
+          (cloneable ? (
+            <Link className="button" to={clonePath(c)}>
+              Clone…
+            </Link>
+          ) : (
+            <GateButton reason={createNeeds}>Clone…</GateButton>
+          ))}
         {c.allowed.kubeconfig && (
           <MenuGroup heading="Download">
             {c.distribution === "talos" && (
@@ -111,6 +131,7 @@ export function ClusterActions({
           Delete
         </GateButton>
       </RowMenu>
+      {told && rollingOut(c) && <span className="action-reason">Upgrade running</span>}
     </div>
   );
 }

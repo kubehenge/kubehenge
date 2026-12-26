@@ -4,6 +4,7 @@ import { assert, describe, expect, it } from "vitest";
 
 import { RunEvents, StepHow, StepMachines } from "./RunMachines";
 import type { HealthEvent, RunInfo, RunStep } from "./types";
+import { dateTime } from "./ui";
 
 const ago = (s: number): string => new Date(Date.now() - s * 1000).toISOString();
 
@@ -72,6 +73,23 @@ describe("a step's machines", () => {
     expect(within(old).getByRole("link", { name: "Console" }).getAttribute("href")).toBe("https://pve/console");
     expect(within(fresh).queryByRole("link", { name: "Console" })).toBeNull();
     expect(within(old).getByText("Draining").tagName).toBe("SPAN");
+  });
+
+  it("write the drain's times as the rest of the interface does", () => {
+    const held = step("running");
+    held.machines = [
+      {
+        name: "db-w-1",
+        role: "worker",
+        state: "Draining",
+        waiting: "* Pod shop/web-1: cannot evict pod\nDrain times out 2026-10-13T09:16:00Z",
+        since: ago(60),
+      },
+    ];
+    render(<StepMachines run={run} step={held} events={[]} />);
+    const reason = screen.getByRole("cell", { name: /cannot evict/u }).textContent;
+    expect(reason).toContain("shop/web-1");
+    expect(reason).toContain(`Drain times out ${dateTime("2026-10-13T09:16:00Z")}`);
   });
 
   it("stay closed for a finished step", () => {

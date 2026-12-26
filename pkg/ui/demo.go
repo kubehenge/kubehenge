@@ -129,6 +129,10 @@ func fillDemo(s *Server, clock func() time.Time, dir string, raw []byte) error {
 		return fmt.Errorf("the demo's appliance: %w", err)
 	}
 	s.Appliance = &appliance.Appliance{Dir: dir, Release: demoName, Now: clock}
+	// A kubeconfig makes the management cluster one that exists. Nothing reads it.
+	if err = os.WriteFile(s.Appliance.KubeconfigPath(), nil, demoFileMode); err != nil {
+		return fmt.Errorf("the demo's appliance: %w", err)
+	}
 	s.Kube = withDemoWebhook(fake.NewClientBuilder().WithScheme(scheme).WithRESTMapper(mapper).WithObjects(fleet.objects...).Build())
 	s.Accounts = &demoAccounts{fleet: fleet}
 	s.ConnectWorkload = fleet.connect

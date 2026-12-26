@@ -349,6 +349,11 @@ func TestRebootBlocker(t *testing.T) {
 			"pve1", "Stopping pve1 stops cluster dense: 1 of 3 control-plane nodes stay up, 2 needed.",
 		},
 		{"a node without members", []EtcdSet{management, web}, "pve4", ""},
+		{
+			"several clusters on the node",
+			[]EtcdSet{one, web, etcdSet("team-a/ci", member("ci-cp-0", "pve2")), etcdSet("team-a/edge", member("edge-cp-0", "pve2"))},
+			"pve2", "Stopping pve2 stops clusters one, ci and edge.",
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()

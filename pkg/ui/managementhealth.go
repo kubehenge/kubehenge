@@ -205,8 +205,23 @@ type tokenProblemView struct {
 	Name string `json:"name"`
 	// Problem is Refused, Certificate, Unreachable or Privileges.
 	Problem string `json:"problem"`
+	Title   string `json:"title"`
 	// Message says what is wrong. Each missing privilege is named with its path.
 	Message string `json:"message"`
+}
+
+// tokenTitle names a failing token's cause, the same on a cluster's health and the management cluster's.
+func tokenTitle(problem string) string {
+	switch problem {
+	case provisioner.TokenCertificate:
+		return "Proxmox VE certificate not trusted"
+	case provisioner.TokenPrivileges:
+		return "Proxmox VE privileges missing"
+	case provisioner.TokenUnreachable:
+		return "Proxmox VE not answering"
+	default:
+		return "Proxmox VE token refused"
+	}
 }
 
 // tokenProblems lists the tokens that failed their last test.
@@ -214,7 +229,7 @@ func tokenProblems(states []provisioner.TokenState) []tokenProblemView {
 	var out []tokenProblemView
 	for i := range states {
 		if s := &states[i]; !s.OK {
-			out = append(out, tokenProblemView{Name: s.Name, Problem: s.Problem, Message: s.Message()})
+			out = append(out, tokenProblemView{Name: s.Name, Problem: s.Problem, Title: tokenTitle(s.Problem), Message: s.Message()})
 		}
 	}
 	return out

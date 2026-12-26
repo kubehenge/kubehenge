@@ -139,7 +139,7 @@ func TestManagementHealthNamesEachTokenThatFailsItsTest(t *testing.T) {
 	if got.Proxmox == nil || len(got.Proxmox.Tokens) != 1 {
 		t.Fatalf("health %+v, want only the failing token", got.Proxmox)
 	}
-	if tk := got.Proxmox.Tokens[0]; tk.Name != "Controller" || tk.Problem != "Privileges" || !strings.Contains(tk.Message, "Realm.AllocateUser on /access/realm/pve") {
+	if tk := got.Proxmox.Tokens[0]; tk.Name != "Controller" || tk.Problem != "Privileges" || tk.Title != "Proxmox VE privileges missing" || !strings.Contains(tk.Message, "Realm.AllocateUser on /access/realm/pve") {
 		t.Fatalf("token %+v", tk)
 	}
 }

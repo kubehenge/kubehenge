@@ -95,6 +95,7 @@ func TestPreflightStoragesNeedTheContentActiveAndEnabledOnEveryNode(t *testing.T
 		{func(i *Inventory) { i.Storages[0].Active = false }, []string{"Storage local-lvm is not active on node pve1"}},
 		{func(i *Inventory) { i.Storages = i.Storages[1:] }, []string{"Storage local-lvm is not enabled on node pve1", "Datacenter, Storage, Edit, Nodes"}},
 		{func(i *Inventory) { i.Storages[0].Avail = 10 * gib }, []string{"Storage local-lvm has 10.0 GiB free on pve1 for 32.0 GiB of disks."}},
+		{func(i *Inventory) { i.Storages[0].Avail = 32*gib - 30*mib }, []string{"Storage local-lvm has 31.9 GiB free on pve1 for 32.0 GiB of disks."}},
 	} {
 		inv := healthy()
 		c.change(inv)
@@ -182,9 +183,9 @@ func TestPreflightCountsAreSingularForOne(t *testing.T) {
 	s := settings("pve1")
 	s.NodeAddresses = []string{"10.0.0.11/24"}
 	inv := healthy()
-	inv.Nodes[0].Memory = 63 * gib
+	inv.Nodes[0].Memory = inv.Nodes[0].MaxMemory - 4065*mib
 	f := s.Preflight(inv, false)
-	mentions(t, f.Errors, "its 1 management VM need")
+	mentions(t, f.Errors, "3.9 GiB memory free, and its 1 management VM needs 4.0 GiB.")
 }
 
 func TestPreflightDiskSpaceByHowTheStorageAllocates(t *testing.T) {

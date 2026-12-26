@@ -198,9 +198,10 @@ async function fetchAnswer(path: string, init: RequestInit): Promise<Response> {
 // asks again only once the read before has answered.
 const readDeadline = 30_000;
 
-// deadline is a signal that aborts a request once it has run for readDeadline.
-function deadline(): { signal: AbortSignal; clear: () => void } {
+// deadline is a signal that aborts a request once it has run for readDeadline, or once cancel does.
+function deadline(cancel?: AbortSignal): { signal: AbortSignal; clear: () => void } {
   const ctl = new AbortController();
+  cancel?.addEventListener("abort", () => ctl.abort(), { once: true });
   const t = setTimeout(() => ctl.abort(), readDeadline);
   return { signal: ctl.signal, clear: () => clearTimeout(t) };
 }
@@ -329,12 +330,17 @@ async function sendOnce(
 // request makes a call whose answer is JSON of type T. The server is the release this frontend came
 // with (noteRelease tells when it no longer is), so its answers have the types it declares.
 async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
-  if (method !== "GET") {
-    return answerOf<T>(await send(method, path, { body }));
+  if (method === "GET") {
+    return read<T>(path);
   }
-  const d = deadline();
+  return answerOf<T>(await send(method, path, { body }));
+}
+
+// read is a GET, which gives up after readDeadline or once cancel does.
+async function read<T>(path: string, cancel?: AbortSignal): Promise<T> {
+  const d = deadline(cancel);
   try {
-    return await answerOf<T>(await send(method, path, { signal: d.signal }));
+    return await answerOf<T>(await send("GET", path, { signal: d.signal }));
   } catch (err) {
     throw d.signal.aborted ? new ApiError(0, noAnswer) : err;
   } finally {
@@ -431,7 +437,7 @@ export interface Api {
 
   classes: () => Promise<ClusterClass[]>;
   clusters: () => Promise<Cluster[]>;
-  cluster: (ns: string, name: string) => Promise<Cluster>;
+  cluster: (ns: string, name: string, cancel?: AbortSignal) => Promise<Cluster>;
   create: (req: CreateRequest) => Promise<Cluster>;
   /** checkCreate has the API server check a cluster without creating it, and gives it as YAML to apply. */
   checkCreate: (req: CreateRequest) => Promise<CreateCheck>;
@@ -451,6 +457,8 @@ export interface Api {
   backUp: (ns: string, name: string) => Promise<BackupRun>;
   /** deleteBackup has Velero delete a backup before it runs out, once its name is typed to confirm. */
   deleteBackup: (ns: string, name: string, typed: { backup: string; confirm: string }) => Promise<BackupRun>;
+  /** backupNamespaces are the namespaces there now that the backup does not leave out. */
+  backupNamespaces: (ns: string, name: string, backup: string) => Promise<{ present: string[] }>;
   /** restore brings back a backup into the cluster, whole or what the request picks of it. */
   restore: (ns: string, name: string, req: RestoreRequest) => Promise<RestoreRun>;
   restoreResults: (ns: string, name: string, restore: string) => Promise<RestoreResults>;
@@ -458,8 +466,8 @@ export interface Api {
   backupLog: (ns: string, name: string, backup: string) => Promise<VeleroLog>;
   restoreLog: (ns: string, name: string, restore: string) => Promise<VeleroLog>;
   etcdSnapshots: (ns: string, name: string) => Promise<ClusterEtcdSnapshots>;
-  /** podSecurityCheck lists the running pods the restricted Pod Security level would refuse. */
-  podSecurityCheck: (ns: string, name: string) => Promise<PodSecurityCheck>;
+  /** podSecurityCheck lists the running pods a Pod Security level would refuse, restricted by default. */
+  podSecurityCheck: (ns: string, name: string, level?: string) => Promise<PodSecurityCheck>;
   takeEtcdSnapshot: (ns: string, name: string) => Promise<void>;
   /** removedClusters lists the removed clusters of a namespace whose snapshots the backup volume keeps. */
   removedClusters: (ns: string) => Promise<RemovedCluster[]>;
@@ -687,7 +695,7 @@ export const api: Api = {
 
   classes: () => request("GET", "/api/classes"),
   clusters: () => request("GET", "/api/clusters"),
-  cluster: (ns, name) => request("GET", clusterPath(ns, name)),
+  cluster: (ns, name, cancel) => read(clusterPath(ns, name), cancel),
   create: (req) => request("POST", "/api/clusters", req),
   checkCreate: (req) => request("POST", "/api/clusters?dryRun=All", req),
   checkNamespace: (name) => request("POST", `/api/namespaces/${encodeURIComponent(name)}?dryRun=All`),
@@ -700,6 +708,8 @@ export const api: Api = {
     act("DELETE", clusterPath(ns, name), deleteEtcdSnapshots ? { confirm, deleteEtcdSnapshots } : { confirm }),
   backups: (ns, name) => request("GET", `${clusterPath(ns, name)}/backups`),
   backUp: (ns, name) => request("POST", `${clusterPath(ns, name)}/backups`),
+  backupNamespaces: (ns, name, backup) =>
+    request("GET", `${clusterPath(ns, name)}/backups/${encodeURIComponent(backup)}/namespaces`),
   deleteBackup: (ns, name, { backup, confirm }) =>
     request("DELETE", `${clusterPath(ns, name)}/backups/${encodeURIComponent(backup)}`, { confirm }),
   restore: (ns, name, req) => request("POST", `${clusterPath(ns, name)}/restores`, req),
@@ -709,7 +719,8 @@ export const api: Api = {
   restoreLog: (ns, name, restore) =>
     request("GET", `${clusterPath(ns, name)}/restores/${encodeURIComponent(restore)}/log`),
   etcdSnapshots: (ns, name) => request("GET", `${clusterPath(ns, name)}/etcd-snapshots`),
-  podSecurityCheck: (ns, name) => request("GET", `${clusterPath(ns, name)}/pod-security-check`),
+  podSecurityCheck: (ns, name, level) =>
+    request("GET", `${clusterPath(ns, name)}/pod-security-check${level === "baseline" ? "?level=baseline" : ""}`),
   takeEtcdSnapshot: (ns, name) => act("POST", `${clusterPath(ns, name)}/etcd-snapshots`),
   removedClusters: (ns) => request("GET", `/api/removed-etcd-snapshots/${encodeURIComponent(ns)}`),
   deleteRemoved: (ns, name, confirm) =>

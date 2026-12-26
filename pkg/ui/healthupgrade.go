@@ -51,7 +51,7 @@ func upgradeAttention(c *clusterv1.Cluster, a *attention) {
 	}
 	if cond := trueCondition(c, provisioner.ProxmoxAccessRefusedCondition); cond != nil {
 		*a = append(*a, attentionView{
-			Severity: severityWarning, Section: sectionNodes, What: "Proxmox VE access refused",
+			Severity: severityError, Section: sectionNodes, What: tokenTitle(cond.Reason),
 			Message: cond.Message, Since: cond.LastTransitionTime.Time, Docs: proxmoxAccessDocs,
 		})
 	}

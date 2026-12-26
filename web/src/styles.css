@@ -892,6 +892,17 @@ button.go {
   white-space: normal;
 }
 
+.runs .run {
+  grid-template-columns: 12px 1fr auto;
+}
+
+.runs .run::after {
+  content: "›" / "";
+  grid-column: 3;
+  grid-row: 1 / span 2;
+  color: var(--dim);
+}
+
 .rail-group h3,
 .runs-group h3 {
   margin: 12px 16px 4px;
@@ -1465,11 +1476,6 @@ button.go {
   flex: 1 0 100%;
 }
 
-.page-note {
-  margin: -6px 0 12px;
-  text-align: end;
-}
-
 .page-note a {
   color: inherit;
   text-decoration: underline;
@@ -1751,6 +1757,12 @@ button.go {
   font-size: 12.5px;
 }
 
+/* The drain's message comes in lines, with pod names too long to break at spaces alone. */
+.step-machines td.waiting {
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+
 .machine-events {
   margin: 0;
   padding-inline-start: 16px;
@@ -1814,7 +1826,7 @@ button.go {
 }
 
 .grid.options th {
-  inline-size: 200px;
+  inline-size: min(200px, 40cqi);
   font-size: 13.5px;
   font-weight: 400;
 }
@@ -3956,6 +3968,10 @@ form.box > *,
   max-inline-size: var(--form-width);
 }
 
+.state-row > .field {
+  margin-block-end: 0;
+}
+
 /* A box's fields start their controls where the fields around the box do: its label column gives
    up the box's border and left padding. An add-on card is such a box. */
 .group > .field,
@@ -5264,7 +5280,8 @@ fieldset.kinds {
   gap: 4px 12px;
 }
 
-fieldset.kinds > .field-error {
+fieldset.kinds > .field-error,
+.kinds-hint {
   grid-column: 1 / -1;
 }
 
@@ -5467,7 +5484,7 @@ span.state {
   vertical-align: middle;
 }
 
-/* The value, its mark and its buttons run on in one line, so an action stays beside what it changes. */
+/* The value has a column of its own width, so the buttons stand under one another. */
 .grid.options .option-body {
   display: flex;
   flex-wrap: wrap;
@@ -5481,9 +5498,14 @@ span.state {
 }
 
 .grid.options .option-text {
-  flex: 0 1 auto;
+  flex: 0 0 min(30rem, 100% - 80px);
   min-inline-size: 0;
   overflow-wrap: anywhere;
+}
+
+/* The switch and its gap take 44px of the value's column. */
+.grid.options .switch + .option-text {
+  flex-basis: min(30rem - 44px, 100% - 124px);
 }
 
 .grid.options .option-body > .staged-value {
@@ -6062,24 +6084,18 @@ fieldset.plain {
 }
 
 .wizard.create .confirm-group h4 button {
+  margin-inline-start: 12px;
   padding: 0;
   border: none;
 
   font: inherit;
-  color: inherit;
-  text-transform: inherit;
-  letter-spacing: inherit;
+  text-transform: none;
+  letter-spacing: normal;
 
   background: none;
 }
 
-.wizard.create .confirm-group h4 button::after {
-  content: "\2192";
-  margin-inline-start: 6px;
-}
-
 .wizard.create .confirm-group h4 button:hover {
-  color: var(--accent);
   background: none;
 }
 
@@ -6091,7 +6107,7 @@ fieldset.plain {
 /* Back, Next and the add-ons' total stay in reach while a step scrolls. */
 .wizard.create .actions {
   position: sticky;
-  z-index: 1;
+  z-index: 31;
   inset-block-end: 0;
 
   align-items: center;

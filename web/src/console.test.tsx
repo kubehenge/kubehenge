@@ -271,6 +271,12 @@ function serve(): Record<string, Route> {
   return routes;
 }
 
+const machineReads = (): (AbortSignal | null | undefined)[] =>
+  vi
+    .mocked(fetch)
+    .mock.calls.filter(([path]) => typeof path === "string" && /\/clusters\/default\/a\d$/u.test(path))
+    .map(([, init]) => init?.signal);
+
 describe("the console", () => {
   it("shows the running version, and the newest release for those who may upgrade", async () => {
     window.history.replaceState(null, "", "/");
@@ -1312,6 +1318,63 @@ describe("the console", () => {
 
     expect(window.location.pathname).toBe("/clusters/default/db/options");
     expect(screen.queryByRole("dialog", { name: "Go to or run" })).not.toBeInTheDocument();
+  });
+
+  it("reads four clusters' machines at a time for search, and stops on close", async () => {
+    window.history.replaceState(null, "", "/");
+    const routes = serve();
+    const more = Array.from(["a1", "a2", "a3", "a4", "a5", "a6"], (name) => ({ ...base, name }));
+    routes["GET /api/clusters"] = { body: [...fleet, ...more] };
+    for (const c of more) {
+      routes[`GET /api/clusters/default/${c.name}`] = held().route;
+    }
+    const user = userEvent.setup({ delay: null });
+    renderOpen();
+    await screen.findAllByRole("link", { name: /^db/u });
+
+    await user.keyboard("{Control>}k{/Control}");
+    await waitFor(() => expect(machineReads()).toHaveLength(4));
+    fireEvent(screen.getByRole("dialog", { name: "Go to or run" }), new Event("cancel", { cancelable: true }));
+
+    expect(machineReads().map((s) => s?.aborted)).toStrictEqual([true, true, true, true]);
+  });
+
+  it("finds a machine by address and VM ID, and a Proxmox VE node by name", async () => {
+    window.history.replaceState(null, "", "/");
+    const routes = serve();
+    const [first] = fleet;
+    const name = String(first?.name);
+    routes["GET /api/clusters"] = { body: [{ ...first, hosts: ["pve3"] }, ...fleet.slice(1)] };
+    routes[`GET /api/clusters/default/${name}`] = {
+      body: {
+        ...first,
+        machines: [{ name: "worker-x1", role: "worker", vmid: 4711, addresses: ["192.0.2.77"], phase: "Running" }],
+      },
+    };
+    const user = userEvent.setup({ delay: null });
+    renderOpen();
+    await screen.findAllByRole("link", { name: /^db/u });
+
+    await user.keyboard("{Control>}k{/Control}");
+    const palette = screen.getByRole("dialog", { name: "Go to or run" });
+    const field = within(palette).getByRole("combobox");
+    expect(within(palette).queryByRole("option", { name: /worker-x1/u })).not.toBeInTheDocument();
+    const found = async (query: string): Promise<void> => {
+      await user.clear(field);
+      await user.type(field, query);
+      await expect(within(palette).findByRole("option", { name: /worker-x1/u })).resolves.toBeInTheDocument();
+    };
+    await found("192.0.2.77");
+    await found("4711");
+    await user.clear(field);
+    await user.type(field, "pve3");
+    expect(within(palette).getByRole("option")).toHaveTextContent(`pve3: ${name} machines`);
+    await user.clear(field);
+    await user.type(field, "4711");
+    await user.keyboard("{Enter}");
+    expect(window.location.pathname + window.location.search).toBe(
+      `/clusters/default/${name}/machines?machine=worker-x1`,
+    );
   });
 
   it("starts a cluster's actions from the palette, only those the user may", async () => {

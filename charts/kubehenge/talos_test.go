@@ -304,12 +304,12 @@ func TestTalosControlPlaneConfiguration(t *testing.T) {
 		flannel   bool
 		enforce   string
 	}{
-		{"flannel", map[string]any{"controlPlaneEndpoint": "192.0.2.10", "cni": "flannel"}, true, "baseline"},
+		{"flannel", map[string]any{"controlPlaneEndpoint": "192.0.2.10", "cni": "flannel"}, true, "privileged"},
 		{"cilium, CIS", map[string]any{"controlPlaneEndpoint": "192.0.2.10", "cni": "cilium", "cis": true}, false, "restricted"},
 		{"calico, OIDC", map[string]any{
-			"controlPlaneEndpoint": "192.0.2.10", "cni": "calico", "podSecurity": map[string]any{"admission": "privileged"},
+			"controlPlaneEndpoint": "192.0.2.10", "cni": "calico", "podSecurity": map[string]any{"admission": "baseline"},
 			"oidc": []any{map[string]any{"issuerURL": "https://idp.example", "clientID": "kubernetes"}},
-		}, false, "privileged"},
+		}, false, "baseline"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()

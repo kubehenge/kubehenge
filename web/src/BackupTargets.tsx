@@ -292,14 +292,14 @@ export function BackupTargets({
             Send checksums
           </label>
           <p className="hint">Switch off if the store refuses checksums.</p>
-          <div className="row-actions">
-            <button type="button" disabled={!complete} onClick={add}>
-              {editing === undefined ? "Add target" : "Update target"}
-            </button>
-            {!complete && <span className="action-reason">Enter a name and a bucket</span>}
+          <div className="actions">
             <button type="button" onClick={close}>
-              Discard
+              Cancel
             </button>
+            <GateButton reason={complete ? undefined : "Enter a name and a bucket"} onClick={add}>
+              {editing === undefined ? "Add target" : "Update target"}
+            </GateButton>
+            {!complete && <span className="action-reason">Enter a name and a bucket</span>}
           </div>
         </fieldset>
       )}

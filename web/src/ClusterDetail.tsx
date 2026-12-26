@@ -56,6 +56,7 @@ import {
   pollCache,
   pollIdle,
   scheduleTime,
+  siteZone,
   bundleName,
   onlyChanging,
   saveFile,
@@ -354,7 +355,13 @@ function pageNote(c: Cluster, unread: boolean): Block | undefined {
       ? { why: "Nothing upgrades, renews certificates or replaces machines while paused" }
       : undefined;
   }
-  return c.blocked?.[action];
+  const block = c.blocked?.[action];
+  // A reason that holds back Upgrade alone names its button.
+  return block !== undefined &&
+    action === "upgrade" &&
+    headerActions.filter((a) => c.blocked?.[a] !== undefined).length === 1
+    ? { ...block, why: `Upgrade: ${block.why.replace(/^No /u, "no ")}` }
+    : block;
 }
 
 // Namespace names the cluster's namespace only where the fleet has more than one.
@@ -371,9 +378,9 @@ function PageNote({ cluster: c, unread }: { cluster: Cluster; unread: boolean })
     return null;
   }
   return (
-    <p className="muted page-note">
+    <span className="page-note">
       <Reason block={note} />
-    </p>
+    </span>
   );
 }
 
@@ -394,11 +401,13 @@ export function ClusterDetail({
   name,
   view = "",
   headlamp,
+  canCreate,
 }: {
   namespace: string;
   name: string;
   view?: View;
   headlamp?: number | undefined;
+  canCreate?: boolean | undefined;
 }): JSX.Element {
   const { listed, relist } = useListed(namespace, name);
   const read = usePoll(
@@ -478,7 +487,7 @@ export function ClusterDetail({
     } else if (intent === "backUp" || intent === "etcdSnapshot") {
       void startFromPalette(asked, intent);
     } else if (intent === "restore") {
-      navigate(clusterPath(asked.namespace, asked.name, "backups"), true);
+      navigate(`${clusterPath(asked.namespace, asked.name, "backups")}?restore=newest`, true);
     } else if (intent === "review") {
       navigate(`${clusterPath(asked.namespace, asked.name)}?review=1`, true);
     } else {
@@ -557,9 +566,11 @@ export function ClusterDetail({
             onDone={close}
           />
           <ClusterActions
+            note={<PageNote cluster={shown} unread={unread} />}
             cluster={shown}
             can={can}
             why={why}
+            cloneable={canCreate !== false}
             headlamp={inHeadlamp}
             bundling={bundling}
             resume={<ResumeButton cluster={c} can={can} why={why} onResumed={close} onFailed={setResumeError} />}
@@ -573,7 +584,6 @@ export function ClusterDetail({
             }}
           />
         </div>
-        <PageNote cluster={shown} unread={unread} />
         <Toast what={`Resume ${c.name} failed`} message={resumeError} onDismiss={() => setResumeError(undefined)} />
         <RunsProgress cluster={c} />
         <HeldUp cluster={c} />
@@ -831,9 +841,10 @@ function OptionsView({
   const { targets, read: classesRead } = useClassTargets(c.class);
   const offered = targets === undefined || targets.length > 0;
   const staged = useStaging()?.staged?.plan.cluster;
+  const { inEffect } = siteZone(classesRead.data ?? []);
   const more = (shown: Cluster): OptionRow<"backups" | "etcdSnapshots" | "autoscaler">[] => [
-    ...backupsRows(shown, offered),
-    ...etcdSnapshotsRows(shown, offered),
+    ...backupsRows(shown, offered, inEffect),
+    ...etcdSnapshotsRows(shown, offered, inEffect),
     {
       label: "Autoscaler",
       value: autoscalerText(shown),
@@ -1097,7 +1108,10 @@ function UpgradeDialog({
         </>
       }
     >
-      <Field label="Kubernetes version" hint="One minor version at a time">
+      <Field
+        label="Kubernetes version"
+        hint={`One minor version at a time, now ${shortVersion(c.running ?? c.version)}`}
+      >
         {(id) => {
           if (offered === undefined) {
             return (

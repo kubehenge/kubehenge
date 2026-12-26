@@ -450,13 +450,13 @@ func TestDemoNodeClocksFollowTheDemosClock(t *testing.T) {
 	mu.Lock()
 	at = at.Add(10 * time.Minute)
 	mu.Unlock()
-	skewed := "Proxmox VE node " + fleet.skewedNode() + " clock is off by 1m35s"
+	skewed := fleet.skewedNode() + " clock off"
 	for i := range fleet.data.Clusters {
 		name := fleet.data.Clusters[i].Name
 		var h healthView
 		decodeDemo(t, b.do("GET", "/api/clusters/"+demoNamespace+"/"+name+"/health", ""), &h)
 		for j := range h.Attention {
-			if what := h.Attention[j].What; strings.Contains(what, "clock is off") && what != skewed {
+			if what := h.Attention[j].What; strings.Contains(what, "clock off") && what != skewed {
 				t.Errorf("%s ten minutes on: %q", name, what)
 			}
 		}

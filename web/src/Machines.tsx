@@ -446,18 +446,17 @@ export function Placement({ cluster: c, failed = false }: { cluster: Cluster; fa
       />
       <ul className="hosts" aria-label="Proxmox VE nodes">
         {list.map((h) => {
-          const clock = `Proxmox VE node ${h.name} clock`;
-          const skew = health.data?.attention.find((a) => a.what.startsWith(`${clock} `))?.what;
+          const skewed = health.data?.attention.some((a) => a.what === `${h.name} clock off`) === true;
           return (
             <li
               key={h.name}
-              className={`host${h.machines.length === 0 ? " host-empty" : ""}${down(h) ? " host-offline" : ""}${filled(h.fault) || skew !== undefined ? " host-unreachable" : ""}`}
+              className={`host${h.machines.length === 0 ? " host-empty" : ""}${down(h) ? " host-offline" : ""}${filled(h.fault) || skewed ? " host-unreachable" : ""}`}
             >
               <div className="host-head">
                 <span className="host-name">{h.name === unplaced ? "Hidden node" : h.name}</span>
                 <span className="host-count">{hostState(h)}</span>
               </div>
-              {skew !== undefined && <Status state="warning" text={`Clock${skew.slice(clock.length)}`} />}
+              {skewed && <Status state="warning" text="Clock off" />}
               {h.machines.length > 0 && (
                 <ul className="host-machines">
                   {h.machines.map((m) => {

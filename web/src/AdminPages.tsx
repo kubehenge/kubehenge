@@ -134,7 +134,7 @@ function ManagementPage({
       {!running && !editing && <RunsProgress kind="management-cluster" />}
       {!editing && status.ready && !running && (
         <section className="panel">
-          <ManagementHealthCard />
+          <ManagementHealthCard applyOff={reasonOf(status.blocked, "apply") !== undefined} />
         </section>
       )}
       <ManagementCluster status={status} reload={reload} editing={editing} onEditing={setEditing} />

@@ -7,6 +7,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useEffectEvent,
   useId,
   useLayoutEffect,
   useRef,
@@ -570,35 +571,17 @@ function Fault({ p }: { p: Problem }): JSX.Element {
 
 /**
  * Faults lists what is wrong, a line each: the state, what, a short cause and a Details button that
- * opens the steps in place. Past the limit the rest wait behind a button.
+ * opens the steps in place.
  */
-export function Faults({
-  problems,
-  limit,
-  label = "Problems",
-}: {
-  problems: Problem[];
-  limit?: number;
-  label?: string;
-}): JSX.Element | null {
-  const [all, setAll] = useState(false);
+export function Faults({ problems, label = "Problems" }: { problems: Problem[]; label?: string }): JSX.Element | null {
   if (problems.length === 0) {
     return null;
   }
-  const shown = all || limit === undefined ? problems : problems.slice(0, limit);
-  const more = problems.length - shown.length;
   return (
     <ul className="problems" aria-label={label}>
-      {shown.map((p) => (
+      {problems.map((p) => (
         <Fault key={p.key} p={p} />
       ))}
-      {more > 0 && (
-        <li className="fault-more">
-          <button type="button" className="fault-button" onClick={() => setAll(true)}>
-            {more} more
-          </button>
-        </li>
-      )}
     </ul>
   );
 }
@@ -1225,8 +1208,36 @@ function InfoToggle({
   target: string;
   onToggle: () => void;
 }): JSX.Element {
+  const toggle = useRef<HTMLButtonElement>(null);
+  const close = useEffectEvent(onToggle);
+  useLayoutEffect(() => {
+    const tip = document.querySelector<HTMLElement>(`[id="${target}"]`);
+    if (!open || tip === null) {
+      return noCleanup;
+    }
+    // Above its toggle where it would cover the buttons under the form. A margin from before would
+    // be measured with it.
+    tip.style.marginBlockStart = "";
+    const under = tip.getBoundingClientRect();
+    const actions = tip.closest(".wizard, dialog")?.querySelector(".actions, .dialog-actions");
+    const limit = actions?.getBoundingClientRect().top ?? window.innerHeight;
+    const above = toggle.current?.getBoundingClientRect().top ?? 0;
+    const lifted = under.bottom > limit && above - tipGap >= under.height;
+    tip.style.marginBlockStart = lifted ? `${above - tipGap - under.bottom}px` : "";
+    // Capture, so that Escape closes the explanation alone and not the dialog or page under it.
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        close();
+      }
+    };
+    document.addEventListener("keydown", onKey, true);
+    return () => document.removeEventListener("keydown", onKey, true);
+  }, [open, target]);
   return (
     <button
+      ref={toggle}
       type="button"
       className="info-toggle"
       aria-label={`About ${about}`}
@@ -1266,6 +1277,7 @@ export function Detail({ children }: { children: ReactNode }): JSX.Element {
   );
 }
 
+const tipGap = 4;
 const rowMenuGap = 4;
 const rowMenuEdge = 16;
 

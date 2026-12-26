@@ -5,7 +5,19 @@ import { clusterPath } from "./cluster-paths";
 import { useClusterLabel } from "./fleet";
 import { Link } from "./router";
 import type { HealthEvent, RunInfo, RunMachine, RunStep } from "./types";
-import { age, dateTime, Detail, Info, pollIdle, pollRunning, Status, timeOnly, usePoll, type Health } from "./ui";
+import {
+  age,
+  dateTime,
+  Detail,
+  Info,
+  localTimes,
+  pollIdle,
+  pollRunning,
+  Status,
+  timeOnly,
+  usePoll,
+  type Health,
+} from "./ui";
 
 const dots: Record<string, Health | "idle"> = {
   Ready: "ok",
@@ -133,7 +145,9 @@ function MachineRows({
         <td data-label="State" className="nowrap">
           <Status state={dots[m.state] ?? "progress"} text={m.state} />
         </td>
-        <td data-label="Reason">{m.waiting ?? ""}</td>
+        <td data-label="Reason" className="waiting">
+          {localTimes(m.waiting ?? "")}
+        </td>
         <td data-label="Since" className="nowrap">
           {age(m.since)}
         </td>

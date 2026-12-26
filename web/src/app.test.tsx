@@ -19,6 +19,7 @@ import {
   problems,
   request,
   summary,
+  withClass,
   withRoom,
   type Form,
 } from "./create-form";
@@ -648,7 +649,10 @@ describe("clusters", () => {
     await waitFor(() => expect(dialog.getByLabelText("Kubernetes version")).toHaveValue("v1.33.13+rke2r3"));
     await waitFor(() => expect(dialog.getByText("version v1.33.13+rke2r3 has no VM template")).toBeInTheDocument());
     expect(dialog.getByText("None spare. Choose fewer nodes.")).toBeInTheDocument();
-    await waitFor(() => expect(dialog.getByText("2 problems")).toBeInTheDocument());
+    await waitFor(() => expect(dialog.getByText("1 problem")).toBeInTheDocument());
+    // The pods have their own list, so the line names only what is wrong with the cluster.
+    expect(dialog.getByText("Node web-md-0-a not ready")).toBeInTheDocument();
+    expect(dialog.queryByText("Pod crash-looping")).not.toBeInTheDocument();
     expect(dialog.getByRole("link", { name: "Health" })).toHaveAttribute("href", "/clusters/default/web/health");
     expect(dialog.getByRole("button", { name: "Add to plan" })).toHaveAttribute("aria-disabled", "true");
   });
@@ -676,7 +680,7 @@ describe("clusters", () => {
     render(<App />);
     await user.click(await screen.findByRole("button", { name: "Upgrade" }));
     const dialog = within(screen.getByRole("dialog"));
-    await waitFor(() => expect(dialog.getByText("In use. Accept to upgrade")).toBeInTheDocument());
+    await waitFor(() => expect(dialog.getByText("In use")).toBeInTheDocument());
     expect(dialog.getByText("Blocks changes while its node drains")).toBeInTheDocument();
     // What each means and the first step sit behind its "i".
     expect(dialog.getByRole("button", { name: "About Removed APIs" })).toHaveAttribute("aria-expanded", "false");
@@ -789,6 +793,36 @@ describe("clusters", () => {
     const dialog = within(screen.getByRole("dialog"));
     await waitFor(() => expect(dialog.getByRole("option", { name: "v1.37.1+rke2r1 (upgrading)" })).toBeInTheDocument());
     expect(dialog.queryByRole("option", { name: /\(running\)/u })).not.toBeInTheDocument();
+    expect(screen.getByText("v1.36.5 to v1.37.1")).toBeInTheDocument();
+    expect(dialog.getByText("One minor version at a time, now v1.36.5")).toBeInTheDocument();
+  });
+
+  it("says an upgrade is running beside the buttons while its run stands on the page", async () => {
+    window.history.replaceState(null, "", "/clusters/default/web");
+    const link = "/runs/change/default/web";
+    const going: Cluster = {
+      ...web,
+      conditions: [{ type: "TopologyReconciled", status: "False", reason: "ClusterUpgrading", since: web.created }],
+      blocked: { upgrade: { why: "An upgrade is running", link } },
+    };
+    fakeServer({
+      ...signedIn,
+      "GET /api/clusters/default/web": () => ({ body: going }),
+      "GET /api/runs": () => ({
+        body: [
+          {
+            id: "change/default/web",
+            kind: "change",
+            namespace: "default",
+            cluster: "web",
+            what: "Change cluster",
+            state: "running",
+          },
+        ],
+      }),
+    });
+    render(<App />);
+    await expect(screen.findByText("Upgrade running")).resolves.toBeInTheDocument();
   });
 
   it("reminds administrators to back up the appliance and adds the job", async () => {
@@ -1098,6 +1132,8 @@ describe("clusters", () => {
     expect(screen.queryByRole("button", { name: "Reboot md-a" })).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Reboot cp-a" }));
     const dialog = screen.getByRole("dialog", { name: "Reboot cp-a" });
+    // web has one control plane.
+    expect(dialog).toHaveTextContent("The API stops until it is back.");
     await user.click(within(dialog).getByRole("button", { name: "Reboot" }));
     await waitFor(() => expect(reads(calls, "POST /api/clusters/default/web/machines/cp-a/reboot")).toBe(1));
   });
@@ -1373,12 +1409,11 @@ describe("create", () => {
         oidc: [],
       },
     });
-    const defaults = { ...form, podSecurity: { admission: "baseline" as const, kyverno: "off" as const } };
+    const defaults = { ...form, podSecurity: { admission: "privileged" as const, kyverno: "off" as const } };
     expect(request(defaults, rke2).variables).not.toHaveProperty("podSecurity");
-    // Privileged is below the classes' baseline, so it has to be asked for.
     expect(
-      request({ ...defaults, podSecurity: { admission: "privileged", kyverno: "off" } }, rke2).variables,
-    ).toMatchObject({ podSecurity: { admission: "privileged" } });
+      request({ ...defaults, podSecurity: { admission: "baseline", kyverno: "off" } }, rke2).variables,
+    ).toMatchObject({ podSecurity: { admission: "baseline" } });
     expect(request(defaults, rke2).variables).not.toHaveProperty("cis");
     // CIS hardening has admission enforce restricted, and the variable says so.
     expect(request({ ...defaults, cis: true }, rke2).variables).toMatchObject({
@@ -1387,6 +1422,25 @@ describe("create", () => {
     });
     const unhardened = { ...rke2, variables: rke2.variables.filter((v) => v.name !== "cis") };
     expect(request({ ...defaults, cis: true }, unhardened).variables).not.toHaveProperty("podSecurity");
+  });
+
+  it("keeps to a class that still defaults to baseline until another level is chosen", () => {
+    const older: ClusterClass = {
+      ...rke2,
+      variables: [
+        ...rke2.variables.filter((v) => v.name !== "podSecurity"),
+        {
+          name: "podSecurity",
+          required: false,
+          schema: { type: "object", properties: { admission: { type: "string", default: "baseline" } } },
+        },
+      ],
+    };
+    const chosen = withClass(form, older, () => false);
+    expect(chosen.podSecurity.admission).toBe("baseline");
+    expect(request(chosen, older).variables).not.toHaveProperty("podSecurity");
+    const privileged = { ...chosen, podSecurity: { admission: "privileged" as const, kyverno: "off" as const } };
+    expect(request(privileged, older).variables).toMatchObject({ podSecurity: { admission: "privileged" } });
   });
 
   it("sends the search domains only when entered, and refuses what the schema would", () => {

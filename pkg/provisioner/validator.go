@@ -38,6 +38,9 @@ type ClusterValidator struct {
 
 var _ admission.Validator[*clusterv1.Cluster] = &ClusterValidator{}
 
+// validationBudget is one deadline for all of a validation, under the webhook's timeout of 5 s.
+const validationBudget = 4500 * time.Millisecond
+
 // ValidateCreate implements admission.Validator.
 func (v *ClusterValidator) ValidateCreate(ctx context.Context, c *clusterv1.Cluster) (admission.Warnings, error) {
 	return v.validate(ctx, nil, c)
@@ -62,6 +65,8 @@ func (v *ClusterValidator) ValidateDelete(_ context.Context, c *clusterv1.Cluste
 }
 
 func (v *ClusterValidator) validate(ctx context.Context, old, c *clusterv1.Cluster) (admission.Warnings, error) {
+	ctx, cancel := context.WithTimeout(ctx, validationBudget)
+	defer cancel()
 	return v.validateOf(ctx, old, c, v.Hooks.classOf(c))
 }
 
@@ -119,6 +124,9 @@ func (v *ClusterValidator) validateOf(ctx context.Context, old, c *clusterv1.Clu
 	warnings = append(warnings, v.Hooks.mirrorProxyWarnings(old, c)...)
 	warnings = append(warnings, v.Hooks.sshSkipsProxy(c)...)
 	more, err := v.check(ctx, old, c, class, r)
+	if err == nil {
+		more = append(more, v.Hooks.tighteningWarnings(ctx, old, c)...)
+	}
 	return append(warnings, more...), err
 }
 

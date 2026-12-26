@@ -816,11 +816,12 @@ Over SSH the engine trusts only the host keys in `knownHosts`, or in the owner's
 
 ### Pod security add-on
 
-Pod security (`podSecurity: {admission: …, kyverno: …}`) holds a cluster's pods to a [Pod Security Standard](https://kubernetes.io/docs/concepts/security/pod-security-standards/), `baseline` or `restricted`, through either or both of two checks:
+Pod security (`podSecurity: {admission: …, kyverno: …}`) can hold a cluster's pods to a [Pod Security Standard](https://kubernetes.io/docs/concepts/security/pod-security-standards/), `baseline` or `restricted`, through either or both of two checks:
 
 - **Pod Security Admission**, Kubernetes' own.
-  - Every ClusterClass gives the API server an admission configuration. A namespace that labels no level of its own gets the cluster's `admission` value, `baseline` by default.
-  - At every level, `privileged` included, it warns about and audits pods short of `restricted`.
+  - Every ClusterClass gives the API server an admission configuration. A namespace that labels no level of its own gets the cluster's `admission` value, `privileged` by default.
+  - `privileged` allows every pod, `baseline` refuses privileged and host-access pods, `restricted` also root.
+  - It warns about pods short of that level, and audits pods short of `restricted` at every level.
   - The configuration is a file on the control-plane nodes, so changing the level replaces them one at a time.
 - **Kyverno.** `kyverno` installs Kyverno and its Pod Security Standards policies into the `kyverno` namespace.
   - They hold every namespace to the level whatever its labels say. Pod Security Admission cannot, since anyone who may label a namespace may lift its level.

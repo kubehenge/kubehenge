@@ -348,6 +348,7 @@ export function Console({
       run: open.keys,
     },
     { id: "sign-out", label: "Sign out", kind: "Action", words: "logout log out", run: onSignOut },
+    ...search.places,
   ];
 
   // The drawer closes on Esc and on a press outside it, as a menu does.
