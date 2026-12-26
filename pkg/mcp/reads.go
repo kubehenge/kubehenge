@@ -577,7 +577,7 @@ func (s *server) read(a *assist.Action, views []view) call {
 
 // decide asks the policy. A secret also rests on the cluster's read-only mark.
 func (s *server) decide(ctx context.Context, g *assist.Grant, a *assist.Action, args arguments) assist.Decision {
-	c := &assist.Call{Grant: g, Action: a.Name, Now: time.Now()}
+	c := &assist.Call{Grant: g, Action: a.Name, Now: s.now()}
 	if a.Category == assist.Secrets {
 		// Marks that cannot be read stay nil, which refuses.
 		if marks, err := s.Reader.ReadOnly(ctx); err == nil {
@@ -623,7 +623,7 @@ func addOutput(body map[string]any, g *assist.Grant, lines []string) {
 	if len(lines) == 0 {
 		return
 	}
-	if g.State("get_logs", time.Now()) == assist.Off {
+	if g.State("get_logs", s.now()) == assist.Off {
 		body["cluster_output_left_out"] = "Logs off"
 		return
 	}
@@ -668,16 +668,16 @@ func (s *server) show(g *assist.Grant, a *assist.Action, v *view, args arguments
 	var texts collected
 	out := texts.object(parseSpec(v.spec), whole, "")
 	if a.Name == "get_appliance" {
-		out["switched_off"], out["switch_on_page"] = offActions(g), s.page()
+		out["switched_off"], out["switch_on_page"] = s.offActions(g), s.page()
 	}
 	addOutput(out, g, texts)
 	return fitted(out, v)
 }
 
-func offActions(g *assist.Grant) []string {
+func (s *server) offActions(g *assist.Grant) []string {
 	off := []string{}
 	for i := range assist.Actions {
-		if switchedOff(g, &assist.Actions[i]) {
+		if s.switchedOff(g, &assist.Actions[i]) {
 			off = append(off, assist.Actions[i].Name)
 		}
 	}

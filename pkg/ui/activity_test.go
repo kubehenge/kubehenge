@@ -21,7 +21,7 @@ import (
 // or as an error.
 func TestTheActivityLogKeepsWhatUsersDid(t *testing.T) {
 	t.Parallel()
-	l := newActivityLog(t.TempDir())
+	l := newActivityLog(t.TempDir(), activityFile)
 	log := withActivity(slog.New(slog.DiscardHandler), l).With("requestId", "abc")
 	log.Info("changed cluster", "user", "admin@pve", "cluster", "default/one")
 	log.Info("reading a cluster's backups", "cluster", "default/one", "error", "timeout")
@@ -56,7 +56,7 @@ func TestTheActivityLogKeepsWhatUsersDid(t *testing.T) {
 // Past its size the file keeps the newer half, and nothing older than activityKept.
 func TestTheActivityLogStaysBounded(t *testing.T) {
 	t.Parallel()
-	l := newActivityLog(t.TempDir())
+	l := newActivityLog(t.TempDir(), activityFile)
 	l.maxBytes = 4 << 10
 	start := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	for i := range 200 {

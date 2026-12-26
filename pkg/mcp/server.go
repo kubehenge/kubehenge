@@ -66,6 +66,8 @@ type Config struct {
 	Hosts func() []string
 	// Address is the interface's public base address, for page links.
 	Address func() string
+	// Now is the interface's clock. Nil is the system's.
+	Now func() time.Time
 }
 
 const (
@@ -98,7 +100,7 @@ func NewHandler(c *Config) http.Handler {
 			srv.AddTool(s.tool(&assist.Actions[i]))
 		}
 	}
-	srv.AddReceivingMiddleware(listSwitchedOn)
+	srv.AddReceivingMiddleware(s.listSwitchedOn)
 	streamable := sdk.NewStreamableHTTPHandler(func(*http.Request) *sdk.Server { return srv }, &sdk.StreamableHTTPOptions{
 		Stateless:    true,
 		JSONResponse: true,
@@ -155,13 +157,20 @@ func grantFrom(ctx context.Context) *assist.Grant {
 	return g
 }
 
-func switchedOff(g *assist.Grant, a *assist.Action) bool {
-	return a.Switch && (g == nil || g.State(a.Name, time.Now()) == assist.Off)
+func (s *server) now() time.Time {
+	if s.Now == nil {
+		return time.Now()
+	}
+	return s.Now()
+}
+
+func (s *server) switchedOff(g *assist.Grant, a *assist.Action) bool {
+	return a.Switch && (g == nil || g.State(a.Name, s.now()) == assist.Off)
 }
 
 // listSwitchedOn leaves switched-off tools out of the list. They stay callable, to be refused with
 // their page.
-func listSwitchedOn(next sdk.MethodHandler) sdk.MethodHandler {
+func (s *server) listSwitchedOn(next sdk.MethodHandler) sdk.MethodHandler {
 	return func(ctx context.Context, method string, req sdk.Request) (sdk.Result, error) {
 		result, err := next(ctx, method, req)
 		list, ok := result.(*sdk.ListToolsResult)
@@ -172,7 +181,7 @@ func listSwitchedOn(next sdk.MethodHandler) sdk.MethodHandler {
 		shown := *list
 		shown.Tools = slices.DeleteFunc(slices.Clone(list.Tools), func(t *sdk.Tool) bool {
 			i := slices.IndexFunc(assist.Actions, func(a assist.Action) bool { return a.Name == t.Name })
-			return i < 0 || switchedOff(g, &assist.Actions[i])
+			return i < 0 || s.switchedOff(g, &assist.Actions[i])
 		})
 		return &shown, nil
 	}
@@ -202,7 +211,7 @@ func (s *server) tool(a *assist.Action) (*sdk.Tool, sdk.ToolHandler) {
 	return tool, func(ctx context.Context, req *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
 		g := grantFrom(ctx)
 		// Before the arguments are read, so that a tool that is off says only that.
-		d := assist.Decide(&assist.Call{Grant: g, Action: a.Name, Now: time.Now()})
+		d := assist.Decide(&assist.Call{Grant: g, Action: a.Name, Now: s.now()})
 		if d.Code == assist.CodeSwitchOff || d.Code == assist.CodeNoGrant || d.Code == assist.CodeGrantEnded {
 			return s.refused(d), nil
 		}

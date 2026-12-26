@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -112,6 +113,27 @@ func TestAnOrdinaryProposalIsClassedAsCreationAlone(t *testing.T) {
 	site := provisioner.RegistryMirror{Registry: "docker.io", Endpoints: []string{"https://hub.example"}}
 	if got := assist.Classify(nil, made, class, site); len(got) != 1 || got[0].Action != "create_cluster" {
 		t.Errorf("classed as %+v", got)
+	}
+	// The preview of an asked change knows the appliance's mirrors too.
+	store, err := assist.NewStore(t.TempDir(), t.TempDir(), &memoryCounter{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	store.SetClock(h.server.now)
+	h.server.grants = store
+	g, _, err := store.Add(t.Context(), &assist.NewGrant{
+		Person: "dev@pve", Name: "laptop", Made: assist.ByKey, PVEToken: "dev@pve!assistant=secret",
+		Switches: map[string]assist.State{"create_cluster": assist.Approval}, Ends: h.clock.Add(time.Hour),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, err := json.Marshal(v.Cluster)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.server.AskChange(t.Context(), g.ID, "create_cluster", &assist.Args{Body: body}, "more"); err != nil {
+		t.Errorf("asking: %v", err)
 	}
 }
 
