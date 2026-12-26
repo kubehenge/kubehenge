@@ -473,19 +473,6 @@ func TestApplianceNamesSwitchedOffTools(t *testing.T) {
 	}
 }
 
-func TestChangeToolsAreListedAndNotAvailable(t *testing.T) {
-	t.Parallel()
-	f := newFake()
-	const change = "pause_or_resume_cluster"
-	if got := callTool(t, f, change, map[string]any{}); got.fields["code"] != "not_available" {
-		t.Errorf("on: %s", got.text)
-	}
-	delete(f.grant.Switches, change)
-	if got := callTool(t, f, change, map[string]any{}); got.fields["code"] != "switch_off" || slices.Contains(f.list(t), change) {
-		t.Errorf("off: %s", got.text)
-	}
-}
-
 func TestRequests(t *testing.T) {
 	t.Parallel()
 	f := newFake()

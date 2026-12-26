@@ -294,9 +294,13 @@ func (c *change) call(action string, args arguments) (*assist.Args, error) {
 		}
 	}
 	a := &assist.Args{
-		Namespace: args.text(argNamespace), Cluster: args.text(argCluster), Machine: args.text(argMachine),
+		Cluster: args.text(argCluster), Machine: args.text(argMachine),
 		Snapshot: args.text(argSnapshot), Version: args.text(argVersion), Step: args.text(argStep),
 		Undo: args[argUndo] == true,
+	}
+	// A new cluster's namespace is one of its settings, not the request's path.
+	if slices.Contains(c.path, argNamespace) {
+		a.Namespace = args.text(argNamespace)
 	}
 	if slices.Contains(c.path, argBackup) {
 		a.Backup = args.text(argBackup)
