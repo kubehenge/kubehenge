@@ -26,6 +26,13 @@ export interface Preview {
   warnings?: { code: string; text: string; stops?: boolean }[];
 }
 
+/** Input is one value the assistant wrote. A hidden one may be a secret. */
+export interface Input {
+  field: string;
+  value: string;
+  hidden?: boolean;
+}
+
 /** AssistantRequest is one change an assistant has asked for. */
 export interface AssistantRequest {
   id: string;
@@ -36,6 +43,8 @@ export interface AssistantRequest {
   /** Each as namespace/name. */
   clusters?: string[];
   preview: Preview;
+  /** Every value the assistant wrote that will run. */
+  input?: Input[];
   needsSecret?: boolean;
   /** What the approver types, when anything. */
   confirm?: string;

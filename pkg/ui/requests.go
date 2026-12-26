@@ -376,6 +376,9 @@ func (s *Server) serve(ctx context.Context, u user, rep *assist.Replay, generati
 	if generation > 0 {
 		r.Header.Set(generationHeader, strconv.FormatInt(generation, 10))
 	}
+	if rep.Stamp != "" {
+		r.Header.Set(settingsHeader, rep.Stamp)
+	}
 	a := &answer{header: http.Header{}, status: http.StatusOK}
 	s.inner.mux.ServeHTTP(a, r)
 	return a, nil
@@ -506,7 +509,7 @@ func (s *Server) previewReplay(ctx context.Context, u user, action string, rep *
 	case "POST /api/release-pins":
 		var req releasePinRequest
 		if no = readSettings(rep.Body, &req); no == nil {
-			p, no = s.previewAddPin(ctx, u, req.Version)
+			p, no = s.previewAddPin(ctx, u, &req)
 		}
 	case "DELETE /api/release-pins/{version}":
 		p, no = s.previewRemovePin(ctx, u, version)
@@ -523,10 +526,15 @@ func (s *Server) previewReplay(ctx context.Context, u user, action string, rep *
 			p, no = s.previewUpgradeSettings(ctx, u, req)
 		}
 	case "POST /api/setup":
-		var req appliance.Settings
+		var req struct {
+			Settings appliance.Settings `json:"settings"`
+		}
 		if no = readSettings(rep.Body, &req); no == nil {
-			if secret, no = holdsSecret(&req); no == nil {
-				p, no = s.previewManagementChange(ctx, u, &req)
+			if secret, no = holdsSecret(&req.Settings); no == nil {
+				if s.Appliance != nil {
+					rep.Stamp = s.Appliance.SettingsStamp()
+				}
+				p, no = s.previewManagementChange(ctx, u, &req.Settings)
 			}
 		}
 	case "POST /api/templates":
@@ -634,6 +642,8 @@ type requestView struct {
 	Confirm string `json:"confirm,omitempty"`
 	// Fresh says that approving asks the approver to sign in again.
 	Fresh bool `json:"fresh,omitempty"`
+	// Input is every value the assistant wrote that will run.
+	Input []assist.Input `json:"input,omitempty"`
 }
 
 func actionTitle(name string) string {
@@ -648,8 +658,9 @@ func (s *Server) viewRequest(q *assist.Request) requestView {
 	s.outcomeOf(&shown)
 	v := requestView{Request: shown, Title: actionTitle(q.Action), Expires: q.Created.Add(assist.RequestLife), Fresh: assist.NeedsFreshProof(q.Action)}
 	if rep, err := replayOfRequest(q); err == nil {
-		v.Confirm = rep.Confirm
+		v.Confirm, v.Input = rep.Confirm, assist.InputOf(&rep)
 	}
+	v.Args = nil
 	return v
 }
 

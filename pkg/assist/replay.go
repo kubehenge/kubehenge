@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -39,6 +40,8 @@ type Replay struct {
 	Body   json.RawMessage
 	// Confirm is the name the page has its user type, which the body repeats.
 	Confirm string
+	// Stamp names the management settings the preview read.
+	Stamp string
 }
 
 // ErrNoReplay says that the tool cannot be asked for in this way.
@@ -52,6 +55,8 @@ type replayed struct {
 	fill []string
 	// body passes the call's settings on.
 	body bool
+	// wrap is the body field the settings go in, empty when they are the body.
+	wrap string
 }
 
 const (
@@ -105,7 +110,7 @@ var (
 		"set_appliance_upgrades/undo": {method: http.MethodDelete, pattern: "/api/appliance/upgrades/management"},
 		"build_template/refresh":      {method: http.MethodPost, pattern: "/api/templates/refresh"},
 		"set_appliance_upgrades":      {method: http.MethodPut, pattern: "/api/appliance/upgrades/settings", body: true},
-		"change_management_cluster":   {method: http.MethodPost, pattern: "/api/setup", body: true},
+		"change_management_cluster":   {method: http.MethodPost, pattern: "/api/setup", body: true, wrap: "settings"},
 		"build_template":              {method: http.MethodPost, pattern: "/api/templates", body: true},
 		"roll_out_template":           {method: http.MethodPost, pattern: "/api/templates/{vmid}/rollout"},
 		"delete_template":             {method: http.MethodDelete, pattern: "/api/templates/{vmid}"},
@@ -158,6 +163,16 @@ func (a *Args) variant(action string) string {
 	return key
 }
 
+// ReplayRoutes are the routes an assistant can ask for.
+func ReplayRoutes() []string {
+	routes := make([]string, 0, len(replays))
+	for _, r := range replays {
+		routes = append(routes, r.method+" "+r.pattern)
+	}
+	slices.Sort(routes)
+	return slices.Compact(routes)
+}
+
 // ReplayOf is the request a call of the action stands for.
 func ReplayOf(action string, a *Args) (Replay, error) {
 	r, ok := replays[a.variant(action)]
@@ -206,6 +221,9 @@ func (r *replayed) bodyOf(a *Args, values map[string]string) (json.RawMessage, e
 		if err := decodeOne(a.Body, &body); err != nil {
 			return nil, err
 		}
+	}
+	if r.wrap != "" {
+		body = map[string]any{r.wrap: body}
 	}
 	from := map[string]any{"paused": !a.Undo, "version": a.Version, "snapshot": a.Snapshot, "machine": a.Machine}
 	for _, field := range r.fill {

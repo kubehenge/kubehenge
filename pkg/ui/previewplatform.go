@@ -133,6 +133,11 @@ func (s *Server) previewManagementChange(ctx context.Context, u user, settings *
 		// What applying checks before it starts.
 		a := s.Appliance
 		was = a.SavedSettings()
+		// Applying takes the passphrase, which no tool takes.
+		if a.PassphraseNeeded() {
+			writeError(w, http.StatusUnprocessableEntity, errNeedsSecret.Error())
+			return false
+		}
 		if err := a.Idle(); err != nil {
 			writeError(w, http.StatusConflict, err.Error())
 			return false
@@ -341,7 +346,7 @@ func (s *Server) previewPins(ctx context.Context, store *provisioner.PinStore, p
 	return nil
 }
 
-func (s *Server) previewAddPin(ctx context.Context, u user, version string) (*preview, *previewRefusal) {
+func (s *Server) previewAddPin(ctx context.Context, u user, req *releasePinRequest) (*preview, *previewRefusal) {
 	var store *provisioner.PinStore
 	var pin provisioner.ReleasePin
 	no := ask(ctx, nil, func(w http.ResponseWriter, r *http.Request) bool {
@@ -349,10 +354,10 @@ func (s *Server) previewAddPin(ctx context.Context, u user, version string) (*pr
 		if store, ok = s.pinsReady(w, r, u); !ok {
 			return false
 		}
-		if pin, ok = s.digests(w, r, version); !ok {
+		if pin, ok = s.digests(w, r, req.Version); !ok || !pinAsShown(w, req, pin) {
 			return false
 		}
-		if err := store.CheckAdd(ctx, version, pin); err != nil {
+		if err := store.CheckAdd(ctx, req.Version, pin); err != nil {
 			writeError(w, http.StatusUnprocessableEntity, err.Error())
 			return false
 		}
@@ -366,7 +371,7 @@ func (s *Server) previewAddPin(ctx context.Context, u user, version string) (*pr
 	if no != nil {
 		return nil, no
 	}
-	p.touch("Release pin", version)
+	p.touch("Release pin", req.Version)
 	p.change("checksums", "", pin.File)
 	p.change("script", "", pin.Script)
 	p.stop(warnGuardWeaker, "Another release is trusted")

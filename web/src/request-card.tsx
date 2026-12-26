@@ -3,7 +3,7 @@ import { useEffect, useId, useRef, useState, type JSX, type RefObject } from "re
 import { useFleet } from "./fleet";
 import { useProof, useSend } from "./proof";
 import { RequestDecision } from "./request-decision";
-import { RequestPreview } from "./request-preview";
+import { RequestInput, RequestPreview } from "./request-preview";
 import {
   approveRequest,
   followRequest,
@@ -154,6 +154,7 @@ export function RequestCard({ q, linked }: { q: AssistantRequest; linked: boolea
           </figure>
         )}
         <RequestPreview preview={q.preview} />
+        {q.input && <RequestInput input={q.input} />}
       </details>
       {open && <RequestDecision q={q} busy={busy} onApprove={approve} onRefuse={refuse} />}
       <ErrorBox message={error} focus />
