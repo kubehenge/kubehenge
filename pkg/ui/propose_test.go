@@ -103,6 +103,7 @@ func TestAnOrdinaryProposalIsClassedAsCreationAlone(t *testing.T) {
 	}
 	b := h.browser()
 	b.signIn("dev@pve")
+	h.server.finishing.Wait()
 	v := propose(t, b, "")
 	for name, want := range map[string]string{"rancher": "false", "backups": "store", "etcdSnapshots": "store", "registryMirrors": "hub.example"} {
 		if !strings.Contains(string(v.Cluster.Variables[name]), want) {
