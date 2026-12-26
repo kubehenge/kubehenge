@@ -96,7 +96,7 @@ func (h *Hooks) proxyCredentials(ctx context.Context, cluster *clusterv1.Cluster
 		return nil, nil
 	}
 	var object map[string]any
-	if err := json.Unmarshal(item.Object.Raw, &object); err != nil {
+	if err = json.Unmarshal(item.Object.Raw, &object); err != nil {
 		return nil, fmt.Errorf("reading the %s: %w", kind, err)
 	}
 	outside, err := h.apiServerNeedsProxy(ctx, cluster, env)
@@ -104,7 +104,11 @@ func (h *Hooks) proxyCredentials(ctx context.Context, cluster *clusterv1.Cluster
 		return nil, err
 	}
 	if patches != "" {
-		return talosProxyOps(object, patches, env.auth.userinfo, outside), nil
+		apiServer := ""
+		if outside {
+			apiServer = env.auth.userinfo
+		}
+		return talosProxyOps(object, patches, env.auth.userinfo, apiServer), nil
 	}
 	var ops []map[string]any
 	if outside {
@@ -163,7 +167,7 @@ func (h *Hooks) auditWebhookServers(ctx context.Context, cluster *clusterv1.Clus
 		return nil, err
 	}
 	secret := &corev1.Secret{}
-	if err := h.Reader.Get(ctx, client.ObjectKey{Namespace: cluster.Namespace, Name: custom.AuditWebhook.Secret}, secret); err != nil {
+	if err = h.Reader.Get(ctx, client.ObjectKey{Namespace: cluster.Namespace, Name: custom.AuditWebhook.Secret}, secret); err != nil {
 		if apierrors.IsNotFound(err) {
 			return nil, nil
 		}
@@ -205,9 +209,9 @@ func replaceOp(path string, value any) map[string]any {
 	return map[string]any{"op": "replace", "path": path, valueKey: value}
 }
 
-// talosProxyOps rewrite the proxy variables of machine.env, and with apiServer those of the API
-// server's document.
-func talosProxyOps(object map[string]any, path, userinfo string, apiServer bool) []map[string]any {
+// talosProxyOps put machine's credentials into the proxy variables of machine.env and apiServer's,
+// if any, into those of the API server's document.
+func talosProxyOps(object map[string]any, path, machine, apiServer string) []map[string]any {
 	var ops []map[string]any
 	for i, p := range listAt(object, path) {
 		text, ok := p.(string)
@@ -215,10 +219,11 @@ func talosProxyOps(object map[string]any, path, userinfo string, apiServer bool)
 		if !ok || json.Unmarshal([]byte(text), &doc) != nil {
 			continue
 		}
-		holder := doc
-		if machine, found := doc["machine"].(map[string]any); found {
-			holder = machine
-		} else if !apiServer {
+		holder, userinfo := doc, apiServer
+		if section, found := doc["machine"].(map[string]any); found {
+			holder, userinfo = section, machine
+		}
+		if userinfo == "" {
 			continue
 		}
 		env, ok := holder[envKey].(map[string]any)

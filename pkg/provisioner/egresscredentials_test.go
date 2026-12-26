@@ -47,7 +47,7 @@ func TestAProxyThatCannotBeReadStaysOutOfTheValues(t *testing.T) {
 	}
 }
 
-func TestFluxTakesTheProxysSecretWithoutItsWebInterface(t *testing.T) {
+func TestFluxGetsTheSecretWithoutItsWebInterface(t *testing.T) {
 	t.Parallel()
 	h := newGitOpsHarness(t, `{"enabled":true,"engine":"flux"}`)
 	h.r.Egress = Egress{URL: credentialedProxy}
