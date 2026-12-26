@@ -351,7 +351,7 @@ export function ReadOnlyMark({
   };
   return (
     <>
-      <label className="check">
+      <label className="check" data-demo-on>
         <input
           type="checkbox"
           data-write

@@ -1479,9 +1479,13 @@ func (*demoAccounts) SignIn(_ context.Context, username, _ string) (*pve.Ticket,
 	return demoTicket(username), nil, nil
 }
 
-// TokenUser signs in the demo's administrator for any token, as SignIn does for any password.
-func (*demoAccounts) TokenUser(context.Context, string) (*pve.Ticket, error) {
-	return demoTicket(demoUser), nil
+// TokenUser signs in the user a token names, as SignIn signs in any user name.
+func (*demoAccounts) TokenUser(_ context.Context, token string) (*pve.Ticket, error) {
+	user, _, ok := strings.Cut(token, "!")
+	if !ok {
+		user = demoUser
+	}
+	return demoTicket(user), nil
 }
 
 func (*demoAccounts) Answer(context.Context, *pve.Challenge, string, string) (*pve.Ticket, error) {
@@ -1496,11 +1500,12 @@ func (*demoAccounts) ListTokens(context.Context, *pve.Ticket, string) ([]pve.API
 	return nil, nil
 }
 
-func (*demoAccounts) CreateToken(context.Context, *pve.Ticket, string, string, string, int64, bool) (string, string, error) {
-	return "", "", errDemo
+// CreateToken and DeleteToken serve an assistant's grant, which the demo keeps in memory.
+func (*demoAccounts) CreateToken(_ context.Context, _ *pve.Ticket, user, name, _ string, _ int64, _ bool) (string, string, error) {
+	return user + "!" + name, demoName, nil
 }
 
-func (*demoAccounts) DeleteToken(context.Context, *pve.Ticket, string, string) error { return errDemo }
+func (*demoAccounts) DeleteToken(context.Context, *pve.Ticket, string, string) error { return nil }
 
 func (*demoAccounts) Realms(context.Context) ([]pve.Realm, error) {
 	return []pve.Realm{{Realm: "pve", Type: "pve", Comment: "Proxmox VE authentication server", Default: true}}, nil

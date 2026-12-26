@@ -178,6 +178,11 @@ func (s *Server) fillDemoRequests(ctx context.Context, store *assist.Store, gran
 }
 
 func (s *Server) fillDemoRequest(ctx context.Context, store *assist.Store, grant string, r *demoRequest) error {
+	if r.preview.Read == nil {
+		s.demoClock(store, r.ago)
+		_, err := s.AskChange(ctx, grant, r.action, &r.args, r.reason)
+		return err
+	}
 	args, err := r.args.Canonical()
 	if err != nil {
 		return err //nolint:wrapcheck // the caller names the action

@@ -63,8 +63,8 @@ var errDemo = errors.New("the demo changes nothing")
 
 // SetUpDemo makes s the demo: the interface over a sample fleet held in memory. Every client the
 // handlers use is a fake, so nothing reaches a Proxmox VE host, a management cluster or a workload
-// cluster, and changes are refused, except those of the interface's certificate, which stay in
-// memory. clock is the demo's time, which its sample data is dated
+// cluster, and changes are refused, except those of the interface's certificate and of
+// assistants, which stay in memory. clock is the demo's time, which its sample data is dated
 // against. The appliance it sets up keeps its settings in a folder that cleanup removes.
 func SetUpDemo(ctx context.Context, s *Server, clock func() time.Time) (func(), error) {
 	return demoFrom(ctx, s, clock, demoFleetJSON)
@@ -245,8 +245,8 @@ type demoState struct {
 	session *session
 }
 
-// demoGuard marks every answer as the demo's, signs in whoever opens it, and refuses every change.
-// Reads that are sent as POSTs pass: free addresses, a proposal, a change's plan and a dry run of a creation.
+// demoGuard marks every answer as the demo's, signs in whoever opens it, and refuses every change but
+// an assistant's. Reads that are sent as POSTs pass: free addresses, a proposal, a change's plan and a dry run of a creation.
 func (s *Server) demoGuard(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set(demoHeader, "1")
@@ -258,12 +258,18 @@ func (s *Server) demoGuard(next http.Handler) http.Handler {
 				return
 			}
 		}
-		if r.Method == http.MethodGet || r.Method == http.MethodHead || demoRead(r) {
+		if r.Method == http.MethodGet || r.Method == http.MethodHead || demoRead(r) || demoAssistantRoute(r.URL.Path) {
 			next.ServeHTTP(w, r)
 			return
 		}
 		writeError(w, http.StatusForbidden, "the demo changes nothing. Install Kubehenge to manage clusters")
 	})
+}
+
+// demoAssistantRoute tells whether a request is an assistant's or is about assistants.
+func demoAssistantRoute(p string) bool {
+	return p == "/mcp" || p == "/api/assistants" || strings.HasPrefix(p, "/oauth/") || strings.HasPrefix(p, "/api/assistants/") ||
+		strings.HasPrefix(p, "/api/clusters/") && strings.HasSuffix(p, "/assistants")
 }
 
 // demoRead tells whether a request that is not a GET only reads.

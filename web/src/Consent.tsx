@@ -43,7 +43,7 @@ export function Consent(): JSX.Element {
     return { request, actions, forbidAllowed: list.forbidAllowed };
   }, pollIdle);
   return (
-    <section className="page">
+    <section className="page" data-demo-on>
       <div className="page-head">
         <div className="page-title">
           <h2>Connect an assistant</h2>

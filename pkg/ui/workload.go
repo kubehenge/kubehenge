@@ -35,6 +35,8 @@ type Workload struct {
 	Metrics provisioner.MetricsSource
 	// Close lets go of its idle connections. It may be nil.
 	Close func()
+	// planted are the log lines of pods, by namespace and name, that the demo's test hook set.
+	planted map[string][]string
 }
 
 func (w *Workload) close() {

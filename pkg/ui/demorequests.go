@@ -15,8 +15,6 @@ const (
 	demoPayments = "payments"
 	demoLegacy   = "legacy"
 	demoCI       = "ci"
-
-	demoVersionField = "version"
 )
 
 func demoPreview(kind, name string) preview {
@@ -55,7 +53,7 @@ func demoFinishedRequests() []demoRequest {
 		{
 			grant: demoColleagueGrant, action: "reboot_machine", args: reboot, ago: demoFailedAgo, end: assist.Failed,
 			reason:  "The node reports a kernel warning since this morning.",
-			outcome: "The drain timed out: the disruption budget runner-cache allows no eviction.",
+			outcome: "The drain timed out: a disruption budget allowed no eviction.",
 			preview: demoPreview(kindMachine, reboot.Machine),
 		},
 		{
@@ -73,32 +71,22 @@ func demoFinishedRequests() []demoRequest {
 	}
 }
 
+// demoWaitingRequests carry no preview where the demo can ask for them as an assistant does, which
+// keeps what they show true of the sample clusters. The one that takes a secret is written out.
 func demoWaitingRequests() []demoRequest {
 	settings := demoArgs(demoPayments)
-	settings.Body = []byte(`{"pools":[{"name":"md-0","memoryMiB":16384}]}`)
-	resize := demoPreview(kindCluster, clusterKey(demoNamespace, demoPayments))
-	resize.change("pools[md-0].workerMachine.memoryMiB", "8192", "16384")
+	settings.Body = fmt.Appendf(nil, `{"pools":{%q:{"machine":{"cores":4,"memoryMiB":32768,"diskGiB":80}}}}`, workerPool)
 
 	rotate := demoPreview(kindSetting, "management cluster")
 	rotate.change("proxmox.token", "kubehenge@pve!capmox", "kubehenge@pve!capmox-2")
 
-	remove := preview{Read: []previewObject{{Kind: kindCluster, Name: clusterKey(demoNamespace, demoLegacy), ResourceVersion: "1"}}}
-	remove.lose(kindCluster, clusterKey(demoNamespace, demoLegacy))
-	for _, role := range []string{controlPlaneRole, workerPool} {
-		remove.lose(kindMachine, fmt.Sprintf("%s-%s-%s", demoLegacy, role, demoSuffix(demoLegacy, role, 0)))
-	}
-	remove.lose("Volume", "shop/orders-archive")
-
 	upgrade := demoArgs(demoWeb)
 	upgrade.Version = "v1.37.2+rke2r1"
-	newer := demoPreview(kindCluster, clusterKey(demoNamespace, demoWeb))
-	newer.change(demoVersionField, "v1.37.1+rke2r1", upgrade.Version)
-	newer.stop(warnFindings, "shop/checkout still calls an API that is deprecated.")
 
 	return []demoRequest{
 		{
 			grant: demoDeskGrant, action: "change_settings", args: settings, ago: demoSettingsAgo,
-			reason: "The payment workers ran out of memory twice last night.", preview: resize,
+			reason: "The payment workers ran out of memory twice last night.",
 		},
 		{
 			grant: demoOpsGrant, action: "change_management_cluster", ago: demoSecretAgo, secret: true,
@@ -107,11 +95,11 @@ func demoWaitingRequests() []demoRequest {
 		},
 		{
 			grant: demoColleagueGrant, action: "delete_cluster", args: demoArgs(demoLegacy), ago: demoDeleteAgo,
-			reason: "The last service moved off it on Monday.", preview: remove,
+			reason: "The last service moved off it on Monday.",
 		},
 		{
 			grant: demoOpsGrant, action: "upgrade_cluster", args: upgrade, ago: demoUpgradeAgo,
-			reason: "Patch release with a fix for the kubelet restarts.", preview: newer,
+			reason: "Patch release with a fix for the kubelet restarts.",
 		},
 	}
 }
