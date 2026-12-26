@@ -33,21 +33,23 @@ func (c *testCounter) Keep(_ context.Context, n uint64) error {
 	return nil
 }
 
+const grantLife = 90 * 24 * time.Hour
+
 type fixture struct {
-	dir, keys string
-	counter   testCounter
-	clock     time.Time
+	dir     string
+	counter testCounter
+	clock   time.Time
 }
 
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
-	return &fixture{dir: t.TempDir(), keys: t.TempDir(), clock: time.Date(2030, 1, 2, 12, 0, 0, 0, time.UTC)}
+	return &fixture{dir: t.TempDir(), clock: time.Date(2030, 1, 2, 12, 0, 0, 0, time.UTC)}
 }
 
 // open is the store as after a restart.
 func (f *fixture) open(t *testing.T) *Store {
 	t.Helper()
-	s, err := NewStore(f.dir, f.keys, &f.counter)
+	s, err := NewStore(f.dir, &f.counter)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -59,7 +61,7 @@ func (f *fixture) add(t *testing.T, s *Store, person string) (Grant, string) {
 	t.Helper()
 	g, key, err := s.Add(t.Context(), &NewGrant{
 		Person: person, Name: "laptop", Made: ByKey, PVEToken: "u@pve!t=secret",
-		Switches: map[string]State{"add_nodes": Allowed}, Ends: f.clock.Add(GrantMaxAge),
+		Switches: map[string]State{"add_nodes": Allowed}, Ends: f.clock.Add(grantLife),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -100,7 +102,7 @@ func TestKeptSealedAndHashed(t *testing.T) {
 	if _, err := s.Authenticate(t.Context(), key+"x"); !errors.Is(err, ErrNoGrant) {
 		t.Fatal("a wrong key works", err)
 	}
-	f.clock = f.clock.Add(GrantMaxAge)
+	f.clock = f.clock.Add(grantLife)
 	if _, err := s.Authenticate(t.Context(), key); !errors.Is(err, ErrNoGrant) {
 		t.Fatal("an ended grant works", err)
 	}
@@ -109,12 +111,6 @@ func TestKeptSealedAndHashed(t *testing.T) {
 func TestLostFileEndsEveryGrant(t *testing.T) {
 	t.Parallel()
 	for name, harm := range map[string]func(t *testing.T, s *Store, older []byte){
-		"older": func(t *testing.T, s *Store, older []byte) {
-			t.Helper()
-			if err := os.WriteFile(s.file, older, 0o600); err != nil { //nolint:gosec // G703: a path of the test's own
-				t.Fatal(err)
-			}
-		},
 		"missing": func(t *testing.T, s *Store, _ []byte) {
 			t.Helper()
 			if err := os.Remove(s.file); err != nil {
@@ -159,6 +155,64 @@ func TestLostFileEndsEveryGrant(t *testing.T) {
 	}
 }
 
+func TestARestoredStoreKeepsItsGrants(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	s := f.open(t)
+	_, key := f.add(t, s, "a@pve")
+	older, err := os.ReadFile(s.file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.add(t, s, "b@pve")
+	if err := os.WriteFile(s.file, older, 0o600); err != nil { //nolint:gosec // G703: a path of the test's own
+		t.Fatal(err)
+	}
+	s = f.open(t)
+	if _, err := s.Authenticate(t.Context(), key); err != nil || count(t, s) != 1 {
+		t.Fatal("access is lost", err)
+	}
+	for _, want := range []bool{true, false} {
+		if got, err := s.SeeRestored(t.Context(), "a@pve"); err != nil || got != want {
+			t.Fatal("restore notice", got, err)
+		}
+	}
+}
+
+func TestStopStartEndsAndKey(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	s := f.open(t)
+	ctx := t.Context()
+	g, key := f.add(t, s, "a@pve")
+	if _, err := s.Stop(ctx, g.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Authenticate(ctx, key); !errors.Is(err, ErrNoGrant) || count(t, s) != 1 {
+		t.Fatal("a stopped grant works or is gone", err)
+	}
+	if err := errors.Join(s.Start(ctx, g.ID), s.SetEnds(ctx, g.ID, time.Time{})); err != nil {
+		t.Fatal(err)
+	}
+	f.clock = f.clock.Add(2 * grantLife)
+	if _, err := s.Authenticate(ctx, key); err != nil {
+		t.Fatal("no end date", err)
+	}
+	if err := s.SetEnds(ctx, g.ID, f.clock); !errors.Is(err, ErrEnds) {
+		t.Fatal("a past end date", err)
+	}
+	next, err := s.NewKey(ctx, g.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Authenticate(ctx, key); !errors.Is(err, ErrNoGrant) {
+		t.Fatal("the old key works", err)
+	}
+	if got, err := s.Authenticate(ctx, next); err != nil || got.ID != g.ID || got.Switches["add_nodes"] != Allowed {
+		t.Fatal("the new key", err)
+	}
+}
+
 func TestCrashBetweenFileAndCounter(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -170,8 +224,8 @@ func TestCrashBetweenFileAndCounter(t *testing.T) {
 	if !errors.Is(err, ErrCounter) || !slices.Equal(ended, []string{g.ID}) {
 		t.Fatal(ended, err)
 	}
-	if _, err := f.open(t).Grants(t.Context()); err == nil {
-		t.Fatal("grants open without their counter")
+	if n := count(t, f.open(t)); n != 1 {
+		t.Fatal("grants do not open without their counter:", n)
 	}
 	f.counter.fail = nil
 	if n := count(t, f.open(t)); n != 1 || f.counter.n != 3 {
@@ -251,11 +305,11 @@ func TestCloneNeverLowersTheCounter(t *testing.T) {
 	f := newFixture(t)
 	s := f.open(t)
 	g, _ := f.add(t, s, "a@pve")
-	dir, keys := t.TempDir(), t.TempDir()
-	if err := errors.Join(os.CopyFS(dir, os.DirFS(f.dir)), os.CopyFS(keys, os.DirFS(f.keys))); err != nil {
+	dir := t.TempDir()
+	if err := os.CopyFS(dir, os.DirFS(f.dir)); err != nil {
 		t.Fatal(err)
 	}
-	clone, err := NewStore(dir, keys, &f.counter)
+	clone, err := NewStore(dir, &f.counter)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -311,23 +365,8 @@ func TestEndedGrantsAreDropped(t *testing.T) {
 	s := f.open(t)
 	g, _ := f.add(t, s, "a@pve")
 	f.clock = g.Ends
-	s = f.open(t)
-	if count(t, s) != 0 {
+	if count(t, f.open(t)) != 0 {
 		t.Fatal("an ended grant is listed")
-	}
-	sealed, err := os.ReadFile(s.file)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if c, openErr := open(s.key, sealed); openErr != nil || len(c.Grants) != 0 {
-		t.Fatal("it is still in the file", openErr)
-	}
-	all, err := s.Dropped(t.Context())
-	if err != nil || len(all) != 1 || all[0].ID != g.ID || all[0].PVEToken != "u@pve!t=secret" {
-		t.Fatal("not handed to the caller", all, err)
-	}
-	if all, err := s.Dropped(t.Context()); err != nil || all != nil {
-		t.Fatal("handed out twice", err)
 	}
 }
 

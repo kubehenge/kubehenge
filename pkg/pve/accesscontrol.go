@@ -56,6 +56,24 @@ func (a *Accounts) CheckAccessControl(ctx context.Context, t *Ticket) error {
 	return nil
 }
 
+// OldAccessControl says, per node, which one has a libpve-access-control older than
+// MinAccessControl. A node that cannot be asked is left out.
+func (a *Accounts) OldAccessControl(ctx context.Context, t *Ticket) []string {
+	var nodes []struct {
+		Node string `json:"node"`
+	}
+	if err := a.get(ctx, t, "/cluster/resources?type=node", &nodes); err != nil {
+		return nil
+	}
+	var old []string
+	for _, n := range nodes {
+		if have, err := a.accessControlOn(ctx, t, n.Node); err == nil && versionLess(have, MinAccessControl) {
+			old = append(old, fmt.Sprintf("%s has libpve-access-control %s. Update it to %s or newer", n.Node, have, MinAccessControl))
+		}
+	}
+	return old
+}
+
 // accessControlOn is the installed version of libpve-access-control on a node.
 func (a *Accounts) accessControlOn(ctx context.Context, t *Ticket, node string) (string, error) {
 	var pkgs []struct {

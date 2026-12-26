@@ -4,19 +4,21 @@ import {
   setReadOnly,
   type AssistantActions,
   type Category,
+  type Loss,
   type MarkedCluster,
   type State,
   type Switches,
 } from "./assistants-api";
 import { ErrorBox, Field, errorMessage } from "./ui";
 
-const stateNames: Record<State, string> = { off: "Off", on: "On", approval: "Ask me", allowed: "Allowed" };
+const stateNames: Record<State, string> = {
+  off: "Off",
+  on: "On",
+  approval: "Ask me",
+  allowed: "Allowed",
+};
 const onOff: ReadonlySet<Category> = new Set(["Read", "Logs", "Secrets"]);
 const guarded: ReadonlySet<Category> = new Set(["Destroy", "Trust", "Platform"]);
-
-// A grant lasts 90 days at most, and an end date counts to the end of its day.
-const defaultDays = 30;
-const maxDays = 89;
 
 const switchable = (actions: AssistantActions): AssistantActions["categories"] =>
   actions.categories
@@ -47,19 +49,19 @@ export function allowedSummary(actions: AssistantActions, switches: Switches): s
 
 export function grantProblem({
   name,
-  ends,
+  dated,
   switches,
   confirmed,
 }: {
   name: string;
-  ends: string | undefined;
+  dated: boolean;
   switches: Switches | undefined;
   confirmed: boolean;
 }): string | boolean | undefined {
   if (name.trim() === "") {
     return "Enter a name";
   }
-  if (ends === undefined) {
+  if (!dated) {
     return true;
   }
   if (switches === undefined) {
@@ -195,6 +197,31 @@ function CategoryRow({
   );
 }
 
+const losses: readonly [Loss, string][] = [
+  ["now", "At once"],
+  ["wait", "Wait 15 minutes, with Cancel"],
+  ["ask", "Ask me"],
+];
+
+export const allows = (switches: Switches | undefined): boolean => Object.values(switches ?? {}).includes("allowed");
+
+/** LossChoice asks when an allowed change that deletes something runs. */
+export function LossChoice({ value, onChange }: { value: Loss; onChange: (loss: Loss) => void }): JSX.Element {
+  const group = useId();
+  return (
+    <fieldset className="choices">
+      <legend>When it deletes something</legend>
+      {losses.map(([loss, label]) => (
+        <label key={loss} className="check">
+          <input type="radio" name={group} checked={value === loss} onChange={() => onChange(loss)} />
+          {label}
+          {loss === "wait" && <span className="muted">Recommended</span>}
+        </label>
+      ))}
+    </fieldset>
+  );
+}
+
 export const confirmFull = "Tick the full control box";
 
 /** useFullControl asks for a tick whenever a guarded action is newly allowed. */
@@ -227,25 +254,44 @@ export function useFullControl(
 
 const two = (n: number): string => String(n).padStart(2, "0");
 
-const dayIn = (days: number): string => {
-  const d = new Date();
-  d.setDate(d.getDate() + days);
-  return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
-};
+/** dayOf is the local calendar day of a time, as a date field holds it. */
+export const dayOf = (d: Date): string => `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
 
-/** useEndDate is the field for a grant's end, filled with the saved day, else a month from now. */
-export function useEndDate(saved?: string): { day: string; ends: string | undefined; field: ReactNode } {
-  const [day, setDay] = useState(() => saved ?? dayIn(defaultDays));
-  const min = dayIn(0);
-  const max = dayIn(maxDays);
-  const valid = day >= min && day <= max;
+/** useEndDate is the field for a grant's end: none, or a day, which counts to its end. */
+export function useEndDate(saved = ""): {
+  day: string;
+  dated: boolean;
+  ends: string | undefined;
+  field: ReactNode;
+} {
+  const group = useId();
+  const [on, setOn] = useState(saved !== "");
+  const [day, setDay] = useState(saved);
+  const [{ min }] = useState(() => ({ min: dayOf(new Date()) }));
+  const valid = !on || day >= min;
   return {
-    day,
-    ends: valid ? new Date(`${day}T23:59:59`).toISOString() : undefined,
+    day: on ? day : "",
+    dated: valid,
+    ends: on && valid ? new Date(`${day}T23:59:59`).toISOString() : undefined,
     field: (
-      <Field label="Ends" error={valid ? undefined : "Within 90 days"}>
-        {(id) => <input id={id} type="date" min={min} max={max} value={day} onChange={(e) => setDay(e.target.value)} />}
-      </Field>
+      <>
+        <fieldset className="choices">
+          <legend>Ends</legend>
+          <label className="check">
+            <input type="radio" name={group} checked={!on} onChange={() => setOn(false)} />
+            No end date
+          </label>
+          <label className="check">
+            <input type="radio" name={group} checked={on} onChange={() => setOn(true)} />
+            On a date
+          </label>
+        </fieldset>
+        {on && (
+          <Field label="End date" error={valid || day === "" ? undefined : "Today or later"}>
+            {(id) => <input id={id} type="date" min={min} value={day} onChange={(e) => setDay(e.target.value)} />}
+          </Field>
+        )}
+      </>
     ),
   };
 }

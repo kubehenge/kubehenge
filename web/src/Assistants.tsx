@@ -3,9 +3,12 @@ import { useId, useState, type JSX } from "react";
 import { assistantClients, type AssistantClient, type Way } from "./assistant-clients";
 import {
   Access,
+  LossChoice,
   allowedSummary,
+  allows,
   choiceOf,
   confirmFull,
+  dayOf,
   grantProblem,
   useEndDate,
   useFullControl,
@@ -14,10 +17,13 @@ import {
   assistantActions,
   createGrant,
   listAssistants,
+  newKey,
+  removeGrant,
+  setEnds,
   setPolicy,
+  setStopped,
   setSwitches as saveSwitches,
   stopAll,
-  stopGrant,
   type AssistantActions,
   type Assistants as Listing,
   type Grant,
@@ -28,11 +34,6 @@ import { GateButton, Submit } from "./blocked";
 import { Copy, Dialog, ErrorBox, Field, ReadSection, dateOnly, dateTime, errorMessage, pollIdle, usePoll } from "./ui";
 
 const trustGuide = "https://kubehenge.dev/docs/upgrading#trusting-a-ca";
-const losses: readonly (readonly [Loss, string])[] = [
-  ["now", "Runs at once"],
-  ["wait", "Waits 15 minutes, with Cancel"],
-  ["ask", "Asks me"],
-];
 const wayNames: Record<Way, string> = { browser: "Browser", key: "API key" };
 
 // Go writes a time never set as year 1.
@@ -53,6 +54,7 @@ const load = async (): Promise<Loaded> => {
 
 interface Stopping {
   title: string;
+  verb: "Stop" | "Remove";
   stop: () => Promise<void>;
 }
 
@@ -61,10 +63,26 @@ export function Assistants(): JSX.Element {
   const read = usePoll(load, pollIdle);
   const [connecting, setConnecting] = useState(false);
   const [changing, setChanging] = useState<Grant>();
+  const [dating, setDating] = useState<Grant>();
+  const [rekeying, setRekeying] = useState<Grant>();
+  // The server says it once, and the next read must not take it back.
+  const [restored, setRestored] = useState(false);
+  if (read.data?.list.restored === true && !restored) {
+    setRestored(true);
+  }
   const [stopping, setStopping] = useState<Stopping>();
   const [note, setNote] = useState<string>();
   const reload = (): void => {
     void read.reload();
+  };
+  const start = async (grant: Grant): Promise<void> => {
+    try {
+      await setStopped(grant.id, false);
+      setNote(undefined);
+    } catch (err) {
+      setNote(errorMessage(err));
+    }
+    reload();
   };
   return (
     <section className="page" data-demo-on>
@@ -85,23 +103,51 @@ export function Assistants(): JSX.Element {
                     <p>{list.lost.why}</p>
                   </div>
                 )}
+                {restored && <p className="warning">Restored from a backup. Check this list.</p>}
+                {list.oldNodes?.map((line) => (
+                  <p key={line} className="warning">
+                    {line}
+                  </p>
+                ))}
                 {list.why !== undefined && list.why !== "" && <p className="warning">{list.why}</p>}
                 {note !== undefined && <output className="muted">{note}</output>}
-                <Grants list={list} actions={actions} onChange={setChanging} onStop={setStopping} />
+                <Grants
+                  list={list}
+                  actions={actions}
+                  onChange={setChanging}
+                  onStop={setStopping}
+                  onStart={(g) => {
+                    void start(g);
+                  }}
+                  onDate={setDating}
+                  onKey={setRekeying}
+                />
                 <div className={list.grants.length === 0 ? "state-row" : "actions"}>
                   {list.grants.length === 0 && <span>No assistants yet</span>}
-                  {list.grants.some((g) => g.mine) && (
+                  {list.grants.some((g) => g.mine && g.stopped !== true) && (
                     <button
                       type="button"
-                      onClick={() => setStopping({ title: "Stop my assistants", stop: async () => stopAll(false) })}
+                      onClick={() =>
+                        setStopping({
+                          title: "Stop my assistants",
+                          verb: "Stop",
+                          stop: async () => stopAll(false),
+                        })
+                      }
                     >
                       Stop my assistants
                     </button>
                   )}
-                  {list.administrator && list.grants.length > 0 && (
+                  {list.administrator && list.grants.some((g) => g.stopped !== true) && (
                     <button
                       type="button"
-                      onClick={() => setStopping({ title: "Stop every assistant", stop: async () => stopAll(true) })}
+                      onClick={() =>
+                        setStopping({
+                          title: "Stop every assistant",
+                          verb: "Stop",
+                          stop: async () => stopAll(true),
+                        })
+                      }
                     >
                       Stop every assistant
                     </button>
@@ -119,7 +165,6 @@ export function Assistants(): JSX.Element {
                   An assistant holding your password, token, admin kubeconfig or browser acts as you
                 </p>
                 {list.administrator && <ForbidAllowed forbidden={list.forbidAllowed} onChanged={reload} />}
-                {list.leftTokens.length > 0 && <LeftTokens tokens={list.leftTokens} />}
                 {connecting && (
                   <ConnectDialog
                     list={list}
@@ -149,6 +194,25 @@ export function Assistants(): JSX.Element {
           </ReadSection>
         </div>
       </section>
+      {dating !== undefined && (
+        <EndDialog
+          grant={dating}
+          onClose={() => setDating(undefined)}
+          onSaved={() => {
+            setDating(undefined);
+            reload();
+          }}
+        />
+      )}
+      {rekeying !== undefined && (
+        <KeyDialog
+          grant={rekeying}
+          onClose={() => {
+            setRekeying(undefined);
+            reload();
+          }}
+        />
+      )}
       {stopping !== undefined && (
         <StopDialog
           stopping={stopping}
@@ -168,11 +232,17 @@ function Grants({
   actions,
   onChange,
   onStop,
+  onStart,
+  onDate,
+  onKey,
 }: {
   list: Listing;
   actions: AssistantActions;
   onChange: (grant: Grant) => void;
   onStop: (stopping: Stopping) => void;
+  onStart: (grant: Grant) => void;
+  onDate: (grant: Grant) => void;
+  onKey: (grant: Grant) => void;
 }): JSX.Element | null {
   if (list.grants.length === 0) {
     return null;
@@ -180,7 +250,7 @@ function Grants({
   const others = list.grants.some((g) => !g.mine);
   return (
     <div className="scroll">
-      <table className="grid stack-wide">
+      <table className="grid stack-wide assistants">
         <thead>
           <tr>
             <th>Name</th>
@@ -197,26 +267,67 @@ function Grants({
         <tbody>
           {list.grants.map((g) => (
             <tr key={g.id}>
-              <td>{g.name}</td>
+              <td>
+                {g.name}
+                {g.stopped === true && <div className="muted">Off</div>}
+                {g.signedOut === true && <div className="muted">Signed out</div>}
+              </td>
               {others && <td data-label="Person">{g.person}</td>}
               <td data-label="Client">{g.client ?? (g.made === "key" ? "API key" : "Browser")}</td>
               <td data-label="Access">
                 <AccessCell grant={g} actions={actions} />
               </td>
               <td data-label="Last used">{used(g.lastUse)}</td>
-              <td data-label="Ends">{dateOnly(g.ends)}</td>
+              <td data-label="Ends">{g.ends === undefined ? "No end date" : dateOnly(g.ends)}</td>
               <td className="row-action">
                 {g.mine && (
                   <button type="button" aria-label={`Change ${g.name}`} onClick={() => onChange(g)}>
                     Change
                   </button>
                 )}
+                {g.mine && (
+                  <button type="button" aria-label={`End date of ${g.name}`} onClick={() => onDate(g)}>
+                    End date
+                  </button>
+                )}
+                {g.mine && g.made === "key" && (
+                  <button type="button" aria-label={`New key for ${g.name}`} onClick={() => onKey(g)}>
+                    New key
+                  </button>
+                )}
+                {g.stopped === true ? (
+                  g.mine && (
+                    <button type="button" data-write aria-label={`Start ${g.name}`} onClick={() => onStart(g)}>
+                      Start
+                    </button>
+                  )
+                ) : (
+                  <button
+                    type="button"
+                    aria-label={`Stop ${g.name}`}
+                    onClick={() =>
+                      onStop({
+                        title: `Stop ${g.name}`,
+                        verb: "Stop",
+                        stop: async () => setStopped(g.id, true),
+                      })
+                    }
+                  >
+                    Stop
+                  </button>
+                )}
                 <button
                   type="button"
-                  aria-label={`Stop ${g.name}`}
-                  onClick={() => onStop({ title: `Stop ${g.name}`, stop: async () => stopGrant(g.id) })}
+                  aria-label={`Remove ${g.name}`}
+                  onClick={() =>
+                    onStop({
+                      title: `Remove ${g.name}`,
+                      verb: "Remove",
+                      stop: async () => removeGrant(g.id),
+                    })
+                  }
                 >
-                  Stop
+                  Remove
                 </button>
               </td>
             </tr>
@@ -272,22 +383,6 @@ function ForbidAllowed({ forbidden, onChanged }: { forbidden: boolean; onChanged
   );
 }
 
-function LeftTokens({ tokens }: { tokens: Listing["leftTokens"] }): JSX.Element {
-  return (
-    <>
-      <h3>Left-over tokens</h3>
-      <p className="muted">Delete them in Proxmox VE</p>
-      <ul>
-        {tokens.map((t) => (
-          <li key={`${t.person} ${t.id}`}>
-            <code>{`${t.person} ${t.id}`}</code>
-          </li>
-        ))}
-      </ul>
-    </>
-  );
-}
-
 function ConnectDialog({
   list,
   actions,
@@ -303,6 +398,7 @@ function ConnectDialog({
   const [picked, setPicked] = useState<Way>();
   const [name, setName] = useState("");
   const [switches, setSwitches] = useState<Switches>();
+  const [loss, setLoss] = useState<Loss>("wait");
   const [key, setKey] = useState<string>();
   const [copied, setCopied] = useState(false);
   const [asking, setAsking] = useState(false);
@@ -314,7 +410,12 @@ function ConnectDialog({
   const methods = client?.ways.filter((w) => offered[w]) ?? [];
   const way = methods.length === 1 ? methods[0] : picked;
   const keyForm = way === "key" && key === undefined;
-  const problem = grantProblem({ name, ends: end.ends, switches, confirmed: full.confirmed });
+  const problem = grantProblem({
+    name,
+    dated: end.dated,
+    switches,
+    confirmed: full.confirmed,
+  });
   const close = (): void => {
     if (key === undefined || copied) {
       onClose();
@@ -323,10 +424,15 @@ function ConnectDialog({
     }
   };
   const make = async (): Promise<void> => {
-    if (switches === undefined || end.ends === undefined) {
+    if (switches === undefined) {
       return;
     }
-    const grant = { name: name.trim(), switches, ends: end.ends };
+    const grant = {
+      name: name.trim(),
+      switches,
+      loss: allows(switches) ? loss : undefined,
+      ends: end.ends,
+    };
     setBusy(true);
     setError(undefined);
     try {
@@ -368,6 +474,9 @@ function ConnectDialog({
           way={way}
           why={list.why}
           onClient={(c) => {
+            if (name === "" || name === client?.name) {
+              setName(c.name);
+            }
             setClient(c);
             setPicked(undefined);
           }}
@@ -380,6 +489,7 @@ function ConnectDialog({
             {(id) => <input id={id} value={name} autoComplete="off" onChange={(e) => setName(e.target.value)} />}
           </Field>
           <Access actions={actions} value={switches} forbidAllowed={list.forbidAllowed} onChange={setSwitches} />
+          {allows(switches) && <LossChoice value={loss} onChange={setLoss} />}
           {full.field}
           {end.field}
         </>
@@ -587,23 +697,7 @@ function ChangeDialog({
       }
     >
       <Access actions={actions} value={switches} forbidAllowed={forbidAllowed} onChange={setSwitches} />
-      {Object.values(switches).includes("allowed") && (
-        <Field label="Changes that lose something">
-          {(id) => (
-            <select
-              id={id}
-              value={loss}
-              onChange={(e) => setLoss(losses.find(([v]) => v === e.target.value)?.[0] ?? loss)}
-            >
-              {losses.map(([v, text]) => (
-                <option key={v} value={v}>
-                  {text}
-                </option>
-              ))}
-            </select>
-          )}
-        </Field>
-      )}
+      {allows(switches) && <LossChoice value={loss} onChange={setLoss} />}
       {full.field}
       <ErrorBox message={error} />
     </Dialog>
@@ -645,12 +739,110 @@ function StopDialog({
             Cancel
           </button>
           <button type="submit" className="danger" disabled={busy}>
-            Stop
+            {stopping.verb}
           </button>
         </>
       }
     >
-      <p>Everything waiting or delayed is cancelled.</p>
+      <p>{stopping.verb === "Stop" ? "Everything waiting or delayed is cancelled." : "It cannot connect any more."}</p>
+      <ErrorBox message={error} />
+    </Dialog>
+  );
+}
+
+function EndDialog({
+  grant,
+  onClose,
+  onSaved,
+}: {
+  grant: Grant;
+  onClose: () => void;
+  onSaved: () => void;
+}): JSX.Element {
+  const end = useEndDate(grant.ends === undefined ? "" : dayOf(new Date(grant.ends)));
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+  const save = async (): Promise<void> => {
+    setBusy(true);
+    setError(undefined);
+    try {
+      await setEnds(grant.id, end.ends);
+      onSaved();
+    } catch (err) {
+      setError(errorMessage(err));
+      setBusy(false);
+    }
+  };
+  return (
+    <Dialog
+      title={`End date of ${grant.name}`}
+      onClose={onClose}
+      onSubmit={() => {
+        if (end.dated) {
+          void save();
+        }
+      }}
+      actions={
+        <>
+          <button type="button" onClick={onClose}>
+            Cancel
+          </button>
+          <Submit busy={busy} problem={end.dated ? undefined : true}>
+            Save
+          </Submit>
+        </>
+      }
+    >
+      {end.field}
+      <ErrorBox message={error} />
+    </Dialog>
+  );
+}
+
+function KeyDialog({ grant, onClose }: { grant: Grant; onClose: () => void }): JSX.Element {
+  const [key, setKey] = useState<string>();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+  const make = async (): Promise<void> => {
+    setBusy(true);
+    setError(undefined);
+    try {
+      const made = await newKey(grant.id);
+      setKey(made.key);
+    } catch (err) {
+      setError(errorMessage(err));
+    }
+    setBusy(false);
+  };
+  return (
+    <Dialog
+      title={`New key for ${grant.name}`}
+      onClose={onClose}
+      onSubmit={() => {
+        if (key === undefined) {
+          void make();
+        }
+      }}
+      actions={
+        <>
+          <button type="button" onClick={onClose}>
+            {key === undefined ? "Cancel" : "Done"}
+          </button>
+          {key === undefined && <Submit busy={busy}>New key</Submit>}
+        </>
+      }
+    >
+      {key === undefined ? (
+        <p>The old key stops working.</p>
+      ) : (
+        <>
+          <p>It shows once.</p>
+          <code className="command">{key}</code>
+          <div className="fault-actions">
+            <Copy text={key} label="Copy key" />
+          </div>
+        </>
+      )}
       <ErrorBox message={error} />
     </Dialog>
   );

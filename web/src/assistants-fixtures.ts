@@ -64,5 +64,4 @@ export const listing: Assistants = {
   administrator: false,
   forbidAllowed: false,
   grants: [],
-  leftTokens: [],
 };

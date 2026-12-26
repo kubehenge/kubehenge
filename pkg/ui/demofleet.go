@@ -1692,6 +1692,8 @@ func (*demoAccounts) ReleaseHA(context.Context, *pve.Ticket, string) error { ret
 
 func (*demoAccounts) CheckAccessControl(context.Context, *pve.Ticket) error { return nil }
 
+func (*demoAccounts) OldAccessControl(context.Context, *pve.Ticket) []string { return nil }
+
 func (*demoAccounts) CreateUpgrader(context.Context, *pve.Ticket, *pve.Upgrader) (string, error) {
 	return "", errDemo
 }

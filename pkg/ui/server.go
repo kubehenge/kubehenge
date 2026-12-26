@@ -295,6 +295,8 @@ type Server struct {
 	acting sync.Mutex
 	// approvers is who approved each request that a busy cluster holds back.
 	approvers sync.Map
+	// making holds a new grant's Proxmox VE token back from the sweep until the grant holds it.
+	making sync.Mutex
 }
 
 const (

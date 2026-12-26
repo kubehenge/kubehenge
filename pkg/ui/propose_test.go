@@ -115,7 +115,7 @@ func TestAnOrdinaryProposalIsClassedAsCreationAlone(t *testing.T) {
 		t.Errorf("classed as %+v", got)
 	}
 	// The preview of an asked change knows the appliance's mirrors too.
-	store, err := assist.NewStore(t.TempDir(), t.TempDir(), &memoryCounter{})
+	store, err := assist.NewStore(t.TempDir(), &memoryCounter{})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -24,7 +24,10 @@ export type Switches = Record<string, State>;
 export type Loss = "now" | "wait" | "ask";
 
 export interface AssistantActions {
-  categories: { name: Category; actions: { name: string; title: string; switch: boolean }[] }[];
+  categories: {
+    name: Category;
+    actions: { name: string; title: string; switch: boolean }[];
+  }[];
   choices: { name: string; states: Record<Category, State> }[];
 }
 
@@ -37,8 +40,10 @@ export interface Grant {
   switches: Switches;
   loss?: Loss;
   created: string;
-  ends: string;
+  ends?: string;
   lastUse: string;
+  stopped?: boolean;
+  signedOut?: boolean;
   mine: boolean;
 }
 
@@ -52,23 +57,26 @@ export interface Assistants {
   forbidAllowed: boolean;
   lost?: { at: string; why: string };
   grants: Grant[];
-  leftTokens: { person: string; id: string }[];
+  restored?: boolean;
+  oldNodes?: string[];
 }
 
 export interface NewGrant {
   name: string;
   switches: Switches;
-  ends: string;
+  loss?: Loss | undefined;
+  ends?: string | undefined;
 }
 
 export interface ConsentRequest {
   client: string;
   redirect: string;
   onward: string;
-  ends: string;
+  again?: string;
+  forbidAllowed: boolean;
 }
 
-export type ConsentAnswer = { allow: false } | ({ allow: true } & NewGrant);
+export type ConsentAnswer = { allow: false } | ({ allow: true } & { [K in keyof NewGrant]?: NewGrant[K] | undefined });
 
 export type MarkedCluster = Cluster & { assistantsReadOnly?: boolean };
 
@@ -103,8 +111,20 @@ export async function setSwitches(id: string, switches: Switches, loss?: Loss): 
   await done("PUT", `${grantPath(id)}/switches`, { switches, loss });
 }
 
-export async function stopGrant(id: string): Promise<void> {
+export async function removeGrant(id: string): Promise<void> {
   await done("DELETE", grantPath(id));
+}
+
+export async function setStopped(id: string, stopped: boolean): Promise<void> {
+  await done("PUT", `${grantPath(id)}/stopped`, { stopped });
+}
+
+export async function setEnds(id: string, ends: string | undefined): Promise<void> {
+  await done("PUT", `${grantPath(id)}/ends`, { ends });
+}
+
+export async function newKey(id: string): Promise<{ grant: Grant; key: string }> {
+  return request("PUT", `${grantPath(id)}/key`);
 }
 
 export async function stopAll(everyone: boolean): Promise<void> {

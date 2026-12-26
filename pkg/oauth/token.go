@@ -23,10 +23,8 @@ const (
 	refreshPrefix = "khr_"
 
 	accessLifetime = time.Hour
-	refreshIdle    = 30 * 24 * time.Hour
 	// Several windows of one client can refresh at once, so a second use this soon ends nothing.
-	refreshGrace  = time.Minute
-	grantLifetime = 90 * 24 * time.Hour
+	refreshGrace = time.Minute
 
 	// RFC 7636 section 4.1.
 	minVerifier = 43
@@ -68,7 +66,7 @@ func (s *Server) Access(ctx context.Context, token string) (string, error) {
 		return "", ErrUnavailable
 	}
 	now := s.config.Now()
-	if hash(token) != g.Tokens.Access || now.Sub(g.Tokens.Rotated) >= accessLifetime || !now.Before(ends(g.Ends, g.Tokens.Made)) {
+	if hash(token) != g.Tokens.Access || g.Stopped || now.Sub(g.Tokens.Rotated) >= accessLifetime || ended(g.Ends, now) {
 		return "", ErrInvalidToken
 	}
 	return id, nil
@@ -142,8 +140,8 @@ func (s *Server) token(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "unsupported_grant_type", "only authorization_code and refresh_token")
 		return
 	}
-	if !s.ourResource(form) {
-		writeError(w, http.StatusBadRequest, errTarget, "the resource is not this server's "+resourcePath)
+	if issuer := s.issuerFor(r); !ourResource(form, issuer) {
+		writeError(w, http.StatusBadRequest, errTarget, useAddress(issuer))
 		return
 	}
 	s.consume.Lock()
@@ -176,8 +174,8 @@ func (s *Server) redeem(ctx context.Context, form url.Values) (tokenResponse, er
 		return none, errInvalidGrant
 	}
 	if c.used {
-		if err := s.config.Store.End(ctx, c.grant); err != nil {
-			return none, fmt.Errorf("end the grant: %w", err)
+		if err := s.signOut(ctx, c.grant); err != nil {
+			return none, err
 		}
 		return none, errInvalidGrant
 	}
@@ -188,7 +186,7 @@ func (s *Server) redeem(ctx context.Context, form url.Values) (tokenResponse, er
 	if err != nil {
 		return none, fmt.Errorf("look up the grant: %w", err)
 	}
-	response, err := s.issue(ctx, c.grant, rand.Text(), g.Ends, &Tokens{Client: hash(c.clientID), Made: c.made})
+	response, err := s.issue(ctx, c.grant, rand.Text(), g.Ends, &Tokens{Client: hash(c.clientID)})
 	c.used = err == nil
 	return response, err
 }
@@ -200,8 +198,20 @@ func validVerifier(v string) bool {
 	}) < 0
 }
 
+// signOut ends a grant's tokens and keeps the grant, which its client signs in to again.
+func (s *Server) signOut(ctx context.Context, id string) error {
+	g, err := s.config.Store.Grant(ctx, id)
+	if err == nil {
+		err = s.config.Store.Save(ctx, id, &Tokens{Client: g.Tokens.Client})
+	}
+	if err != nil && !errors.Is(err, ErrUnrecorded) && !errors.Is(err, ErrNoGrant) {
+		return fmt.Errorf("sign the grant out: %w", err)
+	}
+	return nil
+}
+
 // refresh rotates a refresh token. The previous one gets the same pair again within its grace, and
-// ends the grant after it. s.consume is held.
+// ends the grant's tokens after it. s.consume is held.
 func (s *Server) refresh(ctx context.Context, form url.Values) (tokenResponse, error) {
 	var none tokenResponse
 	secret := form.Get("refresh_token")
@@ -220,20 +230,22 @@ func (s *Server) refresh(ctx context.Context, form url.Values) (tokenResponse, e
 	if tokens.Client != hash(form.Get(paramClient)) {
 		return none, errInvalidGrant
 	}
+	if g.Stopped {
+		// The client keeps its token for when the grant is started.
+		return none, ErrUnavailable
+	}
 	switch hash(secret) {
 	case tokens.Refresh:
-		if now.Sub(tokens.Rotated) < refreshIdle {
-			tokens.Previous = tokens.Refresh
-			return s.issue(ctx, id, secret, g.Ends, &tokens)
-		}
+		tokens.Previous = tokens.Refresh
+		return s.issue(ctx, id, secret, g.Ends, &tokens)
 	case tokens.Previous:
 		if now.Sub(tokens.Rotated) < refreshGrace {
 			return s.repeat(id, secret, g.Ends, &tokens)
 		}
 	}
-	// An idle token or an older one ends the grant.
-	if err := s.config.Store.End(ctx, id); err != nil {
-		return none, fmt.Errorf("end the grant: %w", err)
+	// An older token may be a stolen one.
+	if err := s.signOut(ctx, id); err != nil {
+		return none, err
 	}
 	return none, errInvalidGrant
 }
@@ -249,7 +261,10 @@ func (s *Server) pair(id, seed string) (string, string) {
 // repeat answers with the pair made from seed, if it is still the grant's current one.
 func (s *Server) repeat(id, seed string, end time.Time, tokens *Tokens) (tokenResponse, error) {
 	now := s.config.Now()
-	left := min(ends(end, tokens.Made).Sub(now), tokens.Rotated.Add(accessLifetime).Sub(now))
+	left := tokens.Rotated.Add(accessLifetime).Sub(now)
+	if !end.IsZero() {
+		left = min(left, end.Sub(now))
+	}
 	access, refresh := s.pair(id, seed)
 	if left < time.Second || hash(refresh) != tokens.Refresh {
 		return tokenResponse{}, errInvalidGrant
@@ -259,18 +274,13 @@ func (s *Server) repeat(id, seed string, end time.Time, tokens *Tokens) (tokenRe
 	}, nil
 }
 
-// ends is when a grant's tokens stop working.
-func ends(end, made time.Time) time.Time {
-	if latest := made.Add(grantLifetime); latest.Before(end) {
-		return latest
-	}
-	return end
-}
+// ended tells whether a grant's end date has passed.
+func ended(end, now time.Time) bool { return !end.IsZero() && !now.Before(end) }
 
 // issue makes a new pair of tokens for a grant and keeps their hashes.
 func (s *Server) issue(ctx context.Context, id, seed string, end time.Time, tokens *Tokens) (tokenResponse, error) {
 	now := s.config.Now()
-	if ends(end, tokens.Made).Sub(now) < time.Second {
+	if ended(end, now.Add(time.Second)) {
 		return tokenResponse{}, errInvalidGrant
 	}
 	access, refresh := s.pair(id, seed)

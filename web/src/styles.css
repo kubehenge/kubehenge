@@ -2515,6 +2515,15 @@ fieldset.choices .check:has(+ .info-toggle) {
   margin-inline-start: 6px;
 }
 
+.grid.assistants .row-action {
+  inline-size: 16rem;
+  white-space: normal;
+}
+
+.assistants .row-action > button {
+  margin-block: 2px;
+}
+
 /* A row with a button centres its text beside it. Rows of text alone keep to the top, where a
    cell of several lines starts. */
 .grid tr:has(> .row-action) > :is(td, th) {
