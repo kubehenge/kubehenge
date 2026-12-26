@@ -420,7 +420,7 @@ func (s *Server) setAssistantSwitches(w http.ResponseWriter, r *http.Request, u 
 	}
 	loosens := req.Loss == assist.LossNow && g.Loss != assist.LossNow ||
 		req.Loss == assist.LossWait && g.Loss == assist.LossAsk
-	if loosens && !s.mayLoosen(w, u, g) {
+	if loosens && !mayLoosen(w, u, g) {
 		return
 	}
 	ctx := r.Context()
@@ -457,7 +457,7 @@ func (s *Server) keepSwitches(ctx context.Context, id string, loss assist.Loss, 
 }
 
 // mayLoosen checks who lets a loss run sooner.
-func (s *Server) mayLoosen(w http.ResponseWriter, u user, g *assist.Grant) bool {
+func mayLoosen(w http.ResponseWriter, u user, g *assist.Grant) bool {
 	if g.Person != person(u) {
 		writeError(w, http.StatusForbidden, "Only its owner changes this")
 		return false

@@ -318,7 +318,7 @@ func (s *Server) act(ctx context.Context, store *assist.Store, q *assist.Request
 
 // perform checks the request as of now and sends it. It answers with what to keep of a request that
 // cannot run yet.
-func (s *Server) perform(ctx context.Context, store *assist.Store, q *assist.Request, u user, approved bool) (assist.RequestState, string, *assist.Later) {
+func (s *Server) perform(ctx context.Context, store *assist.Store, q *assist.Request, u user, approved bool) (assist.RequestState, string, *assist.Later) { //nolint:revive // whether a person approved is a fact of the run
 	rep, err := replayOfRequest(q)
 	if err != nil {
 		return assist.Outdated, err.Error(), nil
@@ -492,10 +492,6 @@ func (s *Server) previewReplay(ctx context.Context, u user, action string, rep *
 		p, no = s.previewSilence(ctx, u, key, machine, nil)
 	case "POST /api/clusters/{namespace}/{name}/etcd-defrag":
 		p, no = s.previewDefrag(ctx, u, key)
-	case "POST /api/clusters/{namespace}/{name}/backups":
-		p, no = s.previewBackUp(ctx, u, key)
-	case "POST /api/clusters/{namespace}/{name}/etcd-snapshots":
-		p, no = s.previewEtcdSnapshot(ctx, u, key)
 	case "DELETE /api/clusters/{namespace}/{name}/talos-upgrade-failure":
 		p, no = s.previewRetryTalosUpgrade(ctx, u, key)
 	case "POST /api/clusters/{namespace}/{name}/addon-changes":
@@ -510,6 +506,30 @@ func (s *Server) previewReplay(ctx context.Context, u user, action string, rep *
 		p, no = withSettings(rep.Body, func(req *confirmRequest) (*preview, *previewRefusal) {
 			return s.previewDeleteCluster(ctx, u, key, req)
 		})
+	case "PUT /api/clusters/{namespace}/{name}/machines/{machine}/forgotten":
+		p, no = s.previewForgetMachine(ctx, u, key, machine)
+	case "POST /api/clusters/{namespace}/{name}/abandon-deletion":
+		p, no = s.previewAbandonDeletion(ctx, u, key)
+	case "POST /api/clusters/{namespace}/{name}/gitops/rotate-key":
+		p, no = s.previewRotateDeployKey(ctx, u, key)
+	default:
+		return s.previewData(ctx, u, key, rep)
+	}
+	if no != nil {
+		return nil, false, no
+	}
+	return p, false, nil
+}
+
+// previewData previews the backups, snapshots and restores, and hands on what acts on no one cluster.
+func (s *Server) previewData(ctx context.Context, u user, key client.ObjectKey, rep *assist.Replay) (*preview, bool, *previewRefusal) {
+	var p *preview
+	var no *previewRefusal
+	switch rep.Route {
+	case "POST /api/clusters/{namespace}/{name}/backups":
+		p, no = s.previewBackUp(ctx, u, key)
+	case "POST /api/clusters/{namespace}/{name}/etcd-snapshots":
+		p, no = s.previewEtcdSnapshot(ctx, u, key)
 	case "DELETE /api/clusters/{namespace}/{name}/backups/{backup}":
 		p, no = s.previewDeleteBackup(ctx, u, key, rep.Values["backup"])
 	case "DELETE /api/removed-etcd-snapshots/{namespace}/{name}":
@@ -526,12 +546,6 @@ func (s *Server) previewReplay(ctx context.Context, u user, action string, rep *
 		p, no = withSettings(rep.Body, func(req *recoveryRequest) (*preview, *previewRefusal) {
 			return s.previewRecoverControlPlane(ctx, u, key, req.Machine)
 		})
-	case "PUT /api/clusters/{namespace}/{name}/machines/{machine}/forgotten":
-		p, no = s.previewForgetMachine(ctx, u, key, machine)
-	case "POST /api/clusters/{namespace}/{name}/abandon-deletion":
-		p, no = s.previewAbandonDeletion(ctx, u, key)
-	case "POST /api/clusters/{namespace}/{name}/gitops/rotate-key":
-		p, no = s.previewRotateDeployKey(ctx, u, key)
 	default:
 		return s.previewAppliance(ctx, u, rep)
 	}
@@ -690,19 +704,9 @@ func (s *Server) previewChangeCluster(ctx context.Context, u user, key client.Ob
 	if len(changes) == 0 {
 		return nil, false, &previewRefusal{Status: http.StatusConflict, Message: "nothing would change"}
 	}
-	secret := false
-	for _, c := range changes {
-		if c.Action != action {
-			return nil, false, &previewRefusal{Status: http.StatusConflict, Message: "this is " + c.Action + ": call that tool"}
-		}
-		p.change(c.Field, c.Old, c.New)
-		if c.Lost {
-			p.lose(kindSetting, c.Field)
-		}
-		if c.Weaker {
-			p.note(warnGuardWeaker, c.Field+" is weaker")
-		}
-		secret = secret || c.Credential
+	secret, no := p.classified(changes, action)
+	if no != nil {
+		return nil, false, no
 	}
 	if provisioner.RemovesEveryWorker(ch.before, ch.c) {
 		p.note(warnEveryWorker, provisioner.NoWorkersLeft)

@@ -174,7 +174,7 @@ func (s *server) now() time.Time {
 	return s.Now()
 }
 
-func (s *server) switchedOff(g *assist.Grant, a *assist.Action) bool {
+func switchedOff(g *assist.Grant, a *assist.Action) bool {
 	return a.Switch && (g == nil || g.State(a.Name) == assist.Off)
 }
 
@@ -191,7 +191,7 @@ func (s *server) listSwitchedOn(next sdk.MethodHandler) sdk.MethodHandler {
 		shown := *list
 		shown.Tools = slices.DeleteFunc(slices.Clone(list.Tools), func(t *sdk.Tool) bool {
 			i := slices.IndexFunc(assist.Actions, func(a assist.Action) bool { return a.Name == t.Name })
-			return i < 0 || s.switchedOff(g, &assist.Actions[i])
+			return i < 0 || switchedOff(g, &assist.Actions[i])
 		})
 		return &shown, nil
 	}

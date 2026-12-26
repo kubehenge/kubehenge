@@ -73,6 +73,7 @@ function ConsentForm({
   actions: AssistantActions;
   forbidAllowed: boolean;
 }): JSX.Element {
+  // oxlint-disable-next-line react/hook-use-state -- read once as the form opens, and never set
   const [draft] = useState(() => draftOf(id));
   const [name, setName] = useState(draft.name ?? request.client);
   const [switches, setSwitches] = useState(draft.switches);

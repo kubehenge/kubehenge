@@ -15,7 +15,7 @@ import {
   createGrant,
   listAssistants,
   setPolicy,
-  setSwitches,
+  setSwitches as saveSwitches,
   stopAll,
   stopGrant,
   type AssistantActions,
@@ -302,7 +302,7 @@ function ConnectDialog({
   const [client, setClient] = useState<AssistantClient>();
   const [picked, setPicked] = useState<Way>();
   const [name, setName] = useState("");
-  const [switches, setSwitchesTo] = useState<Switches>();
+  const [switches, setSwitches] = useState<Switches>();
   const [key, setKey] = useState<string>();
   const [copied, setCopied] = useState(false);
   const [asking, setAsking] = useState(false);
@@ -380,7 +380,7 @@ function ConnectDialog({
             <Field label="Name">
               {(id) => <input id={id} value={name} autoComplete="off" onChange={(e) => setName(e.target.value)} />}
             </Field>
-            <Access actions={actions} value={switches} forbidAllowed={list.forbidAllowed} onChange={setSwitchesTo} />
+            <Access actions={actions} value={switches} forbidAllowed={list.forbidAllowed} onChange={setSwitches} />
             {full.field}
             {end.field}
           </>
@@ -546,8 +546,9 @@ function ChangeDialog({
   onClose: () => void;
   onSaved: (raised: boolean) => void;
 }): JSX.Element {
+  // oxlint-disable-next-line react/hook-use-state -- read once as the dialog opens, and never set
   const [before] = useState(() => grant.switches);
-  const [switches, setSwitchesTo] = useState<Switches>(before);
+  const [switches, setSwitches] = useState<Switches>(before);
   const [loss, setLoss] = useState<Loss>(grant.loss ?? "wait");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
@@ -559,7 +560,7 @@ function ChangeDialog({
     setBusy(true);
     setError(undefined);
     try {
-      await setSwitches(grant.id, Object.fromEntries(changed), newLoss);
+      await saveSwitches(grant.id, Object.fromEntries(changed), newLoss);
       // A client lists its tools when it connects, so one switched on shows only after that.
       onSaved(changed.some(([n, s]) => s !== "off" && (before[n] ?? "off") === "off"));
     } catch (err) {
@@ -587,7 +588,7 @@ function ChangeDialog({
         </>
       }
     >
-      <Access actions={actions} value={switches} forbidAllowed={forbidAllowed} onChange={setSwitchesTo} />
+      <Access actions={actions} value={switches} forbidAllowed={forbidAllowed} onChange={setSwitches} />
       {Object.values(switches).includes("allowed") && (
         <Field label="Changes that lose something">
           {(id) => (

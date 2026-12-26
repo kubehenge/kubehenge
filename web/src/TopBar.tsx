@@ -1,7 +1,6 @@
-import type { JSX } from "react";
+import type { JSX, ReactNode } from "react";
 
 import { adminPath } from "./admin-views";
-import { ApprovalsLink } from "./ApprovalsLink";
 import { headlampURL } from "./cluster-paths";
 import logo from "./logo.svg";
 import { ManagementMark } from "./ManagementHealth";
@@ -60,6 +59,7 @@ export function TopBar({
   onPalette,
   onRuns,
   onSignOut,
+  approvals,
 }: {
   user: string;
   version: string | undefined;
@@ -73,6 +73,7 @@ export function TopBar({
   anyRuns: boolean;
   runsShown: boolean;
   railOpen: boolean;
+  approvals: ReactNode;
   onRail: () => void;
   onPalette: () => void;
   onRuns: () => void;
@@ -113,7 +114,7 @@ export function TopBar({
                 Administration
               </Link>
             )}
-            <ApprovalsLink path={path} />
+            {approvals}
           </nav>
           {canManage && <ManagementMark run={managing} />}
           <button type="button" className="go" onClick={() => onPalette()}>

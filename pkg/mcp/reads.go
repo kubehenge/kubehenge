@@ -613,13 +613,13 @@ func (s *server) interfaceError(g *assist.Grant, status int, raw []byte) *sdk.Ca
 	if status >= http.StatusInternalServerError {
 		// A server fault's text can quote what a workload wrote.
 		body["message"] = "The appliance cannot answer"
-		s.addOutput(body, g, []string{answer.Error})
+		addOutput(body, g, []string{answer.Error})
 	}
 	return failedWith(body)
 }
 
 // addOutput puts text a workload can write where its name marks it, unless Logs is off.
-func (s *server) addOutput(body map[string]any, g *assist.Grant, lines []string) {
+func addOutput(body map[string]any, g *assist.Grant, lines []string) {
 	if len(lines) == 0 {
 		return
 	}
@@ -670,14 +670,14 @@ func (s *server) show(g *assist.Grant, a *assist.Action, v *view, args arguments
 	if a.Name == toolAppliance {
 		out["switched_off"], out["switch_on_page"] = s.offActions(g), s.page()
 	}
-	s.addOutput(out, g, texts)
+	addOutput(out, g, texts)
 	return fitted(out, v)
 }
 
 func (s *server) offActions(g *assist.Grant) []string {
 	off := []string{}
 	for i := range assist.Actions {
-		if s.switchedOff(g, &assist.Actions[i]) {
+		if switchedOff(g, &assist.Actions[i]) {
 			off = append(off, assist.Actions[i].Name)
 		}
 	}
@@ -1013,7 +1013,7 @@ func (s *server) requestFields(g *assist.Grant, r *Request) map[string]any {
 		}
 	}
 	if r.Detail != "" {
-		s.addOutput(out, g, []string{r.Detail})
+		addOutput(out, g, []string{r.Detail})
 	}
 	return out
 }

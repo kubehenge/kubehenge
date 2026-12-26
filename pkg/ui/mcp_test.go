@@ -188,8 +188,9 @@ func TestAnEndedGrantIsRefusedAtTheNextCall(t *testing.T) {
 	if _, err := a.server.grants.End(t.Context(), g.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := session.ListTools(t.Context(), nil); err == nil {
-		t.Fatal("an ended grant lists tools")
+	// A call, as a client may answer a list from its cache.
+	if _, err := session.CallTool(t.Context(), &sdk.CallToolParams{Name: "list_clusters"}); err == nil {
+		t.Fatal("an ended grant calls a tool")
 	}
 }
 
@@ -266,9 +267,9 @@ func TestTheEndpointRefuses(t *testing.T) {
 		"host":   func(r *http.Request) { r.Host = "evil.example" },
 		"origin": func(r *http.Request) { r.Header.Set("Origin", "https://evil.example") },
 	} {
-		res := ping(t, srv, func(r *http.Request) { keyed(r); change(r) })
-		if res.StatusCode != http.StatusForbidden {
-			t.Errorf("a foreign %s: %s", name, res.Status)
+		foreign := ping(t, srv, func(r *http.Request) { keyed(r); change(r) })
+		if foreign.StatusCode != http.StatusForbidden {
+			t.Errorf("a foreign %s: %s", name, foreign.Status)
 		}
 	}
 	// The grants' tokens work nowhere but the endpoint.
@@ -310,10 +311,10 @@ func TestAnOAuthTokenOpensTheEndpoint(t *testing.T) {
 	}
 }
 
-func TestTheDemoAnswersNoAssistant(t *testing.T) {
+func TestTheDemoRefusesAnAssistantWithoutAKey(t *testing.T) {
 	t.Parallel()
 	s, _ := newDemo(t)
 	rec := httptest.NewRecorder()
 	s.Handler().ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodPost, "https://127.0.0.1/mcp", http.NoBody))
-	expect(t, rec, http.StatusForbidden)
+	expect(t, rec, http.StatusUnauthorized)
 }

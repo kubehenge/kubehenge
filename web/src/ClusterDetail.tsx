@@ -391,6 +391,15 @@ function useListed(namespace: string, name: string): { listed: Cluster | undefin
   };
 }
 
+function Marks({ cluster }: { cluster: MarkedCluster }): JSX.Element {
+  return (
+    <>
+      {cluster.paused === true && <Status state="warning" text="Paused" />}{" "}
+      {cluster.assistantsReadOnly === true && <Status state="idle" text="Read only for assistants" />}
+    </>
+  );
+}
+
 export function ClusterDetail({
   namespace,
   name,
@@ -534,9 +543,7 @@ export function ClusterDetail({
           <div className="page-title">
             <h2>
               <span className="id">{c.name}</span> <Namespace name={c.namespace} />{" "}
-              <ClusterStatus cluster={c} unread={unread} />{" "}
-              {c.paused === true && <Status state="warning" text="Paused" />}{" "}
-              {marked.assistantsReadOnly === true && <Status state="idle" text="Read only for assistants" />}
+              <ClusterStatus cluster={c} unread={unread} /> <Marks cluster={marked} />
             </h2>
             <Facts cluster={c} />
             <PodsNote cluster={c} />
