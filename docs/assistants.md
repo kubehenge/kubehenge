@@ -268,7 +268,7 @@ This saves the key in the settings file.
 
 ### VS Code
 
-Run **Chat: Open Customizations** and choose **MCP Servers**, then **Add Server** (**+**). Give the HTTP address and choose **Global**, then **Copilot Global**. For browser sign-in, choose **Authenticate** when offered.
+Run **Chat: Open Customizations** and choose **MCP Servers**, then **Add Server** (**+**). Give the HTTP address and choose **Global**, then **Copilot Global**. For browser sign-in, choose **Authenticate** when offered. <!-- spellchecker:disable-line: VS Code's own command name -->
 
 With a key, edit `~/.copilot/mcp-config.json`:
 
