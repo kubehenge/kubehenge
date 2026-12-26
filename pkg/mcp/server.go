@@ -32,12 +32,6 @@ type Reader interface {
 	ReadOnly(ctx context.Context) (map[string]bool, error)
 }
 
-// Change is a change asked for, as the interface's own call.
-type Change struct {
-	Action, Method, Path string
-	Body                 []byte
-}
-
 // Request is a change as the queue holds it.
 type Request struct {
 	ID      string
@@ -56,7 +50,7 @@ var ErrNoRequest = errors.New("no such request")
 
 // Requests is the queue of changes. A grant sees only its own.
 type Requests interface {
-	Ask(ctx context.Context, g *assist.Grant, c *Change) (Request, error)
+	Ask(ctx context.Context, g *assist.Grant, action string, args *assist.Args, reason string) (Request, error)
 	// Get waits up to wait for the request to change.
 	Get(ctx context.Context, g *assist.Grant, id string, wait time.Duration) (Request, error)
 	Withdraw(ctx context.Context, g *assist.Grant, id string) (Request, error)
@@ -100,7 +94,9 @@ func NewHandler(c *Config) http.Handler {
 		},
 	})
 	for i := range assist.Actions {
-		srv.AddTool(s.tool(&assist.Actions[i]))
+		if !slices.Contains(notOffered, assist.Actions[i].Name) {
+			srv.AddTool(s.tool(&assist.Actions[i]))
+		}
 	}
 	srv.AddReceivingMiddleware(listSwitchedOn)
 	streamable := sdk.NewStreamableHTTPHandler(func(*http.Request) *sdk.Server { return srv }, &sdk.StreamableHTTPOptions{
@@ -218,7 +214,7 @@ func (s *server) tool(a *assist.Action) (*sdk.Tool, sdk.ToolHandler) {
 	}
 }
 
-// kind is a tool's schemas and what runs it. The change tools are listed only.
+// kind is a tool's schemas and what runs it.
 func (s *server) kind(a *assist.Action) (map[string]any, map[string]any, call) {
 	switch a.Name {
 	case "get_request":
@@ -231,14 +227,9 @@ func (s *server) kind(a *assist.Action) (map[string]any, map[string]any, call) {
 	if views, ok := reads[a.Name]; ok {
 		return readInput(views), readOutput(a, views), s.read(a, views)
 	}
-	return changeTool()
-}
-
-// changeTool is the list entry of every change tool.
-func changeTool() (map[string]any, map[string]any, call) {
-	return inputSchema(nil), nil, func(context.Context, *assist.Grant, arguments) *sdk.CallToolResult {
-		return failed("not_available", "This change cannot be asked for yet", "Ask the person to make it in the interface")
-	}
+	c := changes()[a.Name]
+	// No output schema, which keeps the tool list within its size.
+	return c.input(), nil, s.ask(a, c)
 }
 
 // The error codes, stable from the first release on, beside those of assist.Decide.
