@@ -22,7 +22,7 @@ const (
 	// refusedPodsLimit bounds the pods a check lists, podCheckListLimit those it reads.
 	refusedPodsLimit  = 500
 	podCheckListLimit = 5000
-	// podCheckTimeout bounds admission's check, inside the webhook's timeout.
+	// podCheckTimeout bounds admission's check, which also ends with the validation's own deadline.
 	podCheckTimeout = 3 * time.Second
 	// warnedPods is how many refused pods the admission warning names.
 	warnedPods = 10
