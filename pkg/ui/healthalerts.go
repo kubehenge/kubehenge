@@ -27,9 +27,10 @@ const alertsShown = 100
 type alertView struct {
 	Name string `json:"name"`
 	// Title is the name in plain words, such as "Pod crash looping" for KubePodCrashLooping.
-	Title     string    `json:"title"`
-	Severity  string    `json:"severity"`
-	Namespace string    `json:"namespace,omitempty"`
+	Title     string `json:"title"`
+	Severity  string `json:"severity"`
+	Namespace string `json:"namespace,omitempty"`
+	pod       string
 	Summary   string    `json:"summary,omitempty"`
 	Since     time.Time `json:"since"`
 	// Silenced says Alertmanager holds the alert back under a silence, anyone's.
@@ -96,7 +97,7 @@ func alertsSection(wl *workloadRead, a *attention) section[alertView] {
 		}
 		summary := cmp.Or(al.Annotations["summary"], al.Annotations["description"], al.Annotations["message"])
 		s.Items = append(s.Items, alertView{
-			Name: al.Labels["alertname"], Title: alertTitle(al.Labels["alertname"]), Severity: severity, Namespace: al.Labels["namespace"], Summary: summary, Since: al.StartsAt,
+			Name: al.Labels["alertname"], Title: alertTitle(al.Labels["alertname"]), Severity: severity, Namespace: al.Labels["namespace"], pod: al.Labels["pod"], Summary: summary, Since: al.StartsAt,
 			Silenced: len(al.Status.SilencedBy) > 0,
 		})
 	}
@@ -126,7 +127,7 @@ func alertsSection(wl *workloadRead, a *attention) section[alertView] {
 // fold puts an alert that names a listed pod into that pod's row, so the pod is listed once.
 func (a *attention) fold(v *alertView) bool {
 	i := slices.IndexFunc(*a, func(r attentionView) bool {
-		return r.Pod != nil && strings.Contains(v.Summary, r.Pod.Namespace+"/"+r.Pod.Name)
+		return r.Pod != nil && r.Pod.Namespace == v.Namespace && r.Pod.Name == v.pod
 	})
 	if i < 0 {
 		return false

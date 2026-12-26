@@ -386,7 +386,7 @@ func TestHealthShowsTheAlertsThatFire(t *testing.T) {
 	workloads.alertsBy = "alerts-token"
 	workloads.alerts = `[
 		{"labels":{"alertname":"Watchdog","severity":"none"},"annotations":{},"startsAt":"` + at(time.Hour) + `"},
-		{"labels":{"alertname":"KubePodCrashLooping","severity":"warning","namespace":"web"},"annotations":{"description":"Pod web/api is crash looping."},"startsAt":"` + at(20*time.Minute) + `"},
+		{"labels":{"alertname":"KubePodCrashLooping","severity":"warning","namespace":"web","pod":"api","container":"api"},"annotations":{"summary":"Pod is crash looping.","description":"Pod web/api (api) is in waiting state (reason: \"CrashLoopBackOff\") on cluster ."},"startsAt":"` + at(20*time.Minute) + `"},
 		{"labels":{"alertname":"TargetDown","severity":"warning","namespace":"kube-system"},"annotations":{"summary":"One or more targets are unreachable."},"startsAt":"` + at(30*time.Minute) + `"},
 		{"labels":{"alertname":"KubeNodeNotReady","severity":"critical"},"annotations":{"summary":"Node is not ready."},"startsAt":"` + at(10*time.Minute) + `"}
 	]`
@@ -397,7 +397,7 @@ func TestHealthShowsTheAlertsThatFire(t *testing.T) {
 		t.Fatalf("alerts = %+v", v.Alerts)
 	}
 	names := []string{v.Alerts.Items[0].Name, v.Alerts.Items[1].Name, v.Alerts.Items[2].Name}
-	if !slices.Equal(names, []string{"KubeNodeNotReady", "TargetDown", "KubePodCrashLooping"}) || v.Alerts.Items[2].Summary != "Pod web/api is crash looping." {
+	if !slices.Equal(names, []string{"KubeNodeNotReady", "TargetDown", "KubePodCrashLooping"}) || v.Alerts.Items[2].Summary != "Pod is crash looping." {
 		t.Errorf("alerts = %+v, want the worst and oldest first", v.Alerts.Items)
 	}
 	i := slices.IndexFunc(v.Attention, func(a attentionView) bool { return a.What == "Pod crash looping in web" })

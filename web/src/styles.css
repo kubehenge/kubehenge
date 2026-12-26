@@ -1365,8 +1365,12 @@ button.go {
   flex-direction: column;
   gap: 2px;
   align-items: flex-start;
+}
 
-  max-inline-size: 24ch;
+/* The reason wraps under its button and never widens the button's column. */
+.action-own > [id] {
+  inline-size: 0;
+  min-inline-size: 100%;
 }
 
 /* The menu's button names it and shows that it opens. Its items group by what they do. */
@@ -5068,7 +5072,18 @@ input:read-only:not([type="checkbox"], [type="radio"]) {
 }
 
 /* The state, cause, age and button each keep a column, so that the rows of a list line up. */
-.fault-line > :first-child {
+.fault-what {
+  display: flex;
+  flex: 1 1 0;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  align-items: center;
+
+  min-inline-size: 0;
+}
+
+.fault-what > :first-child,
+.silenced-alerts .fault-line > :first-child {
   flex: 0 1 auto;
   min-inline-size: 14rem;
 }
@@ -5082,13 +5097,13 @@ input:read-only:not([type="checkbox"], [type="radio"]) {
   border: 0;
 }
 
-.host .fault-line > :first-child {
+.host .fault-what > :first-child {
   flex: none;
   min-inline-size: 0;
 }
 
 .fault-cause {
-  flex: 1 1 0;
+  flex: 1 1 16rem;
   min-inline-size: 0;
   overflow-wrap: anywhere;
 }
@@ -5106,7 +5121,9 @@ input:read-only:not([type="checkbox"], [type="radio"]) {
     flex-wrap: wrap;
   }
 
-  .fault-line > :first-child,
+  .fault-what,
+  .fault-what > :first-child,
+  .silenced-alerts .fault-line > :first-child,
   .fault-cause {
     flex-basis: 100%;
   }

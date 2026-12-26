@@ -533,10 +533,12 @@ function Fault({ p }: { p: Problem }): JSX.Element {
   return (
     <li className={`problem problem-${p.severity}${p.silenced === undefined ? "" : " silenced"}`}>
       <div className="fault-line">
-        <FaultName p={p} />
-        {p.silenced !== undefined && <span className="muted">{p.silenced}</span>}
-        {p.scope}
-        {filled(cause) && <span className="fault-cause muted">{open ? <Said text={cause} /> : plain(cause)}</span>}
+        <div className="fault-what">
+          <FaultName p={p} />
+          {p.silenced !== undefined && <span className="muted">{p.silenced}</span>}
+          {p.scope}
+          {filled(cause) && <span className="fault-cause muted">{open ? <Said text={cause} /> : plain(cause)}</span>}
+        </div>
         {filled(p.since) && (
           <span className="fault-since muted" title={dateTime(p.since)}>
             {age(p.since)}

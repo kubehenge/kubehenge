@@ -41,18 +41,19 @@ const plainEvents: Partial<Record<string, string>> = {
 };
 
 // The controller's lines that only head and close what keeps a drain.
-const drainFrame = /^Drain (?:not completed yet|times out)\b/u;
+const drainFrame = /^(?:Drain (?:not completed yet|times out)\b|No drain time limit$)/u;
 const budgetShort =
-  /The disruption budget (?<budget>\S+) needs (?<needs>\d+) healthy pods and has (?<has>\d+) currently/u;
+  /^\* Pods? (?<pods>.+?): cannot evict pod .*The disruption budget \S+ needs (?<needs>\d+) healthy pods and has (?<has>\d+) currently/u;
 
 // plainDrain says in plain words that disruption budgets hold a node's drain, or nothing where any
 // line of the controller's text says something else.
 function plainDrain(waiting: string): string | undefined {
   const held = waiting.split("\n").filter((line) => line !== "" && !drainFrame.test(line));
   const said = held.map((line) => {
-    const { budget, needs, has } = budgetShort.exec(line)?.groups ?? {};
-    return budget !== undefined && Number(has) <= Number(needs)
-      ? `${budget} needs ${needs} healthy pods and has only ${has}, so none can be moved.`
+    const { pods, needs, has } = budgetShort.exec(line)?.groups ?? {};
+    const whose = pods?.includes(",") === true ? "their" : "its";
+    return pods !== undefined && Number(has) <= Number(needs)
+      ? `${pods} cannot be moved: ${whose} disruption budget needs ${needs} healthy pods and has only ${has}.`
       : undefined;
   });
   if (said.length === 0 || said.includes(undefined)) {
