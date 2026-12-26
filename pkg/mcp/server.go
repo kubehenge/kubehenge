@@ -206,10 +206,10 @@ func (s *server) tool(a *assist.Action) (*sdk.Tool, sdk.ToolHandler) {
 		g := grantFrom(ctx)
 		// Before the arguments are read, so that a tool that is off says only that.
 		d := assist.Decide(&assist.Call{Grant: g, Action: a.Name, Now: s.now()})
-		switch d.Code {
-		case assist.CodeSwitchOff:
+		if d.Code == assist.CodeSwitchOff {
 			return askToAllow(a.Title + " is switched off for this assistant"), nil
-		case assist.CodeNoGrant, assist.CodeGrantEnded:
+		}
+		if d.Code == assist.CodeNoGrant || d.Code == assist.CodeGrantEnded {
 			return refused(d), nil
 		}
 		args, err := readArguments(req.Params.Arguments, in)

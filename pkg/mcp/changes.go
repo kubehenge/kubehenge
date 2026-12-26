@@ -174,7 +174,7 @@ func access() change {
 		path: clusterArguments(), optional: clusterArguments(), either: []string{argRight, argReadOnly, argAPIToken},
 		body: schema{
 			argRight: object(schema{
-				"name": name, "state": oneOf(string(assist.Off), string(assist.On), string(assist.Approval), string(assist.Allowed)),
+				"name": name, keyState: oneOf(string(assist.Off), string(assist.On), string(assist.Approval), string(assist.Allowed)),
 				"loss": oneOf(string(assist.LossNow), string(assist.LossWait), string(assist.LossAsk)),
 			}, "name"),
 			argReadOnly: described(boolean(), "With cluster: whether assistants only read it"),
@@ -285,6 +285,8 @@ const (
 	keyStorages      = "storages"
 	keyDNS           = "dns"
 	keyCode          = "code"
+	keyState         = "state"
+	routeNodes       = "/api/proxmox/nodes"
 	keyRequests      = "requests"
 	argAnswers       = "answers"
 	argWorkerPools   = "workerPools"

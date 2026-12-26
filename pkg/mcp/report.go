@@ -135,7 +135,7 @@ func scrubbed(text string, names []string) string {
 // may see them.
 func (s *server) names(ctx context.Context, g *assist.Grant) []string {
 	var names []string
-	for path, keys := range map[string][]string{"/api/clusters": {"name", "namespace"}, "/api/proxmox/nodes": {"node"}} {
+	for path, keys := range map[string][]string{"/api/clusters": {"name", "namespace"}, routeNodes: {"node"}} {
 		var list []map[string]any
 		if s.fetch(ctx, g, http.MethodGet, path, nil, &list) != nil {
 			continue

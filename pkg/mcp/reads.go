@@ -178,7 +178,7 @@ var reads = map[string][]view{
 		{name: "notifications", path: "/api/notifications", wrap: "notifications", spec: "notifications[kind at ~title ~error]"},
 	},
 	"get_capacity": {
-		{name: "nodes", path: "/api/proxmox/nodes", wrap: "nodes", spec: nodesSpec},
+		{name: "nodes", path: routeNodes, wrap: "nodes", spec: nodesSpec},
 		{name: keyStorages, path: "/api/proxmox/storages", wrap: keyStorages, spec: storagesSpec},
 	},
 	"list_templates": {
@@ -216,7 +216,7 @@ var reads = map[string][]view{
 			spec: "classes[name distribution versionFormat noTemplate nodeOSes blocked]",
 		},
 		{name: "talos_releases", path: "/api/talos/releases", spec: "templates releases default kubernetes! error"},
-		{name: "nodes", path: "/api/proxmox/nodes", wrap: "nodes", spec: nodesSpec},
+		{name: "nodes", path: routeNodes, wrap: "nodes", spec: nodesSpec},
 		{name: keyStorages, path: "/api/proxmox/storages", wrap: keyStorages, spec: storagesSpec},
 		{name: keyDNS, path: "/api/proxmox/nodes/{node}/dns", spec: "search dns1 dns2 dns3"},
 		{name: "time_zone", path: "/api/proxmox/nodes/{node}/timezone", spec: argTimeZone},
@@ -224,7 +224,7 @@ var reads = map[string][]view{
 			name: "ha_rules", path: "/api/proxmox/ha-rules",
 			spec: "readable offered rules[rule comment nodes negative strict allowed]",
 		},
-		{name: "datacenter_firewall", path: "/api/proxmox/datacenter-firewall", spec: "state"},
+		{name: "datacenter_firewall", path: "/api/proxmox/datacenter-firewall", spec: keyState},
 		{name: "vm_id_range", path: "/api/setup/vm-id-range", spec: "range{start end}"},
 	},
 	"propose_cluster": {{
@@ -332,11 +332,11 @@ func inputSchema(names []string, required ...string) map[string]any {
 		}
 		properties[name] = property
 	}
-	schema := map[string]any{"type": typeObject, keyProperties: properties, keyAdditional: false}
+	out := map[string]any{"type": typeObject, keyProperties: properties, keyAdditional: false}
 	if len(required) > 0 {
-		schema["required"] = required
+		out["required"] = required
 	}
-	return schema
+	return out
 }
 
 func readInput(views []view) map[string]any {
@@ -352,13 +352,13 @@ func readInput(views []view) map[string]any {
 		need := views[i].required()
 		required = slices.DeleteFunc(required, func(name string) bool { return !slices.Contains(need, name) })
 	}
-	schema := inputSchema(names, required...)
+	out := inputSchema(names, required...)
 	if len(views) > 1 {
-		if properties, ok := schema[keyProperties].(map[string]any); ok {
+		if properties, ok := out[keyProperties].(map[string]any); ok {
 			properties["view"] = map[string]any{"type": typeString, keyEnum: viewNames}
 		}
 	}
-	return schema
+	return out
 }
 
 type arguments map[string]any
@@ -971,15 +971,15 @@ func outputExtras(schema map[string]any) map[string]any {
 }
 
 func readOutput(a *assist.Action, views []view) map[string]any {
-	schema := objectSchema(parseSpec(views[0].spec))
+	out := objectSchema(parseSpec(views[0].spec))
 	for i := range views[1:] {
-		schema = merged(schema, objectSchema(parseSpec(views[i+1].spec)))
+		out = merged(out, objectSchema(parseSpec(views[i+1].spec)))
 	}
-	if properties, ok := schema[keyProperties].(map[string]any); ok && a.Name == toolAppliance {
+	if properties, ok := out[keyProperties].(map[string]any); ok && a.Name == toolAppliance {
 		properties["switched_off"] = map[string]any{"type": typeArray, keyItems: map[string]any{"type": typeString}}
 		properties["switch_on_page"] = map[string]any{"type": typeString}
 	}
-	return outputExtras(schema)
+	return outputExtras(out)
 }
 
 // getWait is how long get_request waits for a change of state.
@@ -991,11 +991,11 @@ func requestSchema() map[string]any {
 
 // requestsSchema is one request, or without an id the open ones.
 func requestsSchema() map[string]any {
-	schema := requestSchema()
-	if properties, ok := schema[keyProperties].(map[string]any); ok {
+	out := requestSchema()
+	if properties, ok := out[keyProperties].(map[string]any); ok {
 		properties[keyRequests] = map[string]any{"type": typeArray, keyItems: objectSchema(parseSpec("id action state note link"))}
 	}
-	return schema
+	return out
 }
 
 func reportSchema() map[string]any {
@@ -1039,7 +1039,7 @@ func requestResult(g *assist.Grant, r *Request, err error) *sdk.CallToolResult {
 }
 
 func requestFields(g *assist.Grant, r *Request) map[string]any {
-	out := map[string]any{"id": r.ID, "action": r.Action, "state": r.State}
+	out := map[string]any{"id": r.ID, "action": r.Action, keyState: r.State}
 	for name, value := range map[string]string{"outcome": r.Outcome, "note": r.Note, "link": r.Link} {
 		if value != "" {
 			out[name] = redact.Text(plain(value))

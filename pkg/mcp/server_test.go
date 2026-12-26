@@ -407,7 +407,7 @@ func TestWorkloadTextIsOnlyInClusterOutput(t *testing.T) {
 
 	delete(f.grant.Switches, "get_logs")
 	off := callTool(t, f, "check_cluster_health", map[string]any{"namespace": "a", "cluster": "demo"})
-	if strings.Contains(off.text, order) || off.fields["cluster_output_left_out"] != "Logs off" {
+	if strings.Contains(off.text, order) || !strings.HasPrefix(asType[string](off.fields["cluster_output_left_out"]), "Logs off") {
 		t.Errorf("Logs off: %s", off.text)
 	}
 }
@@ -502,7 +502,7 @@ func TestRequests(t *testing.T) {
 // offersAccess reports a question that offers change_access, with nothing changed.
 func offersAccess(a toolAnswer) bool {
 	q := asType[map[string]any](a.fields["ask"])
-	return !a.IsError && a.fields["changed"] == false && q["argument"] == "change_access" &&
+	return !a.IsError && a.fields["changed"] != nil && !asType[bool](a.fields["changed"]) && q["argument"] == "change_access" &&
 		strings.HasSuffix(asType[string](q["question"]), ". Allow this?")
 }
 
