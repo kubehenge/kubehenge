@@ -234,6 +234,7 @@ export default defineConfig({
           { text: "Installing", link: "/docs/install" },
           { text: "Setup settings in depth", link: "/docs/install-settings" },
           { text: "Clusters", link: "/docs/clusters" },
+          { text: "AI assistants", link: "/docs/assistants" },
           { text: "Upgrading", link: "/docs/upgrading" },
           { text: "Uninstalling", link: "/docs/uninstalling" },
           { text: "Troubleshooting", link: "/docs/troubleshooting" },
