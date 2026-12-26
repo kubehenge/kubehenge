@@ -295,6 +295,11 @@ func (s *applianceSession) untilUpgraded(ctx context.Context, out io.Writer, bef
 			Status *appliance.UpdateStatus `json:"status"`
 		}
 		if _, err := s.call(ctx, http.MethodGet, "/api/appliance/upgrades", nil, &v); err != nil {
+			// An older release's upgrade ends every session, so a password login cannot see its end. That is no failure.
+			if errors.Is(err, errLoginEnded) && !errors.As(err, new(tokenRefusedError)) {
+				_, _ = fmt.Fprintln(out, "upgrade: the upgrade ended this sign-in. Run kubehenge login again, then kubehenge appliance upgrades")
+				return true, nil
+			}
 			return false, err
 		}
 		st := v.Status
