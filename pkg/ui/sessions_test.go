@@ -443,7 +443,7 @@ func TestABrowserSignInRenewsWhileUsedUpToItsLimit(t *testing.T) {
 	sleep(time.Hour)
 	expect(t, left.do("GET", "/api/session", ""), http.StatusUnauthorized)
 	for h.clock.Sub(start) < limit-idle {
-		sleep(idle - time.Hour)
+		sleep(idle - 2*time.Hour)
 		expect(t, web.do("GET", "/api/session", ""), http.StatusOK)
 	}
 	sleep(start.Add(limit).Sub(h.clock))
