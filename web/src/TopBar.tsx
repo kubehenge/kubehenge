@@ -1,6 +1,7 @@
 import type { JSX } from "react";
 
 import { adminPath } from "./admin-views";
+import { ApprovalsLink } from "./ApprovalsLink";
 import { headlampURL } from "./cluster-paths";
 import logo from "./logo.svg";
 import { ManagementMark } from "./ManagementHealth";
@@ -112,6 +113,7 @@ export function TopBar({
                 Administration
               </Link>
             )}
+            <ApprovalsLink path={path} />
           </nav>
           {canManage && <ManagementMark run={managing} />}
           <button type="button" className="go" onClick={() => onPalette()}>
