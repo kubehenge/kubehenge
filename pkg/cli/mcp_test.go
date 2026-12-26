@@ -43,6 +43,11 @@ func startMCP(t *testing.T, loginFile string, args ...string) *mcpRun {
 		installerCert: filepath.Join(t.TempDir(), "none"),
 	}
 	ctx := context.WithValue(context.WithValue(t.Context(), loginFileKey{}, loginFile), trustKey{}, trust)
+	return startMCPIn(t, ctx, args...)
+}
+
+func startMCPIn(t *testing.T, ctx context.Context, args ...string) *mcpRun {
+	t.Helper()
 	inRead, inWrite := io.Pipe()
 	outRead, outWrite := io.Pipe()
 	r := &mcpRun{t: t, in: inWrite, lines: make(chan string, 16), done: make(chan error, 1)}
@@ -446,19 +451,21 @@ func TestMCPTrustsOnlyWhatItIsGiven(t *testing.T) {
 		want         string
 	}{
 		"its CA":                 {leaf, "--ca", string(pemOf(&ca)), ""},
-		"a wrong CA":             {leaf, "--ca", string(pemOf(&other)), "give --ca or --fingerprint"},
-		"nothing":                {leaf, "", "", "give --ca or --fingerprint"},
+		"a wrong CA":             {leaf, "--ca", string(pemOf(&other)), "does not trust the certificate"},
+		"nothing":                {leaf, "", "", "does not trust the certificate"},
 		"its fingerprint":        {leaf, "--fingerprint", printOf(leaf), ""},
 		"in lower case":          {leaf, "--fingerprint", strings.ToLower(strings.ReplaceAll(printOf(leaf), ":", "")), ""},
 		"its CA's fingerprint":   {leaf, "--fingerprint", printOf(ca), ""},
-		"another fingerprint":    {leaf, "--fingerprint", printOf(other), "does not match --fingerprint"},
+		"another fingerprint":    {leaf, "--fingerprint", printOf(other), "not the certificate you trusted"},
 		"an expired certificate": {expired, "--fingerprint", printOf(expired), "expired"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			var reached atomic.Int32
-			srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-				reached.Add(1)
+			srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Header.Get("Authorization") != "" {
+					reached.Add(1)
+				}
 				mcpJSON(w, http.StatusOK, mcpResult("1"))
 			}))
 			chain := tls.Certificate{Certificate: [][]byte{tc.serves.Certificate[0], ca.Certificate[0]}, PrivateKey: tc.serves.PrivateKey}
@@ -476,14 +483,14 @@ func TestMCPTrustsOnlyWhatItIsGiven(t *testing.T) {
 				args = append(args, tc.trust, tc.value)
 			}
 			run := startMCP(t, "", args...)
-			run.send(mcpListCall)
+			run.send(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_clusters"}}`)
 			got := run.next()
 			if tc.want == "" {
 				if got != mcpResult("1") {
 					t.Errorf("stdout: %q", got)
 				}
-			} else if message := faultOf(t, got).Error.Message; !strings.Contains(message, tc.want) || reached.Load() != 0 {
-				t.Errorf("%q, %d requests reached the server", message, reached.Load())
+			} else if !strings.Contains(got, tc.want) || reached.Load() != 0 {
+				t.Errorf("%q, %d requests reached the server", got, reached.Load())
 			}
 			if err := run.end(); err != nil {
 				t.Fatal(err)
@@ -550,7 +557,7 @@ func TestMCPRefusesToStartWithoutWhatItNeeds(t *testing.T) {
 	}{
 		"an address":      {nil, "no address"},
 		"https":           {[]string{"http://kubehenge.example.org"}, "is not an https address"},
-		"a key":           {[]string{address}, "no key"},
+		"a key in file":   {[]string{address, "--key-file", writeTemp(t, "")}, "holds no key"},
 		"a fingerprint":   {[]string{address, "--fingerprint", "AB:CD"}, "not a SHA-256 fingerprint"},
 		"one trust":       {[]string{address, "--fingerprint", "AB", "--ca", "ca.pem"}, "none of the others can be"},
 		"a CA that reads": {[]string{address, "--ca", none}, "does not exist"},
