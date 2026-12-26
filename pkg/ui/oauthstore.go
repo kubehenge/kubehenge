@@ -36,12 +36,14 @@ func (o oauthGrants) Make(ctx context.Context, c oauth.Client, answer json.RawMe
 	if err := json.Unmarshal(answer, &req); err != nil {
 		return "", fmt.Errorf("reading the consent: %w", err)
 	}
-	again, err := o.s.signedOutOf(ctx, person(u), c.ID, c.Name)
-	if err != nil {
-		return "", oauthError(err)
-	}
-	if again != nil {
-		return again.ID, oauthError(o.s.grants.SetClient(ctx, again.ID, c.ID))
+	if !req.New {
+		again, err := o.s.signedOutOf(ctx, person(u), c.ID, c.Name)
+		if err != nil {
+			return "", oauthError(err)
+		}
+		if again != nil {
+			return again.ID, oauthError(o.s.grants.SetClient(ctx, again.ID, c.ID))
+		}
 	}
 	g, _, err := o.s.connectAssistant(ctx, u, &req, assist.ByOAuth, c.ID)
 	return g.ID, oauthError(err)

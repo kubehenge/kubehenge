@@ -25,6 +25,7 @@ interface Draft {
   switches?: Switches | undefined;
   loss?: Loss;
   day?: string;
+  fresh?: boolean;
 }
 
 const draftKey = (id: string): string => `kubehenge.consent.${id}`;
@@ -75,6 +76,7 @@ function ConsentForm({
   const [name, setName] = useState(draft.name ?? request.client);
   const [switches, setSwitches] = useState(draft.switches);
   const [loss, setLoss] = useState<Loss>(draft.loss ?? "wait");
+  const [fresh, setFresh] = useState(draft.fresh === true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const end = useEndDate(draft.day);
@@ -82,7 +84,7 @@ function ConsentForm({
   const host = hostOf(request.redirect);
   const to = request.onward === "" ? host : hostOf(request.onward);
   const here = loopback(to);
-  const { again } = request;
+  const again = fresh ? undefined : request.again;
   const problem =
     again === undefined
       ? grantProblem({
@@ -100,11 +102,12 @@ function ConsentForm({
           switches,
           loss: allows(switches) ? loss : undefined,
           ends: end.ends,
+          new: fresh ? true : undefined,
         }
       : { allow: true };
   useEffect(() => {
-    sessionStorage.setItem(draftKey(id), JSON.stringify({ name, switches, loss, day: end.day }));
-  }, [id, name, switches, loss, end.day]);
+    sessionStorage.setItem(draftKey(id), JSON.stringify({ name, switches, loss, day: end.day, fresh }));
+  }, [id, name, switches, loss, end.day, fresh]);
   const answer = async (chosen: ConsentAnswer): Promise<void> => {
     setBusy(true);
     setError(undefined);
@@ -136,6 +139,12 @@ function ConsentForm({
         </dd>
       </dl>
       <p className="warning">Kubehenge cannot check who this is. Allow it only if you started it just now.</p>
+      {request.again !== undefined && (
+        <label className="check">
+          <input type="checkbox" checked={fresh} onChange={(e) => setFresh(e.target.checked)} />
+          New assistant
+        </label>
+      )}
       {again === undefined ? (
         <>
           <Field label="Name">

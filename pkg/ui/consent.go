@@ -39,7 +39,7 @@ func (s *Server) pendingConsent(w http.ResponseWriter, r *http.Request, u user) 
 		s.consentError(w, r, err)
 		return
 	}
-	v := consentView{Client: req.Name, Redirect: req.Host, Onward: req.Onward, ForbidAllowed: s.noAllowed(r.Context())}
+	v := consentView{Client: req.Name, Redirect: req.Host, Onward: req.Onward, ForbidAllowed: errors.Is(s.noAllowed(r.Context()), errAllowedForbidden)}
 	if s.grants != nil {
 		if again, err := s.signedOutOf(r.Context(), person(u), req.ClientID, req.Name); err == nil && again != nil {
 			v.Again = again.Name

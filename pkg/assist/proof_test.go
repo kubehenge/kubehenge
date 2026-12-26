@@ -1,6 +1,7 @@
 package assist
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
@@ -9,16 +10,28 @@ import (
 	"time"
 )
 
-// wantProofKey asks for the key of a secret, which is its hash where the store holds it.
-func wantProofKey(t *testing.T, s *Store, secret string, holds bool) {
+// proofKey asks for the key of a secret, which is its hash where the store holds it.
+func proofKey(t *testing.T, s *Store, secret string) (key, hash []byte) {
 	t.Helper()
 	h := sha256.Sum256([]byte(secret))
 	key, err := s.ProofKey(t.Context(), sha256.Sum256(h[:]))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := string(h[:]); holds && string(key) != want || !holds && key != nil {
-		t.Errorf("%q: key %x, held %t", secret, key, holds)
+	return key, h[:]
+}
+
+func wantProofKey(t *testing.T, s *Store, secret string) {
+	t.Helper()
+	if key, hash := proofKey(t, s, secret); !bytes.Equal(key, hash) {
+		t.Errorf("%q: key %x, want its hash", secret, key)
+	}
+}
+
+func wantNoProofKey(t *testing.T, s *Store, secret string) {
+	t.Helper()
+	if key, _ := proofKey(t, s, secret); key != nil {
+		t.Errorf("%q: key %x, want none", secret, key)
 	}
 }
 
@@ -31,8 +44,8 @@ func TestProofKeyCoversKeysAndAccessTokens(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	wantProofKey(t, s, key, true)
-	wantProofKey(t, s, "access", false)
+	wantProofKey(t, s, key)
+	wantNoProofKey(t, s, "access")
 	sum := sha256.Sum256([]byte("access"))
 	tokens, err := json.Marshal(map[string]string{"access": base64.RawURLEncoding.EncodeToString(sum[:])})
 	if err != nil {
@@ -41,16 +54,16 @@ func TestProofKeyCoversKeysAndAccessTokens(t *testing.T) {
 	if err = s.SaveTokens(t.Context(), signedIn.ID, tokens); err != nil {
 		t.Fatal(err)
 	}
-	wantProofKey(t, s, "access", true)
+	wantProofKey(t, s, "access")
 	next, err := s.NewKey(t.Context(), g.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	wantProofKey(t, s, key, false)
-	wantProofKey(t, s, next, true)
+	wantNoProofKey(t, s, key)
+	wantProofKey(t, s, next)
 	f.clock = f.clock.Add(grantLife + time.Hour)
-	wantProofKey(t, s, next, false)
-	wantProofKey(t, s, "access", true)
+	wantNoProofKey(t, s, next)
+	wantProofKey(t, s, "access")
 }
 
 func TestARestoredStoreStillProves(t *testing.T) {
@@ -65,5 +78,5 @@ func TestARestoredStoreStillProves(t *testing.T) {
 	f.add(t, s, "b@pve")
 	f.dir = backup
 	restored := f.open(t)
-	wantProofKey(t, restored, key, true)
+	wantProofKey(t, restored, key)
 }

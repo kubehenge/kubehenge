@@ -1,9 +1,11 @@
 package ui
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -16,6 +18,7 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
 	"github.com/kubehenge/kubehenge/pkg/assist"
 	"github.com/kubehenge/kubehenge/pkg/pve"
@@ -241,8 +244,71 @@ func TestAnUnreadableBanForbids(t *testing.T) {
 	if err := h.kube.Delete(t.Context(), assistantsData(t, h)); err != nil {
 		t.Fatal(err)
 	}
-	if !h.server.noAllowed(t.Context()) {
-		t.Fatal("a missing ConfigMap does not forbid")
+	if why := h.server.noAllowed(t.Context()); !errors.Is(why, conflict("Upgrade the management cluster")) {
+		t.Fatal(why)
+	}
+}
+
+func TestAMissingConfigMapAsksForTheUpgrade(t *testing.T) {
+	t.Parallel()
+	h, b := assisting(t)
+	if err := h.kube.Delete(t.Context(), assistantsData(t, h)); err != nil {
+		t.Fatal(err)
+	}
+	const why = "Upgrade the management cluster"
+	if got := listed(t, b); got.Why != why || got.Key || got.ForbidAllowed {
+		t.Fatalf("%+v", got)
+	}
+	rec := b.do("POST", "/api/assistants", newGrantBody(h, assist.Allowed))
+	expect(t, rec, http.StatusConflict)
+	if !strings.Contains(rec.Body.String(), why) {
+		t.Fatal(rec.Body)
+	}
+}
+
+func TestAnUnansweredReadOfTheBanIsNoBan(t *testing.T) {
+	t.Parallel()
+	h, b := assisting(t)
+	kube, ok := h.server.currentKube().(client.WithWatch)
+	if !ok {
+		t.Fatal("the fake client does not watch")
+	}
+	h.server.setKube(interceptor.NewClient(kube, interceptor.Funcs{
+		Get: func(ctx context.Context, c client.WithWatch, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
+			if key.Name == assistantsConfigMap {
+				return errors.New("no answer")
+			}
+			return c.Get(ctx, key, obj, opts...)
+		},
+	}))
+	if got := listed(t, b); got.Why != "" || got.ForbidAllowed {
+		t.Fatalf("%+v", got)
+	}
+	rec := b.do("POST", "/api/assistants", newGrantBody(h, assist.Allowed))
+	expect(t, rec, http.StatusConflict)
+	if !strings.Contains(rec.Body.String(), "does not answer") {
+		t.Fatal(rec.Body)
+	}
+	expect(t, b.do("POST", "/api/assistants", newGrantBody(h, assist.Approval)), http.StatusCreated)
+}
+
+func TestASignedOutAssistantIsReconnectedUnlessANewOneIsAsked(t *testing.T) {
+	t.Parallel()
+	h, b := assisting(t)
+	signOut := func(more string) {
+		exchange := consentWith(h, b, more)
+		expect(t, h.form("/oauth/token", exchange), http.StatusOK)
+		// A code used twice ends the tokens and keeps the grant.
+		expect(t, h.form("/oauth/token", exchange), http.StatusBadRequest)
+	}
+	signOut("")
+	signOut("")
+	if got := listed(t, b).Grants; len(got) != 1 {
+		t.Fatalf("reconnecting made %d assistants", len(got))
+	}
+	signOut(`"new":true,`)
+	if got := listed(t, b).Grants; len(got) != 2 {
+		t.Fatalf("asking for a new one left %d assistants", len(got))
 	}
 }
 
@@ -287,6 +353,12 @@ const (
 
 // consentTo registers a client, asks for consent and allows it. It returns the code's exchange.
 func consentTo(h *harness, b *browser) url.Values {
+	h.t.Helper()
+	return consentWith(h, b, "")
+}
+
+// consentWith also answers with more, fields of the consent written before the others.
+func consentWith(h *harness, b *browser, more string) url.Values {
 	t := h.t
 	t.Helper()
 	registration := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "https://kubehenge.example/oauth/register",
@@ -317,7 +389,7 @@ func consentTo(h *harness, b *browser) url.Values {
 	if got := decodeInto[consentView](t, rec); got.Client != "Test" || got.Redirect != "127.0.0.1" {
 		t.Fatalf("%+v", got)
 	}
-	rec = b.do("POST", path, `{"allow":true,"switches":{},"ends":"`+h.clock.Add(time.Hour).Format(time.RFC3339)+`"}`)
+	rec = b.do("POST", path, `{"allow":true,`+more+`"switches":{},"ends":"`+h.clock.Add(time.Hour).Format(time.RFC3339)+`"}`)
 	expect(t, rec, http.StatusOK)
 	back, err := url.Parse(decodeInto[map[string]string](t, rec)["location"])
 	if err != nil {

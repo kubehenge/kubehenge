@@ -146,11 +146,11 @@ type Server struct {
 }
 
 // New returns the server.
-func New(config Config) (*Server, error) {
+func New(config *Config) (*Server, error) {
 	if config.Public == nil || config.Store == nil || config.Now == nil || config.Address == nil || len(config.Key) < minKey {
 		return nil, errors.New("oauth: the public address, a store, a clock, the viewer's address and a key of 32 bytes are needed")
 	}
-	s := &Server{config: config, mux: http.NewServeMux(), pending: map[string]*pending{}, codes: map[string]*code{}}
+	s := &Server{config: *config, mux: http.NewServeMux(), pending: map[string]*pending{}, codes: map[string]*code{}}
 	s.mux.HandleFunc("GET "+resourceMetadata, s.protectedResource)
 	s.mux.HandleFunc("GET "+resourceMetadata+resourcePath, s.protectedResource)
 	s.mux.HandleFunc("GET "+serverMetadata, s.authorisationServer)

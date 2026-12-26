@@ -150,7 +150,7 @@ func newRig(t *testing.T) *rig {
 	start := time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)
 	r := &rig{t: t, now: start, public: public, from: "192.0.2.1", store: &store{grants: map[string]*Grant{}, born: map[string]time.Time{}, ends: start.Add(365 * 24 * time.Hour)}}
 	r.store.now = func() time.Time { return r.now }
-	s, err := New(Config{
+	s, err := New(&Config{
 		Public: func() string { return r.public }, Key: make([]byte, 32), Store: r.store,
 		Now:     func() time.Time { return r.now },
 		Address: func(*http.Request) string { return r.from },
@@ -165,7 +165,7 @@ func newRig(t *testing.T) *rig {
 // restart replaces the server with a new one on the same store and key.
 func (r *rig) restart() {
 	r.t.Helper()
-	s, err := New(r.s.config)
+	s, err := New(&r.s.config)
 	if err != nil {
 		r.t.Fatal(err)
 	}

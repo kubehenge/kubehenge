@@ -497,6 +497,19 @@ describe("the consent page", () => {
     expect(screen.queryByRole("textbox", { name: "Name" })).not.toBeInTheDocument();
   });
 
+  it("makes a new assistant beside the signed-out one when asked", async () => {
+    const { user, calls } = show("/assistants/consent?request=r1", consent({ again: "desk" }));
+    await user.click(await screen.findByRole("checkbox", { name: "New assistant" }));
+    expect(screen.queryByText("Signs back in to desk, with its switches")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("radio", { name: /^Ask me first/u }));
+    await user.click(screen.getByRole("button", { name: "Allow" }));
+    await waitFor(() => expect(window.location.hash).toBe("#sent"));
+    expect(calls.find((c) => c.key === "POST /api/assistants/consent/r1")?.body).toMatchObject({
+      allow: true,
+      new: true,
+    });
+  });
+
   it("refuses without a choice", async () => {
     const { user, calls } = show("/assistants/consent?request=r1", consent());
     await user.click(await screen.findByRole("button", { name: "Refuse" }));
