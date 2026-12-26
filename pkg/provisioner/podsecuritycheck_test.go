@@ -146,7 +146,11 @@ func TestPodCheckTakesOnlyTheTimeValidationHasLeft(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				old := storedCluster("web", "ceph")
 				_, stored := hooksFor(t)
-				slow := interceptor.NewClient(stored.(client.WithWatch), interceptor.Funcs{
+				watching, ok := stored.(client.WithWatch)
+				if !ok {
+					t.Fatal("the fake client cannot be intercepted")
+				}
+				slow := interceptor.NewClient(watching, interceptor.Funcs{
 					Get: func(ctx context.Context, c client.WithWatch, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
 						if key.Name == IdentitySecretName(old.Name, IdentityHealth) {
 							<-ctx.Done()
