@@ -4,6 +4,8 @@ import { ClusterActivity } from "./Activity";
 import { AddonChangesWaiting, AddonConflict } from "./AddonChanges";
 import { AddPoolDialog } from "./AddPool";
 import { api } from "./api";
+import { ReadOnlyMark } from "./AssistantAccess";
+import type { MarkedCluster } from "./assistants-api";
 import { AutoscalerDialog, ScaleDialog, autoscalerText, poolText } from "./Autoscaling";
 import { BackupsDialog, BackupsView, backupsOf, useClassTargets } from "./Backups";
 import { GateButton, Reason, Submit, reasonOf } from "./blocked";
@@ -508,6 +510,7 @@ export function ClusterDetail({
   }
   const unread = error !== undefined;
   const can = c.allowed.change && !c.deleting && !unread;
+  const marked: MarkedCluster = c;
   const why = whyNot(c, unread);
   // The header's own view adds what the versions read says, so that Upgrade is off before it opens.
   const shown: Cluster = upgradeBlock === undefined ? c : { ...c, blocked: { ...c.blocked, upgrade: upgradeBlock } };
@@ -532,7 +535,8 @@ export function ClusterDetail({
             <h2>
               <span className="id">{c.name}</span> <Namespace name={c.namespace} />{" "}
               <ClusterStatus cluster={c} unread={unread} />{" "}
-              {c.paused === true && <Status state="warning" text="Paused" />}
+              {c.paused === true && <Status state="warning" text="Paused" />}{" "}
+              {marked.assistantsReadOnly === true && <Status state="idle" text="Read only for assistants" />}
             </h2>
             <Facts cluster={c} />
             <PodsNote cluster={c} />
@@ -969,6 +973,10 @@ function Summary({
             </dd>
           </>
         )}
+        <dt>Assistants</dt>
+        <dd>
+          <ReadOnlyMark cluster={c} can={can} onChanged={onChanged} />
+        </dd>
         {c.talos && <TalosRows talos={c.talos} />}
         {c.workerPools.some((p) => p.autoscaling) && (
           <>

@@ -290,13 +290,15 @@ function Brand(): JSX.Element {
 }
 
 // SignInDialog is the sign-in over a page whose session ended. The page stays mounted behind it, so
-// what was typed there survives. It cannot be closed, only signed in through.
+// what was typed there survives. It closes only where the session still stands and onCancel is given.
 export function SignInDialog({
   onSignedIn,
   notice,
+  onCancel,
 }: {
   onSignedIn: (s: Session) => void;
   notice: string;
+  onCancel?: () => void;
 }): JSX.Element {
   const ref = useRef<HTMLDialogElement>(null);
   useLayoutEffect(() => {
@@ -313,10 +315,16 @@ export function SignInDialog({
       aria-labelledby="signin-dialog-title"
       onCancel={(e) => {
         e.preventDefault();
+        onCancel?.();
       }}
     >
       <div className="dialog-title">
         <h2 id="signin-dialog-title">Sign in</h2>
+        {onCancel !== undefined && (
+          <button type="button" className="dialog-close" aria-label="Close" onClick={onCancel}>
+            ×
+          </button>
+        )}
       </div>
       <SignIn over notice={notice} onSignedIn={onSignedIn} />
     </dialog>

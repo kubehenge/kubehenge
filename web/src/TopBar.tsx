@@ -161,6 +161,7 @@ export function TopBar({
           </a>
         )}
         {tokensLinked(settingUp, canManage) && <Link to="/tokens">API tokens</Link>}
+        {!settingUp && <Link to="/assistants">Assistants</Link>}
         <ThemeButton />
         <ShortcutsToggle />
         {version !== undefined && (
