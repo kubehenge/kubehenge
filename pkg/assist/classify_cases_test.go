@@ -390,10 +390,16 @@ func TestClassifyHardCases(t *testing.T) {
 	t.Parallel()
 	rke2, talos := classOf(t, "rke2"), classOf(t, "talos")
 	for _, c := range append(variableCases(), topologyCases()...) {
-		t.Run(c.name, func(t *testing.T) { run(t, rke2, c) })
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			run(t, rke2, c)
+		})
 	}
 	b, a := vars("talosVersion", `"v1.12.0"`, `"v1.12.1"`)
-	t.Run("talos-release", func(t *testing.T) { run(t, talos, hardCase{"talos-release", b, a, "upgrade_cluster/talosVersion/"}) })
+	t.Run("talos-release", func(t *testing.T) {
+		t.Parallel()
+		run(t, talos, hardCase{"talos-release", b, a, "upgrade_cluster/talosVersion/"})
+	})
 }
 
 func TestClassifyCreation(t *testing.T) {
@@ -416,6 +422,7 @@ func TestClassifyCreation(t *testing.T) {
 		"unknown network field": {set("network", `{"novel":1}`), "create_cluster//, trusted/network.novel/"},
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			got := Classify(nil, newCluster(t, nil, tc.after), class)
 			if !meets(got, tc.want) || (tc.want == "create_cluster//" && len(got) != 1) {
 				t.Errorf("want %q, got %q", tc.want, described(got))

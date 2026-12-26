@@ -144,7 +144,7 @@ func (s *Server) digests(w http.ResponseWriter, r *http.Request, version string)
 }
 
 // pinAsShown refuses digests that are not the ones the release has.
-func pinAsShown(w http.ResponseWriter, req *releasePinRequest, pin provisioner.ReleasePin) bool {
+func pinAsShown(w http.ResponseWriter, req *releasePinRequest, pin *provisioner.ReleasePin) bool {
 	if pin.File != req.File || pin.Script != req.Script {
 		writeError(w, http.StatusConflict, req.Version+" changed since it was read. Check it again")
 		return false
@@ -166,7 +166,7 @@ func (s *Server) addPin(w http.ResponseWriter, r *http.Request, u user) {
 	if !ok {
 		return
 	}
-	if !pinAsShown(w, &req, pin) {
+	if !pinAsShown(w, &req, &pin) {
 		return
 	}
 	err := store.Add(r.Context(), req.Version, pin, u.ticket.Username, s.now())

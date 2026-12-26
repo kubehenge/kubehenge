@@ -29,7 +29,16 @@ const (
 	mcpFault         = -32000
 	mcpVersionHeader = "Mcp-Protocol-Version"
 	mcpSessionHeader = "Mcp-Session-Id"
-	mcpInitialize    = "initialize"
+	mcpInitialize    = "initialize" //nolint:misspell // MCP's method name
+)
+
+const (
+	jsonRPC      = "2.0"
+	mcpToolsCall = "tools/call"
+	mcpToolsList = "tools/list"
+	mcpTools     = "tools"
+	mcpText      = "text"
+	codeParam    = "code"
 )
 
 var errMessageTooLarge = errors.New("the appliance's message is over 64 MiB")
@@ -144,13 +153,13 @@ type mcpBridge struct {
 	mu        sync.Mutex
 	out, errs io.Writer
 	inFlight  map[any]context.CancelFunc
-	// version and session are what an initialize agreed, in the revisions that have one.
+	// version and session are what the handshake agreed, in the revisions that have one.
 	version, session  string
 	pin, seen, notice string
 	offline           bool
 
 	base, client, fingerprint, store string
-	life                             context.Context
+	life                             context.Context //nolint:containedctx // the browser sign-in outlives the call that starts it
 	calls                            sync.WaitGroup
 	recovering                       sync.Mutex
 
@@ -194,7 +203,8 @@ func newMCPBridge(ctx context.Context, l *login, fingerprint, client string) (*m
 		return nil, err
 	}
 	b.pin = kept.Pin
-	return b, b.trust(c.http, u.Hostname())
+	err = b.trust(c.http, u.Hostname())
+	return b, err
 }
 
 // verifyPinned verifies the presented chain with the pinned certificate as its only root. A pinned
@@ -229,16 +239,20 @@ func verifyPinned(chain []*x509.Certificate, want, host string) error {
 type mcpMessage struct {
 	ID     json.RawMessage `json:"id"`
 	Method string          `json:"method"`
-	Params struct {
-		ProtocolVersion string          `json:"protocolVersion"`
-		Arguments       json.RawMessage `json:"arguments"`
-		Name            string          `json:"name"`
-		URI             string          `json:"uri"`
-		RequestID       json.RawMessage `json:"requestId"`
-		Meta            struct {
-			Version string `json:"io.modelcontextprotocol/protocolVersion"`
-		} `json:"_meta"`
-	} `json:"params"`
+	Params mcpParams       `json:"params"`
+}
+
+type mcpParams struct {
+	ProtocolVersion string          `json:"protocolVersion"`
+	Arguments       json.RawMessage `json:"arguments"`
+	Name            string          `json:"name"`
+	URI             string          `json:"uri"`
+	RequestID       json.RawMessage `json:"requestId"`
+	Meta            mcpMeta         `json:"_meta"`
+}
+
+type mcpMeta struct {
+	Version string `json:"io.modelcontextprotocol/protocolVersion"`
 }
 
 // idKey is a request's id as a value to compare, else nil.
@@ -336,7 +350,7 @@ func (b *mcpBridge) take(ctx context.Context, calls *sync.WaitGroup, line []byte
 }
 
 // cancel closes the stream of the request of key, which cancels it in a revision without
-// initialize. It tells whether the appliance is to be told as well, as the revisions with one ask.
+// handshake. It tells whether the appliance is to be told as well, as the revisions with one ask.
 func (b *mcpBridge) cancel(key any) bool {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -347,7 +361,7 @@ func (b *mcpBridge) cancel(key any) bool {
 }
 
 func (b *mcpBridge) deliver(ctx context.Context, line []byte, m *mcpMessage) error {
-	if m.Method == "tools/call" && m.Params.Name == connectTool && m.isRequest() {
+	if m.Method == mcpToolsCall && m.Params.Name == connectTool && m.isRequest() {
 		var args connectArgs
 		if len(m.Params.Arguments) > 0 {
 			if err := json.Unmarshal(m.Params.Arguments, &args); err != nil {
@@ -368,7 +382,7 @@ func (b *mcpBridge) deliver(ctx context.Context, line []byte, m *mcpMessage) err
 			if token, err = b.bearer(ctx, stale); err != nil || token == "" {
 				return err
 			}
-			res, err = b.post(ctx, line, m, token)
+			res, err = b.post(ctx, line, m, token) //nolint:bodyclose // closed below, or before the retry
 			return err
 		})
 	}
@@ -441,7 +455,7 @@ func (b *mcpBridge) setHeaders(req *http.Request, m *mcpMessage, token string) {
 		req.Header.Set(mcpVersionHeader, version)
 		req.Header.Set("Mcp-Method", m.Method)
 		switch m.Method {
-		case "tools/call", "prompts/get":
+		case mcpToolsCall, "prompts/get":
 			req.Header.Set("Mcp-Name", mcpHeaderValue(m.Params.Name))
 		case "resources/read":
 			req.Header.Set("Mcp-Name", mcpHeaderValue(m.Params.URI))
@@ -481,7 +495,7 @@ func (b *mcpBridge) refused(ctx context.Context, res *http.Response, m *mcpMessa
 		Error   json.RawMessage `json:"error"`
 	}
 	raw, err := io.ReadAll(io.LimitReader(res.Body, int64(b.limit)))
-	if err == nil && m.isRequest() && json.Unmarshal(raw, &answer) == nil && answer.Version == "2.0" && len(answer.Error) > 0 {
+	if err == nil && m.isRequest() && json.Unmarshal(raw, &answer) == nil && answer.Version == jsonRPC && len(answer.Error) > 0 {
 		b.complain(fmt.Errorf("the appliance answered %s", res.Status))
 		b.reply(ctx, m.ID, answer.Error)
 		return nil
@@ -625,7 +639,7 @@ func (b *mcpBridge) fail(ctx context.Context, m *mcpMessage, fault error) {
 	if !m.isRequest() {
 		return
 	}
-	detail, err := json.Marshal(map[string]any{"code": mcpFault, "message": fault.Error()})
+	detail, err := json.Marshal(map[string]any{codeParam: mcpFault, "message": fault.Error()})
 	if err != nil {
 		b.complain(err)
 		return
@@ -639,7 +653,7 @@ func (b *mcpBridge) reply(ctx context.Context, id, detail json.RawMessage) {
 		Version string          `json:"jsonrpc"`
 		ID      json.RawMessage `json:"id"`
 		Error   json.RawMessage `json:"error"`
-	}{"2.0", id, detail})
+	}{jsonRPC, id, detail})
 	if err != nil {
 		b.complain(err)
 		return

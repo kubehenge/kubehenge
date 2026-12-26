@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"slices"
 	"testing"
 	"time"
@@ -59,7 +60,7 @@ func TestDemoShowsItsRequests(t *testing.T) {
 	t.Parallel()
 	_, b := demoAssistantsBrowser(t)
 	got := demoRequestList(t, b)
-	var states []assist.RequestState
+	states := make([]assist.RequestState, 0, len(got))
 	byAction := map[string]requestView{}
 	for i := range got {
 		states = append(states, got[i].State)
@@ -185,6 +186,21 @@ func TestDemoTakesATestAssistant(t *testing.T) {
 	decodeDemo(t, b.do("GET", "/api/clusters/"+demoNamespace+"/payments/pods/billing/"+pod+"/logs?container=app", ""), &logs)
 	if !slices.Equal(logs.Lines, []string{"planted"}) {
 		t.Errorf("lines %q", logs.Lines)
+	}
+}
+
+// The demo's clock stands still in the past, and its assistant still works over loopback.
+func TestDemoServesItsTestAssistantOnLoopback(t *testing.T) {
+	t.Parallel()
+	s, _ := demoAssistantsBrowser(t)
+	key, err := s.AddDemoAssistant(t.Context(), []byte(`{"choice":"Look only"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(s.Handler())
+	t.Cleanup(srv.Close)
+	if text, failed := toolText(t, mcpSession(t, srv, key), "list_clusters", nil); failed {
+		t.Errorf("list_clusters: %s", text)
 	}
 }
 

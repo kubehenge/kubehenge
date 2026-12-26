@@ -146,14 +146,14 @@ func serve(h http.Handler, r *http.Request) *httptest.ResponseRecorder {
 }
 
 // rpc sends one request of an older revision and returns its result.
-func rpc(t *testing.T, h http.Handler, method string, params any, result any) {
+func rpc(t *testing.T, h http.Handler, method string, params, result any) {
 	t.Helper()
 	message, err := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 1, "method": method, "params": params})
 	if err != nil {
 		t.Fatal(err)
 	}
 	r := post(t, string(message))
-	if method != "initialize" {
+	if method != "initialize" { //nolint:misspell // MCP's method name
 		r.Header.Set("Mcp-Protocol-Version", "2025-11-25")
 	}
 	w := serve(h, r)
@@ -170,12 +170,14 @@ func rpc(t *testing.T, h http.Handler, method string, params any, result any) {
 }
 
 type toolAnswer struct {
-	IsError bool `json:"isError"`
-	Content []struct {
-		Text string `json:"text"`
-	} `json:"content"`
-	text   string
-	fields map[string]any
+	IsError bool          `json:"isError"`
+	Content []toolContent `json:"content"`
+	text    string
+	fields  map[string]any
+}
+
+type toolContent struct {
+	Text string `json:"text"`
 }
 
 func callTool(t *testing.T, f *fake, name string, args map[string]any) toolAnswer {
@@ -261,7 +263,7 @@ func TestEveryReadToolFollowsItsSwitch(t *testing.T) {
 				t.Error("off and listed")
 			}
 			got := callTool(t, f, a.Name, argumentsFor(a.Name))
-			next, _ := got.fields["next"].(string)
+			next := asType[string](got.fields["next"])
 			if !got.IsError || got.fields["code"] != "switch_off" || !strings.Contains(next, "https://pve.test/assistants") {
 				t.Errorf("off: %s", got.text)
 			}
@@ -385,7 +387,7 @@ func TestWorkloadTextIsOnlyInClusterOutput(t *testing.T) {
 	f.answers = map[string]string{"GET /api/clusters/a/demo/health": `{"verdict":"failing",
 		"alerts":{"items":[{"name":"` + order + `","severity":"critical","summary":"` + order + `"}]}}`}
 	got := callTool(t, f, "check_cluster_health", map[string]any{"namespace": "a", "cluster": "demo"})
-	output, _ := got.fields["cluster_output"].(string)
+	output := asType[string](got.fields["cluster_output"])
 	delete(got.fields, "cluster_output")
 	rest, err := json.Marshal(got.fields)
 	if err != nil {
@@ -454,9 +456,9 @@ func TestLongAnswersAreCutAndCounted(t *testing.T) {
 	f := newFake()
 	f.answers = map[string]string{"GET /api/clusters": "[" + strings.Join(list, ",") + "]"}
 	got := callTool(t, f, "list_clusters", map[string]any{})
-	kept, _ := got.fields["clusters"].([]any)
-	leftOut, _ := got.fields["left_out"].(map[string]any)
-	cut, _ := leftOut["clusters"].(float64)
+	kept := asType[[]any](got.fields["clusters"])
+	leftOut := asType[map[string]any](got.fields["left_out"])
+	cut := asType[float64](leftOut["clusters"])
 	if len(got.text) > maxAnswer || len(kept) == 0 || len(kept)+int(cut) != clusters {
 		t.Errorf("%d bytes, %d kept, %v left out", len(got.text), len(kept), cut)
 	}
@@ -467,22 +469,9 @@ func TestApplianceNamesSwitchedOffTools(t *testing.T) {
 	f := newFake()
 	delete(f.grant.Switches, "get_kubeconfig")
 	got := callTool(t, f, "get_appliance", map[string]any{})
-	off, _ := got.fields["switched_off"].([]any)
+	off := asType[[]any](got.fields["switched_off"])
 	if !slices.Equal(off, []any{"get_kubeconfig"}) || got.fields["switch_on_page"] != "https://pve.test/assistants" {
 		t.Errorf("%s", got.text)
-	}
-}
-
-func TestChangeToolsAreListedAndNotAvailable(t *testing.T) {
-	t.Parallel()
-	f := newFake()
-	const change = "pause_or_resume_cluster"
-	if got := callTool(t, f, change, map[string]any{}); got.fields["code"] != "not_available" {
-		t.Errorf("on: %s", got.text)
-	}
-	delete(f.grant.Switches, change)
-	if got := callTool(t, f, change, map[string]any{}); got.fields["code"] != "switch_off" || slices.Contains(f.list(t), change) {
-		t.Errorf("off: %s", got.text)
 	}
 }
 
@@ -505,7 +494,7 @@ func TestRequests(t *testing.T) {
 func TestReportProblemLinksTheBugForm(t *testing.T) {
 	t.Parallel()
 	got := callTool(t, newFake(), "report_problem", map[string]any{"code": "failed"})
-	link, _ := got.fields["url"].(string)
+	link := asType[string](got.fields["url"])
 	if !strings.Contains(link, "v1.2.3") {
 		t.Errorf("%s", got.text)
 	}
@@ -571,7 +560,7 @@ func TestOlderRevisionsShakeHands(t *testing.T) {
 			ProtocolVersion string `json:"protocolVersion"`
 			Instructions    string `json:"instructions"`
 		}
-		rpc(t, newFake().handler(), "initialize", map[string]any{
+		rpc(t, newFake().handler(), "initialize", map[string]any{ //nolint:misspell // MCP's method name
 			"protocolVersion": version, "capabilities": map[string]any{},
 			"clientInfo": map[string]any{"name": "test", "version": "1"},
 		}, &result)
@@ -629,17 +618,17 @@ func TestToolListIsHeldToItsFileAndSize(t *testing.T) {
 		case tool.Annotations.DestructiveHint != nil && *tool.Annotations.DestructiveHint:
 			effect = "loses"
 		}
-		schema, _ := tool.InputSchema.(map[string]any)
-		properties, _ := schema["properties"].(map[string]any)
+		schema := asType[map[string]any](tool.InputSchema)
+		properties := asType[map[string]any](schema["properties"])
 		fmt.Fprintln(&lines, strings.Join(append([]string{tool.Name, effect}, slices.Sorted(maps.Keys(properties))...), " "))
 	}
 	path := filepath.Join("testdata", "tools.txt")
 	if *update {
-		if err := os.WriteFile(path, []byte(lines.String()), 0o600); err != nil {
+		if err = os.WriteFile(path, []byte(lines.String()), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
-	want, err := os.ReadFile(path)
+	want, err := os.ReadFile(path) //nolint:gosec // a file of this package
 	if err != nil {
 		t.Fatal(err)
 	}

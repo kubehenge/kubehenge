@@ -247,17 +247,7 @@ func (s *Server) proposeRelease(w http.ResponseWriter, r *http.Request, p *propo
 	}
 	talos := ""
 	if dist == string(templates.Talos) {
-		releases := provisioner.ClassTalosTemplates(p.class)
-		if len(releases) > 0 {
-			talos = releases[0]
-			p.set(provisioner.TalosVersionVariable, talos)
-			p.choose(provisioner.TalosVersionVariable, talos, "newest with a template")
-		}
-		if p.in.Version == "" && version != "" && !talosRuns(talos, version) {
-			if i := slices.IndexFunc(offered.Versions, func(v string) bool { return talosRuns(talos, v) }); i >= 0 {
-				version, reason = offered.Versions[i], "newest the Talos release runs"
-			}
-		}
+		talos, version, reason = p.proposeTalos(offered.Versions, version, reason)
 	}
 	missing := provisioner.MissingTemplate(p.class, dist, cmp.Or(talos, version), nodeOS)
 	if missing != "" {
@@ -276,6 +266,23 @@ func (s *Server) proposeRelease(w http.ResponseWriter, r *http.Request, p *propo
 	p.Cluster.Version = version
 	p.choose("version", version, reason)
 	return true
+}
+
+// proposeTalos picks the newest Talos release with a template, and a version it runs.
+func (p *proposal) proposeTalos(offered []string, version, reason string) (string, string, string) {
+	talos := ""
+	releases := provisioner.ClassTalosTemplates(p.class)
+	if len(releases) > 0 {
+		talos = releases[0]
+		p.set(provisioner.TalosVersionVariable, talos)
+		p.choose(provisioner.TalosVersionVariable, talos, "newest with a template")
+	}
+	if p.in.Version == "" && version != "" && !talosRuns(talos, version) {
+		if i := slices.IndexFunc(offered, func(v string) bool { return talosRuns(talos, v) }); i >= 0 {
+			return talos, offered[i], "newest the Talos release runs"
+		}
+	}
+	return talos, version, reason
 }
 
 func talosRuns(release, version string) bool {

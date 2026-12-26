@@ -99,7 +99,7 @@ const (
 )
 
 var reads = map[string][]view{
-	"list_clusters": {{name: "clusters", path: "/api/clusters", wrap: "clusters", spec: "clusters[" + summarySpec + "]"}},
+	"list_clusters": {{name: keyClusters, path: "/api/clusters", wrap: keyClusters, spec: "clusters[" + summarySpec + "]"}},
 	"get_cluster": {
 		{name: "cluster", path: clusterPath, spec: clusterSpec},
 		{name: "gitops_key", path: clusterPath + "/gitops/key", spec: "deployKey deployKeyFingerprint state ~problem"},
@@ -107,12 +107,12 @@ var reads = map[string][]view{
 	"check_cluster_health": {
 		{name: "cluster", path: clusterPath + "/health", spec: healthSpec},
 		{
-			name: "fleet", path: "/api/fleet/health", wrap: "clusters",
+			name: "fleet", path: "/api/fleet/health", wrap: keyClusters,
 			spec: "clusters[namespace name read verdict ~workload " + attentionSpec + " more silenced problems failingPods]",
 		},
 	},
 	"check_upgrade": {{
-		name: "upgrade", path: clusterPath + "/upgrade-checks", need: []string{"version"}, query: []string{"version"},
+		name: "upgrade", path: clusterPath + "/upgrade-checks", need: []string{argVersion}, query: []string{argVersion},
 		spec: "removedAPIs[api removedIn requests seen] webhooks[kind name service ~why] ~unchecked basis ~lines",
 	}},
 	"get_history": {
@@ -120,9 +120,9 @@ var reads = map[string][]view{
 			name: "events", path: clusterPath + "/events", need: []string{"since"}, query: []string{"since"},
 			wrap: "events", spec: "events[" + eventSpec + "]", oldestFirst: true,
 		},
-		{name: "cluster_activity", path: clusterPath + "/activity", query: []string{"days"}, spec: activitySpec},
+		{name: "cluster_activity", path: clusterPath + "/activity", query: []string{keyDays}, spec: activitySpec},
 		{name: "runs", path: "/api/runs", wrap: "runs", spec: runSpec},
-		{name: "activity", path: "/api/activity", query: []string{"days"}, spec: activitySpec},
+		{name: "activity", path: "/api/activity", query: []string{keyDays}, spec: activitySpec},
 	},
 	"list_backups": {
 		{
@@ -140,12 +140,12 @@ var reads = map[string][]view{
 				"canSnapshot canRestore",
 		},
 		{
-			name: "removed", path: "/api/removed-etcd-snapshots/{namespace}", wrap: "clusters",
+			name: "removed", path: "/api/removed-etcd-snapshots/{namespace}", wrap: keyClusters,
 			spec: "clusters[namespace name keys " + snapshotSpec + "]",
 		},
 		{name: "management", path: "/api/appliance/etcd-backups/snapshots", spec: snapshotSpec + " ~error"},
 	},
-	"get_appliance": {
+	toolAppliance: {
 		{
 			name: "setup", path: "/api/setup",
 			spec: "appliance ready allowed blocked! job{user automatic kind started finished state ~error stale stages} backup " +
@@ -167,7 +167,7 @@ var reads = map[string][]view{
 				"waiting imageStorage tokenBlocked}",
 		},
 		{
-			name: "reboot_ready", path: "/api/appliance/reboot-ready", query: []string{"node"},
+			name: "reboot_ready", path: "/api/appliance/reboot-ready", query: []string{argNode},
 			spec: "checked ready blocker nodes[node ready blocker note unknown]",
 		},
 		{
@@ -178,7 +178,7 @@ var reads = map[string][]view{
 	},
 	"get_capacity": {
 		{name: "nodes", path: "/api/proxmox/nodes", wrap: "nodes", spec: nodesSpec},
-		{name: "storages", path: "/api/proxmox/storages", wrap: "storages", spec: storagesSpec},
+		{name: keyStorages, path: "/api/proxmox/storages", wrap: keyStorages, spec: storagesSpec},
 	},
 	"list_templates": {
 		{
@@ -193,7 +193,7 @@ var reads = map[string][]view{
 	},
 	"get_setting_options": {
 		{
-			name: "class", path: "/api/classes", need: []string{"class"}, pick: "class", wrap: "classes",
+			name: argClass, path: "/api/classes", need: []string{argClass}, pick: argClass, wrap: "classes",
 			spec: "classes[name distribution variables[name required schema{openAPIV3Schema{type description enum default}}] " +
 				"versionFormat noTemplate nodeOSes searchDomains blocked]",
 		},
@@ -216,9 +216,9 @@ var reads = map[string][]view{
 		},
 		{name: "talos_releases", path: "/api/talos/releases", spec: "templates releases default kubernetes! error"},
 		{name: "nodes", path: "/api/proxmox/nodes", wrap: "nodes", spec: nodesSpec},
-		{name: "storages", path: "/api/proxmox/storages", wrap: "storages", spec: storagesSpec},
-		{name: "dns", path: "/api/proxmox/nodes/{node}/dns", spec: "search dns1 dns2 dns3"},
-		{name: "time_zone", path: "/api/proxmox/nodes/{node}/timezone", spec: "timeZone"},
+		{name: keyStorages, path: "/api/proxmox/storages", wrap: keyStorages, spec: storagesSpec},
+		{name: keyDNS, path: "/api/proxmox/nodes/{node}/dns", spec: "search dns1 dns2 dns3"},
+		{name: "time_zone", path: "/api/proxmox/nodes/{node}/timezone", spec: argTimeZone},
 		{
 			name: "ha_rules", path: "/api/proxmox/ha-rules",
 			spec: "readable offered rules[rule comment nodes negative strict allowed]",
@@ -229,15 +229,15 @@ var reads = map[string][]view{
 	"propose_cluster": {{
 		name: "proposal", method: http.MethodPost, path: "/api/clusters/proposal",
 		body: []string{
-			"name", "distribution", "version", "controlPlaneReplicas", "workerReplicas", "namespace", "bridge", "storage",
-			"timeZone", "endpoint", "addresses", "gateway", "dns",
+			"name", argDistribution, argVersion, argControlPlanes, argWorkers, "namespace", "bridge", "storage",
+			argTimeZone, "endpoint", "addresses", "gateway", keyDNS,
 		},
 		spec: "cluster{namespace name class version controlPlaneReplicas workerReplicas " + variablesSpec + "} " +
 			"choices[field value reason] questions[field question answers]",
 	}},
 	"plan_change": {
 		{
-			name: "plan", method: http.MethodPost, path: clusterPath + "/plan", need: []string{"change"}, bodyArg: "change",
+			name: "plan", method: http.MethodPost, path: clusterPath + "/plan", need: []string{argChange}, bodyArg: argChange,
 			spec: "cluster{" + clusterSpec + "} changes[setting effect] warnings",
 		},
 		{
@@ -255,7 +255,7 @@ var reads = map[string][]view{
 			name: "restore_results", path: clusterPath + "/restores/{restore}/results",
 			spec: "warnings" + resultsSpec + " errors" + resultsSpec,
 		},
-		{name: "backup", path: clusterPath + "/backups/{backup}/log", spec: "~lines more"},
+		{name: argBackup, path: clusterPath + "/backups/{backup}/log", spec: "~lines more"},
 	},
 	"get_kubeconfig": {{name: "kubeconfig", path: clusterPath + "/kubeconfig", spec: "kubeconfig", plainText: true}},
 	"get_boot_log": {
@@ -279,18 +279,18 @@ const (
 
 // argumentTypes are the arguments that are not a string.
 var argumentTypes = map[string]string{
-	"controlPlaneReplicas": typeInteger,
-	"workerReplicas":       typeInteger,
-	"days":                 typeInteger,
-	"vlan":                 typeInteger,
-	"nodes":                typeInteger,
-	"prefix":               typeInteger,
-	"prefix6":              typeInteger,
-	"addresses":            typeArray,
-	"dns":                  typeArray,
-	"check":                typeArray,
-	"families":             typeArray,
-	"change":               typeObject,
+	argControlPlanes: typeInteger,
+	argWorkers:       typeInteger,
+	keyDays:          typeInteger,
+	"vlan":           typeInteger,
+	"nodes":          typeInteger,
+	"prefix":         typeInteger,
+	"prefix6":        typeInteger,
+	"addresses":      typeArray,
+	keyDNS:           typeArray,
+	"check":          typeArray,
+	"families":       typeArray,
+	argChange:        typeObject,
 }
 
 var (
@@ -327,11 +327,11 @@ func inputSchema(names []string, required ...string) map[string]any {
 		}
 		property := map[string]any{"type": kind}
 		if kind == typeArray {
-			property["items"] = map[string]any{"type": typeString}
+			property[keyItems] = map[string]any{"type": typeString}
 		}
 		properties[name] = property
 	}
-	schema := map[string]any{"type": typeObject, "properties": properties, "additionalProperties": false}
+	schema := map[string]any{"type": typeObject, keyProperties: properties, keyAdditional: false}
 	if len(required) > 0 {
 		schema["required"] = required
 	}
@@ -353,8 +353,8 @@ func readInput(views []view) map[string]any {
 	}
 	schema := inputSchema(names, required...)
 	if len(views) > 1 {
-		if properties, ok := schema["properties"].(map[string]any); ok {
-			properties["view"] = map[string]any{"type": typeString, "enum": viewNames}
+		if properties, ok := schema[keyProperties].(map[string]any); ok {
+			properties["view"] = map[string]any{"type": typeString, keyEnum: viewNames}
 		}
 	}
 	return schema
@@ -393,8 +393,8 @@ func readArguments(raw []byte, schema map[string]any) (arguments, error) {
 }
 
 func checkFields(fields, schema map[string]any, at string) error {
-	properties, _ := schema["properties"].(map[string]any)
-	others, open := schema["additionalProperties"].(map[string]any)
+	properties := asType[map[string]any](schema[keyProperties])
+	others, open := schema[keyAdditional].(map[string]any)
 	for _, name := range slices.Sorted(maps.Keys(fields)) {
 		property, ok := properties[name].(map[string]any)
 		if !ok && open {
@@ -407,7 +407,7 @@ func checkFields(fields, schema map[string]any, at string) error {
 			return err
 		}
 	}
-	required, _ := schema["required"].([]string)
+	required := asType[[]string](schema["required"])
 	for _, name := range required {
 		if _, given := fields[name]; !given {
 			return errors.New(at + name + " is required")
@@ -419,33 +419,33 @@ func checkFields(fields, schema map[string]any, at string) error {
 func check(value any, schema map[string]any, at string) error {
 	kinds, several := schema["type"].([]string)
 	if !several {
-		kind, _ := schema["type"].(string)
+		kind := asType[string](schema["type"])
 		kinds = []string{kind}
 	}
 	if !slices.Contains(kinds, typeOf(value)) {
 		return fmt.Errorf("%s is not of type %s", at, strings.Join(kinds, " or "))
 	}
-	if values, ok := schema["enum"].([]any); ok && !slices.ContainsFunc(values, func(e any) bool { return fmt.Sprint(e) == fmt.Sprint(value) }) {
+	if values, ok := schema[keyEnum].([]any); ok && !slices.ContainsFunc(values, func(e any) bool { return fmt.Sprint(e) == fmt.Sprint(value) }) {
 		return fmt.Errorf("%s is not one of %v", at, values)
 	}
 	switch v := value.(type) {
 	case json.Number:
 		n, err := v.Int64()
-		if least, ok := schema["minimum"].(int); ok && err == nil && n < int64(least) {
+		if least, ok := schema[keyMinimum].(int); ok && err == nil && n < int64(least) {
 			return fmt.Errorf("%s is under %d", at, least)
 		}
 		if most, ok := schema["maximum"].(int); ok && err == nil && n > int64(most) {
 			return fmt.Errorf("%s is over %d", at, most)
 		}
 	case []any:
-		items, _ := schema["items"].(map[string]any)
+		items := asType[map[string]any](schema[keyItems])
 		for i, element := range v {
 			if err := check(element, items, at+"["+strconv.Itoa(i)+"]"); err != nil {
 				return err
 			}
 		}
 	case map[string]any:
-		if schema["properties"] != nil || schema["additionalProperties"] != nil {
+		if schema[keyProperties] != nil || schema[keyAdditional] != nil {
 			return checkFields(v, schema, at+".")
 		}
 	}
@@ -569,7 +569,7 @@ func (s *server) read(a *assist.Action, views []view) call {
 			return failed(codeUnavailable, "The appliance cannot answer", nextRetry)
 		}
 		if status >= http.StatusMultipleChoices {
-			return interfaceError(g, status, raw)
+			return s.interfaceError(g, status, raw)
 		}
 		return s.show(g, a, v, args, raw)
 	}
@@ -577,7 +577,7 @@ func (s *server) read(a *assist.Action, views []view) call {
 
 // decide asks the policy. A secret also rests on the cluster's read-only mark.
 func (s *server) decide(ctx context.Context, g *assist.Grant, a *assist.Action, args arguments) assist.Decision {
-	c := &assist.Call{Grant: g, Action: a.Name, Now: time.Now()}
+	c := &assist.Call{Grant: g, Action: a.Name, Now: s.now()}
 	if a.Category == assist.Secrets {
 		// Marks that cannot be read stay nil, which refuses.
 		if marks, err := s.Reader.ReadOnly(ctx); err == nil {
@@ -589,7 +589,7 @@ func (s *server) decide(ctx context.Context, g *assist.Grant, a *assist.Action, 
 	return assist.Decide(c)
 }
 
-func interfaceError(g *assist.Grant, status int, raw []byte) *sdk.CallToolResult {
+func (s *server) interfaceError(g *assist.Grant, status int, raw []byte) *sdk.CallToolResult {
 	var answer struct {
 		Error string `json:"error"`
 	}
@@ -609,21 +609,21 @@ func interfaceError(g *assist.Grant, status int, raw []byte) *sdk.CallToolResult
 	case http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
 		code, next = codeUnavailable, nextRetry
 	}
-	body := map[string]any{"code": code, "next": next, "message": short(redact.Line(plain(answer.Error)))}
+	body := map[string]any{keyCode: code, "next": next, "message": short(redact.Line(plain(answer.Error)))}
 	if status >= http.StatusInternalServerError {
 		// A server fault's text can quote what a workload wrote.
 		body["message"] = "The appliance cannot answer"
-		addOutput(body, g, []string{answer.Error})
+		s.addOutput(body, g, []string{answer.Error})
 	}
 	return failedWith(body)
 }
 
 // addOutput puts text a workload can write where its name marks it, unless Logs is off.
-func addOutput(body map[string]any, g *assist.Grant, lines []string) {
+func (s *server) addOutput(body map[string]any, g *assist.Grant, lines []string) {
 	if len(lines) == 0 {
 		return
 	}
-	if g.State("get_logs", time.Now()) == assist.Off {
+	if g.State("get_logs", s.now()) == assist.Off {
 		body["cluster_output_left_out"] = "Logs off"
 		return
 	}
@@ -655,7 +655,7 @@ func (s *server) show(g *assist.Grant, a *assist.Action, v *view, args arguments
 		return failed(codeFailed, "The answer is unreadable", nextRetry)
 	}
 	if v.pick != "" {
-		list, _ := whole[v.wrap].([]any)
+		list := asType[[]any](whole[v.wrap])
 		list = slices.DeleteFunc(list, func(e any) bool {
 			element, ok := e.(map[string]any)
 			return !ok || element["name"] != args[v.pick]
@@ -667,17 +667,17 @@ func (s *server) show(g *assist.Grant, a *assist.Action, v *view, args arguments
 	}
 	var texts collected
 	out := texts.object(parseSpec(v.spec), whole, "")
-	if a.Name == "get_appliance" {
-		out["switched_off"], out["switch_on_page"] = offActions(g), s.page()
+	if a.Name == toolAppliance {
+		out["switched_off"], out["switch_on_page"] = s.offActions(g), s.page()
 	}
-	addOutput(out, g, texts)
+	s.addOutput(out, g, texts)
 	return fitted(out, v)
 }
 
-func offActions(g *assist.Grant) []string {
+func (s *server) offActions(g *assist.Grant) []string {
 	off := []string{}
 	for i := range assist.Actions {
-		if switchedOff(g, &assist.Actions[i]) {
+		if s.switchedOff(g, &assist.Actions[i]) {
 			off = append(off, assist.Actions[i].Name)
 		}
 	}
@@ -861,7 +861,7 @@ func halveOutput(out map[string]any) bool {
 	lines := strings.Split(text, "\n")
 	// At least one line goes, so that this ends.
 	cut := len(lines) - len(lines)/half
-	before, _ := out["lines_left_out"].(int)
+	before := asType[int](out["lines_left_out"])
 	out["lines_left_out"] = before + cut
 	if cut == len(lines) {
 		delete(out, "cluster_output")
@@ -906,7 +906,7 @@ func (found *listAt) search(value any, path string, set func([]any)) {
 func fieldSchema(f *field) map[string]any {
 	switch {
 	case f.list:
-		return map[string]any{"type": typeArray, "items": objectSchema(f.fields)}
+		return map[string]any{"type": typeArray, keyItems: objectSchema(f.fields)}
 	case f.fields != nil:
 		return objectSchema(f.fields)
 	}
@@ -920,7 +920,7 @@ func objectSchema(fields []field) map[string]any {
 			properties[fields[i].name] = fieldSchema(&fields[i])
 		}
 	}
-	return map[string]any{"type": typeObject, "properties": properties}
+	return map[string]any{"type": typeObject, keyProperties: properties}
 }
 
 // merged is a schema both values fit. Where their shapes differ, it says nothing.
@@ -930,28 +930,28 @@ func merged(a, b map[string]any) map[string]any {
 	}
 	switch a["type"] {
 	case typeArray:
-		x, _ := a["items"].(map[string]any)
-		y, _ := b["items"].(map[string]any)
-		return map[string]any{"type": typeArray, "items": merged(x, y)}
+		x := asType[map[string]any](a[keyItems])
+		y := asType[map[string]any](b[keyItems])
+		return map[string]any{"type": typeArray, keyItems: merged(x, y)}
 	case typeObject:
-		x, _ := a["properties"].(map[string]any)
-		y, _ := b["properties"].(map[string]any)
+		x := asType[map[string]any](a[keyProperties])
+		y := asType[map[string]any](b[keyProperties])
 		properties := maps.Clone(x)
 		for name, schema := range y {
-			other, _ := schema.(map[string]any)
+			other := asType[map[string]any](schema)
 			if have, ok := properties[name].(map[string]any); ok {
 				other = merged(have, other)
 			}
 			properties[name] = other
 		}
-		return map[string]any{"type": typeObject, "properties": properties}
+		return map[string]any{"type": typeObject, keyProperties: properties}
 	}
 	return a
 }
 
 // outputExtras adds the fields every answer may carry.
 func outputExtras(schema map[string]any) map[string]any {
-	properties, ok := schema["properties"].(map[string]any)
+	properties, ok := schema[keyProperties].(map[string]any)
 	if ok {
 		for _, name := range []string{"cluster_output", "cluster_output_left_out"} {
 			properties[name] = map[string]any{"type": typeString}
@@ -967,8 +967,8 @@ func readOutput(a *assist.Action, views []view) map[string]any {
 	for i := range views[1:] {
 		schema = merged(schema, objectSchema(parseSpec(views[i+1].spec)))
 	}
-	if properties, ok := schema["properties"].(map[string]any); ok && a.Name == "get_appliance" {
-		properties["switched_off"] = map[string]any{"type": typeArray, "items": map[string]any{"type": typeString}}
+	if properties, ok := schema[keyProperties].(map[string]any); ok && a.Name == toolAppliance {
+		properties["switched_off"] = map[string]any{"type": typeArray, keyItems: map[string]any{"type": typeString}}
 		properties["switch_on_page"] = map[string]any{"type": typeString}
 	}
 	return outputExtras(schema)
@@ -987,25 +987,25 @@ func reportSchema() map[string]any {
 
 func (s *server) getRequest(ctx context.Context, g *assist.Grant, args arguments) *sdk.CallToolResult {
 	r, err := s.Requests.Get(ctx, g, args.text("id"), getWait)
-	return requestResult(g, &r, err)
+	return s.requestResult(g, &r, err)
 }
 
 func (s *server) withdrawRequest(ctx context.Context, g *assist.Grant, args arguments) *sdk.CallToolResult {
 	r, err := s.Requests.Withdraw(ctx, g, args.text("id"))
-	return requestResult(g, &r, err)
+	return s.requestResult(g, &r, err)
 }
 
-func requestResult(g *assist.Grant, r *Request, err error) *sdk.CallToolResult {
+func (s *server) requestResult(g *assist.Grant, r *Request, err error) *sdk.CallToolResult {
 	switch {
 	case errors.Is(err, ErrNoRequest):
 		return failed(codeNotFound, "No such request", "Check the id")
 	case err != nil:
 		return failed(codeUnavailable, "The appliance cannot answer", nextRetry)
 	}
-	return fitted(requestFields(g, r), &view{})
+	return fitted(s.requestFields(g, r), &view{})
 }
 
-func requestFields(g *assist.Grant, r *Request) map[string]any {
+func (s *server) requestFields(g *assist.Grant, r *Request) map[string]any {
 	out := map[string]any{"id": r.ID, "action": r.Action, "state": r.State}
 	for name, value := range map[string]string{"outcome": r.Outcome, "note": r.Note, "link": r.Link} {
 		if value != "" {
@@ -1013,15 +1013,15 @@ func requestFields(g *assist.Grant, r *Request) map[string]any {
 		}
 	}
 	if r.Detail != "" {
-		addOutput(out, g, []string{r.Detail})
+		s.addOutput(out, g, []string{r.Detail})
 	}
 	return out
 }
 
 func (s *server) reportProblem(_ context.Context, _ *assist.Grant, args arguments) *sdk.CallToolResult {
 	problem := Problem{
-		Code: args.text("code"), Kubehenge: s.Version, Proxmox: args.text("proxmox"),
-		Action: args.text("action"), Distribution: args.text("distribution"),
+		Code: args.text(keyCode), Kubehenge: s.Version, Proxmox: args.text("proxmox"),
+		Action: args.text("action"), Distribution: args.text(argDistribution),
 	}
 	raw, err := json.Marshal(problem.Report())
 	if err != nil {

@@ -39,21 +39,21 @@ func text() schema { return typed(typeString) }
 
 func boolean() schema { return typed(typeBoolean) }
 
-func oneOf(values ...any) schema { return schema{"type": typeString, "enum": values} }
+func oneOf(values ...any) schema { return schema{"type": typeString, keyEnum: values} }
 
-func count(most int) schema { return schema{"type": typeInteger, "minimum": 0, "maximum": most} }
+func count(most int) schema { return schema{"type": typeInteger, keyMinimum: 0, "maximum": most} }
 
 func described(s schema, description string) schema {
 	s["description"] = description
 	return s
 }
 
-func list(items schema) schema { return schema{"type": typeArray, "items": items} }
+func list(items schema) schema { return schema{"type": typeArray, keyItems: items} }
 
-func byName(values schema) schema { return schema{"type": typeObject, "additionalProperties": values} }
+func byName(values schema) schema { return schema{"type": typeObject, keyAdditional: values} }
 
 func object(properties schema, required ...string) schema {
-	s := schema{"type": typeObject, "properties": properties, "additionalProperties": false}
+	s := schema{"type": typeObject, keyProperties: properties, keyAdditional: false}
 	if len(required) > 0 {
 		s["required"] = required
 	}
@@ -65,12 +65,12 @@ func nullable(s schema) schema {
 	return s
 }
 
-func controlPlanes() schema { return schema{"type": typeInteger, "enum": []any{1, 3, 5, 7}} }
+func controlPlanes() schema { return schema{"type": typeInteger, keyEnum: []any{1, 3, 5, 7}} }
 
 func workerCount() schema { return count(int(provisioner.MaxWorkers)) }
 
 func timeouts() schema {
-	seconds := func() schema { return schema{"type": typeInteger, "minimum": 0} }
+	seconds := func() schema { return schema{"type": typeInteger, keyMinimum: 0} }
 	return object(schema{
 		"nodeDrainTimeoutSeconds": seconds(), "nodeVolumeDetachTimeoutSeconds": seconds(),
 		"nodeDeletionTimeoutSeconds": seconds(),
@@ -119,7 +119,7 @@ func settings(poolSchema schema) change {
 
 func sizes() schema {
 	return schema{
-		"controlPlaneReplicas": controlPlanes(), "workerPools": byName(workerCount()), "autoscaling": byName(bounds()),
+		argControlPlanes: controlPlanes(), "workerPools": byName(workerCount()), "autoscaling": byName(bounds()),
 	}
 }
 
@@ -148,12 +148,12 @@ func clusterChanges() map[string]change {
 		"remove_nodes":            remove,
 		"create_cluster": {
 			body: schema{
-				"namespace": text(), "name": text(), "class": text(), "version": text(),
-				"controlPlaneReplicas": controlPlanes(), "workerReplicas": workerCount(), "workerAutoscaling": bounds(),
+				"namespace": text(), "name": text(), argClass: text(), argVersion: text(),
+				argControlPlanes: controlPlanes(), argWorkers: workerCount(), "workerAutoscaling": bounds(),
 				"variables": variables(), "controlPlaneTimeouts": timeouts(), "workerTimeouts": timeouts(),
 				"pods": list(text()), "services": list(text()),
 			},
-			need: []string{"name", "class", "version", "controlPlaneReplicas"},
+			need: []string{"name", argClass, argVersion, argControlPlanes},
 		},
 		"upgrade_cluster":         {path: []string{argNamespace, argCluster, argVersion}},
 		"continue_upgrade":        {path: clusterArguments(), steps: []string{"addon-changes"}},
@@ -172,8 +172,8 @@ func machineChanges() map[string]change {
 		"silence_alerts": {
 			path: machineArguments(), optional: []string{argMachine}, undo: "Lift the silence",
 			body: schema{
-				"until":  schema{"type": typeString, "format": "date-time"},
-				"change": described(boolean(), "Silence until the running change ends, in place of until"),
+				"until":   schema{"type": typeString, "format": "date-time"},
+				argChange: described(boolean(), "Silence until the running change ends, in place of until"),
 			},
 		},
 		"reboot_machine":        {path: machineArguments()},
@@ -195,10 +195,10 @@ func backupChanges() map[string]change {
 		"restore_backup": {
 			path: clusterArguments(),
 			body: schema{
-				"backup": text(), "namespaces": list(text()), "excludedNamespaces": list(text()),
+				argBackup: text(), "namespaces": list(text()), "excludedNamespaces": list(text()),
 				"resources": list(text()), "excludedResources": list(text()), "volumeData": boolean(),
 			},
-			need: []string{"backup"},
+			need: []string{argBackup},
 		},
 		"restore_etcd": {path: []string{argNamespace, argCluster, argSnapshot}},
 	}
@@ -216,17 +216,17 @@ func applianceChanges() map[string]change {
 		"upgrade_appliance": {path: []string{argVersion}},
 		"set_appliance_upgrades": {
 			undo: "Switch the management cluster's automatic upgrades off",
-			body: schema{"policy": oneOf("off", "patch", "minor"), "hour": count(23), "timeZone": text()},
-			need: []string{"policy", "hour", "timeZone"}, unless: argUndo,
+			body: schema{"policy": oneOf("off", "patch", "minor"), "hour": count(23), argTimeZone: text()},
+			need: []string{"policy", "hour", argTimeZone}, unless: argUndo,
 		},
 		"build_template": {
 			steps: []string{"refresh"},
 			body: schema{
-				"distribution": oneOf("rke2", "k3s", "kubeadm", "talos"), "kubernetesVersion": text(),
-				"talosVersion": text(), "nodeOS": text(), "node": text(), "storage": text(), "importStorage": text(),
+				argDistribution: oneOf("rke2", "k3s", "kubeadm", "talos"), "kubernetesVersion": text(),
+				"talosVersion": text(), "nodeOS": text(), argNode: text(), "storage": text(), "importStorage": text(),
 				"isoStorage": text(), "cpuType": text(), "ssd": boolean(), "discard": boolean(), "ioThread": boolean(), "numa": boolean(),
 			},
-			need: []string{"distribution", "node", "storage", "importStorage"}, unless: argStep,
+			need: []string{argDistribution, argNode, "storage", "importStorage"}, unless: argStep,
 		},
 		"roll_out_template":    {path: []string{argVMID}},
 		"delete_template":      {path: []string{argVMID}},
@@ -235,16 +235,34 @@ func applianceChanges() map[string]change {
 }
 
 const (
-	argReason    = "reason"
-	argNamespace = "namespace"
-	argCluster   = "cluster"
-	argMachine   = "machine"
-	argBackup    = "backup"
-	argSnapshot  = "snapshot"
-	argVersion   = "version"
-	argVMID      = "vmid"
-	argUndo      = "undo"
-	argStep      = "step"
+	argReason        = "reason"
+	argNamespace     = "namespace"
+	argCluster       = "cluster"
+	argMachine       = "machine"
+	argBackup        = "backup"
+	argSnapshot      = "snapshot"
+	argVersion       = "version"
+	argVMID          = "vmid"
+	argUndo          = "undo"
+	argStep          = "step"
+	keyEnum          = "enum"
+	keyMinimum       = "minimum"
+	keyItems         = "items"
+	keyAdditional    = "additionalProperties"
+	keyProperties    = "properties"
+	argControlPlanes = "controlPlaneReplicas"
+	argClass         = "class"
+	argWorkers       = "workerReplicas"
+	argChange        = "change"
+	argTimeZone      = "timeZone"
+	argDistribution  = "distribution"
+	argNode          = "node"
+	keyClusters      = "clusters"
+	keyDays          = "days"
+	toolAppliance    = "get_appliance"
+	keyStorages      = "storages"
+	keyDNS           = "dns"
+	keyCode          = "code"
 
 	maxReason = 500
 )
@@ -260,15 +278,13 @@ func (c *change) input() schema {
 	for _, name := range c.path {
 		properties[name] = text()
 		if name == argVMID {
-			properties[name] = schema{"type": typeInteger, "minimum": 1}
+			properties[name] = schema{"type": typeInteger, keyMinimum: 1}
 		}
 		if !slices.Contains(c.optional, name) {
 			required = append(required, name)
 		}
 	}
-	for name, s := range c.body {
-		properties[name] = s
-	}
+	maps.Copy(properties, c.body)
 	if c.undo != "" {
 		properties[argUndo] = described(boolean(), c.undo)
 	}
@@ -285,18 +301,32 @@ func (c *change) input() schema {
 	return object(properties, required...)
 }
 
-func (c *change) call(action string, args arguments) (*assist.Args, error) {
-	if _, given := args[c.unless]; c.unless != "" && (!given || args[c.unless] == false) {
-		for _, name := range c.need {
-			if _, ok := args[name]; !ok {
-				return nil, errors.New(name + " is required")
-			}
+// missing names a needed argument left out, where the call needs them at all.
+func (c *change) missing(args arguments) error {
+	on, isBool := args[c.unless].(bool)
+	if _, given := args[c.unless]; c.unless == "" || given && (!isBool || on) {
+		return nil
+	}
+	for _, name := range c.need {
+		if _, ok := args[name]; !ok {
+			return errors.New(name + " is required")
 		}
 	}
+	return nil
+}
+
+func (c *change) call(action string, args arguments) (*assist.Args, error) {
+	if err := c.missing(args); err != nil {
+		return nil, err
+	}
 	a := &assist.Args{
-		Namespace: args.text(argNamespace), Cluster: args.text(argCluster), Machine: args.text(argMachine),
+		Cluster: args.text(argCluster), Machine: args.text(argMachine),
 		Snapshot: args.text(argSnapshot), Version: args.text(argVersion), Step: args.text(argStep),
-		Undo: args[argUndo] == true,
+		Undo: asType[bool](args[argUndo]),
+	}
+	// A new cluster's namespace is one of its settings, not the request's path.
+	if slices.Contains(c.path, argNamespace) {
+		a.Namespace = args.text(argNamespace)
 	}
 	if slices.Contains(c.path, argBackup) {
 		a.Backup = args.text(argBackup)
@@ -335,13 +365,13 @@ func replayable(action string, a *assist.Args) error {
 		why := strings.TrimPrefix(err.Error(), assist.ErrNoReplay.Error()+": ")
 		return errors.New(strings.Replace(why, "name is missing", "cluster is missing", 1))
 	}
-	for name, clear := range map[string]func(*assist.Args){
+	for name, drop := range map[string]func(*assist.Args){
 		argNamespace: func(b *assist.Args) { b.Namespace = "" },
 		argCluster:   func(b *assist.Args) { b.Cluster = "" },
 		argBackup:    func(b *assist.Args) { b.Backup = "" },
 	} {
 		b := *a
-		clear(&b)
+		drop(&b)
 		if reflect.DeepEqual(*a, b) {
 			continue
 		}
@@ -352,7 +382,7 @@ func replayable(action string, a *assist.Args) error {
 	return nil
 }
 
-func (s *server) ask(a *assist.Action, c change) call {
+func (s *server) ask(a *assist.Action, c *change) call {
 	return func(ctx context.Context, g *assist.Grant, args arguments) *sdk.CallToolResult {
 		reason := strings.TrimSpace(args.text(argReason))
 		if reason == "" {
@@ -366,7 +396,7 @@ func (s *server) ask(a *assist.Action, c change) call {
 		if err != nil {
 			return notAsked(err)
 		}
-		out := requestFields(g, &r)
+		out := s.requestFields(g, &r)
 		out["next"] = "Wait with get_request. Do not ask again"
 		return fitted(out, &view{})
 	}

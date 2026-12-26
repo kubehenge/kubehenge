@@ -95,12 +95,12 @@ type activityLog struct {
 	mem []activityEntry
 }
 
-func newActivityLog(dir string) *activityLog {
+func newActivityLog(dir, name string) *activityLog {
 	l := &activityLog{maxBytes: activityMaxBytes}
 	if dir == "" {
 		return l
 	}
-	l.path = filepath.Join(dir, activityFile)
+	l.path = filepath.Join(dir, name)
 	if fi, err := os.Stat(l.path); err == nil {
 		l.size = fi.Size()
 	}
@@ -259,7 +259,7 @@ func activityEntryOf(rec *slog.Record, attrs []slog.Attr) *activityEntry {
 			e.User = a.Value.String()
 		case "cluster":
 			e.Cluster = a.Value.String()
-		case "error":
+		case severityError:
 			// The error's text is the system's, and may say more than a cluster's viewers should see.
 			e.Failed = true
 		default:

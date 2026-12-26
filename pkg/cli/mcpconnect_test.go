@@ -47,12 +47,13 @@ func newFakeAppliance(t *testing.T) *fakeAppliance {
 		defer f.mu.Unlock()
 		return &tls.Config{MinVersion: tls.VersionTLS12, Certificates: []tls.Certificate{f.cert}}, nil
 	}}
+	f.srv.Config.SetKeepAlivesEnabled(false)
 	f.srv.StartTLS()
 	t.Cleanup(f.srv.Close)
 	return f
 }
 
-func printOfCert(t *testing.T, c tls.Certificate) string {
+func printOfCert(t *testing.T, c *tls.Certificate) string {
 	t.Helper()
 	parsed, err := x509.ParseCertificate(c.Certificate[0])
 	if err != nil {
@@ -61,17 +62,12 @@ func printOfCert(t *testing.T, c tls.Certificate) string {
 	return appliance.Fingerprint(parsed)
 }
 
-// replace serves a new certificate, the appliance's own too unless a proxy does.
-func (f *fakeAppliance) replace(proxy bool) string {
+func (f *fakeAppliance) replace() string {
 	cert := signedBy(f.t, nil, time.Now().Add(-time.Hour), time.Now().Add(time.Hour))
 	f.mu.Lock()
-	f.cert = cert
-	if !proxy {
-		f.own = cert
-	}
+	f.cert, f.own = cert, cert
 	f.mu.Unlock()
-	f.srv.CloseClientConnections()
-	return printOfCert(f.t, cert)
+	return printOfCert(f.t, &cert)
 }
 
 func (f *fakeAppliance) serve(w http.ResponseWriter, r *http.Request) {
@@ -97,14 +93,17 @@ func (f *fakeAppliance) serve(w http.ResponseWriter, r *http.Request) {
 		mcpJSON(w, http.StatusOK, `{"access_token":"`+f.access+`","refresh_token":"khr_x","expires_in":3600}`)
 	case "/oauth/proof":
 		f.proofPosts = append(f.proofPosts, string(body))
-		var ask struct{ Nonce, Hash string }
+		var ask struct {
+			Nonce string `json:"nonce"`
+			Hash  string `json:"hash"`
+		}
 		_ = json.Unmarshal(body, &ask)
 		h := sha256.Sum256([]byte(f.access))
 		hashed := sha256.Sum256(h[:])
 		nonce, _ := base64.RawURLEncoding.DecodeString(ask.Nonce)
-		print, _ := hex.DecodeString(plainPrint(printOfCert(f.t, f.own)))
+		sum, _ := hex.DecodeString(plainPrint(printOfCert(f.t, &f.own)))
 		mac := hmac.New(sha256.New, h[:])
-		_, _ = mac.Write(append(nonce, print...))
+		_, _ = mac.Write(append(nonce, sum...))
 		proof := mac.Sum(nil)
 		if ask.Hash != base64.RawURLEncoding.EncodeToString(hashed[:]) {
 			proof = hashed[:]
@@ -115,7 +114,7 @@ func (f *fakeAppliance) serve(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(http.StatusUnauthorized)
 			return
 		}
-		if strings.Contains(string(body), "tools/list") {
+		if strings.Contains(string(body), mcpToolsList) {
 			mcpJSON(w, http.StatusOK, `{"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"list_clusters"}]}}`)
 			return
 		}
@@ -143,7 +142,7 @@ func (f *fakeAppliance) person(fingerprint func() string) func(string) error {
 			f.t.Errorf("redirect: %s", back)
 		}
 		go func() {
-			req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, back, nil)
+			req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, back, http.NoBody)
 			if err != nil {
 				return
 			}
@@ -158,7 +157,7 @@ func (f *fakeAppliance) person(fingerprint func() string) func(string) error {
 func (f *fakeAppliance) served() string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return printOfCert(f.t, f.own)
+	return printOfCert(f.t, &f.own)
 }
 
 func connectContext(t *testing.T, loginFile string, open func(string) error) context.Context {
@@ -171,9 +170,9 @@ func connectContext(t *testing.T, loginFile string, open func(string) error) con
 	return context.WithValue(ctx, openerKey{}, open)
 }
 
-func runConnect(t *testing.T, ctx context.Context, args ...string) (string, error) {
+func runConnect(ctx context.Context, t *testing.T, args ...string) (string, error) {
 	t.Helper()
-	root := NewRoot()
+	root := NewRoot() //nolint:contextcheck // NewRoot takes no context, Execute does
 	var out strings.Builder
 	root.SetOut(&out)
 	root.SetErr(io.Discard)
@@ -187,14 +186,14 @@ func connectCall(args string) string {
 }
 
 // until calls connect until its answer holds want, past what else is on stdout.
-func (r *mcpRun) until(args, want string) string {
+func (r *mcpRun) until(args, want string) {
 	r.t.Helper()
 	deadline := time.Now().Add(mcpTestWait)
 	r.send(connectCall(args))
 	for time.Now().Before(deadline) {
 		got := r.next()
 		if strings.Contains(got, want) {
-			return got
+			return
 		}
 		if strings.Contains(got, `"id":1`) {
 			time.Sleep(20 * time.Millisecond)
@@ -202,7 +201,6 @@ func (r *mcpRun) until(args, want string) string {
 		}
 	}
 	r.t.Fatalf("no answer with %q", want)
-	return ""
 }
 
 func TestMCPConnectsToASelfSignedApplianceAfterAYes(t *testing.T) {
@@ -210,7 +208,7 @@ func TestMCPConnectsToASelfSignedApplianceAfterAYes(t *testing.T) {
 	f := newFakeAppliance(t)
 	loginFile := filepath.Join(t.TempDir(), "login.json")
 	ctx := connectContext(t, loginFile, f.person(f.served))
-	_, err := runConnect(t, ctx, f.srv.URL, "--client", "Test")
+	_, err := runConnect(ctx, t, f.srv.URL, "--client", "Test")
 	want := "run: kubehenge mcp connect " + f.srv.URL + ` --client "Test" --fingerprint ` + f.served()
 	if err == nil || !strings.Contains(err.Error(), trustQuestion) || !strings.Contains(err.Error(), want) {
 		t.Fatalf("without a fingerprint: %v", err)
@@ -218,7 +216,7 @@ func TestMCPConnectsToASelfSignedApplianceAfterAYes(t *testing.T) {
 	if len(f.bearers) != 0 || f.tokens != 0 {
 		t.Fatal("something was sent before the yes")
 	}
-	out, err := runConnect(t, ctx, f.srv.URL, "--client", "Test", "--fingerprint", f.served())
+	out, err := runConnect(ctx, t, f.srv.URL, "--client", "Test", "--fingerprint", f.served())
 	if err != nil || !strings.Contains(out, "Connected.") || !strings.Contains(out, "/oauth/authorize?") {
 		t.Fatalf("with it: %v\n%s", err, out)
 	}
@@ -232,7 +230,7 @@ func TestMCPConnectsToASelfSignedApplianceAfterAYes(t *testing.T) {
 		t.Errorf("tools: %s", got)
 	}
 
-	replaced := f.replace(false)
+	replaced := f.replace()
 	run.send(toolCall)
 	if got := run.next(); !strings.Contains(got, "two clusters") || !strings.Contains(got, replacedNotice) {
 		t.Errorf("after a renewal: %s", got)
@@ -259,11 +257,15 @@ func TestMCPSendsNoTokenToAProxyBeforeAYes(t *testing.T) {
 	f := newFakeAppliance(t)
 	loginFile := filepath.Join(t.TempDir(), "login.json")
 	ctx := connectContext(t, loginFile, f.person(f.served))
-	if _, err := runConnect(t, ctx, f.srv.URL, "--fingerprint", f.served()); err != nil {
+	if _, err := runConnect(ctx, t, f.srv.URL, "--fingerprint", f.served()); err != nil {
 		t.Fatal(err)
 	}
 	run := startMCP(t, loginFile, f.srv.URL)
-	proxy := f.replace(true)
+	own := f.own
+	proxy := f.replace()
+	f.mu.Lock()
+	f.own = own
+	f.mu.Unlock()
 	sent := len(f.bearers)
 	run.send(toolCall)
 	if got := run.next(); !strings.Contains(got, newQuestion) || !strings.Contains(got, proxy) {
@@ -287,14 +289,15 @@ func TestMCPSendsNoTokenToAProxyBeforeAYes(t *testing.T) {
 func TestMCPConnectAsksAboutAReverseProxy(t *testing.T) {
 	t.Parallel()
 	f := newFakeAppliance(t)
-	other := printOfCert(t, signedBy(t, nil, time.Now(), time.Now().Add(time.Hour)))
+	cert := signedBy(t, nil, time.Now(), time.Now().Add(time.Hour))
+	other := printOfCert(t, &cert)
 	ctx := connectContext(t, filepath.Join(t.TempDir(), "login.json"), f.person(func() string { return other }))
 	args := []string{f.srv.URL, "--fingerprint", f.served()}
-	if _, err := runConnect(t, ctx, args...); err == nil || !strings.Contains(err.Error(), proxyQuestion) ||
+	if _, err := runConnect(ctx, t, args...); err == nil || !strings.Contains(err.Error(), proxyQuestion) ||
 		!strings.Contains(err.Error(), "--behind-proxy") || f.tokens != 0 {
 		t.Errorf("%v, %d tokens", err, f.tokens)
 	}
-	if _, err := runConnect(t, ctx, append(args, "--behind-proxy")...); err != nil || f.tokens != 1 {
+	if _, err := runConnect(ctx, t, append(args, "--behind-proxy")...); err != nil || f.tokens != 1 {
 		t.Errorf("behind the proxy: %v, %d tokens", err, f.tokens)
 	}
 }
@@ -316,10 +319,10 @@ func TestMCPConnectToolSignsInFromTheChat(t *testing.T) {
 	}
 	ctx := context.WithValue(context.WithValue(t.Context(), loginFileKey{}, filepath.Join(t.TempDir(), "login.json")), trustKey{}, trust)
 	ctx = context.WithValue(ctx, openerKey{}, f.person(func() string { return "proxied" }))
-	run := startMCPIn(t, ctx, f.srv.URL)
-	run.send(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25"}}`)
+	run := startMCPIn(ctx, t, f.srv.URL)
+	run.send(`{"jsonrpc":"2.0","id":1,"method":"` + mcpInitialize + `","params":{"protocolVersion":"2025-11-25"}}`)
 	if got := run.next(); !strings.Contains(got, `"listChanged":true`) {
-		t.Errorf("initialize: %s", got)
+		t.Errorf("handshake: %s", got)
 	}
 	run.send(mcpListCall)
 	if got := run.next(); !strings.Contains(got, `"name":"connect"`) || strings.Contains(got, "list_clusters") {

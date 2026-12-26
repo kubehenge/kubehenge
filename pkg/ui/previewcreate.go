@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"strconv"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
@@ -54,15 +55,15 @@ func (s *Server) previewCreate(ctx context.Context, u user, action string, body 
 	p := &preview{}
 	p.read(kindClusterClass, class)
 	p.touch(kindCluster, name)
-	for _, change := range assist.Classify(nil, c, class) {
+	for _, change := range assist.Classify(nil, c, class, s.siteMirrors()...) {
 		if change.Action != action {
 			return nil, &previewRefusal{Status: http.StatusConflict, Message: "this is " + change.Action + ": call that tool"}
 		}
 		p.change(change.Field, change.Old, change.New)
 	}
 	p.change("version", "", req.Version)
-	p.change("control planes", "", nodesOf(c, class, "controlPlaneMachine", fmt.Sprint(req.ControlPlaneReplicas)))
-	workers := fmt.Sprint(req.WorkerReplicas)
+	p.change("control planes", "", nodesOf(c, class, "controlPlaneMachine", strconv.Itoa(int(req.ControlPlaneReplicas))))
+	workers := strconv.Itoa(int(req.WorkerReplicas))
 	if a := req.WorkerAutoscaling; a != nil {
 		workers = fmt.Sprintf("%d to %d", a.Min, a.Max)
 	}
