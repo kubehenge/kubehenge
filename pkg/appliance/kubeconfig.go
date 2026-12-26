@@ -153,11 +153,11 @@ func requestInterfaceToken(ctx context.Context, kube kubernetes.Interface) (stri
 func (a *Appliance) RenewInterfaceToken(ctx context.Context) {
 	retry := interfaceTokenRetry
 	for {
-		wait := interfaceTokenCheckEvery
+		delay := interfaceTokenCheckEvery
 		if err := a.renewTokenWhenDue(ctx, time.Now(), nil); err != nil {
 			a.Log.Error("renewing the interface's token for the management cluster", "error", err)
 			if a.TokenExpired(time.Now()) {
-				wait, retry = retry, min(retry+retry, interfaceTokenCheckEvery)
+				delay, retry = retry, min(retry+retry, interfaceTokenCheckEvery)
 			}
 		} else {
 			retry = interfaceTokenRetry
@@ -168,7 +168,7 @@ func (a *Appliance) RenewInterfaceToken(ctx context.Context) {
 		select {
 		case <-ctx.Done():
 			return
-		case <-time.After(wait):
+		case <-time.After(delay):
 		}
 	}
 }

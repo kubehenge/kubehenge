@@ -182,7 +182,7 @@ func newFakeInterface(t *testing.T) *fakeInterface {
 		answer(w, http.StatusAccepted, `{}`)
 	}))
 	for _, path := range []string{"/api/appliance/export", "/api/appliance/etcd-backups/key", "/api/setup/reconnect"} {
-		mux.HandleFunc("POST "+path, f.admin(func(w http.ResponseWriter, r *http.Request) {
+		mux.HandleFunc("POST "+path, f.admin(func(w http.ResponseWriter, _ *http.Request) {
 			answer(w, http.StatusOK, "file")
 		}))
 	}
@@ -711,7 +711,7 @@ func TestApplianceRecovery(t *testing.T) {
 	if _, err = f.run(f.args("admin@pve", "etcd-backups", "key", "-f", saved)...); err != nil {
 		t.Fatal(err)
 	}
-	if raw, readErr := os.ReadFile(saved); readErr != nil || string(raw) != "file" {
+	if raw, readErr := os.ReadFile(saved); readErr != nil || string(raw) != "file" { //nolint:gosec // the test's own temporary file
 		t.Errorf("the key: %q, %v", raw, readErr)
 	}
 	_, err = f.run(f.args("admin@pve", "reconnect", "--passphrase-file", writeTemp(t, "right"))...)
