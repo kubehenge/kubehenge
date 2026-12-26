@@ -719,7 +719,8 @@ func freeSize(b int64) string {
 	if b < gib {
 		return size(b)
 	}
-	return fmt.Sprintf("%.1f GiB", float64(b*10/gib)/10)
+	const tenths = 10
+	return fmt.Sprintf("%.1f GiB", float64(b*tenths/gib)/tenths)
 }
 
 // size is a byte count in GiB with one decimal, or MiB below one GiB.

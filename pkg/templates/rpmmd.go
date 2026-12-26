@@ -290,23 +290,36 @@ func parsePrimary(repo *rpmRepo, compressed []byte, keep map[string]bool) ([]*rp
 		if p.Checksum.Type != sha256Type {
 			return nil, fmt.Errorf("repository %s: %s is summed with %s, not sha256", repo.id, p.Name, p.Checksum.Type)
 		}
-		pkg := &rpmPackage{
-			repo: repo, name: p.Name, arch: p.Arch,
-			epoch: p.Version.Epoch, version: p.Version.Version, release: p.Version.Release,
-			href: p.Location.Href, sha256: strings.TrimSpace(p.Checksum.Sum), size: p.Size.Package,
-			files: p.Format.Files,
-		}
+		pkg := p.rpm(repo)
 		if keep[pkg.sha256] {
 			pkg.raw = p.Raw
 		}
-		for _, e := range p.Format.Provides {
-			pkg.provides = append(pkg.provides, e.Name)
-		}
-		for _, e := range p.Format.Requires {
-			pkg.requires = append(pkg.requires, e.Name)
-		}
 		out = append(out, pkg)
 	}
+}
+
+func (p *primaryPackage) rpm(repo *rpmRepo) *rpmPackage {
+	pkg := &rpmPackage{
+		repo: repo, name: p.Name, arch: p.Arch,
+		epoch: p.Version.Epoch, version: p.Version.Version, release: p.Version.Release,
+		href: p.Location.Href, sha256: strings.TrimSpace(p.Checksum.Sum), size: p.Size.Package,
+		files: p.Format.Files,
+	}
+	for _, e := range p.Format.Provides {
+		if !kernelInternal(e.Name) {
+			pkg.provides = append(pkg.provides, e.Name)
+		}
+	}
+	for _, e := range p.Format.Requires {
+		pkg.requires = append(pkg.requires, e.Name)
+	}
+	return pkg
+}
+
+// kernelInternal tells a kernel's own symbols and hardware aliases, millions in a distribution that
+// keeps every kernel, which only third-party driver packages require.
+func kernelInternal(capability string) bool {
+	return strings.HasPrefix(capability, "kernel(") || strings.HasPrefix(capability, "modalias(")
 }
 
 // getLarge reads an answer that may be as big as a distribution's package list.
