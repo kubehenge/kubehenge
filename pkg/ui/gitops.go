@@ -111,7 +111,17 @@ func (s *Server) trustHostKey(w http.ResponseWriter, r *http.Request, u user) {
 	if !ok {
 		return
 	}
-	if err := provisioner.TrustHostKey(r.Context(), u.kube, c.Namespace, c.Name); err != nil {
+	var in struct {
+		Fingerprints []string `json:"fingerprints"`
+	}
+	if !readJSON(w, r, &in) {
+		return
+	}
+	if err := provisioner.TrustHostKey(r.Context(), u.kube, c.Namespace, c.Name, in.Fingerprints); err != nil {
+		if errors.Is(err, provisioner.ErrHostKeyOffer) {
+			writeError(w, http.StatusConflict, err.Error())
+			return
+		}
 		s.kubeError(w, r, err)
 		return
 	}

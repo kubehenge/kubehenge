@@ -800,7 +800,7 @@ The engine gets its copy of the credentials as `kubehenge-repository` in `argocd
 
 Over SSH the engine trusts the host keys in `knownHosts`, or in the owner's own Secret for Flux. The webhook requires keys given there to name the repository's host and port, plain, wildcarded or hashed.
 
-Without them the controller reads the host's keys on first use, one of each type, and keeps them as `known_hosts` in the Secret `<cluster>-gitops`. When the sync fails and the host presents another key, the Cluster's `GitOpsNotSynced` condition names both fingerprints. The new keys wait as `new_known_hosts` until **Trust new key** takes them. The interface shows the fingerprints to compare.
+Without them the controller reads the host's keys on first use, one of each type, and keeps them as `known_hosts` in the Secret `<cluster>-gitops`. When the engine's error names the host key, the controller reads again, at most once in ten minutes. If the host then presents another key, the Cluster's `GitOpsNotSynced` condition names both fingerprints. The new keys wait as `new_known_hosts` until **Trust new key** takes them. The interface shows the fingerprints to compare.
 
 #### The engines' web interfaces
 

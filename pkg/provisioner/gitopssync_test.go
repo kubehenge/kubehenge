@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/ed25519"
 	"crypto/rand"
+	"errors"
 	"net"
 	"strings"
 	"sync/atomic"
@@ -91,7 +92,16 @@ func TestAnSSHHostKeyIsReadOnFirstUseAndHeld(t *testing.T) {
 		t.Fatal("a changed key is taken unasked")
 	}
 
-	if err := TrustHostKey(t.Context(), h.kube, "team-a", "web"); err != nil {
+	offered := HostKeyFingerprints(h.keys().Data[newKnownHostsKey])
+	for what, shown := range map[string][]string{"nothing": nil, "another key": {old}} {
+		if err := TrustHostKey(t.Context(), h.kube, "team-a", "web", shown); !errors.Is(err, ErrHostKeyOffer) {
+			t.Errorf("trusting %s: %v", what, err)
+		}
+	}
+	if !bytes.Equal(h.keys().Data[knownHostsKey], held) {
+		t.Fatal("a key not shown is taken")
+	}
+	if err := TrustHostKey(t.Context(), h.kube, "team-a", "web", offered); err != nil {
 		t.Fatal(err)
 	}
 	h.run()
@@ -105,6 +115,8 @@ type sshHost struct {
 	t       *testing.T
 	address string
 	signer  atomic.Pointer[ssh.Signer]
+	// conns counts the connections. The one numbered drop is closed unanswered.
+	conns, drop atomic.Int32
 }
 
 func newSSHHost(t *testing.T) *sshHost {
@@ -122,8 +134,12 @@ func newSSHHost(t *testing.T) *sshHost {
 			if err != nil {
 				return
 			}
+			number := h.conns.Add(1)
 			go func() {
 				defer func() { _ = conn.Close() }()
+				if number == h.drop.Load() {
+					return
+				}
 				config := &ssh.ServerConfig{NoClientAuth: true}
 				config.AddHostKey(*h.signer.Load())
 				if sc, _, _, serveErr := ssh.NewServerConn(conn, config); serveErr == nil {

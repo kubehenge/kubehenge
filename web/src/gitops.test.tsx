@@ -248,7 +248,9 @@ describe("a cluster's GitOps options", () => {
     expect(within(dialog).getByText("ssh-ed25519 SHA256:ghi")).toBeInTheDocument();
     await user.click(within(dialog).getByRole("button", { name: "Trust new key" }));
     await expect(within(dialog).findByText("New key trusted")).resolves.toBeInTheDocument();
-    expect(calls.filter((c) => c.key === trust)).toHaveLength(1);
+    expect(calls.filter((c) => c.key === trust).map((c) => c.body)).toEqual([
+      { fingerprints: ["ssh-ed25519 SHA256:ghi"] },
+    ]);
   });
 
   it("show the deploy key to copy and save a change", async () => {

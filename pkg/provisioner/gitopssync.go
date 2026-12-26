@@ -3,6 +3,7 @@ package provisioner
 import (
 	"context"
 	"fmt"
+	"regexp"
 	"strings"
 	"time"
 
@@ -61,7 +62,7 @@ func (r *Reconciler) keepGitOpsSync(ctx context.Context, cluster *clusterv1.Clus
 		if err := r.offerHostKeys(ctx, cluster, nil); err != nil {
 			return false, err
 		}
-	} else if g.sshURL() {
+	} else if g.sshURL() && saysHostKey(objects) {
 		changed, err := r.checkHostKey(ctx, cluster, g, knownHosts)
 		if err != nil {
 			return false, err
@@ -102,6 +103,23 @@ func gitOpsNotSynced(objects []*unstructured.Unstructured, now time.Time) (*meta
 		}
 	}
 	return nil, young
+}
+
+// hostKeyError is how go-git and OpenSSH word a host key they do not take.
+var hostKeyError = regexp.MustCompile(`(?i)host key|knownhosts:|host identification`)
+
+// saysHostKey reports whether a failure of the engine's objects is about the host's key.
+func saysHostKey(objects []*unstructured.Unstructured) bool {
+	for _, o := range objects {
+		conditions, _, _ := unstructured.NestedSlice(o.Object, "status", "conditions")
+		for _, raw := range conditions {
+			entry, ok := raw.(map[string]any)
+			if ok && syncFailing(o, entry) && hostKeyError.MatchString(fmt.Sprint(entry["message"])) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // syncFailing reports whether a condition of the engine's object is a failure.

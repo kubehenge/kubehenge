@@ -106,22 +106,25 @@ func TestRotatingTheDeployKey(t *testing.T) {
 
 func TestTrustingANewHostKeyNeedsTheRightTheRepositoryDoes(t *testing.T) {
 	t.Parallel()
+	const offered = "git.example.org ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl\n"
+	shown := `{"fingerprints":["` + provisioner.HostKeyFingerprints([]byte(offered))[0] + `"]}`
 	keys := &corev1.Secret{
 		Namespace: "default", Name: "one-gitops",
-		Data: map[string][]byte{"known_hosts": []byte("old"), "new_known_hosts": []byte("new")},
+		Data: map[string][]byte{"known_hosts": []byte("old"), "new_known_hosts": []byte(offered)},
 	}
 	h := newHarness(t, cluster("default", "one"), keys)
 	viewer, admin := h.browser(), h.browser()
 	viewer.signIn("viewer@pve")
 	admin.signIn("admin@pve")
 	const path = "/api/clusters/default/one/gitops/trust-host-key"
-	expect(t, viewer.do("POST", path, ""), http.StatusForbidden)
-	expect(t, admin.do("POST", path, ""), http.StatusNoContent)
+	expect(t, viewer.do("POST", path, shown), http.StatusForbidden)
+	expect(t, admin.do("POST", path, `{"fingerprints":["SHA256:other"]}`), http.StatusConflict)
+	expect(t, admin.do("POST", path, shown), http.StatusNoContent)
 	got := &corev1.Secret{}
 	if err := h.kube.Get(t.Context(), client.ObjectKeyFromObject(keys), got); err != nil {
 		t.Fatal(err)
 	}
-	if string(got.Data["known_hosts"]) != "new" || got.Data["new_known_hosts"] != nil {
+	if string(got.Data["known_hosts"]) != offered || got.Data["new_known_hosts"] != nil {
 		t.Errorf("Secret %q", got.Data)
 	}
 }

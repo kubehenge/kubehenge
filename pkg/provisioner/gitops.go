@@ -319,6 +319,8 @@ type gitOpsState struct {
 	clientSecret bool
 	// keyPending is a new deploy key the forge has not taken yet, which the controller asks about again.
 	keyPending bool
+	// hostKeysMissing is a repository host whose keys are not read yet.
+	hostKeysMissing bool
 	// egress is the proxy Flux's controllers go through.
 	egress egressEnv
 }

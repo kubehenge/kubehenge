@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -27,8 +28,8 @@ type deployKeyAnswer struct {
 }
 
 func (o *clusterOptions) gitopsCommand() *cobra.Command {
-	cmd := &cobra.Command{Use: "gitops", Short: "Manage a cluster's GitOps deploy key"}
-	cmd.AddCommand(o.rotateKeyCommand())
+	cmd := &cobra.Command{Use: "gitops", Short: "Manage a cluster's GitOps keys"}
+	cmd.AddCommand(o.rotateKeyCommand(), o.trustHostKeyCommand())
 	return cmd
 }
 
@@ -70,6 +71,81 @@ waiting, and the new key stays pending.`,
 	o.namespaceFlag(cmd.Flags())
 	o.waitFlags(cmd.Flags(), deployKeyWait)
 	return cmd
+}
+
+// hostKeyAnswer is what the interface says of a cluster's repository host.
+type hostKeyAnswer struct {
+	GitOps struct {
+		HostKeys    []string `json:"hostKeys"`
+		NewHostKeys []string `json:"newHostKeys"`
+	} `json:"gitops"`
+}
+
+func (o *clusterOptions) trustHostKeyCommand() *cobra.Command {
+	var fingerprints []string
+	cmd := &cobra.Command{
+		Use:   "trust-host-key NAME",
+		Short: "Trust the new SSH keys of a cluster's repository host",
+		Long: `Take the keys the repository's host presents now in place of the trusted ones. The command shows
+both and asks, or takes the fingerprints compared with the host's own, one --fingerprint for each
+changed key. It needs Sys.Modify on the cluster's pool.`,
+		Args: argsSay(cobra.ExactArgs(1), clusterNameArg),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return o.trustHostKey(cmd, args[0], fingerprints)
+		},
+	}
+	o.namespaceFlag(cmd.Flags())
+	cmd.Flags().StringArrayVar(&fingerprints, "fingerprint", nil, "a new key's SHA256 fingerprint to trust, repeatable")
+	return cmd
+}
+
+func (o *clusterOptions) trustHostKey(cmd *cobra.Command, name string, fingerprints []string) error {
+	ctx, out := cmd.Context(), cmd.OutOrStdout()
+	path, err := o.clusterPath(ctx, name)
+	if err != nil {
+		return err
+	}
+	offered, err := o.showHostKeys(ctx, out, path)
+	if err != nil {
+		return err
+	}
+	if len(offered) == 0 {
+		return errors.New("the repository's host offers no new key")
+	}
+	if len(fingerprints) == 0 {
+		if !confirmedWith(cmd.InOrStdin(), cmd.ErrOrStderr(), "Trust the new keys? [y/N] ") {
+			return errors.New("keys not trusted: answer y, or name them with --fingerprint")
+		}
+		fingerprints = offered
+	}
+	if _, err := o.call(ctx, http.MethodPost, path+"/gitops/trust-host-key", map[string][]string{"fingerprints": fingerprints}); err != nil {
+		if _, shown := o.showHostKeys(ctx, out, path); shown != nil {
+			return errors.Join(err, shown)
+		}
+		return err
+	}
+	_, _ = fmt.Fprintf(out, "cluster %s: new host keys trusted\n", name)
+	return nil
+}
+
+// showHostKeys prints the trusted and the new keys of the cluster's repository host, and returns
+// the new ones.
+func (o *clusterOptions) showHostKeys(ctx context.Context, out io.Writer, path string) ([]string, error) {
+	raw, err := o.call(ctx, http.MethodGet, path, nil)
+	if err != nil {
+		return nil, err
+	}
+	var c hostKeyAnswer
+	if err := json.Unmarshal(raw, &c); err != nil {
+		return nil, fmt.Errorf("the interface's answer: %w", err)
+	}
+	for _, k := range c.GitOps.HostKeys {
+		_, _ = fmt.Fprintln(out, "trusted:", k)
+	}
+	for _, k := range c.GitOps.NewHostKeys {
+		_, _ = fmt.Fprintln(out, "new:", k)
+	}
+	return c.GitOps.NewHostKeys, nil
 }
 
 // untilKeyAccepted asks the interface until the repository's host takes the cluster's deploy key,
