@@ -382,6 +382,7 @@ function PlanDialog({
       <ChecksList checks={checks} healthPath={clusterPath(c.namespace, c.name, "health")} label="Before applying" />
       <Accept
         checks={checks}
+        verb={staged.req.version === undefined ? "Apply" : "Upgrade"}
         required={risky}
         accepted={accepted}
         onChange={(yes) => {

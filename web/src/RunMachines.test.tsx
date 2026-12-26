@@ -92,6 +92,20 @@ describe("a step's machines", () => {
     expect(reason).toContain(`Drain times out ${dateTime("2026-10-13T09:16:00Z")}`);
   });
 
+  it("say plainly which disruption budget keeps a drain, the controller's words behind Details", () => {
+    const held = step("running");
+    const raw =
+      "Drain not completed yet (started at 2026-10-13T08:58:00Z):\n* Pod shop/checkout-1: cannot evict pod as it would violate the pod's disruption budget. The disruption budget checkout needs 2 healthy pods and has 2 currently\nDrain times out 2026-10-13T09:58:00Z";
+    held.machines = [{ name: "db-w-1", role: "worker", state: "Draining", waiting: raw, since: ago(60) }];
+    render(<StepMachines run={run} step={held} events={[]} />);
+    const cell = screen.getByRole("cell", { name: /needs 2 healthy pods/u });
+    expect(cell).toHaveTextContent(
+      `checkout needs 2 healthy pods and has only 2, so none can be moved. Gives up at ${dateTime("2026-10-13T09:58:00Z")}`,
+    );
+    expect(cell).toHaveAttribute("colspan", "6");
+    expect(within(cell).getByText(/cannot evict pod/u)).not.toBeVisible();
+  });
+
   it("stay closed for a finished step", () => {
     render(<StepMachines run={run} step={step("done")} events={[]} />);
     expect(screen.getByText("Machines (2)").closest("details")).toHaveProperty("open", false);

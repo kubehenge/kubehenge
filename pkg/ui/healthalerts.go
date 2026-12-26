@@ -115,19 +115,32 @@ func alertsSection(wl *workloadRead, a *attention) section[alertView] {
 		if v.Namespace != "" {
 			what += " in " + v.Namespace
 		}
-		where := sectionAlerts
-		if namesListedPod(*a, v.Summary) {
-			where = sectionPods
+		if !a.fold(v) {
+			a.add(v.Severity, sectionAlerts, what, v.Summary, v.Since)
 		}
-		a.add(v.Severity, where, what, v.Summary, v.Since)
 	}
 	return s
 }
 
-func namesListedPod(rows []attentionView, summary string) bool {
-	return slices.ContainsFunc(rows, func(r attentionView) bool {
-		return r.Pod != nil && strings.Contains(summary, r.Pod.Namespace+"/"+r.Pod.Name)
+// fold puts an alert that names a listed pod into that pod's row, so the pod is listed once.
+func (a *attention) fold(v alertView) bool {
+	i := slices.IndexFunc(*a, func(r attentionView) bool {
+		return r.Pod != nil && strings.Contains(v.Summary, r.Pod.Namespace+"/"+r.Pod.Name)
 	})
+	if i < 0 {
+		return false
+	}
+	row := &(*a)[i]
+	// One sentence, since a closed row shows only the first.
+	if message := strings.TrimSuffix(row.Message, "."); message != "" {
+		row.Message = message + ", alert: " + v.Title + "."
+	} else {
+		row.Message = "Alert: " + v.Title + "."
+	}
+	if severityRank(v.Severity) < severityRank(row.Severity) {
+		row.Severity = v.Severity
+	}
+	return true
 }
 
 // alertTitle writes an alert's CamelCase name as plain words, without the Kube prefix of the

@@ -206,7 +206,7 @@ describe("staged changes", () => {
     await plan.findByText("In use");
     expect(plan.getByText("1 problem")).toBeInTheDocument();
     expect(plan.getByRole("button", { name: "Apply" })).toBeDisabled();
-    await user.click(plan.getByRole("checkbox", { name: "Accept the risks" }));
+    await user.click(plan.getByRole("checkbox", { name: "Upgrade despite Nodes, Removed APIs and Health" }));
     expect(plan.getByRole("button", { name: "Apply" })).toBeEnabled();
     await user.click(plan.getByRole("button", { name: "Apply" }));
     await waitFor(() => expect(calls.map((c) => c.key)).toContain(`PATCH ${path}`));

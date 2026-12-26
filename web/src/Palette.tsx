@@ -136,9 +136,9 @@ function places(clusters: Cluster[], machines: ReadonlyMap<string, Machine[]>): 
   });
 }
 
-/** upgradeRefused says why a cluster has no version to upgrade to, as its header does. */
+/** upgradeRefused says why a cluster cannot be upgraded: it is paused, or has no version to go to. */
 export const upgradeRefused = (c: Cluster, offered: ReadonlyMap<string, Versions>): string | undefined =>
-  noUpgrade(c, offered.get(versionsKey(c)))?.why;
+  c.paused === true ? "Paused" : noUpgrade(c, offered.get(versionsKey(c)))?.why;
 
 /** What search starts from: the clusters it opens on, and what each may be upgraded to. */
 export interface SearchStart {

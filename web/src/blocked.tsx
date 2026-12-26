@@ -1,7 +1,7 @@
 import type { JSX, ReactNode } from "react";
 
 import { Link } from "./router";
-import type { Block, Blocked } from "./types";
+import type { Block, Blocked, Cluster } from "./types";
 
 /**
  * The server says which actions cannot start now and why (a management cluster upgrading, a run under
@@ -19,6 +19,21 @@ export const blockOf = (blocked: Blocked | undefined, action: string): Block | u
 /** reasonOf is why an action cannot start now, or undefined when it can. */
 export const reasonOf = (blocked: Blocked | undefined, action: string): string | undefined =>
   blockOf(blocked, action)?.why;
+
+// headerActions are the cluster actions a page header offers.
+export const headerActions = ["scale", "upgrade", "pause", "resume", "delete"];
+
+/**
+ * ownBlock is why one header button alone is off, a reason that stands with that button. A reason that
+ * holds other actions back too is told once for them all.
+ */
+export function ownBlock(c: Cluster, action: "upgrade" | "scale"): Block | undefined {
+  const block = c.blocked?.[action];
+  if (block === undefined || c.deleting || (action === "upgrade" && c.paused === true)) {
+    return undefined;
+  }
+  return headerActions.some((a) => a !== action && c.blocked?.[a]?.why === block.why) ? undefined : block;
+}
 
 /** anyBlocked tells whether some action waits, for a page to look again soon. */
 export const anyBlocked = (blocked: Blocked | undefined): boolean =>
@@ -56,6 +71,7 @@ export function GateButton({
   write,
   switchOn,
   quiet = false,
+  describedBy,
   onClick,
   children,
 }: {
@@ -72,6 +88,8 @@ export function GateButton({
   switchOn?: boolean;
   /** The reason is already written beside the button, so it adds no tip. */
   quiet?: boolean;
+  /** The id of the text beside the button that says why. */
+  describedBy?: string | undefined;
   onClick?: (() => void) | undefined;
   children: ReactNode;
 }): JSX.Element {
@@ -85,6 +103,7 @@ export function GateButton({
       data-reason={quiet ? undefined : reason}
       title={quiet ? title : (reason ?? title)}
       aria-label={ariaLabel}
+      aria-describedby={describedBy}
       role={switchOn === undefined ? undefined : "switch"}
       aria-checked={switchOn}
       data-write={write === true ? "" : undefined}

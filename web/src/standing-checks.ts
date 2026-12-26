@@ -3,9 +3,9 @@ import { useEffect, useState } from "react";
 import { api } from "./api";
 import { backupsOf } from "./Backups";
 import { etcdSnapshotsOf } from "./EtcdSnapshots";
-import { offlineOf, unreachable } from "./offline-nodes";
+import { offlineOf, silentNodes, silentWord, unreachable } from "./offline-nodes";
 import { enforced, podSecurityOf } from "./PodSecurity";
-import type { Cluster, ClusterHealth, PodSecurityCheck } from "./types";
+import type { Cluster, ClusterHealth, PodSecurityCheck, PveNode } from "./types";
 import { age, errorMessage } from "./ui";
 import type { Check, NodesRead } from "./Upgrade";
 
@@ -170,10 +170,10 @@ export function healthCheck(health: ClusterHealth | string | undefined): Check {
     return { what: "Health", state: "progress", text: "Checking" };
   }
   if (typeof health === "string") {
-    return { what: "Health", state: "warning", text: health };
+    return { what: "Health", state: "warning", text: health, accept: "health is not checked" };
   }
   if (health.verdict === "unreachable") {
-    return { what: "Health", state: "error", text: "Unreachable" };
+    return { what: "Health", state: "error", text: "Unreachable", accept: "the cluster is unreachable" };
   }
   const found = problemsOf(health);
   if (found.length === 0) {
@@ -183,6 +183,7 @@ export function healthCheck(health: ClusterHealth | string | undefined): Check {
     what: "Health",
     state: found.some((a) => a.severity === "error") ? "error" : "warning",
     text: `${found.length} ${found.length === 1 ? "problem" : "problems"}`,
+    accept: found.length === 1 ? `Health shows ${found[0]?.what}` : `Health shows ${found.length} problems`,
     open: true,
     detail: found.map((a) => a.what),
   };
@@ -193,6 +194,17 @@ const problemsOf = (health: ClusterHealth): ClusterHealth["attention"] =>
   health.attention.filter(
     (a) => (a.severity === "error" || a.severity === "warning") && a.silenced === undefined && a.section !== "pods",
   );
+
+// awayClause is what an accept box says of the nodes that do not answer.
+function awayClause(away: PveNode[]): string {
+  const [first] = away;
+  if (away.length > 1) {
+    return `${away.length} nodes are not answering`;
+  }
+  return silentWord(first?.fault) === "certificate not trusted"
+    ? `${first?.node} certificate is not trusted`
+    : `${first?.node} is not answering`;
+}
 
 // nodesCheck names the Proxmox VE nodes that run the cluster's machines and are offline, or are up
 // and out of the appliance's reach, which a change that deletes or makes a VM there runs into.
@@ -205,7 +217,7 @@ export function nodesCheck(
     return { what: "Nodes", state: "progress", text: "Checking" };
   }
   if (typeof nodes === "string") {
-    return { what: "Nodes", state: "warning", text: notChecked, detail: [nodes] };
+    return { what: "Nodes", state: "warning", text: notChecked, accept: "nodes are not checked", detail: [nodes] };
   }
   if (nodes.length === 0) {
     return undefined;
@@ -220,18 +232,20 @@ export function nodesCheck(
       what: "Nodes",
       state: "error",
       text: `${down.map((n) => n.node).join(", ")} offline, ${counted(machines, "machine")}`,
+      accept: down.length === 1 ? `${down[0]?.node} is offline` : `${down.length} nodes are offline`,
     };
   }
   const lost = used.filter((n) => unreachable(n));
   // A node the Health line already names is not said twice.
   const named =
     typeof health === "object" && health.verdict !== "unreachable" ? problemsOf(health).map((a) => a.what) : [];
-  const away = lost.filter((n) => !named.includes(`${n.node} not answering`));
+  const away = lost.filter((n) => !named.includes(`${n.node} ${silentWord(n.fault)}`));
   if (away.length > 0) {
     return {
       what: "Nodes",
       state: "warning",
-      text: `${away.map((n) => n.node).join(", ")} not answering`,
+      text: silentNodes(away),
+      accept: awayClause(away),
       detail: away.map((n) => `${n.node}: ${n.fault ?? ""}`),
     };
   }

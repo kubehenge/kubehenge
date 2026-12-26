@@ -1351,9 +1351,22 @@ button.go {
   flex: 0 1 auto;
   flex-wrap: wrap;
   gap: 6px;
-  align-items: center;
+  align-items: flex-start;
 
   min-inline-size: 0;
+}
+
+.page-note {
+  align-self: center;
+}
+
+.action-own {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  align-items: flex-start;
+
+  max-inline-size: 24ch;
 }
 
 /* The menu's button names it and shows that it opens. Its items group by what they do. */
@@ -1426,6 +1439,10 @@ button.go {
 /* What is wrong with the management cluster stands over the fleet it keeps. */
 .fleet-faults {
   padding: 6px 14px;
+}
+
+.backup-warning p {
+  margin: 0 0 8px;
 }
 
 .fleet-notices {
@@ -1847,6 +1864,21 @@ button.go {
   block-size: calc(30px + 2 * 6px + 1px);
   padding-block: 6px;
   vertical-align: middle;
+}
+
+/* A row with a line under its value keeps label, value and button on the first line. */
+.grid.options :where(tr:has(.option-hint)) > th {
+  line-height: 30px;
+  vertical-align: top;
+}
+
+.grid.options :where(tr:has(.option-hint)) > td {
+  vertical-align: top;
+}
+
+.grid.options :where(tr:has(.option-hint)) .option-text {
+  align-content: center;
+  min-block-size: 30px;
 }
 
 .templates .group-row th {
@@ -2770,6 +2802,10 @@ fieldset.choices .check:has(+ .info-toggle) {
   margin-block-start: 14px;
 }
 
+.backup-warning .actions {
+  justify-content: flex-start;
+}
+
 .backups-off .actions {
   justify-content: flex-start;
 }
@@ -3450,6 +3486,10 @@ fieldset.choices .check:has(+ .info-toggle) {
 
 .preflight dd {
   margin: 0;
+}
+
+.dialog .scroll ~ .preflight-verdict {
+  margin-block-start: 16px;
 }
 
 .finding-list {
@@ -5033,6 +5073,20 @@ input:read-only:not([type="checkbox"], [type="radio"]) {
   min-inline-size: 14rem;
 }
 
+.host .problems {
+  margin: 0 0 6px;
+}
+
+.host .problem {
+  padding: 0;
+  border: 0;
+}
+
+.host .fault-line > :first-child {
+  flex: none;
+  min-inline-size: 0;
+}
+
 .fault-cause {
   flex: 1 1 0;
   min-inline-size: 0;
@@ -5065,6 +5119,10 @@ input:read-only:not([type="checkbox"], [type="radio"]) {
   align-items: center;
 
   margin-block-start: 6px;
+}
+
+.host .fault-actions {
+  margin-inline-start: 0;
 }
 
 .fault-fix {
@@ -5498,14 +5556,14 @@ span.state {
 }
 
 .grid.options .option-text {
-  flex: 0 0 min(30rem, 100% - 80px);
+  flex: 0 0 min(30rem, 100% - 100px);
   min-inline-size: 0;
   overflow-wrap: anywhere;
 }
 
 /* The switch and its gap take 44px of the value's column. */
 .grid.options .switch + .option-text {
-  flex-basis: min(30rem - 44px, 100% - 124px);
+  flex-basis: min(30rem - 44px, 100% - 144px);
 }
 
 .grid.options .option-body > .staged-value {

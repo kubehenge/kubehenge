@@ -40,6 +40,29 @@ const plainEvents: Partial<Record<string, string>> = {
   TalosDrainBlocked: "Node held while it drains",
 };
 
+// The controller's lines that only head and close what keeps a drain.
+const drainFrame = /^Drain (?:not completed yet|times out)\b/u;
+const budgetShort =
+  /The disruption budget (?<budget>\S+) needs (?<needs>\d+) healthy pods and has (?<has>\d+) currently/u;
+
+// plainDrain says in plain words that disruption budgets hold a node's drain, or nothing where any
+// line of the controller's text says something else.
+function plainDrain(waiting: string): string | undefined {
+  const held = waiting.split("\n").filter((line) => line !== "" && !drainFrame.test(line));
+  const said = held.map((line) => {
+    const { budget, needs, has } = budgetShort.exec(line)?.groups ?? {};
+    return budget !== undefined && Number(has) <= Number(needs)
+      ? `${budget} needs ${needs} healthy pods and has only ${has}, so none can be moved.`
+      : undefined;
+  });
+  if (said.length === 0 || said.includes(undefined)) {
+    return undefined;
+  }
+  const until = /^Drain times out (?<at>\S+)/mu.exec(waiting)?.groups?.["at"];
+  const gives = until === undefined ? "" : ` Gives up at ${stamp(until)}`;
+  return `${[...new Set(said)].join(" ")}${gives}`;
+}
+
 // The length from which a controller's message stands behind Details.
 const longMessage = 140;
 
@@ -135,6 +158,7 @@ function MachineRows({
   open: boolean;
   onToggle: () => void;
 }): JSX.Element {
+  const plain = plainDrain(m.waiting ?? "");
   return (
     <>
       <tr>
@@ -146,7 +170,7 @@ function MachineRows({
           <Status state={dots[m.state] ?? "progress"} text={m.state} />
         </td>
         <td data-label="Reason" className="waiting">
-          {localTimes(m.waiting ?? "")}
+          {plain === undefined && localTimes(m.waiting ?? "")}
         </td>
         <td data-label="Since" className="nowrap">
           {age(m.since)}
@@ -162,6 +186,14 @@ function MachineRows({
           </button>
         </td>
       </tr>
+      {plain !== undefined && (
+        <tr>
+          <td colSpan={6} className="waiting">
+            {plain}
+            <Detail>{localTimes(m.waiting ?? "")}</Detail>
+          </td>
+        </tr>
+      )}
       {open && (
         <tr>
           <td colSpan={6}>

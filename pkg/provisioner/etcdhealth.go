@@ -277,14 +277,20 @@ func ageWords(d time.Duration) string {
 
 // Unanswering takes the nodes that do not answer out of the ready: nothing is known of what a
 // reboot of one would break, so none is ready, and nor is the whole.
-func (r *RebootReadiness) Unanswering(nodes []string) {
+func (r *RebootReadiness) Unanswering(faults []NodeFault) {
 	for i := range r.Nodes {
-		if !slices.Contains(nodes, r.Nodes[i].Node) {
+		node := r.Nodes[i].Node
+		at := slices.IndexFunc(faults, func(f NodeFault) bool { return f.Node == node })
+		if at < 0 {
 			continue
 		}
-		r.Nodes[i] = RebootAnswer{Node: r.Nodes[i].Node, Blocker: "It does not answer.", Unknown: true}
+		its, whole := "It does not answer.", "Proxmox VE node "+node+" does not answer."
+		if faults[at].CertificateFailed() {
+			its, whole = "Its certificate is not trusted.", "Proxmox VE node "+node+" certificate not trusted."
+		}
+		r.Nodes[i] = RebootAnswer{Node: node, Blocker: its, Unknown: true}
 		if r.Blocker == "" {
-			r.Ready, r.Blocker = false, "Proxmox VE node "+r.Nodes[i].Node+" does not answer."
+			r.Ready, r.Blocker = false, whole
 		}
 	}
 }

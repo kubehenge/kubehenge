@@ -1,4 +1,4 @@
-import { useRef, useState, type JSX } from "react";
+import { useRef, useState, type JSX, type ReactNode } from "react";
 
 import { adminPath } from "./admin-views";
 import { api } from "./api";
@@ -45,9 +45,12 @@ const replacementNodes = (value: string, set: (v: string) => void): JSX.Element 
 /** BackupWarning is the standing warning that the management cluster's etcd is not backed up. */
 export function BackupWarning({
   backups: b,
+  setUp,
   onChanged,
 }: {
   backups: ManagementBackups;
+  /** The way to set backups up, the box's main button. */
+  setUp?: ReactNode;
   onChanged: () => void;
 }): JSX.Element | null {
   const [error, setError] = useState<string>();
@@ -66,6 +69,7 @@ export function BackupWarning({
     <div className="warning backup-warning">
       <p>Not backed up. Every cluster&apos;s CAs, kubeconfigs and backup keys live only in this etcd.</p>
       <div className="actions">
+        {setUp}
         <button
           type="button"
           onClick={() => {
@@ -105,11 +109,15 @@ export function FleetBackupWarning(): JSX.Element | null {
     <div className="pad">
       <BackupWarning
         backups={b}
+        setUp={
+          <Link className="button primary" to={adminPath("backups")}>
+            Set up backups
+          </Link>
+        }
         onChanged={() => {
           void reload();
         }}
       />
-      <Link to={adminPath("backups")}>Set up backups</Link>
     </div>
   );
 }

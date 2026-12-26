@@ -5,7 +5,7 @@ import { api } from "./api";
 import { caFix, withoutGrant, withoutInstall } from "./fault-steps";
 import { useFleet } from "./fleet";
 import { FleetBackupWarning } from "./ManagementRecovery";
-import { unreachableProblem } from "./offline-nodes";
+import { silentNodes, silentState, unreachableProblem } from "./offline-nodes";
 import { Link } from "./router";
 import type { BackupSummary, Cluster, ManagementHealth, RebootAnswer, RebootReadiness } from "./types";
 import {
@@ -280,7 +280,7 @@ export function FleetFaults(): JSX.Element | null {
       <p className="fleet-faults">
         <Status
           state={found.some((p) => p.severity === "error") ? "error" : "warning"}
-          text={`${found.length} ${found.length === 1 ? "problem" : "problems"}`}
+          text={found.length > 1 ? `${found[0]?.title} and ${found.length - 1} more` : (found[0]?.title ?? "")}
         />{" "}
         <ManagementLink />
       </p>
@@ -312,16 +312,23 @@ const rebootWord = (n: RebootAnswer): string => {
 };
 
 // A node's reason is its own blocker, unless it already shows once under the list.
-const rebootReason = (n: RebootAnswer, shared: string | undefined): string => {
+const rebootReason = (n: RebootAnswer, shared: string | undefined, fault: string | undefined): string => {
   if (n.unknown === true) {
-    return "Not answering";
+    return silentState(fault);
   }
   return filled(n.blocker) && n.blocker !== shared ? n.blocker : "";
 };
 
 // RebootReady answers, for each Proxmox VE node, whether it may be rebooted now. The controller's
 // own record can be late, which the answer then says once for every node.
-function RebootReady({ ready }: { ready: RebootReadiness }): JSX.Element {
+function RebootReady({
+  ready,
+  proxmox,
+}: {
+  ready: RebootReadiness;
+  proxmox: ManagementHealth["proxmox"];
+}): JSX.Element {
+  const silent = new Map((proxmox?.unreachable ?? []).map((u) => [u.node, u.reason]));
   const shared = !ready.ready && !ready.nodes.some((n) => n.unknown === true) ? ready.blocker : undefined;
   return (
     <>
@@ -330,7 +337,9 @@ function RebootReady({ ready }: { ready: RebootReadiness }): JSX.Element {
           <li key={`reboot/${n.node ?? ""}`}>
             <Status state={n.ready ? "ok" : "warning"} text={rebootWord(n)} />
             <span className="mono">{n.node}</span>
-            {rebootReason(n, shared) !== "" && <span className="muted">{rebootReason(n, shared)}</span>}
+            {rebootReason(n, shared, silent.get(n.node ?? "")) !== "" && (
+              <span className="muted">{rebootReason(n, shared, silent.get(n.node ?? ""))}</span>
+            )}
           </li>
         ))}
       </ul>
@@ -417,7 +426,10 @@ function ProxmoxReach({ proxmox }: { proxmox: NonNullable<ManagementHealth["prox
     return <Status state="error" text="Not reachable" />;
   }
   return (proxmox.unreachable ?? []).length > 0 ? (
-    <Status state="error" text="Nodes not answering" />
+    <Status
+      state="error"
+      text={silentNodes((proxmox.unreachable ?? []).map((u) => ({ node: u.node, fault: u.reason })))}
+    />
   ) : (
     <Status state="ok" text="Reachable" />
   );
@@ -528,7 +540,7 @@ function AnsweringHealth({
               </Info>
             </dt>
             <dd>
-              <RebootReady ready={reboot} />
+              <RebootReady ready={reboot} proxmox={h.proxmox} />
             </dd>
           </>
         )}

@@ -6,7 +6,7 @@ import { AddPoolDialog } from "./AddPool";
 import { api } from "./api";
 import { AutoscalerDialog, ScaleDialog, autoscalerText, poolText } from "./Autoscaling";
 import { BackupsDialog, BackupsView, backupsOf, useClassTargets } from "./Backups";
-import { GateButton, Reason, Submit, reasonOf } from "./blocked";
+import { GateButton, Reason, Submit, headerActions, ownBlock, reasonOf } from "./blocked";
 import { saveCA } from "./Certificates";
 import {
   attentionFix,
@@ -336,11 +336,8 @@ function whyNot(c: Cluster, unread: boolean): string | undefined {
   return c.allowed.change ? undefined : `Changes need VM.Allocate on pool ${poolName(c.pool)}`;
 }
 
-// headerActions are the cluster actions the page header offers, which the note under it speaks for.
-const headerActions = ["scale", "upgrade", "pause", "resume", "delete"];
-
-// pageNote is why the actions are off, under them, naming what is in the way. A cluster being deleted
-// says so in its status.
+// pageNote is why the actions are off, beside them, naming what is in the way. A reason that holds one
+// button alone stands with that button. A cluster being deleted says so in its status.
 function pageNote(c: Cluster, unread: boolean): Block | undefined {
   if (c.deleting && !unread) {
     return undefined;
@@ -349,19 +346,15 @@ function pageNote(c: Cluster, unread: boolean): Block | undefined {
   if (why !== undefined) {
     return { why };
   }
-  const action = headerActions.find((a) => c.blocked?.[a] !== undefined);
+  const action = headerActions.find(
+    (a) => c.blocked?.[a] !== undefined && !((a === "upgrade" || a === "scale") && ownBlock(c, a) !== undefined),
+  );
   if (action === undefined) {
     return c.paused === true
       ? { why: "Nothing upgrades, renews certificates or replaces machines while paused" }
       : undefined;
   }
-  const block = c.blocked?.[action];
-  // A reason that holds back Upgrade alone names its button.
-  return block !== undefined &&
-    action === "upgrade" &&
-    headerActions.filter((a) => c.blocked?.[a] !== undefined).length === 1
-    ? { ...block, why: `Upgrade: ${block.why.replace(/^No /u, "no ")}` }
-    : block;
+  return c.blocked?.[action];
 }
 
 // Namespace names the cluster's namespace only where the fleet has more than one.

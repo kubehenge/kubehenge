@@ -680,7 +680,7 @@ describe("clusters", () => {
     await user.click(await screen.findByRole("button", { name: "Upgrade" }));
     const dialog = within(screen.getByRole("dialog"));
     await waitFor(() => expect(dialog.getByText("In use")).toBeInTheDocument());
-    expect(dialog.getByText("Blocks changes while its node drains")).toBeInTheDocument();
+    expect(dialog.getByText("Can block changes during a drain")).toBeInTheDocument();
     // What each means and the first step sit behind its "i".
     expect(dialog.getByRole("button", { name: "About Removed APIs" })).toHaveAttribute("aria-expanded", "false");
     expect(dialog.getByText(/Move them to the new API/u)).not.toBeVisible();

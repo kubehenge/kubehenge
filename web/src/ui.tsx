@@ -462,6 +462,8 @@ export interface Problem {
   /** What its silence says, for an item that counts for nothing. */
   silenced?: string | undefined;
   direct?: ReactNode;
+  /** The line is the button alone, where what it stands in already names the fault. */
+  bare?: boolean;
 }
 
 // plain drops the backticks that mark a command in the server's text, for a line that cannot show code.
@@ -506,11 +508,19 @@ const faultWords = (p: Problem, fix: boolean): { text: string; name: string | un
     : { text: fix ? `Fix ${p.subject}` : verb, name: undefined };
 };
 
-const faultDetail = (p: Problem): [string, string] => {
+const lineDetail = (p: Problem): [string, string] => {
   const detail = p.detail ?? "";
+  if (p.bare === true) {
+    return ["", detail];
+  }
   const cause = p.direct === undefined ? firstSentence(detail) : detail;
   return [cause, detail.slice(cause.length).trim()];
 };
+
+// FaultName is the line's state, left out where what the line stands in already names the fault.
+function FaultName({ p }: { p: Problem }): JSX.Element | null {
+  return p.bare === true ? null : <Status state={p.silenced === undefined ? p.severity : "idle"} text={p.title} />;
+}
 
 function Fault({ p }: { p: Problem }): JSX.Element {
   const [open, setOpen] = useState(false);
@@ -519,11 +529,11 @@ function Fault({ p }: { p: Problem }): JSX.Element {
   const fix = p.command !== undefined || p.acts === true;
   const steps = hasSteps(p);
   const words = faultWords(p, fix);
-  const [cause, rest] = faultDetail(p);
+  const [cause, rest] = lineDetail(p);
   return (
     <li className={`problem problem-${p.severity}${p.silenced === undefined ? "" : " silenced"}`}>
       <div className="fault-line">
-        <Status state={p.silenced === undefined ? p.severity : "idle"} text={p.title} />
+        <FaultName p={p} />
         {p.silenced !== undefined && <span className="muted">{p.silenced}</span>}
         {p.scope}
         {filled(cause) && <span className="fault-cause muted">{open ? <Said text={cause} /> : plain(cause)}</span>}
