@@ -69,6 +69,9 @@ func startMCPIn(t *testing.T, ctx context.Context, args ...string) *mcpRun {
 		for scanner.Scan() {
 			r.lines <- scanner.Text()
 		}
+		if err := scanner.Err(); err != nil {
+			t.Error(err)
+		}
 	}()
 	t.Cleanup(func() { _ = inWrite.Close() })
 	return r
