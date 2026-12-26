@@ -56,7 +56,9 @@ function RestoreDialog({ cluster, onClose }: { cluster: ClusterRef; onClose: () 
     setBusy(true);
     setError("");
     try {
-      setAnswer(await api.restoreSecrets(cluster.namespace, cluster.name, await spec.text(), { earlier, identity }));
+      setAnswer(
+        await api.restoreSecrets(cluster.namespace, cluster.name, { spec: await spec.text(), earlier, identity }),
+      );
     } catch (err) {
       if (err instanceof ApiError && err.status === httpEarlierCluster) {
         setEarlier(true);
@@ -67,6 +69,7 @@ function RestoreDialog({ cluster, onClose }: { cluster: ClusterRef; onClose: () 
       setBusy(false);
     }
   };
+  const takeKey = async (picked: File) => setIdentity(await picked.text());
   return (
     <Dialog
       title="Restore Secrets"
@@ -141,7 +144,7 @@ function RestoreDialog({ cluster, onClose }: { cluster: ClusterRef; onClose: () 
                   onChange={(e) => {
                     const picked = e.target.files?.[0];
                     if (picked !== undefined) {
-                      void picked.text().then(setIdentity);
+                      void takeKey(picked);
                     }
                   }}
                 />

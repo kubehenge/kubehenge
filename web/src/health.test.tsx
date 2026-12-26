@@ -718,7 +718,10 @@ describe("health page", () => {
 
   it("restores an unreadable key of an earlier cluster's spec with an offline key, after asking", async () => {
     const message = "Secret web.ingress-ca with the cluster's CA is unreadable";
-    let asked = false;
+    const answer = vi
+      .fn<() => { status?: number; body: unknown }>()
+      .mockReturnValueOnce({ status: 412, body: { error: "an earlier cluster" } })
+      .mockReturnValue({ body: { restored: [], skipped: ["Secret default/web-ca (refused)"] } });
     const calls = fakeServer({
       [healthPath]: {
         body: {
@@ -728,13 +731,7 @@ describe("health page", () => {
           ],
         },
       },
-      "POST /api/clusters/default/web/secrets": () => {
-        if (!asked) {
-          asked = true;
-          return { status: 412, body: { error: "an earlier cluster" } };
-        }
-        return { body: { restored: [], skipped: ["Secret default/web-ca (refused)"] } };
-      },
+      "POST /api/clusters/default/web/secrets": answer,
     });
     const user = userEvent.setup({ delay: null });
     render(<HealthView cluster={cluster} />);

@@ -605,8 +605,7 @@ export interface Api {
   restoreSecrets: (
     ns: string,
     name: string,
-    spec: string,
-    extra: { earlier: boolean; identity: string },
+    body: { spec: string; earlier: boolean; identity: string },
   ) => Promise<{ restored: string[]; skipped: string[] }>;
   /** clusterSpec downloads the cluster's spec as the backup target keeps it. */
   clusterSpec: (ns: string, name: string) => Promise<Blob>;
@@ -852,7 +851,7 @@ export const api: Api = {
     download("POST", "/api/appliance/export", { passphrase, exportPassphrase }),
   importManagement: (bundle, exportPassphrase) =>
     request("POST", "/api/appliance/import", { bundle, exportPassphrase }),
-  restoreSecrets: (ns, name, spec, extra) => request("POST", `${clusterPath(ns, name)}/secrets`, { spec, ...extra }),
+  restoreSecrets: (ns, name, body) => request("POST", `${clusterPath(ns, name)}/secrets`, body),
   clusterSpec: (ns, name) => download("GET", `${clusterPath(ns, name)}/spec`),
   upgrades: () => request("GET", "/api/appliance/upgrades"),
   upgrade: async (version) => {
