@@ -72,6 +72,7 @@ reading:
 		case err != nil && page.Continue == "":
 			return out, err //nolint:wrapcheck // the interface says it as the API server did
 		case err != nil:
+			ctrl.LoggerFrom(ctx).Info("the rest of the running pods were not read", "why", err.Error())
 			break reading
 		}
 		judged, err := restrictedCheck(pods.Items, exempt)
