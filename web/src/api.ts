@@ -852,8 +852,7 @@ export const api: Api = {
     download("POST", "/api/appliance/export", { passphrase, exportPassphrase }),
   importManagement: (bundle, exportPassphrase) =>
     request("POST", "/api/appliance/import", { bundle, exportPassphrase }),
-  restoreSecrets: (ns, name, spec, extra) =>
-    request("POST", `${clusterPath(ns, name)}/secrets`, { spec, ...extra }),
+  restoreSecrets: (ns, name, spec, extra) => request("POST", `${clusterPath(ns, name)}/secrets`, { spec, ...extra }),
   clusterSpec: (ns, name) => download("GET", `${clusterPath(ns, name)}/spec`),
   upgrades: () => request("GET", "/api/appliance/upgrades"),
   upgrade: async (version) => {

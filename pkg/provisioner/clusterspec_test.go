@@ -220,7 +220,7 @@ func TestClusterSpecObjectsFollowTheClusterAndNotALabel(t *testing.T) {
 	}
 }
 
-func TestALabelledSecretIsLeftOutOnlyWhereItsNameIsMadeOrAnothers(t *testing.T) {
+func TestALabelledSecretIsLeftOutOnlyWhereItsNameIsMadeOrInUse(t *testing.T) {
 	t.Parallel()
 	c := cluster()
 	other := func(name string) clusterv1.Cluster { return clusterv1.Cluster{Name: name, Namespace: "team-a"} }
