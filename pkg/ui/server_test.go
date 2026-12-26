@@ -128,6 +128,15 @@ func (f *fakeAccounts) CheckAccessControl(context.Context, *pve.Ticket) error {
 	return f.accessControlErr
 }
 
+func (f *fakeAccounts) OldAccessControl(context.Context, *pve.Ticket) []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.accessControlErr == nil {
+		return nil
+	}
+	return []string{f.accessControlErr.Error()}
+}
+
 func (f *fakeAccounts) CreateUpgrader(_ context.Context, t *pve.Ticket, u *pve.Upgrader) (string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()

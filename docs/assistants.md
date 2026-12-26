@@ -16,7 +16,7 @@ What the assistant reads goes to the company or computer that runs its model. De
 
 ## Before you start
 
-- **Proxmox VE.** Every node needs `libpve-access-control` 9.2.1 or newer. The Assistants page says what to update.
+- **Proxmox VE.** Keep `libpve-access-control` at 9.2.1 or newer. The Assistants page names an older node. Nothing is blocked.
 - **The address.** Signing in through the browser needs the appliance's [public address](upgrading.md#the-public-address). Without one, only keys work.
 - **The certificate.** The computer the assistant runs on must trust it ([below](#company-and-private-certificates)).
 
@@ -102,7 +102,7 @@ An allowed change also waits for you when:
 
 ### Keep one cluster read-only
 
-On the cluster's page, under **Assistants**, tick **Read only for assistants**. No assistant can then change it, roll a template out to it, or get its kubeconfig or boot log. It needs `VM.Allocate` on the cluster's pool. Lifting the mark asks you to sign in again. The mark is stored with the cluster, so a restored appliance still knows it.
+On the cluster's page, under **Assistants**, tick **Read only for assistants**. No assistant can then change it, roll a template out to it, or get its kubeconfig or boot log. It needs `VM.Allocate` on the cluster's pool. Lifting the mark needs a sign-in in the web interface. The mark is stored with the cluster, so a restored appliance still knows it.
 
 ## Secrets and logs
 
@@ -121,14 +121,16 @@ There are two ways to prove who the assistant is:
 - **Browser** (OAuth). You give the client only the address. It opens Kubehenge's consent page in your browser.
 - **API key.** The assistant sends a key with every request, as `Authorization: Bearer <key>`. Treat it like a password and never commit it to a repository.
 
-1. Sign in to Kubehenge with your Proxmox VE user and password or realm. A session signed in with an API token cannot connect one.
+1. Sign in to Kubehenge. With an API token, the assistant acts with that token.
 2. Open **Assistants** and choose **Connect an assistant…**.
 3. Choose the client, then **Browser** or **API key**.
-4. For a key: enter a name, choose what it may do and the end date, then **Create key**. The key shows once, so copy it now.
+4. For a key: check the name, choose what it may do, then **Create key**. The key shows once, so copy it now.
 5. Follow the steps the page shows, or your client's section below.
-6. For browser sign-in: on the consent page, choose what it may do and the end date, then **Allow**. Allow it only if you started it just now. Kubehenge cannot check which program is asking. **Answer goes to** should say **This computer**, unless you know why not.
+6. For browser sign-in: on the consent page, choose what it may do, then **Allow**. Allow it only if you started it just now. Kubehenge cannot check which program is asking. **Answer goes to** should say **This computer**, unless you know why not.
 
-An assistant ends on its end date, at most 90 days away. Allowing it or creating its key asks you to sign in again, unless you did in the last five minutes.
+With any change on **Allowed**, you also choose what happens when it deletes something: **At once**, **Wait 15 minutes, with Cancel** (recommended) or **Ask me**.
+
+An assistant has no end date unless you pick one. **End date** in its row changes it, and the key stays. **New key** replaces the key and keeps the name, switches and end date. If a browser sign-in ends, sign in again from the same client. The assistant keeps its switches.
 
 ### The key on your computer
 
@@ -192,9 +194,9 @@ Check the connection with `/mcp`. [Claude Code's MCP guide](https://code.claude.
 
 ### Claude Desktop and claude.ai
 
-A connector added by address in claude.ai or Claude Desktop connects from Anthropic's servers, even in the desktop app. It cannot reach an appliance on your private network. Browser sign-in from claude.ai is not supported.
+A connector added by address in claude.ai or Claude Desktop connects from Anthropic's servers, even in the desktop app. It cannot reach an appliance on your private network. For a public appliance, claude.ai signs in through the browser. So does ChatGPT, from OpenAI's servers.
 
-Use Claude Desktop with the [bridge](#the-bridge) and a key. claude.ai in a browser is not supported. Anthropic offers [MCP tunnels](https://platform.claude.com/docs/en/agents-and-tools/mcp-tunnels/overview) on its Enterprise plan. We have not tested them with Kubehenge. [Anthropic's connector guide](https://claude.com/docs/connectors/custom/remote-mcp).
+For a private appliance, use Claude Desktop with the [bridge](#the-bridge) and a key. Anthropic offers [MCP tunnels](https://platform.claude.com/docs/en/agents-and-tools/mcp-tunnels/overview) on its Enterprise plan. We have not tested them with Kubehenge. [Anthropic's connector guide](https://claude.com/docs/connectors/custom/remote-mcp).
 
 ### Codex CLI
 
@@ -219,9 +221,17 @@ bearer_token_env_var = "KUBEHENGE_KEY"
 
 ### Cursor
 
-Use a key. Browser sign-in from Cursor is not supported.
+Browser sign-in: put this in `~/.cursor/mcp.json`, restart Cursor and sign in from its MCP settings.
 
-Put this in `~/.cursor/mcp.json`:
+```json
+{
+  "mcpServers": {
+    "kubehenge": { "url": "https://kubehenge.example.org/mcp" }
+  }
+}
+```
+
+With a key:
 
 ```json
 {
@@ -360,7 +370,9 @@ On the **Assistants** page:
 | All of yours | **Stop my assistants** |
 | Everybody's, as an administrator | **Stop every assistant** |
 
-Confirm with **Stop**. It acts at once. The assistant's key or sign-in stops working, and what waits or is delayed is cancelled. To use it again, connect it again.
+Confirm with **Stop**. It acts at once. The assistant's key or sign-in stops working, and what waits or is delayed is cancelled. It stays in the list, off. **Start** switches it on again with the same key.
+
+**Remove** takes it off the list for good. Kubehenge deletes its API token in Proxmox VE, at the latest when its owner next signs in.
 
 If the interface is down, delete its API token in Proxmox VE, under **Datacenter**, **Permissions**, **API Tokens**. The token's name starts with `kubehenge-mcp-`, and its comment names the assistant.
 
@@ -388,14 +400,14 @@ A change cut off by a restart shows **Unknown** and is never repeated. Check the
 | The client cannot reach the server | Open the appliance's address in a browser on the same computer. Web assistants cannot reach a private network. |
 | `403` | Use the address the Assistants page shows. A reverse proxy has to pass the `Host` header on unchanged ([more](architecture.md#behind-a-reverse-proxy)). |
 | No **Browser** choice, or **Set a public https address** | Set the [public address](upgrading.md#the-public-address), or use a key. |
-| `401`, or sign-in asked again | The key or sign-in has ended, was stopped, or is wrong. A sign-in unused for 30 days ends too. Connect again. |
+| `401`, or sign-in asked again | The key is wrong, or the assistant has ended, was stopped or was removed. Check the Assistants page. |
 | `503` | The appliance is upgrading, or Proxmox VE does not answer or its nodes disagree. Try again later. |
-| **libpve-access-control is too old** | Update every Proxmox VE node. |
 | **Upgrade the management cluster** | [Upgrade it](upgrading.md#the-management-cluster). |
 | An action is missing | Its switch is off. Switch it on, then reconnect the client. |
 | A change is refused at once | You lack the Proxmox VE right, the switch is off, the cluster is read only for assistants, or another change already waits. The message says which. |
-| A long job is refused | The assistant ends within hours. Connect again. |
-| **Every assistant ended** | The appliance's record of them was lost or is older than expected, for example after a restore. Connect again, and delete the **Left-over tokens** the page lists in Proxmox VE. |
+| A long job is refused | The assistant ends within hours. Move its **End date**. |
+| **Restored from a backup. Check this list.** | The assistants and their settings are as they were in the backup. Stop or remove any you no longer want. |
+| **Every assistant ended** | The appliance's record of them could not be read. Connect again. |
 
 A failed change may have partly happened. Check the cluster's state before you try it again.
 

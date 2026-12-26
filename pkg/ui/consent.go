@@ -5,9 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
-	"time"
 
-	"github.com/kubehenge/kubehenge/pkg/assist"
 	"github.com/kubehenge/kubehenge/pkg/oauth"
 )
 
@@ -23,10 +21,12 @@ func (s *Server) serveOAuth(w http.ResponseWriter, r *http.Request) {
 }
 
 type consentView struct {
-	Client   string    `json:"client"`
-	Redirect string    `json:"redirect"`
-	Onward   string    `json:"onward"`
-	Ends     time.Time `json:"ends"`
+	Client   string `json:"client"`
+	Redirect string `json:"redirect"`
+	Onward   string `json:"onward"`
+	// Again names the assistant this sign-in goes back to.
+	Again         string `json:"again,omitempty"`
+	ForbidAllowed bool   `json:"forbidAllowed"`
 }
 
 func (s *Server) pendingConsent(w http.ResponseWriter, r *http.Request, u user) {
@@ -39,12 +39,16 @@ func (s *Server) pendingConsent(w http.ResponseWriter, r *http.Request, u user) 
 		s.consentError(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, consentView{
-		Client: req.Name, Redirect: req.Host, Onward: req.Onward, Ends: s.now().Add(assist.GrantMaxAge).UTC(),
-	})
+	v := consentView{Client: req.Name, Redirect: req.Host, Onward: req.Onward, ForbidAllowed: s.noAllowed(r.Context())}
+	if s.grants != nil {
+		if again, err := s.signedOutOf(r.Context(), person(u), req.ClientID, req.Name); err == nil && again != nil {
+			v.Again = again.Name
+		}
+	}
+	writeJSON(w, http.StatusOK, v)
 }
 
-// decideConsent allows or denies a waiting request. Denying needs no fresh sign-in.
+// decideConsent allows or denies a waiting request.
 func (s *Server) decideConsent(w http.ResponseWriter, r *http.Request, u user) {
 	var req struct {
 		Allow bool `json:"allow"`
@@ -60,9 +64,6 @@ func (s *Server) decideConsent(w http.ResponseWriter, r *http.Request, u user) {
 	id, ctx := r.PathValue("id"), r.Context()
 	var answer json.RawMessage
 	if req.Allow {
-		if !s.fresh(w, u) {
-			return
-		}
 		if why := s.oauthStopped(); why != "" {
 			s.assistantError(w, r, conflict(why))
 			return

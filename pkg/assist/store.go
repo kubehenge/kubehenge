@@ -3,6 +3,7 @@ package assist
 import (
 	"context"
 	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -22,6 +23,7 @@ const (
 	counterTimeout = 10 * time.Second
 	// retryPause keeps a dead disk or management cluster from being tried by every call.
 	retryPause = 30 * time.Second
+	markBytes  = 4
 )
 
 // grantsSealing binds the sealed file to its use, so that no other sealed value opens as it.
@@ -30,6 +32,10 @@ var grantsSealing = []byte("kubehenge assistant grants")
 // ErrCounter says that the change is on disk but its counter was not kept elsewhere. A change that
 // was not written never answers it.
 var ErrCounter = errors.New("the grants' counter was not kept")
+
+// ErrUnchecked keeps a stored change from running while a restored file could not be told from a
+// current one, so that none runs twice.
+var ErrUnchecked = errors.New("the change waits until the management cluster answers")
 
 // Counter keeps the sealed file's counter somewhere a restore of the appliance does not reach.
 type Counter interface {
@@ -40,7 +46,7 @@ type Counter interface {
 	Keep(ctx context.Context, n uint64) error
 }
 
-// Lost says when and why every grant was ended.
+// Lost says when and why the grants could not be read.
 type Lost struct {
 	At  time.Time `json:"at"`
 	Why string    `json:"why"`
@@ -52,6 +58,10 @@ type contents struct {
 	Grants  []*record `json:"grants"`
 	// Requests are the changes assistants asked for.
 	Requests []*Request `json:"requests,omitempty"`
+	// Unchecked is the counter of a file not yet held against the kept one.
+	Unchecked *uint64 `json:"unchecked,omitempty"`
+	// Restored are the people still to be told that the grants came from a backup.
+	Restored []string `json:"restored,omitempty"`
 	// Backups are each cluster's backup settings as last seen, by the cluster's UID.
 	Backups map[string]*backupsSeen `json:"backups,omitempty"`
 }
@@ -70,20 +80,19 @@ type Store struct {
 	unsaved   bool
 	uncounted bool
 	failed    time.Time
-	dropped   []Dropped
 	changed   chan struct{}
 	began     map[string]time.Time
 }
 
-// NewStore keeps the grants in dir and their key in keyDir, a volume that backups leave out. It
+// NewStore keeps the grants and their key in dir, so that a backup of the appliance holds both. It
 // reads them on first use, and again on the next one while that fails.
-func NewStore(dir, keyDir string, counter Counter) (*Store, error) {
-	if dir == "" || keyDir == "" || counter == nil {
-		return nil, errors.New("assistants need the appliance, its key volume and a counter")
+func NewStore(dir string, counter Counter) (*Store, error) {
+	if dir == "" || counter == nil {
+		return nil, errors.New("assistants need the appliance and a counter")
 	}
 	return &Store{
 		file:    filepath.Join(dir, "assistants.sealed"),
-		keyFile: filepath.Join(keyDir, "assistants.key"),
+		keyFile: filepath.Join(dir, "assistants.key"),
 		counter: counter,
 		now:     time.Now,
 	}, nil
@@ -92,7 +101,28 @@ func NewStore(dir, keyDir string, counter Counter) (*Store, error) {
 // SetClock replaces the system's clock.
 func (s *Store) SetClock(now func() time.Time) { s.now = now }
 
-// Lost is the last time every grant was ended, nil when never or once a new grant was made.
+// SeeRestored says, once for each person, that the grants came from a backup.
+func (s *Store) SeeRestored(ctx context.Context, person string) (bool, error) {
+	restored := false
+	err := s.use(ctx, func(c *contents) bool {
+		i := slices.Index(c.Restored, person)
+		if i < 0 {
+			return false
+		}
+		c.Restored, restored = slices.Delete(c.Restored, i, i+1), true
+		return true
+	})
+	return restored, err
+}
+
+// Mark tells the Proxmox VE tokens of this store's grants from those of another appliance.
+func (s *Store) Mark(ctx context.Context) (string, error) {
+	var mark string
+	err := s.read(ctx, func(*contents) { mark = hex.EncodeToString(hashOf(string(s.key))[:markBytes]) })
+	return mark, err
+}
+
+// Lost is the last time the grants could not be read, nil when never or once a new grant was made.
 func (s *Store) Lost(ctx context.Context) (*Lost, error) {
 	var lost *Lost
 	err := s.read(ctx, func(c *contents) {
@@ -153,6 +183,9 @@ func (s *Store) change(ctx context.Context, edit func(*contents) (effect, error)
 	if err != nil || did == unchanged && !s.unsaved {
 		return err
 	}
+	if next.Unchecked != nil && s.state.runsStored(&next) {
+		return ErrUnchecked
+	}
 	next.Counter++
 	if err := s.write(&next); err != nil {
 		s.failed = s.now()
@@ -180,15 +213,27 @@ func (s *Store) load(ctx context.Context) error {
 	return nil
 }
 
-// start reads the file and holds it against the counter. The file is written before the counter, so
-// one that is ahead is from a crash between the two, and one that is behind was restored.
-func (s *Store) start(ctx context.Context) error {
+// runsStored says whether next starts a change that was stored as waiting.
+func (c *contents) runsStored(next *contents) bool {
+	return slices.ContainsFunc(next.Requests, func(r *Request) bool {
+		before := c.request(r.ID)
+		return r.State == Acting && before != nil && before.State != Acting
+	})
+}
+
+func (s *Store) kept(ctx context.Context) (uint64, error) {
 	bounded, cancel := context.WithTimeout(ctx, counterTimeout)
 	defer cancel()
-	kept, err := s.counter.Kept(bounded)
+	n, err := s.counter.Kept(bounded)
 	if err != nil {
-		return fmt.Errorf("reading the grants' counter: %w", err)
+		return 0, fmt.Errorf("reading the grants' counter: %w", err)
 	}
+	return n, nil
+}
+
+// start reads the file and holds it against the counter. An unread counter stops no grant.
+func (s *Store) start(ctx context.Context) error {
+	kept, unread := s.kept(ctx)
 	c, why, err := s.fromDisk(kept)
 	if err != nil {
 		return err
@@ -198,6 +243,9 @@ func (s *Store) start(ctx context.Context) error {
 		if err := s.write(c); err != nil {
 			return err
 		}
+	} else if c.Unchecked == nil {
+		disk := c.Counter
+		c.Unchecked = &disk
 	}
 	s.state = c
 	// What was acting when the process ended may or may not have happened, so it is never repeated.
@@ -212,19 +260,50 @@ func (s *Store) start(ctx context.Context) error {
 		}
 		s.unsaved = true
 	}
+	if unread != nil {
+		s.unsaved, s.failed = true, s.now()
+		return nil
+	}
+	s.check(kept)
 	if c.Counter > kept {
 		_ = s.keep(ctx) // retry tries it again
 	}
 	return nil
 }
 
+// check holds the file as read against the kept counter. The file is written before the counter, so
+// one that is ahead is from a crash between the two, and one that is behind was restored.
+func (s *Store) check(kept uint64) {
+	c := s.state
+	if c.Unchecked == nil {
+		return
+	}
+	disk := *c.Unchecked
+	c.Unchecked = nil
+	if kept <= disk {
+		return
+	}
+	now := s.now()
+	// A change that waits in the older file may have run since.
+	c.cancel(func(*Request) bool { return true }, "the appliance was restored", now)
+	for _, r := range c.Grants {
+		if !slices.Contains(c.Restored, r.Person) {
+			c.Restored = append(c.Restored, r.Person)
+		}
+	}
+	if len(c.Grants) == 0 && disk == 0 {
+		c.Lost = &Lost{At: now, Why: "missing"}
+	}
+	c.Counter = max(c.Counter, kept) + 1
+	s.unsaved = true
+}
+
 func (s *Store) expire() {
 	now := s.now()
 	s.state.Grants = slices.DeleteFunc(s.state.Grants, func(r *record) bool {
-		if now.Before(r.Ends) {
+		if r.Ends.IsZero() || now.Before(r.Ends) {
 			return false
 		}
-		s.dropped = append(s.dropped, Dropped{Grant: r.clone(), PVEToken: string(r.PVE)})
 		s.unsaved = true
 		s.state.cancel(func(q *Request) bool { return q.Grant == r.ID }, "the assistant's access ended", now)
 		return true
@@ -258,11 +337,20 @@ func (s *Store) trim(now time.Time) {
 }
 
 func (s *Store) retry(ctx context.Context) {
-	if !s.unsaved && !s.uncounted {
+	if !s.unsaved && !s.uncounted && s.state.Unchecked == nil {
 		return
 	}
 	if since := s.now().Sub(s.failed); since >= 0 && since < retryPause {
 		return
+	}
+	if s.state.Unchecked != nil {
+		kept, err := s.kept(ctx)
+		if err != nil {
+			s.failed = s.now()
+			return
+		}
+		s.check(kept)
+		s.unsaved = true
 	}
 	if s.unsaved {
 		if err := s.write(s.state); err != nil {
@@ -293,8 +381,8 @@ func (s *Store) fromDisk(kept uint64) (*contents, string, error) {
 	default:
 		if opened, err := open(key, sealed); err != nil {
 			why = "does not open"
-		} else if c = opened; c.Counter < kept {
-			why = "older than its counter"
+		} else {
+			c = opened
 		}
 	}
 	if len(key) != seal.KeySize {
@@ -322,6 +410,10 @@ func readIfThere(path string) ([]byte, error) {
 
 // keep outlives the request that made the change, whose file is already written.
 func (s *Store) keep(ctx context.Context) error {
+	if s.state.Unchecked != nil {
+		s.uncounted = true
+		return nil
+	}
 	bounded, cancel := context.WithTimeout(context.WithoutCancel(ctx), counterTimeout)
 	defer cancel()
 	err := s.counter.Keep(bounded, s.state.Counter)

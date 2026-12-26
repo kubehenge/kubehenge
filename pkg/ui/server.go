@@ -286,6 +286,8 @@ type Server struct {
 	// grants and oauth are nil without the appliance's key volume.
 	grants *assist.Store
 	oauth  *oauth.Server
+	// making holds a new grant's Proxmox VE token back from the sweep until the grant holds it.
+	making sync.Mutex
 }
 
 const (

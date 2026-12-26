@@ -201,7 +201,7 @@ func (s *Store) Submit(ctx context.Context, n *Request) (Request, bool, error) {
 	added := false
 	err := s.change(ctx, func(c *contents) (effect, error) {
 		g := c.find(r.Grant)
-		if g == nil {
+		if g == nil || g.Stopped {
 			return unchanged, ErrNoGrant
 		}
 		r.ID, r.Person, r.Assistant, r.Created = id, g.Person, g.Name, now

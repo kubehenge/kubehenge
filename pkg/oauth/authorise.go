@@ -1,6 +1,7 @@
 package oauth
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -35,8 +36,10 @@ type pending struct {
 	redirect  string
 	state     string
 	challenge string
-	expires   time.Time
-	from      string
+	// issuer is the address the client asked at, which the answer names.
+	issuer  string
+	expires time.Time
+	from    string
 	// viewer is the user who saw it first, who alone may decide it.
 	viewer   string
 	deciding bool
@@ -53,8 +56,9 @@ type code struct {
 
 // Request is what the consent page shows.
 type Request struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
+	ID       string `json:"id"`
+	ClientID string `json:"-"`
+	Name     string `json:"name"`
 	// Host is where the answer goes.
 	Host string `json:"host"`
 	// Onward is where that host passes the answer on to, if it does.
@@ -73,7 +77,7 @@ func (s *Server) Pending(id, viewer string) (Request, error) {
 	p.viewer = viewer
 	// The address was parsed when the request was checked.
 	u, _ := url.Parse(p.redirect)
-	shown := Request{ID: id, Name: p.name, Host: u.Host, Loopback: loopback(u.Hostname())}
+	shown := Request{ID: id, ClientID: p.clientID, Name: p.name, Host: u.Host, Loopback: loopback(u.Hostname())}
 	if to, _ := passedOn(p.redirect, p.state); to != nil {
 		shown.Onward, shown.Loopback = to.Scheme+"://"+to.Host, loopback(strings.ToLower(to.Hostname()))
 	}
@@ -83,7 +87,7 @@ func (s *Server) Pending(id, viewer string) (Request, error) {
 // passedOn is the address in state that vscode.dev sends the answer on to, and nil for a loopback
 // redirect. It reports false for a state that is not such an address.
 func passedOn(redirect, state string) (*url.URL, bool) {
-	if u, ok := redirectURL(redirect); !ok || u.Scheme == schemeHTTP {
+	if u, ok := redirectURL(redirect); !ok || u.Scheme == schemeHTTP || knownClients[redirect] != "" {
 		return nil, true
 	}
 	to, err := url.Parse(state)
@@ -111,7 +115,7 @@ func (s *Server) Finish(ctx context.Context, id, viewer string, allow bool, answ
 	}()
 	if !allow {
 		decided = true
-		return s.answer(p.redirect, p.state, url.Values{keyError: {"access_denied"}}), nil
+		return redirected(p, url.Values{keyError: {"access_denied"}}), nil
 	}
 	if !s.ready(ctx) {
 		return "", ErrUnavailable
@@ -132,7 +136,7 @@ func (s *Server) Finish(ctx context.Context, id, viewer string, allow bool, answ
 	s.codes[hash(secret)] = &code{
 		clientID: p.clientID, redirect: p.redirect, challenge: p.challenge, grant: grant, made: s.config.Now(),
 	}
-	return s.answer(p.redirect, p.state, url.Values{paramCode: {secret}}), nil
+	return redirected(p, url.Values{paramCode: {secret}}), nil
 }
 
 // Tidy ends the grants that never got their tokens. The appliance runs it at start and every minute.
@@ -145,8 +149,9 @@ func (s *Server) Tidy(ctx context.Context) {
 	s.sweep(ctx)
 }
 
-// sweep ends the grants of codes that ran out unused, and tries again next time where that fails.
-// The store finds those whose code a restart lost. A used code is kept for as long as its grant can live, to notice a second use. s.consume is held.
+// sweep ends the new grants of codes that ran out unused, and tries again next time where that
+// fails. The store finds those whose code a restart lost. A used code is kept for as long as an
+// access token lives, to notice a second use. s.consume is held.
 func (s *Server) sweep(ctx context.Context) {
 	s.mu.Lock()
 	codes := maps.Clone(s.codes)
@@ -156,11 +161,11 @@ func (s *Server) sweep(ctx context.Context) {
 		slog.ErrorContext(ctx, "OAuth grant store", keyError, err)
 	}
 	for key, c := range codes {
-		if age := now.Sub(c.made); age < codeLifetime || (c.used && age < grantLifetime) {
+		if age := now.Sub(c.made); age < codeLifetime || (c.used && age < accessLifetime) {
 			continue
 		}
 		if !c.used {
-			if err := s.config.Store.End(ctx, c.grant); err != nil && !errors.Is(err, ErrNoGrant) {
+			if err := s.endNew(ctx, c.grant); err != nil && !errors.Is(err, ErrNoGrant) {
 				slog.ErrorContext(ctx, "OAuth grant store", keyError, err)
 				continue
 			}
@@ -169,6 +174,18 @@ func (s *Server) sweep(ctx context.Context) {
 		delete(s.codes, key)
 		s.mu.Unlock()
 	}
+}
+
+// endNew ends a grant that never had tokens. One signed in to anew stays.
+func (s *Server) endNew(ctx context.Context, id string) error {
+	g, err := s.config.Store.Grant(ctx, id)
+	if err == nil && g.Tokens.Client == "" {
+		err = s.config.Store.End(ctx, id)
+	}
+	if err != nil {
+		return fmt.Errorf("end the grant: %w", err)
+	}
+	return nil
 }
 
 // authorise checks an authorisation request and sends the browser to the consent page. Nothing is
@@ -200,26 +217,33 @@ func (s *Server) authorise(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid_request: state is not an address", http.StatusBadRequest)
 		return
 	}
-	failure := s.checkAuthorisation(q)
+	p := &pending{
+		clientID: q.Get(paramClient), name: cmp.Or(knownClients[redirect], reg.Name), redirect: redirect, state: state,
+		challenge: q.Get("code_challenge"), from: s.config.Address(r), issuer: s.issuerFor(r),
+	}
+	failure := checkAuthorisation(q, p.issuer)
 	var id string
 	if failure == "" {
-		id = s.keep(&pending{
-			clientID: q.Get(paramClient), name: reg.Name, redirect: redirect, state: state,
-			challenge: q.Get("code_challenge"), from: s.config.Address(r),
-		})
-		if id == "" {
+		if id = s.keep(p); id == "" {
 			failure = errUnavailable
 		}
 	}
 	if failure != "" {
-		http.Redirect(w, r, s.answer(redirect, state, url.Values{keyError: {failure}}), http.StatusFound) //nolint:gosec // a registered address
+		params := url.Values{keyError: {failure}}
+		if failure == errTarget {
+			params.Set("error_description", useAddress(p.issuer))
+		}
+		http.Redirect(w, r, redirected(p, params), http.StatusFound) //nolint:gosec // a registered address
 		return
 	}
-	http.Redirect(w, r, s.issuer()+ConsentPath+"?request="+id, http.StatusFound)
+	http.Redirect(w, r, p.issuer+ConsentPath+"?request="+id, http.StatusFound)
 }
 
+// useAddress is what a refused address is told.
+func useAddress(issuer string) string { return "use " + issuer + resourcePath }
+
 // checkAuthorisation returns the error code of a request whose client and address hold, or "".
-func (s *Server) checkAuthorisation(q url.Values) string {
+func checkAuthorisation(q url.Values, issuer string) string {
 	for name, values := range q {
 		if len(values) > 1 && name != paramResource {
 			return errRequest
@@ -232,7 +256,7 @@ func (s *Server) checkAuthorisation(q url.Values) string {
 		return "unsupported_response_type"
 	case q.Get("code_challenge_method") != "S256" || !validChallenge(q.Get("code_challenge")):
 		return errRequest
-	case !s.ourResource(q):
+	case !ourResource(q, issuer):
 		return errTarget
 	default:
 		return ""
@@ -245,7 +269,7 @@ func validChallenge(challenge string) bool {
 }
 
 // ourResource checks the resource parameter (RFC 8707). Without one the tokens are for /mcp.
-func (s *Server) ourResource(q url.Values) bool {
+func ourResource(q url.Values, address string) bool {
 	values, given := q[paramResource]
 	if !given {
 		return true
@@ -259,7 +283,7 @@ func (s *Server) ourResource(q url.Values) bool {
 	}
 	// The MCP specification asks to accept a scheme and host in capitals.
 	u.Host = strings.ToLower(u.Host)
-	issuer, err := url.Parse(s.issuer())
+	issuer, err := url.Parse(address)
 	if err != nil {
 		return false
 	}
@@ -304,17 +328,17 @@ func (s *Server) drop(match func(*pending) bool) bool {
 	return oldest != ""
 }
 
-// answer is the client's address with the authorisation response, which names the issuer (RFC 9207).
-func (s *Server) answer(redirect, state string, params url.Values) string {
+// redirected is the client's address with the authorisation response, which names the issuer (RFC 9207).
+func redirected(p *pending, params url.Values) string {
 	// The address was parsed when the request was checked.
-	u, _ := url.Parse(redirect)
+	u, _ := url.Parse(p.redirect)
 	query := u.Query()
 	query.Del(paramCode)
 	query.Del(paramState)
 	maps.Copy(query, params)
-	query.Set("iss", s.issuer())
-	if state != "" {
-		query.Set(paramState, state)
+	query.Set("iss", p.issuer)
+	if p.state != "" {
+		query.Set(paramState, p.state)
 	}
 	u.RawQuery = query.Encode()
 	return u.String()

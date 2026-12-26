@@ -103,6 +103,18 @@ func (m *store) End(_ context.Context, id string) error {
 	return nil
 }
 
+// signedOut reports whether every grant stays, without tokens.
+func (m *store) signedOut() bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, g := range m.grants {
+		if g.Tokens.Refresh != "" || g.Tokens.Access != "" {
+			return false
+		}
+	}
+	return len(m.grants) > 0
+}
+
 func (m *store) live() bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -547,7 +559,7 @@ func TestVSCodeConsentShowsTheOnwardAddress(t *testing.T) {
 		q := authorisation(client, redirect)
 		q.Set("state", state)
 		id := location(t, r.authorise(q).Header().Get("Location")).Get("request")
-		want.ID, want.Name, want.Host = id, "Test", "vscode.dev"
+		want.ID, want.ClientID, want.Name, want.Host = id, client, "Test", "vscode.dev"
 		if shown, err := r.s.Pending(id, "me@pve"); err != nil || shown != want {
 			t.Errorf("%s: %+v %v", state, shown, err)
 		}
@@ -639,7 +651,7 @@ func TestPendingRequests(t *testing.T) {
 	client := r.register(callback)
 	id := r.requestID(client, callback)
 	shown, err := r.s.Pending(id, "me@pve")
-	if err != nil || shown != (Request{ID: id, Name: "Test", Host: "127.0.0.1:1234", Loopback: true}) {
+	if err != nil || shown != (Request{ID: id, ClientID: client, Name: "Test", Host: "127.0.0.1:1234", Loopback: true}) {
 		t.Fatalf("%+v %v", shown, err)
 	}
 	if _, err = r.s.Pending(id, "you@pve"); !errors.Is(err, ErrNoRequest) {
@@ -690,7 +702,7 @@ func TestTokenRefusals(t *testing.T) {
 	r.wantError(r.post(tokenPath, exchange), http.StatusBadRequest, "invalid_grant")
 }
 
-func TestCodeUsedAgainEndsTheGrant(t *testing.T) {
+func TestCodeUsedAgainSignsOut(t *testing.T) {
 	t.Parallel()
 	r := newRig(t)
 	exchange := r.consent(r.register(callback), callback)
@@ -698,8 +710,8 @@ func TestCodeUsedAgainEndsTheGrant(t *testing.T) {
 		t.Fatal(w.Body)
 	}
 	r.wantError(r.post(tokenPath, exchange), http.StatusBadRequest, "invalid_grant")
-	if r.store.live() {
-		t.Error("the grant lives on")
+	if !r.store.signedOut() {
+		t.Error("not signed out")
 	}
 }
 
@@ -728,7 +740,7 @@ func TestUnexchangedCodeEndsItsGrant(t *testing.T) {
 	}
 }
 
-func TestCodeUsedAgainAfterItRanOutEndsTheGrant(t *testing.T) {
+func TestCodeUsedAgainAfterItRanOutSignsOut(t *testing.T) {
 	t.Parallel()
 	r := newRig(t)
 	client := r.register(callback)
@@ -736,10 +748,10 @@ func TestCodeUsedAgainAfterItRanOutEndsTheGrant(t *testing.T) {
 	if w := r.post(tokenPath, exchange); w.Code != http.StatusOK {
 		t.Fatal(w.Body)
 	}
-	r.now = r.now.Add(time.Hour)
+	r.now = r.now.Add(2 * codeLifetime)
 	r.wantError(r.post(tokenPath, exchange), http.StatusBadRequest, "invalid_grant")
-	if r.store.live() {
-		t.Error("the grant lives on")
+	if !r.store.signedOut() {
+		t.Error("not signed out")
 	}
 }
 
@@ -809,8 +821,8 @@ func TestRefreshReuse(t *testing.T) {
 	}
 	r.now = r.now.Add(time.Second)
 	r.wantError(r.post(tokenPath, first), http.StatusBadRequest, "invalid_grant")
-	if r.store.live() {
-		t.Error("the grant lives on")
+	if !r.store.signedOut() {
+		t.Error("not signed out")
 	}
 
 	client, tokens = r.signIn()
@@ -818,8 +830,8 @@ func TestRefreshReuse(t *testing.T) {
 	next := decode(t, r.post(tokenPath, first))
 	r.post(tokenPath, refreshForm(client, text(next, "refresh_token")))
 	r.wantError(r.post(tokenPath, first), http.StatusBadRequest, "invalid_grant")
-	if r.store.live() {
-		t.Error("the token before last left the grant alive")
+	if !r.store.signedOut() {
+		t.Error("the token before last left the tokens alive")
 	}
 }
 
@@ -829,29 +841,13 @@ func TestLifetimes(t *testing.T) {
 	client, tokens := r.signIn()
 	r.now = r.now.Add(accessLifetime)
 	r.wantAccess(text(tokens, "access_token"), ErrInvalidToken)
-	r.now = r.now.Add(refreshIdle)
-	r.wantError(r.post(tokenPath, refreshForm(client, text(tokens, "refresh_token"))), http.StatusBadRequest, "invalid_grant")
-	if r.store.live() {
-		t.Error("the idle grant lives on")
-	}
-
-	r = newRig(t)
-	client, tokens = r.signIn()
-	for range 3 {
-		r.now = r.now.Add(refreshIdle - time.Hour)
-		w := r.post(tokenPath, refreshForm(client, text(tokens, "refresh_token")))
-		if w.Code != http.StatusOK {
-			t.Fatal(w.Body)
-		}
-		tokens = decode(t, w)
-	}
-	r.now = r.now.Add(3*time.Hour - time.Minute)
+	r.now = r.now.Add(200 * 24 * time.Hour)
 	w := r.post(tokenPath, refreshForm(client, text(tokens, "refresh_token")))
-	if w.Code != http.StatusOK || decode(t, w)["expires_in"] != 60.0 {
-		t.Fatalf("near 90 days: %d %s", w.Code, w.Body)
+	if w.Code != http.StatusOK {
+		t.Fatalf("unused for 200 days: %d %s", w.Code, w.Body)
 	}
 	tokens = decode(t, w)
-	r.now = r.now.Add(time.Minute)
+	r.now = r.store.ends
 	r.wantAccess(text(tokens, "access_token"), ErrInvalidToken)
 	r.wantError(r.post(tokenPath, refreshForm(client, text(tokens, "refresh_token"))), http.StatusBadRequest, "invalid_grant")
 }

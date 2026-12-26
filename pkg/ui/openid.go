@@ -159,6 +159,7 @@ func (s *Server) openIDCallback(w http.ResponseWriter, r *http.Request) {
 	}
 	s.sessions.end(w, r)
 	s.sessions.start(w, ticket, nil, false)
+	s.sweepSoon(r.Context(), ticket)
 	s.Log.InfoContext(r.Context(), "signed in", "user", ticket.Username, "address", clientAddress(r), "via", "openid")
 	http.Redirect(w, r, to, http.StatusSeeOther)
 }

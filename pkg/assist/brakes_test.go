@@ -77,7 +77,7 @@ func TestRaisingASwitchAgainKeepsTheBrakes(t *testing.T) {
 	s := f.open(t)
 	g, _, err := s.Add(t.Context(), &NewGrant{
 		Person: "a@pve", Name: "laptop", Made: ByKey, PVEToken: "u@pve!t=secret",
-		Switches: map[string]State{actionDelete: Allowed}, Ends: f.clock.Add(GrantMaxAge),
+		Switches: map[string]State{actionDelete: Allowed}, Ends: f.clock.Add(grantLife),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -115,8 +115,8 @@ func TestStoppingStandsInMemoryWhenTheStoreCannotBeWritten(t *testing.T) {
 	if _, err := s.StopAll(t.Context(), "a@pve"); err == nil {
 		t.Fatal("the failed write is not told")
 	}
-	if count(t, s) != 0 || stateOf(t, s, q.ID) != Cancelled {
-		t.Fatal("it did not stop", count(t, s), stateOf(t, s, q.ID))
+	if got, err := s.Grant(t.Context(), g.ID); err != nil || !got.Stopped || stateOf(t, s, q.ID) != Cancelled {
+		t.Fatal("it did not stop", err, stateOf(t, s, q.ID))
 	}
 }
 
@@ -153,7 +153,7 @@ func TestOnlyAllowedThatEndsShowsWhen(t *testing.T) {
 	f := newFixture(t)
 	g, _, err := f.open(t).Add(t.Context(), &NewGrant{
 		Person: "a@pve", Name: "laptop", Made: ByKey, PVEToken: "u@pve!t=secret",
-		Switches: map[string]State{"add_nodes": Allowed, actionDelete: Allowed}, Ends: f.clock.Add(GrantMaxAge),
+		Switches: map[string]State{"add_nodes": Allowed, actionDelete: Allowed}, Ends: f.clock.Add(grantLife),
 	})
 	if err != nil {
 		t.Fatal(err)

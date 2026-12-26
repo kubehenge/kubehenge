@@ -138,6 +138,7 @@ func (s *Server) signIn(w http.ResponseWriter, r *http.Request) {
 	}
 	if ticket != nil {
 		sess := s.sessions.start(w, ticket, nil, cli)
+		s.sweepSoon(r.Context(), ticket)
 		s.Log.InfoContext(r.Context(), "signed in", "user", ticket.Username, "address", clientAddress(r))
 		writeJSON(w, http.StatusOK, s.signedInView(r.Context(), ticket.Username, sess))
 		return
@@ -259,6 +260,7 @@ func (s *Server) secondFactor(w http.ResponseWriter, r *http.Request) {
 	}
 	s.sessions.end(w, r)
 	next := s.sessions.start(w, ticket, nil, sess.cli)
+	s.sweepSoon(r.Context(), ticket)
 	s.Log.InfoContext(r.Context(), "signed in", "user", ticket.Username, "address", clientAddress(r), "secondFactor", req.Kind)
 	writeJSON(w, http.StatusOK, s.signedInView(r.Context(), ticket.Username, next))
 }

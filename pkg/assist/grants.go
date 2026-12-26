@@ -24,16 +24,24 @@ const (
 	ByOAuth Made = "oauth"
 )
 
-const (
-	// GrantMaxAge is the longest a grant lasts.
-	GrantMaxAge = 90 * 24 * time.Hour
-	secretBytes = 32
-)
+const secretBytes = 32
 
 var (
 	// ErrNoGrant says that no live grant answers to what was given.
 	ErrNoGrant = errors.New("no such grant")
 	ErrSwitch  = errors.New("no such switch or state")
+	// ErrEnds says that the end date has passed.
+	ErrEnds = errors.New("the end date has passed")
+)
+
+// Loss is when an allowed change that loses something runs.
+type Loss string
+
+// When an allowed change that loses something runs.
+const (
+	LossNow  Loss = "now"
+	LossWait Loss = "wait"
+	LossAsk  Loss = "ask"
 )
 
 // Grant is what one person lets one assistant do.
@@ -49,9 +57,13 @@ type Grant struct {
 	Switches map[string]State `json:"switches"`
 	// AllowedAt says when each switch was last set to allowed.
 	AllowedAt map[string]time.Time `json:"allowedAt"`
+	Loss      Loss                 `json:"loss,omitempty"`
 	Created   time.Time            `json:"created"`
-	Ends      time.Time            `json:"ends"`
-	LastUse   time.Time            `json:"lastUse"`
+	// Ends is zero for a grant without an end date.
+	Ends    time.Time `json:"ends,omitzero"`
+	LastUse time.Time `json:"lastUse"`
+	// Stopped keeps the grant but lets nothing through until it is started.
+	Stopped bool `json:"stopped,omitempty"`
 }
 
 // NewGrant is what a person chose when connecting an assistant.
@@ -63,14 +75,8 @@ type NewGrant struct {
 	// PVEToken is the Proxmox VE API token the assistant's calls run with.
 	PVEToken string
 	Switches map[string]State
+	Loss     Loss
 	Ends     time.Time
-}
-
-// Dropped is a grant past its end date, whose Proxmox VE token is still to be deleted.
-type Dropped struct {
-	Grant
-
-	PVEToken string
 }
 
 type record struct {
@@ -108,14 +114,7 @@ func (c *contents) find(id string) *record {
 	return nil
 }
 
-// Dropped returns the grants dropped at their end date, each once. A restart forgets them.
-func (s *Store) Dropped(ctx context.Context) ([]Dropped, error) {
-	var all []Dropped
-	err := s.read(ctx, func(*contents) { all, s.dropped = s.dropped, nil })
-	return all, err
-}
-
-// Grants are all live grants.
+// Grants are all live grants, the stopped ones included.
 func (s *Store) Grants(ctx context.Context) ([]Grant, error) {
 	var all []Grant
 	err := s.read(ctx, func(c *contents) {
@@ -161,13 +160,13 @@ func (s *Store) Add(ctx context.Context, n *NewGrant) (Grant, string, error) {
 	if n.Person == "" || n.Name == "" || n.PVEToken == "" || n.Made != ByKey && n.Made != ByOAuth {
 		return Grant{}, "", errors.New("a grant needs a person, a name, a token and how it is made")
 	}
-	if !n.Ends.After(now) || n.Ends.After(now.Add(GrantMaxAge)) {
-		return Grant{}, "", errors.New("a grant ends within 90 days")
+	if !n.Ends.IsZero() && !n.Ends.After(now) {
+		return Grant{}, "", ErrEnds
 	}
 	r := &record{
 		Person: n.Person, Name: n.Name, Made: n.Made, Client: n.Client, Created: now, Ends: n.Ends,
 		Switches: map[string]State{}, AllowedAt: map[string]time.Time{},
-		PVE: []byte(n.PVEToken),
+		Loss: n.Loss, PVE: []byte(n.PVEToken),
 	}
 	r.ID, _ = newSecret("")
 	for name, state := range n.Switches {
@@ -198,7 +197,7 @@ func (s *Store) Authenticate(ctx context.Context, secret string) (Grant, error) 
 	var g Grant
 	err := s.use(ctx, func(c *contents) bool {
 		for _, r := range c.Grants {
-			if subtle.ConstantTimeCompare(r.KeyHash, hash) == 1 {
+			if subtle.ConstantTimeCompare(r.KeyHash, hash) == 1 && !r.Stopped {
 				stale := now.Sub(r.LastUse) >= time.Minute
 				if stale {
 					r.LastUse = now
@@ -348,14 +347,82 @@ func (s *Store) End(ctx context.Context, id string) ([]string, error) {
 	return s.endWhere(ctx, func(r *record) bool { return r.ID == id })
 }
 
-// StopAll ends every grant of a person and returns their ids. With ErrCounter it stands.
-func (s *Store) StopAll(ctx context.Context, person string) ([]string, error) {
-	return s.endWhere(ctx, func(r *record) bool { return r.Person == person })
+// Stop stops a grant until it is started and returns its id when it ran. With ErrCounter it stands.
+func (s *Store) Stop(ctx context.Context, id string) ([]string, error) {
+	return s.stopWhere(ctx, func(r *record) bool { return r.ID == id })
 }
 
-// StopEveryone ends every grant and returns their ids. With ErrCounter it stands.
+// StopAll stops every grant of a person and returns their ids. With ErrCounter it stands.
+func (s *Store) StopAll(ctx context.Context, person string) ([]string, error) {
+	return s.stopWhere(ctx, func(r *record) bool { return r.Person == person })
+}
+
+// StopEveryone stops every grant and returns their ids. With ErrCounter it stands.
 func (s *Store) StopEveryone(ctx context.Context) ([]string, error) {
-	return s.endWhere(ctx, func(*record) bool { return true })
+	return s.stopWhere(ctx, func(*record) bool { return true })
+}
+
+func (s *Store) stopWhere(ctx context.Context, stops func(*record) bool) ([]string, error) {
+	var stopped []string
+	err := s.change(ctx, func(c *contents) (effect, error) {
+		for _, r := range c.Grants {
+			if !r.Stopped && stops(r) {
+				r.Stopped = true
+				stopped = append(stopped, r.ID)
+			}
+		}
+		c.cancel(func(q *Request) bool { return slices.Contains(stopped, q.Grant) }, "the assistant was stopped", s.now())
+		if len(stopped) == 0 {
+			return unchanged, nil
+		}
+		return narrows, nil
+	})
+	return stopped, err
+}
+
+// Start lets a stopped grant through again. With ErrCounter it stands.
+func (s *Store) Start(ctx context.Context, id string) error {
+	return s.edit(ctx, id, func(r *record) { r.Stopped = false })
+}
+
+// SetEnds sets a grant's end date, zero for none. With ErrCounter it stands.
+func (s *Store) SetEnds(ctx context.Context, id string, ends time.Time) error {
+	if !ends.IsZero() && !ends.After(s.now()) {
+		return ErrEnds
+	}
+	return s.edit(ctx, id, func(r *record) { r.Ends = ends })
+}
+
+// NewKey replaces the key of a grant made by key. With ErrCounter the new key stands.
+func (s *Store) NewKey(ctx context.Context, id string) (string, error) {
+	key, hash := newSecret("khk_")
+	err := s.change(ctx, func(c *contents) (effect, error) {
+		r := c.find(id)
+		if r == nil || r.Made != ByKey {
+			return unchanged, ErrNoGrant
+		}
+		r.KeyHash = hash
+		return widens, nil
+	})
+	if err != nil && !errors.Is(err, ErrCounter) {
+		return "", err
+	}
+	return key, err
+}
+
+func (s *Store) SetClient(ctx context.Context, id, client string) error {
+	return s.edit(ctx, id, func(r *record) { r.Client = client })
+}
+
+func (s *Store) edit(ctx context.Context, id string, f func(*record)) error {
+	return s.change(ctx, func(c *contents) (effect, error) {
+		r := c.find(id)
+		if r == nil {
+			return unchanged, ErrNoGrant
+		}
+		f(r)
+		return widens, nil
+	})
 }
 
 func (s *Store) endWhere(ctx context.Context, ends func(*record) bool) ([]string, error) {

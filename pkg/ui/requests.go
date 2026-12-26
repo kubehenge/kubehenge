@@ -816,7 +816,6 @@ func (s *Server) approveRequest(w http.ResponseWriter, r *http.Request, u user) 
 		s.requestError(w, r, assist.ErrNotWaiting)
 	case q.NeedsSecret:
 		writeError(w, http.StatusConflict, errNeedsSecret.Error())
-	case v.Fresh && !s.fresh(w, u):
 	case v.Confirm != "" && req.Confirm != v.Confirm:
 		writeError(w, http.StatusUnprocessableEntity, fmt.Sprintf("confirm with %q", v.Confirm))
 	default:

@@ -21,7 +21,10 @@ const inShell = `Set ${keyVariable} in your shell to this key. It shows once.`;
 const inEnvironment = `Set ${keyVariable} in your user environment to this key. It shows once.`;
 
 const perShell = (command: (bearer: string) => string): Step[] => [
-  { say: "Add the server in bash or zsh", code: command(`Bearer $${keyVariable}`) },
+  {
+    say: "Add the server in bash or zsh",
+    code: command(`Bearer $${keyVariable}`),
+  },
   { say: "Or in PowerShell", code: command(`Bearer $env:${keyVariable}`) },
   { say: "Or in cmd", code: command(`Bearer %${keyVariable}%`) },
 ];
@@ -55,9 +58,15 @@ const desktop: AssistantClient = {
       { say: "Install kubehenge from the latest release" },
       {
         say: "In Settings, Developer, Edit Config, add",
-        code: json({ mcpServers: { kubehenge: { command: "/usr/local/bin/kubehenge", args } } }),
+        code: json({
+          mcpServers: {
+            kubehenge: { command: "/usr/local/bin/kubehenge", args },
+          },
+        }),
       },
-      { say: "Use your own full paths. On Windows, name kubehenge.exe and double each backslash." },
+      {
+        say: "Use your own full paths. On Windows, name kubehenge.exe and double each backslash.",
+      },
       { say: "Quit Claude Desktop completely, then start it again" },
     ];
   },
@@ -77,7 +86,10 @@ const codex: AssistantClient = {
           },
         ]
       : [
-          { say: "Add the server, with Codex 0.180.0 or later", code: `codex mcp add kubehenge --url ${url}` },
+          {
+            say: "Add the server, with Codex 0.180.0 or later",
+            code: `codex mcp add kubehenge --url ${url}`,
+          },
           { say: "Sign in", code: "codex mcp login kubehenge" },
         ],
 };
@@ -114,17 +126,26 @@ const vscode: AssistantClient = {
 
 const cursor: AssistantClient = {
   name: "Cursor",
-  ways: ["key"],
+  ways: ["browser", "key"],
   trust: inStore,
   keep: inEnvironment,
-  steps: (url) => [
+  steps: (url, way) => [
     {
       say: "Add to ~/.cursor/mcp.json",
       code: json({
-        mcpServers: { kubehenge: { url, headers: { Authorization: `Bearer \${env:${keyVariable}}` } } },
+        mcpServers: {
+          kubehenge:
+            way === "key"
+              ? {
+                  url,
+                  headers: { Authorization: `Bearer \${env:${keyVariable}}` },
+                }
+              : { url },
+        },
       }),
     },
     { say: "Restart Cursor" },
+    ...(way === "browser" ? [{ say: "Sign in from Cursor's MCP settings" }] : []),
   ],
 };
 
@@ -136,12 +157,20 @@ const gemini: AssistantClient = {
   steps: (url, way) =>
     way === "key"
       ? perShell(
-          (bearer) => `gemini mcp add --transport http --scope user --header "Authorization: ${bearer}" kubehenge ${url}`,
+          (bearer) =>
+            `gemini mcp add --transport http --scope user --header "Authorization: ${bearer}" kubehenge ${url}`,
         )
       : [
           {
             say: "Add to ~/.gemini/settings.json",
-            code: json({ mcpServers: { kubehenge: { httpUrl: url, oauth: { allowPrivateNetwork: true } } } }),
+            code: json({
+              mcpServers: {
+                kubehenge: {
+                  httpUrl: url,
+                  oauth: { allowPrivateNetwork: true },
+                },
+              },
+            }),
           },
           { say: "Sign in from Gemini CLI", code: "/mcp auth kubehenge" },
         ],

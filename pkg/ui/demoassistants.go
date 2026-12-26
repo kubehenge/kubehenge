@@ -6,8 +6,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
-	"os"
-	"path/filepath"
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
@@ -35,7 +33,6 @@ const (
 	demoOtherLife   = 87 * demoDay
 	demoEndingAge   = 87 * demoDay
 	demoEndingLife  = 90 * demoDay
-	demoKeysMode    = 0o700
 )
 
 const (
@@ -83,15 +80,11 @@ func (s *Server) fillDemoAssistants(ctx context.Context, dir string) error {
 }
 
 func (s *Server) openDemoAssistants(ctx context.Context, dir string) error {
-	keys := filepath.Join(dir, "keys")
-	if err := os.MkdirAll(keys, demoKeysMode); err != nil {
-		return err //nolint:wrapcheck // the caller says what failed
-	}
 	counter := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Namespace: s.ClassNamespace, Name: assistantsConfigMap}}
 	if err := s.Kube.Create(ctx, counter); err != nil {
 		return err //nolint:wrapcheck // the caller says what failed
 	}
-	store, err := assist.NewStore(dir, keys, grantCounter{s})
+	store, err := assist.NewStore(dir, grantCounter{s})
 	if err != nil {
 		return err //nolint:wrapcheck // the caller says what failed
 	}

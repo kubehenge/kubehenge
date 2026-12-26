@@ -308,7 +308,7 @@ func withVariables(c *clusterv1.Cluster, settings string) *clusterv1.Cluster {
 	return out
 }
 
-// stopAssistants ends every grant of the person, and with them what waits or is delayed.
+// stopAssistants stops every grant of the person, and ends with them what waits or is delayed.
 func (s *Server) stopAssistants(w http.ResponseWriter, r *http.Request, u user) {
 	s.stop(w, r, u, func(ctx context.Context) ([]string, error) { return s.grants.StopAll(ctx, person(u)) })
 }
@@ -322,10 +322,11 @@ func (s *Server) stopAllAssistants(w http.ResponseWriter, r *http.Request, u use
 }
 
 func (s *Server) stop(w http.ResponseWriter, r *http.Request, u user, end func(context.Context) ([]string, error)) {
-	ended, err := s.endGrants(r.Context(), u, end)
-	if err != nil {
+	ids, err := end(r.Context())
+	if err = s.ended(r.Context(), ids, err); err != nil {
 		s.assistantError(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]int{"ended": ended})
+	s.Log.InfoContext(r.Context(), "assistants stopped", "user", u.ticket.Username, "stopped", len(ids))
+	writeJSON(w, http.StatusOK, map[string]int{"stopped": len(ids)})
 }

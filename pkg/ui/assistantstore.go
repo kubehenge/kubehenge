@@ -109,27 +109,33 @@ func (g grantCounter) Keep(ctx context.Context, n uint64) error {
 	return nil
 }
 
-// openAssistants sets up the grants and the OAuth server, which need the appliance's key volume.
+// openAssistants sets up the grants and the OAuth server, whose keys a backup of the appliance holds.
 func (s *Server) openAssistants() {
-	if s.Appliance == nil || s.Appliance.KeyDir == "" {
+	if s.Appliance == nil || s.Appliance.Dir == "" {
 		return
 	}
-	store, err := assist.NewStore(s.Appliance.Dir, s.Appliance.KeyDir, grantCounter{s})
+	store, err := assist.NewStore(s.Appliance.Dir, grantCounter{s})
 	if err != nil {
 		s.Log.Error("assistants are off", "error", err)
 		return
 	}
 	store.SetClock(s.now)
 	s.grants = store
-	key, err := oauthKey(filepath.Join(s.Appliance.KeyDir, "oauth.key"))
+	key, err := oauthKey(filepath.Join(s.Appliance.Dir, "oauth.key"))
 	if err == nil {
 		s.oauth, err = oauth.New(oauth.Config{
-			Public: s.PublicAddress, Key: key, Store: oauthGrants{s}, Now: s.now, Address: clientAddress,
+			Public: s.PublicAddress, Key: key, Store: oauthGrants{s}, Now: s.now, Address: clientAddress, Covers: s.covers,
 		})
 	}
 	if err != nil {
 		s.Log.Error("assistants cannot sign in with OAuth", "error", err)
 	}
+}
+
+// covers reports whether the served certificate names host.
+func (s *Server) covers(host string) bool {
+	served := s.servedCertificate()
+	return served != nil && served.pair.Leaf.VerifyHostname(host) == nil
 }
 
 // oauthKey reads the key in path, made anew when there is none.

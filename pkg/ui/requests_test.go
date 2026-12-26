@@ -42,18 +42,18 @@ func (c *memoryCounter) Keep(_ context.Context, n uint64) error {
 type asking struct {
 	*harness
 
-	key       client.ObjectKey
-	dir, keys string
-	counter   memoryCounter
-	grant     assist.Grant
-	admin     *browser
+	key     client.ObjectKey
+	dir     string
+	counter memoryCounter
+	grant   assist.Grant
+	admin   *browser
 }
 
 // newAsking is a cluster, an assistant of the administrator's and the administrator signed in.
 func newAsking(t *testing.T, state assist.State, actions ...string) *asking {
 	t.Helper()
 	h, key := previewHarness(t, nil)
-	a := &asking{harness: h, key: key, dir: t.TempDir(), keys: t.TempDir()}
+	a := &asking{harness: h, key: key, dir: t.TempDir()}
 	a.restart(t)
 	ban := &corev1.ConfigMap{Namespace: h.server.ClassNamespace, Name: assistantsConfigMap}
 	if err := h.kube.Create(t.Context(), ban); err != nil {
@@ -77,7 +77,7 @@ func newAsking(t *testing.T, state assist.State, actions ...string) *asking {
 
 func (a *asking) restart(t *testing.T) {
 	t.Helper()
-	store, err := assist.NewStore(a.dir, a.keys, &a.counter)
+	store, err := assist.NewStore(a.dir, &a.counter)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -306,16 +306,13 @@ func TestTheWrongToolIsAnsweredWithTheRightOnes(t *testing.T) {
 	}
 }
 
-func TestDeletingAClusterAsksForFreshProofAndItsName(t *testing.T) {
+func TestDeletingAClusterAsksForItsName(t *testing.T) {
 	t.Parallel()
 	a := newAsking(t, assist.Approval, "delete_cluster")
 	q, err := a.server.AskChange(t.Context(), a.grant.ID, "delete_cluster", a.args(), "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	a.clock = a.clock.Add(freshFor)
-	expect(t, a.admin.do("POST", approvePath(q.ID), `{"confirm":"one"}`), http.StatusForbidden)
-	a.admin.signIn("admin@pve")
 	expect(t, a.admin.do("POST", approvePath(q.ID), `{"confirm":"two"}`), http.StatusUnprocessableEntity)
 	a.annotate(t, provisioner.TalosUpgradingAnnotation, "v1.34.1")
 	expect(t, a.admin.do("POST", approvePath(q.ID), `{"confirm":"one"}`), http.StatusConflict)

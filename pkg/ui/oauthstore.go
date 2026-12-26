@@ -36,8 +36,36 @@ func (o oauthGrants) Make(ctx context.Context, c oauth.Client, answer json.RawMe
 	if err := json.Unmarshal(answer, &req); err != nil {
 		return "", fmt.Errorf("reading the consent: %w", err)
 	}
+	again, err := o.s.signedOutOf(ctx, person(u), c.ID, c.Name)
+	if err != nil {
+		return "", oauthError(err)
+	}
+	if again != nil {
+		return again.ID, oauthError(o.s.grants.SetClient(ctx, again.ID, c.ID))
+	}
 	g, _, err := o.s.connectAssistant(ctx, u, &req, assist.ByOAuth, c.ID)
 	return g.ID, oauthError(err)
+}
+
+// signedOut reports whether a sign-in's tokens ended while the grant stayed.
+func signedOut(g *assist.Grant) bool {
+	var t oauth.Tokens
+	return g.Made == assist.ByOAuth && json.Unmarshal(g.Tokens, &t) == nil && t.Client != "" && t.Refresh == ""
+}
+
+// signedOutOf is the person's assistant that this client is signed out of, if there is one.
+func (s *Server) signedOutOf(ctx context.Context, person, client, name string) (*assist.Grant, error) {
+	grants, err := s.grants.Grants(ctx)
+	if err != nil {
+		return nil, err //nolint:wrapcheck // the store's error says it
+	}
+	for i := range grants {
+		g := &grants[i]
+		if g.Person == person && !g.Stopped && signedOut(g) && (g.Client == client || s.oauth.ClientName(g.Client) == name) {
+			return g, nil
+		}
+	}
+	return nil, nil //nolint:nilnil // none is no failure
 }
 
 func (o oauthGrants) grant(ctx context.Context, id string) (*assist.Grant, error) {
@@ -59,14 +87,15 @@ func (o oauthGrants) Grant(ctx context.Context, id string) (oauth.Grant, error) 
 	if err != nil {
 		return oauth.Grant{}, err
 	}
-	out := oauth.Grant{Ends: g.Ends}
+	out := oauth.Grant{Ends: g.Ends, Stopped: g.Stopped}
 	if len(g.Tokens) == 0 {
 		return out, nil
 	}
 	if err := json.Unmarshal(g.Tokens, &out.Tokens); err != nil {
 		return oauth.Grant{}, fmt.Errorf("reading the grant's tokens: %w", err)
 	}
-	if !sameClient(g, &out.Tokens) {
+	// A signed-out grant may be taken up by another registration of its client.
+	if out.Tokens.Refresh != "" && !sameClient(g, &out.Tokens) {
 		return oauth.Grant{}, oauth.ErrNoGrant
 	}
 	return out, nil

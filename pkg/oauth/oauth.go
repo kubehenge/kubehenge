@@ -96,8 +96,11 @@ type Client struct {
 
 // Grant is what one consent allows.
 type Grant struct {
-	Ends   time.Time
-	Tokens Tokens
+	// Ends is zero for a grant without an end date.
+	Ends time.Time
+	// Stopped keeps the grant's tokens but lets none work.
+	Stopped bool
+	Tokens  Tokens
 }
 
 // Tokens are the hashes of a grant's tokens, kept with the grant.
@@ -106,7 +109,6 @@ type Tokens struct {
 	Access   string    `json:"access"`
 	Refresh  string    `json:"refresh"`
 	Previous string    `json:"previous,omitempty"`
-	Made     time.Time `json:"made"`
 	Rotated  time.Time `json:"rotated"`
 }
 
@@ -114,6 +116,8 @@ type Tokens struct {
 type Config struct {
 	// Public returns the public address, the issuer. OAuth is off while it is empty.
 	Public func() string
+	// Covers tells whether the certificate served names host, under which the server answers too.
+	Covers func(host string) bool
 	// Key signs registrations and refresh tokens, and has to outlast restarts.
 	Key   []byte
 	Store Store
@@ -167,7 +171,7 @@ func (s *Server) Refuse(w http.ResponseWriter, r *http.Request, err error) {
 		return
 	}
 	challenge := `Bearer scope="` + resourceScope + `"`
-	if issuer := s.issuer(); issuer != "" {
+	if issuer := s.issuerFor(r); issuer != "" {
 		challenge += `, resource_metadata="` + issuer + resourceMetadata + resourcePath + `"`
 	}
 	// RFC 6750 names no error for a request without credentials.
@@ -188,8 +192,23 @@ func (s *Server) issuer() string {
 	return u.String()
 }
 
-func (s *Server) protectedResource(w http.ResponseWriter, _ *http.Request) {
-	issuer := s.issuer()
+// issuerFor is the name the request came under where the certificate covers it, else the public
+// address.
+func (s *Server) issuerFor(r *http.Request) string {
+	public := s.issuer()
+	if public == "" || s.config.Covers == nil {
+		return public
+	}
+	host := strings.ToLower(r.Host)
+	u, err := url.Parse("https://" + host)
+	if err != nil || u.Host != host || u.User != nil || !s.config.Covers(u.Hostname()) {
+		return public
+	}
+	return u.String()
+}
+
+func (s *Server) protectedResource(w http.ResponseWriter, r *http.Request) {
+	issuer := s.issuerFor(r)
 	writeJSON(w, http.StatusOK, map[string]any{
 		paramResource:              issuer + resourcePath,
 		"authorization_servers":    []string{issuer},
@@ -199,8 +218,8 @@ func (s *Server) protectedResource(w http.ResponseWriter, _ *http.Request) {
 	})
 }
 
-func (s *Server) authorisationServer(w http.ResponseWriter, _ *http.Request) {
-	issuer := s.issuer()
+func (s *Server) authorisationServer(w http.ResponseWriter, r *http.Request) {
+	issuer := s.issuerFor(r)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"issuer":                                         issuer,
 		"authorization_endpoint":                         issuer + authorisationPath,

@@ -64,6 +64,8 @@ type Config struct {
 	Version  string
 	// Hosts are the names the appliance answers to. None refuses every request.
 	Hosts func() []string
+	// Address is the public address, which a refused request is told.
+	Address func() string
 	// Address is the interface's public base address, for page links.
 	Address func() string
 }
@@ -112,7 +114,11 @@ func NewHandler(c *Config) http.Handler {
 func (s *server) guard(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !s.ours(r) {
-			http.Error(w, "Forbidden", http.StatusForbidden)
+			refused := "Forbidden"
+			if s.Address != nil {
+				refused = "Use " + s.Address() + "/mcp"
+			}
+			http.Error(w, refused, http.StatusForbidden)
 			return
 		}
 		header := r.Header.Get("Authorization")

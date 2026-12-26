@@ -136,9 +136,9 @@ func Decide(c *Call) Decision {
 	switch {
 	case g == nil:
 		return refuse(CodeNoGrant, "No grant")
-	case c.Now.IsZero() || g.Ends.IsZero() || g.Made != ByKey && g.Made != ByOAuth:
+	case c.Now.IsZero() || g.Made != ByKey && g.Made != ByOAuth:
 		return refuse(CodeUnreadableCall, "Grant unreadable")
-	case !c.Now.Before(g.Ends):
+	case !g.Ends.IsZero() && !c.Now.Before(g.Ends):
 		return refuse(CodeGrantEnded, "Grant ended")
 	}
 	a, ok := actionNamed(c.Action)
