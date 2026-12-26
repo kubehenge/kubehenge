@@ -169,6 +169,10 @@ nft_rules() {
             ;;
         *)
             printf 'add chain ip %s forward { type filter hook forward priority -10; }\n' "${table}"
+            # Who goes around the proxy: stop lists the set.
+            printf 'add set ip %s around { type ipv4_addr . ipv4_addr . inet_service; flags dynamic; }\n' "${table}"
+            printf 'add rule ip %s forward ip saddr %s ip daddr != { %s } meta l4proto { tcp, udp } update @around { ip saddr . ip daddr . th dport counter }\n' \
+                "${table}" "${guest_net}" "${nft_private}"
             printf 'add rule ip %s forward ip saddr %s ip daddr != { %s } counter drop\n' \
                 "${table}" "${guest_net}" "${nft_private}"
             ;;
