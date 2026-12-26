@@ -6200,6 +6200,11 @@ fieldset.plain {
   overflow-wrap: anywhere;
 }
 
+/* The heading takes the focus by script only, and is nothing to operate. */
+.request h3:focus {
+  outline: none;
+}
+
 .request figure {
   margin: 8px 0;
 }

@@ -101,7 +101,7 @@ export function routeAt(path: string, needsSetup: boolean | undefined, canManage
   if (path === "/assistants/consent") {
     return { route: { page: "consent" }, title: "Connect an assistant", key: path };
   }
-  if (path === "/approvals") {
+  if (/^\/approvals(?:\/[^/]+)?$/u.test(path)) {
     return { route: { page: "approvals" }, title: "Approvals", key: path };
   }
   if (path === "/clusters/new") {
