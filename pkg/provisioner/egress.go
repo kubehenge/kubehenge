@@ -71,6 +71,7 @@ type proxyAuth struct {
 const (
 	httpProxyVar  = "HTTP_PROXY"
 	httpsProxyVar = "HTTPS_PROXY"
+	noProxyVar    = "NO_PROXY"
 )
 
 func (e egressEnv) on() bool { return e.url != "" }
@@ -183,17 +184,17 @@ func unique[T comparable](list []T) []T {
 // Go reads the upper-case ones, and curl, which git uses, the lower-case ones.
 func (e egressEnv) vars() []any {
 	out := make([]any, 0, 6) //nolint:mnd // three variables in two spellings
-	for _, name := range []string{httpProxyVar, httpsProxyVar, "NO_PROXY"} {
+	for _, name := range []string{httpProxyVar, httpsProxyVar, noProxyVar} {
 		value := e.url
 		switch name {
 		case httpsProxyVar:
 			value = e.https()
-		case "NO_PROXY":
+		case noProxyVar:
 			value = e.exceptions()
 		}
 		for _, spelling := range []string{name, strings.ToLower(name)} {
 			env := map[string]any{"name": spelling, valueKey: value}
-			if e.auth != nil && name != "NO_PROXY" {
+			if e.auth != nil && name != noProxyVar {
 				env = map[string]any{"name": spelling, "valueFrom": map[string]any{"secretKeyRef": map[string]any{
 					"name": e.auth.name, "key": name,
 				}}}

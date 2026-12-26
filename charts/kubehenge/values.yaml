@@ -133,9 +133,9 @@ proxy:
   # reads the Secret once, as it starts. The management-cluster module fills it in.
   hash: ""
   # The management side's proxy as the nodes of a cluster that sets no egressProxy of its own take
-  # it, as the add-ons do: url without credentials, which the controller adds from its Secret, noProxy, its
-  # exceptions, and caBundle, the PEM authority of a proxy that re-signs TLS. Empty, those nodes go
-  # direct. The management-cluster module fills it in.
+  # it, as the add-ons do: url without credentials, which the controller adds from its Secret,
+  # noProxy, its exceptions, and caBundle, the PEM authority of a proxy that re-signs TLS. Empty,
+  # those nodes go direct. The management-cluster module fills it in.
   clusterDefault:
     url: ""
     noProxy: []
