@@ -439,7 +439,8 @@ describe("the checks of a change", () => {
     fakeServer({ [`GET ${path}/pod-security-check`]: held().route });
     render(<Checks before={cluster} after={hardened} />);
     await expect(screen.findByText("Checking")).resolves.toBeInTheDocument();
-    expect(stillChecking([...found.values()].filter((ch) => ch.what === "Pods"))).toBeFalsy();
+    const waits = stillChecking([...found.values()].filter((ch) => ch.what === "Pods"));
+    expect({ waits }).toStrictEqual({ waits: false });
   });
 
   it.each([
