@@ -40,6 +40,7 @@ const (
 	// nodeAgentConfig is the node agents' configuration, which the chart's ConfigMap of that name
 	// carries.
 	nodeAgentConfig = veleroRelease + "-node-agent-config"
+	backupKeysWhat  = "the cluster's backup keys"
 	// VeleroSchedule is the Schedule the chart makes of the cluster's backups variable. A backup
 	// made at once copies its template.
 	VeleroSchedule = "velero-scheduled"
@@ -538,7 +539,7 @@ func clusterKeys(ctx context.Context, c client.Client, cluster *clusterv1.Cluste
 	case err == nil:
 		if len(s.Data[BackupKeysKeyRepository]) == 0 || len(s.Data[BackupKeysKeySSEC]) != sseCKeyBytes || len(s.Data[BackupKeysKeyEtcd]) == 0 {
 			return nil, &KeysGoneError{
-				Secret: BackupKeysSecretName(cluster.Name), What: "the cluster's backup keys",
+				Secret: BackupKeysSecretName(cluster.Name), What: backupKeysWhat,
 				Loss: "Its backups cannot be read without it", Unreadable: true,
 			}
 		}
@@ -549,7 +550,7 @@ func clusterKeys(ctx context.Context, c client.Client, cluster *clusterv1.Cluste
 		return nil, nil //nolint:nilnil // none yet is no error
 	case cluster.Annotations[backupKeysMadeAnnotation] != "":
 		return nil, &KeysGoneError{
-			Secret: BackupKeysSecretName(cluster.Name), What: "the cluster's backup keys",
+			Secret: BackupKeysSecretName(cluster.Name), What: backupKeysWhat,
 			Loss: "Its backups cannot be read without it",
 		}
 	}
@@ -677,7 +678,7 @@ func (r *Reconciler) backupsWait(ctx context.Context, cluster *clusterv1.Cluster
 	case err != nil:
 		return "", err
 	case keys == nil:
-		return "the cluster's backup keys", nil
+		return backupKeysWhat, nil
 	}
 	creds, held, err := r.veleroCredential(ctx, cluster, b)
 	switch {

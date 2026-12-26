@@ -31,7 +31,7 @@ func secretsRequest(t *testing.T, spec string) string {
 }
 
 const (
-	webSecretsPath = "/api/clusters/default/web/secrets"
+	webRestorePath = "/api/clusters/default/web/secrets"
 	storedWebSpec  = "clusters/default.web/cluster.yaml"
 )
 
@@ -109,7 +109,7 @@ func TestTheStoredSpecKeepsALostKeySecretUntilItIsRestored(t *testing.T) {
 	rec := dev.do("GET", "/api/clusters/default/web/spec", "")
 	expect(t, rec, http.StatusOK)
 	loseSecrets(t, h, "web-encryption")
-	expect(t, dev.do("POST", webSecretsPath, secretsRequest(t, rec.Body.String())), http.StatusOK)
+	expect(t, dev.do("POST", webRestorePath, secretsRequest(t, rec.Body.String())), http.StatusOK)
 	for _, name := range []string{"web-backup-keys", "web-encryption"} {
 		got, err := readSecret(h, name)
 		if err != nil {
@@ -145,7 +145,7 @@ func TestASpecOfAnEarlierClusterOfTheNameRestoresNothing(t *testing.T) {
 	loseSecrets(t, h, "web-backup-keys")
 	setWebUID(t, h, "uid-2")
 
-	expect(t, dev.do("POST", webSecretsPath, secretsRequest(t, spec)), http.StatusUnprocessableEntity)
+	expect(t, dev.do("POST", webRestorePath, secretsRequest(t, spec)), http.StatusUnprocessableEntity)
 	if _, err := readSecret(h, "web-backup-keys"); err == nil {
 		t.Error("an earlier cluster's Secret was restored")
 	}
@@ -177,7 +177,7 @@ func TestARefusedSecretDoesNotStopTheOthers(t *testing.T) {
 	var logged bytes.Buffer
 	h.server.Log = slog.New(slog.NewTextHandler(&logged, nil))
 
-	rec := dev.do("POST", webSecretsPath, secretsRequest(t, spec))
+	rec := dev.do("POST", webRestorePath, secretsRequest(t, spec))
 	expect(t, rec, http.StatusInternalServerError)
 	for name := range refused {
 		if !strings.Contains(rec.Body.String(), name) {
@@ -199,7 +199,7 @@ func TestARefusedSecretDoesNotStopTheOthers(t *testing.T) {
 	}
 
 	logged.Reset()
-	expect(t, dev.do("POST", webSecretsPath, secretsRequest(t, spec)), http.StatusInternalServerError)
+	expect(t, dev.do("POST", webRestorePath, secretsRequest(t, spec)), http.StatusInternalServerError)
 	if strings.Contains(logged.String(), "restored cluster Secrets") {
 		t.Errorf("logged a restore that put nothing back: %s", logged.String())
 	}

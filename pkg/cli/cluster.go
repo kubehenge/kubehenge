@@ -761,11 +761,10 @@ func (o *clusterOptions) restoreSecrets(ctx context.Context, out io.Writer, file
 	}
 	request := map[string]any{"spec": string(raw)}
 	if identityFile != "" {
-		opened, err := openWithIdentity(raw, identityFile)
+		request["opened"], err = openWithIdentity(raw, identityFile)
 		if err != nil {
 			return err
 		}
-		request["opened"] = opened
 	}
 	body, err := o.call(ctx, http.MethodPost, clusterAPIPath(spec.Namespace, spec.Name)+"/secrets", request)
 	if err != nil {

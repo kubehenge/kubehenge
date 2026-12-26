@@ -59,6 +59,7 @@ func (s *Server) createFromSpec(w http.ResponseWriter, r *http.Request, u user) 
 	}
 	var in struct {
 		specUpload
+
 		WithoutSecrets bool `json:"withoutSecrets"`
 	}
 	if !readJSON(w, r, &in) {

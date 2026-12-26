@@ -11,14 +11,7 @@ import (
 // secretAdmitted tells whether the chart's policy on the interface's Secrets admits a request.
 func secretAdmitted(t *testing.T, operation string, secret map[string]any) bool {
 	t.Helper()
-	var p struct {
-		Kind     string
-		Metadata struct{ Name string }
-		Spec     struct {
-			Variables   []struct{ Name, Expression string }
-			Validations []policyExpression
-		}
-	}
+	var p admissionPolicy
 	for doc := range strings.SplitSeq(helmTemplate(t, "templates/interface.yaml"), "\n---") {
 		if err := yaml.Unmarshal([]byte(doc), &p); err != nil {
 			t.Fatal(err)
@@ -58,7 +51,7 @@ func secretAdmitted(t *testing.T, operation string, secret map[string]any) bool 
 		t.Fatal("the chart has no policy on the interface's Secrets")
 	}
 	for _, v := range p.Spec.Validations {
-		if eval(v.Expression) != true {
+		if admitted, ok := eval(v.Expression).(bool); !ok || !admitted {
 			return false
 		}
 	}

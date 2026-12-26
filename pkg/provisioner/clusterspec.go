@@ -129,6 +129,16 @@ func SpecSecretsState(raw []byte) (string, int) {
 	return state, count
 }
 
+// SpecSecret is a Secret as a spec holds it.
+type SpecSecret struct {
+	Name, Namespace string
+	Labels          map[string]string
+	Annotations     map[string]string
+	Type            corev1.SecretType
+	// Sealed is the values, sealed. It is empty where the spec was made without them.
+	Sealed string
+}
+
 // sealedValues is what a spec seals of a Secret. For names it as namespace/name, so that its values open
 // under no other name.
 type sealedValues struct {
@@ -174,16 +184,6 @@ func sealedCopy(s *corev1.Secret, seal SecretSealer) (*corev1.Secret, error) {
 	}
 	out.Annotations[SealedSecretAnnotation] = sealed
 	return out, nil
-}
-
-// SpecSecret is a Secret as a spec holds it.
-type SpecSecret struct {
-	Name, Namespace string
-	Labels          map[string]string
-	Annotations     map[string]string
-	Type            corev1.SecretType
-	// Sealed is the values, sealed. It is empty where the spec was made without them.
-	Sealed string
 }
 
 func (s *SpecSecret) sealedSecret() *corev1.Secret {
@@ -334,7 +334,7 @@ func ClusterSpecSecretNames(c *clusterv1.Cluster) []string {
 
 // keySecretNames are the Secrets that hold a cluster's keys and authorities, which nothing makes again.
 func keySecretNames(c *clusterv1.Cluster) []string {
-	names := []string{BackupKeysSecretName(c.Name), encryptionSecretName(c), IngressCAName(c.Name)}
+	names := append(make([]string, 0, 3+len(providerSecretSuffixes)), BackupKeysSecretName(c.Name), encryptionSecretName(c), IngressCAName(c.Name))
 	for _, suffix := range providerSecretSuffixes {
 		names = append(names, c.Name+"-"+suffix)
 	}
@@ -344,8 +344,8 @@ func keySecretNames(c *clusterv1.Cluster) []string {
 // reservedSecretName tells whether a name ends as those Kubehenge and the providers give a cluster's
 // Secrets, so that it may be another cluster's.
 func reservedSecretName(name string) bool {
-	if i := strings.LastIndex(name, "."); i >= 0 {
-		if _, ok := CredentialPurposeNamed(name[i+1:]); ok {
+	if _, purpose, found := strings.CutLast(name, "."); found {
+		if _, ok := CredentialPurposeNamed(purpose); ok {
 			return true
 		}
 	}
@@ -380,8 +380,8 @@ func SpecSecretBelongs(c *clusterv1.Cluster, s *SpecSecret) bool {
 func ClusterSpecObjects(ctx context.Context, kube client.Reader, c *clusterv1.Cluster) ([]client.Object, error) {
 	in := client.InNamespace(c.Namespace)
 	label := client.MatchingLabels{ClusterSpecClusterLabel: c.Name}
-	var maps corev1.ConfigMapList
-	if err := kube.List(ctx, &maps, in, label); err != nil {
+	var configMaps corev1.ConfigMapList
+	if err := kube.List(ctx, &configMaps, in, label); err != nil {
 		return nil, fmt.Errorf("listing the cluster's ConfigMaps: %w", err)
 	}
 	labelled, err := SpecSecretNames(ctx, kube, c)
@@ -392,8 +392,8 @@ func ClusterSpecObjects(ctx context.Context, kube client.Reader, c *clusterv1.Cl
 	keys := keySecretNames(c)
 	have := map[string]bool{}
 	var out []client.Object
-	for i := range maps.Items {
-		cm := &maps.Items[i]
+	for i := range configMaps.Items {
+		cm := &configMaps.Items[i]
 		cm.APIVersion, cm.Kind = "v1", "ConfigMap"
 		cm.Annotations = withoutKubectl(cm.Annotations)
 		out = append(out, cm)

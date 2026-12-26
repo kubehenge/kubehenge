@@ -244,8 +244,9 @@ func TestLostKeySecretsAreCarriedOverForTheSameClusterOnly(t *testing.T) {
 	t.Parallel()
 	c := cluster()
 	c.UID = "uid-1"
-	var objects []client.Object
-	for _, name := range []string{"web-backup-keys", "web-ca", "web-gitops", "web-sa", "web.backup"} {
+	names := []string{"web-backup-keys", "web-ca", "web-gitops", "web-sa", "web.backup"}
+	objects := make([]client.Object, 0, len(names))
+	for _, name := range names {
 		objects = append(objects, &corev1.Secret{Name: name, Namespace: "team-a", Labels: map[string]string{"of": name}, Data: map[string][]byte{"k": []byte(name)}})
 	}
 	seal := func(plain []byte) (string, error) { return hex.EncodeToString(plain), nil }
