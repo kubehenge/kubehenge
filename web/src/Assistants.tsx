@@ -1,5 +1,6 @@
 import { useId, useState, type JSX } from "react";
 
+import { assistantClients, type AssistantClient, type Way } from "./assistant-clients";
 import {
   Access,
   allowanceOf,
@@ -10,7 +11,6 @@ import {
   useFreshProof,
   useFullControl,
 } from "./AssistantAccess";
-import { assistantClients, type AssistantClient, type Way } from "./assistant-clients";
 import {
   assistantActions,
   createGrant,

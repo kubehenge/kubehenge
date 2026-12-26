@@ -427,6 +427,10 @@ func readSettings(body json.RawMessage, into any) *previewRefusal {
 	return nil
 }
 
+type applianceVersion struct {
+	Version string `json:"version"`
+}
+
 // previewReplay runs the preview of the route a call replays, and says whether the change needs a
 // secret a person has to enter.
 func (s *Server) previewReplay(ctx context.Context, u user, action string, rep *assist.Replay) (*preview, bool, *previewRefusal) {
@@ -434,11 +438,9 @@ func (s *Server) previewReplay(ctx context.Context, u user, action string, rep *
 	if u.kube == nil && (key.Namespace != "" || rep.Route == "POST /api/clusters") {
 		return nil, false, &previewRefusal{Status: http.StatusServiceUnavailable, Message: "the management cluster is not set up yet"}
 	}
-	machine, version := rep.Values["machine"], rep.Values["version"]
-	vmid, _ := strconv.Atoi(rep.Values["vmid"]) // the replay writes it from a number
+	machine := rep.Values["machine"]
 	var p *preview
 	var no *previewRefusal
-	secret := false
 	switch rep.Route {
 	case "POST /api/clusters":
 		p, no = s.previewCreate(ctx, u, action, rep.Body)
@@ -456,14 +458,10 @@ func (s *Server) previewReplay(ctx context.Context, u user, action string, rep *
 		p, no = s.previewSilence(ctx, u, key, machine, nil)
 	case "POST /api/clusters/{namespace}/{name}/etcd-defrag":
 		p, no = s.previewDefrag(ctx, u, key)
-	case "POST /api/notifications/test":
-		p, no = s.previewTestNotifications(ctx, u)
 	case "POST /api/clusters/{namespace}/{name}/backups":
 		p, no = s.previewBackUp(ctx, u, key)
 	case "POST /api/clusters/{namespace}/{name}/etcd-snapshots":
 		p, no = s.previewEtcdSnapshot(ctx, u, key)
-	case "POST /api/appliance/etcd-backups/snapshots":
-		p, no = s.previewManagementSnapshot(ctx, u)
 	case "DELETE /api/clusters/{namespace}/{name}/talos-upgrade-failure":
 		p, no = s.previewRetryTalosUpgrade(ctx, u, key)
 	case "POST /api/clusters/{namespace}/{name}/addon-changes":
@@ -474,12 +472,6 @@ func (s *Server) previewReplay(ctx context.Context, u user, action string, rep *
 		p, no = s.previewReplaceMachine(ctx, u, key, machine)
 	case "DELETE /api/clusters/{namespace}/{name}/machines/{machine}/replacement":
 		p, no = s.previewKeepMachine(ctx, u, key, machine)
-	case "DELETE /api/appliance/etcd-backups":
-		p, no = s.previewStopManagementBackups(ctx, u)
-	case "DELETE /api/appliance/upgrades/management":
-		p, no = s.previewStopUnattended(ctx, u)
-	case "POST /api/templates/refresh":
-		p, no = s.previewRefreshTemplates(ctx, u)
 	case "DELETE /api/clusters/{namespace}/{name}":
 		p, no = withSettings(rep.Body, func(req *confirmRequest) (*preview, *previewRefusal) {
 			return s.previewDeleteCluster(ctx, u, key, req)
@@ -506,6 +498,33 @@ func (s *Server) previewReplay(ctx context.Context, u user, action string, rep *
 		p, no = s.previewAbandonDeletion(ctx, u, key)
 	case "POST /api/clusters/{namespace}/{name}/gitops/rotate-key":
 		p, no = s.previewRotateDeployKey(ctx, u, key)
+	default:
+		return s.previewAppliance(ctx, u, rep)
+	}
+	if no != nil {
+		return nil, false, no
+	}
+	return p, false, nil
+}
+
+// previewAppliance previews the routes that act on no one cluster.
+func (s *Server) previewAppliance(ctx context.Context, u user, rep *assist.Replay) (*preview, bool, *previewRefusal) {
+	version := rep.Values["version"]
+	vmid, _ := strconv.Atoi(rep.Values["vmid"]) // the replay writes it from a number
+	var p *preview
+	var no *previewRefusal
+	secret := false
+	switch rep.Route {
+	case "POST /api/notifications/test":
+		p, no = s.previewTestNotifications(ctx, u)
+	case "POST /api/appliance/etcd-backups/snapshots":
+		p, no = s.previewManagementSnapshot(ctx, u)
+	case "DELETE /api/appliance/etcd-backups":
+		p, no = s.previewStopManagementBackups(ctx, u)
+	case "DELETE /api/appliance/upgrades/management":
+		p, no = s.previewStopUnattended(ctx, u)
+	case "POST /api/templates/refresh":
+		p, no = s.previewRefreshTemplates(ctx, u)
 	case "POST /api/release-pins":
 		p, no = withSettings(rep.Body, func(req *releasePinRequest) (*preview, *previewRefusal) {
 			return s.previewAddPin(ctx, u, req)
@@ -513,9 +532,7 @@ func (s *Server) previewReplay(ctx context.Context, u user, action string, rep *
 	case "DELETE /api/release-pins/{version}":
 		p, no = s.previewRemovePin(ctx, u, version)
 	case "POST /api/appliance/upgrades":
-		p, no = withSettings(rep.Body, func(req *struct {
-			Version string `json:"version"`
-		}) (*preview, *previewRefusal) {
+		p, no = withSettings(rep.Body, func(req *applianceVersion) (*preview, *previewRefusal) {
 			return s.previewApplianceUpgrade(ctx, u, req.Version)
 		})
 	case "PUT /api/appliance/upgrades/settings":

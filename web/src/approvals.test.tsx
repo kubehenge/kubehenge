@@ -149,13 +149,11 @@ describe("the approvals page", () => {
   });
 
   it("puts what waits or runs above what has ended", async () => {
-    open(
-      [
-        request({ id: "a", title: "Ended", state: "done" }),
-        request({ id: "b", title: "Asked" }),
-        request({ id: "c", title: "Timed", state: "delayed" }),
-      ],
-    );
+    open([
+      request({ id: "a", title: "Ended", state: "done" }),
+      request({ id: "b", title: "Asked" }),
+      request({ id: "c", title: "Timed", state: "delayed" }),
+    ]);
     await card("Ended");
     expect(screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toStrictEqual([
       "Asked on default/web",
