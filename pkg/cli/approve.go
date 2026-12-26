@@ -44,17 +44,21 @@ type requestThing struct {
 }
 
 type requestPreview struct {
-	Lost    []requestThing `json:"lost"`
-	Touched []requestThing `json:"touched"`
-	Kept    []requestThing `json:"kept"`
-	Changes []struct {
-		Name string `json:"name"`
-		Old  string `json:"old"`
-		New  string `json:"new"`
-	} `json:"changes"`
-	Warnings []struct {
-		Text string `json:"text"`
-	} `json:"warnings"`
+	Lost     []requestThing   `json:"lost"`
+	Touched  []requestThing   `json:"touched"`
+	Kept     []requestThing   `json:"kept"`
+	Changes  []requestChange  `json:"changes"`
+	Warnings []requestWarning `json:"warnings"`
+}
+
+type requestChange struct {
+	Name string `json:"name"`
+	Old  string `json:"old"`
+	New  string `json:"new"`
+}
+
+type requestWarning struct {
+	Text string `json:"text"`
 }
 
 type approveOptions struct {

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -29,7 +30,9 @@ func (a *approvals) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		a.sent = append(a.sent, r.Header.Get("Authorization")+" "+r.URL.Path+" "+string(body))
 		answer = a.after
 	}
-	_ = json.NewEncoder(w).Encode(answer)
+	if err := json.NewEncoder(w).Encode(answer); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+	}
 }
 
 func deletion(over map[string]any) *approvals {
@@ -40,9 +43,7 @@ func deletion(over map[string]any) *approvals {
 		"preview": map[string]any{"lost": []map[string]string{{"kind": "Cluster", "name": "default/web"}}},
 	}
 	done := map[string]any{"id": "r1", "state": "done", "digest": "d1"}
-	for k, v := range over {
-		q[k] = v
-	}
+	maps.Copy(q, over)
 	return &approvals{request: q, after: done}
 }
 
