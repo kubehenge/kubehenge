@@ -126,7 +126,7 @@ func (s *Server) setupStatus(w http.ResponseWriter, r *http.Request, u user) {
 	writeJSON(w, http.StatusOK, v)
 }
 
-// tokenRefused tells whether a read with the interface's token is refused as unauthorized.
+// tokenRefused tells whether a read with the interface's token is refused as unauthorised.
 func (s *Server) tokenRefused(ctx context.Context) bool {
 	if s.NewClientset == nil {
 		return false

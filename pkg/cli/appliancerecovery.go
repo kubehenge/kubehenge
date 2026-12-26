@@ -95,9 +95,8 @@ export passphrase. Without one of your own, it makes one and prints it last, on 
 					return err
 				}
 				// Last, and on standard error, so that redirected output does not keep it.
-				_, err = fmt.Fprintln(cmd.ErrOrStderr(), "Export passphrase, keep it, the file opens only with it: "+generated)
-				if err != nil {
-					return fmt.Errorf("printing the export passphrase: %w", err)
+				if _, werr := fmt.Fprintln(cmd.ErrOrStderr(), "Export passphrase, keep it, the file opens only with it: "+generated); werr != nil {
+					return fmt.Errorf("printing the export passphrase: %w", werr)
 				}
 				return nil
 			})

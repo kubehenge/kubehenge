@@ -256,19 +256,7 @@ func TestEtcdBackups(t *testing.T) {
 		t.Fatalf("kept %+v, %v; took %v", list, err, names)
 	}
 
-	sealed := store.objects["kubehenge/management/etcd/"+names[2]]
-	requireKeyOpensSnapshot(t, a, passphrase, sealed)
-	// Switching the target off keeps the key of the snapshots that remain there.
-	if err := a.StopEtcdBackups(); err != nil {
-		t.Fatal(err)
-	}
-	if !a.EtcdBackups().SnapshotKey {
-		t.Error("no key is offered once the target is switched off")
-	}
-	requireKeyOpensSnapshot(t, a, passphrase, sealed)
-	if err := a.ConfigureEtcdBackups(ctx, &settings, "AKID", "secret", passphrase); err != nil {
-		t.Fatal(err)
-	}
+	requireKeyOutlivesTarget(t, a, settings, store.objects["kubehenge/management/etcd/"+names[2]])
 
 	// A wrong passphrase starts nothing. The right one restores the checked snapshot.
 	requirePassphrase(t, a)
@@ -391,8 +379,24 @@ func TestNextEtcdBackupIgnoresALastSnapshotFromTheFuture(t *testing.T) {
 	}
 }
 
+// Switching the target off keeps the key of the snapshots that remain there.
+func requireKeyOutlivesTarget(t *testing.T, a *Appliance, settings EtcdBackupSettings, sealed []byte) {
+	t.Helper()
+	requireKeyOpensSnapshot(t, a, sealed)
+	if err := a.StopEtcdBackups(); err != nil {
+		t.Fatal(err)
+	}
+	if !a.EtcdBackups().SnapshotKey {
+		t.Error("no key is offered once the target is switched off")
+	}
+	requireKeyOpensSnapshot(t, a, sealed)
+	if err := a.ConfigureEtcdBackups(t.Context(), &settings, "AKID", "secret", passphrase); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // The downloaded key opens a stored snapshot without the appliance.
-func requireKeyOpensSnapshot(t *testing.T, a *Appliance, passphrase string, sealed []byte) {
+func requireKeyOpensSnapshot(t *testing.T, a *Appliance, sealed []byte) {
 	t.Helper()
 	key, err := a.SnapshotKey(t.Context(), passphrase)
 	if err != nil {

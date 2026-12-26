@@ -58,7 +58,7 @@ func TestSnapshotKeyOfVolumeBackups(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	requireKeyOpensSnapshot(t, a, passphrase, onVolume)
+	requireKeyOpensSnapshot(t, a, onVolume)
 
 	s := EtcdBackupSettings{Target: "minio", EveryHours: 24, Keep: 2}
 	if err = a.ConfigureEtcdBackups(ctx, &s, "AKID", "secret", passphrase); err != nil {
@@ -68,8 +68,8 @@ func TestSnapshotKeyOfVolumeBackups(t *testing.T) {
 	if taken, err = a.TakeEtcdSnapshot(ctx); err != nil {
 		t.Fatal(err)
 	}
-	requireKeyOpensSnapshot(t, a, passphrase, onVolume)
-	requireKeyOpensSnapshot(t, a, passphrase, bucket.objects["kubehenge/management/etcd/"+taken.Name])
+	requireKeyOpensSnapshot(t, a, onVolume)
+	requireKeyOpensSnapshot(t, a, bucket.objects["kubehenge/management/etcd/"+taken.Name])
 }
 
 func TestVolumeBackupsRunWithNoInput(t *testing.T) {

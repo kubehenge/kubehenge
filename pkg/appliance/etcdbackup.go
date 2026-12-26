@@ -1071,7 +1071,8 @@ func (a *Appliance) SnapshotKey(ctx context.Context, passphrase string) ([]byte,
 	}
 	var out strings.Builder
 	for _, identity := range identities {
-		out.WriteString(identity.String() + "\n")
+		out.WriteString(identity.String())
+		out.WriteByte('\n')
 	}
 	return []byte(out.String()), nil
 }
