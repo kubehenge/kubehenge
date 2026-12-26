@@ -8,7 +8,7 @@ import { App } from "./App";
 import { fakeServer, held, type Route } from "./fake-server";
 import { changeLines } from "./plan-rows";
 import type { Cluster, Machine } from "./types";
-import { ChecksList, needsAccepting, useChecks, type Check } from "./Upgrade";
+import { ChecksList, needsAccepting, stillChecking, useChecks, type Check } from "./Upgrade";
 
 const gib = 1_073_741_824;
 
@@ -414,12 +414,12 @@ describe("the checks of a change", () => {
   const hardened: Cluster = { ...cluster, variables: { cis: true } };
   const refused = [{ namespace: "shop", name: "web-1", reasons: ["runs as root"] }];
 
-  it("repeat the pods Pod Security would refuse and ask to accept them", async () => {
+  it("repeat the pods Pod Security would refuse, and ask nothing for them", async () => {
     fakeServer({ [`GET ${path}/pod-security-check`]: { body: { checked: 3, truncated: false, refused } } });
     render(<Checks before={cluster} after={hardened} />);
     await expect(screen.findByText("1 would be refused")).resolves.toBeInTheDocument();
     expect(line("Pods")).toHaveTextContent("shop/web-1");
-    expect({ accept: accepting("Pods") }).toStrictEqual({ accept: true });
+    expect({ accept: accepting("Pods") }).toStrictEqual({ accept: false });
   });
 
   it("never pass pods that could not be read", async () => {
@@ -431,6 +431,15 @@ describe("the checks of a change", () => {
     render(<Checks before={cluster} after={hardened} />);
     await waitFor(() => expect(line("Pods")).toHaveTextContent("Not checked"));
     expect(line("Pods")).toHaveTextContent("The cluster could not be reached");
+    expect(line("Pods")).toHaveTextContent("Try now");
+    expect({ accept: accepting("Pods") }).toStrictEqual({ accept: false });
+  });
+
+  it("hold no change back while the pods are being checked", async () => {
+    fakeServer({ [`GET ${path}/pod-security-check`]: held().route });
+    render(<Checks before={cluster} after={hardened} />);
+    await expect(screen.findByText("Checking")).resolves.toBeInTheDocument();
+    expect(stillChecking([...found.values()].filter((ch) => ch.what === "Pods"))).toBe(false);
   });
 
   it.each([

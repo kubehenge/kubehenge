@@ -26,11 +26,12 @@ export const restricts = (before: Cluster, after: Cluster): boolean =>
 const shownPods = 10;
 
 export function podsCheck(read: PodSecurityCheck | string | undefined): Check {
-  const what = "Pods";
+  // It only informs: the change neither waits for it nor asks to accept what it finds.
+  const line = { what: "Pods", informs: true } as const;
   if (read === undefined) {
-    return { what, state: "progress", text: "Checking" };
+    return { ...line, state: "progress", text: "Checking" };
   }
-  const unknown = (why: string): Check => ({ what, state: "warning", text: "Not checked", detail: [why] });
+  const unknown = (why: string): Check => ({ ...line, state: "warning", text: "Not checked", detail: [why] });
   if (typeof read === "string") {
     return unknown(read);
   }
@@ -40,11 +41,11 @@ export function podsCheck(read: PodSecurityCheck | string | undefined): Check {
   if (read.refused.length === 0) {
     return read.truncated
       ? unknown(`Only ${read.checked} pods checked, more exist`)
-      : { what, state: "ok", text: "None refused" };
+      : { ...line, state: "ok", text: "None refused" };
   }
   const more = read.refused.length - shownPods;
   return {
-    what,
+    ...line,
     state: "warning",
     text: `${read.refused.length}${read.truncated ? " or more" : ""} would be refused`,
     open: true,
