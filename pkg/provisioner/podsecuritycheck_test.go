@@ -141,28 +141,33 @@ func TestPodCheckTakesOnlyTheTimeValidationHasLeft(t *testing.T) {
 		"what is left":  {4 * time.Second, validationBudget},
 		"nothing left":  {time.Minute, validationBudget},
 	} {
-		synctest.Test(t, func(t *testing.T) {
-			old := storedCluster("web", "ceph")
-			_, stored := hooksFor(t)
-			slow := interceptor.NewClient(stored.(client.WithWatch), interceptor.Funcs{
-				Get: func(ctx context.Context, c client.WithWatch, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
-					if key.Name == IdentitySecretName(old.Name, IdentityHealth) {
-						<-ctx.Done()
-						return ctx.Err()
-					}
-					return c.Get(ctx, key, obj, opts...)
-				},
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				old := storedCluster("web", "ceph")
+				_, stored := hooksFor(t)
+				slow := interceptor.NewClient(stored.(client.WithWatch), interceptor.Funcs{
+					Get: func(ctx context.Context, c client.WithWatch, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
+						if key.Name == IdentitySecretName(old.Name, IdentityHealth) {
+							<-ctx.Done()
+							return ctx.Err()
+						}
+						return c.Get(ctx, key, obj, opts...)
+					},
+				})
+				h := &Hooks{Reader: slow, ClassNamespace: "kubehenge-system", Nodes: &lateNodes{}, Sites: lateSites{}, AdmissionBudget: tc.pve}
+				restricted := withSetting(old, "podSecurity", `{"admission":"restricted"}`)
+				// A change of the allowed nodes makes validation read them from Proxmox VE first.
+				restricted = withSetting(restricted, allowedNodesVariable, `["pve1"]`)
+				start := time.Now()
+				warnings, err := (&ClusterValidator{Hooks: h}).ValidateUpdate(t.Context(), old, restricted)
+				if err != nil || !slices.Contains([]string(warnings), "Running pods were not checked") {
+					t.Errorf("warnings %q, %v", warnings, err)
+				}
+				if took := time.Since(start); took != tc.want {
+					t.Errorf("validation took %s, want %s", took, tc.want)
+				}
 			})
-			h := &Hooks{Reader: slow, ClassNamespace: "kubehenge-system", Nodes: &lateNodes{}, Sites: lateSites{}, AdmissionBudget: tc.pve}
-			restricted := withSetting(old, "podSecurity", `{"admission":"restricted"}`)
-			start := time.Now()
-			warnings, err := (&ClusterValidator{Hooks: h}).ValidateUpdate(t.Context(), old, restricted)
-			if err != nil || !slices.Contains([]string(warnings), "Running pods were not checked") {
-				t.Errorf("%s: warnings %q, %v", name, warnings, err)
-			}
-			if took := time.Since(start); took != tc.want {
-				t.Errorf("%s: validation took %s, want %s", name, took, tc.want)
-			}
 		})
 	}
 }
