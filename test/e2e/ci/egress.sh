@@ -13,9 +13,8 @@
 #   proxy                    only a CONNECT proxy that asks for credentials and tunnels leads out
 #   proxy-inspecting         only a CONNECT proxy that re-signs TLS, with no credentials, leads out
 #
-# A workload cluster's proxy setting takes no credentials, so behind
-# proxy its nodes go through a second listener of the same tunnelling proxy that asks for none.
-# Behind proxy-inspecting the workload cluster sets no proxy and its nodes take the management side's.
+# The workload cluster sets no proxy behind either proxy kind, so its nodes take the management
+# side's, with the credentials behind proxy.
 #
 # start writes <work directory>/egress/env for run.sh to read, and mitmproxy's log, flows.log, there.
 # <source> is an address of the guests' bridge as an extended regular expression, such as
@@ -25,6 +24,7 @@
 #   test/e2e/ci/egress.sh intercepted <flow log> <source>...   # each made an HTTPS request mitmproxy re-signed
 #   test/e2e/ci/egress.sh tunnelled <flow log> <source>...     # each opened a connection through the proxy
 #   test/e2e/ci/egress.sh internal <flow log>                  # none asked for an internal address
+#   test/e2e/ci/egress.sh unrefused <flow log>                 # nothing asked without the credentials
 #   test/e2e/ci/egress.sh leaks <secret file> <file>...        # none of the files holds the secret
 #   test/e2e/ci/egress.sh ready <host> <port> <seconds>        # something accepts connections on the port
 #
@@ -44,7 +44,6 @@ private_nets='10.0.0.0/8 172.16.0.0/12 192.168.0.0/16'
 proxy_address=172.21.99.1
 transparent_port=8080
 proxy_port=3128
-node_proxy_port=3129
 proxy_user=e2e
 repo=$(cd "$(dirname "$0")/../../.." && pwd)
 # The exceptions the guests get: Proxmox VE, the networks of the lab and the management cluster's
@@ -105,15 +104,27 @@ internal() {
     fi
 }
 
-# leaks <secret file> <file>...: files that do not exist are skipped.
+# unrefused <flow log>: fails when the proxy answered a request with 407.
+unrefused() {
+    if grep -q '^ *<< 407 ' "$1"; then
+        grep -B1 '^ *<< 407 ' "$1" | head -n 40 >&2
+        echo "the proxy refused requests for their credentials" >&2
+        return 1
+    fi
+}
+
+# leaks <secret file> <file>...: the secret as it is or percent-encoded, as a proxy's address holds
+# it. Files that do not exist are skipped.
 leaks() {
     leaks_secret=$1
     shift
     [ -s "${leaks_secret}" ] || return 0
+    leaks_plain=$(cat "${leaks_secret}")
+    leaks_encoded=$(jq -rRs '@uri' "${leaks_secret}")
     leaks_found=0
     for leaks_file in "$@"; do
         [ -f "${leaks_file}" ] || continue
-        if grep -qFf "${leaks_secret}" "${leaks_file}"; then
+        if grep -qF -e "${leaks_plain}" -e "${leaks_encoded}" "${leaks_file}"; then
             echo "${leaks_file} holds the proxy's password" >&2
             leaks_found=1
         fi
@@ -139,10 +150,8 @@ guest_nat() {
     done
     case ${kind} in
         proxy*)
-            for guest_nat_port in "${proxy_port}" "${node_proxy_port}"; do
-                docker exec "${pve}" iptables-nft -t nat "$1" POSTROUTING -s "${guest_net}" -o eth0 \
-                    -d "${proxy_address}" -p tcp --dport "${guest_nat_port}" -j ACCEPT
-            done
+            docker exec "${pve}" iptables-nft -t nat "$1" POSTROUTING -s "${guest_net}" -o eth0 \
+                -d "${proxy_address}" -p tcp --dport "${proxy_port}" -j ACCEPT
             ;;
         *) ;;
     esac
@@ -226,11 +235,14 @@ start() {
             set -- --mode transparent --listen-host 0.0.0.0 --listen-port "${transparent_port}"
             ;;
         proxy)
-            head -c 18 /dev/urandom | base64 | tr -d '/+=\n' > "${dir}/secret"
-            password=$(cat "${dir}/secret")
+            # The characters a proxy's address has to escape.
+            printf '%s@:/%%' "$(head -c 18 /dev/urandom | base64 | tr -d '/+=\n')" > "${dir}/secret"
+            # mitmproxy takes a password with a colon from an htpasswd file alone.
+            printf '%s:{SHA}%s\n' "${proxy_user}" \
+                "$(openssl dgst -sha1 -binary "${dir}/secret" | base64)" > "${dir}/htpasswd"
             # Ignoring every host has mitmproxy pass each connection on untouched: a plain CONNECT proxy.
             set -- --listen-host 0.0.0.0 --listen-port "${proxy_port}" --ignore-hosts '.*' \
-                --proxyauth "${proxy_user}:${password}"
+                --proxyauth "@${dir}/htpasswd"
             ;;
         *) set -- --listen-host 0.0.0.0 --listen-port "${proxy_port}" ;;
     esac
@@ -257,18 +269,6 @@ start() {
     if ! ready "${proxy_address}" "${port}" 30; then
         cat "${dir}/flows.log" >&2
         exit 1
-    fi
-    node_port=${proxy_port}
-    if [ "${kind}" = proxy ]; then
-        node_port=${node_proxy_port}
-        nohup mitmdump --set "confdir=${dir}/conf" --set flow_detail=1 --set termlog_verbosity=info \
-            --listen-host 0.0.0.0 --listen-port "${node_port}" --ignore-hosts '.*' >> "${dir}/flows.log" 2>&1 &
-        echo "$!" > "${dir}/node-pid"
-        # shellcheck disable=SC2310 # its failure is reported with mitmproxy's log
-        if ! ready "${proxy_address}" "${node_port}" 30; then
-            cat "${dir}/flows.log" >&2
-            exit 1
-        fi
     fi
     case ${kind} in
         tls-inspection*)
@@ -303,10 +303,9 @@ start() {
                 echo "export KUBEHENGE_E2E_NO_PROXY='${no_proxy}'"
                 echo "export KUBEHENGE_E2E_TIME_SERVER='${proxy_address}'"
                 if [ "${kind}" = proxy ]; then
-                    echo "export KUBEHENGE_E2E_NODE_PROXY_URL='http://${proxy_address}:${node_port}'"
                     echo "export KUBEHENGE_E2E_PROXY_USER='${proxy_user}'"
                     echo "export KUBEHENGE_E2E_PROXY_PASSWORD_FILE='${dir}/secret'"
-                    url="http://${proxy_user}:${password}@${proxy_address}:${proxy_port}"
+                    url="http://${proxy_user}:$(jq -rRs '@uri' "${dir}/secret")@${proxy_address}:${proxy_port}"
                     : > "${dir}/template.env"
                 else
                     echo "export KUBEHENGE_E2E_PROXY_CA='${dir}/ca.pem'"
@@ -331,8 +330,6 @@ stop() {
     pid=$(cat "${dir}/pid")
     kill "${pid}" 2> /dev/null || true
     rm -f "${dir}/pid"
-    [ ! -s "${dir}/node-pid" ] || kill "$(cat "${dir}/node-pid")" 2> /dev/null || true
-    rm -f "${dir}/node-pid"
     [ ! -s "${dir}/ntp.pid" ] || sudo -n kill "$(cat "${dir}/ntp.pid")" 2> /dev/null || true
     rm -f "${dir}/ntp.pid"
 }
@@ -342,6 +339,7 @@ check() {
         tls-inspection*) intercepted "${dir}/flows.log" "$@" ;;
         proxy)
             tunnelled "${dir}/flows.log" "$@"
+            unrefused "${dir}/flows.log"
             internal "${dir}/flows.log"
             ;;
         *)
@@ -356,7 +354,7 @@ check() {
 
 mode=${1:-}
 case ${mode} in
-    intercepted | tunnelled | internal | leaks | ready)
+    intercepted | tunnelled | internal | unrefused | leaks | ready)
         shift
         "${mode}" "$@"
         exit

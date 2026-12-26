@@ -103,6 +103,13 @@ passes_on "logs without the password" leaks "${work}/secret" "${work}/clean.log"
 fails_on "a log with the password" "${work}/dirty.log holds the proxy's password" \
     leaks "${work}/secret" "${work}/clean.log" "${work}/dirty.log"
 passes_on "no password at all" leaks "${work}/nothing" "${work}/dirty.log"
+printf 'p@:/%%' > "${work}/escaped"
+printf 'p%%40%%3A%%2F%%25\n' > "${work}/encoded.log"
+fails_on "a log with the password as a proxy's address holds it" 'encoded.log holds the proxy' \
+    leaks "${work}/escaped" "${work}/encoded.log"
+printf '172.20.99.11:50000: CONNECT ghcr.io:443\n              << 407 Proxy Authentication Required 129b\n' > "${work}/refused.log"
+passes_on "a proxy that refused nothing" unrefused "${work}/clean.log"
+fails_on "a refused request" 'refused requests for their credentials' unrefused "${work}/refused.log"
 
 # The wait for the proxy gives up within its bound when nothing listens, and says where it waited.
 fails_on "a proxy that never answers" 'nothing accepted a connection on 127.0.0.1:1 within 1 s' ready 127.0.0.1 1 1
@@ -114,10 +121,13 @@ mkdir "${work}/egress"
 cp "${work}/intercepting.log" "${work}/egress/flows.log"
 passes_on "check of an inspecting lane" check "${work}" tls-inspection '172\.20\.99\.11'
 fails_on "check of a bypassing source" '172\.20\.99\.40 made no HTTPS request' check "${work}" tls-inspection-recovery '172\.20\.99\.40'
-cp "${work}/tunnel.log" "${work}/egress/flows.log"
+grep -v -e CONNECT -e ' 407 ' "${work}/tunnel.log" > "${work}/answered.log"
+cp "${work}/answered.log" "${work}/egress/flows.log"
 passes_on "check of a tunnelling lane" check "${work}" proxy '172\.20\.99\.11'
 fails_on "check of a tunnelling lane that bypassed" '172\.20\.99\.12 opened no connection' check "${work}" proxy '172\.20\.99\.12'
-cp "${work}/internal.log" "${work}/egress/flows.log"
+cp "${work}/tunnel.log" "${work}/egress/flows.log"
+fails_on "check of a lane the proxy refused a request of" 'refused requests for their credentials' check "${work}" proxy '172\.20\.99\.11'
+grep -v -e CONNECT -e ' 407 ' "${work}/internal.log" > "${work}/egress/flows.log"
 fails_on "check of a proxy asked for an internal address" 'asked for internal addresses' check "${work}" proxy '172\.20\.99\.11'
 cp "${work}/intercepting.log" "${work}/egress/flows.log"
 printf 'hunter2xyz' > "${work}/egress/secret"
