@@ -1799,7 +1799,7 @@ export interface Templates {
   nodeOSes?: NodeOS[];
 }
 
-/** A release an administrator pinned, or one being checked before it is. */
+/** A pinned release, or one being checked before it is. */
 export interface ReleasePin {
   version: string;
   /** SHA-256 of the release's checksum file. */
@@ -1810,6 +1810,8 @@ export interface ReleasePin {
   at?: string;
   /** A cluster that runs the release, which keeps its pin from being removed. */
   inUse?: string;
+  /** Whether this Kubehenge ships other digests for the release. */
+  differs?: boolean;
 }
 
 export interface ReleasePins {
@@ -1875,6 +1877,7 @@ export interface Upgrades {
   version: string;
   available: string[];
   error?: string;
+  warning?: string;
   /** Why the saved automatic upgrade settings could not be read, when they could not. */
   settingsError?: string;
   /** When the releases were last looked for, whether that worked or not. */

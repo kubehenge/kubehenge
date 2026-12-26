@@ -151,6 +151,7 @@ func fillDemo(s *Server, clock func() time.Time, dir string, raw []byte) error {
 	}
 	s.Releases = &provisioner.ChannelServer{
 		HTTP: &http.Client{Transport: demoChannels{}}, URLs: provisioner.DefaultChannelURLs, Pins: provisioner.DefaultReleasePins(),
+		Checksums: s.PinChecks,
 	}
 	s.TalosClock = func(_ context.Context, _ []byte, address string) (bool, error) {
 		return address != demoUnsyncedAddress, nil
@@ -369,9 +370,9 @@ func demoChannelList(suffix string) string {
 		Data []map[string]string `json:"data"`
 	}
 	for minor := 33; minor <= 37; minor++ {
-		list.Data = append(list.Data, map[string]string{"id": fmt.Sprintf("v1.%d", minor), "latest": fmt.Sprintf("v1.%d.99+%s", minor, suffix)})
+		list.Data = append(list.Data, map[string]string{"id": fmt.Sprintf("v1.%d", minor), "latest": fmt.Sprintf("v1.%d.0+%s", minor, suffix)})
 	}
-	list.Data = append(list.Data, map[string]string{"id": "stable", "latest": "v1.36.99+" + suffix})
+	list.Data = append(list.Data, map[string]string{"id": "stable", "latest": "v1.36.0+" + suffix})
 	raw, _ := json.Marshal(list) //nolint:errchkjson // maps of strings always encode
 	return string(raw)
 }

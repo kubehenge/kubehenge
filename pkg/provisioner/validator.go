@@ -151,7 +151,7 @@ func specWithPaused(spec *clusterv1.ClusterSpec, paused *bool) clusterv1.Cluster
 // check holds a cluster to every rule it can be checked against at admission.
 // It returns, as warnings, what it judges without refusing.
 func (v *ClusterValidator) check(ctx context.Context, old, c *clusterv1.Cluster, class *clusterv1.ClusterClass, r Rancher) (admission.Warnings, error) {
-	errs := slices.Concat(validateTopology(old, c), v.validatePinned(ctx, old, c))
+	errs := validateTopology(old, c)
 	topology := field.NewPath("spec", "topology")
 	// One budget and one set of reads for every check of Proxmox VE, inside the webhook's timeout.
 	pveCtx, cancel := v.Hooks.admissionContext(ctx)
@@ -186,8 +186,7 @@ func (v *ClusterValidator) check(ctx context.Context, old, c *clusterv1.Cluster,
 	} else if err := checkBackupSources(ctx, v.Hooks.Reader, old, c); err != nil {
 		errs = append(errs, field.Invalid(topology.Child("variables").Key(backupsVariable), backupsVariable, err.Error()))
 	}
-	errs = append(errs, validateCertificates(c)...)
-	errs = append(errs, validateMonitoring(c)...)
+	errs = append(errs, slices.Concat(validateCertificates(c), validateMonitoring(c))...)
 	errs = append(errs, slices.Concat(validateOIDC(c), validateGitOps(c), v.validateGitOpsRight(ctx, old, c))...)
 	errs = append(errs, validateEgress(c)...)
 	errs = append(errs, validateNodeSite(old, c, time.Now())...)
@@ -212,6 +211,9 @@ func (v *ClusterValidator) check(ctx context.Context, old, c *clusterv1.Cluster,
 		}
 	}
 	errs = append(errs, v.validateGrants(old, c, class)...)
+	if len(errs) == 0 {
+		errs = v.validatePinned(ctx, old, c)
+	}
 	return warnings, invalid(c, errs)
 }
 
@@ -252,26 +254,21 @@ func validateRanges(old, c *clusterv1.Cluster, class *clusterv1.ClusterClass) fi
 	return nil
 }
 
-// validatePinned holds an RKE2 or k3s cluster to a release this Kubehenge pins, when it is created
-// or its version changes. Its nodes could install no other.
+// validatePinned holds an RKE2 or k3s cluster to a release that is pinned or whose checksums read,
+// when it is created or its version changes. The checksums are kept, so that its nodes need no second
+// read, except on a dry run.
 func (v *ClusterValidator) validatePinned(ctx context.Context, old, c *clusterv1.Cluster) field.ErrorList {
 	version := c.Spec.Topology.Version
 	if v.Hooks.Releases == nil || (old != nil && old.Spec.Topology.Version == version) {
 		return nil
 	}
-	release := distributionReleaseOf(version)
-	if release == nil {
+	if distributionReleaseOf(version) == nil {
 		return nil
 	}
-	pins, err := v.Hooks.Releases.pins(ctx)
-	if err != nil {
-		return field.ErrorList{field.InternalError(field.NewPath("spec", "topology", "version"), err)}
+	if _, err := v.Hooks.Releases.pinned(ctx, version); err != nil {
+		return field.ErrorList{field.Invalid(field.NewPath("spec", "topology", "version"), version, err.Error())}
 	}
-	if pins.pinned(version) {
-		return nil
-	}
-	return field.ErrorList{field.Invalid(field.NewPath("spec", "topology", "version"), version,
-		pins.refusal(release, version).Error())}
+	return nil
 }
 
 // validateNodeOS checks the node OS when it changes, and when the nodes the cluster may use do, which

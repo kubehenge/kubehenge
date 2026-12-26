@@ -864,11 +864,14 @@ A Kubernetes upgrade waits while the Cluster has the condition `UpgradeHeld`. It
 kubectl -n <namespace> get cluster <name> -o jsonpath='{.status.conditions[?(@.type=="UpgradeHeld")].reason}'
 ```
 
-### A release is refused as not pinned
+### An RKE2 or k3s release is refused
 
-RKE2 and k3s nodes install only releases whose checksum file and install script Kubehenge pins. The API server refuses a cluster on any other release. The interface offers only pinned ones. An administrator adds the release under **Administration**, **Release pins**, or with `kubehenge release pin <version>` ([upgrading.md](upgrading.md#releases-kubehenge-does-not-pin)).
+RKE2 and k3s nodes install only releases whose checksum file and install script are pinned. A release Kubehenge does not ship is pinned on its first use, and refused when its checksums cannot be read. The interface and automatic upgrades then stay on the newest pinned patch. An administrator can also add the pin under **Administration**, **Release pins**, or with `kubehenge release pin <version>` ([upgrading.md](upgrading.md#releases-kubehenge-does-not-pin)).
 
 - **"not an RKE2 or k3s release"** or **"has no usable checksum file"** means the version does not exist or its release has no checksum file. Check its spelling against the release page.
+- **"did not answer in time"** or a connection error means the management cluster does not reach the address named. Check its proxy, or the release mirror.
+- **"is a web page"** means a proxy or sign-in page answered in place of the release. Let the address through.
+- **"is no shell script"** means the mirror serves another file as `install.sh`.
 - **"a cluster runs it"** means the pin stays until the cluster upgrades.
 - **"this Kubehenge release carries it"** means a built-in pin is never removed.
 
@@ -1224,8 +1227,8 @@ kubectl -n <namespace> get events --field-selector reason=LeftBehind
 
 | Problem | Cause and fix |
 | --- | --- |
-| The appliance's upgrades show "Check failed" | The reason follows it, and **Check again** tries once more. The appliance could not fetch the release index from kubehenge.dev, its signature did not check out, or it has expired. Check that the container reaches kubehenge.dev. |
-| "the release index has expired" | The index it reached was not signed again within two weeks. With a mirror (`KUBEHENGE_RELEASE_INDEX`), copy the index and its signatures to it again. A clock far ahead makes a fresh index look expired too. `timedatectl` in the container shows it. |
+| The appliance's upgrades show "Check failed" | The reason follows it, and **Check again** tries once more. The appliance could not fetch the release index from kubehenge.dev, or its signature did not check out. Check that the container reaches kubehenge.dev. |
+| "The release list is from …, over 14 days old" | The index it reached was not signed again within two weeks, so newer releases may be missing. Upgrades still work. With a mirror (`KUBEHENGE_RELEASE_INDEX`), copy the index and its signatures to it again. A clock far ahead makes a fresh index look old too. `timedatectl` in the container shows it. |
 | The last upgrade failed | The reason is on the Administration page, and in `journalctl -u kubehenge-update` inside the appliance. The release installed before runs again in every case but one, below. |
 | `"release … did not start: …; rolled back to …"` | The new release was installed, but its interface did not answer within 2 minutes, or stopped and was restarted soon after. The updater, or `install.sh --upgrade`, put the old release back. `journalctl -u kubehenge` shows why the new one did not start. Report it with that log ([below](#reporting-a-problem)). |
 | `"…. Rolling back to … failed too"`, or the interface does not come back after an upgrade | Neither release serves. See `journalctl -u kubehenge`, and upgrade or reinstall the release from the shell with `install.sh --upgrade` ([upgrading.md](upgrading.md#from-the-proxmox-ve-shell)). |

@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	corev1 "k8s.io/api/core/v1"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 
 	"github.com/kubehenge/kubehenge/pkg/appliance"
@@ -110,6 +111,29 @@ func TestAReleaseAClusterRunsStaysPinned(t *testing.T) {
 		t.Fatalf("pins listed: %s", rec.Body)
 	}
 	expect(t, a.do("DELETE", "/api/release-pins/"+strings.ReplaceAll(pinnedK3s, "+", "%2B"), ""), http.StatusConflict)
+}
+
+func TestAStoredPinThatDiffersFromTheShippedOneIsMarked(t *testing.T) {
+	t.Parallel()
+	var same, other string
+	for version, pin := range provisioner.DefaultReleasePins() {
+		switch {
+		case pin.File == "":
+		case same == "":
+			same = version + " " + pin.File + " " + pin.Script
+		case other == "":
+			other = version + " " + pin.File + " " + strings.Repeat("0", 64)
+		}
+	}
+	h := newHarness(t, &corev1.ConfigMap{Namespace: "kubehenge-system", Name: provisioner.ReleasePinsName, Data: map[string]string{"pins": same + "\n" + other + "\n"}})
+	a := h.browser()
+	a.signIn("admin@pve")
+	rec := a.do("GET", "/api/release-pins", "")
+	expect(t, rec, http.StatusOK)
+	var listed releasePinsView
+	if err := json.Unmarshal(rec.Body.Bytes(), &listed); err != nil || len(listed.Pins) != 2 || listed.Pins[0].Differs || !listed.Pins[1].Differs {
+		t.Errorf("pins listed: %s", rec.Body)
+	}
 }
 
 func TestOnlyAdministratorsChangeReleasePins(t *testing.T) {

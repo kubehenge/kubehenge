@@ -763,6 +763,19 @@ case "${test}" in
         # In one of main.tf's extra_cluster_namespaces, created with the interface's own account.
         export KUBEHENGE_E2E_NAMESPACE=e2e-team
         e2e e2e-workload-cluster CLASS=kubehenge-k3s VERSION="${k3s_from}" UPGRADE="${k3s_to}"
+        case "${built}:${test}" in
+            true:k3s | true:k3s-machines)
+                kept=$(kubectl -n kubehenge-system get configmap kubehenge-release-pins -o jsonpath='{.data.pins}')
+                case "${kept}" in
+                    *"${k3s_to} "*) ;;
+                    *)
+                        echo "the checksums of k3s ${k3s_to}, which this build does not ship, were not kept" >&2
+                        exit 1
+                        ;;
+                esac
+                ;;
+            *) ;;
+        esac
         ;;
     kubeadm | kubeadm-addons-?)
         export KUBEHENGE_E2E_CNI="${KUBEHENGE_E2E_CNI:-cilium}"

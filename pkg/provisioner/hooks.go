@@ -100,7 +100,7 @@ type Hooks struct {
 	// Egress is the management side's proxy, which the nodes of clusters that set none go through.
 	Egress Egress
 	// Releases has RKE2 and k3s nodes install their release from files checked against its pins,
-	// and the validator refuses a release it does not pin.
+	// and the validator refuses a release that has none and cannot be read.
 	Releases *ReleaseChecksums
 	// Client moves a cluster's node image time before an upgrade.
 	Client client.Client

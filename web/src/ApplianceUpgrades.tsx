@@ -257,6 +257,7 @@ function ReleaseBox({
       ) : (
         <LastUpgrade upgrades={data} />
       )}
+      {data.warning !== undefined && <p className="hint-warning">{data.warning}</p>}
       <Toast what="Upgrade action failed" message={actionError} />
     </div>
   );

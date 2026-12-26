@@ -42,21 +42,21 @@ func newKey(tb testing.TB) (ed25519.PublicKey, ed25519.PrivateKey) {
 func TestParseVerifiesTheSignature(t *testing.T) {
 	t.Parallel()
 	raw, sig, keys := signedIndex(t, "0.1.0", "0.2.0")
-	if _, err := Parse(raw, sig, keys, testNow); err != nil {
+	if _, err := Parse(raw, sig, keys); err != nil {
 		t.Fatal(err)
 	}
 	tampered := []byte(strings.Replace(string(raw), "0.2.0", "9.9.9", 2))
-	if _, err := Parse(tampered, sig, keys, testNow); !errors.Is(err, ErrSignature) {
+	if _, err := Parse(tampered, sig, keys); !errors.Is(err, ErrSignature) {
 		t.Fatalf("tampered index: %v", err)
 	}
 	other, _ := newKey(t)
-	if _, err := Parse(raw, sig, []ed25519.PublicKey{other}, testNow); !errors.Is(err, ErrSignature) {
+	if _, err := Parse(raw, sig, []ed25519.PublicKey{other}); !errors.Is(err, ErrSignature) {
 		t.Fatalf("other key: %v", err)
 	}
-	if _, err := Parse(raw, sig, nil, testNow); err == nil {
+	if _, err := Parse(raw, sig, nil); err == nil {
 		t.Fatal("no key accepted an index")
 	}
-	if _, err := Parse(raw, "", keys, testNow); !errors.Is(err, ErrSignature) {
+	if _, err := Parse(raw, "", keys); !errors.Is(err, ErrSignature) {
 		t.Fatalf("no signature: %v", err)
 	}
 }
@@ -88,28 +88,24 @@ func TestParseTakesASignatureOfAnyTrustedKey(t *testing.T) {
 		"stranger only":                {Sign(raw, strangerKey), []ed25519.PublicKey{oldPub, nextPub}, false},
 		"stranger trusted by nobody":   {both, []ed25519.PublicKey{strangerPub}, false},
 	} {
-		if _, err := Parse(raw, c.sigs, c.keys, testNow); (err == nil) != c.ok {
+		if _, err := Parse(raw, c.sigs, c.keys); (err == nil) != c.ok {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
 }
 
-func TestParseRefusesAnExpiredIndex(t *testing.T) {
+func TestAnOldIndexIsTakenAndWarnedAbout(t *testing.T) {
 	t.Parallel()
 	raw, sig, keys := signedIndex(t, "0.1.0")
-	if _, err := Parse(raw, sig, keys, testNow.Add(Validity-time.Second)); err != nil {
-		t.Fatalf("a second before its expiry: %v", err)
+	ix, err := Parse(raw, sig, keys)
+	if err != nil {
+		t.Fatal(err)
 	}
-	_, err := Parse(raw, sig, keys, testNow.Add(Validity+48*time.Hour))
-	if !errors.Is(err, ErrExpired) {
-		t.Fatalf("two days after its expiry: %v", err)
+	if w := ix.Warning(testNow.Add(Validity - time.Second)); w != "" {
+		t.Errorf("a second before its expiry: %q", w)
 	}
-	// A clock that runs ahead looks like publishers who stopped signing, so the error says what it reads.
-	if want := "this machine's clock reads " + testNow.Add(Validity+48*time.Hour).UTC().Format("2006-01-02 15:04 UTC"); !strings.Contains(err.Error(), want) {
-		t.Errorf("the error %q does not say %q", err, want)
-	}
-	if _, err := Parse(raw, sig, keys, testNow.Add(Validity)); !errors.Is(err, ErrExpired) {
-		t.Fatalf("at its expiry: %v", err)
+	if w, want := ix.Warning(testNow.Add(Validity)), "from "+testNow.UTC().Format(time.DateOnly); !strings.Contains(w, want) {
+		t.Errorf("at its expiry: %q, want %q", w, want)
 	}
 	// Signing it again takes it whatever its expiry.
 	if _, err := Verify(raw, sig, keys); err != nil {
@@ -119,16 +115,16 @@ func TestParseRefusesAnExpiredIndex(t *testing.T) {
 	// takes it.
 	pub, priv := newKey(t)
 	unbounded := []byte(`{"releases":[]}`)
-	if _, err := Parse(unbounded, Sign(unbounded, priv), []ed25519.PublicKey{pub}, testNow); !errors.Is(err, ErrExpired) {
+	if _, err := Parse(unbounded, Sign(unbounded, priv), []ed25519.PublicKey{pub}); !errors.Is(err, ErrUndated) {
 		t.Fatalf("an index without an expiry: %v", err)
 	}
 	if _, err := Verify(unbounded, Sign(unbounded, priv), []ed25519.PublicKey{pub}); err != nil {
 		t.Fatalf("verifying an index without an expiry: %v", err)
 	}
-	var ix Index
-	ix.Renew(time.Date(2026, 10, 1, 12, 0, 0, 999, time.FixedZone("CET", 3600)))
-	if want := time.Date(2026, 10, 15, 11, 0, 0, 0, time.UTC); !ix.Expires.Equal(want) || ix.Expires.Location() != time.UTC {
-		t.Fatalf("renewed to %s, want %s", ix.Expires, want)
+	var renewed Index
+	renewed.Renew(time.Date(2026, 10, 1, 12, 0, 0, 999, time.FixedZone("CET", 3600)))
+	if want := time.Date(2026, 10, 15, 11, 0, 0, 0, time.UTC); !renewed.Expires.Equal(want) || renewed.Expires.Location() != time.UTC {
+		t.Fatalf("renewed to %s, want %s", renewed.Expires, want)
 	}
 }
 
@@ -183,7 +179,7 @@ func TestAddOnlyGrowsTheIndex(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	back, err := Parse(raw, Sign(raw, priv), []ed25519.PublicKey{pub}, testNow)
+	back, err := Parse(raw, Sign(raw, priv), []ed25519.PublicKey{pub})
 	if err != nil || len(back.Releases) != 3 || back.Releases[2].Version != "0.2.0" || !back.Expires.Equal(ix.Expires) {
 		t.Fatalf("round trip: %+v, %v", back, err)
 	}
@@ -198,7 +194,7 @@ func TestParseRefusesBadEntries(t *testing.T) {
 		`{"version":"0.2.0","url":"https://x/a","sha256":"abc"}`,
 	} {
 		raw := []byte(`{"expires":"2026-10-15T12:00:00Z","releases":[` + entry + `]}`)
-		if _, err := Parse(raw, Sign(raw, priv), []ed25519.PublicKey{pub}, testNow); err == nil {
+		if _, err := Parse(raw, Sign(raw, priv), []ed25519.PublicKey{pub}); err == nil {
 			t.Errorf("accepted %s", entry)
 		}
 	}
@@ -207,7 +203,7 @@ func TestParseRefusesBadEntries(t *testing.T) {
 func TestNewest(t *testing.T) {
 	t.Parallel()
 	raw, sig, keys := signedIndex(t, "0.1.0", "0.1.4", "0.2.0", "0.3.1", "1.0.0", "0.1.2")
-	ix, err := Parse(raw, sig, keys, testNow)
+	ix, err := Parse(raw, sig, keys)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -233,7 +229,7 @@ func TestNewest(t *testing.T) {
 func TestFindNeverGoesBack(t *testing.T) {
 	t.Parallel()
 	raw, sig, keys := signedIndex(t, "0.1.0", "0.2.0", "1.0.0")
-	ix, err := Parse(raw, sig, keys, testNow)
+	ix, err := Parse(raw, sig, keys)
 	if err != nil {
 		t.Fatal(err)
 	}

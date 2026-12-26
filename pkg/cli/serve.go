@@ -203,13 +203,14 @@ func (o *serveOptions) run(ctx context.Context, conn *pve.Config) error {
 	}
 	s.Accounts, s.Assets, s.ProxmoxURL = accounts, ui.Frontend(), conn.URL
 	s.NotifyClient = savedProxyClient(o.a.Dir, conn.URL, 0)
-	s.Releases = &provisioner.ChannelServer{
-		HTTP: savedProxyClient(o.a.Dir, conn.URL, releaseChannelTimeout), URLs: provisioner.DefaultChannelURLs, Pins: provisioner.DefaultReleasePins(),
-		Store: &provisioner.PinStore{Reader: s.ManagementReader(), Namespace: s.ClassNamespace},
-	}
 	s.PinChecks = &provisioner.ReleaseChecksums{
 		HTTP: savedProxyClient(o.a.Dir, conn.URL, pinFetchTimeout), GitHub: pinsSources.github, Raw: pinsSources.raw,
 		Mirror: o.savedReleaseMirror,
+	}
+	s.Releases = &provisioner.ChannelServer{
+		HTTP: savedProxyClient(o.a.Dir, conn.URL, releaseChannelTimeout), URLs: provisioner.DefaultChannelURLs, Pins: provisioner.DefaultReleasePins(),
+		Store:     &provisioner.PinStore{Reader: s.ManagementReader(), Namespace: s.ClassNamespace},
+		Checksums: s.PinChecks,
 	}
 	sources := templates.DefaultSources(provisioner.DefaultReleasePins().Talos())
 	sources.HTTP = savedProxyClient(o.a.Dir, conn.URL, sources.HTTP.Timeout)

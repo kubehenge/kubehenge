@@ -15,6 +15,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
@@ -34,7 +35,7 @@ const releaseScriptPath = "/usr/local/sbin/kubehenge-release"
 type ReleaseChecksums struct {
 	// Pins are the releases a node may install. DefaultReleasePins in the controller.
 	Pins ReleasePins
-	// Store, when set, adds the pins administrators added.
+	// Store, when set, adds the stored pins, which win over Pins, and keeps a release's on its first use.
 	Store *PinStore
 	// HTTP, GitHub and Raw read a release's checksum file and install script when it is pinned:
 	// https://github.com and https://raw.githubusercontent.com, unless a test serves its own.
@@ -184,13 +185,9 @@ func (r *ReleaseChecksums) patch(ctx context.Context, item *runtimehooksv1.Gener
 		}
 		files = append(slices.Clone(files), rke2CNIImages(cni))
 	}
-	pins, err := r.pins(ctx)
+	sums, err := r.pinned(ctx, version)
 	if err != nil {
 		return nil, err
-	}
-	sums, ok := pins[version]
-	if !ok {
-		return nil, unpinnedRelease(release, version)
 	}
 	nodeOS, err := ClusterNodeOS(cluster)
 	if err != nil {
@@ -274,7 +271,13 @@ func unpinnedRelease(release *distributionRelease, version string) error {
 	return fmt.Errorf("this Kubehenge release pins no %s release %s. Its nodes install only releases whose checksums or digests it carries", release.distribution, version)
 }
 
-var sha256Hex = regexp.MustCompile(`^[0-9a-f]{64}$`)
+var (
+	sha256Hex   = regexp.MustCompile(`^[0-9a-f]{64}$`)
+	shellScript = regexp.MustCompile(`^#! ?/\S*(?:/env )?(?:bash|dash|sh)\s`)
+)
+
+// releaseReadTimeout bounds the read of a release while the API server waits, within its webhook's 5 seconds.
+const releaseReadTimeout = 2500 * time.Millisecond
 
 // read hashes the release's checksum file and install script as they are now, for pinning them,
 // and checks the file lists everything a node of the release may install.
@@ -318,6 +321,9 @@ func (r *ReleaseChecksums) read(ctx context.Context, release *distributionReleas
 	}
 	if err != nil {
 		return ReleasePin{}, err
+	}
+	if !shellScript.Match(script) {
+		return ReleasePin{}, fmt.Errorf("install.sh of %s is no shell script", version)
 	}
 	return ReleasePin{File: hexSHA256(file), Script: hexSHA256(script)}, nil
 }
@@ -392,7 +398,7 @@ func (r *ReleaseChecksums) get(ctx context.Context, url, accept string, limit in
 	}
 	resp, err := r.HTTP.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("reading %s: %w", url, err)
+		return nil, readFailure(ctx, url, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 	switch resp.StatusCode {
@@ -405,12 +411,22 @@ func (r *ReleaseChecksums) get(ctx context.Context, url, accept string, limit in
 	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
 	if err != nil {
-		return nil, fmt.Errorf("reading %s: %w", url, err)
+		return nil, readFailure(ctx, url, err)
+	}
+	if strings.HasPrefix(http.DetectContentType(body), "text/html") {
+		return nil, fmt.Errorf("%s is a web page, as a proxy or a sign-in answers", url)
 	}
 	if int64(len(body)) > limit {
 		return nil, fmt.Errorf("%s: larger than %d bytes", url, limit)
 	}
 	return body, nil
+}
+
+func readFailure(ctx context.Context, url string, err error) error {
+	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		return fmt.Errorf("%s did not answer in time", url)
+	}
+	return fmt.Errorf("reading %s: %w", url, err)
 }
 
 func hexSHA256(b []byte) string {

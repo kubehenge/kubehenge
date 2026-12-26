@@ -110,13 +110,10 @@ func (u *Upgrades) index(ctx context.Context, maxAge time.Duration) (*release.In
 	if u.cached != nil && u.Now().Sub(u.fetched) < maxAge {
 		return u.cached, ""
 	}
-	ix, err := appliance.FetchIndex(ctx, u.HTTP, u.Index, u.Keys, u.Now())
+	ix, err := appliance.FetchIndex(ctx, u.HTTP, u.Index, u.Keys)
 	u.checked = u.Now()
 	if err != nil {
 		u.lastErr = err.Error()
-		if u.cached != nil && !u.Now().Before(u.cached.Expires) {
-			u.cached = nil
-		}
 		return u.cached, u.lastErr
 	}
 	u.cached, u.fetched, u.lastErr = ix, u.Now(), ""
@@ -129,6 +126,7 @@ type upgradesView struct {
 	Version   string   `json:"version"`
 	Available []string `json:"available"`
 	Error     string   `json:"error,omitempty"`
+	Warning   string   `json:"warning,omitempty"`
 	// Checked is when the releases were last looked for, whether that worked or not.
 	Checked time.Time `json:"checked,omitzero"`
 	// Steps are the parts of an upgrade in order, which status.step names one of.
@@ -173,6 +171,9 @@ func (s *Server) upgradesStatus(w http.ResponseWriter, r *http.Request, u user) 
 	}
 	ix, errText := up.index(r.Context(), shownIndexAge)
 	v.Error = errText
+	if ix != nil {
+		v.Warning = ix.Warning(up.Now())
+	}
 	up.mu.Lock()
 	v.Checked = up.checked
 	up.mu.Unlock()

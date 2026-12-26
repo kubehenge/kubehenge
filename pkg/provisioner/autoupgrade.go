@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/luthermonson/go-proxmox"
@@ -225,11 +226,14 @@ type ChannelServer struct {
 	HTTP    *http.Client
 	URLs    map[string]string
 	Proxmox *proxmox.Client
-	// Pins, when set, have RKE2's and k3s's channels name the newest release of each minor version
-	// that they pin, and leave out a minor version of which they pin none: a node installs no other.
+	// Pins, when set, have RKE2's and k3s's channels leave out a minor version of which they pin no
+	// release, and name a pinned release newer than the channel's.
 	Pins ReleasePins
-	// Store, when set, adds the pins administrators added to Pins.
+	// Store, when set, adds the stored pins to Pins.
 	Store *PinStore
+	// Checksums read a release the channel names and no pin holds. One they cannot read gives way to
+	// the newest pinned release of its minor version. Nil, only pinned releases are named.
+	Checksums *ReleaseChecksums
 }
 
 // DefaultChannelURLs are the publishers' own. Talos's is where Kubernetes names the newest release
@@ -312,8 +316,8 @@ func (s *ChannelServer) NewestPatch(ctx context.Context, base string, minor int)
 	return v.Raw, found, nil
 }
 
-// keepPinned leaves in ch the newest pinned release of each minor version, the built-in pins and
-// those an administrator added, and drops a minor version with none.
+// keepPinned drops from ch a minor version of which no release is pinned, and takes the newest pinned
+// release where it is newer than the channel's or the channel's cannot be read.
 func (s *ChannelServer) keepPinned(ctx context.Context, distribution string, ch *Channels) error {
 	if s.Pins == nil {
 		return nil
@@ -328,14 +332,40 @@ func (s *ChannelServer) keepPinned(ctx context.Context, distribution string, ch 
 		maps.Copy(pins, added)
 	}
 	release := map[string]*distributionRelease{string(templates.RKE2): rke2Release, string(templates.K3s): k3sRelease}[distribution]
-	for m := range ch.Latest {
-		if v, ok := pins.newest(release, m); ok {
-			ch.Latest[m] = v
-		} else {
-			delete(ch.Latest, m)
+	named := ch.Latest
+	ch.Latest = map[int]kubeVersion{}
+	var mu sync.Mutex
+	var reads sync.WaitGroup
+	for m, newest := range named {
+		v, ok := pins.newest(release, m)
+		if !ok {
+			continue
 		}
+		reads.Go(func() {
+			if v.less(newest) && s.readable(ctx, newest.Raw) {
+				v = newest
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			ch.Latest[m] = v
+		})
 	}
+	reads.Wait()
 	return nil
+}
+
+// readable reports whether a cluster could start on a release no pin holds.
+func (s *ChannelServer) readable(ctx context.Context, version string) bool {
+	if s.Checksums == nil {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(ctx, releaseReadTimeout)
+	defer cancel()
+	if _, err := s.Checksums.Digests(ctx, version); err != nil {
+		ctrl.LoggerFrom(ctx).Info("not offering a release that cannot be read", "version", version, "reason", err.Error())
+		return false
+	}
+	return true
 }
 
 // get reads a channel server's answer, and whether there is one at url.

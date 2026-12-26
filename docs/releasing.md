@@ -45,7 +45,7 @@ This is SLSA Build Level 3 on GitHub Actions. The build runs in a reusable workf
 
 ### The index appliances read
 
-An index expires two weeks after it is signed. Appliances refuse an expired one. Whoever serves an appliance an old index can hold back a fix for two weeks at most.
+An index expires two weeks after it is signed. Appliances still take an expired one and warn with its date. So whoever serves an appliance an old index can hold back a fix, and the warning is how the administrator notices.
 
 A published release never changes, so its own `index.json` runs out. Appliances read the index at `https://kubehenge.dev/releases/index.json` instead. `.github/workflows/website.yml` signs it again every Monday, after each release and on every change to the website.
 

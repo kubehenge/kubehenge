@@ -397,7 +397,7 @@ Proxmox VE's own downloads do not pass through the proxy, and the Site CA does n
 ### Images and templates
 
 - The nightly run builds Proxmox VE's image afresh and keeps it, with Go's build cache, for the day's runs.
-- One job builds the `kubehenge` binary and the controller's, capmox's and the Add-on Provider for Helm's images once per run (`test/e2e/ci/build.sh`). Each lane's registry serves them under the same digests.
+- One job builds the `kubehenge` binary and the controller's, capmox's and the Add-on Provider for Helm's images once per run (`test/e2e/ci/build.sh`). Each lane's registry serves them under the same digests. Both leave out the pin of the k3s release the lanes upgrade to, so `k3s-machines` proves an upgrade to a release Kubehenge does not ship and that its checksums are kept.
 - The images of capmox and the Add-on Provider are checked against `management-cluster/versions.tf` as in a release.
 - A lane restores its kubeadm, RKE2 and k3s templates from the Actions cache, kept under a hash of each bake's inputs (`test/e2e/ci/templates.sh`).
 - The nightly run bakes every template afresh from the mirrors and keeps those whose inputs changed. Talos's templates are only downloaded.

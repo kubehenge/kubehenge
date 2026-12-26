@@ -250,8 +250,12 @@ func newSignCommand(trusted []ed25519.PublicKey) *cobra.Command {
 				sigs.WriteString(release.Sign(index, key))
 				sigs.WriteString("\n")
 			}
-			if _, err = release.Parse(index, sigs.String(), signers, time.Now()); err != nil {
+			ix, err := release.Parse(index, sigs.String(), signers)
+			if err != nil {
 				return err //nolint:wrapcheck // release.Parse names the index
+			}
+			if !time.Now().Before(ix.Expires) {
+				return errors.New("the release index has expired: renew it before signing")
 			}
 			if err = os.WriteFile(indexFile+".sig", []byte(sigs.String()), signatureMode); err != nil { //nolint:gosec // a public signature, published beside the index
 				return fmt.Errorf("the signature: %w", err)

@@ -21,7 +21,7 @@ import (
 )
 
 // ReleasePinsName is the ConfigMap, in the namespace of Kubehenge's ClusterClasses, that holds the
-// release pins an administrator added beside the ones this build carries. Its key "pins" is a pins
+// release pins kept on a release's first use or added by an administrator. Its key "pins" is a pins
 // file: a line "<version> <checksum file's SHA-256> <install script's SHA-256>" for each release,
 // which may end in a comment saying who added it.
 const ReleasePinsName = "kubehenge-release-pins"
@@ -34,9 +34,10 @@ var (
 	ErrPinInUse    = errors.New("a cluster runs it")
 	ErrPinEmbedded = errors.New("this Kubehenge release carries it")
 	ErrNoPin       = errors.New("not pinned by an administrator")
+	errPinned      = errors.New("already pinned")
 )
 
-// PinStore reads and changes the pins administrators added.
+// PinStore reads and changes the stored pins.
 type PinStore struct {
 	Reader client.Reader
 	// Writer is needed only to add or remove a pin.
@@ -44,7 +45,7 @@ type PinStore struct {
 	Namespace string
 }
 
-// Added are the pins administrators added, none when the ConfigMap is not there.
+// Added are the stored pins, none when the ConfigMap is not there.
 func (s *PinStore) Added(ctx context.Context) (ReleasePins, error) {
 	cm := &corev1.ConfigMap{}
 	if err := s.Reader.Get(ctx, client.ObjectKey{Namespace: s.Namespace, Name: ReleasePinsName}, cm); err != nil {
@@ -56,7 +57,7 @@ func (s *PinStore) Added(ctx context.Context) (ReleasePins, error) {
 	return addedLeniently(ctx, cm.Data[releasePinsKey]), nil
 }
 
-// addedLeniently reads the administrators' pins line by line and leaves out, with a log line, each
+// addedLeniently reads the stored pins line by line and leaves out, with a log line, each
 // one parseAdded refuses, so that one bad line holds up no cluster.
 func addedLeniently(ctx context.Context, file string) ReleasePins {
 	pins := ReleasePins{}
@@ -75,7 +76,7 @@ func addedLeniently(ctx context.Context, file string) ReleasePins {
 	return pins
 }
 
-// parseAdded reads the administrators' pins. A Talos pin is refused, as the template bake reads only
+// parseAdded reads the stored pins. A Talos pin is refused, as the template bake reads only
 // the pins a Kubehenge build carries and would ignore it.
 func parseAdded(file string) (ReleasePins, error) {
 	pins, err := ParseReleasePins(file)
@@ -181,13 +182,13 @@ func (a *PinsAdmission) check(ctx context.Context, old, cm *corev1.ConfigMap) er
 	return nil
 }
 
-// PinRecord is a pin an administrator added, with who added it and when, as its comment says.
+// PinRecord is a stored pin, with who added it and when, as its comment says.
 type PinRecord struct {
 	Version, File, Script, By string
 	At                        time.Time
 }
 
-// Records are the pins administrators added, oldest first.
+// Records are the stored pins, oldest first.
 func (s *PinStore) Records(ctx context.Context) ([]PinRecord, error) {
 	cm := &corev1.ConfigMap{}
 	if err := s.Reader.Get(ctx, client.ObjectKey{Namespace: s.Namespace, Name: ReleasePinsName}, cm); err != nil {
@@ -266,16 +267,17 @@ func (s *PinStore) addOnce(ctx context.Context, version string, pin ReleasePin, 
 		return fmt.Errorf("reading ConfigMap %s/%s: %w", s.Namespace, ReleasePinsName, err)
 	}
 	file := cm.Data[releasePinsKey]
-	if _, err = parseAdded(file); err != nil {
-		return fmt.Errorf("ConfigMap %s/%s: %w", s.Namespace, ReleasePinsName, err)
+	if addedLeniently(ctx, file).pinned(version) {
+		return fmt.Errorf("%s: %w", version, errPinned)
 	}
 	if file != "" && !strings.HasSuffix(file, "\n") {
 		file += "\n"
 	}
-	file += fmt.Sprintf("%s %s %s # added by %s at %s\n", version, pin.File, pin.Script, strings.Join(strings.Fields(by), "_"), at.UTC().Format(time.RFC3339))
-	if _, err = ParseReleasePins(file); err != nil {
+	line := fmt.Sprintf("%s %s %s # added by %s at %s\n", version, pin.File, pin.Script, strings.Join(strings.Fields(by), "_"), at.UTC().Format(time.RFC3339))
+	if _, err = ParseReleasePins(line); err != nil {
 		return err
 	}
+	file += line
 	cm.Namespace, cm.Name = s.Namespace, ReleasePinsName
 	cm.Data = map[string]string{releasePinsKey: file}
 	if create {
@@ -336,12 +338,39 @@ func (r *ReleaseChecksums) Digests(ctx context.Context, version string) (Release
 		if errors.Is(err, errUnlisted) {
 			return ReleasePin{}, fmt.Errorf("%s has no usable checksum file: %w", version, err)
 		}
-		return ReleasePin{}, err
+		return ReleasePin{}, fmt.Errorf("the checksums of %s could not be read: %w", version, err)
 	}
 	return sums, nil
 }
 
-// pins are the pins a node may install: this build's, then the administrators'.
+// pinned is the release's pin, read on its first use and then stored, except while a dry run is admitted.
+func (r *ReleaseChecksums) pinned(ctx context.Context, version string) (ReleasePin, error) {
+	stored, err := r.pins(ctx)
+	if sums, ok := stored[version]; ok || err != nil {
+		return sums, err
+	}
+	readCtx, cancel := context.WithTimeout(ctx, releaseReadTimeout)
+	defer cancel()
+	sums, err := r.Digests(readCtx, version)
+	if err != nil || r.Store == nil {
+		return sums, err
+	}
+	if req, reqErr := admission.RequestFromContext(ctx); reqErr == nil && req.DryRun != nil && *req.DryRun {
+		return sums, nil
+	}
+	addErr := r.Store.Add(ctx, version, sums, "kubehenge", time.Now())
+	if addErr == nil {
+		return sums, nil
+	}
+	pins, err := r.pins(ctx)
+	if kept, ok := pins[version]; err == nil && ok {
+		return kept, nil
+	}
+	return ReleasePin{}, addErr
+}
+
+// pins are the pins a node may install: this build's, overridden by the stored ones, so that an
+// upgrade of Kubehenge replaces no node.
 func (r *ReleaseChecksums) pins(ctx context.Context) (ReleasePins, error) {
 	if r.Store == nil {
 		return r.Pins, nil

@@ -36,12 +36,12 @@ Only Kubehenge's own software is upgraded, never the workload clusters. The mana
 
 ### The release index
 
-The updater accepts the release index, `https://kubehenge.dev/releases/index.json`, only if one of Kubehenge's release keys signed it and it has not expired.
+The updater accepts the release index, `https://kubehenge.dev/releases/index.json`, only if one of Kubehenge's release keys signed it.
 
 - An upgrade from the interface downloads its archives from the URLs the index names, so a site without GitHub or a proxy upgrades from the shell instead ([below](#from-the-proxmox-ve-shell)).
 - The public keys are built into each release and cannot be configured.
-- The index expires two weeks after it was signed and is signed again every week ([releasing.md](releasing.md#the-index-appliances-read)).
-- A mirror of the index and its signatures can be named with `KUBEHENGE_RELEASE_INDEX=<URL>` in the appliance's `/etc/kubehenge/appliance.env`. The same checks apply to it, so a mirror has to copy the index at least weekly. The archives still come from the addresses the index names, so the appliance has to reach those too, directly or through the saved proxy.
+- The index is signed again every week ([releasing.md](releasing.md#the-index-appliances-read)). One older than 14 days still upgrades, from the interface and automatically, with a warning that gives its date. Newer releases may then be missing from it. An upgrade never goes to an older release.
+- A mirror of the index and its signatures can be named with `KUBEHENGE_RELEASE_INDEX=<URL>` in the appliance's `/etc/kubehenge/appliance.env`. The same checks apply to it, so a mirror should copy the index at least weekly. The archives still come from the addresses the index names, so the appliance has to reach those too, directly or through the saved proxy.
 
 ### What is installed
 
@@ -269,7 +269,15 @@ Cluster API then rolls the nodes as for any upgrade. A rollout that has started 
 
 #### Releases Kubehenge does not pin
 
-RKE2 and k3s nodes install only releases whose checksum file and install script Kubehenge pins, and the API server refuses any other. The newest releases are in the build. For a release that is not, an administrator adds a pin from **Administration**, **Templates**, **Release pins**, or with `kubehenge release pin <version>`. Without `--yes` the command prints the digests, saves nothing and exits with an error.
+RKE2 and k3s nodes install only releases whose checksum file and install script are pinned. The releases Kubehenge ships are pinned in the build. Any other, such as a new patch, works at once. As a cluster is created on it or upgraded to it, Kubehenge reads both files from the release and stores their digests beside the other pins. Every later download has to match them. A version that does not exist, has no checksum file or cannot be read is refused with the reason, and the cluster stays as it was.
+
+The interface and automatic upgrades offer new patches of each minor version that has a pin. A patch that cannot be read is not offered, and the newest pinned one is used instead.
+
+The files come from the release mirror set for the management cluster, or else from GitHub. A mirror set for a single cluster is not read, so without a way to GitHub, such a cluster needs the pin added beforehand.
+
+A stored pin stays in use after a later Kubehenge ships its own for the same release, so no node is replaced. If the two differ, **Release pins** says so. Once no cluster runs the release, unpin it to use the built-in one.
+
+An administrator can also add a pin beforehand from **Administration**, **Templates**, **Release pins**, or with `kubehenge release pin <version>`. Without `--yes` the command prints the digests, saves nothing and exits with an error.
 
 Signed in with `kubehenge login`, both commands go through the interface with the login's rights, and need no `KUBECONFIG`. Without a login they use the management cluster's `KUBECONFIG`, as on the appliance and in automation.
 
@@ -279,7 +287,7 @@ Talos releases are pinned too. A Talos patch reaches clusters with the Kubehenge
 
 #### Pinning with kubectl
 
-The pins are one key of the ConfigMap `kubehenge-release-pins` in the namespace of the ClusterClasses. The admission check and the release channels read it beside the built-in list. Only administrators may write it.
+The pins are one key of the ConfigMap `kubehenge-release-pins` in the namespace of the ClusterClasses. The admission check and the release channels read it beside the built-in list. Kubehenge adds releases to it on first use, marked `added by kubehenge`. Otherwise only administrators may write it.
 
 ```yaml
 apiVersion: v1

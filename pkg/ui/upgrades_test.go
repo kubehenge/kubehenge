@@ -268,24 +268,20 @@ func writeStatus(t *testing.T, up *Upgrades, st *appliance.UpdateStatus) {
 	}
 }
 
-// An index past its expiry offers nothing, not even the copy fetched while it was good.
-func TestApplianceUpgradesRefuseAnExpiredIndex(t *testing.T) {
+func TestApplianceUpgradesFromAnOldIndexWithAWarning(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
 	withUpgrades(t, h)
-	a := h.browser()
-	a.signIn("admin@pve")
-	expect(t, a.do("GET", "/api/appliance/upgrades", ""), http.StatusOK)
 	h.clock = h.clock.Add(release.Validity)
-	a = h.browser()
+	a := h.browser()
 	a.signIn("admin@pve")
 	rec := a.do("GET", "/api/appliance/upgrades", "")
 	expect(t, rec, http.StatusOK)
 	var v upgradesView
-	if err := json.Unmarshal(rec.Body.Bytes(), &v); err != nil || len(v.Available) != 0 || !strings.Contains(v.Error, "expired") {
+	if err := json.Unmarshal(rec.Body.Bytes(), &v); err != nil || len(v.Available) == 0 || v.Error != "" || !strings.Contains(v.Warning, "over 14 days old") {
 		t.Fatalf("view = %s", rec.Body)
 	}
-	expect(t, a.do("POST", "/api/appliance/upgrades", `{"version":"0.3.0"}`), http.StatusBadGateway)
+	expect(t, a.do("POST", "/api/appliance/upgrades", `{"version":"0.3.0"}`), http.StatusAccepted)
 }
 
 func TestSetupOutsideTheAppliance(t *testing.T) {

@@ -544,6 +544,7 @@ describe("vM templates", () => {
               script: "d".repeat(64),
               by: "admin@pve",
               inUse: "clusters/web",
+              differs: true,
             },
             { version: "v1.36.4+rke2r1", file: "e".repeat(64), script: "f".repeat(64), by: "admin@pve" },
           ],
@@ -560,6 +561,7 @@ describe("vM templates", () => {
       "aria-disabled",
       "true",
     );
+    expect(screen.getAllByText("Differs from the built-in pin")).toHaveLength(1);
     await user.type(screen.getByLabelText("Pin release"), "v1.36.6+k3s1");
     await user.click(screen.getByRole("button", { name: "Pin" }));
     await expect(screen.findByText("a".repeat(64))).resolves.toBeInTheDocument();
