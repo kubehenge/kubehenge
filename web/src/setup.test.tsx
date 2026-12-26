@@ -2260,7 +2260,7 @@ describe("setup", () => {
     const calls = fakeServer({
       ...administrator,
       "GET /api/setup": {
-        body: { appliance: true, ready: true, allowed: true, passphrase: true, tokenExpired: true },
+        body: { appliance: true, ready: true, allowed: true, passphrase: true, tokenRefused: true },
       },
       "GET /api/clusters": { body: [] },
       "POST /api/setup/reconnect": { status: 204 },
@@ -2269,6 +2269,7 @@ describe("setup", () => {
     render(<App />);
     await user.click(await screen.findByRole("button", { name: "Reconnect…" }));
     const dialog = within(screen.getByRole("dialog", { name: "Reconnect" }));
+    expect(dialog.getByText("Gets the appliance new access to the management cluster.")).toBeInTheDocument();
     await user.type(dialog.getByLabelText("State passphrase"), "correct horse battery staple{Enter}");
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(calls.map((c) => c.key)).toContain("POST /api/setup/reconnect");

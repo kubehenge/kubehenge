@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
+	"io"
 	"path"
 	"strconv"
 	"strings"
@@ -32,6 +33,43 @@ func volumeAppliance(t *testing.T, now *time.Time) (*Appliance, backupstore.Dir,
 		t.Fatal(err)
 	}
 	return a, vol, bucket
+}
+
+// An installation with volume backups only gets its key too, and the key opens both places'
+// snapshots once a target is added.
+func TestSnapshotKeyOfVolumeBackups(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	now := time.Date(2027, 3, 1, 12, 0, 0, 0, time.UTC)
+	a, vol, bucket := volumeAppliance(t, &now)
+	taken, err := a.TakeEtcdSnapshot(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !a.EtcdBackups().SnapshotKey {
+		t.Error("no key is offered with volume backups only")
+	}
+	r, err := vol.Get(ctx, path.Join(provisioner.ManagementEtcdFolder(""), taken.Name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = r.Close() }()
+	onVolume, err := io.ReadAll(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	requireKeyOpensSnapshot(t, a, passphrase, onVolume)
+
+	s := EtcdBackupSettings{Target: "minio", EveryHours: 24, Keep: 2}
+	if err = a.ConfigureEtcdBackups(ctx, &s, "AKID", "secret", passphrase); err != nil {
+		t.Fatal(err)
+	}
+	now = now.Add(time.Hour)
+	if taken, err = a.TakeEtcdSnapshot(ctx); err != nil {
+		t.Fatal(err)
+	}
+	requireKeyOpensSnapshot(t, a, passphrase, onVolume)
+	requireKeyOpensSnapshot(t, a, passphrase, bucket.objects["kubehenge/management/etcd/"+taken.Name])
 }
 
 func TestVolumeBackupsRunWithNoInput(t *testing.T) {

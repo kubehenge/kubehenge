@@ -14,6 +14,7 @@ const passphrase = "correct horse battery staple";
 const off: Backups = { targets: ["minio", "aws"], keysStored: false };
 
 const on: Backups = {
+  snapshotKey: true,
   settings: {
     target: "minio",
     everyHours: 6,
@@ -221,12 +222,18 @@ describe("management cluster backups", () => {
     await user.click(dialog.getByRole("button", { name: "Export" }));
     await waitFor(() => expect(saved).toHaveBeenCalledTimes(2));
     expect(calls.map((c) => c.key)).toContain("POST /api/appliance/export");
+    const made = JSON.stringify(calls.find((c) => c.key === "POST /api/appliance/export"));
+    const shown = await dialog.findByText(/^(?:[a-z2-9]{4}-){4}[a-z2-9]{4}$/u);
+    expect(made).toContain(shown.textContent);
+    expect(dialog.getByRole("button", { name: "Copy" })).toBeEnabled();
+    await user.click(dialog.getByText("Close", { selector: "button" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
   it("warns for an install with only the backup volume, and offers its export", async () => {
     fakeServer({
       "GET /api/appliance/etcd-backups": {
-        body: { targets: [], keysStored: false, exportDue: true, volume: { claim: "backups" } },
+        body: { targets: [], keysStored: false, exportDue: true, volume: { claim: "backups" }, snapshotKey: true },
       },
     });
     const { unmount } = render(<FleetBackupWarning />);
@@ -234,6 +241,7 @@ describe("management cluster backups", () => {
     unmount();
     render(<AppliancePage status={{ appliance: true, ready: true, allowed: true }} />);
     await expect(screen.findByRole("heading", { name: "Appliance export" })).resolves.toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "Download snapshot key" })).not.toHaveLength(0);
   });
 
   it("keeps the fleet header quiet while the export is due but no key exists", async () => {

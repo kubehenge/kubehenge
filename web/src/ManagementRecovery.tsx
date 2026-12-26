@@ -60,7 +60,9 @@ export function SnapshotKey(): JSX.Element {
   };
   return (
     <>
-      <p className="muted">The snapshot key opens the etcd snapshots without this appliance.</p>
+      <p className="muted">
+        Opens the etcd snapshots without this appliance. Download again after changing the target.
+      </p>
       <div className="actions">
         <button
           type="button"
@@ -226,7 +228,7 @@ export function ExportBox({
         </p>
       )}
       <ErrorBox message={error} />
-      {b.settings !== undefined && <SnapshotKey />}
+      {b.snapshotKey === true && <SnapshotKey />}
       {open && <ExportDialog onClose={() => setOpen(false)} />}
     </div>
   );
@@ -237,6 +239,7 @@ function ExportDialog({ onClose }: { onClose: () => void }): JSX.Element {
   const [exportPassphrase, setExportPassphrase] = useState(generatedPassphrase);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
+  const [saved, setSaved] = useState(false);
   const ask = useStatePassphrase();
   const invalid = (ask && passphraseShort(state)) || passphraseShort(exportPassphrase);
   const submit = async (): Promise<void> => {
@@ -244,13 +247,33 @@ function ExportDialog({ onClose }: { onClose: () => void }): JSX.Element {
     setError(undefined);
     try {
       saveFile(await api.exportManagement(state, exportPassphrase), "kubehenge-export.age");
-      onClose();
+      setSaved(true);
     } catch (err) {
       setError(errorMessage(err));
     } finally {
       setBusy(false);
     }
   };
+  if (saved) {
+    return (
+      <Dialog
+        title="Export state"
+        onClose={onClose}
+        onSubmit={onClose}
+        actions={
+          <button type="submit" className="primary">
+            Close
+          </button>
+        }
+      >
+        <p>Exported. Keep this passphrase, the export opens only with it.</p>
+        <p>
+          <code>{exportPassphrase}</code>
+        </p>
+        <Copy text={exportPassphrase} label="Copy" />
+      </Dialog>
+    );
+  }
   return (
     <Dialog
       title="Export state"

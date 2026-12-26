@@ -167,9 +167,9 @@ export function ManagementBackups({
                 Switch off
               </button>
             </div>
-            <SnapshotKey />
           </>
         )}
+        {b.snapshotKey === true && <SnapshotKey />}
         {b.settings !== undefined && noRead !== undefined && <p className="muted">{noRead}</p>}
         <Toast what="Backup action failed" message={actionError} onDismiss={() => setActionError(undefined)} />
         <ReadError read={read} />

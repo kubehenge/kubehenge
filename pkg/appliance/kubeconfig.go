@@ -39,11 +39,9 @@ const (
 	interfaceTokenLifetime = 30 * 24 * time.Hour
 	// interfaceTokenRenewAfter is how old a token gets before the interface asks for the next.
 	interfaceTokenRenewAfter = 24 * time.Hour
-	// interfaceTokenCheckEvery is how often the interface looks at its token's age. A renewal that
-	// fails is tried again at the next look.
+	// interfaceTokenCheckEvery is how often the interface looks at its token.
 	interfaceTokenCheckEvery = time.Hour
-	// interfaceTokenRetry is the first wait after a failed renewal of a token that has run out,
-	// doubled up to interfaceTokenCheckEvery.
+	// interfaceTokenRetry is the wait after a look or a renewal that failed.
 	interfaceTokenRetry = time.Minute
 )
 
@@ -148,19 +146,14 @@ func requestInterfaceToken(ctx context.Context, kube kubernetes.Interface) (stri
 // RenewInterfaceToken keeps the interface's token fresh until ctx ends: once a token is a day old,
 // or halfway through a life the API server held shorter, the interface asks for the next with the
 // token itself, which its role allows for its own ServiceAccount alone. The token file is replaced
-// whole, so client-go never reads half of one. A token that has run out is replaced with the admin
-// credential from the state. Nothing happens while there is no management cluster.
+// whole, so client-go never reads half of one. A token the cluster refuses is replaced with the
+// admin credential from the state. Nothing happens while there is no management cluster.
 func (a *Appliance) RenewInterfaceToken(ctx context.Context) {
-	retry := interfaceTokenRetry
 	for {
 		delay := interfaceTokenCheckEvery
 		if err := a.renewTokenWhenDue(ctx, time.Now(), nil); err != nil {
 			a.Log.Error("renewing the interface's token for the management cluster", "error", err)
-			if a.TokenExpired(time.Now()) {
-				delay, retry = retry, min(retry+retry, interfaceTokenCheckEvery)
-			}
-		} else {
-			retry = interfaceTokenRetry
+			delay = interfaceTokenRetry
 		}
 		if err := a.renewEtcdBackupWhenDue(ctx, time.Now()); err != nil {
 			a.Log.Error("renewing the etcd backups' talosconfig", "error", err)
@@ -197,19 +190,26 @@ func (a *Appliance) renewTokenWhenDue(ctx context.Context, now time.Time, kube k
 	if !a.Ready() {
 		return nil
 	}
-	if current, err := os.ReadFile(a.TokenPath()); err == nil && !tokenDue(string(current), now) {
-		return nil
-	}
 	if kube == nil {
 		var err error
 		if kube, err = a.interfaceClient(); err != nil {
 			return err
 		}
 	}
+	if current, err := os.ReadFile(a.TokenPath()); err == nil && !tokenDue(string(current), now) {
+		// The appliance's clock may be wrong, so a refusal renews a token that does not look due.
+		switch err = ReadInterfaceAccount(ctx, kube); {
+		case apierrors.IsUnauthorized(err):
+		case apierrors.IsForbidden(err), apierrors.IsNotFound(err):
+			return nil
+		default:
+			return err
+		}
+	}
 	token, err := requestInterfaceToken(ctx, kube)
 	if apierrors.IsUnauthorized(err) {
 		if a.PassphraseNeeded() {
-			return fmt.Errorf("%w. The token ran out. Reconnect on the web interface with the state passphrase", err)
+			return fmt.Errorf("%w. The cluster refused the token. Reconnect on the web interface with the state passphrase", err)
 		}
 		return a.Reconnect(ctx, "")
 	}
@@ -220,7 +220,7 @@ func (a *Appliance) renewTokenWhenDue(ctx context.Context, now time.Time, kube k
 }
 
 // Reconnect gets the interface a new token with the admin kubeconfig from the state, for when its
-// own has run out.
+// own is refused.
 func (a *Appliance) Reconnect(ctx context.Context, passphrase string) error {
 	admin, err := a.Credential(ctx, passphrase, "kubeconfig")
 	if err != nil {
@@ -237,17 +237,14 @@ func (a *Appliance) Reconnect(ctx context.Context, passphrase string) error {
 	return WriteFileAtomic(a.TokenPath(), []byte(token))
 }
 
-// TokenExpired tells whether the interface's token for the management cluster has run out.
-func (a *Appliance) TokenExpired(now time.Time) bool {
-	if !a.Ready() {
-		return false
-	}
-	current, err := os.ReadFile(a.TokenPath())
+// ReadInterfaceAccount reads the interface's ServiceAccount, the cheapest read that shows whether
+// the management cluster still takes the interface's token.
+func ReadInterfaceAccount(ctx context.Context, kube kubernetes.Interface) error {
+	_, err := kube.CoreV1().ServiceAccounts(interfaceNamespace).Get(ctx, interfaceAccount, metav1.GetOptions{})
 	if err != nil {
-		return false
+		return fmt.Errorf("reading %s/%s: %w", interfaceNamespace, interfaceAccount, err)
 	}
-	_, expires, ok := tokenTimes(string(current))
-	return ok && now.After(expires)
+	return nil
 }
 
 // tokenDue tells whether a token is old enough to be renewed: a day old, or halfway through its

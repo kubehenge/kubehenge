@@ -478,11 +478,13 @@ export const revealed = (el: HTMLElement | null): void => {
 /** PassphraseDialog asks for the state passphrase for one action. */
 export function PassphraseDialog({
   title,
+  hint,
   action,
   run,
   onClose,
 }: {
   title: string;
+  hint?: string;
   action: string;
   run: (passphrase: string) => Promise<void>;
   onClose: () => void;
@@ -523,6 +525,7 @@ export function PassphraseDialog({
         </>
       }
     >
+      {hint !== undefined && <p className="hint">{hint}</p>}
       <Field label="State passphrase">
         {(id) => (
           <input

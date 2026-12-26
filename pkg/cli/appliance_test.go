@@ -702,10 +702,15 @@ func TestApplianceRecovery(t *testing.T) {
 	t.Parallel()
 	f := newFakeInterface(t)
 	dir := t.TempDir()
-	out, err := f.run(f.args("admin@pve", "export", "-f", filepath.Join(dir, "export.age"))...)
+	var stdout, stderr bytes.Buffer
+	root := NewRoot()
+	root.SetOut(&stdout)
+	root.SetErr(&stderr)
+	root.SetArgs(f.args("admin@pve", "export", "-f", filepath.Join(dir, "export.age")))
+	err := Execute(context.WithValue(t.Context(), loginFileKey{}, f.loginFile), root)
 	made := fmt.Sprint(f.bodies["POST /api/appliance/export"]["exportPassphrase"])
-	if err != nil || len(made) < appliance.MinPassphrase || !strings.Contains(out, made) {
-		t.Errorf("export: %v, sent %q\n%q", err, made, out)
+	if err != nil || len(made) < appliance.MinPassphrase || strings.Contains(stdout.String(), made) || !strings.HasSuffix(stderr.String(), made+"\n") {
+		t.Errorf("export: %v, sent %q\nstdout %q\nstderr %q", err, made, &stdout, &stderr)
 	}
 	saved := filepath.Join(dir, "key.txt")
 	if _, err = f.run(f.args("admin@pve", "etcd-backups", "key", "-f", saved)...); err != nil {

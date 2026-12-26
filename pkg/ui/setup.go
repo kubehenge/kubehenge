@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 
 	"github.com/kubehenge/kubehenge/pkg/appliance"
@@ -84,9 +85,9 @@ type setupView struct {
 	// PassphraseRequired that an administrator chose so. Otherwise the appliance keeps the key.
 	Passphrase         bool `json:"passphrase,omitempty"`
 	PassphraseRequired bool `json:"passphraseRequired,omitempty"`
-	// TokenExpired tells that the interface's token for the management cluster ran out and only the
+	// TokenRefused tells that the management cluster refuses the interface's token and only the
 	// state passphrase gets a new one.
-	TokenExpired bool `json:"tokenExpired,omitempty"`
+	TokenRefused bool `json:"tokenRefused,omitempty"`
 	// Upgrade tells which release last applied the management cluster, and what applying the
 	// appliance's own would change.
 	Upgrade *managementUpgrade `json:"upgrade,omitempty"`
@@ -125,6 +126,23 @@ func (s *Server) setupStatus(w http.ResponseWriter, r *http.Request, u user) {
 	writeJSON(w, http.StatusOK, v)
 }
 
+// tokenRefused tells whether a read with the interface's token is refused as unauthorized.
+func (s *Server) tokenRefused(ctx context.Context) bool {
+	if s.NewClientset == nil {
+		return false
+	}
+	kube, err := s.NewClientset()
+	if err != nil {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(ctx, tokenProbeWait)
+	defer cancel()
+	return apierrors.IsUnauthorized(appliance.ReadInterfaceAccount(ctx, kube))
+}
+
+// tokenProbeWait keeps a management cluster that does not answer from holding up the status.
+const tokenProbeWait = 3 * time.Second
+
 // applianceStatus fills in what the appliance knows about its setup, or answers the request with
 // the error that stopped it. job is read before v.Ready, so an ended removal never shows the
 // management cluster as ready.
@@ -149,7 +167,7 @@ func (s *Server) applianceStatus(w http.ResponseWriter, r *http.Request, u user,
 	v.HostProxy = a.HostProxy
 	v.Resumes = !v.Ready && a.HasState()
 	v.Passphrase, v.PassphraseRequired = a.PassphraseNeeded(), a.PassphraseRequired()
-	v.TokenExpired = v.Passphrase && a.TokenExpired(time.Now())
+	v.TokenRefused = v.Passphrase && v.Ready && s.tokenRefused(r.Context())
 	if v.Ready {
 		v.Upgrade = s.managementUpgrade()
 		v.BusyClusters = s.busyClusters(r.Context())

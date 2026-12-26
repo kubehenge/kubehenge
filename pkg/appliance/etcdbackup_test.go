@@ -256,7 +256,19 @@ func TestEtcdBackups(t *testing.T) {
 		t.Fatalf("kept %+v, %v; took %v", list, err, names)
 	}
 
-	requireKeyOpensSnapshot(t, a, passphrase, store.objects["kubehenge/management/etcd/"+names[2]])
+	sealed := store.objects["kubehenge/management/etcd/"+names[2]]
+	requireKeyOpensSnapshot(t, a, passphrase, sealed)
+	// Switching the target off keeps the key of the snapshots that remain there.
+	if err := a.StopEtcdBackups(); err != nil {
+		t.Fatal(err)
+	}
+	if !a.EtcdBackups().SnapshotKey {
+		t.Error("no key is offered once the target is switched off")
+	}
+	requireKeyOpensSnapshot(t, a, passphrase, sealed)
+	if err := a.ConfigureEtcdBackups(ctx, &settings, "AKID", "secret", passphrase); err != nil {
+		t.Fatal(err)
+	}
 
 	// A wrong passphrase starts nothing. The right one restores the checked snapshot.
 	requirePassphrase(t, a)

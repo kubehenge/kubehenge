@@ -33,8 +33,8 @@ func (o *applianceOptions) snapshotKeyCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "key",
 		Short: "Save the key that opens the etcd snapshots without this appliance",
-		Long: `Save the age identity that opens the management cluster's etcd snapshots in the target, should the
-appliance and its exports be lost. A passphrase the appliance requires comes from --passphrase-file or
+		Long: `Save the age identities that open the management cluster's etcd snapshots, in the target and on the backup
+volume, should the appliance and its exports be lost. Save it again after changing the target. A passphrase the appliance requires comes from --passphrase-file or
 KUBEHENGE_PASSPHRASE.`,
 		Args: noArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -67,7 +67,7 @@ func (o *applianceOptions) exportCommand() *cobra.Command {
 		Short: "Save the appliance's state, encrypted, for a new appliance to restore the management cluster",
 		Long: `Save what a new appliance needs to restore the management cluster: the admin talosconfig, the state, the
 settings and the target's access key, or the backup volume's keys when there is no target. The file is encrypted with the
-export passphrase. Without one of your own, it makes one and prints it: keep it. A passphrase the appliance requires comes from --passphrase-file or KUBEHENGE_PASSPHRASE.`,
+export passphrase. Without one of your own, it makes one and prints it last, on standard error: keep it. A passphrase the appliance requires comes from --passphrase-file or KUBEHENGE_PASSPHRASE.`,
 		Args: noArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			state, err := secretFrom(passphraseFile, "KUBEHENGE_PASSPHRASE")
@@ -91,12 +91,15 @@ export passphrase. Without one of your own, it makes one and prints it: keep it.
 				if err := os.WriteFile(out, bundle, privateFileMode); err != nil {
 					return fmt.Errorf("saving the export: %w", err)
 				}
-				if generated != "" {
-					if err := say(cmd, "Export passphrase, keep it, the file opens only with it: "+generated); err != nil {
-						return err
-					}
+				if err := say(cmd, "Exported to "+out); err != nil || generated == "" {
+					return err
 				}
-				return say(cmd, "Exported to "+out)
+				// Last, and on standard error, so that redirected output does not keep it.
+				_, err = fmt.Fprintln(cmd.ErrOrStderr(), "Export passphrase, keep it, the file opens only with it: "+generated)
+				if err != nil {
+					return fmt.Errorf("printing the export passphrase: %w", err)
+				}
+				return nil
 			})
 		},
 	}

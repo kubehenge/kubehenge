@@ -1,10 +1,10 @@
 ### Added
 
-- Download the snapshot key, which opens the management cluster's etcd snapshots should the appliance and its exports be lost. Also `kubehenge appliance etcd-backups key`.
+- Download the snapshot key, or run `kubehenge appliance etcd-backups key`. It opens the snapshots of the current target and of the backup volume, so download it again after changing the target.
 
 ### Changed
 
-- An export offers a generated passphrase, in view and ready to copy. `kubehenge appliance export` prints one when given none.
+- An export offers a generated passphrase, in view and ready to copy. `kubehenge appliance export` prints one on standard error when given none.
 
 ### Fixed
 

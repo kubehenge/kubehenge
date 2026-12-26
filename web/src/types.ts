@@ -1242,6 +1242,8 @@ export interface ManagementBackups {
   exportedAt?: string;
   /** Set once the appliance holds the recovery key that opens the specs' Secrets. */
   specKey?: boolean;
+  /** Set while the appliance can hand out a key that opens snapshots. */
+  snapshotKey?: boolean;
   /** Set while a replaced recovery key waits for the last spec to be re-sealed. */
   specKeyPending?: boolean;
   /** The backups on the management cluster's own volume, which need no settings. */
@@ -1519,7 +1521,7 @@ export interface SetupStatus {
   /** An administrator requires a passphrase to open the state. */
   passphraseRequired?: boolean;
   /** The interface's token for the management cluster ran out, and only the state passphrase gets a new one. */
-  tokenExpired?: boolean;
+  tokenRefused?: boolean;
   /** Which release last applied the management cluster, and what applying this one changes. */
   upgrade?: ManagementUpgrade;
   /** The interface reads every API server's log as it is written. For administrators only. */

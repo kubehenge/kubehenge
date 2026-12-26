@@ -859,11 +859,11 @@ func (t *ClusterTarget) OpenEtcdSnapshot(ctx context.Context, name string) (io.R
 // DecryptEtcdSnapshot decrypts a snapshot with the age identity of the cluster's backup keys into
 // w, checks etcd's own checksum at its end, and returns the SHA-256 and size of what it wrote.
 func DecryptEtcdSnapshot(r io.Reader, identity string, w io.Writer) (string, int64, error) {
-	id, err := ParseAgeKey(identity)
+	ids, err := age.ParseIdentities(strings.NewReader(identity))
 	if err != nil {
 		return "", 0, errors.New("the identity holds no age secret key (AGE-SECRET-KEY-1... or AGE-SECRET-KEY-PQ-1...)")
 	}
-	plain, err := age.Decrypt(r, id)
+	plain, err := age.Decrypt(r, ids...)
 	if err != nil {
 		return "", 0, fmt.Errorf("decrypting the snapshot: %w", err)
 	}
