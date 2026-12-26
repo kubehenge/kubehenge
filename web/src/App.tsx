@@ -361,7 +361,7 @@ function ApplianceWarnings({
   const ctid = setup.applianceVMID ?? "<container ID>";
   return (
     <>
-      {setup.tokenRefused && <TokenWarning onReconnected={onBackupAdded} />}
+      {setup.tokenRefused === true && <TokenWarning onReconnected={onBackupAdded} />}
       {setup.backup === false && !settingUp && <BackupWarning ctid={ctid} onAdded={onBackupAdded} />}
       {setup.addressMoved && (
         <p className="warning" role="alert">

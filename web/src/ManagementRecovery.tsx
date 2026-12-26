@@ -38,14 +38,15 @@ const generatedPassphrase = (): string =>
     .join("")
     .replaceAll(/.{4}(?=.)/gu, "$&-");
 
+const downloadSnapshotKey = async (passphrase: string): Promise<void> => {
+  saveFile(await api.snapshotKey(passphrase), "kubehenge-snapshot-key.txt");
+};
+
 /** SnapshotKey offers the key that opens the etcd snapshots should the appliance be lost. */
 export function SnapshotKey(): JSX.Element {
   const ask = useStatePassphrase();
   const [open, setOpen] = useState(false);
   const [error, setError] = useState<string>();
-  const download = async (passphrase: string): Promise<void> => {
-    saveFile(await api.snapshotKey(passphrase), "kubehenge-snapshot-key.txt");
-  };
   const press = async (): Promise<void> => {
     if (ask) {
       setOpen(true);
@@ -53,7 +54,7 @@ export function SnapshotKey(): JSX.Element {
     }
     setError(undefined);
     try {
-      await download("");
+      await downloadSnapshotKey("");
     } catch (err) {
       setError(errorMessage(err));
     }
@@ -75,7 +76,12 @@ export function SnapshotKey(): JSX.Element {
       </div>
       <ErrorBox message={error} />
       {open && (
-        <PassphraseDialog title="Snapshot key" action="Download" run={download} onClose={() => setOpen(false)} />
+        <PassphraseDialog
+          title="Snapshot key"
+          action="Download"
+          run={downloadSnapshotKey}
+          onClose={() => setOpen(false)}
+        />
       )}
     </>
   );
