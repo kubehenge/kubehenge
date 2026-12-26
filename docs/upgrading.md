@@ -207,7 +207,9 @@ With kubectl, set `spec.topology.version` ([clusters.md](clusters.md#day-two)). 
 
 #### Going back
 
-Kubernetes cannot go back: restore a backup to return to the older version. A second minor step waits until the control plane has reached the first.
+Kubernetes cannot go back, and an etcd snapshot of another minor version is refused. To return to the older version, create a new cluster on it, in the same namespace and on the same backup target, and [restore a Velero backup into it](clusters.md#restore-into-another-cluster). Before you upgrade, check that backups are on and one has finished. Keep the old cluster until the restore is done.
+
+A second minor step waits until the control plane has reached the first.
 
 #### Warnings before an upgrade
 
@@ -306,7 +308,7 @@ While a newer build waits for the window, the annotation `kubehenge.dev/node-ima
 
 #### Rolling a build out now
 
-Administration, **VM templates**, **Roll out now** on a build moves the clusters on its line to it at once, outside their windows and before the day's wait. Its dialog names the clusters. It is off while any cluster on the line is busy, and says which. Clusters with `nodeImages` off stay.
+Administration, **Templates**, **Roll out** on a build moves the clusters on its line to it at once, outside their windows and before the day's wait. Its dialog names the clusters. It is off while any cluster on the line is busy, and says which. Clusters with `nodeImages` off stay.
 
 ```sh
 kubehenge template rollout rke2 --build build-202610180100
@@ -399,7 +401,7 @@ Patch the nodes one at a time. A control plane needs a minute or two after its n
 
 Without `--node`, the command exits 0 only when every etcd member of the management cluster and of every cluster is healthy. With `--node`, it exits 0 when stopping that node's guests leaves every etcd a majority of healthy members. Members already down count as gone. A cluster that is degraded but has no member on the node does not hold it back. Otherwise the command prints the first blocker in one line, with the cluster, the member and the node.
 
-**Administration, Health** shows the answer for each node under **Ready for reboot**, and names a degraded cluster that holds no node back. **etcd** there counts the management cluster's healthy members. A record the controller has not renewed for three minutes blocks every node.
+**Administration, Management cluster** shows the answer for each node under **Health**, at **Ready for reboot**, and names a degraded cluster that holds no node back. **etcd** there counts the management cluster's healthy members. A record the controller has not renewed for three minutes blocks every node.
 
 #### Start order
 
@@ -421,7 +423,7 @@ It restarts the interface and the shared Headlamp, then prints the new fingerpri
 
 ### From the interface
 
-Administrators change the certificate with no shell and no restart, under Administration, Appliance, Change certificate. Open sessions and Headlamp keep working through a change.
+Administrators change the certificate with no shell and no restart, under Administration, Certificates, Replace certificate. Open sessions and Headlamp keep working through a change.
 
 - **Upload files** takes the files [`--cert` takes](#certificate-files), with the same checks. The certificate must be valid for the [public address](#the-public-address).
 - **ACME** orders one, as [below](#acme).

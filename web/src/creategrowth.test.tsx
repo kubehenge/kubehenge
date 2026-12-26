@@ -26,7 +26,6 @@ const lvm: Storage = {
   total: 1024 * gib,
   avail: 100 * gib,
   usable: true,
-  allocatable: true,
   shared: false,
   type: "lvm",
 };

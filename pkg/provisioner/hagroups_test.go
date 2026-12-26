@@ -26,10 +26,10 @@ func TestSysAudit(t *testing.T) {
 		want    bool
 		refused string
 	}{
-		"not asking":            {storedCluster("team-a", "web", "ceph"), testSysAuditGroup, false, ""},
-		"switched off":          {storedCluster("team-a", "web", "ceph", variableOf(ccmVariable, `{"haGroups":false}`)), "", false, ""},
-		"asking":                {storedCluster("team-a", "web", "ceph", auditing), testSysAuditGroup, true, ""},
-		"asking where none may": {storedCluster("team-a", "web", "ceph", auditing), "", false, "clusters may not hold Sys.Audit on /"},
+		"not asking":            {storedCluster("web", "ceph"), testSysAuditGroup, false, ""},
+		"switched off":          {storedCluster("web", "ceph", variableOf(ccmVariable, `{"haGroups":false}`)), "", false, ""},
+		"asking":                {storedCluster("web", "ceph", auditing), testSysAuditGroup, true, ""},
+		"asking where none may": {storedCluster("web", "ceph", auditing), "", false, "clusters may not hold Sys.Audit on /"},
 	} {
 		got, refused, err := sysAudit(tc.cluster, tc.group)
 		if err != nil {
@@ -40,14 +40,14 @@ func TestSysAudit(t *testing.T) {
 			t.Errorf("%s: %t, refused with %q; want %t, %q", name, got, refused, tc.want, tc.refused)
 		}
 	}
-	if _, _, err := sysAudit(storedCluster("team-a", "web", "ceph", variableOf(ccmVariable, `"yes"`)), testSysAuditGroup); err == nil {
+	if _, _, err := sysAudit(storedCluster("web", "ceph", variableOf(ccmVariable, `"yes"`)), testSysAuditGroup); err == nil {
 		t.Error("a ccm variable that is no object was read")
 	}
 }
 
 func TestSysAuditRefusedAtAdmissionAndCreation(t *testing.T) {
 	t.Parallel()
-	web := storedCluster("team-a", "web", "ceph", auditing)
+	web := storedCluster("web", "ceph", auditing)
 	web.Spec.Topology.Workers.MachineDeployments = []clusterv1.MachineDeploymentTopology{{Class: "worker", Name: "md-0", Replicas: new(int32(1))}}
 	h, _ := hooksFor(t, web)
 	v := &ClusterValidator{Hooks: h}
@@ -67,7 +67,7 @@ func TestSysAuditRefusedAtAdmissionAndCreation(t *testing.T) {
 	if _, err := v.ValidateUpdate(context.Background(), web, again); err != nil {
 		t.Errorf("an unrelated change was refused: %v", err)
 	}
-	off := storedCluster("team-a", "web", "ceph", variableOf(ccmVariable, `{"haGroups":false}`))
+	off := storedCluster("web", "ceph", variableOf(ccmVariable, `{"haGroups":false}`))
 	off.Spec.Topology.Workers = web.Spec.Topology.Workers
 	if _, err := v.ValidateUpdate(context.Background(), web, off); err != nil {
 		t.Errorf("switching it off was refused: %v", err)
@@ -84,7 +84,7 @@ func TestSysAuditRefusedAtAdmissionAndCreation(t *testing.T) {
 
 func TestReconcileGivesSysAuditAsTheCCMVariableAsks(t *testing.T) {
 	t.Parallel()
-	web := storedCluster("team-a", "web", "ceph", auditing)
+	web := storedCluster("web", "ceph", auditing)
 	cloud := &fakeCloud{}
 	r, kube := newReconciler(t, cloud, web)
 	r.SysAuditGroup = testSysAuditGroup

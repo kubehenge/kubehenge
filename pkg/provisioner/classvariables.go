@@ -1,7 +1,9 @@
 package provisioner
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"time"
@@ -179,4 +181,11 @@ func checkClassVariables(ctx context.Context, old, c *clusterv1.Cluster, class *
 		_ = capiadmission.DefaultVariables(was, inline)
 	}
 	return (&capiadmission.Cluster{}).DefaultAndValidateVariables(ctx, c.DeepCopy(), was, inline)
+}
+
+// variableChanged reports whether a change from old to c sets the variable name to another value.
+func variableChanged(old, c *clusterv1.Cluster, name string) bool {
+	was, _, err1 := optionalVariable[json.RawMessage](old, name)
+	is, _, err2 := optionalVariable[json.RawMessage](c, name)
+	return err1 != nil || err2 != nil || !bytes.Equal(was, is)
 }

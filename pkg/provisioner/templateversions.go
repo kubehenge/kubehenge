@@ -36,7 +36,7 @@ const NodeOSTemplatesAnnotation = "kubehenge.dev/node-os-templates"
 const TalosTemplatesAnnotation = "kubehenge.dev/talos-templates"
 
 // TemplateVersions keeps KubeadmVersionsAnnotation, NodeOSTemplatesAnnotation,
-// TalosTemplatesAnnotation, TemplateStoragesAnnotation, NodeImageBuildsAnnotation,
+// TalosTemplatesAnnotation, NodeImageBuildsAnnotation,
 // TemplatesDownAnnotation and SnapshotStoragesAnnotation current, and TemplateNodeDownCondition
 // on the clusters.
 type TemplateVersions struct {
@@ -126,7 +126,6 @@ func (p *TemplateVersions) publishTemplates(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	storages := strings.Join(seen.storages, ",")
 	builds, err := seen.builds.Encode()
 	if err != nil {
 		return err
@@ -158,10 +157,6 @@ func (p *TemplateVersions) publishTemplates(ctx context.Context) error {
 		p.annotate(ctx, "k3s", TemplatesDownAnnotation, down),
 		p.annotate(ctx, "talos", TemplatesDownAnnotation, down),
 		p.offer(ctx, &seen),
-		p.annotate(ctx, "kubeadm", TemplateStoragesAnnotation, storages),
-		p.annotate(ctx, "rke2", TemplateStoragesAnnotation, storages),
-		p.annotate(ctx, "k3s", TemplateStoragesAnnotation, storages),
-		p.annotate(ctx, "talos", TemplateStoragesAnnotation, storages),
 		p.annotate(ctx, "kubeadm", NodeImageBuildsAnnotation, builds),
 		p.annotate(ctx, "rke2", NodeImageBuildsAnnotation, builds),
 		p.annotate(ctx, "k3s", NodeImageBuildsAnnotation, builds),

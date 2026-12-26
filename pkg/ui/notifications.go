@@ -546,7 +546,7 @@ func (s *Server) findExpiries(found *notifyFound) {
 	if served := s.servedCertificate(); served != nil && served.source == certificateInstaller && s.runsOutSoon(served.pair.Leaf.NotAfter) {
 		found.problems = append(found.problems, notify.Notice{
 			Key: notifyInterfaceCertificateKey, Severity: notify.Warning, Title: s.expiryTitle("Interface certificate expires", "Interface certificate expired", served.pair.Leaf.NotAfter),
-			Text: "Renew it with sh install.sh --certificate in the node's shell, or change it under Administration, Appliance.", Link: link,
+			Text: "Renew it with sh install.sh --certificate in the node's shell, or change it under Administration, Certificates.", Link: link,
 		})
 	}
 }

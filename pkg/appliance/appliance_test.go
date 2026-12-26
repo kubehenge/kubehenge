@@ -719,29 +719,6 @@ func TestOfferingHARulesReachesTheModule(t *testing.T) {
 	}
 }
 
-func TestClusterDatastoreAllocateReachesTheModule(t *testing.T) {
-	t.Parallel()
-	a, _ := newAppliance(t)
-	for _, on := range []bool{false, true} {
-		s := settings("pve1")
-		s.ClusterDatastoreAllocate = on
-		if err := a.Apply(s, nil, "correct horse battery staple", ticket(), func(context.Context, []byte) error { return nil }); err != nil {
-			t.Fatal(err)
-		}
-		if j := waitFor(t, a); j.State != "succeeded" {
-			t.Fatalf("job = %+v", j)
-		}
-		main, err := os.ReadFile(filepath.Join(a.Dir, "management", "main.tf"))
-		if err != nil || !strings.Contains(string(main), "cluster_datastore_allocate = var.settings.clusterDatastoreAllocate") {
-			t.Fatalf("main.tf: %v\n%s", err, main)
-		}
-		vars, err := os.ReadFile(filepath.Join(a.Dir, "management", "terraform.tfvars.json"))
-		if want := fmt.Sprintf(`"clusterDatastoreAllocate": %t`, on); err != nil || !strings.Contains(string(vars), want) {
-			t.Fatalf("tfvars want %s: %v\n%s", want, err, vars)
-		}
-	}
-}
-
 // Clusters may hold Sys.Audit on / unless the settings switch it off.
 func TestClusterSysAuditReachesTheModule(t *testing.T) {
 	t.Parallel()
@@ -757,7 +734,7 @@ func TestClusterSysAuditReachesTheModule(t *testing.T) {
 			t.Fatalf("job = %+v", j)
 		}
 		main, err := os.ReadFile(filepath.Join(a.Dir, "management", "main.tf"))
-		if err != nil || !strings.Contains(string(main), "cluster_sys_audit          = var.settings.clusterSysAudit") {
+		if err != nil || !strings.Contains(string(main), "cluster_sys_audit = var.settings.clusterSysAudit") {
 			t.Fatalf("main.tf: %v\n%s", err, main)
 		}
 		vars, err := os.ReadFile(filepath.Join(a.Dir, "management", "terraform.tfvars.json"))
@@ -785,7 +762,7 @@ func TestNodeBootLogsReachTheModule(t *testing.T) {
 			t.Fatalf("job = %+v", j)
 		}
 		main, err := os.ReadFile(filepath.Join(a.Dir, "management", "main.tf"))
-		if err != nil || !strings.Contains(string(main), "node_boot_logs             = var.settings.nodeBootLogs") {
+		if err != nil || !strings.Contains(string(main), "node_boot_logs    = var.settings.nodeBootLogs") {
 			t.Fatalf("main.tf: %v\n%s", err, main)
 		}
 		vars, err := os.ReadFile(filepath.Join(a.Dir, "management", "terraform.tfvars.json"))

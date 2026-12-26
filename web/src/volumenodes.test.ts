@@ -73,7 +73,6 @@ const storage = (name: string, shared: boolean): Storage => ({
   avail: 1,
   total: 2,
   usable: true,
-  allocatable: false,
 });
 const storages = [storage("ceph", true), storage("local-lvm", false)];
 const nodes = [node("pve1"), node("pve2"), node("pve3")];
