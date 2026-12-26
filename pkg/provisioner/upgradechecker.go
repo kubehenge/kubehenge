@@ -42,8 +42,8 @@ type IdentityChecker struct {
 }
 
 var (
-	errNoReadAccess      = errors.New("Kubehenge's read access to the cluster is not set up yet")
-	errReadAccessExpired = errors.New("Kubehenge's read access to the cluster has expired")
+	errNoReadAccess      = errors.New("Kubehenge's read access to the cluster is not set up yet") //nolint:staticcheck // starts with the product's name
+	errReadAccessExpired = errors.New("Kubehenge's read access to the cluster has expired")       //nolint:staticcheck // starts with the product's name
 )
 
 // healthClient reaches a cluster as its health identity.
