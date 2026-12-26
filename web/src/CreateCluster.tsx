@@ -607,7 +607,14 @@ export function CreateCluster({
   // bridge is typed in.
   const bridgeOptions = offeredBridges(bridgesByNode, classBridges(cls));
   const usableStorages = offeredStorages(storages, classStorages(cls));
-  const proposed = useProposal(entered, { cls, block: createBlock, namespaces, bridgeOptions, talos, nodeOS: kubeadmOS });
+  const proposed = useProposal(entered, {
+    cls,
+    block: createBlock,
+    namespaces,
+    bridgeOptions,
+    talos,
+    nodeOS: kubeadmOS,
+  });
   const { bridge } = proposed;
   // A VLAN's network is not the one a node reports on the bridge.
   const { net, network, network6, node } = filled(entered.vlan)

@@ -66,6 +66,8 @@ type Config struct {
 	Hosts func() []string
 	// Address is the interface's public base address, for page links and refusals.
 	Address func() string
+	// Now is the interface's clock. Nil is the system's.
+	Now func() time.Time
 }
 
 const (
@@ -98,7 +100,7 @@ func NewHandler(c *Config) http.Handler {
 			srv.AddTool(s.tool(&assist.Actions[i]))
 		}
 	}
-	srv.AddReceivingMiddleware(listSwitchedOn)
+	srv.AddReceivingMiddleware(s.listSwitchedOn)
 	streamable := sdk.NewStreamableHTTPHandler(func(*http.Request) *sdk.Server { return srv }, &sdk.StreamableHTTPOptions{
 		Stateless:    true,
 		JSONResponse: true,
@@ -154,18 +156,35 @@ func (s *server) ours(r *http.Request) bool {
 	return len(origins) == 1 && err == nil && origin.Scheme == "https" && known(origin.Hostname())
 }
 
+// asType is v as a T, or T's zero.
+func asType[T any](v any) T {
+	t, ok := v.(T)
+	if !ok {
+		var zero T
+		return zero
+	}
+	return t
+}
+
 func grantFrom(ctx context.Context) *assist.Grant {
-	g, _ := ctx.Value(grantKey{}).(*assist.Grant)
+	g := asType[*assist.Grant](ctx.Value(grantKey{}))
 	return g
 }
 
-func switchedOff(g *assist.Grant, a *assist.Action) bool {
-	return a.Switch && (g == nil || g.State(a.Name, time.Now()) == assist.Off)
+func (s *server) now() time.Time {
+	if s.Now == nil {
+		return time.Now()
+	}
+	return s.Now()
+}
+
+func (s *server) switchedOff(g *assist.Grant, a *assist.Action) bool {
+	return a.Switch && (g == nil || g.State(a.Name, s.now()) == assist.Off)
 }
 
 // listSwitchedOn leaves switched-off tools out of the list. They stay callable, to be refused with
 // their page.
-func listSwitchedOn(next sdk.MethodHandler) sdk.MethodHandler {
+func (s *server) listSwitchedOn(next sdk.MethodHandler) sdk.MethodHandler {
 	return func(ctx context.Context, method string, req sdk.Request) (sdk.Result, error) {
 		result, err := next(ctx, method, req)
 		list, ok := result.(*sdk.ListToolsResult)
@@ -176,7 +195,7 @@ func listSwitchedOn(next sdk.MethodHandler) sdk.MethodHandler {
 		shown := *list
 		shown.Tools = slices.DeleteFunc(slices.Clone(list.Tools), func(t *sdk.Tool) bool {
 			i := slices.IndexFunc(assist.Actions, func(a assist.Action) bool { return a.Name == t.Name })
-			return i < 0 || switchedOff(g, &assist.Actions[i])
+			return i < 0 || s.switchedOff(g, &assist.Actions[i])
 		})
 		return &shown, nil
 	}
@@ -206,7 +225,7 @@ func (s *server) tool(a *assist.Action) (*sdk.Tool, sdk.ToolHandler) {
 	return tool, func(ctx context.Context, req *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
 		g := grantFrom(ctx)
 		// Before the arguments are read, so that a tool that is off says only that.
-		d := assist.Decide(&assist.Call{Grant: g, Action: a.Name, Now: time.Now()})
+		d := assist.Decide(&assist.Call{Grant: g, Action: a.Name, Now: s.now()})
 		if d.Code == assist.CodeSwitchOff || d.Code == assist.CodeNoGrant || d.Code == assist.CodeGrantEnded {
 			return s.refused(d), nil
 		}
@@ -226,14 +245,14 @@ func (s *server) kind(a *assist.Action) (map[string]any, map[string]any, call) {
 	case "withdraw_request":
 		return inputSchema([]string{"id"}, "id"), requestSchema(), s.withdrawRequest
 	case "report_problem":
-		return inputSchema([]string{"code", "action", "distribution", "proxmox"}), reportSchema(), s.reportProblem
+		return inputSchema([]string{keyCode, "action", argDistribution, "proxmox"}), reportSchema(), s.reportProblem
 	}
 	if views, ok := reads[a.Name]; ok {
 		return readInput(views), readOutput(a, views), s.read(a, views)
 	}
 	c := changes()[a.Name]
 	// No output schema, which keeps the tool list within its size.
-	return c.input(), nil, s.ask(a, c)
+	return c.input(), nil, s.ask(a, &c)
 }
 
 // The error codes, stable from the first release on, beside those of assist.Decide.
@@ -260,7 +279,7 @@ func (s *server) refused(d assist.Decision) *sdk.CallToolResult {
 func (s *server) page() string { return strings.TrimSuffix(s.Address(), "/") + switchPage }
 
 func failed(code, message, next string) *sdk.CallToolResult {
-	return failedWith(map[string]any{"code": code, "message": message, "next": next})
+	return failedWith(map[string]any{keyCode: code, "message": message, "next": next})
 }
 
 func failedWith(body map[string]any) *sdk.CallToolResult {

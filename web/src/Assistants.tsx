@@ -266,7 +266,7 @@ function Grants({
   const others = list.grants.some((g) => !g.mine);
   return (
     <div className="scroll">
-      <table className="grid stack-wide">
+      <table className="grid stack-wide assistants">
         <thead>
           <tr>
             <th>Name</th>

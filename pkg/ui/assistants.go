@@ -20,7 +20,8 @@ import (
 
 const (
 	// assistantTokenPrefix starts the name of every Proxmox VE token made for a grant.
-	assistantTokenPrefix = "kubehenge-mcp-"
+	assistantTokenPrefix = "kubehenge-mcp-" //nolint:gosec // the start of token names, no secret
+	tokenSuffixBytes     = 8
 	assistantNameMax     = 64
 )
 
@@ -73,16 +74,16 @@ type conflict string
 
 func (c conflict) Error() string { return string(c) }
 
-const allowedForbidden conflict = "An administrator forbids allowed"
+const errAllowedForbidden conflict = "An administrator forbids allowed"
 
-// refusedToken is Proxmox VE's refusal to make a grant's token.
-type refusedToken struct{ err error }
+// refusedTokenError is Proxmox VE's refusal to make a grant's token.
+type refusedTokenError struct{ err error }
 
-func (r refusedToken) Error() string { return r.err.Error() }
+func (r refusedTokenError) Error() string { return r.err.Error() }
 
 func (s *Server) assistantError(w http.ResponseWriter, r *http.Request, err error) {
 	var why conflict
-	var refused refusedToken
+	var refused refusedTokenError
 	switch {
 	case errors.Is(err, errStopUnsaved):
 		s.Log.ErrorContext(r.Context(), "assistants failed", "error", err)
@@ -120,7 +121,7 @@ func person(u user) string {
 
 // inBrowser reports whether the user signed in here rather than for the command line, and answers
 // when not.
-func (s *Server) inBrowser(w http.ResponseWriter, u user) bool {
+func inBrowser(w http.ResponseWriter, u user) bool {
 	if u.session == nil || u.session.cli {
 		writeError(w, http.StatusForbidden, "A command-line session may only approve, refuse, lower, end and stop")
 		return false
@@ -308,8 +309,6 @@ func (s *Server) deleteUnheld(ctx context.Context, u user, owner string) error {
 	return nil
 }
 
-const tokenSuffixBytes = 8
-
 // sweepSoon sweeps after a sign-in without making it wait.
 func (s *Server) sweepSoon(ctx context.Context, ticket *pve.Ticket) {
 	s.finishing.Go(func() {
@@ -354,7 +353,7 @@ func (s *Server) connectAssistant(ctx context.Context, u user, req *grantRequest
 	forbidden := s.noAllowed(ctx)
 	for _, state := range req.Switches {
 		if forbidden && state == assist.Allowed {
-			return none, "", allowedForbidden
+			return none, "", errAllowedForbidden
 		}
 	}
 	g, key, err := s.addGrant(ctx, u, req, made, client)
@@ -379,7 +378,7 @@ func (s *Server) addGrant(ctx context.Context, u user, req *grantRequest, made a
 		name := assistantTokenPrefix + mark + "-" + hex.EncodeToString(suffix)
 		id, secret, err := s.Accounts.CreateToken(ctx, u.ticket, owner, name, "Kubehenge assistant: "+req.Name, 0, false)
 		if err != nil {
-			return none, "", refusedToken{err}
+			return none, "", refusedTokenError{err}
 		}
 		token = id + "=" + secret
 	}
@@ -451,13 +450,13 @@ func (s *Server) setAssistantSwitches(w http.ResponseWriter, r *http.Request, u 
 	}
 	ctx := r.Context()
 	if len(lower) > 0 {
-		if _, err := s.grants.Lower(ctx, g.ID, lower); !s.stands(ctx, err) {
+		if _, err = s.grants.Lower(ctx, g.ID, lower); !s.stands(ctx, err) {
 			s.assistantError(w, r, err)
 			return
 		}
 	}
 	if len(raise) > 0 {
-		if err := s.grants.Raise(ctx, g.ID, raise); !s.stands(ctx, err) {
+		if err = s.grants.Raise(ctx, g.ID, raise); !s.stands(ctx, err) {
 			s.assistantError(w, r, err)
 			return
 		}
@@ -482,12 +481,12 @@ func (s *Server) mayRaise(w http.ResponseWriter, r *http.Request, u user, g *ass
 			continue
 		}
 		if g.Switches[name] != assist.Allowed {
-			s.assistantError(w, r, allowedForbidden)
+			s.assistantError(w, r, errAllowedForbidden)
 			return false
 		}
 		delete(raise, name)
 	}
-	return len(raise) == 0 || s.inBrowser(w, u)
+	return len(raise) == 0 || inBrowser(w, u)
 }
 
 // ended is the error of an ending of ids: one that cannot be written still holds in memory.
@@ -523,7 +522,7 @@ func (s *Server) owners(w http.ResponseWriter, u user, g *assist.Grant) bool {
 		writeError(w, http.StatusForbidden, "Only its owner can do that")
 		return false
 	}
-	return s.inBrowser(w, u)
+	return inBrowser(w, u)
 }
 
 func (s *Server) answerGrant(w http.ResponseWriter, r *http.Request, u user, id string, more map[string]any) {
@@ -605,7 +604,7 @@ func (s *Server) setAssistantPolicy(w http.ResponseWriter, r *http.Request, u us
 	var req struct {
 		ForbidAllowed bool `json:"forbidAllowed"`
 	}
-	if !readJSON(w, r, &req) || !s.require(w, r, u, "/", setupPrivileges...) || !req.ForbidAllowed && !s.inBrowser(w, u) {
+	if !readJSON(w, r, &req) || !s.require(w, r, u, "/", setupPrivileges...) || !req.ForbidAllowed && !inBrowser(w, u) {
 		return
 	}
 	if err := s.forbidAllowed(r.Context(), req.ForbidAllowed); err != nil {
@@ -629,7 +628,7 @@ func (s *Server) setAssistantsReadOnly(w http.ResponseWriter, r *http.Request, u
 		return
 	}
 	c, ok := s.liveCluster(w, r, u, privChange)
-	if !ok || !*req.ReadOnly && !s.inBrowser(w, u) {
+	if !ok || !*req.ReadOnly && !inBrowser(w, u) {
 		return
 	}
 	var mark any

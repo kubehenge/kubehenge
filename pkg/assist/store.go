@@ -255,7 +255,7 @@ func (s *Store) readAndCheck(ctx context.Context) error {
 			r.end(Unknown, cutOff, s.now())
 		case Delayed:
 			r.hold("the interface restarted")
-		default:
+		case Waiting, Done, Failed, Refused, Withdrawn, Cancelled, Expired, Outdated, Unknown:
 			continue
 		}
 		s.unsaved = true

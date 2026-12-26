@@ -161,7 +161,7 @@ func (s *Server) openIDCallback(w http.ResponseWriter, r *http.Request) {
 	s.sessions.start(w, ticket, nil, false)
 	s.sweepSoon(r.Context(), ticket)
 	s.Log.InfoContext(r.Context(), "signed in", "user", ticket.Username, "address", clientAddress(r), "via", "openid")
-	http.Redirect(w, r, to, http.StatusSeeOther)
+	http.Redirect(w, r, to, http.StatusSeeOther) //nolint:gosec // to is returnPath's, a path of the interface
 }
 
 // stateDigest stands for the state in the cookie: Proxmox VE's state holds characters a cookie
@@ -177,5 +177,5 @@ func openIDFailed(w http.ResponseWriter, r *http.Request, to, message string) {
 	if strings.Contains(to, "?") {
 		separator = "&"
 	}
-	http.Redirect(w, r, to+separator+url.Values{"signin-error": {message}}.Encode(), http.StatusSeeOther)
+	http.Redirect(w, r, to+separator+url.Values{"signin-error": {message}}.Encode(), http.StatusSeeOther) //nolint:gosec // to is returnPath's, a path of the interface
 }

@@ -2,6 +2,7 @@ package redact
 
 import (
 	"encoding/base64"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -79,7 +80,7 @@ func TestLineTakesShapedSecretsOut(t *testing.T) {
 		"k3s":    "K10" + strings.Repeat("ab", 32) + "::server:" + planted,
 		"pem":    "LS0tLS1CRUdJTiBSU0Eg" + planted,
 	}
-	lines := []string{
+	lines := slices.Grow([]string{
 		`E1225 10:00:00.1 1 reflector.go:1] "Failed" err="password=Zx9planted"`,
 		`level=error msg="login failed" password='Zx9planted and more'`,
 		`{"level":"info","msg":"env DB_PASSWORD=\"Zx9planted\""}`,
@@ -98,7 +99,7 @@ func TestLineTakesShapedSecretsOut(t *testing.T) {
 		`Authorization: Basic Zx9planted`,
 		`Cookie: PVEAuthCookie=PVE:root@pam:Zx9planted`,
 		`I1225 kubelet.go:1] join with --token Zx9planted`,
-	}
+	}, 32)
 	for name, shape := range shapes {
 		lines = append(lines, "value of "+name+" is "+shape+" end")
 	}
@@ -178,7 +179,7 @@ func TestSecretsGoAndOrdinaryLinesStay(t *testing.T) {
 	begin := "-----BEGIN " + "PRIVATE KEY-----"
 	hex := strings.Repeat("ab12", 16)
 	chain := base64.StdEncoding.EncodeToString([]byte("-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n" + begin + "\n" + s))
-	taken := []struct{ in, want string }{
+	taken := slices.Grow([]struct{ in, want string }{
 		{`Post "` + slack + "T000/B000/" + s + `": dial tcp: timeout`, `Post "` + slack + `[REDACTED]": dial tcp: timeout`},
 		{discord + "123/" + s, discord + Mark},
 		{telegram + "123456:" + s + "/sendMessage", telegram + Mark},
@@ -198,7 +199,7 @@ func TestSecretsGoAndOrdinaryLinesStay(t *testing.T) {
 		{"k3s agent -t " + s, "k3s agent -t " + Mark},
 		{"[upload-certs] Using certificate key:\n" + hex, "[upload-certs] Using certificate key:\n" + Mark},
 		{"data: " + chain, "data: " + Mark},
-	}
+	}, 32)
 	for _, line := range []string{
 		"Failed to watch *v1.Secret: failed to list *v1.Secret: secrets is forbidden",
 		`failed to get token: Get "https://10.0.0.1:6443": EOF`,

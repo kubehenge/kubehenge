@@ -51,8 +51,9 @@ func (s *Server) pendingConsent(w http.ResponseWriter, r *http.Request, u user) 
 // decideConsent allows or denies a waiting request.
 func (s *Server) decideConsent(w http.ResponseWriter, r *http.Request, u user) {
 	var req struct {
-		Allow bool `json:"allow"`
 		grantRequest
+
+		Allow bool `json:"allow"`
 	}
 	if !readJSON(w, r, &req) {
 		return
@@ -64,24 +65,8 @@ func (s *Server) decideConsent(w http.ResponseWriter, r *http.Request, u user) {
 	id, ctx := r.PathValue("id"), r.Context()
 	var answer json.RawMessage
 	if req.Allow {
-		if why := s.oauthStopped(); why != "" {
-			s.assistantError(w, r, conflict(why))
-			return
-		}
-		pending, err := s.oauth.Pending(id, person(u))
-		if err != nil {
-			s.consentError(w, r, err)
-			return
-		}
-		if req.Name == "" {
-			req.Name = pending.Name
-		}
-		if problem := req.problem(s.now()); problem != "" {
-			writeError(w, http.StatusUnprocessableEntity, problem)
-			return
-		}
-		if answer, err = json.Marshal(&req.grantRequest); err != nil {
-			s.consentError(w, r, err)
+		var ok bool
+		if answer, ok = s.consentAnswer(w, r, u, id, &req.grantRequest); !ok {
 			return
 		}
 		ctx = context.WithValue(ctx, consentKey{}, u)
@@ -93,6 +78,32 @@ func (s *Server) decideConsent(w http.ResponseWriter, r *http.Request, u user) {
 	}
 	s.Log.InfoContext(ctx, "assistant sign-in decided", "user", u.ticket.Username, "allow", req.Allow)
 	writeJSON(w, http.StatusOK, map[string]string{"location": location})
+}
+
+// consentAnswer checks what an allowing user chose and writes it for the grant.
+func (s *Server) consentAnswer(w http.ResponseWriter, r *http.Request, u user, id string, req *grantRequest) (json.RawMessage, bool) {
+	if why := s.oauthStopped(); why != "" {
+		s.assistantError(w, r, conflict(why))
+		return nil, false
+	}
+	pending, err := s.oauth.Pending(id, person(u))
+	if err != nil {
+		s.consentError(w, r, err)
+		return nil, false
+	}
+	if req.Name == "" {
+		req.Name = pending.Name
+	}
+	if problem := req.problem(s.now()); problem != "" {
+		writeError(w, http.StatusUnprocessableEntity, problem)
+		return nil, false
+	}
+	answer, err := json.Marshal(req)
+	if err != nil {
+		s.consentError(w, r, err)
+		return nil, false
+	}
+	return answer, true
 }
 
 func (s *Server) consentError(w http.ResponseWriter, r *http.Request, err error) {

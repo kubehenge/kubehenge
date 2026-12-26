@@ -36,7 +36,7 @@ func (s *Server) calmFor(u user, priv string) func(http.ResponseWriter, *http.Re
 	}
 }
 
-func (s *Server) previewCordon(ctx context.Context, u user, key client.ObjectKey, machine string, cordoned bool) (*preview, *previewRefusal) {
+func (s *Server) previewCordon(ctx context.Context, u user, key client.ObjectKey, machine string, cordoned bool) (*preview, *previewRefusal) { //nolint:revive // the state asked for, which the preview shows
 	var m *clusterv1.Machine
 	path := clusterPath(key)
 	path["machine"] = machine

@@ -160,7 +160,7 @@ func (s *Server) tellDelayed(ctx context.Context, q *assist.Request) bool {
 	if len(failed) > 0 {
 		s.notifier.mu.Lock()
 		defer s.notifier.mu.Unlock()
-		s.queueNotice(notice, failed)
+		s.queueNotice(&notice, failed)
 	}
 	return true
 }

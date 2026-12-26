@@ -200,8 +200,7 @@ func pinning(then ...routeCall) func(*testing.T) (*harness, []routeCall) {
 		if err := json.Unmarshal(rec.Body.Bytes(), &shown); err != nil {
 			t.Fatal(err)
 		}
-		calls := []routeCall{call("set_release_pin", bodied(fmt.Sprintf(`{"version":%q,"file":%q,"script":%q}`, pinnedK3s, shown.File, shown.Script)))}
-		return h, append(calls, then...)
+		return h, append([]routeCall{call("set_release_pin", bodied(fmt.Sprintf(`{"version":%q,"file":%q,"script":%q}`, pinnedK3s, shown.File, shown.Script)))}, then...)
 	}
 }
 
@@ -243,7 +242,7 @@ func routeCases() []routeCase {
 		{name: "stop management backups", setup: onManagement(call("change_lossy_settings", &assist.Args{Undo: true}))},
 		{name: "retry a Talos upgrade", setup: func(t *testing.T) (*harness, []routeCall) {
 			t.Helper()
-			c := talosCluster("default", "one", "v1.14.4")
+			c := talosCluster("one")
 			c.Annotations = map[string]string{
 				provisioner.TalosImageAnnotation: "v1.14.3", provisioner.TalosUpgradeFailedAnnotation: "one-cp-1: not Ready",
 			}

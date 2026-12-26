@@ -268,12 +268,8 @@ type proposedQuestion struct {
 	Answers  []string `json:"answers"`
 }
 
-// createNamed asks the interface to propose the cluster NAME and the flags describe, prints what
-// was chosen and creates it, unless a question is left.
-func (o *clusterOptions) createNamed(cmd *cobra.Command, name string, f *createFlags) error {
-	if f.file != "" || f.from != "" {
-		return errors.New("give a name, or the request with -f, or an exported spec with --from, not more than one")
-	}
+// request is what the flags ask a proposal for.
+func (f *createFlags) request(cmd *cobra.Command, name string) map[string]any {
 	req := map[string]any{"name": name}
 	for key, set := range map[string]string{
 		"distribution": f.class, versionFlag: f.version, "namespace": f.namespace,
@@ -291,6 +287,16 @@ func (o *clusterOptions) createNamed(cmd *cobra.Command, name string, f *createF
 	if cmd.Flags().Changed("workers") {
 		req["workerReplicas"] = f.workers
 	}
+	return req
+}
+
+// createNamed asks the interface to propose the cluster NAME and the flags describe, prints what
+// was chosen and creates it, unless a question is left.
+func (o *clusterOptions) createNamed(cmd *cobra.Command, name string, f *createFlags) error {
+	if f.file != "" || f.from != "" {
+		return errors.New("give a name, or the request with -f, or an exported spec with --from, not more than one")
+	}
+	req := f.request(cmd, name)
 	body, err := o.call(cmd.Context(), http.MethodPost, "/api/clusters/proposal", req)
 	if err != nil {
 		return err

@@ -43,7 +43,7 @@ func (p *Problem) Report() BugReport {
 	q.Set("what", "Code: "+only(codeShape, p.Code)+"\nAction: "+action)
 	q.Set("kubehenge", only(versionShape, p.Kubehenge))
 	q.Set("proxmox", only(versionShape, p.Proxmox))
-	q.Set("distribution", diagnose.DistributionOption(p.Distribution))
+	q.Set(argDistribution, diagnose.DistributionOption(p.Distribution))
 	return BugReport{URL: diagnose.IssueURL + "?" + q.Encode(), SecurityURL: securityURL, Hint: reportHint}
 }
 
