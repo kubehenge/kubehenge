@@ -60,7 +60,7 @@ func (s *Server) decideConsent(w http.ResponseWriter, r *http.Request, u user) {
 	id, ctx := r.PathValue("id"), r.Context()
 	var answer json.RawMessage
 	if req.Allow {
-		if !s.inBrowser(w, u) {
+		if !inBrowser(w, u) {
 			return
 		}
 		if why := s.oauthStopped(); why != "" {

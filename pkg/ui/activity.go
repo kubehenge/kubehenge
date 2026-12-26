@@ -95,12 +95,12 @@ type activityLog struct {
 	mem []activityEntry
 }
 
-func newActivityLog(dir string) *activityLog {
+func newActivityLog(dir, name string) *activityLog {
 	l := &activityLog{maxBytes: activityMaxBytes}
 	if dir == "" {
 		return l
 	}
-	l.path = filepath.Join(dir, activityFile)
+	l.path = filepath.Join(dir, name)
 	if fi, err := os.Stat(l.path); err == nil {
 		l.size = fi.Size()
 	}

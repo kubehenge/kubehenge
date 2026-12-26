@@ -224,11 +224,11 @@ func TestAChangedEffectIsShownAndApprovedAgain(t *testing.T) {
 		t.Fatal(err)
 	}
 	var m clusterv1.Machine
-	if err := a.kube.Get(t.Context(), client.ObjectKey{Namespace: "default", Name: "one-w-1"}, &m); err != nil {
+	if err = a.kube.Get(t.Context(), client.ObjectKey{Namespace: "default", Name: "one-w-1"}, &m); err != nil {
 		t.Fatal(err)
 	}
 	m.Name, m.UID, m.ResourceVersion = "one-w-9", "one-w-9", ""
-	if err := a.kube.Create(t.Context(), &m); err != nil {
+	if err = a.kube.Create(t.Context(), &m); err != nil {
 		t.Fatal(err)
 	}
 	expect(t, a.admin.do("POST", approvePath(q.ID), `{"confirm":"one"}`), http.StatusOK)
@@ -276,7 +276,7 @@ func TestAGrantEndedAfterTheClaimRunsNothing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.End(t.Context(), a.grant.ID); err != nil {
+	if _, err = store.End(t.Context(), a.grant.ID); err != nil {
 		t.Fatal(err)
 	}
 	got, err := a.server.act(t.Context(), store, &claimed, previewUser(t, a.harness, "admin@pve"), true)

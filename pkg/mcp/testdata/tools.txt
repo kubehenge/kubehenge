@@ -1,22 +1,21 @@
-abandon_deletion loses
-add_appliance_backup changes
-add_nodes changes
-back_up_cluster changes
-build_template changes
-change_lossy_settings loses
-change_management_cluster changes
-change_settings changes
-change_trusted_settings changes
+abandon_deletion loses cluster namespace reason
+add_appliance_backup changes reason
+add_nodes changes autoscaling cluster controlPlaneReplicas namespace reason workerPools
+back_up_cluster changes cluster namespace reason
+build_template changes cpuType discard distribution importStorage ioThread isoStorage kubernetesVersion node nodeOS numa reason ssd step storage talosVersion
+change_lossy_settings loses autoscaling cluster controlPlaneTimeouts namespace pools reason undo variables
+change_settings changes autoscaling cluster controlPlaneTimeouts namespace pools reason variables
+change_trusted_settings changes autoscaling cluster controlPlaneTimeouts namespace pools reason variables
 check_cluster_health reads cluster namespace view
 check_upgrade reads cluster namespace version
-continue_upgrade changes
-cordon_machine changes
-create_cluster changes
-defragment_etcd changes
-delete_backup loses
-delete_cluster loses
-delete_template loses
-forget_machine loses
+continue_upgrade changes cluster namespace reason step
+cordon_machine changes cluster machine namespace reason undo
+create_cluster changes class controlPlaneReplicas controlPlaneTimeouts name namespace pods reason services variables version workerAutoscaling workerReplicas workerTimeouts
+defragment_etcd changes cluster namespace reason
+delete_backup loses backup cluster namespace reason step
+delete_cluster loses cluster deleteEtcdSnapshots namespace reason
+delete_template loses reason vmid
+forget_machine loses cluster machine namespace reason
 get_appliance reads node view
 get_boot_log reads cluster machine namespace view
 get_capacity reads view
@@ -29,24 +28,24 @@ get_setting_options reads bridge check class distribution families gateway gatew
 list_backups reads cluster namespace view
 list_clusters reads
 list_templates reads view
-pause_or_resume_cluster changes
+pause_or_resume_cluster changes cluster namespace reason undo
 plan_change reads change cluster namespace view
 propose_cluster reads addresses bridge controlPlaneReplicas distribution dns endpoint gateway name namespace storage timeZone version workerReplicas
-reboot_machine changes
-recover_control_plane loses
-remove_nodes loses
-replace_machine loses
+reboot_machine changes cluster machine namespace reason
+recover_control_plane loses cluster machine namespace reason
+remove_nodes loses autoscaling cluster controlPlaneReplicas machine namespace reason workerPools
+replace_machine loses cluster machine namespace reason undo
 report_problem reads action code distribution proxmox
-restore_backup loses
-restore_etcd loses
-roll_out_template changes
-rotate_deploy_key changes
-set_appliance_upgrades changes
-set_release_pin changes
-silence_alerts changes
-snapshot_management_cluster changes
-take_etcd_snapshot changes
-test_notifications changes
-upgrade_appliance changes
-upgrade_cluster changes
+restore_backup loses backup cluster excludedNamespaces excludedResources namespace namespaces reason resources volumeData
+restore_etcd loses cluster namespace reason snapshot
+roll_out_template changes reason vmid
+rotate_deploy_key changes cluster namespace reason
+set_appliance_upgrades changes hour policy reason timeZone undo
+set_release_pin changes file reason script undo version
+silence_alerts changes change cluster machine namespace reason undo until
+snapshot_management_cluster changes reason
+take_etcd_snapshot changes cluster namespace reason
+test_notifications changes reason
+upgrade_appliance changes reason version
+upgrade_cluster changes cluster namespace reason version
 withdraw_request changes id

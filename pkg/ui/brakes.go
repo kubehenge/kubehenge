@@ -44,7 +44,7 @@ func (s *Server) delay(ctx context.Context, store *assist.Store, q *assist.Reque
 }
 
 // deletionHold is why the cluster may not be deleted without a person, or "".
-func (s *Server) deletionHold(ctx context.Context, u user, q *assist.Request) (*clusterv1.Cluster, string) {
+func deletionHold(ctx context.Context, u user, q *assist.Request) (*clusterv1.Cluster, string) {
 	rep, err := replayOfRequest(q)
 	if err != nil {
 		return nil, err.Error()
@@ -59,7 +59,7 @@ func (s *Server) deletionHold(ctx context.Context, u user, q *assist.Request) (*
 
 // backUpFirst takes the backup a delayed deletion waits for. It answers why it cannot be delayed.
 func (s *Server) backUpFirst(ctx context.Context, store *assist.Store, q *assist.Request, u user) string {
-	c, why := s.deletionHold(ctx, u, q)
+	c, why := deletionHold(ctx, u, q)
 	if why != "" || !backupsOf(c).Enabled {
 		return why
 	}
@@ -83,7 +83,7 @@ func (s *Server) backUpFirst(ctx context.Context, store *assist.Store, q *assist
 
 // backupHold is why the backup taken for a deletion does not let it run, or "".
 func (s *Server) backupHold(ctx context.Context, u user, q *assist.Request) string {
-	c, why := s.deletionHold(ctx, u, q)
+	c, why := deletionHold(ctx, u, q)
 	if why != "" || !backupsOf(c).Enabled {
 		return why
 	}
@@ -181,11 +181,11 @@ func (s *Server) runApproved(ctx context.Context, store *assist.Store, q *assist
 	}
 	if signedOut {
 		s.approvers.Delete(q.ID)
-		held, err := closed(store.Postpone(ctx, q.ID, &assist.Later{Why: "the approver signed out: approve again"}))
-		if err == nil {
+		held, failed := closed(store.Postpone(ctx, q.ID, &assist.Later{Why: "the approver signed out: approve again"}))
+		if failed == nil {
 			s.tellWaiting(&held)
 		}
-		return err
+		return failed
 	}
 	_, err = s.act(ctx, store, &claimed, u, true)
 	return err

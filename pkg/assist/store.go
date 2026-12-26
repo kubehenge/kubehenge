@@ -217,7 +217,7 @@ func (s *Store) start(ctx context.Context) error {
 				continue
 			}
 			r.By, r.Note, r.Held = "", "", "the interface restarted: approve again"
-		default:
+		case Done, Failed, Refused, Withdrawn, Cancelled, Outdated, Unknown:
 			continue
 		}
 		s.unsaved = true

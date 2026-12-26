@@ -117,7 +117,7 @@ func person(u user) string {
 
 // inBrowser reports whether the user signed in here rather than for the command line, and answers
 // when not.
-func (s *Server) inBrowser(w http.ResponseWriter, u user) bool {
+func inBrowser(w http.ResponseWriter, u user) bool {
 	if u.session == nil || u.session.cli {
 		writeError(w, http.StatusForbidden, "A command-line session may only approve, refuse, lower, end and stop")
 		return false
@@ -355,7 +355,7 @@ func (s *Server) deleteToken(ctx context.Context, u user, name string) {
 
 func (s *Server) addAssistant(w http.ResponseWriter, r *http.Request, u user) {
 	var req grantRequest
-	if !readJSON(w, r, &req) || !s.inBrowser(w, u) {
+	if !readJSON(w, r, &req) || !inBrowser(w, u) {
 		return
 	}
 	if problem := req.problem(s.now()); problem != "" {
@@ -423,23 +423,9 @@ func (s *Server) setAssistantSwitches(w http.ResponseWriter, r *http.Request, u 
 		return
 	}
 	ctx := r.Context()
-	if req.Loss != "" {
-		if err := s.grants.SetLoss(ctx, g.ID, req.Loss); !s.stands(ctx, err) {
-			s.assistantError(w, r, err)
-			return
-		}
-	}
-	if len(lower) > 0 {
-		if _, err := s.grants.Lower(ctx, g.ID, lower); !s.stands(ctx, err) {
-			s.assistantError(w, r, err)
-			return
-		}
-	}
-	if len(raise) > 0 {
-		if err := s.grants.Raise(ctx, g.ID, raise); !s.stands(ctx, err) {
-			s.assistantError(w, r, err)
-			return
-		}
+	if err = s.keepSwitches(ctx, g.ID, req.Loss, lower, raise); err != nil {
+		s.assistantError(w, r, err)
+		return
 	}
 	if g, err = s.grants.Grant(ctx, g.ID); err != nil {
 		s.assistantError(w, r, err)
@@ -449,13 +435,33 @@ func (s *Server) setAssistantSwitches(w http.ResponseWriter, r *http.Request, u 
 	writeJSON(w, http.StatusOK, map[string]any{"grant": shown(g, u)})
 }
 
+// keepSwitches stores what setAssistantSwitches checked. An empty part stays as it is.
+func (s *Server) keepSwitches(ctx context.Context, id string, loss assist.Loss, lower, raise map[string]assist.State) error {
+	if loss != "" {
+		if err := s.grants.SetLoss(ctx, id, loss); !s.stands(ctx, err) {
+			return err //nolint:wrapcheck // the store's own words
+		}
+	}
+	if len(lower) > 0 {
+		if _, err := s.grants.Lower(ctx, id, lower); !s.stands(ctx, err) {
+			return err //nolint:wrapcheck // the store's own words
+		}
+	}
+	if len(raise) > 0 {
+		if err := s.grants.Raise(ctx, id, raise); !s.stands(ctx, err) {
+			return err //nolint:wrapcheck // the store's own words
+		}
+	}
+	return nil
+}
+
 // mayLoosen checks who lets a loss run sooner.
 func (s *Server) mayLoosen(w http.ResponseWriter, u user, g *assist.Grant) bool {
 	if g.Person != person(u) {
 		writeError(w, http.StatusForbidden, "Only its owner changes this")
 		return false
 	}
-	return s.inBrowser(w, u)
+	return inBrowser(w, u)
 }
 
 // mayRaise checks who raises, and takes renewals of a forbidden "allowed" out of raise.
@@ -475,7 +481,7 @@ func (s *Server) mayRaise(w http.ResponseWriter, r *http.Request, u user, g *ass
 		}
 		delete(raise, name)
 	}
-	return len(raise) == 0 || s.inBrowser(w, u)
+	return len(raise) == 0 || inBrowser(w, u)
 }
 
 // endGrants runs end and deletes the Proxmox VE tokens of the user's own grants that it ended.
@@ -523,7 +529,7 @@ func (s *Server) setAssistantPolicy(w http.ResponseWriter, r *http.Request, u us
 	var req struct {
 		ForbidAllowed bool `json:"forbidAllowed"`
 	}
-	if !readJSON(w, r, &req) || !s.require(w, r, u, "/", setupPrivileges...) || !req.ForbidAllowed && !s.inBrowser(w, u) {
+	if !readJSON(w, r, &req) || !s.require(w, r, u, "/", setupPrivileges...) || !req.ForbidAllowed && !inBrowser(w, u) {
 		return
 	}
 	if err := s.forbidAllowed(r.Context(), req.ForbidAllowed); err != nil {
@@ -547,7 +553,7 @@ func (s *Server) setAssistantsReadOnly(w http.ResponseWriter, r *http.Request, u
 		return
 	}
 	c, ok := s.liveCluster(w, r, u, privChange)
-	if !ok || !*req.ReadOnly && !s.inBrowser(w, u) {
+	if !ok || !*req.ReadOnly && !inBrowser(w, u) {
 		return
 	}
 	var mark any

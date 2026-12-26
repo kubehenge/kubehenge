@@ -18,6 +18,7 @@ type Input struct {
 }
 
 // secretField is a field whose value is a secret.
+// spellchecker:disable-next-line
 var secretField = regexp.MustCompile(`(?i)(password|passphrase|token|secret(access)?key|apikey|authorization)$`)
 
 // address is a text that is one address with a scheme and nothing else.

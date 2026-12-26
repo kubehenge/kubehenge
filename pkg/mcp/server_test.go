@@ -42,6 +42,13 @@ type fake struct {
 	readOnly map[string]bool
 	marksErr error
 	request  Request
+	asked    []asked
+	askErr   error
+}
+
+type asked struct {
+	action, reason string
+	args           assist.Args
 }
 
 func (f *fake) Authenticate(_ context.Context, token string) (*assist.Grant, error) {
@@ -79,7 +86,10 @@ func (f *fake) Read(_ context.Context, _ *assist.Grant, method, path string, bod
 
 func (f *fake) ReadOnly(context.Context) (map[string]bool, error) { return f.readOnly, f.marksErr }
 
-func (f *fake) Ask(context.Context, *assist.Grant, *Change) (Request, error) { return f.request, nil }
+func (f *fake) Ask(_ context.Context, _ *assist.Grant, action string, args *assist.Args, reason string) (Request, error) {
+	f.asked = append(f.asked, asked{action: action, reason: reason, args: *args})
+	return f.request, f.askErr
+}
 
 func (f *fake) Get(_ context.Context, _ *assist.Grant, id string, _ time.Duration) (Request, error) {
 	if id != f.request.ID {
@@ -460,19 +470,6 @@ func TestApplianceNamesSwitchedOffTools(t *testing.T) {
 	off, _ := got.fields["switched_off"].([]any)
 	if !slices.Equal(off, []any{"get_kubeconfig"}) || got.fields["switch_on_page"] != "https://pve.test/assistants" {
 		t.Errorf("%s", got.text)
-	}
-}
-
-func TestChangeToolsAreListedAndNotAvailable(t *testing.T) {
-	t.Parallel()
-	f := newFake()
-	const change = "pause_or_resume_cluster"
-	if got := callTool(t, f, change, map[string]any{}); got.fields["code"] != "not_available" {
-		t.Errorf("on: %s", got.text)
-	}
-	delete(f.grant.Switches, change)
-	if got := callTool(t, f, change, map[string]any{}); got.fields["code"] != "switch_off" || slices.Contains(f.list(t), change) {
-		t.Errorf("off: %s", got.text)
 	}
 }
 

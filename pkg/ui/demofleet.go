@@ -138,9 +138,9 @@ type demoCluster struct {
 	// AddonChanges wait for the cluster's upgrade window.
 	AddonChanges []provisioner.AddonChange `json:"addonChanges"`
 	// WorkerNodes is the cluster's workerNodes variable: the labels and taints its workers carry.
-	WorkerNodes json.RawMessage `json:"workerNodes"`
+	WorkerNodes json.RawMessage `json:"workerNodes,omitempty"`
 	// NodeCustomisation is the cluster's nodeCustomisation variable.
-	NodeCustomisation json.RawMessage `json:"nodeCustomisation"`
+	NodeCustomisation json.RawMessage `json:"nodeCustomisation,omitempty"`
 	// DriftTaint is a taint key put by hand on the last worker, which the pool does not set.
 	DriftTaint string `json:"driftTaint"`
 	// Held is set on a cluster whose last machine sits on a Proxmox VE node in maintenance, so that

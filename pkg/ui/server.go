@@ -243,6 +243,8 @@ type Server struct {
 	// activityLog keeps what each user did: the lines logged with a user, and the API server's
 	// changes when it writes them.
 	activityLog *activityLog
+	// assistantLog keeps what assistants read and asked.
+	assistantLog *activityLog
 
 	// prepared guards the set-up Run and the handlers each do on first use, in whichever order the
 	// caller starts them.
@@ -340,6 +342,10 @@ func (s *Server) Handler() http.Handler {
 	s.init()
 	mux := http.NewServeMux()
 	s.routes(mux)
+	// Outside the routes, so that no session, cookie or CSRF token reaches it.
+	if s.grants != nil {
+		mux.Handle("/mcp", s.mcpHandler())
+	}
 	if s.demo != nil {
 		return withRequestID(s.withClientAddress(securityHeaders(s.demoGuard(mux))))
 	}
@@ -559,7 +565,8 @@ func (s *Server) init() {
 		if s.Appliance != nil {
 			dir = s.Appliance.Dir
 		}
-		s.activityLog = newActivityLog(dir)
+		s.activityLog = newActivityLog(dir, activityFile)
+		s.assistantLog = newActivityLog(dir, assistantsFile)
 		s.Log = withActivity(withRequestIDs(s.Log), s.activityLog)
 		var store sessionStore
 		if s.Appliance != nil && s.Appliance.KeyDir != "" {

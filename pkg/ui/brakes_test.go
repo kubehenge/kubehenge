@@ -131,7 +131,8 @@ func TestADeletionWithoutABackupTargetRunsAfterItsDelay(t *testing.T) {
 	t.Parallel()
 	a := newBraked(t)
 	a.backupSettings(t, `{"enabled":false}`)
-	a.ranAfterItsDelay(t, a.deletion(t))
+	q := a.deletion(t)
+	a.ranAfterItsDelay(t, &q)
 }
 
 func TestADelayedChangeNobodyCanBeToldOfRuns(t *testing.T) {
@@ -140,13 +141,13 @@ func TestADelayedChangeNobodyCanBeToldOfRuns(t *testing.T) {
 	a.server.notifier.targets = nil
 	q := a.deletion(t)
 	a.completeBackup(t)
-	a.ranAfterItsDelay(t, q)
+	a.ranAfterItsDelay(t, &q)
 }
 
-func (a *asking) ranAfterItsDelay(t *testing.T, q assist.Request) {
+func (a *asking) ranAfterItsDelay(t *testing.T, q *assist.Request) {
 	t.Helper()
 	if q.State != assist.Delayed {
-		t.Fatalf("%+v", q)
+		t.Fatalf("%+v", *q)
 	}
 	a.later(t, assist.LossDelay)
 	if a.state(t, q.ID) != assist.Done || !a.deleted(t) {

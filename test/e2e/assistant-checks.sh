@@ -33,7 +33,9 @@ assistant_deletes_cluster() {
     key="@${work}/assistant.header"
 
     step "the key reads over /mcp, and nowhere else"
+    # spellchecker:disable-next-line
     expect 200 "initialize" mcp "${key}" initialize '{"protocolVersion": "2025-11-25", "capabilities": {}, "clientInfo": {"name": "e2e", "version": "1"}}'
+    # spellchecker:disable-next-line
     body_is '.result.serverInfo.name == "kubehenge"' "initialize did not name the server"
     expect 200 "tools/list" mcp "${key}" tools/list '{}'
     body_is '[.result.tools[].name] as $t | ["list_clusters", "check_cluster_health", "delete_cluster", "get_request"] - $t == []' \

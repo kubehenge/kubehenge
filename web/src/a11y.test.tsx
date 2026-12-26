@@ -133,6 +133,7 @@ const signedIn: Record<string, Route> = {
   "GET /api/setup": { body: { appliance: true, ready: true, allowed: true, backup: true } },
   "GET /api/appliance/upgrades": { body: { appliance: true, version: "v0.1.0", available: [], steps: [] } },
   "GET /api/clusters": { body: [cluster("web")] },
+  "GET /api/assistants/requests": { body: { requests: [] } },
   "GET /api/fleet/health": { body: [] },
   // The header reads the versions to say whether Upgrade has a target.
   ...Object.fromEntries(

@@ -78,13 +78,13 @@ describe("the pages for assistants", () => {
   it.each([
     ["/assistants", "Assistants", "No assistants yet"],
     ["/approvals", "Approvals", "Nothing to approve"],
-  ])("shows %s without a link to the approvals", async (path, heading, empty) => {
+  ])("shows %s with a link to the approvals", async (path, heading, empty) => {
     fakeServer({ ...assistants(), "GET /api/assistants": { body: listing } });
     window.history.replaceState(null, "", path);
     render(<App />);
     await expect(screen.findByRole("heading", { name: heading })).resolves.toBeInTheDocument();
     await expect(screen.findByText(empty)).resolves.toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "Approvals" })).not.toBeInTheDocument();
+    await expect(screen.findByRole("link", { name: "Approvals" })).resolves.toBeInTheDocument();
   });
 
   it("links the assistants in the account menu", async () => {

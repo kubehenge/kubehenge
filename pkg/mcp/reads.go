@@ -273,6 +273,8 @@ const (
 	typeArray   = "array"
 	typeString  = "string"
 	typeInteger = "integer"
+	typeBoolean = "boolean"
+	typeNull    = "null"
 )
 
 // argumentTypes are the arguments that are not a string.
@@ -379,7 +381,7 @@ func decode(raw []byte, into any) error {
 	return nil
 }
 
-// readArguments takes only what the input schema names, each of its type.
+// readArguments takes only what the input schema names, each as its schema says.
 func readArguments(raw []byte, schema map[string]any) (arguments, error) {
 	args := arguments{}
 	if len(raw) > 0 {
@@ -387,39 +389,87 @@ func readArguments(raw []byte, schema map[string]any) (arguments, error) {
 			return nil, errors.New("the arguments are not a JSON object")
 		}
 	}
-	properties, _ := schema["properties"].(map[string]any)
-	for name, value := range args {
-		property, ok := properties[name].(map[string]any)
-		if !ok {
-			return nil, errors.New("unknown argument " + strconv.Quote(short(name)))
-		}
-		if !ofType(value, property["type"]) {
-			return nil, fmt.Errorf("%s is not of type %v", name, property["type"])
-		}
-	}
-	if required, ok := schema["required"].([]string); ok {
-		for _, name := range required {
-			if _, given := args[name]; !given {
-				return nil, errors.New(name + " is required")
-			}
-		}
-	}
-	return args, nil
+	return args, checkFields(args, schema, "")
 }
 
-func ofType(value, kind any) bool {
-	switch v := value.(type) {
-	case string:
-		return kind == typeString
-	case json.Number:
-		_, err := v.Int64()
-		return kind == typeInteger && err == nil
-	case []any:
-		return kind == typeArray && !slices.ContainsFunc(v, func(e any) bool { return !ofType(e, typeString) })
-	case map[string]any:
-		return kind == typeObject
+func checkFields(fields, schema map[string]any, at string) error {
+	properties, _ := schema["properties"].(map[string]any)
+	others, open := schema["additionalProperties"].(map[string]any)
+	for _, name := range slices.Sorted(maps.Keys(fields)) {
+		property, ok := properties[name].(map[string]any)
+		if !ok && open {
+			property, ok = others, true
+		}
+		if !ok {
+			return errors.New("unknown argument " + strconv.Quote(short(at+name)))
+		}
+		if err := check(fields[name], property, short(at+name)); err != nil {
+			return err
+		}
 	}
-	return false
+	required, _ := schema["required"].([]string)
+	for _, name := range required {
+		if _, given := fields[name]; !given {
+			return errors.New(at + name + " is required")
+		}
+	}
+	return nil
+}
+
+func check(value any, schema map[string]any, at string) error {
+	kinds, several := schema["type"].([]string)
+	if !several {
+		kind, _ := schema["type"].(string)
+		kinds = []string{kind}
+	}
+	if !slices.Contains(kinds, typeOf(value)) {
+		return fmt.Errorf("%s is not of type %s", at, strings.Join(kinds, " or "))
+	}
+	if values, ok := schema["enum"].([]any); ok && !slices.ContainsFunc(values, func(e any) bool { return fmt.Sprint(e) == fmt.Sprint(value) }) {
+		return fmt.Errorf("%s is not one of %v", at, values)
+	}
+	switch v := value.(type) {
+	case json.Number:
+		n, err := v.Int64()
+		if least, ok := schema["minimum"].(int); ok && err == nil && n < int64(least) {
+			return fmt.Errorf("%s is under %d", at, least)
+		}
+		if most, ok := schema["maximum"].(int); ok && err == nil && n > int64(most) {
+			return fmt.Errorf("%s is over %d", at, most)
+		}
+	case []any:
+		items, _ := schema["items"].(map[string]any)
+		for i, element := range v {
+			if err := check(element, items, at+"["+strconv.Itoa(i)+"]"); err != nil {
+				return err
+			}
+		}
+	case map[string]any:
+		if schema["properties"] != nil || schema["additionalProperties"] != nil {
+			return checkFields(v, schema, at+".")
+		}
+	}
+	return nil
+}
+
+func typeOf(value any) string {
+	switch v := value.(type) {
+	case nil:
+		return typeNull
+	case bool:
+		return typeBoolean
+	case string:
+		return typeString
+	case json.Number:
+		if _, err := v.Int64(); err == nil {
+			return typeInteger
+		}
+	case []any:
+		return typeArray
+	case map[string]any:
+		return typeObject
+	}
+	return ""
 }
 
 // choose is the named view, or the first whose required arguments are all given.
@@ -527,7 +577,7 @@ func (s *server) read(a *assist.Action, views []view) call {
 
 // decide asks the policy. A secret also rests on the cluster's read-only mark.
 func (s *server) decide(ctx context.Context, g *assist.Grant, a *assist.Action, args arguments) assist.Decision {
-	c := &assist.Call{Grant: g, Action: a.Name, Now: time.Now()}
+	c := &assist.Call{Grant: g, Action: a.Name, Now: s.now()}
 	if a.Category == assist.Secrets {
 		// Marks that cannot be read stay nil, which refuses.
 		if marks, err := s.Reader.ReadOnly(ctx); err == nil {
@@ -618,16 +668,16 @@ func (s *server) show(g *assist.Grant, a *assist.Action, v *view, args arguments
 	var texts collected
 	out := texts.object(parseSpec(v.spec), whole, "")
 	if a.Name == "get_appliance" {
-		out["switched_off"], out["switch_on_page"] = offActions(g), s.page()
+		out["switched_off"], out["switch_on_page"] = s.offActions(g), s.page()
 	}
 	addOutput(out, g, texts)
 	return fitted(out, v)
 }
 
-func offActions(g *assist.Grant) []string {
+func (s *server) offActions(g *assist.Grant) []string {
 	off := []string{}
 	for i := range assist.Actions {
-		if switchedOff(g, &assist.Actions[i]) {
+		if s.switchedOff(g, &assist.Actions[i]) {
 			off = append(off, assist.Actions[i].Name)
 		}
 	}
@@ -952,6 +1002,10 @@ func requestResult(g *assist.Grant, r *Request, err error) *sdk.CallToolResult {
 	case err != nil:
 		return failed(codeUnavailable, "The appliance cannot answer", nextRetry)
 	}
+	return fitted(requestFields(g, r), &view{})
+}
+
+func requestFields(g *assist.Grant, r *Request) map[string]any {
 	out := map[string]any{"id": r.ID, "action": r.Action, "state": r.State}
 	for name, value := range map[string]string{"outcome": r.Outcome, "note": r.Note, "link": r.Link} {
 		if value != "" {
@@ -961,7 +1015,7 @@ func requestResult(g *assist.Grant, r *Request, err error) *sdk.CallToolResult {
 	if r.Detail != "" {
 		addOutput(out, g, []string{r.Detail})
 	}
-	return fitted(out, &view{})
+	return out
 }
 
 func (s *server) reportProblem(_ context.Context, _ *assist.Grant, args arguments) *sdk.CallToolResult {

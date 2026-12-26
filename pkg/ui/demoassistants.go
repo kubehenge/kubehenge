@@ -114,9 +114,10 @@ func (s *Server) fillDemoGrantsAndRequests(ctx context.Context) error {
 	return s.fillDemoRequests(ctx, s.grants, grants)
 }
 
-func (s *Server) demoClock(store *assist.Store, ago time.Duration) {
+func (s *Server) demoClock(store *assist.Store, ago time.Duration) time.Time {
 	at := s.now().Add(-ago)
 	store.SetClock(func() time.Time { return at })
+	return at
 }
 
 func demoSwitches(c assist.Choice) map[string]assist.State {
@@ -140,11 +141,11 @@ func (s *Server) fillDemoGrants(ctx context.Context, store *assist.Store) (map[s
 		{person: demoColleague, name: demoColleagueGrant, made: assist.ByKey, switches: routine, age: demoOtherAge, life: demoOtherLife},
 		{person: demoUser, name: "Upgrade helper", made: assist.ByKey, switches: routine, age: demoEndingAge, life: demoEndingLife},
 	} {
-		s.demoClock(store, g.age)
+		added := s.demoClock(store, g.age)
 		grant, key, err := store.Add(ctx, &assist.NewGrant{
 			Person: g.person, Name: g.name, Made: g.made, Client: g.client,
 			PVEToken: g.person + "!" + assistantTokenPrefix + "demo=demo",
-			Switches: g.switches, Ends: s.now().Add(g.life - g.age),
+			Switches: g.switches, Ends: added.Add(g.life),
 		})
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", g.name, err)
