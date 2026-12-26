@@ -9,6 +9,8 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
@@ -22,6 +24,94 @@ func credential(cluster, purpose string, data map[string][]byte) *corev1.Secret 
 	return &corev1.Secret{
 		Namespace: interfaceNamespace, Name: CredentialName(cluster, purpose), Labels: labels,
 		Type: CredentialType, Data: data,
+	}
+}
+
+// TestIntegrationInterfaceClusterSecrets holds the interface's account to what it writes of a
+// cluster's own Secrets: its deploy key, the backup keys of a removed cluster, and a spec's Secrets.
+func TestIntegrationInterfaceClusterSecrets(t *testing.T) { //nolint:paralleltest // starts an API server and ends every child process of the binary after it
+	cfg, admin := startAPIConfig(t)
+	ctx := context.Background()
+	ui, err := client.New(interfaceAccount(cfg), client.Options{Scheme: admin.Scheme()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	secret := func(name string, labels map[string]string) *corev1.Secret {
+		return &corev1.Secret{
+			Namespace: interfaceNamespace, Name: name, Labels: labels,
+			Type: corev1.SecretTypeOpaque, Data: map[string][]byte{identityKey: []byte("key")},
+		}
+	}
+	owned := secret(GitOpsSecretName("one"), nil)
+	owned.OwnerReferences = []metav1.OwnerReference{{APIVersion: clusterv1.GroupVersion.String(), Kind: clusterv1.ClusterKind, Name: "one", UID: "uid-one"}}
+	keys := secret(BackupKeysSecretName("one"), map[string]string{clusterv1.ClusterNameLabel: "one"})
+	stray := secret("other-gitops", nil)
+	ca := secret("one-ca", map[string]string{clusterv1.ClusterNameLabel: "one"})
+	for _, s := range []*corev1.Secret{owned, keys, stray, ca} {
+		if err := admin.Create(ctx, s); err != nil {
+			t.Fatal(err)
+		}
+	}
+	waitForCredentialPolicy(t, ui, admin, interfaceNamespace)
+
+	if err := RotateDeployKey(ctx, ui, interfaceNamespace, "one"); err != nil {
+		t.Errorf("rotating the deploy key: %v", err)
+	}
+	if err := ui.Delete(ctx, keys); err != nil {
+		t.Errorf("deleting a removed cluster's backup keys: %v", err)
+	}
+
+	c := &clusterv1.Cluster{Namespace: interfaceNamespace, Name: "two"}
+	restored := []*corev1.Secret{secret("two-mine", map[string]string{ClusterSpecClusterLabel: "two"})}
+	for _, name := range ClusterSpecSecretNames(c) {
+		if !strings.HasPrefix(name, "two.") || name == IngressCAName("two") {
+			restored = append(restored, secret(name, nil))
+		}
+	}
+	for _, s := range restored {
+		MarkRestored(s, "two")
+		if err := ui.Create(ctx, s); err != nil {
+			t.Errorf("restoring %s: %v", s.Name, err)
+		} else if err := ui.Delete(ctx, s); err != nil {
+			t.Errorf("removing the restored %s: %v", s.Name, err)
+		}
+	}
+
+	refused := func(what string, err error) {
+		t.Helper()
+		if !apierrors.IsInvalid(err) {
+			t.Errorf("%s: %v, want refused", what, err)
+		}
+	}
+	for _, name := range []string{"one-ca", "other-gitops"} {
+		got := &corev1.Secret{}
+		if err := admin.Get(ctx, client.ObjectKey{Namespace: interfaceNamespace, Name: name}, got); err != nil {
+			t.Fatal(err)
+		}
+		got.Data[identityKey] = []byte("taken")
+		refused("changing "+name, ui.Update(ctx, got))
+		refused("deleting "+name, ui.Delete(ctx, got))
+	}
+	got := &corev1.Secret{}
+	if err := admin.Get(ctx, client.ObjectKeyFromObject(owned), got); err != nil {
+		t.Fatal(err)
+	}
+	got.Labels = map[string]string{CredentialLabel: "gitops"}
+	refused("relabelling the deploy key", ui.Update(ctx, got))
+	refused("deleting the deploy key", ui.Delete(ctx, owned))
+	for what, s := range map[string]*corev1.Secret{
+		"a CA no spec restores":   secret("two-ca", nil),
+		"a restored kubeconfig":   secret("two-kubeconfig", map[string]string{ClusterSpecClusterLabel: "two"}),
+		"another cluster's CA":    secret("one-etcd", nil),
+		"a restored token Secret": secret("two-sa", nil),
+	} {
+		if what != "a CA no spec restores" {
+			MarkRestored(s, "two")
+		}
+		if what == "a restored token Secret" {
+			s.Type, s.Annotations = corev1.SecretTypeServiceAccountToken, map[string]string{corev1.ServiceAccountNameKey: "default"}
+		}
+		refused(what, ui.Create(ctx, s))
 	}
 }
 

@@ -37,6 +37,7 @@
 
 ### Fixed
 
+- **Deploy keys:** **Rotate deploy key** works again. A removed cluster's backup keys can be deleted, and a cluster spec restores its secrets.
 - **Machine creation:** a machine's cloud-init ISO now goes to the **Cloud-init images** storage, which ends random 403 errors.
 - **Warnings:** the interface and the CLI show the warnings that `kubectl` shows when you create or change a cluster.
 - **Unreadable clusters:** actions are off while a cluster's state cannot be read, and a disabled action says why.
