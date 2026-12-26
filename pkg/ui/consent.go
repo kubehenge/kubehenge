@@ -48,6 +48,7 @@ func (s *Server) pendingConsent(w http.ResponseWriter, r *http.Request, u user) 
 func (s *Server) decideConsent(w http.ResponseWriter, r *http.Request, u user) {
 	var req struct {
 		grantRequest
+
 		Allow bool `json:"allow"`
 	}
 	if !readJSON(w, r, &req) {

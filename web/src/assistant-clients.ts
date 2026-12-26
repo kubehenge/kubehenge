@@ -136,7 +136,8 @@ const gemini: AssistantClient = {
   steps: (url, way) =>
     way === "key"
       ? perShell(
-          (bearer) => `gemini mcp add --transport http --scope user --header "Authorization: ${bearer}" kubehenge ${url}`,
+          (bearer) =>
+            `gemini mcp add --transport http --scope user --header "Authorization: ${bearer}" kubehenge ${url}`,
         )
       : [
           {

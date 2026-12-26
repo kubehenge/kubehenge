@@ -7,8 +7,8 @@ import { clusterPath, type View } from "./cluster-paths";
 import { upgradePolicy } from "./ClusterUpgrades";
 import { keptCache } from "./kept-state";
 import { useClusterChanges } from "./live";
-import { Link, navigate } from "./router";
 import { listRequests, type AssistantRequest } from "./requests-api";
+import { Link, navigate } from "./router";
 import { hasKeptPlan } from "./staging-context";
 import type { Attention, Cluster, FleetHealth, Replicas, RunInfo } from "./types";
 import {
