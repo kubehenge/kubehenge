@@ -33,6 +33,8 @@ here=$(dirname "$0")
 . "${here}/interface-checks.sh"
 # shellcheck source=log-scan.sh
 . "${here}/log-scan.sh"
+# shellcheck source=assistant-checks.sh
+. "${here}/assistant-checks.sh"
 checks_fetch() { checks_fetch_appliance "$@"; }
 ctid=${KUBEHENGE_E2E_APPLIANCE_ID:?} address=${KUBEHENGE_E2E_APPLIANCE_ADDRESS:?}
 : "${KUBEHENGE_E2E_GATEWAY:?}" "${KUBEHENGE_E2E_DNS:?}"
@@ -381,10 +383,9 @@ scan_get_cluster() {
 scan_cluster cluster scan_get_cluster
 scan_report "$(basename "$0" .sh)"
 
-step "remove the cluster and the template"
-body=$(jq -n --arg n "${cluster_name}" '{confirm: $n}')
-expect 202 "deleting the cluster" delete "${work}/admin.jar" "${admin_csrf}" "${ui}${cluster_path}" "${body}"
-until_true 1800 "the cluster to be gone" cluster_gone
+assistant_deletes_cluster
+
+step "remove the template"
 expect 200 "the templates" request "${work}/admin.jar" "${ui}/api/templates"
 for vmid in $(jq -r '.templates[].vmid' "${work}/body"); do
     expect 204 "deleting template ${vmid}" delete "${work}/admin.jar" "${admin_csrf}" "${ui}/api/templates/${vmid}"
