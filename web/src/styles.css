@@ -1048,7 +1048,7 @@ button.go {
 }
 
 /* Beside the rail the bar has no room for the brand's name or the run's name. */
-@media (width < 1000px) {
+@media (width < 1100px) {
   .brand-name,
   .runs-now,
   .runs-also,
