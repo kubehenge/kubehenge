@@ -334,7 +334,7 @@ func ClusterSpecSecretNames(c *clusterv1.Cluster) []string {
 
 // keySecretNames are the Secrets that hold a cluster's keys and authorities, which nothing makes again.
 func keySecretNames(c *clusterv1.Cluster) []string {
-	names := append(make([]string, 0, 3+len(providerSecretSuffixes)), BackupKeysSecretName(c.Name), encryptionSecretName(c), IngressCAName(c.Name))
+	names := slices.Grow([]string{BackupKeysSecretName(c.Name), encryptionSecretName(c), IngressCAName(c.Name)}, len(providerSecretSuffixes))
 	for _, suffix := range providerSecretSuffixes {
 		names = append(names, c.Name+"-"+suffix)
 	}
