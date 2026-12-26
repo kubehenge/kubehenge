@@ -24,8 +24,8 @@ func talosClass(releases ...string) *clusterv1.ClusterClass {
 	return class
 }
 
-func talosCluster(namespace, name, release string) *clusterv1.Cluster {
-	c := cluster(namespace, name)
+func talosCluster(name, release string) *clusterv1.Cluster {
+	c := cluster("default", name)
 	c.Spec.Topology.ClassRef.Name = provisioner.ClassPrefix + "talos"
 	c.Spec.Topology.Version = templates.TalosDefaultKubernetes
 	c.Spec.Topology.Variables = append(c.Spec.Topology.Variables,
@@ -89,7 +89,7 @@ func TestTalosconfigIsHandedOutLikeTheKubeconfig(t *testing.T) {
 		Namespace: "default", Name: provisioner.TalosconfigSecret("one"),
 		Data: map[string][]byte{provisioner.TalosconfigKey: []byte("context: one\n")},
 	}
-	h := newHarness(t, talosClass("v1.14.4"), talosCluster("default", "one", "v1.14.4"), talosCluster("default", "two", "v1.14.4"),
+	h := newHarness(t, talosClass("v1.14.4"), talosCluster("one", "v1.14.4"), talosCluster("two", "v1.14.4"),
 		cluster("default", "three"), secret)
 	b := h.browser()
 	b.signIn("dev@pve")
@@ -108,7 +108,7 @@ func TestTalosconfigIsHandedOutLikeTheKubeconfig(t *testing.T) {
 
 func TestFailedTalosUpgradesShowAndAreTriedAgain(t *testing.T) {
 	t.Parallel()
-	c := talosCluster("default", "one", "v1.14.4")
+	c := talosCluster("one", "v1.14.4")
 	c.Annotations = map[string]string{
 		provisioner.TalosImageAnnotation:         "v1.14.3",
 		provisioner.TalosUpgradeFailedAnnotation: "one-cp-1: not Ready",

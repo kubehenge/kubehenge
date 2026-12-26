@@ -23,7 +23,7 @@ type ClusterOutput struct {
 	LinesLeftOut int    `json:"lines_left_out,omitempty"`
 }
 
-var ansi = regexp.MustCompile(`\x1b\[[0-?]*[ -/]*[@-~]`)
+var ansi = regexp.MustCompile(`\x1b\[[0-?]*[\x20-\x2f]*[@-~]`)
 
 // Untrusted redacts and caps text a workload can write. The newest lines are kept.
 func Untrusted(text string) ClusterOutput {

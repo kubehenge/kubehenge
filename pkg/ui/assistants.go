@@ -22,7 +22,8 @@ import (
 
 const (
 	// assistantTokenPrefix starts the name of every Proxmox VE token made for a grant.
-	assistantTokenPrefix = "kubehenge-mcp-"
+	assistantTokenPrefix = "kubehenge-mcp-" //nolint:gosec // the start of token names, no secret
+	tokenSuffixBytes     = 8
 	assistantNameMax     = 64
 	freshFor             = 5 * time.Minute
 )
@@ -73,16 +74,16 @@ type conflict string
 
 func (c conflict) Error() string { return string(c) }
 
-const allowedForbidden conflict = "An administrator forbids allowed"
+const errAllowedForbidden conflict = "An administrator forbids allowed"
 
-// refusedToken is Proxmox VE's refusal to make a grant's token.
-type refusedToken struct{ err error }
+// refusedTokenError is Proxmox VE's refusal to make a grant's token.
+type refusedTokenError struct{ err error }
 
-func (r refusedToken) Error() string { return r.err.Error() }
+func (r refusedTokenError) Error() string { return r.err.Error() }
 
 func (s *Server) assistantError(w http.ResponseWriter, r *http.Request, err error) {
 	var why conflict
-	var refused refusedToken
+	var refused refusedTokenError
 	switch {
 	case errors.Is(err, errStopUnsaved):
 		s.Log.ErrorContext(r.Context(), "assistants failed", "error", err)
@@ -123,7 +124,7 @@ func (s *Server) fresh(w http.ResponseWriter, u user) bool {
 		writeError(w, http.StatusForbidden, "A command-line session may only lower, end and stop")
 	case s.sessions.now().Sub(u.session.created) >= freshFor:
 		writeJSON(w, http.StatusForbidden, map[string]string{
-			"error": "Sign in again", "code": "sign-in-again", "requestId": w.Header().Get(requestIDHeader),
+			severityError: "Sign in again", "code": "sign-in-again", "requestId": w.Header().Get(requestIDHeader),
 		})
 	default:
 		return true
@@ -327,15 +328,15 @@ func (s *Server) connectAssistant(ctx context.Context, u user, req *grantRequest
 	forbidden := s.noAllowed(ctx)
 	for _, state := range req.Switches {
 		if forbidden && state == assist.Allowed {
-			return none, "", allowedForbidden
+			return none, "", errAllowedForbidden
 		}
 	}
-	suffix := make([]byte, 8)
+	suffix := make([]byte, tokenSuffixBytes)
 	_, _ = rand.Read(suffix) // crypto/rand.Read never fails
 	name := assistantTokenPrefix + hex.EncodeToString(suffix)
 	id, secret, err := s.Accounts.CreateToken(ctx, u.ticket, owner, name, "Kubehenge assistant: "+req.Name, req.Ends.Unix(), false)
 	if err != nil {
-		return none, "", refusedToken{err}
+		return none, "", refusedTokenError{err}
 	}
 	g, key, err := s.grants.Add(ctx, &assist.NewGrant{
 		Person: owner, Name: req.Name, Made: made, Client: client, PVEToken: id + "=" + secret,
@@ -415,13 +416,13 @@ func (s *Server) setAssistantSwitches(w http.ResponseWriter, r *http.Request, u 
 	}
 	ctx := r.Context()
 	if len(lower) > 0 {
-		if _, err := s.grants.Lower(ctx, g.ID, lower); !s.stands(ctx, err) {
+		if _, err = s.grants.Lower(ctx, g.ID, lower); !s.stands(ctx, err) {
 			s.assistantError(w, r, err)
 			return
 		}
 	}
 	if len(raise) > 0 {
-		if err := s.grants.Raise(ctx, g.ID, raise); !s.stands(ctx, err) {
+		if err = s.grants.Raise(ctx, g.ID, raise); !s.stands(ctx, err) {
 			s.assistantError(w, r, err)
 			return
 		}
@@ -446,7 +447,7 @@ func (s *Server) mayRaise(w http.ResponseWriter, r *http.Request, u user, g *ass
 			continue
 		}
 		if g.Switches[name] != assist.Allowed {
-			s.assistantError(w, r, allowedForbidden)
+			s.assistantError(w, r, errAllowedForbidden)
 			return false
 		}
 		delete(raise, name)

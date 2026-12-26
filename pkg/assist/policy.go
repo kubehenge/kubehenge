@@ -114,7 +114,7 @@ func (g *Grant) allowedEnded(name string, now time.Time) bool {
 }
 
 // loses says whether a tool's own effect is a loss. One healthy worker's replacement is not.
-func loses(a *Action) bool { return a.Effect == Loses && a.Name != "replace_machine" }
+func loses(a *Action) bool { return a.Effect == Loses && a.Name != actionReplace }
 
 // State is a switch as it holds now, with an ended "allowed" shown as approval.
 func (g *Grant) State(name string, now time.Time) State {

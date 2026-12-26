@@ -70,29 +70,34 @@ func (s *Server) forbidAllowed(ctx context.Context, forbid bool) error {
 // grantCounter keeps the grants' counter in the management cluster.
 type grantCounter struct{ s *Server }
 
-func (g grantCounter) read(ctx context.Context) (client.Client, *corev1.ConfigMap, uint64, error) {
-	kube, cm, err := g.s.assistantsState(ctx)
+func counted(cm *corev1.ConfigMap) (uint64, error) {
+	raw := cm.Data[counterKey]
+	if raw == "" {
+		return 0, nil
+	}
+	n, err := strconv.ParseUint(raw, 10, 64)
 	if err != nil {
-		return nil, nil, 0, err
+		return 0, fmt.Errorf("reading ConfigMap %s: %w", assistantsConfigMap, err)
 	}
-	var n uint64
-	if raw := cm.Data[counterKey]; raw != "" {
-		if n, err = strconv.ParseUint(raw, 10, 64); err != nil {
-			return nil, nil, 0, fmt.Errorf("reading ConfigMap %s: %w", assistantsConfigMap, err)
-		}
-	}
-	return kube, cm, n, nil
+	return n, nil
 }
 
 // Kept is the counter last kept, zero when none was.
 func (g grantCounter) Kept(ctx context.Context) (uint64, error) {
-	_, _, n, err := g.read(ctx)
-	return n, err
+	_, cm, err := g.s.assistantsState(ctx)
+	if err != nil {
+		return 0, err
+	}
+	return counted(cm)
 }
 
 // Keep writes n unless the kept counter is higher. The update carries the read's resourceVersion.
 func (g grantCounter) Keep(ctx context.Context, n uint64) error {
-	kube, cm, kept, err := g.read(ctx)
+	kube, cm, err := g.s.assistantsState(ctx)
+	if err != nil {
+		return err
+	}
+	kept, err := counted(cm)
 	if err != nil {
 		return err
 	}

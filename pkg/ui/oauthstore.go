@@ -21,7 +21,7 @@ type consentKey struct{}
 
 func (o oauthGrants) Ready(ctx context.Context) error {
 	if o.s.upgrading() {
-		return errors.New("Kubehenge is upgrading")
+		return errUpgrading
 	}
 	_, err := o.s.grants.Lost(ctx)
 	return oauthError(err)
@@ -40,14 +40,6 @@ func (o oauthGrants) Make(ctx context.Context, c oauth.Client, answer json.RawMe
 	return g.ID, oauthError(err)
 }
 
-func (o oauthGrants) grant(ctx context.Context, id string) (*assist.Grant, error) {
-	g, err := o.s.grants.Grant(ctx, id)
-	if err == nil && g.Made != assist.ByOAuth {
-		err = assist.ErrNoGrant
-	}
-	return g, oauthError(err)
-}
-
 // sameClient reports whether tokens were made for the grant's client, which they name by its hash.
 func sameClient(g *assist.Grant, t *oauth.Tokens) bool {
 	sum := sha256.Sum256([]byte(g.Client))
@@ -55,7 +47,7 @@ func sameClient(g *assist.Grant, t *oauth.Tokens) bool {
 }
 
 func (o oauthGrants) Grant(ctx context.Context, id string) (oauth.Grant, error) {
-	g, err := o.grant(ctx, id)
+	g, err := o.ownGrant(ctx, id)
 	if err != nil {
 		return oauth.Grant{}, err
 	}
@@ -73,7 +65,7 @@ func (o oauthGrants) Grant(ctx context.Context, id string) (oauth.Grant, error) 
 }
 
 func (o oauthGrants) Save(ctx context.Context, id string, tokens *oauth.Tokens) error {
-	g, err := o.grant(ctx, id)
+	g, err := o.ownGrant(ctx, id)
 	if err != nil {
 		return err
 	}
@@ -96,6 +88,14 @@ func (o oauthGrants) End(ctx context.Context, id string) error {
 func (o oauthGrants) EndUnused(ctx context.Context, before time.Time) error {
 	_, err := o.s.grants.EndUnused(ctx, before)
 	return endingError(err)
+}
+
+func (o oauthGrants) ownGrant(ctx context.Context, id string) (*assist.Grant, error) {
+	g, err := o.s.grants.Grant(ctx, id)
+	if err == nil && g.Made != assist.ByOAuth {
+		err = assist.ErrNoGrant
+	}
+	return g, oauthError(err)
 }
 
 // endingError is an ending's error: with its counter not kept, the grant has still ended.

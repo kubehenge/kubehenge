@@ -259,7 +259,7 @@ func activityEntryOf(rec *slog.Record, attrs []slog.Attr) *activityEntry {
 			e.User = a.Value.String()
 		case "cluster":
 			e.Cluster = a.Value.String()
-		case "error":
+		case severityError:
 			// The error's text is the system's, and may say more than a cluster's viewers should see.
 			e.Failed = true
 		default:

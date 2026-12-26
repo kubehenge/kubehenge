@@ -188,13 +188,13 @@ var Actions = []Action{
 		Routes:      []string{"PUT /api/clusters/{namespace}/{name}/machines/{machine}/cordon", "DELETE /api/clusters/{namespace}/{name}/machines/{machine}/cordon"},
 	},
 	{
-		Name: "silence_alerts", Category: Care, Switch: true, Effect: Changes,
+		Name: actionSilence, Category: Care, Switch: true, Effect: Changes,
 		Title:       "Silence alerts",
 		Description: "Silences or restores the alerts of a cluster or machine.",
 		Routes:      []string{"PUT /api/clusters/{namespace}/{name}/silence", "DELETE /api/clusters/{namespace}/{name}/silence", "PUT /api/clusters/{namespace}/{name}/machines/{machine}/silence", "DELETE /api/clusters/{namespace}/{name}/machines/{machine}/silence"},
 	},
 	{
-		Name: "defragment_etcd", Category: Care, Switch: true, Effect: Changes,
+		Name: actionDefrag, Category: Care, Switch: true, Effect: Changes,
 		Title:       "Defragment etcd",
 		Description: "Defragments a cluster's etcd database.",
 		Routes:      []string{"POST /api/clusters/{namespace}/{name}/etcd-defrag"},
@@ -212,7 +212,7 @@ var Actions = []Action{
 		Routes:      []string{"POST /api/clusters/{namespace}/{name}/backups"},
 	},
 	{
-		Name: "take_etcd_snapshot", Category: Backup, Switch: true, Effect: Changes,
+		Name: actionSnapshot, Category: Backup, Switch: true, Effect: Changes,
 		Title:       "Take etcd snapshot",
 		Description: "Takes a snapshot of a cluster's etcd now.",
 		Routes:      []string{"POST /api/clusters/{namespace}/{name}/etcd-snapshots"},
@@ -254,7 +254,7 @@ var Actions = []Action{
 		Routes:      []string{patchCluster},
 	},
 	{
-		Name: "remove_nodes", Category: Repair, Switch: true, Effect: Loses,
+		Name: actionRemove, Category: Repair, Switch: true, Effect: Loses,
 		Title:       "Remove nodes",
 		Description: "Lowers a pool's number of nodes or removes a named machine.",
 		Routes:      []string{patchCluster, "DELETE /api/clusters/{namespace}/{name}/machines/{machine}"},
@@ -266,19 +266,19 @@ var Actions = []Action{
 		Routes:      []string{"POST /api/clusters/{namespace}/{name}/machines/{machine}/reboot"},
 	},
 	{
-		Name: "replace_machine", Category: Repair, Switch: true, Effect: Loses,
+		Name: actionReplace, Category: Repair, Switch: true, Effect: Loses,
 		Title:       "Replace a machine",
 		Description: "Has a machine replaced, or takes that back before it starts.",
 		Routes:      []string{"PUT /api/clusters/{namespace}/{name}/machines/{machine}/replacement", "DELETE /api/clusters/{namespace}/{name}/machines/{machine}/replacement"},
 	},
 	{
-		Name: "delete_cluster", Category: Destroy, Switch: true, Effect: Loses,
+		Name: actionDelete, Category: Destroy, Switch: true, Effect: Loses,
 		Title:       "Delete a cluster",
 		Description: "Deletes a cluster with its VMs and volumes.",
 		Routes:      []string{"DELETE /api/clusters/{namespace}/{name}"},
 	},
 	{
-		Name: "delete_backup", Category: Destroy, Switch: true, Effect: Loses,
+		Name: actionDeleteBackup, Category: Destroy, Switch: true, Effect: Loses,
 		Title:       "Delete a backup",
 		Description: "Deletes a backup or the etcd snapshots of a removed cluster.",
 		Routes:      []string{"DELETE /api/clusters/{namespace}/{name}/backups/{backup}", "DELETE /api/removed-etcd-snapshots/{namespace}/{name}"},
@@ -290,7 +290,7 @@ var Actions = []Action{
 		Routes:      []string{"POST /api/clusters/{namespace}/{name}/restores"},
 	},
 	{
-		Name: "restore_etcd", Category: Destroy, Switch: true, Effect: Loses,
+		Name: actionRestoreEtcd, Category: Destroy, Switch: true, Effect: Loses,
 		Title:       "Restore etcd",
 		Description: "Restores a cluster's etcd from a snapshot and loses what came after.",
 		Routes:      []string{"GET /api/clusters/{namespace}/{name}/etcd-snapshots/{snapshot}/restore-plan", "POST /api/clusters/{namespace}/{name}/etcd-restores"},
@@ -308,7 +308,7 @@ var Actions = []Action{
 		Routes:      []string{"PUT /api/clusters/{namespace}/{name}/machines/{machine}/forgotten"},
 	},
 	{
-		Name: "abandon_deletion", Category: Destroy, Switch: true, Effect: Loses,
+		Name: actionAbandon, Category: Destroy, Switch: true, Effect: Loses,
 		Title:       "Abandon a deletion",
 		Description: "Gives up on a stuck deletion and leaves what it could not remove.",
 		Routes:      []string{"POST /api/clusters/{namespace}/{name}/abandon-deletion"},
@@ -362,7 +362,7 @@ var Actions = []Action{
 		Routes:      []string{"POST /api/templates", "POST /api/templates/refresh", "POST /api/template-builds"},
 	},
 	{
-		Name: "roll_out_template", Category: Platform, Switch: true, Effect: Changes,
+		Name: actionRollOut, Category: Platform, Switch: true, Effect: Changes,
 		Title:       "Roll out template",
 		Description: "Replaces nodes so that they run a newer template.",
 		Routes:      []string{"POST /api/templates/{vmid}/rollout"},

@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-func inputOf(t *testing.T, action string, args *Args) []Input {
+func inputsFor(t *testing.T, action string, args *Args) []Input {
 	t.Helper()
 	rep, err := ReplayOf(action, args)
 	if err != nil {
@@ -62,7 +62,7 @@ func TestInputListsEveryValueThatRuns(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			if got := inputOf(t, tc.action, &tc.args); !reflect.DeepEqual(got, tc.want) {
+			if got := inputsFor(t, tc.action, &tc.args); !reflect.DeepEqual(got, tc.want) {
 				t.Errorf("input = %+v, want %+v", got, tc.want)
 			}
 		})

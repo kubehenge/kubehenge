@@ -60,7 +60,7 @@ func TestDemoShowsItsRequests(t *testing.T) {
 	t.Parallel()
 	_, b := demoAssistantsBrowser(t)
 	got := demoRequestList(t, b)
-	var states []assist.RequestState
+	states := make([]assist.RequestState, 0, len(got))
 	byAction := map[string]requestView{}
 	for i := range got {
 		states = append(states, got[i].State)

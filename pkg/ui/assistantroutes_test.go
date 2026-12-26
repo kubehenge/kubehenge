@@ -64,10 +64,11 @@ func listed(t *testing.T, b *browser) assistantsView {
 	return decodeInto[assistantsView](t, rec)
 }
 
-func tokenNames(h *harness, user string) []string {
+func tokenNames(h *harness) []string {
+	const user = "admin@pve"
 	h.accounts.mu.Lock()
 	defer h.accounts.mu.Unlock()
-	names := []string{}
+	names := make([]string, 0, len(h.accounts.apiTokens[user]))
 	for _, k := range h.accounts.apiTokens[user] {
 		names = append(names, k.Name)
 	}
@@ -82,7 +83,7 @@ func TestConnectingAndEndingAnAssistant(t *testing.T) {
 	if !strings.HasPrefix(made.Key, "khk_") || !made.Grant.Mine || made.Grant.Tokens != nil {
 		t.Fatalf("%+v", made)
 	}
-	names := tokenNames(h, "admin@pve")
+	names := tokenNames(h)
 	if len(names) != 3 || !strings.HasPrefix(names[2], assistantTokenPrefix) || h.accounts.apiTokens["admin@pve"][2].PrivSep {
 		t.Fatal(names)
 	}
@@ -103,7 +104,7 @@ func TestConnectingAndEndingAnAssistant(t *testing.T) {
 	}
 
 	expect(t, b.do("DELETE", "/api/assistants/"+made.Grant.ID, ""), http.StatusNoContent)
-	if names := tokenNames(h, "admin@pve"); len(names) != 2 || len(listed(t, b).Grants) != 0 {
+	if names := tokenNames(h); len(names) != 2 || len(listed(t, b).Grants) != 0 {
 		t.Fatal(names)
 	}
 }
@@ -143,8 +144,8 @@ func TestACommandLineSessionOnlyLowersAndStops(t *testing.T) {
 	expect(t, cli.do("PUT", path, `{"switches":{"add_nodes":"off"}}`), http.StatusOK)
 	rec := cli.do("POST", "/api/assistants/stop", `{}`)
 	expect(t, rec, http.StatusOK)
-	if !strings.Contains(rec.Body.String(), `"ended":1`) || len(tokenNames(h, "admin@pve")) != 0 {
-		t.Fatal(rec.Body, tokenNames(h, "admin@pve"))
+	if !strings.Contains(rec.Body.String(), `"ended":1`) || len(tokenNames(h)) != 0 {
+		t.Fatal(rec.Body, tokenNames(h))
 	}
 }
 
@@ -247,7 +248,7 @@ func TestAnOldAccessControlStopsAssistants(t *testing.T) {
 		t.Fatalf("%+v", got)
 	}
 	expect(t, b.do("POST", "/api/assistants", newGrantBody(h, assist.Approval)), http.StatusConflict)
-	if len(tokenNames(h, "admin@pve")) != 0 {
+	if len(tokenNames(h)) != 0 {
 		t.Fatal("a token was made")
 	}
 }
@@ -292,7 +293,10 @@ func consentTo(h *harness, b *browser) url.Values {
 	rec := httptest.NewRecorder()
 	h.handler.ServeHTTP(rec, registration)
 	expect(t, rec, http.StatusCreated)
-	id := decodeInto[map[string]any](t, rec)["client_id"].(string) //nolint:forcetypeassert // the test fails
+	id, ok := decodeInto[map[string]any](t, rec)["client_id"].(string)
+	if !ok {
+		t.Fatal("no client_id:", rec.Body)
+	}
 	sum := sha256.Sum256([]byte(oauthVerifier))
 	query := url.Values{
 		"client_id": {id}, "redirect_uri": {oauthRedirect}, "response_type": {"code"}, "state": {"xyz"},

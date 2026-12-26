@@ -30,7 +30,7 @@ func TestUntrustedRedacts(t *testing.T) {
 	t.Parallel()
 	// Put together here so that no scanner takes a test value for a real one.
 	begin := "-----BEGIN " + "PRIVATE KEY-----"
-	got := Untrusted("pass\x1b[31mword=Zx9planted\n" + begin + "\nMIIEplanted\nMIIEplanted")
+	got := Untrusted("pass\x1b[31mword=Zx9planted\n" + begin + "\nMIIEplanted\nMIIEplantedToo")
 	if strings.Contains(got.Text, "planted") || !strings.Contains(got.Text, redact.Mark) || got.LinesLeftOut != 2 {
 		t.Errorf("got %+v", got)
 	}

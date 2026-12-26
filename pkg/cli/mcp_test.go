@@ -145,11 +145,13 @@ func mcpResult(id string) string { return `{"jsonrpc":"2.0","id":` + id + `,"res
 
 // mcpFaultAnswer is a line of stdout that answers with an error.
 type mcpFaultAnswer struct {
-	ID    any
-	Error struct {
-		Code    int
-		Message string
-	}
+	ID    any      `json:"id"`
+	Error mcpFault `json:"error"`
+}
+
+type mcpFault struct {
+	Code    int    `json:"code"`
+	Message string `json:"message"`
 }
 
 func faultOf(t *testing.T, line string) mcpFaultAnswer {
@@ -200,7 +202,7 @@ func TestMCPKeepsWhatAnInitializeAgreed(t *testing.T) {
 	srv := mcpServer(t, func(w http.ResponseWriter, r *http.Request, body string) {
 		seen <- r.Header.Get("Mcp-Protocol-Version") + " " + r.Header.Get("Mcp-Session-Id") + " " + body
 		switch {
-		case strings.Contains(body, `"method":"initialize"`):
+		case strings.Contains(body, `"method":"initialize"`): //nolint:misspell // MCP's method name
 			w.Header().Set("Mcp-Session-Id", "s1")
 			mcpJSON(w, http.StatusOK, `{"jsonrpc":"2.0","id":0,"result":{"protocolVersion":"2025-11-25"}}`)
 		case strings.Contains(body, `"id":1`):
@@ -211,15 +213,15 @@ func TestMCPKeepsWhatAnInitializeAgreed(t *testing.T) {
 		}
 	})
 	run := startMCP(t, "", mcpArgs(t, srv)...)
-	initialize := `{"jsonrpc":"2.0","id":0,"method":"initialize","params":{}}`
-	run.send(initialize)
+	opening := `{"jsonrpc":"2.0","id":0,"method":"initialize","params":{}}` //nolint:misspell // MCP's method name
+	run.send(opening)
 	run.next()
-	if got := <-seen; got != "  "+initialize {
-		t.Errorf("initialize: %q", got)
+	if got := <-seen; got != "  "+opening {
+		t.Errorf("handshake: %q", got)
 	}
 	run.send(mcpListCall)
 	if got := <-seen; got != "2025-11-25 s1 "+mcpListCall {
-		t.Errorf("after initialize: %q", got)
+		t.Errorf("after the handshake: %q", got)
 	}
 	cancelled := `{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":1}}`
 	run.send(cancelled)

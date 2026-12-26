@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"strconv"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
@@ -61,8 +62,8 @@ func (s *Server) previewCreate(ctx context.Context, u user, action string, body 
 		p.change(change.Field, change.Old, change.New)
 	}
 	p.change("version", "", req.Version)
-	p.change("control planes", "", nodesOf(c, class, "controlPlaneMachine", fmt.Sprint(req.ControlPlaneReplicas)))
-	workers := fmt.Sprint(req.WorkerReplicas)
+	p.change("control planes", "", nodesOf(c, class, "controlPlaneMachine", strconv.Itoa(int(req.ControlPlaneReplicas))))
+	workers := strconv.Itoa(int(req.WorkerReplicas))
 	if a := req.WorkerAutoscaling; a != nil {
 		workers = fmt.Sprintf("%d to %d", a.Min, a.Max)
 	}

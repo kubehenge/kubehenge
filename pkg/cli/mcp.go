@@ -31,7 +31,7 @@ const (
 	mcpFault         = -32000
 	mcpVersionHeader = "Mcp-Protocol-Version"
 	mcpSessionHeader = "Mcp-Session-Id"
-	mcpInitialize    = "initialize"
+	mcpInitialize    = "initialize" //nolint:misspell // MCP's method name
 )
 
 var errMessageTooLarge = errors.New("the appliance's message is over 64 MiB")
@@ -112,7 +112,7 @@ type mcpBridge struct {
 	mu        sync.Mutex
 	out, errs io.Writer
 	inFlight  map[any]context.CancelFunc
-	// version and session are what an initialize agreed, in the revisions that have one.
+	// version and session are what the handshake agreed, in the revisions that have one.
 	version, session string
 }
 
@@ -190,14 +190,18 @@ func verifyPinned(chain []*x509.Certificate, want, host string) error {
 type mcpMessage struct {
 	ID     json.RawMessage `json:"id"`
 	Method string          `json:"method"`
-	Params struct {
-		Name      string          `json:"name"`
-		URI       string          `json:"uri"`
-		RequestID json.RawMessage `json:"requestId"`
-		Meta      struct {
-			Version string `json:"io.modelcontextprotocol/protocolVersion"`
-		} `json:"_meta"`
-	} `json:"params"`
+	Params mcpParams       `json:"params"`
+}
+
+type mcpParams struct {
+	Name      string          `json:"name"`
+	URI       string          `json:"uri"`
+	RequestID json.RawMessage `json:"requestId"`
+	Meta      mcpMeta         `json:"_meta"`
+}
+
+type mcpMeta struct {
+	Version string `json:"io.modelcontextprotocol/protocolVersion"`
 }
 
 // idKey is a request's id as a value to compare, else nil.
@@ -293,7 +297,7 @@ func (b *mcpBridge) take(ctx context.Context, calls *sync.WaitGroup, line []byte
 }
 
 // cancel closes the stream of the request of key, which cancels it in a revision without
-// initialize. It tells whether the appliance is to be told as well, as the revisions with one ask.
+// handshake. It tells whether the appliance is to be told as well, as the revisions with one ask.
 func (b *mcpBridge) cancel(key any) bool {
 	b.mu.Lock()
 	defer b.mu.Unlock()
