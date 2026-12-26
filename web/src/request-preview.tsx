@@ -1,6 +1,6 @@
 import { Fragment, type JSX } from "react";
 
-import type { Preview, Thing } from "./requests-api";
+import type { Input, Preview, Thing } from "./requests-api";
 import { BreakableText, Status } from "./ui";
 
 const nameOf = (t: Thing): string => `${t.kind} ${t.name}`;
@@ -34,6 +34,32 @@ function said({ old, new: next }: { old?: string; new?: string }): string {
     return `${old} to ${next}`;
   }
   return next ? `Set to ${next}` : `${old ?? ""} removed`;
+}
+
+/** RequestInput is every value the assistant wrote, each whole. */
+export function RequestInput({ input }: { input: Input[] }): JSX.Element {
+  return (
+    <figure>
+      <figcaption>The assistant&apos;s input</figcaption>
+      <dl>
+        {input.map((i) => (
+          <Fragment key={`${i.field} ${i.value}`}>
+            <dt>{i.field}</dt>
+            <dd>
+              {i.hidden === true ? (
+                "Hidden"
+              ) : (
+                // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex, jsx-a11y/prefer-tag-over-role -- a value that scrolls takes the focus so the keyboard can read it in every browser
+                <pre role="group" tabIndex={0} aria-label={i.field}>
+                  {i.value}
+                </pre>
+              )}
+            </dd>
+          </Fragment>
+        ))}
+      </dl>
+    </figure>
+  );
 }
 
 /** RequestPreview is what a request would do: what is lost first, then what changes and warnings. */

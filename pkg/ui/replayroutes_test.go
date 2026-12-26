@@ -1,0 +1,442 @@
+package ui
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	corev1 "k8s.io/api/core/v1"
+	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	"github.com/kubehenge/kubehenge/pkg/appliance"
+	"github.com/kubehenge/kubehenge/pkg/assist"
+	"github.com/kubehenge/kubehenge/pkg/notify"
+	"github.com/kubehenge/kubehenge/pkg/provisioner"
+	"github.com/kubehenge/kubehenge/pkg/pve"
+	"github.com/kubehenge/kubehenge/pkg/templates"
+)
+
+// routeCase is calls of one person's: all but the last make the state the last one needs.
+type routeCase struct {
+	name, user string
+	setup      func(*testing.T) (*harness, []routeCall)
+}
+
+type routeCall struct {
+	action string
+	args   *assist.Args
+}
+
+func call(action string, args *assist.Args) routeCall { return routeCall{action: action, args: args} }
+
+func onOne(args *assist.Args) *assist.Args {
+	args.Namespace, args.Cluster = "default", "one"
+	return args
+}
+
+func bodied(body string) *assist.Args { return &assist.Args{Body: json.RawMessage(body)} }
+
+func marshalled(t *testing.T, v any) json.RawMessage {
+	t.Helper()
+	raw, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return raw
+}
+
+func previewing(calls ...routeCall) func(*testing.T) (*harness, []routeCall) {
+	return func(t *testing.T) (*harness, []routeCall) {
+		t.Helper()
+		h, _ := previewHarness(t, nil)
+		return h, calls
+	}
+}
+
+func onHealth(calls ...routeCall) func(*testing.T) (*harness, []routeCall) {
+	return func(t *testing.T) (*harness, []routeCall) {
+		t.Helper()
+		h, _ := healthHarness(t)
+		return h, calls
+	}
+}
+
+func onEtcd(prepare func(*etcdHarness), c routeCall) func(*testing.T) (*harness, []routeCall) {
+	return func(t *testing.T) (*harness, []routeCall) {
+		t.Helper()
+		h := etcdSnapshotting(t)
+		if prepare != nil {
+			prepare(h)
+		}
+		return h.harness, []routeCall{c}
+	}
+}
+
+func onBackups(body string) func(*testing.T) (*harness, []routeCall) {
+	return func(t *testing.T) (*harness, []routeCall) {
+		t.Helper()
+		h, v := backupsHarness(t)
+		v.settled(t)
+		return h, []routeCall{call("restore_backup", onOne(bodied(body)))}
+	}
+}
+
+func templated(t *testing.T, objects ...client.Object) *harness {
+	t.Helper()
+	h := newHarness(t, objects...)
+	withTemplates(t, h)
+	h.server.MakeTemplate = func(context.Context, *pve.Ticket, templates.Builder, *templates.Template) (int, error) { return 0, nil }
+	return h
+}
+
+func onTemplates(c routeCall) func(*testing.T) (*harness, []routeCall) {
+	return func(t *testing.T) (*harness, []routeCall) {
+		t.Helper()
+		return templated(t), []routeCall{c}
+	}
+}
+
+func rollingABuild(t *testing.T) (*harness, []routeCall) {
+	t.Helper()
+	one := cluster("default", "one")
+	one.Annotations = map[string]string{"kubehenge.dev/node-image": "2026-10-10T00:00:00Z"}
+	settled(one, time.Date(2026, 10, 13, 8, 0, 0, 0, time.UTC))
+	one.Status.ControlPlane = &clusterv1.ClusterControlPlaneStatus{DesiredReplicas: new(int32), UpToDateReplicas: new(int32)}
+	h := templated(t, one)
+	class := &clusterv1.ClusterClass{}
+	if err := h.kube.Get(t.Context(), client.ObjectKey{Namespace: "kubehenge-system", Name: "kubehenge-rke2"}, class); err != nil {
+		t.Fatal(err)
+	}
+	builds, err := provisioner.NodeImageBuilds{templates.LineKey([]string{"kubehenge", "rke2-almalinux-10"}): {
+		time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC), time.Date(2026, 10, 15, 0, 0, 0, 0, time.UTC),
+	}}.Encode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	class.Annotations[provisioner.NodeImageBuildsAnnotation] = builds
+	if err = h.kube.Update(t.Context(), class); err != nil {
+		t.Fatal(err)
+	}
+	return h, []routeCall{call("roll_out_template", &assist.Args{VMID: 9004})}
+}
+
+func rotatingKey(t *testing.T) (*harness, []routeCall) {
+	t.Helper()
+	c := cluster("default", "one")
+	c.Spec.Topology.Variables = append(c.Spec.Topology.Variables, clusterv1.ClusterVariable{Name: gitopsVariable, Value: apiextensionsv1.JSON{
+		Raw: []byte(`{"enabled":true,"auth":"deployKey","repository":{"url":"ssh://git@git.example.org/a/b.git"}}`),
+	}})
+	keys := &corev1.Secret{
+		Namespace: "default", Name: "one-gitops",
+		Data: map[string][]byte{
+			"identity":     []byte("PRIVATE"),
+			"identity.pub": []byte("ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl kubehenge default/one\n"),
+		},
+	}
+	h := newHarness(t, c, keys)
+	h.server.ProbeDeployKey = func(context.Context, *provisioner.GitOps, []byte) (bool, error) { return false, nil }
+	return h, []routeCall{call("rotate_deploy_key", onOne(&assist.Args{}))}
+}
+
+// onManagement is an appliance with its management cluster and backups of it set up.
+func onManagement(c routeCall) func(*testing.T) (*harness, []routeCall) {
+	return func(t *testing.T) (*harness, []routeCall) {
+		t.Helper()
+		h := newHarness(t)
+		a := withManagementCluster(t, h)
+		a.Talos = &managementTalos{}
+		store := &uiStore{objects: map[string]provisioner.StoredObject{}, data: map[string][]byte{}}
+		a.OpenStore = func(*provisioner.BackupTarget, map[string][]byte) (provisioner.ObjectStore, error) { return store, nil }
+		saved := a.SavedSettings()
+		saved.BackupTargets = []appliance.BackupTarget{{Name: "minio", Endpoint: "https://minio.lab.internal", Bucket: "backups"}}
+		if err := os.WriteFile(filepath.Join(a.Dir, "management", "settings.json"), marshalled(t, saved), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		requireStatePassphrase(t, a)
+		b := h.browser()
+		b.signIn("admin@pve")
+		expect(t, b.do("PUT", "/api/appliance/etcd-backups",
+			`{"target":"minio","everyHours":6,"keep":3,"accessKeyID":"AKID","secretAccessKey":"secret","passphrase":"`+statePassphrase+`"}`), http.StatusOK)
+		t.Cleanup(func() {
+			for h.server.managementBackupsOf().Taking {
+				time.Sleep(10 * time.Millisecond)
+			}
+		})
+		return h, []routeCall{c}
+	}
+}
+
+// changingSettings changes a DNS server, which applying the management cluster would take on.
+func changingSettings(t *testing.T) (*harness, []routeCall) {
+	t.Helper()
+	h := newHarness(t)
+	a := withManagementCluster(t, h)
+	settings := a.SavedSettings()
+	settings.DNSServers = []string{"10.0.0.2"}
+	return h, []routeCall{call("change_management_cluster", &assist.Args{Body: marshalled(t, settings)})}
+}
+
+func pinning(then ...routeCall) func(*testing.T) (*harness, []routeCall) {
+	return func(t *testing.T) (*harness, []routeCall) {
+		t.Helper()
+		h, _ := pinHarness(t)
+		b := h.browser()
+		b.signIn("admin@pve")
+		rec := b.do("POST", "/api/release-pins/check", `{"version":"`+pinnedK3s+`"}`)
+		expect(t, rec, http.StatusOK)
+		var shown releasePinView
+		if err := json.Unmarshal(rec.Body.Bytes(), &shown); err != nil {
+			t.Fatal(err)
+		}
+		calls := []routeCall{call("set_release_pin", bodied(fmt.Sprintf(`{"version":%q,"file":%q,"script":%q}`, pinnedK3s, shown.File, shown.Script)))}
+		return h, append(calls, then...)
+	}
+}
+
+func routeCases() []routeCase {
+	worker := onOne(&assist.Args{Machine: "one-w-1"})
+	undoWorker := onOne(&assist.Args{Machine: "one-w-1", Undo: true})
+	node := onOne(&assist.Args{Machine: "one-md-0-a"})
+	undoNode := onOne(&assist.Args{Machine: "one-md-0-a", Undo: true})
+	return []routeCase{
+		{name: "create", setup: func(t *testing.T) (*harness, []routeCall) {
+			t.Helper()
+			return newHarness(t), []routeCall{call("create_cluster", bodied(createBody))}
+		}},
+		{name: "change", setup: previewing(call("add_nodes", onOne(bodied(`{"workerPools":{"md-0":4}}`))))},
+		{name: "remove a machine", setup: previewing(call("remove_nodes", worker))},
+		{name: "cordon", setup: onHealth(call("cordon_machine", node))},
+		{name: "uncordon", setup: onHealth(call("cordon_machine", node), call("cordon_machine", undoNode))},
+		{name: "silence", setup: func(t *testing.T) (*harness, []routeCall) {
+			t.Helper()
+			h, _ := previewHarness(t, nil)
+			until := marshalled(t, silenceRequest{Until: h.clock.Add(time.Hour)})
+			return h, []routeCall{
+				call("silence_alerts", onOne(&assist.Args{Body: until})),
+				call("silence_alerts", onOne(&assist.Args{Undo: true})),
+				call("silence_alerts", onOne(&assist.Args{Machine: "one-w-1", Body: until})),
+				call("silence_alerts", undoWorker),
+			}
+		}},
+		{name: "defragment", setup: onEtcd(nil, call("defragment_etcd", onOne(&assist.Args{})))},
+		{name: "test notifications", setup: func(t *testing.T) (*harness, []routeCall) {
+			t.Helper()
+			h := newHarness(t)
+			notifyTarget(t, h, notify.PurposeWebhook, map[string]string{"url": newHook(t).URL})
+			return h, []routeCall{call("test_notifications", &assist.Args{})}
+		}},
+		{name: "back up", setup: previewing(call("back_up_cluster", onOne(&assist.Args{})))},
+		{name: "etcd snapshot", setup: onEtcd(nil, call("take_etcd_snapshot", onOne(&assist.Args{})))},
+		{name: "management snapshot", setup: onManagement(call("snapshot_management_cluster", &assist.Args{}))},
+		{name: "stop management backups", setup: onManagement(call("change_lossy_settings", &assist.Args{Undo: true}))},
+		{name: "retry a Talos upgrade", setup: func(t *testing.T) (*harness, []routeCall) {
+			t.Helper()
+			c := talosCluster("default", "one", "v1.14.4")
+			c.Annotations = map[string]string{
+				provisioner.TalosImageAnnotation: "v1.14.3", provisioner.TalosUpgradeFailedAnnotation: "one-cp-1: not Ready",
+			}
+			return newHarness(t, talosClass("v1.14.3", "v1.14.4"), c), []routeCall{call("continue_upgrade", onOne(&assist.Args{}))}
+		}},
+		{name: "add-on changes", setup: previewing(call("continue_upgrade", onOne(&assist.Args{Step: "addon-changes"})))},
+		{name: "reboot", setup: onHealth(call("reboot_machine", onOne(&assist.Args{Machine: "one-md-0-a"})))},
+		{name: "replace and keep", setup: previewing(call("replace_machine", worker), call("replace_machine", undoWorker))},
+		{name: "delete a cluster", setup: previewing(call("delete_cluster", onOne(&assist.Args{})))},
+		{name: "delete a backup", setup: previewing(call("delete_backup", onOne(&assist.Args{Backup: "kept"})))},
+		{name: "delete removed snapshots", setup: func(t *testing.T) (*harness, []routeCall) {
+			t.Helper()
+			h, _ := onTheVolume(t)
+			if err := h.kube.Delete(t.Context(), h.cluster()); err != nil {
+				t.Fatal(err)
+			}
+			return h.harness, []routeCall{call("delete_backup", onOne(&assist.Args{Step: "removed-snapshots"}))}
+		}},
+		{name: "restore", user: "dev@pve", setup: onBackups(`{"backup":"velero-scheduled-20261012020000","namespaces":["shop","web"]}`)},
+		{name: "restore without volume data", user: "dev@pve", setup: onBackups(`{"backup":"shop-20261011","namespaces":["shop"],"volumeData":false}`)},
+		{name: "restore etcd", setup: func(t *testing.T) (*harness, []routeCall) {
+			t.Helper()
+			h := etcdSnapshotting(t)
+			return h.harness, []routeCall{call("restore_etcd", onOne(&assist.Args{Snapshot: h.name}))}
+		}},
+		{name: "recover the control plane", setup: onEtcd(func(h *etcdHarness) {
+			h.setClass(map[string]string{provisioner.AutomaticRestoreAnnotation: "true"})
+			h.stall(provisioner.RollStalledUnreachable)
+		}, call("recover_control_plane", onOne(&assist.Args{Machine: "one-cp-a"})))},
+		{name: "forget a machine", setup: func(t *testing.T) (*harness, []routeCall) {
+			t.Helper()
+			stuck := clusterMachine("one", "one-cp-1")
+			stuck.Finalizers = []string{clusterv1.MachineFinalizer}
+			stuck.DeletionTimestamp = &metav1.Time{Time: time.Now().Add(-time.Hour)}
+			h := newHarness(t, cluster("default", "one"), stuck, clusterMachine("one", "one-cp-2"))
+			return h, []routeCall{call("forget_machine", onOne(&assist.Args{Machine: "one-cp-1"}))}
+		}},
+		{name: "abandon a deletion", setup: onEtcd((*etcdHarness).deleting, call("abandon_deletion", onOne(&assist.Args{})))},
+		{name: "rotate a deploy key", setup: rotatingKey},
+		{name: "pin a release", setup: pinning()},
+		{name: "remove a pin", setup: pinning(call("set_release_pin", &assist.Args{Version: pinnedK3s, Undo: true}))},
+		{name: "upgrade the appliance", setup: func(t *testing.T) (*harness, []routeCall) {
+			t.Helper()
+			h := newHarness(t)
+			withUpgrades(t, h)
+			return h, []routeCall{call("upgrade_appliance", &assist.Args{Version: "0.3.0"})}
+		}},
+		{name: "upgrade settings", setup: func(t *testing.T) (*harness, []routeCall) {
+			t.Helper()
+			h := newHarness(t)
+			withUpgrades(t, h)
+			return h, []routeCall{call("set_appliance_upgrades", bodied(`{"policy":"minor","hour":4}`))}
+		}},
+		{name: "stop automatic upgrades", setup: func(t *testing.T) (*harness, []routeCall) {
+			t.Helper()
+			h := newHarness(t)
+			withUpgrades(t, h)
+			a := withManagementCluster(t, h)
+			applyAs(t, a, h.server)
+			return h, []routeCall{call("set_appliance_upgrades", &assist.Args{Undo: true})}
+		}},
+		{name: "management settings", setup: changingSettings},
+		{name: "build a template", setup: onTemplates(call("build_template", bodied(
+			`{"distribution":"kubeadm","kubernetesVersion":"v1.37.1","nodeOS":"rocky-10","node":"pve1","storage":"ceph","importStorage":"local"}`)))},
+		{name: "refresh templates", setup: func(t *testing.T) (*harness, []routeCall) {
+			t.Helper()
+			h := templated(t, refreshConfigMap("false", map[string]string{"state": "failed", "lines": "kubehenge-rke2-almalinux-10"}), requestsConfigMap())
+			return h, []routeCall{call("build_template", &assist.Args{Step: "refresh"})}
+		}},
+		{name: "roll out a template", setup: rollingABuild},
+		{name: "delete a template", setup: onTemplates(call("delete_template", &assist.Args{VMID: 9004}))},
+		{name: "back up the appliance", setup: func(t *testing.T) (*harness, []routeCall) {
+			t.Helper()
+			h := newHarness(t)
+			h.server.Appliance = &appliance.Appliance{Dir: t.TempDir()}
+			h.server.ApplianceVMID = 151
+			return h, []routeCall{call("add_appliance_backup", &assist.Args{})}
+		}},
+	}
+}
+
+// idle waits for the jobs a call started, which write below the test's folders.
+func idle(s *Server) {
+	a := s.Appliance
+	if a == nil {
+		return
+	}
+	for j := a.Current(); j != nil && j.State == appliance.StateRunning; j = a.Current() {
+		time.Sleep(10 * time.Millisecond)
+	}
+	templateBuildEnded(a)
+}
+
+// What a person approves must run: every route's handler takes the body its preview took.
+func TestEveryPreviewedCallIsOneItsHandlerTakes(t *testing.T) {
+	t.Parallel()
+	var mu sync.Mutex
+	var ran []string
+	t.Cleanup(func() {
+		slices.Sort(ran)
+		if got, want := slices.Compact(ran), assist.ReplayRoutes(); !t.Failed() && !slices.Equal(got, want) {
+			t.Errorf("routes run:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+		}
+	})
+	for _, c := range routeCases() {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			h, calls := c.setup(t)
+			name := c.user
+			if name == "" {
+				name = "admin@pve"
+			}
+			for _, one := range calls {
+				u := previewUser(t, h, name)
+				u.ticket = &pve.Ticket{Username: name, Ticket: "PVE:" + name + ":1", CSRF: "csrf", Issued: h.clock}
+				rep, err := assist.ReplayOf(one.action, one.args)
+				if err != nil {
+					t.Fatal(err)
+				}
+				p, secret, no := h.server.previewReplay(t.Context(), u, one.action, &rep)
+				if no != nil || secret {
+					t.Fatalf("%s: preview refused: %+v, secret %t", rep.Route, no, secret)
+				}
+				a, err := h.server.serve(t.Context(), u, &rep, p.generation)
+				if err != nil {
+					t.Fatal(err)
+				}
+				idle(h.server)
+				if a.status >= http.StatusMultipleChoices {
+					t.Fatalf("%s %s: %d %s", rep.Route, rep.Body, a.status, a.refusal())
+				}
+				mu.Lock()
+				ran = append(ran, rep.Route)
+				mu.Unlock()
+			}
+		})
+	}
+}
+
+// refusedPreview is the refusal of a call's preview, as admin@pve.
+func refusedPreview(t *testing.T, h *harness, c routeCall) (assist.Replay, user, *previewRefusal) {
+	t.Helper()
+	u := previewUser(t, h, "admin@pve")
+	u.ticket = &pve.Ticket{Username: "admin@pve", Ticket: "PVE:admin@pve:1", CSRF: "csrf", Issued: h.clock}
+	rep, err := assist.ReplayOf(c.action, c.args)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _, no := h.server.previewReplay(t.Context(), u, c.action, &rep)
+	return rep, u, no
+}
+
+func TestManagementSettingsApplyOnlyAsPreviewed(t *testing.T) {
+	t.Parallel()
+	h, calls := changingSettings(t)
+	rep, u, no := refusedPreview(t, h, calls[0])
+	if no != nil || rep.Stamp == "" {
+		t.Fatalf("stamp %q, refused %+v", rep.Stamp, no)
+	}
+	rep.Stamp = "stale"
+	a, err := h.server.serve(t.Context(), u, &rep, 0)
+	if err != nil || a.status != http.StatusPreconditionFailed {
+		t.Fatalf("a stale stamp: %v %d %s", err, a.status, a.refusal())
+	}
+	requireStatePassphrase(t, h.server.Appliance)
+	if _, _, no = refusedPreview(t, h, calls[0]); no == nil || no.Message != errNeedsSecret.Error() {
+		t.Fatalf("with a required passphrase: %+v", no)
+	}
+}
+
+func TestAPinWithOtherDigestsIsRefusedBeforeApproval(t *testing.T) {
+	t.Parallel()
+	h, _ := pinHarness(t)
+	zeros := strings.Repeat("0", 64)
+	body := fmt.Sprintf(`{"version":%q,"file":%q,"script":%q}`, pinnedK3s, zeros, zeros)
+	if _, _, no := refusedPreview(t, h, call("set_release_pin", bodied(body))); no == nil {
+		t.Fatal("previewed")
+	}
+}
+
+func TestARequestSendsItsInputAndNoRawArguments(t *testing.T) {
+	t.Parallel()
+	a := newAsking(t, assist.Approval, "silence_alerts")
+	q := a.silence(t)
+	rec := a.admin.do("GET", "/api/assistants/requests/"+q.ID, "")
+	expect(t, rec, http.StatusOK)
+	var v struct {
+		Args  json.RawMessage `json:"args"`
+		Input []assist.Input  `json:"input"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &v); err != nil {
+		t.Fatal(err)
+	}
+	if string(v.Args) != "null" || len(v.Input) != 1 || v.Input[0].Field != "until" {
+		t.Fatalf("view = %s", rec.Body)
+	}
+}

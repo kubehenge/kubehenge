@@ -86,6 +86,24 @@ describe("the approvals page", () => {
     expect(named(asked, "Refuse")).toBeEnabled();
   });
 
+  it("shows every value the assistant wrote, whole, and names a hidden one", async () => {
+    const command = "systemctl stop kubelet\nrm -rf /var/lib/kubelet";
+    open([
+      request({
+        input: [
+          { field: "variables.commands[0]", value: command },
+          { field: "variables.repository", value: "", hidden: true },
+          { field: "volumeData", value: "false" },
+        ],
+      }),
+    ]);
+    const shown = await card();
+    expect(shown).toHaveTextContent("The assistant's input");
+    expect(within(shown).getByRole("group", { name: "variables.commands[0]" }).textContent).toBe(command);
+    expect(within(shown).getByRole("group", { name: "volumeData" })).toHaveTextContent("false");
+    expect(shown).toHaveTextContent("variables.repositoryHidden");
+  });
+
   it.each<[RequestState, string]>([
     ["waiting", "Waiting"],
     ["delayed", "Delayed"],

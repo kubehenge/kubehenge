@@ -299,7 +299,9 @@ func previews(ctx context.Context, s *Server, u user, key client.ObjectKey) []fu
 		func() (*preview, *previewRefusal) { return s.previewRollOut(ctx, u, 9000) },
 		func() (*preview, *previewRefusal) { return s.previewDeleteTemplate(ctx, u, 9000) },
 		func() (*preview, *previewRefusal) { return s.previewApplianceBackup(ctx, u) },
-		func() (*preview, *previewRefusal) { return s.previewAddPin(ctx, u, "v1.36.6+k3s1") },
+		func() (*preview, *previewRefusal) {
+			return s.previewAddPin(ctx, u, &releasePinRequest{Version: "v1.36.6+k3s1"})
+		},
 		func() (*preview, *previewRefusal) { return s.previewRemovePin(ctx, u, "v1.36.6+k3s1") },
 		func() (*preview, *previewRefusal) { return s.previewKeepMachine(ctx, u, key, "one-w-1") },
 		func() (*preview, *previewRefusal) { return s.previewRefreshTemplates(ctx, u) },
