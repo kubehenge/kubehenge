@@ -163,6 +163,8 @@ type notifier struct {
 	state   notifyState
 	loaded  bool
 	targets []notify.Target
+	looked  bool
+	held    []notify.Notice
 }
 
 // notifyTargetsAt reads the targets' credentials in the interface's first namespace.
@@ -216,7 +218,7 @@ func (s *Server) notifyOnce(ctx context.Context) {
 		n.state = s.loadNotifyState()
 		n.loaded = true
 	}
-	targets := n.targets
+	targets, looked := n.targets, n.looked
 	n.mu.Unlock()
 	kube := s.currentKube()
 	found := notifyFound{read: map[string]bool{}}
@@ -231,13 +233,16 @@ func (s *Server) notifyOnce(ctx context.Context) {
 				s.Log.Warn("a notification target is not usable", "error", err)
 			}
 			if len(errs) == 0 || len(read) > 0 {
-				targets = read
+				targets, looked = read, true
 			}
 		}
 	}
 	n.mu.Lock()
-	n.targets = targets
+	n.targets, n.looked = targets, looked
 	if len(targets) == 0 {
+		if looked {
+			n.held = nil
+		}
 		n.state.Since = time.Time{}
 		n.mu.Unlock()
 		return
@@ -377,6 +382,10 @@ func (s *Server) send(ctx context.Context, n *notifier, tell []notify.Notice) {
 		kinds[i] = t.Kind()
 		byKind[t.Kind()] = t
 	}
+	for i := range n.held {
+		n.state.enqueue(n.held[i:i+1], kinds, now)
+	}
+	n.held = nil
 	n.state.enqueue(tell, kinds, now)
 	queue := slices.Clone(n.state.Queue)
 	waiting := map[string]bool{}

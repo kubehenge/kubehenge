@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -71,6 +72,7 @@ type Store struct {
 	failed    time.Time
 	dropped   []Dropped
 	changed   chan struct{}
+	began     map[string]time.Time
 }
 
 // NewStore keeps the grants in dir and their key in keyDir, a volume that backups leave out. It
@@ -238,6 +240,21 @@ func (s *Store) expire() {
 		}
 		return false
 	})
+	s.trim(now)
+	maps.DeleteFunc(s.began, func(id string, _ time.Time) bool { return s.state.request(id) == nil })
+}
+
+func (s *Store) trim(now time.Time) {
+	newest := slices.SortedStableFunc(slices.Values(s.state.Requests), func(a, b *Request) int { return b.Finished.Compare(a.Finished) })
+	kept, over := map[string]int{}, map[*Request]bool{}
+	for _, r := range newest {
+		if r.Open() || r.State == Refused && now.Sub(r.Finished) < refusedFor {
+			continue
+		}
+		kept[r.Grant]++
+		over[r] = kept[r.Grant] > keptFinished
+	}
+	s.state.Requests = slices.DeleteFunc(s.state.Requests, func(r *Request) bool { return over[r] })
 }
 
 func (s *Store) retry(ctx context.Context) {

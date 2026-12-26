@@ -449,3 +449,33 @@ func TestAMachineIsKeptThroughItsReplay(t *testing.T) {
 		t.Fatal(a.state(t, q.ID), m.Annotations)
 	}
 }
+
+func TestANoticeMadeBeforeTheTargetsAreReadIsSent(t *testing.T) {
+	t.Parallel()
+	a := newAsking(t, assist.Approval, "silence_alerts")
+	a.silence(t)
+	target := &fakeTarget{kind: notify.PurposeNtfy}
+	a.server.notifier.targets = []notify.Target{target}
+	a.server.send(t.Context(), &a.server.notifier, nil)
+	if !slices.Equal(target.got, []string{"Approval waiting"}) {
+		t.Fatal(target.got)
+	}
+}
+
+func TestTheNoticeLinksToItsRequest(t *testing.T) {
+	t.Parallel()
+	s := &Server{PublicURL: "https://kubehenge.example"}
+	got := s.requestNotice(&assist.Request{ID: "abc", Action: "silence_alerts"}, "Approval waiting").Link
+	if got != "https://kubehenge.example/approvals?request=abc" {
+		t.Fatal(got)
+	}
+}
+
+func TestAnAssistantNameHoldsNoDirectionMarks(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 10, 13, 9, 0, 0, 0, time.UTC)
+	g := grantRequest{Name: "lap\xe2\x80\xaetop", Ends: now.Add(time.Hour)}
+	if g.problem(now) == "" {
+		t.Fatal("the name is taken")
+	}
+}

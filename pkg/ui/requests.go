@@ -33,11 +33,10 @@ const (
 	requestWait = 45 * time.Second
 	actTimeout  = 5 * time.Minute
 
-	createClusterAction  = "create_cluster"
-	upgradeAppliance     = "upgrade_appliance"
-	replaceMachineAction = "replace_machine"
-	kindSetting          = "Setting"
-	kindClusterClass     = "ClusterClass"
+	createClusterAction = "create_cluster"
+	upgradeAppliance    = "upgrade_appliance"
+	kindSetting         = "Setting"
+	kindClusterClass    = "ClusterClass"
 )
 
 var (
@@ -218,7 +217,7 @@ func (s *Server) kubeUser(ctx context.Context, u user) (user, error) {
 // decide reads the read-only marks and asks the policy.
 func (s *Server) decide(ctx context.Context, u user, g *assist.Grant, action string, p *preview, secret bool) assist.Decision {
 	clusters := p.clusters()
-	facts := &assist.Facts{Loses: action != replaceMachineAction && len(p.Lost) > 0, NeedsSecret: secret, Clusters: clusters}
+	facts := &assist.Facts{Loses: !p.oneWorker && len(p.Lost) > 0, NeedsSecret: secret, Clusters: clusters}
 	if i := slices.IndexFunc(p.Warnings, func(w previewWarning) bool { return w.Stops }); i >= 0 {
 		facts.Warning = p.Warnings[i].Text
 	}
@@ -296,8 +295,12 @@ func (s *Server) act(ctx context.Context, store *assist.Store, q *assist.Request
 	defer cancel()
 	state, outcome := s.perform(ctx, store, q, u, approved)
 	if state == assist.Waiting {
-		if _, err := closed(store.Release(ctx, q.ID)); err != nil {
+		released, err := closed(store.Release(ctx, q.ID))
+		switch {
+		case err != nil:
 			return *q, err
+		case released.State != assist.Waiting:
+			return released, nil
 		}
 		return *q, errClusterBusy
 	}
@@ -872,13 +875,18 @@ func (s *Server) tellWaiting(q *assist.Request) {
 	for i, t := range s.notifier.targets {
 		kinds[i] = t.Kind()
 	}
-	s.queueNotice(s.requestNotice(q, "Approval waiting"), kinds)
+	notice := s.requestNotice(q, "Approval waiting")
+	if !s.notifier.looked && len(kinds) == 0 {
+		s.notifier.held = append(s.notifier.held, notice)
+		return
+	}
+	s.queueNotice(notice, kinds)
 }
 
 func (s *Server) requestNotice(q *assist.Request, title string) notify.Notice {
 	notice := notify.Notice{
 		Key: "request/" + q.ID, Severity: notify.Warning, Title: title,
-		Text: q.Assistant + ": " + actionTitle(q.Action), Link: s.notifyLink("/approvals"), At: s.now(),
+		Text: q.Assistant + ": " + actionTitle(q.Action), Link: s.notifyLink("/approvals?request=" + q.ID), At: s.now(),
 	}
 	if len(q.Clusters) > 0 {
 		notice.Cluster = q.Clusters[0]

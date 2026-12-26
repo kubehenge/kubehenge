@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -39,7 +40,7 @@ func (s *Server) previewCordon(ctx context.Context, u user, key client.ObjectKey
 	var m *clusterv1.Machine
 	path := clusterPath(key)
 	path["machine"] = machine
-	p, _, no := s.previewOn(ctx, u, path, func(w http.ResponseWriter, r *http.Request) (*clusterv1.Cluster, bool) {
+	p, c, no := s.previewOn(ctx, u, path, func(w http.ResponseWriter, r *http.Request) (*clusterv1.Cluster, bool) {
 		c, found, wl := s.cordonTarget(r.Context(), w, r, u)
 		m = found
 		return c, wl != nil
@@ -50,7 +51,27 @@ func (s *Server) previewCordon(ctx context.Context, u user, key client.ObjectKey
 	p.read(kindMachine, m)
 	p.touch(kindMachine, m.Name)
 	p.change("cordoned", "", strconv.FormatBool(cordoned))
+	if cordoned {
+		s.previewOtherCordons(ctx, u, p, c, m.Status.NodeRef.Name)
+	}
 	return p.done()
+}
+
+func (s *Server) previewOtherCordons(ctx context.Context, u user, p *preview, c *clusterv1.Cluster, node string) {
+	ctx, cancel := context.WithTimeout(ctx, healthDeadline)
+	defer cancel()
+	wl, why, err := s.healthWorkload(ctx, u.kube, c, provisioner.IdentityHealth)
+	var nodes *corev1.NodeList
+	if err == nil && why == "" {
+		nodes, err = wl.Kube.CoreV1().Nodes().List(ctx, metav1.ListOptions{})
+	}
+	if err != nil || why != "" {
+		p.stop(warnUnread, "Nodes not read")
+		return
+	}
+	if slices.ContainsFunc(nodes.Items, func(n corev1.Node) bool { return n.Name != node && n.Spec.Unschedulable }) {
+		p.stop(warnCordoned, "Another node is cordoned")
+	}
 }
 
 // previewSilence previews a silence of the cluster, or of one machine when it is named. A nil
@@ -237,6 +258,8 @@ func (s *Server) previewReplaceMachine(ctx context.Context, u user, key client.O
 	}
 	p.read(kindMachine, m)
 	p.lose(kindMachine, m.Name)
+	_, controlPlane := m.Labels[clusterv1.MachineControlPlaneLabel]
+	p.oneWorker = !controlPlane
 	if lastWorker(c, m) {
 		p.stop(warnEveryWorker, "No worker while it is replaced")
 	}

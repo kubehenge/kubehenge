@@ -319,3 +319,29 @@ func TestPreviewRefusesAnObjectWithoutAVersion(t *testing.T) {
 		t.Errorf("got %+v, %+v", got, no)
 	}
 }
+
+func TestAMovedBackupTargetStops(t *testing.T) {
+	t.Parallel()
+	was := appliance.BackupTarget{Name: "primary", Endpoint: "https://a.example", Bucket: "b"}
+	changed := func(change func(*appliance.BackupTarget)) []string {
+		is := was
+		change(&is)
+		p := &preview{}
+		weakerGuards(p, &appliance.Settings{BackupTargets: []appliance.BackupTarget{was}}, &appliance.Settings{BackupTargets: []appliance.BackupTarget{is}})
+		return stops(p)
+	}
+	for _, change := range []func(*appliance.BackupTarget){
+		func(t *appliance.BackupTarget) { t.Endpoint = "https://b.example" },
+		func(t *appliance.BackupTarget) { t.Bucket = "other" },
+		func(t *appliance.BackupTarget) { t.Region = "other" },
+		func(t *appliance.BackupTarget) { t.Prefix = "other" },
+		func(t *appliance.BackupTarget) { t.CACertificate = "other" },
+	} {
+		if got := changed(change); !slices.Equal(got, []string{warnGuardWeaker}) {
+			t.Error(got)
+		}
+	}
+	if got := changed(func(t *appliance.BackupTarget) { t.NoChecksums = true }); len(got) != 0 {
+		t.Error(got)
+	}
+}

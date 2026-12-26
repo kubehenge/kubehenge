@@ -25,6 +25,7 @@ const (
 
 // The warnings that stop an allowed change.
 const (
+	warnCordoned    = "cordoned"
 	warnEveryWorker = "every-worker"
 	warnFindings    = "unaccepted-findings"
 	warnGuardWeaker = "guard-weaker"
@@ -42,13 +43,14 @@ const (
 
 // preview is what an action would touch, read without changing anything.
 type preview struct {
-	Read     []previewObject  `json:"read"`
-	Touched  []previewItem    `json:"touched"`
-	Lost     []previewItem    `json:"lost,omitempty"`
-	Kept     []previewItem    `json:"kept,omitempty"`
-	Changes  []previewChange  `json:"changes,omitempty"`
-	Warnings []previewWarning `json:"warnings,omitempty"`
-	err      error
+	Read      []previewObject  `json:"read"`
+	Touched   []previewItem    `json:"touched"`
+	Lost      []previewItem    `json:"lost,omitempty"`
+	Kept      []previewItem    `json:"kept,omitempty"`
+	Changes   []previewChange  `json:"changes,omitempty"`
+	Warnings  []previewWarning `json:"warnings,omitempty"`
+	err       error
+	oneWorker bool
 	// generation is a changed cluster's, which the change is sent with.
 	generation int64
 }

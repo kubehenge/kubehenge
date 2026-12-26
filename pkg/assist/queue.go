@@ -32,11 +32,12 @@ const (
 
 const (
 	// RequestLife is how long a request waits, and how long a finished one is kept.
-	RequestLife = 24 * time.Hour
-	refusedFor  = time.Hour
-	maxWaiting  = 20
-	maxReason   = 500
-	cutOff      = "cut off by a restart"
+	RequestLife  = 24 * time.Hour
+	refusedFor   = time.Hour
+	maxWaiting   = 20
+	maxReason    = 500
+	keptFinished = 20
+	cutOff       = "cut off by a restart"
 )
 
 var (
@@ -86,6 +87,7 @@ type Request struct {
 	By      string `json:"by,omitempty"`
 	Note    string `json:"note,omitempty"`
 	Outcome string `json:"outcome,omitempty"`
+	Stopped string `json:"stopped,omitempty"`
 }
 
 // Open tells whether the request may still change.
@@ -121,24 +123,42 @@ func (c *contents) request(id string) *Request {
 	return nil
 }
 
-// cancel ends the waiting and delayed requests that match, and tells whether there were any.
+// cancel ends the open requests that match, an acting one once released, and tells of any.
 func (c *contents) cancel(match func(*Request) bool, why string, now time.Time) bool {
 	found := false
 	for _, r := range c.Requests {
-		if r.pending() && match(r) {
+		if !r.Open() || !match(r) {
+			continue
+		}
+		found = true
+		if r.State == Acting {
+			r.Stopped = why
+		} else {
 			r.end(Cancelled, why, now)
-			found = true
 		}
 	}
 	return found
+}
+
+func effectOf(action string, args json.RawMessage) []byte {
+	var a Args
+	if json.Unmarshal(args, &a) != nil {
+		return args
+	}
+	r, err := ReplayOf(action, &a)
+	if err != nil {
+		return args
+	}
+	return []byte(r.Method + " " + r.Path + " " + string(r.Body))
 }
 
 // admit answers with the open request for the same call, or why the new one is not taken.
 func (c *contents) admit(n *Request, now time.Time) (*Request, bool, error) {
 	waiting := 0
 	var other string
+	does := effectOf(n.Action, n.Args)
 	for _, r := range c.Requests {
-		same := r.Person == n.Person && r.Action == n.Action && bytes.Equal(r.Args, n.Args)
+		same := r.Person == n.Person && r.Action == n.Action && bytes.Equal(effectOf(r.Action, r.Args), does)
 		switch {
 		case same && r.Grant == n.Grant && r.Open():
 			return r, true, nil
@@ -197,6 +217,12 @@ func (s *Store) Submit(ctx context.Context, n *Request) (Request, bool, error) {
 			return unchanged, nil
 		}
 		c.Requests = append(c.Requests, &r)
+		if r.State == Delayed {
+			if s.began == nil {
+				s.began = map[string]time.Time{}
+			}
+			s.began[r.ID] = now
+		}
 		out, added = r.clone(), true
 		return widens, nil
 	})
@@ -262,9 +288,16 @@ func (s *Store) Claim(ctx context.Context, id, by, note string) (Request, error)
 	return s.move(ctx, id, widens, func(r *Request) { r.State, r.By, r.Note = Acting, by, plain(note) }, Waiting, Delayed)
 }
 
-// Release puts a claimed request back to wait, when nothing was done.
+// Release puts a claimed request back to wait, or cancels it if stopped meanwhile.
 func (s *Store) Release(ctx context.Context, id string) (Request, error) {
-	return s.move(ctx, id, narrows, func(r *Request) { r.State, r.By, r.Note = Waiting, "", "" }, Acting)
+	now := s.now()
+	return s.move(ctx, id, narrows, func(r *Request) {
+		if r.Stopped != "" {
+			r.end(Cancelled, r.Stopped, now)
+			return
+		}
+		r.State, r.By, r.Note = Waiting, "", ""
+	}, Acting)
 }
 
 // Finish ends a claimed request.

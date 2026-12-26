@@ -10,6 +10,7 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
 )
@@ -91,5 +92,25 @@ func TestAMachineIsRebootedByThoseWhoMay(t *testing.T) {
 	h.accounts.mu.Unlock()
 	if !slices.Equal(rebooted, []int{202}) {
 		t.Errorf("rebooted %v, want the worker's VM 202", rebooted)
+	}
+}
+
+func TestCordoningASecondNodeStops(t *testing.T) {
+	t.Parallel()
+	h, workloads := healthHarness(t)
+	u := previewUser(t, h, "admin@pve")
+	cordon := func() []string {
+		t.Helper()
+		return stops(mustPreview(t)(h.server.previewCordon(t.Context(), u, client.ObjectKey{Namespace: "default", Name: "one"}, "one-md-0-a", true)))
+	}
+	if got := cordon(); slices.Contains(got, warnCordoned) || slices.Contains(got, warnUnread) {
+		t.Fatal(got)
+	}
+	spare := &corev1.Node{Name: "spare", Spec: corev1.NodeSpec{Unschedulable: true}}
+	if _, err := workloads.kube.CoreV1().Nodes().Create(t.Context(), spare, metav1.CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if got := cordon(); !slices.Contains(got, warnCordoned) {
+		t.Fatal(got)
 	}
 }

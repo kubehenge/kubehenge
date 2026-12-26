@@ -302,9 +302,11 @@ type grantRequest struct {
 	Ends     time.Time               `json:"ends"`
 }
 
+func hidden(r rune) bool { return unicode.IsControl(r) || unicode.Is(unicode.Cf, r) }
+
 func (g *grantRequest) problem(now time.Time) string {
 	switch {
-	case g.Name == "" || utf8.RuneCountInString(g.Name) > assistantNameMax || strings.ContainsFunc(g.Name, unicode.IsControl):
+	case g.Name == "" || utf8.RuneCountInString(g.Name) > assistantNameMax || strings.ContainsFunc(g.Name, hidden):
 		return "Name it in 1 to 64 characters"
 	case !g.Ends.After(now) || g.Ends.After(now.Add(assist.GrantMaxAge)):
 		return "It ends within 90 days"

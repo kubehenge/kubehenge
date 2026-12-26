@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"context"
 	"net/http"
 	"slices"
 	"strings"
@@ -234,4 +235,77 @@ func TestStopCancelsADelayedDeletion(t *testing.T) {
 			t.Fatal(path, a.state(t, q.ID))
 		}
 	}
+}
+
+func TestReplacingAControlPlaneMachineIsDelayed(t *testing.T) {
+	t.Parallel()
+	a := newAsking(t, assist.Allowed, "replace_machine")
+	a.server.notifier.targets = []notify.Target{heardTarget{}}
+	c := a.cluster(t)
+	c.Spec.Topology.ControlPlane.Replicas = new(int32(provisioner.QuorumSafeReplicas))
+	if err := a.kube.Update(t.Context(), c); err != nil {
+		t.Fatal(err)
+	}
+	args := a.args()
+	args.Machine = "one-cp-1"
+	q, err := a.server.AskChange(t.Context(), a.grant.ID, "replace_machine", args, "")
+	if err != nil || q.State != assist.Delayed {
+		t.Fatalf("%+v %v", q, err)
+	}
+}
+
+func TestAClockStepDoesNotCutADelayShort(t *testing.T) {
+	t.Parallel()
+	a := newBraked(t)
+	q := a.deletion(t)
+	a.completeBackup(t)
+	running := a.clock
+	a.server.grants.SetClock(func() time.Time { return running })
+	a.later(t, assist.LossDelay+time.Second)
+	if a.state(t, q.ID) != assist.Delayed || a.deleted(t) {
+		t.Fatal(a.state(t, q.ID))
+	}
+}
+
+type stuckClass struct {
+	client.Client
+
+	reading, release chan struct{}
+}
+
+func (s stuckClass) Get(ctx context.Context, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
+	if _, ok := obj.(*clusterv1.ClusterClass); ok {
+		s.reading <- struct{}{}
+		<-s.release
+	}
+	return s.Client.Get(ctx, key, obj, opts...)
+}
+
+func TestStopReturnsWhileAClusterReadHangs(t *testing.T) {
+	t.Parallel()
+	a := newBraked(t)
+	a.knowBackups(t)
+	a.server.brake(t.Context())
+	a.backupSettings(t, `{"enabled":true,"target":"store","retentionDays":1}`)
+	stuck := stuckClass{Client: a.kube, reading: make(chan struct{}, 1), release: make(chan struct{})}
+	seen, stopped := make(chan struct{}), make(chan error, 1)
+	go func() {
+		defer close(seen)
+		a.server.seeClusters(t.Context(), stuck)
+	}()
+	<-stuck.reading
+	go func() {
+		_, err := a.server.grants.StopEveryone(t.Context())
+		stopped <- err
+	}()
+	select {
+	case err := <-stopped:
+		if err != nil {
+			t.Error(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Error("Stop waits for the cluster")
+	}
+	close(stuck.release)
+	<-seen
 }

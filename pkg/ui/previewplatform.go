@@ -180,9 +180,16 @@ func weakerGuards(p *preview, was, is *appliance.Settings) {
 		p.stop(warnGuardWeaker, "API audit log off")
 	}
 	for _, t := range was.BackupTargets {
-		if !slices.ContainsFunc(is.BackupTargets, func(n appliance.BackupTarget) bool { return n.Name == t.Name }) {
+		i := slices.IndexFunc(is.BackupTargets, func(n appliance.BackupTarget) bool { return n.Name == t.Name })
+		if i < 0 {
 			p.lose("Backup target", t.Name)
 			p.stop(warnGuardWeaker, "Backup target "+t.Name+" removed")
+			continue
+		}
+		n := is.BackupTargets[i]
+		n.NoChecksums = t.NoChecksums
+		if n != t {
+			p.stop(warnGuardWeaker, "Backup target "+t.Name+" changed")
 		}
 	}
 }

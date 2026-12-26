@@ -109,6 +109,58 @@ func TestAReasonIsPlainAndShort(t *testing.T) {
 	}
 }
 
+func TestAStrayArgumentIsNoOtherChange(t *testing.T) {
+	t.Parallel()
+	_, s, g := queued(t)
+	q := submit(t, s, asked(&g, "cordon_machine", `{"namespace":"default","cluster":"one","machine":"m"}`, "default/one"))
+	if _, err := s.Close(t.Context(), q.ID, Refused, "b@pve", "no"); err != nil {
+		t.Fatal(err)
+	}
+	stray := asked(&g, "cordon_machine", `{"namespace":"default","cluster":"one","machine":"m","version":"x"}`, "default/one")
+	if _, _, err := s.Submit(t.Context(), stray); !errors.Is(err, ErrRefusedBefore) {
+		t.Fatal("asked again at once", err)
+	}
+}
+
+func TestARequestStoppedWhileClaimedIsNotBroughtBack(t *testing.T) {
+	t.Parallel()
+	_, s, g := queued(t)
+	q := submit(t, s, asked(&g, "add_nodes", `{}`, "default/one"))
+	if _, err := s.Claim(t.Context(), q.ID, "b@pve", ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.StopAll(t.Context(), "a@pve"); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.Release(t.Context(), q.ID)
+	if err != nil || got.State != Cancelled {
+		t.Fatal(got.State, err)
+	}
+}
+
+func TestFinishedRequestsAreKeptToANumber(t *testing.T) {
+	t.Parallel()
+	_, s, g := queued(t)
+	ended := func(args string, state RequestState) {
+		t.Helper()
+		q := submit(t, s, asked(&g, "add_nodes", args, "default/one"))
+		if _, err := s.Close(t.Context(), q.ID, state, "a@pve", ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ended(`{"a":0}`, Refused)
+	for i := range keptFinished + 5 {
+		ended(fmt.Sprintf(`{"n":%d}`, i), Withdrawn)
+	}
+	all, err := s.Requests(t.Context())
+	if err != nil || len(all) != keptFinished+1 {
+		t.Fatal(len(all), err)
+	}
+	if _, _, err := s.Submit(t.Context(), asked(&g, "add_nodes", `{"a":0}`, "default/one")); !errors.Is(err, ErrRefusedBefore) {
+		t.Fatal("the refusal was dropped", err)
+	}
+}
+
 func TestARequestExpiresAfterADayAndIsThenDropped(t *testing.T) {
 	t.Parallel()
 	f, s, g := queued(t)

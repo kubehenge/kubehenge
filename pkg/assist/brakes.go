@@ -27,6 +27,14 @@ func (s *Store) Hold(ctx context.Context, id, why string) (Request, error) {
 	return s.move(ctx, id, narrows, func(r *Request) { r.hold(why) }, Delayed)
 }
 
+// Waited tells whether the delay has passed by the monotonic clock too.
+func (s *Store) Waited(id string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	at, ok := s.began[id]
+	return ok && s.now().Sub(at) >= LossDelay
+}
+
 // SetBackup notes the backup a delayed request waits on.
 func (s *Store) SetBackup(ctx context.Context, id, backup string) (Request, error) {
 	return s.move(ctx, id, narrows, func(r *Request) { r.Backup = backup }, Delayed)

@@ -28,6 +28,7 @@ const (
 	// backupCutHold is how long a weakened backup setting keeps a deletion waiting for approval.
 	backupCutHold     = 7 * 24 * time.Hour
 	noticeTimeout     = 10 * time.Second
+	classTimeout      = 10 * time.Second
 	backupNotComplete = "the backup is not complete"
 )
 
@@ -189,7 +190,7 @@ func (s *Server) brake(ctx context.Context) {
 	}
 	now := s.now()
 	for i := range requests {
-		if q := &requests[i]; q.State == assist.Delayed && !now.Before(q.RunsAt) {
+		if q := &requests[i]; q.State == assist.Delayed && !now.Before(q.RunsAt) && store.Waited(q.ID) {
 			if err := s.runDelayed(ctx, store, q, now); err != nil {
 				s.Log.ErrorContext(ctx, "a delayed change did not run", "request", q.ID, "error", err)
 			}
@@ -274,10 +275,12 @@ func (s *Server) seeBackups(ctx context.Context, kube client.Client, c *clusterv
 	if err != nil {
 		return time.Time{}, fmt.Errorf("writing the backup settings: %w", err)
 	}
+	bounded, cancel := context.WithTimeout(ctx, classTimeout)
+	defer cancel()
+	class := &clusterv1.ClusterClass{}
+	unread := kube.Get(bounded, client.ObjectKey{Namespace: s.ClassNamespace, Name: c.Spec.Topology.ClassRef.Name}, class)
 	cut := func(was string) bool {
-		class := &clusterv1.ClusterClass{}
-		key := client.ObjectKey{Namespace: s.ClassNamespace, Name: c.Spec.Topology.ClassRef.Name}
-		if kube.Get(ctx, key, class) != nil {
+		if unread != nil {
 			return true
 		}
 		before, after := withVariables(c, was), withVariables(c, string(now))
