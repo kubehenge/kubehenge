@@ -35,7 +35,7 @@ test("the fleet sorts the clusters by what needs the owner", async ({ page }) =>
   await expect(page.getByRole("button", { name: "Healthy 4" })).toBeVisible();
   await expect(row("payments")).toContainText("etcd disk slow and 1 more");
   await expect(row("payments").getByRole("link", { name: "1 pod failing" })).toBeVisible();
-  await expect(row("legacy")).toContainText("Kubernetes out of support and 4 more");
+  await expect(row("legacy")).toContainText("Proxmox VE certificate not trusted and 4 more");
   await expect(row("staging")).toContainText("pve3 not answering and 2 more");
   await expect(row("edge")).toContainText("Upgrading to v1.37.1");
 

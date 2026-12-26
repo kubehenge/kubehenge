@@ -1334,7 +1334,7 @@ describe("the console", () => {
 
     await user.keyboard("{Control>}k{/Control}");
     await waitFor(() => expect(machineReads()).toHaveLength(4));
-    await user.keyboard("{Escape}");
+    fireEvent(screen.getByRole("dialog", { name: "Go to or run" }), new Event("cancel", { cancelable: true }));
 
     expect(machineReads().map((s) => s?.aborted)).toStrictEqual([true, true, true, true]);
   });

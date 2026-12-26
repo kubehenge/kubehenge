@@ -526,7 +526,8 @@ describe("vM templates", () => {
     await expect(screen.findByText("Skipped, older kernel")).resolves.toBeInTheDocument();
     expect(screen.getAllByText("Skipped, older kernel")).toHaveLength(1);
     expect(screen.getAllByText("Next to roll out")).toHaveLength(1);
-    expect(screen.getByText("Not used")).toBeInTheDocument();
+    const only = screen.getByRole("row", { name: /9006/u });
+    expect(within(only).getByText("Not used")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "About older kernel" })).toBeInTheDocument();
   });
 

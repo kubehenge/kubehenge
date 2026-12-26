@@ -524,8 +524,8 @@ func (s *EtcdSnapshotter) Reconcile(ctx context.Context, req ctrl.Request) (ctrl
 	if RestoreInProgress(cluster) || !meta.IsStatusConditionTrue(cluster.Status.Conditions, clusterv1.ClusterControlPlaneInitializedCondition) {
 		return ctrl.Result{RequeueAfter: etcdSnapshotWait}, nil
 	}
-	if err := s.since(ctx, cluster); err != nil {
-		return ctrl.Result{}, err
+	if serr := s.since(ctx, cluster); serr != nil {
+		return ctrl.Result{}, serr
 	}
 	now := s.now()
 	next, err := s.nextSnapshot(cluster, &settings)
