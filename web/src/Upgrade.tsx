@@ -388,8 +388,10 @@ export const needsAccepting = (checks: Check[]): boolean =>
 /** blocked is whether a list holds a limit the change cannot pass. */
 export const blocked = (checks: Check[]): boolean => checks.some((ch) => ch.blocking === true);
 
-/** stillChecking is whether a check has not answered yet, so that nothing it may find is passed over. */
-export const stillChecking = (checks: Check[]): boolean => checks.some((ch) => ch.state === "progress");
+const running = (ch: Check): boolean => ch.state === "progress";
+
+/** stillChecking is whether a change waits for a check that has not answered. One that only informs holds nothing. */
+export const stillChecking = (checks: Check[]): boolean => checks.some((ch) => running(ch) && ch.informs !== true);
 
 /** ChecksList shows the checks, a problem with its findings behind Detail. */
 export function ChecksList({
@@ -418,7 +420,7 @@ function verdict(checks: Check[]): { state: "ok" | "progress" | "warning" | "err
       text: `${problems.length} to look at`,
     };
   }
-  return stillChecking(checks) ? { state: "progress", text: "Checking…" } : { state: "ok", text: "No problems" };
+  return checks.some(running) ? { state: "progress", text: "Checking…" } : { state: "ok", text: "No problems" };
 }
 
 // Problems first, the worst at the top.

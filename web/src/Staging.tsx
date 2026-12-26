@@ -286,9 +286,9 @@ function PlanDialog({
   }
   const { plan } = staged;
   const rows = shownChanges(plan.changes);
-  // A backup's age moves on by itself and asks nothing, so it unticks nothing.
+  // A line that asks nothing unticks nothing: one that only informs, and a backup's age, which moves on by itself.
   const answers = checks
-    .filter((ch) => ch.what !== "Backup")
+    .filter((ch) => ch.what !== "Backup" && ch.informs !== true)
     .map((ch) => `${ch.what}: ${ch.state} ${ch.text}`)
     .join("\n");
   const accepted = acceptedFor === answers;
