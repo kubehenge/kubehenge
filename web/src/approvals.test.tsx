@@ -38,6 +38,8 @@ const waiting: AssistantRequest = {
   },
 };
 
+const staleProof = () => ({ status: 403, body: { error: "sign in again", code: "sign-in-again" } });
+
 const request = (over: Partial<AssistantRequest>): AssistantRequest => ({ ...waiting, ...over });
 
 function open(requests: AssistantRequest[], routes: Record<string, Route> = {}, path = "/approvals") {
@@ -218,10 +220,7 @@ describe("the approvals page", () => {
       now = request({ state: "done" });
       return { body: now };
     };
-    let decide = (): { status?: number; body: unknown } => ({
-      status: 403,
-      body: { error: "sign in again", code: "sign-in-again" },
-    });
+    let decide: () => { status?: number; body: unknown } = staleProof;
     const { calls, user } = open([], {
       [list]: () => ({ body: { requests: [now] } }),
       "GET /api/realms": { body: [{ realm: "pve", type: "pve", default: true }] },
@@ -305,8 +304,8 @@ describe("a read that waits for a request", () => {
   it("lasts longer than the server holds it", async () => {
     vi.useFakeTimers();
     fakeServer({
-      // oxlint-disable-next-line promise/avoid-new -- the server answers late
       [follow]: () =>
+        // oxlint-disable-next-line promise/avoid-new -- the server answers late
         new Promise((resolve) => {
           setTimeout(() => {
             resolve({ body: waiting });
