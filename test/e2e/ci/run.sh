@@ -765,11 +765,14 @@ case "${test}" in
         e2e e2e-workload-cluster CLASS=kubehenge-k3s VERSION="${k3s_from}" UPGRADE="${k3s_to}"
         case "${built}:${test}" in
             true:k3s | true:k3s-machines)
-                kubectl -n kubehenge-system get configmap kubehenge-release-pins -o jsonpath='{.data.pins}' |
-                    grep -F "${k3s_to} " || {
-                    echo "the checksums of k3s ${k3s_to}, which this build does not ship, were not kept" >&2
-                    exit 1
-                }
+                kept=$(kubectl -n kubehenge-system get configmap kubehenge-release-pins -o jsonpath='{.data.pins}')
+                case "${kept}" in
+                    *"${k3s_to} "*) ;;
+                    *)
+                        echo "the checksums of k3s ${k3s_to}, which this build does not ship, were not kept" >&2
+                        exit 1
+                        ;;
+                esac
                 ;;
             *) ;;
         esac

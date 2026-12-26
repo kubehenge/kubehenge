@@ -273,7 +273,7 @@ func unpinnedRelease(release *distributionRelease, version string) error {
 
 var (
 	sha256Hex   = regexp.MustCompile(`^[0-9a-f]{64}$`)
-	shellScript = regexp.MustCompile(`^#! ?/\S*(?:/env )?(?:ba|da)?sh\s`)
+	shellScript = regexp.MustCompile(`^#! ?/\S*(?:/env )?(?:bash|dash|sh)\s`)
 )
 
 // releaseReadTimeout bounds the read of a release while the API server waits, within its webhook's 5 seconds.
