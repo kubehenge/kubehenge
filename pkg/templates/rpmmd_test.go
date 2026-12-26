@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -330,6 +331,21 @@ func TestStageEntriesFillsOnlyThePackagesKept(t *testing.T) {
 	}
 	if !strings.Contains(pkgs[0].raw, "<name>bash</name>") || pkgs[1].raw != "" {
 		t.Errorf("entries are %q and %q", pkgs[0].raw, pkgs[1].raw)
+	}
+}
+
+func TestThePackageListLeavesOutKernelSymbols(t *testing.T) {
+	t.Parallel()
+	repo := newFixtureRepo(t, false, fixturePackage{
+		name: "kernel-core", version: "6", release: "1", content: "kernel rpm",
+		provides: []string{"kernel(printk)", "modalias(pci:v00008086)", "kmod(xfs.ko)", "kernel-uname-r"},
+	})
+	pkgs, err := (&Sources{HTTP: http.DefaultClient}).readRepo(t.Context(), repo.repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"kernel-core", "kmod(xfs.ko)", "kernel-uname-r"}; !slices.Equal(pkgs[0].provides, want) {
+		t.Errorf("the kernel provides %q, want %q", pkgs[0].provides, want)
 	}
 }
 

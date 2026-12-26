@@ -168,12 +168,9 @@ spec:
                       name: {{ .secret }}
                       key: token
                       optional: true
-                # Go collects before the limit, instead of letting the heap grow to twice what is live.
+                # Below the container's limit, which counts more than Go's own memory.
                 - name: GOMEMLIMIT
-                  valueFrom:
-                    resourceFieldRef:
-                      resource: limits.memory
-                      divisor: "1"
+                  value: 768MiB
                 {{- include "kubehenge.proxyEnv" $ | nindent 16 }}
               {{- include "kubehenge.proxyEnvFrom" $ | nindent 14 }}
               resources:
