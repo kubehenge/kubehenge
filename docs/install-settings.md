@@ -49,9 +49,9 @@ The controller never holds it. A short-lived Job holds it for each step that som
 
 ## Backup targets
 
-Each target is an S3 store and a bucket in it. Any S3-compatible store serves, such as AWS S3, MinIO, Ceph's RADOS Gateway, SeaweedFS and Garage. So does the S3 store a Proxmox Backup Server 4.2 or later keeps a datastore on. Then the clusters' backups and the Proxmox VE backups share one store.
+Each target is an S3 store and a bucket in it. Add one in the setup under **Services**, **Backup targets**, or later under **Administration**, **Backups**. Any S3-compatible store serves, such as AWS S3, MinIO, Ceph's RADOS Gateway, SeaweedFS and Garage. So does the S3 store a Proxmox Backup Server 4.2 or later keeps a datastore on. Then the clusters' backups and the Proxmox VE backups share one store.
 
-The store must take server-side encryption with keys the client sends (SSE-C). Every cluster encrypts what it writes with it.
+The store must take server-side encryption with keys the client sends (SSE-C). Every cluster encrypts what it writes with it. AWS S3 now blocks SSE-C on new buckets, and on existing buckets in accounts that hold no SSE-C objects. Allow it on the bucket first ([AWS's steps](https://docs.aws.amazon.com/AmazonS3/latest/userguide/blocking-unblocking-s3-c-encryption-gpb.html)).
 
 | Field | What it is |
 | --- | --- |
@@ -65,7 +65,7 @@ The store must take server-side encryption with keys the client sends (SSE-C). E
 
 ### Keys
 
-Velero signs in to a target with an S3 access key of the cluster's own, limited by the store to the cluster's folder. Whoever creates or looks after a cluster with `Sys.Modify` on its pool stores it on the cluster ([clusters.md](clusters.md#change-settings)).
+Velero signs in to a target with an S3 access key of the cluster's own. Before you create the cluster, make the key in the store and limit it to `<prefix>/<namespace>.<cluster>/` in the bucket, such as `clusters.web/` with no prefix. Whoever creates or looks after a cluster with `Sys.Modify` on its pool stores it on the cluster ([clusters.md](clusters.md#change-settings)).
 
 The shared backup key, shown below the targets once the management cluster runs, holds one key. Kubehenge uses it for the etcd snapshots of every cluster without a key of its own. It reaches every cluster's folder and stays in the management cluster, never in a cluster.
 
@@ -117,7 +117,6 @@ The weekly build runs in the management cluster with a user and API token of its
 | the storages of the downloaded images and the cloud-init ISO (Talos image and Cloud-init images in the setup, unless the module names others) | `Datastore.Allocate`, `Datastore.AllocateTemplate`, `Datastore.Audit` | downloading the node OS's cloud image and uploading the ISO, and deleting both afterwards |
 | the template disks' storage, also when it is one of those | `Datastore.AllocateSpace`, `Datastore.Audit` | the templates' disks. `Datastore.Allocate` does not include `Datastore.AllocateSpace` |
 | `/nodes/<node>` the builds run on | `Sys.AccessNetwork`, `Sys.Audit` | Proxmox VE's download of the image |
-| `/sdn/zones/localnetwork/<bridge>`, or `/sdn/zones/<zone>/<vnet>` for a VNet | `PVESDNUser` | attaching the VM that prepares an image |
 | `/`, and `/nodes` propagated | `Sys.Audit` | reading the cluster's resources and the nodes' storages |
 
 ### Remaining gaps
@@ -298,7 +297,7 @@ Every 6 hours the appliance puts an etcd snapshot there, encrypted with the stat
 
 On shared storage (Ceph RBD, NFS, shared LVM) the volume follows the management VM that serves it. On node-local storage (directory, LVM, LVM-thin, ZFS) it stays on the setup's first Proxmox VE node and attaches only during a backup or a recovery. The disk is detached the rest of the time, so Proxmox VE can migrate the management VMs and a node can go into maintenance. A backup needs one management VM on the disk's node.
 
-On node-local storage, or in a Proxmox VE cluster of one node, losing that node can lose the backup volume. The appliance's copy can go with it when the appliance runs there too. Only a [backup target](#backup-targets) survives that, so set one up as above. Setup, its check, Administration, Health and `kubehenge appliance etcd-backups` warn until one is set.
+On node-local storage, or in a Proxmox VE cluster of one node, losing that node can lose the backup volume. The appliance's copy can go with it when the appliance runs there too. Only a [backup target](#backup-targets) survives that, so set one up as above. Setup, its check, the management cluster's Health and `kubehenge appliance etcd-backups` warn until one is set.
 
 The appliance keeps a copy of the latest snapshot, its export and its key, up to 1 GiB in all. A copy over that cap is not made, and the last copy that fit stays. The disk warning names the copy once it reaches 80 % of its cap, or once the disk has no room for the next one.
 

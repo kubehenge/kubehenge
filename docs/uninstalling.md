@@ -9,7 +9,7 @@ Work through these steps in order. The management cluster cleans up the Proxmox 
 
 ## Delete the clusters
 
-Delete every cluster from its page (**Delete**, then type its name), or with kubectl:
+Delete every cluster from its page (**Delete**, then type its name), or with kubectl and the management cluster's kubeconfig ([where to get it](troubleshooting.md#the-management-cluster)):
 
 ```sh
 kubectl annotate clusters.cluster.x-k8s.io --all --all-namespaces kubehenge.dev/allow-deletion=true
@@ -138,3 +138,4 @@ These stay on Proxmox VE after removal:
 - **Templates outside the template pool**, if you created any with another `--pool`.
 - **Redirect URLs registered with identity providers** for the interface's OpenID sign-in and the shared Headlamp.
 - **The storages' content types** you enabled for Kubehenge, such as `import` on `local`.
+- **A storage you added for cloud-init images**, such as `kubehenge-iso`. Once no VM uses it, `pvesm remove kubehenge-iso` removes it from Proxmox VE. Its files stay on disk.
