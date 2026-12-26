@@ -177,7 +177,8 @@ func randomToken() string {
 // start opens a session with a ticket or a pending challenge, and sets its cookie. Every sign-in
 // step gets a new ID, so an ID seen before sign-in is worthless after it. A session is kept once it
 // holds a ticket, never while it waits for a second factor.
-func (s *sessions) start(w http.ResponseWriter, ticket *pve.Ticket, challenge *pve.Challenge, cli bool) *session {	now := s.now()
+func (s *sessions) start(w http.ResponseWriter, ticket *pve.Ticket, challenge *pve.Challenge, cli bool) *session {
+	now := s.now()
 	sess := &session{id: randomToken(), csrf: randomToken(), created: now, used: now, cli: cli, ticket: ticket, challenge: challenge}
 	s.mu.Lock()
 	s.byID[sess.id] = sess
