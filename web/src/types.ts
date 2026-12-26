@@ -1514,6 +1514,8 @@ export interface SetupStatus {
    * or lacks room for the next. For administrators only.
    */
   diskFull?: { usedPercent: number; freeMiB: number; backupCopy?: { mib: number; capMiB: number } };
+  /** The settings that were wrong and got their default; for administrators only. */
+  settingWarnings?: string[];
   /** The Proxmox VE API's certificate goes unverified (--proxmox-insecure); for administrators only. */
   proxmoxInsecure?: boolean;
   /** An earlier run left its encrypted state. */

@@ -71,6 +71,8 @@ type setupView struct {
 	ApplianceVMID      int        `json:"applianceVMID,omitempty"`
 	// AddressMoved tells that the appliance no longer has the address its certificate is for.
 	AddressMoved *addressMove `json:"addressMoved,omitempty"`
+	// SettingWarnings are the settings that were wrong and got their default.
+	SettingWarnings []string `json:"settingWarnings,omitempty"`
 	// DiskFull tells that the appliance's disk is nearly full.
 	DiskFull *diskFull `json:"diskFull,omitempty"`
 	// CredentialsExpire is when the management cluster's admin credentials in the state run out,
@@ -164,6 +166,7 @@ func (s *Server) applianceStatus(w http.ResponseWriter, r *http.Request, u user,
 	if expires := s.certificateExpires(); !expires.IsZero() {
 		v.CertificateExpires = &expires
 	}
+	v.SettingWarnings = s.SettingWarnings
 	v.AddressMoved, v.DiskFull = s.addressMoved(r.Host), s.diskFull(r.Context())
 	if !v.Ready || v.ApplianceVMID == 0 || !privs.Has("Sys.Audit") {
 		return true

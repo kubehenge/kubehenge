@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io/fs"
 	"log/slog"
 	"net/http"
 	"os"
@@ -119,7 +120,7 @@ func TestSessionsOutliveARestart(t *testing.T) {
 	web := h.browser()
 	web.signIn("dev@pve")
 
-	file := filepath.Join(a.Dir, "sessions.sealed")
+	file := filepath.Join(a.Dir, "sessions-v2.sealed")
 	raw, err := os.ReadFile(file) //nolint:gosec // the test's own file
 	if err != nil {
 		t.Fatal(err)
@@ -148,12 +149,54 @@ func TestSessionsOutliveARestart(t *testing.T) {
 	expect(t, cli.do("DELETE", "/api/session", ""), http.StatusNoContent)
 }
 
+// An older release reads sessions.sealed and takes every session in it for the CLI's, so this one
+// writes another file, and takes over what the older one kept.
+func TestTheSessionsFileIsNotOneAnOlderReleaseReads(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	a := onAppliance(t)
+	h.restart(a)
+	cli := h.browser()
+	cli.cli = true
+	cli.signIn("admin@pve")
+	old, current := filepath.Join(a.Dir, "sessions.sealed"), filepath.Join(a.Dir, "sessions-v2.sealed")
+	if _, err := os.Stat(old); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("an older release would read %s: %v", old, err)
+	}
+	if err := os.Rename(current, old); err != nil {
+		t.Fatal(err)
+	}
+	h.restart(a)
+	expect(t, cli.do("GET", "/api/session", ""), http.StatusOK)
+	h.browser().signIn("dev@pve")
+	if _, err := os.Stat(old); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("%s is left behind: %v", old, err)
+	}
+	h.restart(a)
+	expect(t, cli.do("GET", "/api/session", ""), http.StatusOK)
+}
+
+// A wrong session time in the environment shows to the appliance's administrators.
+func TestAdministratorsSeeAWrongSessionTime(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.restart(onAppliance(t))
+	h.server.SettingWarnings = []string{"KUBEHENGE_SESSION_MAX_AGE is wrong"}
+	b := h.browser()
+	b.signIn("admin@pve")
+	rec := b.do("GET", "/api/setup", "")
+	expect(t, rec, http.StatusOK)
+	if !strings.Contains(rec.Body.String(), "KUBEHENGE_SESSION_MAX_AGE is wrong") {
+		t.Errorf("setup = %s", rec.Body)
+	}
+}
+
 // What no longer opens or parses is discarded with one line, and the interface starts without it.
 func TestUnreadableKeptSessionsAreDiscarded(t *testing.T) {
 	t.Parallel()
 	for name, spoil := range map[string]func(a *appliance.Appliance) error{
 		"damaged": func(a *appliance.Appliance) error {
-			return os.WriteFile(filepath.Join(a.Dir, "sessions.sealed"), []byte("not sealed"), 0o600)
+			return os.WriteFile(filepath.Join(a.Dir, "sessions-v2.sealed"), []byte("not sealed"), 0o600)
 		},
 		"key lost": func(a *appliance.Appliance) error { return os.Remove(filepath.Join(a.KeyDir, "sessions.key")) },
 		"not JSON": func(a *appliance.Appliance) error { return a.KeepSessions([]byte("{")) },

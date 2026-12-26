@@ -147,7 +147,7 @@ func (s *Server) HeadlampHandler() http.Handler {
 			}
 			return
 		}
-		sess := s.sessions.lookup(r)
+		sess, _ := s.acting(r)
 		var u user
 		if sess != nil {
 			u = user{session: sess, ticket: s.sessions.signedIn(r.Context(), sess)}

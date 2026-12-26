@@ -227,6 +227,8 @@ type Server struct {
 	// CLISessionMaxAge is the whole lifetime of a password sign-in by the kubehenge CLI. Zero is
 	// SessionMaxAge.
 	CLISessionMaxAge time.Duration
+	// SettingWarnings are the settings that were wrong and got their default, for administrators.
+	SettingWarnings []string
 	// ConnectWorkload reaches a workload cluster's API server with the token of one of Kubehenge's
 	// identities in it. Unset, it connects over HTTPS trusting the cluster's CA alone.
 	ConnectWorkload func(server string, ca []byte, token string) (*Workload, error)
@@ -330,7 +332,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/openid/start", s.openIDStart)
 	mux.HandleFunc("GET /api/openid/callback", s.openIDCallback)
 	mux.HandleFunc("GET /api/session", s.signedIn(s.whoAmI))
-	mux.HandleFunc("DELETE /api/session", s.signedIn(s.signOut))
+	mux.HandleFunc("DELETE /api/session", s.signOut)
 
 	mux.HandleFunc("GET /api/tokens", s.signedIn(s.apiTokens))
 	mux.HandleFunc("POST /api/tokens", s.signedIn(s.createAPIToken))
@@ -756,12 +758,12 @@ func (s *Server) signedIn(next func(http.ResponseWriter, *http.Request, user)) h
 			}
 			return
 		}
-		if s.upgrading() {
+		sess, upgrading := s.acting(r)
+		if upgrading {
 			w.Header().Set(versionHeader, release.Version)
 			writeError(w, http.StatusUnauthorized, "Kubehenge is upgrading. Try again once it finishes")
 			return
 		}
-		sess := s.sessions.lookup(r)
 		if sess == nil {
 			writeError(w, http.StatusUnauthorized, "not signed in")
 			return
@@ -782,6 +784,15 @@ func (s *Server) signedIn(next func(http.ResponseWriter, *http.Request, user)) h
 		s.finishApply(r, user{session: sess, ticket: ticket})
 		s.running(next, w, r, user{session: sess, ticket: ticket})
 	}
+}
+
+// acting is the session r may act with, the one rule of the interface and Headlamp: none while an
+// upgrade is under way, which its second result tells.
+func (s *Server) acting(r *http.Request) (*session, bool) {
+	if s.upgrading() {
+		return nil, true
+	}
+	return s.sessions.lookup(r), false
 }
 
 // running runs a handler, and after a write by the user drops the fleet summary shared among their

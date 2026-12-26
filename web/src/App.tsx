@@ -15,6 +15,11 @@ const mibPerGiB = 1024;
 // A setup status that could not be read is asked for again after this long.
 const setupRetry = 5000;
 
+// A sign-out the server did not take is sent again after this long.
+const signOutAgain = 2000;
+
+const httpUnauthorised = 401;
+
 // Answers from this status on are the server's own failures, which pass.
 const firstServerError = 500;
 
@@ -233,12 +238,23 @@ function Shell({
   const newer = useNewerRelease(canManage && needsSetup === false && !isDemo());
   const settingUp = needsSetup === true;
 
+  const [signOutFailed, setSignOutFailed] = useState(false);
+  const signOutRetry = useRef<number>(undefined);
+  // The retry outlives this page, so that a sign-out asked for is not dropped with it.
   const signOut = async (): Promise<void> => {
+    window.clearTimeout(signOutRetry.current);
     try {
       await api.signOut();
-    } finally {
-      onSignOut();
+    } catch (err) {
+      if (!(err instanceof ApiError && err.status === httpUnauthorised)) {
+        setSignOutFailed(true);
+        signOutRetry.current = window.setTimeout(() => {
+          void signOut();
+        }, signOutAgain);
+        return;
+      }
     }
+    onSignOut();
   };
 
   // Whether this user administers the appliance is not known until the setup status is read.
@@ -282,6 +298,11 @@ function Shell({
             Reload
           </button>
         </output>
+      )}
+      {signOutFailed && (
+        <p className="warning" role="alert">
+          Sign-out did not go through. Trying again.
+        </p>
       )}
       {setup && (
         <ApplianceWarnings
@@ -362,6 +383,11 @@ function ApplianceWarnings({
   return (
     <>
       {setup.backup === false && !settingUp && <BackupWarning ctid={ctid} onAdded={onBackupAdded} />}
+      {setup.settingWarnings?.map((warning) => (
+        <p key={warning} className="warning" role="alert">
+          {warning}
+        </p>
+      ))}
       {setup.addressMoved && (
         <p className="warning" role="alert">
           Appliance address moved from {setup.addressMoved.from.join(", ")} to{" "}

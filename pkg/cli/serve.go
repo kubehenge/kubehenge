@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net"
 	"net/http"
 	"net/netip"
@@ -19,6 +20,7 @@ import (
 	"unicode"
 
 	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/client-go/kubernetes"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
@@ -110,13 +112,7 @@ on a loopback address only.`,
 			if err := useFallbacks(); err != nil {
 				return err
 			}
-			for flag, env := range map[string]string{"session-idle-timeout": "KUBEHENGE_SESSION_IDLE_TIMEOUT", "session-max-age": "KUBEHENGE_SESSION_MAX_AGE"} {
-				if v := os.Getenv(env); v != "" && !cmd.Flags().Changed(flag) {
-					if err := cmd.Flags().Set(flag, v); err != nil {
-						return fmt.Errorf("%s: %w", env, err)
-					}
-				}
-			}
+			s.SettingWarnings = sessionTimes(cmd.Flags())
 			o.listenChanged = cmd.Flags().Changed("listen")
 			return o.run(cmd.Context(), conn)
 		},
@@ -229,6 +225,9 @@ func (o *serveOptions) run(ctx context.Context, conn *pve.Config) error {
 	if s.Log, err = o.logs.slogLogger(o.logOutput()); err != nil {
 		return err
 	}
+	for _, w := range s.SettingWarnings {
+		s.Log.Warn(w)
+	}
 	if err = o.loadCertificate(time.Now()); err != nil {
 		return err
 	}
@@ -255,6 +254,40 @@ func (o *serveOptions) run(ctx context.Context, conn *pve.Config) error {
 		return err
 	}
 	return o.serve(ctx)
+}
+
+// sessionTimes sets the session times the environment gives and no flag does. A wrong value keeps
+// the default, so it never keeps the interface down, and is returned as a warning.
+func sessionTimes(f *pflag.FlagSet) []string {
+	var warnings []string
+	for _, t := range []struct{ flag, env, def string }{
+		{"session-idle-timeout", "KUBEHENGE_SESSION_IDLE_TIMEOUT", "8h"},
+		{"session-max-age", "KUBEHENGE_SESSION_MAX_AGE", "30d"},
+	} {
+		v := os.Getenv(t.env)
+		if v == "" || f.Changed(t.flag) {
+			continue
+		}
+		d, ok := sessionTime(strings.TrimSpace(v))
+		if !ok || f.Set(t.flag, d.String()) != nil {
+			warnings = append(warnings, fmt.Sprintf("%s=%q is not a time above zero, so %s applies. Write hours such as 12h or days such as 30d.", t.env, v, t.def))
+		}
+	}
+	return warnings
+}
+
+// sessionTime reads a time above zero, in Go's form such as 12h or in whole days such as 30d.
+func sessionTime(v string) (time.Duration, bool) {
+	const day = 24 * time.Hour
+	if days, ok := strings.CutSuffix(v, "d"); ok {
+		n, err := strconv.ParseInt(days, 10, 64)
+		if err != nil || n <= 0 || n > int64(math.MaxInt64/day) {
+			return 0, false
+		}
+		return time.Duration(n) * day, true
+	}
+	d, err := time.ParseDuration(v)
+	return d, err == nil && d > 0
 }
 
 // checkServeFlags refuses the flags the interface cannot serve with outside the demo.

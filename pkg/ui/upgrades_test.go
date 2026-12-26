@@ -214,6 +214,29 @@ func TestUpgradeKeepsSessions(t *testing.T) {
 	expect(t, other.do("GET", "/api/session", ""), http.StatusOK)
 }
 
+// Headlamp lets no session act while an upgrade is under way, as the interface does, and a sign-out
+// still holds.
+func TestAnUpgradeHoldsHeadlampBackAndTakesSignOuts(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, cluster("default", "one"))
+	seen := withHeadlamp(t, h)
+	up := withUpgrades(t, h)
+	a := h.browser()
+	a.signIn("admin@pve")
+	writeStatus(t, up, &appliance.UpdateStatus{State: appliance.StateUpdating, From: "0.1.0", Step: appliance.StepDownload, Time: h.clock})
+
+	expect(t, a.headlamp("DELETE", "/clusters/default.one/api/v1/namespaces/default/pods/x"), http.StatusSeeOther)
+	if len(*seen) != 0 {
+		t.Errorf("Headlamp got %d requests during the upgrade", len(*seen))
+	}
+
+	id := a.cookie
+	expect(t, a.do("DELETE", "/api/session", ""), http.StatusNoContent)
+	writeStatus(t, up, &appliance.UpdateStatus{State: appliance.StateSucceeded, From: "0.1.0", Time: h.clock.Add(time.Second)})
+	a.cookie = id
+	expect(t, a.do("GET", "/api/session", ""), http.StatusUnauthorized)
+}
+
 // A failed upgrade says why and what runs now.
 func TestUpgradeStateShowsTheFailure(t *testing.T) {
 	t.Parallel()
