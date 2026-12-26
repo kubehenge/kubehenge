@@ -958,11 +958,12 @@ Add-ons Kubehenge's controller installs into a cluster, the same for every distr
         admission:
           type: string
           enum: [privileged, baseline, restricted]
-          default: baseline
+          default: privileged
           description: >-
             The level Pod Security Admission enforces in every namespace that labels none of its
-            own. Pods short of restricted are warned about and audited at every level. Changing it
-            replaces the control-plane machines.
+            own, and warns about. privileged allows every pod, baseline refuses privileged and
+            host-access pods, restricted also root. Pods short of restricted are audited at every
+            level. Changing it replaces the control-plane machines.
         kyverno:
           type: string
           enum: ["off", baseline, restricted]

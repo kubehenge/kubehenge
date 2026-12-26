@@ -3,7 +3,7 @@ import type { JSX } from "react";
 import { Field } from "./ui";
 import { oneOf, record, text } from "./values";
 
-/** The Pod Security Standard levels Pod Security Admission enforces. Baseline is the classes' default. */
+/** The Pod Security Standard levels Pod Security Admission enforces. Privileged is the classes' default. */
 export const admissionLevels = ["privileged", "baseline", "restricted"] as const;
 export type AdmissionLevel = (typeof admissionLevels)[number];
 
@@ -29,7 +29,7 @@ export function podSecurityOf(v: unknown): PodSecurity {
   const admission = text(r["admission"]);
   const kyverno = text(r["kyverno"]);
   return {
-    admission: oneOf(admissionLevels, admission) ? admission : "baseline",
+    admission: oneOf(admissionLevels, admission) ? admission : "privileged",
     kyverno: oneOf(kyvernoLevels, kyverno) ? kyverno : "off",
   };
 }
@@ -51,7 +51,7 @@ export function enforced(p: PodSecurity, cis: boolean): PodSecurity {
 /** podSecurityVariable is the variable for a choice, or undefined for the defaults, which need none. */
 export function podSecurityVariable(p: PodSecurity): Partial<PodSecurity> | undefined {
   const v: Partial<PodSecurity> = {};
-  if (p.admission !== "baseline") {
+  if (p.admission !== "privileged") {
     v.admission = p.admission;
   }
   if (p.kyverno !== "off") {
@@ -92,7 +92,7 @@ export function PodSecurityFields({
       <Field
         label="Kubernetes level"
         hint={cis ? "Restricted under CIS hardening" : "Changing it replaces the control-plane nodes"}
-        info="Kubernetes refuses pods that break the level. Baseline stops privileged and host-access pods, Restricted also root."
+        info="Privileged allows every pod. Baseline refuses privileged and host-access pods, Restricted also root."
       >
         {(id) => (
           <select

@@ -1359,8 +1359,8 @@
               "description": "The Pod Security Standard the cluster's pods are held to, by Kubernetes' Pod Security Admission, by Kyverno, or by both. The namespaces of the components that need the host (kube-system, Calico's, node-exporter's, Alloy's node collectors', Velero's, Istio's node agents', MetalLB's, Rancher's and its agents') are exempt from Pod Security Admission in every cluster, and from Kyverno where the cluster runs them.",
               "properties": {
                 "admission": {
-                  "default": "baseline",
-                  "description": "The level Pod Security Admission enforces in every namespace that labels none of its own. Pods short of restricted are warned about and audited at every level. Changing it replaces the control-plane machines.",
+                  "default": "privileged",
+                  "description": "The level Pod Security Admission enforces in every namespace that labels none of its own, and warns about. privileged allows every pod, baseline refuses privileged and host-access pods, restricted also root. Pods short of restricted are audited at every level. Changing it replaces the control-plane machines.",
                   "enum": [
                     "privileged",
                     "baseline",
@@ -4400,8 +4400,8 @@
               "description": "The Pod Security Standard the cluster's pods are held to, by Kubernetes' Pod Security Admission, by Kyverno, or by both. The namespaces of the components that need the host (kube-system, Calico's, node-exporter's, Alloy's node collectors', Velero's, Istio's node agents', MetalLB's, Rancher's and its agents') are exempt from Pod Security Admission in every cluster, and from Kyverno where the cluster runs them.",
               "properties": {
                 "admission": {
-                  "default": "baseline",
-                  "description": "The level Pod Security Admission enforces in every namespace that labels none of its own. Pods short of restricted are warned about and audited at every level. Changing it replaces the control-plane machines.",
+                  "default": "privileged",
+                  "description": "The level Pod Security Admission enforces in every namespace that labels none of its own, and warns about. privileged allows every pod, baseline refuses privileged and host-access pods, restricted also root. Pods short of restricted are audited at every level. Changing it replaces the control-plane machines.",
                   "enum": [
                     "privileged",
                     "baseline",
@@ -7450,8 +7450,8 @@
               "description": "The Pod Security Standard the cluster's pods are held to, by Kubernetes' Pod Security Admission, by Kyverno, or by both. The namespaces of the components that need the host (kube-system, Calico's, node-exporter's, Alloy's node collectors', Velero's, Istio's node agents', MetalLB's, Rancher's and its agents') are exempt from Pod Security Admission in every cluster, and from Kyverno where the cluster runs them.",
               "properties": {
                 "admission": {
-                  "default": "baseline",
-                  "description": "The level Pod Security Admission enforces in every namespace that labels none of its own. Pods short of restricted are warned about and audited at every level. Changing it replaces the control-plane machines.",
+                  "default": "privileged",
+                  "description": "The level Pod Security Admission enforces in every namespace that labels none of its own, and warns about. privileged allows every pod, baseline refuses privileged and host-access pods, restricted also root. Pods short of restricted are audited at every level. Changing it replaces the control-plane machines.",
                   "enum": [
                     "privileged",
                     "baseline",
@@ -10455,8 +10455,8 @@
               "description": "The Pod Security Standard the cluster's pods are held to, by Kubernetes' Pod Security Admission, by Kyverno, or by both. The namespaces of the components that need the host (kube-system, Calico's, node-exporter's, Alloy's node collectors', Velero's, Istio's node agents', MetalLB's, Rancher's and its agents') are exempt from Pod Security Admission in every cluster, and from Kyverno where the cluster runs them.",
               "properties": {
                 "admission": {
-                  "default": "baseline",
-                  "description": "The level Pod Security Admission enforces in every namespace that labels none of its own. Pods short of restricted are warned about and audited at every level. Changing it replaces the control-plane machines.",
+                  "default": "privileged",
+                  "description": "The level Pod Security Admission enforces in every namespace that labels none of its own, and warns about. privileged allows every pod, baseline refuses privileged and host-access pods, restricted also root. Pods short of restricted are audited at every level. Changing it replaces the control-plane machines.",
                   "enum": [
                     "privileged",
                     "baseline",

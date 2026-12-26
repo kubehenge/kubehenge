@@ -1408,12 +1408,11 @@ describe("create", () => {
         oidc: [],
       },
     });
-    const defaults = { ...form, podSecurity: { admission: "baseline" as const, kyverno: "off" as const } };
+    const defaults = { ...form, podSecurity: { admission: "privileged" as const, kyverno: "off" as const } };
     expect(request(defaults, rke2).variables).not.toHaveProperty("podSecurity");
-    // Privileged is below the classes' baseline, so it has to be asked for.
     expect(
-      request({ ...defaults, podSecurity: { admission: "privileged", kyverno: "off" } }, rke2).variables,
-    ).toMatchObject({ podSecurity: { admission: "privileged" } });
+      request({ ...defaults, podSecurity: { admission: "baseline", kyverno: "off" } }, rke2).variables,
+    ).toMatchObject({ podSecurity: { admission: "baseline" } });
     expect(request(defaults, rke2).variables).not.toHaveProperty("cis");
     // CIS hardening has admission enforce restricted, and the variable says so.
     expect(request({ ...defaults, cis: true }, rke2).variables).toMatchObject({
