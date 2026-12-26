@@ -266,6 +266,7 @@ func routeCases() []routeCase {
 		{name: "restore etcd", setup: func(t *testing.T) (*harness, []routeCall) {
 			t.Helper()
 			h := etcdSnapshotting(t)
+			h.setClass(map[string]string{provisioner.AutomaticRestoreAnnotation: "true"})
 			return h.harness, []routeCall{call("restore_etcd", onOne(&assist.Args{Snapshot: h.name}))}
 		}},
 		{name: "recover the control plane", setup: onEtcd(func(h *etcdHarness) {

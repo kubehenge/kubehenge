@@ -50,6 +50,7 @@ async function open(answer: Route): Promise<{ user: UserEvent; calls: Call[]; ro
     "GET /api/proxmox/storages": { body: [storage("fast"), storage("slow")] },
     "GET /api/proxmox/nodes": { body: [] },
     "POST /api/clusters/proposal": answer,
+    "POST /api/clusters?dryRun=All": { body: { manifest: "kind: Cluster\n" } },
   };
   const calls = fakeServer(routes);
   const user = userEvent.setup({ delay: null });
@@ -67,6 +68,7 @@ async function toStorage(user: UserEvent): Promise<void> {
   await user.type(screen.getByLabelText("API address"), "10.1.0.20");
   await user.type(screen.getByLabelText("Node addresses"), "10.1.0.21-10.1.0.29");
   await next(user);
+  await screen.findByLabelText("Storage");
 }
 
 describe("the create wizard's proposed defaults", () => {
@@ -118,7 +120,7 @@ describe("the create wizard's proposed defaults", () => {
 
   it("can be asked again after a failure, which leaves the wizard usable", async () => {
     const { user, routes } = await open({ status: 500, body: { error: "cannot read the nodes" } });
-    await expect(screen.findByText(/cannot read the nodes/u)).resolves.toBeInTheDocument();
+    await expect(screen.findByText(/cannot read the nodes/iu)).resolves.toBeInTheDocument();
     await waitFor(() => expect(screen.getByRole("option", { name: /v1\.36\.5/u })).toBeInTheDocument());
     await user.selectOptions(version(), "v1.36.5+k3s1");
     routes["POST /api/clusters/proposal"] = { body: proposed };

@@ -181,7 +181,7 @@ describe("the approvals page", () => {
     await user.click(named(asked, "Refuse"));
     await waitFor(() => expect(within(asked).getByRole("status")).toHaveTextContent("Refused"));
     expect(calls.find((c) => c.key === refuse)?.body).toStrictEqual({ confirm: "", note: "Not now" });
-    expect(within(asked).getByRole("heading")).toHaveFocus();
+    expect(within(asked).getByRole("heading", { level: 3 })).toHaveFocus();
   });
 
   it("approves only once the confirmation is typed", async () => {
@@ -292,7 +292,7 @@ describe("the approvals page", () => {
   it("opens the request its address names", async () => {
     open([request({ state: "done" })], {}, "/approvals?request=r1");
     const shown = await card();
-    await waitFor(() => expect(within(shown).getByRole("heading")).toHaveFocus());
+    await waitFor(() => expect(within(shown).getByRole("heading", { level: 3 })).toHaveFocus());
     expect(within(shown).getByRole("group")).toHaveAttribute("open");
   });
 
