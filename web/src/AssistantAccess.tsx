@@ -257,6 +257,8 @@ const two = (n: number): string => String(n).padStart(2, "0");
 /** dayOf is the local calendar day of a time, as a date field holds it. */
 export const dayOf = (d: Date): string => `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
 
+const today = (): string => dayOf(new Date());
+
 /** useEndDate is the field for a grant's end: none, or a day, which counts to its end. */
 export function useEndDate(saved = ""): {
   day: string;
@@ -267,7 +269,7 @@ export function useEndDate(saved = ""): {
   const group = useId();
   const [on, setOn] = useState(saved !== "");
   const [day, setDay] = useState(saved);
-  const [{ min }] = useState(() => ({ min: dayOf(new Date()) }));
+  const min = today();
   const valid = !on || day >= min;
   return {
     day: on ? day : "",
