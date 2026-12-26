@@ -145,11 +145,11 @@ func mcpResult(id string) string { return `{"jsonrpc":"2.0","id":` + id + `,"res
 
 // mcpFaultAnswer is a line of stdout that answers with an error.
 type mcpFaultAnswer struct {
-	ID    any      `json:"id"`
-	Error mcpFault `json:"error"`
+	ID    any          `json:"id"`
+	Error mcpFaultBody `json:"error"`
 }
 
-type mcpFault struct {
+type mcpFaultBody struct {
 	Code    int    `json:"code"`
 	Message string `json:"message"`
 }

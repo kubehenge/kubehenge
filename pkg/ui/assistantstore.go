@@ -70,7 +70,7 @@ func (s *Server) forbidAllowed(ctx context.Context, forbid bool) error {
 // grantCounter keeps the grants' counter in the management cluster.
 type grantCounter struct{ s *Server }
 
-func counted(cm *corev1.ConfigMap) (uint64, error) {
+func keptCounter(cm *corev1.ConfigMap) (uint64, error) {
 	raw := cm.Data[counterKey]
 	if raw == "" {
 		return 0, nil
@@ -88,7 +88,7 @@ func (g grantCounter) Kept(ctx context.Context) (uint64, error) {
 	if err != nil {
 		return 0, err
 	}
-	return counted(cm)
+	return keptCounter(cm)
 }
 
 // Keep writes n unless the kept counter is higher. The update carries the read's resourceVersion.
@@ -97,7 +97,7 @@ func (g grantCounter) Keep(ctx context.Context, n uint64) error {
 	if err != nil {
 		return err
 	}
-	kept, err := counted(cm)
+	kept, err := keptCounter(cm)
 	if err != nil {
 		return err
 	}
