@@ -357,6 +357,9 @@ node's own memory with every CNI the class offers, so that a cluster of the defa
       type: object
       description: The Proxmox VE CSI plugin, which every cluster runs for its persistent volumes.
       properties:
+        datastoreAllocate:
+          type: boolean
+          description: Has no effect, since every cluster runs the newest CSI plugin.
         volumeSnapshots:
           type: boolean
           default: false

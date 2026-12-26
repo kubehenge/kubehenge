@@ -11,7 +11,7 @@ dir=${1:?usage: $0 <directory>}
 # image digest. Moving either pin means building the digests management-cluster/versions.tf names
 # again.
 # renovate: datasource=github-releases depName=ko-build/ko
-KO=v0.19.1
+KO=v0.19.2
 # renovate: datasource=golang-version depName=go
 KO_GO=1.27.5
 
