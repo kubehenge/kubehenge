@@ -468,9 +468,9 @@ func TestManagementEtcd(t *testing.T) {
 func TestUnansweringNodeIsNeverReady(t *testing.T) {
 	t.Parallel()
 	r := RebootReadiness{Ready: true, Nodes: []RebootAnswer{{Node: "pve1", Ready: true}, {Node: "pve3", Ready: true}}}
-	r.Unanswering([]string{"pve3"})
-	if r.Ready || r.Blocker == "" {
-		t.Errorf("the whole is %+v, want it held back by pve3", r)
+	r.Unanswering([]NodeFault{{Node: "pve3", Reason: "HTTP 596: certificate verify failed"}})
+	if r.Ready || r.Blocker != "Proxmox VE node pve3 certificate not trusted." {
+		t.Errorf("the whole is %+v, want it held back by pve3's certificate", r)
 	}
 	if got := r.For("pve3"); got.Ready || !got.Unknown || got.Blocker == "" {
 		t.Errorf("pve3 is %+v, want unknown and not ready", got)

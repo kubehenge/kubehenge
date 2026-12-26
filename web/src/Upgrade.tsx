@@ -66,7 +66,7 @@ export interface Check {
   what: string;
   state: CheckState;
   text: string;
-  /** What the box says when this is the only problem to accept. */
+  /** What the box says after "although" when this is the only problem to accept. */
   accept?: string;
   /** The findings behind a warning, one per line. */
   detail?: string[];
@@ -119,13 +119,18 @@ function removedAPIsCheck(checks: UpgradeChecks | string | undefined): Check {
     return { what, state: "progress", text: "Checking" };
   }
   if (typeof checks === "string") {
-    return { what, state: "warning", text: "Not checked", detail: [checks] };
+    return { what, state: "warning", text: "Not checked", accept: "removed APIs are not checked", detail: [checks] };
   }
   if (checks.removedAPIs.length > 0) {
+    const [first] = checks.removedAPIs;
     return {
       what,
       state: "warning",
       text: "In use",
+      accept:
+        checks.removedAPIs.length === 1
+          ? `${first?.api} is still in use`
+          : `${checks.removedAPIs.length} removed APIs are still in use`,
       info: "Clients still call APIs this release removes, so they will fail. Move them to the new API, then upgrade.",
       open: true,
       detail: [
@@ -139,7 +144,7 @@ function removedAPIsCheck(checks: UpgradeChecks | string | undefined): Check {
   }
   const unread = checks.unchecked.filter((u) => !u.startsWith("the admission webhooks"));
   return unread.length > 0
-    ? { what, state: "warning", text: "Not checked", detail: unread }
+    ? { what, state: "warning", text: "Not checked", accept: "removed APIs are not checked", detail: unread }
     : { what, state: "ok", text: "None in use" };
 }
 
@@ -152,11 +157,15 @@ function webhooksCheck(checks: UpgradeChecks | string | undefined): Check | unde
     return undefined;
   }
   if (checks.webhooks.length > 0) {
+    const [first] = checks.webhooks;
     return {
       what,
       state: "warning",
-      text: "Blocks changes while its node drains",
-      accept: "Accept blocked changes",
+      text: "Can block changes during a drain",
+      accept:
+        checks.webhooks.length === 1
+          ? `${first?.name} can block changes while its node drains`
+          : `${checks.webhooks.length} webhooks can block changes while their nodes drain`,
       info: "Add a second replica before upgrading.",
       open: true,
       detail: checks.webhooks.map((w) => `${w.name}: Service ${w.service} ${w.why}`),
@@ -164,7 +173,7 @@ function webhooksCheck(checks: UpgradeChecks | string | undefined): Check | unde
   }
   const unread = checks.unchecked.filter((u) => u.startsWith("the admission webhooks"));
   return unread.length > 0
-    ? { what, state: "warning", text: "Not checked", detail: unread }
+    ? { what, state: "warning", text: "Not checked", accept: "webhooks are not checked", detail: unread }
     : { what, state: "ok", text: "None at risk" };
 }
 
@@ -200,6 +209,7 @@ function addressCheck(before: Cluster, after: Cluster): Check | undefined {
         what: "Addresses",
         state: "error",
         text: "None spare. Choose fewer nodes.",
+        accept: "no address is spare",
         blocking: spare < (spareAddresses(before) ?? spare),
       };
 }
@@ -221,7 +231,9 @@ export type NodesRead = PveNode[] | string | undefined;
 function memoryCheck(before: Cluster, after: Cluster, read: NodesRead): Check | undefined {
   const wanted = addedMiB(before, after) * bytesPerMiB;
   if (typeof read === "string") {
-    return wanted > 0 ? { what: "Memory", state: "warning", text: notChecked, detail: [read] } : undefined;
+    return wanted > 0
+      ? { what: "Memory", state: "warning", text: notChecked, accept: "memory is not checked", detail: [read] }
+      : undefined;
   }
   const free = freeMemory(after, read ?? []);
   if (!(wanted > 0) || free === undefined) {
@@ -251,6 +263,7 @@ export function volumesCheck(after: Cluster): Check | undefined {
     what: "Volumes",
     state: "warning",
     text,
+    accept: "some volume nodes get no worker",
     detail: ["A pod starts only on its volume's node.", `Nodes with volumes: ${held.join(", ")}`],
   };
 }
@@ -260,23 +273,41 @@ const workersMost = (c: Cluster): number => c.workerPools.reduce((sum, p) => sum
 
 export function workersCheck(before: Cluster, after: Cluster): Check | undefined {
   return workersMost(before) > 0 && workersMost(after) === 0
-    ? { what: "Workers", state: "warning", text: "None left", detail: ["Pods stay pending until a worker is added."] }
+    ? {
+        what: "Workers",
+        state: "warning",
+        text: "None left",
+        accept: "no worker is left",
+        detail: ["Pods stay pending until a worker is added."],
+      }
     : undefined;
 }
 
 // Going from several control-plane nodes to one gives up the cluster's high availability.
 function controlPlaneCheck(before: Cluster, after: Cluster): Check | undefined {
   return after.controlPlane.desired === 1 && before.controlPlane.desired > 1
-    ? { what: "Control plane", state: "warning", text: "One has no high availability" }
+    ? {
+        what: "Control plane",
+        state: "warning",
+        text: "One has no high availability",
+        accept: "one control plane has no high availability",
+      }
     : undefined;
 }
 
 // A paused cluster carries out nothing until it is resumed, and one upgrading is busy with that.
 function standingCheck(c: Cluster): Check | undefined {
   if (c.paused === true) {
-    return { what: "Cluster", state: "warning", text: "Paused. Nothing runs until it is resumed" };
+    return {
+      what: "Cluster",
+      state: "warning",
+      text: "Paused. Nothing runs until it is resumed",
+      accept: "the cluster is paused",
+    };
   }
-  return rollingOut(c) ? { what: "Upgrade", state: "warning", text: "Running" } : undefined;
+  return rollingOut(c)
+    ? { what: "Upgrade", state: "warning", text: "Running", accept: "an upgrade is running" }
+    : undefined;
 }
 
 /**
@@ -482,11 +513,14 @@ function FindingList({ lines }: { lines: string[] }): JSX.Element {
  */
 export function Accept({
   checks,
+  verb,
   required,
   accepted,
   onChange,
 }: {
   checks: Check[];
+  /** What the change does, as the box words it. */
+  verb: "Apply" | "Upgrade";
   required: boolean;
   accepted: boolean;
   onChange: (accepted: boolean) => void;
@@ -494,12 +528,15 @@ export function Accept({
   if (!required) {
     return null;
   }
-  const problems = checks.filter((ch) => (ch.state === "warning" || ch.state === "error") && ch.informs !== true);
+  const problems = checks.filter(
+    (ch) => (ch.state === "warning" || ch.state === "error") && ch.blocking !== true && ch.informs !== true,
+  );
   const only = problems.length === 1 ? problems[0]?.accept : undefined;
+  const named = new Intl.ListFormat("en-GB").format(problems.map((ch) => ch.what));
   return (
     <label className="accept">
       <input type="checkbox" checked={accepted} onChange={(e) => onChange(e.target.checked)} />
-      {only ?? "Accept the risks"}
+      {only === undefined ? `${verb} despite ${named}` : `${verb} although ${only}`}
     </label>
   );
 }

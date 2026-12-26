@@ -42,7 +42,7 @@ export const withoutGrant = (text: string): string =>
 
 const logReasons = new Set(["CrashLoopBackOff", "Error"]);
 const clockOfNode = /^(?<node>\S+) clock off$/u;
-const notAnsweringNode = /^(?<node>\S+) not answering$/u;
+const notAnsweringNode = /^(?<node>\S+) (?:not answering|certificate not trusted)$/u;
 
 // podStep is the command to find out why a pod does not run: its last log for one that exits, else what the cluster says of it.
 function podStep(pod: UnwellPod): FaultStep {

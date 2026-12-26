@@ -4,7 +4,7 @@ import { api } from "./api";
 import { anyBlocked, Reason, blockOf, GateButton } from "./blocked";
 import { useNotAnswering } from "./fleet";
 import { choosable, cpuNote, defaultNodeOS, findNodeOS, forDistribution, nodeOSKey, nodeOSLabel } from "./node-os";
-import { offlineOf, unreachable } from "./offline-nodes";
+import { offlineOf, silentNodes, unreachable } from "./offline-nodes";
 import { ReleasePins } from "./ReleasePins";
 import { loadingReleases, offeredReleases, releaseToMake, talosExample, talosRelease, useTalosReleases } from "./Talos";
 import { ScheduleEdit } from "./TemplateSchedule";
@@ -786,10 +786,10 @@ function BuildDialog({
     .toSorted((a, b) => Number(b.shared) - Number(a.shared))
     .map((s) => s.storage);
   const offline = offlineOf(nodes);
-  const silent = nodes.filter((n) => unreachable(n)).map((n) => n.node);
+  const silent = nodes.filter((n) => unreachable(n));
   const away = [
     ...(offline.size > 0 ? [`${[...offline].join(", ")} offline`] : []),
-    ...(silent.length > 0 ? [`${silent.join(", ")} not answering`] : []),
+    ...(silent.length > 0 ? [silentNodes(silent)] : []),
   ].join(", ");
   const talos = entered.distribution === "talos";
   const releases = useTalosReleases(talos);

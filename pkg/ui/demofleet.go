@@ -1331,9 +1331,15 @@ func (f *demoFleet) crashing(d *demoCluster, worker string, objects []runtime.Ob
 		LastTimestamp: metav1.NewTime(f.now.Add(-3 * time.Minute)),
 	})
 	raw, _ := json.Marshal([]map[string]any{{ //nolint:errchkjson // strings only
-		"labels":      map[string]string{"alertname": "KubePodCrashLooping", "severity": "warning", "namespace": namespace},
-		"annotations": map[string]string{"summary": "Pod " + namespace + "/" + pod.Name + " is crash looping."},
-		"startsAt":    f.now.Add(-35 * time.Minute).Format(time.RFC3339),
+		"labels": map[string]string{
+			"alertname": "KubePodCrashLooping", "severity": "warning", "namespace": namespace,
+			"pod": pod.Name, "container": pod.Spec.Containers[0].Name,
+		},
+		"annotations": map[string]string{
+			"summary":     "Pod is crash looping.",
+			"description": "Pod " + namespace + "/" + pod.Name + " (" + pod.Spec.Containers[0].Name + `) is in waiting state (reason: "CrashLoopBackOff") on cluster .`,
+		},
+		"startsAt": f.now.Add(-35 * time.Minute).Format(time.RFC3339),
 	}})
 	return objects, string(raw)
 }

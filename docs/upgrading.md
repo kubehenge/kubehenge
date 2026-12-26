@@ -220,7 +220,7 @@ The dialog warns of two things inside the cluster. A warning does not stop the u
 
 Kubehenge reads both as the cluster's health identity, which may read `/metrics`, webhook configurations and endpoint slices. What cannot be read shows as **Not checked**.
 
-The dialog and **Review plan** also show the last backup or etcd snapshot, which never stops an upgrade, and name the health problems. **Review plan** names the pods that Pod Security would refuse when a change restricts it. It only informs: the change does not wait for it.
+The dialog and **Review plan** also show the last backup or etcd snapshot, which never stops an upgrade, and name the health problems. **Review plan** names the pods that Pod Security would refuse when a change restricts it. That list only informs: the change does not wait for it.
 
 #### Per distribution
 

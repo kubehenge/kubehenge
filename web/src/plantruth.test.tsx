@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 
 import { noAnswer } from "./api";
 import { App } from "./App";
-import { fakeServer, held, type Route } from "./fake-server";
+import { acceptBox, fakeServer, held, type Route } from "./fake-server";
 import { changeLines } from "./plan-rows";
 import type { Cluster, Machine } from "./types";
 import { ChecksList, needsAccepting, stillChecking, useChecks, type Check } from "./Upgrade";
@@ -89,7 +89,7 @@ describe("review plan", () => {
       },
     });
     // The degraded answer asks for the risks to be accepted, and nothing went out before it.
-    await expect(plan.findByRole("checkbox", { name: "Accept the risks" })).resolves.toBeInTheDocument();
+    await expect(plan.findByRole("checkbox", { name: acceptBox })).resolves.toBeInTheDocument();
     expect(plan.getByRole("button", { name: "Apply" })).toBeDisabled();
     expect(calls.map((c) => c.key).filter((k) => k.startsWith("PATCH"))).toStrictEqual([]);
   });
@@ -116,7 +116,7 @@ describe("review plan", () => {
     await user.click(dialog.getByRole("button", { name: "Add to plan" }));
     await user.click(await screen.findByRole("button", { name: "Review plan" }));
     const plan = within(screen.getByRole("dialog", { name: "Review plan" }));
-    expect(plan.queryByRole("checkbox", { name: "Accept the risks" })).not.toBeInTheDocument();
+    expect(plan.queryByRole("checkbox", { name: acceptBox })).not.toBeInTheDocument();
     health.answer({
       body: {
         verdict: "degraded",
@@ -125,7 +125,7 @@ describe("review plan", () => {
       },
     });
     await expect(plan.findByText("1 problem")).resolves.toBeInTheDocument();
-    await expect(plan.findByRole("checkbox", { name: "Accept the risks" })).resolves.not.toBeChecked();
+    await expect(plan.findByRole("checkbox", { name: acceptBox })).resolves.not.toBeChecked();
     expect(plan.getByRole("button", { name: "Apply" })).toBeDisabled();
   });
 });
@@ -176,7 +176,7 @@ describe("a node list that fails", () => {
         expect(line).toHaveTextContent(cause);
       }
       expect(plan.getByRole("button", { name: "Apply" })).toBeDisabled();
-      await user.click(plan.getByRole("checkbox", { name: "Accept the risks" }));
+      await user.click(plan.getByRole("checkbox", { name: acceptBox }));
       await user.click(plan.getByRole("button", { name: "Apply" }));
       await waitFor(() => expect(calls.map((c) => c.key)).toContain(`PATCH ${path}`));
     },
@@ -370,7 +370,7 @@ describe("a Proxmox VE node the appliance cannot reach", () => {
     const user = userEvent.setup({ delay: null });
     render(<App />);
     const map = await screen.findByRole("region", { name: "Placement" });
-    await expect(within(map).findByText("Not answering, 1 control plane")).resolves.toBeInTheDocument();
+    await expect(within(map).findByText("Certificate not trusted, 1 control plane")).resolves.toBeInTheDocument();
     expect(within(map).getByRole("link", { name: "c, control plane, Ready" })).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Scale" }));
@@ -382,7 +382,7 @@ describe("a Proxmox VE node the appliance cannot reach", () => {
     const checks = within(
       within(screen.getByRole("dialog", { name: "Review plan" })).getByLabelText("Before applying"),
     );
-    await expect(checks.findByText("pve3 not answering")).resolves.toBeInTheDocument();
+    await expect(checks.findByText("pve3 certificate not trusted")).resolves.toBeInTheDocument();
     await waitFor(() => expect(checks.queryByText(/offline/u)).toBeNull());
   });
 });

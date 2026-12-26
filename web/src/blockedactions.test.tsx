@@ -79,9 +79,11 @@ describe("the header's upgrade", () => {
       "GET /api/versions/kubeadm": { body: { versions: ["v1.36.5"] } },
     });
     render(<App />);
-    const note = await screen.findByText("Upgrade: no newer VM template");
+    const note = await screen.findByText("No newer VM template");
     expect(note.closest(".page-actions")).not.toBeNull();
     expect(note.closest("a")).toHaveAttribute("href", "/administration/templates");
-    expect(screen.getByRole("button", { name: "Upgrade" })).toHaveAttribute("aria-disabled", "true");
+    const upgrade = screen.getByRole("button", { name: "Upgrade" });
+    expect(upgrade).toHaveAttribute("aria-disabled", "true");
+    expect(upgrade).toHaveAccessibleDescription("No newer VM template");
   });
 });

@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 
 import { App } from "./App";
 import { applyStaged, fakeServer } from "./fake-server";
+import { silentNodes } from "./offline-nodes";
 import type { HARules } from "./types";
 
 const cluster = {
@@ -58,6 +59,17 @@ async function openPlacement(haRules: HARules = readRules): Promise<{
   return { dialog, sent: () => calls.find((c) => c.key === "PATCH /api/clusters/clusters/web")?.body, user };
 }
 
+describe("the nodes named as out of reach", () => {
+  it("say which certificate is not trusted apart from which node is silent", () => {
+    const nodes = [
+      { node: "pve2", fault: "dial tcp: i/o timeout" },
+      { node: "pve3", fault: "HTTP 596: certificate verify failed" },
+      { node: "pve4", fault: "HTTP 595: No route to host" },
+    ];
+    expect(silentNodes(nodes)).toBe("pve2, pve4 not answering, pve3 certificate not trusted");
+  });
+});
+
 describe("a cluster's placement", () => {
   it("keeps the nodes it has, those the user cannot see too, and saves only a change", async () => {
     const { dialog, sent, user } = await openPlacement();
@@ -68,10 +80,10 @@ describe("a cluster's placement", () => {
     expect(within(dialog).queryByText("Placement")).toBeNull();
     expect(within(dialog).getByLabelText(/^pve9 \(not shown to you\)$/u)).toBeChecked();
     expect(within(dialog).getByLabelText(/^pve2 \(offline\)$/u)).not.toBeChecked();
-    expect(within(dialog).getByLabelText(/^pve3 \(not answering\)$/u)).not.toBeChecked();
+    expect(within(dialog).getByLabelText(/^pve3 \(certificate not trusted\)$/u)).not.toBeChecked();
     // A node that is down cannot be newly chosen.
     expect(within(dialog).getByLabelText(/^pve2 \(offline\)$/u)).toBeDisabled();
-    expect(within(dialog).getByLabelText(/^pve3 \(not answering\)$/u)).toBeDisabled();
+    expect(within(dialog).getByLabelText(/^pve3 \(certificate not trusted\)$/u)).toBeDisabled();
     expect(
       within(dialog).getByTitle(
         "HTTP 596: certificate verify failed. Run pvecm updatecerts --force && systemctl restart pveproxy on pve3.",

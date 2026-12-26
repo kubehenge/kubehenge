@@ -131,6 +131,13 @@ export function ManagementBackups({
         <h3>Management cluster etcd</h3>
         <BackupWarning
           backups={b}
+          setUp={
+            offersSetUp(b) ? (
+              <button type="button" className="primary" onClick={() => setEditing(true)}>
+                Set up backups
+              </button>
+            ) : undefined
+          }
           onChanged={() => {
             void reload();
           }}
@@ -265,6 +272,9 @@ export function VolumeBox({
   );
 }
 
+// offersSetUp is whether backups are off and have a target to go to.
+const offersSetUp = (b: Backups): boolean => b.settings === undefined && b.targets.length > 0;
+
 function NotSetUp({ backups: b, onSetUp }: { backups: Backups; onSetUp: () => void }): JSX.Element {
   const state = <Status state={b.volume === undefined ? "warning" : "idle"} text="Off" />;
   if (b.targets.length === 0) {
@@ -275,12 +285,16 @@ function NotSetUp({ backups: b, onSetUp }: { backups: Backups; onSetUp: () => vo
       </>
     );
   }
+  // The warning above holds the button while it shows.
+  const warned = b.warning !== undefined && b.warning.dismissal === undefined;
   return (
     <div className="state-row">
       {state}
-      <button type="button" className="primary" onClick={onSetUp}>
-        Set up
-      </button>
+      {!warned && (
+        <button type="button" className="primary" onClick={onSetUp}>
+          Set up
+        </button>
+      )}
     </div>
   );
 }

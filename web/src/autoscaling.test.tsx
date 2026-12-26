@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 
 import { App } from "./App";
 import { poolChange, poolEntry, poolProblems, roomFor, roomWarning, scaledCluster } from "./Autoscaling";
-import { applyStaged, fakeServer } from "./fake-server";
+import { acceptBox, applyStaged, fakeServer } from "./fake-server";
 import { managementEndpointAnnotation } from "./Placement";
 import type { Cluster, ClusterClass, PveNode, WorkerPool } from "./types";
 
@@ -135,7 +135,7 @@ describe("the Scale dialog", () => {
     const review = within(screen.getByRole("dialog", { name: "Review plan" }));
     await expect(review.findByText("None left")).resolves.toBeInTheDocument();
     expect(review.getByRole("button", { name: "Apply" })).toBeDisabled();
-    await user.click(review.getByLabelText("Accept the risks"));
+    await user.click(review.getByLabelText(acceptBox));
     expect(review.getByRole("button", { name: "Apply" })).toBeEnabled();
   });
 

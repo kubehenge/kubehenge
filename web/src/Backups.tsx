@@ -158,13 +158,16 @@ export function classTargets(c: ClusterClass | undefined): OfferedTarget[] {
   });
 }
 
-/** targetText says where a target keeps the backups. */
-export function targetText(t: OfferedTarget): string {
+/** targetPlace names a target's bucket and where it is. */
+export function targetPlace(t: OfferedTarget): string {
   if (!filled(t.endpoint)) {
-    return `bucket ${t.bucket} in AWS S3`;
+    return `${t.bucket} in AWS S3`;
   }
-  return `bucket ${t.bucket} at ${URL.canParse(t.endpoint) ? new URL(t.endpoint).host : t.endpoint}`;
+  return `${t.bucket} at ${URL.canParse(t.endpoint) ? new URL(t.endpoint).host : t.endpoint}`;
 }
+
+/** targetText says where a target keeps the backups. */
+export const targetText = (t: OfferedTarget): string => `bucket ${targetPlace(t)}`;
 
 /**
  * useClassTargets reads the targets an existing cluster's class offers, undefined until known, with

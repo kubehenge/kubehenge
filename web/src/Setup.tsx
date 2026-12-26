@@ -54,7 +54,7 @@ import {
   type Family,
   type FamilyChoice,
 } from "./network";
-import { unreachable, unreachableProblem, useProxmoxNodes } from "./offline-nodes";
+import { silentNodes, unreachable, unreachableProblem, useProxmoxNodes } from "./offline-nodes";
 import { OIDCProviders, cleanProviders, oidcProblems } from "./OIDCProviders";
 import { certificateBundleProblem, sentence } from "./pem";
 import { nodeFault, nodeNote } from "./Placement";
@@ -1842,7 +1842,7 @@ function ManagedSummary({
   const applyWhy = applyBlock?.why;
   const groups = summaryGroups(s, undefined);
   const cut = (useProxmoxNodes() ?? []).filter((n) => s.nodes.includes(n.node) && unreachable(n));
-  const nodeWhy = cut.length === 0 ? undefined : `${cut.map((n) => n.node).join(", ")} not answering`;
+  const nodeWhy = cut.length === 0 ? undefined : silentNodes(cut);
   const againWhy = applyWhy ?? nodeWhy;
   return (
     <section className="panel">
@@ -4103,7 +4103,7 @@ function setupFields({
           </fieldset>
         )}
         <Faults
-          label="Nodes not answering"
+          label="Node faults"
           problems={nodes
             .filter((n) => unreachable(n) && more.nodeFaults[n.node] === undefined)
             .map((n) => unreachableProblem(n.node, n.fault ?? ""))}

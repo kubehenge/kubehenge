@@ -94,7 +94,7 @@ describe("the management cluster's health", () => {
     expect(screen.queryByText("Reachable")).not.toBeInTheDocument();
     fix();
     const item = within(screen.getByRole("list", { name: "Problems" })).getByRole("listitem");
-    expect(item).toHaveTextContent("pve2 not answering");
+    expect(item).toHaveTextContent("pve2 certificate not trusted");
     expect(item).toHaveTextContent("Proxmox VE cannot verify its certificate.");
     // The command is on a line of its own, to copy.
     expect(within(item).getByText("pvecm updatecerts --force && systemctl restart pveproxy").tagName).toBe("CODE");
@@ -383,7 +383,7 @@ describe("the management cluster's health", () => {
       },
     });
     render(<FleetFaults />);
-    await expect(screen.findByText("2 problems")).resolves.toBeInTheDocument();
+    await expect(screen.findByText(/ and 1 more$/u)).resolves.toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Management cluster" })).toBeInTheDocument();
     expect(screen.queryByRole("list")).not.toBeInTheDocument();
   });

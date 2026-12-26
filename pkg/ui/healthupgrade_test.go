@@ -18,7 +18,7 @@ func TestHealthWarnsOfANodeThatIsNotReachableUntilItAnswers(t *testing.T) {
 	}}}}
 	var a attention
 	watchAttention(c, &a)
-	if len(a) != 1 || a[0].Severity != severityError || a[0].What != "pve3 not answering" ||
+	if len(a) != 1 || a[0].Severity != severityError || a[0].What != "pve3 certificate not trusted" ||
 		a[0].Message != "Proxmox VE cannot verify its certificate." ||
 		strings.Contains(a[0].Message, "`") || a[0].Command != notReachableCommand || !strings.Contains(a[0].Docs, "#a-node-is-online-but-not-reachable") {
 		t.Fatalf("rows %+v, want one warning naming the node, its 596 and the fix", a)

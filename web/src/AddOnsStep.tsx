@@ -8,6 +8,7 @@ import {
   backupKeys,
   backupsHint,
   classTargets,
+  targetPlace,
   noTargets,
   type OfferedTarget,
 } from "./Backups";
@@ -255,7 +256,7 @@ function AccessKey({
   const own = form.storeBackupKey && canTrust !== false;
   return (
     <fieldset className="group">
-      <legend>Access key</legend>
+      <legend>{target === undefined ? "Access key" : `Access key for ${targetPlace(target)}`}</legend>
       {/* One line: what happens while no key exists, else where the key is limited to. */}
       {canTrust === false ? (
         <p className="hint">Storing it needs Sys.Modify on the workload pool</p>
@@ -306,9 +307,13 @@ function EtcdSnapshotsChoice({
         Take etcd snapshots
       </label>
       <Info about="etcd snapshots">{etcdSnapshotsInfo}</Info>
-      {form.etcdSnapshots && snapshotsWait(form, cls) && (
-        <Status state="warning" text={backupsWait(form, cls) ? "Uses the key above" : keyWaitText} />
-      )}
+      {form.etcdSnapshots &&
+        snapshotsWait(form, cls) &&
+        (backupsWait(form, cls) ? (
+          <p className="hint">Uses the key above</p>
+        ) : (
+          <Status state="warning" text={keyWaitText} />
+        ))}
       {form.etcdSnapshots && (
         <>
           {!backupsChosen(form, cls) && toTarget(form.etcdFields.target) && (
