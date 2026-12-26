@@ -987,15 +987,15 @@ func reportSchema() map[string]any {
 
 func (s *server) getRequest(ctx context.Context, g *assist.Grant, args arguments) *sdk.CallToolResult {
 	r, err := s.Requests.Get(ctx, g, args.text("id"), getWait)
-	return s.requestResult(g, &r, err)
+	return requestResult(g, &r, err)
 }
 
 func (s *server) withdrawRequest(ctx context.Context, g *assist.Grant, args arguments) *sdk.CallToolResult {
 	r, err := s.Requests.Withdraw(ctx, g, args.text("id"))
-	return s.requestResult(g, &r, err)
+	return requestResult(g, &r, err)
 }
 
-func (s *server) requestResult(g *assist.Grant, r *Request, err error) *sdk.CallToolResult {
+func requestResult(g *assist.Grant, r *Request, err error) *sdk.CallToolResult {
 	switch {
 	case errors.Is(err, ErrNoRequest):
 		return failed(codeNotFound, "No such request", "Check the id")
