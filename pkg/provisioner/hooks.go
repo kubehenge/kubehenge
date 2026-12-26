@@ -102,8 +102,6 @@ type Hooks struct {
 	// Releases has RKE2 and k3s nodes install their release from files checked against its pins,
 	// and the validator refuses a release it does not pin.
 	Releases *ReleaseChecksums
-	// DatastoreAllocate is what lets a cluster hold Datastore.Allocate on its storage.
-	DatastoreAllocate DatastoreAllocate
 	// Client moves a cluster's node image time before an upgrade.
 	Client client.Client
 	// Soak is how long a template build waits before clusters are offered it.
@@ -209,7 +207,7 @@ func (h *Hooks) BeforeClusterDelete(ctx context.Context, req *runtimehooksv1.Bef
 // refuses a cluster on a node OS Kubehenge builds no templates of, or one no Proxmox VE node it may
 // use has the CPU for, one whose machines would clone from a template on a node that is down, a cluster whose pod or service range overlaps its nodes' network, load-balancer
 // addresses that clash with that network or another cluster's, logs without monitoring, backups
-// Velero cannot take, Datastore.Allocate on a storage that is not the cluster's alone, volume
+// Velero cannot take, volume
 // snapshots where they cannot be taken, and Sys.Audit on / where no cluster may hold it.
 func (h *Hooks) BeforeClusterCreate(ctx context.Context, req *runtimehooksv1.BeforeClusterCreateRequest, resp *runtimehooksv1.BeforeClusterCreateResponse) {
 	resp.Status = runtimehooksv1.ResponseStatusSuccess
@@ -317,7 +315,6 @@ func (h *Hooks) refusal(ctx context.Context, cluster *clusterv1.Cluster, class *
 		func() error { return checkLogs(cluster) },
 		func() error { return checkBackups(nil, cluster, class) },
 		func() error { return checkBackupSources(ctx, h.Reader, nil, cluster) },
-		func() error { return h.checkDatastoreAllocate(ctx, cluster, class) },
 		func() error { return h.checkVolumeSnapshots(cluster, class) },
 		func() error { return h.checkSysAudit(cluster) },
 		func() error { return checkTalos(nil, cluster) },

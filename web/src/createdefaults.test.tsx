@@ -86,7 +86,6 @@ const storage = (type: string): Storage => ({
   total: 2 ** 40,
   avail: 610 * 2 ** 30,
   usable: true,
-  allocatable: false,
   shared: false,
   type,
 });

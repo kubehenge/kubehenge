@@ -1,32 +1,32 @@
 diff --git a/cmd/controller/main.go b/cmd/controller/main.go
-index e9588ff..a6f5094 100644
+index 2ba74a4..0736839 100644
 --- a/cmd/controller/main.go
 +++ b/cmd/controller/main.go
 @@ -133,6 +133,8 @@ func main() {
  		klog.FlushAndExit(klog.ExitFlushTimeout, 1)
  	}
-
+ 
 +	go controllerService.KeepProtection(context.Background())
 +
  	proto.RegisterControllerServer(srv, controllerService)
  	proto.RegisterIdentityServer(srv, identityService)
-
+ 
 diff --git a/pkg/csi/controller.go b/pkg/csi/controller.go
-index f56f8eb..38bf359 100644
+index 608bb17..79de001 100644
 --- a/pkg/csi/controller.go
 +++ b/pkg/csi/controller.go
-@@ -78,6 +78,7 @@ type ControllerService struct {
-
+@@ -81,6 +81,7 @@ type ControllerService struct {
+ 
  	storageCapacity *cache.Cache
  	vmLocks         *VMLocks
 +	lifted          *liftedVMs
  }
-
+ 
  // NewControllerService returns a new controller service
-@@ -110,6 +111,10 @@ func (d *ControllerService) Init() {
+@@ -120,6 +121,10 @@ func (d *ControllerService) Init() {
  		d.vmLocks = NewVMLocks()
  	}
-
+ 
 +	if d.lifted == nil {
 +		d.lifted = &liftedVMs{}
 +	}
@@ -34,21 +34,21 @@ index f56f8eb..38bf359 100644
  	if d.storageCapacity == nil {
  		d.storageCapacity = cache.New(time.Minute, 5*time.Minute)
  	}
-@@ -661,7 +666,7 @@ func (d *ControllerService) ControllerUnpublishVolume(ctx context.Context, reque
+@@ -711,7 +716,7 @@ func (d *ControllerService) ControllerUnpublishVolume(ctx context.Context, reque
  	defer d.vmLocks.Unlock(n.GetNodeName())
-
+ 
  	mc := metrics.NewMetricContext("detachVolume")
 -	if err := detachVolume(ctx, cl, id, vol); mc.ObserveRequest(err) != nil {
 +	if err := detachVolume(ctx, cl, id, vol, d.lifted); mc.ObserveRequest(err) != nil {
  		klog.ErrorS(err, "ControllerUnpublishVolume: failed to detach volume", "cluster", vol.Cluster(), "volumeID", vol.VolumeID(), "vmID", id)
-
+ 
  		return nil, status.Error(codes.Internal, err.Error())
 diff --git a/pkg/csi/protection.go b/pkg/csi/protection.go
 new file mode 100644
-index 0000000..9cb137e
+index 0000000..db2b265
 --- /dev/null
 +++ b/pkg/csi/protection.go
-@@ -0,0 +1,311 @@
+@@ -0,0 +1,318 @@
 +/*
 +Copyright 2023 The Kubernetes Authors.
 +
@@ -77,9 +77,11 @@ index 0000000..9cb137e
 +	"sync"
 +	"time"
 +
-+	proxmox "github.com/luthermonson/go-proxmox"
-+
-+	goproxmox "github.com/sergelogvinov/go-proxmox"
++	proxmoxrest "github.com/sergelogvinov/go-proxmox-rest"
++	pxcluster "github.com/sergelogvinov/go-proxmox-rest/cluster"
++	"github.com/sergelogvinov/go-proxmox-rest/nodes/qemu"
++	"github.com/sergelogvinov/go-proxmox-rest/nodes/tasks"
++	toolsproxmox "github.com/sergelogvinov/proxmox-csi-plugin/pkg/tools/proxmox"
 +
 +	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 +	"k8s.io/klog/v2"
@@ -104,7 +106,7 @@ index 0000000..9cb137e
 +var protectAgainWait = 3 * time.Second
 +
 +type liftedVM struct {
-+	cl *goproxmox.APIClient
++	cl *proxmoxrest.Client
 +	id int
 +}
 +
@@ -133,34 +135,45 @@ index 0000000..9cb137e
 +	delete(l.vms, vm)
 +}
 +
-+// withoutProtection lifts the protection of vm, runs do and sets the protection again on every
++// withoutProtection lifts the protection of VM vmID, runs do and sets the protection again on every
 +// path, a failed lift included, since the lift may have taken effect without its answer arriving.
-+func (l *liftedVMs) withoutProtection(ctx context.Context, cl *goproxmox.APIClient, vm *proxmox.VirtualMachine, do func() error) error {
-+	id := liftedVM{cl: cl, id: int(vm.VMID)}
++// It reads the configuration itself, for a digest no earlier change of the detach has moved on.
++func (l *liftedVMs) withoutProtection(ctx context.Context, cl *proxmoxrest.Client, node string, vmID int, do func() error) error {
++	id := liftedVM{cl: cl, id: vmID}
 +	l.add(id)
 +	defer l.remove(id)
-+	defer protectAgain(ctx, cl, id.id)
++	defer protectAgain(ctx, cl, vmID)
 +
-+	klog.InfoS("Lifting the VM's protection to detach a volume", "vmID", id.id)
++	klog.InfoS("Lifting the VM's protection to detach a volume", "vmID", vmID)
 +
-+	task, err := vm.Config(ctx,
-+		proxmox.VirtualMachineOption{Name: "protection", Value: 0},
-+		proxmox.VirtualMachineOption{Name: "description", Value: withMarker(vm.VirtualMachineConfig.Description)},
-+		proxmox.VirtualMachineOption{Name: "digest", Value: vm.VirtualMachineConfig.Digest},
-+	)
++	cfg, err := toolsproxmox.GetVMCurrentConfig(ctx, cl, node, vmID)
 +	if err == nil {
-+		err = waitConfigTask(ctx, task, "unable to lift the VM's protection")
++		err = updateConfig(ctx, cl, node, vmID, &qemu.Config{
++			Protection:  new(false),
++			Description: withMarker(cfg.Description),
++			Digest:      cfg.Digest,
++		})
 +	}
 +
 +	if err != nil {
-+		return fmt.Errorf("unable to lift the protection of VM %d to detach the disk: %w", id.id, err)
++		return fmt.Errorf("unable to lift the protection of VM %d to detach the disk: %w", vmID, err)
 +	}
 +
 +	return do()
 +}
 +
++// updateConfig changes the configuration of VM vmID and waits for its task, if it starts one.
++func updateConfig(ctx context.Context, cl *proxmoxrest.Client, node string, vmID int, cfg *qemu.Config) error {
++	task, err := cl.Nodes(node).Qemu().UpdateConfigAsync(ctx, vmID, cfg)
++	if err != nil {
++		return err
++	}
++
++	return task.Wait(ctx, &tasks.WaitOptions{Timeout: 5 * time.Minute})
++}
++
 +// protectAgain sets the protection of VM id again, retrying, and logs an error when it stays off.
-+func protectAgain(ctx context.Context, cl *goproxmox.APIClient, id int) {
++func protectAgain(ctx context.Context, cl *proxmoxrest.Client, id int) {
 +	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), protectAgainTimeout)
 +	defer cancel()
 +
@@ -189,37 +202,32 @@ index 0000000..9cb137e
 +// restoreProtection sets the protection of VM id again and takes the marker off, if it carries
 +// the marker. It reports whether it did. A VM that is gone, or unprotected without the marker, is
 +// left as it is.
-+func restoreProtection(ctx context.Context, cl *goproxmox.APIClient, id int) (bool, error) {
-+	vm, err := cl.GetVMConfig(ctx, id)
++func restoreProtection(ctx context.Context, cl *proxmoxrest.Client, id int) (bool, error) {
++	node, err := findVMNode(ctx, cl, id)
 +	if err != nil {
-+		if errors.Is(err, goproxmox.ErrVirtualMachineNotFound) {
++		if errors.Is(err, errVirtualMachineNotFound) {
 +			return false, nil
 +		}
 +
 +		return false, fmt.Errorf("failed to get vm config: %w", err)
 +	}
 +
-+	description, marked := withoutMarker(vm.VirtualMachineConfig.Description)
++	cfg, err := toolsproxmox.GetVMCurrentConfig(ctx, cl, node, id)
++	if err != nil {
++		return false, fmt.Errorf("failed to get vm config: %w", err)
++	}
++
++	description, marked := withoutMarker(cfg.Description)
 +	if !marked {
 +		return false, nil
 +	}
 +
-+	options := []proxmox.VirtualMachineOption{
-+		{Name: "protection", Value: 1},
-+		{Name: "digest", Value: vm.VirtualMachineConfig.Digest},
-+	}
++	update := &qemu.Config{Protection: new(true), Description: description, Digest: cfg.Digest}
 +	if description == "" {
-+		options = append(options, proxmox.VirtualMachineOption{Name: "delete", Value: "description"})
-+	} else {
-+		options = append(options, proxmox.VirtualMachineOption{Name: "description", Value: description})
++		update.Delete = []string{"description"}
 +	}
 +
-+	task, err := vm.Config(ctx, options...)
-+	if err == nil {
-+		err = waitConfigTask(ctx, task, "unable to set the VM's protection")
-+	}
-+
-+	if err != nil {
++	if err := updateConfig(ctx, cl, node, id, update); err != nil {
 +		return false, fmt.Errorf("unable to set the protection of VM %d again: %w", id, err)
 +	}
 +
@@ -246,20 +254,19 @@ index 0000000..9cb137e
 +
 +// protectMarked sets protection again on every VM of cl that carries the marker, except those a
 +// detach is working on now.
-+func (l *liftedVMs) protectMarked(ctx context.Context, cl *goproxmox.APIClient) error {
-+	vms, err := cl.GetVMsByFilter(ctx)
++func (l *liftedVMs) protectMarked(ctx context.Context, cl *proxmoxrest.Client) error {
++	vms, err := cl.Cluster().Resources().List(ctx, pxcluster.ListFilter{
++		Type:      pxcluster.ResourceTypeVM,
++		GuestType: guestTypeQemu,
++	})
 +	if err != nil {
-+		if errors.Is(err, goproxmox.ErrVirtualMachineNotFound) {
-+			return nil
-+		}
-+
 +		return fmt.Errorf("failed to list VMs: %w", err)
 +	}
 +
 +	var errs []error
 +
 +	for _, r := range vms {
-+		if err := l.protectUnlessLifted(ctx, liftedVM{cl: cl, id: int(r.VMID)}); err != nil {
++		if err := l.protectUnlessLifted(ctx, liftedVM{cl: cl, id: r.VMID}); err != nil {
 +			errs = append(errs, err)
 +		}
 +	}
@@ -323,8 +330,8 @@ index 0000000..9cb137e
 +		return
 +	}
 +
-+	for _, region := range d.pxpool.GetRegions() {
-+		cl, err := d.pxpool.GetProxmoxCluster(region)
++	for _, region := range d.pxpool.List() {
++		cl, err := d.pxpool.Get(region)
 +		if err == nil {
 +			err = d.lifted.protectMarked(ctx, cl)
 +		}
@@ -362,10 +369,10 @@ index 0000000..9cb137e
 +}
 diff --git a/pkg/csi/protection_test.go b/pkg/csi/protection_test.go
 new file mode 100644
-index 0000000..dd2b5f7
+index 0000000..d8f9e12
 --- /dev/null
 +++ b/pkg/csi/protection_test.go
-@@ -0,0 +1,423 @@
+@@ -0,0 +1,411 @@
 +/*
 +Copyright 2023 The Kubernetes Authors.
 +
@@ -399,8 +406,8 @@ index 0000000..dd2b5f7
 +	"github.com/stretchr/testify/assert"
 +	"github.com/stretchr/testify/require"
 +
-+	goproxmox "github.com/sergelogvinov/go-proxmox"
-+	pxpool "github.com/sergelogvinov/proxmox-csi-plugin/pkg/proxmoxpool"
++	pxpool "github.com/sergelogvinov/go-proxmox-pool"
++	proxmoxrest "github.com/sergelogvinov/go-proxmox-rest"
 +	volume "github.com/sergelogvinov/proxmox-csi-plugin/pkg/utils/volume"
 +
 +	coordinationv1 "k8s.io/api/coordination/v1"
@@ -442,7 +449,8 @@ index 0000000..dd2b5f7
 +
 +	vm := "/api2/json/nodes/pve/qemu/" + strconv.Itoa(fakeVMID)
 +	fail := func(msg string) {
-+		w.WriteHeader(http.StatusInternalServerError)
++		// Not a 5xx, which the client sends again for a GET or a PUT.
++		w.WriteHeader(http.StatusBadRequest)
 +		_ = json.NewEncoder(w).Encode(map[string]any{"data": nil, "message": msg})
 +	}
 +	reply := func(data any) { _ = json.NewEncoder(w).Encode(map[string]any{"data": data}) }
@@ -450,8 +458,6 @@ index 0000000..dd2b5f7
 +	switch {
 +	case r.Method == http.MethodGet && r.URL.Path == "/api2/json/cluster/resources":
 +		reply([]map[string]any{{"id": "qemu/100", "type": "qemu", "vmid": fakeVMID, "node": "pve", "name": "node-1", "status": "running"}})
-+	case r.Method == http.MethodGet && r.URL.Path == vm+"/status/current":
-+		reply(map[string]any{"vmid": fakeVMID, "name": "node-1", "status": "running"})
 +	case r.Method == http.MethodGet && r.URL.Path == vm+"/config":
 +		config := map[string]any{"digest": strconv.Itoa(f.digest), "protection": f.protection, "scsi0": "local-lvm:vm-100-disk-0"}
 +		if f.description != "" {
@@ -464,33 +470,33 @@ index 0000000..dd2b5f7
 +
 +		reply(config)
 +	case r.Method == http.MethodPost && r.URL.Path == vm+"/config":
-+		var body map[string]any
-+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
++		if err := r.ParseForm(); err != nil {
 +			fail(err.Error())
 +
 +			return
 +		}
 +
-+		f.calls = append(f.calls, "config protection="+toString(body["protection"]))
++		protection := r.Form.Get("protection")
++		f.calls = append(f.calls, "config protection="+protection)
 +
-+		if body["digest"] != strconv.Itoa(f.digest) {
++		if r.Form.Get("digest") != strconv.Itoa(f.digest) {
 +			fail("detected modified configuration - file changed by other user? Try again.")
 +
 +			return
 +		}
 +
-+		if (f.failLift && toString(body["protection"]) == "0") || (f.failProtect && toString(body["protection"]) == "1") {
++		if (f.failLift && protection == "0") || (f.failProtect && protection == "1") {
 +			fail("unable to write the configuration")
 +
 +			return
 +		}
 +
-+		f.protection, _ = strconv.Atoi(toString(body["protection"]))
-+		if d, ok := body["description"].(string); ok {
-+			f.description = d
++		f.protection, _ = strconv.Atoi(protection)
++		if r.Form.Has("description") {
++			f.description = r.Form.Get("description")
 +		}
 +
-+		if body["delete"] == "description" {
++		if r.Form.Get("delete") == "description" {
 +			f.description = ""
 +		}
 +
@@ -521,21 +527,10 @@ index 0000000..dd2b5f7
 +	}
 +}
 +
-+func toString(v any) string {
-+	switch v := v.(type) {
-+	case float64:
-+		return strconv.Itoa(int(v))
-+	case string:
-+		return v
-+	default:
-+		return ""
-+	}
-+}
-+
-+func newFakePVE(t *testing.T, f *fakePVE) *goproxmox.APIClient {
++func newFakePVE(t *testing.T, f *fakePVE) *proxmoxrest.Client {
 +	t.Helper()
 +
-+	cl, err := goproxmox.NewAPIClient(fakePVEURL(t, f))
++	cl, err := proxmoxrest.New(proxmoxrest.ClientConfig{}, proxmoxrest.WithURL(fakePVEURL(t, f)))
 +	require.NoError(t, err)
 +
 +	return cl
@@ -558,7 +553,7 @@ index 0000000..dd2b5f7
 +	}
 +}
 +
-+func detach(t *testing.T, cl *goproxmox.APIClient, lifted *liftedVMs) error {
++func detach(t *testing.T, cl *proxmoxrest.Client, lifted *liftedVMs) error {
 +	t.Helper()
 +
 +	return detachVolume(context.Background(), cl, fakeVMID, volume.NewVolume("region", "pve", "local-lvm", fakeDisk), lifted)
@@ -716,7 +711,7 @@ index 0000000..dd2b5f7
 +		{"proxmox-csi-plugin-controller-new", 1},
 +	} {
 +		f := &fakePVE{description: liftedMarker}
-+		pool, err := pxpool.NewProxmoxPool([]*pxpool.ProxmoxCluster{{URL: fakePVEURL(t, f), Region: "region"}})
++		pool, err := pxpool.NewProxmoxPool([]*pxpool.ClusterConfig{{URL: fakePVEURL(t, f), Region: "region"}})
 +		require.NoError(t, err)
 +
 +		d := &ControllerService{kclient: fake.NewClientset(lease(c.holder)), pxpool: pool, lifted: &liftedVMs{}}
@@ -733,7 +728,7 @@ index 0000000..dd2b5f7
 +	t.Setenv("POD_NAMESPACE", "csi")
 +
 +	f := &fakePVE{description: liftedMarker}
-+	pool, err := pxpool.NewProxmoxPool([]*pxpool.ProxmoxCluster{{URL: fakePVEURL(t, f), Region: "region"}})
++	pool, err := pxpool.NewProxmoxPool([]*pxpool.ClusterConfig{{URL: fakePVEURL(t, f), Region: "region"}})
 +	require.NoError(t, err)
 +
 +	lease := &coordinationv1.Lease{
@@ -790,71 +785,39 @@ index 0000000..dd2b5f7
 +	assert.False(t, marked)
 +}
 diff --git a/pkg/csi/utils.go b/pkg/csi/utils.go
-index 53f5101..581bd7c 100644
+index c1cc754..b5a6fa3 100644
 --- a/pkg/csi/utils.go
 +++ b/pkg/csi/utils.go
-@@ -447,7 +447,9 @@ func attachVolume(ctx context.Context, cl *goproxmox.APIClient, id int, vol *vol
- 	return nil, fmt.Errorf("no free lun found")
+@@ -717,7 +717,9 @@ func attachVolume(ctx context.Context, cl *proxmoxrest.Client, id int, vol *volu
+ 	return nil, fmt.Errorf("no free lun found on vm %d", id)
  }
-
--func detachVolume(ctx context.Context, cl *goproxmox.APIClient, id int, vol *volume.Volume) error {
+ 
+-func detachVolume(ctx context.Context, cl *proxmoxrest.Client, id int, vol *volume.Volume) error {
 +// detachVolume unlinks the volume from VM id. Proxmox VE refuses to remove a drive from a protected
 +// VM, so on one the protection is lifted for the unlink alone and set again (protection.go).
-+func detachVolume(ctx context.Context, cl *goproxmox.APIClient, id int, vol *volume.Volume, lifted *liftedVMs) error {
- 	vm, err := cl.GetVMConfig(ctx, id)
++func detachVolume(ctx context.Context, cl *proxmoxrest.Client, id int, vol *volume.Volume, lifted *liftedVMs) error {
+ 	node, err := findVMNode(ctx, cl, id)
  	if err != nil {
- 		if errors.Is(err, goproxmox.ErrVirtualMachineNotFound) {
-@@ -457,21 +459,40 @@ func detachVolume(ctx context.Context, cl *goproxmox.APIClient, id int, vol *vol
- 		return fmt.Errorf("failed to get vm config: %v", err)
- 	}
-
--	if lun, ok := isVolumeAttached(vm.VirtualMachineConfig, vol.Disk()); ok {
--		task, err := vm.UnlinkDisk(ctx, fmt.Sprintf("%s%d", deviceNamePrefix, lun), false)
--		if err != nil {
+ 		if errors.Is(err, errVirtualMachineNotFound) {
+@@ -743,9 +745,19 @@ func detachVolume(ctx context.Context, cl *proxmoxrest.Client, id int, vol *volu
+ 	if lun, ok := toolsproxmox.VolumeLun(cfgs.Current, vol.Disk()); ok {
+ 		device := deviceNamePrefix + strconv.Itoa(lun)
+ 
+-		if err := cl.Nodes(node).Qemu().Unlink(ctx, id, &qemu.UnlinkOptions{IDList: []string{device}}); err != nil {
 -			return fmt.Errorf("failed to unlink disk: %v", err)
--		}
-+	lun, ok := isVolumeAttached(vm.VirtualMachineConfig, vol.Disk())
-+	if !ok {
-+		return nil
-+	}
-
--		if task != nil {
--			if err := task.WaitFor(ctx, 5*60); err != nil {
--				return fmt.Errorf("unable to detach virtual machine disk: %w", err)
--			}
-+	unlink := func() error { return unlinkDisk(ctx, vm, fmt.Sprintf("%s%d", deviceNamePrefix, lun)) }
-+	if vm.VirtualMachineConfig.Protection == 0 {
-+		return unlink()
-+	}
-
--			if task.IsFailed {
--				return fmt.Errorf("unable to detach virtual machine disk: %s", task.ExitStatus)
--			}
--		}
-+	return lifted.withoutProtection(ctx, cl, vm, unlink)
-+}
++		unlink := func() error {
++			if err := cl.Nodes(node).Qemu().Unlink(ctx, id, &qemu.UnlinkOptions{IDList: []string{device}}); err != nil {
++				return fmt.Errorf("failed to unlink disk: %v", err)
++			}
 +
-+func unlinkDisk(ctx context.Context, vm *proxmox.VirtualMachine, device string) error {
-+	task, err := vm.UnlinkDisk(ctx, device, false)
-+	if err != nil {
-+		return fmt.Errorf("failed to unlink disk: %v", err)
-+	}
++			return nil
+ 		}
 +
-+	return waitConfigTask(ctx, task, "unable to detach virtual machine disk")
-+}
++		if protected := cfgs.Current.Protection; protected == nil || !*protected {
++			return unlink()
++		}
 +
-+// waitConfigTask waits for a configuration task, which a synchronous change leaves nil.
-+func waitConfigTask(ctx context.Context, task *proxmox.Task, what string) error {
-+	if task == nil {
-+		return nil
-+	}
-+
-+	if err := task.WaitFor(ctx, 5*60); err != nil {
-+		return fmt.Errorf("%s: %w", what, err)
-+	}
-+
-+	if task.IsFailed {
-+		return fmt.Errorf("%s: %s", what, task.ExitStatus)
++		return lifted.withoutProtection(ctx, cl, node, id, unlink)
  	}
-
+ 
  	return nil

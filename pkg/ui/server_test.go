@@ -1539,7 +1539,6 @@ func TestCreateChecksProxmoxPrivileges(t *testing.T) {
 		// The grant on localnetwork does not cover a VNet of that name in another zone.
 		"vnet":    {"dev@pve", strings.Replace(createBody, `"bridge":"vmbr0"`, `"bridge":"tenants"`, 1)},
 		"rancher": {"dev@pve", strings.Replace(createBody, `"storage":`, `"rancher":{"install":true,"hostname":"rancher.example"},"storage":`, 1)},
-		"csi":     {"dev@pve", strings.Replace(createBody, `"storage":`, `"csi":{"datastoreAllocate":true},"storage":`, 1)},
 		"viewer":  {"viewer@pve", createBody},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -1944,40 +1943,6 @@ func TestChangeSetsTheHostOutageGrace(t *testing.T) {
 	if v := string(variableValue(got, "hostOutageGraceMinutes")); v != "45" {
 		t.Fatalf("hostOutageGraceMinutes = %s", v)
 	}
-}
-
-// Datastore.Allocate on a cluster's storage takes the user's own, there.
-func TestDatastoreAllocateNeedsTheUsersOwn(t *testing.T) {
-	t.Parallel()
-	c := cluster("default", "one")
-	h := newHarness(t, c)
-	b := h.browser()
-	b.signIn("dev@pve")
-	switchOn := func() *httptest.ResponseRecorder {
-		return b.do("PATCH", "/api/clusters/default/one", `{"variables":{"csi":{"datastoreAllocate":true}}}`)
-	}
-	expect(t, switchOn(), http.StatusForbidden)
-	h.accounts.mu.Lock()
-	h.accounts.grants["dev@pve"]["/storage/local-lvm"] = []string{"Datastore.AllocateSpace", "Datastore.Allocate"}
-	h.accounts.mu.Unlock()
-	expect(t, switchOn(), http.StatusOK)
-	got := &clusterv1.Cluster{}
-	if err := h.kube.Get(t.Context(), client.ObjectKeyFromObject(c), got); err != nil {
-		t.Fatal(err)
-	}
-	if v := string(variableValue(got, "csi")); v != `{"datastoreAllocate":true}` {
-		t.Fatalf("csi = %s", v)
-	}
-
-	rec := b.do("GET", "/api/proxmox/storages", "")
-	var storages []storageView
-	if err := json.Unmarshal(rec.Body.Bytes(), &storages); err != nil || !storages[0].Allocatable || storages[1].Allocatable || storages[2].Allocatable {
-		t.Fatalf("storages = %s", rec.Body)
-	}
-	created := strings.Replace(createBody, `"storage":`, `"csi":{"datastoreAllocate":true},"storage":`, 1)
-	expect(t, b.do("POST", "/api/clusters", created), http.StatusCreated)
-	noStorage := strings.Replace(created, `"storage":"local-lvm",`, ``, 1)
-	expect(t, b.do("POST", "/api/clusters", strings.Replace(noStorage, `"web"`, `"bare"`, 1)), http.StatusUnprocessableEntity)
 }
 
 // Sys.Audit on / for a cluster's token reads only the Proxmox VE cluster's configuration, so the HA

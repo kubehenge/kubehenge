@@ -51,7 +51,6 @@ describe("the machines step and what the cluster could never fit", () => {
     avail: 610 * gib,
     total: 900 * gib,
     usable: true,
-    allocatable: true,
   };
   const sized = { ...form, storage: "local-lvm" };
 

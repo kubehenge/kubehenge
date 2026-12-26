@@ -12,9 +12,7 @@ import {
   classStorages,
   createRoom,
   spreadOver,
-  csiOffer,
   capacityProblems,
-  csiProblems,
   fieldProblems,
   snapshotsOffer,
   snapshotsProblems,
@@ -575,7 +573,6 @@ export function CreateCluster({
   const typed = useFreeAddresses(probeOn, 0, addressesOf(entered));
   const form = withFreeAddresses(chosen, free, (k) => touched.has(k));
   const haOffered = offersHA(cls, usableStorages, form.storage);
-  const csi = csiOffer({ cls, storages: usableStorages, storage: form.storage, clusters });
   const snapshots = snapshotsOffer(cls, form.storage);
   const haGroups = offersHAGroups(cls);
 
@@ -631,7 +628,7 @@ export function CreateCluster({
   // Confirm leads with what differs from the defaults: what the user set, or copied, and the addresses.
   const confirmRows = confirmRowsOf(
     { form, cls, touched },
-    { ha: haOffered, csi: csi.offered, snapshots: snapshots.offered, haGroups, datacenterFirewall },
+    { ha: haOffered, snapshots: snapshots.offered, haGroups, datacenterFirewall },
   );
   const previous = steps[index - 1];
   const following = steps[index + 1];
@@ -644,7 +641,6 @@ export function CreateCluster({
       online: nodes.filter((x) => x.online).map((x) => x.node),
     }),
     ...capacityProblems(step, form, { nodes, storages: usableStorages }),
-    ...csiProblems(step, form, csi),
     ...snapshotsProblems(step, form, snapshots),
   };
   const open = Object.values(byField);
@@ -840,7 +836,6 @@ export function CreateCluster({
                 usableStorages={usableStorages}
                 placed={variable(cls, "allowedNodes") !== undefined}
                 haOffered={haOffered}
-                csi={csi}
                 snapshots={snapshots}
                 haGroups={haGroups}
                 nodes={nodes}

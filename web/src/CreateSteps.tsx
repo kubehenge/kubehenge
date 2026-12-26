@@ -24,12 +24,11 @@ import {
   maxClusterName,
   maxNamespaceName,
   newNamespaceChoice,
-  csiProblems,
   snapshotsProblems,
   type FieldKey,
   type Form,
 } from "./create-form";
-import { CSIField, SnapshotsField } from "./CsiPlugin";
+import { SnapshotsField } from "./CsiPlugin";
 import { maxEtcdQuotaGiB, minEtcdQuotaGiB } from "./EtcdSize";
 import { FamiliesField } from "./Families";
 import { FirewallField, type DatacenterFirewallState } from "./Firewall";
@@ -1222,7 +1221,6 @@ type MachinesProps = StepProps & {
   usableStorages: Storage[];
   placed: boolean;
   haOffered: boolean;
-  csi: { offered: boolean; problem: string | undefined };
   snapshots: { offered: boolean; problem: string | undefined };
   haGroups: boolean;
   nodes: PveNode[];
@@ -1256,24 +1254,11 @@ function CreateTimeouts({
 }
 
 function MachinesAdvanced({ props }: { props: MachinesProps }): JSX.Element {
-  const {
-    form,
-    set,
-    shown,
-    cls,
-    usableStorages,
-    haOffered,
-    csi,
-    snapshots,
-    haGroups,
-    attempted = false,
-    refusal,
-  } = props;
+  const { form, set, shown, cls, usableStorages, haOffered, snapshots, haGroups, attempted = false, refusal } = props;
   return (
     <AdvancedGroup
       problem={
         machineAdvancedKeys.some((k) => shown(k) !== undefined) ||
-        csiProblems("Machines", form, csi).datastoreAllocate !== undefined ||
         snapshotsProblems("Machines", form, snapshots).volumeSnapshots !== undefined ||
         refusal !== undefined ||
         (attempted && shown("nodeCustomisation") !== undefined)
@@ -1302,14 +1287,6 @@ function MachinesAdvanced({ props }: { props: MachinesProps }): JSX.Element {
         problem={shown("vmIDRange")}
       />
       {haOffered && <HAField checked={form.proxmoxHA} onChange={(on) => set("proxmoxHA", on)} />}
-      {csi.offered && (
-        <CSIField
-          checked={form.datastoreAllocate}
-          onChange={(on) => set("datastoreAllocate", on)}
-          storage={filled(form.storage) ? form.storage : undefined}
-          problem={csi.problem}
-        />
-      )}
       {snapshots.offered && (
         <SnapshotsField
           checked={form.volumeSnapshots}

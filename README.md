@@ -53,7 +53,7 @@ flowchart TB
             headlamp["Headlamp<br>for every cluster"]
             updater["Updater<br>signed Kubehenge releases"]
         end
-        subgraph management["Management cluster: 1 or 3 Talos VMs"]
+        subgraph management["Management cluster: 1, 3 or 5 Talos VMs"]
             capi["Cluster API and its providers<br>build and replace the VMs"]
             controller["Kubehenge controller<br>add-ons, upgrades, autoscalers"]
         end
@@ -77,7 +77,7 @@ flowchart TB
 | Part | Runs on | What it does | Size |
 | --- | --- | --- | --- |
 | Appliance | One LXC container | Serves the interface and the CLI's API, signs you in with Proxmox VE users, runs Headlamp, creates and upgrades the management cluster, updates itself. | 9 GiB of disk |
-| Management cluster | One or three Talos VMs | Runs Cluster API, its providers and the Kubehenge controller. It creates, scales, upgrades and repairs your clusters, and runs no workloads of yours. | 4 vCPUs, 4 GiB and 32 GB a node |
+| Management cluster | One, three or five Talos VMs | Runs Cluster API, its providers and the Kubehenge controller. It creates, scales, upgrades and repairs your clusters, and runs no workloads of yours. | 4 vCPUs, 4 GiB and 32 GB a node |
 | Your clusters | VMs cloned from node OS templates | Run your workloads, with the Proxmox VE volume and node integration built in and the add-ons you pick. Each has its own Proxmox VE pool, user and token. | Set per cluster |
 | Templates | VM templates on Proxmox VE | The node OS images clusters are cloned from, built by the appliance. | 12 GiB a build |
 

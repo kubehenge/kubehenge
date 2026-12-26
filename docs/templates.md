@@ -209,8 +209,8 @@ The run also builds the kubeadm template of the newest patch release of each min
 The CronJob runs `kubehenge template refresh` with an API token of its own, made for it alone ([install-settings.md](install-settings.md#what-the-template-builds-may-do)). One run at a time holds a Lease. The schedule, Build now and a cluster creator's request therefore never build at once.
 
 ```sh
-kubehenge template refresh --node pve1 --storage shared-storage --import-storage local --pool kubehenge-templates
-kubehenge template refresh --missing kubeadm-v1.36.5-almalinux-10 --missing-only --node pve1
+kubehenge template refresh --node pve1 --storage shared-storage --import-storage local --pool kubehenge-templates --namespace kubehenge-system --class-namespace kubehenge-system
+kubehenge template refresh --missing kubeadm-v1.36.5-almalinux-10 --missing-only --node pve1 --namespace kubehenge-system --class-namespace kubehenge-system
 ```
 
 It reads the clusters from the Kubernetes cluster its kubeconfig or service account names. `--keep` and `--soak` set how many builds stay and how old a build is before clusters move to it.
@@ -243,7 +243,6 @@ A cluster creator's request names a Talos template as `talos-v1.14.5`.
   - On the storages of `--import-storage` and `--iso-storage`: `Datastore.Allocate`, `Datastore.AllocateTemplate` and `Datastore.Audit`.
   - On the storage of `--storage`: `Datastore.AllocateSpace` and `Datastore.Audit`.
   - On `/nodes/<node>` of `--node`: `Sys.AccessNetwork` and `Sys.Audit`.
-  - On `/sdn/zones/localnetwork/<bridge>` of `--bridge`, or `/sdn/zones/<zone>/<vnet>` for a VNet: the role `PVESDNUser`.
   - On `/`, and on `/nodes` propagated: `Sys.Audit`.
 
   A token of a user with the Administrator role on `/`, such as `root@pam`'s in the examples, holds all of them.
