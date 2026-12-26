@@ -11,8 +11,8 @@
     "flows": "playwright test"
   },
   "dependencies": {
-    "@fontsource/atkinson-hyperlegible-next": "5.3.1",
-    "@fontsource/jetbrains-mono": "5.3.1",
+    "@fontsource/atkinson-hyperlegible-next": "6.0.0",
+    "@fontsource/jetbrains-mono": "6.0.0",
     "react": "19.3.1",
     "react-dom": "19.3.1"
   },
@@ -24,12 +24,12 @@
     "@testing-library/user-event": "14.6.15",
     "@types/react": "19.3.4",
     "@types/react-dom": "19.3.0",
-    "@vitejs/plugin-react": "6.3.1",
+    "@vitejs/plugin-react": "6.4.0",
     "axe-core": "4.14.1",
     "happy-dom": "21.0.4",
     "markdownlint-cli2": "0.25.0",
-    "oxfmt": "0.83.0",
-    "oxlint": "1.98.0",
+    "oxfmt": "0.84.0",
+    "oxlint": "1.99.0",
     "oxlint-tsgolint": "7.1.2000",
     "playwright": "1.66.1",
     "stylelint": "17.16.0",
@@ -38,14 +38,14 @@
     "stylelint-order": "9.0.0",
     "stylelint-plugin-logical-css": "2.1.1",
     "typescript": "7.1.2",
-    "vite": "8.4.4",
+    "vite": "8.4.6",
     "vitest": "5.1.2"
   },
   "overrides": {
     "markdownlint-cli2": {
-      "katex": "0.19.1",
-      "markdown-it": "15.1.1",
-      "re2js": "2.11.0",
+      "katex": "0.19.2",
+      "markdown-it": "15.2.1",
+      "re2js": "2.13.1",
       "smol-toml": "1.9.1"
     }
   }

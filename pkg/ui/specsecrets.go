@@ -82,6 +82,9 @@ func (s *Server) createFromSpec(w http.ResponseWriter, r *http.Request, u user) 
 		}
 	}
 	restore, lost := s.openSpecSecrets(secrets, in.Opened)
+	for _, sec := range restore {
+		provisioner.MarkRestored(sec, spec.Name)
+	}
 	if len(lost) > 0 && !in.WithoutSecrets {
 		writeError(w, http.StatusUnprocessableEntity, "cannot restore "+strings.Join(lost, ", ")+". Send withoutSecrets to create the cluster without them")
 		return
