@@ -13,7 +13,7 @@ import {
   type Decision,
   type RequestState,
 } from "./requests-api";
-import { duration, ErrorBox, pollRunning, Said, Status } from "./ui";
+import { duration, ErrorBox, filled, pollRunning, Said, Status } from "./ui";
 
 const states: Record<RequestState, { state: Parameters<typeof Status>[0]["state"]; text: string }> = {
   waiting: { state: "warning", text: "Waiting" },
@@ -65,7 +65,9 @@ function useFollow(id: string, acting: boolean, show: ((q: AssistantRequest) => 
         // The list is read again meanwhile, and says what is wrong.
       }
       if (!gone && again) {
-        timer = window.setTimeout(() => void follow(), pollRunning);
+        timer = window.setTimeout(() => {
+          void follow();
+        }, pollRunning);
       }
     }
     if (acting) {
@@ -101,6 +103,7 @@ export function RequestCard({ q, linked }: { q: AssistantRequest; linked: boolea
   const fleet = useFleet();
   const headingId = useId();
   const open = toDecide(q);
+  // oxlint-disable-next-line react/hook-use-state -- read once as the card opens, and never set
   const [unfolded] = useState(() => open || q.state === "acting" || linked);
   const heading = useHeadingFocus(open, linked);
   const { busy, error, send } = useSend();
@@ -124,7 +127,7 @@ export function RequestCard({ q, linked }: { q: AssistantRequest; linked: boolea
     <article className="panel box request" aria-labelledby={headingId}>
       <h3 id={headingId} ref={heading} tabIndex={-1}>
         {q.title}
-        {q.clusters?.length ? ` on ${q.clusters.join(", ")}` : ""}
+        {q.clusters !== undefined && q.clusters.length > 0 ? ` on ${q.clusters.join(", ")}` : ""}
       </h3>
       <p className="muted">
         {q.assistant}, for {q.person}
@@ -132,22 +135,22 @@ export function RequestCard({ q, linked }: { q: AssistantRequest; linked: boolea
       <output>
         <Status state={states[q.state].state} text={states[q.state].text} />
         {q.state === "unknown" && <p className="warning">Check the cluster first</p>}
-        {q.outcome && (
+        {filled(q.outcome) && (
           <p>
             <Said text={q.outcome} />
           </p>
         )}
       </output>
       {q.state === "delayed" && q.runs !== undefined && <Countdown at={q.runs} />}
-      {q.by && (
+      {filled(q.by) && (
         <p>
           {deciders[q.state] ?? "Approved by"} {q.by}
         </p>
       )}
-      {q.note && <p>Note: {q.note}</p>}
+      {filled(q.note) && <p>Note: {q.note}</p>}
       <details open={unfolded}>
         <summary>Details</summary>
-        {q.reason && (
+        {filled(q.reason) && (
           <figure>
             <figcaption>The assistant&apos;s words</figcaption>
             <blockquote>{q.reason}</blockquote>

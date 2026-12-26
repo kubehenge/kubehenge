@@ -1,15 +1,15 @@
-import { useState, type FormEvent, type JSX } from "react";
+import { useState, type JSX, type SyntheticEvent } from "react";
 
 import { adminPath } from "./admin-views";
 import { GateButton, Reason, Submit } from "./blocked";
 import { clusterPath } from "./cluster-paths";
 import type { AssistantRequest, Decision } from "./requests-api";
-import { Field } from "./ui";
+import { Field, filled } from "./ui";
 
 // Where a person makes a change that needs a secret: the cluster's options, else the management cluster.
 function changePage(q: AssistantRequest): string {
   const [namespace, name] = q.clusters?.[0]?.split("/") ?? [];
-  return namespace && name ? clusterPath(namespace, name, "options") : adminPath("management");
+  return filled(namespace) && filled(name) ? clusterPath(namespace, name, "options") : adminPath("management");
 }
 
 /** RequestDecision approves or refuses a request, with a note for the assistant. */
@@ -28,7 +28,7 @@ export function RequestDecision({
   const [note, setNote] = useState("");
   const wanted = q.needsSecret === true ? undefined : q.confirm;
   const unconfirmed = wanted !== undefined && confirm !== wanted;
-  const submit = (e: FormEvent) => {
+  const submit = (e: SyntheticEvent) => {
     e.preventDefault();
     if (!unconfirmed && q.needsSecret !== true) {
       onApprove({ confirm, note });
@@ -38,13 +38,11 @@ export function RequestDecision({
     <form onSubmit={submit}>
       {wanted !== undefined && (
         <Field label={`Type ${wanted}`}>
-          {(id, aria) => (
-            <input id={id} {...aria} value={confirm} autoComplete="off" onChange={(e) => setConfirm(e.target.value)} />
-          )}
+          {(id) => <input id={id} value={confirm} autoComplete="off" onChange={(e) => setConfirm(e.target.value)} />}
         </Field>
       )}
       <Field label="Note for the assistant">
-        {(id, aria) => <textarea id={id} {...aria} rows={2} value={note} onChange={(e) => setNote(e.target.value)} />}
+        {(id) => <textarea id={id} rows={2} value={note} onChange={(e) => setNote(e.target.value)} />}
       </Field>
       <div className="actions">
         {q.needsSecret === true ? (

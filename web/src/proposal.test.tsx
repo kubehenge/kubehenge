@@ -192,7 +192,7 @@ describe("a chosen Kubernetes version the node OS has no template for", () => {
     const offered = { versions: ["v1.35.4"] };
     const of = { offered, perOS: true, cls: undefined };
     const chosen = { ...newForm(), version: "v1.36.5" };
-    const form = withProposal(chosen, proposalOf("v1.35.4", {}, ""), () => false, of);
+    const form = withProposal(chosen, proposalOf("v1.35.4", {}, ""), { ...of, kept: () => false });
     expect(form.version).toBe("v1.35.4");
   });
 });

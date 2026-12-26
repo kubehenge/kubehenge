@@ -12,7 +12,7 @@ import {
   type Intent,
   type View,
 } from "./cluster-paths";
-import { FleetRail, clusterLabel, ranked, useFleet, useNotAnswering } from "./fleet";
+import { ApprovalsLink, FleetRail, clusterLabel, ranked, useFleet, useNotAnswering } from "./fleet";
 import {
   Palette,
   ShortcutsDialog,
@@ -396,6 +396,7 @@ export function Console({
           headlamp={port}
           settingUp={settingUp}
           path={path}
+          approvals={<ApprovalsLink path={path} />}
           demo={demo}
           runs={runs}
           canManage={canManage}

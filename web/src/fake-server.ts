@@ -127,11 +127,8 @@ const readingOf =
   (routes: Record<string, Route>): Reading =>
   async (path) => {
     const route = routes[`GET ${path}`] ?? Object.entries(routes).find(([k]) => k.startsWith(`GET ${path}?`))?.[1];
-    if (route === undefined) {
-      return undefined;
-    }
-    const answer = await answerOf(route, undefined);
-    return (answer.status ?? httpOK) < httpBadRequest ? answer.body : undefined;
+    const answer = route === undefined ? undefined : await answerOf(route, undefined);
+    return answer !== undefined && (answer.status ?? httpOK) < httpBadRequest ? answer.body : undefined;
   };
 
 const hasGateway = (b: Record<string, unknown>): boolean => Boolean(b["gateway"] ?? b["gateway6"]);
@@ -147,17 +144,18 @@ async function networkOf(
     online.map(async (node) => {
       const at = `/api/proxmox/nodes/${str(node["node"]) ?? ""}`;
       const dns = record(await get(`${at}/dns`));
-      return records(await get(`${at}/bridges`)).map((b) => ({ ...b, dns }) as Record<string, unknown>);
+      return { dns, bridges: records(await get(`${at}/bridges`)) };
     }),
   );
-  const bridges = nodes.flat();
+  const bridges = nodes.flatMap((n) => n.bridges);
   const bridge = given === "" ? chosenBridge(bridges, classBridges(cls)) : given;
   if (bridge === "") {
     return { bridge };
   }
   const named = bridges.filter((b) => b["bridge"] === bridge);
-  const on = record(named.find((b) => hasGateway(b)) ?? named[0]);
-  const resolver = record(on["dns"]);
+  const chosen = named.find((b) => hasGateway(b)) ?? named[0];
+  const on = record(chosen);
+  const resolver = record(nodes.find((n) => n.bridges.some((b) => b === chosen))?.dns);
   const domains = cls?.searchDomains ?? [];
   return {
     bridge,

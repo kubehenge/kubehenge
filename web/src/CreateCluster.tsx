@@ -394,7 +394,7 @@ function useProposal(
   const templates = of.talos?.templates.join() ?? "";
   const { nodeOS } = of;
   const [attempt, setAttempt] = useState(0);
-  const key = [distribution, chosenBridge, namespace, nodeOS, templates, attempt].join(" ");
+  const key = [distribution, chosenBridge, namespace, nodeOS, templates, attempt].join(",");
   const [answer, setAnswer] = useState<{
     key: string;
     distribution: string;
@@ -624,7 +624,8 @@ export function CreateCluster({
   const rancherExists = clusters.some((x) => record(x.variables["rancher"])["install"] === true);
   const formNamespace = chosenNamespace(entered, namespaces);
   const newNamespaceRefusal = useNewNamespaceRefusal(entered, namespaces, refusedNamespace);
-  const filledIn = withProposal(withBridgeNetwork({ ...entered, bridge }, net, kept), proposed.proposal, kept, {
+  const filledIn = withProposal(withBridgeNetwork({ ...entered, bridge }, net, kept), proposed.proposal, {
+    kept,
     offered,
     perOS: kubeadmOS !== undefined,
     cls,

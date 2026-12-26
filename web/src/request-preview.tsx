@@ -1,7 +1,7 @@
 import { Fragment, type JSX } from "react";
 
 import type { Input, Preview, Thing } from "./requests-api";
-import { BreakableText, Status } from "./ui";
+import { BreakableText, filled, Status } from "./ui";
 
 const nameOf = (t: Thing): string => `${t.kind} ${t.name}`;
 
@@ -30,10 +30,10 @@ function Things({
 }
 
 function said({ old, new: next }: { old?: string; new?: string }): string {
-  if (old && next) {
+  if (filled(old) && filled(next)) {
     return `${old} to ${next}`;
   }
-  return next ? `Set to ${next}` : `${old ?? ""} removed`;
+  return filled(next) ? `Set to ${next}` : `${old ?? ""} removed`;
 }
 
 /** RequestInput is every value the assistant wrote, each whole. */
