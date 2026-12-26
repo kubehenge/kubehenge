@@ -87,8 +87,8 @@
         "Run `make capmox-image`, `make helm-addon-image` and `make proxmox-csi-image`. Each refuses the image and names the digest it built. Put those digests into `capmox_build`, `helm_addon_build` and `proxmox_csi_build` in `management-cluster/versions.tf`."
       ]
     },    {
-      "description": "scripts/tools.sh validates the Alloy configuration with the release the chart runs, which a unit test holds them to, so the validator moves with the chart.",
-      "matchDepNames": ["grafana/alloy"],
+      "description": "Releases pinned twice, which unit tests hold equal, so both pins move together: the Alloy that scripts/tools.sh validates with, OpenTofu and Headlamp.",
+      "matchDepNames": ["grafana/alloy", "opentofu/opentofu", "kubernetes-sigs/headlamp", "ghcr.io/headlamp-k8s/headlamp"],
       "groupName": "Bundled add-ons"
     },
     {

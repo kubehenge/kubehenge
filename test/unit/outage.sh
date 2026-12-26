@@ -106,6 +106,12 @@ Error: error waiting for cluster health
 
 context deadline exceeded"
 
+check "a failure of its own after an apply that went on from etcd's 429" test "${etcd}
+429 Too Many Requests
+
+Apply complete! Resources: 12 added, 0 changed, 0 destroyed.
+FAIL: the cluster lost its data"
+
 rm -f "${log}"
 code=0
 sh "${outage}" "${log}" > /dev/null || code=$?

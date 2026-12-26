@@ -3,8 +3,8 @@
 # log, which is where OpenTofu and Helm end, shows a 5xx or "service unavailable" from a registry
 # or a download host. So does an image pull that timed out reaching one of the big registries, as
 # the cluster events in the log show it. So does Talos's etcd left Failed on an image pull that a
-# registry answered with 429 or 5xx, or that timed out. Nothing else counts, whatever the rest of
-# the log holds.
+# registry answered with 429 or 5xx, or that timed out, unless the apply completed or a test failed
+# after it. Nothing else counts, whatever the rest of the log holds.
 #
 #   test/e2e/ci/outage.sh <test log>
 #
@@ -27,8 +27,9 @@ fi
 # the first blank one.
 refused='(429|5[0-9]{2}) (too many requests|internal server error|bad gateway|service unavailable|gateway time-?out)'
 refused="${refused}|status( code)?:? (429|5[0-9]{2})|i/o timeout|TLS handshake timeout"
-etcd=$(awk '/service "etcd" not in/ { on = 1 } on && /^[[:space:]]*$/ { exit }
-    on { sub(/^[[:space:]]+/, ""); printf "%s ", $0 }' "${log}")
+etcd=$(awk '/Apply complete!|^FAIL/ { text = ""; on = 0 } /service "etcd" not in/ { on = 1 }
+    /^[[:space:]]*$/ { on = 0 } on { sub(/^[[:space:]]+/, ""); text = text $0 " " }
+    END { printf "%s", text }' "${log}")
 line=$(printf '%s' "${etcd}" | grep -Eio -- "current state \[Failed\][^*]*failed to pull image \"(${hosts})/[^*]*") || line=
 line=$(printf '%s' "${line}" | grep -Eio -m 1 -- "${refused}") || line=
 if [ -n "${line}" ]; then
