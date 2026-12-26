@@ -569,7 +569,7 @@ func (s *server) read(a *assist.Action, views []view) call {
 			return failed(codeUnavailable, "The appliance cannot answer", nextRetry)
 		}
 		if status >= http.StatusMultipleChoices {
-			return s.interfaceError(g, status, raw)
+			return interfaceError(g, status, raw)
 		}
 		return s.show(g, a, v, args, raw)
 	}
@@ -589,7 +589,7 @@ func (s *server) decide(ctx context.Context, g *assist.Grant, a *assist.Action, 
 	return assist.Decide(c)
 }
 
-func (s *server) interfaceError(g *assist.Grant, status int, raw []byte) *sdk.CallToolResult {
+func interfaceError(g *assist.Grant, status int, raw []byte) *sdk.CallToolResult {
 	var answer struct {
 		Error string `json:"error"`
 	}
@@ -668,13 +668,13 @@ func (s *server) show(g *assist.Grant, a *assist.Action, v *view, args arguments
 	var texts collected
 	out := texts.object(parseSpec(v.spec), whole, "")
 	if a.Name == toolAppliance {
-		out["switched_off"], out["switch_on_page"] = s.offActions(g), s.page()
+		out["switched_off"], out["switch_on_page"] = offActions(g), s.page()
 	}
 	addOutput(out, g, texts)
 	return fitted(out, v)
 }
 
-func (s *server) offActions(g *assist.Grant) []string {
+func offActions(g *assist.Grant) []string {
 	off := []string{}
 	for i := range assist.Actions {
 		if switchedOff(g, &assist.Actions[i]) {
@@ -1002,10 +1002,10 @@ func (s *server) requestResult(g *assist.Grant, r *Request, err error) *sdk.Call
 	case err != nil:
 		return failed(codeUnavailable, "The appliance cannot answer", nextRetry)
 	}
-	return fitted(s.requestFields(g, r), &view{})
+	return fitted(requestFields(g, r), &view{})
 }
 
-func (s *server) requestFields(g *assist.Grant, r *Request) map[string]any {
+func requestFields(g *assist.Grant, r *Request) map[string]any {
 	out := map[string]any{"id": r.ID, "action": r.Action, "state": r.State}
 	for name, value := range map[string]string{"outcome": r.Outcome, "note": r.Note, "link": r.Link} {
 		if value != "" {

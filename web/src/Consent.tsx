@@ -101,48 +101,46 @@ function ConsentForm({
     }
   };
   return (
-    <>
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (problem === undefined && switches !== undefined && end.ends !== undefined) {
-            void answer({ allow: true, name: name.trim(), switches, ends: end.ends });
-          }
-        }}
-      >
-        <dl className="summary">
-          <dt>Client</dt>
-          <dd>{request.client}</dd>
-          <dt>Answer goes to</dt>
-          <dd>
-            {request.onward === "" ? host : `${host} passes it on to ${to}`}{" "}
-            <Status state={here ? "ok" : "warning"} text={here ? "This computer" : "Another computer"} />
-          </dd>
-        </dl>
-        <p className="warning">Kubehenge cannot check who this is. Allow it only if you started it just now.</p>
-        <Field label="Name">
-          {(field) => <input id={field} value={name} autoComplete="off" onChange={(e) => setName(e.target.value)} />}
-        </Field>
-        <Access actions={actions} value={switches} forbidAllowed={forbidAllowed} onChange={setSwitches} />
-        {full.field}
-        {end.field}
-        <ErrorBox message={error} />
-        <div className="actions">
-          <button
-            type="button"
-            data-write
-            disabled={busy}
-            onClick={() => {
-              void answer({ allow: false });
-            }}
-          >
-            Refuse
-          </button>
-          <Submit busy={busy} problem={problem}>
-            Allow
-          </Submit>
-        </div>
-      </form>
-    </>
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (problem === undefined && switches !== undefined && end.ends !== undefined) {
+          void answer({ allow: true, name: name.trim(), switches, ends: end.ends });
+        }
+      }}
+    >
+      <dl className="summary">
+        <dt>Client</dt>
+        <dd>{request.client}</dd>
+        <dt>Answer goes to</dt>
+        <dd>
+          {request.onward === "" ? host : `${host} passes it on to ${to}`}{" "}
+          <Status state={here ? "ok" : "warning"} text={here ? "This computer" : "Another computer"} />
+        </dd>
+      </dl>
+      <p className="warning">Kubehenge cannot check who this is. Allow it only if you started it just now.</p>
+      <Field label="Name">
+        {(field) => <input id={field} value={name} autoComplete="off" onChange={(e) => setName(e.target.value)} />}
+      </Field>
+      <Access actions={actions} value={switches} forbidAllowed={forbidAllowed} onChange={setSwitches} />
+      {full.field}
+      {end.field}
+      <ErrorBox message={error} />
+      <div className="actions">
+        <button
+          type="button"
+          data-write
+          disabled={busy}
+          onClick={() => {
+            void answer({ allow: false });
+          }}
+        >
+          Refuse
+        </button>
+        <Submit busy={busy} problem={problem}>
+          Allow
+        </Submit>
+      </div>
+    </form>
   );
 }

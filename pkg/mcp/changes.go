@@ -398,7 +398,7 @@ func (s *server) ask(a *assist.Action, c *change) call {
 		if err != nil {
 			return notAsked(err)
 		}
-		out := s.requestFields(g, &r)
+		out := requestFields(g, &r)
 		out["next"] = "Wait with get_request. Do not ask again"
 		return fitted(out, &view{})
 	}

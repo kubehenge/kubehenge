@@ -339,58 +339,56 @@ function ConnectDialog({
     setBusy(false);
   };
   return (
-    <>
-      <Dialog
-        title="Connect an assistant"
-        onClose={close}
-        onSubmit={() => {
-          if (keyForm && problem === undefined) {
-            void make();
-          }
-        }}
-        consequence={asking ? "The key is not copied" : undefined}
-        actions={
-          <ConnectActions
-            asking={asking}
-            keyForm={keyForm}
-            shown={way !== undefined && !keyForm}
-            busy={busy}
-            problem={problem}
-            onClose={close}
-            onKeep={() => setAsking(false)}
-            onLeave={onClose}
-          />
+    <Dialog
+      title="Connect an assistant"
+      onClose={close}
+      onSubmit={() => {
+        if (keyForm && problem === undefined) {
+          void make();
         }
-      >
-        {key === undefined && (
-          <ClientChoices
-            client={client}
-            methods={methods}
-            way={way}
-            why={list.why}
-            onClient={(c) => {
-              setClient(c);
-              setPicked(undefined);
-            }}
-            onWay={setPicked}
-          />
-        )}
-        {keyForm && (
-          <>
-            <Field label="Name">
-              {(id) => <input id={id} value={name} autoComplete="off" onChange={(e) => setName(e.target.value)} />}
-            </Field>
-            <Access actions={actions} value={switches} forbidAllowed={list.forbidAllowed} onChange={setSwitches} />
-            {full.field}
-            {end.field}
-          </>
-        )}
-        {client !== undefined && way !== undefined && !keyForm && (
-          <Setup client={client} way={way} list={list} secret={key} onCopied={() => setCopied(true)} />
-        )}
-        <ErrorBox message={error} />
-      </Dialog>
-    </>
+      }}
+      consequence={asking ? "The key is not copied" : undefined}
+      actions={
+        <ConnectActions
+          asking={asking}
+          keyForm={keyForm}
+          shown={way !== undefined && !keyForm}
+          busy={busy}
+          problem={problem}
+          onClose={close}
+          onKeep={() => setAsking(false)}
+          onLeave={onClose}
+        />
+      }
+    >
+      {key === undefined && (
+        <ClientChoices
+          client={client}
+          methods={methods}
+          way={way}
+          why={list.why}
+          onClient={(c) => {
+            setClient(c);
+            setPicked(undefined);
+          }}
+          onWay={setPicked}
+        />
+      )}
+      {keyForm && (
+        <>
+          <Field label="Name">
+            {(id) => <input id={id} value={name} autoComplete="off" onChange={(e) => setName(e.target.value)} />}
+          </Field>
+          <Access actions={actions} value={switches} forbidAllowed={list.forbidAllowed} onChange={setSwitches} />
+          {full.field}
+          {end.field}
+        </>
+      )}
+      {client !== undefined && way !== undefined && !keyForm && (
+        <Setup client={client} way={way} list={list} secret={key} onCopied={() => setCopied(true)} />
+      )}
+      <ErrorBox message={error} />
+    </Dialog>
   );
 }
 

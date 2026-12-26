@@ -100,6 +100,22 @@ function useHeadingFocus(open: boolean, linked: boolean): RefObject<HTMLHeadingE
   return heading;
 }
 
+function AskAgain({ q, busy, onAsk }: { q: AssistantRequest; busy: boolean; onAsk: () => void }): JSX.Element | null {
+  // oxlint-disable-next-line react/hook-use-state -- read once as the card opens, and never set
+  const [opened] = useState(Date.now);
+  const stillBlocked = opened - Date.parse(q.finished ?? "") < blocked;
+  if (q.state !== "refused" || q.askAgain === true || !stillBlocked) {
+    return null;
+  }
+  return (
+    <div className="actions">
+      <button type="button" disabled={busy} onClick={onAsk}>
+        Allow asking again
+      </button>
+    </div>
+  );
+}
+
 /** RequestCard is one request: who asks, what for, what would happen, and where it stands. */
 export function RequestCard({ q, linked }: { q: AssistantRequest; linked: boolean }): JSX.Element {
   const fleet = useFleet();
@@ -151,13 +167,7 @@ export function RequestCard({ q, linked }: { q: AssistantRequest; linked: boolea
       {filled(q.held) && (open || q.state === "acting") && (
         <p className="warning">{q.held[0]?.toUpperCase() + q.held.slice(1)}</p>
       )}
-      {q.state === "refused" && q.askAgain !== true && Date.now() - Date.parse(q.finished ?? "") < blocked && (
-        <div className="actions">
-          <button type="button" disabled={busy} onClick={() => decide(() => askAgainRequest(q.id))}>
-            Allow asking again
-          </button>
-        </div>
-      )}
+      <AskAgain q={q} busy={busy} onAsk={() => decide(() => askAgainRequest(q.id))} />
       <details open={unfolded}>
         <summary>Details</summary>
         {filled(q.reason) && (

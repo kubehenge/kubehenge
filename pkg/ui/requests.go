@@ -299,7 +299,7 @@ func (p *preview) digest() (string, json.RawMessage, error) {
 }
 
 // act runs a claimed request, after checking everything again. Changes run one after another.
-func (s *Server) act(ctx context.Context, store *assist.Store, q *assist.Request, u user, approved bool) (assist.Request, error) {
+func (s *Server) act(ctx context.Context, store *assist.Store, q *assist.Request, u user, approved bool) (assist.Request, error) { //nolint:revive // whether a person approved is a fact of the run
 	s.acting.Lock()
 	defer s.acting.Unlock()
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), actTimeout)
@@ -318,7 +318,7 @@ func (s *Server) act(ctx context.Context, store *assist.Store, q *assist.Request
 
 // perform checks the request as of now and sends it. It answers with what to keep of a request that
 // cannot run yet.
-func (s *Server) perform(ctx context.Context, store *assist.Store, q *assist.Request, u user, approved bool) (assist.RequestState, string, *assist.Later) { //nolint:revive // whether a person approved is a fact of the run
+func (s *Server) perform(ctx context.Context, store *assist.Store, q *assist.Request, u user, approved bool) (assist.RequestState, string, *assist.Later) {
 	rep, err := replayOfRequest(q)
 	if err != nil {
 		return assist.Outdated, err.Error(), nil

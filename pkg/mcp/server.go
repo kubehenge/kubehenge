@@ -100,7 +100,7 @@ func NewHandler(c *Config) http.Handler {
 			srv.AddTool(s.tool(&assist.Actions[i]))
 		}
 	}
-	srv.AddReceivingMiddleware(s.listSwitchedOn)
+	srv.AddReceivingMiddleware(listSwitchedOn)
 	streamable := sdk.NewStreamableHTTPHandler(func(*http.Request) *sdk.Server { return srv }, &sdk.StreamableHTTPOptions{
 		Stateless:    true,
 		JSONResponse: true,
@@ -180,7 +180,7 @@ func switchedOff(g *assist.Grant, a *assist.Action) bool {
 
 // listSwitchedOn leaves switched-off tools out of the list. They stay callable, to be refused with
 // their page.
-func (s *server) listSwitchedOn(next sdk.MethodHandler) sdk.MethodHandler {
+func listSwitchedOn(next sdk.MethodHandler) sdk.MethodHandler {
 	return func(ctx context.Context, method string, req sdk.Request) (sdk.Result, error) {
 		result, err := next(ctx, method, req)
 		list, ok := result.(*sdk.ListToolsResult)
