@@ -22,7 +22,7 @@ const test = flow.extend({
   },
 });
 
-test.use({ colorScheme: "light" });
+test.use({ colorScheme: "light", demoOf: "layout" });
 
 // A release as long as a real one, which the demo's own short names never are.
 const installed = "0.5.10";
