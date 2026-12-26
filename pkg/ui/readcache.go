@@ -65,6 +65,13 @@ func (rc *readCache[T]) get(ctx context.Context, key string, fresh time.Duration
 	}
 }
 
+// drop forgets the key's read, finished or not, so the next look starts a new one.
+func (rc *readCache[T]) drop(key string) {
+	rc.mu.Lock()
+	defer rc.mu.Unlock()
+	delete(rc.byCluster, key)
+}
+
 // forget drops the key's finished read when failed says it failed, so the next look reads again
 // rather than taking the failure as fresh.
 func (rc *readCache[T]) forget(key string, failed func(T) bool) {

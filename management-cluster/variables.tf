@@ -469,7 +469,7 @@ variable "workload_bridges" {
 }
 
 variable "bootstrap_datastore" {
-  description = "Storage where Cluster API keeps each new VM's cloud-init ISO. It gets full control of this storage, so a dedicated one is best."
+  description = "Storage where Cluster API keeps each new VM's cloud-init ISO. It must allow ISO content and exist on every node. It gets full control of this storage, so a dedicated one is best."
   type        = string
   default     = "local"
 }

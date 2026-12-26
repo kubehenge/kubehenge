@@ -374,12 +374,13 @@ func (r *VMFirewall) machinesVM(ctx context.Context, cluster *clusterv1.Cluster,
 		return nil, ctrl.Result{}, err
 	}
 	var guests []pveGuest
-	if lerr := r.Proxmox.Get(ctx, "/cluster/resources?type=vm", &guests); lerr != nil {
+	if lerr := pve.ListVMs(ctx, r.Proxmox, &guests); lerr != nil {
 		return nil, ctrl.Result{}, r.failed(ctx, cluster, pm, firewallWriteFailed, fmt.Errorf("listing the VMs: %w", lerr))
 	}
 	i := slices.IndexFunc(guests, func(g pveGuest) bool { return g.VMID == vmid && g.Type == qemuType })
 	if i < 0 {
-		return nil, ctrl.Result{}, nil
+		// The list can be a few seconds old, so a VM just made may not be in it yet.
+		return nil, ctrl.Result{RequeueAfter: firewallUnsettled}, nil
 	}
 	guest := &guests[i]
 	if guest.Lock != "" {
@@ -458,7 +459,7 @@ func (r *VMFirewall) desired(ctx context.Context, c *clusterv1.Cluster) (vmFirew
 // exists tells whether Proxmox VE still lists a VM.
 func (r *VMFirewall) exists(ctx context.Context, vmid int64) (bool, error) {
 	var guests []pveGuest
-	if err := r.Proxmox.Get(ctx, "/cluster/resources?type=vm", &guests); err != nil {
+	if err := pve.ListVMsUncached(ctx, r.Proxmox, &guests); err != nil {
 		return false, fmt.Errorf("listing the VMs: %w", err)
 	}
 	return slices.ContainsFunc(guests, func(g pveGuest) bool { return g.VMID == vmid }), nil
@@ -493,6 +494,10 @@ type pveOptions struct {
 	Enable   pveFlag `json:"enable"`
 	PolicyIn string  `json:"policy_in"`
 	Digest   string  `json:"digest"`
+}
+
+type pveIPSetName struct {
+	Name string `json:"name"`
 }
 
 type pveIPSetEntry struct {
@@ -560,14 +565,33 @@ func booting(g *pveGuest) bool {
 	return g.Status == guestRunning && time.Duration(g.Uptime)*time.Second < firewallBootWait
 }
 
-// syncOff takes Kubehenge's firewall off a VM that holds it, and leaves any other alone.
+// syncOff takes Kubehenge's firewall off a VM that holds it, and leaves any other alone. The options
+// go first, so that a failed step leaves the firewall off, never on without its accept rules.
 func (r *VMFirewall) syncOff(ctx context.Context, base string, vmid int64, options *pveOptions) ([]string, error) {
 	var rules []pveRule
 	if err := r.Proxmox.Get(ctx, base+"/firewall/rules", &rules); err != nil {
 		return nil, fmt.Errorf("reading the firewall rules of VM %d: %w", vmid, err)
 	}
-	if !slices.ContainsFunc(rules, func(p pveRule) bool { return strings.HasPrefix(p.Comment, firewallOwn) }) {
-		return nil, nil
+	// Only an own rule shows that Kubehenge switched the firewall on. Without one, leftover IPSets
+	// are removed and the options stay as the administrator has them.
+	owned := slices.ContainsFunc(rules, func(p pveRule) bool { return strings.HasPrefix(p.Comment, firewallOwn) })
+	if !owned {
+		var sets []pveIPSetName
+		if err := r.Proxmox.Get(ctx, base+"/firewall/ipset", &sets); err != nil {
+			return nil, fmt.Errorf("reading the IPSets of VM %d: %w", vmid, err)
+		}
+		if !slices.ContainsFunc(sets, func(s pveIPSetName) bool { return s.Name == firewallIPSet || s.Name == firewallLBIPSet }) {
+			return nil, nil
+		}
+	}
+	if owned && bool(options.Enable) {
+		params := map[string]any{fwEnable: 0}
+		if options.Digest != "" {
+			params["digest"] = options.Digest
+		}
+		if err := r.Proxmox.Put(ctx, base+"/firewall/options", params, nil); err != nil {
+			return nil, fmt.Errorf("switching the firewall of VM %d off: %w", vmid, err)
+		}
 	}
 	if err := r.deleteOwn(ctx, base, 0); err != nil {
 		return nil, fmt.Errorf("the firewall rules of VM %d: %w", vmid, err)
@@ -576,15 +600,6 @@ func (r *VMFirewall) syncOff(ctx context.Context, base string, vmid int64, optio
 		path := base + "/firewall/ipset/" + name + "?force=1"
 		if err := r.Proxmox.Delete(ctx, path, nil); err != nil && !isGone(err) {
 			return nil, fmt.Errorf("deleting IPSet %s of VM %d: %w", name, vmid, err)
-		}
-	}
-	if bool(options.Enable) {
-		params := map[string]any{fwEnable: 0}
-		if options.Digest != "" {
-			params["digest"] = options.Digest
-		}
-		if err := r.Proxmox.Put(ctx, base+"/firewall/options", params, nil); err != nil {
-			return nil, fmt.Errorf("switching the firewall of VM %d off: %w", vmid, err)
 		}
 	}
 	return []string{"the firewall, which is off"}, nil
@@ -596,9 +611,11 @@ func (r *VMFirewall) syncIPSet(ctx context.Context, base, name string, entries [
 	var present []pveIPSetEntry
 	path := base + "/firewall/ipset/" + name
 	err := r.Proxmox.Get(ctx, path, &present)
-	missing := err != nil
+	if err != nil && !isGone(err) && !strings.Contains(err.Error(), "no such IPSet") {
+		return false, fmt.Errorf("reading it: %w", err)
+	}
 	changed := false
-	if missing {
+	if err != nil {
 		if err := r.Proxmox.Post(ctx, base+"/firewall/ipset", map[string]any{"name": name, "comment": firewallIPSet}, nil); err != nil {
 			return false, fmt.Errorf("creating it: %w", err)
 		}
@@ -767,6 +784,14 @@ func (r *VMFirewall) syncInterfaces(ctx context.Context, base string, vmid int64
 		}
 	}
 	if len(params) == 0 {
+		return false, nil
+	}
+	// The reconcile's list can be a few seconds old, and the VM may have started since.
+	var guests []pveGuest
+	if err := pve.ListVMsUncached(ctx, r.Proxmox, &guests); err != nil {
+		return false, fmt.Errorf("listing the VMs: %w", err)
+	}
+	if slices.ContainsFunc(guests, func(g pveGuest) bool { return g.VMID == vmid && g.Type == qemuType && booting(&g) }) {
 		return false, nil
 	}
 	if digest, ok := config["digest"].(string); ok && digest != "" {

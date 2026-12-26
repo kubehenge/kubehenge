@@ -22,16 +22,20 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/client-go/tools/events"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 )
 
 type fakeRule struct {
 	Type      string
 	Affinity  string
 	Comment   string
+	Strict    bool
+	Disable   bool
 	Resources []string
 	Nodes     []string
 }
@@ -49,6 +53,8 @@ type fakeHA struct {
 	// list.
 	unlisted map[string]bool
 	ghosts   map[string]string
+	// refused are the resources Proxmox VE will not add.
+	refused map[string]bool
 }
 
 func newFakeHA(nodes ...string) *fakeHA {
@@ -138,6 +144,9 @@ func (f *fakeHA) answerHA(method, path string, body map[string]any) (any, error)
 		return list, nil
 	case method == http.MethodPost && path == "/cluster/ha/resources":
 		sid := text(body, "sid")
+		if f.refused[sid] {
+			return nil, fmt.Errorf("cannot add %s", sid)
+		}
 		if _, ok := f.resources[sid]; ok {
 			return nil, fmt.Errorf("resource ID '%s' already defined", sid)
 		}
@@ -165,9 +174,12 @@ func (f *fakeHA) answerHA(method, path string, body map[string]any) (any, error)
 func (f *fakeHA) answerRules(method, path string, body map[string]any) (any, error) {
 	switch {
 	case method == http.MethodGet && path == "/cluster/ha/rules":
-		list := make([]map[string]string, 0, len(f.rules))
+		list := make([]map[string]any, 0, len(f.rules))
 		for id, rule := range f.rules {
-			list = append(list, map[string]string{"rule": id, "type": rule.Type, "resources": strings.Join(rule.Resources, ","), "nodes": strings.Join(rule.Nodes, ",")})
+			list = append(list, map[string]any{
+				"rule": id, "type": rule.Type, "resources": strings.Join(rule.Resources, ","), "nodes": strings.Join(rule.Nodes, ","),
+				"comment": rule.Comment, "strict": rule.Strict, "disable": rule.Disable, "affinity": rule.Affinity,
+			})
 		}
 		return list, nil
 	case method == http.MethodPost && path == "/cluster/ha/rules":
@@ -178,7 +190,7 @@ func (f *fakeHA) answerRules(method, path string, body map[string]any) (any, err
 		if strict, ok := body["strict"].(float64); text(body, "type") == "node-affinity" && (!ok || strict != 1) {
 			return nil, fmt.Errorf("node rule %s is not strict", id)
 		}
-		rule := &fakeRule{Type: text(body, "type"), Affinity: text(body, "affinity"), Comment: text(body, "comment"), Resources: splitList(text(body, "resources")), Nodes: splitList(text(body, "nodes"))}
+		rule := &fakeRule{Type: text(body, "type"), Affinity: text(body, "affinity"), Comment: text(body, "comment"), Strict: body["strict"] == float64(1), Resources: splitList(text(body, "resources")), Nodes: splitList(text(body, "nodes"))}
 		return none, f.write(id, rule)
 	case method == http.MethodGet && strings.HasPrefix(path, "/cluster/ha/rules/"):
 		id := strings.TrimPrefix(path, "/cluster/ha/rules/")
@@ -197,6 +209,15 @@ func (f *fakeHA) answerRules(method, path string, body map[string]any) (any, err
 		rule.Resources = splitList(text(body, "resources"))
 		if nodes := text(body, "nodes"); nodes != "" {
 			rule.Nodes = splitList(nodes)
+		}
+		if strict, ok := body["strict"].(float64); ok {
+			rule.Strict = strict == 1
+		}
+		if affinity := text(body, "affinity"); affinity != "" {
+			rule.Affinity = affinity
+		}
+		if disable, ok := body["disable"].(float64); ok {
+			rule.Disable = disable == 1
 		}
 		return none, f.write(id, &rule)
 	case method == http.MethodDelete && strings.HasPrefix(path, "/cluster/ha/rules/"):
@@ -816,6 +837,148 @@ func TestHANodes(t *testing.T) {
 		if got := haNodes(known, tc.chosen, tc.storage, tc.below); !slices.Equal(got, tc.want) || (got == nil) != (tc.want == nil) {
 			t.Errorf("%s: %v, want %v", tc.name, got, tc.want)
 		}
+	}
+}
+
+func (f *haFixture) recorder() *events.FakeRecorder {
+	rec := events.NewFakeRecorder(20)
+	f.r.Events = rec
+	return rec
+}
+
+func haEvents(rec *events.FakeRecorder) []string {
+	var got []string
+	for {
+		select {
+		case e := <-rec.Events:
+			got = append(got, e)
+		default:
+			return got
+		}
+	}
+}
+
+func TestHASetsBackAnEditedRule(t *testing.T) {
+	t.Parallel()
+	f := newHAFixture(t, shared(), "pve1", "pve2", "pve3")
+	rec := f.recorder()
+	f.reconcile()
+	id := haRuleID(webPool, apartRule)
+	f.pve.mu.Lock()
+	f.pve.rules[id].Disable, f.pve.rules[id].Affinity = true, "positive"
+	f.pve.mu.Unlock()
+	f.reconcile()
+	f.pve.mu.Lock()
+	rule := *f.pve.rules[id]
+	f.pve.mu.Unlock()
+	if rule.Disable || rule.Affinity != "negative" {
+		t.Errorf("rule %+v, want it enabled and negative", rule)
+	}
+
+	f.pve.mu.Lock()
+	f.pve.rules[id].Comment, f.pve.rules[id].Disable = "mine", true
+	f.pve.mu.Unlock()
+	_ = haEvents(rec)
+	f.reconcile()
+	f.pve.mu.Lock()
+	rule = *f.pve.rules[id]
+	f.pve.mu.Unlock()
+	if !rule.Disable {
+		t.Error("a rule with another comment was written")
+	}
+	if got := haEvents(rec); len(got) != 1 || !strings.Contains(got[0], "Warning "+HAManagedElsewhere) {
+		t.Errorf("events %q, want one warning", got)
+	}
+}
+
+func TestHAReleasesDeletedMachinesWhenPlacementFails(t *testing.T) {
+	t.Parallel()
+	f := newHAFixture(t, shared(), "pve1", "pve2", "pve3")
+	f.reconcile()
+	c := &clusterv1.Cluster{}
+	if err := f.kube.Get(t.Context(), client.ObjectKey{Namespace: "team-a", Name: "web"}, c); err != nil {
+		t.Fatal(err)
+	}
+	c.Spec.Topology.Variables = []clusterv1.ClusterVariable{variableOf("storage", `"unseen"`)}
+	if err := f.kube.Update(t.Context(), c); err != nil {
+		t.Fatal(err)
+	}
+	f.remove("web-cp-0")
+	if _, err := f.r.Reconcile(t.Context(), ctrl.Request{Namespace: "team-a", Name: "web"}); err == nil {
+		t.Fatal("the placement error was not returned")
+	}
+	if got := f.hooked(); slices.Contains(got, "web-cp-0") {
+		t.Errorf("hooked %v: the deleted machine still holds its hook", got)
+	}
+	if _, ok := f.pve.haResources()["vm:101"]; ok {
+		t.Error("the deleted machine's HA resource is still there")
+	}
+}
+
+func TestHAReleasesDeletedMachinesWhenAnotherMachineFails(t *testing.T) {
+	t.Parallel()
+	f := newHAFixture(t, shared(), "pve1", "pve2", "pve3")
+	f.reconcile()
+	// web-cp-1a sorts before web-cp-2, so the loop reaches it first.
+	f.add("web-cp-1a", 104, "pve1")
+	f.pve.refused = map[string]bool{"vm:104": true}
+	f.remove("web-cp-2")
+	if _, err := f.r.Reconcile(t.Context(), ctrl.Request{Namespace: "team-a", Name: "web"}); err == nil {
+		t.Fatal("the failed machine's error was not returned")
+	}
+	if got := f.hooked(); slices.Contains(got, "web-cp-2") {
+		t.Errorf("hooked %v: the deleted machine still holds its hook", got)
+	}
+	if _, ok := f.pve.haResources()["vm:103"]; ok {
+		t.Error("the deleted machine's HA resource is still there")
+	}
+}
+
+func TestHAKeepsResourcesWhenAMachineCannotBeRead(t *testing.T) {
+	t.Parallel()
+	f := newHAFixture(t, shared(), "pve1", "pve2", "pve3")
+	f.reconcile()
+	watching, ok := f.kube.(client.WithWatch)
+	if !ok {
+		t.Fatal("the fake client does not watch")
+	}
+	f.r.Client = interceptor.NewClient(watching, interceptor.Funcs{Get: func(ctx context.Context, c client.WithWatch, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
+		if _, ok := obj.(*unstructured.Unstructured); ok && key.Name == "web-cp-1" {
+			return errors.New("the API server timed out")
+		}
+		return c.Get(ctx, key, obj, opts...)
+	}})
+	if _, err := f.r.Reconcile(t.Context(), ctrl.Request{Namespace: "team-a", Name: "web"}); err == nil {
+		t.Fatal("the unreadable machine's error was not returned")
+	}
+	if _, ok := f.pve.haResources()["vm:102"]; !ok {
+		t.Error("the HA resource of the machine that could not be read was removed")
+	}
+}
+
+func TestHAKeepsTheNodeRuleWhenNoChosenNodeQualifies(t *testing.T) {
+	t.Parallel()
+	c := cluster(variableOf("storage", `"ceph"`), variableOf("allowedNodes", `["pve1","pve2"]`))
+	f := newHAFixture(t, c, "pve1", "pve2", "pve3")
+	f.reconcile()
+	nodes := haRuleID(webPool, nodesRule)
+	if f.pve.rule(nodes) == nil {
+		t.Fatal("no node rule to keep")
+	}
+	if err := f.kube.Get(t.Context(), client.ObjectKey{Namespace: "team-a", Name: "web"}, c); err != nil {
+		t.Fatal(err)
+	}
+	c.Spec.Topology.Variables = []clusterv1.ClusterVariable{variableOf("storage", `"ceph"`), variableOf("allowedNodes", `["pve8"]`)}
+	if err := f.kube.Update(t.Context(), c); err != nil {
+		t.Fatal(err)
+	}
+	f.reconcile()
+	cond := apimeta.FindStatusCondition(readCluster(t, f.kube, "web").Status.Conditions, HARulesPendingCondition)
+	if cond == nil || cond.Reason != haNoUsableNode {
+		t.Errorf("condition %v", cond)
+	}
+	if f.pve.rule(nodes) == nil {
+		t.Error("the node rule was deleted")
 	}
 }
 

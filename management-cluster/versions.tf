@@ -45,7 +45,7 @@ locals {
     # renovate: datasource=github-releases depName=kubehenge/cluster-api-bootstrap-provider-talos
     talos_bootstrap = "v0.7.0"
     # renovate: datasource=github-releases depName=kubehenge/cluster-api-control-plane-provider-talos
-    talos_control_plane = "v0.6.0"
+    talos_control_plane = "v0.6.1"
   }
 
   # The charts the management cluster runs beneath its providers, with their images, by digest.
@@ -131,9 +131,9 @@ locals {
     # renovate: datasource=github-release-attachments depName=kubehenge/cluster-api-bootstrap-provider-talos
     "kubehenge/cluster-api-bootstrap-provider-talos/releases/download/v0.7.0/bootstrap-components.yaml" = "0a46d57902fa63a9ad47d986f26596bd93c8a82b0ca6af8bc89753f9a65eabd8"
     # renovate: datasource=github-release-attachments depName=kubehenge/cluster-api-control-plane-provider-talos
-    "kubehenge/cluster-api-control-plane-provider-talos/releases/download/v0.6.0/metadata.yaml" = "12f69f607250e060f7dc0b52cb58aa606c33cab227aa876182baa45475ddf0e1"
+    "kubehenge/cluster-api-control-plane-provider-talos/releases/download/v0.6.1/metadata.yaml" = "12f69f607250e060f7dc0b52cb58aa606c33cab227aa876182baa45475ddf0e1"
     # renovate: datasource=github-release-attachments depName=kubehenge/cluster-api-control-plane-provider-talos
-    "kubehenge/cluster-api-control-plane-provider-talos/releases/download/v0.6.0/control-plane-components.yaml" = "806f88d687dd87862004aee1a557d8a7974df7bdb6bfb28f1f44e7ec7f1a2092"
+    "kubehenge/cluster-api-control-plane-provider-talos/releases/download/v0.6.1/control-plane-components.yaml" = "94f68dbec9d158b27bdff48f3bd5f5bc2a98f5db5e970117b3322dafe9055797"
   }
 
   # Each provider's controller image by digest at its tested version, in place of the tag its
@@ -163,10 +163,10 @@ locals {
     # renovate: datasource=docker depName=ghcr.io/kubehenge/cluster-api-bootstrap-provider-talos
     "BootstrapProvider/talos" = "ghcr.io/kubehenge/cluster-api-bootstrap-provider-talos:v0.7.0@sha256:bda9e12fd1050afa0cffac31b53ed37c58b3a3fe23438ff9ab6cdedde41c170d"
     # renovate: datasource=docker depName=ghcr.io/kubehenge/cluster-api-control-plane-provider-talos
-    "ControlPlaneProvider/talos" = "ghcr.io/kubehenge/cluster-api-control-plane-provider-talos:v0.6.0@sha256:fdd30ae41424e6f36b30c5aa4ab13f46bf159050b365ed2d0194c053523c7bd2"
+    "ControlPlaneProvider/talos" = "ghcr.io/kubehenge/cluster-api-control-plane-provider-talos:v0.6.1@sha256:37d679caf83e46668eb076cbdf5fef5303f83a070cc4e698225fe937a7d15d00"
   }
 
-  # capmox v0.9.2 lacks nine fixes, which scripts/capmox-patches adds to the
+  # capmox v0.9.2 lacks ten fixes, which scripts/capmox-patches adds to the
   # release. A failed clone forgets its VM ID. Kept while the ID stays free, the machine keeps
   # looking for a VM that was never made, and never clones again. A clone's VM ID is stored before the clone starts. The
   # spec and the status are written apart, so a spec write that failed after the clone left its task
@@ -183,6 +183,7 @@ locals {
   # the deletion waited for the 10-hour resync. A VM ID that Proxmox VE 9.2.31 and later report as
   # "guest ID <id> is already in use" counts as taken. go-proxmox matches only the older "VM <id>
   # already exists", so every machine delete failed and the VM ID search found no free ID.
+  # A machine's cloud-init ISO goes to spec.cloudInitStorage, which the release's CRDs get through the module's patches.
   # The build runs on the release's own manifests.
   # scripts/provider-image.sh builds it reproducibly, and a release publishes it only when it comes out with this digest. It applies
   # only while capmox is at `release`.
@@ -194,9 +195,9 @@ locals {
     # capmox's own image is built with Go 1.26 on distroless static.
     go         = "go1.26.12"
     base_image = "gcr.io/distroless/static:nonroot@sha256:e2e927ec666bae08560abb3c55d0659eceabb657f56b6782ab500a9fc7f555e3"
-    image      = "ghcr.io/kubehenge/cluster-api-provider-proxmox@sha256:5ed751df4c85e43dc1ea57ee48971b0819c0c8ccf918e407d94e57b283509e48"
+    image      = "ghcr.io/kubehenge/cluster-api-provider-proxmox@sha256:1b7bccc5fd75b853a41bb9288289309f6c039bdbab683b627e43d8d37fdaaa69"
     # The patched package's tests, which the build runs first.
-    tests = "./pkg/proxmox/goproxmox/ ./internal/service/vmservice/"
+    tests = "./pkg/proxmox/goproxmox/ ./internal/service/vmservice/ ./internal/inject/"
   }
 
   # The Add-on Provider for Helm creates a cluster's HelmReleaseProxy under a generated name and

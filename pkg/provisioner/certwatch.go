@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	talosconfig "github.com/siderolabs/talos/pkg/machinery/client/config"
@@ -137,13 +138,15 @@ func (w *CertificateWatch) Start(ctx context.Context) error {
 
 // pass looks at every cluster once and returns how long until the next look.
 func (w *CertificateWatch) pass(ctx context.Context) time.Duration {
-	renewing := false
+	var renewing atomic.Bool
 	eachCluster(ctx, w.Client, w.ClassNamespace, "certificate-watch", func(ctx context.Context, c *clusterv1.Cluster) error {
 		r, err := w.watch(ctx, c)
-		renewing = renewing || r
+		if r {
+			renewing.Store(true)
+		}
 		return err
 	})
-	if renewing && w.RenewingInterval > 0 && w.RenewingInterval < w.Interval {
+	if renewing.Load() && w.RenewingInterval > 0 && w.RenewingInterval < w.Interval {
 		return w.RenewingInterval
 	}
 	return w.Interval

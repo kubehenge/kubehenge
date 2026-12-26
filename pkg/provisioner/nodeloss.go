@@ -56,6 +56,9 @@ type deletingMachine struct {
 	// guest is the VM as Proxmox VE lists it, and listed whether it does.
 	guest  pveGuest
 	listed bool
+	// haHeld is a machine that still holds the HA hook, so its ProxmoxMachine is not deleting yet.
+	// It is never forgotten: its VM may still be an HA resource.
+	haHeld bool
 }
 
 // settleDeletingMachines lets go of machines being deleted whose VM can no longer be destroyed, and
@@ -72,7 +75,9 @@ func (w *VMWatch) settleDeletingMachines(ctx context.Context, c *clusterv1.Clust
 	for i := range stuck {
 		d := &stuck[i]
 		switch {
-		case look.goneGuest(d.vmid):
+		case d.haHeld && d.m.Annotations[ForgetAnnotation] == "":
+			errs = append(errs, w.markStalled(ctx, d, look))
+		case !d.haHeld && look.goneGuest(d.vmid):
 			errs = append(errs, w.forget(ctx, c, d, fmt.Sprintf("Proxmox VE node %s has left the cluster", d.guest.Node)))
 		case d.m.Annotations[ForgetAnnotation] != "":
 			errs = append(errs, w.answerForget(ctx, c, d, look))
@@ -85,6 +90,16 @@ func (w *VMWatch) settleDeletingMachines(ctx context.Context, c *clusterv1.Clust
 
 // deletingMachines lists the cluster's machines that wait on capmox to destroy their VM.
 func (w *VMWatch) deletingMachines(ctx context.Context, c *clusterv1.Cluster, look *vmLook) ([]deletingMachine, error) {
+	// What it finds decides a release, so it is read live. The cache only says whether to look.
+	if w.Cache != nil {
+		var cached clusterv1.MachineList
+		if err := w.Cache.List(ctx, &cached, client.InNamespace(c.Namespace), client.MatchingLabels{clusterv1.ClusterNameLabel: c.Name}); err != nil {
+			return nil, fmt.Errorf("listing the cluster's machines: %w", err)
+		}
+		if !slices.ContainsFunc(cached.Items, func(m clusterv1.Machine) bool { return !m.DeletionTimestamp.IsZero() }) {
+			return nil, nil
+		}
+	}
 	var machines clusterv1.MachineList
 	if err := w.Client.List(ctx, &machines, client.InNamespace(c.Namespace), client.MatchingLabels{clusterv1.ClusterNameLabel: c.Name}); err != nil {
 		return nil, fmt.Errorf("listing the cluster's machines: %w", err)
@@ -101,7 +116,12 @@ func (w *VMWatch) deletingMachines(ctx context.Context, c *clusterv1.Cluster, lo
 	for i := range machines.Items {
 		m := &machines.Items[i]
 		pm := byName[m.Spec.InfrastructureRef.Name]
-		if m.DeletionTimestamp.IsZero() || pm == nil || pm.GetDeletionTimestamp().IsZero() || !slices.Contains(pm.GetFinalizers(), capmoxFinalizer) {
+		if m.DeletionTimestamp.IsZero() || pm == nil {
+			continue
+		}
+		pmDeleting := !pm.GetDeletionTimestamp().IsZero() && slices.Contains(pm.GetFinalizers(), capmoxFinalizer)
+		haHeld := !pmDeleting && m.Annotations[HAHook] != ""
+		if !pmDeleting && !haHeld {
 			continue
 		}
 		vmid, found, _ := unstructured.NestedInt64(pm.Object, "spec", "virtualMachineID")
@@ -109,7 +129,7 @@ func (w *VMWatch) deletingMachines(ctx context.Context, c *clusterv1.Cluster, lo
 			continue
 		}
 		g, listed := look.guests[vmid]
-		out = append(out, deletingMachine{m: m, pm: pm, vmid: vmid, guest: g, listed: listed})
+		out = append(out, deletingMachine{m: m, pm: pm, vmid: vmid, guest: g, listed: listed, haHeld: haHeld})
 	}
 	return out, nil
 }
@@ -124,6 +144,9 @@ func forgetRefusal(d *deletingMachine, look *vmLook, now time.Time) string {
 	if age := now.Sub(d.m.DeletionTimestamp.Time); age < DeletionStallAfter {
 		return fmt.Sprintf("the machine has been deleting for only %s, and capmox may still finish", age.Round(time.Second))
 	}
+	if d.haHeld {
+		return fmt.Sprintf("VM %d is still an HA resource. Remove it from HA first", d.vmid)
+	}
 	if d.listed && look.nodes[d.guest.Node] == nodeOnline && d.guest.Status != guestStopped {
 		return fmt.Sprintf("VM %d is %s on node %s, which answers. Stop it first", d.vmid, d.guest.Status, d.guest.Node)
 	}
@@ -133,6 +156,8 @@ func forgetRefusal(d *deletingMachine, look *vmLook, now time.Time) string {
 // stalledWhy says what keeps capmox from finishing a machine's deletion.
 func stalledWhy(d *deletingMachine, look *vmLook) string {
 	switch {
+	case d.haHeld:
+		return fmt.Sprintf("waiting for Kubehenge to take VM %d out of Proxmox VE HA", d.vmid)
 	case !d.listed:
 		return fmt.Sprintf("VM %d is not listed in Proxmox VE, or not by this token. capmox cannot find it to destroy it", d.vmid)
 	case look.noQuorum:

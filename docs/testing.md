@@ -630,7 +630,7 @@ The management cluster's talosconfig comes from the module's state. In the appli
 
 For `two-nodes` and `appliance+dead-host`, `run.sh` first joins a second node, `pve2`, from the same image to the first in a Proxmox VE cluster (`test/e2e/ci/second-node.sh`). The two VM bridges are joined at layer 2 through a Docker network of their own, the first keeping the gateway and name server. A directory both mount is their shared storage `shared`, which the management cluster and the templates then use.
 
-`pve2` has 6656 MiB of memory of its own, as a second host would. lxcfs on the runner serves it a `/proc/meminfo` with its container's limit as the total. The first node reports the runner's memory, `pve2`'s use included. In `appliance+dead-host`, whose three management nodes start on the first node, it has 15360 MiB of its own (`KUBEHENGE_E2E_PVE_MEMORY_MIB` for `up.sh`).
+`pve2` has 6656 MiB of memory of its own, as a second host would. lxcfs on the runner serves it a `/proc/meminfo` with its container's limit as the total. The first node reports the runner's memory, `pve2`'s use included. In `appliance+dead-host`, whose three management nodes start on the first node, it has 15872 MiB of its own (`KUBEHENGE_E2E_PVE_MEMORY_MIB` for `up.sh`).
 
 The step that blocks the first node's API drops port 8006 on it from every address but the second node's, so the relay and the provider fall back to the second node.
 

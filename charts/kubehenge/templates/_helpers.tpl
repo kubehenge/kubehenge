@@ -49,6 +49,9 @@ node that never joins is replaced by the health check's startup timeout.
 template:
   spec:
     full: true
+    {{- with .bootstrapStorage }}
+    cloudInitStorage: {{ . | quote }}
+    {{- end }}
     templateSelector:
       matchTags: {{ toJson .tags }}
       matchPolicy: uniqueSubset

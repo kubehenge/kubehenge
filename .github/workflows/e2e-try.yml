@@ -309,7 +309,7 @@ jobs:
           # A cluster with IPv6 first reaches its API over IPv6, which the runner routes only then.
           KUBEHENGE_E2E_IPV6: ${{ contains(inputs.test, '+ipv6-first') && '1' || '' }}
           # Three management nodes start on one host there, and pve2's use would count against it.
-          KUBEHENGE_E2E_PVE_MEMORY_MIB: ${{ contains(inputs.test, '+dead-host') && '15360' || '' }}
+          KUBEHENGE_E2E_PVE_MEMORY_MIB: ${{ contains(inputs.test, '+dead-host') && '15872' || '' }}
           KUBEHENGE_E2E_PVE_VERSION: ${{ steps.pve.outputs.version }}
         run: test/e2e/ci/up.sh "$RUNNER_TEMP/e2e"
       # One nightly job keeps what the others read: the lane of the management cluster's test.
