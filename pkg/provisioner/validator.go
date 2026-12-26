@@ -153,6 +153,7 @@ func specWithPaused(spec *clusterv1.ClusterSpec, paused *bool) clusterv1.Cluster
 func (v *ClusterValidator) check(ctx context.Context, old, c *clusterv1.Cluster, class *clusterv1.ClusterClass, r Rancher) (admission.Warnings, error) {
 	errs := validateTopology(old, c)
 	topology := field.NewPath("spec", "topology")
+	pinned := v.validatePinned(ctx, old, c)
 	// One budget and one set of reads for every check of Proxmox VE, inside the webhook's timeout.
 	pveCtx, cancel := v.Hooks.admissionContext(ctx)
 	defer cancel()
@@ -174,8 +175,7 @@ func (v *ClusterValidator) check(ctx context.Context, old, c *clusterv1.Cluster,
 		errs = append(errs, v.validateRancher(ctx, old, c, class)...)
 	}
 	errs = append(errs, append(validateClusterMesh(old, c), v.validateCiliumClusterIDFree(ctx, old, c)...)...)
-	errs = append(errs, validateFamilies(old, c)...)
-	errs = append(errs, validateRanges(old, c, class)...)
+	errs = append(errs, slices.Concat(validateFamilies(old, c), validateRanges(old, c, class))...)
 	errs = append(errs, v.validateVMIDRange(pveCtx, reads, old, c, class)...)
 	errs = append(errs, validateTimeServers(c)...)
 	if err := checkLogs(c); err != nil {
@@ -212,7 +212,7 @@ func (v *ClusterValidator) check(ctx context.Context, old, c *clusterv1.Cluster,
 	}
 	errs = append(errs, v.validateGrants(old, c, class)...)
 	if len(errs) == 0 {
-		errs = v.validatePinned(ctx, old, c)
+		errs = pinned()
 	}
 	return warnings, invalid(c, errs)
 }
@@ -256,19 +256,19 @@ func validateRanges(old, c *clusterv1.Cluster, class *clusterv1.ClusterClass) fi
 
 // validatePinned holds an RKE2 or k3s cluster to a release that is pinned or whose checksums read,
 // when it is created or its version changes. The checksums are kept, so that its nodes need no second
-// read, except on a dry run.
-func (v *ClusterValidator) validatePinned(ctx context.Context, old, c *clusterv1.Cluster) field.ErrorList {
+// read, except on a dry run. The read starts at once and what it returns gives the verdict.
+func (v *ClusterValidator) validatePinned(ctx context.Context, old, c *clusterv1.Cluster) func() field.ErrorList {
 	version := c.Spec.Topology.Version
-	if v.Hooks.Releases == nil || (old != nil && old.Spec.Topology.Version == version) {
+	if v.Hooks.Releases == nil || (old != nil && old.Spec.Topology.Version == version) || distributionReleaseOf(version) == nil {
+		return func() field.ErrorList { return nil }
+	}
+	pinned := v.Hooks.Releases.pinning(ctx, version)
+	return func() field.ErrorList {
+		if _, err := pinned(); err != nil {
+			return field.ErrorList{field.Invalid(field.NewPath("spec", "topology", "version"), version, err.Error())}
+		}
 		return nil
 	}
-	if distributionReleaseOf(version) == nil {
-		return nil
-	}
-	if _, err := v.Hooks.Releases.pinned(ctx, version); err != nil {
-		return field.ErrorList{field.Invalid(field.NewPath("spec", "topology", "version"), version, err.Error())}
-	}
-	return nil
 }
 
 // validateNodeOS checks the node OS when it changes, and when the nodes the cluster may use do, which

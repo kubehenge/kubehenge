@@ -15,7 +15,10 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"time"
+
+	"golang.org/x/sync/singleflight"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
@@ -52,6 +55,9 @@ type ReleaseChecksums struct {
 	// own, for the controller's own reads. A cluster's nodes get the site CA the cluster was given
 	// instead, so that a new site CA reaches them through the paced rollout alone.
 	SiteCA func() string
+
+	reading  singleflight.Group
+	unstored sync.Map
 }
 
 // DefaultMirror is the management cluster's release mirror, the zero mirror for none.
@@ -276,8 +282,13 @@ var (
 	shellScript = regexp.MustCompile(`^#! ?/\S*(?:/env )?(?:bash|dash|sh)\s`)
 )
 
-// releaseReadTimeout bounds the read of a release while the API server waits, within its webhook's 5 seconds.
-const releaseReadTimeout = 2500 * time.Millisecond
+// The API server waits releaseReadTimeout for a release, and leaves pinStoreTime of its webhook's 5
+// seconds to store the pin. The read itself goes on, so that trying again finds it done.
+const (
+	releaseReadTimeout  = 2500 * time.Millisecond
+	releaseFetchTimeout = 30 * time.Second
+	pinStoreTime        = time.Second
+)
 
 // read hashes the release's checksum file and install script as they are now, for pinning them,
 // and checks the file lists everything a node of the release may install.

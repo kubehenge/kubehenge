@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"golang.org/x/sync/singleflight"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/client-go/util/retry"
@@ -345,28 +346,69 @@ func (r *ReleaseChecksums) Digests(ctx context.Context, version string) (Release
 
 // pinned is the release's pin, read on its first use and then stored, except while a dry run is admitted.
 func (r *ReleaseChecksums) pinned(ctx context.Context, version string) (ReleasePin, error) {
+	return r.pinning(ctx, version)()
+}
+
+// pinning starts the read pinned needs, so that it runs beside other reads, and returns the rest of it.
+func (r *ReleaseChecksums) pinning(ctx context.Context, version string) func() (ReleasePin, error) {
 	stored, err := r.pins(ctx)
-	if sums, ok := stored[version]; ok || err != nil {
-		return sums, err
+	if err != nil {
+		return func() (ReleasePin, error) { return ReleasePin{}, fmt.Errorf("%w. Try again", err) }
 	}
-	readCtx, cancel := context.WithTimeout(ctx, releaseReadTimeout)
-	defer cancel()
-	sums, err := r.Digests(readCtx, version)
-	if err != nil || r.Store == nil {
-		return sums, err
+	if sums, ok := stored[version]; ok {
+		return func() (ReleasePin, error) { return sums, nil }
 	}
+	deadline := time.Now().Add(releaseReadTimeout)
+	if end, ok := ctx.Deadline(); ok && end.Add(-pinStoreTime).Before(deadline) {
+		deadline = end.Add(-pinStoreTime)
+	}
+	read := r.reading.DoChan(version, func() (any, error) {
+		if sums, ok := r.unstored.Load(version); ok {
+			return sums, nil
+		}
+		fetchCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), releaseFetchTimeout)
+		defer cancel()
+		sums, err := r.Digests(fetchCtx, version)
+		if err == nil && r.Store != nil {
+			r.unstored.Store(version, sums)
+		}
+		return sums, err
+	})
+	return func() (ReleasePin, error) {
+		var result singleflight.Result
+		select {
+		case result = <-read:
+		default:
+			select {
+			case result = <-read:
+			case <-time.After(time.Until(deadline)):
+				return ReleasePin{}, fmt.Errorf("the checksums of %s could not be read yet, as the release did not answer in time. The read goes on, so try again in a moment", version)
+			}
+		}
+		sums, ok := result.Val.(ReleasePin)
+		if result.Err != nil || !ok || r.Store == nil {
+			return sums, result.Err
+		}
+		return r.keep(ctx, version, &sums)
+	}
+}
+
+// keep stores a release's pin as it was read on first use.
+func (r *ReleaseChecksums) keep(ctx context.Context, version string, sums *ReleasePin) (ReleasePin, error) {
 	if req, reqErr := admission.RequestFromContext(ctx); reqErr == nil && req.DryRun != nil && *req.DryRun {
-		return sums, nil
+		return *sums, nil
 	}
-	addErr := r.Store.Add(ctx, version, sums, "kubehenge", time.Now())
+	addErr := r.Store.Add(ctx, version, *sums, "kubehenge", time.Now())
 	if addErr == nil {
-		return sums, nil
+		r.unstored.Delete(version)
+		return *sums, nil
 	}
 	pins, err := r.pins(ctx)
 	if kept, ok := pins[version]; err == nil && ok {
+		r.unstored.Delete(version)
 		return kept, nil
 	}
-	return ReleasePin{}, addErr
+	return ReleasePin{}, fmt.Errorf("the checksums of %s were read but could not be stored: %w. Try again, as the read is done", version, addErr)
 }
 
 // pins are the pins a node may install: this build's, overridden by the stored ones, so that an

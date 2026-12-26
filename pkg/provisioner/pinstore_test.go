@@ -7,10 +7,12 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
+	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
@@ -245,19 +247,90 @@ func TestTheValidatorKeepsTheChecksumsOfANewPatch(t *testing.T) {
 	maps.Copy(f.files, releaseFiles(k3sRelease, newer, k3sListing))
 	want := f.pin(k3sRelease, newer)
 	dry := admission.NewContextWithRequest(t.Context(), admission.Request{DryRun: new(true)})
-	if errs := v.validatePinned(dry, nil, c); len(errs) != 0 {
+	if errs := v.validatePinned(dry, nil, c)(); len(errs) != 0 {
 		t.Fatalf("a dry run: %v", errs)
 	}
 	if added, err := r.Store.Added(t.Context()); err != nil || len(added) != 0 {
 		t.Errorf("a dry run stored %v, %v", added, err)
 	}
-	if errs := v.validatePinned(t.Context(), nil, c); len(errs) != 0 {
+	if errs := v.validatePinned(t.Context(), nil, c)(); len(errs) != 0 {
 		t.Fatalf("a create: %v", errs)
 	}
 	clear(f.files)
 	patch, err := r.patch(t.Context(), releaseItem(t, "KThreesControlPlaneTemplate", newer, newer), cluster())
 	if err != nil || !strings.Contains(string(patch), want.File+" "+want.Script) {
 		t.Errorf("without the release's files: %s, %v", patch, err)
+	}
+}
+
+func TestSlowProxmoxVEAndASlowReleaseNeverLeaveThePinUnstorable(t *testing.T) {
+	t.Parallel()
+	const newer = "v1.37.88+rke2r1"
+	for name, tc := range map[string]struct {
+		each    time.Duration
+		fails   int32
+		refusal string
+	}{
+		"both slow":                 {each: time.Second},
+		"a release slower than all": {each: 1500 * time.Millisecond, refusal: "did not answer in time. The read goes on, so try again"},
+		"a pin that does not store": {fails: 1, refusal: "Try again, as the read is done"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			r, f := newReleaseChecksums(t)
+			maps.Copy(f.files, releaseFiles(rke2Release, newer, rke2Listing))
+			var reads, fails atomic.Int32
+			fails.Store(tc.fails)
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+				reads.Add(1)
+				time.Sleep(tc.each)
+				f.ServeHTTP(w, req)
+			}))
+			t.Cleanup(srv.Close)
+			watching, ok := refreshKube(t).(client.WithWatch)
+			if !ok {
+				t.Fatal("the fake client does not watch")
+			}
+			kube := interceptor.NewClient(watching, interceptor.Funcs{
+				Create: func(ctx context.Context, c client.WithWatch, obj client.Object, opts ...client.CreateOption) error {
+					if fails.Add(-1) >= 0 {
+						return errors.New("etcd is away")
+					}
+					select {
+					case <-ctx.Done():
+						return ctx.Err()
+					case <-time.After(600 * time.Millisecond):
+						return c.Create(ctx, obj, opts...)
+					}
+				},
+			})
+			r.Store = &PinStore{Reader: kube, Writer: kube, Namespace: "kubehenge-system"}
+			r.HTTP, r.GitHub, r.Raw = srv.Client(), srv.URL, srv.URL
+			h, _ := hooksFor(t)
+			h.Releases, h.Nodes, h.Sites = r, &lateNodes{}, lateSites{}
+			v := &ClusterValidator{Hooks: h}
+			c := cluster()
+			c.Spec.Topology.ControlPlane.Replicas = new(int32(1))
+			c.Spec.Topology.Workers.MachineDeployments = []clusterv1.MachineDeploymentTopology{{Class: "worker", Name: "md-0", Replicas: new(int32(1))}}
+			c.Spec.Topology.Version = newer
+			_, err := v.ValidateCreate(t.Context(), c)
+			if tc.refusal != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.refusal) {
+					t.Fatalf("got %v, want %q", err, tc.refusal)
+				}
+				time.Sleep(tc.each)
+				_, err = v.ValidateCreate(t.Context(), c)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if added, addErr := r.Store.Added(t.Context()); addErr != nil || added[newer] != f.pin(rke2Release, newer) {
+				t.Errorf("stored %v, %v", added, addErr)
+			}
+			if got := reads.Load(); got != 2 {
+				t.Errorf("the release was read in %d requests, want its two files once", got)
+			}
+		})
 	}
 }
 
@@ -301,6 +374,7 @@ func TestAReleaseThatDoesNotAnswerIsRefusedInTime(t *testing.T) {
 	t.Parallel()
 	srv := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { <-r.Context().Done() }))
 	defer srv.Close()
+	defer srv.CloseClientConnections()
 	r := &ReleaseChecksums{Store: pinStore(t), HTTP: srv.Client(), GitHub: srv.URL, Raw: srv.URL}
 	start := time.Now()
 	_, err := r.pinned(t.Context(), "v1.37.88+k3s1")
@@ -355,11 +429,11 @@ func TestChannelsAndTheValidatorAdmitAReleaseAnAdministratorPinned(t *testing.T)
 	v := &ClusterValidator{Hooks: h}
 	c := cluster()
 	c.Spec.Topology.Version = newer
-	if errs := v.validatePinned(context.Background(), nil, c); len(errs) != 0 {
+	if errs := v.validatePinned(context.Background(), nil, c)(); len(errs) != 0 {
 		t.Errorf("the validator refused the pinned release: %v", errs)
 	}
 	c.Spec.Topology.Version = "v1.36.7+rke2r1"
-	if errs := v.validatePinned(context.Background(), nil, c); len(errs) != 1 {
+	if errs := v.validatePinned(context.Background(), nil, c)(); len(errs) != 1 {
 		t.Errorf("the validator admitted a release nobody pinned: %v", errs)
 	}
 }
