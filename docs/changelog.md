@@ -4,7 +4,7 @@ Versions follow [Semantic Versioning](https://semver.org/). Before 1.0.0 a minor
 
 ## [Unreleased]
 
-## [0.7.1] - 2026-12-26
+## [0.7.1] - 2026-12-27
 
 ### Before you upgrade
 
