@@ -509,6 +509,7 @@ func (s *Server) clusterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/clusters/{namespace}/{name}/abandon-deletion", s.managed(s.abandonDeletion))
 	mux.HandleFunc("GET /api/clusters/{namespace}/{name}/gitops/key", s.managed(s.deployKey))
 	mux.HandleFunc("POST /api/clusters/{namespace}/{name}/gitops/rotate-key", s.managed(s.rotateDeployKey))
+	mux.HandleFunc("POST /api/clusters/{namespace}/{name}/gitops/trust-host-key", s.managed(s.trustHostKey))
 	mux.HandleFunc("GET /api/clusters/{namespace}/{name}/credentials/{purpose}", s.managed(s.clusterCredential))
 	mux.HandleFunc("PUT /api/clusters/{namespace}/{name}/credentials/{purpose}", s.managed(s.storeClusterCredential))
 	mux.HandleFunc("DELETE /api/clusters/{namespace}/{name}/credentials/{purpose}", s.managed(s.removeClusterCredential))

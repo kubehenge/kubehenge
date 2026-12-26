@@ -184,10 +184,6 @@ function urlProblem(g: GitOpsChoice): string | undefined {
   return undefined;
 }
 
-// Flux reading with the owner's own Secret takes the host's keys from that Secret.
-const knownHostsNeeded = (g: GitOpsChoice): boolean =>
-  g.url.trim().startsWith("ssh://") && !(g.engine === "flux" && g.auth === "existingSecret");
-
 // caBundleProblem says what is wrong with the certificate authority of an https:// repository.
 function caBundleProblem(g: GitOpsChoice): string | undefined {
   const ca = g.caBundle.trim();
@@ -229,9 +225,6 @@ export function gitOpsProblems(g: GitOpsChoice): Partial<Record<GitOpsField, str
   }
   if (g.auth === "existingSecret" && !filled(g.existingSecret.trim())) {
     p.existingSecret = "Enter the Secret's name";
-  }
-  if (knownHostsNeeded(g) && !filled(g.knownHosts.trim())) {
-    p.knownHosts = "Enter the host's keys";
   }
   const ca = caBundleProblem(g);
   if (ca !== undefined) {
@@ -399,7 +392,7 @@ export function GitOpsFields({
             </Field>
           )}
           {g.url.startsWith("ssh://") && (
-            <Field label="SSH host keys" hint="known_hosts lines, from ssh-keygen -F host" error={problems.knownHosts}>
+            <Field label="SSH host keys" hint="known_hosts lines, or empty to read them" error={problems.knownHosts}>
               {(id) => (
                 <textarea
                   id={id}
@@ -529,7 +522,52 @@ function DeployKey({ cluster, auth, url }: { cluster: Cluster; auth: RepoAuth; u
         ) : (
           <p className="muted">Host keys shown here once saved</p>
         ))}
+      {url.startsWith("ssh://") && (keys?.newHostKeys ?? []).length > 0 && <NewHostKeys cluster={cluster} />}
     </fieldset>
+  );
+}
+
+/** NewHostKeys shows the keys the repository's host presents in place of the trusted ones. */
+function NewHostKeys({ cluster: c }: { cluster: Cluster }): JSX.Element {
+  const [busy, setBusy] = useState(false);
+  const [trusted, setTrusted] = useState(false);
+  const [error, setError] = useState<string>();
+  const trust = async (): Promise<void> => {
+    setBusy(true);
+    setError(undefined);
+    try {
+      await api.trustHostKey(c.namespace, c.name);
+      setTrusted(true);
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+  if (trusted) {
+    return <p className="muted">New key trusted</p>;
+  }
+  return (
+    <>
+      <p className="hint">Host key changed to</p>
+      <ul className="key">
+        {c.gitops?.newHostKeys?.map((k) => (
+          <li key={k}>{k}</li>
+        ))}
+      </ul>
+      <ErrorBox message={error} />
+      <div className="actions">
+        <button
+          type="button"
+          disabled={busy || !c.allowed.kubeconfig}
+          onClick={() => {
+            void trust();
+          }}
+        >
+          Trust new key
+        </button>
+      </div>
+    </>
   );
 }
 

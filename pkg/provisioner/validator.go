@@ -461,8 +461,8 @@ func (h *Hooks) sshSkipsProxy(c *clusterv1.Cluster) admission.Warnings {
 	return admission.Warnings{SSHSkipsProxy}
 }
 
-// validateGitOps holds a cluster's GitOps to the host keys of its repository, which a repository
-// reached over SSH has to give, and to the identity provider its web interface signs in with:
+// validateGitOps holds a cluster's GitOps to host keys that name its repository, where it gives
+// any, and to the identity provider its web interface signs in with:
 // Flux's, and Argo CD's administrators, need the cluster's first OIDC provider.
 func validateGitOps(c *clusterv1.Cluster) field.ErrorList {
 	path := field.NewPath("spec", "topology", "variables").Key(gitopsVariable)
@@ -474,10 +474,6 @@ func validateGitOps(c *clusterv1.Cluster) field.ErrorList {
 		if hostsErr := checkKnownHosts(g.KnownHosts, g.Repository.URL); hostsErr != nil {
 			return field.ErrorList{field.Invalid(path.Child("knownHosts"), nil, hostsErr.Error())}
 		}
-	}
-	if g.Enabled && g.knownHostsNeeded() && g.KnownHosts == "" {
-		return field.ErrorList{field.Required(path.Child("knownHosts"),
-			"a repository reached over SSH needs its host's keys as known_hosts lines; Kubehenge does not read them from the network")}
 	}
 	if g.Enabled && g.Repository.CABundle != "" {
 		if caErr := g.checkRepositoryCA(); caErr != nil {

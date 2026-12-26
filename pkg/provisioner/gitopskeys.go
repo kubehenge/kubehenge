@@ -2,6 +2,7 @@ package provisioner
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/ed25519"
 	"crypto/hmac"
@@ -27,6 +28,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
+	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
@@ -39,21 +41,23 @@ const (
 	pendingIdentityKey    = "pending-identity"
 	pendingIdentityPubKey = "pending-identity.pub"
 	knownHostsKey         = "known_hosts"
-	urlKey                = "url"
-	usernameKey           = "username"
-	passwordKey           = "password"
-	gitOpsPurpose         = "gitops"
-	clientPurpose         = "oidc-client"
-	deployKeyComment      = "kubehenge"
+	// What the host presents instead of the held keys, for the user to take.
+	newKnownHostsKey = "new_known_hosts"
+	urlKey           = "url"
+	usernameKey      = "username"
+	passwordKey      = "password"
+	gitOpsPurpose    = "gitops"
+	clientPurpose    = "oidc-client"
+	deployKeyComment = "kubehenge"
 )
 
-// GitOpsSecretName is the Secret beside a cluster that holds its deploy key and its repository
-// host's SSH keys. The interface shows their public halves.
+// GitOpsSecretName is the Secret beside a cluster that holds its deploy key and the repository
+// host's SSH keys read on first use. The interface shows their public halves.
 func GitOpsSecretName(cluster string) string { return cluster + "-gitops" }
 
 // gitOpsState reads what the cluster's GitOps needs before its chart's values are written, and
-// makes what is missing of it: a deploy key for the repository. The keys of its host are the ones
-// the cluster gives.
+// makes what is missing of it: a deploy key for the repository and, where the cluster gives none,
+// its host's keys.
 func (r *Reconciler) gitOpsState(ctx context.Context, cluster *clusterv1.Cluster, g *GitOps) (gitOpsState, error) {
 	var state gitOpsState
 	if !g.Enabled {
@@ -76,7 +80,7 @@ func (r *Reconciler) gitOpsState(ctx context.Context, cluster *clusterv1.Cluster
 	if err != nil {
 		return state, err
 	}
-	state.keys, state.knownHosts = keys, g.KnownHosts
+	state.keys, state.knownHosts = keys, cmp.Or(g.KnownHosts, string(keys[knownHostsKey]))
 	state.keyPending = len(keys[pendingIdentityKey]) > 0
 	return state, nil
 }
@@ -109,6 +113,7 @@ func (r *Reconciler) ensureGitOpsKeys(ctx context.Context, cluster *clusterv1.Cl
 		delete(data, pendingIdentityKey)
 		delete(data, pendingIdentityPubKey)
 	}
+	r.keepHostKeys(ctx, cluster, g, data)
 	if maps.EqualFunc(data, s.Data, bytes.Equal) {
 		return data, nil
 	}
@@ -137,7 +142,7 @@ func (r *Reconciler) switchToAcceptedKey(ctx context.Context, cluster *clusterv1
 		return nil
 	}
 	key := cluster.Namespace + "/" + cluster.Name
-	if accepted, err := r.DeployKeyProbes.Accepted(ctx, key, g, pending, r.ProbeDeployKey); err != nil || !accepted {
+	if accepted, err := r.DeployKeyProbes.Accepted(ctx, key, g.WithHostKeys(s.Data), pending, r.ProbeDeployKey); err != nil || !accepted {
 		return nil //nolint:nilerr // a host that cannot be asked leaves the pending key for the next look.
 	}
 	// The pending key may have been replaced since it was read, and then it is not the one the forge took.
@@ -281,7 +286,10 @@ func DeployKeyAccepted(ctx context.Context, g *GitOps, identity []byte) (bool, e
 					return nil
 				}
 			}
-			return fmt.Errorf("the host key %s is none of the cluster's", ssh.FingerprintSHA256(key))
+			if len(trusted) == 0 {
+				return errors.New("the repository host's keys are not read yet")
+			}
+			return errors.New(hostKeyChangedMessage(trusted, key))
 		},
 		Timeout: probeTimeout,
 	}
@@ -341,10 +349,200 @@ func newDeployKey(comment string) ([]byte, []byte, error) {
 	return pem.EncodeToMemory(block), []byte(authorisedKey), nil
 }
 
+// keepHostKeys keeps in data the keys of the repository's host, read on first use and held from
+// then on. Keys the cluster gives take their place, so that taking them out reads the host again.
+func (r *Reconciler) keepHostKeys(ctx context.Context, cluster *clusterv1.Cluster, g *GitOps, data map[string][]byte) {
+	if g.KnownHosts != "" {
+		delete(data, knownHostsKey)
+		delete(data, newKnownHostsKey)
+		return
+	}
+	address, err := sshAddress(g.Repository.URL)
+	if !g.knownHostsNeeded() || err != nil {
+		return
+	}
+	if held, err := hostKeysFor(string(data[knownHostsKey]), address); err == nil && len(held) > 0 {
+		return
+	}
+	lines, err := r.readHostKeys(ctx, address)
+	if err != nil {
+		r.gitOpsWaits(ctx, cluster, "the repository host's SSH keys: "+err.Error()+". Or set gitops.knownHosts")
+		return
+	}
+	data[knownHostsKey] = lines
+	delete(data, newKnownHostsKey)
+}
+
+// readHostKeys reads the keys the host at address presents, one of each type, as known_hosts lines,
+// since an engine may ask for any of them. It signs in as nobody and reads one host at a time.
+func (r *Reconciler) readHostKeys(ctx context.Context, address string) ([]byte, error) {
+	r.hostKeyRead.Lock()
+	defer r.hostKeyRead.Unlock()
+	ctx, cancel := context.WithTimeout(ctx, probeTimeout)
+	defer cancel()
+	var lines []byte
+	var last error
+	for _, algorithms := range [][]string{
+		{ssh.KeyAlgoED25519},
+		{ssh.KeyAlgoECDSA256, ssh.KeyAlgoECDSA384, ssh.KeyAlgoECDSA521},
+		{ssh.KeyAlgoRSASHA512, ssh.KeyAlgoRSASHA256},
+	} {
+		conn, err := (&net.Dialer{}).DialContext(ctx, "tcp", address)
+		if err != nil {
+			return nil, fmt.Errorf("reaching the repository: %w", err)
+		}
+		if deadline, ok := ctx.Deadline(); ok {
+			if err = conn.SetDeadline(deadline); err != nil {
+				_ = conn.Close()
+				return nil, fmt.Errorf("bounding the connection to the repository: %w", err)
+			}
+		}
+		_, _, _, err = ssh.NewClientConn(conn, address, &ssh.ClientConfig{
+			User:              "git",
+			HostKeyAlgorithms: algorithms,
+			HostKeyCallback: func(_ string, _ net.Addr, key ssh.PublicKey) error {
+				lines = append(lines, knownhosts.Line([]string{address}, key)+"\n"...)
+				return errHostKeyRead
+			},
+		})
+		_ = conn.Close()
+		if !errors.Is(err, errHostKeyRead) {
+			last = err
+		}
+	}
+	if len(lines) == 0 {
+		return nil, fmt.Errorf("reading the repository host's keys: %w", last)
+	}
+	return lines, nil
+}
+
+var errHostKeyRead = errors.New("the host key is read")
+
+// hostKeyChanged reports whether a host that presents served is no longer the one of held: it
+// presents another key of a held type, or none that is held.
+func hostKeyChanged(held, served []ssh.PublicKey) (ssh.PublicKey, bool) {
+	var shared bool
+	for _, s := range served {
+		var sameType, same bool
+		for _, h := range held {
+			if h.Type() == s.Type() {
+				sameType = true
+				same = same || bytes.Equal(h.Marshal(), s.Marshal())
+			}
+		}
+		if sameType && !same {
+			return s, true
+		}
+		shared = shared || same
+	}
+	if shared || len(served) == 0 {
+		return nil, false
+	}
+	return served[0], true
+}
+
+// hostKeyChangedMessage names the held key of the new one's type, else the first, and the new one.
+func hostKeyChangedMessage(held []ssh.PublicKey, served ssh.PublicKey) string {
+	old := held[0]
+	for _, h := range held {
+		if h.Type() == served.Type() {
+			old = h
+			break
+		}
+	}
+	return fmt.Sprintf("The repository's host key changed from %s to %s.", ssh.FingerprintSHA256(old), ssh.FingerprintSHA256(served))
+}
+
+// checkHostKey reads the keys of the repository's host and says, where they are no longer the held
+// ones, what changed. It keeps the new ones for the user to take, unless the cluster gives its own.
+func (r *Reconciler) checkHostKey(ctx context.Context, cluster *clusterv1.Cluster, g *GitOps, knownHosts string) (string, error) {
+	address, err := sshAddress(g.Repository.URL)
+	if err != nil {
+		return "", nil //nolint:nilerr // a repository not reached over SSH has no host key.
+	}
+	held, err := hostKeysFor(knownHosts, address)
+	if err != nil || len(held) == 0 {
+		return "", nil //nolint:nilerr // nothing is held to compare with.
+	}
+	lines, err := r.readHostKeys(ctx, address)
+	if err != nil {
+		ctrl.LoggerFrom(ctx).Info("not comparing the repository host's keys", "error", err.Error())
+		return "", nil
+	}
+	served, err := hostKeysFor(string(lines), address)
+	if err != nil {
+		return "", err
+	}
+	key, changed := hostKeyChanged(held, served)
+	if !changed {
+		return "", r.offerHostKeys(ctx, cluster, nil)
+	}
+	message := hostKeyChangedMessage(held, key)
+	if g.KnownHosts != "" {
+		return message + " If expected, update gitops.knownHosts.", nil
+	}
+	return message + " If expected, choose Trust new key.", r.offerHostKeys(ctx, cluster, lines)
+}
+
+// offerHostKeys keeps lines beside the held keys as the ones to take, or none.
+func (r *Reconciler) offerHostKeys(ctx context.Context, cluster *clusterv1.Cluster, lines []byte) error {
+	s := &corev1.Secret{}
+	err := r.Client.Get(ctx, client.ObjectKey{Namespace: cluster.Namespace, Name: GitOpsSecretName(cluster.Name)}, s)
+	if apierrors.IsNotFound(err) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("reading the cluster's GitOps keys: %w", err)
+	}
+	if bytes.Equal(s.Data[newKnownHostsKey], lines) {
+		return nil
+	}
+	if lines == nil {
+		delete(s.Data, newKnownHostsKey)
+	} else {
+		s.Data[newKnownHostsKey] = lines
+	}
+	if err = r.Client.Update(ctx, s); err != nil {
+		return fmt.Errorf("keeping the repository host's new keys: %w", err)
+	}
+	return nil
+}
+
+// TrustHostKey takes the keys the repository's host presents now in place of the held ones.
+func TrustHostKey(ctx context.Context, c client.Client, namespace, cluster string) error {
+	s := &corev1.Secret{}
+	if err := c.Get(ctx, client.ObjectKey{Namespace: namespace, Name: GitOpsSecretName(cluster)}, s); err != nil {
+		return fmt.Errorf("reading the cluster's GitOps keys: %w", err)
+	}
+	if len(s.Data[newKnownHostsKey]) == 0 {
+		return nil
+	}
+	s.Data[knownHostsKey] = s.Data[newKnownHostsKey]
+	delete(s.Data, newKnownHostsKey)
+	if err := c.Update(ctx, s); err != nil {
+		return fmt.Errorf("keeping the repository host's new keys: %w", err)
+	}
+	return nil
+}
+
+// WithHostKeys is g trusting the keys the GitOps Secret's data holds, unless it gives its own.
+func (g *GitOps) WithHostKeys(data map[string][]byte) *GitOps {
+	with := *g
+	with.KnownHosts = cmp.Or(g.KnownHosts, string(data[knownHostsKey]))
+	return &with
+}
+
+// HostKeys are the fingerprints of the repository host's trusted keys and of new ones it presents.
+func (g *GitOps) HostKeys(data map[string][]byte) ([]string, []string) {
+	if g.KnownHosts != "" {
+		return HostKeyFingerprints([]byte(g.KnownHosts)), nil
+	}
+	return HostKeyFingerprints(data[knownHostsKey]), HostKeyFingerprints(data[newKnownHostsKey])
+}
+
 // checkKnownHosts holds the host keys a cluster gives for its repository to known_hosts lines
 // that parse, at least one of them for the repository's host, hashed or not, as the engines look
-// it up. Kubehenge never reads a host's keys from the network: whoever could answer for the
-// host on that first connection would be trusted from then on.
+// it up.
 func checkKnownHosts(knownHosts, repositoryURL string) error {
 	address, err := sshAddress(repositoryURL)
 	if err != nil {

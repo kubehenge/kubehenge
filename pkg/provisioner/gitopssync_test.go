@@ -1,9 +1,16 @@
 package provisioner
 
 import (
+	"bytes"
+	"crypto/ed25519"
+	"crypto/rand"
+	"net"
+	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"golang.org/x/crypto/ssh"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -52,6 +59,98 @@ func TestGitOpsNotSyncedIsAConditionAfterTenMinutes(t *testing.T) {
 			}
 		}
 	}
+}
+
+// Without keys given, the host's are read on first use and held. A changed one is named with both
+// fingerprints and taken only when the user says so.
+func TestAnSSHHostKeyIsReadOnFirstUseAndHeld(t *testing.T) {
+	t.Parallel()
+	host := newSSHHost(t)
+	h := newGitOpsHarness(t, `{"enabled":true,"engine":"flux","auth":"deployKey","repository":{"url":"ssh://git@`+host.address+`/a/b.git"}}`)
+	h.workload.install()
+	h.run()
+	held := h.keys().Data[knownHostsKey]
+	first := HostKeyFingerprints(held)
+	if len(first) != 1 || first[0] != host.fingerprint() {
+		t.Fatalf("held %s", held)
+	}
+
+	old := host.fingerprint()
+	host.change()
+	putSyncObjects(h.workload, flux, "False", "knownhosts: key mismatch", time.Now().UTC().Format(time.RFC3339))
+	h.run()
+	current := &clusterv1.Cluster{}
+	if err := h.kube.Get(t.Context(), client.ObjectKeyFromObject(h.c), current); err != nil {
+		t.Fatal(err)
+	}
+	got := meta.FindStatusCondition(current.Status.Conditions, GitOpsNotSyncedCondition)
+	if got == nil || !strings.Contains(got.Message, strings.Fields(old)[1]) || !strings.Contains(got.Message, strings.Fields(host.fingerprint())[1]) {
+		t.Fatalf("condition %+v", got)
+	}
+	if !bytes.Equal(h.keys().Data[knownHostsKey], held) {
+		t.Fatal("a changed key is taken unasked")
+	}
+
+	if err := TrustHostKey(t.Context(), h.kube, "team-a", "web"); err != nil {
+		t.Fatal(err)
+	}
+	h.run()
+	if now := HostKeyFingerprints(h.keys().Data[knownHostsKey]); len(now) != 1 || now[0] != host.fingerprint() {
+		t.Errorf("after taking the new key: %v", now)
+	}
+}
+
+// sshHost is a server on loopback with one Ed25519 host key, which change replaces.
+type sshHost struct {
+	t       *testing.T
+	address string
+	signer  atomic.Pointer[ssh.Signer]
+}
+
+func newSSHHost(t *testing.T) *sshHost {
+	t.Helper()
+	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = listener.Close() })
+	h := &sshHost{t: t, address: listener.Addr().String()}
+	h.change()
+	go func() {
+		for {
+			conn, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			go func() {
+				defer func() { _ = conn.Close() }()
+				config := &ssh.ServerConfig{NoClientAuth: true}
+				config.AddHostKey(*h.signer.Load())
+				if sc, _, _, serveErr := ssh.NewServerConn(conn, config); serveErr == nil {
+					_ = sc.Close()
+				}
+			}()
+		}
+	}()
+	return h
+}
+
+func (h *sshHost) change() {
+	h.t.Helper()
+	_, private, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	signer, err := ssh.NewSignerFromKey(private)
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	h.signer.Store(&signer)
+}
+
+func (h *sshHost) fingerprint() string {
+	key := (*h.signer.Load()).PublicKey()
+	return key.Type() + " " + ssh.FingerprintSHA256(key)
 }
 
 func putSyncObjects(w *gitOpsWorkload, engine, ready, message, since string) {

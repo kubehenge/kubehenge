@@ -945,7 +945,7 @@ A Helm error such as `admission webhook … denied the request` in an add-on's n
   - Argo CD: `kubectl -n argocd get application kubehenge -o jsonpath='{.status.conditions}'`.
   - Flux: `kubectl -n flux-system get gitrepositories,kustomizations`.
   - An authentication error means the repository does not hold the cluster's deploy key or token. A new URL gets a new deploy key, so add the key shown after saving the new URL.
-  - A host key mismatch means the forge changed its keys. Put its new keys in `gitops.knownHosts`.
+  - A changed host key is named with its old and new fingerprints. If expected, choose **Trust new key**, or put the new keys in `gitops.knownHosts`.
   - An unknown revision or path means the branch, ref or directory does not exist in the repository.
 - **`GitOpsWaiting`**, "GitOps waits for …", means the engine syncs nothing until it has what follows.
   - "the deploy key". Kubehenge makes it once the cluster exists.
@@ -955,7 +955,8 @@ A Helm error such as `admission webhook … denied the request` in an add-on's n
 
 #### Repository host keys and certificates
 
-- **"knownHosts: Required value"** or **"no host key is for …, the repository's host"** means an `ssh://` repository needs its host's keys in `gitops.knownHosts`.
+- **"no host key is for …, the repository's host"** means `gitops.knownHosts` holds keys of another host.
+- **"GitOps waits for the repository host's SSH keys"** means the controller could not read them. Give them in `gitops.knownHosts`.
   - Write them as a `known_hosts` file does, with a line for the URL's host and port (`[host]:port` for a port other than 22).
   - Take them from the forge's published keys, or from `ssh-keygen -F <host>` on a machine that already trusts it.
   - `ssh-keyscan` reads them over the network unchecked. Compare its fingerprints with the forge's before using them.

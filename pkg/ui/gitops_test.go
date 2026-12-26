@@ -104,6 +104,28 @@ func TestRotatingTheDeployKey(t *testing.T) {
 	}
 }
 
+func TestTrustingANewHostKeyNeedsTheRightTheRepositoryDoes(t *testing.T) {
+	t.Parallel()
+	keys := &corev1.Secret{
+		Namespace: "default", Name: "one-gitops",
+		Data: map[string][]byte{"known_hosts": []byte("old"), "new_known_hosts": []byte("new")},
+	}
+	h := newHarness(t, cluster("default", "one"), keys)
+	viewer, admin := h.browser(), h.browser()
+	viewer.signIn("viewer@pve")
+	admin.signIn("admin@pve")
+	const path = "/api/clusters/default/one/gitops/trust-host-key"
+	expect(t, viewer.do("POST", path, ""), http.StatusForbidden)
+	expect(t, admin.do("POST", path, ""), http.StatusNoContent)
+	got := &corev1.Secret{}
+	if err := h.kube.Get(t.Context(), client.ObjectKeyFromObject(keys), got); err != nil {
+		t.Fatal(err)
+	}
+	if string(got.Data["known_hosts"]) != "new" || got.Data["new_known_hosts"] != nil {
+		t.Errorf("Secret %q", got.Data)
+	}
+}
+
 func TestClusterShowsItsDeployKey(t *testing.T) {
 	t.Parallel()
 	c := cluster("default", "one")

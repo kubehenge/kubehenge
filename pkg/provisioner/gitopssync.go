@@ -35,7 +35,7 @@ var (
 // keepGitOpsSync reads what the engine reports of the sync Kubehenge started and sets the Cluster's
 // GitOpsNotSyncedCondition, or takes it off. It reports whether the sync is failing but within the
 // grace, so that it is looked at again.
-func (r *Reconciler) keepGitOpsSync(ctx context.Context, cluster *clusterv1.Cluster, c client.Client, g *GitOps) (bool, error) {
+func (r *Reconciler) keepGitOpsSync(ctx context.Context, cluster *clusterv1.Cluster, c client.Client, g *GitOps, knownHosts string) (bool, error) {
 	gvks := []schema.GroupVersionKind{applicationGVK}
 	if g.engine() == flux {
 		gvks = []schema.GroupVersionKind{fluxGitRepositoryGVK, fluxKustomizationGVK}
@@ -57,6 +57,19 @@ func (r *Reconciler) keepGitOpsSync(ctx context.Context, cluster *clusterv1.Clus
 		}
 	}
 	cond, young := gitOpsNotSynced(objects, r.now())
+	if cond == nil && !young {
+		if err := r.offerHostKeys(ctx, cluster, nil); err != nil {
+			return false, err
+		}
+	} else if g.sshURL() {
+		changed, err := r.checkHostKey(ctx, cluster, g, knownHosts)
+		if err != nil {
+			return false, err
+		}
+		if changed != "" {
+			cond, young = &metav1.Condition{Type: GitOpsNotSyncedCondition, Status: metav1.ConditionTrue, Reason: GitOpsSyncFailing, Message: changed}, false
+		}
+	}
 	return young, r.setGitOpsSync(ctx, cluster, cond)
 }
 

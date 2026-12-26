@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
@@ -73,6 +74,7 @@ type Reconciler struct {
 	// whether it takes a deploy key. Nil connects to the host.
 	DeployKeyProbes DeployKeyProbes
 	ProbeDeployKey  func(ctx context.Context, g *GitOps, identity []byte) (bool, error)
+	hostKeyRead     sync.Mutex
 	// Reader reads a cluster past the cache, after a write to it conflicted.
 	Reader client.Reader
 	Cloud  Cloud

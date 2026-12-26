@@ -798,7 +798,9 @@ Switching GitOps off, or to the other engine, removes the engine and leaves what
 
 The engine gets its copy of the credentials as `kubehenge-repository` in `argocd` or `kubehenge-gitops` in `flux-system`, never in values.
 
-Over SSH the engine trusts only the host keys in `knownHosts`, or in the owner's own Secret for Flux. The webhook and the ClusterClass's schema require at least one line for the repository's host and port, plain, wildcarded or hashed. Nothing reads a host's keys from the network. The interface shows their fingerprints to compare.
+Over SSH the engine trusts the host keys in `knownHosts`, or in the owner's own Secret for Flux. The webhook requires keys given there to name the repository's host and port, plain, wildcarded or hashed.
+
+Without them the controller reads the host's keys on first use, one of each type, and keeps them as `known_hosts` in the Secret `<cluster>-gitops`. When the sync fails and the host presents another key, the Cluster's `GitOpsNotSynced` condition names both fingerprints. The new keys wait as `new_known_hosts` until **Trust new key** takes them. The interface shows the fingerprints to compare.
 
 #### The engines' web interfaces
 

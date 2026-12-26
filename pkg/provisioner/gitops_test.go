@@ -278,12 +278,12 @@ func TestKnownHostsHaveToNameTheRepositoryHost(t *testing.T) {
 	}
 }
 
-func TestValidatorAsksForTheRepositoryHostsKeys(t *testing.T) {
+func TestValidatorHoldsGivenKeysToTheRepositoryHost(t *testing.T) {
 	t.Parallel()
 	const otherHost = `"knownHosts":"git.example.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl\n"`
 	for _, tc := range [][2]string{
-		{`{"enabled":true,"auth":"deployKey","repository":` + testRepository + `}`, "knownHosts: Required value"},
-		{`{"enabled":true,"auth":"existingSecret","existingSecret":"s","repository":` + testRepository + `}`, "knownHosts: Required value"},
+		{`{"enabled":true,"auth":"deployKey","repository":` + testRepository + `}`, ""},
+		{`{"enabled":true,"auth":"existingSecret","existingSecret":"s","repository":` + testRepository + `}`, ""},
 		{`{"enabled":true,"engine":"flux","auth":"existingSecret","existingSecret":"s","repository":` + testRepository + `}`, ""},
 		{`{"enabled":true,"auth":"deployKey",` + testKnownHosts + `,"repository":` + testRepository + `}`, ""},
 		{`{"enabled":true,"auth":"deployKey",` + otherHost + `,"repository":` + testRepository + `}`, "no host key is for git.example.org"},
@@ -588,7 +588,7 @@ func checkFluxBootstrap(t *testing.T, h *gitOpsHarness) *corev1.Secret {
 // checkSwitchToArgoCD puts Argo CD in Flux's place: it starts syncing once Flux has let go.
 func checkSwitchToArgoCD(t *testing.T, h *gitOpsHarness, keys *corev1.Secret) {
 	t.Helper()
-	h.setGitOps(`{"enabled":true,"engine":"argocd","auth":"deployKey","repository":` + testRepository + `}`)
+	h.setGitOps(`{"enabled":true,"engine":"argocd","auth":"deployKey",` + testKnownHosts + `,"repository":` + testRepository + `}`)
 	if result := h.run(); result.RequeueAfter != waitInterval {
 		t.Errorf("does not wait for Flux to go: %v", result)
 	}

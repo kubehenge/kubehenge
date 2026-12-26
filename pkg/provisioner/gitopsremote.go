@@ -51,7 +51,7 @@ func (r *Reconciler) reconcileGitOps(ctx context.Context, cluster *clusterv1.Clu
 	if err != nil || waiting {
 		return waiting, err
 	}
-	young, err := r.keepGitOpsSync(ctx, cluster, workload.client, g)
+	young, err := r.keepGitOpsSync(ctx, cluster, workload.client, g, addons.gitOpsFound.knownHosts)
 	if err != nil {
 		r.Remotes.forget(cluster)
 	}

@@ -69,16 +69,8 @@ describe("the GitOps settings", () => {
     ).toStrictEqual({});
   });
 
-  it("ask for the host keys of a repository read over SSH", () => {
-    const ssh = "ssh://git@git.example.org/a.git";
-    expect(gitOpsProblems(choice({ url: ssh, auth: "deployKey" })).knownHosts).toBeDefined();
-    expect(gitOpsProblems(choice({ url: ssh, auth: "existingSecret", existingSecret: "s" })).knownHosts).toBeDefined();
-    expect(
-      gitOpsProblems(choice({ engine: "flux", url: ssh, auth: "existingSecret", existingSecret: "s" })),
-    ).toStrictEqual({});
-    expect(
-      gitOpsProblems(choice({ url: ssh, auth: "deployKey", knownHosts: "git.example.org ssh-ed25519 AAAA" })),
-    ).toStrictEqual({});
+  it("leave the host keys of a repository read over SSH optional", () => {
+    expect(gitOpsProblems(choice({ url: "ssh://git@git.example.org/a.git", auth: "deployKey" }))).toStrictEqual({});
   });
 
   it("send the repository's certificate authority only for https and only when set", () => {
@@ -236,6 +228,27 @@ describe("a cluster's GitOps options", () => {
     await expect(within(dialog).findByText("Waiting for the forge")).resolves.toBeInTheDocument();
     expect(within(dialog).getByLabelText("Deploy key")).toHaveTextContent("AAAANEW");
     expect(calls.filter((c) => c.key === "POST /api/clusters/clusters/web/gitops/rotate-key")).toHaveLength(2);
+  });
+
+  it("trust a host's new key", async () => {
+    window.history.replaceState(null, "", "/clusters/clusters/web/options");
+    const trust = "POST /api/clusters/clusters/web/gitops/trust-host-key";
+    const calls = fakeServer({
+      "GET /api/session": { body: { user: "dev@pve", csrf: "c" } },
+      "GET /api/clusters/clusters/web": {
+        body: { ...cluster, gitops: { ...cluster.gitops, newHostKeys: ["ssh-ed25519 SHA256:ghi"] } },
+      },
+      "GET /api/clusters/clusters/web/gitops/key": { body: { ...newKey, state: "accepted" } },
+      [trust]: { status: 204 },
+    });
+    const user = userEvent.setup({ delay: null });
+    render(<App />);
+    await user.click(await screen.findByRole("button", { name: "Edit GitOps" }));
+    const dialog = screen.getByRole("dialog", { name: "Edit GitOps" });
+    expect(within(dialog).getByText("ssh-ed25519 SHA256:ghi")).toBeInTheDocument();
+    await user.click(within(dialog).getByRole("button", { name: "Trust new key" }));
+    await expect(within(dialog).findByText("New key trusted")).resolves.toBeInTheDocument();
+    expect(calls.filter((c) => c.key === trust)).toHaveLength(1);
   });
 
   it("show the deploy key to copy and save a change", async () => {

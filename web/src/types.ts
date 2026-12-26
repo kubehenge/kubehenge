@@ -823,6 +823,8 @@ export interface GitOpsKeys {
   /** The repository URL the deploy key was made for. */
   deployKeyUrl?: string;
   hostKeys?: string[];
+  /** What the host presents now in place of hostKeys. */
+  newHostKeys?: string[];
   keyState?: string;
 }
 
