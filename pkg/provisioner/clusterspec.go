@@ -259,6 +259,18 @@ func ClusterSpecSecretNames(c *clusterv1.Cluster) []string {
 	return names
 }
 
+// RestoredForLabel marks a Secret the interface made from a spec with the cluster it was made for,
+// which the chart's admission policy (kubehenge-interface-credentials) lets it write.
+const RestoredForLabel = "kubehenge.dev/restored-for"
+
+// MarkRestored labels a Secret made from a spec of the cluster.
+func MarkRestored(s *corev1.Secret, cluster string) {
+	if s.Labels == nil {
+		s.Labels = map[string]string{}
+	}
+	s.Labels[RestoredForLabel] = cluster
+}
+
 // SpecSecretBelongs tells whether a Secret of a spec may be restored for the cluster in it: one the
 // cluster is known by, in the cluster's own namespace, or one labelled for it.
 func SpecSecretBelongs(c *clusterv1.Cluster, s *SpecSecret) bool {

@@ -1,8 +1,8 @@
 #!/bin/sh
 # Unit test of scripts/fetch.sh with a stand-in for curl: a release asset comes from GitHub's
 # download address while it answers, through the API once it fails, and through the API from then on
-# for every asset of the run. Any other address never reaches the API, and an asset the release does
-# not have is an error.
+# for every asset of the run. A raw file comes through the API once its address fails. Any other
+# address never reaches the API, and an asset the release does not have is an error.
 #
 #   test/unit/fetch.sh
 set -eu
@@ -30,8 +30,8 @@ expect_of() {
 }
 
 # The stand-in logs every URL it is asked for, and the Authorization header it is given. Addresses on
-# github.com answer 504 while STUB_DOWN is set and example.org always does. The API lists the assets
-# "tool" (id 11) and "other" (id 12).
+# github.com and raw.githubusercontent.com answer 504 while STUB_DOWN is set and example.org always
+# does. The API lists the assets "tool" (id 11) and "other" (id 12) and has one file at one ref.
 mkdir "${root}/bin"
 cat > "${root}/bin/curl" << 'EOF'
 #!/bin/sh
@@ -57,10 +57,11 @@ emit() {
     if [ -n "${out}" ]; then printf '%s' "$1" > "${out}"; else printf '%s' "$1"; fi
 }
 case "${url}" in
-    https://github.com/*)
+    https://github.com/* | https://raw.githubusercontent.com/*)
         [ -z "${STUB_DOWN}" ] || exit 22
         emit direct
         ;;
+    'https://api.github.com/repos/o/r/contents/dir/file?ref=v1.2%2Bx1') emit 'api raw' ;;
     https://api.github.com/repos/o/r/releases/tags/v1)
         emit '{"assets":[{"id":11,"name":"tool"},{"id":12,"name":"other"}]}'
         ;;
@@ -141,6 +142,30 @@ got=ok
 expect "another address failing: fails" failed "${got}"
 expect_of "another address failing: no API request" 0 calls api.github.com
 expect_of "another address failing: no switch remembered" absent absent "${state}"
+
+raw=https://raw.githubusercontent.com/o/r/v1.2+x1/dir/file
+
+fresh
+run '' '' "${raw}" "${root}/out"
+expect_of "a raw file, the address answering: its file" direct cat "${root}/out"
+expect_of "a raw file, the address answering: no API request" 0 calls api.github.com
+
+fresh
+run 1 secret "${raw}" "${root}/out"
+expect_of "a raw file, the address failing: the API's file at its path and ref" "api raw" cat "${root}/out"
+expect_of "a raw file from the API: asked as raw" 1 calls 'header: Accept: application/vnd.github.raw'
+expect_of "a raw file from the API: with the token" 1 calls 'header: Authorization: Bearer secret'
+expect_of "a raw file's failure: no switch remembered" absent absent "${state}"
+
+fresh
+rc=0
+# shellcheck disable=SC2310 # its exit is what is checked.
+run 1 '' "${raw}-missing" "${root}/out" || rc=$?
+got=ok
+[ "${rc}" -eq 0 ] || got=failed
+expect "a raw file, both routes failing: fails" failed "${got}"
+expect_of "a raw file, both routes failing: the message" "fetch: could not download ${raw}-missing" tail -n 1 "${root}/err"
+expect_of "a raw file, both routes failing: leaves no file" absent absent "${root}/out"
 
 # Without KUBEHENGE_FETCH_STATE the marker is a file in the temporary directory, which separate
 # processes of one run share.

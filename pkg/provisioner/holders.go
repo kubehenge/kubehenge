@@ -195,7 +195,7 @@ func (p *Proxmox) describeHolder(ctx context.Context, node string, vmid int, n N
 		config["tags"] = tags
 	}
 	description := "Holds copies of the persistent volumes of Kubernetes cluster " + n.Pool +
-		", made for its volume snapshots, restores and clones, as unused disks. Never started; deleting it deletes them."
+		", made for its volume snapshots, restores and clones, as unused disks. It is never started. Deleting it deletes them."
 	if current["description"] != description {
 		config["description"] = description
 	}

@@ -8,6 +8,8 @@
 # API, without the address's retries, by its tag and name. GITHUB_TOKEN is sent when set, since the
 # API's limit without one is 60 requests an hour per address. The caller checks the checksum.
 #
+# A raw.githubusercontent.com file whose address fails is read through the API's contents route.
+#
 # The switch has to outlive this process, because one make or script run starts many. It is a marker
 # file: KUBEHENGE_FETCH_STATE names it, which scopes it to one run (tools.sh sets it). Without that
 # variable the marker is a file in the temporary directory that counts for ten minutes, which spans
@@ -42,6 +44,15 @@ release_asset() {
     api "repos/${repository}/releases/assets/${asset_id}" -H 'Accept: application/octet-stream' -o "${output}"
 }
 
+# raw_file: the file of ${url} through the API, by its path and ref.
+raw_file() {
+    path=${url#https://raw.githubusercontent.com/}
+    repository=${path%"/${path#*/*/}"}
+    ref_file=${path#*/*/}
+    ref=$(printf '%s' "${ref_file%%/*}" | sed 's/+/%2B/g')
+    api "repos/${repository}/contents/${ref_file#*/}?ref=${ref}" -H 'Accept: application/vnd.github.raw' -o "${output}"
+}
+
 # marked: whether the release address failed in this run.
 marked() {
     if [ -n "${KUBEHENGE_FETCH_STATE:-}" ]; then
@@ -65,6 +76,10 @@ case "${url}" in
         fi
         # shellcheck disable=SC2310 # its failure is the message below.
         if [ "${ok}" -eq 0 ] && release_asset; then ok=1; fi
+        ;;
+    https://raw.githubusercontent.com/*/*/*/*)
+        # shellcheck disable=SC2310 # a failure of curl or raw_file is the branch taken.
+        if curl -fsSL --proto '=https' --retry 2 --retry-all-errors --tlsv1.2 -o "${output}" "${url}" || raw_file; then ok=1; fi
         ;;
     *)
         if curl -fsSL --proto '=https' --retry 8 --retry-all-errors --tlsv1.2 -o "${output}" "${url}"; then ok=1; fi
