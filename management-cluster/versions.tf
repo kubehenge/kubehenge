@@ -194,8 +194,8 @@ locals {
     commit   = "0691ffd179cef609cad6f26fc3beed82927f30a3"
     # capmox's own image is built with Go 1.26 on distroless static.
     go         = "go1.26.12"
-    base_image = "gcr.io/distroless/static:nonroot@sha256:e2e927ec666bae08560abb3c55d0659eceabb657f56b6782ab500a9fc7f555e3"
-    image      = "ghcr.io/kubehenge/cluster-api-provider-proxmox@sha256:1b7bccc5fd75b853a41bb9288289309f6c039bdbab683b627e43d8d37fdaaa69"
+    base_image = "gcr.io/distroless/static:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5"
+    image      = "ghcr.io/kubehenge/cluster-api-provider-proxmox@sha256:749066dae65ab9209cd2c205031eae5f5731a007c740f46e6d3cb8132cdd8355"
     # The patched package's tests, which the build runs first.
     tests = "./pkg/proxmox/goproxmox/ ./internal/service/vmservice/ ./internal/inject/"
   }
@@ -210,8 +210,8 @@ locals {
     commit   = "5fc90df594c01b441c1e67f776251a15bd2e1374"
     # The provider's own image is built with Go 1.26 on distroless static.
     go         = "go1.26.12"
-    base_image = "gcr.io/distroless/static:nonroot@sha256:e2e927ec666bae08560abb3c55d0659eceabb657f56b6782ab500a9fc7f555e3"
-    image      = "ghcr.io/kubehenge/cluster-api-addon-provider-helm@sha256:f2fb36fc8e40ce61ebd709890c9abdd3101b4f381060bca91853fb7169cfff43"
+    base_image = "gcr.io/distroless/static:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5"
+    image      = "ghcr.io/kubehenge/cluster-api-addon-provider-helm@sha256:0edf6f7b0c41cfed38a5df33791bcba218a2443ca1a99bea61efccf2f748245e"
   }
 
   # Proxmox VE refuses to remove a drive from a protected VM, and every management node VM is
@@ -226,8 +226,8 @@ locals {
     commit   = "36a0a42bbea2779135a8074113e6d065111a8721"
     # The plugin's own image is built with Go 1.27.
     go         = "go1.27.5"
-    base_image = "gcr.io/distroless/static:nonroot@sha256:e2e927ec666bae08560abb3c55d0659eceabb657f56b6782ab500a9fc7f555e3"
-    image      = "ghcr.io/kubehenge/proxmox-csi-controller@sha256:63a245799ea3fe542923582b67342aac261e213df8222f626b4402c85e441bab"
+    base_image = "gcr.io/distroless/static:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5"
+    image      = "ghcr.io/kubehenge/proxmox-csi-controller@sha256:91e88e8e16fd9576e5c12adfb4a3468a636816a3fbdf1b067ae67ce86d1eb330"
     # The patched package's tests, which the build runs first. They build on Linux only.
     tests = "./pkg/csi/"
   }
