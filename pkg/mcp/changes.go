@@ -37,7 +37,7 @@ func typed(kind string) schema { return schema{"type": kind} }
 
 func text() schema { return typed(typeString) }
 
-func flag() schema { return typed(typeBoolean) }
+func boolean() schema { return typed(typeBoolean) }
 
 func oneOf(values ...any) schema { return schema{"type": typeString, "enum": values} }
 
@@ -97,7 +97,7 @@ func nodeMarks() schema {
 
 func pool() schema {
 	return object(schema{
-		"add": flag(), "replicas": workerCount(), "machine": nullable(machineSize()),
+		"add": boolean(), "replicas": workerCount(), "machine": nullable(machineSize()),
 		"timeouts": timeouts(), "nodes": nullable(nodeMarks()),
 	})
 }
@@ -160,7 +160,7 @@ func clusterChanges() map[string]change {
 		"change_settings":         settings(pool()),
 		"change_lossy_settings":   lossy,
 		"change_trusted_settings": settings(pool()),
-		"delete_cluster":          {path: clusterArguments(), body: schema{"deleteEtcdSnapshots": flag()}},
+		"delete_cluster":          {path: clusterArguments(), body: schema{"deleteEtcdSnapshots": boolean()}},
 		"abandon_deletion":        onCluster(),
 		"rotate_deploy_key":       onCluster(),
 	}
@@ -173,7 +173,7 @@ func machineChanges() map[string]change {
 			path: machineArguments(), optional: []string{argMachine}, undo: "Lift the silence",
 			body: schema{
 				"until":  schema{"type": typeString, "format": "date-time"},
-				"change": described(flag(), "Silence until the running change ends, in place of until"),
+				"change": described(boolean(), "Silence until the running change ends, in place of until"),
 			},
 		},
 		"reboot_machine":        {path: machineArguments()},
@@ -196,7 +196,7 @@ func backupChanges() map[string]change {
 			path: clusterArguments(),
 			body: schema{
 				"backup": text(), "namespaces": list(text()), "excludedNamespaces": list(text()),
-				"resources": list(text()), "excludedResources": list(text()), "volumeData": flag(),
+				"resources": list(text()), "excludedResources": list(text()), "volumeData": boolean(),
 			},
 			need: []string{"backup"},
 		},
@@ -224,7 +224,7 @@ func applianceChanges() map[string]change {
 			body: schema{
 				"distribution": oneOf("rke2", "k3s", "kubeadm", "talos"), "kubernetesVersion": text(),
 				"talosVersion": text(), "nodeOS": text(), "node": text(), "storage": text(), "importStorage": text(),
-				"isoStorage": text(), "cpuType": text(), "ssd": flag(), "discard": flag(), "ioThread": flag(), "numa": flag(),
+				"isoStorage": text(), "cpuType": text(), "ssd": boolean(), "discard": boolean(), "ioThread": boolean(), "numa": boolean(),
 			},
 			need: []string{"distribution", "node", "storage", "importStorage"}, unless: argStep,
 		},
@@ -270,7 +270,7 @@ func (c *change) input() schema {
 		properties[name] = s
 	}
 	if c.undo != "" {
-		properties[argUndo] = described(flag(), c.undo)
+		properties[argUndo] = described(boolean(), c.undo)
 	}
 	if len(c.steps) > 0 {
 		steps := make([]any, len(c.steps))
