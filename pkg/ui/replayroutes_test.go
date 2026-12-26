@@ -242,7 +242,7 @@ func routeCases() []routeCase {
 		{name: "stop management backups", setup: onManagement(call("change_lossy_settings", &assist.Args{Undo: true}))},
 		{name: "retry a Talos upgrade", setup: func(t *testing.T) (*harness, []routeCall) {
 			t.Helper()
-			c := talosCluster("one", "v1.14.4")
+			c := talosCluster("one")
 			c.Annotations = map[string]string{
 				provisioner.TalosImageAnnotation: "v1.14.3", provisioner.TalosUpgradeFailedAnnotation: "one-cp-1: not Ready",
 			}

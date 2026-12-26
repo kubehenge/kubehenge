@@ -121,7 +121,7 @@ func TestAnOrdinaryProposalIsClassedAsCreationAlone(t *testing.T) {
 	}
 	store.SetClock(h.server.now)
 	h.server.grants = store
-	g, _, err := store.Add(t.Context(), &assist.NewGrant{
+	g, _, err := store.Add(t.Context(), &assist.NewGrant{ //nolint:gosec // a made-up token of a test
 		Person: "dev@pve", Name: "laptop", Made: assist.ByKey, PVEToken: "dev@pve!assistant=secret",
 		Switches: map[string]assist.State{"create_cluster": assist.Approval}, Ends: h.clock.Add(time.Hour),
 	})

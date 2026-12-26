@@ -44,11 +44,11 @@ export function choiceOf(actions: AssistantActions, switches: Switches): string 
 export function allowedSummary(actions: AssistantActions, switches: Switches): string {
   return switchable(actions)
     .flatMap((c) => {
-      const states = c.actions.map((a) => switches[a.name]);
-      if (c.name === "Secrets" && states.includes("on")) {
+      const states = new Set(c.actions.map((a) => switches[a.name]));
+      if (c.name === "Secrets" && states.has("on")) {
         return [`${c.name} on`];
       }
-      return states.includes("allowed") ? [`${c.name} allowed`] : [];
+      return states.has("allowed") ? [`${c.name} allowed`] : [];
     })
     .join(", ");
 }
@@ -251,10 +251,11 @@ export function useFullControl(
   };
 }
 
+const two = (n: number): string => String(n).padStart(2, "0");
+
 const dayIn = (days: number): string => {
   const d = new Date();
   d.setDate(d.getDate() + days);
-  const two = (n: number): string => String(n).padStart(2, "0");
   return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
 };
 

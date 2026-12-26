@@ -32,7 +32,7 @@ type bearing struct {
 func (b bearing) RoundTrip(r *http.Request) (*http.Response, error) {
 	r = r.Clone(r.Context())
 	r.Header.Set("Authorization", "Bearer "+b.token)
-	return b.next.RoundTrip(r) //nolint:wrapcheck // the transport's own words
+	return b.next.RoundTrip(r)
 }
 
 func mcpClient(t *testing.T, srv *httptest.Server, token string) (*sdk.ClientSession, error) {
@@ -44,7 +44,7 @@ func mcpClient(t *testing.T, srv *httptest.Server, token string) (*sdk.ClientSes
 	if err == nil {
 		t.Cleanup(func() { _ = session.Close() })
 	}
-	return session, err //nolint:wrapcheck // the test reads it
+	return session, err
 }
 
 func mcpSession(t *testing.T, srv *httptest.Server, token string) *sdk.ClientSession {
@@ -188,8 +188,9 @@ func TestAnEndedGrantIsRefusedAtTheNextCall(t *testing.T) {
 	if _, err := a.server.grants.End(t.Context(), g.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := session.ListTools(t.Context(), nil); err == nil {
-		t.Fatal("an ended grant lists tools")
+	// A call, as a client may answer a list from its cache.
+	if _, err := session.CallTool(t.Context(), &sdk.CallToolParams{Name: "list_clusters"}); err == nil {
+		t.Fatal("an ended grant calls a tool")
 	}
 }
 
@@ -199,7 +200,13 @@ func (lostCounter) Kept(context.Context) (uint64, error) { return 0, errors.New(
 
 func (lostCounter) Keep(context.Context, uint64) error { return errors.New("unreachable") }
 
-func ping(t *testing.T, srv *httptest.Server, change func(*http.Request)) *http.Response {
+type pinged struct {
+	Status     string
+	StatusCode int
+	Header     http.Header
+}
+
+func ping(t *testing.T, srv *httptest.Server, change func(*http.Request)) pinged {
 	t.Helper()
 	r, err := http.NewRequestWithContext(t.Context(), http.MethodPost, srv.URL+"/mcp",
 		strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"ping"}`))
@@ -213,8 +220,8 @@ func ping(t *testing.T, srv *httptest.Server, change func(*http.Request)) *http.
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = res.Body.Close() })
-	return res
+	_ = res.Body.Close()
+	return pinged{res.Status, res.StatusCode, res.Header}
 }
 
 func TestTheEndpointRefuses(t *testing.T) {
@@ -250,8 +257,8 @@ func TestTheEndpointRefuses(t *testing.T) {
 		var body map[string]any
 		err = json.NewDecoder(found.Body).Decode(&body)
 		_ = found.Body.Close()
-		raw, _ := json.Marshal(body)
-		if err != nil || !strings.Contains(string(raw), want) {
+		raw, marshalled := json.Marshal(body)
+		if err != nil || marshalled != nil || !strings.Contains(string(raw), want) {
 			t.Fatalf("%s: %v %s", url, err, raw)
 		}
 	}
@@ -260,9 +267,9 @@ func TestTheEndpointRefuses(t *testing.T) {
 		"host":   func(r *http.Request) { r.Host = "evil.example" },
 		"origin": func(r *http.Request) { r.Header.Set("Origin", "https://evil.example") },
 	} {
-		res := ping(t, srv, func(r *http.Request) { keyed(r); change(r) })
-		if res.StatusCode != http.StatusForbidden {
-			t.Errorf("a foreign %s: %s", name, res.Status)
+		foreign := ping(t, srv, func(r *http.Request) { keyed(r); change(r) })
+		if foreign.StatusCode != http.StatusForbidden {
+			t.Errorf("a foreign %s: %s", name, foreign.Status)
 		}
 	}
 	// The grants' tokens work nowhere but the endpoint.
@@ -304,10 +311,10 @@ func TestAnOAuthTokenOpensTheEndpoint(t *testing.T) {
 	}
 }
 
-func TestTheDemoAnswersNoAssistant(t *testing.T) {
+func TestTheDemoRefusesAnAssistantWithoutAKey(t *testing.T) {
 	t.Parallel()
 	s, _ := newDemo(t)
 	rec := httptest.NewRecorder()
 	s.Handler().ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodPost, "https://127.0.0.1/mcp", http.NoBody))
-	expect(t, rec, http.StatusForbidden)
+	expect(t, rec, http.StatusUnauthorized)
 }

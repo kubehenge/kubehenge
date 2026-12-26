@@ -193,7 +193,7 @@ var reads = map[string][]view{
 	},
 	"get_setting_options": {
 		{
-			name: argClass, path: "/api/classes", need: []string{argClass}, pick: argClass, wrap: "classes",
+			name: argClass, path: "/api/classes", need: []string{argClass}, pick: argClass, wrap: keyClasses,
 			spec: "classes[name distribution variables[name required schema{openAPIV3Schema{type description enum default}}] " +
 				"versionFormat noTemplate nodeOSes searchDomains blocked]",
 		},
@@ -211,7 +211,7 @@ var reads = map[string][]view{
 			spec: "bridges[bridge node vlanAware comment cidr gateway cidr6 gateway6 mtu zone zoneType alias usable]",
 		},
 		{
-			name: "classes", path: "/api/classes", wrap: "classes",
+			name: keyClasses, path: "/api/classes", wrap: keyClasses,
 			spec: "classes[name distribution versionFormat noTemplate nodeOSes blocked]",
 		},
 		{name: "talos_releases", path: "/api/talos/releases", spec: "templates releases default kubernetes! error"},

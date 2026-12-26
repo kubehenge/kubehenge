@@ -391,10 +391,10 @@ function useProposal(
   const chosenBridge = entered.bridge;
   // A typed bridge changes with each key, and each question probes hosts.
   const wait = of.bridgeOptions.length === 0 && chosenBridge !== "" ? probeAfter : 0;
-  const templates = of.talos?.templates.join() ?? "";
+  const templates = of.talos?.templates.join(",") ?? "";
   const { nodeOS } = of;
   const [attempt, setAttempt] = useState(0);
-  const key = [distribution, chosenBridge, namespace, nodeOS, templates, attempt].join(" ");
+  const key = [distribution, chosenBridge, namespace, nodeOS, templates, attempt].join(",");
   const [answer, setAnswer] = useState<{
     key: string;
     distribution: string;
@@ -607,7 +607,14 @@ export function CreateCluster({
   // bridge is typed in.
   const bridgeOptions = offeredBridges(bridgesByNode, classBridges(cls));
   const usableStorages = offeredStorages(storages, classStorages(cls));
-  const proposed = useProposal(entered, { cls, block: createBlock, namespaces, bridgeOptions, talos, nodeOS: kubeadmOS });
+  const proposed = useProposal(entered, {
+    cls,
+    block: createBlock,
+    namespaces,
+    bridgeOptions,
+    talos,
+    nodeOS: kubeadmOS,
+  });
   const { bridge } = proposed;
   // A VLAN's network is not the one a node reports on the bridge.
   const { net, network, network6, node } = filled(entered.vlan)
@@ -617,7 +624,8 @@ export function CreateCluster({
   const rancherExists = clusters.some((x) => record(x.variables["rancher"])["install"] === true);
   const formNamespace = chosenNamespace(entered, namespaces);
   const newNamespaceRefusal = useNewNamespaceRefusal(entered, namespaces, refusedNamespace);
-  const filledIn = withProposal(withBridgeNetwork({ ...entered, bridge }, net, kept), proposed.proposal, kept, {
+  const filledIn = withProposal(withBridgeNetwork({ ...entered, bridge }, net, kept), proposed.proposal, {
+    kept,
     offered,
     perOS: kubeadmOS !== undefined,
     cls,

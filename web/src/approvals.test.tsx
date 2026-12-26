@@ -3,9 +3,8 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
 import { App } from "./App";
-import { ApprovalsLink } from "./ApprovalsLink";
 import { fakeServer, reads, type Route } from "./fake-server";
-import { FleetProvider } from "./fleet";
+import { ApprovalsLink, FleetProvider } from "./fleet";
 import { followRequest, type AssistantRequest, type RequestState } from "./requests-api";
 
 const signedIn = {
@@ -38,6 +37,8 @@ const waiting: AssistantRequest = {
     warnings: [{ code: "capacity", text: "Less room for pods" }],
   },
 };
+
+const staleProof = () => ({ status: 403, body: { error: "sign in again", code: "sign-in-again" } });
 
 const request = (over: Partial<AssistantRequest>): AssistantRequest => ({ ...waiting, ...over });
 
@@ -149,13 +150,11 @@ describe("the approvals page", () => {
   });
 
   it("puts what waits or runs above what has ended", async () => {
-    open(
-      [
-        request({ id: "a", title: "Ended", state: "done" }),
-        request({ id: "b", title: "Asked" }),
-        request({ id: "c", title: "Timed", state: "delayed" }),
-      ],
-    );
+    open([
+      request({ id: "a", title: "Ended", state: "done" }),
+      request({ id: "b", title: "Asked" }),
+      request({ id: "c", title: "Timed", state: "delayed" }),
+    ]);
     await card("Ended");
     expect(screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toStrictEqual([
       "Asked on default/web",
@@ -216,22 +215,20 @@ describe("the approvals page", () => {
   });
 
   it("asks for a fresh sign-in and approves then", async () => {
-    let fresh = false;
     let now = waiting;
+    const done = (): { body: AssistantRequest } => {
+      now = request({ state: "done" });
+      return { body: now };
+    };
+    let decide: () => { status?: number; body: unknown } = staleProof;
     const { calls, user } = open([], {
       [list]: () => ({ body: { requests: [now] } }),
       "GET /api/realms": { body: [{ realm: "pve", type: "pve", default: true }] },
       "POST /api/session": () => {
-        fresh = true;
+        decide = done;
         return { body: { user: "dev@pve", csrf: "c2" } };
       },
-      [approve]: () => {
-        if (fresh) {
-          now = request({ state: "done" });
-          return { body: now };
-        }
-        return { status: 403, body: { error: "sign in again", code: "sign-in-again" } };
-      },
+      [approve]: () => decide(),
     });
     const asked = await card();
     await user.click(named(asked, "Approve"));
@@ -273,7 +270,7 @@ describe("the approvals page", () => {
     const cancelled = request({ state: "cancelled", by: "dev@pve" });
     const { calls, user } = open([delayed], deciding(refuse, cancelled, delayed));
     const asked = await card();
-    expect(asked).toHaveTextContent(/Runs in (10|9) min/u);
+    expect(asked).toHaveTextContent(/Runs in (?:10|9) min/u);
     expect(named(asked, "Approve")).toBeEnabled();
     await user.click(named(asked, "Cancel"));
     await waitFor(() => expect(asked).toHaveTextContent("Cancelled by dev@pve"));
@@ -307,8 +304,13 @@ describe("a read that waits for a request", () => {
   it("lasts longer than the server holds it", async () => {
     vi.useFakeTimers();
     fakeServer({
-      // oxlint-disable-next-line promise/avoid-new -- the server answers late
-      [follow]: () => new Promise((resolve) => setTimeout(() => resolve({ body: waiting }), 45_000)),
+      [follow]: () =>
+        // oxlint-disable-next-line promise/avoid-new -- the server answers late
+        new Promise((resolve) => {
+          setTimeout(() => {
+            resolve({ body: waiting });
+          }, 45_000);
+        }),
     });
     const answer = followRequest("r1");
     await vi.advanceTimersByTimeAsync(45_000);

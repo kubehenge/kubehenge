@@ -216,7 +216,7 @@ func applianceChanges() map[string]change {
 		"upgrade_appliance": {path: []string{argVersion}},
 		"set_appliance_upgrades": {
 			undo: "Switch the management cluster's automatic upgrades off",
-			body: schema{"policy": oneOf("off", "patch", "minor"), "hour": count(23), argTimeZone: text()},
+			body: schema{"policy": oneOf("off", "patch", "minor"), "hour": count(lastHour), argTimeZone: text()},
 			need: []string{"policy", "hour", argTimeZone}, unless: argUndo,
 		},
 		"build_template": {
@@ -257,6 +257,8 @@ const (
 	argTimeZone      = "timeZone"
 	argDistribution  = "distribution"
 	argNode          = "node"
+	keyClasses       = "classes"
+	lastHour         = 23
 	keyClusters      = "clusters"
 	keyDays          = "days"
 	toolAppliance    = "get_appliance"
