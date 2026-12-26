@@ -352,10 +352,10 @@ The management cluster's Health shows the failure, and **Administration, Backups
 
 A new cluster whose template the controller does not find in the template pool is refused, also through kubectl. A cluster whose template was deleted after it was made has machines that stay provisioning. The cluster's **Machines** view shows under each what it waits for, such as `VM template not found`.
 
-- RKE2 and k3s need a build of their distribution's template for every node OS the clusters' `nodeOS` names. Build it with **Build template** on the Administration page (Distribution: RKE2 or k3s, with that Node OS), or `kubehenge template create rke2 --node-os <node OS>` (`almalinux-10` unless set).
+- RKE2 and k3s need a build of their distribution's template for every node OS the clusters' `nodeOS` names. Build it with **Build template** on the Administration page (Distribution: RKE2 or k3s, with that Node OS), or `kubehenge template create rke2 --node <Proxmox VE node> --node-os <node OS>` (`almalinux-10` unless set).
 - A cluster whose Health shows "Template refresh off" (condition `TemplateMissing`, reason `RefreshOff`) waits for a template the pool has no build of, and the template refresh that would build it is switched off. Build it with **Build template** on the Administration page or the `kubehenge template create` command below, for the template named in the message.
-- kubeadm needs a build of the template of the cluster's exact Kubernetes version on its node OS, to create the cluster and to upgrade it (`kubehenge template create kubeadm --kubernetes-version <version> --node-os <node OS>`).
-- Talos needs the template of the release in the cluster's `kubehenge.dev/talos-image` annotation (**Build template**, Distribution: Talos, or `kubehenge template create talos --talos-version <release>`).
+- kubeadm needs a build of the template of the cluster's exact Kubernetes version on its node OS, to create the cluster and to upgrade it (`kubehenge template create kubeadm --node <Proxmox VE node> --kubernetes-version <version> --node-os <node OS>`).
+- Talos needs the template of the release in the cluster's `kubehenge.dev/talos-image` annotation (**Build template**, Distribution: Talos, or `kubehenge template create talos --node <Proxmox VE node> --talos-version <release>`).
   - The weekly build keeps every release a cluster boots or upgrades to. A missing one was deleted by hand or never made.
 
 #### Builds, pool and storage
@@ -443,6 +443,15 @@ Each cluster's API address, and the management cluster's, is a virtual IP that o
 - Choose an address that nothing else uses. It is not a node address, not in a DHCP server's range and not another cluster's API address.
 - Keep it in the same subnet as the nodes.
 - Check it is free before creating the cluster, for example with `ping` or `arping` from a machine on the same network.
+
+### An app does not answer from the LAN
+
+With the cluster's kubeconfig, for an app `web` in the namespace `shop`:
+
+1. `kubectl -n shop get pods`: the pods are `Running` and ready.
+2. `kubectl -n shop describe httproute web`: the host name is right, and the route is `Accepted` with `ResolvedRefs`. For an Ingress, use `describe ingress web` and check the host name and the backends.
+3. `curl -H "Host: shop.example.org" http://<API address>/`: an answer here means DNS is wrong.
+4. Otherwise, check the [firewall](clusters.md#what-the-firewall-accepts) and anything else between your computer and the nodes.
 
 ### A Service has an `EXTERNAL-IP` that nobody answers for
 
@@ -569,7 +578,7 @@ Kubehenge checks a Cluster made with kubectl or GitOps by the same rules as the 
 - **Before its first VM**, Kubehenge's `BeforeClusterCreate` hook checks what needs Proxmox VE or the other clusters:
   - a node OS Kubehenge builds templates of, and a node whose CPU runs it
   - the pod and service ranges, and the load-balancer addresses
-  - Rancher, `Datastore.Allocate`, volume snapshots and `Sys.Audit` on `/`
+  - Rancher, volume snapshots and `Sys.Audit` on `/`
 
   kubectl accepts the Cluster, which then gets no VMs. Its `TopologyReconciled` condition is false with a message that ends in `got failure response with message:` and the rule. Correct the Cluster. Cluster API then asks again by itself.
 
@@ -738,11 +747,6 @@ The proxy's errors:
 - **A large volume's snapshot or restore fails, or holds less than it should.** The plugin waits up to 5 minutes for Proxmox VE's copy.
   - A longer copy can leave a snapshot reported ready before all its data is written ([clusters.md](clusters.md#volume-snapshots)). Delete it and take snapshots of smaller volumes.
 
-### The CSI plugin's newest release
-
-- **A `DatastoreAllocateRefused` event.** The cluster asks for the plugin's newest release, but Kubehenge refuses its token `Datastore.Allocate` on the storage, for the reason the event gives. The cluster runs the earlier release ([clusters.md](clusters.md#persistent-volumes)).
-  - Move whatever else uses the storage, or switch the option off.
-
 ### Backups
 
 Kubehenge's controller holds a cluster's backups back, neither installing nor removing Velero, and says why in an event on the Cluster:
@@ -753,7 +757,7 @@ Kubehenge's controller holds a cluster's backups back, neither installing nor re
 | `BackupsInvalid` | The backup settings are ones Velero would not take, such as a schedule it cannot read. The event says which. Correct them under **Options**, or in the `backups` variable. |
 | `BackupCredentialMissing`, `"no credential of the cluster's own for the backup target, for which the one for every cluster never stands in: type one in for it in the interface, or name a Secret of the cluster's velero namespace in existingSecret"` | Store the cluster's own key, or name such a Secret. Backups wait until then. |
 | "Secret … holds no accessKeyID and secretAccessKey" | The credential named lacks one or both of its keys. Store it again. |
-| Condition `BackupKeysGone` | The cluster's `<cluster>-backup-keys` Secret was deleted after the keys were made. Kubehenge makes no new ones, since its backups and etcd snapshots could not be read with them, and writes no new data meanwhile. Put the Secret back, from the cluster's stored spec with `kubehenge cluster create --from <file>` ([clusters.md](clusters.md)). The condition clears on the next reconcile. |
+| Condition `BackupKeysGone` | The cluster's `<cluster>-backup-keys` Secret was deleted after the keys were made. Kubehenge makes no new ones, since its backups and etcd snapshots could not be read with them, and writes no new data meanwhile. Put the Secret back from your own copy of it with `kubectl apply -f <file>`, and the condition clears on the next reconcile. `kubehenge cluster create --from` cannot do this, as it refuses a cluster that exists. Without a copy, only [restoring a management etcd snapshot](install-settings.md#restoring) taken before the deletion brings it back. That takes every cluster's objects back to then. |
 
 A create that carries a backup key can answer "another create of cluster … is under way". An earlier create of that name was cut short. Create again once 30 seconds have passed.
 
@@ -925,8 +929,8 @@ A Helm error "no matches for kind … cert-manager.io" in an add-on's message me
 
 A claim of monitoring's Prometheus or Alertmanager, or of the logs add-on's Loki, stays Pending because the CSI plugin cannot make its volume. The Cluster has the condition `AddonsWaiting` with the reason `VolumeMissing`, and the **Health** page lists it. Each line reads `<add-on> has no volume: <reason>`, and goes once the claim is bound.
 
-- **The claim's event**, in `kubectl describe pvc -n <namespace> <claim>`, gives the plugin's own words. For a storage the cluster's token cannot see, the default release says only `failed to get proxmox storage config: not authorized to access endpoint` or `failed to get proxmox storage config: not found`.
-- **The cluster's line** names the cause for those two: the storage, and `Datastore.Audit` on `/storage/<storage>`, which the token needs to see it. Check that the cluster's `storage` variable names a storage that exists, and that the cluster's token holds that privilege there.
+- **The claim's event**, in `kubectl describe pvc -n <namespace> <claim>`, gives the plugin's own words. For a storage the cluster's token cannot see, the plugin says only `proxmox storage config <storage> not found or not visible`.
+- **The cluster's line** names the cause for that message: the storage, and `Datastore.Audit` on `/storage/<storage>`, which the token needs to see it. Check that the cluster's `storage` variable names a storage that exists, and that the cluster's token holds that privilege there.
 - **Any other reason** is the plugin's, as the claim's event gives it.
 
 ### An admission policy denies an add-on
@@ -1210,7 +1214,7 @@ The controller then deletes the machines without draining their nodes or waiting
 
 #### What abandoning leaves behind
 
-A VM on a node that never came back, the cluster's pool and its user can stay in Proxmox VE. A registration in Rancher stays as well. Each is named in its own `LeftBehind` event and in a `DeletionAbandoned` event, and the cluster's page lists them while they remain. Delete them by hand, a VM once its node is back. The events last as long as the management cluster keeps events, an hour by default:
+A VM on a node that never came back, the cluster's pool and its user can stay in Proxmox VE. A registration in Rancher stays as well. Each is named in its own `LeftBehind` event and in a `DeletionAbandoned` event, and the cluster's page lists them while they remain. Delete them by hand, a VM once its node is back. The events last as long as the management cluster keeps events, which is 24 hours:
 
 ```sh
 kubectl -n <namespace> get events --field-selector reason=LeftBehind
@@ -1280,7 +1284,7 @@ Clusters changed since the snapshot go back to then, and the controller [lists w
 
 After a restore of the management cluster, and then daily, the controller compares every cluster with the VMs in its pool.
 
-- **VMs missing** on a cluster's Health means none of its VMs exists, as for a cluster deleted since the snapshot. Delete the cluster, or create it again with `kubehenge cluster create --from <spec>` after restoring its VMs.
+- **VMs missing** on a cluster's Health means none of its VMs exists, as for a cluster deleted since the snapshot. Delete the cluster, or restore its VMs in Proxmox VE. If you delete it but it should run, create it again with `kubehenge cluster create --from <spec>`.
 - **Unowned VMs** on the management cluster's Health means VMs in Kubehenge's pools that no cluster owns, as for a cluster created since the snapshot. Delete them in Proxmox VE when you are sure. Their addresses are held meanwhile ([below](#an-address-is-held-for-a-vm-no-machine-owns)).
 - The token that lists the VMs must see them. A list with no VM at all is taken as a token that sees nothing, and marks no cluster.
 
@@ -1337,4 +1341,4 @@ Rotate the CAs yourself with `talosctl`, as for a workload cluster running Talos
 
 ## Reporting a problem
 
-Report bugs on GitHub with what you did, what happened, and the relevant lines of the logs above. Report vulnerabilities privately, as `SECURITY.md` describes.
+Report bugs as a [GitHub issue](https://github.com/kubehenge/kubehenge/issues) with what you did, what happened, and the relevant lines of the logs above. Report vulnerabilities privately, as [SECURITY.md](https://github.com/kubehenge/kubehenge/blob/main/.github/SECURITY.md) describes.

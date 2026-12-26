@@ -30,9 +30,6 @@ One Terraform/OpenTofu apply creates Kubehenge's management cluster on Proxmox V
 - **`proxmox_ha`** adds a user and API token for Proxmox VE HA.
   - It holds `Sys.Audit` and `Sys.Console` on `/`, which together amount to a root shell on every node.
   - Only a short-lived Job holds it, for each write of the HA resources and rules that keep each cluster's control-plane VMs apart ([install settings](../docs/install-settings.md#proxmox-ve-ha)).
-- **`cluster_datastore_allocate`** adds a role holding `Datastore.Allocate`, `Datastore.AllocateSpace` and `Datastore.Audit`.
-  - The controller grants it to a cluster's user on the cluster's storage when the cluster runs the CSI plugin's newest release.
-  - To grant it, the controller's token holds `Datastore.Allocate` on the listed storages the management cluster does not use ([clusters](../docs/clusters.md#persistent-volumes)).
 - **`template_refresh`**, on by default, adds a user and API token for the weekly build of the VM templates.
   - It may create, prepare and delete VMs in the template pool and nothing outside it ([install settings](../docs/install-settings.md#what-the-template-builds-may-do)).
   - It may download and upload to the storages it builds with, and so delete any file there. Give it storages of their own with `import_datastore` and `iso_datastore`.

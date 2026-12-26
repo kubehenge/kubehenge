@@ -163,7 +163,6 @@ import { forRelease, talosRelease } from "./Talos";
 import type {
   Bridge,
   NodeDNS,
-  Cluster,
   ClusterClass,
   CreateRequest,
   FreeAddresses,
@@ -179,7 +178,6 @@ import {
   browserZone,
   bytes,
   cniName,
-  csiText,
   haGroupsText,
   snapshotsText,
   distributionName,
@@ -324,7 +322,6 @@ export interface Form {
   /** What the VMs' and nodes' names start with in place of the cluster's name. Empty takes the name. */
   nodeNamePrefix: string;
   proxmoxHA: boolean;
-  datastoreAllocate: boolean;
   volumeSnapshots: boolean;
   haGroups: boolean;
   controlPlaneMachine: Machine;
@@ -1146,7 +1143,6 @@ export const newForm = (): Form => ({
   vmIDRange: "",
   nodeNamePrefix: "",
   proxmoxHA: true,
-  datastoreAllocate: false,
   volumeSnapshots: false,
   haGroups: true,
   controlPlaneMachine: machineDefaults(undefined),
@@ -1593,11 +1589,8 @@ function proxmoxVariables(form: Form, defined: ReadonlySet<string>): Record<stri
   if (!form.proxmoxHA) {
     variables["proxmoxHA"] = false;
   }
-  if ((form.datastoreAllocate || form.volumeSnapshots) && defined.has("csi")) {
-    variables["csi"] = {
-      ...(form.datastoreAllocate && { datastoreAllocate: true }),
-      ...(form.volumeSnapshots && { volumeSnapshots: true }),
-    };
+  if (form.volumeSnapshots && defined.has("csi")) {
+    variables["csi"] = { volumeSnapshots: true };
   }
   // On is the class's default wherever its clusters may have the labels, and off where they may not.
   if (!form.haGroups && defined.has("ccm")) {
@@ -1762,7 +1755,6 @@ const timeServersRow = (form: Form): [string, string][] =>
 /** SummaryOffered names the settings the Confirm step shows only where they can be chosen. */
 interface SummaryOffered {
   ha?: boolean;
-  csi?: boolean;
   snapshots?: boolean;
   haGroups?: boolean;
   /** The datacenter firewall's state, which the firewall's row names when it is not on. */
@@ -1795,9 +1787,6 @@ function proxmoxRows(form: Form, defined: ReadonlySet<string>, offered: SummaryO
   }
   if (offered.ha === true) {
     rows.push(["Proxmox VE HA", haText(form.proxmoxHA)]);
-  }
-  if (offered.csi === true) {
-    rows.push(["CSI plugin", csiText(form.datastoreAllocate)]);
   }
   if (offered.snapshots === true) {
     rows.push(["Volume snapshots", snapshotsText(form.volumeSnapshots)]);
@@ -1846,7 +1835,7 @@ const stepOfLabel = new Map<string, Step>(
       ["Network", ["Bridge", "MTU", "Multiqueue", "Firewall", "Address families", "API address", "DNS servers"]],
       ["Network", ["Search domains", "Time servers", "Load balancer", "BGP password", "Pod range", "Service range"]],
       ["Network", ["Pod network", "Registry mirrors", "Trusted CAs", "Release mirror"]],
-      ["Machines", ["Storage", "Placement", "Wait for node", "Proxmox VE HA", "CSI plugin", "Volume snapshots"]],
+      ["Machines", ["Storage", "Placement", "Wait for node", "Proxmox VE HA", "Volume snapshots"]],
       ["Machines", ["HA rule labels", "VM ID range", "Control-plane machines", "Worker machines", "etcd"]],
       ["Machines", ["Worker labels and taints", "Node customisation"]],
       ["Add-ons", ["Headlamp", "Monitoring", "Logs", "Istio", "Cluster Mesh", "Rancher", "Backups", "etcd snapshots"]],
@@ -1878,7 +1867,7 @@ export function rowsByStep(rows: [string, string][]): { step: Step; rows: [strin
 }
 
 // summary is what the Confirm step shows: each setting by its name, as the user chose it. Proxmox
-// VE HA, the CSI plugin's release and the HA rule labels only where they can be chosen.
+// VE HA, volume snapshots and the HA rule labels only where they can be chosen.
 export function summary(form: Form, c: ClusterClass, offered: SummaryOffered = {}): [string, string][] {
   const defined = new Set(c.variables.map((v) => v.name));
   const shownFamilies = familiesOf(form.families).length;
@@ -2102,7 +2091,6 @@ export type FieldKey =
   | "services"
   | "storage"
   | "storageClasses"
-  | "datastoreAllocate"
   | "volumeSnapshots"
   | "placement"
   | "hostOutageGrace"
@@ -2795,73 +2783,11 @@ export function offeredBridges(byNode: Record<string, Bridge[]>, allowed: string
   return allowed.map((name) => seen.get(name) ?? { bridge: name, node: "", vlanAware: false, usable: true });
 }
 
-/** datastoreAllocateAnnotation marks the classes whose clusters may choose the CSI plugin's newest release. */
-export const datastoreAllocateAnnotation = "kubehenge.dev/datastore-allocate";
-/** The storages, comma-separated, of the management cluster and of the VM templates. */
-export const managementStoragesAnnotation = "kubehenge.dev/management-storages";
-export const templateStoragesAnnotation = "kubehenge.dev/template-storages";
-
 const listed = (c: ClusterClass, annotation: string): string[] =>
   (c.annotations?.[annotation] ?? "")
     .split(",")
     .map((s) => s.trim())
     .filter((s) => s !== "");
-
-/** csiOffered tells whether an administrator lets the class's clusters choose the plugin's newest release. */
-export const csiOffered = (c: ClusterClass | undefined): boolean =>
-  c?.annotations?.[datastoreAllocateAnnotation] === "true" && c.variables.some((v) => v.name === "csi");
-
-/** What a cluster's Datastore.Allocate on its storage is checked against. */
-export interface DatastoreAllocateCheck {
-  cls: ClusterClass;
-  storages: Storage[];
-  storage: string | undefined;
-  /** clusters are those the user sees. */
-  clusters: Cluster[];
-  /** self is the cluster itself, once there is one. */
-  self?: { namespace: string; name: string } | undefined;
-}
-
-/** datastoreAllocateProblem says why the cluster may not hold Datastore.Allocate on its storage, or gives undefined. */
-export function datastoreAllocateProblem({
-  cls,
-  storages,
-  storage,
-  clusters,
-  self,
-}: DatastoreAllocateCheck): string | undefined {
-  if (storage === undefined || storage === "") {
-    return "Choose a storage first";
-  }
-  if (listed(cls, managementStoragesAnnotation).includes(storage)) {
-    return `Unavailable on ${storage}, which the management cluster uses`;
-  }
-  if (listed(cls, templateStoragesAnnotation).includes(storage)) {
-    return `Unavailable on ${storage}, which holds the VM templates`;
-  }
-  if (!storages.some((s) => s.storage === storage && s.allocatable)) {
-    return `You do not hold Datastore.Allocate on ${storage}`;
-  }
-  const other = clusters.find(
-    (o) => text(o.variables["storage"]) === storage && !(o.namespace === self?.namespace && o.name === self.name),
-  );
-  if (other !== undefined) {
-    return `Unavailable on ${storage}, which cluster ${other.namespace}/${other.name} uses too`;
-  }
-  return undefined;
-}
-
-/** CSIOffer is whether a cluster may choose the plugin's newest release, and what stands in the way. */
-export interface CSIOffer {
-  offered: boolean;
-  problem: string | undefined;
-}
-
-/** csiOffer is what the class and the storage make of a cluster's choice of the plugin's newest release. */
-export function csiOffer(check: Omit<DatastoreAllocateCheck, "cls"> & { cls: ClusterClass | undefined }): CSIOffer {
-  const { cls } = check;
-  return { offered: csiOffered(cls), problem: cls && datastoreAllocateProblem({ ...check, cls }) };
-}
 
 /** The storages, comma-separated, the CSI plugin takes volume snapshots on. */
 export const snapshotStoragesAnnotation = "kubehenge.dev/snapshot-storages";
@@ -2928,14 +2854,6 @@ export function gatewayProblems(step: Step, form: Form, net: BridgeNetwork | und
     return {};
   }
   return { gateway: `Not in the bridge's network ${networkOf(net?.cidr ?? "") ?? ""}` };
-}
-
-/** csiProblems holds the machines step to the CSI plugin's release a new cluster chose. */
-export function csiProblems(step: Step, form: Form, csi: CSIOffer): Problems {
-  if (step !== "Machines" || !csi.offered || !form.datastoreAllocate || csi.problem === undefined) {
-    return {};
-  }
-  return { datastoreAllocate: csi.problem };
 }
 
 /**

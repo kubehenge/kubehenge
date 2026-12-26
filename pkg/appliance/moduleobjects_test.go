@@ -35,7 +35,7 @@ func TestModuleObjectsAreListed(t *testing.T) {
 		t.Fatal("no user, group or role found in the module")
 	}
 	assertOnlyListed(t, module, files)
-	all := &Settings{ProxmoxHA: true, EtcdRestore: true, ClusterDatastoreAllocate: true}
+	all := &Settings{ProxmoxHA: true, EtcdRestore: true}
 	names := all.moduleNames()
 	listed := map[string][]string{"user": names.users, "group": names.groups, "role": names.roles}
 	for _, r := range resources {

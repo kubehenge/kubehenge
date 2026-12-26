@@ -106,8 +106,6 @@ type Reconciler struct {
 	Events events.EventRecorder
 	// RancherKubernetes is what the Rancher release Kubehenge installs runs on. Unset allows any.
 	RancherKubernetes KubernetesMinors
-	// DatastoreAllocate is what lets a cluster hold Datastore.Allocate on its storage.
-	DatastoreAllocate DatastoreAllocate
 	// SysAuditGroup is the Proxmox VE group holding Sys.Audit on / that a cluster's user joins for
 	// the cloud controller manager's HA group labels. It is empty when no cluster may.
 	SysAuditGroup string
@@ -227,18 +225,17 @@ func (r *Reconciler) reconcileCluster(ctx context.Context, cluster *clusterv1.Cl
 	// The site CA's rollout reads other objects and waits on other clusters, so a failure there
 	// stops none of the cluster's own steps. It is returned once they have run.
 	siteCAAgain, siteErr := r.rollSiteCA(ctx, cluster)
-	result, err := r.reconcileAddons(ctx, cluster, access, creds, siteCAAgain)
+	result, err := r.reconcileAddons(ctx, cluster, creds, siteCAAgain)
 	return result, errors.Join(err, siteErr)
 }
 
 // reconcileAddons applies the cluster's add-ons and what comes after them, and marks the cluster
 // ready.
-func (r *Reconciler) reconcileAddons(ctx context.Context, cluster *clusterv1.Cluster, access Access, creds Credentials, siteCAAgain time.Duration) (ctrl.Result, error) {
+func (r *Reconciler) reconcileAddons(ctx context.Context, cluster *clusterv1.Cluster, creds Credentials, siteCAAgain time.Duration) (ctrl.Result, error) {
 	addons, rancherRefused, err := r.addons(ctx, cluster)
 	if err != nil {
 		return ctrl.Result{}, err
 	}
-	addons.CSINewest = len(access.DatastoreAllocate) > 0
 	if addons.VolumeSnapshots, err = r.volumeSnapshotsOn(ctx, cluster); err != nil {
 		return ctrl.Result{}, err
 	}
@@ -406,15 +403,10 @@ func (r *Reconciler) cloudObjects(ctx context.Context, cluster *clusterv1.Cluste
 	return names, held, nil
 }
 
-// access is what the cluster's user gets beyond its pool, as its variables ask and where nothing
-// stands in the way: Datastore.Allocate on its storage (csi), and Sys.Audit on / (ccm). When
-// something does, it says why on the Cluster, and the cluster goes without: it keeps the CSI plugin
-// that needs no more than its group's rights, and its nodes the labels they have.
+// access is what the cluster's user gets beyond its pool, as its ccm variable asks and where nothing
+// stands in the way: Sys.Audit on /. When something does, it says why on the Cluster, and its nodes
+// keep the labels they have.
 func (r *Reconciler) access(ctx context.Context, cluster *clusterv1.Cluster) (Access, error) {
-	storages, err := r.datastoreAllocate(ctx, cluster)
-	if err != nil {
-		return Access{}, err
-	}
 	audit, refused, err := sysAudit(cluster, r.SysAuditGroup)
 	if err != nil {
 		return Access{}, err
@@ -422,45 +414,15 @@ func (r *Reconciler) access(ctx context.Context, cluster *clusterv1.Cluster) (Ac
 	if refused != "" {
 		r.refuse(ctx, cluster, "SysAudit", refused)
 	}
-	return Access{DatastoreAllocate: storages, SysAudit: audit}, nil
+	return Access{SysAudit: audit}, nil
 }
 
-// datastoreAllocate are the storages the cluster's user is to hold Datastore.Allocate on: its own,
-// when its csi variable asks for it and nothing stands in the way.
-func (r *Reconciler) datastoreAllocate(ctx context.Context, cluster *clusterv1.Cluster) ([]string, error) {
-	csi, err := csiOf(cluster)
-	if err != nil || !csi.DatastoreAllocate {
-		return nil, err
-	}
-	class := &clusterv1.ClusterClass{}
-	if err = r.Client.Get(ctx, client.ObjectKey{Namespace: r.ClassNamespace, Name: cluster.Spec.Topology.ClassRef.Name}, class); err != nil {
-		return nil, fmt.Errorf("reading the cluster's ClusterClass: %w", err)
-	}
-	clusters := &clusterv1.ClusterList{}
-	if err = r.Client.List(ctx, clusters); err != nil {
-		return nil, fmt.Errorf("listing clusters: %w", err)
-	}
-	refused, err := r.DatastoreAllocate.Refusal(cluster, class, clusters.Items, r.ClassNamespace)
-	if err != nil {
-		return nil, err
-	}
-	if refused != "" {
-		r.refuse(ctx, cluster, "DatastoreAllocate", refused)
-		return nil, nil
-	}
-	storage, err := variable[string](cluster, "storage")
-	if err != nil {
-		return nil, err
-	}
-	return []string{storage}, nil
-}
-
-// refuse logs and records on the Cluster why its user does not get privilege, as the event
-// <privilege>Refused.
-func (r *Reconciler) refuse(ctx context.Context, cluster *clusterv1.Cluster, privilege, why string) {
-	ctrl.LoggerFrom(ctx).Info("privilege refused", "privilege", privilege, "reason", why)
+// refuse logs and records on the Cluster why it does not get what it asks for, as the event
+// <what>Refused.
+func (r *Reconciler) refuse(ctx context.Context, cluster *clusterv1.Cluster, what, why string) {
+	ctrl.LoggerFrom(ctx).Info("privilege refused", "privilege", what, "reason", why)
 	if r.Events != nil {
-		r.Events.Eventf(cluster, nil, corev1.EventTypeWarning, privilege+"Refused", "Grant"+privilege, "%s", why)
+		r.Events.Eventf(cluster, nil, corev1.EventTypeWarning, what+"Refused", "Grant"+what, "%s", why)
 	}
 }
 

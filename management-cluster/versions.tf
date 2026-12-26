@@ -200,13 +200,9 @@ locals {
     tests = "./pkg/proxmox/goproxmox/ ./internal/service/vmservice/ ./internal/inject/"
   }
 
-  # The Add-on Provider for Helm creates a cluster's HelmReleaseProxy under a generated name and
-  # looks for it in its cache on the next reconcile, which its own status patch starts at once; when
-  # the cache lags, that reconcile creates a second one, and from then on every reconcile of the
-  # HelmChartProxy fails and its changes never reach the release. scripts/helm-addon-patches waits
-  # after the create until the cache has it, and pins each chart by the digest a HelmChartProxy's
-  # version carries after an @: an OCI chart is pulled by it, and an HTTP repository's archive is
-  # checked against it. Built as capmox's is; it applies only while the provider is at `release`.
+  # scripts/helm-addon-patches pins each chart by the digest a HelmChartProxy's version carries
+  # after an @: an OCI chart is pulled by it, and an HTTP repository's archive is checked against
+  # it. Built as capmox's is. It applies only while the provider is at `release`.
   helm_addon_build = {
     upstream = "kubernetes-sigs/cluster-api-addon-provider-helm"
     package  = "."
@@ -226,12 +222,12 @@ locals {
   proxmox_csi_build = {
     upstream = "sergelogvinov/proxmox-csi-plugin"
     package  = "./cmd/controller"
-    release  = "v0.20.0"
-    commit   = "a7aacee7a2144a43be08503068fe0b9caf3d0b4e"
-    # The plugin's own image is built with Go 1.26 on distroless static.
-    go         = "go1.26.12"
+    release  = "v0.23.0"
+    commit   = "36a0a42bbea2779135a8074113e6d065111a8721"
+    # The plugin's own image is built with Go 1.27.
+    go         = "go1.27.5"
     base_image = "gcr.io/distroless/static:nonroot@sha256:e2e927ec666bae08560abb3c55d0659eceabb657f56b6782ab500a9fc7f555e3"
-    image      = "ghcr.io/kubehenge/proxmox-csi-controller@sha256:b9db806b6be119628f05c7c46aa27b9b133543a44345da3ffee60519e34e86c5"
+    image      = "ghcr.io/kubehenge/proxmox-csi-controller@sha256:63a245799ea3fe542923582b67342aac261e213df8222f626b4402c85e441bab"
     # The patched package's tests, which the build runs first. They build on Linux only.
     tests = "./pkg/csi/"
   }

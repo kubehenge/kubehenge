@@ -203,7 +203,7 @@ func (v *ClusterValidator) check(ctx context.Context, old, c *clusterv1.Cluster,
 			errs = append(errs, field.Forbidden(topology.Child("variables").Key(networkVariable), err.Error()))
 		}
 	}
-	errs = append(errs, v.validateGrants(ctx, old, c, class)...)
+	errs = append(errs, v.validateGrants(old, c, class)...)
 	return warnings, invalid(c, errs)
 }
 
@@ -334,13 +334,10 @@ func machinesChanged(old, c *clusterv1.Cluster) bool {
 
 // validateGrants holds the privileges a cluster asks for beyond its pool to what the management
 // cluster allows, when the variables that ask for them change.
-func (v *ClusterValidator) validateGrants(ctx context.Context, old, c *clusterv1.Cluster, class *clusterv1.ClusterClass) field.ErrorList {
+func (v *ClusterValidator) validateGrants(old, c *clusterv1.Cluster, class *clusterv1.ClusterClass) field.ErrorList {
 	var errs field.ErrorList
 	variables := field.NewPath("spec", "topology", "variables")
 	if old == nil || variableChanged(old, c, csiVariable) || variableChanged(old, c, "storage") {
-		if err := v.Hooks.checkDatastoreAllocate(ctx, c, class); err != nil {
-			errs = append(errs, field.Forbidden(variables.Key(csiVariable), err.Error()))
-		}
 		if err := v.Hooks.checkVolumeSnapshots(c, class); err != nil {
 			errs = append(errs, field.Forbidden(variables.Key(csiVariable), err.Error()))
 		}

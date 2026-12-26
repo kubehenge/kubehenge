@@ -1,10 +1,14 @@
 # Clusters
 
-Every cluster Kubehenge creates is a Cluster API Cluster built from one of Kubehenge's ClusterClasses: kubeadm, RKE2, k3s or Talos. Its VMs live in a Proxmox VE pool of their own under the workload pool, `<workload pool>/<namespace>.<name>`. A cluster `prod` created in the interface lands in `kubehenge/clusters.prod`.
+Every cluster is made by [Cluster API](https://cluster-api.sigs.k8s.io/), the Kubernetes project that creates clusters, from a ClusterClass, Kubehenge's blueprint for one distribution: kubeadm, RKE2, k3s or Talos. Its VMs live in a Proxmox VE pool of their own under the workload pool, `<workload pool>/<namespace>.<name>`. A cluster `prod` created in the interface lands in `kubehenge/clusters.prod`.
+
+With no preference of your own: a k3s control plane uses the least memory. Talos is its own operating system, with no SSH and no node OS to choose. kubeadm needs a VM template for each node OS and Kubernetes version. RKE2 and k3s need one per node OS.
 
 Before the first cluster, the VM templates for its distribution have to exist ([install.md](install.md#create-the-vm-templates)).
 
 ## What every cluster gets
+
+In the list below, a virtual IP is an address that can move between nodes. A CNI is the software that connects pods.
 
 - **The Proxmox VE cloud controller manager** labels each new node. Its region is the Proxmox VE cluster's name (outside a cluster, the node's), its zone the node.
 - **The Proxmox CSI plugin**, with a default StorageClass `proxmox`: ext4 volumes on the cluster's storage, deleted when released. With `discard` and `ssd`, thin storage takes back deleted data.
@@ -194,7 +198,7 @@ Much of what the nodes and add-ons download has no IPv6 address (GitHub among th
 
 #### Load balancer
 
-Without one, kubeadm and RKE2 clusters give Services of type `LoadBalancer` no address. On k3s, servicelb answers for each on every node's address, on any port but 80 and 443 (the ingress controller's).
+Without one, kubeadm, RKE2 and Talos clusters give Services of type `LoadBalancer` no address, and they stay `Pending`. On k3s, servicelb answers for each on every node's address, on any port but 80 and 443 (the ingress controller's).
 
 With one, each such Service takes its own address from the load-balancer addresses. One node at a time answers for it. When that node fails, another takes over. Choose:
 
@@ -258,7 +262,6 @@ RKE2 installs its choice itself. For kubeadm, and for k3s and Talos given Cilium
 | Control plane, Workers | Cores, memory in GiB and disk in GiB. A worker's memory and cores follow the chosen add-ons' minimum, rounded up to a whole GiB, until edited. |
 | Placement | The Proxmox VE nodes the cluster's VMs may run on: **Any node**, **HA rule nodes**, or **Chosen nodes**. |
 | Proxmox VE HA | Shown when the management cluster has Proxmox VE HA and the storage is shared. On by default. |
-| Newest CSI plugin release | Shown when the management cluster lets clusters choose it. Off by default. See [Persistent volumes](#persistent-volumes). |
 | HA rule labels | Shown unless the management cluster switched them off for every cluster ([install-settings.md](install-settings.md#ha-rule-labels)). On by default. See below. |
 | Volume snapshots | Shown when the storage is local to each node. Off by default. See [Volume snapshots](#volume-snapshots). |
 
@@ -470,7 +473,9 @@ Kubehenge copies the credential into the Secret `kubehenge-log-outputs` in the n
 
 #### Backups
 
-Velero backs up every namespace but Kubernetes' own and the add-ons', with the data in its pods' volumes. It writes to one of the S3 stores an administrator set ([install-settings.md](install-settings.md#backup-targets)). The cluster writes under a folder of its own, encrypted with keys of its own ([Back up and restore](#back-up-and-restore)). Backups run daily at 02:00 by default, each kept for 7 days.
+Velero backs up every namespace but Kubernetes' own and the add-ons', with the data in its pods' volumes. It writes to one of the S3 stores an administrator set ([what a store must support](install-settings.md#backup-targets)). The cluster writes under a folder of its own, encrypted with keys of its own ([Back up and restore](#back-up-and-restore)). Backups run daily at 02:00 by default, each kept for 7 days.
+
+The **Backup volume** takes only etcd snapshots, which hold no volume data. With no S3 store yet, run one on another machine, such as a NAS, or rent a bucket. A store on the same Proxmox VE host is lost with that host.
 
 Choose the target, the schedule, its time zone, how long each backup is kept and the access key Velero signs in with. Storing that key needs `Sys.Modify` on the workload pool. Without it, backups wait until someone holding that stores one. The key an administrator stored for every cluster never goes into a cluster. Without any target, the choice is off and says so.
 
@@ -794,7 +799,7 @@ Each change is staged with the others. The API server holds it to the class's le
 
 **Timeouts…** sets how long a removed machine waits for its node's drain, its volumes' detach and the node's removal. It applies to the control plane or to one pool. An empty field takes the class's, shown beside it. 0 waits for ever.
 
-A new cluster sets them under **Node timeouts** in **General**. [upgrading.md](upgrading.md#what-holds-an-upgrade-back) says what each does.
+A new cluster sets them under **Node timeouts**, in the **Advanced** group of the **Machines** step. [upgrading.md](upgrading.md#what-holds-an-upgrade-back) says what each does.
 
 ### Labels and taints
 
@@ -871,7 +876,8 @@ A cluster runs the cluster autoscaler release of its Kubernetes minor version, s
 | 1.33 and older | 1.33.6 |
 | 1.34 | 1.34.5 |
 | 1.35 | 1.35.2 |
-| 1.36 and newer | 1.36.1 |
+| 1.36 | 1.36.1 |
+| 1.37 and newer | 1.37.0 |
 
 ### Where it runs
 
@@ -1153,7 +1159,7 @@ New machines, from scaling up or a repair, clone the template of the release the
 
 ![The Options view: node, network, storage and add-on settings, each with its value and Edit](images/options.png)
 
-A setting that is only on or off has a switch in its row. These are Proxmox VE HA, HA rule labels, the CSI plugin's newest release, volume snapshots, Istio and registering with Rancher. The switch says what switching it on brings, or why it cannot be. The rest have **Edit**. Firewall has both, a switch and **Edit** for its ports and groups.
+A setting that is only on or off has a switch in its row. These are Proxmox VE HA, HA rule labels, volume snapshots, Istio and registering with Rancher. The switch says what switching it on brings, or why it cannot be. The rest have **Edit**. Firewall has both, a switch and **Edit** for its ports and groups.
 
 | Group | Setting | Shown | Changing it |
 | --- | --- | --- | --- |
@@ -1170,7 +1176,6 @@ A setting that is only on or off has a switch in its row. These are Proxmox VE H
 | Network | Load balancer | always | See the list below. |
 | Network | Cluster Mesh | on a cluster that runs Cilium | See the list below. |
 | Network | Firewall | always | On or off, the serving ports open or closed, further ports and security groups. Reaches the running nodes in place ([Firewall](#firewall)). |
-| Add-ons | CSI plugin | where the management cluster lets clusters choose its newest release, or while the cluster runs it | [Persistent volumes](#persistent-volumes). |
 | Add-ons | Volume snapshots | where the management cluster lets clusters take them, or while they are on | [Volume snapshots](#volume-snapshots). |
 | Add-ons | Headlamp, Monitoring, Logs, Certificates, Istio, Rancher, GitOps | always | See the list below. |
 | Security | CIS hardening | always | Off to on only, which replaces every node ([Add-ons](#add-ons)). |
@@ -1250,6 +1255,24 @@ The sections below cover the add-ons and sign-in.
 **Kubeconfig** downloads `<name>.kubeconfig`, the cluster's admin kubeconfig as Cluster API keeps it, once the cluster is available. It needs `Sys.Modify` on the cluster's pool, and every download is logged with the user who made it.
 
 On a Talos cluster, **Talosconfig** in the **More** menu downloads `<name>.talosconfig`. It is the credential for the nodes' Talos API (`talosctl`) as the Talos bootstrap provider keeps it. It needs the same privilege and is logged the same way.
+
+### Run a first app
+
+This example takes a cluster named `web`. On a computer in your network, install [kubectl](https://kubernetes.io/docs/tasks/tools/), download the kubeconfig and wait until the cluster is available.
+
+```sh
+export KUBECONFIG=web.kubeconfig
+kubectl get nodes
+kubectl create namespace shop
+kubectl -n shop create deployment web --image=docker.io/traefik/whoami
+kubectl -n shop expose deployment web --port=80
+```
+
+In Windows PowerShell, use `$env:KUBECONFIG="web.kubeconfig"` instead of `export`, and `curl.exe` instead of `curl`.
+
+Save the route from [Routes through the Gateway API](#routes-through-the-gateway-api) as `route.yaml` and run `kubectl apply -f route.yaml`. In your router or DNS server, point `shop.example.org` at the cluster's API address. Use a name under your own domain, or `shop.home.arpa`, and put the same name in the route. `curl http://shop.example.org/` then answers with the pod's name. To try it before DNS, run `curl -H "Host: shop.example.org" http://<API address>/`.
+
+A cluster that enforces the `restricted` Pod Security level refuses this image's pod. At `baseline`, kubectl may warn about `restricted` and the pod still runs.
 
 ## Open a cluster in Headlamp
 
@@ -1366,6 +1389,13 @@ The annotation `kubehenge.dev/gateway-api` on the Cluster names the oldest relea
 ## Certificates
 
 The certificates add-on (`certificates: {enabled: true, …}`) installs cert-manager and a ClusterIssuer `kubehenge-ingress`, which signs or orders every certificate the cluster asks for.
+
+In the wizard's **Add-ons** step, under **Certificates**, tick **Issue certificates**. Choose an **Issuer** and type the **Domain**.
+
+- **A public domain at a listed [DNS provider](#dns-providers):** keep **ACME, DNS-01 (recommended)** and enter the provider's credential. Browsers trust the result.
+- **No public domain:** choose **Cluster's own CA** with a domain such as `apps.home.arpa`. Point `*.apps.home.arpa` at the API address in your DNS. On the cluster's page, choose **More**, **CA certificate**, and add the file to each device's trust store.
+
+A route or Ingress for `shop.apps.home.arpa` then uses the default certificate. Put a route on `sectionName: websecure`. Check it with `curl --cacert <CA file> https://shop.apps.home.arpa/`.
 
 ### The four issuers
 
@@ -1555,27 +1585,13 @@ The create wizard and the change checks warn when a cluster has fewer workers th
 - **Moving a volume:** the CSI plugin's `pvecsictl migrate --config <file> -n <namespace> <pvc> <node>` moves the disk and rewrites its node affinity. It stops the pod using the volume.
 - **Root access:** the tool needs `root@pam` credentials, so Kubehenge never runs it.
 
-### The CSI plugin's newest release
+### The CSI plugin
 
-By default a cluster runs the last release of the Proxmox VE CSI plugin that needs no more than `Datastore.AllocateSpace` on the cluster's storage. Its newer releases read the storage's configuration and need `Datastore.Allocate` there. That lets the cluster's token delete any volume on that storage and change the storage's definition.
+Every cluster runs the newest release of the Proxmox VE CSI plugin. It reads the storage's configuration from the storage list, which the token may read with `Datastore.Audit` or `Datastore.AllocateSpace`. It needs no `Datastore.Allocate`, which would let the cluster's token delete any volume on that storage and change the storage's definition.
 
-Both releases read a shared storage's configuration when they create a volume, which Proxmox VE shows singly only to `Datastore.Allocate`. The proxy beside the plugin, `kubehenge-csi-proxy` ([volume snapshots](#how-copies-are-made)), answers that read from the storage list, which the token may read with `Datastore.Audit` or `Datastore.AllocateSpace`. Every cluster runs it, so none needs `Datastore.Allocate` for it. In a cluster that takes no snapshots and has no copies left, it reads nothing in the cluster and passes every other call on as it came.
+The proxy beside the plugin, `kubehenge-csi-proxy` ([volume snapshots](#how-copies-are-made)), runs in every cluster. In a cluster that takes no snapshots and has no copies left, it reads nothing in the cluster and passes every other call on as it came.
 
-A claim of monitoring's Prometheus or Alertmanager, or of the logs add-on's Loki, that stays Pending because its volume cannot be made shows on the cluster as `<add-on> has no volume: <reason>`, under the condition `AddonsWaiting` ([troubleshooting.md](troubleshooting.md#add-ons-wait-for-a-volume)). The claim's own event gives the plugin's words. For a storage the token cannot see, the default release says only `not authorized to access endpoint` or `not found` there, so the cluster's line names the storage and `Datastore.Audit` instead.
-
-Where the administrator lets clusters choose it ([install-settings.md](install-settings.md#csi-plugin)), a cluster can run the newest release instead. Choose it with **Newest CSI plugin release**, or the `csi` variable's `datastoreAllocate`. Its token then gets `Datastore.Allocate` on the cluster's storage. It loses it again when switched off.
-
-### Where the newest release is refused
-
-The newest release needs a storage of the cluster's own. Kubehenge refuses it on:
-
-- a storage the management cluster uses (its disks, its Talos image and the cloud-init images, and those the template builds download and upload to)
-- a storage that VM templates have disks on
-- a storage another cluster uses
-
-It also refuses another cluster on a storage a cluster holds it on. Switching it on takes your own `Datastore.Allocate` on the storage.
-
-A refusal can come up after the cluster switched it on, such as a template built on its storage later. The cluster then goes back to the earlier release. `kubectl describe cluster` shows a `DatastoreAllocateRefused` event saying why.
+A claim of monitoring's Prometheus or Alertmanager, or of the logs add-on's Loki, that stays Pending because its volume cannot be made shows on the cluster as `<add-on> has no volume: <reason>`, under the condition `AddonsWaiting` ([troubleshooting.md](troubleshooting.md#add-ons-wait-for-a-volume)). The claim's own event gives the plugin's words. For a storage the token cannot see, the plugin says only `not found or not visible` there, so the cluster's line names the storage and `Datastore.Audit` instead.
 
 ### A worker moved to another Proxmox VE node
 
@@ -1676,7 +1692,7 @@ The spec collects these by name, whatever labels they carry:
 
 | Secret | Why it is kept |
 | --- | --- |
-| `<name>.backup`, `<name>.dns01`, `<name>.gitops`, `<name>.oidc-client` | The credentials typed into the interface exist nowhere else. |
+| `<name>.backup`, `.dns01`, `.acme-eab`, `.bgp`, `.gitops`, `.oidc-client`, and the alert, remote write and external Alertmanager credentials | The credentials typed into the interface exist nowhere else. |
 | `<name>-gitops` | It holds the deploy key registered at the repository host. |
 | `<name>-backup-keys` | It decrypts the cluster's backups in the target. |
 | `<name>-encryption` | It decrypts the Secrets in a restored etcd (kubeadm). |
@@ -1689,6 +1705,8 @@ The spec collects these by name, whatever labels they carry:
 The providers use a Secret that exists when the control plane is created. `create --from` restores these before the Cluster.
 
 Anything labelled `kubehenge.dev/cluster-name: <name>`, ConfigMaps included, is kept too. A Secret is picked up within half a minute of its label.
+
+Log output credentials (`<name>.log-<output>`) are not collected by name, and nothing makes them again. Label each one `kubehenge.dev/cluster-name: <name>` to keep it. Otherwise type it in again after a rebuild.
 
 The controller makes the rest again. These are left out:
 
@@ -1746,7 +1764,7 @@ It is offered on storage local to each node of a type the plugin copies on: ZFS,
 
 #### What the cluster gets
 
-- The plugin's newest release with its `csi-snapshotter` sidecar and the proxy beside its controller.
+- The plugin's `csi-snapshotter` sidecar.
 - The VolumeSnapshotClass `proxmox` (the default, which deletes a snapshot's volume with it).
 - Holder VMs in its pool (`<cluster>-<digest>-copies`, stopped, one or more on each node).
 - On kubeadm and k3s, the external snapshotter's CustomResourceDefinitions and snapshot controller. RKE2 runs a snapshot controller of its own, which the cluster uses.
@@ -1764,8 +1782,8 @@ A copy takes as long as Proxmox VE needs, up to a day.
 
 Switching it off removes the sidecar, the VolumeSnapshotClass and the snapshot controller.
 
-- The proxy stays, as it does for every cluster, and makes no copies. While any copy is left, only it knows their names, and the plugin keeps its newest release.
-- Once the last restored or cloned claim and snapshot is deleted, the empty holder VMs go, and so do the namespace `kubehenge-volume-copies` and the proxy's rights. The proxy then reads nothing in the cluster. The plugin returns to the earlier release unless the cluster chose the newest.
+- The proxy stays, as it does for every cluster, and makes no copies. While any copy is left, only it knows their names.
+- Once the last restored or cloned claim and snapshot is deleted, the empty holder VMs go, and so do the namespace `kubehenge-volume-copies` and the proxy's rights. The proxy then reads nothing in the cluster.
 - The CustomResourceDefinitions stay, so VolumeSnapshots still in the cluster keep their copies. Delete them while the option is on, or they go when the cluster is deleted.
 
 #### When it is refused
@@ -1778,7 +1796,7 @@ A copy the proxy refuses or that fails shows as a `VolumeCopyFailed` event on th
 
 Every cluster gives etcd a database limit and periodic compaction. At its limit etcd refuses every write while the API server still answers reads.
 
-The `etcd` variable sets the limit as `quotaGiB`, from 2 to 8 GiB, default 8. It can be raised, and lowered while every member's database stays under 60% of the new limit. Lowering needs a read of every member from the last 18 minutes. A change replaces the control-plane nodes one at a time. The wizard sets it under **etcd** on the Machines step, and Options under Maintenance changes it. With the CLI, `kubehenge cluster etcd set NAME --quota-gib 6`.
+The `etcd` variable sets the limit as `quotaGiB`, from 2 to 8 GiB, default 8. It can be raised, and lowered while every member's database stays under 60% of the new limit. Lowering needs a read of every member from the last 18 minutes. A change replaces the control-plane nodes one at a time. The wizard sets it in **Database limit (GiB)**, in the **Advanced** group of the Machines step, and Options under Maintenance changes it. With the CLI, `kubehenge cluster etcd set NAME --quota-gib 6`.
 
 Every ten minutes the controller reads each member's database size and the part in use. The **etcd size** section of the Backups view shows them with the limit. The Health view warns above 60 percent of the limit and when a member has a `NOSPACE` alarm. An `EtcdDatabaseLarge` event says the same.
 
@@ -2093,7 +2111,6 @@ The interface checks the signed-in user's Proxmox VE privileges on each cluster'
 | See a Proxmox VE node's clock on the health page | `Sys.Audit` | `/nodes/<node>` |
 | Place a cluster by an HA rule's nodes | `Sys.Audit`, or `VM.Allocate` where the rules are offered to cluster creators | `/` for `Sys.Audit`, the workload pool or the cluster's pool for `VM.Allocate` |
 | Install Rancher | `Sys.Modify` | the workload pool |
-| Run the CSI plugin's newest release | `Datastore.Allocate` | `/storage/<storage>` |
 | Have a missing template built, where the administrator allows it | `VM.Allocate` | the workload pool |
 | Use the DNS-01 credential stored for every cluster | `Sys.Modify` | the workload pool when creating, the cluster's pool when changing |
 | Scale, upgrade, change add-ons, automatic upgrades and sign-in, delete | `VM.Allocate` | the cluster's pool |
@@ -2337,13 +2354,13 @@ kubectl -n clusters get secret prod-kubeconfig -o jsonpath='{.data.value}' | bas
 | `storage` | yes | The storage for the nodes' disks and the persistent volumes, one of the management cluster's `workload_datastores`. It has to be available on an online node the cluster may use. |
 | `allowedNodes` | no | Proxmox VE nodes the cluster's VMs may run on, at least one. Every node when unset. New VMs go to those of them that are online, where the storage is available and where the template can be cloned ([above](#machines)). A template on storage that is not shared can be cloned only on its own node. The interface takes only nodes the user can see, or those the cluster already has. A change applies to VMs created after it. |
 | `proxmoxHA` | no | Whether Proxmox VE HA keeps the control-plane VMs on separate nodes ([above](#machines)). Default true, where the management cluster has Proxmox VE HA and the storage is shared. |
-| `csi` | no | `datastoreAllocate` (default false) runs the CSI plugin's newest release, with `Datastore.Allocate` for the cluster's token on its storage ([above](#persistent-volumes)). It needs a management cluster that lets clusters choose it and a storage of the cluster's own. `volumeSnapshots` (default false) takes volume snapshots, with the cluster's own volumes copied with its own token ([above](#volume-snapshots)), on storage local to each node. |
+| `csi` | no | `volumeSnapshots` (default false) takes volume snapshots, with the cluster's own volumes copied with its own token ([above](#volume-snapshots)), on storage local to each node. |
 | `hostOutageGraceMinutes` | no | Minutes to hold the replacement of machines whose host is offline or in HA maintenance, or whose storage is unavailable ([troubleshooting.md](troubleshooting.md#machines-whose-replacement-waits-for-a-host)). Default 30. 0 waits for the node for ever, otherwise 5 to 10080. A server that needs longer to start than 30 minutes needs more. A host removed from the Proxmox VE cluster ends the wait at once. Set in the wizard's **Machines** step, in **Options**, or with `kubehenge cluster create --host-outage-grace-minutes` and `kubehenge cluster update NAME --host-outage-grace-minutes`. |
 | `ccm` | no | `haGroups` has the cloud controller manager label the nodes with their Proxmox VE HA groups, with `Sys.Audit` on `/` for the cluster's token ([above](#machines)). Default true, unless the management cluster switched the labels off for every cluster. Then it may not be true. |
 | `vmIDRange` | no | The VM IDs the cluster's VMs take, `start` and `end` both included, within 100 to 999999999. Unset, the cluster takes the site's **VM ID range**, else Proxmox VE's next free ID. Changing it replaces every node ([VM ID range](#vm-id-range)). Set in the wizard's **Machines** step or in **Options**. |
 | `storageClasses` | no | StorageClasses beside `proxmox`, each a `name` and a `storage` ([More StorageClasses](#more-storageclasses)). Set in the wizard's **Machines** step. |
 | `nodeNamePrefix` | no | What the names of the VMs and nodes start with in place of the cluster's name ([Node names](#node-names)). Empty by default, which takes the cluster's name. Changing it replaces every node. Set in the wizard's **General** step. |
-| `controlPlaneMachine`, `workerMachine` | no | `cores` (default 2), `memoryMiB` (a multiple of 8, default 4096 for the control plane and 6144 for workers, with the minimums [above](#machines)), `diskGiB` (default 30 for the control plane and 40 for workers, at least 20). A disk only grows. |
+| `controlPlaneMachine`, `workerMachine` | no | `cores` (default 2), `memoryMiB` (a multiple of 8, default 4096 for the control plane (5120 on kubeadm) and 6144 for workers, with the minimums [above](#machines)), `diskGiB` (default 30 for the control plane and 40 for workers, at least 20). A disk only grows. |
 | `cni` | kubeadm only | kubeadm: `cilium` or `calico`. RKE2: `canal` (default), `calico` or `cilium`. k3s and Talos: `flannel` (default), `cilium` or `calico`. The class refuses a change once the cluster exists. |
 | `nodeOS` | no | kubeadm, RKE2 and k3s: `family` and `release`, a node OS Kubehenge builds templates of ([templates.md](templates.md#node-oses)). Default AlmaLinux 10. `fips: true` boots the nodes in [FIPS mode](templates.md#fips-mode), on RKE2 with `cni` canal alone. kubeadm and k3s refuse it. Changing it replaces every node ([above](#change-settings)). |
 | `cis` | no | Harden the cluster to the CIS Kubernetes Benchmark ([above](#add-ons)). Default false. It may change from false to true, which replaces every node. The class refuses true to false. |

@@ -33,7 +33,7 @@ func placementHooks(t *testing.T, objs ...*clusterv1.Cluster) *Hooks {
 
 func TestAdmissionHoldsTheAllowedNodesAsTheInterfaceDoes(t *testing.T) {
 	t.Parallel()
-	old := storedCluster("team-a", "web", "ceph", variableOf(allowedNodesVariable, `["pve1","pve2"]`))
+	old := storedCluster("web", "ceph", variableOf(allowedNodesVariable, `["pve1","pve2"]`))
 	h := placementHooks(t, old)
 	for _, tc := range []struct{ name, nodes, refusal string }{
 		{"none", `[]`, "choose at least one Proxmox VE node"},
@@ -55,7 +55,7 @@ func TestAdmissionHoldsTheAllowedNodesAsTheInterfaceDoes(t *testing.T) {
 func TestAdmissionRefusesNoNodesInANewCluster(t *testing.T) {
 	t.Parallel()
 	h := placementHooks(t)
-	c := withWorker(storedCluster("team-a", "web", "ceph", variableOf(allowedNodesVariable, `[]`)))
+	c := withWorker(storedCluster("web", "ceph", variableOf(allowedNodesVariable, `[]`)))
 	if _, err := (&ClusterValidator{Hooks: h}).ValidateCreate(t.Context(), c); err == nil || !strings.Contains(err.Error(), "choose at least one Proxmox VE node") {
 		t.Errorf("a new cluster with an empty list of nodes: %v", err)
 	}
@@ -63,7 +63,7 @@ func TestAdmissionRefusesNoNodesInANewCluster(t *testing.T) {
 
 func TestAdmissionKeepsANodeTheClusterHadWhenItIsUnknownNow(t *testing.T) {
 	t.Parallel()
-	old := storedCluster("team-a", "web", "ceph", variableOf(allowedNodesVariable, `["pve1","pve9"]`))
+	old := storedCluster("web", "ceph", variableOf(allowedNodesVariable, `["pve1","pve9"]`))
 	h := placementHooks(t, old)
 	if err := updateOf(t, h, old, changedVariable(old, allowedNodesVariable, `["pve9","pve1","pve2"]`)); err != nil {
 		t.Errorf("keeping a node the cluster already listed was refused: %v", err)

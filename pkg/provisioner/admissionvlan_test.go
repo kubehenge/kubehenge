@@ -14,7 +14,7 @@ func onNetwork(t *testing.T, bridge string, vlan int) *clusterv1.Cluster {
 	if vlan != 0 {
 		network["vlan"] = vlan
 	}
-	return withWorker(storedCluster("team-a", "web", "ceph", clusterVariable(t, "network", network)))
+	return withWorker(storedCluster("web", "ceph", clusterVariable(t, "network", network)))
 }
 
 func TestAdmissionRefusesAVLANTagOnAVNetThatTagsAlready(t *testing.T) {
