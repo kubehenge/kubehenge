@@ -20,6 +20,14 @@ const (
 	maxRedirect  = 256
 )
 
+// knownClients are the fixed addresses of clients that run elsewhere, matched exactly, and the
+// name each is shown by.
+var knownClients = map[string]string{
+	"https://claude.ai/api/mcp/auth_callback":               "Claude (claude.ai)",
+	"https://chatgpt.com/connector_platform_oauth_redirect": "ChatGPT",
+	"https://www.cursor.com/agents/mcp/oauth/callback":      "Cursor",
+}
+
 // registration is what a client ID carries, so that registering stores nothing.
 type registration struct {
 	Name      string   `json:"n"`
@@ -53,7 +61,7 @@ func (s *Server) register(w http.ResponseWriter, r *http.Request) {
 	// RFC 7591 section 2 lets the server drop what it does not take.
 	redirects := slices.DeleteFunc(req.Redirects, func(u string) bool { return len(u) > maxRedirect || !allowedRedirect(u) })
 	if len(redirects) == 0 || len(redirects) > maxRedirects {
-		writeError(w, http.StatusBadRequest, "invalid_redirect_uri", "register 1 to 8 short loopback or vscode.dev addresses")
+		writeError(w, http.StatusBadRequest, "invalid_redirect_uri", "register 1 to 8 short addresses: loopback, vscode.dev, claude.ai, ChatGPT or Cursor")
 		return
 	}
 	if (len(req.GrantTypes) > 0 && !slices.Contains(req.GrantTypes, grantCode)) ||
@@ -104,7 +112,22 @@ func (s *Server) client(id string) (registration, bool) {
 	return reg, err == nil && json.Unmarshal(data, &reg) == nil
 }
 
-// redirectURL parses an address a code may go to at all: http on loopback, or vscode.dev's /redirect.
+// ClientName is the name of a registered client ID, the known one for a known address.
+func (s *Server) ClientName(id string) string {
+	reg, ok := s.client(id)
+	if !ok {
+		return ""
+	}
+	for _, redirect := range reg.Redirects {
+		if name := knownClients[redirect]; name != "" {
+			return name
+		}
+	}
+	return reg.Name
+}
+
+// redirectURL parses an address a code may go to at all: http on loopback, vscode.dev's /redirect,
+// or a known client's.
 func redirectURL(raw string) (*url.URL, bool) {
 	u, err := url.Parse(raw)
 	if err != nil || u.User != nil || u.Opaque != "" || strings.Contains(raw, "#") {
@@ -114,7 +137,7 @@ func redirectURL(raw string) (*url.URL, bool) {
 	case schemeHTTP:
 		return u, loopback(u.Hostname())
 	case "https":
-		return u, (u.Host == "vscode.dev" || u.Host == "insiders.vscode.dev") && u.EscapedPath() == "/redirect"
+		return u, knownClients[raw] != "" || (u.Host == "vscode.dev" || u.Host == "insiders.vscode.dev") && u.EscapedPath() == "/redirect"
 	default:
 		return nil, false
 	}

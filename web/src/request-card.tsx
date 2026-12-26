@@ -1,11 +1,12 @@
 import { useEffect, useId, useRef, useState, type JSX, type RefObject } from "react";
 
 import { useFleet } from "./fleet";
-import { useProof, useSend } from "./proof";
+import { useSend } from "./proof";
 import { RequestDecision } from "./request-decision";
 import { RequestInput, RequestPreview } from "./request-preview";
 import {
   approveRequest,
+  askAgainRequest,
   followRequest,
   refuseRequest,
   toDecide,
@@ -13,7 +14,7 @@ import {
   type Decision,
   type RequestState,
 } from "./requests-api";
-import { duration, ErrorBox, filled, pollRunning, Said, Status } from "./ui";
+import { age, duration, ErrorBox, filled, pollRunning, Said, Status } from "./ui";
 
 const states: Record<RequestState, { state: Parameters<typeof Status>[0]["state"]; text: string }> = {
   waiting: { state: "warning", text: "Waiting" },
@@ -24,7 +25,6 @@ const states: Record<RequestState, { state: Parameters<typeof Status>[0]["state"
   refused: { state: "idle", text: "Refused" },
   withdrawn: { state: "idle", text: "Withdrawn" },
   cancelled: { state: "idle", text: "Cancelled" },
-  expired: { state: "idle", text: "Expired" },
   outdated: { state: "warning", text: "Outdated" },
   unknown: { state: "warning", text: "Unknown" },
 };
@@ -37,6 +37,8 @@ const deciders: Partial<Record<RequestState, string>> = {
 };
 
 const tick = 1000;
+// A refusal blocks the same change for this long.
+const blocked = 3_600_000;
 
 function Countdown({ at }: { at: string }): JSX.Element {
   const [now, setNow] = useState(Date.now);
@@ -98,6 +100,22 @@ function useHeadingFocus(open: boolean, linked: boolean): RefObject<HTMLHeadingE
   return heading;
 }
 
+function AskAgain({ q, busy, onAsk }: { q: AssistantRequest; busy: boolean; onAsk: () => void }): JSX.Element | null {
+  // oxlint-disable-next-line react/hook-use-state -- read once as the card opens, and never set
+  const [opened] = useState(Date.now);
+  const stillBlocked = opened - Date.parse(q.finished ?? "") < blocked;
+  if (q.state !== "refused" || q.askAgain === true || !stillBlocked) {
+    return null;
+  }
+  return (
+    <div className="actions">
+      <button type="button" disabled={busy} onClick={onAsk}>
+        Allow asking again
+      </button>
+    </div>
+  );
+}
+
 /** RequestCard is one request: who asks, what for, what would happen, and where it stands. */
 export function RequestCard({ q, linked }: { q: AssistantRequest; linked: boolean }): JSX.Element {
   const fleet = useFleet();
@@ -107,20 +125,18 @@ export function RequestCard({ q, linked }: { q: AssistantRequest; linked: boolea
   const [unfolded] = useState(() => open || q.state === "acting" || linked);
   const heading = useHeadingFocus(open, linked);
   const { busy, error, send } = useSend();
-  const { prove, dialog } = useProof();
   useFollow(q.id, q.state === "acting", fleet?.showRequest);
 
   const decide = (call: () => Promise<AssistantRequest>): void => {
     void send(async () => {
       try {
-        const now = await prove(call);
-        fleet?.showRequest(now);
+        fleet?.showRequest(await call());
       } finally {
         void fleet?.requestsRead.reload();
       }
     });
   };
-  const approve = (decision: Decision): void => decide(() => approveRequest(q.id, decision));
+  const approve = (decision: Decision): void => decide(() => approveRequest(q.id, { ...decision, digest: q.digest }));
   const refuse = (decision: Decision): void => decide(() => refuseRequest(q.id, decision));
 
   return (
@@ -130,7 +146,7 @@ export function RequestCard({ q, linked }: { q: AssistantRequest; linked: boolea
         {q.clusters !== undefined && q.clusters.length > 0 ? ` on ${q.clusters.join(", ")}` : ""}
       </h3>
       <p className="muted">
-        {q.assistant}, for {q.person}
+        {q.assistant}, for {q.person}, {age(q.created)} ago
       </p>
       <output>
         <Status state={states[q.state].state} text={states[q.state].text} />
@@ -148,6 +164,10 @@ export function RequestCard({ q, linked }: { q: AssistantRequest; linked: boolea
         </p>
       )}
       {filled(q.note) && <p>Note: {q.note}</p>}
+      {filled(q.held) && (open || q.state === "acting") && (
+        <p className="warning">{q.held[0]?.toUpperCase() + q.held.slice(1)}</p>
+      )}
+      <AskAgain q={q} busy={busy} onAsk={() => decide(() => askAgainRequest(q.id))} />
       <details open={unfolded}>
         <summary>Details</summary>
         {filled(q.reason) && (
@@ -161,7 +181,6 @@ export function RequestCard({ q, linked }: { q: AssistantRequest; linked: boolea
       </details>
       {open && <RequestDecision q={q} busy={busy} onApprove={approve} onRefuse={refuse} />}
       <ErrorBox message={error} focus />
-      {dialog}
     </article>
   );
 }

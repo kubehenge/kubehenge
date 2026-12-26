@@ -398,7 +398,7 @@ func (s *server) ask(a *assist.Action, c *change) call {
 		if err != nil {
 			return notAsked(err)
 		}
-		out := s.requestFields(g, &r)
+		out := requestFields(g, &r)
 		out["next"] = "Wait with get_request. Do not ask again"
 		return fitted(out, &view{})
 	}
@@ -406,13 +406,7 @@ func (s *server) ask(a *assist.Action, c *change) call {
 
 func notAsked(err error) *sdk.CallToolResult {
 	code, next := codeFailed, "Read the state before asking again"
-	waiting, isWaiting := errors.AsType[*assist.OneWaitingError](err)
-	losing, isLosing := errors.AsType[*assist.OneLosingError](err)
 	switch {
-	case isWaiting:
-		code, next = codeConflict, "Wait with get_request for "+waiting.ID
-	case isLosing:
-		code, next = codeConflict, "Wait with get_request for "+losing.ID
 	case errors.Is(err, assist.ErrTooManyWaiting):
 		code, next = codeConflict, "Wait, or take one back with withdraw_request"
 	case errors.Is(err, assist.ErrRefusedBefore):

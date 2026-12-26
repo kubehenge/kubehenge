@@ -1,14 +1,14 @@
 import { useEffect, useState, type JSX } from "react";
 
-import { Access, grantProblem, useEndDate, useFreshProof, useFullControl } from "./AssistantAccess";
+import { Access, LossChoice, allows, grantProblem, useEndDate, useFullControl } from "./AssistantAccess";
 import {
   answerConsent,
   assistantActions,
   consentRequest,
-  listAssistants,
   type AssistantActions,
   type ConsentAnswer,
   type ConsentRequest,
+  type Loss,
   type Switches,
 } from "./assistants-api";
 import { Submit } from "./blocked";
@@ -23,6 +23,7 @@ const loopback = (host: string): boolean => host === "localhost" || host === "[:
 interface Draft {
   name?: string;
   switches?: Switches | undefined;
+  loss?: Loss;
   day?: string;
 }
 
@@ -39,8 +40,8 @@ function draftOf(id: string): Draft {
 export function Consent(): JSX.Element {
   const id = useQuery("request") ?? "";
   const read = usePoll(async () => {
-    const [request, actions, list] = await Promise.all([consentRequest(id), assistantActions(), listAssistants()]);
-    return { request, actions, forbidAllowed: list.forbidAllowed };
+    const [request, actions] = await Promise.all([consentRequest(id), assistantActions()]);
+    return { request, actions };
   }, pollIdle);
   return (
     <section className="page" data-demo-on>
@@ -52,9 +53,7 @@ export function Consent(): JSX.Element {
       <section className="panel">
         <div className="box">
           <ReadSection read={read}>
-            {(data) => (
-              <ConsentForm id={id} request={data.request} actions={data.actions} forbidAllowed={data.forbidAllowed} />
-            )}
+            {(data) => <ConsentForm id={id} request={data.request} actions={data.actions} />}
           </ReadSection>
         </div>
       </section>
@@ -66,34 +65,51 @@ function ConsentForm({
   id,
   request,
   actions,
-  forbidAllowed,
 }: {
   id: string;
   request: ConsentRequest;
   actions: AssistantActions;
-  forbidAllowed: boolean;
 }): JSX.Element {
   // oxlint-disable-next-line react/hook-use-state -- read once as the form opens, and never set
   const [draft] = useState(() => draftOf(id));
   const [name, setName] = useState(draft.name ?? request.client);
   const [switches, setSwitches] = useState(draft.switches);
+  const [loss, setLoss] = useState<Loss>(draft.loss ?? "wait");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const end = useEndDate(draft.day);
   const full = useFullControl(actions, switches);
-  const proof = useFreshProof();
   const host = hostOf(request.redirect);
   const to = request.onward === "" ? host : hostOf(request.onward);
   const here = loopback(to);
-  const problem = grantProblem({ name, ends: end.ends, switches, confirmed: full.confirmed });
+  const { again } = request;
+  const problem =
+    again === undefined
+      ? grantProblem({
+          name,
+          dated: end.dated,
+          switches,
+          confirmed: full.confirmed,
+        })
+      : undefined;
+  const given = (): ConsentAnswer =>
+    again === undefined
+      ? {
+          allow: true,
+          name: name.trim(),
+          switches,
+          loss: allows(switches) ? loss : undefined,
+          ends: end.ends,
+        }
+      : { allow: true };
   useEffect(() => {
-    sessionStorage.setItem(draftKey(id), JSON.stringify({ name, switches, day: end.day }));
-  }, [id, name, switches, end.day]);
-  const answer = async (given: ConsentAnswer): Promise<void> => {
+    sessionStorage.setItem(draftKey(id), JSON.stringify({ name, switches, loss, day: end.day }));
+  }, [id, name, switches, loss, end.day]);
+  const answer = async (chosen: ConsentAnswer): Promise<void> => {
     setBusy(true);
     setError(undefined);
     try {
-      const { location } = await proof.proven(async () => answerConsent(id, given));
+      const { location } = await answerConsent(id, chosen);
       sessionStorage.removeItem(draftKey(id));
       window.location.assign(location);
     } catch (err) {
@@ -102,49 +118,53 @@ function ConsentForm({
     }
   };
   return (
-    <>
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (problem === undefined && switches !== undefined && end.ends !== undefined) {
-            void answer({ allow: true, name: name.trim(), switches, ends: end.ends });
-          }
-        }}
-      >
-        <dl className="summary">
-          <dt>Client</dt>
-          <dd>{request.client}</dd>
-          <dt>Answer goes to</dt>
-          <dd>
-            {request.onward === "" ? host : `${host} passes it on to ${to}`}{" "}
-            <Status state={here ? "ok" : "warning"} text={here ? "This computer" : "Another computer"} />
-          </dd>
-        </dl>
-        <p className="warning">Kubehenge cannot check who this is. Allow it only if you started it just now.</p>
-        <Field label="Name">
-          {(field) => <input id={field} value={name} autoComplete="off" onChange={(e) => setName(e.target.value)} />}
-        </Field>
-        <Access actions={actions} value={switches} forbidAllowed={forbidAllowed} onChange={setSwitches} />
-        {full.field}
-        {end.field}
-        <ErrorBox message={error} />
-        <div className="actions">
-          <button
-            type="button"
-            data-write
-            disabled={busy}
-            onClick={() => {
-              void answer({ allow: false });
-            }}
-          >
-            Refuse
-          </button>
-          <Submit busy={busy} problem={problem}>
-            Allow
-          </Submit>
-        </div>
-      </form>
-      {proof.prompt}
-    </>
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (problem === undefined) {
+          void answer(given());
+        }
+      }}
+    >
+      <dl className="summary">
+        <dt>Client</dt>
+        <dd>{request.client}</dd>
+        <dt>Answer goes to</dt>
+        <dd>
+          {request.onward === "" ? host : `${host} passes it on to ${to}`}{" "}
+          <Status state={here ? "ok" : "warning"} text={here ? "This computer" : "Another computer"} />
+        </dd>
+      </dl>
+      <p className="warning">Kubehenge cannot check who this is. Allow it only if you started it just now.</p>
+      {again === undefined ? (
+        <>
+          <Field label="Name">
+            {(field) => <input id={field} value={name} autoComplete="off" onChange={(e) => setName(e.target.value)} />}
+          </Field>
+          <Access actions={actions} value={switches} forbidAllowed={request.forbidAllowed} onChange={setSwitches} />
+          {allows(switches) && <LossChoice value={loss} onChange={setLoss} />}
+          {full.field}
+          {end.field}
+        </>
+      ) : (
+        <p>{`Signs back in to ${again}, with its switches`}</p>
+      )}
+      <ErrorBox message={error} />
+      <div className="actions">
+        <button
+          type="button"
+          data-write
+          disabled={busy}
+          onClick={() => {
+            void answer({ allow: false });
+          }}
+        >
+          Refuse
+        </button>
+        <Submit busy={busy} problem={problem}>
+          Allow
+        </Submit>
+      </div>
+    </form>
   );
 }

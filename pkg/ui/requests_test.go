@@ -42,18 +42,18 @@ func (c *memoryCounter) Keep(_ context.Context, n uint64) error {
 type asking struct {
 	*harness
 
-	key       client.ObjectKey
-	dir, keys string
-	counter   memoryCounter
-	grant     assist.Grant
-	admin     *browser
+	key     client.ObjectKey
+	dir     string
+	counter memoryCounter
+	grant   assist.Grant
+	admin   *browser
 }
 
 // newAsking is a cluster, an assistant of the administrator's and the administrator signed in.
 func newAsking(t *testing.T, state assist.State, actions ...string) *asking {
 	t.Helper()
 	h, key := previewHarness(t, nil)
-	a := &asking{harness: h, key: key, dir: t.TempDir(), keys: t.TempDir()}
+	a := &asking{harness: h, key: key, dir: t.TempDir()}
 	a.restart(t)
 	ban := &corev1.ConfigMap{Namespace: h.server.ClassNamespace, Name: assistantsConfigMap}
 	if err := h.kube.Create(t.Context(), ban); err != nil {
@@ -72,12 +72,13 @@ func newAsking(t *testing.T, state assist.State, actions ...string) *asking {
 	}
 	a.grant, a.admin = g, h.browser()
 	a.admin.signIn("admin@pve")
+	h.server.finishing.Wait()
 	return a
 }
 
 func (a *asking) restart(t *testing.T) {
 	t.Helper()
-	store, err := assist.NewStore(a.dir, a.keys, &a.counter)
+	store, err := assist.NewStore(a.dir, &a.counter)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -201,28 +202,44 @@ func TestAStatusWriteKeepsARequestValid(t *testing.T) {
 	}
 }
 
-func TestAChangedObjectMakesARequestOutOfDate(t *testing.T) {
+func TestWhatMovesWithoutChangingTheEffectStillRuns(t *testing.T) {
 	t.Parallel()
-	for name, change := range map[string]func(*clusterv1.Cluster){
-		"the spec": func(c *clusterv1.Cluster) {
-			c.Generation = 2
-			c.Spec.ControlPlaneEndpoint.Host = "10.0.0.99"
-		},
-		"a mark": func(c *clusterv1.Cluster) {
-			c.Annotations = map[string]string{provisioner.AcknowledgedAnnotation: "v1.36.5"}
-		},
-	} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			a := newAsking(t, assist.Approval, "silence_alerts")
-			a.revise(t, func(c *clusterv1.Cluster) { c.Generation = 1 })
-			q := a.silence(t)
-			a.revise(t, change)
-			expect(t, a.admin.do("POST", approvePath(q.ID), `{}`), http.StatusOK)
-			if a.state(t, q.ID) != assist.Outdated || a.silenced(t) {
-				t.Fatal(a.state(t, q.ID))
-			}
-		})
+	a := newAsking(t, assist.Approval, "silence_alerts")
+	a.revise(t, func(c *clusterv1.Cluster) { c.Generation = 1 })
+	q := a.silence(t)
+	a.revise(t, func(c *clusterv1.Cluster) {
+		c.Generation = 2
+		c.Spec.ControlPlaneEndpoint.Host = "10.0.0.99"
+	})
+	expect(t, a.admin.do("POST", approvePath(q.ID), `{}`), http.StatusOK)
+	if a.state(t, q.ID) != assist.Done || !a.silenced(t) {
+		t.Fatal(a.state(t, q.ID))
+	}
+}
+
+func TestAChangedEffectIsShownAndApprovedAgain(t *testing.T) {
+	t.Parallel()
+	a := newAsking(t, assist.Approval, "delete_cluster")
+	q, err := a.server.AskChange(t.Context(), a.grant.ID, "delete_cluster", a.args(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m clusterv1.Machine
+	if err = a.kube.Get(t.Context(), client.ObjectKey{Namespace: "default", Name: "one-w-1"}, &m); err != nil {
+		t.Fatal(err)
+	}
+	m.Name, m.UID, m.ResourceVersion = "one-w-9", "one-w-9", ""
+	if err = a.kube.Create(t.Context(), &m); err != nil {
+		t.Fatal(err)
+	}
+	expect(t, a.admin.do("POST", approvePath(q.ID), `{"confirm":"one"}`), http.StatusOK)
+	got, err := a.server.grants.Request(t.Context(), q.ID)
+	if err != nil || got.State != assist.Waiting || got.Digest == q.Digest || a.deleted(t) {
+		t.Fatalf("%+v %v", got, err)
+	}
+	expect(t, a.admin.do("POST", approvePath(q.ID), `{"confirm":"one","digest":"`+got.Digest+`"}`), http.StatusOK)
+	if a.state(t, q.ID) != assist.Done || !a.deleted(t) {
+		t.Fatal(a.state(t, q.ID))
 	}
 }
 
@@ -306,19 +323,17 @@ func TestTheWrongToolIsAnsweredWithTheRightOnes(t *testing.T) {
 	}
 }
 
-func TestDeletingAClusterAsksForFreshProofAndItsName(t *testing.T) {
+func TestDeletingAClusterAsksForItsNameAndNoNewSignIn(t *testing.T) {
 	t.Parallel()
 	a := newAsking(t, assist.Approval, "delete_cluster")
 	q, err := a.server.AskChange(t.Context(), a.grant.ID, "delete_cluster", a.args(), "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	a.clock = a.clock.Add(freshFor)
-	expect(t, a.admin.do("POST", approvePath(q.ID), `{"confirm":"one"}`), http.StatusForbidden)
-	a.admin.signIn("admin@pve")
+	a.clock = a.clock.Add(30 * time.Minute)
 	expect(t, a.admin.do("POST", approvePath(q.ID), `{"confirm":"two"}`), http.StatusUnprocessableEntity)
 	a.annotate(t, provisioner.TalosUpgradingAnnotation, "v1.34.1")
-	expect(t, a.admin.do("POST", approvePath(q.ID), `{"confirm":"one"}`), http.StatusConflict)
+	expect(t, a.admin.do("POST", approvePath(q.ID), `{"confirm":"one"}`), http.StatusOK)
 	if a.state(t, q.ID) != assist.Waiting {
 		t.Fatal("a busy cluster ends the request", a.state(t, q.ID))
 	}
@@ -335,7 +350,6 @@ func TestWhoMaySeeAndDecideARequest(t *testing.T) {
 	}
 	expect(t, viewer.do("POST", approvePath(q.ID), `{}`), http.StatusNotFound)
 	token := &browser{h: a.harness, token: "admin@pve!ci=secret"} //nolint:gosec // the fake accounts' own
-	expect(t, token.do("POST", approvePath(q.ID), `{}`), http.StatusForbidden)
 	rec := token.do("POST", "/api/assistants/requests/"+q.ID+"/refuse", `{"note":"not now"}`)
 	expect(t, rec, http.StatusOK)
 	var got requestView
@@ -344,6 +358,17 @@ func TestWhoMaySeeAndDecideARequest(t *testing.T) {
 	}
 	if got.State != assist.Refused || got.Note != "not now" || got.Title == "" || a.silenced(t) {
 		t.Fatalf("%+v", got)
+	}
+}
+
+func TestAnAPITokenMayApprove(t *testing.T) {
+	t.Parallel()
+	a := newAsking(t, assist.Approval, "silence_alerts")
+	q := a.silence(t)
+	token := &browser{h: a.harness, token: "admin@pve!ci=secret"} //nolint:gosec // the fake accounts' own
+	expect(t, token.do("POST", approvePath(q.ID), `{}`), http.StatusOK)
+	if a.state(t, q.ID) != assist.Done || !a.silenced(t) {
+		t.Fatal(a.state(t, q.ID))
 	}
 }
 

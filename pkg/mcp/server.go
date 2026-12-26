@@ -64,7 +64,7 @@ type Config struct {
 	Version  string
 	// Hosts are the names the appliance answers to. None refuses every request.
 	Hosts func() []string
-	// Address is the interface's public base address, for page links.
+	// Address is the interface's public base address, for page links and refusals.
 	Address func() string
 	// Now is the interface's clock. Nil is the system's.
 	Now func() time.Time
@@ -100,7 +100,7 @@ func NewHandler(c *Config) http.Handler {
 			srv.AddTool(s.tool(&assist.Actions[i]))
 		}
 	}
-	srv.AddReceivingMiddleware(s.listSwitchedOn)
+	srv.AddReceivingMiddleware(listSwitchedOn)
 	streamable := sdk.NewStreamableHTTPHandler(func(*http.Request) *sdk.Server { return srv }, &sdk.StreamableHTTPOptions{
 		Stateless:    true,
 		JSONResponse: true,
@@ -114,7 +114,11 @@ func NewHandler(c *Config) http.Handler {
 func (s *server) guard(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !s.ours(r) {
-			http.Error(w, "Forbidden", http.StatusForbidden)
+			refused := "Forbidden"
+			if s.Address != nil {
+				refused = "Use " + s.Address() + "/mcp"
+			}
+			http.Error(w, refused, http.StatusForbidden)
 			return
 		}
 		header := r.Header.Get("Authorization")
@@ -174,13 +178,13 @@ func (s *server) now() time.Time {
 	return s.Now()
 }
 
-func (s *server) switchedOff(g *assist.Grant, a *assist.Action) bool {
-	return a.Switch && (g == nil || g.State(a.Name, s.now()) == assist.Off)
+func switchedOff(g *assist.Grant, a *assist.Action) bool {
+	return a.Switch && (g == nil || g.State(a.Name) == assist.Off)
 }
 
 // listSwitchedOn leaves switched-off tools out of the list. They stay callable, to be refused with
 // their page.
-func (s *server) listSwitchedOn(next sdk.MethodHandler) sdk.MethodHandler {
+func listSwitchedOn(next sdk.MethodHandler) sdk.MethodHandler {
 	return func(ctx context.Context, method string, req sdk.Request) (sdk.Result, error) {
 		result, err := next(ctx, method, req)
 		list, ok := result.(*sdk.ListToolsResult)
@@ -191,7 +195,7 @@ func (s *server) listSwitchedOn(next sdk.MethodHandler) sdk.MethodHandler {
 		shown := *list
 		shown.Tools = slices.DeleteFunc(slices.Clone(list.Tools), func(t *sdk.Tool) bool {
 			i := slices.IndexFunc(assist.Actions, func(a assist.Action) bool { return a.Name == t.Name })
-			return i < 0 || s.switchedOff(g, &assist.Actions[i])
+			return i < 0 || switchedOff(g, &assist.Actions[i])
 		})
 		return &shown, nil
 	}

@@ -29,6 +29,7 @@ func assisting(t *testing.T) (*harness, *browser) {
 	h.server.PublicURL = "https://kubehenge.example"
 	b := h.browser()
 	b.signIn("admin@pve")
+	h.server.finishing.Wait()
 	return h, b
 }
 
@@ -78,7 +79,8 @@ func tokenNames(h *harness) []string {
 func TestConnectingAndEndingAnAssistant(t *testing.T) {
 	t.Parallel()
 	h, b := assisting(t)
-	h.accounts.apiTokens = map[string][]pve.APIToken{"admin@pve": {{Name: "ci"}, {Name: assistantTokenPrefix + "stray"}}}
+	// Another appliance's token, which this one leaves alone.
+	h.accounts.apiTokens = map[string][]pve.APIToken{"admin@pve": {{Name: "ci"}, {Name: assistantTokenPrefix + "other"}}}
 	made := connectKey(h, b)
 	if !strings.HasPrefix(made.Key, "khk_") || !made.Grant.Mine || made.Grant.Tokens != nil {
 		t.Fatalf("%+v", made)
@@ -88,8 +90,7 @@ func TestConnectingAndEndingAnAssistant(t *testing.T) {
 		t.Fatal(names)
 	}
 	got := listed(t, b)
-	if !got.Key || !got.OAuth || got.Why != "" || !got.Administrator || len(got.Grants) != 1 ||
-		len(got.LeftTokens) != 1 || got.LeftTokens[0].ID != assistantTokenPrefix+"stray" {
+	if !got.Key || !got.OAuth || got.Why != "" || !got.Administrator || len(got.Grants) != 1 {
 		t.Fatalf("%+v", got)
 	}
 	cm := &corev1.ConfigMap{}
@@ -103,49 +104,55 @@ func TestConnectingAndEndingAnAssistant(t *testing.T) {
 		t.Fatal("the counter was lowered")
 	}
 
+	mark, err := h.server.grants.Mark(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.accounts.mu.Lock()
+	h.accounts.apiTokens["admin@pve"] = append(h.accounts.apiTokens["admin@pve"],
+		pve.APIToken{Name: assistantTokenPrefix + mark + "-stray"})
+	h.accounts.mu.Unlock()
 	expect(t, b.do("DELETE", "/api/assistants/"+made.Grant.ID, ""), http.StatusNoContent)
 	if names := tokenNames(h); len(names) != 2 || len(listed(t, b).Grants) != 0 {
 		t.Fatal(names)
 	}
 }
 
-func TestRaisingNeedsAFreshSignIn(t *testing.T) {
+func TestAnOldSignInMayRaiseAndLift(t *testing.T) {
 	t.Parallel()
 	h, b := assisting(t)
 	made := connectKey(h, b)
-	h.clock = h.clock.Add(freshFor)
+	h.clock = h.clock.Add(time.Hour)
 	path := "/api/assistants/" + made.Grant.ID + "/switches"
-	for _, rec := range []*httptest.ResponseRecorder{
-		b.do("POST", "/api/assistants", newGrantBody(h, assist.Approval)),
-		b.do("PUT", path, `{"switches":{"add_nodes":"allowed"}}`),
-		b.do("PUT", "/api/assistants/policy", `{"forbidAllowed":false}`),
-	} {
-		expect(t, rec, http.StatusForbidden)
-		if !strings.Contains(rec.Body.String(), `"code":"sign-in-again"`) {
-			t.Fatal(rec.Body)
-		}
-	}
-	expect(t, b.do("PUT", path, `{"switches":{"add_nodes":"off"}}`), http.StatusOK)
-	expect(t, b.do("PUT", "/api/assistants/policy", `{"forbidAllowed":true}`), http.StatusNoContent)
-	b.signIn("admin@pve")
-	expect(t, b.do("PUT", "/api/assistants/policy", `{"forbidAllowed":false}`), http.StatusNoContent)
 	expect(t, b.do("PUT", path, `{"switches":{"add_nodes":"allowed"}}`), http.StatusOK)
+	expect(t, b.do("PUT", "/api/clusters/default/one/assistants", `{"readOnly":true}`), http.StatusNoContent)
+	expect(t, b.do("PUT", "/api/clusters/default/one/assistants", `{"readOnly":false}`), http.StatusNoContent)
+	expect(t, b.do("PUT", "/api/assistants/policy", `{"forbidAllowed":false}`), http.StatusNoContent)
 }
 
-func TestACommandLineSessionOnlyLowersAndStops(t *testing.T) {
+func TestACommandLineSessionConnectsButDoesNotWiden(t *testing.T) {
 	t.Parallel()
 	h, b := assisting(t)
 	made := connectKey(h, b)
 	cli := &browser{h: h, cli: true}
 	cli.signIn("admin@pve")
-	expect(t, cli.do("POST", "/api/assistants", newGrantBody(h, assist.Approval)), http.StatusForbidden)
+	expect(t, cli.do("POST", "/api/assistants", newGrantBody(h, assist.Approval)), http.StatusCreated)
 	path := "/api/assistants/" + made.Grant.ID + "/switches"
 	expect(t, cli.do("PUT", path, `{"switches":{"add_nodes":"allowed"}}`), http.StatusForbidden)
 	expect(t, cli.do("PUT", path, `{"switches":{"add_nodes":"off"}}`), http.StatusOK)
 	rec := cli.do("POST", "/api/assistants/stop", `{}`)
 	expect(t, rec, http.StatusOK)
-	if !strings.Contains(rec.Body.String(), `"ended":1`) || len(tokenNames(h)) != 0 {
-		t.Fatal(rec.Body, tokenNames(h))
+	if !strings.Contains(rec.Body.String(), `"stopped":2`) {
+		t.Fatal(rec.Body)
+	}
+	one := "/api/assistants/" + made.Grant.ID
+	expect(t, cli.do("PUT", one+"/stopped", `{"stopped":false}`), http.StatusForbidden)
+	expect(t, b.do("PUT", one+"/stopped", `{"stopped":false}`), http.StatusOK)
+	expect(t, b.do("PUT", one+"/ends", `{}`), http.StatusOK)
+	rec = b.do("PUT", one+"/key", "")
+	expect(t, rec, http.StatusOK)
+	if again := decodeInto[connected](t, rec); again.Key == made.Key || again.Grant.Name != "laptop" || !again.Grant.Ends.IsZero() {
+		t.Fatalf("%+v", again)
 	}
 }
 
@@ -168,8 +175,7 @@ func TestOnlyAnAdministratorReachesOthersAssistants(t *testing.T) {
 	expect(t, dev.do("PUT", "/api/assistants/policy", `{"forbidAllowed":true}`), http.StatusForbidden)
 	rec := admin.do("POST", "/api/assistants/stop-all", `{}`)
 	expect(t, rec, http.StatusOK)
-	// The other user's token stays for them to delete.
-	if !strings.Contains(rec.Body.String(), `"ended":2`) || len(listed(t, dev).LeftTokens) != 1 {
+	if !strings.Contains(rec.Body.String(), `"stopped":2`) || len(listed(t, dev).Grants) != 1 {
 		t.Fatal(rec.Body)
 	}
 }
@@ -240,17 +246,14 @@ func TestAnUnreadableBanForbids(t *testing.T) {
 	}
 }
 
-func TestAnOldAccessControlStopsAssistants(t *testing.T) {
+func TestAnOldAccessControlIsOnlyTold(t *testing.T) {
 	t.Parallel()
 	h, b := assisting(t)
 	h.accounts.accessControlErr = fmt.Errorf("%w: pve2 has 9.2.0. Update it to 9.2.1 or newer", pve.ErrAccessControlOld)
-	if got := listed(t, b); got.Key || got.OAuth || !strings.Contains(got.Why, "9.2.1") {
+	if got := listed(t, b); !got.Key || !got.OAuth || got.Why != "" || len(got.OldNodes) != 1 {
 		t.Fatalf("%+v", got)
 	}
-	expect(t, b.do("POST", "/api/assistants", newGrantBody(h, assist.Approval)), http.StatusConflict)
-	if len(tokenNames(h)) != 0 {
-		t.Fatal("a token was made")
-	}
+	connectKey(h, b)
 }
 
 func TestTheReadOnlyMark(t *testing.T) {
@@ -263,10 +266,9 @@ func TestTheReadOnlyMark(t *testing.T) {
 	if !strings.Contains(rec.Body.String(), `"assistantsReadOnly":true`) {
 		t.Fatal(rec.Body)
 	}
-	h.clock = h.clock.Add(freshFor)
-	expect(t, b.do("PUT", path, `{"readOnly":true}`), http.StatusNoContent)
-	expect(t, b.do("PUT", path, `{"readOnly":false}`), http.StatusForbidden)
-	b.signIn("admin@pve")
+	cli := &browser{h: h, cli: true}
+	cli.signIn("admin@pve")
+	expect(t, cli.do("PUT", path, `{"readOnly":false}`), http.StatusForbidden)
 	expect(t, b.do("PUT", path, `{"readOnly":false}`), http.StatusNoContent)
 }
 
@@ -353,7 +355,7 @@ func TestAnUnusedOAuthGrantEnds(t *testing.T) {
 	h.clock = h.clock.Add(10 * time.Minute)
 	h.server.oauth.Tidy(t.Context())
 	b.signIn("admin@pve")
-	if got := listed(t, b); len(got.Grants) != 0 || len(got.LeftTokens) != 1 {
+	if got := listed(t, b); len(got.Grants) != 0 {
 		t.Fatalf("%+v", got)
 	}
 }

@@ -57,16 +57,14 @@ func TestAskingTwiceGivesTheSameRequest(t *testing.T) {
 	}
 }
 
-func TestOneChangeWaitsPerClusterExceptAPause(t *testing.T) {
+func TestSeveralChangesWaitForOneCluster(t *testing.T) {
 	t.Parallel()
 	_, s, g := queued(t)
-	q := submit(t, s, asked(&g, "add_nodes", `{"a":1}`, "default/one"))
-	_, _, err := s.Submit(t.Context(), asked(&g, "add_nodes", `{"a":2}`, "default/one"))
-	if waits, ok := errors.AsType[*OneWaitingError](err); !ok || waits.ID != q.ID {
-		t.Fatal("a second change waits", err)
+	first := submit(t, s, asked(&g, "add_nodes", `{"a":1}`, "default/one"))
+	second := submit(t, s, asked(&g, "add_nodes", `{"a":2}`, "default/one"))
+	if first.ID == second.ID || second.State != Waiting {
+		t.Fatalf("%+v", second)
 	}
-	submit(t, s, asked(&g, actionPause, `{}`, "default/one"))
-	submit(t, s, asked(&g, "add_nodes", `{"a":2}`, "default/two"))
 }
 
 func TestARefusedChangeCannotBeAskedForAnHour(t *testing.T) {
@@ -80,6 +78,19 @@ func TestARefusedChangeCannotBeAskedForAnHour(t *testing.T) {
 		t.Fatal("asked again at once", err)
 	}
 	f.clock = f.clock.Add(time.Hour)
+	submit(t, s, asked(&g, "add_nodes", `{}`, "default/one"))
+}
+
+func TestARefusedChangeThatMayBeAskedAgainIsTaken(t *testing.T) {
+	t.Parallel()
+	_, s, g := queued(t)
+	q := submit(t, s, asked(&g, "add_nodes", `{}`, "default/one"))
+	if _, err := s.Close(t.Context(), q.ID, Refused, "b@pve", "no"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.AskAgain(t.Context(), q.ID); err != nil {
+		t.Fatal(err)
+	}
 	submit(t, s, asked(&g, "add_nodes", `{}`, "default/one"))
 }
 
@@ -132,7 +143,7 @@ func TestARequestStoppedWhileClaimedIsNotBroughtBack(t *testing.T) {
 	if _, err := s.StopAll(t.Context(), "a@pve"); err != nil {
 		t.Fatal(err)
 	}
-	got, err := s.Release(t.Context(), q.ID)
+	got, err := s.Postpone(t.Context(), q.ID, &Later{Why: "busy", Keep: true})
 	if err != nil || got.State != Cancelled {
 		t.Fatal(got.State, err)
 	}
@@ -161,18 +172,18 @@ func TestFinishedRequestsAreKeptToANumber(t *testing.T) {
 	}
 }
 
-func TestARequestExpiresAfterADayAndIsThenDropped(t *testing.T) {
+func TestARequestWaitsUntilDecidedAndAFinishedOneIsDropped(t *testing.T) {
 	t.Parallel()
 	f, s, g := queued(t)
 	q := submit(t, s, asked(&g, "add_nodes", `{}`, "default/one"))
-	f.clock = f.clock.Add(RequestLife)
-	if got := stateOf(t, s, q.ID); got != Expired {
+	f.clock = f.clock.Add(30 * keptFor)
+	if got := stateOf(t, s, q.ID); got != Waiting {
 		t.Fatal(got)
 	}
-	if _, err := s.Claim(t.Context(), q.ID, "b@pve", ""); !errors.Is(err, ErrNotWaiting) {
-		t.Fatal("an expired request runs", err)
+	if _, err := s.Close(t.Context(), q.ID, Withdrawn, "a@pve", ""); err != nil {
+		t.Fatal(err)
 	}
-	f.clock = f.clock.Add(RequestLife)
+	f.clock = f.clock.Add(keptFor)
 	if _, err := s.Request(t.Context(), q.ID); !errors.Is(err, ErrNoRequest) {
 		t.Fatal("kept", err)
 	}

@@ -66,11 +66,11 @@ func (s *Server) previewOtherCordons(ctx context.Context, u user, p *preview, c 
 		nodes, err = wl.Kube.CoreV1().Nodes().List(ctx, metav1.ListOptions{})
 	}
 	if err != nil || why != "" {
-		p.stop(warnUnread, "Nodes not read")
+		p.note(warnUnread, "Nodes not read")
 		return
 	}
 	if slices.ContainsFunc(nodes.Items, func(n corev1.Node) bool { return n.Name != node && n.Spec.Unschedulable }) {
-		p.stop(warnCordoned, "Another node is cordoned")
+		p.note(warnCordoned, "Another node is cordoned")
 	}
 }
 
@@ -239,7 +239,7 @@ func (s *Server) previewRemoveMachine(ctx context.Context, u user, key client.Ob
 		p.change("pool "+pool, strconv.Itoa(int(was)), strconv.Itoa(int(max(was-1, 0))))
 	}
 	if lastWorker(c, m) {
-		p.stop(warnEveryWorker, "No worker left")
+		p.note(warnEveryWorker, "No worker left")
 	}
 	return p.done()
 }
@@ -261,7 +261,7 @@ func (s *Server) previewReplaceMachine(ctx context.Context, u user, key client.O
 	_, controlPlane := m.Labels[clusterv1.MachineControlPlaneLabel]
 	p.oneWorker = !controlPlane
 	if lastWorker(c, m) {
-		p.stop(warnEveryWorker, "No worker while it is replaced")
+		p.note(warnEveryWorker, "No worker while it is replaced")
 	}
 	return p.done()
 }
@@ -359,6 +359,7 @@ func (s *Server) previewVolumes(ctx context.Context, u user, p *preview, c *clus
 
 func (s *Server) previewClusterBackups(ctx context.Context, u user, p *preview, c *clusterv1.Cluster) {
 	if !backupsOf(c).Enabled {
+		p.note(warnNoBackup, "No backup")
 		return
 	}
 	ctx, cancel := context.WithTimeout(ctx, veleroTimeout)

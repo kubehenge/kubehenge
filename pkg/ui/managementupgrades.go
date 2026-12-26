@@ -31,6 +31,7 @@ const (
 // Upgraders make, narrow and delete the Proxmox VE user automatic upgrades act as.
 type Upgraders interface {
 	CheckAccessControl(ctx context.Context, t *pve.Ticket) error
+	OldAccessControl(ctx context.Context, t *pve.Ticket) []string
 	CreateUpgrader(ctx context.Context, t *pve.Ticket, u *pve.Upgrader) (string, error)
 	ReplaceUpgraderToken(ctx context.Context, t *pve.Ticket, u *pve.Upgrader) (string, error)
 	ListTokens(ctx context.Context, t *pve.Ticket, userid string) ([]pve.APIToken, error)

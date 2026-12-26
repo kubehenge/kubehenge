@@ -116,7 +116,7 @@ func (s *Server) previewUpgradeSettings(ctx context.Context, u user, req Upgrade
 	p.change("time zone", was.TimeZone, req.TimeZone)
 	wider := []release.Policy{release.PolicyOff, release.PolicyPatch, release.PolicyMinor}
 	if slices.Index(wider, req.Policy) < slices.Index(wider, was.Policy) {
-		p.stop(warnGuardWeaker, "Fewer automatic upgrades")
+		p.note(warnGuardWeaker, "Fewer automatic upgrades")
 	}
 	return p.done()
 }
@@ -179,22 +179,22 @@ func (s *Server) previewManagementChange(ctx context.Context, u user, settings *
 
 func weakerGuards(p *preview, was, is *appliance.Settings) {
 	if was.ProxmoxHA && !is.ProxmoxHA {
-		p.stop(warnGuardWeaker, "Proxmox HA off")
+		p.note(warnGuardWeaker, "Proxmox HA off")
 	}
 	if was.LogsAPIAudit() && !is.LogsAPIAudit() {
-		p.stop(warnGuardWeaker, "API audit log off")
+		p.note(warnGuardWeaker, "API audit log off")
 	}
 	for _, t := range was.BackupTargets {
 		i := slices.IndexFunc(is.BackupTargets, func(n appliance.BackupTarget) bool { return n.Name == t.Name })
 		if i < 0 {
 			p.lose("Backup target", t.Name)
-			p.stop(warnGuardWeaker, "Backup target "+t.Name+" removed")
+			p.note(warnGuardWeaker, "Backup target "+t.Name+" removed")
 			continue
 		}
 		n := is.BackupTargets[i]
 		n.NoChecksums = t.NoChecksums
 		if n != t {
-			p.stop(warnGuardWeaker, "Backup target "+t.Name+" changed")
+			p.note(warnGuardWeaker, "Backup target "+t.Name+" changed")
 		}
 	}
 }
@@ -374,7 +374,7 @@ func (s *Server) previewAddPin(ctx context.Context, u user, req *releasePinReque
 	p.touch("Release pin", req.Version)
 	p.change("checksums", "", pin.File)
 	p.change("script", "", pin.Script)
-	p.stop(warnGuardWeaker, "Another release is trusted")
+	p.note(warnGuardWeaker, "Another release is trusted")
 	return p.done()
 }
 
@@ -461,7 +461,7 @@ func (s *Server) previewStopUnattended(ctx context.Context, u user) (*preview, *
 	p.readValue("Appliance part", "automatic management cluster upgrades", on)
 	p.touch("Appliance part", "automatic management cluster upgrades")
 	if on {
-		p.stop(warnGuardWeaker, "Fewer automatic upgrades")
+		p.note(warnGuardWeaker, "Fewer automatic upgrades")
 	}
 	p.change("automatic upgrades", onOff(on), onOff(false))
 	return p.done()

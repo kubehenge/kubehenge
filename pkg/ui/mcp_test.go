@@ -281,12 +281,13 @@ func TestTheEndpointRefuses(t *testing.T) {
 		t.Errorf("a key on the interface's route: %s", res.Status)
 	}
 
-	store, err := assist.NewStore(t.TempDir(), t.TempDir(), lostCounter{})
+	store, err := assist.NewStore(h.server.Appliance.Dir, lostCounter{})
 	if err != nil {
 		t.Fatal(err)
 	}
+	store.SetClock(func() time.Time { return h.clock })
 	h.server.grants = store
-	if res := ping(t, srv, keyed); res.StatusCode != http.StatusServiceUnavailable {
+	if res := ping(t, srv, keyed); res.StatusCode != http.StatusOK {
 		t.Errorf("with no counter: %s", res.Status)
 	}
 }

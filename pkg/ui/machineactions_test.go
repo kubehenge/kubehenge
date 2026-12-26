@@ -101,7 +101,7 @@ func TestCordoningASecondNodeStops(t *testing.T) {
 	u := previewUser(t, h, "admin@pve")
 	cordon := func() []string {
 		t.Helper()
-		return stops(mustPreview(t)(h.server.previewCordon(t.Context(), u, client.ObjectKey{Namespace: "default", Name: "one"}, "one-md-0-a", true)))
+		return notes(mustPreview(t)(h.server.previewCordon(t.Context(), u, client.ObjectKey{Namespace: "default", Name: "one"}, "one-md-0-a", true)))
 	}
 	if got := cordon(); slices.Contains(got, warnCordoned) || slices.Contains(got, warnUnread) {
 		t.Fatal(got)

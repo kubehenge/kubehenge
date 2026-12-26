@@ -192,8 +192,6 @@ func TestARefusedRequestSaysWhatNext(t *testing.T) {
 		err        error
 		code, next string
 	}{
-		{&assist.OneWaitingError{ID: "r9"}, "conflict", "r9"},
-		{&assist.OneLosingError{ID: "r8"}, "conflict", "r8"},
 		{assist.ErrTooManyWaiting, "conflict", "withdraw_request"},
 		{assist.ErrRefusedBefore, "forbidden", "Do not ask again"},
 		{assist.ErrLongReason, "bad_input", "Correct"},

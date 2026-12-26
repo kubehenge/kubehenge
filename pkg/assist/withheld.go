@@ -16,6 +16,9 @@ var Withheld = byRoute(map[string][]string{
 		"POST /api/assistants",
 		"PUT /api/assistants/{id}/switches",
 		"DELETE /api/assistants/{id}",
+		"PUT /api/assistants/{id}/stopped",
+		"PUT /api/assistants/{id}/ends",
+		"PUT /api/assistants/{id}/key",
 		"POST /api/assistants/stop",
 		"POST /api/assistants/stop-all",
 		"PUT /api/assistants/policy",
@@ -45,6 +48,7 @@ var Withheld = byRoute(map[string][]string{
 		"GET /api/assistants/requests/{id}",
 		"POST /api/assistants/requests/{id}/approve",
 		"POST /api/assistants/requests/{id}/refuse",
+		"POST /api/assistants/requests/{id}/ask-again",
 		"POST /api/assistants/requests/{id}/withdraw",
 	},
 	"for the updater's check": {
