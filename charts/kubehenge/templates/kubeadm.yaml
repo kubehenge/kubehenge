@@ -146,7 +146,6 @@ spec:
           {{- include "kubehenge.cniFixed" . | nindent 10 }}
   patches:
     {{- include "kubehenge.proxmoxPatches" . | nindent 4 }}
-    {{- include "kubehenge.controllerPatch" . | nindent 4 }}
     {{- include "kubehenge.workerNodesPatches" "kubeadm" | nindent 4 }}
     {{- include "kubehenge.clockPatches" "kubeadm" | nindent 4 }}
     - name: kubeadm-control-plane
@@ -267,6 +266,7 @@ spec:
                   advertiseAddress: kubehenge-node-address
     {{- include "kubehenge.nodeSitePatches" (dict "root" . "distribution" "kubeadm" "pods" "10.244.0.0/16" "services" "10.96.0.0/12") | nindent 4 }}
     # Last, so that Kubehenge's own settings come first.
+    {{- include "kubehenge.controllerPatch" . | nindent 4 }}
     {{- include "kubehenge.nodeCustomisationPatches" "kubeadm" | nindent 4 }}
 ---
 apiVersion: infrastructure.cluster.x-k8s.io/v1alpha2

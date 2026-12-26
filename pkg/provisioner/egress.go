@@ -1,7 +1,9 @@
 package provisioner
 
 import (
-	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"net/url"
@@ -9,10 +11,8 @@ import (
 	"slices"
 	"strings"
 
-	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
-	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/yaml"
 )
 
@@ -20,6 +20,7 @@ const (
 	egressVariable = "egressProxy"
 	// Keys and kinds of the Flux patch and the charts' environment values.
 	envKey         = "env"
+	extraEnvKey    = "extraEnv"
 	schemeHTTP     = "http"
 	deploymentKind = "Deployment"
 	podTemplateKey = "template"
@@ -31,7 +32,7 @@ const (
 // EgressProxy is a cluster's egressProxy variable: the proxy that its add-ons reach beyond the
 // cluster through. Unset, they take the management side's proxy, if it has one.
 type EgressProxy struct {
-	// URL is the proxy's address, without credentials, since add-on settings are plain text.
+	// URL is the proxy's address, without credentials, since a Cluster's spec is plain text.
 	URL string `json:"url,omitempty"`
 	// HTTPSURL is the proxy for https:// addresses, where it differs from URL.
 	HTTPSURL string `json:"httpsUrl,omitempty"`
@@ -43,8 +44,7 @@ type EgressProxy struct {
 }
 
 // Egress is the proxy the management side runs behind, which the add-ons of clusters that set none
-// of their own take. A proxy that holds credentials in its address is not passed on: it would sit in
-// every cluster's HelmChartProxy in plain text.
+// of their own take.
 type Egress struct {
 	URL     string
 	NoProxy []string
@@ -56,6 +56,10 @@ type egressEnv struct {
 	// httpsURL is the proxy for https:// addresses, or "" where url serves them.
 	httpsURL string
 	noProxy  []string
+	// userinfo is the proxy's encoded "user:password", or "". url never holds it.
+	userinfo string
+	// secret names the workload cluster's Secret with the addresses and their credentials.
+	secret string
 }
 
 func (e egressEnv) on() bool { return e.url != "" }
@@ -81,10 +85,39 @@ func SplitNoProxy(s string) []string {
 	return out
 }
 
-// hasCredentials reports whether a proxy address holds a user name or a password.
-func hasCredentials(address string) bool {
+// splitProxy is a proxy address without its credentials, and the credentials with every character
+// but letters, digits and -_.~ percent-encoded, so that shells, units and YAML take them as they are.
+func splitProxy(address string) (string, string) {
 	u, err := url.Parse(address)
-	return err != nil || u.User != nil
+	if err != nil || u.User == nil {
+		return address, ""
+	}
+	escape := func(s string) string { return strings.ReplaceAll(url.QueryEscape(s), "+", "%20") }
+	userinfo := escape(u.User.Username())
+	if password, ok := u.User.Password(); ok {
+		userinfo += ":" + escape(password)
+	}
+	u.User = nil
+	return u.String(), userinfo
+}
+
+// withUserinfo is the address with the encoded credentials in it.
+func withUserinfo(address, userinfo string) string {
+	if userinfo == "" {
+		return address
+	}
+	return strings.Replace(address, "://", "://"+userinfo+"@", 1)
+}
+
+// proxySecretPrefix starts the name of every Secret that holds the proxy's credentials.
+const proxySecretPrefix = "kubehenge-proxy-"
+
+// secretSuffix changes with the credentials, so that what refers to the Secret is rolled out again.
+// It is keyed with the cluster's UID, so that the name gives no password away to a guess.
+func (e egressEnv) secretSuffix(cluster *clusterv1.Cluster) string {
+	h := hmac.New(sha256.New, []byte(cluster.UID))
+	h.Write([]byte(e.userinfo))
+	return hex.EncodeToString(h.Sum(nil))[:8]
 }
 
 // egressAlways are the exceptions of every cluster besides its pod and service ranges: its own
@@ -97,37 +130,26 @@ const (
 	loopbackIPv6 = "::1"
 )
 
-// resolve is the proxy a cluster's add-ons go through, and why a default is left out, or "". The
-// cluster's variable wins: its own address, or none. Without one the management side's is the
+// resolve is the proxy a cluster's add-ons go through. The cluster's variable wins: its own address, or none. Without one the management side's is the
 // default, with the exceptions it lists.
-func (e Egress) resolve(cluster *clusterv1.Cluster, v *EgressProxy) (egressEnv, string) {
-	address, extra, secure := v.URL, v.NoProxy, v.HTTPSURL
+func (e Egress) resolve(cluster *clusterv1.Cluster, v *EgressProxy) egressEnv {
+	address, extra, secure, userinfo := v.URL, v.NoProxy, v.HTTPSURL, ""
 	switch {
 	case v.Disabled:
-		return egressEnv{}, ""
+		return egressEnv{}
 	case address == "" && e.URL == "":
-		return egressEnv{}, ""
-	case address == "" && hasCredentials(e.URL):
-		return egressEnv{}, "the management side's proxy holds credentials in its address, which add-on settings and node files would show in plain text, so the add-ons and nodes go direct. Set egressProxy.url without them to use a proxy"
+		return egressEnv{}
 	case address == "":
-		address, extra = e.URL, append(slices.Clone(e.NoProxy), v.NoProxy...)
+		address, userinfo = splitProxy(e.URL)
+		extra = append(slices.Clone(e.NoProxy), v.NoProxy...)
 	}
 	exceptions := slices.Clone(cluster.Spec.ClusterNetwork.Pods.CIDRBlocks)
 	exceptions = append(exceptions, cluster.Spec.ClusterNetwork.Services.CIDRBlocks...)
 	exceptions = append(exceptions, egressAlways...)
 	exceptions = append(exceptions, extra...)
-	return egressEnv{url: address, httpsURL: secure, noProxy: unique(exceptions)}, ""
-}
-
-// resolveEgress is resolve for the cluster, with a Warning event that says why the management side's
-// proxy is not passed on. The class leaves it out of the nodes for the same reason.
-func (r *Reconciler) resolveEgress(ctx context.Context, cluster *clusterv1.Cluster, v *EgressProxy) egressEnv {
-	env, skipped := r.Egress.resolve(cluster, v)
-	if skipped != "" {
-		ctrl.LoggerFrom(ctx).Info("proxy not passed on: " + skipped)
-		if r.Events != nil {
-			r.Events.Eventf(cluster, nil, corev1.EventTypeWarning, "ProxyNotPassedOn", "ResolveEgress", "%s", skipped)
-		}
+	env := egressEnv{url: address, httpsURL: secure, noProxy: unique(exceptions), userinfo: userinfo}
+	if userinfo != "" {
+		env.secret = proxySecretPrefix + env.secretSuffix(cluster)
 	}
 	return env
 }
@@ -158,10 +180,15 @@ func (e egressEnv) vars() []any {
 		case "NO_PROXY":
 			value = e.exceptions()
 		}
-		out = append(out,
-			map[string]any{"name": name, valueKey: value},
-			map[string]any{"name": strings.ToLower(name), valueKey: value},
-		)
+		for _, spelling := range []string{name, strings.ToLower(name)} {
+			env := map[string]any{"name": spelling, valueKey: value}
+			if e.userinfo != "" && name != "NO_PROXY" {
+				env = map[string]any{"name": spelling, "valueFrom": map[string]any{"secretKeyRef": map[string]any{
+					"name": e.secret, "key": name,
+				}}}
+			}
+			out = append(out, env)
+		}
 	}
 	return out
 }
@@ -171,15 +198,22 @@ func (e egressEnv) vars() []any {
 // DNS providers, Velero for its S3 store, Argo CD for Git, Headlamp and Rancher for their sign-in
 // and catalogues. Flux's controllers are patched in its FluxInstance (patchFlux).
 func (e egressEnv) values() map[string]map[string]any {
+	// These two charts take an address only as plain text, so with credentials they take the variables.
+	certManager := map[string]any{"http_proxy": e.url, "https_proxy": e.https(), "no_proxy": e.exceptions()}
+	rancher := map[string]any{"proxy": e.url, "noProxy": e.exceptions()}
+	if e.userinfo != "" {
+		certManager = map[string]any{extraEnvKey: e.vars()}
+		rancher = map[string]any{extraEnvKey: e.vars()}
+	}
 	return map[string]map[string]any{
-		certManagerAddon: {"http_proxy": e.url, "https_proxy": e.https(), "no_proxy": e.exceptions()},
+		certManagerAddon: certManager,
 		veleroRelease: {
 			"configuration": map[string]any{"extraEnvVars": e.vars()},
 			"nodeAgent":     map[string]any{"extraEnvVars": e.vars()},
 		},
 		argoCD:        {globalKey: map[string]any{envKey: e.vars()}},
 		headlampAddon: {envKey: e.vars()},
-		rancherAddon:  {"proxy": e.url, "noProxy": e.exceptions()},
+		rancherAddon:  rancher,
 	}
 }
 
@@ -192,7 +226,13 @@ func (e egressEnv) apply(wanted []chartProxy) []chartProxy {
 	out := slices.Clone(wanted)
 	for i := range out {
 		if v, ok := proxied[out[i].suffix]; ok {
-			out[i].values = overlay(v, out[i].values)
+			own, hasOwn := out[i].values[extraEnvKey].([]any)
+			values := overlay(v, out[i].values)
+			// overlay keeps the chart's own list, so the proxy's variables are added to it.
+			if added, ok := v[extraEnvKey].([]any); ok && hasOwn {
+				values[extraEnvKey] = append(slices.Clone(own), added...)
+			}
+			out[i].values = values
 		}
 	}
 	return out
@@ -241,7 +281,7 @@ func checkEgress(v *EgressProxy) error {
 			// The address is left out of the message: it may hold a password.
 			return fmt.Errorf("%s is no http:// or https:// address with a host and no path", name)
 		case u.User != nil:
-			return fmt.Errorf("%s holds credentials, which add-on settings and node files would show in plain text. Give the address alone", name)
+			return fmt.Errorf("%s holds credentials, which the Cluster would show in plain text. Give the address alone", name)
 		case !proxyHost.MatchString(u.Host):
 			return fmt.Errorf("%s has a host with characters other than letters, digits, dots, hyphens, a port or an IPv6 address in brackets", name)
 		}

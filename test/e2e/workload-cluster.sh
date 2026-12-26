@@ -93,8 +93,7 @@
 # pushed to by its ghcr.io path. Every cluster's nodes pull ghcr.io's images from it first, through
 # the cluster's registryMirrors, for the CSI proxy that runs from that image.
 # KUBEHENGE_E2E_NODE_PROXY_URL, when set, is the proxy the cluster's nodes and add-ons go through
-# (egressProxy), with KUBEHENGE_E2E_NO_PROXY's exceptions, as a user sets it where the management
-# side's proxy asks for credentials. Unset, they take the management side's proxy.
+# (egressProxy), with KUBEHENGE_E2E_NO_PROXY's exceptions. Unset, they take the management side's proxy.
 # KUBEHENGE_E2E_TALOS_VERSION and KUBEHENGE_E2E_TALOS_UPGRADE are, for kubehenge-talos, the Talos
 # release the cluster starts on and a newer one its nodes are upgraded to in place, both with a
 # template in the template pool. Talos has no SSH, no systemd and no guest agent that runs commands:

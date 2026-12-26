@@ -1992,6 +1992,11 @@ run "proxy_reaches_every_downloader" {
   }
 
   assert {
+    condition     = yamldecode(helm_release.kubehenge.values[0]).proxy.clusterDefault.url == "http://proxy.example.com:3128"
+    error_message = "workload clusters get the address without its credentials"
+  }
+
+  assert {
     condition = (
       strcontains(join("", data.talos_machine_configuration.node[0].config_patches), "\"HTTPS_PROXY\": \"http://user:hunter2@proxy.example.com:3128\"") &&
       strcontains(join("", data.talos_machine_configuration.node[0].config_patches), "\"NO_PROXY\": \"pve.example.org,192.0.2.0/24,10.244.0.0/16\"") &&

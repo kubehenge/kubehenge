@@ -361,7 +361,7 @@ func TestPutVeleroSecrets(t *testing.T) {
 	workload := fake.NewClientBuilder().WithScheme(remoteScheme).WithObjects(
 		&corev1.Secret{Namespace: VeleroNamespace, Name: veleroRepoSecret, Data: map[string][]byte{veleroRepoKey: []byte("static-passw0rd")}},
 	).Build()
-	err := putVeleroSecrets(context.Background(), workload, map[string]map[string][]byte{
+	err := putSecrets(context.Background(), workload, VeleroNamespace, map[string]map[string][]byte{
 		veleroRepoSecret: {veleroRepoKey: []byte("ours")},
 		veleroSSECSecret: {veleroSSECKey: []byte(strings.Repeat("k", 32))},
 	})

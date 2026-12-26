@@ -168,7 +168,6 @@ spec:
           pattern: "^v1\\.[0-9]+\\.[0-9]+$"
   patches:
     {{- include "kubehenge.proxmoxPatches" . | nindent 4 }}
-    {{- include "kubehenge.controllerPatch" . | nindent 4 }}
     {{- include "kubehenge.workerNodesPatches" "talos" | nindent 4 }}
     # Talos waits for its clock before it signs the cluster's certificates, for ever unless told
     # otherwise: a node that reaches no time server never joins, and its machine health check
@@ -293,6 +292,7 @@ spec:
       (dict "api" "controlplane.cluster.x-k8s.io/v1beta1" "kind" "TalosControlPlaneTemplate" "match" (dict "controlPlane" true) "path" "/spec/template/spec/controlPlaneConfig/controlplane/strategicPatches/-")
       (dict "api" "bootstrap.cluster.x-k8s.io/v1beta1" "kind" "TalosConfigTemplate" "match" (dict "machineDeploymentClass" (dict "names" (list "worker"))) "path" "/spec/template/spec/strategicPatches/-"))) | nindent 4 }}
     # Last, so that Kubehenge's own settings come first.
+    {{- include "kubehenge.controllerPatch" . | nindent 4 }}
     {{- include "kubehenge.nodeCustomisationPatches" "talos" | nindent 4 }}
 ---
 apiVersion: infrastructure.cluster.x-k8s.io/v1alpha2

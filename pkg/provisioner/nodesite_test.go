@@ -213,7 +213,7 @@ func TestEgressProxyHoldsAnHTTPSAddressAndTheNodesCharacters(t *testing.T) {
 
 func TestAddOnsGoThroughTheHTTPSProxyForHTTPSAddresses(t *testing.T) {
 	t.Parallel()
-	got, _ := Egress{}.resolve(clusterWithRanges(), &EgressProxy{URL: "http://p.example.org:3128", HTTPSURL: "http://q.example.org:3129"})
+	got := Egress{}.resolve(clusterWithRanges(), &EgressProxy{URL: "http://p.example.org:3128", HTTPSURL: "http://q.example.org:3129"})
 	vars := map[string]string{}
 	for _, v := range got.vars() {
 		m, ok := v.(map[string]any)
@@ -230,7 +230,7 @@ func TestAddOnsGoThroughTheHTTPSProxyForHTTPSAddresses(t *testing.T) {
 	if vars["HTTP_PROXY"] != "http://p.example.org:3128" || vars["https_proxy"] != "http://q.example.org:3129" {
 		t.Errorf("variables %v", vars)
 	}
-	only, _ := Egress{}.resolve(clusterWithRanges(), &EgressProxy{URL: "http://p.example.org:3128"})
+	only := Egress{}.resolve(clusterWithRanges(), &EgressProxy{URL: "http://p.example.org:3128"})
 	if only.https() != "http://p.example.org:3128" {
 		t.Errorf("without httpsUrl, https:// addresses go through %q", only.https())
 	}

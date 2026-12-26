@@ -521,7 +521,7 @@ Under a NetworkPolicy that denies by default, allow ztunnel's port 15008/TCP bet
 **Proxy** (Management proxy where the class has one, Own proxy or No proxy) is the proxy for the nodes and the add-ons that reach beyond the cluster. Those are cert-manager (ACME and DNS providers), Velero (server and node agents), Argo CD, Flux's controllers, Headlamp and Rancher. A cert-manager the cluster runs already does not get it ([below](#a-cert-manager-the-cluster-runs-already)).
 
 - The management side's proxy ([below](#behind-a-proxy)) and its exceptions are the default.
-- Add-on settings and node files are plain text, so a proxy address holding a user name or password is not passed on. Give the cluster its own address without credentials.
+- The management side's user name and password go to the clusters with its proxy. A cluster's own proxy address takes none.
 - The cluster's pod and service ranges, `localhost`, `127.0.0.1`, `.svc` and `.cluster.local` bypass the proxy. Add an internal S3 store, Git server, ACME server or identity provider under Exceptions.
 - The add-ons' pods do not trust a proxy that re-signs TLS. Kubehenge does not add its authority to them.
 - Git over SSH does not go through the proxy. Behind a proxy, read a GitOps repository over HTTPS.
@@ -1017,7 +1017,7 @@ Add the workload clusters' node networks and any internal registry or release mi
 
 Proxmox VE downloads disk images through the datacenter's proxy. The Add-on Provider for Helm gets the authority too.
 
-A workload cluster that sets no proxy of its own sends its nodes and add-ons through this one, with its exceptions ([below](#sites-with-limited-access)). Its nodes trust the proxy's authority. A proxy address that holds a user name or password is not passed on, since node files and add-on settings are plain text. Those clusters go direct, with a `ProxyNotPassedOn` Warning event, unless they set a proxy address of their own. For nodes behind such a proxy, use a cluster proxy that lets the nodes' addresses through without credentials. A change of the proxy replaces their nodes one at a time.
+A workload cluster that sets no proxy of its own sends its nodes and add-ons through this one, with its exceptions ([below](#sites-with-limited-access)). Its nodes trust the proxy's authority. A user name and password go along. The clusters' administrators, and the management cluster's, can read them, and they sit on the nodes. A change of the proxy replaces their nodes one at a time.
 
 The site CA reaches the same downloads and the management nodes, with or without a proxy. Behind TLS inspection without a proxy, set the site CA alone. Proxmox VE downloads disk images with each node's own trust store. Add the CA to every Proxmox VE node.
 

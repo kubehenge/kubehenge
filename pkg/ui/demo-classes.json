@@ -2187,7 +2187,7 @@
           "required": false,
           "schema": {
             "openAPIV3Schema": {
-              "description": "The proxy that the add-ons which reach beyond the cluster go through: cert-manager, Velero, Argo CD, Flux, Headlamp and Rancher. The nodes go through it too: the container runtime, the distribution's installer and its service. Unset, the add-ons and the nodes take the management side's proxy, if it has one without credentials in its address, with its exceptions, and the nodes trust its authority. The cluster's pod, service and node networks, its API address, .svc and .cluster.local always bypass it.",
+              "description": "The proxy that the add-ons which reach beyond the cluster go through: cert-manager, Velero, Argo CD, Flux, Headlamp and Rancher. The nodes go through it too: the container runtime, the distribution's installer and its service. Unset, the add-ons and the nodes take the management side's proxy, if it has one, with its exceptions, and the nodes trust its authority. The cluster's pod, service and node networks, its API address, .svc and .cluster.local always bypass it.",
               "properties": {
                 "disabled": {
                   "description": "Go direct, whatever the management side uses.",
@@ -2211,7 +2211,7 @@
                   "type": "array"
                 },
                 "url": {
-                  "description": "The proxy's address, as http://host:port, without credentials, since add-on settings and node files are plain text. It serves http:// addresses, and https:// ones unless httpsUrl says otherwise.",
+                  "description": "The proxy's address, as http://host:port, without credentials, since the Cluster shows it in plain text. It serves http:// addresses, and https:// ones unless httpsUrl says otherwise.",
                   "maxLength": 2048,
                   "pattern": "^https?://([A-Za-z0-9]([-A-Za-z0-9.]*[A-Za-z0-9])?|\\[[0-9A-Fa-f:]+\\])(:[0-9]{1,5})?/?$",
                   "type": "string"
@@ -5233,7 +5233,7 @@
           "required": false,
           "schema": {
             "openAPIV3Schema": {
-              "description": "The proxy that the add-ons which reach beyond the cluster go through: cert-manager, Velero, Argo CD, Flux, Headlamp and Rancher. The nodes go through it too: the container runtime, the distribution's installer and its service. Unset, the add-ons and the nodes take the management side's proxy, if it has one without credentials in its address, with its exceptions, and the nodes trust its authority. The cluster's pod, service and node networks, its API address, .svc and .cluster.local always bypass it.",
+              "description": "The proxy that the add-ons which reach beyond the cluster go through: cert-manager, Velero, Argo CD, Flux, Headlamp and Rancher. The nodes go through it too: the container runtime, the distribution's installer and its service. Unset, the add-ons and the nodes take the management side's proxy, if it has one, with its exceptions, and the nodes trust its authority. The cluster's pod, service and node networks, its API address, .svc and .cluster.local always bypass it.",
               "properties": {
                 "disabled": {
                   "description": "Go direct, whatever the management side uses.",
@@ -5257,7 +5257,7 @@
                   "type": "array"
                 },
                 "url": {
-                  "description": "The proxy's address, as http://host:port, without credentials, since add-on settings and node files are plain text. It serves http:// addresses, and https:// ones unless httpsUrl says otherwise.",
+                  "description": "The proxy's address, as http://host:port, without credentials, since the Cluster shows it in plain text. It serves http:// addresses, and https:// ones unless httpsUrl says otherwise.",
                   "maxLength": 2048,
                   "pattern": "^https?://([A-Za-z0-9]([-A-Za-z0-9.]*[A-Za-z0-9])?|\\[[0-9A-Fa-f:]+\\])(:[0-9]{1,5})?/?$",
                   "type": "string"
@@ -8288,7 +8288,7 @@
           "required": false,
           "schema": {
             "openAPIV3Schema": {
-              "description": "The proxy that the add-ons which reach beyond the cluster go through: cert-manager, Velero, Argo CD, Flux, Headlamp and Rancher. The nodes go through it too: the container runtime, the distribution's installer and its service. Unset, the add-ons and the nodes take the management side's proxy, if it has one without credentials in its address, with its exceptions, and the nodes trust its authority. The cluster's pod, service and node networks, its API address, .svc and .cluster.local always bypass it.",
+              "description": "The proxy that the add-ons which reach beyond the cluster go through: cert-manager, Velero, Argo CD, Flux, Headlamp and Rancher. The nodes go through it too: the container runtime, the distribution's installer and its service. Unset, the add-ons and the nodes take the management side's proxy, if it has one, with its exceptions, and the nodes trust its authority. The cluster's pod, service and node networks, its API address, .svc and .cluster.local always bypass it.",
               "properties": {
                 "disabled": {
                   "description": "Go direct, whatever the management side uses.",
@@ -8312,7 +8312,7 @@
                   "type": "array"
                 },
                 "url": {
-                  "description": "The proxy's address, as http://host:port, without credentials, since add-on settings and node files are plain text. It serves http:// addresses, and https:// ones unless httpsUrl says otherwise.",
+                  "description": "The proxy's address, as http://host:port, without credentials, since the Cluster shows it in plain text. It serves http:// addresses, and https:// ones unless httpsUrl says otherwise.",
                   "maxLength": 2048,
                   "pattern": "^https?://([A-Za-z0-9]([-A-Za-z0-9.]*[A-Za-z0-9])?|\\[[0-9A-Fa-f:]+\\])(:[0-9]{1,5})?/?$",
                   "type": "string"
@@ -11298,7 +11298,7 @@
           "required": false,
           "schema": {
             "openAPIV3Schema": {
-              "description": "The proxy that the add-ons which reach beyond the cluster go through: cert-manager, Velero, Argo CD, Flux, Headlamp and Rancher. The nodes go through it too: the container runtime, the distribution's installer and its service. Unset, the add-ons and the nodes take the management side's proxy, if it has one without credentials in its address, with its exceptions, and the nodes trust its authority. The cluster's pod, service and node networks, its API address, .svc and .cluster.local always bypass it.",
+              "description": "The proxy that the add-ons which reach beyond the cluster go through: cert-manager, Velero, Argo CD, Flux, Headlamp and Rancher. The nodes go through it too: the container runtime, the distribution's installer and its service. Unset, the add-ons and the nodes take the management side's proxy, if it has one, with its exceptions, and the nodes trust its authority. The cluster's pod, service and node networks, its API address, .svc and .cluster.local always bypass it.",
               "properties": {
                 "disabled": {
                   "description": "Go direct, whatever the management side uses.",
@@ -11322,7 +11322,7 @@
                   "type": "array"
                 },
                 "url": {
-                  "description": "The proxy's address, as http://host:port, without credentials, since add-on settings and node files are plain text. It serves http:// addresses, and https:// ones unless httpsUrl says otherwise.",
+                  "description": "The proxy's address, as http://host:port, without credentials, since the Cluster shows it in plain text. It serves http:// addresses, and https:// ones unless httpsUrl says otherwise.",
                   "maxLength": 2048,
                   "pattern": "^https?://([A-Za-z0-9]([-A-Za-z0-9.]*[A-Za-z0-9])?|\\[[0-9A-Fa-f:]+\\])(:[0-9]{1,5})?/?$",
                   "type": "string"

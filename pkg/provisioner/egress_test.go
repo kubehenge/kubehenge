@@ -13,7 +13,6 @@ import (
 	"testing"
 	"time"
 
-	"k8s.io/client-go/tools/events"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	"sigs.k8s.io/yaml"
 
@@ -54,54 +53,24 @@ func TestEgressResolvesFromTheClusterThenTheManagementSide(t *testing.T) {
 		set     EgressProxy
 		url     string
 		noProxy string
-		skipped bool
 	}{
 		"nothing anywhere":     {url: ""},
 		"the management side":  {egress: management, url: "http://proxy.example.org:3128", noProxy: "10.244.0.0/16,10.96.0.0/16,localhost,127.0.0.1,::1,.svc,.cluster.local,pve.example.org,.corp.example"},
 		"its own address":      {egress: management, set: EgressProxy{URL: "http://other.example.org:8080", NoProxy: []string{"s3.internal"}}, url: "http://other.example.org:8080", noProxy: "10.244.0.0/16,10.96.0.0/16,localhost,127.0.0.1,::1,.svc,.cluster.local,s3.internal"},
 		"more exceptions":      {egress: management, set: EgressProxy{NoProxy: []string{"s3.internal", ".svc"}}, url: "http://proxy.example.org:3128", noProxy: "10.244.0.0/16,10.96.0.0/16,localhost,127.0.0.1,::1,.svc,.cluster.local,pve.example.org,.corp.example,s3.internal"},
 		"going direct":         {egress: management, set: EgressProxy{Disabled: true}, url: ""},
-		"credentials in a URL": {egress: Egress{URL: "http://user:hunter2@proxy.example.org:3128"}, url: "", skipped: true}, //nolint:gosec // a fake address
+		"credentials in a URL": {egress: Egress{URL: "http://user:hunter2@proxy.example.org:3128"}, url: "http://proxy.example.org:3128", noProxy: "10.244.0.0/16,10.96.0.0/16,localhost,127.0.0.1,::1,.svc,.cluster.local"}, //nolint:gosec // a fake address
 	} {
-		got, skipped := tc.egress.resolve(clusterWithRanges(), &tc.set)
+		got := tc.egress.resolve(clusterWithRanges(), &tc.set)
 		if got.url != tc.url || (tc.url != "" && got.exceptions() != tc.noProxy) {
 			t.Errorf("%s: %q behind %q, want %q behind %q", name, got.url, got.exceptions(), tc.url, tc.noProxy)
 		}
-		if (skipped != "") != tc.skipped {
-			t.Errorf("%s: skipped %q", name, skipped)
-		}
-		if strings.Contains(skipped, "hunter2") {
-			t.Errorf("%s: the reason shows the password: %q", name, skipped)
-		}
-	}
-}
-
-// A management proxy with credentials reaches neither the add-ons nor the nodes, and the cluster
-// says why in a Warning event, without the password.
-func TestEgressNotPassedOnIsAWarningEvent(t *testing.T) {
-	t.Parallel()
-	recorder := events.NewFakeRecorder(4)
-	r := &Reconciler{Egress: Egress{URL: "http://user:hunter2@proxy.example.org:3128"}, Events: recorder} //nolint:gosec // a fake address
-	if got := r.resolveEgress(t.Context(), clusterWithRanges(), &EgressProxy{}); got.on() {
-		t.Fatalf("the proxy with credentials was passed on: %+v", got)
-	}
-	select {
-	case e := <-recorder.Events:
-		if !strings.Contains(e, "Warning ProxyNotPassedOn") || !strings.Contains(e, "add-ons and nodes go direct") || strings.Contains(e, "hunter2") {
-			t.Errorf("event %q", e)
-		}
-	default:
-		t.Fatal("no event")
-	}
-	r.Egress = Egress{URL: "http://proxy.example.org:3128"}
-	if got := r.resolveEgress(t.Context(), clusterWithRanges(), &EgressProxy{}); !got.on() || len(recorder.Events) != 0 {
-		t.Errorf("a proxy without credentials: %+v, %d events", got, len(recorder.Events))
 	}
 }
 
 func TestEgressReachesEveryAddonThatLeavesTheCluster(t *testing.T) {
 	t.Parallel()
-	egress, _ := Egress{URL: "http://proxy.example.org:3128", NoProxy: []string{"pve.example.org"}}.resolve(clusterWithRanges(), &EgressProxy{})
+	egress := Egress{URL: "http://proxy.example.org:3128", NoProxy: []string{"pve.example.org"}}.resolve(clusterWithRanges(), &EgressProxy{})
 	const wantNoProxy = "10.244.0.0/16,10.96.0.0/16,localhost,127.0.0.1,::1,.svc,.cluster.local,pve.example.org"
 	addons := &Addons{
 		Headlamp:     Headlamp{Enabled: true},

@@ -13,7 +13,7 @@
 #   proxy                    only a CONNECT proxy that asks for credentials and tunnels leads out
 #   proxy-inspecting         only a CONNECT proxy that re-signs TLS, with no credentials, leads out
 #
-# A workload cluster's proxy setting takes no credentials, since node files are plain text, so behind
+# A workload cluster's proxy setting takes no credentials, so behind
 # proxy its nodes go through a second listener of the same tunnelling proxy that asks for none.
 # Behind proxy-inspecting the workload cluster sets no proxy and its nodes take the management side's.
 #

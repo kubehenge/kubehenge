@@ -344,7 +344,7 @@ func rancherValues(r Rancher, base map[string]any) map[string]any {
 		probeFailures = 60
 	)
 	var env []any
-	if e, ok := base["extraEnv"].([]any); ok {
+	if e, ok := base[extraEnvKey].([]any); ok {
 		env = slices.Clone(e)
 	}
 	return map[string]any{
@@ -355,7 +355,7 @@ func rancherValues(r Rancher, base map[string]any) map[string]any {
 		// that asks for its certificate instead, so a switch of cert-manager still applies the
 		// release again and brings the Issuer back.
 		ingressKey:     map[string]any{"tls": map[string]any{"source": "rancher"}, "extraAnnotations": servedBy()},
-		"extraEnv":     append(env, map[string]any{"name": "CATTLE_SERVER_URL", valueKey: "https://" + r.Hostname}),
+		extraEnvKey:    append(env, map[string]any{"name": "CATTLE_SERVER_URL", valueKey: "https://" + r.Hostname}),
 		"startupProbe": map[string]any{"timeoutSeconds": probeTimeout, "periodSeconds": probePeriod, "failureThreshold": probeFailures},
 		"resources":    reserved("50m", "128Mi"),
 		"webhook":      map[string]any{"resources": reserved(cpu10m, memory64Mi)},

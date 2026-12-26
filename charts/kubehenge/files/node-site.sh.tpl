@@ -69,6 +69,10 @@ https_proxy='{{ $https }}'
 NO_PROXY='{{ $noProxy }}'
 no_proxy='{{ $noProxy }}'
 KUBEHENGE_PROXY
+if [ -f /etc/kubehenge/proxy-auth ]; then
+    sed -i "s#://#://$(cat /etc/kubehenge/proxy-auth)@#" "${site}/proxy.env"
+    chmod 600 "${site}/proxy.env"
+fi
 case "${dist}" in
 rke2)
     for unit in rke2-server rke2-agent; do cp "${site}/proxy.env" "/etc/default/${unit}"; done

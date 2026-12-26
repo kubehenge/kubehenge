@@ -458,7 +458,7 @@ func (h *Hooks) sshSkipsProxy(c *clusterv1.Cluster) admission.Warnings {
 	if err != nil {
 		return nil
 	}
-	if env, _ := h.Egress.resolve(c, &proxy); !env.on() {
+	if !h.Egress.resolve(c, &proxy).on() {
 		return nil
 	}
 	return admission.Warnings{SSHSkipsProxy}

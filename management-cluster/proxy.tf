@@ -30,10 +30,11 @@ locals {
     } : k => v if k == "secret" ? local.proxy_enabled : k == "ca" ? local.outbound_secret_on : local.outbound_has_ca && !local.proxy_enabled
   }
 
-  # The proxy the nodes of a workload cluster without one of its own take, as its add-ons do. An
-  # address with credentials, or one the classes would not take, is left out, since node files are
-  # plain text. The authority is the certificates alone, as the classes read them.
-  cluster_proxy_url = local.proxy_enabled && nonsensitive(can(regex("^https?://([A-Za-z0-9]([-A-Za-z0-9.]*[A-Za-z0-9])?|\\[[0-9A-Fa-f:]+\\])(:[0-9]{1,5})?/?$", var.proxy.url))) ? nonsensitive(var.proxy.url) : ""
+  # The proxy the nodes of a workload cluster without one of its own take, as its add-ons do,
+  # without credentials, which the controller adds from its Secret. An address the classes would not
+  # take is left out. The authority is the certificates alone, as the classes read them.
+  proxy_address     = nonsensitive(replace(var.proxy.url, "/\\/\\/[^\\/]*@/", "//"))
+  cluster_proxy_url = local.proxy_enabled && can(regex("^https?://([A-Za-z0-9]([-A-Za-z0-9.]*[A-Za-z0-9])?|\\[[0-9A-Fa-f:]+\\])(:[0-9]{1,5})?/?$", local.proxy_address)) ? local.proxy_address : ""
   proxy_cluster_default = local.cluster_proxy_url == "" ? {} : {
     clusterDefault = {
       url      = local.cluster_proxy_url

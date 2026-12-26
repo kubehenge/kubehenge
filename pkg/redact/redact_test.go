@@ -15,6 +15,7 @@ func TestLine(t *testing.T) {
 		{`Authorization: Bearer eyJhbGciOi.abc.def`, `Authorization: Bearer [REDACTED]`},
 		{`PVEAPIToken=kubehenge@pve!cluster=0f1e2d3c-aaaa-bbbb-cccc-0123456789ab`, `PVEAPIToken=[REDACTED]`},
 		{`-----BEGIN RSA PRIVATE KEY-----`, Mark},
+		{`proxyconnect to http://user:hunter2@proxy.example.org:3128 failed`, `proxyconnect to http://[REDACTED]@proxy.example.org:3128 failed`},
 		{`machine web-cp-1 is ready`, `machine web-cp-1 is ready`},
 	} {
 		if got := Line(tc.in); got != tc.want {
