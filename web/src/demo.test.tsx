@@ -17,4 +17,10 @@ describe("the demo", () => {
     expect(document.querySelectorAll("[data-demo-off]")).toHaveLength(3);
     expect(screen.getByRole("button", { name: "Add to plan" })).not.toHaveAttribute("data-demo-off");
   });
+
+  it("leaves what assistants change on", () => {
+    document.body.innerHTML = '<section data-demo-on><form><button type="submit">Approve</button></form></section>';
+    markDemoOff(document.body);
+    expect(screen.getByRole("button", { name: "Approve" })).not.toHaveAttribute("data-demo-off");
+  });
 });

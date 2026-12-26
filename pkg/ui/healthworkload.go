@@ -599,6 +599,9 @@ func (s *Server) servePodLogs(ctx context.Context, w http.ResponseWriter, r *htt
 
 // readPodLog reads the last lines of one run of a container's log: the newest, or the one before it.
 func readPodLog(ctx context.Context, logs *Workload, ns, name, container string, previous bool) ([]string, error) {
+	if lines, ok := logs.planted[ns+"/"+name]; ok {
+		return lines, nil
+	}
 	stream, err := logs.Kube.CoreV1().Pods(ns).GetLogs(name, &corev1.PodLogOptions{
 		Container: container, Previous: previous, TailLines: new(int64(podLogLines)), LimitBytes: new(int64(podLogBytes)),
 	}).Stream(ctx)

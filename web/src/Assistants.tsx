@@ -63,7 +63,7 @@ export function Assistants(): JSX.Element {
     void read.reload();
   };
   return (
-    <section className="page">
+    <section className="page" data-demo-on>
       <div className="page-head">
         <div className="page-title">
           <h2>Assistants</h2>

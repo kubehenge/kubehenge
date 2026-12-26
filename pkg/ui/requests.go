@@ -396,6 +396,9 @@ func (a *answer) refusal() string {
 
 // dispatch runs the request. A failure that leaves open whether it happened is unknown.
 func (s *Server) dispatch(ctx context.Context, u user, rep *assist.Replay, generation int64) (assist.RequestState, string) {
+	if s.demo != nil {
+		return s.dispatchDemo(ctx, u, rep, generation)
+	}
 	a, err := s.serve(ctx, u, rep, generation)
 	if err != nil {
 		return assist.Failed, err.Error()

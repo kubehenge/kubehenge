@@ -73,7 +73,9 @@ type serveOptions struct {
 	keyFile      string
 	logs         logOptions
 	// stderr takes the logs in place of os.Stderr, for tests that read the bound address.
-	stderr   io.Writer
+	stderr io.Writer
+	// stdout takes the demo's test key in place of os.Stdout.
+	stdout   io.Writer
 	demo     bool
 	demoTime string
 	// listenChanged tells whether --listen was given, which the demo's own default yields to.
@@ -102,14 +104,15 @@ The interface acts in the management cluster with its own kubeconfig.
 
 With --appliance-dir, the management cluster is set up from the interface. Without it, it is the one
 in KUBECONFIG. The interface changes only the clusters in --namespace and the namespaces the chart's
-interface.extraNamespaces adds. --demo refuses every change and, without --tls-cert, serves plain HTTP
-on a loopback address only.`,
+interface.extraNamespaces adds. --demo refuses every change but an assistant's, which stays in memory,
+and, without --tls-cert, serves plain HTTP on a loopback address only.`,
 		Args: noArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if err := useFallbacks(); err != nil {
 				return err
 			}
 			o.listenChanged = cmd.Flags().Changed("listen")
+			o.stdout = cmd.OutOrStdout()
 			return o.run(cmd.Context(), conn)
 		},
 	}
@@ -305,7 +308,37 @@ func (o *serveOptions) runDemo(ctx context.Context) error {
 		return fmt.Errorf("--demo: %w", err)
 	}
 	defer cleanup()
+	if err = o.addDemoAssistant(ctx); err != nil {
+		return fmt.Errorf("%s: %w", demoAssistantEnv, err)
+	}
 	return o.serve(ctx)
+}
+
+// demoAssistantEnv names the file of the demo's test assistant.
+const demoAssistantEnv = "KUBEHENGE_DEMO_ASSISTANT"
+
+// addDemoAssistant gives the demo the assistant a test asks for and prints its key.
+func (o *serveOptions) addDemoAssistant(ctx context.Context) error {
+	path := os.Getenv(demoAssistantEnv)
+	if path == "" {
+		return nil
+	}
+	raw, err := os.ReadFile(path) //nolint:gosec // the file the person running the command named
+	if err != nil {
+		return fmt.Errorf("reading the file: %w", err)
+	}
+	key, err := o.s.AddDemoAssistant(ctx, raw)
+	if err != nil {
+		return err //nolint:wrapcheck // the caller names the variable
+	}
+	out := o.stdout
+	if out == nil {
+		out = os.Stdout
+	}
+	if _, err = fmt.Fprintln(out, key); err != nil {
+		return fmt.Errorf("printing the key: %w", err)
+	}
+	return nil
 }
 
 // loopback tells whether a listen address names a loopback address or localhost.

@@ -1,9 +1,15 @@
 package ui
 
 import (
+	"encoding/json"
+	"fmt"
 	"net/http"
 	"slices"
 	"testing"
+	"time"
+
+	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/kubehenge/kubehenge/pkg/assist"
 )
@@ -94,14 +100,101 @@ func TestDemoShowsItsConsentRequestAndReadOnlyCluster(t *testing.T) {
 	}
 }
 
-func TestDemoChangesNoAssistant(t *testing.T) {
+func demoWaiting(t *testing.T, b *demoBrowser, action string) string {
+	t.Helper()
+	list := demoRequestList(t, b)
+	i := slices.IndexFunc(list, func(q requestView) bool { return q.Action == action && q.State == assist.Waiting })
+	if i < 0 {
+		t.Fatalf("no %s waits", action)
+	}
+	return "/api/assistants/requests/" + list[i].ID
+}
+
+func TestDemoApprovesAndRefusesInMemory(t *testing.T) {
+	t.Parallel()
+	s, b := demoAssistantsBrowser(t)
+	for action, body := range map[string]string{
+		"change_settings": `{}`,
+		"upgrade_cluster": `{}`,
+		"delete_cluster":  `{"confirm":"legacy"}`,
+	} {
+		var q requestView
+		decodeDemo(t, b.do("POST", demoWaiting(t, b, action)+"/approve", body), &q)
+		if q.State != assist.Done {
+			t.Errorf("%s ended %s: %s", action, q.State, q.Outcome)
+		}
+	}
+	web := &clusterv1.Cluster{}
+	if err := s.Kube.Get(t.Context(), client.ObjectKey{Namespace: demoNamespace, Name: demoWeb}, web); err != nil {
+		t.Fatal(err)
+	}
+	if web.Spec.Topology.Version != "v1.37.2+rke2r1" {
+		t.Errorf("web runs %s after the approved upgrade", web.Spec.Topology.Version)
+	}
+}
+
+func TestDemoRefusesARequest(t *testing.T) {
 	t.Parallel()
 	_, b := demoAssistantsBrowser(t)
-	waiting := "/api/assistants/requests/" + demoRequestList(t, b)[0].ID
-	for _, path := range []string{
-		waiting + "/approve", waiting + "/refuse", "/api/assistants/stop", "/api/assistants",
-		"/api/assistants/consent/" + demoConsentID,
-	} {
-		expect(t, b.do("POST", path, "{}"), http.StatusForbidden)
+	var q requestView
+	decodeDemo(t, b.do("POST", demoWaiting(t, b, "change_settings")+"/refuse", `{"note":"Not now"}`), &q)
+	if q.State != assist.Refused {
+		t.Errorf("the request is %s", q.State)
+	}
+}
+
+func TestDemoAddsAnAssistant(t *testing.T) {
+	t.Parallel()
+	s, b := demoAssistantsBrowser(t)
+	body := fmt.Sprintf(`{"name":"Mine","switches":{},"ends":%q}`, demoAt.Add(24*time.Hour).Format(time.RFC3339))
+	rec := b.do("POST", "/api/assistants", body)
+	expect(t, rec, http.StatusCreated)
+	var added struct {
+		Key string `json:"key"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &added); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.grants.Authenticate(t.Context(), added.Key); err != nil {
+		t.Errorf("the key does not work: %v", err)
+	}
+}
+
+func TestDemoTakesATestAssistant(t *testing.T) {
+	t.Parallel()
+	s, b := demoAssistantsBrowser(t)
+	pod := "invoice-worker-" + demoSuffix("invoice-worker")
+	key, err := s.AddDemoAssistant(t.Context(), fmt.Appendf(nil,
+		`{"choice":"Look only","switches":{"get_kubeconfig":"on"},"logs":[{"cluster":"payments","namespace":"billing","pod":%q,"lines":["planted"]}]}`, pod))
+	if err != nil {
+		t.Fatal(err)
+	}
+	grant, err := s.grants.Authenticate(t.Context(), key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if grant.Switches["get_kubeconfig"] != assist.On || grant.Switches["delete_cluster"] != assist.Off {
+		t.Errorf("switches %v", grant.Switches)
+	}
+	for _, q := range demoRequestList(t, b) {
+		if q.State == assist.Waiting {
+			t.Errorf("%s still waits", q.Action)
+		}
+	}
+	var logs podLogView
+	decodeDemo(t, b.do("GET", "/api/clusters/"+demoNamespace+"/payments/pods/billing/"+pod+"/logs?container=app", ""), &logs)
+	if !slices.Equal(logs.Lines, []string{"planted"}) {
+		t.Errorf("lines %q", logs.Lines)
+	}
+}
+
+func TestOnlyTheDemoTakesATestAssistant(t *testing.T) {
+	t.Parallel()
+	if _, err := (&Server{}).AddDemoAssistant(t.Context(), []byte(`{"choice":"Look only"}`)); err == nil {
+		t.Error("a server that is no demo took it")
+	}
+	s, _ := newDemo(t)
+	if _, err := s.AddDemoAssistant(t.Context(), []byte(`{"choice":"Everything"}`)); err == nil {
+		t.Error("the demo took a choice that does not exist")
 	}
 }

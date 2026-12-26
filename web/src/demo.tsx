@@ -21,7 +21,7 @@ const marker = "data-demo-off";
 export function markDemoOff(root: ParentNode): void {
   // Adding a change to the plan writes nothing, so its button stays on. Applying the plan is off.
   const writing = [...root.querySelectorAll<HTMLElement>(`:is(${writes}):not([${marker}], [data-local])`)].filter(
-    (el) => el.textContent.trim() !== stageLabel,
+    (el) => el.textContent.trim() !== stageLabel && el.closest("[data-demo-on]") === null,
   );
   for (const el of writing) {
     el.setAttribute(marker, "");
@@ -101,7 +101,7 @@ export function DemoNotice({ demo }: { demo: boolean }): JSX.Element | null {
   useDemoOff(demo);
   return demo ? (
     <div className="demo-strip" role="note">
-      <span className="demo-mark">Demo</span> Sample data. Changes, downloads and boot logs are off.
+      <span className="demo-mark">Demo</span> Sample data. Outside assistants, changes, downloads and boot logs are off.
     </div>
   ) : null;
 }
