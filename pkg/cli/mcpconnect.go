@@ -19,6 +19,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -26,10 +27,12 @@ import (
 	"time"
 
 	"github.com/gofrs/flock"
+	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/pkg/browser"
 	"github.com/spf13/cobra"
 
 	"github.com/kubehenge/kubehenge/pkg/appliance"
+	kmcp "github.com/kubehenge/kubehenge/pkg/mcp"
 )
 
 const (
@@ -37,12 +40,20 @@ const (
 	defaultAssistant = "AI assistant"
 	signInLifetime   = 20 * time.Minute
 	refreshEarly     = time.Minute
+	refreshLimit     = 2 * interfaceTimeout
+	retryGrowth      = 2
 	lockPause        = 20 * time.Millisecond
 	proofPath        = "/oauth/proof"
 	proxiedPrint     = "proxied"
 	answerStop       = "stop"
+	signInEnv        = "KUBEHENGE_MCP_SIGNIN"
+	authorizePath    = "/oauth/authorize?"
+	failedProxy      = "proxy"
+	failedOld        = "old"
+	firstRetry       = 2 * time.Second
+	lastRetry        = time.Minute
 	replacedNotice   = "The certificate was replaced. The appliance proved it is the same one."
-	trustQuestion    = "Trust this certificate for this connection only, or stop?"
+	trustQuestion    = "Trust this certificate, or stop?"
 	newQuestion      = "This is not the certificate you trusted. Trust the new one, or stop?"
 	proxyQuestion    = "Is a reverse proxy in front of Kubehenge?"
 )
@@ -51,7 +62,8 @@ var (
 	errPinMismatch = errors.New("does not match --fingerprint")
 	errOtherPrint  = errors.New("the browser reached another certificate than this computer did. " +
 		"A reverse proxy in front of Kubehenge does that, and so does someone in between. The sign-in code was not sent")
-	errEnded = errors.New("the connection to Kubehenge has ended: it was stopped on the Assistants page or not used for too long")
+	errTooOld = errors.New("this appliance's release is too old for a sign-in in the browser. The sign-in code was not sent")
+	errEnded  = errors.New("the connection to Kubehenge has ended: it was stopped on the Assistants page or not used for too long")
 )
 
 type openerKey struct{}
@@ -74,6 +86,8 @@ type mcpConnection struct {
 	Access   string    `json:"access,omitempty"`
 	Refresh  string    `json:"refresh,omitempty"`
 	Expires  time.Time `json:"expires,omitzero"`
+	// Failed is why a sign-in in the background failed, for the next run to tell.
+	Failed string `json:"failed,omitempty"`
 }
 
 type untrustedError struct {
@@ -204,6 +218,9 @@ func (b *mcpBridge) bearer(ctx context.Context, stale string) (string, error) {
 		return c.Access, err
 	}
 	var token string
+	// The appliance rotates the refresh token, so losing the answer would end the sign-in.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), refreshLimit)
+	defer cancel()
 	err = b.update(ctx, func(c *mcpConnection) error {
 		if c.Access != "" && (c.Access == stale || time.Until(c.Expires) <= refreshEarly) {
 			grantErr := b.grant(ctx, c, url.Values{"grant_type": {"refresh_token"}, "refresh_token": {c.Refresh}})
@@ -368,16 +385,29 @@ func (b *mcpBridge) prove(ctx context.Context, seen, secret string) (bool, error
 		return false, fmt.Errorf("the certificate's fingerprint: %w", err)
 	}
 	mac := hmac.New(sha256.New, h[:])
-	_, _ = mac.Write(append(nonce, sum...))
+	_, _ = mac.Write(slices.Concat(nonce, sum))
 	proof, err := enc.DecodeString(got.Proof)
 	return err == nil && hmac.Equal(proof, mac.Sum(nil)), nil
 }
 
 type mcpSignIn struct {
-	link      string
-	noBrowser error
-	done      chan struct{}
-	err       error
+	link string
+	done chan struct{}
+	err  error
+}
+
+// open starts the browser beside the link, which is given whether or not one opens.
+func (b *mcpBridge) open(ctx context.Context, link string) {
+	go func() {
+		if err := openBrowser(ctx, link); err != nil {
+			b.complain(err)
+		}
+	}()
+}
+
+func keyWay(base string) string {
+	return "make a key on the Assistants page, save it to a file and add `kubehenge mcp " + base +
+		" --key-file FILE` as the MCP server"
 }
 
 func (b *mcpBridge) signIn(ctx context.Context) (*mcpSignIn, error) {
@@ -397,7 +427,7 @@ func (b *mcpBridge) signIn(ctx context.Context) (*mcpSignIn, error) {
 	}
 	state, verifier := rand.Text(), rand.Text()+rand.Text()
 	challenge := sha256.Sum256([]byte(verifier))
-	s := &mcpSignIn{done: make(chan struct{}), link: b.base + "/oauth/authorize?" + url.Values{
+	s := &mcpSignIn{done: make(chan struct{}), link: b.base + authorizePath + url.Values{
 		"response_type": {codeParam}, "client_id": {clientID}, "redirect_uri": {redirect}, "state": {state},
 		"code_challenge": {base64.RawURLEncoding.EncodeToString(challenge[:])}, "code_challenge_method": {"S256"},
 	}.Encode()}
@@ -410,7 +440,7 @@ func (b *mcpBridge) signIn(ctx context.Context) (*mcpSignIn, error) {
 			return
 		}
 		once.Do(func() {
-			err := b.redeem(ctx, q, mcpConnection{ClientID: clientID}, url.Values{
+			err := b.redeem(ctx, q, &mcpConnection{ClientID: clientID}, url.Values{
 				"grant_type": {"authorization_code"}, "redirect_uri": {redirect}, "code_verifier": {verifier},
 			})
 			page := "Kubehenge is connected. Go back to your assistant."
@@ -440,7 +470,6 @@ func (b *mcpBridge) signIn(ctx context.Context) (*mcpSignIn, error) {
 		defer cancel()
 		_ = server.Shutdown(closing)
 	})
-	s.noBrowser = openBrowser(ctx, s.link)
 	return s, nil
 }
 
@@ -456,8 +485,7 @@ func (b *mcpBridge) register(ctx context.Context, name, redirect string) (string
 	switch {
 	case status == http.StatusNotFound:
 		return "", fmt.Errorf("sign-in by browser is off, since the appliance at %s has no public address. "+
-			"Ask the person to set it, or to make a key on the Assistants page, save it to a file, "+
-			"and add `kubehenge mcp %s --key-file FILE` as the MCP server", b.base, b.base)
+			"Ask the person to set it, or to %s", b.base, keyWay(b.base))
 	case err != nil:
 		return "", err
 	case got.ID == "":
@@ -466,7 +494,7 @@ func (b *mcpBridge) register(ctx context.Context, name, redirect string) (string
 	return got.ID, nil
 }
 
-func (b *mcpBridge) redeem(ctx context.Context, q url.Values, c mcpConnection, form url.Values) error {
+func (b *mcpBridge) redeem(ctx context.Context, q url.Values, c *mcpConnection, form url.Values) error {
 	if refused := q.Get("error"); refused == "access_denied" {
 		return errors.New("the person did not allow the connection on the Kubehenge page")
 	} else if refused != "" {
@@ -475,20 +503,24 @@ func (b *mcpBridge) redeem(ctx context.Context, q url.Values, c mcpConnection, f
 	b.mu.Lock()
 	seen, behindProxy := b.seen, b.behindProxy
 	b.mu.Unlock()
-	if got := q.Get("fingerprint"); got != proxiedPrint && plainPrint(got) != plainPrint(seen) && !behindProxy {
+	switch got := q.Get("fingerprint"); {
+	case got == "":
+		return fmt.Errorf("%w. Ask the person to %s", errTooOld, keyWay(b.base))
+	case got != proxiedPrint && plainPrint(got) != plainPrint(seen) && !behindProxy:
 		return errOtherPrint
 	}
 	form.Set(codeParam, q.Get(codeParam))
-	if err := b.grant(ctx, &c, form); err != nil {
+	if err := b.grant(ctx, c, form); err != nil {
 		return err
 	}
 	c.Pin = seen
-	if err := b.update(ctx, func(kept *mcpConnection) error { *kept = c; return nil }); err != nil {
+	if err := b.update(ctx, func(kept *mcpConnection) error { *kept = *c; return nil }); err != nil {
 		return err
 	}
 	b.mu.Lock()
-	defer b.mu.Unlock()
 	b.pin = seen
+	b.mu.Unlock()
+	b.online(b.life) //nolint:contextcheck // the tools are told of for as long as the bridge runs
 	return nil
 }
 
@@ -532,23 +564,25 @@ func option(value, means string) map[string]string {
 	return map[string]string{"value": value, "means": means}
 }
 
-func (b *mcpBridge) certificateQuestion() (string, bool) {
+// certificateQuestion is the question about a certificate and what may have caused it.
+func (b *mcpBridge) certificateQuestion() (string, string) {
 	c, _ := b.load()
-	if b.fingerprint != "" || c.Pin != "" || c.Access != "" {
-		return newQuestion, true
+	if b.fingerprint == "" && c.Pin == "" && c.Access == "" {
+		return trustQuestion, "A self-signed certificate does this, and so does someone in between. The answer is saved."
 	}
-	return trustQuestion, false
+	why := "A reinstall does this, so does a new certificate on a reverse proxy, a renewal that the appliance " +
+		"cannot prove (as after a sign-out or on an old release), and someone in between. The answer is saved"
+	if b.key != "" || c.Access != "" {
+		why += ", and the saved sign-in will be used with the new certificate"
+	}
+	return newQuestion, why + "."
 }
 
 func (b *mcpBridge) askTrust(seen string) string {
-	text, changed := b.certificateQuestion()
-	why := "This computer does not trust the certificate of " + b.base + ", as with a self-signed one. "
-	if changed {
-		why = "A reinstall or a new certificate on a reverse proxy does this, and so does someone in between. "
-	}
-	return question("trust", text+" "+why+"Its SHA-256 fingerprint is "+seen+
-		". Nothing was sent. Call the connect tool with trust set to the person's answer.",
-		option(seen, "Trust this certificate for this connection only"), option(answerStop, "Stop"))
+	ask, why := b.certificateQuestion()
+	return question("trust", ask+" This computer does not trust the certificate of "+b.base+". "+why+
+		" Its SHA-256 fingerprint is "+seen+". Nothing was sent. Call the connect tool with trust set to the person's answer.",
+		option(seen, "Trust this certificate"), option(answerStop, "Stop"))
 }
 
 func (b *mcpBridge) connect(ctx context.Context, args connectArgs) (string, error) {
@@ -584,7 +618,7 @@ func (b *mcpBridge) connect(ctx context.Context, args connectArgs) (string, erro
 		return "", err
 	}
 	if token != "" {
-		b.announce(ctx)
+		b.online(ctx)
 		return "Connected to " + b.base + ".", nil
 	}
 	s, err := b.signIn(b.life) //nolint:contextcheck // the sign-in outlives this call
@@ -592,9 +626,12 @@ func (b *mcpBridge) connect(ctx context.Context, args connectArgs) (string, erro
 		return "", err
 	}
 	b.signing = s
-	return waitingFor(s), nil
+	b.open(b.life, s.link) //nolint:contextcheck // the browser outlives this call
+	return b.waitingFor(s), nil
 }
 
+// trustNew saves the person's yes to a certificate. The sign-in stays: to ask for a new one after
+// a changed certificate, drop Access and Refresh here.
 func (b *mcpBridge) trustNew(ctx context.Context, sum string) error {
 	if !validPrint(sum) {
 		return errors.New("trust: give the fingerprint from the question, or stop")
@@ -612,7 +649,7 @@ func (b *mcpBridge) signedIn(s *mcpSignIn) (string, error) {
 	select {
 	case <-s.done:
 	default:
-		return waitingFor(s), nil
+		return b.waitingFor(s), nil
 	}
 	b.signing = nil
 	if errors.Is(s.err, errOtherPrint) {
@@ -620,58 +657,135 @@ func (b *mcpBridge) signedIn(s *mcpSignIn) (string, error) {
 			". If there is one, call connect with behind_proxy set to yes.",
 			option("yes", "A reverse proxy is in front"), option(answerStop, "Stop")), nil
 	}
+	if errors.Is(s.err, errTooOld) {
+		return "", s.err
+	}
 	if s.err != nil {
 		return "", fmt.Errorf("%w. Call connect again to retry", s.err)
 	}
 	return "", nil
 }
 
-func waitingFor(s *mcpSignIn) string {
-	opened := "A browser should have opened. "
-	if s.noBrowser != nil {
-		opened = "No browser could be opened here, so the person has to open the link on this computer. "
+func (b *mcpBridge) waitingFor(s *mcpSignIn) string {
+	return "Give the person this link, ask them to sign in and press Connect, then call connect again:\n" + s.link +
+		"\nA browser opens by itself where there is one. If this computer has none, " + keyWay(b.base) + "."
+}
+
+// online tells the client to list the tools again, once, if it was last given none of the appliance's.
+func (b *mcpBridge) online(ctx context.Context) {
+	b.mu.Lock()
+	was := b.offline
+	b.offline = false
+	b.mu.Unlock()
+	if !was {
+		return
 	}
-	return opened + "Give the person this link, ask them to sign in and press Connect, then call connect again:\n" + s.link
+	message, err := json.Marshal(map[string]any{jsonRPCKey: jsonRPC, "method": "notifications/tools/list_changed"})
+	if err != nil {
+		b.complain(err)
+		return
+	}
+	b.emit(ctx, message)
 }
 
-func (b *mcpBridge) announce(ctx context.Context) {
-	b.emit(ctx, []byte(`{"jsonrpc":jsonRPC,"method":"notifications/tools/list_changed"}`))
+// connected tells whether the appliance takes this assistant's sign-in now.
+func (b *mcpBridge) connected(ctx context.Context) (bool, error) {
+	line, err := json.Marshal(map[string]any{jsonRPCKey: jsonRPC, "id": 1, "method": mcpPing})
+	if err != nil {
+		return false, fmt.Errorf("asking the appliance: %w", err)
+	}
+	var ok bool
+	err = b.proving(ctx, func() error {
+		token, fault := b.bearer(ctx, "")
+		if fault != nil || token == "" {
+			return fault
+		}
+		res, fault := b.post(ctx, line, &mcpMessage{Method: mcpPing}, token)
+		if fault != nil {
+			return fault
+		}
+		_ = res.Body.Close()
+		ok = res.StatusCode == http.StatusOK
+		return nil
+	})
+	return ok, err
 }
 
+// watch waits for the tools to be there, beside an assistant that only listed them.
+func (b *mcpBridge) watch() {
+	for pause := firstRetry; ; pause = min(retryGrowth*pause, lastRetry) {
+		select {
+		case <-b.life.Done():
+			return
+		case <-time.After(pause):
+		}
+		ok, err := b.connected(b.life)
+		if ok {
+			b.online(b.life)
+		}
+		b.mu.Lock()
+		// An untrusted certificate waits for the person, which the connect tool sees to.
+		_, asks := errors.AsType[*untrustedError](err)
+		done := !b.offline || asks
+		if done {
+			b.watching = false
+		}
+		b.mu.Unlock()
+		if done {
+			return
+		}
+	}
+}
+
+func (b *mcpBridge) handshake(ctx context.Context, m *mcpMessage) error {
+	version := m.Params.ProtocolVersion
+	if version > lastHandshake || !slices.Contains(sdk.SupportedProtocolVersions(), version) {
+		version = lastHandshake
+	}
+	b.mu.Lock()
+	b.version = version
+	b.mu.Unlock()
+	instructions := kmcp.Instructions
+	if c, err := b.load(); b.key == "" && (err != nil || c.Access == "") {
+		instructions += "\nNot connected yet: call connect.\n"
+	}
+	return b.answer(ctx, m.ID, map[string]any{
+		"protocolVersion": version,
+		"capabilities":    map[string]any{mcpTools: map[string]any{"listChanged": true}},
+		"serverInfo":      map[string]any{"name": "kubehenge", versionFlag: "1"},
+		"instructions":    instructions,
+	})
+}
+
+// local answers for the appliance while there is no way to it.
 func (b *mcpBridge) local(ctx context.Context, m *mcpMessage, why string) error {
 	if !m.isRequest() {
 		return nil
 	}
-	var result map[string]any
 	switch m.Method {
-	case mcpInitialize:
-		version := m.Params.ProtocolVersion
-		if version == "" {
-			version = "2025-11-25"
-		}
-		b.mu.Lock()
-		b.version = version
-		b.mu.Unlock()
-		result = map[string]any{
-			"protocolVersion": version,
-			"capabilities":    map[string]any{mcpTools: map[string]any{"listChanged": true}},
-			"serverInfo":      map[string]any{"name": "kubehenge", versionFlag: "1"},
-			"instructions":    "Kubernetes clusters on Proxmox VE. Not connected yet: call connect.",
-		}
-	case "ping":
-		result = map[string]any{}
 	case mcpToolsList:
+		tools := []any{}
+		if b.key == "" {
+			tools = append(tools, mcpConnectTool())
+		}
 		b.mu.Lock()
 		b.offline = true
+		start := !b.watching
+		b.watching = true
 		b.mu.Unlock()
-		result = map[string]any{mcpTools: []any{mcpConnectTool()}}
+		if start {
+			b.calls.Go(b.watch)
+		}
+		return b.answer(ctx, m.ID, map[string]any{mcpTools: tools})
 	case mcpToolsCall:
-		result = toolText(why, false)
-	default:
-		b.reply(ctx, m.ID, json.RawMessage(`{codeParam:-32601,"message":"Method not found while not connected: call the connect tool"}`))
-		return nil
+		return b.answer(ctx, m.ID, toolText(why, false))
 	}
-	return b.answer(ctx, m.ID, result)
+	detail, err := json.Marshal(map[string]any{codeParam: -32601, mcpMessageIs: "Method not found while not connected"})
+	if err != nil {
+		return fmt.Errorf("writing the answer: %w", err)
+	}
+	b.reply(ctx, m.ID, detail)
+	return nil
 }
 
 func toolText(text string, failed bool) map[string]any {
@@ -679,7 +793,7 @@ func toolText(text string, failed bool) map[string]any {
 }
 
 func (b *mcpBridge) answer(ctx context.Context, id json.RawMessage, result map[string]any) error {
-	message, err := json.Marshal(map[string]any{"jsonrpc": jsonRPC, "id": id, "result": result})
+	message, err := json.Marshal(map[string]any{jsonRPCKey: jsonRPC, "id": id, "result": result})
 	if err != nil {
 		return fmt.Errorf("writing the answer: %w", err)
 	}
@@ -691,7 +805,7 @@ func (b *mcpBridge) amend(message []byte, m *mcpMessage) []byte {
 	b.mu.Lock()
 	notice := b.notice
 	b.mu.Unlock()
-	if m.Method != mcpInitialize && m.Method != mcpToolsList && (m.Method != mcpToolsCall || notice == "") {
+	if m.Method != mcpToolsList && (m.Method != mcpToolsCall || notice == "") {
 		return message
 	}
 	var whole, result map[string]json.RawMessage
@@ -701,13 +815,6 @@ func (b *mcpBridge) amend(message []byte, m *mcpMessage) []byte {
 	var key string
 	var value any
 	switch m.Method {
-	case mcpInitialize:
-		var capabilities map[string]any
-		if json.Unmarshal(result["capabilities"], &capabilities) != nil || capabilities == nil {
-			return message
-		}
-		capabilities[mcpTools] = map[string]any{"listChanged": true}
-		key, value = "capabilities", capabilities
 	case mcpToolsList:
 		var tools []any
 		if json.Unmarshal(result[mcpTools], &tools) != nil || tools == nil || result["nextCursor"] != nil {
@@ -742,70 +849,216 @@ func (b *mcpBridge) amend(message []byte, m *mcpMessage) []byte {
 	return bytes.TrimSpace(amended.Bytes())
 }
 
+type mcpConnect struct {
+	options     mcpOptions
+	behindProxy bool
+}
+
 func newMCPConnectCommand() *cobra.Command {
-	var o mcpOptions
-	var behindProxy bool
+	var c mcpConnect
 	cmd := &cobra.Command{
 		Use:   "connect [URL]",
 		Short: "Sign an AI assistant in through the browser",
-		Long: `Open the browser for a person to sign in to Kubehenge and allow this assistant. The sign-in is
-kept in a file only you can read, which kubehenge mcp uses for the same address and --client.
+		Long: `Give the link for a person to sign in to Kubehenge and allow this assistant, and open it in the
+browser. The sign-in is kept in a file only you can read, which kubehenge mcp uses for the same
+address and --client. Where the output is no terminal, as when an assistant runs the command, it
+returns at once and the sign-in finishes in the background.
 
 The address is URL, else the one kubehenge login saved.`,
 		Example: `  kubehenge mcp connect https://kubehenge.example.org --client "Claude Code"`,
 		Args:    argsSay(cobra.MaximumNArgs(1), "give one address at most"),
-		RunE: func(cmd *cobra.Command, args []string) error {
-			b, err := o.bridge(cmd, args)
-			if err != nil {
-				return err
-			}
-			defer b.calls.Wait()
-			ctx, cancel := context.WithCancel(cmd.Context())
-			defer cancel()
-			again := "kubehenge mcp connect " + b.base + o.flags(b.client)
-			if err = b.proving(ctx, func() error { return b.reach(ctx) }); err != nil {
-				untrusted, ok := errors.AsType[*untrustedError](err)
-				if !ok {
-					return fmt.Errorf("%w. Check the address and that this computer reaches it, then run: %s", err, again)
-				}
-				text, _ := b.certificateQuestion()
-				o.fingerprint, o.caFile = untrusted.seen, ""
-				return fmt.Errorf("nothing was sent: this computer does not trust the certificate of %s, SHA-256 %s. "+
-					"A self-signed or replaced certificate does this, and so does someone in between. "+
-					"Ask the person: %s If they say trust, run: kubehenge mcp connect %s%s",
-					b.base, untrusted.seen, text, b.base, o.flags(b.client))
-			}
-			b.behindProxy = behindProxy
-			s, err := b.signIn(ctx)
-			if err != nil {
-				return err
-			}
-			if err := say(cmd, waitingText(s, b.base)); err != nil {
-				return err
-			}
-			<-s.done
-			switch {
-			case errors.Is(s.err, errOtherPrint):
-				return fmt.Errorf("%w. Ask the person: %s If there is one, run: %s --behind-proxy", s.err, proxyQuestion, again)
-			case s.err != nil:
-				return fmt.Errorf("%w. To try again, run: %s", s.err, again)
-			}
-			serve := "kubehenge mcp " + b.base + o.serveFlags(b.client)
-			return say(cmd, "Connected. Now add `"+serve+"` as an MCP server named kubehenge for all projects, "+
-				"if it is not added yet. Tell the person if you need a restart to see it.")
-		},
+		RunE:    c.run,
 	}
-	o.add(cmd)
-	cmd.Flags().BoolVar(&behindProxy, "behind-proxy", false, "a reverse proxy is in front of Kubehenge, as the person said")
+	c.options.add(cmd)
+	cmd.Flags().BoolVar(&c.behindProxy, "behind-proxy", false, "a reverse proxy is in front of Kubehenge, as the person said")
 	return cmd
 }
 
-func waitingText(s *mcpSignIn, base string) string {
-	text := "Opening the browser. Sign in there and press Connect:\n" + s.link
-	if s.noBrowser != nil {
-		text = "No browser could be opened (" + s.noBrowser.Error() + "). Open this link on this computer, sign in and press Connect:\n" +
-			s.link + "\nIf this computer has no browser, make a key on the Assistants page, save it to a file and add " +
-			"`kubehenge mcp " + base + " --key-file FILE` as the MCP server."
+func (c *mcpConnect) run(cmd *cobra.Command, args []string) error {
+	b, err := c.options.bridge(cmd, args)
+	if err != nil {
+		return err
 	}
-	return text
+	defer b.calls.Wait()
+	ctx, cancel := context.WithCancel(cmd.Context())
+	defer cancel()
+	b.life, b.behindProxy = ctx, c.behindProxy
+	again := "kubehenge mcp connect " + b.base + c.options.flags(b.client)
+	if err = c.trusted(ctx, b, again); err != nil {
+		return err
+	}
+	add := "add `kubehenge mcp " + b.base + c.options.serveFlags(b.client) + "` as an MCP server named kubehenge " +
+		"for all projects, if it is not added yet. Tell the person if you need a restart to see it."
+	// The process left behind only waits for the browser.
+	child := os.Getenv(signInEnv) != ""
+	if !child {
+		if err = b.failedBefore(ctx, again); err != nil {
+			return err
+		}
+		if ok, _ := b.connected(ctx); ok {
+			return say(cmd, "Connected. Now "+add)
+		}
+		if f, ok := cmd.OutOrStdout().(*os.File); ok && !isTerminal(f) {
+			return c.leaveWaiting(ctx, cmd, b, args, "The sign-in finishes in the background. Now "+add+
+				" To check the sign-in, run: "+again)
+		}
+	}
+	s, err := b.signIn(ctx)
+	if err != nil {
+		return err
+	}
+	link := "Sign in and press Connect:\n" + s.link +
+		"\nA browser opens by itself where there is one. If this computer has none, " + keyWay(b.base) + "."
+	if err := say(cmd, link); err != nil {
+		return err
+	}
+	if child {
+		if err := b.letGo(cmd); err != nil {
+			return err
+		}
+	}
+	b.open(ctx, s.link)
+	<-s.done
+	switch {
+	case s.err == nil:
+		return say(cmd, "Connected. Now "+add)
+	case child:
+		return b.update(ctx, func(kept *mcpConnection) error { kept.Failed = failureOf(s.err); return nil })
+	}
+	return b.signInFailed(failureOf(s.err), again)
+}
+
+// trusted checks the certificate before anything is sent, and saves a fingerprint the person gave.
+func (c *mcpConnect) trusted(ctx context.Context, b *mcpBridge, again string) error {
+	if err := b.proving(ctx, func() error { return b.reach(ctx) }); err != nil {
+		untrusted, ok := errors.AsType[*untrustedError](err)
+		if !ok {
+			return fmt.Errorf("%w. Check the address and that this computer reaches it, then run: %s", err, again)
+		}
+		ask, why := b.certificateQuestion()
+		c.options.fingerprint, c.options.caFile = untrusted.seen, ""
+		return fmt.Errorf("nothing was sent: this computer does not trust the certificate of %s, SHA-256 %s. %s "+
+			"Ask the person: %s If they say trust, run: kubehenge mcp connect %s%s",
+			b.base, untrusted.seen, why, ask, b.base, c.options.flags(b.client))
+	}
+	if c.options.fingerprint == "" {
+		return nil
+	}
+	b.mu.Lock()
+	seen := b.seen
+	b.mu.Unlock()
+	return b.trustNew(ctx, seen)
+}
+
+func (c *mcpConnect) leaveWaiting(ctx context.Context, cmd *cobra.Command, b *mcpBridge, args []string, then string) error {
+	child := c.options.childArgs(args, b.client)
+	if c.behindProxy {
+		child = append(child, "--behind-proxy")
+	}
+	text, err := signInBeside(ctx, child)
+	if err != nil {
+		return err
+	}
+	return say(cmd, text+then)
+}
+
+func failureOf(err error) string {
+	switch {
+	case errors.Is(err, errOtherPrint):
+		return failedProxy
+	case errors.Is(err, errTooOld):
+		return failedOld
+	}
+	return err.Error()
+}
+
+func (b *mcpBridge) signInFailed(failure, again string) error {
+	switch failure {
+	case failedProxy:
+		return fmt.Errorf("%w. Ask the person: %s If there is one, run: %s --behind-proxy", errOtherPrint, proxyQuestion, again)
+	case failedOld:
+		return fmt.Errorf("%w. Ask the person to %s", errTooOld, keyWay(b.base))
+	}
+	return fmt.Errorf("%s. To try again, run: %s", failure, again)
+}
+
+// failedBefore tells once why the last sign-in in the background failed.
+func (b *mcpBridge) failedBefore(ctx context.Context, again string) error {
+	kept, err := b.load()
+	if err != nil || kept.Failed == "" {
+		return err
+	}
+	if err := b.update(ctx, func(c *mcpConnection) error { c.Failed = ""; return nil }); err != nil {
+		return err
+	}
+	if kept.Failed == failedProxy && b.behindProxy {
+		return nil
+	}
+	return b.signInFailed(kept.Failed, again)
+}
+
+func (o *mcpOptions) childArgs(args []string, client string) []string {
+	child := append([]string{"mcp", "connect"}, args...)
+	child = append(child, "--client", client)
+	if o.caFile != "" {
+		child = append(child, "--ca", o.caFile)
+	}
+	if o.fingerprint != "" {
+		child = append(child, "--fingerprint", o.fingerprint)
+	}
+	return child
+}
+
+type signInCommandKey struct{}
+
+// signInBeside starts this command again as a process of its own, which outlives this one and
+// waits for the browser, and returns what it says before it lets go of its output.
+func signInBeside(ctx context.Context, args []string) (string, error) {
+	var child *exec.Cmd
+	if build, ok := ctx.Value(signInCommandKey{}).(func([]string) *exec.Cmd); ok {
+		child = build(args)
+	} else {
+		self, err := os.Executable()
+		if err != nil {
+			return "", fmt.Errorf("starting the sign-in: %w", err)
+		}
+		child = exec.CommandContext(context.WithoutCancel(ctx), self, args...) //nolint:gosec // this program itself
+	}
+	read, write, err := os.Pipe()
+	if err != nil {
+		return "", fmt.Errorf("starting the sign-in: %w", err)
+	}
+	defer func() { _ = read.Close() }()
+	child.Env = append(child.Environ(), signInEnv+"=1")
+	child.Stdout, child.Stderr = write, write
+	detach(child)
+	err = child.Start()
+	_ = write.Close()
+	if err != nil {
+		return "", fmt.Errorf("starting the sign-in: %w", err)
+	}
+	said, err := io.ReadAll(read)
+	if err == nil && strings.Contains(string(said), authorizePath) {
+		_ = child.Process.Release()
+		return string(said), nil
+	}
+	_ = child.Wait()
+	return "", fmt.Errorf("starting the sign-in: %s", strings.TrimSpace(string(said)))
+}
+
+// letGo closes the pipes to the process that started this one, which waits for that.
+func (b *mcpBridge) letGo(cmd *cobra.Command) error {
+	null, err := os.OpenFile(os.DevNull, os.O_WRONLY, 0)
+	if err != nil {
+		return fmt.Errorf("letting go of the output: %w", err)
+	}
+	out, errs := os.Stdout, os.Stderr
+	os.Stdout, os.Stderr = null, null
+	cmd.SetOut(null)
+	cmd.SetErr(null)
+	b.mu.Lock()
+	b.out, b.errs = null, null
+	b.mu.Unlock()
+	_, _ = out.Close(), errs.Close()
+	return nil
 }

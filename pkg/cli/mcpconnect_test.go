@@ -13,7 +13,11 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"os/exec"
 	"path/filepath"
+	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -34,6 +38,10 @@ type fakeAppliance struct {
 	access, challenge   string
 	tokens, refreshes   int
 	bearers, proofPosts []string
+	// down answers as while the appliance restarts, cut drops the connection of a call, and a
+	// refresh waits for hold, which asked announces.
+	down, cut   bool
+	hold, asked chan struct{}
 }
 
 func newFakeAppliance(t *testing.T) *fakeAppliance {
@@ -73,7 +81,18 @@ func (f *fakeAppliance) replace() string {
 func (f *fakeAppliance) serve(w http.ResponseWriter, r *http.Request) {
 	body, _ := io.ReadAll(r.Body)
 	f.mu.Lock()
+	hold, asked := f.hold, f.asked
+	f.mu.Unlock()
+	if hold != nil && strings.Contains(string(body), "grant_type=refresh_token") {
+		close(asked)
+		<-hold
+	}
+	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.down {
+		w.WriteHeader(http.StatusServiceUnavailable)
+		return
+	}
 	if h := r.Header.Get("Authorization"); h != "" {
 		f.bearers = append(f.bearers, h)
 	}
@@ -114,11 +133,21 @@ func (f *fakeAppliance) serve(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(http.StatusUnauthorized)
 			return
 		}
-		if strings.Contains(string(body), mcpToolsList) {
-			mcpJSON(w, http.StatusOK, `{"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"list_clusters"}]}}`)
-			return
+		if f.cut && strings.Contains(string(body), mcpToolsCall) {
+			panic(http.ErrAbortHandler)
 		}
-		mcpJSON(w, http.StatusOK, `{"jsonrpc":"2.0","id":1,"result":{"content":[{"type":"text","text":"two clusters"}]}}`)
+		var ask mcpMessage
+		_ = json.Unmarshal(body, &ask)
+		answer := `"error":{"code":-32601,"message":"Method not found"}`
+		switch ask.Method {
+		case mcpToolsList:
+			answer = `"result":{"tools":[{"name":"list_clusters"}]}`
+		case mcpToolsCall:
+			answer = `"result":{"content":[{"type":"text","text":"two clusters"}]}`
+		case mcpPing:
+			answer = `"result":{}`
+		}
+		mcpJSON(w, http.StatusOK, `{"jsonrpc":"2.0","id":`+string(ask.ID)+`,`+answer+`}`)
 	default:
 		w.WriteHeader(http.StatusOK)
 	}
@@ -333,5 +362,279 @@ func TestMCPConnectToolSignsInFromTheChat(t *testing.T) {
 	run.send(mcpListCall)
 	for got := run.next(); !strings.Contains(got, "list_clusters"); got = run.next() {
 		t.Log(got)
+	}
+}
+
+// valid fails on a line of stdout that is no JSON-RPC message.
+func valid(t *testing.T, line string) {
+	t.Helper()
+	var m map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(line), &m); err != nil {
+		t.Fatalf("not JSON: %q: %v", line, err)
+	}
+	_, method := m["method"]
+	_, result := m["result"]
+	_, fault := m["error"]
+	_, id := m["id"]
+	if string(m["jsonrpc"]) != `"2.0"` || (method && (result || fault)) || (!method && (!id || result == fault)) {
+		t.Fatalf("not a JSON-RPC message: %q", line)
+	}
+}
+
+// answerTo reads stdout up to a line that holds want, and checks every line on the way.
+func (r *mcpRun) answerTo(line, want string) string {
+	r.t.Helper()
+	if line != "" {
+		r.send(line)
+	}
+	for {
+		got := r.next()
+		valid(r.t, got)
+		if strings.Contains(got, want) {
+			return got
+		}
+	}
+}
+
+func signedIn(t *testing.T, f *fakeAppliance) (context.Context, string) {
+	t.Helper()
+	loginFile := filepath.Join(t.TempDir(), "login.json")
+	ctx := connectContext(t, loginFile, f.person(f.served))
+	if _, err := runConnect(ctx, t, f.srv.URL, "--fingerprint", f.served()); err != nil {
+		t.Fatal(err)
+	}
+	return ctx, loginFile
+}
+
+func kept(f *fakeAppliance, loginFile, client string) *mcpBridge {
+	return &mcpBridge{store: filepath.Join(filepath.Dir(loginFile), "assistants.json"), base: f.srv.URL, client: client}
+}
+
+func TestMCPPrintsOnlyValidMessages(t *testing.T) {
+	t.Parallel()
+	f := newFakeAppliance(t)
+	ctx := connectContext(t, filepath.Join(t.TempDir(), "login.json"), f.person(f.served))
+	run := startMCPIn(ctx, t, f.srv.URL, "--fingerprint", f.served())
+	probes := func(handshake string) {
+		run.answerTo(`{"jsonrpc":"2.0","id":10,"method":"`+mcpInitialize+`","params":{"protocolVersion":"2025-11-25"}}`, handshake)
+		for id, method := range []string{"server/discover", "resources/list", "prompts/list", "no/such_method"} {
+			n := strconv.Itoa(20 + id)
+			got := run.answerTo(`{"jsonrpc":"2.0","id":`+n+`,"method":"`+method+`"}`, `"id":`+n)
+			if !strings.Contains(got, "-32601") {
+				t.Errorf("%s: %s", method, got)
+			}
+		}
+		run.answerTo(`{"jsonrpc":"2.0","id":30,"method":"ping"}`, `"id":30`)
+	}
+	probes(`"listChanged":true`)
+	run.answerTo(mcpListCall, `"name":"connect"`)
+	run.answerTo(connectCall(""), "/oauth/authorize?")
+	run.answerTo("", "notifications/tools/list_changed")
+	run.answerTo(mcpListCall, "list_clusters")
+	probes(`"listChanged":true`)
+}
+
+func TestMCPNamesTheKeyWayForAnOldRelease(t *testing.T) {
+	t.Parallel()
+	f := newFakeAppliance(t)
+	ctx := connectContext(t, filepath.Join(t.TempDir(), "login.json"), f.person(func() string { return "" }))
+	for _, extra := range [][]string{nil, {"--behind-proxy"}} {
+		_, err := runConnect(ctx, t, append([]string{f.srv.URL, "--fingerprint", f.served()}, extra...)...)
+		if err == nil || !strings.Contains(err.Error(), "too old") || !strings.Contains(err.Error(), "--key-file") ||
+			strings.Contains(err.Error(), "behind") || f.tokens != 0 {
+			t.Errorf("%v: %v, %d tokens", extra, err, f.tokens)
+		}
+	}
+	run := startMCPIn(ctx, t, f.srv.URL, "--fingerprint", f.served())
+	run.send(connectCall(""))
+	got := run.next()
+	for deadline := time.Now().Add(mcpTestWait); !strings.Contains(got, "too old") && time.Now().Before(deadline); got = run.next() {
+		time.Sleep(20 * time.Millisecond)
+		run.send(connectCall(""))
+	}
+	if !strings.Contains(got, "--key-file") || strings.Contains(got, "behind_proxy") {
+		t.Errorf("in the chat: %s", got)
+	}
+}
+
+func TestMCPStoresARefreshWhateverHappensToItsCall(t *testing.T) {
+	t.Parallel()
+	f := newFakeAppliance(t)
+	_, loginFile := signedIn(t, f)
+	b := kept(f, loginFile, defaultAssistant)
+	if err := b.update(t.Context(), func(c *mcpConnection) error { c.Expires = time.Now(); return nil }); err != nil {
+		t.Fatal(err)
+	}
+	hold := make(chan struct{})
+	f.mu.Lock()
+	f.hold, f.asked = hold, make(chan struct{})
+	f.mu.Unlock()
+	run := startMCP(t, loginFile, f.srv.URL)
+	run.send(toolCall)
+	<-f.asked
+	run.send(`{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":1}}`)
+	run.answerTo(`{"jsonrpc":"2.0","id":2,"method":"ping"}`, `"id":2`)
+	close(hold)
+	if err := run.end(); err != nil {
+		t.Fatal(err)
+	}
+	c, err := b.load()
+	if err != nil || f.refreshes != 1 || c.Access != f.access || time.Until(c.Expires) < time.Minute {
+		t.Errorf("%+v, %d refreshes, %v", c, f.refreshes, err)
+	}
+}
+
+func TestMCPOutlivesARestartOfTheAppliance(t *testing.T) {
+	t.Parallel()
+	f := newFakeAppliance(t)
+	_, loginFile := signedIn(t, f)
+	down := func(is bool) {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		f.down = is
+	}
+	down(true)
+	run := startMCP(t, loginFile, f.srv.URL)
+	run.answerTo(`{"jsonrpc":"2.0","id":0,"method":"`+mcpInitialize+`","params":{}}`, `"protocolVersion"`)
+	if got := run.answerTo(mcpListCall, `"id":1`); !strings.Contains(got, `"name":"connect"`) {
+		t.Errorf("tools while away: %s", got)
+	}
+	if got := run.answerTo(toolCall, `"id":1`); !strings.Contains(got, "Nothing was changed") {
+		t.Errorf("a call while away: %s", got)
+	}
+	down(false)
+	run.answerTo("", "notifications/tools/list_changed")
+	run.answerTo(mcpListCall, "list_clusters")
+}
+
+func TestMCPSaysALostChangeMayHaveRun(t *testing.T) {
+	t.Parallel()
+	f := newFakeAppliance(t)
+	_, loginFile := signedIn(t, f)
+	f.mu.Lock()
+	f.cut = true
+	f.mu.Unlock()
+	run := startMCP(t, loginFile, f.srv.URL)
+	if got := run.answerTo(toolCall, `"id":1`); !strings.Contains(got, "may have run") || !strings.Contains(got, "read the state") {
+		t.Errorf("%s", got)
+	}
+}
+
+func TestMCPGivesTheLinkWhileTheBrowserStillOpens(t *testing.T) {
+	t.Parallel()
+	f := newFakeAppliance(t)
+	stuck := make(chan struct{})
+	t.Cleanup(func() { close(stuck) })
+	ctx := connectContext(t, filepath.Join(t.TempDir(), "login.json"), func(string) error { <-stuck; return nil })
+	run := startMCPIn(ctx, t, f.srv.URL, "--fingerprint", f.served())
+	got := run.answerTo(connectCall(""), `"id":1`)
+	if !strings.Contains(got, "/oauth/authorize?") || !strings.Contains(got, "--key-file") {
+		t.Errorf("%s", got)
+	}
+}
+
+const signInProcess = "KUBEHENGE_TEST_SIGNIN"
+
+// TestMCPSignInProcess is the process kubehenge mcp connect leaves behind, started by the test below.
+func TestMCPSignInProcess(t *testing.T) {
+	t.Parallel()
+	spec := os.Getenv(signInProcess)
+	if spec == "" {
+		t.Skip("run by TestMCPConnectReturnsAtOnceForAnAssistant")
+	}
+	var args []string
+	if err := json.Unmarshal([]byte(spec), &args); err != nil {
+		t.Fatal(err)
+	}
+	ctx := connectContext(t, args[0], func(string) error { return nil })
+	root := NewRoot()
+	root.SetArgs(args[1:])
+	if err := Execute(ctx, root); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestMCPConnectReturnsAtOnceForAnAssistant(t *testing.T) {
+	t.Parallel()
+	f := newFakeAppliance(t)
+	loginFile := filepath.Join(t.TempDir(), "login.json")
+	ctx := context.WithValue(connectContext(t, loginFile, f.person(f.served)), signInCommandKey{}, func(args []string) *exec.Cmd {
+		spec, err := json.Marshal(append([]string{loginFile}, args...))
+		if err != nil {
+			t.Fatal(err)
+		}
+		child := exec.CommandContext(context.Background(), os.Args[0], "-test.run=^TestMCPSignInProcess$") //nolint:gosec // the test itself
+		child.Env = append(os.Environ(), signInProcess+"="+string(spec))
+		return child
+	})
+	connect := func(client string) (string, error) {
+		read, write, err := os.Pipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		root := NewRoot() //nolint:contextcheck // NewRoot takes no context, Execute does
+		root.SetOut(write)
+		root.SetErr(io.Discard)
+		root.SetArgs([]string{"mcp", "connect", f.srv.URL, "--client", client, "--fingerprint", f.served()})
+		said := make(chan string, 1)
+		go func() {
+			raw, _ := io.ReadAll(read)
+			_ = read.Close()
+			said <- string(raw)
+		}()
+		err = Execute(ctx, root)
+		_ = write.Close()
+		return <-said, err
+	}
+	signIn := func(client string, fingerprint func() string, done func(mcpConnection) bool) {
+		out, err := connect(client)
+		link := regexp.MustCompile(`https://\S+/oauth/authorize\?\S+`).FindString(out)
+		if err != nil || link == "" || !strings.Contains(out, "in the background") || !strings.Contains(out, "--key-file") {
+			t.Fatalf("%v: %s", err, out)
+		}
+		if err := f.person(fingerprint)(link); err != nil {
+			t.Fatal(err)
+		}
+		for deadline := time.Now().Add(mcpTestWait); ; time.Sleep(20 * time.Millisecond) {
+			c, err := kept(f, loginFile, client).load()
+			if err == nil && done(c) {
+				return
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("the sign-in did not finish: %+v %v", c, err)
+			}
+		}
+	}
+	signIn("Test", f.served, func(c mcpConnection) bool { return c.Access != "" })
+	if out, err := connect("Test"); err != nil || !strings.Contains(out, "Connected.") || strings.Contains(out, authorizePath) {
+		t.Errorf("the next run: %v: %s", err, out)
+	}
+	signIn("Old", func() string { return "" }, func(c mcpConnection) bool { return c.Failed != "" })
+	if _, err := connect("Old"); err == nil || !strings.Contains(err.Error(), "too old") || !strings.Contains(err.Error(), "--key-file") {
+		t.Errorf("after a sign-in that failed: %v", err)
+	}
+}
+
+func TestMCPAsksWithTheCausesAndSavesTheAnswer(t *testing.T) {
+	t.Parallel()
+	f := newFakeAppliance(t)
+	ctx, loginFile := signedIn(t, f)
+	replaced := f.replace()
+	f.mu.Lock()
+	f.own = signedBy(t, nil, time.Now(), time.Now().Add(time.Hour))
+	f.mu.Unlock()
+	_, err := runConnect(ctx, t, f.srv.URL)
+	for _, want := range []string{"reinstall", "renewal", "saved sign-in will be used", "The answer is saved"} {
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("no %q: %v", want, err)
+		}
+	}
+	if err != nil && strings.Contains(err.Error(), "this connection only") {
+		t.Error(err)
+	}
+	out, err := runConnect(ctx, t, f.srv.URL, "--fingerprint", replaced)
+	c, loadErr := kept(f, loginFile, defaultAssistant).load()
+	if err != nil || loadErr != nil || !strings.Contains(out, "Connected.") || c.Pin != replaced || f.tokens != 1 {
+		t.Errorf("%v %v: %q, pin %s, %d sign-ins", err, loadErr, out, c.Pin, f.tokens)
 	}
 }

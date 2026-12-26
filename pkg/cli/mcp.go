@@ -12,10 +12,12 @@ import (
 	"io"
 	"mime"
 	"net/http"
+	"net/http/httptrace"
 	"net/url"
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"github.com/spf13/cobra"
 
@@ -28,17 +30,28 @@ const (
 	// mcpFault is a code of the range JSON-RPC leaves to implementations.
 	mcpFault         = -32000
 	mcpVersionHeader = "Mcp-Protocol-Version"
-	mcpSessionHeader = "Mcp-Session-Id"
 	mcpInitialize    = "initialize" //nolint:misspell // MCP's method name
+	// lastHandshake is the newest revision that opens with a handshake.
+	lastHandshake = "2025-11-25"
 )
 
 const (
 	jsonRPC      = "2.0"
 	mcpToolsCall = "tools/call"
 	mcpToolsList = "tools/list"
+	mcpDiscover  = "server/discover"
+	mcpPing      = "ping"
+	mcpMessageIs = "message"
+	jsonRPCKey   = "jsonrpc"
 	mcpTools     = "tools"
 	mcpText      = "text"
 	codeParam    = "code"
+)
+
+// What follows the cause of a call the appliance did not answer.
+const (
+	lostAnswer = ". The answer was lost, so this may have run: if it changes something, read the state before asking again"
+	notSent    = ". Nothing was changed: try again shortly"
 )
 
 var errMessageTooLarge = errors.New("the appliance's message is over 64 MiB")
@@ -153,10 +166,10 @@ type mcpBridge struct {
 	mu        sync.Mutex
 	out, errs io.Writer
 	inFlight  map[any]context.CancelFunc
-	// version and session are what the handshake agreed, in the revisions that have one.
-	version, session  string
+	// version is what the handshake agreed, in the revisions that have one.
+	version           string
 	pin, seen, notice string
-	offline           bool
+	offline, watching bool
 
 	base, client, fingerprint, store string
 	life                             context.Context //nolint:containedctx // the browser sign-in outlives the call that starts it
@@ -361,28 +374,47 @@ func (b *mcpBridge) cancel(key any) bool {
 }
 
 func (b *mcpBridge) deliver(ctx context.Context, line []byte, m *mcpMessage) error {
-	if m.Method == mcpToolsCall && m.Params.Name == connectTool && m.isRequest() {
-		var args connectArgs
-		if len(m.Params.Arguments) > 0 {
-			if err := json.Unmarshal(m.Params.Arguments, &args); err != nil {
-				return fmt.Errorf("connect: trust and behind_proxy are text: %w", err)
-			}
+	if m.isRequest() {
+		switch {
+		case m.Method == mcpToolsCall && m.Params.Name == connectTool:
+			return b.callConnect(ctx, m)
+		case m.Method == mcpInitialize:
+			return b.handshake(ctx, m)
+		case m.Method == mcpPing:
+			return b.answer(ctx, m.ID, map[string]any{})
 		}
-		text, err := b.connect(ctx, args)
-		if err != nil {
-			return b.answer(ctx, m.ID, toolText(err.Error(), true))
-		}
-		return b.answer(ctx, m.ID, toolText(text, false))
 	}
+	return b.forward(ctx, line, m)
+}
+
+func (b *mcpBridge) callConnect(ctx context.Context, m *mcpMessage) error {
+	var args connectArgs
+	if len(m.Params.Arguments) > 0 {
+		if err := json.Unmarshal(m.Params.Arguments, &args); err != nil {
+			return fmt.Errorf("connect: trust and behind_proxy are text: %w", err)
+		}
+	}
+	text, err := b.connect(ctx, args)
+	if err != nil {
+		return b.answer(ctx, m.ID, toolText(err.Error(), true))
+	}
+	return b.answer(ctx, m.ID, toolText(text, false))
+}
+
+// forward passes a message to the appliance with this assistant's sign-in.
+func (b *mcpBridge) forward(ctx context.Context, line []byte, m *mcpMessage) error {
 	var token string
 	var res *http.Response
+	var written atomic.Bool
 	send := func(stale string) error {
 		return b.proving(ctx, func() error {
 			var err error
 			if token, err = b.bearer(ctx, stale); err != nil || token == "" {
 				return err
 			}
-			res, err = b.post(ctx, line, m, token) //nolint:bodyclose // closed below, or before the retry
+			written.Store(false)
+			trace := &httptrace.ClientTrace{WroteHeaders: func() { written.Store(true) }}
+			res, err = b.post(httptrace.WithClientTrace(ctx, trace), line, m, token) //nolint:bodyclose // closed below, or before the retry
 			return err
 		})
 	}
@@ -398,19 +430,45 @@ func (b *mcpBridge) deliver(ctx context.Context, line []byte, m *mcpMessage) err
 	case errors.Is(err, errEnded):
 		return b.local(ctx, m, errEnded.Error()+". Call the connect tool to sign in again.")
 	case err != nil:
-		return err
+		after := notSent
+		if written.Load() {
+			after = lostAnswer
+		}
+		return b.away(ctx, m, err, after)
 	case token == "":
 		return b.local(ctx, m, "Kubehenge is not connected yet, so nothing was sent. Call the connect tool.")
 	}
 	defer func() { _ = res.Body.Close() }()
-	b.mu.Lock()
-	offline := b.offline
-	b.offline = false
-	b.mu.Unlock()
-	if offline {
-		b.announce(ctx)
+	if res.StatusCode < http.StatusMultipleChoices {
+		b.online(ctx)
 	}
-	return b.receive(ctx, res, m)
+	err = b.receive(ctx, res, m)
+	gone := res.StatusCode < http.StatusMultipleChoices || res.StatusCode >= http.StatusInternalServerError
+	if err != nil && gone {
+		after := lostAnswer
+		if res.StatusCode == http.StatusServiceUnavailable {
+			after = notSent
+		}
+		return b.away(ctx, m, err, after)
+	}
+	return err
+}
+
+// away answers for an appliance that could not, as while it restarts. A client that gets an
+// error for its handshake or its list of tools takes the server for failed until it is restarted.
+func (b *mcpBridge) away(ctx context.Context, m *mcpMessage, cause error, after string) error {
+	if !m.isRequest() || ctx.Err() != nil {
+		return cause
+	}
+	switch m.Method {
+	case mcpToolsList, mcpDiscover:
+		b.complain(cause)
+		return b.local(ctx, m, "")
+	case mcpToolsCall:
+		b.complain(cause)
+		return b.answer(ctx, m.ID, toolText(cause.Error()+after, true))
+	}
+	return cause
 }
 
 func (b *mcpBridge) post(ctx context.Context, line []byte, m *mcpMessage, token string) (*http.Response, error) {
@@ -432,11 +490,6 @@ func (b *mcpBridge) receive(ctx context.Context, res *http.Response, m *mcpMessa
 	}
 	if !m.isRequest() {
 		return nil
-	}
-	if m.Method == mcpInitialize {
-		b.mu.Lock()
-		b.session = res.Header.Get(mcpSessionHeader)
-		b.mu.Unlock()
 	}
 	switch kind, _, _ := mime.ParseMediaType(res.Header.Get("Content-Type")); kind {
 	case "text/event-stream":
@@ -464,12 +517,8 @@ func (b *mcpBridge) setHeaders(req *http.Request, m *mcpMessage, token string) {
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if m.Method == mcpInitialize || b.version == "" {
-		return
-	}
-	req.Header.Set(mcpVersionHeader, b.version)
-	if b.session != "" {
-		req.Header.Set(mcpSessionHeader, b.session)
+	if b.version != "" {
+		req.Header.Set(mcpVersionHeader, b.version)
 	}
 }
 
@@ -577,7 +626,7 @@ func (e *mcpEvent) add(line []byte, limit int) error {
 }
 
 func (e *mcpEvent) message() []byte {
-	if e.kind != "" && e.kind != "message" {
+	if e.kind != "" && e.kind != mcpMessageIs {
 		return nil
 	}
 	return e.data
@@ -589,7 +638,6 @@ func (b *mcpBridge) relay(ctx context.Context, raw []byte, m *mcpMessage) (bool,
 	var got struct {
 		ID     json.RawMessage `json:"id"`
 		Method string          `json:"method"`
-		Result json.RawMessage `json:"result"`
 	}
 	if err := json.Compact(&line, raw); err != nil {
 		return false, fmt.Errorf("the appliance's message: %w", err)
@@ -598,16 +646,6 @@ func (b *mcpBridge) relay(ctx context.Context, raw []byte, m *mcpMessage) (bool,
 		return false, fmt.Errorf("the appliance's message: %w", err)
 	}
 	answers := got.Method == "" && idKey(got.ID) == idKey(m.ID)
-	if answers && m.Method == mcpInitialize {
-		var agreed struct {
-			ProtocolVersion string `json:"protocolVersion"`
-		}
-		if json.Unmarshal(got.Result, &agreed) == nil {
-			b.mu.Lock()
-			b.version = agreed.ProtocolVersion
-			b.mu.Unlock()
-		}
-	}
 	message := line.Bytes()
 	if answers {
 		message = b.amend(message, m)
@@ -639,7 +677,7 @@ func (b *mcpBridge) fail(ctx context.Context, m *mcpMessage, fault error) {
 	if !m.isRequest() {
 		return
 	}
-	detail, err := json.Marshal(map[string]any{codeParam: mcpFault, "message": fault.Error()})
+	detail, err := json.Marshal(map[string]any{codeParam: mcpFault, mcpMessageIs: fault.Error()})
 	if err != nil {
 		b.complain(err)
 		return
