@@ -153,6 +153,12 @@ var Actions = []Action{
 		Description: "Withdraws a request of yours that still waits.",
 	},
 	{
+		Name: ActionChangeAccess, Category: Read, Effect: Changes,
+		Title:       "Change access",
+		Description: "Asks to change a right, a read-only mark or an API token. A person approves.",
+		Routes:      accessRoutes,
+	},
+	{
 		Name: "report_problem", Category: Read, Effect: Reads,
 		Title:       "Report a problem",
 		Description: "Gives a prefilled bug report for the person to check and file.",

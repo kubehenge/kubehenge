@@ -69,41 +69,58 @@ func (s *Server) AskChange(ctx context.Context, grantID, action string, args *as
 	if err != nil {
 		return none, err //nolint:wrapcheck // the store's own words
 	}
-	rep, err := assist.ReplayOf(action, args)
-	if err != nil {
-		return none, err //nolint:wrapcheck // the replay's own words
-	}
-	canonical, err := args.Canonical()
-	if err != nil {
-		return none, err //nolint:wrapcheck // the replay's own words
-	}
 	u, err := s.grantUser(ctx, store, grant)
 	if err != nil {
 		return none, err
+	}
+	args.Grant = ""
+	if action == assist.ActionChangeAccess {
+		args.Grant = grant.ID
+	}
+	if err = instead(ctx, u, action, args); err != nil {
+		return none, err
+	}
+	if err = s.settle(ctx, u, action, args); err != nil {
+		return none, err
+	}
+	rep, err := assist.ReplayOf(action, args)
+	if err != nil {
+		return none, err //nolint:wrapcheck // the replay's own words
 	}
 	p, secrets, no := s.previewReplay(ctx, u, action, &rep)
 	if no != nil {
 		return none, errors.New(no.Message)
 	}
-	d := s.decide(ctx, u, grant, action, p, secrets)
+	d := s.decide(ctx, u, grant, action, p, secrets, args.Answers)
 	if d.Verdict == assist.Refuse {
+		if d.Code == assist.CodeReadOnly || d.Code == assist.CodeSwitchOff {
+			return none, allowQuestion(action, d)
+		}
 		return none, errors.New(d.Reason)
+	}
+	if err = s.consequences(ctx, u, action, args, p); err != nil {
+		return none, err
+	}
+	canonical, err := args.Canonical()
+	if err != nil {
+		return none, err //nolint:wrapcheck // the replay's own words
 	}
 	digest, raw, err := p.digest()
 	if err != nil {
 		return none, err
 	}
-	q, added, err := store.Submit(ctx, &assist.Request{
+	wanted := &assist.Request{
 		Grant: grant.ID, Action: action, Args: canonical, Reason: reason, Clusters: p.clusters(),
-		Preview: raw, Digest: digest, Secrets: secrets, State: stage(d.Verdict),
-	})
+		Preview: raw, Digest: digest, Secrets: secrets, State: stage(d.Verdict), Answers: args.Answers,
+	}
+	q, added, err := store.Submit(ctx, wanted)
 	switch {
 	case err != nil:
 		if added {
 			_, finished := store.Finish(ctx, q.ID, assist.Failed, err.Error())
 			err = errors.Join(err, finished)
 		}
-		return none, err
+		return none, notTaken(ctx, store, wanted, err)
 	case !added:
 		return q, nil
 	case q.State == assist.Waiting:
@@ -216,10 +233,12 @@ func (s *Server) kubeUser(ctx context.Context, u user) (user, error) {
 }
 
 // decide reads the read-only marks and asks the policy.
-func (s *Server) decide(ctx context.Context, u user, g *assist.Grant, action string, p *preview, secrets []string) assist.Decision {
+func (s *Server) decide(ctx context.Context, u user, g *assist.Grant, action string, p *preview, secrets []string, answers map[string]string) assist.Decision {
 	clusters := p.clusters()
 	facts := &assist.Facts{Loses: !p.oneWorker && len(p.Lost) > 0, NeedsSecret: len(secrets) > 0, Clusters: clusters}
-	if i := slices.IndexFunc(p.Warnings, func(w previewWarning) bool { return w.Stops }); i >= 0 {
+	if i := slices.IndexFunc(p.Warnings, func(w previewWarning) bool {
+		return w.Stops && (w.Code != warnFindings || answers["findings"] != "accept")
+	}); i >= 0 {
 		facts.Warning = p.Warnings[i].Text
 	}
 	forbidden := s.noAllowed(ctx)
@@ -310,7 +329,7 @@ func (s *Server) act(ctx context.Context, store *assist.Store, q *assist.Request
 		return closed(store.Finish(ctx, q.ID, state, outcome))
 	}
 	kept, err := closed(store.Postpone(ctx, q.ID, later))
-	if err == nil && !approved && kept.State == assist.Waiting && kept.By == "" {
+	if err == nil && (!approved || later.Backup != nil) && kept.State == assist.Waiting && kept.By == "" {
 		s.tellWaiting(&kept)
 	}
 	return kept, err
@@ -348,7 +367,7 @@ func (s *Server) perform(ctx context.Context, store *assist.Store, q *assist.Req
 	if err != nil {
 		return assist.Cancelled, err.Error(), nil
 	}
-	switch d := s.decide(ctx, u, grant, q.Action, p, secrets); {
+	switch d := s.decide(ctx, u, grant, q.Action, p, secrets, answersOf(q)); {
 	case d.Verdict == assist.Refuse:
 		return assist.Cancelled, d.Reason, nil
 	case !approved && d.Verdict != assist.Run && (q.RunsAt.IsZero() || d.Verdict != assist.Delay):
@@ -358,9 +377,21 @@ func (s *Server) perform(ctx context.Context, store *assist.Store, q *assist.Req
 		s.Log.InfoContext(ctx, "assistant's change has notes", "user", q.Person, "assistant", q.Assistant,
 			"action", q.Action, "cluster", strings.Join(q.Clusters, ", "), "notes", notes)
 	}
-	state, outcome := s.dispatch(ctx, u, &rep, p.generation)
+	if later := s.backupGate(ctx, u, q, &rep, approved); later != nil {
+		return assist.Waiting, "", later
+	}
+	if len(q.Secrets) > 0 {
+		if err := s.storeSecrets(ctx, u, q, &rep); err != nil {
+			return assist.Waiting, "", &assist.Later{Why: err.Error()}
+		}
+	}
+	state, outcome, answer := s.dispatch(ctx, u, &rep, p.generation)
 	if state == assist.Failed && due && clusterBusy(ctx, u, q.Clusters) {
 		return assist.Waiting, "", busy
+	}
+	var token createdAPIToken
+	if state == assist.Done && rep.Method == http.MethodPost && rep.Path == "/api/tokens" && json.Unmarshal(answer, &token) == nil {
+		s.minted.Store(q.ID, token.ID+"="+token.Secret)
 	}
 	return state, outcome, nil
 }
@@ -431,21 +462,22 @@ func (a *answer) refusal() string {
 }
 
 // dispatch runs the request. A failure that leaves open whether it happened is unknown.
-func (s *Server) dispatch(ctx context.Context, u user, rep *assist.Replay, generation int64) (assist.RequestState, string) {
+func (s *Server) dispatch(ctx context.Context, u user, rep *assist.Replay, generation int64) (assist.RequestState, string, []byte) {
 	if s.demo != nil {
-		return s.dispatchDemo(ctx, u, rep, generation)
+		state, outcome := s.dispatchDemo(ctx, u, rep, generation)
+		return state, outcome, nil
 	}
 	a, err := s.serve(ctx, u, rep, generation)
 	if err != nil {
-		return assist.Failed, err.Error()
+		return assist.Failed, err.Error(), nil
 	}
 	switch {
 	case a.status < http.StatusBadRequest:
-		return assist.Done, ""
+		return assist.Done, "", a.body.Bytes()
 	case a.status >= http.StatusInternalServerError || ctx.Err() != nil:
-		return assist.Unknown, a.refusal()
+		return assist.Unknown, a.refusal(), nil
 	}
-	return assist.Failed, a.refusal()
+	return assist.Failed, a.refusal(), nil
 }
 
 // readSettings reads a replayed body as the route's own handler does.
@@ -468,6 +500,10 @@ type applianceVersion struct {
 // previewReplay runs the preview of the route a call replays, and names the secrets a person has to
 // enter for it.
 func (s *Server) previewReplay(ctx context.Context, u user, action string, rep *assist.Replay) (*preview, []string, *previewRefusal) {
+	if action == assist.ActionChangeAccess {
+		p, no := s.accessPreview(ctx, u, rep)
+		return p, nil, no
+	}
 	key := client.ObjectKey{Namespace: rep.Values["namespace"], Name: rep.Values["name"]}
 	if u.kube == nil && (key.Namespace != "" || rep.Route == "POST /api/clusters") {
 		return nil, nil, &previewRefusal{Status: http.StatusServiceUnavailable, Message: "the management cluster is not set up yet"}
@@ -661,11 +697,11 @@ func (p *preview) classified(changes []assist.Change, action string) ([]string, 
 			p.note(warnGuardWeaker, c.Field+" is weaker")
 		}
 		if c.Credential {
-			secrets = append(secrets, c.Field)
+			secrets = append(secrets, secretNames(c.Field)...)
 		}
 	}
 	slices.Sort(secrets)
-	return secrets, nil
+	return slices.Compact(secrets), nil
 }
 
 // previewChangeCluster previews a change of a cluster's settings, and refuses one that is another
@@ -732,6 +768,8 @@ type requestView struct {
 	Input []assist.Input `json:"input,omitempty"`
 	// Once is a new API token, answered to the approver this one time and never stored.
 	Once string `json:"once,omitempty"`
+	// CannotApprove is why whoever reads this may not approve it, empty when they may.
+	CannotApprove string `json:"cannotApprove,omitempty"`
 }
 
 func actionTitle(name string) string {
@@ -750,6 +788,31 @@ func (s *Server) viewRequest(q *assist.Request) requestView {
 	}
 	v.Args = nil
 	return v
+}
+
+// viewFor is viewRequest for one reader, with why they may not approve.
+func (s *Server) viewFor(ctx context.Context, u user, q *assist.Request) requestView {
+	v := s.viewRequest(q)
+	if q.State == assist.Waiting && q.By == "" || q.State == assist.Delayed {
+		v.CannotApprove = s.cannotApprove(ctx, u, q)
+	}
+	return v
+}
+
+// cannotApprove is the refusal the change's own checks give u, empty when u has the rights for it.
+func (s *Server) cannotApprove(ctx context.Context, u user, q *assist.Request) string {
+	u, err := s.kubeUser(ctx, u)
+	if err != nil {
+		return ""
+	}
+	rep, err := replayOfRequest(q)
+	if err != nil {
+		return ""
+	}
+	if _, _, no := s.previewReplay(ctx, u, q.Action, &rep); no != nil && no.Status == http.StatusForbidden {
+		return no.Message
+	}
+	return ""
 }
 
 // outcomeOf takes an appliance upgrade's outcome from the updater's report, as the request that
@@ -858,7 +921,7 @@ func (s *Server) listRequests(w http.ResponseWriter, r *http.Request, u user) {
 	slices.Reverse(all)
 	for i := range all {
 		if s.sees(r.Context(), u, &all[i]) {
-			views = append(views, s.viewRequest(&all[i]))
+			views = append(views, s.viewFor(r.Context(), u, &all[i]))
 		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"requests": views})
@@ -876,7 +939,7 @@ func (s *Server) readRequest(w http.ResponseWriter, r *http.Request, u user) {
 			return
 		}
 	}
-	writeJSON(w, http.StatusOK, s.viewRequest(&q))
+	writeJSON(w, http.StatusOK, s.viewFor(r.Context(), u, &q))
 }
 
 type decisionRequest struct {
@@ -908,16 +971,25 @@ func (s *Server) approveRequest(w http.ResponseWriter, r *http.Request, u user) 
 		s.requestError(w, r, assist.ErrNotWaiting)
 	case req.Digest != "" && req.Digest != q.Digest:
 		writeJSON(w, http.StatusOK, v)
-	case len(q.Secrets) > 0:
-		writeError(w, http.StatusConflict, errNeedsSecret.Error())
 	case v.Confirm != "" && req.Confirm != v.Confirm:
 		writeError(w, http.StatusUnprocessableEntity, fmt.Sprintf("confirm with %q", v.Confirm))
 	default:
-		s.approve(w, r, u, store, q.ID, req.Note)
+		if why := s.cannotApprove(r.Context(), u, &q); why != "" {
+			writeError(w, http.StatusForbidden, why+". It waits for someone who may approve it")
+			return
+		}
+		if _, status, problem := credentialsOf(q.Secrets, req.Secrets); problem != "" {
+			writeError(w, status, problem)
+			return
+		}
+		if q.Action == assist.ActionChangeAccess && !s.approvesAccess(w, r, u, &q) || !s.tick(w, r, u, store, &q, req.Answers) {
+			return
+		}
+		s.approve(w, r, u, store, q.ID, req.Note, req.Secrets)
 	}
 }
 
-func (s *Server) approve(w http.ResponseWriter, r *http.Request, u user, store *assist.Store, id, note string) {
+func (s *Server) approve(w http.ResponseWriter, r *http.Request, u user, store *assist.Store, id, note string, secrets map[string]string) {
 	ctx := r.Context()
 	u, err := s.kubeUser(ctx, u)
 	if err != nil {
@@ -934,14 +1006,18 @@ func (s *Server) approve(w http.ResponseWriter, r *http.Request, u user, store *
 		return
 	}
 	s.Log.InfoContext(ctx, "approved an assistant's request", "user", u.ticket.Username, "assistant", q.Assistant, "person", q.Person, "action", q.Action)
-	s.approvers.Store(q.ID, user{session: u.session, ticket: u.ticket})
+	s.approvers.Store(q.ID, approval{u: user{session: u.session, ticket: u.ticket}, secrets: secrets})
 	s.noteAssistant(ctx, &assist.Grant{Person: q.Person, Name: q.Assistant}, "assistant's request approved", "", false,
 		map[string]string{"action": q.Action, "request": q.ID, "approver": u.ticket.Username})
 	if q, err = s.act(ctx, store, &q, u, true); err != nil {
 		s.requestError(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, s.viewRequest(&q))
+	view := s.viewRequest(&q)
+	if token, ok := s.minted.LoadAndDelete(q.ID); ok {
+		view.Once, _ = token.(string)
+	}
+	writeJSON(w, http.StatusOK, view)
 }
 
 // askAgainRequest lets an assistant ask again for what was just refused.

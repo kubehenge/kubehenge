@@ -28,6 +28,8 @@ type Args struct {
 	Step string `json:"step,omitempty"`
 	// Body holds the settings of the change.
 	Body json.RawMessage `json:"body,omitempty"`
+	// Grant is the asking assistant's, which the server sets for change_access.
+	Grant string `json:"grant,omitempty"`
 	// Answers are the person's answers, by the name after "answers.".
 	Answers map[string]string `json:"answers,omitempty"`
 }
@@ -167,7 +169,7 @@ func (a *Args) variant(action string) string {
 
 // ReplayRoutes are the routes an assistant can ask for.
 func ReplayRoutes() []string {
-	routes := make([]string, 0, len(replays))
+	routes := slices.Clone(accessRoutes)
 	for _, r := range replays {
 		routes = append(routes, r.method+" "+r.pattern)
 	}
@@ -177,6 +179,9 @@ func ReplayRoutes() []string {
 
 // ReplayOf is the request a call of the action stands for.
 func ReplayOf(action string, a *Args) (Replay, error) {
+	if action == ActionChangeAccess {
+		return accessReplay(a)
+	}
 	r, ok := replays[a.variant(action)]
 	if !ok {
 		return Replay{}, ErrNoReplay

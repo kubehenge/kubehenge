@@ -212,6 +212,12 @@ func (s *Store) load(ctx context.Context) error {
 	return nil
 }
 
+// Resumes says whether an approval holds over a restart. The assistant's person approved it, so
+// their token carries it on, and it needs no secret or browser sign-in.
+func (r *Request) Resumes() bool {
+	return r.By != "" && r.By == r.Person && len(r.Secrets) == 0 && r.Action != ActionChangeAccess
+}
+
 // runsStored says whether next starts a change that was stored as waiting.
 func (c *contents) runsStored(next *contents) bool {
 	return slices.ContainsFunc(next.Requests, func(r *Request) bool {
@@ -253,6 +259,10 @@ func (s *Store) readAndCheck(ctx context.Context) error {
 		case Acting:
 			r.end(Unknown, cutOff, s.now())
 		case Delayed:
+			// One that was to run at once only waits for its backup.
+			if !r.Loses {
+				continue
+			}
 			r.RunsAt = s.now().Add(LossDelay)
 			if s.began == nil {
 				s.began = map[string]time.Time{}
@@ -260,8 +270,7 @@ func (s *Store) readAndCheck(ctx context.Context) error {
 			s.began[r.ID] = s.now()
 			s.restarted = append(s.restarted, r.ID)
 		case Waiting:
-			// The approver's sign-in does not outlast the process.
-			if r.By == "" {
+			if r.By == "" || r.Resumes() {
 				continue
 			}
 			r.By, r.Note, r.Held = "", "", "the interface restarted: approve again"

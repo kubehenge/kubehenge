@@ -36,8 +36,6 @@ const (
 	CodeUnreadableCall Code = "unreadable"
 )
 
-const deleteCluster = "delete_cluster"
-
 // ReadOnlyAnnotation marks a Cluster that assistants only read.
 const ReadOnlyAnnotation = "kubehenge.dev/assistants-read-only"
 
@@ -122,6 +120,9 @@ func Decide(c *Call) Decision {
 	if !ok {
 		return refuse(CodeUnknownAction, "Unknown action")
 	}
+	if a.Name == ActionChangeAccess {
+		return wait(CodeNeedsApproval, "Needs approval")
+	}
 	if !a.Switch {
 		return Decision{Run, CodeAllowed, "Always on"}
 	}
@@ -173,8 +174,7 @@ func decideAllowed(c *Call, a *Action) Decision {
 		return Decision{Run, CodeAllowed, "Allowed"}
 	case c.Grant.Loss == LossAsk:
 		return wait(CodeNeedsApproval, "Needs approval")
-	// A deletion keeps its wait, in which its backup is taken.
-	case c.Grant.Loss == LossNow && a.Name != deleteCluster:
+	case c.Grant.Loss == LossNow:
 		return Decision{Run, CodeAllowed, "Allowed"}
 	}
 	return Decision{Delay, CodeDelayed, "Waits 15 minutes"}

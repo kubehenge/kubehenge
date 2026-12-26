@@ -15,3 +15,12 @@ type Question struct {
 }
 
 func (q *Question) Error() string { return q.Question }
+
+// The answers the server itself reads.
+const (
+	AnswerBackup     = "backup"
+	AnswerLastBackup = "last_backup"
+	AnswerAskedAgain = "asked_again"
+	BackupTakeFirst  = "take_first"
+	BackUpFirst      = "back_up_first"
+)
