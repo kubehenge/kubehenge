@@ -517,7 +517,7 @@ func (s *Server) endAssistant(w http.ResponseWriter, r *http.Request, u user) {
 }
 
 // owners reports whether the grant is the user's own, freshly signed in, and answers when not.
-func (s *Server) owners(w http.ResponseWriter, u user, g *assist.Grant) bool {
+func owners(w http.ResponseWriter, u user, g *assist.Grant) bool {
 	if g.Person != person(u) {
 		writeError(w, http.StatusForbidden, "Only its owner can do that")
 		return false
@@ -547,7 +547,7 @@ func (s *Server) setAssistantStopped(w http.ResponseWriter, r *http.Request, u u
 		return
 	}
 	g, ok := s.reachable(w, r, u)
-	if !ok || !req.Stopped && !s.owners(w, u, g) {
+	if !ok || !req.Stopped && !owners(w, u, g) {
 		return
 	}
 	ctx := r.Context()
@@ -577,7 +577,7 @@ func (s *Server) setAssistantEnds(w http.ResponseWriter, r *http.Request, u user
 		return
 	}
 	later := !g.Ends.IsZero() && (req.Ends.IsZero() || req.Ends.After(g.Ends))
-	if later && !s.owners(w, u, g) {
+	if later && !owners(w, u, g) {
 		return
 	}
 	if err := s.grants.SetEnds(r.Context(), g.ID, req.Ends); !s.stands(r.Context(), err) {
@@ -589,7 +589,7 @@ func (s *Server) setAssistantEnds(w http.ResponseWriter, r *http.Request, u user
 
 func (s *Server) newAssistantKey(w http.ResponseWriter, r *http.Request, u user) {
 	g, ok := s.reachable(w, r, u)
-	if !ok || !s.owners(w, u, g) {
+	if !ok || !owners(w, u, g) {
 		return
 	}
 	key, err := s.grants.NewKey(r.Context(), g.ID)
