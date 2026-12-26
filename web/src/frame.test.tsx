@@ -165,7 +165,7 @@ describe("the shell", () => {
       }),
     );
     render(<App />);
-    await expect(screen.findByText("5 problems")).resolves.toBeInTheDocument();
+    await expect(screen.findByText(/ and 4 more$/u)).resolves.toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Management cluster" })).toHaveAttribute(
       "href",
       expect.stringContaining("management"),

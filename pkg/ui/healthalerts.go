@@ -107,7 +107,8 @@ func alertsSection(wl *workloadRead, a *attention) section[alertView] {
 	if len(s.Items) > alertsShown {
 		s.Items, s.Truncated = s.Items[:alertsShown], true
 	}
-	for _, v := range s.Items {
+	for i := range s.Items {
+		v := &s.Items[i]
 		if v.Silenced {
 			continue
 		}
@@ -123,7 +124,7 @@ func alertsSection(wl *workloadRead, a *attention) section[alertView] {
 }
 
 // fold puts an alert that names a listed pod into that pod's row, so the pod is listed once.
-func (a *attention) fold(v alertView) bool {
+func (a *attention) fold(v *alertView) bool {
 	i := slices.IndexFunc(*a, func(r attentionView) bool {
 		return r.Pod != nil && strings.Contains(v.Summary, r.Pod.Namespace+"/"+r.Pod.Name)
 	})
