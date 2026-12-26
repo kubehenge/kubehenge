@@ -214,13 +214,20 @@ describe("staged changes", () => {
 
   it("say the pods Pod Security would refuse once, the server's warning left out", async () => {
     window.history.replaceState(null, "", "/clusters/clusters/web");
-    const after: Cluster = { ...cluster, variables: { ...cluster.variables, podSecurity: { admission: "restricted" } } };
+    const after: Cluster = {
+      ...cluster,
+      variables: { ...cluster.variables, podSecurity: { admission: "restricted" } },
+    };
     const warned = "Pods: 1 would be refused: shop/web-1";
     fakeServer({
       "GET /api/session": { body: { user: "dev@pve", csrf: "c" } },
       [`GET ${path}`]: { body: cluster },
       [`GET ${path}/pod-security-check`]: {
-        body: { checked: 1, truncated: false, refused: [{ namespace: "shop", name: "web-1", reasons: "runs as root" }] },
+        body: {
+          checked: 1,
+          truncated: false,
+          refused: [{ namespace: "shop", name: "web-1", reasons: "runs as root" }],
+        },
       },
       [`POST ${path}/plan`]: {
         body: { cluster: after, changes: [{ setting: "podSecurity", effect: "control-plane" }], warnings: [warned] },
