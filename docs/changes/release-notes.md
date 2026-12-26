@@ -3,7 +3,6 @@
 - Applying the management cluster with this release replaces every cluster's machines once. By default that apply starts by itself after you upgrade Kubehenge.
 - All clusters roll at once, one machine at a time in each control plane and worker pool. Each cluster needs [spare addresses](install.md#network-and-addresses).
 - To choose when a cluster rolls, pause it before you upgrade Kubehenge (**More**, **Pause**). Its machines are replaced after you **Resume** it.
-- After that apply, use `kubectl edit cluster` to remove `datastoreAllocate` from each `csi` variable, even if `false`. Until then, changes to that cluster are refused.
 - With OpenTofu, remove `cluster_datastore_allocate` from your module variables.
 
 ### Added
