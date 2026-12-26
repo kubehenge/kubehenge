@@ -79,7 +79,9 @@ func (f *fake) Read(_ context.Context, _ *assist.Grant, method, path string, bod
 
 func (f *fake) ReadOnly(context.Context) (map[string]bool, error) { return f.readOnly, f.marksErr }
 
-func (f *fake) Ask(context.Context, *assist.Grant, *Change) (Request, error) { return f.request, nil }
+func (f *fake) Ask(context.Context, *assist.Grant, string, *assist.Args, string) (Request, error) {
+	return f.request, nil
+}
 
 func (f *fake) Get(_ context.Context, _ *assist.Grant, id string, _ time.Duration) (Request, error) {
 	if id != f.request.ID {

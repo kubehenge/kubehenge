@@ -32,12 +32,6 @@ type Reader interface {
 	ReadOnly(ctx context.Context) (map[string]bool, error)
 }
 
-// Change is a change asked for, as the interface's own call.
-type Change struct {
-	Action, Method, Path string
-	Body                 []byte
-}
-
 // Request is a change as the queue holds it.
 type Request struct {
 	ID      string
@@ -56,7 +50,7 @@ var ErrNoRequest = errors.New("no such request")
 
 // Requests is the queue of changes. A grant sees only its own.
 type Requests interface {
-	Ask(ctx context.Context, g *assist.Grant, c *Change) (Request, error)
+	Ask(ctx context.Context, g *assist.Grant, action string, args *assist.Args, reason string) (Request, error)
 	// Get waits up to wait for the request to change.
 	Get(ctx context.Context, g *assist.Grant, id string, wait time.Duration) (Request, error)
 	Withdraw(ctx context.Context, g *assist.Grant, id string) (Request, error)

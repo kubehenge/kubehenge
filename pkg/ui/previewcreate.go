@@ -54,7 +54,7 @@ func (s *Server) previewCreate(ctx context.Context, u user, action string, body 
 	p := &preview{}
 	p.read(kindClusterClass, class)
 	p.touch(kindCluster, name)
-	for _, change := range assist.Classify(nil, c, class) {
+	for _, change := range assist.Classify(nil, c, class, s.siteMirrors()...) {
 		if change.Action != action {
 			return nil, &previewRefusal{Status: http.StatusConflict, Message: "this is " + change.Action + ": call that tool"}
 		}

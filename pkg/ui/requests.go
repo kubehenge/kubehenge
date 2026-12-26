@@ -590,7 +590,7 @@ func (s *Server) previewChangeCluster(ctx context.Context, u user, key client.Ob
 	p := &preview{generation: ch.before.Generation}
 	s.previewCluster(ctx, u, p, ch.before)
 	p.read(kindClusterClass, class)
-	changes := assist.Classify(ch.before, ch.c, class)
+	changes := assist.Classify(ch.before, ch.c, class, s.siteMirrors()...)
 	if len(changes) == 0 {
 		return nil, false, &previewRefusal{Status: http.StatusConflict, Message: "nothing would change"}
 	}
@@ -824,6 +824,8 @@ func (s *Server) approve(w http.ResponseWriter, r *http.Request, u user, store *
 		return
 	}
 	s.Log.InfoContext(ctx, "approved an assistant's request", "user", u.ticket.Username, "assistant", q.Assistant, "person", q.Person, "action", q.Action)
+	s.noteAssistant(ctx, &assist.Grant{Person: q.Person, Name: q.Assistant}, "assistant's request approved", "", false,
+		map[string]string{"action": q.Action, "request": q.ID, "approver": u.ticket.Username})
 	if q, err = s.act(ctx, store, &q, u, true); err != nil {
 		s.requestError(w, r, err)
 		return
@@ -878,7 +880,7 @@ func (s *Server) tellWaiting(q *assist.Request) {
 func (s *Server) requestNotice(q *assist.Request, title string) notify.Notice {
 	notice := notify.Notice{
 		Key: "request/" + q.ID, Severity: notify.Warning, Title: title,
-		Text: q.Assistant + ": " + actionTitle(q.Action), Link: s.notifyLink("/approvals"), At: s.now(),
+		Text: q.Assistant + ": " + actionTitle(q.Action), Link: s.notifyLink(approvalsPage), At: s.now(),
 	}
 	if len(q.Clusters) > 0 {
 		notice.Cluster = q.Clusters[0]
