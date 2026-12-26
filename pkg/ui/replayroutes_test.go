@@ -183,7 +183,8 @@ func changingSettings(t *testing.T) (*harness, []routeCall) {
 	h := newHarness(t)
 	a := withManagementCluster(t, h)
 	settings := a.SavedSettings()
-	settings.DNSServers = []string{"10.0.0.2"}
+	// A documentation address, which no server answers, so the DNS check only warns.
+	settings.DNSServers = []string{"192.0.2.2"}
 	return h, []routeCall{call("change_management_cluster", &assist.Args{Body: marshalled(t, settings)})}
 }
 
