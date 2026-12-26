@@ -235,7 +235,10 @@ start() {
         *) set -- --listen-host 0.0.0.0 --listen-port "${proxy_port}" ;;
     esac
     # Appended to, as the nodes' listener behind proxy writes the same log.
-    nohup mitmdump --set "confdir=${dir}/conf" --set flow_detail=1 --set termlog_verbosity=info "$@" \
+    # mitmproxy holds a whole body in memory unless told to stream it, and image layers then run the
+    # runner short.
+    nohup mitmdump --set "confdir=${dir}/conf" --set flow_detail=1 --set termlog_verbosity=info \
+        --set stream_large_bodies=1m "$@" \
         >> "${dir}/flows.log" 2>&1 &
     pid=$!
     echo "${pid}" > "${dir}/pid"
