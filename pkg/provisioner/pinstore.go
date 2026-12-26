@@ -341,7 +341,28 @@ func (r *ReleaseChecksums) Digests(ctx context.Context, version string) (Release
 	return sums, nil
 }
 
-// pins are the pins a node may install: this build's, then the administrators'.
+// pinned is the release's pin, read and stored on its first use.
+func (r *ReleaseChecksums) pinned(ctx context.Context, version string) (ReleasePin, error) {
+	stored, err := r.pins(ctx)
+	if sums, ok := stored[version]; ok || err != nil {
+		return sums, err
+	}
+	sums, err := r.Digests(ctx, version)
+	if err != nil || r.Store == nil {
+		return sums, err
+	}
+	addErr := r.Store.Add(ctx, version, sums, "kubehenge", time.Now())
+	if addErr == nil {
+		return sums, nil
+	}
+	pins, err := r.pins(ctx)
+	if kept, ok := pins[version]; err == nil && ok {
+		return kept, nil
+	}
+	return ReleasePin{}, addErr
+}
+
+// pins are the pins a node may install: the stored ones, overridden by this build's.
 func (r *ReleaseChecksums) pins(ctx context.Context) (ReleasePins, error) {
 	if r.Store == nil {
 		return r.Pins, nil
@@ -351,7 +372,7 @@ func (r *ReleaseChecksums) pins(ctx context.Context) (ReleasePins, error) {
 		return nil, err
 	}
 	all := ReleasePins{}
-	maps.Copy(all, r.Pins)
 	maps.Copy(all, added)
+	maps.Copy(all, r.Pins)
 	return all, nil
 }

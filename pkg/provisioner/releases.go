@@ -184,13 +184,9 @@ func (r *ReleaseChecksums) patch(ctx context.Context, item *runtimehooksv1.Gener
 		}
 		files = append(slices.Clone(files), rke2CNIImages(cni))
 	}
-	pins, err := r.pins(ctx)
+	sums, err := r.pinned(ctx, version)
 	if err != nil {
 		return nil, err
-	}
-	sums, ok := pins[version]
-	if !ok {
-		return nil, unpinnedRelease(release, version)
 	}
 	nodeOS, err := ClusterNodeOS(cluster)
 	if err != nil {

@@ -225,8 +225,8 @@ type ChannelServer struct {
 	HTTP    *http.Client
 	URLs    map[string]string
 	Proxmox *proxmox.Client
-	// Pins, when set, have RKE2's and k3s's channels name the newest release of each minor version
-	// that they pin, and leave out a minor version of which they pin none: a node installs no other.
+	// Pins, when set, have RKE2's and k3s's channels leave out a minor version of which they pin no
+	// release, and name a pinned release newer than the channel's.
 	Pins ReleasePins
 	// Store, when set, adds the pins administrators added to Pins.
 	Store *PinStore
@@ -312,8 +312,8 @@ func (s *ChannelServer) NewestPatch(ctx context.Context, base string, minor int)
 	return v.Raw, found, nil
 }
 
-// keepPinned leaves in ch the newest pinned release of each minor version, the built-in pins and
-// those an administrator added, and drops a minor version with none.
+// keepPinned drops from ch a minor version of which no release is pinned, and takes a pinned
+// release newer than the channel's.
 func (s *ChannelServer) keepPinned(ctx context.Context, distribution string, ch *Channels) error {
 	if s.Pins == nil {
 		return nil
@@ -329,10 +329,12 @@ func (s *ChannelServer) keepPinned(ctx context.Context, distribution string, ch 
 	}
 	release := map[string]*distributionRelease{string(templates.RKE2): rke2Release, string(templates.K3s): k3sRelease}[distribution]
 	for m := range ch.Latest {
-		if v, ok := pins.newest(release, m); ok {
-			ch.Latest[m] = v
-		} else {
+		v, ok := pins.newest(release, m)
+		switch {
+		case !ok:
 			delete(ch.Latest, m)
+		case ch.Latest[m].less(v):
+			ch.Latest[m] = v
 		}
 	}
 	return nil

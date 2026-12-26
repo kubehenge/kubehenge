@@ -3,6 +3,7 @@ package provisioner
 import (
 	"context"
 	"errors"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -206,6 +207,26 @@ func TestReleaseChecksumsDigestsRefuseABadVersionAndAMissingChecksumFile(t *test
 	}
 }
 
+func TestANewPatchIsPinnedOnFirstUseAndHeldToThatPin(t *testing.T) {
+	t.Parallel()
+	const newer = "v1.37.88+rke2r1"
+	r, f := newReleaseChecksums(t)
+	r.Store = pinStore(t)
+	maps.Copy(f.files, releaseFiles(rke2Release, newer, rke2Listing))
+	want := f.pin(rke2Release, newer)
+	item := releaseItem(t, "RKE2ControlPlaneTemplate", newer, newer)
+	for _, listed := range []string{rke2Listing, rke2Listing + "replaced\n"} {
+		maps.Copy(f.files, releaseFiles(rke2Release, newer, listed))
+		patch, err := r.patch(t.Context(), item, cluster())
+		if err != nil || !strings.Contains(string(patch), want.File+" "+want.Script) {
+			t.Fatalf("got %s, %v, want the digests of the first use", patch, err)
+		}
+	}
+	if added, err := r.Store.Added(t.Context()); err != nil || added[newer] != want {
+		t.Errorf("stored %v, %v", added, err)
+	}
+}
+
 // The patch hook installs a release only an administrator pinned, with the digests they pinned.
 func TestThePatchHookReadsThePinsAnAdministratorAdded(t *testing.T) {
 	t.Parallel()
@@ -213,9 +234,6 @@ func TestThePatchHookReadsThePinsAnAdministratorAdded(t *testing.T) {
 	store := pinStore(t)
 	r := &ReleaseChecksums{Pins: ReleasePins{}, Store: store}
 	item := releaseItem(t, "RKE2ControlPlaneTemplate", pinnedLater, pinnedLater)
-	if _, err := r.patch(t.Context(), item, cluster()); err == nil || !strings.Contains(err.Error(), "pins no rke2 release "+pinnedLater) {
-		t.Fatalf("a release nobody pinned gave %v", err)
-	}
 	if err := store.Add(t.Context(), pinnedLater, pin, "admin", time.Now()); err != nil {
 		t.Fatal(err)
 	}
@@ -240,7 +258,7 @@ func TestChannelsAndTheValidatorAdmitAReleaseAnAdministratorPinned(t *testing.T)
 	embedded := ReleasePins{"v1.36.5+rke2r1": {}}
 	s := &ChannelServer{HTTP: srv.Client(), URLs: map[string]string{"rke2": srv.URL}, Pins: embedded, Store: store}
 	ch, err := s.Channels(context.Background(), "rke2", templates.DefaultNodeOS)
-	if err != nil || ch.Latest[36].Raw != "v1.36.5+rke2r1" {
+	if err != nil || ch.Latest[36].Raw != newer {
 		t.Fatalf("before the pin: %+v, %v", ch, err)
 	}
 	pin := ReleasePin{File: strings.Repeat("a", 64), Script: strings.Repeat("b", 64)}
@@ -251,7 +269,7 @@ func TestChannelsAndTheValidatorAdmitAReleaseAnAdministratorPinned(t *testing.T)
 		t.Errorf("after the pin the channel offers %+v, %v", ch, err)
 	}
 	h, _ := hooksFor(t)
-	h.Releases = &ReleaseChecksums{Pins: embedded, Store: store}
+	h.Releases = &ReleaseChecksums{Pins: embedded, Store: store, HTTP: srv.Client(), GitHub: srv.URL, Raw: srv.URL}
 	v := &ClusterValidator{Hooks: h}
 	c := cluster()
 	c.Spec.Topology.Version = newer

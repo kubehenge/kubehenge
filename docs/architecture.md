@@ -340,7 +340,7 @@ So the ClusterClasses leave the nodes to an external patch the controller serves
 
 The same patch has RKE2 and k3s nodes install their release from files they check, in place of their bootstrap providers' online install. That install runs whatever install script and release a tag names on the day a node boots. Neither project signs its releases or images. Kubehenge therefore carries the SHA-256s of each release's checksum file and install script (`pkg/provisioner/releasepins.txt`). `make release-pins` writes the file from the newest five minor versions' releases.
 
-The API server refuses a release Kubehenge does not pin, on a new cluster or a version change. The interface and auto-upgrades offer only the newest pinned release of each minor version.
+A release the build does not pin is pinned on first use: the controller reads its checksum file and install script and stores their digests in the ConfigMap of the administrators' pins. A pin in the build wins over a stored one. The API server refuses a release whose checksums cannot be read, on a new cluster or a version change. The interface and auto-upgrades offer the newest release of each minor version that has a pin, as the channel or a pin names it.
 
 A node downloads the script, the release and the airgap images of its core and its CNI. It checks each against the pinned checksum file and hands them to its bootstrap provider's air-gapped install. No registry is involved.
 

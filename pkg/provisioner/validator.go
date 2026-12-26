@@ -244,15 +244,14 @@ func validateRanges(old, c *clusterv1.Cluster, class *clusterv1.ClusterClass) fi
 	return nil
 }
 
-// validatePinned holds an RKE2 or k3s cluster to a release this Kubehenge pins, when it is created
-// or its version changes. Its nodes could install no other.
+// validatePinned holds an RKE2 or k3s cluster to a release that is pinned or whose checksums read,
+// when it is created or its version changes. Its nodes could install no other.
 func (v *ClusterValidator) validatePinned(ctx context.Context, old, c *clusterv1.Cluster) field.ErrorList {
 	version := c.Spec.Topology.Version
 	if v.Hooks.Releases == nil || (old != nil && old.Spec.Topology.Version == version) {
 		return nil
 	}
-	release := distributionReleaseOf(version)
-	if release == nil {
+	if distributionReleaseOf(version) == nil {
 		return nil
 	}
 	pins, err := v.Hooks.Releases.pins(ctx)
@@ -262,8 +261,10 @@ func (v *ClusterValidator) validatePinned(ctx context.Context, old, c *clusterv1
 	if pins.pinned(version) {
 		return nil
 	}
-	return field.ErrorList{field.Invalid(field.NewPath("spec", "topology", "version"), version,
-		pins.refusal(release, version).Error())}
+	if _, err = v.Hooks.Releases.Digests(ctx, version); err != nil {
+		return field.ErrorList{field.Invalid(field.NewPath("spec", "topology", "version"), version, err.Error())}
+	}
+	return nil
 }
 
 // validateNodeOS checks the node OS when it changes, and when the nodes the cluster may use do, which

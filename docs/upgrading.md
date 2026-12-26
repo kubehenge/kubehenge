@@ -265,7 +265,9 @@ Cluster API then rolls the nodes as for any upgrade. A rollout that has started 
 
 #### Releases Kubehenge does not pin
 
-RKE2 and k3s nodes install only releases whose checksum file and install script Kubehenge pins, and the API server refuses any other. The newest releases are in the build. For a release that is not, an administrator adds a pin from **Administration**, **Templates**, **Release pins**, or with `kubehenge release pin <version>`. Without `--yes` the command prints the digests, saves nothing and exits with an error.
+RKE2 and k3s nodes install only releases whose checksum file and install script are pinned. The releases Kubehenge ships are pinned in the build. Any other, such as a new patch, works at once. On its first use Kubehenge reads both files from the release, stores their digests beside the other pins, and every later download has to match them. A version that does not exist or has no checksum file is refused. The interface and automatic upgrades offer new patches of each minor version that has a pin.
+
+An administrator can also add a pin beforehand from **Administration**, **Templates**, **Release pins**, or with `kubehenge release pin <version>`. Without `--yes` the command prints the digests, saves nothing and exits with an error.
 
 Signed in with `kubehenge login`, both commands go through the interface with the login's rights, and need no `KUBECONFIG`. Without a login they use the management cluster's `KUBECONFIG`, as on the appliance and in automation.
 

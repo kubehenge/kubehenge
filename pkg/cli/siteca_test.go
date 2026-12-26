@@ -78,7 +78,7 @@ func TestControllerSiteCAReachesTheReleaseMirrorAndTheNodes(t *testing.T) {
 	if err := o.parseReleaseMirror(); err != nil {
 		t.Fatal(err)
 	}
-	if got := o.releaseChecksums(nil).DefaultMirror().CABundle; got != strings.TrimSpace(site) {
+	if got := o.releaseChecksums(nil, nil).DefaultMirror().CABundle; got != strings.TrimSpace(site) {
 		t.Errorf("the controller reads the mirror with %q, want the site CA", got)
 	}
 

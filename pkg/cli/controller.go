@@ -469,7 +469,7 @@ func (o *controllerOptions) newHooks(mgr ctrl.Manager, registrar *provisioner.Re
 		DatastoreAllocate: o.r.DatastoreAllocate,
 		SysAuditGroup:     o.r.SysAuditGroup,
 		VolumeSnapshots:   o.r.VolumeSnapshots,
-		Releases:          o.releaseChecksums(mgr.GetAPIReader()),
+		Releases:          o.releaseChecksums(mgr.GetAPIReader(), mgr.GetClient()),
 		Client:            mgr.GetClient(),
 		Soak:              o.nodeImageSoak,
 		Now:               time.Now,
@@ -479,10 +479,10 @@ func (o *controllerOptions) newHooks(mgr ctrl.Manager, registrar *provisioner.Re
 
 // releaseChecksums reads the release pins and, from the mirror when one is set, the releases. The
 // mirror's authority is its own, else the site CA.
-func (o *controllerOptions) releaseChecksums(reader client.Reader) *provisioner.ReleaseChecksums {
+func (o *controllerOptions) releaseChecksums(reader client.Reader, writer client.Writer) *provisioner.ReleaseChecksums {
 	return &provisioner.ReleaseChecksums{
 		Pins:   provisioner.DefaultReleasePins(),
-		Store:  &provisioner.PinStore{Reader: reader, Namespace: o.r.ClassNamespace},
+		Store:  &provisioner.PinStore{Reader: reader, Writer: writer, Namespace: o.r.ClassNamespace},
 		Mirror: func() provisioner.ReleaseMirror { return o.releaseMirror },
 		SiteCA: func() string { return o.r.SiteCA },
 	}
