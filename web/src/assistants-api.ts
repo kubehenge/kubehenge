@@ -76,7 +76,7 @@ export interface ConsentRequest {
   forbidAllowed: boolean;
 }
 
-export type ConsentAnswer = { allow: false } | ({ allow: true } & Partial<NewGrant>);
+export type ConsentAnswer = { allow: false } | ({ allow: true } & { [K in keyof NewGrant]?: NewGrant[K] | undefined });
 
 export type MarkedCluster = Cluster & { assistantsReadOnly?: boolean };
 
