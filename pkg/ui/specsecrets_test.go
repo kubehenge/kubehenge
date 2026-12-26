@@ -203,7 +203,7 @@ func TestSpecSecretsOpenOfflineWithAnExtraRecipientsKey(t *testing.T) {
 		if openErr != nil {
 			t.Fatalf("the offline key does not open %s: %v", secrets[i].Name, openErr)
 		}
-		data, openErr := secrets[i].OpenedData(plain)
+		data, _, openErr := secrets[i].OpenedData("web", plain)
 		if openErr != nil {
 			t.Fatal(openErr)
 		}

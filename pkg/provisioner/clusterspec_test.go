@@ -31,7 +31,7 @@ func TestClusterSpecRoundTripsAndKeepsNoSecretValue(t *testing.T) {
 	}
 	labels := map[string]string{ClusterSpecClusterLabel: "web"}
 	kube := fake.NewClientBuilder().WithScheme(scheme).WithObjects(
-		&corev1.Secret{Name: "web-token", Namespace: "team-a", Labels: labels, Data: map[string][]byte{"token": []byte("hunter2")}},
+		&corev1.Secret{Name: "web-token", Namespace: "team-a", Labels: labels, Data: map[string][]byte{"value": []byte("hunter2")}},
 		&corev1.ConfigMap{Name: "web-settings", Namespace: "team-a", Labels: labels, Data: map[string]string{"a": "b"}},
 		&corev1.ConfigMap{Name: "other", Namespace: "team-a"},
 		&corev1.ConfigMap{Name: SpecSecretsConfigMap("web"), Namespace: "team-a", Data: map[string]string{specSecretsKey: "web-token"}},
@@ -78,7 +78,7 @@ func TestClusterSpecRoundTripsAndKeepsNoSecretValue(t *testing.T) {
 	if !ok {
 		t.Fatalf("the last object is %T", objects[len(objects)-1])
 	}
-	rotated.Data["token"] = []byte("rotated")
+	rotated.Data["value"] = []byte("rotated")
 	if changed, _ := ClusterSpecSum(c, objects); sum == changed {
 		t.Fatal("a rotated Secret value gave the same sum")
 	}
@@ -135,16 +135,17 @@ func TestSealedValuesOpenForTheirOwnSecretOnly(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if data, err := (&SpecSecret{Namespace: "team-a", Name: "web-ca"}).OpenedData(sealed); err != nil || string(data["k"]) != "v" {
-		t.Errorf("its own Secret gives %v, %v", data, err)
+	data, other, err := (&SpecSecret{Namespace: "team-a", Name: "web-ca"}).OpenedData("web", sealed)
+	if err != nil || other != "" || string(data["k"]) != "v" {
+		t.Errorf("its own Secret gives %v, %q, %v", data, other, err)
 	}
 	for _, s := range []SpecSecret{{Namespace: "team-a", Name: "other-ca"}, {Namespace: "team-b", Name: "web-ca"}} {
-		if _, err := s.OpenedData(sealed); err == nil || !strings.Contains(err.Error(), "another cluster") {
-			t.Errorf("%s/%s: %v", s.Namespace, s.Name, err)
+		if _, other, err := s.OpenedData("web", sealed); err != nil || other != "team-a/web" {
+			t.Errorf("%s/%s: sealed for %q, %v", s.Namespace, s.Name, other, err)
 		}
 	}
 	for _, old := range []string{"x", `[1]`} {
-		if _, err := (&SpecSecret{Namespace: "team-a", Name: "web-ca"}).OpenedData([]byte(old)); err == nil || !strings.Contains(err.Error(), "Download the spec again") {
+		if _, _, err := (&SpecSecret{Namespace: "team-a", Name: "web-ca"}).OpenedData("web", []byte(old)); err == nil || !strings.Contains(err.Error(), "Download the spec again") {
 			t.Errorf("%s: %v", old, err)
 		}
 	}
@@ -160,7 +161,7 @@ func TestAnEmptiedKeySecretCountsAsLost(t *testing.T) {
 		&corev1.Secret{Name: "web-backup-keys", Namespace: "team-a", Data: map[string][]byte{"k": {}}},
 		&corev1.Secret{Name: "web-ca", Namespace: "team-a"},
 		&corev1.Secret{Name: "web-gitops", Namespace: "team-a"},
-		&corev1.Secret{Name: "web-sa", Namespace: "team-a", Data: map[string][]byte{"k": {}, "l": []byte("v")}},
+		&corev1.Secret{Name: "web-sa", Namespace: "team-a", Data: map[string][]byte{corev1.TLSCertKey: []byte("v"), corev1.TLSPrivateKeyKey: []byte("v")}},
 	).Build()
 	objects, err := ClusterSpecObjects(t.Context(), kube, cluster())
 	if err != nil {
@@ -260,12 +261,12 @@ func TestALabelledSecretIsLeftOutOnlyWhereItsNameIsMadeOrInUse(t *testing.T) {
 func TestASecretSealedByAReleasedVersionStillOpens(t *testing.T) {
 	t.Parallel()
 	s := &SpecSecret{Namespace: "team-a", Name: "web-ca"}
-	data, err := s.OpenedData([]byte(`{"tls.key":"aw=="}`))
+	data, _, err := s.OpenedData("web", []byte(`{"tls.key":"aw=="}`))
 	if err != nil || string(data["tls.key"]) != "k" {
 		t.Errorf("opened %v, %v", data, err)
 	}
-	if _, err = s.OpenedData([]byte(`{"for":"team-a/other-ca","data":{}}`)); err == nil {
-		t.Error("another cluster's values opened")
+	if _, other, err := s.OpenedData("web", []byte(`{"for":"team-a/other-ca","data":{}}`)); err != nil || other != "team-a/other-ca" {
+		t.Errorf("another Secret's values were sealed for %q, %v", other, err)
 	}
 }
 
@@ -278,6 +279,9 @@ func TestLostKeySecretsAreCarriedOverForTheSameClusterOnly(t *testing.T) {
 	for _, name := range names {
 		objects = append(objects, &corev1.Secret{Name: name, Namespace: "team-a", Labels: map[string]string{"of": name}, Data: map[string][]byte{"k": []byte(name)}})
 	}
+	objects = append(objects, &corev1.Secret{
+		Name: "web-extra", Namespace: "team-a", Labels: map[string]string{ClusterSpecClusterLabel: "web"}, Data: map[string][]byte{"k": []byte("v")},
+	})
 	seal := func(plain []byte) (string, error) { return hex.EncodeToString(plain), nil }
 	stored, err := ClusterSpecYAML(c, objects, seal)
 	if err != nil {
@@ -285,35 +289,58 @@ func TestLostKeySecretsAreCarriedOverForTheSameClusterOnly(t *testing.T) {
 	}
 	left := objects[3:4]
 	lost := LostSpecSecrets(c, left, stored)
-	if len(lost) != 3 || lost[0].Name != "web-backup-keys" || lost[1].Name != "web-ca" || lost[2].Name != "web.backup" {
+	if len(lost) != 5 || lost[0].Name != "web-backup-keys" || lost[1].Name != "web-ca" || lost[2].Name != "web-gitops" ||
+		lost[3].Name != "web.backup" || lost[4].Name != "web-extra" {
 		t.Fatalf("lost %+v", lost)
 	}
 	next, err := ClusterSpecYAML(c, left, seal, lost...)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if state, n := SpecSecretsState(next); state != SpecSecretsSealed || n != 4 {
+	if state, n := SpecSecretsState(next); state != SpecSecretsSealed || n != 6 {
 		t.Errorf("the next spec says %q, %d", state, n)
 	}
 	again := LostSpecSecrets(c, left, next)
-	if len(again) != 3 || again[0].Sealed == "" || again[0].Sealed != lost[0].Sealed || again[0].Labels["of"] != "web-backup-keys" {
+	if len(again) != 5 || again[0].Sealed == "" || again[0].Sealed != lost[0].Sealed || again[0].Labels["of"] != "web-backup-keys" {
 		t.Errorf("carried on as %+v", again)
 	}
 	unnamed, err := ClusterSpecYAML(cluster(), objects, seal)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := LostSpecSecrets(c, left, unnamed); len(got) != 3 {
-		t.Errorf("a released version's spec gave %+v", got)
+	if got := LostSpecSecrets(c, left, unnamed); len(got) != 0 {
+		t.Errorf("a spec that names no cluster gave %+v", got)
 	}
 	c.Annotations = map[string]string{RemovedCredentialsAnnotation: "web.backup"}
-	if got := LostSpecSecrets(c, left, stored); len(got) != 2 {
+	if got := LostSpecSecrets(c, left, stored); len(got) != 4 {
 		t.Errorf("a removed credential is kept: %+v", got)
 	}
 	c.UID = "uid-2"
 	for name, raw := range map[string][]byte{"another cluster's": stored, "none": nil} {
 		if got := LostSpecSecrets(c, left, raw); len(got) != 0 {
 			t.Errorf("%s spec gave %+v", name, got)
+		}
+	}
+}
+
+func TestAKeySecretIsIntactOnlyWithEveryValueItsTypeNeeds(t *testing.T) {
+	t.Parallel()
+	c := cluster()
+	v := []byte("v")
+	for _, tc := range []struct {
+		name string
+		data map[string][]byte
+		want bool
+	}{
+		{"web-token", map[string][]byte{"other": v}, false},
+		{"web-token", map[string][]byte{"value": v}, true},
+		{"web-talos", map[string][]byte{"other": v}, false},
+		{"web-talos", map[string][]byte{"certs": v}, true},
+		{"web-ca", map[string][]byte{corev1.TLSCertKey: v, corev1.TLSPrivateKeyKey: {}}, false},
+		{"web-ca", map[string][]byte{corev1.TLSCertKey: v, corev1.TLSPrivateKeyKey: v}, true},
+	} {
+		if got := KeyIntact(c, &corev1.Secret{Name: tc.name, Namespace: "team-a", Data: tc.data}); got != tc.want {
+			t.Errorf("%s holding %v intact = %v, want %v", tc.name, tc.data, got, tc.want)
 		}
 	}
 }

@@ -1,7 +1,8 @@
-import type { JSX, ReactNode } from "react";
+import { type JSX, type ReactNode, useState } from "react";
 
 import { GateButton, reasonOf } from "./blocked";
 import { issuesFromCA } from "./cluster-paths";
+import { RestoreDialog } from "./RestoreSecrets";
 import { useStaging } from "./staging-context";
 import type { Cluster } from "./types";
 import { MenuGroup, RowMenu } from "./ui";
@@ -35,6 +36,7 @@ export function ClusterActions({
   onBundle: () => void;
   onCA: () => void;
 }): JSX.Element {
+  const [restoringSecrets, setRestoringSecrets] = useState(false);
   const paused = c.paused === true;
   // An open plan's Review plan is then the one primary action.
   const planned = useStaging()?.staged !== undefined;
@@ -74,6 +76,9 @@ export function ClusterActions({
             >
               {paused ? "Upgrade" : "Pause"}
             </GateButton>
+            <button type="button" data-write onClick={() => setRestoringSecrets(true)}>
+              Restore Secrets…
+            </button>
           </MenuGroup>
         )}
         {c.allowed.kubeconfig && (
@@ -111,6 +116,7 @@ export function ClusterActions({
           Delete
         </GateButton>
       </RowMenu>
+      {restoringSecrets && <RestoreDialog cluster={c} onClose={() => setRestoringSecrets(false)} />}
     </div>
   );
 }

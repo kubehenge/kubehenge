@@ -43,13 +43,13 @@ export function RestoreSecrets({
   );
 }
 
-function RestoreDialog({ cluster, onClose }: { cluster: ClusterRef; onClose: () => void }): JSX.Element {
+export function RestoreDialog({ cluster, onClose }: { cluster: ClusterRef; onClose: () => void }): JSX.Element {
   const picker = useRef<HTMLInputElement>(null);
   const [file, setFile] = useState<File>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [answer, setAnswer] = useState<{ restored: string[]; skipped: string[] }>();
-  const [earlier, setEarlier] = useState(false);
+  const [earlier, setEarlier] = useState("");
   const keyPicker = useRef<HTMLInputElement>(null);
   const [identity, setIdentity] = useState("");
   const submit = async (spec: File): Promise<void> => {
@@ -57,11 +57,15 @@ function RestoreDialog({ cluster, onClose }: { cluster: ClusterRef; onClose: () 
     setError("");
     try {
       setAnswer(
-        await api.restoreSecrets(cluster.namespace, cluster.name, { spec: await spec.text(), earlier, identity }),
+        await api.restoreSecrets(cluster.namespace, cluster.name, {
+          spec: await spec.text(),
+          earlier: earlier !== "",
+          identity,
+        }),
       );
     } catch (err) {
       if (err instanceof ApiError && err.status === httpEarlierCluster) {
-        setEarlier(true);
+        setEarlier(err.message);
       } else {
         setError(errorMessage(err));
       }
@@ -88,7 +92,7 @@ function RestoreDialog({ cluster, onClose }: { cluster: ClusterRef; onClose: () 
               Cancel
             </button>
             <button type="submit" className="primary" data-write="" disabled={busy || file === undefined}>
-              {earlier ? "Restore anyway" : "Restore"}
+              {earlier === "" ? "Restore" : "Restore anyway"}
             </button>
           </>
         ) : (
@@ -113,7 +117,7 @@ function RestoreDialog({ cluster, onClose }: { cluster: ClusterRef; onClose: () 
                   accept=".yaml,.yml"
                   onChange={(e) => {
                     setFile(e.target.files?.[0]);
-                    setEarlier(false);
+                    setEarlier("");
                   }}
                 />
                 <button type="button" onClick={() => picker.current?.click()}>
@@ -154,7 +158,7 @@ function RestoreDialog({ cluster, onClose }: { cluster: ClusterRef; onClose: () 
               </div>
             )}
           </Field>
-          {earlier && <output>From an earlier cluster with this name</output>}
+          {earlier !== "" && <output>{earlier}</output>}
           <ErrorBox message={error} />
         </>
       ) : (

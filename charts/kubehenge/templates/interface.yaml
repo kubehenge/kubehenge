@@ -407,17 +407,33 @@ spec:
     - name: key
       expression: >-
         variables.secret.metadata.name.matches('(-(backup-keys|encryption|ca|cca|etcd|peer-etcd|proxy|sa|token|talos)|[.]ingress-ca)$')
-    # A key Secret that holds nothing, or that the controller found unreadable.
+    # The values a key Secret's type needs, for Talos's bundle either of the provider's two.
+    - name: needed
+      expression: >-
+        variables.secret.metadata.name.endsWith('-backup-keys') ? ['repository-password', 'sse-c-key', 'etcd-snapshot-identity']
+        : variables.secret.metadata.name.endsWith('-encryption') ? ['encryption-config.yaml']
+        : variables.secret.metadata.name.endsWith('-token') ? ['value']
+        : variables.secret.metadata.name.endsWith('-talos') ? ['bundle', 'certs']
+        : ['tls.crt', 'tls.key']
+    - name: held
+      expression: >-
+        request.operation == 'UPDATE' && has(oldObject.data)
+        ? variables.needed.filter(k, k in oldObject.data && size(oldObject.data[k]) > 0) : []
+    # A key Secret that lacks a value, or that the controller found unreadable. The SSE-C key is 32
+    # bytes, which base64 writes as 44 characters that end in one "=".
     - name: broken
       expression: >-
         request.operation == 'UPDATE' && variables.key
-        && (!has(oldObject.data) || oldObject.data.all(k, size(oldObject.data[k]) == 0)
+        && ((variables.secret.metadata.name.endsWith('-talos') ? size(variables.held) == 0 : size(variables.held) < size(variables.needed))
+          || (variables.secret.metadata.name.endsWith('-backup-keys') && 'sse-c-key' in variables.held
+            && !(size(oldObject.data['sse-c-key']) == 44 && string(oldObject.data['sse-c-key']).matches('[^=]=$')))
           || (has(oldObject.metadata.annotations) && 'kubehenge.dev/unreadable' in oldObject.metadata.annotations))
     - name: restored
       expression: >-
         (request.operation == 'CREATE' || variables.broken)
         && request.namespace != '{{ .Release.Namespace }}' && variables.purpose == ''
-        && has(variables.secret.type) && variables.secret.type in ['Opaque', 'kubernetes.io/tls', 'cluster.x-k8s.io/secret']
+        && has(variables.secret.type) && (variables.secret.type in ['Opaque', 'kubernetes.io/tls', 'cluster.x-k8s.io/secret']
+          || (variables.label != '' && variables.secret.type in ['kubernetes.io/dockerconfigjson', 'kubernetes.io/basic-auth', 'kubernetes.io/ssh-auth']))
         && (!has(variables.secret.metadata.finalizers) || size(variables.secret.metadata.finalizers) == 0)
         && (((variables.key || variables.secret.metadata.name.matches('-gitops$'))
             && !variables.secret.metadata.name.matches('-(kubeconfig|talosconfig|credentials|proxmox|kube-vip|audit-policy|health|health-logs|alerts|backups|restores|nodes|autoscaler|headlamp-issuer)$')
@@ -425,6 +441,11 @@ spec:
           || (variables.label != '' && variables.secret.type != 'cluster.x-k8s.io/secret'
             && !variables.secret.metadata.name.matches('^' + variables.label + '(-(kubeconfig|talosconfig|credentials|proxmox|kube-vip|audit-policy|health|health-logs|alerts|backups|restores|nodes|autoscaler|headlamp-issuer)|[.](proxmox-token|backup|dns01|acme-eab|bgp|gitops|oidc-client|alerts-[a-z]+|remote-write|external-alertmanager|notify-[a-z]+|log-[a-z0-9-]+))$')))
   validations:
+    - expression: >-
+        request.operation != 'UPDATE' || !variables.key || variables.broken
+        || (has(oldObject.metadata.labels) && '{{ $credential }}' in oldObject.metadata.labels)
+      messageExpression: >-
+        'the interface replaces ' + variables.secret.metadata.name + ' only when a value it needs is missing or it is marked unreadable: delete it with kubectl and restore again'
     - expression: >-
         request.operation != 'UPDATE' || (variables.restored && variables.broken)
         || (has(oldObject.metadata.labels) && '{{ $credential }}' in oldObject.metadata.labels)

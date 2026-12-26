@@ -14,6 +14,7 @@ import (
 	"filippo.io/age"
 	corev1 "k8s.io/api/core/v1"
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/types"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -128,19 +129,50 @@ func TestTheStoredSpecKeepsALostKeySecretUntilItIsRestored(t *testing.T) {
 	}
 }
 
-func TestASealedSecretOpensInNoOtherClustersSpec(t *testing.T) {
+func TestASealedSecretOpensUnderAnotherNameOnlyForWhoMayManageItsCluster(t *testing.T) {
+	t.Parallel()
+	for name, manages := range map[string]bool{"manages": true, "does not manage": false} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			h, dev, store := webWithSecrets(t)
+			h.server.storeSpecsOnce(t.Context(), map[string]string{})
+			spec := strings.ReplaceAll(string(store.data[storedWebSpec]), "name: web", "name: evil")
+			if !manages {
+				h.accounts.grants["dev@pve"]["/pool/kubehenge"] = nil
+				made := []string{"VM.Audit", "VM.Allocate"}
+				h.accounts.viaPool = map[string]map[string][]string{"dev@pve": {"/pool/kubehenge": made, "/pool/kubehenge/default.evil": made}}
+			}
+
+			rec := dev.do("POST", "/api/cluster-specs", specRequest(t, spec))
+			expect(t, rec, http.StatusCreated)
+			_, err := readSecret(h, "evil-backup-keys")
+			if opened := err == nil; opened != manages {
+				t.Errorf("opened = %v: %s", opened, rec.Body)
+			}
+			if !manages && !strings.Contains(rec.Body.String(), "takes the recovery key (--identity)") {
+				t.Errorf("the answer does not say what opens it: %s", rec.Body)
+			}
+		})
+	}
+}
+
+func TestTheDryRunNamesWhatCannotBeOpenedAndWhatFollows(t *testing.T) {
 	t.Parallel()
 	h, dev, store := webWithSecrets(t)
 	h.server.storeSpecsOnce(t.Context(), map[string]string{})
-	spec := strings.ReplaceAll(string(store.data[storedWebSpec]), "name: web", "name: evil")
+	spec := sealedValue.ReplaceAllString(string(store.data[storedWebSpec]), provisioner.SealedSecretAnnotation+": AAAA")
+	spec = strings.ReplaceAll(spec, "name: web", "name: again")
 
-	rec := dev.do("POST", "/api/cluster-specs", specRequest(t, spec))
-	expect(t, rec, http.StatusCreated)
-	if !strings.Contains(rec.Body.String(), "Secret default/evil-backup-keys (the sealed values belong to another cluster)") {
-		t.Errorf("the answer: %s", rec.Body)
+	rec := dev.do("POST", "/api/cluster-specs?dryRun=All", specRequest(t, spec))
+	expect(t, rec, http.StatusOK)
+	for _, want := range []string{"Secret default/again-backup-keys (", "older backups stay readable only with the old ones", "enter it again"} {
+		if !strings.Contains(rec.Body.String(), want) {
+			t.Errorf("the dry run does not say %q: %s", want, rec.Body)
+		}
 	}
-	if _, err := readSecret(h, "evil-backup-keys"); err == nil {
-		t.Error("another cluster's Secret was opened")
+	err := h.kube.Get(t.Context(), client.ObjectKey{Namespace: "default", Name: "again"}, &clusterv1.Cluster{})
+	if !apierrors.IsNotFound(err) {
+		t.Errorf("the dry run made the cluster: %v", err)
 	}
 }
 
@@ -152,7 +184,15 @@ func TestASpecOfAnEarlierClusterOfTheNameRestoresOnceConfirmed(t *testing.T) {
 	loseSecrets(t, h, "web-backup-keys")
 	setWebUID(t, h, "uid-2")
 
-	expect(t, dev.do("POST", webRestorePath, secretsRequest(t, spec)), http.StatusPreconditionFailed)
+	asked := dev.do("POST", webRestorePath, secretsRequest(t, spec))
+	expect(t, asked, http.StatusPreconditionFailed)
+	for _, want := range []string{"earlier cluster default/web", "web-backup-keys", "--earlier", "what their keys encrypted"} {
+		if !strings.Contains(asked.Body.String(), want) {
+			t.Errorf("the question does not say %q: %s", want, asked.Body)
+		}
+	}
+	bare := strings.ReplaceAll(spec, provisioner.ClusterUIDAnnotation, "kubehenge.dev/other")
+	expect(t, dev.do("POST", webRestorePath, secretsRequest(t, bare)), http.StatusPreconditionFailed)
 	if _, err := readSecret(h, "web-backup-keys"); err == nil {
 		t.Error("an earlier cluster's Secret was restored unconfirmed")
 	}

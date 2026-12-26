@@ -159,7 +159,18 @@ func (f *fakeClusterAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_, _ = io.WriteString(w, `{"namespace":"clusters","name":"new"}`)
 	case "GET /api/clusters/clusters/web/spec":
 		_, _ = io.WriteString(w, "# Secrets: sealed, 2\nkind: Cluster\nname: web\n")
+	case "POST /api/clusters/clusters/web/secrets":
+		if !strings.Contains(string(body), `"earlier":true`) {
+			w.WriteHeader(http.StatusPreconditionFailed)
+			_, _ = io.WriteString(w, `{"error":"the spec of an earlier cluster: confirm with --earlier"}`)
+			return
+		}
+		_, _ = io.WriteString(w, `{"restored":["web-token"],"skipped":[]}`)
 	case "POST /api/cluster-specs":
+		if r.URL.Query().Get("dryRun") == "All" && strings.Contains(string(body), "lost-keys") {
+			_, _ = io.WriteString(w, `{"skipped":["Secret clusters/web-backup-keys (no key): Kubehenge makes new backup keys"]}`)
+			return
+		}
 		w.WriteHeader(http.StatusCreated)
 		_, _ = io.WriteString(w, `{"namespace":"clusters","name":"web"}`)
 	case "PATCH /api/clusters/b/twin":
@@ -497,9 +508,53 @@ func TestClusterExportSavesTheSpecAndCreateFromRecreatesIt(t *testing.T) {
 	}
 	fake.mu.Lock()
 	defer fake.mu.Unlock()
-	if len(fake.sent) != 2 || !strings.HasPrefix(fake.sent[0], "POST /api/cluster-specs ") || !strings.Contains(fake.sent[0], "kind: Cluster") ||
-		!strings.Contains(fake.sent[0], `"withoutSecrets":false`) || !strings.Contains(fake.sent[1], `"withoutSecrets":true`) {
+	// Each create is checked first, then made.
+	if len(fake.sent) != 4 || !strings.HasPrefix(fake.sent[0], "POST /api/cluster-specs ") || !strings.Contains(fake.sent[0], "kind: Cluster") ||
+		!strings.Contains(fake.sent[1], `"withoutSecrets":false`) || !strings.Contains(fake.sent[3], `"withoutSecrets":true`) {
 		t.Errorf("sent %v", fake.sent)
+	}
+}
+
+func TestCreateFromAsksOnceBeforeItGoesOnWithoutASecret(t *testing.T) {
+	t.Parallel()
+	fake := &fakeClusterAPI{}
+	srv := httptest.NewServer(fake)
+	t.Cleanup(srv.Close)
+	const token = "dev@pve!ci=secret" //nolint:gosec // the fake interface's own
+	file := filepath.Join(t.TempDir(), "web.yaml")
+	if err := os.WriteFile(file, []byte("# lost-keys\nkind: Cluster\nname: web\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cmd := newClusterCommand()
+	cmd.SetIn(strings.NewReader("n\n"))
+	out, _, err := runClusterWaiting(t, cmd, srv.URL, token, "create", "--from", file, "--no-wait")
+	if err == nil || !strings.Contains(out, "not restored: Secret clusters/web-backup-keys") {
+		t.Errorf("declined: %q, %v", out, err)
+	}
+	if len(fake.sent) != 1 {
+		t.Errorf("a declined create sent %v", fake.sent)
+	}
+	out, err = runCluster(t, srv.URL, token, "create", "--from", file, "--yes")
+	if err != nil || !strings.Contains(out, "makes new backup keys") || !strings.HasSuffix(out, "cluster clusters/web created\n") {
+		t.Errorf("--yes: %q, %v", out, err)
+	}
+}
+
+func TestRestoreSecretsFromAnEarlierClustersSpecTakesEarlier(t *testing.T) {
+	t.Parallel()
+	srv := httptest.NewServer(&fakeClusterAPI{})
+	t.Cleanup(srv.Close)
+	const token = "dev@pve!ci=secret" //nolint:gosec // the fake interface's own
+	file := filepath.Join(t.TempDir(), "web.yaml")
+	if err := os.WriteFile(file, []byte("kind: Cluster\nmetadata:\n  name: web\n  namespace: clusters\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := runCluster(t, srv.URL, token, "restore-secrets", "--from", file); err == nil || !strings.Contains(err.Error(), "--earlier") {
+		t.Errorf("without --earlier: %v", err)
+	}
+	out, err := runCluster(t, srv.URL, token, "restore-secrets", "--from", file, "--earlier")
+	if err != nil || !strings.Contains(out, "web-token") {
+		t.Errorf("--earlier: %q, %v", out, err)
 	}
 }
 
@@ -545,10 +600,7 @@ func TestCreateFromOpensSecretsOfflineWithAnIdentityFile(t *testing.T) {
 	if out, runErr := runCluster(t, srv.URL, token, "create", "--from", specFile, "--identity", identityFile); runErr != nil || out != "cluster clusters/web created\n" {
 		t.Fatalf("create --from --identity = %q, %v", out, runErr)
 	}
-	for plain, want := range map[string]string{
-		`{"for":"clusters/other-ca","data":{"key":"dmFsdWU="}}`: "belong to another cluster",
-		"x": "Download the spec again",
-	} {
+	for plain, want := range map[string]string{"x": "Download the spec again"} {
 		refused := filepath.Join(dir, "refused.yaml")
 		if err = os.WriteFile(refused, []byte("kind: Cluster\nname: web\n"+secret("web-ca", seal(offline.Recipient(), plain))), 0o600); err != nil {
 			t.Fatal(err)
@@ -566,10 +618,10 @@ func TestCreateFromOpensSecretsOfflineWithAnIdentityFile(t *testing.T) {
 	}
 	fake.mu.Lock()
 	defer fake.mu.Unlock()
-	if len(fake.sent) != 1 {
+	if len(fake.sent) != 2 {
 		t.Fatalf("sent %v", fake.sent)
 	}
-	sent := fake.sent[0]
+	sent := fake.sent[1]
 	if !strings.Contains(sent, `"opened":[{"data":{"key":"dmFsdWU="},"name":"web-gitops","namespace":"clusters"}]`) {
 		t.Errorf("only the Secret the identity opens is sent opened: %s", sent)
 	}

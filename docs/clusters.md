@@ -1639,21 +1639,23 @@ After every change, the appliance writes the cluster to `<prefix>/clusters/<name
 
 The **Backups** tab downloads it, as does `kubehenge cluster export <name>`. Both say whether the Secrets are included. Without a target the download still works.
 
-A key Secret the cluster loses stays in the stored spec and in the download, sealed, until it is restored. These are the backup keys, the encryption key, the ingress CA and the control-plane providers' Secrets. An empty or damaged one counts as lost. A typed-in credential stays too, until it is removed through the interface.
+A Secret the cluster loses stays in the stored spec and in the download, sealed, until it is back. A key Secret that lacks a value counts as lost. A typed-in credential stays until it is removed through the interface. The controller makes a lost GitOps deploy key again, and the spec then holds the new one.
+
+When another cluster of the same name takes the spec's place, the earlier one's spec is kept once, at `<prefix>/clusters/<namespace>.<name>/earlier/cluster.yaml`. `restore-secrets` reads it like any other spec.
 
 #### Creating a cluster again from its spec
 
 `kubehenge cluster create --from <file>` creates the cluster again with the wizard's checks. It opens the sealed Secrets with the appliance's key and makes them first. The controller then finds the old keys. A Secret that already exists is left as it is.
 
-A Secret it cannot open, or may not make, is left out. The cluster is created without it and the command names it.
+Before it creates the cluster, the command names each Secret it cannot open and says what follows. It asks whether to go on, or goes on at once with `--yes`. One that may not be made, or that exists already, is named afterwards.
 
-A sealed value opens only for the Secret it was made of, by namespace and name. So the Secrets come back only under the cluster's own namespace and name. A spec saved by an older version opens too.
+A sealed value opens under the cluster's own namespace and name. Under another name it opens for an offline key (`--identity`), for an administrator, and for who holds `VM.Allocate` on the pool of the cluster it was sealed for. A spec saved by an older version opens too.
 
 #### Putting back a lost Secret
 
-A cluster that exists and has lost a Secret of its spec gets it back with `kubehenge cluster restore-secrets --from <file>`, or with **Restore Secrets…** on its **Health** tab. It takes `VM.Allocate` on the cluster's pool, and the appliance's key or an offline key: `--identity`, or **Offline key** in the dialog. The command opens the Secrets on your machine. The dialog sends the key to the appliance for that one restore, which keeps and logs none of it.
+A cluster that exists and has lost a Secret of its spec gets it back with `kubehenge cluster restore-secrets --from <file>`, or with **Restore Secrets…** in its **More** menu or on its **Health** tab. It takes `VM.Allocate` on the cluster's pool, and the appliance's key or an offline key: `--identity`, or **Offline key** in the dialog. The command opens the Secrets on your machine. The dialog sends the key to the appliance for that one restore, which keeps and logs none of it.
 
-Missing Secrets are made, and a key Secret that is empty or unreadable gets its value back. Every other Secret stays, and the cluster is not changed. One that cannot be opened or is refused is named, and the others are still restored. The spec of an earlier cluster of the same name needs a confirmation: **Restore anyway**, or `--earlier`.
+Missing Secrets are made, and a key Secret that is empty or unreadable gets its value back. Every other Secret stays, and the cluster is not changed. One that cannot be opened or is refused is named, and the others are still restored. The spec of an earlier cluster of the same name, or one saved by an older version, needs one confirmation: **Restore anyway**, or `--earlier`.
 
 A Secret that exists but is unreadable has to be deleted first, with `kubectl delete secret`. An emptied key Secret counts as lost, so the stored spec and the download keep its good copy. One with damaged values replaces that copy, so restore from a spec made before the damage.
 
