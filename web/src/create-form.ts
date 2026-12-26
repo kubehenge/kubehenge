@@ -1054,8 +1054,7 @@ export const proposedBridge = (p: ClusterProposal | undefined): string =>
 function proposedNetwork(
   f: Form,
   p: ClusterProposal | undefined,
-  kept: (k: keyof Form) => boolean,
-  siteDomains: string[],
+  { kept, siteDomains }: { kept: (k: keyof Form) => boolean; siteDomains: string[] },
 ): Pick<Form, "prefix" | "gateway" | "dnsServers" | "searchDomains"> {
   const proposed = record(p?.cluster.variables["network"]);
   // A VLAN's network is not the one the server read on the bridge.
@@ -1073,31 +1072,41 @@ function proposedNetwork(
   };
 }
 
+const proposedMirrors = (v: unknown): Form["registryMirrors"] =>
+  records(v).map((m) => ({
+    registry: text(m["registry"]) ?? "",
+    endpoints: (texts(m["endpoints"]) ?? []).join("\n"),
+    caBundle: "",
+  }));
+
 /** withProposal fills what neither the user nor the cluster started from chose with the server's proposal. */
 export function withProposal(
   f: Form,
   p: ClusterProposal | undefined,
-  kept: (k: keyof Form) => boolean,
-  of: { offered: Versions | undefined; perOS: boolean; cls: ClusterClass | undefined },
+  of: {
+    kept: (k: keyof Form) => boolean;
+    offered: Versions | undefined;
+    perOS: boolean;
+    cls: ClusterClass | undefined;
+  },
 ): Form {
+  const { kept } = of;
   const variables = p?.cluster.variables ?? {};
   const offered = of.offered?.versions ?? [];
   // A version the node OS chosen now has no template of gives way to the proposal's.
   const dropped = of.perOS && offered.length > 0 && !offered.includes(f.version);
   const rancher = p !== undefined && record(variables["rancher"])["register"] !== false;
-  const mirrors = records(variables["registryMirrors"]).map((m) => ({
-    registry: text(m["registry"]) ?? "",
-    endpoints: (texts(m["endpoints"]) ?? []).join("\n"),
-    caBundle: "",
-  }));
   return {
     ...f,
-    ...proposedNetwork(f, p, kept, of.cls?.searchDomains ?? []),
+    ...proposedNetwork(f, p, { kept, siteDomains: of.cls?.searchDomains ?? [] }),
     version: (dropped ? "" : f.version) || (p?.cluster.version ?? ""),
     talosVersion: f.talosVersion || (text(variables["talosVersion"]) ?? ""),
     storage: f.storage || (text(variables["storage"]) ?? ""),
     rancherRegister: f.rancherRegister && (kept("rancherRegister") || rancher),
-    registryMirrors: f.registryMirrors.length === 0 && !kept("registryMirrors") ? mirrors : f.registryMirrors,
+    registryMirrors:
+      f.registryMirrors.length === 0 && !kept("registryMirrors")
+        ? proposedMirrors(variables["registryMirrors"])
+        : f.registryMirrors,
   };
 }
 

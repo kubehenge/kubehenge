@@ -72,6 +72,7 @@ func newAsking(t *testing.T, state assist.State, actions ...string) *asking {
 	}
 	a.grant, a.admin = g, h.browser()
 	a.admin.signIn("admin@pve")
+	h.server.finishing.Wait()
 	return a
 }
 

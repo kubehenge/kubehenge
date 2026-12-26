@@ -7,7 +7,7 @@ import { clusterPath, type View } from "./cluster-paths";
 import { upgradePolicy } from "./ClusterUpgrades";
 import { keptCache } from "./kept-state";
 import { useClusterChanges } from "./live";
-import { listRequests, type AssistantRequest } from "./requests-api";
+import { listRequests, toDecide, type AssistantRequest } from "./requests-api";
 import { Link, navigate } from "./router";
 import { hasKeptPlan } from "./staging-context";
 import type { Attention, Cluster, FleetHealth, Replicas, RunInfo } from "./types";
@@ -850,5 +850,22 @@ export function FleetRail({
           );
         })}
     </nav>
+  );
+}
+
+/** ApprovalsLink is the way to the Approvals page, with how many requests wait. */
+export function ApprovalsLink({ path }: { path: string }): JSX.Element {
+  const waiting = useFleet()?.requests?.filter((q) => toDecide(q)).length ?? 0;
+  return (
+    <Link to="/approvals" current={path === "/approvals"}>
+      Approvals
+      {waiting > 0 && (
+        <>
+          {" "}
+          <span className="count">{waiting}</span>
+          <span className="visually-hidden"> waiting</span>
+        </>
+      )}
+    </Link>
   );
 }

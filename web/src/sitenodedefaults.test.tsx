@@ -27,7 +27,7 @@ const proposal: ClusterProposal = {
 };
 const nothing = (): boolean => false;
 const filled = (f: Form, kept = nothing, answer: ClusterProposal | undefined = proposal): Form =>
-  withProposal(f, answer, kept, { offered: undefined, perOS: false, cls });
+  withProposal(f, answer, { kept, offered: undefined, perOS: false, cls });
 const fresh = (): Form => ({ ...newForm(), bridge: "vmbr0" });
 
 describe("the appliance's site settings in a new cluster", () => {

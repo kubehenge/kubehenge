@@ -267,9 +267,9 @@ func TestTheEndpointRefuses(t *testing.T) {
 		"host":   func(r *http.Request) { r.Host = "evil.example" },
 		"origin": func(r *http.Request) { r.Header.Set("Origin", "https://evil.example") },
 	} {
-		res := ping(t, srv, func(r *http.Request) { keyed(r); change(r) })
-		if res.StatusCode != http.StatusForbidden {
-			t.Errorf("a foreign %s: %s", name, res.Status)
+		foreign := ping(t, srv, func(r *http.Request) { keyed(r); change(r) })
+		if foreign.StatusCode != http.StatusForbidden {
+			t.Errorf("a foreign %s: %s", name, foreign.Status)
 		}
 	}
 	// The grants' tokens work nowhere but the endpoint.

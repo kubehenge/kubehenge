@@ -458,10 +458,6 @@ func (s *Server) previewReplay(ctx context.Context, u user, action string, rep *
 		p, no = s.previewSilence(ctx, u, key, machine, nil)
 	case "POST /api/clusters/{namespace}/{name}/etcd-defrag":
 		p, no = s.previewDefrag(ctx, u, key)
-	case "POST /api/clusters/{namespace}/{name}/backups":
-		p, no = s.previewBackUp(ctx, u, key)
-	case "POST /api/clusters/{namespace}/{name}/etcd-snapshots":
-		p, no = s.previewEtcdSnapshot(ctx, u, key)
 	case "DELETE /api/clusters/{namespace}/{name}/talos-upgrade-failure":
 		p, no = s.previewRetryTalosUpgrade(ctx, u, key)
 	case "POST /api/clusters/{namespace}/{name}/addon-changes":
@@ -476,6 +472,30 @@ func (s *Server) previewReplay(ctx context.Context, u user, action string, rep *
 		p, no = withSettings(rep.Body, func(req *confirmRequest) (*preview, *previewRefusal) {
 			return s.previewDeleteCluster(ctx, u, key, req)
 		})
+	case "PUT /api/clusters/{namespace}/{name}/machines/{machine}/forgotten":
+		p, no = s.previewForgetMachine(ctx, u, key, machine)
+	case "POST /api/clusters/{namespace}/{name}/abandon-deletion":
+		p, no = s.previewAbandonDeletion(ctx, u, key)
+	case "POST /api/clusters/{namespace}/{name}/gitops/rotate-key":
+		p, no = s.previewRotateDeployKey(ctx, u, key)
+	default:
+		return s.previewData(ctx, u, key, rep)
+	}
+	if no != nil {
+		return nil, false, no
+	}
+	return p, false, nil
+}
+
+// previewData previews the backups, snapshots and restores, and hands on what acts on no one cluster.
+func (s *Server) previewData(ctx context.Context, u user, key client.ObjectKey, rep *assist.Replay) (*preview, bool, *previewRefusal) {
+	var p *preview
+	var no *previewRefusal
+	switch rep.Route {
+	case "POST /api/clusters/{namespace}/{name}/backups":
+		p, no = s.previewBackUp(ctx, u, key)
+	case "POST /api/clusters/{namespace}/{name}/etcd-snapshots":
+		p, no = s.previewEtcdSnapshot(ctx, u, key)
 	case "DELETE /api/clusters/{namespace}/{name}/backups/{backup}":
 		p, no = s.previewDeleteBackup(ctx, u, key, rep.Values["backup"])
 	case "DELETE /api/removed-etcd-snapshots/{namespace}/{name}":
@@ -492,12 +512,6 @@ func (s *Server) previewReplay(ctx context.Context, u user, action string, rep *
 		p, no = withSettings(rep.Body, func(req *recoveryRequest) (*preview, *previewRefusal) {
 			return s.previewRecoverControlPlane(ctx, u, key, req.Machine)
 		})
-	case "PUT /api/clusters/{namespace}/{name}/machines/{machine}/forgotten":
-		p, no = s.previewForgetMachine(ctx, u, key, machine)
-	case "POST /api/clusters/{namespace}/{name}/abandon-deletion":
-		p, no = s.previewAbandonDeletion(ctx, u, key)
-	case "POST /api/clusters/{namespace}/{name}/gitops/rotate-key":
-		p, no = s.previewRotateDeployKey(ctx, u, key)
 	default:
 		return s.previewAppliance(ctx, u, rep)
 	}

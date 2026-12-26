@@ -23,7 +23,7 @@ import {
   setEnds,
   setPolicy,
   setStopped,
-  setSwitches,
+  setSwitches as saveSwitches,
   stopAll,
   type AssistantActions,
   type Assistants as Listing,
@@ -423,7 +423,7 @@ function ConnectDialog({
   const [client, setClient] = useState<AssistantClient>();
   const [picked, setPicked] = useState<Way>();
   const [name, setName] = useState("");
-  const [switches, setSwitchesTo] = useState<Switches>();
+  const [switches, setSwitches] = useState<Switches>();
   const [loss, setLoss] = useState<Loss>("wait");
   const [key, setKey] = useState<string>();
   const [copied, setCopied] = useState(false);
@@ -516,7 +516,7 @@ function ConnectDialog({
             <Field label="Name">
               {(id) => <input id={id} value={name} autoComplete="off" onChange={(e) => setName(e.target.value)} />}
             </Field>
-            <Access actions={actions} value={switches} forbidAllowed={list.forbidAllowed} onChange={setSwitchesTo} />
+            <Access actions={actions} value={switches} forbidAllowed={list.forbidAllowed} onChange={setSwitches} />
             {allows(switches) && <LossChoice value={loss} onChange={setLoss} />}
             {full.field}
             {end.field}
@@ -684,8 +684,9 @@ function ChangeDialog({
   onClose: () => void;
   onSaved: (raised: boolean) => void;
 }): JSX.Element {
+  // oxlint-disable-next-line react/hook-use-state -- read once as the dialog opens, and never set
   const [before] = useState(() => allowanceOf(actions, grant).switches);
-  const [switches, setSwitchesTo] = useState<Switches>(before);
+  const [switches, setSwitches] = useState<Switches>(before);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const full = useFullControl(actions, switches, before);
@@ -693,7 +694,7 @@ function ChangeDialog({
   const changed = Object.entries(switches).filter(([n, s]) => s !== (before[n] ?? "off"));
   const send = async (part: typeof changed): Promise<void> => {
     if (part.length > 0) {
-      await proof.proven(async () => setSwitches(grant.id, Object.fromEntries(part)));
+      await proof.proven(async () => saveSwitches(grant.id, Object.fromEntries(part)));
     }
   };
   const save = async (): Promise<void> => {
@@ -736,7 +737,7 @@ function ChangeDialog({
           </>
         }
       >
-        <Access actions={actions} value={switches} forbidAllowed={forbidAllowed} onChange={setSwitchesTo} />
+        <Access actions={actions} value={switches} forbidAllowed={forbidAllowed} onChange={setSwitches} />
         {full.field}
         <ErrorBox message={error} />
       </Dialog>
@@ -756,6 +757,7 @@ function RenewDialog({
   onClose: () => void;
   onRenewed: () => void;
 }): JSX.Element {
+  // oxlint-disable-next-line react/hook-use-state -- read once as the dialog opens, and never set
   const [{ renewable }] = useState(() => allowanceOf(actions, grant));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
@@ -765,7 +767,7 @@ function RenewDialog({
     setBusy(true);
     setError(undefined);
     try {
-      await proof.proven(async () => setSwitches(grant.id, renewable));
+      await proof.proven(async () => saveSwitches(grant.id, renewable));
       onRenewed();
     } catch (err) {
       setError(errorMessage(err));
