@@ -295,13 +295,10 @@ export function SignInDialog({
   onSignedIn,
   onCancel,
   notice,
-  onCancel,
 }: {
   onSignedIn: (s: Session) => void;
-  /** Lets the dialog close, where the session still stands. */
   onCancel?: () => void;
   notice: string;
-  onCancel?: () => void;
 }): JSX.Element {
   const ref = useRef<HTMLDialogElement>(null);
   useLayoutEffect(() => {
