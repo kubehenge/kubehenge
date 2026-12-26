@@ -552,13 +552,6 @@ variable "offer_ha_rules" {
   nullable    = false
 }
 
-variable "cluster_datastore_allocate" {
-  description = "Let each cluster choose the Proxmox VE CSI plugin's newest release, which needs Datastore.Allocate on the cluster's storage: Kubehenge's controller then grants that cluster's token Datastore.Allocate there, which lets it delete any volume on that storage and change the storage's definition. A cluster may choose it only on a workload storage that neither the management cluster (vm_datastore, image_datastore, bootstrap_datastore, and with template_refresh its import_datastore and iso_datastore), its templates nor another cluster uses. Off, every cluster runs the plugin's last release that needs no more than Datastore.AllocateSpace and Datastore.Audit."
-  type        = bool
-  default     = false
-  nullable    = false
-}
-
 variable "template_refresh" {
   description = <<-EOT
     Build the node OS VM templates again every week, with the updates each node OS published since, and move each cluster's nodes to the new build inside its upgrade window once the build is soak_hours old. The two newest builds of each template stay, and any older one a cluster still clones from. The builds run in the management cluster with an API token of their own, which may create and delete VMs in the template pool, download to import_datastore and write to iso_datastore; it gets full control of those two storages (Proxmox VE deletes a file there only for Datastore.Allocate), so dedicated ones are best. The node defaults to the first of proxmox_nodes, storage to the first of workload_datastores, import_datastore to image_datastore and iso_datastore to bootstrap_datastore. The VMs that build a node image have no network. creator_builds lets those who may create clusters have a missing template built, such as for a Kubernetes version no kubeadm template exists for yet. kubeadm_patches also builds the kubeadm template of the newest patch release of each Kubernetes minor version a kubeadm cluster runs, and of the next minor version, so that patch releases reach kubeadm clusters; false switches that off.

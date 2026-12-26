@@ -28,7 +28,7 @@ func busyWith(c *clusterv1.Cluster, key, value string) *clusterv1.Cluster {
 
 func TestBusyCountsARestoreAndATalosUpgrade(t *testing.T) {
 	t.Parallel()
-	c := storedCluster("team-a", "web", "ceph")
+	c := storedCluster("web", "ceph")
 	if why := Busy(c); why != "" {
 		t.Errorf("an idle cluster is busy: %q", why)
 	}
@@ -42,7 +42,7 @@ func TestBusyCountsARestoreAndATalosUpgrade(t *testing.T) {
 
 func TestAdmissionRefusesDeletingABusyCluster(t *testing.T) {
 	t.Parallel()
-	idle := storedCluster("team-a", "web", "ceph")
+	idle := storedCluster("web", "ceph")
 	h, _ := hooksFor(t, idle)
 	v := &ClusterAdmission{Hooks: h}
 	if _, err := v.ValidateDelete(t.Context(), busyWith(idle, AllowDeletionAnnotation, "admin")); err != nil {
@@ -59,7 +59,7 @@ func TestAdmissionRefusesDeletingABusyCluster(t *testing.T) {
 
 func TestAdmissionRefusesARolloutRequestForABusyCluster(t *testing.T) {
 	t.Parallel()
-	idle := storedCluster("team-a", "web", "ceph")
+	idle := storedCluster("web", "ceph")
 	h, _ := hooksFor(t, idle)
 	for key, want := range map[string]string{EtcdRestoreAnnotation: RestoreRunning, TalosUpgradingAnnotation: TalosUpgradeRunning} {
 		busy := busyWith(idle, key, "x")
@@ -72,7 +72,7 @@ func TestAdmissionRefusesARolloutRequestForABusyCluster(t *testing.T) {
 
 func TestAdmissionRefusesARestoreWhileANodeUpgrades(t *testing.T) {
 	t.Parallel()
-	idle := storedCluster("team-a", "web", "ceph")
+	idle := storedCluster("web", "ceph")
 	h, _ := hooksFor(t, idle)
 	upgrading := busyWith(idle, TalosUpgradingAnnotation, upgradeNote)
 	err := updateOf(t, h, upgrading, busyWith(upgrading, EtcdRestoreAnnotation, restoreNote))
@@ -86,7 +86,7 @@ func TestAdmissionRefusesARestoreWhileANodeUpgrades(t *testing.T) {
 
 func TestAdmissionHoldsAClusterWhileItsEtcdIsRestored(t *testing.T) {
 	t.Parallel()
-	idle := storedCluster("team-a", "web", "ceph")
+	idle := storedCluster("web", "ceph")
 	h, _ := hooksFor(t, idle)
 	restoring := busyWith(idle, EtcdRestoreAnnotation, restoreNote)
 	restoring.Spec.Paused = new(true)

@@ -340,8 +340,8 @@ func TestInventoryNamesTheStoragesOfThePoolsTemplates(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(inv.Templates) != 2 || !slices.Equal(inv.Storages, []string{"ceph", "local-lvm", "nvme"}) {
-		t.Errorf("Inventory gave %d templates on %v; want 2 on ceph, local-lvm and nvme", len(inv.Templates), inv.Storages)
+	if len(inv.Templates) != 2 || !slices.Equal(inv.Sites[0].Storages, []string{"ceph", "nvme"}) || !slices.Equal(inv.Sites[1].Storages, []string{"ceph", "local-lvm"}) {
+		t.Errorf("Inventory gave %d templates on %v", len(inv.Templates), inv.Sites)
 	}
 }
 

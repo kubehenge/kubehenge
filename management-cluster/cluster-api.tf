@@ -570,11 +570,7 @@ resource "helm_release" "kubehenge" {
         ha               = var.proxmox_ha
         etcdRestore      = var.etcd_restore
         bootLogs         = var.node_boot_logs
-        datastoreAllocate = {
-          role               = var.cluster_datastore_allocate ? proxmox_virtual_environment_role.cluster_datastore[0].role_id : ""
-          managementStorages = local.management_storages
-        }
-        sysAuditGroup = var.cluster_sys_audit ? proxmox_virtual_environment_group.clusters_audit[0].group_id : ""
+        sysAuditGroup    = var.cluster_sys_audit ? proxmox_virtual_environment_group.clusters_audit[0].group_id : ""
       }
       templateRefresh = {
         enabled        = local.template_builder.enabled

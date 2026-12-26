@@ -206,7 +206,7 @@ A workload cluster's cloud controller manager and CSI plugin controller reach Pr
 - **A user and API token per cluster**, with rights on its pool only.
   - The token reads the VMs and configures their disks.
   - A group of all clusters' users adds space on the workload storages and reading the nodes.
-  - No token may delete arbitrary volumes, change a storage's definition or read beyond its pool and nodes. The CSI plugin's newest release and the HA rule labels are the exceptions (below).
+  - No token may delete arbitrary volumes, change a storage's definition or read beyond its pool and nodes. The HA rule labels are the exception (below).
   - The user creates its own token, which holds what the user holds. Proxmox VE lets another user create such a token only with `Permissions.Modify` on `/`. The controller creates the user with a random password, signs in as it once and keeps the password nowhere.
   - A token whose secret is lost is replaced with its user, which the controller creates again with Kubehenge's groups and rights. A user in a group that Kubehenge did not give it is left as it is, and so is one holding a permission the controller can see (on the cluster's pool and storages). The cluster's error then names what to take away. Proxmox VE hides permissions on other paths from the controller, so a replacement drops those. To give a cluster's user more rights, add it to a group of your own. A realm that asks for a second factor also stops the replacement.
 - **A volume owner VM**, in the pool, never started. The CSI plugin creates volumes under its VMID, so only this cluster's token may attach them.
@@ -232,17 +232,7 @@ Kubehenge's controller instead deletes each released persistent volume's volume 
 
 ### The CSI plugin's release
 
-Every cluster runs the plugin's last release that works with `Datastore.AllocateSpace`. Its newer releases read the storage's configuration, which takes `Datastore.Allocate`. The default release reads it too on a shared storage. The cluster's proxy answers that read from the storage list ([the copy proxy](#the-copy-proxy)).
-
-Where the management cluster allows it (`cluster_datastore_allocate`), a cluster's `csi` variable can choose the newest release. The controller then grants the cluster's user a role on `/storage/<storage>`, unpropagated. The role holds `Datastore.Allocate`, `Datastore.AllocateSpace` and `Datastore.Audit`. It takes the role back when the variable is switched off.
-
-The admission webhook and `BeforeClusterCreate` allow that only on a storage the cluster has alone. That excludes:
-
-- the management cluster's (passed to the controller by the chart)
-- those the VM templates have disks on (recorded every 30 seconds on the ClusterClasses as `kubehenge.dev/template-storages`)
-- those another cluster uses
-
-They also refuse any cluster on a storage where another cluster holds the grant. The controller checks the same on every reconcile. When a check fails it takes the grant back, installs the earlier release and records a `DatastoreAllocateRefused` event.
+Every cluster runs the plugin's newest release. It reads the storage's configuration from the storage list, which takes `Datastore.Audit` or `Datastore.AllocateSpace`.
 
 ### HA rule labels
 
@@ -268,13 +258,13 @@ Switching snapshots off removes those releases. The proxy stays. Once no copy is
 
 Every cluster runs `kubehenge csi-proxy` from Kubehenge's own image, pinned by digest, as a native sidecar beside the plugin's controller. The plugin's configuration for it, `kube-system/kubehenge-proxmox-proxied`, holds the cluster's own token and points at the proxy on `127.0.0.1:8006`.
 
-The proxy passes every call on to Proxmox VE with that token. It verifies Proxmox VE's certificate against the cluster's CA. A call it cannot do gets status 500, which both of the plugin's releases take as a failure. The default release reads most other statuses as an empty success. It answers three kinds of call itself:
+The proxy passes every call on to Proxmox VE with that token. It verifies Proxmox VE's certificate against the cluster's CA. A call it cannot do gets status 500, which the plugin takes as a failure. It answers three kinds of call itself:
 
 - **A copy**, made with the cluster's token in the steps below.
 - **Deleting a copy**, through the holder (`delete=unusedN`), as the token may not delete storage content.
-- **A storage's configuration**, from the storage list. Proxmox VE shows it singly only to `Datastore.Allocate`. A storage the list does not show gets a refusal that names the storage and `Datastore.Audit`. Only the newest release shows that text. The default release says `not found` or `not authorized to access endpoint`, so the cluster's waiting line names the cause.
+- **A storage's configuration**, from the storage list. Proxmox VE shows it singly only to `Datastore.Allocate`. A storage the list does not show gets a refusal that names the storage and `Datastore.Audit`. The plugin reads the list itself and says `not found or not visible`, so the cluster's waiting line names the cause.
 
-With snapshots, the plugin runs its newest release with the snapshotter sidecar, and the proxy makes copies. Without them the proxy only finds copies made before. Once none is left it reads no copies' records, and a storage's configuration is the only call it answers itself.
+With snapshots, the plugin runs with the snapshotter sidecar, and the proxy makes copies. Without them the proxy only finds copies made before. Once none is left it reads no copies' records, and a storage's configuration is the only call it answers itself.
 
 #### How a copy is made
 
@@ -322,7 +312,7 @@ Proxmox VE names a copy after the VM it is a disk of and lets a VM have 256 unus
 
 Kubehenge's controller, in the management cluster, creates all of this before Cluster API creates any VM. Cluster API asks it through a lifecycle hook (`BeforeClusterCreate`, Cluster API's Runtime SDK) and waits until it answers. The controller hands the token to the cluster through a ClusterResourceSet. It installs the cloud controller manager and CSI plugin through the Add-on Provider for Helm.
 
-Its own token may create pools under the workload pool, users in the clusters' group and ACLs on those pools. It may also move and configure the VMs in the workload pool and use the workload storages as the clusters do, and nothing more. With `cluster_datastore_allocate` it holds `Datastore.Allocate` on the workload storages the management cluster does not use, to grant the CSI role. It holds `User.Modify` on the `Sys.Audit` group (above).
+Its own token may create pools under the workload pool, users in the clusters' group and ACLs on those pools. It may also move and configure the VMs in the workload pool and use the workload storages as the clusters do, and nothing more. It holds `User.Modify` on the `Sys.Audit` group (above).
 
 ### Removed after the VMs
 
@@ -352,7 +342,7 @@ On RKE2 and k3s the API server reaches each kubelet directly (`egress-selector-m
 
 Every 30 seconds the controller also records what its token finds in the template pool. On the kubeadm ClusterClass it records the Kubernetes versions with templates for each node OS (`kubehenge.dev/kubeadm-versions`, as JSON). On the RKE2 and k3s ClusterClasses it records the node OSes their templates are there for (`kubehenge.dev/node-os-templates`).
 
-On all three it records the builds of every node OS template line (`kubehenge.dev/node-image-builds`) and the storages the templates have disks on (`kubehenge.dev/template-storages`). The same `GeneratePatches` reads the builds to point each machine template at one build ([Images](#images)). On the Talos ClusterClass, whose nodes run Talos rather than a node OS, it records the Talos releases it finds templates of (`kubehenge.dev/talos-templates`).
+On all three it records the builds of every node OS template line (`kubehenge.dev/node-image-builds`). The same `GeneratePatches` reads the builds to point each machine template at one build ([Images](#images)). On the Talos ClusterClass, whose nodes run Talos rather than a node OS, it records the Talos releases it finds templates of (`kubehenge.dev/talos-templates`).
 
 The interface offers those versions and refuses a cluster whose template is missing. Cluster creators need no privilege on the template pool, since Cluster API clones with its own token.
 
@@ -1214,7 +1204,7 @@ Each cluster's **Activity** view lists what was done to that cluster, for everyo
 The management cluster's API server audits with the workload clusters' policy (`charts/kubehenge/files/audit-policy.yaml`), set through Talos's `KubeAuditPolicyConfig`. With `api_audit_log`, it writes those events to its output instead of a file on the node.
 
 - The interface follows each API server pod's log as it is written. After a restart it first reads the old container's last lines.
-- A stream that ends, or brings nothing for 5 minutes, opens again within a minute at the last line read.
+- A stream that ends, or brings nothing for 30 seconds, opens again within about 15 seconds at the last line read.
 - The interface warns when the kubelet rotated lines away before it read them.
 - It adds each create, change and deletion once, by its audit ID. A GitOps tool's or a script's service account counts as a person.
 - Nodes, the control plane's own users and the service accounts in the module's namespaces are left out. The interface's own changes are in its own record.
@@ -1550,7 +1540,7 @@ Pod and service ranges must stay clear of the nodes' network and of each other.
 
 Where the Proxmox VE cluster has several nodes, `kubehenge pve-proxy` runs as a sidecar beside the Cluster API provider, the cloud controller manager and the CSI plugin. It is a reverse proxy on a loopback address. It keeps a request's body (up to 1 MiB), so a write can go to the next address when the first gave no connection. Each call tries the first address, then each fallback, as Kubehenge's own calls do. The proxy holds no token, and the caller's `Authorization` header passes through. It refuses a listen address that is not loopback. The workload clusters' cloud controller manager gets the sidecar from the controller's own image. With one node, no sidecar runs and the pods call the one address directly.
 
-The management cluster's nodes can pull images through registry mirrors instead ([setup](install.md#network), Site). Registry mirrors cover images only. The Add-on Provider for Helm fetches every chart from its own repository, the cloud controller manager and CSI plugin included. A site without access to those hosts also needs [chart mirrors](clusters.md#mirroring-the-charts).
+The management cluster's nodes can pull images through registry mirrors instead ([setup](install.md#network), Company network). Registry mirrors cover images only. The Add-on Provider for Helm fetches every chart from its own repository, the cloud controller manager and CSI plugin included. A site without access to those hosts also needs [chart mirrors](clusters.md#mirroring-the-charts).
 
 A site without GitHub also needs a [release mirror](clusters.md#mirroring-the-releases) for RKE2 and k3s.
 

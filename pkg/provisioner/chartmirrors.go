@@ -91,7 +91,7 @@ func (m ChartMirrors) Check(charts []Chart) error {
 // settings.
 func (c *Charts) Pinned() []Chart {
 	return []Chart{
-		c.CCM, c.CSI, c.CSINewest, c.SnapshotController, c.Cilium, c.Calico, c.Headlamp, c.CertManager,
+		c.CCM, c.CSI, c.SnapshotController, c.Cilium, c.Calico, c.Headlamp, c.CertManager,
 		c.Rancher, c.Monitoring, c.Loki, c.Alloy, c.Velero, c.Kyverno, c.KyvernoPolicies,
 		c.Istio, c.IstioBase, c.IstioCNI, c.IstioZtunnel, c.Traefik, c.MetalLB, c.KubeVip,
 		c.KubeVipCloudProvider, c.ArgoCD, c.FluxOperator,

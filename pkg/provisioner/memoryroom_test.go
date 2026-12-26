@@ -29,7 +29,7 @@ func poolsOf(replicas ...int32) []clusterv1.MachineDeploymentTopology {
 
 func TestAdmissionWarnsOfMachinesBeyondTheFreeMemory(t *testing.T) {
 	t.Parallel()
-	old := storedCluster("team-a", "web", "ceph")
+	old := storedCluster("web", "ceph")
 	old.Spec.Topology.Workers.MachineDeployments = poolsOf(1)
 	for name, tc := range map[string]struct {
 		free []int64

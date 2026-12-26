@@ -115,6 +115,22 @@ func ParseCSIProxyImage(s string) (string, error) {
 	return s, nil
 }
 
+// csiVariable configures a cluster's Proxmox VE CSI plugin.
+const csiVariable = "csi"
+
+// CSI is a cluster's csi variable.
+type CSI struct {
+	// VolumeSnapshots has the plugin take volume snapshots, restore them and clone volumes, with the
+	// copies they need made by the CSI proxy beside it.
+	VolumeSnapshots bool `json:"volumeSnapshots,omitempty"`
+}
+
+// csiOf reads a cluster's csi variable, the zero value if it has none.
+func csiOf(cluster *clusterv1.Cluster) (CSI, error) {
+	c, _, err := optionalVariable[CSI](cluster, csiVariable)
+	return c, err
+}
+
 // Refusal says why the cluster may not take volume snapshots as its csi variable asks: the
 // controller has no image of the proxy, or the cluster's storage is not one the plugin takes them
 // on (class's SnapshotStoragesAnnotation). It returns "" when nothing stands in the way, or when the
@@ -175,9 +191,8 @@ func (h *Hooks) checkVolumeSnapshots(cluster *clusterv1.Cluster, class *clusterv
 // Datastore.Allocate, which the cluster's token lacks, and the proxy answers it from the storage
 // list. It makes copies, and the cluster gets holder VMs on the nodes its volumes may be on, while
 // the cluster takes volume snapshots. Once they are switched off it only finds the copies made
-// before, which keep the plugin's newest release (copied), until none is left. Then the empty
-// holder VMs go, and the copies' namespace and the proxy's rights before the ClusterResourceSet
-// drops them, so that a failure is tried again. Only a cluster whose set still applies them is
+// before (copied), until none is left. Then the empty holder VMs go, and the copies' namespace and
+// the proxy's rights before the ClusterResourceSet drops them, so that a failure is tried again. Only a cluster whose set still applies them is
 // asked for its copies. Without the image, or a volume owner, the plugin reaches Proxmox VE
 // directly. The holder VMs are made apart, by ensureHolders.
 func (r *Reconciler) copyProxyFor(ctx context.Context, cluster *clusterv1.Cluster, creds Credentials, addons *Addons) (copyProxy, error) {
