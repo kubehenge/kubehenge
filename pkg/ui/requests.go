@@ -924,7 +924,7 @@ func (s *Server) approve(w http.ResponseWriter, r *http.Request, u user, store *
 		return
 	}
 	// Claimed without its counter kept, the change would fail for good instead of waiting.
-	if _, _, err := s.assistantsState(ctx); err != nil {
+	if _, _, err = s.assistantsState(ctx); err != nil {
 		s.assistantError(w, r, unreadState(err))
 		return
 	}

@@ -297,9 +297,9 @@ func TestASignedOutAssistantIsReconnectedUnlessANewOneIsAsked(t *testing.T) {
 	h, b := assisting(t)
 	signOut := func(more string) {
 		exchange := consentWith(h, b, more)
-		expect(t, h.form("/oauth/token", exchange), http.StatusOK)
+		expect(t, h.tokenRequest(exchange), http.StatusOK)
 		// A code used twice ends the tokens and keeps the grant.
-		expect(t, h.form("/oauth/token", exchange), http.StatusBadRequest)
+		expect(t, h.tokenRequest(exchange), http.StatusBadRequest)
 	}
 	signOut("")
 	signOut("")
@@ -338,8 +338,8 @@ func TestTheReadOnlyMark(t *testing.T) {
 	expect(t, b.do("PUT", path, `{"readOnly":false}`), http.StatusNoContent)
 }
 
-func (h *harness) form(path string, form url.Values) *httptest.ResponseRecorder {
-	req := httptest.NewRequestWithContext(h.t.Context(), http.MethodPost, "https://kubehenge.example"+path, strings.NewReader(form.Encode()))
+func (h *harness) tokenRequest(form url.Values) *httptest.ResponseRecorder {
+	req := httptest.NewRequestWithContext(h.t.Context(), http.MethodPost, "https://kubehenge.example/oauth/token", strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	rec := httptest.NewRecorder()
 	h.handler.ServeHTTP(rec, req)
@@ -405,7 +405,7 @@ func TestSigningInWithOAuth(t *testing.T) {
 	t.Parallel()
 	h, b := assisting(t)
 	exchange := consentTo(h, b)
-	expect(t, h.form("/oauth/token", exchange), http.StatusOK)
+	expect(t, h.tokenRequest(exchange), http.StatusOK)
 	got := listed(t, b)
 	if len(got.Grants) != 1 || got.Grants[0].Made != assist.ByOAuth || got.Grants[0].Name != "Test" || got.Grants[0].Tokens != nil {
 		t.Fatalf("%+v", got)

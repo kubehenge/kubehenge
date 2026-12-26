@@ -11,26 +11,27 @@ import (
 )
 
 // proofKey asks for the key of a secret, which is its hash where the store holds it.
-func proofKey(t *testing.T, s *Store, secret string) (key, hash []byte) {
+func proofKey(t *testing.T, s *Store, secret string) []byte {
 	t.Helper()
 	h := sha256.Sum256([]byte(secret))
 	key, err := s.ProofKey(t.Context(), sha256.Sum256(h[:]))
 	if err != nil {
 		t.Fatal(err)
 	}
-	return key, h[:]
+	return key
 }
 
 func wantProofKey(t *testing.T, s *Store, secret string) {
 	t.Helper()
-	if key, hash := proofKey(t, s, secret); !bytes.Equal(key, hash) {
+	hash := sha256.Sum256([]byte(secret))
+	if key := proofKey(t, s, secret); !bytes.Equal(key, hash[:]) {
 		t.Errorf("%q: key %x, want its hash", secret, key)
 	}
 }
 
 func wantNoProofKey(t *testing.T, s *Store, secret string) {
 	t.Helper()
-	if key, _ := proofKey(t, s, secret); key != nil {
+	if key := proofKey(t, s, secret); key != nil {
 		t.Errorf("%q: key %x, want none", secret, key)
 	}
 }

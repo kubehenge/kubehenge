@@ -42,7 +42,7 @@ func TestTheProofAndTheRedirectFollowTheCertificateServed(t *testing.T) {
 	if got := exchange.Get("fingerprint"); got != hex.EncodeToString(first) {
 		t.Errorf("fingerprint %q, want %x", got, first)
 	}
-	rec := h.form("/oauth/token", exchange)
+	rec := h.tokenRequest(exchange)
 	expect(t, rec, http.StatusOK)
 	access, ok := decodeInto[map[string]any](t, rec)["access_token"].(string)
 	if !ok {
