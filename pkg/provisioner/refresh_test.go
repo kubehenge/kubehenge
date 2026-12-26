@@ -366,7 +366,7 @@ func TestRequestedJob(t *testing.T) {
 	t.Parallel()
 	job, err := requestedJob(refreshCronJob(), map[string]string{
 		"kubeadm-v1.38.0-almalinux-10": request(t, "dev@pve"), "rke2-rocky-10": request(t, "ops@pve"),
-	}, day(20))
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -378,14 +378,14 @@ func TestRequestedJob(t *testing.T) {
 	if !slices.Equal(args, want) || job.Labels[TemplateRefreshLabel] != "true" || job.OwnerReferences[0].UID != "cron-uid" {
 		t.Errorf("job %+v with %v", job.ObjectMeta, args)
 	}
-	job, err = requestedJob(refreshCronJob(), map[string]string{RefreshRequest: request(t, "admin@pve"), "kubeadm-v1.38.0-almalinux-10": request(t, "dev@pve")}, day(20))
+	job, err = requestedJob(refreshCronJob(), map[string]string{RefreshRequest: request(t, "admin@pve"), "kubeadm-v1.38.0-almalinux-10": request(t, "dev@pve")})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if args := job.Spec.Template.Spec.Containers[0].Args; slices.Contains(args, "--missing-only") || !slices.Contains(args, "--missing=kubeadm-v1.38.0-almalinux-10") {
 		t.Errorf("a full run: %v", args)
 	}
-	job, err = requestedJob(refreshCronJob(), map[string]string{"talos-v1.14.4": request(t, "dev@pve")}, day(20))
+	job, err = requestedJob(refreshCronJob(), map[string]string{"talos-v1.14.4": request(t, "dev@pve")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -403,7 +403,7 @@ func TestRequestedJob(t *testing.T) {
 		"a Talos node OS":      {"talos-v1.14.4-almalinux-10": request(t, "dev@pve")},
 		"no request in it":     {"rke2-almalinux-10": "yes"},
 	} {
-		if _, err := requestedJob(refreshCronJob(), requests, day(20)); err == nil {
+		if _, err := requestedJob(refreshCronJob(), requests); err == nil {
 			t.Errorf("%s: a Job made", name)
 		}
 	}
@@ -415,7 +415,7 @@ func TestTemplateRequestsStartOneRunAtATime(t *testing.T) {
 	requests.Data = map[string]string{"rke2-almalinux-10": request(t, "dev@pve")}
 	running := &batchv1.Job{Namespace: "kubehenge-system", Name: "scheduled", Labels: map[string]string{TemplateRefreshLabel: "true"}}
 	kube := refreshKube(t, requests, refreshCronJob(), running)
-	r := &TemplateRequests{Client: kube, Reader: kube, Namespace: "kubehenge-system", Now: func() time.Time { return day(20) }}
+	r := &TemplateRequests{Client: kube, Reader: kube, Namespace: "kubehenge-system"}
 	ctx := context.Background()
 	if err := r.runOnce(ctx); err != nil {
 		t.Fatal(err)
@@ -460,7 +460,7 @@ func TestTemplateRequestsDropUnreadableKeys(t *testing.T) {
 			t.Parallel()
 			requests := &corev1.ConfigMap{Namespace: "kubehenge-system", Name: TemplateRequestsName, Data: tc.data}
 			kube := refreshKube(t, requests, refreshCronJob())
-			r := &TemplateRequests{Client: kube, Reader: kube, Namespace: "kubehenge-system", Now: func() time.Time { return day(20) }}
+			r := &TemplateRequests{Client: kube, Reader: kube, Namespace: "kubehenge-system"}
 			ctx := context.Background()
 			if err := r.runOnce(ctx); err != nil {
 				t.Fatal(err)
@@ -522,5 +522,103 @@ func TestTemplateRefreshKeepsAWaitingMachinesOnlyMatch(t *testing.T) {
 	}
 	if !slices.Equal(matches, []uint64{9001}) {
 		t.Errorf("the waiting machine's selector matches VMs %v, want v1.13.9 (9001) alone", matches)
+	}
+}
+
+type cutUpdate struct{ client.Client }
+
+func (cutUpdate) Update(context.Context, client.Object, ...client.UpdateOption) error {
+	return errors.New("the controller was killed")
+}
+
+type asksFirst struct {
+	client.Client
+
+	done bool
+}
+
+func (a *asksFirst) Update(ctx context.Context, obj client.Object, opts ...client.UpdateOption) error {
+	if !a.done {
+		a.done = true
+		cm := &corev1.ConfigMap{}
+		if err := a.Get(ctx, client.ObjectKeyFromObject(obj), cm); err != nil {
+			return err
+		}
+		cm.Data["k3s-almalinux-10"] = "{}"
+		if err := a.Client.Update(ctx, cm); err != nil {
+			return err
+		}
+	}
+	return a.Client.Update(ctx, obj, opts...)
+}
+
+func TestTemplateRequestsTakeOnlyTheirOwnOnAConflict(t *testing.T) {
+	t.Parallel()
+	requests := &corev1.ConfigMap{Namespace: "kubehenge-system", Name: TemplateRequestsName}
+	requests.Data = map[string]string{"rke2-almalinux-10": request(t, "dev@pve")}
+	kube := refreshKube(t, requests, refreshCronJob())
+	r := &TemplateRequests{Client: &asksFirst{Client: kube}, Reader: kube, Namespace: "kubehenge-system"}
+	ctx := context.Background()
+	if err := r.runOnce(ctx); err != nil {
+		t.Fatal(err)
+	}
+	left := &corev1.ConfigMap{}
+	if err := kube.Get(ctx, client.ObjectKeyFromObject(requests), left); err != nil || len(left.Data) != 1 || left.Data["k3s-almalinux-10"] == "" {
+		t.Fatalf("requests left %v, %v; want only the one that came in", left.Data, err)
+	}
+	jobs := &batchv1.JobList{}
+	if err := kube.List(ctx, jobs); err != nil || len(jobs.Items) != 1 {
+		t.Fatalf("jobs %v, %v", jobs.Items, err)
+	}
+}
+
+func TestTemplateRequestsAreNotLostWhenCutBeforeTheyAreTaken(t *testing.T) {
+	t.Parallel()
+	requests := &corev1.ConfigMap{Namespace: "kubehenge-system", Name: TemplateRequestsName}
+	requests.Data = map[string]string{"rke2-almalinux-10": request(t, "dev@pve")}
+	kube := refreshKube(t, requests, refreshCronJob())
+	r := &TemplateRequests{Client: cutUpdate{kube}, Reader: kube, Namespace: "kubehenge-system"}
+	ctx := context.Background()
+	if err := r.runOnce(ctx); err == nil {
+		t.Fatal("the cut was not met")
+	}
+	jobs := &batchv1.JobList{}
+	if err := kube.List(ctx, jobs); err != nil || len(jobs.Items) != 1 {
+		t.Fatalf("jobs %v, %v; want the one started", jobs.Items, err)
+	}
+	left := &corev1.ConfigMap{}
+	if err := kube.Get(ctx, client.ObjectKeyFromObject(requests), left); err != nil || len(left.Data) != 1 {
+		t.Fatalf("requests left %v, %v; want the one asked for", left.Data, err)
+	}
+}
+
+func TestTemplateRequestsFailingTakeStartsNoSecondJob(t *testing.T) {
+	t.Parallel()
+	requests := &corev1.ConfigMap{Namespace: "kubehenge-system", Name: TemplateRequestsName}
+	requests.Data = map[string]string{"rke2-almalinux-10": request(t, "dev@pve")}
+	kube := refreshKube(t, requests, refreshCronJob())
+	r := &TemplateRequests{Client: cutUpdate{kube}, Reader: kube, Namespace: "kubehenge-system"}
+	ctx := context.Background()
+	for range 2 {
+		if err := r.runOnce(ctx); err == nil {
+			t.Fatal("the cut was not met")
+		}
+		jobs := &batchv1.JobList{}
+		if err := kube.List(ctx, jobs); err != nil || len(jobs.Items) != 1 {
+			t.Fatalf("jobs %v, %v; want the one started", jobs.Items, err)
+		}
+		job := &jobs.Items[0]
+		job.Status.Conditions = []batchv1.JobCondition{{Type: batchv1.JobComplete, Status: corev1.ConditionTrue}}
+		if err := kube.Status().Update(ctx, job); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r.Client = kube
+	if err := r.runOnce(ctx); err != nil {
+		t.Fatal(err)
+	}
+	left := &corev1.ConfigMap{}
+	if err := kube.Get(ctx, client.ObjectKeyFromObject(requests), left); err != nil || len(left.Data) != 0 {
+		t.Fatalf("requests left %v, %v", left.Data, err)
 	}
 }

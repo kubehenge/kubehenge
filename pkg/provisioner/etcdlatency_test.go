@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -271,5 +273,31 @@ func TestEtcdLatencyWatchKeepsTheConditionForAnUnjudgedMember(t *testing.T) {
 	etcd.members = []MemberFsync{{Member: "etcd-a"}}
 	if look() != nil {
 		t.Error("a first reading raised the condition")
+	}
+}
+
+func TestEtcdLatencyReadsMembersAtOnce(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	var started atomic.Int32
+	dial := func(ctx context.Context) (net.Conn, error) {
+		started.Add(1)
+		for started.Load() < 3 {
+			select {
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			case <-time.After(time.Millisecond):
+			}
+		}
+		return nil, errors.New("not answering")
+	}
+	reads := []memberRead{{"a", dial}, {"b", dial}, {"c", dial}}
+	members, err := (&EtcdDialer{}).readMembers(ctx, "cluster-1", reads, nil)
+	if len(members) != 0 || err == nil || !strings.Contains(err.Error(), "member c: ") {
+		t.Errorf("members %+v, error %v", members, err)
+	}
+	if started.Load() != 3 {
+		t.Errorf("%d members were reached, want all 3", started.Load())
 	}
 }

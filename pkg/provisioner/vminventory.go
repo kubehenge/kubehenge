@@ -17,6 +17,8 @@ import (
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	"github.com/kubehenge/kubehenge/pkg/pve"
 )
 
 // VMsMissingCondition is true on a Cluster none of whose machines has a VM in Proxmox VE any more,
@@ -169,7 +171,7 @@ func (v *VMInventory) Check(ctx context.Context) error {
 	ctx, cancel := context.WithTimeout(ctx, watchReadTimeout)
 	defer cancel()
 	var list []pveGuest
-	if err := v.Proxmox.Get(ctx, "/cluster/resources?type=vm", &list); err != nil {
+	if err := pve.ListVMs(ctx, v.Proxmox, &list); err != nil {
 		return fmt.Errorf("listing the VMs: %w", err)
 	}
 	guests := map[int64]*pveGuest{}

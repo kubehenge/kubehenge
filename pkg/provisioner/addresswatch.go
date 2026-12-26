@@ -68,7 +68,7 @@ func (w *VMWatch) watchAddresses(ctx context.Context, c *clusterv1.Cluster, look
 	if w.Files == nil {
 		return nil
 	}
-	machines, err := clusterMachines(ctx, w.Client, c)
+	machines, err := clusterMachines(ctx, readOnly(w.Cache, w.Client), c)
 	if err != nil {
 		return err
 	}
@@ -254,7 +254,7 @@ func (w *VMWatch) markAddress(ctx context.Context, c *clusterv1.Cluster, m *clus
 // proxmoxMachines are the cluster's ProxmoxMachines by name.
 func (w *VMWatch) proxmoxMachines(ctx context.Context, c *clusterv1.Cluster) (map[string]*unstructured.Unstructured, error) {
 	list := proxmoxMachineList()
-	if err := w.Client.List(ctx, list, client.InNamespace(c.Namespace), client.MatchingLabels{clusterv1.ClusterNameLabel: c.Name}); err != nil {
+	if err := readOnly(w.Cache, w.Client).List(ctx, list, client.InNamespace(c.Namespace), client.MatchingLabels{clusterv1.ClusterNameLabel: c.Name}); err != nil {
 		return nil, fmt.Errorf("listing the cluster's ProxmoxMachines: %w", err)
 	}
 	byName := make(map[string]*unstructured.Unstructured, len(list.Items))

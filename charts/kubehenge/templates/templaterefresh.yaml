@@ -168,12 +168,15 @@ spec:
                       name: {{ .secret }}
                       key: token
                       optional: true
+                # Below the container's limit, which counts more than Go's own memory.
+                - name: GOMEMLIMIT
+                  value: 768MiB
                 {{- include "kubehenge.proxyEnv" $ | nindent 16 }}
               {{- include "kubehenge.proxyEnvFrom" $ | nindent 14 }}
               resources:
                 requests:
                   cpu: 10m
-                  memory: 64Mi
+                  memory: 256Mi
                 limits:
                   memory: 1Gi
               securityContext:
