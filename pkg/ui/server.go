@@ -453,7 +453,6 @@ func (s *Server) templateRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/template-builds", s.managed(s.whileAnswering(s.requestTemplateBuild)))
 }
 
-// clusterRoutes are the routes of one cluster.
 func (s *Server) silenceRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("PUT /api/clusters/{namespace}/{name}/silence", s.managed(s.silenceCluster))
 	mux.HandleFunc("DELETE /api/clusters/{namespace}/{name}/silence", s.managed(s.unsilenceCluster))
@@ -461,7 +460,16 @@ func (s *Server) silenceRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("DELETE /api/clusters/{namespace}/{name}/machines/{machine}/silence", s.managed(s.unsilenceMachine))
 }
 
+// gitOpsRoutes are the routes of a cluster's GitOps.
+func (s *Server) gitOpsRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("GET /api/clusters/{namespace}/{name}/gitops/key", s.managed(s.deployKey))
+	mux.HandleFunc("POST /api/clusters/{namespace}/{name}/gitops/rotate-key", s.managed(s.rotateDeployKey))
+	mux.HandleFunc("POST /api/clusters/{namespace}/{name}/gitops/trust-host-key", s.managed(s.trustHostKey))
+}
+
+// clusterRoutes are the routes of one cluster.
 func (s *Server) clusterRoutes(mux *http.ServeMux) {
+	s.gitOpsRoutes(mux)
 	mux.HandleFunc("POST /api/clusters/{namespace}/{name}/problem", s.managed(s.clusterProblem))
 	mux.HandleFunc("GET /api/clusters/{namespace}/{name}", s.managed(s.getCluster))
 	mux.HandleFunc("PATCH /api/clusters/{namespace}/{name}", s.managed(s.changeCluster))
@@ -507,9 +515,6 @@ func (s *Server) clusterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/clusters/{namespace}/{name}/control-plane-recovery", s.managed(s.controlPlaneRecovery))
 	mux.HandleFunc("POST /api/clusters/{namespace}/{name}/control-plane-recovery", s.managed(s.recoverControlPlane))
 	mux.HandleFunc("POST /api/clusters/{namespace}/{name}/abandon-deletion", s.managed(s.abandonDeletion))
-	mux.HandleFunc("GET /api/clusters/{namespace}/{name}/gitops/key", s.managed(s.deployKey))
-	mux.HandleFunc("POST /api/clusters/{namespace}/{name}/gitops/rotate-key", s.managed(s.rotateDeployKey))
-	mux.HandleFunc("POST /api/clusters/{namespace}/{name}/gitops/trust-host-key", s.managed(s.trustHostKey))
 	mux.HandleFunc("GET /api/clusters/{namespace}/{name}/credentials/{purpose}", s.managed(s.clusterCredential))
 	mux.HandleFunc("PUT /api/clusters/{namespace}/{name}/credentials/{purpose}", s.managed(s.storeClusterCredential))
 	mux.HandleFunc("DELETE /api/clusters/{namespace}/{name}/credentials/{purpose}", s.managed(s.removeClusterCredential))

@@ -361,7 +361,7 @@ func (r *Reconciler) keepHostKeys(ctx context.Context, cluster *clusterv1.Cluste
 	if !g.knownHostsNeeded() || err != nil {
 		return
 	}
-	if held, err := hostKeysFor(string(data[knownHostsKey]), address); err == nil && len(held) > 0 {
+	if held, heldErr := hostKeysFor(string(data[knownHostsKey]), address); heldErr == nil && len(held) > 0 {
 		return
 	}
 	lines, err := r.readHostKeys(ctx, address)
@@ -419,10 +419,11 @@ func (r *Reconciler) readHostKeys(ctx context.Context, address string) ([]byte, 
 var errHostKeyRead = errors.New("the host key is read")
 
 // hostKeyChanged reports whether a host that presents served is no longer the one of held: it
-// presents another key of a held type, or none that is held.
-func hostKeyChanged(held, served []ssh.PublicKey) (ssh.PublicKey, bool) {
+// presents another key of a held type, or none that is held. It returns the new key's index in served,
+// or -1.
+func hostKeyChanged(held, served []ssh.PublicKey) int {
 	var shared bool
-	for _, s := range served {
+	for i, s := range served {
 		var sameType, same bool
 		for _, h := range held {
 			if h.Type() == s.Type() {
@@ -431,14 +432,14 @@ func hostKeyChanged(held, served []ssh.PublicKey) (ssh.PublicKey, bool) {
 			}
 		}
 		if sameType && !same {
-			return s, true
+			return i
 		}
 		shared = shared || same
 	}
 	if shared || len(served) == 0 {
-		return nil, false
+		return -1
 	}
-	return served[0], true
+	return 0
 }
 
 // hostKeyChangedMessage names the held key of the new one's type, else the first, and the new one.
@@ -473,11 +474,11 @@ func (r *Reconciler) checkHostKey(ctx context.Context, cluster *clusterv1.Cluste
 	if err != nil {
 		return "", err
 	}
-	key, changed := hostKeyChanged(held, served)
-	if !changed {
+	changed := hostKeyChanged(held, served)
+	if changed < 0 {
 		return "", r.offerHostKeys(ctx, cluster, nil)
 	}
-	message := hostKeyChangedMessage(held, key)
+	message := hostKeyChangedMessage(held, served[changed])
 	if g.KnownHosts != "" {
 		return message + " If expected, update gitops.knownHosts.", nil
 	}

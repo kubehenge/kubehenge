@@ -65,7 +65,7 @@ func TestAnAuthorityThatExpiredHoldsNoUnrelatedUpdateBack(t *testing.T) {
 		t.Errorf("an authority added beside the expired one: %v, want the expired one refused", err)
 	}
 	// A rule a later Kubehenge adds, which a stored cluster falls short of.
-	behind := withAddons(old.DeepCopy(), map[string]string{gitopsVariable: `{"enabled":true,"repository":{"url":"ssh://git@git.example.org/a/b.git"}}`})
+	behind := withAddons(old.DeepCopy(), map[string]string{gitopsVariable: `{"enabled":true,` + testKnownHosts + `,"repository":{"url":"ssh://git@moved.example.org/a/b.git"}}`})
 	if len(validateGitOps(behind)) == 0 {
 		t.Fatal("the GitOps settings meet every rule")
 	}
