@@ -361,14 +361,15 @@ func keySecretNames(c *clusterv1.Cluster) []string {
 
 // madeSecretNames are the Secrets Kubehenge and the providers make again for a cluster.
 func madeSecretNames(c *clusterv1.Cluster) []string {
-	names := []string{
-		credentialsSecretName(c), KubeVipSecretName(c.Name), auditPolicySecretName(c),
-		c.Name + "-kubeconfig", c.Name + "-talosconfig", c.Name + "-credentials", c.Name + "-proxmox",
-	}
-	for _, id := range []Identity{
+	ids := []Identity{
 		IdentityHealth, IdentityLogs, IdentityAlerts, IdentityBackups, IdentityRestores, IdentityNodes,
 		IdentityAutoscaler, IdentityHeadlampIssuer,
-	} {
+	}
+	names := slices.Grow([]string{
+		credentialsSecretName(c), KubeVipSecretName(c.Name), auditPolicySecretName(c),
+		c.Name + "-kubeconfig", c.Name + "-talosconfig", c.Name + "-credentials", c.Name + "-proxmox",
+	}, len(ids))
+	for _, id := range ids {
 		names = append(names, IdentitySecretName(c.Name, id))
 	}
 	return names
@@ -399,15 +400,16 @@ func SpecSecretBelongs(c *clusterv1.Cluster, clusters []clusterv1.Cluster, s *Sp
 
 // labelledSecretNames splits the Secrets labelled for the cluster into those its spec keeps and
 // those it leaves out, as no spec may restore them.
-func labelledSecretNames(ctx context.Context, kube client.Reader, c *clusterv1.Cluster) (kept, left []string, err error) {
+func labelledSecretNames(ctx context.Context, kube client.Reader, c *clusterv1.Cluster) ([]string, []string, error) {
 	names, err := SpecSecretNames(ctx, kube, c)
 	if err != nil || len(names) == 0 {
 		return nil, nil, err
 	}
 	var clusters clusterv1.ClusterList
-	if err = kube.List(ctx, &clusters, client.InNamespace(c.Namespace)); err != nil {
+	if err := kube.List(ctx, &clusters, client.InNamespace(c.Namespace)); err != nil {
 		return nil, nil, fmt.Errorf("listing the clusters: %w", err)
 	}
+	var kept, left []string
 	for _, name := range names {
 		switch {
 		case slices.Contains(ClusterSpecSecretNames(c), name):

@@ -134,7 +134,7 @@ func TestASealedSecretOpensInNoOtherClustersSpec(t *testing.T) {
 	h.server.storeSpecsOnce(t.Context(), map[string]string{})
 	spec := strings.ReplaceAll(string(store.data[storedWebSpec]), "name: web", "name: evil")
 
-	rec := dev.do("POST", "/api/cluster-specs", specRequest(t, spec, false))
+	rec := dev.do("POST", "/api/cluster-specs", specRequest(t, spec))
 	expect(t, rec, http.StatusCreated)
 	if !strings.Contains(rec.Body.String(), "Secret default/evil-backup-keys (the sealed values belong to another cluster)") {
 		t.Errorf("the answer: %s", rec.Body)
@@ -384,7 +384,7 @@ func TestARebuiltClusterGetsItsLogOutputsCredentialsBack(t *testing.T) {
 	spec := rec.Body.String()
 
 	cleanWeb(t, h, []string{"web.log-siem"})
-	expect(t, dev.do("POST", "/api/cluster-specs", specRequest(t, spec, false)), http.StatusCreated)
+	expect(t, dev.do("POST", "/api/cluster-specs", specRequest(t, spec)), http.StatusCreated)
 	got := &corev1.Secret{}
 	if err = h.kube.Get(ctx, client.ObjectKey{Namespace: "default", Name: "web.log-siem"}, got); err != nil {
 		t.Fatalf("the credential was not restored: %v", err)

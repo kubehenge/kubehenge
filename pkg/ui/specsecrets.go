@@ -119,14 +119,22 @@ func (s *Server) createFromSpec(w http.ResponseWriter, r *http.Request, u user) 
 }
 
 // add sets one more field in an answer that is a JSON object.
-func (c *capturedResponse) add(field string, value any) {
-	body := map[string]any{}
+func (c *capturedResponse) add(field string, values []string) {
+	body := map[string]json.RawMessage{}
 	if err := json.Unmarshal(c.body.Bytes(), &body); err != nil {
 		return
 	}
+	value, err := json.Marshal(values)
+	if err != nil {
+		return
+	}
 	body[field] = value
+	raw, err := json.Marshal(body)
+	if err != nil {
+		return
+	}
 	c.body.Reset()
-	_ = json.NewEncoder(&c.body).Encode(body)
+	c.body.Write(raw)
 }
 
 // restoreClusterSecrets puts back the Secrets of an existing cluster's spec that are missing, and
@@ -173,16 +181,40 @@ func (s *Server) restoreClusterSecrets(w http.ResponseWriter, r *http.Request, u
 		s.kubeError(w, r, err)
 		return
 	}
+	wanted, damaged, err := missingSecrets(r.Context(), u.kube, c, secrets)
+	if err != nil {
+		s.kubeError(w, r, err)
+		return
+	}
+	opened, lost := s.openSpecSecrets(wanted, in.Opened, ids...)
+	restore, unfit := restorable(c, opened, damaged)
+	skipped = slices.Concat(skipped, lost, unfit)
+	made, refused, err := s.restoreSecrets(r.Context(), restore)
+	names := []string{}
+	for _, sec := range made {
+		names = append(names, sec.Name)
+	}
+	if len(names) > 0 {
+		s.Log.InfoContext(r.Context(), "restored cluster Secrets", "user", u.ticket.Username, "cluster", c.Namespace+"/"+c.Name, "secrets", names)
+	}
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "not every Secret was restored: "+err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string][]string{"restored": names, "skipped": append(skipped, refused...)})
+}
+
+// missingSecrets are the spec's Secrets the cluster lacks, with those it holds empty or damaged.
+func missingSecrets(ctx context.Context, kube client.Reader, c *clusterv1.Cluster, secrets []provisioner.SpecSecret) ([]provisioner.SpecSecret, map[string]*corev1.Secret, error) {
 	var wanted []provisioner.SpecSecret
 	damaged := map[string]*corev1.Secret{}
 	for i := range secrets {
 		have := &corev1.Secret{}
-		err := u.kube.Get(r.Context(), client.ObjectKey{Namespace: secrets[i].Namespace, Name: secrets[i].Name}, have)
+		err := kube.Get(ctx, client.ObjectKey{Namespace: secrets[i].Namespace, Name: secrets[i].Name}, have)
 		switch {
 		case apierrors.IsNotFound(err):
 		case err != nil:
-			s.kubeError(w, r, err)
-			return
+			return nil, nil, fmt.Errorf("reading Secret %s/%s: %w", secrets[i].Namespace, secrets[i].Name, err)
 		case provisioner.KeyIntact(c, have):
 			continue
 		default:
@@ -190,9 +222,13 @@ func (s *Server) restoreClusterSecrets(w http.ResponseWriter, r *http.Request, u
 		}
 		wanted = append(wanted, secrets[i])
 	}
-	opened, lost := s.openSpecSecrets(wanted, in.Opened, ids...)
-	skipped = append(skipped, lost...)
+	return wanted, damaged, nil
+}
+
+// restorable readies the opened Secrets to be written, a damaged one with its value put back.
+func restorable(c *clusterv1.Cluster, opened []*corev1.Secret, damaged map[string]*corev1.Secret) ([]*corev1.Secret, []string) {
 	var restore []*corev1.Secret
+	var skipped []string
 	for _, sec := range opened {
 		if sec.Type == provisioner.CredentialType {
 			sec.OwnerReferences = []metav1.OwnerReference{provisioner.CredentialOwner(c)}
@@ -208,19 +244,7 @@ func (s *Server) restoreClusterSecrets(w http.ResponseWriter, r *http.Request, u
 		}
 		restore = append(restore, sec)
 	}
-	made, refused, err := s.restoreSecrets(r.Context(), restore)
-	names := []string{}
-	for _, sec := range made {
-		names = append(names, sec.Name)
-	}
-	if len(names) > 0 {
-		s.Log.InfoContext(r.Context(), "restored cluster Secrets", "user", u.ticket.Username, "cluster", c.Namespace+"/"+c.Name, "secrets", names)
-	}
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "not every Secret was restored: "+err.Error())
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string][]string{"restored": names, "skipped": append(skipped, refused...)})
+	return restore, skipped
 }
 
 // belonging splits a spec's Secrets into those that may be restored for the cluster and the names of
@@ -339,7 +363,7 @@ func (s *Server) openSpecSecret(sp *provisioner.SpecSecret, opened []openedSecre
 // cluster is updated, any other is made. A Secret that exists is left as it is: it is another
 // cluster's, or a leftover that the controller already uses. One the API server refuses is named in
 // skipped, and any other failure is the error, which does not stop the rest.
-func (s *Server) restoreSecrets(ctx context.Context, secrets []*corev1.Secret) (made []*corev1.Secret, skipped []string, err error) {
+func (s *Server) restoreSecrets(ctx context.Context, secrets []*corev1.Secret) ([]*corev1.Secret, []string, error) {
 	if len(secrets) == 0 {
 		return nil, nil, nil
 	}
@@ -347,6 +371,8 @@ func (s *Server) restoreSecrets(ctx context.Context, secrets []*corev1.Secret) (
 	if kube == nil {
 		return nil, nil, errNoManagementCluster
 	}
+	var made []*corev1.Secret
+	var skipped []string
 	var failed []error
 	for _, sec := range secrets {
 		var wrote error

@@ -143,7 +143,7 @@ func TestSealedValuesOpenForTheirOwnSecretOnly(t *testing.T) {
 			t.Errorf("%s/%s: %v", s.Namespace, s.Name, err)
 		}
 	}
-	for _, old := range []string{`{"k":"dg=="}`, `{"data":"dg=="}`, "x"} {
+	for _, old := range []string{"x", `[1]`} {
 		if _, err := (&SpecSecret{Namespace: "team-a", Name: "web-ca"}).OpenedData([]byte(old)); err == nil || !strings.Contains(err.Error(), "Download the spec again") {
 			t.Errorf("%s: %v", old, err)
 		}

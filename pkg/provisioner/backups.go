@@ -521,7 +521,7 @@ func (r *Reconciler) holdKeys(ctx context.Context, cluster *clusterv1.Cluster, c
 		cond.Reason = "SecretUnreadable"
 		mark := client.RawPatch(types.MergePatchType, []byte(`{"metadata":{"annotations":{"`+UnreadableSecretAnnotation+`":"true"}}}`))
 		secret := &corev1.Secret{Namespace: cluster.Namespace, Name: gone.Secret}
-		if err := r.Client.Patch(ctx, secret, mark); client.IgnoreNotFound(err) != nil {
+		if err := client.IgnoreNotFound(r.Client.Patch(ctx, secret, mark)); err != nil {
 			return fmt.Errorf("marking Secret %s unreadable: %w", gone.Secret, err)
 		}
 	}

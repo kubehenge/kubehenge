@@ -83,9 +83,9 @@ func cleanWeb(t *testing.T, h *harness, names []string) {
 	}
 }
 
-func specRequest(t *testing.T, spec string, withoutSecrets bool) string {
+func specRequest(t *testing.T, spec string) string {
 	t.Helper()
-	raw, err := json.Marshal(map[string]any{"spec": spec, "withoutSecrets": withoutSecrets})
+	raw, err := json.Marshal(map[string]any{"spec": spec})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -141,7 +141,7 @@ func TestRebuiltClusterGetsTheProvidersSecretsBackForEveryDistribution(t *testin
 			}
 
 			cleanWeb(t, h, names)
-			expect(t, dev.do("POST", "/api/cluster-specs", specRequest(t, spec, false)), http.StatusCreated)
+			expect(t, dev.do("POST", "/api/cluster-specs", specRequest(t, spec)), http.StatusCreated)
 			for name, want := range original {
 				got := &corev1.Secret{}
 				if err := h.kube.Get(ctx, client.ObjectKey{Namespace: "default", Name: name}, got); err != nil {
@@ -340,7 +340,7 @@ func TestSpecSecretsAreSealedStoredAndRestoredWithTheCluster(t *testing.T) {
 
 	// The same appliance, and so its key, restores every Secret with the cluster.
 	cleanWeb(t, h, names)
-	expect(t, dev.do("POST", "/api/cluster-specs", specRequest(t, spec, false)), http.StatusCreated)
+	expect(t, dev.do("POST", "/api/cluster-specs", specRequest(t, spec)), http.StatusCreated)
 	want := map[string]string{
 		"web.backup": "backup-secret-value", "web.gitops": "gitops-token-value", "web.oidc-client": "oidc-secret-value",
 		"web-gitops": "deploy-key-value", "web-backup-keys": "backup-keys-value",
@@ -351,7 +351,7 @@ func TestSpecSecretsAreSealedStoredAndRestoredWithTheCluster(t *testing.T) {
 	// A Secret of another cluster in a spec is left out and named.
 	cleanWeb(t, h, names)
 	foreign := spec + "---\napiVersion: v1\nkind: Secret\nmetadata:\n  name: other-gitops\n  namespace: default\n"
-	rec = dev.do("POST", "/api/cluster-specs", specRequest(t, foreign, false))
+	rec = dev.do("POST", "/api/cluster-specs", specRequest(t, foreign))
 	expect(t, rec, http.StatusCreated)
 	if !strings.Contains(rec.Body.String(), "Secret default/other-gitops (does not belong to the cluster)") {
 		t.Errorf("the answer does not name it: %s", rec.Body)
@@ -375,7 +375,7 @@ func TestSpecSecretsAreSealedStoredAndRestoredWithTheCluster(t *testing.T) {
 	_ = w.Close()
 	otherKey := sealedValue.ReplaceAllString(spec, provisioner.SealedSecretAnnotation+": "+base64.StdEncoding.EncodeToString(sealed.Bytes()))
 	cleanWeb(t, h, names)
-	rec = dev.do("POST", "/api/cluster-specs", specRequest(t, otherKey, false))
+	rec = dev.do("POST", "/api/cluster-specs", specRequest(t, otherKey))
 	expect(t, rec, http.StatusCreated)
 	for name := range want {
 		if !strings.Contains(rec.Body.String(), "Secret default/"+name+" ") {
@@ -389,7 +389,7 @@ func TestSpecSecretsAreSealedStoredAndRestoredWithTheCluster(t *testing.T) {
 		t.Fatal(err)
 	}
 	cleanWeb(t, h, names)
-	rec = dev.do("POST", "/api/cluster-specs", specRequest(t, spec, false))
+	rec = dev.do("POST", "/api/cluster-specs", specRequest(t, spec))
 	expect(t, rec, http.StatusCreated)
 	if !strings.Contains(rec.Body.String(), "Secret default/web-gitops") || !strings.Contains(rec.Body.String(), "no recovery key") {
 		t.Errorf("a missing key is not named: %s", rec.Body)

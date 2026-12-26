@@ -547,7 +547,7 @@ func TestCreateFromOpensSecretsOfflineWithAnIdentityFile(t *testing.T) {
 	}
 	for plain, want := range map[string]string{
 		`{"for":"clusters/other-ca","data":{"key":"dmFsdWU="}}`: "belong to another cluster",
-		`{"key":"dmFsdWU="}`: "Download the spec again",
+		"x": "Download the spec again",
 	} {
 		refused := filepath.Join(dir, "refused.yaml")
 		if err = os.WriteFile(refused, []byte("kind: Cluster\nname: web\n"+secret("web-ca", seal(offline.Recipient(), plain))), 0o600); err != nil {

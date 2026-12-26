@@ -291,7 +291,7 @@ func (s *Server) storeCredential(w http.ResponseWriter, r *http.Request, u user,
 		return
 	}
 	if t.cluster != nil {
-		if err := noteCredentialRemoved(ctx, u.kube, t.cluster, t.key.Name, false); err != nil {
+		if err := noteCredentialStored(ctx, u.kube, t.cluster, t.key.Name); err != nil {
 			s.Log.WarnContext(ctx, "a credential stored again is still noted as removed", "credential", t.describe(), "error", err)
 		}
 	}
@@ -305,7 +305,7 @@ func (s *Server) removeCredential(w http.ResponseWriter, r *http.Request, u user
 	secret, set, err := stored(ctx, u.kube, t)
 	if err == nil && t.cluster != nil {
 		// Noted before the Secret goes, so that no stored spec is written in between.
-		err = noteCredentialRemoved(ctx, u.kube, t.cluster, t.key.Name, true)
+		err = noteCredentialRemoved(ctx, u.kube, t.cluster, t.key.Name)
 	}
 	if err == nil && set {
 		err = u.kube.Delete(ctx, secret, client.Preconditions{UID: &secret.UID, ResourceVersion: &secret.ResourceVersion})
@@ -321,16 +321,28 @@ func (s *Server) removeCredential(w http.ResponseWriter, r *http.Request, u user
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// noteCredentialRemoved keeps on the Cluster which credentials were removed through the interface.
-func noteCredentialRemoved(ctx context.Context, kube client.Client, c *clusterv1.Cluster, name string, removed bool) error {
-	old := strings.Fields(c.Annotations[provisioner.RemovedCredentialsAnnotation])
-	if slices.Contains(old, name) == removed {
+// removedCredentials are the credentials the Cluster notes as removed through the interface.
+func removedCredentials(c *clusterv1.Cluster) []string {
+	return strings.Fields(c.Annotations[provisioner.RemovedCredentialsAnnotation])
+}
+
+func noteCredentialRemoved(ctx context.Context, kube client.Client, c *clusterv1.Cluster, name string) error {
+	names := removedCredentials(c)
+	if slices.Contains(names, name) {
 		return nil
 	}
-	names := slices.DeleteFunc(slices.Clone(old), func(n string) bool { return n == name })
-	if removed {
-		names = append(names, name)
+	return noteRemovedCredentials(ctx, kube, c, append(names, name))
+}
+
+func noteCredentialStored(ctx context.Context, kube client.Client, c *clusterv1.Cluster, name string) error {
+	names := removedCredentials(c)
+	if !slices.Contains(names, name) {
+		return nil
 	}
+	return noteRemovedCredentials(ctx, kube, c, slices.DeleteFunc(names, func(n string) bool { return n == name }))
+}
+
+func noteRemovedCredentials(ctx context.Context, kube client.Client, c *clusterv1.Cluster, names []string) error {
 	return annotate(ctx, kube, c, map[string]any{provisioner.RemovedCredentialsAnnotation: strings.Join(names, " ")})
 }
 
