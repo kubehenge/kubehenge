@@ -39,8 +39,8 @@ func TestInventoryReportsATemplateOnADownNodeAndListsTheOthers(t *testing.T) {
 	f.configs[101]["scsi0"] = "ceph:base-101-disk-0,size=30G"
 
 	inv := inventoryOf(t, f)
-	if len(inv.Templates) != 1 || inv.Templates[0].VMID != 101 || !slices.Equal(inv.Storages, []string{"ceph"}) {
-		t.Errorf("Inventory listed %v on %v; want template 101 on ceph", inv.Templates, inv.Storages)
+	if len(inv.Templates) != 1 || inv.Templates[0].VMID != 101 || !slices.Equal(inv.Sites[0].Storages, []string{"ceph"}) {
+		t.Errorf("Inventory listed %v on %v; want template 101 on ceph", inv.Templates, inv.Sites)
 	}
 	if len(inv.Down) != 1 || inv.Down[0].VMID != 102 || inv.Down[0].Node != "pve2" {
 		t.Errorf("Inventory.Down = %v; want VM 102 on pve2", inv.Down)
@@ -58,7 +58,7 @@ func TestInventoryOfOnlyDownNodes(t *testing.T) {
 	first := onNode(template(101, tmpl.Name, tags, testPool), "pve1", "unknown")
 	second := onNode(template(102, "kubehenge-talos", "kubehenge;talos-v1.14.4", testPool), "pve2", "unknown")
 	inv := inventoryOf(t, &fakeCluster{t: t, views: [][]map[string]any{{first, second}}, configs: map[int]map[string]any{}})
-	if len(inv.Templates) != 0 || len(inv.Storages) != 0 || len(inv.Down) != 2 {
+	if len(inv.Templates) != 0 || len(inv.Down) != 2 {
 		t.Errorf("Inventory = %+v; want two VMs down and nothing listed", inv)
 	}
 }

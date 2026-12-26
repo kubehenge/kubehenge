@@ -32,9 +32,6 @@ type Settings struct {
 	// Role is given to each cluster's user on its own pool: VM.Audit for the cloud controller
 	// manager, VM.Config.Disk for the CSI plugin.
 	Role string
-	// DatastoreRole is given to the user of a cluster that holds Datastore.Allocate on its storage,
-	// there. It carries the group's privileges on the storage too, which it replaces.
-	DatastoreRole string
 	// SysAuditGroup holds Sys.Audit on /, unpropagated. The user of a cluster whose cloud
 	// controller manager labels nodes with their HA groups joins it. Proxmox VE lets only
 	// Permissions.Modify on / grant anything on /, which would let the controller grant itself every
@@ -98,8 +95,6 @@ type Proxmox struct {
 
 // Access is what a cluster's user holds beyond its own pool and its group's rights.
 type Access struct {
-	// DatastoreAllocate are the storages the user holds Settings.DatastoreRole on.
-	DatastoreAllocate []string
 	// SysAudit puts the user in Settings.SysAuditGroup, for Sys.Audit on /.
 	SysAudit bool
 }
@@ -122,7 +117,7 @@ func (p *Proxmox) Ensure(ctx context.Context, n Names, access Access, held Crede
 	if err != nil {
 		return c, err
 	}
-	if err = p.ensureGrant(ctx, n, access); err != nil {
+	if err = p.ensureGrant(ctx, n); err != nil {
 		return c, err
 	}
 	if c, err = p.ensureVolumeOwner(ctx, n, c, members, record); err != nil {
@@ -755,7 +750,7 @@ func (p *Proxmox) existingUser(ctx context.Context, n Names, access Access, path
 	if kept {
 		return secret, false, p.ensureSysAudit(ctx, n, access, user.Groups)
 	}
-	extra, err := p.heldBeyond(ctx, n, access)
+	extra, err := p.heldBeyond(ctx, n)
 	if err != nil {
 		return "", false, err
 	}
@@ -857,7 +852,7 @@ func (p *Proxmox) secretRefused(ctx context.Context, n Names, secret string, use
 // heldBeyond lists what an administrator gave the user that Kubehenge does not: groups, ACLs of the
 // user and of its tokens, a future expiry, an email or first name, and other tokens. It reads them
 // fresh, as ensureGrant leaves them alone and deleting the user would drop them.
-func (p *Proxmox) heldBeyond(ctx context.Context, n Names, access Access) ([]string, error) {
+func (p *Proxmox) heldBeyond(ctx context.Context, n Names) ([]string, error) {
 	var user pveUser
 	if err := p.Client.Get(ctx, "/access/users/"+url.PathEscape(n.User), &user); err != nil {
 		return nil, fmt.Errorf("reading user %s: %w", n.User, err)
@@ -885,17 +880,14 @@ func (p *Proxmox) heldBeyond(ctx context.Context, n Names, access Access) ([]str
 			extra = append(extra, "group "+g)
 		}
 	}
-	acls, err := p.aclsHeldBeyond(ctx, n, access)
+	acls, err := p.aclsHeldBeyond(ctx, n)
 	return append(extra, acls...), err
 }
 
 // aclsHeldBeyond lists the ACLs of the user's, and of its tokens, that the controller can see and
 // Kubehenge does not give it.
-func (p *Proxmox) aclsHeldBeyond(ctx context.Context, n Names, access Access) ([]string, error) {
-	wanted, err := p.wantedGrants(n, access)
-	if err != nil {
-		return nil, err
-	}
+func (p *Proxmox) aclsHeldBeyond(ctx context.Context, n Names) ([]string, error) {
+	wanted := p.wantedGrants(n)
 	var entries []struct {
 		Path   string `json:"path"`
 		Type   string `json:"type"`
@@ -907,7 +899,7 @@ func (p *Proxmox) aclsHeldBeyond(ctx context.Context, n Names, access Access) ([
 	}
 	var extra []string
 	for _, e := range entries {
-		if _, ours := wanted[e.Path]; e.Type == "user" && e.UGID == n.User && !ours && !strings.HasPrefix(e.Path, storageACLPath) {
+		if _, ours := wanted[e.Path]; e.Type == "user" && e.UGID == n.User && !ours {
 			extra = append(extra, e.RoleID+" on "+e.Path)
 		}
 		if token, isToken := strings.CutPrefix(e.UGID, n.User+"!"); isToken {
@@ -1001,9 +993,6 @@ func (p *Proxmox) ensureSysAudit(ctx context.Context, n Names, access Access, gr
 	return nil
 }
 
-// storageACLPath is where Proxmox VE grants privileges on a storage.
-const storageACLPath = "/storage/"
-
 // grant is one role on one path, propagated to the paths below it or not.
 type grant struct {
 	role      string
@@ -1011,25 +1000,15 @@ type grant struct {
 }
 
 // wantedGrants are the roles the cluster's user is to hold, by path.
-func (p *Proxmox) wantedGrants(n Names, access Access) (map[string]grant, error) {
-	wanted := map[string]grant{"/pool/" + n.Pool: {p.Settings.Role, 1}}
-	for _, s := range access.DatastoreAllocate {
-		if p.Settings.DatastoreRole == "" {
-			return nil, fmt.Errorf("granting %s Datastore.Allocate on storage %s: the controller has no role for it", n.User, s)
-		}
-		// Not propagated: a storage has nothing below it, and Proxmox VE lets a token without
-		// Permissions.Modify grant propagated privileges only where it holds them propagated.
-		wanted[storageACLPath+s] = grant{p.Settings.DatastoreRole, 0}
-	}
-	return wanted, nil
+func (p *Proxmox) wantedGrants(n Names) map[string]grant {
+	return map[string]grant{"/pool/" + n.Pool: {p.Settings.Role, 1}}
 }
 
-// ensureGrant gives the cluster's user the clusters' role on its pool, the datastore role on each
-// storage of access, and no other role on its pool or any storage. Every reconcile comes through
-// here, and each ACL write rewrites the cluster-wide user.cfg, so it writes only what differs.
-// Proxmox VE lists the entries on paths the token may change permissions on: the pool, and the
-// storages it holds Datastore.Allocate on, the only ones it may grant the datastore role on.
-func (p *Proxmox) ensureGrant(ctx context.Context, n Names, access Access) error {
+// ensureGrant gives the cluster's user the clusters' role on its pool and no other role there.
+// Every reconcile comes through here, and each ACL write rewrites the cluster-wide user.cfg, so it
+// writes only what differs. Proxmox VE lists the entries on paths the token may change permissions
+// on, the pool among them.
+func (p *Proxmox) ensureGrant(ctx context.Context, n Names) error {
 	var entries []struct {
 		Path      string `json:"path"`
 		Type      string `json:"type"`
@@ -1037,11 +1016,8 @@ func (p *Proxmox) ensureGrant(ctx context.Context, n Names, access Access) error
 		RoleID    string `json:"roleid"`
 		Propagate int    `json:"propagate"`
 	}
-	wanted, err := p.wantedGrants(n, access)
-	if err != nil {
-		return err
-	}
-	if err = p.Client.Get(ctx, "/access/acl", &entries); err != nil {
+	wanted := p.wantedGrants(n)
+	if err := p.Client.Get(ctx, "/access/acl", &entries); err != nil {
 		return fmt.Errorf("reading the permissions of %s: %w", n.User, err)
 	}
 	granted := map[string]bool{}
@@ -1050,10 +1026,10 @@ func (p *Proxmox) ensureGrant(ctx context.Context, n Names, access Access) error
 			continue
 		}
 		want, ours := wanted[e.Path]
-		if !ours && !strings.HasPrefix(e.Path, storageACLPath) {
+		if !ours {
 			continue
 		}
-		if ours && e.RoleID == want.role && e.Propagate == want.propagate {
+		if e.RoleID == want.role && e.Propagate == want.propagate {
 			granted[e.Path] = true
 			continue
 		}

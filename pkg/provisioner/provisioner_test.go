@@ -224,10 +224,6 @@ var testCharts = Charts{
 		Repository: "oci://ghcr.io/sergelogvinov/charts", Name: "proxmox-csi-plugin", Version: "0.5.12",
 		Digest: "bbd954924333b2c6dd0a01ed6b347f0798c4ed9f2de99b0c3d0bcef3e9f9efdd",
 	},
-	CSINewest: Chart{
-		Repository: "oci://ghcr.io/sergelogvinov/charts", Name: "proxmox-csi-plugin", Version: "0.5.13",
-		Digest: "575e6d4ccce99d25c49cfc530d3df7cb18765925c432e0f2d6fcdf5366cfc034",
-	},
 	SnapshotController: Chart{
 		Repository: "oci://ghcr.io/piraeusdatastore/helm-charts", Name: "snapshot-controller", Version: "5.4.0",
 		Digest: "b885ec62379a71eca0a6b97373fc342280c7f65885608d522ee908c023f86bae",

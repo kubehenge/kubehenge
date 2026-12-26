@@ -16,7 +16,6 @@ const storage = (node: string, name: string, held: { content: string[]; active?:
   avail: 1,
   total: 1,
   usable: true,
-  allocatable: false,
 });
 
 describe("the pre-flight findings", () => {

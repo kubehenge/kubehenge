@@ -154,10 +154,8 @@ func (b *Builder) Facts(ctx context.Context) (map[uint64]BuildFacts, error) {
 type Inventory struct {
 	// Templates are sorted by name.
 	Templates []*proxmox.ClusterResource
-	// Storages are those the templates have disks on, sorted.
-	Storages []string
-	// Down are the Kubehenge VMs of the pool whose node is down. They are left out of Templates
-	// and Storages, since nothing can be read from them. They may be builds not yet templates.
+	// Down are the Kubehenge VMs of the pool whose node is down. They are left out of Templates,
+	// since nothing can be read from them. They may be builds not yet templates.
 	Down []*proxmox.ClusterResource
 	// Sites say, for each of Templates in the same order, where its disks are and which CPU type it
 	// carries: a clone runs on a node only if the disks are reachable from it.
@@ -235,13 +233,7 @@ func inventoryFrom(found []placedTemplate, down []*proxmox.ClusterResource) Inve
 		if p.hardware != nil {
 			inv.Hardware[p.resource.VMID] = *p.hardware
 		}
-		for _, s := range p.site.Storages {
-			if !slices.Contains(inv.Storages, s) {
-				inv.Storages = append(inv.Storages, s)
-			}
-		}
 	}
-	slices.Sort(inv.Storages)
 	return inv
 }
 

@@ -21,9 +21,6 @@ import (
 const (
 	privStorage = "Datastore.AllocateSpace"
 	privBridge  = "SDN.Use"
-	// privDatastoreAllocate is what a user gives a cluster's token on its storage when the cluster
-	// runs the CSI plugin's newest release, so it takes the user's own.
-	privDatastoreAllocate = "Datastore.Allocate"
 )
 
 func storagePath(storage string) string { return "/storage/" + storage }
@@ -43,8 +40,6 @@ type storageView struct {
 
 	// Usable tells whether it takes VM disks and the user may put a cluster's disks there.
 	Usable bool `json:"usable"`
-	// Allocatable tells whether the user may give a cluster's token Datastore.Allocate there.
-	Allocatable bool `json:"allocatable"`
 }
 
 func (s *Server) storages(w http.ResponseWriter, r *http.Request, u user) {
@@ -69,7 +64,7 @@ func (s *Server) storages(w http.ResponseWriter, r *http.Request, u user) {
 		st := storages[i]
 		privs := asked[slices.Index(paths, storagePath(st.Storage))]
 		usable := privs.Has(privStorage) && slices.Contains(st.Content, "images")
-		views = append(views, storageView{Storage: st, Usable: usable, Allocatable: usable && privs.Has(privDatastoreAllocate)})
+		views = append(views, storageView{Storage: st, Usable: usable})
 	}
 	writeJSON(w, http.StatusOK, views)
 }

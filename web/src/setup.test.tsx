@@ -56,7 +56,6 @@ const form: SetupForm = {
   clusterOIDC: [],
   proxmoxHA: false,
   offerHARules: false,
-  clusterDatastoreAllocate: false,
   backupTargets: [],
   etcdRestore: false,
   refresh: true,
@@ -549,16 +548,6 @@ describe("setup", () => {
       formOf(settings({ ...form, offerHARules: true })).offerHARules,
       formOf(settings(form)).offerHARules,
     ]).toStrictEqual([true, false]);
-  });
-
-  it("lets clusters choose the CSI plugin's newest release only when it is switched on", () => {
-    const on = settings({ ...form, clusterDatastoreAllocate: true });
-    expect(on).toHaveProperty("clusterDatastoreAllocate", true);
-    expect(settings(form)).not.toHaveProperty("clusterDatastoreAllocate");
-    expect([formOf(on).clusterDatastoreAllocate, formOf(settings(form)).clusterDatastoreAllocate]).toStrictEqual([
-      true,
-      false,
-    ]);
   });
 
   it("gives clusters the HA rule labels unless it is switched off", () => {

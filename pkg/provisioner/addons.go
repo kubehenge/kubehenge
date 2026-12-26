@@ -127,10 +127,7 @@ func restrictedSecurity() *corev1.SecurityContext {
 // a cluster switches on.
 type Charts struct {
 	CCM Chart
-	// CSI is the plugin's last release that needs no Datastore.Allocate, CSINewest its newest, for
-	// clusters whose user holds Datastore.Allocate on their storage.
-	CSI       Chart
-	CSINewest Chart
+	CSI Chart
 	// SnapshotController installs the volume snapshot CRDs and controller, and the plugin's
 	// VolumeSnapshotClass, for clusters that take volume snapshots.
 	SnapshotController Chart
@@ -208,9 +205,6 @@ type Addons struct {
 	CIS bool
 	// NamespaceLabels are put on the namespaces the add-ons install into.
 	NamespaceLabels map[string]string
-	// CSINewest runs the CSI plugin's newest release, once the cluster's user holds
-	// Datastore.Allocate on its storage, as its csi variable asks.
-	CSINewest bool
 	// VolumeSnapshots has the CSI plugin take volume snapshots, with its copies made by the proxy
 	// beside it, once nothing stands in the way of what the cluster's csi variable asks.
 	VolumeSnapshots bool
@@ -1132,17 +1126,9 @@ func proxmoxValues(storage string, addons *Addons) (map[string]any, map[string]a
 // plugin, and with volume snapshots the snapshot controller and the plugin's VolumeSnapshotClass.
 func proxmoxCharts(charts *Charts, distribution templates.Distribution, storage string, addons *Addons) []chartProxy {
 	ccm, csi := proxmoxValues(storage, addons)
-	csiChart := charts.CSI
-	// The proxy answers either release's read of the storage's configuration from what the
-	// cluster's token may see. The newest release also makes and finds copies, which the proxy
-	// makes and deletes through their holders, and the controller the plugin's other volumes
-	// through the owner VM as for the held release, so the token needs nothing more for it.
-	if addons.CSINewest || addons.copyProxy.copied {
-		csiChart = charts.CSINewest
-	}
 	wanted := []chartProxy{
 		{"proxmox-ccm", "proxmox-cloud-controller-manager", metav1.NamespaceSystem, charts.CCM, ccm},
-		{"proxmox-csi", "proxmox-csi-plugin", metav1.NamespaceSystem, csiChart, csi},
+		{"proxmox-csi", "proxmox-csi-plugin", metav1.NamespaceSystem, charts.CSI, csi},
 	}
 	if addons.VolumeSnapshots {
 		wanted = append(wanted, snapshotCharts(charts, distribution)...)

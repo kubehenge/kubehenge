@@ -689,7 +689,7 @@ func TestGrantWrittenOnlyWhenItDiffers(t *testing.T) {
 	// Another user's grant on the same pool stays as it is.
 	f.acl = []map[string]any{{"path": "/pool/kubehenge/team-a.web", "type": "user", "ugid": "admin@pve", "roleid": "Administrator", "propagate": 1}}
 	for range 3 {
-		if err := p.ensureGrant(ctx, n, Access{}); err != nil {
+		if err := p.ensureGrant(ctx, n); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -699,7 +699,7 @@ func TestGrantWrittenOnlyWhenItDiffers(t *testing.T) {
 	}
 
 	p.Settings.Role = "kubehenge-cluster-vms-v2"
-	if err := p.ensureGrant(ctx, n, Access{}); err != nil {
+	if err := p.ensureGrant(ctx, n); err != nil {
 		t.Fatal(err)
 	}
 	if len(f.acl) != 2 || f.acl[0]["ugid"] != "admin@pve" || f.acl[1]["roleid"] != "kubehenge-cluster-vms-v2" {
