@@ -363,11 +363,11 @@ subjects:
 RBAC cannot tell one Secret from another on create, so this policy holds the interface's writes
 and deletions of Secrets to the user credentials it stores (pkg/provisioner's credentialPurposes,
 whose purposes and scopes this follows): labelled with their purpose, of their own type, named for
-their cluster and purpose. To restore a cluster's spec it may also create, never change or delete, a
-Secret in another namespace than its own that is named as ClusterSpecSecretNames names them or
-labelled kubehenge.dev/cluster-name. It may create none named as a kubeconfig, a Proxmox VE token or
-another Secret the controller and the providers make again, whatever its labels. The policy sees one
-Secret and not its cluster, so the interface checks that a name belongs to the cluster restored. It
+their cluster and purpose. To restore a cluster's spec it may also create, never delete, a Secret in
+another namespace than its own that is named as ClusterSpecSecretNames names them or labelled
+kubehenge.dev/cluster-name, and change a key Secret that holds nothing or is marked unreadable. It
+may create none that the controller and the providers make again for that name or label. The policy
+sees one Secret and not its cluster, so the interface checks that a name belongs to the cluster restored. It
 runs inside the API server, so no webhook has to answer for it, and it fails closed.
 */}}
 {{- $credential := "kubehenge.dev/user-credential" }}
@@ -400,18 +400,33 @@ spec:
       expression: >-
         has(variables.secret.metadata.labels) && '{{ $credentialCluster }}' in variables.secret.metadata.labels
         ? variables.secret.metadata.labels['{{ $credentialCluster }}'] : ''
+    - name: label
+      expression: >-
+        has(variables.secret.metadata.labels) && 'kubehenge.dev/cluster-name' in variables.secret.metadata.labels
+        ? variables.secret.metadata.labels['kubehenge.dev/cluster-name'] : ''
+    - name: key
+      expression: >-
+        variables.secret.metadata.name.matches('(-(backup-keys|encryption|ca|cca|etcd|peer-etcd|proxy|sa|token|talos)|[.]ingress-ca)$')
+    # A key Secret that holds nothing, or that the controller found unreadable.
+    - name: broken
+      expression: >-
+        request.operation == 'UPDATE' && variables.key
+        && (!has(oldObject.data) || oldObject.data.all(k, size(oldObject.data[k]) == 0)
+          || (has(oldObject.metadata.annotations) && 'kubehenge.dev/unreadable' in oldObject.metadata.annotations))
     - name: restored
       expression: >-
-        request.operation == 'CREATE' && request.namespace != '{{ .Release.Namespace }}' && variables.purpose == ''
+        (request.operation == 'CREATE' || variables.broken)
+        && request.namespace != '{{ .Release.Namespace }}' && variables.purpose == ''
         && has(variables.secret.type) && variables.secret.type in ['Opaque', 'kubernetes.io/tls', 'cluster.x-k8s.io/secret']
         && (!has(variables.secret.metadata.finalizers) || size(variables.secret.metadata.finalizers) == 0)
-        && !variables.secret.metadata.name.matches('-(kubeconfig|talosconfig|credentials|proxmox|kube-vip|audit-policy|health|health-logs|alerts|backups|restores|nodes|autoscaler|headlamp-issuer)$')
-        && !variables.secret.metadata.name.matches('[.](proxmox-token|backup|dns01|acme-eab|bgp|gitops|oidc-client|alerts-[a-z]+|remote-write|external-alertmanager|notify-[a-z]+|log-[a-z0-9-]+)$')
-        && (variables.secret.metadata.name.matches('(-(gitops|backup-keys|encryption|ca|cca|etcd|peer-etcd|proxy|sa|token|talos)|[.]ingress-ca)$')
-          || (has(variables.secret.metadata.labels) && 'kubehenge.dev/cluster-name' in variables.secret.metadata.labels))
+        && (((variables.key || variables.secret.metadata.name.matches('-gitops$'))
+            && !variables.secret.metadata.name.matches('-(kubeconfig|talosconfig|credentials|proxmox|kube-vip|audit-policy|health|health-logs|alerts|backups|restores|nodes|autoscaler|headlamp-issuer)$')
+            && !variables.secret.metadata.name.matches('[.](proxmox-token|backup|dns01|acme-eab|bgp|gitops|oidc-client|alerts-[a-z]+|remote-write|external-alertmanager|notify-[a-z]+|log-[a-z0-9-]+)$'))
+          || (variables.label != '' && variables.secret.type != 'cluster.x-k8s.io/secret'
+            && !variables.secret.metadata.name.matches('^' + variables.label + '(-(kubeconfig|talosconfig|credentials|proxmox|kube-vip|audit-policy|health|health-logs|alerts|backups|restores|nodes|autoscaler|headlamp-issuer)|[.](proxmox-token|backup|dns01|acme-eab|bgp|gitops|oidc-client|alerts-[a-z]+|remote-write|external-alertmanager|notify-[a-z]+|log-[a-z0-9-]+))$')))
   validations:
     - expression: >-
-        request.operation != 'UPDATE'
+        request.operation != 'UPDATE' || (variables.restored && variables.broken)
         || (has(oldObject.metadata.labels) && '{{ $credential }}' in oldObject.metadata.labels)
       message: the interface changes no Secret but the credentials it stores
     - expression: >-

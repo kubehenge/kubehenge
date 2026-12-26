@@ -1113,7 +1113,7 @@ Every feature that takes a credential also takes `existingSecret`, a Secret the 
 - **Write-only:** the interface never hands a value back, only whether one is set, when and by whom (`kubehenge.dev/credential-set-by`, `kubehenge.dev/credential-set-at`). Replacing one takes every value again.
   - The log records who changed which credential, never what it holds.
 - **Held to them:** the ValidatingAdmissionPolicy `kubehenge-interface-credentials` holds the interface's account to these Secrets.
-  - The account may change and delete only Secrets of that type, with a purpose it knows and the matching name. Besides those, it may create the Secrets of a cluster's spec to restore them.
+  - The account may change and delete only Secrets of that type, with a purpose it knows and the matching name. Besides those, it may create the Secrets of a cluster's spec to restore them, and change a key Secret that holds nothing or that the controller marked unreadable.
   - It cannot overwrite a cluster's kubeconfig, CA or Proxmox VE token. It cannot make a kubeconfig, a Proxmox VE token or a service account token.
   - The policy runs inside the API server, fails closed and binds no other account.
 

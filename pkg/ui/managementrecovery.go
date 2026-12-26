@@ -257,6 +257,9 @@ func (s *Server) clusterSpec(w http.ResponseWriter, r *http.Request, u user) {
 		}
 	}
 	raw, err := provisioner.ClusterSpecYAML(c, objects, s.specSealer(), lost...)
+	if err == nil {
+		raw, err = provisioner.NoteLeftOut(r.Context(), u.kube, c, raw)
+	}
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return

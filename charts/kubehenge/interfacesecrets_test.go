@@ -61,7 +61,7 @@ func secretAdmitted(t *testing.T, operation string, secret map[string]any) bool 
 func TestInterfaceCreatesButNeverChangesAClusterSpecSecret(t *testing.T) {
 	t.Parallel()
 	secret := func(name, kind string) map[string]any {
-		return map[string]any{"type": kind, "metadata": map[string]any{"name": name}}
+		return map[string]any{"type": kind, "metadata": map[string]any{"name": name}, "data": map[string]any{"k": "dg=="}}
 	}
 	for _, c := range []struct {
 		operation, name, kind string
@@ -107,5 +107,33 @@ func TestInterfaceRestoresNoSecretThatIsMadeAgain(t *testing.T) {
 	}
 	if admitted("registry-login", map[string]any{}) || !admitted("registry-login", labelled) {
 		t.Error("a Secret of the user's own is restored only with its cluster's label")
+	}
+}
+
+func TestInterfaceReplacesOnlyAKeyThatHoldsNothingOrIsUnreadable(t *testing.T) {
+	t.Parallel()
+	secret := func(name, value string, annotations map[string]any) map[string]any {
+		return map[string]any{
+			"type": "Opaque", "metadata": map[string]any{"name": name, "annotations": annotations},
+			"data": map[string]any{"k": value},
+		}
+	}
+	unreadable := map[string]any{"kubehenge.dev/unreadable": "true"}
+	if !secretAdmitted(t, "UPDATE", secret("web-encryption", "", map[string]any{})) ||
+		!secretAdmitted(t, "UPDATE", secret("web.ingress-ca", "dg==", unreadable)) {
+		t.Error("an empty or unreadable key cannot be restored")
+	}
+	if secretAdmitted(t, "UPDATE", secret("registry-login", "", unreadable)) || secretAdmitted(t, "UPDATE", secret("web-encryption", "dg==", map[string]any{})) {
+		t.Error("the interface changes a Secret it may not")
+	}
+}
+
+func TestInterfaceRestoresALabelledSecretWhateverItsNameEndsWith(t *testing.T) {
+	t.Parallel()
+	for name, want := range map[string]bool{"db-backups": true, "shop.backup": true, "web-nodes": false, "web.log-siem": false} {
+		secret := map[string]any{"type": "Opaque", "metadata": map[string]any{"name": name, "labels": map[string]any{"kubehenge.dev/cluster-name": "web"}}}
+		if got := secretAdmitted(t, "CREATE", secret); got != want {
+			t.Errorf("%s admitted = %v, want %v", name, got, want)
+		}
 	}
 }

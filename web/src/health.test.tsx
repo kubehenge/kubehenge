@@ -704,7 +704,7 @@ describe("health page", () => {
           ],
         },
       },
-      "POST /api/clusters/default/web/secrets": { body: { restored: ["web-backup-keys"] } },
+      "POST /api/clusters/default/web/secrets": { body: { restored: ["web-backup-keys"], skipped: [] } },
     });
     const user = userEvent.setup({ delay: null });
     render(<HealthView cluster={cluster} />);
@@ -716,9 +716,10 @@ describe("health page", () => {
     expect(JSON.stringify(calls)).toContain("kind: Cluster");
   });
 
-  it("offers no restore of a Secret that is there but unreadable", async () => {
+  it("restores an unreadable key of an earlier cluster's spec with an offline key, after asking", async () => {
     const message = "Secret web.ingress-ca with the cluster's CA is unreadable";
-    fakeServer({
+    let asked = false;
+    const calls = fakeServer({
       [healthPath]: {
         body: {
           ...degraded,
@@ -727,12 +728,26 @@ describe("health page", () => {
           ],
         },
       },
+      "POST /api/clusters/default/web/secrets": () => {
+        if (!asked) {
+          asked = true;
+          return { status: 412, body: { error: "an earlier cluster" } };
+        }
+        return { body: { restored: [], skipped: ["Secret default/web-ca (refused)"] } };
+      },
     });
+    const user = userEvent.setup({ delay: null });
     render(<HealthView cluster={cluster} />);
 
-    const shown = await screen.findAllByText(message);
-    expect(shown.length).toBeGreaterThan(0);
-    expect(screen.queryByRole("button", { name: "Restore Secrets…" })).not.toBeInTheDocument();
+    await user.click(await screen.findByRole("button", { name: "Restore Secrets…" }));
+    await user.upload(screen.getByLabelText("Cluster spec"), new File(["kind: Cluster"], "web.yaml"));
+    await user.type(screen.getByLabelText("Offline key"), "AGE-SECRET-KEY-TEST");
+    await user.click(screen.getByRole("button", { name: "Restore" }));
+    await user.click(await screen.findByRole("button", { name: "Restore anyway" }));
+
+    await expect(screen.findByText("No Secret restored")).resolves.toBeInTheDocument();
+    expect(screen.getByText("Not restored: Secret default/web-ca (refused)")).toBeInTheDocument();
+    expect(JSON.stringify(calls)).toContain("AGE-SECRET-KEY-TEST");
   });
 
   it("gives a cluster with no health checks a warning and keeps the raw conditions behind the support fold", async () => {

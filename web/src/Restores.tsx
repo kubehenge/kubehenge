@@ -75,6 +75,11 @@ export function SpecExport({ cluster: c, children }: { cluster: Cluster; childre
 
 /** secretsIncluded reads a downloaded spec's first line, which says whether its Secrets hold values. */
 function secretsIncluded(spec: string): string {
+  const left = /^# Left out: (?<names>.+)$/mu.exec(spec)?.groups?.["names"];
+  return left === undefined ? includedNote(spec) : `${includedNote(spec)} Left out: ${left}.`;
+}
+
+function includedNote(spec: string): string {
   const found = /^# Secrets: (?<state>\w+), (?<count>\d+)/u.exec(spec)?.groups;
   const state = found?.["state"];
   const count = found?.["count"];

@@ -25,7 +25,7 @@ func TestClusterSpecRoundTripsAndKeepsNoSecretValue(t *testing.T) {
 	c.Annotations = map[string]string{"kubectl.kubernetes.io/last-applied-configuration": "x", "kubehenge.dev/created-by": "root@pam"}
 	c.Status.Phase = "Provisioned"
 	scheme := runtime.NewScheme()
-	if err := corev1.AddToScheme(scheme); err != nil {
+	if err := errors.Join(corev1.AddToScheme(scheme), clusterv1.AddToScheme(scheme)); err != nil {
 		t.Fatal(err)
 	}
 	labels := map[string]string{ClusterSpecClusterLabel: "web"}
@@ -152,7 +152,7 @@ func TestSealedValuesOpenForTheirOwnSecretOnly(t *testing.T) {
 func TestAnEmptiedKeySecretCountsAsLost(t *testing.T) {
 	t.Parallel()
 	scheme := runtime.NewScheme()
-	if err := corev1.AddToScheme(scheme); err != nil {
+	if err := errors.Join(corev1.AddToScheme(scheme), clusterv1.AddToScheme(scheme)); err != nil {
 		t.Fatal(err)
 	}
 	kube := fake.NewClientBuilder().WithScheme(scheme).WithObjects(
@@ -174,11 +174,18 @@ func TestClusterSpecObjectsFollowTheClusterAndNotALabel(t *testing.T) {
 	t.Parallel()
 	c := cluster()
 	scheme := runtime.NewScheme()
-	if err := corev1.AddToScheme(scheme); err != nil {
+	if err := errors.Join(corev1.AddToScheme(scheme), clusterv1.AddToScheme(scheme)); err != nil {
+		t.Fatal(err)
+	}
+	cert, key, err := newIngressCA("web", "web.example.com", time.Now())
+	if err != nil {
 		t.Fatal(err)
 	}
 	secret := func(name string, labels map[string]string) *corev1.Secret {
-		return &corev1.Secret{Name: name, Namespace: "team-a", Labels: labels, Data: map[string][]byte{"k": []byte("v")}}
+		return &corev1.Secret{Name: name, Namespace: "team-a", Labels: labels, Data: map[string][]byte{
+			BackupKeysKeyRepository: []byte("v"), BackupKeysKeySSEC: make([]byte, sseCKeyBytes), BackupKeysKeyEtcd: []byte("v"),
+			encryptionConfigKey: []byte("v"), corev1.TLSCertKey: cert, corev1.TLSPrivateKeyKey: key,
+		}}
 	}
 	kube := fake.NewClientBuilder().WithScheme(scheme).WithObjects(
 		secret("web-gitops", nil), secret("web-backup-keys", nil), secret("web-encryption", nil), secret("web.ingress-ca", nil),
@@ -201,42 +208,63 @@ func TestClusterSpecObjectsFollowTheClusterAndNotALabel(t *testing.T) {
 		t.Errorf("collected\n%s\nwant\n%s", strings.Join(got, " "), want)
 	}
 	for _, name := range []string{"web-gitops", "web-extra"} {
-		if !SpecSecretBelongs(c, &SpecSecret{Namespace: "team-a", Name: name, Labels: map[string]string{ClusterSpecClusterLabel: "web"}}) {
+		if !SpecSecretBelongs(c, nil, &SpecSecret{Namespace: "team-a", Name: name, Labels: map[string]string{ClusterSpecClusterLabel: "web"}}) {
 			t.Errorf("%s does not belong to its cluster", name)
 		}
 	}
 	for _, s := range []SpecSecret{{Namespace: "team-a", Name: "other-gitops"}, {Namespace: "kube-system", Name: "web-gitops"}, {Namespace: "team-a", Name: "web-kubeconfig"}} {
-		if SpecSecretBelongs(c, &s) {
+		if SpecSecretBelongs(c, nil, &s) {
 			t.Errorf("%s/%s was taken for the cluster's", s.Namespace, s.Name)
 		}
 	}
 }
 
-func TestALabelGivesNoClusterASecretWithAReservedName(t *testing.T) {
+func TestALabelledSecretIsLeftOutOnlyWhereItsNameIsMadeOrAnothers(t *testing.T) {
 	t.Parallel()
 	c := cluster()
+	other := func(name string) clusterv1.Cluster { return clusterv1.Cluster{Name: name, Namespace: "team-a"} }
+	clusters := []clusterv1.Cluster{*c, other("other"), other("web-peer")}
 	labels := map[string]string{ClusterSpecClusterLabel: "web"}
 	for name, want := range map[string]bool{
 		"registry-login": true, "web-extra": true, "web-ca": true, "web.ingress-ca": true,
+		"db-backups": true, "shop-ca": true, "shop.backup": true,
 		"other-ca": false, "web-peer-ca": false, "other-backup-keys": false, "other.ingress-ca": false, "other.backup": false,
-		"other.log-siem": false, "web.proxmox-token": false, "web-kubeconfig": false, "web-talosconfig": false,
-		"web-credentials": false, "web-proxmox": false, "web-kube-vip": false, "web-audit-policy": false,
-		"web-health": false, "web-nodes": false,
+		"other.log-siem": false, "other-kubeconfig": false, "web.proxmox-token": false, "web-kubeconfig": false,
+		"web-talosconfig": false, "web-credentials": false, "web-proxmox": false, "web-kube-vip": false,
+		"web-audit-policy": false, "web-health": false, "web-nodes": false,
 	} {
-		if got := SpecSecretBelongs(c, &SpecSecret{Namespace: "team-a", Name: name, Labels: labels}); got != want {
+		if got := SpecSecretBelongs(c, clusters, &SpecSecret{Namespace: "team-a", Name: name, Labels: labels}); got != want {
 			t.Errorf("%s belongs = %v, want %v", name, got, want)
 		}
 	}
 	scheme := runtime.NewScheme()
-	if err := corev1.AddToScheme(scheme); err != nil {
+	if err := errors.Join(corev1.AddToScheme(scheme), clusterv1.AddToScheme(scheme)); err != nil {
 		t.Fatal(err)
 	}
+	neighbour := other("other")
 	kube := fake.NewClientBuilder().WithScheme(scheme).WithObjects(
+		&neighbour,
 		&corev1.Secret{Name: "other-ca", Namespace: "team-a", Labels: labels},
 		&corev1.ConfigMap{Name: SpecSecretsConfigMap("web"), Namespace: "team-a", Data: map[string]string{specSecretsKey: "other-ca"}},
 	).Build()
 	if objects, err := ClusterSpecObjects(t.Context(), kube, c); err != nil || len(objects) != 0 {
 		t.Errorf("the spec takes %v, %v", objects, err)
+	}
+	spec, err := NoteLeftOut(t.Context(), kube, c, []byte("# Secrets: none\nkind: Cluster\n"))
+	if err != nil || string(spec) != "# Secrets: none\n# Left out: other-ca\nkind: Cluster\n" {
+		t.Errorf("noted %q, %v", spec, err)
+	}
+}
+
+func TestASecretSealedByAReleasedVersionStillOpens(t *testing.T) {
+	t.Parallel()
+	s := &SpecSecret{Namespace: "team-a", Name: "web-ca"}
+	data, err := s.OpenedData([]byte(`{"tls.key":"aw=="}`))
+	if err != nil || string(data["tls.key"]) != "k" {
+		t.Errorf("opened %v, %v", data, err)
+	}
+	if _, err = s.OpenedData([]byte(`{"for":"team-a/other-ca","data":{}}`)); err == nil {
+		t.Error("another cluster's values opened")
 	}
 }
 
@@ -256,26 +284,33 @@ func TestLostKeySecretsAreCarriedOverForTheSameClusterOnly(t *testing.T) {
 	}
 	left := objects[3:4]
 	lost := LostSpecSecrets(c, left, stored)
-	if len(lost) != 2 || lost[0].Name != "web-backup-keys" || lost[1].Name != "web-ca" {
+	if len(lost) != 3 || lost[0].Name != "web-backup-keys" || lost[1].Name != "web-ca" || lost[2].Name != "web.backup" {
 		t.Fatalf("lost %+v", lost)
 	}
 	next, err := ClusterSpecYAML(c, left, seal, lost...)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if state, n := SpecSecretsState(next); state != SpecSecretsSealed || n != 3 {
+	if state, n := SpecSecretsState(next); state != SpecSecretsSealed || n != 4 {
 		t.Errorf("the next spec says %q, %d", state, n)
 	}
 	again := LostSpecSecrets(c, left, next)
-	if len(again) != 2 || again[0].Sealed == "" || again[0].Sealed != lost[0].Sealed || again[0].Labels["of"] != "web-backup-keys" {
+	if len(again) != 3 || again[0].Sealed == "" || again[0].Sealed != lost[0].Sealed || again[0].Labels["of"] != "web-backup-keys" {
 		t.Errorf("carried on as %+v", again)
 	}
 	unnamed, err := ClusterSpecYAML(cluster(), objects, seal)
 	if err != nil {
 		t.Fatal(err)
 	}
+	if got := LostSpecSecrets(c, left, unnamed); len(got) != 3 {
+		t.Errorf("a released version's spec gave %+v", got)
+	}
+	c.Annotations = map[string]string{RemovedCredentialsAnnotation: "web.backup"}
+	if got := LostSpecSecrets(c, left, stored); len(got) != 2 {
+		t.Errorf("a removed credential is kept: %+v", got)
+	}
 	c.UID = "uid-2"
-	for name, raw := range map[string][]byte{"another cluster's": stored, "one without a UID": unnamed, "none": nil} {
+	for name, raw := range map[string][]byte{"another cluster's": stored, "none": nil} {
 		if got := LostSpecSecrets(c, left, raw); len(got) != 0 {
 			t.Errorf("%s spec gave %+v", name, got)
 		}
@@ -304,7 +339,7 @@ func TestSpecSecretsRecordsTheLabelledSecretsOfEachCluster(t *testing.T) {
 	t.Parallel()
 	c := cluster()
 	scheme := runtime.NewScheme()
-	if err := corev1.AddToScheme(scheme); err != nil {
+	if err := errors.Join(corev1.AddToScheme(scheme), clusterv1.AddToScheme(scheme)); err != nil {
 		t.Fatal(err)
 	}
 	if err := clusterv1.AddToScheme(scheme); err != nil {
@@ -363,7 +398,7 @@ func TestSpecSecretsNotesAChangedGitOpsCredentialOnItsCluster(t *testing.T) {
 	t.Parallel()
 	c := cluster()
 	scheme := runtime.NewScheme()
-	if err := corev1.AddToScheme(scheme); err != nil {
+	if err := errors.Join(corev1.AddToScheme(scheme), clusterv1.AddToScheme(scheme)); err != nil {
 		t.Fatal(err)
 	}
 	if err := clusterv1.AddToScheme(scheme); err != nil {

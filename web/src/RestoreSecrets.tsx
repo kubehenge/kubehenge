@@ -1,10 +1,19 @@
 import { useRef, useState, type JSX } from "react";
 
-import { api } from "./api";
+import { ApiError, api } from "./api";
 import type { ClusterRef, Condition } from "./types";
 import { Detail, Dialog, ErrorBox, Field, errorMessage } from "./ui";
 
 const goneConditions = new Set(["BackupKeysGone", "EncryptionKeyGone", "IngressCAGone"]);
+
+const httpEarlierCluster = 412;
+
+function restoredNote({ restored, skipped }: { restored: string[]; skipped: string[] }): string {
+  if (restored.length > 0) {
+    return `Restored ${restored.join(", ")}`;
+  }
+  return skipped.length === 0 ? "No Secret was missing" : "No Secret restored";
+}
 
 /** RestoreSecrets shows which Secrets a cluster lost, and puts back from its spec those that are gone. */
 export function RestoreSecrets({
@@ -24,7 +33,7 @@ export function RestoreSecrets({
       {gone.map((c) => (
         <Detail key={c.type}>{c.message}</Detail>
       ))}
-      {gone.some((c) => c.reason === "SecretGone") && (
+      {gone.length > 0 && (
         <button type="button" data-write="" onClick={() => setOpen(true)}>
           Restore Secrets…
         </button>
@@ -39,15 +48,21 @@ function RestoreDialog({ cluster, onClose }: { cluster: ClusterRef; onClose: () 
   const [file, setFile] = useState<File>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [restored, setRestored] = useState<string[]>();
+  const [answer, setAnswer] = useState<{ restored: string[]; skipped: string[] }>();
+  const [earlier, setEarlier] = useState(false);
+  const keyPicker = useRef<HTMLInputElement>(null);
+  const [identity, setIdentity] = useState("");
   const submit = async (spec: File): Promise<void> => {
     setBusy(true);
     setError("");
     try {
-      const answer = await api.restoreSecrets(cluster.namespace, cluster.name, await spec.text());
-      setRestored(answer.restored);
+      setAnswer(await api.restoreSecrets(cluster.namespace, cluster.name, await spec.text(), { earlier, identity }));
     } catch (err) {
-      setError(errorMessage(err));
+      if (err instanceof ApiError && err.status === httpEarlierCluster) {
+        setEarlier(true);
+      } else {
+        setError(errorMessage(err));
+      }
     } finally {
       setBusy(false);
     }
@@ -57,20 +72,20 @@ function RestoreDialog({ cluster, onClose }: { cluster: ClusterRef; onClose: () 
       title="Restore Secrets"
       onClose={onClose}
       onSubmit={() => {
-        if (restored !== undefined) {
+        if (answer !== undefined) {
           onClose();
         } else if (file !== undefined) {
           void submit(file);
         }
       }}
       actions={
-        restored === undefined ? (
+        answer === undefined ? (
           <>
             <button type="button" onClick={onClose}>
               Cancel
             </button>
             <button type="submit" className="primary" data-write="" disabled={busy || file === undefined}>
-              Restore
+              {earlier ? "Restore anyway" : "Restore"}
             </button>
           </>
         ) : (
@@ -80,7 +95,7 @@ function RestoreDialog({ cluster, onClose }: { cluster: ClusterRef; onClose: () 
         )
       }
     >
-      {restored === undefined ? (
+      {answer === undefined ? (
         <>
           <Field label="Cluster spec">
             {(id) => (
@@ -93,7 +108,10 @@ function RestoreDialog({ cluster, onClose }: { cluster: ClusterRef; onClose: () 
                   tabIndex={-1}
                   type="file"
                   accept=".yaml,.yml"
-                  onChange={(e) => setFile(e.target.files?.[0])}
+                  onChange={(e) => {
+                    setFile(e.target.files?.[0]);
+                    setEarlier(false);
+                  }}
                 />
                 <button type="button" onClick={() => picker.current?.click()}>
                   {file === undefined ? "Choose file" : "Change file"}
@@ -102,10 +120,47 @@ function RestoreDialog({ cluster, onClose }: { cluster: ClusterRef; onClose: () 
               </div>
             )}
           </Field>
+          <Field label="Offline key">
+            {(id) => (
+              <div>
+                <textarea
+                  id={id}
+                  rows={3}
+                  value={identity}
+                  placeholder="Optional"
+                  autoComplete="off"
+                  spellCheck={false}
+                  onChange={(e) => setIdentity(e.target.value)}
+                />
+                <input
+                  ref={keyPicker}
+                  className="visually-hidden"
+                  aria-label="Offline key file"
+                  tabIndex={-1}
+                  type="file"
+                  onChange={(e) => {
+                    const picked = e.target.files?.[0];
+                    if (picked !== undefined) {
+                      void picked.text().then(setIdentity);
+                    }
+                  }}
+                />
+                <button type="button" onClick={() => keyPicker.current?.click()}>
+                  Choose key file
+                </button>
+              </div>
+            )}
+          </Field>
+          {earlier && <output>From an earlier cluster with this name</output>}
           <ErrorBox message={error} />
         </>
       ) : (
-        <output>{restored.length === 0 ? "No Secret was missing" : `Restored ${restored.join(", ")}`}</output>
+        <>
+          <output>{restoredNote(answer)}</output>
+          {answer.skipped.map((name) => (
+            <Detail key={name}>Not restored: {name}</Detail>
+          ))}
+        </>
       )}
     </Dialog>
   );

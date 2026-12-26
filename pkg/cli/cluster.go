@@ -312,8 +312,8 @@ and audit webhook.
 
 --from takes a spec saved by "kubehenge cluster export", or found in the backup target under
 clusters/<namespace>.<name>/cluster.yaml, and creates the cluster it describes. The same checks apply.
-The spec's Secrets are opened with the appliance's recovery key and made too. Where one cannot be
-opened the command stops and names it. --without-secrets creates the cluster without them.
+The spec's Secrets are opened with the appliance's recovery key and made too. One that cannot be
+opened or may not be made is left out and named.
 
 --identity takes an age identity file that opens the Secrets sealed to one of the extra recipients
 set in the backup settings. It opens them on this machine, so a new appliance needs no recovery key.`,
@@ -341,6 +341,7 @@ set in the backup settings. It opens them on this machine, so a new appliance ne
 	create.Flags().StringVar(&f.from, "from", "", "an exported cluster spec, or - for standard input")
 	create.Flags().StringVar(&f.identity, "identity", "", "with --from, an age identity file that opens the spec's Secrets offline")
 	create.Flags().BoolVar(&f.withoutSecrets, "without-secrets", false, "with --from, go on where the spec's Secrets cannot be restored")
+	_ = create.Flags().MarkDeprecated("without-secrets", "a create now goes on and names what it leaves out")
 	return create
 }
 
@@ -727,30 +728,32 @@ func (o *clusterOptions) export(ctx context.Context, out io.Writer, name, file s
 
 func (o *clusterOptions) restoreSecretsCommand() *cobra.Command {
 	var file, identity string
+	var earlier bool
 	cmd := &cobra.Command{
 		Use:   "restore-secrets --from FILE",
 		Short: "Put a cluster's missing Secrets back from its exported spec",
 		Long: `Put back the Secrets an existing cluster has lost, from its exported spec.
 
-Only the missing Secrets of the spec are made. A Secret that exists is never replaced, and the
-cluster is not changed. It takes the rights creating the cluster takes.
+The missing Secrets of the spec are made, and keys that are empty or damaged are put back. Every
+other Secret stays, and the cluster is not changed. It takes VM.Allocate on the cluster's pool.
 
 The Secrets are opened with the appliance's recovery key. --identity takes an age identity file that
 opens those sealed to one of the extra recipients set in the backup settings, on this machine.`,
 		Example: `  kubehenge cluster restore-secrets --from web-export.yaml`,
 		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			return o.restoreSecrets(cmd.Context(), cmd.OutOrStdout(), file, identity)
+			return o.restoreSecrets(cmd.Context(), cmd.OutOrStdout(), file, identity, earlier)
 		},
 	}
 	cmd.Flags().StringVar(&file, "from", "", "the exported spec")
 	cmd.Flags().StringVar(&identity, "identity", "", "an age identity file that opens the Secrets")
+	cmd.Flags().BoolVar(&earlier, "earlier", false, "restore from the spec of an earlier cluster of this name")
 	_ = cmd.MarkFlagRequired("from")
 	return cmd
 }
 
 // restoreSecrets sends a saved spec to the cluster it names, which restores what is missing.
-func (o *clusterOptions) restoreSecrets(ctx context.Context, out io.Writer, file, identityFile string) error {
+func (o *clusterOptions) restoreSecrets(ctx context.Context, out io.Writer, file, identityFile string, earlier bool) error {
 	raw, err := readInput(file)
 	if err != nil {
 		return err
@@ -759,7 +762,7 @@ func (o *clusterOptions) restoreSecrets(ctx context.Context, out io.Writer, file
 	if err != nil {
 		return fmt.Errorf("reading the spec: %w", err)
 	}
-	request := map[string]any{"spec": string(raw)}
+	request := map[string]any{"spec": string(raw), "earlier": earlier}
 	if identityFile != "" {
 		request["opened"], err = openWithIdentity(raw, identityFile)
 		if err != nil {
@@ -895,6 +898,14 @@ func (o *clusterOptions) created(ctx context.Context, out io.Writer, path string
 		return err
 	}
 	o.sayWarnings(body, nil)
+	var left struct {
+		Skipped []string `json:"skipped"`
+	}
+	if json.Unmarshal(body, &left) == nil {
+		for _, name := range left.Skipped {
+			_, _ = fmt.Fprintf(out, "not restored: %s\n", name)
+		}
+	}
 	var made listedCluster
 	if err = json.Unmarshal(body, &made); err != nil || made.Name == "" {
 		_, _ = fmt.Fprintln(out, "cluster created")

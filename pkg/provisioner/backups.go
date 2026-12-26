@@ -508,7 +508,7 @@ type KeysGoneError struct {
 
 func (e *KeysGoneError) Error() string {
 	if e.Unreadable {
-		return fmt.Sprintf("Secret %s with %s is unreadable. Delete it, then restore it. %s", e.Secret, e.What, e.Loss)
+		return fmt.Sprintf("Secret %s with %s is unreadable. Restore it. %s", e.Secret, e.What, e.Loss)
 	}
 	return fmt.Sprintf("Secret %s with %s is gone. Restore it. %s", e.Secret, e.What, e.Loss)
 }
@@ -519,6 +519,11 @@ func (r *Reconciler) holdKeys(ctx context.Context, cluster *clusterv1.Cluster, c
 	cond := &metav1.Condition{Status: metav1.ConditionTrue, Reason: "SecretGone", Message: gone.Error()}
 	if gone.Unreadable {
 		cond.Reason = "SecretUnreadable"
+		mark := client.RawPatch(types.MergePatchType, []byte(`{"metadata":{"annotations":{"`+UnreadableSecretAnnotation+`":"true"}}}`))
+		secret := &corev1.Secret{Namespace: cluster.Namespace, Name: gone.Secret}
+		if err := r.Client.Patch(ctx, secret, mark); client.IgnoreNotFound(err) != nil {
+			return fmt.Errorf("marking Secret %s unreadable: %w", gone.Secret, err)
+		}
 	}
 	wrote, err := keepCondition(ctx, r.Client, r.Reader, cluster, condType, cond)
 	if wrote && r.Events != nil {
@@ -526,6 +531,14 @@ func (r *Reconciler) holdKeys(ctx context.Context, cluster *clusterv1.Cluster, c
 	}
 	return err
 }
+
+func backupKeysIntact(s *corev1.Secret) bool {
+	return len(s.Data[BackupKeysKeyRepository]) > 0 && len(s.Data[BackupKeysKeySSEC]) == sseCKeyBytes && len(s.Data[BackupKeysKeyEtcd]) > 0
+}
+
+// UnreadableSecretAnnotation marks a key Secret found unreadable, which the interface may then
+// replace from the cluster's spec.
+const UnreadableSecretAnnotation = "kubehenge.dev/unreadable" //nolint:gosec // an annotation's name
 
 // clusterKeys reads the cluster's backup keys, making them first when create is set and there are
 // none: a random Kopia password and SSE-C key for Velero, and the age identity etcd snapshots are
@@ -537,7 +550,7 @@ func clusterKeys(ctx context.Context, c client.Client, cluster *clusterv1.Cluste
 	err := c.Get(ctx, client.ObjectKey{Namespace: cluster.Namespace, Name: BackupKeysSecretName(cluster.Name)}, s)
 	switch {
 	case err == nil:
-		if len(s.Data[BackupKeysKeyRepository]) == 0 || len(s.Data[BackupKeysKeySSEC]) != sseCKeyBytes || len(s.Data[BackupKeysKeyEtcd]) == 0 {
+		if !backupKeysIntact(s) {
 			return nil, &KeysGoneError{
 				Secret: BackupKeysSecretName(cluster.Name), What: backupKeysWhat,
 				Loss: "Its backups cannot be read without it", Unreadable: true,

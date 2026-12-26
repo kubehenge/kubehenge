@@ -290,6 +290,11 @@ func (s *Server) storeCredential(w http.ResponseWriter, r *http.Request, u user,
 		s.credentialError(w, r, err)
 		return
 	}
+	if t.cluster != nil {
+		if err := noteCredentialRemoved(ctx, u.kube, t.cluster, t.key.Name, false); err != nil {
+			s.Log.WarnContext(ctx, "a credential stored again is still noted as removed", "credential", t.describe(), "error", err)
+		}
+	}
 	s.Log.InfoContext(r.Context(), "stored credential", "user", u.ticket.Username, "credential", t.describe())
 	s.credentialChanged(r, u, t)
 	writeJSON(w, http.StatusOK, viewOf(t, secret))
@@ -298,6 +303,10 @@ func (s *Server) storeCredential(w http.ResponseWriter, r *http.Request, u user,
 func (s *Server) removeCredential(w http.ResponseWriter, r *http.Request, u user, t *credentialTarget) {
 	ctx := r.Context()
 	secret, set, err := stored(ctx, u.kube, t)
+	if err == nil && t.cluster != nil {
+		// Noted before the Secret goes, so that no stored spec is written in between.
+		err = noteCredentialRemoved(ctx, u.kube, t.cluster, t.key.Name, true)
+	}
 	if err == nil && set {
 		err = u.kube.Delete(ctx, secret, client.Preconditions{UID: &secret.UID, ResourceVersion: &secret.ResourceVersion})
 	}
@@ -310,6 +319,19 @@ func (s *Server) removeCredential(w http.ResponseWriter, r *http.Request, u user
 		s.credentialChanged(r, u, t)
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// noteCredentialRemoved keeps on the Cluster which credentials were removed through the interface.
+func noteCredentialRemoved(ctx context.Context, kube client.Client, c *clusterv1.Cluster, name string, removed bool) error {
+	old := strings.Fields(c.Annotations[provisioner.RemovedCredentialsAnnotation])
+	if slices.Contains(old, name) == removed {
+		return nil
+	}
+	names := slices.DeleteFunc(slices.Clone(old), func(n string) bool { return n == name })
+	if removed {
+		names = append(names, name)
+	}
+	return annotate(ctx, kube, c, map[string]any{provisioner.RemovedCredentialsAnnotation: strings.Join(names, " ")})
 }
 
 // credentialChanged marks the clusters that use a credential just stored or removed: its own

@@ -602,7 +602,12 @@ export interface Api {
   /** importManagement puts an export, as base64, into an appliance with no management cluster. */
   importManagement: (bundle: string, exportPassphrase: string) => Promise<ManagementBackups>;
   /** restoreSecrets puts back the Secrets of the cluster's spec that are missing, and names them. */
-  restoreSecrets: (ns: string, name: string, spec: string) => Promise<{ restored: string[] }>;
+  restoreSecrets: (
+    ns: string,
+    name: string,
+    spec: string,
+    extra: { earlier: boolean; identity: string },
+  ) => Promise<{ restored: string[]; skipped: string[] }>;
   /** clusterSpec downloads the cluster's spec as the backup target keeps it. */
   clusterSpec: (ns: string, name: string) => Promise<Blob>;
   upgrades: () => Promise<Upgrades>;
@@ -847,7 +852,8 @@ export const api: Api = {
     download("POST", "/api/appliance/export", { passphrase, exportPassphrase }),
   importManagement: (bundle, exportPassphrase) =>
     request("POST", "/api/appliance/import", { bundle, exportPassphrase }),
-  restoreSecrets: (ns, name, spec) => request("POST", `${clusterPath(ns, name)}/secrets`, { spec }),
+  restoreSecrets: (ns, name, spec, extra) =>
+    request("POST", `${clusterPath(ns, name)}/secrets`, { spec, ...extra }),
   clusterSpec: (ns, name) => download("GET", `${clusterPath(ns, name)}/spec`),
   upgrades: () => request("GET", "/api/appliance/upgrades"),
   upgrade: async (version) => {

@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"filippo.io/age"
 	corev1 "k8s.io/api/core/v1"
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	"k8s.io/apimachinery/pkg/types"
@@ -51,7 +52,7 @@ func webWithSecrets(t *testing.T) (*harness, *browser, *countingStore) {
 	const backup = "/api/clusters/default/web/credentials/backup"
 	expect(t, admin.do("PUT", backup, typedSecrets[backup]), http.StatusOK)
 	for name, value := range controllerSecrets {
-		s := &corev1.Secret{Namespace: "default", Name: name, Data: map[string][]byte{"value": []byte(value)}}
+		s := &corev1.Secret{Namespace: "default", Name: name, Data: controllerData(t, name, value)}
 		if err := h.kube.Create(t.Context(), s); err != nil {
 			t.Fatal(err)
 		}
@@ -90,7 +91,7 @@ func TestTheStoredSpecKeepsALostKeySecretUntilItIsRestored(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	emptied.Data["value"] = nil
+	emptied.Data = nil
 	if err = h.kube.Update(ctx, emptied); err != nil {
 		t.Fatal(err)
 	}
@@ -103,12 +104,18 @@ func TestTheStoredSpecKeepsALostKeySecretUntilItIsRestored(t *testing.T) {
 	if !strings.Contains(stored, "name: web-backup-keys\n") {
 		t.Fatalf("the stored spec lost the Secret:\n%s", stored)
 	}
-	if strings.Contains(stored, "name: web.backup\n") {
-		t.Error("the stored spec keeps a credential that was removed")
+	if !strings.Contains(stored, "name: web.backup\n") {
+		t.Error("the stored spec dropped a credential lost by accident")
+	}
+	admin := h.browser()
+	admin.signIn("admin@pve")
+	expect(t, admin.do("DELETE", "/api/clusters/default/web/credentials/backup", ""), http.StatusNoContent)
+	h.server.storeSpecsOnce(ctx, map[string]string{})
+	if strings.Contains(string(store.data[storedWebSpec]), "name: web.backup\n") {
+		t.Error("the stored spec keeps a credential removed through the interface")
 	}
 	rec := dev.do("GET", "/api/clusters/default/web/spec", "")
 	expect(t, rec, http.StatusOK)
-	loseSecrets(t, h, "web-encryption")
 	expect(t, dev.do("POST", webRestorePath, secretsRequest(t, rec.Body.String())), http.StatusOK)
 	for _, name := range []string{"web-backup-keys", "web-encryption"} {
 		got, err := readSecret(h, name)
@@ -128,16 +135,16 @@ func TestASealedSecretOpensInNoOtherClustersSpec(t *testing.T) {
 	spec := strings.ReplaceAll(string(store.data[storedWebSpec]), "name: web", "name: evil")
 
 	rec := dev.do("POST", "/api/cluster-specs", specRequest(t, spec, false))
-	expect(t, rec, http.StatusUnprocessableEntity)
+	expect(t, rec, http.StatusCreated)
 	if !strings.Contains(rec.Body.String(), "Secret default/evil-backup-keys (the sealed values belong to another cluster)") {
-		t.Errorf("the refusal: %s", rec.Body)
+		t.Errorf("the answer: %s", rec.Body)
 	}
 	if _, err := readSecret(h, "evil-backup-keys"); err == nil {
 		t.Error("another cluster's Secret was opened")
 	}
 }
 
-func TestASpecOfAnEarlierClusterOfTheNameRestoresNothing(t *testing.T) {
+func TestASpecOfAnEarlierClusterOfTheNameRestoresOnceConfirmed(t *testing.T) {
 	t.Parallel()
 	h, dev, store := webWithSecrets(t)
 	h.server.storeSpecsOnce(t.Context(), map[string]string{})
@@ -145,13 +152,61 @@ func TestASpecOfAnEarlierClusterOfTheNameRestoresNothing(t *testing.T) {
 	loseSecrets(t, h, "web-backup-keys")
 	setWebUID(t, h, "uid-2")
 
-	expect(t, dev.do("POST", webRestorePath, secretsRequest(t, spec)), http.StatusUnprocessableEntity)
+	expect(t, dev.do("POST", webRestorePath, secretsRequest(t, spec)), http.StatusPreconditionFailed)
 	if _, err := readSecret(h, "web-backup-keys"); err == nil {
-		t.Error("an earlier cluster's Secret was restored")
+		t.Error("an earlier cluster's Secret was restored unconfirmed")
 	}
 	h.server.storeSpecsOnce(t.Context(), map[string]string{})
 	if strings.Contains(string(store.data[storedWebSpec]), "name: web-backup-keys\n") {
 		t.Error("the stored spec took over an earlier cluster's Secret")
+	}
+	raw, err := json.Marshal(map[string]any{"spec": spec, "earlier": true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	expect(t, dev.do("POST", webRestorePath, string(raw)), http.StatusOK)
+	if _, err := readSecret(h, "web-backup-keys"); err != nil {
+		t.Errorf("not restored once confirmed: %v", err)
+	}
+}
+
+func TestRestoreNeedsOnlyTheRightToManageAndTakesAnOfflineKey(t *testing.T) {
+	t.Parallel()
+	h, _, store := webWithSecrets(t)
+	offline, err := age.GenerateHybridIdentity()
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.server.storeSpecsOnce(t.Context(), map[string]string{})
+	spec := sealedValue.ReplaceAllStringFunc(string(store.data[storedWebSpec]), func(string) string {
+		var sealed bytes.Buffer
+		w, sealErr := age.Encrypt(&sealed, offline.Recipient())
+		if sealErr != nil {
+			t.Fatal(sealErr)
+		}
+		_, _ = w.Write([]byte(`{"token":"dg=="}`))
+		_ = w.Close()
+		return provisioner.SealedSecretAnnotation + ": " + base64.StdEncoding.EncodeToString(sealed.Bytes())
+	})
+	loseSecrets(t, h, "web-gitops")
+	viewer := h.browser()
+	viewer.signIn("viewer@pve")
+	h.accounts.grants["viewer@pve"]["/pool/kubehenge/default.web"] = []string{"VM.Audit", "VM.Allocate"}
+	var logged bytes.Buffer
+	h.server.Log = slog.New(slog.NewTextHandler(&logged, nil))
+
+	raw, err := json.Marshal(map[string]any{"spec": spec, "identity": "# offline\n" + offline.String() + "\n"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := viewer.do("POST", webRestorePath, string(raw))
+	expect(t, rec, http.StatusOK)
+	got, err := readSecret(h, "web-gitops")
+	if err != nil || string(got.Data["token"]) != "v" {
+		t.Errorf("restored %v, %v: %s", got, err, rec.Body)
+	}
+	if strings.Contains(logged.String(), offline.String()) {
+		t.Error("the offline key was logged")
 	}
 }
 
@@ -220,7 +275,7 @@ func TestOnlyTheMissingSpecSecretsOfAClusterAreRestored(t *testing.T) {
 	setUpBackups(t, admin)
 	ctx := t.Context()
 	for name, value := range controllerSecrets {
-		s := &corev1.Secret{Namespace: "default", Name: name, Data: map[string][]byte{"value": []byte(value)}}
+		s := &corev1.Secret{Namespace: "default", Name: name, Data: controllerData(t, name, value)}
 		if err := h.kube.Create(ctx, s); err != nil {
 			t.Fatal(err)
 		}
@@ -253,9 +308,13 @@ func TestOnlyTheMissingSpecSecretsOfAClusterAreRestored(t *testing.T) {
 
 	expect(t, viewer.do("POST", path, secretsRequest(t, spec)), http.StatusForbidden)
 	wrong := sealedValue.ReplaceAllString(spec, provisioner.SealedSecretAnnotation+": "+base64.StdEncoding.EncodeToString([]byte("another key's")))
-	expect(t, dev.do("POST", path, secretsRequest(t, wrong)), http.StatusUnprocessableEntity)
+	rec = dev.do("POST", path, secretsRequest(t, wrong))
+	expect(t, rec, http.StatusOK)
+	if !strings.Contains(rec.Body.String(), "Secret default/web-backup-keys (") {
+		t.Errorf("the answer does not name it: %s", rec.Body)
+	}
 	if err := h.kube.Get(ctx, key("web-backup-keys"), &corev1.Secret{}); err == nil {
-		t.Fatal("a refused request restored the Secret")
+		t.Fatal("another key restored the Secret")
 	}
 
 	rec = dev.do("POST", path, secretsRequest(t, spec))
