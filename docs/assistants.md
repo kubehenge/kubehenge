@@ -236,7 +236,7 @@ Put this in `~/.cursor/mcp.json`:
 
 **Certificate:** add the CA to the operating system's trust store and restart Cursor. If it still refuses, use the [bridge](#the-bridge).
 
-Cursor's cloud agents do not read this file and cannot reach a private appliance. [Cursor's MCP guide](https://cursor.com/docs/mcp), which calls the editor Grok Build.
+Cursor's cloud agents do not read this file and cannot reach a private appliance. [Cursor's MCP guide](https://cursor.com/docs/mcp).
 
 ### Gemini CLI
 
