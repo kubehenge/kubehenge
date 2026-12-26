@@ -12,7 +12,7 @@ const pages = [
   ["its activity", "/clusters/clusters/web/activity", "changed cluster"],
   ["a run", "/runs/change/clusters/edge", "Upgrade Kubernetes to"],
   ["the cluster wizard", "/clusters/new", "Distribution"],
-  ["assistants", "/assistants", "Assistants"],
+  ["assistants", "/assistants", "Ops terminal"],
   ["approvals", "/approvals", "Approvals"],
 ] as const;
 
