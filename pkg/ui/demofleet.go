@@ -1339,7 +1339,7 @@ func (f *demoFleet) crashing(d *demoCluster, worker string, objects []runtime.Ob
 			"summary":     "Pod is crash looping.",
 			"description": "Pod " + namespace + "/" + pod.Name + " (" + pod.Spec.Containers[0].Name + `) is in waiting state (reason: "CrashLoopBackOff") on cluster .`,
 		},
-		"startsAt":    f.now.Add(-35 * time.Minute).Format(time.RFC3339),
+		"startsAt": f.now.Add(-35 * time.Minute).Format(time.RFC3339),
 	}})
 	return objects, string(raw)
 }

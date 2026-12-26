@@ -51,9 +51,9 @@ function plainDrain(waiting: string): string | undefined {
   const held = waiting.split("\n").filter((line) => line !== "" && !drainFrame.test(line));
   const said = held.map((line) => {
     const { pods, needs, has } = budgetShort.exec(line)?.groups ?? {};
-    const whose = pods?.includes(",") === true ? "their" : "its";
+    const whose = pods?.includes(",") === true ? "Their" : "Its";
     return pods !== undefined && Number(has) <= Number(needs)
-      ? `${pods} cannot be moved: ${whose} disruption budget needs ${needs} healthy pods and has only ${has}.`
+      ? `${pods} cannot be moved. ${whose} disruption budget needs ${needs} healthy pods and has only ${has}.`
       : undefined;
   });
   if (said.length === 0 || said.includes(undefined)) {

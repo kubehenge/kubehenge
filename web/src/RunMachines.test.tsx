@@ -100,7 +100,7 @@ describe("a step's machines", () => {
     render(<StepMachines run={run} step={held} events={[]} />);
     const cell = screen.getByRole("cell", { name: /needs 2 healthy pods/u });
     expect(cell).toHaveTextContent(
-      `shop/checkout-1 cannot be moved: its disruption budget needs 2 healthy pods and has only 2. Gives up at ${dateTime("2026-10-13T09:58:00Z")}`,
+      `shop/checkout-1 cannot be moved. Its disruption budget needs 2 healthy pods and has only 2. Gives up at ${dateTime("2026-10-13T09:58:00Z")}`,
     );
     expect(cell).toHaveAttribute("colspan", "6");
     expect(within(cell).getByText(/cannot evict pod/u)).not.toBeVisible();
@@ -114,7 +114,7 @@ describe("a step's machines", () => {
     render(<StepMachines run={run} step={held} events={[]} />);
     const cell = screen.getByRole("cell", { name: /needs 2 healthy pods/u });
     expect(cell.firstChild).toHaveTextContent(
-      "shop/checkout-1, shop/checkout-2 cannot be moved: their disruption budget needs 2 healthy pods and has only 2.",
+      "shop/checkout-1, shop/checkout-2 cannot be moved. Their disruption budget needs 2 healthy pods and has only 2.",
     );
     expect(cell).not.toHaveTextContent("Gives up");
   });
