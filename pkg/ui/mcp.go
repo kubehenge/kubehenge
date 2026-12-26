@@ -162,6 +162,22 @@ func (e mcpEndpoint) Get(ctx context.Context, g *assist.Grant, id string, wait t
 	return e.answered(ctx, g, "assistant read a request", id, &q, err)
 }
 
+// Open lists the grant's requests that have not ended.
+func (e mcpEndpoint) Open(ctx context.Context, g *assist.Grant) ([]mcp.Request, error) {
+	all, err := e.s.grants.Requests(ctx)
+	e.s.noteAssistant(ctx, g, "assistant read its requests", "", err != nil, map[string]string{})
+	if err != nil {
+		return nil, fmt.Errorf("reading the requests: %w", err)
+	}
+	var open []mcp.Request
+	for i := range all {
+		if all[i].Grant == g.ID && all[i].Open() {
+			open = append(open, e.request(&all[i]))
+		}
+	}
+	return open, nil
+}
+
 // Withdraw ends a request of the grant that still waits.
 func (e mcpEndpoint) Withdraw(ctx context.Context, g *assist.Grant, id string) (mcp.Request, error) {
 	q, err := e.s.WithdrawRequest(ctx, g.ID, id)

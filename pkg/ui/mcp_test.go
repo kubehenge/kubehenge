@@ -98,7 +98,7 @@ func TestAnAssistantReadsAndAsks(t *testing.T) {
 	for _, tool := range list.Tools {
 		names[tool.Name] = true
 	}
-	if !names["get_cluster"] || !names["silence_alerts"] || names["delete_cluster"] {
+	if !names["get_cluster"] || !names["silence_alerts"] || !names["delete_cluster"] {
 		t.Fatalf("tools = %v", names)
 	}
 	cluster := map[string]any{"namespace": a.key.Namespace, "cluster": a.key.Name}
@@ -118,6 +118,9 @@ func TestAnAssistantReadsAndAsks(t *testing.T) {
 	}
 	if made.State != string(assist.Waiting) || made.Link != srv.URL+"/approvals" || a.state(t, made.ID) != assist.Waiting {
 		t.Fatalf("%+v", made)
+	}
+	if text, failed := toolText(t, session, "get_request", map[string]any{}); failed || !strings.Contains(text, made.ID) {
+		t.Fatalf("open requests: %s", text)
 	}
 	if text, failed := toolText(t, session, "withdraw_request", map[string]any{"id": made.ID}); failed || !strings.Contains(text, "withdrawn") {
 		t.Fatalf("withdraw_request: %s", text)

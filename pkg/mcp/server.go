@@ -54,6 +54,8 @@ type Requests interface {
 	// Get waits up to wait for the request to change.
 	Get(ctx context.Context, g *assist.Grant, id string, wait time.Duration) (Request, error)
 	Withdraw(ctx context.Context, g *assist.Grant, id string) (Request, error)
+	// Open lists the grant's requests that have not ended.
+	Open(ctx context.Context, g *assist.Grant) ([]Request, error)
 }
 
 // Config is what the endpoint is made from.
@@ -96,11 +98,8 @@ func NewHandler(c *Config) http.Handler {
 		},
 	})
 	for i := range assist.Actions {
-		if !slices.Contains(notOffered, assist.Actions[i].Name) {
-			srv.AddTool(s.tool(&assist.Actions[i]))
-		}
+		srv.AddTool(s.tool(&assist.Actions[i]))
 	}
-	srv.AddReceivingMiddleware(listSwitchedOn)
 	streamable := sdk.NewStreamableHTTPHandler(func(*http.Request) *sdk.Server { return srv }, &sdk.StreamableHTTPOptions{
 		Stateless:    true,
 		JSONResponse: true,
@@ -182,25 +181,6 @@ func switchedOff(g *assist.Grant, a *assist.Action) bool {
 	return a.Switch && (g == nil || g.State(a.Name) == assist.Off)
 }
 
-// listSwitchedOn leaves switched-off tools out of the list. They stay callable, to be refused with
-// their page.
-func listSwitchedOn(next sdk.MethodHandler) sdk.MethodHandler {
-	return func(ctx context.Context, method string, req sdk.Request) (sdk.Result, error) {
-		result, err := next(ctx, method, req)
-		list, ok := result.(*sdk.ListToolsResult)
-		if err != nil || !ok {
-			return result, err
-		}
-		g := grantFrom(ctx)
-		shown := *list
-		shown.Tools = slices.DeleteFunc(slices.Clone(list.Tools), func(t *sdk.Tool) bool {
-			i := slices.IndexFunc(assist.Actions, func(a assist.Action) bool { return a.Name == t.Name })
-			return i < 0 || switchedOff(g, &assist.Actions[i])
-		})
-		return &shown, nil
-	}
-}
-
 // call runs a tool for a grant with the arguments read.
 type call func(ctx context.Context, g *assist.Grant, args arguments) *sdk.CallToolResult
 
@@ -226,8 +206,11 @@ func (s *server) tool(a *assist.Action) (*sdk.Tool, sdk.ToolHandler) {
 		g := grantFrom(ctx)
 		// Before the arguments are read, so that a tool that is off says only that.
 		d := assist.Decide(&assist.Call{Grant: g, Action: a.Name, Now: s.now()})
-		if d.Code == assist.CodeSwitchOff || d.Code == assist.CodeNoGrant || d.Code == assist.CodeGrantEnded {
-			return s.refused(d), nil
+		switch d.Code {
+		case assist.CodeSwitchOff:
+			return askToAllow(a.Title + " is switched off for this assistant"), nil
+		case assist.CodeNoGrant, assist.CodeGrantEnded:
+			return refused(d), nil
 		}
 		args, err := readArguments(req.Params.Arguments, in)
 		if err != nil {
@@ -241,18 +224,39 @@ func (s *server) tool(a *assist.Action) (*sdk.Tool, sdk.ToolHandler) {
 func (s *server) kind(a *assist.Action) (map[string]any, map[string]any, call) {
 	switch a.Name {
 	case "get_request":
-		return inputSchema([]string{"id"}, "id"), requestSchema(), s.getRequest
+		return inputSchema([]string{"id"}), requestsSchema(), s.getRequest
 	case "withdraw_request":
 		return inputSchema([]string{"id"}, "id"), requestSchema(), s.withdrawRequest
 	case "report_problem":
-		return inputSchema([]string{keyCode, "action", argDistribution, "proxmox"}), reportSchema(), s.reportProblem
+		return reportInput(), reportSchema(), s.reportProblem
 	}
 	if views, ok := reads[a.Name]; ok {
-		return readInput(views), readOutput(a, views), s.read(a, views)
+		return hinted(a.Name, readInput(views)), readOutput(a, views), s.read(a, views)
 	}
 	c := changes()[a.Name]
 	// No output schema, which keeps the tool list within its size.
-	return c.input(), nil, s.ask(a, &c)
+	return hinted(a.Name, c.input()), nil, s.ask(a, &c)
+}
+
+// hints say what a name alone does not.
+var hints = map[string]map[string]string{
+	"check_cluster_health": {argCluster: "Leave out to check all clusters"},
+	"plan_change":          {argChange: `The fields change_settings takes, such as {"workerPools":{"md-0":6}}`},
+	"add_nodes": {
+		argWorkerPools: "Raises a pool to a new total, not by a number to add",
+		argCount:       "The pool's new total, not a number to add",
+	},
+	"remove_nodes": {argCount: "The pool's new total"},
+}
+
+func hinted(tool string, in map[string]any) map[string]any {
+	properties := asType[map[string]any](in[keyProperties])
+	for name, hint := range hints[tool] {
+		if property, ok := properties[name].(map[string]any); ok {
+			property["description"] = hint
+		}
+	}
+	return in
 }
 
 // The error codes, stable from the first release on, beside those of assist.Decide.
@@ -268,12 +272,25 @@ const (
 	nextRetry = "Call again shortly"
 )
 
-func (s *server) refused(d assist.Decision) *sdk.CallToolResult {
-	next := "Ask the person"
-	if d.Code == assist.CodeSwitchOff {
-		next = "Ask the person to switch it on at " + s.page() + ", then reconnect"
+func refused(d assist.Decision) *sdk.CallToolResult {
+	return failed(string(d.Code), d.Reason, "Ask the person")
+}
+
+// question says that nothing changed and what the person has to decide.
+func question(q *assist.Question) *sdk.CallToolResult {
+	raw, err := json.Marshal(map[string]any{"ask": q, "changed": false})
+	if err != nil {
+		return failed(codeFailed, "The question cannot be written", nextRetry)
 	}
-	return failed(string(d.Code), d.Reason, next)
+	return answered(raw)
+}
+
+// askToAllow offers to change the rights that stop a call.
+func askToAllow(why string) *sdk.CallToolResult {
+	return question(&assist.Question{
+		Argument: toolChangeAccess, Question: why + ". Allow this?",
+		Options: []assist.Option{{Value: toolChangeAccess, Means: "They allow it: call change_access"}},
+	})
 }
 
 func (s *server) page() string { return strings.TrimSuffix(s.Address(), "/") + switchPage }

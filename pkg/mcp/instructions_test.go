@@ -24,7 +24,7 @@ func TestInstructionsFit(t *testing.T) {
 func TestInstructionsNameRealTools(t *testing.T) {
 	t.Parallel()
 	for _, m := range regexp.MustCompile("`([a-z_]+)`").FindAllStringSubmatch(Instructions, -1) {
-		if m[1] != "cluster_output" && !slices.ContainsFunc(assist.Actions, func(a assist.Action) bool { return a.Name == m[1] }) {
+		if m[1] != "cluster_output" && m[1] != "ask" && !slices.ContainsFunc(assist.Actions, func(a assist.Action) bool { return a.Name == m[1] }) {
 			t.Errorf("no tool %s", m[1])
 		}
 	}

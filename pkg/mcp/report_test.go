@@ -36,7 +36,7 @@ func TestReportCarriesNoFreeText(t *testing.T) {
 				t.Errorf("%s = %q, want %q", field, q.Get(field), want)
 			}
 		}
-		if len(q) != 5 || !strings.Contains(got.Hint, "Ask the person first") {
+		if len(q) != 5 || !strings.Contains(got.Hint, "They check it and file it") {
 			t.Errorf("report = %+v", got)
 		}
 	}

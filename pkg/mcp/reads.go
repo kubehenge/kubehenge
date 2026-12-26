@@ -44,6 +44,7 @@ const (
 	clusterPath = "/api/clusters/{namespace}/{cluster}"
 
 	summarySpec = "namespace name class distribution version running phase available paused deleting createdBy " +
+		"assistantsReadOnly=readOnly " +
 		"~stalled ~controllerError controlPlane{desired ready available upToDate} workers{desired ready available upToDate}"
 
 	variablesSpec = "variables{controlPlaneEndpoint{host port} " +
@@ -561,8 +562,11 @@ func (s *server) read(a *assist.Action, views []view) call {
 		if err != nil {
 			return failed(codeBadInput, err.Error(), nextInput)
 		}
-		if d := s.decide(ctx, g, a, args); d.Verdict != assist.Run {
-			return s.refused(d)
+		switch d := s.decide(ctx, g, a, args); {
+		case d.Code == assist.CodeReadOnly && d.Verdict != assist.Run:
+			return askToAllow(d.Reason)
+		case d.Verdict != assist.Run:
+			return refused(d)
 		}
 		status, raw, err := s.Reader.Read(ctx, g, v.httpMethod(), path, body)
 		if err != nil {
@@ -624,7 +628,7 @@ func addOutput(body map[string]any, g *assist.Grant, lines []string) {
 		return
 	}
 	if g.State("get_logs") == assist.Off {
-		body["cluster_output_left_out"] = "Logs off"
+		body["cluster_output_left_out"] = "Logs off. Switch Logs on to see messages from the cluster"
 		return
 	}
 	out := Untrusted(strings.Join(lines, "\n"))
@@ -684,9 +688,9 @@ func offActions(g *assist.Grant) []string {
 	return off
 }
 
-// field is one allow-listed field of a view's spec.
+// field is one allow-listed field of a view's spec, answered under as.
 type field struct {
-	name               string
+	name, as           string
 	fields             []field
 	list, text, asItIs bool
 }
@@ -712,7 +716,11 @@ func parseFields(tokens []string) ([]field, []string) {
 		f.list = strings.HasSuffix(token, "[")
 		f.text = strings.HasPrefix(token, "~")
 		f.asItIs = strings.HasSuffix(token, "!")
-		f.name = strings.Trim(token, "~!{[")
+		var renamed bool
+		f.name, f.as, renamed = strings.Cut(strings.Trim(token, "~!{["), "=")
+		if !renamed {
+			f.as = f.name
+		}
 		if open {
 			f.fields, tokens = parseFields(tokens)
 		}
@@ -735,7 +743,7 @@ func (c *collected) object(fields []field, in map[string]any, at string) map[str
 			c.tell(at+f.name, value)
 		default:
 			if kept, ok := c.value(f, value, at+f.name); ok {
-				out[f.name] = kept
+				out[f.as] = kept
 			}
 		}
 	}
@@ -917,7 +925,7 @@ func objectSchema(fields []field) map[string]any {
 	properties := map[string]any{}
 	for i := range fields {
 		if !fields[i].text {
-			properties[fields[i].name] = fieldSchema(&fields[i])
+			properties[fields[i].as] = fieldSchema(&fields[i])
 		}
 	}
 	return map[string]any{"type": typeObject, keyProperties: properties}
@@ -981,13 +989,38 @@ func requestSchema() map[string]any {
 	return outputExtras(objectSchema(parseSpec("id action state outcome note link")))
 }
 
+// requestsSchema is one request, or without an id the open ones.
+func requestsSchema() map[string]any {
+	schema := requestSchema()
+	if properties, ok := schema[keyProperties].(map[string]any); ok {
+		properties[keyRequests] = map[string]any{"type": typeArray, keyItems: objectSchema(parseSpec("id action state note link"))}
+	}
+	return schema
+}
+
 func reportSchema() map[string]any {
-	return objectSchema(parseSpec("url security_url hint"))
+	return objectSchema(parseSpec("url security_url text hint"))
 }
 
 func (s *server) getRequest(ctx context.Context, g *assist.Grant, args arguments) *sdk.CallToolResult {
-	r, err := s.Requests.Get(ctx, g, args.text("id"), getWait)
+	id := args.text("id")
+	if id == "" {
+		return s.openRequests(ctx, g)
+	}
+	r, err := s.Requests.Get(ctx, g, id, getWait)
 	return requestResult(g, &r, err)
+}
+
+func (s *server) openRequests(ctx context.Context, g *assist.Grant) *sdk.CallToolResult {
+	open, err := s.Requests.Open(ctx, g)
+	if err != nil {
+		return failed(codeUnavailable, "The appliance cannot answer", nextRetry)
+	}
+	list := make([]any, len(open))
+	for i := range open {
+		list[i] = requestFields(g, &open[i])
+	}
+	return fitted(map[string]any{keyRequests: list}, &view{})
 }
 
 func (s *server) withdrawRequest(ctx context.Context, g *assist.Grant, args arguments) *sdk.CallToolResult {
@@ -1016,16 +1049,4 @@ func requestFields(g *assist.Grant, r *Request) map[string]any {
 		addOutput(out, g, []string{r.Detail})
 	}
 	return out
-}
-
-func (s *server) reportProblem(_ context.Context, _ *assist.Grant, args arguments) *sdk.CallToolResult {
-	problem := Problem{
-		Code: args.text(keyCode), Kubehenge: s.Version, Proxmox: args.text("proxmox"),
-		Action: args.text("action"), Distribution: args.text(argDistribution),
-	}
-	raw, err := json.Marshal(problem.Report())
-	if err != nil {
-		return failed(codeFailed, "The link cannot be made", nextRetry)
-	}
-	return answered(raw)
 }

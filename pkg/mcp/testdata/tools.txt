@@ -1,21 +1,22 @@
-abandon_deletion loses cluster namespace reason
-add_appliance_backup changes reason
-add_nodes changes autoscaling cluster controlPlaneReplicas namespace reason workerPools
-back_up_cluster changes cluster namespace reason
-build_template changes cpuType discard distribution importStorage ioThread isoStorage kubernetesVersion node nodeOS numa reason ssd step storage talosVersion
-change_lossy_settings loses autoscaling cluster controlPlaneTimeouts namespace pools reason undo variables
-change_settings changes autoscaling cluster controlPlaneTimeouts namespace pools reason variables
-change_trusted_settings changes autoscaling cluster controlPlaneTimeouts namespace pools reason variables
+abandon_deletion loses answers cluster namespace reason
+add_appliance_backup changes answers reason
+add_nodes changes answers autoscaling cluster controlPlaneReplicas count namespace pool reason workerPools
+back_up_cluster changes answers cluster namespace reason
+build_template changes answers cpuType discard distribution importStorage ioThread isoStorage kubernetesVersion node nodeOS numa reason ssd step storage talosVersion
+change_lossy_settings loses answers autoscaling cluster controlPlaneTimeouts namespace pools reason undo variables
+change_management_cluster changes answers reason settings
+change_settings changes answers autoscaling cluster controlPlaneTimeouts namespace pools reason variables
+change_trusted_settings changes answers autoscaling cluster controlPlaneTimeouts namespace pools reason variables
 check_cluster_health reads cluster namespace view
 check_upgrade reads cluster namespace version
-continue_upgrade changes cluster namespace reason step
-cordon_machine changes cluster machine namespace reason undo
-create_cluster changes class controlPlaneReplicas controlPlaneTimeouts name namespace pods reason services variables version workerAutoscaling workerReplicas workerTimeouts
-defragment_etcd changes cluster namespace reason
-delete_backup loses backup cluster namespace reason step
-delete_cluster loses cluster deleteEtcdSnapshots namespace reason
-delete_template loses reason vmid
-forget_machine loses cluster machine namespace reason
+continue_upgrade changes answers cluster namespace reason step
+cordon_machine changes answers cluster machine namespace reason undo
+create_cluster changes answers class controlPlaneReplicas controlPlaneTimeouts name namespace pods reason services variables version workerAutoscaling workerReplicas workerTimeouts
+defragment_etcd changes answers cluster namespace reason
+delete_backup loses answers backup cluster namespace reason step
+delete_cluster loses answers cluster deleteEtcdSnapshots namespace reason
+delete_template loses answers reason vmid
+forget_machine loses answers cluster machine namespace reason
 get_appliance reads node view
 get_boot_log reads cluster machine namespace view
 get_capacity reads view
@@ -28,24 +29,24 @@ get_setting_options reads bridge check class distribution families gateway gatew
 list_backups reads cluster namespace view
 list_clusters reads
 list_templates reads view
-pause_or_resume_cluster changes cluster namespace reason undo
+pause_or_resume_cluster changes answers cluster namespace reason undo
 plan_change reads change cluster namespace view
 propose_cluster reads addresses bridge controlPlaneReplicas distribution dns endpoint gateway name namespace storage timeZone version workerReplicas
-reboot_machine changes cluster machine namespace reason
-recover_control_plane loses cluster machine namespace reason
-remove_nodes loses autoscaling cluster controlPlaneReplicas machine namespace reason workerPools
-replace_machine loses cluster machine namespace reason undo
-report_problem reads action code distribution proxmox
-restore_backup loses backup cluster excludedNamespaces excludedResources namespace namespaces reason resources volumeData
-restore_etcd loses cluster namespace reason snapshot
-roll_out_template changes reason vmid
-rotate_deploy_key changes cluster namespace reason
-set_appliance_upgrades changes hour policy reason timeZone undo
-set_release_pin changes file reason script undo version
-silence_alerts changes change cluster machine namespace reason undo until
-snapshot_management_cluster changes reason
-take_etcd_snapshot changes cluster namespace reason
-test_notifications changes reason
-upgrade_appliance changes reason version
-upgrade_cluster changes cluster namespace reason version
+reboot_machine changes answers cluster machine namespace reason
+recover_control_plane loses answers cluster machine namespace reason
+remove_nodes loses answers autoscaling cluster controlPlaneReplicas count machine namespace pool reason workerPools
+replace_machine loses answers cluster machine namespace reason undo
+report_problem reads action code distribution kind proxmox text
+restore_backup loses answers backup cluster excludedNamespaces excludedResources namespace namespaces reason resources volumeData
+restore_etcd loses answers cluster namespace reason snapshot
+roll_out_template changes answers reason vmid
+rotate_deploy_key changes answers cluster namespace reason
+set_appliance_upgrades changes answers hour policy reason timeZone undo
+set_release_pin changes answers file reason script undo version
+silence_alerts changes answers change cluster machine namespace reason undo until
+snapshot_management_cluster changes answers reason
+take_etcd_snapshot changes answers cluster namespace reason
+test_notifications changes answers reason
+upgrade_appliance changes answers reason version
+upgrade_cluster changes answers cluster namespace reason version
 withdraw_request changes id
