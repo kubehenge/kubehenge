@@ -157,12 +157,12 @@ func (c *Config) Validate() error {
 // release publishes, as install.sh does.
 func releaseChecksum(archive string) (string, error) {
 	sums := strings.TrimSuffix(archive, "_linux_amd64.tar.gz") + "_SHA256SUMS"
-	data, err := os.ReadFile(sums)
+	data, err := os.ReadFile(sums) //nolint:gosec // beside the archive the user named.
 	if errors.Is(err, fs.ErrNotExist) {
 		return "", userErr("--release needs --sha256, or the release's _SHA256SUMS file beside it", "")
 	}
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf("read the checksum file: %w", err)
 	}
 	name := filepath.Base(archive)
 	for line := range strings.Lines(string(data)) {
