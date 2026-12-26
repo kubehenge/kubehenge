@@ -21,10 +21,10 @@ func TestAddOnsTakeAProxyWithCredentialsFromASecret(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(string(values), "word") || !strings.Contains(string(values), `"secretKeyRef":{"key":"HTTPS_PROXY","name":"`+env.secret+`"}`) {
+	if strings.Contains(string(values), "word") || !strings.Contains(string(values), `"secretKeyRef":{"key":"HTTPS_PROXY","name":"`+env.auth.name+`"}`) {
 		t.Errorf("add-on values: %s", values)
 	}
-	if got := withUserinfo(env.url, env.userinfo); got != credentialedProxy {
+	if got := withUserinfo(env.url, env.auth.userinfo); got != credentialedProxy {
 		t.Errorf("the address in the Secret is %q", got)
 	}
 }

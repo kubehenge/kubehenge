@@ -9,7 +9,6 @@ import (
 	"strings"
 
 	corev1 "k8s.io/api/core/v1"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	runtimehooksv1 "sigs.k8s.io/cluster-api/api/runtime/hooks/v1alpha1"
@@ -21,14 +20,25 @@ const (
 	proxyAuthKey  = "auth"
 )
 
+// prepareNamespaces readies the namespaces the add-ons install into: their labels, then the Secrets
+// their settings refer to. It reports whether each waits for the cluster's API.
+func (r *Reconciler) prepareNamespaces(ctx context.Context, cluster *clusterv1.Cluster, proxies []*unstructured.Unstructured, addons *Addons) (bool, bool, error) {
+	labelsWait, err := r.applyNamespaceLabels(ctx, cluster, proxyNamespaces(proxies), addons.NamespaceLabels)
+	if err != nil || labelsWait {
+		return labelsWait, false, err
+	}
+	secretsWait, err := r.putProxySecrets(ctx, cluster, proxies, addons.viaProxy)
+	return false, secretsWait, err
+}
+
 // putProxySecrets puts the proxy's addresses with their credentials beside the add-ons whose
 // settings refer to them. It reports whether it waits for the cluster's API.
 func (r *Reconciler) putProxySecrets(ctx context.Context, cluster *clusterv1.Cluster, proxies []*unstructured.Unstructured, env egressEnv) (bool, error) {
-	if env.userinfo == "" {
+	if env.auth == nil {
 		return false, nil
 	}
 	namespaces := proxyNamespaces(slices.DeleteFunc(slices.Clone(proxies), func(p *unstructured.Unstructured) bool {
-		return !strings.Contains(specText(p.Object["spec"], "valuesTemplate"), env.secret)
+		return !strings.Contains(specText(p.Object["spec"], "valuesTemplate"), env.auth.name)
 	}))
 	if len(namespaces) == 0 {
 		return false, nil
@@ -37,9 +47,9 @@ func (r *Reconciler) putProxySecrets(ctx context.Context, cluster *clusterv1.Clu
 	if err != nil || !found {
 		return true, err
 	}
-	data := map[string]map[string][]byte{env.secret: {
-		"HTTP_PROXY":  []byte(withUserinfo(env.url, env.userinfo)),
-		"HTTPS_PROXY": []byte(withUserinfo(env.https(), env.userinfo)),
+	data := map[string]map[string][]byte{env.auth.name: {
+		httpProxyVar:  []byte(withUserinfo(env.url, env.auth.userinfo)),
+		httpsProxyVar: []byte(withUserinfo(env.https(), env.auth.userinfo)),
 	}}
 	for _, ns := range namespaces {
 		if err := putSecrets(ctx, workload.client, ns, data); err != nil {
@@ -74,7 +84,7 @@ func (h *Hooks) proxyCredentials(ctx context.Context, cluster *clusterv1.Cluster
 	env := h.Egress.resolve(cluster, &set)
 	kind := kindOf(item)
 	spec, patches := nodeTemplateSpecs[kind], talosPatchPaths[kind]
-	if env.userinfo == "" || spec == "" && patches == "" {
+	if env.auth == nil || spec == "" && patches == "" {
 		return nil, nil
 	}
 	var object map[string]any
@@ -82,15 +92,15 @@ func (h *Hooks) proxyCredentials(ctx context.Context, cluster *clusterv1.Cluster
 		return nil, fmt.Errorf("reading the %s: %w", kind, err)
 	}
 	if patches != "" {
-		return talosProxyOps(object, patches, env.userinfo), nil
+		return talosProxyOps(object, patches, env.auth.userinfo), nil
 	}
 	var ops []map[string]any
 	// Talos and the API server's static pod can read no file, so their variables take the address.
 	envs := spec + "/clusterConfiguration/apiServer/extraEnvs"
 	for i, e := range listAt(object, envs) {
-		if m, ok := e.(map[string]any); ok && (m["name"] == "HTTP_PROXY" || m["name"] == "HTTPS_PROXY") {
+		if m, ok := e.(map[string]any); ok && (m["name"] == httpProxyVar || m["name"] == httpsProxyVar) {
 			if address, ok := m[valueKey].(string); ok {
-				ops = append(ops, replaceOp(envs+"/"+strconv.Itoa(i)+"/value", withUserinfo(address, env.userinfo)))
+				ops = append(ops, replaceOp(envs+"/"+strconv.Itoa(i)+"/value", withUserinfo(address, env.auth.userinfo)))
 			}
 		}
 	}
@@ -100,13 +110,10 @@ func (h *Hooks) proxyCredentials(ctx context.Context, cluster *clusterv1.Cluster
 	}) {
 		return ops, nil
 	}
-	name := cluster.Name + "-proxy-" + env.secretSuffix(cluster)
-	secret := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{
-		Namespace: cluster.Namespace, Name: name, Labels: map[string]string{clusterv1.ClusterNameLabel: cluster.Name},
-	}}
-	if err := applyOwned(ctx, h.Client, cluster, secret, func(got *corev1.Secret) {
-		got.Data = map[string][]byte{proxyAuthKey: []byte(env.userinfo)}
-	}); err != nil {
+	name := cluster.Name + "-proxy-" + nameSuffix(cluster, env.auth.userinfo)
+	secret := &corev1.Secret{Namespace: cluster.Namespace, Name: name, Labels: map[string]string{clusterv1.ClusterNameLabel: cluster.Name}}
+	fill := func(got *corev1.Secret) { got.Data = map[string][]byte{proxyAuthKey: []byte(env.auth.userinfo)} }
+	if err := applyOwned(ctx, h.Client, cluster, secret, fill); err != nil {
 		return nil, err
 	}
 	return append(ops, addOp(spec+"/files/-", map[string]any{
@@ -137,7 +144,7 @@ func talosProxyOps(object map[string]any, path, userinfo string) []map[string]an
 			continue
 		}
 		holder := doc
-		if machine, ok := doc["machine"].(map[string]any); ok {
+		if machine, found := doc["machine"].(map[string]any); found {
 			holder = machine
 		}
 		env, ok := holder[envKey].(map[string]any)
@@ -145,7 +152,7 @@ func talosProxyOps(object map[string]any, path, userinfo string) []map[string]an
 			continue
 		}
 		changed := false
-		for _, name := range []string{"HTTP_PROXY", "HTTPS_PROXY"} {
+		for _, name := range []string{httpProxyVar, httpsProxyVar} {
 			if address, ok := env[name].(string); ok {
 				env[name], changed = withUserinfo(address, userinfo), true
 			}

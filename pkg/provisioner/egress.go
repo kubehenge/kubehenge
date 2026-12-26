@@ -56,11 +56,22 @@ type egressEnv struct {
 	// httpsURL is the proxy for https:// addresses, or "" where url serves them.
 	httpsURL string
 	noProxy  []string
-	// userinfo is the proxy's encoded "user:password", or "". url never holds it.
-	userinfo string
-	// secret names the workload cluster's Secret with the addresses and their credentials.
-	secret string
+	// auth is nil for a proxy without credentials. url never holds them.
+	auth *proxyAuth
 }
+
+type proxyAuth struct {
+	// userinfo is the encoded "user:password".
+	userinfo string
+	// name is that of the workload cluster's Secret with the addresses and their credentials.
+	name string
+}
+
+// The variables that name the proxy of a program, as a Secret's keys too.
+const (
+	httpProxyVar  = "HTTP_PROXY"
+	httpsProxyVar = "HTTPS_PROXY"
+)
 
 func (e egressEnv) on() bool { return e.url != "" }
 
@@ -109,14 +120,14 @@ func withUserinfo(address, userinfo string) string {
 	return strings.Replace(address, "://", "://"+userinfo+"@", 1)
 }
 
-// proxySecretPrefix starts the name of every Secret that holds the proxy's credentials.
-const proxySecretPrefix = "kubehenge-proxy-"
+// egressNamePrefix starts the name of every Secret in a workload cluster with the proxy's addresses.
+const egressNamePrefix = "kubehenge-proxy-"
 
-// secretSuffix changes with the credentials, so that what refers to the Secret is rolled out again.
+// nameSuffix changes with the credentials, so that what refers to the Secret is rolled out again.
 // It is keyed with the cluster's UID, so that the name gives no password away to a guess.
-func (e egressEnv) secretSuffix(cluster *clusterv1.Cluster) string {
+func nameSuffix(cluster *clusterv1.Cluster, userinfo string) string {
 	h := hmac.New(sha256.New, []byte(cluster.UID))
-	h.Write([]byte(e.userinfo))
+	h.Write([]byte(userinfo))
 	return hex.EncodeToString(h.Sum(nil))[:8]
 }
 
@@ -147,9 +158,9 @@ func (e Egress) resolve(cluster *clusterv1.Cluster, v *EgressProxy) egressEnv {
 	exceptions = append(exceptions, cluster.Spec.ClusterNetwork.Services.CIDRBlocks...)
 	exceptions = append(exceptions, egressAlways...)
 	exceptions = append(exceptions, extra...)
-	env := egressEnv{url: address, httpsURL: secure, noProxy: unique(exceptions), userinfo: userinfo}
+	env := egressEnv{url: address, httpsURL: secure, noProxy: unique(exceptions)}
 	if userinfo != "" {
-		env.secret = proxySecretPrefix + env.secretSuffix(cluster)
+		env.auth = &proxyAuth{userinfo: userinfo, name: egressNamePrefix + nameSuffix(cluster, userinfo)}
 	}
 	return env
 }
@@ -172,19 +183,19 @@ func unique[T comparable](list []T) []T {
 // Go reads the upper-case ones, and curl, which git uses, the lower-case ones.
 func (e egressEnv) vars() []any {
 	out := make([]any, 0, 6) //nolint:mnd // three variables in two spellings
-	for _, name := range []string{"HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY"} {
+	for _, name := range []string{httpProxyVar, httpsProxyVar, "NO_PROXY"} {
 		value := e.url
 		switch name {
-		case "HTTPS_PROXY":
+		case httpsProxyVar:
 			value = e.https()
 		case "NO_PROXY":
 			value = e.exceptions()
 		}
 		for _, spelling := range []string{name, strings.ToLower(name)} {
 			env := map[string]any{"name": spelling, valueKey: value}
-			if e.userinfo != "" && name != "NO_PROXY" {
+			if e.auth != nil && name != "NO_PROXY" {
 				env = map[string]any{"name": spelling, "valueFrom": map[string]any{"secretKeyRef": map[string]any{
-					"name": e.secret, "key": name,
+					"name": e.auth.name, "key": name,
 				}}}
 			}
 			out = append(out, env)
@@ -201,7 +212,7 @@ func (e egressEnv) values() map[string]map[string]any {
 	// These two charts take an address only as plain text, so with credentials they take the variables.
 	certManager := map[string]any{"http_proxy": e.url, "https_proxy": e.https(), "no_proxy": e.exceptions()}
 	rancher := map[string]any{"proxy": e.url, "noProxy": e.exceptions()}
-	if e.userinfo != "" {
+	if e.auth != nil {
 		certManager = map[string]any{extraEnvKey: e.vars()}
 		rancher = map[string]any{extraEnvKey: e.vars()}
 	}

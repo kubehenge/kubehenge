@@ -798,20 +798,13 @@ func (r *Reconciler) applyProxies(ctx context.Context, cluster *clusterv1.Cluste
 	addons.certManagerConflict, addons.certManagerWaiting = addonConflict{}, nil
 	addons.clusterCertManager, addons.certManagerUnread, addons.waits = false, false, nil
 	labels := proxyNamespaces(proxies)
-	labelsWait, err := r.applyNamespaceLabels(ctx, cluster, labels, addons.NamespaceLabels)
+	labelsWait, secretsWait, err := r.prepareNamespaces(ctx, cluster, proxies, addons)
 	if err != nil {
 		return false, err
 	}
-	waiting := labelsWait
+	waiting := labelsWait || secretsWait
 	if labelsWait {
 		addons.waits = namespaceLabelWaits(labels)
-	}
-	if !labelsWait {
-		secretsWait, err := r.putProxySecrets(ctx, cluster, proxies, addons.viaProxy)
-		if err != nil {
-			return false, err
-		}
-		waiting = waiting || secretsWait
 	}
 	for _, p := range proxies {
 		if labelsWait && slices.Contains(labels, specText(p.Object["spec"], "namespace")) {
