@@ -56,7 +56,11 @@ func upgradeAttention(c *clusterv1.Cluster, a *attention) {
 		})
 	}
 	if cond := trueCondition(c, provisioner.HARulesPendingCondition); cond != nil {
-		a.add(severityWarning, sectionNodes, "HA rules wait for the Proxmox VE upgrade", cond.Message, cond.LastTransitionTime.Time)
+		title := "HA rules wait for the Proxmox VE upgrade"
+		if cond.Reason == provisioner.HAWriteRefusedReason {
+			title = "Proxmox VE HA could not be set"
+		}
+		a.add(severityWarning, sectionNodes, title, cond.Message, cond.LastTransitionTime.Time)
 	}
 }
 

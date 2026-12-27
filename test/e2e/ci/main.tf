@@ -20,6 +20,12 @@ variable "repository" {
   type = string
 }
 
+# Proxmox VE HA, which the lane that joins a second node switches on.
+variable "proxmox_ha" {
+  type    = bool
+  default = false
+}
+
 # The controller built from the tree under test, pushed to the run's registry, by digest.
 variable "controller_image" {
   type = string
@@ -145,6 +151,7 @@ module "management_cluster" {
   proxmox_api_token      = var.proxmox_api_token
   proxmox_ca_certificate = var.proxmox_ca_certificate
   proxmox_nodes          = var.proxmox_nodes
+  proxmox_ha             = var.proxmox_ha
 
   proxmox_fallback_endpoints = var.proxmox_fallback_endpoints
 

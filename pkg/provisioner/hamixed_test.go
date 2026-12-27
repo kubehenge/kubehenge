@@ -1,6 +1,7 @@
 package provisioner
 
 import (
+	"cmp"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -12,6 +13,7 @@ import (
 	"github.com/luthermonson/go-proxmox"
 	"k8s.io/apimachinery/pkg/api/meta"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
+	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
@@ -23,6 +25,8 @@ type upgradingPVE struct {
 	// refuse is the message a rule write is refused with, empty to accept it.
 	refuse string
 	writes int
+	// refusePath is what refuse covers, the rules when empty.
+	refusePath string
 }
 
 func (u *upgradingPVE) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -63,7 +67,7 @@ func (u *upgradingPVE) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		reply(http.StatusOK, map[string]any{"data": list})
 	case strings.HasSuffix(path, "/version"):
 		reply(http.StatusOK, map[string]any{"data": map[string]string{"version": versions[strings.Split(path, "/")[2]]}})
-	case refuse != "" && strings.HasPrefix(path, "/cluster/ha/rules") && (r.Method == http.MethodPost || r.Method == http.MethodPut):
+	case refuse != "" && strings.HasPrefix(path, cmp.Or(u.refusePath, "/cluster/ha/rules")) && (r.Method == http.MethodPost || r.Method == http.MethodPut):
 		reply(http.StatusInternalServerError, map[string]any{"message": refuse})
 	default:
 		u.inner.ServeHTTP(w, r)
@@ -98,6 +102,26 @@ func (f *haFixture) pending() *clusterv1ConditionView {
 type clusterv1ConditionView struct{ Status, Reason, Message string }
 
 var allNine = map[string]string{"pve1": "9.0.3", "pve2": "9.0.3", "pve3": "9.0.3"}
+
+func TestHAResourceRefusedIsShownOnTheCluster(t *testing.T) {
+	t.Parallel()
+	f, u := upgradeFixture(t, allNine)
+	u.refusePath, u.refuse = "/cluster/ha/resources", "Permission check failed (/, Sys.Console)"
+	if _, err := f.r.Reconcile(t.Context(), ctrl.Request{Namespace: "team-a", Name: "web"}); err == nil {
+		t.Fatal("the refusal was not returned")
+	}
+	cond := f.pending()
+	if cond == nil || cond.Status != "True" || cond.Reason != HAWriteRefusedReason || !strings.Contains(cond.Message, u.refuse) {
+		t.Fatalf("condition %+v, want HARulesPending true with %s and Proxmox VE's answer", cond, HAWriteRefusedReason)
+	}
+	u.mu.Lock()
+	u.refuse = ""
+	u.mu.Unlock()
+	f.reconcile()
+	if got := f.pending(); got != nil {
+		t.Errorf("condition %+v after the write got through", got)
+	}
+}
 
 func TestHARuleCreateRefusedBeforeTheGroupsMigrate(t *testing.T) {
 	t.Parallel()
