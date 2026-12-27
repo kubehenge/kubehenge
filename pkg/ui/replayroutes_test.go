@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -21,6 +22,7 @@ import (
 
 	"github.com/kubehenge/kubehenge/pkg/appliance"
 	"github.com/kubehenge/kubehenge/pkg/assist"
+	"github.com/kubehenge/kubehenge/pkg/backupstore"
 	"github.com/kubehenge/kubehenge/pkg/notify"
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
 	"github.com/kubehenge/kubehenge/pkg/pve"
@@ -36,6 +38,13 @@ type routeCase struct {
 type routeCall struct {
 	action string
 	args   *assist.Args
+	// enter is what a person types on the request's card.
+	enter map[string]string
+}
+
+func entering(c routeCall, enter map[string]string) routeCall {
+	c.enter = enter
+	return c
 }
 
 func call(action string, args *assist.Args) routeCall { return routeCall{action: action, args: args} }
@@ -204,6 +213,162 @@ func pinning(then ...routeCall) func(*testing.T) (*harness, []routeCall) {
 	}
 }
 
+func stated(step string, args *assist.Args) *assist.Args {
+	args.Step = step
+	return args
+}
+
+var passphrased = map[string]string{cardPassphrase: statePassphrase}
+
+func certificateCase(t *testing.T) (*harness, []routeCall) {
+	t.Helper()
+	h, _, _ := administered(t)
+	b := goodCertificate(t, h)
+	change := func(step, body string) routeCall {
+		return call("change_certificate", stated(step, bodied(body)))
+	}
+	return h, []routeCall{
+		change("self_signed", ""), change("appliance_ca", ""), change("installer", ""),
+		change("address", fmt.Sprintf(`{"name":%q}`, certificateHost)),
+		entering(call("change_certificate", &assist.Args{Step: "upload", Body: marshalled(t, uploadedCertificate{Certificate: string(b.CertPEM)})}),
+			map[string]string{cardPrivateKey: string(b.KeyPEM)}),
+	}
+}
+
+func orderingCase(t *testing.T) (*harness, []routeCall) {
+	t.Helper()
+	r := administeredWithACME(t)
+	dns := `{"directory":"letsencrypt","proof":"dns-01","dnsProvider":"fake","dnsCredentials":{"FAKE_TOKEN":""}}`
+	return r.h, []routeCall{
+		entering(call("change_certificate", stated("acme", bodied(dns))), map[string]string{cardDNSCredential + "FAKE_TOKEN": "t0ken"}),
+	}
+}
+
+// reordering is an issued ACME certificate, ordered once more.
+func reordering(t *testing.T) (*harness, []routeCall) {
+	t.Helper()
+	r := administeredWithACME(t)
+	acmeView(t, r.a.do("PUT", "/api/appliance/certificate/acme", stagingRequest), http.StatusAccepted)
+	waitFor(t, "the issued state", func() bool {
+		v := acmeView(t, r.a.do("GET", "/api/appliance/certificate", ""), http.StatusOK)
+		return v != nil && v.State == "issued"
+	})
+	return r.h, []routeCall{call("change_certificate", &assist.Args{Step: "order"})}
+}
+
+func credentialCase(t *testing.T) (*harness, []routeCall) {
+	t.Helper()
+	h, _ := previewHarness(t, nil)
+	gitops := func() *assist.Args { return onOne(&assist.Args{Purpose: "gitops"}) }
+	keyed := gitops()
+	keyed.Body = json.RawMessage(`{}`)
+	return h, []routeCall{
+		entering(call(assist.ActionCredential, keyed), map[string]string{"gitops.username": "u", "gitops.password": "p"}),
+		call(assist.ActionCredential, &assist.Args{Namespace: "default", Cluster: "one", Purpose: "gitops", Undo: true}),
+		entering(call(assist.ActionCredential, &assist.Args{Purpose: "backup", Body: json.RawMessage(`{}`)}),
+			map[string]string{"backup.accessKeyID": "AKID", "backup.secretAccessKey": "s"}),
+		call(assist.ActionCredential, &assist.Args{Purpose: "backup", Undo: true}),
+	}
+}
+
+// unattended is an appliance whose management cluster upgrades can be kept automatic.
+func unattended(t *testing.T) (*harness, []routeCall) {
+	t.Helper()
+	h := newHarness(t)
+	h.clock = time.Now()
+	withUpgrades(t, h)
+	a := withManagementCluster(t, h)
+	applyAs(t, a, h.server)
+	return h, []routeCall{
+		call("set_appliance_upgrades", &assist.Args{Step: "management"}),
+		call("set_appliance_upgrades", &assist.Args{Step: "management_token"}),
+	}
+}
+
+func managing(calls ...routeCall) func(*testing.T) (*harness, []routeCall) {
+	return func(t *testing.T) (*harness, []routeCall) {
+		t.Helper()
+		h, _ := onManagement(routeCall{})(t)
+		return h, calls
+	}
+}
+
+func cancelling(t *testing.T) (*harness, []routeCall) {
+	t.Helper()
+	h, _ := onManagement(routeCall{})(t)
+	before := func(ctx context.Context, _ *appliance.Job) error {
+		<-ctx.Done()
+		return ctx.Err()
+	}
+	ticket := &pve.Ticket{Username: "admin@pve", Ticket: "PVE:admin@pve:1", CSRF: "csrf", Issued: time.Now()}
+	if err := h.server.Appliance.Remove(statePassphrase, appliance.KeepBackups, ticket, before, func() {}); err != nil {
+		t.Fatal(err)
+	}
+	return h, []routeCall{call("change_management_cluster", &assist.Args{Step: "cancel"})}
+}
+
+// recovering is an appliance with backups of its management cluster on the cluster's own volume.
+func recovering(t *testing.T) (*harness, []routeCall) {
+	t.Helper()
+	h := newHarness(t)
+	h.clock = time.Now()
+	a := withManagementCluster(t, h)
+	a.Talos = &managementTalos{}
+	volume := backupstore.Dir{Root: t.TempDir()}
+	a.OpenVolume = func(context.Context) (provisioner.ObjectStore, error) { return volume, nil }
+	applyAs(t, a, h.server)
+	if a.VolumeBackups() == nil {
+		t.Fatal("no backups on the volume")
+	}
+	return h, []routeCall{call("recover_management_cluster", &assist.Args{Step: "recover"})}
+}
+
+// importing is a new appliance that imports another's export and then recovers its management cluster.
+func importing(step string) func(*testing.T) (*harness, []routeCall) {
+	return func(t *testing.T) (*harness, []routeCall) {
+		t.Helper()
+		h := newHarness(t)
+		a, _, store := managementWithTarget(t, h)
+		admin := h.browser()
+		admin.signIn("admin@pve")
+		setUpBackups(t, admin)
+		expect(t, admin.do("POST", "/api/appliance/etcd-backups/snapshots", ""), http.StatusAccepted)
+		var snapshot string
+		for deadline := time.Now().Add(30 * time.Second); snapshot == ""; time.Sleep(10 * time.Millisecond) {
+			if time.Now().After(deadline) {
+				t.Fatal("no snapshot was taken")
+			}
+			if v := managementBackupsOf(t, admin); !v.Taking && v.Last != nil {
+				snapshot = v.Last.Name
+			}
+		}
+		rec := admin.do("POST", "/api/appliance/export", `{"passphrase":"`+statePassphrase+`","exportPassphrase":"`+exportSecret+`"}`)
+		expect(t, rec, http.StatusOK)
+		fresh := newHarness(t)
+		fresh.server.Appliance = &appliance.Appliance{
+			Dir: t.TempDir(), KeyDir: t.TempDir(), Tofu: fakeTofu, Log: slog.New(slog.DiscardHandler), KeyWorkFactor: 10,
+			Talos:     &managementTalos{},
+			OpenStore: func(*provisioner.BackupTarget, map[string][]byte) (provisioner.ObjectStore, error) { return store, nil },
+		}
+		// The fake tofu opens a state with the key its first apply was given, which it noted there.
+		key, err := os.ReadFile(filepath.Join(a.Dir, "state-key"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = os.WriteFile(filepath.Join(fresh.server.Appliance.Dir, "state-key"), key, 0o600); err != nil { //nolint:gosec // the test's own temporary folder
+			t.Fatal(err)
+		}
+		t.Cleanup(fresh.server.finishing.Wait)
+		recovery := &assist.Args{Step: step, Snapshot: snapshot}
+		return fresh, []routeCall{
+			entering(call("change_management_cluster", &assist.Args{Step: "import", Body: marshalled(t, map[string][]byte{"bundle": rec.Body.Bytes()})}),
+				map[string]string{cardExportPassphrase: exportSecret}),
+			// The import keeps the key, so no passphrase is asked for.
+			call("recover_management_cluster", recovery),
+		}
+	}
+}
+
 func routeCases() []routeCase {
 	worker := onOne(&assist.Args{Machine: "one-w-1"})
 	undoWorker := onOne(&assist.Args{Machine: "one-w-1", Undo: true})
@@ -306,6 +471,24 @@ func routeCases() []routeCase {
 			return h, []routeCall{call("set_appliance_upgrades", &assist.Args{Undo: true})}
 		}},
 		{name: "management settings", setup: changingSettings},
+		{name: "certificate", setup: certificateCase},
+		{name: "order a certificate", setup: orderingCase},
+		{name: "order again", setup: reordering},
+		{name: "credentials", setup: credentialCase},
+		{name: "accept upgrade findings", setup: onHealth(call("continue_upgrade", onOne(&assist.Args{Step: "accept", Version: "v1.38.1"})))},
+		{name: "unattended upgrades", setup: unattended},
+		{name: "take over", setup: managing(entering(call("change_management_cluster", &assist.Args{Step: "take_over"}), passphrased))},
+		{name: "cancel a run", setup: cancelling},
+		{name: "state passphrase", setup: managing(
+			entering(call("change_management_cluster", &assist.Args{Step: "state_passphrase", Body: json.RawMessage(`{"required":false}`)}), passphrased),
+			entering(call("change_management_cluster", &assist.Args{Step: "state_passphrase", Body: json.RawMessage(`{"required":true}`)}),
+				map[string]string{cardNewPassphrase: statePassphrase}),
+		)},
+		{name: "rotate the spec key", setup: managing(call("change_management_cluster", &assist.Args{Step: "spec_key"}))},
+		{name: "import and restore", setup: importing("restore")},
+		{name: "import and recreate", setup: importing("recreate")},
+		{name: "recover", setup: recovering},
+		{name: "remove the management cluster", setup: managing(entering(call("remove_management_cluster", &assist.Args{}), passphrased))},
 		{name: "build a template", setup: onTemplates(call("build_template", bodied(
 			`{"distribution":"kubeadm","kubernetesVersion":"v1.37.1","nodeOS":"rocky-10","node":"pve1","storage":"ceph","importStorage":"local"}`)))},
 		{name: "refresh templates", setup: func(t *testing.T) (*harness, []routeCall) {
@@ -377,8 +560,15 @@ func TestEveryPreviewedCallIsOneItsHandlerTakes(t *testing.T) {
 					t.Fatal(err)
 				}
 				p, secrets, no := h.server.previewReplay(t.Context(), u, one.action, &rep)
-				if no != nil || secrets != nil {
+				if no != nil || (secrets == nil) != (one.enter == nil) {
 					t.Fatalf("%s: preview refused: %+v, secrets %v", rep.Route, no, secrets)
+				}
+				if secrets != nil {
+					h.server.approvers.Store(t.Name(), approval{secrets: one.enter})
+					q := &assist.Request{ID: t.Name(), Action: one.action, Secrets: secrets}
+					if err = h.server.storeSecrets(t.Context(), u, q, &rep); err != nil {
+						t.Fatalf("%s: %v", rep.Route, err)
+					}
 				}
 				a, err := h.server.serve(t.Context(), u, &rep, p.generation)
 				if err != nil {

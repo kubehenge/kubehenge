@@ -156,8 +156,11 @@ func clusterChanges() map[string]change {
 			},
 			need: []string{"name", argClass, argVersion, argControlPlanes},
 		},
-		"upgrade_cluster":         {path: []string{argNamespace, argCluster, argVersion}, optional: []string{argVersion}},
-		"continue_upgrade":        {path: clusterArguments(), steps: []string{"talos-upgrade", "addon-changes"}},
+		"upgrade_cluster": {path: []string{argNamespace, argCluster, argVersion}, optional: []string{argVersion}},
+		"continue_upgrade": {
+			path: clusterArguments(), steps: []string{"talos-upgrade", "addon-changes", "accept"},
+			body: schema{argVersion: described(text(), "With accept: the version whose findings are accepted")},
+		},
 		"change_settings":         settings(pool()),
 		"change_lossy_settings":   lossy,
 		"change_trusted_settings": settings(pool()),
@@ -231,13 +234,43 @@ func applianceChanges() map[string]change {
 		},
 		"upgrade_appliance": {path: []string{argVersion}, optional: []string{argVersion}},
 		toolManagement: {
-			body: schema{argSettings: described(typed(typeObject), `Only the settings to change, such as {"timeServers":["ntp.example.com"]}`)},
-			need: []string{argSettings},
+			body: schema{
+				argSettings: described(typed(typeObject), `Only the settings to change, such as {"timeServers":["ntp.example.com"]}`),
+				"required":  described(boolean(), "With state_passphrase: whether changes ask for it"),
+				"bundle":    described(text(), "With import: the export file, in base64"),
+			},
+			need: []string{argSettings}, unless: argStep,
+			steps: []string{"take_over", "cancel", "state_passphrase", "spec_key", "import"},
+		},
+		"recover_management_cluster": {
+			path: []string{argSnapshot}, optional: []string{argSnapshot}, need: []string{argStep},
+			body:  schema{"nodes": list(text())},
+			steps: []string{"restore", "recreate", "recover"},
+		},
+		"remove_management_cluster": {body: schema{"removeBackups": boolean()}},
+		"change_certificate": {
+			steps: []string{"self_signed", "appliance_ca", "installer", "address", "acme", "order", "upload"},
+			need:  []string{argStep},
+			body: schema{
+				"name":         described(text(), "With address: the DNS name or IP address"),
+				keyCertificate: described(text(), "With upload: the PEM chain. A person enters the key"),
+				"encrypted":    described(boolean(), "With upload: whether the key has a passphrase"),
+				"directory":    described(text(), "With acme: letsencrypt, letsencrypt-staging or an https address"),
+				"email":        text(), "directoryCA": text(), "proof": oneOf("tls-alpn-01", "http-01", "dns-01"),
+				"profile": text(), "dnsProvider": text(), "resolvers": list(text()),
+				"dnsCredentials":         described(byName(text()), "Variable names with empty values. A person enters them"),
+				"externalAccountBinding": object(schema{"keyID": text()}, "keyID"),
+			},
+		},
+		assist.ActionCredential: {
+			path: []string{argNamespace, argCluster, argPurpose}, optional: []string{argNamespace, argCluster, argPurpose}, undo: "Remove it",
+			body: schema{"keys": described(list(text()), "The keys to set. A person enters their values")},
 		},
 		"set_appliance_upgrades": {
-			undo: "Switch the management cluster's automatic upgrades off",
-			body: schema{"policy": oneOf("off", "patch", "minor"), "hour": count(lastHour), argTimeZone: text()},
-			need: []string{"policy", "hour", argTimeZone}, unless: argUndo,
+			undo:  "Switch the management cluster's automatic upgrades off",
+			steps: []string{"management", "management_token"},
+			body:  schema{"policy": oneOf("off", "patch", "minor"), "hour": count(lastHour), argTimeZone: text()},
+			need:  []string{"policy", "hour", argTimeZone}, unless: argUndo,
 		},
 		"build_template": {
 			steps: []string{"refresh"},
@@ -255,6 +288,7 @@ func applianceChanges() map[string]change {
 }
 
 const (
+	keyCertificate   = "certificate"
 	argReason        = "reason"
 	argNamespace     = "namespace"
 	argCluster       = "cluster"
@@ -279,6 +313,7 @@ const (
 	argChange        = "change"
 	argTimeZone      = "timeZone"
 	argDistribution  = "distribution"
+	argPurpose       = "purpose"
 	argNode          = "node"
 	keyClasses       = "classes"
 	lastHour         = 23
@@ -289,6 +324,7 @@ const (
 	keyDNS           = "dns"
 	keyCode          = "code"
 	keyState         = "state"
+	keyLink          = "link"
 	routeNodes       = "/api/proxmox/nodes"
 	keyRequests      = "requests"
 	argAnswers       = "answers"
@@ -351,7 +387,10 @@ func (c *change) missing(args arguments) string {
 	if c.unless != "" && !lacks(c.unless) && (!isBool || on) {
 		return ""
 	}
-	for _, name := range slices.Concat(c.path, c.need) {
+	if c.unless == argUndo && len(c.steps) > 0 && !lacks(argStep) {
+		return ""
+	}
+	for _, name := range slices.Concat(c.need, c.path) {
 		// A machine can be left out where the call is for a whole cluster.
 		if name != argNamespace && name != argCluster && (name != argMachine || c.body == nil) && lacks(name) {
 			return name
@@ -364,7 +403,7 @@ func (c *change) call(action string, args arguments) (*assist.Args, error) {
 	a := &assist.Args{
 		Cluster: args.text(argCluster), Machine: args.text(argMachine),
 		Snapshot: args.text(argSnapshot), Version: args.text(argVersion), Step: args.text(argStep),
-		Undo: asType[bool](args[argUndo]),
+		Undo: asType[bool](args[argUndo]), Purpose: args.text(argPurpose),
 	}
 	for name, value := range asType[map[string]any](args[argAnswers]) {
 		if a.Answers == nil {
@@ -388,7 +427,8 @@ func (c *change) call(action string, args arguments) (*assist.Args, error) {
 	}
 	body := schema{}
 	for name := range c.body {
-		if value, given := args[name]; given {
+		// The version is the call's own argument, not one of its settings.
+		if value, given := args[name]; given && name != argVersion {
 			body[name] = value
 		}
 	}

@@ -5,10 +5,12 @@ import (
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
+
+	"github.com/kubehenge/kubehenge/pkg/mcpbridge"
 )
 
 // errNotLoggedIn is the error of a command that needs the login when none is on file.
-var errNotLoggedIn = errors.New(notLoggedIn)
+var errNotLoggedIn = mcpbridge.ErrNotLoggedIn
 
 // flagGiven tells whether the command line set any flag, the persistent ones included.
 func flagGiven(cmd *cobra.Command) bool {

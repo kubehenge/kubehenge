@@ -236,7 +236,7 @@ func argumentsFor(tool string) map[string]any {
 	}
 	v := &views[0]
 	for i := range views {
-		if len(views[i].required()) < len(v.required()) {
+		if !views[i].link && len(views[i].required()) < len(v.required()) {
 			v = &views[i]
 		}
 	}
@@ -300,6 +300,13 @@ func TestEveryViewReadsItsRoute(t *testing.T) {
 				).Replace(v.path)
 				if len(v.query) > 0 && len(v.need) > 0 {
 					want += "?" + v.need[0] + "=demo"
+				}
+				if v.link {
+					address := asType[string](got.fields["link"])
+					if got.IsError || len(f.calls) != 0 || !strings.HasSuffix(address, strings.TrimPrefix(want, "GET ")) {
+						t.Errorf("%s, calls %v, want a link to %s", got.text, f.calls, want)
+					}
+					return
 				}
 				if got.IsError || !slices.Equal(f.calls, []string{want}) {
 					t.Errorf("%s, calls %v, want %s", got.text, f.calls, want)
@@ -411,9 +418,10 @@ func TestWorkloadTextIsOnlyInClusterOutput(t *testing.T) {
 func TestAReadRunsOnItsSwitchAlone(t *testing.T) {
 	t.Parallel()
 	f := newFake()
-	f.answers = map[string]string{"GET /api/clusters/a/demo/kubeconfig": "apiVersion: v1\n"}
+	const whole = "clusters:\n- cluster:\n    server: https://10.0.0.1:6443\n"
+	f.answers = map[string]string{"GET /api/clusters/a/demo/kubeconfig": whole}
 	got := callTool(t, f, "get_kubeconfig", map[string]any{"namespace": "a", "cluster": "demo"})
-	if got.fields["kubeconfig"] != "apiVersion: v1\n" {
+	if got.fields["kubeconfig"] != whole {
 		t.Errorf("kubeconfig: %s", got.text)
 	}
 }

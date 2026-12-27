@@ -14,8 +14,10 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
 )
 
+const trustedAction = "change_trusted_settings"
+
 // previewCreate runs every check of creating a cluster, and refuses one that asks for more than
-// creating it does.
+// creating it and trusting what it names.
 func (s *Server) previewCreate(ctx context.Context, u user, action string, body []byte) (*preview, []string, *previewRefusal) {
 	var req createRequest
 	if no := readSettings(body, &req); no != nil {
@@ -56,10 +58,18 @@ func (s *Server) previewCreate(ctx context.Context, u user, action string, body 
 	p.read(kindClusterClass, class)
 	p.touch(kindCluster, name)
 	for _, change := range assist.Classify(nil, c, class, s.siteMirrors()...) {
-		if change.Action != action {
+		// A cluster that is not there yet has no tool to add a trusted setting with, so its one
+		// request holds them too, under both switches.
+		switch {
+		case change.Action == trustedAction:
+			p.also = []string{trustedAction}
+		case change.Action != action:
 			return nil, nil, &previewRefusal{Status: http.StatusConflict, Message: "this is " + change.Action + ": call that tool"}
 		}
 		p.change(change.Field, change.Old, change.New)
+		if change.Weaker {
+			p.note(warnGuardWeaker, change.Field+" is weaker")
+		}
 	}
 	p.change("version", "", req.Version)
 	p.change("control planes", "", nodesOf(c, class, "controlPlaneMachine", strconv.Itoa(int(req.ControlPlaneReplicas))))

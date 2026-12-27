@@ -450,6 +450,19 @@ func (s *Server) previewRestoreBackup(ctx context.Context, u user, key client.Ob
 		p.note(warnOtherData, "Backup of "+c.Namespace+"/"+from)
 	}
 	p.change("namespaces", "", cmp.Or(strings.Join(req.Namespaces, ", "), "*"))
+	for _, list := range []struct {
+		name  string
+		items []string
+	}{
+		{"excluded namespaces", req.ExcludedNamespaces},
+		{"resources", req.Resources},
+		{"excluded resources", req.ExcludedResources},
+	} {
+		if len(list.items) > 0 {
+			p.change(list.name, "", strings.Join(list.items, ", "))
+		}
+	}
+	p.change("volume data", "", onOff(req.volumeData()))
 	return p.done()
 }
 

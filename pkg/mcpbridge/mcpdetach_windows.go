@@ -1,4 +1,4 @@
-package cli
+package mcpbridge
 
 import (
 	"os/exec"

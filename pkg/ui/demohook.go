@@ -113,7 +113,8 @@ func (s *Server) withdrawDemoRequests(ctx context.Context) error {
 // dispatchDemo makes an approved change in the sample data where a handler holds it there. Any other
 // change only ends as done, so that the demo never reaches a real cluster or host.
 func (s *Server) dispatchDemo(ctx context.Context, u user, rep *assist.Replay, generation int64) (assist.RequestState, string) {
-	if !strings.HasPrefix(rep.Path, "/api/clusters") && !strings.HasPrefix(rep.Path, "/api/release-pins") {
+	if !strings.HasPrefix(rep.Path, "/api/clusters") && !strings.HasPrefix(rep.Path, "/api/release-pins") ||
+		strings.Contains(rep.Route, "/credentials/{purpose}") {
 		return assist.Done, ""
 	}
 	a, err := s.serve(ctx, u, rep, generation)

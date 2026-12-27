@@ -39,6 +39,8 @@ type view struct {
 	oldestFirst bool
 	// plainText is an answer that is not JSON.
 	plainText bool
+	// link answers with the address of path, where a person gets a file, and reads nothing.
+	link bool
 }
 
 const (
@@ -105,6 +107,8 @@ var reads = map[string][]view{
 	"get_cluster": {
 		{name: "cluster", path: clusterPath, spec: clusterSpec},
 		{name: "gitops_key", path: clusterPath + "/gitops/key", spec: "deployKey deployKeyFingerprint state ~problem"},
+		{name: "ingress_ca", path: clusterPath + "/certificates/ca", spec: keyCertificate + "!", plainText: true},
+		{name: "spec", path: clusterPath + "/spec", spec: "spec", plainText: true},
 	},
 	"check_cluster_health": {
 		{name: "cluster", path: clusterPath + "/health", spec: healthSpec},
@@ -178,6 +182,13 @@ var reads = map[string][]view{
 			spec: "last next ~error failed taking warning exportDue exportedAt summary{where last ~error sameHost}",
 		},
 		{name: "notifications", path: "/api/notifications", wrap: "notifications", spec: "notifications[kind at ~title ~error]"},
+		{
+			name: keyCertificate, path: "/api/appliance/certificate",
+			spec: "source subject dnsNames ipAddresses issuer notBefore notAfter fingerprint publicURL publicNameCovered " +
+				"notServed changeable acme{directory email proof profile dnsProvider dnsCredentialsSet state ~error}",
+		},
+		{name: "acme_providers", path: "/api/appliance/certificate/acme/providers", spec: "providers variablesListed"},
+		{name: "api_tokens", path: "/api/tokens", spec: "user readOnly tokens[name ~comment expires privsep]"},
 	},
 	"get_capacity": {
 		{name: "nodes", path: routeNodes, wrap: "nodes", spec: nodesSpec},
@@ -261,8 +272,16 @@ var reads = map[string][]view{
 			spec: "warnings" + resultsSpec + " errors" + resultsSpec,
 		},
 		{name: argBackup, path: clusterPath + "/backups/{backup}/log", query: []string{argSearch, argSince}, spec: "~lines more searched"},
+		{name: "support_bundle", path: clusterPath + "/support-bundle", spec: keyLink, link: true},
+		{name: "management_bundle", path: "/api/setup/management-bundle", spec: keyLink, link: true},
 	},
-	"get_kubeconfig": {{name: "kubeconfig", path: clusterPath + "/kubeconfig", spec: "kubeconfig", plainText: true}},
+	"get_kubeconfig": {
+		{name: "kubeconfig", path: clusterPath + "/kubeconfig", spec: "kubeconfig!", plainText: true},
+		{name: "talosconfig", path: clusterPath + "/talosconfig", spec: "talosconfig!", plainText: true},
+		{name: "management_credential", path: "/administration/management", spec: keyLink, link: true},
+		{name: "export", path: "/administration", spec: keyLink, link: true},
+		{name: "etcd_snapshot", path: "/clusters/{namespace}/{cluster}/backups", spec: keyLink, link: true},
+	},
 	"get_boot_log": {
 		{name: "log", path: clusterPath + "/machines/{machine}/boot-log", spec: "asked log{read ~error ~sections}"},
 		{
@@ -483,7 +502,8 @@ func choose(views []view, args arguments) (*view, error) {
 	var missing []string
 	for i := range views {
 		v := &views[i]
-		if named != "" && v.name != named {
+		// A link is given only when asked for by its view.
+		if named != "" && v.name != named || named == "" && v.link {
 			continue
 		}
 		missing = slices.DeleteFunc(v.required(), func(name string) bool { _, given := args[name]; return given })
@@ -552,18 +572,27 @@ func (v *view) httpMethod() string {
 	return v.method
 }
 
+// chosen is the view a call asks for and the address it reads.
+func chosen(views []view, args arguments) (*view, string, error) {
+	v, err := choose(views, args)
+	if err != nil {
+		return nil, "", err
+	}
+	path, err := v.target(args)
+	return v, path, err
+}
+
 func (s *server) read(a *assist.Action, views []view) call {
 	return func(ctx context.Context, g *assist.Grant, args arguments) *sdk.CallToolResult {
-		v, err := choose(views, args)
-		if err != nil {
-			return failed(codeBadInput, err.Error(), nextInput)
-		}
-		path, err := v.target(args)
+		v, path, err := chosen(views, args)
 		if err != nil {
 			return failed(codeBadInput, err.Error(), nextInput)
 		}
 		if d := assist.Decide(&assist.Call{Grant: g, Action: a.Name, Now: s.now()}); d.Verdict != assist.Run {
 			return refused(d)
+		}
+		if v.link {
+			return fitted(map[string]any{keyLink: strings.TrimSuffix(s.Address(), "/") + path}, v)
 		}
 		if changed, ok := args[v.bodyArg].(map[string]any); ok {
 			if stopped := s.unhide(ctx, g, args.text(argNamespace), args.text(argCluster), changed); stopped != nil {
@@ -647,7 +676,7 @@ func (s *server) show(g *assist.Grant, a *assist.Action, v *view, args arguments
 	}
 	wrap := v.wrap
 	if v.plainText {
-		wrap = v.spec
+		wrap = strings.TrimSuffix(v.spec, "!")
 	}
 	if wrap != "" {
 		decoded = map[string]any{wrap: decoded}
@@ -1067,7 +1096,14 @@ func readOutput(a *assist.Action, views []view) map[string]any {
 	for i := range views[1:] {
 		out = merged(out, objectSchema(parseSpec(views[i+1].spec)))
 	}
-	if properties, ok := out[keyProperties].(map[string]any); ok && a.Name == toolAppliance {
+	properties, ok := out[keyProperties].(map[string]any)
+	// The names inside a value are left out, which keeps the tool list within its size.
+	for name, value := range properties {
+		if kind := asType[map[string]any](value)["type"]; kind != nil {
+			properties[name] = map[string]any{"type": kind}
+		}
+	}
+	if ok && a.Name == toolAppliance {
 		properties["switched_off"] = map[string]any{"type": typeArray, keyItems: map[string]any{"type": typeString}}
 		properties["switch_on_page"] = map[string]any{"type": typeString}
 	}

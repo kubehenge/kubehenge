@@ -1,6 +1,7 @@
 #!/bin/sh
-# An AI assistant on the appliance, from its key to Stop. It asks to delete the lane's cluster, and
-# the administrator approves. A lane sources this file after common.sh.
+# AI assistants on the appliance. A key reads and is stopped. The command line connects through the
+# browser sign-in, asks to delete the lane's cluster, and the administrator approves. A lane sources
+# this file after common.sh.
 
 # shellcheck disable=SC2154,SC2016 # the lane's variables, and jq's.
 
@@ -10,6 +11,49 @@ mcp() {
     message=$(jq -cn --arg m "$2" --argjson p "$3" '{jsonrpc: "2.0", id: 1, method: $m, params: $p}')
     request "${work}/assistant.jar" -D "${work}/headers" -H "$1" -H 'Content-Type: application/json' \
         -H 'Accept: application/json, text/event-stream' -H 'Mcp-Protocol-Version: 2025-11-25' -d "${message}" "${ui}/mcp"
+}
+
+# cli <argument...>: the command line under test on this node, as on a computer that does not trust
+# the appliance's certificate, with its connections in $work/bridge.
+cli() {
+    env SSL_CERT_FILE=/dev/null SSL_CERT_DIR="${work}/none" KUBEHENGE_LOGIN_FILE="${work}/bridge/config.json" \
+        "${work}/bin/kubehenge" "$@"
+}
+
+# bridge_start and bridge_stop: the MCP server an assistant runs, fed through descriptor 9.
+bridge_start() {
+    rm -f "${work}/bridge.in"
+    mkfifo "${work}/bridge.in"
+    cli mcp "${ui}" --client e2e < "${work}/bridge.in" > "${work}/bridge.out" &
+    bridge_pid=$!
+    exec 9> "${work}/bridge.in"
+    bridge_id=0
+    # spellchecker:disable-next-line
+    bridge initialize '{"protocolVersion": "2025-11-25", "capabilities": {}, "clientInfo": {"name": "e2e", "version": "1"}}'
+}
+bridge_stop() {
+    exec 9>&-
+    wait "${bridge_pid}" || fail "kubehenge mcp did not end cleanly"
+}
+
+# bridge <method> <params JSON>: one message through the MCP server, its answer in $work/body.
+bridge() {
+    bridge_id=$((bridge_id + 1))
+    jq -cn --argjson i "${bridge_id}" --arg m "$1" --argjson p "$2" '{jsonrpc: "2.0", id: $i, method: $m, params: $p}' >&9
+    until_true 120 "the bridge's answer to $1" bridge_answered
+}
+bridge_answered() {
+    jq -ce --argjson i "${bridge_id}" 'select(.id == $i)' "${work}/bridge.out" > "${work}/body" 2> /dev/null
+}
+
+# bridge_tool <tool> <arguments JSON>: a tool call through the MCP server.
+bridge_tool() {
+    bridge tools/call "$(jq -cn --arg n "$1" --argjson a "$2" '{name: $n, arguments: $a}')"
+}
+
+# served_certificate: the certificate the appliance serves now, as PEM.
+served_certificate() {
+    openssl s_client -connect "${ip}:443" < /dev/null 2> /dev/null | openssl x509
 }
 
 # assistant_deletes_cluster: the cluster at $cluster_path goes by an assistant's request. It signs
@@ -53,24 +97,71 @@ assistant_deletes_cluster() {
     grep -qi '^www-authenticate: Bearer .*resource_metadata="https://' "${work}/headers" ||
         fail "the 401 names no resource metadata"
 
-    step "the assistant asks to delete the cluster, and the request waits for the person"
-    params=$(jq -cn --argjson a "${of}" '{name: "delete_cluster", arguments: ($a + {reason: "The test is over"})}')
-    expect 200 "delete_cluster" mcp "${key}" tools/call "${params}"
+    step "connect asks about a certificate this computer does not know"
+    tar -xzf "${release}" -C "${work}" ./bin/kubehenge
+    if cli mcp connect "${ui}" --client e2e > "${work}/connect" 2>&1; then
+        fail "connect took a certificate nothing vouches for"
+    fi
+    fingerprint=$(served_certificate | openssl x509 -noout -fingerprint -sha256 | cut -d= -f2)
+    grep -qF "SHA-256 ${fingerprint}" "${work}/connect" || fail "connect does not name the certificate"
+    grep -qF 'Trust this certificate, or stop?' "${work}/connect" || fail "connect does not ask about the certificate"
+
+    step "connect with the fingerprint gives the sign-in link, and the person allows it"
+    cli mcp connect "${ui}" --client e2e --fingerprint "${fingerprint}" > "${work}/connect" 2>&1 ||
+        fail "connect with the fingerprint failed"
+    link=$(grep -o "${ui}/oauth/authorize?[^[:space:]]*" "${work}/connect") || fail "connect gave no sign-in link"
+    sign_in "${work}/admin.jar" "${admin}"
+    admin_csrf=${csrf}
+    expect 302 "the sign-in link" request "${work}/admin.jar" -D "${work}/headers" "${link}"
+    consent=$(grep -i '^location:' "${work}/headers" | sed 's/.*[?]request=//' | tr -d '\r')
+    body=$(jq -n --argjson s "${switches}" --arg e "${ends}" '{name: "e2e-bridge", switches: $s, ends: $e, allow: true}')
+    expect 200 "allowing the assistant" post "${work}/admin.jar" "${admin_csrf}" "${ui}/api/assistants/consent/${consent}" "${body}"
+    back=$(jq -r .location "${work}/body")
+    # The browser's way back, to the command line that waits on this node.
+    curl -sS --fail --noproxy '*' "${back}" | grep -q 'Kubehenge is connected' || fail "the sign-in did not finish"
+    cli mcp connect "${ui}" --client e2e > "${work}/connect" 2>&1 || fail "connect after the sign-in failed"
+    grep -q '^Connected' "${work}/connect" || fail "connect does not say it is connected"
+
+    step "the assistant asks to delete the cluster, is asked about the backup, and sends the request"
+    bridge_start
+    asked=$(jq -cn --argjson a "${of}" '$a + {reason: "The test is over"}')
+    bridge_tool delete_cluster "${asked}"
+    body_is '.result.structuredContent.ask.argument == "answers.backup"' "the deletion does not ask about the backup"
+    asked=$(printf '%s' "${asked}" | jq -c '. + {answers: {backup: "none"}, deleteEtcdSnapshots: false}')
+    bridge_tool delete_cluster "${asked}"
     body_is '.result.isError != true and .result.structuredContent.state == "waiting"' "the deletion does not wait"
     id=$(jq -r .result.structuredContent.id "${work}/body")
-    expect 200 "delete_cluster again" mcp "${key}" tools/call "${params}"
-    body_has "asking again made another request" --arg id "${id}" '.result.structuredContent.id == $id'
-    body=$(jq -n --arg n "${cluster_name}" '{confirm: $n}')
-    approve=${ui}/api/assistants/requests/${id}/approve
-    expect 401 "the key approving its own request" request "${work}/assistant.jar" -H "${key}" \
-        -H 'Content-Type: application/json' -d "${body}" "${approve}"
 
-    step "the person approves, and the cluster goes"
-    expect 200 "approving the deletion" post "${work}/admin.jar" "${admin_csrf}" "${approve}" "${body}"
-    body_is '.state == "done"' "the approved request did not end as done"
-    params=$(jq -cn --arg id "${id}" '{name: "get_request", arguments: {id: $id}}')
-    expect 200 "get_request" mcp "${key}" tools/call "${params}"
+    step "the person approves with kubehenge approve and an API token, and the assistant sees it"
+    expect 401 "the key approving the request" request "${work}/assistant.jar" -H "${key}" \
+        -H 'Content-Type: application/json' -d "{\"confirm\": \"${cluster_name}\"}" "${ui}/api/assistants/requests/${id}/approve"
+    token=$(pvesh create "/access/users/${admin}/token/e2e" --privsep 0 --output-format json | jq -r '."full-tokenid" + "=" + .value')
+    printf '%s\n' "${cluster_name}" |
+        KUBEHENGE_URL=${ui} KUBEHENGE_PROXMOX_TOKEN=${token} KUBEHENGE_CA=${ca} cli approve "${id}" > "${work}/approve" ||
+        fail "kubehenge approve failed"
+    grep -q '^done' "${work}/approve" || fail "the approved request did not end as done"
+    get=$(jq -cn --arg id "${id}" '{id: $id}')
+    bridge_tool get_request "${get}"
     body_is '.result.structuredContent.state == "done"' "the assistant does not see its request done"
+
+    step "the certificate is renewed, and the next call works without a question"
+    bridge_stop
+    sign_in "${work}/admin.jar" "${admin}"
+    admin_csrf=${csrf}
+    expect 200 "renewing the certificate" post "${work}/admin.jar" "${admin_csrf}" "${ui}/api/appliance/certificate/self-signed" '{}'
+    # A new process makes a new connection, which meets the new certificate.
+    bridge_start
+    bridge_tool get_request "${get}"
+    body_is '.result.isError != true and .result.structuredContent.state == "done"' "the call after the renewal failed"
+    body_is 'any(.result.content[]; .text == "The certificate was replaced. The appliance proved it is the same one.")' \
+        "the bridge does not say the certificate was replaced"
+    bridge_stop
+    # Back to the installer's certificate, which the lane's later requests trust.
+    installer_ca=${ca}
+    served_certificate > "${work}/renewed.pem"
+    ca=${work}/renewed.pem
+    expect 200 "the installer's certificate again" delete "${work}/admin.jar" "${admin_csrf}" "${ui}/api/appliance/certificate"
+    ca=${installer_ca}
     until_true 1800 "the cluster to be gone" cluster_gone
 
     step "Stop refuses the key at once, and no log holds it"

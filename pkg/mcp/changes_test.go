@@ -44,6 +44,7 @@ var samples = map[string][]string{
 	"upgrade_cluster": {`{"namespace":"a","cluster":"b","version":"v1.34.1"}`},
 	"continue_upgrade": {
 		`{"namespace":"a","cluster":"b"}`, `{"namespace":"a","cluster":"b","step":"addon-changes"}`,
+		`{"namespace":"a","cluster":"b","step":"accept","version":"v1.34.1"}`,
 	},
 	"change_settings": {`{"namespace":"a","cluster":"b","autoscaling":{"md-0":null},"pools":{"gpu":{"add":true,"replicas":1,
 		"machine":{"cores":4,"memoryMiB":8192,"diskGiB":40},"nodes":{"labels":[{"key":"k","value":"v"}],
@@ -60,14 +61,17 @@ var samples = map[string][]string{
 	},
 	"restore_backup": {`{"namespace":"a","cluster":"b","backup":"x","namespaces":["default"],"excludedNamespaces":[],
 		"resources":[],"excludedResources":[],"volumeData":false}`},
-	"restore_etcd":           {`{"namespace":"a","cluster":"b","snapshot":"s"}`},
-	"recover_control_plane":  {`{"namespace":"a","cluster":"b","machine":"m"}`},
-	"forget_machine":         {`{"namespace":"a","cluster":"b","machine":"m"}`},
-	"abandon_deletion":       {`{"namespace":"a","cluster":"b"}`},
-	"rotate_deploy_key":      {`{"namespace":"a","cluster":"b"}`},
-	"set_release_pin":        {`{"version":"v1.34.0+rke2r1","file":"aa","script":"bb"}`, `{"version":"v1.34.0+rke2r1","undo":true}`},
-	"upgrade_appliance":      {`{"version":"v1.2.3"}`},
-	"set_appliance_upgrades": {`{"policy":"patch","hour":3,"timeZone":"UTC"}`, `{"undo":true}`},
+	"restore_etcd":          {`{"namespace":"a","cluster":"b","snapshot":"s"}`},
+	"recover_control_plane": {`{"namespace":"a","cluster":"b","machine":"m"}`},
+	"forget_machine":        {`{"namespace":"a","cluster":"b","machine":"m"}`},
+	"abandon_deletion":      {`{"namespace":"a","cluster":"b"}`},
+	"rotate_deploy_key":     {`{"namespace":"a","cluster":"b"}`},
+	"set_release_pin":       {`{"version":"v1.34.0+rke2r1","file":"aa","script":"bb"}`, `{"version":"v1.34.0+rke2r1","undo":true}`},
+	"upgrade_appliance":     {`{"version":"v1.2.3"}`},
+	"set_appliance_upgrades": {
+		`{"policy":"patch","hour":3,"timeZone":"UTC"}`, `{"undo":true}`,
+		`{"step":"management","policy":"patch","hour":3,"timeZone":"UTC"}`, `{"step":"management_token"}`,
+	},
 	"build_template": {
 		`{"distribution":"talos","talosVersion":"v1.12.0","kubernetesVersion":"v1.34.0","node":"n","storage":"s",
 		"importStorage":"i","isoStorage":"o","cpuType":"host","nodeOS":"","ssd":true,"discard":true,"ioThread":true,"numa":false}`,
@@ -80,7 +84,24 @@ var samples = map[string][]string{
 		`{"right":{"name":"Destroy","state":"approval"}}`, `{"namespace":"a","cluster":"b","read_only":false}`,
 		`{"api_token":{"create":"ci"}}`,
 	},
-	"change_management_cluster": {`{"settings":{"timeServers":["ntp.example.com"]}}`},
+	"change_management_cluster": {
+		`{"settings":{"timeServers":["ntp.example.com"]}}`, `{"step":"take_over"}`, `{"step":"cancel"}`,
+		`{"step":"state_passphrase"}`, `{"step":"spec_key"}`, `{"step":"import","bundle":"aGVsbG8="}`,
+	},
+	"change_certificate": {
+		`{"step":"self_signed"}`, `{"step":"appliance_ca"}`, `{"step":"installer"}`,
+		`{"step":"address","name":"k.example.com"}`, `{"step":"order"}`,
+		`{"step":"acme","directory":"https://acme.example.com/d","email":"a@example.com","proof":"tls-alpn-01"}`,
+		`{"step":"upload","certificate":"pem"}`,
+	},
+	"change_credential": {
+		`{"namespace":"a","cluster":"b","purpose":"gitops"}`, `{"purpose":"backups"}`,
+		`{"namespace":"a","cluster":"b","purpose":"gitops","undo":true}`, `{"purpose":"backups","undo":true}`,
+	},
+	"recover_management_cluster": {
+		`{"step":"restore","snapshot":"s"}`, `{"step":"recreate","snapshot":"s"}`, `{"step":"recover"}`,
+	},
+	"remove_management_cluster": {`{}`, `{"removeBackups":true}`},
 }
 
 var changeAccess = assist.Action{Name: assist.ActionChangeAccess, Category: assist.Read, Effect: assist.Changes}

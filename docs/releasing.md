@@ -7,12 +7,13 @@ A pushed version tag releases Kubehenge with no further step. CI checks the tag,
 | Asset | What it is |
 | --- | --- |
 | `kubehenge_<version>_linux_amd64.tar.gz` | The appliance, made of the `kubehenge` binary, the management-cluster module with its charts, the shared Headlamp and the service units. The chart runs the controller image by digest. |
-| `kubehenge-cli_<version>_<os>_<arch>.tar.gz`, `.zip` for Windows | The `kubehenge` binary and the licence, for [your own computer](#the-command-line-for-your-computer): `linux_arm64`, `windows_amd64`, `windows_arm64`, `darwin_amd64` and `darwin_arm64`. |
+| `kubehenge-cli_<version>_<os>_<arch>.tar.gz`, `.zip` for Windows | The `kubehenge` binary and the licence, for [your own computer](#the-command-line-for-your-computer): `linux_amd64`, `linux_arm64`, `windows_amd64`, `windows_arm64`, `darwin_amd64` and `darwin_arm64`. |
+| `kubehenge-cli_<version>_all.mcpb` | An MCP bundle for an AI assistant's desktop app, such as Claude Desktop: a program holding the command line's `mcp` commands alone, for Linux and macOS on amd64 and arm64, and for Windows on amd64. It asks for the appliance's address. |
 | `kubehenge_<version>_SHA256SUMS` | Checksums of the archives and of `install.sh`. |
 | `install.sh` | The installer. It carries this release's version and archive checksum. |
 | `index.json`, `index.json.sig` | Every published release with its archive's URL and checksum, when the index expires, and the signatures appliances check it against. |
 | `kubehenge_<version>_linux_amd64.spdx.json` | The archive's SBOM (SPDX 2.3). It lists every file with its SHA-256. It also lists the Go modules of the `kubehenge` binary and Headlamp's server, the interface's npm packages and the module's OpenTofu providers, at their exact versions. |
-| `kubehenge-cli_<version>.spdx.json` | One SBOM for the five command line archives, with every file, Go module and npm package. |
+| `kubehenge-cli_<version>.spdx.json` | One SBOM for the command line's archives and MCP bundle, with every file, Go module and npm package. |
 | `kubehenge_<version>.intoto.jsonl` | The files' build provenance and the two SBOMs, as signed Sigstore bundles that verify from the file alone. |
 | `ghcr.io/kubehenge/kubehenge:v<version>` | The controller image. |
 | `ghcr.io/kubehenge/cluster-api-provider-proxmox:<capmox release>-<commit>` | The build of Cluster API's Proxmox VE provider (capmox), released only while the module uses one. It is built from the upstream release commit `capmox_build` names in `management-cluster/versions.tf`, with the fixes in `scripts/capmox-patches`. `scripts/provider-image.sh` builds it reproducibly and refuses an image whose digest differs from the module's. Anyone can rebuild it and compare. |
@@ -124,12 +125,12 @@ verify() {
     --signer-workflow kubehenge/kubehenge/.github/workflows/release-build.yml \
     --source-ref refs/tags/v<version> --deny-self-hosted-runners
 }
-for file in kubehenge_<version>_linux_amd64.tar.gz kubehenge-cli_<version>_*_* \
+for file in kubehenge_<version>_linux_amd64.tar.gz kubehenge-cli_<version>_* \
   kubehenge_<version>_SHA256SUMS install.sh index.json index.json.sig \
   kubehenge_<version>_linux_amd64.spdx.json kubehenge-cli_<version>.spdx.json; do
   verify "$file" --bundle kubehenge_<version>.intoto.jsonl
 done
-for file in kubehenge_<version>_linux_amd64.tar.gz kubehenge-cli_<version>_*_*; do
+for file in kubehenge_<version>_linux_amd64.tar.gz kubehenge-cli_<version>_*; do
   verify "$file" --bundle kubehenge_<version>.intoto.jsonl --predicate-type https://spdx.dev/Document/v2.3
 done
 for image in ghcr.io/kubehenge/kubehenge:v<version> \
@@ -170,7 +171,7 @@ The checksums prove the files are the ones the release lists. The attestation pr
 
 ### The command line for your computer
 
-The [releases page](https://github.com/kubehenge/kubehenge/releases) has `kubehenge` for Linux on arm64 and for Windows and macOS on amd64 and arm64. `darwin` is macOS, and `arm64` there is Apple silicon. For Linux on amd64, take `./bin/kubehenge` from `kubehenge_<version>_linux_amd64.tar.gz`.
+The [releases page](https://github.com/kubehenge/kubehenge/releases) has `kubehenge` for Linux, Windows and macOS on amd64 and arm64. `darwin` is macOS, and `arm64` there is Apple silicon.
 
 Download one archive and check it before you unpack it. Windows archives end in `.zip`.
 

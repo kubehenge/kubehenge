@@ -2,6 +2,7 @@ package assist
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -21,10 +22,12 @@ type Args struct {
 	Snapshot  string `json:"snapshot,omitempty"`
 	Version   string `json:"version,omitempty"`
 	VMID      int    `json:"vmid,omitempty"`
+	// Purpose names a credential.
+	Purpose string `json:"purpose,omitempty"`
 	// Undo resumes, uncordons, lifts a silence, keeps a machine, removes a release pin or switches
 	// the management cluster's backups or automatic upgrades off.
 	Undo bool `json:"undo,omitempty"`
-	// Step picks another thing a tool does: "addon-changes", "removed-snapshots" or "refresh".
+	// Step picks another thing a tool does, such as "addon-changes".
 	Step string `json:"step,omitempty"`
 	// Body holds the settings of the change.
 	Body json.RawMessage `json:"body,omitempty"`
@@ -61,11 +64,22 @@ type replayed struct {
 	body bool
 	// wrap is the body field the settings go in, empty when they are the body.
 	wrap string
+	// query is the argument the query takes.
+	query string
+	// snapshot fills the path's name with the snapshot.
+	snapshot bool
+	// word is what the user types to confirm, and sent the body's confirm field.
+	word string
+	sent any
 }
 
 const (
 	clusterPattern = "/api/clusters/{namespace}/{name}"
 	machinePattern = clusterPattern + "/machines/{machine}"
+
+	certificatePattern = "/api/appliance/certificate"
+	snapshotPattern    = "/api/appliance/etcd-backups/snapshots/{name}"
+	wordOverwrite      = "overwrite"
 )
 
 var (
@@ -119,6 +133,42 @@ var (
 		actionRollOut:                 {method: http.MethodPost, pattern: "/api/templates/{vmid}/rollout"},
 		"delete_template":             {method: http.MethodDelete, pattern: "/api/templates/{vmid}"},
 		"add_appliance_backup":        {method: http.MethodPost, pattern: "/api/appliance/backup-job"},
+		"continue_upgrade/accept": {
+			method: http.MethodPost, pattern: clusterPattern + "/upgrade-checks/accept", query: keyVersion,
+		},
+		"set_appliance_upgrades/management":       {method: http.MethodPut, pattern: "/api/appliance/upgrades/management", body: true},
+		"set_appliance_upgrades/management_token": {method: http.MethodPost, pattern: "/api/appliance/upgrades/management/token"},
+		"change_certificate/upload":               {method: http.MethodPut, pattern: certificatePattern, body: true},
+		"change_certificate/installer":            {method: http.MethodDelete, pattern: certificatePattern},
+		"change_certificate/self_signed":          {method: http.MethodPost, pattern: certificatePattern + "/self-signed"},
+		"change_certificate/appliance_ca":         {method: http.MethodPost, pattern: certificatePattern + "/appliance-ca"},
+		"change_certificate/address":              {method: http.MethodPut, pattern: certificatePattern + "/address", body: true},
+		"change_certificate/acme":                 {method: http.MethodPut, pattern: certificatePattern + "/acme", body: true},
+		"change_certificate/order":                {method: http.MethodPost, pattern: certificatePattern + "/acme/order"},
+		ActionCredential:                          {method: http.MethodPut, pattern: clusterPattern + "/credentials/{purpose}", body: true},
+		ActionCredential + "/undo":                {method: http.MethodDelete, pattern: clusterPattern + "/credentials/{purpose}"},
+		ActionCredential + "/appliance":           {method: http.MethodPut, pattern: "/api/credentials/{purpose}", body: true},
+		ActionCredential + "/appliance/undo":      {method: http.MethodDelete, pattern: "/api/credentials/{purpose}"},
+		"change_management_cluster/take_over":     {method: http.MethodPost, pattern: "/api/setup/take-over", body: true},
+		"change_management_cluster/cancel":        {method: http.MethodPost, pattern: "/api/setup/cancel"},
+		"change_management_cluster/state_passphrase": {
+			method: http.MethodPut, pattern: "/api/setup/state-passphrase", body: true,
+		},
+		"change_management_cluster/spec_key": {method: http.MethodPost, pattern: "/api/appliance/spec-key/rotation"},
+		"change_management_cluster/import":   {method: http.MethodPost, pattern: "/api/appliance/import", body: true},
+		"recover_management_cluster/restore": {
+			method: http.MethodPost, pattern: snapshotPattern + "/restore", body: true, snapshot: true,
+			word: wordOverwrite, sent: true,
+		},
+		"recover_management_cluster/recreate": {
+			method: http.MethodPost, pattern: snapshotPattern + "/recreate", body: true, snapshot: true, word: wordOverwrite,
+		},
+		"recover_management_cluster/recover": {
+			method: http.MethodPost, pattern: "/api/appliance/etcd-backups/recover", body: true, word: wordOverwrite,
+		},
+		"remove_management_cluster": {
+			method: http.MethodPost, pattern: "/api/setup/remove", body: true, word: "remove", sent: "remove",
+		},
 	}
 )
 
@@ -158,6 +208,9 @@ func (a *Args) variant(action string) string {
 	if action == actionSilence && a.Machine != "" || action == actionRemove && a.Machine != "" {
 		key += "/machine"
 	}
+	if action == ActionCredential && a.Cluster == "" && a.Namespace == "" {
+		key += "/appliance"
+	}
 	if a.Undo && action != actionPause {
 		key += "/undo"
 	}
@@ -170,8 +223,8 @@ func (a *Args) variant(action string) string {
 // ReplayRoutes are the routes an assistant can ask for.
 func ReplayRoutes() []string {
 	routes := slices.Clone(accessRoutes)
-	for _, r := range replays {
-		routes = append(routes, r.method+" "+r.pattern)
+	for key := range replays {
+		routes = append(routes, replays[key].method+" "+replays[key].pattern)
 	}
 	slices.Sort(routes)
 	return slices.Compact(routes)
@@ -192,7 +245,10 @@ func ReplayOf(action string, a *Args) (Replay, error) {
 	}
 	given := map[string]string{
 		"namespace": a.Namespace, "name": a.Cluster, keyMachine: a.Machine, "backup": a.Backup,
-		keyVersion: a.Version, "vmid": vmid,
+		keyVersion: a.Version, "vmid": vmid, "purpose": a.Purpose,
+	}
+	if r.snapshot {
+		given["name"] = a.Snapshot
 	}
 	out := Replay{Method: r.method, Route: r.method + " " + r.pattern, Values: map[string]string{}}
 	parts := strings.Split(r.pattern, "/")
@@ -210,11 +266,17 @@ func ReplayOf(action string, a *Args) (Replay, error) {
 		parts[i] = url.PathEscape(value)
 	}
 	out.Path = strings.Join(parts, "/")
+	if r.query != "" {
+		if given[r.query] == "" {
+			return Replay{}, fmt.Errorf("%w: %s is missing", ErrNoReplay, r.query)
+		}
+		out.Path += "?" + url.Values{r.query: {given[r.query]}}.Encode()
+	}
 	body, err := r.bodyOf(a, out.Values)
 	if err != nil {
 		return Replay{}, err
 	}
-	out.Body, out.Confirm = body, out.Values[r.confirm]
+	out.Body, out.Confirm = body, cmp.Or(r.word, out.Values[r.confirm])
 	return out, nil
 }
 
@@ -241,6 +303,9 @@ func (r *replayed) bodyOf(a *Args, values map[string]string) (json.RawMessage, e
 	}
 	if r.confirm != "" {
 		body["confirm"] = values[r.confirm]
+	}
+	if r.sent != nil {
+		body["confirm"] = r.sent
 	}
 	if len(body) == 0 && !r.body {
 		return nil, nil
