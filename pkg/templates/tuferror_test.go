@@ -17,7 +17,8 @@ func TestTrustedRootFallsBackToTheShippedOne(t *testing.T) {
 	if err != nil || trusted.unfetched == nil {
 		t.Fatalf("err %v, unfetched %v", err, trusted.unfetched)
 	}
-	got, err := os.ReadFile(trusted.path)	if err != nil || !strings.Contains(string(got), "rekor.sigstore.dev") {
+	got, err := os.ReadFile(trusted.path)
+	if err != nil || !strings.Contains(string(got), "rekor.sigstore.dev") {
 		t.Errorf("trusted root %q: %v", got, err)
 	}
 	cancelled, cancel := context.WithCancel(context.Background())
