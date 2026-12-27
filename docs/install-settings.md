@@ -249,7 +249,7 @@ Once the management cluster exists, and until a backup job includes the applianc
 
 The installer sets the container's protection, so Proxmox VE refuses to destroy it or restore a backup over it. Take it off with `pct set <ctid> --protection 0` first.
 
-Backups leave out the key of automatic upgrades. After a restore, switch automatic upgrades off and on again on the Administration page.
+Backups leave out the key of automatic upgrades. After a restore, the next sign-in of a user with the [setup privileges](install.md#who-may-set-it-up) renews their token. Where a passphrase is required, press **Renew token** on the Administration page ([details](upgrading.md#where-they-are-kept)).
 
 ### Test a backup
 

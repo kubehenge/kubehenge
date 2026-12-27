@@ -55,6 +55,24 @@ func (a *Appliance) RecordFollowed(release string) error {
 // ForgetFollowed undoes RecordFollowed for a start that was refused before anything began.
 func (a *Appliance) ForgetFollowed() error { return removeFile(a.followedPath()) }
 
+func (a *Appliance) sessionFollowedPath() string {
+	return filepath.Join(a.workdir(), "followed-by-session")
+}
+
+// SessionFollowed is Followed for a release whose automatic run needed an administrator's session.
+func (a *Appliance) SessionFollowed() string {
+	raw, _ := os.ReadFile(a.sessionFollowedPath())
+	return strings.TrimSpace(string(raw))
+}
+
+// RecordSessionFollowed records the release a session's run is being started for.
+func (a *Appliance) RecordSessionFollowed(release string) error {
+	return WriteFileAtomic(a.sessionFollowedPath(), []byte(release))
+}
+
+// ForgetSessionFollowed undoes RecordSessionFollowed.
+func (a *Appliance) ForgetSessionFollowed() error { return removeFile(a.sessionFollowedPath()) }
+
 // LastApplied returns what the last successful apply ran, or nil before any.
 func (a *Appliance) LastApplied() *Applied {
 	raw, err := os.ReadFile(a.appliedPath())
@@ -404,6 +422,15 @@ func (a *Appliance) UnattendedToken() (string, error) {
 		return "", err
 	}
 	return u.Token, nil
+}
+
+// UnattendedPassphrase returns the passphrase automatic upgrades keep, empty where none is required.
+func (a *Appliance) UnattendedPassphrase() (string, error) {
+	u, err := a.unattended()
+	if err != nil {
+		return "", err
+	}
+	return u.Passphrase, nil
 }
 
 // MarkUnattendedNarrow records that the kept token's user holds the upgrader's own roles now.

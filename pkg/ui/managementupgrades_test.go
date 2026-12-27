@@ -650,8 +650,9 @@ func TestAFailedGrantKeepsTheUpgraderUser(t *testing.T) {
 	}
 }
 
-// A restore without the key is mended by switching on again, one click, which makes the user anew.
-func TestRenewingAfterTheKeyIsLost(t *testing.T) {
+// A restore without the key is mended by the next sign-in of a user who may set the appliance up,
+// and the upgrade it held back then starts.
+func TestSigningInRenewsAfterTheKeyIsLost(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
 	withUpgrades(t, h)
@@ -660,14 +661,22 @@ func TestRenewingAfterTheKeyIsLost(t *testing.T) {
 	if err := os.Remove(filepath.Join(a.KeyDir, "unattended.key")); err != nil {
 		t.Fatal(err)
 	}
+	released(t, a)
+	h.server.applyDueManagement()
+	viewer := h.browser()
+	viewer.signIn("viewer@pve")
+	expect(t, viewer.do("GET", "/api/setup", ""), http.StatusOK)
+	h.server.finishing.Wait()
+	if got := a.UnattendedOn(); !got.KeyLost || a.Followed() != "" || h.server.followPending() {
+		t.Fatalf("without the rights: %+v, followed %q", got, a.Followed())
+	}
+
 	b := h.browser()
 	b.signIn("admin@pve")
-	if got := managementView(t, b); !got.On || !got.KeyLost {
-		t.Fatalf("after losing the key: %+v", got)
-	}
-	expect(t, b.do("PUT", "/api/appliance/upgrades/management", "{}"), http.StatusOK)
-	if got := managementView(t, b); !got.On || got.KeyLost {
-		t.Fatalf("after renewing: %+v", got)
+	expect(t, b.do("GET", "/api/setup", ""), http.StatusOK)
+	h.server.finishing.Wait()
+	if got := managementView(t, b); !got.On || got.KeyLost || !h.server.followPending() {
+		t.Fatalf("after signing in: %+v", got)
 	}
 }
 

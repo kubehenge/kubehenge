@@ -207,3 +207,40 @@ func TestManagementUpgradeWaitsForAUserWithEveryRight(t *testing.T) {
 		t.Fatalf("the run: %+v, followed %q", j, a.Followed())
 	}
 }
+
+// An automatic run that stops for want of an administrator is started once with the session of the
+// next user who holds the rights, with the kept passphrase.
+func TestManagementUpgradeThatNeedsAnAdministratorStartsWithTheirSession(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	withUpgrades(t, h)
+	a := withManagementCluster(t, h)
+	released(t, a)
+	plan := `{"resource_changes":[{"address":"module.management.proxmox_acl.ha[0]","type":"proxmox_acl","change":{"actions":["create"]}}]}`
+	if err := os.WriteFile(filepath.Join(a.Dir, "plan.json"), []byte(plan), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.KeepUnattended(appliance.Unattended{Token: upgraderUser + "!apply=5ec2e7", By: "admin@pve", Narrow: true}); err != nil {
+		t.Fatal(err)
+	}
+	requireStatePassphrase(t, a)
+	h.server.applyDueManagement()
+	stopped := jobEnded(t, a)
+	if stopped.Error != appliance.ErrNeedsAdministrator.Error() {
+		t.Fatalf("the automatic run: %+v", stopped)
+	}
+	h.clock = time.Now()
+	viewer := h.browser()
+	viewer.signIn("viewer@pve")
+	expect(t, viewer.do("GET", "/api/setup", ""), 200)
+	if a.SessionFollowed() != "" || !a.Current().Started.Equal(stopped.Started) {
+		t.Fatalf("started without the rights: %+v", a.Current())
+	}
+
+	admin := h.browser()
+	admin.signIn("admin@pve")
+	expect(t, admin.do("GET", "/api/setup", ""), 200)
+	if j := followed(t, a, stopped.Started); j.State != "succeeded" || j.Automatic || j.User != "admin@pve" || a.SessionFollowed() != "0.2.0" {
+		t.Fatalf("the session's run: %+v", j)
+	}
+}

@@ -140,7 +140,7 @@ The [changelog](changelog.md) says which classes a release changes. Apply such a
 
 The run waits while a management node does not answer, because its upgrade reboots the nodes one by one. The page names the node and checks again a minute later.
 
-A run that fails stays on the page with its error and log. It is tried again in the next day's hour, not before. **Upgrade…** runs it at once.
+A run that fails stays on the page with its error and log. It is tried again in the next day's hour, not before. **Upgrade…** runs it at once. A run that stopped because it [needs an administrator](#what-the-appliance-keeps) also starts by itself with the session of the next signed-in user with the [setup privileges](install.md#who-may-set-it-up), once per release.
 
 Set to **By hand**, it stays off through later applies. After an appliance upgrade the next signed-in user with the [setup privileges](install.md#who-may-set-it-up) starts the run with their own session instead, unless the state's passphrase is required. **Upgrade…** then runs it. `kubehenge appliance management-upgrades --on` or `--off` does the same.
 
@@ -162,7 +162,7 @@ The user holds four roles of its own, never Administrator:
 | `KubehengeUpgraderImages` | the image storage | writing the VM templates the release brings |
 | `KubehengeUpgraderTokens` | the group `kubehenge-tokens` | reading the module's own API tokens |
 
-It cannot change users, roles or ACLs. A release that does stops before applying and says so. **Upgrade…** runs it with your session.
+It cannot change users, roles or ACLs. A release that does stops before applying and says so. It then runs with the session of the next signed-in user with the setup privileges, or with yours through **Upgrade…**.
 
 **Renew token** on the page, or `kubehenge appliance management-upgrades --new-token`, replaces the token while automatic upgrades stay on. It makes a new token, checks that it signs in, keeps it, and only then deletes the old one. A new token that fails leaves the old one in use. Needs the same setup privileges.
 
@@ -170,7 +170,7 @@ It cannot change users, roles or ACLs. A release that does stops before applying
 
 Both are kept sealed (AES-256-GCM) in a file in the appliance's state directory that only the interface's own user and root can read. The key that opens them is kept on a volume of its own (`/var/lib/kubehenge-keys`), which Proxmox VE's backups of the container leave out (`backup=0`).
 
-An appliance restored from a backup has no key. The page says so, and **Renew token** makes the user and its token anew.
+An appliance restored from a backup has no key. The next sign-in of a user with the setup privileges makes the token anew. Where a passphrase is required, the page says the token is gone, and **Renew token** asks for the passphrase. It also makes a new one if the sign-in could not.
 
 #### Switching it off
 

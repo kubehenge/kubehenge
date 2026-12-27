@@ -8,9 +8,10 @@ import (
 // finishApply finishes, with the signed-in user's session, what applied does after a successful
 // apply when the interface restarted before it got through: the clusters leave Proxmox VE HA, and
 // automatic upgrades are switched on. A failure is logged and tried again at a later request.
+// It also renews automatic upgrades whose key a restore lost, once.
 func (s *Server) finishApply(r *http.Request, u user) {
 	a := s.Appliance
-	if a == nil || !a.Ready() || a.Busy() || !s.applyUnfinished() {
+	if a == nil || !a.Ready() || a.Busy() || !s.applyUnfinished() && !s.upgradesKeyLost() {
 		return
 	}
 	privs, err := s.Accounts.Privileges(r.Context(), u.ticket, "/")
@@ -37,10 +38,27 @@ func (s *Server) finishApply(r *http.Request, u user) {
 				return
 			}
 		}
-		if upgradesAllowed && a.UpgradesPending() {
+		switch {
+		case !upgradesAllowed:
+		case a.UpgradesPending():
 			s.finishUpgrades(ctx, u)
+		case s.upgradesKeyLost():
+			s.upgradesAfterApply(ctx, u.ticket, "")
+			s.Upgrades.wake()
 		}
 	})
+}
+
+// upgradesKeyLost tells whether automatic upgrades wait for a new token that needs no passphrase
+// and has not failed to be made.
+func (s *Server) upgradesKeyLost() bool {
+	a := s.Appliance
+	kept := a.UnattendedOn()
+	if s.Upgrades == nil || kept == nil || !kept.KeyLost || a.PassphraseRequired() {
+		return false
+	}
+	c := a.UnattendedChoice()
+	return !c.Off && c.Failed == ""
 }
 
 // applyUnfinished tells whether an apply left a step undone. It is a few file reads, cheap enough

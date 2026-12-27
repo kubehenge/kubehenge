@@ -15,10 +15,18 @@ import (
 // followUpgrade starts the management cluster's upgrade with the signed-in user's session, once per
 // release, when the appliance has been upgraded and the cluster is behind. It starts what the
 // Upgrade button starts, so every check and refusal is the same. Where automatic upgrades are on,
-// the upgrader does it instead. Whoever may not, or needs the passphrase, is left to the button.
+// it does so only for a run that stopped for want of an administrator, with the kept passphrase.
 func (s *Server) followUpgrade(r *http.Request, u user) {
 	a := s.Appliance
-	if a == nil || s.Upgrades == nil || a.Followed() == a.Release || s.unattendedOn() || a.PassphraseRequired() {
+	if a == nil || s.Upgrades == nil {
+		return
+	}
+	followed, record, forget := a.Followed, a.RecordFollowed, a.ForgetFollowed
+	stopped := s.stoppedForAdministrator()
+	if stopped {
+		followed, record, forget = a.SessionFollowed, a.RecordSessionFollowed, a.ForgetSessionFollowed
+	}
+	if followed() == a.Release || !stopped && (s.unattendedOn() || a.PassphraseRequired()) {
 		return
 	}
 	if mu := s.managementUpgrade(); mu == nil || !mu.Behind || a.Holding() != "" || a.Busy() {
@@ -33,24 +41,41 @@ func (s *Server) followUpgrade(r *http.Request, u user) {
 	if err != nil || !privs.Has(runPrivileges(saved.ProxmoxHA || a.ReleasesHA(saved), saved.EtcdRestore)...) {
 		return
 	}
+	var passphrase string
+	if stopped && a.PassphraseRequired() {
+		if passphrase, err = a.UnattendedPassphrase(); err != nil {
+			return
+		}
+	}
 	s.followMu.Lock()
 	defer s.followMu.Unlock()
-	if a.Followed() == a.Release {
+	if followed() == a.Release {
 		return
 	}
-	if err := a.RecordFollowed(a.Release); err != nil {
+	if err := record(a.Release); err != nil {
 		s.Log.ErrorContext(r.Context(), "recording the management cluster's upgrade", "error", err)
 		return
 	}
-	go s.startFollowing(r, u)
+	go s.startFollowing(r, u, passphrase, forget)
+}
+
+// stoppedForAdministrator tells whether this release's automatic run stopped because it changes
+// what only an administrator may.
+func (s *Server) stoppedForAdministrator() bool {
+	a := s.Appliance
+	if a.Followed() != a.Release || !s.unattendedOn() {
+		return false
+	}
+	j := a.Current()
+	return j != nil && j.Automatic && j.State == "failed" && j.Error == appliance.ErrNeedsAdministrator.Error()
 }
 
 // startFollowing posts the saved settings to the Upgrade button's handler. A refusal because the
 // appliance is busy or upgrading is not a try: the next request tries again.
-func (s *Server) startFollowing(r *http.Request, u user) {
+func (s *Server) startFollowing(r *http.Request, u user, passphrase string, forget func() error) {
 	a := s.Appliance
 	ctx := context.WithoutCancel(r.Context())
-	body, err := json.Marshal(map[string]any{"settings": a.SavedSettings().Redacted()})
+	body, err := json.Marshal(map[string]any{"settings": a.SavedSettings().Redacted(), "passphrase": passphrase})
 	if err != nil {
 		s.Log.Error("encoding the management cluster's upgrade", "error", err)
 		return
@@ -75,7 +100,7 @@ func (s *Server) startFollowing(r *http.Request, u user) {
 	}
 	s.followMu.Lock()
 	defer s.followMu.Unlock()
-	if err := a.ForgetFollowed(); err != nil {
+	if err := forget(); err != nil {
 		s.Log.ErrorContext(ctx, "undoing the record of the management cluster's upgrade", "error", err)
 	}
 }

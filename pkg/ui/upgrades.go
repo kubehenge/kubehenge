@@ -423,7 +423,10 @@ func (s *Server) requestDueUpgrade() bool {
 // release, which does not wait for the hour.
 func (s *Server) followPending() bool {
 	a := s.Appliance
-	if a == nil || !s.unattendedOn() || a.Followed() == a.Release {
+	if a == nil || a.Followed() == a.Release {
+		return false
+	}
+	if kept := a.UnattendedOn(); kept == nil || kept.KeyLost {
 		return false
 	}
 	mu := s.managementUpgrade()

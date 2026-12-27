@@ -320,6 +320,9 @@ func (s *Server) keepUnattended(w http.ResponseWriter, r *http.Request, u user) 
 			return
 		}
 	}
+	// A request of the same session may be renewing a lost token.
+	s.finishMu.Lock()
+	defer s.finishMu.Unlock()
 	if err := s.switchOnUpgrades(r.Context(), u.ticket, req.Passphrase); err != nil {
 		s.proxmoxChangeError(w, r, err)
 		return
@@ -620,7 +623,7 @@ func (s *Server) applyDueManagement() {
 	}
 	s.finishSwitchOff(context.Background())
 	s.upgradeWait.Store(nil)
-	if a.UnattendedOn() == nil || a.UnattendedChoice().Off {
+	if kept := a.UnattendedOn(); kept == nil || kept.KeyLost || a.UnattendedChoice().Off {
 		return
 	}
 	mu := s.managementUpgrade()
