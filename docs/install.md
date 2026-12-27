@@ -323,7 +323,7 @@ Proxmox VE checks the privileges of every call the run makes. Anyone without the
 
 The run acts with your own Proxmox VE session, with no administrator token created. The interface renews your ticket and hands it to OpenTofu through its environment only, never storing it. A ticket lasts two hours, and the run has to finish within them.
 
-The one exception is automatic upgrades of the management cluster, off by default. With them on, the appliance keeps an Administrator token of a user of its own ([upgrading.md](upgrading.md#automatically-after-kubehenge)).
+The one exception is automatic upgrades of the management cluster, off by default. With them on, the appliance keeps an API token of a user of its own, with narrow roles and never Administrator ([upgrading.md](upgrading.md#automatically-after-kubehenge)).
 
 #### Administration
 

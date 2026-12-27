@@ -445,11 +445,13 @@ function TokenWarning({ onReconnected }: { onReconnected: () => void }): JSX.Ele
     onReconnected();
   };
   return (
-    <p className="warning" role="alert">
-      The management cluster refuses the appliance's access.{" "}
-      <button type="button" onClick={() => setOpen(true)}>
-        Reconnect…
-      </button>
+    <>
+      <p className="warning" role="alert">
+        The management cluster refuses the appliance's access.{" "}
+        <button type="button" onClick={() => setOpen(true)}>
+          Reconnect…
+        </button>
+      </p>
       {open && (
         <PassphraseDialog
           title="Reconnect"
@@ -459,7 +461,7 @@ function TokenWarning({ onReconnected }: { onReconnected: () => void }): JSX.Ele
           onClose={() => setOpen(false)}
         />
       )}
-    </p>
+    </>
   );
 }
 
