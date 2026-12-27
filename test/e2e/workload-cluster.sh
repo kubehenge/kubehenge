@@ -4729,7 +4729,7 @@ EOF
         # shellcheck disable=SC2310 # polled; a failed read is a no.
         seen=$(kubectl -n "${ns}" get proxmoxmachine "${infra}" -o json |
             jq -c '[.status.conditions[]? | select(.type == "VirtualMachineProvisioned") | {reason, message}]') || return 1
-        printf '%s' "${seen}" | jq -e --arg c "qm set ${vmid} --protection 0" 'any(.[]; .reason == "VMProtected" and (.message | contains("protection flag") and contains($c)))' > /dev/null
+        printf '%s' "${seen}" | jq -e --arg c "qm set ${vmid} --protection 0" 'any(.[]; .reason == "DeletionFailed" and (.message | contains("protection flag") and contains($c)))' > /dev/null
     }
     until_true 1200 "ProxmoxMachine ${infra} saying VM ${vmid} is not deleted for its protection flag" says_protected
     # shellcheck disable=SC2310 # its failure is the message.
