@@ -146,6 +146,9 @@ func (f *fakeVMFirewall) Put(_ context.Context, path string, params, _ any) erro
 	if err != nil {
 		return err
 	}
+	if at, ok := strings.CutPrefix(rest, "/firewall/rules/"); ok {
+		return v.update(at, params)
+	}
 	switch rest {
 	case "/firewall/options":
 		if d := paramOf(params, "digest"); d != "" && d != "o"+strconv.Itoa(v.optionsDigest) {
@@ -176,6 +179,31 @@ func (f *fakeVMFirewall) Put(_ context.Context, path string, params, _ any) erro
 	return nil
 }
 
+// update moves a rule, ignoring the other parameters, or switches it on, as Proxmox VE does.
+func (v *fakeFWVM) update(at string, params any) error {
+	pos, err := strconv.Atoi(at)
+	if d := paramOf(params, "digest"); d != "" && d != "r"+strconv.Itoa(v.rulesDigest) {
+		return errStaleDigest
+	}
+	if err != nil || pos >= len(v.rules) {
+		return errors.New("500 no rule there")
+	}
+	if to := paramOf(params, "moveto"); to != "" {
+		moveto, err := strconv.Atoi(to)
+		if err != nil || moveto <= pos {
+			return fmt.Errorf("unexpected move to %s", to)
+		}
+		rule := v.rules[pos]
+		v.rules = slices.Insert(v.rules, min(moveto, len(v.rules)), rule)
+		v.rules = slices.Delete(v.rules, pos, pos+1)
+	} else {
+		v.rules[pos].Enable = paramOf(params, "enable") == "1"
+	}
+	v.renumber()
+	v.rulesDigest++
+	return nil
+}
+
 func (f *fakeVMFirewall) Post(_ context.Context, path string, params, _ any) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -196,12 +224,13 @@ func (f *fakeVMFirewall) Post(_ context.Context, path string, params, _ any) err
 		if d := paramOf(params, "digest"); d != "" && d != "r"+strconv.Itoa(v.rulesDigest) {
 			return errStaleDigest
 		}
-		if paramOf(params, "pos") != "0" || paramOf(params, "enable") != "1" {
+		if paramOf(params, "pos") != "0" {
 			return fmt.Errorf("unexpected rule %v", params)
 		}
 		rule := pveRule{
 			Type: paramOf(params, "type"), Action: paramOf(params, "action"), Source: paramOf(params, "source"), Dest: paramOf(params, "dest"),
-			Proto: paramOf(params, "proto"), Dport: paramOf(params, "dport"), ICMPType: paramOf(params, "icmp-type"), Comment: paramOf(params, "comment"), Enable: true,
+			Proto: paramOf(params, "proto"), Dport: paramOf(params, "dport"), ICMPType: paramOf(params, "icmp-type"), Comment: paramOf(params, "comment"),
+			Enable: paramOf(params, "enable") == "1",
 		}
 		v.rules = slices.Insert(v.rules, 0, rule)
 		v.renumber()
@@ -438,53 +467,90 @@ func (fx *firewallFixture) setCluster(mod func(*clusterv1.Cluster)) {
 	}
 }
 
-// On k3s without a load balancer, the ports of LoadBalancer Services open and close with the
-// Services, stay while the cluster's API does not answer, and never include SSH's.
+// On k3s a LoadBalancer Service opens its ports on the VMs whose address its status lists, never
+// SSH's. They stay while the cluster cannot be read, and each change writes only its own rules.
 func TestVMFirewallFollowsServiceLBPorts(t *testing.T) {
 	t.Parallel()
 	fx := newFWFixture(t, func(c *clusterv1.Cluster) { c.Spec.Topology.ClassRef.Name = "kubehenge-k3s" })
 	fx.vm().guest.Status, fx.vm().guest.Uptime = "running", 3600
+	pm := proxmoxMachineObject()
+	if err := fx.kube.Get(t.Context(), client.ObjectKey{Namespace: "team-a", Name: "web-cp-x7k2p"}, pm); err != nil {
+		t.Fatal(err)
+	}
+	addresses := []any{map[string]any{"type": "InternalIP", "address": "10.0.0.10"}}
+	if err := unstructured.SetNestedSlice(pm.Object, addresses, "status", "addresses"); err != nil {
+		t.Fatal(err)
+	}
+	if err := fx.kube.Update(t.Context(), pm); err != nil {
+		t.Fatal(err)
+	}
 	var down error
+	var lists int
+	found := true
 	workload := fake.NewClientBuilder().WithInterceptorFuncs(interceptor.Funcs{
 		List: func(ctx context.Context, w client.WithWatch, list client.ObjectList, opts ...client.ListOption) error {
+			lists++
 			if down != nil {
 				return down
 			}
 			return w.List(ctx, list, opts...)
 		},
 	}).Build()
-	fx.r.Workload = func(context.Context, *clusterv1.Cluster) (client.Reader, bool, error) { return workload, true, nil }
+	fx.r.Workload = func(context.Context, *clusterv1.Cluster) (client.Reader, bool, error) { return workload, found, nil }
 	fx.mustRun()
 	fx.mustRun()
 
-	web := &corev1.Service{
-		Name: "web", Namespace: "default",
-		Spec: corev1.ServiceSpec{Type: corev1.ServiceTypeLoadBalancer, Ports: []corev1.ServicePort{
-			{Name: "a", Port: 8443, Protocol: corev1.ProtocolTCP},
-			{Name: "b", Port: 5353, Protocol: corev1.ProtocolUDP},
-			{Name: "ssh", Port: 22, Protocol: corev1.ProtocolTCP},
-		}},
+	service := func(name, address string, ports ...corev1.ServicePort) *corev1.Service {
+		s := &corev1.Service{Name: name, Namespace: "default", Spec: corev1.ServiceSpec{Type: corev1.ServiceTypeLoadBalancer, Ports: ports}}
+		s.Status.LoadBalancer.Ingress = []corev1.LoadBalancerIngress{{IP: address}}
+		if err := workload.Create(t.Context(), s); err != nil {
+			t.Fatal(err)
+		}
+		return s
 	}
-	if err := workload.Create(t.Context(), web); err != nil {
-		t.Fatal(err)
+	rules := func(when string, ports ...string) {
+		t.Helper()
+		fx.mustRun()
+		if got, want := sums(fx.vm().rules), slices.Concat(servingSums, ports); !slices.Equal(got, want) {
+			t.Errorf("%s: rules %q, want %q", when, got, want)
+		}
+		if i := slices.IndexFunc(fx.vm().rules, func(p pveRule) bool { return !bool(p.Enable) }); i >= 0 {
+			t.Errorf("%s: rule %d is off", when, i)
+		}
 	}
-	open := slices.Concat(servingSums, []string{"in ACCEPT tcp 8443", "in ACCEPT udp 5353"})
-	fx.mustRun()
-	if got := sums(fx.vm().rules); !slices.Equal(got, open) {
-		t.Errorf("rules %q, want %q", got, open)
+	web := service("web", "10.0.0.10",
+		corev1.ServicePort{Name: "a", Port: 8443, Protocol: corev1.ProtocolTCP},
+		corev1.ServicePort{Name: "ssh", Port: 22, Protocol: corev1.ProtocolTCP})
+	service("elsewhere", "10.0.0.11", corev1.ServicePort{Port: 10250, Protocol: corev1.ProtocolTCP})
+	rules("a Service on this node", "in ACCEPT tcp 8443")
+
+	writes := len(fx.pve.written())
+	service("dns", "10.0.0.10", corev1.ServicePort{Port: 5353, Protocol: corev1.ProtocolUDP})
+	rules("a second Service", "in ACCEPT udp 5353", "in ACCEPT tcp 8443")
+	if got := fx.pve.written()[writes:]; len(got) != 3 {
+		t.Errorf("one new port wrote %q", got)
 	}
-	down = errors.New("connection refused")
-	fx.mustRun()
-	if got := sums(fx.vm().rules); !slices.Equal(got, open) {
-		t.Errorf("rules %q while the API is down, want %q", got, open)
-	}
+
+	found = false
+	rules("without a kubeconfig", "in ACCEPT udp 5353", "in ACCEPT tcp 8443")
+	found, down = true, errors.New("connection refused")
+	rules("while the API is down", "in ACCEPT udp 5353", "in ACCEPT tcp 8443")
+	read := lists
 	down = nil
-	if err := workload.Delete(t.Context(), web); err != nil {
+	rules("within a minute of a failed read", "in ACCEPT udp 5353", "in ACCEPT tcp 8443")
+	if lists != read {
+		t.Error("a failed read was tried again at once")
+	}
+
+	fx.now = fx.now.Add(serviceRetry)
+	writes = len(fx.pve.written())
+	web.Status.LoadBalancer.Ingress[0].IP = "10.0.0.100"
+	if err := workload.Status().Update(t.Context(), web); err != nil {
 		t.Fatal(err)
 	}
-	fx.mustRun()
-	if got := sums(fx.vm().rules); !slices.Equal(got, servingSums) {
-		t.Errorf("rules %q after the Service went, want %q", got, servingSums)
+	rules("after the Service moved off the node", "in ACCEPT udp 5353")
+	if got := fx.pve.written()[writes:]; len(got) != 1 {
+		t.Errorf("one closed port wrote %q", got)
 	}
 	if got := fx.recorded(); len(got) != 0 {
 		t.Errorf("events %q for Services that came and went", got)

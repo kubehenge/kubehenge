@@ -62,6 +62,8 @@ const (
 	// serviceReadTimeout bounds the read of a cluster's Services, so that one whose API hangs holds
 	// up no other VM's firewall for long.
 	serviceReadTimeout = 5 * time.Second
+	// serviceRetry is how long a failed read of a cluster's Services is not tried again.
+	serviceRetry = time.Minute
 
 	// The names Proxmox VE's firewall API and a Machine's owner reference go by.
 	fwAccept    = "ACCEPT"
@@ -123,6 +125,8 @@ type VMFirewall struct {
 	// for each, so that a retry that fails the same way says nothing again.
 	failing  map[types.NamespacedName]time.Time
 	reported map[types.NamespacedName]string
+	// unread is when each cluster's Services last failed to be read, by remoteKey.
+	unread map[string]time.Time
 }
 
 // firewallRule is one rule of a VM's firewall, always enabled.
@@ -136,7 +140,9 @@ type vmFirewall struct {
 	Rules   []firewallRule
 	// Sources fill the IPSet kubehenge, and Destinations kubehenge-lb, each as IPSet entries.
 	Sources, Destinations []string
-	// KeepServicePorts keeps the VM's Service port rules, since the cluster's Services are unread.
+	// Services are the rules of the Service ports, which sit below Rules and are synced on their own.
+	Services []firewallRule
+	// KeepServicePorts keeps the VM's Service port rules, since what they should be is unknown.
 	KeepServicePorts bool
 }
 
@@ -330,12 +336,10 @@ func (r *VMFirewall) reconcileOnce(ctx context.Context, req ctrl.Request) (ctrl.
 		return result, err
 	}
 	want, err := r.desired(ctx, cluster)
-	if err == nil {
-		err = r.openServicePorts(ctx, cluster, &want)
-	}
 	if err != nil {
 		return ctrl.Result{}, r.failed(ctx, cluster, pm, firewallWriteFailed, err)
 	}
+	r.openServicePorts(ctx, cluster, pm, &want)
 	changed, err := r.sync(ctx, guest, &want)
 	if err != nil {
 		if isGone(err) {
@@ -472,36 +476,30 @@ func (r *VMFirewall) desired(ctx context.Context, c *clusterv1.Cluster) (vmFirew
 	return desiredFirewall(c, byCluster[client.ObjectKeyFromObject(c)], management, clusters.Items, byCluster)
 }
 
-// openServicePorts adds the ports of a k3s cluster's Services of type LoadBalancer while k3s's own
-// servicelb answers for them on the nodes' addresses, which is while the cluster has no load
-// balancer of its own.
-func (r *VMFirewall) openServicePorts(ctx context.Context, c *clusterv1.Cluster, want *vmFirewall) error {
-	lb, _, err := optionalVariable[LoadBalancer](c, loadBalancerVariable)
-	if err != nil {
-		return err
+// openServicePorts wants on a k3s VM the ports of the Services of type LoadBalancer whose status
+// lists one of the VM's own addresses, so that no Service opens a port on a node that does not
+// answer for it.
+func (r *VMFirewall) openServicePorts(ctx context.Context, c *clusterv1.Cluster, pm *unstructured.Unstructured, want *vmFirewall) {
+	if distributionOf(c) != templates.K3s || !servesPorts(c) {
+		return
 	}
-	if distributionOf(c) != templates.K3s || lb.Enabled || !servesPorts(c) {
-		return nil
-	}
-	ctx, cancel := context.WithTimeout(ctx, serviceReadTimeout)
-	defer cancel()
-	workload, found, err := r.Workload(ctx, c)
-	services := &corev1.ServiceList{}
-	if err == nil && found {
-		err = workload.List(ctx, services)
-	}
-	if err != nil {
-		ctrl.LoggerFrom(ctx).V(1).Info("keeping the Service ports, as the cluster's Services are unread", "cluster", c.Name, "error", err.Error())
+	own := expectedAddresses(&clusterv1.Machine{}, pm)
+	services, found := r.listServices(ctx, c)
+	if !found || len(own) == 0 {
 		want.KeepServicePorts = true
-		return nil
+		return
+	}
+	answers := func(in corev1.LoadBalancerIngress) bool {
+		ip, err := netip.ParseAddr(in.IP)
+		return err == nil && slices.Contains(own, ip.Unmap())
 	}
 	var rules []firewallRule
-	for i := range services.Items {
-		s := &services.Items[i].Spec
-		if s.Type != corev1.ServiceTypeLoadBalancer || s.LoadBalancerClass != nil {
+	for i := range services {
+		s := &services[i]
+		if s.Spec.Type != corev1.ServiceTypeLoadBalancer || s.Spec.LoadBalancerClass != nil || !slices.ContainsFunc(s.Status.LoadBalancer.Ingress, answers) {
 			continue
 		}
-		for _, p := range s.Ports {
+		for _, p := range s.Spec.Ports {
 			if p.Protocol == corev1.ProtocolSCTP || p.Port == sshPort {
 				continue
 			}
@@ -515,8 +513,38 @@ func (r *VMFirewall) openServicePorts(ctx context.Context, c *clusterv1.Cluster,
 	slices.SortFunc(rules, func(a, b firewallRule) int {
 		return cmp.Or(cmp.Compare(a.Proto, b.Proto), cmp.Compare(a.Dport, b.Dport))
 	})
-	want.Rules = append(want.Rules, slices.Compact(rules)...)
-	return nil
+	want.Services = slices.Compact(rules)
+}
+
+// listServices reads a workload cluster's Services, and found is false while they cannot be read.
+// A failed read is remembered, so that an unreachable cluster holds up no other VM's firewall.
+func (r *VMFirewall) listServices(ctx context.Context, c *clusterv1.Cluster) ([]corev1.Service, bool) {
+	key := remoteKey(c)
+	r.mu.Lock()
+	since, failed := r.unread[key]
+	r.mu.Unlock()
+	if failed && r.now().Sub(since) < serviceRetry {
+		return nil, false
+	}
+	ctx, cancel := context.WithTimeout(ctx, serviceReadTimeout)
+	defer cancel()
+	workload, found, err := r.Workload(ctx, c)
+	list := &corev1.ServiceList{}
+	if err == nil && found {
+		err = workload.List(ctx, list)
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if err != nil {
+		ctrl.LoggerFrom(ctx).V(1).Info("keeping the Service ports, as the cluster's Services are unread", "cluster", c.Name, "error", err.Error())
+		if r.unread == nil {
+			r.unread = map[string]time.Time{}
+		}
+		r.unread[key] = r.now()
+		return nil, false
+	}
+	delete(r.unread, key)
+	return list.Items, found
 }
 
 // exists tells whether Proxmox VE still lists a VM.
@@ -594,7 +622,10 @@ func (r *VMFirewall) sync(ctx context.Context, g *pveGuest, want *vmFirewall) ([
 			changed = append(changed, "the IPSet "+set.name)
 		}
 	}
-	did, err := r.syncWantedRules(ctx, base, want)
+	rules, did, err := r.syncRules(ctx, base, want.Rules)
+	if err == nil && !want.KeepServicePorts {
+		err = r.syncServiceRules(ctx, base, len(want.Rules), want.Services, rules)
+	}
 	if err != nil {
 		return changed, fmt.Errorf("the firewall rules of VM %d: %w", g.VMID, err)
 	}
@@ -656,7 +687,7 @@ func (r *VMFirewall) syncOff(ctx context.Context, base string, vmid int64, optio
 			return nil, fmt.Errorf("switching the firewall of VM %d off: %w", vmid, err)
 		}
 	}
-	if err := r.deleteOwn(ctx, base, 0); err != nil {
+	if err := r.deleteOwn(ctx, base, isOwn); err != nil {
 		return nil, fmt.Errorf("the firewall rules of VM %d: %w", vmid, err)
 	}
 	for _, name := range []string{firewallIPSet, firewallLBIPSet} {
@@ -713,59 +744,129 @@ func (r *VMFirewall) syncIPSet(ctx context.Context, base, name string, entries [
 	return changed, nil
 }
 
-// syncWantedRules syncs the wanted rules, with the VM's own Service port rules where the cluster's
-// Services are unread.
-func (r *VMFirewall) syncWantedRules(ctx context.Context, base string, want *vmFirewall) (bool, error) {
-	rules := want.Rules
-	if want.KeepServicePorts {
-		kept, err := r.servicePortsOn(ctx, base)
+// syncServiceRules inserts and deletes the Service port rules below the block of the first block
+// rules, writing no other rule. rules are what the VM holds, and each write is followed by a fresh
+// read, so a restart only repeats a step.
+func (r *VMFirewall) syncServiceRules(ctx context.Context, base string, block int, want []firewallRule, rules []pveRule) error {
+	for range 4*len(want) + len(rules) + 64 {
+		wrote, err := r.writeServiceRule(ctx, base, block, want, rules)
 		if err != nil {
-			return false, err
+			return fmt.Errorf("writing a Service port rule: %w", err)
 		}
-		rules = append(slices.Clone(rules), kept...)
+		if !wrote {
+			return nil
+		}
+		if rules, err = r.readRules(ctx, base); err != nil {
+			return err
+		}
 	}
-	return r.syncRules(ctx, base, rules)
+	return errors.New("it keeps changing")
 }
 
-// servicePortsOn are the Service port rules a VM holds, in their order.
-func (r *VMFirewall) servicePortsOn(ctx context.Context, base string) ([]firewallRule, error) {
+// writeServiceRule writes the next change the Service port rules need, if any. Proxmox VE adds a
+// rule only at the top, so a new one goes in switched off, moves below the block and is then
+// switched on.
+func (r *VMFirewall) writeServiceRule(ctx context.Context, base string, block int, want []firewallRule, rules []pveRule) (bool, error) {
+	if len(rules) == 0 && len(want) == 0 {
+		return false, nil
+	}
+	digest := ""
+	if len(rules) > 0 {
+		digest = rules[0].Digest
+	}
+	path := base + "/firewall/rules"
+	if len(rules) > 0 && rules[0].Comment == serviceRule {
+		return true, r.Proxmox.Put(ctx, path+"/0", withDigest(map[string]any{"moveto": block + 1}, digest), nil)
+	}
+	stale, off, missing := diffServiceRules(rules, want)
+	switch {
+	case stale >= 0:
+		path += "/" + strconv.Itoa(stale)
+		if digest != "" {
+			path += "?digest=" + url.QueryEscape(digest)
+		}
+		return true, r.Proxmox.Delete(ctx, path, nil)
+	case off >= 0:
+		return true, r.Proxmox.Put(ctx, path+"/"+strconv.Itoa(off), withDigest(map[string]any{fwEnable: 1}, digest), nil)
+	case missing >= 0:
+		params := ruleParams(&want[missing], digest)
+		params[fwEnable] = 0
+		return true, r.Proxmox.Post(ctx, path, params, nil)
+	}
+	return false, nil
+}
+
+// diffServiceRules finds a Service port rule that is not wanted, one that is switched off, and a
+// wanted one the VM lacks, each -1 where there is none.
+func diffServiceRules(rules []pveRule, want []firewallRule) (stale, off, missing int) {
+	stale, off = -1, -1
+	held := make([]bool, len(want))
+	for i := range rules {
+		if rules[i].Comment != serviceRule {
+			continue
+		}
+		on := rules[i]
+		on.Enable = true
+		w := slices.IndexFunc(want, func(rule firewallRule) bool { return on.matches(&rule) })
+		if w < 0 || held[w] {
+			stale = i
+			continue
+		}
+		held[w] = true
+		if !bool(rules[i].Enable) {
+			off = i
+		}
+	}
+	return stale, off, slices.Index(held, false)
+}
+
+// readRules are the VM's rules in their order.
+func (r *VMFirewall) readRules(ctx context.Context, base string) ([]pveRule, error) {
 	var rules []pveRule
 	if err := r.Proxmox.Get(ctx, base+"/firewall/rules", &rules); err != nil {
 		return nil, fmt.Errorf("reading them: %w", err)
 	}
 	slices.SortStableFunc(rules, func(a, b pveRule) int { return a.Pos - b.Pos })
-	var kept []firewallRule
-	for i := range rules {
-		if p := &rules[i]; p.Comment == serviceRule {
-			kept = append(kept, firewallRule{Type: p.Type, Action: p.Action, Proto: p.Proto, Dport: p.Dport, Comment: p.Comment})
-		}
+	return rules, nil
+}
+
+func withDigest(params map[string]any, digest string) map[string]any {
+	if digest != "" {
+		params["digest"] = digest
 	}
-	return kept, nil
+	return params
 }
 
-// onlyServicePortsDiffer tells whether the VM holds the wanted rules but for the Service ports,
-// which follow the cluster's Services and are no drift.
-func onlyServicePortsDiffer(have []pveRule, want []firewallRule) bool {
-	have = slices.DeleteFunc(slices.Clone(have), func(p pveRule) bool { return p.Comment == serviceRule })
-	want = slices.DeleteFunc(slices.Clone(want), func(w firewallRule) bool { return w.Comment == serviceRule })
-	return len(have) >= len(want) && rulesAre(have[:len(want)], want) &&
-		!slices.ContainsFunc(have[len(want):], func(p pveRule) bool { return strings.HasPrefix(p.Comment, firewallOwn) })
+// isOwn tells whether the controller wrote a rule.
+func isOwn(p *pveRule) bool { return strings.HasPrefix(p.Comment, firewallOwn) }
+
+// strayAtTop tells whether a rule is a Service port rule an interrupted write left at the top.
+func strayAtTop(p *pveRule) bool { return p.Pos == 0 && p.Comment == serviceRule }
+
+// readClearTop reads the VM's rules, first deleting any Service port rule left at the top.
+func (r *VMFirewall) readClearTop(ctx context.Context, base string) ([]pveRule, error) {
+	rules, err := r.readRules(ctx, base)
+	if err != nil || len(rules) == 0 || !strayAtTop(&rules[0]) {
+		return rules, err
+	}
+	if err := r.deleteOwn(ctx, base, strayAtTop); err != nil {
+		return nil, err
+	}
+	return r.readRules(ctx, base)
 }
 
-// syncRules puts the wanted rules at the top, in order, and takes the controller's other rules off.
+// syncRules puts the wanted rules at the top, in order, and takes the controller's other rules off,
+// but for the Service port rules below them, which it returns with the rest of what the VM holds.
 // The block goes in from its last rule, each at the top, so the rules in force are always the new
 // block, or the new block above the old rules. Anyone else's rules keep their order below it. Each
 // step reads the rules again, so a restart or a refused write only repeats it.
-func (r *VMFirewall) syncRules(ctx context.Context, base string, want []firewallRule) (bool, error) {
-	changed, services := false, false
-	for step := range 2*len(want) + 64 {
-		var rules []pveRule
-		if err := r.Proxmox.Get(ctx, base+"/firewall/rules", &rules); err != nil {
-			return changed, fmt.Errorf("reading them: %w", err)
-		}
-		slices.SortStableFunc(rules, func(a, b pveRule) int { return a.Pos - b.Pos })
-		if step == 0 {
-			services = onlyServicePortsDiffer(rules, want)
+func (r *VMFirewall) syncRules(ctx context.Context, base string, want []firewallRule) ([]pveRule, bool, error) {
+	changed := false
+	stale := func(p *pveRule) bool { return p.Pos >= len(want) && isOwn(p) && p.Comment != serviceRule }
+	for range 2*len(want) + 64 {
+		rules, err := r.readClearTop(ctx, base)
+		if err != nil {
+			return nil, changed, err
 		}
 		if k := blockAtTop(rules, want); k < len(want) {
 			digest := ""
@@ -774,21 +875,21 @@ func (r *VMFirewall) syncRules(ctx context.Context, base string, want []firewall
 			}
 			rule := want[len(want)-k-1]
 			if err := r.Proxmox.Post(ctx, base+"/firewall/rules", ruleParams(&rule, digest), nil); err != nil {
-				return changed, fmt.Errorf("adding %s: %w", describeRule(&rule), err)
+				return nil, changed, fmt.Errorf("adding %s: %w", describeRule(&rule), err)
 			}
 			changed = true
 			continue
 		}
-		if !slices.ContainsFunc(rules[len(want):], func(p pveRule) bool { return strings.HasPrefix(p.Comment, firewallOwn) }) {
-			return changed && !services, nil
+		if !slices.ContainsFunc(rules, func(p pveRule) bool { return stale(&p) }) {
+			return rules, changed, nil
 		}
 		// The last first, so the positions of the rest hold.
-		if err := r.deleteOwn(ctx, base, len(want)); err != nil {
-			return changed, err
+		if err := r.deleteOwn(ctx, base, stale); err != nil {
+			return nil, changed, err
 		}
 		changed = true
 	}
-	return changed, errors.New("it keeps changing")
+	return nil, changed, errors.New("it keeps changing")
 }
 
 // blockAtTop says how many of the block's last rules already sit at the top, in order.
@@ -815,8 +916,8 @@ func ruleParams(rule *firewallRule, digest string) map[string]any {
 	return params
 }
 
-// deleteOwn deletes the controller's rules from position from on, the last first.
-func (r *VMFirewall) deleteOwn(ctx context.Context, base string, from int) error {
+// deleteOwn deletes the rules that drop picks, the last first.
+func (r *VMFirewall) deleteOwn(ctx context.Context, base string, drop func(*pveRule) bool) error {
 	for {
 		var rules []pveRule
 		if err := r.Proxmox.Get(ctx, base+"/firewall/rules", &rules); err != nil {
@@ -824,7 +925,7 @@ func (r *VMFirewall) deleteOwn(ctx context.Context, base string, from int) error
 		}
 		pos := -1
 		for i := range rules {
-			if p := &rules[i]; p.Pos >= from && strings.HasPrefix(p.Comment, firewallOwn) && p.Pos > pos {
+			if p := &rules[i]; drop(p) && p.Pos > pos {
 				pos = p.Pos
 			}
 		}
