@@ -17,8 +17,8 @@ set -eu
 KUBEHENGE_VERSION=0.1.0
 KUBEHENGE_SHA256=
 # renovate: datasource=github-release-attachments depName=opentofu/opentofu
-TOFU_TAG=v1.13.12
-TOFU_SHA256=febcebe26ebe2929634b30af516666aa37ca41a96d327c05282180e3f135eaa7
+TOFU_TAG=v1.13.13
+TOFU_SHA256=a3abfbe70027d0fe860b3c47d8fb4cdc7c306a74cc7ffaf1761cd7a99234088f
 # The unpacked release needs 1 GiB beside the downloaded archive.
 work_kib=1048576
 

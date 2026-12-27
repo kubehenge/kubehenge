@@ -230,6 +230,10 @@ func TestApplianceSettingsGetAndApplyRoundTrip(t *testing.T) {
 	if !ok || proxy["url"] != "http://q.example:3128" || proxy["user"] != "u" || proxy["password"] != nil {
 		t.Errorf("the proxy was sent as %v, want the new address with the password still masked", savedBody(f)["proxy"])
 	}
+	got, err := f.run("appliance", "settings", "apply", "-f", writeTemp(t, "clusterDatastoreAllocate: true\n"+out))
+	if _, sent := savedBody(f)["clusterDatastoreAllocate"]; err != nil || sent {
+		t.Errorf("a file saved on 0.7.0: %v, key sent %v\n%s", err, sent, got)
+	}
 	if _, err = f.run("appliance", "settings", "apply", "-f", writeTemp(t, "nonsense: 1\n")); err == nil {
 		t.Error("a field the settings lack was accepted")
 	}
