@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"io/fs"
 	"os"
 	"reflect"
 	"regexp"
@@ -30,8 +31,8 @@ func jsonNames(t reflect.Type) []string {
 // send would pass every web test.
 func TestThePagesReadOnlyWhatTheServerSends(t *testing.T) {
 	t.Parallel()
-	declared := regexp.MustCompile(`(?ms)^export interface (\w+) \{\n(.*?)^\}`)
-	field := regexp.MustCompile(`(?m)^  (\w+)\??:`)
+	declared := regexp.MustCompile(`(?ms)^export interface (\w+) \{\n(.*?)\n\}`)
+	field := regexp.MustCompile(`(?m)^ {2}(\w+)\??:`)
 	sent := map[string]reflect.Type{
 		"AssistantRequest": reflect.TypeFor[requestView](),
 		"Preview":          reflect.TypeFor[preview](),
@@ -46,7 +47,7 @@ func TestThePagesReadOnlyWhatTheServerSends(t *testing.T) {
 	}
 	var seen []string
 	for _, file := range []string{"requests-api.ts", "assistants-api.ts"} {
-		text, err := os.ReadFile("../../web/src/" + file)
+		text, err := fs.ReadFile(os.DirFS("../../web/src"), file)
 		if err != nil {
 			t.Fatal(err)
 		}
