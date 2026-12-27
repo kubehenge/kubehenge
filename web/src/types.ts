@@ -1737,6 +1737,8 @@ export interface ManagementAutomatic {
   imageStorage?: string;
   /** Why the token cannot be replaced now. */
   tokenBlocked?: string;
+  /** The token a renewal left in Proxmox VE. */
+  left?: string;
 }
 
 export type UpgradePolicy = "off" | "patch" | "minor";

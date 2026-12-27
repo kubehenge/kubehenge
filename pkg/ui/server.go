@@ -254,6 +254,7 @@ type Server struct {
 	followMu     sync.Mutex
 	finishMu     sync.Mutex
 	finishing    sync.WaitGroup
+	renewFailed  atomic.Pointer[time.Time]
 	etcdSeen     provisioner.EtcdHealthSeen
 	tokens       tokenUsers
 	activeKube   atomic.Pointer[client.Client]
@@ -277,6 +278,7 @@ type Server struct {
 	auditFollower atomic.Pointer[auditFollower]
 	// upgradeWait is what the automatic management-cluster upgrade last waited for.
 	upgradeWait atomic.Pointer[upgradeWait]
+	waitLogged  atomic.Pointer[string]
 	// clock is the health page's time. Unset, the system's.
 	clock func() time.Time
 	// demo is set by SetUpDemo: the answers say so and changes are refused.

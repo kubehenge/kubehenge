@@ -287,15 +287,16 @@ func TestApplianceIDByItsMAC(t *testing.T) {
 		hint int
 		macs []string
 		want int
+		err  error
 	}{
-		{"restored to another ID", 105, []string{"bc:24:11:00:00:01"}, 180},
-		{"the clone, by its own MAC", 105, []string{"02:00:00:00:00:09", "bc:24:11:00:00:02"}, 181},
-		{"the recorded ID among copies with the same MAC", 182, []string{"bc:24:11:00:00:01"}, 182},
-		{"a recorded ID that is another guest", 150, []string{"bc:24:11:00:00:02"}, 181},
+		{"restored to another ID", 105, []string{"bc:24:11:00:00:01"}, 180, nil},
+		{"the clone, by its own MAC", 105, []string{"02:00:00:00:00:09", "bc:24:11:00:00:02"}, 181, nil},
+		{"the recorded ID among copies with the same MAC", 182, []string{"bc:24:11:00:00:01"}, 182, ErrTwinAppliance},
+		{"a recorded ID that is another guest", 150, []string{"bc:24:11:00:00:02"}, 181, nil},
 	} {
 		got, config, err := a.ApplianceID(context.Background(), tk, tc.hint, tc.macs)
-		if err != nil || got != tc.want {
-			t.Errorf("%s: ApplianceID = %d, %v; want %d", tc.name, got, err, tc.want)
+		if !errors.Is(err, tc.err) || got != tc.want {
+			t.Errorf("%s: ApplianceID = %d, %v; want %d, %v", tc.name, got, err, tc.want, tc.err)
 		}
 		if !strings.HasPrefix(config["net0"], "name=eth0,bridge=vmbr0,hwaddr=") || config["hostname"] != "kubehenge" {
 			t.Errorf("%s: the configuration of the guest found is %v", tc.name, config)

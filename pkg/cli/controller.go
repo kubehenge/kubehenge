@@ -864,7 +864,7 @@ func (o *controllerOptions) setUpControllers(mgr manager.Manager, registrar *pro
 	}
 	vmFirewall := &provisioner.VMFirewall{
 		Client: mgr.GetClient(), Reader: mgr.GetAPIReader(), ClassNamespace: o.r.ClassNamespace, WorkloadPool: o.r.WorkloadPool,
-		Proxmox: cloud.Client, Sources: firewall, Events: mgr.GetEventRecorder("kubehenge"),
+		Proxmox: cloud.Client, Sources: firewall, Events: mgr.GetEventRecorder("kubehenge"), Workload: registrar.Remotes.Workload,
 	}
 	if err = vmFirewall.SetupWithManager(mgr); err != nil {
 		return fmt.Errorf("the VM firewall: %w", err)
