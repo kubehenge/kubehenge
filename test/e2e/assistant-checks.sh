@@ -140,6 +140,7 @@ assistant_deletes_cluster() {
         KUBEHENGE_URL=${ui} KUBEHENGE_PROXMOX_TOKEN=${token} KUBEHENGE_CA=${ca} cli approve "${id}" > "${work}/approve" ||
         fail "kubehenge approve failed"
     grep -q '^done' "${work}/approve" || fail "the approved request did not end as done"
+    pvesh delete "/access/users/${admin}/token/e2e" > /dev/null
     get=$(jq -cn --arg id "${id}" '{id: $id}')
     bridge_tool get_request "${get}"
     body_is '.result.structuredContent.state == "done"' "the assistant does not see its request done"
@@ -173,4 +174,9 @@ assistant_deletes_cluster() {
     if grep -qFf "${work}/assistant.key" "${work}/appliance.log" "${work}/assistant.log"; then
         fail "a log holds the assistant's key"
     fi
+    # Removing the management cluster leaves the Proxmox VE token of an assistant still listed.
+    expect 200 "the assistants" request "${work}/admin.jar" "${ui}/api/assistants"
+    for grant in $(jq -r '.grants[].id' "${work}/body"); do
+        expect 204 "removing an assistant" delete "${work}/admin.jar" "${admin_csrf}" "${ui}/api/assistants/${grant}"
+    done
 }
