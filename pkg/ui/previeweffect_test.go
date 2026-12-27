@@ -14,7 +14,7 @@ func TestAPreviewCountsTheMachinesAPlanReplaces(t *testing.T) {
 		c.Spec.Topology.ControlPlane.Replicas = ptr.To[int32](3)
 		for _, name := range pools {
 			c.Spec.Topology.Workers.MachineDeployments = append(c.Spec.Topology.Workers.MachineDeployments,
-				clusterv1.MachineDeploymentTopology{Name: name, Replicas: ptr.To(workers)})
+				clusterv1.MachineDeploymentTopology{Name: name, Replicas: new(workers)})
 		}
 		return c
 	}

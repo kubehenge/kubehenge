@@ -152,7 +152,7 @@ var reads = map[string][]view{
 			name: "removed", path: "/api/removed-etcd-snapshots/{namespace}", wrap: keyClusters,
 			spec: "clusters[namespace name keys " + snapshotSpec + "]",
 		},
-		{name: "management", path: "/api/appliance/etcd-backups/snapshots", spec: snapshotSpec + " ~error"},
+		{name: viewManagement, path: "/api/appliance/etcd-backups/snapshots", spec: snapshotSpec + " ~error"},
 	},
 	toolAppliance: {
 		{
@@ -585,12 +585,13 @@ func chosen(views []view, args arguments) (*view, string, error) {
 	return v, path, err
 }
 
+// viewManagement is the view, and the job step, of the management cluster.
+const viewManagement = "management"
+
 func (s *server) read(a *assist.Action, views []view) call {
 	return func(ctx context.Context, g *assist.Grant, args arguments) *sdk.CallToolResult {
-		if a.Name == toolHistory && args.text("view") == "events" && args[argSince] == nil {
-			args[argSince] = s.since(args)
-		}
-		if a.Name == toolBackups && args.text(argNamespace) == "" && args.text("view") != "management" {
+		s.defaultSince(a.Name, args)
+		if a.Name == toolBackups && args.text(argNamespace) == "" && args.text("view") != viewManagement {
 			return s.everyBackup(ctx, g, a, views, args)
 		}
 		v, path, err := chosen(views, args)
@@ -635,13 +636,16 @@ func (s *server) answerOf(ctx context.Context, g *assist.Grant, method, path str
 	return raw, nil
 }
 
-// since is the start of the events asked for without one.
-func (s *server) since(args arguments) string {
+// defaultSince sets the start of the events asked for without one.
+func (s *server) defaultSince(tool string, args arguments) {
+	if tool != toolHistory || args.text("view") != "events" || args[argSince] != nil {
+		return
+	}
 	days, err := strconv.Atoi(args.text(keyDays))
 	if err != nil || days < 1 {
 		days = 1
 	}
-	return s.now().AddDate(0, 0, -days).UTC().Format(time.RFC3339)
+	args[argSince] = s.now().AddDate(0, 0, -days).UTC().Format(time.RFC3339)
 }
 
 // everyBackup is one view of the backups for every cluster the person may see, for a call that
@@ -682,20 +686,11 @@ func (s *server) everyBackup(ctx context.Context, g *assist.Grant, a *assist.Act
 		if stopped != nil {
 			return stopped
 		}
-		if perNamespace {
-			var removed []any
-			if decode(raw, &removed) != nil {
-				return failed(codeFailed, "The answer is unreadable", nextRetry)
-			}
-			all = append(all, removed...)
-			continue
-		}
-		one := map[string]any{}
-		if decode(raw, &one) != nil {
+		entries, err := v.listEntries(raw, c.Namespace, c.Name)
+		if err != nil {
 			return failed(codeFailed, "The answer is unreadable", nextRetry)
 		}
-		one["namespace"], one["name"] = c.Namespace, c.Name
-		all = append(all, one)
+		all = append(all, entries...)
 	}
 	raw, err := json.Marshal(all)
 	if err != nil {
@@ -705,6 +700,22 @@ func (s *server) everyBackup(ctx context.Context, g *assist.Grant, a *assist.Act
 		v.wrap, v.spec = keyClusters, "clusters[namespace name "+v.spec+"]"
 	}
 	return s.show(g, a, &v, args, raw)
+}
+
+// listEntries are one answer's entries in the list over every cluster: a namespace's list as it is,
+// a cluster's answer under its name.
+func (v *view) listEntries(raw []byte, namespace, name string) ([]any, error) {
+	if v.wrap == keyClusters {
+		var entries []any
+		err := decode(raw, &entries)
+		return entries, err
+	}
+	one := map[string]any{}
+	if err := decode(raw, &one); err != nil {
+		return nil, err
+	}
+	one["namespace"], one["name"] = namespace, name
+	return []any{one}, nil
 }
 
 // podsInAttention puts each cluster's failing pods where its other faults are, and counts them.
@@ -1264,9 +1275,9 @@ func requestSchema() map[string]any {
 func whenDone(action string) string {
 	var watch string
 	switch action {
-	case "back_up_cluster", "restore_backup", "delete_backup":
+	case "back_up_cluster", "restore_backup", assist.ActionDeleteBackup:
 		watch = "list_backups view backups"
-	case "take_etcd_snapshot", "restore_etcd":
+	case assist.ActionSnapshot, assist.ActionRestoreEtcd:
 		watch = "list_backups view etcd"
 	case "snapshot_management_cluster":
 		watch = "list_backups view management"
@@ -1274,9 +1285,9 @@ func whenDone(action string) string {
 		watch = "list_templates view builds"
 	case "upgrade_appliance":
 		watch = "get_appliance view upgrades"
-	case "create_cluster", "upgrade_cluster", "continue_upgrade", "add_nodes", "remove_nodes", "reboot_machine",
-		"replace_machine", "delete_cluster", "recover_control_plane", "change_settings", "change_lossy_settings",
-		"change_trusted_settings":
+	case assist.ActionCreate, assist.ActionUpgrade, assist.ActionContinue, assist.ActionAdd, assist.ActionRemove, "reboot_machine",
+		assist.ActionReplace, assist.ActionDelete, "recover_control_plane", assist.ActionSettings, assist.ActionLossy,
+		assist.ActionTrust:
 		watch = "get_history view runs"
 	default:
 		return "The change is made. Nothing is left to wait for"

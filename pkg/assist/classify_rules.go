@@ -9,27 +9,9 @@ import (
 )
 
 const (
-	actionAdd          = "add_nodes"
-	actionRemove       = "remove_nodes"
-	actionSettings     = "change_settings"
-	actionLossy        = "change_lossy_settings"
-	actionTrust        = "change_trusted_settings"
-	actionUpgrade      = "upgrade_cluster"
-	actionPause        = "pause_or_resume_cluster"
-	actionCreate       = "create_cluster"
-	actionSilence      = "silence_alerts"
-	actionContinue     = "continue_upgrade"
-	actionDefrag       = "defragment_etcd"
-	actionSnapshot     = "take_etcd_snapshot"
-	actionReplace      = "replace_machine"
-	actionDelete       = "delete_cluster"
-	actionDeleteBackup = "delete_backup"
-	actionRestoreEtcd  = "restore_etcd"
-	actionAbandon      = "abandon_deletion"
-	actionRollOut      = "roll_out_template"
-	keyVersion         = "version"
-	keyPaused          = "paused"
-	keyMachine         = "machine"
+	keyVersion = "version"
+	keyPaused  = "paused"
+	keyMachine = "machine"
 )
 
 const registryMirrorsVariable = "registryMirrors"
@@ -71,9 +53,9 @@ func verdict(action string) func(any, any) Change {
 func lossyWhen(lost func(was, is any) bool) rule {
 	return rule{judge: func(was, is any) Change {
 		if lost(was, is) {
-			return Change{Action: actionLossy, Lost: true}
+			return Change{Action: ActionLossy, Lost: true}
 		}
-		return Change{Action: actionSettings}
+		return Change{Action: ActionSettings}
 	}}
 }
 
@@ -81,9 +63,9 @@ func lossyWhen(lost func(was, is any) bool) rule {
 func weakerWhen(weaker func(was, is any) bool) rule {
 	return rule{judge: func(was, is any) Change {
 		if weaker(was, is) {
-			return Change{Action: actionTrust, Weaker: true}
+			return Change{Action: ActionTrust, Weaker: true}
 		}
-		return Change{Action: actionSettings}
+		return Change{Action: ActionSettings}
 	}}
 }
 
@@ -176,14 +158,14 @@ func authenticates(parent, _ map[string]any) bool {
 func always(_, _ map[string]any) bool { return true }
 
 func sends(credential func(parent, variables map[string]any) bool) rule {
-	return rule{judge: verdict(actionTrust), credential: credential}
+	return rule{judge: verdict(ActionTrust), credential: credential}
 }
 
 var (
-	setting = rule{judge: verdict(actionSettings)}
-	trusted = rule{judge: verdict(actionTrust)}
-	secret  = rule{judge: verdict(actionTrust), hidden: true}
-	upgrade = rule{judge: verdict(actionUpgrade)}
+	setting = rule{judge: verdict(ActionSettings)}
+	trusted = rule{judge: verdict(ActionTrust)}
+	secret  = rule{judge: verdict(ActionTrust), hidden: true}
+	upgrade = rule{judge: verdict(ActionUpgrade)}
 )
 
 // rules class every field of every class variable, by the field's path.

@@ -85,56 +85,56 @@ const (
 var (
 	patched = replayed{method: http.MethodPatch, pattern: clusterPattern, body: true}
 	replays = map[string]replayed{
-		"pause_or_resume_cluster":        {method: http.MethodPatch, pattern: clusterPattern, fill: []string{keyPaused}},
-		"add_nodes":                      patched,
-		"create_cluster":                 {method: http.MethodPost, pattern: "/api/clusters", body: true},
-		"create_cluster/spec":            {method: http.MethodPost, pattern: "/api/cluster-specs", body: true},
-		actionRemove:                     patched,
-		"remove_nodes/machine":           {method: http.MethodDelete, pattern: machinePattern},
-		"upgrade_cluster":                {method: http.MethodPatch, pattern: clusterPattern, fill: []string{keyVersion}},
-		"change_settings":                patched,
-		"change_lossy_settings":          patched,
-		"change_trusted_settings":        patched,
-		"cordon_machine":                 {method: http.MethodPut, pattern: machinePattern + "/cordon"},
-		"cordon_machine/undo":            {method: http.MethodDelete, pattern: machinePattern + "/cordon"},
-		actionSilence:                    {method: http.MethodPut, pattern: clusterPattern + "/silence", body: true},
-		"silence_alerts/undo":            {method: http.MethodDelete, pattern: clusterPattern + "/silence"},
-		"silence_alerts/machine":         {method: http.MethodPut, pattern: machinePattern + "/silence", body: true},
-		"silence_alerts/machine/undo":    {method: http.MethodDelete, pattern: machinePattern + "/silence"},
-		actionDefrag:                     {method: http.MethodPost, pattern: clusterPattern + "/etcd-defrag"},
-		"test_notifications":             {method: http.MethodPost, pattern: "/api/notifications/test"},
-		"back_up_cluster":                {method: http.MethodPost, pattern: clusterPattern + "/backups"},
-		actionSnapshot:                   {method: http.MethodPost, pattern: clusterPattern + "/etcd-snapshots"},
-		"snapshot_management_cluster":    {method: http.MethodPost, pattern: "/api/appliance/etcd-backups/snapshots"},
-		"continue_upgrade":               {method: http.MethodDelete, pattern: clusterPattern + "/talos-upgrade-failure"},
-		"continue_upgrade/addon-changes": {method: http.MethodPost, pattern: clusterPattern + "/addon-changes"},
-		"reboot_machine":                 {method: http.MethodPost, pattern: machinePattern + "/reboot"},
-		actionReplace:                    {method: http.MethodPut, pattern: machinePattern + "/replacement"},
-		"replace_machine/undo":           {method: http.MethodDelete, pattern: machinePattern + "/replacement"},
-		actionDelete:                     {method: http.MethodDelete, pattern: clusterPattern, confirm: "name", body: true},
-		actionDeleteBackup:               {method: http.MethodDelete, pattern: clusterPattern + "/backups/{backup}", confirm: "backup"},
-		"delete_backup/removed-snapshots": {
+		ActionPause:                       {method: http.MethodPatch, pattern: clusterPattern, fill: []string{keyPaused}},
+		ActionAdd:                         patched,
+		ActionCreate:                      {method: http.MethodPost, pattern: "/api/clusters", body: true},
+		ActionCreate + "/spec":            {method: http.MethodPost, pattern: "/api/cluster-specs", body: true},
+		ActionRemove:                      patched,
+		ActionRemove + "/machine":         {method: http.MethodDelete, pattern: machinePattern},
+		ActionUpgrade:                     {method: http.MethodPatch, pattern: clusterPattern, fill: []string{keyVersion}},
+		ActionSettings:                    patched,
+		ActionLossy:                       patched,
+		ActionTrust:                       patched,
+		"cordon_machine":                  {method: http.MethodPut, pattern: machinePattern + "/cordon"},
+		"cordon_machine/undo":             {method: http.MethodDelete, pattern: machinePattern + "/cordon"},
+		ActionSilence:                     {method: http.MethodPut, pattern: clusterPattern + "/silence", body: true},
+		ActionSilence + "/undo":           {method: http.MethodDelete, pattern: clusterPattern + "/silence"},
+		ActionSilence + "/machine":        {method: http.MethodPut, pattern: machinePattern + "/silence", body: true},
+		ActionSilence + "/machine/undo":   {method: http.MethodDelete, pattern: machinePattern + "/silence"},
+		ActionDefrag:                      {method: http.MethodPost, pattern: clusterPattern + "/etcd-defrag"},
+		"test_notifications":              {method: http.MethodPost, pattern: "/api/notifications/test"},
+		"back_up_cluster":                 {method: http.MethodPost, pattern: clusterPattern + "/backups"},
+		ActionSnapshot:                    {method: http.MethodPost, pattern: clusterPattern + "/etcd-snapshots"},
+		"snapshot_management_cluster":     {method: http.MethodPost, pattern: "/api/appliance/etcd-backups/snapshots"},
+		ActionContinue:                    {method: http.MethodDelete, pattern: clusterPattern + "/talos-upgrade-failure"},
+		ActionContinue + "/addon-changes": {method: http.MethodPost, pattern: clusterPattern + "/addon-changes"},
+		"reboot_machine":                  {method: http.MethodPost, pattern: machinePattern + "/reboot"},
+		ActionReplace:                     {method: http.MethodPut, pattern: machinePattern + "/replacement"},
+		ActionReplace + "/undo":           {method: http.MethodDelete, pattern: machinePattern + "/replacement"},
+		ActionDelete:                      {method: http.MethodDelete, pattern: clusterPattern, confirm: "name", body: true},
+		ActionDeleteBackup:                {method: http.MethodDelete, pattern: clusterPattern + "/backups/{backup}", confirm: "backup"},
+		ActionDeleteBackup + "/removed-snapshots": {
 			method: http.MethodDelete, pattern: "/api/removed-etcd-snapshots/{namespace}/{name}", confirm: "name",
 		},
 		"restore_backup":              {method: http.MethodPost, pattern: clusterPattern + "/restores", body: true},
-		actionRestoreEtcd:             {method: http.MethodPost, pattern: clusterPattern + "/etcd-restores", confirm: "name", fill: []string{"snapshot"}},
+		ActionRestoreEtcd:             {method: http.MethodPost, pattern: clusterPattern + "/etcd-restores", confirm: "name", fill: []string{"snapshot"}},
 		"recover_control_plane":       {method: http.MethodPost, pattern: clusterPattern + "/control-plane-recovery", confirm: "name", fill: []string{keyMachine}},
 		"forget_machine":              {method: http.MethodPut, pattern: machinePattern + "/forgotten", confirm: keyMachine},
-		actionAbandon:                 {method: http.MethodPost, pattern: clusterPattern + "/abandon-deletion", confirm: "name"},
+		ActionAbandon:                 {method: http.MethodPost, pattern: clusterPattern + "/abandon-deletion", confirm: "name"},
 		"rotate_deploy_key":           {method: http.MethodPost, pattern: clusterPattern + "/gitops/rotate-key"},
 		"set_release_pin":             {method: http.MethodPost, pattern: "/api/release-pins", body: true},
 		"set_release_pin/undo":        {method: http.MethodDelete, pattern: "/api/release-pins/{version}"},
 		"upgrade_appliance":           {method: http.MethodPost, pattern: "/api/appliance/upgrades", fill: []string{keyVersion}},
-		"change_lossy_settings/undo":  {method: http.MethodDelete, pattern: "/api/appliance/etcd-backups"},
+		ActionLossy + "/undo":         {method: http.MethodDelete, pattern: "/api/appliance/etcd-backups"},
 		"set_appliance_upgrades/undo": {method: http.MethodDelete, pattern: "/api/appliance/upgrades/management"},
 		"build_template/refresh":      {method: http.MethodPost, pattern: "/api/templates/refresh"},
 		"set_appliance_upgrades":      {method: http.MethodPut, pattern: "/api/appliance/upgrades/settings", body: true},
 		"change_management_cluster":   {method: http.MethodPost, pattern: "/api/setup", body: true, wrap: "settings"},
 		"build_template":              {method: http.MethodPost, pattern: "/api/templates", body: true},
-		actionRollOut:                 {method: http.MethodPost, pattern: "/api/templates/{vmid}/rollout"},
+		ActionRollOut:                 {method: http.MethodPost, pattern: "/api/templates/{vmid}/rollout"},
 		"delete_template":             {method: http.MethodDelete, pattern: "/api/templates/{vmid}"},
 		"add_appliance_backup":        {method: http.MethodPost, pattern: "/api/appliance/backup-job"},
-		"continue_upgrade/accept": {
+		ActionContinue + "/accept": {
 			method: http.MethodPost, pattern: clusterPattern + "/upgrade-checks/accept", query: keyVersion,
 		},
 		"set_appliance_upgrades/management":       {method: http.MethodPut, pattern: "/api/appliance/upgrades/management", body: true},
@@ -206,19 +206,19 @@ func decodeOne(raw json.RawMessage, into any) error {
 
 func (a *Args) variant(action string) string {
 	key := action
-	if action == actionSilence && a.Machine != "" || action == actionRemove && a.Machine != "" {
+	if action == ActionSilence && a.Machine != "" || action == ActionRemove && a.Machine != "" {
 		key += "/machine"
 	}
 	if action == ActionCredential && a.Cluster == "" && a.Namespace == "" {
 		key += "/appliance"
 	}
-	if a.Undo && action != actionPause {
+	if a.Undo && action != ActionPause {
 		key += "/undo"
 	}
 	if a.Step != "" {
 		key += "/" + a.Step
 	}
-	if action == "create_cluster" && a.fromSpec() {
+	if action == ActionCreate && a.fromSpec() {
 		key += "/spec"
 	}
 	return key
