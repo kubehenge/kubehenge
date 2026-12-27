@@ -120,7 +120,8 @@ extend-ignore-identifiers-re = [
 ]
 
 [type.ts]
-# SVG's colour keyword, the DOM's scrolling option, Playwright's route method and React's attribute.
+# SVG's colour keyword, the DOM's scrolling option, React's input attribute and Playwright's route
+# method.
 extend-ignore-identifiers-re = ["^currentColor$", "^fulfill$", "^autoCapitalize$"]
 extend-ignore-re = [
   "block: \"center\"",
