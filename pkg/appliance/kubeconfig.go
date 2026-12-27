@@ -8,6 +8,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -149,21 +150,36 @@ func requestInterfaceToken(ctx context.Context, kube kubernetes.Interface) (stri
 // whole, so client-go never reads half of one. A token the cluster refuses is replaced with the
 // admin credential from the state. Nothing happens while there is no management cluster.
 func (a *Appliance) RenewInterfaceToken(ctx context.Context) {
+	var token, talos changedError
 	for {
 		delay := interfaceTokenCheckEvery
-		if err := a.renewTokenWhenDue(ctx, time.Now(), nil); err != nil {
-			a.Log.Error("renewing the interface's token for the management cluster", "error", err)
+		err := a.renewTokenWhenDue(ctx, time.Now(), nil)
+		if err != nil {
 			delay = interfaceTokenRetry
 		}
-		if err := a.renewEtcdBackupWhenDue(ctx, time.Now()); err != nil {
-			a.Log.Error("renewing the etcd backups' talosconfig", "error", err)
-		}
+		token.log(ctx, a.Log, "renewing the interface's token for the management cluster", err)
+		talos.log(ctx, a.Log, "renewing the etcd backups' talosconfig", a.renewEtcdBackupWhenDue(ctx, time.Now()))
 		select {
 		case <-ctx.Done():
 			return
 		case <-time.After(delay):
 		}
 	}
+}
+
+// changedError logs what a retried step fails with as an error once, and again when it changes.
+type changedError string
+
+func (c *changedError) log(ctx context.Context, log *slog.Logger, msg string, err error) {
+	if err == nil {
+		*c = ""
+		return
+	}
+	level := slog.LevelDebug
+	if got := changedError(err.Error()); got != *c {
+		*c, level = got, slog.LevelError
+	}
+	log.Log(ctx, level, msg, "error", err)
 }
 
 // interfaceClient is a client for the management cluster that acts as the interface, from its

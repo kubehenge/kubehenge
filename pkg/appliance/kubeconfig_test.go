@@ -193,7 +193,7 @@ func TestTokenRenewalRetriesEveryMinute(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		var log bytes.Buffer
-		a := &Appliance{Dir: t.TempDir(), Log: slog.New(slog.NewTextHandler(&log, nil))}
+		a := &Appliance{Dir: t.TempDir(), Log: slog.New(slog.NewTextHandler(&log, &slog.HandlerOptions{Level: slog.LevelDebug}))}
 		if err := WriteFileAtomic(a.KubeconfigPath(), []byte("not a kubeconfig")); err != nil {
 			t.Fatal(err)
 		}
@@ -208,6 +208,9 @@ func TestTokenRenewalRetriesEveryMinute(t *testing.T) {
 		<-done
 		if got := strings.Count(log.String(), "renewing the interface's token"); got != 11 {
 			t.Errorf("%d attempts in ten minutes, want 11", got)
+		}
+		if got := strings.Count(log.String(), "level=ERROR"); got != 1 {
+			t.Errorf("the same failure is an error %d times", got)
 		}
 	})
 }
