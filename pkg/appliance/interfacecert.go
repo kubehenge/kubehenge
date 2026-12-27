@@ -3,8 +3,9 @@ package appliance
 import "github.com/kubehenge/kubehenge/pkg/certfiles"
 
 const (
-	// InterfaceCertificateFile and the two paths are certfiles', which the MCP bridge reads too.
+	// InterfaceCertificateFile is certfiles', which the MCP bridge reads too.
 	InterfaceCertificateFile = certfiles.InterfaceCertificateFile
+	// InterfaceCertificatePath is InterfaceCertificateFile in the appliance's directory.
 	InterfaceCertificatePath = certfiles.InterfaceCertificatePath
 	// ACMEFilePrefix starts the name of each file in the appliance's directory that holds the
 	// interface's ACME setting, progress and account. Whoever puts a certificate in place that ACME

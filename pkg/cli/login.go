@@ -26,7 +26,6 @@ import (
 )
 
 const (
-	interfaceTimeout = mcpbridge.Timeout
 	// replacedLoginTimeout bounds the ending of the login a new one replaces.
 	replacedLoginTimeout = 10 * time.Second
 	maxInterfaceAnswer   = mcpbridge.MaxAnswer
@@ -51,7 +50,6 @@ type (
 var (
 	loginPath        = mcpbridge.Path
 	readLogin        = mcpbridge.Read
-	whileHeld        = mcpbridge.WhileHeld
 	trustIn          = mcpbridge.TrustIn
 	firstCertificate = mcpbridge.FirstCertificate
 	interfaceURL     = mcpbridge.InterfaceURL
@@ -435,7 +433,7 @@ you alone. It holds the session or the token. Set ` + loginFileEnv + ` to keep i
 			_ = endSession(ctx, unused)
 			cancel()
 			if saveErr != nil {
-				return saveErr
+				return saveErr //nolint:wrapcheck // Save says what failed, as the command shows it
 			}
 			return say(cmd, "Signed in to "+l.URL+signedInAs(user, l.Token))
 		},

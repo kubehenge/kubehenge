@@ -95,6 +95,7 @@ func (o *mcpOptions) bridge(cmd *cobra.Command, args []string) (*mcpBridge, erro
 	return b, nil
 }
 
+// NewCommand is the mcp command, of the command line and of the bundle's program.
 func NewCommand() *cobra.Command {
 	var keyFile string
 	var o mcpOptions
