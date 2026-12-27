@@ -66,6 +66,13 @@ const card = (title = "Remove nodes"): Promise<HTMLElement> =>
 
 const named = (shown: HTMLElement, name: string): HTMLElement => within(shown).getByRole("button", { name });
 
+async function secretField(name: string, action: string, label: string) {
+  const asking = request({ action, secrets: [name] });
+  const { calls, user } = open([asking], deciding(approve, request({ state: "done" }), asking));
+  const field = within(await screen.findByRole("article")).getByLabelText(label);
+  return { calls, field, send: () => user.type(field, "{Enter}") };
+}
+
 describe("the approvals page", () => {
   it("says when nothing is there", async () => {
     open([]);
@@ -259,19 +266,24 @@ describe("the approvals page", () => {
   });
 
   it.each([
-    ["passphrase", "apply_settings", "State passphrase", false],
-    ["proxy.password", "apply_settings", "Proxy password", true],
-    ["backup.accessKeyID", "create_cluster", "Access key ID", true],
-    ["backup.secretAccessKey", "create_cluster", "Secret access key", true],
-    ["backup.accessKeyID", "change_backups", "Access key ID", false],
-  ])("asks for %s of %s, optional only where it may stay empty", async (name, action, label, optional) => {
-    const asking = request({ action, secrets: [name] });
-    const { calls, user } = open([asking], deciding(approve, request({ state: "done" }), asking));
-    const asked = await screen.findByRole("article");
-    const field = within(asked).getByLabelText(label);
-    expect(field).toHaveAccessibleDescription(optional ? "Optional" : expect.not.stringContaining("Optional"));
-    await user.type(field, "{Enter}");
-    expect(reads(calls, approve)).toBe(optional ? 1 : 0);
+    ["proxy.password", "apply_settings", "Proxy password"],
+    ["backup.accessKeyID", "create_cluster", "Access key ID"],
+    ["backup.secretAccessKey", "create_cluster", "Secret access key"],
+  ])("lets %s of %s stay empty and says optional", async (name, action, label) => {
+    const { calls, field, send } = await secretField(name, action, label);
+    expect(field).toHaveAccessibleDescription("Optional");
+    await send();
+    await waitFor(() => expect(reads(calls, approve)).toBe(1));
+  });
+
+  it.each([
+    ["passphrase", "apply_settings", "State passphrase"],
+    ["backup.accessKeyID", "change_backups", "Access key ID"],
+  ])("waits for %s of %s", async (name, action, label) => {
+    const { calls, field, send } = await secretField(name, action, label);
+    expect(field).not.toHaveAccessibleDescription("Optional");
+    await send();
+    expect(reads(calls, approve)).toBe(0);
   });
 
   it("wants both backup keys once one is typed", async () => {
