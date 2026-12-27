@@ -1,6 +1,6 @@
 import { Fragment, type JSX } from "react";
 
-import { fieldWord, grouped, refsWord, valueWord } from "./request-words";
+import { credentialWord, fieldWord, grouped, refsWord, valueWord } from "./request-words";
 import type { AssistantRequest, Input, Preview, Thing } from "./requests-api";
 import type { ClusterRef } from "./types";
 import { BreakableText, filled, Status } from "./ui";
@@ -120,6 +120,7 @@ export function RequestPreview({ q, clusters }: { q: AssistantRequest; clusters:
   const warnings = preview.warnings ?? [];
   const stops = warnings.filter((w) => w.stops === true);
   const notes = warnings.filter((w) => w.stops !== true);
+  const changeWord = q.action === "change_credential" ? credentialWord : fieldWord;
   const to = q.action === "upgrade_cluster" ? preview.changes?.find((c) => c.name === "version")?.new : undefined;
   const lines = notes.map((w) => (
     <p key={`${w.code} ${w.text}`}>
@@ -150,7 +151,7 @@ export function RequestPreview({ q, clusters }: { q: AssistantRequest; clusters:
             const headed = filled(to) && c.new === to && filled(c.old);
             return (
               <Fragment key={c.name}>
-                <dt>{headed ? "Now on" : fieldWord(c.name)}</dt>
+                <dt>{headed ? "Now on" : changeWord(c.name)}</dt>
                 <dd>
                   <BreakableText text={headed ? (c.old ?? "") : said(c)} />
                 </dd>

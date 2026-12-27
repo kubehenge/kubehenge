@@ -30,6 +30,7 @@ import {
   type Switches,
 } from "./assistants-api";
 import { GateButton, Submit } from "./blocked";
+import { bundleAddress, releaseAddress } from "./client-download";
 import {
   Copy,
   Dialog,
@@ -45,17 +46,12 @@ import {
   Status,
 } from "./ui";
 
-const releases = "https://github.com/kubehenge/kubehenge/releases";
-
-// A development build has no release of its own.
-const releaseOf = (version: string): string => `${releases}/${version === "dev" ? "latest" : `tag/v${version}`}`;
-
 // The text the person pastes to their assistant, which runs it.
 const promptFor = ({ address, version, fingerprint }: Listing): string => {
   const pin = fingerprint === undefined ? "" : ` --fingerprint ${fingerprint}`;
   return [
     `Connect yourself to Kubehenge at ${address}.`,
-    `Download kubehenge-cli${version === "dev" ? "" : ` ${version}`} for this computer from ${releaseOf(version)} and check it against the release's checksums.`,
+    `Download kubehenge-cli${version === "dev" ? "" : ` ${version}`} for this computer from ${releaseAddress(version)} and check it against the release's checksums.`,
     `Run \`kubehenge mcp connect ${address}${pin} --client "<this assistant app>"\`.`,
     "A browser page opens where I sign in and press Connect.",
     `Then add \`kubehenge mcp ${address} --client "<this assistant app>"\` as an MCP server named kubehenge for all my projects.`,
@@ -510,13 +506,19 @@ function Connect({
           <dl className="summary">
             <dt>Desktop app</dt>
             <dd>
-              <a href={releaseOf(list.version)} target="_blank" rel="noreferrer">
+              <a href={bundleAddress(list.version)} target="_blank" rel="noreferrer">
                 Download the Claude Desktop bundle
               </a>
               <span className="muted">
                 {" "}
                 It asks for <code>{list.address}</code>
               </span>
+            </dd>
+            <dt>Command line</dt>
+            <dd>
+              <a href={releaseAddress(list.version)} target="_blank" rel="noreferrer">
+                Download kubehenge-cli
+              </a>
             </dd>
             <dt>Web assistant</dt>
             {list.privateCA ? (

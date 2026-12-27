@@ -2,6 +2,7 @@ import { useRef, useState, type JSX } from "react";
 
 import { adminPath } from "./admin-views";
 import { api } from "./api";
+import { changesSinceLost } from "./consequences";
 import { Link } from "./router";
 import type { EtcdSnapshot, ManagementBackups, StaleState } from "./types";
 import {
@@ -400,8 +401,7 @@ export function RecoverDialog({ onClose }: { onClose: () => void }): JSX.Element
       }
     >
       <p className="warning">
-        Applies the management cluster and restores etcd from the newest snapshot. Changes to clusters since then are
-        lost.
+        Applies the management cluster and restores etcd from the newest snapshot. {changesSinceLost}
       </p>
       {ask && <Field label="State passphrase">{password(passphrase, setPassphrase)}</Field>}
       {replacementNodes(nodes, setNodes)}

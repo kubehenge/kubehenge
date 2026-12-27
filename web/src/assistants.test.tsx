@@ -168,7 +168,14 @@ describe("connecting an assistant", () => {
       expect(screen.queryAllByText("https://kubehenge.example/mcp")).toHaveLength(shown);
       expect(screen.queryAllByText("Needs a public certificate and address")).toHaveLength(1 - shown);
       const bundle = screen.getByRole("link", { name: "Download the Claude Desktop bundle" });
-      expect(bundle).toHaveAttribute("href", "https://github.com/kubehenge/kubehenge/releases/tag/v0.9.0");
+      expect(bundle).toHaveAttribute(
+        "href",
+        "https://github.com/kubehenge/kubehenge/releases/download/v0.9.0/kubehenge-cli_0.9.0_all.mcpb",
+      );
+      expect(screen.getByRole("link", { name: "Download kubehenge-cli" })).toHaveAttribute(
+        "href",
+        "https://github.com/kubehenge/kubehenge/releases/tag/v0.9.0",
+      );
       expect(bundle.closest("dd")).toHaveTextContent("It asks for https://kubehenge.example");
     },
   );

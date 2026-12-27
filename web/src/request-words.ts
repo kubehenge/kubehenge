@@ -17,6 +17,8 @@ const actions: Record<string, [string, string?]> = {
   back_up_cluster: ["Back up now", "Back up {cluster}"],
   build_template: ["Build template"],
   change_access: ["Change access"],
+  change_certificate: ["Replace certificate", "Replace the appliance's certificate"],
+  change_credential: ["Change credential"],
   change_lossy_settings: ["Change settings", "Change settings of {cluster}"],
   change_management_cluster: ["Apply change", "Change the management cluster"],
   change_settings: ["Change settings", "Change settings of {cluster}"],
@@ -30,6 +32,8 @@ const actions: Record<string, [string, string?]> = {
   delete_template: ["Delete template"],
   forget_machine: ["Forget machine", "Forget {Machine}"],
   reboot_machine: ["Reboot machine", "Reboot {Machine}"],
+  recover_management_cluster: ["Recover cluster", "Recover the management cluster"],
+  remove_management_cluster: ["Remove cluster", "Remove the management cluster"],
   recover_control_plane: ["Start recovery", "Recover the control plane of {cluster}"],
   remove_nodes: ["Remove nodes", "Remove nodes from {cluster}"],
   replace_machine: ["Replace machine", "Replace {Machine}"],
@@ -49,6 +53,15 @@ const actions: Record<string, [string, string?]> = {
 const changed = (q: AssistantRequest, name: string): string | undefined =>
   q.preview.changes?.find((c) => c.name === name)?.new;
 
+// The words of an action that its preview's one change narrows, by the change's name.
+const narrowed: Partial<Record<string, [string, string]>> = {
+  "change_certificate address": ["Change address", "Change the appliance's address"],
+  "change_management_cluster managed by": ["Take over", "Take over the management cluster"],
+  "change_management_cluster state": ["Import state", "Import state into this appliance"],
+  "set_appliance_upgrades automatic upgrades": ["Turn on", "Turn on automatic upgrades"],
+  "set_appliance_upgrades token": ["Replace token", "Replace the upgrade token"],
+};
+
 function wordsOf(q: AssistantRequest): [string, string?] {
   if (q.action === "cordon_machine" && changed(q, "cordoned") === "false") {
     return ["Uncordon machine", "Uncordon {Machine}"];
@@ -57,7 +70,10 @@ function wordsOf(q: AssistantRequest): [string, string?] {
   if (q.action === "change_management_cluster" && only === "proxmox.token") {
     return ["Change token", "Change the Proxmox VE API token"];
   }
-  return actions[q.action ?? ""] ?? ["Approve"];
+  if (q.action === "change_credential" && changed(q, q.preview.changes?.[0]?.name ?? "") === "removed") {
+    return ["Remove credential", "Remove a credential"];
+  }
+  return narrowed[`${q.action ?? ""} ${only ?? ""}`] ?? actions[q.action ?? ""] ?? ["Approve"];
 }
 
 export const buttonWord = (q: AssistantRequest): string => wordsOf(q)[0];
@@ -104,12 +120,21 @@ export const states: Record<RequestState, { state: "warning" | "progress" | "ok"
 
 const fields: Record<string, string> = {
   "proxmox.token": "Proxmox VE API token",
+  dnsProvider: "DNS provider",
+  keyID: "Key ID",
   tokenId: "API token ID",
   version: "Kubernetes version",
 };
 
 /** fieldWord turns a setting's name in the code, such as backups.schedule, into words. */
 export function fieldWord(name: string): string {
+  // The server writes some names as words, which may hold a version.
+  if (name.includes(" ")) {
+    return name.charAt(0).toUpperCase() + name.slice(1);
+  }
+  if (/^keys\[\d+\]$/u.test(name)) {
+    return "Key";
+  }
   const known = fields[name] ?? fields[name.slice(name.lastIndexOf(".") + 1)];
   if (known !== undefined) {
     return known;
@@ -129,6 +154,9 @@ const perGiB = 1024;
 
 /** valueWord gives a size its unit, which the setting's name in the code carries. */
 export function valueWord(name: string, value: string): string {
+  if (name === "certificate" && value === "appliance-ca") {
+    return "appliance CA";
+  }
   const unit = /(?:Mi|Gi)B$/u.exec(name)?.[0];
   if (unit === undefined || !/^\d+$/u.test(value)) {
     return value;
@@ -151,7 +179,30 @@ export interface SecretWords {
 
 const storage = "From your object storage";
 
+const credentials: Partial<Record<string, string>> = {
+  "acme-eab": "ACME HMAC key",
+  "alerts-email": "Alert mail password",
+  "alerts-slack": "Alert Slack webhook",
+  "alerts-teams": "Alert Teams webhook",
+  "alerts-webhook": "Alert webhook",
+  backup: "Backup key",
+  bgp: "BGP password",
+  dns01: "DNS provider secret",
+  "external-alertmanager": "Alertmanager password",
+  gitops: "Git login",
+  "notify-email": "Notification mail",
+  "notify-ntfy": "ntfy notifications",
+  "notify-webhook": "Notification webhook",
+  "oidc-client": "OIDC client secret",
+  "remote-write": "Remote write password",
+};
+
+/** credentialWord is a credential's purpose in words. A log output's is named by its cluster. */
+export const credentialWord = (purpose: string): string =>
+  credentials[purpose] ?? (purpose.startsWith("log-") ? `Log output ${purpose.slice("log-".length)}` : purpose);
+
 const secrets: Record<string, SecretWords> = {
+  "acme-eab.hmacKey": { label: "ACME HMAC key", hint: "From your certificate authority" },
   "alerts-email.password": { label: "Mail password" },
   "alerts-slack.url": { label: "Slack webhook URL", hint: "From Slack's incoming webhooks" },
   "alerts-teams.url": { label: "Teams webhook URL", hint: "From the Teams channel's workflow" },
@@ -164,14 +215,37 @@ const secrets: Record<string, SecretWords> = {
   "external-alertmanager.secret": { label: "Alertmanager password" },
   "gitops.password": { label: "Git password", hint: "A password or token from your Git server" },
   "gitops.username": { label: "Git user name", plain: true },
+  exportPassphrase: { label: "Export passphrase" },
+  "externalAccountBinding.hmacKey": { label: "ACME HMAC key", hint: "From your certificate authority" },
+  keyPassphrase: { label: "Key passphrase" },
+  newPassphrase: { label: "New state passphrase" },
+  "notify-email.from": { label: "Sender address", plain: true },
+  "notify-email.password": { label: "Mail password" },
+  "notify-email.server": { label: "Mail server", plain: true },
+  "notify-email.to": { label: "Recipient address", plain: true },
+  "notify-email.username": { label: "Mail user name", plain: true },
+  "notify-ntfy.token": { label: "ntfy token" },
+  "notify-ntfy.url": { label: "ntfy topic URL" },
+  "notify-webhook.url": { label: "Webhook URL" },
   "oidc-client.clientSecret": { label: "OIDC client secret", hint: "From your sign-in provider" },
+  privateKey: { label: "Private key" },
   passphrase: { label: "State passphrase" },
   "proxmox.token": { label: "API token secret", hint: "Proxmox VE shows it once, on creation" },
   "proxy.password": { label: "Proxy password" },
   "remote-write.secret": { label: "Remote write password" },
 };
 
-export const secretWords = (name: string): SecretWords => secrets[name] ?? { label: fieldWord(name) };
+// A DNS provider names its own variables, and a log output's login is named by the cluster.
+function otherSecret(name: string): SecretWords {
+  const output = /^log-(?<output>.+)\.(?<key>username|password|token)$/u.exec(name)?.groups;
+  if (output !== undefined) {
+    const key = output["key"] === "username" ? "user name" : output["key"];
+    return { label: `${output["output"] ?? ""} ${key ?? ""}`, plain: output["key"] === "username" };
+  }
+  return { label: name.startsWith("dnsCredentials.") ? name.slice("dnsCredentials.".length) : fieldWord(name) };
+}
+
+export const secretWords = (name: string): SecretWords => secrets[name] ?? otherSecret(name);
 
 const keys = ["backup.accessKeyID", "backup.secretAccessKey"];
 
@@ -196,6 +270,8 @@ export function grouped(things: Thing[], clusters: { namespace: string; name: st
     let shown = name;
     if (kind === "Cluster") {
       shown = clusterWord(name, clusters);
+    } else if (kind === "Credential") {
+      shown = name.replace(/^\S+/u, credentialWord).replace(/(?<= of )\S+$/u, (ref) => clusterWord(ref, clusters));
     } else if (kind === "Setting") {
       shown = fieldWord(name);
     }

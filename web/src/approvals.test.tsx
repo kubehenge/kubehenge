@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import { App } from "./App";
 import { fakeServer, reads, type Route } from "./fake-server";
 import { ApprovalsLink, FleetProvider } from "./fleet";
+import { secretWords } from "./request-words";
 import { followRequest, type AssistantRequest, type RequestState } from "./requests-api";
 
 const signedIn = {
@@ -94,6 +95,85 @@ describe("the approvals page", () => {
     expect(asked).toHaveTextContent("Less room for pods");
     expect(named(asked, "Approve")).toBeEnabled();
     expect(named(asked, "Refuse")).toBeEnabled();
+  });
+
+  it.each<{ what: string; title: string; over: Partial<AssistantRequest>; words: string[] }>([
+    {
+      what: "removing a credential",
+      title: "Remove a credential",
+      over: {
+        action: "change_credential",
+        preview: {
+          touched: [{ kind: "Credential", name: "gitops of default/web" }],
+          changes: [{ name: "gitops", old: "stored", new: "removed" }],
+        },
+      },
+      words: [
+        "Remove a credential",
+        "Git loginstored to removed",
+        "Credential Git login of web",
+        "What uses it stops working.",
+      ],
+    },
+    {
+      what: "replacing the appliance's certificate",
+      title: "Replace the appliance's certificate",
+      over: {
+        action: "change_certificate",
+        clusters: [],
+        preview: { touched: [], changes: [{ name: "certificate", old: "installer", new: "appliance-ca" }] },
+      },
+      words: ["Replace the appliance's certificate", "installer to appliance CA", "Replaces the certificate in use."],
+    },
+    {
+      what: "importing the appliance's state",
+      title: "Import state into this appliance",
+      over: {
+        action: "change_management_cluster",
+        clusters: [],
+        secrets: ["exportPassphrase"],
+        preview: { touched: [], changes: [{ name: "state", new: "imported" }] },
+      },
+      words: ["Import state into this appliance", "Export passphrase", "Loads the exported state into this appliance."],
+    },
+    {
+      what: "removing the management cluster",
+      title: "Remove the management cluster",
+      over: {
+        action: "remove_management_cluster",
+        clusters: [],
+        preview: { touched: [], lost: [{ kind: "Appliance part", name: "management cluster VMs" }] },
+      },
+      words: ["Remove the management cluster", "Deletes the management cluster, templates, pools, users and roles."],
+    },
+    {
+      what: "replacing the upgrade token",
+      title: "Replace the upgrade token",
+      over: {
+        action: "set_appliance_upgrades",
+        clusters: [],
+        preview: { touched: [], changes: [{ name: "token", old: "", new: "new" }] },
+      },
+      words: ["Replace token"],
+    },
+  ])("says what $what does", async ({ title, over, words }) => {
+    open([request(over)]);
+    const shown = await card(title);
+    for (const word of words) {
+      expect(shown).toHaveTextContent(word);
+    }
+  });
+
+  it.each([
+    ["newPassphrase", "New state passphrase"],
+    ["privateKey", "Private key"],
+    ["keyPassphrase", "Key passphrase"],
+    ["externalAccountBinding.hmacKey", "ACME HMAC key"],
+    ["notify-email.server", "Mail server"],
+    ["dnsCredentials.CF_DNS_API_TOKEN", "CF_DNS_API_TOKEN"],
+    ["log-audit.password", "audit password"],
+  ])("labels the secret %s", (name, label) => {
+    expect(secretWords(name).label).toBe(label);
   });
 
   it("says when the assistant gave no reason", async () => {

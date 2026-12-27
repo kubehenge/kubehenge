@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type JSX, type KeyboardEvent, type ReactNo
 
 import { api } from "./api";
 import { Submit } from "./blocked";
+import { credentialDeleted } from "./consequences";
 import type { ClusterRef, StoredCredential } from "./types";
 import { dateOnly, ErrorBox, Field, ReadError, Skeleton, errorMessage, filled, pollIdle, usePoll } from "./ui";
 
@@ -285,7 +286,7 @@ function StoredCredentialField({
       )}
       {values === undefined && confirming && (
         <>
-          <p>Delete this credential? What uses it stops working.</p>
+          <p>Delete this credential? {credentialDeleted}</p>
           <div className="actions">
             <button type="button" onClick={() => setConfirming(false)}>
               Keep
