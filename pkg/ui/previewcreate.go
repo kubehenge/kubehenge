@@ -107,14 +107,18 @@ func (s *Server) previewRequest(ctx context.Context, u user, action string, req 
 			p.change(r.name, "", strings.Join(r.blocks, ", "))
 		}
 	}
-	// The one secret a create takes: the access key of its backup target, where none is stored.
-	var secrets []string
-	if targets, err := provisioner.BackupTargetsInUse(c); err == nil && len(targets) > 0 &&
-		!sharedBackupKeys(ctx, s.currentKube(), []string{c.Namespace})[c.Namespace] {
-		secrets = secretNames("backups.target")
-	}
 	p, no = p.done()
-	return p, secrets, no
+	return p, s.askedSecrets(ctx, c), no
+}
+
+// askedSecrets is the one secret a create takes: the access key of its backup target, where none
+// is stored.
+func (s *Server) askedSecrets(ctx context.Context, c *clusterv1.Cluster) []string {
+	targets, err := provisioner.BackupTargetsInUse(c)
+	if err != nil || len(targets) == 0 || sharedBackupKeys(ctx, s.currentKube(), []string{c.Namespace})[c.Namespace] {
+		return nil
+	}
+	return secretNames("backups.target")
 }
 
 // workers adds a row for each worker pool of a new cluster. A spec may have several.
@@ -196,20 +200,17 @@ func (s *Server) previewSpec(ctx context.Context, u user, action string, body []
 	if no := ask(ctx, nil, func(w http.ResponseWriter, r *http.Request) bool { return !s.refuseCreate(w, r, u) }); no != nil {
 		return nil, nil, no
 	}
-	var plan *specPlan
-	if no := ask(ctx, nil, func(w http.ResponseWriter, r *http.Request) (ok bool) {
-		plan, ok = s.planSpec(w, r, u, &in)
-		return ok
-	}); no != nil {
+	plan, no := s.askedPlan(ctx, u, &in)
+	if no != nil {
 		return nil, nil, no
 	}
 	needsKey := len(plan.lost) > 0 && !in.WithoutSecrets
 	if needsKey {
-		if no := plan.refusal(); no != nil {
-			return nil, nil, no
+		if refused := plan.refusal(); refused != nil {
+			return nil, nil, refused
 		}
 	}
-	restored := plan.restored(in.WithoutSecrets)
+	restored := plan.restored(&in)
 	create := createRequestOf(plan.spec)
 	create.brought = restored
 	p, secrets, no := s.previewRequest(ctx, u, action, &create)
@@ -235,11 +236,22 @@ func (s *Server) previewSpec(ctx context.Context, u user, action string, body []
 	return p, secrets, nil
 }
 
+// askedPlan is planSpec for a preview.
+func (s *Server) askedPlan(ctx context.Context, u user, in *specUpload) (*specPlan, *previewRefusal) {
+	var plan *specPlan
+	no := ask(ctx, nil, func(w http.ResponseWriter, r *http.Request) bool {
+		var ok bool
+		plan, ok = s.planSpec(w, r, u, in)
+		return ok
+	})
+	return plan, no
+}
+
 // restored names the Secrets the create brings: all of them, or without the offline key only those
 // that opened.
-func (p *specPlan) restored(withoutSecrets bool) []string {
+func (p *specPlan) restored(in *specUpload) []string {
 	var names []string
-	if withoutSecrets {
+	if in.WithoutSecrets {
 		for _, sec := range p.restore {
 			names = append(names, sec.Name)
 		}
@@ -302,11 +314,8 @@ func (s *Server) wrongKey(ctx context.Context, u user, q *assist.Request, identi
 		return ""
 	}
 	in.Identity = identity
-	var plan *specPlan
-	if no := ask(ctx, nil, func(w http.ResponseWriter, r *http.Request) (ok bool) {
-		plan, ok = s.planSpec(w, r, u, &in)
-		return ok
-	}); no != nil {
+	plan, no := s.askedPlan(ctx, u, &in)
+	if no != nil {
 		return no.Message
 	}
 	for _, n := range plan.lost {

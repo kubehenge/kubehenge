@@ -203,14 +203,22 @@ func credentialsOf(action string, names []string, values map[string]string) (map
 		}
 		out[purpose][key] = values[name]
 	}
-	for purpose, given := range out {
+	if problem := refusedCredentials(out); problem != "" {
+		return nil, http.StatusUnprocessableEntity, problem
+	}
+	return out, 0, ""
+}
+
+// refusedCredentials is why a purpose does not take the values entered for it.
+func refusedCredentials(entered map[string]map[string]string) string {
+	for purpose, given := range entered {
 		if p, known := provisioner.CredentialPurposeNamed(purpose); known {
 			if _, problem := credentialValues(p, given); problem != "" {
-				return nil, http.StatusUnprocessableEntity, problem
+				return problem
 			}
 		}
 	}
-	return out, 0, ""
+	return ""
 }
 
 // storeSecrets stores what the approver entered, through the interface's own routes, as them.
