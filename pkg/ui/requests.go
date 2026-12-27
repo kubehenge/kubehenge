@@ -43,7 +43,7 @@ const (
 
 var (
 	errNoAssistants = conflict(noAssistants)
-	errNeedsSecret  = errors.New("this needs a secret. Make the change on its own page")
+	errNeedsSecret  = errors.New("leave the secret out and call again: whoever approves enters it on the card")
 )
 
 func (s *Server) requestRoutes(mux router) {
@@ -349,6 +349,7 @@ func (s *Server) perform(ctx context.Context, store *assist.Store, q *assist.Req
 	if err != nil {
 		return assist.Outdated, err.Error(), nil
 	}
+	u.approved = approved
 	due := approved || !q.RunsAt.IsZero()
 	busy := &assist.Later{Why: "the cluster is busy", Keep: true}
 	p, secrets, no := s.previewReplay(ctx, u, q.Action, &rep)
@@ -529,7 +530,7 @@ func (s *Server) previewReplay(ctx context.Context, u user, action string, rep *
 	var no *previewRefusal
 	switch rep.Route {
 	case "POST /api/clusters":
-		p, no = s.previewCreate(ctx, u, action, rep.Body)
+		return s.previewCreate(ctx, u, action, rep.Body)
 	case "PATCH /api/clusters/{namespace}/{name}":
 		return s.previewChangeCluster(ctx, u, key, action, rep.Body)
 	case "DELETE /api/clusters/{namespace}/{name}/machines/{machine}":
@@ -639,7 +640,7 @@ func (s *Server) previewAppliance(ctx context.Context, u user, rep *assist.Repla
 			return s.previewUpgradeSettings(ctx, u, *req)
 		})
 	case "POST /api/setup":
-		p, no = s.previewSetup(ctx, u, rep)
+		return s.previewSetup(ctx, u, rep)
 	case "POST /api/templates":
 		p, no = withSettings(rep.Body, func(req *templateRequest) (*preview, *previewRefusal) {
 			return s.previewBuildTemplate(ctx, u, req)
@@ -668,33 +669,34 @@ func withSettings[T any](body json.RawMessage, then func(*T) (*preview, *preview
 	return then(&req)
 }
 
-// previewSetup previews a change of the management cluster's settings.
-func (s *Server) previewSetup(ctx context.Context, u user, rep *assist.Replay) (*preview, *previewRefusal) {
+// previewSetup previews a change of the management cluster's settings and names its secrets.
+func (s *Server) previewSetup(ctx context.Context, u user, rep *assist.Replay) (*preview, []string, *previewRefusal) {
 	var req struct {
 		Settings appliance.Settings `json:"settings"`
 	}
 	if no := readSettings(rep.Body, &req); no != nil {
-		return nil, no
+		return nil, nil, no
 	}
-	if no := holdsSecret(&req.Settings); no != nil {
-		return nil, no
+	proxy := req.Settings.Proxy
+	if proxy != nil && proxy.Password != "" {
+		return nil, nil, &previewRefusal{Status: http.StatusUnprocessableEntity, Message: errNeedsSecret.Error()}
 	}
 	if s.Appliance != nil {
 		rep.Stamp = s.Appliance.SettingsStamp()
 	}
-	return s.previewManagementChange(ctx, u, &req.Settings)
-}
-
-// holdsSecret refuses settings that carry a secret, which no tool takes.
-func holdsSecret(settings *appliance.Settings) *previewRefusal {
-	given, err := json.Marshal(settings)
-	if err == nil {
-		var shown []byte
-		if shown, err = json.Marshal(settings.Redacted()); err == nil && bytes.Equal(given, shown) {
-			return nil
-		}
+	p, no := s.previewManagementChange(ctx, u, &req.Settings)
+	if no != nil {
+		return nil, nil, no
 	}
-	return &previewRefusal{Status: http.StatusUnprocessableEntity, Message: errNeedsSecret.Error()}
+	var secrets []string
+	if s.Appliance.PassphraseNeeded() {
+		secrets = append(secrets, cardPassphrase)
+	}
+	// The checks filled in the saved password of an unchanged user.
+	if proxy != nil && proxy.User != "" && proxy.Password == "" {
+		secrets = append(secrets, cardProxyLogin)
+	}
+	return p, secrets, nil
 }
 
 // classified adds what a cluster's change does, all of it of one action, and names the secrets it
@@ -824,6 +826,9 @@ func (s *Server) cannotApprove(ctx context.Context, u user, q *assist.Request) s
 	rep, err := replayOfRequest(q)
 	if err != nil {
 		return ""
+	}
+	if q.Action == assist.ActionChangeAccess {
+		return s.accessRefusal(ctx, u, q.Person, &rep)
 	}
 	if _, _, no := s.previewReplay(ctx, u, q.Action, &rep); no != nil && no.Status == http.StatusForbidden {
 		return no.Message
@@ -994,11 +999,11 @@ func (s *Server) approveRequest(w http.ResponseWriter, r *http.Request, u user) 
 			writeError(w, http.StatusForbidden, why+". It waits for someone who may approve it")
 			return
 		}
-		if _, status, problem := credentialsOf(q.Secrets, req.Secrets); problem != "" {
+		if _, status, problem := credentialsOf(q.Action, q.Secrets, req.Secrets); problem != "" {
 			writeError(w, status, problem)
 			return
 		}
-		if q.Action == assist.ActionChangeAccess && !s.approvesAccess(w, r, u, &q) || !s.tick(w, r, u, store, &q, req.Answers) {
+		if !s.tick(w, r, u, store, &q, req.Answers) {
 			return
 		}
 		s.approve(w, r, u, store, q.ID, req.Note, req.Secrets)

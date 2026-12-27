@@ -766,6 +766,8 @@ type user struct {
 	// namespaces are those the interface creates and changes clusters in, for handlers behind
 	// managed.
 	namespaces managedNamespaces
+	// approved marks the run of a request a person approved, whichever way they signed in.
+	approved bool
 }
 
 // versionHeader carries the running release on answers to signed-in users.

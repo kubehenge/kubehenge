@@ -212,10 +212,9 @@ func (s *Store) load(ctx context.Context) error {
 	return nil
 }
 
-// Resumes says whether an approval holds over a restart. The assistant's person approved it, so
-// their token carries it on, and it needs no secret or browser sign-in.
+// Resumes says whether an approval holds over a restart. Secrets are never stored.
 func (r *Request) Resumes() bool {
-	return r.By != "" && r.By == r.Person && len(r.Secrets) == 0 && r.Action != ActionChangeAccess
+	return r.By != "" && len(r.Secrets) == 0
 }
 
 // runsStored says whether next starts a change that was stored as waiting.

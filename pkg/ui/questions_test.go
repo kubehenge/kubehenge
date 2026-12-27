@@ -14,7 +14,13 @@ import (
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	corev1 "k8s.io/api/core/v1"
+	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
+
+	"github.com/kubehenge/kubehenge/pkg/appliance"
 	"github.com/kubehenge/kubehenge/pkg/assist"
+	"github.com/kubehenge/kubehenge/pkg/provisioner"
+	"github.com/kubehenge/kubehenge/pkg/templates"
 )
 
 // question is what the call is answered with in place of a request.
@@ -156,7 +162,7 @@ func TestAnApprovedDeletionTakesOneBackupAcrossARestart(t *testing.T) {
 	t.Parallel()
 	a, q := approved(t)
 	a.restart(t)
-	a.server.approvers.Clear()
+	a.signedOut()
 	a.completeBackup(t)
 	a.later(t, brakeEvery)
 	if a.state(t, q.ID) != assist.Done || !a.deleted(t) {
@@ -169,13 +175,35 @@ func TestAnApprovalIsAskedAgainWhenTheTokenLacksTheRights(t *testing.T) {
 	t.Parallel()
 	a, q := approved(t)
 	a.restart(t)
-	a.server.approvers.Clear()
+	a.signedOut()
 	a.accounts.tokenGrants = map[string]map[string][]string{"admin@pve!assistant": {"/": {"VM.Audit"}}}
 	a.completeBackup(t)
 	a.later(t, brakeEvery)
 	a.waits(t, q.ID, "approve again")
 	if a.deleted(t) {
 		t.Fatal("it ran without the rights")
+	}
+}
+
+// signedOut forgets who approved, and every session, as an upgrade of the interface does.
+func (a *asking) signedOut() {
+	a.server.approvers.Clear()
+	a.server.sessions.mu.Lock()
+	defer a.server.sessions.mu.Unlock()
+	clear(a.server.sessions.byID)
+}
+
+func TestAnApprovalGoesOnWithTheApproversSessionAfterARestart(t *testing.T) {
+	t.Parallel()
+	a, q := approved(t)
+	a.restart(t)
+	a.server.approvers.Clear()
+	a.accounts.tokenGrants = map[string]map[string][]string{"admin@pve!assistant": {"/": {"VM.Audit"}}}
+	a.completeBackup(t)
+	a.later(t, brakeEvery)
+	if a.state(t, q.ID) != assist.Done || !a.deleted(t) {
+		got, err := a.server.grants.Request(t.Context(), q.ID)
+		t.Fatal(got.State, got.Held, got.Outcome, err)
 	}
 }
 
@@ -265,11 +293,7 @@ func TestARightIsChangedOnAPersonsApproval(t *testing.T) {
 		t.Fatalf("%+v", q)
 	}
 	token := &browser{h: a.harness, token: "admin@pve!ci=secret"} //nolint:gosec // the fake accounts' own
-	expect(t, token.do("POST", approvePath(q.ID), `{}`), http.StatusForbidden)
-	if a.state(t, q.ID) != assist.Waiting {
-		t.Fatal(a.state(t, q.ID))
-	}
-	expect(t, a.admin.do("POST", approvePath(q.ID), `{}`), http.StatusOK)
+	expect(t, token.do("POST", approvePath(q.ID), `{}`), http.StatusOK)
 	if next := a.ask(t, deleteClusterAction, a.deleteArgs("none")); next.State != assist.Waiting {
 		t.Fatalf("%+v", next)
 	}
@@ -279,6 +303,9 @@ func TestANewAPITokenIsShownOnce(t *testing.T) {
 	t.Parallel()
 	a := newAsking(t, assist.Allowed)
 	q := a.ask(t, assist.ActionChangeAccess, access(t, &assist.Access{APIToken: &assist.TokenOrder{Create: "ci"}}))
+	// Proxmox VE makes no token for a token.
+	token := &browser{h: a.harness, token: "admin@pve!ci=secret"} //nolint:gosec // the fake accounts' own
+	expect(t, token.do("POST", approvePath(q.ID), `{}`), http.StatusForbidden)
 	rec := a.admin.do("POST", approvePath(q.ID), `{}`)
 	expect(t, rec, http.StatusOK)
 	var view requestView
@@ -326,5 +353,115 @@ func TestSecretsAreEnteredOnTheCardAndNotKept(t *testing.T) {
 	stored, err := json.Marshal(got)
 	if err != nil || strings.Contains(string(stored), "hushhush") || strings.Contains(rec.Body.String(), "hushhush") {
 		t.Fatal("the secret is kept", err)
+	}
+}
+
+func TestTheManagementClustersSecretsAreTakenOnTheCard(t *testing.T) {
+	t.Parallel()
+	a := newAsking(t, assist.Approval, "change_management_cluster")
+	m := withManagementCluster(t, a.harness)
+	requireStatePassphrase(t, m)
+	settings := m.SavedSettings()
+	settings.DNSServers = []string{"192.0.2.2"}
+	settings.Proxy = &appliance.Proxy{URL: "http://192.0.2.3:3128", User: "kubehenge"}
+	args := &assist.Args{Body: marshalled(t, settings)}
+	q := a.ask(t, "change_management_cluster", args)
+	if !slices.Equal(q.Secrets, []string{cardPassphrase, cardProxyLogin}) {
+		t.Fatalf("%+v", q)
+	}
+	expect(t, a.admin.do("POST", approvePath(q.ID), `{}`), http.StatusConflict)
+	rec := a.admin.do("POST", approvePath(q.ID), `{"secrets":{"passphrase":"`+statePassphrase+`","proxy.password":"hushhush"}}`)
+	expect(t, rec, http.StatusOK)
+	got, err := a.server.grants.Request(t.Context(), q.ID)
+	stored, merr := json.Marshal(got)
+	if err != nil || merr != nil || got.State != assist.Done || strings.Contains(string(stored), "hushhush") {
+		t.Fatal(got.State, got.Outcome, got.Held, err, merr)
+	}
+
+	settings.Proxy.Password = "hushhush"
+	_, err = a.server.AskChange(t.Context(), a.grant.ID, "change_management_cluster", &assist.Args{Body: marshalled(t, settings)}, "")
+	if err == nil || err.Error() != errNeedsSecret.Error() {
+		t.Fatal(err)
+	}
+}
+
+func TestANewClustersBackupKeyIsTakenOnTheCard(t *testing.T) {
+	t.Parallel()
+	a := newAsking(t, assist.Allowed, createClusterAction)
+	class := &clusterv1.ClusterClass{}
+	if err := a.kube.Get(t.Context(), client.ObjectKey{Namespace: a.server.ClassNamespace, Name: "kubehenge-rke2"}, class); err != nil {
+		t.Fatal(err)
+	}
+	class.Spec.Variables = append(class.Spec.Variables, clusterv1.ClusterClassVariable{Name: "backups", Schema: clusterv1.VariableSchema{OpenAPIV3Schema: clusterv1.JSONSchemaProps{
+		Type:       "object",
+		Properties: map[string]clusterv1.JSONSchemaProps{"enabled": {Type: "boolean"}, "target": {Type: "string"}},
+	}}})
+	class.Annotations[provisioner.BackupTargetsAnnotation] = `[{"name":"offsite","url":"https://s3.example","bucket":"b","region":"r"}]`
+	if err := a.kube.Update(t.Context(), class); err != nil {
+		t.Fatal(err)
+	}
+	body := strings.Replace(createBody, `"variables":{`, `"variables":{"backups":{"enabled":true,"target":"offsite"},`, 1)
+	q := a.ask(t, createClusterAction, &assist.Args{Body: json.RawMessage(body)})
+	if !slices.Equal(q.Secrets, []string{"backup.accessKeyID", "backup.secretAccessKey"}) {
+		t.Fatalf("%+v", q)
+	}
+	expect(t, a.admin.do("POST", approvePath(q.ID), `{"secrets":{"backup.accessKeyID":"AKIA","backup.secretAccessKey":"hushhush"}}`), http.StatusOK)
+	got, err := a.server.grants.Request(t.Context(), q.ID)
+	if err != nil || got.State != assist.Done {
+		t.Fatal(got.State, got.Outcome, got.Held, err)
+	}
+	key := &corev1.Secret{}
+	name := client.ObjectKey{Namespace: "default", Name: provisioner.CredentialName("web", "backup")}
+	if err := a.kube.Get(t.Context(), name, key); err != nil || string(key.Data["secretAccessKey"]) != "hushhush" {
+		t.Fatal(err, key.Data)
+	}
+}
+
+func TestANewClusterAsksEachTie(t *testing.T) {
+	t.Parallel()
+	a := newAsking(t, assist.Approval, createClusterAction)
+	without := func(parts ...string) *assist.Args {
+		body := createBody
+		for _, part := range parts {
+			body = strings.Replace(body, part, "", 1)
+		}
+		return &assist.Args{Body: json.RawMessage(body)}
+	}
+	if got := a.question(t, createClusterAction, without(`"storage":"local-lvm",`), "variables.storage"); !slices.Equal(got, []string{"local-lvm", "tank"}) {
+		t.Fatal(got)
+	}
+	if got := a.question(t, createClusterAction, without(`"bridge":"vmbr0",`), "variables.network.bridge"); len(got) < 2 {
+		t.Fatal(got)
+	}
+	// The one distribution there is goes unasked.
+	a.ask(t, createClusterAction, without(`"class":"kubehenge-rke2",`))
+
+	class := &clusterv1.ClusterClass{}
+	if err := a.kube.Get(t.Context(), client.ObjectKey{Namespace: a.server.ClassNamespace, Name: "kubehenge-rke2"}, class); err != nil {
+		t.Fatal(err)
+	}
+	required := true
+	class.Spec.Variables = append(class.Spec.Variables, clusterv1.ClusterClassVariable{
+		Name: "cni", Required: &required, Schema: clusterv1.VariableSchema{OpenAPIV3Schema: clusterv1.JSONSchemaProps{
+			Type: "string", Enum: []apiextensionsv1.JSON{{Raw: []byte(`"cilium"`)}, {Raw: []byte(`"calico"`)}},
+		}},
+	})
+	if err := a.kube.Update(t.Context(), class); err != nil {
+		t.Fatal(err)
+	}
+	if got := a.question(t, createClusterAction, without(), "variables.cni"); !slices.Equal(got, []string{"cilium", "calico"}) {
+		t.Fatal(got)
+	}
+
+	talos := talosClass("v1.14.4", "v1.13.12")
+	talos.Namespace = a.server.ClassNamespace
+	if err := a.kube.Create(t.Context(), talos); err != nil {
+		t.Fatal(err)
+	}
+	body := strings.Replace(createBody, `"kubehenge-rke2"`, `"kubehenge-talos"`, 1)
+	body = strings.Replace(body, "v1.36.5+rke2r1", templates.TalosDefaultKubernetes, 1)
+	got := a.question(t, createClusterAction, &assist.Args{Body: json.RawMessage(body)}, "variables."+provisioner.TalosVersionVariable)
+	if !slices.Equal(got, []string{"v1.14.4", "v1.13.12"}) {
+		t.Fatal(got)
 	}
 }
