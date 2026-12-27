@@ -100,7 +100,7 @@ export const buttonWord = (q: AssistantRequest): string => wordsOf(q)[0];
 /** delayedWords are a delayed request's run button, its cancel button and what its countdown says. */
 export const delayedWords = (q: AssistantRequest): [string, string, string] =>
   q.action === "delete_cluster"
-    ? ["Delete now", "Cancel deletion", "Deletes itself in"]
+    ? ["Delete now", "Cancel deletion", "Will be deleted in"]
     : [`${buttonWord(q)} now`, "Cancel", "Runs in"];
 
 export function headline(q: AssistantRequest, clusters: ClusterRef[]): string {
@@ -128,7 +128,7 @@ export const upgradeRisk = (q: AssistantRequest): boolean =>
 
 /** asker says who asks while the request is open, and for whom it was once it is not. */
 export const asker = (q: AssistantRequest): string =>
-  ` ${toDecide(q) ? "asks for" : "for"} ${q.person}, ${age(q.created)} ago`;
+  ` ${toDecide(q) && q.state !== "delayed" ? "asks for" : "for"} ${q.person}, ${age(q.created)} ago`;
 
 export const states: Record<RequestState, { state: "warning" | "progress" | "ok" | "error" | "idle"; text: string }> = {
   waiting: { state: "warning", text: "Waiting" },
@@ -175,6 +175,12 @@ export const started = (q: AssistantRequest): boolean =>
 export function standingOf(q: AssistantRequest): (typeof states)[RequestState] {
   if (approved(q)) {
     return { state: "progress", text: "Approved" };
+  }
+  if (q.loses === true && q.state === "refused") {
+    return states.cancelled;
+  }
+  if (q.loses === true && q.state === "done" && !filled(q.by)) {
+    return { state: "ok", text: "Ran after 15 minutes, not cancelled" };
   }
   return started(q) ? { state: "ok", text: "Started" } : states[q.state];
 }

@@ -43,7 +43,7 @@ const deleting: Cluster = {
 const signedIn = { "GET /api/session": { body: { user: "dev@pve", csrf: "c", canTrust: true } } };
 
 describe("a cluster waiting to be deleted", () => {
-  it("counts down on its own page and links to the cancellation", async () => {
+  it("counts down on its own page and cancels with one click", async () => {
     window.history.replaceState(null, "", "/clusters/clusters/web");
     const { deletedAt: _, deletion: __, ...rest } = deleting;
     const delayed = {
@@ -54,17 +54,19 @@ describe("a cluster waiting to be deleted", () => {
       runsAt: new Date(Date.now() + 600_000).toISOString(),
       preview: {},
     };
-    fakeServer({
+    const calls = fakeServer({
       ...signedIn,
       "GET /api/clusters/clusters/web": { body: { ...rest, deleting: false, conditions: [], phase: "Provisioned" } },
       "GET /api/assistants/requests": { body: { requests: [delayed] } },
+      "POST /api/assistants/requests/r1/refuse": { body: { ...delayed, state: "refused" } },
     });
+    const user = userEvent.setup({ delay: null });
     render(<App />);
-    await expect(screen.findByRole("link", { name: "Cancel deletion" })).resolves.toHaveAttribute(
-      "href",
-      "/approvals/r1",
-    );
-    expect(screen.getByText(/^Deletes itself in (?:10:00|9:\d\d)$/u)).toBeInTheDocument();
+    const cancel = await screen.findByRole("button", { name: "Cancel deletion" });
+    expect(screen.getByText(/^Will be deleted in (?:10:00|9:\d\d) unless you cancel$/u)).toBeInTheDocument();
+    await user.click(cancel);
+    await expect(screen.findByText("Deletion cancelled")).resolves.toBeInTheDocument();
+    expect(calls.map((c) => c.key)).toContain("POST /api/assistants/requests/r1/refuse");
   });
 });
 

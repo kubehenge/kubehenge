@@ -27,15 +27,22 @@ import { clusterDeleted } from "./consequences";
 import { Deleting } from "./Deletion";
 import { EtcdSizeView } from "./EtcdSize";
 import { EtcdSnapshotsDialog, EtcdSnapshotsView, etcdSnapshotsOf, etcdSnapshotsRows } from "./EtcdSnapshots";
-import { ClusterStatus, PodsNote, faultsOf, fleetKey, noConnection, rollingOut, useFleet } from "./fleet";
+import {
+  ClusterStatus,
+  PendingDeletions,
+  PodsNote,
+  faultsOf,
+  fleetKey,
+  noConnection,
+  rollingOut,
+  useFleet,
+} from "./fleet";
 import { useClusterChanges } from "./live";
 import { Machines, Placement } from "./Machines";
 import { nodeOSKey } from "./node-os";
 import { poolLabel } from "./pool-machine";
 import { Pools } from "./Pools";
 import { QuorumLost, RecoveryState, RollStalled } from "./Recovery";
-import { Countdown } from "./request-card";
-import { delayedWords } from "./request-words";
 import { Link, navigate, useQuery } from "./router";
 import { RunsProgress } from "./RunPage";
 import { useListedRun } from "./Runs";
@@ -403,25 +410,6 @@ function Marks({ cluster }: { cluster: MarkedCluster }): JSX.Element {
   );
 }
 
-// DeletionNote says that an assistant's deletion of this cluster is counting down.
-function DeletionNote({ cluster: c }: { cluster: Cluster }): JSX.Element | null {
-  const q = useFleet()?.requests?.find(
-    (r) =>
-      r.state === "delayed" &&
-      r.action === "delete_cluster" &&
-      r.clusters?.includes(`${c.namespace}/${c.name}`) === true,
-  );
-  if (q?.runsAt === undefined) {
-    return null;
-  }
-  return (
-    <p className="warning">
-      <Countdown at={q.runsAt} words={delayedWords(q)[2]} />{" "}
-      <Link to={`/approvals/${encodeURIComponent(q.id)}`}>{delayedWords(q)[1]}</Link>
-    </p>
-  );
-}
-
 export function ClusterDetail({
   namespace,
   name,
@@ -570,7 +558,7 @@ export function ClusterDetail({
               <ClusterStatus cluster={c} unread={unread} /> <Marks cluster={marked} />
             </h2>
             <Facts cluster={c} />
-            <DeletionNote cluster={c} />
+            <PendingDeletions cluster={`${c.namespace}/${c.name}`} />
             <PodsNote cluster={c} />
             {c.silenced !== undefined && (
               <SilenceLine

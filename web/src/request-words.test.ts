@@ -41,7 +41,7 @@ const request = (action: string, preview: Partial<Preview>): AssistantRequest =>
 
 const waits = (q: AssistantRequest): string[] =>
   q.action === "delete_cluster"
-    ? ["Delete now", "Cancel deletion", "Deletes itself in"]
+    ? ["Delete now", "Cancel deletion", "Will be deleted in"]
     : [`${buttonWord(q)} now`, "Cancel", "Runs in"];
 
 const back = changing.flatMap((action) =>
