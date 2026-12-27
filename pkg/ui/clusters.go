@@ -1955,7 +1955,7 @@ func changedValues(was, is sides, apart bool) (string, []valueChange) {
 		from, to := valueText(a, was.shown[path], b), valueText(b, is.shown[path], a)
 		switch {
 		case from == "" || to == "" || from == to:
-		case !apart && short(from) && short(to):
+		case !apart && len(texts) < namedValues && short(from) && short(to):
 			texts = append(texts, strings.TrimSpace(fmt.Sprintf("%s %s to %s", path, from, to)))
 			continue
 		default:

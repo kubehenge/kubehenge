@@ -98,6 +98,24 @@ func TestChangeTextKeepsFreeTextApartWithoutSecrets(t *testing.T) {
 	}
 }
 
+func TestChangeTextKeepsEveryValueItDoesNotName(t *testing.T) {
+	t.Parallel()
+	with := func(value string) *clusterv1.Cluster {
+		c := cluster("default", "one")
+		c.Spec.Topology.Variables = []clusterv1.ClusterVariable{{Name: "backups", Value: apiextensionsv1.JSON{Raw: []byte(value)}}}
+		return c
+	}
+	text, got := changeText(&changed{
+		before: with(`{"a":"a1","b":"b1","c":"c1","d":"d1"}`), c: with(`{"a":"a2","b":"b2","c":"c2","d":"d2"}`),
+	}, "backups")
+	shown := text + fmt.Sprintf("%+v", got)
+	for _, value := range []string{"a1 to a2", "b1 to b2", "c1 to c2", "Was:d1 Is:d2"} {
+		if !strings.Contains(shown, value) {
+			t.Errorf("%q and %+v lack %q", text, got, value)
+		}
+	}
+}
+
 func TestAnEntryKeepsItsValuesBounded(t *testing.T) {
 	t.Parallel()
 	side := strings.Repeat("x", shownBytes)
