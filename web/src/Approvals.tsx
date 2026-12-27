@@ -1,4 +1,4 @@
-import { useState, type JSX } from "react";
+import { Fragment, useState, type JSX } from "react";
 
 import { useFleet } from "./fleet";
 import { RequestCard } from "./request-card";
@@ -54,16 +54,24 @@ function Requests({ all }: { all: AssistantRequest[] }): JSX.Element {
   const sorted = shown.toSorted((a, b) => rank(a) - rank(b));
   const carded = sorted.find((q) => q.id === (id ?? asked ?? single));
   const rows = sorted.filter((q) => q !== carded);
+  const groups = [
+    { name: "Waiting", of: rows.filter((q) => live(q)) },
+    { name: "Decided", of: rows.filter((q) => !live(q)) },
+  ].filter((g) => g.of.length > 0);
+  const headed = groups.length > 1;
   return (
     <div>
       {carded && <RequestCard key={carded.id} q={carded} linked={carded.id === linked} />}
-      {rows.length > 0 && (
-        <ul className="panel request-rows" aria-label="Requests">
-          {rows.map((q) => (
-            <Row key={q.id} q={q} />
-          ))}
-        </ul>
-      )}
+      {groups.map((g) => (
+        <Fragment key={g.name}>
+          {headed && <h3 className="request-group">{g.name}</h3>}
+          <ul className="panel request-rows" aria-label={headed ? g.name : "Requests"}>
+            {g.of.map((q) => (
+              <Row key={q.id} q={q} />
+            ))}
+          </ul>
+        </Fragment>
+      ))}
       {id !== undefined && (
         <p>
           <Link to="/approvals">All requests</Link>

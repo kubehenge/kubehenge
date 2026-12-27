@@ -153,12 +153,22 @@ describe("the approvals page", () => {
       request({ id: "b", title: "Asked" }),
       request({ id: "c", title: "Timed", state: "delayed", preview: {} }),
     ]);
-    const rows = within(await screen.findByRole("list", { name: "Requests" })).getAllByRole("link");
+    await screen.findByRole("heading", { name: "Waiting" });
+    expect(screen.getByRole("heading", { name: "Decided" })).toBeInTheDocument();
+    const rows = ["Waiting", "Decided"].flatMap((name) =>
+      within(screen.getByRole("list", { name })).getAllByRole("link"),
+    );
     expect(rows.map((r) => r.getAttribute("href"))).toStrictEqual(["/approvals/b", "/approvals/c", "/approvals/a"]);
     expect(rows[0]).toHaveTextContent("Asked on webDestructivelaptop asks for dev@pve");
     expect(rows[1]).not.toHaveTextContent("Destructive");
     expect(rows[2]).toHaveTextContent("laptop for dev@pve");
     expect(screen.queryByRole("article")).not.toBeInTheDocument();
+  });
+
+  it("heads no group when every row is of one kind", async () => {
+    open([request({ id: "a", title: "Ended", state: "done" }), request({ id: "b", title: "Old", state: "refused" })]);
+    await screen.findByRole("list", { name: "Requests" });
+    expect(screen.queryByRole("heading", { name: "Decided" })).not.toBeInTheDocument();
   });
 
   it("opens a row's card at its own address", async () => {

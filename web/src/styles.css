@@ -6334,6 +6334,10 @@ fieldset.plain {
   list-style: none;
 }
 
+.request-group {
+  margin-block: 16px 6px;
+}
+
 .request-rows.panel > li + li {
   border-block-start: 1px solid var(--line);
 }
