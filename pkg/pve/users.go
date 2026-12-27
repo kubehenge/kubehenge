@@ -188,7 +188,7 @@ func (a *Accounts) grantAlone(ctx context.Context, t *Ticket, user string, grant
 		if held[g] {
 			continue
 		}
-		if err := a.send(ctx, t, http.MethodPut, "/access/acl", url.Values{"path": {g.Path}, "roles": {g.Role}, "users": {user}, "propagate": {boolean(g.Propagate)}}, nil); err != nil {
+		if err := a.send(ctx, t, http.MethodPut, "/access/acl", url.Values{"path": {g.Path}, "roles": {g.Role}, "users": {user}, "propagate": {flag(g.Propagate).param()}}, nil); err != nil {
 			return fmt.Errorf("granting %s the role %s on %s: %w", user, g.Role, g.Path, err)
 		}
 	}
@@ -213,9 +213,9 @@ func (g Grant) lastToGo() int {
 	return 0
 }
 
-// boolean is b as Proxmox VE takes it: its API refuses true and false.
-func boolean(b bool) string {
-	if b {
+// param is f as Proxmox VE takes it: its API refuses true and false.
+func (f flag) param() string {
+	if f {
 		return "1"
 	}
 	return "0"

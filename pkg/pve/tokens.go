@@ -47,7 +47,7 @@ const privsepField = "privsep"
 // CreateToken makes an API token of userid and returns its ID, user@realm!name, and its secret,
 // which Proxmox VE shows once. expire is a Unix time, 0 for never.
 func (a *Accounts) CreateToken(ctx context.Context, t *Ticket, userid, name, comment string, expire int64, privsep bool) (string, string, error) {
-	form := url.Values{"comment": {comment}, "expire": {strconv.FormatInt(expire, 10)}, privsepField: {boolean(privsep)}}
+	form := url.Values{"comment": {comment}, "expire": {strconv.FormatInt(expire, 10)}, privsepField: {flag(privsep).param()}}
 	var made struct {
 		ID    string `json:"full-tokenid"`
 		Value string `json:"value"`
