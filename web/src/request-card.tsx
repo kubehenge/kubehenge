@@ -2,9 +2,9 @@ import { Fragment, useEffect, useId, useRef, useState, type JSX, type RefObject 
 
 import { useFleet } from "./fleet";
 import { useSend } from "./proof";
-import { backedUp, RequestDecision } from "./request-decision";
+import { backedUp, offersBackUp, RequestDecision } from "./request-decision";
 import { RequestInput, RequestPreview } from "./request-preview";
-import { clusterWord, headline } from "./request-words";
+import { asker, headline, states } from "./request-words";
 import {
   approveRequest,
   askAgainRequest,
@@ -15,20 +15,7 @@ import {
   type Decision,
   type RequestState,
 } from "./requests-api";
-import { age, Copy, duration, ErrorBox, filled, pollRunning, Said, Status } from "./ui";
-
-const states: Record<RequestState, { state: Parameters<typeof Status>[0]["state"]; text: string }> = {
-  waiting: { state: "warning", text: "Waiting" },
-  delayed: { state: "progress", text: "Delayed" },
-  acting: { state: "progress", text: "Running" },
-  done: { state: "ok", text: "Done" },
-  failed: { state: "error", text: "Failed" },
-  refused: { state: "idle", text: "Refused" },
-  withdrawn: { state: "idle", text: "Withdrawn" },
-  cancelled: { state: "idle", text: "Cancelled" },
-  outdated: { state: "warning", text: "Outdated" },
-  unknown: { state: "warning", text: "Unknown" },
-};
+import { Copy, duration, ErrorBox, filled, pollRunning, Said, Status } from "./ui";
 
 // Who decided reads by what they did. In every other state they had approved it.
 const deciders: Partial<Record<RequestState, string>> = {
@@ -147,7 +134,7 @@ function otherAnswers(q: AssistantRequest): [string, string][] {
   const warned = new Set(q.preview.warnings?.map((w) => w.code));
   return Object.entries(q.answers ?? {}).filter(
     ([name, value]) =>
-      !(open && name === "backup" && backedUp.has(q.action ?? "")) &&
+      !(open && name === "backup" && backedUp.has(q.action ?? "") && (offersBackUp(q) || value !== "have_one")) &&
       !(warned.has("unaccepted-findings") && name === "findings" && value === "accept") &&
       !(warned.has("no-backup") && name === "backup" && value === "none"),
   );
@@ -159,7 +146,8 @@ function Words({ q }: { q: AssistantRequest }): JSX.Element {
   return (
     <figure className="request-words">
       <figcaption className="request-who">
-        <strong className="request-name">{q.assistant}</strong>, for {q.person}, {age(q.created)} ago
+        <strong className="request-name">{q.assistant}</strong>
+        {asker(q)}
       </figcaption>
       {filled(q.reason) && <blockquote className="request-quote">{q.reason}</blockquote>}
       {answers.length > 0 && (
@@ -236,10 +224,7 @@ export function RequestCard({ q, linked }: { q: AssistantRequest; linked: boolea
   return (
     <article className="panel box request" aria-labelledby={headingId}>
       <h3 className="request-title" id={headingId} ref={heading} tabIndex={-1}>
-        {headline(
-          q,
-          (q.clusters ?? []).map((ref) => clusterWord(ref, clusters)),
-        )}
+        {headline(q, clusters)}
       </h3>
       <Standing q={q} />
       {once !== undefined && (

@@ -6302,8 +6302,66 @@ fieldset.plain {
   font-weight: 600;
 }
 
-.request-actions {
-  justify-content: flex-start;
+/* The reason takes what is between, so Refuse keeps its place whatever the reason's length. */
+.request-actions.actions {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr) max-content;
+  align-items: center;
+}
+
+.request-go,
+.request-no {
+  grid-row: 1;
+  justify-content: center;
+}
+
+.request-go {
+  grid-column: 1;
+}
+
+.request .request-decision .request-actions > .action-reason {
+  grid-column: 2;
+  grid-row: 1;
+}
+
+.request-no {
+  grid-column: 3;
+}
+
+.request-rows {
+  max-inline-size: var(--form-width);
+  padding: 0;
+  list-style: none;
+}
+
+.request-rows.panel > li + li {
+  border-block-start: 1px solid var(--line);
+}
+
+.request-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) max-content;
+  gap: 2px 12px;
+
+  min-block-size: 48px;
+  padding: 10px 14px;
+
+  color: var(--text);
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+
+.request-row:hover {
+  background: var(--surface-2);
+}
+
+.request-what {
+  grid-column: 1;
+  font-weight: 600;
+}
+
+.request-row .request-who {
+  grid-column: 1;
 }
 
 .request-go.primary.danger:not(:disabled, [aria-disabled="true"]) {
@@ -6319,18 +6377,22 @@ fieldset.plain {
     gap: 2px;
   }
 
-  .request-actions {
-    display: grid;
+  .request-actions.actions {
     grid-template-columns: 2fr 1fr;
   }
 
   .request-go,
   .request-no {
+    grid-row: 2;
     min-block-size: 48px;
   }
 
-  .request-actions > .action-reason {
+  .request-no {
+    grid-column: 2;
+  }
+
+  .request .request-decision .request-actions > .action-reason {
     grid-column: 1 / -1;
-    order: -1;
+    grid-row: 1;
   }
 }

@@ -15,11 +15,10 @@ function missingOf(name: string | undefined, secret: string | undefined): string
   return secret === undefined ? undefined : `Enter the ${secretWords(secret).label} first`;
 }
 
-// A cluster with no backup target cannot take one, so only an asked-for backup keeps its tick.
-function offersBackUp(q: AssistantRequest): boolean {
-  const asked = q.answers?.["backup"];
+// A cluster with no backup target cannot take one.
+export function offersBackUp(q: AssistantRequest): boolean {
   const none = q.preview.warnings?.some((w) => w.code === "no-backup") === true;
-  return asked !== undefined && backedUp.has(q.action ?? "") && (!none || asked === "take_first");
+  return q.answers?.["backup"] !== undefined && backedUp.has(q.action ?? "") && !none;
 }
 
 function Note({ value, onChange }: { value: string; onChange: (note: string) => void }): JSX.Element {
@@ -84,13 +83,16 @@ export function RequestDecision({
   const names = allowed ? (q.secrets ?? []) : [];
   const empty = names.find((n) => !filled(secrets[n]));
   const missing = missingOf(wanted !== undefined && confirm !== wanted ? wanted : undefined, empty);
-  const word = buttonWord(q.action);
-  const kind = destroys(q.action) ? "request-go primary danger" : "request-go primary";
+  const word = buttonWord(q);
+  const kind = destroys(q) ? "request-go primary danger" : "request-go primary";
   const submit = (e: SyntheticEvent) => {
     e.preventDefault();
     if (allowed && missing === undefined) {
       const choice = backUp ? "take_first" : "none";
+      // The server holds a change that waits for a backup nobody can take.
+      const dropped = !tickable && asked === "take_first" && backedUp.has(q.action ?? "");
       onApprove({
+        ...(dropped && { answers: { backup: "none" } }),
         confirm,
         note,
         ...(names.length > 0 && { secrets }),

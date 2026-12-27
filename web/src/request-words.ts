@@ -1,63 +1,6 @@
-import type { AssistantRequest, Preview, Thing } from "./requests-api";
-import { filled } from "./ui";
-
-const headlines: Record<string, (cluster: string) => string> = {
-  abandon_deletion: (c) => `Abandon the deletion of ${c}`,
-  add_nodes: (c) => `Add nodes to ${c}`,
-  back_up_cluster: (c) => `Back up ${c}`,
-  change_lossy_settings: (c) => `Change settings of ${c}`,
-  change_settings: (c) => `Change settings of ${c}`,
-  change_trusted_settings: (c) => `Change trusted settings of ${c}`,
-  continue_upgrade: (c) => `Continue the upgrade of ${c}`,
-  create_cluster: (c) => `Create cluster ${c}`,
-  defragment_etcd: (c) => `Defragment etcd of ${c}`,
-  delete_backup: (c) => `Delete a backup of ${c}`,
-  delete_cluster: (c) => `Delete cluster ${c}`,
-  recover_control_plane: (c) => `Recover the control plane of ${c}`,
-  remove_nodes: (c) => `Remove nodes from ${c}`,
-  restore_backup: (c) => `Restore a backup of ${c}`,
-  restore_etcd: (c) => `Restore etcd of ${c}`,
-  silence_alerts: (c) => `Silence alerts of ${c}`,
-  take_etcd_snapshot: (c) => `Take an etcd snapshot of ${c}`,
-  upgrade_cluster: (c) => `Upgrade ${c}`,
-};
-
-const buttons: Record<string, string> = {
-  add_nodes: "Add nodes",
-  back_up_cluster: "Back up now",
-  change_access: "Change access",
-  change_lossy_settings: "Change settings",
-  change_management_cluster: "Apply change",
-  change_settings: "Change settings",
-  change_trusted_settings: "Change settings",
-  continue_upgrade: "Continue upgrade",
-  create_cluster: "Create cluster",
-  delete_backup: "Delete backup",
-  delete_cluster: "Delete cluster",
-  delete_template: "Delete template",
-  remove_nodes: "Remove nodes",
-  restore_backup: "Restore backup",
-  restore_etcd: "Restore etcd",
-  upgrade_appliance: "Upgrade appliance",
-  upgrade_cluster: "Upgrade cluster",
-};
-
-const destructive = new Set([
-  "abandon_deletion",
-  "change_lossy_settings",
-  "delete_backup",
-  "delete_cluster",
-  "delete_template",
-  "forget_machine",
-  "recover_control_plane",
-  "remove_nodes",
-  "restore_backup",
-  "restore_etcd",
-]);
-
-export const buttonWord = (action: string | undefined): string => buttons[action ?? ""] ?? "Approve";
-
-export const destroys = (action: string | undefined): boolean => destructive.has(action ?? "");
+import { toDecide, type AssistantRequest, type RequestState, type Thing } from "./requests-api";
+import type { ClusterRef } from "./types";
+import { age, filled } from "./ui";
 
 /** clusterWord is a cluster's name, with its namespace only when another cluster has the same name. */
 export function clusterWord(ref: string, known: { namespace: string; name: string }[]): string {
@@ -65,24 +8,95 @@ export function clusterWord(ref: string, known: { namespace: string; name: strin
   return known.filter((c) => c.name === name).length > 1 ? ref : name;
 }
 
-export function headline(q: AssistantRequest, clusters: string[]): string {
-  if (q.action === "change_management_cluster") {
-    return "Change the management cluster";
+// Each action's button and title. A title's {marks} are filled from the request, and an action or
+// a mark that is not here reads as the action's own title with "Approve".
+const actions: Record<string, [string, string?]> = {
+  abandon_deletion: ["Abandon deletion", "Abandon the deletion of {cluster}"],
+  add_appliance_backup: ["Back up appliance"],
+  add_nodes: ["Add nodes", "Add nodes to {cluster}"],
+  back_up_cluster: ["Back up now", "Back up {cluster}"],
+  build_template: ["Build template"],
+  change_access: ["Change access"],
+  change_lossy_settings: ["Change settings", "Change settings of {cluster}"],
+  change_management_cluster: ["Apply change", "Change the management cluster"],
+  change_settings: ["Change settings", "Change settings of {cluster}"],
+  change_trusted_settings: ["Change settings", "Change trusted settings of {cluster}"],
+  continue_upgrade: ["Continue upgrade", "Continue the upgrade of {cluster}"],
+  cordon_machine: ["Cordon machine", "Cordon {Machine}"],
+  create_cluster: ["Create cluster", "Create cluster {cluster}"],
+  defragment_etcd: ["Defragment etcd", "Defragment etcd of {cluster}"],
+  delete_backup: ["Delete backup", "Delete backup {Backup}"],
+  delete_cluster: ["Delete cluster", "Delete cluster {cluster}"],
+  delete_template: ["Delete template"],
+  forget_machine: ["Forget machine", "Forget {Machine}"],
+  reboot_machine: ["Reboot machine", "Reboot {Machine}"],
+  recover_control_plane: ["Start recovery", "Recover the control plane of {cluster}"],
+  remove_nodes: ["Remove nodes", "Remove nodes from {cluster}"],
+  replace_machine: ["Replace machine", "Replace {Machine}"],
+  restore_backup: ["Restore backup", "Restore a backup of {cluster}"],
+  restore_etcd: ["Restore etcd", "Restore etcd of {cluster}"],
+  roll_out_template: ["Roll out template"],
+  rotate_deploy_key: ["Rotate key"],
+  set_appliance_upgrades: ["Save schedule"],
+  silence_alerts: ["Silence alerts", "Silence alerts of {cluster}"],
+  snapshot_management_cluster: ["Take snapshot"],
+  take_etcd_snapshot: ["Take snapshot", "Take an etcd snapshot of {cluster}"],
+  test_notifications: ["Send test"],
+  upgrade_appliance: ["Upgrade appliance"],
+  upgrade_cluster: ["Upgrade cluster", "Upgrade {cluster} to {version}"],
+};
+
+const changed = (q: AssistantRequest, name: string): string | undefined =>
+  q.preview.changes?.find((c) => c.name === name)?.new;
+
+function wordsOf(q: AssistantRequest): [string, string?] {
+  if (q.action === "cordon_machine" && changed(q, "cordoned") === "false") {
+    return ["Uncordon machine", "Uncordon {Machine}"];
   }
-  const names = clusters.join(", ");
-  const said = headlines[q.action ?? ""];
-  if (names === "") {
-    return q.title;
+  const only = q.preview.changes?.length === 1 ? q.preview.changes[0]?.name : undefined;
+  if (q.action === "change_management_cluster" && only === "proxmox.token") {
+    return ["Change token", "Change the Proxmox VE API token"];
   }
-  if (said === undefined) {
-    return `${q.title} on ${names}`;
-  }
-  const to = q.action === "upgrade_cluster" ? targetOf(q.preview) : undefined;
-  return filled(to) ? `${said(names)} to ${to}` : said(names);
+  return actions[q.action ?? ""] ?? ["Approve"];
 }
 
-export const targetOf = (preview: Preview): string | undefined =>
-  preview.changes?.find((c) => c.name === "version")?.new;
+export const buttonWord = (q: AssistantRequest): string => wordsOf(q)[0];
+
+export function headline(q: AssistantRequest, clusters: ClusterRef[]): string {
+  const names = (q.clusters ?? []).map((ref) => clusterWord(ref, clusters)).join(", ");
+  const things = [...(q.preview.lost ?? []), ...(q.preview.touched ?? [])];
+  const marks: Record<string, string | undefined> = { cluster: names, version: changed(q, "version") };
+  let unfilled = false;
+  const said = wordsOf(q)[1]?.replaceAll(/\{(?<mark>\w+)\}/gu, (_, mark: string) => {
+    const value = marks[mark] ?? things.find((t) => t.kind === mark)?.name;
+    unfilled ||= !filled(value);
+    return value ?? "";
+  });
+  if (said !== undefined && !unfilled) {
+    return said;
+  }
+  return names === "" ? q.title : `${q.title} on ${names}`;
+}
+
+/** destroys tells whether the change loses something, as the server's preview says. */
+export const destroys = (q: AssistantRequest): boolean => (q.preview.lost?.length ?? 0) > 0;
+
+/** asker says who asks while the request is open, and for whom it was once it is not. */
+export const asker = (q: AssistantRequest): string =>
+  ` ${toDecide(q) ? "asks for" : "for"} ${q.person}, ${age(q.created)} ago`;
+
+export const states: Record<RequestState, { state: "warning" | "progress" | "ok" | "error" | "idle"; text: string }> = {
+  waiting: { state: "warning", text: "Waiting" },
+  delayed: { state: "progress", text: "Delayed" },
+  acting: { state: "progress", text: "Running" },
+  done: { state: "ok", text: "Done" },
+  failed: { state: "error", text: "Failed" },
+  refused: { state: "idle", text: "Refused" },
+  withdrawn: { state: "idle", text: "Withdrawn" },
+  cancelled: { state: "idle", text: "Cancelled" },
+  outdated: { state: "warning", text: "Outdated" },
+  unknown: { state: "warning", text: "Unknown" },
+};
 
 const fields: Record<string, string> = {
   "proxmox.token": "Proxmox VE API token",

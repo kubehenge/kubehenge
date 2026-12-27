@@ -76,8 +76,10 @@ describe("the approvals page", () => {
     open([waiting]);
     const asked = await card();
     expect(asked).toHaveTextContent("Remove nodes on web");
-    expect(asked).toHaveTextContent("laptop, for dev@pve");
-    expect(within(asked).getByRole("figure")).toHaveTextContent(/^laptop, for dev@pve, \d+s agoThe pool is idle\.$/u);
+    expect(asked).toHaveTextContent("laptop asks for dev@pve");
+    expect(within(asked).getByRole("figure")).toHaveTextContent(
+      /^laptop asks for dev@pve, \d+s agoThe pool is idle\.$/u,
+    );
     expect(within(asked).getByRole("list", { name: "You lose" })).toHaveTextContent("Node web-3");
     expect(within(asked).getByRole("list", { name: "Affects" })).toHaveTextContent(/^Pool workers$/u);
     expect(within(asked).getByRole("list", { name: "Kept" })).toHaveTextContent("Cluster web");
@@ -117,18 +119,18 @@ describe("the approvals page", () => {
     ["outdated", "Outdated"],
     ["unknown", "Unknown"],
   ])("says %s as %s", async (state, word) => {
-    open([request({ state })], { [follow]: { body: request({ state }) } });
+    open([request({ state })], { [follow]: { body: request({ state }) } }, "/approvals/r1");
     await expect(card().then((c) => within(c).getByRole("status"))).resolves.toHaveTextContent(word);
   });
 
   it.each<RequestState>(["acting", "done", "refused", "unknown"])("offers no decision once %s", async (state) => {
-    open([request({ state })], { [follow]: { body: request({ state }) } });
+    open([request({ state })], { [follow]: { body: request({ state }) } }, "/approvals/r1");
     const shown = await card();
     expect(within(shown).queryByRole("button")).not.toBeInTheDocument();
   });
 
   it("says to check the cluster when the outcome is unknown", async () => {
-    open([request({ state: "unknown" })]);
+    open([request({ state: "unknown" })], {}, "/approvals/r1");
     await expect(card()).resolves.toHaveTextContent("Check the cluster first");
   });
 
@@ -138,25 +140,53 @@ describe("the approvals page", () => {
     ["withdrawn", "Withdrawn by ops@pve"],
     ["cancelled", "Cancelled by ops@pve"],
   ])("says who decided a %s request", async (state, words) => {
-    open([request({ state, by: "ops@pve", outcome: "Node gone", note: "Fine" })]);
+    open([request({ state, by: "ops@pve", outcome: "Node gone", note: "Fine" })], {}, "/approvals/r1");
     const shown = await card();
     expect(shown).toHaveTextContent(words);
     expect(shown).toHaveTextContent("Node gone");
     expect(shown).toHaveTextContent("Note: Fine");
   });
 
-  it("puts what waits or runs above what has ended", async () => {
+  it("lists several requests as links, what waits or runs above what has ended", async () => {
     open([
       request({ id: "a", title: "Ended", state: "done" }),
       request({ id: "b", title: "Asked" }),
-      request({ id: "c", title: "Timed", state: "delayed" }),
+      request({ id: "c", title: "Timed", state: "delayed", preview: {} }),
     ]);
-    await card("Ended");
-    expect(screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toStrictEqual([
-      "Asked on web",
-      "Timed on web",
-      "Ended on web",
-    ]);
+    const rows = within(await screen.findByRole("list", { name: "Requests" })).getAllByRole("link");
+    expect(rows.map((r) => r.getAttribute("href"))).toStrictEqual(["/approvals/b", "/approvals/c", "/approvals/a"]);
+    expect(rows[0]).toHaveTextContent("Asked on webDestructivelaptop asks for dev@pve");
+    expect(rows[1]).not.toHaveTextContent("Destructive");
+    expect(rows[2]).toHaveTextContent("laptop for dev@pve");
+    expect(screen.queryByRole("article")).not.toBeInTheDocument();
+  });
+
+  it("opens a row's card at its own address", async () => {
+    const { user } = open([waiting, request({ id: "b", title: "Other" })]);
+    await user.click(await screen.findByRole("link", { name: /^Other on web/u }));
+    await expect(card("Other on web")).resolves.toBeInTheDocument();
+    expect(window.location.pathname).toBe("/approvals/b");
+  });
+
+  it("names an unknown action by its own title and loses by the preview", async () => {
+    open([request({ action: "brand_new", title: "Shrink the pool" })]);
+    const asked = await card("Shrink the pool on web");
+    expect(named(asked, "Approve")).toHaveClass("danger");
+  });
+
+  it("offers no backup where backups are off, and drops the asked one", async () => {
+    const asking = request({
+      action: "delete_cluster",
+      answers: { backup: "take_first" },
+      preview: { warnings: [{ code: "no-backup", text: "No backup" }] },
+    });
+    const { calls, user } = open([asking], deciding(approve, request({ state: "done" }), asking));
+    const asked = await card("Delete cluster web");
+    expect(asked).toHaveTextContent("Backups are off");
+    expect(within(asked).queryByRole("checkbox")).not.toBeInTheDocument();
+    await user.click(named(asked, "Delete cluster"));
+    await waitFor(() => expect(reads(calls, approve)).toBe(1));
+    expect(calls.find((c) => c.key === approve)?.body).toMatchObject({ answers: { backup: "none" } });
   });
 
   it("approves with a note and shows the outcome", async () => {
@@ -297,7 +327,11 @@ describe("the approvals page", () => {
   });
 
   it("shows the answers as the assistant's words", async () => {
-    open([request({ state: "done", answers: { backup: "have_one", findings: "accept", other: "raw" } })]);
+    open(
+      [request({ state: "done", answers: { backup: "have_one", findings: "accept", other: "raw" } })],
+      {},
+      "/approvals/r1",
+    );
     const shown = await card();
     expect(within(shown).getByRole("figure", { hidden: true })).toHaveTextContent(
       /BackupHave oneUpgrade findingsAcceptotherraw$/u,
@@ -320,7 +354,7 @@ describe("the approvals page", () => {
   it("lets a refused change be asked again", async () => {
     const refused = request({ state: "refused", finished: new Date().toISOString() });
     const again = "POST /api/assistants/requests/r1/ask-again";
-    const { calls, user } = open([refused], deciding(again, { ...refused, askAgain: true }, refused));
+    const { calls, user } = open([refused], deciding(again, { ...refused, askAgain: true }, refused), "/approvals/r1");
     const asked = await card();
     await user.click(named(asked, "Allow asking again"));
     await waitFor(() => expect(within(asked).queryByRole("button")).not.toBeInTheDocument());
@@ -380,10 +414,10 @@ describe("the approvals page", () => {
     await expect(screen.findByText("No such request")).resolves.toBeInTheDocument();
   });
 
-  it("keeps an ended request folded", async () => {
+  it("lists an ended request as a row", async () => {
     open([request({ state: "done" })]);
-    const shown = await card();
-    expect(within(shown).getByRole("group")).not.toHaveAttribute("open");
+    await expect(screen.findByRole("link", { name: /^Remove nodes on web/u })).resolves.toHaveTextContent("Done");
+    expect(screen.queryByRole("article")).not.toBeInTheDocument();
   });
 });
 

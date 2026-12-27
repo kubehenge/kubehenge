@@ -1,11 +1,13 @@
 import { Fragment, type JSX } from "react";
 
-import { fieldWord, grouped, refsWord, targetOf, valueWord } from "./request-words";
+import { fieldWord, grouped, refsWord, valueWord } from "./request-words";
 import type { AssistantRequest, Input, Preview, Thing } from "./requests-api";
 import type { ClusterRef } from "./types";
 import { BreakableText, filled, Status } from "./ui";
 
 const findings = "unaccepted-findings";
+// Values longer than this, or of several lines, or hidden, stay in sight.
+const short = 40;
 
 function Things({
   title,
@@ -79,8 +81,11 @@ export function RequestInput({
     return null;
   }
   return (
-    <figure className="request-input">
-      <figcaption className="request-who">Also sent by {from}</figcaption>
+    <details
+      className="request-input"
+      open={rest.some((i) => i.hidden === true || i.value.includes("\n") || i.value.length > short)}
+    >
+      <summary className="request-add">Also sent by {from}</summary>
       <dl className="summary request-facts">
         {rest.map((i) => (
           <Fragment key={`${i.field} ${i.value}`}>
@@ -98,7 +103,7 @@ export function RequestInput({
           </Fragment>
         ))}
       </dl>
-    </figure>
+    </details>
   );
 }
 
@@ -115,10 +120,10 @@ export function RequestPreview({ q, clusters }: { q: AssistantRequest; clusters:
   const warnings = preview.warnings ?? [];
   const stops = warnings.filter((w) => w.stops === true);
   const notes = warnings.filter((w) => w.stops !== true);
-  const to = q.action === "upgrade_cluster" ? targetOf(preview) : undefined;
+  const to = q.action === "upgrade_cluster" ? preview.changes?.find((c) => c.name === "version")?.new : undefined;
   const lines = notes.map((w) => (
     <p key={`${w.code} ${w.text}`}>
-      <Status state="warning" text={refsWord(w.text)} />
+      <Status state="warning" text={w.code === "no-backup" ? "Backups are off" : refsWord(w.text)} />
     </p>
   ));
   return (
