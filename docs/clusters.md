@@ -1691,9 +1691,9 @@ A sealed value opens under the cluster's own namespace and name. Under another n
 
 A cluster that exists and has lost a Secret of its spec gets it back with `kubehenge cluster restore-secrets --from <file>`, or with **Restore Secrets…** in its **More** menu or on its **Health** tab. It takes `VM.Allocate` on the cluster's pool, and the appliance's key or an offline key: `--identity`, or **Offline key** in the dialog. The command opens the Secrets on your machine. The dialog sends the key to the appliance for that one restore, which keeps and logs none of it.
 
-Missing Secrets are made, and a key Secret that is empty or unreadable gets its value back. Every other Secret stays, and the cluster is not changed. One that cannot be opened or is refused is named, and the others are still restored. The spec of an earlier cluster of the same name, or one saved by an older version, needs one confirmation: **Restore anyway**, or `--earlier`.
+Missing Secrets are made. A key Secret that lacks a value gets it back, as do backup keys that are unreadable. Every other Secret stays, and the cluster is not changed. One that cannot be opened or is refused is named, and the others are still restored. The spec of an earlier cluster of the same name, or one saved by an older version, needs one confirmation: **Restore anyway**, or `--earlier`.
 
-A Secret that exists but is unreadable has to be deleted first, with `kubectl delete secret`. An emptied key Secret counts as lost, so the stored spec and the download keep its good copy. One with damaged values replaces that copy, so restore from a spec made before the damage.
+Any other key Secret whose values are there but damaged has to be deleted first, with `kubectl delete secret`. An emptied key Secret counts as lost, so the stored spec and the download keep its good copy. One with damaged values replaces that copy, so restore from a spec made before the damage.
 
 The values in a spec are sealed, so `kubectl apply` or a GitOps sync of it does not bring them back. If you manage the cluster with kubectl or GitOps, either:
 

@@ -11,4 +11,4 @@
 
 ### Security
 
-- A spec's sealed Secrets open under another name only for an offline key, an administrator or a manager of their cluster. Before, a copy of a spec was enough to run a new cluster on its keys.
+- In specs stored from this release on, sealed Secrets open under another name only for an offline key, an administrator or a manager of their cluster.
