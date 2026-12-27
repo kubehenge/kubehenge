@@ -529,7 +529,7 @@ func (s *Server) remove(w http.ResponseWriter, r *http.Request, u user) {
 	if req.RemoveBackups {
 		backups = appliance.DeleteBackups
 	}
-	err = a.Remove(req.Passphrase, backups, ticket, s.beforeRemoval(ticket), func() { s.activeKube.Store(nil) }) //nolint:contextcheck // the job outlives the request on purpose
+	err = a.Remove(req.Passphrase, backups, ticket, s.beforeRemoval(ticket), s.afterRemoval(ticket)) //nolint:contextcheck // the job outlives the request on purpose
 	switch {
 	case jobConflict(err):
 		writeError(w, http.StatusConflict, err.Error())
@@ -657,6 +657,15 @@ func (s *Server) beforeRemoval(ticket *pve.Ticket) func(context.Context, *applia
 			return err
 		}
 		return s.dropUpgrader(ctx, ticket, j)
+	}
+}
+
+// afterRemoval leaves the management cluster that is gone and removes the assistants with it. It
+// runs only once the removal is through, so one that fails keeps them.
+func (s *Server) afterRemoval(ticket *pve.Ticket) func(context.Context, *appliance.Job) {
+	return func(ctx context.Context, j *appliance.Job) {
+		s.activeKube.Store(nil)
+		s.dropAssistants(ctx, ticket, j)
 	}
 }
 

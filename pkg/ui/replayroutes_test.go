@@ -301,7 +301,7 @@ func cancelling(t *testing.T) (*harness, []routeCall) {
 		return ctx.Err()
 	}
 	ticket := &pve.Ticket{Username: "admin@pve", Ticket: "PVE:admin@pve:1", CSRF: "csrf", Issued: time.Now()}
-	if err := h.server.Appliance.Remove(statePassphrase, appliance.KeepBackups, ticket, before, func() {}); err != nil {
+	if err := h.server.Appliance.Remove(statePassphrase, appliance.KeepBackups, ticket, before, func(context.Context, *appliance.Job) {}); err != nil {
 		t.Fatal(err)
 	}
 	return h, []routeCall{call("change_management_cluster", &assist.Args{Step: "cancel"})}

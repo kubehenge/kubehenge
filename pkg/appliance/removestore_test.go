@@ -663,7 +663,7 @@ func TestRemoveStopsTheStoreBeforeTheDestroy(t *testing.T) {
 		return false, nil, nil
 	})
 	a.ManagementClient = func([]byte) (kubernetes.Interface, error) { return management, nil }
-	if err := a.Remove("correct horse battery staple", KeepBackups, ticket(), func(context.Context, *Job) error { return nil }, func() {}); err != nil {
+	if err := a.Remove("correct horse battery staple", KeepBackups, ticket(), func(context.Context, *Job) error { return nil }, func(context.Context, *Job) {}); err != nil {
 		t.Fatal(err)
 	}
 	if j := waitFor(t, a); j.State != StateSucceeded {

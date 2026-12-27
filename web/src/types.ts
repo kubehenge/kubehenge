@@ -1369,6 +1369,8 @@ export interface Job {
   error?: string;
   /** Set when the run was refused for a state older than the management cluster's. */
   stale?: StaleState;
+  /** What a removal could not delete, each with where to delete it. */
+  leftBehind?: string[];
   // Null until the job writes its first line.
   log?: string[] | null;
   /** How many lines the whole log has, when log holds only the last of them. */

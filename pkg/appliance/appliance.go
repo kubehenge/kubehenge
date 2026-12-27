@@ -396,7 +396,7 @@ const (
 // does not own but its pools still hold, the templates, has to go before the pools can. gone is
 // called once the management cluster is gone. backups says whether the backup volume stays, out of
 // OpenTofu's state, or goes too.
-func (a *Appliance) Remove(passphrase string, backups BackupsOnRemove, ticket *pve.Ticket, before func(ctx context.Context, j *Job) error, gone func()) error {
+func (a *Appliance) Remove(passphrase string, backups BackupsOnRemove, ticket *pve.Ticket, before func(ctx context.Context, j *Job) error, gone func(context.Context, *Job)) error {
 	if _, err := os.Stat(filepath.Join(a.workdir(), "terraform.tfstate")); err != nil {
 		return errors.New("there is no management cluster to remove")
 	}
@@ -411,7 +411,7 @@ func (a *Appliance) Remove(passphrase string, backups BackupsOnRemove, ticket *p
 	return a.start(ticket, "remove", func(ctx context.Context, j *Job) error {
 		env, err := a.removalEnv(ctx, j, passphrase, ticket)
 		if errors.Is(err, errAlreadyDestroyed) {
-			return clearDestroyed(j, forget, gone)
+			return clearDestroyed(ctx, j, forget, gone)
 		}
 		if err != nil {
 			return err
@@ -435,7 +435,7 @@ func (a *Appliance) Remove(passphrase string, backups BackupsOnRemove, ticket *p
 		if err := forget(); err != nil {
 			return err
 		}
-		gone()
+		gone(ctx, j)
 		return nil
 	})
 }
@@ -490,7 +490,7 @@ func (a *Appliance) LoadLast() {
 		if v.State == StateRunning {
 			v.State, v.Error = StateFailed, "the appliance stopped during the run"
 		}
-		*slot = &Job{User: v.User, Automatic: v.Automatic, Kind: v.Kind, Started: v.Started, Finished: v.Finished, State: v.State, Error: v.Error, Stale: v.Stale, Request: v.Request, log: v.Log}
+		*slot = &Job{User: v.User, Automatic: v.Automatic, Kind: v.Kind, Started: v.Started, Finished: v.Finished, State: v.State, Error: v.Error, Stale: v.Stale, Request: v.Request, LeftBehind: v.LeftBehind, log: v.Log}
 	}
 }
 
@@ -550,12 +550,12 @@ func (a *Appliance) removalUnfinished() bool {
 }
 
 // clearDestroyed ends a removal whose destroy ended before it was cut off.
-func clearDestroyed(j *Job, forget func() error, gone func()) error {
+func clearDestroyed(ctx context.Context, j *Job, forget func() error, gone func(context.Context, *Job)) error {
 	j.Add("The management cluster is destroyed already. Clearing what is left of it")
 	if err := forget(); err != nil {
 		return err
 	}
-	gone()
+	gone(ctx, j)
 	return nil
 }
 
@@ -766,7 +766,7 @@ func (a *Appliance) startChecked(slot **Job, by runner, what string, request any
 		// The record is on disk before the outcome shows, so a restart right after still has it.
 		// From then on an upgrade may restart the service, and a new job may start once the
 		// outcome shows.
-		a.saveLog(slot, &JobView{User: j.User, Automatic: j.Automatic, Kind: what, Started: j.Started, Finished: time.Now(), State: state, Error: errText, Stale: stale, Request: j.Request, Log: j.Log()})
+		a.saveLog(slot, &JobView{User: j.User, Automatic: j.Automatic, Kind: what, Started: j.Started, Finished: time.Now(), State: state, Error: errText, Stale: stale, Request: j.Request, LeftBehind: j.left(), Log: j.Log()})
 		unlock()
 		j.mu.Lock()
 		j.Finished, j.State, j.Error, j.Stale = time.Now(), state, errText, stale

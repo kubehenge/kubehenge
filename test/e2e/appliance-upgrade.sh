@@ -407,6 +407,9 @@ body=$(jq -n --arg p "${passphrase}" '{passphrase: $p, confirm: "remove", remove
 expect 202 "the removal" post "${work}/admin.jar" "${admin_csrf}" "${ui}/api/setup/remove" "${body}"
 until_true 3600 "the removal to end" job_ended
 job_was remove succeeded false
+pvesh get "/access/users/${admin}/token" --output-format json |
+    jq -e 'any(.[]; .tokenid | startswith("kubehenge-mcp-")) | not' >/dev/null ||
+    fail "the removal left an assistant's API token"
 
 step "remove the appliance"
 pct config "${ctid}" | grep -qx 'protection: 1' || fail "the upgrade left the appliance unprotected"

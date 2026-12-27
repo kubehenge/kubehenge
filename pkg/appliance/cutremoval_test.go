@@ -34,7 +34,7 @@ func TestRemovalCutAfterTheDestroyClearsWhatIsLeft(t *testing.T) {
 	ran := len(tofuCalls(t, a))
 	before, gone := 0, 0
 	step := func(context.Context, *Job) error { before++; return nil }
-	if err := a.Remove(testPassphrase, KeepBackups, ticket(), step, func() { gone++ }); err != nil {
+	if err := a.Remove(testPassphrase, KeepBackups, ticket(), step, func(context.Context, *Job) { gone++ }); err != nil {
 		t.Fatal(err)
 	}
 	j := waitFor(t, a)
@@ -84,7 +84,7 @@ func TestApplyWaitsForAnUnfinishedRemoval(t *testing.T) {
 	if err := os.WriteFile(tfvars, []byte(`{"fail":true}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.Remove(testPassphrase, KeepBackups, ticket(), func(context.Context, *Job) error { return nil }, func() {}); err != nil {
+	if err := a.Remove(testPassphrase, KeepBackups, ticket(), func(context.Context, *Job) error { return nil }, func(context.Context, *Job) {}); err != nil {
 		t.Fatal(err)
 	}
 	if j := waitFor(t, a); j.State != StateFailed {
@@ -96,7 +96,7 @@ func TestApplyWaitsForAnUnfinishedRemoval(t *testing.T) {
 	if err := os.WriteFile(tfvars, good, 0o600); err != nil { //nolint:gosec // the test's own file
 		t.Fatal(err)
 	}
-	if err := a.Remove(testPassphrase, KeepBackups, ticket(), func(context.Context, *Job) error { return nil }, func() {}); err != nil {
+	if err := a.Remove(testPassphrase, KeepBackups, ticket(), func(context.Context, *Job) error { return nil }, func(context.Context, *Job) {}); err != nil {
 		t.Fatal(err)
 	}
 	if j := waitFor(t, a); j.State != StateSucceeded || a.removalUnfinished() {
