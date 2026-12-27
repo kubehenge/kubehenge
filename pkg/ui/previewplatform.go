@@ -281,6 +281,7 @@ func (s *Server) previewRollOut(ctx context.Context, u user, vmid int) (*preview
 		for i := range machines {
 			p.lose(kindMachine, machines[i].Name)
 		}
+		p.Effect, p.Replaced = effectAll, p.Replaced+len(machines)
 	}
 	return p.done()
 }

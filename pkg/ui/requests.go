@@ -798,6 +798,13 @@ func (s *Server) previewChangeCluster(ctx context.Context, u user, key client.Ob
 	if provisioner.RemovesEveryWorker(ch.before, ch.c) {
 		p.note(warnEveryWorker, provisioner.NoWorkersLeft)
 	}
+	if action != "pause_or_resume_cluster" {
+		plan := planned(ch, provisioner.VariableReach(class))
+		p.machineEffect(ch, plan)
+		for _, warning := range planWarnings(ch.c, plan) {
+			p.note(warnPlan, warning)
+		}
+	}
 	if version := ch.c.Spec.Topology.Version; version != ch.before.Spec.Topology.Version {
 		found := s.checkUpgrade(ctx, u, ch.before, version)
 		found.Unacknowledged(ch.before, version)

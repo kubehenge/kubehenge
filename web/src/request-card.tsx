@@ -228,7 +228,7 @@ export function RequestCard({ q, linked }: { q: AssistantRequest; linked: boolea
     <>
       <RequestPreview q={q} clusters={clusters} />
       {q.input && <RequestInput input={q.input} preview={q.preview} from={q.assistant} />}
-      {consequence !== undefined && <p className="warning">{consequence}</p>}
+      {consequence !== undefined && <p className={q.preview.effect === "none" ? "muted" : "warning"}>{consequence}</p>}
     </>
   );
 

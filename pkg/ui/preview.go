@@ -36,6 +36,7 @@ const (
 	warnSetup       = "setup-check"
 	warnCovered     = "covered"
 	warnOtherData   = "other-cluster-data"
+	warnPlan        = "plan"
 )
 
 // preview is what an action would touch, read without changing anything.
@@ -48,8 +49,13 @@ type preview struct {
 	Warnings []previewWarning `json:"warnings,omitempty"`
 	// ControlPlane says a replaced machine is a control-plane node.
 	ControlPlane bool `json:"controlPlane,omitempty"`
-	err          error
-	oneWorker    bool
+	// Effect is what a change does to the machines, and the numbers how many, where the plan knows.
+	Effect    string `json:"effect,omitempty"`
+	Replaced  int    `json:"replaced,omitempty"`
+	Added     int    `json:"added,omitempty"`
+	Removed   int    `json:"removed,omitempty"`
+	err       error
+	oneWorker bool
 	// also are the other actions the change takes, each under its own switch.
 	also []string
 	// generation is a changed cluster's, which the change is sent with.

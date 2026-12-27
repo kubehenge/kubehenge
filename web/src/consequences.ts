@@ -1,6 +1,7 @@
 import { backupDeleted } from "./backup-runs";
-import { effects } from "./plan-rows";
-import type { AssistantRequest } from "./requests-api";
+import { blockOf } from "./blocked";
+import { effects, scaledText } from "./plan-rows";
+import type { AssistantRequest, Preview } from "./requests-api";
 import type { Cluster } from "./types";
 
 // What a confirmed change does, as its dialog and the approval card both say it.
@@ -21,6 +22,57 @@ export const credentialDeleted = "What uses it stops working.";
 export const changesSinceLost = "Changes to clusters since then are lost.";
 export const managementRemoved = "Deletes the management cluster, templates, pools, users and roles.";
 export const newerUndone = "The next apply undoes the newer changes.";
+export const interfaceRestarts =
+  "The interface restarts for about a minute, then reloads itself. Clusters keep running.";
+export const memberSilent = "A member answers nothing while it is defragmented.";
+export const etcdWiped = "Wipes etcd and reboots every control-plane node.";
+export const controlPlanesButOne = "Replaces all control-plane nodes but one.";
+export const apiDown = "The API is down until the first one is back.";
+export const etcdResetToKept = "Resets etcd to the kept control plane and replaces the others.";
+export const restoreKeeps = "What the cluster already has stays.";
+
+/** rebootText says what a reboot does, and warns while the cluster is changing under it. */
+export function rebootText(c: Cluster | undefined): string {
+  const moving = c !== undefined && blockOf(c.blocked, "scale") !== undefined && !c.deleting;
+  return moving
+    ? "Shuts the VM down and starts it again. Its pods stop, and the change under way may stall."
+    : "Shuts the VM down and starts it again. Its pods stop until the node is back.";
+}
+
+const counted: Partial<Record<string, (n: number) => string>> = {
+  "control-plane": (n) => `Replaces ${n} control plane${n === 1 ? "" : "s"} one by one`,
+  workers: (n) => `Replaces ${n} worker${n === 1 ? "" : "s"} one by one`,
+  all: (n) => `Replaces all ${n} machines one by one`,
+};
+
+// What the plan says a change does to the machines, in the words of the plan's page.
+function machinesConsequence({ effect, replaced = 0, added = 0, removed = 0 }: Preview): string | undefined {
+  if (effect === undefined) {
+    return undefined;
+  }
+  const scaled = scaledText(added, removed);
+  if (effect === "none" || effect === "scales") {
+    return `${scaled ?? effects[effect]}.`;
+  }
+  const replaces = `${(replaced > 0 ? counted[effect]?.(replaced) : undefined) ?? effects[effect]}.`;
+  return scaled === undefined ? replaces : `${replaces} ${scaled}.`;
+}
+
+// An etcd restore says how it restores by the cluster's distribution.
+function etcdRestoreConsequence(cluster: Cluster | undefined): string {
+  if (cluster === undefined) {
+    return etcdRestored;
+  }
+  return `${etcdRestored} ${cluster.distribution === "talos" ? etcdWiped : controlPlanesButOne} ${apiDown}`;
+}
+
+// Continuing a held upgrade upgrades the nodes. Waiting add-on changes leave them as they are.
+function continueConsequence(q: AssistantRequest, cluster: Cluster | undefined): string | undefined {
+  if (q.preview.touched?.some((t) => t.kind === "Add-on") === true) {
+    return undefined;
+  }
+  return cluster === undefined || cluster.distribution === "talos" ? upgradedInPlace : `${effects.all}.`;
+}
 
 const certificates: Partial<Record<string, string>> = {
   installer: installerCertificate,
@@ -46,23 +98,38 @@ function applianceConsequence(q: AssistantRequest): string | undefined {
 const fixed: Partial<Record<string, string>> = {
   recover_management_cluster: `Restores etcd from a snapshot. ${changesSinceLost}`,
   remove_management_cluster: managementRemoved,
-  continue_upgrade: upgradedInPlace,
   delete_backup: backupDeleted,
   delete_cluster: clusterDeleted,
   delete_template: undone,
   forget_machine: machineForgotten,
   remove_nodes: machineRemoved,
-  restore_etcd: etcdRestored,
+  defragment_etcd: memberSilent,
+  recover_control_plane: etcdResetToKept,
+  restore_backup: restoreKeeps,
+  upgrade_appliance: interfaceRestarts,
 };
 
 /** consequenceOf is what approving a request does, where its dialog has a sentence for it. */
 export function consequenceOf(q: AssistantRequest, clusters: Cluster[]): string | undefined {
   const cluster = clusters.find((c) => q.clusters?.includes(`${c.namespace}/${c.name}`) === true);
-  if (q.action === "upgrade_cluster" && cluster !== undefined) {
-    return cluster.distribution === "talos" ? upgradedInPlace : `${effects.all}.`;
+  switch (q.action ?? "") {
+    case "upgrade_cluster": {
+      return cluster?.distribution === "talos" ? upgradedInPlace : machinesConsequence(q.preview);
+    }
+    case "continue_upgrade": {
+      return continueConsequence(q, cluster);
+    }
+    case "replace_machine": {
+      return q.preview.controlPlane === true ? controlPlaneReplaced : workerReplaced;
+    }
+    case "reboot_machine": {
+      return rebootText(cluster);
+    }
+    case "restore_etcd": {
+      return etcdRestoreConsequence(cluster);
+    }
+    default: {
+      return fixed[q.action ?? ""] ?? machinesConsequence(q.preview) ?? applianceConsequence(q);
+    }
   }
-  if (q.action === "replace_machine") {
-    return q.preview.controlPlane === true ? controlPlaneReplaced : workerReplaced;
-  }
-  return fixed[q.action ?? ""] ?? applianceConsequence(q);
 }

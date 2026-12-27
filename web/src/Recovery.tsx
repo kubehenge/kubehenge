@@ -1,6 +1,7 @@
 import { useEffect, useState, type JSX } from "react";
 
 import { api } from "./api";
+import { etcdResetToKept } from "./consequences";
 import { PlanSteps, restoreState } from "./EtcdSnapshots";
 import type { Cluster, Condition, ControlPlaneRecovery } from "./types";
 import { dateTime, Dialog, ErrorBox, Field, Status, age, errorMessage, filled, Said, sentence } from "./ui";
@@ -169,7 +170,7 @@ export function QuorumLost({
         <RecoverDialog
           cluster={c}
           choices={alive}
-          warning="Resets etcd to the kept control plane and replaces the others. What only the lost ones held is gone."
+          warning={`${etcdResetToKept} What only the lost ones held is gone.`}
           onClose={() => setRecovering(false)}
           onDone={() => {
             setRecovering(false);
