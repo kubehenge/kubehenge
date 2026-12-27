@@ -4,10 +4,13 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/hex"
+	"errors"
 	"net/http"
 	"net/url"
 	"strings"
 	"time"
+
+	"github.com/kubehenge/kubehenge/pkg/pve"
 )
 
 // openIDCookie binds an OpenID sign-in to the browser that started it. It is Lax, not Strict: the
@@ -108,12 +111,18 @@ func (s *Server) openIDCallback(w http.ResponseWriter, r *http.Request) {
 	code, state := q.Get("code"), q.Get("state")
 	cookie, err := r.Cookie(openIDCookie)
 	http.SetCookie(w, &http.Cookie{Name: openIDCookie, Value: "", Path: "/", MaxAge: -1, Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode})
-	if err != nil || state == "" || code == "" || subtle.ConstantTimeCompare([]byte(cookie.Value), []byte(stateDigest(state))) != 1 {
-		openIDFailed(w, r, "this sign-in was started elsewhere. Sign in again")
+	const elsewhere = "this sign-in was started elsewhere. Sign in again"
+	if err != nil || state == "" || subtle.ConstantTimeCompare([]byte(cookie.Value), []byte(stateDigest(state))) != 1 {
+		openIDFailed(w, r, elsewhere)
 		return
 	}
+	// A refusal comes back without a code.
 	if q.Get("error") != "" {
 		openIDFailed(w, r, "the identity provider refused: "+q.Get("error"))
+		return
+	}
+	if code == "" {
+		openIDFailed(w, r, elsewhere)
 		return
 	}
 	redirect, ok := s.redirectURL()
@@ -127,7 +136,7 @@ func (s *Server) openIDCallback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ticket, err := s.Accounts.OpenIDLogin(r.Context(), code, state, redirect)
-	done(err != nil, err == nil)
+	done(errors.Is(err, pve.ErrAuthentication), err == nil)
 	if err != nil {
 		s.Log.InfoContext(r.Context(), "openid sign-in refused", "address", clientAddress(r), "error", err)
 		openIDFailed(w, r, "sign-in through the identity provider failed")

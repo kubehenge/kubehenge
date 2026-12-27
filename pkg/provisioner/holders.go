@@ -104,14 +104,26 @@ func unusedDisks(config map[string]any) int {
 
 // volumeHolders are the cluster's holder VMs: those of its pool by the holders' name or tag, so a
 // holder renamed by hand is still found, with those created too lately to be listed yet.
+// Proxmox VE gives no tags in a pool's members, and no name while the VM's node does not report.
 func (p *Proxmox) volumeHolders(ctx context.Context, n Names) ([]holderVM, error) {
 	members, _, err := p.poolMembers(ctx, n.Pool)
 	if err != nil {
 		return nil, err
 	}
+	var guests []pveResource
+	if err := p.Client.Get(ctx, "/cluster/resources?type=vm", &guests); err != nil {
+		return nil, fmt.Errorf("listing the VMs: %w", err)
+	}
+	tags := map[int]string{}
+	for _, g := range guests {
+		tags[int(g.VMID)] = g.Tags
+	}
 	var holders []holderVM
 	for _, m := range members {
-		if m.Type == qemuType && (m.Name == n.VolumeHolders() || m.Name != n.VolumeOwner && holderTagged(m.Tags)) {
+		if m.Type != qemuType {
+			continue
+		}
+		if m.Name == n.VolumeHolders() || m.Name != n.VolumeOwner && holderTagged(tags[m.VMID]) && !p.otherThanHolder(ctx, n, m) {
 			holders = append(holders, holderVM{vmid: m.VMID, node: m.Node, name: m.Name})
 		}
 	}
@@ -130,6 +142,23 @@ func (p *Proxmox) volumeHolders(ctx context.Context, n Names) ([]holderVM, error
 	}
 	slices.SortFunc(holders, func(a, b holderVM) int { return a.vmid - b.vmid })
 	return holders, nil
+}
+
+// otherThanHolder reports whether a tagged VM's configuration shows it is not this cluster's holder:
+// its description, which the holder got with its tags, names no or another cluster. A configuration
+// that cannot be read, as on a node that is down, shows nothing, and such a VM cannot be deleted.
+func (p *Proxmox) otherThanHolder(ctx context.Context, n Names, m poolMember) bool {
+	var config map[string]any
+	if err := p.Client.Get(ctx, fmt.Sprintf("/nodes/%s/qemu/%d/config", url.PathEscape(m.Node), m.VMID), &config); err != nil {
+		return false
+	}
+	description, ok := config["description"].(string)
+	return !ok || !strings.Contains(description, holderDescription(n))
+}
+
+// holderDescription is how a holder VM's description starts.
+func holderDescription(n Names) string {
+	return "Holds copies of the persistent volumes of Kubernetes cluster " + n.Pool + ","
 }
 
 // holderTagged reports whether tags hold every tag of a holder VM.
@@ -194,8 +223,8 @@ func (p *Proxmox) describeHolder(ctx context.Context, node string, vmid int, n N
 	if tags, changed := withHolderTags(current["tags"]); changed {
 		config["tags"] = tags
 	}
-	description := "Holds copies of the persistent volumes of Kubernetes cluster " + n.Pool +
-		", made for its volume snapshots, restores and clones, as unused disks. It is never started. Deleting it deletes them."
+	description := holderDescription(n) +
+		" made for its volume snapshots, restores and clones, as unused disks. It is never started. Deleting it deletes them."
 	if current["description"] != description {
 		config["description"] = description
 	}
