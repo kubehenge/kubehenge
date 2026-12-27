@@ -25,6 +25,9 @@ const (
 	privateHint = "Give the person the link and the text. It is private: never a public issue."
 	unknown     = "unknown"
 
+	namesKeptHint = "Names of clusters, namespaces and nodes could not all be removed. " +
+		"The person checks the text and the link for them before filing."
+
 	kindBug      = "bug"
 	kindIdea     = "idea"
 	kindSecurity = "security"
@@ -172,12 +175,14 @@ func scrubbedLink(link string) string {
 }
 
 // names are those of the clusters, their namespaces and the Proxmox VE nodes, as far as the person
-// may see them.
-func (s *server) names(ctx context.Context, g *assist.Grant) []string {
+// may see them, and whether all could be read.
+func (s *server) names(ctx context.Context, g *assist.Grant) ([]string, bool) {
 	var names []string
+	all := true
 	for path, keys := range map[string][]string{"/api/clusters": {"name", "namespace"}, routeNodes: {"node"}} {
 		var list []map[string]any
 		if s.fetch(ctx, g, http.MethodGet, path, nil, &list) != nil {
+			all = false
 			continue
 		}
 		for _, item := range list {
@@ -186,7 +191,7 @@ func (s *server) names(ctx context.Context, g *assist.Grant) []string {
 			}
 		}
 	}
-	return names
+	return names, all
 }
 
 func reportInput() map[string]any {
@@ -203,10 +208,17 @@ func (s *server) reportProblem(ctx context.Context, g *assist.Grant, args argume
 		Kind: args.text("kind"), Code: args.text(keyCode), Kubehenge: s.Version, Proxmox: args.text("proxmox"),
 		Action: args.text("action"), Distribution: args.text(argDistribution),
 	}
+	all := true
 	if said := args.text("text"); said != "" {
-		problem.Text = scrubbed(said, s.names(ctx, g))
+		var names []string
+		names, all = s.names(ctx, g)
+		problem.Text = scrubbed(said, names)
 	}
-	raw, err := json.Marshal(problem.Report())
+	report := problem.Report()
+	if !all {
+		report.Hint += " " + namesKeptHint
+	}
+	raw, err := json.Marshal(report)
 	if err != nil {
 		return failed(codeFailed, "The link cannot be made", nextRetry)
 	}

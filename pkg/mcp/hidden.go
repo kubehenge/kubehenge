@@ -15,6 +15,7 @@ import (
 	"time"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
+	"sigs.k8s.io/yaml"
 
 	"github.com/kubehenge/kubehenge/pkg/assist"
 	"github.com/kubehenge/kubehenge/pkg/redact"
@@ -66,7 +67,8 @@ func hidden(value any, at string) string {
 		}
 	case []any:
 		for i, element := range v {
-			if found := hidden(element, at+"["+strconv.Itoa(i)+"]"); found != "" {
+			object, _ := element.(map[string]any)
+			if found := hidden(element, at+"["+elementName(object, i)+"]"); found != "" {
 				return found
 			}
 		}
@@ -154,6 +156,10 @@ func namesake(current []any, element any) any {
 }
 
 func stillHidden(body map[string]any) *sdk.CallToolResult {
+	if at := hiddenInSpec(asType[string](body[argSpec])); at != "" {
+		return failed(codeBadInput, at+" holds a hidden value, which cannot be sent back",
+			"Ask the person for that value and call again with it, or ask them to copy the cluster in Kubehenge")
+	}
 	for _, part := range []string{argVariables, "pools", argSettings} {
 		if at := hidden(body[part], part); at != "" {
 			return failed(codeBadInput, at+" holds a hidden value, which cannot be sent back. The person must enter it in Kubehenge",
@@ -161,6 +167,21 @@ func stillHidden(body map[string]any) *sdk.CallToolResult {
 		}
 	}
 	return nil
+}
+
+// hiddenInSpec names the first part of a spec that holds a marker, or nothing.
+func hiddenInSpec(spec string) string {
+	_, documents := specDocuments(spec)
+	for _, document := range documents {
+		var object map[string]any
+		if err := yaml.Unmarshal([]byte(document), &object); err == nil {
+			if found := hidden(object, asType[string](object["kind"])); found != "" {
+				return "spec: " + found
+			}
+		}
+	}
+	// A spec that was cut or broken on the way may not parse.
+	return hidden(strings.Join(documents, "\n"), argSpec)
 }
 
 // unhide gives a cluster's changed settings their current values back where they were sent as shown.
