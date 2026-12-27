@@ -399,7 +399,7 @@ func (s *Server) perform(ctx context.Context, store *assist.Store, q *assist.Req
 }
 
 // beforeSend takes the backup and stores the secrets the change waits for.
-func (s *Server) beforeSend(ctx context.Context, u user, q *assist.Request, rep *assist.Replay, approved bool) *assist.Later { //nolint:revive // whether a person approved is a fact of the run
+func (s *Server) beforeSend(ctx context.Context, u user, q *assist.Request, rep *assist.Replay, approved bool) *assist.Later {
 	if later := s.backupGate(ctx, u, q, rep, approved); later != nil {
 		return later
 	}

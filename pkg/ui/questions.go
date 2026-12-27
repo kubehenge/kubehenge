@@ -32,6 +32,7 @@ const (
 	actionRestoreEtcd   = "restore_etcd"
 	settingReplicas     = "controlPlaneReplicas"
 	silenceShift        = 8 * time.Hour
+	silenceDay          = 24 * time.Hour
 )
 
 var errStopped = errors.New("nothing changed: they said stop")
@@ -113,7 +114,7 @@ func (s *Server) settle(ctx context.Context, u user, action string, a *assist.Ar
 		}
 		at := func(d time.Duration) string { return s.now().Add(d).UTC().Truncate(time.Minute).Format(time.RFC3339) }
 		return &assist.Question{Argument: "until", Question: "Silence the alerts until when?", Options: []assist.Option{
-			option(at(time.Hour), "One hour"), option(at(silenceShift), "Eight hours"), option(at(24*time.Hour), "One day"),
+			option(at(time.Hour), "One hour"), option(at(silenceShift), "Eight hours"), option(at(silenceDay), "One day"),
 		}}
 	default:
 		return nil
@@ -205,8 +206,9 @@ func turnOffAutoscaling(c *clusterv1.Cluster, a *assist.Args, body map[string]an
 	if _, set := autoscaling[pool]; set || !isAutoscaled(c, pool) {
 		return nil
 	}
-	if err := mustAnswer(a, "autoscaling", "Pool "+pool+" is autoscaled. Switch autoscaling off to set its workers?",
-		option("turn_off", "Switch it off"), option(answerStop, "Change nothing")); err != nil {
+	err := mustAnswer(a, "autoscaling", "Pool "+pool+" is autoscaled. Switch autoscaling off to set its workers?",
+		option("turn_off", "Switch it off"), option(answerStop, "Change nothing"))
+	if err != nil {
 		return err
 	}
 	if a.Answers["autoscaling"] == answerStop {
