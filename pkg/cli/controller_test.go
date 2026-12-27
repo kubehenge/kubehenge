@@ -45,7 +45,7 @@ func validControllerOptions(url, caFile string) (*controllerOptions, *pve.Config
 		logs:              logOptions{level: "info"},
 	}
 	for _, f := range []*string{
-		&o.ccmChart, &o.csiChart, &o.csiNewestChart, &o.snapshotChart, &o.ciliumChart, &o.calicoChart, &o.headlampChart, &o.certManagerChart, &o.rancherChart,
+		&o.ccmChart, &o.csiChart, &o.snapshotChart, &o.ciliumChart, &o.calicoChart, &o.headlampChart, &o.certManagerChart, &o.rancherChart,
 		&o.monitoringChart, &o.lokiChart, &o.alloyChart, &o.veleroChart, &o.kyvernoChart, &o.kyvernoPolicies, &o.istioChart,
 		&o.istioBaseChart, &o.istioCNIChart, &o.istioZtunnelChart, &o.traefikChart, &o.metalLBChart, &o.kubeVipChart, &o.kubeVipCloudChart,
 		&o.argoCDChart, &o.fluxOperatorChart,
@@ -105,7 +105,6 @@ func TestControllerSchemeHoldsEveryKindTheControllersUse(t *testing.T) {
 func TestCompleteReconcilerGrantsWhatTheProxmoxSettingsDo(t *testing.T) {
 	t.Parallel()
 	o, _ := validControllerOptions("https://pve.example.test:8006", "")
-	o.settings.DatastoreRole = "KubehengeDatastore"
 	o.settings.SysAuditGroup = "kubehenge-audit"
 	cloud := &provisioner.Proxmox{Settings: o.settings}
 	endpoint := provisioner.Endpoint{URL: "https://pve.example.test:8006", CA: "ca"}
@@ -116,8 +115,8 @@ func TestCompleteReconcilerGrantsWhatTheProxmoxSettingsDo(t *testing.T) {
 	if r.Cloud != cloud || !reflect.DeepEqual(r.Endpoint, endpoint) || r.RancherKubernetes != minors {
 		t.Errorf("the reconciler has cloud %p, endpoint %+v, Rancher %+v", r.Cloud, r.Endpoint, r.RancherKubernetes)
 	}
-	if r.DatastoreAllocate.Role != "KubehengeDatastore" || r.SysAuditGroup != "kubehenge-audit" {
-		t.Errorf("the reconciler grants Datastore.Allocate as %q and Sys.Audit through %q", r.DatastoreAllocate.Role, r.SysAuditGroup)
+	if r.SysAuditGroup != "kubehenge-audit" {
+		t.Errorf("the reconciler grants Sys.Audit through %q", r.SysAuditGroup)
 	}
 }
 

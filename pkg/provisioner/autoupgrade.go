@@ -430,8 +430,6 @@ type poolTemplates struct {
 	kubeadm map[templates.NodeOS][]kubeVersion
 	// nodeOSes are the node OSes RKE2's and k3s's templates are there for, by distribution.
 	nodeOSes map[templates.Distribution][]templates.NodeOS
-	// storages are those any of Kubehenge's templates have disks on, whatever their OS.
-	storages []string
 	// builds are the builds of each line that clusters may move to.
 	builds NodeImageBuilds
 	// older are the builds whose kernel is older than the previous build's, which clusters never
@@ -479,7 +477,7 @@ func listPoolTemplates(ctx context.Context, c *proxmox.Client) (poolTemplates, e
 		return poolTemplates{}, fmt.Errorf("listing the Proxmox VE templates: %w", err)
 	}
 	seen := poolTemplates{
-		storages: inv.Storages, builds: NodeImageBuilds{}, older: NodeImageBuilds{},
+		builds: NodeImageBuilds{}, older: NodeImageBuilds{},
 		facts:   map[string]map[time.Time]templates.BuildFacts{},
 		kubeadm: map[templates.NodeOS][]kubeVersion{}, nodeOSes: make(map[templates.Distribution][]templates.NodeOS),
 	}

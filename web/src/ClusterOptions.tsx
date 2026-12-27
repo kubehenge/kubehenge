@@ -15,7 +15,7 @@ import { CertificatesDialog, certificatesOf, certificatesText } from "./Certific
 import { ClusterMeshDialog, meshOf, meshText, runsCilium } from "./ClusterMesh";
 import { UpgradesDialog, describe, inZone, refreshesNodes, upgradePolicy } from "./ClusterUpgrades";
 import { CredentialField } from "./CredentialField";
-import { csiOn, csiWith, snapshotsOn, useCSIOffer, useSnapshotsOffer } from "./CsiPlugin";
+import { csiWith, snapshotsOn, useSnapshotsOffer } from "./CsiPlugin";
 import { EgressDialog, egressOf, egressText, hasManagementProxy } from "./EgressProxy";
 import { EtcdDialog, etcdQuotaOf, etcdText } from "./EtcdSize";
 import { clusterFirewallText, firewallOf, FirewallDialog, securityGroupsOf } from "./Firewall";
@@ -75,7 +75,6 @@ import {
   istioHint,
   istioText,
   registeredWithRancher,
-  csiText,
   haGroupsText,
   snapshotsText,
   stageLabel,
@@ -270,11 +269,9 @@ const nodeOSRows = (c: Cluster, offered: Offered): OptionRow[] =>
 /** Which of the settings that a class or the user's rights offer only at times a cluster offers. */
 export interface Offered {
   ha: boolean;
-  csi: boolean;
   snapshots: boolean;
   haGroups: boolean;
-  /** What keeps the CSI plugin's newest release or volume snapshots from being switched on. */
-  csiProblem?: string | undefined;
+  /** What keeps volume snapshots from being switched on. */
   snapshotsProblem?: string | undefined;
   /** Whether the cluster's class has a management proxy to offer, undefined while unknown. */
   managementProxy?: boolean | undefined;
@@ -286,12 +283,11 @@ export interface Offered {
   nodeOSChoice?: boolean | undefined;
   /** The reads a row waits on while they have not answered, so that it shows them instead of dropping. */
   haRead?: Once<unknown> | undefined;
-  csiRead?: Once<unknown> | undefined;
   snapshotsRead?: Once<unknown> | undefined;
 }
 
 /** everything offers every setting, for a list that has to show whatever a change sets. */
-export const everything: Offered = { ha: true, csi: true, snapshots: true, haGroups: true };
+export const everything: Offered = { ha: true, snapshots: true, haGroups: true };
 
 // takesReleaseMirror holds for the distributions whose classes offer a release mirror of their own.
 const takesReleaseMirror = (c: Cluster): boolean => c.distribution === "rke2" || c.distribution === "k3s";
@@ -299,7 +295,6 @@ const takesReleaseMirror = (c: Cluster): boolean => c.distribution === "rke2" ||
 /** useOffered reads which of the settings offered only at times a cluster offers. */
 export function useOffered(c: Cluster): Offered {
   const ha = useHAOffered(c.class, text(c.variables["storage"]));
-  const csi = useCSIOffer(c);
   const snapshots = useSnapshotsOffer(c);
   const haGroups = useHAGroupsOffered(c);
   const releaseMirror = useReleaseMirrorDefault(c.class);
@@ -310,12 +305,9 @@ export function useOffered(c: Cluster): Offered {
       classes === undefined ? undefined : movableOSes(classes.find((k) => k.name === c.class)?.nodeOSes ?? [], c),
     ha: ha.offered,
     haRead: ha.unread,
-    csiRead: csi.unread,
     snapshotsRead: snapshots.unread,
-    csi: csi.offered,
     snapshots: snapshots.offered,
     haGroups,
-    csiProblem: csi.problem,
     snapshotsProblem: snapshots.problem,
     releaseMirror,
     managementProxy: classes === undefined ? undefined : hasManagementProxy(classes.find((k) => k.name === c.class)),
@@ -349,16 +341,9 @@ const istioToggle: Toggle = {
   consequence: istioHint,
 };
 
-const csiToggle = (problem: string | undefined): Toggle => ({
-  on: csiOn,
-  request: (c, on) => ({ variables: { csi: csiWith(c, "datastoreAllocate", on) } }),
-  problem,
-  consequence: "The token gets Datastore.Allocate on the storage",
-});
-
 const snapshotsToggle = (problem: string | undefined): Toggle => ({
   on: snapshotsOn,
-  request: (c, on) => ({ variables: { csi: csiWith(c, "volumeSnapshots", on) } }),
+  request: (c, on) => ({ variables: { csi: csiWith(c, on) } }),
   problem,
   consequence: "Copies stay on their volume's node",
 });
@@ -373,18 +358,6 @@ function offeredRows(c: Cluster, offered: Offered): OptionRow[] {
       group: "Nodes",
       toggle: haToggle,
       ...(offered.haRead && { read: offered.haRead }),
-    });
-  }
-  // A cluster that runs the newest release keeps the row after its administrator withdraws the
-  // choice, so that it can be switched back.
-  if (offered.csi || csiOn(c) || offered.csiRead) {
-    rows.push({
-      label: "CSI plugin",
-      help: "Creates volumes on Proxmox VE storage",
-      value: csiText(csiOn(c)),
-      group: "Add-ons",
-      toggle: csiToggle(offered.csiProblem),
-      ...(offered.csiRead && { read: offered.csiRead }),
     });
   }
   if (offered.snapshots || snapshotsOn(c) || offered.snapshotsRead) {

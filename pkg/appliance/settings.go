@@ -100,9 +100,6 @@ type Settings struct {
 	// OfferHARules offers Proxmox VE's HA node-affinity rules, their names and nodes only, to those
 	// who may create or change a cluster without Sys.Audit on / of their own.
 	OfferHARules bool `json:"offerHARules,omitempty"`
-	// ClusterDatastoreAllocate lets a cluster choose the CSI plugin's newest release, whose token
-	// then holds Datastore.Allocate on the cluster's storage.
-	ClusterDatastoreAllocate bool `json:"clusterDatastoreAllocate,omitempty"`
 	// TemplateRefresh is the weekly build of the node OS VM templates. Unset, it runs with the
 	// module's defaults.
 	TemplateRefresh *TemplateRefresh `json:"templateRefresh,omitempty"`

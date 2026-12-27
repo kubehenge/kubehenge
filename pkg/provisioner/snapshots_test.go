@@ -52,6 +52,12 @@ func snapshotStoragesOf(t *testing.T, kube client.Client, name, storages string)
 	}
 }
 
+func storedCluster(name, storage string, variables ...clusterv1.ClusterVariable) *clusterv1.Cluster {
+	c := cluster(append([]clusterv1.ClusterVariable{variableOf("storage", `"`+storage+`"`)}, variables...)...)
+	c.Namespace, c.Name = "team-a", name
+	return c
+}
+
 func TestVolumeSnapshotsRefusal(t *testing.T) {
 	t.Parallel()
 	class := &clusterv1.ClusterClass{Name: "kubehenge-rke2", Namespace: "kubehenge-system"}
@@ -62,12 +68,12 @@ func TestVolumeSnapshotsRefusal(t *testing.T) {
 		class   *clusterv1.ClusterClass
 		want    string
 	}{
-		"on node-local storage": {testVolumeSnapshots, storedCluster("team-a", "web", "local-zfs", snapshotting), class, ""},
-		"not asking":            {VolumeSnapshots{}, storedCluster("team-a", "web", "ceph"), class, ""},
-		"asking for nothing":    {VolumeSnapshots{}, storedCluster("team-a", "web", "ceph", variableOf(csiVariable, `{"volumeSnapshots":false}`)), class, ""},
-		"no proxy image":        {VolumeSnapshots{}, storedCluster("team-a", "web", "local-zfs", snapshotting), class, "copy proxy's image"},
-		"shared storage":        {testVolumeSnapshots, storedCluster("team-a", "web", "ceph", snapshotting), class, "not ceph"},
-		"no storages published": {testVolumeSnapshots, storedCluster("team-a", "web", "local-zfs", snapshotting), &clusterv1.ClusterClass{}, "not local-zfs"},
+		"on node-local storage": {testVolumeSnapshots, storedCluster("web", "local-zfs", snapshotting), class, ""},
+		"not asking":            {VolumeSnapshots{}, storedCluster("web", "ceph"), class, ""},
+		"asking for nothing":    {VolumeSnapshots{}, storedCluster("web", "ceph", variableOf(csiVariable, `{"volumeSnapshots":false}`)), class, ""},
+		"no proxy image":        {VolumeSnapshots{}, storedCluster("web", "local-zfs", snapshotting), class, "copy proxy's image"},
+		"shared storage":        {testVolumeSnapshots, storedCluster("web", "ceph", snapshotting), class, "not ceph"},
+		"no storages published": {testVolumeSnapshots, storedCluster("web", "local-zfs", snapshotting), &clusterv1.ClusterClass{}, "not local-zfs"},
 	} {
 		got, err := tc.v.Refusal(tc.cluster, tc.class)
 		if err != nil {
@@ -86,7 +92,7 @@ func TestVolumeSnapshotsRefusedAtAdmissionAndCreation(t *testing.T) {
 	snapshotStoragesOf(t, reader, "kubehenge-rke2", "local-zfs")
 	validator := &ClusterValidator{Hooks: h}
 
-	local := storedCluster("team-a", "web", "local-zfs", snapshotting)
+	local := storedCluster("web", "local-zfs", snapshotting)
 	if _, err := validator.ValidateCreate(context.Background(), local); err == nil || !strings.Contains(err.Error(), "copy proxy's image") {
 		t.Errorf("the validator let volume snapshots in without the proxy: %v", err)
 	}
@@ -97,16 +103,16 @@ func TestVolumeSnapshotsRefusedAtAdmissionAndCreation(t *testing.T) {
 	}
 
 	h.VolumeSnapshots = testVolumeSnapshots
-	shared := storedCluster("team-a", "web", "ceph", snapshotting)
+	shared := storedCluster("web", "ceph", snapshotting)
 	if _, err := validator.ValidateCreate(context.Background(), shared); err == nil || !strings.Contains(err.Error(), "not ceph") {
 		t.Errorf("the validator let volume snapshots onto shared storage: %v", err)
 	}
-	if _, err := validator.ValidateUpdate(context.Background(), storedCluster("team-a", "web", "local-zfs"), local); err != nil {
+	if _, err := validator.ValidateUpdate(context.Background(), storedCluster("web", "local-zfs"), local); err != nil {
 		t.Errorf("volume snapshots refused on node-local storage: %v", err)
 	}
 
 	// Switching volume snapshots off is never refused.
-	off := storedCluster("team-a", "web", "ceph", variableOf(csiVariable, `{}`))
+	off := storedCluster("web", "ceph", variableOf(csiVariable, `{}`))
 	if _, err := validator.ValidateUpdate(context.Background(), shared, off); err != nil {
 		t.Errorf("switching volume snapshots off was refused: %v", err)
 	}
@@ -231,7 +237,7 @@ func setVariable(t *testing.T, kube client.Client, c *clusterv1.Cluster, v clust
 
 func TestReconcileAppliesAddonsWhileHolderVMsFail(t *testing.T) {
 	t.Parallel()
-	web := storedCluster("team-a", "web", "local-zfs", snapshotting)
+	web := storedCluster("web", "local-zfs", snapshotting)
 	web.Spec.Topology.ClassRef.Name = "kubehenge-k3s"
 	web.Annotations = map[string]string{OnlineNodesAnnotation: "pve1,pve2"}
 	cloud := &fakeCloud{holderErr: errors.New("node pve2 is offline")}
@@ -252,7 +258,7 @@ func TestReconcileAppliesAddonsWhileHolderVMsFail(t *testing.T) {
 
 func TestReconcileSwitchesVolumeSnapshotsOnAndOff(t *testing.T) {
 	t.Parallel()
-	web := storedCluster("team-a", "web", "local-zfs", snapshotting)
+	web := storedCluster("web", "local-zfs", snapshotting)
 	web.Spec.Topology.ClassRef.Name = "kubehenge-k3s"
 	web.Annotations = map[string]string{OnlineNodesAnnotation: "pve1,pve2"}
 	cloud := &fakeCloud{}
@@ -364,14 +370,14 @@ func checkCopiesGone(t *testing.T, wrapper *corev1.Secret, workload client.Clien
 	}
 }
 
-// checkProxiedCSI checks that web's CSI plugin is its newest release reaching Proxmox VE through
+// checkProxiedCSI checks that web's CSI plugin reaches Proxmox VE through
 // the proxy beside it, which makes copies, with the snapshot sidecar, or only finds those made
 // before, and that its values name no root@pam.
 func checkProxiedCSI(t *testing.T, kube client.Client, copies bool) { //nolint:revive // flag-parameter: copies is the state the check expects, not a mode
 	t.Helper()
 	version, csi, _ := proxyOf(t, kube, "web-proxmox-csi")
-	if !strings.HasPrefix(version, testCharts.CSINewest.Version+"@") {
-		t.Errorf("the CSI plugin's chart is %s, want the newest release", version)
+	if !strings.HasPrefix(version, testCharts.CSI.Version+"@") {
+		t.Errorf("the CSI plugin's chart is %s", version)
 	}
 	_, snapshotter := lookup[map[string]any](t, csi, "controller", "snapshotter")["enabled"]
 	if lookup[string](t, csi, "existingConfigSecret") != "kubehenge-proxmox-proxied" || lookup[string](t, csi, "timeout") != "5m" ||
@@ -423,7 +429,7 @@ func checkHeldCSIBehindTheProxy(t *testing.T, kube client.Client) {
 
 func TestReconcileTakesSnapshotsWithRKE2sOwnController(t *testing.T) {
 	t.Parallel()
-	web := storedCluster("team-a", "web", "local-zfs", snapshotting)
+	web := storedCluster("web", "local-zfs", snapshotting)
 	r, kube := newReconciler(t, &fakeCloud{}, web)
 	r.VolumeSnapshots = testVolumeSnapshots
 	snapshotStoragesOf(t, kube, "kubehenge-rke2", "local-zfs")
@@ -440,7 +446,7 @@ func TestReconcileTakesSnapshotsWithRKE2sOwnController(t *testing.T) {
 
 func TestReconcileKeepsTheTokenWhenSnapshotsAreRefused(t *testing.T) {
 	t.Parallel()
-	web := storedCluster("team-a", "web", "local-zfs", snapshotting)
+	web := storedCluster("web", "local-zfs", snapshotting)
 	r, kube := newReconciler(t, &fakeCloud{}, web)
 	snapshotStoragesOf(t, kube, "kubehenge-rke2", "local-zfs")
 	recorder := events.NewFakeRecorder(10)

@@ -217,7 +217,7 @@ func networkOn(t *testing.T, bridge string, vlan int, extra ...clusterv1.Cluster
 	if vlan != 0 {
 		network["vlan"] = vlan
 	}
-	return storedCluster("team-a", "web", "ceph", append([]clusterv1.ClusterVariable{clusterVariable(t, "network", network)}, extra...)...)
+	return storedCluster("web", "ceph", append([]clusterv1.ClusterVariable{clusterVariable(t, "network", network)}, extra...)...)
 }
 
 func TestSitesKeepAClusterToTheNodesThatHaveItsBridge(t *testing.T) {

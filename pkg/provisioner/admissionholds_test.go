@@ -38,7 +38,7 @@ func TestAdmissionRefusesAVariableFixedAtCreationToChange(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			old := storedCluster("team-a", "web", "ceph", variableOf("controlPlaneEndpoint", `"192.0.2.10"`))
+			old := storedCluster("web", "ceph", variableOf("controlPlaneEndpoint", `"192.0.2.10"`))
 			h, _ := hooksFor(t, old)
 			err := updateOf(t, h, old, changedVariable(old, tc.name, tc.now))
 			if err == nil || !strings.Contains(err.Error(), tc.name+" cannot change after the cluster is created") {
@@ -50,7 +50,7 @@ func TestAdmissionRefusesAVariableFixedAtCreationToChange(t *testing.T) {
 
 func TestAdmissionAdmitsAFixedVariableWrittenAgain(t *testing.T) {
 	t.Parallel()
-	old := storedCluster("team-a", "web", "ceph", variableOf("controlPlaneEndpoint", `"192.0.2.10"`))
+	old := storedCluster("web", "ceph", variableOf("controlPlaneEndpoint", `"192.0.2.10"`))
 	h, _ := hooksFor(t, old)
 	same := changedVariable(changedVariable(old, storageVariable, ` "ceph" `), "controlPlaneEndpoint", `"192.0.2.10"`)
 	same = changedVariable(same, "headlamp", `{"enabled":true}`)
@@ -65,7 +65,7 @@ func TestFixedVariableLeftUnsetIsTheClassDefault(t *testing.T) {
 		Name:   controlPlaneEndpointVariable,
 		Schema: clusterv1.VariableSchema{OpenAPIV3Schema: clusterv1.JSONSchemaProps{Type: "string", Default: &apiextensionsv1.JSON{Raw: []byte(`"192.0.2.10"`)}}},
 	}}}}
-	old := storedCluster("team-a", "web", "ceph")
+	old := storedCluster("web", "ceph")
 	if errs := validateFixed(old, changedVariable(old, controlPlaneEndpointVariable, ` "192.0.2.10" `), class); len(errs) > 0 {
 		t.Errorf("the class's default stored on a later update was refused: %v", errs)
 	}

@@ -7,7 +7,7 @@ import (
 
 func TestAdmissionRefusesAnotherEtcdRestoreWhileOneRuns(t *testing.T) {
 	t.Parallel()
-	old := storedCluster("team-a", "web", "ceph")
+	old := storedCluster("web", "ceph")
 	old.Annotations = map[string]string{EtcdRestoreAnnotation: `{"snapshot":"a"}`}
 	h, _ := hooksFor(t, old)
 	c := old.DeepCopy()
@@ -19,7 +19,7 @@ func TestAdmissionRefusesAnotherEtcdRestoreWhileOneRuns(t *testing.T) {
 
 func TestAdmissionAdmitsWhatTheRestoreControllerWrites(t *testing.T) {
 	t.Parallel()
-	old := storedCluster("team-a", "web", "ceph")
+	old := storedCluster("web", "ceph")
 	old.Annotations = map[string]string{EtcdRestoreAnnotation: `{"snapshot":"a"}`}
 	h, _ := hooksFor(t, old)
 	for name, change := range map[string]func(map[string]string){
@@ -38,7 +38,7 @@ func TestAdmissionAdmitsWhatTheRestoreControllerWrites(t *testing.T) {
 
 func TestAdmissionAdmitsARestoreAfterTheLastEnded(t *testing.T) {
 	t.Parallel()
-	old := storedCluster("team-a", "web", "ceph")
+	old := storedCluster("web", "ceph")
 	old.Annotations = map[string]string{EtcdRestoreStatusAnnotation: "{}"}
 	h, _ := hooksFor(t, old)
 	c := old.DeepCopy()

@@ -87,11 +87,6 @@ func TestKubeadmTemplateVersionsRecordedOnTheClass(t *testing.T) {
 	if got, _ := recorded(rke2.Name, NodeOSTemplatesAnnotation); got != "almalinux-10,rocky-10" {
 		t.Errorf("RKE2's templates recorded as %q", got)
 	}
-	for _, name := range []string{class.Name, rke2.Name} {
-		if got, _ := recorded(name, TemplateStoragesAnnotation); got != "ceph" {
-			t.Errorf("%s records the templates' storages as %q, want ceph", name, got)
-		}
-	}
 	raw, _ := recorded(rke2.Name, NodeImageBuildsAnnotation)
 	builds, err := ParseNodeImageBuilds(raw)
 	if err != nil {

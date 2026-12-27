@@ -251,7 +251,7 @@ const states: State[] = [
     file: "options-storages-failed.png",
     path: "/clusters/clusters/web/options",
     fail: ["/api/proxmox/storages"],
-    offer: { "kubehenge.dev/proxmox-ha": "true", "kubehenge.dev/datastore-allocate": "true" },
+    offer: { "kubehenge.dev/proxmox-ha": "true" },
     ready: "Try now",
   },
   {

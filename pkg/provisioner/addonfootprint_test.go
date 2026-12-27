@@ -46,7 +46,7 @@ type footprint struct {
 var footprints = []footprint{
 	{
 		name: "Every cluster", exempt: "always",
-		charts:     []string{"cloudControllerManager", "csiPlugin", "csiPluginNewest", "cilium", "traefik", "kubeVip", "snapshotController"},
+		charts:     []string{"cloudControllerManager", "csiPlugin", "cilium", "traefik", "kubeVip", "snapshotController"},
 		privileges: "Cilium agents are privileged on the host network. kube-vip uses the host network and `NET_ADMIN`. Traefik binds host ports 80 and 443 on kubeadm and Talos.",
 	},
 	{

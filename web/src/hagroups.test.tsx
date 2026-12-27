@@ -82,7 +82,6 @@ describe("the HA rule labels", () => {
         usableStorages={[]}
         placed={false}
         haOffered={false}
-        csi={{ offered: false, problem: undefined }}
         snapshots={{ offered: false, problem: undefined }}
         haGroups={offered}
         nodes={[]}

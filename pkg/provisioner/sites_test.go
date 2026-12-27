@@ -142,7 +142,7 @@ func TestHooksRefuseAClusterNoNodeCanCloneForOrStoreOn(t *testing.T) {
 	t.Parallel()
 	shared := StorageSite{Shared: true, Nodes: []string{"pve1", "pve2"}, Active: []string{"pve1", "pve2"}}
 	local := StorageSite{Nodes: []string{"pve1", "pve2"}, Active: []string{"pve1", "pve2"}}
-	web := storedCluster("team-a", "web", "ceph", variableOf(allowedNodesVariable, `["pve2"]`))
+	web := storedCluster("web", "ceph", variableOf(allowedNodesVariable, `["pve2"]`))
 	sites := &Sites{
 		Storages:  map[string]StorageSite{"ceph": shared, "local-lvm": local},
 		Templates: []TemplateSite{templateSiteOf(t, web, "pve1", "", "local-lvm")},
@@ -161,7 +161,7 @@ func TestHooksRefuseAClusterNoNodeCanCloneForOrStoreOn(t *testing.T) {
 	}
 
 	// Without a node restriction the template's node is enough.
-	open := storedCluster("team-a", "open", "ceph")
+	open := storedCluster("open", "ceph")
 	if errs := (&ClusterValidator{Hooks: h}).validatePlacement(t.Context(), h.reads(), nil, open, &clusterv1.ClusterClass{}); len(errs) > 0 {
 		t.Errorf("the validator refused a cluster the template's node can host: %v", errs)
 	}
@@ -191,7 +191,7 @@ func (o *onceBroken) Sites(context.Context) (*Sites, error) {
 
 func TestAdmissionAdmitsAClusterWhenProxmoxVECannotBeReadInTime(t *testing.T) {
 	t.Parallel()
-	web := storedCluster("team-a", "web", "ceph")
+	web := storedCluster("web", "ceph")
 	class := &clusterv1.ClusterClass{}
 	for name, src := range map[string]SiteSource{
 		"late":      lateSites{},
@@ -235,7 +235,7 @@ func (l *lateNodes) OnlineNodes(ctx context.Context) ([]Node, error) {
 func TestAdmissionSpendsOneBudgetOnAllItsChecksOfProxmoxVE(t *testing.T) {
 	t.Parallel()
 	const budget = 400 * time.Millisecond
-	web := storedCluster("team-a", "web", "ceph")
+	web := storedCluster("web", "ceph")
 	h, _ := hooksFor(t)
 	nodes := &lateNodes{}
 	h.Nodes, h.Sites, h.AdmissionBudget = nodes, lateSites{}, budget
@@ -257,7 +257,7 @@ func TestAdmissionSpendsOneBudgetOnAllItsChecksOfProxmoxVE(t *testing.T) {
 func TestAdmissionReadsTheNodesOnceForBothChecks(t *testing.T) {
 	t.Parallel()
 	shared := StorageSite{Shared: true, Nodes: []string{"pve1"}, Active: []string{"pve1"}}
-	web := storedCluster("team-a", "web", "ceph")
+	web := storedCluster("web", "ceph")
 	h, _ := hooksFor(t)
 	nodes := &fakeNodes{online: []string{"pve1"}}
 	sites := &Sites{Storages: map[string]StorageSite{"ceph": shared}, Templates: []TemplateSite{templateSiteOf(t, web, "pve1", "", "ceph")}}
@@ -273,7 +273,7 @@ func TestAdmissionReadsTheNodesOnceForBothChecks(t *testing.T) {
 func TestCreationHookHoldsAClusterAdmissionLetIn(t *testing.T) {
 	t.Parallel()
 	local := StorageSite{Nodes: []string{"pve1", "pve2"}, Active: []string{"pve1", "pve2"}}
-	web := storedCluster("team-a", "web", "local-lvm")
+	web := storedCluster("web", "local-lvm")
 	web.Spec.Topology.Variables = append(web.Spec.Topology.Variables, variableOf(allowedNodesVariable, `["pve2"]`))
 	sites := &Sites{
 		Storages:  map[string]StorageSite{"local-lvm": local},
@@ -443,21 +443,21 @@ func TestStorageOutsideTheModulesListIsRefused(t *testing.T) {
 			Enum: []apiextensionsv1.JSON{{Raw: []byte(`"ceph"`)}, {Raw: []byte(`"nvme"`)}},
 		}},
 	}}}}
-	if err := checkStorageListed(storedCluster("team-a", "web", "nvme"), class); err != nil {
+	if err := checkStorageListed(storedCluster("web", "nvme"), class); err != nil {
 		t.Errorf("a listed storage was refused: %v", err)
 	}
-	err := checkStorageListed(storedCluster("team-a", "web", "scratch"), class)
+	err := checkStorageListed(storedCluster("web", "scratch"), class)
 	if err == nil || !strings.Contains(err.Error(), "storage scratch is not in workload_datastores (ceph, nvme)") || !strings.Contains(err.Error(), "Add it to workload_datastores") {
 		t.Errorf("an unlisted storage: %v, want the storage and the setting to add it to", err)
 	}
 	h, _ := hooksFor(t)
-	if err = h.refusal(t.Context(), storedCluster("team-a", "web", "scratch"), class); err == nil || !strings.Contains(err.Error(), "workload_datastores") {
+	if err = h.refusal(t.Context(), storedCluster("web", "scratch"), class); err == nil || !strings.Contains(err.Error(), "workload_datastores") {
 		t.Errorf("BeforeClusterCreate's checks let an unlisted storage through: %v", err)
 	}
-	if errs := (&ClusterValidator{Hooks: h}).validatePlacement(t.Context(), h.reads(), nil, storedCluster("team-a", "web", "scratch"), class); len(errs) == 0 {
+	if errs := (&ClusterValidator{Hooks: h}).validatePlacement(t.Context(), h.reads(), nil, storedCluster("web", "scratch"), class); len(errs) == 0 {
 		t.Error("the validator let an unlisted storage through")
 	}
-	if err := checkStorageListed(storedCluster("team-a", "web", "scratch"), &clusterv1.ClusterClass{}); err != nil {
+	if err := checkStorageListed(storedCluster("web", "scratch"), &clusterv1.ClusterClass{}); err != nil {
 		t.Errorf("a class that offers any storage refused one: %v", err)
 	}
 }

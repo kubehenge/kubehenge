@@ -139,7 +139,6 @@ export function notCopied(c: Cluster): string[] {
     [hostname("rancher"), "Rancher install"],
     [on("clusterMesh"), "Cluster Mesh"],
     [text(v["nodeNamePrefix"]) !== undefined, "node name prefix"],
-    [flag(record(v["csi"])["datastoreAllocate"]) === true, "Datastore.Allocate"],
     [(texts(record(v["backups"])["readFrom"]) ?? []).length > 0, "backup sources"],
     [c.workerPools.length > 1, "extra worker pools"],
     [secrets, "access keys and passwords"],

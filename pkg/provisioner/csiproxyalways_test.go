@@ -24,7 +24,7 @@ import (
 // what the proxy reads from the storage list.
 func TestClusterWithoutSnapshotsReachesProxmoxThroughTheProxy(t *testing.T) {
 	t.Parallel()
-	web := storedCluster("team-a", "web", "shared-lvm")
+	web := storedCluster("web", "shared-lvm")
 	r, kube := newReconciler(t, &fakeCloud{}, web)
 	r.VolumeSnapshots = testVolumeSnapshots
 	if err := reconcile(t, r, web); err != nil {
@@ -54,7 +54,7 @@ func TestClusterWithoutSnapshotsReachesProxmoxThroughTheProxy(t *testing.T) {
 // Without the proxy's image the plugin reaches Proxmox VE directly, as before.
 func TestClusterGoesWithoutTheProxyWhenTheControllerHasNoImage(t *testing.T) {
 	t.Parallel()
-	web := storedCluster("team-a", "web", "shared-lvm")
+	web := storedCluster("web", "shared-lvm")
 	r, kube := newReconciler(t, &fakeCloud{}, web)
 	if err := reconcile(t, r, web); err != nil {
 		t.Fatal(err)
@@ -71,7 +71,7 @@ func TestClusterGoesWithoutTheProxyWhenTheControllerHasNoImage(t *testing.T) {
 // once the claim is bound.
 func TestPendingAddonClaimShowsAsAWaitingLine(t *testing.T) {
 	t.Parallel()
-	web := withAddons(storedCluster("team-a", "web", "shared-lvm"), map[string]string{"monitoring": formMonitoring, "logs": formLogs})
+	web := withAddons(storedCluster("web", "shared-lvm"), map[string]string{"monitoring": formMonitoring, "logs": formLogs})
 	web.Annotations = map[string]string{gatewayAPIAnnotation: "v1.6.3"}
 	r, kube := newReconciler(t, &fakeCloud{}, web)
 	pending := corev1.PersistentVolumeClaimStatus{Phase: corev1.ClaimPending}
@@ -100,8 +100,8 @@ func TestPendingAddonClaimShowsAsAWaitingLine(t *testing.T) {
 	objects = append(objects,
 		prometheus, loki,
 		failed(prometheus, "old", "an older reason", now.Add(-time.Hour)),
-		failed(prometheus, "new", "failed to get proxmox storage config: not authorized to access endpoint", now),
-		failed(loki, "loki", "failed to get proxmox storage config: not found", now),
+		failed(prometheus, "new", "proxmox storage config shared-lvm not found or not visible", now),
+		failed(loki, "loki", "proxmox storage config local-lvm not found or not visible", now),
 	)
 	for i, claim := range theirs {
 		objects = append(objects, claim, failed(claim, "theirs-"+strconv.Itoa(i), "their own driver's reason", now))
@@ -127,8 +127,8 @@ func TestPendingAddonClaimShowsAsAWaitingLine(t *testing.T) {
 		t.Fatal(err)
 	}
 	cond := meta.FindStatusCondition(got.Status.Conditions, AddonsWaitingCondition)
-	const want = "monitoring has no volume: the cluster's token may not see storage shared-lvm and needs Datastore.Audit on /storage/shared-lvm. " +
-		"logs has no volume: storage shared-lvm is not shown to the cluster's token, which needs Datastore.Audit on /storage/shared-lvm, or it does not exist"
+	const want = "monitoring has no volume: storage shared-lvm is not shown to the cluster's token, which needs Datastore.Audit on /storage/shared-lvm, or it does not exist. " +
+		"logs has no volume: proxmox storage config local-lvm not found or not visible"
 	if cond == nil || cond.Reason != AddonsWaitingVolumeMissing || cond.Message != want {
 		t.Fatalf("condition %+v, want %s with the message %q", cond, AddonsWaitingVolumeMissing, want)
 	}
@@ -156,7 +156,7 @@ func TestPendingAddonClaimShowsAsAWaitingLine(t *testing.T) {
 // Alertmanager's claim is monitoring's too: the operator labels it with the release's Alertmanager.
 func TestPendingAlertmanagerClaimShowsAsAWaitingLine(t *testing.T) {
 	t.Parallel()
-	web := withAddons(storedCluster("team-a", "web", "shared-lvm"), map[string]string{"monitoring": formMonitoring})
+	web := withAddons(storedCluster("web", "shared-lvm"), map[string]string{"monitoring": formMonitoring})
 	r, _ := newReconciler(t, &fakeCloud{}, web)
 	claim := &corev1.PersistentVolumeClaim{
 		Namespace: monitoringAddon, Name: "alertmanager-kube-prometheus-stack-alertmanager-db-alertmanager-kube-prometheus-stack-alertmanager-0",
@@ -169,7 +169,7 @@ func TestPendingAlertmanagerClaimShowsAsAWaitingLine(t *testing.T) {
 	event := &corev1.Event{
 		Namespace: monitoringAddon, Name: "failed",
 		InvolvedObject: corev1.ObjectReference{Kind: "PersistentVolumeClaim", Namespace: monitoringAddon, Name: claim.Name},
-		Reason:         provisioningFailed, Message: "rpc error: code = Internal desc = failed to get proxmox storage config: not found", LastTimestamp: metav1.Now(),
+		Reason:         provisioningFailed, Message: "rpc error: code = Internal desc = proxmox storage config shared-lvm not found or not visible", LastTimestamp: metav1.Now(),
 	}
 	workload := fake.NewClientBuilder().WithScheme(remoteScheme).WithObjects(claim, event).Build()
 	r.Remotes = &Remotes{byCluster: map[string]remote{remoteKey(web): {client: workload, until: time.Now().Add(time.Hour)}}}
@@ -186,7 +186,7 @@ func TestPendingAlertmanagerClaimShowsAsAWaitingLine(t *testing.T) {
 // Add-ons switched off say nothing of claims in their namespaces, whoever made them.
 func TestClaimsOfAddonsSwitchedOffShowNoLine(t *testing.T) {
 	t.Parallel()
-	web := storedCluster("team-a", "web", "shared-lvm")
+	web := storedCluster("web", "shared-lvm")
 	r, kube := newReconciler(t, &fakeCloud{}, web)
 	claim := &corev1.PersistentVolumeClaim{
 		Namespace: monitoringAddon, Name: "prometheus-db",
@@ -219,7 +219,7 @@ func TestClaimsOfAddonsSwitchedOffShowNoLine(t *testing.T) {
 // and the proxies are applied.
 func TestUnansweredWorkloadAPIKeepsTheAddonReconcile(t *testing.T) {
 	t.Parallel()
-	web := storedCluster("team-a", "web", "local-zfs")
+	web := storedCluster("web", "local-zfs")
 	r, kube := newReconciler(t, &fakeCloud{}, web)
 	r.VolumeSnapshots = testVolumeSnapshots
 	refused := errors.New("dial tcp 192.0.2.10:6443: connect: connection refused")

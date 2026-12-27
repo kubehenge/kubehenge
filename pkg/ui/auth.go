@@ -300,9 +300,21 @@ func sharedBackupKeys(ctx context.Context, kube client.Client, namespaces []stri
 	return found
 }
 
-func (s *Server) signOut(w http.ResponseWriter, r *http.Request, u user) {
+// signOut ends the request's session, during an upgrade too.
+func (s *Server) signOut(w http.ResponseWriter, r *http.Request) {
+	if sess := s.sessions.lookup(r); sess != nil {
+		if !sess.checkCSRF(r) {
+			writeError(w, http.StatusForbidden, "missing or wrong CSRF token")
+			return
+		}
+		sess.mu.Lock()
+		ticket := sess.ticket
+		sess.mu.Unlock()
+		if ticket != nil {
+			s.Log.InfoContext(r.Context(), "signed out", "user", ticket.Username)
+		}
+	}
 	s.sessions.end(w, r)
-	s.Log.InfoContext(r.Context(), "signed out", "user", u.ticket.Username)
 	w.WriteHeader(http.StatusNoContent)
 }
 
