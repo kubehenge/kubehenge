@@ -47,6 +47,9 @@ func TestAssistantsSeeTheDemosFaultsAndRuns(t *testing.T) {
 		return args
 	}
 
+	call("list_backups", nil, "before-ingress-change")
+	call("get_history", on("web"))
+
 	pod := "invoice-worker-" + demoSuffix("invoice-worker")
 	call("check_cluster_health", nil, pod, "CrashLoopBackOff", `"failingPods":1`)
 	call("get_logs", on("payments", "pod_namespace", "billing", "pod", pod), "cannot reach the database")
