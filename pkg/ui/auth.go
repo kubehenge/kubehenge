@@ -148,6 +148,11 @@ func (s *Server) signIn(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !challenge.TOTP && !challenge.Yubico && len(challenge.Recovery) == 0 {
+		// Recovery keys that are all used leave an empty list, none set up leave none.
+		if !challenge.WebAuthn && challenge.Recovery != nil {
+			writeError(w, http.StatusUnauthorized, "every recovery key is used. Get new ones from an administrator, or use an API token")
+			return
+		}
 		writeError(w, http.StatusUnauthorized, "security keys work only in Proxmox VE. Sign in with an API token instead")
 		return
 	}

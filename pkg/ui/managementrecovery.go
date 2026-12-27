@@ -7,9 +7,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -316,13 +316,16 @@ func (s *Server) specSealer() provisioner.SecretSealer {
 	return s.Appliance.SealSpecSecret
 }
 
-// createRequestOf is the wizard's request for the cluster an exported spec describes.
+// createRequestOf is the wizard's request for the cluster an exported spec describes. The request
+// keeps the spec, whose control plane and worker pools take the place of the wizard's.
 func createRequestOf(c *clusterv1.Cluster) createRequest {
 	t := &c.Spec.Topology
+	waits := provisioner.NodeTimeoutsOf(&t.ControlPlane.Deletion)
 	req := createRequest{
 		Namespace: c.Namespace, Name: c.Name, Class: t.ClassRef.Name, Version: t.Version,
-		Variables: map[string]json.RawMessage{},
-		Pods:      c.Spec.ClusterNetwork.Pods.CIDRBlocks, Services: c.Spec.ClusterNetwork.Services.CIDRBlocks,
+		Variables:            map[string]json.RawMessage{},
+		ControlPlaneTimeouts: &waits,
+		spec:                 c,
 	}
 	if t.ControlPlane.Replicas != nil {
 		req.ControlPlaneReplicas = *t.ControlPlane.Replicas
@@ -330,18 +333,85 @@ func createRequestOf(c *clusterv1.Cluster) createRequest {
 	for _, v := range t.Variables {
 		req.Variables[v.Name] = json.RawMessage(v.Value.Raw)
 	}
-	if len(t.Workers.MachineDeployments) > 0 {
-		md := &t.Workers.MachineDeployments[0]
-		if md.Replicas != nil {
-			req.WorkerReplicas = *md.Replicas
-		}
-		minimum, errMin := strconv.ParseInt(md.Metadata.Annotations[provisioner.AutoscalerMinAnnotation], 10, 32)
-		maximum, errMax := strconv.ParseInt(md.Metadata.Annotations[provisioner.AutoscalerMaxAnnotation], 10, 32)
-		if errMin == nil && errMax == nil {
-			req.WorkerAutoscaling = &poolAutoscaling{Min: int32(minimum), Max: int32(maximum)}
+	return req
+}
+
+// keepSpec gives the new cluster what a spec holds that a person or the interface set. Of the
+// annotations under Kubehenge's and Cluster API's own names, which mostly record the old cluster's
+// state, only the switch for silencing machines during changes is one.
+func keepSpec(c, spec *clusterv1.Cluster) {
+	from := spec.DeepCopy()
+	c.Labels = from.Labels
+	for k, v := range from.Annotations {
+		domain, _, named := strings.Cut(k, "/")
+		if _, set := c.Annotations[k]; !set && (k == provisioner.AutoSilenceAnnotation || !named || domain != "kubehenge.dev" && !strings.HasSuffix(domain, "cluster.x-k8s.io")) {
+			c.Annotations[k] = v
 		}
 	}
-	return req
+	class := c.Spec.Topology.ClassRef
+	c.Spec.ClusterNetwork, c.Spec.AvailabilityGates, c.Spec.Topology = from.Spec.ClusterNetwork, from.Spec.AvailabilityGates, from.Spec.Topology
+	c.Spec.Topology.ClassRef = class
+}
+
+// specPoolsAllowed holds each worker pool of a spec to what a pool added or changed is held to, and
+// the values a pool or the control plane sets for itself to what the cluster's values are held to.
+func (s *Server) specPoolsAllowed(w http.ResponseWriter, r *http.Request, u user, class *clusterv1.ClusterClass, req *createRequest, c *clusterv1.Cluster) bool {
+	if req.spec == nil {
+		return true
+	}
+	if !s.overridesAllowed(w, r, u, class, req, "control plane", c.Spec.Topology.ControlPlane.Variables.Overrides) {
+		return false
+	}
+	pools := provisioner.TopologyPools(c)
+	for i := range c.Spec.Topology.Workers.MachineDeployments {
+		md := c.Spec.Topology.Workers.MachineDeployments[i].DeepCopy()
+		waits := provisioner.NodeTimeoutsOfPool(&md.Deletion)
+		problem := provisioner.PoolNameProblem(c.Name, provisioner.NodeNamePrefix(c), md.Name)
+		if a := autoscalingOf(md.Metadata.Annotations); problem == "" && a != nil && !a.valid() {
+			problem = autoscalingCounts
+		}
+		if problem == "" {
+			problem = applyPool(md, &poolChange{Replicas: md.Replicas, Timeouts: &waits}, pools)
+		}
+		if problem != "" {
+			writeError(w, http.StatusUnprocessableEntity, "pool "+md.Name+": "+problem)
+			return false
+		}
+		if !s.overridesAllowed(w, r, u, class, req, "pool "+md.Name, md.Variables.Overrides) {
+			return false
+		}
+	}
+	return true
+}
+
+// overridesAllowed runs the create's checks on the cluster's values as the overrides of one of its
+// parts change them, and names the part in a refusal.
+func (s *Server) overridesAllowed(w http.ResponseWriter, r *http.Request, u user, class *clusterv1.ClusterClass, req *createRequest, part string, overrides []clusterv1.ClusterVariable) bool {
+	if len(overrides) == 0 {
+		return true
+	}
+	of := *req
+	of.Variables = maps.Clone(req.Variables)
+	for _, v := range overrides {
+		if !slices.ContainsFunc(class.Spec.Variables, func(d clusterv1.ClusterClassVariable) bool { return d.Name == v.Name }) {
+			writeError(w, http.StatusUnprocessableEntity, fmt.Sprintf("%s: cluster class %s has no setting %s", part, req.Class, v.Name))
+			return false
+		}
+		of.Variables[v.Name] = json.RawMessage(v.Value.Raw)
+	}
+	got := &capturedResponse{header: w.Header().Clone()}
+	if s.mayCreate(got, r, u, class, &of) {
+		return true
+	}
+	var answer struct {
+		Error string `json:"error"`
+	}
+	if json.Unmarshal(got.body.Bytes(), &answer) != nil || answer.Error == "" {
+		got.relay(w)
+		return false
+	}
+	writeError(w, got.status, part+": "+answer.Error)
+	return false
 }
 
 // storeClusterSpecs keeps every cluster's spec in the management backups' target, after a change

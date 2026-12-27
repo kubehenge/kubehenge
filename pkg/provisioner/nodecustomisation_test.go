@@ -5,9 +5,11 @@ import (
 	"strings"
 	"testing"
 
+	admissionv1 "k8s.io/api/admission/v1"
 	corev1 "k8s.io/api/core/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 )
 
 const validAuditPolicy = "apiVersion: audit.k8s.io/v1\nkind: Policy\nrules:\n  - level: Metadata\n"
@@ -75,7 +77,7 @@ func TestNodeCustomisationIsRefusedWhereItMeetsWhatKubehengeKeeps(t *testing.T) 
 		"missing secret key":          {"kubeadm", `{"files":[{"path":"/etc/x","secret":{"name":"siem","key":"nokey"}}]}`, "Secret siem has no key nokey"},
 		"webhook default key":         {"k3s", `{"auditWebhook":{"secret":"elsewhere"}}`, "Secret elsewhere is not in namespace team-a"},
 		"webhook secret key":          {"kubeadm", `{"auditWebhook":{"secret":"siem","key":"nokey"}}`, "Secret siem has no key nokey"},
-		"configmap in another ns":     {"kubeadm", `{"auditPolicy":{"configMap":"theirs"}}`, "ConfigMap theirs is not in namespace team-a"},
+		"configmap in another ns":     {"kubeadm", `{"auditPolicy":{"configMap":"theirs"}}`, "apply its ConfigMap documents with kubectl apply -n team-a"},
 		"configmap without the key":   {"kubeadm", `{"auditPolicy":{"configMap":"wrongkey"}}`, "ConfigMap wrongkey has no key policy.yaml"},
 		"a policy without rules":      {"kubeadm", `{"auditPolicy":{"configMap":"empty"}}`, "no rules"},
 		"not a policy":                {"kubeadm", `{"auditPolicy":{"configMap":"notpolicy"}}`, "Policy of audit.k8s.io/v1"},
@@ -104,6 +106,12 @@ func TestNodeCustomisationIsCheckedOnlyWhenItChanges(t *testing.T) {
 	}
 	if errs := v.validateNodeCustomisation(context.Background(), nil, now); len(errs) == 0 {
 		t.Error("a new cluster with a missing Secret was let through")
+	}
+	now.Annotations = map[string]string{BroughtSecretsAnnotation: "gone"}
+	dry := false
+	asked := admission.NewContextWithRequest(context.Background(), admission.Request{AdmissionRequest: admissionv1.AdmissionRequest{DryRun: &dry}})
+	if errs := v.validateNodeCustomisation(asked, nil, now); len(errs) == 0 {
+		t.Error("a cluster that is really made counted a Secret that is not there")
 	}
 }
 

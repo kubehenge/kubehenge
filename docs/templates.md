@@ -231,7 +231,7 @@ A cluster creator's request names a Talos template as `talos-v1.14.5`.
 
 - In a Proxmox VE cluster, templates should go on shared storage, so that clones can start on any node. Without `--storage`, the command takes the shared storage with the most room that allows disk images, and asks for `--storage` when there is none. On a one-node cluster it falls back to the node's own storage with the most room.
   - On storage that is not shared, the command says so. Clusters then run only on the template's node.
-- The storage given with `--import-storage` (`local` by default) must allow the `import` content type.
+- The storage given with `--import-storage` (`local` by default, else the only storage with that content type) must allow the `import` content type.
 - The ISO storage must allow `iso`. Without `--iso-storage` it is the first one the token can write to.
 - The build checks the content types, the storage privileges and the datacenter's tag options before it downloads anything.
 - `--node` takes several nodes separated by commas, and the chart's `templateRefresh.node` takes a list the same way. The build runs on the first that is online and whose CPU runs the node OS.

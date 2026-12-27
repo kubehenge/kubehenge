@@ -470,6 +470,18 @@ export interface ActivityEntry {
   cluster?: string;
   failed?: boolean;
   details?: Record<string, string>;
+  /** The settings' values too long for details. */
+  changes?: ValueChange[];
+  /** How many more settings changed than changes holds. */
+  more?: number;
+}
+
+/** A value of a setting, as it was and is. */
+export interface ValueChange {
+  name: string;
+  was: string;
+  is: string;
+  cut?: boolean;
 }
 
 /** Who did what through the interface, and the management cluster's events, newest first. */

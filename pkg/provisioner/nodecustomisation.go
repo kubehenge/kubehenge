@@ -13,6 +13,7 @@ import (
 	"k8s.io/apimachinery/pkg/util/validation/field"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 	"sigs.k8s.io/yaml"
 
 	"github.com/kubehenge/kubehenge/pkg/templates"
@@ -306,7 +307,18 @@ func (v *ClusterValidator) validateNodeCustomisation(ctx context.Context, old, c
 	if len(errs) > 0 || v.Hooks == nil || v.Hooks.Reader == nil {
 		return errs
 	}
-	return append(errs, checkNodeReferences(ctx, v.Hooks.Reader, c.Namespace, &n, base)...)
+	return append(errs, checkNodeReferences(ctx, v.Hooks.Reader, c.Namespace, &n, broughtSecrets(ctx, c), base)...)
+}
+
+// BroughtSecretsAnnotation names, on a dry run alone, Secrets the client makes before the cluster.
+const BroughtSecretsAnnotation = "kubehenge.dev/brought-secrets"
+
+func broughtSecrets(ctx context.Context, c *clusterv1.Cluster) []string {
+	req, err := admission.RequestFromContext(ctx)
+	if err != nil || req.DryRun == nil || !*req.DryRun {
+		return nil
+	}
+	return strings.Split(c.Annotations[BroughtSecretsAnnotation], ",")
 }
 
 // ValidateNodeCustomisation is the webhook's check of the variable alone, for a client with no
@@ -340,9 +352,12 @@ func ValidateAddresses(ctx context.Context, r client.Reader, old, c *clusterv1.C
 }
 
 // checkNodeReferences reads what the variable names in the cluster's namespace.
-func checkNodeReferences(ctx context.Context, r client.Reader, namespace string, n *NodeCustomisation, base *field.Path) field.ErrorList {
+func checkNodeReferences(ctx context.Context, r client.Reader, namespace string, n *NodeCustomisation, brought []string, base *field.Path) field.ErrorList {
 	var errs field.ErrorList
 	secret := func(at *field.Path, name, key string) {
+		if slices.Contains(brought, name) {
+			return
+		}
 		if err := secretKeyProblem(ctx, r, namespace, name, key); err != nil {
 			errs = append(errs, field.Invalid(at, name, err.Error()))
 		}
@@ -386,7 +401,7 @@ func auditPolicyProblem(ctx context.Context, r client.Reader, namespace, name st
 	var cm corev1.ConfigMap
 	switch err := r.Get(ctx, client.ObjectKey{Namespace: namespace, Name: name}, &cm); {
 	case apierrors.IsNotFound(err):
-		return fmt.Errorf("ConfigMap %s is not in namespace %s. A ConfigMap must sit in the cluster's namespace", name, namespace)
+		return fmt.Errorf("ConfigMap %s is not in namespace %s. Create it there first. From an exported spec, apply its ConfigMap documents with kubectl apply -n %s", name, namespace, namespace)
 	case err != nil:
 		return fmt.Errorf("reading ConfigMap %s: %w", name, err)
 	}

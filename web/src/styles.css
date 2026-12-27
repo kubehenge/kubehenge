@@ -3641,6 +3641,23 @@ button.info-toggle[aria-expanded="true"] {
   margin-block-start: 0;
 }
 
+.values dl {
+  margin: 8px 0 0;
+  font-size: 12.5px;
+}
+
+.values dd {
+  margin: 4px 0 0;
+  color: var(--dim);
+}
+
+.values pre {
+  margin: 2px 0 0;
+  color: var(--text);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
 details.detail {
   display: inline;
 }
@@ -3673,7 +3690,8 @@ details.detail[open] > summary::before {
 }
 
 details.settings-fold > summary,
-details.fold > summary {
+details.fold > summary,
+details.values > summary {
   margin-inline-start: 0;
 }
 
