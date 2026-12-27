@@ -265,9 +265,19 @@ func credentialCase(t *testing.T) (*harness, []routeCall) {
 	return h, []routeCall{
 		entering(call(assist.ActionCredential, keyed), map[string]string{"gitops.username": "u", "gitops.password": "p"}),
 		call(assist.ActionCredential, &assist.Args{Namespace: "default", Cluster: "one", Purpose: "gitops", Undo: true}),
-		entering(call(assist.ActionCredential, &assist.Args{Purpose: "backup", Body: json.RawMessage(`{}`)}),
+		entering(call(assist.ActionCredential, &assist.Args{Purpose: "dns01", Body: json.RawMessage(`{}`)}),
+			map[string]string{"dns01.token": "tok-entered"}),
+		call(assist.ActionCredential, &assist.Args{Purpose: "dns01", Undo: true}),
+	}
+}
+
+func targetKeyCase(t *testing.T) (*harness, []routeCall) {
+	t.Helper()
+	h := withTarget(t, "offsite")
+	return h, []routeCall{
+		entering(call(assist.ActionCredential, &assist.Args{Target: "offsite", Body: json.RawMessage(`{}`)}),
 			map[string]string{"backup.accessKeyID": "AKID", "backup.secretAccessKey": "s"}),
-		call(assist.ActionCredential, &assist.Args{Purpose: "backup", Undo: true}),
+		call(assist.ActionCredential, &assist.Args{Target: "offsite", Undo: true}),
 	}
 }
 
@@ -506,6 +516,7 @@ func routeCases() []routeCase {
 		{name: "order a certificate", setup: orderingCase},
 		{name: "order again", setup: reordering},
 		{name: "credentials", setup: credentialCase},
+		{name: "a backup target's key", setup: targetKeyCase},
 		{name: "accept upgrade findings", setup: onHealth(call("continue_upgrade", onOne(&assist.Args{Step: "accept", Version: "v1.38.1"})))},
 		{name: "unattended upgrades", setup: unattended},
 		{name: "take over", setup: managing(entering(call("change_management_cluster", &assist.Args{Step: "take_over"}), passphrased))},

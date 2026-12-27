@@ -78,7 +78,7 @@ func certificateUploadOf(body []byte) ([]byte, string, error) {
 // upgrade findings, and names their secrets.
 func (s *Server) previewOffered(ctx context.Context, u user, rep *assist.Replay) (*preview, []string, *previewRefusal) {
 	switch {
-	case strings.Contains(rep.Route, "/credentials/{purpose}"):
+	case credentialRoute(rep.Route):
 		return s.previewCredential(ctx, u, rep)
 	case strings.Contains(rep.Route, " /api/appliance/certificate"):
 		return s.previewCertificate(ctx, u, rep)
@@ -91,6 +91,16 @@ func (s *Server) previewOffered(ctx context.Context, u user, rep *assist.Replay)
 		return s.previewKeepUnattended(ctx, u, rep)
 	}
 	return s.previewManagement(ctx, u, rep)
+}
+
+// credentialRoute tells whether the route stores or removes a credential or a backup target's key.
+func credentialRoute(route string) bool {
+	return strings.Contains(route, "/credentials/{purpose}") || strings.Contains(route, "/backup-targets/{target}/key")
+}
+
+// purposeOf is the purpose of the route's credential: a backup target's key is a backup one.
+func purposeOf(rep *assist.Replay) string {
+	return cmp.Or(rep.Values["purpose"], backupPurpose)
 }
 
 // previewPart previews a change of one part of the appliance. check answers as the handler does and
@@ -281,14 +291,17 @@ func acmeSecrets(req *acme.Request, saved *acme.View) ([]string, *previewRefusal
 }
 
 func (s *Server) previewCredential(ctx context.Context, u user, rep *assist.Replay) (*preview, []string, *previewRefusal) {
-	name := rep.Values["purpose"]
+	name := purposeOf(rep)
 	var t *credentialTarget
 	var version string
 	var set bool
 	no := ask(ctx, rep.Values, func(w http.ResponseWriter, r *http.Request) bool {
-		if rep.Values["name"] == "" {
+		switch {
+		case rep.Values["target"] != "":
+			t = s.targetKeyTarget(w, r, u)
+		case rep.Values["name"] == "":
 			t = s.applianceCredentialTarget(w, r, u)
-		} else {
+		default:
 			t = s.changedClusterCredential(w, r, u)
 		}
 		if t == nil {
@@ -317,6 +330,15 @@ func (s *Server) previewCredential(ctx context.Context, u user, rep *assist.Repl
 		s.previewCluster(ctx, u, p, t.cluster)
 	}
 	p.touch("Credential", t.describe())
+	if t.target != "" {
+		users, err := s.clustersUsing(ctx, t.target)
+		if err != nil {
+			return nil, nil, s.failed(ctx, err)
+		}
+		for _, c := range users {
+			s.previewCluster(ctx, u, p, c)
+		}
+	}
 	was := ""
 	if set {
 		was = "stored"

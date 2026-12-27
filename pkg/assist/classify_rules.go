@@ -194,7 +194,7 @@ func fieldRules() map[string]rule {
 		workerNodes.labels.value workerNodes.taints.effect workerNodes.taints.key workerNodes.taints.value`)
 	class(upgrade, "nodeOS.family nodeOS.release talosVersion")
 	class(trusted, `
-		backups.existingSecret backups.readFrom certificates.acme.email
+		backups.existingSecret backups.readFrom backups.sharedCredential certificates.acme.email
 		certificates.acme.staging certificates.dns01.akamai.serviceConsumerDomain certificates.dns01.azureDNS.clientID
 		certificates.dns01.azureDNS.environment certificates.dns01.azureDNS.hostedZoneName
 		certificates.dns01.azureDNS.resourceGroupName certificates.dns01.azureDNS.subscriptionID certificates.dns01.azureDNS.tenantID

@@ -54,11 +54,11 @@ func certificateStep(step, body string) *assist.Args {
 }
 
 var losses = []losing{
-	{name: "delete a credential", action: assist.ActionCredential, lost: []string{"backup"}, setup: func(t *testing.T, a *asking) *assist.Args {
+	{name: "delete a credential", action: assist.ActionCredential, lost: []string{"dns01"}, setup: func(t *testing.T, a *asking) *assist.Args {
 		t.Helper()
-		q := a.ask(t, assist.ActionCredential, &assist.Args{Purpose: "backup", Body: json.RawMessage(`{}`)})
-		a.entered(t, q.ID, map[string]string{"backup.accessKeyID": "AKID", "backup.secretAccessKey": "hushhush"})
-		return &assist.Args{Purpose: "backup", Undo: true}
+		q := a.ask(t, assist.ActionCredential, &assist.Args{Purpose: "dns01", Body: json.RawMessage(`{}`)})
+		a.entered(t, q.ID, map[string]string{"dns01.token": "hushhush"})
+		return &assist.Args{Purpose: "dns01", Undo: true}
 	}},
 	{name: "self-signed over an upload", action: "change_certificate", lost: []string{"the uploaded certificate and its key"}, setup: func(t *testing.T, a *asking) *assist.Args {
 		t.Helper()

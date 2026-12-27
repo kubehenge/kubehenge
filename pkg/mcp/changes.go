@@ -265,7 +265,7 @@ func applianceChanges() map[string]change {
 			},
 		},
 		assist.ActionCredential: {
-			path: []string{argNamespace, argCluster, argPurpose}, optional: []string{argNamespace, argCluster, argPurpose}, undo: "Remove it",
+			path: []string{argNamespace, argCluster, argPurpose, argTarget}, optional: []string{argNamespace, argCluster, argPurpose, argTarget}, undo: "Remove it",
 			body: schema{"keys": described(list(text()), "The keys to set. A person enters their values")},
 		},
 		"set_appliance_upgrades": {
@@ -316,6 +316,7 @@ const (
 	argTimeZone      = "timeZone"
 	argDistribution  = "distribution"
 	argPurpose       = "purpose"
+	argTarget        = "target"
 	argNode          = "node"
 	keyClasses       = "classes"
 	lastHour         = 23
@@ -409,6 +410,7 @@ func (c *change) call(action string, args arguments) (*assist.Args, error) {
 		Cluster: args.text(argCluster), Machine: args.text(argMachine),
 		Snapshot: args.text(argSnapshot), Version: args.text(argVersion), Step: args.text(argStep),
 		Undo: asType[bool](args[argUndo]), Purpose: args.text(argPurpose),
+		Target: args.text(argTarget),
 	}
 	for name, value := range asType[map[string]any](args[argAnswers]) {
 		if a.Answers == nil {

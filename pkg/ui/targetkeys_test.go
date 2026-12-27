@@ -1,17 +1,53 @@
 package ui
 
 import (
+	"encoding/json"
 	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/kubehenge/kubehenge/pkg/appliance"
+	"github.com/kubehenge/kubehenge/pkg/assist"
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
 )
+
+// withTarget is an appliance with one backup target.
+func withTarget(t *testing.T, name string) *harness {
+	t.Helper()
+	h, _ := preflightHarness(t)
+	dir := filepath.Join(h.server.Appliance.Dir, "management")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	saved := `{"backupTargets":[{"name":"` + name + `","endpoint":"https://s3.example.invalid","bucket":"a"}]}`
+	if err := os.WriteFile(filepath.Join(dir, "settings.json"), []byte(saved), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return h
+}
+
+func TestAnAssistantAsksForATargetsKeyAndAPersonEntersIt(t *testing.T) {
+	t.Parallel()
+	h := withTarget(t, "offsite")
+	a := askingOn(t, h, assist.Approval, assist.ActionCredential)
+	q := a.ask(t, assist.ActionCredential, &assist.Args{Target: "offsite", Body: json.RawMessage(`{}`)})
+	if q.State != assist.Waiting || !slices.Equal(q.Secrets, []string{"backup.accessKeyID", "backup.secretAccessKey"}) {
+		t.Fatalf("%+v", q)
+	}
+	a.entered(t, q.ID, map[string]string{"backup.accessKeyID": "AKID-entered", "backup.secretAccessKey": "hushhush"})
+	if secret, ok := storedSecret(t, h, provisioner.TargetKeySecretName("offsite")); !ok || string(secret.Data["secretAccessKey"]) != "hushhush" {
+		t.Fatalf("stored %+v", secret)
+	}
+	q = a.ask(t, assist.ActionCredential, &assist.Args{Target: "offsite", Undo: true})
+	if !strings.Contains(string(q.Preview), "key of backup target offsite") {
+		t.Errorf("removing the key previews %s", q.Preview)
+	}
+}
 
 func TestOnlyAnAdministratorStoresATargetsKey(t *testing.T) {
 	t.Parallel()

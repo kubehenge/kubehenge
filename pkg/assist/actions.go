@@ -419,8 +419,8 @@ var Actions = []Action{
 	{
 		Name: ActionCredential, Category: Trust, Switch: true, Effect: Changes,
 		Title:       "Change a credential",
-		Description: "Stores or removes a credential of a cluster or of the appliance. A person enters it.",
-		Routes:      []string{"PUT /api/credentials/{purpose}", "DELETE /api/credentials/{purpose}", "PUT /api/clusters/{namespace}/{name}/credentials/{purpose}", "DELETE /api/clusters/{namespace}/{name}/credentials/{purpose}", "POST /api/clusters/{namespace}/{name}/secrets"},
+		Description: "Stores or removes a credential of a cluster or of the appliance, or the key of a backup target. A person enters it.",
+		Routes:      []string{"PUT /api/backup-targets/{target}/key", "DELETE /api/backup-targets/{target}/key", "PUT /api/credentials/{purpose}", "DELETE /api/credentials/{purpose}", "PUT /api/clusters/{namespace}/{name}/credentials/{purpose}", "DELETE /api/clusters/{namespace}/{name}/credentials/{purpose}", "POST /api/clusters/{namespace}/{name}/secrets"},
 	},
 	{
 		Name: "recover_management_cluster", Category: Destroy, Switch: true, Effect: Loses,

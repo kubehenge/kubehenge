@@ -24,6 +24,8 @@ type Args struct {
 	VMID      int    `json:"vmid,omitempty"`
 	// Purpose names a credential.
 	Purpose string `json:"purpose,omitempty"`
+	// Target names the backup target whose key a credential is.
+	Target string `json:"target,omitempty"`
 	// Undo resumes, uncordons, lifts a silence, keeps a machine, removes a release pin or switches
 	// the management cluster's backups or automatic upgrades off.
 	Undo bool `json:"undo,omitempty"`
@@ -79,6 +81,7 @@ const (
 
 	certificatePattern = "/api/appliance/certificate"
 	snapshotPattern    = "/api/appliance/etcd-backups/snapshots/{name}"
+	targetKeyPattern   = "/api/backup-targets/{target}/key"
 	wordOverwrite      = "overwrite"
 )
 
@@ -150,6 +153,8 @@ var (
 		ActionCredential + "/undo":                {method: http.MethodDelete, pattern: clusterPattern + "/credentials/{purpose}"},
 		ActionCredential + "/appliance":           {method: http.MethodPut, pattern: "/api/credentials/{purpose}", body: true},
 		ActionCredential + "/appliance/undo":      {method: http.MethodDelete, pattern: "/api/credentials/{purpose}"},
+		ActionCredential + "/target":              {method: http.MethodPut, pattern: targetKeyPattern, body: true},
+		ActionCredential + "/target/undo":         {method: http.MethodDelete, pattern: targetKeyPattern},
 		"change_management_cluster/take_over":     {method: http.MethodPost, pattern: "/api/setup/take-over", body: true},
 		"change_management_cluster/cancel":        {method: http.MethodPost, pattern: "/api/setup/cancel"},
 		"change_management_cluster/state_passphrase": {
@@ -209,7 +214,11 @@ func (a *Args) variant(action string) string {
 	if action == ActionSilence && a.Machine != "" || action == ActionRemove && a.Machine != "" {
 		key += "/machine"
 	}
-	if action == ActionCredential && a.Cluster == "" && a.Namespace == "" {
+	switch {
+	case action != ActionCredential:
+	case a.Target != "":
+		key += "/target"
+	case a.Cluster == "" && a.Namespace == "":
 		key += "/appliance"
 	}
 	if a.Undo && action != ActionPause {
@@ -254,7 +263,7 @@ func ReplayOf(action string, a *Args) (Replay, error) {
 	}
 	given := map[string]string{
 		"namespace": a.Namespace, "name": a.Cluster, keyMachine: a.Machine, "backup": a.Backup,
-		keyVersion: a.Version, "vmid": vmid, "purpose": a.Purpose,
+		keyVersion: a.Version, "vmid": vmid, "purpose": a.Purpose, "target": a.Target,
 	}
 	if r.snapshot {
 		given["name"] = a.Snapshot

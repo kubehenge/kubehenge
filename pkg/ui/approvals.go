@@ -269,9 +269,9 @@ func enterSecrets(rep *assist.Replay, entered map[string]string, credentials map
 	switch {
 	case rep.Route == "POST /api/setup" || rep.Route == routeCreateCluster || rep.Route == routeCreateFromSpec:
 		return true, addSecrets(rep, entered, credentials)
-	case strings.Contains(rep.Route, "/credentials/{purpose}"):
+	case credentialRoute(rep.Route):
 		// The credential as a whole is what a person entered.
-		values := credentials[rep.Values["purpose"]]
+		values := credentials[purposeOf(rep)]
 		body["values"] = values
 	case strings.Contains(rep.Route, " /api/appliance/") || strings.Contains(rep.Route, " /api/setup/"):
 		if len(rep.Body) > 0 {

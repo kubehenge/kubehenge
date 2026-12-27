@@ -5,7 +5,7 @@ back_up_cluster changes answers cluster namespace reason
 build_template changes answers cpuType discard distribution importStorage ioThread isoStorage kubernetesVersion node nodeOS numa reason ssd step storage talosVersion
 change_access changes answers api_token cluster namespace read_only reason right
 change_certificate changes answers certificate directory directoryCA dnsCredentials dnsProvider email encrypted externalAccountBinding name profile proof reason resolvers step
-change_credential changes answers cluster keys namespace purpose reason undo
+change_credential changes answers cluster keys namespace purpose reason target undo
 change_lossy_settings loses answers autoscaling cluster controlPlaneTimeouts namespace pools reason undo variables
 change_management_cluster changes answers bundle reason required settings step
 change_settings changes answers autoscaling cluster controlPlaneTimeouts namespace pools reason variables
