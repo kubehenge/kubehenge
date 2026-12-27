@@ -772,7 +772,7 @@ func shownObject(v map[string]any) map[string]any {
 		switch name, named := v["name"].(string); {
 		// The appliance hides a saved password and says only that there is one.
 		case k == "passwordSet":
-			if set, _ := val.(bool); set {
+			if set, ok := val.(bool); ok && set {
 				out["password"] = notShown
 			}
 		// A node's argument carries its name beside its value.

@@ -427,7 +427,7 @@ func TestLogsAreSearched(t *testing.T) {
 		"namespace": "a", "cluster": "demo", "pod_namespace": "kube-system", "pod": "dns", "container": "dns",
 		"search": "error", "since": "2026-01-02T15:04:05Z",
 	})
-	if more, _ := got.fields["more"].(bool); !more || !strings.Contains(got.text, "error: no route") {
+	if more, ok := got.fields["more"].(bool); !ok || !more || !strings.Contains(got.text, "error: no route") {
 		t.Errorf("%s, calls %v", got.text, f.calls)
 	}
 }
