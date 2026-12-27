@@ -72,6 +72,8 @@ type setupView struct {
 	ApplianceVMID      int        `json:"applianceVMID,omitempty"`
 	// AddressMoved tells that the appliance no longer has the address its certificate is for.
 	AddressMoved *addressMove `json:"addressMoved,omitempty"`
+	// SettingWarnings are the settings that were wrong and got their default.
+	SettingWarnings []string `json:"settingWarnings,omitempty"`
 	// DiskFull tells that the appliance's disk is nearly full.
 	DiskFull *diskFull `json:"diskFull,omitempty"`
 	// CredentialsExpire is when the management cluster's admin credentials in the state run out,
@@ -186,6 +188,7 @@ func (s *Server) applianceStatus(w http.ResponseWriter, r *http.Request, u user,
 	if expires := s.certificateExpires(); !expires.IsZero() {
 		v.CertificateExpires = &expires
 	}
+	v.SettingWarnings = s.SettingWarnings
 	v.AddressMoved, v.DiskFull = s.addressMoved(r.Host), s.diskFull(r.Context())
 	if !v.Ready || v.ApplianceVMID == 0 || !privs.Has("Sys.Audit") {
 		return true
@@ -381,13 +384,13 @@ func (s *Server) credential(w http.ResponseWriter, r *http.Request, u user) {
 	if !s.require(w, r, u, "/", setupPrivileges...) {
 		return
 	}
-	done, ok := s.limiter.reserve(passphraseCount(u))
-	if !ok {
-		writeError(w, http.StatusTooManyRequests, "too many wrong passphrases. Try again later")
+	done, wait := s.limiter.reserve(passphraseCount(u))
+	if wait > 0 {
+		tooMany(w, passphrasesWrong, wait)
 		return
 	}
 	data, err := a.Credential(r.Context(), req.Passphrase, req.Name)
-	done(errors.Is(err, appliance.ErrPassphrase))
+	done(errors.Is(err, appliance.ErrPassphrase), err == nil)
 	switch {
 	case errors.Is(err, appliance.ErrPassphrase):
 		writeError(w, http.StatusForbidden, err.Error())
@@ -467,13 +470,13 @@ func (s *Server) takeOver(w http.ResponseWriter, r *http.Request, u user) {
 	if !s.require(w, r, u, "/", setupPrivileges...) {
 		return
 	}
-	done, ok := s.limiter.reserve(passphraseCount(u))
-	if !ok {
-		writeError(w, http.StatusTooManyRequests, "too many wrong passphrases. Try again later")
+	done, wait := s.limiter.reserve(passphraseCount(u))
+	if wait > 0 {
+		tooMany(w, passphrasesWrong, wait)
 		return
 	}
 	err := a.TakeOver(r.Context(), req.Passphrase)
-	done(errors.Is(err, appliance.ErrPassphrase))
+	done(errors.Is(err, appliance.ErrPassphrase), err == nil)
 	switch {
 	case errors.Is(err, appliance.ErrPassphrase):
 		writeError(w, http.StatusForbidden, err.Error())

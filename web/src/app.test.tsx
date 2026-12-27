@@ -203,6 +203,43 @@ describe("sign-in", () => {
     await expect(screen.findByRole("button", { name: "Sign in" })).resolves.toBeInTheDocument();
   });
 
+  it("says that a sign-out did not go through and tries again", async () => {
+    const routes: Parameters<typeof fakeServer>[0] = {
+      "GET /api/session": () => ({ body: { user: "alice@pve", csrf: "c1" } }),
+      "GET /api/clusters": () => ({ body: [web] }),
+      "DELETE /api/session": () => {
+        throw new TypeError("Failed to fetch");
+      },
+    };
+    const calls = fakeServer(routes);
+    const user = userEvent.setup({ delay: null });
+    render(<App />);
+
+    await user.click(await screen.findByRole("button", { name: "Sign out" }));
+    await expect(screen.findByText("Sign-out did not go through. Trying again.")).resolves.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Sign in" })).not.toBeInTheDocument();
+
+    routes["DELETE /api/session"] = { status: 204 };
+    await expect(screen.findByRole("button", { name: "Sign in" }, { timeout: 5000 })).resolves.toBeInTheDocument();
+    expect(calls.filter((c) => c.key === "DELETE /api/session")).toHaveLength(2);
+  });
+
+  it("signs out and says when the server could not save it", async () => {
+    fakeServer({
+      "GET /api/session": () => ({ body: { user: "alice@pve", csrf: "c1" } }),
+      "GET /api/clusters": () => ({ body: [web] }),
+      "DELETE /api/session": () => ({ status: 500, body: { error: "not saved", code: "sign-out-unsaved" } }),
+    });
+    const user = userEvent.setup({ delay: null });
+    render(<App />);
+
+    await user.click(await screen.findByRole("button", { name: "Sign out" }));
+    await expect(
+      screen.findByText("Signed out. A restart could undo it until the appliance's disk has space."),
+    ).resolves.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Sign in" })).toBeInTheDocument();
+  });
+
   it("sends OpenID realms to their identity provider and shows a failed return", async () => {
     window.history.replaceState(null, "", "/?signin-error=the+sign-in+through+the+identity+provider+failed");
     fakeServer({

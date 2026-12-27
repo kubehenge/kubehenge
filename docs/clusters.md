@@ -2236,11 +2236,11 @@ kubehenge cluster delete web --yes
 
 - `kubehenge login <url>` signs in once for every command, `appliance` and `cluster` alike. `kubehenge logout` ends it and reports an error if the interface could not end the session.
 - Sign in as a user with `--user root@pam --password-file <file>` (or `KUBEHENGE_PASSWORD`). Add `--totp <code>` for a second factor.
-- A password login lasts seven days by default, and on the appliance it outlives a restart of the interface ([Sessions](architecture.md#sessions)).
+- A password login lasts seven days by default, and on the appliance it outlives restarts and upgrades of the interface ([Sessions](architecture.md#sessions)).
 - A password login ends earlier once Proxmox VE no longer accepts the user. Run `kubehenge login` again when a command says the login has ended.
 - A password login survives an hour and a half in which the interface is stopped or cannot reach Proxmox VE. After a longer break it may have ended.
 - A new `kubehenge login` ends the password login it replaces. A command still running carries on with the new login at the same address.
-- `kubehenge token list`, `create <name>` and `revoke <name>` manage the signed-in user's own API tokens, as the API tokens page in the user menu does. A token is privilege-separated unless `--same-privileges` is given, so it holds nothing until it is granted roles in Proxmox VE. `--expire-days` sets the expiry, 365 days by default and 0 for never. The secret is printed once. A login made with a token cannot manage tokens, since Proxmox VE does not let a token do so.
+- `kubehenge token list`, `create <name>` and `revoke <name>` manage the signed-in user's own API tokens, as the API tokens page in the user menu does. A token has your own rights. With `--same-privileges=false` it has its own, none until it is granted roles in Proxmox VE. `--expire-days` sets the expiry, 365 days by default and 0 for never. The secret is printed once. A login made with a token cannot manage tokens, since Proxmox VE does not let a token do so.
 - Sign in with a Proxmox VE API token through `--token-file <file>` (or `KUBEHENGE_PROXMOX_TOKEN`), written as `<user>@<realm>!<name>=<secret>`. That login lasts as long as the token.
 - Neither the password nor the token shows in a process list.
 - A job with no login file signs in from the environment: set `KUBEHENGE_URL` and `KUBEHENGE_PROXMOX_TOKEN` and run `cluster` or `appliance` commands. They sign in for that run alone and write no file, and they win over a login file. With `KUBEHENGE_URL` set, a missing token is an error. The token alone leaves the login file in use. `KUBEHENGE_CA` names a CA file, as `--ca` does.

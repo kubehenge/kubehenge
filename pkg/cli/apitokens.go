@@ -86,7 +86,7 @@ func (o *applianceOptions) tokenCreateCommand() *cobra.Command {
 		Use:   "create NAME",
 		Short: "Create an API token and show its secret once",
 		Long: `Create an API token for the signed-in user and show its secret once. By default the token has
-separate privileges: it holds none until Proxmox VE grants it some. --same-privileges gives it the user's.
+the user's privileges. With --same-privileges=false it has its own, none until Proxmox VE grants it some.
 The default output is a login line to copy. Scripts use -o json, which carries the id and the secret.`,
 		Args: argsSay(cobra.ExactArgs(1), "give the token's name"),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -113,7 +113,7 @@ The default output is a login line to copy. Scripts use -o json, which carries t
 	f := cmd.Flags()
 	f.StringVar(&comment, "comment", "", "a note on what the token is for")
 	f.IntVar(&days, "expire-days", defaultTokenDays, "days until the token expires, 0 for never")
-	f.BoolVar(&same, "same-privileges", false, "give the token the user's privileges, not separate ones")
+	f.BoolVar(&same, "same-privileges", true, "give the token the user's privileges, not its own")
 	o.outputFlag(cmd)
 	return cmd
 }

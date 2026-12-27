@@ -220,11 +220,15 @@ type Server struct {
 	// one of them, the sign-in limits count the client in X-Forwarded-For instead of the proxy.
 	// Empty means every request counts under the address it came from.
 	TrustedProxies []netip.Prefix
-	// SessionMaxAge ends every session this long after sign-in.
-	SessionMaxAge time.Duration
-	// CLISessionMaxAge does so for a password sign-in by the kubehenge CLI, which an appliance with
-	// a key volume also keeps across restarts. Zero is SessionMaxAge.
+	// SessionMaxAge ends every session this long after sign-in, and SessionIdleTimeout one left unused
+	// this long. Zero is no idle limit.
+	SessionMaxAge      time.Duration
+	SessionIdleTimeout time.Duration
+	// CLISessionMaxAge is the whole lifetime of a password sign-in by the kubehenge CLI. Zero is
+	// SessionMaxAge.
 	CLISessionMaxAge time.Duration
+	// SettingWarnings are the settings that were wrong and got their default, for administrators.
+	SettingWarnings []string
 	// ConnectWorkload reaches a workload cluster's API server with the token of one of Kubehenge's
 	// identities in it. Unset, it connects over HTTPS trusting the cluster's CA alone.
 	ConnectWorkload func(server string, ca []byte, token string) (*Workload, error)
@@ -282,12 +286,12 @@ type Server struct {
 const (
 	// headlampSyncEvery is how soon a new cluster shows in Headlamp.
 	headlampSyncEvery = 30 * time.Second
-	// failuresAllowed failed sign-ins or wrong passphrases within failureWindow hold their source
-	// back for the rest of it.
+	// failuresAllowed failed sign-ins or wrong passphrases within failureWindow make each further
+	// guess from their source wait.
 	failuresAllowed = 5
 	failureWindow   = 15 * time.Minute
-	// addressFailuresAllowed failed sign-ins from one address, whichever users they name, hold it
-	// back: more than one user's, since several people may share an address behind NAT.
+	// addressFailuresAllowed failed sign-ins from one address, whichever users they name, make it
+	// wait: more than one user's, since several people may share an address behind NAT.
 	addressFailuresAllowed = 20
 )
 
@@ -301,7 +305,6 @@ func (s *Server) Run(ctx context.Context) {
 	s.init()
 	var wg sync.WaitGroup
 	wg.Go(func() { s.autoUpgrade(ctx) })
-	wg.Go(func() { s.watchUpgrade(ctx) })
 	wg.Go(func() { s.watchChanges(ctx) })
 	wg.Go(func() { s.backUpManagementEtcd(ctx) })
 	wg.Go(func() { s.storeClusterSpecs(ctx) })
@@ -329,7 +332,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/openid/start", s.openIDStart)
 	mux.HandleFunc("GET /api/openid/callback", s.openIDCallback)
 	mux.HandleFunc("GET /api/session", s.signedIn(s.whoAmI))
-	mux.HandleFunc("DELETE /api/session", s.signedIn(s.signOut))
+	mux.HandleFunc("DELETE /api/session", s.signOut)
 
 	mux.HandleFunc("GET /api/tokens", s.signedIn(s.apiTokens))
 	mux.HandleFunc("POST /api/tokens", s.signedIn(s.createAPIToken))
@@ -556,6 +559,7 @@ func (s *Server) init() {
 			store = s.Appliance
 		}
 		s.sessions = newSessions(s.Accounts, s.SessionMaxAge, s.CLISessionMaxAge, store, s.Log)
+		s.sessions.idle = s.SessionIdleTimeout
 	})
 }
 
@@ -577,11 +581,9 @@ func (s *Server) currentKube() client.Client {
 	return nil
 }
 
-// hsts keeps browsers on HTTPS for a year once they have reached the interface or Headlamp, which
-// serve nothing else, so that a plain-HTTP address typed in or followed later never reaches whoever
-// sits on the network. Subdomains are left alone: the interface's host name may be the parent of
-// others it does not serve.
-const hsts = "max-age=31536000"
+// hsts is max-age=0, which also clears what browsers still hold: a remembered rule turns a later
+// certificate error into a page nobody can pass.
+const hsts = "max-age=0"
 
 func securityHeaders(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -775,11 +777,12 @@ func (s *Server) signedIn(next func(http.ResponseWriter, *http.Request, user)) h
 			}
 			return
 		}
-		if s.upgrading() {
-			writeError(w, http.StatusUnauthorized, "Kubehenge is upgrading. Sign in once it finishes")
+		sess, upgrading := s.acting(r)
+		if upgrading {
+			w.Header().Set(versionHeader, release.Version)
+			writeError(w, http.StatusUnauthorized, "Kubehenge is upgrading. Try again once it finishes")
 			return
 		}
-		sess := s.sessions.lookup(r)
 		if sess == nil {
 			writeError(w, http.StatusUnauthorized, "not signed in")
 			return
@@ -800,6 +803,15 @@ func (s *Server) signedIn(next func(http.ResponseWriter, *http.Request, user)) h
 		s.finishApply(r, user{session: sess, ticket: ticket})
 		s.running(next, w, r, user{session: sess, ticket: ticket})
 	}
+}
+
+// acting is the session r may act with, the one rule of the interface and Headlamp: none while an
+// upgrade is under way, which its second result tells.
+func (s *Server) acting(r *http.Request) (*session, bool) {
+	if s.upgrading() {
+		return nil, true
+	}
+	return s.sessions.lookup(r), false
 }
 
 // running runs a handler, and after a write by the user drops the fleet summary shared among their

@@ -75,6 +75,8 @@ type fakeInterface struct {
 	failUpgrades    int
 	// upgradeEndsLogin has the reads of the upgrade after the first answer that the login has ended.
 	upgradeEndsLogin bool
+	// upgradeHolds is how many of those reads the interface refuses for the upgrade under way.
+	upgradeHolds int
 }
 
 func newFakeInterface(t *testing.T) *fakeInterface {
@@ -121,6 +123,12 @@ func newFakeInterface(t *testing.T) *fakeInterface {
 			answer(w, http.StatusBadGateway, `{"error":"bad gateway"}`)
 			return
 		}
+		if f.upgradeReads > 1 && f.upgradeHolds > 0 {
+			f.upgradeHolds--
+			w.Header().Set(versionHeader, "0.1.0")
+			answer(w, http.StatusUnauthorized, `{"error":"Kubehenge is upgrading. Try again once it finishes"}`)
+			return
+		}
 		if f.upgradeReads > 1 && len(f.upgradeStatuses) > 0 {
 			answer(w, http.StatusOK, `{"status":`+f.upgradeStatuses[min(f.upgradeReads-2, len(f.upgradeStatuses)-1)]+`}`)
 			return
@@ -130,6 +138,9 @@ func newFakeInterface(t *testing.T) *fakeInterface {
 			"error":"release 0.2.0 did not start: the interface did not answer within 2m0s; rolled back to 0.1.0"},
 			"management":{"possible":true,"failed":"Off: libpve-access-control is too old: pve2 has 9.2.0. Update it to 9.2.1 or newer."}}`)
 	}))
+	mux.HandleFunc("GET /api/upgrade", func(w http.ResponseWriter, _ *http.Request) {
+		answer(w, http.StatusOK, `{"version":"0.1.0","state":"updating","to":"0.2.0","step":"Download the release"}`)
+	})
 	mux.HandleFunc("GET /api/appliance/reboot-ready", f.admin(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Query().Get("node") {
 		case "pve2":

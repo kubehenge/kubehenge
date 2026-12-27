@@ -8,7 +8,7 @@
 #
 # This script downloads the release it carries, checks it against its checksum and hands over to
 # `kubehenge install`, which asks its questions on a terminal and installs. `sh install.sh --help`
-# lists the options. --release <file> --sha256 <hex> installs a local release archive instead of
+# lists the options. --release <file> [--sha256 <hex>] installs a local release archive instead of
 # the published one.
 set -eu
 
@@ -157,7 +157,7 @@ Install:
       --proxmox-url string                 the Proxmox VE API, such as https://pve.example.org:8006
       --pve-entry                          add the Proxmox VE interface entry to this node
       --release string                     install this release archive instead of downloading it
-      --sha256 string                      the archive's SHA-256, with --release
+      --sha256 string                      the archive's SHA-256, with --release and no checksum file
       --storage string                     where the container's disks go, 9 GiB
       --template-storage string            where the container template goes
       --tofu string                        install OpenTofu from this release archive instead of downloading it
@@ -175,6 +175,21 @@ Certificate:
 
   -h, --help   list these options
 OPTIONS
+}
+
+# release_checksum <archive>: its SHA-256. The script's own release has the one built in, any other
+# the one in the checksum file the release publishes, beside the archive.
+release_checksum() {
+    name=${1##*/}
+    if [ -n "${KUBEHENGE_SHA256}" ] && [ "${name}" = "kubehenge_${KUBEHENGE_VERSION}_linux_amd64.tar.gz" ]; then
+        echo "${KUBEHENGE_SHA256}"
+        return
+    fi
+    sums=${1%_linux_amd64.tar.gz}_SHA256SUMS
+    [ -f "${sums}" ] || fail "--release needs --sha256, or the release's _SHA256SUMS file beside it"
+    sum=$(awk -v name="${name}" '{ sub(/\r$/, ""); listed = $2; sub(/^\*/, "", listed) } listed == name { print $1 }' "${sums}")
+    [ -n "${sum}" ] || fail "${sums##*/} lists no ${name}"
+    echo "${sum}"
 }
 
 release='' release_sha='' help=''
@@ -206,7 +221,11 @@ command -v pct > /dev/null || fail "this is not a Proxmox VE node"
 arch=$(uname -m)
 [ "${arch}" = x86_64 ] || fail "Kubehenge needs an amd64 node, and this one is ${arch}"
 if [ -n "${release}" ]; then
-    [ -n "${release_sha}" ] || fail "--release needs --sha256"
+    if [ -z "${release_sha}" ]; then
+        release_sha=$(release_checksum "${release}")
+        # The installer asks for the checksum too.
+        set -- "$@" --sha256 "${release_sha}"
+    fi
     KUBEHENGE_SHA256=${release_sha}
 fi
 [ -n "${KUBEHENGE_SHA256}" ] || fail "this script carries no release checksum. Use --release <file> --sha256 <hex>"

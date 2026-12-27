@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -881,8 +882,19 @@ func TestFailedSignInsAreLimited(t *testing.T) {
 	for range 5 {
 		expect(t, b.do("POST", "/api/session", `{"username":"admin@pve","password":"wrong"}`), http.StatusUnauthorized)
 	}
-	expect(t, b.do("POST", "/api/session", `{"username":"admin@pve","password":"secret"}`), http.StatusTooManyRequests)
-	h.clock = h.clock.Add(16 * time.Minute)
+	// The wait names itself, grows with each further failure and ends at a minute.
+	for _, wait := range []int{1, 2, 4, 8, 16, 32, 60, 60} {
+		rec := b.do("POST", "/api/session", `{"username":"admin@pve","password":"secret"}`)
+		expect(t, rec, http.StatusTooManyRequests)
+		if got := rec.Header().Get("Retry-After"); got != strconv.Itoa(wait) || !strings.Contains(rec.Body.String(), "Try again in "+got+" s") {
+			t.Fatalf("after %d s: Retry-After %q, %s", wait, got, rec.Body)
+		}
+		h.clock = h.clock.Add(time.Duration(wait) * time.Second)
+		expect(t, b.do("POST", "/api/session", `{"username":"admin@pve","password":"wrong"}`), http.StatusUnauthorized)
+	}
+	h.clock = h.clock.Add(time.Minute)
+	expect(t, b.do("POST", "/api/session", `{"username":"admin@pve","password":"secret"}`), http.StatusOK)
+	expect(t, b.do("POST", "/api/session", `{"username":"admin@pve","password":"wrong"}`), http.StatusUnauthorized)
 	expect(t, b.do("POST", "/api/session", `{"username":"admin@pve","password":"secret"}`), http.StatusOK)
 }
 
@@ -893,6 +905,9 @@ func TestFailedSignInsHoldBackTheirAddress(t *testing.T) {
 	h := newHarness(t)
 	attacker := h.browser()
 	attacker.address = "198.51.100.7"
+	known := h.browser()
+	known.address = attacker.address
+	known.signIn("dev@pve")
 	for range failuresAllowed {
 		expect(t, attacker.do("POST", "/api/session", `{"username":"admin@pve","password":"wrong"}`), http.StatusUnauthorized)
 	}
@@ -903,8 +918,15 @@ func TestFailedSignInsHoldBackTheirAddress(t *testing.T) {
 	for i := failuresAllowed; i < addressFailuresAllowed; i++ {
 		expect(t, attacker.do("POST", "/api/session", fmt.Sprintf(`{"username":"user%d@pve","password":"wrong"}`, i)), http.StatusUnauthorized)
 	}
-	expect(t, attacker.do("POST", "/api/session", `{"username":"dev@pve","password":"secret"}`), http.StatusTooManyRequests)
+	expect(t, attacker.do("POST", "/api/session", `{"username":"user99@pve","password":"secret"}`), http.StatusTooManyRequests)
 	h.browser().signIn("dev@pve")
+
+	// Who has signed in from that address before is held back by their own count only.
+	known.signIn("dev@pve")
+	for range failuresAllowed {
+		expect(t, known.do("POST", "/api/session", `{"username":"dev@pve","password":"wrong"}`), http.StatusUnauthorized)
+	}
+	expect(t, known.do("POST", "/api/session", `{"username":"dev@pve","password":"secret"}`), http.StatusTooManyRequests)
 }
 
 // Guesses still being checked count as failures, so parallel requests get no more than the limit.
@@ -912,27 +934,27 @@ func TestLimiterCountsGuessesInFlight(t *testing.T) {
 	t.Parallel()
 	l := newLimiter(time.Minute)
 	c := count{key: "user", allowed: 3}
-	pending := make([]func(bool), 0, c.allowed)
+	pending := make([]func(wrong, right bool), 0, c.allowed)
 	for range c.allowed {
-		done, ok := l.reserve(c)
-		if !ok {
+		done, wait := l.reserve(c)
+		if wait > 0 {
 			t.Fatal("a guess within the limit was refused")
 		}
 		pending = append(pending, done)
 	}
-	if _, ok := l.reserve(c); ok {
+	if _, wait := l.reserve(c); wait <= 0 {
 		t.Fatal("a guess beyond those in flight was let through")
 	}
-	pending[0](false)
-	pending[0](true)
-	done, ok := l.reserve(c)
-	if !ok {
+	pending[0](false, true)
+	pending[0](true, false)
+	done, wait := l.reserve(c)
+	if wait > 0 {
 		t.Fatal("a right guess did not give its count back")
 	}
-	pending[1](true)
-	pending[2](true)
-	done(true)
-	if _, ok := l.reserve(c); ok {
+	pending[1](true, false)
+	pending[2](true, false)
+	done(true, false)
+	if _, wait := l.reserve(c); wait <= 0 {
 		t.Fatal("three failures did not hold the key back")
 	}
 	if len(l.pending) != 0 {
@@ -2326,7 +2348,7 @@ func TestAssets(t *testing.T) {
 		if csp := rec.Header().Get("Content-Security-Policy"); !strings.Contains(csp, "frame-ancestors 'none'") || !strings.Contains(csp, "script-src 'self'") {
 			t.Fatalf("%s: CSP %q", path, csp)
 		}
-		if got := rec.Header().Get("Strict-Transport-Security"); got != "max-age=31536000" {
+		if got := rec.Header().Get("Strict-Transport-Security"); got != "max-age=0" {
 			t.Fatalf("%s: Strict-Transport-Security %q", path, got)
 		}
 	}

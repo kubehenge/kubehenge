@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
@@ -143,6 +144,52 @@ func TestTrustedProxiesComeFromFlagsOrTheEnvironment(t *testing.T) {
 	}
 }
 
+// A wrong session time in the environment keeps the default and says what a right one looks like.
+func TestSessionTimesFromTheEnvironment(t *testing.T) {
+	const idle, age = "KUBEHENGE_SESSION_IDLE_TIMEOUT", "KUBEHENGE_SESSION_MAX_AGE"
+	for _, c := range []struct {
+		value string
+		want  time.Duration
+	}{
+		{"30d", 30 * 24 * time.Hour},
+		{"12h ", 12 * time.Hour},
+		{"90m", 90 * time.Minute},
+		{"", 0},
+		{"8", 0},
+		{"0", 0},
+		{"-1h", 0},
+		{"0d", 0},
+		{"-2d", 0},
+		{"999999999d", 0},
+		{"d", 0},
+	} {
+		for env, flag := range map[string]string{idle: "session-idle-timeout", age: "session-max-age"} {
+			t.Run(env+"="+c.value, func(t *testing.T) {
+				t.Setenv(idle, "")
+				t.Setenv(age, "")
+				t.Setenv(env, c.value)
+				cmd := newServeCommand(&pve.Config{})
+				def, err := cmd.Flags().GetDuration(flag)
+				if err != nil {
+					t.Fatal(err)
+				}
+				warnings := sessionTimes(cmd.Flags())
+				got, err := cmd.Flags().GetDuration(flag)
+				if err != nil {
+					t.Fatal(err)
+				}
+				wrong := c.want == 0 && c.value != ""
+				if want := cmp.Or(c.want, def); got != want {
+					t.Errorf("%s = %v, want %v", flag, got, want)
+				}
+				if (len(warnings) == 1) != wrong || wrong && (!strings.Contains(warnings[0], env) || !strings.Contains(warnings[0], "30d")) {
+					t.Errorf("warnings = %q", warnings)
+				}
+			})
+		}
+	}
+}
+
 // A browser's sign-in lasts eight hours and the CLI's a week, unless the flags say otherwise.
 func TestSessionLifetimesComeFromTheFlags(t *testing.T) {
 	t.Parallel()
@@ -152,7 +199,7 @@ func TestSessionLifetimesComeFromTheFlags(t *testing.T) {
 		cli      time.Duration
 		scenario string
 	}{
-		{nil, 8 * time.Hour, 7 * 24 * time.Hour, "defaults"},
+		{nil, 30 * 24 * time.Hour, 7 * 24 * time.Hour, "defaults"},
 		{[]string{"--session-max-age=1h", "--cli-session-max-age=48h"}, time.Hour, 48 * time.Hour, "flags"},
 	} {
 		cmd := newServeCommand(&pve.Config{})

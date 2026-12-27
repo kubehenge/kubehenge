@@ -301,13 +301,13 @@ func (s *Server) keepUnattended(w http.ResponseWriter, r *http.Request, u user) 
 		return
 	}
 	if a.PassphraseRequired() {
-		done, ok := s.limiter.reserve(passphraseCount(u))
-		if !ok {
-			writeError(w, http.StatusTooManyRequests, "too many wrong passphrases. Try again later")
+		done, wait := s.limiter.reserve(passphraseCount(u))
+		if wait > 0 {
+			tooMany(w, passphrasesWrong, wait)
 			return
 		}
 		err := a.CheckPassphrase(r.Context(), req.Passphrase)
-		done(errors.Is(err, appliance.ErrPassphrase))
+		done(errors.Is(err, appliance.ErrPassphrase), err == nil)
 		switch {
 		case errors.Is(err, appliance.ErrPassphrase):
 			writeError(w, http.StatusForbidden, err.Error())

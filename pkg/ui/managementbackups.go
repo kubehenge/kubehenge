@@ -93,8 +93,8 @@ func (s *Server) managementSnapshots(w http.ResponseWriter, r *http.Request, u u
 
 // checkPassphrase settles the try reservePassphrase held, counting it only when the passphrase was
 // wrong, and answers for a failure.
-func checkPassphrase(w http.ResponseWriter, done func(failed bool), err error) bool {
-	done(errors.Is(err, appliance.ErrPassphrase))
+func checkPassphrase(w http.ResponseWriter, done func(wrong, right bool), err error) bool {
+	done(errors.Is(err, appliance.ErrPassphrase), err == nil)
 	switch {
 	case errors.Is(err, appliance.ErrPassphrase):
 		writeError(w, http.StatusForbidden, err.Error())
@@ -109,12 +109,12 @@ func checkPassphrase(w http.ResponseWriter, done func(failed bool), err error) b
 }
 
 // reservePassphrase holds one of the user's passphrase tries, refused once too many were wrong.
-func (s *Server) reservePassphrase(w http.ResponseWriter, u user) (func(failed bool), bool) {
-	done, ok := s.limiter.reserve(passphraseCount(u))
-	if !ok {
-		writeError(w, http.StatusTooManyRequests, "too many wrong passphrases. Try again later")
+func (s *Server) reservePassphrase(w http.ResponseWriter, u user) (func(wrong, right bool), bool) {
+	done, wait := s.limiter.reserve(passphraseCount(u))
+	if wait > 0 {
+		tooMany(w, passphrasesWrong, wait)
 	}
-	return done, ok
+	return done, wait <= 0
 }
 
 func (s *Server) configureManagementBackups(w http.ResponseWriter, r *http.Request, u user) {
@@ -235,14 +235,14 @@ func (s *Server) restoreManagementEtcd(w http.ResponseWriter, r *http.Request, u
 	// The run takes the ticket's whole life, so it starts on a renewed one.
 	ticket, err := s.Accounts.Renew(r.Context(), u.ticket)
 	if err != nil {
-		done(false)
+		done(false, false)
 		s.proxmoxError(w, r, err)
 		return
 	}
 	name := r.PathValue("name")
 	err = s.Appliance.RestoreEtcd(r.Context(), name, req.Passphrase, ticket)
 	if jobConflict(err) {
-		done(false)
+		done(false, false)
 		writeError(w, http.StatusConflict, err.Error())
 		return
 	}
