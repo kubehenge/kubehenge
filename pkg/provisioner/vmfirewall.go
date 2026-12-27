@@ -751,7 +751,7 @@ func (r *VMFirewall) syncServiceRules(ctx context.Context, base string, block in
 	for range 4*len(want) + len(rules) + 64 {
 		wrote, err := r.writeServiceRule(ctx, base, block, want, rules)
 		if err != nil {
-			return fmt.Errorf("writing a Service port rule: %w", err)
+			return err
 		}
 		if !wrote {
 			return nil
@@ -775,31 +775,36 @@ func (r *VMFirewall) writeServiceRule(ctx context.Context, base string, block in
 		digest = rules[0].Digest
 	}
 	path := base + "/firewall/rules"
-	if len(rules) > 0 && rules[0].Comment == serviceRule {
-		return true, r.Proxmox.Put(ctx, path+"/0", withDigest(map[string]any{"moveto": block + 1}, digest), nil)
-	}
 	stale, off, missing := diffServiceRules(rules, want)
+	var err error
 	switch {
+	case len(rules) > 0 && rules[0].Comment == serviceRule:
+		err = r.Proxmox.Put(ctx, path+"/0", withDigest(map[string]any{"moveto": block + 1}, digest), nil)
 	case stale >= 0:
 		path += "/" + strconv.Itoa(stale)
 		if digest != "" {
 			path += "?digest=" + url.QueryEscape(digest)
 		}
-		return true, r.Proxmox.Delete(ctx, path, nil)
+		err = r.Proxmox.Delete(ctx, path, nil)
 	case off >= 0:
-		return true, r.Proxmox.Put(ctx, path+"/"+strconv.Itoa(off), withDigest(map[string]any{fwEnable: 1}, digest), nil)
+		err = r.Proxmox.Put(ctx, path+"/"+strconv.Itoa(off), withDigest(map[string]any{fwEnable: 1}, digest), nil)
 	case missing >= 0:
 		params := ruleParams(&want[missing], digest)
 		params[fwEnable] = 0
-		return true, r.Proxmox.Post(ctx, path, params, nil)
+		err = r.Proxmox.Post(ctx, path, params, nil)
+	default:
+		return false, nil
 	}
-	return false, nil
+	if err != nil {
+		return false, fmt.Errorf("writing a Service port rule: %w", err)
+	}
+	return true, nil
 }
 
-// diffServiceRules finds a Service port rule that is not wanted, one that is switched off, and a
-// wanted one the VM lacks, each -1 where there is none.
-func diffServiceRules(rules []pveRule, want []firewallRule) (stale, off, missing int) {
-	stale, off = -1, -1
+// diffServiceRules gives the positions of a Service port rule that is not wanted and of one that is
+// switched off, then the index of a wanted one the VM lacks, each -1 where there is none.
+func diffServiceRules(rules []pveRule, want []firewallRule) (int, int, int) {
+	stale, off := -1, -1
 	held := make([]bool, len(want))
 	for i := range rules {
 		if rules[i].Comment != serviceRule {
