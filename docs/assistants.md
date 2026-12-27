@@ -81,7 +81,7 @@ A missing decision becomes a question in the chat, for example:
 - Upgrade checks found something. Accept it?
 - This action is switched off. Allow it?
 
-A yes to the last one only makes a request to change the switch. You approve it in the web interface. The same goes for lifting read-only and for making or deleting an API token, which is shown once on that page. No assistant can approve a request, sign in, manage certificates or the state passphrase, download support bundles, talosconfig or etcd snapshots, set up, move or remove the management cluster, or open Headlamp or a console.
+A yes to the last one only makes a request to change the switch. You approve it in the web interface or with `kubehenge approve`. The same goes for lifting read-only and for making or deleting an API token, which is shown once to whoever approves. No assistant can approve a request, sign in, manage certificates or the state passphrase, download support bundles, talosconfig or etcd snapshots, set up, move or remove the management cluster, or open Headlamp or a console.
 
 ## Approving and refusing
 
@@ -96,7 +96,7 @@ kubehenge approve 4f2c
 kubehenge approve 4f2c --refuse --note "Not before Friday"
 ```
 
-A script with a Proxmox VE API token can approve too. The assistant's own key cannot. Raising a switch, lifting read-only and making tokens need the web interface.
+A script with a Proxmox VE API token can approve too. The assistant's own key cannot. That includes raising a switch and lifting read-only, with the rights the web interface asks for. Proxmox VE itself refuses a token's login to make or delete API tokens, so approve those signed in with your password or realm.
 
 An approved change runs once, with your rights. Kubehenge checks it again first, and asks again if its effect changed. A refused change is blocked for an hour, unless you tell the assistant to ask again or press **Allow asking again**. Each assistant can have 20 requests waiting. A yes in the assistant's own window is not an approval.
 
