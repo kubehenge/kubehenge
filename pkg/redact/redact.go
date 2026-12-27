@@ -46,9 +46,7 @@ var (
 	keyWrapped = regexp.MustCompile(`(?:^|[\s"'|:=>\]])[A-Za-z0-9+/]{16,}={0,2}(?:\\[rn])*["',]*\s*$`)
 	keyAlone   = regexp.MustCompile(`^\s*["']?[A-Za-z0-9+/]+={0,2}(?:\\[rn])*["',]*\s*$`)
 	keyShort   = regexp.MustCompile(`[\s"'|:>\]](?:[A-Za-z0-9+/]*[0-9+/][A-Za-z0-9+/]*={0,2}|[A-Za-z0-9+/]+={1,2})(?:\\[rn])*["',]*\s*$`)
-	// The end of a line that a marker may be cut off in.
-	keyCut    = regexp.MustCompile(`(-+[A-Z -]*)\r?$`)
-	keyHeader = regexp.MustCompile(`^\s*$|(?:^|\s)(?:Proc-Type|DEK-Info|Version|Comment|Charset|Hash|MessageID): |(?:^|\s)=[A-Za-z0-9+/]{4}\s*$`)
+	keyHeader  = regexp.MustCompile(`^\s*$|(?:^|\s)(?:Proc-Type|DEK-Info|Version|Comment|Charset|Hash|MessageID): |(?:^|\s)=[A-Za-z0-9+/]{4}\s*$`)
 	// kubeadm prints its certificate key on the line after the one that says so.
 	certificateKeyNext = regexp.MustCompile(`(?i)certificate key:\s*$`)
 	hexKey             = regexp.MustCompile(`\b[0-9a-f]{64}\b`)
@@ -87,42 +85,63 @@ const encodedCertificate = "LS0tLS1CRUdJTiBDRVJUSUZJQ0FU"
 var errorWords = []string{"cannot", "context", "failed", "get", "no", "not", "post", "secrets"}
 
 // Secrets that no key above names.
+// needs holds the fixed texts, folded, of which a line has one wherever its pattern matches.
 var shaped = []struct {
 	pattern *regexp.Regexp
 	with    string
+	needs   []string
 }{
-	{regexp.MustCompile(`(?i)((?:client-key-data|client-key|key-data|tls\.key|ssh-privatekey|api-key|access-key|account_?key|sharedaccesskey)"?\s*[:=]\s*"?)[^\s"',;}/\[][^\s"',;}]*`), "${1}" + Mark},
-	{regexp.MustCompile(`(?i)\b((?:requirepass|masterauth)\s+)\S+`), "${1}" + Mark},
-	{regexp.MustCompile(`(?i)(;\s*pwd=)[^;"'\s]+`), "${1}" + Mark},
-	{regexp.MustCompile(`(?i)(authorization"?\s*[:=]\s*\[?"?(?:basic|token)\s+)[^\s"\]]+`), "${1}" + Mark},
-	{regexp.MustCompile(`(?i)(authorization"?\s*[:=]\s*\[?"?bearer\s+)[a-z0-9._~+/=:-]+`), "${1}" + Mark},
+	{regexp.MustCompile(`(?i)((?:client-key-data|client-key|key-data|tls\.key|ssh-privatekey|api-key|access-key|account_?key|sharedaccesskey)"?\s*[:=]\s*"?)[^\s"',;}/\[][^\s"',;}]*`), "${1}" + Mark, []string{"client-key", "key-data", "tls.key", "ssh-privatekey", "api-key", "access-key", "accountkey", "account_key", "sharedaccesskey"}},
+	{regexp.MustCompile(`(?i)\b((?:requirepass|masterauth)\s+)\S+`), "${1}" + Mark, []string{"requirepass", "masterauth"}},
+	{regexp.MustCompile(`(?i)(;\s*pwd=)[^;"'\s]+`), "${1}" + Mark, []string{"pwd="}},
+	{regexp.MustCompile(`(?i)(authorization"?\s*[:=]\s*\[?"?(?:basic|token)\s+)[^\s"\]]+`), "${1}" + Mark, []string{"authorization"}},
+	{regexp.MustCompile(`(?i)(authorization"?\s*[:=]\s*\[?"?bearer\s+)[a-z0-9._~+/=:-]+`), "${1}" + Mark, []string{"authorization"}},
 	// A registry's user and password, in base64.
-	{regexp.MustCompile(`(\\?"auth\\?"\s*:\s*\\?")[A-Za-z0-9+/=]{8,}`), "${1}" + Mark},
-	{regexp.MustCompile(`(PVEAuthCookie=)[^\s;"]+`), "${1}" + Mark},
+	{regexp.MustCompile(`(\\?"auth\\?"\s*:\s*\\?")[A-Za-z0-9+/=]{8,}`), "${1}" + Mark, []string{"auth"}},
+	{regexp.MustCompile(`(PVEAuthCookie=)[^\s;"]+`), "${1}" + Mark, []string{"pveauthcookie="}},
 	// The password, or a token alone, before the host of an address.
-	{regexp.MustCompile(`([a-zA-Z][a-zA-Z0-9+.-]*://[^\s/:@"']*:)[^\s/"']+@`), "${1}" + Mark + "@"},
-	{regexp.MustCompile(`(://)[A-Za-z0-9_-]{20,}@`), "${1}" + Mark + "@"},
-	{regexp.MustCompile(`((?i:https?)://)[^\s/:@"'?#\[\\]+@`), "${1}" + Mark + "@"},
-	{regexp.MustCompile(`(\b[\w.-]+:)[^\s@"']+(@tcp\()`), "${1}" + Mark + "${2}"},
+	{regexp.MustCompile(`([a-zA-Z][a-zA-Z0-9+.-]*://[^\s/:@"']*:)[^\s/"']+@`), "${1}" + Mark + "@", []string{scheme}},
+	{regexp.MustCompile(`(://)[A-Za-z0-9_-]{20,}@`), "${1}" + Mark + "@", []string{scheme}},
+	{regexp.MustCompile(`((?i:https?)://)[^\s/:@"'?#\[\\]+@`), "${1}" + Mark + "@", []string{scheme}},
+	{regexp.MustCompile(`(\b[\w.-]+:)[^\s@"']+(@tcp\()`), "${1}" + Mark + "${2}", []string{"@tcp("}},
 	// A webhook's address is its secret.
-	{regexp.MustCompile(`((?:hooks\.slack\.com/services|discord(?:app)?\.com/api/webhooks)/|api\.telegram\.org/bot)[^\s"'?\\]+`), "${1}" + Mark},
+	{regexp.MustCompile(`((?:hooks\.slack\.com/services|discord(?:app)?\.com/api/webhooks)/|api\.telegram\.org/bot)[^\s"'?\\]+`), "${1}" + Mark, []string{"hooks.slack.com/services", "discord", "api.telegram.org/bot"}},
 	// A signature, key or token in a query, also where JSON escapes the ampersand.
-	{regexp.MustCompile(`(?i)((?:[?&]|\\[u]0026)(?:[\w.-]*[_.-])?(?:sig|signature|key|apikey|token|secret|password|passwd|pwd|auth|credential)=)[^&\s"'\\]+`), "${1}" + Mark},
+	{regexp.MustCompile(`(?i)((?:[?&]|\\[u]0026)(?:[\w.-]*[_.-])?(?:sig|signature|key|apikey|token|secret|password|passwd|pwd|auth|credential)=)[^&\s"'\\]+`), "${1}" + Mark, []string{"sig=", "signature=", "key=", "token=", "secret=", "password=", "passwd=", "pwd=", "auth=", "credential="}},
 	// curl's user and password.
-	{regexp.MustCompile(`(\bcurl\b.*?\s(?:-u\s*|--user[=\s]+)["']?[^\s:"']+:)[^\s"']+`), "${1}" + Mark},
+	{regexp.MustCompile(`(\bcurl\b.*?\s(?:-u\s*|--user[=\s]+)["']?[^\s:"']+:)[^\s"']+`), "${1}" + Mark, []string{"curl"}},
 	// A password piped into a login.
-	{regexp.MustCompile(`(\b(?:echo|printf)\s+(?:-[neE]+\s+|'%s'\s+|"%s"\s+)?)(?:"[^"]*"|'[^']*'|[^\s|"']+)(\s*\|.*--password-stdin)`), "${1}" + Mark + "${2}"},
+	{regexp.MustCompile(`(\b(?:echo|printf)\s+(?:-[neE]+\s+|'%s'\s+|"%s"\s+)?)(?:"[^"]*"|'[^']*'|[^\s|"']+)(\s*\|.*--password-stdin)`), "${1}" + Mark + "${2}", []string{"--password-stdin"}},
 	// netrc's password, on its entry's line or on its own.
-	{regexp.MustCompile(`(\b(?:login|machine)\s+\S+\s+password\s+)\S+`), "${1}" + Mark},
-	{regexp.MustCompile(`^(\s*password\s+)[^\s:=]+\s*$`), "${1}" + Mark},
+	{regexp.MustCompile(`(\b(?:login|machine)\s+\S+\s+password\s+)\S+`), "${1}" + Mark, []string{password}},
+	{regexp.MustCompile(`^(\s*password\s+)[^\s:=]+\s*$`), "${1}" + Mark, []string{password}},
 	// containerd's registry login, in base64.
-	{regexp.MustCompile(`(\bauth\s*=\s*\\?["'])[A-Za-z0-9+/=]{8,}`), "${1}" + Mark},
+	{regexp.MustCompile(`(\bauth\s*=\s*\\?["'])[A-Za-z0-9+/=]{8,}`), "${1}" + Mark, []string{"auth"}},
 	// A leading slash is a shell's working directory.
-	{regexp.MustCompile(`(?i)((?:^|[\s"'{,;])pwd\s*:\s*["']?)[^\s"'/$,}\[][^\s"',}]*`), "${1}" + Mark},
+	{regexp.MustCompile(`(?i)((?:^|[\s"'{,;])pwd\s*:\s*["']?)[^\s"'/$,}\[][^\s"',}]*`), "${1}" + Mark, []string{"pwd"}},
 	// Tokens known by their shape: JWTs, GitHub, GitLab, AWS, Slack, API keys, k3s and age.
-	{regexp.MustCompile(`\beyJ[\w-]+\.eyJ[\w-]+\.[\w-]*`), Mark},
-	{regexp.MustCompile(`\b(?:gh[pousr]_[A-Za-z0-9]{36,}|github_pat_\w{22,}|glpat-[\w-]{20,}|AKIA[0-9A-Z]{16}|xox[abprs]-[\w-]{10,}|sk-[\w-]{20,})`), Mark},
-	{regexp.MustCompile(`\bK10[0-9a-f]{64}::[\w.:-]+|\bAGE-SECRET-KEY-1[0-9A-Z]{58}`), Mark},
+	{regexp.MustCompile(`\beyJ[\w-]+\.eyJ[\w-]+\.[\w-]*`), Mark, []string{"eyj"}},
+	{regexp.MustCompile(`\b(?:gh[pousr]_[A-Za-z0-9]{36,}|github_pat_\w{22,}|glpat-[\w-]{20,}|AKIA[0-9A-Z]{16}|xox[abprs]-[\w-]{10,}|sk-[\w-]{20,})`), Mark, []string{"ghp_", "gho_", "ghu_", "ghs_", "ghr_", "github_pat_", "glpat-", "akia", "xox", "sk-"}},
+	{regexp.MustCompile(`\bK10[0-9a-f]{64}::[\w.:-]+|\bAGE-SECRET-KEY-1[0-9A-Z]{58}`), Mark, []string{"k10", "age-secret-key-1"}},
+}
+
+// Fixed texts that several patterns need.
+const scheme, password = "://", "password"
+
+// The fixed texts the patterns for a key and for a flag need.
+var (
+	keyedNeeds   = strings.Split(strings.ReplaceAll(secretWords, `\b`, ""), "|")
+	flaggedNeeds = []string{"token", password, "passphrase", "secret-key", "certificate-key", "k3s", "rke2"}
+)
+
+// Every private key's marker holds it.
+const keyName = "PRIVATE KEY"
+
+// fold is s as a pattern that ignores case reads it.
+func fold(s string) string { return strings.ReplaceAll(strings.ToLower(s), "ſ", "s") }
+
+func holds(s string, texts []string) bool {
+	return slices.ContainsFunc(texts, func(text string) bool { return strings.Contains(s, text) })
 }
 
 // What a setting under a secret's key holds that is no secret: a switch or a duration.
@@ -157,23 +176,38 @@ func Field(key, value string) string {
 
 // Line takes the secrets out of one line of a log.
 func Line(s string) string {
-	if keyHeld.MatchString(s) || privateKey.MatchString(s) && privateKeyEnd.MatchString(s) {
+	if strings.Contains(s, keyName) && (keyHeld.MatchString(s) || privateKey.MatchString(s) && privateKeyEnd.MatchString(s)) {
 		return Mark
 	}
+	// A replacement only puts Mark between parts of the line, so it adds none of the texts.
+	folded := fold(s)
 	for _, p := range shaped {
-		s = p.pattern.ReplaceAllString(s, p.with)
+		if holds(folded, p.needs) {
+			s = p.pattern.ReplaceAllString(s, p.with)
+		}
 	}
 	s = encodedPEM.ReplaceAllStringFunc(s, encodedValue)
-	s = base64Run.ReplaceAllStringFunc(s, func(run string) string {
-		if holdsKey(run) {
-			return Mark
-		}
-		return run
-	})
-	s = keyed.ReplaceAllStringFunc(s, keyedValue)
-	s = flagged.ReplaceAllStringFunc(s, flaggedValue)
-	s = bearer.ReplaceAllStringFunc(s, bearerValue)
-	return bootstrapToken.ReplaceAllString(s, Mark)
+	if holdsKey(s) {
+		s = base64Run.ReplaceAllStringFunc(s, func(run string) string {
+			if holdsKey(run) {
+				return Mark
+			}
+			return run
+		})
+	}
+	if holds(folded, keyedNeeds) {
+		s = keyed.ReplaceAllStringFunc(s, keyedValue)
+	}
+	if holds(folded, flaggedNeeds) {
+		s = flagged.ReplaceAllStringFunc(s, flaggedValue)
+	}
+	if strings.Contains(folded, "bearer") {
+		s = bearer.ReplaceAllStringFunc(s, bearerValue)
+	}
+	if strings.Contains(s, ".") {
+		s = bootstrapToken.ReplaceAllString(s, Mark)
+	}
+	return s
 }
 
 // encodedValue keeps a certificate, unless a private key follows it in the same text.
@@ -300,23 +334,25 @@ func (k *Lines) Add(line string) {
 		return
 	}
 	k.left = 0
+	named := strings.Contains(line, keyName)
 	switch {
-	case keyOpens.MatchString(line), joinsMarker(cut, line):
-		if !privateKeyEnd.MatchString(line) {
+	case named && keyOpens.MatchString(line), joinsMarker(cut, line):
+		if !named || !privateKeyEnd.MatchString(line) {
 			k.left, k.full, k.grace = maxKeyLines, false, true
 		}
 		k.Out = append(k.Out, KeyLeftOut)
-	case privateKeyEnd.MatchString(line) && !privateKey.MatchString(line):
+	case named && privateKeyEnd.MatchString(line) && !privateKey.MatchString(line):
 		k.takeBack()
 	default:
 		redacted := Line(line)
 		if k.hexNext {
 			redacted = hexKey.ReplaceAllString(redacted, Mark)
 		}
-		k.hexNext = certificateKeyNext.MatchString(line)
+		k.hexNext = strings.Contains(fold(line), "certificate key:") && certificateKeyNext.MatchString(line)
 		k.Out = append(k.Out, redacted)
-		if m := keyCut.FindStringSubmatch(line); m != nil {
-			k.cut = m[1]
+		k.cut = markerStart(line)
+		if !holdsKey(line) {
+			return
 		}
 		if m := wrapStart.FindStringSubmatch(line); len(m) > 0 && holdsKey(m[3]) {
 			k.width, k.indent, k.anyIndent = len(m[3]), m[1], m[2] != ""
@@ -351,6 +387,17 @@ func (k *Lines) wrappedBehind(line string) bool {
 	return full || last
 }
 
+// markerStart is the end of a line that a marker may be cut off in: from the first dash of its last
+// run of capitals, spaces and dashes.
+func markerStart(line string) string {
+	line = strings.TrimSuffix(line, "\r")
+	run := line[len(strings.TrimRight(line, "ABCDEFGHIJKLMNOPQRSTUVWXYZ -")):]
+	if i := strings.IndexByte(run, '-'); i >= 0 {
+		return run[i:]
+	}
+	return ""
+}
+
 // How far into a line a log's prefix may end, and more than a marker's length.
 const prefixReach, markerReach = 256, 64
 
@@ -371,9 +418,7 @@ func joinsMarker(cut, line string) bool {
 	return false
 }
 
-func holdsKey(run string) bool {
-	return slices.ContainsFunc(encodedKeys, func(key string) bool { return strings.Contains(run, key) })
-}
+func holdsKey(run string) bool { return holds(run, encodedKeys) }
 
 // takes tells whether the line belongs to the open key.
 func (k *Lines) takes(line string) bool {
@@ -419,7 +464,7 @@ func Text(s string) string {
 
 // What names a secret in an object's field: such a key's text is taken out whole.
 var secretKeys = []string{
-	"password", "passwd", "passphrase", "secret", "token", "privatekey", "apikey", "credential", "talosconfig",
+	password, "passwd", "passphrase", "secret", "token", "privatekey", "apikey", "credential", "talosconfig",
 	"kubeconfig", "certificatekey", "encryptionkey",
 }
 
