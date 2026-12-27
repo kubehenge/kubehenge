@@ -193,21 +193,102 @@ describe("the approvals page", () => {
     expect(calls.find((c) => c.key === approve)?.body).toStrictEqual({ confirm: "web", note: "", digest: "d1" });
   });
 
-  it.each([
-    ["a cluster", ["default/web"], "/clusters/default/web/options"],
-    ["no cluster", [], "/administration/management"],
-  ])("cannot approve what needs a secret for %s", async (_what, clusters, page) => {
-    const { calls, user } = open([request({ needsSecret: true, confirm: "web", clusters })]);
+  it("stays disabled and says what is missing until the name and each secret are filled in", async () => {
+    const asking = request({ confirm: "web", secrets: ["gitops.username", "gitops.password"] });
+    const { calls, user } = open([asking], deciding(approve, request({ state: "done" }), asking));
+    const asked = await card();
+    const button = named(asked, "Approve");
+    expect(asked).toHaveTextContent("Type web to approve");
+    await user.type(within(asked).getByLabelText("Type web"), "web{Enter}");
+    expect(asked).toHaveTextContent("Enter gitops.username to approve");
+    await user.type(within(asked).getByLabelText("gitops.username"), "git{Enter}");
+    expect(asked).toHaveTextContent("Enter gitops.password to approve");
+    expect(button).toHaveAttribute("aria-disabled", "true");
+    expect(reads(calls, approve)).toBe(0);
+    const password = within(asked).getByLabelText("gitops.password");
+    expect(password).toHaveAttribute("type", "password");
+    await user.type(password, "hunter2");
+    await user.click(button);
+    await waitFor(() => expect(reads(calls, approve)).toBe(1));
+    expect(calls.find((c) => c.key === approve)?.body).toStrictEqual({
+      confirm: "web",
+      note: "",
+      secrets: { "gitops.username": "git", "gitops.password": "hunter2" },
+      digest: "d1",
+    });
+  });
+
+  it("shows Approve disabled with who can approve, and nothing to fill in", async () => {
+    const asking = request({
+      cannotApprove: "only ops@pve approves this",
+      action: "delete_cluster",
+      answers: { backup: "take_first" },
+      confirm: "web",
+      secrets: ["gitops.password"],
+    });
+    const { calls, user } = open([asking]);
     const asked = await card();
     const button = named(asked, "Approve");
     expect(button).toHaveAttribute("aria-disabled", "true");
-    expect(within(asked).getByRole("link", { name: "Needs a secret. Change it on its page" })).toHaveAttribute(
-      "href",
-      page,
-    );
+    expect(asked).toHaveTextContent("Only ops@pve approves this.");
     expect(within(asked).queryByLabelText("Type web")).not.toBeInTheDocument();
+    expect(within(asked).queryByLabelText("gitops.password")).not.toBeInTheDocument();
+    expect(within(asked).queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(named(asked, "Refuse")).toBeEnabled();
     await user.click(button);
     expect(reads(calls, approve)).toBe(0);
+  });
+
+  it.each([
+    ["take_first", true],
+    ["have_one", false],
+  ])("sends no backup choice left at %s", async (answer, ticked) => {
+    const asking = request({ action: "delete_cluster", answers: { backup: answer } });
+    const { calls, user } = open([asking], deciding(approve, request({ state: "done" }), asking));
+    const asked = await card();
+    expect(within(asked).getByRole("checkbox", { name: "Back up first" })).toHaveProperty("checked", ticked);
+    await user.click(named(asked, "Approve"));
+    await waitFor(() => expect(reads(calls, approve)).toBe(1));
+    expect(calls.find((c) => c.key === approve)?.body).toStrictEqual({ confirm: "", note: "", digest: "d1" });
+  });
+
+  it.each([
+    ["take_first", "none"],
+    ["have_one", "take_first"],
+  ])("sends the backup choice changed from %s to %s", async (answer, backup) => {
+    const asking = request({ action: "delete_cluster", answers: { backup: answer } });
+    const { calls, user } = open([asking], deciding(approve, request({ state: "done" }), asking));
+    const asked = await card();
+    await user.click(within(asked).getByRole("checkbox", { name: "Back up first" }));
+    await user.click(named(asked, "Approve"));
+    await waitFor(() => expect(reads(calls, approve)).toBe(1));
+    expect(calls.find((c) => c.key === approve)?.body).toStrictEqual({
+      confirm: "",
+      note: "",
+      answers: { backup },
+      digest: "d1",
+    });
+  });
+
+  it("shows the answers as the assistant's words", async () => {
+    open([request({ state: "done", answers: { backup: "have_one", findings: "accept", other: "raw" } })]);
+    const shown = await card();
+    expect(within(shown).getByRole("figure", { hidden: true })).toHaveTextContent(
+      "The assistant's wordsThe pool is idle.BackupHave oneUpgrade findingsAcceptotherraw",
+    );
+    expect(within(shown).queryByRole("checkbox")).not.toBeInTheDocument();
+  });
+
+  it("shows a new token once, to the person who approved", async () => {
+    const done = request({ state: "done" });
+    const { user } = open([waiting], {
+      ...deciding(approve, done),
+      [approve]: { body: { ...done, once: "dev@pve!ci=s3cret" } },
+    });
+    const asked = await card();
+    await user.click(named(asked, "Approve"));
+    await expect(within(asked).findByText("dev@pve!ci=s3cret")).resolves.toBeInTheDocument();
+    expect(named(asked, "Copy token")).toBeEnabled();
   });
 
   it("lets a refused change be asked again", async () => {
@@ -258,6 +339,19 @@ describe("the approvals page", () => {
     const shown = await card();
     await waitFor(() => expect(within(shown).getByRole("heading", { level: 3 })).toHaveFocus());
     expect(within(shown).getByRole("group")).toHaveAttribute("open");
+  });
+
+  it("shows only the request its own address names", async () => {
+    open([request({ state: "done" }), request({ id: "b", title: "Other" })], {}, "/approvals/r1");
+    const shown = await card();
+    await waitFor(() => expect(within(shown).getByRole("heading", { level: 3 })).toHaveFocus());
+    expect(screen.getAllByRole("article")).toHaveLength(1);
+    expect(screen.getByRole("link", { name: "All requests" })).toHaveAttribute("href", "/approvals");
+  });
+
+  it("says when its own address names none", async () => {
+    open([waiting], {}, "/approvals/gone");
+    await expect(screen.findByText("No such request")).resolves.toBeInTheDocument();
   });
 
   it("keeps an ended request folded", async () => {

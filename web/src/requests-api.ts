@@ -38,13 +38,22 @@ export interface AssistantRequest {
   assistant: string;
   person: string;
   title: string;
+  /** The tool's action, such as delete_cluster. */
+  action?: string;
   reason?: string;
+  /** What the assistant answered for the person, each by its question's name. */
+  answers?: Record<string, string>;
   /** Each as namespace/name. */
   clusters?: string[];
   preview: Preview;
   /** Every value the assistant wrote that will run. */
   input?: Input[];
-  needsSecret?: boolean;
+  /** The names of the secrets the approver enters. */
+  secrets?: string[];
+  /** Why the reader may not approve, set only when they may not. */
+  cannotApprove?: string;
+  /** A new API token, answered this one time. */
+  once?: string;
   /** What the approver types, when anything. */
   confirm?: string;
   state: RequestState;
@@ -66,6 +75,8 @@ export interface Decision {
   confirm: string;
   note: string;
   digest?: string;
+  answers?: Record<string, string>;
+  secrets?: Record<string, string>;
 }
 
 /** toDecide tells whether a person may still approve or refuse a request. */

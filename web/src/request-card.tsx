@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type JSX, type RefObject } from "react";
+import { Fragment, useEffect, useId, useRef, useState, type JSX, type RefObject } from "react";
 
 import { useFleet } from "./fleet";
 import { useSend } from "./proof";
@@ -14,7 +14,7 @@ import {
   type Decision,
   type RequestState,
 } from "./requests-api";
-import { age, duration, ErrorBox, filled, pollRunning, Said, Status } from "./ui";
+import { age, Copy, duration, ErrorBox, filled, pollRunning, Said, Status } from "./ui";
 
 const states: Record<RequestState, { state: Parameters<typeof Status>[0]["state"]; text: string }> = {
   waiting: { state: "warning", text: "Waiting" },
@@ -116,6 +116,53 @@ function AskAgain({ q, busy, onAsk }: { q: AssistantRequest; busy: boolean; onAs
   );
 }
 
+const answerNames: Record<string, string> = {
+  asked_again: "Asked again",
+  autoscaling: "Autoscaling",
+  backup: "Backup",
+  findings: "Upgrade findings",
+  instead: "Instead",
+  last_backup: "Last backup",
+  left_behind: "Left behind",
+  template: "Template",
+};
+
+const answerValues: Record<string, string> = {
+  accept: "Accept",
+  back_up_first: "Back up first",
+  build: "Build",
+  delete: "Delete",
+  etcd_snapshot: "Etcd snapshot",
+  have_one: "Have one",
+  none: "None",
+  take_first: "Back up first",
+  turn_off: "Turn off",
+  yes: "Yes",
+};
+
+// The reason and the answers are both the assistant's, never the person's.
+function Words({ reason, answers }: { reason?: string | undefined; answers: [string, string][] }): JSX.Element | null {
+  if (!filled(reason) && answers.length === 0) {
+    return null;
+  }
+  return (
+    <figure>
+      <figcaption>The assistant&apos;s words</figcaption>
+      {filled(reason) && <blockquote>{reason}</blockquote>}
+      {answers.length > 0 && (
+        <dl className="summary">
+          {answers.map(([name, value]) => (
+            <Fragment key={name}>
+              <dt>{answerNames[name] ?? name}</dt>
+              <dd>{answerValues[value] ?? value}</dd>
+            </Fragment>
+          ))}
+        </dl>
+      )}
+    </figure>
+  );
+}
+
 /** RequestCard is one request: who asks, what for, what would happen, and where it stands. */
 export function RequestCard({ q, linked }: { q: AssistantRequest; linked: boolean }): JSX.Element {
   const fleet = useFleet();
@@ -125,12 +172,18 @@ export function RequestCard({ q, linked }: { q: AssistantRequest; linked: boolea
   const [unfolded] = useState(() => open || q.state === "acting" || linked);
   const heading = useHeadingFocus(open, linked);
   const { busy, error, send } = useSend();
+  // Only the approval's own answer holds it, so a later read of the list cannot take it away.
+  const [once, setOnce] = useState<string>();
   useFollow(q.id, q.state === "acting", fleet?.showRequest);
 
   const decide = (call: () => Promise<AssistantRequest>): void => {
     void send(async () => {
       try {
-        fleet?.showRequest(await call());
+        const after = await call();
+        if (filled(after.once)) {
+          setOnce(after.once);
+        }
+        fleet?.showRequest(after);
       } finally {
         void fleet?.requestsRead.reload();
       }
@@ -157,6 +210,15 @@ export function RequestCard({ q, linked }: { q: AssistantRequest; linked: boolea
           </p>
         )}
       </output>
+      {once !== undefined && (
+        <>
+          <p>New API token, shown once</p>
+          <code className="command">{once}</code>
+          <div className="actions">
+            <Copy text={once} label="Copy token" />
+          </div>
+        </>
+      )}
       {q.state === "delayed" && q.runs !== undefined && <Countdown at={q.runs} />}
       {filled(q.by) && (
         <p>
@@ -170,12 +232,7 @@ export function RequestCard({ q, linked }: { q: AssistantRequest; linked: boolea
       <AskAgain q={q} busy={busy} onAsk={() => decide(() => askAgainRequest(q.id))} />
       <details open={unfolded}>
         <summary>Details</summary>
-        {filled(q.reason) && (
-          <figure>
-            <figcaption>The assistant&apos;s words</figcaption>
-            <blockquote>{q.reason}</blockquote>
-          </figure>
-        )}
+        <Words reason={q.reason} answers={Object.entries(q.answers ?? {})} />
         <RequestPreview preview={q.preview} />
         {q.input && <RequestInput input={q.input} />}
       </details>

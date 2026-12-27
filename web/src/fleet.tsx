@@ -857,7 +857,7 @@ export function FleetRail({
 export function ApprovalsLink({ path }: { path: string }): JSX.Element {
   const waiting = useFleet()?.requests?.filter((q) => toDecide(q)).length ?? 0;
   return (
-    <Link to="/approvals" current={path === "/approvals"}>
+    <Link to="/approvals" current={path === "/approvals" || path.startsWith("/approvals/")}>
       Approvals
       {waiting > 0 && (
         <>
