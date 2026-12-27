@@ -3,15 +3,18 @@ package ui
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io/fs"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strconv"
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/kubehenge/kubehenge/pkg/appliance"
@@ -41,15 +44,26 @@ func (s *Server) assistantsState(ctx context.Context) (client.Client, *corev1.Co
 	return kube, cm, nil
 }
 
-// noAllowed is an administrator's ban on "allowed". What cannot be read counts as banned.
-func (s *Server) noAllowed(ctx context.Context) bool {
+// unreadState says why the ConfigMap of the grants could not be read.
+func unreadState(err error) conflict {
+	if apierrors.IsNotFound(err) {
+		return "Upgrade the management cluster"
+	}
+	return "The management cluster does not answer. Try again"
+}
+
+// noAllowed is nil where "allowed" may be used, and otherwise why not: an administrator's ban, or
+// what keeps the ban from being read, which counts as banned.
+func (s *Server) noAllowed(ctx context.Context) error {
 	_, cm, err := s.assistantsState(ctx)
 	if err != nil {
 		s.Log.WarnContext(ctx, "assistants: reading the ban on allowed", "error", err)
-		return true
+		return unreadState(err)
 	}
-	value, set := cm.Data[forbidAllowedKey]
-	return set && value != "false"
+	if value, set := cm.Data[forbidAllowedKey]; set && value != "false" {
+		return errAllowedForbidden
+	}
+	return nil
 }
 
 func (s *Server) forbidAllowed(ctx context.Context, forbid bool) error {
@@ -128,8 +142,9 @@ func (s *Server) openAssistants() {
 	s.grants = store
 	key, err := oauthKey(filepath.Join(s.Appliance.Dir, "oauth.key"))
 	if err == nil {
-		s.oauth, err = oauth.New(oauth.Config{
+		s.oauth, err = oauth.New(&oauth.Config{
 			Public: s.PublicAddress, Key: key, Store: oauthGrants{s}, Now: s.now, Address: clientAddress, Covers: s.covers,
+			Fingerprint: s.fingerprint,
 		})
 	}
 	if err != nil {
@@ -141,6 +156,18 @@ func (s *Server) openAssistants() {
 func (s *Server) covers(host string) bool {
 	served := s.servedCertificate()
 	return served != nil && served.pair.Leaf.VerifyHostname(host) == nil
+}
+
+// fingerprint is the SHA-256 of the certificate being served. A trusted proxy shows its own, and so
+// does whatever ends TLS in front of an interface that serves plain HTTP.
+func (s *Server) fingerprint(r *http.Request) ([]byte, bool) {
+	_, proxied := r.Context().Value(clientAddressKey{}).(string)
+	var sum []byte
+	if served := s.servedCertificate(); served != nil {
+		h := sha256.Sum256(served.pair.Leaf.Raw)
+		sum = h[:]
+	}
+	return sum, proxied || r.TLS == nil
 }
 
 // oauthKey reads the key in path, made anew when there is none.

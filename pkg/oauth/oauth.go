@@ -86,6 +86,9 @@ type Store interface {
 	End(ctx context.Context, id string) error
 	// EndUnused ends each grant made through OAuth before the given time that has no tokens.
 	EndUnused(ctx context.Context, before time.Time) error
+	// ProofKey returns the SHA-256 of the key or access token whose own SHA-256 is hashed, expired
+	// ones included, or nil. Its cost must not grow with the number of grants.
+	ProofKey(ctx context.Context, hashed [sha256.Size]byte) ([]byte, error)
 }
 
 // Client is a registered client.
@@ -124,6 +127,9 @@ type Config struct {
 	Now   func() time.Time
 	// Address is the viewer's address, which limits the requests one sender holds open.
 	Address func(*http.Request) string
+	// Fingerprint returns the SHA-256 of the certificate served, and whether a proxy in front shows
+	// the client another one.
+	Fingerprint func(*http.Request) (sum []byte, proxied bool)
 }
 
 // Server serves the paths under /.well-known/ and /oauth/.
@@ -140,11 +146,11 @@ type Server struct {
 }
 
 // New returns the server.
-func New(config Config) (*Server, error) {
+func New(config *Config) (*Server, error) {
 	if config.Public == nil || config.Store == nil || config.Now == nil || config.Address == nil || len(config.Key) < minKey {
 		return nil, errors.New("oauth: the public address, a store, a clock, the viewer's address and a key of 32 bytes are needed")
 	}
-	s := &Server{config: config, mux: http.NewServeMux(), pending: map[string]*pending{}, codes: map[string]*code{}}
+	s := &Server{config: *config, mux: http.NewServeMux(), pending: map[string]*pending{}, codes: map[string]*code{}}
 	s.mux.HandleFunc("GET "+resourceMetadata, s.protectedResource)
 	s.mux.HandleFunc("GET "+resourceMetadata+resourcePath, s.protectedResource)
 	s.mux.HandleFunc("GET "+serverMetadata, s.authorisationServer)
@@ -152,12 +158,14 @@ func New(config Config) (*Server, error) {
 	s.mux.HandleFunc("GET "+authorisationPath, s.authorise)
 	s.mux.HandleFunc("POST "+tokenPath, s.token)
 	s.mux.HandleFunc("POST "+revokePath, s.revoke)
+	s.mux.HandleFunc("POST "+proofPath, s.proof)
 	return s, nil
 }
 
-// ServeHTTP answers 404 for every unknown path, and for all of them without a public address.
+// ServeHTTP answers 404 for every unknown path, and without a public address for all but the
+// proof, which clients with a key ask for too.
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if s.issuer() == "" {
+	if s.issuer() == "" && r.URL.Path != proofPath {
 		http.NotFound(w, r)
 		return
 	}

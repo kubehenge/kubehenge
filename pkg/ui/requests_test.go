@@ -160,6 +160,24 @@ func TestAnApprovedChangeRuns(t *testing.T) {
 	}
 }
 
+func TestAnApprovalWaitsForTheManagementClustersUpgrade(t *testing.T) {
+	t.Parallel()
+	a := newAsking(t, assist.Approval, "silence_alerts")
+	q := a.silence(t)
+	cm := &corev1.ConfigMap{}
+	if err := a.kube.Get(t.Context(), client.ObjectKey{Namespace: "kubehenge-system", Name: assistantsConfigMap}, cm); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.kube.Delete(t.Context(), cm); err != nil {
+		t.Fatal(err)
+	}
+	rec := a.admin.do("POST", approvePath(q.ID), `{}`)
+	expect(t, rec, http.StatusConflict)
+	if !strings.Contains(rec.Body.String(), "Upgrade the management cluster") || a.state(t, q.ID) != assist.Waiting {
+		t.Fatal(rec.Body, a.state(t, q.ID))
+	}
+}
+
 func TestFiftyApprovalsRunAChangeOnce(t *testing.T) {
 	t.Parallel()
 	a := newAsking(t, assist.Approval, "silence_alerts")

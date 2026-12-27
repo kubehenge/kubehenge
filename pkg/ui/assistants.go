@@ -147,10 +147,11 @@ func (s *Server) assistantsStopped(ctx context.Context) string {
 	case s.currentKube() == nil:
 		return "The management cluster is not set up yet"
 	}
+	// Any other failed read passes: it refuses only what needs the ban.
+	if _, _, err := s.assistantsState(ctx); apierrors.IsNotFound(err) {
+		return string(unreadState(err))
+	}
 	if _, err := s.grants.Lost(ctx); err != nil {
-		if apierrors.IsNotFound(err) {
-			return "Upgrade the management cluster"
-		}
 		s.Log.ErrorContext(ctx, "assistants: reading the grants", "error", err)
 		return "The grants cannot be read"
 	}
@@ -225,7 +226,7 @@ func (s *Server) listAssistants(w http.ResponseWriter, r *http.Request, u user) 
 		v.OAuth = v.Why == ""
 	}
 	if s.grants != nil {
-		v.ForbidAllowed = s.noAllowed(ctx)
+		v.ForbidAllowed = errors.Is(s.noAllowed(ctx), errAllowedForbidden)
 		v.OldNodes = s.Accounts.OldAccessControl(ctx, u.ticket)
 		s.readAssistants(ctx, u, &v)
 	}
@@ -321,6 +322,8 @@ type grantRequest struct {
 	Switches map[string]assist.State `json:"switches"`
 	Ends     time.Time               `json:"ends"`
 	Loss     assist.Loss             `json:"loss"`
+	// New asks for another assistant rather than the one this client is signed out of.
+	New bool `json:"new,omitempty"`
 }
 
 func validLoss(l assist.Loss) bool {
@@ -348,10 +351,10 @@ func (s *Server) connectAssistant(ctx context.Context, u user, req *grantRequest
 	if why := s.assistantsStopped(ctx); why != "" {
 		return none, "", conflict(why)
 	}
-	forbidden := s.noAllowed(ctx)
+	banned := s.noAllowed(ctx)
 	for _, state := range req.Switches {
-		if forbidden && state == assist.Allowed {
-			return none, "", errAllowedForbidden
+		if banned != nil && state == assist.Allowed {
+			return none, "", banned
 		}
 	}
 	g, key, err := s.addGrant(ctx, u, req, made, client)
@@ -504,13 +507,13 @@ func (s *Server) mayRaise(w http.ResponseWriter, r *http.Request, u user, g *ass
 		writeError(w, http.StatusForbidden, "Only its owner raises a switch")
 		return false
 	}
-	forbidden := s.noAllowed(r.Context())
+	banned := s.noAllowed(r.Context())
 	for name, state := range raise {
-		if !forbidden || state != assist.Allowed {
+		if banned == nil || state != assist.Allowed {
 			continue
 		}
 		if g.Switches[name] != assist.Allowed {
-			s.assistantError(w, r, errAllowedForbidden)
+			s.assistantError(w, r, banned)
 			return false
 		}
 		delete(raise, name)

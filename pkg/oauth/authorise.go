@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -37,9 +38,11 @@ type pending struct {
 	state     string
 	challenge string
 	// issuer is the address the client asked at, which the answer names.
-	issuer  string
-	expires time.Time
-	from    string
+	issuer string
+	// fingerprint names the certificate the browser was served, for the client to compare.
+	fingerprint string
+	expires     time.Time
+	from        string
 	// viewer is the user who saw it first, who alone may decide it.
 	viewer   string
 	deciding bool
@@ -219,7 +222,7 @@ func (s *Server) authorise(w http.ResponseWriter, r *http.Request) {
 	}
 	p := &pending{
 		clientID: q.Get(paramClient), name: cmp.Or(knownClients[redirect], reg.Name), redirect: redirect, state: state,
-		challenge: q.Get("code_challenge"), from: s.config.Address(r), issuer: s.issuerFor(r),
+		challenge: q.Get("code_challenge"), from: s.config.Address(r), issuer: s.issuerFor(r), fingerprint: s.fingerprint(r),
 	}
 	failure := checkAuthorisation(q, p.issuer)
 	var id string
@@ -237,6 +240,18 @@ func (s *Server) authorise(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	http.Redirect(w, r, p.issuer+ConsentPath+"?request="+id, http.StatusFound) //nolint:gosec // one of the certificate's names
+}
+
+// fingerprint is the redirect's value for the certificate r was served with.
+func (s *Server) fingerprint(r *http.Request) string {
+	if s.config.Fingerprint == nil {
+		return ""
+	}
+	sum, proxied := s.config.Fingerprint(r)
+	if proxied {
+		return proxiedPrint
+	}
+	return hex.EncodeToString(sum)
 }
 
 // useAddress is what a refused address is told.
@@ -337,6 +352,9 @@ func redirected(p *pending, params url.Values) string {
 	query.Del(paramState)
 	maps.Copy(query, params)
 	query.Set("iss", p.issuer)
+	if p.fingerprint != "" {
+		query.Set(paramFingerprint, p.fingerprint)
+	}
 	if p.state != "" {
 		query.Set(paramState, p.state)
 	}

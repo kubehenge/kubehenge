@@ -298,7 +298,7 @@ func TestTheEndpointRefuses(t *testing.T) {
 func TestAnOAuthTokenOpensTheEndpoint(t *testing.T) {
 	t.Parallel()
 	h, b := assisting(t)
-	rec := h.form("/oauth/token", consentTo(h, b))
+	rec := h.tokenRequest(consentTo(h, b))
 	expect(t, rec, http.StatusOK)
 	token, ok := decodeInto[map[string]any](t, rec)["access_token"].(string)
 	if !ok {

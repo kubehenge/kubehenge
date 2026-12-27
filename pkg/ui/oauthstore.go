@@ -36,12 +36,14 @@ func (o oauthGrants) Make(ctx context.Context, c oauth.Client, answer json.RawMe
 	if err := json.Unmarshal(answer, &req); err != nil {
 		return "", fmt.Errorf("reading the consent: %w", err)
 	}
-	again, err := o.s.signedOutOf(ctx, person(u), c.ID, c.Name)
-	if err != nil {
-		return "", oauthError(err)
-	}
-	if again != nil {
-		return again.ID, oauthError(o.s.grants.SetClient(ctx, again.ID, c.ID))
+	if !req.New {
+		again, err := o.s.signedOutOf(ctx, person(u), c.ID, c.Name)
+		if err != nil {
+			return "", oauthError(err)
+		}
+		if again != nil {
+			return again.ID, oauthError(o.s.grants.SetClient(ctx, again.ID, c.ID))
+		}
 	}
 	g, _, err := o.s.connectAssistant(ctx, u, &req, assist.ByOAuth, c.ID)
 	return g.ID, oauthError(err)
@@ -106,6 +108,11 @@ func (o oauthGrants) Save(ctx context.Context, id string, tokens *oauth.Tokens) 
 		return fmt.Errorf("encoding the grant's tokens: %w", err)
 	}
 	return oauthError(o.s.grants.SaveTokens(ctx, id, raw))
+}
+
+func (o oauthGrants) ProofKey(ctx context.Context, hashed [sha256.Size]byte) ([]byte, error) {
+	key, err := o.s.grants.ProofKey(ctx, hashed)
+	return key, oauthError(err)
 }
 
 // End leaves the Proxmox VE token, which only its owner's sign-in deletes: it shows as left over.

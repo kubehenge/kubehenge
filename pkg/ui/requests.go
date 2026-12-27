@@ -248,11 +248,16 @@ func (s *Server) decide(ctx context.Context, u user, g *assist.Grant, action str
 	if i >= 0 {
 		facts.Warning = p.Warnings[i].Text
 	}
-	forbidden := s.noAllowed(ctx)
-	return assist.Decide(&assist.Call{
+	banned := s.noAllowed(ctx)
+	forbidden := banned != nil
+	d := assist.Decide(&assist.Call{
 		Grant: g, Action: action, Facts: facts, ReadOnly: readOnlyMarks(ctx, u, clusters),
 		NoAllowed: &forbidden, Now: s.now(),
 	})
+	if d.Code == assist.CodeAllowedBanned {
+		d.Reason = banned.Error()
+	}
+	return d
 }
 
 // readOnlyMarks is nil when a mark cannot be read, which refuses.
@@ -1010,6 +1015,11 @@ func (s *Server) approve(w http.ResponseWriter, r *http.Request, u user, store *
 	u, err := s.kubeUser(ctx, u)
 	if err != nil {
 		s.requestError(w, r, err)
+		return
+	}
+	// Claimed without its counter kept, the change would fail for good instead of waiting.
+	if _, _, err = s.assistantsState(ctx); err != nil {
+		s.assistantError(w, r, unreadState(err))
 		return
 	}
 	q, err := store.Claim(ctx, id, u.ticket.Username, note)

@@ -130,7 +130,7 @@ There are two ways to prove who the assistant is:
 
 With any change on **Allowed**, you also choose [what happens when it deletes something](#changes-that-lose-something).
 
-An assistant has no end date unless you pick one. **End date** in its row changes it, and the key stays. **New key** replaces the key and keeps the name, switches and end date. If a browser sign-in ends, sign in again from the same client. The assistant keeps its switches.
+An assistant has no end date unless you pick one. **End date** in its row changes it, and the key stays. **New key** replaces the key and keeps the name, switches and end date. If a browser sign-in ends, sign in again from the same client. The assistant keeps its switches. The consent page names it. Tick **New assistant** to connect another computer beside it.
 
 ### The key on your computer
 
