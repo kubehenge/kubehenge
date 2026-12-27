@@ -1,0 +1,17 @@
+package assist
+
+// Option is one answer a question offers.
+type Option struct {
+	Value string `json:"value"`
+	Means string `json:"means"`
+}
+
+// Question is what the person has to decide before a call changes anything. It is an error.
+type Question struct {
+	// Argument is where the answer goes, such as "answers.backup" or "version".
+	Argument string   `json:"argument"`
+	Question string   `json:"question"`
+	Options  []Option `json:"options,omitempty"`
+}
+
+func (q *Question) Error() string { return q.Question }

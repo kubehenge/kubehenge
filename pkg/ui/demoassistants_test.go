@@ -76,7 +76,7 @@ func TestDemoShowsItsRequests(t *testing.T) {
 	if q := byAction["delete_cluster"]; q.Confirm != demoLegacy {
 		t.Errorf("the deletion %+v", q)
 	}
-	if q := byAction["change_management_cluster"]; !q.NeedsSecret {
+	if q := byAction["change_management_cluster"]; !slices.Equal(q.Secrets, []string{"proxmox.token"}) {
 		t.Errorf("the change that needs a secret %+v", q)
 	}
 	if byAction["reboot_machine"].Outcome == "" || byAction["delete_backup"].Note == "" {

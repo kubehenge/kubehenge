@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"maps"
+	"net/http"
 	"reflect"
 	"slices"
 	"strconv"
@@ -26,10 +27,9 @@ type change struct {
 	inBody   []string
 	steps    []string
 	undo     string
+	// either are arguments of which a call gives one.
+	either []string
 }
-
-// The setup route takes the passphrase beside the settings, and no tool takes a secret.
-var notOffered = []string{"change_management_cluster"}
 
 type schema = map[string]any
 
@@ -119,7 +119,8 @@ func settings(poolSchema schema) change {
 
 func sizes() schema {
 	return schema{
-		argControlPlanes: controlPlanes(), "workerPools": byName(workerCount()), "autoscaling": byName(bounds()),
+		argControlPlanes: controlPlanes(), argWorkerPools: byName(workerCount()), "autoscaling": byName(bounds()),
+		argPool: text(), argCount: workerCount(),
 	}
 }
 
@@ -155,20 +156,36 @@ func clusterChanges() map[string]change {
 			},
 			need: []string{"name", argClass, argVersion, argControlPlanes},
 		},
-		"upgrade_cluster":         {path: []string{argNamespace, argCluster, argVersion}},
-		"continue_upgrade":        {path: clusterArguments(), steps: []string{"addon-changes"}},
+		"upgrade_cluster":         {path: []string{argNamespace, argCluster, argVersion}, optional: []string{argVersion}},
+		"continue_upgrade":        {path: clusterArguments(), steps: []string{"talos-upgrade", "addon-changes"}},
 		"change_settings":         settings(pool()),
 		"change_lossy_settings":   lossy,
 		"change_trusted_settings": settings(pool()),
 		"delete_cluster":          {path: clusterArguments(), body: schema{"deleteEtcdSnapshots": boolean()}},
 		"abandon_deletion":        onCluster(),
 		"rotate_deploy_key":       onCluster(),
+		toolChangeAccess:          access(),
+	}
+}
+
+func access() change {
+	name := schema{"type": typeString, "description": "An action or a category, such as Destroy"}
+	return change{
+		path: clusterArguments(), optional: clusterArguments(), either: []string{argRight, argReadOnly, argAPIToken},
+		body: schema{
+			argRight: object(schema{
+				"name": name, keyState: oneOf(string(assist.Off), string(assist.On), string(assist.Approval), string(assist.Allowed)),
+				"loss": oneOf(string(assist.LossNow), string(assist.LossWait), string(assist.LossAsk)),
+			}, "name"),
+			argReadOnly: described(boolean(), "With cluster: whether assistants only read it"),
+			argAPIToken: object(schema{"create": text(), "delete": text()}),
+		},
 	}
 }
 
 func machineChanges() map[string]change {
 	return map[string]change{
-		"cordon_machine": {path: machineArguments(), undo: "Uncordon"},
+		"cordon_machine": {path: machineArguments(), optional: []string{argMachine}, undo: "Uncordon"},
 		"silence_alerts": {
 			path: machineArguments(), optional: []string{argMachine}, undo: "Lift the silence",
 			body: schema{
@@ -176,10 +193,10 @@ func machineChanges() map[string]change {
 				argChange: described(boolean(), "Silence until the running change ends, in place of until"),
 			},
 		},
-		"reboot_machine":        {path: machineArguments()},
-		"replace_machine":       {path: machineArguments(), undo: "Keep the machine"},
-		"recover_control_plane": {path: machineArguments()},
-		"forget_machine":        {path: machineArguments()},
+		"reboot_machine":        {path: machineArguments(), optional: []string{argMachine}},
+		"replace_machine":       {path: machineArguments(), optional: []string{argMachine}, undo: "Keep the machine"},
+		"recover_control_plane": {path: machineArguments(), optional: []string{argMachine}},
+		"forget_machine":        {path: machineArguments(), optional: []string{argMachine}},
 	}
 }
 
@@ -200,7 +217,7 @@ func backupChanges() map[string]change {
 			},
 			need: []string{argBackup},
 		},
-		"restore_etcd": {path: []string{argNamespace, argCluster, argSnapshot}},
+		"restore_etcd": {path: []string{argNamespace, argCluster, argSnapshot}, optional: []string{argSnapshot}},
 	}
 }
 
@@ -209,11 +226,14 @@ func applianceChanges() map[string]change {
 		"test_notifications":          {},
 		"snapshot_management_cluster": {},
 		"set_release_pin": {
-			path: []string{argVersion}, inBody: []string{argVersion}, undo: "Remove the pin",
-			body: schema{"file": text(), "script": text()},
-			need: []string{"file", "script"}, unless: argUndo,
+			path: []string{argVersion}, optional: []string{argVersion}, inBody: []string{argVersion}, undo: "Remove the pin",
+			body: schema{argFile: described(text(), "Digest, read from the release when left out"), argScript: text()},
 		},
-		"upgrade_appliance": {path: []string{argVersion}},
+		"upgrade_appliance": {path: []string{argVersion}, optional: []string{argVersion}},
+		toolManagement: {
+			body: schema{argSettings: described(typed(typeObject), `Only the settings to change, such as {"timeServers":["ntp.example.com"]}`)},
+			need: []string{argSettings},
+		},
 		"set_appliance_upgrades": {
 			undo: "Switch the management cluster's automatic upgrades off",
 			body: schema{"policy": oneOf("off", "patch", "minor"), "hour": count(lastHour), argTimeZone: text()},
@@ -228,8 +248,8 @@ func applianceChanges() map[string]change {
 			},
 			need: []string{argDistribution, argNode, "storage", "importStorage"}, unless: argStep,
 		},
-		"roll_out_template":    {path: []string{argVMID}},
-		"delete_template":      {path: []string{argVMID}},
+		"roll_out_template":    {path: []string{argVMID}, optional: []string{argVMID}},
+		"delete_template":      {path: []string{argVMID}, optional: []string{argVMID}},
 		"add_appliance_backup": {},
 	}
 }
@@ -265,6 +285,23 @@ const (
 	keyStorages      = "storages"
 	keyDNS           = "dns"
 	keyCode          = "code"
+	keyState         = "state"
+	routeNodes       = "/api/proxmox/nodes"
+	keyRequests      = "requests"
+	argAnswers       = "answers"
+	argWorkerPools   = "workerPools"
+	argPool          = "pool"
+	argCount         = "count"
+	argRight         = "right"
+	argReadOnly      = "read_only"
+	argAPIToken      = "api_token"
+	argFile          = "file"
+	argScript        = "script"
+	argSettings      = "settings"
+
+	toolChangeAccess = "change_access"
+	toolManagement   = "change_management_cluster"
+	toolReleasePin   = "set_release_pin"
 
 	maxReason = 500
 )
@@ -275,6 +312,7 @@ func (c *change) input() schema {
 			"type": typeString, "maxLength": maxReason,
 			"description": "One short sentence shown to the person who decides",
 		},
+		argAnswers: byName(text()),
 	}
 	required := []string{argReason}
 	for _, name := range c.path {
@@ -297,34 +335,39 @@ func (c *change) input() schema {
 		}
 		properties[argStep] = oneOf(steps...)
 	}
-	if c.unless == "" {
-		required = append(required, c.need...)
-	}
 	return object(properties, required...)
 }
 
-// missing names a needed argument left out, where the call needs them at all.
-func (c *change) missing(args arguments) error {
-	on, isBool := args[c.unless].(bool)
-	if _, given := args[c.unless]; c.unless == "" || given && (!isBool || on) {
-		return nil
+// missing names an argument the call still lacks, or nothing.
+func (c *change) missing(args arguments) string {
+	lacks := func(name string) bool { _, given := args[name]; return !given }
+	if len(c.either) > 0 && !slices.ContainsFunc(c.either, func(name string) bool { return !lacks(name) }) {
+		return c.either[0]
 	}
-	for _, name := range c.need {
-		if _, ok := args[name]; !ok {
-			return errors.New(name + " is required")
+	on, isBool := args[c.unless].(bool)
+	if c.unless != "" && !lacks(c.unless) && (!isBool || on) {
+		return ""
+	}
+	for _, name := range slices.Concat(c.path, c.need) {
+		// A machine can be left out where the call is for a whole cluster.
+		if name != argNamespace && name != argCluster && (name != argMachine || c.body == nil) && lacks(name) {
+			return name
 		}
 	}
-	return nil
+	return ""
 }
 
 func (c *change) call(action string, args arguments) (*assist.Args, error) {
-	if err := c.missing(args); err != nil {
-		return nil, err
-	}
 	a := &assist.Args{
 		Cluster: args.text(argCluster), Machine: args.text(argMachine),
 		Snapshot: args.text(argSnapshot), Version: args.text(argVersion), Step: args.text(argStep),
 		Undo: asType[bool](args[argUndo]),
+	}
+	for name, value := range asType[map[string]any](args[argAnswers]) {
+		if a.Answers == nil {
+			a.Answers = map[string]string{}
+		}
+		a.Answers[name] = asType[string](value)
 	}
 	// A new cluster's namespace is one of its settings, not the request's path.
 	if slices.Contains(c.path, argNamespace) {
@@ -364,8 +407,8 @@ func (c *change) call(action string, args arguments) (*assist.Args, error) {
 func replayable(action string, a *assist.Args) error {
 	replay, err := assist.ReplayOf(action, a)
 	if err != nil {
-		why := strings.TrimPrefix(err.Error(), assist.ErrNoReplay.Error()+": ")
-		return errors.New(strings.Replace(why, "name is missing", "cluster is missing", 1))
+		// The queue asks for what is missing, or says what is wrong.
+		return nil //nolint:nilerr // only an argument nothing reads is caught here
 	}
 	for name, drop := range map[string]func(*assist.Args){
 		argNamespace: func(b *assist.Args) { b.Namespace = "" },
@@ -394,14 +437,85 @@ func (s *server) ask(a *assist.Action, c *change) call {
 		if err != nil {
 			return failed(codeBadInput, err.Error(), nextInput)
 		}
+		if stopped := s.complete(ctx, g, a.Name, of); stopped != nil {
+			return stopped
+		}
 		r, err := s.Requests.Ask(ctx, g, a.Name, of, reason)
+		if q, ok := errors.AsType[*assist.Question](err); ok {
+			return question(q)
+		}
 		if err != nil {
+			if name := c.missing(args); name != "" && errors.Is(err, assist.ErrNoReplay) {
+				return question(&assist.Question{Argument: name, Question: "Which " + name + "?"})
+			}
 			return notAsked(err)
 		}
 		out := requestFields(g, &r)
-		out["next"] = "Wait with get_request. Do not ask again"
+		out["next"] = "Give the person the link, then wait with get_request"
 		return fitted(out, &view{})
 	}
+}
+
+// complete reads what a change takes that no assistant can know: the whole of the saved settings
+// beside those to change, and a release's digests.
+func (s *server) complete(ctx context.Context, g *assist.Grant, action string, a *assist.Args) *sdk.CallToolResult {
+	body := schema{}
+	if len(a.Body) > 0 && decode(a.Body, &body) != nil {
+		return failed(codeBadInput, "the settings cannot be read", nextInput)
+	}
+	switch action {
+	case toolManagement:
+		change, ok := body[argSettings].(map[string]any)
+		if !ok {
+			return nil
+		}
+		var saved struct {
+			Settings map[string]any `json:"settings"`
+		}
+		if stopped := s.fetch(ctx, g, http.MethodGet, "/api/setup", nil, &saved); stopped != nil {
+			return stopped
+		}
+		body = schema{}
+		maps.Copy(body, saved.Settings)
+		maps.Copy(body, change)
+	case toolReleasePin:
+		if a.Undo || a.Version == "" || body[argFile] != nil && body[argScript] != nil {
+			return nil
+		}
+		var pin struct {
+			File   string `json:"file"`
+			Script string `json:"script"`
+		}
+		ask, err := json.Marshal(map[string]string{argVersion: a.Version})
+		if err != nil {
+			return failed(codeFailed, "The version cannot be written", nextInput)
+		}
+		if stopped := s.fetch(ctx, g, http.MethodPost, "/api/release-pins/check", ask, &pin); stopped != nil {
+			return stopped
+		}
+		body[argFile], body[argScript] = pin.File, pin.Script
+	default:
+		return nil
+	}
+	raw, err := json.Marshal(body)
+	if err != nil {
+		return failed(codeFailed, "The settings cannot be written", nextInput)
+	}
+	a.Body = raw
+	return nil
+}
+
+func (s *server) fetch(ctx context.Context, g *assist.Grant, method, path string, body []byte, into any) *sdk.CallToolResult {
+	status, raw, err := s.Reader.Read(ctx, g, method, path, body)
+	switch {
+	case err != nil:
+		return failed(codeUnavailable, "The appliance cannot answer", nextRetry)
+	case status >= http.StatusMultipleChoices:
+		return interfaceError(g, status, raw)
+	case decode(raw, into) != nil:
+		return failed(codeFailed, "The answer is unreadable", nextRetry)
+	}
+	return nil
 }
 
 func notAsked(err error) *sdk.CallToolResult {
@@ -414,5 +528,7 @@ func notAsked(err error) *sdk.CallToolResult {
 	case errors.Is(err, assist.ErrLongReason), errors.Is(err, assist.ErrNoReplay):
 		code, next = codeBadInput, nextInput
 	}
-	return failed(code, short(redact.Line(plain(err.Error()))), next)
+	why := strings.TrimPrefix(err.Error(), assist.ErrNoReplay.Error()+": ")
+	why = strings.Replace(why, "name is missing", "cluster is missing", 1)
+	return failed(code, short(redact.Line(plain(why))), next)
 }

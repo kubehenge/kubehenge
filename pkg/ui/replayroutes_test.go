@@ -363,9 +363,9 @@ func TestEveryPreviewedCallIsOneItsHandlerTakes(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				p, secret, no := h.server.previewReplay(t.Context(), u, one.action, &rep)
-				if no != nil || secret {
-					t.Fatalf("%s: preview refused: %+v, secret %t", rep.Route, no, secret)
+				p, secrets, no := h.server.previewReplay(t.Context(), u, one.action, &rep)
+				if no != nil || secrets != nil {
+					t.Fatalf("%s: preview refused: %+v, secrets %v", rep.Route, no, secrets)
 				}
 				a, err := h.server.serve(t.Context(), u, &rep, p.generation)
 				if err != nil {

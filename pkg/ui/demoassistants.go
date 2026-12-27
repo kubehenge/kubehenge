@@ -56,7 +56,7 @@ type demoRequest struct {
 	grant, action, reason string
 	args                  assist.Args
 	preview               preview
-	secret                bool
+	secrets               []string
 	ago                   time.Duration
 	end                   assist.RequestState
 	outcome, note         string
@@ -190,7 +190,7 @@ func (s *Server) fillDemoRequest(ctx context.Context, store *assist.Store, grant
 	s.demoClock(store, r.ago)
 	q, _, err := store.Submit(ctx, &assist.Request{
 		Grant: grant, Action: r.action, Args: args, Reason: r.reason, Clusters: clusters,
-		Preview: shown, Digest: digest, NeedsSecret: r.secret, State: assist.Waiting,
+		Preview: shown, Digest: digest, Secrets: r.secrets, State: assist.Waiting,
 	})
 	switch {
 	case err != nil:

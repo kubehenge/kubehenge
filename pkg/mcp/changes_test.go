@@ -1,11 +1,15 @@
 package mcp
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"slices"
 	"strings"
 	"testing"
+	"time"
+
+	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/kubehenge/kubehenge/pkg/assist"
 )
@@ -72,6 +76,18 @@ var samples = map[string][]string{
 	"roll_out_template":    {`{"vmid":900}`},
 	"delete_template":      {`{"vmid":900}`},
 	"add_appliance_backup": {`{}`},
+	"change_access": {
+		`{"right":{"name":"Destroy","state":"approval"}}`, `{"namespace":"a","cluster":"b","read_only":false}`,
+		`{"api_token":{"create":"ci"}}`,
+	},
+	"change_management_cluster": {`{"settings":{"timeServers":["ntp.example.com"]}}`},
+}
+
+// changeAccess is the action the tool is made for, which the assist package may not list yet.
+var changeAccess = assist.Action{Name: "change_access", Category: assist.Read, Effect: assist.Changes}
+
+func listedAction(name string) bool {
+	return slices.ContainsFunc(assist.Actions, func(a assist.Action) bool { return a.Name == name })
 }
 
 func sample(t *testing.T, raw string) map[string]any {
@@ -84,7 +100,7 @@ func sample(t *testing.T, raw string) map[string]any {
 	return args
 }
 
-func TestEveryActionIsReadOrAskedForOrNotOffered(t *testing.T) {
+func TestEveryActionIsReadOrAskedFor(t *testing.T) {
 	t.Parallel()
 	for i := range assist.Actions {
 		a := &assist.Actions[i]
@@ -93,10 +109,6 @@ func TestEveryActionIsReadOrAskedForOrNotOffered(t *testing.T) {
 		case a.Effect == assist.Reads, a.Name == "withdraw_request":
 			if asks {
 				t.Errorf("%s has a change schema", a.Name)
-			}
-		case slices.Contains(notOffered, a.Name):
-			if asks || slices.Contains(newFake().list(t), a.Name) {
-				t.Errorf("%s is offered", a.Name)
 			}
 		case !asks || len(samples[a.Name]) == 0:
 			t.Errorf("%s has no change schema or no sample", a.Name)
@@ -107,6 +119,9 @@ func TestEveryActionIsReadOrAskedForOrNotOffered(t *testing.T) {
 func TestEverySampleReachesTheQueue(t *testing.T) {
 	t.Parallel()
 	for name, calls := range samples {
+		if !listedAction(name) {
+			continue
+		}
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			for _, raw := range calls {
@@ -150,39 +165,138 @@ func TestBadChangesSayWhatToCorrect(t *testing.T) {
 		{"add_nodes", `{` + cluster + `,"controlPlaneReplicas":2}`, "controlPlaneReplicas is not one of"},
 		{"add_nodes", `{` + cluster + `,"workerPools":{"md-0":101}}`, "workerPools.md-0 is over 100"},
 		{"add_nodes", `{` + cluster + `,"autoscaling":{"md-0":{"max":1}}}`, "autoscaling.md-0.min is required"},
-		{"upgrade_cluster", `{` + cluster + `}`, "version is required"},
 		{"upgrade_cluster", `{` + cluster + `,"version":""}`, "version is missing"},
+		{"add_nodes", `{` + cluster + `,"answers":{"backup":1}}`, "answers.backup is not of type string"},
 		{"reboot_machine", `{"namespace":"a","cluster":"..","machine":"m","reason":"why"}`, "cluster is missing or not a name"},
 		{"remove_nodes", `{` + cluster + `,"machine":"m","workerPools":{"md-0":1}}`, "it takes no settings"},
-		{"change_lossy_settings", `{"reason":"why"}`, "namespace is required"},
 		{"change_lossy_settings", `{` + cluster + `,"undo":true}`, "is not used here"},
-		{"delete_backup", `{` + cluster + `}`, "backup is required"},
 		{"delete_backup", `{` + cluster + `,"backup":"x","step":"removed-snapshots"}`, "backup is not used here"},
-		{"set_appliance_upgrades", `{"reason":"why"}`, "policy is required"},
 	} {
 		f := newFake()
+		f.replays = true
 		var args map[string]any
 		if err := json.Unmarshal([]byte(c.args), &args); err != nil {
 			t.Fatal(err)
 		}
 		got := callTool(t, f, c.tool, args)
 		message := asType[string](got.fields["message"])
-		if got.fields["code"] != "bad_input" || !strings.Contains(message, c.says) || len(f.asked) != 0 {
+		if got.fields["code"] != "bad_input" || !strings.Contains(message, c.says) {
 			t.Errorf("%s %s: %s", c.tool, c.args, got.text)
 		}
 	}
 }
 
-func TestASwitchedOffChangeIsNeitherListedNorRun(t *testing.T) {
+func TestASwitchedOffChangeIsListedAndOffersChangeAccess(t *testing.T) {
 	t.Parallel()
 	f := newFake()
-	delete(f.grant.Switches, "add_nodes")
-	if slices.Contains(f.list(t), "add_nodes") {
-		t.Error("off and listed")
+	delete(f.grant.Switches, "delete_cluster")
+	if !slices.Contains(f.list(t), "delete_cluster") {
+		t.Error("off and not listed")
 	}
-	got := callTool(t, f, "add_nodes", sample(t, samples["add_nodes"][0]))
-	if got.fields["code"] != "switch_off" || len(f.asked) != 0 {
+	got := callTool(t, f, "delete_cluster", sample(t, samples["delete_cluster"][0]))
+	if !offersAccess(got) || len(f.asked) != 0 {
 		t.Errorf("%s, asked %+v", got.text, f.asked)
+	}
+}
+
+func TestAQuestionIsAnAnswerAndTheReplyReachesTheQueue(t *testing.T) {
+	t.Parallel()
+	f := newFake()
+	f.askErr = &assist.Question{
+		Argument: "answers.backup", Question: "Back up first?",
+		Options: []assist.Option{{Value: "take_first", Means: "Back up, then delete"}},
+	}
+	got := callTool(t, f, "delete_cluster", sample(t, `{"namespace":"a","cluster":"b"}`))
+	const want = `{"ask":{"argument":"answers.backup","question":"Back up first?",` +
+		`"options":[{"value":"take_first","means":"Back up, then delete"}]},"changed":false}`
+	if got.IsError || got.text != want {
+		t.Errorf("%s", got.text)
+	}
+	f.askErr = nil
+	callTool(t, f, "delete_cluster", sample(t, `{"namespace":"a","cluster":"b","answers":{"backup":"take_first"}}`))
+	if len(f.asked) != 2 || f.asked[1].args.Answers["backup"] != "take_first" {
+		t.Errorf("asked %+v", f.asked)
+	}
+}
+
+func TestEveryChangeToolWithOnlyItsClusterAsksOrQueues(t *testing.T) {
+	t.Parallel()
+	for name, tool := range changes() {
+		if !listedAction(name) {
+			continue
+		}
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			args := map[string]any{"reason": "why"}
+			if slices.Contains(tool.path, "cluster") {
+				args["namespace"], args["cluster"] = "a", "b"
+			}
+			f := newFake()
+			f.replays = true
+			got := callTool(t, f, name, args)
+			if got.IsError || got.fields["ask"] == nil && got.fields["id"] != "r1" {
+				t.Errorf("%s", got.text)
+			}
+		})
+	}
+}
+
+func TestEveryChangeToolTakesAnswers(t *testing.T) {
+	t.Parallel()
+	var l listed
+	rpc(t, newFake().handler(), "tools/list", map[string]any{}, &l)
+	for _, tool := range l.Tools {
+		_, change := changes()[tool.Name]
+		schema := asType[map[string]any](tool.InputSchema)
+		properties := asType[map[string]any](schema["properties"])
+		if change && properties["answers"] == nil {
+			t.Errorf("%s takes no answers", tool.Name)
+		}
+		if required := asType[[]any](schema["required"]); change &&
+			slices.ContainsFunc(required, func(name any) bool { return name != "reason" && name != "namespace" && name != "cluster" }) {
+			t.Errorf("%s requires %v", tool.Name, required)
+		}
+	}
+}
+
+func TestChangingTheManagementClusterKeepsTheSavedSettings(t *testing.T) {
+	t.Parallel()
+	f := newFake()
+	f.answers = map[string]string{"GET /api/setup": `{"settings":{"bridge":"vmbr0","timeServers":["old"]}}`}
+	got := callTool(t, f, "change_management_cluster", sample(t, samples["change_management_cluster"][0]))
+	if got.IsError || len(f.asked) != 1 || strings.Contains(got.text, "vmbr0") ||
+		string(f.asked[0].args.Body) != `{"bridge":"vmbr0","timeServers":["ntp.example.com"]}` {
+		t.Errorf("%s, asked %+v", got.text, f.asked)
+	}
+}
+
+func TestPinningReadsTheDigestsOfTheRelease(t *testing.T) {
+	t.Parallel()
+	f := newFake()
+	f.answers = map[string]string{"POST /api/release-pins/check": `{"version":"v1.34.0+rke2r1","file":"aa","script":"bb"}`}
+	got := callTool(t, f, "set_release_pin", sample(t, `{"version":"v1.34.0+rke2r1"}`))
+	if got.IsError || len(f.asked) != 1 || string(f.asked[0].args.Body) != `{"file":"aa","script":"bb","version":"v1.34.0+rke2r1"}` ||
+		len(f.bodies) != 1 || f.bodies[0] != `{"version":"v1.34.0+rke2r1"}` {
+		t.Errorf("%s, asked %+v, read %v", got.text, f.asked, f.bodies)
+	}
+}
+
+func TestChangeAccessAsksForARight(t *testing.T) {
+	t.Parallel()
+	for _, raw := range samples["change_access"] {
+		f := newFake()
+		s := &server{&Config{Reader: f, Requests: f, Now: time.Now}}
+		_, handle := s.tool(&changeAccess)
+		arguments, err := json.Marshal(sample(t, raw))
+		if err != nil {
+			t.Fatal(err)
+		}
+		result, err := handle(context.WithValue(t.Context(), grantKey{}, f.grant), &sdk.CallToolRequest{
+			Params: &sdk.CallToolParamsRaw{Name: changeAccess.Name, Arguments: arguments},
+		})
+		if err != nil || result.IsError || len(f.asked) != 1 || f.asked[0].action != changeAccess.Name {
+			t.Errorf("%s: %v %+v, asked %+v", raw, err, result, f.asked)
+		}
 	}
 }
 

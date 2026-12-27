@@ -44,6 +44,9 @@ type fake struct {
 	request  Request
 	asked    []asked
 	askErr   error
+	// replays refuses what the queue could not run.
+	replays bool
+	open    []Request
 }
 
 type asked struct {
@@ -88,8 +91,15 @@ func (f *fake) ReadOnly(context.Context) (map[string]bool, error) { return f.rea
 
 func (f *fake) Ask(_ context.Context, _ *assist.Grant, action string, args *assist.Args, reason string) (Request, error) {
 	f.asked = append(f.asked, asked{action: action, reason: reason, args: *args})
+	if f.replays && f.askErr == nil {
+		if _, err := assist.ReplayOf(action, args); err != nil {
+			return Request{}, err
+		}
+	}
 	return f.request, f.askErr
 }
+
+func (f *fake) Open(context.Context, *assist.Grant) ([]Request, error) { return f.open, nil }
 
 func (f *fake) Get(_ context.Context, _ *assist.Grant, id string, _ time.Duration) (Request, error) {
 	if id != f.request.ID {
@@ -259,12 +269,10 @@ func TestEveryReadToolFollowsItsSwitch(t *testing.T) {
 			}
 			f = newFake()
 			delete(f.grant.Switches, a.Name)
-			if slices.Contains(f.list(t), a.Name) {
-				t.Error("off and listed")
+			if !slices.Contains(f.list(t), a.Name) {
+				t.Error("off and not listed")
 			}
-			got := callTool(t, f, a.Name, argumentsFor(a.Name))
-			next := asType[string](got.fields["next"])
-			if !got.IsError || got.fields["code"] != "switch_off" || !strings.Contains(next, "https://pve.test/assistants") {
+			if got := callTool(t, f, a.Name, argumentsFor(a.Name)); !offersAccess(got) {
 				t.Errorf("off: %s", got.text)
 			}
 			if len(f.calls) != 0 {
@@ -399,7 +407,7 @@ func TestWorkloadTextIsOnlyInClusterOutput(t *testing.T) {
 
 	delete(f.grant.Switches, "get_logs")
 	off := callTool(t, f, "check_cluster_health", map[string]any{"namespace": "a", "cluster": "demo"})
-	if strings.Contains(off.text, order) || off.fields["cluster_output_left_out"] != "Logs off" {
+	if strings.Contains(off.text, order) || !strings.HasPrefix(asType[string](off.fields["cluster_output_left_out"]), "Logs off") {
 		t.Errorf("Logs off: %s", off.text)
 	}
 }
@@ -411,7 +419,7 @@ func TestSecretsStayWithAReadOnlyCluster(t *testing.T) {
 	f := newFake()
 	f.readOnly = map[string]bool{"a/demo": true}
 	for tool, args := range map[string]map[string]any{"get_kubeconfig": of, "get_boot_log": boot} {
-		if got := callTool(t, f, tool, args); got.fields["code"] != "read_only" {
+		if got := callTool(t, f, tool, args); !offersAccess(got) {
 			t.Errorf("%s: %s", tool, got.text)
 		}
 	}
@@ -488,6 +496,76 @@ func TestRequests(t *testing.T) {
 		if got = callTool(t, f, tool, map[string]any{"id": "r2"}); got.fields["code"] != "not_found" {
 			t.Errorf("%s of another: %s", tool, got.text)
 		}
+	}
+}
+
+// offersAccess reports a question that offers change_access, with nothing changed.
+func offersAccess(a toolAnswer) bool {
+	q := asType[map[string]any](a.fields["ask"])
+	return !a.IsError && a.fields["changed"] != nil && !asType[bool](a.fields["changed"]) && q["argument"] == "change_access" &&
+		strings.HasSuffix(asType[string](q["question"]), ". Allow this?")
+}
+
+func TestGetRequestWithoutAnIDListsTheOpenOnes(t *testing.T) {
+	t.Parallel()
+	f := newFake()
+	f.open = []Request{{ID: "r1", State: "waiting"}, {ID: "r2", State: "running"}}
+	got := callTool(t, f, "get_request", map[string]any{})
+	list := asType[[]any](got.fields["requests"])
+	if got.IsError || len(list) != 2 || asType[map[string]any](list[1])["id"] != "r2" {
+		t.Errorf("%s", got.text)
+	}
+	f.open = nil
+	if got = callTool(t, f, "get_request", map[string]any{}); got.IsError || got.fields["requests"] == nil {
+		t.Errorf("none open: %s", got.text)
+	}
+}
+
+func TestClustersSayWhetherTheyAreReadOnly(t *testing.T) {
+	t.Parallel()
+	f := newFake()
+	f.answers = map[string]string{"GET /api/clusters": `[{"name":"demo","assistantsReadOnly":true}]`}
+	if got := callTool(t, f, "list_clusters", map[string]any{}); !strings.Contains(got.text, `"readOnly":true`) {
+		t.Errorf("%s", got.text)
+	}
+}
+
+func TestReportProblemTakesNamesAddressesAndSecretsOut(t *testing.T) {
+	t.Parallel()
+	f := newFake()
+	f.answers = map[string]string{
+		"GET /api/clusters":      `[{"name":"demo","namespace":"team-a"}]`,
+		"GET /api/proxmox/nodes": `[{"node":"pve7"}]`,
+	}
+	const text = "demo in team-a on pve7 (10.1.2.3, fd00::7, pve.corp.example, https://10.1.2.3:8006/x) " +
+		"as jane@pam at 12:30 lost values.yaml on v1.34.0 password=" + planted
+	for _, kind := range []string{"bug", "idea", "security"} {
+		got := callTool(t, f, "report_problem", map[string]any{"kind": kind, "text": text})
+		said := asType[string](got.fields["text"])
+		for _, private := range []string{"demo", "team-a", "pve7", "10.1.2.3", "fd00::7", "corp", "jane", planted} {
+			if strings.Contains(said, private) {
+				t.Errorf("%s keeps %s: %s", kind, private, said)
+			}
+		}
+		for _, kept := range []string{"12:30", "values.yaml", "v1.34.0"} {
+			if !strings.Contains(said, kept) {
+				t.Errorf("%s loses %s: %s", kind, kept, said)
+			}
+		}
+	}
+}
+
+func TestReportProblemKeepsItsLinkShort(t *testing.T) {
+	t.Parallel()
+	long := strings.Repeat("it broke & stopped ", 2000)
+	for kind, template := range map[string]string{"bug": "bug.yml", "idea": "feature.yml"} {
+		r := (&Problem{Kind: kind, Text: long}).Report()
+		if len(r.URL) >= maxLink || !strings.Contains(r.URL, template) || !strings.Contains(r.URL, "it+broke") {
+			t.Errorf("%s: %d %.200s", kind, len(r.URL), r.URL)
+		}
+	}
+	if r := (&Problem{Kind: "security", Text: long}).Report(); r.URL != securityURL || r.Text != long {
+		t.Errorf("security: %s", r.URL)
 	}
 }
 
