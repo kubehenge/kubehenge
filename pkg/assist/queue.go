@@ -150,6 +150,16 @@ func effectOf(action string, args json.RawMessage) []byte {
 	return []byte(r.Method + " " + r.Path + " " + string(r.Body))
 }
 
+// sameAnswers tells whether two calls chose the same consequences.
+func sameAnswers(a, b map[string]string) bool {
+	chosen := func(m map[string]string) map[string]string {
+		c := maps.Clone(m)
+		delete(c, AnswerAskedAgain)
+		return c
+	}
+	return maps.Equal(chosen(a), chosen(b))
+}
+
 // admit answers with the open request for the same call, or why the new one is not taken.
 func (c *contents) admit(n *Request, now time.Time) (*Request, bool, error) {
 	waiting := 0
@@ -157,9 +167,9 @@ func (c *contents) admit(n *Request, now time.Time) (*Request, bool, error) {
 	for _, r := range c.Requests {
 		same := r.Person == n.Person && r.Action == n.Action && bytes.Equal(effectOf(r.Action, r.Args), does)
 		switch {
-		case same && r.Grant == n.Grant && r.Open():
+		case same && r.Grant == n.Grant && r.Open() && sameAnswers(r.Answers, n.Answers):
 			return r, true, nil
-		case same && r.State == Refused && !r.AskAgain && now.Sub(r.Finished) < refusedFor:
+		case same && r.State == Refused && !r.AskAgain && now.Sub(r.Finished) < refusedFor && n.Answers[AnswerAskedAgain] != "yes":
 			return nil, false, ErrRefusedBefore
 		case r.pending() && r.Grant == n.Grant:
 			waiting++
@@ -283,6 +293,10 @@ type Later struct {
 	Digest   string
 	Secrets  []string
 	Clusters []string
+	// Backup replaces the backup the request waits on.
+	Backup *string
+	// RunsAt delays a request nobody approved that was to run at once.
+	RunsAt time.Time
 }
 
 // Postpone puts a claimed request back, or cancels it if stopped meanwhile.
@@ -296,6 +310,12 @@ func (s *Store) Postpone(ctx context.Context, id string, l *Later) (Request, err
 		if l.Preview != nil {
 			r.Preview, r.Digest, r.Secrets, r.Clusters = l.Preview, l.Digest, l.Secrets, l.Clusters
 		}
+		if l.Backup != nil {
+			r.Backup = *l.Backup
+		}
+		if r.RunsAt.IsZero() {
+			r.RunsAt = l.RunsAt
+		}
 		switch {
 		case !l.Keep:
 			r.By, r.Note = "", ""
@@ -306,6 +326,16 @@ func (s *Store) Postpone(ctx context.Context, id string, l *Later) (Request, err
 			r.hold(l.Why)
 		}
 	}, Acting)
+}
+
+// Answer sets what the approver chose on the card for a request that waits.
+func (s *Store) Answer(ctx context.Context, id, name, value string) (Request, error) {
+	return s.move(ctx, id, narrows, func(r *Request) {
+		if r.Answers == nil {
+			r.Answers = map[string]string{}
+		}
+		r.Answers[name] = value
+	}, Waiting, Delayed)
 }
 
 // AskAgain lets a refused change be asked for again.

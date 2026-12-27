@@ -249,10 +249,11 @@ until_true 60 "the interface to offer the RKE2 template to new clusters" templat
 # The form fills in the appliance's registry mirrors, as the request does here. The run's own image,
 # which the cluster's CSI proxy runs after the upgrade, is only on the run's registry.
 mirrors=$(jq -c '.registryMirrors // {} | to_entries | map({registry: .key, endpoints: .value})' "${settings}")
+# Cluster API wrote csi.datastoreAllocate into 0.7.0 clusters, so the upgrade must leave such a cluster changeable.
 body=$(jq -n --argjson m "${mirrors}" --arg n "${cluster_name}" --arg v "${cluster_version}" --arg e "${KUBEHENGE_E2E_ENDPOINT}" --arg a "${KUBEHENGE_E2E_ADDRESSES}" \
     --arg p "${KUBEHENGE_E2E_PREFIX}" --arg g "${KUBEHENGE_E2E_GATEWAY}" --arg d "${KUBEHENGE_E2E_DNS}" --arg s "${KUBEHENGE_E2E_STORAGE:-local}" \
     --arg b "${KUBEHENGE_E2E_BRIDGE:-vmbr0}" '{name: $n, class: "kubehenge-rke2", version: $v, controlPlaneReplicas: 1, workerReplicas: 1,
-        variables: ({controlPlaneEndpoint: $e, storage: $s, workerMachine: {memoryMiB: 4096},
+        variables: ({controlPlaneEndpoint: $e, storage: $s, workerMachine: {memoryMiB: 4096}, csi: {datastoreAllocate: false},
             network: {bridge: $b, addresses: ($a | split(",")), prefix: ($p | tonumber), gateway: $g, dnsServers: ($d | split(","))}}
             + if ($m | length) > 0 then {registryMirrors: $m} else {} end)}')
 expect 201 "creating the cluster" post "${work}/admin.jar" "${admin_csrf}" "${ui}/api/clusters" "${body}"
@@ -367,6 +368,14 @@ until_true 300 "the Needs-attention list to empty" attention_clear
 interface_checks
 until_true 600 "every node of the management cluster Ready" nodes_ready
 until_true 900 "every provider of the management cluster Ready at its version" providers_ready
+
+step "the cluster from the published release, with its csi variable, still takes changes"
+management_get "/apis/cluster.x-k8s.io/v1beta2/namespaces/${roll_ns}/clusters/${cluster_name}" > "${work}/roll-cluster.json"
+jq -e 'any(.spec.topology.variables[]; .name == "csi" and .value.datastoreAllocate == false)' "${work}/roll-cluster.json" > /dev/null ||
+    fail "the cluster's csi variable lost datastoreAllocate"
+for paused in true false; do
+    expect 200 "setting paused to ${paused}" request "${work}/admin.jar" -X PATCH -H 'Content-Type: application/json' -H "X-Kubehenge-CSRF: ${admin_csrf}" -d "{\"paused\": ${paused}}" "${ui}${cluster_path}"
+done
 # Before anything is torn down, so a lane that passes is scanned as fully as one that fails.
 scan_cluster management scan_get_admin
 # The cluster's own pods, through the kubeconfig the interface gives a user for it.

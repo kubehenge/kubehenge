@@ -111,16 +111,21 @@ type setupView struct {
 }
 
 func (s *Server) setupStatus(w http.ResponseWriter, r *http.Request, u user) {
+	var job *appliance.JobView
+	if s.Appliance != nil {
+		job = s.Appliance.Current()
+	}
 	v := setupView{Ready: s.currentKube() != nil, Blocked: map[string]block{}}
-	if s.Appliance != nil && !s.applianceStatus(w, r, u, &v) {
+	if s.Appliance != nil && !s.applianceStatus(w, r, u, job, &v) {
 		return
 	}
 	writeJSON(w, http.StatusOK, v)
 }
 
 // applianceStatus fills in what the appliance knows about its setup, or answers the request with
-// the error that stopped it.
-func (s *Server) applianceStatus(w http.ResponseWriter, r *http.Request, u user, v *setupView) bool {
+// the error that stopped it. job is read before v.Ready, so an ended removal never shows the
+// management cluster as ready.
+func (s *Server) applianceStatus(w http.ResponseWriter, r *http.Request, u user, job *appliance.JobView, v *setupView) bool {
 	a := s.Appliance
 	v.Appliance = true
 	privs, err := s.Accounts.Privileges(r.Context(), u.ticket, "/")
@@ -136,7 +141,7 @@ func (s *Server) applianceStatus(w http.ResponseWriter, r *http.Request, u user,
 	v.Blocked = s.applianceBlocks(v.Ready)
 	// Where the clusters cannot be read the page shows no user, and a save still refuses.
 	v.TargetUsers, _ = s.targetUsers(r.Context())
-	v.Job, v.Settings, v.TimeServers = a.Current(), a.SavedSettings().Redacted(), a.HostTimeServers
+	v.Job, v.Settings, v.TimeServers = job, a.SavedSettings().Redacted(), a.HostTimeServers
 	v.SettingsStamp = a.SettingsStamp()
 	v.HostProxy = a.HostProxy
 	v.Resumes = !v.Ready && a.HasState()

@@ -322,6 +322,19 @@ func routeCases() []routeCase {
 			h.server.ApplianceVMID = 151
 			return h, []routeCall{call("add_appliance_backup", &assist.Args{})}
 		}},
+		{name: "change access", setup: func(t *testing.T) (*harness, []routeCall) {
+			t.Helper()
+			a := newAsking(t, assist.Allowed, "silence_alerts")
+			one := func(change *assist.Access) routeCall {
+				return call(assist.ActionChangeAccess, onOne(&assist.Args{Grant: a.grant.ID, Body: marshalled(t, change)}))
+			}
+			return a.harness, []routeCall{
+				one(&assist.Access{Right: &assist.Right{Name: "silence_alerts", State: assist.Off}}),
+				one(&assist.Access{ReadOnly: new(true)}),
+				one(&assist.Access{APIToken: &assist.TokenOrder{Create: "ci"}}),
+				one(&assist.Access{APIToken: &assist.TokenOrder{Delete: "ci"}}),
+			}
+		}},
 	}
 }
 

@@ -29,7 +29,7 @@ type change struct {
 }
 
 // The setup route takes the passphrase beside the settings, and no tool takes a secret.
-var notOffered = []string{"change_management_cluster"}
+var notOffered = []string{"change_management_cluster", assist.ActionChangeAccess}
 
 type schema = map[string]any
 
