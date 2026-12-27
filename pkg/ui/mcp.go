@@ -11,8 +11,6 @@ import (
 	"strings"
 	"time"
 
-	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
-
 	"github.com/kubehenge/kubehenge/pkg/assist"
 	"github.com/kubehenge/kubehenge/pkg/mcp"
 	"github.com/kubehenge/kubehenge/pkg/oauth"
@@ -104,9 +102,14 @@ func (e mcpEndpoint) Read(ctx context.Context, g *assist.Grant, method, path str
 	}
 	details := map[string]string{"route": method + " " + route}
 	u, err := s.grantUser(ctx, s.grants, g)
+	// Signed in with an unread management cluster: what the appliance itself knows still reads.
+	unread := err != nil && u.ticket != nil
 	var a *answer
-	if err == nil {
+	if err == nil || unread {
 		a, err = s.serve(ctx, u, &assist.Replay{Method: method, Path: path, Body: body}, 0)
+	}
+	if err == nil && (unread || u.kube == nil) && (a.status == http.StatusBadGateway || a.status == http.StatusServiceUnavailable) {
+		err = mcp.ErrNoCluster
 	}
 	if err != nil {
 		s.noteAssistant(ctx, g, "assistant read", cluster, true, details)
@@ -115,25 +118,6 @@ func (e mcpEndpoint) Read(ctx context.Context, g *assist.Grant, method, path str
 	details["status"] = strconv.Itoa(a.status)
 	s.noteAssistant(ctx, g, "assistant read", cluster, a.status >= http.StatusBadRequest, details)
 	return a.status, a.body.Bytes(), nil
-}
-
-// ReadOnly names the clusters marked read only.
-func (e mcpEndpoint) ReadOnly(ctx context.Context) (map[string]bool, error) {
-	kube := e.s.currentKube()
-	if kube == nil {
-		return nil, errors.New("the management cluster is not set up yet")
-	}
-	var list clusterv1.ClusterList
-	if err := kube.List(ctx, &list); err != nil {
-		return nil, fmt.Errorf("listing the clusters: %w", err)
-	}
-	marks := map[string]bool{}
-	for i := range list.Items {
-		if c := &list.Items[i]; assist.ReadOnly(c.Annotations) {
-			marks[c.Namespace+"/"+c.Name] = true
-		}
-	}
-	return marks, nil
 }
 
 // Ask puts a change in the queue, or runs it where the grant allows.

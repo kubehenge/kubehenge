@@ -96,6 +96,13 @@ describe("the approvals page", () => {
     expect(named(asked, "Refuse")).toBeEnabled();
   });
 
+  it("says when the assistant gave no reason", async () => {
+    const { reason: _, ...silent } = waiting;
+    open([silent]);
+    const shown = await card();
+    expect(shown).toHaveTextContent("No reason given");
+  });
+
   it("shows every value the assistant wrote, whole, and names a hidden one", async () => {
     const command = "systemctl stop kubelet\nrm -rf /var/lib/kubelet";
     open([

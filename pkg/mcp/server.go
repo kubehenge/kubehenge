@@ -28,8 +28,6 @@ type Tokens interface {
 type Reader interface {
 	// Read answers as the interface does to the grant's person.
 	Read(ctx context.Context, g *assist.Grant, method, path string, body []byte) (status int, answer []byte, err error)
-	// ReadOnly names the clusters marked read only as namespace/name.
-	ReadOnly(ctx context.Context) (map[string]bool, error)
 }
 
 // Request is a change as the queue holds it.
@@ -44,6 +42,9 @@ type Request struct {
 	// Detail is text a workload can write, such as a run's error.
 	Detail string
 }
+
+// ErrNoCluster is a read that needs the management cluster while it does not answer.
+var ErrNoCluster = errors.New("the management cluster does not answer")
 
 // ErrNoRequest is an id that is not one of the grant's requests.
 var ErrNoRequest = errors.New("no such request")

@@ -30,7 +30,8 @@ type view struct {
 	bodyArg string
 	// wrap is the name a list is answered under.
 	wrap string
-	// spec names the fields: a{b} an object, a[b] a list, ~a text a workload can write, a! as it is.
+	// spec names the fields: a{b} an object, a[b] a list, ~a text a workload can write, a! as it is,
+	// a* all of it, its secrets named and not shown.
 	spec string
 	// pick is the argument that names the one element of the list to answer with.
 	pick string
@@ -47,19 +48,19 @@ const (
 		"assistantsReadOnly=readOnly " +
 		"~stalled ~controllerError controlPlane{desired ready available upToDate} workers{desired ready available upToDate}"
 
-	variablesSpec = "variables{controlPlaneEndpoint{host port} " +
-		"network{ipFamilies bridge vlan mtu queues addresses prefix gateway ipv6{addresses prefix gateway} dnsServers searchDomains ntp} " +
-		"storage storageClasses[name storage] vmIDRange{start end} nodeNamePrefix allowedNodes hostOutageGraceMinutes " +
-		"controlPlaneMachine{cores memoryMiB diskGiB} workerMachine{cores memoryMiB diskGiB} headlamp{enabled access hostname} " +
-		"monitoring{enabled hostname} logs{enabled collector retentionDays sizeGiB} " +
-		"backups{enabled target schedule timeZone retentionDays volumes} " +
-		"etcdSnapshots{enabled target schedule timeZone keep distributionUpload} podSecurity{admission kyverno} istio{enabled} " +
-		"clusterMesh{enabled} loadBalancer{enabled implementation mode addresses} rancher{install hostname register} " +
-		"certificates{enabled issuer domain} gitops{enabled engine} firewall{enabled} oidc{issuerURL clientID} etcd{quotaGiB} " +
-		"nodeOS upgrades{mode window} autoscaler cni talosVersion}"
+	// Each variable a class has, and * for all of one.
+	variablesSpec = "variables{controlPlaneEndpoint* network* storage storageClasses* vmIDRange* nodeNamePrefix allowedNodes " +
+		"hostOutageGraceMinutes proxmoxHA* csi* ccm* controlPlaneMachine* workerMachine* headlamp{enabled access hostname tlsSecret} " +
+		"monitoring{enabled hostname tlsSecret alertReceivers[type smarthost from to username requireTLS channel] " +
+		"remoteWrite{url auth username} externalAlertmanagers{urls auth username}} " +
+		"logs{enabled collector retentionDays sizeGiB outputs[name kind endpoint caBundle streams auth*]} " +
+		"backups* etcdSnapshots* podSecurity* namespaceLabels* istio* clusterMesh* loadBalancer* rancher* certificates* " +
+		"gitops{enabled engine repository* auth existingSecret knownHosts hostname tlsSecret admins signIn* ui*} " +
+		"securityGroups* firewall* egressProxy* registryMirrors* trustedCAs* siteCAs* releaseMirror* oidc* cis* etcd* workerNodes* " +
+		"nodeCustomisation* nodeCustomisationRevision* nodeOS upgrades* autoscaler* cni talosVersion}"
 
 	clusterSpec = summarySpec + " created autoUpgraded conditions[type status reason ~message since expected] endpoint pods services " +
-		"workerPools[name label class replicas autoscaling{min max}] " + variablesSpec + " pool allowed! blocked! " +
+		"workerPools[name label class replicas autoscaling{min max} machine* timeouts* nodes*] " + variablesSpec + " pool allowed! blocked! " +
 		"machines[state name blocked silenced node proxmoxNode vm vmid role pool version talos phase ready ~waiting replacing " +
 		"held heldUntil addresses created ~stalled forgetRefused] silenced{until change auto} changing nodeOS " +
 		"talos{version image upgrading upgraded failed ~waiting held} gitops{deployKey deployKeyFingerprint deployKeyUrl keyState} " +
@@ -118,7 +119,7 @@ var reads = map[string][]view{
 	}},
 	"get_history": {
 		{
-			name: "events", path: clusterPath + "/events", need: []string{"since"}, query: []string{"since"},
+			name: "events", path: clusterPath + "/events", need: []string{argSince}, query: []string{argSince},
 			wrap: "events", spec: "events[" + eventSpec + "]", oldestFirst: true,
 		},
 		{name: "cluster_activity", path: clusterPath + "/activity", query: []string{keyDays}, spec: activitySpec},
@@ -152,7 +153,8 @@ var reads = map[string][]view{
 			spec: "appliance ready allowed blocked! job{user automatic kind started finished state ~error stale stages} backup " +
 				"certificateExpires applianceVMID addressMoved{from to} diskFull{usedPercent freeMiB backupCopy} " +
 				"credentialsExpire proxmoxInsecure resumes upgrade{applied carried behind changes[component from to]} " +
-				"busyClusters activityFollows siteCAPlaces siteFault managementMembers[name node removed] timeServers",
+				"busyClusters activityFollows siteCAPlaces siteFault managementMembers[name node removed] timeServers " +
+				"settings*",
 		},
 		{
 			name: "health", path: "/api/setup/health",
@@ -196,7 +198,8 @@ var reads = map[string][]view{
 		{
 			name: argClass, path: "/api/classes", need: []string{argClass}, pick: argClass, wrap: keyClasses,
 			spec: "classes[name distribution variables[name required schema{openAPIV3Schema{type description enum default}}] " +
-				"versionFormat noTemplate nodeOSes searchDomains blocked]",
+				"versionFormat noTemplate nodeOSes releaseMirror* searchDomains " +
+				"registryMirrors* siteCA blocked]",
 		},
 		{
 			name: "free_addresses", method: http.MethodPost, path: "/api/proxmox/nodes/{node}/bridges/{bridge}/free",
@@ -213,7 +216,8 @@ var reads = map[string][]view{
 		},
 		{
 			name: keyClasses, path: "/api/classes", wrap: keyClasses,
-			spec: "classes[name distribution versionFormat noTemplate nodeOSes blocked]",
+			spec: "classes[name distribution versionFormat noTemplate nodeOSes releaseMirror* searchDomains " +
+				"registryMirrors* siteCA blocked]",
 		},
 		{name: "talos_releases", path: "/api/talos/releases", spec: "templates releases default kubernetes! error"},
 		{name: "nodes", path: routeNodes, wrap: "nodes", spec: nodesSpec},
@@ -248,15 +252,15 @@ var reads = map[string][]view{
 	},
 	"get_logs": {
 		{
-			name: "pod", path: clusterPath + "/pods/{pod_namespace}/{pod}/logs", query: []string{"container"},
-			spec: "container previous ~lines",
+			name: "pod", path: clusterPath + "/pods/{pod_namespace}/{pod}/logs", query: []string{"container", argSearch, argSince},
+			spec: "container previous ~lines more",
 		},
-		{name: "restore", path: clusterPath + "/restores/{restore}/log", spec: "~lines more"},
+		{name: "restore", path: clusterPath + "/restores/{restore}/log", query: []string{argSearch, argSince}, spec: "~lines more"},
 		{
 			name: "restore_results", path: clusterPath + "/restores/{restore}/results",
 			spec: "warnings" + resultsSpec + " errors" + resultsSpec,
 		},
-		{name: argBackup, path: clusterPath + "/backups/{backup}/log", spec: "~lines more"},
+		{name: argBackup, path: clusterPath + "/backups/{backup}/log", query: []string{argSearch, argSince}, spec: "~lines more"},
 	},
 	"get_kubeconfig": {{name: "kubeconfig", path: clusterPath + "/kubeconfig", spec: "kubeconfig", plainText: true}},
 	"get_boot_log": {
@@ -562,13 +566,15 @@ func (s *server) read(a *assist.Action, views []view) call {
 		if err != nil {
 			return failed(codeBadInput, err.Error(), nextInput)
 		}
-		switch d := s.decide(ctx, g, a, args); {
-		case d.Code == assist.CodeReadOnly && d.Verdict != assist.Run:
-			return askToAllow(d.Reason)
-		case d.Verdict != assist.Run:
+		if d := assist.Decide(&assist.Call{Grant: g, Action: a.Name, Now: s.now()}); d.Verdict != assist.Run {
 			return refused(d)
 		}
 		status, raw, err := s.Reader.Read(ctx, g, v.httpMethod(), path, body)
+		if errors.Is(err, ErrNoCluster) {
+			return failed(codeUnavailable, "The management cluster does not answer or is not set up",
+				"get_appliance, get_capacity and list_templates still read what the appliance knows. "+
+					"Call get_appliance with view health, then tell the person")
+		}
 		if err != nil {
 			return failed(codeUnavailable, "The appliance cannot answer", nextRetry)
 		}
@@ -577,20 +583,6 @@ func (s *server) read(a *assist.Action, views []view) call {
 		}
 		return s.show(g, a, v, args, raw)
 	}
-}
-
-// decide asks the policy. A secret also rests on the cluster's read-only mark.
-func (s *server) decide(ctx context.Context, g *assist.Grant, a *assist.Action, args arguments) assist.Decision {
-	c := &assist.Call{Grant: g, Action: a.Name, Now: s.now()}
-	if a.Category == assist.Secrets {
-		// Marks that cannot be read stay nil, which refuses.
-		if marks, err := s.Reader.ReadOnly(ctx); err == nil {
-			c.ReadOnly = map[string]bool{}
-			maps.Copy(c.ReadOnly, marks)
-		}
-		c.Facts = &assist.Facts{Clusters: []string{args.text("namespace") + "/" + args.text("cluster")}}
-	}
-	return assist.Decide(c)
 }
 
 func interfaceError(g *assist.Grant, status int, raw []byte) *sdk.CallToolResult {
@@ -690,9 +682,9 @@ func offActions(g *assist.Grant) []string {
 
 // field is one allow-listed field of a view's spec, answered under as.
 type field struct {
-	name, as           string
-	fields             []field
-	list, text, asItIs bool
+	name, as                  string
+	fields                    []field
+	list, text, asItIs, whole bool
 }
 
 var brackets = strings.NewReplacer("{", "{ ", "[", "[ ", "}", " }", "]", " ]")
@@ -716,8 +708,9 @@ func parseFields(tokens []string) ([]field, []string) {
 		f.list = strings.HasSuffix(token, "[")
 		f.text = strings.HasPrefix(token, "~")
 		f.asItIs = strings.HasSuffix(token, "!")
+		f.whole = strings.HasSuffix(token, "*")
 		var renamed bool
-		f.name, f.as, renamed = strings.Cut(strings.Trim(token, "~!{["), "=")
+		f.name, f.as, renamed = strings.Cut(strings.Trim(token, "~!*{["), "=")
 		if !renamed {
 			f.as = f.name
 		}
@@ -755,6 +748,9 @@ func (c *collected) value(f *field, value any, at string) (any, bool) {
 	if f.asItIs {
 		return value, true
 	}
+	if f.whole {
+		return shown(f.name, value), true
+	}
 	switch v := value.(type) {
 	case map[string]any:
 		if f.fields == nil {
@@ -765,6 +761,53 @@ func (c *collected) value(f *field, value any, at string) (any, bool) {
 		return c.list(f, v, at), true
 	}
 	return value, f.fields == nil
+}
+
+// notShown stands where a secret is saved.
+const notShown = "set, not shown"
+
+func shownObject(v map[string]any) map[string]any {
+	out := map[string]any{}
+	for k, val := range v {
+		switch name, named := v["name"].(string); {
+		// The appliance hides a saved password and says only that there is one.
+		case k == "passwordSet":
+			if set, ok := val.(bool); ok && set {
+				out["password"] = notShown
+			}
+		// A node's argument carries its name beside its value.
+		case named && k == "value":
+			out[k] = shown(name, val)
+		default:
+			out[k] = shown(k, val)
+		}
+	}
+	return out
+}
+
+// shown is all of a setting, each secret in it named and not shown.
+func shown(key string, value any) any {
+	switch v := value.(type) {
+	case map[string]any:
+		return shownObject(v)
+	case []any:
+		list := make([]any, len(v))
+		for i := range v {
+			list[i] = shown(key, v[i])
+		}
+		return list
+	case string:
+		// A key that ends in secret names a Secret and holds none.
+		if strings.HasSuffix(strings.ToLower(key), "secret") {
+			return redact.Text(plain(v))
+		}
+		masked := asType[map[string]any](redact.Object(map[string]any{key: plain(v)}))[key]
+		if masked == redact.Mark {
+			return notShown
+		}
+		return masked
+	}
+	return value
 }
 
 func (c *collected) list(f *field, in []any, at string) []any {

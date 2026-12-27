@@ -156,12 +156,19 @@ func TestAddingNodesAnswersWithTheWaitingRequest(t *testing.T) {
 	}
 }
 
+func TestAChangeNeedsNoReason(t *testing.T) {
+	t.Parallel()
+	f := newFake()
+	got := callTool(t, f, "add_nodes", map[string]any{"namespace": "a", "cluster": "b", "workerPools": map[string]any{"md-0": 5}})
+	if got.IsError || len(f.asked) != 1 || f.asked[0].reason != "" {
+		t.Errorf("%s, asked %+v", got.text, f.asked)
+	}
+}
+
 func TestBadChangesSayWhatToCorrect(t *testing.T) {
 	t.Parallel()
 	const cluster = `"namespace":"a","cluster":"b","reason":"why"`
 	for _, c := range []struct{ tool, args, says string }{
-		{"add_nodes", `{"namespace":"a","cluster":"b"}`, "reason is required"},
-		{"add_nodes", `{"namespace":"a","cluster":"b","reason":" "}`, "reason is required"},
 		{"add_nodes", `{` + cluster + `,"replicas":2}`, `unknown argument "replicas"`},
 		{"change_settings", `{` + cluster + `,"pools":{"md-0":{"size":2}}}`, `unknown argument "pools.md-0.size"`},
 		{"change_settings", `{` + cluster + `,"pools":{"md-0":null}}`, "pools.md-0 is not of type object"},
@@ -256,7 +263,7 @@ func TestEveryChangeToolTakesAnswers(t *testing.T) {
 			t.Errorf("%s takes no answers", tool.Name)
 		}
 		if required := asType[[]any](schema["required"]); change &&
-			slices.ContainsFunc(required, func(name any) bool { return name != "reason" && name != "namespace" && name != "cluster" }) {
+			slices.ContainsFunc(required, func(name any) bool { return name != "namespace" && name != "cluster" }) {
 			t.Errorf("%s requires %v", tool.Name, required)
 		}
 	}
