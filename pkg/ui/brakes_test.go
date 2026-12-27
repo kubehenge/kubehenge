@@ -28,9 +28,17 @@ func newBraked(t *testing.T) *asking {
 	return a
 }
 
+// deleteArgs answers what a deletion asks first.
+func (a *asking) deleteArgs(backup string) *assist.Args {
+	args := a.args()
+	args.Answers = map[string]string{assist.AnswerBackup: backup}
+	args.Body = []byte(`{"deleteEtcdSnapshots":false}`)
+	return args
+}
+
 func (a *asking) deletion(t *testing.T) assist.Request {
 	t.Helper()
-	q, err := a.server.AskChange(t.Context(), a.grant.ID, deleteClusterAction, a.args(), "")
+	q, err := a.server.AskChange(t.Context(), a.grant.ID, deleteClusterAction, a.deleteArgs(assist.BackupTakeFirst), "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -124,14 +132,32 @@ func TestADeletionWithAnIncompleteBackupNeedsApproval(t *testing.T) {
 	a := newBraked(t)
 	q := a.deletion(t)
 	a.later(t, assist.LossDelay)
-	a.waits(t, q.ID, backupNotComplete)
+	if a.state(t, q.ID) != assist.Delayed || a.deleted(t) {
+		got, _ := a.server.grants.Request(t.Context(), q.ID)
+		t.Fatal("it did not wait for the backup", got.State, got.Held)
+	}
+	backups := a.veleroBackups(t)
+	o, err := backups.Get(t.Context(), madeBackup, metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	o.SetCreationTimestamp(metav1.NewTime(a.clock.Add(-backupTimeout)))
+	o.SetResourceVersion("4")
+	if _, err = backups.Update(t.Context(), o, metav1.UpdateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	a.later(t, brakeEvery)
+	a.waits(t, q.ID, "did not finish")
 }
 
 func TestADeletionWithoutABackupTargetRunsAfterItsDelay(t *testing.T) {
 	t.Parallel()
 	a := newBraked(t)
 	a.backupSettings(t, `{"enabled":false}`)
-	q := a.deletion(t)
+	q, err := a.server.AskChange(t.Context(), a.grant.ID, deleteClusterAction, a.deleteArgs("none"), "")
+	if err != nil {
+		t.Fatal(err)
+	}
 	a.ranAfterItsDelay(t, &q)
 }
 

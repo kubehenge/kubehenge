@@ -3,6 +3,7 @@ add_appliance_backup changes answers reason
 add_nodes changes answers autoscaling cluster controlPlaneReplicas count namespace pool reason workerPools
 back_up_cluster changes answers cluster namespace reason
 build_template changes answers cpuType discard distribution importStorage ioThread isoStorage kubernetesVersion node nodeOS numa reason ssd step storage talosVersion
+change_access changes answers api_token cluster namespace read_only reason right
 change_lossy_settings loses answers autoscaling cluster controlPlaneTimeouts namespace pools reason undo variables
 change_management_cluster changes answers reason settings
 change_settings changes answers autoscaling cluster controlPlaneTimeouts namespace pools reason variables

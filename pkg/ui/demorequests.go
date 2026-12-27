@@ -77,6 +77,10 @@ func demoWaitingRequests() []demoRequest {
 
 	upgrade := demoArgs(demoWeb)
 	upgrade.Version = "v1.37.2+rke2r1"
+	upgrade.Answers = map[string]string{"findings": "accept"}
+
+	deletion := demoArgs(demoLegacy)
+	deletion.Answers = map[string]string{assist.AnswerBackup: effectNone}
 
 	return []demoRequest{
 		{
@@ -89,7 +93,7 @@ func demoWaitingRequests() []demoRequest {
 			reason: "The Proxmox VE token is due for rotation this week.", preview: rotate,
 		},
 		{
-			grant: demoColleagueGrant, action: "delete_cluster", args: demoArgs(demoLegacy), ago: demoDeleteAgo,
+			grant: demoColleagueGrant, action: "delete_cluster", args: deletion, ago: demoDeleteAgo,
 			reason: "The last service moved off it on Monday.",
 		},
 		{

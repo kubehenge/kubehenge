@@ -22,8 +22,9 @@ import (
 )
 
 type memoryCounter struct {
-	mu sync.Mutex
-	n  uint64
+	mu   sync.Mutex
+	n    uint64
+	fail error
 }
 
 func (c *memoryCounter) Kept(context.Context) (uint64, error) {
@@ -35,8 +36,10 @@ func (c *memoryCounter) Kept(context.Context) (uint64, error) {
 func (c *memoryCounter) Keep(_ context.Context, n uint64) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.n = max(c.n, n)
-	return nil
+	if c.fail == nil {
+		c.n = max(c.n, n)
+	}
+	return c.fail
 }
 
 type asking struct {
@@ -220,7 +223,7 @@ func TestWhatMovesWithoutChangingTheEffectStillRuns(t *testing.T) {
 func TestAChangedEffectIsShownAndApprovedAgain(t *testing.T) {
 	t.Parallel()
 	a := newAsking(t, assist.Approval, "delete_cluster")
-	q, err := a.server.AskChange(t.Context(), a.grant.ID, "delete_cluster", a.args(), "")
+	q, err := a.server.AskChange(t.Context(), a.grant.ID, "delete_cluster", a.deleteArgs("none"), "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -326,7 +329,7 @@ func TestTheWrongToolIsAnsweredWithTheRightOnes(t *testing.T) {
 func TestDeletingAClusterAsksForItsNameAndNoNewSignIn(t *testing.T) {
 	t.Parallel()
 	a := newAsking(t, assist.Approval, "delete_cluster")
-	q, err := a.server.AskChange(t.Context(), a.grant.ID, "delete_cluster", a.args(), "")
+	q, err := a.server.AskChange(t.Context(), a.grant.ID, "delete_cluster", a.deleteArgs("none"), "")
 	if err != nil {
 		t.Fatal(err)
 	}

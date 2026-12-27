@@ -322,3 +322,43 @@ func TestTheDemoRefusesAnAssistantWithoutAKey(t *testing.T) {
 	s.Handler().ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodPost, "https://127.0.0.1/mcp", http.NoBody))
 	expect(t, rec, http.StatusUnauthorized)
 }
+
+func TestTheChangeAccessToolReachesTheServer(t *testing.T) {
+	t.Parallel()
+	a := newAsking(t, assist.Allowed)
+	g, key := a.keyed(t)
+	session := mcpSession(t, mcpServer(t, a.harness), key)
+
+	approved := func(args map[string]any) requestView {
+		t.Helper()
+		args["reason"] = "needed"
+		text, failed := toolText(t, session, assist.ActionChangeAccess, args)
+		var asked struct {
+			ID    string              `json:"id"`
+			State assist.RequestState `json:"state"`
+		}
+		if err := json.Unmarshal([]byte(text), &asked); err != nil || failed || asked.State != assist.Waiting {
+			t.Fatalf("%v: %s %v", args, text, err)
+		}
+		rec := a.admin.do("POST", approvePath(asked.ID), `{}`)
+		expect(t, rec, http.StatusOK)
+		view := decodeInto[requestView](t, rec)
+		if view.State != assist.Done {
+			t.Fatalf("%v: %+v", args, view)
+		}
+		return view
+	}
+
+	approved(map[string]any{"right": map[string]any{"name": deleteClusterAction, "state": "approval", "loss": "ask"}})
+	changed, err := a.server.grants.Grant(t.Context(), g.ID)
+	if err != nil || changed.Switches[deleteClusterAction] != assist.Approval || changed.Loss != assist.LossAsk {
+		t.Fatalf("%+v %v", changed, err)
+	}
+	if view := approved(map[string]any{"api_token": map[string]any{"create": "ci"}}); view.Once == "" {
+		t.Fatalf("%+v", view)
+	}
+	approved(map[string]any{"namespace": a.key.Namespace, "cluster": a.key.Name, "read_only": true})
+	if a.cluster(t).Annotations[assist.ReadOnlyAnnotation] == "" {
+		t.Fatal(a.cluster(t).Annotations)
+	}
+}

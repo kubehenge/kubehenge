@@ -51,7 +51,7 @@ func TestDecide(t *testing.T) {
 		"any tool loses":  {call("change_settings", Allowed), func(c *Call) { c.Facts.Loses = true }, Delay, CodeDelayed},
 		"loses now":       {call("remove_nodes", Allowed), func(c *Call) { c.Grant.Loss = LossNow }, Run, CodeAllowed},
 		"loses asks":      {call("remove_nodes", Allowed), func(c *Call) { c.Grant.Loss = LossAsk }, Wait, CodeNeedsApproval},
-		"deletion now":    {call("delete_cluster", Allowed), func(c *Call) { c.Grant.Loss = LossNow }, Delay, CodeDelayed},
+		"deletion now":    {call("delete_cluster", Allowed), func(c *Call) { c.Grant.Loss = LossNow }, Run, CodeAllowed},
 		"guarded":         {call("set_release_pin", Allowed), nil, Run, CodeAllowed},
 		"one worker":      {call("replace_machine", Allowed), nil, Run, CodeAllowed},
 		"platform marked": {call("change_management_cluster", Allowed), func(c *Call) { c.ReadOnly["a/b"] = true }, Wait, CodeReadOnly},

@@ -10,7 +10,7 @@ func TestTheTableNamesEveryToolOnce(t *testing.T) {
 	t.Parallel()
 	want := map[Category]string{ //nolint:gosec // tool names, no credentials
 		Read: "list_clusters get_cluster check_cluster_health check_upgrade get_history list_backups get_appliance " +
-			"get_capacity list_templates get_setting_options propose_cluster plan_change get_request withdraw_request report_problem",
+			"get_capacity list_templates get_setting_options propose_cluster plan_change get_request withdraw_request change_access report_problem",
 		Logs:     "get_logs",
 		Secrets:  "get_kubeconfig get_boot_log",
 		Care:     "pause_or_resume_cluster cordon_machine silence_alerts defragment_etcd test_notifications",
@@ -29,7 +29,7 @@ func TestTheTableNamesEveryToolOnce(t *testing.T) {
 	got := make(map[Category][]string)
 	for _, a := range Actions {
 		got[a.Category] = append(got[a.Category], a.Name)
-		always := slices.Contains([]string{"get_request", "withdraw_request", "report_problem"}, a.Name)
+		always := slices.Contains([]string{"get_request", "withdraw_request", ActionChangeAccess, "report_problem"}, a.Name)
 		if a.Switch == always {
 			t.Errorf("%s: switch = %t", a.Name, a.Switch)
 		}

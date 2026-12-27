@@ -83,8 +83,7 @@ var samples = map[string][]string{
 	"change_management_cluster": {`{"settings":{"timeServers":["ntp.example.com"]}}`},
 }
 
-// changeAccess is the action the tool is made for, which the assist package may not list yet.
-var changeAccess = assist.Action{Name: "change_access", Category: assist.Read, Effect: assist.Changes}
+var changeAccess = assist.Action{Name: assist.ActionChangeAccess, Category: assist.Read, Effect: assist.Changes}
 
 func listedAction(name string) bool {
 	return slices.ContainsFunc(assist.Actions, func(a assist.Action) bool { return a.Name == name })
@@ -130,7 +129,11 @@ func TestEverySampleReachesTheQueue(t *testing.T) {
 				if got.IsError || len(f.asked) != 1 || f.asked[0].action != name {
 					t.Fatalf("%s: %s", raw, got.text)
 				}
-				if _, err := assist.ReplayOf(name, &f.asked[0].args); err != nil {
+				asked := f.asked[0].args
+				if name == assist.ActionChangeAccess {
+					asked.Grant = "g" // The server sets it.
+				}
+				if _, err := assist.ReplayOf(name, &asked); err != nil {
 					t.Errorf("%s: %v", raw, err)
 				}
 			}

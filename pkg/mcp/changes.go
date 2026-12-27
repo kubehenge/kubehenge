@@ -310,7 +310,7 @@ func (c *change) input() schema {
 	properties := schema{
 		argReason: schema{
 			"type": typeString, "maxLength": maxReason,
-			"description": "One short sentence shown to the person who decides",
+			"description": "Shown to the person who decides",
 		},
 		argAnswers: byName(text()),
 	}

@@ -14,7 +14,6 @@ var Withheld = byRoute(map[string][]string{
 	"managing assistants": {
 		"GET /api/assistants",
 		"POST /api/assistants",
-		"PUT /api/assistants/{id}/switches",
 		"DELETE /api/assistants/{id}",
 		"PUT /api/assistants/{id}/stopped",
 		"PUT /api/assistants/{id}/ends",
@@ -24,7 +23,6 @@ var Withheld = byRoute(map[string][]string{
 		"PUT /api/assistants/policy",
 		"GET /api/assistants/consent/{id}",
 		"POST /api/assistants/consent/{id}",
-		"PUT /api/clusters/{namespace}/{name}/assistants",
 	},
 	"an assistant's OAuth sign-in": {
 		"/.well-known/",
@@ -59,8 +57,6 @@ var Withheld = byRoute(map[string][]string{
 	},
 	"API tokens": {
 		"GET /api/tokens",
-		"POST /api/tokens",
-		"DELETE /api/tokens/{name}",
 		"PUT /api/appliance/upgrades/management",
 		"POST /api/appliance/upgrades/management/token",
 	},
