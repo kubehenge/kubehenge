@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent, { type UserEvent } from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { App } from "./App";
 import { assistantActions, type Assistants, type ConsentRequest, type Grant } from "./assistants-api";
@@ -70,6 +70,10 @@ const fill = async (user: UserEvent, dialog: HTMLElement, choice: RegExp): Promi
   await user.type(within(dialog).getByRole("textbox", { name: "Name" }), "laptop");
   await user.click(within(dialog).getByRole("radio", { name: choice }));
 };
+
+const fullControl = (user: UserEvent, dialog: HTMLElement): Promise<void> => fill(user, dialog, /^Full control/u);
+const destroyOnly = (user: UserEvent, dialog: HTMLElement): Promise<void> =>
+  user.selectOptions(within(dialog).getByRole("combobox", { name: "Destroy" }), "allowed");
 
 const openActions = async (user: UserEvent, dialog: HTMLElement, category: string): Promise<void> => {
   await user.click(within(dialog).getByRole("button", { name: `${category} actions` }));
@@ -301,6 +305,39 @@ describe("connecting an assistant", () => {
   });
 
   it.each([
+    {
+      name: "full control",
+      choose: fullControl,
+      loss: "Wait 15 minutes, with Cancel Recommended",
+      does: "change and delete",
+      line: "Changes and deletes without asking",
+    },
+    { name: "full control", choose: fullControl, loss: "Ask me", does: "change", line: "Changes without asking" },
+    {
+      name: "Destroy only",
+      choose: destroyOnly,
+      loss: "At once",
+      does: "delete",
+      line: "Changes and deletes without asking",
+    },
+  ])("says what runs unasked with $name, deletions $loss", async ({ choose, loss, does, line }) => {
+    const { user } = show("/assistants", assistants());
+    const dialog = await keyForm(user);
+    await choose(user, dialog);
+    await user.click(within(dialog).getByRole("radio", { name: loss }));
+    expect(dialog).toHaveTextContent(`The assistant will ${does} clusters without asking you.`);
+    expect(within(dialog).getByRole("radio", { name: "Full control" })).toHaveAccessibleDescription(line);
+  });
+
+  it("warns of nothing when only deletions are allowed and they ask", async () => {
+    const { user } = show("/assistants", assistants());
+    const dialog = await keyForm(user);
+    await user.selectOptions(within(dialog).getByRole("combobox", { name: "Destroy" }), "allowed");
+    await user.click(within(dialog).getByRole("radio", { name: "Ask me" }));
+    expect(dialog).not.toHaveTextContent("We strongly recommend");
+  });
+
+  it.each([
     ["Care", 0],
     ["Destroy", 1],
   ])("asks about a loss once %s is allowed, this many times: %i", async (category, asked) => {
@@ -455,6 +492,79 @@ describe("the list of assistants", () => {
     await waitFor(() => expect(sent(calls)).toStrictEqual([{ switches: {}, loss: "ask" }]));
   });
 
+  it("asks when a loss runs for a change that can lose something", async () => {
+    const rollOut = { name: "roll_out_template", title: "Roll out template", switch: true, canLose: true };
+    const held: Grant = { ...grant, loss: "now", switches: { ...grant.switches, roll_out_template: "allowed" } };
+    const { user } = show("/assistants", {
+      ...withGrant(held),
+      "GET /api/assistants/actions": {
+        body: { ...actions, categories: [...actions.categories, { name: "Platform", actions: [rollOut] }] },
+      },
+    });
+    const dialog = await change(user);
+    expect(within(dialog).getByRole("radio", { name: "At once" })).toBeChecked();
+  });
+
+  it("keeps saved rights when the end date is refused, and sends only the date again", async () => {
+    let held: Grant = grant;
+    const ends = vi
+      .fn<() => { status?: number; body: unknown }>()
+      .mockReturnValueOnce({ status: 409, body: { error: "not now" } })
+      .mockReturnValue({ body: {} });
+    const { user, calls } = show("/assistants", {
+      ...assistants(),
+      "GET /api/assistants": () => ({ body: { ...listing, grants: [held] } }),
+      "PUT /api/assistants/g1/switches": () => {
+        held = { ...held, switches: { ...held.switches, get_kubeconfig: "on" } };
+        return { body: { grant: held } };
+      },
+      "PUT /api/assistants/g1/ends": ends,
+    });
+    const dialog = await change(user);
+    await user.selectOptions(within(dialog).getByRole("combobox", { name: "Secrets" }), "on");
+    await user.click(within(dialog).getByRole("radio", { name: "No end date" }));
+    await user.click(button(dialog, "Save"));
+    await expect(within(dialog).findByRole("alert")).resolves.toHaveTextContent("Not now");
+    await user.click(button(dialog, "Save"));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(sent(calls)).toHaveLength(1);
+    await expect(screen.findByRole("row", { name: /laptop.*Secrets on/u })).resolves.toBeInTheDocument();
+  });
+
+  it("says why a start failed until the next action, in a region already there", async () => {
+    const { user } = show("/assistants", {
+      ...assistants({ grants: [{ ...grant, stopped: true }] }),
+      "PUT /api/assistants/g1/stopped": { status: 409, body: { error: "not now" } },
+    });
+    const start = await screen.findByRole("button", { name: "Start laptop" });
+    const region = document.querySelector("output");
+    expect(region).toBeEmptyDOMElement();
+    await user.click(start);
+    await waitFor(() => expect(region).toHaveTextContent("not now"));
+    await user.click(screen.getByRole("button", { name: "Change laptop" }));
+    expect(region).toBeEmptyDOMElement();
+  });
+
+  it("keeps the focus on a control after the first key", async () => {
+    let grants: Grant[] = [];
+    const { user } = show("/assistants", {
+      ...assistants(),
+      "GET /api/assistants": () => ({ body: { ...listing, grants } }),
+      "POST /api/assistants": () => {
+        grants = [grant];
+        return { body: { grant, key: "khk_new" } };
+      },
+    });
+    const dialog = await keyForm(user);
+    await fill(user, dialog, /^Ask me first/u);
+    await user.click(button(dialog, "Create key"));
+    await expect(within(dialog).findByText("khk_new")).resolves.toBeInTheDocument();
+    await expect(screen.findByRole("row", { name: /laptop/u })).resolves.toBeInTheDocument();
+    await user.click(button(dialog, "Copy key"));
+    await user.click(button(dialog, "Done"));
+    await waitFor(() => expect(screen.getByRole("button", { name: "New API key…" })).toHaveFocus());
+  });
+
   it("reads a switch the grant does not hold as off", async () => {
     const switches = Object.fromEntries(Object.entries(grant.switches).filter(([n]) => n !== "get_kubeconfig"));
     show("/assistants", withGrant({ ...grant, switches }));
@@ -549,6 +659,7 @@ describe("the consent page", () => {
     await user.click(screen.getByRole("radio", { name: "Full control" }));
     expect(screen.getByRole("button", { name: "Connect with full control" })).toBeInTheDocument();
     await user.click(screen.getByRole("radio", { name: "Ask me" }));
+    expect(screen.getByRole("button", { name: "Connect" })).toBeInTheDocument();
     await user.click(screen.getByRole("radio", { name: "On a date" }));
     const chosen = "2099-01-31";
     fireEvent.change(screen.getByLabelText("End date"), {
@@ -560,6 +671,24 @@ describe("the consent page", () => {
     expect(screen.getByRole("radio", { name: "Full control" })).toBeChecked();
     expect(screen.getByRole("radio", { name: "Ask me" })).toBeChecked();
     expect(screen.getByLabelText("End date")).toHaveValue(chosen);
+  });
+
+  it("opens the fold on a restored past end date and connects nothing", async () => {
+    sessionStorage.setItem("kubehenge.consent.r1", JSON.stringify({ day: "2000-01-01" }));
+    show("/assistants/consent?request=r1", consent());
+    await expect(screen.findByText("Today or later")).resolves.toBeVisible();
+    expect(screen.getByRole("button", { name: "Connect" })).toHaveAttribute("aria-disabled", "true");
+  });
+
+  it("says a day is missing, also after a reload", async () => {
+    const { user } = show("/assistants/consent?request=r1", consent());
+    await user.click(await screen.findByRole("radio", { name: "On a date" }));
+    expect(screen.getByText("Choose a day")).toBeVisible();
+    cleanup();
+    render(<App />);
+    await expect(screen.findByText("Choose a day")).resolves.toBeVisible();
+    expect(screen.getByRole("radio", { name: "On a date" })).toBeChecked();
+    expect(screen.getByLabelText("End date")).toHaveValue("");
   });
 
   it("signs back in to an assistant with no choices to make", async () => {

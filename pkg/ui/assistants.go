@@ -683,6 +683,12 @@ type assistantAction struct {
 	Title  string `json:"title"`
 	Switch bool   `json:"switch"`
 	Loses  bool   `json:"loses,omitempty"`
+	// CanLose marks an action whose preview may report a loss.
+	CanLose bool `json:"canLose,omitempty"`
+}
+
+func canLose(a *assist.Action) bool {
+	return a.Effect == assist.Loses || a.Name == "roll_out_template" || a.Name == "change_management_cluster"
 }
 
 type assistantCategory struct {
@@ -698,7 +704,7 @@ func assistantActions(w http.ResponseWriter, _ *http.Request, _ user) {
 		for _, a := range assist.Actions {
 			if a.Category == c {
 				categories[i].Actions = append(categories[i].Actions, assistantAction{
-					Name: a.Name, Title: a.Title, Switch: a.Switch, Loses: a.Effect == assist.Loses,
+					Name: a.Name, Title: a.Title, Switch: a.Switch, Loses: a.Effect == assist.Loses, CanLose: canLose(&a),
 				})
 			}
 		}

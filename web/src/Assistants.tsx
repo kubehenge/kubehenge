@@ -114,7 +114,15 @@ export function Assistants(): JSX.Element {
     reload();
   };
   return (
-    <section className="page" data-demo-on>
+    <section
+      className="page"
+      data-demo-on
+      onClickCapture={(e) => {
+        if (e.target instanceof Element && e.target.closest("button, input") !== null) {
+          setNote(undefined);
+        }
+      }}
+    >
       <div className="page-head">
         <div className="page-title">
           <h2>Assistants</h2>
@@ -130,7 +138,7 @@ export function Assistants(): JSX.Element {
               return (
                 <>
                   <Notices list={list} restored={restored} />
-                  {note !== undefined && <output className="muted">{note}</output>}
+                  <output className="muted">{note}</output>
                   {empty ? (
                     <p className="muted">No assistants yet</p>
                   ) : (
@@ -196,7 +204,11 @@ export function Assistants(): JSX.Element {
                     <NewKeyDialog
                       list={list}
                       actions={actions}
-                      onMade={reload}
+                      onMade={() => {
+                        // The button that opened the dialog stays, to take the focus back.
+                        setConnecting(true);
+                        reload();
+                      }}
                       onClose={() => {
                         setKeying(false);
                         reload();
@@ -209,9 +221,12 @@ export function Assistants(): JSX.Element {
                       actions={actions}
                       forbidAllowed={list.forbidAllowed}
                       onClose={() => setChanging(undefined)}
-                      onSaved={(raised) => {
-                        setChanging(undefined);
+                      onRights={(raised) => {
                         setNote(raised ? "Reconnect the client to see new switches." : undefined);
+                        reload();
+                      }}
+                      onSaved={() => {
+                        setChanging(undefined);
                         reload();
                       }}
                       onKey={() => {
@@ -566,9 +581,16 @@ function NewKeyDialog({
           <Field label="Name">
             {(id) => <input id={id} value={name} autoComplete="off" onChange={(e) => setName(e.target.value)} />}
           </Field>
-          <Access actions={actions} value={switches} forbidAllowed={list.forbidAllowed} folded onChange={setSwitches} />
+          <Access
+            actions={actions}
+            value={switches}
+            forbidAllowed={list.forbidAllowed}
+            loss={loss}
+            folded
+            onChange={setSwitches}
+          />
           {losesAllowed(actions, switches) && <LossChoice value={loss} onChange={setLoss} />}
-          {fullControlWarning(actions, switches)}
+          {fullControlWarning(actions, { value: switches, loss })}
           {end.field}
         </>
       ) : (
@@ -603,6 +625,7 @@ function ChangeDialog({
   actions,
   forbidAllowed,
   onClose,
+  onRights,
   onSaved,
   onKey,
   onRemove,
@@ -611,21 +634,22 @@ function ChangeDialog({
   actions: AssistantActions;
   forbidAllowed: boolean;
   onClose: () => void;
-  onSaved: (raised: boolean) => void;
+  onRights: (raised: boolean) => void;
+  onSaved: () => void;
   onKey: () => void;
   onRemove: () => void;
 }): JSX.Element {
-  // oxlint-disable-next-line react/hook-use-state -- read once as the dialog opens, and never set
-  const [before] = useState(() => grant.switches);
+  const [before, setBefore] = useState(() => grant.switches);
+  const [savedLoss, setSavedLoss] = useState<Loss>(grant.loss ?? "wait");
   const [switches, setSwitches] = useState<Switches>(before);
-  const [loss, setLoss] = useState<Loss>(grant.loss ?? "wait");
+  const [loss, setLoss] = useState<Loss>(savedLoss);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const saved = grant.ends === undefined ? "" : dayOf(new Date(grant.ends));
   const end = useEndDate(saved);
   const changed = Object.entries(switches).filter(([n, s]) => s !== (before[n] ?? "off"));
   const asksLoss = losesAllowed(actions, switches);
-  const newLoss = !asksLoss || loss === (grant.loss ?? "wait") ? undefined : loss;
+  const newLoss = !asksLoss || loss === savedLoss ? undefined : loss;
   const rights = changed.length > 0 || newLoss !== undefined;
   const dates = end.day !== saved;
   const unchanged = !rights && !dates;
@@ -635,12 +659,15 @@ function ChangeDialog({
     try {
       if (rights) {
         await saveSwitches(grant.id, Object.fromEntries(changed), newLoss);
+        setBefore(switches);
+        setSavedLoss(newLoss ?? savedLoss);
+        // A client lists its tools when it connects, so one switched on shows only after that.
+        onRights(changed.some(([n, s]) => s !== "off" && (before[n] ?? "off") === "off"));
       }
       if (dates) {
         await setEnds(grant.id, end.ends);
       }
-      // A client lists its tools when it connects, so one switched on shows only after that.
-      onSaved(changed.some(([n, s]) => s !== "off" && (before[n] ?? "off") === "off"));
+      onSaved();
     } catch (err) {
       setError(errorMessage(err));
       setBusy(false);
@@ -677,9 +704,9 @@ function ChangeDialog({
           Remove…
         </button>
       </div>
-      <Access actions={actions} value={switches} forbidAllowed={forbidAllowed} onChange={setSwitches} />
+      <Access actions={actions} value={switches} forbidAllowed={forbidAllowed} loss={loss} onChange={setSwitches} />
       {asksLoss && <LossChoice value={loss} onChange={setLoss} />}
-      {fullControlWarning(actions, switches, before)}
+      {fullControlWarning(actions, { value: switches, loss, before })}
       <ErrorBox message={error} />
     </Dialog>
   );
