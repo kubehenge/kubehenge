@@ -344,6 +344,9 @@ func newGitOpsWorkload(t *testing.T) *gitOpsWorkload {
 		if _, ok := obj.(*corev1.Secret); ok {
 			return corev1.SchemeGroupVersion.WithKind(secretKind)
 		}
+		if _, ok := obj.(*corev1.ConfigMap); ok {
+			return corev1.SchemeGroupVersion.WithKind("ConfigMap")
+		}
 		return obj.GetObjectKind().GroupVersionKind()
 	}
 	w.WithWatch = interceptor.NewClient(fake.NewClientBuilder().WithScheme(remoteScheme).Build(), interceptor.Funcs{
@@ -543,6 +546,23 @@ const (
 	testRepository = `{"url":"ssh://git@git.example.org/a/b.git","revision":"main","path":"clusters/web"}`
 	testKnownHosts = `"knownHosts":"git.example.org ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl\n"`
 )
+
+// The chart's values may wait for the upgrade window, a host's trusted key may not.
+func TestArgoCDTrustsTheHostsKeyWithoutANewChartRelease(t *testing.T) {
+	t.Parallel()
+	h := newGitOpsHarness(t, `{"enabled":true,"engine":"argocd","auth":"deployKey",`+testKnownHosts+`,"repository":`+testRepository+`}`)
+	h.workload.install()
+	h.workload.put(&unstructured.Unstructured{Object: map[string]any{
+		"apiVersion": "v1", "kind": "ConfigMap",
+		"metadata": map[string]any{"name": "argocd-ssh-known-hosts-cm", "namespace": argoCDNamespace},
+		"data":     map[string]any{"ssh_known_hosts": "github.com ssh-rsa X\ngit.example.org ssh-rsa OLD\n"},
+	}})
+	h.run()
+	got := h.workload.object("ConfigMap", argoCDNamespace, "argocd-ssh-known-hosts-cm")
+	if hosts := lookup[string](t, got.Object, "data", "ssh_known_hosts"); hosts != "github.com ssh-rsa X\ngit.example.org ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl\n" {
+		t.Errorf("Argo CD trusts %q", hosts)
+	}
+}
 
 func TestReconcileBootstrapsFluxThenSwitchesToArgoCD(t *testing.T) {
 	t.Parallel()

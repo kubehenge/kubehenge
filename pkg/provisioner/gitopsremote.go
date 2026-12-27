@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"maps"
+	"slices"
+	"strings"
 
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -204,6 +206,11 @@ func (r *Reconciler) bootstrapGitOps(ctx context.Context, cluster *clusterv1.Clu
 	if waits, err := writeGitOpsSecrets(ctx, c, g, keep); err != nil || waits {
 		return waits, err
 	}
+	if g.engine() == argoCD && state.knownHosts != "" {
+		if waits, err := trustInArgoCD(ctx, c, state.knownHosts); err != nil || waits {
+			return waits, err
+		}
+	}
 	if g.engine() == flux {
 		if waits, err := applyInWorkload(ctx, c, solverPolicy()); err != nil || waits {
 			return waits, err
@@ -266,6 +273,37 @@ func writeGitOpsSecrets(ctx context.Context, c client.Client, g *GitOps, keep ma
 		}
 	}
 	return false, nil
+}
+
+// trustInArgoCD writes the repository host's keys into Argo CD's known hosts where one is missing,
+// in place of that host's others. The chart writes them only with its values, whose next change may
+// be held back for the cluster's upgrade window.
+func trustInArgoCD(ctx context.Context, c client.Client, knownHosts string) (bool, error) {
+	const name, key = "argocd-ssh-known-hosts-cm", "ssh_known_hosts"
+	cm := &corev1.ConfigMap{}
+	if err := c.Get(ctx, client.ObjectKey{Namespace: argoCDNamespace, Name: name}, cm); err != nil {
+		if apierrors.IsNotFound(err) || meta.IsNoMatchError(err) {
+			return false, nil
+		}
+		return false, fmt.Errorf("reading Argo CD's known hosts: %w", err)
+	}
+	have := strings.Split(strings.TrimRight(cm.Data[key], "\n"), "\n")
+	want := strings.Split(strings.TrimRight(knownHosts, "\n"), "\n")
+	if !slices.ContainsFunc(want, func(line string) bool { return !slices.Contains(have, line) }) {
+		return false, nil
+	}
+	host := func(line string) string {
+		h, _, _ := strings.Cut(line, " ")
+		return h
+	}
+	have = slices.DeleteFunc(have, func(line string) bool {
+		return slices.ContainsFunc(want, func(w string) bool { return host(w) == host(line) })
+	})
+	return applyInWorkload(ctx, c, &unstructured.Unstructured{Object: map[string]any{
+		apiVersionKey: "v1", "kind": "ConfigMap",
+		"metadata": map[string]any{"name": name, "namespace": argoCDNamespace},
+		"data":     map[string]any{key: strings.Join(append(have, want...), "\n") + "\n"},
+	}})
 }
 
 // applyInWorkload applies o to the workload cluster, and reports whether it waits for its namespace
