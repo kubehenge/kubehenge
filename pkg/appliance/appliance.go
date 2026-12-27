@@ -89,7 +89,7 @@ type Appliance struct {
 	OpenStore provisioner.OpenStore
 	// TargetKey reads a backup target's key and when it was stored, ErrNoTargetKey when it has
 	// none. Nil has none.
-	TargetKey func(ctx context.Context, target string) (id, secret string, at time.Time, err error)
+	TargetKey func(ctx context.Context, target string) (StoredTargetKey, error)
 	// SiteChains reads the chains hosts present, for checking the Site CA against them. Nil checks
 	// nothing, and the bundle is the Site CA as pasted.
 	SiteChains SiteChains

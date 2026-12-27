@@ -447,7 +447,7 @@ function KeyFields({
   onSecret: (v: string) => void;
   onTouch: (k: string) => () => void;
 }): JSX.Element {
-  const useTarget = offersTarget && (
+  const useTarget = (
     <button type="button" onClick={() => onOwn(false)}>
       Use target's key
     </button>
@@ -461,7 +461,7 @@ function KeyFields({
             <button type="button" onClick={() => onOwn(true)}>
               {taken === "target" ? "Use own key" : "Replace"}
             </button>
-            {taken === "stored" && useTarget}
+            {taken === "stored" && offersTarget && useTarget}
           </span>
         )}
       </Field>
@@ -494,9 +494,61 @@ function KeyFields({
           />
         )}
       </Field>
-      {useTarget && <div className="actions">{useTarget}</div>}
+      {offersTarget && <div className="actions">{useTarget}</div>}
     </>
   );
+}
+
+interface KeyChoice {
+  taken: "target" | "stored" | undefined;
+  stored: boolean;
+  offersTarget: boolean;
+  own: boolean;
+  /** Whether a key is there, so none has to be typed. */
+  keep: boolean;
+  accessKeyID: string;
+  secretAccessKey: string;
+  setAccessKeyID: (v: string) => void;
+  setSecretAccessKey: (v: string) => void;
+  choose: (own: boolean) => void;
+  sent: { accessKeyID: string; secretAccessKey: string; useTargetKey: boolean };
+}
+
+// useKeyChoice is which key the backups take: a typed one, the stored one or the target's.
+function useKeyChoice(b: Backups, target: string): KeyChoice {
+  const [accessKeyID, setAccessKeyID] = useState("");
+  const [secretAccessKey, setSecretAccessKey] = useState("");
+  // Whether the person asked for a key of the backups' own, or for the target's.
+  const [own, setOwn] = useState<boolean>();
+  const offersTarget = (b.targetKeys ?? []).includes(target);
+  const ownStored = b.keysStored && b.followsTarget !== true;
+  const followed = b.followsTarget === true && target === b.settings?.target;
+  const takesTarget = own === false || (!ownStored && (offersTarget || followed));
+  let taken: KeyChoice["taken"] = ownStored ? "stored" : undefined;
+  if (takesTarget) {
+    taken = "target";
+  }
+  const typed = own !== false && (accessKeyID !== "" || secretAccessKey !== "");
+  return {
+    taken,
+    stored: ownStored,
+    offersTarget,
+    own: own === true,
+    keep: taken !== undefined && own !== true && !typed,
+    accessKeyID,
+    secretAccessKey,
+    setAccessKeyID,
+    setSecretAccessKey,
+    choose: (v) => {
+      setOwn(v);
+      setAccessKeyID("");
+      setSecretAccessKey("");
+    },
+    sent:
+      own === false
+        ? { accessKeyID: "", secretAccessKey: "", useTargetKey: true }
+        : { accessKeyID, secretAccessKey, useTargetKey: false },
+  };
 }
 
 function SetUpDialog({
@@ -512,23 +564,14 @@ function SetUpDialog({
   const [target, setTarget] = useState(s?.target ?? (b.targets.length === 1 ? (b.targets[0] ?? "") : ""));
   const [everyHours, setEveryHours] = useState(s?.everyHours ?? defaults.everyHours);
   const [keep, setKeep] = useState(s?.keep ?? defaults.keep);
-  const [accessKeyID, setAccessKeyID] = useState("");
-  const [secretAccessKey, setSecretAccessKey] = useState("");
+  const key = useKeyChoice(b, target);
+  const { accessKeyID, secretAccessKey } = key;
   const [passphrase, setPassphrase] = useState("");
   const [recipients, setRecipients] = useState(recipientText(s));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const ask = useStatePassphrase();
-  // Whether the person asked for a key of the backups' own, or for the target's.
-  const [own, setOwn] = useState<boolean>();
-  const offersTarget = (b.targetKeys ?? []).includes(target);
-  const ownStored = b.keysStored && b.followsTarget !== true;
-  const followed = b.followsTarget === true && target === s?.target;
-  const takesTarget = own === false || (!ownStored && (offersTarget || followed));
-  const taken = takesTarget ? "target" : ownStored ? "stored" : undefined;
-  const typed = own !== false && (accessKeyID !== "" || secretAccessKey !== "");
-  const keepKeys = taken !== undefined && own !== true && !typed;
-  const errors = entryErrors({ everyHours, keep, accessKeyID, secretAccessKey, passphrase }, keepKeys);
+  const errors = entryErrors({ everyHours, keep, accessKeyID, secretAccessKey, passphrase }, key.keep);
   // An empty field says nothing until it has been left, as the passphrase dialog does.
   const [touched, setTouched] = useState<ReadonlySet<string>>(new Set());
   const touch = (k: string) => (): void => setTouched((t) => new Set([...t, k]));
@@ -546,9 +589,7 @@ function SetUpDialog({
         target,
         everyHours,
         keep,
-        accessKeyID: own === false ? "" : accessKeyID,
-        secretAccessKey: own === false ? "" : secretAccessKey,
-        useTargetKey: own === false,
+        ...key.sent,
         passphrase,
         specRecipients: recipientLines(recipients),
       });
@@ -604,20 +645,16 @@ function SetUpDialog({
         )}
       </Field>
       <KeyFields
-        taken={taken}
-        stored={ownStored}
-        offersTarget={offersTarget}
-        own={own === true}
-        onOwn={(v) => {
-          setOwn(v);
-          setAccessKeyID("");
-          setSecretAccessKey("");
-        }}
+        taken={key.taken}
+        stored={key.stored}
+        offersTarget={key.offersTarget}
+        own={key.own}
+        onOwn={key.choose}
         accessKeyID={accessKeyID}
         secretAccessKey={secretAccessKey}
         errors={{ keyID: shown("keyID"), secret: shown("secret") }}
-        onID={setAccessKeyID}
-        onSecret={setSecretAccessKey}
+        onID={key.setAccessKeyID}
+        onSecret={key.setSecretAccessKey}
         onTouch={touch}
       />
       {ask && (

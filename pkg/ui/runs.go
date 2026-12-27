@@ -48,7 +48,7 @@ const (
 	runApplianceUpdate = "appliance-upgrade"
 	runEtcdSnapshot    = "etcd-snapshot"
 	runEtcdRestore     = "etcd-restore"
-	runBackup          = "backup"
+	runBackup          = backupPurpose
 	runRestore         = "restore"
 )
 

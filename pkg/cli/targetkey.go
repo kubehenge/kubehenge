@@ -33,7 +33,7 @@ take it where they have none of their own, and so do clusters that record backup
 				return err
 			}
 			return o.signedIn(cmd, func(ctx context.Context, s *applianceSession) error {
-				raw, err := s.call(ctx, http.MethodPut, targetKeyPath(args[0]), map[string]any{"values": values}, nil)
+				raw, err := s.call(ctx, http.MethodPut, targetKeyPath(args[0]), map[string]any{valuesField: values}, nil)
 				if err != nil {
 					return err
 				}

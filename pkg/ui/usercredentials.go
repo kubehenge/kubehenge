@@ -25,6 +25,9 @@ import (
 // provider's key file.
 const maxCredentialValue = 16 << 10
 
+// backupPurpose is the credential of a store backups go to.
+const backupPurpose = "backup"
+
 // credentialView tells what is known of a stored credential, never its values: the API takes them
 // and gives none back.
 type credentialView struct {
@@ -277,7 +280,7 @@ func (s *Server) storeCredential(w http.ResponseWriter, r *http.Request, u user,
 		if err := noteCredentialStored(ctx, u.kube, t.cluster, t.key.Name); err != nil {
 			s.Log.WarnContext(ctx, "a credential stored again is still noted as removed", "credential", t.describe(), "error", err)
 		}
-		if t.purpose.Name == "backup" {
+		if t.purpose.Name == backupPurpose {
 			if err := useOwnKey(ctx, u.kube, t.cluster); err != nil {
 				s.kubeError(w, r, err)
 				return

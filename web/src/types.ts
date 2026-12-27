@@ -1509,7 +1509,7 @@ export interface TargetKeyState {
 }
 
 /** The keys a save of the settings stores, by target, null removing one. */
-export type TargetKeyChanges = Record<string, Record<string, string> | null>;
+export type TargetKeyChanges = Record<string, { accessKeyID: string; secretAccessKey: string } | null>;
 
 export interface SetupStatus {
   targetKeys?: Record<string, TargetKeyState>;

@@ -21,14 +21,14 @@ const BackupTargetLabel = "kubehenge.dev/backup-target"
 func TargetKeySecretName(target string) string { return "kubehenge-backup-target-" + target }
 
 // TargetKeyHandedAnnotation on a Cluster is the version of the target's key last put into it.
-const TargetKeyHandedAnnotation = "kubehenge.dev/target-key-handed" //nolint:gosec // an annotation's name
+const TargetKeyHandedAnnotation = "kubehenge.dev/target-key-handed"
 
 // credentialVersion is where a read credential carries its Secret's version, which no key is named.
 const credentialVersion = "resourceVersion"
 
-func (r *Reconciler) noteTargetKey(ctx context.Context, cluster *clusterv1.Cluster, shared bool, creds map[string][]byte) error {
+func (r *Reconciler) noteTargetKey(ctx context.Context, cluster *clusterv1.Cluster, b *Backups, creds map[string][]byte) error {
 	version := string(creds[credentialVersion])
-	if !shared || version == "" || cluster.Annotations[TargetKeyHandedAnnotation] == version {
+	if !b.SharedCredential || version == "" || cluster.Annotations[TargetKeyHandedAnnotation] == version {
 		return nil
 	}
 	marked := cluster.DeepCopy()

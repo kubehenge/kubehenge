@@ -285,7 +285,7 @@ func TestHandedCredential(t *testing.T) {
 	} {
 		r, _ := newReconciler(t, &fakeCloud{}, tc.objs...)
 		r.CredentialNamespace = "kubehenge-system"
-		data, missing, err := r.handedCredential(context.Background(), backupsCluster(`{"enabled":true}`), tc.shared, "store")
+		data, missing, err := r.handedCredential(context.Background(), backupsCluster(`{"enabled":true}`), &Backups{SharedCredential: tc.shared}, "store")
 		if err != nil {
 			t.Fatalf("%s: %v", tc.name, err)
 		}
@@ -300,11 +300,11 @@ func TestTheHandedKeyIsRecordedOnTheCluster(t *testing.T) {
 	c := backupsCluster(`{"enabled":true,"target":"store","sharedCredential":true}`)
 	r, kube := newReconciler(t, &fakeCloud{}, c, targetKeys())
 	r.CredentialNamespace = "kubehenge-system"
-	creds, _, err := r.handedCredential(context.Background(), c, true, "store")
+	creds, _, err := r.handedCredential(context.Background(), c, &Backups{SharedCredential: true}, "store")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := r.noteTargetKey(context.Background(), c, true, creds); err != nil {
+	if err := r.noteTargetKey(context.Background(), c, &Backups{SharedCredential: true}, creds); err != nil {
 		t.Fatal(err)
 	}
 	if err := kube.Get(context.Background(), client.ObjectKeyFromObject(c), c); err != nil {

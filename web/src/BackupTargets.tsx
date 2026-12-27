@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type JSX, type KeyboardEvent } from "react";
 
 import { GateButton } from "./blocked";
-import type { BackupTarget, TargetKeyState } from "./types";
+import type { BackupTarget, TargetKeyChanges, TargetKeyState } from "./types";
 import { Field, filled, revealed, sentence } from "./ui";
 
 export const maxTargets = 16;
@@ -117,13 +117,13 @@ const blank = (): BackupTarget => ({ name: "", bucket: "" });
 /** The stored keys of the targets and the changes to them that are not saved yet. */
 export interface TargetKeys {
   state: Record<string, TargetKeyState>;
-  pending: Record<string, Record<string, string> | null>;
+  pending: TargetKeyChanges;
   /** change takes a key typed or removed on a target, with the list as it then is. */
-  change: (name: string, values: Record<string, string> | null, targets: BackupTarget[]) => void;
+  change: (name: string, values: TargetKeyChanges[string], targets: BackupTarget[]) => void;
 }
 
 // The key typed into the form: null removes the stored one, undefined leaves it.
-type KeyDraft = { accessKeyID: string; secretAccessKey: string } | null | undefined;
+type KeyDraft = TargetKeyChanges[string] | undefined;
 
 const halfTyped = (k: KeyDraft): boolean =>
   k !== undefined && k !== null && (k.accessKeyID === "") !== (k.secretAccessKey === "");
@@ -203,6 +203,55 @@ function KeyInputs({
   );
 }
 
+function TargetList({
+  targets,
+  usedBy,
+  keys,
+  onEdit,
+  onDelete,
+}: {
+  targets: BackupTarget[];
+  usedBy: Record<string, string[]> | undefined;
+  keys: TargetKeys | undefined;
+  onEdit: (target: BackupTarget) => void;
+  onDelete: (name: string) => void;
+}): JSX.Element | null {
+  if (targets.length === 0) {
+    return null;
+  }
+  return (
+    <ul className="target-list">
+      {targets.map((target) => {
+        const users = usedBy?.[target.name]?.join(", ");
+        return (
+          <li key={target.name}>
+            <span>
+              {targetSummary(target)}
+              {users !== undefined && <span className="muted"> Used by {users}</span>}
+              {keys !== undefined && (
+                <>
+                  <br />
+                  <span className="muted">{keyText(keys, target.name)}</span>
+                </>
+              )}
+            </span>
+            <button type="button" onClick={() => onEdit(target)}>
+              Edit {target.name}
+            </button>
+            <GateButton
+              quiet
+              reason={users === undefined ? undefined : `Used by ${users}`}
+              onClick={() => onDelete(target.name)}
+            >
+              Delete {target.name}
+            </GateButton>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
 /**
  * BackupTargets edits the list of S3 stores clusters back up to. It starts from initial. The list
  * holds complete targets only: a new one is typed into a draft that joins the list once nothing in
@@ -241,7 +290,7 @@ export function BackupTargets({
   };
   const open = (target: BackupTarget, name?: string) => {
     setEdited(new Set());
-    setKey(name === undefined ? undefined : (keys?.pending[name] as KeyDraft));
+    setKey(name === undefined ? undefined : keys?.pending[name]);
     setEditing(name);
     setDraft(target);
     onForm?.(true);
@@ -286,42 +335,18 @@ export function BackupTargets({
   return (
     <div className="providers">
       {targets.length === 0 && draft === undefined && <p className="muted">No backup targets</p>}
-      {targets.length > 0 && (
-        <ul className="target-list">
-          {targets.map((target) => {
-            const users = usedBy?.[target.name]?.join(", ");
-            return (
-              <li key={target.name}>
-                <span>
-                  {targetSummary(target)}
-                  {users !== undefined && <span className="muted"> Used by {users}</span>}
-                  {keys !== undefined && (
-                    <>
-                      <br />
-                      <span className="muted">{keyText(keys, target.name)}</span>
-                    </>
-                  )}
-                </span>
-                <button type="button" onClick={() => open(target, target.name)}>
-                  Edit {target.name}
-                </button>
-                <GateButton
-                  quiet
-                  reason={users === undefined ? undefined : `Used by ${users}`}
-                  onClick={() => {
-                    change(targets.filter((t) => t.name !== target.name));
-                    if (editing === target.name) {
-                      close();
-                    }
-                  }}
-                >
-                  Delete {target.name}
-                </GateButton>
-              </li>
-            );
-          })}
-        </ul>
-      )}
+      <TargetList
+        targets={targets}
+        usedBy={usedBy}
+        keys={keys}
+        onEdit={(target) => open(target, target.name)}
+        onDelete={(name) => {
+          change(targets.filter((t) => t.name !== name));
+          if (editing === name) {
+            close();
+          }
+        }}
+      />
       {draft !== undefined && (
         <fieldset ref={revealed} className="group">
           <legend>{editing === undefined ? "New backup target" : `Edit ${editing}`}</legend>

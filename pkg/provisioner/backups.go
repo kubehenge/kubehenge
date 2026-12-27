@@ -646,11 +646,11 @@ func backupCredential(ctx context.Context, c client.Reader, keys string, cluster
 	return creds, missing, err
 }
 
-// handedCredential finds the store's keys that go into the cluster: its own, or with shared the
-// target's. The message says what is missing, or is empty.
-func (r *Reconciler) handedCredential(ctx context.Context, cluster *clusterv1.Cluster, shared bool, target string) (map[string][]byte, string, error) {
+// handedCredential finds the store's keys that go into the cluster: its own, or with
+// sharedCredential the target's. The message says what is missing, or is empty.
+func (r *Reconciler) handedCredential(ctx context.Context, cluster *clusterv1.Cluster, b *Backups, target string) (map[string][]byte, string, error) {
 	namespace, name, none := cluster.Namespace, ClusterBackupCredentialName(cluster.Name), noClusterBackupCredential
-	if shared {
+	if b.SharedCredential {
 		namespace, name, none = r.CredentialNamespace, TargetKeySecretName(target), fmt.Sprintf(noTargetKey, target)
 	}
 	creds, missing, err := readBackupCredential(ctx, r.Client, namespace, name)
@@ -677,7 +677,6 @@ func readBackupCredential(ctx context.Context, c client.Reader, namespace, name 
 	return s.Data, "", nil
 }
 
-//nolint:gosec // messages, not credentials
 const (
 	noBackupCredential        = "backup target %s has no key: set one on the target, or one for the cluster"
 	noTargetKey               = "backup target %s has no key: set one on the target"
@@ -716,7 +715,7 @@ func (r *Reconciler) backupsWait(ctx context.Context, cluster *clusterv1.Cluster
 		r.Remotes.forget(cluster)
 		return "", err
 	}
-	return "", r.noteTargetKey(ctx, cluster, b.SharedCredential, creds)
+	return "", r.noteTargetKey(ctx, cluster, b, creds)
 }
 
 // veleroCredential finds the store's keys Kubehenge puts into the cluster for Velero, or none when
@@ -726,7 +725,7 @@ func (r *Reconciler) veleroCredential(ctx context.Context, cluster *clusterv1.Cl
 	if b.ExistingSecret != "" {
 		return nil, false, nil
 	}
-	creds, missing, err := r.handedCredential(ctx, cluster, b.SharedCredential, b.Target)
+	creds, missing, err := r.handedCredential(ctx, cluster, b, b.Target)
 	if err != nil {
 		return nil, false, err
 	}

@@ -258,10 +258,10 @@ function AccessKey({
     <fieldset className="group">
       <legend>{target === undefined ? "Access key" : `Access key for ${targetPlace(target)}`}</legend>
       {form.mayUseTargetKey &&
-        [true, false].map((target) => (
-          <label className="check" key={String(target)}>
-            <input type="radio" checked={takes === target} onChange={() => set("useTargetKey", target)} />{" "}
-            {target ? "Target's key" : "Own key"}
+        [true, false].map((theirs) => (
+          <label className="check" key={String(theirs)}>
+            <input type="radio" checked={takes === theirs} onChange={() => set("useTargetKey", theirs)} />{" "}
+            {theirs ? "Target's key" : "Own key"}
           </label>
         ))}
       {/* One line: what happens while no key exists, else where the key is limited to. */}

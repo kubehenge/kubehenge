@@ -701,6 +701,24 @@ function BackupsMaster({
   );
 }
 
+// useSharedKey is whether the cluster takes the target's access key, and whether one is there.
+function useSharedKey(current: BackupsValue, target: string, ownKeySet: boolean | undefined) {
+  const session = usePoll(api.session, pollIdle).data;
+  const [shared, setShared] = useState(current.sharedCredential === true);
+  const [typingOwn, setTypingOwn] = useState(false);
+  const targetKeys = session?.targetKeys;
+  return {
+    shared,
+    typingOwn,
+    mayShare: session?.canUseTargetKeys === true,
+    keySet: shared ? targetKeys && targetKeys[target] === true : ownKeySet,
+    share: (v: boolean): void => {
+      setShared(v);
+      setTypingOwn(!v);
+    },
+  };
+}
+
 function BackupsForm({
   cluster: c,
   zone,
@@ -723,9 +741,7 @@ function BackupsForm({
   // Whether the access key is stored, once read. Backups with no key would send nothing.
   const [keySet, setKeySet] = useState<boolean>();
   const fields = withTarget(typed, targets);
-  const session = usePoll(api.session, pollIdle).data;
-  const [shared, setShared] = useState(current.sharedCredential === true);
-  const [typingOwn, setTypingOwn] = useState(false);
+  const access = useSharedKey(current, fields.target, keySet);
   const kept = current.enabled ? current.target : undefined;
   // The etcd snapshots share the access key, so they share the store. A cluster already on two
   // targets is refused only once it changes one of them.
@@ -733,19 +749,14 @@ function BackupsForm({
   const snapshots = etcd["enabled"] === true && fields.target !== kept ? text(etcd["target"]) : undefined;
   const problems = enabled ? backupProblems(fields, targets, { kept, snapshots }) : {};
   const next: BackupsValue = enabled
-    ? backupsVariable(fields, current.existingSecret, shared)
+    ? backupsVariable(fields, current.existingSecret, access.shared)
     : { ...current, enabled: false };
   const before: BackupsValue = current.enabled
     ? backupsVariable(backupFieldsOf(current), current.existingSecret, current.sharedCredential)
     : current;
   const changed = JSON.stringify(next) !== JSON.stringify(before);
   const none = targets.length === 0 && !current.enabled;
-  const targetKeys = session?.targetKeys;
-  const gateReason = submitReason({
-    enabled,
-    stored: filled(current.existingSecret),
-    keySet: shared ? targetKeys && targetKeys[fields.target] === true : keySet,
-  });
+  const gateReason = submitReason({ enabled, stored: filled(current.existingSecret), keySet: access.keySet });
   return (
     <Dialog
       title={current.enabled ? "Edit backups" : "Set up backups"}
@@ -771,13 +782,10 @@ function BackupsForm({
           existingSecret={current.existingSecret}
           target={targets.find((t) => t.name === fields.target)}
           onRead={(read, set) => setKeySet(read ? set : undefined)}
-          shared={shared}
-          typing={typingOwn}
-          mayShare={session?.canUseTargetKeys === true}
-          onShared={(v) => {
-            setShared(v);
-            setTypingOwn(!v);
-          }}
+          shared={access.shared}
+          typing={access.typingOwn}
+          mayShare={access.mayShare}
+          onShared={access.share}
         />
       )}
       {enabled && <BackupFieldset value={fields} onChange={setTyped} targets={targets} problems={problems} />}

@@ -16,6 +16,18 @@ const without = (s: ManagementSettings, key: "backupTargets" | "clusterOIDC"): M
   return rest;
 };
 
+const listed = (list: BackupTarget[]): string => JSON.stringify(cleanTargets(list));
+
+// storeKey stores or removes a target's key, and names the target whose store refused it.
+async function storeKey(name: string, values: TargetKeyChanges[string]): Promise<string> {
+  if (values === null) {
+    await api.removeCredential("backup", undefined, name);
+    return "";
+  }
+  const stored = await api.storeCredential("backup", { values }, { target: name });
+  return stored.refused === true ? name : "";
+}
+
 // ListSection is one list of the management cluster's settings, edited where it is shown. A change
 // is an apply of the settings, so Apply waits for the reason that holds every apply.
 function ListSection({
@@ -103,26 +115,20 @@ export function BackupTargetsSection({
   const shown = saved !== undefined;
   useEffect(() => {
     if (shown && window.location.hash === `#${targetKeyAnchor}`) {
-      document.getElementById(targetKeyAnchor)?.scrollIntoView();
+      document.querySelector(`#${targetKeyAnchor}`)?.scrollIntoView();
     }
   }, [shown]);
   if (saved === undefined) {
     return null;
   }
   const cleaned = cleanTargets(targets);
-  const listed = (list: BackupTarget[]) => JSON.stringify(cleanTargets(list));
   // A key of a target that is saved as it stands needs no apply.
   const store = async (changes: TargetKeyChanges): Promise<void> => {
     setError(undefined);
     setRefused(undefined);
     try {
-      for (const [name, values] of Object.entries(changes)) {
-        if (values === null) {
-          await api.removeCredential("backup", undefined, name);
-        } else if ((await api.storeCredential("backup", { values }, undefined, name)).refused === true) {
-          setRefused(name);
-        }
-      }
+      const answers = await Promise.all(Object.entries(changes).map(async ([name, values]) => storeKey(name, values)));
+      setRefused(answers.find((name) => name !== ""));
       setPending({});
     } catch (err) {
       setError(errorMessage(err));
@@ -165,7 +171,11 @@ export function BackupTargetsSection({
         onForm={setEditing}
         onChange={setTargets}
       />
-      {refused !== undefined && <p role="status">Saved. The store refused the key for {refused}</p>}
+      {refused !== undefined && (
+        <p>
+          <output>Saved. The store refused the key for {refused}</output>
+        </p>
+      )}
       <ErrorBox message={error} />
     </ListSection>
   );

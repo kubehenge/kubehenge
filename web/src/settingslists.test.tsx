@@ -82,10 +82,9 @@ describe("backup targets section", () => {
     expect(store).toHaveBeenCalledWith(
       "backup",
       { values: { accessKeyID: "id", secretAccessKey: "secret" } },
-      undefined,
-      "offsite",
+      { target: "offsite" },
     );
-    expect(await screen.findByText("Saved. The store refused the key for offsite")).toBeVisible();
+    await expect(screen.findByText("Saved. The store refused the key for offsite")).resolves.toBeVisible();
     expect(screen.queryByRole("button", { name: "Apply" })).not.toBeInTheDocument();
   });
 

@@ -619,23 +619,8 @@ func (s *Server) setup(w http.ResponseWriter, r *http.Request, u user) {
 		return
 	}
 	dropped := s.droppedTargets(&req.Settings)
-	inUse, err := s.droppedInUse(r.Context(), dropped)
-	switch {
-	case err != nil:
-		s.kubeError(w, r, err)
+	if !s.targetsMayChange(w, r, u, dropped, req.TargetKeys, req.Settings.BackupTargets) {
 		return
-	case inUse != "":
-		writeError(w, http.StatusConflict, inUse)
-		return
-	}
-	if len(req.TargetKeys) > 0 {
-		if !s.require(w, r, u, "/", setupPrivileges...) {
-			return
-		}
-		if problem := req.TargetKeys.check(req.Settings.BackupTargets); problem != "" {
-			writeError(w, http.StatusUnprocessableEntity, problem)
-			return
-		}
 	}
 	findings, placed, err := s.setupPreflight(r.Context(), u, &req.Settings)
 	if err != nil {
@@ -679,6 +664,30 @@ func (s *Server) setup(w http.ResponseWriter, r *http.Request, u user) {
 	s.storeSetupKeys(r, u, req.TargetKeys)
 	s.Log.InfoContext(r.Context(), "management cluster apply started", "user", u.ticket.Username)
 	writeJSON(w, http.StatusAccepted, a.Current())
+}
+
+// targetsMayChange answers a save that drops a target in use, or comes with a key it may not store.
+func (s *Server) targetsMayChange(w http.ResponseWriter, r *http.Request, u user, dropped []string, keys setupKeys, targets []appliance.BackupTarget) bool {
+	inUse, err := s.droppedInUse(r.Context(), dropped)
+	switch {
+	case err != nil:
+		s.kubeError(w, r, err)
+		return false
+	case inUse != "":
+		writeError(w, http.StatusConflict, inUse)
+		return false
+	}
+	if len(keys) == 0 {
+		return true
+	}
+	if !s.require(w, r, u, "/", setupPrivileges...) {
+		return false
+	}
+	if problem := keys.check(targets); problem != "" {
+		writeError(w, http.StatusUnprocessableEntity, problem)
+		return false
+	}
+	return true
 }
 
 // setupRefusal is the answer to a save its checks refuse. MissingRoots are the roots the hosts

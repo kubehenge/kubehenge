@@ -12,19 +12,25 @@ import (
 // ErrNoTargetKey says that a backup target has no key stored.
 var ErrNoTargetKey = errors.New("the backup target has no key")
 
+// StoredTargetKey is a backup target's key and when it was stored.
+type StoredTargetKey struct {
+	ID, Secret string
+	At         time.Time
+}
+
 // targetKeys are the snapshots' keys as the target has them now.
 func (a *Appliance) targetKeys(ctx context.Context, target string) (*etcdBackupKeys, error) {
 	if a.TargetKey == nil {
 		return nil, ErrNoTargetKey
 	}
-	id, secret, at, err := a.TargetKey(ctx, target)
+	key, err := a.TargetKey(ctx, target)
 	if err != nil {
 		return nil, err
 	}
-	if id == "" || secret == "" {
+	if key.ID == "" || key.Secret == "" {
 		return nil, ErrNoTargetKey
 	}
-	return &etcdBackupKeys{AccessKeyID: id, SecretAccessKey: secret, FollowsTarget: true, SetAt: at}, nil
+	return &etcdBackupKeys{AccessKeyID: key.ID, SecretAccessKey: key.Secret, FollowsTarget: true, SetAt: key.At}, nil
 }
 
 // RefreshTargetKey takes a newer key of the backups' target into the appliance's copy, with which
@@ -35,11 +41,11 @@ func (a *Appliance) RefreshTargetKey(ctx context.Context) error {
 	defer a.keysMu.Unlock()
 	keys, err := readJSONFile[etcdBackupKeys](a.etcdBackupFile("keys.json"))
 	if err != nil || !keys.FollowsTarget {
-		return nil //nolint:nilerr // no copy, or one of its own: nothing to follow with
+		return nil
 	}
 	s, err := readJSONFile[EtcdBackupSettings](a.etcdBackupFile("settings.json"))
 	if err != nil {
-		return nil //nolint:nilerr // the backups are switched off
+		return nil
 	}
 	now, err := a.targetKeys(ctx, s.Target)
 	if errors.Is(err, ErrNoTargetKey) {
@@ -57,7 +63,7 @@ func (a *Appliance) RefreshTargetKey(ctx context.Context) error {
 
 // EtcdBackupKey tells whether the backups take the target's key, and whether that is the last
 // copy of it, the target's own not being readable.
-func (a *Appliance) EtcdBackupKey(ctx context.Context) (followsTarget, lastKey bool) {
+func (a *Appliance) EtcdBackupKey(ctx context.Context) (bool, bool) {
 	keys, err := readJSONFile[etcdBackupKeys](a.etcdBackupFile("keys.json"))
 	if err != nil || !keys.FollowsTarget {
 		return false, false

@@ -191,7 +191,7 @@ func checkTargetKeyRecorded(ctx context.Context, t *testing.T, c client.Client) 
 		t.Fatal(err)
 	}
 	r := &Reconciler{Client: c}
-	if err := r.noteTargetKey(ctx, cluster, true, map[string][]byte{credentialVersion: []byte("7")}); err != nil {
+	if err := r.noteTargetKey(ctx, cluster, &Backups{SharedCredential: true}, map[string][]byte{credentialVersion: []byte("7")}); err != nil {
 		t.Errorf("recording the key handed to a cluster: %v", err)
 	}
 	if err := deleteCluster(ctx, c, cluster); err != nil {

@@ -40,6 +40,7 @@ const freshCluster = {
     backups: {
       enabled: true,
       target: "offsite",
+      sharedCredential: true,
       schedule: "0 2 * * *",
       timeZone: "Europe/Zurich",
       retentionDays: 7,
@@ -101,7 +102,7 @@ test("creates a cluster through each step to the confirmation", async ({ page })
   const summary = page.locator(".wizard-body");
   const checks = summary.getByLabel("Before creating");
   await expect(checks.getByText("Valid", { exact: true })).toBeVisible();
-  await expect(checks.getByText("Needs a storage access key", { exact: true })).toBeVisible();
+  await expect(checks.getByText("Needs a storage access key", { exact: true })).toBeHidden();
   for (const [label, value] of [
     ["Name", "fresh"],
     ["Distribution", "k3s"],

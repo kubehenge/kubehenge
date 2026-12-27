@@ -18,7 +18,9 @@ func TestEtcdBackupsFollowTheTargetsKey(t *testing.T) {
 	a.Now = func() time.Time { return now }
 	ctx := context.Background()
 	id, at, read := "first", now, error(nil)
-	a.TargetKey = func(context.Context, string) (string, string, time.Time, error) { return id, "secret", at, read }
+	a.TargetKey = func(context.Context, string) (StoredTargetKey, error) {
+		return StoredTargetKey{ID: id, Secret: "secret", At: at}, read
+	}
 	settings := EtcdBackupSettings{Target: "minio", EveryHours: 6, Keep: 2, By: "root@pam", Since: now}
 	if err := a.ConfigureEtcdBackups(ctx, &settings, "", "", passphrase, false); err != nil {
 		t.Fatal(err)

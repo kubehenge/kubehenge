@@ -35,7 +35,7 @@ func (s *Server) targetKeyTarget(w http.ResponseWriter, r *http.Request, u user)
 		writeError(w, http.StatusNotFound, "no such backup target")
 		return nil
 	}
-	purpose, _ := provisioner.CredentialPurposeNamed("backup")
+	purpose, _ := provisioner.CredentialPurposeNamed(backupPurpose)
 	return &credentialTarget{
 		purpose:   purpose,
 		key:       client.ObjectKey{Namespace: s.Namespace, Name: provisioner.TargetKeySecretName(name)},
@@ -126,7 +126,7 @@ type setupKeys map[string]map[string]string
 
 // check says what keeps the keys from being stored with the targets saved, or is "".
 func (k setupKeys) check(targets []appliance.BackupTarget) string {
-	purpose, _ := provisioner.CredentialPurposeNamed("backup")
+	purpose, _ := provisioner.CredentialPurposeNamed(backupPurpose)
 	for name, values := range k {
 		if !slices.ContainsFunc(targets, func(t appliance.BackupTarget) bool { return t.Name == name }) {
 			return "no such backup target: " + name
@@ -148,7 +148,7 @@ func (s *Server) storeSetupKeys(r *http.Request, u user, keys setupKeys) {
 		return
 	}
 	ctx := r.Context()
-	purpose, _ := provisioner.CredentialPurposeNamed("backup")
+	purpose, _ := provisioner.CredentialPurposeNamed(backupPurpose)
 	for name, values := range keys {
 		t := &credentialTarget{purpose: purpose, target: name, key: client.ObjectKey{Namespace: s.Namespace, Name: provisioner.TargetKeySecretName(name)}}
 		secret, set, err := stored(ctx, u.kube, t)
@@ -189,21 +189,22 @@ func (s *Server) refreshTargetKey(ctx context.Context) {
 }
 
 // TargetKey reads a backup target's key, and when it was stored, for the appliance.
-func (s *Server) TargetKey(ctx context.Context, target string) (id, secret string, at time.Time, err error) {
+func (s *Server) TargetKey(ctx context.Context, target string) (appliance.StoredTargetKey, error) {
+	var none appliance.StoredTargetKey
 	kube := s.currentKube()
 	if kube == nil {
-		return "", "", at, appliance.ErrNoTargetKey
+		return none, appliance.ErrNoTargetKey
 	}
 	stored := &corev1.Secret{}
-	err = kube.Get(ctx, client.ObjectKey{Namespace: s.Namespace, Name: provisioner.TargetKeySecretName(target)}, stored)
+	err := kube.Get(ctx, client.ObjectKey{Namespace: s.Namespace, Name: provisioner.TargetKeySecretName(target)}, stored)
 	if apierrors.IsNotFound(err) {
-		return "", "", at, appliance.ErrNoTargetKey
+		return none, appliance.ErrNoTargetKey
 	}
 	if err != nil {
-		return "", "", at, fmt.Errorf("reading the key of backup target %s: %w", target, err)
+		return none, fmt.Errorf("reading the key of backup target %s: %w", target, err)
 	}
 	// An etcd restore brings back the Secret as it was, so its time tells it is the older one.
-	at = stored.CreationTimestamp.Time
+	at := stored.CreationTimestamp.Time
 	for _, f := range stored.ManagedFields {
 		if f.Time != nil && f.Time.After(at) {
 			at = f.Time.Time
@@ -212,7 +213,7 @@ func (s *Server) TargetKey(ctx context.Context, target string) (id, secret strin
 	if set, perr := time.Parse(time.RFC3339, stored.Annotations[provisioner.CredentialSetAt]); perr == nil && set.After(at) {
 		at = set
 	}
-	return string(stored.Data["accessKeyID"]), string(stored.Data["secretAccessKey"]), at, nil
+	return appliance.StoredTargetKey{ID: string(stored.Data["accessKeyID"]), Secret: string(stored.Data["secretAccessKey"]), At: at}, nil
 }
 
 // deleteDroppedKeys removes the keys of the targets a saved change of the settings took away.

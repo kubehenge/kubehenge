@@ -1943,7 +1943,7 @@ export function ApplyDialog({
     setBusy(true);
     setError(undefined);
     try {
-      await api.setup(s, passphrase, undefined, targetKeys);
+      await api.setup(s, passphrase, { targetKeys });
       onStarted();
     } catch (err) {
       setError(errorMessage(err));
@@ -3192,7 +3192,7 @@ function SetupWizard({
     setBusy(true);
     setError(undefined);
     try {
-      await api.setup(settings(effective), form.passphrase, stamp.current);
+      await api.setup(settings(effective), form.passphrase, { stamp: stamp.current });
       discard.finish();
       setForm((f) => ({ ...f, passphrase: "" }));
       onStarted();

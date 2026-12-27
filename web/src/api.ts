@@ -423,6 +423,9 @@ export const etcdSnapshotURL = (ns: string, name: string, snapshot: string): str
   `${clusterPath(ns, name)}/etcd-snapshots/${encodeURIComponent(snapshot)}`;
 
 // A backup target's key, a cluster's credential, or with no cluster, the one for every cluster.
+/** Whose credential it is: a cluster's, a backup target's, or with neither, every cluster's. */
+export type CredentialOwner = ClusterRef | { target: string } | undefined;
+
 const credentialPath = (purpose: string, cluster?: ClusterRef, target?: string): string => {
   if (target !== undefined) {
     return `/api/backup-targets/${encodeURIComponent(target)}/key`;
@@ -497,8 +500,7 @@ export interface Api {
   setup: (
     settings: ManagementSettings,
     passphrase: string,
-    stamp?: string,
-    targetKeys?: TargetKeyChanges,
+    more?: { stamp?: string | undefined; targetKeys?: TargetKeyChanges | undefined },
   ) => Promise<Job>;
   setupCheck: (settings: ManagementSettings) => Promise<SetupFindings>;
   siteCARoll: (siteCA: string) => Promise<SiteCARoll>;
@@ -562,8 +564,7 @@ export interface Api {
   storeCredential: (
     purpose: string,
     change: { values: Record<string, string>; resourceVersion?: string | undefined },
-    cluster?: ClusterRef,
-    target?: string,
+    owner?: CredentialOwner,
   ) => Promise<StoredCredential>;
   removeCredential: (purpose: string, cluster?: ClusterRef, target?: string) => Promise<void>;
   /** deployKeyState asks the repository's host whether it takes the cluster's deploy key. */
@@ -759,7 +760,7 @@ export const api: Api = {
     act("POST", `${clusterPath(cluster.namespace, cluster.name)}/abandon-deletion`, { confirm }),
 
   setupStatus: () => request("GET", "/api/setup"),
-  setup: async (settings, passphrase, stamp, targetKeys) =>
+  setup: async (settings, passphrase, { stamp, targetKeys } = {}) =>
     answerOf(
       await send("POST", "/api/setup", {
         body: { settings, passphrase, targetKeys },
@@ -820,8 +821,13 @@ export const api: Api = {
     request("POST", `${clusterPath(ns, name)}/machines/${encodeURIComponent(machine)}/boot-log`),
   ingressCA: (ns, name) => download("GET", `${clusterPath(ns, name)}/certificates/ca`),
   storedCredential: (purpose, cluster) => request("GET", credentialPath(purpose, cluster)),
-  storeCredential: (purpose, change, cluster, target) =>
-    request("PUT", credentialPath(purpose, cluster, target), change),
+  storeCredential: (purpose, change, owner) => {
+    const path =
+      owner !== undefined && "target" in owner
+        ? credentialPath(purpose, undefined, owner.target)
+        : credentialPath(purpose, owner);
+    return request("PUT", path, change);
+  },
   removeCredential: (purpose, cluster, target) => act("DELETE", credentialPath(purpose, cluster, target)),
   deployKeyState: (ns, name) => request("GET", `${clusterPath(ns, name)}/gitops/key`),
   rotateDeployKey: (ns, name) => request("POST", `${clusterPath(ns, name)}/gitops/rotate-key`),
