@@ -34,6 +34,8 @@ const (
 
 const kindPart = "Appliance part"
 
+const routeRestoreSnapshot = "POST /api/appliance/etcd-backups/snapshots/{name}/restore"
+
 // uploadedCertificate is a certificate chain as an assistant hands it in, the key left to a person.
 type uploadedCertificate struct {
 	Certificate string `json:"certificate"`
@@ -405,7 +407,7 @@ func (s *Server) previewManagement(ctx context.Context, u user, rep *assist.Repl
 		if !s.mayBackUpManagement(w, r, u) {
 			return nil, false
 		}
-		if rep.Route == "POST /api/appliance/etcd-backups/snapshots/{name}/restore" {
+		if rep.Route == routeRestoreSnapshot {
 			busy = s.busyClusters(r.Context())
 		}
 		return s.managementState(w, r, u, rep.Route, req.Bundle)
@@ -458,7 +460,7 @@ func (s *Server) managementState(w http.ResponseWriter, r *http.Request, u user,
 			writeError(w, http.StatusConflict, fmt.Sprintf("delete the %d clusters first", len(list.Items)))
 			return nil, false
 		}
-	case "POST /api/appliance/etcd-backups/snapshots/{name}/restore":
+	case routeRestoreSnapshot:
 	case "POST /api/appliance/etcd-backups/snapshots/{name}/recreate", "POST /api/appliance/etcd-backups/recover":
 		if a.SavedSettings() == nil {
 			writeError(w, http.StatusConflict, "there is no management cluster to recreate")
@@ -510,7 +512,7 @@ func (s *Server) managementChange(p *preview, rep *assist.Replay, req *managemen
 		} else {
 			p.keep(kindPart, "management cluster backups")
 		}
-	case "POST /api/appliance/etcd-backups/snapshots/{name}/restore":
+	case routeRestoreSnapshot:
 		secrets = s.entered()
 		p.lose(kindPart, "changes since "+rep.Values["name"])
 		if len(busy) > 0 {
