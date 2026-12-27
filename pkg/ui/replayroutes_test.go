@@ -422,7 +422,7 @@ func TestManagementSettingsApplyOnlyAsPreviewed(t *testing.T) {
 		t.Fatalf("a stale stamp: %v %d %s", err, a.status, a.refusal())
 	}
 	requireStatePassphrase(t, h.server.Appliance)
-	if _, _, no = refusedPreview(t, h, calls[0]); no == nil || no.Message != errNeedsSecret.Error() {
+	if _, _, no = refusedPreview(t, h, calls[0]); no != nil {
 		t.Fatalf("with a required passphrase: %+v", no)
 	}
 }

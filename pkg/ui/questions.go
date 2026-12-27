@@ -15,6 +15,7 @@ import (
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	"k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/utils/ptr"
 
@@ -85,7 +86,7 @@ func (s *Server) settle(ctx context.Context, u user, action string, a *assist.Ar
 		return nil //nolint:nilerr // the replay says what is wrong with it
 	}
 	if action == createClusterAction {
-		return s.settleCreate(ctx, a, body)
+		return s.settleCreate(ctx, u, a, body)
 	}
 	c := theCluster(ctx, u, a)
 	if c == nil {
@@ -328,24 +329,66 @@ func (s *Server) settleSnapshot(ctx context.Context, u user, c *clusterv1.Cluste
 	return picked(&a.Snapshot, "snapshot", "Restore which etcd snapshot of "+c.Name+"?", options)
 }
 
-func (s *Server) settleCreate(ctx context.Context, a *assist.Args, body map[string]any) error {
+func (s *Server) settleCreate(ctx context.Context, u user, a *assist.Args, body map[string]any) error {
+	var classes clusterv1.ClusterClassList
+	if u.kube == nil || u.kube.List(ctx, &classes, client.InNamespace(s.ClassNamespace)) != nil {
+		classes.Items = nil
+	}
 	for _, name := range []string{"name", "class", settingVersion, settingReplicas} {
 		if body[name] != nil && body[name] != "" {
 			continue
 		}
-		q := &assist.Question{Argument: name, Question: "Which " + name + " shall the new cluster have?"}
-		if name == settingReplicas {
-			for _, n := range []int{1, 3, 5} {
-				q.Options = append(q.Options, option(strconv.Itoa(n), strconv.Itoa(n)+" control planes"))
+		value := ""
+		options := s.createChoices(ctx, name, textOf(body, "class"), classes.Items)
+		if err := picked(&value, name, "Which "+name+" shall the new cluster have?", options); err != nil {
+			return err
+		}
+		body[name] = value
+	}
+	if err := s.askTemplate(ctx, a, body); err != nil {
+		return err
+	}
+	class := textOf(body, "class")
+	if i := slices.IndexFunc(classes.Items, func(c clusterv1.ClusterClass) bool { return c.Name == class }); i >= 0 {
+		if err := s.settleTies(ctx, u, &classes.Items[i], body); err != nil {
+			return err
+		}
+	}
+	filled, err := json.Marshal(body)
+	if err != nil {
+		return fmt.Errorf("writing the new cluster: %w", err)
+	}
+	a.Body = filled
+	return nil
+}
+
+// createChoices are the values one of a new cluster's own fields may take, none for its name.
+func (s *Server) createChoices(ctx context.Context, field, class string, classes []clusterv1.ClusterClass) []assist.Option {
+	var options []assist.Option
+	switch field {
+	case "class":
+		for i := range classes {
+			if d, ok := distribution(classes[i].Name); ok {
+				options = append(options, option(classes[i].Name, templates.Distribution(d).Title()))
 			}
 		}
-		return q
+	case settingVersion:
+		for _, v := range s.publishedFor(ctx, class, templates.DefaultNodeOS) {
+			options = append(options, option(v, v))
+		}
+	case settingReplicas:
+		for _, n := range []int{1, 3, 5} {
+			options = append(options, option(strconv.Itoa(n), strconv.Itoa(n)+" control planes"))
+		}
 	}
+	return options
+}
+
+// askTemplate asks whether to build the node template a kubeadm cluster still lacks.
+func (s *Server) askTemplate(ctx context.Context, a *assist.Args, body map[string]any) error {
 	class, version := textOf(body, "class"), textOf(body, settingVersion)
-	if d, _ := distribution(class); d != string(templates.Kubeadm) || slices.Contains(s.publishedFor(ctx, class, templates.DefaultNodeOS), version) {
-		return nil
-	}
-	if objectOf(body, "variables")[provisioner.NodeOSVariable] != nil {
+	if d, _ := distribution(class); d != string(templates.Kubeadm) || objectOf(body, "variables")[provisioner.NodeOSVariable] != nil ||
+		slices.Contains(s.publishedFor(ctx, class, templates.DefaultNodeOS), version) {
 		return nil
 	}
 	err := mustAnswer(a, "template", "No template runs "+version+" yet. Build one first?",
@@ -354,6 +397,139 @@ func (s *Server) settleCreate(ctx context.Context, a *assist.Args, body map[stri
 		return err
 	}
 	return errors.New("nothing changed: call build_template for " + version + ", then create_cluster again")
+}
+
+// settleTies fills each setting of the class that has one possible value and asks for one with several.
+func (s *Server) settleTies(ctx context.Context, u user, class *clusterv1.ClusterClass, body map[string]any) error {
+	variables := objectOf(body, "variables")
+	if variables == nil {
+		variables = map[string]any{}
+	}
+	set := false
+	for i := range class.Spec.Variables {
+		changed, err := s.settleSetting(ctx, u, &class.Spec.Variables[i], variables)
+		if err != nil {
+			return err
+		}
+		set = set || changed
+	}
+	releases := class.Annotations[provisioner.TalosTemplatesAnnotation]
+	if d, _ := distribution(class.Name); releases != "" && d == string(templates.Talos) {
+		changed, err := tie(variables, provisioner.TalosVersionVariable, "variables."+provisioner.TalosVersionVariable,
+			"Which Talos release shall it run?", strings.Split(releases, ","))
+		if err != nil {
+			return err
+		}
+		set = set || changed
+	}
+	if set {
+		body["variables"] = variables
+	}
+	return nil
+}
+
+func (s *Server) settleSetting(ctx context.Context, u user, v *clusterv1.ClusterClassVariable, variables map[string]any) (bool, error) {
+	schema := &v.Schema.OpenAPIV3Schema
+	switch v.Name {
+	case "storage":
+		return tie(variables, v.Name, "variables.storage", "Which storage shall its disks be on?",
+			s.storageChoices(ctx, u, enumOf(schema.Enum)))
+	case settingNetwork:
+		network := objectOf(variables, v.Name)
+		if network == nil {
+			network = map[string]any{}
+		}
+		bridge := schema.Properties["bridge"]
+		changed, err := tie(network, "bridge", "variables.network.bridge", "Which bridge shall its machines be on?",
+			s.bridgeChoices(ctx, u, enumOf(bridge.Enum)))
+		if changed {
+			variables[v.Name] = network
+		}
+		return changed, err
+	case "cni":
+		if ptr.Deref(v.Required, false) && schema.Default == nil {
+			return tie(variables, v.Name, "variables.cni", "Which CNI shall it have?", enumOf(schema.Enum))
+		}
+	}
+	return false, nil
+}
+
+// tie sets in[key] to its only value, or asks which of several.
+func tie(in map[string]any, key, argument, question string, values []string) (bool, error) {
+	if len(values) == 0 {
+		return false, nil
+	}
+	options := make([]assist.Option, len(values))
+	for i, v := range values {
+		options[i] = option(v, v)
+	}
+	value := textOf(in, key)
+	if err := picked(&value, argument, question, options); err != nil {
+		return false, err
+	}
+	in[key] = value
+	return true, nil
+}
+
+func enumOf(values []apiextensionsv1.JSON) []string {
+	var out []string
+	for _, v := range values {
+		var text string
+		if json.Unmarshal(v.Raw, &text) == nil {
+			out = append(out, text)
+		}
+	}
+	return out
+}
+
+// storageChoices are the storages a new cluster's disks may go on.
+func (s *Server) storageChoices(ctx context.Context, u user, allowed []string) []string {
+	views, err := s.userStorages(ctx, u)
+	if err != nil {
+		return nil
+	}
+	var out []string
+	for i := range views {
+		name := views[i].Storage.Storage
+		if views[i].Usable && (allowed == nil || slices.Contains(allowed, name)) && !slices.Contains(out, name) {
+			out = append(out, name)
+		}
+	}
+	return out
+}
+
+// bridgeChoices are the bridges a new cluster's machines may go on.
+func (s *Server) bridgeChoices(ctx context.Context, u user, allowed []string) []string {
+	nodes, err := s.Accounts.Nodes(ctx, u.ticket)
+	if err != nil {
+		return allowed
+	}
+	usable := map[string]bool{}
+	for i := range nodes {
+		views, err := s.userBridges(ctx, u, nodes[i].Node)
+		if err != nil {
+			continue
+		}
+		for j := range views {
+			usable[views[j].Bridge.Bridge] = usable[views[j].Bridge.Bridge] || views[j].Usable
+		}
+	}
+	var out []string
+	if allowed != nil {
+		for _, name := range allowed {
+			if seenUsable, seen := usable[name]; seenUsable || !seen {
+				out = append(out, name)
+			}
+		}
+		return out
+	}
+	for name, ok := range usable {
+		if ok {
+			out = append(out, name)
+		}
+	}
+	slices.Sort(out)
+	return out
 }
 
 // instead answers a backup asked of a cluster that has nowhere to put one.
