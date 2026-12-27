@@ -429,11 +429,11 @@ func TestSecurityUpdates(t *testing.T) {
 	r := h.runner(s, nil)
 	r.Proxy = "http://user:secret@proxy.example.org:3128"
 	h.exec.on("pct exec 900 -- dpkg-query", "install ok installed")
-	if err := r.stepUpdates(context.Background()); err != nil || h.exec.count("pct exec 900 -- flock /run/kubehenge-apt.lock sh -c apt-get") != 0 {
+	if err := r.stepUpdates(context.Background()); err != nil || h.exec.count("pct exec 900 -- flock -w 900 /run/kubehenge-apt.lock sh -c apt-get") != 0 {
 		t.Fatal("installed already: left as it is")
 	}
 	h.exec.fail("pct exec 900 -- dpkg-query", 1)
-	if err := r.stepUpdates(context.Background()); err != nil || h.exec.count("pct exec 900 -- flock /run/kubehenge-apt.lock sh -c apt-get") != 1 {
+	if err := r.stepUpdates(context.Background()); err != nil || h.exec.count("pct exec 900 -- flock -w 900 /run/kubehenge-apt.lock sh -c apt-get") != 1 {
 		t.Fatalf("unattended-upgrades is not installed: %v", err)
 	}
 	if !strings.Contains(h.exec.last("pct push 900"), "20auto-upgrades") {
@@ -442,7 +442,7 @@ func TestSecurityUpdates(t *testing.T) {
 	if h.exec.count("pct push 900 "+filepath.Join(h.work, "apt-proxy.conf")) != 1 {
 		t.Fatal("apt is not given the installer's proxy")
 	}
-	h.exec.fail("pct exec 900 -- flock /run/kubehenge-apt.lock sh -c apt-get", 100)
+	h.exec.fail("pct exec 900 -- flock -w 900 /run/kubehenge-apt.lock sh -c apt-get", 100)
 	r.warnings = nil
 	if err := r.stepUpdates(context.Background()); err != nil || len(r.warnings) != 1 || !strings.Contains(r.warnings[0], "could not install unattended-upgrades") {
 		t.Fatalf("a container without Debian's mirrors is not warned about: %v", r.warnings)

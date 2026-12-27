@@ -2,7 +2,7 @@
 Description=Kubehenge, Kubernetes for Proxmox VE
 Documentation=https://github.com/kubehenge/kubehenge
 After=network-online.target
-Wants=network-online.target kubehenge-headlamp.socket kubehenge-headlamp-env.service
+Wants=network-online.target kubehenge-headlamp.socket
 
 [Service]
 Type=simple
@@ -22,6 +22,7 @@ ExecStartPre=+/usr/bin/install -d -o kubehenge -g kubehenge -m 0700 /var/lib/kub
 # Puts the old release back where a reboot or a kill cut an upgrade off in the middle. Having done
 # so, it fails this start, and the restart below runs on the old release's units.
 ExecStartPre=+/usr/local/bin/kubehenge update --recover --spool /var/lib/kubehenge-update --appliance-dir /var/lib/kubehenge
+ExecStartPre=-+/usr/bin/timeout 60 /bin/sh /usr/local/share/kubehenge/appliance/apt-proxy.sh start
 ExecStart=/usr/local/bin/kubehenge serve \
     --appliance-dir /var/lib/kubehenge \
     --key-dir /var/lib/kubehenge-keys \

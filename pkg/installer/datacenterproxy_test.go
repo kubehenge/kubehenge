@@ -108,7 +108,7 @@ func TestEnvironmentProxyReachesTheAppliancesApt(t *testing.T) {
 	r := h.runner(h.session(Config{CTID: "900"}), nil)
 	r.Proxy = aptProxy("")
 	h.exec.fail("pct exec 900 -- dpkg-query", 1)
-	h.exec.fail("pct exec 900 -- flock /run/kubehenge-apt.lock sh -c apt-get", 100)
+	h.exec.fail("pct exec 900 -- flock -w 900 /run/kubehenge-apt.lock sh -c apt-get", 100)
 	if err := r.stepUpdates(context.Background()); err != nil {
 		t.Fatal(err)
 	}

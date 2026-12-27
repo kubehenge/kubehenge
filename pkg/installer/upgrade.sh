@@ -45,6 +45,8 @@ roll_back() {
         fi
         update-ca-certificates > /dev/null || return 1
     fi
+    # The newer release links it into its own share directory, which is gone again.
+    rm -f "${R}/etc/apt/apt.conf.d/81kubehenge-proxy"
     systemctl daemon-reload && systemctl restart kubehenge.service || return 1
     systemctl stop kubehenge-headlamp.service || return 1
     rm -rf "${aside}"
