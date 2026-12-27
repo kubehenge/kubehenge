@@ -117,6 +117,30 @@ func TestApproveSendsSecretsAndTheBackupChoice(t *testing.T) {
 	}
 }
 
+func TestApproveLeavesOutOnlyTheSecretsThatMayStayEmpty(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		action, secret, typed string
+		goes                  bool
+	}{
+		"passphrase":         {"apply_settings", "passphrase", "\n", false},
+		"proxy password":     {"apply_settings", "proxy.password", "\n", true},
+		"later access key":   {"create_cluster", "backup.accessKeyID", "\n", true},
+		"later secret key":   {"create_cluster", "backup.secretAccessKey", "\n", true},
+		"a needed key":       {"change_backups", "backup.accessKeyID", "\n", false},
+		"a given passphrase": {"apply_settings", "passphrase", "correct horse\n", true},
+	} {
+		fake := deletion(map[string]any{"confirm": "", "action": c.action, "secrets": []string{c.secret}})
+		_, err := approve(t, fake, c.typed)
+		if (err == nil) != c.goes || (len(fake.sent) == 1) != c.goes {
+			t.Errorf("%s: %v, sent %q", name, err, fake.sent)
+		}
+		if given := strings.TrimSpace(c.typed); c.goes && strings.Contains(fake.sent[0], `"secrets"`) != (given != "") {
+			t.Errorf("%s: sent %q", name, fake.sent)
+		}
+	}
+}
+
 func TestApproveRefusesAndSaysANewToken(t *testing.T) {
 	t.Parallel()
 	fake := deletion(nil)

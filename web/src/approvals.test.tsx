@@ -258,6 +258,31 @@ describe("the approvals page", () => {
     });
   });
 
+  it.each([
+    ["passphrase", "apply_settings", "State passphrase", false],
+    ["proxy.password", "apply_settings", "Proxy password", true],
+    ["backup.accessKeyID", "create_cluster", "Access key ID", true],
+    ["backup.secretAccessKey", "create_cluster", "Secret access key", true],
+    ["backup.accessKeyID", "change_backups", "Access key ID", false],
+  ])("asks for %s of %s, optional only where it may stay empty", async (name, action, label, optional) => {
+    const asking = request({ action, secrets: [name] });
+    const { calls, user } = open([asking], deciding(approve, request({ state: "done" }), asking));
+    const asked = await screen.findByRole("article");
+    const field = within(asked).getByLabelText(label);
+    expect(field).toHaveAccessibleDescription(optional ? "Optional" : expect.not.stringContaining("Optional"));
+    await user.type(field, "{Enter}");
+    expect(reads(calls, approve)).toBe(optional ? 1 : 0);
+  });
+
+  it("wants both backup keys once one is typed", async () => {
+    const asking = request({ action: "create_cluster", secrets: ["backup.accessKeyID", "backup.secretAccessKey"] });
+    const { calls, user } = open([asking], deciding(approve, request({ state: "done" }), asking));
+    const asked = await screen.findByRole("article");
+    await user.type(within(asked).getByLabelText("Access key ID"), "id{Enter}");
+    expect(asked).toHaveTextContent("Enter the Secret access key first");
+    expect(reads(calls, approve)).toBe(0);
+  });
+
   it("shows Approve disabled with who can approve, and nothing to fill in", async () => {
     const asking = request({
       cannotApprove: "only ops@pve approves this",

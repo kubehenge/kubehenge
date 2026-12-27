@@ -161,11 +161,21 @@ const secrets: Record<string, SecretWords> = {
   "gitops.password": { label: "Git password", hint: "A password or token from your Git server" },
   "gitops.username": { label: "Git user name", plain: true },
   "oidc-client.clientSecret": { label: "OIDC client secret", hint: "From your sign-in provider" },
+  passphrase: { label: "State passphrase" },
   "proxmox.token": { label: "API token secret", hint: "Proxmox VE shows it once, on creation" },
+  "proxy.password": { label: "Proxy password" },
   "remote-write.secret": { label: "Remote write password" },
 };
 
 export const secretWords = (name: string): SecretWords => secrets[name] ?? { label: fieldWord(name) };
+
+const keys = ["backup.accessKeyID", "backup.secretAccessKey"];
+
+/** mayStayEmpty says whether the server takes the request without this secret. A new cluster's backups may wait for their key. */
+export function mayStayEmpty(action: string | undefined, name: string, values: Record<string, string>): boolean {
+  const keyLater = action === "create_cluster" && keys.every((k) => (values[k] ?? "") === "");
+  return name === "proxy.password" || (keyLater && keys.includes(name));
+}
 
 const kindWord = (kind: string): string => kind.replace(/^[A-Z](?=[a-z])/u, (c) => c.toLowerCase());
 
