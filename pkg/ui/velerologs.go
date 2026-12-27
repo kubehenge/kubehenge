@@ -1,7 +1,6 @@
 package ui
 
 import (
-	"bufio"
 	"compress/gzip"
 	"context"
 	"errors"
@@ -34,6 +33,8 @@ type veleroLogView struct {
 	Lines []string `json:"lines"`
 	// More tells that the log has lines before these.
 	More bool `json:"more,omitempty"`
+	// Searched is how many lines a search that found none read.
+	Searched *int `json:"searched,omitempty"`
 }
 
 // showBackupLog answers with the end of a finished backup's log.
@@ -148,22 +149,20 @@ func veleroLogOf(r io.Reader, n int, q logSearch) (veleroLogView, error) {
 		return veleroLogView{}, fmt.Errorf("reading the log: %w", err)
 	}
 	if q.asked() {
-		found, more, err := q.lines(zr, n)
-		return veleroLogView{Lines: found, More: more}, err
+		found, more, searched, err := q.lines(zr, n)
+		return veleroLogView{Lines: found, More: more, Searched: searched}, err
 	}
-	lines := bufio.NewScanner(io.LimitReader(zr, maxVeleroLog))
-	lines.Buffer(make([]byte, 0, bufio.MaxScanTokenSize), maxVeleroLogLine)
 	ring := make([]string, 0, n)
 	seen := 0
-	for lines.Scan() {
+	err = eachLine(io.LimitReader(zr, maxVeleroLog), maxVeleroLogLine, func(line string) {
 		if len(ring) < n {
-			ring = append(ring, lines.Text())
+			ring = append(ring, line)
 		} else {
-			ring[seen%n] = lines.Text()
+			ring[seen%n] = line
 		}
 		seen++
-	}
-	if err := lines.Err(); err != nil {
+	})
+	if err != nil {
 		return veleroLogView{}, fmt.Errorf("reading the log: %w", err)
 	}
 	if seen > n {

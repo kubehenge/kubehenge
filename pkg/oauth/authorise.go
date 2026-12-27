@@ -90,7 +90,7 @@ func (s *Server) Pending(id, viewer string) (Request, error) {
 // passedOn is the address in state that vscode.dev sends the answer on to, and nil for a loopback
 // redirect. It reports false for a state that is not such an address.
 func passedOn(redirect, state string) (*url.URL, bool) {
-	if u, ok := redirectURL(redirect); !ok || u.Scheme == schemeHTTP || knownClients[redirect] != "" {
+	if u, ok := redirectURL(redirect); !ok || u.Scheme == schemeHTTP || knownClient(redirect) != "" {
 		return nil, true
 	}
 	to, err := url.Parse(state)
@@ -221,7 +221,7 @@ func (s *Server) authorise(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p := &pending{
-		clientID: q.Get(paramClient), name: cmp.Or(knownClients[redirect], reg.Name), redirect: redirect, state: state,
+		clientID: q.Get(paramClient), name: cmp.Or(knownClient(redirect), reg.Name), redirect: redirect, state: state,
 		challenge: q.Get("code_challenge"), from: s.config.Address(r), issuer: s.issuerFor(r), fingerprint: s.fingerprint(r),
 	}
 	failure := checkAuthorisation(q, p.issuer)

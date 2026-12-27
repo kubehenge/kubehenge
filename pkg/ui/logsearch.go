@@ -43,20 +43,61 @@ func (q logSearch) keeps(line string) bool {
 			return false
 		}
 	}
-	return strings.Contains(strings.ToLower(line), q.text)
+	line = strings.ToLower(line)
+	// a|b finds either, as a search is no pattern.
+	asked := false
+	for word := range strings.SplitSeq(q.text, "|") {
+		if word != "" {
+			if strings.Contains(line, word) {
+				return true
+			}
+			asked = true
+		}
+	}
+	return !asked
+}
+
+// lineCut ends a line that was too long to read whole.
+const lineCut = " [line cut]"
+
+// eachLine gives each line of a log, a longer one than most cut there.
+func eachLine(r io.Reader, most int, take func(string)) error {
+	br := bufio.NewReader(r)
+	var line []byte
+	cut := false
+	for {
+		part, more, err := br.ReadLine()
+		if errors.Is(err, io.EOF) {
+			return nil
+		}
+		if err != nil {
+			return fmt.Errorf("the log: %w", err)
+		}
+		room := min(len(part), most-len(line))
+		line, cut = append(line, part[:room]...), cut || room < len(part)
+		if more {
+			continue
+		}
+		if cut {
+			line = append(line, lineCut...)
+		}
+		take(string(line))
+		line, cut = line[:0], false
+	}
 }
 
 // takeBackReach is how many redacted lines a later one can still change.
 const takeBackReach = 256
 
-// lines is the last n lines of a log that the search keeps, and whether it left earlier ones out.
-// They are redacted before they are searched, so that no search finds a secret or a part of a key.
-func (q logSearch) lines(r io.Reader, n int) ([]string, bool, error) {
-	found, more := []string{}, false
+// lines is the last n lines of a log that the search keeps, whether it left earlier ones out, and
+// how many it searched where it kept none. They are redacted before they are searched, so that no search finds a secret or a part of a key.
+func (q logSearch) lines(r io.Reader, n int) ([]string, bool, *int, error) {
+	found, more, searched := []string{}, false, 0
 	var redacted redact.Lines
 	take := func(held int) {
 		done := max(0, len(redacted.Out)-held)
 		for _, l := range redacted.Out[:done] {
+			searched++
 			if q.keeps(l) {
 				found = append(found, l)
 			}
@@ -66,17 +107,15 @@ func (q logSearch) lines(r io.Reader, n int) ([]string, bool, error) {
 			found, more = slices.Delete(found, 0, len(found)-n), true
 		}
 	}
-	scan := bufio.NewScanner(io.LimitReader(r, maxVeleroLog))
-	scan.Buffer(make([]byte, 0, bufio.MaxScanTokenSize), maxVeleroLogLine)
-	for scan.Scan() {
-		redacted.Add(scan.Text())
+	err := eachLine(io.LimitReader(r, maxVeleroLog), maxVeleroLogLine, func(line string) {
+		redacted.Add(line)
 		if len(redacted.Out) > takeBackReach+takeBackReach {
 			take(takeBackReach)
 		}
-	}
+	})
 	take(0)
-	if err := scan.Err(); err != nil {
-		return found, more, fmt.Errorf("the log: %w", err)
+	if len(found) > 0 {
+		return found, more, nil, err
 	}
-	return found, more, nil
+	return found, more, &searched, err
 }
