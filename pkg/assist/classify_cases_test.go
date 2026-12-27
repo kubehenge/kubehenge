@@ -416,8 +416,12 @@ func TestClassifyCreation(t *testing.T) {
 				set("registryMirrors", `[{"registry":"docker.io","endpoints":["https://a"]}]`)),
 			"create_cluster//, trusted/firewall.enabled/w, trusted/commands/, trusted/registryMirrors/",
 		},
-		"etcd restore":          {annotate(provisioner.EtcdRestoreAnnotation, "x"), "create_cluster//, restore_etcd//l"},
-		"snapshots off":         {set("etcdSnapshots", `{"enabled":false}`), "create_cluster//, lossy/etcdSnapshots.enabled/l"},
+		"etcd restore":  {annotate(provisioner.EtcdRestoreAnnotation, "x"), "create_cluster//, restore_etcd//l"},
+		"snapshots off": {set("etcdSnapshots", `{"enabled":false}`), "create_cluster//, create_cluster/etcdSnapshots.enabled/"},
+		"short retention and annotated volumes": {
+			set("backups", `{"enabled":true,"retentionDays":3,"volumes":"annotated"}`),
+			"create_cluster//, create_cluster/backups.retentionDays/, create_cluster/backups.volumes/",
+		},
 		"unknown annotation":    {annotate("x/y", "z"), "create_cluster//, trusted/x/y/"},
 		"unknown network field": {set("network", `{"novel":1}`), "create_cluster//, trusted/network.novel/"},
 	} {

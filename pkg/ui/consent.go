@@ -27,6 +27,7 @@ type consentView struct {
 	// Again names the assistant this sign-in goes back to.
 	Again         string `json:"again,omitempty"`
 	ForbidAllowed bool   `json:"forbidAllowed"`
+	ViewOnly      bool   `json:"viewOnly,omitempty"`
 }
 
 func (s *Server) pendingConsent(w http.ResponseWriter, r *http.Request, u user) {
@@ -40,6 +41,9 @@ func (s *Server) pendingConsent(w http.ResponseWriter, r *http.Request, u user) 
 		return
 	}
 	v := consentView{Client: req.Name, Redirect: req.Host, Onward: req.Onward, ForbidAllowed: errors.Is(s.noAllowed(r.Context()), errAllowedForbidden)}
+	if admin, err := s.administrator(r.Context(), u); err == nil && !admin {
+		v.ViewOnly = s.viewOnly(r.Context(), u)
+	}
 	if s.grants != nil {
 		if again, err := s.signedOutOf(r.Context(), person(u), req.ClientID, req.Name); err == nil && again != nil {
 			v.Again = again.Name

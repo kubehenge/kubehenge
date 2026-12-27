@@ -107,7 +107,36 @@ func (o oauthGrants) Save(ctx context.Context, id string, tokens *oauth.Tokens) 
 	if err != nil {
 		return fmt.Errorf("encoding the grant's tokens: %w", err)
 	}
-	return oauthError(o.s.grants.SaveTokens(ctx, id, raw))
+	if err := o.s.grants.SaveTokens(ctx, id, raw); err != nil {
+		return oauthError(err)
+	}
+	if len(g.Tokens) == 0 {
+		o.s.replaceEarlier(ctx, g)
+	}
+	return nil
+}
+
+// replaceEarlier ends the person's other live assistants of this very registration, once the new one
+// holds tokens. Only a loopback client is known to be one program on one computer.
+func (s *Server) replaceEarlier(ctx context.Context, made *assist.Grant) {
+	if s.oauth == nil || !s.oauth.Loopback(made.Client) {
+		return
+	}
+	grants, err := s.grants.Grants(ctx)
+	for i := range grants {
+		g := &grants[i]
+		var t oauth.Tokens
+		if g.ID == made.ID || g.Person != made.Person || g.Client != made.Client || g.Stopped ||
+			json.Unmarshal(g.Tokens, &t) != nil || t.Refresh == "" {
+			continue
+		}
+		if _, err = s.grants.End(ctx, g.ID); endingError(err) != nil {
+			break
+		}
+	}
+	if endingError(err) != nil {
+		s.Log.WarnContext(ctx, "assistants: ending the connection replaced", "error", err)
+	}
 }
 
 func (o oauthGrants) ProofKey(ctx context.Context, hashed [sha256.Size]byte) ([]byte, error) {

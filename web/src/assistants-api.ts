@@ -58,6 +58,7 @@ export interface Assistants {
   privateCA: boolean;
   administrator: boolean;
   forbidAllowed: boolean;
+  viewOnly?: boolean;
   lost?: { at: string; why: string };
   grants: Grant[];
   restored?: boolean;
@@ -77,6 +78,7 @@ export interface ConsentRequest {
   onward: string;
   again?: string;
   forbidAllowed: boolean;
+  viewOnly?: boolean;
 }
 
 export type ConsentAnswer =

@@ -195,13 +195,21 @@ func (s *Server) offeredRules(ctx context.Context, u user) ([]pve.HARule, bool, 
 // placesClusters tells whether the user may choose where a cluster's VMs go: VM.Allocate on the
 // workload pool, to create one, or on a cluster's pool beneath it, to change that one.
 func (s *Server) placesClusters(ctx context.Context, u user) (bool, error) {
+	return s.holdsInPool(ctx, u, privChange)
+}
+
+// holdsInPool tells whether the user holds one of wanted on the workload pool or a pool beneath it.
+func (s *Server) holdsInPool(ctx context.Context, u user, wanted ...string) (bool, error) {
+	holds := func(privs pve.Privileges) bool {
+		return slices.ContainsFunc(wanted, func(p string) bool { return privs.Has(p) })
+	}
 	all, err := s.Accounts.AllPrivileges(ctx, u.ticket)
 	if err != nil {
 		return false, fmt.Errorf("reading the user's privileges: %w", err)
 	}
 	pool := s.workloadPoolPath()
 	for path, privs := range all {
-		if (path == pool || strings.HasPrefix(path, pool+"/")) && privs.Has(privChange) {
+		if (path == pool || strings.HasPrefix(path, pool+"/")) && holds(privs) {
 			return true, nil
 		}
 	}
@@ -210,7 +218,7 @@ func (s *Server) placesClusters(ctx context.Context, u user) (bool, error) {
 	if err != nil {
 		return false, fmt.Errorf("reading the user's privileges on %s: %w", pool, err)
 	}
-	return privs.Has(privChange), nil
+	return holds(privs), nil
 }
 
 type bridgeView struct {

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"io/fs"
 	"log/slog"
 	"net/http"
@@ -16,6 +17,7 @@ import (
 
 	"filippo.io/age"
 	corev1 "k8s.io/api/core/v1"
+	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
@@ -82,6 +84,40 @@ func TestAnAssistantsPlainSpecShowsTheCardOfACreateByHand(t *testing.T) {
 	expect(t, a.admin.do("POST", approvePath(q.ID), `{}`), http.StatusOK)
 	if err = a.kube.Get(t.Context(), client.ObjectKey{Namespace: "default", Name: "web2"}, &clusterv1.Cluster{}); err != nil || a.state(t, q.ID) != assist.Done {
 		t.Fatal(a.state(t, q.ID), err)
+	}
+}
+
+func TestAnAssistantImportsASpecWithFewerBackups(t *testing.T) {
+	t.Parallel()
+	a, _, spec := exported(t)
+	class := &clusterv1.ClusterClass{}
+	if err := a.kube.Get(t.Context(), client.ObjectKey{Namespace: a.server.ClassNamespace, Name: "kubehenge-rke2"}, class); err != nil {
+		t.Fatal(err)
+	}
+	class.Spec.Variables = append(class.Spec.Variables, clusterv1.ClusterClassVariable{Name: "backups", Schema: clusterv1.VariableSchema{OpenAPIV3Schema: clusterv1.JSONSchemaProps{
+		Type: "object",
+		Properties: map[string]clusterv1.JSONSchemaProps{
+			"enabled": {Type: "boolean"}, "volumes": {Type: "string"},
+			"retentionDays": {Type: "integer", Default: &apiextensionsv1.JSON{Raw: []byte("7")}},
+		},
+	}}})
+	if err := a.kube.Update(t.Context(), class); err != nil {
+		t.Fatal(err)
+	}
+	cluster, _, _ := strings.Cut(spec, "\n---")
+	fewer := strings.Replace(cluster, "\n    variables:\n",
+		"\n    variables:\n    - name: backups\n      value:\n        enabled: true\n        retentionDays: 3\n        volumes: annotated\n", 1)
+	q, err := a.create(t, specBody(t, map[string]any{"spec": fewer}))
+	if err != nil || q.State != assist.Waiting {
+		t.Fatalf("%+v %v", q, err)
+	}
+	var got preview
+	if err = json.Unmarshal(q.Preview, &got); err != nil {
+		t.Fatal(err)
+	}
+	shown := fmt.Sprintf("%+v", got.Changes)
+	if !strings.Contains(shown, "backups.retentionDays") || !strings.Contains(shown, "annotated") {
+		t.Errorf("the card shows %s", shown)
 	}
 }
 
