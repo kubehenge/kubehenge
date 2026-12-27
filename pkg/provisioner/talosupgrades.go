@@ -146,7 +146,7 @@ func (u *TalosUpgrader) RunOnce(ctx context.Context, running *sync.WaitGroup) {
 		}
 		step, err := u.look(ctx, c)
 		if err != nil {
-			log.Error(err, "Talos upgrade", "cluster", client.ObjectKeyFromObject(c))
+			logFailure(log, err, "Talos upgrade", "cluster", client.ObjectKeyFromObject(c))
 			continue
 		}
 		if step == nil {
@@ -156,7 +156,7 @@ func (u *TalosUpgrader) RunOnce(ctx context.Context, running *sync.WaitGroup) {
 		running.Go(func() {
 			defer u.markDone(c)
 			if err := u.upgrade(ctx, c, step); err != nil {
-				log.Error(err, "Talos upgrade", "cluster", client.ObjectKeyFromObject(c), "node", step.node)
+				logFailure(log, err, "Talos upgrade", "cluster", client.ObjectKeyFromObject(c), "node", step.node)
 			}
 		})
 	}

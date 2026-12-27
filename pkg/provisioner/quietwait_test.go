@@ -6,10 +6,12 @@ import (
 	"fmt"
 	"net"
 	"os"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
 
+	"github.com/go-logr/logr/funcr"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
@@ -18,6 +20,27 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 )
+
+func TestAChangedObjectIsReadAgainWithoutAnError(t *testing.T) {
+	t.Parallel()
+	conflict := apierrors.NewConflict(schema.GroupResource{Resource: "clusters"}, "web", errors.New("modified"))
+	other := errors.New("forbidden")
+	got, err := quietWait(t.Context(), ctrl.Result{}, fmt.Errorf("adding the finalizer: %w", conflict))
+	if err != nil || got.RequeueAfter != conflictWait {
+		t.Errorf("a conflict gave %v, %v; want a later look", got, err)
+	}
+	if _, err := quietWait(t.Context(), ctrl.Result{}, errors.Join(conflict, other)); !errors.Is(err, other) {
+		t.Errorf("a conflict beside another failure gave %v; want the failure", err)
+	}
+	var lines []string
+	log := funcr.New(func(_, args string) { lines = append(lines, args) }, funcr.Options{})
+	logFailure(log, conflict, "a round")
+	logFailure(log, errors.New("Get \"https://10.0.0.20:6443/api\": EOF"), "a round")
+	logFailure(log, other, "a round")
+	if len(lines) != 3 || strings.Contains(lines[0], `"error"=`) || strings.Contains(lines[1], `"error"=`) || !strings.Contains(lines[2], `"error"="forbidden"`) {
+		t.Errorf("logged %q; want only the last as an error", lines)
+	}
+}
 
 func TestNotThereYet(t *testing.T) {
 	t.Parallel()

@@ -47,7 +47,7 @@ func (v *ClusterValidator) validateAllowedNodes(ctx context.Context, reads *pveR
 	if v.Hooks.Sites != nil {
 		sites, readErr := reads.lookAtSites(ctx)
 		if readErr != nil {
-			_ = admitOnReadFailure(ctx, readErr)
+			_ = reads.admit(ctx, readErr)
 		} else if sites.Nodes != nil {
 			known = func(node string) bool { return slices.Contains(sites.Nodes, node) }
 		}
