@@ -180,7 +180,7 @@ To check the script itself before running it, see [Verifying a release](releasin
 | `--proxmox-insecure` | off | Nothing checks the Proxmox VE API's certificate. That covers OpenTofu, Cluster API, Kubehenge's controller, the template builds and every cluster's cloud controller manager and CSI plugin. The Administration page shows that it is on. Not with `--proxmox-ca`. |
 | `--trusted-proxy <address or CIDR>` | none | A reverse proxy in front of the interface, repeatable and also comma-separated ([details](architecture.md#behind-a-reverse-proxy)). It writes `KUBEHENGE_TRUSTED_PROXIES` into `/etc/kubehenge/appliance.env`. With `--upgrade` it replaces the list. |
 | `--no-trusted-proxy` | | With `--upgrade`, removes the list of trusted proxies. |
-| `--release <file> --sha256 <hex>` | the published release the script names | Installs a release archive from a file instead, checked against the given checksum. OpenTofu is still downloaded unless `--tofu` names it. |
+| `--release <file>` | the published release the script names | Installs a release archive from a file instead, checked against `--sha256 <hex>`, or else the release's `SHA256SUMS` file beside it. An archive of the script's own release is checked against the checksum in `install.sh`. The file beside the archive catches a damaged download and is no proof of origin ([Verifying a release](releasing.md#verifying-a-release)). OpenTofu is still downloaded unless `--tofu` names it. |
 | `--tofu <file>` | the published OpenTofu release | Installs OpenTofu from a release archive (`tofu_<version>_linux_amd64.tar.gz`) instead of downloading it. It is checked against the checksum in `install.sh`, so the version must be the one the script names. Together with `--release` and a template on a storage, the node needs no internet access. |
 | `--plain` | off | Runs as without a terminal. |
 | `--yes` | off | Skips the summary confirmation and accepts an address outside the network's subnet. |
@@ -289,7 +289,7 @@ Sign in with a Proxmox VE account of any realm: Proxmox VE, PAM, LDAP, Active Di
   - WebAuthn keys are bound to Proxmox VE's own address and do not work here. Their users choose **Use API token** and give a Proxmox VE API token (`user@realm!name` and its secret).
 - **OpenID realms** return from the identity provider to `https://<appliance>/api/openid/callback`, which the provider needs as a redirect URL. Install with `--name`, since many providers refuse a bare IP.
 
-Session lengths and sign-in limits are under [Sessions](architecture.md#sessions). A reverse proxy in front of the interface needs the settings under [Behind a reverse proxy](architecture.md#behind-a-reverse-proxy).
+A browser sign-in ends after 8 hours unused or 30 days in all. To change either, add `KUBEHENGE_SESSION_IDLE_TIMEOUT` or `KUBEHENGE_SESSION_MAX_AGE` to `/etc/kubehenge/appliance.env` and restart `kubehenge`. Write hours such as `12h` or whole days such as `30d`. Zero, a negative or an unreadable value leaves the default: the log names it, and administrators see a warning. Upgrades keep both. Sign-in limits are under [Sessions](architecture.md#sessions). A reverse proxy in front of the interface needs the settings under [Behind a reverse proxy](architecture.md#behind-a-reverse-proxy).
 
 ## Set up the management cluster
 
@@ -297,7 +297,7 @@ On first sign-in, an administrator sees the setup page. It creates the managemen
 
 The page goes through four steps: **Placement**, **Network**, **Clusters** and **Services**. A **Passphrase** step follows only where the state needs [one](#requiring-a-passphrase). A last **Review** step lists the nodes, storages and addresses before **Create management cluster**. Problems the check finds show beside the field that caused them. Administration shows the same settings on one page, with one section per step.
 
-The steps are numbered and show a tick once done. What most sites leave alone sits in a closed group at the end of its step: **Images** (the Talos and cloud-init image storages), **Network details** (VLAN, MTU, search domains, time servers, the time zone, the VM ID range and the pod and Service ranges), **Cluster options** and **Restore**. A group opens by itself when one of its fields has a problem. A proxy, a Site CA and mirrors are in one **Company network** group on the Network step. Review lists the values you set under their step names, which link back to the step, and the defaults as one block, with the warnings first. Where every step is valid, **Skip to review** jumps there. After a failed run the page opens on Review with the settings kept.
+The steps are numbered and show a tick once done. What most sites leave alone sits in a closed group at the end of its step: **Images** (the Talos and cloud-init image storages), **Network details** (VLAN, MTU, search domains, time servers, the time zone, the VM ID range and the pod and Service ranges), **Cluster options**, **Headlamp** and **Restore**. A group opens by itself when one of its fields has a problem. A proxy, a Site CA and mirrors are in one **Company network** group on the Network step. Review lists the values you set under their step names, which link back to the step, and the defaults as one block, with the warnings first. Where every step is valid, **Skip to review** jumps there. After a failed run the page opens on Review with the settings kept.
 
 ### What the page fills in
 
@@ -323,7 +323,7 @@ Proxmox VE checks the privileges of every call the run makes. Anyone without the
 
 The run acts with your own Proxmox VE session, with no administrator token created. The interface renews your ticket and hands it to OpenTofu through its environment only, never storing it. A ticket lasts two hours, and the run has to finish within them.
 
-The one exception is automatic upgrades of the management cluster, off by default. With them on, the appliance keeps an Administrator token of a user of its own ([upgrading.md](upgrading.md#automatically-after-kubehenge)).
+The one exception is automatic upgrades of the management cluster, off by default. With them on, the appliance keeps an API token of a user of its own, with narrow roles and never Administrator ([upgrading.md](upgrading.md#automatically-after-kubehenge)).
 
 #### Administration
 
@@ -372,7 +372,7 @@ They also bring the warnings about the [backup](install-settings.md#back-up-the-
 | Network details: Time zone | An IANA time zone, such as `Europe/Berlin`. Schedules and upgrade windows that name none use it. It starts as the first Proxmox VE node's time zone. Empty leaves them in UTC. |
 | Network details: VM ID range | Such as `100000-100999`. New clusters' VMs and the VM templates take their IDs from it. The first run fills a free block of 1000 IDs from 100000 up, which no guest holds, and which you may change. Empty takes Proxmox VE's next free ID. Keep it clear of the management VMs' IDs ([details](install-settings.md#management-cluster-vm-ids)). |
 | Company network: Release mirror, Release mirror certificate | An `https://` or `http://` address, such as `https://mirror.example.org/github`. RKE2 and k3s nodes download their release from it in place of GitHub, and trust the certificate authority (PEM) for it. See [Mirroring the releases](clusters.md#mirroring-the-releases). |
-| Company network: Proxy address, Proxy user, Proxy password, Proxy exceptions, Proxy certificate | The proxy every download goes through. The address has no credentials, so write `http://proxy.example:3128` and put the user and password in their fields. A saved password shows as set, and the page can replace or remove it but never shows it. The appliance's own downloads, ACME directory, backup targets and Headlamp's sign-in use it too. Clusters reach the internet only through a cluster proxy that needs no credentials, so Setup warns when this one has any. Put internal mirror hosts in the exceptions. See [Behind a proxy](clusters.md#behind-a-proxy). |
+| Company network: Proxy address, Proxy user, Proxy password, Proxy exceptions, Proxy certificate | The proxy every download goes through. The address has no credentials, so write `http://proxy.example:3128` and put the user and password in their fields. A saved password shows as set, and the page can replace or remove it but never shows it. The appliance's own downloads, ACME directory, backup targets and Headlamp's sign-in use it too. Clusters use it too, with its user name and password. Put internal mirror hosts in the exceptions. See [Behind a proxy](clusters.md#behind-a-proxy). |
 | Network details: Pod ranges, Service ranges | The management cluster's own, one per family. When empty, `10.244.0.0/16` and `10.96.0.0/12`, and `fd5e:4b1c:9a20::/56` and `fd5e:4b1c:9a21::/112` for IPv6. Where those overlap the nodes' network, the API address or the gateway, the first clear one of a few other private ranges. |
 
 #### Clusters

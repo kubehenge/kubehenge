@@ -521,7 +521,7 @@ const richHealth = {
       name: "KubePodCrashLooping",
       severity: "warning",
       namespace: "apps",
-      summary: "Pod is crash looping",
+      summary: "Pod is crash looping.",
       since: when,
     },
   ]),

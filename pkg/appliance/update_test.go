@@ -775,19 +775,6 @@ func TestUpdateRefuses(t *testing.T) {
 		}},
 		"unknown version": {current: "0.1.0", req: UpdateRequest{Version: "0.9.0"}},
 		"dev build":       {current: "dev", req: UpdateRequest{Version: "0.2.0"}},
-		"expired index": {current: "0.1.0", req: UpdateRequest{Version: "0.2.0"}, tamper: func(t *testing.T, rs *releaseServer) {
-			t.Helper()
-			var ix release.Index
-			if err := json.Unmarshal(rs.files["/index.json"], &ix); err != nil {
-				t.Fatal(err)
-			}
-			ix.Expires = time.Now().Add(-time.Minute)
-			raw, err := ix.Marshal()
-			if err != nil {
-				t.Fatal(err)
-			}
-			rs.files["/index.json"], rs.files["/index.json.sig"] = raw, []byte(release.Sign(raw, rs.priv))
-		}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

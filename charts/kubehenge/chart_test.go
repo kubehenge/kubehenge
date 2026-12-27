@@ -176,21 +176,21 @@ func TestAdmissionConfiguration(t *testing.T) {
 	level := func(enforce string) map[string]any {
 		return map[string]any{
 			"enforce": enforce, "enforce-version": "latest",
-			"audit": "restricted", "audit-version": "latest", "warn": "restricted", "warn-version": "latest",
+			"audit": "restricted", "audit-version": "latest", "warn": enforce, "warn-version": "latest",
 		}
 	}
 	for _, c := range []struct {
 		variables string
 		defaults  map[string]any
 	}{
-		{`{}`, level("baseline")},
-		{`{"podSecurity": {"kyverno": "restricted"}}`, level("baseline")},
-		{`{"podSecurity": {"admission": "privileged"}}`, level("privileged")},
+		{`{}`, level("privileged")},
+		{`{"podSecurity": {"kyverno": "restricted"}}`, level("privileged")},
+		{`{"podSecurity": {"admission": "baseline"}}`, level("baseline")},
 		{`{"podSecurity": {"admission": "restricted"}}`, level("restricted")},
 		{`{"cis": true}`, level("restricted")},
 		{`{"cis": true, "podSecurity": {"admission": "baseline"}}`, level("restricted")},
 		// The exemptions stay whatever the cluster runs, so that switching an add-on rolls no node.
-		{`{"monitoring": {"enabled": false}, "rancher": {"register": false}}`, level("baseline")},
+		{`{"monitoring": {"enabled": false}, "rancher": {"register": false}}`, level("privileged")},
 	} {
 		config := bootstrapFile(t, renderAfter(t, `{{- $exempt := list "kube-system" "node-exporter" }}`+"\n{{- $talos := false }}\n", "files/admission.tpl", c.variables))
 		want := map[string]any{

@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { fakeServer, held, type Route } from "./fake-server";
-import { ManagementHealthCard, healthVerdict } from "./ManagementHealth";
+import { FleetFaults, ManagementHealthCard, healthVerdict } from "./ManagementHealth";
 import type { ManagementHealth } from "./types";
 
 // fix opens the steps of every fault, which a line keeps behind its Fix button.
@@ -94,7 +94,7 @@ describe("the management cluster's health", () => {
     expect(screen.queryByText("Reachable")).not.toBeInTheDocument();
     fix();
     const item = within(screen.getByRole("list", { name: "Problems" })).getByRole("listitem");
-    expect(item).toHaveTextContent("pve2 not answering");
+    expect(item).toHaveTextContent("pve2 certificate not trusted");
     expect(item).toHaveTextContent("Proxmox VE cannot verify its certificate.");
     // The command is on a line of its own, to copy.
     expect(within(item).getByText("pvecm updatecerts --force && systemctl restart pveproxy").tagName).toBe("CODE");
@@ -174,11 +174,13 @@ describe("the management cluster's health", () => {
           {
             name: "Controller",
             problem: "Privileges",
+            title: "Proxmox VE privileges missing",
             message: "Controller token lacks Realm.AllocateUser on /access/realm/pve.",
           },
           {
             name: "Cluster team-a/web",
             problem: "Certificate",
+            title: "Proxmox VE certificate not trusted",
             message: "Cluster team-a/web token cannot verify the API.",
           },
         ],
@@ -187,7 +189,7 @@ describe("the management cluster's health", () => {
     await expect(screen.findByText("Degraded")).resolves.toBeInTheDocument();
     const list = screen.getByRole("list", { name: "Problems" });
     expect(list).toHaveTextContent("Controller token lacks Realm.AllocateUser on /access/realm/pve.");
-    expect(list).toHaveTextContent("Certificate");
+    expect(list).toHaveTextContent("Proxmox VE certificate not trusted");
   });
 
   it("shows a command in a token's message as code", async () => {
@@ -199,7 +201,14 @@ describe("the management cluster's health", () => {
       proxmox: {
         ok: true,
         checked: "2026-01-02T12:00:00Z",
-        tokens: [{ name: "Controller", problem: "Privileges", message: "Grant it with `pveum acl modify /`." }],
+        tokens: [
+          {
+            name: "Controller",
+            problem: "Privileges",
+            title: "Proxmox VE privileges missing",
+            message: "Grant it with `pveum acl modify /`.",
+          },
+        ],
       },
     });
     await screen.findByText("Degraded");
@@ -351,5 +360,64 @@ describe("the management cluster's health", () => {
   it("shows the server's verdict, so that the CLI says the same", () => {
     expect(healthVerdict({ answers: true, verdict: "Down" })).toStrictEqual({ state: "error", text: "Down" });
     expect(healthVerdict({ answers: true, verdict: "Degraded" })).toStrictEqual({ state: "warning", text: "Degraded" });
+  });
+
+  it("colours the verdict by its worst fault", () => {
+    const nodes = [{ name: "mgmt-1", ready: false }];
+    expect(healthVerdict({ answers: true, verdict: "Degraded", nodes })).toStrictEqual({
+      state: "error",
+      text: "Degraded",
+    });
+  });
+
+  it("keeps the fleet's faults to one line with a link", async () => {
+    fakeServer({
+      "GET /api/setup/health": {
+        status: 200,
+        body: {
+          answers: true,
+          verdict: "Degraded",
+          nodes: [{ name: "mgmt-1", ready: false }],
+          etcd: { healthy: 2, members: 3 },
+        },
+      },
+    });
+    render(<FleetFaults />);
+    await expect(screen.findByText(/ and 1 more$/u)).resolves.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Management cluster" })).toBeInTheDocument();
+    expect(screen.queryByRole("list")).not.toBeInTheDocument();
+  });
+
+  it.each([
+    { applyOff: false, offered: true, parts: 2 },
+    { applyOff: true, offered: false, parts: 1 },
+  ])("leaves the server's grant to stand, offering to apply only when it can: $offered", async (tc) => {
+    const grant = "role mgmt-provisioner-realm on /access/realm/pve to mgmt-provisioner@pve";
+    fakeServer({
+      "GET /api/setup/health": {
+        status: 200,
+        body: {
+          answers: true,
+          verdict: "Degraded",
+          proxmox: {
+            ok: true,
+            tokens: [
+              {
+                name: "Controller",
+                problem: "Privileges",
+                message: `Controller token lacks a privilege. Grant ${grant} under Datacenter, Permissions. Or apply the management cluster again.`,
+              },
+            ],
+          },
+        },
+      },
+    });
+    render(<ManagementHealthCard applyOff={tc.applyOff} />);
+    await screen.findByText("Degraded");
+    fix();
+    const list = screen.getByRole("list", { name: "Problems" });
+    expect(list).toHaveTextContent(grant);
+    expect(list).not.toHaveTextContent("the token's user");
+    expect(list.textContent.split("Or apply the management cluster again.")).toHaveLength(tc.parts);
   });
 });

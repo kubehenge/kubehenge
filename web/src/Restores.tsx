@@ -13,13 +13,14 @@ import {
   restoreRequest,
   restoreScope,
   runningPhases,
+  restorable,
   splitNames,
   when,
   type RestoreField,
   type RestoreFields,
 } from "./backup-runs";
 import { clusterPath } from "./cluster-paths";
-import { Link } from "./router";
+import { Link, navigate, useQuery } from "./router";
 import type { BackupRun, Cluster, ClusterBackups, RestoreMessages, RestoreResults, RestoreRun } from "./types";
 import {
   Dialog,
@@ -75,6 +76,11 @@ export function SpecExport({ cluster: c, children }: { cluster: Cluster; childre
 
 /** secretsIncluded reads a downloaded spec's first line, which says whether its Secrets hold values. */
 function secretsIncluded(spec: string): string {
+  const left = /^# Left out: (?<names>.+)$/mu.exec(spec)?.groups?.["names"];
+  return left === undefined ? includedNote(spec) : `${includedNote(spec)} Left out: ${left}.`;
+}
+
+function includedNote(spec: string): string {
   const found = /^# Secrets: (?<state>\w+), (?<count>\d+)/u.exec(spec)?.groups;
   const state = found?.["state"];
   const count = found?.["count"];
@@ -330,14 +336,50 @@ const restoreKinds = [
   "rolebindings",
 ];
 
-// KindsField picks the kinds of a restore from a list, as a Field's error shows.
+/**
+ * useRestoring holds the backup whose restore dialog is open. The address may ask for a restore,
+ * which opens on the newest backup that can be restored.
+ */
+export function useRestoring(): {
+  opened: (newestFirst: BackupRun[], allowed: boolean) => BackupRun | undefined;
+  open: (b: BackupRun) => void;
+  close: () => void;
+} {
+  const [chosen, setChosen] = useState<BackupRun>();
+  const asked = useQuery("restore") !== null;
+  return {
+    opened: (newestFirst, allowed) => {
+      if (chosen !== undefined || !asked || !allowed) {
+        return chosen;
+      }
+      const newest = newestFirst.find((b) => restorable(b) && b.deleting !== true);
+      if (newest !== undefined) {
+        setChosen(newest);
+      }
+      return newest;
+    },
+    open: setChosen,
+    close: () => {
+      setChosen(undefined);
+      if (asked) {
+        navigate(window.location.pathname, true);
+      }
+    },
+  };
+}
+
+// KindsField picks the kinds of a restore from a list, as a Field's error shows, or other names offered.
 function KindsField({
   label,
+  names = restoreKinds,
+  hint,
   error,
   value,
   onChange,
 }: {
   label: string;
+  names?: readonly string[];
+  hint?: string;
   error: string | undefined;
   value: string;
   onChange: (typed: string) => void;
@@ -346,7 +388,7 @@ function KindsField({
   return (
     <fieldset className="group kinds">
       <legend>{label}</legend>
-      {restoreKinds.map((kind) => (
+      {names.map((kind) => (
         <label key={kind} className="check">
           <input
             type="checkbox"
@@ -358,6 +400,7 @@ function KindsField({
           {kind}
         </label>
       ))}
+      {hint !== undefined && <p className="hint kinds-hint">{hint}</p>}
       {error !== undefined && <p className="field-error">{error}</p>}
     </fieldset>
   );
@@ -408,6 +451,11 @@ export function RestoreDialog({
   const [error, setError] = useState<string>();
   const dataHint = useId();
   const reader = useReader(c, backup.name, into);
+  // Another cluster's backup holds that cluster's namespaces, which are not asked for here.
+  const present = useOnce(async () =>
+    backup.from === undefined ? api.backupNamespaces(c.namespace, c.name, backup.name) : { present: [] },
+  );
+  const offered = present.data?.present ?? [];
   const target = into === c.name ? { name: c.name, volumeData } : reader;
   const readable = target?.volumeData === true;
   const fields = { ...typed, volumeData: readable && typed.volumeData };
@@ -457,6 +505,7 @@ export function RestoreDialog({
         {filled(backup.from) && `Backup of ${backup.from}. `}
         What the cluster already has stays. To replace a namespace, delete it first.
       </p>
+      {backup.items > 0 && <p className="muted">{backup.items} items in the backup</p>}
       {readers.length > 0 && (
         <Field label="Into" hint="Writes everything the backup holds, Secrets included">
           {(id) => (
@@ -502,13 +551,25 @@ export function RestoreDialog({
             onChange={(excludedNamespaces) => update({ excludedNamespaces })}
           />
         ) : (
-          <NamesField
-            label="Namespaces"
-            hint="Separated by commas"
-            error={shown("namespaces")}
-            value={fields.namespaces}
-            onChange={(namespaces) => update({ namespaces })}
-          />
+          <>
+            {offered.length > 0 && (
+              <KindsField
+                label={`In ${c.name} now`}
+                names={offered}
+                hint="The backup may not hold all of these"
+                error={undefined}
+                value={fields.namespaces}
+                onChange={(namespaces) => update({ namespaces })}
+              />
+            )}
+            <NamesField
+              label="Namespaces"
+              hint="Separated by commas"
+              error={shown("namespaces")}
+              value={fields.namespaces}
+              onChange={(namespaces) => update({ namespaces })}
+            />
+          </>
         )}
       </fieldset>
       <details className="advanced">

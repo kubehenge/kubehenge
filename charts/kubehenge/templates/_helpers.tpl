@@ -961,11 +961,12 @@ Add-ons Kubehenge's controller installs into a cluster, the same for every distr
         admission:
           type: string
           enum: [privileged, baseline, restricted]
-          default: baseline
+          default: privileged
           description: >-
             The level Pod Security Admission enforces in every namespace that labels none of its
-            own. Pods short of restricted are warned about and audited at every level. Changing it
-            replaces the control-plane machines.
+            own, and warns about. privileged allows every pod, baseline refuses privileged and
+            host-access pods, restricted also root. Pods short of restricted are audited at every
+            level. Changing it replaces the control-plane machines.
         kyverno:
           type: string
           enum: ["off", baseline, restricted]
@@ -1463,9 +1464,9 @@ Add-ons Kubehenge's controller installs into a cluster, the same for every distr
           maxLength: 16384
           description: >-
             The SSH host keys of the repository's server, as known_hosts lines (ssh-keygen -F or
-            the forge's published keys), at least one for its host. Required for a repository
-            reached over ssh://, but Flux's with credentials from a Secret of your own, which
-            carries them: Kubehenge never reads them from the network.
+            the forge's published keys), at least one for its host. Empty, the controller reads
+            them on first use and holds to them. Unused for Flux with credentials from a Secret of
+            your own, which carries them.
         hostname:
           type: string
           format: hostname
@@ -1526,8 +1527,6 @@ Add-ons Kubehenge's controller installs into a cluster, the same for every distr
           message: GitOps needs a repository.
         - rule: "!has(self.repository) || !has(self.auth) || self.auth != 'deployKey' || self.repository.url.startsWith('ssh://')"
           message: A deploy key reads the repository over ssh://.
-        - rule: "!self.enabled || !has(self.repository) || !self.repository.url.startsWith('ssh://') || (has(self.knownHosts) && size(self.knownHosts) > 0) || (has(self.auth) && self.auth == 'existingSecret' && has(self.engine) && self.engine == 'flux')"
-          message: A repository reached over ssh:// needs its host's keys in knownHosts.
         - rule: "!has(self.repository) || !has(self.auth) || !(self.auth in ['none', 'token']) || self.repository.url.startsWith('https://')"
           message: Without a key, the repository is read over https://.
         - rule: "!has(self.auth) || self.auth != 'existingSecret' || has(self.existingSecret)"
@@ -1613,7 +1612,7 @@ Add-ons Kubehenge's controller installs into a cluster, the same for every distr
         The proxy that the add-ons which reach beyond the cluster go through: cert-manager, Velero,
         Argo CD, Flux, Headlamp and Rancher. The nodes go through it too: the container runtime, the
         distribution's installer and its service. Unset, the add-ons and the nodes take the
-        management side's proxy, if it has one without credentials in its address, with its
+        management side's proxy, if it has one, with its
         exceptions, and the nodes trust its authority. The cluster's pod, service and node
         networks, its API address, .svc and .cluster.local always bypass it.
       properties:
@@ -1622,8 +1621,8 @@ Add-ons Kubehenge's controller installs into a cluster, the same for every distr
           maxLength: 2048
           pattern: '^https?://([A-Za-z0-9]([-A-Za-z0-9.]*[A-Za-z0-9])?|\[[0-9A-Fa-f:]+\])(:[0-9]{1,5})?/?$'
           description: >-
-            The proxy's address, as http://host:port, without credentials, since add-on settings
-            and node files are plain text. It serves http:// addresses, and https:// ones unless
+            The proxy's address, as http://host:port, without credentials, since the Cluster shows it
+            in plain text. It serves http:// addresses, and https:// ones unless
             httpsUrl says otherwise.
         httpsUrl:
           type: string
@@ -2742,7 +2741,8 @@ The controller's patch: it names the nodes capmox may use, the allowed ones that
 clones onto the template's node when given none, and places no VM while a node it is given is down).
 On RKE2 and k3s it also has every node install its release from files checked against the checksums
 recorded when a cluster first used the release, as neither project signs them. That download needs
-the node's proxy and CA, so those two classes place it after the node-site patches.
+the node's proxy and CA, and the controller adds a proxy's credentials to what the node-site patches
+wrote, so every class places it after them.
 */}}
 {{- define "kubehenge.controllerPatch" -}}
 - name: controller

@@ -57,7 +57,8 @@ function askText(verb: string, c: Cluster, m: Machine): string {
     return `${machineRemoved} Pool ${poolLabel(m.pool ?? "", c.workerPools)} shrinks by one.`;
   }
   if (verb === "Reboot") {
-    return rebootText(c);
+    const only = m.role === "control-plane" && c.controlPlane.desired === 1;
+    return only ? `${rebootText(c)} The API stops until it is back.` : rebootText(c);
   }
   return machineForgotten;
 }

@@ -174,7 +174,24 @@ const families: ClusterClass = {
 
 const zones = (f: Form): unknown => [f.backupFields.timeZone, f.etcdFields.timeZone, f.upgradeWindow?.timeZone];
 
+const cloneButton = (): HTMLElement => screen.getByRole("button", { name: "Clone…", hidden: true });
+
 describe("a new cluster started from another", () => {
+  it("copies the level an older class gives a cluster that names none", () => {
+    const cls: ClusterClass = {
+      ...families,
+      variables: [
+        {
+          name: "podSecurity",
+          required: false,
+          schema: { type: "object", properties: { admission: { type: "string", default: "baseline" } } },
+        },
+      ],
+    };
+    expect(fromCluster(web, { ...newForm(), cls }).podSecurity.admission).toBe("baseline");
+    expect(fromCluster(web, newForm()).podSecurity.admission).toBe("privileged");
+  });
+
   it("takes all but what each cluster has to itself", () => {
     const existing = { ...web, variables: request(chosen, rke2).variables };
     const started = fromCluster(existing, { ...newForm(), name: "next" });
@@ -434,6 +451,51 @@ describe("a new cluster started from another", () => {
     await waitFor(() => expect(addresses).toHaveValue("2001:db8:7::15-2001:db8:7::17"));
     expect(screen.getByLabelText("API address")).toHaveValue("2001:db8:7::14");
     expect(screen.getByLabelText("Gateway")).toHaveValue("2001:db8:7::1");
+  });
+
+  it("is chosen when a cluster's Clone… opened the wizard", async () => {
+    window.history.replaceState(null, "", "/clusters");
+    fakeServer({
+      "GET /api/session": () => ({ body: { user: "alice@pve", csrf: "c1", canCreate: true } }),
+      "GET /api/classes": () => ({ body: [rke2] }),
+      "GET /api/versions/rke2": () => ({ body: { versions: ["v1.36.5+rke2r1"], stable: "v1.36.5+rke2r1" } }),
+      "GET /api/clusters": () => ({ body: [web] }),
+      "GET /api/clusters/default/web": () => ({ body: web }),
+      "GET /api/proxmox/storages": () => ({ body: [] }),
+      "GET /api/proxmox/nodes": () => ({ body: [] }),
+    });
+    const user = userEvent.setup({ delay: null });
+    render(<App />);
+    const row = await screen.findByRole("button", { name: /^Actions for web/u });
+    const clone = "/clusters/new?from=default%2Fweb";
+    await user.click(row);
+    expect(screen.getByRole("link", { name: "Clone…", hidden: true })).toHaveAttribute("href", clone);
+    await user.click(screen.getByRole("link", { name: "web" }));
+    await user.click(await screen.findByRole("button", { name: "More actions" }));
+    const more = screen.getByRole("link", { name: "Clone…", hidden: true });
+    expect(more).toHaveAttribute("href", clone);
+    await user.click(more);
+    await waitFor(() => expect(screen.getByLabelText("Start from")).toHaveValue("default/web"));
+    expect(screen.getByLabelText("Control-plane nodes")).toHaveValue("3");
+  });
+
+  it("shows Clone… off with the reason when creating is refused", async () => {
+    window.history.replaceState(null, "", "/clusters");
+    fakeServer({
+      "GET /api/session": () => ({ body: { user: "alice@pve", csrf: "c1", canCreate: false } }),
+      "GET /api/clusters": () => ({ body: [web] }),
+      "GET /api/clusters/default/web": () => ({ body: web }),
+    });
+    const user = userEvent.setup({ delay: null });
+    render(<App />);
+    const reason = "Creating clusters needs VM.Allocate on the workload pool.";
+    await user.click(await screen.findByRole("button", { name: /^Actions for web/u }));
+    expect(cloneButton()).toHaveAttribute("aria-disabled", "true");
+    expect(cloneButton()).toHaveAttribute("data-reason", reason);
+    await user.click(screen.getByRole("link", { name: "web" }));
+    await user.click(await screen.findByRole("button", { name: "More actions" }));
+    expect(cloneButton()).toHaveAttribute("aria-disabled", "true");
+    expect(cloneButton()).toHaveAttribute("data-reason", reason);
   });
 
   it("is not offered before there is a cluster", async () => {

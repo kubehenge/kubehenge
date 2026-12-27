@@ -188,7 +188,7 @@ func TestClassifyVariables(t *testing.T) {
 			},
 		},
 		"weaker guard": {
-			"podSecurity", `{}`, `{"admission":"privileged"}`,
+			"podSecurity", `{"admission":"baseline"}`, `{"admission":"privileged"}`,
 			[]string{"change_trusted_settings podSecurity.admission baseline > privileged weaker"},
 		},
 		"stricter guard": {

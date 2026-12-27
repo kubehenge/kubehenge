@@ -139,7 +139,7 @@ if [ -n "${egress}" ]; then
         [ -z "${KUBEHENGE_E2E_PROXY_CA:-}" ] || proxy_ca=$(cat "${KUBEHENGE_E2E_PROXY_CA}")
         proxy_url=${KUBEHENGE_E2E_PROXY_URL}
         if [ -n "${KUBEHENGE_E2E_PROXY_USER:-}" ]; then
-            proxy_url=http://${KUBEHENGE_E2E_PROXY_USER}:$(cat "${KUBEHENGE_E2E_PROXY_PASSWORD_FILE:?}")@${KUBEHENGE_E2E_PROXY_URL#http://}
+            proxy_url=http://${KUBEHENGE_E2E_PROXY_USER}:$(jq -rRs '@uri' "${KUBEHENGE_E2E_PROXY_PASSWORD_FILE:?}")@${KUBEHENGE_E2E_PROXY_URL#http://}
         fi
         TF_VAR_proxy=$(jq -cn --arg u "${proxy_url}" --arg n "${KUBEHENGE_E2E_NO_PROXY:?}" --arg ca "${proxy_ca}" \
             '{url: $u, no_proxy: $n, ca_bundle: $ca}')
@@ -763,6 +763,19 @@ case "${test}" in
         # In one of main.tf's extra_cluster_namespaces, created with the interface's own account.
         export KUBEHENGE_E2E_NAMESPACE=e2e-team
         e2e e2e-workload-cluster CLASS=kubehenge-k3s VERSION="${k3s_from}" UPGRADE="${k3s_to}"
+        case "${built}:${test}" in
+            true:k3s | true:k3s-machines)
+                kept=$(kubectl -n kubehenge-system get configmap kubehenge-release-pins -o jsonpath='{.data.pins}')
+                case "${kept}" in
+                    *"${k3s_to} "*) ;;
+                    *)
+                        echo "the checksums of k3s ${k3s_to}, which this build does not ship, were not kept" >&2
+                        exit 1
+                        ;;
+                esac
+                ;;
+            *) ;;
+        esac
         ;;
     kubeadm | kubeadm-addons-?)
         export KUBEHENGE_E2E_CNI="${KUBEHENGE_E2E_CNI:-cilium}"

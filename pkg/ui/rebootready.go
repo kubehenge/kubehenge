@@ -59,11 +59,7 @@ func (s *Server) rebootReadiness(ctx context.Context, kube client.Client, ticket
 		readiness.Refuse("Proxmox VE would not say where the management VMs run, so the user may not see them: " + placeErr.Error())
 	}
 	if reach := s.proxmoxReach(ctx, kube); reach != nil {
-		silent := make([]string, len(reach.Unreachable))
-		for i, n := range reach.Unreachable {
-			silent[i] = n.Node
-		}
-		readiness.Unanswering(silent)
+		readiness.Unanswering(reach.Unreachable)
 	}
 	return readiness, nil
 }

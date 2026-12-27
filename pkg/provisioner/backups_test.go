@@ -361,7 +361,7 @@ func TestPutVeleroSecrets(t *testing.T) {
 	workload := fake.NewClientBuilder().WithScheme(remoteScheme).WithObjects(
 		&corev1.Secret{Namespace: VeleroNamespace, Name: veleroRepoSecret, Data: map[string][]byte{veleroRepoKey: []byte("static-passw0rd")}},
 	).Build()
-	err := putVeleroSecrets(context.Background(), workload, map[string]map[string][]byte{
+	err := putSecrets(context.Background(), workload, VeleroNamespace, map[string]map[string][]byte{
 		veleroRepoSecret: {veleroRepoKey: []byte("ours")},
 		veleroSSECSecret: {veleroSSECKey: []byte(strings.Repeat("k", 32))},
 	})
@@ -481,6 +481,20 @@ func TestReconcileHoldsBackupsWhoseKeysWent(t *testing.T) {
 	}
 	if _, held := state(); held {
 		t.Error("still held with the keys restored")
+	}
+	if err := kube.Get(ctx, key, restored); err != nil {
+		t.Fatal(err)
+	}
+	restored.Data = nil
+	if err := kube.Update(ctx, restored); err != nil {
+		t.Fatal(err)
+	}
+	if err := reconcile(t, r, c); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := state()
+	if cond := meta.FindStatusCondition(got.Status.Conditions, BackupKeysGoneCondition); cond == nil || cond.Reason != "SecretUnreadable" {
+		t.Errorf("emptied keys give the condition %+v", cond)
 	}
 }
 

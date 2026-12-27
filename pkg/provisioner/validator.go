@@ -38,6 +38,9 @@ type ClusterValidator struct {
 
 var _ admission.Validator[*clusterv1.Cluster] = &ClusterValidator{}
 
+// validationBudget is one deadline for all of a validation, under the webhook's timeout of 5 s.
+const validationBudget = 4500 * time.Millisecond
+
 // ValidateCreate implements admission.Validator.
 func (v *ClusterValidator) ValidateCreate(ctx context.Context, c *clusterv1.Cluster) (admission.Warnings, error) {
 	return v.validate(ctx, nil, c)
@@ -62,6 +65,8 @@ func (v *ClusterValidator) ValidateDelete(_ context.Context, c *clusterv1.Cluste
 }
 
 func (v *ClusterValidator) validate(ctx context.Context, old, c *clusterv1.Cluster) (admission.Warnings, error) {
+	ctx, cancel := context.WithTimeout(ctx, validationBudget)
+	defer cancel()
 	return v.validateOf(ctx, old, c, v.Hooks.classOf(c))
 }
 
@@ -119,6 +124,9 @@ func (v *ClusterValidator) validateOf(ctx context.Context, old, c *clusterv1.Clu
 	warnings = append(warnings, v.Hooks.mirrorProxyWarnings(old, c)...)
 	warnings = append(warnings, v.Hooks.sshSkipsProxy(c)...)
 	more, err := v.check(ctx, old, c, class, r)
+	if err == nil {
+		more = append(more, v.Hooks.tighteningWarnings(ctx, old, c)...)
+	}
 	return append(warnings, more...), err
 }
 
@@ -143,8 +151,9 @@ func specWithPaused(spec *clusterv1.ClusterSpec, paused *bool) clusterv1.Cluster
 // check holds a cluster to every rule it can be checked against at admission.
 // It returns, as warnings, what it judges without refusing.
 func (v *ClusterValidator) check(ctx context.Context, old, c *clusterv1.Cluster, class *clusterv1.ClusterClass, r Rancher) (admission.Warnings, error) {
-	errs := slices.Concat(validateTopology(old, c), v.validatePinned(ctx, old, c))
+	errs := validateTopology(old, c)
 	topology := field.NewPath("spec", "topology")
+	pinned := v.validatePinned(ctx, old, c)
 	// One budget and one set of reads for every check of Proxmox VE, inside the webhook's timeout.
 	pveCtx, cancel := v.Hooks.admissionContext(ctx)
 	defer cancel()
@@ -166,8 +175,7 @@ func (v *ClusterValidator) check(ctx context.Context, old, c *clusterv1.Cluster,
 		errs = append(errs, v.validateRancher(ctx, old, c, class)...)
 	}
 	errs = append(errs, append(validateClusterMesh(old, c), v.validateCiliumClusterIDFree(ctx, old, c)...)...)
-	errs = append(errs, validateFamilies(old, c)...)
-	errs = append(errs, validateRanges(old, c, class)...)
+	errs = append(errs, slices.Concat(validateFamilies(old, c), validateRanges(old, c, class))...)
 	errs = append(errs, v.validateVMIDRange(pveCtx, reads, old, c, class)...)
 	errs = append(errs, validateTimeServers(c)...)
 	if err := checkLogs(c); err != nil {
@@ -178,8 +186,7 @@ func (v *ClusterValidator) check(ctx context.Context, old, c *clusterv1.Cluster,
 	} else if err := checkBackupSources(ctx, v.Hooks.Reader, old, c); err != nil {
 		errs = append(errs, field.Invalid(topology.Child("variables").Key(backupsVariable), backupsVariable, err.Error()))
 	}
-	errs = append(errs, validateCertificates(c)...)
-	errs = append(errs, validateMonitoring(c)...)
+	errs = append(errs, slices.Concat(validateCertificates(c), validateMonitoring(c))...)
 	errs = append(errs, slices.Concat(validateOIDC(c), validateGitOps(c), v.validateGitOpsRight(ctx, old, c))...)
 	errs = append(errs, validateEgress(c)...)
 	errs = append(errs, validateNodeSite(old, c, time.Now())...)
@@ -204,6 +211,9 @@ func (v *ClusterValidator) check(ctx context.Context, old, c *clusterv1.Cluster,
 		}
 	}
 	errs = append(errs, v.validateGrants(old, c, class)...)
+	if len(errs) == 0 {
+		errs = pinned()
+	}
 	return warnings, invalid(c, errs)
 }
 
@@ -244,26 +254,21 @@ func validateRanges(old, c *clusterv1.Cluster, class *clusterv1.ClusterClass) fi
 	return nil
 }
 
-// validatePinned holds an RKE2 or k3s cluster to a release this Kubehenge pins, when it is created
-// or its version changes. Its nodes could install no other.
-func (v *ClusterValidator) validatePinned(ctx context.Context, old, c *clusterv1.Cluster) field.ErrorList {
+// validatePinned holds an RKE2 or k3s cluster to a release that is pinned or whose checksums read,
+// when it is created or its version changes. The checksums are kept, so that its nodes need no second
+// read, except on a dry run. The read starts at once and what it returns gives the verdict.
+func (v *ClusterValidator) validatePinned(ctx context.Context, old, c *clusterv1.Cluster) func() field.ErrorList {
 	version := c.Spec.Topology.Version
-	if v.Hooks.Releases == nil || (old != nil && old.Spec.Topology.Version == version) {
+	if v.Hooks.Releases == nil || (old != nil && old.Spec.Topology.Version == version) || distributionReleaseOf(version) == nil {
+		return func() field.ErrorList { return nil }
+	}
+	pinned := v.Hooks.Releases.pinning(ctx, version)
+	return func() field.ErrorList {
+		if _, err := pinned(); err != nil {
+			return field.ErrorList{field.Invalid(field.NewPath("spec", "topology", "version"), version, err.Error())}
+		}
 		return nil
 	}
-	release := distributionReleaseOf(version)
-	if release == nil {
-		return nil
-	}
-	pins, err := v.Hooks.Releases.pins(ctx)
-	if err != nil {
-		return field.ErrorList{field.InternalError(field.NewPath("spec", "topology", "version"), err)}
-	}
-	if pins.pinned(version) {
-		return nil
-	}
-	return field.ErrorList{field.Invalid(field.NewPath("spec", "topology", "version"), version,
-		pins.refusal(release, version).Error())}
 }
 
 // validateNodeOS checks the node OS when it changes, and when the nodes the cluster may use do, which
@@ -455,14 +460,14 @@ func (h *Hooks) sshSkipsProxy(c *clusterv1.Cluster) admission.Warnings {
 	if err != nil {
 		return nil
 	}
-	if env, _ := h.Egress.resolve(c, &proxy); !env.on() {
+	if !h.Egress.resolve(c, &proxy).on() {
 		return nil
 	}
 	return admission.Warnings{SSHSkipsProxy}
 }
 
-// validateGitOps holds a cluster's GitOps to the host keys of its repository, which a repository
-// reached over SSH has to give, and to the identity provider its web interface signs in with:
+// validateGitOps holds a cluster's GitOps to host keys that name its repository, where it gives
+// any, and to the identity provider its web interface signs in with:
 // Flux's, and Argo CD's administrators, need the cluster's first OIDC provider.
 func validateGitOps(c *clusterv1.Cluster) field.ErrorList {
 	path := field.NewPath("spec", "topology", "variables").Key(gitopsVariable)
@@ -474,10 +479,6 @@ func validateGitOps(c *clusterv1.Cluster) field.ErrorList {
 		if hostsErr := checkKnownHosts(g.KnownHosts, g.Repository.URL); hostsErr != nil {
 			return field.ErrorList{field.Invalid(path.Child("knownHosts"), nil, hostsErr.Error())}
 		}
-	}
-	if g.Enabled && g.knownHostsNeeded() && g.KnownHosts == "" {
-		return field.ErrorList{field.Required(path.Child("knownHosts"),
-			"a repository reached over SSH needs its host's keys as known_hosts lines; Kubehenge does not read them from the network")}
 	}
 	if g.Enabled && g.Repository.CABundle != "" {
 		if caErr := g.checkRepositoryCA(); caErr != nil {

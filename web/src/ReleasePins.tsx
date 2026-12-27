@@ -5,8 +5,8 @@ import { GateButton } from "./blocked";
 import type { ReleasePin } from "./types";
 import { dateOnly, Dialog, ErrorBox, Field, errorMessage, filled, pollIdle, usePoll, ReadError } from "./ui";
 
-// ReleasePins lists the RKE2 and k3s releases an administrator pinned beside the ones this Kubehenge
-// carries. Pinning checks the release's digests first and shows them.
+// ReleasePins lists the RKE2 and k3s releases pinned on first use or by an administrator. Pinning
+// checks the release's digests first and shows them.
 export function ReleasePins(): JSX.Element {
   const read = usePoll(api.releasePins, () => pollIdle);
   const { data, reload } = read;
@@ -47,7 +47,10 @@ export function ReleasePins(): JSX.Element {
           <tbody>
             {data.pins.map((p) => (
               <tr key={p.version}>
-                <td>{p.version}</td>
+                <td>
+                  {p.version}
+                  {p.differs === true && <div className="muted">Differs from the built-in pin</div>}
+                </td>
                 <td data-label="Pinned by">
                   {p.by ?? "Unknown"}
                   {filled(p.at) && <div className="muted">{dateOnly(p.at)}</div>}
@@ -85,7 +88,7 @@ export function ReleasePins(): JSX.Element {
           <Field
             label="Pin release"
             hint="Such as v1.36.6+rke2r1"
-            info="Lets clusters run an RKE2 or k3s release this Kubehenge does not carry. Its digests are checked first."
+            info="Pins an RKE2 or k3s release before its first use. Its digests are checked first."
           >
             {(id) => (
               <input
@@ -149,7 +152,7 @@ export function ReleasePins(): JSX.Element {
             </>
           }
         >
-          <p>Clusters can no longer use this release until it is pinned again.</p>
+          <p>The next cluster to use this release takes its checksums anew.</p>
         </Dialog>
       )}
     </div>

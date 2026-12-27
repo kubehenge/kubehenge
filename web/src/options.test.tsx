@@ -102,21 +102,21 @@ describe("a cluster's options", () => {
     });
 
     expect(screen.getByRole("row", { name: /Pod security/u })).toHaveTextContent(
-      "Pod securityiWhich pods Kubernetes refuses to runBaselineEdit",
+      "Pod securityiWhich pods Kubernetes refuses to runNot enforcedEdit",
     );
     await user.click(screen.getByRole("button", { name: "Edit pod security" }));
     dialog = screen.getByRole("dialog", { name: "Edit pod security" });
     const admission = within(dialog).getByLabelText("Kubernetes level");
     expect(admission).toHaveAccessibleDescription(/replaces the control-plane nodes/u);
     expect(within(dialog).getByRole("button", { name: "Add to plan" })).toHaveAttribute("aria-disabled", "true");
-    expect(admission).toHaveValue("baseline");
-    await user.selectOptions(admission, "privileged");
+    expect(admission).toHaveValue("privileged");
+    await user.selectOptions(admission, "baseline");
     await user.selectOptions(within(dialog).getByLabelText("Kyverno"), "restricted");
     await user.click(within(dialog).getByRole("button", { name: "Add to plan" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     await applyStaged(user);
     expect(calls.findLast((c) => c.key === "PATCH /api/clusters/clusters/web")?.body).toStrictEqual({
-      variables: { podSecurity: { admission: "privileged", kyverno: "restricted" } },
+      variables: { podSecurity: { admission: "baseline", kyverno: "restricted" } },
     });
 
     const istio = screen.getByRole("switch", { name: "Istio" });

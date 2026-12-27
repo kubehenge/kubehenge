@@ -5,7 +5,19 @@ import { clusterPath } from "./cluster-paths";
 import { useClusterLabel } from "./fleet";
 import { Link } from "./router";
 import type { HealthEvent, RunInfo, RunMachine, RunStep } from "./types";
-import { age, dateTime, Detail, Info, pollIdle, pollRunning, Status, timeOnly, usePoll, type Health } from "./ui";
+import {
+  age,
+  dateTime,
+  Detail,
+  Info,
+  localTimes,
+  pollIdle,
+  pollRunning,
+  Status,
+  timeOnly,
+  usePoll,
+  type Health,
+} from "./ui";
 
 const dots: Record<string, Health | "idle"> = {
   Ready: "ok",
@@ -27,6 +39,30 @@ const plainEvents: Partial<Record<string, string>> = {
   TopologyUpdate: "Cluster objects updated",
   TalosDrainBlocked: "Node held while it drains",
 };
+
+// The controller's lines that only head and close what keeps a drain.
+const drainFrame = /^(?:Drain (?:not completed yet|times out)\b|No drain time limit$)/u;
+const budgetShort =
+  /^\* Pods? (?<pods>.+?): cannot evict pod .*The disruption budget \S+ needs (?<needs>\d+) healthy pods and has (?<has>\d+) currently/u;
+
+// plainDrain says in plain words that disruption budgets hold a node's drain, or nothing where any
+// line of the controller's text says something else.
+function plainDrain(waiting: string): string | undefined {
+  const held = waiting.split("\n").filter((line) => line !== "" && !drainFrame.test(line));
+  const said = held.map((line) => {
+    const { pods, needs, has } = budgetShort.exec(line)?.groups ?? {};
+    const whose = pods?.includes(",") === true ? "Their" : "Its";
+    return pods !== undefined && Number(has) <= Number(needs)
+      ? `${pods} cannot be moved. ${whose} disruption budget needs ${needs} healthy pods and has only ${has}.`
+      : undefined;
+  });
+  if (said.length === 0 || said.includes(undefined)) {
+    return undefined;
+  }
+  const until = /^Drain times out (?<at>\S+)/mu.exec(waiting)?.groups?.["at"];
+  const gives = until === undefined ? "" : ` Gives up at ${stamp(until)}`;
+  return `${[...new Set(said)].join(" ")}${gives}`;
+}
 
 // The length from which a controller's message stands behind Details.
 const longMessage = 140;
@@ -123,6 +159,7 @@ function MachineRows({
   open: boolean;
   onToggle: () => void;
 }): JSX.Element {
+  const plain = plainDrain(m.waiting ?? "");
   return (
     <>
       <tr>
@@ -133,7 +170,9 @@ function MachineRows({
         <td data-label="State" className="nowrap">
           <Status state={dots[m.state] ?? "progress"} text={m.state} />
         </td>
-        <td data-label="Reason">{m.waiting ?? ""}</td>
+        <td data-label="Reason" className="waiting">
+          {plain === undefined && localTimes(m.waiting ?? "")}
+        </td>
         <td data-label="Since" className="nowrap">
           {age(m.since)}
         </td>
@@ -148,6 +187,14 @@ function MachineRows({
           </button>
         </td>
       </tr>
+      {plain !== undefined && (
+        <tr>
+          <td colSpan={6} className="waiting">
+            {plain}
+            <Detail>{localTimes(m.waiting ?? "")}</Detail>
+          </td>
+        </tr>
+      )}
       {open && (
         <tr>
           <td colSpan={6}>

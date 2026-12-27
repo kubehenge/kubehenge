@@ -194,6 +194,7 @@ func TestHeadlampRefusesOtherOrigins(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, cluster("default", "one"))
 	seen := withHeadlamp(t, h)
+	h.server.PublicURL = "https://kubehenge.example"
 	b := h.browser()
 	b.signIn("dev@pve")
 	send := func(method, path string, headers map[string]string) int {
@@ -203,6 +204,9 @@ func TestHeadlampRefusesOtherOrigins(t *testing.T) {
 		req.Header.Set("Cookie", sessionCookie+"="+b.cookie)
 		for k, v := range headers {
 			req.Header.Set(k, v)
+		}
+		if host := headers["Host"]; host != "" {
+			req.Host = host
 		}
 		rec := httptest.NewRecorder()
 		h.server.HeadlampHandler().ServeHTTP(rec, req)
@@ -231,6 +235,7 @@ func TestHeadlampRefusesOtherOrigins(t *testing.T) {
 		{"POST", "/clusters/default.one/api/v1/namespaces/apps/pods", map[string]string{"Origin": "https://apps.kubehenge.example"}},
 		{"DELETE", "/clusters/default.one/api/v1/namespaces/apps/pods/web", map[string]string{"Sec-Fetch-Site": "same-site"}},
 		{"PATCH", "/clusters/default.one/api/v1/namespaces/apps/pods/web", nil},
+		{"GET", exec, map[string]string{"Host": "10.0.0.5:8444", "Upgrade": "websocket", "Origin": "https://kubehenge.example"}},
 	} {
 		if code := send(c.method, c.path, c.headers); code != http.StatusForbidden {
 			t.Errorf("%s %s %v: %d, want refused", c.method, c.path, c.headers, code)
@@ -241,6 +246,8 @@ func TestHeadlampRefusesOtherOrigins(t *testing.T) {
 		headers      map[string]string
 	}{
 		{"GET", exec, websocket("https://kubehenge.example:8444")},
+		// A proxy that rewrites Host: the public address still names Headlamp's pages.
+		{"GET", exec, map[string]string{"Host": "10.0.0.5:8444", "Upgrade": "websocket", "Origin": "https://kubehenge.example:8444"}},
 		{"GET", exec, map[string]string{"Connection": "Upgrade", "Upgrade": "websocket", "Sec-Fetch-Site": "same-origin"}},
 		{"POST", "/clusters/default.one/api/v1/namespaces/apps/pods", map[string]string{"Origin": "https://KUBEHENGE.example:8444"}},
 		{"DELETE", "/clusters/default.one/api/v1/namespaces/apps/pods/web", map[string]string{"Sec-Fetch-Site": "same-origin"}},

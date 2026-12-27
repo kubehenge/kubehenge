@@ -352,8 +352,8 @@ func (p *preview) digest() (string, json.RawMessage, error) {
 
 // act runs a claimed request, after checking everything again. Changes run one after another.
 func (s *Server) act(ctx context.Context, store *assist.Store, q *assist.Request, u user, approved bool) (assist.Request, error) { //nolint:revive // whether a person approved is a fact of the run
-	s.acting.Lock()
-	defer s.acting.Unlock()
+	s.changing.Lock()
+	defer s.changing.Unlock()
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), actTimeout)
 	defer cancel()
 	state, outcome, later := s.perform(ctx, store, q, u, approved)

@@ -51,7 +51,7 @@ func upgradeAttention(c *clusterv1.Cluster, a *attention) {
 	}
 	if cond := trueCondition(c, provisioner.ProxmoxAccessRefusedCondition); cond != nil {
 		*a = append(*a, attentionView{
-			Severity: severityWarning, Section: sectionNodes, What: "Proxmox VE access refused",
+			Severity: severityError, Section: sectionNodes, What: tokenTitle(cond.Reason),
 			Message: cond.Message, Since: cond.LastTransitionTime.Time, Docs: proxmoxAccessDocs,
 		})
 	}
@@ -62,10 +62,10 @@ func upgradeAttention(c *clusterv1.Cluster, a *attention) {
 
 func nodeNotAnswering(f provisioner.NodeFault, since time.Time) attentionView {
 	v := attentionView{
-		Severity: severityError, Section: sectionNodes, What: f.Node + " not answering",
+		Severity: severityError, Section: sectionNodes, What: f.Title(),
 		Message: f.Reason + ".", Since: since, Docs: notReachableDocs,
 	}
-	if strings.Contains(f.Reason, "certificate verify failed") {
+	if f.CertificateFailed() {
 		v.Message, v.Command = "Proxmox VE cannot verify its certificate.", notReachableCommand
 	}
 	return v

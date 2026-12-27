@@ -16,7 +16,11 @@ var sessionsSealing = []byte("kubehenge sessions")
 
 // sessionsPath sits in the appliance's own directory, which only its user may read. It holds the
 // interface's kept sessions sealed with the key at sessionsKeyPath.
-func (a *Appliance) sessionsPath() string { return filepath.Join(a.Dir, "sessions.sealed") }
+func (a *Appliance) sessionsPath() string { return filepath.Join(a.Dir, "sessions-v2.sealed") }
+
+// olderSessionsPath is where releases that keep the CLI's sign-ins alone read and write, and take
+// every session for one. KeepSessions removes it, so one found there is newer than sessionsPath.
+func (a *Appliance) olderSessionsPath() string { return filepath.Join(a.Dir, "sessions.sealed") }
 
 // sessionsKeyPath is on the key volume, which backups leave out, so that a backup never holds the
 // sessions and what opens them together.
@@ -42,12 +46,21 @@ func (a *Appliance) KeepSessions(plain []byte) error {
 	if err != nil {
 		return fmt.Errorf("sealing the sessions: %w", err)
 	}
-	return WriteFileAtomic(a.sessionsPath(), sealed)
+	if err := WriteFileAtomic(a.sessionsPath(), sealed); err != nil {
+		return err
+	}
+	if err := os.Remove(a.olderSessionsPath()); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("removing an older release's sessions: %w", err)
+	}
+	return nil
 }
 
 // KeptSessions opens what KeepSessions kept. Nothing kept is nil.
 func (a *Appliance) KeptSessions() ([]byte, error) {
-	sealed, err := os.ReadFile(a.sessionsPath())
+	sealed, err := os.ReadFile(a.olderSessionsPath())
+	if errors.Is(err, fs.ErrNotExist) {
+		sealed, err = os.ReadFile(a.sessionsPath())
+	}
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
 	}

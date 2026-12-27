@@ -36,10 +36,10 @@ func TestHealthWarnsOfProxmoxNodesWhoseClockIsOff(t *testing.T) {
 	admin.signIn("admin@pve")
 	v, _ := readHealthView(t, admin)
 	whats := attentionWhats(&v)
-	if !slices.Contains(whats, "Proxmox VE node pve2 clock is off by 3m0s") {
+	if !slices.Contains(whats, "pve2 clock off") {
 		t.Errorf("a node three minutes behind: %q", whats)
 	}
-	if slices.ContainsFunc(whats, func(w string) bool { return strings.Contains(w, "node pve1 clock") }) {
+	if slices.ContainsFunc(whats, func(w string) bool { return strings.Contains(w, "pve1 clock") }) {
 		t.Errorf("a node exactly at the limit is warned of: %q", whats)
 	}
 
@@ -48,7 +48,7 @@ func TestHealthWarnsOfProxmoxNodesWhoseClockIsOff(t *testing.T) {
 	viewer := h.browser()
 	viewer.signIn("viewer@pve")
 	v, _ = readHealthView(t, viewer)
-	if slices.ContainsFunc(attentionWhats(&v), func(w string) bool { return strings.Contains(w, "Proxmox VE node") }) {
+	if slices.ContainsFunc(attentionWhats(&v), func(w string) bool { return strings.Contains(w, "clock off") }) {
 		t.Errorf("a user without Sys.Audit on the node sees its clock: %q", attentionWhats(&v))
 	}
 }
@@ -61,11 +61,11 @@ func TestHealthWarnsOfAProxmoxNodeAheadAndKeepsTheVerdictDegraded(t *testing.T) 
 	admin.signIn("admin@pve")
 	v, _ := readHealthView(t, admin)
 	whats := attentionWhats(&v)
-	if !slices.Contains(whats, "Proxmox VE node pve1 clock is off by 31s") {
+	if !slices.Contains(whats, "pve1 clock off") {
 		t.Fatalf("a node 31 seconds ahead: %q", whats)
 	}
-	i := slices.IndexFunc(v.Attention, func(a attentionView) bool { return strings.HasPrefix(a.What, "Proxmox VE node") })
-	if v.Attention[i].Severity != severityWarning || !strings.Contains(v.Attention[i].Message, "ahead of") {
+	i := slices.IndexFunc(v.Attention, func(a attentionView) bool { return a.What == "pve1 clock off" })
+	if v.Attention[i].Severity != severityWarning || !strings.HasPrefix(v.Attention[i].Message, "31s ahead of") {
 		t.Errorf("row = %+v", v.Attention[i])
 	}
 }

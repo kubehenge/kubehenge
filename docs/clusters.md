@@ -51,13 +51,13 @@ Without `VM.Allocate` on the workload pool, **Create cluster** is off and says s
 
 | Field | What it is |
 | --- | --- |
-| Start from | Once there is a cluster: the cluster to copy settings from, or **Defaults**, which is chosen until another is. The later steps say **Copied from** that cluster. It copies the distribution, node OS, node counts and sizes, bridge, VLAN, MTU, queues, prefix length, gateway, DNS servers, load balancer, pod network and storage. It also copies placement, Proxmox VE HA, HA rule labels, Headlamp, monitoring, logs, Pod Security, CIS hardening, Istio, Rancher registration and identity providers. Everything else starts at its default. Choosing another cluster keeps the name and the namespace. It keeps the Kubernetes version too where the distribution stays the same. |
+| Start from | Once there is a cluster: the cluster to copy settings from, or **Defaults**, which is chosen until another is. **Clone…** on a cluster's **More** menu, or on its row in the cluster list, opens the wizard with that cluster chosen. The later steps say **Copied from** that cluster. It copies the distribution, node OS, node counts and sizes, bridge, VLAN, MTU, queues, prefix length, gateway, DNS servers, load balancer, pod network and storage. It also copies placement, Proxmox VE HA, HA rule labels, Headlamp, monitoring, logs, Pod Security, CIS hardening, Istio, Rancher registration and identity providers. Everything else starts at its default. Choosing another cluster keeps the name and the namespace. It keeps the Kubernetes version too where the distribution stays the same. |
 | Namespace | The namespace in the management cluster the cluster goes to, `clusters` unless another is chosen. Beside the [namespaces the interface manages](#more-namespaces-for-clusters) it offers **New namespace**, with a name field, which is made when the cluster is created. |
 | Name | Lowercase letters, digits and dashes, starting with a letter and ending with a letter or digit, at most 40 characters. It also names the cluster's Proxmox VE pool, and starts the names of its VMs and nodes ([below](#node-names)). |
-| Distribution | kubeadm, RKE2, k3s or Talos: one per ClusterClass in the management cluster. A distribution without a VM template in the template pool says so. Its clusters cannot be created until an administrator builds one ([templates.md](templates.md)). Where cluster creators may have missing templates built, **Build template** does it from the wizard. |
+| Distribution | kubeadm, RKE2, k3s or Talos: one per ClusterClass in the management cluster. Talos, which the management cluster runs on too, is chosen until another is, once it has a VM template. A distribution without a VM template in the template pool says so. Its clusters cannot be created until an administrator builds one ([templates.md](templates.md)). Where cluster creators may have missing templates built, **Build template** does it from the wizard. |
 | Node OS | For kubeadm, RKE2 and k3s: the operating system of the nodes, AlmaLinux 10 unless another is chosen ([templates.md](templates.md#node-oses)). One not released yet is shown but cannot be chosen. One without a template on the distribution says so. For RKE2, each node OS is also offered in [FIPS mode](templates.md#fips-mode). A Talos cluster's nodes run Talos, so there is none to choose. |
 | Talos release | For Talos only: the release the nodes run, among those the template pool has a template of, the newest chosen first. The newest release of each minor version the Talos Image Factory builds is listed too, marked as having no template yet. Where cluster creators may have missing templates built, one of those can be asked for here. Later releases are an upgrade away ([below](#talos-upgrades)). |
-| Kubernetes version | For RKE2 and k3s: the newest release of each of the four newest minor versions. They come from the distribution's release channels as far as this Kubehenge release pins them ([architecture.md](architecture.md#release-pins-for-rke2-and-k3s)). The stable one is chosen first. A release it does not pin is refused, from kubectl too. A cluster on an older minor version can still be upgraded from it. For kubeadm: the newest version of each minor version a VM template has been built for on the chosen node OS, the newest chosen first. Where cluster creators may have missing templates built, **Kubernetes version to build** asks for another version's template. It is offered here once built, after about twenty minutes. For Talos: Kubernetes' newest release of each minor version the chosen Talos release runs, its default chosen first. Versions are in the distribution's own form: `v1.36.5` for kubeadm and Talos, `v1.36.5+rke2r1` for RKE2, `v1.36.5+k3s1` for k3s. When the list cannot be read, type the version in. |
+| Kubernetes version | For RKE2 and k3s: the newest release of each of the four newest minor versions. They come from the distribution's release channels, for the minor versions that have a pin ([architecture.md](architecture.md#release-pins-for-rke2-and-k3s)). The stable one is chosen first. A release whose checksums cannot be read is not offered, and is refused from kubectl too. A cluster on an older minor version can still be upgraded from it. For kubeadm: the newest version of each minor version a VM template has been built for on the chosen node OS, the newest chosen first. Where cluster creators may have missing templates built, **Kubernetes version to build** asks for another version's template. It is offered here once built, after about twenty minutes. For Talos: Kubernetes' newest release of each minor version the chosen Talos release runs, its default chosen first. Versions are in the distribution's own form: `v1.36.5` for kubeadm and Talos, `v1.36.5+rke2r1` for RKE2, `v1.36.5+k3s1` for k3s. When the list cannot be read, type the version in. |
 | Control-plane nodes | 1, 3, 5 or 7. Three or more keep the cluster running when one fails. |
 | Name prefix | Optional, under **Node names**. What the names of the VMs and nodes start with in place of the cluster's name ([below](#node-names)). Empty takes the cluster's name. |
 | Workers | 0 to 100. With none, the control-plane nodes run the workloads too. **Autoscaled**, instead of **Scaling**, has the cluster autoscaler keep the workers between **Fewest workers** (0 to 100) and **Most workers** (1 to 100) ([below](#autoscaling)). |
@@ -487,9 +487,9 @@ On a backup target they use the backups' access key, entered once for both. With
 
 #### Pod security
 
-Pods are held to a [Pod Security Standard](https://kubernetes.io/docs/concepts/security/pod-security-standards/), `baseline` or `restricted`. Kubernetes' Pod Security Admission, Kyverno or both enforce it, each at a level of its own.
+A new cluster allows every pod, privileged and host-access ones too. You can hold its pods to a stricter [Pod Security Standard](https://kubernetes.io/docs/concepts/security/pod-security-standards/): `baseline` refuses privileged and host-access pods, `restricted` also root. Kubernetes' Pod Security Admission, Kyverno or both enforce it, each at a level of its own.
 
-- Pod Security Admission sets the level of every namespace that labels none of its own, `baseline` unless another is chosen. It warns about and audits pods short of `restricted` at every level.
+- Pod Security Admission sets the level of every namespace that labels none of its own, `privileged` unless another is chosen. It warns about pods short of that level, and audits pods short of `restricted` at every level.
 - Kyverno holds every namespace to its level whatever the labels say. It reports what falls short.
 - `kube-system` and the namespaces of add-ons that need the host are exempt from Pod Security Admission. They are exempt from Kyverno only where the cluster runs that add-on ([architecture.md](architecture.md#add-ons)).
 - Who may create and label namespaces decides who may run privileged pods. A namespace's labels set its own level.
@@ -500,7 +500,7 @@ Pods are held to a [Pod Security Standard](https://kubernetes.io/docs/concepts/s
 CIS hardening applies the CIS Kubernetes Benchmark beyond the baseline every cluster gets ([architecture.md](architecture.md#add-ons)). It can be switched on after creation, never off again. From the command line: `kubehenge cluster update NAME --cis`.
 
 - Switching it on replaces the control plane and the workers, one node at a time.
-- **Options** lists the running pods the `restricted` level would refuse, before you save. They keep running until their node is replaced.
+- **Options** lists the running pods the `restricted` level would refuse, before you save, leaving out namespaces with a `pod-security.kubernetes.io/enforce` label of their own. They keep running until their node is replaced.
 - Pod Security Admission enforces `restricted` outside the exempt namespaces.
 - Every container that asks for no seccomp profile runs under the container runtime's default.
 - Exec, attach and port-forward sessions end after five idle minutes.
@@ -526,7 +526,7 @@ Under a NetworkPolicy that denies by default, allow ztunnel's port 15008/TCP bet
 **Proxy** (Management proxy where the class has one, Own proxy or No proxy) is the proxy for the nodes and the add-ons that reach beyond the cluster. Those are cert-manager (ACME and DNS providers), Velero (server and node agents), Argo CD, Flux's controllers, Headlamp and Rancher. A cert-manager the cluster runs already does not get it ([below](#a-cert-manager-the-cluster-runs-already)).
 
 - The management side's proxy ([below](#behind-a-proxy)) and its exceptions are the default.
-- Add-on settings and node files are plain text, so a proxy address holding a user name or password is not passed on. Give the cluster its own address without credentials.
+- The management side's user name and password go to the clusters with its proxy. A cluster's own proxy address takes none.
 - The cluster's pod and service ranges, `localhost`, `127.0.0.1`, `.svc` and `.cluster.local` bypass the proxy. Add an internal S3 store, Git server, ACME server or identity provider under Exceptions.
 - The add-ons' pods do not trust a proxy that re-signs TLS. Kubehenge does not add its authority to them.
 - Git over SSH does not go through the proxy. Behind a proxy, read a GitOps repository over HTTPS.
@@ -547,7 +547,9 @@ Give the repository's URL, branch or ref and directory, and how it is read:
 
 An HTTP proxy does not carry SSH, so over SSH the repository is reached directly. A site whose forge is reachable only through the proxy needs HTTPS. The interface, the CLI and `kubectl` warn of it for such a cluster.
 
-Over SSH, give the server's host keys as `known_hosts` lines, from the forge's published keys or `ssh-keygen -F <host>`. Kubehenge never reads them from the network. It shows their fingerprints beside the deploy key.
+Over SSH, the server's host keys can be left empty. The controller then reads them from the server on first use and holds every later connection to them. The read trusts whatever answers for the host that first time, so compare the fingerprints shown beside the deploy key with the forge's published ones. To rule that out, give the keys as `known_hosts` lines, from the forge's published keys or `ssh-keygen -F <host>`. The controller reads from the management cluster, without a proxy. Where it cannot reach the server, give the keys.
+
+When the server presents another key, the sync fails and the cluster names the old and new fingerprints. If the change is expected, choose **Trust new key** under **Options**, or run `kubehenge cluster gitops trust-host-key NAME`. The command shows the fingerprints and asks, or takes each changed one as `--fingerprint`. With kubectl, set `gitops.knownHosts` to the new keys. Keys given there are changed there.
 
 To replace the deploy key, use **New key** under **Options**, or `kubehenge cluster gitops rotate-key NAME`. The command prints the new public key to add at the forge, then waits until the repository's host takes it, or stops at once with `--no-wait`. The cluster keeps reading with the old key until the forge takes the new one, then switches, so it is never cut off. A second rotation replaces only the pending key. With kubectl, make a key with `ssh-keygen -t ed25519 -N '' -f key` and store it as the pending key with `kubectl patch secret <name>-gitops --type merge -p "{\"data\":{\"pending-identity\":\"$(base64 -w0 key)\",\"pending-identity.pub\":\"$(base64 -w0 key.pub)\"}}"`. Add `key.pub` at the forge, then remove the old key.
 
@@ -646,7 +648,7 @@ A change [applied here](#staged-changes) is a run too, kept for a day in place o
 - A replacement counts the control-plane machines or the workers, as the new ones are ready and the old ones gone.
 - An addition or removal counts the machines it adds or removes.
 
-Each of those steps has a **Machines** table, open while the step runs. It lists the new machines and the ones they replace, each with its Proxmox VE node, a state, why it waits, and since when. A new machine is creating its VM, booting, joining or ready. An old one is waiting, draining or deleting. A machine links to the Machines view, and to its console for those who may open it. The node and the console show only for VMs you may see. **Events** opens the events of that machine. The step's detail names the machine being worked on, such as "Draining db-cp-x7k2 on pve2". The info beside a replacement says in what order Cluster API takes the machines.
+Each of those steps has a **Machines** table, open while the step runs. It lists the new machines and the ones they replace, each with its Proxmox VE node, a state, why it waits, and since when. A new machine is creating its VM, booting, joining or ready. An old one is waiting, draining or deleting. A draining one shows what Cluster API says holds it, such as pods and their disruption budget, and when the drain times out. A machine links to the Machines view, and to its console for those who may open it. The node and the console show only for VMs you may see. **Events** opens the events of that machine. The step's detail names the machine being worked on, such as "Draining db-cp-x7k2 on pve2". The info beside a replacement says in what order Cluster API takes the machines.
 
 The cluster then settles, available with its topology updated.
 
@@ -656,7 +658,7 @@ Applies and template builds show the end of their log. A finished backup or rest
 
 ### Go to or run
 
-**Go to or run…** in the top bar, or `Ctrl K` (`⌘ K` on a Mac), finds any cluster, view, page or action you may start. Type the start of each word. Actions come before pages. `db opt` finds the options of `db` and `db upg` opens its upgrade. The actions are those of the cluster's page: Scale, Upgrade, Pause or Resume, Add pool, Back up now, Restore from backup, Take etcd snapshot, Review plan, the downloads and Delete. For the open cluster, each setting under **Options** is an action too.
+**Go to or run…** in the top bar, or `Ctrl K` (`⌘ K` on a Mac), finds any cluster, view, page or action you may start. It also finds a machine by name, address or VM ID, and a Proxmox VE node that holds a cluster's machines. Type the start of each word. Actions come before pages. `db opt` finds the options of `db` and `db upg` opens its upgrade. The actions are those of the cluster's page: Scale, Upgrade, Pause or Resume, Add pool, Back up now, Restore from backup, Take etcd snapshot, Review plan, the downloads and Delete. For the open cluster, each setting under **Options** is an action too.
 
 Each action is an address too: the cluster's page with `?do=` and the action's name, such as `?do=scale`, `upgrade`, `pause`, `delete` or `kubeconfig`. Opening it starts the action once and removes `?do=` from the address.
 
@@ -676,7 +678,7 @@ Outside fields, keys work too, and `?` lists them. Those that leave the page or 
 
 ![A cluster's Summary: its machines laid out by Proxmox VE node, then its settings](images/cluster.png)
 
-The buttons beside the cluster's name act on the whole cluster: **Upgrade** (**Resume** while the cluster is paused) and **Scale**. Once the cluster is available, **Kubeconfig** appears for those with `Sys.Modify` on its pool. **More** holds **Pause**, **Talosconfig** (Talos only), **Support bundle**, **CA certificate** (where the cluster's certificates come from its own CA), **Headlamp** (for clusters in the interface's namespaces) and **Delete**. The downloads appear for those with `Sys.Modify` on the cluster's pool. **Support bundle** is the same bundle as `kubehenge diagnose` ([troubleshooting.md](troubleshooting.md#a-clusters-support-bundle)). Without `VM.Allocate` on its pool, or while it is being deleted, the actions that change the cluster are disabled and the page says why.
+The buttons beside the cluster's name act on the whole cluster: **Upgrade** (**Resume** while the cluster is paused) and **Scale**. Once the cluster is available, **Kubeconfig** appears for those with `Sys.Modify` on its pool. **More** holds **Pause**, **Talosconfig** (Talos only), **Support bundle**, **CA certificate** (where the cluster's certificates come from its own CA), **Headlamp** (for clusters in the interface's namespaces), **Clone…** and **Delete**. The downloads appear for those with `Sys.Modify` on the cluster's pool. **Support bundle** is the same bundle as `kubehenge diagnose` ([troubleshooting.md](troubleshooting.md#a-clusters-support-bundle)). Without `VM.Allocate` on its pool, or while it is being deleted, the actions that change the cluster are disabled and the page says why.
 
 The tabs under the name switch between its views.
 
@@ -695,7 +697,7 @@ The Summary shows, in order:
 
 ### Health
 
-Health says whether the cluster is healthy, changing, degraded or unreachable. Pods with problems are listed but do not degrade the cluster, whose nodes, control plane and add-ons decide. A cluster with no machine health checks, or with most of its control plane on one Proxmox VE node, gets a warning and so reads degraded. `kubehenge cluster list` shows the same word in STATUS for a provisioned cluster. It has tiles for the control plane (and etcd, on kubeadm), workers, node pressure, unwell pods, add-ons and machine health checks. Below them comes what needs attention, most serious first, each linking to its details.
+Health says whether the cluster is healthy, changing, degraded or unreachable. Workload problems are listed in a group of their own, **Workloads**, with their alerts, and do not degrade the cluster: its nodes, control plane and add-ons decide. A cluster with no machine health checks, or with most of its control plane on one Proxmox VE node, gets a warning and so reads degraded. `kubehenge cluster list` shows the same word in STATUS for a provisioned cluster. It has tiles for the control plane (and etcd, on kubeadm), workers, node pressure, unwell pods, add-ons and machine health checks. Below them comes what needs attention, most serious first, each linking to its details.
 
 - A cluster on a Kubernetes minor older than the oldest offered for new clusters shows **Kubernetes out of support**, also as the condition `KubernetesOutOfSupport`.
 - A cluster paused for 7 days or more shows **Paused since** with the date.
@@ -996,7 +998,7 @@ A mirror that no chart uses, or of another kind than its host, is refused. Chart
 RKE2 and k3s nodes download their release from GitHub as they boot. A release mirror serves those files instead, for every cluster that names no mirror of its own ([above](#a-clusters-own-release-mirror)). Set it under Site in the setup (Release mirror), or `release_mirror` in the module ([variables](install-settings.md#module-variables)).
 
 - A node checks every file against the release's pins before installing anything, so a mirror cannot change what it runs. A file the mirror lacks fails the node's boot with the file and the mirror named.
-- The interface and `kubehenge release pin --mirror` read a release's checksums from the same mirror before pinning it.
+- Kubehenge and `kubehenge release pin --mirror` read a release's checksums from the same mirror before pinning it.
 - A mirror whose certificate the usual authorities do not sign needs its authority under Release mirror certificate. The nodes trust it for the download alone.
 - Nodes reach the mirror through the cluster's proxy unless its host is in the proxy's exceptions (`egressProxy.noProxy`). Put an internal mirror host there.
 
@@ -1023,7 +1025,9 @@ Add the workload clusters' node networks and any internal registry or release mi
 
 Proxmox VE downloads disk images through the datacenter's proxy. The Add-on Provider for Helm gets the authority too.
 
-A workload cluster that sets no proxy of its own sends its nodes and add-ons through this one, with its exceptions ([below](#sites-with-limited-access)). Its nodes trust the proxy's authority. A proxy address that holds a user name or password is not passed on, since node files and add-on settings are plain text. Those clusters go direct, with a `ProxyNotPassedOn` Warning event, unless they set a proxy address of their own. For nodes behind such a proxy, use a cluster proxy that lets the nodes' addresses through without credentials. A change of the proxy replaces their nodes one at a time.
+Traefik's check for a newer version and the nodes' time sync (UDP 123) still go out directly. A firewall may drop both on a workload cluster with nothing lost, as its nodes fall back to the hypervisor's clock. The management nodes have no such fallback, so give them a reachable server under **Time servers** (`network.ntp` sets a cluster's own).
+
+A workload cluster that sets no proxy of its own sends its nodes and add-ons through this one, with its exceptions ([below](#sites-with-limited-access)). Its nodes trust the proxy's authority. A user name and password go along and sit on the nodes. The clusters' administrators, and the management cluster's, can read them. A kubeadm or Talos cluster gives them to its API server too where the exceptions do not cover its OIDC issuer or audit webhook. Anyone who can view its `kube-system` pods, or on kubeadm its ConfigMaps, then reads them. A change of the proxy replaces their nodes one at a time.
 
 The site CA reaches the same downloads and the management nodes, with or without a proxy. Behind TLS inspection without a proxy, set the site CA alone. Proxmox VE downloads disk images with each node's own trust store. Add the CA to every Proxmox VE node.
 
@@ -1220,6 +1224,7 @@ The sections below cover the add-ons and sign-in.
 - **Pod security:** choose the level Pod Security Admission and Kyverno each enforce.
   - On a cluster hardened to the CIS benchmark, Pod Security Admission's stays `restricted`.
   - A new Pod Security Admission level replaces the control-plane nodes one at a time. Switching Kyverno off uninstalls its policies, then Kyverno.
+  - A change that makes Pod Security Admission's level stricter warns of the running pods it would refuse, in **Review plan** and in `kubectl`. It is not refused. Where the cluster cannot be asked, the warning is that running pods were not checked.
 - **Identity providers:** change them.
   - Saving replaces the control-plane nodes one at a time, as any change of the API server's configuration does.
   - Adding or changing a provider needs `Sys.Modify` on the cluster's pool, unless the cluster's list or those set for every cluster already hold it.
@@ -1272,7 +1277,7 @@ In Windows PowerShell, use `$env:KUBECONFIG="web.kubeconfig"` instead of `export
 
 Save the route from [Routes through the Gateway API](#routes-through-the-gateway-api) as `route.yaml` and run `kubectl apply -f route.yaml`. In your router or DNS server, point `shop.example.org` at the cluster's API address. Use a name under your own domain, or `shop.home.arpa`, and put the same name in the route. `curl http://shop.example.org/` then answers with the pod's name. To try it before DNS, run `curl -H "Host: shop.example.org" http://<API address>/`.
 
-A cluster that enforces the `restricted` Pod Security level refuses this image's pod. At `baseline`, kubectl may warn about `restricted` and the pod still runs.
+A cluster that enforces the `restricted` Pod Security level refuses this image's pod. It runs at `baseline` and `privileged`.
 
 ## Open a cluster in Headlamp
 
@@ -1638,7 +1643,7 @@ Each cluster writes under its own prefix, but an access key that several cluster
 
 **Restore…**, beside a finished backup, brings back the whole backup or part of it. The restores show what each brings back and how far it has come.
 
-- Choose the namespaces named, or every one but those left out.
+- Choose the namespaces named, or every one but those left out. For the cluster's own backups, the dialog offers the namespaces that hold pods or claims now, without those the backup leaves out. A backup may not hold all of them, so it can miss one made since. Type any other name.
 - Under **Limit by type**, tick the kinds to bring back (**Only these types**) or to leave out (**Skip these types**), by their plural names as kubectl lists them (`deployments`, `secrets`).
 - Choose the volumes' data, or not.
   - Without it the restore leaves the pods out. Their Deployments and StatefulSets start them again on new, empty volumes.
@@ -1670,11 +1675,30 @@ After every change, the appliance writes the cluster to `<prefix>/clusters/<name
 
 The **Backups** tab downloads it, as does `kubehenge cluster export <name>`. Both say whether the Secrets are included. Without a target the download still works.
 
+A Secret the cluster loses stays in the stored spec and in the download, sealed, until it is back. A key Secret that lacks a value counts as lost. A typed-in credential stays until it is removed through the interface. The controller makes a lost GitOps deploy key again, and the spec then holds the new one.
+
+When another cluster of the same name takes the spec's place, the earlier one's spec is kept once, at `<prefix>/clusters/<namespace>.<name>/earlier/cluster.yaml`. `restore-secrets` reads it like any other spec.
+
 #### Creating a cluster again from its spec
 
 `kubehenge cluster create --from <file>` creates the cluster again with the wizard's checks. It opens the sealed Secrets with the appliance's key and makes them first. The controller then finds the old keys. A Secret that already exists is left as it is.
 
-A Secret it cannot open stops the command, which names it. `--without-secrets` goes on without it.
+Before it creates the cluster, the command names each Secret it cannot open and says what follows. It asks whether to go on, or goes on at once with `--yes`. One that may not be made, or that exists already, is named afterwards.
+
+A sealed value opens under the cluster's own namespace and name. Under another name it opens for an offline key (`--identity`), for an administrator, and for who holds `VM.Allocate` on the pool of the cluster it was sealed for. A spec saved by an older version opens too.
+
+#### Putting back a lost Secret
+
+A cluster that exists and has lost a Secret of its spec gets it back with `kubehenge cluster restore-secrets --from <file>`, or with **Restore Secrets…** in its **More** menu or on its **Health** tab. It takes `VM.Allocate` on the cluster's pool, and the appliance's key or an offline key: `--identity`, or **Offline key** in the dialog. The command opens the Secrets on your machine. The dialog sends the key to the appliance for that one restore, which keeps and logs none of it.
+
+Missing Secrets are made. A key Secret that lacks a value gets it back, as do backup keys that are unreadable. Every other Secret stays, and the cluster is not changed. One that cannot be opened or is refused is named, and the others are still restored. The spec of an earlier cluster of the same name, or one saved by an older version, needs one confirmation: **Restore anyway**, or `--earlier`.
+
+Any other key Secret whose values are there but damaged has to be deleted first, with `kubectl delete secret`. An emptied key Secret counts as lost, so the stored spec and the download keep its good copy. One with damaged values replaces that copy, so restore from a spec made before the damage.
+
+The values in a spec are sealed, so `kubectl apply` or a GitOps sync of it does not bring them back. If you manage the cluster with kubectl or GitOps, either:
+
+- Run `kubehenge cluster restore-secrets --from <file>`. Add `--identity <identity file>` if the spec is sealed to an offline key of yours.
+- Apply the Secret again from your own copy or repository, with the same name, namespace, type and values.
 
 #### Recovery keys
 
@@ -1692,7 +1716,7 @@ The spec collects these by name, whatever labels they carry:
 
 | Secret | Why it is kept |
 | --- | --- |
-| `<name>.backup`, `.dns01`, `.acme-eab`, `.bgp`, `.gitops`, `.oidc-client`, and the alert, remote write and external Alertmanager credentials | The credentials typed into the interface exist nowhere else. |
+| `<name>.backup`, `.dns01`, `.acme-eab`, `.bgp`, `.gitops`, `.oidc-client`, `.log-<output>`, and the alert, remote write and external Alertmanager credentials | The credentials typed into the interface exist nowhere else. |
 | `<name>-gitops` | It holds the deploy key registered at the repository host. |
 | `<name>-backup-keys` | It decrypts the cluster's backups in the target. |
 | `<name>-encryption` | It decrypts the Secrets in a restored etcd (kubeadm). |
@@ -1706,7 +1730,7 @@ The providers use a Secret that exists when the control plane is created. `creat
 
 Anything labelled `kubehenge.dev/cluster-name: <name>`, ConfigMaps included, is kept too. A Secret is picked up within half a minute of its label.
 
-Log output credentials (`<name>.log-<output>`) are not collected by name, and nothing makes them again. Label each one `kubehenge.dev/cluster-name: <name>` to keep it. Otherwise type it in again after a rebuild.
+A labelled Secret is left out if Kubehenge makes its name for this cluster, such as `<cluster>-kubeconfig`, or if the name is another cluster's. The download names each one left out. A Secret of type `cluster.x-k8s.io/secret` under a name of your own is not restored.
 
 The controller makes the rest again. These are left out:
 
@@ -2217,11 +2241,11 @@ kubehenge cluster delete web --yes
 
 - `kubehenge login <url>` signs in once for every command, `appliance` and `cluster` alike. `kubehenge logout` ends it and reports an error if the interface could not end the session.
 - Sign in as a user with `--user root@pam --password-file <file>` (or `KUBEHENGE_PASSWORD`). Add `--totp <code>` for a second factor.
-- A password login lasts seven days by default, and on the appliance it outlives a restart of the interface ([Sessions](architecture.md#sessions)).
+- A password login lasts seven days by default, and on the appliance it outlives restarts and upgrades of the interface ([Sessions](architecture.md#sessions)).
 - A password login ends earlier once Proxmox VE no longer accepts the user. Run `kubehenge login` again when a command says the login has ended.
 - A password login survives an hour and a half in which the interface is stopped or cannot reach Proxmox VE. After a longer break it may have ended.
 - A new `kubehenge login` ends the password login it replaces. A command still running carries on with the new login at the same address.
-- `kubehenge token list`, `create <name>` and `revoke <name>` manage the signed-in user's own API tokens, as the API tokens page in the user menu does. A token is privilege-separated unless `--same-privileges` is given, so it holds nothing until it is granted roles in Proxmox VE. `--expire-days` sets the expiry, 365 days by default and 0 for never. The secret is printed once. A login made with a token cannot manage tokens, since Proxmox VE does not let a token do so.
+- `kubehenge token list`, `create <name>` and `revoke <name>` manage the signed-in user's own API tokens, as the API tokens page in the user menu does. A token has your own rights. With `--same-privileges=false` it has its own, none until you give it some in Proxmox VE. `--expire-days` sets the expiry, 365 days by default and 0 for never. The secret is printed once. A login made with a token cannot manage tokens, since Proxmox VE does not let a token do so.
 - Sign in with a Proxmox VE API token through `--token-file <file>` (or `KUBEHENGE_PROXMOX_TOKEN`), written as `<user>@<realm>!<name>=<secret>`. That login lasts as long as the token.
 - Neither the password nor the token shows in a process list.
 - A job with no login file signs in from the environment: set `KUBEHENGE_URL` and `KUBEHENGE_PROXMOX_TOKEN` and run `cluster` or `appliance` commands. They sign in for that run alone and write no file, and they win over a login file. With `KUBEHENGE_URL` set, a missing token is an error. The token alone leaves the login file in use. `KUBEHENGE_CA` names a CA file, as `--ca` does.
@@ -2375,7 +2399,7 @@ kubectl -n clusters get secret prod-kubeconfig -o jsonpath='{.data.value}' | bas
 | `logs` | no | Loki and Grafana Alloy, which need `monitoring` ([above](#add-ons)). `enabled` (default false). `collector`, `node` (default) or `api`. `retentionDays` (1 to 366, default 7). `sizeGiB`, Loki's volume (1 to 1024, default 10), which only grows. `outputs`, up to 4 more destinations ([above](#add-ons)). Each has `name`, `kind` (`syslog`, `otlp` or `loki`), `endpoint`, optional `caBundle` (PEM), `streams` (a list of `containers`, `events`, `nodes` and `audit`, default all) and `auth` (`none`, `basic` or `bearer`, default `none`). |
 | `backups` | no | Velero ([above](#back-up-and-restore)). `enabled` (default false). `target`, the name of one of the administrator's targets, needed while `enabled`. `schedule`, a cron expression of five fields or a descriptor such as `@weekly` (default `0 2 * * *`). `timeZone` (default the site time zone, else `UTC`). `retentionDays` (1 to 3650, default 7). `volumes`, `all` (default) or `annotated`, only the volumes a pod names in its `backup.velero.io/backup-volumes` annotation. `existingSecret`, a Secret of your own in the cluster's `velero` namespace. It holds the store's keys as Velero's credentials file under the key `cloud`. It replaces the credential stored through the interface for the cluster, or else for every cluster. Kubehenge creates the namespace, and switching backups off deletes it with the Secret. `readFrom`, up to 10 clusters of the same namespace backing up to the same target whose backups this one lists to restore ([Restore into another cluster](#restore-into-another-cluster)). |
 | `etcdSnapshots` | no | etcd snapshots ([above](#etcd-snapshots)). `enabled` (default true). `target`, the name of one of the administrator's targets. Without one the snapshots go to the management cluster's backup volume. `schedule`, as for `backups` (default `0 */12 * * *`). `timeZone` (default the site time zone, else `UTC`). `keep`, the number of snapshots kept (1 to 1000, default 14). `distributionUpload` (default false), on RKE2 and k3s only and while `enabled`, with a `target`, the distribution's own upload ([above](#the-distributions-own-upload)). They are written with the credential stored through the interface for the cluster, or else for every cluster. While `backups` is enabled too, `target` must be the backups' target. |
-| `podSecurity` | no | `admission`, the level Pod Security Admission enforces in every namespace that labels none of its own: `privileged`, `baseline` (default) or `restricted`. Changing it replaces the control-plane machines. `kyverno`, the level Kyverno enforces in every namespace: `off` (default), `baseline` or `restricted` ([above](#add-ons)). |
+| `podSecurity` | no | `admission`, the level Pod Security Admission enforces in every namespace that labels none of its own: `privileged` (default), `baseline` or `restricted`. Changing it replaces the control-plane machines. `kyverno`, the level Kyverno enforces in every namespace: `off` (default), `baseline` or `restricted` ([above](#add-ons)). |
 | `istio` | no | `enabled` (default false): Istio in ambient mode ([above](#add-ons)). |
 | `namespaceLabels` | no | Up to 20 labels, as key and value, put on the namespaces the add-ons install into ([above](#add-ons-and-your-policies)). Keys and values follow Kubernetes' label syntax. The webhook refuses `kubernetes.io/metadata.name`. |
 | `clusterMesh` | no | For a cluster that runs Cilium ([above](#add-ons)). `enabled` (default false). `peers`, the clusters of this namespace to link with, by name. |
@@ -2387,7 +2411,7 @@ kubectl -n clusters get secret prod-kubeconfig -o jsonpath='{.data.value}' | bas
 | `releaseMirror` | RKE2 and k3s only | The cluster's own release mirror ([above](#a-clusters-own-release-mirror)). `url` is an `http://` or `https://` address without credentials, a query or a trailing slash. `caBundle` is the PEM authority of an `https://` mirror. Unset, the management cluster's mirror or GitHub. |
 | `firewall` | no | `enabled` (default `true`), `servingPorts` (default `true`) and `ports`, a list of `protocol` (`tcp` or `udp`), `port` and an optional `endPort` ([above](#firewall)). Changing it reaches the running nodes in place. |
 | `securityGroups` | no | Up to 16 Proxmox VE security group names, applied after the cluster's own traffic and before the serving ports. They need the firewall on ([above](#firewall)). Changing it reaches the running nodes in place. |
-| `gitops` | no | `enabled` (default false). `engine`, `argocd` (default) or `flux`. `repository`, with `url` (`https://` or `ssh://`), `revision` (a branch or full ref, default `main`) and `path` (default `.`) and `caBundle` (PEM, for an `https://` server the usual authorities do not sign, not with Flux and `existingSecret`). `auth`, `none` (default), `deployKey`, `token` or `existingSecret`. `deployKey` works over `ssh://`. The key is in the Secret `<name>-gitops` beside the Cluster, its public half under `identity.pub`. `token` is the cluster's `gitops` credential, `username` and `password`. With `existingSecret`, the field `existingSecret` names the Secret. Neither it nor `signIn.existingSecret` may be `kubehenge-repository`, `kubehenge-oidc-client`, `kubehenge-gitops` or `kubehenge-flux-web`, which Kubehenge keeps. `knownHosts`, the server's host keys as known_hosts lines, at least one for the URL's host and port. It is required over `ssh://` except for Flux with `existingSecret`. `hostname` and `tlsSecret`, to serve the web interface through the ingress controller. `admins`, the first provider's groups that administer Argo CD. `signIn`, with `clientID` (the provider's own when unset) and `clientSecret`, `none` (default, PKCE), `stored` or `existingSecret`. `stored` is the cluster's `oidc-client` credential, key `clientSecret`. With `existingSecret`, the field `signIn.existingSecret` names the Secret. `ui` (default false), Flux's web interface, which needs `hostname` and a client secret. `ui` and `admins` need an identity provider in `oidc`. |
+| `gitops` | no | `enabled` (default false). `engine`, `argocd` (default) or `flux`. `repository`, with `url` (`https://` or `ssh://`), `revision` (a branch or full ref, default `main`) and `path` (default `.`) and `caBundle` (PEM, for an `https://` server the usual authorities do not sign, not with Flux and `existingSecret`). `auth`, `none` (default), `deployKey`, `token` or `existingSecret`. `deployKey` works over `ssh://`. The key is in the Secret `<name>-gitops` beside the Cluster, its public half under `identity.pub`. `token` is the cluster's `gitops` credential, `username` and `password`. With `existingSecret`, the field `existingSecret` names the Secret. Neither it nor `signIn.existingSecret` may be `kubehenge-repository`, `kubehenge-oidc-client`, `kubehenge-gitops` or `kubehenge-flux-web`, which Kubehenge keeps. `knownHosts`, the server's host keys as known_hosts lines, at least one for the URL's host and port. Empty, they are read on first use, except with Flux and `existingSecret`, whose Secret carries them. `hostname` and `tlsSecret`, to serve the web interface through the ingress controller. `admins`, the first provider's groups that administer Argo CD. `signIn`, with `clientID` (the provider's own when unset) and `clientSecret`, `none` (default, PKCE), `stored` or `existingSecret`. `stored` is the cluster's `oidc-client` credential, key `clientSecret`. With `existingSecret`, the field `signIn.existingSecret` names the Secret. `ui` (default false), Flux's web interface, which needs `hostname` and a client secret. `ui` and `admins` need an identity provider in `oidc`. |
 | `oidc` | no | Up to eight providers: `issuerURL`, `clientID`, `usernameClaim`, `usernamePrefix`, `groupsClaim`, `groupsPrefix`, `scopes`, `certificateAuthority` ([above](#signing-in-with-openid-connect)). Unset, the providers set for every cluster. |
 | `upgrades` | no | Automatic Kubernetes upgrades. `mode` (`off`, `patch` or `minor`, default `off`) and `window` ([upgrading.md](upgrading.md#automatically-inside-a-window)). `nodeImages` (default true) sets whether the nodes move to new builds of their VM template in the window ([above](#node-image-refresh)). On Talos it sets whether they move to new Talos patch releases ([above](#talos-upgrades)). |
 | `talosVersion` | Talos only | The Talos release the nodes run, such as `v1.14.4`. Changing it upgrades them in place ([above](#talos-upgrades)). |

@@ -37,8 +37,9 @@ const (
 	// snapshotWait and restoreWait bound how long take and restore wait for the result.
 	snapshotWait = 15 * time.Minute
 	restoreWait  = time.Hour
-	// applianceUpgradeWait bounds how long upgrade waits for the result, restart included.
-	applianceUpgradeWait = 30 * time.Minute
+	// applianceUpgradeWait bounds how long upgrade waits for the result, restart included. The
+	// updater ends a stalled download itself, and a slow one may take hours.
+	applianceUpgradeWait = 24 * time.Hour
 	// tabWidth and columnGap lay the tables out as kubectl's are.
 	tabWidth  = 4
 	columnGap = 2
@@ -74,7 +75,7 @@ Sign in first, in the appliance with
 "kubehenge login https://127.0.0.1 --user root@pam --password-file FILE".`,
 	}
 	cmd.AddCommand(o.healthCommand(), o.upgradesCommand(), o.upgradeCommand(), o.etcdBackupsCommand(), o.specKeyCommand(), o.notificationsCommand(),
-		o.activityCommand(), o.takeOverCommand(), o.cancelCommand(), o.readyForRebootCommand(), o.exportCommand(), o.importCommand(),
+		o.activityCommand(), o.takeOverCommand(), o.reconnectCommand(), o.cancelCommand(), o.readyForRebootCommand(), o.exportCommand(), o.importCommand(),
 		o.settingsCommand(), o.statusCommand(), o.certificateCommand(), o.statePassphraseCommand(), o.managementUpgradesCommand())
 	return cmd
 }
@@ -196,6 +197,7 @@ func (o *applianceOptions) upgradesCommand() *cobra.Command {
 					Version    string                  `json:"version"`
 					Available  []string                `json:"available"`
 					Error      string                  `json:"error"`
+					Warning    string                  `json:"warning"`
 					Status     *appliance.UpdateStatus `json:"status"`
 					Management *managementUpgrade      `json:"management"`
 				}
@@ -210,6 +212,9 @@ func (o *applianceOptions) upgradesCommand() *cobra.Command {
 				row(t, "Available", orNone(strings.Join(v.Available, ", ")))
 				if v.Error != "" {
 					row(t, "Index", v.Error)
+				}
+				if v.Warning != "" {
+					row(t, "Warning", v.Warning)
 				}
 				for _, line := range upgradeLines(v.Status) {
 					row(t, line[0], line[1])
@@ -260,8 +265,9 @@ If it does not come up, the updater puts the old release back. "kubehenge applia
 how the upgrade went.
 
 It waits until the upgrade ends, with one line on standard error per step, and rides out the
-restart. It exits non-zero when the upgrade failed or was rolled back. An upgrade ends every login, so
-only one made with an API token sees its end. --no-wait returns once it is asked for.`,
+restart. It exits non-zero when the upgrade failed or was rolled back. An upgrade from a release that
+signs everyone out ends a password login, so only one made with an API token sees that one's end.
+--no-wait returns once it is asked for.`,
 		Args: argsSay(cobra.ExactArgs(1), "give the version to upgrade to"),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return o.signedIn(cmd, func(ctx context.Context, s *applianceSession) error {
@@ -288,27 +294,39 @@ only one made with an API token sees its end. --no-wait returns once it is asked
 // untilUpgraded follows the updater's upgrade started after before until it ends, one line per step.
 func (s *applianceSession) untilUpgraded(ctx context.Context, out io.Writer, before *appliance.UpdateStatus, timeout time.Duration) error {
 	var step string
+	say := func(now string) {
+		if now != "" && now != step {
+			step = now
+			_, _ = fmt.Fprintf(out, "upgrade: %s\n", step)
+		}
+	}
 	return follow(ctx, timeout, "the upgrade", "the appliance", func(ctx context.Context) (bool, error) {
 		var v struct {
 			Status *appliance.UpdateStatus `json:"status"`
 		}
 		if _, err := s.call(ctx, http.MethodGet, "/api/appliance/upgrades", nil, &v); err != nil {
-			// The upgrade ends every session, so a password login cannot see its end. That is no failure.
+			// An older release's upgrade ends every session, so a password login cannot see its end. That is no failure.
 			if errors.Is(err, errLoginEnded) && !errors.As(err, new(tokenRefusedError)) {
 				_, _ = fmt.Fprintln(out, "upgrade: the upgrade ended this sign-in. Run kubehenge login again, then kubehenge appliance upgrades")
 				return true, nil
 			}
-			return false, err
+			// The interface refuses sessions while it upgrades, and tells anyone how far it is.
+			var now struct {
+				State string `json:"state"`
+				Step  string `json:"step"`
+			}
+			if _, stateErr := s.call(ctx, http.MethodGet, "/api/upgrade", nil, &now); stateErr != nil || now.State != appliance.StateUpdating {
+				return false, err
+			}
+			say(cmp.Or(now.Step, "waiting for the updater"))
+			return false, nil
 		}
 		st := v.Status
 		// A status that is not newer than the one from before the request is an older upgrade's.
 		if st == nil || (before != nil && !st.Time.After(before.Time)) {
 			return false, nil
 		}
-		if st.Step != "" && st.Step != step {
-			step = st.Step
-			_, _ = fmt.Fprintf(out, "upgrade: %s\n", step)
-		}
+		say(st.Step)
 		switch st.State {
 		case appliance.StateUpdating:
 			return false, nil
@@ -354,7 +372,7 @@ func (o *applianceOptions) etcdBackupsCommand() *cobra.Command {
 	}
 	o.outputFlag(cmd)
 	cmd.AddCommand(o.setUpBackupsCommand(), o.backupsOffCommand(), o.snapshotsCommand(), o.takeSnapshotCommand(), o.restoreEtcdCommand(),
-		o.recreateCommand(), o.recoverCommand(), o.dismissWarningCommand())
+		o.recreateCommand(), o.recoverCommand(), o.dismissWarningCommand(), o.snapshotKeyCommand())
 	return cmd
 }
 
@@ -668,6 +686,32 @@ needs --overwrite. A required passphrase comes from --passphrase-file or KUBEHEN
 		},
 	}
 	cmd.Flags().BoolVar(&overwrite, "overwrite", false, "undo the newer changes at the next apply")
+	cmd.Flags().StringVar(&passphraseFile, "passphrase-file", "", passphraseFileUsage)
+	return cmd
+}
+
+func (o *applianceOptions) reconnectCommand() *cobra.Command {
+	var passphraseFile string
+	cmd := &cobra.Command{
+		Use:   "reconnect",
+		Short: "Get a new token for the management cluster after the appliance's ran out",
+		Long: `Get the appliance a new token for the management cluster from the state, after its token ran out
+while it was off. The appliance does this itself unless it requires a passphrase, which comes from
+--passphrase-file or KUBEHENGE_PASSPHRASE.`,
+		Args: noArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			passphrase, err := secretFrom(passphraseFile, "KUBEHENGE_PASSPHRASE")
+			if err != nil {
+				return err
+			}
+			return o.signedIn(cmd, func(ctx context.Context, s *applianceSession) error {
+				if _, err := s.call(ctx, http.MethodPost, "/api/setup/reconnect", map[string]string{passphraseField: passphrase}, nil); err != nil {
+					return err
+				}
+				return say(cmd, "Reconnected to the management cluster")
+			})
+		},
+	}
 	cmd.Flags().StringVar(&passphraseFile, "passphrase-file", "", passphraseFileUsage)
 	return cmd
 }

@@ -49,8 +49,8 @@ func newReleasePinCommand() *cobra.Command {
 	var yes bool
 	cmd := &cobra.Command{
 		Use:   "pin VERSION",
-		Short: "Let clusters run an RKE2 or k3s release this Kubehenge does not carry",
-		Long: `Let clusters run an RKE2 or k3s release this Kubehenge does not carry, such as v1.36.6+rke2r1.
+		Short: "Pin an RKE2 or k3s release before its first use",
+		Long: `Pin an RKE2 or k3s release before its first use, such as v1.36.6+rke2r1.
 
 It reads the release's checksum file and install script and prints their SHA-256. Nodes will
 install the release only if both still match. With --yes the pin is saved, with who added it.
@@ -156,18 +156,28 @@ func pinChecks(address, caFile string) (*provisioner.ReleaseChecksums, error) {
 	if err := mirror.Check(time.Now()); err != nil {
 		return nil, fmt.Errorf("--mirror: %w", err)
 	}
+	httpClient, err := releaseClient(mirror)
+	if err != nil {
+		return nil, fmt.Errorf("--mirror-ca: %w", err)
+	}
+	return &provisioner.ReleaseChecksums{
+		HTTP: httpClient, GitHub: pinsSources.github, Raw: pinsSources.raw,
+		Mirror: func() provisioner.ReleaseMirror { return mirror },
+	}, nil
+}
+
+// releaseClient reads releases through the proxy the environment names, and trusts the mirror's
+// authority beside the usual ones.
+func releaseClient(mirror provisioner.ReleaseMirror) (*http.Client, error) {
 	base, ok := http.DefaultTransport.(*http.Transport)
 	if !ok {
 		return nil, errors.New("the default HTTP transport is no *http.Transport")
 	}
 	transport := base.Clone()
 	if err := mirror.Trust(transport); err != nil {
-		return nil, fmt.Errorf("--mirror-ca: %w", err)
+		return nil, err //nolint:wrapcheck // wrapped by its callers
 	}
-	return &provisioner.ReleaseChecksums{
-		HTTP: &http.Client{Timeout: pinFetchTimeout, Transport: transport}, GitHub: pinsSources.github, Raw: pinsSources.raw,
-		Mirror: func() provisioner.ReleaseMirror { return mirror },
-	}, nil
+	return &http.Client{Timeout: pinFetchTimeout, Transport: transport}, nil
 }
 
 func newReleaseUnpinCommand() *cobra.Command {

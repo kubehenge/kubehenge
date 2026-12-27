@@ -11,10 +11,10 @@ describe("backup targets editor", () => {
     const user = userEvent.setup({ delay: null });
     render(<BackupTargets initial={[]} onChange={onChange} />);
     await user.click(screen.getByRole("button", { name: "Add backup target" }));
-    expect(screen.getByRole("button", { name: "Add target" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Add target" })).toHaveAttribute("aria-disabled", "true");
     expect(onChange).not.toHaveBeenCalled();
     await user.type(screen.getByLabelText("Name"), "offsite");
-    expect(screen.getByRole("button", { name: "Add target" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Add target" })).toHaveAttribute("aria-disabled", "true");
     await user.type(screen.getByLabelText("Bucket"), "backups");
     await user.click(screen.getByRole("button", { name: "Add target" }));
     expect(onChange).toHaveBeenCalledExactlyOnceWith([{ name: "offsite", bucket: "backups" }]);
@@ -43,7 +43,7 @@ describe("backup targets editor", () => {
     const user = userEvent.setup({ delay: null });
     render(<BackupTargets initial={[]} onChange={onChange} />);
     await user.click(screen.getByRole("button", { name: "Add backup target" }));
-    await user.click(screen.getByRole("button", { name: "Discard" }));
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
     expect(screen.getByText("No backup targets")).toBeVisible();
     expect(onChange).not.toHaveBeenCalled();
   });

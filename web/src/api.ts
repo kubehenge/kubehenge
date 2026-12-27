@@ -94,7 +94,7 @@ export class ApiError extends Error {
 /** referenceMark sets a request's id apart from the message an error shows it under. */
 export const referenceMark = "\nReference: ";
 
-const httpUnauthorised = 401;
+export const httpUnauthorised = 401;
 const httpForbidden = 403;
 
 // The session's CSRF token, which every change has to carry in a header, and its user.
@@ -202,9 +202,10 @@ const readDeadline = 30_000;
 // A read with ?wait=true is one the server holds for up to 45 seconds.
 const waitDeadline = 60_000;
 
-// deadline is a signal that aborts a request once it has run for long.
-function deadline(long = readDeadline): { signal: AbortSignal; clear: () => void } {
+// deadline is a signal that aborts a request once it has run for long, or once cancel does.
+function deadline(long = readDeadline, cancel?: AbortSignal): { signal: AbortSignal; clear: () => void } {
   const ctl = new AbortController();
+  cancel?.addEventListener("abort", () => ctl.abort(), { once: true });
   const t = setTimeout(() => ctl.abort(), long);
   return { signal: ctl.signal, clear: () => clearTimeout(t) };
 }
@@ -317,7 +318,7 @@ async function sendOnce(
   noteDemo(res);
   if (!res.ok) {
     const { message, requestId, code, names } = await errorOf(res);
-    // A session ends in an upgrade, which the server refuses sessions during.
+    // The server refuses sessions during an upgrade.
     if (res.status === httpUnauthorised) {
       await lostSession(method, path);
     }
@@ -333,12 +334,17 @@ async function sendOnce(
 // request makes a call whose answer is JSON of type T. The server is the release this frontend came
 // with (noteRelease tells when it no longer is), so its answers have the types it declares.
 export async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
-  if (method !== "GET") {
-    return answerOf<T>(await send(method, path, { body }));
+  if (method === "GET") {
+    return read<T>(path);
   }
-  const d = deadline(path.endsWith("?wait=true") ? waitDeadline : readDeadline);
+  return answerOf<T>(await send(method, path, { body }));
+}
+
+// read is a GET, which gives up after readDeadline or once cancel does.
+async function read<T>(path: string, cancel?: AbortSignal): Promise<T> {
+  const d = deadline(path.endsWith("?wait=true") ? waitDeadline : readDeadline, cancel);
   try {
-    return await answerOf<T>(await send(method, path, { signal: d.signal }));
+    return await answerOf<T>(await send("GET", path, { signal: d.signal }));
   } catch (err) {
     throw d.signal.aborted ? new ApiError(0, noAnswer) : err;
   } finally {
@@ -435,7 +441,7 @@ export interface Api {
 
   classes: () => Promise<ClusterClass[]>;
   clusters: () => Promise<Cluster[]>;
-  cluster: (ns: string, name: string) => Promise<Cluster>;
+  cluster: (ns: string, name: string, cancel?: AbortSignal) => Promise<Cluster>;
   create: (req: CreateRequest) => Promise<Cluster>;
   /** checkCreate has the API server check a cluster without creating it, and gives it as YAML to apply. */
   checkCreate: (req: CreateRequest) => Promise<CreateCheck>;
@@ -463,6 +469,8 @@ export interface Api {
   backUp: (ns: string, name: string) => Promise<BackupRun>;
   /** deleteBackup has Velero delete a backup before it runs out, once its name is typed to confirm. */
   deleteBackup: (ns: string, name: string, typed: { backup: string; confirm: string }) => Promise<BackupRun>;
+  /** backupNamespaces are the namespaces there now that the backup does not leave out. */
+  backupNamespaces: (ns: string, name: string, backup: string) => Promise<{ present: string[] }>;
   /** restore brings back a backup into the cluster, whole or what the request picks of it. */
   restore: (ns: string, name: string, req: RestoreRequest) => Promise<RestoreRun>;
   restoreResults: (ns: string, name: string, restore: string) => Promise<RestoreResults>;
@@ -470,8 +478,8 @@ export interface Api {
   backupLog: (ns: string, name: string, backup: string) => Promise<VeleroLog>;
   restoreLog: (ns: string, name: string, restore: string) => Promise<VeleroLog>;
   etcdSnapshots: (ns: string, name: string) => Promise<ClusterEtcdSnapshots>;
-  /** podSecurityCheck lists the running pods the restricted Pod Security level would refuse. */
-  podSecurityCheck: (ns: string, name: string) => Promise<PodSecurityCheck>;
+  /** podSecurityCheck lists the running pods a Pod Security level would refuse, restricted by default. */
+  podSecurityCheck: (ns: string, name: string, level?: string) => Promise<PodSecurityCheck>;
   takeEtcdSnapshot: (ns: string, name: string) => Promise<void>;
   /** removedClusters lists the removed clusters of a namespace whose snapshots the backup volume keeps. */
   removedClusters: (ns: string) => Promise<RemovedCluster[]>;
@@ -563,6 +571,8 @@ export interface Api {
   deployKeyState: (ns: string, name: string) => Promise<DeployKeyState>;
   /** rotateDeployKey replaces the cluster's deploy key and returns the new one. */
   rotateDeployKey: (ns: string, name: string) => Promise<DeployKeyState>;
+  /** trustHostKey takes the repository host's new keys. */
+  trustHostKey: (ns: string, name: string, fingerprints: string[]) => Promise<void>;
   apiTokens: () => Promise<ApiTokens>;
   createApiToken: (req: {
     name: string;
@@ -589,6 +599,8 @@ export interface Api {
   credential: (name: "kubeconfig" | "talosconfig", passphrase: string) => Promise<Blob>;
   removeManagement: (passphrase: string, removeBackups: boolean) => Promise<Job>;
   takeOverManagement: (passphrase: string) => Promise<void>;
+  /** reconnectManagement gets a new token for the management cluster from the state. */
+  reconnectManagement: (passphrase: string) => Promise<void>;
   /** cancelManagement stops the apply or removal under way. */
   cancelManagement: () => Promise<void>;
   /** statePassphrase requires newPassphrase to open the management cluster's state, or stops requiring one. */
@@ -609,14 +621,22 @@ export interface Api {
   dismissBackupWarning: () => Promise<ManagementBackups>;
   /** rotateSpecKey replaces the recovery key and re-seals every stored spec to it. */
   rotateSpecKey: () => Promise<ManagementBackups>;
+  /** snapshotKey downloads the key that opens the management cluster's etcd snapshots. */
+  snapshotKey: (passphrase: string) => Promise<Blob>;
   /** exportManagement downloads the appliance's state, encrypted with exportPassphrase. */
   exportManagement: (passphrase: string, exportPassphrase: string) => Promise<Blob>;
   /** importManagement puts an export, as base64, into an appliance with no management cluster. */
   importManagement: (bundle: string, exportPassphrase: string) => Promise<ManagementBackups>;
+  /** restoreSecrets puts back the Secrets of the cluster's spec that are missing, and names them. */
+  restoreSecrets: (
+    ns: string,
+    name: string,
+    body: { spec: string; earlier: boolean; identity: string },
+  ) => Promise<{ restored: string[]; skipped: string[] }>;
   /** clusterSpec downloads the cluster's spec as the backup target keeps it. */
   clusterSpec: (ns: string, name: string) => Promise<Blob>;
   upgrades: () => Promise<Upgrades>;
-  /** upgrade asks the updater for version. The server ends every session at once, so the interface shows the upgrade screen. */
+  /** upgrade asks the updater for version. The interface then shows the upgrade screen. */
   upgrade: (version: string) => Promise<void>;
   /** upgradeState tells, signed in or not, which release runs and whether an upgrade is under way. */
   upgradeState: () => Promise<UpgradeState>;
@@ -699,7 +719,7 @@ export const api: Api = {
 
   classes: () => request("GET", "/api/classes"),
   clusters: () => request("GET", "/api/clusters"),
-  cluster: (ns, name) => request("GET", clusterPath(ns, name)),
+  cluster: (ns, name, cancel) => read(clusterPath(ns, name), cancel),
   create: (req) => request("POST", "/api/clusters", req),
   checkCreate: (req) => request("POST", "/api/clusters?dryRun=All", req),
   proposeCluster: (req) => request("POST", "/api/clusters/proposal", req),
@@ -713,6 +733,8 @@ export const api: Api = {
     act("DELETE", clusterPath(ns, name), deleteEtcdSnapshots ? { confirm, deleteEtcdSnapshots } : { confirm }),
   backups: (ns, name) => request("GET", `${clusterPath(ns, name)}/backups`),
   backUp: (ns, name) => request("POST", `${clusterPath(ns, name)}/backups`),
+  backupNamespaces: (ns, name, backup) =>
+    request("GET", `${clusterPath(ns, name)}/backups/${encodeURIComponent(backup)}/namespaces`),
   deleteBackup: (ns, name, { backup, confirm }) =>
     request("DELETE", `${clusterPath(ns, name)}/backups/${encodeURIComponent(backup)}`, { confirm }),
   restore: (ns, name, req) => request("POST", `${clusterPath(ns, name)}/restores`, req),
@@ -722,7 +744,8 @@ export const api: Api = {
   restoreLog: (ns, name, restore) =>
     request("GET", `${clusterPath(ns, name)}/restores/${encodeURIComponent(restore)}/log`),
   etcdSnapshots: (ns, name) => request("GET", `${clusterPath(ns, name)}/etcd-snapshots`),
-  podSecurityCheck: (ns, name) => request("GET", `${clusterPath(ns, name)}/pod-security-check`),
+  podSecurityCheck: (ns, name, level) =>
+    request("GET", `${clusterPath(ns, name)}/pod-security-check${level === "baseline" ? "?level=baseline" : ""}`),
   takeEtcdSnapshot: (ns, name) => act("POST", `${clusterPath(ns, name)}/etcd-snapshots`),
   removedClusters: (ns) => request("GET", `/api/removed-etcd-snapshots/${encodeURIComponent(ns)}`),
   deleteRemoved: (ns, name, confirm) =>
@@ -803,6 +826,8 @@ export const api: Api = {
   removeCredential: (purpose, cluster) => act("DELETE", credentialPath(purpose, cluster)),
   deployKeyState: (ns, name) => request("GET", `${clusterPath(ns, name)}/gitops/key`),
   rotateDeployKey: (ns, name) => request("POST", `${clusterPath(ns, name)}/gitops/rotate-key`),
+  trustHostKey: (ns, name, fingerprints) =>
+    act("POST", `${clusterPath(ns, name)}/gitops/trust-host-key`, { fingerprints }),
   apiTokens: () => request("GET", "/api/tokens"),
   createApiToken: (req) => request("POST", "/api/tokens", req),
   revokeApiToken: (name) => act("DELETE", `/api/tokens/${encodeURIComponent(name)}`),
@@ -830,6 +855,7 @@ export const api: Api = {
   removeManagement: (passphrase, removeBackups) =>
     request("POST", "/api/setup/remove", { passphrase, confirm: "remove", removeBackups }),
   takeOverManagement: (passphrase) => act("POST", "/api/setup/take-over", { passphrase }),
+  reconnectManagement: (passphrase) => act("POST", "/api/setup/reconnect", { passphrase }),
   cancelManagement: () => act("POST", "/api/setup/cancel"),
   statePassphrase: (required, passphrase, newPassphrase) =>
     act("PUT", "/api/setup/state-passphrase", { required, passphrase, newPassphrase }),
@@ -854,10 +880,12 @@ export const api: Api = {
     request("POST", "/api/appliance/etcd-backups/recover", { passphrase, nodes }),
   dismissBackupWarning: () => request("POST", "/api/appliance/etcd-backups/warning/dismissal"),
   rotateSpecKey: () => request("POST", "/api/appliance/spec-key/rotation"),
+  snapshotKey: (passphrase) => download("POST", "/api/appliance/etcd-backups/key", { passphrase }),
   exportManagement: (passphrase, exportPassphrase) =>
     download("POST", "/api/appliance/export", { passphrase, exportPassphrase }),
   importManagement: (bundle, exportPassphrase) =>
     request("POST", "/api/appliance/import", { bundle, exportPassphrase }),
+  restoreSecrets: (ns, name, body) => request("POST", `${clusterPath(ns, name)}/secrets`, body),
   clusterSpec: (ns, name) => download("GET", `${clusterPath(ns, name)}/spec`),
   upgrades: () => request("GET", "/api/appliance/upgrades"),
   upgrade: async (version) => {

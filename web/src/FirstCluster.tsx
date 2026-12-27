@@ -7,8 +7,8 @@ import { Link } from "./router";
 import type { ClusterClass } from "./types";
 import { distributionName } from "./ui";
 
-// hasTemplate is whether a class has a VM template to build clusters from, on at least one node OS.
-const hasTemplate = (c: ClusterClass): boolean =>
+/** hasTemplate is whether a class has a VM template to build clusters from, on at least one node OS. */
+export const hasTemplate = (c: ClusterClass): boolean =>
   (c.nodeOSes ?? []).length > 0
     ? (c.nodeOSes ?? []).some((o) => o.noTemplate === undefined)
     : c.noTemplate === undefined;

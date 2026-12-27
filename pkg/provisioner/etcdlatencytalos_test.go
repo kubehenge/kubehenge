@@ -102,7 +102,7 @@ func TestTalosEtcdMetricsReadAtTheNodes(t *testing.T) {
 	if members[0].Member != "web-cp-0" || members[0].Syncs != 1000 || members[0].P99 <= EtcdFsyncLimit {
 		t.Errorf("member %+v", members[0])
 	}
-	if cond := EtcdLatencyConditionOf(members); cond == nil || !strings.Contains(cond.Message, "web-cp-0") {
+	if cond := EtcdLatencyConditionOf(members); cond == nil || !strings.Contains(cond.Message, "ms on the only node.") {
 		t.Errorf("condition %+v", cond)
 	}
 

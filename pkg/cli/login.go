@@ -317,6 +317,7 @@ func refused(req *http.Request, res *http.Response, answer []byte) error {
 func refusalOf(status string, answer []byte) error {
 	var e struct {
 		Error        string                  `json:"error"`
+		Code         string                  `json:"code"`
 		MissingRoots []appliance.MissingRoot `json:"missingRoots"`
 	}
 	if json.Unmarshal(answer, &e) != nil || e.Error == "" {
@@ -324,6 +325,9 @@ func refusalOf(status string, answer []byte) error {
 	}
 	if len(e.MissingRoots) > 0 {
 		return &missingRootsError{message: e.Error, roots: e.MissingRoots}
+	}
+	if e.Code == "earlierCluster" {
+		return errors.New(e.Error + ". Confirm with --earlier")
 	}
 	return errors.New(e.Error)
 }

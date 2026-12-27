@@ -3,15 +3,19 @@ package provisioner
 import (
 	"context"
 	"errors"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
+	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
+	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 
 	"github.com/kubehenge/kubehenge/pkg/templates"
 )
@@ -65,7 +69,7 @@ func TestPinStoreRefusesWhatIsNoReleaseOrAlreadyPinned(t *testing.T) {
 
 // Only a Kubehenge build pins a Talos release, so a ConfigMap holding one is refused as Added reads
 // it and as Add extends it, and Add saves nothing.
-func TestThePinStoreRefusesATalosLine(t *testing.T) {
+func TestThePinStoreAddsBesideALineItDoesNotRead(t *testing.T) {
 	t.Parallel()
 	var talosLine string
 	for line := range strings.Lines(releasePinsFile) {
@@ -87,12 +91,15 @@ func TestThePinStoreRefusesATalosLine(t *testing.T) {
 	}
 	pin := ReleasePin{File: strings.Repeat("c", 64), Script: strings.Repeat("d", 64)}
 	err = s.Add(context.Background(), "v1.30.9+rke2r1", pin, "admin", time.Now())
-	if err == nil || !strings.Contains(err.Error(), "is a Talos release") {
-		t.Errorf("Add gave %v", err)
+	if err != nil {
+		t.Fatalf("Add gave %v", err)
 	}
 	got := &corev1.ConfigMap{}
-	if err = s.Reader.Get(context.Background(), client.ObjectKeyFromObject(cm), got); err != nil || got.Data["pins"] != file {
-		t.Errorf("the ConfigMap changed: %q, %v", got.Data["pins"], err)
+	if err = s.Reader.Get(context.Background(), client.ObjectKeyFromObject(cm), got); err != nil || !strings.HasPrefix(got.Data["pins"], file+"v1.30.9+rke2r1 ") {
+		t.Errorf("the ConfigMap holds %q, %v", got.Data["pins"], err)
+	}
+	if err = s.Add(context.Background(), "v1.30.9+rke2r1", pin, "admin", time.Now()); !errors.Is(err, errPinned) {
+		t.Errorf("adding it twice gave %v", err)
 	}
 }
 
@@ -206,6 +213,176 @@ func TestReleaseChecksumsDigestsRefuseABadVersionAndAMissingChecksumFile(t *test
 	}
 }
 
+func TestANewPatchIsPinnedOnFirstUseAndHeldToThatPin(t *testing.T) {
+	t.Parallel()
+	const newer = "v1.37.88+rke2r1"
+	r, f := newReleaseChecksums(t)
+	r.Store = pinStore(t)
+	maps.Copy(f.files, releaseFiles(rke2Release, newer, rke2Listing))
+	want := f.pin(rke2Release, newer)
+	item := releaseItem(t, "RKE2ControlPlaneTemplate", newer, newer)
+	for _, listed := range []string{rke2Listing, rke2Listing + "replaced\n"} {
+		maps.Copy(f.files, releaseFiles(rke2Release, newer, listed))
+		patch, err := r.patch(t.Context(), item, cluster())
+		if err != nil || !strings.Contains(string(patch), want.File+" "+want.Script) {
+			t.Fatalf("got %s, %v, want the digests of the first use", patch, err)
+		}
+	}
+	if added, err := r.Store.Added(t.Context()); err != nil || added[newer] != want {
+		t.Errorf("stored %v, %v", added, err)
+	}
+}
+
+// The check before keeps the checksums, so that the nodes need no second read, and a dry run keeps none.
+func TestTheValidatorKeepsTheChecksumsOfANewPatch(t *testing.T) {
+	t.Parallel()
+	const newer = "v1.37.88+k3s1"
+	r, f := newReleaseChecksums(t)
+	r.Store = pinStore(t)
+	h, _ := hooksFor(t)
+	h.Releases = r
+	v := &ClusterValidator{Hooks: h}
+	c := cluster()
+	c.Spec.Topology.Version = newer
+	maps.Copy(f.files, releaseFiles(k3sRelease, newer, k3sListing))
+	want := f.pin(k3sRelease, newer)
+	dry := admission.NewContextWithRequest(t.Context(), admission.Request{DryRun: new(true)})
+	if errs := v.validatePinned(dry, nil, c)(); len(errs) != 0 {
+		t.Fatalf("a dry run: %v", errs)
+	}
+	if added, err := r.Store.Added(t.Context()); err != nil || len(added) != 0 {
+		t.Errorf("a dry run stored %v, %v", added, err)
+	}
+	if errs := v.validatePinned(t.Context(), nil, c)(); len(errs) != 0 {
+		t.Fatalf("a create: %v", errs)
+	}
+	clear(f.files)
+	patch, err := r.patch(t.Context(), releaseItem(t, "KThreesControlPlaneTemplate", newer, newer), cluster())
+	if err != nil || !strings.Contains(string(patch), want.File+" "+want.Script) {
+		t.Errorf("without the release's files: %s, %v", patch, err)
+	}
+}
+
+func TestSlowProxmoxVEAndASlowReleaseNeverLeaveThePinUnstorable(t *testing.T) {
+	t.Parallel()
+	const newer = "v1.37.88+rke2r1"
+	for name, tc := range map[string]struct {
+		each    time.Duration
+		fails   int32
+		refusal string
+	}{
+		"both slow":                 {each: time.Second},
+		"a release slower than all": {each: 1500 * time.Millisecond, refusal: "did not answer in time. The read goes on, so try again"},
+		"a pin that does not store": {fails: 1, refusal: "Try again, as the read is done"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			r, f := newReleaseChecksums(t)
+			maps.Copy(f.files, releaseFiles(rke2Release, newer, rke2Listing))
+			var reads, fails atomic.Int32
+			fails.Store(tc.fails)
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+				reads.Add(1)
+				time.Sleep(tc.each)
+				f.ServeHTTP(w, req)
+			}))
+			t.Cleanup(srv.Close)
+			watching, ok := refreshKube(t).(client.WithWatch)
+			if !ok {
+				t.Fatal("the fake client does not watch")
+			}
+			kube := interceptor.NewClient(watching, interceptor.Funcs{
+				Create: func(ctx context.Context, c client.WithWatch, obj client.Object, opts ...client.CreateOption) error {
+					if fails.Add(-1) >= 0 {
+						return errors.New("etcd is away")
+					}
+					select {
+					case <-ctx.Done():
+						return ctx.Err()
+					case <-time.After(600 * time.Millisecond):
+						return c.Create(ctx, obj, opts...)
+					}
+				},
+			})
+			r.Store = &PinStore{Reader: kube, Writer: kube, Namespace: "kubehenge-system"}
+			r.HTTP, r.GitHub, r.Raw = srv.Client(), srv.URL, srv.URL
+			h, _ := hooksFor(t)
+			h.Releases, h.Nodes, h.Sites = r, &lateNodes{}, lateSites{}
+			v := &ClusterValidator{Hooks: h}
+			c := cluster()
+			c.Spec.Topology.ControlPlane.Replicas = new(int32(1))
+			c.Spec.Topology.Workers.MachineDeployments = []clusterv1.MachineDeploymentTopology{{Class: "worker", Name: "md-0", Replicas: new(int32(1))}}
+			c.Spec.Topology.Version = newer
+			_, err := v.ValidateCreate(t.Context(), c)
+			if tc.refusal != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.refusal) {
+					t.Fatalf("got %v, want %q", err, tc.refusal)
+				}
+				time.Sleep(tc.each)
+				_, err = v.ValidateCreate(t.Context(), c)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if added, addErr := r.Store.Added(t.Context()); addErr != nil || added[newer] != f.pin(rke2Release, newer) {
+				t.Errorf("stored %v, %v", added, addErr)
+			}
+			if got := reads.Load(); got != 2 {
+				t.Errorf("the release was read in %d requests, want its two files once", got)
+			}
+		})
+	}
+}
+
+func TestAStoredPinWinsOverTheOneThisBuildShips(t *testing.T) {
+	t.Parallel()
+	r, _ := newReleaseChecksums(t)
+	const version = "v1.37.1+k3s1"
+	line := version + " " + strings.Repeat("a", 64) + " " + strings.Repeat("b", 64) + "\n"
+	r.Store = pinStore(t, &corev1.ConfigMap{Namespace: "kubehenge-system", Name: ReleasePinsName, Data: map[string]string{"pins": line}})
+	patch, err := r.patch(t.Context(), releaseItem(t, "KThreesControlPlaneTemplate", version, version), cluster())
+	if err != nil || !strings.Contains(string(patch), strings.TrimSpace(strings.TrimPrefix(line, version))) {
+		t.Errorf("got %s, %v, want the stored digests", patch, err)
+	}
+}
+
+func TestDigestsRefuseWhatIsNoRelease(t *testing.T) {
+	t.Parallel()
+	const newer = "v1.37.88+k3s1"
+	const page = "<!DOCTYPE html><html><body>Sign in</body></html>"
+	script := "/" + k3sRelease.repository + "/" + newer + "/install.sh"
+	sums := "/" + k3sRelease.repository + "/releases/download/" + newer + "/sha256sum-amd64.txt"
+	for name, tc := range map[string]struct{ path, content, want string }{
+		"a web page for the checksums": {sums, page, "is a web page"},
+		"a web page for the script":    {script, page, "is a web page"},
+		"no shell script":              {script, "404: not here\n", "is no shell script"},
+		"short checksums":              {sums, "abc  k3s\n", "list no k3s"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			r, f := newReleaseChecksums(t)
+			maps.Copy(f.files, releaseFiles(k3sRelease, newer, k3sListing))
+			f.set(tc.path, tc.content)
+			if _, err := r.Digests(t.Context(), newer); err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Errorf("got %v, want %q", err, tc.want)
+			}
+		})
+	}
+}
+
+func TestAReleaseThatDoesNotAnswerIsRefusedInTime(t *testing.T) {
+	t.Parallel()
+	srv := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { <-r.Context().Done() }))
+	defer srv.Close()
+	defer srv.CloseClientConnections()
+	r := &ReleaseChecksums{Store: pinStore(t), HTTP: srv.Client(), GitHub: srv.URL, Raw: srv.URL}
+	start := time.Now()
+	_, err := r.pinned(t.Context(), "v1.37.88+k3s1")
+	if err == nil || !strings.Contains(err.Error(), "did not answer in time") || time.Since(start) > 4*time.Second {
+		t.Errorf("after %s: %v", time.Since(start), err)
+	}
+}
+
 // The patch hook installs a release only an administrator pinned, with the digests they pinned.
 func TestThePatchHookReadsThePinsAnAdministratorAdded(t *testing.T) {
 	t.Parallel()
@@ -213,9 +390,6 @@ func TestThePatchHookReadsThePinsAnAdministratorAdded(t *testing.T) {
 	store := pinStore(t)
 	r := &ReleaseChecksums{Pins: ReleasePins{}, Store: store}
 	item := releaseItem(t, "RKE2ControlPlaneTemplate", pinnedLater, pinnedLater)
-	if _, err := r.patch(t.Context(), item, cluster()); err == nil || !strings.Contains(err.Error(), "pins no rke2 release "+pinnedLater) {
-		t.Fatalf("a release nobody pinned gave %v", err)
-	}
 	if err := store.Add(t.Context(), pinnedLater, pin, "admin", time.Now()); err != nil {
 		t.Fatal(err)
 	}
@@ -251,15 +425,15 @@ func TestChannelsAndTheValidatorAdmitAReleaseAnAdministratorPinned(t *testing.T)
 		t.Errorf("after the pin the channel offers %+v, %v", ch, err)
 	}
 	h, _ := hooksFor(t)
-	h.Releases = &ReleaseChecksums{Pins: embedded, Store: store}
+	h.Releases = &ReleaseChecksums{Pins: embedded, Store: store, HTTP: srv.Client(), GitHub: srv.URL, Raw: srv.URL}
 	v := &ClusterValidator{Hooks: h}
 	c := cluster()
 	c.Spec.Topology.Version = newer
-	if errs := v.validatePinned(context.Background(), nil, c); len(errs) != 0 {
+	if errs := v.validatePinned(context.Background(), nil, c)(); len(errs) != 0 {
 		t.Errorf("the validator refused the pinned release: %v", errs)
 	}
 	c.Spec.Topology.Version = "v1.36.7+rke2r1"
-	if errs := v.validatePinned(context.Background(), nil, c); len(errs) != 1 {
+	if errs := v.validatePinned(context.Background(), nil, c)(); len(errs) != 1 {
 		t.Errorf("the validator admitted a release nobody pinned: %v", errs)
 	}
 }

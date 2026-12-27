@@ -18,7 +18,7 @@ Before 1.0.0, any release may change behaviour, a patch release included. Read i
 - Beside it, **Up to date**, or the newest newer release with **All n newer** to list the rest. When the release index could not be fetched or checked, it says **Check failed** with the reason, and **Check again** tries once more.
 - The last upgrade, as **Upgraded from** a release with the time. A failed one shows its error, the step it failed in and whether it was rolled back.
 
-**Upgrade to `<version>`** installs the newest release, once confirmed. The interface restarts and is unavailable for about a minute. The restart signs browsers out, but not `kubehenge login`. No upgrade starts while the management cluster is being applied or removed or a VM template is being built. A page left open across an upgrade says so and offers to reload.
+**Upgrade to `<version>`** installs the newest release, once confirmed. The interface restarts and is unavailable for about a minute. Sign-ins carry over, in browsers and by `kubehenge login`. The first upgrade to a release that keeps them still signs everyone out, and later ones do not. A rollback to a release from before asks for a new sign-in. No upgrade starts while the management cluster is being applied or removed or a VM template is being built. A page left open across an upgrade says so and offers to reload.
 
 ### Automatically
 
@@ -36,12 +36,12 @@ Only Kubehenge's own software is upgraded, never the workload clusters. The mana
 
 ### The release index
 
-The updater accepts the release index, `https://kubehenge.dev/releases/index.json`, only if one of Kubehenge's release keys signed it and it has not expired.
+The updater accepts the release index, `https://kubehenge.dev/releases/index.json`, only if one of Kubehenge's release keys signed it.
 
 - An upgrade from the interface downloads its archives from the URLs the index names, so a site without GitHub or a proxy upgrades from the shell instead ([below](#from-the-proxmox-ve-shell)).
 - The public keys are built into each release and cannot be configured.
-- The index expires two weeks after it was signed and is signed again every week ([releasing.md](releasing.md#the-index-appliances-read)).
-- A mirror of the index and its signatures can be named with `KUBEHENGE_RELEASE_INDEX=<URL>` in the appliance's `/etc/kubehenge/appliance.env`. The same checks apply to it, so a mirror has to copy the index at least weekly. The archives still come from the addresses the index names, so the appliance has to reach those too, directly or through the saved proxy.
+- The index is signed again every week ([releasing.md](releasing.md#the-index-appliances-read)). One older than 14 days still upgrades, from the interface and automatically, with a warning that gives its date. Newer releases may then be missing from it. An upgrade never goes to an older release.
+- A mirror of the index and its signatures can be named with `KUBEHENGE_RELEASE_INDEX=<URL>` in the appliance's `/etc/kubehenge/appliance.env`. The same checks apply to it, so a mirror should copy the index at least weekly. The archives still come from the addresses the index names, so the appliance has to reach those too, directly or through the saved proxy.
 
 ### What is installed
 
@@ -60,7 +60,7 @@ The interface writes a request that `kubehenge-update`, a service running as roo
 curl -fsSLO https://github.com/kubehenge/kubehenge/releases/latest/download/install.sh && sh install.sh --upgrade
 ```
 
-- It checks every download against the checksums it carries, as when installing ([install.md](install.md#downloads-and-checksums)). `--release <file> --sha256 <hex>` installs a local archive instead.
+- It checks every download against the checksums it carries, as when installing ([install.md](install.md#downloads-and-checksums)). `--release <file>` installs a local archive instead, checked as when installing.
 - With several appliances in the cluster, name one with `--ctid <id>`. It refuses a container that is not Kubehenge's appliance (tagged `kubehenge`) and a release older than the installed one. The same release may be installed again.
 - It keeps the appliance's state, settings and certificate. It also keeps a newer OpenTofu that the appliance's own upgrades brought.
 - It stops, changing nothing, while the management cluster is applied or removed, a VM template is built, or the appliance is upgraded.
@@ -220,6 +220,8 @@ The dialog warns of two things inside the cluster. A warning does not stop the u
 
 Kubehenge reads both as the cluster's health identity, which may read `/metrics`, webhook configurations and endpoint slices. What cannot be read shows as **Not checked**.
 
+The dialog and **Review plan** also show the last backup or etcd snapshot, which never stops an upgrade, and name the health problems. **Review plan** names the pods that Pod Security would refuse when a change restricts it. That list only informs: the change does not wait for it.
+
 #### Per distribution
 
 - **kubeadm** nodes boot from a template built for their exact Kubernetes version. Create the template of the new version first ([templates.md](templates.md)).
@@ -267,7 +269,15 @@ Cluster API then rolls the nodes as for any upgrade. A rollout that has started 
 
 #### Releases Kubehenge does not pin
 
-RKE2 and k3s nodes install only releases whose checksum file and install script Kubehenge pins, and the API server refuses any other. The newest releases are in the build. For a release that is not, an administrator adds a pin from **Administration**, **Templates**, **Release pins**, or with `kubehenge release pin <version>`. Without `--yes` the command prints the digests, saves nothing and exits with an error.
+RKE2 and k3s nodes install only releases whose checksum file and install script are pinned. The releases Kubehenge ships are pinned in the build. Any other, such as a new patch, works at once. As a cluster is created on it or upgraded to it, Kubehenge reads both files from the release and stores their digests beside the other pins. Every later download has to match them. A version that does not exist, has no checksum file or cannot be read is refused with the reason, and the cluster stays as it was.
+
+The interface and automatic upgrades offer new patches of each minor version that has a pin. A patch that cannot be read is not offered, and the newest pinned one is used instead.
+
+The files come from the release mirror set for the management cluster, or else from GitHub. A mirror set for a single cluster is not read, so without a way to GitHub, such a cluster needs the pin added beforehand.
+
+A stored pin stays in use after a later Kubehenge ships its own for the same release, so no node is replaced. If the two differ, **Release pins** says so. Once no cluster runs the release, unpin it to use the built-in one.
+
+An administrator can also add a pin beforehand from **Administration**, **Templates**, **Release pins**, or with `kubehenge release pin <version>`. Without `--yes` the command prints the digests, saves nothing and exits with an error.
 
 Signed in with `kubehenge login`, both commands go through the interface with the login's rights, and need no `KUBECONFIG`. Without a login they use the management cluster's `KUBECONFIG`, as on the appliance and in automation.
 
@@ -277,7 +287,7 @@ Talos releases are pinned too. A Talos patch reaches clusters with the Kubehenge
 
 #### Pinning with kubectl
 
-The pins are one key of the ConfigMap `kubehenge-release-pins` in the namespace of the ClusterClasses. The admission check and the release channels read it beside the built-in list. Only administrators may write it.
+The pins are one key of the ConfigMap `kubehenge-release-pins` in the namespace of the ClusterClasses. The admission check and the release channels read it beside the built-in list. Kubehenge adds releases to it on first use, marked `added by kubehenge`. Otherwise only administrators may write it.
 
 ```yaml
 apiVersion: v1
@@ -399,7 +409,7 @@ Patch the nodes one at a time. A control plane needs a minute or two after its n
 
 #### Reading the answer
 
-Without `--node`, the command exits 0 only when every etcd member of the management cluster and of every cluster is healthy. With `--node`, it exits 0 when stopping that node's guests leaves every etcd a majority of healthy members. Members already down count as gone. A cluster that is degraded but has no member on the node does not hold it back. Otherwise the command prints the first blocker in one line, with the cluster, the member and the node.
+Without `--node`, the command exits 0 only when every etcd member of the management cluster and of every cluster is healthy. With `--node`, it exits 0 when stopping that node's guests leaves every etcd a majority of healthy members. Members already down count as gone. A cluster that is degraded but has no member on the node does not hold it back. Otherwise the command prints the first blocker in one line, with the cluster, the member and the node. Where the node would stop several clusters, the line names them all.
 
 **Administration, Management cluster** shows the answer for each node under **Health**, at **Ready for reboot**, and names a degraded cluster that holds no node back. **etcd** there counts the management cluster's healthy members. A record the controller has not renewed for three minutes blocks every node.
 

@@ -145,13 +145,13 @@ func (s *Server) openIDCallback(w http.ResponseWriter, r *http.Request) {
 		openIDFailed(w, r, to, noPublicURL)
 		return
 	}
-	done, ok := s.limiter.reserve(count{key: "address:" + clientAddress(r), allowed: addressFailuresAllowed})
-	if !ok {
-		openIDFailed(w, r, to, "too many failed sign-ins. Try again later")
+	done, wait := s.limiter.reserve(count{key: "address:" + clientAddress(r), allowed: addressFailuresAllowed})
+	if wait > 0 {
+		openIDFailed(w, r, to, tooManyMessage(signInsFailed, wait))
 		return
 	}
 	ticket, err := s.Accounts.OpenIDLogin(r.Context(), code, state, redirect)
-	done(err != nil)
+	done(err != nil, err == nil)
 	if err != nil {
 		s.Log.InfoContext(r.Context(), "openid sign-in refused", "address", clientAddress(r), "error", err)
 		openIDFailed(w, r, to, "sign-in through the identity provider failed")

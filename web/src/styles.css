@@ -892,6 +892,17 @@ button.go {
   white-space: normal;
 }
 
+.runs .run {
+  grid-template-columns: 12px 1fr auto;
+}
+
+.runs .run::after {
+  content: "›" / "";
+  grid-column: 3;
+  grid-row: 1 / span 2;
+  color: var(--dim);
+}
+
 .rail-group h3,
 .runs-group h3 {
   margin: 12px 16px 4px;
@@ -1349,9 +1360,26 @@ button.go {
   flex: 0 1 auto;
   flex-wrap: wrap;
   gap: 6px;
-  align-items: center;
+  align-items: flex-start;
 
   min-inline-size: 0;
+}
+
+.page-note {
+  align-self: center;
+}
+
+.action-own {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  align-items: flex-start;
+}
+
+/* The reason wraps under its button and never widens the button's column. */
+.action-own > [id] {
+  inline-size: 0;
+  min-inline-size: 100%;
 }
 
 /* The menu's button names it and shows that it opens. Its items group by what they do. */
@@ -1426,6 +1454,10 @@ button.go {
   padding: 6px 14px;
 }
 
+.backup-warning p {
+  margin: 0 0 8px;
+}
+
 .fleet-notices {
   margin-block-end: 16px;
   border: 1px solid var(--line);
@@ -1472,11 +1504,6 @@ button.go {
 /* A failed action's panel takes a line of its own under the buttons. */
 .page-actions > .toast {
   flex: 1 0 100%;
-}
-
-.page-note {
-  margin: -6px 0 12px;
-  text-align: end;
 }
 
 .page-note a {
@@ -1701,6 +1728,10 @@ button.go {
   background: color-mix(in srgb, var(--warning) 8%, var(--surface));
 }
 
+.lost-secrets > strong {
+  display: block;
+}
+
 .pinned-error.stalled strong {
   color: var(--warning);
 }
@@ -1758,6 +1789,12 @@ button.go {
   grid-column: 2 / -1;
   min-inline-size: 0;
   font-size: 12.5px;
+}
+
+/* The drain's message comes in lines, with pod names too long to break at spaces alone. */
+.step-machines td.waiting {
+  overflow-wrap: anywhere;
+  white-space: pre-line;
 }
 
 .machine-events {
@@ -1823,7 +1860,7 @@ button.go {
 }
 
 .grid.options th {
-  inline-size: 200px;
+  inline-size: min(200px, 40cqi);
   font-size: 13.5px;
   font-weight: 400;
 }
@@ -1844,6 +1881,21 @@ button.go {
   block-size: calc(30px + 2 * 6px + 1px);
   padding-block: 6px;
   vertical-align: middle;
+}
+
+/* A row with a line under its value keeps label, value and button on the first line. */
+.grid.options :where(tr:has(.option-hint)) > th {
+  line-height: 30px;
+  vertical-align: top;
+}
+
+.grid.options :where(tr:has(.option-hint)) > td {
+  vertical-align: top;
+}
+
+.grid.options :where(tr:has(.option-hint)) .option-text {
+  align-content: center;
+  min-block-size: 30px;
 }
 
 .templates .group-row th {
@@ -2405,6 +2457,21 @@ fieldset.choices .check:has(+ .info-toggle) {
   vertical-align: middle;
 }
 
+/* A group of fields is no wider than its dialog, so its keys wrap in it. */
+fieldset.group {
+  min-inline-size: 0;
+}
+
+.beside {
+  display: flex;
+  gap: 8px;
+}
+
+.beside > input {
+  flex: 1;
+  min-inline-size: 0;
+}
+
 .addon-card > fieldset.group > .check:first-of-type {
   padding-inline-end: calc(26px + 7ch);
 }
@@ -2774,6 +2841,10 @@ fieldset.choices .check:has(+ .info-toggle) {
   justify-content: flex-end;
 
   margin-block-start: 14px;
+}
+
+.backup-warning .actions {
+  justify-content: flex-start;
 }
 
 .backups-off .actions {
@@ -3458,6 +3529,10 @@ fieldset.choices .check:has(+ .info-toggle) {
   margin: 0;
 }
 
+.dialog .scroll ~ .preflight-verdict {
+  margin-block-start: 16px;
+}
+
 .finding-list {
   margin: 6px 0 0;
   padding-inline-start: 18px;
@@ -3662,6 +3737,10 @@ details.detail[open] > .detail-text {
 }
 
 /* The choices sit closer together, so their notes need no pulling up. */
+fieldset.group .hint {
+  overflow-wrap: anywhere;
+}
+
 fieldset.choices .check + .hint {
   margin-block-start: 0;
 }
@@ -3983,6 +4062,10 @@ form.box > *,
   max-inline-size: var(--form-width);
 }
 
+.state-row > .field {
+  margin-block-end: 0;
+}
+
 /* A box's fields start their controls where the fields around the box do: its label column gives
    up the box's border and left padding. An add-on card is such a box. */
 .group > .field,
@@ -4057,6 +4140,11 @@ form.box > *,
 
 .not-set-up {
   margin: 10vb auto;
+}
+
+.signin .error,
+.signin-over .error {
+  margin-inline: 0;
 }
 
 .signin .field,
@@ -4500,10 +4588,18 @@ input:read-only:not([type="checkbox"], [type="radio"]) {
 
 /* The health page */
 
+.lost-secrets ul {
+  margin: 4px 0 8px;
+  padding-inline-start: 18px;
+  overflow-wrap: anywhere;
+}
+
 .verdict {
   display: flex;
+  flex-wrap: wrap;
   gap: 12px;
   align-items: center;
+
   margin: 0 0 12px;
 }
 
@@ -5039,13 +5135,38 @@ input:read-only:not([type="checkbox"], [type="radio"]) {
 }
 
 /* The state, cause, age and button each keep a column, so that the rows of a list line up. */
-.fault-line > :first-child {
+.fault-what {
+  display: flex;
+  flex: 1 1 0;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  align-items: center;
+
+  min-inline-size: 0;
+}
+
+.fault-what > :first-child,
+.silenced-alerts .fault-line > :first-child {
   flex: 0 1 auto;
   min-inline-size: 14rem;
 }
 
+.host .problems {
+  margin: 0 0 6px;
+}
+
+.host .problem {
+  padding: 0;
+  border: 0;
+}
+
+.host .fault-what > :first-child {
+  flex: none;
+  min-inline-size: 0;
+}
+
 .fault-cause {
-  flex: 1 1 0;
+  flex: 1 1 16rem;
   min-inline-size: 0;
   overflow-wrap: anywhere;
 }
@@ -5063,7 +5184,9 @@ input:read-only:not([type="checkbox"], [type="radio"]) {
     flex-wrap: wrap;
   }
 
-  .fault-line > :first-child,
+  .fault-what,
+  .fault-what > :first-child,
+  .silenced-alerts .fault-line > :first-child,
   .fault-cause {
     flex-basis: 100%;
   }
@@ -5080,6 +5203,10 @@ input:read-only:not([type="checkbox"], [type="radio"]) {
 
 .dialog-body > .fault-actions {
   margin-block-end: 12px;
+}
+
+.host .fault-actions {
+  margin-inline-start: 0;
 }
 
 .fault-fix {
@@ -5295,7 +5422,8 @@ fieldset.kinds {
   gap: 4px 12px;
 }
 
-fieldset.kinds > .field-error {
+fieldset.kinds > .field-error,
+.kinds-hint {
   grid-column: 1 / -1;
 }
 
@@ -5498,7 +5626,7 @@ span.state {
   vertical-align: middle;
 }
 
-/* The value, its mark and its buttons run on in one line, so an action stays beside what it changes. */
+/* The value has a column of its own width, so the buttons stand under one another. */
 .grid.options .option-body {
   display: flex;
   flex-wrap: wrap;
@@ -5512,9 +5640,41 @@ span.state {
 }
 
 .grid.options .option-text {
-  flex: 0 1 auto;
+  flex: 0 0 min(30rem, 100% - 100px);
   min-inline-size: 0;
   overflow-wrap: anywhere;
+}
+
+/* In a narrow box a value takes the whole width, under its label, switch and button. */
+@container grid (width <= 480px) {
+  .grid.options tr,
+  .grid.options :is(th, td) {
+    display: block;
+  }
+
+  .grid.options tr {
+    border-block-end: 1px solid var(--line);
+  }
+
+  .grid.options :is(th, td) {
+    inline-size: auto;
+    block-size: auto;
+    border-block-end: 0;
+  }
+
+  .grid.options td .option-body > .option-text {
+    flex-basis: 100%;
+    order: 1;
+  }
+
+  .grid.options td .option-body > :is(.option-hint, .staged-value) {
+    order: 2;
+  }
+}
+
+/* The switch and its gap take 44px of the value's column. */
+.grid.options .switch + .option-text {
+  flex-basis: min(30rem - 44px, 100% - 144px);
 }
 
 .grid.options .option-body > .staged-value {
@@ -6093,24 +6253,18 @@ fieldset.plain {
 }
 
 .wizard.create .confirm-group h4 button {
+  margin-inline-start: 12px;
   padding: 0;
   border: none;
 
   font: inherit;
-  color: inherit;
-  text-transform: inherit;
-  letter-spacing: inherit;
+  text-transform: none;
+  letter-spacing: normal;
 
   background: none;
 }
 
-.wizard.create .confirm-group h4 button::after {
-  content: "\2192";
-  margin-inline-start: 6px;
-}
-
 .wizard.create .confirm-group h4 button:hover {
-  color: var(--accent);
   background: none;
 }
 
@@ -6122,7 +6276,7 @@ fieldset.plain {
 /* Back, Next and the add-ons' total stay in reach while a step scrolls. */
 .wizard.create .actions {
   position: sticky;
-  z-index: 1;
+  z-index: 31;
   inset-block-end: 0;
 
   align-items: center;

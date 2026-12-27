@@ -3,7 +3,7 @@ import { useState, type JSX, type ReactNode } from "react";
 import { api } from "./api";
 import { blockOf, GateButton, Reason, reasonOf, Submit } from "./blocked";
 import { SameHostWarning } from "./ManagementHealth";
-import { BackupWarning, RecoverDialog, RecreateDialog } from "./ManagementRecovery";
+import { BackupWarning, RecoverDialog, RecreateDialog, SnapshotKey } from "./ManagementRecovery";
 import { Link } from "./router";
 import { SharedBackupKey } from "./SharedBackupKey";
 import type { Blocked, EtcdSnapshot, ManagementBackups as Backups, ManagementBackupSettings } from "./types";
@@ -131,6 +131,13 @@ export function ManagementBackups({
         <h3>Management cluster etcd</h3>
         <BackupWarning
           backups={b}
+          setUp={
+            offersSetUp(b) ? (
+              <button type="button" className="primary" onClick={() => setEditing(true)}>
+                Set up backups
+              </button>
+            ) : undefined
+          }
           onChanged={() => {
             void reload();
           }}
@@ -169,6 +176,7 @@ export function ManagementBackups({
             </div>
           </>
         )}
+        {b.snapshotKey === true && <SnapshotKey />}
         {b.settings !== undefined && noRead !== undefined && <p className="muted">{noRead}</p>}
         <Toast what="Backup action failed" message={actionError} onDismiss={() => setActionError(undefined)} />
         <ReadError read={read} />
@@ -265,6 +273,9 @@ export function VolumeBox({
   );
 }
 
+// offersSetUp is whether backups are off and have a target to go to.
+const offersSetUp = (b: Backups): boolean => b.settings === undefined && b.targets.length > 0;
+
 function NotSetUp({ backups: b, onSetUp }: { backups: Backups; onSetUp: () => void }): JSX.Element {
   const state = <Status state={b.volume === undefined ? "warning" : "idle"} text="Off" />;
   if (b.targets.length === 0) {
@@ -275,12 +286,16 @@ function NotSetUp({ backups: b, onSetUp }: { backups: Backups; onSetUp: () => vo
       </>
     );
   }
+  // The warning above holds the button while it shows.
+  const warned = b.warning !== undefined && b.warning.dismissal === undefined;
   return (
     <div className="state-row">
       {state}
-      <button type="button" className="primary" onClick={onSetUp}>
-        Set up
-      </button>
+      {!warned && (
+        <button type="button" className="primary" onClick={onSetUp}>
+          Set up
+        </button>
+      )}
     </div>
   );
 }

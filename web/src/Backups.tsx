@@ -15,7 +15,7 @@ import {
 import { GateButton, Reason, Submit, reasonOf } from "./blocked";
 import { CredentialField, type CredentialKey } from "./CredentialField";
 import { useFleet } from "./fleet";
-import { RestoreDialog, RestoredNotice, RestoresTable, ResultsDialog, SpecExport } from "./Restores";
+import { RestoreDialog, RestoredNotice, RestoresTable, ResultsDialog, SpecExport, useRestoring } from "./Restores";
 import type {
   BackupRun,
   BackupSource,
@@ -168,13 +168,16 @@ export function classTargets(c: ClusterClass | undefined): OfferedTarget[] {
   });
 }
 
-/** targetText says where a target keeps the backups. */
-export function targetText(t: OfferedTarget): string {
+/** targetPlace names a target's bucket and where it is. */
+export function targetPlace(t: OfferedTarget): string {
   if (!filled(t.endpoint)) {
-    return `bucket ${t.bucket} in AWS S3`;
+    return `${t.bucket} in AWS S3`;
   }
-  return `bucket ${t.bucket} at ${URL.canParse(t.endpoint) ? new URL(t.endpoint).host : t.endpoint}`;
+  return `${t.bucket} at ${URL.canParse(t.endpoint) ? new URL(t.endpoint).host : t.endpoint}`;
 }
+
+/** targetText says where a target keeps the backups. */
+export const targetText = (t: OfferedTarget): string => `bucket ${targetPlace(t)}`;
 
 /**
  * useClassTargets reads the targets an existing cluster's class offers, undefined until known, with
@@ -373,11 +376,11 @@ export function backupsVariable(f: BackupFields, existingSecret?: string): Backu
 const daysText = (n: number): string => (n === 1 ? "1 day" : `${n} days`);
 
 /** backupsText sums up a cluster's backups. */
-export function backupsText(b: BackupsValue): string {
+export function backupsText(b: BackupsValue, inEffect = "UTC"): string {
   if (!b.enabled) {
     return "Off";
   }
-  const f = backupFieldsOf(b);
+  const f = backupFieldsOf(b, undefined, inEffect);
   const reads = f.readFrom.length > 0 ? `, reading those of ${f.readFrom.join(", ")}` : "";
   return `${scheduleText(f.schedule)} (${f.timeZone}), kept ${daysText(Number(f.retention))}, to ${f.target}${reads}`;
 }
@@ -876,7 +879,7 @@ export function BackupsView({
   );
   const { data: v, error, reload } = read;
   const fleet = useFleet();
-  const [restoring, setRestoring] = useState<BackupRun>();
+  const { opened: openedRestore, open: openRestore, close: closeRestore } = useRestoring();
   const [deleting, setDeleting] = useState<BackupRun>();
   const [results, setResults] = useState<RestoreRun>();
   const [restoredInto, setRestoredInto] = useState<string>();
@@ -920,6 +923,7 @@ export function BackupsView({
   };
   const own = v.backups.filter((b) => b.from === undefined);
   const readers = readersOf(c, fleet?.clusters);
+  const opened = openedRestore(own, restoreBlock === undefined);
 
   return (
     <>
@@ -955,7 +959,7 @@ export function BackupsView({
         restoreBlock={restoreBlock}
         deleteBlock={deleteBlock}
         unread={error !== undefined}
-        onRestore={setRestoring}
+        onRestore={openRestore}
         onDelete={setDeleting}
       />
       {v.sources.map((s) => (
@@ -966,20 +970,20 @@ export function BackupsView({
           backups={v.backups.filter((b) => b.from === s.cluster)}
           restoreBlock={restoreBlock}
           unread={error !== undefined}
-          onRestore={setRestoring}
+          onRestore={openRestore}
         />
       ))}
       {v.restores.length > 0 && <RestoresTable restores={v.restores} onResults={setResults} />}
 
-      {restoring !== undefined && (
+      {opened !== undefined && (
         <RestoreDialog
           cluster={c}
-          backup={restoring}
-          volumeData={volumeDataOf(v, restoring)}
-          readers={restoring.from === undefined ? readers : []}
-          onClose={() => setRestoring(undefined)}
+          backup={opened}
+          volumeData={volumeDataOf(v, opened)}
+          readers={opened.from === undefined ? readers : []}
+          onClose={closeRestore}
           onDone={(into) => {
-            setRestoring(undefined);
+            closeRestore();
             setRestoredInto(into === c.name ? undefined : into);
             void reload();
           }}
@@ -1042,6 +1046,7 @@ function BackupsSummary({
   /** A later read failed. */
   unread: boolean;
 }): JSX.Element {
+  const { inEffect } = siteZone(useClasses().data ?? []);
   // Without Velero or this read, none taken is not known.
   let last = v.reachable && !unread ? "None yet" : "Unknown";
   if (v.lastBackup !== undefined) {
@@ -1053,7 +1058,7 @@ function BackupsSummary({
       <dt>Target</dt>
       <dd>{v.target ?? ""}</dd>
       <dt>Schedule</dt>
-      <dd>{backupsText(settings)}</dd>
+      <dd>{backupsText(settings, inEffect)}</dd>
       <dt>Target status</dt>
       <dd>
         {v.reachable && !unread ? (

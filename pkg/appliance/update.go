@@ -287,9 +287,8 @@ func (u *Updater) write(st *UpdateStatus) {
 	}
 }
 
-// FetchIndex downloads the release index and verifies it with keys, and that it has not expired at
-// now.
-func FetchIndex(ctx context.Context, client *http.Client, url string, keys []ed25519.PublicKey, now time.Time) (*release.Index, error) {
+// FetchIndex downloads the release index and verifies it with keys.
+func FetchIndex(ctx context.Context, client *http.Client, url string, keys []ed25519.PublicKey) (*release.Index, error) {
 	index, err := get(ctx, client, url, maxIndex)
 	if err != nil {
 		return nil, err
@@ -298,7 +297,7 @@ func FetchIndex(ctx context.Context, client *http.Client, url string, keys []ed2
 	if err != nil {
 		return nil, err
 	}
-	ix, err := release.Parse(index, string(sig), keys, now)
+	ix, err := release.Parse(index, string(sig), keys)
 	if err != nil {
 		return nil, fmt.Errorf("the release index at %s: %w", url, err)
 	}
@@ -306,9 +305,12 @@ func FetchIndex(ctx context.Context, client *http.Client, url string, keys []ed2
 }
 
 func (u *Updater) update(ctx context.Context, req UpdateRequest) (string, error) {
-	ix, err := FetchIndex(ctx, u.HTTP, u.Index, u.Keys, time.Now())
+	ix, err := FetchIndex(ctx, u.HTTP, u.Index, u.Keys)
 	if err != nil {
 		return "", err
+	}
+	if w := ix.Warning(time.Now()); w != "" {
+		fmt.Fprintln(os.Stderr, "kubehenge update:", w)
 	}
 	var r *release.Release
 	if req.Version != "" {

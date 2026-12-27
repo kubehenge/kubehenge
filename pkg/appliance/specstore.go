@@ -11,6 +11,7 @@ import (
 	"os"
 	"path"
 	"slices"
+	"time"
 
 	"filippo.io/age"
 
@@ -41,10 +42,67 @@ func (a *Appliance) StoreClusterSpec(ctx context.Context, namespace, name string
 	if err != nil {
 		return fmt.Errorf("sealing the spec of %s/%s: %w", namespace, name, err)
 	}
-	if _, err := b.store.Put(ctx, provisioner.ClusterSpecKey(b.target.Prefix, namespace, name), bytes.NewReader(spec), map[string]string{"content-type": "application/yaml"}); err != nil {
+	key := provisioner.ClusterSpecKey(b.target.Prefix, namespace, name)
+	if err := keepEarlierSpec(ctx, b.store, key, spec); err != nil {
+		return fmt.Errorf("keeping the earlier spec of %s/%s in target %s: %w", namespace, name, b.target.Name, err)
+	}
+	if _, err := b.store.Put(ctx, key, bytes.NewReader(spec), specContentType()); err != nil {
 		return fmt.Errorf("storing the spec of %s/%s in target %s: %w", namespace, name, b.target.Name, err)
 	}
 	return nil
+}
+
+// keepEarlierSpec copies the stored spec aside before next, another cluster's, replaces it, so that
+// the keys sealed in it stay.
+func keepEarlierSpec(ctx context.Context, store provisioner.ObjectStore, key string, next []byte) error {
+	old, err := readStored(ctx, store, key)
+	if errors.Is(err, provisioner.ErrNoObject) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	of, oldErr := provisioner.ParseClusterSpec(old)
+	n, nextErr := provisioner.ParseClusterSpec(next)
+	if oldErr == nil && nextErr == nil {
+		stored, serr := store.Stat(ctx, key)
+		if serr != nil {
+			return serr //nolint:wrapcheck // the caller names the spec
+		}
+		// A spec without the annotation parses to the zero time.
+		made, _ := time.Parse(time.RFC3339, n.Annotations[provisioner.ClusterMadeAnnotation])
+		if provisioner.SpecIsOf(of, n.Annotations[provisioner.ClusterUIDAnnotation], made, stored.Modified) {
+			return nil
+		}
+	}
+	_, err = store.Put(ctx, provisioner.EarlierClusterSpecKey(key), bytes.NewReader(old), specContentType())
+	return err //nolint:wrapcheck // the caller names the spec
+}
+
+func specContentType() map[string]string {
+	return map[string]string{"content-type": "application/yaml"}
+}
+
+// StoredClusterSpec reads a cluster's spec from the target and when it was written, or nothing where
+// none is stored. It takes no lock, so StoreClusterSpec's build may call it.
+func (a *Appliance) StoredClusterSpec(ctx context.Context, namespace, name string) ([]byte, time.Time, error) {
+	b, err := a.backupSetup()
+	if err != nil {
+		return nil, time.Time{}, err
+	}
+	key := provisioner.ClusterSpecKey(b.target.Prefix, namespace, name)
+	raw, err := readStored(ctx, b.store, key)
+	var stored provisioner.StoredObject
+	if err == nil {
+		stored, err = b.store.Stat(ctx, key)
+	}
+	if errors.Is(err, provisioner.ErrNoObject) {
+		return nil, time.Time{}, nil
+	}
+	if err != nil {
+		return nil, time.Time{}, fmt.Errorf("reading the stored spec of %s/%s: %w", namespace, name, err)
+	}
+	return raw, stored.Modified, nil
 }
 
 func (a *Appliance) specKeyFile() string { return a.etcdBackupFile("spec-recovery.key") }

@@ -5,6 +5,7 @@ import {
   type SetStateAction,
   useId,
   useLayoutEffect,
+  useReducer,
   useRef,
   useState,
   type JSX,
@@ -53,7 +54,7 @@ import {
   type Family,
   type FamilyChoice,
 } from "./network";
-import { unreachable, unreachableProblem, useProxmoxNodes } from "./offline-nodes";
+import { silentNodes, unreachable, unreachableProblem, useProxmoxNodes } from "./offline-nodes";
 import { OIDCProviders, cleanProviders, oidcProblems } from "./OIDCProviders";
 import { certificateBundleProblem, sentence } from "./pem";
 import { nodeFault, nodeNote } from "./Placement";
@@ -1177,6 +1178,40 @@ function SiteCARollNote({ siteCA }: { siteCA: string }): JSX.Element | null {
   return text === "" ? null : <div>{text}</div>;
 }
 
+// ProxyRollNote tells, before a changed proxy is saved, how many clusters replace their nodes for it.
+function ProxyRollNote({ form }: { form: SetupForm }): JSX.Element | null {
+  const [saved] = useReducer(<T,>(first: T) => first, { url: form.proxyURL.trim(), user: form.proxyUser.trim() });
+  const changed =
+    form.proxyURL.trim() !== saved.url ||
+    form.proxyUser.trim() !== saved.user ||
+    form.proxyPassword !== "" ||
+    form.proxyPasswordAction === "remove";
+  const [clusters, setClusters] = useState(0);
+  useEffect(() => {
+    let current = true;
+    async function load(): Promise<void> {
+      try {
+        const roll = await api.siteCARoll("");
+        if (current) {
+          setClusters(roll.proxied ?? 0);
+        }
+      } catch {
+        // Saving says what is wrong.
+      }
+    }
+    if (changed) {
+      void load();
+    }
+    return () => {
+      current = false;
+    };
+  }, [changed]);
+  if (!changed || clusters === 0) {
+    return null;
+  }
+  return <p className="warning">{`Replaces nodes of ${clusters} ${clusters === 1 ? "cluster" : "clusters"}.`}</p>;
+}
+
 // offerProblems are those of what the management cluster offers the clusters it makes.
 function offerProblems(f: SetupForm): SetupProblems {
   const p: SetupProblems = {};
@@ -1656,11 +1691,17 @@ const withoutRanges = (found: SetupFindings | undefined): SetupFindings | undefi
 function FindingsAt({
   review,
   inline,
+  edit = false,
+  onServices,
 }: {
   review: ReturnType<typeof reviewLayout>;
   inline: boolean;
+  edit?: boolean;
+  onServices?: () => void;
 }): JSX.Element | null {
-  return review.inline === inline ? <PreflightFindings findings={review.checks} /> : null;
+  return review.inline === inline ? (
+    <PreflightFindings findings={review.checks} edit={edit} onServices={onServices} />
+  ) : null;
 }
 
 // reviewLayout says where the check's findings show. The stepped setup's review leads with them and
@@ -1806,7 +1847,7 @@ function ManagedSummary({
   const applyWhy = applyBlock?.why;
   const groups = summaryGroups(s, undefined);
   const cut = (useProxmoxNodes() ?? []).filter((n) => s.nodes.includes(n.node) && unreachable(n));
-  const nodeWhy = cut.length === 0 ? undefined : `${cut.map((n) => n.node).join(", ")} not answering`;
+  const nodeWhy = cut.length === 0 ? undefined : silentNodes(cut);
   const againWhy = applyWhy ?? nodeWhy;
   return (
     <section className="panel">
@@ -2538,7 +2579,10 @@ function ProxyPassword({ form, set }: FieldsProps): JSX.Element {
     );
   }
   return (
-    <Field label="Proxy password">
+    <Field
+      label="Proxy password"
+      info="With an outside OIDC issuer or audit webhook on kubeadm or Talos, anyone viewing kube-system pods reads it."
+    >
       {(id) => (
         <div className="secret-state">
           <input
@@ -2766,6 +2810,7 @@ export function SiteFields({
                 )}
               </Field>
               <ProxyPassword form={form} set={set} shown={shown} />
+              <ProxyRollNote form={form} />
               <Field
                 label="Proxy exceptions"
                 hint="Kubehenge adds Proxmox VE, the node network and API servers."
@@ -3267,13 +3312,13 @@ function SetupWizard({
             <h3 ref={stepHeadingRef} tabIndex={-1} className="visually-hidden">
               {step}
             </h3>
-            <FindingsAt review={review} inline />
+            <FindingsAt review={review} inline onServices={() => setStep("Services")} />
             {fields[step]}
           </>
         ) : (
           <ManageSections headingId={headingId} steps={setupSteps} bad={problemsIn} fields={fields} />
         )}
-        <FindingsAt review={review} inline={false} />
+        <FindingsAt review={review} inline={false} edit={manage} />
         <ErrorBox message={error} focus />
         <div className={stepped ? "actions" : "actions actions-sticky"}>
           <CreateHint show={blocked && !manage} id={blockedId} />
@@ -3477,7 +3522,15 @@ export function missingContent(
 
 // PreflightFindings lists what Proxmox VE would refuse or what is likely a mistake, and the pod and
 // service ranges the cluster gets.
-export function PreflightFindings({ findings }: { findings: SetupFindings | undefined }): JSX.Element | null {
+export function PreflightFindings({
+  findings,
+  edit = false,
+  onServices,
+}: {
+  findings: SetupFindings | undefined;
+  edit?: boolean;
+  onServices?: (() => void) | undefined;
+}): JSX.Element | null {
   if (findings === undefined) {
     return null;
   }
@@ -3508,10 +3561,18 @@ export function PreflightFindings({ findings }: { findings: SetupFindings | unde
             {findings.warnings.map((m) => (
               <li key={m}>
                 <Said text={m} />
+                {onServices !== undefined && m.includes("lose every backup") && (
+                  <>
+                    {" "}
+                    <button type="button" className="summary-link" onClick={onServices}>
+                      Services
+                    </button>
+                  </>
+                )}
               </li>
             ))}
           </ul>
-          <p className="muted">Warnings do not stop setup.</p>
+          {!edit && <p className="muted">Warnings do not stop setup.</p>}
         </>
       )}
     </>
@@ -4047,7 +4108,7 @@ function setupFields({
           </fieldset>
         )}
         <Faults
-          label="Nodes not answering"
+          label="Node faults"
           problems={nodes
             .filter((n) => unreachable(n) && more.nodeFaults[n.node] === undefined)
             .map((n) => unreachableProblem(n.node, n.fault ?? ""))}
@@ -4268,19 +4329,8 @@ function setupFields({
     ),
     Services: (
       <>
-        <WizardGroup title="Headlamp">
-          <HeadlampChoice form={form} set={set} />
-          <HeadlampActionsChoice form={form} set={set} />
-        </WizardGroup>
         {!more.manage && (
           <>
-            <WizardGroup title="Identity providers" id="identity-providers">
-              <OIDCProviders
-                initial={form.clusterOIDC}
-                showAll={more.attempted}
-                onChange={(v) => set("clusterOIDC", v)}
-              />
-            </WizardGroup>
             <WizardGroup title="Backup targets" id="backup-targets">
               <BackupTargets
                 initial={form.backupTargets}
@@ -4289,8 +4339,19 @@ function setupFields({
               />
               {more.sameHost && form.backupTargets.length === 0 && <SameHostWarning />}
             </WizardGroup>
+            <WizardGroup title="Identity providers" id="identity-providers">
+              <OIDCProviders
+                initial={form.clusterOIDC}
+                showAll={more.attempted}
+                onChange={(v) => set("clusterOIDC", v)}
+              />
+            </WizardGroup>
           </>
         )}
+        <SetupAdvanced title="Headlamp" note="Sign-in, actions" open={form.headlampSignIn || form.headlampActions}>
+          <HeadlampChoice form={form} set={set} />
+          <HeadlampActionsChoice form={form} set={set} />
+        </SetupAdvanced>
         <SetupAdvanced title="Restore" note="Etcd restore" open={form.etcdRestore}>
           <EtcdRestoreChoice form={form} set={set} onAsk={more.handleAskRestore} />
         </SetupAdvanced>

@@ -7,6 +7,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useEffectEvent,
   useId,
   useLayoutEffect,
   useRef,
@@ -16,7 +17,7 @@ import {
   type RefObject,
 } from "react";
 
-import { ApiError, api, referenceMark } from "./api";
+import { ApiError, httpUnauthorised, api, referenceMark } from "./api";
 import { docsLink } from "./docs";
 import { giveFocusBack } from "./focus";
 import { keepCache } from "./poll-cache";
@@ -264,7 +265,10 @@ export function usePoll<T>(
         setLate(false);
       }
     } catch (err) {
-      if (n > shown.current) {
+      // An ended session is the sign-in dialog's to say: the page behind it stays as it was.
+      if (err instanceof ApiError && err.status === httpUnauthorised) {
+        answered.current = Date.now();
+      } else if (n > shown.current) {
         shown.current = n;
         setError(errorMessage(err));
         setErrorStatus(err instanceof ApiError ? err.status : undefined);
@@ -461,6 +465,8 @@ export interface Problem {
   /** What its silence says, for an item that counts for nothing. */
   silenced?: string | undefined;
   direct?: ReactNode;
+  /** The line is the button alone, where what it stands in already names the fault. */
+  bare?: boolean;
 }
 
 // plain drops the backticks that mark a command in the server's text, for a line that cannot show code.
@@ -474,6 +480,73 @@ const firstSentence = (text: string): string => /^.*?[.!?](?=\s+[A-Z0-9]|$)/su.e
 export const revealed = (el: HTMLElement | null): void => {
   el?.scrollIntoView?.({ block: "nearest" });
 };
+
+/** PassphraseDialog asks for the state passphrase for one action. */
+export function PassphraseDialog({
+  title,
+  hint,
+  action,
+  run,
+  onClose,
+}: {
+  title: string;
+  hint?: string;
+  action: string;
+  run: (passphrase: string) => Promise<void>;
+  onClose: () => void;
+}): JSX.Element {
+  const [passphrase, setPassphrase] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+  const invalid = passphraseShort(passphrase);
+  const submit = async (): Promise<void> => {
+    if (busy || invalid) {
+      return;
+    }
+    setBusy(true);
+    setError(undefined);
+    try {
+      await run(passphrase);
+      onClose();
+    } catch (err) {
+      setError(errorMessage(err));
+      setBusy(false);
+    }
+  };
+  return (
+    <Dialog
+      title={title}
+      onClose={onClose}
+      onSubmit={() => {
+        void submit();
+      }}
+      actions={
+        <>
+          <button type="button" onClick={onClose}>
+            Cancel
+          </button>
+          <button type="submit" className="primary" disabled={busy || invalid}>
+            {action}
+          </button>
+        </>
+      }
+    >
+      {hint !== undefined && <p className="hint">{hint}</p>}
+      <Field label="State passphrase">
+        {(id) => (
+          <input
+            id={id}
+            type="password"
+            autoComplete="current-password"
+            value={passphrase}
+            onChange={(e) => setPassphrase(e.target.value)}
+          />
+        )}
+      </Field>
+      <ErrorBox message={error} />
+    </Dialog>
+  );
+}
 
 /** Copy puts text on the clipboard. */
 export function Copy({
@@ -517,11 +590,19 @@ const faultWords = (p: Problem, fix: boolean): { text: string; name: string | un
     : { text: fix ? `Fix ${p.subject}` : verb, name: undefined };
 };
 
-const faultDetail = (p: Problem): [string, string] => {
+const lineDetail = (p: Problem): [string, string] => {
   const detail = p.detail ?? "";
+  if (p.bare === true) {
+    return ["", detail];
+  }
   const cause = p.direct === undefined ? firstSentence(detail) : detail;
   return [cause, detail.slice(cause.length).trim()];
 };
+
+// FaultName is the line's state, left out where what the line stands in already names the fault.
+function FaultName({ p }: { p: Problem }): JSX.Element | null {
+  return p.bare === true ? null : <Status state={p.silenced === undefined ? p.severity : "idle"} text={p.title} />;
+}
 
 function Fault({ p }: { p: Problem }): JSX.Element {
   const [open, setOpen] = useState(false);
@@ -530,14 +611,16 @@ function Fault({ p }: { p: Problem }): JSX.Element {
   const fix = p.command !== undefined || p.acts === true;
   const steps = hasSteps(p);
   const words = faultWords(p, fix);
-  const [cause, rest] = faultDetail(p);
+  const [cause, rest] = lineDetail(p);
   return (
     <li className={`problem problem-${p.severity}${p.silenced === undefined ? "" : " silenced"}`}>
       <div className="fault-line">
-        <Status state={p.silenced === undefined ? p.severity : "idle"} text={p.title} />
-        {p.silenced !== undefined && <span className="muted">{p.silenced}</span>}
-        {p.scope}
-        {filled(cause) && <span className="fault-cause muted">{open ? <Said text={cause} /> : plain(cause)}</span>}
+        <div className="fault-what">
+          <FaultName p={p} />
+          {p.silenced !== undefined && <span className="muted">{p.silenced}</span>}
+          {p.scope}
+          {filled(cause) && <span className="fault-cause muted">{open ? <Said text={cause} /> : plain(cause)}</span>}
+        </div>
         {filled(p.since) && (
           <span className="fault-since muted" title={dateTime(p.since)}>
             {age(p.since)}
@@ -582,35 +665,17 @@ function Fault({ p }: { p: Problem }): JSX.Element {
 
 /**
  * Faults lists what is wrong, a line each: the state, what, a short cause and a Details button that
- * opens the steps in place. Past the limit the rest wait behind a button.
+ * opens the steps in place.
  */
-export function Faults({
-  problems,
-  limit,
-  label = "Problems",
-}: {
-  problems: Problem[];
-  limit?: number;
-  label?: string;
-}): JSX.Element | null {
-  const [all, setAll] = useState(false);
+export function Faults({ problems, label = "Problems" }: { problems: Problem[]; label?: string }): JSX.Element | null {
   if (problems.length === 0) {
     return null;
   }
-  const shown = all || limit === undefined ? problems : problems.slice(0, limit);
-  const more = problems.length - shown.length;
   return (
     <ul className="problems" aria-label={label}>
-      {shown.map((p) => (
+      {problems.map((p) => (
         <Fault key={p.key} p={p} />
       ))}
-      {more > 0 && (
-        <li className="fault-more">
-          <button type="button" className="fault-button" onClick={() => setAll(true)}>
-            {more} more
-          </button>
-        </li>
-      )}
     </ul>
   );
 }
@@ -880,9 +945,30 @@ export function ErrorBox({
   }
   return (
     <div className="error" role="alert" ref={ref} tabIndex={focus ? -1 : undefined}>
-      <ErrorText message={message} />
+      <CountedError key={message} message={message} />
     </div>
   );
+}
+
+const waitPattern = /in (?<seconds>\d+) s\b/u;
+
+/** waitMillis is how long a refusal asks to wait before the next try. */
+export const waitMillis = (message: string): number =>
+  Number(waitPattern.exec(message)?.groups?.["seconds"] ?? 0) * msPerSecond;
+
+// CountedError is ErrorText that counts down the seconds a refusal asks to wait.
+function CountedError({ message }: { message: string }): JSX.Element {
+  const [passed, setPassed] = useState(0);
+  useEffect(() => {
+    const timer = waitPattern.test(message)
+      ? window.setInterval(() => setPassed((p) => p + 1), msPerSecond)
+      : undefined;
+    return () => window.clearInterval(timer);
+  }, [message]);
+  const counted = message.replace(waitPattern, (_, s: string) =>
+    Number(s) > passed ? `in ${Number(s) - passed} s` : "now",
+  );
+  return <ErrorText message={counted} />;
 }
 
 /**
@@ -1237,8 +1323,36 @@ function InfoToggle({
   target: string;
   onToggle: () => void;
 }): JSX.Element {
+  const toggle = useRef<HTMLButtonElement>(null);
+  const close = useEffectEvent(onToggle);
+  useLayoutEffect(() => {
+    const tip = document.querySelector<HTMLElement>(`[id="${target}"]`);
+    if (!open || tip === null) {
+      return noCleanup;
+    }
+    // Above its toggle where it would cover the buttons under the form. A margin from before would
+    // be measured with it.
+    tip.style.marginBlockStart = "";
+    const under = tip.getBoundingClientRect();
+    const actions = tip.closest(".wizard, dialog")?.querySelector(".actions, .dialog-actions");
+    const limit = actions?.getBoundingClientRect().top ?? window.innerHeight;
+    const above = toggle.current?.getBoundingClientRect().top ?? 0;
+    const lifted = under.bottom > limit && above - tipGap >= under.height;
+    tip.style.marginBlockStart = lifted ? `${above - tipGap - under.bottom}px` : "";
+    // Capture, so that Escape closes the explanation alone and not the dialog or page under it.
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        close();
+      }
+    };
+    document.addEventListener("keydown", onKey, true);
+    return () => document.removeEventListener("keydown", onKey, true);
+  }, [open, target]);
   return (
     <button
+      ref={toggle}
       type="button"
       className="info-toggle"
       aria-label={`About ${about}`}
@@ -1278,6 +1392,7 @@ export function Detail({ children }: { children: ReactNode }): JSX.Element {
   );
 }
 
+const tipGap = 4;
 const rowMenuGap = 4;
 const rowMenuEdge = 16;
 

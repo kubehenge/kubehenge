@@ -86,6 +86,19 @@ type NodeFault struct {
 	Reason string `json:"reason"`
 }
 
+// CertificateFailed says the node's own certificate is why it does not answer.
+func (f NodeFault) CertificateFailed() bool {
+	return strings.Contains(f.Reason, "certificate verify failed")
+}
+
+// Title names the node with what is wrong with it.
+func (f NodeFault) Title() string {
+	if f.CertificateFailed() {
+		return f.Node + " certificate not trusted"
+	}
+	return f.Node + " not answering"
+}
+
 // faultList words faults as `pve2 (HTTP 596: certificate verify failed), pve3 (no answer in time)`.
 func faultList(faults []NodeFault) string {
 	parts := make([]string, len(faults))

@@ -107,7 +107,7 @@ var Actions = []Action{
 		Name: "list_backups", Category: Read, Switch: true, Effect: Reads,
 		Title:       "List backups",
 		Description: "Lists backups, restores and etcd snapshots.",
-		Routes:      []string{"GET /api/clusters/{namespace}/{name}/backups", "GET /api/clusters/{namespace}/{name}/etcd-snapshots", "GET /api/removed-etcd-snapshots/{namespace}", "GET /api/appliance/etcd-backups/snapshots"},
+		Routes:      []string{"GET /api/clusters/{namespace}/{name}/backups", "GET /api/clusters/{namespace}/{name}/backups/{backup}/namespaces", "GET /api/clusters/{namespace}/{name}/etcd-snapshots", "GET /api/removed-etcd-snapshots/{namespace}", "GET /api/appliance/etcd-backups/snapshots"},
 	},
 	{
 		Name: "get_appliance", Category: Read, Switch: true, Effect: Reads,
@@ -176,7 +176,7 @@ var Actions = []Action{
 		Name: "get_kubeconfig", Category: Secrets, Switch: true, Effect: Reads,
 		Title:       "Get credentials",
 		Description: "Gives kubeconfigs and talosconfigs, which allow anything, or the page that downloads a secret file.",
-		Routes:      []string{"GET /api/clusters/{namespace}/{name}/kubeconfig", "GET /api/clusters/{namespace}/{name}/talosconfig", "POST /api/setup/credential", "POST /api/appliance/export", "GET /api/clusters/{namespace}/{name}/etcd-snapshots/{snapshot}"},
+		Routes:      []string{"GET /api/clusters/{namespace}/{name}/kubeconfig", "GET /api/clusters/{namespace}/{name}/talosconfig", "POST /api/setup/credential", "POST /api/appliance/export", "GET /api/clusters/{namespace}/{name}/etcd-snapshots/{snapshot}", "POST /api/appliance/etcd-backups/key"},
 	},
 	{
 		Name: "get_boot_log", Category: Logs, Switch: true, Effect: Reads,
@@ -332,7 +332,7 @@ var Actions = []Action{
 		Name: "change_trusted_settings", Category: Trust, Switch: true, Effect: Changes,
 		Title:       "Change trusted settings",
 		Description: "Changes settings that can run code, weaken a guard or send data elsewhere.",
-		Routes:      []string{patchCluster},
+		Routes:      []string{patchCluster, "POST /api/clusters/{namespace}/{name}/gitops/trust-host-key"},
 	},
 	{
 		Name: "rotate_deploy_key", Category: Trust, Switch: true, Effect: Changes,
@@ -362,7 +362,7 @@ var Actions = []Action{
 		Name: "change_management_cluster", Category: Platform, Switch: true, Effect: Changes,
 		Title:       "Change management cluster",
 		Description: "Sets up or changes the management cluster, takes it over, imports its state or replaces its keys.",
-		Routes:      []string{postSetup, "POST /api/setup/check", "POST /api/setup/time-zone", "POST /api/setup/site-ca-roll", putEtcdBackups, "POST /api/setup/take-over", "POST /api/setup/cancel", "PUT /api/setup/state-passphrase", "POST /api/appliance/spec-key/rotation", "POST /api/appliance/import"},
+		Routes:      []string{postSetup, "POST /api/setup/check", "POST /api/setup/time-zone", "POST /api/setup/site-ca-roll", putEtcdBackups, "POST /api/setup/take-over", "POST /api/setup/reconnect", "POST /api/setup/cancel", "PUT /api/setup/state-passphrase", "POST /api/appliance/spec-key/rotation", "POST /api/appliance/import"},
 	},
 	{
 		Name: "build_template", Category: Platform, Switch: true, Effect: Changes,
@@ -398,7 +398,7 @@ var Actions = []Action{
 		Name: ActionCredential, Category: Trust, Switch: true, Effect: Changes,
 		Title:       "Change a credential",
 		Description: "Stores or removes a credential of a cluster or of the appliance. A person enters it.",
-		Routes:      []string{"PUT /api/credentials/{purpose}", "DELETE /api/credentials/{purpose}", "PUT /api/clusters/{namespace}/{name}/credentials/{purpose}", "DELETE /api/clusters/{namespace}/{name}/credentials/{purpose}"},
+		Routes:      []string{"PUT /api/credentials/{purpose}", "DELETE /api/credentials/{purpose}", "PUT /api/clusters/{namespace}/{name}/credentials/{purpose}", "DELETE /api/clusters/{namespace}/{name}/credentials/{purpose}", "POST /api/clusters/{namespace}/{name}/secrets"},
 	},
 	{
 		Name: "recover_management_cluster", Category: Destroy, Switch: true, Effect: Loses,

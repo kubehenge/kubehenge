@@ -5,14 +5,16 @@ import { describe, expect, it, vi } from "vitest";
 import { AppliancePage } from "./AppliancePage";
 import { fakeServer, type Route } from "./fake-server";
 import { ManagementBackups } from "./ManagementBackups";
-import { ExportBox, FleetBackupWarning } from "./ManagementRecovery";
+import { ExportBox, FleetBackupWarning, SnapshotKey } from "./ManagementRecovery";
 import type { ManagementBackups as Backups } from "./types";
+import { StatePassphrase } from "./ui";
 
 const passphrase = "correct horse battery staple";
 
 const off: Backups = { targets: ["minio", "aws"], keysStored: false };
 
 const on: Backups = {
+  snapshotKey: true,
   settings: {
     target: "minio",
     everyHours: 6,
@@ -194,10 +196,45 @@ describe("management cluster backups", () => {
     expect(screen.getByText("Did not re-seal 2 stored specs. They cannot be opened.")).toBeInTheDocument();
   });
 
+  it("offers a generated export passphrase in view, and the snapshot key as a download", async () => {
+    const calls = fakeServer({
+      "POST /api/appliance/export": { text: "bundle" },
+      "POST /api/appliance/etcd-backups/key": { text: "AGE-SECRET-KEY-PQ-1EXAMPLE\n" },
+    });
+    const saved = vi.fn<(b: Blob) => string>(() => "blob:file");
+    vi.stubGlobal("URL", Object.assign(URL, { createObjectURL: saved, revokeObjectURL: vi.fn<() => void>() }));
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockReturnValue();
+    const user = userEvent.setup({ delay: null });
+    render(
+      <StatePassphrase value={false}>
+        <ExportBox backups={on} onChanged={vi.fn<() => void>()} />
+        <SnapshotKey />
+      </StatePassphrase>,
+    );
+
+    await user.click(screen.getByRole("button", { name: "Download snapshot key" }));
+    await waitFor(() => expect(saved).toHaveBeenCalledOnce());
+
+    await user.click(screen.getByRole("button", { name: "Export…" }));
+    const dialog = within(screen.getByRole("dialog", { name: "Export state" }));
+    const field = dialog.getByRole("textbox", { name: "Export passphrase" });
+    expect(field).toHaveProperty("value", expect.stringMatching(/^(?:[a-z2-9]{4}-){4}[a-z2-9]{4}$/u));
+    expect(dialog.getByRole("button", { name: "Copy" })).toBeEnabled();
+    await user.click(dialog.getByRole("button", { name: "Export" }));
+    await waitFor(() => expect(saved).toHaveBeenCalledTimes(2));
+    expect(calls.map((c) => c.key)).toContain("POST /api/appliance/export");
+    const made = JSON.stringify(calls.find((c) => c.key === "POST /api/appliance/export"));
+    const shown = await dialog.findByText(/^(?:[a-z2-9]{4}-){4}[a-z2-9]{4}$/u);
+    expect(made).toContain(shown.textContent);
+    expect(dialog.getByRole("button", { name: "Copy" })).toBeEnabled();
+    await user.click(dialog.getByText("Close", { selector: "button" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
   it("warns for an install with only the backup volume, and offers its export", async () => {
     fakeServer({
       "GET /api/appliance/etcd-backups": {
-        body: { targets: [], keysStored: false, exportDue: true, volume: { claim: "backups" } },
+        body: { targets: [], keysStored: false, exportDue: true, volume: { claim: "backups" }, snapshotKey: true },
       },
     });
     const { unmount } = render(<FleetBackupWarning />);
@@ -205,6 +242,7 @@ describe("management cluster backups", () => {
     unmount();
     render(<AppliancePage status={{ appliance: true, ready: true, allowed: true }} />);
     await expect(screen.findByRole("heading", { name: "Appliance export" })).resolves.toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "Download snapshot key" })).not.toHaveLength(0);
   });
 
   it("keeps the fleet header quiet while the export is due but no key exists", async () => {

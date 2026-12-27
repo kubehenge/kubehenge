@@ -196,11 +196,12 @@ func TestReadsEndAtTheReadTimeoutAndWritesDoNot(t *testing.T) { //nolint:paralle
 	readRequestTimeout = 100 * time.Millisecond
 	t.Cleanup(func() { readRequestTimeout = was })
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		select {
-		case <-time.After(400 * time.Millisecond):
-		case <-r.Context().Done():
-			return
+		if r.Method == http.MethodGet {
+			<-r.Context().Done()
+			// Returning would answer 200 with no body, which can reach the client as it gives up.
+			panic(http.ErrAbortHandler)
 		}
+		time.Sleep(400 * time.Millisecond)
 		_, _ = w.Write([]byte(`{"data":null}`))
 	}))
 	t.Cleanup(srv.Close)

@@ -287,6 +287,10 @@ describe("health page", () => {
       "href",
       "/clusters/default/web/machines?machine=web-md-0-a",
     );
+    expect(screen.getByRole("heading", { name: "Workloads 1" })).toBeInTheDocument();
+    expect(
+      within(screen.getByRole("list", { name: "Needs attention" })).queryByText(/api-7d9f/u),
+    ).not.toBeInTheDocument();
     const pod = await fault(user, "Pod shop/api-7d9f: CrashLoopBackOff");
     expect(pod.getByText("Read its log for why it keeps exiting.")).toBeInTheDocument();
     expect(screen.getByText("Memory pressure")).toBeInTheDocument();
@@ -422,7 +426,7 @@ describe("health page", () => {
             {
               severity: "warning",
               section: "nodes",
-              what: "Proxmox VE node pve2 clock is off by 1m35s",
+              what: "pve2 clock off",
               message: "The node's clock is ahead of this machine's.",
             },
           ],
@@ -436,7 +440,7 @@ describe("health page", () => {
       "href",
       "/clusters/default/web/machines?machine=web-md-0-a",
     );
-    expect(screen.getByText("Proxmox VE node pve2 clock is off by 1m35s")).toBeInTheDocument();
+    expect(screen.getByText("pve2 clock off")).toBeInTheDocument();
     expect(screen.getByText("The node's clock is ahead of this machine's.")).toBeInTheDocument();
   });
 
@@ -686,6 +690,117 @@ describe("health page", () => {
         .map((c) => c.dataset["label"]),
     );
     expect(labels).toStrictEqual(expect.arrayContaining([["Status", "CPU", "Memory", "Pods", "Kubelet", "Up"]]));
+  });
+
+  it("restores a lost Secret from the spec the condition asks for", async () => {
+    const calls = fakeServer({
+      [healthPath]: {
+        body: {
+          ...degraded,
+          clusterConditions: [
+            {
+              type: "BackupKeysGone",
+              status: "True",
+              reason: "SecretGone",
+              message: "Secret web-backup-keys with the backup keys is gone. Restore it.",
+              since: minutesAgo(5),
+            },
+          ],
+        },
+      },
+      "POST /api/clusters/default/web/secrets": { body: { restored: ["web-backup-keys"], skipped: [] } },
+    });
+    const user = userEvent.setup({ delay: null });
+    render(<HealthView cluster={cluster} />);
+
+    await expect(screen.findByText("1 Secret lost")).resolves.toBeInTheDocument();
+    expect(screen.getByText("web-backup-keys").closest("li")).toHaveTextContent("web-backup-keys: keys to its backups");
+    await user.click(screen.getByRole("button", { name: "Restore Secrets…" }));
+    await user.upload(screen.getByLabelText("Cluster spec"), new File(["kind: Cluster"], "web.yaml"));
+    await user.click(screen.getByRole("button", { name: "Restore" }));
+    await expect(screen.findByText("Restored web-backup-keys")).resolves.toBeInTheDocument();
+    expect(JSON.stringify(calls)).toContain("kind: Cluster");
+  });
+
+  it("offers the spec the appliance stored when it holds every lost Secret", async () => {
+    const spec = "# Secrets: sealed, 1\nkind: Cluster\n---\nkind: Secret\nmetadata:\n  name: web-backup-keys\n";
+    const gone = {
+      type: "BackupKeysGone",
+      status: "True",
+      reason: "SecretGone",
+      message: "Secret web-backup-keys with the backup keys is gone. Restore it.",
+      since: minutesAgo(5),
+    };
+    const calls = fakeServer({
+      [healthPath]: { body: { ...degraded, clusterConditions: [gone] } },
+      "GET /api/clusters/default/web/spec": { text: spec },
+      "POST /api/clusters/default/web/secrets": { body: { restored: ["web-backup-keys"], skipped: [] } },
+    });
+    const user = userEvent.setup({ delay: null });
+    render(<HealthView cluster={cluster} />);
+
+    await user.click(await screen.findByRole("button", { name: "Restore Secrets…" }));
+    await expect(screen.findByText("Stored by this appliance")).resolves.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Restore" }));
+    await expect(screen.findByText("Restored web-backup-keys")).resolves.toBeInTheDocument();
+    expect(JSON.stringify(calls)).toContain("kind: Secret");
+  });
+
+  it("does not call a cluster that lost a Secret available", () => {
+    const lost = {
+      type: "IngressCAGone",
+      status: "True",
+      message: "Secret web.ingress-ca with the CA is gone.",
+      since: minutesAgo(5),
+    };
+    expect(standing({ ...cluster, conditions: [lost] })).toMatchObject({
+      group: "needs",
+      reason: "1 Secret lost",
+      verdict: "Degraded",
+    });
+  });
+
+  it("restores an unreadable key of an earlier cluster's spec with an offline key, after asking", async () => {
+    const message = "Secret web.ingress-ca with the cluster's CA is unreadable";
+    const answer = vi
+      .fn<() => { status?: number; body: unknown }>()
+      .mockReturnValueOnce({ status: 412, body: { error: "an earlier cluster", names: ["web.ingress-ca"] } })
+      .mockReturnValue({
+        body: { restored: [], skipped: ["Secret default/web-ca (the Secret was sealed with another recovery key)"] },
+      });
+    const calls = fakeServer({
+      [healthPath]: {
+        body: {
+          ...degraded,
+          clusterConditions: [
+            { type: "IngressCAGone", status: "True", reason: "SecretUnreadable", message, since: minutesAgo(5) },
+          ],
+        },
+      },
+      "POST /api/clusters/default/web/secrets": answer,
+    });
+    const user = userEvent.setup({ delay: null });
+    render(<HealthView cluster={cluster} />);
+
+    await user.click(await screen.findByRole("button", { name: "Restore Secrets…" }));
+    const made = 'kubehenge.dev/cluster-made: "2026-03-02T10:00:00Z"';
+    await user.upload(screen.getByLabelText("Cluster spec"), new File([made], "web.yaml"));
+    await user.type(screen.getByLabelText("Offline key"), "AGE-SECRET-KEY-TEST");
+    await user.click(screen.getByRole("button", { name: "Restore" }));
+    await expect(
+      screen.findByText(
+        "This file is from an earlier cluster named web, made 2 March 2026. Restoring puts back: web.ingress-ca.",
+      ),
+    ).resolves.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Restore anyway" }));
+
+    await expect(screen.findByText("No Secret restored")).resolves.toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "web-ca is sealed to a key this appliance does not hold. Add the offline key and restore again.",
+      ),
+    ).toBeInTheDocument();
+    expect(JSON.stringify(calls)).toContain("AGE-SECRET-KEY-TEST");
   });
 
   it("gives a cluster with no health checks a warning and keeps the raw conditions behind the support fold", async () => {

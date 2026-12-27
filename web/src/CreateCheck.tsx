@@ -120,24 +120,34 @@ export const sharedKeyLink = (text: string): JSX.Element => (
   </a>
 );
 
-// serverCheck is what the API server made of these very settings. waits says what will not run yet.
-function serverCheck(read: CheckRead | undefined, waits: string | undefined): Check {
+// serverCheck is what the API server made of these very settings.
+function serverCheck(read: CheckRead | undefined): Check {
   if (read === undefined) {
     return { what: "Settings", state: "progress", text: "Checking" };
   }
   if (read.check === undefined) {
     return { what: "Settings", state: "error", text: read.error ?? "Refused" };
   }
-  return waits === undefined
-    ? { what: "Settings", state: "ok", text: "Valid" }
-    : { what: "Settings", state: "warning", text: `Creates now, ${waits} wait for key` };
+  return { what: "Settings", state: "ok", text: "Valid" };
 }
 
-function waitingFor(backups: boolean, snapshots: boolean): string | undefined {
-  if (backups) {
-    return "backups";
+// keyCheck is the one line on what waits for the storage access key.
+function keyCheck(backups: boolean, snapshots: string | undefined, onKey: (() => void) | undefined): Check[] {
+  if (!backups && snapshots === undefined) {
+    return [];
   }
-  return snapshots ? "snapshots" : undefined;
+  return [
+    {
+      what: [backups && "Backups", snapshots !== undefined && "etcd snapshots"].filter(Boolean).join(", "),
+      state: "warning",
+      text: backups ? keyWaitText : (snapshots ?? keyWaitText),
+      fix: (
+        <button type="button" onClick={onKey}>
+          Enter a key
+        </button>
+      ),
+    },
+  ];
 }
 
 /** NotCopied names what a cluster started from another does not get from it. */
@@ -179,36 +189,9 @@ export function CreateChecks({
   onKey?: (() => void) | undefined;
 }): JSX.Element {
   const checks: Check[] = [
-    serverCheck(read, waitingFor(backupsWait === true, snapshotsWait !== undefined)),
+    serverCheck(read),
     ...notCopiedCheck(notCopied),
-    ...(backupsWait === true
-      ? [
-          {
-            what: "Backups",
-            state: "warning" as const,
-            text: keyWaitText,
-            fix: (
-              <button type="button" onClick={onKey}>
-                Enter a key
-              </button>
-            ),
-          },
-        ]
-      : []),
-    ...(snapshotsWait === undefined
-      ? []
-      : [
-          {
-            what: "etcd snapshots",
-            state: "warning" as const,
-            text: snapshotsWait,
-            fix: (
-              <button type="button" onClick={onKey}>
-                Enter a key
-              </button>
-            ),
-          },
-        ]),
+    ...keyCheck(backupsWait === true, snapshotsWait, onKey),
     ...roomCheck("Memory", room.memory, room.freeMemory),
     ...(room.nodeWarning === undefined
       ? []
@@ -253,11 +236,10 @@ function SummaryGroup({
   return (
     <section className="confirm-group">
       <h4>
-        {onStep === undefined ? (
-          step
-        ) : (
+        {step}
+        {onStep !== undefined && (
           <button type="button" className="link" aria-label={`Edit ${step}`} onClick={() => onStep(step)}>
-            {step}
+            Edit
           </button>
         )}
       </h4>

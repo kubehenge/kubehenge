@@ -14,7 +14,7 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
 )
 
-// releasePinView is a release an administrator pinned.
+// releasePinView is a stored pin.
 type releasePinView struct {
 	Version string     `json:"version"`
 	File    string     `json:"file"`
@@ -23,6 +23,8 @@ type releasePinView struct {
 	At      *time.Time `json:"at,omitempty"`
 	// InUse names a cluster that runs the release, which keeps its pin from being removed.
 	InUse string `json:"inUse,omitempty"`
+	// Differs says that this Kubehenge ships other digests for the release, which the stored ones win over.
+	Differs bool `json:"differs,omitempty"`
 }
 
 type releasePinsView struct {
@@ -95,8 +97,12 @@ func (s *Server) listPins(w http.ResponseWriter, r *http.Request, u user) {
 		return
 	}
 	view := releasePinsView{Pins: []releasePinView{}, Checks: s.PinChecks != nil}
+	shipped := provisioner.DefaultReleasePins()
 	for _, rec := range records {
 		v := releasePinView{Version: rec.Version, File: rec.File, Script: rec.Script, By: rec.By}
+		if pin, ok := shipped[rec.Version]; ok {
+			v.Differs = pin.File != rec.File || pin.Script != rec.Script
+		}
 		if !rec.At.IsZero() {
 			v.At = &rec.At
 		}

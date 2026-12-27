@@ -834,8 +834,13 @@ func TestIngressCAKeptOnceMade(t *testing.T) {
 		if err = kube.Get(ctx, key, &corev1.Secret{}); name == "deleted" && !apierrors.IsNotFound(err) {
 			t.Errorf("new CA made over the old: %v", err)
 		}
-		if _, held := state(); !held {
+		stored, held := state()
+		if !held {
 			t.Errorf("%s: the cluster is not held", name)
+		}
+		reason := map[string]string{"deleted": "SecretGone", "unreadable": "SecretUnreadable"}[name]
+		if cond := meta.FindStatusCondition(stored.Status.Conditions, IngressCAGoneCondition); cond == nil || cond.Reason != reason {
+			t.Errorf("%s: condition %+v, want the reason %s", name, cond, reason)
 		}
 		select {
 		case e := <-recorder.Events:

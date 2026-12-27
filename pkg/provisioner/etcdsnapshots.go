@@ -41,6 +41,9 @@ const (
 	// EtcdSnapshotRequestAnnotation asks for a snapshot at once, as an EtcdSnapshotRequest in JSON.
 	// The controller takes it away once it has tried.
 	EtcdSnapshotRequestAnnotation = "kubehenge.dev/etcd-snapshot-requested"
+	// EtcdSnapshotsSinceAnnotation on a Cluster with no snapshot yet is when the controller first saw
+	// snapshots switched on, in RFC 3339.
+	EtcdSnapshotsSinceAnnotation = "kubehenge.dev/etcd-snapshots-since"
 	// EtcdSnapshotCondition on a Cluster says whether its last etcd snapshot was taken.
 	EtcdSnapshotCondition = "EtcdSnapshotSucceeded"
 	// EtcdSnapshotFolder is the folder of a cluster's own in its target that holds its snapshots.
@@ -521,6 +524,9 @@ func (s *EtcdSnapshotter) Reconcile(ctx context.Context, req ctrl.Request) (ctrl
 	if RestoreInProgress(cluster) || !meta.IsStatusConditionTrue(cluster.Status.Conditions, clusterv1.ClusterControlPlaneInitializedCondition) {
 		return ctrl.Result{RequeueAfter: etcdSnapshotWait}, nil
 	}
+	if serr := s.since(ctx, cluster); serr != nil {
+		return ctrl.Result{}, serr
+	}
 	now := s.now()
 	next, err := s.nextSnapshot(cluster, &settings)
 	if err != nil {
@@ -600,14 +606,33 @@ func (s *EtcdSnapshotter) snapshotsWaitForKey(ctx context.Context, cluster *clus
 	})
 }
 
+// since records when snapshots were switched on, which the first one is overdue from.
+func (s *EtcdSnapshotter) since(ctx context.Context, cluster *clusterv1.Cluster) error {
+	if _, ok := cluster.Annotations[EtcdSnapshotsSinceAnnotation]; ok {
+		return nil
+	}
+	if _, taken := LastEtcdSnapshot(cluster); taken {
+		return nil
+	}
+	patch := client.MergeFromWithOptions(cluster.DeepCopy(), client.MergeFromWithOptimisticLock{})
+	metav1.SetMetaDataAnnotation(&cluster.ObjectMeta, EtcdSnapshotsSinceAnnotation, s.now().UTC().Format(time.RFC3339))
+	if err := s.Client.Patch(ctx, cluster, patch); err != nil {
+		return fmt.Errorf("recording when snapshots were switched on: %w", err)
+	}
+	return nil
+}
+
 // off clears what a cluster that no longer snapshots shows of its snapshots: a request nobody will
-// answer, and the condition. The last snapshot stays recorded.
+// answer, when they were switched on, and the condition. The last snapshot stays recorded.
 func (s *EtcdSnapshotter) off(ctx context.Context, cluster *clusterv1.Cluster) error {
-	if _, requested := cluster.Annotations[EtcdSnapshotRequestAnnotation]; requested {
+	_, requested := cluster.Annotations[EtcdSnapshotRequestAnnotation]
+	_, since := cluster.Annotations[EtcdSnapshotsSinceAnnotation]
+	if requested || since {
 		patch := client.MergeFromWithOptions(cluster.DeepCopy(), client.MergeFromWithOptimisticLock{})
 		delete(cluster.Annotations, EtcdSnapshotRequestAnnotation)
+		delete(cluster.Annotations, EtcdSnapshotsSinceAnnotation)
 		if err := s.Client.Patch(ctx, cluster, patch); err != nil {
-			return fmt.Errorf("taking the snapshot request away: %w", err)
+			return fmt.Errorf("taking the snapshot annotations away: %w", err)
 		}
 	}
 	if meta.FindStatusCondition(cluster.Status.Conditions, EtcdSnapshotCondition) == nil {
@@ -654,6 +679,15 @@ func EtcdSnapshotInterval(s *EtcdSnapshots, after time.Time) (time.Duration, err
 	}
 	first := schedule.Next(after)
 	return schedule.Next(first).Sub(first), nil
+}
+
+// SecondEtcdSnapshotRun is the second run of a cluster's schedule after the given time.
+func SecondEtcdSnapshotRun(s *EtcdSnapshots, after time.Time) (time.Time, error) {
+	schedule, err := parseSchedule(etcdSnapshotsVariable, s.Schedule, s.TimeZone)
+	if err != nil {
+		return time.Time{}, err
+	}
+	return schedule.Next(schedule.Next(after)), nil
 }
 
 // jitter is a cluster's own offset within spread, the same every time.
@@ -859,11 +893,11 @@ func (t *ClusterTarget) OpenEtcdSnapshot(ctx context.Context, name string) (io.R
 // DecryptEtcdSnapshot decrypts a snapshot with the age identity of the cluster's backup keys into
 // w, checks etcd's own checksum at its end, and returns the SHA-256 and size of what it wrote.
 func DecryptEtcdSnapshot(r io.Reader, identity string, w io.Writer) (string, int64, error) {
-	id, err := ParseAgeKey(identity)
+	ids, err := age.ParseIdentities(strings.NewReader(identity))
 	if err != nil {
 		return "", 0, errors.New("the identity holds no age secret key (AGE-SECRET-KEY-1... or AGE-SECRET-KEY-PQ-1...)")
 	}
-	plain, err := age.Decrypt(r, id)
+	plain, err := age.Decrypt(r, ids...)
 	if err != nil {
 		return "", 0, fmt.Errorf("decrypting the snapshot: %w", err)
 	}

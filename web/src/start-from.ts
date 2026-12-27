@@ -4,6 +4,7 @@ import {
   newForm,
   nodeCustomisationOf,
   storageClassesVariable,
+  withClass,
   withSiteZone,
   type Form,
   type Machine,
@@ -16,7 +17,7 @@ import { nodesOf } from "./node-settings";
 import { entryOf } from "./NodeTimeouts";
 import { placeOf } from "./Placement";
 import { featuresOf, settingsOf } from "./start-from-features";
-import type { Cluster, Versions } from "./types";
+import type { Cluster, ClusterClass, Versions } from "./types";
 import { flag, quantity, record, text, texts } from "./values";
 
 /** clusterKey names a cluster across namespaces. */
@@ -160,13 +161,14 @@ function machineOf(v: unknown, fallback: Machine): Machine {
 export function fromCluster(
   c: Cluster,
   given: Pick<Form, "name" | "namespace" | "className" | "version"> &
-    Partial<Pick<Form, "newNamespace" | "typedNamespace" | "siteZone">>,
+    Partial<Pick<Form, "newNamespace" | "typedNamespace" | "siteZone">> & { cls?: ClusterClass | undefined },
   inEffect = "UTC",
 ): Form {
   const fresh = newForm();
   const entered = { newNamespace: false, typedNamespace: "", siteZone: fresh.siteZone, ...given };
   const v = c.variables;
-  const base = withSiteZone(fresh, entered.siteZone);
+  const { podSecurity } = withClass(fresh, given.cls, () => false);
+  const base = { ...withSiteZone(fresh, entered.siteZone), podSecurity };
   const lb = loadBalancerOf(v["loadBalancer"]);
   // A cluster that never set the firewall variable has the class's default, which is on.
   const fw = v["firewall"] === undefined ? undefined : firewallOf(v["firewall"]);

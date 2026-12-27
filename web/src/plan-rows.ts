@@ -6,6 +6,7 @@ import { labelText, nodesOf, taintText, type NodeSettings } from "./node-setting
 import { timeoutsText } from "./NodeTimeouts";
 import { memoryText, poolLabel, poolSize } from "./pool-machine";
 import type { Cluster, ClusterClass, Effect, MachineSize, PlannedChange, WorkerPool } from "./types";
+import { siteZone } from "./ui";
 
 const controlPlaneTimeoutsLabel = "Control plane timeouts";
 // The pools are every pool on either side of a change, so that a pool keeps one label on both.
@@ -25,7 +26,7 @@ const settingLabels: Record<string, string[]> = {
   controlPlaneMachine: ["Control-plane size"],
   workerMachine: ["Worker size"],
   workerNodes: ["Worker node settings"],
-  cis: ["CIS hardening"],
+  cis: ["CIS hardening", "Pod security"],
   nodeCustomisation: ["Node customisation"],
   autoscaling: ["Autoscaling"],
   allowedNodes: ["Placement"],
@@ -125,8 +126,8 @@ function settingRows(c: Cluster, cls: ClusterClass | undefined, pools: Pools): S
     { label: "Autoscaling", value: autoscalingText(c, pools) },
     ...timeoutRows(c, cls, pools),
     ...optionRows<string>(c, everything, [
-      ...backupsRows(c, true),
-      ...etcdSnapshotsRows(c, true),
+      ...backupsRows(c, true, siteZone(cls ? [cls] : []).inEffect),
+      ...etcdSnapshotsRows(c, true, siteZone(cls ? [cls] : []).inEffect),
       { label: "Autoscaler", value: autoscalerText(c), group: "Nodes" },
     ]),
   ];

@@ -281,7 +281,7 @@ func (o *controllerOptions) addonFlags(f *pflag.FlagSet) {
 	f.StringVar(&o.releaseMirrorCA, "release-mirror-ca", "", "a PEM file with the authority of a --release-mirror the usual authorities do not sign, which the nodes trust for their download")
 	f.StringVar(&o.siteCAFile, "site-ca", "", "a PEM file with the site CA. Nodes of clusters without their own trustedCAs trust it, and so does an https release mirror without its own authority")
 	f.StringVar(&o.timeZone, "time-zone", provisioner.DefaultTimeZone, "the IANA time zone that schedules without one of their own run in, such as a cluster's etcd snapshots")
-	f.StringVar(&o.egressProxy, "egress-proxy", os.Getenv("HTTPS_PROXY"), "the proxy the add-ons of clusters that set none of their own go through (env HTTPS_PROXY). An address with credentials is not passed on")
+	f.StringVar(&o.egressProxy, "egress-proxy", os.Getenv("HTTPS_PROXY"), "the proxy the add-ons of clusters that set none of their own go through (env HTTPS_PROXY)")
 	f.StringVar(&o.egressNoProxy, "egress-no-proxy", os.Getenv("NO_PROXY"), "the exceptions to --egress-proxy, comma-separated (env NO_PROXY)")
 	f.StringVar(&o.certManagerChart, "cert-manager-chart", "", "cert-manager chart, installed with Rancher, monitoring, logs and certificates, as REPOSITORY/NAME:VERSION@sha256:DIGEST")
 	f.StringVar(&o.rancherChart, "rancher-chart", "", "Rancher chart, for the cluster that installs it, as REPOSITORY/NAME:VERSION@sha256:DIGEST")
@@ -463,20 +463,28 @@ func (o *controllerOptions) newHooks(mgr ctrl.Manager, registrar *provisioner.Re
 		},
 		SysAuditGroup:   o.r.SysAuditGroup,
 		VolumeSnapshots: o.r.VolumeSnapshots,
-		Releases:        o.releaseChecksums(mgr.GetAPIReader()),
+		Releases:        o.releaseChecksums(mgr.GetAPIReader(), mgr.GetClient()),
 		Client:          mgr.GetClient(),
 		Soak:            o.nodeImageSoak,
 		Now:             time.Now,
 		SiteCA:          func() string { return o.r.SiteCA },
+
+		PodSecurityExempt: o.r.Charts.PodSecurityExempt,
 	}
 }
 
 // releaseChecksums reads the release pins and, from the mirror when one is set, the releases. The
 // mirror's authority is its own, else the site CA.
-func (o *controllerOptions) releaseChecksums(reader client.Reader) *provisioner.ReleaseChecksums {
+func (o *controllerOptions) releaseChecksums(reader client.Reader, writer client.Writer) *provisioner.ReleaseChecksums {
+	httpClient, err := releaseClient(o.releaseMirror.WithSiteCA(o.r.SiteCA))
+	if err != nil {
+		// The controller reports an authority it cannot read elsewhere, and runs without it.
+		httpClient = &http.Client{Timeout: pinFetchTimeout}
+	}
 	return &provisioner.ReleaseChecksums{
+		HTTP: httpClient, GitHub: pinsSources.github, Raw: pinsSources.raw,
 		Pins:   provisioner.DefaultReleasePins(),
-		Store:  &provisioner.PinStore{Reader: reader, Namespace: o.r.ClassNamespace},
+		Store:  &provisioner.PinStore{Reader: reader, Writer: writer, Namespace: o.r.ClassNamespace},
 		Mirror: func() provisioner.ReleaseMirror { return o.releaseMirror },
 		SiteCA: func() string { return o.r.SiteCA },
 	}
@@ -990,11 +998,12 @@ func (o *controllerOptions) addUpgrader(mgr manager.Manager, c *proxmox.Client, 
 		Client:         mgr.GetClient(),
 		ClassNamespace: o.r.ClassNamespace,
 		Releases: &provisioner.ChannelServer{
-			HTTP:    &http.Client{Timeout: time.Minute},
-			URLs:    provisioner.DefaultChannelURLs,
-			Proxmox: c,
-			Pins:    provisioner.DefaultReleasePins(),
-			Store:   &provisioner.PinStore{Reader: mgr.GetAPIReader(), Namespace: o.r.ClassNamespace},
+			HTTP:      &http.Client{Timeout: time.Minute},
+			URLs:      provisioner.DefaultChannelURLs,
+			Proxmox:   c,
+			Pins:      provisioner.DefaultReleasePins(),
+			Store:     &provisioner.PinStore{Reader: mgr.GetAPIReader(), Namespace: o.r.ClassNamespace},
+			Checksums: o.releaseChecksums(mgr.GetAPIReader(), nil),
 		},
 		RancherKubernetes: rancherMinors,
 		Interval:          o.upgradeInterval,

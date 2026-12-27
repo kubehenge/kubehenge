@@ -61,9 +61,9 @@ function AddTarget({
           </select>
         )}
       </Field>
-      <button type="button" disabled={reason !== undefined} onClick={() => onAdd(chosen)}>
+      <GateButton reason={reason} onClick={() => onAdd(chosen)}>
         Add target
-      </button>
+      </GateButton>
       {reason !== undefined && <span className="action-reason">{reason}</span>}
     </div>
   );
@@ -144,9 +144,13 @@ export function Notifications(): JSX.Element {
   return (
     <div className="box fields">
       <h3>Notifications</h3>
+      {noTest === "No target set." && (
+        <p>
+          <Status state="warning" text="Off" />
+        </p>
+      )}
       <p className="muted">
-        {noTest === "No target set." ? "Nothing is sent yet. " : ""}Targets are told of a cluster problem lasting 5
-        minutes, a management cluster not answering or a failed run.
+        Targets are told of a cluster problem lasting 5 minutes, a management cluster not answering or a failed run.
       </p>
       {listed("notify-webhook") && (
         <CredentialField

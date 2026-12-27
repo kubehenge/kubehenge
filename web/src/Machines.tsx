@@ -4,7 +4,15 @@ import { BootLogDialog } from "./BootLog";
 import { useClusterHealth } from "./cluster-health";
 import { clusterPath } from "./cluster-paths";
 import { MachineActions, MachineAsk, MachineSilence } from "./MachineMenu";
-import { offlineOf, unreachable, unreachableProblem, useProxmoxNodes, useProxmoxNodesRead } from "./offline-nodes";
+import {
+  offlineOf,
+  silentState,
+  silentWord,
+  unreachable,
+  unreachableProblem,
+  useProxmoxNodes,
+  useProxmoxNodesRead,
+} from "./offline-nodes";
 import { machineStatus, poolLabel } from "./pool-machine";
 import { Link, useQuery } from "./router";
 import type { Cluster, HealthNode, Machine, PveNode } from "./types";
@@ -102,7 +110,7 @@ export function Machines({
   const [rowError, setRowError] = useState<{ what: string; message: string }>();
   const nodeOf = new Map((health.data?.nodes.items ?? []).map((n) => [n.machine ?? n.name, n]));
   const offline = offlineOf(nodes);
-  const silent = new Set((nodes ?? []).filter((n) => unreachable(n)).map((n) => n.node));
+  const silent = new Map((nodes ?? []).filter((n) => unreachable(n)).map((n) => [n.node, silentWord(n.fault)]));
   const machines = c.machines ?? [];
   const unlisted = failed ? "Unknown" : <Skeleton />;
   const autoscaled = new Set(c.workerPools.filter((p) => p.autoscaling !== undefined).map((p) => p.name));
@@ -192,7 +200,7 @@ export function Machines({
                 <MachineStatusCell
                   machine={m}
                   offline={offline.has(m.proxmoxNode ?? "")}
-                  silent={silent.has(m.proxmoxNode ?? "")}
+                  silent={silent.get(m.proxmoxNode ?? "")}
                   node={node}
                 />
                 <td data-label={versionLabel}>{m.version ?? ""}</td>
@@ -320,15 +328,15 @@ function MachineStatusCell({
 }: {
   machine: Machine;
   offline: boolean;
-  /** Its Proxmox VE node is up but does not answer. */
-  silent: boolean;
+  /** Why its Proxmox VE node, though up, does not answer. */
+  silent: string | undefined;
   node: HealthNode | undefined;
 }): JSX.Element {
   const s = machineStatus(m, offline, node);
   return (
     <td data-label="Status" className="nowrap">
       <Status state={s.state} text={s.text} />
-      {silent && <div className="hint">{m.proxmoxNode} not answering</div>}
+      {silent !== undefined && <div className="hint">{`${m.proxmoxNode} ${silent}`}</div>}
       {node?.unschedulable === true && <div className="hint">Cordoned</div>}
       {m.silenced !== undefined && <div className="hint silenced">{silenceText(m.silenced)}</div>}
       {node?.down === true && filled(node.message) && (
@@ -403,7 +411,7 @@ const placeholderTiles = 3;
 function hostState(h: Host): string {
   const roles = countedRoles(h.machines);
   if (h.online === false) {
-    const state = down(h) ? "Offline" : "Not answering";
+    const state = down(h) ? "Offline" : silentState(h.fault);
     return roles === "" ? state : `${state}, ${roles}`;
   }
   return roles === "" ? "Empty" : roles;
@@ -440,24 +448,22 @@ export function Placement({ cluster: c, failed = false }: { cluster: Cluster; fa
       {unread}
       {nodes === undefined && <ReadError read={nodesRead} />}
       {c.machines?.length === 0 && <p className="muted">No machines yet</p>}
-      <Faults
-        label="Nodes not answering"
-        problems={list.filter((h) => filled(h.fault)).map((h) => unreachableProblem(h.name, h.fault ?? ""))}
-      />
       <ul className="hosts" aria-label="Proxmox VE nodes">
         {list.map((h) => {
-          const clock = `Proxmox VE node ${h.name} clock`;
-          const skew = health.data?.attention.find((a) => a.what.startsWith(`${clock} `))?.what;
+          const skewed = health.data?.attention.some((a) => a.what === `${h.name} clock off`) === true;
           return (
             <li
               key={h.name}
-              className={`host${h.machines.length === 0 ? " host-empty" : ""}${down(h) ? " host-offline" : ""}${filled(h.fault) || skew !== undefined ? " host-unreachable" : ""}`}
+              className={`host${h.machines.length === 0 ? " host-empty" : ""}${down(h) ? " host-offline" : ""}${filled(h.fault) || skewed ? " host-unreachable" : ""}`}
             >
               <div className="host-head">
                 <span className="host-name">{h.name === unplaced ? "Hidden node" : h.name}</span>
                 <span className="host-count">{hostState(h)}</span>
               </div>
-              {skew !== undefined && <Status state="warning" text={`Clock${skew.slice(clock.length)}`} />}
+              {skewed && <Status state="warning" text="Clock off" />}
+              {filled(h.fault) && (
+                <Faults label={`${h.name} fault`} problems={[{ ...unreachableProblem(h.name, h.fault), bare: true }]} />
+              )}
               {h.machines.length > 0 && (
                 <ul className="host-machines">
                   {h.machines.map((m) => {

@@ -297,6 +297,22 @@ function Step({
 }
 
 describe("the add-ons step", () => {
+  it("says which add-on installs cert-manager along", () => {
+    const cls = classOf("rke2", targets, ["certificates", "monitoring"]);
+    render(<Step cls={cls} first={{ monitoring: true }} />);
+    expect(screen.getByText("Needed by monitoring")).toBeInTheDocument();
+  });
+
+  it("points the snapshots at the key the backups ask for", () => {
+    render(
+      <Step
+        cls={rke2}
+        first={{ backups: true, noSharedKey: true, etcdFields: { ...filledForm(rke2).etcdFields, upload: true } }}
+      />,
+    );
+    expect(screen.getByText("Uses the key above")).toBeInTheDocument();
+  });
+
   it("moves the snapshots to the backup volume and back where the class offers a bucket", async () => {
     const user = userEvent.setup({ delay: null });
     render(<Step cls={kubeadm} first={{ noSharedKey: true }} />);

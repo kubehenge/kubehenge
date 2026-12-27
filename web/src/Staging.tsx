@@ -241,10 +241,19 @@ export function StagedBar({ cluster: c }: { cluster: Cluster }): JSX.Element | n
   return dock === null ? bar : createPortal(bar, dock);
 }
 
-/** planWarnings leaves out the server's word on memory where the Memory check already says it. */
+/** planWarnings leaves out the server's word on memory and pods where a check already says it. */
 function planWarnings(warnings: string[], checks: Check[]): string[] {
-  const said = checks.some((ch) => ch.what === "Memory" && ch.state === "error");
-  return said ? warnings.filter((w) => !w.startsWith("These machines need")) : warnings;
+  const said: string[] = [];
+  if (checks.some((ch) => ch.what === "Memory" && ch.state === "error")) {
+    said.push("These machines need");
+  }
+  if (checks.some((ch) => ch.what === "Pods" && ch.text.endsWith("would be refused"))) {
+    said.push("Pods: ");
+  }
+  if (checks.some((ch) => ch.what === "Pods")) {
+    said.push("Running pods were not checked");
+  }
+  return warnings.filter((w) => !said.some((start) => w.startsWith(start)));
 }
 
 function PlanDialog({
@@ -280,7 +289,11 @@ function PlanDialog({
   }
   const { plan } = staged;
   const rows = shownChanges(plan.changes);
-  const answers = checks.map((ch) => `${ch.what}: ${ch.state} ${ch.text}`).join("\n");
+  // A line that asks nothing unticks nothing: one that only informs, and a backup's age, which moves on by itself.
+  const answers = checks
+    .filter((ch) => ch.what !== "Backup" && ch.informs !== true)
+    .map((ch) => `${ch.what}: ${ch.state} ${ch.text}`)
+    .join("\n");
   const accepted = acceptedFor === answers;
   // Applying is the confirmation of the change itself. A tick is for a problem a check found.
   const risky = needsAccepting(checks);
@@ -320,14 +333,6 @@ function PlanDialog({
           <button type="button" onClick={onClose}>
             Keep in plan
           </button>
-          <Accept
-            checks={checks}
-            required={risky}
-            accepted={accepted}
-            onChange={(yes) => {
-              setAcceptedFor(yes ? answers : undefined);
-            }}
-          />
           <button type="submit" className="primary" disabled={busy || stopped}>
             Apply
           </button>
@@ -384,6 +389,15 @@ function PlanDialog({
         </p>
       ))}
       <ChecksList checks={checks} healthPath={clusterPath(c.namespace, c.name, "health")} label="Before applying" />
+      <Accept
+        checks={checks}
+        verb={staged.req.version === undefined ? "Apply" : "Upgrade"}
+        required={risky}
+        accepted={accepted}
+        onChange={(yes) => {
+          setAcceptedFor(yes ? answers : undefined);
+        }}
+      />
       <ErrorBox message={error} />
     </Dialog>
   );

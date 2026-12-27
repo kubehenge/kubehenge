@@ -9,6 +9,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -153,6 +154,13 @@ func TestExportAndImportOverTheInterface(t *testing.T) {
 	expect(t, admin.do("POST", "/api/appliance/export", body(statePassphrase, "short")), http.StatusUnprocessableEntity)
 	rec := admin.do("POST", "/api/appliance/export", body(statePassphrase, exportSecret))
 	expect(t, rec, http.StatusOK)
+	snapshotKey := func(state string) *httptest.ResponseRecorder {
+		return admin.do("POST", "/api/appliance/etcd-backups/key", `{"passphrase":"`+state+`"}`)
+	}
+	expect(t, snapshotKey("a wrong passphrase, long enough"), http.StatusForbidden)
+	if got := snapshotKey(statePassphrase); got.Code != http.StatusOK || !strings.HasPrefix(got.Body.String(), "AGE-SECRET-KEY-") {
+		t.Fatalf("the snapshot key: %d", got.Code)
+	}
 	bundle := rec.Body.Bytes()
 	if strings.Contains(string(bundle), "AKID") {
 		t.Fatal("the export holds the access key in the clear")

@@ -1363,8 +1363,8 @@
               "description": "The Pod Security Standard the cluster's pods are held to, by Kubernetes' Pod Security Admission, by Kyverno, or by both. The namespaces of the components that need the host (kube-system, Calico's, node-exporter's, Alloy's node collectors', Velero's, Istio's node agents', MetalLB's, Rancher's and its agents') are exempt from Pod Security Admission in every cluster, and from Kyverno where the cluster runs them.",
               "properties": {
                 "admission": {
-                  "default": "baseline",
-                  "description": "The level Pod Security Admission enforces in every namespace that labels none of its own. Pods short of restricted are warned about and audited at every level. Changing it replaces the control-plane machines.",
+                  "default": "privileged",
+                  "description": "The level Pod Security Admission enforces in every namespace that labels none of its own, and warns about. privileged allows every pod, baseline refuses privileged and host-access pods, restricted also root. Pods short of restricted are audited at every level. Changing it replaces the control-plane machines.",
                   "enum": [
                     "privileged",
                     "baseline",
@@ -1954,7 +1954,7 @@
                   "type": "string"
                 },
                 "knownHosts": {
-                  "description": "The SSH host keys of the repository's server, as known_hosts lines (ssh-keygen -F or the forge's published keys), at least one for its host. Required for a repository reached over ssh://, but Flux's with credentials from a Secret of your own, which carries them: Kubehenge never reads them from the network.",
+                  "description": "The SSH host keys of the repository's server, as known_hosts lines (ssh-keygen -F or the forge's published keys), at least one for its host. Empty, the controller reads them on first use and holds to them. Unused for Flux with credentials from a Secret of your own, which carries them.",
                   "maxLength": 16384,
                   "type": "string"
                 },
@@ -2065,10 +2065,6 @@
                 {
                   "message": "A deploy key reads the repository over ssh://.",
                   "rule": "!has(self.repository) || !has(self.auth) || self.auth != 'deployKey' || self.repository.url.startsWith('ssh://')"
-                },
-                {
-                  "message": "A repository reached over ssh:// needs its host's keys in knownHosts.",
-                  "rule": "!self.enabled || !has(self.repository) || !self.repository.url.startsWith('ssh://') || (has(self.knownHosts) \u0026\u0026 size(self.knownHosts) \u003e 0) || (has(self.auth) \u0026\u0026 self.auth == 'existingSecret' \u0026\u0026 has(self.engine) \u0026\u0026 self.engine == 'flux')"
                 },
                 {
                   "message": "Without a key, the repository is read over https://.",
@@ -2186,7 +2182,7 @@
           "required": false,
           "schema": {
             "openAPIV3Schema": {
-              "description": "The proxy that the add-ons which reach beyond the cluster go through: cert-manager, Velero, Argo CD, Flux, Headlamp and Rancher. The nodes go through it too: the container runtime, the distribution's installer and its service. Unset, the add-ons and the nodes take the management side's proxy, if it has one without credentials in its address, with its exceptions, and the nodes trust its authority. The cluster's pod, service and node networks, its API address, .svc and .cluster.local always bypass it.",
+              "description": "The proxy that the add-ons which reach beyond the cluster go through: cert-manager, Velero, Argo CD, Flux, Headlamp and Rancher. The nodes go through it too: the container runtime, the distribution's installer and its service. Unset, the add-ons and the nodes take the management side's proxy, if it has one, with its exceptions, and the nodes trust its authority. The cluster's pod, service and node networks, its API address, .svc and .cluster.local always bypass it.",
               "properties": {
                 "disabled": {
                   "description": "Go direct, whatever the management side uses.",
@@ -2210,7 +2206,7 @@
                   "type": "array"
                 },
                 "url": {
-                  "description": "The proxy's address, as http://host:port, without credentials, since add-on settings and node files are plain text. It serves http:// addresses, and https:// ones unless httpsUrl says otherwise.",
+                  "description": "The proxy's address, as http://host:port, without credentials, since the Cluster shows it in plain text. It serves http:// addresses, and https:// ones unless httpsUrl says otherwise.",
                   "maxLength": 2048,
                   "pattern": "^https?://([A-Za-z0-9]([-A-Za-z0-9.]*[A-Za-z0-9])?|\\[[0-9A-Fa-f:]+\\])(:[0-9]{1,5})?/?$",
                   "type": "string"
@@ -4408,8 +4404,8 @@
               "description": "The Pod Security Standard the cluster's pods are held to, by Kubernetes' Pod Security Admission, by Kyverno, or by both. The namespaces of the components that need the host (kube-system, Calico's, node-exporter's, Alloy's node collectors', Velero's, Istio's node agents', MetalLB's, Rancher's and its agents') are exempt from Pod Security Admission in every cluster, and from Kyverno where the cluster runs them.",
               "properties": {
                 "admission": {
-                  "default": "baseline",
-                  "description": "The level Pod Security Admission enforces in every namespace that labels none of its own. Pods short of restricted are warned about and audited at every level. Changing it replaces the control-plane machines.",
+                  "default": "privileged",
+                  "description": "The level Pod Security Admission enforces in every namespace that labels none of its own, and warns about. privileged allows every pod, baseline refuses privileged and host-access pods, restricted also root. Pods short of restricted are audited at every level. Changing it replaces the control-plane machines.",
                   "enum": [
                     "privileged",
                     "baseline",
@@ -4999,7 +4995,7 @@
                   "type": "string"
                 },
                 "knownHosts": {
-                  "description": "The SSH host keys of the repository's server, as known_hosts lines (ssh-keygen -F or the forge's published keys), at least one for its host. Required for a repository reached over ssh://, but Flux's with credentials from a Secret of your own, which carries them: Kubehenge never reads them from the network.",
+                  "description": "The SSH host keys of the repository's server, as known_hosts lines (ssh-keygen -F or the forge's published keys), at least one for its host. Empty, the controller reads them on first use and holds to them. Unused for Flux with credentials from a Secret of your own, which carries them.",
                   "maxLength": 16384,
                   "type": "string"
                 },
@@ -5110,10 +5106,6 @@
                 {
                   "message": "A deploy key reads the repository over ssh://.",
                   "rule": "!has(self.repository) || !has(self.auth) || self.auth != 'deployKey' || self.repository.url.startsWith('ssh://')"
-                },
-                {
-                  "message": "A repository reached over ssh:// needs its host's keys in knownHosts.",
-                  "rule": "!self.enabled || !has(self.repository) || !self.repository.url.startsWith('ssh://') || (has(self.knownHosts) \u0026\u0026 size(self.knownHosts) \u003e 0) || (has(self.auth) \u0026\u0026 self.auth == 'existingSecret' \u0026\u0026 has(self.engine) \u0026\u0026 self.engine == 'flux')"
                 },
                 {
                   "message": "Without a key, the repository is read over https://.",
@@ -5231,7 +5223,7 @@
           "required": false,
           "schema": {
             "openAPIV3Schema": {
-              "description": "The proxy that the add-ons which reach beyond the cluster go through: cert-manager, Velero, Argo CD, Flux, Headlamp and Rancher. The nodes go through it too: the container runtime, the distribution's installer and its service. Unset, the add-ons and the nodes take the management side's proxy, if it has one without credentials in its address, with its exceptions, and the nodes trust its authority. The cluster's pod, service and node networks, its API address, .svc and .cluster.local always bypass it.",
+              "description": "The proxy that the add-ons which reach beyond the cluster go through: cert-manager, Velero, Argo CD, Flux, Headlamp and Rancher. The nodes go through it too: the container runtime, the distribution's installer and its service. Unset, the add-ons and the nodes take the management side's proxy, if it has one, with its exceptions, and the nodes trust its authority. The cluster's pod, service and node networks, its API address, .svc and .cluster.local always bypass it.",
               "properties": {
                 "disabled": {
                   "description": "Go direct, whatever the management side uses.",
@@ -5255,7 +5247,7 @@
                   "type": "array"
                 },
                 "url": {
-                  "description": "The proxy's address, as http://host:port, without credentials, since add-on settings and node files are plain text. It serves http:// addresses, and https:// ones unless httpsUrl says otherwise.",
+                  "description": "The proxy's address, as http://host:port, without credentials, since the Cluster shows it in plain text. It serves http:// addresses, and https:// ones unless httpsUrl says otherwise.",
                   "maxLength": 2048,
                   "pattern": "^https?://([A-Za-z0-9]([-A-Za-z0-9.]*[A-Za-z0-9])?|\\[[0-9A-Fa-f:]+\\])(:[0-9]{1,5})?/?$",
                   "type": "string"
@@ -7462,8 +7454,8 @@
               "description": "The Pod Security Standard the cluster's pods are held to, by Kubernetes' Pod Security Admission, by Kyverno, or by both. The namespaces of the components that need the host (kube-system, Calico's, node-exporter's, Alloy's node collectors', Velero's, Istio's node agents', MetalLB's, Rancher's and its agents') are exempt from Pod Security Admission in every cluster, and from Kyverno where the cluster runs them.",
               "properties": {
                 "admission": {
-                  "default": "baseline",
-                  "description": "The level Pod Security Admission enforces in every namespace that labels none of its own. Pods short of restricted are warned about and audited at every level. Changing it replaces the control-plane machines.",
+                  "default": "privileged",
+                  "description": "The level Pod Security Admission enforces in every namespace that labels none of its own, and warns about. privileged allows every pod, baseline refuses privileged and host-access pods, restricted also root. Pods short of restricted are audited at every level. Changing it replaces the control-plane machines.",
                   "enum": [
                     "privileged",
                     "baseline",
@@ -8053,7 +8045,7 @@
                   "type": "string"
                 },
                 "knownHosts": {
-                  "description": "The SSH host keys of the repository's server, as known_hosts lines (ssh-keygen -F or the forge's published keys), at least one for its host. Required for a repository reached over ssh://, but Flux's with credentials from a Secret of your own, which carries them: Kubehenge never reads them from the network.",
+                  "description": "The SSH host keys of the repository's server, as known_hosts lines (ssh-keygen -F or the forge's published keys), at least one for its host. Empty, the controller reads them on first use and holds to them. Unused for Flux with credentials from a Secret of your own, which carries them.",
                   "maxLength": 16384,
                   "type": "string"
                 },
@@ -8164,10 +8156,6 @@
                 {
                   "message": "A deploy key reads the repository over ssh://.",
                   "rule": "!has(self.repository) || !has(self.auth) || self.auth != 'deployKey' || self.repository.url.startsWith('ssh://')"
-                },
-                {
-                  "message": "A repository reached over ssh:// needs its host's keys in knownHosts.",
-                  "rule": "!self.enabled || !has(self.repository) || !self.repository.url.startsWith('ssh://') || (has(self.knownHosts) \u0026\u0026 size(self.knownHosts) \u003e 0) || (has(self.auth) \u0026\u0026 self.auth == 'existingSecret' \u0026\u0026 has(self.engine) \u0026\u0026 self.engine == 'flux')"
                 },
                 {
                   "message": "Without a key, the repository is read over https://.",
@@ -8285,7 +8273,7 @@
           "required": false,
           "schema": {
             "openAPIV3Schema": {
-              "description": "The proxy that the add-ons which reach beyond the cluster go through: cert-manager, Velero, Argo CD, Flux, Headlamp and Rancher. The nodes go through it too: the container runtime, the distribution's installer and its service. Unset, the add-ons and the nodes take the management side's proxy, if it has one without credentials in its address, with its exceptions, and the nodes trust its authority. The cluster's pod, service and node networks, its API address, .svc and .cluster.local always bypass it.",
+              "description": "The proxy that the add-ons which reach beyond the cluster go through: cert-manager, Velero, Argo CD, Flux, Headlamp and Rancher. The nodes go through it too: the container runtime, the distribution's installer and its service. Unset, the add-ons and the nodes take the management side's proxy, if it has one, with its exceptions, and the nodes trust its authority. The cluster's pod, service and node networks, its API address, .svc and .cluster.local always bypass it.",
               "properties": {
                 "disabled": {
                   "description": "Go direct, whatever the management side uses.",
@@ -8309,7 +8297,7 @@
                   "type": "array"
                 },
                 "url": {
-                  "description": "The proxy's address, as http://host:port, without credentials, since add-on settings and node files are plain text. It serves http:// addresses, and https:// ones unless httpsUrl says otherwise.",
+                  "description": "The proxy's address, as http://host:port, without credentials, since the Cluster shows it in plain text. It serves http:// addresses, and https:// ones unless httpsUrl says otherwise.",
                   "maxLength": 2048,
                   "pattern": "^https?://([A-Za-z0-9]([-A-Za-z0-9.]*[A-Za-z0-9])?|\\[[0-9A-Fa-f:]+\\])(:[0-9]{1,5})?/?$",
                   "type": "string"
@@ -10471,8 +10459,8 @@
               "description": "The Pod Security Standard the cluster's pods are held to, by Kubernetes' Pod Security Admission, by Kyverno, or by both. The namespaces of the components that need the host (kube-system, Calico's, node-exporter's, Alloy's node collectors', Velero's, Istio's node agents', MetalLB's, Rancher's and its agents') are exempt from Pod Security Admission in every cluster, and from Kyverno where the cluster runs them.",
               "properties": {
                 "admission": {
-                  "default": "baseline",
-                  "description": "The level Pod Security Admission enforces in every namespace that labels none of its own. Pods short of restricted are warned about and audited at every level. Changing it replaces the control-plane machines.",
+                  "default": "privileged",
+                  "description": "The level Pod Security Admission enforces in every namespace that labels none of its own, and warns about. privileged allows every pod, baseline refuses privileged and host-access pods, restricted also root. Pods short of restricted are audited at every level. Changing it replaces the control-plane machines.",
                   "enum": [
                     "privileged",
                     "baseline",
@@ -11062,7 +11050,7 @@
                   "type": "string"
                 },
                 "knownHosts": {
-                  "description": "The SSH host keys of the repository's server, as known_hosts lines (ssh-keygen -F or the forge's published keys), at least one for its host. Required for a repository reached over ssh://, but Flux's with credentials from a Secret of your own, which carries them: Kubehenge never reads them from the network.",
+                  "description": "The SSH host keys of the repository's server, as known_hosts lines (ssh-keygen -F or the forge's published keys), at least one for its host. Empty, the controller reads them on first use and holds to them. Unused for Flux with credentials from a Secret of your own, which carries them.",
                   "maxLength": 16384,
                   "type": "string"
                 },
@@ -11173,10 +11161,6 @@
                 {
                   "message": "A deploy key reads the repository over ssh://.",
                   "rule": "!has(self.repository) || !has(self.auth) || self.auth != 'deployKey' || self.repository.url.startsWith('ssh://')"
-                },
-                {
-                  "message": "A repository reached over ssh:// needs its host's keys in knownHosts.",
-                  "rule": "!self.enabled || !has(self.repository) || !self.repository.url.startsWith('ssh://') || (has(self.knownHosts) \u0026\u0026 size(self.knownHosts) \u003e 0) || (has(self.auth) \u0026\u0026 self.auth == 'existingSecret' \u0026\u0026 has(self.engine) \u0026\u0026 self.engine == 'flux')"
                 },
                 {
                   "message": "Without a key, the repository is read over https://.",
@@ -11294,7 +11278,7 @@
           "required": false,
           "schema": {
             "openAPIV3Schema": {
-              "description": "The proxy that the add-ons which reach beyond the cluster go through: cert-manager, Velero, Argo CD, Flux, Headlamp and Rancher. The nodes go through it too: the container runtime, the distribution's installer and its service. Unset, the add-ons and the nodes take the management side's proxy, if it has one without credentials in its address, with its exceptions, and the nodes trust its authority. The cluster's pod, service and node networks, its API address, .svc and .cluster.local always bypass it.",
+              "description": "The proxy that the add-ons which reach beyond the cluster go through: cert-manager, Velero, Argo CD, Flux, Headlamp and Rancher. The nodes go through it too: the container runtime, the distribution's installer and its service. Unset, the add-ons and the nodes take the management side's proxy, if it has one, with its exceptions, and the nodes trust its authority. The cluster's pod, service and node networks, its API address, .svc and .cluster.local always bypass it.",
               "properties": {
                 "disabled": {
                   "description": "Go direct, whatever the management side uses.",
@@ -11318,7 +11302,7 @@
                   "type": "array"
                 },
                 "url": {
-                  "description": "The proxy's address, as http://host:port, without credentials, since add-on settings and node files are plain text. It serves http:// addresses, and https:// ones unless httpsUrl says otherwise.",
+                  "description": "The proxy's address, as http://host:port, without credentials, since the Cluster shows it in plain text. It serves http:// addresses, and https:// ones unless httpsUrl says otherwise.",
                   "maxLength": 2048,
                   "pattern": "^https?://([A-Za-z0-9]([-A-Za-z0-9.]*[A-Za-z0-9])?|\\[[0-9A-Fa-f:]+\\])(:[0-9]{1,5})?/?$",
                   "type": "string"

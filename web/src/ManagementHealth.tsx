@@ -5,9 +5,9 @@ import { api } from "./api";
 import { caFix, withoutGrant, withoutInstall } from "./fault-steps";
 import { useFleet } from "./fleet";
 import { FleetBackupWarning } from "./ManagementRecovery";
-import { unreachableProblem, useProxmoxNodes } from "./offline-nodes";
+import { silentNodes, silentState, unreachableProblem } from "./offline-nodes";
 import { Link } from "./router";
-import type { BackupSummary, Cluster, ManagementHealth, PveNode, RebootAnswer, RebootReadiness } from "./types";
+import type { BackupSummary, Cluster, ManagementHealth, RebootAnswer, RebootReadiness } from "./types";
 import {
   dateTime,
   Faults,
@@ -46,8 +46,12 @@ export function healthVerdict(h: ManagementHealth): {
   state: "ok" | "warning" | "error";
   text: string;
 } {
-  return { state: verdictStates[h.verdict], text: h.verdict };
+  // A fault as bad as an outage colours the word as one.
+  const worst = h.verdict !== "Healthy" && problemsOf(h, undefined).some((p) => p.severity === "error");
+  return { state: worst ? "error" : verdictStates[h.verdict], text: h.verdict };
 }
+
+const applyAgain = "Or apply the management cluster again.";
 
 // tokenFix is the cure for each way a token fails. Only a refused token is made again. A privilege is
 // granted in Proxmox VE, and the CA comes from any of its nodes.
@@ -57,8 +61,7 @@ const tokenFix: Record<string, Pick<Problem, "remedy" | "command" | "acts">> = {
     acts: true,
   },
   Privileges: {
-    remedy:
-      "In Proxmox VE, grant the token's user the privilege under Datacenter, Permissions. Or apply the management cluster again.",
+    remedy: "In Proxmox VE, grant the token's user the privilege under Datacenter, Permissions.",
     acts: true,
   },
   Unreachable: {
@@ -74,12 +77,32 @@ const tokenSubject: Record<string, string> = {
   Unreachable: "access",
 };
 
+// privilegeRemedy leaves out what the server's message already says, and the offer to apply again
+// while that cannot start.
+function privilegeRemedy(message: string, applyOff: boolean): string | undefined {
+  const named = /Grant role /u.test(message) ? undefined : tokenFix["Privileges"]?.remedy;
+  const words = [named, applyOff ? undefined : applyAgain].filter((w) => w !== undefined);
+  return words.length === 0 ? undefined : words.join(" ");
+}
+
+type ProxmoxToken = NonNullable<NonNullable<ManagementHealth["proxmox"]>["tokens"]>[number];
+
+// tokenProblem is what is wrong with one token, with the cure for that way of failing.
+function tokenProblem(t: ProxmoxToken, applyOff: boolean): Problem {
+  return {
+    key: `token/${t.name}`,
+    severity: "error",
+    title: t.title,
+    subject: tokenSubject[t.problem] ?? "token",
+    detail: t.message === undefined ? undefined : withoutGrant(withoutInstall(t.message)),
+    ...tokenFix[t.problem],
+    ...(t.problem === "Certificate" ? caFix() : {}),
+    ...(t.problem === "Privileges" ? { remedy: privilegeRemedy(t.message ?? "", applyOff) } : {}),
+  };
+}
+
 // proxmoxProblems are what is wrong with the controller's access to Proxmox VE.
-function proxmoxProblems(
-  h: ManagementHealth,
-  clusters: readonly Cluster[] | undefined,
-  online: string | undefined,
-): Problem[] {
+function proxmoxProblems(h: ManagementHealth, clusters: readonly Cluster[] | undefined, applyOff: boolean): Problem[] {
   const found: Problem[] = [];
   const p = h.proxmox;
   if (p !== undefined && !p.ok) {
@@ -102,17 +125,8 @@ function proxmoxProblems(
   for (const n of p?.unreachable ?? []) {
     found.push(unreachableProblem(n.node, n.reason, clusters));
   }
-  for (const t of p?.tokens ?? []) {
-    found.push({
-      key: `token/${t.name}`,
-      severity: "error",
-      title: t.problem,
-      subject: tokenSubject[t.problem] ?? "token",
-      detail: t.message === undefined ? undefined : withoutGrant(withoutInstall(t.message)),
-      ...tokenFix[t.problem],
-      ...(t.problem === "Certificate" ? caFix(online) : {}),
-    });
-  }
+  const cut = (p?.unreachable ?? []).length > 0;
+  found.push(...(p?.tokens ?? []).map((t) => tokenProblem(t, applyOff || cut)));
   if (filled(p?.blind)) {
     found.push({
       key: "blind",
@@ -175,13 +189,8 @@ function clusterProblems(h: ManagementHealth): Problem[] {
 }
 
 // problemsOf lists what is wrong, the worst first.
-function problemsOf(
-  h: ManagementHealth,
-  clusters: readonly Cluster[] | undefined,
-  nodes: readonly PveNode[] | undefined,
-): Problem[] {
-  const online = nodes?.find((n) => n.online)?.node;
-  const found = [...clusterProblems(h), ...proxmoxProblems(h, clusters, online)];
+function problemsOf(h: ManagementHealth, clusters: readonly Cluster[] | undefined, applyOff = false): Problem[] {
+  const found = [...clusterProblems(h), ...proxmoxProblems(h, clusters, applyOff)];
   if (filled(h.backups?.error)) {
     found.push({
       key: "backups",
@@ -252,33 +261,44 @@ export function ManagementMark({
   );
 }
 
-const shownFaults = 3;
+export function ManagementLink(): JSX.Element {
+  return <Link to={adminPath("management")}>Management cluster</Link>;
+}
 
 /** FleetFaults lists what is wrong with the management cluster above the fleet, where it blocks every cluster. */
 export function FleetFaults(): JSX.Element | null {
-  const clusters = useFleet()?.clusters;
-  const nodes = useProxmoxNodes();
   const { data: h } = usePoll(api.managementHealth, pollIdle, managementKept);
   if (!h) {
     return null;
   }
-  const found: Problem[] = h.answers
-    ? problemsOf(h, clusters, nodes)
-    : [
-        {
-          key: "answers",
-          severity: "error",
-          title: "Management cluster not answering",
-          detail: h.error,
-          remedy: "Start its VMs in Proxmox VE. If they cannot come back, restore or recreate it under Backups.",
-        },
-      ];
-  if (found.length === 0) {
-    return null;
+  if (h.answers) {
+    const found = problemsOf(h, undefined);
+    if (found.length === 0) {
+      return null;
+    }
+    return (
+      <p className="fleet-faults">
+        <Status
+          state={found.some((p) => p.severity === "error") ? "error" : "warning"}
+          text={found.length > 1 ? `${found[0]?.title} and ${found.length - 1} more` : (found[0]?.title ?? "")}
+        />{" "}
+        <ManagementLink />
+      </p>
+    );
   }
   return (
     <div className="fleet-faults">
-      <Faults problems={found} limit={shownFaults} />
+      <Faults
+        problems={[
+          {
+            key: "answers",
+            severity: "error",
+            title: "Management cluster not answering",
+            detail: h.error,
+            remedy: "Start its VMs in Proxmox VE. If they cannot come back, restore or recreate it under Backups.",
+          },
+        ]}
+      />
     </div>
   );
 }
@@ -292,16 +312,23 @@ const rebootWord = (n: RebootAnswer): string => {
 };
 
 // A node's reason is its own blocker, unless it already shows once under the list.
-const rebootReason = (n: RebootAnswer, shared: string | undefined): string => {
+const rebootReason = (n: RebootAnswer, shared: string | undefined, fault: string | undefined): string => {
   if (n.unknown === true) {
-    return "Not answering";
+    return silentState(fault);
   }
   return filled(n.blocker) && n.blocker !== shared ? n.blocker : "";
 };
 
 // RebootReady answers, for each Proxmox VE node, whether it may be rebooted now. The controller's
 // own record can be late, which the answer then says once for every node.
-function RebootReady({ ready }: { ready: RebootReadiness }): JSX.Element {
+function RebootReady({
+  ready,
+  proxmox,
+}: {
+  ready: RebootReadiness;
+  proxmox: ManagementHealth["proxmox"];
+}): JSX.Element {
+  const silent = new Map((proxmox?.unreachable ?? []).map((u) => [u.node, u.reason]));
   const shared = !ready.ready && !ready.nodes.some((n) => n.unknown === true) ? ready.blocker : undefined;
   return (
     <>
@@ -310,7 +337,9 @@ function RebootReady({ ready }: { ready: RebootReadiness }): JSX.Element {
           <li key={`reboot/${n.node ?? ""}`}>
             <Status state={n.ready ? "ok" : "warning"} text={rebootWord(n)} />
             <span className="mono">{n.node}</span>
-            {rebootReason(n, shared) !== "" && <span className="muted">{rebootReason(n, shared)}</span>}
+            {rebootReason(n, shared, silent.get(n.node ?? "")) !== "" && (
+              <span className="muted">{rebootReason(n, shared, silent.get(n.node ?? ""))}</span>
+            )}
           </li>
         ))}
       </ul>
@@ -342,7 +371,7 @@ export function BackupLine({ backups }: { backups: BackupSummary }): JSX.Element
 
 // ManagementHealthCard is the management cluster's own health, read on its own so that it answers
 // while the cluster does not, when the Administration page is what repairs it.
-export function ManagementHealthCard(): JSX.Element {
+export function ManagementHealthCard({ applyOff = false }: { applyOff?: boolean }): JSX.Element {
   const read = usePoll(api.managementHealth, pollIdle, managementKept);
   const { data: h, error, stale, reload } = read;
   const { data: reboot } = usePoll(api.rebootReady, pollIdle, rebootKept);
@@ -366,7 +395,7 @@ export function ManagementHealthCard(): JSX.Element {
         )}
       </h3>
       {h.answers ? (
-        <AnsweringHealth health={h} reboot={reboot} />
+        <AnsweringHealth health={h} reboot={reboot} applyOff={applyOff} />
       ) : (
         <div className="problem problem-error">
           {h.error !== undefined && (
@@ -397,7 +426,10 @@ function ProxmoxReach({ proxmox }: { proxmox: NonNullable<ManagementHealth["prox
     return <Status state="error" text="Not reachable" />;
   }
   return (proxmox.unreachable ?? []).length > 0 ? (
-    <Status state="error" text="Nodes not answering" />
+    <Status
+      state="error"
+      text={silentNodes((proxmox.unreachable ?? []).map((u) => ({ node: u.node, fault: u.reason })))}
+    />
   ) : (
     <Status state="ok" text="Reachable" />
   );
@@ -422,15 +454,17 @@ function UsageRows({ usage }: { usage: ManagementHealth["usage"] }): JSX.Element
 function AnsweringHealth({
   health: h,
   reboot,
+  applyOff,
 }: {
   health: ManagementHealth;
   reboot: RebootReadiness | undefined;
+  applyOff: boolean;
 }): JSX.Element {
   const nodes = h.nodes ?? [];
   const controllers = h.controllers ?? [];
   const nodesDown = nodes.filter((n) => !n.ready).length;
   const controllersShort = controllers.filter((c) => c.ready < c.wanted).length;
-  const problems = problemsOf(h, useFleet()?.clusters, useProxmoxNodes());
+  const problems = problemsOf(h, useFleet()?.clusters, applyOff);
   const versions = [...new Set(nodes.map((n) => [n.kubelet, n.os].filter((v) => filled(v)).join(" on ")))]
     .filter((v) => filled(v))
     .join(", ");
@@ -506,7 +540,7 @@ function AnsweringHealth({
               </Info>
             </dt>
             <dd>
-              <RebootReady ready={reboot} />
+              <RebootReady ready={reboot} proxmox={h.proxmox} />
             </dd>
           </>
         )}

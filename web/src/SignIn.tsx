@@ -11,9 +11,10 @@ import {
 } from "react";
 
 import { api, isDemo } from "./api";
+import { reopen } from "./live";
 import logo from "./logo.svg";
 import type { Realm, SecondFactor, Session } from "./types";
-import { ErrorBox, Field, ReadError, Skeleton, errorMessage, filled } from "./ui";
+import { ErrorBox, Field, ReadError, Skeleton, errorMessage, filled, waitMillis } from "./ui";
 
 // The realm last signed in with is the next sign-in's choice, as in Proxmox VE's own dialog: on a
 // host whose people sign in with pve, the realm marked default (or else pam) would otherwise have to
@@ -58,6 +59,27 @@ const realmsRetry = 5000;
 
 const ready = (username: string, password: string): boolean => username.trim() !== "" && password !== "";
 
+// useHold holds for as long as a refusal asks to wait before the next try.
+function useHold(): [boolean, (message: string) => void] {
+  const [held, setHeld] = useState(false);
+  const holdFor = useCallback((message: string) => {
+    const wait = waitMillis(message);
+    if (wait > 0) {
+      setHeld(true);
+      window.setTimeout(() => setHeld(false), wait);
+    }
+  }, []);
+  return [held, holdFor];
+}
+
+function SubmitButton({ primary, busy, off }: { primary: boolean; busy: boolean; off: boolean }): JSX.Element {
+  return (
+    <button type="submit" className={primary ? "primary" : undefined} disabled={busy || off}>
+      {busy ? "Signing in…" : "Sign in"}
+    </button>
+  );
+}
+
 // The fields follow Proxmox VE's own sign-in dialog: user name, password, then realm.
 export function SignIn({
   onSignedIn,
@@ -84,6 +106,7 @@ export function SignIn({
   const [error, setError] = useState<string | undefined>(
     () => new URLSearchParams(window.location.search).get("signin-error") ?? undefined,
   );
+  const [held, holdFor] = useHold();
   const last = useMemo(() => rememberedRealm(), []);
   // An identity provider signs in with one click. The others take a user name and password.
   const sso = realms.filter((r) => r.type === "openid");
@@ -154,7 +177,9 @@ export function SignIn({
         onSignedIn(s);
       }
     } catch (err) {
-      setError(errorMessage(err));
+      const message = errorMessage(err);
+      setError(message);
+      holdFor(message);
     } finally {
       setBusy(false);
     }
@@ -255,15 +280,7 @@ export function SignIn({
             <button type="button" onClick={() => setByToken(true)}>
               Use API token
             </button>
-            {passwordForm && (
-              <button
-                type="submit"
-                className={lastWasSSO ? undefined : "primary"}
-                disabled={busy || realms.length === 0}
-              >
-                {busy ? "Signing in…" : "Sign in"}
-              </button>
-            )}
+            {passwordForm && <SubmitButton primary={!lastWasSSO} busy={busy} off={held || realms.length === 0} />}
           </div>
         </form>
       )}
@@ -326,7 +343,14 @@ export function SignInDialog({
           </button>
         )}
       </div>
-      <SignIn over notice={notice} onSignedIn={onSignedIn} />
+      <SignIn
+        over
+        notice={notice}
+        onSignedIn={(s) => {
+          reopen();
+          onSignedIn(s);
+        }}
+      />
     </dialog>
   );
 }

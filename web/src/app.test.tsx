@@ -19,6 +19,7 @@ import {
   problems,
   request,
   summary,
+  withClass,
   withRoom,
   type Form,
 } from "./create-form";
@@ -200,6 +201,43 @@ describe("sign-in", () => {
     await user.click(screen.getByRole("button", { name: "Sign out" }));
     expect(calls.find((c) => c.key === "DELETE /api/session")?.headers.get("X-Kubehenge-CSRF")).toBe("c2");
     await expect(screen.findByRole("button", { name: "Sign in" })).resolves.toBeInTheDocument();
+  });
+
+  it("says that a sign-out did not go through and tries again", async () => {
+    const routes: Parameters<typeof fakeServer>[0] = {
+      "GET /api/session": () => ({ body: { user: "alice@pve", csrf: "c1" } }),
+      "GET /api/clusters": () => ({ body: [web] }),
+      "DELETE /api/session": () => {
+        throw new TypeError("Failed to fetch");
+      },
+    };
+    const calls = fakeServer(routes);
+    const user = userEvent.setup({ delay: null });
+    render(<App />);
+
+    await user.click(await screen.findByRole("button", { name: "Sign out" }));
+    await expect(screen.findByText("Sign-out did not go through. Trying again.")).resolves.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Sign in" })).not.toBeInTheDocument();
+
+    routes["DELETE /api/session"] = { status: 204 };
+    await expect(screen.findByRole("button", { name: "Sign in" }, { timeout: 5000 })).resolves.toBeInTheDocument();
+    expect(calls.filter((c) => c.key === "DELETE /api/session")).toHaveLength(2);
+  });
+
+  it("signs out and says when the server could not save it", async () => {
+    fakeServer({
+      "GET /api/session": () => ({ body: { user: "alice@pve", csrf: "c1" } }),
+      "GET /api/clusters": () => ({ body: [web] }),
+      "DELETE /api/session": () => ({ status: 500, body: { error: "not saved", code: "sign-out-unsaved" } }),
+    });
+    const user = userEvent.setup({ delay: null });
+    render(<App />);
+
+    await user.click(await screen.findByRole("button", { name: "Sign out" }));
+    await expect(
+      screen.findByText("Signed out. A restart could undo it until the appliance's disk has space."),
+    ).resolves.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Sign in" })).toBeInTheDocument();
   });
 
   it("sends OpenID realms to their identity provider and shows a failed return", async () => {
@@ -401,6 +439,21 @@ describe("sign-in", () => {
     });
   });
 
+  it("keeps Sign in off while the server asks to wait", async () => {
+    fakeServer({
+      "GET /api/session": { status: 401 },
+      "GET /api/realms": { body: [{ realm: "pve", type: "pve" }] },
+      "POST /api/session": { status: 429, body: { error: "too many failed sign-ins. Try again in 32 s" } },
+    });
+    const user = userEvent.setup({ delay: null });
+    render(<App />);
+    await waitFor(() => expect(screen.getByLabelText("Realm")).toHaveValue("pve"));
+    await user.type(screen.getByLabelText("User name"), "alice");
+    await user.type(screen.getByLabelText("Password"), "wrong{Enter}");
+    await expect(screen.findByText(/Try again in 32 s/u)).resolves.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Sign in" })).toBeDisabled();
+  });
+
   it("offers the realm last signed in with, while Proxmox VE still has it", async () => {
     const realms = [
       { realm: "pam", type: "pam" },
@@ -501,6 +554,51 @@ describe("a session that ends under an open page", () => {
     await signIn(user, dialog);
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Sign in" })).not.toBeInTheDocument());
     expect(screen.getByLabelText("Name")).toHaveValue("half-done");
+  });
+
+  it("shows no refusal on the page behind the sign-in", async () => {
+    window.history.replaceState(null, "", "/");
+    const routes: Record<string, Route> = { ...setup("alice@pve"), "GET /api/clusters": { body: [web] } };
+    fakeServer(routes);
+    render(<App />);
+    await screen.findByRole("link", { name: "web" });
+    routes["GET /api/clusters"] = { status: 401, body: { error: "not signed in" } };
+    act(() => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await screen.findByRole("dialog", { name: "Sign in" });
+    expect(screen.queryByText("Not signed in.")).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "web" })).toBeInTheDocument();
+  });
+
+  it("listens for changes again after signing in again", async () => {
+    const opened: { readyState: number }[] = [];
+    vi.stubGlobal(
+      "EventSource",
+      class extends EventTarget {
+        static readonly CLOSED = 2;
+        readyState = 1;
+        constructor() {
+          super();
+          opened.push(this);
+        }
+        close(): void {
+          this.readyState = 2;
+        }
+      },
+    );
+    const routes = setup("alice@pve");
+    fakeServer(routes);
+    const user = userEvent.setup({ delay: null });
+    await typeName(user);
+    const dialog = await endSession(routes);
+    const before = opened.length;
+    // The server refuses the stream of an ended session, which stays closed.
+    for (const stream of opened.slice(-1)) {
+      stream.readyState = 2;
+    }
+    await signIn(user, dialog);
+    await waitFor(() => expect(opened.length).toBeGreaterThan(before));
   });
 
   it("keeps one dialog when more requests fail while it is open", async () => {
@@ -662,7 +760,10 @@ describe("clusters", () => {
     await waitFor(() => expect(dialog.getByLabelText("Kubernetes version")).toHaveValue("v1.33.13+rke2r3"));
     await waitFor(() => expect(dialog.getByText("version v1.33.13+rke2r3 has no VM template")).toBeInTheDocument());
     expect(dialog.getByText("None spare. Choose fewer nodes.")).toBeInTheDocument();
-    await waitFor(() => expect(dialog.getByText("2 problems")).toBeInTheDocument());
+    await waitFor(() => expect(dialog.getByText("1 problem")).toBeInTheDocument());
+    // The pods have their own list, so the line names only what is wrong with the cluster.
+    expect(dialog.getByText("Node web-md-0-a not ready")).toBeInTheDocument();
+    expect(dialog.queryByText("Pod crash-looping")).not.toBeInTheDocument();
     expect(dialog.getByRole("link", { name: "Health" })).toHaveAttribute("href", "/clusters/default/web/health");
     expect(dialog.getByRole("button", { name: "Add to plan" })).toHaveAttribute("aria-disabled", "true");
   });
@@ -690,8 +791,8 @@ describe("clusters", () => {
     render(<App />);
     await user.click(await screen.findByRole("button", { name: "Upgrade" }));
     const dialog = within(screen.getByRole("dialog"));
-    await waitFor(() => expect(dialog.getByText("In use. Accept to upgrade")).toBeInTheDocument());
-    expect(dialog.getByText("Blocks changes while its node drains")).toBeInTheDocument();
+    await waitFor(() => expect(dialog.getByText("In use")).toBeInTheDocument());
+    expect(dialog.getByText("Can block changes during a drain")).toBeInTheDocument();
     // What each means and the first step sit behind its "i".
     expect(dialog.getByRole("button", { name: "About Removed APIs" })).toHaveAttribute("aria-expanded", "false");
     expect(dialog.getByText(/Move them to the new API/u)).not.toBeVisible();
@@ -803,6 +904,36 @@ describe("clusters", () => {
     const dialog = within(screen.getByRole("dialog"));
     await waitFor(() => expect(dialog.getByRole("option", { name: "v1.37.1+rke2r1 (upgrading)" })).toBeInTheDocument());
     expect(dialog.queryByRole("option", { name: /\(running\)/u })).not.toBeInTheDocument();
+    expect(screen.getByText("v1.36.5 to v1.37.1")).toBeInTheDocument();
+    expect(dialog.getByText("One minor version at a time, now v1.36.5")).toBeInTheDocument();
+  });
+
+  it("says an upgrade is running beside the buttons while its run stands on the page", async () => {
+    window.history.replaceState(null, "", "/clusters/default/web");
+    const link = "/runs/change/default/web";
+    const going: Cluster = {
+      ...web,
+      conditions: [{ type: "TopologyReconciled", status: "False", reason: "ClusterUpgrading", since: web.created }],
+      blocked: { upgrade: { why: "An upgrade is running", link } },
+    };
+    fakeServer({
+      ...signedIn,
+      "GET /api/clusters/default/web": () => ({ body: going }),
+      "GET /api/runs": () => ({
+        body: [
+          {
+            id: "change/default/web",
+            kind: "change",
+            namespace: "default",
+            cluster: "web",
+            what: "Change cluster",
+            state: "running",
+          },
+        ],
+      }),
+    });
+    render(<App />);
+    await expect(screen.findByText("Upgrade running")).resolves.toBeInTheDocument();
   });
 
   it("reminds administrators to back up the appliance and adds the job", async () => {
@@ -1112,6 +1243,8 @@ describe("clusters", () => {
     expect(screen.queryByRole("button", { name: "Reboot md-a" })).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Reboot cp-a" }));
     const dialog = screen.getByRole("dialog", { name: "Reboot cp-a" });
+    // web has one control plane.
+    expect(dialog).toHaveTextContent("The API stops until it is back.");
     await user.click(within(dialog).getByRole("button", { name: "Reboot" }));
     await waitFor(() => expect(reads(calls, "POST /api/clusters/default/web/machines/cp-a/reboot")).toBe(1));
   });
@@ -1387,12 +1520,11 @@ describe("create", () => {
         oidc: [],
       },
     });
-    const defaults = { ...form, podSecurity: { admission: "baseline" as const, kyverno: "off" as const } };
+    const defaults = { ...form, podSecurity: { admission: "privileged" as const, kyverno: "off" as const } };
     expect(request(defaults, rke2).variables).not.toHaveProperty("podSecurity");
-    // Privileged is below the classes' baseline, so it has to be asked for.
     expect(
-      request({ ...defaults, podSecurity: { admission: "privileged", kyverno: "off" } }, rke2).variables,
-    ).toMatchObject({ podSecurity: { admission: "privileged" } });
+      request({ ...defaults, podSecurity: { admission: "baseline", kyverno: "off" } }, rke2).variables,
+    ).toMatchObject({ podSecurity: { admission: "baseline" } });
     expect(request(defaults, rke2).variables).not.toHaveProperty("cis");
     // CIS hardening has admission enforce restricted, and the variable says so.
     expect(request({ ...defaults, cis: true }, rke2).variables).toMatchObject({
@@ -1401,6 +1533,25 @@ describe("create", () => {
     });
     const unhardened = { ...rke2, variables: rke2.variables.filter((v) => v.name !== "cis") };
     expect(request({ ...defaults, cis: true }, unhardened).variables).not.toHaveProperty("podSecurity");
+  });
+
+  it("keeps to a class that still defaults to baseline until another level is chosen", () => {
+    const older: ClusterClass = {
+      ...rke2,
+      variables: [
+        ...rke2.variables.filter((v) => v.name !== "podSecurity"),
+        {
+          name: "podSecurity",
+          required: false,
+          schema: { type: "object", properties: { admission: { type: "string", default: "baseline" } } },
+        },
+      ],
+    };
+    const chosen = withClass(form, older, () => false);
+    expect(chosen.podSecurity.admission).toBe("baseline");
+    expect(request(chosen, older).variables).not.toHaveProperty("podSecurity");
+    const privileged = { ...chosen, podSecurity: { admission: "privileged" as const, kyverno: "off" as const } };
+    expect(request(privileged, older).variables).toMatchObject({ podSecurity: { admission: "privileged" } });
   });
 
   it("sends the search domains only when entered, and refuses what the schema would", () => {

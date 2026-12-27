@@ -170,8 +170,8 @@ func TestApplianceUpgrades(t *testing.T) {
 	_ = up
 }
 
-// Asking for an upgrade signs everyone out, and nobody signs in again until the updater reports.
-func TestUpgradeEndsEverySession(t *testing.T) {
+// Nobody acts while an upgrade is under way, and everyone is still signed in after it.
+func TestUpgradeKeepsSessions(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
 	up := withUpgrades(t, h)
@@ -210,19 +210,30 @@ func TestUpgradeEndsEverySession(t *testing.T) {
 	if got := anyone.do("GET", "/api/upgrade", "").Body.String(); !strings.Contains(got, `"state":"failed"`) {
 		t.Fatalf("state = %s, want failed", got)
 	}
-	anyone.signIn("admin@pve")
-	expect(t, anyone.do("GET", "/api/session", ""), http.StatusOK)
+	expect(t, a.do("GET", "/api/session", ""), http.StatusOK)
+	expect(t, other.do("GET", "/api/session", ""), http.StatusOK)
 }
 
-// An upgrade the schedule starts ends the sessions too, once the updater reports it is at work.
-func TestScheduledUpgradeEndsSessions(t *testing.T) {
+// Headlamp lets no session act while an upgrade is under way, as the interface does, and a sign-out
+// still holds.
+func TestAnUpgradeHoldsHeadlampBackAndTakesSignOuts(t *testing.T) {
 	t.Parallel()
-	h := newHarness(t)
+	h := newHarness(t, cluster("default", "one"))
+	seen := withHeadlamp(t, h)
 	up := withUpgrades(t, h)
 	a := h.browser()
 	a.signIn("admin@pve")
 	writeStatus(t, up, &appliance.UpdateStatus{State: appliance.StateUpdating, From: "0.1.0", Step: appliance.StepDownload, Time: h.clock})
-	h.browser().do("GET", "/api/upgrade", "")
+
+	expect(t, a.headlamp("DELETE", "/clusters/default.one/api/v1/namespaces/default/pods/x"), http.StatusSeeOther)
+	if len(*seen) != 0 {
+		t.Errorf("Headlamp got %d requests during the upgrade", len(*seen))
+	}
+
+	id := a.cookie
+	expect(t, a.do("DELETE", "/api/session", ""), http.StatusNoContent)
+	writeStatus(t, up, &appliance.UpdateStatus{State: appliance.StateSucceeded, From: "0.1.0", Time: h.clock.Add(time.Second)})
+	a.cookie = id
 	expect(t, a.do("GET", "/api/session", ""), http.StatusUnauthorized)
 }
 
@@ -248,11 +259,11 @@ func TestUpgradeAskedGivesUp(t *testing.T) {
 	a := h.browser()
 	a.signIn("admin@pve")
 	expect(t, a.do("POST", "/api/appliance/upgrades", `{"version":"0.3.0"}`), http.StatusAccepted)
-	if func() string { v, _ := up.state(); return v.State }() != "updating" {
+	if up.state().State != "updating" {
 		t.Fatal("not under way right after the request")
 	}
 	h.clock = h.clock.Add(askedFor)
-	if got, _ := up.state(); got.State != "idle" || got.To != "" {
+	if got := up.state(); got.State != "idle" || got.To != "" {
 		t.Fatalf("state = %+v, want idle", got)
 	}
 }
@@ -268,24 +279,20 @@ func writeStatus(t *testing.T, up *Upgrades, st *appliance.UpdateStatus) {
 	}
 }
 
-// An index past its expiry offers nothing, not even the copy fetched while it was good.
-func TestApplianceUpgradesRefuseAnExpiredIndex(t *testing.T) {
+func TestApplianceUpgradesFromAnOldIndexWithAWarning(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
 	withUpgrades(t, h)
-	a := h.browser()
-	a.signIn("admin@pve")
-	expect(t, a.do("GET", "/api/appliance/upgrades", ""), http.StatusOK)
 	h.clock = h.clock.Add(release.Validity)
-	a = h.browser()
+	a := h.browser()
 	a.signIn("admin@pve")
 	rec := a.do("GET", "/api/appliance/upgrades", "")
 	expect(t, rec, http.StatusOK)
 	var v upgradesView
-	if err := json.Unmarshal(rec.Body.Bytes(), &v); err != nil || len(v.Available) != 0 || !strings.Contains(v.Error, "expired") {
+	if err := json.Unmarshal(rec.Body.Bytes(), &v); err != nil || len(v.Available) == 0 || v.Error != "" || !strings.Contains(v.Warning, "over 14 days old") {
 		t.Fatalf("view = %s", rec.Body)
 	}
-	expect(t, a.do("POST", "/api/appliance/upgrades", `{"version":"0.3.0"}`), http.StatusBadGateway)
+	expect(t, a.do("POST", "/api/appliance/upgrades", `{"version":"0.3.0"}`), http.StatusAccepted)
 }
 
 func TestSetupOutsideTheAppliance(t *testing.T) {

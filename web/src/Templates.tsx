@@ -5,7 +5,7 @@ import { anyBlocked, Reason, blockOf, GateButton } from "./blocked";
 import { undone } from "./consequences";
 import { useNotAnswering } from "./fleet";
 import { choosable, cpuNote, defaultNodeOS, findNodeOS, forDistribution, nodeOSKey, nodeOSLabel } from "./node-os";
-import { offlineOf, unreachable } from "./offline-nodes";
+import { offlineOf, silentNodes, unreachable } from "./offline-nodes";
 import { ReleasePins } from "./ReleasePins";
 import { loadingReleases, offeredReleases, releaseToMake, talosExample, talosRelease, useTalosReleases } from "./Talos";
 import { ScheduleEdit } from "./TemplateSchedule";
@@ -179,10 +179,10 @@ function templateState(t: VMTemplate): { state: "ok" | "warning" | "idle"; text:
     return { state: "warning", text: "Old build, not used" };
   }
   if (t.older === true) {
-    return { state: "warning", text: "Older kernel" };
+    return { state: "warning", text: "Skipped, older kernel" };
   }
-  if (t.newest === true) {
-    return { state: "ok", text: "Newest" };
+  if (t.newest === true && (t.rollout?.clusters.length ?? 0) > 0) {
+    return { state: "ok", text: "Next to roll out" };
   }
   return filled(t.inUse) ? { state: "ok", text: "In use" } : { state: "idle", text: "Not used" };
 }
@@ -787,10 +787,10 @@ function BuildDialog({
     .toSorted((a, b) => Number(b.shared) - Number(a.shared))
     .map((s) => s.storage);
   const offline = offlineOf(nodes);
-  const silent = nodes.filter((n) => unreachable(n)).map((n) => n.node);
+  const silent = nodes.filter((n) => unreachable(n));
   const away = [
     ...(offline.size > 0 ? [`${[...offline].join(", ")} offline`] : []),
-    ...(silent.length > 0 ? [`${silent.join(", ")} not answering`] : []),
+    ...(silent.length > 0 ? [silentNodes(silent)] : []),
   ].join(", ");
   const talos = entered.distribution === "talos";
   const releases = useTalosReleases(talos);

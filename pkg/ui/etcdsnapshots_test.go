@@ -20,6 +20,7 @@ import (
 	"filippo.io/age"
 	corev1 "k8s.io/api/core/v1"
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
@@ -276,6 +277,44 @@ func TestEtcdSnapshotsViewWithoutATarget(t *testing.T) {
 	expect(t, rec, http.StatusOK)
 	if v := etcdViewOf(t, rec.Body.Bytes()); len(v.Snapshots) != 0 || !strings.Contains(v.Message, "credential") {
 		t.Errorf("view %+v", v)
+	}
+}
+
+func TestFirstSnapshotOverdue(t *testing.T) {
+	t.Parallel()
+	made := time.Date(2026, 10, 13, 1, 0, 0, 0, time.UTC)
+	c := cluster("default", "one")
+	c.CreationTimestamp = metav1.NewTime(made.AddDate(0, -1, 0))
+	c.Annotations = map[string]string{provisioner.EtcdSnapshotsSinceAnnotation: made.Format(time.RFC3339)}
+	settings := &provisioner.EtcdSnapshots{Enabled: true, Schedule: "0 */12 * * *", TimeZone: "UTC"}
+	for name, test := range map[string]struct {
+		view etcdSnapshotsView
+		age  time.Duration
+		want bool
+	}{
+		"before the first is due":   {view: etcdSnapshotsView{Enabled: true}, age: time.Hour},
+		"due, within the margin":    {view: etcdSnapshotsView{Enabled: true}, age: 20 * time.Hour},
+		"past the margin":           {view: etcdSnapshotsView{Enabled: true}, age: 25 * time.Hour, want: true},
+		"switched off":              {age: 25 * time.Hour},
+		"with a snapshot":           {view: etcdSnapshotsView{Enabled: true, Snapshots: []provisioner.EtcdSnapshot{{}}}, age: 25 * time.Hour},
+		"with the target not read":  {view: etcdSnapshotsView{Enabled: true, Message: "no"}, age: 25 * time.Hour},
+		"with one the cluster took": {view: etcdSnapshotsView{Enabled: true, Last: &provisioner.EtcdSnapshot{}}, age: 25 * time.Hour},
+	} {
+		if got := firstSnapshotOverdue(c, settings, &test.view, made.Add(test.age)); got != test.want {
+			t.Errorf("%s: overdue %v, want %v", name, got, test.want)
+		}
+	}
+	friday := time.Date(2026, 10, 16, 3, 0, 0, 0, time.UTC)
+	c.Annotations[provisioner.EtcdSnapshotsSinceAnnotation] = friday.Format(time.RFC3339)
+	workdays := &provisioner.EtcdSnapshots{Enabled: true, Schedule: "0 2 * * 1-5", TimeZone: "UTC"}
+	for at, want := range map[time.Time]bool{friday.AddDate(0, 0, 2): false, friday.AddDate(0, 0, 4): true} {
+		if got := firstSnapshotOverdue(c, workdays, &etcdSnapshotsView{Enabled: true}, at); got != want {
+			t.Errorf("on workdays at %s: overdue %v, want %v", at, got, want)
+		}
+	}
+	c.Annotations = nil
+	if firstSnapshotOverdue(c, settings, &etcdSnapshotsView{Enabled: true}, made.Add(25*time.Hour)) {
+		t.Error("overdue before the controller saw snapshots switched on")
 	}
 }
 

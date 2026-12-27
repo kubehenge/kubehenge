@@ -40,6 +40,7 @@ const (
 	// nodeAgentConfig is the node agents' configuration, which the chart's ConfigMap of that name
 	// carries.
 	nodeAgentConfig = veleroRelease + "-node-agent-config"
+	backupKeysWhat  = "the cluster's backup keys"
 	// VeleroSchedule is the Schedule the chart makes of the cluster's backups variable. A backup
 	// made at once copies its template.
 	VeleroSchedule = "velero-scheduled"
@@ -498,22 +499,46 @@ func (r *Reconciler) backupKeys(ctx context.Context, cluster *clusterv1.Cluster,
 
 // KeysGoneError says that a Secret with keys made once is gone, and that a new one would replace
 // what it unlocks.
-type KeysGoneError struct{ Secret, What, Loss string }
+type KeysGoneError struct {
+	Secret, What, Loss string
+	// Unreadable says that the Secret is there without what it should hold, so nothing restores it
+	// until it is deleted.
+	Unreadable bool
+}
 
 func (e *KeysGoneError) Error() string {
+	if e.Unreadable {
+		return fmt.Sprintf("Secret %s with %s is unreadable. Restore it. %s", e.Secret, e.What, e.Loss)
+	}
 	return fmt.Sprintf("Secret %s with %s is gone. Restore it. %s", e.Secret, e.What, e.Loss)
 }
 
-// holdKeys sets the condition for a Secret that is gone, with a Warning event when it is new. The
-// next reconcile that finds the Secret clears it.
+// holdKeys sets the condition for a Secret that is gone or unreadable, with a Warning event when it is
+// new. The next reconcile that can read the Secret clears it.
 func (r *Reconciler) holdKeys(ctx context.Context, cluster *clusterv1.Cluster, condType string, gone *KeysGoneError) error {
 	cond := &metav1.Condition{Status: metav1.ConditionTrue, Reason: "SecretGone", Message: gone.Error()}
+	if gone.Unreadable {
+		cond.Reason = "SecretUnreadable"
+		mark := client.RawPatch(types.MergePatchType, []byte(`{"metadata":{"annotations":{"`+UnreadableSecretAnnotation+`":"true"}}}`))
+		secret := &corev1.Secret{Namespace: cluster.Namespace, Name: gone.Secret}
+		if err := client.IgnoreNotFound(r.Client.Patch(ctx, secret, mark)); err != nil {
+			return fmt.Errorf("marking Secret %s unreadable: %w", gone.Secret, err)
+		}
+	}
 	wrote, err := keepCondition(ctx, r.Client, r.Reader, cluster, condType, cond)
 	if wrote && r.Events != nil {
 		r.Events.Eventf(cluster, nil, corev1.EventTypeWarning, condType, "KeepKeys", "%s", clip(gone.Error(), eventNoteMax))
 	}
 	return err
 }
+
+func backupKeysIntact(s *corev1.Secret) bool {
+	return len(s.Data[BackupKeysKeyRepository]) > 0 && len(s.Data[BackupKeysKeySSEC]) == sseCKeyBytes && len(s.Data[BackupKeysKeyEtcd]) > 0
+}
+
+// UnreadableSecretAnnotation marks a key Secret found unreadable, which the interface may then
+// replace from the cluster's spec.
+const UnreadableSecretAnnotation = "kubehenge.dev/unreadable" //nolint:gosec // an annotation's name
 
 // clusterKeys reads the cluster's backup keys, making them first when create is set and there are
 // none: a random Kopia password and SSE-C key for Velero, and the age identity etcd snapshots are
@@ -525,8 +550,11 @@ func clusterKeys(ctx context.Context, c client.Client, cluster *clusterv1.Cluste
 	err := c.Get(ctx, client.ObjectKey{Namespace: cluster.Namespace, Name: BackupKeysSecretName(cluster.Name)}, s)
 	switch {
 	case err == nil:
-		if len(s.Data[BackupKeysKeyRepository]) == 0 || len(s.Data[BackupKeysKeySSEC]) != sseCKeyBytes || len(s.Data[BackupKeysKeyEtcd]) == 0 {
-			return nil, fmt.Errorf("the Secret %s holds no backup keys of the cluster", BackupKeysSecretName(cluster.Name))
+		if !backupKeysIntact(s) {
+			return nil, &KeysGoneError{
+				Secret: BackupKeysSecretName(cluster.Name), What: backupKeysWhat,
+				Loss: "Its backups cannot be read without it", Unreadable: true,
+			}
 		}
 		return s, markKeysMade(ctx, c, cluster)
 	case !apierrors.IsNotFound(err):
@@ -535,7 +563,7 @@ func clusterKeys(ctx context.Context, c client.Client, cluster *clusterv1.Cluste
 		return nil, nil //nolint:nilnil // none yet is no error
 	case cluster.Annotations[backupKeysMadeAnnotation] != "":
 		return nil, &KeysGoneError{
-			Secret: BackupKeysSecretName(cluster.Name), What: "the cluster's backup keys",
+			Secret: BackupKeysSecretName(cluster.Name), What: backupKeysWhat,
 			Loss: "Its backups cannot be read without it",
 		}
 	}
@@ -663,7 +691,7 @@ func (r *Reconciler) backupsWait(ctx context.Context, cluster *clusterv1.Cluster
 	case err != nil:
 		return "", err
 	case keys == nil:
-		return "the cluster's backup keys", nil
+		return backupKeysWhat, nil
 	}
 	creds, held, err := r.veleroCredential(ctx, cluster, b)
 	switch {
@@ -744,7 +772,7 @@ func veleroSecrets(keys *corev1.Secret, creds map[string][]byte, sources []backu
 // there: what is left of clusters no longer read, and store's keys put there before the owner named
 // a Secret of their own, which would outlive their use.
 func fillVeleroNamespace(ctx context.Context, workload client.Client, secrets map[string]map[string][]byte, sources []backupSource) error {
-	if err := putVeleroSecrets(ctx, workload, secrets); err != nil {
+	if err := putSecrets(ctx, workload, VeleroNamespace, secrets); err != nil {
 		return err
 	}
 	if err := removeOldSources(ctx, workload, sources); err != nil {
@@ -760,11 +788,11 @@ func fillVeleroNamespace(ctx context.Context, workload client.Client, secrets ma
 	return nil
 }
 
-// putVeleroSecrets creates the velero namespace and puts the Secrets into it as given.
-func putVeleroSecrets(ctx context.Context, workload client.Client, secrets map[string]map[string][]byte) error {
-	ns := &corev1.Namespace{Name: VeleroNamespace}
+// putSecrets creates the namespace and puts the Secrets into it as given.
+func putSecrets(ctx context.Context, workload client.Client, namespace string, secrets map[string]map[string][]byte) error {
+	ns := &corev1.Namespace{Name: namespace}
 	if err := workload.Create(ctx, ns); err != nil && !apierrors.IsAlreadyExists(err) {
-		return fmt.Errorf("creating the velero namespace: %w", err)
+		return fmt.Errorf("creating the %s namespace: %w", namespace, err)
 	}
 	names := make([]string, 0, len(secrets))
 	for name := range secrets {
@@ -773,14 +801,14 @@ func putVeleroSecrets(ctx context.Context, workload client.Client, secrets map[s
 	slices.Sort(names)
 	for _, name := range names {
 		data := secrets[name]
-		s := &corev1.Secret{Namespace: VeleroNamespace, Name: name}
+		s := &corev1.Secret{Namespace: namespace, Name: name}
 		_, err := controllerutil.CreateOrUpdate(ctx, workload, s, func() error {
 			s.Type = corev1.SecretTypeOpaque
 			s.Data = data
 			return nil
 		})
 		if err != nil {
-			return fmt.Errorf("applying Secret %s/%s: %w", VeleroNamespace, name, err)
+			return fmt.Errorf("applying Secret %s/%s: %w", namespace, name, err)
 		}
 	}
 	return nil
