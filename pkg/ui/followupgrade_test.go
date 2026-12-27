@@ -251,6 +251,7 @@ func TestManagementUpgradeThatNeedsAnAdministratorStartsWithTheirSession(t *test
 	if got := managementView(t, admin).Waiting; !strings.Contains(got, "kubehenge-cp-1") {
 		t.Fatalf("waiting = %q", got)
 	}
+	h.server.finishing.Wait()
 
 	controlPlane(t, h.kube, "")
 	h.clock = h.clock.Add(time.Minute)
