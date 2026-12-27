@@ -527,6 +527,36 @@ describe("a session that ends under an open page", () => {
     expect(screen.getByLabelText("Name")).toHaveValue("half-done");
   });
 
+  it("listens for changes again after signing in again", async () => {
+    const opened: { readyState: number }[] = [];
+    vi.stubGlobal(
+      "EventSource",
+      class extends EventTarget {
+        static readonly CLOSED = 2;
+        readyState = 1;
+        constructor() {
+          super();
+          opened.push(this);
+        }
+        close(): void {
+          this.readyState = 2;
+        }
+      },
+    );
+    const routes = setup("alice@pve");
+    fakeServer(routes);
+    const user = userEvent.setup({ delay: null });
+    await typeName(user);
+    const dialog = await endSession(routes);
+    const before = opened.length;
+    // The server refuses the stream of an ended session, which stays closed.
+    for (const stream of opened.slice(-1)) {
+      stream.readyState = 2;
+    }
+    await signIn(user, dialog);
+    await waitFor(() => expect(opened.length).toBeGreaterThan(before));
+  });
+
   it("keeps one dialog when more requests fail while it is open", async () => {
     const routes = setup("alice@pve");
     fakeServer(routes);

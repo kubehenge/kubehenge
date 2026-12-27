@@ -11,6 +11,7 @@ import {
 } from "react";
 
 import { api, isDemo } from "./api";
+import { reopen } from "./live";
 import logo from "./logo.svg";
 import type { Realm, SecondFactor, Session } from "./types";
 import { ErrorBox, Field, ReadError, Skeleton, errorMessage, filled } from "./ui";
@@ -311,7 +312,14 @@ export function SignInDialog({
       <div className="dialog-title">
         <h2 id="signin-dialog-title">Sign in</h2>
       </div>
-      <SignIn over notice={notice} onSignedIn={onSignedIn} />
+      <SignIn
+        over
+        notice={notice}
+        onSignedIn={(s) => {
+          reopen();
+          onSignedIn(s);
+        }}
+      />
     </dialog>
   );
 }

@@ -20,13 +20,24 @@ export function told(): void {
   }
 }
 
-function listen(l: Listener): () => void {
-  listeners.add(l);
-  // A stream the server refused, after a session ended, stays closed until a view listens again.
+// A stream the server refused, after a session ended, stays closed until it is opened again.
+function open(): void {
   if (typeof EventSource !== "undefined" && (source === undefined || source.readyState === EventSource.CLOSED)) {
     source = new EventSource("/api/events");
     source.addEventListener("clusters", told);
   }
+}
+
+/** reopen opens the stream again for the views still listening, once signed in again. */
+export function reopen(): void {
+  if (listeners.size > 0) {
+    open();
+  }
+}
+
+function listen(l: Listener): () => void {
+  listeners.add(l);
+  open();
   return () => {
     listeners.delete(l);
     if (listeners.size === 0) {
