@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type JSX } from "react";
 
 import { api } from "./api";
+import { interfaceRestarts } from "./consequences";
 import { AutomaticManagement } from "./ManagementUpgrade";
 import { RunStages, type Stage } from "./RunStages";
 import type { UpgradePolicy, Upgrades } from "./types";
@@ -287,7 +288,7 @@ function UpgradeConfirm({
         </>
       }
     >
-      <p>The interface restarts for about a minute, then reloads itself. Clusters keep running.</p>
+      <p>{interfaceRestarts}</p>
     </Dialog>
   );
 }

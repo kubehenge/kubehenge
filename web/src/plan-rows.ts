@@ -176,6 +176,11 @@ export function scaleText(before: Cluster, after: Cluster): string | undefined {
   const by = [...new Set([...was.keys(), ...is.keys()])].map((n) => (is.get(n) ?? 0) - (was.get(n) ?? 0));
   const adds = by.reduce((sum, n) => sum + Math.max(n, 0), 0);
   const removes = by.reduce((sum, n) => sum - Math.min(n, 0), 0);
+  return scaledText(adds, removes);
+}
+
+/** scaledText is scaleText from the numbers of machines added and removed. */
+export function scaledText(adds: number, removes: number): string | undefined {
   if (adds > 0 && removes > 0) {
     return `Adds ${machinesText(adds)}, removes ${removes}`;
   }

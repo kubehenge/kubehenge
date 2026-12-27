@@ -13,7 +13,7 @@ import {
 } from "./Backups";
 import { GateButton, Reason, Submit, reasonOf } from "./blocked";
 import type { OptionRow } from "./ClusterOptions";
-import { etcdRestored } from "./consequences";
+import { apiDown, controlPlanesButOne, etcdRestored, etcdWiped } from "./consequences";
 import { RemovedSnapshots } from "./RemovedSnapshots";
 import type {
   Cluster,
@@ -783,10 +783,7 @@ export function EtcdRestoreDialog({
         <>
           <p>Snapshots etcd first, so another restore undoes it.</p>
           <p>
-            {c.distribution === "talos"
-              ? "Wipes etcd and reboots every control-plane node."
-              : "Replaces all control-plane nodes but one."}{" "}
-            The API is down until the first one is back.
+            {c.distribution === "talos" ? etcdWiped : controlPlanesButOne} {apiDown}
           </p>
           <Field label="Confirm name" hint={`Type ${c.name}.`}>
             {(id) => <input id={id} value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" />}

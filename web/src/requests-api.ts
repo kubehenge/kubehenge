@@ -1,4 +1,5 @@
 import { request } from "./api";
+import type { Effect } from "./types";
 
 export type RequestState =
   | "waiting"
@@ -25,6 +26,11 @@ export interface Preview {
   warnings?: { code: string; text: string; stops?: boolean }[];
   /** A replaced machine is a control-plane node. */
   controlPlane?: boolean;
+  /** What a change does to the machines, and to how many, where the plan knows. */
+  effect?: Effect;
+  replaced?: number;
+  added?: number;
+  removed?: number;
 }
 
 /** Input is one value the assistant wrote. A hidden one may be a secret. */

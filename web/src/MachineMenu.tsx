@@ -2,7 +2,7 @@ import { useState, type JSX, type ReactNode } from "react";
 
 import { api } from "./api";
 import { blockOf, GateButton, Reason } from "./blocked";
-import { controlPlaneReplaced, machineForgotten, machineRemoved, workerReplaced } from "./consequences";
+import { controlPlaneReplaced, machineForgotten, machineRemoved, rebootText, workerReplaced } from "./consequences";
 import { poolLabel } from "./pool-machine";
 import { SilenceItems } from "./silence";
 import type { Block, Cluster, Machine } from "./types";
@@ -60,14 +60,6 @@ function askText(verb: string, c: Cluster, m: Machine): string {
     return rebootText(c);
   }
   return machineForgotten;
-}
-
-/** rebootText says what a reboot does, and warns while the cluster is changing under it. */
-export function rebootText(c: Cluster): string {
-  const moving = blockOf(c.blocked, "scale") !== undefined && !c.deleting;
-  return moving
-    ? "Shuts the VM down and starts it again. Its pods stop, and the change under way may stall."
-    : "Shuts the VM down and starts it again. Its pods stop until the node is back.";
 }
 
 // rowBlocks is what keeps a machine's Replace and Delete off, said once each in the menu itself so

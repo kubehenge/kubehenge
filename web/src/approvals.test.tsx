@@ -278,6 +278,19 @@ describe("the approvals page", () => {
     expect(named(asked, "Approve")).toHaveClass("danger");
   });
 
+  it.each([
+    [
+      { action: "change_settings", preview: { effect: "workers" as const, replaced: 2 } },
+      "Replaces 2 workers one by one.",
+    ],
+    [{ action: "change_settings", preview: { effect: "none" as const } }, "Replaces no machine."],
+    [{ action: "add_nodes", preview: { effect: "scales" as const, added: 1 } }, "Adds 1 machine."],
+    [{ action: "upgrade_appliance", preview: {} }, "Clusters keep running."],
+  ])("says what %o does to what runs", async (over, line) => {
+    open([request(over)]);
+    await expect(screen.findByRole("article")).resolves.toHaveTextContent(line);
+  });
+
   it("offers no backup where backups are off, and drops the asked one", async () => {
     const asking = request({
       action: "delete_cluster",
