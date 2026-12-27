@@ -435,6 +435,16 @@ func (c *change) call(action string, args arguments) (*assist.Args, error) {
 		}
 		a.VMID = n
 	}
+	raw, err := c.settings(action, args, a)
+	if err != nil {
+		return nil, err
+	}
+	a.Body = raw
+	return a, replayable(action, a)
+}
+
+// settings is the request's body, or nil where the call changes no setting.
+func (c *change) settings(action string, args arguments, a *assist.Args) ([]byte, error) {
 	body := schema{}
 	for name := range c.body {
 		// The version is the call's own argument, but a new cluster's is one of its settings.
@@ -450,14 +460,14 @@ func (c *change) call(action string, args arguments) (*assist.Args, error) {
 			body[name] = value
 		}
 	}
-	if len(body) > 0 {
-		raw, err := json.Marshal(body)
-		if err != nil {
-			return nil, errors.New("the settings cannot be written")
-		}
-		a.Body = raw
+	if len(body) == 0 {
+		return nil, nil
 	}
-	return a, replayable(action, a)
+	raw, err := json.Marshal(body)
+	if err != nil {
+		return nil, errors.New("the settings cannot be written")
+	}
+	return raw, nil
 }
 
 func replayable(action string, a *assist.Args) error {

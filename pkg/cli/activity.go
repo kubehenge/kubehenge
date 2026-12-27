@@ -86,7 +86,8 @@ func printActivity(cmd *cobra.Command, v *activityAnswer) error {
 		return err //nolint:wrapcheck // a failed write to the terminal is reported as it is
 	}
 	t := table(cmd)
-	for _, e := range v.Entries {
+	for i := range v.Entries {
+		e := &v.Entries[i]
 		var details []string
 		for _, k := range slices.Sorted(maps.Keys(e.Details)) {
 			if k != "requestId" && k != "auditId" {
@@ -115,7 +116,8 @@ func activityTime(at time.Time) string {
 
 // printChanges writes the long values below the table, which holds one line for each entry.
 func printChanges(cmd *cobra.Command, entries []activityEntry) error {
-	for _, e := range entries {
+	for i := range entries {
+		e := &entries[i]
 		for _, c := range e.Changes {
 			name := c.Name
 			if c.Cut {

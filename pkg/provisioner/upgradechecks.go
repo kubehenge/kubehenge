@@ -341,10 +341,3 @@ func thinBackend(ctx context.Context, kube kubernetes.Interface, svc *admissionr
 	}
 	return "", nil
 }
-
-func plural(n int, one, many string) string {
-	if n == 1 {
-		return one
-	}
-	return many
-}

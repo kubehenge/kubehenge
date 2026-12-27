@@ -104,6 +104,9 @@ type seenEntry struct {
 // many requests per page, and each would otherwise be a call to Proxmox VE.
 const headlampPrivilegeTTL = 30 * time.Second
 
+// headlampUser is the kubeconfig's one user entry, which holds no credential.
+const headlampUser = "user"
+
 // headlampContext names a cluster in Headlamp. A namespace holds no dots, so the first one
 // separates it from the name.
 func headlampContext(namespace, name string) string { return namespace + "." + name }
@@ -579,7 +582,7 @@ func (s *Server) writeHeadlampKubeconfig(ctx context.Context, kube client.Client
 		return err
 	}
 	out := clientcmdapi.NewConfig()
-	out.AuthInfos["user"] = clientcmdapi.NewAuthInfo()
+	out.AuthInfos[headlampUser] = clientcmdapi.NewAuthInfo()
 	var classes map[string]*clusterv1.ClusterClass
 	now := time.Now()
 	siteCA := ""
@@ -606,7 +609,7 @@ func (s *Server) writeHeadlampKubeconfig(ctx context.Context, kube client.Client
 		cluster.Server, cluster.CertificateAuthorityData = endpoint.server, endpoint.ca
 		out.Clusters[name] = cluster
 		kctx := clientcmdapi.NewContext()
-		kctx.Cluster, kctx.AuthInfo = name, "user"
+		kctx.Cluster, kctx.AuthInfo = name, headlampUser
 		if classes == nil {
 			if classes, err = s.classesByName(ctx, kube); err != nil {
 				return err
