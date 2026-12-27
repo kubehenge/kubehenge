@@ -802,7 +802,9 @@ Switching GitOps off, or to the other engine, removes the engine and leaves what
 
 The engine gets its copy of the credentials as `kubehenge-repository` in `argocd` or `kubehenge-gitops` in `flux-system`, never in values.
 
-Over SSH the engine trusts only the host keys in `knownHosts`, or in the owner's own Secret for Flux. The webhook and the ClusterClass's schema require at least one line for the repository's host and port, plain, wildcarded or hashed. Nothing reads a host's keys from the network. The interface shows their fingerprints to compare.
+Over SSH the engine trusts the host keys in `knownHosts`, or in the owner's own Secret for Flux. The webhook requires keys given there to name the repository's host and port, plain, wildcarded or hashed.
+
+Without them the controller reads the host's keys on first use, one of each type, and keeps them as `known_hosts` in the Secret `<cluster>-gitops`. When the engine's error names the host key, the controller reads again, at most once in ten minutes. If the host then presents another key, the Cluster's `GitOpsNotSynced` condition names both fingerprints. The new keys wait as `new_known_hosts` until **Trust new key** takes them. The interface shows the fingerprints to compare.
 
 #### The engines' web interfaces
 
@@ -975,19 +977,21 @@ Users sign in through the Proxmox VE API, with no second user directory. Every P
 
 - The Proxmox VE ticket stays on the server. The browser holds a random session ID in a `__Host-` cookie (Secure, HttpOnly, SameSite=Strict).
 - Every change also carries a per-session CSRF token.
-- Proxmox VE renews a ticket without asking the realm or the second factor again. A session therefore ends after a fixed time however active it is: eight hours by default (`--session-max-age`).
-- A password sign-in by `kubehenge login` lasts seven days by default (`--cli-session-max-age`). A token sign-in keeps the browser's time.
+- A browser sign-in ends after eight hours unused (`--session-idle-timeout`, `KUBEHENGE_SESSION_IDLE_TIMEOUT`). Each request starts the time again, those an open page makes by itself included.
+- Proxmox VE renews a ticket without asking the realm or the second factor again. A browser sign-in therefore ends 30 days after it started, however much it is used (`--session-max-age`, `KUBEHENGE_SESSION_MAX_AGE`).
+- A password sign-in by `kubehenge login` lasts seven days by default (`--cli-session-max-age`). A token sign-in keeps the browser's times.
 - Failed sign-ins are limited per user at an address and per address, never per user alone. Nobody can lock an administrator out from elsewhere.
 - The address is the connection's peer. From a peer listed in `--trusted-proxy` it is the right-most `X-Forwarded-For` entry that is not listed.
 - The frontend loads no inline script or style. The Content-Security-Policy allows none.
-- **Five failed sign-ins** for one user from one address within 15 minutes block that user from that address for the rest of the 15 minutes.
-- **Twenty failed sign-ins** from one address in that time refuse the address, whatever users they name.
-- Browser sessions end when the interface restarts on an upgrade or a certificate renewal.
-- The appliance keeps `kubehenge login` sessions across restarts, encrypted (AES-256-GCM) in its state directory. The key sits on a volume that backups leave out.
-- A ticket lasts two hours. The interface renews the ticket of a `kubehenge login` password session every 15 minutes, used or not. The session ends when Proxmox VE refuses the renewal.
+- **Five failed sign-ins** for one user from one address within 15 minutes make each further try from there wait. The wait starts at 1 s, doubles with each further failure and ends at one minute. The answer names it, also in `Retry-After`.
+- **Twenty failed sign-ins** from one address in that time do the same to the address, whatever users they name. A user or API token that has signed in from that address since the interface started is not held back by this, only by its own count.
+- A right password after the wait clears that user's count at that address. The address's own count runs out with time.
+- The appliance keeps sessions across restarts and upgrades, encrypted (AES-256-GCM) in its state directory, a token sign-in's token with them. The key sits on a volume that backups leave out.
+- No session acts while an upgrade is under way, in the interface or in Headlamp. Signing out works throughout. A sign-out that cannot be saved, as on a full disk, ends the session, says so and is saved again every minute.
+- A ticket lasts two hours. The interface renews each session's ticket every 15 minutes, used or not. The session ends when Proxmox VE refuses the renewal.
 - A renewal that gets no answer is tried again in the next round, until the ticket has run out. A break of an hour and a half therefore ends no session.
 - A round starts every minute, or once the round before it has ended. A round waits ten seconds for an answer, for eight sessions at a time.
-- After a restart a kept session works while its ticket is valid. If the sessions file cannot be read, every kept session is dropped and its user runs `kubehenge login` again.
+- After a restart a kept session works while its ticket is valid. A restart or upgrade may take an hour and a half before anyone has to sign in again. After two hours everyone does. If the sessions file cannot be read, every kept session is dropped and its user signs in again.
 
 #### The interface's certificate
 
@@ -1052,8 +1056,8 @@ The appliance's ACME client is lego, run inside the interface. Its setting, prog
 The interface needs a host name of its own, never a path such as `https://tools.example.org/kubehenge/`, because its pages and API use absolute paths.
 
 - **Ports.** Forward 443 to the appliance's 443. Headlamp is served on port 8443 of the same name, which the interface's Headlamp links use, so forward that port too.
-- **Host.** Pass the `Host` header on unchanged, and set `--public-url` (the installer's `--name`) to the name users type.
-- **Sign-in limits.** The limits count the connection's address, which behind a proxy is the proxy's, so five wrong passwords lock a user out for everyone. List the proxy with `--trusted-proxy`.
+- **Host.** Set `--public-url` (the installer's `--name`) to the name users type. Pass the `Host` header on where you can. Headlamp also takes changes from its pages at that name where the proxy rewrites it.
+- **Sign-in limits.** The limits count the connection's address, which behind a proxy is the proxy's, so five wrong passwords make that user wait, whoever signs in. List the proxy with `--trusted-proxy`.
   - From a listed proxy, the client is the right-most `X-Forwarded-For` entry that is not itself listed. The proxy must append to that header, as most do.
   - Requests from any other address count under their own address, whatever headers they carry.
 
@@ -1094,7 +1098,7 @@ The interface's account is the ServiceAccount `kubehenge-interface` in `kubeheng
 
 - Each apply asks for one lasting 30 days with the admin kubeconfig, which stays in the encrypted state. The token goes into a file of its own in the container.
 - While the appliance runs, the interface asks for the next token once the one it holds is a day old. It asks with that token, which may make tokens of its own account and no other.
-- A token copied out with a backup of the container stops working within a month. An appliance switched off for longer gets a new one from the next apply on the Administration page.
+- A token copied out with a backup of the container stops working within a month. An appliance switched off for longer asks for a new one with the admin kubeconfig from the state once the cluster refuses the old one, at start or at its hourly look. Where a passphrase is required to open the state, **Reconnect…** asks for it.
 - Deleting the ServiceAccount ends every token of it at once.
 
 #### Credentials typed in
@@ -1118,8 +1122,8 @@ Every feature that takes a credential also takes `existingSecret`, a Secret the 
 - **Write-only:** the interface never hands a value back, only whether one is set, when and by whom (`kubehenge.dev/credential-set-by`, `kubehenge.dev/credential-set-at`). Replacing one takes every value again.
   - The log records who changed which credential, never what it holds.
 - **Held to them:** the ValidatingAdmissionPolicy `kubehenge-interface-credentials` holds the interface's account to these Secrets.
-  - The account may create, change and delete only Secrets of that type, with a purpose it knows and the matching name. It may change or delete none without the label.
-  - It cannot overwrite a cluster's kubeconfig, CA or Proxmox VE token, or make a Secret Kubernetes or Cluster API acts on.
+  - The account may change and delete only Secrets of that type, with a purpose it knows and the matching name. Besides those, it may create the Secrets of a cluster's spec to restore them, and change a key Secret that holds nothing or that the controller marked unreadable.
+  - It cannot overwrite a cluster's kubeconfig, CA or Proxmox VE token. It cannot make a kubeconfig, a Proxmox VE token or a service account token.
   - The policy runs inside the API server, fails closed and binds no other account.
 
 ### Identities and health
@@ -1195,7 +1199,7 @@ A Talos node's log is read through its Talos API with the cluster's talosconfig.
 
 The interface logs each sign-in and change with its user. Each such line also goes into `activity.jsonl` in the appliance's folder, which the Activity pages read. It keeps 90 days and stays under 8 MiB by dropping its older half.
 
-**Administration, Activity** lists who did what through the interface, newest first, over the last day to 90 days. That covers sign-ins, refused sign-ins and every change, with the cluster it touched. An action that ended in an error is marked failed. Below it are the management cluster's events of the last day. It needs `Sys.Audit` on `/`.
+**Administration, Activity** lists who did what through the interface, newest first, over the last day to 90 days. That covers sign-ins, refused sign-ins and every change, with the cluster it touched. An action that ended in an error is marked failed. A change names each setting's old and new values. A long or multi-line value is behind **Show**, and so is all of node customisation, however short. `kubehenge appliance activity` prints these below the list. Each side is cut to 2000 bytes and an entry keeps 16 KiB of them, then says how many more settings there are. A secret is left out or marked `[REDACTED]`, but a bare password written in a file or command may stay. In **Administration, Activity** the values show only to those with `VM.Audit` on the cluster's pool, and for a deleted cluster only to those who may set up the appliance. Others see which settings changed. The journal and support bundles name the settings only. Below it are the management cluster's events of the last day. It needs `Sys.Audit` on `/`.
 
 Each cluster's **Activity** view lists what was done to that cluster, for everyone who sees it ([clusters.md](clusters.md#the-cluster-page)). Changes made with kubectl or through the management cluster's API show only when **kubectl changes** is on ([details](install-settings.md#kubectl-changes)).
 
@@ -1431,7 +1435,7 @@ Runs of the management-cluster module, the updater and `install.sh --upgrade` sh
 
 An apply needs the state's key and a Proxmox VE credential that can create users, roles, ACLs and VMs. The appliance keeps the key, unless a passphrase is required, and no credential by default.
 
-With automatic upgrades of the management cluster on, the appliance keeps the passphrase, where one is required, and an API token of its own Proxmox VE user. That user, `kubehenge-upgrader@pve`, holds the Administrator role on `/`.
+With automatic upgrades of the management cluster on, the appliance keeps the passphrase, where one is required, and an API token of its own Proxmox VE user. That user, `kubehenge-upgrader@pve`, holds four narrow roles of its own, never Administrator ([upgrading.md](upgrading.md#automatically-after-kubehenge)).
 
 Both are in a file only the interface's user and root can read. They are sealed with a key on a volume of the container that Proxmox VE's backups leave out, so no backup holds what opens them.
 

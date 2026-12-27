@@ -3,56 +3,295 @@
 package redact
 
 import (
+	"encoding/base64"
 	"regexp"
+	"slices"
 	"strings"
 )
 
 // Mark stands where a secret was.
 const Mark = "[REDACTED]"
 
+// What names a secret in a key of a line.
+const secretWords = `password|passwd|passphrase|_pass\b|secret|token|apikey|api_key|privatekey|private_key|certificatekey|certificate_key|certificate-key`
+
+const privateKeyMarker = `-{5}BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?-{5}`
+
 var (
-	// A key that names a secret, followed by its value: in JSON, YAML, a flag or key=value.
-	keyed = regexp.MustCompile(`(?i)("?[a-z0-9_.-]*(?:password|passwd|secret|token|apikey|api_key|privatekey|private_key|certificatekey|certificate_key|certificate-key)[a-z0-9_.-]*"?\s*[:=]\s*)("(?:[^"\\]|\\.)*"|[^\s,;}&"]+)`)
+	// A key that names a secret, followed by its value: in JSON, YAML, a flag or key=value. The value
+	// may be quoted, or quoted inside a quoted message.
+	keyed = regexp.MustCompile(`(?i)("?[a-z0-9_.-]*(?:` + secretWords + `)[a-z0-9_.-]*(?:\\?")?\s*[:=]\s*)("(?:[^"\\]|\\.)*"|'[^']*'|\\"(?:[^"\\]|\\[^"])*|[^\s"]+)`)
 	// A flag that takes a secret as its next argument, as kubeadm join and k3s print theirs.
-	flagged = regexp.MustCompile(`(?i)(--(?:token|password|certificate-key|agent-token)\s+)(\S+)`)
-	bearer  = regexp.MustCompile(`(?i)(bearer\s+)[a-z0-9._~+/=-]+`)
+	flagged = regexp.MustCompile(`(?i)(--[a-z0-9-]*(?:token|password|passphrase|secret-key|certificate-key)\s+|\b(?:k3s|rke2)\s+(?:agent|server)\b.*?\s-t\s+)(\S+)`)
+	bearer  = regexp.MustCompile(`(?i)(bearer\s+)([a-z0-9._~+/=:-]+)`)
 	// A kubeadm bootstrap token, wherever it stands.
 	bootstrapToken = regexp.MustCompile(`\b[a-z0-9]{6}\.[a-z0-9]{16}\b`)
-	privateKey     = regexp.MustCompile(`-{5}BEGIN [A-Z ]*PRIVATE KEY-{5}`)
-	// The user name and password in an address, such as a proxy's.
-	userinfo = regexp.MustCompile(`(?i)(https?://)[^/\s"'\\]+@`)
+	privateKey     = regexp.MustCompile(privateKeyMarker)
+	privateKeyEnd  = regexp.MustCompile(`-{5}END [A-Z ]*PRIVATE KEY(?: BLOCK)?-{5}`)
+	// A marker that ends its line, or an escaped one, has the key's lines after it.
+	keyOpens = regexp.MustCompile(privateKeyMarker + `(?:\s*$|\\r|\\n)`)
+	// A marker with a key's text after it, which a sentence that quotes the marker has not.
+	keyHeld = regexp.MustCompile(privateKeyMarker + `(?:\s*$|\\r|\\n|\s*[A-Za-z0-9+/=]{16,})`)
+	// The last line of a key's body, which can be short, and the ones before it.
+	keyLast = regexp.MustCompile(`(?:^|\s)[A-Za-z0-9+/]+={0,2}\s*$`)
+	keyBody = regexp.MustCompile(`(?:^|\s)[A-Za-z0-9+/]{16,}={0,2}\s*$`)
+	// What else an open key's line can be: a body line, also as a list or a quoted text holds it,
+	// the short last one, a header, a blank line or PGP's checksum.
+	keyWrapped = regexp.MustCompile(`(?:^|[\s"'|:=>\]])[A-Za-z0-9+/]{16,}={0,2}(?:\\[rn])*["',]*\s*$`)
+	keyAlone   = regexp.MustCompile(`^\s*["']?[A-Za-z0-9+/]+={0,2}(?:\\[rn])*["',]*\s*$`)
+	keyShort   = regexp.MustCompile(`[\s"'|:>\]](?:[A-Za-z0-9+/]*[0-9+/][A-Za-z0-9+/]*={0,2}|[A-Za-z0-9+/]+={1,2})(?:\\[rn])*["',]*\s*$`)
+	keyHeader  = regexp.MustCompile(`^\s*$|(?:^|\s)(?:Proc-Type|DEK-Info|Version|Comment|Charset|Hash|MessageID): |(?:^|\s)=[A-Za-z0-9+/]{4}\s*$`)
+	// kubeadm prints its certificate key on the line after the one that says so.
+	certificateKeyNext = regexp.MustCompile(`(?i)certificate key:\s*$`)
+	hexKey             = regexp.MustCompile(`\b[0-9a-f]{64}\b`)
+	// A PEM block in base64, as kubeconfigs and Secrets hold them.
+	encodedPEM = regexp.MustCompile(`LS0tLS1CRUdJTi[A-Za-z0-9+/]*={0,2}`)
+	// An image's tag, which follows a name such as external-secrets as a value would.
+	imageTag = regexp.MustCompile(`^(?:latest|v?\d+\.\d+[\w.-]*(?:@sha256:[0-9a-f]{64})?)[:.]*$`)
+	// A Secret's namespace and name.
+	namespacedName = regexp.MustCompile(`^[a-z0-9][a-z0-9.-]*/[a-z0-9][a-z0-9.-]*$`)
 )
+
+// How base64 starts for a PEM block that begins with a certificate.
+const encodedCertificate = "LS0tLS1CRUdJTiBDRVJUSUZJQ0FU"
+
+// Words an error message goes on with after "token: " and its like.
+var errorWords = []string{"cannot", "context", "failed", "get", "no", "not", "post", "secrets"}
+
+// Secrets that no key above names.
+var shaped = []struct {
+	pattern *regexp.Regexp
+	with    string
+}{
+	{regexp.MustCompile(`(?i)((?:client-key-data|client-key|key-data|tls\.key|ssh-privatekey|api-key|access-key|account_?key|sharedaccesskey)"?\s*[:=]\s*"?)[^\s"',;}/\[][^\s"',;}]*`), "${1}" + Mark},
+	{regexp.MustCompile(`(?i)\b((?:requirepass|masterauth)\s+)\S+`), "${1}" + Mark},
+	{regexp.MustCompile(`(?i)(;\s*pwd=)[^;"'\s]+`), "${1}" + Mark},
+	{regexp.MustCompile(`(?i)(authorization"?\s*[:=]\s*\[?"?(?:basic|token)\s+)[^\s"\]]+`), "${1}" + Mark},
+	// A registry's user and password, in base64.
+	{regexp.MustCompile(`(\\?"auth\\?"\s*:\s*\\?")[A-Za-z0-9+/=]{8,}`), "${1}" + Mark},
+	{regexp.MustCompile(`(PVEAuthCookie=)[^\s;"]+`), "${1}" + Mark},
+	// The password, or a token alone, before the host of an address.
+	{regexp.MustCompile(`([a-zA-Z][a-zA-Z0-9+.-]*://[^\s/:@"']*:)[^\s/"']+@`), "${1}" + Mark + "@"},
+	{regexp.MustCompile(`(://)[A-Za-z0-9_-]{20,}@`), "${1}" + Mark + "@"},
+	{regexp.MustCompile(`(\b[\w.-]+:)[^\s@"']+(@tcp\()`), "${1}" + Mark + "${2}"},
+	// A webhook's address is its secret.
+	{regexp.MustCompile(`((?:hooks\.slack\.com/services|discord(?:app)?\.com/api/webhooks)/|api\.telegram\.org/bot)[^\s"'?\\]+`), "${1}" + Mark},
+	// A signature, key or token in a query, also where JSON escapes the ampersand.
+	{regexp.MustCompile(`(?i)((?:[?&]|\\[u]0026)(?:[\w.-]*[_.-])?(?:sig|signature|key|apikey|token|secret|password|passwd|pwd|auth|credential)=)[^&\s"'\\]+`), "${1}" + Mark},
+	// curl's user and password.
+	{regexp.MustCompile(`(\bcurl\b.*?\s(?:-u\s*|--user[=\s]+)["']?[^\s:"']+:)[^\s"']+`), "${1}" + Mark},
+	// A password piped into a login.
+	{regexp.MustCompile(`(\b(?:echo|printf)\s+(?:-[neE]+\s+|'%s'\s+|"%s"\s+)?)(?:"[^"]*"|'[^']*'|[^\s|"']+)(\s*\|.*--password-stdin)`), "${1}" + Mark + "${2}"},
+	// netrc's password, on its entry's line or on its own.
+	{regexp.MustCompile(`(\b(?:login|machine)\s+\S+\s+password\s+)\S+`), "${1}" + Mark},
+	{regexp.MustCompile(`^(\s*password\s+)[^\s:=]+\s*$`), "${1}" + Mark},
+	// containerd's registry login, in base64.
+	{regexp.MustCompile(`(\bauth\s*=\s*\\?["'])[A-Za-z0-9+/=]{8,}`), "${1}" + Mark},
+	// A leading slash is a shell's working directory.
+	{regexp.MustCompile(`(?i)((?:^|[\s"'{,;])pwd\s*:\s*["']?)[^\s"'/$,}\[][^\s"',}]*`), "${1}" + Mark},
+	// Tokens known by their shape: JWTs, GitHub, GitLab, AWS, Slack, API keys, k3s and age.
+	{regexp.MustCompile(`\beyJ[\w-]+\.eyJ[\w-]+\.[\w-]*`), Mark},
+	{regexp.MustCompile(`\b(?:gh[pousr]_[A-Za-z0-9]{36,}|github_pat_\w{22,}|glpat-[\w-]{20,}|AKIA[0-9A-Z]{16}|xox[abprs]-[\w-]{10,}|sk-[\w-]{20,})`), Mark},
+	{regexp.MustCompile(`\bK10[0-9a-f]{64}::[\w.:-]+|\bAGE-SECRET-KEY-1[0-9A-Z]{58}`), Mark},
+}
+
+// What a setting under a secret's key holds that is no secret: a switch or a duration.
+var harmless = regexp.MustCompile(`(?i)^(?:true|false|enabled|disabled|none|(?:\d+(?:\.\d+)?(?:ms|s|m|h|d))+)$`)
+
+// The user part of an address, where no password follows it.
+var userOnly = regexp.MustCompile(`([a-zA-Z][a-zA-Z0-9+.-]*://)([^\s/:@"'?#\[]+)@`)
+
+// Field is a setting's value as it may be shown, by the key it stands under.
+func Field(key, value string) string {
+	name := strings.ToLower(key)
+	if value != "" && secretKey(key) && !harmless.MatchString(value) && !strings.HasSuffix(name, "ttl") && !strings.HasSuffix(name, "expiration") {
+		return Mark
+	}
+	return Text(userOnly.ReplaceAllStringFunc(value, func(m string) string {
+		parts := userOnly.FindStringSubmatch(m)
+		// git's fixed user is no token.
+		if parts[2] == "git" {
+			return m
+		}
+		return parts[1] + Mark + "@"
+	}))
+}
 
 // Line takes the secrets out of one line of a log.
 func Line(s string) string {
-	if privateKey.MatchString(s) {
+	if keyHeld.MatchString(s) || privateKey.MatchString(s) && privateKeyEnd.MatchString(s) {
 		return Mark
 	}
-	s = keyed.ReplaceAllStringFunc(s, func(m string) string {
-		parts := keyed.FindStringSubmatch(m)
-		if strings.HasPrefix(parts[2], `"`) {
-			return parts[1] + `"` + Mark + `"`
-		}
-		return parts[1] + Mark
-	})
-	s = flagged.ReplaceAllString(s, "${1}"+Mark)
-	s = bearer.ReplaceAllString(s, "${1}"+Mark)
-	s = userinfo.ReplaceAllString(s, "${1}"+Mark+"@")
+	for _, p := range shaped {
+		s = p.pattern.ReplaceAllString(s, p.with)
+	}
+	s = encodedPEM.ReplaceAllStringFunc(s, encodedValue)
+	s = keyed.ReplaceAllStringFunc(s, keyedValue)
+	s = flagged.ReplaceAllStringFunc(s, flaggedValue)
+	s = bearer.ReplaceAllStringFunc(s, bearerValue)
 	return bootstrapToken.ReplaceAllString(s, Mark)
 }
 
-// Text takes the secrets out of every line of a text.
-func Text(s string) string {
-	lines := strings.Split(s, "\n")
-	for i, l := range lines {
-		lines[i] = Line(l)
+// encodedValue keeps a certificate, unless a private key follows it in the same text.
+func encodedValue(m string) string {
+	if !strings.HasPrefix(m, encodedCertificate) {
+		return Mark
 	}
-	return strings.Join(lines, "\n")
+	// What decodes before an error is still looked through.
+	raw, _ := base64.RawStdEncoding.DecodeString(strings.TrimRight(m, "="))
+	if strings.Contains(string(raw), "PRIVATE KEY") {
+		return Mark
+	}
+	return m
+}
+
+func keyedValue(m string) string {
+	parts := keyed.FindStringSubmatch(m)
+	before, value := parts[1], parts[2]
+	quote := ""
+	for _, q := range []string{`\"`, `"`, "'"} {
+		if strings.HasPrefix(value, q) {
+			quote, value = q, value[len(q):]
+			break
+		}
+	}
+	core := strings.TrimRight(value, `,;}&)]'"\`)
+	if core == "" || readable(before, quote, core) {
+		return m
+	}
+	switch quote {
+	case "":
+		return before + Mark + value[len(core):]
+	case `\"`:
+		return before + quote + Mark
+	default:
+		return before + quote + Mark + quote
+	}
+}
+
+// readable tells whether what follows a key is no secret: a reference, a setting, a source
+// position, the next word of an error, or a value already taken out.
+func readable(before, quote, value string) bool {
+	name := strings.ToLower(strings.NewReplacer("_", "", "-", "").Replace(strings.Trim(before, `"'\=: `+"\t")))
+	word := strings.ToLower(strings.TrimRight(value, ":."))
+	switch {
+	// Brackets open an object or a list.
+	case strings.Trim(value, "[{&") == "", strings.HasPrefix(value, strings.TrimSuffix(Mark, "]")):
+		return true
+	case word == "true", word == "false", word == "null", strings.HasSuffix(name, ".go"):
+		return true
+	case slices.ContainsFunc(referenceSuffixes, func(s string) bool { return strings.HasSuffix(name, s) }),
+		strings.HasSuffix(name, "ttl"), strings.HasSuffix(name, "expiration"):
+		return true
+	case name == "secret" && namespacedName.MatchString(value):
+		return true
+	}
+	if quote != "" {
+		return false
+	}
+	colon := strings.HasSuffix(before, ": ")
+	return colon && slices.Contains(errorWords, word) || strings.HasSuffix(before, ":") && imageTag.MatchString(value)
+}
+
+func flaggedValue(m string) string {
+	parts := flagged.FindStringSubmatch(m)
+	if parts[2] == "true" || parts[2] == "false" || strings.HasPrefix(parts[2], "-") {
+		return m
+	}
+	return parts[1] + Mark
+}
+
+// bearerValue leaves a word, as in "invalid bearer token".
+func bearerValue(m string) string {
+	parts := bearer.FindStringSubmatch(m)
+	token := strings.TrimRight(parts[2], ".:")
+	if len(token) < shortestToken && !strings.ContainsAny(token, ".0123456789") {
+		return m
+	}
+	return parts[1] + Mark
+}
+
+// shortestToken is the length from which letters alone are taken for a token.
+const shortestToken = 20
+
+// maxKeyLines is how far a private key without an end is taken out. A PEM key is shorter.
+const maxKeyLines = 256
+
+// KeyLeftOut stands where a private key's lines were.
+const KeyLeftOut = "[private key left out]"
+
+// Lines redacts a log one line after another, and takes a private key's lines out with them.
+type Lines struct {
+	Out []string
+	// left is how many more lines the open key may take.
+	left int
+	// full is set when the line before was a full line of the key's body.
+	full bool
+	// hexNext is set when the line before announced a certificate key.
+	hexNext bool
+}
+
+// Add redacts the next line.
+func (k *Lines) Add(line string) {
+	if k.left > 0 && k.takes(line) {
+		return
+	}
+	k.left = 0
+	switch {
+	case keyOpens.MatchString(line):
+		if !privateKeyEnd.MatchString(line) {
+			k.left, k.full = maxKeyLines, false
+		}
+		k.Out = append(k.Out, KeyLeftOut)
+	case privateKeyEnd.MatchString(line) && !privateKey.MatchString(line):
+		k.takeBack()
+	default:
+		redacted := Line(line)
+		if k.hexNext {
+			redacted = hexKey.ReplaceAllString(redacted, Mark)
+		}
+		k.hexNext = certificateKeyNext.MatchString(line)
+		k.Out = append(k.Out, redacted)
+	}
+}
+
+// takes tells whether the line belongs to the open key.
+func (k *Lines) takes(line string) bool {
+	full := keyWrapped.MatchString(line)
+	switch {
+	case privateKeyEnd.MatchString(line):
+		k.left = 0
+	case keyOpens.MatchString(line):
+		k.left, k.full = maxKeyLines, false
+	case full, keyAlone.MatchString(line), keyHeader.MatchString(line), k.full && keyShort.MatchString(line):
+		k.left, k.full = k.left-1, full
+	default:
+		return false
+	}
+	return true
+}
+
+// takeBack handles a key whose start was cut off: what stands before its end goes too.
+func (k *Lines) takeBack() {
+	kept := len(k.Out)
+	for body := keyLast; kept > 0 && body.MatchString(k.Out[kept-1]); body = keyBody {
+		kept--
+	}
+	k.Out = append(k.Out[:kept], KeyLeftOut)
+}
+
+// Text takes the secrets out of every line of a text, and a private key's lines with them.
+func Text(s string) string {
+	var k Lines
+	for l := range strings.SplitSeq(s, "\n") {
+		k.Add(l)
+	}
+	return strings.Join(k.Out, "\n")
 }
 
 // What names a secret in an object's field: such a key's text is taken out whole.
 var secretKeys = []string{
-	"password", "passwd", "secret", "token", "privatekey", "apikey", "credential", "talosconfig",
+	"password", "passwd", "passphrase", "secret", "token", "privatekey", "apikey", "credential", "talosconfig",
 	"kubeconfig", "certificatekey", "encryptionkey",
 }
 

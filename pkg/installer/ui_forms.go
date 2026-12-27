@@ -562,8 +562,11 @@ func ctidSetting() *setting {
 				if !inRange(s, ctidMin, ctidMax) {
 					return errors.New("enter a number from 100 up")
 				}
-				if s != m.S.Cfg.CTID && !m.S.Node.IDFree(m.ctx, s) {
-					return errors.New("ID taken by another guest")
+				if s == m.S.Cfg.CTID {
+					return nil
+				}
+				if reason := m.S.Node.IDRefusal(m.ctx, s); reason != "" {
+					return errors.New(reason)
 				}
 				return nil
 			})}

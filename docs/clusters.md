@@ -547,7 +547,9 @@ Give the repository's URL, branch or ref and directory, and how it is read:
 
 An HTTP proxy does not carry SSH, so over SSH the repository is reached directly. A site whose forge is reachable only through the proxy needs HTTPS. The interface, the CLI and `kubectl` warn of it for such a cluster.
 
-Over SSH, give the server's host keys as `known_hosts` lines, from the forge's published keys or `ssh-keygen -F <host>`. Kubehenge never reads them from the network. It shows their fingerprints beside the deploy key.
+Over SSH, the server's host keys can be left empty. The controller then reads them from the server on first use and holds every later connection to them. The read trusts whatever answers for the host that first time, so compare the fingerprints shown beside the deploy key with the forge's published ones. To rule that out, give the keys as `known_hosts` lines, from the forge's published keys or `ssh-keygen -F <host>`. The controller reads from the management cluster, without a proxy. Where it cannot reach the server, give the keys.
+
+When the server presents another key, the sync fails and the cluster names the old and new fingerprints. If the change is expected, choose **Trust new key** under **Options**, or run `kubehenge cluster gitops trust-host-key NAME`. The command shows the fingerprints and asks, or takes each changed one as `--fingerprint`. With kubectl, set `gitops.knownHosts` to the new keys. Keys given there are changed there.
 
 To replace the deploy key, use **New key** under **Options**, or `kubehenge cluster gitops rotate-key NAME`. The command prints the new public key to add at the forge, then waits until the repository's host takes it, or stops at once with `--no-wait`. The cluster keeps reading with the old key until the forge takes the new one, then switches, so it is never cut off. A second rotation replaces only the pending key. With kubectl, make a key with `ssh-keygen -t ed25519 -N '' -f key` and store it as the pending key with `kubectl patch secret <name>-gitops --type merge -p "{\"data\":{\"pending-identity\":\"$(base64 -w0 key)\",\"pending-identity.pub\":\"$(base64 -w0 key.pub)\"}}"`. Add `key.pub` at the forge, then remove the old key.
 
@@ -1022,6 +1024,8 @@ Kubehenge adds these exceptions:
 Add the workload clusters' node networks and any internal registry or release mirror. The setup check warns when a mirror host that looks internal is not covered. The interface, the CLI and `kubectl` warn the same of a cluster's own mirrors.
 
 Proxmox VE downloads disk images through the datacenter's proxy. The Add-on Provider for Helm gets the authority too.
+
+Traefik's check for a newer version and the nodes' time sync (UDP 123) still go out directly. A firewall may drop both on a workload cluster with nothing lost, as its nodes fall back to the hypervisor's clock. The management nodes have no such fallback, so give them a reachable server under **Time servers** (`network.ntp` sets a cluster's own).
 
 A workload cluster that sets no proxy of its own sends its nodes and add-ons through this one, with its exceptions ([below](#sites-with-limited-access)). Its nodes trust the proxy's authority. A user name and password go along and sit on the nodes. The clusters' administrators, and the management cluster's, can read them. A kubeadm or Talos cluster gives them to its API server too where the exceptions do not cover its OIDC issuer or audit webhook. Anyone who can view its `kube-system` pods, or on kubeadm its ConfigMaps, then reads them. A change of the proxy replaces their nodes one at a time.
 
@@ -1671,11 +1675,30 @@ After every change, the appliance writes the cluster to `<prefix>/clusters/<name
 
 The **Backups** tab downloads it, as does `kubehenge cluster export <name>`. Both say whether the Secrets are included. Without a target the download still works.
 
+A Secret the cluster loses stays in the stored spec and in the download, sealed, until it is back. A key Secret that lacks a value counts as lost. A typed-in credential stays until it is removed through the interface. The controller makes a lost GitOps deploy key again, and the spec then holds the new one.
+
+When another cluster of the same name takes the spec's place, the earlier one's spec is kept once, at `<prefix>/clusters/<namespace>.<name>/earlier/cluster.yaml`. `restore-secrets` reads it like any other spec.
+
 #### Creating a cluster again from its spec
 
 `kubehenge cluster create --from <file>` creates the cluster again with the wizard's checks. It opens the sealed Secrets with the appliance's key and makes them first. The controller then finds the old keys. A Secret that already exists is left as it is.
 
-A Secret it cannot open stops the command, which names it. `--without-secrets` goes on without it.
+Before it creates the cluster, the command names each Secret it cannot open and says what follows. It asks whether to go on, or goes on at once with `--yes`. One that may not be made, or that exists already, is named afterwards.
+
+A sealed value opens under the cluster's own namespace and name. Under another name it opens for an offline key (`--identity`), for an administrator, and for who holds `VM.Allocate` on the pool of the cluster it was sealed for. A spec saved by an older version opens too.
+
+#### Putting back a lost Secret
+
+A cluster that exists and has lost a Secret of its spec gets it back with `kubehenge cluster restore-secrets --from <file>`, or with **Restore Secrets…** in its **More** menu or on its **Health** tab. It takes `VM.Allocate` on the cluster's pool, and the appliance's key or an offline key: `--identity`, or **Offline key** in the dialog. The command opens the Secrets on your machine. The dialog sends the key to the appliance for that one restore, which keeps and logs none of it.
+
+Missing Secrets are made. A key Secret that lacks a value gets it back, as do backup keys that are unreadable. Every other Secret stays, and the cluster is not changed. One that cannot be opened or is refused is named, and the others are still restored. The spec of an earlier cluster of the same name, or one saved by an older version, needs one confirmation: **Restore anyway**, or `--earlier`.
+
+Any other key Secret whose values are there but damaged has to be deleted first, with `kubectl delete secret`. An emptied key Secret counts as lost, so the stored spec and the download keep its good copy. One with damaged values replaces that copy, so restore from a spec made before the damage.
+
+The values in a spec are sealed, so `kubectl apply` or a GitOps sync of it does not bring them back. If you manage the cluster with kubectl or GitOps, either:
+
+- Run `kubehenge cluster restore-secrets --from <file>`. Add `--identity <identity file>` if the spec is sealed to an offline key of yours.
+- Apply the Secret again from your own copy or repository, with the same name, namespace, type and values.
 
 #### Recovery keys
 
@@ -1693,7 +1716,7 @@ The spec collects these by name, whatever labels they carry:
 
 | Secret | Why it is kept |
 | --- | --- |
-| `<name>.backup`, `.dns01`, `.acme-eab`, `.bgp`, `.gitops`, `.oidc-client`, and the alert, remote write and external Alertmanager credentials | The credentials typed into the interface exist nowhere else. |
+| `<name>.backup`, `.dns01`, `.acme-eab`, `.bgp`, `.gitops`, `.oidc-client`, `.log-<output>`, and the alert, remote write and external Alertmanager credentials | The credentials typed into the interface exist nowhere else. |
 | `<name>-gitops` | It holds the deploy key registered at the repository host. |
 | `<name>-backup-keys` | It decrypts the cluster's backups in the target. |
 | `<name>-encryption` | It decrypts the Secrets in a restored etcd (kubeadm). |
@@ -1707,7 +1730,9 @@ The providers use a Secret that exists when the control plane is created. `creat
 
 Anything labelled `kubehenge.dev/cluster-name: <name>`, ConfigMaps included, is kept too. A Secret is picked up within half a minute of its label.
 
-Log output credentials (`<name>.log-<output>`) are not collected by name, and nothing makes them again. Label each one `kubehenge.dev/cluster-name: <name>` to keep it. Otherwise type it in again after a rebuild.
+`create --from` does not restore ConfigMaps. If the cluster names one, such as an audit policy, apply the file's ConfigMap documents with `kubectl apply -n <namespace>` first. For a new namespace, run `create --from` once: it makes the namespace and refuses the cluster. Then apply them and run it again.
+
+A labelled Secret is left out if Kubehenge makes its name for this cluster, such as `<cluster>-kubeconfig`, or if the name is another cluster's. The download names each one left out. A Secret of type `cluster.x-k8s.io/secret` under a name of your own is not restored.
 
 The controller makes the rest again. These are left out:
 
@@ -2215,11 +2240,11 @@ kubehenge cluster delete web --yes
 
 - `kubehenge login <url>` signs in once for every command, `appliance` and `cluster` alike. `kubehenge logout` ends it and reports an error if the interface could not end the session.
 - Sign in as a user with `--user root@pam --password-file <file>` (or `KUBEHENGE_PASSWORD`). Add `--totp <code>` for a second factor.
-- A password login lasts seven days by default, and on the appliance it outlives a restart of the interface ([Sessions](architecture.md#sessions)).
+- A password login lasts seven days by default, and on the appliance it outlives restarts and upgrades of the interface ([Sessions](architecture.md#sessions)).
 - A password login ends earlier once Proxmox VE no longer accepts the user. Run `kubehenge login` again when a command says the login has ended.
 - A password login survives an hour and a half in which the interface is stopped or cannot reach Proxmox VE. After a longer break it may have ended.
 - A new `kubehenge login` ends the password login it replaces. A command still running carries on with the new login at the same address.
-- `kubehenge token list`, `create <name>` and `revoke <name>` manage the signed-in user's own API tokens, as the API tokens page in the user menu does. A token is privilege-separated unless `--same-privileges` is given, so it holds nothing until it is granted roles in Proxmox VE. `--expire-days` sets the expiry, 365 days by default and 0 for never. The secret is printed once. A login made with a token cannot manage tokens, since Proxmox VE does not let a token do so.
+- `kubehenge token list`, `create <name>` and `revoke <name>` manage the signed-in user's own API tokens, as the API tokens page in the user menu does. A token has your own rights. With `--same-privileges=false` it has its own, none until you give it some in Proxmox VE. `--expire-days` sets the expiry, 365 days by default and 0 for never. The secret is printed once. A login made with a token cannot manage tokens, since Proxmox VE does not let a token do so.
 - Sign in with a Proxmox VE API token through `--token-file <file>` (or `KUBEHENGE_PROXMOX_TOKEN`), written as `<user>@<realm>!<name>=<secret>`. That login lasts as long as the token.
 - Neither the password nor the token shows in a process list.
 - A job with no login file signs in from the environment: set `KUBEHENGE_URL` and `KUBEHENGE_PROXMOX_TOKEN` and run `cluster` or `appliance` commands. They sign in for that run alone and write no file, and they win over a login file. With `KUBEHENGE_URL` set, a missing token is an error. The token alone leaves the login file in use. `KUBEHENGE_CA` names a CA file, as `--ca` does.
@@ -2385,7 +2410,7 @@ kubectl -n clusters get secret prod-kubeconfig -o jsonpath='{.data.value}' | bas
 | `releaseMirror` | RKE2 and k3s only | The cluster's own release mirror ([above](#a-clusters-own-release-mirror)). `url` is an `http://` or `https://` address without credentials, a query or a trailing slash. `caBundle` is the PEM authority of an `https://` mirror. Unset, the management cluster's mirror or GitHub. |
 | `firewall` | no | `enabled` (default `true`), `servingPorts` (default `true`) and `ports`, a list of `protocol` (`tcp` or `udp`), `port` and an optional `endPort` ([above](#firewall)). Changing it reaches the running nodes in place. |
 | `securityGroups` | no | Up to 16 Proxmox VE security group names, applied after the cluster's own traffic and before the serving ports. They need the firewall on ([above](#firewall)). Changing it reaches the running nodes in place. |
-| `gitops` | no | `enabled` (default false). `engine`, `argocd` (default) or `flux`. `repository`, with `url` (`https://` or `ssh://`), `revision` (a branch or full ref, default `main`) and `path` (default `.`) and `caBundle` (PEM, for an `https://` server the usual authorities do not sign, not with Flux and `existingSecret`). `auth`, `none` (default), `deployKey`, `token` or `existingSecret`. `deployKey` works over `ssh://`. The key is in the Secret `<name>-gitops` beside the Cluster, its public half under `identity.pub`. `token` is the cluster's `gitops` credential, `username` and `password`. With `existingSecret`, the field `existingSecret` names the Secret. Neither it nor `signIn.existingSecret` may be `kubehenge-repository`, `kubehenge-oidc-client`, `kubehenge-gitops` or `kubehenge-flux-web`, which Kubehenge keeps. `knownHosts`, the server's host keys as known_hosts lines, at least one for the URL's host and port. It is required over `ssh://` except for Flux with `existingSecret`. `hostname` and `tlsSecret`, to serve the web interface through the ingress controller. `admins`, the first provider's groups that administer Argo CD. `signIn`, with `clientID` (the provider's own when unset) and `clientSecret`, `none` (default, PKCE), `stored` or `existingSecret`. `stored` is the cluster's `oidc-client` credential, key `clientSecret`. With `existingSecret`, the field `signIn.existingSecret` names the Secret. `ui` (default false), Flux's web interface, which needs `hostname` and a client secret. `ui` and `admins` need an identity provider in `oidc`. |
+| `gitops` | no | `enabled` (default false). `engine`, `argocd` (default) or `flux`. `repository`, with `url` (`https://` or `ssh://`), `revision` (a branch or full ref, default `main`) and `path` (default `.`) and `caBundle` (PEM, for an `https://` server the usual authorities do not sign, not with Flux and `existingSecret`). `auth`, `none` (default), `deployKey`, `token` or `existingSecret`. `deployKey` works over `ssh://`. The key is in the Secret `<name>-gitops` beside the Cluster, its public half under `identity.pub`. `token` is the cluster's `gitops` credential, `username` and `password`. With `existingSecret`, the field `existingSecret` names the Secret. Neither it nor `signIn.existingSecret` may be `kubehenge-repository`, `kubehenge-oidc-client`, `kubehenge-gitops` or `kubehenge-flux-web`, which Kubehenge keeps. `knownHosts`, the server's host keys as known_hosts lines, at least one for the URL's host and port. Empty, they are read on first use, except with Flux and `existingSecret`, whose Secret carries them. `hostname` and `tlsSecret`, to serve the web interface through the ingress controller. `admins`, the first provider's groups that administer Argo CD. `signIn`, with `clientID` (the provider's own when unset) and `clientSecret`, `none` (default, PKCE), `stored` or `existingSecret`. `stored` is the cluster's `oidc-client` credential, key `clientSecret`. With `existingSecret`, the field `signIn.existingSecret` names the Secret. `ui` (default false), Flux's web interface, which needs `hostname` and a client secret. `ui` and `admins` need an identity provider in `oidc`. |
 | `oidc` | no | Up to eight providers: `issuerURL`, `clientID`, `usernameClaim`, `usernamePrefix`, `groupsClaim`, `groupsPrefix`, `scopes`, `certificateAuthority` ([above](#signing-in-with-openid-connect)). Unset, the providers set for every cluster. |
 | `upgrades` | no | Automatic Kubernetes upgrades. `mode` (`off`, `patch` or `minor`, default `off`) and `window` ([upgrading.md](upgrading.md#automatically-inside-a-window)). `nodeImages` (default true) sets whether the nodes move to new builds of their VM template in the window ([above](#node-image-refresh)). On Talos it sets whether they move to new Talos patch releases ([above](#talos-upgrades)). |
 | `talosVersion` | Talos only | The Talos release the nodes run, such as `v1.14.4`. Changing it upgrades them in place ([above](#talos-upgrades)). |

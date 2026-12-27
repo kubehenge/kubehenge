@@ -203,6 +203,43 @@ describe("sign-in", () => {
     await expect(screen.findByRole("button", { name: "Sign in" })).resolves.toBeInTheDocument();
   });
 
+  it("says that a sign-out did not go through and tries again", async () => {
+    const routes: Parameters<typeof fakeServer>[0] = {
+      "GET /api/session": () => ({ body: { user: "alice@pve", csrf: "c1" } }),
+      "GET /api/clusters": () => ({ body: [web] }),
+      "DELETE /api/session": () => {
+        throw new TypeError("Failed to fetch");
+      },
+    };
+    const calls = fakeServer(routes);
+    const user = userEvent.setup({ delay: null });
+    render(<App />);
+
+    await user.click(await screen.findByRole("button", { name: "Sign out" }));
+    await expect(screen.findByText("Sign-out did not go through. Trying again.")).resolves.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Sign in" })).not.toBeInTheDocument();
+
+    routes["DELETE /api/session"] = { status: 204 };
+    await expect(screen.findByRole("button", { name: "Sign in" }, { timeout: 5000 })).resolves.toBeInTheDocument();
+    expect(calls.filter((c) => c.key === "DELETE /api/session")).toHaveLength(2);
+  });
+
+  it("signs out and says when the server could not save it", async () => {
+    fakeServer({
+      "GET /api/session": () => ({ body: { user: "alice@pve", csrf: "c1" } }),
+      "GET /api/clusters": () => ({ body: [web] }),
+      "DELETE /api/session": () => ({ status: 500, body: { error: "not saved", code: "sign-out-unsaved" } }),
+    });
+    const user = userEvent.setup({ delay: null });
+    render(<App />);
+
+    await user.click(await screen.findByRole("button", { name: "Sign out" }));
+    await expect(
+      screen.findByText("Signed out. A restart could undo it until the appliance's disk has space."),
+    ).resolves.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Sign in" })).toBeInTheDocument();
+  });
+
   it("sends OpenID realms to their identity provider and shows a failed return", async () => {
     window.history.replaceState(null, "", "/?signin-error=the+sign-in+through+the+identity+provider+failed");
     fakeServer({
@@ -388,6 +425,21 @@ describe("sign-in", () => {
     });
   });
 
+  it("keeps Sign in off while the server asks to wait", async () => {
+    fakeServer({
+      "GET /api/session": { status: 401 },
+      "GET /api/realms": { body: [{ realm: "pve", type: "pve" }] },
+      "POST /api/session": { status: 429, body: { error: "too many failed sign-ins. Try again in 32 s" } },
+    });
+    const user = userEvent.setup({ delay: null });
+    render(<App />);
+    await waitFor(() => expect(screen.getByLabelText("Realm")).toHaveValue("pve"));
+    await user.type(screen.getByLabelText("User name"), "alice");
+    await user.type(screen.getByLabelText("Password"), "wrong{Enter}");
+    await expect(screen.findByText(/Try again in 32 s/u)).resolves.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Sign in" })).toBeDisabled();
+  });
+
   it("offers the realm last signed in with, while Proxmox VE still has it", async () => {
     const realms = [
       { realm: "pam", type: "pam" },
@@ -488,6 +540,51 @@ describe("a session that ends under an open page", () => {
     await signIn(user, dialog);
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Sign in" })).not.toBeInTheDocument());
     expect(screen.getByLabelText("Name")).toHaveValue("half-done");
+  });
+
+  it("shows no refusal on the page behind the sign-in", async () => {
+    window.history.replaceState(null, "", "/");
+    const routes: Record<string, Route> = { ...setup("alice@pve"), "GET /api/clusters": { body: [web] } };
+    fakeServer(routes);
+    render(<App />);
+    await screen.findByRole("link", { name: "web" });
+    routes["GET /api/clusters"] = { status: 401, body: { error: "not signed in" } };
+    act(() => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await screen.findByRole("dialog", { name: "Sign in" });
+    expect(screen.queryByText("Not signed in.")).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "web" })).toBeInTheDocument();
+  });
+
+  it("listens for changes again after signing in again", async () => {
+    const opened: { readyState: number }[] = [];
+    vi.stubGlobal(
+      "EventSource",
+      class extends EventTarget {
+        static readonly CLOSED = 2;
+        readyState = 1;
+        constructor() {
+          super();
+          opened.push(this);
+        }
+        close(): void {
+          this.readyState = 2;
+        }
+      },
+    );
+    const routes = setup("alice@pve");
+    fakeServer(routes);
+    const user = userEvent.setup({ delay: null });
+    await typeName(user);
+    const dialog = await endSession(routes);
+    const before = opened.length;
+    // The server refuses the stream of an ended session, which stays closed.
+    for (const stream of opened.slice(-1)) {
+      stream.readyState = 2;
+    }
+    await signIn(user, dialog);
+    await waitFor(() => expect(opened.length).toBeGreaterThan(before));
   });
 
   it("keeps one dialog when more requests fail while it is open", async () => {

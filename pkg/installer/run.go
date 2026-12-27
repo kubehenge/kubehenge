@@ -465,7 +465,8 @@ func (r *Runner) Cleanup(ctx context.Context) {
 	// A cancelled create is removed by Proxmox VE itself, so the destroy finds nothing. A fresh read
 	// decides whether anything is left. Its empty /var/lib/lxc/<id>/rootfs is Proxmox VE's own, and a
 	// later create works over it.
-	if err != nil && r.S.Node.IDFree(ctx, id) {
+	// An id that was used or is out of range has no guest either.
+	if err != nil && r.noGuest(ctx, id) {
 		err = nil
 	}
 	r.removed, r.stuck = err == nil, err != nil
@@ -473,6 +474,13 @@ func (r *Runner) Cleanup(ctx context.Context) {
 	for _, s := range []string{"create", "start", "address", "network", "certificate", "install", "service", "updates", "entry"} {
 		delete(r.done, s)
 	}
+}
+
+// noGuest reports whether no guest has the id: Proxmox VE takes it, or refuses it for its range or
+// an earlier use.
+func (r *Runner) noGuest(ctx context.Context, id string) bool {
+	reason := r.S.Node.IDRefusal(ctx, id)
+	return reason == "" || strings.Contains(reason, "was used before") || strings.Contains(reason, "next-id range")
 }
 
 // forgetNeighbour drops the node's neighbour entry for the removed container's address, so a retry
@@ -681,8 +689,8 @@ func (r *Runner) needSpace(ctx context.Context, dir string, kib int64, what, fix
 
 func (r *Runner) stepCreate(ctx context.Context) error {
 	c := &r.S.Cfg
-	if !r.S.Node.IDFree(ctx, c.CTID) {
-		return settingErr(settingCTID, fmt.Sprintf("ID %s was taken by another guest during the install", c.CTID), "Run it again, or name a free ID with --ctid")
+	if reason := r.S.Node.IDRefusal(ctx, c.CTID); reason != "" {
+		return settingErr(settingCTID, fmt.Sprintf("Proxmox VE refuses ID %s: %s", c.CTID, reason), "Run it again, or name a free ID with --ctid")
 	}
 	args := []string{
 		"create", c.CTID, c.TemplateStorage + ":vztmpl/" + r.template,

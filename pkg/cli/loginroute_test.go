@@ -168,7 +168,7 @@ func TestTemplateCreateGoesThroughTheLoginAndFollowsTheBuild(t *testing.T) {
 	if _, ok := body["bridge"]; ok {
 		t.Errorf("an offline build was sent a bridge: %v", body)
 	}
-	wantRequests(t, f, "GET /api/templates"+auth, "POST /api/templates"+auth, "GET /api/templates"+auth)
+	wantRequests(t, f, "GET /api/templates"+auth, "GET /api/proxmox/storages"+auth, "POST /api/templates"+auth, "GET /api/templates"+auth)
 }
 
 func TestTemplateCreateAsksAgainAfterAFailedPoll(t *testing.T) {

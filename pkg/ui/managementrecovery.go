@@ -7,9 +7,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -28,6 +28,8 @@ const (
 	maxImport = 64 << 20
 	// specEvery is how often the clusters' specs are compared with those stored.
 	specEvery = time.Minute
+	// storedSpecWait bounds the look into the target that a spec's download waits for.
+	storedSpecWait = 10 * time.Second
 )
 
 // dismissBackupWarning silences the warning that the management cluster's etcd is not backed up,
@@ -63,7 +65,7 @@ func (s *Server) exportManagement(w http.ResponseWriter, r *http.Request, u user
 	}
 	bundle, err := s.Appliance.ExportState(r.Context(), req.Passphrase, req.ExportPassphrase)
 	if errors.Is(err, appliance.ErrNoEtcdBackups) {
-		done(false)
+		done(false, false)
 		writeError(w, http.StatusConflict, err.Error())
 		return
 	}
@@ -75,6 +77,34 @@ func (s *Server) exportManagement(w http.ResponseWriter, r *http.Request, u user
 	w.Header().Set("Content-Disposition", `attachment; filename="kubehenge-export.age"`)
 	w.Header().Set("Cache-Control", "no-store")
 	_, _ = w.Write(bundle)
+}
+
+// snapshotKey hands out the key that opens the management cluster's snapshots without the appliance.
+func (s *Server) snapshotKey(w http.ResponseWriter, r *http.Request, u user) {
+	var req struct {
+		Passphrase string `json:"passphrase"`
+	}
+	if !readJSON(w, r, &req) || !s.mayBackUpManagement(w, r, u) {
+		return
+	}
+	done, ok := s.reservePassphrase(w, u)
+	if !ok {
+		return
+	}
+	key, err := s.Appliance.SnapshotKey(r.Context(), req.Passphrase)
+	if errors.Is(err, appliance.ErrNoEtcdBackups) {
+		done(false, false)
+		writeError(w, http.StatusConflict, err.Error())
+		return
+	}
+	if !checkPassphrase(w, done, err) {
+		return
+	}
+	s.Log.Warn("management cluster snapshot key downloaded", "user", u.ticket.Username)
+	w.Header().Set("Content-Type", "text/plain")
+	w.Header().Set("Content-Disposition", `attachment; filename="kubehenge-snapshot-key.txt"`)
+	w.Header().Set("Cache-Control", "no-store")
+	_, _ = w.Write(key)
 }
 
 // importManagement puts an export into an appliance with no management cluster, so that it can
@@ -98,7 +128,8 @@ func (s *Server) importManagement(w http.ResponseWriter, r *http.Request, u user
 		return
 	}
 	unreadable, err := s.Appliance.ImportState(r.Context(), req.Bundle, req.ExportPassphrase)
-	done(errors.Is(err, appliance.ErrExportPassphrase))
+	// Not a right guess: a bundle of the caller's own would clear the count of the state passphrase.
+	done(errors.Is(err, appliance.ErrExportPassphrase), false)
 	switch {
 	case errors.Is(err, appliance.ErrExportPassphrase):
 		writeError(w, http.StatusForbidden, err.Error())
@@ -136,7 +167,7 @@ func (s *Server) recreateManagement(w http.ResponseWriter, r *http.Request, u us
 	}
 	err := a.RecreateManagement(r.Context(), r.PathValue("name"), req.Passphrase, req.Nodes, placed, ticket, s.applied(ticket, req.Passphrase))
 	if jobConflict(err) {
-		done(false)
+		done(false, false)
 		writeError(w, http.StatusConflict, err.Error())
 		return
 	}
@@ -180,7 +211,7 @@ func (s *Server) recreationPlacement(w http.ResponseWriter, r *http.Request, u u
 
 // recreationTicket checks that the user may make the management cluster again and reserves the
 // passphrase's tries, then renews the user's ticket for the run, which needs its whole life.
-func (s *Server) recreationTicket(w http.ResponseWriter, r *http.Request, u user) (*pve.Ticket, func(bool), bool) {
+func (s *Server) recreationTicket(w http.ResponseWriter, r *http.Request, u user) (*pve.Ticket, func(wrong, right bool), bool) {
 	saved := s.Appliance.SavedSettings()
 	if saved == nil {
 		writeError(w, http.StatusConflict, "there is no management cluster to recreate")
@@ -195,7 +226,7 @@ func (s *Server) recreationTicket(w http.ResponseWriter, r *http.Request, u user
 	}
 	ticket, err := s.Accounts.Renew(r.Context(), u.ticket)
 	if err != nil {
-		done(false)
+		done(false, false)
 		s.proxmoxError(w, r, err)
 		return nil, nil, false
 	}
@@ -222,7 +253,7 @@ func (s *Server) recoverManagement(w http.ResponseWriter, r *http.Request, u use
 	}
 	err := s.Appliance.RecoverManagement(req.Passphrase, req.Nodes, placed, ticket, s.applied(ticket, req.Passphrase))
 	if jobConflict(err) {
-		done(false)
+		done(false, false)
 		writeError(w, http.StatusConflict, err.Error())
 		return
 	}
@@ -246,7 +277,18 @@ func (s *Server) clusterSpec(w http.ResponseWriter, r *http.Request, u user) {
 		s.kubeError(w, r, err)
 		return
 	}
-	raw, err := provisioner.ClusterSpecYAML(c, objects, s.specSealer())
+	var lost []provisioner.SpecSecret
+	if s.Appliance != nil {
+		ctx, cancel := context.WithTimeout(r.Context(), storedSpecWait)
+		defer cancel()
+		if lost, err = s.lostSecrets(ctx, c, objects); err != nil && !errors.Is(err, appliance.ErrNoEtcdBackups) {
+			s.Log.WarnContext(r.Context(), "the spec is handed out without the Secrets only the stored one holds", "cluster", c.Namespace+"/"+c.Name, "error", err)
+		}
+	}
+	raw, err := provisioner.ClusterSpecYAML(c, objects, s.specSealer(), lost...)
+	if err == nil {
+		raw, err = provisioner.NoteLeftOut(r.Context(), u.kube, c, raw)
+	}
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
@@ -254,6 +296,15 @@ func (s *Server) clusterSpec(w http.ResponseWriter, r *http.Request, u user) {
 	w.Header().Set("Content-Type", "application/yaml")
 	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", c.Name+".cluster.yaml"))
 	_, _ = io.Copy(w, bytes.NewReader(raw))
+}
+
+// lostSecrets are the cluster's missing key Secrets that its stored spec still holds, sealed.
+func (s *Server) lostSecrets(ctx context.Context, c *clusterv1.Cluster, objects []client.Object) ([]provisioner.SpecSecret, error) {
+	stored, at, err := s.Appliance.StoredClusterSpec(ctx, c.Namespace, c.Name)
+	if err != nil {
+		return nil, fmt.Errorf("looking for lost Secrets: %w", err)
+	}
+	return provisioner.LostSpecSecrets(c, objects, stored, at), nil
 }
 
 // specSealer seals Secrets' values with the appliance's recovery key. Without an appliance a spec
@@ -265,13 +316,16 @@ func (s *Server) specSealer() provisioner.SecretSealer {
 	return s.Appliance.SealSpecSecret
 }
 
-// createRequestOf is the wizard's request for the cluster an exported spec describes.
+// createRequestOf is the wizard's request for the cluster an exported spec describes. The request
+// keeps the spec, whose control plane and worker pools take the place of the wizard's.
 func createRequestOf(c *clusterv1.Cluster) createRequest {
 	t := &c.Spec.Topology
+	waits := provisioner.NodeTimeoutsOf(&t.ControlPlane.Deletion)
 	req := createRequest{
 		Namespace: c.Namespace, Name: c.Name, Class: t.ClassRef.Name, Version: t.Version,
-		Variables: map[string]json.RawMessage{},
-		Pods:      c.Spec.ClusterNetwork.Pods.CIDRBlocks, Services: c.Spec.ClusterNetwork.Services.CIDRBlocks,
+		Variables:            map[string]json.RawMessage{},
+		ControlPlaneTimeouts: &waits,
+		spec:                 c,
 	}
 	if t.ControlPlane.Replicas != nil {
 		req.ControlPlaneReplicas = *t.ControlPlane.Replicas
@@ -279,18 +333,85 @@ func createRequestOf(c *clusterv1.Cluster) createRequest {
 	for _, v := range t.Variables {
 		req.Variables[v.Name] = json.RawMessage(v.Value.Raw)
 	}
-	if len(t.Workers.MachineDeployments) > 0 {
-		md := &t.Workers.MachineDeployments[0]
-		if md.Replicas != nil {
-			req.WorkerReplicas = *md.Replicas
-		}
-		minimum, errMin := strconv.ParseInt(md.Metadata.Annotations[provisioner.AutoscalerMinAnnotation], 10, 32)
-		maximum, errMax := strconv.ParseInt(md.Metadata.Annotations[provisioner.AutoscalerMaxAnnotation], 10, 32)
-		if errMin == nil && errMax == nil {
-			req.WorkerAutoscaling = &poolAutoscaling{Min: int32(minimum), Max: int32(maximum)}
+	return req
+}
+
+// keepSpec gives the new cluster what a spec holds that a person or the interface set. Of the
+// annotations under Kubehenge's and Cluster API's own names, which mostly record the old cluster's
+// state, only the switch for silencing machines during changes is one.
+func keepSpec(c, spec *clusterv1.Cluster) {
+	from := spec.DeepCopy()
+	c.Labels = from.Labels
+	for k, v := range from.Annotations {
+		domain, _, named := strings.Cut(k, "/")
+		if _, set := c.Annotations[k]; !set && (k == provisioner.AutoSilenceAnnotation || !named || domain != "kubehenge.dev" && !strings.HasSuffix(domain, "cluster.x-k8s.io")) {
+			c.Annotations[k] = v
 		}
 	}
-	return req
+	class := c.Spec.Topology.ClassRef
+	c.Spec.ClusterNetwork, c.Spec.AvailabilityGates, c.Spec.Topology = from.Spec.ClusterNetwork, from.Spec.AvailabilityGates, from.Spec.Topology
+	c.Spec.Topology.ClassRef = class
+}
+
+// specPoolsAllowed holds each worker pool of a spec to what a pool added or changed is held to, and
+// the values a pool or the control plane sets for itself to what the cluster's values are held to.
+func (s *Server) specPoolsAllowed(w http.ResponseWriter, r *http.Request, u user, class *clusterv1.ClusterClass, req *createRequest, c *clusterv1.Cluster) bool {
+	if req.spec == nil {
+		return true
+	}
+	if !s.overridesAllowed(w, r, u, class, req, "control plane", c.Spec.Topology.ControlPlane.Variables.Overrides) {
+		return false
+	}
+	pools := provisioner.TopologyPools(c)
+	for i := range c.Spec.Topology.Workers.MachineDeployments {
+		md := c.Spec.Topology.Workers.MachineDeployments[i].DeepCopy()
+		waits := provisioner.NodeTimeoutsOfPool(&md.Deletion)
+		problem := provisioner.PoolNameProblem(c.Name, provisioner.NodeNamePrefix(c), md.Name)
+		if a := autoscalingOf(md.Metadata.Annotations); problem == "" && a != nil && !a.valid() {
+			problem = autoscalingCounts
+		}
+		if problem == "" {
+			problem = applyPool(md, &poolChange{Replicas: md.Replicas, Timeouts: &waits}, pools)
+		}
+		if problem != "" {
+			writeError(w, http.StatusUnprocessableEntity, "pool "+md.Name+": "+problem)
+			return false
+		}
+		if !s.overridesAllowed(w, r, u, class, req, "pool "+md.Name, md.Variables.Overrides) {
+			return false
+		}
+	}
+	return true
+}
+
+// overridesAllowed runs the create's checks on the cluster's values as the overrides of one of its
+// parts change them, and names the part in a refusal.
+func (s *Server) overridesAllowed(w http.ResponseWriter, r *http.Request, u user, class *clusterv1.ClusterClass, req *createRequest, part string, overrides []clusterv1.ClusterVariable) bool {
+	if len(overrides) == 0 {
+		return true
+	}
+	of := *req
+	of.Variables = maps.Clone(req.Variables)
+	for _, v := range overrides {
+		if !slices.ContainsFunc(class.Spec.Variables, func(d clusterv1.ClusterClassVariable) bool { return d.Name == v.Name }) {
+			writeError(w, http.StatusUnprocessableEntity, fmt.Sprintf("%s: cluster class %s has no setting %s", part, req.Class, v.Name))
+			return false
+		}
+		of.Variables[v.Name] = json.RawMessage(v.Value.Raw)
+	}
+	got := &capturedResponse{header: w.Header().Clone()}
+	if s.mayCreate(got, r, u, class, &of) {
+		return true
+	}
+	var answer struct {
+		Error string `json:"error"`
+	}
+	if json.Unmarshal(got.body.Bytes(), &answer) != nil || answer.Error == "" {
+		got.relay(w)
+		return false
+	}
+	writeError(w, got.status, part+": "+answer.Error)
+	return false
 }
 
 // storeClusterSpecs keeps every cluster's spec in the management backups' target, after a change
@@ -342,7 +463,11 @@ func (s *Server) storeSpecsOnce(ctx context.Context, stored map[string]string) {
 			continue
 		}
 		build := func(seal provisioner.SecretSealer) ([]byte, error) {
-			return provisioner.ClusterSpecYAML(c, objects, seal)
+			lost, err := s.lostSecrets(ctx, c, objects)
+			if err != nil {
+				return nil, err
+			}
+			return provisioner.ClusterSpecYAML(c, objects, seal, lost...)
 		}
 		if err := s.Appliance.StoreClusterSpec(ctx, c.Namespace, c.Name, build); err != nil {
 			s.Log.Warn("storing a cluster's spec", "cluster", key, "error", err)

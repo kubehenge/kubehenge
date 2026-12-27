@@ -29,11 +29,18 @@ describe("api tokens", () => {
 
     await user.click(screen.getByRole("button", { name: "Create token…" }));
     const create = screen.getByRole("dialog");
-    expect(within(create).getByText(/^Starts with no rights/u)).toHaveTextContent("Datacenter, Permissions");
-    expect(within(create).getByRole("link", { name: "the privileges needed" })).toHaveAttribute(
+    expect(within(create).getByRole("radio", { name: "Same rights as me" })).toBeChecked();
+    expect(within(create).getByText(/^Until /u)).toBeInTheDocument();
+    await user.click(within(create).getByRole("radio", { name: "Own rights" }));
+    expect(within(create).getByText(/^None until you/u)).toHaveTextContent("give it some in Proxmox VE");
+    expect(within(create).getByRole("link", { name: "give it some" })).toHaveAttribute(
       "href",
       "https://kubehenge.dev/docs/clusters#who-may-do-what",
     );
+    await user.click(within(create).getByRole("radio", { name: "Same rights as me" }));
+    await user.click(within(create).getByRole("checkbox", { name: "Never expires" }));
+    expect(within(create).getByLabelText("Expires in days")).toBeDisabled();
+    await user.click(within(create).getByRole("checkbox", { name: "Never expires" }));
     await user.type(within(create).getByLabelText("Name"), "new");
     await user.click(within(create).getByRole("button", { name: "Create" }));
     const secret = await screen.findByRole("dialog", { name: "Token dev@pve!new" });
@@ -41,7 +48,7 @@ describe("api tokens", () => {
     expect(calls.find((c) => c.key === "POST /api/tokens")?.body).toMatchObject({
       name: "new",
       expireDays: 365,
-      privsep: true,
+      privsep: false,
     });
     await user.click(within(secret).getByRole("button", { name: "Done" }));
 

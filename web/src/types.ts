@@ -470,6 +470,18 @@ export interface ActivityEntry {
   cluster?: string;
   failed?: boolean;
   details?: Record<string, string>;
+  /** The settings' values too long for details. */
+  changes?: ValueChange[];
+  /** How many more settings changed than changes holds. */
+  more?: number;
+}
+
+/** A value of a setting, as it was and is. */
+export interface ValueChange {
+  name: string;
+  was: string;
+  is: string;
+  cut?: boolean;
 }
 
 /** Who did what through the interface, and the management cluster's events, newest first. */
@@ -823,6 +835,8 @@ export interface GitOpsKeys {
   /** The repository URL the deploy key was made for. */
   deployKeyUrl?: string;
   hostKeys?: string[];
+  /** What the host presents now in place of hostKeys. */
+  newHostKeys?: string[];
   keyState?: string;
 }
 
@@ -1242,6 +1256,8 @@ export interface ManagementBackups {
   exportedAt?: string;
   /** Set once the appliance holds the recovery key that opens the specs' Secrets. */
   specKey?: boolean;
+  /** Set while the appliance can hand out a key that opens snapshots. */
+  snapshotKey?: boolean;
   /** Set while a replaced recovery key waits for the last spec to be re-sealed. */
   specKeyPending?: boolean;
   /** The backups on the management cluster's own volume, which need no settings. */
@@ -1512,6 +1528,8 @@ export interface SetupStatus {
    * or lacks room for the next. For administrators only.
    */
   diskFull?: { usedPercent: number; freeMiB: number; backupCopy?: { mib: number; capMiB: number } };
+  /** The settings that were wrong and got their default, for administrators only. */
+  settingWarnings?: string[];
   /** The Proxmox VE API's certificate goes unverified (--proxmox-insecure); for administrators only. */
   proxmoxInsecure?: boolean;
   /** An earlier run left its encrypted state. */
@@ -1520,6 +1538,8 @@ export interface SetupStatus {
   passphrase?: boolean;
   /** An administrator requires a passphrase to open the state. */
   passphraseRequired?: boolean;
+  /** The interface's token for the management cluster ran out, and only the state passphrase gets a new one. */
+  tokenRefused?: boolean;
   /** Which release last applied the management cluster, and what applying this one changes. */
   upgrade?: ManagementUpgrade;
   /** The interface reads every API server's log as it is written. For administrators only. */

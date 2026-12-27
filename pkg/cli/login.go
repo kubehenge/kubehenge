@@ -492,6 +492,7 @@ func refused(req *http.Request, res *http.Response, answer []byte) error {
 func refusalOf(status string, answer []byte) error {
 	var e struct {
 		Error        string                  `json:"error"`
+		Code         string                  `json:"code"`
 		MissingRoots []appliance.MissingRoot `json:"missingRoots"`
 	}
 	if json.Unmarshal(answer, &e) != nil || e.Error == "" {
@@ -499,6 +500,9 @@ func refusalOf(status string, answer []byte) error {
 	}
 	if len(e.MissingRoots) > 0 {
 		return &missingRootsError{message: e.Error, roots: e.MissingRoots}
+	}
+	if e.Code == "earlierCluster" {
+		return errors.New(e.Error + ". Confirm with --earlier")
 	}
 	return errors.New(e.Error)
 }
@@ -671,14 +675,22 @@ func signInTo(ctx context.Context, l *login, user, passwordFile, tokenFile, totp
 		return errors.New("no password: give --password-file or KUBEHENGE_PASSWORD")
 	}
 	pending, err := c.signInStep(ctx, "/api/session", map[string]string{"username": user, "password": password})
-	if err != nil || !pending {
+	if err != nil || pending == nil {
 		return err
+	}
+	if !pending.TOTP {
+		return fmt.Errorf("%s has no TOTP second factor, and the command line takes no other: give --token-file", user)
 	}
 	if totp == "" {
 		return fmt.Errorf("%s has a second factor: give --totp", user)
 	}
 	_, err = c.signInStep(ctx, "/api/session/second-factor", map[string]string{"kind": "totp", "code": totp})
 	return err
+}
+
+// secondFactor is what of the interface's second factors a command can answer.
+type secondFactor struct {
+	TOTP bool `json:"totp"`
 }
 
 // askPassword reads the user's password from the terminal without showing it.
@@ -695,30 +707,30 @@ func askPassword(user string) (string, error) {
 }
 
 // signInStep sends a sign-in step and keeps in the login the session its answer starts, and tells
-// whether that waits for a second factor. Each step ends the session it came with and starts
+// the second factor it waits for, if any. Each step ends the session it came with and starts
 // another, so the last cookie the answer sets is the live one, as a browser would keep it.
-func (c *interfaceClient) signInStep(ctx context.Context, path string, body map[string]string) (bool, error) {
+func (c *interfaceClient) signInStep(ctx context.Context, path string, body map[string]string) (*secondFactor, error) {
 	res, err := c.open(ctx, http.MethodPost, path, body)
 	if err != nil {
-		return false, err
+		return nil, err
 	}
 	defer func() { _ = res.Body.Close() }()
 	l := c.login
 	var sess struct {
-		CSRF         string `json:"csrf"`
-		SecondFactor any    `json:"secondFactor"`
+		CSRF         string        `json:"csrf"`
+		SecondFactor *secondFactor `json:"secondFactor"`
 	}
 	if err := json.NewDecoder(io.LimitReader(res.Body, maxInterfaceAnswer)).Decode(&sess); err != nil {
-		return false, fmt.Errorf("the interface's answer: %w", err)
+		return nil, fmt.Errorf("the interface's answer: %w", err)
 	}
 	for _, cookie := range res.Cookies() {
 		l.Cookie, l.Value = cookie.Name, cookie.Value
 	}
 	l.CSRF = sess.CSRF
 	if l.Value == "" {
-		return false, errors.New("the interface set no session")
+		return nil, errors.New("the interface set no session")
 	}
-	return sess.SecondFactor != nil, nil
+	return sess.SecondFactor, nil
 }
 
 // endSession ends the session l holds, if it is a login with one. It reaches the interface as login

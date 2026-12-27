@@ -115,8 +115,8 @@ func (s *Session) Prepare(ctx context.Context) error {
 	}
 	if s.Cfg.CTID == "" {
 		s.Cfg.CTID = facts.NextID
-	} else if !s.Node.IDFree(ctx, s.Cfg.CTID) {
-		return userErr(fmt.Sprintf("--ctid %s is taken by another guest", s.Cfg.CTID), "Name a free ID, or leave --ctid out")
+	} else if reason := s.Node.IDRefusal(ctx, s.Cfg.CTID); reason != "" {
+		return userErr(fmt.Sprintf("Proxmox VE refuses --ctid %s: %s", s.Cfg.CTID, reason), "Name a free ID, or leave --ctid out")
 	}
 	return nil
 }
@@ -212,7 +212,7 @@ func (s *Session) FillStorages(ties Ties) error {
 			if s.Facts.ShortRoot != "" {
 				return userErr("no storage that takes container disks has the 9 GiB free that the appliance needs: "+s.Facts.ShortRoot, "Free space, or name another with --storage")
 			}
-			return userErr("no enabled, active storage here takes container disks", "Enable one, or name one with --storage")
+			return userErr("no enabled, active storage here takes container disks", "In Proxmox VE under Datacenter, Storage, Edit, enable one with Container under Content, or name one with --storage")
 		case len(list) == 1 || ties == PickBest:
 			c.Storage = list[0].Name
 			s.noticef("storage %s (%s) for the appliance's disks, %s", list[0].Name, list[0].Type, why(len(list), false))
@@ -226,7 +226,7 @@ func (s *Session) FillStorages(ties Ties) error {
 		case s.Facts.TemplateHeld != "":
 			c.TemplateStorage = s.Facts.TemplateHeld
 		case len(list) == 0:
-			return userErr("no enabled, active storage here takes container templates", "Give a directory, NFS or CIFS storage the content type Container template, or name one with --template-storage")
+			return userErr("no enabled, active storage here takes container templates", "In Proxmox VE under Datacenter, Storage, Edit, enable a directory, NFS or CIFS storage with Container template under Content, or name one with --template-storage")
 		case len(list) == 1 || ties == PickBest:
 			c.TemplateStorage = list[0].Name
 			room := ""

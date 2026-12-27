@@ -8,7 +8,7 @@ The appliance is the container tagged `kubehenge`. It runs no SSH server. Reach 
 
 | Unit | What it runs |
 | --- | --- |
-| `kubehenge.service` | The interface on port 443 and the gate in front of the shared Headlamp on port 8443. It also runs the management cluster's applies and the VM template builds. A restart signs browsers out, but not `kubehenge login`. |
+| `kubehenge.service` | The interface on port 443 and the gate in front of the shared Headlamp on port 8443. It also runs the management cluster's applies and the VM template builds. A restart signs nobody out, unless the interface stays stopped for more than an hour and a half. |
 | `kubehenge-headlamp.service` | The shared Headlamp server, on loopback only. `kubehenge-headlamp.socket` starts it on the first visit, through `kubehenge-headlamp-proxy.service`. The proxy and Headlamp stop after 15 minutes without an open Headlamp page. `inactive` is therefore normal. |
 | `kubehenge-update.path` | Watches for upgrade requests from the interface. |
 | `kubehenge-update.service` | Installs a newer signed release on request. |
@@ -221,7 +221,7 @@ On a Proxmox VE of several nodes, a pod's `kubehenge-pve-relay` container logs e
 | "could not download … (curl exit …, HTTP status …)" | The node cannot reach GitHub, which it needs for Kubehenge's release and OpenTofu. The installer has already tried eight more times. Status 404 is a missing file and 407 a proxy that wants credentials. | Let the node reach GitHub ([architecture.md](architecture.md#hosts-each-part-reaches)). |
 | "could not download … (curl exit 60 …)" | The certificate of GitHub or the proxy is not trusted, as a proxy that inspects TLS re-signs it. | Check the proxy and its CA, and add the company CA to the node's trust store. |
 | "could not download … (HTTP status 407)" | The proxy wants credentials the installer's proxy address does not carry. | Put the user and password in the proxy address. |
-| "… does not match its checksum" | The file is not the one this `install.sh` names. Nothing of it was installed. | Check that nothing between the node and GitHub changes downloads. Fetch `install.sh` again from the release you mean to install. With `--release <file>`, check the file and the checksum given with `--sha256`. |
+| "… does not match its checksum" | The file is not the one this `install.sh` names. Nothing of it was installed. | Check that nothing between the node and GitHub changes downloads. Fetch `install.sh` again from the release you mean to install. With `--release <file>`, check the file against its `SHA256SUMS` file or the checksum given with `--sha256`. |
 | "Proxmox VE's certificate is valid for …, not …" | The URL's name or address is not in the API's certificate. The installer stops before it creates anything. | Give `--proxmox-url` with a name or address the message lists, or [have the certificate list yours](install.md#an-address-the-certificate-lacks). |
 | The API's CA is not trusted | The installer stops before it creates anything. | Give the CA with `--proxmox-ca` ([install.md](install.md#the-ca)). |
 | "this node cannot connect to the Proxmox VE API at …" | The node could not open a connection to port 8006. This is no certificate problem. | Check the node's firewall, and `LISTEN_IP` in `/etc/default/pveproxy`. Or give a URL it reaches with `--proxmox-url`. |
@@ -257,10 +257,11 @@ On a Proxmox VE of several nodes, a pod's `kubehenge-pve-relay` container logs e
 | "Sign-in failed" with a right password | Proxmox VE gives one answer to a wrong password, an unknown or disabled user, and a realm that requires a second factor the user lacks. Ask an administrator to set up the factor. |
 | "Wrong code, a locked factor or a cluster without quorum" | Eight wrong TOTP codes lock TOTP until a recovery key is used. Proxmox VE says nothing of it. Sign in with a recovery key. Without one, an administrator resets the user's factors. A cluster without quorum refuses every code, a right one too, because Proxmox VE records each use in its cluster files. Sign in on a node's console until quorum returns. |
 | "Wrong recovery key, or the cluster has no quorum" | A recovery key is written to Proxmox VE's cluster files, which a cluster without quorum cannot change. Sign in on a node's console until quorum returns. |
-| `"Session ended. Sign in again."` | Proxmox VE no longer accepts the session. A browser session lasts 8 h at most, and a `kubehenge login` password sign-in 7 days. |
-| Signed in, but every management cluster read fails after a restore | The backup is older than the interface's token for the management cluster, which lasts 30 days. The appliance's log says "The token ran out while the appliance was off". Apply the management cluster again on the Administration page. |
-| Sign-in refused after several tries | Five failures within 15 minutes lock a user out from that address until the 15 minutes are up. Twenty failures from one address, whichever users they name, lock the address out. |
-| Everyone is locked out after one person's typos | Behind a reverse proxy, every sign-in counts under the proxy's address. List the proxy with `--trusted-proxy` ([architecture.md](architecture.md#behind-a-reverse-proxy)). |
+| `"Session ended. Sign in again."` | Proxmox VE no longer accepts the session. A browser session ends after 8 h unused or 30 days in all, and a `kubehenge login` password sign-in after 7 days. |
+| "Signed out. A restart could undo it until the appliance's disk has space." | The sign-out holds, but could not be saved. Free space on the appliance's disk. Kubehenge saves it again every minute. |
+| Signed in, but every management cluster read fails after a restore or a long time off | The interface's token for the management cluster, which lasts 30 days, is refused. The appliance gets a new one from the state by itself, at start or at its hourly look, and tries every minute while that fails. With a required passphrase, press **Reconnect…** in the warning at the top, or run `kubehenge appliance reconnect --passphrase-file <file>`. |
+| "Too many failed sign-ins. Try again in … s" | Five failures within 15 minutes for one user from one address, or twenty from one address, make further tries wait. The wait doubles from 1 s to one minute at most. The address's wait spares a user or API token that has signed in from there since the interface started. |
+| Everyone has to wait after one person's typos | Behind a reverse proxy, every sign-in counts under the proxy's address. List the proxy with `--trusted-proxy` ([architecture.md](architecture.md#behind-a-reverse-proxy)). |
 | "Security keys work only in Proxmox VE" | A WebAuthn key answers only on Proxmox VE's own page. Choose **Use API token** and give one of that user's Proxmox VE API tokens. |
 | An OpenID sign-in does not come back | Register `https://<appliance>/api/openid/callback` with the identity provider, and `https://<appliance>:8443/oidc-callback` for the shared Headlamp. A Headlamp sign-in can only be finished in the browser that started it. |
 
@@ -295,7 +296,7 @@ A run needs these:
 | "Bridge … has MTU …" | The MTU is above the bridge's. Its larger frames never pass. Use the bridge's MTU or less, or raise the bridge's under System, Network. |
 | "context deadline exceeded" for a `helm_release` | The release's pods did not get ready in time. After a failed run, the log ends with why, when the management cluster's API answers: "What the management cluster's pods wait for" names each pod and why, such as too little memory on the nodes. "The hook Jobs" gives the last 50 log lines of each Job that failed or still runs, "The providers that are not ready" gives each Cluster API provider's version and conditions, and "The latest warnings" the newest Warning events of those namespaces. The error line names the provider or condition that held the run up. When the API does not answer within a few seconds, the log says so in one line and adds nothing else. |
 | "The management cluster is being applied or removed" or "the appliance upgrade is finishing its checks" | A run is going on. Wait for that to finish. |
-| A wrong passphrase, where one is required | An apply cannot read the state. The admin credentials and removal answer "the passphrase does not open the management cluster's state". The passphrase has to be the one set when it was required. After five wrong ones within 15 minutes, the admin credentials refuse further tries until those 15 minutes are up. A lost passphrase cannot be recovered ([what still works, and how to start over](install.md#losing-the-passphrase)). |
+| A wrong passphrase, where one is required | An apply cannot read the state. The admin credentials and removal answer "the passphrase does not open the management cluster's state". The passphrase has to be the one set when it was required. After five wrong ones within 15 minutes, each further try waits, from 1 s to one minute at most. A lost passphrase cannot be recovered ([what still works, and how to start over](install.md#losing-the-passphrase)). |
 | "the state file … does not parse" or "is empty" | The file `terraform.tfstate` in the appliance's management folder was cut short, as by a full disk. The passphrase is not the problem. Where the message gives a `cp` line, OpenTofu's previous copy parses: run that line, then try again. Else import an [export](install-settings.md#export-for-a-new-appliance). |
 | "a removal of the management cluster did not finish. Remove it again to finish it …" | A removal was cut off or failed after it began. An apply waits until it has ended, since it could make a second backup volume. Remove again, which also clears what a removal cut off after its destroy left. |
 | "The appliance stopped during the run" | The appliance restarted while a run was going on. Apply again. |
@@ -757,7 +758,8 @@ Kubehenge's controller holds a cluster's backups back, neither installing nor re
 | `BackupsInvalid` | The backup settings are ones Velero would not take, such as a schedule it cannot read. The event says which. Correct them under **Options**, or in the `backups` variable. |
 | `BackupCredentialMissing`, `"no credential of the cluster's own for the backup target, for which the one for every cluster never stands in: type one in for it in the interface, or name a Secret of the cluster's velero namespace in existingSecret"` | Store the cluster's own key, or name such a Secret. Backups wait until then. |
 | "Secret … holds no accessKeyID and secretAccessKey" | The credential named lacks one or both of its keys. Store it again. |
-| Condition `BackupKeysGone` | The cluster's `<cluster>-backup-keys` Secret was deleted after the keys were made. Kubehenge makes no new ones, since its backups and etcd snapshots could not be read with them, and writes no new data meanwhile. Put the Secret back from your own copy of it with `kubectl apply -f <file>`, and the condition clears on the next reconcile. `kubehenge cluster create --from` cannot do this, as it refuses a cluster that exists. Without a copy, only [restoring a management etcd snapshot](install-settings.md#restoring) taken before the deletion brings it back. That takes every cluster's objects back to then. |
+| Condition `BackupKeysGone` | The cluster's `<cluster>-backup-keys` Secret was deleted after the keys were made. Kubehenge makes no new ones, since its backups and etcd snapshots could not be read with them, and writes no new data meanwhile. Put the Secret back, from the cluster's stored spec with `kubehenge cluster restore-secrets --from <file>` ([clusters.md](clusters.md#putting-back-a-lost-secret)). The spec's values are sealed, so applying it with kubectl or GitOps does not restore them. Use the command, or apply the Secret from your own copy. The condition clears on the next reconcile. |
+| Condition `EncryptionKeyGone` or `IngressCAGone` | The Secret `<cluster>-encryption` or `<cluster>.ingress-ca` was deleted, or its content is unreadable. Restore it the same way. With the reason `SecretUnreadable`, which `BackupKeysGone` can have too, restore it the same way: the controller marks the Secret `kubehenge.dev/unreadable` and the restore puts its value back. |
 
 A create that carries a backup key can answer "another create of cluster … is under way". An earlier create of that name was cut short. Create again once 30 seconds have passed.
 
@@ -948,7 +950,7 @@ A Helm error such as `admission webhook … denied the request` in an add-on's n
   - Argo CD: `kubectl -n argocd get application kubehenge -o jsonpath='{.status.conditions}'`.
   - Flux: `kubectl -n flux-system get gitrepositories,kustomizations`.
   - An authentication error means the repository does not hold the cluster's deploy key or token. A new URL gets a new deploy key, so add the key shown after saving the new URL.
-  - A host key mismatch means the forge changed its keys. Put its new keys in `gitops.knownHosts`.
+  - A changed host key is named with its old and new fingerprints. If expected, choose **Trust new key**, or put the new keys in `gitops.knownHosts`.
   - An unknown revision or path means the branch, ref or directory does not exist in the repository.
 - **`GitOpsWaiting`**, "GitOps waits for …", means the engine syncs nothing until it has what follows.
   - "the deploy key". Kubehenge makes it once the cluster exists.
@@ -958,7 +960,8 @@ A Helm error such as `admission webhook … denied the request` in an add-on's n
 
 #### Repository host keys and certificates
 
-- **"knownHosts: Required value"** or **"no host key is for …, the repository's host"** means an `ssh://` repository needs its host's keys in `gitops.knownHosts`.
+- **"no host key is for …, the repository's host"** means `gitops.knownHosts` holds keys of another host.
+- **"GitOps waits for the repository host's SSH keys"** means the controller could not read them. Give them in `gitops.knownHosts`.
   - Write them as a `known_hosts` file does, with a line for the URL's host and port (`[host]:port` for a port other than 22).
   - Take them from the forge's published keys, or from `ssh-keygen -F <host>` on a machine that already trusts it.
   - `ssh-keyscan` reads them over the network unchecked. Compare its fingerprints with the forge's before using them.
@@ -1291,7 +1294,7 @@ After a restore of the management cluster, and then daily, the controller compar
 - **Unowned VMs** on the management cluster's Health means VMs in Kubehenge's pools that no cluster owns, as for a cluster created since the snapshot. Delete them in Proxmox VE when you are sure. Their addresses are held meanwhile ([below](#an-address-is-held-for-a-vm-no-machine-owns)).
 - The token that lists the VMs must see them. A list with no VM at all is taken as a token that sees nothing, and marks no cluster.
 
-`kubehenge cluster create --from` restores the spec's Secrets with the appliance's recovery key, which an export carries. It names any Secret it cannot open. `--without-secrets` goes on without them.
+`kubehenge cluster create --from` restores the spec's Secrets with the appliance's recovery key, which an export carries. It names any Secret it cannot open, says what follows and asks before it creates the cluster without it.
 
 ### The Proxmox VE certificate or CA changed
 

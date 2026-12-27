@@ -47,13 +47,13 @@ func (s *Server) tokenUser(w http.ResponseWriter, r *http.Request, token string)
 		return seen.ticket
 	}
 	id := redactToken(token)
-	done, allowed := s.limiter.reserve(signInCounts(id, r)...)
-	if !allowed {
-		writeError(w, http.StatusTooManyRequests, "too many failed sign-ins. Try again later")
+	done, wait := s.limiter.reserve(signInCounts(id, r)...)
+	if wait > 0 {
+		tooMany(w, signInsFailed, wait)
 		return nil
 	}
 	ticket, err := s.Accounts.TokenUser(r.Context(), token)
-	done(errors.Is(err, pve.ErrAuthentication))
+	done(errors.Is(err, pve.ErrAuthentication), err == nil)
 	if err != nil {
 		if errors.Is(err, pve.ErrAuthentication) {
 			s.Log.Info("API token refused", "token", id, "address", clientAddress(r))

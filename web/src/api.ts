@@ -93,7 +93,7 @@ export class ApiError extends Error {
 /** referenceMark sets a request's id apart from the message an error shows it under. */
 export const referenceMark = "\nReference: ";
 
-const httpUnauthorised = 401;
+export const httpUnauthorised = 401;
 const httpForbidden = 403;
 
 // The session's CSRF token, which every change has to carry in a header, and its user.
@@ -314,7 +314,7 @@ async function sendOnce(
   noteDemo(res);
   if (!res.ok) {
     const { message, requestId, code, names } = await errorOf(res);
-    // A session ends in an upgrade, which the server refuses sessions during.
+    // The server refuses sessions during an upgrade.
     if (res.status === httpUnauthorised) {
       await lostSession(method, path);
     }
@@ -559,6 +559,8 @@ export interface Api {
   deployKeyState: (ns: string, name: string) => Promise<DeployKeyState>;
   /** rotateDeployKey replaces the cluster's deploy key and returns the new one. */
   rotateDeployKey: (ns: string, name: string) => Promise<DeployKeyState>;
+  /** trustHostKey takes the repository host's new keys. */
+  trustHostKey: (ns: string, name: string, fingerprints: string[]) => Promise<void>;
   apiTokens: () => Promise<ApiTokens>;
   createApiToken: (req: {
     name: string;
@@ -585,6 +587,8 @@ export interface Api {
   credential: (name: "kubeconfig" | "talosconfig", passphrase: string) => Promise<Blob>;
   removeManagement: (passphrase: string, removeBackups: boolean) => Promise<Job>;
   takeOverManagement: (passphrase: string) => Promise<void>;
+  /** reconnectManagement gets a new token for the management cluster from the state. */
+  reconnectManagement: (passphrase: string) => Promise<void>;
   /** cancelManagement stops the apply or removal under way. */
   cancelManagement: () => Promise<void>;
   /** statePassphrase requires newPassphrase to open the management cluster's state, or stops requiring one. */
@@ -605,14 +609,22 @@ export interface Api {
   dismissBackupWarning: () => Promise<ManagementBackups>;
   /** rotateSpecKey replaces the recovery key and re-seals every stored spec to it. */
   rotateSpecKey: () => Promise<ManagementBackups>;
+  /** snapshotKey downloads the key that opens the management cluster's etcd snapshots. */
+  snapshotKey: (passphrase: string) => Promise<Blob>;
   /** exportManagement downloads the appliance's state, encrypted with exportPassphrase. */
   exportManagement: (passphrase: string, exportPassphrase: string) => Promise<Blob>;
   /** importManagement puts an export, as base64, into an appliance with no management cluster. */
   importManagement: (bundle: string, exportPassphrase: string) => Promise<ManagementBackups>;
+  /** restoreSecrets puts back the Secrets of the cluster's spec that are missing, and names them. */
+  restoreSecrets: (
+    ns: string,
+    name: string,
+    body: { spec: string; earlier: boolean; identity: string },
+  ) => Promise<{ restored: string[]; skipped: string[] }>;
   /** clusterSpec downloads the cluster's spec as the backup target keeps it. */
   clusterSpec: (ns: string, name: string) => Promise<Blob>;
   upgrades: () => Promise<Upgrades>;
-  /** upgrade asks the updater for version. The server ends every session at once, so the interface shows the upgrade screen. */
+  /** upgrade asks the updater for version. The interface then shows the upgrade screen. */
   upgrade: (version: string) => Promise<void>;
   /** upgradeState tells, signed in or not, which release runs and whether an upgrade is under way. */
   upgradeState: () => Promise<UpgradeState>;
@@ -801,6 +813,8 @@ export const api: Api = {
   removeCredential: (purpose, cluster) => act("DELETE", credentialPath(purpose, cluster)),
   deployKeyState: (ns, name) => request("GET", `${clusterPath(ns, name)}/gitops/key`),
   rotateDeployKey: (ns, name) => request("POST", `${clusterPath(ns, name)}/gitops/rotate-key`),
+  trustHostKey: (ns, name, fingerprints) =>
+    act("POST", `${clusterPath(ns, name)}/gitops/trust-host-key`, { fingerprints }),
   apiTokens: () => request("GET", "/api/tokens"),
   createApiToken: (req) => request("POST", "/api/tokens", req),
   revokeApiToken: (name) => act("DELETE", `/api/tokens/${encodeURIComponent(name)}`),
@@ -828,6 +842,7 @@ export const api: Api = {
   removeManagement: (passphrase, removeBackups) =>
     request("POST", "/api/setup/remove", { passphrase, confirm: "remove", removeBackups }),
   takeOverManagement: (passphrase) => act("POST", "/api/setup/take-over", { passphrase }),
+  reconnectManagement: (passphrase) => act("POST", "/api/setup/reconnect", { passphrase }),
   cancelManagement: () => act("POST", "/api/setup/cancel"),
   statePassphrase: (required, passphrase, newPassphrase) =>
     act("PUT", "/api/setup/state-passphrase", { required, passphrase, newPassphrase }),
@@ -852,10 +867,12 @@ export const api: Api = {
     request("POST", "/api/appliance/etcd-backups/recover", { passphrase, nodes }),
   dismissBackupWarning: () => request("POST", "/api/appliance/etcd-backups/warning/dismissal"),
   rotateSpecKey: () => request("POST", "/api/appliance/spec-key/rotation"),
+  snapshotKey: (passphrase) => download("POST", "/api/appliance/etcd-backups/key", { passphrase }),
   exportManagement: (passphrase, exportPassphrase) =>
     download("POST", "/api/appliance/export", { passphrase, exportPassphrase }),
   importManagement: (bundle, exportPassphrase) =>
     request("POST", "/api/appliance/import", { bundle, exportPassphrase }),
+  restoreSecrets: (ns, name, body) => request("POST", `${clusterPath(ns, name)}/secrets`, body),
   clusterSpec: (ns, name) => download("GET", `${clusterPath(ns, name)}/spec`),
   upgrades: () => request("GET", "/api/appliance/upgrades"),
   upgrade: async (version) => {

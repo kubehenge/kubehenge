@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"net/http"
@@ -27,6 +28,38 @@ const (
 
 const exportPassphraseUsage = "file holding the passphrase the export is encrypted with, else KUBEHENGE_EXPORT_PASSPHRASE holds it"
 
+func (o *applianceOptions) snapshotKeyCommand() *cobra.Command {
+	var out, passphraseFile string
+	cmd := &cobra.Command{
+		Use:   "key",
+		Short: "Save the key that opens the etcd snapshots without this appliance",
+		Long: `Save the age identities that open the management cluster's etcd snapshots, in the target and on the backup
+volume, should the appliance and its exports be lost. Save it again after changing the target. A passphrase the appliance requires comes from --passphrase-file or
+KUBEHENGE_PASSPHRASE.`,
+		Args: noArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			passphrase, err := secretFrom(passphraseFile, "KUBEHENGE_PASSPHRASE")
+			if err != nil {
+				return err
+			}
+			return o.signedIn(cmd, func(ctx context.Context, s *applianceSession) error {
+				key, err := s.call(ctx, http.MethodPost, "/api/appliance/etcd-backups/key", map[string]string{passphraseField: passphrase}, nil)
+				if err != nil {
+					return err
+				}
+				if err := os.WriteFile(out, key, privateFileMode); err != nil {
+					return fmt.Errorf("saving the snapshot key: %w", err)
+				}
+				return say(cmd, "Saved to "+out)
+			})
+		},
+	}
+	f := cmd.Flags()
+	f.StringVarP(&out, "file", "f", "kubehenge-snapshot-key.txt", "where to save the key")
+	f.StringVar(&passphraseFile, "passphrase-file", "", passphraseFileUsage)
+	return cmd
+}
+
 func (o *applianceOptions) exportCommand() *cobra.Command {
 	var out, passphraseFile, exportFile string
 	cmd := &cobra.Command{
@@ -34,7 +67,7 @@ func (o *applianceOptions) exportCommand() *cobra.Command {
 		Short: "Save the appliance's state, encrypted, for a new appliance to restore the management cluster",
 		Long: `Save what a new appliance needs to restore the management cluster: the admin talosconfig, the state, the
 settings and the target's access key, or the backup volume's keys when there is no target. The file is encrypted with the
-export passphrase, which you set. A passphrase the appliance requires comes from --passphrase-file or KUBEHENGE_PASSPHRASE.`,
+export passphrase. Without one of your own, it makes one and prints it last, on standard error: keep it. A passphrase the appliance requires comes from --passphrase-file or KUBEHENGE_PASSPHRASE.`,
 		Args: noArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			state, err := secretFrom(passphraseFile, "KUBEHENGE_PASSPHRASE")
@@ -45,6 +78,11 @@ export passphrase, which you set. A passphrase the appliance requires comes from
 			if err != nil {
 				return err
 			}
+			var generated string
+			if exportFile == "" && export == "" {
+				generated = rand.Text()
+				export = generated
+			}
 			return o.signedIn(cmd, func(ctx context.Context, s *applianceSession) error {
 				bundle, err := s.call(ctx, http.MethodPost, "/api/appliance/export", map[string]string{passphraseField: state, "exportPassphrase": export}, nil)
 				if err != nil {
@@ -53,7 +91,14 @@ export passphrase, which you set. A passphrase the appliance requires comes from
 				if err := os.WriteFile(out, bundle, privateFileMode); err != nil {
 					return fmt.Errorf("saving the export: %w", err)
 				}
-				return say(cmd, "Exported to "+out)
+				if err := say(cmd, "Exported to "+out); err != nil || generated == "" {
+					return err
+				}
+				// Last, and on standard error, so that redirected output does not keep it.
+				if _, werr := fmt.Fprintln(cmd.ErrOrStderr(), "Export passphrase, keep it, the file opens only with it: "+generated); werr != nil {
+					return fmt.Errorf("printing the export passphrase: %w", werr)
+				}
+				return nil
 			})
 		},
 	}
