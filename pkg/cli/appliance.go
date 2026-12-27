@@ -77,7 +77,7 @@ Sign in first, in the appliance with
 "kubehenge login https://127.0.0.1 --user root@pam --password-file FILE".`,
 	}
 	cmd.AddCommand(o.healthCommand(), o.upgradesCommand(), o.upgradeCommand(), o.etcdBackupsCommand(), o.specKeyCommand(), o.notificationsCommand(),
-		o.activityCommand(), o.takeOverCommand(), o.reconnectCommand(), o.cancelCommand(), o.readyForRebootCommand(), o.exportCommand(), o.importCommand(),
+		o.activityCommand(), o.targetKeyCommand(), o.takeOverCommand(), o.reconnectCommand(), o.cancelCommand(), o.readyForRebootCommand(), o.exportCommand(), o.importCommand(),
 		o.settingsCommand(), o.statusCommand(), o.certificateCommand(), o.statePassphraseCommand(), o.managementUpgradesCommand())
 	return cmd
 }
@@ -489,6 +489,7 @@ func (o *applianceOptions) setUpBackupsCommand() *cobra.Command {
 		Keep            int    `json:"keep"`
 		AccessKeyID     string `json:"accessKeyID,omitempty"`
 		SecretAccessKey string `json:"secretAccessKey,omitempty"`
+		UseTargetKey    bool   `json:"useTargetKey,omitempty"`
 		Passphrase      string `json:"passphrase"`
 		// SpecRecipients replace the stored ones, so that a run without any removes them.
 		SpecRecipients []string `json:"specRecipients,omitempty"`
@@ -499,7 +500,8 @@ func (o *applianceOptions) setUpBackupsCommand() *cobra.Command {
 		Short: "Back the management cluster's etcd up to a backup target on a schedule",
 		Long: `Back the management cluster's etcd up to a backup target on a schedule. A passphrase the
 appliance requires comes from --passphrase-file or KUBEHENGE_PASSPHRASE. The target's secret access key comes from
---secret-access-key-file or KUBEHENGE_SECRET_ACCESS_KEY. Without one, the stored key is kept.`,
+--secret-access-key-file or KUBEHENGE_SECRET_ACCESS_KEY. Without one, a key of the backups' own is kept,
+and the target's is taken where there is none or with --use-target-key.`,
 		Args: noArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			var err error
@@ -522,7 +524,8 @@ appliance requires comes from --passphrase-file or KUBEHENGE_PASSPHRASE. The tar
 	f.StringVar(&req.Target, "target", "", "the backup target, by its name in the management cluster's settings")
 	f.IntVar(&req.EveryHours, "every-hours", appliance.DefaultEtcdBackupHours, "hours between snapshots")
 	f.IntVar(&req.Keep, "keep", appliance.DefaultEtcdBackupKeep, "how many snapshots to keep")
-	f.StringVar(&req.AccessKeyID, "access-key-id", "", "the target's access key ID, or empty to keep the stored one")
+	f.StringVar(&req.AccessKeyID, "access-key-id", "", "an access key ID of the backups' own, or empty")
+	f.BoolVar(&req.UseTargetKey, "use-target-key", false, "take the target's key and drop one of the backups' own")
 	f.StringVar(&secretFile, "secret-access-key-file", "", "file holding the secret access key, else KUBEHENGE_SECRET_ACCESS_KEY holds it")
 	f.StringVar(&passphraseFile, "passphrase-file", "", passphraseFileUsage)
 	f.StringArrayVar(&req.SpecRecipients, "spec-recipient", nil, "an age public key (age1pq1...) that every cluster spec's Secrets are also sealed to, repeatable")

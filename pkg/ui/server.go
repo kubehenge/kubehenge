@@ -367,6 +367,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/credentials/{purpose}", s.managed(s.applianceCredential))
 	mux.HandleFunc("PUT /api/credentials/{purpose}", s.managed(s.storeApplianceCredential))
 	mux.HandleFunc("DELETE /api/credentials/{purpose}", s.managed(s.removeApplianceCredential))
+	mux.HandleFunc("GET /api/backup-targets/{target}/key", s.managed(s.targetKey))
+	mux.HandleFunc("PUT /api/backup-targets/{target}/key", s.managed(s.storeTargetKey))
+	mux.HandleFunc("DELETE /api/backup-targets/{target}/key", s.managed(s.removeTargetKey))
 	mux.HandleFunc("GET /api/notifications", s.managed(s.notifications))
 	mux.HandleFunc("POST /api/notifications/test", s.managed(s.testNotifications))
 

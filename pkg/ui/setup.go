@@ -614,7 +614,8 @@ func (s *Server) setup(w http.ResponseWriter, r *http.Request, u user) {
 	if !s.require(w, r, u, "/", runPrivileges(req.Settings.ProxmoxHA || releasing, req.Settings.EtcdRestore)...) {
 		return
 	}
-	inUse, err := s.droppedInUse(r.Context(), &req.Settings)
+	dropped := s.droppedTargets(&req.Settings)
+	inUse, err := s.droppedInUse(r.Context(), dropped)
 	switch {
 	case err != nil:
 		s.kubeError(w, r, err)
@@ -661,6 +662,7 @@ func (s *Server) setup(w http.ResponseWriter, r *http.Request, u user) {
 		writeError(w, http.StatusUnprocessableEntity, err.Error())
 		return
 	}
+	s.deleteDroppedKeys(r.Context(), dropped)
 	s.Log.InfoContext(r.Context(), "management cluster apply started", "user", u.ticket.Username)
 	writeJSON(w, http.StatusAccepted, a.Current())
 }

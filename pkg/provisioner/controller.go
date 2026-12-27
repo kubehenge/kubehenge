@@ -69,6 +69,8 @@ type Cloud interface {
 // Reconciler provisions the Proxmox VE side of Clusters built from Kubehenge's ClusterClasses.
 type Reconciler struct {
 	Client client.Client
+	// CredentialNamespace is the interface's, which holds the targets' keys.
+	CredentialNamespace string
 	// DeployKeyProbes keeps the answers of ProbeDeployKey, and ProbeDeployKey asks a repository's host
 	// whether it takes a deploy key. Nil connects to the host.
 	DeployKeyProbes DeployKeyProbes

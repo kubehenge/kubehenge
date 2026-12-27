@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -25,6 +26,11 @@ type managementBackupsView struct {
 	Targets []string `json:"targets"`
 	// KeysStored tells that an access key is kept, which a change of the settings may keep.
 	KeysStored bool `json:"keysStored"`
+	// FollowsTarget tells that the key is the target's, LastKey that only the copy of it is at hand.
+	FollowsTarget bool `json:"followsTarget"`
+	LastKey       bool `json:"lastKey,omitempty"`
+	// TargetKeys are the targets with a stored key, which the backups may take.
+	TargetKeys []string `json:"targetKeys,omitempty"`
 	// UnreadableSpecs are the stored specs a key replacement left alone because no known key opens them.
 	UnreadableSpecs []string `json:"unreadableSpecs,omitempty"`
 	// SpecWarning says that an import left stored specs that its keys cannot open.
@@ -62,12 +68,14 @@ func (s *Server) managementBackups(w http.ResponseWriter, r *http.Request, u use
 	if !s.mayBackUpManagement(w, r, u) {
 		return
 	}
-	writeJSON(w, http.StatusOK, s.managementBackupsOf())
+	writeJSON(w, http.StatusOK, s.managementBackupsOf(r.Context()))
 }
 
-func (s *Server) managementBackupsOf() managementBackupsView {
+func (s *Server) managementBackupsOf(ctx context.Context) managementBackupsView {
 	a := s.Appliance
 	v := managementBackupsView{EtcdBackupStatus: a.EtcdBackups(), Targets: []string{}, KeysStored: a.EtcdBackupKeysStored()}
+	v.FollowsTarget, v.LastKey = a.EtcdBackupKey(ctx)
+	v.TargetKeys = slices.Sorted(maps.Keys(targetKeys(ctx, s.currentKube(), s.Namespace)))
 	if saved := a.SavedSettings(); saved != nil {
 		for _, t := range saved.BackupTargets {
 			v.Targets = append(v.Targets, t.Name)
@@ -126,6 +134,7 @@ func (s *Server) configureManagementBackups(w http.ResponseWriter, r *http.Reque
 		SecretAccessKey string   `json:"secretAccessKey"`
 		Passphrase      string   `json:"passphrase"`
 		SpecRecipients  []string `json:"specRecipients"`
+		UseTargetKey    bool     `json:"useTargetKey"`
 	}
 	if !readJSON(w, r, &req) || !s.mayBackUpManagement(w, r, u) {
 		return
@@ -143,12 +152,12 @@ func (s *Server) configureManagementBackups(w http.ResponseWriter, r *http.Reque
 	if !ok {
 		return
 	}
-	err := a.ConfigureEtcdBackups(r.Context(), &settings, req.AccessKeyID, req.SecretAccessKey, req.Passphrase)
+	err := a.ConfigureEtcdBackups(r.Context(), &settings, req.AccessKeyID, req.SecretAccessKey, req.Passphrase, req.UseTargetKey)
 	if !checkPassphrase(w, done, err) {
 		return
 	}
 	s.Log.Info("management cluster backups set up", "user", u.ticket.Username, "target", req.Target)
-	writeJSON(w, http.StatusOK, s.managementBackupsOf())
+	writeJSON(w, http.StatusOK, s.managementBackupsOf(r.Context()))
 }
 
 // rotateSpecKey replaces the recovery key that opens the stored specs' Secrets and re-seals them.
@@ -166,7 +175,7 @@ func (s *Server) rotateSpecKey(w http.ResponseWriter, r *http.Request, u user) {
 		return
 	}
 	s.Log.Info("recovery key for stored specs replaced", "user", u.ticket.Username, "unreadable", len(unreadable))
-	v := s.managementBackupsOf()
+	v := s.managementBackupsOf(r.Context())
 	v.UnreadableSpecs = unreadable
 	writeJSON(w, http.StatusOK, v)
 }
@@ -200,7 +209,7 @@ func (s *Server) takeManagementSnapshot(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 	s.Log.Info("management cluster snapshot asked for", "user", u.ticket.Username)
-	writeJSON(w, http.StatusAccepted, s.managementBackupsOf())
+	writeJSON(w, http.StatusAccepted, s.managementBackupsOf(r.Context()))
 }
 
 func (s *Server) snapshotManagement(ctx context.Context, now time.Time) {
@@ -262,6 +271,7 @@ func (s *Server) backUpManagementEtcd(ctx context.Context) {
 	t := time.NewTicker(etcdBackupLook)
 	defer t.Stop()
 	for {
+		s.refreshTargetKey(ctx)
 		if now := time.Now(); a.EtcdBackupDue(now) {
 			s.snapshotManagement(ctx, now)
 		}

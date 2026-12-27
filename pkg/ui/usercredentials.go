@@ -37,6 +37,11 @@ type credentialView struct {
 	SetAt *time.Time `json:"setAt,omitempty"`
 	// CanChange tells whether the user may store, replace or remove it.
 	CanChange bool `json:"canChange"`
+	// Users and Failing tell, of a backup target's key, what backs up to the target and which
+	// clusters' snapshots fail. Refused says the store did not take the key just stored.
+	Users   []string `json:"users,omitempty"`
+	Failing []string `json:"failing,omitempty"`
+	Refused bool     `json:"refused,omitempty"`
 }
 
 // credentialTarget is where one credential lives: a cluster's, or with no cluster, the one that
@@ -45,11 +50,16 @@ type credentialTarget struct {
 	purpose provisioner.CredentialPurpose
 	key     client.ObjectKey
 	cluster *clusterv1.Cluster
+	// target names the backup target whose key this is.
+	target string
 	// canChange tells whether the user may store, replace or remove it.
 	canChange bool
 }
 
 func (t *credentialTarget) describe() string {
+	if t.target != "" {
+		return "key of backup target " + t.target
+	}
 	if t.cluster == nil {
 		return t.purpose.Name + " for every cluster"
 	}
@@ -189,7 +199,14 @@ func (s *Server) showCredential(w http.ResponseWriter, r *http.Request, u user, 
 		s.credentialError(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, viewOf(t, secret))
+	view := viewOf(t, secret)
+	if t.target != "" {
+		if view.Users, view.Failing, err = s.targetUse(r.Context(), t.target); err != nil {
+			s.kubeError(w, r, err)
+			return
+		}
+	}
+	writeJSON(w, http.StatusOK, view)
 }
 
 // credentialValues checks that a request gives every required value of the purpose, and nothing
@@ -266,6 +283,9 @@ func (s *Server) storeCredential(w http.ResponseWriter, r *http.Request, u user,
 		secret.Labels = map[string]string{}
 	}
 	secret.Labels[provisioner.CredentialLabel] = t.purpose.Name
+	if t.target != "" {
+		secret.Labels[provisioner.BackupTargetLabel] = t.target
+	}
 	if t.cluster != nil {
 		secret.Labels[provisioner.CredentialClusterLabel] = t.cluster.Name
 		// The credential is the live cluster's from here on, whichever create stored it first. A
@@ -294,10 +314,20 @@ func (s *Server) storeCredential(w http.ResponseWriter, r *http.Request, u user,
 		if err := noteCredentialStored(ctx, u.kube, t.cluster, t.key.Name); err != nil {
 			s.Log.WarnContext(ctx, "a credential stored again is still noted as removed", "credential", t.describe(), "error", err)
 		}
+		if t.purpose.Name == "backup" {
+			if err := useOwnKey(ctx, u.kube, t.cluster); err != nil {
+				s.kubeError(w, r, err)
+				return
+			}
+		}
 	}
 	s.Log.InfoContext(r.Context(), "stored credential", "user", u.ticket.Username, "credential", t.describe())
 	s.credentialChanged(r, u, t)
-	writeJSON(w, http.StatusOK, viewOf(t, secret))
+	view := viewOf(t, secret)
+	if t.target != "" {
+		view.Refused = s.Appliance.TargetRefusesKey(ctx, t.target, string(data["accessKeyID"]), string(data["secretAccessKey"]))
+	}
+	writeJSON(w, http.StatusOK, view)
 }
 
 func (s *Server) removeCredential(w http.ResponseWriter, r *http.Request, u user, t *credentialTarget) {
@@ -352,6 +382,8 @@ func noteRemovedCredentials(ctx context.Context, kube client.Client, c *clusterv
 // cluster, or for the DNS-01 credential of every cluster, those that chose it.
 func (s *Server) credentialChanged(r *http.Request, u user, t *credentialTarget) {
 	switch {
+	case t.target != "":
+		s.targetKeyChanged(r, u, t.target)
 	case t.cluster != nil:
 		s.stampCredentialsStored(r, u, t.cluster)
 	case t.purpose.Name == "dns01":

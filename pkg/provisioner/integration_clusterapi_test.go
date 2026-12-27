@@ -373,6 +373,11 @@ var celRules = []celRule{
 		map[string]string{"certificates": `{"enabled":true,"issuer":"acme-http01","acme":{"server":"https://acme.example.org/directory"}}`},
 	},
 	{
+		"backups", "Use existingSecret or sharedCredential, not both.",
+		map[string]string{"backups": `{"enabled":false,"existingSecret":"velero","sharedCredential":true}`},
+		map[string]string{"backups": `{"enabled":false,"existingSecret":"velero"}`},
+	},
+	{
 		"certificates", "The credential comes from an existing Secret or from the one shared by every cluster, not both.",
 		certificates(`{"provider":"cloudflare","existingSecret":"cloudflare","sharedCredential":true}`), certificates(`{"provider":"cloudflare","existingSecret":"cloudflare"}`),
 	},

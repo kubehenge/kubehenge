@@ -255,13 +255,13 @@ func TestRemovingASpecRecipientReSealsTheStoredSpecs(t *testing.T) {
 		Target: "minio", EveryHours: 6, Keep: 3, By: "root@pam", Since: *at,
 		SpecRecipients: []string{leaver.Recipient().String()},
 	}
-	if err = a.ConfigureEtcdBackups(context.Background(), &s, "AKID", "secret", passphrase); err != nil {
+	if err = a.ConfigureEtcdBackups(context.Background(), &s, "AKID", "secret", passphrase, false); err != nil {
 		t.Fatal(err)
 	}
 	storeSpecs(t, a, "one", "two")
 	requireOpensOnlyWith(t, store, leaver)
 	s.SpecRecipients = nil
-	if err = a.ConfigureEtcdBackups(context.Background(), &s, "AKID", "secret", passphrase); err != nil {
+	if err = a.ConfigureEtcdBackups(context.Background(), &s, "AKID", "secret", passphrase, false); err != nil {
 		t.Fatal(err)
 	}
 	requireOpensOnlyWith(t, store, specKeyOf(t, a), leaver)
@@ -431,7 +431,7 @@ func TestSameRequestFinishesAReSealAfterARemovedRecipientFailed(t *testing.T) {
 		Target: "minio", EveryHours: 6, Keep: 3, By: "root@pam", Since: *at,
 		SpecRecipients: []string{leaver.Recipient().String()},
 	}
-	if err = a.ConfigureEtcdBackups(context.Background(), &s, "AKID", "secret", passphrase); err != nil {
+	if err = a.ConfigureEtcdBackups(context.Background(), &s, "AKID", "secret", passphrase, false); err != nil {
 		t.Fatal(err)
 	}
 	storeSpecs(t, a, "one")
@@ -442,11 +442,11 @@ func TestSameRequestFinishesAReSealAfterARemovedRecipientFailed(t *testing.T) {
 		return failing, err
 	}
 	s.SpecRecipients = nil
-	if err = a.ConfigureEtcdBackups(context.Background(), &s, "AKID", "secret", passphrase); err == nil {
+	if err = a.ConfigureEtcdBackups(context.Background(), &s, "AKID", "secret", passphrase, false); err == nil {
 		t.Fatal("a failed re-seal reported success")
 	}
 	failing.fail = false
-	if err = a.ConfigureEtcdBackups(context.Background(), &s, "AKID", "secret", passphrase); err != nil {
+	if err = a.ConfigureEtcdBackups(context.Background(), &s, "AKID", "secret", passphrase, false); err != nil {
 		t.Fatal(err)
 	}
 	requireOpensOnlyWith(t, store, specKeyOf(t, a), leaver)

@@ -42,11 +42,11 @@ func (s *Server) targetUsers(ctx context.Context) (map[string][]string, error) {
 	return users, nil
 }
 
-// droppedInUse says which targets a save would take away from what backs up to them, or is "".
-func (s *Server) droppedInUse(ctx context.Context, next *appliance.Settings) (string, error) {
+// droppedTargets are the targets a save would take away.
+func (s *Server) droppedTargets(next *appliance.Settings) []string {
 	saved := s.Appliance.SavedSettings()
 	if saved == nil {
-		return "", nil
+		return nil
 	}
 	var dropped []string
 	for _, t := range saved.BackupTargets {
@@ -54,6 +54,11 @@ func (s *Server) droppedInUse(ctx context.Context, next *appliance.Settings) (st
 			dropped = append(dropped, t.Name)
 		}
 	}
+	return dropped
+}
+
+// droppedInUse says which of them something backs up to, or is "".
+func (s *Server) droppedInUse(ctx context.Context, dropped []string) (string, error) {
 	if len(dropped) == 0 {
 		return "", nil
 	}

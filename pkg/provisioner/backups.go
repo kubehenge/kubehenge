@@ -117,6 +117,8 @@ type Backups struct {
 	// ExistingSecret is a Secret the cluster's owner keeps in its velero namespace, with the store's
 	// keys as Velero's own credentials file, which never passes through the management cluster.
 	ExistingSecret string `json:"existingSecret,omitempty"`
+	// SharedCredential puts the target's key into the cluster instead of one of its own.
+	SharedCredential bool `json:"sharedCredential,omitempty"`
 	// ReadFrom names clusters of the same namespace whose backups in the same target this one may
 	// restore.
 	ReadFrom []string `json:"readFrom,omitempty"`
@@ -624,59 +626,61 @@ func markKeysMade(ctx context.Context, c client.Client, cluster *clusterv1.Clust
 	return nil
 }
 
-// BackupCredentialNames are the credentials beside a cluster that may hold its store's keys, in the
-// order the controller looks for them: the one typed into the interface for it, then the one for
-// every cluster.
-func BackupCredentialNames(cluster string) []string {
-	return []string{ClusterBackupCredentialName(cluster), CredentialName("", backupCredentialPurpose)}
-}
-
-// ClusterBackupCredentialName is the credential typed into the interface for a cluster, the only one
-// whose keys go into the cluster. The one for every cluster reaches every cluster's backups in the
-// target, so it never leaves the management cluster.
+// ClusterBackupCredentialName is the credential typed into the interface for a cluster.
 func ClusterBackupCredentialName(cluster string) string {
 	return CredentialName(cluster, backupCredentialPurpose)
 }
 
-// backupCredential finds the store's keys the controller itself uses for the cluster among its
-// credentials in the management cluster. The message says what is missing, or is empty.
-func backupCredential(ctx context.Context, c client.Reader, cluster *clusterv1.Cluster) (map[string][]byte, string, error) {
-	return readBackupCredential(ctx, c, cluster.Namespace, BackupCredentialNames(cluster.Name), noBackupCredential)
-}
-
-// clusterBackupCredential finds the store's keys that go into the cluster: only its own. The message
-// says what is missing, or is empty.
-func (r *Reconciler) clusterBackupCredential(ctx context.Context, cluster *clusterv1.Cluster) (map[string][]byte, string, error) {
-	return readBackupCredential(ctx, r.Client, cluster.Namespace, []string{ClusterBackupCredentialName(cluster.Name)}, noClusterBackupCredential)
-}
-
-// readBackupCredential reads the first of the credentials named that exists. The message says what
-// is missing, none when no credential exists at all, or is empty.
-func readBackupCredential(ctx context.Context, c client.Reader, namespace string, names []string, none string) (map[string][]byte, string, error) {
-	for _, name := range names {
-		s := &corev1.Secret{}
-		err := c.Get(ctx, client.ObjectKey{Namespace: namespace, Name: name}, s)
-		if apierrors.IsNotFound(err) {
-			continue
-		}
-		if err != nil {
-			return nil, "", fmt.Errorf("reading the backup credential %s: %w", name, err)
-		}
-		if len(s.Data[backupAccessKeyID]) == 0 || len(s.Data[backupSecretAccessKey]) == 0 {
-			return nil, fmt.Sprintf("Secret %s holds no %s and %s", name, backupAccessKeyID, backupSecretAccessKey), nil
-		}
-		return s.Data, "", nil
+// backupCredential finds the store's keys the controller itself writes a target with: the cluster's
+// own, else the target's, from the interface's namespace keys. The message says what is missing, or
+// is empty.
+func backupCredential(ctx context.Context, c client.Reader, keys string, cluster *clusterv1.Cluster, target string) (map[string][]byte, string, error) {
+	creds, missing, err := readBackupCredential(ctx, c, cluster.Namespace, ClusterBackupCredentialName(cluster.Name))
+	if err != nil || creds != nil || missing != "" {
+		return creds, missing, err
 	}
-	return nil, none, nil
+	creds, missing, err = readBackupCredential(ctx, c, keys, TargetKeySecretName(target))
+	if err == nil && creds == nil && missing == "" {
+		missing = fmt.Sprintf(noBackupCredential, target)
+	}
+	return creds, missing, err
+}
+
+// handedCredential finds the store's keys that go into the cluster: its own, or with shared the
+// target's. The message says what is missing, or is empty.
+func (r *Reconciler) handedCredential(ctx context.Context, cluster *clusterv1.Cluster, shared bool, target string) (map[string][]byte, string, error) {
+	namespace, name, none := cluster.Namespace, ClusterBackupCredentialName(cluster.Name), noClusterBackupCredential
+	if shared {
+		namespace, name, none = r.CredentialNamespace, TargetKeySecretName(target), fmt.Sprintf(noTargetKey, target)
+	}
+	creds, missing, err := readBackupCredential(ctx, r.Client, namespace, name)
+	if err == nil && creds == nil && missing == "" {
+		missing = none
+	}
+	return creds, missing, err
+}
+
+// readBackupCredential reads the named credential, nothing when there is none.
+func readBackupCredential(ctx context.Context, c client.Reader, namespace, name string) (map[string][]byte, string, error) {
+	s := &corev1.Secret{}
+	err := c.Get(ctx, client.ObjectKey{Namespace: namespace, Name: name}, s)
+	if apierrors.IsNotFound(err) {
+		return nil, "", nil
+	}
+	if err != nil {
+		return nil, "", fmt.Errorf("reading the backup credential %s: %w", name, err)
+	}
+	if len(s.Data[backupAccessKeyID]) == 0 || len(s.Data[backupSecretAccessKey]) == 0 {
+		return nil, fmt.Sprintf("Secret %s holds no %s and %s", name, backupAccessKeyID, backupSecretAccessKey), nil
+	}
+	return s.Data, "", nil
 }
 
 //nolint:gosec // messages, not credentials
 const (
-	// noBackupCredential is what backupCredential says when the cluster has no credential at all.
-	noBackupCredential = "no credential for the backup target: type one in for the cluster in the interface, or have an administrator store one for every cluster"
-	// noClusterBackupCredential is what clusterBackupCredential says when the cluster has none of
-	// its own.
-	noClusterBackupCredential = "no credential of the cluster's own for the backup target, for which the one for every cluster never stands in: type one in for it in the interface"
+	noBackupCredential        = "backup target %s has no key: set one on the target, or one for the cluster"
+	noTargetKey               = "backup target %s has no key: set one on the target"
+	noClusterBackupCredential = "no access key of the cluster's own for the backup target: type one in for it, or set backups.sharedCredential to take the target's"
 )
 
 // backupsWait puts what Velero needs into the workload cluster before its chart: the namespace, the
@@ -721,7 +725,7 @@ func (r *Reconciler) veleroCredential(ctx context.Context, cluster *clusterv1.Cl
 	if b.ExistingSecret != "" {
 		return nil, false, nil
 	}
-	creds, missing, err := r.clusterBackupCredential(ctx, cluster)
+	creds, missing, err := r.handedCredential(ctx, cluster, b.SharedCredential, b.Target)
 	if err != nil {
 		return nil, false, err
 	}

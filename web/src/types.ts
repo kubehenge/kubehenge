@@ -27,8 +27,10 @@ export interface Session {
   namespace?: string;
   /** Every namespace the interface creates and changes clusters in, namespace first. */
   namespaces?: string[];
-  /** Whether each namespace holds the access key for every cluster. A namespace left out could not be read. */
-  sharedBackupKeys?: Record<string, boolean>;
+  /** Whether the user may have a backup target's key put into a cluster. */
+  canUseTargetKeys?: boolean;
+  /** The backup targets with a stored key. */
+  targetKeys?: Record<string, boolean>;
   /** The release the server runs. */
   version?: string;
 }
@@ -81,6 +83,11 @@ export interface StoredCredential {
   setAt?: string;
   /** Whether the user may store, replace or remove it. */
   canChange: boolean;
+  /** Of a backup target's key: the clusters that back up to the target, and those whose snapshots fail. */
+  users?: string[];
+  failing?: string[];
+  /** Set by a save whose key the store refused. */
+  refused?: boolean;
 }
 
 export interface Schema {
@@ -1237,6 +1244,11 @@ export interface ManagementBackups {
   taking?: boolean;
   targets: string[];
   keysStored: boolean;
+  /** The key is the target's. lastKey tells that only the copy of it is at hand. */
+  followsTarget?: boolean;
+  lastKey?: boolean;
+  /** The targets with a stored key. */
+  targetKeys?: string[];
   /** Stands while the management cluster's etcd is not backed up. */
   warning?: { dismissal?: { by: string; at: string; until: string } };
   /** Set when no export of the appliance's state was taken since its backup settings changed. */
@@ -1273,9 +1285,10 @@ export interface ManagementBackupRequest {
   target: string;
   everyHours: number;
   keep: number;
-  /** Both empty keep the access key stored. */
+  /** Both empty keep a key of the backups' own, or take the target's where there is none. */
   accessKeyID: string;
   secretAccessKey: string;
+  useTargetKey?: boolean;
   passphrase: string;
   specRecipients?: string[];
 }

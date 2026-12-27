@@ -34,6 +34,8 @@ import {
   hasManagementProxy,
   hasManagementProxyCA,
   keyRequired,
+  hasTargetKey,
+  takesTargetKey,
   logsChosen,
   machineLeast,
   offersMesh,
@@ -42,7 +44,7 @@ import {
   snapshotsWaitText,
   variable,
 } from "./create-form";
-import { sharedKeyLink } from "./CreateCheck";
+import { targetKeyLink } from "./CreateCheck";
 import type { StepProps } from "./CreateSteps";
 import type { CredentialKey } from "./CredentialField";
 import { EgressFields, egressFields } from "./EgressProxy";
@@ -226,7 +228,7 @@ function keyHint(optional: boolean, waitText: string | undefined, folder: string
   if (!optional) {
     return folder;
   }
-  return waitText === undefined ? "Empty uses the key stored for every cluster" : "Enter one to take snapshots at once";
+  return waitText === undefined ? "Empty uses the target's key" : "Enter one to take snapshots at once";
 }
 
 // AccessKey takes the S3 access key that backups and etcd snapshots are both written with. It is
@@ -240,32 +242,38 @@ function AccessKey({
   target,
   optional = false,
   waitText,
-  sharedKeyHere = false,
 }: StepProps & {
   canTrust: boolean | undefined;
   namespace: string | undefined;
   /** The target the key is for, whose prefix the folder sits beneath. */
   target: OfferedTarget | undefined;
-  /** The cluster does without a key of its own, taking the one stored for every cluster. */
+  /** The cluster does without a key of its own, taking the target's. */
   optional?: boolean;
   /** What happens to snapshots while no key exists at all. Unset where one does. */
   waitText?: string | undefined;
-  /** The wait ends with the key stored for every cluster, which is set in Administration. */
-  sharedKeyHere?: boolean;
 }): JSX.Element {
-  const own = form.storeBackupKey && canTrust !== false;
+  const takes = takesTargetKey(form);
+  const own = !takes && form.storeBackupKey && canTrust !== false;
   return (
     <fieldset className="group">
       <legend>{target === undefined ? "Access key" : `Access key for ${targetPlace(target)}`}</legend>
+      {form.mayUseTargetKey &&
+        [true, false].map((target) => (
+          <label className="check" key={String(target)}>
+            <input type="radio" checked={takes === target} onChange={() => set("useTargetKey", target)} />{" "}
+            {target ? "Target's key" : "Own key"}
+          </label>
+        ))}
       {/* One line: what happens while no key exists, else where the key is limited to. */}
-      {canTrust === false ? (
-        <p className="hint">Storing it needs Sys.Modify on the workload pool</p>
-      ) : (
+      {!takes && canTrust === false && <p className="hint">Storing it needs Sys.Modify on the workload pool</p>}
+      {!takes && canTrust !== false && (
         <p className="hint">
           {keyHint(optional, waitText, optional ? "" : backupCredentialHint(namespace, form.name, target))}
         </p>
       )}
-      {waitText !== undefined && sharedKeyHere && <p className="hint">{sharedKeyLink("Set the shared key")}</p>}
+      {takes && target !== undefined && !hasTargetKey(form, target.name) && (
+        <p className="hint">{targetKeyLink("Set a target key")}</p>
+      )}
       {own &&
         backupKeys.map((k, i) => (
           <Field key={k.key} label={k.label} error={i === backupKeys.length - 1 ? shown("backupKey") : undefined}>
@@ -326,7 +334,6 @@ function EtcdSnapshotsChoice({
               target={classTargets(cls).find((t) => t.name === form.etcdFields.target)}
               optional={!keyRequired(form, cls)}
               waitText={snapshotsWait(form, cls) ? snapshotsWaitText() : undefined}
-              sharedKeyHere
             />
           )}
           <details className="advanced" open={etcdFieldKeys.some((k) => shown(k) !== undefined) ? true : undefined}>

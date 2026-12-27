@@ -231,6 +231,7 @@ chart's PodTemplate, the only pod that mounts that token.`,
 	useFallbacks = proxmoxFlags(f, conn)
 	f.StringVar(&o.r.WorkloadPool, "workload-pool", "kubehenge", "Proxmox VE pool the clusters' own pools nest under")
 	f.StringVar(&o.r.ClassNamespace, "class-namespace", os.Getenv("POD_NAMESPACE"), "namespace of Kubehenge's ClusterClasses (env POD_NAMESPACE)")
+	f.StringVar(&o.r.CredentialNamespace, "credential-namespace", "clusters", "the interface's namespace, which holds the backup targets' keys")
 	f.StringVar(&o.settings.Group, "cluster-group", "kubehenge-clusters", "Proxmox VE group the clusters' users join")
 	f.StringVar(&o.settings.Role, "cluster-role", "kubehenge-cluster", "Proxmox VE role each cluster's user gets on its own pool")
 	f.StringVar(&o.settings.Node, "volume-owner-node", "", "Proxmox VE node for the VMs that own clusters' volumes, else the first online node")
@@ -444,19 +445,20 @@ func (o *controllerOptions) newCloud(conn *pve.Config) (*provisioner.Proxmox, er
 // the reconciler.
 func (o *controllerOptions) newHooks(mgr ctrl.Manager, registrar *provisioner.Registrar, cloud *provisioner.Proxmox, rancherMinors provisioner.KubernetesMinors) *provisioner.Hooks {
 	return &provisioner.Hooks{
-		Reader:            mgr.GetAPIReader(),
-		Classes:           mgr.GetClient(),
-		ClassNamespace:    o.r.ClassNamespace,
-		Registrar:         registrar,
-		RancherKubernetes: rancherMinors,
-		Nodes:             cloud,
-		Sites:             cloud,
-		Bridges:           cloud,
-		SecurityGroups:    cloud,
-		APIReach:          cloud,
-		Endpoint:          o.r.Endpoint.URL,
-		Egress:            o.r.Egress,
-		ManagementAPI:     o.autoscaler.Management.Server,
+		Reader:              mgr.GetAPIReader(),
+		Classes:             mgr.GetClient(),
+		ClassNamespace:      o.r.ClassNamespace,
+		CredentialNamespace: o.r.CredentialNamespace,
+		Registrar:           registrar,
+		RancherKubernetes:   rancherMinors,
+		Nodes:               cloud,
+		Sites:               cloud,
+		Bridges:             cloud,
+		SecurityGroups:      cloud,
+		APIReach:            cloud,
+		Endpoint:            o.r.Endpoint.URL,
+		Egress:              o.r.Egress,
+		ManagementAPI:       o.autoscaler.Management.Server,
 		Management: &provisioner.FirewallSources{
 			Reader: mgr.GetAPIReader(), Namespace: o.r.ClassNamespace, Management: o.managementAddrs,
 			API: o.autoscaler.Management.Server, Bridge: o.managementBridge, VLAN: o.managementVLAN, Nodes: o.managementNodes,
@@ -1072,16 +1074,18 @@ func (o *controllerOptions) addEtcd(mgr manager.Manager, c *proxmox.Client, remo
 	}
 	targets := &provisioner.ClusterTargets{
 		Client: mgr.GetClient(), ClassNamespace: o.r.ClassNamespace, OpenStore: provisioner.OpenTarget,
-		Volume: volume,
+		CredentialNamespace: o.r.CredentialNamespace,
+		Volume:              volume,
 	}
 	dialer := &provisioner.EtcdDialer{Reader: mgr.GetAPIReader(), Remotes: remotes, Talos: provisioner.DialTalos}
 	snapshotter := &provisioner.EtcdSnapshotter{
-		Client:         mgr.GetClient(),
-		Reader:         mgr.GetAPIReader(),
-		ClassNamespace: o.r.ClassNamespace,
-		Etcd:           dialer,
-		Targets:        targets,
-		Events:         mgr.GetEventRecorder("kubehenge"),
+		Client:              mgr.GetClient(),
+		Reader:              mgr.GetAPIReader(),
+		ClassNamespace:      o.r.ClassNamespace,
+		Etcd:                dialer,
+		Targets:             targets,
+		CredentialNamespace: o.r.CredentialNamespace,
+		Events:              mgr.GetEventRecorder("kubehenge"),
 	}
 	if err := snapshotter.SetupWithManager(mgr); err != nil {
 		return fmt.Errorf("the etcd snapshotter: %w", err)
