@@ -498,14 +498,48 @@ describe("the approvals page", () => {
     expect(named(asked, "Copy token")).toBeEnabled();
   });
 
-  it("lets a refused change be asked again", async () => {
-    const refused = request({ state: "refused", finished: new Date().toISOString() });
-    const again = "POST /api/assistants/requests/r1/ask-again";
-    const { calls, user } = open([refused], deciding(again, { ...refused, askAgain: true }, refused), "/approvals/r1");
-    const asked = await card();
-    await user.click(named(asked, "Allow asking again"));
-    await waitFor(() => expect(within(asked).queryByRole("button")).not.toBeInTheDocument());
-    expect(reads(calls, again)).toBe(1);
+  it("keeps an approved change in sight until it runs, to cancel or to run without its backup", async () => {
+    const held = request({
+      action: "delete_cluster",
+      confirm: "web",
+      answers: { backup: "take_first" },
+      by: "root@pam",
+      held: "waiting for the backup",
+    });
+    const { calls, user } = open([held], deciding(approve, { ...held, state: "acting" }, held), "/approvals/r1");
+    const asked = await card("Delete");
+    expect(within(asked).getByText("Waiting for the backup")).toBeInTheDocument();
+    expect(within(asked).getByText("Approved by root@pam")).toBeInTheDocument();
+    expect(within(asked).queryByRole("button", { name: "Approve" })).not.toBeInTheDocument();
+    expect(named(asked, "Cancel")).toBeEnabled();
+    await user.click(named(asked, "Delete now without a backup"));
+    expect(reads(calls, approve)).toBe(1);
+  });
+
+  it("reads a new cluster's values plainly, each on its own row", async () => {
+    const creation = request({
+      action: "create_cluster",
+      clusters: ["default/data2"],
+      input: [
+        { field: "variables.network.dnsServers[0]", value: "10.0.0.1" },
+        { field: "variables.network.gateway", value: "10.0.0.1" },
+        { field: "workerReplicas", value: "2" },
+      ],
+      preview: {
+        changes: [
+          { name: "cluster", old: "none", new: "data2" },
+          { name: "dnsServers", new: "10.0.0.1" },
+          { name: "gateway", new: "10.0.0.1" },
+          { name: "workers", new: "2" },
+        ],
+      },
+    });
+    open([creation], {}, "/approvals/r1");
+    const asked = await card("Create");
+    expect(within(asked).getByText("DNS servers")).toBeInTheDocument();
+    expect(asked).not.toHaveTextContent("Set to");
+    expect(asked).not.toHaveTextContent("none to");
+    expect(asked).not.toHaveTextContent("Also sent");
   });
 
   it("shows a refusal of the approval and reads the list again", async () => {

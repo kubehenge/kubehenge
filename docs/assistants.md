@@ -98,7 +98,7 @@ kubehenge approve 4f2c --refuse --note "Not before Friday"
 
 A script with a Proxmox VE API token can approve too. The assistant's own key cannot. That includes raising a switch and lifting read-only, with the rights the web interface asks for. Proxmox VE itself refuses a token's login to make or delete API tokens, so approve those signed in with your password or realm.
 
-An approved change runs once, with your rights. Kubehenge checks it again first, and asks again if its effect changed. A refused change is blocked for an hour, unless you tell the assistant to ask again or press **Allow asking again**. Each assistant can have 20 requests waiting. A yes in the assistant's own window is not an approval.
+An approved change runs once, with your rights. Kubehenge checks it again first, and asks again if its effect changed. An approved change that still waits, for its backup or a busy cluster, can be cancelled on its card. A refused change is blocked for an hour, unless you tell the assistant to ask again. Each assistant can have 20 requests waiting. A yes in the assistant's own window is not an approval.
 
 ## Without a browser, or behind a proxy
 

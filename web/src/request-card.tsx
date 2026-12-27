@@ -3,13 +3,14 @@ import { Fragment, useEffect, useId, useRef, useState, type JSX, type RefObject 
 import { consequenceOf } from "./consequences";
 import { useFleet } from "./fleet";
 import { useSend } from "./proof";
-import { backedUp, offersBackUp, RequestDecision } from "./request-decision";
-import { RequestInput, RequestPreview } from "./request-preview";
-import { asker, headline, states } from "./request-words";
+import { backedUp, offersBackUp, RequestDecision, Waits } from "./request-decision";
+import { ClusterLinks, previews, RequestInput, RequestPreview } from "./request-preview";
+import { asker, headline, standingOf, started } from "./request-words";
 import {
+  approved,
   approveRequest,
-  askAgainRequest,
   followRequest,
+  live as isLive,
   refuseRequest,
   toDecide,
   type AssistantRequest,
@@ -27,8 +28,6 @@ const deciders: Partial<Record<RequestState, string>> = {
 
 const tick = 1000;
 const minute = 60;
-// A refusal blocks the same change for this long.
-const blocked = 3_600_000;
 
 /** Countdown is how long a delayed deletion can still be cancelled. */
 export function Countdown({ at }: { at: string }): JSX.Element {
@@ -91,22 +90,6 @@ function useHeadingFocus(open: boolean, linked: boolean): RefObject<HTMLHeadingE
     wasOpen.current = open;
   }, [open]);
   return heading;
-}
-
-function AskAgain({ q, busy, onAsk }: { q: AssistantRequest; busy: boolean; onAsk: () => void }): JSX.Element | null {
-  // oxlint-disable-next-line react/hook-use-state -- read once as the card opens, and never set
-  const [opened] = useState(Date.now);
-  const stillBlocked = opened - Date.parse(q.finished ?? "") < blocked;
-  if (q.state !== "refused" || q.askAgain === true || !stillBlocked) {
-    return null;
-  }
-  return (
-    <div className="actions">
-      <button type="button" disabled={busy} onClick={onAsk}>
-        Allow asking again
-      </button>
-    </div>
-  );
 }
 
 const answerNames: Record<string, string> = {
@@ -173,18 +156,27 @@ function Words({ q }: { q: AssistantRequest }): JSX.Element {
   );
 }
 
+// What a request waits for is a warning only while nobody has decided.
+function Held({ q }: { q: AssistantRequest }): JSX.Element | null {
+  if (!filled(q.held)) {
+    return null;
+  }
+  return <p className={approved(q) ? undefined : "warning"}>{q.held[0]?.toUpperCase() + q.held.slice(1)}</p>;
+}
+
 // "Refused" then "Refused by" would say it twice, so the status says both at once.
 function Standing({ q }: { q: AssistantRequest }): JSX.Element {
-  const { state, text } = states[q.state];
+  const { state, text } = standingOf(q);
   const by = filled(q.by) ? `${deciders[q.state] ?? "Approved by"} ${q.by}` : undefined;
   const once = by?.startsWith(text) === true;
   return (
     <output>
-      <span className={q.state === "waiting" ? "visually-hidden" : undefined}>
+      <span className={q.state === "waiting" && !approved(q) ? "visually-hidden" : undefined}>
         <Status state={state} text={once ? (by ?? text) : text} />
       </span>
       {!once && by !== undefined && <span className="muted"> {by}</span>}
       {q.state === "unknown" && <p className="warning">Check the cluster first</p>}
+      {(q.state === "unknown" || started(q)) && <ClusterLinks refs={q.clusters ?? []} />}
       {filled(q.outcome) && (
         <p>
           <Said text={q.outcome} />
@@ -199,7 +191,7 @@ export function RequestCard({ q, linked }: { q: AssistantRequest; linked: boolea
   const fleet = useFleet();
   const headingId = useId();
   const open = toDecide(q);
-  const live = open || q.state === "acting";
+  const live = isLive(q);
   const clusters = fleet?.clusters ?? [];
   const heading = useHeadingFocus(open, linked);
   const { busy, error, send } = useSend();
@@ -253,12 +245,11 @@ export function RequestCard({ q, linked }: { q: AssistantRequest; linked: boolea
         </p>
       )}
       {filled(q.note) && <p>Note: {q.note}</p>}
-      {filled(q.held) && live && <p className="warning">{q.held[0]?.toUpperCase() + q.held.slice(1)}</p>}
-      <AskAgain q={q} busy={busy} onAsk={() => decide(() => askAgainRequest(q.id))} />
+      {live && <Held q={q} />}
+      {approved(q) && <Waits q={q} busy={busy} onApprove={approve} onRefuse={refuse} />}
       <Words q={q} />
-      {live ? (
-        facts
-      ) : (
+      {live && facts}
+      {!live && previews(q) && (
         <details open={linked}>
           <summary>Details</summary>
           {facts}

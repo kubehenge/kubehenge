@@ -86,8 +86,6 @@ type Request struct {
 	Stopped string `json:"stopped,omitempty"`
 	// Held is why a request that is still open has not run.
 	Held string `json:"held,omitempty"`
-	// AskAgain lifts the block a refusal puts on the same change.
-	AskAgain bool `json:"askAgain,omitempty"`
 }
 
 // Open tells whether the request may still change.
@@ -169,7 +167,7 @@ func (c *contents) admit(n *Request, now time.Time) (*Request, bool, error) {
 		switch {
 		case same && r.Grant == n.Grant && r.Open() && sameAnswers(r.Answers, n.Answers):
 			return r, true, nil
-		case same && r.State == Refused && !r.AskAgain && now.Sub(r.Finished) < refusedFor && n.Answers[AnswerAskedAgain] != "yes":
+		case same && r.State == Refused && now.Sub(r.Finished) < refusedFor && n.Answers[AnswerAskedAgain] != "yes":
 			return nil, false, ErrRefusedBefore
 		case r.pending() && r.Grant == n.Grant:
 			waiting++
@@ -336,11 +334,6 @@ func (s *Store) Answer(ctx context.Context, id, name, value string) (Request, er
 		}
 		r.Answers[name] = value
 	}, Waiting, Delayed)
-}
-
-// AskAgain lets a refused change be asked for again.
-func (s *Store) AskAgain(ctx context.Context, id string) (Request, error) {
-	return s.move(ctx, id, widens, func(r *Request) { r.AskAgain = true }, Refused)
 }
 
 // Finish ends a claimed request.

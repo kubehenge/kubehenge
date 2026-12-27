@@ -52,7 +52,6 @@ func (s *Server) requestRoutes(mux router) {
 	mux.HandleFunc("POST /api/assistants/requests/{id}/approve", s.signedIn(s.approveRequest))
 	mux.HandleFunc("POST /api/assistants/requests/{id}/refuse", s.signedIn(s.refuseRequest))
 	mux.HandleFunc("POST /api/assistants/requests/{id}/withdraw", s.signedIn(s.handleWithdraw))
-	mux.HandleFunc("POST /api/assistants/requests/{id}/ask-again", s.signedIn(s.askAgainRequest))
 }
 
 // AskChange takes a change an assistant asks for, and runs it or keeps it waiting.
@@ -856,7 +855,7 @@ func (s *Server) viewRequest(q *assist.Request) requestView {
 // viewFor is viewRequest for one reader, with why they may not approve.
 func (s *Server) viewFor(ctx context.Context, u user, q *assist.Request) requestView {
 	v := s.viewRequest(q)
-	if q.State == assist.Waiting && q.By == "" || q.State == assist.Delayed {
+	if q.State == assist.Waiting || q.State == assist.Delayed {
 		v.CannotApprove = s.cannotApprove(ctx, u, q)
 	}
 	return v
@@ -1097,20 +1096,6 @@ func (s *Server) approve(w http.ResponseWriter, r *http.Request, u user, store *
 		}
 	}
 	writeJSON(w, http.StatusOK, view)
-}
-
-// askAgainRequest lets an assistant ask again for what was just refused.
-func (s *Server) askAgainRequest(w http.ResponseWriter, r *http.Request, u user) {
-	store, q, ok := s.seenRequest(w, r, u)
-	if !ok {
-		return
-	}
-	q, err := closed(store.AskAgain(r.Context(), q.ID))
-	if err != nil {
-		s.requestError(w, r, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, s.viewRequest(&q))
 }
 
 func (s *Server) refuseRequest(w http.ResponseWriter, r *http.Request, u user) {

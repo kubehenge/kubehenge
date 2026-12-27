@@ -149,3 +149,40 @@ export function RequestDecision({
     </form>
   );
 }
+
+// An approved change that waits can still be called off, or run without the backup it waits for.
+export function Waits({
+  q,
+  busy,
+  onApprove,
+  onRefuse,
+}: {
+  q: AssistantRequest;
+  busy: boolean;
+  onApprove: (decision: Decision) => void;
+  onRefuse: (decision: Decision) => void;
+}): JSX.Element {
+  const why = filled(q.cannotApprove) ? sentence(refsWord(q.cannotApprove)) : undefined;
+  // Secrets are entered on approval and not kept here, so a change with them cannot be sent again.
+  const skippable =
+    q.held === "waiting for the backup" && q.answers?.["backup"] === "take_first" && (q.secrets?.length ?? 0) === 0;
+  const now = q.action === "delete_cluster" ? "Delete now without a backup" : "Restore now without a backup";
+  const skip = (): void => onApprove({ confirm: q.confirm ?? "", note: q.note ?? "", answers: { backup: "none" } });
+  const button = (word: string, kind: string, act: () => void): JSX.Element =>
+    why === undefined ? (
+      <button type="button" className={kind} disabled={busy} onClick={act}>
+        {word}
+      </button>
+    ) : (
+      <GateButton reason={why} quiet className={kind}>
+        {word}
+      </GateButton>
+    );
+  return (
+    <div className="actions">
+      {skippable && button(now, "danger", skip)}
+      {button("Cancel", "", () => onRefuse({ confirm: "", note: "" }))}
+      {why !== undefined && <Reason block={{ why }} />}
+    </div>
+  );
+}
