@@ -35,13 +35,14 @@ func TestParseVolumeHandle(t *testing.T) {
 	for handle, want := range map[string]volume{
 		"zone-a/pve-2/local/102/vm-102-pvc-a900c737.raw": {node: "pve-2", storage: "local", volid: "local:102/vm-102-pvc-a900c737.raw", owner: 102},
 		"region/pve-1/local-lvm/vm-4242-pvc-1234":        {node: "pve-1", storage: "local-lvm", volid: "local-lvm:vm-4242-pvc-1234", owner: 4242},
+		"region//shared/101/vm-101-pvc-1.raw":            {storage: "shared", volid: "shared:101/vm-101-pvc-1.raw", owner: 101},
 	} {
 		got, err := parseVolumeHandle(handle)
 		if err != nil || got != want {
 			t.Errorf("%s: got %+v, %v; want %+v", handle, got, err, want)
 		}
 	}
-	for _, bad := range []string{"", "a/b/c", "a//local/vm-1-disk", "a/b/local/base-100-disk-0", "a/b/local/vm-x-disk"} {
+	for _, bad := range []string{"", "a/b/c", "a/b/local/base-100-disk-0", "a/b/local/vm-x-disk"} {
 		if _, err := parseVolumeHandle(bad); err == nil {
 			t.Errorf("%q: no error", bad)
 		}
@@ -748,7 +749,7 @@ func TestDeleteVolumeOnSharedStorageLeavesTheOwnerWhereItIs(t *testing.T) {
 	api := serve(t, f)
 	o := &ownerVM{pve: api, vmid: 4242, created: "a"}
 
-	if err := o.deleteVolume(context.Background(), volume{node: "b", storage: "ceph", volid: "ceph:vm-4242-pvc-1", owner: 4242}); err != nil {
+	if err := o.deleteVolume(context.Background(), volume{storage: "ceph", volid: "ceph:vm-4242-pvc-1", owner: 4242}); err != nil {
 		t.Fatal(err)
 	}
 	if len(f.volumes["*/ceph"]) != 0 || len(f.moves) != 0 {

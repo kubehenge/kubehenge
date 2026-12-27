@@ -191,7 +191,8 @@ func released(pv *corev1.PersistentVolume) bool {
 }
 
 type volume struct {
-	// node is where the volume is, which matters only on storage local to each node.
+	// node is where the volume is, which matters only on storage local to each node. It is empty on
+	// shared storage.
 	node    string
 	storage string
 	// volid is Proxmox VE's volume ID, storage:volume name.
@@ -200,12 +201,12 @@ type volume struct {
 }
 
 // parseVolumeHandle reads the CSI plugin's volume handle, region/zone/storage/volume name, where
-// the zone is the Proxmox VE node and the volume name is the storage's own, such as
+// the zone is the Proxmox VE node, empty on shared storage, and the volume name the storage's own, such as
 // 102/vm-102-pvc-<uid>.raw on a directory storage or vm-102-pvc-<uid> on LVM.
 func parseVolumeHandle(handle string) (volume, error) {
 	const fields = 4
 	parts := strings.SplitN(handle, "/", fields)
-	if len(parts) != fields || parts[1] == "" || parts[2] == "" || parts[3] == "" {
+	if len(parts) != fields || parts[2] == "" || parts[3] == "" {
 		return volume{}, fmt.Errorf("volume handle %q is not region/zone/storage/volume", handle)
 	}
 	name := parts[3][strings.LastIndex(parts[3], "/")+1:]
@@ -251,7 +252,7 @@ func (o *ownerVM) deleteVolume(ctx context.Context, v volume) error {
 	if err != nil {
 		return err
 	}
-	if at != v.node {
+	if v.node != "" && at != v.node {
 		local, err := nodeLocal(ctx, o.pve, v.storage)
 		if err != nil {
 			return err
