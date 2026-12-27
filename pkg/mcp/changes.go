@@ -262,6 +262,8 @@ const (
 	argBackup        = "backup"
 	argSnapshot      = "snapshot"
 	argVersion       = "version"
+	argSince         = "since"
+	argSearch        = "search"
 	argVMID          = "vmid"
 	argUndo          = "undo"
 	argStep          = "step"

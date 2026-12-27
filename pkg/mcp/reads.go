@@ -119,7 +119,7 @@ var reads = map[string][]view{
 	}},
 	"get_history": {
 		{
-			name: "events", path: clusterPath + "/events", need: []string{"since"}, query: []string{"since"},
+			name: "events", path: clusterPath + "/events", need: []string{argSince}, query: []string{argSince},
 			wrap: "events", spec: "events[" + eventSpec + "]", oldestFirst: true,
 		},
 		{name: "cluster_activity", path: clusterPath + "/activity", query: []string{keyDays}, spec: activitySpec},
@@ -252,15 +252,15 @@ var reads = map[string][]view{
 	},
 	"get_logs": {
 		{
-			name: "pod", path: clusterPath + "/pods/{pod_namespace}/{pod}/logs", query: []string{"container", "search", "since"},
+			name: "pod", path: clusterPath + "/pods/{pod_namespace}/{pod}/logs", query: []string{"container", argSearch, argSince},
 			spec: "container previous ~lines more",
 		},
-		{name: "restore", path: clusterPath + "/restores/{restore}/log", query: []string{"search", "since"}, spec: "~lines more"},
+		{name: "restore", path: clusterPath + "/restores/{restore}/log", query: []string{argSearch, argSince}, spec: "~lines more"},
 		{
 			name: "restore_results", path: clusterPath + "/restores/{restore}/results",
 			spec: "warnings" + resultsSpec + " errors" + resultsSpec,
 		},
-		{name: argBackup, path: clusterPath + "/backups/{backup}/log", query: []string{"search", "since"}, spec: "~lines more"},
+		{name: argBackup, path: clusterPath + "/backups/{backup}/log", query: []string{argSearch, argSince}, spec: "~lines more"},
 	},
 	"get_kubeconfig": {{name: "kubeconfig", path: clusterPath + "/kubeconfig", spec: "kubeconfig", plainText: true}},
 	"get_boot_log": {
@@ -766,28 +766,30 @@ func (c *collected) value(f *field, value any, at string) (any, bool) {
 // notShown stands where a secret is saved.
 const notShown = "set, not shown"
 
+func shownObject(v map[string]any) map[string]any {
+	out := map[string]any{}
+	for k, val := range v {
+		switch name, named := v["name"].(string); {
+		// The appliance hides a saved password and says only that there is one.
+		case k == "passwordSet":
+			if set, _ := val.(bool); set {
+				out["password"] = notShown
+			}
+		// A node's argument carries its name beside its value.
+		case named && k == "value":
+			out[k] = shown(name, val)
+		default:
+			out[k] = shown(k, val)
+		}
+	}
+	return out
+}
+
 // shown is all of a setting, each secret in it named and not shown.
 func shown(key string, value any) any {
 	switch v := value.(type) {
 	case map[string]any:
-		out := map[string]any{}
-		for k, val := range v {
-			// The appliance hides a saved password and says only that there is one.
-			if k == "passwordSet" {
-				if val == true {
-					out["password"] = notShown
-				}
-				continue
-			}
-			// A node's argument carries its name beside its value.
-			if name, ok := v["name"].(string); ok && k == "value" {
-				k = name
-				out["value"] = shown(k, val)
-				continue
-			}
-			out[k] = shown(k, val)
-		}
-		return out
+		return shownObject(v)
 	case []any:
 		list := make([]any, len(v))
 		for i := range v {
