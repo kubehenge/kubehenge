@@ -38,7 +38,7 @@ const web: Cluster = {
   machines: [],
 };
 
-const opens = "2026-11-07T02:00:00Z";
+const opens = `${new Date().getFullYear()}-11-07T02:00:00Z`;
 const waiting: Cluster = {
   ...web,
   addonChanges: {
