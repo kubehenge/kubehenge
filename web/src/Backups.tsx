@@ -785,7 +785,7 @@ function BackupsForm({
           shared={access.shared}
           typing={access.typingOwn}
           mayShare={access.mayShare}
-          onShared={access.share}
+          onShared={(v) => access.share(v)}
         />
       )}
       {enabled && <BackupFieldset value={fields} onChange={setTyped} targets={targets} problems={problems} />}

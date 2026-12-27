@@ -649,12 +649,12 @@ function SetUpDialog({
         stored={key.stored}
         offersTarget={key.offersTarget}
         own={key.own}
-        onOwn={key.choose}
+        onOwn={(v) => key.choose(v)}
         accessKeyID={accessKeyID}
         secretAccessKey={secretAccessKey}
         errors={{ keyID: shown("keyID"), secret: shown("secret") }}
-        onID={key.setAccessKeyID}
-        onSecret={key.setSecretAccessKey}
+        onID={(v) => key.setAccessKeyID(v)}
+        onSecret={(v) => key.setSecretAccessKey(v)}
         onTouch={touch}
       />
       {ask && (

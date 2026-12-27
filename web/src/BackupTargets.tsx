@@ -128,6 +128,9 @@ type KeyDraft = TargetKeyChanges[string] | undefined;
 const halfTyped = (k: KeyDraft): boolean =>
   k !== undefined && k !== null && (k.accessKeyID === "") !== (k.secretAccessKey === "");
 
+const hasStoredKey = (keys: TargetKeys, name: string | undefined): boolean =>
+  name !== undefined && keys.state[name]?.set === true;
+
 function keyText(keys: TargetKeys, name: string): string {
   if (keys.pending[name] !== undefined) {
     return keys.pending[name] === null ? "Key removed on Apply" : "Key saved on Apply";
@@ -204,12 +207,14 @@ function KeyInputs({
 }
 
 function TargetList({
+  adding,
   targets,
   usedBy,
   keys,
   onEdit,
   onDelete,
 }: {
+  adding: boolean;
   targets: BackupTarget[];
   usedBy: Record<string, string[]> | undefined;
   keys: TargetKeys | undefined;
@@ -217,7 +222,7 @@ function TargetList({
   onDelete: (name: string) => void;
 }): JSX.Element | null {
   if (targets.length === 0) {
-    return null;
+    return adding ? null : <p className="muted">No backup targets</p>;
   }
   return (
     <ul className="target-list">
@@ -334,8 +339,8 @@ export function BackupTargets({
   };
   return (
     <div className="providers">
-      {targets.length === 0 && draft === undefined && <p className="muted">No backup targets</p>}
       <TargetList
+        adding={draft !== undefined}
         targets={targets}
         usedBy={usedBy}
         keys={keys}
@@ -415,7 +420,7 @@ export function BackupTargets({
           </Field>
           {keys !== undefined && (
             <KeyInputs
-              stored={editing !== undefined && keys.state[editing]?.set === true}
+              stored={hasStoredKey(keys, editing)}
               used={inUse}
               value={key}
               onChange={setKey}
