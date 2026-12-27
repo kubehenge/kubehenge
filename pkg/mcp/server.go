@@ -244,7 +244,7 @@ var hints = map[string]map[string]string{
 	"get_history": {
 		argSince: "Events since this time, RFC 3339. Without it, the last days, else 24 hours",
 	},
-	"get_cluster":  {argPart: "A long spec comes in parts, from 1. Join them all before sending it back"},
+	toolGetCluster: {argPart: "A long spec comes in parts, from 1. Join them all before sending it back"},
 	"list_backups": {argNamespace: "Leave out to list every cluster's"},
 	"get_logs": {
 		"container": "Leave out for a pod's only container",
