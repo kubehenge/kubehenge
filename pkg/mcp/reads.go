@@ -166,7 +166,7 @@ var reads = map[string][]view{
 				"certificateExpires applianceVMID addressMoved{from to} diskFull{usedPercent freeMiB backupCopy} " +
 				"credentialsExpire proxmoxInsecure resumes upgrade{applied carried behind changes[component from to]} " +
 				"busyClusters activityFollows siteCAPlaces siteFault managementMembers[name node removed] timeServers " +
-				"settings*",
+				"sessionIdleSeconds sessionMaxSeconds settings*",
 		},
 		{
 			name: "health", path: "/api/setup/health",

@@ -92,7 +92,7 @@ const stillWorks = (actions: AssistantActions, grants: Grant[], who = "it"): str
 const removing = (g: Grant): Stopping => ({
   title: `Remove ${g.name}`,
   verb: "Remove",
-  lines: ["It cannot connect any more."],
+  lines: ["It cannot connect any more.", cancelled],
   stop: async () => removeGrant(g.id),
 });
 
@@ -357,7 +357,11 @@ function Grants({
                 {grants.some((other) => other.id !== g.id && alike(other, g)) && (
                   <div className="muted">Connected {dateTime(g.created)}</div>
                 )}
-                {g.stopped === true && <div className="muted">Off</div>}
+                {g.stopped === true && (
+                  <div>
+                    <Status state="warning" text="Stopped" />
+                  </div>
+                )}
                 {g.signedOut === true && <div className="muted">Signed out</div>}
               </td>
               {others && <td data-label="Person">{g.person}</td>}
@@ -368,11 +372,18 @@ function Grants({
               <td data-label="Last here" title={never(g.lastUse) ? undefined : dateTime(g.lastUse)}>
                 {never(g.lastUse) ? "Never" : `${age(g.lastUse)} ago`}
               </td>
-              <td data-label="Ends">{g.ends === undefined ? "No end date" : dateOnly(g.ends)}</td>
+              <td data-label="Ends" title={g.ends === undefined ? undefined : dateTime(g.ends)}>
+                <EndCell ends={g.ends} />
+              </td>
               <td className="row-action">
                 {g.mine && (
                   <button type="button" aria-label={`Change ${g.name}`} onClick={() => onChange(g)}>
                     Change
+                  </button>
+                )}
+                {!g.mine && (
+                  <button type="button" aria-label={`Remove ${g.name}`} onClick={() => onStop(removing(g))}>
+                    Remove
                   </button>
                 )}
                 {g.stopped === true ? (
@@ -401,11 +412,6 @@ function Grants({
                     Stop
                   </button>
                 )}
-                {!g.mine && (
-                  <button type="button" aria-label={`Remove ${g.name}`} onClick={() => onStop(removing(g))}>
-                    Remove
-                  </button>
-                )}
               </td>
             </tr>
           ))}
@@ -413,6 +419,33 @@ function Grants({
       </table>
     </div>
   );
+}
+
+const soonDays = 7;
+const dayMs = 86_400_000;
+
+function endsSoon(ends: string): string | undefined {
+  const day = Date.parse(dayOf(new Date(ends)));
+  const today = Date.parse(dayOf(new Date()));
+  const days = Math.round((day - today) / dayMs);
+  if (days > soonDays) {
+    return undefined;
+  }
+  if (days < 0 || Date.parse(ends) <= Date.now()) {
+    return "Ended";
+  }
+  if (days < 2) {
+    return days === 0 ? "Ends today" : "Ends tomorrow";
+  }
+  return `Ends in ${days} days`;
+}
+
+function EndCell({ ends }: { ends: string | undefined }): JSX.Element {
+  if (ends === undefined) {
+    return <>No end date</>;
+  }
+  const soon = endsSoon(ends);
+  return soon === undefined ? <>{dateOnly(ends)}</> : <Status state="warning" text={soon} />;
 }
 
 function AccessCell({
@@ -467,7 +500,7 @@ function ForbidAllowed({ forbidden, onChanged }: { forbidden: boolean; onChanged
             void set(e.target.checked);
           }}
         />
-        Assistants must ask first
+        Everyone&apos;s assistants ask first
       </label>
       <ErrorBox message={error} />
     </>

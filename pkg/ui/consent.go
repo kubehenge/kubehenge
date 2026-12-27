@@ -22,6 +22,7 @@ func (s *Server) serveOAuth(w http.ResponseWriter, r *http.Request) {
 
 type consentView struct {
 	Client   string `json:"client"`
+	User     string `json:"user"`
 	Redirect string `json:"redirect"`
 	Onward   string `json:"onward"`
 	// Again names the assistant this sign-in goes back to.
@@ -40,7 +41,7 @@ func (s *Server) pendingConsent(w http.ResponseWriter, r *http.Request, u user) 
 		s.consentError(w, r, err)
 		return
 	}
-	v := consentView{Client: req.Name, Redirect: req.Host, Onward: req.Onward, ForbidAllowed: errors.Is(s.noAllowed(r.Context()), errAllowedForbidden)}
+	v := consentView{Client: req.Name, User: u.ticket.Username, Redirect: req.Host, Onward: req.Onward, ForbidAllowed: errors.Is(s.noAllowed(r.Context()), errAllowedForbidden)}
 	if admin, err := s.administrator(r.Context(), u); err == nil && !admin {
 		v.ViewOnly = s.viewOnly(r.Context(), u)
 	}

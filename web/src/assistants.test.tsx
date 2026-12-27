@@ -73,7 +73,7 @@ const fill = async (user: UserEvent, dialog: HTMLElement, choice: RegExp): Promi
 
 const fullControl = (user: UserEvent, dialog: HTMLElement): Promise<void> => fill(user, dialog, /^Full control/u);
 const destroyOnly = (user: UserEvent, dialog: HTMLElement): Promise<void> =>
-  user.selectOptions(within(dialog).getByRole("combobox", { name: "Destroy" }), "allowed");
+  user.selectOptions(within(dialog).getByRole("combobox", { name: "Data loss" }), "allowed");
 
 const openActions = async (user: UserEvent, dialog: HTMLElement, category: string): Promise<void> => {
   await user.click(within(dialog).getByRole("button", { name: `${category} actions` }));
@@ -233,11 +233,11 @@ describe("connecting an assistant", () => {
     expect(dialog).not.toHaveTextContent("It keeps working after you stop or remove the assistant.");
     await user.selectOptions(within(dialog).getByRole("combobox", { name: "Secrets" }), "on");
     expect(dialog).toHaveTextContent("It keeps working after you stop or remove the assistant.");
-    await openActions(user, dialog, "Care");
+    await openActions(user, dialog, "Upkeep");
     await user.selectOptions(within(dialog).getByRole("combobox", { name: "Reboot a node" }), "allowed");
     expect(within(dialog).getByRole("radio", { name: "Custom" })).toBeChecked();
-    expect(within(dialog).getByRole("combobox", { name: "Care" })).toHaveValue("");
-    await user.selectOptions(within(dialog).getByRole("combobox", { name: "Care" }), "approval");
+    expect(within(dialog).getByRole("combobox", { name: "Upkeep" })).toHaveValue("");
+    await user.selectOptions(within(dialog).getByRole("combobox", { name: "Upkeep" }), "approval");
     expect(within(dialog).getByRole("combobox", { name: "Silence alerts" })).toHaveValue("approval");
   });
 
@@ -330,9 +330,15 @@ describe("connecting an assistant", () => {
       does: "change and delete",
       line: "Changes and deletes without asking",
     },
-    { name: "full control", choose: fullControl, loss: "Ask me", does: "change", line: "Changes without asking" },
     {
-      name: "Destroy only",
+      name: "full control",
+      choose: fullControl,
+      loss: "Ask me",
+      does: "change",
+      line: "Changes without asking",
+    },
+    {
+      name: "Data loss only",
       choose: destroyOnly,
       loss: "At once",
       does: "delete",
@@ -350,14 +356,14 @@ describe("connecting an assistant", () => {
   it("warns of nothing when only deletions are allowed and they ask", async () => {
     const { user } = show("/assistants", assistants());
     const dialog = await keyForm(user);
-    await user.selectOptions(within(dialog).getByRole("combobox", { name: "Destroy" }), "allowed");
+    await user.selectOptions(within(dialog).getByRole("combobox", { name: "Data loss" }), "allowed");
     await user.click(within(dialog).getByRole("radio", { name: "Ask me" }));
     expect(dialog).not.toHaveTextContent("We strongly recommend");
   });
 
   it.each([
-    ["Care", 0],
-    ["Destroy", 1],
+    ["Upkeep", 0],
+    ["Data loss", 1],
   ])("asks about a loss once %s is allowed, this many times: %i", async (category, asked) => {
     const { user } = show("/assistants", assistants());
     const dialog = await keyForm(user);
@@ -381,7 +387,7 @@ describe("connecting an assistant", () => {
     expect(within(dialog).getByRole("radio", { name: "Full control" })).toBeDisabled();
     expect(within(dialog).getByRole("radio", { name: "Routine on its own" })).toBeDisabled();
     await user.click(within(dialog).getByRole("radio", { name: "Look only" }));
-    const select = within(dialog).getByRole("combobox", { name: "Care" });
+    const select = within(dialog).getByRole("combobox", { name: "Upkeep" });
     expect(within(select).getByRole("option", { name: "Allowed" })).toBeDisabled();
   });
 
@@ -392,7 +398,7 @@ describe("connecting an assistant", () => {
       screen.findByRole("row", { name: /Ask me first \(set by administrator\)/u }),
     ).resolves.toBeInTheDocument();
     const dialog = await change(user);
-    const care = within(dialog).getByRole("combobox", { name: "Care" });
+    const care = within(dialog).getByRole("combobox", { name: "Upkeep" });
     expect(within(care).getByRole("option", { selected: true })).toHaveTextContent("Ask me");
   });
 });
@@ -505,7 +511,7 @@ describe("the list of assistants", () => {
   it("marks a key, a switched off and a signed out assistant", async () => {
     show("/assistants", assistants({ grants: [{ ...grant, made: "key", stopped: true, signedOut: true }] }));
     const row = await screen.findByRole("row", { name: /laptop/u });
-    for (const mark of ["API key", "Off", "Signed out"]) {
+    for (const mark of ["API key", "Stopped", "Signed out"]) {
       expect(within(row).getByText(mark)).toBeInTheDocument();
     }
   });
@@ -521,7 +527,7 @@ describe("the list of assistants", () => {
     const [, first, second] = await screen.findAllByRole("row");
     expect(first).toHaveTextContent(/desk.*Cursor on desk.*4m ago/u);
     expect(second).toHaveTextContent(/laptop.*API key.*Never/u);
-    expect(screen.getByTitle(/\d/u)).toHaveTextContent("4m ago");
+    expect(screen.getByText("4m ago")).toHaveAttribute("title", expect.stringMatching(/\d/u));
   });
 
   it("changes what an allowed loss does, without touching the switches", async () => {
@@ -541,7 +547,10 @@ describe("the list of assistants", () => {
     const { user } = show("/assistants", {
       ...withGrant(held),
       "GET /api/assistants/actions": {
-        body: { ...actions, categories: [...actions.categories, { name: "Platform", actions: [rollOut] }] },
+        body: {
+          ...actions,
+          categories: [...actions.categories, { name: "Appliance", actions: [rollOut] }],
+        },
       },
     });
     const dialog = await change(user);
@@ -639,7 +648,7 @@ describe("the list of assistants", () => {
     });
     await expect(screen.findByText("Every assistant ended")).resolves.toBeInTheDocument();
     expect(screen.getByText("The file did not open")).toBeInTheDocument();
-    await user.click(screen.getByRole("checkbox", { name: "Assistants must ask first" }));
+    await user.click(screen.getByRole("checkbox", { name: "Everyone's assistants ask first" }));
     await waitFor(() =>
       expect(calls.find((c) => c.key === "PUT /api/assistants/policy")?.body).toStrictEqual({ forbidAllowed: true }),
     );
@@ -662,6 +671,7 @@ describe("the list of assistants", () => {
 describe("the consent page", () => {
   const request: ConsentRequest = {
     client: "Claude Code",
+    user: "dev@pve",
     redirect: "127.0.0.1:33418",
     onward: "",
     forbidAllowed: false,
@@ -682,7 +692,8 @@ describe("the consent page", () => {
     expect(screen.getByText(/cannot check who this is.*started it just now/u)).toBeInTheDocument();
     expect(screen.queryByText("Request ends")).not.toBeInTheDocument();
     expect(screen.getByRole("radio", { name: /^Ask me first/u })).toBeChecked();
-    expect(screen.getByText("Do not give it a shell where you are signed in to Kubehenge.")).toBeInTheDocument();
+    expect(screen.getByText(/^It acts as dev@pve\. What it reads/u)).toBeInTheDocument();
+    expect(screen.getByText(/could approve itself/u)).toBeInTheDocument();
     expect(screen.getByText("Requests appear under Approvals. Stop it under Assistants.")).toBeInTheDocument();
     expect(screen.getByText("Name and end date").closest("summary")).toHaveTextContent("Name and end date No end date");
     await user.click(screen.getByRole("button", { name: "Connect" }));

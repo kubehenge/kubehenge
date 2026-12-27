@@ -9,16 +9,16 @@ const (
 	Read     Category = "Read"
 	Logs     Category = "Logs"
 	Secrets  Category = "Secrets"
-	Care     Category = "Care"
+	Care     Category = "Upkeep"
 	Backup   Category = "Backup"
 	Scale    Category = "Scale"
 	Create   Category = "Create"
 	Upgrade  Category = "Upgrade"
 	Settings Category = "Settings"
-	Repair   Category = "Repair"
-	Destroy  Category = "Destroy"
-	Trust    Category = "Trust"
-	Platform Category = "Platform"
+	Repair   Category = "Machines"
+	Destroy  Category = "Data loss"
+	Trust    Category = "Security"
+	Platform Category = "Appliance"
 )
 
 // Categories are the categories in the order they are shown.
@@ -334,19 +334,19 @@ var Actions = []Action{
 	},
 	{
 		Name: "forget_machine", Category: Destroy, Switch: true, Effect: Loses,
-		Title:       "Forget a machine",
+		Title:       "Drop a lost machine",
 		Description: "Gives up on a machine whose Proxmox VE node is gone.",
 		Routes:      []string{"PUT /api/clusters/{namespace}/{name}/machines/{machine}/forgotten"},
 	},
 	{
 		Name: ActionAbandon, Category: Destroy, Switch: true, Effect: Loses,
-		Title:       "Abandon a deletion",
+		Title:       "Force stuck deletion",
 		Description: "Gives up on a stuck deletion and leaves what it could not remove.",
 		Routes:      []string{"POST /api/clusters/{namespace}/{name}/abandon-deletion"},
 	},
 	{
 		Name: ActionLossy, Category: Destroy, Switch: true, Effect: Loses,
-		Title:       "Change lossy settings",
+		Title:       "Settings that delete",
 		Description: "Changes settings that remove a node, a volume or a backup safeguard.",
 		Routes:      []string{patchCluster, putEtcdBackups, "DELETE /api/appliance/etcd-backups"},
 	},

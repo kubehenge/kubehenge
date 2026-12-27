@@ -5,16 +5,16 @@ export type Category =
   | "Read"
   | "Logs"
   | "Secrets"
-  | "Care"
+  | "Upkeep"
   | "Backup"
   | "Scale"
   | "Create"
   | "Upgrade"
   | "Settings"
-  | "Repair"
-  | "Destroy"
-  | "Trust"
-  | "Platform";
+  | "Machines"
+  | "Data loss"
+  | "Security"
+  | "Appliance";
 
 export type State = "off" | "on" | "approval" | "allowed";
 
@@ -74,6 +74,7 @@ export interface NewGrant {
 
 export interface ConsentRequest {
   client: string;
+  user: string;
   redirect: string;
   onward: string;
   again?: string;

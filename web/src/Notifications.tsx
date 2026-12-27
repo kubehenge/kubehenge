@@ -73,7 +73,7 @@ function AddTarget({
 const targets = ["notify-webhook", "notify-ntfy", "notify-email"];
 
 /**
- * Notifications sets where the appliance sends cluster problems and failed runs, shows each
+ * Notifications sets where the appliance sends cluster problems, failed runs and waiting requests, shows each
  * target's last sending and sends a test.
  */
 export function Notifications(): JSX.Element {
@@ -150,7 +150,7 @@ export function Notifications(): JSX.Element {
         </p>
       )}
       <p className="muted">
-        Targets are told of a cluster problem lasting 5 minutes, a management cluster not answering or a failed run.
+        Targets hear of 5-minute cluster problems, failed runs, a silent management cluster and waiting requests.
       </p>
       {listed("notify-webhook") && (
         <CredentialField

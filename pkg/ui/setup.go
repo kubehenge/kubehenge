@@ -72,6 +72,9 @@ type setupView struct {
 	ApplianceVMID      int        `json:"applianceVMID,omitempty"`
 	// AddressMoved tells that the appliance no longer has the address its certificate is for.
 	AddressMoved *addressMove `json:"addressMoved,omitempty"`
+	// SessionIdleSeconds and SessionMaxSeconds are how long a browser sign-in lasts unused and in all.
+	SessionIdleSeconds int `json:"sessionIdleSeconds,omitempty"`
+	SessionMaxSeconds  int `json:"sessionMaxSeconds,omitempty"`
 	// SettingWarnings are the settings that were wrong and got their default.
 	SettingWarnings []string `json:"settingWarnings,omitempty"`
 	// DiskFull tells that the appliance's disk is nearly full.
@@ -192,6 +195,7 @@ func (s *Server) applianceStatus(w http.ResponseWriter, r *http.Request, u user,
 		v.CertificateExpires = &expires
 	}
 	v.SettingWarnings = s.SettingWarnings
+	v.SessionIdleSeconds, v.SessionMaxSeconds = int(s.SessionIdleTimeout.Seconds()), int(s.SessionMaxAge.Seconds())
 	v.AddressMoved, v.DiskFull = s.addressMoved(r.Host), s.diskFull(r.Context())
 	if !v.Ready || v.ApplianceVMID == 0 || !privs.Has("Sys.Audit") {
 		return true

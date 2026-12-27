@@ -1538,6 +1538,9 @@ export interface SetupStatus {
   settingsStamp?: string;
   /** Whether a Proxmox VE backup job includes the appliance. Absent when not known. */
   backup?: boolean;
+  /** How long a browser sign-in lasts unused, and in all. */
+  sessionIdleSeconds?: number;
+  sessionMaxSeconds?: number;
   /** When the interface's certificate runs out. For administrators only. */
   certificateExpires?: string;
   /** When the management cluster's admin credentials run out. An apply renews them. */

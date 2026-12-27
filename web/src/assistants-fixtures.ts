@@ -10,25 +10,40 @@ const states = (care: State, changes: State, guarded: State): Record<Category, S
   Read: "on",
   Logs: "on",
   Secrets: "off",
-  Care: care,
+  Upkeep: care,
   Backup: changes,
   Scale: changes,
   Create: changes,
   Upgrade: changes,
   Settings: changes,
-  Repair: changes,
-  Destroy: guarded,
-  Trust: guarded,
-  Platform: guarded,
+  Machines: changes,
+  "Data loss": guarded,
+  Security: guarded,
+  Appliance: guarded,
 });
 
 export const actions: AssistantActions = {
   categories: [
     { name: "Read", actions: [{ name: "get_request", title: "Get a request", switch: false }] },
     { name: "Logs", actions: [action("get_logs", "Read logs")] },
-    { name: "Secrets", actions: [action("get_kubeconfig", "Get the kubeconfig")] },
-    { name: "Care", actions: [action("reboot_node", "Reboot a node"), action("silence_alerts", "Silence alerts")] },
-    { name: "Destroy", actions: [{ ...action("delete_cluster", "Delete a cluster"), loses: true, canLose: true }] },
+    {
+      name: "Secrets",
+      actions: [action("get_kubeconfig", "Get the kubeconfig")],
+    },
+    {
+      name: "Upkeep",
+      actions: [action("reboot_node", "Reboot a node"), action("silence_alerts", "Silence alerts")],
+    },
+    {
+      name: "Data loss",
+      actions: [
+        {
+          ...action("delete_cluster", "Delete a cluster"),
+          loses: true,
+          canLose: true,
+        },
+      ],
+    },
   ],
   choices: [
     { name: "Look only", states: states("off", "off", "off") },

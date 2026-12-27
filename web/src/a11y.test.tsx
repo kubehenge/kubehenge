@@ -1046,7 +1046,13 @@ const cases: Case[] = [
     routes: {
       ...assistantRoutes,
       "GET /api/assistants/consent/r1": {
-        body: { client: "Codex", redirect: "127.0.0.1:1455", onward: "", ends: "2026-01-01T00:10:00Z" },
+        body: {
+          client: "Codex",
+          user: "dev@pve",
+          redirect: "127.0.0.1:1455",
+          onward: "",
+          ends: "2026-01-01T00:10:00Z",
+        },
       },
     },
     ready: text("This computer"),

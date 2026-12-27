@@ -28,13 +28,13 @@ Browser sign-in needs the appliance's [public address](upgrading.md#the-public-a
 | Read | See clusters, health, history, backups, templates, capacity and the appliance. Plan a change without making it. |
 | Logs | Read the logs of pods, backups and restores, and a machine's boot log. |
 | Secrets | Get a cluster's kubeconfig or talosconfig, and links to secret files. |
-| Care | Pause, cordon, silence alerts, defragment etcd, test notifications. |
+| Upkeep | Pause, cordon, silence alerts, defragment etcd, test notifications. |
 | Backup | Back up a cluster, take etcd snapshots. |
 | Scale, Create, Upgrade | Add nodes. Create clusters. Upgrade them and continue a held upgrade. |
-| Settings, Repair | Change settings that lose nothing and widen no trust. Remove, reboot and replace machines. |
-| Destroy | Delete clusters and backups, restore, recover a control plane, remove the management cluster, change settings that lose data. |
-| Trust | Change what can run code, weaken a guard or send data somewhere new. |
-| Platform | Upgrade or back up the appliance, change the management cluster or the appliance's certificate, build, roll out and delete templates. |
+| Settings, Machines | Change settings that lose nothing and widen no trust. Remove, reboot and replace machines. |
+| Data loss | Delete clusters and backups, restore, recover a control plane, remove the management cluster, change settings that lose data. |
+| Security | Change what can run code, weaken a guard or send data somewhere new. |
+| Appliance | Upgrade or back up the appliance, change the management cluster or the appliance's certificate, build, roll out and delete templates. |
 
 Read, Logs and Secrets are **Off** or **On**. The rest are **Off**, **Ask me** or **Allowed**.
 
@@ -42,11 +42,11 @@ Read, Logs and Secrets are **Off** or **On**. The rest are **Off**, **Ask me** o
 | --- | --- | --- | --- | --- |
 | Read, Logs | On | On | On | On |
 | Secrets | Off | Off | Off | Off |
-| Care, Backup | Off | Ask me | Allowed | Allowed |
-| Scale, Create, Upgrade, Settings, Repair | Off | Ask me | Ask me | Allowed |
-| Destroy, Trust, Platform | Off | Ask me | Ask me | Allowed |
+| Upkeep, Backup | Off | Ask me | Allowed | Allowed |
+| Scale, Create, Upgrade, Settings, Machines | Off | Ask me | Ask me | Allowed |
+| Data loss, Security, Appliance | Off | Ask me | Ask me | Allowed |
 
-A category's name opens it to set single switches. **Change** in an assistant's row does this later. An administrator can tick **Assistants must ask first**.
+A category's name opens it to set single switches. **Change** in an assistant's row does this later. An administrator can tick **Everyone's assistants ask first**.
 
 ### What it can break
 
@@ -69,7 +69,7 @@ A backup you asked for is taken before the change runs. If it fails, the change 
 
 ### Keep one cluster read-only
 
-On the cluster's page, under **Assistants**, tick **Read only for assistants**. An assistant's change to it is then not made, and the assistant may ask you to lift the mark. A template roll-out or other Platform change waits for your approval instead. Reading still follows its switches. This needs `VM.Allocate` on the cluster's pool. Lifting the mark needs a sign-in in the web interface.
+On the cluster's page, under **Assistants**, tick **Read only for assistants**. An assistant's change to it is then not made, and the assistant may ask you to lift the mark. A template roll-out or other Appliance change waits for your approval instead. Reading still follows its switches. This needs `VM.Allocate` on the cluster's pool. Lifting the mark needs a sign-in in the web interface.
 
 ### What it asks you
 
