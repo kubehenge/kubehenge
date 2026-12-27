@@ -67,7 +67,7 @@ describe("a request's words", () => {
     expect(buttonWord(reversed)).not.toBe(buttonWord(forward));
     expect(headline(reversed, [])).not.toBe(headline(forward, []));
     expect(consequenceOf(reversed, [])).toBe(warns[action]);
-    expect(started(reversed)).toBeFalsy();
+    expect(started(reversed)).toStrictEqual(false);
   });
 
   it.each(both)("say $action waits, not that it deletes", ({ action, preview }) => {
