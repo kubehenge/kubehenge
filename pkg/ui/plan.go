@@ -119,6 +119,8 @@ func classNamespace(ref, cluster string) string {
 // settingVersion names the change of Kubernetes version among a change's settings.
 const (
 	settingVersion     = "version"
+	settingNetwork     = "network"
+	routeCreateCluster = "POST /api/clusters"
 	settingWorkerPools = "workerPools"
 	settingPools       = "pools"
 	settingAutoscaling = "autoscaling"

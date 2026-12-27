@@ -751,7 +751,7 @@ func isControlPlane(m *clusterv1.Machine) bool {
 func (f *demoFleet) clusterVariables(d *demoCluster) []clusterv1.ClusterVariable {
 	vars := map[string]json.RawMessage{
 		"controlPlaneEndpoint": json.RawMessage(fmt.Sprintf(`"10.20.%d.10"`, d.Subnet)),
-		"network": json.RawMessage(fmt.Sprintf(
+		settingNetwork: json.RawMessage(fmt.Sprintf(
 			`{"bridge":"vmbr0","addresses":["10.20.%[1]d.11-10.20.%[1]d.60"],"prefix":24,"gateway":"10.20.%[1]d.1","dnsServers":["10.20.0.53"]}`, d.Subnet)),
 	}
 	maps.Copy(vars, f.data.Settings)

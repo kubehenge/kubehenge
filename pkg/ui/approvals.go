@@ -160,8 +160,15 @@ func secretNames(field string) []string {
 	return names
 }
 
+// mayStayEmpty says whether a secret may be left out: a proxy may take a user name alone.
+func mayStayEmpty(name string, keyLater bool) bool {
+	return name == cardProxyLogin || keyLater && strings.HasPrefix(name, "backup.")
+}
+
 // credentialsOf sorts the entered secrets by purpose, or says what is wrong with them.
-func credentialsOf(names []string, values map[string]string) (map[string]map[string]string, int, string) {
+func credentialsOf(action string, names []string, values map[string]string) (map[string]map[string]string, int, string) {
+	// As on the create page, a new cluster's backups may wait for their key.
+	keyLater := action == createClusterAction && values["backup.accessKeyID"] == "" && values["backup.secretAccessKey"] == ""
 	for name := range values {
 		if !slices.Contains(names, name) {
 			return nil, http.StatusUnprocessableEntity, "this takes no secret " + name
@@ -172,7 +179,7 @@ func credentialsOf(names []string, values map[string]string) (map[string]map[str
 		purpose, key, _ := strings.Cut(name, ".")
 		p, known := provisioner.CredentialPurposeNamed(purpose)
 		if values[name] == "" {
-			if !known || !slices.Contains(p.Optional, key) {
+			if !mayStayEmpty(name, keyLater) && (!known || !slices.Contains(p.Optional, key)) {
 				return nil, http.StatusConflict, "enter " + name
 			}
 			continue
@@ -200,12 +207,17 @@ func (s *Server) storeSecrets(ctx context.Context, u user, q *assist.Request, re
 			entered = a.secrets
 		}
 	}
-	credentials, _, problem := credentialsOf(q.Secrets, entered)
+	credentials, _, problem := credentialsOf(q.Action, q.Secrets, entered)
 	if problem != "" {
 		return errors.New(problem)
 	}
 	if s.demo != nil {
 		return nil
+	}
+	// A new cluster and the management cluster's settings take their secrets in the change itself.
+	switch rep.Route {
+	case "POST /api/setup", routeCreateCluster:
+		return addSecrets(rep, entered, credentials)
 	}
 	for purpose, values := range credentials {
 		path := "/api/clusters/" + url.PathEscape(rep.Values["namespace"]) + "/" + url.PathEscape(rep.Values["name"]) + "/credentials/" + purpose
@@ -228,6 +240,33 @@ func (s *Server) storeSecrets(ctx context.Context, u user, q *assist.Request, re
 			return fmt.Errorf("storing the credential: %s", a.refusal())
 		}
 	}
+	return nil
+}
+
+const (
+	cardPassphrase = "passphrase"
+	cardProxyLogin = "proxy.password"
+)
+
+func addSecrets(rep *assist.Replay, entered map[string]string, credentials map[string]map[string]string) error {
+	body := map[string]any{}
+	if err := json.Unmarshal(rep.Body, &body); err != nil {
+		return fmt.Errorf("reading the change: %w", err)
+	}
+	if key := credentials["backup"]; key != nil {
+		body["backupKey"] = key
+	}
+	if passphrase := entered[cardPassphrase]; passphrase != "" {
+		body["passphrase"] = passphrase
+	}
+	if proxy := objectOf(objectOf(body, "settings"), "proxy"); proxy != nil && entered[cardProxyLogin] != "" {
+		proxy["password"] = entered[cardProxyLogin]
+	}
+	raw, err := json.Marshal(body)
+	if err != nil {
+		return fmt.Errorf("writing the change: %w", err)
+	}
+	rep.Body = raw
 	return nil
 }
 
@@ -260,39 +299,41 @@ func (s *Server) tick(w http.ResponseWriter, r *http.Request, u user, store *ass
 	return true
 }
 
-// approvesAccess refuses a change of access that the approver's sign-in cannot make, which leaves the
-// request waiting. It answers when it has refused.
-func (s *Server) approvesAccess(w http.ResponseWriter, r *http.Request, u user, q *assist.Request) bool {
-	rep, err := replayOfRequest(q)
-	if err != nil {
-		return true // The run says so.
-	}
+// accessRefusal is why u cannot approve the change of access, which its preview does not check.
+func (s *Server) accessRefusal(ctx context.Context, u user, owner string, rep *assist.Replay) string {
 	var body struct {
 		Switches map[string]assist.State `json:"switches"`
 		Loss     assist.Loss             `json:"loss"`
-		ReadOnly *bool                   `json:"readOnly"`
-		Name     string                  `json:"name"`
 	}
-	if readSettings(rep.Body, &body) != nil {
-		return true
+	if len(rep.Body) > 0 && json.Unmarshal(rep.Body, &body) != nil {
+		return "" // The run says so.
 	}
 	switch {
 	case rep.Values["namespace"] != "":
-		return body.ReadOnly == nil || *body.ReadOnly || inBrowser(w, u)
+		key := client.ObjectKey{Namespace: rep.Values["namespace"], Name: rep.Values["name"]}
+		no := ask(ctx, clusterPath(key), func(w http.ResponseWriter, r *http.Request) bool {
+			_, ok := s.liveCluster(w, r, u, privChange)
+			return ok
+		})
+		if no != nil && no.Status == http.StatusForbidden {
+			return no.Message
+		}
+		return ""
 	case rep.Values["id"] != "":
-		g, err := s.grants.Grant(r.Context(), rep.Values["id"])
+		g, err := s.grants.Grant(ctx, rep.Values["id"])
 		if err != nil {
-			return true
+			return ""
 		}
 		_, raise, err := g.Split(body.Switches)
 		loosens := body.Loss == assist.LossNow && g.Loss != assist.LossNow || body.Loss == assist.LossWait && g.Loss == assist.LossAsk
 		if err != nil || len(raise) == 0 && !loosens {
-			return true
+			return ""
 		}
+	case tokenOwner(u) == "" && owner == person(u):
+		return keyLoginRefused
 	}
-	if q.Person != person(u) {
-		writeError(w, http.StatusForbidden, "only "+q.Person+" approves this")
-		return false
+	if owner != person(u) {
+		return "only " + owner + " approves this"
 	}
-	return inBrowser(w, u)
+	return ""
 }
