@@ -359,6 +359,11 @@ func (s *Store) End(ctx context.Context, id string) ([]string, error) {
 	return s.endWhere(ctx, func(r *record) bool { return r.ID == id })
 }
 
+// EndEveryone ends every grant and returns their ids. With ErrCounter it stands.
+func (s *Store) EndEveryone(ctx context.Context) ([]string, error) {
+	return s.endWhere(ctx, func(*record) bool { return true })
+}
+
 // Stop stops a grant until it is started and returns its id when it ran. With ErrCounter it stands.
 func (s *Store) Stop(ctx context.Context, id string) ([]string, error) {
 	return s.stopWhere(ctx, func(r *record) bool { return r.ID == id })

@@ -174,9 +174,4 @@ assistant_deletes_cluster() {
     if grep -qFf "${work}/assistant.key" "${work}/appliance.log" "${work}/assistant.log"; then
         fail "a log holds the assistant's key"
     fi
-    # Removing the management cluster leaves the Proxmox VE token of an assistant still listed.
-    expect 200 "the assistants" request "${work}/admin.jar" "${ui}/api/assistants"
-    for grant in $(jq -r '.grants[].id' "${work}/body"); do
-        expect 204 "removing an assistant" delete "${work}/admin.jar" "${admin_csrf}" "${ui}/api/assistants/${grant}"
-    done
 }

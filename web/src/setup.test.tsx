@@ -2858,10 +2858,12 @@ describe("setup", () => {
       finished: new Date().toISOString(),
       state: "succeeded",
       log: ["removed"],
+      leftBehind: ["Left behind in Proxmox VE: API token ann@pve!kubehenge-mcp-a"],
     });
     render(<App />);
     await expect(screen.findByRole("heading", { name: "Set up Kubehenge" })).resolves.toBeInTheDocument();
     expect(screen.getByText(/^Management cluster removed .* by root@pam$/u)).toBeInTheDocument();
+    expect(screen.getByText("Left behind in Proxmox VE: API token ann@pve!kubehenge-mcp-a")).toBeInTheDocument();
   });
 });
 

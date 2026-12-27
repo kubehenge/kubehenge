@@ -1450,9 +1450,14 @@ function LastRun({
         </p>
       )}
       {job.state === "succeeded" && job.kind === "remove" && (
-        <p className="muted">
-          Management cluster removed {when} by {job.user}
-        </p>
+        <>
+          <p className="muted">
+            Management cluster removed {when} by {job.user}
+          </p>
+          {(job.leftBehind ?? []).map((line) => (
+            <p key={line}>{line}</p>
+          ))}
+        </>
       )}
       {job.state === "failed" && job.stale && (
         <div className="error" role="alert">

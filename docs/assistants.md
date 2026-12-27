@@ -57,7 +57,7 @@ A category's name opens it to set single switches. **Change** in an assistant's 
 
 ### When it deletes something
 
-This applies to **Allowed** changes that lose a cluster, machine, volume, backup or snapshot, or cut a backup setting. Replacing one worker in a healthy pool does not count.
+This applies to **Allowed** changes that lose a cluster, machine, volume, backup or snapshot, or cut a backup setting. Replacing one worker does not count.
 
 | Choice | What happens |
 | --- | --- |

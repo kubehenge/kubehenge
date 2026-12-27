@@ -143,7 +143,7 @@ func TestKeptTalosconfigGoesWithTheRemoval(t *testing.T) {
 	if !hasCopy(a)() {
 		t.Fatal("no talosconfig kept by the first run")
 	}
-	if err := a.Remove(passphrase, KeepBackups, ticket(), func(context.Context, *Job) error { return nil }, func() {}); err != nil {
+	if err := a.Remove(passphrase, KeepBackups, ticket(), func(context.Context, *Job) error { return nil }, func(context.Context, *Job) {}); err != nil {
 		t.Fatal(err)
 	}
 	if j := waitFor(t, a); j.State != StateSucceeded {

@@ -525,13 +525,13 @@ func TestRemove(t *testing.T) {
 	requirePassphrase(t, a)
 	before, gone := 0, 0
 	step := func(_ context.Context, j *Job) error { before++; j.Add("deleting templates"); return nil }
-	refused := a.Remove("the wrong passphrase entirely", KeepBackups, ticket(), step, func() { gone++ })
+	refused := a.Remove("the wrong passphrase entirely", KeepBackups, ticket(), step, func(context.Context, *Job) { gone++ })
 	if j := a.Current(); !errors.Is(refused, ErrPassphrase) || j.Kind == "remove" || before != 0 || gone != 0 || !a.Ready() {
 		t.Fatalf("wrong passphrase: %v, job %+v, before %d, gone %d", refused, j, before, gone)
 	}
 
 	ran := len(tofuCalls(t, a))
-	if err := a.Remove("correct horse battery staple", KeepBackups, ticket(), step, func() { gone++ }); err != nil {
+	if err := a.Remove("correct horse battery staple", KeepBackups, ticket(), step, func(context.Context, *Job) { gone++ }); err != nil {
 		t.Fatal(err)
 	}
 	j := waitFor(t, a)

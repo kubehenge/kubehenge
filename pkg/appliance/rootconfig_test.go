@@ -227,7 +227,7 @@ func TestTofuAddressesNameTheRootConfig(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			if err := a.Remove("correct horse battery staple", backupsOf[deleteVolume], ticket(), func(context.Context, *Job) error { return nil }, func() {}); err != nil {
+			if err := a.Remove("correct horse battery staple", backupsOf[deleteVolume], ticket(), func(context.Context, *Job) error { return nil }, func(context.Context, *Job) {}); err != nil {
 				t.Fatal(err)
 			}
 			if j := waitFor(t, a); j.State != StateSucceeded {
@@ -266,7 +266,7 @@ func TestRemovingAPartMadeClusterAppliesNothing(t *testing.T) {
 		}
 	}
 	applied := len(tofuCalls(t, a))
-	if err := a.Remove("correct horse battery staple", DeleteBackups, ticket(), func(context.Context, *Job) error { return nil }, func() {}); err != nil {
+	if err := a.Remove("correct horse battery staple", DeleteBackups, ticket(), func(context.Context, *Job) error { return nil }, func(context.Context, *Job) {}); err != nil {
 		t.Fatal(err)
 	}
 	if j := waitFor(t, a); j.State != StateSucceeded {

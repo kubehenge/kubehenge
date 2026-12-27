@@ -15,6 +15,7 @@ import (
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 
+	"github.com/kubehenge/kubehenge/pkg/appliance"
 	"github.com/kubehenge/kubehenge/pkg/assist"
 	"github.com/kubehenge/kubehenge/pkg/pve"
 	"github.com/kubehenge/kubehenge/pkg/release"
@@ -310,6 +311,45 @@ func (s *Server) deleteUnheld(ctx context.Context, u user, owner string) error {
 		}
 	}
 	return nil
+}
+
+// dropAssistants ends every assistant and deletes its Proxmox VE token, as far as the ticket's
+// user may. A token that stays is named in the job.
+func (s *Server) dropAssistants(ctx context.Context, ticket *pve.Ticket, j *appliance.Job) {
+	if s.grants == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), assistantTimeout)
+	defer cancel()
+	const where = ". Delete it under Datacenter, Permissions, API Tokens"
+	grants, err := s.grants.Grants(ctx)
+	if err != nil {
+		s.Log.ErrorContext(ctx, "assistants: reading the grants", "error", err)
+		j.LeaveBehind("any API token whose name starts with " + assistantTokenPrefix + where)
+		return
+	}
+	var tokens []string
+	for i := range grants {
+		token, err := s.grants.PVEToken(ctx, grants[i].ID)
+		id, _, _ := strings.Cut(token, "=")
+		// A sign-in with an API token acts with that token, which is its owner's to keep.
+		if err == nil && strings.Contains(id, "!"+assistantTokenPrefix) {
+			tokens = append(tokens, id)
+		}
+	}
+	ids, err := s.grants.EndEveryone(ctx)
+	if err = s.ended(ctx, ids, err); err != nil {
+		s.Log.WarnContext(ctx, "assistants: removing them", "error", err)
+	}
+	for _, id := range tokens {
+		owner, name, _ := strings.Cut(id, "!")
+		err := s.Accounts.DeleteToken(ctx, ticket, owner, name)
+		if err != nil && !pve.IsNoSuchToken(err) && !pve.IsNoSuchUser(err) {
+			s.Log.WarnContext(ctx, "assistants: deleting an API token", "token", id, "error", err)
+			j.LeaveBehind("API token " + id + where)
+		}
+	}
+	s.sweepTokens(ctx, user{ticket: ticket})
 }
 
 // sweepSoon sweeps after a sign-in without making it wait.

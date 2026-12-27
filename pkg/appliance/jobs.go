@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -32,6 +33,8 @@ type Job struct {
 	Stale *StaleStateError `json:"stale,omitempty"`
 	// Request is what the run was started with, with nothing secret in it, for starting it again.
 	Request json.RawMessage `json:"request,omitempty"`
+	// LeftBehind names what the run could not delete, for the user to delete by hand.
+	LeftBehind []string `json:"leftBehind,omitempty"`
 
 	mu     sync.Mutex
 	log    []string
@@ -78,6 +81,21 @@ func (j *Job) Add(line string) {
 	j.log = append(j.log, line)
 }
 
+// LeaveBehind logs what the run could not delete and keeps it beside the outcome.
+func (j *Job) LeaveBehind(what string) {
+	line := "Left behind in Proxmox VE: " + what
+	j.Add(line)
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	j.LeftBehind = append(j.LeftBehind, line)
+}
+
+func (j *Job) left() []string {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	return slices.Clone(j.LeftBehind)
+}
+
 // running reports whether j, which may be nil, is still running. The job's goroutine sets its
 // outcome under j.mu alone.
 func (j *Job) running() bool {
@@ -97,7 +115,7 @@ func (j *Job) view() *JobView {
 	j.mu.Lock()
 	defer j.mu.Unlock()
 	shown := j.log[max(0, len(j.log)-shownLines):]
-	v := &JobView{User: j.User, Automatic: j.Automatic, Kind: j.Kind, Started: j.Started, Finished: j.Finished, State: j.State, Error: j.Error, Stale: j.Stale, Request: j.Request, Log: append([]string{}, shown...), Stages: stagesOf(j.Kind, j.State, j.log)}
+	v := &JobView{User: j.User, Automatic: j.Automatic, Kind: j.Kind, Started: j.Started, Finished: j.Finished, State: j.State, Error: j.Error, Stale: j.Stale, Request: j.Request, LeftBehind: slices.Clone(j.LeftBehind), Log: append([]string{}, shown...), Stages: stagesOf(j.Kind, j.State, j.log)}
 	if len(shown) < len(j.log) {
 		v.Lines = len(j.log)
 	}
@@ -118,7 +136,9 @@ type JobView struct {
 	Stale *StaleStateError `json:"stale,omitempty"`
 	// Request is what the run was started with, with nothing secret in it, for starting it again.
 	Request json.RawMessage `json:"request,omitempty"`
-	Log     []string        `json:"log"`
+	// LeftBehind names what a removal could not delete.
+	LeftBehind []string `json:"leftBehind,omitempty"`
+	Log        []string `json:"log"`
 	// Lines is how many lines the log has in all, where Log holds only the last of them.
 	Lines int `json:"lines,omitempty"`
 	// Stages are the named parts of an apply or a removal and where each stands.

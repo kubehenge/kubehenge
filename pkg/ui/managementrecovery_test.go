@@ -303,7 +303,7 @@ func TestSnapshotIsRefusedDuringARemoval(t *testing.T) {
 		return errors.New("held for the test")
 	}
 	ticket := &pve.Ticket{Username: "admin@pve", Ticket: "PVE:admin@pve:1", CSRF: "csrf", Issued: time.Now()}
-	if err := a.Remove(statePassphrase, appliance.KeepBackups, ticket, before, func() {}); err != nil {
+	if err := a.Remove(statePassphrase, appliance.KeepBackups, ticket, before, func(context.Context, *appliance.Job) {}); err != nil {
 		t.Fatal(err)
 	}
 	select {

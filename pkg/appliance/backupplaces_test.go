@@ -51,7 +51,7 @@ var backupsOf = map[bool]BackupsOnRemove{false: KeepBackups, true: DeleteBackups
 // removed is a with its management cluster removed, the backup volume kept or deleted with it.
 func removed(t *testing.T, a *Appliance, deleteVolume bool) {
 	t.Helper()
-	if err := a.Remove(passphrase, backupsOf[deleteVolume], ticket(), func(context.Context, *Job) error { return nil }, func() {}); err != nil {
+	if err := a.Remove(passphrase, backupsOf[deleteVolume], ticket(), func(context.Context, *Job) error { return nil }, func(context.Context, *Job) {}); err != nil {
 		t.Fatal(err)
 	}
 	if j := waitFor(t, a); j.State != StateSucceeded {

@@ -62,7 +62,7 @@ func TestARemovalStopsTheBackupUnderWayFirst(t *testing.T) {
 			_, beside = a.TakeEtcdSnapshot(ctx)
 			return nil
 		}
-		if err := a.Remove(passphrase, backupsOf[deleteVolume], ticket(), before, func() {}); err != nil {
+		if err := a.Remove(passphrase, backupsOf[deleteVolume], ticket(), before, func(context.Context, *Job) {}); err != nil {
 			t.Fatal(err)
 		}
 		j := waitFor(t, a)
@@ -95,7 +95,7 @@ func TestARefusedRemovalLeavesTheBackupUnderWay(t *testing.T) {
 	a, vol, _ := volumeAppliance(t, &now)
 	requirePassphrase(t, a)
 	release, backup := backupHeld(t, a, vol)
-	if err := a.Remove("the wrong passphrase entirely", KeepBackups, ticket(), func(context.Context, *Job) error { return nil }, func() {}); !errors.Is(err, ErrPassphrase) {
+	if err := a.Remove("the wrong passphrase entirely", KeepBackups, ticket(), func(context.Context, *Job) error { return nil }, func(context.Context, *Job) {}); !errors.Is(err, ErrPassphrase) {
 		t.Fatalf("the removal: %v, want refused for its passphrase", err)
 	}
 	close(release)

@@ -283,6 +283,12 @@ func IsNoSuchUser(err error) bool {
 	return ok && strings.Contains(apiErr.Status, "no such user")
 }
 
+// IsNoSuchToken tells whether err is Proxmox VE saying the API token does not exist.
+func IsNoSuchToken(err error) bool {
+	apiErr, ok := errors.AsType[*APIError](err)
+	return ok && strings.Contains(apiErr.Status, "no such token")
+}
+
 // send makes a change Proxmox VE answers at once, without a task, with the form as its body. out,
 // when set, takes the answer's data.
 func (a *Accounts) send(ctx context.Context, t *Ticket, method, path string, form url.Values, out any) error {
