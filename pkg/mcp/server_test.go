@@ -240,7 +240,7 @@ func argumentsFor(tool string) map[string]any {
 	}
 	v := &views[0]
 	for i := range views {
-		if len(views[i].required()) < len(v.required()) {
+		if !views[i].link && len(views[i].required()) < len(v.required()) {
 			v = &views[i]
 		}
 	}
@@ -304,6 +304,13 @@ func TestEveryViewReadsItsRoute(t *testing.T) {
 				).Replace(v.path)
 				if len(v.query) > 0 && len(v.need) > 0 {
 					want += "?" + v.need[0] + "=demo"
+				}
+				if v.link {
+					address := asType[string](got.fields["link"])
+					if got.IsError || len(f.calls) != 0 || !strings.HasSuffix(address, strings.TrimPrefix(want, "GET ")) {
+						t.Errorf("%s, calls %v, want a link to %s", got.text, f.calls, want)
+					}
+					return
 				}
 				if got.IsError || !slices.Equal(f.calls, []string{want}) {
 					t.Errorf("%s, calls %v, want %s", got.text, f.calls, want)

@@ -250,10 +250,22 @@ func (s *Server) decide(ctx context.Context, u user, g *assist.Grant, action str
 	}
 	banned := s.noAllowed(ctx)
 	forbidden := banned != nil
-	d := assist.Decide(&assist.Call{
+	call := assist.Call{
 		Grant: g, Action: action, Facts: facts, ReadOnly: readOnlyMarks(ctx, u, clusters),
 		NoAllowed: &forbidden, Now: s.now(),
-	})
+	}
+	d := assist.Decide(&call)
+	strictness := []assist.Verdict{assist.Run, assist.Delay, assist.Wait, assist.Refuse}
+	for _, also := range p.also {
+		call.Action = also
+		if more := assist.Decide(&call); slices.Index(strictness, more.Verdict) > slices.Index(strictness, d.Verdict) {
+			d = more
+			// The question to allow it names the action that stops the call.
+			if d.Code == assist.CodeSwitchOff {
+				d.Reason = actionTitle(also) + " is switched off for this assistant"
+			}
+		}
+	}
 	if d.Code == assist.CodeAllowedBanned {
 		d.Reason = banned.Error()
 	}
@@ -455,12 +467,19 @@ func (s *Server) serve(ctx context.Context, u user, rep *assist.Replay, generati
 		s.inner.mux = http.NewServeMux()
 		s.routes(s.inner.mux)
 	})
-	r, err := http.NewRequestWithContext(context.WithValue(ctx, callerKey{}, caller{user: u}), rep.Method, rep.Path, bytes.NewReader(rep.Body)) //nolint:gosec // served by the interface's own routes, never sent
+	body, contentType := []byte(rep.Body), "application/json"
+	if rep.Route == "PUT /api/appliance/certificate" {
+		var err error
+		if body, contentType, err = certificateUploadOf(rep.Body); err != nil {
+			return nil, err
+		}
+	}
+	r, err := http.NewRequestWithContext(context.WithValue(ctx, callerKey{}, caller{user: u}), rep.Method, rep.Path, bytes.NewReader(body)) //nolint:gosec // served by the interface's own routes, never sent
 	if err != nil {
 		return nil, fmt.Errorf("writing the request: %w", err)
 	}
 	if rep.Body != nil {
-		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("Content-Type", contentType)
 	}
 	if generation > 0 {
 		r.Header.Set(generationHeader, strconv.FormatInt(generation, 10))
@@ -657,7 +676,7 @@ func (s *Server) previewAppliance(ctx context.Context, u user, rep *assist.Repla
 	case "POST /api/appliance/backup-job":
 		p, no = s.previewApplianceBackup(ctx, u)
 	default:
-		no = &previewRefusal{Status: http.StatusNotFound, Message: "this change has no preview"}
+		return s.previewOffered(ctx, u, rep)
 	}
 	if no != nil {
 		return nil, nil, no

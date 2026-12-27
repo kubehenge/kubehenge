@@ -214,10 +214,8 @@ func (s *Server) storeSecrets(ctx context.Context, u user, q *assist.Request, re
 	if s.demo != nil {
 		return nil
 	}
-	// A new cluster and the management cluster's settings take their secrets in the change itself.
-	switch rep.Route {
-	case "POST /api/setup", routeCreateCluster:
-		return addSecrets(rep, entered, credentials)
+	if inChange, err := enterSecrets(rep, entered, credentials); inChange || err != nil {
+		return err
 	}
 	for purpose, values := range credentials {
 		path := "/api/clusters/" + url.PathEscape(rep.Values["namespace"]) + "/" + url.PathEscape(rep.Values["name"]) + "/credentials/" + purpose
@@ -241,6 +239,45 @@ func (s *Server) storeSecrets(ctx context.Context, u user, q *assist.Request, re
 		}
 	}
 	return nil
+}
+
+// enterSecrets puts the secrets into the change where it takes them itself, and tells whether it does.
+func enterSecrets(rep *assist.Replay, entered map[string]string, credentials map[string]map[string]string) (bool, error) {
+	body := map[string]any{}
+	switch {
+	case rep.Route == "POST /api/setup" || rep.Route == routeCreateCluster:
+		return true, addSecrets(rep, entered, credentials)
+	case strings.Contains(rep.Route, "/credentials/{purpose}"):
+		// The credential as a whole is what a person entered.
+		values := credentials[rep.Values["purpose"]]
+		body["values"] = values
+	case strings.Contains(rep.Route, " /api/appliance/") || strings.Contains(rep.Route, " /api/setup/"):
+		if len(rep.Body) > 0 {
+			if err := json.Unmarshal(rep.Body, &body); err != nil {
+				return true, fmt.Errorf("reading the change: %w", err)
+			}
+		}
+		for name, value := range entered {
+			into, field, nested := strings.Cut(name, ".")
+			if !nested {
+				body[name] = value
+				continue
+			}
+			object := objectOf(body, into)
+			if object == nil {
+				return true, fmt.Errorf("the change has no %s", into)
+			}
+			object[field] = value
+		}
+	default:
+		return false, nil
+	}
+	raw, err := json.Marshal(body)
+	if err != nil {
+		return true, fmt.Errorf("writing the change: %w", err)
+	}
+	rep.Body = raw
+	return true, nil
 }
 
 const (

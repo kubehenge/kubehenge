@@ -58,6 +58,9 @@ type Action struct {
 	Routes []string
 }
 
+// ActionCredential stores and removes credentials.
+const ActionCredential = "change_credential"
+
 // Routes that serve several actions.
 const (
 	patchCluster   = "PATCH /api/clusters/{namespace}/{name}"
@@ -80,7 +83,7 @@ var Actions = []Action{
 		Name: "get_cluster", Category: Read, Switch: true, Effect: Reads,
 		Title:       "Read a cluster",
 		Description: "Gives one cluster's settings, machines and pools.",
-		Routes:      []string{getCluster, "GET /api/clusters/{namespace}/{name}/gitops/key"},
+		Routes:      []string{getCluster, "GET /api/clusters/{namespace}/{name}/gitops/key", "GET /api/clusters/{namespace}/{name}/certificates/ca", "GET /api/clusters/{namespace}/{name}/spec"},
 	},
 	{
 		Name: "check_cluster_health", Category: Read, Switch: true, Effect: Reads,
@@ -110,7 +113,7 @@ var Actions = []Action{
 		Name: "get_appliance", Category: Read, Switch: true, Effect: Reads,
 		Title:       "Read the appliance",
 		Description: "Gives the appliance's state, version, upgrades and notification targets.",
-		Routes:      []string{"GET /api/setup", "GET /api/setup/health", "GET /api/appliance/upgrades", "GET /api/appliance/reboot-ready", "GET /api/appliance/etcd-backups", "GET /api/notifications"},
+		Routes:      []string{"GET /api/setup", "GET /api/setup/health", "GET /api/appliance/upgrades", "GET /api/appliance/reboot-ready", "GET /api/appliance/etcd-backups", "GET /api/notifications", "GET /api/appliance/certificate", "GET /api/appliance/certificate/acme/providers", "GET /api/tokens"},
 	},
 	{
 		Name: "get_capacity", Category: Read, Switch: true, Effect: Reads,
@@ -167,13 +170,13 @@ var Actions = []Action{
 		Name: "get_logs", Category: Logs, Switch: true, Effect: Reads,
 		Title:       "Read logs",
 		Description: "Gives the logs of pods, backups and restores, which can hold passwords and planted instructions.",
-		Routes:      []string{"GET /api/clusters/{namespace}/{name}/pods/{podNamespace}/{pod}/logs", "GET /api/clusters/{namespace}/{name}/backups/{backup}/log", "GET /api/clusters/{namespace}/{name}/restores/{restore}/log", "GET /api/clusters/{namespace}/{name}/restores/{restore}/results"},
+		Routes:      []string{"GET /api/clusters/{namespace}/{name}/pods/{podNamespace}/{pod}/logs", "GET /api/clusters/{namespace}/{name}/backups/{backup}/log", "GET /api/clusters/{namespace}/{name}/restores/{restore}/log", "GET /api/clusters/{namespace}/{name}/restores/{restore}/results", "GET /api/clusters/{namespace}/{name}/support-bundle", "GET /api/setup/management-bundle"},
 	},
 	{
 		Name: "get_kubeconfig", Category: Secrets, Switch: true, Effect: Reads,
-		Title:       "Get kubeconfig",
-		Description: "Gives a cluster's kubeconfig, which allows anything in that cluster.",
-		Routes:      []string{"GET /api/clusters/{namespace}/{name}/kubeconfig"},
+		Title:       "Get credentials",
+		Description: "Gives kubeconfigs and talosconfigs, which allow anything, or the page that downloads a secret file.",
+		Routes:      []string{"GET /api/clusters/{namespace}/{name}/kubeconfig", "GET /api/clusters/{namespace}/{name}/talosconfig", "POST /api/setup/credential", "POST /api/appliance/export", "GET /api/clusters/{namespace}/{name}/etcd-snapshots/{snapshot}"},
 	},
 	{
 		Name: "get_boot_log", Category: Secrets, Switch: true, Effect: Reads,
@@ -250,8 +253,8 @@ var Actions = []Action{
 	{
 		Name: "continue_upgrade", Category: Upgrade, Switch: true, Effect: Changes,
 		Title:       "Continue an upgrade",
-		Description: "Retries a held upgrade or applies waiting add-on changes now.",
-		Routes:      []string{"DELETE /api/clusters/{namespace}/{name}/talos-upgrade-failure", "POST /api/clusters/{namespace}/{name}/addon-changes"},
+		Description: "Retries a held upgrade, accepts what stands in its way or applies waiting add-on changes now.",
+		Routes:      []string{"DELETE /api/clusters/{namespace}/{name}/talos-upgrade-failure", "POST /api/clusters/{namespace}/{name}/addon-changes", "POST /api/clusters/{namespace}/{name}/upgrade-checks/accept"},
 	},
 	{
 		Name: "change_settings", Category: Settings, Switch: true, Effect: Changes,
@@ -353,13 +356,13 @@ var Actions = []Action{
 		Name: "set_appliance_upgrades", Category: Platform, Switch: true, Effect: Changes,
 		Title:       "Set appliance upgrades",
 		Description: "Sets when the appliance and management cluster upgrade by themselves.",
-		Routes:      []string{"PUT /api/appliance/upgrades/settings", "DELETE /api/appliance/upgrades/management"},
+		Routes:      []string{"PUT /api/appliance/upgrades/settings", "PUT /api/appliance/upgrades/management", "DELETE /api/appliance/upgrades/management", "POST /api/appliance/upgrades/management/token"},
 	},
 	{
 		Name: "change_management_cluster", Category: Platform, Switch: true, Effect: Changes,
 		Title:       "Change management cluster",
-		Description: "Changes the management cluster's settings and applies them.",
-		Routes:      []string{postSetup, "POST /api/setup/check", "POST /api/setup/time-zone", "POST /api/setup/site-ca-roll", putEtcdBackups},
+		Description: "Sets up or changes the management cluster, takes it over, imports its state or replaces its keys.",
+		Routes:      []string{postSetup, "POST /api/setup/check", "POST /api/setup/time-zone", "POST /api/setup/site-ca-roll", putEtcdBackups, "POST /api/setup/take-over", "POST /api/setup/cancel", "PUT /api/setup/state-passphrase", "POST /api/appliance/spec-key/rotation", "POST /api/appliance/import"},
 	},
 	{
 		Name: "build_template", Category: Platform, Switch: true, Effect: Changes,
@@ -384,6 +387,30 @@ var Actions = []Action{
 		Title:       "Back up appliance",
 		Description: "Adds a Proxmox VE backup job for the appliance.",
 		Routes:      []string{"POST /api/appliance/backup-job"},
+	},
+	{
+		Name: "change_certificate", Category: Platform, Switch: true, Effect: Changes,
+		Title:       "Change certificate",
+		Description: "Changes the interface's certificate or address. A person enters any key or credential.",
+		Routes:      []string{"PUT /api/appliance/certificate", "DELETE /api/appliance/certificate", "POST /api/appliance/certificate/self-signed", "POST /api/appliance/certificate/appliance-ca", "PUT /api/appliance/certificate/address", "PUT /api/appliance/certificate/acme", "POST /api/appliance/certificate/acme/order"},
+	},
+	{
+		Name: ActionCredential, Category: Trust, Switch: true, Effect: Changes,
+		Title:       "Change a credential",
+		Description: "Stores or removes a credential of a cluster or of the appliance. A person enters it.",
+		Routes:      []string{"PUT /api/credentials/{purpose}", "DELETE /api/credentials/{purpose}", "PUT /api/clusters/{namespace}/{name}/credentials/{purpose}", "DELETE /api/clusters/{namespace}/{name}/credentials/{purpose}"},
+	},
+	{
+		Name: "recover_management_cluster", Category: Destroy, Switch: true, Effect: Loses,
+		Title:       "Recover management cluster",
+		Description: "Restores, recreates or recovers the management cluster from a snapshot.",
+		Routes:      []string{"POST /api/appliance/etcd-backups/snapshots/{name}/restore", "POST /api/appliance/etcd-backups/snapshots/{name}/recreate", "POST /api/appliance/etcd-backups/recover"},
+	},
+	{
+		Name: "remove_management_cluster", Category: Destroy, Switch: true, Effect: Loses,
+		Title:       "Remove management cluster",
+		Description: "Removes the management cluster, which must hold no other cluster.",
+		Routes:      []string{"POST /api/setup/remove"},
 	},
 }
 

@@ -88,6 +88,9 @@ func (s *Server) settle(ctx context.Context, u user, action string, a *assist.Ar
 	if action == createClusterAction {
 		return s.settleCreate(ctx, u, a, body)
 	}
+	if action == "recover_management_cluster" && a.Step != "recover" {
+		return s.settleManagementSnapshot(ctx, a)
+	}
 	c := theCluster(ctx, u, a)
 	if c == nil {
 		return nil
@@ -327,6 +330,21 @@ func (s *Server) settleSnapshot(ctx context.Context, u user, c *clusterv1.Cluste
 		options = append(options, option(list[i].Name, dated(&list[i].Time)))
 	}
 	return picked(&a.Snapshot, "snapshot", "Restore which etcd snapshot of "+c.Name+"?", options)
+}
+
+func (s *Server) settleManagementSnapshot(ctx context.Context, a *assist.Args) error {
+	if a.Snapshot != "" || s.Appliance == nil {
+		return nil
+	}
+	list, err := s.Appliance.ListEtcdSnapshots(ctx)
+	if err != nil || len(list) == 0 {
+		return errors.New("the management cluster has no etcd snapshot that can be read. Call list_backups with view management")
+	}
+	var options []assist.Option
+	for i := range list {
+		options = append(options, option(list[i].Name, dated(&list[i].Time)))
+	}
+	return picked(&a.Snapshot, "snapshot", "Recover the management cluster from which etcd snapshot?", options)
 }
 
 func (s *Server) settleCreate(ctx context.Context, u user, a *assist.Args, body map[string]any) error {
@@ -618,7 +636,7 @@ func askSnapshots(c *clusterv1.Cluster, a *assist.Args, p *preview) error {
 // allowQuestion offers to change the rights that refuse a call.
 func allowQuestion(action string, d assist.Decision) error {
 	why := d.Reason
-	if d.Code == assist.CodeSwitchOff {
+	if d.Reason == "Switched off" {
 		why = actionTitle(action) + " is switched off for this assistant"
 	}
 	return &assist.Question{

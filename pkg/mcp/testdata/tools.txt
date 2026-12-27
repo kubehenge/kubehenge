@@ -4,13 +4,15 @@ add_nodes changes answers autoscaling cluster controlPlaneReplicas count namespa
 back_up_cluster changes answers cluster namespace reason
 build_template changes answers cpuType discard distribution importStorage ioThread isoStorage kubernetesVersion node nodeOS numa reason ssd step storage talosVersion
 change_access changes answers api_token cluster namespace read_only reason right
+change_certificate changes answers certificate directory directoryCA dnsCredentials dnsProvider email encrypted externalAccountBinding name profile proof reason resolvers step
+change_credential changes answers cluster keys namespace purpose reason undo
 change_lossy_settings loses answers autoscaling cluster controlPlaneTimeouts namespace pools reason undo variables
-change_management_cluster changes answers reason settings
+change_management_cluster changes answers bundle reason required settings step
 change_settings changes answers autoscaling cluster controlPlaneTimeouts namespace pools reason variables
 change_trusted_settings changes answers autoscaling cluster controlPlaneTimeouts namespace pools reason variables
 check_cluster_health reads cluster namespace view
 check_upgrade reads cluster namespace version
-continue_upgrade changes answers cluster namespace reason step
+continue_upgrade changes answers cluster namespace reason step version
 cordon_machine changes answers cluster machine namespace reason undo
 create_cluster changes answers class controlPlaneReplicas controlPlaneTimeouts name namespace pods reason services variables version workerAutoscaling workerReplicas workerTimeouts
 defragment_etcd changes answers cluster namespace reason
@@ -23,7 +25,7 @@ get_boot_log reads cluster machine namespace view
 get_capacity reads view
 get_cluster reads cluster namespace view
 get_history reads cluster days namespace since view
-get_kubeconfig reads cluster namespace
+get_kubeconfig reads cluster namespace view
 get_logs reads backup cluster container namespace pod pod_namespace restore view
 get_request reads id
 get_setting_options reads bridge check class distribution families gateway gateway6 node nodeOS nodes prefix prefix6 view vlan
@@ -35,6 +37,8 @@ plan_change reads change cluster namespace view
 propose_cluster reads addresses bridge controlPlaneReplicas distribution dns endpoint gateway name namespace storage timeZone version workerReplicas
 reboot_machine changes answers cluster machine namespace reason
 recover_control_plane loses answers cluster machine namespace reason
+recover_management_cluster loses answers nodes reason snapshot step
+remove_management_cluster loses answers reason removeBackups
 remove_nodes loses answers autoscaling cluster controlPlaneReplicas count machine namespace pool reason workerPools
 replace_machine loses answers cluster machine namespace reason undo
 report_problem reads action code distribution kind proxmox text
@@ -42,7 +46,7 @@ restore_backup loses answers backup cluster excludedNamespaces excludedResources
 restore_etcd loses answers cluster namespace reason snapshot
 roll_out_template changes answers reason vmid
 rotate_deploy_key changes answers cluster namespace reason
-set_appliance_upgrades changes answers hour policy reason timeZone undo
+set_appliance_upgrades changes answers hour policy reason step timeZone undo
 set_release_pin changes answers file reason script undo version
 silence_alerts changes answers change cluster machine namespace reason undo until
 snapshot_management_cluster changes answers reason

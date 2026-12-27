@@ -48,6 +48,8 @@ type preview struct {
 	Warnings  []previewWarning `json:"warnings,omitempty"`
 	err       error
 	oneWorker bool
+	// also are the other actions the change takes, each under its own switch.
+	also []string
 	// generation is a changed cluster's, which the change is sent with.
 	generation int64
 }
