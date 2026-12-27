@@ -19,6 +19,7 @@ export interface Thing {
 }
 
 export interface Preview {
+  read?: { kind: string; name: string }[] | null;
   touched?: Thing[] | null;
   lost?: Thing[];
   kept?: Thing[];

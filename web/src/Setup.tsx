@@ -16,6 +16,7 @@ import {
 import { ApiError, api, bridgesOf, dnsOf, timeZoneOf } from "./api";
 import { BackupTargets, cleanTargets, targetProblems, targetSummary } from "./BackupTargets";
 import { Reason, blockOf, GateButton, Submit } from "./blocked";
+import { settingsApplied } from "./consequences";
 import { useFreeAddresses } from "./CreateSteps";
 import { DiscardDialog, useEditedPrompt } from "./Discard";
 import { FamiliesField } from "./Families";
@@ -3375,7 +3376,7 @@ function SetupWizard({
           }
         >
           <BusyClusters names={status.busyClusters} />
-          <p>Applies the settings and brings the management cluster to them. Clusters keep running.</p>
+          <p>{settingsApplied}</p>
           <p className="muted">Takes 10 to 20 minutes.</p>
         </Dialog>
       )}

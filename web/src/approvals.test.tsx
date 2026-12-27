@@ -286,6 +286,10 @@ describe("the approvals page", () => {
     [{ action: "change_settings", preview: { effect: "none" as const } }, "Replaces no machine."],
     [{ action: "add_nodes", preview: { effect: "scales" as const, added: 1 } }, "Adds 1 machine."],
     [{ action: "upgrade_appliance", preview: {} }, "Clusters keep running."],
+    [
+      { action: "change_management_cluster", preview: { read: [{ kind: "Appliance part", name: "settings" }] } },
+      "Applies the settings and brings the management cluster to them.",
+    ],
   ])("says what %o does to what runs", async (over, line) => {
     open([request(over)]);
     await expect(screen.findByRole("article")).resolves.toHaveTextContent(line);
