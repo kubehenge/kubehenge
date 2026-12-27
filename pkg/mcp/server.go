@@ -241,6 +241,10 @@ func (s *server) kind(a *assist.Action) (map[string]any, map[string]any, call) {
 
 // hints say what a name alone does not.
 var hints = map[string]map[string]string{
+	"get_logs": {
+		argSearch: "Plain text in a line, not a pattern. a|b finds either",
+		argSince:  "Only lines since this time, RFC 3339, such as 2026-01-02T15:04:05Z",
+	},
 	"check_cluster_health": {argCluster: "Leave out to check all clusters"},
 	"plan_change":          {argChange: `The fields change_settings takes, such as {"workerPools":{"md-0":6}}`},
 	"add_nodes": {

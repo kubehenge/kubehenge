@@ -418,9 +418,10 @@ func TestWorkloadTextIsOnlyInClusterOutput(t *testing.T) {
 func TestAReadRunsOnItsSwitchAlone(t *testing.T) {
 	t.Parallel()
 	f := newFake()
-	f.answers = map[string]string{"GET /api/clusters/a/demo/kubeconfig": "apiVersion: v1\n"}
+	const whole = "clusters:\n- cluster:\n    server: https://10.0.0.1:6443\n"
+	f.answers = map[string]string{"GET /api/clusters/a/demo/kubeconfig": whole}
 	got := callTool(t, f, "get_kubeconfig", map[string]any{"namespace": "a", "cluster": "demo"})
-	if got.fields["kubeconfig"] != "apiVersion: v1\n" {
+	if got.fields["kubeconfig"] != whole {
 		t.Errorf("kubeconfig: %s", got.text)
 	}
 }

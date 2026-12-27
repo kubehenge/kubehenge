@@ -111,7 +111,7 @@ func settings(poolSchema schema) change {
 	return change{
 		path: clusterArguments(),
 		body: schema{
-			"pools": byName(poolSchema), "variables": variables(), "autoscaling": byName(nullable(bounds())),
+			"pools": byName(poolSchema), argVariables: variables(), "autoscaling": byName(nullable(bounds())),
 			"controlPlaneTimeouts": timeouts(),
 		},
 	}
@@ -151,7 +151,7 @@ func clusterChanges() map[string]change {
 			body: schema{
 				"namespace": text(), "name": text(), argClass: text(), argVersion: text(),
 				argControlPlanes: controlPlanes(), argWorkers: workerCount(), "workerAutoscaling": bounds(),
-				"variables": variables(), "controlPlaneTimeouts": timeouts(), "workerTimeouts": timeouts(),
+				argVariables: variables(), "controlPlaneTimeouts": timeouts(), "workerTimeouts": timeouts(),
 				"pods": list(text()), "services": list(text()),
 			},
 			need: []string{"name", argClass, argVersion, argControlPlanes},
@@ -296,6 +296,7 @@ const (
 	argBackup        = "backup"
 	argSnapshot      = "snapshot"
 	argVersion       = "version"
+	argVariables     = "variables"
 	argSince         = "since"
 	argSearch        = "search"
 	argVMID          = "vmid"
@@ -502,45 +503,70 @@ func (s *server) complete(ctx context.Context, g *assist.Grant, action string, a
 	if len(a.Body) > 0 && decode(a.Body, &body) != nil {
 		return failed(codeBadInput, "the settings cannot be read", nextInput)
 	}
+	var stopped *sdk.CallToolResult
 	switch action {
-	case toolManagement:
-		change, ok := body[argSettings].(map[string]any)
-		if !ok {
+	case "change_settings", "change_lossy_settings", "change_trusted_settings":
+		if len(a.Body) == 0 {
 			return nil
 		}
-		var saved struct {
-			Settings map[string]any `json:"settings"`
+		stopped = s.unhide(ctx, g, a.Namespace, a.Cluster, body)
+	case "create_cluster":
+		return stillHidden(body)
+	case toolManagement:
+		if _, ok := body[argSettings].(map[string]any); !ok {
+			return nil
 		}
-		if stopped := s.fetch(ctx, g, http.MethodGet, "/api/setup", nil, &saved); stopped != nil {
-			return stopped
-		}
-		body = schema{}
-		maps.Copy(body, saved.Settings)
-		maps.Copy(body, change)
+		body, stopped = s.wholeSettings(ctx, g, asType[map[string]any](body[argSettings]))
 	case toolReleasePin:
 		if a.Undo || a.Version == "" || body[argFile] != nil && body[argScript] != nil {
 			return nil
 		}
-		var pin struct {
-			File   string `json:"file"`
-			Script string `json:"script"`
-		}
-		ask, err := json.Marshal(map[string]string{argVersion: a.Version})
-		if err != nil {
-			return failed(codeFailed, "The version cannot be written", nextInput)
-		}
-		if stopped := s.fetch(ctx, g, http.MethodPost, "/api/release-pins/check", ask, &pin); stopped != nil {
-			return stopped
-		}
-		body[argFile], body[argScript] = pin.File, pin.Script
+		stopped = s.pinDigests(ctx, g, a.Version, body)
 	default:
 		return nil
+	}
+	if stopped != nil {
+		return stopped
 	}
 	raw, err := json.Marshal(body)
 	if err != nil {
 		return failed(codeFailed, "The settings cannot be written", nextInput)
 	}
 	a.Body = raw
+	return nil
+}
+
+// wholeSettings is the appliance's saved settings with those to change.
+func (s *server) wholeSettings(ctx context.Context, g *assist.Grant, change map[string]any) (schema, *sdk.CallToolResult) {
+	var saved struct {
+		Settings map[string]any `json:"settings"`
+	}
+	if stopped := s.fetch(ctx, g, http.MethodGet, "/api/setup", nil, &saved); stopped != nil {
+		return nil, stopped
+	}
+	change = restoreObject(change, saved.Settings)
+	if stopped := stillHidden(map[string]any{argSettings: change}); stopped != nil {
+		return nil, stopped
+	}
+	body := schema{}
+	maps.Copy(body, saved.Settings)
+	maps.Copy(body, change)
+	return body, nil
+}
+
+func (s *server) pinDigests(ctx context.Context, g *assist.Grant, version string, body schema) *sdk.CallToolResult {
+	var pin struct {
+		File   string `json:"file"`
+		Script string `json:"script"`
+	}
+	ask, err := json.Marshal(map[string]string{argVersion: version})
+	if err != nil {
+		return failed(codeFailed, "The version cannot be written", nextInput)
+	}
+	if stopped := s.fetch(ctx, g, http.MethodPost, "/api/release-pins/check", ask, &pin); stopped != nil {
+		return stopped
+	}
+	body[argFile], body[argScript] = pin.File, pin.Script
 	return nil
 }
 

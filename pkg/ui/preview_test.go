@@ -375,6 +375,7 @@ func TestEveryActionWhosePreviewCanLoseIsMarked(t *testing.T) {
 	reports := map[string][]string{
 		"classified":                    classified,
 		"accessPreview":                 {"change_access"},
+		"managementChange":              {"recover_management_cluster", "remove_management_cluster"},
 		"previewRemoveMachine":          {"remove_nodes"},
 		"previewReplaceMachine":         {"replace_machine"},
 		"previewForgetMachine":          {"forget_machine"},
