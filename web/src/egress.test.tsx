@@ -64,7 +64,6 @@ describe("the egress proxy settings", () => {
       "",
       "proxy.example",
       "socks5://proxy.example",
-      "http://alice:hunter2@proxy.example",
       "http://proxy.example/pac",
       "http://proxy.example?x=1",
       "http://pro xy.example",
@@ -72,6 +71,7 @@ describe("the egress proxy settings", () => {
     const accepted = urls.filter((url) => egressProblems(own({ url })).url !== wrong);
     expect(accepted).toStrictEqual([]);
     const credentials = egressProblems(own({ url: "http://alice:hunter2@proxy.example" }));
+    expect(credentials.url).toBe(`${wrong}. A proxy with a password is set under Administration, Management cluster.`);
     expect(JSON.stringify(credentials)).not.toContain("hunter2");
   });
 

@@ -81,6 +81,13 @@ const maxExceptions = 64;
 const proxyAddress = /^https?:\/\/(?:[A-Za-z0-9](?:[-A-Za-z0-9.]*[A-Za-z0-9])?|\[[0-9A-Fa-f:]+\])(?::[0-9]{1,5})?\/?$/u;
 const exception = /^[A-Za-z0-9._*:/[\]-]+$/u;
 
+function addressProblem(address: string): string {
+  const wrong = "Enter an http:// or https:// address without credentials or path";
+  return address.includes("@")
+    ? `${wrong}. A proxy with a password is set under Administration, Management cluster.`
+    : wrong;
+}
+
 /** egressProblems says, by field, what is wrong with a choice. The server checks the same. */
 export function egressProblems(e: EgressChoice): Partial<Record<EgressField, string>> {
   const p: Partial<Record<EgressField, string>> = {};
@@ -88,10 +95,10 @@ export function egressProblems(e: EgressChoice): Partial<Record<EgressField, str
     return p;
   }
   if (!proxyAddress.test(e.url.trim())) {
-    p.url = "Enter an http:// or https:// address without credentials or path";
+    p.url = addressProblem(e.url);
   }
   if (e.httpsUrl.trim() !== "" && !proxyAddress.test(e.httpsUrl.trim())) {
-    p.httpsUrl = "Enter an http:// or https:// address without credentials or path";
+    p.httpsUrl = addressProblem(e.httpsUrl);
   }
   if (list(e.noProxy).length > maxExceptions) {
     p.noProxy = `At most ${maxExceptions} exceptions`;
