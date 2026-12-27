@@ -131,6 +131,16 @@ func TestLogsOfAPodAskForItsNamespace(t *testing.T) {
 	}
 }
 
+func TestEventsWithoutAClusterAreReadFromTheActivity(t *testing.T) {
+	t.Parallel()
+	f := newFake()
+	f.answers = map[string]string{"GET /api/activity?days=7": `{"events":{"items":[{"reason":"Scaled"}]}}`}
+	res := callTool(t, f, "get_history", map[string]any{"view": "events", "days": 7})
+	if res.IsError || !strings.Contains(res.text, "Scaled") {
+		t.Error(res.text)
+	}
+}
+
 func TestEveryChangeSaysWhereToLookUntilItIsFinished(t *testing.T) {
 	t.Parallel()
 	const atOnce = ""

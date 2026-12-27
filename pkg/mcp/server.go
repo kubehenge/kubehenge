@@ -242,7 +242,8 @@ func (s *server) kind(a *assist.Action) (map[string]any, map[string]any, call) {
 // hints say what a name alone does not.
 var hints = map[string]map[string]string{
 	"get_history": {
-		argSince: "Events since this time, RFC 3339. Without it, the last days, else 24 hours",
+		argSince:   "Events since this time, RFC 3339. Without it, the last days, else 24 hours",
+		argCluster: "Leave it and namespace out of view events for the activity and every cluster's events of the last day",
 	},
 	toolGetCluster: {argPart: "A long spec comes in parts, from 1. Join them all before sending it back"},
 	"list_backups": {argNamespace: "Leave out to list every cluster's"},

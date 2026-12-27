@@ -604,7 +604,7 @@ const viewManagement = "management"
 
 func (s *server) read(a *assist.Action, views []view) call {
 	return func(ctx context.Context, g *assist.Grant, args arguments) *sdk.CallToolResult {
-		s.defaultSince(a.Name, args)
+		s.defaultEvents(a.Name, args)
 		if a.Name == toolBackups && args.text(argNamespace) == "" && args.text("view") != viewManagement {
 			return s.everyBackup(ctx, g, a, views, args)
 		}
@@ -650,9 +650,17 @@ func (s *server) answerOf(ctx context.Context, g *assist.Grant, method, path str
 	return raw, nil
 }
 
-// defaultSince sets the start of the events asked for without one.
-func (s *server) defaultSince(tool string, args arguments) {
-	if tool != toolHistory || args.text("view") != "events" || args[argSince] != nil {
+// defaultEvents sets the start of the events asked for without one, and reads those of no cluster
+// from the activity, the only place the interface lists them.
+func (s *server) defaultEvents(tool string, args arguments) {
+	if tool != toolHistory || args.text("view") != "events" {
+		return
+	}
+	if args.text(argNamespace) == "" && args.text(argCluster) == "" {
+		args["view"] = "activity"
+		return
+	}
+	if args[argSince] != nil {
 		return
 	}
 	days, err := strconv.Atoi(args.text(keyDays))

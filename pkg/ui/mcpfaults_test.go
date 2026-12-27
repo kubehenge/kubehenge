@@ -49,6 +49,7 @@ func TestAssistantsSeeTheDemosFaultsAndRuns(t *testing.T) {
 
 	call("list_backups", nil, "before-ingress-change")
 	call("get_history", on("web"))
+	call("get_history", map[string]any{"view": "events", "days": 7}, `"events":{"items":`)
 
 	pod := "invoice-worker-" + demoSuffix("invoice-worker")
 	call("check_cluster_health", nil, pod, "CrashLoopBackOff", `"failingPods":1`)
@@ -71,6 +72,10 @@ func TestAssistantsSeeTheDemosFaultsAndRuns(t *testing.T) {
 	}
 	call("list_backups", on("web", "view", "etcd"), `"requested":true`)
 	passed.Store(int64(demoRunTakes))
+	done := call("list_backups", on("web"))
+	if !regexp.MustCompile(`"name":"` + name + `","phase":"Completed"`).MatchString(done) {
+		t.Errorf("%s is not finished: %s", name, done)
+	}
 	deadline := time.Now().Add(4 * demoRunTakes)
 	for {
 		text := call("list_backups", on("web", "view", "etcd"))
