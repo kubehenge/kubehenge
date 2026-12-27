@@ -11,6 +11,7 @@ import (
 	"os"
 	"path"
 	"slices"
+	"time"
 
 	"filippo.io/age"
 
@@ -61,40 +62,47 @@ func keepEarlierSpec(ctx context.Context, store provisioner.ObjectStore, key str
 	if err != nil {
 		return err
 	}
-	if specUID(old) == specUID(next) {
-		return nil
+	of, oldErr := provisioner.ParseClusterSpec(old)
+	n, nextErr := provisioner.ParseClusterSpec(next)
+	if oldErr == nil && nextErr == nil {
+		stored, serr := store.Stat(ctx, key)
+		if serr != nil {
+			return serr //nolint:wrapcheck // the caller names the spec
+		}
+		// A spec without the annotation parses to the zero time.
+		made, _ := time.Parse(time.RFC3339, n.Annotations[provisioner.ClusterMadeAnnotation])
+		if provisioner.SpecIsOf(of, n.Annotations[provisioner.ClusterUIDAnnotation], made, stored.Modified) {
+			return nil
+		}
 	}
 	_, err = store.Put(ctx, provisioner.EarlierClusterSpecKey(key), bytes.NewReader(old), specContentType())
 	return err //nolint:wrapcheck // the caller names the spec
-}
-
-func specUID(spec []byte) string {
-	c, err := provisioner.ParseClusterSpec(spec)
-	if err != nil {
-		return ""
-	}
-	return c.Annotations[provisioner.ClusterUIDAnnotation]
 }
 
 func specContentType() map[string]string {
 	return map[string]string{"content-type": "application/yaml"}
 }
 
-// StoredClusterSpec reads a cluster's spec from the target, or nothing where none is stored. It takes no
-// lock, so StoreClusterSpec's build may call it.
-func (a *Appliance) StoredClusterSpec(ctx context.Context, namespace, name string) ([]byte, error) {
+// StoredClusterSpec reads a cluster's spec from the target and when it was written, or nothing where
+// none is stored. It takes no lock, so StoreClusterSpec's build may call it.
+func (a *Appliance) StoredClusterSpec(ctx context.Context, namespace, name string) ([]byte, time.Time, error) {
 	b, err := a.backupSetup()
 	if err != nil {
-		return nil, err
+		return nil, time.Time{}, err
 	}
-	raw, err := readStored(ctx, b.store, provisioner.ClusterSpecKey(b.target.Prefix, namespace, name))
+	key := provisioner.ClusterSpecKey(b.target.Prefix, namespace, name)
+	raw, err := readStored(ctx, b.store, key)
+	var stored provisioner.StoredObject
+	if err == nil {
+		stored, err = b.store.Stat(ctx, key)
+	}
 	if errors.Is(err, provisioner.ErrNoObject) {
-		return nil, nil
+		return nil, time.Time{}, nil
 	}
 	if err != nil {
-		return nil, fmt.Errorf("reading the stored spec of %s/%s: %w", namespace, name, err)
+		return nil, time.Time{}, fmt.Errorf("reading the stored spec of %s/%s: %w", namespace, name, err)
 	}
-	return raw, nil
+	return raw, stored.Modified, nil
 }
 
 func (a *Appliance) specKeyFile() string { return a.etcdBackupFile("spec-recovery.key") }

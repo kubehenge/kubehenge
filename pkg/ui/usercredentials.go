@@ -334,12 +334,14 @@ func noteCredentialRemoved(ctx context.Context, kube client.Client, c *clusterv1
 	return noteRemovedCredentials(ctx, kube, c, append(names, name))
 }
 
-func noteCredentialStored(ctx context.Context, kube client.Client, c *clusterv1.Cluster, name string) error {
+func noteCredentialStored(ctx context.Context, kube client.Client, c *clusterv1.Cluster, stored ...string) error {
 	names := removedCredentials(c)
-	if !slices.Contains(names, name) {
+	noted := len(names)
+	names = slices.DeleteFunc(names, func(n string) bool { return slices.Contains(stored, n) })
+	if len(names) == noted {
 		return nil
 	}
-	return noteRemovedCredentials(ctx, kube, c, slices.DeleteFunc(names, func(n string) bool { return n == name }))
+	return noteRemovedCredentials(ctx, kube, c, names)
 }
 
 func noteRemovedCredentials(ctx context.Context, kube client.Client, c *clusterv1.Cluster, names []string) error {

@@ -27,10 +27,11 @@ type memoryStore struct {
 	mu      sync.Mutex
 	objects map[string][]byte
 	meta    map[string]map[string]string
+	written map[string]time.Time
 }
 
 func newMemoryStore() *memoryStore {
-	return &memoryStore{objects: map[string][]byte{}, meta: map[string]map[string]string{}}
+	return &memoryStore{objects: map[string][]byte{}, meta: map[string]map[string]string{}, written: map[string]time.Time{}}
 }
 
 func (m *memoryStore) Put(_ context.Context, key string, r io.Reader, metadata map[string]string) (int64, error) {
@@ -40,7 +41,7 @@ func (m *memoryStore) Put(_ context.Context, key string, r io.Reader, metadata m
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.objects[key], m.meta[key] = data, metadata
+	m.objects[key], m.meta[key], m.written[key] = data, metadata, time.Now()
 	return int64(len(data)), nil
 }
 
@@ -64,7 +65,7 @@ func (m *memoryStore) Stat(_ context.Context, key string) (provisioner.StoredObj
 	if !ok {
 		return provisioner.StoredObject{}, fmt.Errorf("%s: %w", key, provisioner.ErrNoObject)
 	}
-	return provisioner.StoredObject{Key: key, Size: int64(len(v)), Metadata: m.meta[key]}, nil
+	return provisioner.StoredObject{Key: key, Size: int64(len(v)), Modified: m.written[key], Metadata: m.meta[key]}, nil
 }
 
 func (m *memoryStore) Get(ctx context.Context, key string) (io.ReadCloser, error) {

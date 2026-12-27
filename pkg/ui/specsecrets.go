@@ -207,6 +207,9 @@ func (s *Server) restoreClusterSecrets(w http.ResponseWriter, r *http.Request, u
 	for _, sec := range made {
 		names = append(names, sec.Name)
 	}
+	if nerr := noteCredentialStored(r.Context(), u.kube, c, names...); nerr != nil {
+		s.Log.WarnContext(r.Context(), "a restored credential is still noted as removed", "cluster", c.Namespace+"/"+c.Name, "error", nerr)
+	}
 	if len(names) > 0 {
 		s.Log.InfoContext(r.Context(), "restored cluster Secrets", "user", u.ticket.Username, "cluster", c.Namespace+"/"+c.Name, "secrets", names)
 	}
@@ -269,7 +272,7 @@ func restorable(c *clusterv1.Cluster, opened []*corev1.Secret, damaged map[strin
 				continue
 			}
 			delete(have.Annotations, provisioner.UnreadableSecretAnnotation)
-			have.Data = sec.Data
+			have.Data = provisioner.FilledKeys(c, have, sec)
 			sec = have
 		}
 		provisioner.MarkRestored(sec, c.Name)

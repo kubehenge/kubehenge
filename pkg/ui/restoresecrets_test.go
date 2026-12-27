@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"maps"
 	"net/http"
 	"strings"
 	"testing"
@@ -431,5 +432,47 @@ func TestARebuiltClusterGetsItsLogOutputsCredentialsBack(t *testing.T) {
 	}
 	if string(got.Data["token"]) != "log-token-value" || got.Type != provisioner.CredentialType {
 		t.Errorf("restored %s %v", got.Type, got.Data)
+	}
+}
+
+func TestAKeySecretIsFilledOnlyWhereItLacksAValue(t *testing.T) {
+	t.Parallel()
+	c := &clusterv1.Cluster{Name: "web", Namespace: "default"}
+	keys := func(password, ssec, etcd string) *corev1.Secret {
+		return &corev1.Secret{Name: provisioner.BackupKeysSecretName(c.Name), Namespace: c.Namespace, Data: map[string][]byte{
+			provisioner.BackupKeysKeyRepository: []byte(password), provisioner.BackupKeysKeySSEC: []byte(ssec), provisioner.BackupKeysKeyEtcd: []byte(etcd),
+		}}
+	}
+	good, old := strings.Repeat("g", 32), strings.Repeat("o", 32)
+	for _, tc := range []struct{ have, want *corev1.Secret }{
+		{keys("password", "", "etcd"), keys("password", old, "etcd")},
+		{keys("", good, "etcd"), keys("old-password", good, "etcd")},
+		{keys("password", "short", "etcd"), keys("password", old, "etcd")},
+	} {
+		have := tc.have.DeepCopy()
+		restore, skipped := restorable(c, []*corev1.Secret{keys("old-password", old, "old-etcd")}, map[string]*corev1.Secret{have.Name: have})
+		if len(restore) != 1 || !maps.EqualFunc(restore[0].Data, tc.want.Data, bytes.Equal) {
+			t.Errorf("%q restored as %v, %v", tc.have.Data, restore, skipped)
+		}
+	}
+}
+
+func TestARestoredCredentialIsNoLongerNotedAsRemoved(t *testing.T) {
+	t.Parallel()
+	h, dev, store := webWithSecrets(t)
+	h.server.storeSpecsOnce(t.Context(), map[string]string{})
+	spec := string(store.data[storedWebSpec])
+	admin := h.browser()
+	admin.signIn("admin@pve")
+	expect(t, admin.do("DELETE", "/api/clusters/default/web/credentials/backup", ""), http.StatusNoContent)
+
+	expect(t, dev.do("POST", webRestorePath, secretsRequest(t, spec)), http.StatusOK)
+
+	c := &clusterv1.Cluster{}
+	if err := h.kube.Get(t.Context(), client.ObjectKey{Namespace: "default", Name: "web"}, c); err != nil {
+		t.Fatal(err)
+	}
+	if noted := removedCredentials(c); len(noted) != 0 {
+		t.Errorf("still noted as removed: %v", noted)
 	}
 }

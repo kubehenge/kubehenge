@@ -300,11 +300,11 @@ func (s *Server) clusterSpec(w http.ResponseWriter, r *http.Request, u user) {
 
 // lostSecrets are the cluster's missing key Secrets that its stored spec still holds, sealed.
 func (s *Server) lostSecrets(ctx context.Context, c *clusterv1.Cluster, objects []client.Object) ([]provisioner.SpecSecret, error) {
-	stored, err := s.Appliance.StoredClusterSpec(ctx, c.Namespace, c.Name)
+	stored, at, err := s.Appliance.StoredClusterSpec(ctx, c.Namespace, c.Name)
 	if err != nil {
 		return nil, fmt.Errorf("looking for lost Secrets: %w", err)
 	}
-	return provisioner.LostSpecSecrets(c, objects, stored), nil
+	return provisioner.LostSpecSecrets(c, objects, stored, at), nil
 }
 
 // specSealer seals Secrets' values with the appliance's recovery key. Without an appliance a spec

@@ -13,6 +13,7 @@ import (
 
 	"filippo.io/age"
 	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -131,6 +132,38 @@ func TestTheSpecOfAnEarlierClusterOfTheNameIsKeptOnce(t *testing.T) {
 	put("uid-2", "d")
 	if got := string(store.objects[provisioner.EarlierClusterSpecKey(key)]); got != first {
 		t.Errorf("the earlier cluster's spec:\n%s\nwant:\n%s", got, first)
+	}
+}
+
+func TestAStoredSpecWithoutAUIDIsOfTheClusterMadeBeforeIt(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		made   time.Duration
+		copied bool
+	}{"made before it was stored": {-time.Hour, false}, "made after it was stored": {time.Hour, true}} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			a, store, at := backedUp(t)
+			configure(t, a, *at)
+			put := func(uid types.UID, made time.Time) {
+				build := func(seal provisioner.SecretSealer) ([]byte, error) {
+					c := &clusterv1.Cluster{Name: "web", Namespace: "default", UID: uid, CreationTimestamp: metav1.NewTime(made)}
+					return provisioner.ClusterSpecYAML(c, nil, seal)
+				}
+				if err := a.StoreClusterSpec(t.Context(), "default", "web", build); err != nil {
+					t.Fatal(err)
+				}
+			}
+			put("", time.Time{})
+			put("uid-1", time.Now().Add(tc.made))
+			copied := false
+			for key := range store.objects {
+				copied = copied || strings.Contains(key, "earlier")
+			}
+			if copied != tc.copied {
+				t.Errorf("copied aside = %v", copied)
+			}
+		})
 	}
 }
 

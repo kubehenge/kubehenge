@@ -234,12 +234,12 @@ func (s *SpecSecret) sealedSecret() *corev1.Secret {
 // LostSpecSecrets are the sealed Secrets of a cluster's stored spec that are missing from objects,
 // for the next spec to keep until they are back: all but the credentials removed on purpose. A spec
 // of another cluster of the name, or one that names none, gives nothing.
-func LostSpecSecrets(c *clusterv1.Cluster, objects []client.Object, stored []byte) []SpecSecret {
+func LostSpecSecrets(c *clusterv1.Cluster, objects []client.Object, stored []byte, storedAt time.Time) []SpecSecret {
 	of, err := ParseClusterSpec(stored)
 	if err != nil || c.UID == "" {
 		return nil
 	}
-	if of.Annotations[ClusterUIDAnnotation] != string(c.UID) {
+	if !SpecIsOf(of, string(c.UID), c.CreationTimestamp.Time, storedAt) {
 		return nil
 	}
 	secrets, err := ParseSpecSecrets(stored)
@@ -256,6 +256,13 @@ func LostSpecSecrets(c *clusterv1.Cluster, objects []client.Object, stored []byt
 				return isSecret && o.GetName() == s.Name
 			})
 	})
+}
+
+// SpecIsOf tells whether a stored spec is of the cluster with uid, made at made. One that names no
+// cluster is where it was stored after that cluster was made.
+func SpecIsOf(spec *clusterv1.Cluster, uid string, made, storedAt time.Time) bool {
+	of := spec.Annotations[ClusterUIDAnnotation]
+	return of == uid || of == "" && storedAt.After(made)
 }
 
 // ParseSpecSecrets reads the Secrets out of an exported spec.
@@ -488,6 +495,21 @@ func KeyIntact(c *clusterv1.Cluster, s *corev1.Secret) bool {
 	default:
 		return holds(s, corev1.TLSCertKey, corev1.TLSPrivateKeyKey)
 	}
+}
+
+// FilledKeys is a damaged key Secret's data with what it lacks taken from a whole copy. Where the
+// values it holds still do not work, the copy's replace them.
+func FilledKeys(c *clusterv1.Cluster, have, from *corev1.Secret) map[string][]byte {
+	data := maps.Clone(from.Data)
+	for key, value := range have.Data {
+		if len(value) > 0 && (key != BackupKeysKeySSEC || len(value) == sseCKeyBytes) {
+			data[key] = value
+		}
+	}
+	if !KeyIntact(c, &corev1.Secret{ObjectMeta: have.ObjectMeta, Data: data}) {
+		return from.Data
+	}
+	return data
 }
 
 // LeftOutEffect says what follows where a cluster is created without the Secret of its spec.

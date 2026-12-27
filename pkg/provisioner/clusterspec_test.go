@@ -1,6 +1,7 @@
 package provisioner
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -12,6 +13,7 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -288,7 +290,7 @@ func TestLostKeySecretsAreCarriedOverForTheSameClusterOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 	left := objects[3:4]
-	lost := LostSpecSecrets(c, left, stored)
+	lost := LostSpecSecrets(c, left, stored, time.Time{})
 	if len(lost) != 5 || lost[0].Name != "web-backup-keys" || lost[1].Name != "web-ca" || lost[2].Name != "web-gitops" ||
 		lost[3].Name != "web.backup" || lost[4].Name != "web-extra" {
 		t.Fatalf("lost %+v", lost)
@@ -300,7 +302,7 @@ func TestLostKeySecretsAreCarriedOverForTheSameClusterOnly(t *testing.T) {
 	if state, n := SpecSecretsState(next); state != SpecSecretsSealed || n != 6 {
 		t.Errorf("the next spec says %q, %d", state, n)
 	}
-	again := LostSpecSecrets(c, left, next)
+	again := LostSpecSecrets(c, left, next, time.Time{})
 	if len(again) != 5 || again[0].Sealed == "" || again[0].Sealed != lost[0].Sealed || again[0].Labels["of"] != "web-backup-keys" {
 		t.Errorf("carried on as %+v", again)
 	}
@@ -308,16 +310,25 @@ func TestLostKeySecretsAreCarriedOverForTheSameClusterOnly(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := LostSpecSecrets(c, left, unnamed); len(got) != 0 {
+	if got := LostSpecSecrets(c, left, unnamed, time.Time{}); len(got) != 0 {
 		t.Errorf("a spec that names no cluster gave %+v", got)
 	}
+	made := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	c.CreationTimestamp = metav1.NewTime(made)
+	bare := bytes.ReplaceAll(stored, []byte(ClusterUIDAnnotation), []byte("kubehenge.dev/other"))
+	if got := LostSpecSecrets(c, left, bare, made.Add(time.Hour)); len(got) != 5 {
+		t.Errorf("a spec stored for the cluster without a UID gave %+v", got)
+	}
+	if got := LostSpecSecrets(c, left, bare, made.Add(-time.Hour)); len(got) != 0 {
+		t.Errorf("a spec stored before the cluster gave %+v", got)
+	}
 	c.Annotations = map[string]string{RemovedCredentialsAnnotation: "web.backup"}
-	if got := LostSpecSecrets(c, left, stored); len(got) != 4 {
+	if got := LostSpecSecrets(c, left, stored, time.Time{}); len(got) != 4 {
 		t.Errorf("a removed credential is kept: %+v", got)
 	}
 	c.UID = "uid-2"
 	for name, raw := range map[string][]byte{"another cluster's": stored, "none": nil} {
-		if got := LostSpecSecrets(c, left, raw); len(got) != 0 {
+		if got := LostSpecSecrets(c, left, raw, time.Time{}); len(got) != 0 {
 			t.Errorf("%s spec gave %+v", name, got)
 		}
 	}
