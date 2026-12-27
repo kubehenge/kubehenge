@@ -316,7 +316,7 @@ func TestFullRoundWithAChangedPort(t *testing.T) {
 		t.Fatalf("access: %q %v", id, err)
 	}
 	kept := r.store.grants["g.1"].Tokens
-	if strings.Contains(kept.Access+kept.Refresh, "kh") {
+	if kept.Access != hash(text(tokens, "access_token")) || kept.Refresh != hash(text(tokens, "refresh_token")) {
 		t.Error("a token is kept in the clear")
 	}
 	w = r.post(tokenPath, refreshForm(client, text(tokens, "refresh_token")))
