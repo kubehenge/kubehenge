@@ -9,7 +9,8 @@ type Listener = () => void;
 const listeners = new Set<Listener>();
 let source: EventSource | undefined;
 
-function told(): void {
+/** told has every listening view read its clusters again. */
+export function told(): void {
   // A hidden tab reads again when it is shown.
   if (document.hidden) {
     return;

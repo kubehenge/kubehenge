@@ -559,6 +559,8 @@ export interface Api {
   deployKeyState: (ns: string, name: string) => Promise<DeployKeyState>;
   /** rotateDeployKey replaces the cluster's deploy key and returns the new one. */
   rotateDeployKey: (ns: string, name: string) => Promise<DeployKeyState>;
+  /** trustHostKey takes the repository host's new keys. */
+  trustHostKey: (ns: string, name: string, fingerprints: string[]) => Promise<void>;
   apiTokens: () => Promise<ApiTokens>;
   createApiToken: (req: {
     name: string;
@@ -811,6 +813,8 @@ export const api: Api = {
   removeCredential: (purpose, cluster) => act("DELETE", credentialPath(purpose, cluster)),
   deployKeyState: (ns, name) => request("GET", `${clusterPath(ns, name)}/gitops/key`),
   rotateDeployKey: (ns, name) => request("POST", `${clusterPath(ns, name)}/gitops/rotate-key`),
+  trustHostKey: (ns, name, fingerprints) =>
+    act("POST", `${clusterPath(ns, name)}/gitops/trust-host-key`, { fingerprints }),
   apiTokens: () => request("GET", "/api/tokens"),
   createApiToken: (req) => request("POST", "/api/tokens", req),
   revokeApiToken: (name) => act("DELETE", `/api/tokens/${encodeURIComponent(name)}`),

@@ -37,6 +37,45 @@ func (g *gitopsAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// gitops trust-host-key shows the keys and takes only the fingerprints named. With none and no
+// answer, nothing is taken.
+func TestClusterGitOpsTrustHostKey(t *testing.T) {
+	t.Parallel()
+	var sent []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/api/clusters":
+			_, _ = io.WriteString(w, `[{"namespace":"clusters","name":"web"}]`)
+		case r.Method == http.MethodPost:
+			body, _ := io.ReadAll(r.Body)
+			sent = append(sent, string(body))
+			if !strings.Contains(string(body), "SHA256:new") {
+				w.WriteHeader(http.StatusConflict)
+				_, _ = io.WriteString(w, `{"error":"the host's new key changed or is gone. Check it again"}`)
+				return
+			}
+			w.WriteHeader(http.StatusNoContent)
+		default:
+			_, _ = io.WriteString(w, `{"gitops":{"hostKeys":["ssh-ed25519 SHA256:old"],"newHostKeys":["ssh-ed25519 SHA256:new"]}}`)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	const keys = "trusted: ssh-ed25519 SHA256:old\nnew: ssh-ed25519 SHA256:new\n"
+
+	out, err := runCluster(t, srv.URL, parityToken, "gitops", "trust-host-key", "web")
+	if err == nil || !strings.HasPrefix(out, keys) || len(sent) != 0 {
+		t.Errorf("unanswered = %q, %v, sent %q", out, err, sent)
+	}
+	out, err = runCluster(t, srv.URL, parityToken, "gitops", "trust-host-key", "web", "--fingerprint", "SHA256:new")
+	if err != nil || out != keys+"cluster web: new host keys trusted\n" || len(sent) != 1 || sent[0] != `{"fingerprints":["SHA256:new"]}` {
+		t.Errorf("--fingerprint = %q, %v, sent %q", out, err, sent)
+	}
+	out, err = runCluster(t, srv.URL, parityToken, "gitops", "trust-host-key", "web", "--fingerprint", "SHA256:other")
+	if err == nil || !strings.HasPrefix(out, keys+keys) {
+		t.Errorf("a changed offer = %q, %v", out, err)
+	}
+}
+
 // gitops rotate-key prints the new public key, then waits until the repository takes it. A cluster
 // with no deploy key is refused, and --no-wait stops after the key.
 func TestClusterGitOpsRotateKey(t *testing.T) {
