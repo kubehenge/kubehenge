@@ -64,7 +64,7 @@ func fileReads(t *testing.T, files map[string]string) *proxmox.Client {
 	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		content, ok := files[r.URL.Query().Get("file")]
-		if r.URL.Path != "/api2/json/nodes/pve1/qemu/120/agent/file-read" || r.URL.Query().Get("count") == "" || !ok {
+		if r.URL.Path != "/api2/json/nodes/pve1/qemu/120/agent/file-read" || len(r.URL.Query()) != 1 || !ok {
 			http.Error(w, `{"data":null,"message":"guest-file-open failed"}`, http.StatusInternalServerError)
 			return
 		}
