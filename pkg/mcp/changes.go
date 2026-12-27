@@ -111,7 +111,7 @@ func settings(poolSchema schema) change {
 	return change{
 		path: clusterArguments(),
 		body: schema{
-			"pools": byName(poolSchema), "variables": variables(), "autoscaling": byName(nullable(bounds())),
+			"pools": byName(poolSchema), argVariables: variables(), "autoscaling": byName(nullable(bounds())),
 			"controlPlaneTimeouts": timeouts(),
 		},
 	}
@@ -151,7 +151,7 @@ func clusterChanges() map[string]change {
 			body: schema{
 				"namespace": text(), "name": text(), argClass: text(), argVersion: text(),
 				argControlPlanes: controlPlanes(), argWorkers: workerCount(), "workerAutoscaling": bounds(),
-				"variables": variables(), "controlPlaneTimeouts": timeouts(), "workerTimeouts": timeouts(),
+				argVariables: variables(), "controlPlaneTimeouts": timeouts(), "workerTimeouts": timeouts(),
 				"pods": list(text()), "services": list(text()),
 			},
 			need: []string{"name", argClass, argVersion, argControlPlanes},
@@ -262,6 +262,7 @@ const (
 	argBackup        = "backup"
 	argSnapshot      = "snapshot"
 	argVersion       = "version"
+	argVariables     = "variables"
 	argSince         = "since"
 	argSearch        = "search"
 	argVMID          = "vmid"

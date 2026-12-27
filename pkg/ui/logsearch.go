@@ -89,9 +89,10 @@ func eachLine(r io.Reader, most int, take func(string)) error {
 // takeBackReach is how many redacted lines a later one can still change.
 const takeBackReach = 256
 
-// lines is the last n lines of a log that the search keeps, whether it left earlier ones out, and
-// how many it searched where it kept none. They are redacted before they are searched, so that no search finds a secret or a part of a key.
-func (q logSearch) lines(r io.Reader, n int) ([]string, bool, *int, error) {
+// lines is the last n lines of a log that the search keeps, or how many it searched where it kept
+// none. They are redacted before they are searched, so that no search finds a secret or a part of
+// a key.
+func (q logSearch) lines(r io.Reader, n int) (veleroLogView, error) {
 	found, more, searched := []string{}, false, 0
 	var redacted redact.Lines
 	take := func(held int) {
@@ -114,8 +115,9 @@ func (q logSearch) lines(r io.Reader, n int) ([]string, bool, *int, error) {
 		}
 	})
 	take(0)
-	if len(found) > 0 {
-		return found, more, nil, err
+	view := veleroLogView{Lines: found, More: more}
+	if len(found) == 0 {
+		view.Searched = &searched
 	}
-	return found, more, &searched, err
+	return view, err
 }

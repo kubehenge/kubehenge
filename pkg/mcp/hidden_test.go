@@ -28,11 +28,13 @@ const hiddenCluster = `{"variables":{
 func shownVariables(t *testing.T, f *fake) map[string]any {
 	t.Helper()
 	res := callTool(t, f, "get_cluster", map[string]any{"namespace": "a", "cluster": "demo", "view": "cluster"})
-	var out struct {
-		Cluster struct {
-			Variables map[string]any `json:"variables"`
-		} `json:"cluster"`
+	type settings struct {
 		Variables map[string]any `json:"variables"`
+	}
+	var out struct {
+		settings
+
+		Cluster settings `json:"cluster"`
 	}
 	if err := json.Unmarshal([]byte(res.text), &out); err != nil || res.IsError {
 		t.Fatal(err, res.text)

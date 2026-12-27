@@ -154,7 +154,7 @@ func namesake(current []any, element any) any {
 }
 
 func stillHidden(body map[string]any) *sdk.CallToolResult {
-	for _, part := range []string{"variables", "pools", argSettings} {
+	for _, part := range []string{argVariables, "pools", argSettings} {
 		if at := hidden(body[part], part); at != "" {
 			return failed(codeBadInput, at+" holds a hidden value, which cannot be sent back. The person must enter it in Kubehenge",
 				"Call again without that change, and ask the person to enter it in Kubehenge")
@@ -176,8 +176,8 @@ func (s *server) unhide(ctx context.Context, g *assist.Grant, namespace, cluster
 	if stopped := s.fetch(ctx, g, http.MethodGet, path, nil, &now); stopped != nil {
 		return stopped
 	}
-	if variables, ok := body["variables"].(map[string]any); ok {
-		body["variables"] = restoreObject(variables, now.Variables)
+	if variables, ok := body[argVariables].(map[string]any); ok {
+		body[argVariables] = restoreObject(variables, now.Variables)
 	}
 	pools := asType[map[string]any](body["pools"])
 	for _, p := range now.WorkerPools {

@@ -149,8 +149,7 @@ func veleroLogOf(r io.Reader, n int, q logSearch) (veleroLogView, error) {
 		return veleroLogView{}, fmt.Errorf("reading the log: %w", err)
 	}
 	if q.asked() {
-		found, more, searched, err := q.lines(zr, n)
-		return veleroLogView{Lines: found, More: more, Searched: searched}, err
+		return q.lines(zr, n)
 	}
 	ring := make([]string, 0, n)
 	seen := 0
