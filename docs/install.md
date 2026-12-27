@@ -142,7 +142,7 @@ An address is checked against the node's neighbour table, then with an ARP probe
 
 - `install.sh` carries the version of its release and the checksums of the release archive and the OpenTofu release.
 - It needs 1 GiB free in `/tmp` (or `TMPDIR`) for the unpacked release.
-- The downloaded archive is kept in `~/.cache/kubehenge` (or `KUBEHENGE_CACHE_DIR`) and used again while it matches its checksum.
+- The downloaded archive is kept in `~/.cache/kubehenge` and used again while it matches its checksum. `XDG_CACHE_HOME` or `KUBEHENGE_CACHE_DIR` moves it.
 - The installer inside the archive carries the container template's checksum and checks every download before it is used.
 - Once Proxmox's mirror drops that template, the installer takes the one Proxmox's signed template index lists, with the checksum the index gives.
 
@@ -180,7 +180,7 @@ To check the script itself before running it, see [Verifying a release](releasin
 | `--proxmox-insecure` | off | Nothing checks the Proxmox VE API's certificate. That covers OpenTofu, Cluster API, Kubehenge's controller, the template builds and every cluster's cloud controller manager and CSI plugin. The Administration page shows that it is on. Not with `--proxmox-ca`. |
 | `--trusted-proxy <address or CIDR>` | none | A reverse proxy in front of the interface, repeatable and also comma-separated ([details](architecture.md#behind-a-reverse-proxy)). It writes `KUBEHENGE_TRUSTED_PROXIES` into `/etc/kubehenge/appliance.env`. With `--upgrade` it replaces the list. |
 | `--no-trusted-proxy` | | With `--upgrade`, removes the list of trusted proxies. |
-| `--release <file>` | the published release the script names | Installs a release archive from a file instead, checked against `--sha256 <hex>`, or else the release's `SHA256SUMS` file beside it. An archive of the script's own release is checked against the checksum in `install.sh`. The file beside the archive catches a damaged download and is no proof of origin ([Verifying a release](releasing.md#verifying-a-release)). OpenTofu is still downloaded unless `--tofu` names it. |
+| `--release <file>` | the published release the script names | Installs a release archive from a file instead, checked against `--sha256 <hex>`, or else the release's `kubehenge_<version>_SHA256SUMS` file beside it. An archive of the script's own release is checked against the checksum in `install.sh`. The file beside the archive catches a damaged download and is no proof of origin ([Verifying a release](releasing.md#verifying-a-release)). OpenTofu is still downloaded unless `--tofu` names it. |
 | `--tofu <file>` | the published OpenTofu release | Installs OpenTofu from a release archive (`tofu_<version>_linux_amd64.tar.gz`) instead of downloading it. It is checked against the checksum in `install.sh`, so the version must be the one the script names. Together with `--release` and a template on a storage, the node needs no internet access. |
 | `--plain` | off | Runs as without a terminal. |
 | `--yes` | off | Skips the summary confirmation and accepts an address outside the network's subnet. |
