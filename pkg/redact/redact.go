@@ -15,7 +15,11 @@ const Mark = "[REDACTED]"
 // What names a secret in a key of a line.
 const secretWords = `password|passwd|passphrase|_pass\b|secret|token|apikey|api_key|privatekey|private_key|certificatekey|certificate_key|certificate-key`
 
-const privateKeyMarker = `-{5}BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?-{5}`
+const (
+	privateKeyMarker = `-{5}BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?-{5}`
+	// What follows a marker that has a key with it.
+	keyFollows = `(?:\s*$|\\r|\\n|\s*[A-Za-z0-9+/=]{16,})`
+)
 
 var (
 	// A key that names a secret, followed by its value: in JSON, YAML, a flag or key=value. The value
@@ -31,7 +35,9 @@ var (
 	// A marker that ends its line, or an escaped one, has the key's lines after it.
 	keyOpens = regexp.MustCompile(privateKeyMarker + `(?:\s*$|\\r|\\n)`)
 	// A marker with a key's text after it, which a sentence that quotes the marker has not.
-	keyHeld = regexp.MustCompile(privateKeyMarker + `(?:\s*$|\\r|\\n|\s*[A-Za-z0-9+/=]{16,})`)
+	keyHeld = regexp.MustCompile(privateKeyMarker + keyFollows)
+	// The same, right after a marker found by itself.
+	keyAfter = regexp.MustCompile(`^` + keyFollows)
 	// The last line of a key's body, which can be short, and the ones before it.
 	keyLast = regexp.MustCompile(`(?:^|\s)[A-Za-z0-9+/]+={0,2}\s*$`)
 	keyBody = regexp.MustCompile(`(?:^|\s)[A-Za-z0-9+/]{16,}={0,2}\s*$`)
@@ -345,14 +351,20 @@ func (k *Lines) wrappedBehind(line string) bool {
 	return full || last
 }
 
+// How far into a line a log's prefix may end, and more than a marker's length.
+const prefixReach, markerReach = 256, 64
+
 // joinsMarker tells whether the line finishes a key's marker that the line before started, with or
 // without a log's prefix before the rest.
 func joinsMarker(cut, line string) bool {
 	if cut == "" || !strings.Contains(line, "-") {
 		return false
 	}
-	for i := range line {
-		if keyHeld.MatchString(cut+line[i:]) && !keyHeld.MatchString(line[i:]) {
+	// Both ends are bounded, so a long line costs no more than its length.
+	cut = cut[max(0, len(cut)-markerReach):]
+	for i := range min(len(line), prefixReach) {
+		m := privateKey.FindStringIndex(cut + line[i:min(len(line), i+markerReach)])
+		if len(m) > 0 && m[0] < len(cut) && keyAfter.MatchString(line[i+m[1]-len(cut):]) {
 			return true
 		}
 	}
