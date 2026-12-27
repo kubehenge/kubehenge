@@ -377,6 +377,7 @@ func TestTheManagementClustersSecretsAreTakenOnTheCard(t *testing.T) {
 	if err != nil || merr != nil || got.State != assist.Done || strings.Contains(string(stored), "hushhush") {
 		t.Fatal(got.State, got.Outcome, got.Held, err, merr)
 	}
+	jobEnded(t, m)
 
 	settings.Proxy.Password = "hushhush"
 	_, err = a.server.AskChange(t.Context(), a.grant.ID, "change_management_cluster", &assist.Args{Body: marshalled(t, settings)}, "")
