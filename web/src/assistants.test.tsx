@@ -71,6 +71,10 @@ const fill = async (user: UserEvent, dialog: HTMLElement, choice: RegExp): Promi
   await user.click(within(dialog).getByRole("radio", { name: choice }));
 };
 
+const fullControl = (user: UserEvent, dialog: HTMLElement): Promise<void> => fill(user, dialog, /^Full control/u);
+const destroyOnly = (user: UserEvent, dialog: HTMLElement): Promise<void> =>
+  user.selectOptions(within(dialog).getByRole("combobox", { name: "Destroy" }), "allowed");
+
 const openActions = async (user: UserEvent, dialog: HTMLElement, category: string): Promise<void> => {
   await user.click(within(dialog).getByRole("button", { name: `${category} actions` }));
 };
@@ -298,6 +302,39 @@ describe("connecting an assistant", () => {
     expect(dialog).toHaveTextContent("We strongly recommend that you do not use this.");
     expect(within(dialog).queryByRole("checkbox")).not.toBeInTheDocument();
     expect(button(dialog, "Create key")).not.toHaveAttribute("aria-disabled");
+  });
+
+  it.each([
+    {
+      name: "full control",
+      choose: fullControl,
+      loss: "Wait 15 minutes, with Cancel Recommended",
+      does: "change and delete",
+      line: "Changes and deletes without asking",
+    },
+    { name: "full control", choose: fullControl, loss: "Ask me", does: "change", line: "Changes without asking" },
+    {
+      name: "Destroy only",
+      choose: destroyOnly,
+      loss: "At once",
+      does: "delete",
+      line: "Changes and deletes without asking",
+    },
+  ])("says what runs unasked with $name, deletions $loss", async ({ choose, loss, does, line }) => {
+    const { user } = show("/assistants", assistants());
+    const dialog = await keyForm(user);
+    await choose(user, dialog);
+    await user.click(within(dialog).getByRole("radio", { name: loss }));
+    expect(dialog).toHaveTextContent(`The assistant will ${does} clusters without asking you.`);
+    expect(within(dialog).getByRole("radio", { name: "Full control" })).toHaveAccessibleDescription(line);
+  });
+
+  it("warns of nothing when only deletions are allowed and they ask", async () => {
+    const { user } = show("/assistants", assistants());
+    const dialog = await keyForm(user);
+    await user.selectOptions(within(dialog).getByRole("combobox", { name: "Destroy" }), "allowed");
+    await user.click(within(dialog).getByRole("radio", { name: "Ask me" }));
+    expect(dialog).not.toHaveTextContent("We strongly recommend");
   });
 
   it.each([
@@ -549,6 +586,7 @@ describe("the consent page", () => {
     await user.click(screen.getByRole("radio", { name: "Full control" }));
     expect(screen.getByRole("button", { name: "Connect with full control" })).toBeInTheDocument();
     await user.click(screen.getByRole("radio", { name: "Ask me" }));
+    expect(screen.getByRole("button", { name: "Connect" })).toBeInTheDocument();
     await user.click(screen.getByRole("radio", { name: "On a date" }));
     const chosen = "2099-01-31";
     fireEvent.change(screen.getByLabelText("End date"), {

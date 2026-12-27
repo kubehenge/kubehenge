@@ -566,9 +566,16 @@ function NewKeyDialog({
           <Field label="Name">
             {(id) => <input id={id} value={name} autoComplete="off" onChange={(e) => setName(e.target.value)} />}
           </Field>
-          <Access actions={actions} value={switches} forbidAllowed={list.forbidAllowed} folded onChange={setSwitches} />
+          <Access
+            actions={actions}
+            value={switches}
+            forbidAllowed={list.forbidAllowed}
+            loss={loss}
+            folded
+            onChange={setSwitches}
+          />
           {losesAllowed(actions, switches) && <LossChoice value={loss} onChange={setLoss} />}
-          {fullControlWarning(actions, switches)}
+          {fullControlWarning(actions, { value: switches, loss })}
           {end.field}
         </>
       ) : (
@@ -677,9 +684,9 @@ function ChangeDialog({
           Remove…
         </button>
       </div>
-      <Access actions={actions} value={switches} forbidAllowed={forbidAllowed} onChange={setSwitches} />
+      <Access actions={actions} value={switches} forbidAllowed={forbidAllowed} loss={loss} onChange={setSwitches} />
       {asksLoss && <LossChoice value={loss} onChange={setLoss} />}
-      {fullControlWarning(actions, switches, before)}
+      {fullControlWarning(actions, { value: switches, loss, before })}
       <ErrorBox message={error} />
     </Dialog>
   );

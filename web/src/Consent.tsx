@@ -158,11 +158,12 @@ function ConsentForm({
             actions={actions}
             value={switches}
             forbidAllowed={request.forbidAllowed}
+            loss={loss}
             folded
             onChange={setSwitches}
           />
           {losesAllowed(actions, switches) && <LossChoice value={loss} onChange={setLoss} />}
-          {fullControlWarning(actions, switches)}
+          {fullControlWarning(actions, { value: switches, loss })}
           <details className="detail fold">
             <summary>Name and end date</summary>
             <Field label="Name">
@@ -190,7 +191,10 @@ function ConsentForm({
           Refuse
         </button>
         <Submit busy={busy} problem={problem}>
-          {again === undefined && switches !== undefined && choiceOf(actions, switches) === "Full control"
+          {again === undefined &&
+          switches !== undefined &&
+          choiceOf(actions, switches) === "Full control" &&
+          loss !== "ask"
             ? "Connect with full control"
             : "Connect"}
         </Submit>

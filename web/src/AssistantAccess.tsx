@@ -87,12 +87,14 @@ export function Access({
   actions,
   value,
   forbidAllowed,
+  loss,
   folded = false,
   onChange,
 }: {
   actions: AssistantActions;
   value: Switches | undefined;
   forbidAllowed: boolean;
+  loss: Loss;
   /** folded keeps the categories one step away. */
   folded?: boolean;
   onChange: (switches: Switches) => void;
@@ -134,7 +136,7 @@ export function Access({
               {c.name === recommended && <span className="muted">Recommended</span>}
             </label>
             <span id={`${group}-${i}`} className="muted">
-              {meanings[c.name]}
+              {c.name === "Full control" && loss === "ask" ? "Changes without asking" : meanings[c.name]}
             </span>
           </div>
         ))}
@@ -279,20 +281,34 @@ export function LossChoice({ value, onChange }: { value: Loss; onChange: (loss: 
   );
 }
 
-/** fullControlWarning is shown whenever a guarded action is newly allowed. */
+const unasked = (actions: AssistantActions, switches: Switches, loss: Loss): string | undefined => {
+  const changes = actions.categories.some((c) =>
+    c.actions.some((a) => a.loses !== true && switches[a.name] === "allowed"),
+  );
+  const deletes = loss !== "ask" && losesAllowed(actions, switches);
+  if (changes && deletes) {
+    return "change and delete";
+  }
+  if (changes) {
+    return "change";
+  }
+  return deletes ? "delete" : undefined;
+};
+
+/** fullControlWarning is shown when a newly allowed guarded action leaves something to run unasked. */
 export function fullControlWarning(
   actions: AssistantActions,
-  value: Switches | undefined,
-  before: Switches = {},
+  { value, loss, before = {} }: { value: Switches | undefined; loss: Loss; before?: Switches },
 ): ReactNode {
   const newly = switchable(actions)
     .filter((c) => guarded.has(c.name))
     .some((c) => c.actions.some((a) => value?.[a.name] === "allowed" && before[a.name] !== "allowed"));
+  const does = newly && value !== undefined ? unasked(actions, value, loss) : undefined;
   return (
-    newly && (
+    does !== undefined && (
       <div className="warning warning-lines">
         <p>We strongly recommend that you do not use this.</p>
-        <p>The assistant will change and delete clusters without asking you.</p>
+        <p>{`The assistant will ${does} clusters without asking you.`}</p>
       </div>
     )
   );
