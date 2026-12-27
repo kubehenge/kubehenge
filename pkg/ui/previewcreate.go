@@ -13,6 +13,7 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/utils/ptr"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
@@ -32,6 +33,11 @@ func (s *Server) previewCreate(ctx context.Context, u user, action string, body 
 	if len(req.BackupKey) > 0 {
 		return nil, nil, &previewRefusal{Status: http.StatusUnprocessableEntity, Message: errNeedsSecret.Error()}
 	}
+	return s.previewRequest(ctx, u, action, &req)
+}
+
+// previewRequest is previewCreate for a request that was read.
+func (s *Server) previewRequest(ctx context.Context, u user, action string, req *createRequest) (*preview, []string, *previewRefusal) {
 	ctx, cancel := context.WithTimeout(ctx, createTimeout)
 	defer cancel()
 	var planned plannedCluster
@@ -40,7 +46,7 @@ func (s *Server) previewCreate(ctx context.Context, u user, action string, body 
 			return false
 		}
 		var ok bool
-		if planned, ok = s.prepareCreate(w, r, u, &req); !ok {
+		if planned, ok = s.prepareCreate(w, r, u, req); !ok {
 			return false
 		}
 		key := client.ObjectKeyFromObject(planned.c)
@@ -52,7 +58,9 @@ func (s *Server) previewCreate(ctx context.Context, u user, action string, body 
 			s.kubeError(w, r, err)
 			return false
 		}
-		_, ok = s.dryCreate(w, r, u, planned.c.DeepCopy())
+		c := planned.c.DeepCopy()
+		markBrought(c, req.brought)
+		_, ok = s.dryCreate(w, r, u, c)
 		return ok
 	})
 	if no != nil {
@@ -81,12 +89,9 @@ func (s *Server) previewCreate(ctx context.Context, u user, action string, body 
 		}
 	}
 	p.change("version", "", req.Version)
-	p.change("control planes", "", nodesOf(c, class, "controlPlaneMachine", strconv.Itoa(int(req.ControlPlaneReplicas))))
-	workers := strconv.Itoa(int(req.WorkerReplicas))
-	if a := req.WorkerAutoscaling; a != nil {
-		workers = fmt.Sprintf("%d to %d", a.Min, a.Max)
-	}
-	p.change("workers", "", nodesOf(c, class, "workerMachine", workers))
+	p.change("control planes", "", nodesOf(c, class, "controlPlaneMachine", strconv.Itoa(int(req.ControlPlaneReplicas)),
+		c.Spec.Topology.ControlPlane.Variables.Overrides...))
+	p.workers(c, class)
 	for _, variable := range []string{
 		provisioner.TalosVersionVariable, "controlPlaneEndpoint", settingNetwork, "storage", provisioner.StorageClassesVariable, "backups",
 	} {
@@ -110,6 +115,21 @@ func (s *Server) previewCreate(ctx context.Context, u user, action string, body 
 	}
 	p, no = p.done()
 	return p, secrets, no
+}
+
+// workers adds a row for each worker pool of a new cluster. A spec may have several.
+func (p *preview) workers(c *clusterv1.Cluster, class *clusterv1.ClusterClass) {
+	for i := range c.Spec.Topology.Workers.MachineDeployments {
+		md := &c.Spec.Topology.Workers.MachineDeployments[i]
+		row, count := "workers", strconv.Itoa(int(ptr.Deref(md.Replicas, 0)))
+		if md.Name != provisioner.DefaultPool {
+			row += " in pool " + md.Name
+		}
+		if a := autoscalingOf(md.Metadata.Annotations); a != nil {
+			count = fmt.Sprintf("%d to %d", a.Min, a.Max)
+		}
+		p.change(row, "", nodesOf(c, class, "workerMachine", count, md.Variables.Overrides...))
+	}
 }
 
 // values adds a variable of a new cluster as rows of plain values, one per setting. The network's
@@ -189,33 +209,53 @@ func (s *Server) previewSpec(ctx context.Context, u user, action string, body []
 			return nil, nil, no
 		}
 	}
-	create, err := json.Marshal(createRequestOf(plan.spec))
-	if err != nil {
-		return nil, nil, &previewRefusal{Status: http.StatusInternalServerError, Message: err.Error()}
-	}
-	p, secrets, no := s.previewCreate(ctx, u, action, create)
+	restored := plan.restored(in.WithoutSecrets)
+	create := createRequestOf(plan.spec)
+	create.brought = restored
+	p, secrets, no := s.previewRequest(ctx, u, action, &create)
 	if no != nil {
 		return nil, nil, no
 	}
-	var restored []string
 	if in.WithoutSecrets {
-		for _, sec := range plan.restore {
-			restored = append(restored, sec.Name)
-		}
 		for i := range plan.lost {
 			p.note(warnNotRestored, "Not restored: "+plan.leftOut(i))
-		}
-	} else {
-		for i := range plan.secrets {
-			restored = append(restored, plan.secrets[i].Name)
 		}
 	}
 	for _, skipped := range plan.skipped {
 		p.note(warnNotRestored, "Not restored: "+skipped)
 	}
-	// A Secret that exists is left as it is, so it is kept and not restored.
+	s.previewRestored(ctx, p, plan.spec.Namespace, restored)
+	// The spec brings the backup target's key with it, so none is asked for.
+	if slices.Contains(restored, provisioner.CredentialName(plan.spec.Name, "backup")) {
+		secrets = nil
+	}
+	if needsKey {
+		secrets = append(secrets, cardIdentity)
+	}
+	return p, secrets, nil
+}
+
+// restored names the Secrets the create brings: all of them, or without the offline key only those
+// that opened.
+func (p *specPlan) restored(withoutSecrets bool) []string {
+	var names []string
+	if withoutSecrets {
+		for _, sec := range p.restore {
+			names = append(names, sec.Name)
+		}
+		return names
+	}
+	for i := range p.secrets {
+		names = append(names, p.secrets[i].Name)
+	}
+	return names
+}
+
+// previewRestored adds the Secrets the create restores. One that exists is left as it is, so it is
+// kept and not restored.
+func (s *Server) previewRestored(ctx context.Context, p *preview, namespace string, restored []string) {
 	added := slices.DeleteFunc(slices.Clone(restored), func(name string) bool {
-		key := client.ObjectKey{Namespace: plan.spec.Namespace, Name: name}
+		key := client.ObjectKey{Namespace: namespace, Name: name}
 		exists := s.currentKube().Get(ctx, key, &corev1.Secret{}) == nil
 		if exists {
 			p.keep("Secret", name)
@@ -225,14 +265,6 @@ func (s *Server) previewSpec(ctx context.Context, u user, action string, body []
 	if len(added) > 0 {
 		p.change("restored Secrets", "", strings.Join(added, ", "))
 	}
-	// The spec brings the backup target's key with it, so none is asked for.
-	if slices.Contains(restored, provisioner.CredentialName(plan.spec.Name, "backup")) {
-		secrets = nil
-	}
-	if needsKey {
-		secrets = append(secrets, cardIdentity)
-	}
-	return p, secrets, nil
 }
 
 // refusal is why no offline key on the card would restore every Secret, or nil where one may.
@@ -295,16 +327,23 @@ func createdBySpec(body []byte) []byte {
 	if err != nil {
 		return body
 	}
-	create, err := json.Marshal(createRequestOf(c))
-	if err != nil {
+	// The preview's rows count the workers of each pool of the file.
+	create := createRequestOf(c)
+	raw, err := json.Marshal(create)
+	var fields map[string]any
+	if err != nil || json.Unmarshal(raw, &fields) != nil {
 		return body
 	}
-	return create
+	delete(fields, "workerReplicas")
+	if raw, err = json.Marshal(fields); err != nil {
+		return body
+	}
+	return raw
 }
 
 // nodesOf is how many machines of which size.
-func nodesOf(c *clusterv1.Cluster, class *clusterv1.ClusterClass, variable, count string) string {
-	m, err := provisioner.MachineOf(c, class, variable)
+func nodesOf(c *clusterv1.Cluster, class *clusterv1.ClusterClass, variable, count string, overrides ...clusterv1.ClusterVariable) string {
+	m, err := provisioner.MachineOf(c, class, variable, overrides...)
 	if err != nil {
 		// A class without this size leaves it to its templates.
 		return count

@@ -1138,6 +1138,13 @@ type plannedCluster struct {
 	fresh bool
 }
 
+// markBrought has a dry run count the Secrets a spec's file holds as there.
+func markBrought(c *clusterv1.Cluster, names []string) {
+	if len(names) > 0 {
+		metav1.SetMetaDataAnnotation(&c.ObjectMeta, provisioner.BroughtSecretsAnnotation, strings.Join(names, ","))
+	}
+}
+
 // prepareCreate runs the checks of a create request and builds its cluster.
 func (s *Server) prepareCreate(w http.ResponseWriter, r *http.Request, u user, req *createRequest) (plannedCluster, bool) {
 	var none plannedCluster
@@ -1207,9 +1214,7 @@ func (s *Server) create(w http.ResponseWriter, r *http.Request, u user, req *cre
 		return
 	}
 	if dryRun {
-		if len(req.brought) > 0 {
-			metav1.SetMetaDataAnnotation(&c.ObjectMeta, provisioner.BroughtSecretsAnnotation, strings.Join(req.brought, ","))
-		}
+		markBrought(c, req.brought)
 		s.checkCreate(w, r, u, c)
 		return
 	}
