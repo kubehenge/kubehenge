@@ -1746,11 +1746,7 @@ func (s *Server) changeCluster(w http.ResponseWriter, r *http.Request, u user) {
 		return
 	}
 	c, access := ch.c, ch.access
-	attrs := []any{"user", u.ticket.Username, "cluster", c.Namespace + "/" + c.Name, "settings", strings.Join(settings, ", ")}
-	if len(values) > 0 {
-		attrs = append(attrs, "changes", values[:min(len(values), shownChanges)])
-	}
-	s.Log.InfoContext(r.Context(), "changed cluster", attrs...)
+	s.Log.InfoContext(r.Context(), "changed cluster", "user", u.ticket.Username, "cluster", c.Namespace+"/"+c.Name, "settings", strings.Join(settings, ", "), "changes", values[:min(len(values), shownChanges)])
 	writeJSON(w, http.StatusOK, writtenCluster{s.view(c, access.path, access.held, u.namespaces), *warned})
 }
 
