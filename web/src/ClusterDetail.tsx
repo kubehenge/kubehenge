@@ -35,6 +35,7 @@ import { poolLabel } from "./pool-machine";
 import { Pools } from "./Pools";
 import { QuorumLost, RecoveryState, RollStalled } from "./Recovery";
 import { Countdown } from "./request-card";
+import { delayedWords } from "./request-words";
 import { Link, navigate, useQuery } from "./router";
 import { RunsProgress } from "./RunPage";
 import { useListedRun } from "./Runs";
@@ -415,7 +416,8 @@ function DeletionNote({ cluster: c }: { cluster: Cluster }): JSX.Element | null 
   }
   return (
     <p className="warning">
-      <Countdown at={q.runsAt} /> <Link to={`/approvals/${encodeURIComponent(q.id)}`}>Cancel deletion</Link>
+      <Countdown at={q.runsAt} words={delayedWords(q)[2]} />{" "}
+      <Link to={`/approvals/${encodeURIComponent(q.id)}`}>{delayedWords(q)[1]}</Link>
     </p>
   );
 }

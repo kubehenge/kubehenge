@@ -26,6 +26,7 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/notify"
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
 	"github.com/kubehenge/kubehenge/pkg/release"
+	"github.com/kubehenge/kubehenge/pkg/templates"
 )
 
 var errUpgrading = errors.New("Kubehenge is upgrading") //nolint:staticcheck // the product's name opens it
@@ -802,6 +803,9 @@ func (s *Server) previewChangeCluster(ctx context.Context, u user, key client.Ob
 	if action != "pause_or_resume_cluster" {
 		plan := planned(ch, provisioner.VariableReach(class))
 		p.machineEffect(ch, plan)
+		if dist, _ := distribution(ch.before.Spec.Topology.ClassRef.Name); action == assist.ActionUpgrade && dist == string(templates.Talos) {
+			p.Effect, p.Replaced = "", 0
+		}
 		for _, warning := range planWarnings(ch.c, plan) {
 			p.note(warnPlan, warning)
 		}
@@ -838,10 +842,18 @@ func actionTitle(name string) string {
 	return name
 }
 
+// requestTitle names what a request does, which for a way back is not the action's own title.
+func requestTitle(q *assist.Request) string {
+	if r, ok := assist.ReverseOf(q.Action, q.Preview); ok {
+		return r.Button
+	}
+	return actionTitle(q.Action)
+}
+
 func (s *Server) viewRequest(q *assist.Request) requestView {
 	shown := *q
 	s.outcomeOf(&shown)
-	v := requestView{Request: shown, Title: actionTitle(q.Action)}
+	v := requestView{Request: shown, Title: requestTitle(q)}
 	if rep, err := replayOfRequest(q); err == nil {
 		if rep.Route == routeCreateFromSpec {
 			rep.Body = createdBySpec(rep.Body)
@@ -1155,7 +1167,7 @@ func (s *Server) tell(q *assist.Request, title string) {
 func (s *Server) requestNotice(q *assist.Request, title string) notify.Notice {
 	notice := notify.Notice{
 		Key: "request/" + q.ID, Severity: notify.Warning, Title: title,
-		Text: q.Assistant + ": " + actionTitle(q.Action), Link: s.notifyLink(approvalsPage + "/" + q.ID), At: s.now(),
+		Text: q.Assistant + ": " + requestTitle(q), Link: s.notifyLink(approvalsPage + "/" + q.ID), At: s.now(),
 	}
 	if len(q.Clusters) > 0 {
 		notice.Cluster = q.Clusters[0]

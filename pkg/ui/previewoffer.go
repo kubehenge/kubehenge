@@ -557,6 +557,7 @@ func (s *Server) managementChange(p *preview, rep *assist.Replay, req *managemen
 	case "POST /api/setup/remove":
 		secrets = s.entered()
 		p.lose(kindPart, "management cluster VMs")
+		p.lose(kindPart, "templates, pools, users and roles")
 		if req.RemoveBackups {
 			p.lose(kindPart, "management cluster backups")
 		} else {
