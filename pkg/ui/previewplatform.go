@@ -193,20 +193,28 @@ func (s *Server) noteProxyRoll(ctx context.Context, p *preview, was, is *applian
 	}
 	old, next := login(was), login(is)
 	kube := s.currentKube()
-	// A user with no saved password gets the first one on the card, after this preview.
-	if kube == nil || old.URL == next.URL && old.User == next.User && old.Password == next.Password && (next.User == "" || next.Password != "") {
+	same := old.URL == next.URL && old.User == next.User && old.Password == next.Password
+	// A user with no saved password may get the first one on the card, after this preview.
+	first := same && next.User != "" && next.Password == ""
+	if kube == nil || same && !first {
 		return nil
 	}
 	var list clusterv1.ClusterList
 	if err := kube.List(ctx, &list); err != nil {
 		return s.failed(ctx, err)
 	}
-	switch n := provisioner.ProxyInheritors(list.Items, s.ClassNamespace); n {
-	case 0:
-	case 1:
-		p.note(warnRolls, "Replaces nodes of 1 cluster")
-	default:
-		p.note(warnRolls, fmt.Sprintf("Replaces nodes of %d clusters", n))
+	n := provisioner.ProxyInheritors(list.Items, s.ClassNamespace)
+	if n == 0 {
+		return nil
+	}
+	clusters := "1 cluster"
+	if n > 1 {
+		clusters = fmt.Sprintf("%d clusters", n)
+	}
+	if first {
+		p.note(warnRolls, "A proxy password entered on approval replaces nodes of "+clusters)
+	} else {
+		p.note(warnRolls, "Replaces nodes of "+clusters)
 	}
 	return nil
 }

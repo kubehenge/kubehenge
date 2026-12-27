@@ -1,3 +1,3 @@
 ### Fixed
 
-- The approval card says clusters replace their nodes when the proxy's first password is typed on the card.
+- The approval card says how many clusters replace their nodes if the proxy's first password is entered on it.
