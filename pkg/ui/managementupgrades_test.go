@@ -403,6 +403,25 @@ func TestReplacingTheUpgradeToken(t *testing.T) {
 	}
 }
 
+// A token that may be another appliance's is left, and the answer names it.
+func TestReplacingTheUpgradeTokenNamesTheOneLeft(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	withUpgrades(t, h)
+	onContainer(h, 150)
+	a := withManagementCluster(t, h)
+	applyAs(t, a, h.server)
+	h.server.ApplianceMACs = nil
+	b := h.browser()
+	b.signIn("admin@pve")
+	h.accounts.upgraderTokens = []string{"apply-150"}
+	rec := b.do("POST", "/api/appliance/upgrades/management/token", "")
+	expect(t, rec, http.StatusOK)
+	if !strings.Contains(rec.Body.String(), `"left":"`+upgraderUser+`!apply-150"`) || len(h.accounts.deletedUpgraderTokens) != 0 {
+		t.Fatalf("answered %s, deleted %v", rec.Body, h.accounts.deletedUpgraderTokens)
+	}
+}
+
 // An apply or upgrade may use the old token, so a replacement waits until it has ended, and the
 // view says why.
 func TestReplacingTheUpgradeTokenWaitsForARun(t *testing.T) {

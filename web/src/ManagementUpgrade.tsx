@@ -117,6 +117,7 @@ export function AutomaticManagement({
   const [passphrase, setPassphrase] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
+  const [left, setLeft] = useState<string>();
   const ask = useStatePassphrase();
   if (!m.possible && !m.on) {
     return null;
@@ -124,9 +125,10 @@ export function AutomaticManagement({
   const change = async (on: boolean | "token"): Promise<void> => {
     setBusy(true);
     setError(undefined);
+    setLeft(undefined);
     try {
       if (on === "token") {
-        await api.replaceUpgradeToken();
+        setLeft((await api.replaceUpgradeToken()).left);
       } else {
         await (on ? api.automaticManagement(passphrase) : api.stopAutomaticManagement());
       }
@@ -171,6 +173,7 @@ export function AutomaticManagement({
         )}
       </Field>
       <ManagementNotes management={m} />
+      {left !== undefined && <p className="muted">Old token {left} is left. Delete it in Proxmox VE.</p>}
       {asking && (
         <Field label="State passphrase" hint={`At least ${minPassphrase} characters`}>
           {(id) => (

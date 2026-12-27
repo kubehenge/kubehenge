@@ -1,7 +1,9 @@
 package ui
 
 import (
+	"context"
 	"encoding/json"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -251,6 +253,7 @@ func TestManagementUpgradeThatNeedsAnAdministratorStartsWithTheirSession(t *test
 	}
 
 	controlPlane(t, h.kube, "")
+	h.clock = h.clock.Add(time.Minute)
 	expect(t, admin.do("GET", "/api/setup", ""), 200)
 	if j := followed(t, a, stopped.Started); j.State != "succeeded" || j.Automatic || j.User != "admin@pve" || a.SessionStarts("0.2.0") != 1 {
 		t.Fatalf("the session's run: %+v", j)
@@ -272,10 +275,10 @@ func TestASessionsRunCutOffByARestartStartsAgain(t *testing.T) {
 	b := h.browser()
 	b.signIn("admin@pve")
 	for starts, again := range map[int]bool{sessionRestarts + 1: false, sessionRestarts: true} {
-		if err := a.RecordSessionStarts("0.2.0", starts); err != nil {
+		if err := a.RecordSessionStarts("0.2.0", starts, time.Time{}); err != nil {
 			t.Fatal(err)
 		}
-		cut := []byte(`{"kind":"apply","user":"admin@pve","state":"running"}`)
+		cut := []byte(`{"kind":"apply","user":"admin@pve","state":"running","started":"2026-10-13T09:00:00Z"}`)
 		if err := os.WriteFile(filepath.Join(a.Dir, "management", "last-apply.json"), cut, 0o600); err != nil {
 			t.Fatal(err)
 		}
@@ -287,4 +290,86 @@ func TestASessionsRunCutOffByARestartStartsAgain(t *testing.T) {
 		}
 	}
 	jobEnded(t, a)
+}
+
+// stoppedForAnAdministrator is an automatic run that stopped for want of an administrator.
+func stoppedForAnAdministrator(t *testing.T, h *harness) *appliance.Appliance {
+	t.Helper()
+	withUpgrades(t, h)
+	a := withManagementCluster(t, h)
+	released(t, a)
+	plan := `{"resource_changes":[{"address":"module.management.proxmox_acl.ha[0]","type":"proxmox_acl","change":{"actions":["create"]}}]}`
+	if err := os.WriteFile(filepath.Join(a.Dir, "plan.json"), []byte(plan), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.KeepUnattended(appliance.Unattended{Passphrase: statePassphrase, Token: upgraderUser + "!apply=5ec2e7", By: "admin@pve", Narrow: true}); err != nil {
+		t.Fatal(err)
+	}
+	h.server.applyDueManagement()
+	if j := jobEnded(t, a); j.Error != appliance.ErrNeedsAdministrator.Error() {
+		t.Fatalf("the automatic run: %+v", j)
+	}
+	controlPlane(t, h.kube, "")
+	h.clock = time.Now()
+	return a
+}
+
+// A session's run cut off, with a later automatic run in its place before anyone signs in, starts
+// with the next session all the same.
+func TestAnAutomaticRunDoesNotUseUpASessionsCutOffStart(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	a := stoppedForAnAdministrator(t, h)
+	if err := a.RecordSessionStarts("0.2.0", 1, time.Time{}); err != nil {
+		t.Fatal(err)
+	}
+	stopped := a.Current()
+	b := h.browser()
+	b.signIn("admin@pve")
+	expect(t, b.do("GET", "/api/setup", ""), 200)
+	if j := followed(t, a, stopped.Started); j.Automatic || a.SessionStarts("0.2.0") != 2 {
+		t.Fatalf("the session's run: %+v", j)
+	}
+}
+
+// onLog calls seen with each line logged that holds msg.
+type onLog struct {
+	slog.Handler
+	msg  string
+	seen func()
+}
+
+func (o onLog) Handle(_ context.Context, r slog.Record) error {
+	if strings.Contains(r.Message, o.msg) {
+		o.seen()
+	}
+	return nil
+}
+
+func (onLog) Enabled(context.Context, slog.Level) bool { return true }
+
+// The start is recorded only after the check of the nodes, so a restart during it loses nothing, and
+// a wait is looked at once a minute and logged once.
+func TestASessionsStartWaitsBeforeItIsRecorded(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	a := stoppedForAnAdministrator(t, h)
+	controlPlane(t, h.kube, "kubehenge-cp-1")
+	h.server.upgradeWait.Store(nil)
+	h.server.waitLogged.Store(nil)
+	var lines, recorded int
+	h.server.Log = slog.New(onLog{Handler: h.server.Log.Handler(), msg: "waits for its nodes", seen: func() {
+		lines++
+		recorded += a.SessionStarts("0.2.0")
+	}})
+	b := h.browser()
+	b.signIn("admin@pve")
+	for range 3 {
+		expect(t, b.do("GET", "/api/setup", ""), 200)
+		h.server.finishing.Wait()
+		h.clock = h.clock.Add(40 * time.Second)
+	}
+	if lines != 1 || recorded != 0 || a.SessionStarts("0.2.0") != 0 {
+		t.Fatalf("logged %d times, recorded %d during the check", lines, recorded)
+	}
 }

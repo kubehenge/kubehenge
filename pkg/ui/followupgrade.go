@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/kubehenge/kubehenge/pkg/appliance"
 )
@@ -28,9 +29,10 @@ func (s *Server) followUpgrade(r *http.Request, u user) {
 	// A session's start of a stopped run waits as the automatic run does.
 	wait := func() bool { return false }
 	if stopped {
-		wait = s.waitForManagementUpgrade
-		record = func(release string) error { return a.RecordSessionStarts(release, starts+1) }
-		forget = func() error { return a.RecordSessionStarts(a.Release, starts) }
+		before, job := a.SessionAnswered(), a.Current()
+		wait = s.sessionWaits
+		record = func(release string) error { return a.RecordSessionStarts(release, starts+1, job.Started) }
+		forget = func() error { return a.RecordSessionStarts(a.Release, starts, before) }
 		due = func() bool { return a.SessionStarts(a.Release) == starts }
 	}
 	if !stopped && (!due() || s.unattendedOn() || a.PassphraseRequired()) {
@@ -54,26 +56,39 @@ func (s *Server) followUpgrade(r *http.Request, u user) {
 			return
 		}
 	}
+	ctx := context.WithoutCancel(r.Context())
+	ready := func() bool { return !wait() && s.claimFollowing(ctx, due, record) }
+	s.finishing.Go(func() { s.startWhenReady(r, u, passphrase, ready, forget) })
+}
+
+// startWhenReady starts the upgrade unless it has to wait. A wait is not a start, so it records
+// nothing and a later request looks again.
+func (s *Server) startWhenReady(r *http.Request, u user, passphrase string, ready func() bool, forget func() error) {
+	if ready() {
+		s.startFollowing(r, u, passphrase, forget)
+	}
+}
+
+// claimFollowing records the start, unless another request did meanwhile.
+func (s *Server) claimFollowing(ctx context.Context, due func() bool, record func(string) error) bool {
 	s.followMu.Lock()
 	defer s.followMu.Unlock()
 	if !due() {
-		return
+		return false
 	}
-	if err := record(a.Release); err != nil {
-		s.Log.ErrorContext(r.Context(), "recording the management cluster's upgrade", "error", err)
-		return
+	if err := record(s.Appliance.Release); err != nil {
+		s.Log.ErrorContext(ctx, "recording the management cluster's upgrade", "error", err)
+		return false
 	}
-	s.finishing.Go(func() { s.startWhenClear(r, u, passphrase, wait, forget) })
+	return true
 }
 
-// startWhenClear starts the recorded upgrade unless it has to wait. A wait is not a start, so the
-// next request looks again.
-func (s *Server) startWhenClear(r *http.Request, u user, passphrase string, wait func() bool, forget func() error) {
-	if wait() {
-		s.undoFollowing(context.WithoutCancel(r.Context()), forget)
-		return
+// sessionWaits is waitForManagementUpgrade, but a wait under a minute old stands without another look.
+func (s *Server) sessionWaits() bool {
+	if w := s.upgradeWait.Load(); w != nil && s.now().Sub(w.at) < time.Minute {
+		return true
 	}
-	s.startFollowing(r, u, passphrase, forget)
+	return s.waitForManagementUpgrade()
 }
 
 func (s *Server) undoFollowing(ctx context.Context, forget func() error) {
@@ -89,20 +104,20 @@ const sessionRestarts = 2
 
 // sessionStartDue tells whether this release's automatic run waits for a session, and how often one
 // started it already: it stopped because it changes what only an administrator may, or the
-// session's run was cut off.
+// session's run was cut off. A job a session's start answered already is not answered again.
 func (s *Server) sessionStartDue() (int, bool) {
 	a := s.Appliance
 	if a.Followed() != a.Release || !s.unattendedOn() {
 		return 0, false
 	}
 	j, starts := a.Current(), a.SessionStarts(a.Release)
-	switch {
-	case j == nil:
+	if j == nil || starts > sessionRestarts || starts > 0 && j.Started.Equal(a.SessionAnswered()) {
 		return starts, false
-	case starts == 0:
-		return starts, j.Automatic && j.State == appliance.StateFailed && j.Error == appliance.ErrNeedsAdministrator.Error()
 	}
-	return starts, starts <= sessionRestarts && !j.Automatic && j.CutOff()
+	if j.Automatic {
+		return starts, j.State == appliance.StateFailed && j.Error == appliance.ErrNeedsAdministrator.Error()
+	}
+	return starts, starts > 0 && j.CutOff()
 }
 
 // startFollowing posts the saved settings to the Upgrade button's handler. A refusal because the

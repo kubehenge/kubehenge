@@ -817,7 +817,7 @@ and checked first, and the old one is deleted only once the new one is kept.`,
 				const path = "/api/appliance/upgrades/management"
 				switch {
 				case newToken:
-					return callThenSay(ctx, cmd, s, http.MethodPost, path+"/token", nil, "New token. The old one is deleted")
+					return newUpgradeToken(ctx, cmd, s, path+"/token")
 				case off:
 					return callThenSay(ctx, cmd, s, http.MethodDelete, path, nil, "Off. The appliance keeps nothing to apply the management cluster with")
 				}
@@ -835,6 +835,19 @@ and checked first, and the old one is deleted only once the new one is kept.`,
 	f.BoolVar(&newToken, "new-token", false, "replace their API token")
 	f.StringVar(&passphraseFile, "passphrase-file", "", passphraseFileUsage)
 	return cmd
+}
+
+func newUpgradeToken(ctx context.Context, cmd *cobra.Command, s *applianceSession, path string) error {
+	var answer struct {
+		Left string `json:"left"`
+	}
+	if _, err := s.call(ctx, http.MethodPost, path, nil, &answer); err != nil {
+		return err
+	}
+	if answer.Left != "" {
+		return say(cmd, "New token. The old token "+answer.Left+" is left. Delete it in Proxmox VE")
+	}
+	return say(cmd, "New token. The old one is deleted")
 }
 
 func callThenSay(ctx context.Context, cmd *cobra.Command, s *applianceSession, method, path string, body any, done string) error {

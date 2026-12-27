@@ -154,6 +154,8 @@ type managementAutomatic struct {
 	ImageStorage string `json:"imageStorage,omitempty"`
 	// TokenBlocked says why the token cannot be replaced now, while an apply or upgrade may use it.
 	TokenBlocked string `json:"tokenBlocked,omitempty"`
+	// Left names the token a renewal left in Proxmox VE, which may be another appliance's.
+	Left string `json:"left,omitempty"`
 }
 
 func (s *Server) managementAutomatic(ctx context.Context) *managementAutomatic {
@@ -474,14 +476,22 @@ func (s *Server) replaceUnattendedToken(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 	s.Log.InfoContext(r.Context(), "automatic upgrades of the management cluster have a new token", "user", u.ticket.Username, "proxmoxUser", upgraderUser)
-	if own.has(oldName) {
-		if err := s.Accounts.DeleteToken(r.Context(), u.ticket, user, oldName); err != nil {
-			s.Log.ErrorContext(r.Context(), "deleting the automatic upgrades' old token", "error", err)
-			writeError(w, http.StatusBadGateway, "automatic upgrades use the new token. The old token "+oldName+" of "+user+" is left. Delete it in Proxmox VE: "+err.Error())
-			return
-		}
+	s.answerReplaced(w, r, u.ticket, own, user, oldName)
+}
+
+// answerReplaced deletes the replaced token where it is this appliance's, and names it where not.
+func (s *Server) answerReplaced(w http.ResponseWriter, r *http.Request, t *pve.Ticket, own ownTokenNames, user, old string) {
+	left := ""
+	if !own.has(old) {
+		left = user + "!" + old
+	} else if err := s.Accounts.DeleteToken(r.Context(), t, user, old); err != nil {
+		s.Log.ErrorContext(r.Context(), "deleting the automatic upgrades' old token", "error", err)
+		writeError(w, http.StatusBadGateway, "automatic upgrades use the new token. The old token "+old+" of "+user+" is left. Delete it in Proxmox VE: "+err.Error())
+		return
 	}
-	writeJSON(w, http.StatusOK, s.managementAutomatic(r.Context()))
+	v := s.managementAutomatic(r.Context())
+	v.Left = left
+	writeJSON(w, http.StatusOK, v)
 }
 
 // forgetUnattended switches automatic upgrades of the management cluster off for good: the choice
@@ -672,19 +682,24 @@ func (s *Server) managementNodesWait() string {
 	if len(down) == 0 {
 		return ""
 	}
-	s.Log.Warn("automatic management-cluster upgrade waits for its nodes", "nodes", down)
 	verb := " does not."
 	if len(down) > 1 {
 		verb = " do not."
 	}
-	return "Waits until every management node answers: " + strings.Join(down, ", ") + verb
+	wait := "Waits until every management node answers: " + strings.Join(down, ", ") + verb
+	if s.newWait(wait) {
+		s.Log.Warn("automatic management-cluster upgrade waits for its nodes", "nodes", down)
+	}
+	return wait
 }
 
 // waitForManagementUpgrade records and tells whether busy clusters or the management nodes hold the
 // automatic upgrade back. A wait is not a try: the release stays due and the next minute looks again.
 func (s *Server) waitForManagementUpgrade() bool {
 	if busy := s.busyClusters(context.Background()); len(busy) > 0 {
-		s.Log.Info("automatic management-cluster upgrade waits for busy clusters", "clusters", strings.Join(busy, ", "))
+		if names := strings.Join(busy, ", "); s.newWait("busy: " + names) {
+			s.Log.Info("automatic management-cluster upgrade waits for busy clusters", "clusters", names)
+		}
 		s.upgradeWait.Store(&upgradeWait{clusters: busy, at: s.now()})
 		return true
 	}
@@ -692,7 +707,14 @@ func (s *Server) waitForManagementUpgrade() bool {
 		s.upgradeWait.Store(&upgradeWait{nodes: wait, at: s.now()})
 		return true
 	}
+	s.waitLogged.Store(nil)
 	return false
+}
+
+// newWait tells whether the upgrade waits for another reason than the one logged last.
+func (s *Server) newWait(reason string) bool {
+	last := s.waitLogged.Swap(&reason)
+	return last == nil || *last != reason
 }
 
 // applyDueManagement starts an automatic apply of the management cluster when it is due: switched

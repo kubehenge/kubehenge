@@ -63,18 +63,32 @@ func (a *Appliance) sessionFollowedPath() string {
 // SessionStarts is how often a session started the upgrade to release, whose automatic run needed
 // an administrator.
 func (a *Appliance) SessionStarts(release string) int {
-	raw, _ := os.ReadFile(a.sessionFollowedPath())
-	of, count, _ := strings.Cut(string(raw), " ")
+	of, n, _ := a.sessionFollowed()
 	if of != release {
 		return 0
 	}
-	n, _ := strconv.Atoi(count)
 	return n
 }
 
-// RecordSessionStarts records that sessions started the upgrade to release n times.
-func (a *Appliance) RecordSessionStarts(release string, n int) error {
-	return WriteFileAtomic(a.sessionFollowedPath(), []byte(release+" "+strconv.Itoa(n)))
+// SessionAnswered is when the job began that the last of those starts answered.
+func (a *Appliance) SessionAnswered() time.Time {
+	_, _, answered := a.sessionFollowed()
+	return answered
+}
+
+func (a *Appliance) sessionFollowed() (string, int, time.Time) {
+	raw, _ := os.ReadFile(a.sessionFollowedPath())
+	of, rest, _ := strings.Cut(string(raw), " ")
+	count, stamp, _ := strings.Cut(rest, " ")
+	n, _ := strconv.Atoi(count)
+	answered, _ := time.Parse(time.RFC3339Nano, stamp)
+	return of, n, answered
+}
+
+// RecordSessionStarts records that sessions started the upgrade to release n times, the last time in
+// answer to the job begun at answered.
+func (a *Appliance) RecordSessionStarts(release string, n int, answered time.Time) error {
+	return WriteFileAtomic(a.sessionFollowedPath(), []byte(release+" "+strconv.Itoa(n)+" "+answered.Format(time.RFC3339Nano)))
 }
 
 // LastApplied returns what the last successful apply ran, or nil before any.

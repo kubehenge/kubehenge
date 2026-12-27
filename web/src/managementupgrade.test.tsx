@@ -298,7 +298,7 @@ describe("automatic upgrades of the management cluster", () => {
     const routes: Record<string, Route> = {
       "GET /api/appliance/upgrades": upgrades(on, "patch"),
       [replace]: () => {
-        routes[replace] = { body: on };
+        routes[replace] = { body: { ...on, left: "kubehenge-upgrader@pve!apply" } };
         return { status: 502, body: { error: "the new API token does not sign in" } };
       },
     };
@@ -312,6 +312,7 @@ describe("automatic upgrades of the management cluster", () => {
       expect(calls.filter((c) => c.key === "POST /api/appliance/upgrades/management/token")).toHaveLength(2),
     );
     await waitFor(() => expect(screen.queryByText(/does not sign in/u)).not.toBeInTheDocument());
+    await expect(screen.findByText(/kubehenge-upgrader@pve!apply is left/u)).resolves.toBeInTheDocument();
   });
 
   it("keep their token while a run may use it, and say why", async () => {
