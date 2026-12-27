@@ -1212,7 +1212,7 @@ The management cluster's API server audits with the workload clusters' policy (`
 
 ### AI assistants
 
-The interface serves AI assistants over MCP at `/mcp`, on its own listener. [assistants.md](assistants.md) is the user's guide.
+The interface serves AI assistants over MCP at `/mcp`, on the same listener as its pages. [assistants.md](assistants.md) is the user's guide.
 
 - **Endpoint.** Stateless Streamable HTTP. It checks `Host` and `Origin` against the appliance's names. A tool is a fixed method, path and body, served in process by the handlers the interface uses.
 - **Grants.** A key or a browser sign-in points at one grant: the person, a Proxmox VE API token of theirs, the switches and an optional end date. Neither works anywhere but `/mcp`. Browser sign-in is a small OAuth 2.1 server in the interface, offered under an `https` public address with no path.
