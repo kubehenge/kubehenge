@@ -7,6 +7,7 @@ import (
 	"errors"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -86,6 +87,17 @@ type Request struct {
 	Stopped string `json:"stopped,omitempty"`
 	// Held is why a request that is still open has not run.
 	Held string `json:"held,omitempty"`
+}
+
+// Standing is where the request stands, in the words the interface's pages use.
+func (r *Request) Standing() string {
+	switch {
+	case r.Loses && r.State == Refused:
+		return string(Cancelled)
+	case r.Loses && r.State == Done && r.By == "":
+		return "ran after " + strconv.Itoa(int(LossDelay.Minutes())) + " minutes, not cancelled"
+	}
+	return string(r.State)
 }
 
 // Open tells whether the request may still change.

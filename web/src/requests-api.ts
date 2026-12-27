@@ -72,6 +72,8 @@ export interface AssistantRequest {
   finished?: string;
   /** Why an open request has not run. */
   held?: string;
+  /** Whether it loses something and so runs on its own at runsAt. */
+  loses?: boolean;
   /** When a delayed request runs. */
   runsAt?: string;
   by?: string;

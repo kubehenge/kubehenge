@@ -7,12 +7,15 @@ import { clusterPath, type View } from "./cluster-paths";
 import { upgradePolicy } from "./ClusterUpgrades";
 import { keptCache } from "./kept-state";
 import { useClusterChanges } from "./live";
-import { listRequests, toDecide, type AssistantRequest } from "./requests-api";
+import { useSend } from "./proof";
+import { delayedWords } from "./request-words";
+import { listRequests, refuseRequest, toDecide, type AssistantRequest } from "./requests-api";
 import { lostSecrets, lostText } from "./RestoreSecrets";
 import { Link, navigate } from "./router";
 import { hasKeptPlan } from "./staging-context";
 import type { Attention, Cluster, FleetHealth, Replicas, RunInfo } from "./types";
 import {
+  ErrorBox,
   ReadError,
   age,
   scheduleTime,
@@ -876,5 +879,65 @@ export function ApprovalsLink({ path }: { path: string }): JSX.Element {
         </>
       )}
     </Link>
+  );
+}
+
+const tick = 1000;
+const minute = 60;
+
+/** Countdown is how long a delayed change can still be cancelled. */
+export function Countdown({ at, words }: { at: string; words: string }): JSX.Element {
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const t = window.setInterval(() => setNow(Date.now()), tick);
+    return () => window.clearInterval(t);
+  }, []);
+  const left = Date.parse(at) - now;
+  const seconds = Math.floor(left / tick);
+  const clock = `${Math.floor(seconds / minute)}:${String(seconds % minute).padStart(2, "0")}`;
+  return <span>{left > 0 ? `${words} ${clock} unless you cancel` : "Due now"}</span>;
+}
+
+/**
+ * PendingDeletions is each assistant's deletion that is counting down, of one cluster or of all, with
+ * the button that cancels it. Naming the cluster is for a page that shows several.
+ */
+export function PendingDeletions({ cluster, named = false }: { cluster?: string; named?: boolean }): JSX.Element {
+  const fleet = useFleet();
+  const label = useClusterLabel();
+  const { busy, error, send } = useSend();
+  const [said, setSaid] = useState<string>();
+  const nameOf = (ref: string): string => {
+    const [namespace = "", name = ""] = ref.split("/");
+    return label({ namespace, name });
+  };
+  const counting = (fleet?.requests ?? []).filter(
+    (q) =>
+      q.state === "delayed" &&
+      q.action === "delete_cluster" &&
+      (cluster === undefined || q.clusters?.includes(cluster) === true),
+  );
+  const namesOf = (q: AssistantRequest): string => (q.clusters ?? []).map((ref) => nameOf(ref)).join(", ");
+  const cancel = (q: AssistantRequest): void => {
+    void send(async () => {
+      const after = await refuseRequest(q.id, { confirm: "", note: "" });
+      setSaid(named ? `Deletion of ${namesOf(q)} cancelled` : "Deletion cancelled");
+      fleet?.showRequest(after);
+      void fleet?.requestsRead.reload();
+    });
+  };
+  return (
+    <>
+      {counting.map((q) => (
+        <div key={q.id} className="warning">
+          <Countdown at={q.runsAt ?? ""} words={named ? `${namesOf(q)} will be deleted in` : delayedWords(q)[2]} />{" "}
+          <button type="button" disabled={busy} onClick={() => cancel(q)}>
+            {delayedWords(q)[1]}
+          </button>
+        </div>
+      ))}
+      {said !== undefined && <output className="muted">{said}</output>}
+      <ErrorBox message={error} />
+    </>
   );
 }

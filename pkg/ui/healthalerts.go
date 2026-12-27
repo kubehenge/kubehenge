@@ -157,6 +157,11 @@ func alertTitle(name string) string {
 
 // camelWords reads a camelCase or CamelCase name as lower-case words.
 func camelWords(name string) string {
+	for _, unit := range []string{"GiB", "MiB"} {
+		if base, ok := strings.CutSuffix(name, unit); ok && base != "" {
+			return camelWords(base) + " in " + unit
+		}
+	}
 	var words []string
 	start := 0
 	for i := 1; i < len(name); i++ {

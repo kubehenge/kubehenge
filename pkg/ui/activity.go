@@ -13,6 +13,8 @@ import (
 	"slices"
 	"sync"
 	"time"
+
+	"github.com/kubehenge/kubehenge/pkg/assist"
 )
 
 const (
@@ -40,6 +42,8 @@ type activityEntry struct {
 	User    string    `json:"user"`
 	What    string    `json:"what"`
 	Cluster string    `json:"cluster,omitempty"`
+	// Assistant is which of the user's assistants did it.
+	Assistant string `json:"assistant,omitempty"`
 	// Failed is set when the action ended in an error.
 	Failed bool `json:"failed,omitempty"`
 	// Details are the line's other attributes, as text.
@@ -64,6 +68,22 @@ type changedValuesKey struct{}
 // withChangedValues hands the activity log a change's values beside the line, not in it.
 func withChangedValues(ctx context.Context, v changedValuesOf) context.Context {
 	return context.WithValue(ctx, changedValuesKey{}, v)
+}
+
+// askedKey carries the assistant's request that a line is logged for.
+type askedKey struct{}
+
+// askedBy names the assistant on the line. On another person's line it stands among the details.
+func (e *activityEntry) askedBy(q *assist.Request) {
+	delete(e.Details, "assistant")
+	if q.Person == e.User {
+		e.Assistant = q.Assistant
+		return
+	}
+	if e.Details == nil {
+		e.Details = map[string]string{}
+	}
+	e.Details["assistant"], e.Details["person"] = q.Assistant, q.Person
 }
 
 // changeMutex is a mutex whose Unlock tells whoever waits on next that the state it guards may have
@@ -261,6 +281,9 @@ func (h activityHandler) Handle(ctx context.Context, rec slog.Record) error { //
 		if v, ok := ctx.Value(changedValuesKey{}).(changedValuesOf); ok {
 			e.Named, e.Details[detailSettings] = e.Details[detailSettings], v.line
 			e.Changes, e.More = v.changes, v.more
+		}
+		if q, ok := ctx.Value(askedKey{}).(*assist.Request); ok {
+			e.askedBy(q)
 		}
 		if err := h.log.add(e); err != nil && h.Handler.Enabled(ctx, slog.LevelError) {
 			_ = h.Handler.Handle(ctx, slog.NewRecord(time.Now(), slog.LevelError, "keeping the activity log: "+err.Error(), 0))

@@ -720,7 +720,11 @@ func (s *Server) setAssistantPolicy(w http.ResponseWriter, r *http.Request, u us
 		s.assistantError(w, r, err)
 		return
 	}
-	s.Log.InfoContext(r.Context(), "assistant policy changed", "user", u.ticket.Username, "forbidAllowed", req.ForbidAllowed)
+	must := "off"
+	if req.ForbidAllowed {
+		must = "on"
+	}
+	s.Log.InfoContext(r.Context(), "assistant policy changed", "user", u.ticket.Username, "assistants must ask first", must)
 	w.WriteHeader(http.StatusNoContent)
 }
 

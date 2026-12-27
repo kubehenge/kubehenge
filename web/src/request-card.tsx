@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useId, useRef, useState, type JSX, type RefObject } from "react";
 
 import { consequenceOf } from "./consequences";
-import { useFleet } from "./fleet";
+import { Countdown, useFleet } from "./fleet";
 import { useSend } from "./proof";
 import { backedUp, offersBackUp, RequestDecision, Waits } from "./request-decision";
 import { ClusterLinks, previews, RequestInput, RequestPreview } from "./request-preview";
@@ -25,22 +25,6 @@ const deciders: Partial<Record<RequestState, string>> = {
   withdrawn: "Withdrawn by",
   cancelled: "Cancelled by",
 };
-
-const tick = 1000;
-const minute = 60;
-
-/** Countdown is how long a delayed change can still be cancelled. */
-export function Countdown({ at, words }: { at: string; words: string }): JSX.Element {
-  const [now, setNow] = useState(Date.now);
-  useEffect(() => {
-    const t = window.setInterval(() => setNow(Date.now()), tick);
-    return () => window.clearInterval(t);
-  }, []);
-  const left = Date.parse(at) - now;
-  const seconds = Math.floor(left / tick);
-  const clock = `${Math.floor(seconds / minute)}:${String(seconds % minute).padStart(2, "0")}`;
-  return <span>{left > 0 ? `${words} ${clock}` : "Due now"}</span>;
-}
 
 /** useFollow waits on a running request until it ends. */
 function useFollow(id: string, acting: boolean, show: ((q: AssistantRequest) => void) | undefined): void {
@@ -167,7 +151,8 @@ function Held({ q }: { q: AssistantRequest }): JSX.Element | null {
 // "Refused" then "Refused by" would say it twice, so the status says both at once.
 function Standing({ q }: { q: AssistantRequest }): JSX.Element {
   const { state, text } = standingOf(q);
-  const by = filled(q.by) ? `${deciders[q.state] ?? "Approved by"} ${q.by}` : undefined;
+  const decider = q.loses === true && q.state === "refused" ? deciders.cancelled : deciders[q.state];
+  const by = filled(q.by) ? `${decider ?? "Approved by"} ${q.by}` : undefined;
   const once = by?.startsWith(text) === true;
   return (
     <output>
@@ -240,7 +225,7 @@ export function RequestCard({ q, linked }: { q: AssistantRequest; linked: boolea
         </>
       )}
       {q.state === "delayed" && q.runsAt !== undefined && (
-        <p>
+        <p className="warning">
           <Countdown at={q.runsAt} words={delayedWords(q)[2]} />
         </p>
       )}
