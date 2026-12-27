@@ -572,13 +572,19 @@ func (v *view) httpMethod() string {
 	return v.method
 }
 
+// chosen is the view a call asks for and the address it reads.
+func chosen(views []view, args arguments) (*view, string, error) {
+	v, err := choose(views, args)
+	if err != nil {
+		return nil, "", err
+	}
+	path, err := v.target(args)
+	return v, path, err
+}
+
 func (s *server) read(a *assist.Action, views []view) call {
 	return func(ctx context.Context, g *assist.Grant, args arguments) *sdk.CallToolResult {
-		v, err := choose(views, args)
-		if err != nil {
-			return failed(codeBadInput, err.Error(), nextInput)
-		}
-		path, err := v.target(args)
+		v, path, err := chosen(views, args)
 		if err != nil {
 			return failed(codeBadInput, err.Error(), nextInput)
 		}
