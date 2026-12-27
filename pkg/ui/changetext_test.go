@@ -77,7 +77,7 @@ func TestChangeTextKeepsFreeTextApartWithoutSecrets(t *testing.T) {
 	text, got := changeText(&changed{
 		before: with(`{"files":[{"path":"/etc/a","content":"a"}]}`),
 		c: with(`{"files":[{"path":"/etc/a","content":"` + long + `"},{"path":"/etc/kubeconfig","content":"client-key-data: c2VjcmV0a2V5"},
-			{"path":"/etc/hosts.toml","content":"Authorization = \"Basic c2VjcmV0\""}],
+			{"path":"/etc/hosts.toml","content":"Authorization: Basic c2VjcmV0"}],
 			"commands":[{"run":"curl -u ` + `admin:s3cret https://a.example.org"}],"apiServerArgs":[{"name":"x-token","value":"abc123"}]}`),
 	}, "nodeCustomisation")
 	for _, leak := range []string{"curl", "Basic", "client-key", "xxx", "s3cret", "abc123", "c2VjcmV0"} {

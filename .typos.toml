@@ -30,6 +30,8 @@ extend-ignore-re = [
   "authorization_endpoint",
   "\\[?\"authorization\"(:|\\]|,)",
   "credentialsAuthKey += \"authorization\"",
+  # The same header in the pattern that redacts it.
+  "\\(authorization\"\\?",
   # Istio's policy kind.
   "AuthorizationPolicy",
   # The kubelet's configuration field.

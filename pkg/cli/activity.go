@@ -122,9 +122,9 @@ func printChanges(cmd *cobra.Command, entries []activityEntry) error {
 			}
 		}
 		if e.More > 0 {
-			left := "settings"
-			if e.More == 1 {
-				left = "setting"
+			left := "setting"
+			if e.More > 1 {
+				left += "s"
 			}
 			if err := say(cmd, fmt.Sprintf("and %d more %s", e.More, left)); err != nil {
 				return err
