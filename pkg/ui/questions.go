@@ -86,6 +86,10 @@ func (s *Server) settle(ctx context.Context, u user, action string, a *assist.Ar
 		return nil //nolint:nilerr // the replay says what is wrong with it
 	}
 	if action == createClusterAction {
+		// A spec holds every setting of its cluster.
+		if body["spec"] != nil {
+			return nil
+		}
 		return s.settleCreate(ctx, u, a, body)
 	}
 	if action == "recover_management_cluster" && a.Step != "recover" {

@@ -14,7 +14,7 @@ check_cluster_health reads cluster namespace view
 check_upgrade reads cluster namespace version
 continue_upgrade changes answers cluster namespace reason step version
 cordon_machine changes answers cluster machine namespace reason undo
-create_cluster changes answers class controlPlaneReplicas controlPlaneTimeouts name namespace pods reason services variables version workerAutoscaling workerReplicas workerTimeouts
+create_cluster changes answers class controlPlaneReplicas controlPlaneTimeouts name namespace pods reason services spec variables version withoutSecrets workerAutoscaling workerReplicas workerTimeouts
 defragment_etcd changes answers cluster namespace reason
 delete_backup loses answers backup cluster namespace reason step
 delete_cluster loses answers cluster deleteEtcdSnapshots namespace reason

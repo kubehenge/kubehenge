@@ -1700,6 +1700,8 @@ The values in a spec are sealed, so `kubectl apply` or a GitOps sync of it does 
 - Run `kubehenge cluster restore-secrets --from <file>`. Add `--identity <identity file>` if the spec is sealed to an offline key of yours.
 - Apply the Secret again from your own copy or repository, with the same name, namespace, type and values.
 
+An [AI assistant](assistants.md) can do the same from the exported file. Its request shows the card of any new cluster, with the Secrets it restores and those it leaves out. Opening Secrets under another name takes the same rights as for you. Where only your offline key opens them, you enter its `AGE-SECRET-KEY` line on the card. The assistant never sees it.
+
 #### Recovery keys
 
 The appliance export carries the key and opens every stored Secret. Keep it like a password vault. A new appliance reads every stored spec from it.

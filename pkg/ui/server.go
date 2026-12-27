@@ -483,7 +483,7 @@ func (s *Server) applianceRoutes(mux router) {
 func (s *Server) createRoutes(mux router) {
 	mux.HandleFunc(routeCreateCluster, s.managed(s.createCluster))
 	mux.HandleFunc("POST /api/clusters/proposal", s.managed(s.proposeCluster))
-	mux.HandleFunc("POST /api/cluster-specs", s.managed(s.createFromSpec))
+	mux.HandleFunc(routeCreateFromSpec, s.managed(s.createFromSpec))
 	mux.HandleFunc("POST /api/namespaces/{namespace}", s.managed(s.newNamespace))
 }
 

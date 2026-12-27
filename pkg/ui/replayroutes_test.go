@@ -369,6 +369,32 @@ func importing(step string) func(*testing.T) (*harness, []routeCall) {
 	}
 }
 
+const plainSpec = `apiVersion: cluster.x-k8s.io/v1beta2
+kind: Cluster
+metadata:
+  name: web
+  namespace: default
+spec:
+  topology:
+    classRef:
+      name: kubehenge-rke2
+    version: v1.36.5+rke2r1
+    controlPlane:
+      replicas: 3
+    workers:
+      machineDeployments:
+      - class: worker
+        name: md-0
+        replicas: 2
+    variables:
+    - name: controlPlaneEndpoint
+      value: 10.0.0.20
+    - name: storage
+      value: local-lvm
+    - name: network
+      value: {bridge: vmbr0, addresses: [10.0.0.21-10.0.0.29], prefix: 24, gateway: 10.0.0.1, dnsServers: [10.0.0.1]}
+`
+
 func routeCases() []routeCase {
 	worker := onOne(&assist.Args{Machine: "one-w-1"})
 	undoWorker := onOne(&assist.Args{Machine: "one-w-1", Undo: true})
@@ -378,6 +404,11 @@ func routeCases() []routeCase {
 		{name: "create", setup: func(t *testing.T) (*harness, []routeCall) {
 			t.Helper()
 			return newHarness(t), []routeCall{call("create_cluster", bodied(createBody))}
+		}},
+		{name: "create from a spec", setup: func(t *testing.T) (*harness, []routeCall) {
+			t.Helper()
+			spec := marshalled(t, map[string]string{"spec": plainSpec})
+			return newHarness(t), []routeCall{call("create_cluster", bodied(string(spec)))}
 		}},
 		{name: "change", setup: previewing(call("add_nodes", onOne(bodied(`{"workerPools":{"md-0":4}}`))))},
 		{name: "remove a machine", setup: previewing(call("remove_nodes", worker))},

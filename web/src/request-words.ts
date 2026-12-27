@@ -215,6 +215,7 @@ const secrets: Record<string, SecretWords> = {
   "external-alertmanager.secret": { label: "Alertmanager password" },
   "gitops.password": { label: "Git password", hint: "A password or token from your Git server" },
   "gitops.username": { label: "Git user name", plain: true },
+  identity: { label: "Offline recovery key", hint: "The AGE-SECRET-KEY line of your identity file" },
   exportPassphrase: { label: "Export passphrase" },
   "externalAccountBinding.hmacKey": { label: "ACME HMAC key", hint: "From your certificate authority" },
   keyPassphrase: { label: "Key passphrase" },

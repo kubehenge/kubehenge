@@ -88,6 +88,7 @@ var (
 		"pause_or_resume_cluster":        {method: http.MethodPatch, pattern: clusterPattern, fill: []string{keyPaused}},
 		"add_nodes":                      patched,
 		"create_cluster":                 {method: http.MethodPost, pattern: "/api/clusters", body: true},
+		"create_cluster/spec":            {method: http.MethodPost, pattern: "/api/cluster-specs", body: true},
 		actionRemove:                     patched,
 		"remove_nodes/machine":           {method: http.MethodDelete, pattern: machinePattern},
 		"upgrade_cluster":                {method: http.MethodPatch, pattern: clusterPattern, fill: []string{keyVersion}},
@@ -217,7 +218,15 @@ func (a *Args) variant(action string) string {
 	if a.Step != "" {
 		key += "/" + a.Step
 	}
+	if action == "create_cluster" && a.fromSpec() {
+		key += "/spec"
+	}
 	return key
+}
+
+func (a *Args) fromSpec() bool {
+	var body map[string]json.RawMessage
+	return json.Unmarshal(a.Body, &body) == nil && body["spec"] != nil
 }
 
 // ReplayRoutes are the routes an assistant can ask for.
