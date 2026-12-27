@@ -93,6 +93,8 @@ func (a *asking) restart(t *testing.T) {
 		t.Fatal(err)
 	}
 	store.SetClock(a.server.now)
+	// A sign-in's sweep may still read the grants.
+	a.server.finishing.Wait()
 	a.server.grants = store
 }
 
