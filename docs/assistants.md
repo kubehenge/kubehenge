@@ -27,14 +27,14 @@ Browser sign-in needs the appliance's [public address](upgrading.md#the-public-a
 | --- | --- |
 | Read | See clusters, health, history, backups, templates, capacity and the appliance. Plan a change without making it. |
 | Logs | Read the logs of pods, backups and restores, and a machine's boot log. |
-| Secrets | Get a cluster's kubeconfig. |
+| Secrets | Get a cluster's kubeconfig or talosconfig, and links to secret files. |
 | Care | Pause, cordon, silence alerts, defragment etcd, test notifications. |
 | Backup | Back up a cluster, take etcd snapshots. |
 | Scale, Create, Upgrade | Add nodes. Create clusters. Upgrade them and continue a held upgrade. |
 | Settings, Repair | Change settings that lose nothing and widen no trust. Remove, reboot and replace machines. |
-| Destroy | Delete clusters and backups, restore, recover a control plane, change settings that lose data. |
+| Destroy | Delete clusters and backups, restore, recover a control plane, remove the management cluster, change settings that lose data. |
 | Trust | Change what can run code, weaken a guard or send data somewhere new. |
-| Platform | Upgrade or back up the appliance, change the management cluster, build, roll out and delete templates. |
+| Platform | Upgrade or back up the appliance, change the management cluster or the appliance's certificate, build, roll out and delete templates. |
 
 Read, Logs and Secrets are **Off** or **On**. The rest are **Off**, **Ask me** or **Allowed**.
 
@@ -51,7 +51,7 @@ A category's name opens it to set single switches. **Change** in an assistant's 
 ### What it can break
 
 - **Full control** changes and deletes clusters without asking you. An assistant can misunderstand you, make things up or follow instructions hidden in logs. Deleted data may not come back, and you remain responsible. We strongly recommend that you do not use it.
-- **Secrets** hands over a kubeconfig. With it the assistant can do anything in the cluster, past every switch. It keeps working after you stop or remove the assistant, until its certificate expires.
+- **Secrets** hands over a kubeconfig or talosconfig. With it the assistant can do anything in the cluster, past every switch. It keeps working after you stop or remove the assistant, until its certificate expires.
 - **Logs** can hold passwords, and instructions planted for an assistant. Kubehenge redacts what it recognises and can miss things.
 - An assistant that holds your password, API token, admin kubeconfig, signed-in browser or `kubehenge login` acts as you. With a shell and a saved `kubehenge login`, it can approve its own requests.
 
@@ -69,7 +69,7 @@ A backup you asked for is taken before the change runs. If it fails, the change 
 
 ### Keep one cluster read-only
 
-On the cluster's page, under **Assistants**, tick **Read only for assistants**. No assistant can then change it or roll a template out to it. Reading still follows its switches. This needs `VM.Allocate` on the cluster's pool. Lifting the mark needs a sign-in in the web interface.
+On the cluster's page, under **Assistants**, tick **Read only for assistants**. An assistant's change to it is then refused, except a template roll-out or other Platform change, which waits for your approval. Reading still follows its switches. This needs `VM.Allocate` on the cluster's pool. Lifting the mark needs a sign-in in the web interface.
 
 ### What it asks you
 
@@ -81,7 +81,7 @@ A missing decision becomes a question in the chat, for example:
 - Upgrade checks found something. Accept it?
 - This action is switched off. Allow it?
 
-A yes to the last one only makes a request to change the switch. You approve it in the web interface or with `kubehenge approve`. The same goes for lifting read-only and for making or deleting an API token, which is shown once to whoever approves. No assistant can approve a request, sign in, manage certificates or the state passphrase, download support bundles, talosconfig or etcd snapshots, set up, move or remove the management cluster, or open Headlamp or a console.
+A yes to the last one only makes a request to change the switch. You approve it in the web interface or with `kubehenge approve`. The same goes for lifting read-only and for making or deleting an API token, which is shown once to whoever approves. No assistant can approve a request, sign in, create, stop or remove an assistant, or open Headlamp or a console. A person enters passwords and keys. Support bundles and etcd snapshots reach it only as a link to the page that downloads them.
 
 ## Approving and refusing
 
@@ -109,7 +109,7 @@ kubehenge mcp connect https://kubehenge.example.org --client "My assistant"
 kubehenge mcp https://kubehenge.example.org --client "My assistant"
 ```
 
-Run the first once and open its link. Give your client the second as a local (stdio) server. Keep `--client` the same: the sign-in is saved under it, in `assistants.json` in your user configuration folder.
+Run the first once and open its link. Give your client the second as a local (stdio) server. Keep `--client` the same: the sign-in is saved under it, in `kubehenge/assistants.json` in your user configuration folder.
 
 The prompt carries the certificate's fingerprint as `--fingerprint`, and nothing is asked. Without it, an assistant on a computer that does not trust the certificate shows the fingerprint and asks whether to trust it. Nothing goes into a trust store. Behind a reverse proxy it asks whether there is one, and adds `--behind-proxy` after your yes.
 
