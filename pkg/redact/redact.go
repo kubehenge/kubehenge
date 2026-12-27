@@ -46,11 +46,26 @@ var (
 	hexKey             = regexp.MustCompile(`\b[0-9a-f]{64}\b`)
 	// A PEM block in base64, as kubeconfigs and Secrets hold them.
 	encodedPEM = regexp.MustCompile(`LS0tLS1CRUdJTi[A-Za-z0-9+/]*={0,2}`)
+	base64Run  = regexp.MustCompile(`[A-Za-z0-9+/]{16,}={0,2}`)
+	// A private key, or a kubeconfig's key, inside a larger text in base64.
+	encodedKeys = slices.Concat(inBase64("PRIVATE KEY-----"), inBase64("client-key-data: "))
 	// An image's tag, which follows a name such as external-secrets as a value would.
 	imageTag = regexp.MustCompile(`^(?:latest|v?\d+\.\d+[\w.-]*(?:@sha256:[0-9a-f]{64})?)[:.]*$`)
 	// A Secret's namespace and name.
 	namespacedName = regexp.MustCompile(`^[a-z0-9][a-z0-9.-]*/[a-z0-9][a-z0-9.-]*$`)
 )
+
+// inBase64 is what a text reads as within base64, wherever in a group of three bytes it starts.
+func inBase64(text string) []string {
+	// A byte is 8 bits and a character of base64 is 6.
+	const perByte, perChar = 8, 6
+	found := make([]string, 0, len("abc"))
+	for off := range cap(found) {
+		whole := base64.RawStdEncoding.EncodeToString(append(make([]byte, off), text...))
+		found = append(found, whole[(off*perByte+perChar-1)/perChar:(off+len(text))*perByte/perChar])
+	}
+	return found
+}
 
 // How base64 starts for a PEM block that begins with a certificate.
 const encodedCertificate = "LS0tLS1CRUdJTiBDRVJUSUZJQ0FU"
@@ -67,6 +82,7 @@ var shaped = []struct {
 	{regexp.MustCompile(`(?i)\b((?:requirepass|masterauth)\s+)\S+`), "${1}" + Mark},
 	{regexp.MustCompile(`(?i)(;\s*pwd=)[^;"'\s]+`), "${1}" + Mark},
 	{regexp.MustCompile(`(?i)(authorization"?\s*[:=]\s*\[?"?(?:basic|token)\s+)[^\s"\]]+`), "${1}" + Mark},
+	{regexp.MustCompile(`(?i)(authorization"?\s*[:=]\s*\[?"?bearer\s+)[a-z0-9._~+/=:-]+`), "${1}" + Mark},
 	// A registry's user and password, in base64.
 	{regexp.MustCompile(`(\\?"auth\\?"\s*:\s*\\?")[A-Za-z0-9+/=]{8,}`), "${1}" + Mark},
 	{regexp.MustCompile(`(PVEAuthCookie=)[^\s;"]+`), "${1}" + Mark},
@@ -98,13 +114,21 @@ var shaped = []struct {
 // What a setting under a secret's key holds that is no secret: a switch or a duration.
 var harmless = regexp.MustCompile(`(?i)^(?:true|false|enabled|disabled|none|(?:\d+(?:\.\d+)?(?:ms|s|m|h|d))+)$`)
 
+var digits = regexp.MustCompile(`^\d+$`)
+
+// counted tells whether a number under a key is an amount, such as maxTokens or expirationSeconds.
+func counted(name, value string) bool {
+	return digits.MatchString(value) && slices.ContainsFunc([]string{"tokens", "secrets", "seconds", "length", "count"},
+		func(s string) bool { return strings.HasSuffix(name, s) })
+}
+
 // The user part of an address, where no password follows it.
 var userOnly = regexp.MustCompile(`([a-zA-Z][a-zA-Z0-9+.-]*://)([^\s/:@"'?#\[]+)@`)
 
 // Field is a setting's value as it may be shown, by the key it stands under.
 func Field(key, value string) string {
 	name := strings.ToLower(key)
-	if value != "" && secretKey(key) && !harmless.MatchString(value) && !strings.HasSuffix(name, "ttl") && !strings.HasSuffix(name, "expiration") {
+	if value != "" && secretKey(key) && !harmless.MatchString(value) && !counted(name, value) && !strings.HasSuffix(name, "ttl") && !strings.HasSuffix(name, "expiration") {
 		return Mark
 	}
 	return Text(userOnly.ReplaceAllStringFunc(value, func(m string) string {
@@ -126,6 +150,12 @@ func Line(s string) string {
 		s = p.pattern.ReplaceAllString(s, p.with)
 	}
 	s = encodedPEM.ReplaceAllStringFunc(s, encodedValue)
+	s = base64Run.ReplaceAllStringFunc(s, func(run string) string {
+		if slices.ContainsFunc(encodedKeys, func(key string) bool { return strings.Contains(run, key) }) {
+			return Mark
+		}
+		return run
+	})
 	s = keyed.ReplaceAllStringFunc(s, keyedValue)
 	s = flagged.ReplaceAllStringFunc(s, flaggedValue)
 	s = bearer.ReplaceAllStringFunc(s, bearerValue)
@@ -177,6 +207,8 @@ func readable(before, quote, value string) bool {
 	switch {
 	// Brackets open an object or a list.
 	case strings.Trim(value, "[{&") == "", strings.HasPrefix(value, strings.TrimSuffix(Mark, "]")):
+		return true
+	case counted(name, value):
 		return true
 	case word == "true", word == "false", word == "null", strings.HasSuffix(name, ".go"):
 		return true
@@ -320,7 +352,7 @@ func Object(v any) any {
 	switch t := v.(type) {
 	case map[string]any:
 		for k, val := range t {
-			if s, ok := val.(string); ok && secretKey(k) && s != "" {
+			if s, ok := val.(string); ok && secretKey(k) && s != "" && !counted(strings.ToLower(k), s) {
 				t[k] = Mark
 				continue
 			}

@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
@@ -43,6 +44,10 @@ var (
 	addressShape = regexp.MustCompile(`[0-9a-fA-F]*[:.][0-9a-fA-F:.]+`)
 	hostShape    = regexp.MustCompile(`\b(?:[a-zA-Z0-9-]+\.)+[a-zA-Z]{2,}\b`)
 	fileEndings  = []string{"yaml", "yml", "json", "toml", "log", "conf", "md", "sh", "go", "service"}
+	// Domains of public projects, which say nothing about whose cluster it is.
+	publicDomains = []string{"k8s.io", "kubernetes.io", "x-k8s.io", "talos.dev", "cilium.io", "cattle.io", "kubehenge.dev", "ghcr.io", "docker.io", "quay.io"}
+	// A Kubernetes type in an error, such as v1beta1.Machine or corev1.Secret.
+	typeShape = regexp.MustCompile(`^(?:[a-z]*v\d+(?:(?:alpha|beta)\d+)?)\.[A-Z]\w*$`)
 )
 
 // Problem is what a report link is made from. Text is taken as it is, so it comes scrubbed.
@@ -106,18 +111,30 @@ func only(shape *regexp.Regexp, value string) string {
 // scrubbed takes secrets, addresses and names out of a text.
 func scrubbed(text string, names []string) string {
 	text = redact.Text(text)
-	text = linkShape.ReplaceAllString(text, removedAddress)
-	text = userShape.ReplaceAllString(text, removedName)
+	text = linkShape.ReplaceAllStringFunc(text, scrubbedLink)
+	text = userShape.ReplaceAllStringFunc(text, func(found string) string {
+		// An image's digest.
+		if strings.HasSuffix(found, "@sha256") {
+			return found
+		}
+		return removedName
+	})
 	text = macShape.ReplaceAllString(text, removedAddress)
 	text = addressShape.ReplaceAllStringFunc(text, func(found string) string {
 		address := strings.TrimRight(found, ".:")
-		if _, err := netip.ParseAddr(address); err != nil {
-			return found
+		if _, err := netip.ParseAddr(address); err == nil {
+			return removedAddress + found[len(address):]
 		}
-		return removedAddress + found[len(address):]
+		if ap, err := netip.ParseAddrPort(address); err == nil {
+			return removedAddress + ":" + strconv.Itoa(int(ap.Port())) + found[len(address):]
+		}
+		return found
 	})
 	text = hostShape.ReplaceAllStringFunc(text, func(found string) string {
-		if slices.Contains(fileEndings, found[strings.LastIndex(found, ".")+1:]) {
+		public := slices.ContainsFunc(publicDomains, func(domain string) bool {
+			return found == domain || strings.HasSuffix(found, "."+domain)
+		})
+		if public || typeShape.MatchString(found) || slices.Contains(fileEndings, found[strings.LastIndex(found, ".")+1:]) {
 			return found
 		}
 		return removedAddress
@@ -129,6 +146,15 @@ func scrubbed(text string, names []string) string {
 		}
 	}
 	return text
+}
+
+// scrubbedLink takes a link out, but keeps which call of the Proxmox VE API it was.
+func scrubbedLink(link string) string {
+	if _, path, found := strings.Cut(link, "/api2/"); found {
+		path, _, _ = strings.Cut(path, "?")
+		return removedAddress + "/api2/" + path
+	}
+	return removedAddress
 }
 
 // names are those of the clusters, their namespaces and the Proxmox VE nodes, as far as the person
