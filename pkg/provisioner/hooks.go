@@ -307,9 +307,13 @@ func (h *Hooks) refusal(ctx context.Context, cluster *clusterv1.Cluster, class *
 		func() error { return h.checkPlacement(ctx, reads, cluster) },
 		func() error {
 			v := &ClusterValidator{Hooks: h}
-			firewall, _ := v.validateFirewall(ctx, nil, cluster)
-			return slices.Concat(v.validateNodeNIC(ctx, nil, cluster), firewall, v.validateAllowedNodes(ctx, reads, nil, cluster),
+			firewall, _ := v.validateFirewall(ctx, reads, nil, cluster)
+			err := slices.Concat(v.validateNodeNIC(ctx, nil, cluster), firewall, v.validateAllowedNodes(ctx, reads, nil, cluster),
 				v.validateVLAN(ctx, reads, nil, cluster), v.validateFits(ctx, reads, nil, cluster, class)).ToAggregate()
+			if err == nil && reads.skipped {
+				return errors.New("waits for Proxmox VE to answer before it checks the cluster")
+			}
+			return err
 		},
 		func() error { return checkStorageListed(cluster, class) },
 		func() error { return checkRanges(cluster, class) },
