@@ -36,6 +36,8 @@ type refusalError struct{ code, description string }
 
 func (r *refusalError) Error() string { return r.code + ": " + r.description }
 
+var errStopped = errors.New("stopped: press Start on Assistants")
+
 var errInvalidGrant = &refusalError{errGrant, "the code or token is not valid"}
 
 type tokenResponse struct {
@@ -113,6 +115,9 @@ func fail(ctx context.Context, w http.ResponseWriter, err error) {
 	switch {
 	case errors.As(err, &refused):
 		writeError(w, http.StatusBadRequest, refused.code, refused.description)
+	case errors.Is(err, errStopped):
+		w.Header().Set("Retry-After", retryAfter)
+		writeError(w, http.StatusServiceUnavailable, errUnavailable, errStopped.Error())
 	case errors.Is(err, ErrNoGrant):
 		writeError(w, http.StatusBadRequest, errInvalidGrant.code, errInvalidGrant.description)
 	default:
@@ -232,7 +237,7 @@ func (s *Server) refresh(ctx context.Context, form url.Values) (tokenResponse, e
 	}
 	if g.Stopped {
 		// The client keeps its token for when the grant is started.
-		return none, ErrUnavailable
+		return none, errStopped
 	}
 	switch hash(secret) {
 	case tokens.Refresh:

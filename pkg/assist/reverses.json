@@ -1,0 +1,62 @@
+{
+  "abandon_deletion": [],
+  "add_appliance_backup": [],
+  "add_nodes": [],
+  "back_up_cluster": [],
+  "build_template": [],
+  "change_access": [],
+  "change_certificate": [],
+  "change_credential": [
+    { "new": "removed", "button": "Remove credential", "title": "Remove a credential" }
+  ],
+  "change_lossy_settings": [
+    { "change": "management cluster backups", "new": "off", "button": "Turn off backups", "title": "Turn off management backups" }
+  ],
+  "change_management_cluster": [
+    { "change": "run", "new": "cancelled", "button": "Cancel run", "title": "Cancel the run" },
+    { "change": "state passphrase", "new": "off", "button": "Remove passphrase", "title": "Remove the state passphrase" }
+  ],
+  "change_settings": [],
+  "change_trusted_settings": [],
+  "continue_upgrade": [],
+  "cordon_machine": [
+    { "change": "cordoned", "new": "false", "button": "Uncordon machine", "title": "Uncordon {Machine}" }
+  ],
+  "create_cluster": [],
+  "defragment_etcd": [],
+  "delete_backup": [],
+  "delete_cluster": [],
+  "delete_template": [],
+  "forget_machine": [],
+  "pause_or_resume_cluster": [
+    { "change": "paused", "new": "off", "button": "Resume cluster", "title": "Resume {cluster}" }
+  ],
+  "reboot_machine": [],
+  "recover_control_plane": [],
+  "recover_management_cluster": [],
+  "remove_management_cluster": [],
+  "remove_nodes": [],
+  "replace_machine": [
+    { "change": "replacement", "new": "cancelled", "button": "Cancel replacement", "title": "Cancel replacement of {Machine}" }
+  ],
+  "restore_backup": [],
+  "restore_etcd": [],
+  "roll_out_template": [],
+  "rotate_deploy_key": [],
+  "set_appliance_upgrades": [
+    { "change": "automatic upgrades", "new": "off", "button": "Turn off upgrades", "title": "Turn off automatic upgrades" },
+    { "change": "policy", "new": "off", "button": "Turn off upgrades", "title": "Turn off automatic upgrades" }
+  ],
+  "set_release_pin": [
+    { "change": "release pin", "new": "removed", "button": "Remove pin", "title": "Remove a pinned release" }
+  ],
+  "silence_alerts": [
+    { "change": "Cluster silence", "new": "", "button": "Lift silence", "title": "Lift silence of {cluster}" },
+    { "change": "Machine silence", "new": "", "button": "Lift silence", "title": "Lift silence of {Machine}" }
+  ],
+  "snapshot_management_cluster": [],
+  "take_etcd_snapshot": [],
+  "test_notifications": [],
+  "upgrade_appliance": [],
+  "upgrade_cluster": []
+}

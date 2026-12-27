@@ -82,6 +82,17 @@ func TestApproveAsksForTheNameAndApprovesWithAnAPIToken(t *testing.T) {
 	}
 }
 
+func TestApproveSaysWhatHappensToTheMachines(t *testing.T) {
+	t.Parallel()
+	out, err := approve(t, deletion(map[string]any{"preview": map[string]any{"effect": "workers", "replaced": 2}}), "web\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "Machines: Replaces 2 workers one by one"; !strings.Contains(out, want) {
+		t.Errorf("out\n%s\nmissing %s", out, want)
+	}
+}
+
 func TestApproveSaysWhenNoReasonWasGivenAndWhyItWaits(t *testing.T) {
 	t.Parallel()
 	out, err := approve(t, deletion(map[string]any{"reason": "", "held": "Read only for assistants: default/web"}), "web\n")

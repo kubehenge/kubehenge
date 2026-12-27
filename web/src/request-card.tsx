@@ -5,7 +5,7 @@ import { useFleet } from "./fleet";
 import { useSend } from "./proof";
 import { backedUp, offersBackUp, RequestDecision, Waits } from "./request-decision";
 import { ClusterLinks, previews, RequestInput, RequestPreview } from "./request-preview";
-import { asker, headline, standingOf, started } from "./request-words";
+import { asker, delayedWords, headline, standingOf, started } from "./request-words";
 import {
   approved,
   approveRequest,
@@ -29,8 +29,8 @@ const deciders: Partial<Record<RequestState, string>> = {
 const tick = 1000;
 const minute = 60;
 
-/** Countdown is how long a delayed deletion can still be cancelled. */
-export function Countdown({ at }: { at: string }): JSX.Element {
+/** Countdown is how long a delayed change can still be cancelled. */
+export function Countdown({ at, words }: { at: string; words: string }): JSX.Element {
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
     const t = window.setInterval(() => setNow(Date.now()), tick);
@@ -39,7 +39,7 @@ export function Countdown({ at }: { at: string }): JSX.Element {
   const left = Date.parse(at) - now;
   const seconds = Math.floor(left / tick);
   const clock = `${Math.floor(seconds / minute)}:${String(seconds % minute).padStart(2, "0")}`;
-  return <span>{left > 0 ? `Deletes itself in ${clock}` : "Due now"}</span>;
+  return <span>{left > 0 ? `${words} ${clock}` : "Due now"}</span>;
 }
 
 /** useFollow waits on a running request until it ends. */
@@ -241,7 +241,7 @@ export function RequestCard({ q, linked }: { q: AssistantRequest; linked: boolea
       )}
       {q.state === "delayed" && q.runsAt !== undefined && (
         <p>
-          <Countdown at={q.runsAt} />
+          <Countdown at={q.runsAt} words={delayedWords(q)[2]} />
         </p>
       )}
       {filled(q.note) && <p>Note: {q.note}</p>}
