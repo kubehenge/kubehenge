@@ -173,9 +173,10 @@ func TestOpenIDReturnsToTheWaitingPage(t *testing.T) {
 	t.Parallel()
 	consent := oauth.ConsentPath + "?request=" + rand.Text()
 	for to, failed := range map[string]string{
-		"/assistants": "/assistants?signin-error=",
-		"/approvals":  "/approvals?signin-error=",
-		consent:       consent + "&signin-error=",
+		"/assistants":      "/assistants?signin-error=",
+		"/approvals":       "/approvals?signin-error=",
+		"/approvals/a_B-1": "/approvals/a_B-1?signin-error=",
+		consent:            consent + "&signin-error=",
 	} {
 		h := newHarness(t)
 		h.server.PublicURL = "https://kubehenge.example"

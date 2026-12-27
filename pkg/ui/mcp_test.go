@@ -116,7 +116,7 @@ func TestAnAssistantReadsAndAsks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if made.State != string(assist.Waiting) || made.Link != srv.URL+"/approvals" || a.state(t, made.ID) != assist.Waiting {
+	if made.State != string(assist.Waiting) || made.Link != srv.URL+"/approvals/"+made.ID || a.state(t, made.ID) != assist.Waiting {
 		t.Fatalf("%+v", made)
 	}
 	if text, failed := toolText(t, session, "get_request", map[string]any{}); failed || !strings.Contains(text, made.ID) {

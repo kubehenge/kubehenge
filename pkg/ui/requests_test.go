@@ -512,7 +512,7 @@ func TestTheNoticeLinksToItsRequest(t *testing.T) {
 	t.Parallel()
 	s := &Server{PublicURL: "https://kubehenge.example"}
 	got := s.requestNotice(&assist.Request{ID: "abc", Action: "silence_alerts"}, "Approval waiting").Link
-	if got != "https://kubehenge.example/approvals?request=abc" {
+	if got != "https://kubehenge.example/approvals/abc" {
 		t.Fatal(got)
 	}
 }

@@ -22,7 +22,7 @@ const openIDReturnCookie = "__Host-kubehenge-openid-return"
 
 // returnPaths are the only places a sign-in returns to besides "/": anything more open would be an
 // open redirect.
-var returnPaths = regexp.MustCompile(`^/(assistants|approvals|assistants/consent\?request=[A-Z2-7]{26})$`)
+var returnPaths = regexp.MustCompile(`^/(assistants|approvals(/[A-Za-z0-9_-]+)?|assistants/consent\?request=[A-Z2-7]{26})$`)
 
 func returnPath(to string) string {
 	if returnPaths.MatchString(to) {

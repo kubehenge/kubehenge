@@ -209,7 +209,7 @@ func (e mcpEndpoint) answered(ctx context.Context, g *assist.Grant, what, id str
 func (e mcpEndpoint) request(q *assist.Request) mcp.Request {
 	r := mcp.Request{
 		ID: q.ID, Action: q.Action, State: string(q.State), Note: q.Note,
-		Link: strings.TrimSuffix(e.s.PublicAddress(), "/") + approvalsPage,
+		Link: strings.TrimSuffix(e.s.PublicAddress(), "/") + approvalsPage + "/" + q.ID,
 	}
 	// A run's error can hold text a workload wrote.
 	if q.State == assist.Failed || q.State == assist.Unknown {

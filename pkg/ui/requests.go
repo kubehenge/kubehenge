@@ -1119,7 +1119,7 @@ func (s *Server) tell(q *assist.Request, title string) {
 func (s *Server) requestNotice(q *assist.Request, title string) notify.Notice {
 	notice := notify.Notice{
 		Key: "request/" + q.ID, Severity: notify.Warning, Title: title,
-		Text: q.Assistant + ": " + actionTitle(q.Action), Link: s.notifyLink(approvalsPage + "?request=" + q.ID), At: s.now(),
+		Text: q.Assistant + ": " + actionTitle(q.Action), Link: s.notifyLink(approvalsPage + "/" + q.ID), At: s.now(),
 	}
 	if len(q.Clusters) > 0 {
 		notice.Cluster = q.Clusters[0]
