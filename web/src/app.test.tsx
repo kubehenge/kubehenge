@@ -1333,8 +1333,9 @@ async function openNetwork(user: UserEvent): Promise<HTMLElement> {
   await waitFor(() => expect(screen.getByRole("option", { name: "RKE2" })).toBeInTheDocument());
   await user.selectOptions(screen.getByLabelText("Distribution"), "kubehenge-rke2");
   await user.type(screen.getByLabelText("Kubernetes version"), "v1.36.5+rke2r1");
+  await waitFor(() => expect(screen.getByLabelText("Kubernetes version")).toHaveValue("v1.36.5+rke2r1"));
   await user.click(screen.getByRole("button", { name: "Next" }));
-  await waitFor(() => expect(screen.getByLabelText("Bridge")).toBeInTheDocument());
+  await waitFor(() => expect(screen.getAllByRole("option", { name: /^vmbr[0-2]/u })).toHaveLength(3));
   await user.selectOptions(screen.getByLabelText("Bridge"), "vmbr0");
   const search = screen.getByLabelText("Search domains");
   await waitFor(() => expect(search).toHaveValue("corp.example"));
