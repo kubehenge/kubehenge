@@ -41,6 +41,7 @@ A pushed tag starts `.github/workflows/release.yml`. It calls `.github/workflows
 8. `publish` creates the release with every file and starts the website's workflow.
    - It publishes the release as the latest, with the changelog section as notes (opened before 1.0.0 by the README's alpha warning). Its links to docs pages go to kubehenge.dev (`scripts/changelog.sh notes`).
    - It remakes a draft a failed run left and never rewrites a published release.
+9. `registry` lists the release in the [MCP Registry](#the-mcp-registry). A failure here leaves the release and the run as they are.
 
 ### Build level
 
@@ -80,6 +81,29 @@ Its `Release index` job downloads the latest release's index, archive and proven
    - Turn on immutable releases (Settings, General, Releases). A published release's files and tag then never change, and GitHub attests the release itself.
    - Add the key you sign tags with to your GitHub account as a signing key. GitHub then verifies the tag's signature.
 3. After the first release, make the `kubehenge`, `cluster-api-provider-proxmox`, `cluster-api-addon-provider-helm` and `proxmox-csi-controller` packages on ghcr.io public.
+
+## The MCP Registry
+
+The MCP server can be listed in the [MCP Registry](https://registry.modelcontextprotocol.io) as `dev.kubehenge/kubehenge`. Its entry is `appliance/mcpb/server.json`, and `scripts/registry-entry.sh` fills in each release's version, bundle address and checksum. A published version's entry can never be changed. `mcp-publisher status` can mark it deprecated or deleted.
+
+Until the `release` environment has the secret `MCP_REGISTRY_KEY`, nothing is published. To set it up once:
+
+1. Make a key, and add the TXT record it prints to `kubehenge.dev` itself:
+
+   ```sh
+   openssl genpkey -algorithm Ed25519 -out mcp-registry.pem
+   echo "v=MCPv1; k=ed25519; p=$(openssl pkey -in mcp-registry.pem -pubout -outform DER | tail -c 32 | base64)"
+   ```
+
+2. Store the private key as the secret, then delete the file. A lost key is replaced by a new key and record.
+
+   ```sh
+   openssl pkey -in mcp-registry.pem -noout -text | sed -n '/priv:/,/pub:/p' | sed '1d;$d' | tr -d ' :\n' |
+     gh secret set MCP_REGISTRY_KEY --env release
+   rm mcp-registry.pem
+   ```
+
+Every later release then adds its version. If the job failed, run it again from the release's run while its files are still kept.
 
 ## Each release
 

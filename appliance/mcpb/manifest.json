@@ -9,7 +9,7 @@
     "url": "https://kubehenge.dev"
   },
   "homepage": "https://kubehenge.dev",
-  "documentation": "https://kubehenge.dev/assistants",
+  "documentation": "https://kubehenge.dev/docs/assistants",
   "license": "Apache-2.0",
   "server": {
     "type": "binary",
