@@ -176,7 +176,7 @@ var Actions = []Action{
 		Routes:      []string{"GET /api/clusters/{namespace}/{name}/kubeconfig"},
 	},
 	{
-		Name: "get_boot_log", Category: Secrets, Switch: true, Effect: Reads,
+		Name: "get_boot_log", Category: Logs, Switch: true, Effect: Reads,
 		Title:       "Get boot log",
 		Description: "Gives a machine's boot log.",
 		Routes:      []string{"GET /api/clusters/{namespace}/{name}/machines/{machine}/boot-log", "POST /api/clusters/{namespace}/{name}/machines/{machine}/boot-log"},

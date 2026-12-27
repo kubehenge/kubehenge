@@ -149,7 +149,11 @@ function Words({ q }: { q: AssistantRequest }): JSX.Element {
         <strong className="request-name">{q.assistant}</strong>
         {asker(q)}
       </figcaption>
-      {filled(q.reason) && <blockquote className="request-quote">{q.reason}</blockquote>}
+      {filled(q.reason) ? (
+        <blockquote className="request-quote">{q.reason}</blockquote>
+      ) : (
+        <p className="muted">No reason given</p>
+      )}
       {answers.length > 0 && (
         <dl className="summary request-facts">
           {answers.map(([name, value]) => (

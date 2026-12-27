@@ -28,7 +28,7 @@ export const actions: AssistantActions = {
     { name: "Logs", actions: [action("get_logs", "Read logs")] },
     { name: "Secrets", actions: [action("get_kubeconfig", "Get the kubeconfig")] },
     { name: "Care", actions: [action("reboot_node", "Reboot a node"), action("silence_alerts", "Silence alerts")] },
-    { name: "Destroy", actions: [{ ...action("delete_cluster", "Delete a cluster"), loses: true }] },
+    { name: "Destroy", actions: [{ ...action("delete_cluster", "Delete a cluster"), loses: true, canLose: true }] },
   ],
   choices: [
     { name: "Look only", states: states("off", "off", "off") },

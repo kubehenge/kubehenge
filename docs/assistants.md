@@ -26,8 +26,8 @@ Browser sign-in needs the appliance's [public address](upgrading.md#the-public-a
 | Category | What is in it |
 | --- | --- |
 | Read | See clusters, health, history, backups, templates, capacity and the appliance. Plan a change without making it. |
-| Logs | Read the logs of pods, backups and restores. |
-| Secrets | Get a cluster's kubeconfig and a machine's boot log. |
+| Logs | Read the logs of pods, backups and restores, and a machine's boot log. |
+| Secrets | Get a cluster's kubeconfig. |
 | Care | Pause, cordon, silence alerts, defragment etcd, test notifications. |
 | Backup | Back up a cluster, take etcd snapshots. |
 | Scale, Create, Upgrade | Add nodes. Create clusters. Upgrade them and continue a held upgrade. |
@@ -69,7 +69,7 @@ A backup you asked for is taken before the change runs. If it fails, the change 
 
 ### Keep one cluster read-only
 
-On the cluster's page, under **Assistants**, tick **Read only for assistants**. No assistant can then change it, roll a template out to it, or get its kubeconfig or boot log. This needs `VM.Allocate` on the cluster's pool. Lifting the mark needs a sign-in in the web interface.
+On the cluster's page, under **Assistants**, tick **Read only for assistants**. No assistant can then change it or roll a template out to it. Reading still follows its switches. This needs `VM.Allocate` on the cluster's pool. Lifting the mark needs a sign-in in the web interface.
 
 ### What it asks you
 

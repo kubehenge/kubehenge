@@ -87,12 +87,14 @@ export function Access({
   actions,
   value,
   forbidAllowed,
+  loss,
   folded = false,
   onChange,
 }: {
   actions: AssistantActions;
   value: Switches | undefined;
   forbidAllowed: boolean;
+  loss: Loss;
   /** folded keeps the categories one step away. */
   folded?: boolean;
   onChange: (switches: Switches) => void;
@@ -134,7 +136,7 @@ export function Access({
               {c.name === recommended && <span className="muted">Recommended</span>}
             </label>
             <span id={`${group}-${i}`} className="muted">
-              {meanings[c.name]}
+              {c.name === "Full control" && loss === "ask" ? "Changes without asking" : meanings[c.name]}
             </span>
           </div>
         ))}
@@ -258,9 +260,9 @@ const losses: readonly [Loss, string][] = [
   ["ask", "Ask me"],
 ];
 
-/** losesAllowed is whether anything that loses data is allowed. */
+/** losesAllowed is whether anything that can lose data is allowed. */
 export const losesAllowed = (actions: AssistantActions, switches: Switches | undefined): boolean =>
-  actions.categories.some((c) => c.actions.some((a) => a.loses === true && switches?.[a.name] === "allowed"));
+  actions.categories.some((c) => c.actions.some((a) => a.canLose === true && switches?.[a.name] === "allowed"));
 
 /** LossChoice asks when an allowed change that deletes something runs. */
 export function LossChoice({ value, onChange }: { value: Loss; onChange: (loss: Loss) => void }): JSX.Element {
@@ -279,20 +281,34 @@ export function LossChoice({ value, onChange }: { value: Loss; onChange: (loss: 
   );
 }
 
-/** fullControlWarning is shown whenever a guarded action is newly allowed. */
+const unasked = (actions: AssistantActions, switches: Switches, loss: Loss): string | undefined => {
+  const changes = actions.categories.some((c) =>
+    c.actions.some((a) => a.loses !== true && switches[a.name] === "allowed"),
+  );
+  const deletes = loss !== "ask" && losesAllowed(actions, switches);
+  if (changes && deletes) {
+    return "change and delete";
+  }
+  if (changes) {
+    return "change";
+  }
+  return deletes ? "delete" : undefined;
+};
+
+/** fullControlWarning is shown when a newly allowed guarded action leaves something to run unasked. */
 export function fullControlWarning(
   actions: AssistantActions,
-  value: Switches | undefined,
-  before: Switches = {},
+  { value, loss, before = {} }: { value: Switches | undefined; loss: Loss; before?: Switches },
 ): ReactNode {
   const newly = switchable(actions)
     .filter((c) => guarded.has(c.name))
     .some((c) => c.actions.some((a) => value?.[a.name] === "allowed" && before[a.name] !== "allowed"));
+  const does = newly && value !== undefined ? unasked(actions, value, loss) : undefined;
   return (
-    newly && (
+    does !== undefined && (
       <div className="warning warning-lines">
         <p>We strongly recommend that you do not use this.</p>
-        <p>The assistant will change and delete clusters without asking you.</p>
+        <p>{`The assistant will ${does} clusters without asking you.`}</p>
       </div>
     )
   );
@@ -306,20 +322,26 @@ export const dayOf = (d: Date): string => `${d.getFullYear()}-${two(d.getMonth()
 const today = (): string => dayOf(new Date());
 
 /** useEndDate is the field for a grant's end: none, or a day, which counts to its end. */
-export function useEndDate(saved = ""): {
+export function useEndDate(
+  saved = "",
+  typed = saved === "" ? undefined : saved,
+): {
+  on: boolean;
   day: string;
   dated: boolean;
   ends: string | undefined;
   field: ReactNode;
 } {
   const group = useId();
-  const [on, setOn] = useState(saved !== "");
-  const [day, setDay] = useState(saved);
+  const [on, setOn] = useState(typed !== undefined);
+  const [day, setDay] = useState(typed ?? "");
   const min = today();
   // A saved day that has passed blocks nothing until it is changed.
   const kept = saved !== "" && day === saved;
   const valid = !on || kept || day >= min;
+  const missing = day === "" ? "Choose a day" : "Today or later";
   return {
+    on,
     day: on ? day : "",
     dated: valid,
     ends: on && valid ? new Date(`${day}T23:59:59`).toISOString() : undefined,
@@ -337,7 +359,7 @@ export function useEndDate(saved = ""): {
           </label>
         </fieldset>
         {on && (
-          <Field label="End date" error={valid || day === "" ? undefined : "Today or later"}>
+          <Field label="End date" error={valid ? undefined : missing}>
             {(id) => (
               <input
                 id={id}

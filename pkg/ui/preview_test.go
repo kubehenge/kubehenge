@@ -2,7 +2,12 @@ package ui
 
 import (
 	"context"
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"maps"
 	"net/http"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -15,6 +20,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/kubehenge/kubehenge/pkg/appliance"
+	"github.com/kubehenge/kubehenge/pkg/assist"
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
 	"github.com/kubehenge/kubehenge/pkg/pve"
 )
@@ -360,4 +366,68 @@ func TestAMovedBackupTargetIsNoted(t *testing.T) {
 	if got := changed(func(t *appliance.BackupTarget) { t.NoChecksums = true }); len(got) != 0 {
 		t.Error(got)
 	}
+}
+
+// A loss a preview reports waits as the person chose, and the page asks for that choice by canLose.
+func TestEveryActionWhosePreviewCanLoseIsMarked(t *testing.T) {
+	t.Parallel()
+	classified := []string{"change_lossy_settings", "remove_nodes", "delete_cluster", "delete_backup", "restore_etcd", "abandon_deletion"}
+	reports := map[string][]string{
+		"classified":                    classified,
+		"accessPreview":                 {"change_access"},
+		"previewRemoveMachine":          {"remove_nodes"},
+		"previewReplaceMachine":         {"replace_machine"},
+		"previewForgetMachine":          {"forget_machine"},
+		"previewDeleteCluster":          {"delete_cluster"},
+		"previewVolumes":                {"delete_cluster"},
+		"previewDeleteBackup":           {"delete_backup"},
+		"previewDeleteRemovedSnapshots": {"delete_backup"},
+		"previewRestoreEtcd":            {"restore_etcd"},
+		"previewRecoverControlPlane":    {"recover_control_plane"},
+		"previewAbandonDeletion":        {"abandon_deletion"},
+		"previewRollOut":                {"roll_out_template"},
+		"previewDeleteTemplate":         {"delete_template"},
+		"previewStopManagementBackups":  {"change_lossy_settings"},
+		"weakerGuards":                  {"change_management_cluster"},
+	}
+	files, err := filepath.Glob("*.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var found []string
+	for _, name := range files {
+		if strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+		f, err := parser.ParseFile(token.NewFileSet(), name, nil, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, d := range f.Decls {
+			if fn, ok := d.(*ast.FuncDecl); ok && usesLose(fn) {
+				found = append(found, fn.Name.Name)
+			}
+		}
+	}
+	slices.Sort(found)
+	if want := slices.Sorted(maps.Keys(reports)); !slices.Equal(found, want) {
+		t.Fatalf("functions that report a loss: %v, listed: %v", found, want)
+	}
+	for _, a := range assist.Actions {
+		for fn, actions := range reports {
+			if a.Switch && slices.Contains(actions, a.Name) && !canLose(&a) {
+				t.Errorf("%s reports a loss, and %s is not marked canLose", fn, a.Name)
+			}
+		}
+	}
+}
+
+func usesLose(fn *ast.FuncDecl) bool {
+	uses := false
+	ast.Inspect(fn, func(n ast.Node) bool {
+		s, ok := n.(*ast.SelectorExpr)
+		uses = uses || ok && s.Sel.Name == "lose"
+		return !uses
+	})
+	return uses
 }

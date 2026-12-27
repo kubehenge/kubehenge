@@ -367,7 +367,7 @@ func TestAKeySplitOverLinesAndReadsStaysOut(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "before:\n" + redact.Mark + "\nafter\n"
+	want := "before:\n[private key left out]\nafter\n"
 	for name, got := range map[string]string{"filter": string(filtered), "redactLines": redactLines(lines)} {
 		if got != want {
 			t.Errorf("%s = %q, want %q", name, got, want)

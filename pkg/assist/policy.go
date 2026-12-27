@@ -133,7 +133,7 @@ func Decide(c *Call) Decision {
 	if state == Off {
 		return refuse(CodeSwitchOff, "Switched off")
 	}
-	if a.Effect == Reads && a.Category != Secrets {
+	if a.Effect == Reads {
 		return Decision{Run, CodeAllowed, "On"}
 	}
 	if c.Facts == nil || c.ReadOnly == nil {
@@ -143,7 +143,7 @@ func Decide(c *Call) Decision {
 		switch {
 		case !c.ReadOnly[cluster]:
 		case a.Category == Platform:
-			return wait(CodeReadOnly, cluster+" is read only for assistants")
+			return wait(CodeReadOnly, "Read only for assistants: "+cluster)
 		default:
 			return refuse(CodeReadOnly, cluster+" is read only for assistants")
 		}
