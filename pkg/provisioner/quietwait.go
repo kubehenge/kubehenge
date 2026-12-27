@@ -12,6 +12,8 @@ import (
 	"github.com/go-logr/logr"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	ctrl "sigs.k8s.io/controller-runtime"
+
+	"github.com/kubehenge/kubehenge/pkg/pve"
 )
 
 // peerWait is how long a controller waits before it looks again at a peer that is not there yet.
@@ -70,9 +72,23 @@ func changedMeanwhile(err error) bool {
 	return apierrors.IsConflict(err)
 }
 
+// Passing reports whether err is a state that passes by itself: a peer or a Proxmox VE node that
+// does not answer, or a write or request the API server asks to repeat. A refusal of credentials, a
+// right or a certificate is not.
+func Passing(err error) bool {
+	if joined, ok := err.(interface{ Unwrap() []error }); ok {
+		return !slices.ContainsFunc(joined.Unwrap(), func(e error) bool { return !Passing(e) })
+	}
+	if apiErr, ok := errors.AsType[*pve.APIError](err); ok && strings.HasPrefix(apiErr.Status, "503") {
+		return true
+	}
+	return notThereYet(err) || pve.NodeUnreachable(err) || apierrors.IsConflict(err) || apierrors.IsTimeout(err) ||
+		apierrors.IsServerTimeout(err) || apierrors.IsServiceUnavailable(err) || apierrors.IsTooManyRequests(err)
+}
+
 // logFailure logs a failed round of a poller, at info level where the next round heals it.
 func logFailure(log logr.Logger, err error, msg string, keysAndValues ...any) {
-	if notThereYet(err) || changedMeanwhile(err) {
+	if Passing(err) {
 		log.Info(msg+": looking again", append(keysAndValues, "reason", err.Error())...)
 		return
 	}

@@ -78,6 +78,8 @@ type Proxmox struct {
 	// runs.
 	mu     sync.Mutex
 	region string
+	// unanswered are the nodes already logged as not answering for their bridges.
+	unanswered sync.Map
 	// probes are the last answer of each node's own status, kept for ProbeTTL.
 	probes map[string]nodeProbe
 	// siteCache keeps where each template's disks are, so a look at the templates reads one
