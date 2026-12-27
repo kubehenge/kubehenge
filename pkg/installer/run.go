@@ -1178,15 +1178,15 @@ func (r *Runner) stepUpdates(ctx context.Context) error {
 		conf := fmt.Sprintf("Acquire::http::Proxy %q;\nAcquire::https::Proxy %q;\n", proxy, proxy)
 		_ = r.pushData(ctx, "apt-proxy.conf", []byte(conf), "/etc/apt/apt.conf.d/80kubehenge-proxy", "0600")
 	}
-	_, err := r.inCT(ctx, "sh", "-c", "apt-get -q "+aptTimeouts+" update && DEBIAN_FRONTEND=noninteractive apt-get -q "+aptTimeouts+" -y install unattended-upgrades")
+	// The lock of appliance/apt-proxy.sh, which an upgrade's restart can start beside this.
+	if _, err := r.inCT(ctx, "flock", "-n", "/run/kubehenge-apt.lock", "true"); err != nil {
+		r.emit(Event{Step: stepUpdatesName, State: StepRunning, Detail: "waiting for the appliance's own apt run"})
+	}
+	_, err := r.inCT(ctx, "flock", "-w", "900", "/run/kubehenge-apt.lock", "sh", "-c", "apt-get -q "+aptTimeouts+" update && DEBIAN_FRONTEND=noninteractive apt-get -q "+aptTimeouts+" -y install unattended-upgrades")
 	if err != nil {
-		via := "Debian's mirrors"
-		if r.Proxy != "" {
-			via += " through the proxy " + ProxyLabel(r.Proxy)
-		}
-		r.warnings = append(r.warnings, "container "+r.S.Cfg.CTID+" could not install unattended-upgrades from "+via+" ("+err.Error()+"). Update it with: pct exec "+r.S.Cfg.CTID+" -- sh -c 'apt-get update && apt-get -y upgrade'")
+		r.warnings = append(r.warnings, "container "+r.S.Cfg.CTID+" could not install unattended-upgrades from Debian's mirrors ("+err.Error()+"). Update it with: pct exec "+r.S.Cfg.CTID+" -- sh -c 'apt-get update && apt-get -y upgrade'")
 		r.emit(Event{Step: stepUpdatesName, State: StepSkipped, Detail: "not installed"})
-		return nil // the appliance works without automatic updates, so this is a warning.
+		return nil //nolint:nilerr // the appliance works without automatic updates, so this is a warning.
 	}
 	_ = r.pushData(ctx, "auto-upgrades.conf", []byte("APT::Periodic::Update-Package-Lists \"1\";\nAPT::Periodic::Unattended-Upgrade \"1\";\n"), "/etc/apt/apt.conf.d/20auto-upgrades", "0644")
 	r.finish("updates", "daily")

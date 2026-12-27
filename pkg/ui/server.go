@@ -264,6 +264,7 @@ type Server struct {
 	followMu     sync.Mutex
 	finishMu     sync.Mutex
 	finishing    sync.WaitGroup
+	renewFailed  atomic.Pointer[time.Time]
 	etcdSeen     provisioner.EtcdHealthSeen
 	tokens       tokenUsers
 	activeKube   atomic.Pointer[client.Client]
@@ -288,6 +289,7 @@ type Server struct {
 	auditFollower atomic.Pointer[auditFollower]
 	// upgradeWait is what the automatic management-cluster upgrade last waited for.
 	upgradeWait atomic.Pointer[upgradeWait]
+	waitLogged  atomic.Pointer[string]
 	// clock is the health page's time. Unset, the system's.
 	clock func() time.Time
 	// demo is set by SetUpDemo: the answers say so and changes are refused.
@@ -404,9 +406,7 @@ func (s *Server) routes(mux router) {
 	s.assistantRoutes(mux)
 	mux.HandleFunc("GET /api/removed-etcd-snapshots/{namespace}", s.managed(s.removedEtcdSnapshots))
 	mux.HandleFunc("DELETE /api/removed-etcd-snapshots/{namespace}/{name}", s.managed(s.deleteRemovedEtcdSnapshots))
-	mux.HandleFunc("GET /api/credentials/{purpose}", s.managed(s.applianceCredential))
-	mux.HandleFunc("PUT /api/credentials/{purpose}", s.managed(s.storeApplianceCredential))
-	mux.HandleFunc("DELETE /api/credentials/{purpose}", s.managed(s.removeApplianceCredential))
+	s.applianceCredentialRoutes(mux)
 	mux.HandleFunc("GET /api/notifications", s.managed(s.notifications))
 	mux.HandleFunc("POST /api/notifications/test", s.managed(s.testNotifications))
 
@@ -423,6 +423,15 @@ func healthz(w http.ResponseWriter, _ *http.Request) {
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	_, _ = io.WriteString(w, "ok\n")
+}
+
+// applianceCredentialRoutes are the credentials no one cluster owns.
+func (s *Server) applianceCredentialRoutes(mux router) {
+	mux.HandleFunc("GET /api/credentials/{purpose}", s.managed(s.applianceCredential))
+	mux.HandleFunc("PUT /api/credentials/{purpose}", s.managed(s.storeApplianceCredential))
+	mux.HandleFunc("DELETE /api/credentials/{purpose}", s.managed(s.removeApplianceCredential))
+	mux.HandleFunc("PUT /api/backup-targets/{target}/key", s.managed(s.storeTargetKey))
+	mux.HandleFunc("DELETE /api/backup-targets/{target}/key", s.managed(s.removeTargetKey))
 }
 
 // setupAdviceRoutes are the setup form's questions, which change nothing.

@@ -429,7 +429,7 @@ func TestAptOptions(t *testing.T) {
 	if err := r.stepUpdates(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	call := h.exec.last("pct exec 100 -- sh -c apt-get")
+	call := h.exec.last("pct exec 100 -- flock -w 900 /run/kubehenge-apt.lock sh -c apt-get")
 	if strings.Contains(call, "Retries") || strings.Count(call, "Acquire::http::Timeout=20") != 2 || strings.Count(call, "Acquire::https::Timeout=20") != 2 {
 		t.Fatalf("apt got %q", call)
 	}

@@ -952,6 +952,9 @@ expect 200 "switching them on again" put "${work}/admin.jar" "${admin_csrf}" "${
 # shellcheck disable=SC2016 # jq's variables, not the shell's.
 body_has "they are not on" --arg u "${upgrader}" '.on and .user == $u'
 upgrader_is present "switching them on made no ${upgrader}"
+expect 200 "replacing their token" post "${work}/admin.jar" "${admin_csrf}" "${ui}/api/appliance/upgrades/management/token" ''
+tokens=$(list 'map(.tokenid) | join(",")' "/access/users/${upgrader}/token")
+[ "${tokens}" = apply-2 ] || fail "${upgrader} does not hold the new token alone: ${tokens}"
 # The passphrase sealed, with its key on a volume Proxmox VE's backups leave out.
 if pct exec "${ctid}" -- cat /var/lib/kubehenge/unattended.json | grep -qF "${passphrase}"; then
     fail "the appliance keeps the passphrase in the open"
@@ -1104,6 +1107,16 @@ interface_checks
 # Before anything is torn down, so a lane that passes is scanned as fully as one that fails.
 scan_cluster management scan_get_admin
 scan_report "$(basename "$0" .sh)"
+
+step "the appliance's backup job, added again through the interface"
+appliance_jobs='.[] | select(.comment == "Kubehenge appliance")'
+for job in $(list "${appliance_jobs} | .id" /cluster/backup); do
+    pvesh delete "/cluster/backup/${job}"
+done
+expect 204 "adding the backup job" post "${work}/admin.jar" "${admin_csrf}" "${ui}/api/appliance/backup-job" ''
+job=$(list "${appliance_jobs} | \"\(.id) \(.vmid) \(.schedule)\"" /cluster/backup)
+[ "${job#* }" = "${ctid} 02:30" ] || fail "Proxmox VE has no backup job of the appliance as added: ${job}"
+pvesh delete "/cluster/backup/${job%% *}"
 
 step "remove the management cluster from the interface"
 body=$(jq -n --arg p "${passphrase}" '{passphrase: $p, confirm: "delete"}')

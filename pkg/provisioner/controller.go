@@ -70,6 +70,8 @@ type Cloud interface {
 // Reconciler provisions the Proxmox VE side of Clusters built from Kubehenge's ClusterClasses.
 type Reconciler struct {
 	Client client.Client
+	// CredentialNamespace is the interface's, which holds the targets' keys.
+	CredentialNamespace string
 	// DeployKeyProbes keeps the answers of ProbeDeployKey, and ProbeDeployKey asks a repository's host
 	// whether it takes a deploy key. Nil connects to the host.
 	DeployKeyProbes DeployKeyProbes
@@ -422,7 +424,7 @@ func (r *Reconciler) access(ctx context.Context, cluster *clusterv1.Cluster) (Ac
 // refuse logs and records on the Cluster why it does not get what it asks for, as the event
 // <what>Refused.
 func (r *Reconciler) refuse(ctx context.Context, cluster *clusterv1.Cluster, what, why string) {
-	ctrl.LoggerFrom(ctx).Info("privilege refused", "privilege", what, "reason", why)
+	ctrl.LoggerFrom(ctx).V(1).Info("privilege refused", "privilege", what, "reason", why)
 	if r.Events != nil {
 		r.Events.Eventf(cluster, nil, corev1.EventTypeWarning, what+"Refused", "Grant"+what, "%s", why)
 	}
@@ -591,7 +593,7 @@ func (r *Reconciler) addons(ctx context.Context, cluster *clusterv1.Cluster) (Ad
 		return addons, "", err
 	}
 	if refused != "" {
-		ctrl.LoggerFrom(ctx).Info("not installing Rancher: " + refused)
+		ctrl.LoggerFrom(ctx).V(1).Info("not installing Rancher: " + refused)
 		if r.Events != nil {
 			r.Events.Eventf(cluster, nil, corev1.EventTypeWarning, "RancherRefused", "InstallRancher", "%s", refused)
 		}

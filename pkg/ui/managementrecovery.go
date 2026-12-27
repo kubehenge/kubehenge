@@ -47,7 +47,7 @@ func (s *Server) dismissBackupWarning(w http.ResponseWriter, r *http.Request, u 
 		return
 	}
 	s.Log.Warn("management cluster backup warning dismissed", "user", u.ticket.Username)
-	writeJSON(w, http.StatusOK, s.managementBackupsOf())
+	writeJSON(w, http.StatusOK, s.managementBackupsOf(r.Context()))
 }
 
 // exportManagement hands out the export bundle, encrypted with a passphrase the user sets.
@@ -142,7 +142,7 @@ func (s *Server) importManagement(w http.ResponseWriter, r *http.Request, u user
 		return
 	}
 	s.Log.Warn("management cluster state imported", "user", u.ticket.Username, "unreadableSpecs", unreadable)
-	v := s.managementBackupsOf()
+	v := s.managementBackupsOf(r.Context())
 	v.SpecWarning = specsOlderThanImport(unreadable)
 	writeJSON(w, http.StatusOK, v)
 }

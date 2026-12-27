@@ -119,6 +119,8 @@ type defaultBackups struct {
 	TimeZone      string `json:"timeZone"`
 	RetentionDays int    `json:"retentionDays"`
 	Volumes       string `json:"volumes"`
+
+	SharedCredential bool `json:"sharedCredential,omitempty"`
 }
 
 type defaultEtcdSnapshots struct {
@@ -130,8 +132,8 @@ type defaultEtcdSnapshots struct {
 }
 
 // DefaultBackups is the backups variable a new cluster starts with.
-func DefaultBackups(target, zone string) any {
-	return defaultBackups{true, target, defaultBackupSchedule, zone, defaultBackupRetention, backupVolumesAll}
+func DefaultBackups(target, zone string, shared bool) any {
+	return defaultBackups{true, target, defaultBackupSchedule, zone, defaultBackupRetention, backupVolumesAll, shared}
 }
 
 // DefaultEtcdSnapshots is the etcdSnapshots variable a new cluster starts with. No target is the

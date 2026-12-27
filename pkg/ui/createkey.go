@@ -35,7 +35,7 @@ func (s *Server) storeKeyAhead(w http.ResponseWriter, r *http.Request, u user, r
 	if !s.require(w, r, u, pool, privKubeconfig) {
 		return nil, false
 	}
-	purpose, _ := provisioner.CredentialPurposeNamed("backup")
+	purpose, _ := provisioner.CredentialPurposeNamed(backupPurpose)
 	data, problem := credentialValues(purpose, req.BackupKey)
 	if problem != "" {
 		writeError(w, http.StatusUnprocessableEntity, "backup key: "+problem)

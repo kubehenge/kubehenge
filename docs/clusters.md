@@ -156,8 +156,9 @@ The rules apply in this order, and the first that matches decides.
 5. **Load-balancer addresses**, while the serving ports are open. All traffic to the addresses of the [load balancer](#load-balancer).
 6. **Serving ports, from anywhere**, while they are open. The Kubernetes API (6443), ingress (80 and 443), NodePorts (30000 to 32767, TCP and UDP) and ICMP echo of both families. On Talos also Talos's API (50000), which takes only the cluster's client certificates, as the Kubernetes API does.
 7. **Further ports.** `firewall.ports`, such as `tcp/8443` or `udp/4000-4010` in the wizard.
+8. **k3s's Service ports**, while the serving ports are open. On k3s, the ports of a Service of type `LoadBalancer` open on each node whose address its status lists, as servicelb's does. They open and close with that status, within about a minute.
 
-SSH (22) is not among them, so it stays closed unless a group lets it in ([below](#ssh-to-the-nodes)). The NodePort rule covers Kubernetes' default range, since no class sets another. A Service on another port needs it in `firewall.ports`. On k3s without a load balancer, servicelb answers on each node's address, so its ports need opening too.
+SSH (22) is not among them, so it stays closed unless a group lets it in ([below](#ssh-to-the-nodes)). The NodePort rule covers Kubernetes' default range, since no class sets another. A NodePort Service on another port, or an app on the host network, needs its port in `firewall.ports`. On k3s, a `LoadBalancer` Service's port 22 stays closed. So do SCTP ports and Services that name a `loadBalancerClass`.
 
 A new address of the nodes, the management cluster, the appliance, a mesh peer or the load balancer goes into each running VM's `kubehenge` or `kubehenge-lb` IPSet. No node is replaced. When the appliance gets a new address by DHCP, the clusters accept it within a minute. While the controller is away, the IPSets keep what was last written.
 
@@ -301,7 +302,7 @@ It takes effect only where the administrator switched it on for the management c
 
 ##### Failover and quorum
 
-Proxmox VE's HA manager migrates VMs that share a node apart. It restarts the VM of a failed node on another one. A node running an HA resource arms Proxmox VE's watchdog and restarts itself when it loses quorum. On a Proxmox VE cluster without a reliable quorum, leave HA off.
+Proxmox VE's HA manager migrates VMs that share a node apart. It restarts the VM of a failed node on another one. A node running an HA resource arms Proxmox VE's watchdog and restarts itself when it loses quorum. On a Proxmox VE cluster without a reliable quorum, leave HA off. When Proxmox VE refuses a change to HA, the cluster's `HARulesPending` condition and the Health page give its answer until a later try gets through.
 
 Workers are not HA resources. The health check replaces a worker lost with its node.
 
@@ -477,13 +478,13 @@ Velero backs up every namespace but Kubernetes' own and the add-ons', with the d
 
 The **Backup volume** takes only etcd snapshots, which hold no volume data. With no S3 store yet, run one on another machine, such as a NAS, or rent a bucket. A store on the same Proxmox VE host is lost with that host.
 
-Choose the target, the schedule, its time zone, how long each backup is kept and the access key Velero signs in with. Storing that key needs `Sys.Modify` on the workload pool. Without it, backups wait until someone holding that stores one. The key an administrator stored for every cluster never goes into a cluster. Without any target, the choice is off and says so.
+Choose the target, the schedule, its time zone, how long each backup is kept and the access key Velero signs in with. With the setup privileges, **Target's key** is ticked: the cluster takes the [target's key](install-settings.md#keys), and you type nothing. **Own key** stores one for this cluster, which needs `Sys.Modify` on the workload pool. Without it, backups wait until someone holding that stores one. Without any target, the choice is off and says so.
 
 #### etcd snapshot settings
 
 [etcd snapshots](#etcd-snapshots) are on by default. Choose the target (a backup target or **Backup volume**), the schedule, its time zone (the site time zone to start with, else the browser's) and how many snapshots are kept. On RKE2 and k3s, also choose [the distribution's own upload](#the-distributions-own-upload).
 
-On a backup target they use the backups' access key, entered once for both. Without `Sys.Modify` on the workload pool to store it, they wait as backups do. With backups on, the snapshots go to the backups' target, since one access key reaches one store. A cluster started from another takes that cluster's snapshot settings, or the default where it never set any.
+On a backup target they use the backups' access key, entered once for both. With no key of their own they take the target's. With neither, they wait. With backups on, the snapshots go to the backups' target, since one access key reaches one store. A cluster started from another takes that cluster's snapshot settings, or the default where it never set any.
 
 #### Pod security
 
@@ -1917,11 +1918,11 @@ They go under `<prefix>/<namespace>.<name>/rke2-etcd` or `k3s-etcd`. They run on
 
 #### What the upload grants
 
-The servers get a configuration drop-in that points them at a Secret Kubehenge writes into the cluster, with the target's certificate verified. The cluster's own access key to the target goes into that Secret, `kubehenge-etcd-s3` in the cluster's `kube-system`.
+The servers get a configuration drop-in that points them at a Secret Kubehenge writes into the cluster, with the target's certificate verified. The cluster's own access key to the target goes into that Secret, `kubehenge-etcd-s3` in the cluster's `kube-system`. With `backups.sharedCredential` the target's key goes there instead.
 
 Whoever may read Secrets there, every cluster admin among them, reads the key. With it they read everything the key reaches in the target. Limit it to the cluster's bucket or folder.
 
-The credential for every cluster never goes into a cluster. Without one of the cluster's own, the upload waits with an `EtcdUploadHeld` event. The controller removes the Secret again once every server that still has the drop-in has been replaced. Servers not yet replaced keep uploading on schedule.
+Without a key of the cluster's own or `backups.sharedCredential`, the upload waits with an `EtcdUploadHeld` event. The controller removes the Secret again once every server that still has the drop-in has been replaced. Servers not yet replaced keep uploading on schedule.
 
 #### What the upload risks and costs
 
@@ -2155,6 +2156,7 @@ The interface checks the signed-in user's Proxmox VE privileges on each cluster'
 | Take an etcd snapshot now | `VM.Allocate` | the cluster's pool |
 | Download an etcd snapshot, restore etcd | `Sys.Modify` | the cluster's pool |
 | Store a cluster's own backup access key | `Sys.Modify` | the workload pool when creating, the cluster's pool when changing |
+| Store a backup target's key, or have a cluster take it | the [setup privileges](install.md#who-may-set-it-up) | `/` |
 | Download the admin kubeconfig | `Sys.Modify` | the cluster's pool |
 | Open the cluster in the shared Headlamp signed in as cluster-admin, where the [Headlamp sign-in](install-settings.md#headlamp-sign-in) is on | `Sys.Modify` | the cluster's pool |
 | Use the Helm app catalogue and the Prometheus charts in the shared Headlamp, where the [Headlamp actions](install-settings.md#headlamp-actions) are on. In the cluster they act with the cluster's own rights | `VM.Audit` | the cluster's pool |
@@ -2401,8 +2403,8 @@ kubectl -n clusters get secret prod-kubeconfig -o jsonpath='{.data.value}' | bas
 | `headlamp` | no | `enabled` (default false). `hostname`, to serve it through the cluster's ingress controller. `tlsSecret`, a Secret in the `headlamp` namespace with the certificate for `hostname`. When unset, one from the certificates add-on while it is on, else the ingress controller's default certificate. `access`, `token` (default) or `view`, read-only without sign-in ([above](#add-ons)). The cluster's page links to the web interface of each add-on with a `hostname`, as do `kubehenge cluster get` and the interface's API. |
 | `monitoring` | no | `enabled` (default false), which installs cert-manager too ([above](#add-ons)). `hostname`, to serve Grafana through the cluster's ingress controller. `tlsSecret`, a Secret in the `monitoring` namespace with the certificate for `hostname`. When unset, as for `headlamp`. `alertReceivers`, `remoteWrite` and `externalAlertmanagers`, with their secrets as stored credentials ([above](#monitoring-alerts-and-remote-write)). |
 | `logs` | no | Loki and Grafana Alloy, which need `monitoring` ([above](#add-ons)). `enabled` (default false). `collector`, `node` (default) or `api`. `retentionDays` (1 to 366, default 7). `sizeGiB`, Loki's volume (1 to 1024, default 10), which only grows. `outputs`, up to 4 more destinations ([above](#add-ons)). Each has `name`, `kind` (`syslog`, `otlp` or `loki`), `endpoint`, optional `caBundle` (PEM), `streams` (a list of `containers`, `events`, `nodes` and `audit`, default all) and `auth` (`none`, `basic` or `bearer`, default `none`). |
-| `backups` | no | Velero ([above](#back-up-and-restore)). `enabled` (default false). `target`, the name of one of the administrator's targets, needed while `enabled`. `schedule`, a cron expression of five fields or a descriptor such as `@weekly` (default `0 2 * * *`). `timeZone` (default the site time zone, else `UTC`). `retentionDays` (1 to 3650, default 7). `volumes`, `all` (default) or `annotated`, only the volumes a pod names in its `backup.velero.io/backup-volumes` annotation. `existingSecret`, a Secret of your own in the cluster's `velero` namespace. It holds the store's keys as Velero's credentials file under the key `cloud`. It replaces the credential stored through the interface for the cluster, or else for every cluster. Kubehenge creates the namespace, and switching backups off deletes it with the Secret. `readFrom`, up to 10 clusters of the same namespace backing up to the same target whose backups this one lists to restore ([Restore into another cluster](#restore-into-another-cluster)). |
-| `etcdSnapshots` | no | etcd snapshots ([above](#etcd-snapshots)). `enabled` (default true). `target`, the name of one of the administrator's targets. Without one the snapshots go to the management cluster's backup volume. `schedule`, as for `backups` (default `0 */12 * * *`). `timeZone` (default the site time zone, else `UTC`). `keep`, the number of snapshots kept (1 to 1000, default 14). `distributionUpload` (default false), on RKE2 and k3s only and while `enabled`, with a `target`, the distribution's own upload ([above](#the-distributions-own-upload)). They are written with the credential stored through the interface for the cluster, or else for every cluster. While `backups` is enabled too, `target` must be the backups' target. |
+| `backups` | no | Velero ([above](#back-up-and-restore)). `enabled` (default false). `target`, the name of one of the administrator's targets, needed while `enabled`. `schedule`, a cron expression of five fields or a descriptor such as `@weekly` (default `0 2 * * *`). `timeZone` (default the site time zone, else `UTC`). `retentionDays` (1 to 3650, default 7). `volumes`, `all` (default) or `annotated`, only the volumes a pod names in its `backup.velero.io/backup-volumes` annotation. `existingSecret`, a Secret of your own in the cluster's `velero` namespace. It holds the store's keys as Velero's credentials file under the key `cloud`. It replaces the credential stored through the interface for the cluster, or else the target's. `sharedCredential` (default false), the target's key goes into the cluster. It needs the right to get that key's Secret, and is refused beside `existingSecret`. Kubehenge creates the namespace, and switching backups off deletes it with the Secret. `readFrom`, up to 10 clusters of the same namespace backing up to the same target whose backups this one lists to restore ([Restore into another cluster](#restore-into-another-cluster)). |
+| `etcdSnapshots` | no | etcd snapshots ([above](#etcd-snapshots)). `enabled` (default true). `target`, the name of one of the administrator's targets. Without one the snapshots go to the management cluster's backup volume. `schedule`, as for `backups` (default `0 */12 * * *`). `timeZone` (default the site time zone, else `UTC`). `keep`, the number of snapshots kept (1 to 1000, default 14). `distributionUpload` (default false), on RKE2 and k3s only and while `enabled`, with a `target`, the distribution's own upload ([above](#the-distributions-own-upload)). They are written with the credential stored through the interface for the cluster, or else the target's. While `backups` is enabled too, `target` must be the backups' target. |
 | `podSecurity` | no | `admission`, the level Pod Security Admission enforces in every namespace that labels none of its own: `privileged` (default), `baseline` or `restricted`. Changing it replaces the control-plane machines. `kyverno`, the level Kyverno enforces in every namespace: `off` (default), `baseline` or `restricted` ([above](#add-ons)). |
 | `istio` | no | `enabled` (default false): Istio in ambient mode ([above](#add-ons)). |
 | `namespaceLabels` | no | Up to 20 labels, as key and value, put on the namespaces the add-ons install into ([above](#add-ons-and-your-policies)). Keys and values follow Kubernetes' label syntax. The webhook refuses `kubernetes.io/metadata.name`. |

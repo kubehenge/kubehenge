@@ -5,7 +5,7 @@
 # replaced moves there, since a placement holds for the VMs created after it; and with the second node down, Kubehenge leaves it out of the cluster's placement,
 # so that the cluster, let onto every node again, keeps to the one online and grows there. With the
 # second node back, it has that node in its placement again, and nothing of the cluster is left once
-# it is deleted.
+# it is deleted. Its control plane is in Proxmox VE HA throughout.
 #
 #   test/e2e/two-nodes.sh
 #
@@ -107,6 +107,24 @@ nodes_initialised() {
         and (any(.spec.taints[]?; .key == "node.cloudprovider.kubernetes.io/uninitialized") | not))] | length') || return 1
     [ "${n}" = "$1" ]
 }
+# ha_of <resources|rules>: the cluster's HA objects, as a JSON list.
+ha_of() {
+    pve_get "cluster/ha/$1" | jq -c --arg p "/${ns}." '[.data[] | select(.comment // "" | contains($p))]'
+}
+# ha_on <node>: whether HA holds the control plane's VM, on that node, and one rule keeps it there.
+ha_on() {
+    # shellcheck disable=SC2310 # polled; no answer is not HA on that node.
+    resources=$(ha_of resources) && rules=$(ha_of rules) && vms=$(pve_get "cluster/resources?type=vm") || return 1
+    printf '%s' "${vms}" | jq -e --argjson res "${resources}" --argjson rules "${rules}" --arg n "$1" '($res | length) == 1
+        and ($rules | map([.type, .resources, .nodes])) == [["node-affinity", $res[0].sid, $n]]
+        and any(.data[]; "vm:\(.vmid)" == $res[0].sid and .node == $n)' > /dev/null
+}
+# ha_holds <resources|rules> <count>: whether the cluster has that many of them.
+ha_holds() {
+    # shellcheck disable=SC2310 # polled; no answer is not the count looked for.
+    list=$(ha_of "$1") || return 1
+    printf '%s' "${list}" | jq -e --argjson n "$2" 'length == $n' > /dev/null
+}
 # allow <JSON list of nodes, or null>: keeps the cluster to the nodes, or lets it onto every node.
 allow() {
     variables=$(kubectl -n "${ns}" get cluster/nodes -o json |
@@ -157,9 +175,6 @@ ${own_registry}
         value: ${KUBEHENGE_E2E_SHARED_STORAGE}
       - name: allowedNodes
         value: ["${second}"]
-      # Proxmox VE HA fences a failed node through its watchdog, which the test's nodes lack.
-      - name: proxmoxHA
-        value: false
       - name: controlPlaneMachine
         value: {cores: ${KUBEHENGE_E2E_CONTROL_PLANE_CORES:-2}, memoryMiB: ${control_plane_mib}}
       - name: workerMachine
@@ -168,6 +183,7 @@ EOF
 kubectl -n "${ns}" wait --for=condition=Available cluster/nodes --timeout=40m
 kubectl -n "${ns}" get secret nodes-kubeconfig -o jsonpath='{.data.value}' | base64 -d > "${work}/nodes"
 until_true 600 "every machine on ${second}" all_on "${second}"
+until_true 600 "the control plane in HA, kept to ${second}" ha_on "${second}"
 until_true 600 "both nodes ready" nodes_ready 2
 
 step "kept to ${first}, every machine replaced moves there"
@@ -181,6 +197,7 @@ for deployment in $(kubectl -n "${ns}" get machinedeployments -l cluster.x-k8s.i
     kubectl -n "${ns}" patch "${deployment}" --type=merge -p "{\"spec\": {\"rollout\": {\"after\": \"${now}\"}}}"
 done
 until_true 2400 "every machine on ${first}" all_on "${first}"
+until_true 600 "the new control plane in HA, kept to ${first}" ha_on "${first}"
 until_true 600 "both nodes ready" nodes_ready 2
 
 step "with ${first}'s API not answering, the cluster grows by a worker with a volume"
@@ -250,6 +267,8 @@ allow null
 kubectl -n "${ns}" patch cluster/nodes --type=json -p '[{"op": "replace", "path": "/spec/topology/workers/machineDeployments/0/replicas", "value": 2}]'
 until_true 2400 "every machine, the new worker too, on ${first}" all_on "${first}"
 until_true 600 "three nodes ready" nodes_ready 3
+until_true 300 "the HA rule keeping the control plane to nodes gone" ha_holds rules 0
+until_true 60 "the control plane still in HA" ha_holds resources 1
 
 step "${second} back in the cluster's placement, and the cluster deleted"
 sh -c "${KUBEHENGE_E2E_UP}"
@@ -264,6 +283,8 @@ left=$(pve_get "cluster/resources?type=vm" | jq --arg p "/${ns}." '[.data[] | se
 pools=$(pve_get pools)
 printf '%s' "${pools}" | jq -e --arg p "/${ns}." '[.data[] | select(.poolid | contains($p))] | length == 0' > /dev/null ||
     fail "the cluster's pool is still there"
+until_true 60 "the cluster's HA resources gone" ha_holds resources 0
+until_true 60 "the cluster's HA rules gone" ha_holds rules 0
 kubectl delete namespace "${ns}" --wait --timeout=5m
 
 printf '\nPASS\n'

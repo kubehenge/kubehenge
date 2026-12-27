@@ -38,6 +38,21 @@ describe("backup targets editor", () => {
     }
   });
 
+  it("says what keeps the key that only the management backups follow", async () => {
+    const user = userEvent.setup({ delay: null });
+    render(
+      <BackupTargets
+        initial={[{ name: "offsite", bucket: "backups" }]}
+        usedBy={{ offsite: ["the management cluster"] }}
+        keys={{ state: { offsite: { set: true } }, pending: {}, change: vi.fn<() => void>() }}
+        onChange={vi.fn<(v: BackupTarget[]) => void>()}
+      />,
+    );
+    await user.click(screen.getByRole("button", { name: "Edit offsite" }));
+    await user.click(screen.getByRole("button", { name: "Remove" }));
+    expect(screen.getByText(/management backups keep it/u)).toBeVisible();
+  });
+
   it("drops a discarded draft without a trace", async () => {
     const onChange = vi.fn<(v: BackupTarget[]) => void>();
     const user = userEvent.setup({ delay: null });

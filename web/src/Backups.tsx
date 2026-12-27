@@ -103,6 +103,7 @@ export interface BackupsValue {
   retentionDays?: number;
   volumes?: BackupVolumes;
   existingSecret?: string;
+  sharedCredential?: boolean;
   /** The clusters of its namespace whose backups the cluster's Velero lists beside its own. */
   readFrom?: string[];
 }
@@ -116,6 +117,9 @@ export function backupsOf(v: unknown): BackupsValue {
     if (filled(s)) {
       out[k] = s;
     }
+  }
+  if (r["sharedCredential"] === true) {
+    out.sharedCredential = true;
   }
   const days = quantity(r["retentionDays"]);
   if (days !== undefined) {
@@ -354,8 +358,8 @@ export function targetProblem(target: string, targets: OfferedTarget[], kept?: s
   return undefined;
 }
 
-/** backupsVariable is the variable the fields set. It keeps a Secret the cluster names for the keys. */
-export function backupsVariable(f: BackupFields, existingSecret?: string): BackupsValue {
+/** backupsVariable is the variable the fields set. It keeps where the cluster takes its keys from. */
+export function backupsVariable(f: BackupFields, existingSecret?: string, shared?: boolean): BackupsValue {
   const v: BackupsValue = {
     enabled: true,
     target: f.target,
@@ -366,6 +370,9 @@ export function backupsVariable(f: BackupFields, existingSecret?: string): Backu
   };
   if (filled(existingSecret)) {
     v.existingSecret = existingSecret;
+  }
+  if (shared === true) {
+    v.sharedCredential = true;
   }
   if (f.readFrom.length > 0) {
     v.readFrom = f.readFrom.toSorted();
@@ -704,6 +711,24 @@ function BackupsMaster({
   );
 }
 
+// useSharedKey is whether the cluster takes the target's access key, and whether one is there.
+function useSharedKey(current: BackupsValue, target: string, ownKeySet: boolean | undefined) {
+  const session = usePoll(api.session, pollIdle).data;
+  const [shared, setShared] = useState(current.sharedCredential === true);
+  const [typingOwn, setTypingOwn] = useState(false);
+  const targetKeys = session?.targetKeys;
+  return {
+    shared,
+    typingOwn,
+    mayShare: session?.canUseTargetKeys === true,
+    keySet: shared ? targetKeys && targetKeys[target] === true : ownKeySet,
+    share: (v: boolean): void => {
+      setShared(v);
+      setTypingOwn(!v);
+    },
+  };
+}
+
 function BackupsForm({
   cluster: c,
   zone,
@@ -726,19 +751,22 @@ function BackupsForm({
   // Whether the access key is stored, once read. Backups with no key would send nothing.
   const [keySet, setKeySet] = useState<boolean>();
   const fields = withTarget(typed, targets);
+  const access = useSharedKey(current, fields.target, keySet);
   const kept = current.enabled ? current.target : undefined;
   // The etcd snapshots share the access key, so they share the store. A cluster already on two
   // targets is refused only once it changes one of them.
   const etcd = record(c.variables["etcdSnapshots"]);
   const snapshots = etcd["enabled"] === true && fields.target !== kept ? text(etcd["target"]) : undefined;
   const problems = enabled ? backupProblems(fields, targets, { kept, snapshots }) : {};
-  const next: BackupsValue = enabled ? backupsVariable(fields, current.existingSecret) : { ...current, enabled: false };
+  const next: BackupsValue = enabled
+    ? backupsVariable(fields, current.existingSecret, access.shared)
+    : { ...current, enabled: false };
   const before: BackupsValue = current.enabled
-    ? backupsVariable(backupFieldsOf(current), current.existingSecret)
+    ? backupsVariable(backupFieldsOf(current), current.existingSecret, current.sharedCredential)
     : current;
   const changed = JSON.stringify(next) !== JSON.stringify(before);
   const none = targets.length === 0 && !current.enabled;
-  const gateReason = submitReason({ enabled, stored: filled(current.existingSecret), keySet });
+  const gateReason = submitReason({ enabled, stored: filled(current.existingSecret), keySet: access.keySet });
   return (
     <Dialog
       title={current.enabled ? "Edit backups" : "Set up backups"}
@@ -764,6 +792,10 @@ function BackupsForm({
           existingSecret={current.existingSecret}
           target={targets.find((t) => t.name === fields.target)}
           onRead={(read, set) => setKeySet(read ? set : undefined)}
+          shared={access.shared}
+          typing={access.typingOwn}
+          mayShare={access.mayShare}
+          onShared={(v) => access.share(v)}
         />
       )}
       {enabled && <BackupFieldset value={fields} onChange={setTyped} targets={targets} problems={problems} />}
@@ -791,15 +823,39 @@ function BackupKey({
   existingSecret,
   target,
   onRead,
+  shared,
+  typing,
+  mayShare,
+  onShared,
 }: {
   cluster: Cluster;
   existingSecret: string | undefined;
   target: OfferedTarget | undefined;
   onRead: (read: boolean, set: boolean) => void;
+  shared: boolean;
+  /** A key of the cluster's own was asked for, so its fields open. */
+  typing: boolean;
+  mayShare: boolean;
+  onShared: (shared: boolean) => void;
 }): JSX.Element {
-  return filled(existingSecret) ? (
-    <p className="hint">Access key: Secret {existingSecret} in velero</p>
-  ) : (
+  if (filled(existingSecret)) {
+    return <p className="hint">Access key: Secret {existingSecret} in velero</p>;
+  }
+  if (shared) {
+    return (
+      <Field label="Access key">
+        {() => (
+          <span className="state-row">
+            <span className="muted">Target's key</span>
+            <button type="button" onClick={() => onShared(false)}>
+              Set own key
+            </button>
+          </span>
+        )}
+      </Field>
+    );
+  }
+  return (
     <div className="flat">
       <CredentialField
         label="Access key"
@@ -808,8 +864,16 @@ function BackupKey({
         keys={backupKeys}
         hint={backupCredentialHint(c.namespace, c.name, target)}
         setLabel="Set key"
+        startOpen={typing}
         onRead={onRead}
       />
+      {mayShare && (
+        <div className="actions">
+          <button type="button" onClick={() => onShared(true)}>
+            Use target's key
+          </button>
+        </div>
+      )}
     </div>
   );
 }

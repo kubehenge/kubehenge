@@ -111,7 +111,7 @@ A restore downloads and decrypts the snapshot on the appliance and checks it aga
 
 ### Backup volume
 
-The module installs the Proxmox CSI plugin in the management cluster, from the workload add-on's chart and images. Its token holds `VM.Audit` and `VM.Config.Disk`, so it attaches and grows disks but deletes none. The storage class `kubehenge-management` keeps a released volume.
+The module installs the Proxmox CSI plugin in the management cluster, from the workload add-on's chart and images. Its token holds `VM.Audit` and `VM.Config.Disk`, so it attaches and grows disks but deletes none. The storage class `kubehenge-management` keeps a released volume. The plugin tracks no storage capacity here, so it makes no new volume for a claim.
 
 The backup volume is the disk of a stopped VM, `kubehenge-backups`, outside the management pool. The VM has protection on, and a static volume binds its disk, so deleting the management VMs leaves it. A small store in `kubehenge-system` serves it with a token from a Secret. The appliance reaches it through a port-forward to its pod, and the controller over the network, which a NetworkPolicy opens to the controller's pods alone. The snapshots and exports on it are encrypted to an age key sealed with the state's key.
 
@@ -218,6 +218,7 @@ Kubehenge's controller writes each cluster VM's Proxmox VE firewall, with its ow
 
 - **What it writes.** Two IPSets, `kubehenge` for the cluster's own sources and `kubehenge-lb` for its load-balancer addresses, then the rules, the VM's firewall options and `firewall=1` on every interface, in that order. It reads the five first and writes only what differs. The rules are those of [clusters.md](clusters.md#firewall), with tcp/50000 on Talos.
 - **When.** Within seconds of capmox's network write, which is before the VM serves. A replaced VM gets it again. Nothing is kept between passes, so a restart or a retry is safe. The controller asks again every 5 seconds until a VM is complete and running, and every minute after.
+- **k3s's Service ports.** Each pass of a k3s VM lists the workload cluster's Services with the admin kubeconfig the controller already reads, so it needs no watch and no new right. A port opens where the Service's status lists one of the VM's addresses, in rules of their own below the block, so one change writes only its rule. While the Services cannot be read, a VM keeps the ports it has, and a failed read waits a minute. A change to them alone records no `FirewallSetBack`.
 - **Only its own.** A VM ID now held by a VM of another pool or name is never written. The Machine gets `FirewallNotWritten` with reason `VMNotMachines`. Rules that others add stay below Kubehenge's block. A cluster whose firewall is off loses Kubehenge's rules and IPSets and nothing else.
 - **Set back.** An edit of a complete VM's firewall is set back, with a `FirewallSetBack` event on the Cluster.
 - **When it cannot write.** After a minute the Machine gets `FirewallNotWritten` with Proxmox VE's answer, and the Cluster one warning per cause. The next full write clears it.
@@ -605,9 +606,9 @@ Before the chart installs, the controller writes the keys and the store's access
 
 #### Access keys
 
-Velero signs in to the store with the cluster's own credential, typed into the interface. Alternatively `existingSecret` names a Secret the owner keeps in `velero`. The controller reads credentials when it reconciles the cluster, with no watch on Secrets. A new one reaches Velero within ten minutes.
+Velero signs in to the store with the cluster's own credential, typed into the interface, or with `sharedCredential` the target's. Alternatively `existingSecret` names a Secret the owner keeps in `velero`. The controller reads credentials when it reconciles the cluster, with no watch on Secrets. A new one reaches Velero within ten minutes.
 
-The credential an administrator stored for every cluster reaches every cluster's folder. Only the controller uses it, for the etcd snapshots of clusters without a key of their own. It never goes into a cluster, whose admins could delete the other clusters' backups with it.
+A backup target's key, in the Secret `kubehenge-backup-target-<target>` in the interface's namespace, reaches every cluster's folder. The controller takes the etcd snapshots of clusters without a key of their own with it. It goes into a cluster only where `backups.sharedCredential` records it, which the webhook holds to those who may get the Secret. Its admins can then reach the other clusters' backups. The appliance keeps a copy for the management cluster's backups, and replaces it only with a newer one.
 
 #### Velero's rights
 
@@ -1348,7 +1349,7 @@ The management cluster's admin kubeconfig and talosconfig stay inside that state
    - It installs Kubehenge, OpenTofu, the management-cluster module, the service units and the shared Headlamp, a single Kubernetes web interface for every cluster.
    - It adds the API's CA to the container's trust store and switches off the template's SSH and mail servers.
    - It starts the interface on ports 443 and 8443 (the shared Headlamp) as an unprivileged user.
-   - It installs Debian's `unattended-upgrades` for daily security updates through the installer's proxy, and only warns where Debian's mirrors are out of reach. `--upgrade` adds it where it is missing.
+   - It installs Debian's `unattended-upgrades` for daily security updates through the installer's proxy, and only warns where Debian's mirrors are out of reach. `--upgrade` adds it where it is missing. A proxy saved in Setup takes the installer's place from the next `apt` run, and installs it where it is missing.
    - It sets the container's protection, so Proxmox VE refuses to destroy it until that is taken off.
 7. If you said yes, adds the Kubernetes entry to this node's Proxmox VE interface.
 8. Prints the address and the certificate's fingerprint.
@@ -1552,7 +1553,7 @@ Pod and service ranges must stay clear of the nodes' network and of each other.
 | Clusters' nodes, for time | NTP servers on UDP 123: the node image's public pool, or the hosts in the cluster's **Time servers** ([clusters.md](clusters.md#network)). Talos's default is `time.cloudflare.com`. |
 | The management cluster's nodes | Container registries and the Cluster API providers' release files. `factory.talos.dev`, where the controller registers the Talos schematic for an upgrade's installer. While the template refresh and request Jobs make templates, the node OSes' image mirrors and vaults for their signed checksums (`repo.almalinux.org`, `vault.almalinux.org`, `dl.rockylinux.org`). Every Talos template's build VM image is checked against `repo.almalinux.org` or `vault.almalinux.org` there. RKE2's and k3s's release channels, for automatic upgrades, and their releases' checksum files and install scripts on GitHub, read once per release. The add-on chart repositories: `ghcr.io` (most add-on charts, among them the Proxmox VE cloud controller manager and CSI plugin), `quay.io` (Cilium and cert-manager), `docs.tigera.io`, `kubernetes-sigs.github.io` (Headlamp), `releases.rancher.com`, `vmware-tanzu.github.io` (Velero), `metallb.github.io` and `kube-vip.github.io`. |
 | Clusters' nodes | Container registries. On Talos, `factory.talos.dev`, the registry an upgrade's installer comes from. On RKE2 and k3s, GitHub (`github.com` and `raw.githubusercontent.com`), for the release and its images, which a node installs when it boots. A site that blocks them gives each cluster a proxy, registry mirrors, trusted CAs and a mirror of the releases ([clusters.md](clusters.md#sites-with-limited-access)). |
-| The VM that prepares a template | Nothing: it has no network. The machine that makes its disk reaches its node OS's package mirrors and `quay.io` (for the image builder's tool image, by digest). Once a newer minor release replaces the image's, its node OS's vault (`vault.almalinux.org`, `dl.rockylinux.org`). For Talos, `ghcr.io` and `pkg-containers.githubusercontent.com`, where `ghcr.io` redirects its downloads, for Sidero's imager, installer base and guest agent. For RKE2 and k3s, `rpm.rancher.io` (their SELinux policies). For kubeadm, `pkgs.k8s.io`, the node OS's EPEL mirror (containerd), `registry.k8s.io`, GitHub (for cosign) and Sigstore's `tuf-repo-cdn.sigstore.dev`, to check the images' signatures. |
+| The VM that prepares a template | Nothing: it has no network. The machine that makes its disk reaches its node OS's package mirrors and `quay.io` (for the image builder's tool image, by digest). Once a newer minor release replaces the image's, its node OS's vault (`vault.almalinux.org`, `dl.rockylinux.org`). For Talos, `ghcr.io` and `pkg-containers.githubusercontent.com`, where `ghcr.io` redirects its downloads, for Sidero's imager, installer base and guest agent. For RKE2 and k3s, `rpm.rancher.io` (their SELinux policies). For kubeadm, `pkgs.k8s.io`, the node OS's EPEL mirror (containerd), `registry.k8s.io`, GitHub (for cosign) and Sigstore's `tuf-repo-cdn.sigstore.dev`, for the current keys to check the images' signatures with. Where Sigstore cannot be reached or its answer is refused, the check uses the keys Kubehenge ships. |
 
 ### The Proxmox VE relay
 

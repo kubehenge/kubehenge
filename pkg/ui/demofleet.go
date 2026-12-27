@@ -248,6 +248,12 @@ func newDemoFleet(now time.Time, raw []byte) (*demoFleet, error) {
 	}
 	f.objects = append(f.objects, classes...)
 	f.objects = append(f.objects, f.settingsObjects()...)
+	// The key of the demo's one backup target, so that the wizard offers it.
+	f.objects = append(f.objects, &corev1.Secret{
+		Namespace: demoNamespace, Name: provisioner.TargetKeySecretName("offsite"), Type: provisioner.CredentialType,
+		Labels: map[string]string{provisioner.CredentialLabel: backupPurpose, provisioner.BackupTargetLabel: "offsite"},
+		Data:   map[string][]byte{"accessKeyID": []byte("demo"), "secretAccessKey": []byte("demo")},
+	})
 	vmid := 101
 	for i := range f.data.Clusters {
 		if err := f.add(&f.data.Clusters[i], &vmid); err != nil {
@@ -669,8 +675,8 @@ func (f *demoFleet) add(d *demoCluster, vmid *int) error {
 	if slices.Contains(d.AddOns, "backups") {
 		// The access key of a cluster whose backups run, so that its Options show it as set.
 		f.objects = append(f.objects, &corev1.Secret{
-			Namespace: demoNamespace, Name: provisioner.CredentialName(d.Name, "backup"), Type: provisioner.CredentialType,
-			Labels:      map[string]string{provisioner.CredentialLabel: "backup"},
+			Namespace: demoNamespace, Name: provisioner.CredentialName(d.Name, backupPurpose), Type: provisioner.CredentialType,
+			Labels:      map[string]string{provisioner.CredentialLabel: backupPurpose},
 			Annotations: map[string]string{provisioner.CredentialSetBy: "demo@pve", provisioner.CredentialSetAt: created.Format(time.RFC3339)},
 			Data:        map[string][]byte{"value": []byte("demo")},
 		})

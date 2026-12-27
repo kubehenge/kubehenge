@@ -155,14 +155,14 @@ func checkEtcdSnapshots(old, c *clusterv1.Cluster, class *clusterv1.ClusterClass
 }
 
 // etcdCredentialMissing says what the controller lacks to write the cluster's etcd snapshots to its
-// target: the store's keys, from the cluster's own credential or the one for every cluster. It is
-// empty where snapshots are off or the keys are there.
-func etcdCredentialMissing(ctx context.Context, c client.Reader, cluster *clusterv1.Cluster) (string, error) {
+// target: the store's keys, from the cluster's own credential or the target's. It is empty where
+// snapshots are off or the keys are there.
+func etcdCredentialMissing(ctx context.Context, c client.Reader, keys string, cluster *clusterv1.Cluster) (string, error) {
 	s, err := EtcdSnapshotsOf(cluster)
 	if err != nil || !s.Enabled || s.Target == "" {
 		return "", err
 	}
-	_, why, err := backupCredential(ctx, c, cluster)
+	_, why, err := backupCredential(ctx, c, keys, cluster, s.Target)
 	return why, err
 }
 
@@ -465,8 +465,10 @@ type EtcdSnapshotter struct {
 	// start before the cache has the request taken away, and would take another.
 	Reader         client.Reader
 	ClassNamespace string
-	Etcd           EtcdSource
-	Targets        *ClusterTargets
+	// CredentialNamespace is the interface's, which holds the targets' keys.
+	CredentialNamespace string
+	Etcd                EtcdSource
+	Targets             *ClusterTargets
 	// Events reports on a Cluster each snapshot and why one failed. It may be nil.
 	Events events.EventRecorder
 	Now    func() time.Time
@@ -591,7 +593,7 @@ func (s *EtcdSnapshotter) succeeded(ctx context.Context, cluster *clusterv1.Clus
 // target, and says whether it did. Once a key is there it clears the wait at once: the control
 // plane may still be coming up, and no snapshot would set the condition for a while.
 func (s *EtcdSnapshotter) snapshotsWaitForKey(ctx context.Context, cluster *clusterv1.Cluster) (bool, error) {
-	missing, err := etcdCredentialMissing(ctx, s.Client, cluster)
+	missing, err := etcdCredentialMissing(ctx, s.Client, s.CredentialNamespace, cluster)
 	if err != nil {
 		return false, err
 	}
@@ -838,7 +840,9 @@ func StoreEtcdSnapshot(ctx context.Context, store ObjectStore, folder string, ta
 type ClusterTargets struct {
 	Client         client.Client
 	ClassNamespace string
-	OpenStore      OpenStore
+	// CredentialNamespace is the interface's, which holds the targets' keys.
+	CredentialNamespace string
+	OpenStore           OpenStore
 	// Volume is the backup volume, for clusters whose snapshots name no target. It may be nil
 	// where nothing reads the volume.
 	Volume BackupVolume
@@ -926,7 +930,7 @@ func (ts *ClusterTargets) Open(ctx context.Context, cluster *clusterv1.Cluster, 
 	if !found {
 		return nil, fmt.Errorf("backup target %q does not exist", name)
 	}
-	credential, missing, err := backupCredential(ctx, ts.Client, cluster)
+	credential, missing, err := backupCredential(ctx, ts.Client, ts.CredentialNamespace, cluster, name)
 	if err != nil {
 		return nil, err
 	}

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"slices"
 	"strings"
 	"testing"
@@ -230,7 +231,7 @@ func TestProxmoxGuestFilesReadsThroughTheVMsNode(t *testing.T) {
 		case r.URL.Path == "/api2/json/cluster/resources":
 			_, _ = w.Write([]byte(`{"data":[{"vmid":101,"node":"pve2","status":"running"}]}`))
 		case r.URL.Path == "/api2/json/nodes/pve2/qemu/101/agent/file-read" &&
-			r.URL.Query().Get("file") == templates.BootLogFile && r.URL.Query().Get("count") == "2097152":
+			r.URL.RawQuery == url.Values{"file": {templates.BootLogFile}}.Encode():
 			_, _ = w.Write([]byte(`{"data":{"content":"lines","truncated":1}}`))
 		default:
 			http.Error(w, `{"data":null}`, http.StatusForbidden)

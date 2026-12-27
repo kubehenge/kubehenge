@@ -113,7 +113,7 @@ if [ "${test}" = two-nodes ]; then
     # The second node's address, which its certificate lists and the cluster's CA signs once it has joined.
     export KUBEHENGE_E2E_API_FALLBACK_URL=https://172.21.99.4:8006
     TF_VAR_proxmox_fallback_endpoints=$(jq -cn --arg u "${KUBEHENGE_E2E_API_FALLBACK_URL}" '[$u]')
-    export TF_VAR_proxmox_fallback_endpoints
+    export TF_VAR_proxmox_fallback_endpoints TF_VAR_proxmox_ha=true
 fi
 : "${KUBEHENGE_PROXMOX_URL:?}" "${KUBEHENGE_PROXMOX_TOKEN:?}" "${KUBEHENGE_PROXMOX_CA:?}" "${KUBEHENGE_E2E_NODE:?}"
 : "${KUBEHENGE_E2E_GATEWAY:?}" "${KUBEHENGE_E2E_DNS:?}" "${KUBEHENGE_E2E_REGISTRY:?}"
@@ -832,6 +832,9 @@ case "${test}" in
         # A drop looks like a node that is rebooting, and pve2 still forwards calls for pve's VMs.
         export KUBEHENGE_E2E_API_DOWN='docker exec kubehenge-e2e-pve iptables-nft -I INPUT -p tcp --dport 8006 ! -s 172.21.99.4 ! -i lo -j DROP'
         export KUBEHENGE_E2E_API_UP='docker exec kubehenge-e2e-pve iptables-nft -D INPUT -p tcp --dport 8006 ! -s 172.21.99.4 ! -i lo -j DROP'
+        # Without a watchdog the HA manager never runs, so it cannot move or fence a VM. Kubehenge sizes
+        # its HA rules by the nodes the manager lists, so they are listed here.
+        docker exec kubehenge-e2e-pve sh -c 'mkdir -p /etc/pve/ha && echo "{\"node_status\":{\"pve\":\"online\",\"pve2\":\"online\"}}" >/etc/pve/ha/manager_status'
         e2e e2e-two-nodes
         ;;
     # Checked before anything was built.

@@ -398,7 +398,7 @@ func (r *Reconciler) clientSecret(ctx context.Context, cluster *clusterv1.Cluste
 
 // gitOpsWaits reports on the cluster what its GitOps waits for.
 func (r *Reconciler) gitOpsWaits(ctx context.Context, cluster *clusterv1.Cluster, missing string) {
-	ctrl.LoggerFrom(ctx).Info("GitOps waits for " + missing)
+	ctrl.LoggerFrom(ctx).V(1).Info("GitOps waits for " + missing)
 	if r.Events != nil {
 		r.Events.Eventf(cluster, nil, corev1.EventTypeWarning, "GitOpsWaiting", "SyncRepository", "GitOps waits for %s", missing)
 	}

@@ -127,7 +127,7 @@ func (s *Server) previewManagementChange(ctx context.Context, u user, settings *
 	var was *appliance.Settings
 	no := ask(ctx, nil, func(w http.ResponseWriter, r *http.Request) bool {
 		var ok bool
-		if findings, placed, ok = s.setupChecks(w, r, u, settings); !ok {
+		if findings, placed, ok = s.setupChecks(w, r, u, settings, nil); !ok {
 			return false
 		}
 		// What applying checks before it starts.

@@ -869,8 +869,13 @@ Add-ons Kubehenge's controller installs into a cluster, the same for every distr
           description: >-
             Secret in the workload cluster's velero namespace with the store's keys as Velero's
             credentials file, under the key cloud, which never passes through the management
-            cluster; unset, the credential typed into the interface for the cluster. The one for
-            every cluster never goes into a cluster.
+            cluster; unset, the credential typed into the interface for the cluster, or with
+            sharedCredential the target's.
+        sharedCredential:
+          type: boolean
+          description: >-
+            Put the target's key into the cluster, for Velero and the snapshots the distribution
+            uploads itself. Setting it needs the right to get the target's Secret.
         readFrom:
           type: array
           maxItems: 10
@@ -887,6 +892,8 @@ Add-ons Kubehenge's controller installs into a cluster, the same for every distr
       x-kubernetes-validations:
         - rule: "!self.enabled || has(self.target)"
           message: Backups need a target.
+        - rule: "!has(self.existingSecret) || !has(self.sharedCredential) || !self.sharedCredential"
+          message: Use existingSecret or sharedCredential, not both.
 - name: etcdSnapshots
   required: false
   schema:
@@ -901,8 +908,8 @@ Add-ons Kubehenge's controller installs into a cluster, the same for every distr
         management cluster's backup volume. Kubehenge's controller takes each snapshot through the
         cluster's API server with a client certificate it signs for itself, encrypts it with age to
         a key of the cluster's own in the <cluster>-backup-keys Secret, and stores it, in a target
-        with the credential typed into the interface for the cluster, or else the one for every
-        cluster; no key or credential enters the cluster. Restoring one brings back the cluster's
+        with the credential typed into the interface for the cluster, or else the target's; no
+        key or credential enters the cluster. Restoring one brings back the cluster's
         objects as they were, for a cluster that lost its etcd quorum or had its objects deleted
         or damaged.
       properties:
@@ -936,8 +943,8 @@ Add-ons Kubehenge's controller installs into a cluster, the same for every distr
             RKE2 and k3s only: have the cluster's servers also take snapshots themselves on the same
             schedule, read in UTC, and upload them to the target's <distribution>-etcd folder of the
             cluster, keeping as many, as etcd holds them and not encrypted by Kubehenge. For it the
-            controller puts the target and the cluster's own access key, never the one for every
-            cluster, into the Secret kubehenge-etcd-s3 in the cluster's kube-system, where whoever
+            controller puts the target and the cluster's own access key, or with
+            backups.sharedCredential the target's, into the Secret kubehenge-etcd-s3 in the cluster's kube-system, where whoever
             may read Secrets there reads the key and with it everything the key reaches in the
             target. Switching it, or changing the schedule or keep while it is on, replaces the
             control-plane machines.
@@ -1576,7 +1583,8 @@ Add-ons Kubehenge's controller installs into a cluster, the same for every distr
           description: >-
             Whether the nodes accept the Kubernetes API (6443), the Talos API (50000, Talos only),
             ingress (80 and 443), the load-balancer addresses, the NodePorts (30000 to 32767) and
-            ICMP echo from anywhere. Off, only the security groups and the ports listed let them in.
+            ICMP echo from anywhere, and on k3s without a load balancer the ports of LoadBalancer
+            Services. Off, only the security groups and the ports listed let them in.
         ports:
           type: array
           maxItems: 32

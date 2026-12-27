@@ -262,7 +262,7 @@ func TestReconcileEtcdUploadHolds(t *testing.T) {
 		t.Fatal(err)
 	}
 	shared := &corev1.Secret{
-		Namespace: c.Namespace, Name: CredentialName("", backupCredentialPurpose),
+		Namespace: c.Namespace, Name: TargetKeySecretName("store"),
 		Data: map[string][]byte{backupAccessKeyID: []byte("AKID"), backupSecretAccessKey: []byte("secret")},
 	}
 	if err := r.Client.Create(ctx, shared); err != nil {

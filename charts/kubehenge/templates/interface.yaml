@@ -416,6 +416,10 @@ spec:
       expression: >-
         has(variables.secret.metadata.labels) && '{{ $credentialCluster }}' in variables.secret.metadata.labels
         ? variables.secret.metadata.labels['{{ $credentialCluster }}'] : ''
+    - name: target
+      expression: >-
+        has(variables.secret.metadata.labels) && 'kubehenge.dev/backup-target' in variables.secret.metadata.labels
+        ? variables.secret.metadata.labels['kubehenge.dev/backup-target'] : ''
     - name: label
       expression: >-
         has(variables.secret.metadata.labels) && 'kubehenge.dev/cluster-name' in variables.secret.metadata.labels
@@ -499,7 +503,8 @@ spec:
       message: the interface changes no Secret but the credentials it stores
     - expression: >-
         variables.own || (variables.cluster == ''
-        ? variables.purpose in ['backup', 'dns01', 'notify-webhook', 'notify-ntfy', 'notify-email']
+        ? (variables.target != '' ? variables.purpose == 'backup'
+          : variables.purpose in ['dns01', 'notify-webhook', 'notify-ntfy', 'notify-email'])
         : variables.purpose in ['backup', 'dns01', 'acme-eab', 'bgp', 'gitops', 'oidc-client',
           'alerts-email', 'alerts-webhook', 'alerts-slack', 'alerts-teams',
           'remote-write', 'external-alertmanager']
@@ -510,9 +515,12 @@ spec:
     - expression: variables.own || (has(variables.secret.type) && variables.secret.type == '{{ $credential }}')
       message: a credential is of type {{ $credential }}
     - expression: >-
-        variables.own || variables.name == (variables.cluster == ''
-        ? 'kubehenge-' + variables.purpose : variables.cluster + '.' + variables.purpose)
-      message: a credential is named <cluster>.<purpose>, or kubehenge-<purpose> for every cluster
+        variables.own || variables.name == (variables.cluster != ''
+        ? variables.cluster + '.' + variables.purpose
+        : variables.target != '' ? 'kubehenge-backup-target-' + variables.target : 'kubehenge-' + variables.purpose)
+      message: >-
+        a credential is named <cluster>.<purpose>, kubehenge-<purpose> for every cluster, or
+        kubehenge-backup-target-<target> for a backup target's key
     - expression: >-
         request.operation == 'DELETE' || !has(variables.secret.metadata.finalizers)
         || size(variables.secret.metadata.finalizers) == 0

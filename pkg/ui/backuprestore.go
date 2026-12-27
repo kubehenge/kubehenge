@@ -395,7 +395,7 @@ func (s *Server) restoreResultsLink(ctx context.Context, w http.ResponseWriter, 
 // writeRestoreResults answers with the results behind Velero's link, read from the folder of the
 // cluster of in the target.
 func (s *Server) writeRestoreResults(ctx context.Context, w http.ResponseWriter, u user, c *clusterv1.Cluster, name, of, link string) {
-	targets := &provisioner.ClusterTargets{Client: u.kube, ClassNamespace: s.ClassNamespace}
+	targets := &provisioner.ClusterTargets{Client: u.kube, ClassNamespace: s.ClassNamespace, CredentialNamespace: s.Namespace}
 	body, err := targets.VeleroDownload(ctx, c, of, link)
 	if err != nil {
 		s.Log.InfoContext(ctx, "reading a restore's results", "cluster", c.Namespace+"/"+c.Name, "restore", name, "error", err)

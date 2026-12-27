@@ -193,6 +193,9 @@ type etcdBackupKeys struct {
 	SecretAccessKey string   `json:"secretAccessKey"`
 	Recipient       string   `json:"recipient"`
 	Nodes           []string `json:"nodes"`
+	// FollowsTarget says the key is a copy of the backup target's, SetAt when that one was stored.
+	FollowsTarget bool      `json:"followsTarget,omitempty"`
+	SetAt         time.Time `json:"setAt,omitzero"`
 }
 
 // etcdBackupRecord is how the last snapshot went.
@@ -288,7 +291,7 @@ func (a *Appliance) EtcdBackupDue(now time.Time) bool {
 // state's admin talosconfig and encrypts the key the snapshots are encrypted to. Empty access keys
 // keep the ones stored. The target gets that key, encrypted, beside the snapshots. A target that
 // holds one already keeps it, when the passphrase opens it.
-func (a *Appliance) ConfigureEtcdBackups(ctx context.Context, s *EtcdBackupSettings, accessKeyID, secretAccessKey, passphrase string) error {
+func (a *Appliance) ConfigureEtcdBackups(ctx context.Context, s *EtcdBackupSettings, accessKeyID, secretAccessKey, passphrase string, useTargetKey bool) error {
 	saved := a.SavedSettings()
 	if saved == nil {
 		return errors.New("there is no management cluster yet")
@@ -302,13 +305,11 @@ func (a *Appliance) ConfigureEtcdBackups(ctx context.Context, s *EtcdBackupSetti
 	defer a.keysMu.Unlock()
 	old, _ := readJSONFile[etcdBackupKeys](a.etcdBackupFile("keys.json"))
 	was := a.SpecRecipients()
-	if accessKeyID == "" && secretAccessKey == "" && old != nil {
-		accessKeyID, secretAccessKey = old.AccessKeyID, old.SecretAccessKey
+	keys, err := a.configuredKeys(ctx, s.Target, accessKeyID, secretAccessKey, useTargetKey, old)
+	if err != nil {
+		return err
 	}
-	if accessKeyID == "" || secretAccessKey == "" {
-		return errors.New("access key: both its ID and its secret are needed")
-	}
-	passphrase, err := a.statePassphrase(ctx, passphrase)
+	passphrase, err = a.statePassphrase(ctx, passphrase)
 	if err != nil {
 		return err
 	}
@@ -316,7 +317,6 @@ func (a *Appliance) ConfigureEtcdBackups(ctx context.Context, s *EtcdBackupSetti
 	if err != nil {
 		return err
 	}
-	keys := &etcdBackupKeys{AccessKeyID: accessKeyID, SecretAccessKey: secretAccessKey}
 	talosconfig, err := a.etcdBackupCredential(ctx, admin, keys)
 	if err != nil {
 		return err
@@ -349,6 +349,31 @@ func (a *Appliance) ConfigureEtcdBackups(ctx context.Context, s *EtcdBackupSetti
 		return err
 	}
 	return a.applyEtcdBackupSettings(ctx, s, was)
+}
+
+// configuredKeys are the keys a change of the backups leaves them with.
+func (a *Appliance) configuredKeys(ctx context.Context, target, id, secret string, useTargetKey bool, old *etcdBackupKeys) (*etcdBackupKeys, error) {
+	missing := errors.New("access key: both its ID and its secret are needed, or set one on the backup target")
+	switch {
+	case id != "" && secret != "":
+		return &etcdBackupKeys{AccessKeyID: id, SecretAccessKey: secret}, nil
+	case id != "" || secret != "":
+		return nil, missing
+	case old != nil && !old.FollowsTarget && !useTargetKey:
+		return &etcdBackupKeys{AccessKeyID: old.AccessKeyID, SecretAccessKey: old.SecretAccessKey}, nil
+	}
+	keys, err := a.targetKeys(ctx, target)
+	if err == nil {
+		return keys, nil
+	}
+	// The copy stands in for the target's key while the management cluster cannot be read.
+	if was, readErr := readJSONFile[EtcdBackupSettings](a.etcdBackupFile("settings.json")); old != nil && old.FollowsTarget && readErr == nil && was.Target == target {
+		return old, nil
+	}
+	if errors.Is(err, ErrNoTargetKey) {
+		return nil, missing
+	}
+	return nil, err
 }
 
 // applyEtcdBackupSettings writes the settings, and seals the stored specs again where a recipient

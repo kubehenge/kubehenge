@@ -179,11 +179,14 @@ func (s *Server) velero(ctx context.Context, u user, c *clusterv1.Cluster, id pr
 	case !ranOut.IsZero():
 		return nil, "Access to Velero expired. Waiting for the cluster to answer.", nil
 	}
-	found, err := backupCredentialStored(ctx, u.kube, c)
+	found, err := backupCredentialStored(ctx, u.kube, s.Namespace, c)
 	if err != nil {
 		return nil, "", err
 	}
 	if !found {
+		if backupsOf(c).SharedCredential {
+			return nil, "The backup target has no key. Set one in Administration.", nil
+		}
 		return nil, "Velero needs the cluster's own access key. Store one in Options.", nil
 	}
 	return nil, "Setting up Velero.", nil
@@ -330,13 +333,17 @@ func veleroBlocks(c *clusterv1.Cluster, message string) map[string]block {
 
 // backupCredentialStored tells whether the Secret the controller takes Velero's keys for the store
 // from exists. Whether it holds the right keys is the controller's to say.
-func backupCredentialStored(ctx context.Context, kube client.Client, c *clusterv1.Cluster) (bool, error) {
+func backupCredentialStored(ctx context.Context, kube client.Client, keys string, c *clusterv1.Cluster) (bool, error) {
+	b := backupsOf(c)
 	// A Secret of the owner's own is in the workload cluster, where the interface does not look.
-	if backupsOf(c).ExistingSecret != "" {
+	if b.ExistingSecret != "" {
 		return true, nil
 	}
-	name := provisioner.ClusterBackupCredentialName(c.Name)
-	err := kube.Get(ctx, client.ObjectKey{Namespace: c.Namespace, Name: name}, &corev1.Secret{})
+	namespace, name := c.Namespace, provisioner.ClusterBackupCredentialName(c.Name)
+	if b.SharedCredential {
+		namespace, name = keys, provisioner.TargetKeySecretName(b.Target)
+	}
+	err := kube.Get(ctx, client.ObjectKey{Namespace: namespace, Name: name}, &corev1.Secret{})
 	if apierrors.IsNotFound(err) {
 		return false, nil
 	}

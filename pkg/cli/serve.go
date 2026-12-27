@@ -187,10 +187,15 @@ func (o *serveOptions) run(ctx context.Context, conn *pve.Config) error {
 	if err := o.parseTrustedProxies(); err != nil {
 		return err
 	}
+	logger, err := o.logs.zapLogger()
+	if err != nil {
+		return err
+	}
+	setControllerLogger(logger)
 	if o.demo {
 		return o.runDemo(ctx)
 	}
-	if err := o.checkServeFlags(); err != nil {
+	if err = o.checkServeFlags(); err != nil {
 		return err
 	}
 	if o.a.Dir != "" {
@@ -235,13 +240,6 @@ func (o *serveOptions) run(ctx context.Context, conn *pve.Config) error {
 	if err = o.loadCertificate(time.Now()); err != nil {
 		return err
 	}
-	// Without a logger, controller-runtime drops its own messages and says so once.
-	logger, err := o.logs.zapLogger()
-	if err != nil {
-		return err
-	}
-	setControllerLogger(logger)
-
 	if o.a.Dir == "" {
 		cfg, cfgErr := ctrl.GetConfig()
 		if cfgErr != nil {
@@ -482,6 +480,7 @@ func (o *serveOptions) setUpAppliance(conn *pve.Config) error {
 		}
 	}
 	s.Appliance = a
+	a.TargetKey = s.TargetKey
 	// Read when asked: the appliance writes the kubeconfig once it has set the management cluster up.
 	s.NewClientset = func() (kubernetes.Interface, error) {
 		kubeconfig, readErr := os.ReadFile(a.KubeconfigPath())

@@ -135,7 +135,6 @@ func TestCreateUpgrader(t *testing.T) {
 	}
 	want := []string{
 		"GET /access/users/upgrader@pve",
-		"DELETE /access/users/upgrader@pve",
 		"POST /access/users comment=for+upgrades&groups=kubehenge-tokens&userid=upgrader%40pve",
 		"GET /access/roles",
 		"PUT /access/roles/KubehengeUpgrader privs=VM.Audit%2CVM.PowerMgmt",
@@ -150,12 +149,12 @@ func TestCreateUpgrader(t *testing.T) {
 		t.Fatalf("changes:\n%s\nwant:\n%s", strings.Join(f.changes, "\n"), strings.Join(want, "\n"))
 	}
 
-	// Made again, the user left from before goes first, with its token.
+	// Made again, the user left from before stays, with its other tokens.
 	f.changes = nil
 	if _, err := a.CreateUpgrader(t.Context(), alice, testUpgrader); err != nil {
 		t.Fatal(err)
 	}
-	if len(f.changes) != len(want) || !f.users["upgrader@pve"] {
+	if slices.ContainsFunc(f.changes, func(c string) bool { return strings.HasPrefix(c, "DELETE") }) || !f.users["upgrader@pve"] {
 		t.Fatalf("changes = %v", f.changes)
 	}
 
@@ -167,7 +166,7 @@ func TestCreateUpgrader(t *testing.T) {
 	}
 }
 
-// A user of that ID that Kubehenge did not make is refused and left, one it made is replaced.
+// A user of that ID that Kubehenge did not make is refused and left, one it made is kept.
 func TestCreateUpgraderRefusesAForeignUser(t *testing.T) {
 	t.Parallel()
 	f := &fakeUsersAPI{users: map[string]bool{"upgrader@pve": true}, comments: map[string]string{"upgrader@pve": "someone's"}}
@@ -184,7 +183,7 @@ func TestCreateUpgraderRefusesAForeignUser(t *testing.T) {
 	if _, err := a.CreateUpgrader(t.Context(), alice, testUpgrader); err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Contains(f.changes, "DELETE /access/users/upgrader@pve") {
+	if slices.Contains(f.changes, "DELETE /access/users/upgrader@pve") {
 		t.Fatalf("changes = %v", f.changes)
 	}
 }

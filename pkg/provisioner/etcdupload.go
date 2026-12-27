@@ -129,7 +129,11 @@ func (r *Reconciler) reconcileEtcdUpload(ctx context.Context, cluster *clusterv1
 		r.holdEtcdUpload(ctx, cluster, fmt.Sprintf("backup target %q does not exist", s.Target))
 		return false, nil
 	}
-	creds, missing, err := r.clusterBackupCredential(ctx, cluster)
+	b, _, err := optionalVariable[Backups](cluster, backupsVariable)
+	if err != nil {
+		return false, err
+	}
+	creds, missing, err := r.handedCredential(ctx, cluster, &b, s.Target)
 	if err != nil {
 		return false, err
 	}
@@ -146,14 +150,8 @@ func (r *Reconciler) reconcileEtcdUpload(ctx context.Context, cluster *clusterv1
 	if err != nil || !found {
 		return true, err
 	}
-	if !installed {
-		// Marked first, so that a Secret put there is always taken away again.
-		err = r.patchKeys(ctx, keys, func(k *corev1.Secret) {
-			metav1.SetMetaDataAnnotation(&k.ObjectMeta, etcdUploadInstalledAnnotation, strconv.FormatBool(true))
-		})
-		if err != nil {
-			return false, err
-		}
+	if err = r.markEtcdUpload(ctx, keys); err != nil {
+		return false, err
 	}
 	secret := &corev1.Secret{Namespace: metav1.NamespaceSystem, Name: EtcdUploadSecret}
 	_, err = controllerutil.CreateOrUpdate(ctx, workload.client, secret, func() error {
@@ -164,7 +162,17 @@ func (r *Reconciler) reconcileEtcdUpload(ctx context.Context, cluster *clusterv1
 		r.Remotes.forget(cluster)
 		return false, fmt.Errorf("applying Secret %s/%s: %w", metav1.NamespaceSystem, EtcdUploadSecret, err)
 	}
-	return false, nil
+	return false, r.noteTargetKey(ctx, cluster, &b, creds)
+}
+
+// markEtcdUpload is done first, so that a Secret put into the cluster is always taken away again.
+func (r *Reconciler) markEtcdUpload(ctx context.Context, keys *corev1.Secret) error {
+	if keys.Annotations[etcdUploadInstalledAnnotation] == strconv.FormatBool(true) {
+		return nil
+	}
+	return r.patchKeys(ctx, keys, func(k *corev1.Secret) {
+		metav1.SetMetaDataAnnotation(&k.ObjectMeta, etcdUploadInstalledAnnotation, strconv.FormatBool(true))
+	})
 }
 
 // removeEtcdUpload takes the servers' Secret out of a cluster that no longer uploads, once no server
@@ -229,7 +237,7 @@ func (r *Reconciler) patchKeys(ctx context.Context, keys *corev1.Secret, change 
 
 // holdEtcdUpload reports on the cluster why its servers are given no target to upload to.
 func (r *Reconciler) holdEtcdUpload(ctx context.Context, cluster *clusterv1.Cluster, message string) {
-	ctrl.LoggerFrom(ctx).Info("holding the distribution's etcd upload: " + message)
+	ctrl.LoggerFrom(ctx).V(1).Info("holding the distribution's etcd upload: " + message)
 	if r.Events != nil {
 		r.Events.Eventf(cluster, nil, corev1.EventTypeWarning, "EtcdUploadHeld", "UploadEtcdSnapshots", "%s", message)
 	}

@@ -111,11 +111,16 @@ func (s *Server) previewRequest(ctx context.Context, u user, action string, req 
 	return p, s.askedSecrets(ctx, c), no
 }
 
-// askedSecrets is the one secret a create takes: the access key of its backup target, where none
-// is stored.
+// askedSecrets is the one secret a create takes: an access key of the cluster's own, unless it
+// takes its target's, or only Kubehenge writes to the target and holds its key.
 func (s *Server) askedSecrets(ctx context.Context, c *clusterv1.Cluster) []string {
 	targets, err := provisioner.BackupTargetsInUse(c)
-	if err != nil || len(targets) == 0 || sharedBackupKeys(ctx, s.currentKube(), []string{c.Namespace})[c.Namespace] {
+	if err != nil || len(targets) == 0 || backupsOf(c).SharedCredential {
+		return nil
+	}
+	snapshots, err := provisioner.EtcdSnapshotsOf(c)
+	if err != nil || !backupsOf(c).Enabled && !snapshots.DistributionUpload &&
+		targetKeys(ctx, s.currentKube(), s.Namespace)[targets[0]] {
 		return nil
 	}
 	return secretNames("backups.target")

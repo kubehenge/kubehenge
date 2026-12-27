@@ -83,6 +83,7 @@ import type {
   PveNode,
   Storage,
   Versions,
+  Session,
 } from "./types";
 import {
   CopiedFrom,
@@ -258,16 +259,6 @@ function copiedFields(form: Form): string[] {
 
 function copyGaps(from: Cluster | undefined): { from: string; names: string[] } | undefined {
   return from === undefined ? undefined : { from: from.name, names: notCopied(from) };
-}
-
-// lacksSharedKey tells whether the namespace the cluster goes to, or else the user's own, is known
-// to hold no access key for every cluster.
-function lacksSharedKey(
-  sharedKeys: Record<string, boolean>,
-  namespace: string,
-  sessionNamespace: string | undefined,
-): boolean {
-  return sharedKeys[namespace || (sessionNamespace ?? "")] === false;
 }
 
 // copiedContext is what the steps say was copied from the cluster the form started from, if any.
@@ -472,9 +463,7 @@ export function CreateCluster({
   const [storages, setStorages] = useState<Storage[]>([]);
   const [clusters, setClusters] = useState<Cluster[]>([]);
   const [nodes, setNodes] = useState<PveNode[]>([]);
-  // Whether each namespace holds the access key for every cluster.
-  const [sharedKeys, setSharedKeys] = useState<Record<string, boolean>>({});
-  const [sessionNamespace, setSessionNamespace] = useState<string>();
+  const [targetKeys, setTargetKeys] = useState<Pick<Session, "canUseTargetKeys" | "targetKeys">>({});
   const rules = useHARules();
   const datacenterFirewall = useDatacenterFirewall();
   const wizardStep = useQuery("step");
@@ -596,17 +585,15 @@ export function CreateCluster({
         setClusters([]);
       }
     }
-    async function loadSharedKeys(): Promise<void> {
+    async function loadTargetKeys(): Promise<void> {
       try {
-        const s = await api.session();
-        setSharedKeys({ ...s.sharedBackupKeys });
-        setSessionNamespace(s.namespace);
+        setTargetKeys(await api.session());
       } catch {
-        // Unknown counts as stored: the server refuses a cluster that has no key, so nothing is lost.
-        setSharedKeys({});
+        // Unknown counts as not allowed, so the key is typed as without the right.
+        setTargetKeys({});
       }
     }
-    void loadSharedKeys();
+    void loadTargetKeys();
     void loadClasses();
     void loadStorages();
     void loadNodes();
@@ -651,7 +638,8 @@ export function CreateCluster({
       namespaceRefusal: newNamespaceRefusal,
       rancherExists,
       controlPlaneReplicas: controlPlanesFor(entered, nodes, kept("controlPlaneReplicas")),
-      noSharedKey: lacksSharedKey(sharedKeys, namespaceOf(entered, namespaces), sessionNamespace),
+      mayUseTargetKey: targetKeys.canUseTargetKeys === true,
+      targetKeys: targetKeys.targetKeys,
     },
     cls,
     canTrust,

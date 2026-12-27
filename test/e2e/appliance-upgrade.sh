@@ -282,6 +282,19 @@ setup_status
 body_has "the interface does not say the management cluster runs what ${old} applied" \
     --arg old "${old}" --arg new "${new}" '.upgrade.behind and .upgrade.applied == $old and .upgrade.carried == $new'
 
+step "a personal API token is made, answers and is deleted"
+for privsep in true false; do
+    name=e2e-${privsep}
+    body='{"name": "'"${name}"'", "privsep": '"${privsep}"'}'
+    expect 201 "making an API token" post "${work}/admin.jar" "${admin_csrf}" "${ui}/api/tokens" "${body}"
+    header="Authorization: PVEAPIToken=$(jq -r '.id + "=" + .secret' "${work}/body")"
+    expect 200 "the tokens" request "${work}/admin.jar" "${ui}/api/tokens"
+    # shellcheck disable=SC2016 # jq's variables, not the shell's.
+    body_has "the new token is not listed" --arg n "${name}" 'any(.tokens[]; .name == $n)'
+    expect 200 "a call with the token" request "${work}/token.jar" -H "${header}" "${ui}/api/session"
+    expect 204 "deleting the token" delete "${work}/admin.jar" "${admin_csrf}" "${ui}/api/tokens/${name}"
+done
+
 step "the running cluster grows by a worker after the appliance upgrade"
 # The tags of a template line changed between releases once, and the cluster could neither scale nor
 # replace a machine after it: the interface showed it red as not available.

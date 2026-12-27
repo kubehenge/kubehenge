@@ -178,7 +178,7 @@ func onManagement(c routeCall) func(*testing.T) (*harness, []routeCall) {
 		expect(t, b.do("PUT", "/api/appliance/etcd-backups",
 			`{"target":"minio","everyHours":6,"keep":3,"accessKeyID":"AKID","secretAccessKey":"secret","passphrase":"`+statePassphrase+`"}`), http.StatusOK)
 		t.Cleanup(func() {
-			for h.server.managementBackupsOf().Taking {
+			for h.server.managementBackupsOf(context.WithoutCancel(t.Context())).Taking {
 				time.Sleep(10 * time.Millisecond)
 			}
 		})

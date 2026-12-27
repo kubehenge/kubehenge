@@ -95,6 +95,7 @@ type fakeAccounts struct {
 	// refuseReplace has making the upgrader's new token fail. deletedUpgraderTokens are the upgrader's tokens deleted.
 	refuseReplace         bool
 	deletedUpgraderTokens []string
+	onReplace             func()
 	// upgraderTokens are the names of the upgrader's tokens that exist.
 	upgraderTokens []string
 	refuseRoles    bool
@@ -156,6 +157,9 @@ func (f *fakeAccounts) CreateUpgrader(_ context.Context, t *pve.Ticket, u *pve.U
 }
 
 func (f *fakeAccounts) ReplaceUpgraderToken(_ context.Context, t *pve.Ticket, u *pve.Upgrader) (string, error) {
+	if f.onReplace != nil {
+		f.onReplace()
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if !f.effective(t.Username, "/").Has("Permissions.Modify", "User.Modify") {
@@ -2169,18 +2173,23 @@ func TestSessionTellsWhoMayCreate(t *testing.T) {
 	}
 }
 
-func TestSessionTellsWhetherTheSharedBackupKeyIsStored(t *testing.T) {
+func TestSessionTellsWhichBackupTargetsHaveAKey(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
+	key := &corev1.Secret{Namespace: "default", Name: provisioner.TargetKeySecretName("store"), Labels: map[string]string{
+		provisioner.CredentialLabel: "backup", provisioner.BackupTargetLabel: "store",
+	}}
 	b := h.browser()
 	b.signIn("dev@pve")
-	if got := b.do("GET", "/api/session", "").Body.String(); !strings.Contains(got, `"sharedBackupKeys":{"default":false}`) {
-		t.Errorf("session without the key = %s", got)
+	if got := b.do("GET", "/api/session", "").Body.String(); !strings.Contains(got, `"canUseTargetKeys":false,"targetKeys":{}`) {
+		t.Errorf("session without a key = %s", got)
 	}
-	if err := h.kube.Create(t.Context(), &corev1.Secret{Namespace: "default", Name: provisioner.CredentialName("", "backup")}); err != nil {
+	if err := h.kube.Create(t.Context(), key); err != nil {
 		t.Fatal(err)
 	}
-	if got := b.do("GET", "/api/session", "").Body.String(); !strings.Contains(got, `"sharedBackupKeys":{"default":true}`) {
+	admin := h.browser()
+	admin.signIn("admin@pve")
+	if got := admin.do("GET", "/api/session", "").Body.String(); !strings.Contains(got, `"canUseTargetKeys":true,"targetKeys":{"store":true}`) {
 		t.Errorf("session with the key = %s", got)
 	}
 }

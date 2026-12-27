@@ -1,9 +1,12 @@
 package ui
 
 import (
+	"context"
 	"encoding/json"
+	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -205,5 +208,170 @@ func TestManagementUpgradeWaitsForAUserWithEveryRight(t *testing.T) {
 	expect(t, root.do("GET", "/api/setup", ""), 200)
 	if j := followed(t, a, before); j.User != "root@pve" || a.Followed() != "0.2.0" {
 		t.Fatalf("the run: %+v, followed %q", j, a.Followed())
+	}
+}
+
+// An automatic run that stops for want of an administrator is started once with the session of the
+// next user who holds the rights, with the kept passphrase.
+func TestManagementUpgradeThatNeedsAnAdministratorStartsWithTheirSession(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	withUpgrades(t, h)
+	a := withManagementCluster(t, h)
+	released(t, a)
+	plan := `{"resource_changes":[{"address":"module.management.proxmox_acl.ha[0]","type":"proxmox_acl","change":{"actions":["create"]}}]}`
+	if err := os.WriteFile(filepath.Join(a.Dir, "plan.json"), []byte(plan), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.KeepUnattended(appliance.Unattended{Token: upgraderUser + "!apply=5ec2e7", By: "admin@pve", Narrow: true}); err != nil {
+		t.Fatal(err)
+	}
+	requireStatePassphrase(t, a)
+	h.server.applyDueManagement()
+	stopped := jobEnded(t, a)
+	if stopped.Error != appliance.ErrNeedsAdministrator.Error() {
+		t.Fatalf("the automatic run: %+v", stopped)
+	}
+	h.clock = time.Now()
+	viewer := h.browser()
+	viewer.signIn("viewer@pve")
+	expect(t, viewer.do("GET", "/api/setup", ""), 200)
+	if a.SessionStarts("0.2.0") != 0 || !a.Current().Started.Equal(stopped.Started) {
+		t.Fatalf("started without the rights: %+v", a.Current())
+	}
+
+	controlPlane(t, h.kube, "kubehenge-cp-1")
+	admin := h.browser()
+	admin.signIn("admin@pve")
+	expect(t, admin.do("GET", "/api/setup", ""), 200)
+	h.server.finishing.Wait()
+	if a.SessionStarts("0.2.0") != 0 || !a.Current().Started.Equal(stopped.Started) {
+		t.Fatalf("started with a node down: %+v", a.Current())
+	}
+	if got := managementView(t, admin).Waiting; !strings.Contains(got, "kubehenge-cp-1") {
+		t.Fatalf("waiting = %q", got)
+	}
+
+	controlPlane(t, h.kube, "")
+	h.clock = h.clock.Add(time.Minute)
+	expect(t, admin.do("GET", "/api/setup", ""), 200)
+	if j := followed(t, a, stopped.Started); j.State != "succeeded" || j.Automatic || j.User != "admin@pve" || a.SessionStarts("0.2.0") != 1 {
+		t.Fatalf("the session's run: %+v", j)
+	}
+}
+
+// A session's run cut off by a restart starts again with the next one, twice at most.
+func TestASessionsRunCutOffByARestartStartsAgain(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	withUpgrades(t, h)
+	a := withManagementCluster(t, h)
+	upgraded(t, a)
+	if err := a.KeepUnattended(appliance.Unattended{Passphrase: statePassphrase, Token: upgraderUser + "!apply=5ec2e7", By: "admin@pve"}); err != nil {
+		t.Fatal(err)
+	}
+	controlPlane(t, h.kube, "")
+	h.clock = time.Now()
+	b := h.browser()
+	b.signIn("admin@pve")
+	for starts, again := range map[int]bool{sessionRestarts + 1: false, sessionRestarts: true} {
+		if err := a.RecordSessionStarts("0.2.0", starts, time.Time{}); err != nil {
+			t.Fatal(err)
+		}
+		cut := []byte(`{"kind":"apply","user":"admin@pve","state":"running","started":"2026-10-13T09:00:00Z"}`)
+		if err := os.WriteFile(filepath.Join(a.Dir, "management", "last-apply.json"), cut, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		a.LoadLast()
+		expect(t, b.do("GET", "/api/setup", ""), 200)
+		h.server.finishing.Wait()
+		if got := a.SessionStarts("0.2.0") == starts+1; got != again {
+			t.Fatalf("after %d starts: started %t", starts, got)
+		}
+	}
+	jobEnded(t, a)
+}
+
+// stoppedForAnAdministrator is an automatic run that stopped for want of an administrator.
+func stoppedForAnAdministrator(t *testing.T, h *harness) *appliance.Appliance {
+	t.Helper()
+	withUpgrades(t, h)
+	a := withManagementCluster(t, h)
+	released(t, a)
+	plan := `{"resource_changes":[{"address":"module.management.proxmox_acl.ha[0]","type":"proxmox_acl","change":{"actions":["create"]}}]}`
+	if err := os.WriteFile(filepath.Join(a.Dir, "plan.json"), []byte(plan), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.KeepUnattended(appliance.Unattended{Passphrase: statePassphrase, Token: upgraderUser + "!apply=5ec2e7", By: "admin@pve", Narrow: true}); err != nil {
+		t.Fatal(err)
+	}
+	h.server.applyDueManagement()
+	if j := jobEnded(t, a); j.Error != appliance.ErrNeedsAdministrator.Error() {
+		t.Fatalf("the automatic run: %+v", j)
+	}
+	controlPlane(t, h.kube, "")
+	h.clock = time.Now()
+	return a
+}
+
+// A session's run cut off, with a later automatic run in its place before anyone signs in, starts
+// with the next session all the same.
+func TestAnAutomaticRunDoesNotUseUpASessionsCutOffStart(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	a := stoppedForAnAdministrator(t, h)
+	if err := a.RecordSessionStarts("0.2.0", 1, time.Time{}); err != nil {
+		t.Fatal(err)
+	}
+	stopped := a.Current()
+	b := h.browser()
+	b.signIn("admin@pve")
+	expect(t, b.do("GET", "/api/setup", ""), 200)
+	if j := followed(t, a, stopped.Started); j.Automatic || a.SessionStarts("0.2.0") != 2 {
+		t.Fatalf("the session's run: %+v", j)
+	}
+}
+
+// onLog calls seen with each line logged that holds msg.
+type onLog struct {
+	slog.Handler
+
+	msg  string
+	seen func()
+}
+
+//nolint:gocritic // slog.Handler passes the record by value
+func (o onLog) Handle(_ context.Context, r slog.Record) error {
+	if strings.Contains(r.Message, o.msg) {
+		o.seen()
+	}
+	return nil
+}
+
+func (onLog) Enabled(context.Context, slog.Level) bool { return true }
+
+// The start is recorded only after the check of the nodes, so a restart during it loses nothing, and
+// a wait is looked at once a minute and logged once.
+func TestASessionsStartWaitsBeforeItIsRecorded(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	a := stoppedForAnAdministrator(t, h)
+	controlPlane(t, h.kube, "kubehenge-cp-1")
+	h.server.upgradeWait.Store(nil)
+	h.server.waitLogged.Store(nil)
+	var lines, recorded int
+	h.server.Log = slog.New(onLog{Handler: h.server.Log.Handler(), msg: "waits for its nodes", seen: func() {
+		lines++
+		recorded += a.SessionStarts("0.2.0")
+	}})
+	b := h.browser()
+	b.signIn("admin@pve")
+	for range 3 {
+		expect(t, b.do("GET", "/api/setup", ""), 200)
+		h.server.finishing.Wait()
+		h.clock = h.clock.Add(40 * time.Second)
+	}
+	if lines != 1 || recorded != 0 || a.SessionStarts("0.2.0") != 0 {
+		t.Fatalf("logged %d times, recorded %d during the check", lines, recorded)
 	}
 }

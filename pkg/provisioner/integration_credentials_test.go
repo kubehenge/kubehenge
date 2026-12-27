@@ -176,6 +176,25 @@ func TestIntegrationInterfaceCredentials(t *testing.T) { //nolint:paralleltest /
 		}
 	}
 
+	targetKey := func(name, purpose string) *corev1.Secret {
+		s := credential("", purpose, map[string][]byte{backupAccessKeyID: []byte("AKID")})
+		s.Name, s.Labels[BackupTargetLabel] = name, "store"
+		return s
+	}
+	key := targetKey(TargetKeySecretName("store"), "backup")
+	if err := ui.Create(ctx, key); err != nil {
+		t.Fatalf("storing a backup target's key: %v", err)
+	}
+	key.Data[backupAccessKeyID] = []byte("replaced")
+	if err := ui.Update(ctx, key); err != nil {
+		t.Fatalf("replacing a backup target's key: %v", err)
+	}
+	if err := ui.Delete(ctx, key); err != nil {
+		t.Fatalf("removing a backup target's key: %v", err)
+	}
+	refused("a target's key under another name", ui.Create(ctx, targetKey("kubehenge-backup", "backup")), "kubehenge-backup-target-<target>")
+	refused("a target's DNS-01 key", ui.Create(ctx, targetKey(TargetKeySecretName("store"), "dns01")), "not one for dns01")
+
 	unlabelled := &corev1.Secret{Namespace: interfaceNamespace, Name: "one.backup", Type: CredentialType}
 	refused("an unlabelled Secret", ui.Create(ctx, unlabelled), "not an unlabelled Secret")
 	refused("an unknown purpose", ui.Create(ctx, credential("one", "ssh", nil)), "not one for ssh")

@@ -305,7 +305,7 @@ func (s *Server) proposeAddOns(ctx context.Context, u user, p *proposal) error {
 	if len(p.view.RegistryMirrors) > 0 {
 		p.set("registryMirrors", p.view.RegistryMirrors)
 	}
-	s.proposeBackups(ctx, p, zone)
+	s.proposeBackups(ctx, u, p, zone)
 
 	var list clusterv1.ClusterList
 	if err := u.kube.List(ctx, &list); err != nil {
@@ -348,27 +348,34 @@ func (p *proposal) proposeCNI() {
 }
 
 // proposeBackups switches backups and etcd snapshots on, to the class's first target.
-func (s *Server) proposeBackups(ctx context.Context, p *proposal, zone string) {
+func (s *Server) proposeBackups(ctx context.Context, u user, p *proposal, zone string) {
 	// The controller refuses backups of a class whose targets do not read.
 	targets, _ := provisioner.BackupTargets(p.class)
 	target := ""
 	if i := slices.IndexFunc(targets, func(t provisioner.BackupTarget) bool { return t.Name != "" && t.Bucket != "" }); i >= 0 {
 		target = targets[i].Name
 	}
-	why := "on by default"
-	found := sharedBackupKeys(ctx, s.currentKube(), []string{p.Cluster.Namespace})
-	if has, known := found[p.Cluster.Namespace]; known && !has {
-		why = "Needs a storage access key"
-	}
+	const onByDefault, needsKey = "on by default", "Needs a storage access key"
+	stored := targetKeys(ctx, s.currentKube(), s.Namespace)
 	if target != "" && p.variable("backups") != nil {
-		p.set("backups", provisioner.DefaultBackups(target, zone))
+		// As the wizard does for those who may: the cluster takes the target's key.
+		shared := false
+		if held, err := s.Accounts.Privileges(ctx, u.ticket, "/"); err == nil && stored[target] {
+			shared = !slices.ContainsFunc(setupPrivileges, func(p string) bool { return !held[p] })
+		}
+		why := onByDefault
+		if stored != nil && !shared {
+			why = needsKey
+		}
+		p.set("backups", provisioner.DefaultBackups(target, zone, shared))
 		p.choose("backups", target, why)
+	}
+	why := onByDefault
+	if target != "" && stored != nil && !stored[target] {
+		why = needsKey
 	}
 	if p.variable("etcdSnapshots") != nil {
 		p.set("etcdSnapshots", provisioner.DefaultEtcdSnapshots(target, zone))
-		if target == "" {
-			why = "on by default"
-		}
 		p.choose("etcdSnapshots", cmp.Or(target, "backup volume"), why)
 	}
 }
