@@ -367,6 +367,13 @@ func TestAChangedManagementProxyNamesTheClustersItReplaces(t *testing.T) {
 	if !strings.Contains(string(q.Preview), "Replaces nodes of 1 cluster") {
 		t.Fatalf("%s", q.Preview)
 	}
+
+	// The same address and user with no saved password: the card takes the first one.
+	login := &appliance.Proxy{URL: "http://192.0.2.3:3128", User: "kubehenge"}
+	p := &preview{}
+	if no := a.server.noteProxyRoll(t.Context(), p, login, login); no != nil || len(p.Warnings) != 1 {
+		t.Fatal(no, p.Warnings)
+	}
 }
 
 func TestTheManagementClustersSecretsAreTakenOnTheCard(t *testing.T) {
