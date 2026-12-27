@@ -91,7 +91,7 @@ func TestTheCLITrustsACertificateTheSavedCAOrTheSystemVouchesFor(t *testing.T) {
 	srv := serving(t, f, &cert)
 	system := x509.NewCertPool()
 	system.AppendCertsFromPEM(pemOf(&public))
-	trust := interfaceTrust{systemRoots: func() (*x509.CertPool, error) { return system.Clone(), nil }, installerCert: filepath.Join(t.TempDir(), "none")}
+	trust := interfaceTrust{SystemRoots: func() (*x509.CertPool, error) { return system.Clone(), nil }, InstallerCert: filepath.Join(t.TempDir(), "none")}
 	caFile := writeTemp(t, string(pemOf(&own)))
 	if _, err := runTrusting(t, f.loginFile, trust, "login", srv.URL, "--ca", caFile, "--user", "admin@pve", "--password-file", writeTemp(t, fakePassword)); err != nil {
 		t.Fatalf("login: %v", err)
@@ -125,10 +125,10 @@ func TestTheApplianceLoginFollowsTheServedCertificate(t *testing.T) {
 	srv := serving(t, f, &cert)
 	dir := t.TempDir()
 	trust := interfaceTrust{
-		systemRoots:   func() (*x509.CertPool, error) { return x509.NewCertPool(), nil },
-		installerCert: filepath.Join(dir, "tls.crt"), storedCert: filepath.Join(dir, appliance.InterfaceCertificateFile),
+		SystemRoots:   func() (*x509.CertPool, error) { return x509.NewCertPool(), nil },
+		InstallerCert: filepath.Join(dir, "tls.crt"), StoredCert: filepath.Join(dir, appliance.InterfaceCertificateFile),
 	}
-	writeFileIn(t, trust.installerCert, pemOf(&installer))
+	writeFileIn(t, trust.InstallerCert, pemOf(&installer))
 	if _, err := runTrusting(t, f.loginFile, trust, "login", srv.URL, "--user", "admin@pve", "--password-file", writeTemp(t, fakePassword)); err != nil {
 		t.Fatalf("login in the appliance without --ca: %v", err)
 	}
@@ -139,10 +139,10 @@ func TestTheApplianceLoginFollowsTheServedCertificate(t *testing.T) {
 		}
 	}
 	cert = given
-	writeFileIn(t, trust.storedCert, storedFileOf(t, &given))
+	writeFileIn(t, trust.StoredCert, storedFileOf(t, &given))
 	upgrades("serving the certificate an administrator gave")
 	cert = installer
-	if err := os.Remove(trust.storedCert); err != nil {
+	if err := os.Remove(trust.StoredCert); err != nil {
 		t.Fatal(err)
 	}
 	upgrades("serving the installer's again")
@@ -173,7 +173,7 @@ func TestARequestSaysTheTypeOfItsBody(t *testing.T) {
 		w.WriteHeader(http.StatusNoContent)
 	}))
 	t.Cleanup(srv.Close)
-	ctx := context.WithValue(t.Context(), trustKey{}, interfaceTrust{systemRoots: func() (*x509.CertPool, error) { return x509.NewCertPool(), nil }})
+	ctx := context.WithValue(t.Context(), trustKey{}, interfaceTrust{SystemRoots: func() (*x509.CertPool, error) { return x509.NewCertPool(), nil }})
 	c, err := newInterfaceClient(ctx, &login{URL: srv.URL, CA: string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: srv.Certificate().Raw}))})
 	if err != nil {
 		t.Fatal(err)

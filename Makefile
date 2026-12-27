@@ -236,25 +236,32 @@ client: web gateway-api
 		else file=$$name.tar.gz; tar -cf - --owner=0 --group=0 -C $$dir LICENSE $$exe | gzip -n > dist/$$file; fi; \
 		(cd dist && sha256sum $$file >> kubehenge_$(VERSION)_SHA256SUMS); \
 	done
-# The MCP bundle of the same binaries, one for every system. An assistant asks for the address alone.
-	set -e; b=dist/client/bundle; mkdir -p $$b/server; \
+	$(MAKE) mcpb VERSION='$(VERSION)'
+	rm -rf dist/client
+
+# The MCP bundle, one for every system, of the bridge alone, which keeps it small. An assistant asks
+# for the address alone.
+.PHONY: mcpb
+mcpb:
+	set -e; b=dist/client/bundle; rm -rf $$b dist/kubehenge-cli_$(VERSION)_all.mcpb; mkdir -p $$b/server; \
 	for p in $(MCPB_BINARIES); do \
-		from=dist/client/kubehenge-cli_$(VERSION)_$${p%:*}; to=$$b/server/$${p#*:}; \
-		if [ -e $$from/kubehenge.exe ]; then cp $$from/kubehenge.exe $$to; else cp $$from/kubehenge $$to; fi; \
+		target=$${p%:*}; \
+		CGO_ENABLED=0 GOOS=$${target%_*} GOARCH=$${target#*_} go build -trimpath -ldflags='$(RELEASE_LDFLAGS)' -o $$b/server/$${p#*:} ./cmd/kubehenge-mcp; \
 	done; \
 	cp appliance/mcpb/launch.sh $$b/server/; cp LICENSE $$b/; \
 	sed 's/"0\.0\.0"/"$(VERSION)"/' appliance/mcpb/manifest.json >$$b/manifest.json; \
 	chmod 644 $$b/LICENSE $$b/manifest.json; chmod 755 $$b/server/*; TZ=UTC touch -t 198001010000 $$b/* $$b/server/*; \
 	(cd $$b && LC_ALL=C TZ=UTC zip -q -X -9 ../../kubehenge-cli_$(VERSION)_all.mcpb LICENSE manifest.json server/*)
 	cd dist && sha256sum kubehenge-cli_$(VERSION)_all.mcpb >> kubehenge_$(VERSION)_SHA256SUMS
-	rm -rf dist/client
+	ls -l dist/kubehenge-cli_$(VERSION)_all.mcpb
 
 # Compiles the command line for the systems its archives add, one architecture each. The Go lint
-# compiles windows/amd64 and linux/amd64.
+# compiles windows/amd64 and linux/amd64. Builds the MCP bundle too.
 CLIENT_CHECKS := linux/arm64 windows/arm64 darwin/arm64
 .PHONY: lint-client
 lint-client:
-	set -e; for p in $(CLIENT_CHECKS); do CGO_ENABLED=0 GOOS=$${p%/*} GOARCH=$${p#*/} go build -o /dev/null ./cmd/kubehenge; done
+	set -e; for p in $(CLIENT_CHECKS); do for c in kubehenge kubehenge-mcp; do CGO_ENABLED=0 GOOS=$${p%/*} GOARCH=$${p#*/} go build -o /dev/null ./cmd/$$c; done; done
+	$(MAKE) mcpb VERSION=0.0.0
 
 # Pins the RKE2, k3s and Talos releases published since (pkg/provisioner/releasepins.txt), so that
 # clusters may run them. GH_TOKEN, when set, reads GitHub's API with a higher rate limit.

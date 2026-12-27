@@ -8,7 +8,7 @@ A pushed version tag releases Kubehenge with no further step. CI checks the tag,
 | --- | --- |
 | `kubehenge_<version>_linux_amd64.tar.gz` | The appliance, made of the `kubehenge` binary, the management-cluster module with its charts, the shared Headlamp and the service units. The chart runs the controller image by digest. |
 | `kubehenge-cli_<version>_<os>_<arch>.tar.gz`, `.zip` for Windows | The `kubehenge` binary and the licence, for [your own computer](#the-command-line-for-your-computer): `linux_amd64`, `linux_arm64`, `windows_amd64`, `windows_arm64`, `darwin_amd64` and `darwin_arm64`. |
-| `kubehenge-cli_<version>_all.mcpb` | An MCP bundle for an AI assistant's desktop app, such as Claude Desktop: the `kubehenge` binary for Linux and macOS on amd64 and arm64, and for Windows on amd64. It asks for the appliance's address. |
+| `kubehenge-cli_<version>_all.mcpb` | An MCP bundle for an AI assistant's desktop app, such as Claude Desktop: a program holding the command line's `mcp` commands alone, for Linux and macOS on amd64 and arm64, and for Windows on amd64. It asks for the appliance's address. |
 | `kubehenge_<version>_SHA256SUMS` | Checksums of the archives and of `install.sh`. |
 | `install.sh` | The installer. It carries this release's version and archive checksum. |
 | `index.json`, `index.json.sig` | Every published release with its archive's URL and checksum, when the index expires, and the signatures appliances check it against. |

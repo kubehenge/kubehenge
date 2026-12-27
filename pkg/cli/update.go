@@ -378,10 +378,3 @@ func previousIndex(path string, keys []ed25519.PublicKey) (*release.Index, error
 	}
 	return ix, nil
 }
-
-func trimNewline(b []byte) []byte {
-	for len(b) > 0 && (b[len(b)-1] == '\n' || b[len(b)-1] == '\r') {
-		b = b[:len(b)-1]
-	}
-	return b
-}

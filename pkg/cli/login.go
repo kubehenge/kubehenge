@@ -6,7 +6,6 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/json"
-	"encoding/pem"
 	"errors"
 	"fmt"
 	"io"
@@ -23,41 +22,54 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/kubehenge/kubehenge/pkg/appliance"
+	"github.com/kubehenge/kubehenge/pkg/mcpbridge"
 )
 
 const (
-	// interfaceTimeout bounds each request to the interface.
-	interfaceTimeout = 2 * time.Minute
+	interfaceTimeout = mcpbridge.Timeout
 	// replacedLoginTimeout bounds the ending of the login a new one replaces.
 	replacedLoginTimeout = 10 * time.Second
-	// maxInterfaceAnswer bounds what is read of one answer. An export the interface takes back is
-	// as large.
-	maxInterfaceAnswer = maxExportFile
-	// loginFileEnv names the file the login is kept in, where the user's config folder is not the place.
-	loginFileEnv = "KUBEHENGE_LOGIN_FILE"
-	urlEnv       = "KUBEHENGE_URL"
-	caEnv        = "KUBEHENGE_CA"
-	tokenEnv     = "KUBEHENGE_PROXMOX_TOKEN" //nolint:gosec // the name of a variable, not a credential
-	loginDirMode = 0o700
-	heldTries    = 100
-	heldPause    = 10 * time.Millisecond
-	csrfHeader   = "X-Kubehenge-Csrf"
-	clientHeader = "X-Kubehenge-Client"
-	notLoggedIn  = "not signed in: run kubehenge login URL"
+	maxInterfaceAnswer   = mcpbridge.MaxAnswer
+	loginFileEnv         = mcpbridge.LoginFileEnv
+	urlEnv               = "KUBEHENGE_URL"
+	caEnv                = "KUBEHENGE_CA"
+	tokenEnv             = "KUBEHENGE_PROXMOX_TOKEN" //nolint:gosec // the name of a variable, not a credential
+	loginDirMode         = mcpbridge.DirMode
+	csrfHeader           = "X-Kubehenge-Csrf"
+	clientHeader         = "X-Kubehenge-Client"
+	notLoggedIn          = "not signed in: run kubehenge login URL"
 )
 
-// login is what `kubehenge login` keeps: where the interface is and how to reach it as one user. A
-// password sign-in keeps the session it made, a token is kept as it is. CAFile, where CA was read
-// from, is read again on every run, so that a certificate the appliance renews in place is
-// trusted. CA stands in while the file is gone.
-type login struct {
-	URL    string `json:"url"`
-	CA     string `json:"ca,omitempty"`
-	CAFile string `json:"caFile,omitempty"`
-	Token  string `json:"token,omitempty"`
-	Cookie string `json:"cookie,omitempty"`
-	Value  string `json:"value,omitempty"`
-	CSRF   string `json:"csrf,omitempty"`
+// The login file and the trust in the interface's certificate are the MCP bridge's too.
+type (
+	login          = mcpbridge.Login
+	loginFileKey   = mcpbridge.FileKey
+	interfaceTrust = mcpbridge.Trust
+	trustKey       = mcpbridge.TrustKey
+)
+
+var (
+	loginPath        = mcpbridge.Path
+	readLogin        = mcpbridge.Read
+	whileHeld        = mcpbridge.WhileHeld
+	trustIn          = mcpbridge.TrustIn
+	firstCertificate = mcpbridge.FirstCertificate
+	interfaceURL     = mcpbridge.InterfaceURL
+	secretFrom       = mcpbridge.SecretFrom
+	readNamedFile    = mcpbridge.ReadNamedFile
+	trimNewline      = mcpbridge.TrimNewline
+	say              = mcpbridge.Say
+	usageError       = mcpbridge.UsageError
+	argsSay          = mcpbridge.ArgsSay
+	quoted           = mcpbridge.Quoted
+)
+
+func newInterfaceClient(ctx context.Context, l *login) (*interfaceClient, error) {
+	h, err := mcpbridge.HTTPClient(ctx, l)
+	if err != nil {
+		return nil, err //nolint:wrapcheck // worded where it arose
+	}
+	return &interfaceClient{login: l, http: h}, nil
 }
 
 // signedInAs is " as USER" for the user named or, for a token, its ID, which is all before the
@@ -70,94 +82,6 @@ func signedInAs(user, token string) string {
 		return ""
 	}
 	return " as " + user
-}
-
-// loginFileKey carries a login file's path in a context, for a caller that runs commands side by
-// side and so cannot share the environment.
-type loginFileKey struct{}
-
-func loginPath(ctx context.Context) (string, error) {
-	if p, ok := ctx.Value(loginFileKey{}).(string); ok {
-		return p, nil
-	}
-	if p := os.Getenv(loginFileEnv); p != "" {
-		return p, nil
-	}
-	dir, err := os.UserConfigDir()
-	if err != nil {
-		return "", fmt.Errorf("finding the config folder: %w (set %s)", err, loginFileEnv)
-	}
-	return filepath.Join(dir, "kubehenge", "login.json"), nil
-}
-
-func readLogin(ctx context.Context) (*login, error) {
-	path, err := loginPath(ctx)
-	if err != nil {
-		return nil, err
-	}
-	var raw []byte
-	err = whileHeld(func() error {
-		var readErr error
-		if raw, readErr = os.ReadFile(path); readErr != nil { //nolint:gosec // the user's own login file
-			return fmt.Errorf("reading the login: %w", readErr)
-		}
-		return nil
-	})
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil, errNotLoggedIn
-	}
-	if err != nil {
-		return nil, err
-	}
-	var l login
-	if err := json.Unmarshal(raw, &l); err != nil || l.URL == "" {
-		return nil, errors.New("the sign-in file is damaged: run kubehenge login URL again")
-	}
-	return &l, nil
-}
-
-func (l *login) save(ctx context.Context) error {
-	path, err := loginPath(ctx)
-	if err != nil {
-		return err
-	}
-	if err = os.MkdirAll(filepath.Dir(path), loginDirMode); err != nil {
-		return fmt.Errorf("keeping the login: %w", err)
-	}
-	raw, err := json.Marshal(l)
-	if err != nil {
-		return fmt.Errorf("keeping the login: %w", err)
-	}
-	// A command reading the login while another saves it sees the old file or the new one, never
-	// half of one. CreateTemp makes the file readable by its owner alone.
-	tmp, err := os.CreateTemp(filepath.Dir(path), ".login-*.json")
-	if err != nil {
-		return fmt.Errorf("keeping the login: %w", err)
-	}
-	defer func() { _ = os.Remove(tmp.Name()) }()
-	_, err = tmp.Write(raw)
-	if closeErr := tmp.Close(); err == nil {
-		err = closeErr
-	}
-	if err == nil {
-		err = whileHeld(func() error { return os.Rename(tmp.Name(), path) })
-	}
-	if err != nil {
-		return fmt.Errorf("keeping the login: %w", err)
-	}
-	return nil
-}
-
-// whileHeld runs do again while it fails other than for a missing file, for a second at most.
-// Windows refuses to open or replace a file while another command replaces or reads it, and lets
-// go of it a moment later. Elsewhere such a failure lasts.
-func whileHeld(do func() error) error {
-	err := do()
-	for try := 0; err != nil && !errors.Is(err, fs.ErrNotExist) && try < heldTries; try++ {
-		time.Sleep(heldPause)
-		err = do()
-	}
-	return err
 }
 
 // interfaceClient talks to Kubehenge's interface as the user of the login. Every command that
@@ -197,7 +121,7 @@ func envLogin(ctx context.Context) (*login, bool, error) {
 	l := &login{URL: interfaceURL(addr)}
 	caFile := os.Getenv(caEnv)
 	// As login does, in the appliance trust the certificate the interface serves.
-	if installer := trustIn(ctx).installerCert; caFile == "" && isFile(installer) {
+	if installer := trustIn(ctx).InstallerCert; caFile == "" && isFile(installer) {
 		caFile = installer
 	}
 	if caFile != "" {
@@ -216,105 +140,9 @@ func envLogin(ctx context.Context) (*login, bool, error) {
 	return l, true, nil
 }
 
-// interfaceTrust is what the CLI trusts the interface's certificate by, beside a login's CA.
-type interfaceTrust struct {
-	// systemRoots vouch for a certificate with or without the login's CA, so that a change to one
-	// from a public or company CA needs no new login.
-	systemRoots func() (*x509.CertPool, error)
-	// installerCert is the appliance's own certificate. A login made with it as its CA, as one in
-	// the appliance is by default, trusts the certificate the interface serves instead: storedCert
-	// while that reads cleanly.
-	installerCert, storedCert string
-}
-
-// trustKey carries an interfaceTrust in a context, for a test that cannot use the system's.
-type trustKey struct{}
-
-func trustIn(ctx context.Context) interfaceTrust {
-	if t, ok := ctx.Value(trustKey{}).(interfaceTrust); ok {
-		return t
-	}
-	return interfaceTrust{systemRoots: x509.SystemCertPool, installerCert: appliance.InstallerCertificatePath, storedCert: appliance.InterfaceCertificatePath}
-}
-
-// caOf reads a login's CA file again, so that a certificate renewed or changed in place is trusted.
-func (t interfaceTrust) caOf(file string) (string, error) {
-	if file != t.installerCert {
-		raw, err := os.ReadFile(file) //nolint:gosec // the file the login was made with
-		if err != nil {
-			return "", fmt.Errorf("reading the login's CA: %w", err)
-		}
-		return string(raw), nil
-	}
-	leaf, _, err := appliance.ServedCertificate(t.installerCert, t.storedCert, time.Now())
-	if err != nil {
-		return "", err //nolint:wrapcheck // the error names the file
-	}
-	return string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: leaf.Raw})), nil
-}
-
 func isFile(path string) bool {
 	info, err := os.Stat(path)
 	return err == nil && info.Mode().IsRegular()
-}
-
-func newInterfaceClient(ctx context.Context, l *login) (*interfaceClient, error) {
-	defaults, ok := http.DefaultTransport.(*http.Transport)
-	if !ok {
-		return nil, errors.New("http.DefaultTransport has been replaced by one that cannot be cloned")
-	}
-	transport := defaults.Clone()
-	trust := trustIn(ctx)
-	if l.CAFile != "" {
-		if ca, err := trust.caOf(l.CAFile); err == nil {
-			l.CA = ca
-		}
-	}
-	// A system whose roots do not read gives nil, which leaves Go to find them itself.
-	roots, _ := trust.systemRoots()
-	if l.CA != "" {
-		if roots == nil {
-			roots = x509.NewCertPool()
-		}
-		if !roots.AppendCertsFromPEM([]byte(l.CA)) {
-			name := l.CAFile
-			if name == "" {
-				name = "the login's CA"
-			}
-			return nil, fmt.Errorf("%s holds no PEM certificate", name)
-		}
-	}
-	transport.TLSClientConfig = &tls.Config{RootCAs: roots, MinVersion: tls.VersionTLS12, ServerName: servedName(l.CA)}
-	return &interfaceClient{login: l, http: &http.Client{Transport: transport, Timeout: interfaceTimeout}}, nil
-}
-
-// servedName is the name the first certificate of pemData is valid for, so that the interface's own
-// certificate, given as the CA, is trusted by any address it is reached at. A CA names no host and
-// gives "", then the address in the URL is checked.
-func servedName(pemData string) string {
-	cert := firstCertificate(pemData)
-	if cert == nil {
-		return ""
-	}
-	if len(cert.DNSNames) > 0 {
-		return cert.DNSNames[0]
-	}
-	if len(cert.IPAddresses) > 0 {
-		return cert.IPAddresses[0].String()
-	}
-	return ""
-}
-
-func firstCertificate(pemData string) *x509.Certificate {
-	block, _ := pem.Decode([]byte(pemData))
-	if block == nil {
-		return nil
-	}
-	cert, err := x509.ParseCertificate(block.Bytes)
-	if err != nil {
-		return nil
-	}
-	return cert
 }
 
 // openAppliance is openInterface for the appliance commands, which keep reaching the appliance
@@ -578,7 +406,7 @@ you alone. It holds the session or the token. Set ` + loginFileEnv + ` to keep i
 			l := &login{URL: interfaceURL(args[0])}
 			// In the appliance the login trusts the certificate the interface serves, whichever it is.
 			if caFile == "" {
-				if installer := trustIn(cmd.Context()).installerCert; isFile(installer) {
+				if installer := trustIn(cmd.Context()).InstallerCert; isFile(installer) {
 					caFile = installer
 				}
 			}
@@ -599,7 +427,7 @@ you alone. It holds the session or the token. Set ` + loginFileEnv + ` to keep i
 			// rest of its seven days: the one this login replaces or, when the new one cannot be
 			// kept, the new one. An interface that is gone must not hold the command up for long.
 			unused, _ := readLogin(cmd.Context())
-			saveErr := l.save(cmd.Context())
+			saveErr := l.Save(cmd.Context())
 			if saveErr != nil {
 				unused = l
 			}
@@ -620,16 +448,6 @@ you alone. It holds the session or the token. Set ` + loginFileEnv + ` to keep i
 	f.StringVar(&tokenFile, "token-file", "", "file holding a Proxmox VE API token, else KUBEHENGE_PROXMOX_TOKEN holds it")
 	f.StringVar(&totp, "totp", "", "a TOTP code, for an account with a second factor")
 	return cmd
-}
-
-// interfaceURL is the address a user typed, as one with a scheme. An address without one is taken
-// as https, which the interface serves, so that a bare host name works.
-func interfaceURL(typed string) string {
-	typed = strings.TrimSuffix(typed, "/")
-	if !strings.Contains(typed, "://") {
-		return "https://" + typed
-	}
-	return typed
 }
 
 // signInTo fills in how l reaches the interface, by user and password or by token, and checks it.

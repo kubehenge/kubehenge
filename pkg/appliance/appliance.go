@@ -13,7 +13,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"log/slog"
 	"net"
@@ -26,6 +25,7 @@ import (
 
 	"k8s.io/client-go/kubernetes"
 
+	"github.com/kubehenge/kubehenge/pkg/atomicfile"
 	"github.com/kubehenge/kubehenge/pkg/backupstore"
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
 	"github.com/kubehenge/kubehenge/pkg/pve"
@@ -802,39 +802,10 @@ func (a *Appliance) saveLog(slot **Job, v *JobView) {
 	}
 }
 
+var writeAtomicFrom = atomicfile.Write
+
 // WriteFileAtomic replaces a file so that a crash, or a backup snapshot taken at any moment,
 // sees either the old content or the new.
 func WriteFileAtomic(path string, data []byte) error {
 	return writeAtomicFrom(path, bytes.NewReader(data), privateFile)
-}
-
-// writeAtomicFrom is WriteFileAtomic for content read from r, which it never holds whole, with the
-// given mode.
-func writeAtomicFrom(path string, r io.Reader, mode os.FileMode) error {
-	tmp, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".*")
-	if err != nil {
-		return fmt.Errorf("writing %s: %w", path, err)
-	}
-	defer func() { _ = os.Remove(tmp.Name()) }()
-	err = tmp.Chmod(mode)
-	if err == nil {
-		_, err = io.Copy(tmp, r)
-	}
-	if err == nil {
-		err = tmp.Sync()
-	}
-	if cerr := tmp.Close(); err == nil {
-		err = cerr
-	}
-	if err == nil {
-		err = os.Rename(tmp.Name(), path)
-	}
-	if err != nil {
-		return fmt.Errorf("writing %s: %w", path, err)
-	}
-	if d, err := os.Open(filepath.Dir(path)); err == nil {
-		_ = d.Sync()
-		_ = d.Close()
-	}
-	return nil
 }

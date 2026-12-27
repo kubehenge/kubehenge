@@ -1,8 +1,6 @@
 package mcp
 
-import _ "embed"
+import "github.com/kubehenge/kubehenge/pkg/mcp/guide"
 
 // Instructions are what a client is told when it connects.
-//
-//go:embed instructions.md
-var Instructions string
+var Instructions = guide.Instructions

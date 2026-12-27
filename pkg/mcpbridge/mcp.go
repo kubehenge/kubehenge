@@ -1,4 +1,4 @@
-package cli
+package mcpbridge
 
 import (
 	"bufio"
@@ -21,7 +21,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/kubehenge/kubehenge/pkg/appliance"
+	"github.com/kubehenge/kubehenge/pkg/certfiles"
 )
 
 const (
@@ -95,7 +95,7 @@ func (o *mcpOptions) bridge(cmd *cobra.Command, args []string) (*mcpBridge, erro
 	return b, nil
 }
 
-func newMCPCommand() *cobra.Command {
+func NewCommand() *cobra.Command {
 	var keyFile string
 	var o mcpOptions
 	cmd := &cobra.Command{
@@ -109,13 +109,13 @@ comes from --key-file or ` + assistantKeyEnv + `, else the sign-in of kubehenge 
 		Example: `  kubehenge mcp https://kubehenge.example.org --client "Claude Code"
   kubehenge mcp https://kubehenge.example.org --key-file ~/assistant-key
   kubehenge mcp --key-file ~/assistant-key --ca ca.pem`,
-		Args: argsSay(cobra.MaximumNArgs(1), "give one address at most"),
+		Args: ArgsSay(cobra.MaximumNArgs(1), "give one address at most"),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			b, err := o.bridge(cmd, args)
 			if err != nil {
 				return err
 			}
-			key, err := secretFrom(keyFile, assistantKeyEnv)
+			key, err := SecretFrom(keyFile, assistantKeyEnv)
 			if err != nil {
 				return err
 			}
@@ -132,13 +132,13 @@ comes from --key-file or ` + assistantKeyEnv + `, else the sign-in of kubehenge 
 }
 
 // mcpAddress is where the appliance is and the CA to trust it by, and never a sign-in.
-func mcpAddress(ctx context.Context, args []string, caFile string) (*login, error) {
-	l := &login{}
+func mcpAddress(ctx context.Context, args []string, caFile string) (*Login, error) {
+	l := &Login{}
 	if len(args) == 1 {
-		l.URL = interfaceURL(args[0])
+		l.URL = InterfaceURL(args[0])
 	} else {
-		saved, err := readLogin(ctx)
-		if errors.Is(err, errNotLoggedIn) {
+		saved, err := Read(ctx)
+		if errors.Is(err, ErrNotLoggedIn) {
 			return nil, errors.New("no address: give one, or run kubehenge login URL")
 		}
 		if err != nil {
@@ -147,7 +147,7 @@ func mcpAddress(ctx context.Context, args []string, caFile string) (*login, erro
 		l.URL, l.CA, l.CAFile = saved.URL, saved.CA, saved.CAFile
 	}
 	if caFile != "" {
-		raw, err := readNamedFile(caFile)
+		raw, err := ReadNamedFile(caFile)
 		if err != nil {
 			return nil, fmt.Errorf("--ca: %w", err)
 		}
@@ -181,7 +181,7 @@ type mcpBridge struct {
 	behindProxy bool
 }
 
-func newMCPBridge(ctx context.Context, l *login, fingerprint, client string) (*mcpBridge, error) {
+func newMCPBridge(ctx context.Context, l *Login, fingerprint, client string) (*mcpBridge, error) {
 	u, err := url.Parse(l.URL)
 	if err != nil || u.Scheme != "https" || u.Hostname() == "" {
 		return nil, fmt.Errorf("%q is not an https address", l.URL)
@@ -195,28 +195,28 @@ func newMCPBridge(ctx context.Context, l *login, fingerprint, client string) (*m
 		}
 		l.CA, l.CAFile = "", ""
 	}
-	loginFile, err := loginPath(ctx)
+	loginFile, err := Path(ctx)
 	if err != nil {
 		return nil, err
 	}
-	c, err := newInterfaceClient(ctx, l)
+	h, err := HTTPClient(ctx, l)
 	if err != nil {
 		return nil, err
 	}
 	// An event stream lasts as long as its request.
-	c.http.Timeout = 0
-	c.http.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	h.Timeout = 0
+	h.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	b := &mcpBridge{
 		endpoint: u.String() + mcpPath, base: u.String(), client: client, fingerprint: fingerprint,
 		store: filepath.Join(filepath.Dir(loginFile), "assistants.json"), life: ctx,
-		http: c.http, limit: maxInterfaceAnswer, inFlight: map[any]context.CancelFunc{},
+		http: h, limit: MaxAnswer, inFlight: map[any]context.CancelFunc{},
 	}
 	kept, err := b.load()
 	if err != nil {
 		return nil, err
 	}
 	b.pin = kept.Pin
-	err = b.trust(c.http, u.Hostname())
+	err = b.trust(h, u.Hostname())
 	return b, err
 }
 
@@ -231,7 +231,7 @@ func verifyPinned(chain []*x509.Certificate, want, host string) error {
 		intermediates.AddCert(c)
 	}
 	for i, c := range chain {
-		if strings.ReplaceAll(appliance.Fingerprint(c), ":", "") != want {
+		if strings.ReplaceAll(certfiles.Fingerprint(c), ":", "") != want {
 			continue
 		}
 		roots := x509.NewCertPool()
@@ -245,7 +245,7 @@ func verifyPinned(chain []*x509.Certificate, want, host string) error {
 		}
 		return nil
 	}
-	return fmt.Errorf("the certificate %s %w", appliance.Fingerprint(chain[0]), errPinMismatch)
+	return fmt.Errorf("the certificate %s %w", certfiles.Fingerprint(chain[0]), errPinMismatch)
 }
 
 // mcpMessage is what the bridge reads of a message from the assistant.

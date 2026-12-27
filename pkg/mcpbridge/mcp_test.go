@@ -1,4 +1,4 @@
-package cli
+package mcpbridge
 
 import (
 	"bufio"
@@ -38,11 +38,11 @@ type mcpRun struct {
 
 func startMCP(t *testing.T, loginFile string, args ...string) *mcpRun {
 	t.Helper()
-	trust := interfaceTrust{
-		systemRoots:   func() (*x509.CertPool, error) { return x509.NewCertPool(), nil },
-		installerCert: filepath.Join(t.TempDir(), "none"),
+	trust := Trust{
+		SystemRoots:   func() (*x509.CertPool, error) { return x509.NewCertPool(), nil },
+		InstallerCert: filepath.Join(t.TempDir(), "none"),
 	}
-	ctx := context.WithValue(context.WithValue(t.Context(), loginFileKey{}, loginFile), trustKey{}, trust)
+	ctx := context.WithValue(context.WithValue(t.Context(), FileKey{}, loginFile), TrustKey{}, trust)
 	return startMCPIn(ctx, t, args...)
 }
 
@@ -57,7 +57,7 @@ func startMCPIn(ctx context.Context, t *testing.T, args ...string) *mcpRun {
 	root.SetErr(&r.errs)
 	root.SetArgs(append([]string{"mcp"}, args...))
 	go func() {
-		err := Execute(ctx, root)
+		err := root.ExecuteContext(ctx)
 		_ = inRead.Close()
 		_ = outWrite.Close()
 		r.done <- err
@@ -65,7 +65,7 @@ func startMCPIn(ctx context.Context, t *testing.T, args ...string) *mcpRun {
 	go func() {
 		defer close(r.lines)
 		scanner := bufio.NewScanner(outRead)
-		scanner.Buffer(nil, maxInterfaceAnswer)
+		scanner.Buffer(nil, MaxAnswer)
 		for scanner.Scan() {
 			r.lines <- scanner.Text()
 		}
@@ -507,11 +507,11 @@ func TestMCPTakesTheAddressAndCAOfTheSignInAndNoCredential(t *testing.T) {
 		mcpJSON(w, http.StatusOK, mcpResult("1"))
 	})
 	loginFile := filepath.Join(t.TempDir(), "login.json")
-	saved := &login{
+	saved := &Login{
 		URL: srv.URL, CA: string(pemOf(&tls.Certificate{Certificate: [][]byte{srv.Certificate().Raw}})),
 		Token: loginToken, Cookie: fakeCookie, Value: "session", CSRF: "csrf",
 	}
-	if err := saved.save(context.WithValue(t.Context(), loginFileKey{}, loginFile)); err != nil {
+	if err := saved.Save(context.WithValue(t.Context(), FileKey{}, loginFile)); err != nil {
 		t.Fatal(err)
 	}
 	run := startMCP(t, loginFile, "--key-file", writeTemp(t, mcpTestKey))
