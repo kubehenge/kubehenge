@@ -74,6 +74,38 @@ func sharedNote(list []storageResource, storage string, nodes []string) string {
 		"Use shared storage to let clusters run on every node", storage, strings.Join(nodes, ", "))
 }
 
+// importStorageOf is "local" where it takes imports on one of the nodes, else the only storage that
+// does. With none it stays "local", for the build's pre-flight to refuse.
+func importStorageOf(list []storageResource, nodes []string) (string, error) {
+	var names []string
+	for _, s := range list {
+		if slices.Contains(nodes, s.Node) && s.Status == "available" && slices.Contains(strings.Split(s.Content, ","), "import") {
+			names = append(names, s.Storage)
+		}
+	}
+	slices.Sort(names)
+	names = slices.Compact(names)
+	switch {
+	case len(names) == 0 || slices.Contains(names, "local"):
+		return "local", nil
+	case len(names) == 1:
+		return names[0], nil
+	}
+	return "", fmt.Errorf("several storages take the import content type: %s. Name one with --import-storage", strings.Join(names, ", "))
+}
+
+// resolveImportStorage fills in the storage for the downloaded image when none was given.
+func resolveImportStorage(ctx context.Context, c *proxmox.Client, storage string, nodes []string) (string, error) {
+	if storage != "" {
+		return storage, nil
+	}
+	var list []storageResource
+	if err := c.Get(ctx, "/cluster/resources?type=storage", &list); err != nil {
+		return "local", nil //nolint:nilerr // The build's pre-flight reads the node's storages itself and reports what is wrong.
+	}
+	return importStorageOf(list, nodes)
+}
+
 // resolveStorage fills in the builder's storage when none was given, and returns a note when the
 // storage is not shared.
 func resolveStorage(ctx context.Context, c *proxmox.Client, storage string, nodes []string) (string, string, error) {
