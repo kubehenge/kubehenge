@@ -400,6 +400,7 @@ func (s *Server) applianceRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/setup/check", s.signedIn(s.setupCheck))
 	s.setupAdviceRoutes(mux)
 	mux.HandleFunc("POST /api/setup/credential", s.signedIn(s.credential))
+	mux.HandleFunc("POST /api/setup/reconnect", s.signedIn(s.reconnect))
 	mux.HandleFunc("POST /api/setup/remove", s.signedIn(s.remove))
 	mux.HandleFunc("POST /api/setup/take-over", s.signedIn(s.takeOver))
 	mux.HandleFunc("PUT /api/setup/state-passphrase", s.signedIn(s.statePassphrase))
@@ -426,6 +427,7 @@ func (s *Server) applianceRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/appliance/etcd-backups", s.signedIn(s.managementBackups))
 	mux.HandleFunc("PUT /api/appliance/etcd-backups", s.signedIn(s.configureManagementBackups))
 	mux.HandleFunc("DELETE /api/appliance/etcd-backups", s.signedIn(s.stopManagementBackups))
+	mux.HandleFunc("POST /api/appliance/etcd-backups/key", s.signedIn(s.snapshotKey))
 	mux.HandleFunc("POST /api/appliance/spec-key/rotation", s.signedIn(s.rotateSpecKey))
 	mux.HandleFunc("GET /api/appliance/etcd-backups/snapshots", s.signedIn(s.managementSnapshots))
 	mux.HandleFunc("POST /api/appliance/etcd-backups/snapshots", s.signedIn(s.takeManagementSnapshot))
@@ -453,7 +455,17 @@ func (s *Server) templateRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/template-builds", s.managed(s.whileAnswering(s.requestTemplateBuild)))
 }
 
-// clusterRoutes are the routes of one cluster.
+// etcdRoutes are the routes of a cluster's etcd snapshots, restores and defragmentation.
+func (s *Server) etcdRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("GET /api/clusters/{namespace}/{name}/etcd-snapshots", s.managed(s.etcdSnapshots))
+	mux.HandleFunc("POST /api/clusters/{namespace}/{name}/etcd-snapshots", s.managed(s.takeEtcdSnapshot))
+	mux.HandleFunc("POST /api/clusters/{namespace}/{name}/etcd-defrag", s.managed(s.defragEtcd))
+	mux.HandleFunc("GET /api/clusters/{namespace}/{name}/etcd-snapshots/{snapshot}", s.managed(s.downloadEtcdSnapshot))
+	mux.HandleFunc("GET /api/clusters/{namespace}/{name}/etcd-snapshots/{snapshot}/restore-plan", s.managed(s.etcdRestorePlan))
+	mux.HandleFunc("POST /api/clusters/{namespace}/{name}/etcd-restores", s.managed(s.restoreEtcd))
+}
+
+// silenceRoutes are the routes of alert silences.
 func (s *Server) silenceRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("PUT /api/clusters/{namespace}/{name}/silence", s.managed(s.silenceCluster))
 	mux.HandleFunc("DELETE /api/clusters/{namespace}/{name}/silence", s.managed(s.unsilenceCluster))
@@ -473,6 +485,7 @@ func (s *Server) backupRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/clusters/{namespace}/{name}/backups/{backup}/log", s.managed(s.showBackupLog))
 }
 
+// clusterRoutes are the routes of one cluster.
 func (s *Server) clusterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/clusters/{namespace}/{name}/problem", s.managed(s.clusterProblem))
 	mux.HandleFunc("GET /api/clusters/{namespace}/{name}", s.managed(s.getCluster))
@@ -480,6 +493,7 @@ func (s *Server) clusterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/clusters/{namespace}/{name}/plan", s.managed(s.planCluster))
 	mux.HandleFunc("DELETE /api/clusters/{namespace}/{name}", s.managed(s.deleteCluster))
 	mux.HandleFunc("GET /api/clusters/{namespace}/{name}/spec", s.managed(s.clusterSpec))
+	mux.HandleFunc("POST /api/clusters/{namespace}/{name}/secrets", s.managed(s.restoreClusterSecrets))
 	mux.HandleFunc("GET /api/clusters/{namespace}/{name}/kubeconfig", s.managed(s.kubeconfig))
 	mux.HandleFunc("GET /api/clusters/{namespace}/{name}/talosconfig", s.managed(s.talosconfig))
 	mux.HandleFunc("GET /api/clusters/{namespace}/{name}/support-bundle", s.managed(s.supportBundle))
@@ -504,12 +518,7 @@ func (s *Server) clusterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/clusters/{namespace}/{name}/pods/{podNamespace}/{pod}/logs", s.managed(s.podLogs))
 	s.backupRoutes(mux)
 	mux.HandleFunc("GET /api/clusters/{namespace}/{name}/certificates/ca", s.managed(s.ingressCA))
-	mux.HandleFunc("GET /api/clusters/{namespace}/{name}/etcd-snapshots", s.managed(s.etcdSnapshots))
-	mux.HandleFunc("POST /api/clusters/{namespace}/{name}/etcd-snapshots", s.managed(s.takeEtcdSnapshot))
-	mux.HandleFunc("POST /api/clusters/{namespace}/{name}/etcd-defrag", s.managed(s.defragEtcd))
-	mux.HandleFunc("GET /api/clusters/{namespace}/{name}/etcd-snapshots/{snapshot}", s.managed(s.downloadEtcdSnapshot))
-	mux.HandleFunc("GET /api/clusters/{namespace}/{name}/etcd-snapshots/{snapshot}/restore-plan", s.managed(s.etcdRestorePlan))
-	mux.HandleFunc("POST /api/clusters/{namespace}/{name}/etcd-restores", s.managed(s.restoreEtcd))
+	s.etcdRoutes(mux)
 	mux.HandleFunc("GET /api/clusters/{namespace}/{name}/control-plane-recovery", s.managed(s.controlPlaneRecovery))
 	mux.HandleFunc("POST /api/clusters/{namespace}/{name}/control-plane-recovery", s.managed(s.recoverControlPlane))
 	mux.HandleFunc("POST /api/clusters/{namespace}/{name}/abandon-deletion", s.managed(s.abandonDeletion))

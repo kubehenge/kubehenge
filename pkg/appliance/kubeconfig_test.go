@@ -2,6 +2,7 @@ package appliance
 
 import (
 	"bytes"
+	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -18,11 +19,13 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	authenticationv1 "k8s.io/api/authentication/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/kubernetes/fake"
 	k8stesting "k8s.io/client-go/testing"
 	"k8s.io/client-go/tools/clientcmd"
@@ -144,17 +147,69 @@ func TestInterfaceTokenRenewal(t *testing.T) {
 	if issued, _, ok := tokenTimes(string(raw)); !ok || !issued.Equal(start.Add(25*time.Hour)) {
 		t.Fatalf("the token file holds one issued %v", issued)
 	}
+}
 
-	issuer.mu.Lock()
-	issuer.refuse = apierrors.NewUnauthorized("token expired")
-	issuer.mu.Unlock()
-	err = a.renewTokenWhenDue(t.Context(), start.Add(60*24*time.Hour), kube)
-	if err == nil || !strings.Contains(err.Error(), "Apply the management cluster again") {
-		t.Fatalf("a token run out: %v", err)
+// A refused token is replaced although its own dates say it still holds: the clock decides nothing.
+func TestRefusedTokenIsRenewedFromTheState(t *testing.T) {
+	t.Parallel()
+	a := setUp(t)
+	now := time.Now()
+	old := serviceAccountToken(now, interfaceTokenLifetime)
+	write := func() {
+		t.Helper()
+		if err := WriteFileAtomic(a.TokenPath(), []byte(old)); err != nil {
+			t.Fatal(err)
+		}
 	}
-	if after, _ := os.ReadFile(a.TokenPath()); !bytes.Equal(after, raw) {
-		t.Fatal("a refused renewal replaced the token")
+	replaced := func() bool {
+		raw, err := os.ReadFile(a.TokenPath())
+		return err == nil && string(raw) != old
 	}
+	admin := &tokenIssuer{now: now.Add(time.Minute)}
+	a.ManagementClient = func([]byte) (kubernetes.Interface, error) { return admin.client(), nil }
+	refused := (&tokenIssuer{refuse: apierrors.NewUnauthorized("refused")}).client()
+	refused.PrependReactor("get", "serviceaccounts", func(k8stesting.Action) (bool, runtime.Object, error) {
+		return true, nil, apierrors.NewUnauthorized("refused")
+	})
+
+	write()
+	if err := a.renewTokenWhenDue(t.Context(), now, refused); err != nil || !replaced() || admin.requests() != 1 {
+		t.Fatalf("with the kept key: %v, %d requests", err, admin.requests())
+	}
+
+	requirePassphrase(t, a)
+	write()
+	err := a.renewTokenWhenDue(t.Context(), now, refused)
+	if err == nil || !strings.Contains(err.Error(), "Reconnect") || replaced() {
+		t.Fatalf("with a required passphrase: %v", err)
+	}
+	if err := a.Reconnect(t.Context(), passphrase); err != nil || !replaced() {
+		t.Fatalf("reconnecting: %v", err)
+	}
+}
+
+// A renewal that fails is tried again every minute, without a growing wait.
+func TestTokenRenewalRetriesEveryMinute(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		var log bytes.Buffer
+		a := &Appliance{Dir: t.TempDir(), Log: slog.New(slog.NewTextHandler(&log, nil))}
+		if err := WriteFileAtomic(a.KubeconfigPath(), []byte("not a kubeconfig")); err != nil {
+			t.Fatal(err)
+		}
+		ctx, cancel := context.WithCancel(t.Context())
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			a.RenewInterfaceToken(ctx)
+		}()
+		time.Sleep(10*time.Minute + time.Second)
+		cancel()
+		<-done
+		if got := strings.Count(log.String(), "renewing the interface's token"); got != 11 {
+			t.Errorf("%d attempts in ten minutes, want 11", got)
+		}
+	})
 }
 
 func TestTokenDue(t *testing.T) {

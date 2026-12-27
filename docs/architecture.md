@@ -1094,7 +1094,7 @@ The interface's account is the ServiceAccount `kubehenge-interface` in `kubeheng
 
 - Each apply asks for one lasting 30 days with the admin kubeconfig, which stays in the encrypted state. The token goes into a file of its own in the container.
 - While the appliance runs, the interface asks for the next token once the one it holds is a day old. It asks with that token, which may make tokens of its own account and no other.
-- A token copied out with a backup of the container stops working within a month. An appliance switched off for longer gets a new one from the next apply on the Administration page.
+- A token copied out with a backup of the container stops working within a month. An appliance switched off for longer asks for a new one with the admin kubeconfig from the state once the cluster refuses the old one, at start or at its hourly look. Where a passphrase is required to open the state, **Reconnect…** asks for it.
 - Deleting the ServiceAccount ends every token of it at once.
 
 #### Credentials typed in
@@ -1118,8 +1118,8 @@ Every feature that takes a credential also takes `existingSecret`, a Secret the 
 - **Write-only:** the interface never hands a value back, only whether one is set, when and by whom (`kubehenge.dev/credential-set-by`, `kubehenge.dev/credential-set-at`). Replacing one takes every value again.
   - The log records who changed which credential, never what it holds.
 - **Held to them:** the ValidatingAdmissionPolicy `kubehenge-interface-credentials` holds the interface's account to these Secrets.
-  - The account may create, change and delete only Secrets of that type, with a purpose it knows and the matching name. It may change or delete none without the label.
-  - It cannot overwrite a cluster's kubeconfig, CA or Proxmox VE token, or make a Secret Kubernetes or Cluster API acts on.
+  - The account may change and delete only Secrets of that type, with a purpose it knows and the matching name. Besides those, it may create the Secrets of a cluster's spec to restore them, and change a key Secret that holds nothing or that the controller marked unreadable.
+  - It cannot overwrite a cluster's kubeconfig, CA or Proxmox VE token. It cannot make a kubeconfig, a Proxmox VE token or a service account token.
   - The policy runs inside the API server, fails closed and binds no other account.
 
 ### Identities and health

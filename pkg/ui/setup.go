@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 
 	"github.com/kubehenge/kubehenge/pkg/appliance"
@@ -84,6 +85,9 @@ type setupView struct {
 	// PassphraseRequired that an administrator chose so. Otherwise the appliance keeps the key.
 	Passphrase         bool `json:"passphrase,omitempty"`
 	PassphraseRequired bool `json:"passphraseRequired,omitempty"`
+	// TokenRefused tells that the management cluster refuses the interface's token and only the
+	// state passphrase gets a new one.
+	TokenRefused bool `json:"tokenRefused,omitempty"`
 	// Upgrade tells which release last applied the management cluster, and what applying the
 	// appliance's own would change.
 	Upgrade *managementUpgrade `json:"upgrade,omitempty"`
@@ -122,6 +126,23 @@ func (s *Server) setupStatus(w http.ResponseWriter, r *http.Request, u user) {
 	writeJSON(w, http.StatusOK, v)
 }
 
+// tokenRefused tells whether a read with the interface's token is refused as unauthorised.
+func (s *Server) tokenRefused(ctx context.Context) bool {
+	if s.NewClientset == nil {
+		return false
+	}
+	kube, err := s.NewClientset()
+	if err != nil {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(ctx, tokenProbeWait)
+	defer cancel()
+	return apierrors.IsUnauthorized(appliance.ReadInterfaceAccount(ctx, kube))
+}
+
+// tokenProbeWait keeps a management cluster that does not answer from holding up the status.
+const tokenProbeWait = 3 * time.Second
+
 // applianceStatus fills in what the appliance knows about its setup, or answers the request with
 // the error that stopped it. job is read before v.Ready, so an ended removal never shows the
 // management cluster as ready.
@@ -146,6 +167,7 @@ func (s *Server) applianceStatus(w http.ResponseWriter, r *http.Request, u user,
 	v.HostProxy = a.HostProxy
 	v.Resumes = !v.Ready && a.HasState()
 	v.Passphrase, v.PassphraseRequired = a.PassphraseNeeded(), a.PassphraseRequired()
+	v.TokenRefused = v.Passphrase && v.Ready && s.tokenRefused(r.Context())
 	if v.Ready {
 		v.Upgrade = s.managementUpgrade()
 		v.BusyClusters = s.busyClusters(r.Context())
@@ -381,6 +403,28 @@ func (s *Server) credential(w http.ResponseWriter, r *http.Request, u user) {
 	w.Header().Set("Content-Type", "application/yaml")
 	w.Header().Set("Content-Disposition", `attachment; filename="management.`+req.Name+`"`)
 	_, _ = w.Write(data)
+}
+
+// reconnect gets the interface a new token for the management cluster from the state, after its
+// own ran out while the appliance was off.
+func (s *Server) reconnect(w http.ResponseWriter, r *http.Request, u user) {
+	a := s.Appliance
+	if a == nil {
+		writeError(w, http.StatusNotFound, "this interface does not manage its management cluster")
+		return
+	}
+	var req struct {
+		Passphrase string `json:"passphrase"`
+	}
+	if !readJSON(w, r, &req) || !s.require(w, r, u, "/", setupPrivileges...) {
+		return
+	}
+	done, ok := s.reservePassphrase(w, u)
+	if !ok || !checkPassphrase(w, done, a.Reconnect(r.Context(), req.Passphrase)) {
+		return
+	}
+	s.Log.WarnContext(r.Context(), "renewed the interface's token from the state", "user", u.ticket.Username)
+	w.WriteHeader(http.StatusNoContent)
 }
 
 // cancelRun stops the apply or removal under way. It needs the privileges that start one.

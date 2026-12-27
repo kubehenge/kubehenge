@@ -585,6 +585,8 @@ export interface Api {
   credential: (name: "kubeconfig" | "talosconfig", passphrase: string) => Promise<Blob>;
   removeManagement: (passphrase: string, removeBackups: boolean) => Promise<Job>;
   takeOverManagement: (passphrase: string) => Promise<void>;
+  /** reconnectManagement gets a new token for the management cluster from the state. */
+  reconnectManagement: (passphrase: string) => Promise<void>;
   /** cancelManagement stops the apply or removal under way. */
   cancelManagement: () => Promise<void>;
   /** statePassphrase requires newPassphrase to open the management cluster's state, or stops requiring one. */
@@ -605,10 +607,18 @@ export interface Api {
   dismissBackupWarning: () => Promise<ManagementBackups>;
   /** rotateSpecKey replaces the recovery key and re-seals every stored spec to it. */
   rotateSpecKey: () => Promise<ManagementBackups>;
+  /** snapshotKey downloads the key that opens the management cluster's etcd snapshots. */
+  snapshotKey: (passphrase: string) => Promise<Blob>;
   /** exportManagement downloads the appliance's state, encrypted with exportPassphrase. */
   exportManagement: (passphrase: string, exportPassphrase: string) => Promise<Blob>;
   /** importManagement puts an export, as base64, into an appliance with no management cluster. */
   importManagement: (bundle: string, exportPassphrase: string) => Promise<ManagementBackups>;
+  /** restoreSecrets puts back the Secrets of the cluster's spec that are missing, and names them. */
+  restoreSecrets: (
+    ns: string,
+    name: string,
+    body: { spec: string; earlier: boolean; identity: string },
+  ) => Promise<{ restored: string[]; skipped: string[] }>;
   /** clusterSpec downloads the cluster's spec as the backup target keeps it. */
   clusterSpec: (ns: string, name: string) => Promise<Blob>;
   upgrades: () => Promise<Upgrades>;
@@ -828,6 +838,7 @@ export const api: Api = {
   removeManagement: (passphrase, removeBackups) =>
     request("POST", "/api/setup/remove", { passphrase, confirm: "remove", removeBackups }),
   takeOverManagement: (passphrase) => act("POST", "/api/setup/take-over", { passphrase }),
+  reconnectManagement: (passphrase) => act("POST", "/api/setup/reconnect", { passphrase }),
   cancelManagement: () => act("POST", "/api/setup/cancel"),
   statePassphrase: (required, passphrase, newPassphrase) =>
     act("PUT", "/api/setup/state-passphrase", { required, passphrase, newPassphrase }),
@@ -852,10 +863,12 @@ export const api: Api = {
     request("POST", "/api/appliance/etcd-backups/recover", { passphrase, nodes }),
   dismissBackupWarning: () => request("POST", "/api/appliance/etcd-backups/warning/dismissal"),
   rotateSpecKey: () => request("POST", "/api/appliance/spec-key/rotation"),
+  snapshotKey: (passphrase) => download("POST", "/api/appliance/etcd-backups/key", { passphrase }),
   exportManagement: (passphrase, exportPassphrase) =>
     download("POST", "/api/appliance/export", { passphrase, exportPassphrase }),
   importManagement: (bundle, exportPassphrase) =>
     request("POST", "/api/appliance/import", { bundle, exportPassphrase }),
+  restoreSecrets: (ns, name, body) => request("POST", `${clusterPath(ns, name)}/secrets`, body),
   clusterSpec: (ns, name) => download("GET", `${clusterPath(ns, name)}/spec`),
   upgrades: () => request("GET", "/api/appliance/upgrades"),
   upgrade: async (version) => {

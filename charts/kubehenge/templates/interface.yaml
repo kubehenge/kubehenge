@@ -365,8 +365,11 @@ and deletions of Secrets to the user credentials it stores (pkg/provisioner's cr
 whose purposes and scopes this follows): labelled with their purpose, of their own type, named for
 their cluster and purpose. Beside those it may only rotate a cluster's deploy key, delete a removed
 cluster's backup keys, and make or remove what a cluster's spec restores, marked as restored
-(pkg/provisioner's ClusterSpecSecretNames), never a kubeconfig or talosconfig. It runs inside the
-API server, so no webhook has to answer for it, and it fails closed.
+(pkg/provisioner's ClusterSpecSecretNames or labelled kubehenge.dev/cluster-name), in another
+namespace than its own. It may change a restored key Secret only where that one lacks a value or is
+marked unreadable, and make none that the controller and the providers make again. The policy sees
+one Secret and not its cluster, so the interface checks that a name belongs to the cluster restored.
+It runs inside the API server, so no webhook has to answer for it, and it fails closed.
 */}}
 {{- $credential := "kubehenge.dev/user-credential" }}
 {{- $credentialCluster := "kubehenge.dev/credential-cluster" }}
@@ -399,9 +402,37 @@ spec:
       expression: >-
         has(variables.secret.metadata.labels) && '{{ $credentialCluster }}' in variables.secret.metadata.labels
         ? variables.secret.metadata.labels['{{ $credentialCluster }}'] : ''
+    - name: label
+      expression: >-
+        has(variables.secret.metadata.labels) && 'kubehenge.dev/cluster-name' in variables.secret.metadata.labels
+        ? variables.secret.metadata.labels['kubehenge.dev/cluster-name'] : ''
+    - name: key
+      expression: >-
+        variables.secret.metadata.name.matches('(-(backup-keys|encryption|ca|cca|etcd|peer-etcd|proxy|sa|token|talos)|[.]ingress-ca)$')
+    # The values a key Secret's type needs, for Talos's bundle either of the provider's two.
+    - name: needed
+      expression: >-
+        variables.secret.metadata.name.endsWith('-backup-keys') ? ['repository-password', 'sse-c-key', 'etcd-snapshot-identity']
+        : variables.secret.metadata.name.endsWith('-encryption') ? ['encryption-config.yaml']
+        : variables.secret.metadata.name.endsWith('-token') ? ['value']
+        : variables.secret.metadata.name.endsWith('-talos') ? ['bundle', 'certs']
+        : ['tls.crt', 'tls.key']
+    - name: held
+      expression: >-
+        request.operation == 'UPDATE' && has(oldObject.data)
+        ? variables.needed.filter(k, k in oldObject.data && size(oldObject.data[k]) > 0) : []
+    # A key Secret that lacks a value, or that the controller found unreadable. The SSE-C key is 32
+    # bytes, which base64 writes as 44 characters that end in one "=".
+    - name: broken
+      expression: >-
+        request.operation == 'UPDATE' && variables.key
+        && ((variables.secret.metadata.name.endsWith('-talos') ? size(variables.held) == 0 : size(variables.held) < size(variables.needed))
+          || (variables.secret.metadata.name.endsWith('-backup-keys') && 'sse-c-key' in variables.held
+            && !(size(oldObject.data['sse-c-key']) == 44 && string(oldObject.data['sse-c-key']).matches('[^=]=$')))
+          || (has(oldObject.metadata.annotations) && 'kubehenge.dev/unreadable' in oldObject.metadata.annotations))
     - name: name
       expression: variables.secret.metadata.name
-    - name: restored
+    - name: restoredFor
       expression: >-
         has(variables.secret.metadata.labels) && '{{ $restoredFor }}' in variables.secret.metadata.labels
         ? variables.secret.metadata.labels['{{ $restoredFor }}'] : ''
@@ -429,18 +460,25 @@ spec:
         request.operation == 'DELETE' && variables.clusters.exists(c, variables.name == c + '-backup-keys')
     - name: restore
       expression: >-
-        request.operation != 'UPDATE' && variables.restored != '' && variables.purpose == ''
-        && (!has(variables.secret.type) || !(variables.secret.type in ['{{ $credential }}', 'kubernetes.io/service-account-token']))
+        (request.operation != 'UPDATE' || variables.broken) && variables.restoredFor != ''
+        && request.namespace != '{{ .Release.Namespace }}' && variables.purpose == ''
+        && has(variables.secret.type) && (variables.secret.type in ['Opaque', 'kubernetes.io/tls', 'cluster.x-k8s.io/secret']
+          || (variables.label != '' && variables.secret.type in ['kubernetes.io/dockerconfigjson', 'kubernetes.io/basic-auth', 'kubernetes.io/ssh-auth']))
         && !variables.name.endsWith('-kubeconfig') && !variables.name.endsWith('-talosconfig')
-        && (variables.name == variables.restored + '.ingress-ca'
-        || ['gitops', 'backup-keys', 'encryption', 'ca', 'cca', 'etcd', 'peer-etcd', 'proxy', 'sa', 'token', 'talos']
-        .exists(s, variables.name == variables.restored + '-' + s)
-        || (has(variables.secret.metadata.labels) && 'kubehenge.dev/cluster-name' in variables.secret.metadata.labels
-        && variables.secret.metadata.labels['kubehenge.dev/cluster-name'] == variables.restored))
+        && (variables.name == variables.restoredFor + '.ingress-ca'
+          || ['gitops', 'backup-keys', 'encryption', 'ca', 'cca', 'etcd', 'peer-etcd', 'proxy', 'sa', 'token', 'talos']
+          .exists(s, variables.name == variables.restoredFor + '-' + s)
+          || (variables.label == variables.restoredFor && variables.secret.type != 'cluster.x-k8s.io/secret'
+            && !variables.name.matches('^' + variables.label + '(-(kubeconfig|talosconfig|credentials|proxmox|kube-vip|audit-policy|health|health-logs|alerts|backups|restores|nodes|autoscaler|headlamp-issuer)|[.](proxmox-token|backup|dns01|acme-eab|bgp|gitops|oidc-client|alerts-[a-z]+|remote-write|external-alertmanager|notify-[a-z]+|log-[a-z0-9-]+))$')))
         && (!has(variables.secret.metadata.finalizers) || size(variables.secret.metadata.finalizers) == 0)
     - name: own
       expression: variables.rotation || variables.removedKeys || variables.restore
   validations:
+    - expression: >-
+        request.operation != 'UPDATE' || !variables.key || variables.broken
+        || (has(oldObject.metadata.labels) && '{{ $credential }}' in oldObject.metadata.labels)
+      messageExpression: >-
+        'the interface replaces ' + variables.secret.metadata.name + ' only when a value it needs is missing or it is marked unreadable: delete it with kubectl and restore again'
     - expression: >-
         variables.own || request.operation != 'UPDATE'
         || (has(oldObject.metadata.labels) && '{{ $credential }}' in oldObject.metadata.labels)

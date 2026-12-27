@@ -203,6 +203,7 @@ export const properNouns = new Set([
   "Route",
   // The Kubernetes object, not the adjective.
   "Secret",
+  "Secrets",
   "Security",
   "Talos",
   "Terraform",

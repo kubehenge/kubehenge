@@ -2,6 +2,7 @@ import type { JSX } from "react";
 
 import { standing, useFleet } from "./fleet";
 import { ReportClusterProblem } from "./ReportProblem";
+import { RestoreSecrets } from "./RestoreSecrets";
 import type { Cluster, ClusterHealth } from "./types";
 import { dateTime, timeOnly, Detail, filled, Status } from "./ui";
 
@@ -33,6 +34,7 @@ export function Verdict({
     <div className="verdict">
       {!told && <Status state={s.state} text={s.verdict} />}
       {filled(h.workload) && <Detail>{h.workload}</Detail>}
+      <RestoreSecrets cluster={{ namespace: c.namespace, name: c.name }} conditions={h.clusterConditions} />
       <span className="spacer" />
       <ReportClusterProblem cluster={c} health={h} />
       {stale && (

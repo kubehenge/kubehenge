@@ -20,6 +20,7 @@ import (
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/yaml"
 
 	"github.com/kubehenge/kubehenge/pkg/appliance"
@@ -133,7 +134,7 @@ warnings, and changes nothing.`,
 	o.namespaceFlag(deleteCmd.Flags())
 
 	cmd.AddCommand(slices.Concat([]*cobra.Command{
-		list, get, o.healthCommand(), kubeconfig, o.createCommand(), o.waitCommand(), o.backupCommand(), o.backupsCommand(), o.restoreCommand(), o.exportCommand(), scale, o.upgradeCommand(), o.acceptUpgradeCommand(), o.timeoutsCommand(), pause, resume, deleteCmd,
+		list, get, o.healthCommand(), kubeconfig, o.createCommand(), o.waitCommand(), o.backupCommand(), o.backupsCommand(), o.restoreCommand(), o.exportCommand(), o.restoreSecretsCommand(), scale, o.upgradeCommand(), o.acceptUpgradeCommand(), o.timeoutsCommand(), pause, resume, deleteCmd,
 		o.poolCommand(), o.updateCommand(), o.credentialCommand(), o.gitopsCommand(), o.machineCommand(), o.etcdCommand(), o.etcdSnapshotsCommand(), o.removedEtcdSnapshotsCommand(),
 	}, o.addonCommands())...)
 	return cmd
@@ -239,7 +240,7 @@ const listClusterUse = "list NAME"
 // createFlags are the values of the create command's flags.
 type createFlags struct {
 	file, from, identity, class, version, namespace string
-	withoutSecrets                                  bool
+	withoutSecrets, yes                             bool
 	grace, workers                                  int
 	custom                                          *nodeCustomFlags
 }
@@ -277,10 +278,10 @@ func (o *clusterOptions) createFromFile(cmd *cobra.Command, f *createFlags) erro
 		if cmd.Flags().Changed(graceFlag) || f.custom.any() {
 			return fmt.Errorf("--%s and the node customisation flags belong to -f", graceFlag)
 		}
-		return o.createFromSpec(cmd.Context(), cmd.OutOrStdout(), f.from, f.identity, f.withoutSecrets)
+		return o.createFromSpec(cmd, f)
 	}
-	if f.identity != "" || f.withoutSecrets {
-		return errors.New("--identity and --without-secrets belong to --from")
+	if f.identity != "" || f.withoutSecrets || f.yes {
+		return errors.New("--identity, --without-secrets and --yes belong to --from")
 	}
 	var set *int
 	if cmd.Flags().Changed(graceFlag) {
@@ -312,8 +313,9 @@ and audit webhook.
 
 --from takes a spec saved by "kubehenge cluster export", or found in the backup target under
 clusters/<namespace>.<name>/cluster.yaml, and creates the cluster it describes. The same checks apply.
-The spec's Secrets are opened with the appliance's recovery key and made too. Where one cannot be
-opened the command stops and names it. --without-secrets creates the cluster without them.
+The spec's Secrets are opened with the appliance's recovery key and made too. One that cannot be
+opened is named before the cluster is created, with what follows, and the command asks whether to
+go on. --yes goes on without asking. One that may not be made is left out and named.
 
 --identity takes an age identity file that opens the Secrets sealed to one of the extra recipients
 set in the backup settings. It opens them on this machine, so a new appliance needs no recovery key.`,
@@ -340,7 +342,9 @@ set in the backup settings. It opens them on this machine, so a new appliance ne
 	create.Flags().StringVarP(&f.file, "filename", "f", "", "the create request, or - for standard input")
 	create.Flags().StringVar(&f.from, "from", "", "an exported cluster spec, or - for standard input")
 	create.Flags().StringVar(&f.identity, "identity", "", "with --from, an age identity file that opens the spec's Secrets offline")
+	create.Flags().BoolVar(&f.yes, "yes", false, "with --from, create without asking where Secrets cannot be restored")
 	create.Flags().BoolVar(&f.withoutSecrets, "without-secrets", false, "with --from, go on where the spec's Secrets cannot be restored")
+	_ = create.Flags().MarkDeprecated("without-secrets", "a create now goes on and names what it leaves out")
 	return create
 }
 
@@ -725,6 +729,56 @@ func (o *clusterOptions) export(ctx context.Context, out io.Writer, name, file s
 	return nil
 }
 
+func (o *clusterOptions) restoreSecretsCommand() *cobra.Command {
+	var file, identity string
+	var earlier bool
+	cmd := &cobra.Command{
+		Use:   "restore-secrets --from FILE",
+		Short: "Put a cluster's missing Secrets back from its exported spec",
+		Long: `Put back the Secrets an existing cluster has lost, from its exported spec.
+
+The missing Secrets of the spec are made, and keys that are empty or damaged are put back. Every
+other Secret stays, and the cluster is not changed. It takes VM.Allocate on the cluster's pool.
+
+The Secrets are opened with the appliance's recovery key. --identity takes an age identity file that
+opens those sealed to one of the extra recipients set in the backup settings, on this machine.`,
+		Example: `  kubehenge cluster restore-secrets --from web-export.yaml`,
+		Args:    cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			return o.restoreSecrets(cmd.Context(), cmd.OutOrStdout(), file, identity, earlier)
+		},
+	}
+	cmd.Flags().StringVar(&file, "from", "", "the exported spec")
+	cmd.Flags().StringVar(&identity, "identity", "", "an age identity file that opens the Secrets")
+	cmd.Flags().BoolVar(&earlier, "earlier", false, "restore from the spec of an earlier cluster of this name")
+	_ = cmd.MarkFlagRequired("from")
+	return cmd
+}
+
+// restoreSecrets sends a saved spec to the cluster it names, which restores what is missing.
+func (o *clusterOptions) restoreSecrets(ctx context.Context, out io.Writer, file, identityFile string, earlier bool) error {
+	raw, err := readInput(file)
+	if err != nil {
+		return err
+	}
+	spec, err := provisioner.ParseClusterSpec(raw)
+	if err != nil {
+		return fmt.Errorf("reading the spec: %w", err)
+	}
+	request := map[string]any{"spec": string(raw), "earlier": earlier}
+	if identityFile != "" {
+		request["opened"], err = openWithIdentity(raw, identityFile)
+		if err != nil {
+			return err
+		}
+	}
+	body, err := o.call(ctx, http.MethodPost, clusterAPIPath(spec.Namespace, spec.Name)+"/secrets", request)
+	if err != nil {
+		return err
+	}
+	return o.writeBody(out, body)
+}
+
 // secretsNote says whether a saved spec holds its Secrets' values.
 func secretsNote(state string, count int) string {
 	switch state {
@@ -782,21 +836,41 @@ func (o *clusterOptions) create(ctx context.Context, out io.Writer, file string,
 }
 
 // createFromSpec makes a cluster from a spec saved by export. The interface checks it as it checks
-// the wizard's request.
-func (o *clusterOptions) createFromSpec(ctx context.Context, out io.Writer, file, identityFile string, withoutSecrets bool) error {
-	raw, err := readInput(file)
+// the wizard's request, and names first what it would leave out.
+func (o *clusterOptions) createFromSpec(cmd *cobra.Command, f *createFlags) error {
+	ctx, out := cmd.Context(), cmd.OutOrStdout()
+	raw, err := readInput(f.from)
 	if err != nil {
 		return err
 	}
-	request := map[string]any{"spec": string(raw), "withoutSecrets": withoutSecrets}
-	if identityFile != "" {
-		opened, err := openWithIdentity(raw, identityFile)
-		if err != nil {
-			return err
+	request := map[string]any{"spec": string(raw), "withoutSecrets": f.withoutSecrets}
+	if f.identity != "" {
+		opened, openErr := openWithIdentity(raw, f.identity)
+		if openErr != nil {
+			return openErr
 		}
 		request["opened"] = opened
 	}
-	return o.created(ctx, out, "/api/cluster-specs", request)
+	body, err := o.call(ctx, http.MethodPost, "/api/cluster-specs?dryRun="+metav1.DryRunAll, request)
+	if err != nil {
+		return err
+	}
+	var check struct {
+		Skipped []string `json:"skipped"`
+	}
+	if err = json.Unmarshal(body, &check); err != nil {
+		return fmt.Errorf("reading the interface's answer: %w", err)
+	}
+	if len(check.Skipped) > 0 {
+		for _, name := range check.Skipped {
+			_, _ = fmt.Fprintf(out, "not restored: %s\n", name)
+		}
+		// --without-secrets was this consent before --yes.
+		if !f.yes && !f.withoutSecrets && !confirmedWith(cmd.InOrStdin(), out, "Create the cluster without them? [y/N] ") {
+			return errors.New("no cluster was created: add --yes to go ahead")
+		}
+	}
+	return o.created(ctx, out, "/api/cluster-specs", request, check.Skipped...)
 }
 
 // openWithIdentity opens the spec's Secrets on this machine with an identity file, so that the
@@ -829,16 +903,17 @@ func openWithIdentity(spec []byte, identityFile string) ([]map[string]any, error
 		if err != nil {
 			return nil, fmt.Errorf("secret %s/%s: %w", sp.Namespace, sp.Name, err)
 		}
-		var data map[string][]byte
-		if err = json.Unmarshal(plain, &data); err != nil {
-			return nil, fmt.Errorf("secret %s/%s: the sealed values are damaged", sp.Namespace, sp.Name)
+		// Who holds a key of the spec may open it under any name.
+		data, _, err := sp.OpenedData("", plain)
+		if err != nil {
+			return nil, fmt.Errorf("secret %s/%s: %w", sp.Namespace, sp.Name, err)
 		}
 		opened = append(opened, map[string]any{"namespace": sp.Namespace, "name": sp.Name, "data": data})
 	}
 	return opened, nil
 }
 
-func (o *clusterOptions) created(ctx context.Context, out io.Writer, path string, request any) error {
+func (o *clusterOptions) created(ctx context.Context, out io.Writer, path string, request any, shown ...string) error {
 	if err := o.creatable(ctx); err != nil {
 		return err
 	}
@@ -847,6 +922,16 @@ func (o *clusterOptions) created(ctx context.Context, out io.Writer, path string
 		return err
 	}
 	o.sayWarnings(body, nil)
+	var left struct {
+		Skipped []string `json:"skipped"`
+	}
+	if json.Unmarshal(body, &left) == nil {
+		for _, name := range left.Skipped {
+			if !slices.Contains(shown, name) {
+				_, _ = fmt.Fprintf(out, "not restored: %s\n", name)
+			}
+		}
+	}
 	var made listedCluster
 	if err = json.Unmarshal(body, &made); err != nil || made.Name == "" {
 		_, _ = fmt.Fprintln(out, "cluster created")

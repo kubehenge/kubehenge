@@ -1,8 +1,9 @@
-import { useId, type JSX, type ReactNode } from "react";
+import { type JSX, type ReactNode, useId, useState } from "react";
 
 import { createNeeds, GateButton, ownBlock, Reason, reasonOf } from "./blocked";
 import { clonePath, issuesFromCA } from "./cluster-paths";
 import { rollingOut } from "./fleet";
+import { RestoreDialog } from "./RestoreSecrets";
 import { Link } from "./router";
 import { useListedRun } from "./Runs";
 import { useStaging } from "./staging-context";
@@ -91,6 +92,7 @@ export function ClusterActions({
   onBundle: () => void;
   onCA: () => void;
 }): JSX.Element {
+  const [restoringSecrets, setRestoringSecrets] = useState(false);
   const paused = c.paused === true;
   // An open plan's Review plan is then the one primary action.
   const planned = useStaging()?.staged !== undefined;
@@ -134,6 +136,9 @@ export function ClusterActions({
             >
               {paused ? "Upgrade" : "Pause"}
             </GateButton>
+            <button type="button" data-write onClick={() => setRestoringSecrets(true)}>
+              Restore Secrets…
+            </button>
           </MenuGroup>
         )}
         {!c.deleting &&
@@ -180,6 +185,7 @@ export function ClusterActions({
         </GateButton>
       </RowMenu>
       {told && rollingOut(c) && <span className="action-reason">Upgrade running</span>}
+      {restoringSecrets && <RestoreDialog cluster={c} onClose={() => setRestoringSecrets(false)} />}
     </div>
   );
 }

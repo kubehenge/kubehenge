@@ -2256,6 +2256,25 @@ describe("setup", () => {
     expect(within(alert).getByRole("link", { name: "Appliance" })).toBeInTheDocument();
   });
 
+  it("reconnects with the state passphrase once the token has run out", async () => {
+    const calls = fakeServer({
+      ...administrator,
+      "GET /api/setup": {
+        body: { appliance: true, ready: true, allowed: true, passphrase: true, tokenRefused: true },
+      },
+      "GET /api/clusters": { body: [] },
+      "POST /api/setup/reconnect": { status: 204 },
+    });
+    const user = userEvent.setup({ delay: null });
+    render(<App />);
+    await user.click(await screen.findByRole("button", { name: "Reconnect…" }));
+    const dialog = within(screen.getByRole("dialog", { name: "Reconnect" }));
+    expect(dialog.getByText("Gets the appliance new access to the management cluster.")).toBeInTheDocument();
+    await user.type(dialog.getByLabelText("State passphrase"), "correct horse battery staple{Enter}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(calls.map((c) => c.key)).toContain("POST /api/setup/reconnect");
+  });
+
   it("warns administrators that the appliance's disk fills up", async () => {
     fakeServer({
       ...administrator,

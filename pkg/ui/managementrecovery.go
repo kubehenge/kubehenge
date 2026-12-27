@@ -28,6 +28,8 @@ const (
 	maxImport = 64 << 20
 	// specEvery is how often the clusters' specs are compared with those stored.
 	specEvery = time.Minute
+	// storedSpecWait bounds the look into the target that a spec's download waits for.
+	storedSpecWait = 10 * time.Second
 )
 
 // dismissBackupWarning silences the warning that the management cluster's etcd is not backed up,
@@ -75,6 +77,34 @@ func (s *Server) exportManagement(w http.ResponseWriter, r *http.Request, u user
 	w.Header().Set("Content-Disposition", `attachment; filename="kubehenge-export.age"`)
 	w.Header().Set("Cache-Control", "no-store")
 	_, _ = w.Write(bundle)
+}
+
+// snapshotKey hands out the key that opens the management cluster's snapshots without the appliance.
+func (s *Server) snapshotKey(w http.ResponseWriter, r *http.Request, u user) {
+	var req struct {
+		Passphrase string `json:"passphrase"`
+	}
+	if !readJSON(w, r, &req) || !s.mayBackUpManagement(w, r, u) {
+		return
+	}
+	done, ok := s.reservePassphrase(w, u)
+	if !ok {
+		return
+	}
+	key, err := s.Appliance.SnapshotKey(r.Context(), req.Passphrase)
+	if errors.Is(err, appliance.ErrNoEtcdBackups) {
+		done(false)
+		writeError(w, http.StatusConflict, err.Error())
+		return
+	}
+	if !checkPassphrase(w, done, err) {
+		return
+	}
+	s.Log.Warn("management cluster snapshot key downloaded", "user", u.ticket.Username)
+	w.Header().Set("Content-Type", "text/plain")
+	w.Header().Set("Content-Disposition", `attachment; filename="kubehenge-snapshot-key.txt"`)
+	w.Header().Set("Cache-Control", "no-store")
+	_, _ = w.Write(key)
 }
 
 // importManagement puts an export into an appliance with no management cluster, so that it can
@@ -246,7 +276,18 @@ func (s *Server) clusterSpec(w http.ResponseWriter, r *http.Request, u user) {
 		s.kubeError(w, r, err)
 		return
 	}
-	raw, err := provisioner.ClusterSpecYAML(c, objects, s.specSealer())
+	var lost []provisioner.SpecSecret
+	if s.Appliance != nil {
+		ctx, cancel := context.WithTimeout(r.Context(), storedSpecWait)
+		defer cancel()
+		if lost, err = s.lostSecrets(ctx, c, objects); err != nil && !errors.Is(err, appliance.ErrNoEtcdBackups) {
+			s.Log.WarnContext(r.Context(), "the spec is handed out without the Secrets only the stored one holds", "cluster", c.Namespace+"/"+c.Name, "error", err)
+		}
+	}
+	raw, err := provisioner.ClusterSpecYAML(c, objects, s.specSealer(), lost...)
+	if err == nil {
+		raw, err = provisioner.NoteLeftOut(r.Context(), u.kube, c, raw)
+	}
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
@@ -254,6 +295,15 @@ func (s *Server) clusterSpec(w http.ResponseWriter, r *http.Request, u user) {
 	w.Header().Set("Content-Type", "application/yaml")
 	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", c.Name+".cluster.yaml"))
 	_, _ = io.Copy(w, bytes.NewReader(raw))
+}
+
+// lostSecrets are the cluster's missing key Secrets that its stored spec still holds, sealed.
+func (s *Server) lostSecrets(ctx context.Context, c *clusterv1.Cluster, objects []client.Object) ([]provisioner.SpecSecret, error) {
+	stored, err := s.Appliance.StoredClusterSpec(ctx, c.Namespace, c.Name)
+	if err != nil {
+		return nil, fmt.Errorf("looking for lost Secrets: %w", err)
+	}
+	return provisioner.LostSpecSecrets(c, objects, stored), nil
 }
 
 // specSealer seals Secrets' values with the appliance's recovery key. Without an appliance a spec
@@ -342,7 +392,11 @@ func (s *Server) storeSpecsOnce(ctx context.Context, stored map[string]string) {
 			continue
 		}
 		build := func(seal provisioner.SecretSealer) ([]byte, error) {
-			return provisioner.ClusterSpecYAML(c, objects, seal)
+			lost, err := s.lostSecrets(ctx, c, objects)
+			if err != nil {
+				return nil, err
+			}
+			return provisioner.ClusterSpecYAML(c, objects, seal, lost...)
 		}
 		if err := s.Appliance.StoreClusterSpec(ctx, c.Namespace, c.Name, build); err != nil {
 			s.Log.Warn("storing a cluster's spec", "cluster", key, "error", err)

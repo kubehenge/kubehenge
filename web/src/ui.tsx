@@ -478,6 +478,73 @@ export const revealed = (el: HTMLElement | null): void => {
   el?.scrollIntoView?.({ block: "nearest" });
 };
 
+/** PassphraseDialog asks for the state passphrase for one action. */
+export function PassphraseDialog({
+  title,
+  hint,
+  action,
+  run,
+  onClose,
+}: {
+  title: string;
+  hint?: string;
+  action: string;
+  run: (passphrase: string) => Promise<void>;
+  onClose: () => void;
+}): JSX.Element {
+  const [passphrase, setPassphrase] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+  const invalid = passphraseShort(passphrase);
+  const submit = async (): Promise<void> => {
+    if (busy || invalid) {
+      return;
+    }
+    setBusy(true);
+    setError(undefined);
+    try {
+      await run(passphrase);
+      onClose();
+    } catch (err) {
+      setError(errorMessage(err));
+      setBusy(false);
+    }
+  };
+  return (
+    <Dialog
+      title={title}
+      onClose={onClose}
+      onSubmit={() => {
+        void submit();
+      }}
+      actions={
+        <>
+          <button type="button" onClick={onClose}>
+            Cancel
+          </button>
+          <button type="submit" className="primary" disabled={busy || invalid}>
+            {action}
+          </button>
+        </>
+      }
+    >
+      {hint !== undefined && <p className="hint">{hint}</p>}
+      <Field label="State passphrase">
+        {(id) => (
+          <input
+            id={id}
+            type="password"
+            autoComplete="current-password"
+            value={passphrase}
+            onChange={(e) => setPassphrase(e.target.value)}
+          />
+        )}
+      </Field>
+      <ErrorBox message={error} />
+    </Dialog>
+  );
+}
+
 /** Copy puts text on the clipboard. */
 export function Copy({ text, label }: { text: string; label: string }): JSX.Element {
   const [copied, setCopied] = useState(false);

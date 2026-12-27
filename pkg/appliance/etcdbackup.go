@@ -3,6 +3,7 @@ package appliance
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -177,6 +178,8 @@ type EtcdBackupStatus struct {
 	SpecKey bool `json:"specKey,omitempty"`
 	// SpecKeyPending is set while a replaced recovery key waits for the last spec to be re-sealed.
 	SpecKeyPending bool `json:"specKeyPending,omitempty"`
+	// SnapshotKey is set while the appliance can hand out a key that opens snapshots.
+	SnapshotKey bool `json:"snapshotKey,omitempty"`
 	// Volume is how the backups on the management cluster's own volume go, which need no settings.
 	Volume *VolumeBackupStatus `json:"volume,omitempty"`
 	// Where sums up where the backups are, when the last ran and why one failed.
@@ -243,6 +246,8 @@ func (a *Appliance) EtcdBackups() *EtcdBackupStatus {
 	_, keyErr := os.Stat(a.specKeyFile())
 	st.SpecKey = keyErr == nil
 	_, st.SpecKeyPending = a.retiringSpecIdentity()
+	_, copyErr := os.Stat(a.etcdBackupFile(snapshotKeyName))
+	st.SnapshotKey = st.Settings != nil || st.Volume != nil || copyErr == nil
 	if sum := st.Summary(); len(sum.Where) > 0 {
 		st.Where = sum
 	}
@@ -326,6 +331,11 @@ func (a *Appliance) ConfigureEtcdBackups(ctx context.Context, s *EtcdBackupSetti
 		return err
 	}
 	keys.Recipient = identity.Recipient().String()
+	// The copy stays after the target is switched off, while its snapshots remain.
+	sealed, err := sealIdentity(identity, passphrase, a.KeyWorkFactor)
+	if err != nil {
+		return err
+	}
 	if err = os.MkdirAll(a.etcdBackupDir(), privateDir); err != nil {
 		return fmt.Errorf("keeping the backups' settings: %w", err)
 	}
@@ -333,6 +343,9 @@ func (a *Appliance) ConfigureEtcdBackups(ctx context.Context, s *EtcdBackupSetti
 		return err
 	}
 	if err = writeJSONFile(a.etcdBackupFile("keys.json"), keys); err != nil {
+		return err
+	}
+	if err = WriteFileAtomic(a.etcdBackupFile(snapshotKeyName), sealed); err != nil {
 		return err
 	}
 	return a.applyEtcdBackupSettings(ctx, s, was)
@@ -983,12 +996,7 @@ func (a *Appliance) etcdRestoreAccess(ctx context.Context, passphrase string) (*
 // fetchEtcdSnapshot decrypts a snapshot into a file of the appliance's and checks it against the
 // checksum stored with it, before anything is wiped.
 func (a *Appliance) fetchEtcdSnapshot(ctx context.Context, b *backupSetup, folder, name, passphrase string) (string, error) {
-	r, err := b.store.Get(ctx, provisioner.ManagementEtcdIdentity(b.target.Prefix))
-	if err != nil {
-		return "", fmt.Errorf("reading the snapshots' key: %w", err)
-	}
-	identity, err := openIdentity(r, passphrase)
-	_ = r.Close()
+	identity, err := b.snapshotIdentity(ctx, passphrase)
 	if err != nil {
 		return "", err
 	}
@@ -1018,6 +1026,71 @@ func (a *Appliance) fetchEtcdSnapshot(ctx context.Context, b *backupSetup, folde
 		return "", err
 	}
 	return f.Name(), nil
+}
+
+func (b *backupSetup) snapshotIdentity(ctx context.Context, passphrase string) (*provisioner.AgeKey, error) {
+	r, err := b.store.Get(ctx, provisioner.ManagementEtcdIdentity(b.target.Prefix))
+	if err != nil {
+		return nil, fmt.Errorf("reading the snapshots' key: %w", err)
+	}
+	defer func() { _ = r.Close() }()
+	return openIdentity(r, passphrase)
+}
+
+// snapshotKeyName is the appliance's sealed copy of the target's snapshot key.
+const snapshotKeyName = "snapshot-key.age"
+
+// SnapshotKey is the age identities that open the management cluster's snapshots without the
+// appliance: the target's, also after it was switched off, and the backup volume's.
+func (a *Appliance) SnapshotKey(ctx context.Context, passphrase string) ([]byte, error) {
+	key, err := a.statePassphrase(ctx, passphrase)
+	if err != nil {
+		return nil, err
+	}
+	var identities []*provisioner.AgeKey
+	target, err := a.targetIdentity(ctx, key)
+	switch {
+	case err == nil:
+		identities = append(identities, target)
+	case !errors.Is(err, ErrNoEtcdBackups):
+		return nil, err
+	}
+	if keys := a.volumeBackupKeys(); keys != nil {
+		sealed, err := base64.StdEncoding.DecodeString(keys.Sealed)
+		if err != nil {
+			return nil, fmt.Errorf("the volume snapshots' sealed key: %w", err)
+		}
+		volume, err := openIdentity(bytes.NewReader(sealed), key)
+		if err != nil {
+			return nil, err
+		}
+		identities = append(identities, volume)
+	}
+	if len(identities) == 0 {
+		return nil, ErrNoEtcdBackups
+	}
+	var out strings.Builder
+	for _, identity := range identities {
+		out.WriteString(identity.String())
+		out.WriteByte('\n')
+	}
+	return []byte(out.String()), nil
+}
+
+// targetIdentity opens the appliance's copy of the target's key, or else the target's own.
+func (a *Appliance) targetIdentity(ctx context.Context, passphrase string) (*provisioner.AgeKey, error) {
+	sealed, err := os.ReadFile(a.etcdBackupFile(snapshotKeyName))
+	if err == nil {
+		return openIdentity(bytes.NewReader(sealed), passphrase)
+	}
+	if !errors.Is(err, fs.ErrNotExist) {
+		return nil, fmt.Errorf("the snapshots' key: %w", err)
+	}
+	b, err := a.backupSetup()
+	if err != nil {
+		return nil, err
+	}
+	return b.snapshotIdentity(ctx, passphrase)
 }
 
 func (a *Appliance) now() time.Time {
