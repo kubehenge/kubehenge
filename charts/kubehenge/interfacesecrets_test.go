@@ -1,6 +1,7 @@
 package kubehenge_test
 
 import (
+	"encoding/base64"
 	"strings"
 	"testing"
 
@@ -61,7 +62,7 @@ func secretAdmitted(t *testing.T, operation string, secret map[string]any) bool 
 func TestInterfaceCreatesButNeverChangesAClusterSpecSecret(t *testing.T) {
 	t.Parallel()
 	secret := func(name, kind string) map[string]any {
-		return map[string]any{"type": kind, "metadata": map[string]any{"name": name}, "data": map[string]any{"k": "dg=="}}
+		return map[string]any{"type": kind, "metadata": map[string]any{"name": name}, "data": map[string]any{"value": "dg=="}}
 	}
 	for _, c := range []struct {
 		operation, name, kind string
@@ -70,7 +71,7 @@ func TestInterfaceCreatesButNeverChangesAClusterSpecSecret(t *testing.T) {
 		{"CREATE", "web-backup-keys", "Opaque", true},
 		{"CREATE", "web.ingress-ca", "kubernetes.io/tls", true},
 		{"CREATE", "web-ca", "cluster.x-k8s.io/secret", true},
-		{"UPDATE", "web-backup-keys", "Opaque", false},
+		{"UPDATE", "web-token", "Opaque", false},
 		{"DELETE", "web-backup-keys", "Opaque", false},
 		{"CREATE", "web-kubeconfig", "cluster.x-k8s.io/secret", false},
 		{"CREATE", "web-credentials", "Opaque", false},
@@ -115,7 +116,7 @@ func TestInterfaceReplacesOnlyAKeyThatHoldsNothingOrIsUnreadable(t *testing.T) {
 	secret := func(name, value string, annotations map[string]any) map[string]any {
 		return map[string]any{
 			"type": "Opaque", "metadata": map[string]any{"name": name, "annotations": annotations},
-			"data": map[string]any{"k": value},
+			"data": map[string]any{"encryption-config.yaml": value},
 		}
 	}
 	unreadable := map[string]any{"kubehenge.dev/unreadable": "true"}
@@ -125,6 +126,49 @@ func TestInterfaceReplacesOnlyAKeyThatHoldsNothingOrIsUnreadable(t *testing.T) {
 	}
 	if secretAdmitted(t, "UPDATE", secret("registry-login", "", unreadable)) || secretAdmitted(t, "UPDATE", secret("web-encryption", "dg==", map[string]any{})) {
 		t.Error("the interface changes a Secret it may not")
+	}
+}
+
+func TestInterfaceReplacesAKeyThatLacksAValueItsTypeNeeds(t *testing.T) {
+	t.Parallel()
+	key32, key31 := base64.StdEncoding.EncodeToString(make([]byte, 32)), base64.StdEncoding.EncodeToString(make([]byte, 31))
+	backupKeys := func(ssec string) map[string]any {
+		return map[string]any{"repository-password": "dg==", "etcd-snapshot-identity": "dg==", "sse-c-key": ssec}
+	}
+	for _, c := range []struct {
+		name string
+		data map[string]any
+		want bool
+	}{
+		{"web-ca", map[string]any{"tls.crt": "dg==", "tls.key": ""}, true},
+		{"web-ca", map[string]any{"tls.crt": "dg==", "tls.key": "dg=="}, false},
+		{"web.ingress-ca", map[string]any{"tls.crt": "dg=="}, true},
+		{"web-token", map[string]any{"other": "dg=="}, true},
+		{"web-token", map[string]any{"value": "dg=="}, false},
+		{"web-talos", map[string]any{"certs": "dg=="}, false},
+		{"web-talos", map[string]any{"bundle": ""}, true},
+		{"web-backup-keys", backupKeys(key32), false},
+		{"web-backup-keys", backupKeys(key31), true},
+	} {
+		secret := map[string]any{"type": "Opaque", "metadata": map[string]any{"name": c.name}, "data": c.data}
+		if got := secretAdmitted(t, "UPDATE", secret); got != c.want {
+			t.Errorf("UPDATE %s holding %v admitted = %v, want %v", c.name, c.data, got, c.want)
+		}
+	}
+}
+
+func TestInterfaceRestoresALabelledSecretOfAUsersOwnType(t *testing.T) {
+	t.Parallel()
+	for _, kind := range []string{"kubernetes.io/dockerconfigjson", "kubernetes.io/basic-auth", "kubernetes.io/ssh-auth"} {
+		secret := func(labels map[string]any) map[string]any {
+			return map[string]any{"type": kind, "metadata": map[string]any{"name": "registry-login", "labels": labels}}
+		}
+		if !secretAdmitted(t, "CREATE", secret(map[string]any{"kubehenge.dev/cluster-name": "web"})) {
+			t.Errorf("a labelled Secret of type %s is not restored", kind)
+		}
+		if secretAdmitted(t, "CREATE", secret(map[string]any{})) {
+			t.Errorf("a Secret of type %s is created without its cluster's label", kind)
+		}
 	}
 }
 

@@ -718,7 +718,10 @@ describe("health page", () => {
 
   it("restores an unreadable key of an earlier cluster's spec with an offline key, after asking", async () => {
     const message = "Secret web.ingress-ca with the cluster's CA is unreadable";
-    let asked = false;
+    const answer = vi
+      .fn<() => { status?: number; body: unknown }>()
+      .mockReturnValueOnce({ status: 412, body: { error: "the file is the spec of an earlier cluster" } })
+      .mockReturnValue({ body: { restored: [], skipped: ["Secret default/web-ca (refused)"] } });
     const calls = fakeServer({
       [healthPath]: {
         body: {
@@ -728,13 +731,7 @@ describe("health page", () => {
           ],
         },
       },
-      "POST /api/clusters/default/web/secrets": () => {
-        if (!asked) {
-          asked = true;
-          return { status: 412, body: { error: "an earlier cluster" } };
-        }
-        return { body: { restored: [], skipped: ["Secret default/web-ca (refused)"] } };
-      },
+      "POST /api/clusters/default/web/secrets": answer,
     });
     const user = userEvent.setup({ delay: null });
     render(<HealthView cluster={cluster} />);
@@ -743,7 +740,8 @@ describe("health page", () => {
     await user.upload(screen.getByLabelText("Cluster spec"), new File(["kind: Cluster"], "web.yaml"));
     await user.type(screen.getByLabelText("Offline key"), "AGE-SECRET-KEY-TEST");
     await user.click(screen.getByRole("button", { name: "Restore" }));
-    await user.click(await screen.findByRole("button", { name: "Restore anyway" }));
+    await expect(screen.findByText("the file is the spec of an earlier cluster")).resolves.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Restore anyway" }));
 
     await expect(screen.findByText("No Secret restored")).resolves.toBeInTheDocument();
     expect(screen.getByText("Not restored: Secret default/web-ca (refused)")).toBeInTheDocument();

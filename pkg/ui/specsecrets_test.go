@@ -2,6 +2,7 @@ package ui
 
 import (
 	"bytes"
+	"cmp"
 	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
@@ -124,6 +125,12 @@ func TestRebuiltClusterGetsTheProvidersSecretsBackForEveryDistribution(t *testin
 					Labels: map[string]string{"cluster.x-k8s.io/cluster-name": "web"},
 					Data:   map[string][]byte{"tls.crt": []byte(distribution + "-crt-" + suffix), "tls.key": []byte(distribution + "-key-" + suffix)},
 				}
+				switch suffix {
+				case "token":
+					s.Data = map[string][]byte{"value": []byte(distribution + "-token")}
+				case "talos":
+					s.Data = map[string][]byte{"bundle": []byte(distribution + "-bundle")}
+				}
 				if err := h.kube.Create(ctx, s.DeepCopy()); err != nil {
 					t.Fatal(err)
 				}
@@ -135,7 +142,8 @@ func TestRebuiltClusterGetsTheProvidersSecretsBackForEveryDistribution(t *testin
 			expect(t, rec, http.StatusOK)
 			spec := rec.Body.String()
 			for _, s := range original {
-				if strings.Contains(spec, string(s.Data["tls.key"])) || strings.Contains(spec, base64.StdEncoding.EncodeToString(s.Data["tls.key"])) {
+				secret := cmp.Or(string(s.Data["tls.key"]), string(s.Data["value"]), string(s.Data["bundle"]))
+				if strings.Contains(spec, secret) || strings.Contains(spec, base64.StdEncoding.EncodeToString([]byte(secret))) {
 					t.Fatalf("the spec holds %s in plain text", s.Name)
 				}
 			}
@@ -203,7 +211,7 @@ func TestSpecSecretsOpenOfflineWithAnExtraRecipientsKey(t *testing.T) {
 		if openErr != nil {
 			t.Fatalf("the offline key does not open %s: %v", secrets[i].Name, openErr)
 		}
-		data, openErr := secrets[i].OpenedData(plain)
+		data, _, openErr := secrets[i].OpenedData("web", plain)
 		if openErr != nil {
 			t.Fatal(openErr)
 		}
