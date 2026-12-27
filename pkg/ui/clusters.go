@@ -1118,9 +1118,16 @@ type createRequest struct {
 	// BackupKey is the cluster's own access key for its backup target. It is stored before the
 	// cluster, which then owns it.
 	BackupKey map[string]string `json:"backupKey,omitempty"`
+	// spec is set only by a create from an exported spec.
+	spec *clusterv1.Cluster
 }
 
 func (s *Server) createCluster(w http.ResponseWriter, r *http.Request, u user) {
+	s.create(w, r, u, nil)
+}
+
+// create checks a create request, the body's when req is nil, and makes its cluster.
+func (s *Server) create(w http.ResponseWriter, r *http.Request, u user, req *createRequest) {
 	ctx, cancel := context.WithTimeout(r.Context(), createTimeout)
 	defer cancel()
 	ctx = context.WithValue(ctx, nodesReadKey{}, &nodesRead{})
@@ -1128,23 +1135,25 @@ func (s *Server) createCluster(w http.ResponseWriter, r *http.Request, u user) {
 	if s.refuseCreate(w, r, u) {
 		return
 	}
-	var req createRequest
-	if !readJSON(w, r, &req) {
-		return
+	if req == nil {
+		req = &createRequest{}
+		if !readJSON(w, r, req) {
+			return
+		}
 	}
 	if msg := req.invalid(); msg != "" {
 		writeError(w, http.StatusUnprocessableEntity, msg)
 		return
 	}
-	fresh, ok := s.createNamespace(w, r, &req, u)
+	fresh, ok := s.createNamespace(w, r, req, u)
 	if !ok {
 		return
 	}
-	class, ok := s.createClass(w, r, u, &req)
+	class, ok := s.createClass(w, r, u, req)
 	if !ok {
 		return
 	}
-	if !ciliumNameFits(w, &req, class) {
+	if !ciliumNameFits(w, req, class) {
 		return
 	}
 	pool, err := s.poolPath(req.Namespace, req.Name)
@@ -1152,10 +1161,13 @@ func (s *Server) createCluster(w http.ResponseWriter, r *http.Request, u user) {
 		writeError(w, http.StatusUnprocessableEntity, "name: "+err.Error())
 		return
 	}
-	if !s.mayCreate(w, r, u, class, &req) {
+	if !s.mayCreate(w, r, u, class, req) {
 		return
 	}
-	c := s.newCluster(u, &req)
+	c := s.newCluster(u, req)
+	if !s.specPoolsAllowed(w, r, u, class, req, c) {
+		return
+	}
 	if !s.machinesFit(w, r, u, class, c) {
 		return
 	}
@@ -1163,7 +1175,7 @@ func (s *Server) createCluster(w http.ResponseWriter, r *http.Request, u user) {
 	if fresh && !dryRun && !s.makeNamespace(ctx, w, &u, c.Namespace) {
 		return
 	}
-	key, ok := s.storeKeyAhead(w, r, u, &req, pool, c)
+	key, ok := s.storeKeyAhead(w, r, u, req, pool, c)
 	if !ok {
 		return
 	}
@@ -1503,6 +1515,9 @@ func (s *Server) newCluster(u user, req *createRequest) *clusterv1.Cluster {
 		c.Spec.Topology.Variables = append(c.Spec.Topology.Variables, clusterv1.ClusterVariable{
 			Name: name, Value: apiextensionsv1.JSON{Raw: req.Variables[name]},
 		})
+	}
+	if req.spec != nil {
+		keepSpec(c, req.spec)
 	}
 	return c
 }
