@@ -79,7 +79,7 @@ func (f *fakeHolders) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case path[0] == "access":
 		reply(nil)
 	case r.URL.Path == "/api2/json"+pve.ClusterMembersPath:
-		var members []map[string]any
+		members := make([]map[string]any, 0, len(f.members))
 		for _, node := range f.members {
 			members = append(members, map[string]any{"node": node})
 		}
@@ -97,7 +97,7 @@ func (f *fakeHolders) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		reply([]any{map[string]any{"members": members}})
 	case r.URL.Path == "/api2/json/cluster/resources":
-		var guests []map[string]any
+		guests := make([]map[string]any, 0, len(f.vms))
 		for vmid, vm := range f.vms {
 			guests = append(guests, map[string]any{"type": "qemu", "vmid": vmid, "node": vm.node, "tags": vm.config["tags"]})
 		}
@@ -114,43 +114,48 @@ func (f *fakeHolders) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case len(path) >= 4 && path[2] == "tasks":
 		reply(map[string]any{"status": "stopped", "exitstatus": "OK"})
 	case len(path) >= 4 && path[2] == "qemu":
-		vmid, _ := strconv.Atoi(path[3])
-		vm, ok := f.vms[vmid]
-		if f.offline[path[1]] {
-			http.Error(w, "No route to host", http.StatusBadGateway)
-			return
-		}
-		if r.Method == http.MethodGet && f.unreadable[vmid] {
-			http.Error(w, "got timeout", http.StatusInternalServerError)
-			return
-		}
-		if !ok || vm.node != path[1] {
-			http.Error(w, fmt.Sprintf("Configuration file 'nodes/%s/qemu-server/%d.conf' does not exist", path[1], vmid), http.StatusInternalServerError)
-			return
-		}
-		switch {
-		case r.Method == http.MethodDelete && len(path) == 4:
-			f.deleteQueries = append(f.deleteQueries, fmt.Sprintf("%d %s", vmid, r.URL.RawQuery))
-			if len(f.deleteQueries) <= f.failDeletes {
-				http.Error(w, "storage 'broken' is not online", http.StatusInternalServerError)
-				return
-			}
-			delete(f.vms, vmid)
-			f.deleted = append(f.deleted, fmt.Sprintf("%d %s", vmid, r.URL.RawQuery))
-			reply("UPID:destroy")
-		case r.Method == http.MethodPut:
-			for k := range body {
-				vm.config[k] = body.Get(k)
-			}
-			if name := body.Get("name"); name != "" {
-				vm.name = name
-			}
-			reply(nil)
-		default:
-			reply(vm.config)
-		}
+		f.serveVM(w, r, path, body, reply)
 	default:
 		http.NotFound(w, r)
+	}
+}
+
+// serveVM answers a call to one VM. The caller holds f.mu.
+func (f *fakeHolders) serveVM(w http.ResponseWriter, r *http.Request, path []string, body url.Values, reply func(any)) {
+	vmid, _ := strconv.Atoi(path[3])
+	vm, ok := f.vms[vmid]
+	if f.offline[path[1]] {
+		http.Error(w, "No route to host", http.StatusBadGateway)
+		return
+	}
+	if r.Method == http.MethodGet && f.unreadable[vmid] {
+		http.Error(w, "got timeout", http.StatusInternalServerError)
+		return
+	}
+	if !ok || vm.node != path[1] {
+		http.Error(w, fmt.Sprintf("Configuration file 'nodes/%s/qemu-server/%d.conf' does not exist", path[1], vmid), http.StatusInternalServerError)
+		return
+	}
+	switch {
+	case r.Method == http.MethodDelete && len(path) == 4:
+		f.deleteQueries = append(f.deleteQueries, fmt.Sprintf("%d %s", vmid, r.URL.RawQuery))
+		if len(f.deleteQueries) <= f.failDeletes {
+			http.Error(w, "storage 'broken' is not online", http.StatusInternalServerError)
+			return
+		}
+		delete(f.vms, vmid)
+		f.deleted = append(f.deleted, fmt.Sprintf("%d %s", vmid, r.URL.RawQuery))
+		reply("UPID:destroy")
+	case r.Method == http.MethodPut:
+		for k := range body {
+			vm.config[k] = body.Get(k)
+		}
+		if name := body.Get("name"); name != "" {
+			vm.name = name
+		}
+		reply(nil)
+	default:
+		reply(vm.config)
 	}
 }
 

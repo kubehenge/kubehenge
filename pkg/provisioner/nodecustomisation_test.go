@@ -5,7 +5,6 @@ import (
 	"strings"
 	"testing"
 
-	admissionv1 "k8s.io/api/admission/v1"
 	corev1 "k8s.io/api/core/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
@@ -109,7 +108,7 @@ func TestNodeCustomisationIsCheckedOnlyWhenItChanges(t *testing.T) {
 	}
 	now.Annotations = map[string]string{BroughtSecretsAnnotation: "gone"}
 	dry := false
-	asked := admission.NewContextWithRequest(context.Background(), admission.Request{AdmissionRequest: admissionv1.AdmissionRequest{DryRun: &dry}})
+	asked := admission.NewContextWithRequest(context.Background(), admission.Request{DryRun: &dry})
 	if errs := v.validateNodeCustomisation(asked, nil, now); len(errs) == 0 {
 		t.Error("a cluster that is really made counted a Secret that is not there")
 	}

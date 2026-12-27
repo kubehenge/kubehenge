@@ -16,9 +16,8 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
 )
 
-func rebuilt(t *testing.T, edit func(c *clusterv1.Cluster)) (*harness, *browser, *clusterv1.Cluster, string) {
+func rebuilt(t *testing.T, h *harness, edit func(c *clusterv1.Cluster)) (*browser, *clusterv1.Cluster, string) {
 	t.Helper()
-	h := newHarness(t)
 	managementWithTarget(t, h)
 	sizeMachines(t, h)
 	ctx := t.Context()
@@ -57,12 +56,13 @@ func rebuilt(t *testing.T, edit func(c *clusterv1.Cluster)) (*harness, *browser,
 	rec := dev.do("GET", "/api/clusters/default/web/spec", "")
 	expect(t, rec, http.StatusOK)
 	cleanWeb(t, h, []string{"web-ca"})
-	return h, dev, c, rec.Body.String()
+	return dev, c, rec.Body.String()
 }
 
 // plain drops the order of a variable's JSON keys, which the spec does not keep.
-func plain(t *testing.T, v any) (out any) {
+func plain(t *testing.T, v any) any {
 	t.Helper()
+	var out any
 	raw, err := json.Marshal(v)
 	if err == nil {
 		err = json.Unmarshal(raw, &out)
@@ -103,7 +103,8 @@ func TestCreateFromSpecKeepsThePoolsAndTheControlPlane(t *testing.T) {
 	for name, edit := range map[string]func(*clusterv1.Cluster){"two pools": twoPools, "one pool": func(*clusterv1.Cluster) {}} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			h, dev, want, spec := rebuilt(t, edit)
+			h := newHarness(t)
+			dev, want, spec := rebuilt(t, h, edit)
 			expect(t, dev.do("POST", "/api/cluster-specs", specRequest(t, spec)), http.StatusCreated)
 			got := &clusterv1.Cluster{}
 			if err := h.kube.Get(t.Context(), client.ObjectKeyFromObject(want), got); err != nil {
@@ -143,7 +144,8 @@ func TestCreateFromSpecRefusesAPoolByName(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			h, dev, c, spec := rebuilt(t, func(c *clusterv1.Cluster) {
+			h := newHarness(t)
+			dev, c, spec := rebuilt(t, h, func(c *clusterv1.Cluster) {
 				twoPools(c)
 				test.edit(c)
 			})

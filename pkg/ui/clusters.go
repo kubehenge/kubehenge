@@ -1218,6 +1218,12 @@ func (s *Server) create(w http.ResponseWriter, r *http.Request, u user, req *cre
 		s.checkCreate(w, r, u, c)
 		return
 	}
+	s.writeCreate(w, r, u, req, pool, c, key)
+}
+
+// writeCreate makes a checked request's cluster and answers with it.
+func (s *Server) writeCreate(w http.ResponseWriter, r *http.Request, u user, req *createRequest, pool string, c *clusterv1.Cluster, key *corev1.Secret) {
+	ctx := r.Context()
 	warnCtx, warned := collectWarnings(ctx)
 	if err := u.kube.Create(warnCtx, c); err != nil {
 		s.dropKeyAhead(r, u, key)
