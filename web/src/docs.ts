@@ -1,6 +1,9 @@
 // docsBase is where the documentation of a cluster's settings is published.
 const docsBase = "https://kubehenge.dev/docs/clusters#";
 
+/** signInDocs is the section of docs/install.md on how long a sign-in lasts. */
+export const signInDocs = "https://kubehenge.dev/docs/install#sign-in";
+
 /** settingsDocs is the section of docs/clusters.md that explains each Options dialog, by its title. */
 export const settingsDocs: Record<string, string> = {
   "Edit autoscaler": "autoscaling",
