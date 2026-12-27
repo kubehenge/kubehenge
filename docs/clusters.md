@@ -644,7 +644,7 @@ Where the run took the state passphrase or a typed name, Try again asks for it a
 
 ### What a run shows
 
-A change [applied here](#staged-changes) is a run too, kept for a day in place of the cluster's line under **Running**. Its first step is the API server accepting it. Then come the machines it changes:
+A change [applied here](#staged-changes) is a run too, in place of the cluster's line under **Running**. Its first step is the API server accepting it. Then come the machines it changes:
 
 - A replacement counts the control-plane machines or the workers, as the new ones are ready and the old ones gone.
 - An addition or removal counts the machines it adds or removes.
@@ -663,7 +663,7 @@ Applies and template builds show the end of their log. A finished backup or rest
 
 Each action is an address too: the cluster's page with `?do=` and the action's name, such as `?do=scale`, `upgrade`, `pause`, `delete` or `kubeconfig`. Opening it starts the action once and removes `?do=` from the address.
 
-Outside fields, keys work too, and `?` lists them. Those that leave the page or change its layout are two keys pressed one after the other, so a stray key does neither:
+Outside fields, keys work too, and `?` lists them. Where two letters are shown, press one after the other:
 
 | Keys | Does |
 | --- | --- |
@@ -698,7 +698,7 @@ The Summary shows, in order:
 
 ### Health
 
-Health says whether the cluster is healthy, changing, degraded or unreachable. Workload problems are listed in a group of their own, **Workloads**, with their alerts, and do not degrade the cluster: its nodes, control plane and add-ons decide. A cluster with no machine health checks, or with most of its control plane on one Proxmox VE node, gets a warning and so reads degraded. `kubehenge cluster list` shows the same word in STATUS for a provisioned cluster. It has tiles for the control plane (and etcd, on kubeadm), workers, node pressure, unwell pods, add-ons and machine health checks. Below them comes what needs attention, most serious first, each linking to its details.
+Health says whether the cluster is healthy, changing, degraded or unreachable. Workload problems are listed in a group of their own, **Workloads**, with their alerts, and do not degrade the cluster: its nodes, control plane and add-ons decide. A cluster with no machine health checks, or with most of its control plane on one Proxmox VE node, gets a warning and so reads degraded. `kubehenge cluster list` shows a provisioned cluster in STATUS as Available, Upgrading, Updating, Degraded or Unreachable. It has tiles for the control plane (and etcd, on kubeadm), workers, node pressure, unwell pods, add-ons and machine health checks. Below them comes what needs attention, most serious first, each linking to its details.
 
 - A cluster on a Kubernetes minor older than the oldest offered for new clusters shows **Kubernetes out of support**, also as the condition `KubernetesOutOfSupport`.
 - A cluster paused for 7 days or more shows **Paused since** with the date.
@@ -734,9 +734,9 @@ When one Proxmox VE node runs more than one control-plane VM, the page warns and
 
 | Action | Privilege on the cluster's pool | What it does |
 | --- | --- | --- |
-| **Replace** | `VM.Allocate` | Sets the annotation `cluster.x-k8s.io/remediate-machine`. While the replacement waits, as for a control plane that cannot lose a member, the machine says why. Refused while the cluster is paused or upgrading, and for a control-plane node when the cluster has fewer than 3. |
+| **Replace** | `VM.Allocate` | Sets the annotation `cluster.x-k8s.io/remediate-machine`. While the replacement waits, as for a control plane that cannot lose a member, the machine says why. Refused while the cluster is paused or a change is under way, such as an upgrade, and for a control-plane node when the cluster has fewer than 3. |
 | **Keep** | `VM.Allocate` | Takes the annotation back before the replacement starts. |
-| **Delete** | `VM.Allocate` | Workers only. Drains the machine, deletes its VM and disks and shrinks its pool by one. As with kubectl, it marks the machine with `cluster.x-k8s.io/delete-machine=` and lowers the pool's `replicas` in the Cluster, so Cluster API deletes that machine first. An autoscaled pool's workers are the autoscaler's to delete. A machine already marked is refused, so a repeated request never shrinks the pool twice. Refused while the cluster is paused or upgrading. |
+| **Delete** | `VM.Allocate` | Workers only. Drains the machine, deletes its VM and disks and shrinks its pool by one. As with kubectl, it marks the machine with `cluster.x-k8s.io/delete-machine=` and lowers the pool's `replicas` in the Cluster, so Cluster API deletes that machine first. An autoscaled pool's workers are the autoscaler's to delete. A machine already marked is refused, so a repeated request never shrinks the pool twice. Refused while the cluster is paused or a change is under way, such as an upgrade. |
 | **Stop new pods**, **Allow new pods** | `VM.Allocate` | Keeps new pods off the node or lets them on again, as `kubectl cordon` and `kubectl uncordon` do. The node shows as cordoned. |
 | **Reboot** | `VM.PowerMgmt` | Has Proxmox VE shut the VM down and start it again. |
 | **Console** | `VM.Console` | Opens the VM's console in Proxmox VE's web interface, signed in there as it asks. |
@@ -790,9 +790,9 @@ Nothing changes in the cluster until the changes are applied. A bar above the vi
 
 ![The Machines view: the pools with their sizes, then every machine with its role, Proxmox VE node, version and address](images/machines.png)
 
-- **Add pool** adds a worker pool with its own name, workers and size. Its memory is in GiB. The Cluster keeps it in MiB.
-- **Resize** gives the control plane, or one pool, its own size and replaces those nodes one at a time. The other pools keep the cluster's.
-- **Delete** drains and deletes a pool's workers and their disks.
+- **Add pool…** adds a worker pool with its own name, workers and size. Its memory is in GiB. The Cluster keeps it in MiB.
+- **Resize…** gives the control plane, or one pool, its own size and replaces those nodes one at a time. The other pools keep the cluster's.
+- **Delete…** drains and deletes a pool's workers and their disks.
 
 A pool's name starts with a letter and takes lowercase letters, digits and dashes. With the cluster's name it takes at most 44 characters, so that host names stay within one DNS label.
 
@@ -902,13 +902,13 @@ Anyone with the cluster's admin rights can read the token. The choice therefore 
 
 The newest version the cluster may move to is chosen already. Under it the dialog checks before you upgrade:
 
-- the API server's dry run of the change and what it replaces (a refusal disables **Upgrade**)
+- the API server's dry run of the change and what it replaces (a refusal disables **Add to plan**)
 - whether the node addresses leave one spare for the extra node a rollout adds
 - the deprecated APIs in use that the target version removes ([upgrading.md](upgrading.md#by-hand))
 - the fail-closed webhooks with a thin backend
 - how many problems the cluster's Health page lists
 
-The two checks of the cluster's insides warn and do not disable **Upgrade**.
+The two checks of the cluster's insides warn and do not disable **Add to plan**. **Review plan** then asks you to tick a box before it applies the upgrade.
 
 ### Automatic upgrades and add-on charts
 
@@ -1015,12 +1015,14 @@ Set the proxy under Site in the setup ([setup](install.md#network)), or `proxy` 
 
 It reaches OpenTofu, the appliance's downloads, the Talos nodes, the Cluster API operator and providers, the controller and the VM template builds. A build downloads all it needs through it first, and the build's VM has no network.
 
-Kubehenge adds these exceptions:
+The setup adds these exceptions:
 
 - the Proxmox VE API host
 - the management nodes' network
 - the management cluster's pod and service ranges
 - `localhost`, `127.0.0.1`, `.svc` and `.cluster.local`
+
+The module adds none of them, so name them in its `proxy.no_proxy`.
 
 Add the workload clusters' node networks and any internal registry or release mirror. The setup check warns when a mirror host that looks internal is not covered. The interface, the CLI and `kubectl` warn the same of a cluster's own mirrors.
 
@@ -1114,7 +1116,7 @@ kubehenge cluster update prod \
   --audit-policy-configmap company-audit --audit-webhook-secret siem-webhook/kubeconfig
 ```
 
-Changing the variable replaces every node it reaches, one at a time. The plan says so, and adds a warning when the variable names a Secret or ConfigMap. A change to `files`, the arguments or the audit settings reaches both roles unless its `roles` limit it.
+Changing the variable replaces every node it reaches, one at a time. The plan says so, and adds a warning when the variable names a Secret or ConfigMap. A change to `files` or `commands` reaches both roles unless their `roles` limit them, and one to `kubeletArgs` reaches both. A change to the other arguments or the audit settings reaches control-plane nodes only.
 
 ## Node image refresh
 
@@ -1164,7 +1166,7 @@ New machines, from scaling up or a repair, clone the template of the release the
 
 ![The Options view: node, network, storage and add-on settings, each with its value and Edit](images/options.png)
 
-A setting that is only on or off has a switch in its row. These are Proxmox VE HA, HA rule labels, volume snapshots, Istio and registering with Rancher. The switch says what switching it on brings, or why it cannot be. The rest have **Edit**. Firewall has both, a switch and **Edit** for its ports and groups.
+A setting you can switch on or off has a switch in its row. The switch says what switching it on brings, or why it cannot be. Proxmox VE HA, HA rule labels, volume snapshots, Istio, registering with Rancher and CIS hardening have the switch alone. Headlamp, monitoring, logs, certificates, Cluster Mesh, GitOps, backups and Firewall also have **Edit** while they are on. Every other setting has **Edit**.
 
 | Group | Setting | Shown | Changing it |
 | --- | --- | --- | --- |
@@ -1234,7 +1236,7 @@ The sections below cover the add-ons and sign-in.
 ### Cluster Mesh, load balancer and proxy
 
 - **Cluster Mesh**, on a cluster that runs Cilium: join or leave, and choose the peers.
-  - Each listed peer shows whether it is linked, and why not. A peer you cannot see shows only that it is not linked, or does not exist.
+  - Each listed peer shows whether it is linked, and why not. A peer you cannot see shows only that it is not linked, or not visible to you.
   - Peers come and go without restarting anything. Joining or leaving upgrades Cilium and restarts its agents.
 - **Load balancer:** choose MetalLB, kube-vip or none, change its addresses, and switch MetalLB between layer 2 and BGP.
   - Switching uninstalls the one before. Switched off, the cluster keeps the addresses for when it is switched on again.
@@ -2219,7 +2221,7 @@ Cluster creators can choose among more namespaces than `clusters`, such as one p
 
 `kubehenge cluster create NAME --class DISTRIBUTION` needs no request file. The interface chooses the rest as the wizard's defaults do, and the command prints each choice with its reason. The time zone is the site's, or UTC. Where it cannot choose, nothing is created and the command names the flag that answers: `--version`, `--bridge`, `--storage`, `--endpoint`, `--addresses`, `--gateway` or `--dns`.
 
-The exit code is 0 when the command did what it was asked, 1 when it failed or its wait timed out, and 130 or 143 when Ctrl+C or SIGTERM stopped it. The appliance's `upgrade`, `settings set`, `settings apply` and `cancel` follow their run the same way, with `--timeout` (30 minutes for `upgrade`, 1 hour otherwise) and `--no-wait`. A rolled-back upgrade exits 1.
+The exit code is 0 when the command did what it was asked, 1 when it failed or its wait timed out, and 130 or 143 when Ctrl+C or SIGTERM stopped it. The appliance's `upgrade`, `settings set`, `settings apply` and `cancel` follow their run the same way, with `--timeout` (24 hours for `upgrade`, 1 hour otherwise) and `--no-wait`. A rolled-back upgrade exits 1.
 
 ```sh
 kubehenge login https://kubehenge.example.org --token-file ~/kubehenge-token

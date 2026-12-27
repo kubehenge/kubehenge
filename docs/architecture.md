@@ -223,7 +223,7 @@ Kubehenge's controller writes each cluster VM's Proxmox VE firewall, with its ow
 - **Set back.** An edit of a complete VM's firewall is set back, with a `FirewallSetBack` event on the Cluster.
 - **When it cannot write.** After a minute the Machine gets `FirewallNotWritten` with Proxmox VE's answer, and the Cluster one warning per cause. The next full write clears it.
 - **A change reaches running nodes.** The firewall variable and `securityGroups` change no machine template, so no node is replaced.
-- **Rights.** `VM.Config.Network` on the workload pool, and `SDN.Use` on each workload bridge or VNet through the `cluster-api-network` role.
+- **Rights.** `VM.Config.Network` on the workload pool, and `SDN.Use` on each workload bridge or VNet through the `<cluster name>-cluster-api-network` role.
 
 ### Deleting volumes
 
@@ -674,7 +674,7 @@ Each step runs as a root script through the QEMU guest agent, in a Job ([tokens]
 
 - The controller stores the snapshot encrypted again for `openssl enc -aes-256-ctr -pbkdf2`, with a one-off random password.
 - For RKE2 and k3s, whose restore keeps the revision, it first moves the revision on in a checked copy (etcdutl's `--bump-revision 1000000000 --mark-compacted`).
-- The node fetches it from a presigned link valid for under an hour, with the target's CA. It checks the SHA-256 and deletes the copy.
+- The node fetches it from a presigned link valid for an hour, with the target's CA. It checks the SHA-256 and deletes the copy.
 - The restore ends once the API server answers on the cluster's address, not only on the restored node.
 - Every step is safe to rerun, so no restart leaves one half-run.
 - A restore that fails before etcd's database was swapped starts every control plane as it was. One that fails after finishes the restore.
