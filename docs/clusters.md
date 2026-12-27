@@ -1732,7 +1732,7 @@ The providers use a Secret that exists when the control plane is created. `creat
 
 Anything labelled `kubehenge.dev/cluster-name: <name>`, ConfigMaps included, is kept too. A Secret is picked up within half a minute of its label.
 
-`create --from` does not restore ConfigMaps. If the cluster names one, such as an audit policy, apply the file's ConfigMap documents with `kubectl apply -n <namespace>` first. A new namespace has to exist for that.
+`create --from` does not restore ConfigMaps. If the cluster names one, such as an audit policy, apply the file's ConfigMap documents with `kubectl apply -n <namespace>` first. For a new namespace, run `create --from` once: it makes the namespace and refuses the cluster. Then apply them and run it again.
 
 A labelled Secret is left out if Kubehenge makes its name for this cluster, such as `<cluster>-kubeconfig`, or if the name is another cluster's. The download names each one left out. A Secret of type `cluster.x-k8s.io/secret` under a name of your own is not restored.
 
