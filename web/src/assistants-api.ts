@@ -26,7 +26,7 @@ export type Loss = "now" | "wait" | "ask";
 export interface AssistantActions {
   categories: {
     name: Category;
-    actions: { name: string; title: string; switch: boolean }[];
+    actions: { name: string; title: string; switch: boolean; loses?: boolean }[];
   }[];
   choices: { name: string; states: Record<Category, State> }[];
 }
@@ -52,6 +52,9 @@ export interface Assistants {
   oauth: boolean;
   why?: string;
   address: string;
+  version: string;
+  /** fingerprint is of the certificate served, absent behind a proxy. */
+  fingerprint?: string;
   privateCA: boolean;
   administrator: boolean;
   forbidAllowed: boolean;

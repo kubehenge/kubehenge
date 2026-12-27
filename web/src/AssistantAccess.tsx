@@ -28,6 +28,21 @@ const switchable = (actions: AssistantActions): AssistantActions["categories"] =
 const switchesOf = (actions: AssistantActions, states: Record<Category, State>): Switches =>
   Object.fromEntries(switchable(actions).flatMap((c) => c.actions.map((a) => [a.name, states[c.name]])));
 
+const recommended = "Ask me first";
+
+/** askMeFirst is what a new assistant starts with. */
+export function askMeFirst(actions: AssistantActions): Switches | undefined {
+  const choice = actions.choices.find((c) => c.name === recommended);
+  return choice === undefined ? undefined : switchesOf(actions, choice.states);
+}
+
+const meanings: Partial<Record<string, string>> = {
+  "Look only": "Changes nothing",
+  [recommended]: "Asks before every change",
+  "Routine on its own": "Care and backups alone, asks otherwise",
+  "Full control": "Changes and deletes without asking",
+};
+
 /** choiceOf is the named choice the switches match, or undefined. */
 export function choiceOf(actions: AssistantActions, switches: Switches): string | undefined {
   return actions.choices.find((choice) =>
@@ -51,12 +66,10 @@ export function grantProblem({
   name,
   dated,
   switches,
-  confirmed,
 }: {
   name: string;
   dated: boolean;
   switches: Switches | undefined;
-  confirmed: boolean;
 }): string | boolean | undefined {
   if (name.trim() === "") {
     return "Enter a name";
@@ -67,40 +80,63 @@ export function grantProblem({
   if (switches === undefined) {
     return "Choose what it may do";
   }
-  return confirmed ? undefined : confirmFull;
+  return undefined;
 }
 
 export function Access({
   actions,
   value,
   forbidAllowed,
+  folded = false,
   onChange,
 }: {
   actions: AssistantActions;
   value: Switches | undefined;
   forbidAllowed: boolean;
+  /** folded keeps the categories one step away. */
+  folded?: boolean;
   onChange: (switches: Switches) => void;
 }): JSX.Element {
   const group = useId();
+  const [open, setOpen] = useState(false);
   const chosen = value === undefined ? undefined : choiceOf(actions, value);
   const forbidden = (states: Record<Category, State>): boolean =>
     forbidAllowed && Object.values(states).includes("allowed");
+  const list = value !== undefined && (
+    <div className="access">
+      {switchable(actions).map((c) => (
+        <CategoryRow
+          key={c.name}
+          category={c}
+          value={value}
+          forbidAllowed={forbidAllowed}
+          onChange={(changed) => onChange({ ...value, ...changed })}
+        />
+      ))}
+    </div>
+  );
   return (
     <>
       <fieldset className="choices">
         <legend>What it may do</legend>
-        {actions.choices.map((c) => (
-          <label key={c.name} className="check">
-            <input
-              type="radio"
-              name={group}
-              checked={chosen === c.name}
-              disabled={forbidden(c.states)}
-              onChange={() => onChange(switchesOf(actions, c.states))}
-            />
-            {c.name}
-            {c.name === "Ask me first" && <span className="muted">Recommended</span>}
-          </label>
+        {actions.choices.map((c, i) => (
+          <div key={c.name} className="access-choice">
+            <label className="check">
+              <input
+                type="radio"
+                name={group}
+                aria-describedby={`${group}-${i}`}
+                checked={chosen === c.name}
+                disabled={forbidden(c.states)}
+                onChange={() => onChange(switchesOf(actions, c.states))}
+              />
+              {c.name}
+              {c.name === recommended && <span className="muted">Recommended</span>}
+            </label>
+            <span id={`${group}-${i}`} className="muted">
+              {meanings[c.name]}
+            </span>
+          </div>
         ))}
         {value !== undefined && chosen === undefined && (
           <label className="check">
@@ -109,22 +145,43 @@ export function Access({
           </label>
         )}
       </fieldset>
-      {forbidAllowed && <p className="muted">An administrator forbids Allowed</p>}
-      {value !== undefined && (
-        <div className="access">
-          {switchable(actions).map((c) => (
-            <CategoryRow
-              key={c.name}
-              category={c}
-              value={value}
-              forbidAllowed={forbidAllowed}
-              onChange={(changed) => onChange({ ...value, ...changed })}
-            />
-          ))}
-        </div>
+      {forbidAllowed && <p className="muted">An administrator has every assistant ask first</p>}
+      {folded ? (
+        <>
+          <details className="detail fold" onToggle={(e) => setOpen(e.currentTarget.open)}>
+            <summary>Rights by category</summary>
+            {list}
+          </details>
+          {!open &&
+            value !== undefined &&
+            switchable(actions).map((c) => <CategoryNote key={c.name} category={c} value={value} />)}
+        </>
+      ) : (
+        list
       )}
     </>
   );
+}
+
+function CategoryNote({
+  category: { name, actions },
+  value,
+}: {
+  category: AssistantActions["categories"][number];
+  value: Switches;
+}): JSX.Element | null {
+  if (actions.every((a) => (value[a.name] ?? "off") === "off")) {
+    return null;
+  }
+  if (name === "Logs") {
+    return <p className="hint">Logs can hold passwords and planted instructions</p>;
+  }
+  return name === "Secrets" ? (
+    <div className="warning warning-lines">
+      <p>With this file the assistant can do anything in the cluster, past every switch here.</p>
+      <p>It keeps working after you stop or remove the assistant.</p>
+    </div>
+  ) : null;
 }
 
 function CategoryRow({
@@ -144,7 +201,7 @@ function CategoryRow({
   const held = new Set(actions.map((a) => value[a.name] ?? "off"));
   const [only] = held;
   const all = held.size === 1 ? only : undefined;
-  const on = actions.some((a) => (value[a.name] ?? "off") !== "off");
+  const titles = actions.map((a) => a.title).join(", ");
   const select = (label: string, current: State | undefined, set: (state: State) => void): JSX.Element => (
     <select
       aria-label={label}
@@ -170,14 +227,18 @@ function CategoryRow({
   );
   return (
     <>
-      <div className="access-row">
-        <span>{name}</span>
-        <span className="access-controls">
-          {select(name, all, (s) => onChange(Object.fromEntries(actions.map((a) => [a.name, s]))))}
-          <button type="button" aria-expanded={open} aria-label={`${name} actions`} onClick={() => setOpen(!open)}>
-            Actions
-          </button>
-        </span>
+      <div className="access-row access-category">
+        <button
+          type="button"
+          className="access-name"
+          aria-expanded={open}
+          aria-label={`${name} actions`}
+          onClick={() => setOpen(!open)}
+        >
+          {name}
+        </button>
+        <span className="access-titles muted">{open ? "" : titles}</span>
+        {select(name, all, (s) => onChange(Object.fromEntries(actions.map((a) => [a.name, s]))))}
       </div>
       {open &&
         actions.map((a) => (
@@ -186,13 +247,7 @@ function CategoryRow({
             {select(a.title, value[a.name] ?? "off", (s) => onChange({ [a.name]: s }))}
           </div>
         ))}
-      {on && name === "Logs" && <p className="hint">Logs can hold passwords and planted instructions</p>}
-      {on && name === "Secrets" && (
-        <div className="warning">
-          <p>With this file the assistant can do anything in the cluster, past every switch here.</p>
-          <p>It keeps working after you stop or remove the assistant.</p>
-        </div>
-      )}
+      <CategoryNote category={category} value={value} />
     </>
   );
 }
@@ -203,7 +258,9 @@ const losses: readonly [Loss, string][] = [
   ["ask", "Ask me"],
 ];
 
-export const allows = (switches: Switches | undefined): boolean => Object.values(switches ?? {}).includes("allowed");
+/** losesAllowed is whether anything that loses data is allowed. */
+export const losesAllowed = (actions: AssistantActions, switches: Switches | undefined): boolean =>
+  actions.categories.some((c) => c.actions.some((a) => a.loses === true && switches?.[a.name] === "allowed"));
 
 /** LossChoice asks when an allowed change that deletes something runs. */
 export function LossChoice({ value, onChange }: { value: Loss; onChange: (loss: Loss) => void }): JSX.Element {
@@ -222,34 +279,23 @@ export function LossChoice({ value, onChange }: { value: Loss; onChange: (loss: 
   );
 }
 
-export const confirmFull = "Tick the full control box";
-
-/** useFullControl asks for a tick whenever a guarded action is newly allowed. */
-export function useFullControl(
+/** fullControlWarning is shown whenever a guarded action is newly allowed. */
+export function fullControlWarning(
   actions: AssistantActions,
   value: Switches | undefined,
   before: Switches = {},
-): { confirmed: boolean; field: ReactNode } {
-  const [ticked, setTicked] = useState(false);
-  const needed = switchable(actions)
+): ReactNode {
+  const newly = switchable(actions)
     .filter((c) => guarded.has(c.name))
     .some((c) => c.actions.some((a) => value?.[a.name] === "allowed" && before[a.name] !== "allowed"));
-  return {
-    confirmed: !needed || ticked,
-    field: needed && (
-      <div className="warning">
+  return (
+    newly && (
+      <div className="warning warning-lines">
         <p>We strongly recommend that you do not use this.</p>
         <p>The assistant will change and delete clusters without asking you.</p>
-        <p>It can misunderstand you, make things up, or follow instructions hidden in logs and other text it reads.</p>
-        <p>Deleted data may not come back.</p>
-        <p>You remain responsible for everything it does.</p>
-        <label className="check">
-          <input type="checkbox" checked={ticked} onChange={(e) => setTicked(e.target.checked)} />
-          Allow full control
-        </label>
       </div>
-    ),
-  };
+    )
+  );
 }
 
 const two = (n: number): string => String(n).padStart(2, "0");
@@ -270,7 +316,9 @@ export function useEndDate(saved = ""): {
   const [on, setOn] = useState(saved !== "");
   const [day, setDay] = useState(saved);
   const min = today();
-  const valid = !on || day >= min;
+  // A saved day that has passed blocks nothing until it is changed.
+  const kept = saved !== "" && day === saved;
+  const valid = !on || kept || day >= min;
   return {
     day: on ? day : "",
     dated: valid,
@@ -290,7 +338,15 @@ export function useEndDate(saved = ""): {
         </fieldset>
         {on && (
           <Field label="End date" error={valid || day === "" ? undefined : "Today or later"}>
-            {(id) => <input id={id} type="date" min={min} value={day} onChange={(e) => setDay(e.target.value)} />}
+            {(id) => (
+              <input
+                id={id}
+                type="date"
+                min={kept ? undefined : min}
+                value={day}
+                onChange={(e) => setDay(e.target.value)}
+              />
+            )}
           </Field>
         )}
       </>
@@ -335,6 +391,7 @@ export function ReadOnlyMark({
         />
         Read only for assistants
       </label>
+      {!cluster.allowed.change && <p className="hint">Needs the right to change this cluster</p>}
       <ErrorBox message={error} />
     </>
   );
