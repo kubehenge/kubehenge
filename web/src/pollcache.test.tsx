@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { api } from "./api";
 import { fakeServer } from "./fake-server";
+import { clearPollCaches } from "./poll-cache";
 import { pollCache, pollIdle, usePoll, type Kept } from "./ui";
 
 const cache = pollCache<string>();
@@ -55,6 +56,25 @@ describe("a view's last answer", () => {
 
     render(<Shown load={unanswered} kept={kept} />);
     expect(screen.getByText("Read before")).toBeInTheDocument();
+  });
+
+  it("is not kept when it arrives after the caches are emptied", async () => {
+    const kept = { cache, key: "late" };
+    let answer: (v: string) => void = vi.fn<(v: string) => void>();
+    // oxlint-disable-next-line promise/avoid-new -- settled after the caches are emptied
+    const late = new Promise<string>((resolve) => {
+      answer = resolve;
+    });
+    const first = render(<Shown load={() => late} kept={kept} />);
+    first.unmount();
+    clearPollCaches();
+    await act(async () => {
+      answer("Another session's");
+      await late;
+    });
+
+    render(<Shown load={unanswered} kept={kept} />);
+    expect(screen.getByText("Nothing")).toBeInTheDocument();
   });
 
   it("shows the seed before anything is kept", () => {
