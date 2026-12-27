@@ -531,7 +531,7 @@ function DeployKey({ cluster, auth, url }: { cluster: Cluster; auth: RepoAuth; u
 /** NewHostKeys shows the keys the repository's host presents in place of the trusted ones. */
 function NewHostKeys({ cluster: c }: { cluster: Cluster }): JSX.Element | null {
   const [busy, setBusy] = useState(false);
-  const [trusted, setTrusted] = useState(false);
+  const [trusted, setTrusted] = useState<string>();
   const [error, setError] = useState<string>();
   const shown = c.gitops?.newHostKeys ?? [];
   const trust = async (): Promise<void> => {
@@ -539,7 +539,7 @@ function NewHostKeys({ cluster: c }: { cluster: Cluster }): JSX.Element | null {
     setError(undefined);
     try {
       await api.trustHostKey(c.namespace, c.name, shown);
-      setTrusted(true);
+      setTrusted(shown.join("\n"));
     } catch (err) {
       setError(errorMessage(err));
       told();
@@ -547,7 +547,7 @@ function NewHostKeys({ cluster: c }: { cluster: Cluster }): JSX.Element | null {
       setBusy(false);
     }
   };
-  if (trusted) {
+  if (trusted !== undefined && (shown.length === 0 || shown.join("\n") === trusted)) {
     return <p className="muted">New key trusted</p>;
   }
   if (shown.length === 0) {

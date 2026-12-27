@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 
@@ -6,6 +6,7 @@ import { App } from "./App";
 import { addonMemory, fieldProblems, newForm, request, summary } from "./create-form";
 import { applyStaged, fakeServer, type Route } from "./fake-server";
 import { GitOpsFields, gitOpsOf, gitOpsProblems, gitOpsVariable, newGitOps, type GitOpsChoice } from "./GitOps";
+import { told } from "./live";
 import type { Cluster, ClusterClass } from "./types";
 
 const repo = "https://git.example.org/platform/clusters.git";
@@ -253,6 +254,29 @@ describe("a cluster's GitOps options", () => {
     expect(calls.filter((c) => c.key === trust).map((c) => c.body)).toStrictEqual([
       { fingerprints: ["ssh-ed25519 SHA256:ghi"] },
     ]);
+  });
+
+  it("offer a second new key after one was trusted", async () => {
+    window.history.replaceState(null, "", "/clusters/clusters/web/options");
+    const read = "GET /api/clusters/clusters/web";
+    const routes: Record<string, Route> = {
+      "GET /api/session": { body: { user: "dev@pve", csrf: "c" } },
+      [read]: offer("ssh-ed25519 SHA256:ghi"),
+      "GET /api/clusters/clusters/web/gitops/key": { body: { ...newKey, state: "accepted" } },
+      "POST /api/clusters/clusters/web/gitops/trust-host-key": { status: 204 },
+    };
+    fakeServer(routes);
+    const user = userEvent.setup({ delay: null });
+    render(<App />);
+    await user.click(await screen.findByRole("button", { name: "Edit GitOps" }));
+    const dialog = screen.getByRole("dialog", { name: "Edit GitOps" });
+    await user.click(within(dialog).getByRole("button", { name: "Trust new key" }));
+    await expect(within(dialog).findByText("New key trusted")).resolves.toBeInTheDocument();
+
+    routes[read] = offer("ssh-ed25519 SHA256:jkl");
+    act(() => told());
+    await expect(within(dialog).findByText("ssh-ed25519 SHA256:jkl")).resolves.toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: "Trust new key" })).toBeEnabled();
   });
 
   it("say when the offered host key has changed and show the current one", async () => {
