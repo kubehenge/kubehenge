@@ -1199,7 +1199,7 @@ A Talos node's log is read through its Talos API with the cluster's talosconfig.
 
 The interface logs each sign-in and change with its user. Each such line also goes into `activity.jsonl` in the appliance's folder, which the Activity pages read. It keeps 90 days and stays under 8 MiB by dropping its older half.
 
-**Administration, Activity** lists who did what through the interface, newest first, over the last day to 90 days. That covers sign-ins, refused sign-ins and every change, with the cluster it touched. An action that ended in an error is marked failed. Below it are the management cluster's events of the last day. It needs `Sys.Audit` on `/`.
+**Administration, Activity** lists who did what through the interface, newest first, over the last day to 90 days. That covers sign-ins, refused sign-ins and every change, with the cluster it touched. An action that ended in an error is marked failed. A change names each setting's old and new values. A long or multi-line value is behind **Show**, cut to 2000 bytes a side, and `kubehenge appliance activity` prints it below the list. A secret, or a value that may hold one, shows only as changed. Below it are the management cluster's events of the last day. It needs `Sys.Audit` on `/`.
 
 Each cluster's **Activity** view lists what was done to that cluster, for everyone who sees it ([clusters.md](clusters.md#the-cluster-page)). Changes made with kubectl or through the management cluster's API show only when **kubectl changes** is on ([details](install-settings.md#kubectl-changes)).
 

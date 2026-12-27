@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/spf13/cobra"
 )
@@ -22,6 +23,14 @@ type activityEntry struct {
 	Cluster string            `json:"cluster,omitempty"`
 	Failed  bool              `json:"failed,omitempty"`
 	Details map[string]string `json:"details,omitempty"`
+	Changes []valueChange     `json:"changes,omitempty"`
+}
+
+type valueChange struct {
+	Name string `json:"name"`
+	Was  string `json:"was"`
+	Is   string `json:"is"`
+	Cut  bool   `json:"cut,omitempty"`
 }
 
 type activityAnswer struct {
@@ -86,7 +95,42 @@ func printActivity(cmd *cobra.Command, v *activityAnswer) error {
 		if e.Failed {
 			what += " (failed)"
 		}
-		row(t, e.At.Local().Format("2 Jan, 15:04"), e.User, what, e.Cluster, strings.Join(details, ", ")) //nolint:gosmopolitan // a person reads the time in their own zone
+		row(t, activityTime(e.At), e.User, what, e.Cluster, strings.Join(details, ", "))
 	}
-	return flush(t)
+	if err := flush(t); err != nil {
+		return err
+	}
+	return printChanges(cmd, v.Entries)
+}
+
+func activityTime(at time.Time) string {
+	return at.Local().Format("2 Jan, 15:04") //nolint:gosmopolitan // a person reads the time in their own zone
+}
+
+// printChanges writes the long values below the table, which holds one line for each entry.
+func printChanges(cmd *cobra.Command, entries []activityEntry) error {
+	for _, e := range entries {
+		for _, c := range e.Changes {
+			name := c.Name
+			if c.Cut {
+				name += " (cut)"
+			}
+			text := "\n" + activityTime(e.At) + ", " + e.Cluster + ", " + name + "\nwas:\n" + indented(c.Was) + "\nis:\n" + indented(c.Is)
+			if err := say(cmd, text); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// indented sets a value off from the lines around it, with no control character that a terminal obeys.
+func indented(value string) string {
+	clean := strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) && r != '\n' && r != '\t' {
+			return -1
+		}
+		return r
+	}, value)
+	return "  " + strings.ReplaceAll(clean, "\n", "\n  ")
 }

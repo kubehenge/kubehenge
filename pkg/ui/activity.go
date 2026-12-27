@@ -42,6 +42,8 @@ type activityEntry struct {
 	Failed bool `json:"failed,omitempty"`
 	// Details are the line's other attributes, as text.
 	Details map[string]string `json:"details,omitempty"`
+	// Changes are the settings' values too long for Details.
+	Changes []valueChange `json:"changes,omitempty"`
 }
 
 // changeMutex is a mutex whose Unlock tells whoever waits on next that the state it guards may have
@@ -259,6 +261,10 @@ func activityEntryOf(rec *slog.Record, attrs []slog.Attr) *activityEntry {
 			e.User = a.Value.String()
 		case "cluster":
 			e.Cluster = a.Value.String()
+		case "changes":
+			if c, ok := a.Value.Any().([]valueChange); ok {
+				e.Changes = c
+			}
 		case "error":
 			// The error's text is the system's, and may say more than a cluster's viewers should see.
 			e.Failed = true

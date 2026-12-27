@@ -4,6 +4,7 @@ package redact
 
 import (
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -76,21 +77,22 @@ func secretKey(key string) bool {
 }
 
 // Object takes the secrets out of an object decoded from JSON, in place: the text of every field
-// whose key names a secret, and secrets within any other text, such as a Helm chart's values.
-func Object(v any) any {
+// whose key names a secret and is not among references, and secrets within any other text, such as
+// a Helm chart's values.
+func Object(v any, references ...string) any {
 	switch t := v.(type) {
 	case map[string]any:
 		for k, val := range t {
-			if s, ok := val.(string); ok && secretKey(k) && s != "" {
+			if s, ok := val.(string); ok && secretKey(k) && !slices.Contains(references, k) && s != "" {
 				t[k] = Mark
 				continue
 			}
-			t[k] = Object(val)
+			t[k] = Object(val, references...)
 		}
 		return t
 	case []any:
 		for i := range t {
-			t[i] = Object(t[i])
+			t[i] = Object(t[i], references...)
 		}
 		return t
 	case string:

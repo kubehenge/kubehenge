@@ -31,6 +31,7 @@ import (
 
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
 	"github.com/kubehenge/kubehenge/pkg/pve"
+	"github.com/kubehenge/kubehenge/pkg/redact"
 	"github.com/kubehenge/kubehenge/pkg/templates"
 )
 
@@ -1719,15 +1720,18 @@ type writtenCluster struct {
 
 func (s *Server) changeCluster(w http.ResponseWriter, r *http.Request, u user) {
 	var settings []string
+	var values []valueChange
 	ctx, warned := collectWarnings(r.Context())
 	ch, ok := s.writeChange(ctx, w, r, u, func(ctx context.Context, ch *changed) error {
 		changes, err := plannedOf(ctx, u, ch)
 		if err != nil {
 			return err
 		}
-		settings = settings[:0]
+		settings, values = settings[:0], values[:0]
 		for _, change := range changes {
-			settings = append(settings, changeText(ch, change.Setting))
+			text, long := changeText(ch, change.Setting)
+			settings = append(settings, text)
+			values = append(values, long...)
 		}
 		if len(changes) > 0 {
 			from := ""
@@ -1742,34 +1746,50 @@ func (s *Server) changeCluster(w http.ResponseWriter, r *http.Request, u user) {
 		return
 	}
 	c, access := ch.c, ch.access
-	s.Log.InfoContext(r.Context(), "changed cluster", "user", u.ticket.Username, "cluster", c.Namespace+"/"+c.Name, "settings", strings.Join(settings, ", "))
+	attrs := []any{"user", u.ticket.Username, "cluster", c.Namespace + "/" + c.Name, "settings", strings.Join(settings, ", ")}
+	if len(values) > 0 {
+		attrs = append(attrs, "changes", values[:min(len(values), shownChanges)])
+	}
+	s.Log.InfoContext(r.Context(), "changed cluster", attrs...)
 	writeJSON(w, http.StatusOK, writtenCluster{s.view(c, access.path, access.held, u.namespaces), *warned})
 }
 
 // changeText names a changed setting for the activity log, with its old and new values where they
-// are short and hold no secret.
-func changeText(ch *changed, setting string) string {
+// hold no secret. Those too long for the line come apart from it.
+func changeText(ch *changed, setting string) (string, []valueChange) {
 	name := camelWords(setting)
 	before, after := ch.before.Spec.Topology, ch.c.Spec.Topology
 	switch setting {
 	case settingVersion:
-		return fmt.Sprintf("%s %s to %s", name, before.Version, after.Version)
+		return fmt.Sprintf("%s %s to %s", name, before.Version, after.Version), nil
 	case "controlPlaneReplicas":
-		return fmt.Sprintf("%s %d to %d", name, ptr.Deref(before.ControlPlane.Replicas, 0), ptr.Deref(after.ControlPlane.Replicas, 0))
+		return fmt.Sprintf("%s %d to %d", name, ptr.Deref(before.ControlPlane.Replicas, 0), ptr.Deref(after.ControlPlane.Replicas, 0)), nil
 	case settingWorkerPools, settingPools:
 		if was, is := poolReplicas(&before), poolReplicas(&after); was != is {
-			return fmt.Sprintf("workers %d to %d", was, is)
+			return fmt.Sprintf("workers %d to %d", was, is), nil
 		}
-	case "nodeCustomisation":
-		return name
 	}
-	was, is := map[string]any{}, map[string]any{}
-	leaves(was, "", settingValue(ch.before, setting))
-	leaves(is, "", settingValue(ch.c, setting))
-	if values := changedValues(was, is); values != "" {
-		return name + " " + values
+	values, long := changedValues(sidesOf(ch.before, setting), sidesOf(ch.c, setting))
+	for i := range long {
+		long[i].Name = strings.TrimSpace(name + " " + long[i].Name)
 	}
-	return name
+	if values != "" {
+		return name + " " + values, long
+	}
+	return name, long
+}
+
+// classReferences are the class's fields named like a secret that hold a Secret's name or a choice.
+var classReferences = []string{"clientSecret", "existingSecret", "secret", "tlsSecret"}
+
+// sides are a setting's single values, as they are and as they may be shown.
+type sides struct{ raw, shown map[string]any }
+
+func sidesOf(c *clusterv1.Cluster, setting string) sides {
+	v := sides{raw: map[string]any{}, shown: map[string]any{}}
+	leaves(v.raw, "", settingValue(c, setting))
+	leaves(v.shown, "", redact.Object(settingValue(c, setting), classReferences...))
+	return v
 }
 
 // settingValue is a setting of the cluster as plain JSON values.
@@ -1811,7 +1831,7 @@ func settingValue(c *clusterv1.Cluster, setting string) any {
 }
 
 // leaves lays out a value's single values under the words that lead to each. A list's entries go
-// by their names, and a list without names is one value.
+// by their name, their path or their place.
 func leaves(into map[string]any, path string, value any) {
 	at := func(key string) string {
 		if key == "enabled" {
@@ -1826,17 +1846,19 @@ func leaves(into map[string]any, path string, value any) {
 		}
 	case []any:
 		plain := make([]string, 0, len(v))
-		for _, x := range v {
+		for i, x := range v {
 			entry, ok := x.(map[string]any)
 			if !ok {
 				plain = append(plain, fmt.Sprint(x))
 				continue
 			}
-			key, named := entry["name"].(string)
-			if !named {
-				key = ""
+			if key, named := entry["name"].(string); named {
+				leaves(into, at(key), entry)
+			} else if file, ok := entry["path"].(string); ok {
+				leaves(into, strings.TrimSpace(path+" "+file), entry)
+			} else {
+				leaves(into, at(strconv.Itoa(i+1)), entry)
 			}
-			leaves(into, at(key), entry)
 		}
 		if len(plain) > 0 {
 			into[path] = strings.Join(plain, " ")
@@ -1849,37 +1871,76 @@ func leaves(into map[string]any, path string, value any) {
 
 const (
 	namedValues = 3
-	longValue   = 60
+	// longValue is the longest value the entry's own line takes.
+	longValue = 60
+	// shownBytes and shownChanges bound what an entry keeps of its long values.
+	shownBytes   = 2000
+	shownChanges = 10
 )
 
-var secretWords = regexp.MustCompile(`(?i)secret|password|token|key|credential`)
+// userPassword is a user name and password that redaction left in an address.
+var userPassword = regexp.MustCompile(`[^\s/:@"']+:[^\s/@"']+@`)
+
+// valueChange is a value too long for the entry's line, as it was and is.
+type valueChange struct {
+	Name string `json:"name"`
+	Was  string `json:"was"`
+	Is   string `json:"is"`
+	Cut  bool   `json:"cut,omitempty"`
+}
 
 // changedValues says what each value that differs was and is.
-func changedValues(was, is map[string]any) string {
-	all := maps.Clone(was)
-	maps.Copy(all, is)
+func changedValues(was, is sides) (string, []valueChange) {
+	all := maps.Clone(was.raw)
+	maps.Copy(all, is.raw)
 	var texts []string
+	var long []valueChange
 	for _, path := range slices.Sorted(maps.Keys(all)) {
-		a, b := was[path], is[path]
+		a, b := was.raw[path], is.raw[path]
 		if a == b {
 			continue
 		}
-		from, to := valueText(a, b), valueText(b, a)
-		if secretWords.MatchString(path) || from == "" || to == "" {
-			texts = append(texts, strings.TrimSpace(path+" changed"))
+		from, to := valueText(a, was.shown[path], b), valueText(b, is.shown[path], a)
+		switch {
+		case from == "" || to == "" || from == to:
+		case short(from) && short(to):
+			texts = append(texts, strings.TrimSpace(fmt.Sprintf("%s %s to %s", path, from, to)))
 			continue
+		default:
+			long = append(long, cutChange(path, from, to))
 		}
-		texts = append(texts, strings.TrimSpace(fmt.Sprintf("%s %s to %s", path, from, to)))
+		texts = append(texts, strings.TrimSpace(path+" changed"))
 	}
 	if more := len(texts) - namedValues; more > 0 {
 		texts = append(texts[:namedValues], fmt.Sprintf("%d more", more))
 	}
-	return strings.Join(texts, " and ")
+	return strings.Join(texts, " and "), long
 }
 
-// valueText is a value as the log shows it, or "" for one too long to show or one that may carry
-// a password, as an address with a user does. A switch that is missing is off.
-func valueText(value, other any) string {
+func short(text string) bool { return len(text) <= longValue && !strings.Contains(text, "\n") }
+
+// cutChange keeps at most shownBytes of each side, from near where the two first differ.
+func cutChange(name, was, is string) valueChange {
+	start := 0
+	if max(len(was), len(is)) > shownBytes {
+		same := 0
+		for same < min(len(was), len(is)) && was[same] == is[same] {
+			same++
+		}
+		start = max(strings.LastIndexByte(was[:same], '\n')+1, same-shownBytes/2)
+	}
+	part := func(s string) string {
+		s = s[start:]
+		return strings.ToValidUTF8(s[:min(len(s), shownBytes)], "")
+	}
+	c := valueChange{Name: name, Was: part(was), Is: part(is)}
+	c.Cut = c.Was != was || c.Is != is
+	return c
+}
+
+// valueText is a value as the log shows it, or "" for one that is secret or may be: a field that
+// names one, lines that held one, or an address with a password. A switch that is missing is off.
+func valueText(value, shown, other any) string {
 	switch v := value.(type) {
 	case bool:
 		if v {
@@ -1892,8 +1953,8 @@ func valueText(value, other any) string {
 		}
 		return "none"
 	}
-	text := fmt.Sprint(value)
-	if len(text) > longValue || strings.ContainsAny(text, "\n@") {
+	raw, text := fmt.Sprint(value), fmt.Sprint(shown)
+	if text == redact.Mark || text != raw && strings.Contains(raw, "\n") || userPassword.MatchString(text) {
 		return ""
 	}
 	return cmp.Or(text, "none")
