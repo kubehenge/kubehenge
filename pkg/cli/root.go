@@ -17,7 +17,6 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
 
-	"github.com/kubehenge/kubehenge/pkg/mcpbridge"
 	"github.com/kubehenge/kubehenge/pkg/pve"
 	"github.com/kubehenge/kubehenge/pkg/release"
 )
@@ -54,7 +53,7 @@ Start here: run "kubehenge install" as root on a Proxmox VE node to install the 
 	root.AddGroup(&cobra.Group{ID: startGroup, Title: "Start here:"}, &cobra.Group{ID: manageGroup, Title: "Look after Kubehenge:"})
 	root.AddCommand(newTemplateCommand(&conn), newControllerCommand(&conn), newServeCommand(&conn),
 		newUpdateCommand(), newReleaseCommand(), newWaitCommand(), newManifestsCommand(), newEtcdSnapshotCommand(),
-		newApplianceCommand(), newTokenCommand(), newDiagnoseCommand(), newTokenJobCommand(&conn), newCSIProxyCommand(&conn), newPVEProxyCommand(&conn), newBackupStoreCommand(), newClusterCommand(), newSilenceCommand(), newUnsilenceCommand(), newLoginCommand(), newLogoutCommand(), newChartsCommand(), newInstallCommand(), mcpbridge.NewCommand(), newApproveCommand())
+		newApplianceCommand(), newTokenCommand(), newDiagnoseCommand(), newTokenJobCommand(&conn), newCSIProxyCommand(&conn), newPVEProxyCommand(&conn), newBackupStoreCommand(), newClusterCommand(), newSilenceCommand(), newUnsilenceCommand(), newLoginCommand(), newLogoutCommand(), newChartsCommand(), newInstallCommand(), newMCPCommand(), newApproveCommand())
 	hideInternalCommands(root)
 	groupCommands(root)
 	root.AddCommand(newVersionCommand())

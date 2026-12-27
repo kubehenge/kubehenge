@@ -25,6 +25,7 @@ export const managementRemoved = "Deletes the management cluster, templates, poo
 export const newerUndone = "The next apply undoes the newer changes.";
 export const interfaceRestarts =
   "The interface restarts for about a minute, then reloads itself. Clusters keep running.";
+export const settingsApplied = "Applies the settings and brings the management cluster to them. Clusters keep running.";
 export const memberSilent = "A member answers nothing while it is defragmented.";
 export const etcdWiped = "Wipes etcd and reboots every control-plane node.";
 export const controlPlanesButOne = "Replaces all control-plane nodes but one.";
@@ -92,6 +93,9 @@ function applianceConsequence(q: AssistantRequest): string | undefined {
   }
   if (change("managed by") !== undefined) {
     return newerUndone;
+  }
+  if (q.preview.read?.some((r) => r.kind === "Appliance part" && r.name === "settings") === true) {
+    return settingsApplied;
   }
   return change("state") === "imported" ? "Loads the exported state into this appliance." : undefined;
 }

@@ -24,6 +24,33 @@ func specOf(t *testing.T, f *fake, spec string) string {
 	return out.Spec
 }
 
+func TestALongSpecIsReadInPartsAndCopiedWhole(t *testing.T) {
+	t.Parallel()
+	spec := specHead + "kind: Cluster\nmetadata:\n  name: demo\n  annotations:\n" +
+		strings.Repeat("    note: <a & b> ünïcode\n", 2000) + "    long: " + strings.Repeat("é", 20_000) + "\n"
+	f := newFake()
+	f.answers = map[string]string{"GET /api/clusters/a/demo/spec": spec}
+	var joined strings.Builder
+	for part, parts := 1, 1; part <= parts; part++ {
+		res := callTool(t, f, "get_cluster", map[string]any{"namespace": "a", "cluster": "demo", "view": "spec", "part": part})
+		var out struct {
+			Spec  string `json:"spec"`
+			Parts int    `json:"parts"`
+		}
+		if err := json.Unmarshal([]byte(res.text), &out); err != nil || res.IsError || len(res.text) > maxAnswer || out.Parts < 2 {
+			t.Fatal(err, out.Parts, res.text[:200])
+		}
+		parts = out.Parts
+		joined.WriteString(out.Spec)
+	}
+	if joined.String() != spec {
+		t.Fatal("the parts are not the spec")
+	}
+	if res := callTool(t, f, "create_cluster", map[string]any{"spec": joined.String()}); len(f.asked) != 1 {
+		t.Error(res.text)
+	}
+}
+
 func TestASpecWithNothingHiddenCanBeCopied(t *testing.T) {
 	t.Parallel()
 	spec := specHead + `kind: Cluster

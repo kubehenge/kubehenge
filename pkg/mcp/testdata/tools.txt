@@ -23,7 +23,7 @@ forget_machine loses answers cluster machine namespace reason
 get_appliance reads node view
 get_boot_log reads cluster machine namespace view
 get_capacity reads view
-get_cluster reads cluster namespace view
+get_cluster reads cluster namespace part view
 get_history reads cluster days namespace since view
 get_kubeconfig reads cluster namespace view
 get_logs reads backup cluster container namespace pod pod_namespace restore search since view

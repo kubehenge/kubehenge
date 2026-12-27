@@ -193,7 +193,8 @@ func (s *Server) noteProxyRoll(ctx context.Context, p *preview, was, is *applian
 	}
 	old, next := login(was), login(is)
 	kube := s.currentKube()
-	if kube == nil || old.URL == next.URL && old.User == next.User && old.Password == next.Password {
+	// A user with no saved password gets the first one on the card, after this preview.
+	if kube == nil || old.URL == next.URL && old.User == next.User && old.Password == next.Password && (next.User == "" || next.Password != "") {
 		return nil
 	}
 	var list clusterv1.ClusterList

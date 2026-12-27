@@ -145,7 +145,7 @@ Here `<url>` is `https://kubehenge.example.org/mcp`.
 | All of yours | **Stop my assistants** |
 | Everybody's, as an administrator | **Stop every assistant** |
 
-It acts at once: the key or sign-in stops working, and what waits or is delayed is cancelled. **Start** switches it on again. **Remove** deletes it, and its API token at the latest when its owner next signs in. A change already running goes on, and nothing already done is undone. A kubeconfig it holds keeps working.
+It acts at once: the key or sign-in stops working, and what waits or is delayed is cancelled. **Start** switches it on again. **Remove** deletes it, and its API token at the latest when its owner next signs in. A change already running goes on, and nothing already done is undone. A kubeconfig it holds keeps working. On the command line, `kubehenge mcp remove NAME` does what **Remove** does.
 
 If the interface is down, delete its token in Proxmox VE under **Datacenter**, **Permissions**, **API Tokens**. The name starts with `kubehenge-mcp-`.
 

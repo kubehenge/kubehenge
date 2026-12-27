@@ -279,3 +279,40 @@ func TestSecretsInCommandsAndFilesAreTakenOut(t *testing.T) {
 		}
 	}
 }
+
+func TestAKeySplitOverWrappedOrPrefixedLines(t *testing.T) {
+	const body = "MIIEowIBAAKCAQEA0vx7agoebGcQSuuPiLJXZptN9nndrQmbXEps2aiAFbWhM78L"
+	begin := "-----BEGIN " + "RSA PRIVATE KEY-----"
+	prefixed := func(lines ...string) string {
+		return "t INFO web-0 " + strings.Join(lines, "\nt INFO web-0 ")
+	}
+	encoded := base64.StdEncoding.EncodeToString([]byte(begin + "\n" + strings.Repeat(body+"\n", 3)))
+	var chunks []string
+	for chunk := range slices.Chunk([]byte(encoded), 60) {
+		chunks = append(chunks, string(chunk))
+	}
+	for name, in := range map[string]string{
+		"marker split":          "-----BEGIN RSA PRIVA\nTE KEY-----\n" + body + "\n" + body,
+		"marker split, prefix":  prefixed("-----BEGIN RSA", "PRIVATE KEY-----", body, body),
+		"dashes split":          begin[:len(begin)-3] + "\n---\n" + body,
+		"blank line, prefix":    prefixed(begin, "Proc-Type: 4,ENCRYPTED", "", body, body),
+		"base64 of key, prefix": prefixed(chunks...),
+	} {
+		if got := Text(in); strings.Contains(got, body[:16]) || strings.Contains(got, encoded[120:180]) {
+			t.Errorf("%s: %q", name, got)
+		}
+	}
+	for _, in := range []string{
+		"-----BEGIN CERTIF\nICATE-----\nretrying",
+		"see the --\nPRIVATE KEY docs",
+		"expected -----BEGIN\nand got nothing",
+	} {
+		if got := Text(in); got != in {
+			t.Errorf("Text(%q) = %q", in, got)
+		}
+	}
+	after := prefixed(chunks...) + "\nt INFO web-0 done"
+	if got := Text(after); !strings.HasSuffix(got, "web-0 done") {
+		t.Errorf("the line after a wrapped key: %q", got)
+	}
+}
