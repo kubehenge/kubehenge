@@ -1178,7 +1178,7 @@ func (r *Runner) stepUpdates(ctx context.Context) error {
 	if err != nil {
 		r.warnings = append(r.warnings, "container "+r.S.Cfg.CTID+" could not install unattended-upgrades from Debian's mirrors ("+err.Error()+"). Update it with: pct exec "+r.S.Cfg.CTID+" -- sh -c 'apt-get update && apt-get -y upgrade'")
 		r.emit(Event{Step: stepUpdatesName, State: StepSkipped, Detail: "not installed"})
-		return nil // the appliance works without automatic updates, so this is a warning.
+		return nil //nolint:nilerr // the appliance works without automatic updates, so this is a warning.
 	}
 	_ = r.pushData(ctx, "auto-upgrades.conf", []byte("APT::Periodic::Update-Package-Lists \"1\";\nAPT::Periodic::Unattended-Upgrade \"1\";\n"), "/etc/apt/apt.conf.d/20auto-upgrades", "0644")
 	r.finish("updates", "daily")
