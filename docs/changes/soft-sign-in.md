@@ -8,3 +8,4 @@
 
 - A later certificate error no longer locks you out of the interface or Headlamp. This holds after one visit to the upgraded interface with a valid certificate.
 - Headlamp takes changes and exec behind a reverse proxy that rewrites `Host`, at the public address.
+- A sign-out on a full disk is saved once there is space, and says so until then.

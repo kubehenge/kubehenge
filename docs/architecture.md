@@ -980,7 +980,7 @@ Users sign in through the Proxmox VE API, with no second user directory. Every P
 - **Twenty failed sign-ins** from one address in that time do the same to the address, whatever users they name. A user or API token that has signed in from that address since the interface started is not held back by this, only by its own count.
 - A right password after the wait clears that user's count at that address. The address's own count runs out with time.
 - The appliance keeps sessions across restarts and upgrades, encrypted (AES-256-GCM) in its state directory, a token sign-in's token with them. The key sits on a volume that backups leave out.
-- No session acts while an upgrade is under way, in the interface or in Headlamp. Signing out works throughout.
+- No session acts while an upgrade is under way, in the interface or in Headlamp. Signing out works throughout. A sign-out that cannot be saved, as on a full disk, ends the session, says so and is saved again every minute.
 - A ticket lasts two hours. The interface renews each session's ticket every 15 minutes, used or not. The session ends when Proxmox VE refuses the renewal.
 - A renewal that gets no answer is tried again in the next round, until the ticket has run out. A break of an hour and a half therefore ends no session.
 - A round starts every minute, or once the round before it has ended. A round waits ten seconds for an answer, for eight sessions at a time.

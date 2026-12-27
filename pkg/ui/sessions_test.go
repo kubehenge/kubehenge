@@ -149,6 +149,46 @@ func TestSessionsOutliveARestart(t *testing.T) {
 	expect(t, cli.do("DELETE", "/api/session", ""), http.StatusNoContent)
 }
 
+type fullDisk struct {
+	sessionStore
+
+	full bool
+}
+
+func (d *fullDisk) KeepSessions(plain []byte) error {
+	if d.full {
+		return errors.New("no space left on device")
+	}
+	return d.sessionStore.KeepSessions(plain)
+}
+
+// A sign-out that cannot be saved ends the session, says so and is saved once there is space.
+func TestASignOutOnAFullDiskIsSavedLater(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	a := onAppliance(t)
+	h.restart(a)
+	web := h.browser()
+	web.signIn("dev@pve")
+	id := web.cookie
+	disk := &fullDisk{sessionStore: h.server.sessions.store, full: true}
+	h.server.sessions.store = disk
+
+	rec := web.do("DELETE", "/api/session", "")
+	expect(t, rec, http.StatusInternalServerError)
+	if !strings.Contains(rec.Body.String(), signOutUnsaved) {
+		t.Errorf("sign-out = %s", rec.Body)
+	}
+	web.cookie = id
+	expect(t, web.do("GET", "/api/session", ""), http.StatusUnauthorized)
+
+	disk.full = false
+	h.server.sessions.tend(context.Background())
+	h.restart(a)
+	web.cookie = id
+	expect(t, web.do("GET", "/api/session", ""), http.StatusUnauthorized)
+}
+
 // An older release reads sessions.sealed and takes every session in it for the CLI's, so this one
 // writes another file, and takes over what the older one kept.
 func TestTheSessionsFileIsNotOneAnOlderReleaseReads(t *testing.T) {

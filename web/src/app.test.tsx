@@ -223,6 +223,22 @@ describe("sign-in", () => {
     expect(calls.filter((c) => c.key === "DELETE /api/session")).toHaveLength(2);
   });
 
+  it("signs out and says when the server could not save it", async () => {
+    fakeServer({
+      "GET /api/session": () => ({ body: { user: "alice@pve", csrf: "c1" } }),
+      "GET /api/clusters": () => ({ body: [web] }),
+      "DELETE /api/session": () => ({ status: 500, body: { error: "not saved", code: "sign-out-unsaved" } }),
+    });
+    const user = userEvent.setup({ delay: null });
+    render(<App />);
+
+    await user.click(await screen.findByRole("button", { name: "Sign out" }));
+    await expect(
+      screen.findByText("Signed out. A restart could undo it until the appliance's disk has space."),
+    ).resolves.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Sign in" })).toBeInTheDocument();
+  });
+
   it("sends OpenID realms to their identity provider and shows a failed return", async () => {
     window.history.replaceState(null, "", "/?signin-error=the+sign-in+through+the+identity+provider+failed");
     fakeServer({

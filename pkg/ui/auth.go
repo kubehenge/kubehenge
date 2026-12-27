@@ -300,6 +300,9 @@ func sharedBackupKeys(ctx context.Context, kube client.Client, namespaces []stri
 	return found
 }
 
+// signOutUnsaved is the code of a sign-out that holds only until a restart.
+const signOutUnsaved = "sign-out-unsaved"
+
 // signOut ends the request's session, during an upgrade too.
 func (s *Server) signOut(w http.ResponseWriter, r *http.Request) {
 	if sess := s.sessions.lookup(r); sess != nil {
@@ -314,7 +317,13 @@ func (s *Server) signOut(w http.ResponseWriter, r *http.Request) {
 			s.Log.InfoContext(r.Context(), "signed out", "user", ticket.Username)
 		}
 	}
-	s.sessions.end(w, r)
+	if !s.sessions.end(w, r) {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{
+			"error": "signed out, but a restart could undo it until the appliance's disk has space",
+			"code":  signOutUnsaved,
+		})
+		return
+	}
 	w.WriteHeader(http.StatusNoContent)
 }
 

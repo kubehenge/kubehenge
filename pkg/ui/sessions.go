@@ -75,8 +75,11 @@ type sessions struct {
 	// saving lets one save at a time write, each with what holds when it starts, so the last one
 	// written is the newest.
 	saving sync.Mutex
-	mu     sync.Mutex
-	byID   map[string]*session
+	// unsaved is set while the last save failed, so what is kept may hold an ended session. tend
+	// saves again.
+	unsaved atomic.Bool
+	mu      sync.Mutex
+	byID    map[string]*session
 }
 
 // sessionStore keeps the sessions encrypted, so that a ticket never touches the disk in the
@@ -160,6 +163,7 @@ func (s *sessions) save() {
 	if err == nil {
 		err = s.store.KeepSessions(raw)
 	}
+	s.unsaved.Store(err != nil)
 	if err != nil {
 		s.log.Error("keeping the sessions", "error", err)
 	}
@@ -201,8 +205,10 @@ func setSessionCookie(w http.ResponseWriter, id string) {
 	})
 }
 
-// end forgets the request's session, if any, and clears its cookie.
-func (s *sessions) end(w http.ResponseWriter, r *http.Request) {
+// end forgets the request's session, if any, and clears its cookie. It is false when that could not
+// be kept, so a restart would bring the session back.
+func (s *sessions) end(w http.ResponseWriter, r *http.Request) bool {
+	saved := true
 	if c, err := r.Cookie(sessionCookie); err == nil {
 		s.mu.Lock()
 		sess := s.byID[c.Value]
@@ -210,9 +216,11 @@ func (s *sessions) end(w http.ResponseWriter, r *http.Request) {
 		s.mu.Unlock()
 		if sess != nil {
 			s.save()
+			saved = !s.unsaved.Load()
 		}
 	}
 	clearSessionCookie(w)
+	return saved
 }
 
 func clearSessionCookie(w http.ResponseWriter) {
@@ -312,7 +320,7 @@ func (s *sessions) tend(ctx context.Context) {
 		}
 	}
 	renewals.Wait()
-	if changed.Load() {
+	if changed.Load() || s.unsaved.Load() {
 		s.save()
 	}
 }

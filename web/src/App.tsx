@@ -20,6 +20,9 @@ const signOutAgain = 2000;
 
 const httpUnauthorised = 401;
 
+// The server ended the session but could not save that yet, and saves it again itself.
+const signOutUnsaved = "Signed out. A restart could undo it until the appliance's disk has space.";
+
 // Answers from this status on are the server's own failures, which pass.
 const firstServerError = 500;
 
@@ -35,6 +38,7 @@ export function App(): JSX.Element {
   const [session, setSession] = useState<Session | null>();
   // Set when the session ended while the page was open: the page stays and the sign-in shows over it.
   const [ended, setEnded] = useState(false);
+  const [signedOutNotice, setSignedOutNotice] = useState<string>();
   // Why the session is not read, while the server does not answer, and when it is asked again.
   const [unanswered, setUnanswered] = useState<string>();
   const nextLookup = useRef(0);
@@ -100,6 +104,7 @@ export function App(): JSX.Element {
     return (
       <SignIn
         over={false}
+        notice={signedOutNotice}
         onSignedIn={(s) => {
           setEnded(false);
           setSession(s);
@@ -117,8 +122,9 @@ export function App(): JSX.Element {
         canCreate={session.canCreate}
         canTrust={session.canTrust}
         namespaces={session.namespaces ?? (session.namespace === undefined ? [] : [session.namespace])}
-        onSignOut={() => {
+        onSignOut={(notice) => {
           setEnded(false);
+          setSignedOutNotice(notice);
           setSession(null);
         }}
       />
@@ -169,7 +175,7 @@ function Shell({
   canCreate?: boolean | undefined;
   canTrust?: boolean | undefined;
   namespaces: string[];
-  onSignOut: () => void;
+  onSignOut: (notice?: string) => void;
 }): JSX.Element {
   const path = usePath();
   const [setup, setSetup] = useState<SetupStatus>();
@@ -246,6 +252,10 @@ function Shell({
     try {
       await api.signOut();
     } catch (err) {
+      if (err instanceof ApiError && err.code === "sign-out-unsaved") {
+        onSignOut(signOutUnsaved);
+        return;
+      }
       if (!(err instanceof ApiError && err.status === httpUnauthorised)) {
         setSignOutFailed(true);
         signOutRetry.current = window.setTimeout(() => {
