@@ -318,10 +318,8 @@ func (s *Server) signOut(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if !s.sessions.end(w, r) {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{
-			"error": "signed out, but a restart could undo it until the appliance's disk has space",
-			"code":  signOutUnsaved,
-		})
+		writeCertificateError(w, http.StatusInternalServerError, signOutUnsaved,
+			"signed out, but a restart could undo it until the appliance's disk has space", nil)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
