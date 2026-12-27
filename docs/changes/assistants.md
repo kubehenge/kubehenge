@@ -1,4 +1,5 @@
 ### Added
 
-- AI assistants connect over MCP, by browser sign-in or an API key, within your Proxmox VE rights and switches you set, with no end date unless you pick one. See [AI assistants](assistants.md).
-- You approve or refuse an assistant's changes in the interface, stop an assistant at once, and mark a cluster [read only for assistants](assistants.md#keep-one-cluster-read-only).
+- AI assistants connect over MCP from one prompt or with an API key, and act within your Proxmox VE rights and your switches. See [AI assistants](assistants.md).
+- An assistant asks you in the chat when a decision is missing. You approve or refuse its changes in the interface or with `kubehenge approve`.
+- Stop an assistant at once, or mark a cluster [read only for assistants](assistants.md#keep-one-cluster-read-only).

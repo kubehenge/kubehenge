@@ -144,16 +144,30 @@ func (o *approveOptions) approval(cmd *cobra.Command, q *assistantRequest) (map[
 	}
 	secrets := map[string]string{}
 	for _, name := range q.Secrets {
-		value, err := askSecret(cmd, in, "Enter "+name+": ")
-		if err != nil || value == "" {
+		optional := mayStayEmpty(q.Action, name, secrets)
+		question := "Enter " + name + ": "
+		if optional {
+			question = "Enter " + name + " (optional): "
+		}
+		value, err := askSecret(cmd, in, question)
+		if err != nil || value == "" && !optional {
 			return nil, fmt.Errorf("%s was not entered: nothing changed", name)
 		}
-		secrets[name] = value
+		if value != "" {
+			secrets[name] = value
+		}
 	}
 	if len(secrets) > 0 {
 		body["secrets"] = secrets
 	}
 	return body, nil
+}
+
+// mayStayEmpty says whether the interface takes the request without this secret.
+func mayStayEmpty(action, name string, entered map[string]string) bool {
+	// A new cluster's backups may wait for their key.
+	keyLater := action == "create_cluster" && entered["backup.accessKeyID"] == ""
+	return name == "proxy.password" || keyLater && strings.HasPrefix(name, "backup.")
 }
 
 func ask(cmd *cobra.Command, in *bufio.Reader, question string) (string, error) {
