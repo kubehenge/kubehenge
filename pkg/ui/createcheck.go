@@ -9,6 +9,8 @@ import (
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/yaml"
+
+	"github.com/kubehenge/kubehenge/pkg/provisioner"
 )
 
 // createCheck is what a dry run of creating a cluster answers: the Cluster as the API server would
@@ -42,6 +44,7 @@ func (s *Server) dryCreate(w http.ResponseWriter, r *http.Request, u user, c *cl
 
 // showCreate answers a dry run with the cluster as YAML to apply.
 func showCreate(w http.ResponseWriter, c *clusterv1.Cluster, warnings []string) {
+	delete(c.Annotations, provisioner.BroughtSecretsAnnotation)
 	manifest, err := clusterManifest(c)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())

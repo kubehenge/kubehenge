@@ -58,8 +58,9 @@ type Cloud interface {
 	Ensure(ctx context.Context, n Names, access Access, held Credentials, record func(Credentials) error) (Credentials, error)
 	// EnsureVolumeHolders gives the cluster a holder VM with room for volume copies on each node.
 	EnsureVolumeHolders(ctx context.Context, n Names, nodes []string) error
-	// RemoveEmptyVolumeHolders removes the cluster's holder VMs that hold no copy.
-	RemoveEmptyVolumeHolders(ctx context.Context, n Names) error
+	// RemoveEmptyVolumeHolders removes the cluster's holder VMs that hold no copy. False says one
+	// could not be read.
+	RemoveEmptyVolumeHolders(ctx context.Context, n Names) (bool, error)
 	// Remove deletes the cluster's objects. storages are those the cluster's volumes are made on.
 	// It returns a *StorageInactiveError, having destroyed nothing, while a shared storage is active
 	// on no node, unless force is set. It returns what it leaves behind.

@@ -166,19 +166,27 @@ func mayStayEmpty(name string, keyLater bool) bool {
 	return name == cardProxyLogin || keyLater && strings.HasPrefix(name, "backup.")
 }
 
-// credentialsOf sorts the entered secrets by purpose, or says what is wrong with them.
-func credentialsOf(action string, names []string, values map[string]string) (map[string]map[string]string, int, string) {
-	// As on the create page, a new cluster's backups may wait for their key.
-	keyLater := action == createClusterAction && values["backup.accessKeyID"] == "" && values["backup.secretAccessKey"] == ""
+// unfitSecrets says why a value entered on a card cannot be taken at all.
+func unfitSecrets(names []string, values map[string]string) string {
 	for name := range values {
 		if !slices.Contains(names, name) {
-			return nil, http.StatusUnprocessableEntity, "this takes no secret " + name
+			return "this takes no secret " + name
 		}
 	}
 	if key := values[cardIdentity]; key != "" {
 		if _, err := appliance.ParseSpecIdentities(strings.NewReader(key)); err != nil {
-			return nil, http.StatusUnprocessableEntity, notAnIdentity
+			return notAnIdentity
 		}
+	}
+	return ""
+}
+
+// credentialsOf sorts the entered secrets by purpose, or says what is wrong with them.
+func credentialsOf(action string, names []string, values map[string]string) (map[string]map[string]string, int, string) {
+	// As on the create page, a new cluster's backups may wait for their key.
+	keyLater := action == createClusterAction && values["backup.accessKeyID"] == "" && values["backup.secretAccessKey"] == ""
+	if problem := unfitSecrets(names, values); problem != "" {
+		return nil, http.StatusUnprocessableEntity, problem
 	}
 	out := map[string]map[string]string{}
 	for _, name := range names {
@@ -195,14 +203,22 @@ func credentialsOf(action string, names []string, values map[string]string) (map
 		}
 		out[purpose][key] = values[name]
 	}
-	for purpose, given := range out {
+	if problem := refusedCredentials(out); problem != "" {
+		return nil, http.StatusUnprocessableEntity, problem
+	}
+	return out, 0, ""
+}
+
+// refusedCredentials is why a purpose does not take the values entered for it.
+func refusedCredentials(entered map[string]map[string]string) string {
+	for purpose, given := range entered {
 		if p, known := provisioner.CredentialPurposeNamed(purpose); known {
 			if _, problem := credentialValues(p, given); problem != "" {
-				return nil, http.StatusUnprocessableEntity, problem
+				return problem
 			}
 		}
 	}
-	return out, 0, ""
+	return ""
 }
 
 // storeSecrets stores what the approver entered, through the interface's own routes, as them.

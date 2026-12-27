@@ -319,6 +319,9 @@ func (*fakeAccounts) OpenIDAuthURL(_ context.Context, realm, redirect string) (s
 }
 
 func (f *fakeAccounts) OpenIDLogin(_ context.Context, code, state, _ string) (*pve.Ticket, error) {
+	if code == "outage" {
+		return nil, errors.New("asking proxmox VE: context deadline exceeded")
+	}
 	if code != "good" || state != `"st-sso"` {
 		return nil, pve.ErrAuthentication
 	}

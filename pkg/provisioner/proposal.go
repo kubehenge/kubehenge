@@ -48,8 +48,8 @@ func ProposedMachines(cluster *clusterv1.Cluster, class *clusterv1.ClusterClass)
 }
 
 // MachineOf is the size of the machines a variable sets, with the class's where the cluster sets none.
-func MachineOf(cluster *clusterv1.Cluster, class *clusterv1.ClusterClass, variable string) (Machine, error) {
-	set, err := nodeShape(cluster, class, variable, nil)
+func MachineOf(cluster *clusterv1.Cluster, class *clusterv1.ClusterClass, variable string, overrides ...clusterv1.ClusterVariable) (Machine, error) {
+	set, err := nodeShape(cluster, class, variable, overrides)
 	if err != nil {
 		return Machine{}, err
 	}
