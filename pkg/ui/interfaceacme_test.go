@@ -44,6 +44,12 @@ type acmeRig struct {
 func administeredWithACME(t *testing.T) acmeRig {
 	t.Helper()
 	h, a, c := administered(t)
+	return acmeRig{h: h, a: a, c: c, m: useTestACME(t, h, c)}
+}
+
+// useTestACME gives the certificate a manager whose server and DNS provider are fakes.
+func useTestACME(t *testing.T, h *harness, c *InterfaceCertificate) *acme.Manager {
+	t.Helper()
 	m := acme.New(c.dir)
 	now := h.clock
 	m.Name = func() string {
@@ -76,7 +82,7 @@ func administeredWithACME(t *testing.T) acmeRig {
 	done := make(chan struct{})
 	go func() { m.Run(ctx); close(done) }()
 	t.Cleanup(func() { cancel(); <-done })
-	return acmeRig{h: h, a: a, c: c, m: m}
+	return m
 }
 
 func servedSource(c *InterfaceCertificate) string { return c.served().source }

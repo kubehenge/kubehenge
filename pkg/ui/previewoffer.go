@@ -2,6 +2,7 @@ package ui
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -149,16 +150,23 @@ func certificateChange(p *preview, rep *assist.Replay, view *certificateView) ([
 	switch rep.Route {
 	case "DELETE /api/appliance/certificate":
 		p.change("certificate", view.Source, "installer")
+		replaceCertificate(p, view)
+		if view.ApplianceCA != nil {
+			p.lose(kindPart, "the appliance CA and its key")
+		}
 	case "POST /api/appliance/certificate/self-signed":
 		p.change("certificate", view.Source, certificateSelfSigned)
+		replaceCertificate(p, view)
 	case "POST /api/appliance/certificate/appliance-ca":
 		p.change("certificate", view.Source, certificateApplianceCA)
+		replaceCertificate(p, view)
 	case "POST /api/appliance/certificate/acme/order":
 		p.change("certificate", view.Source, "new order")
+		loseUploaded(p, view)
 	case "PUT /api/appliance/certificate/address":
 		return nil, addressChange(p, rep.Body, view.PublicURL)
 	case "PUT /api/appliance/certificate":
-		return uploadChange(p, rep.Body, view.Source)
+		return uploadChange(p, rep.Body, view)
 	case "PUT /api/appliance/certificate/acme":
 		return acmeChange(p, rep.Body, view)
 	}
@@ -178,7 +186,38 @@ func addressChange(p *preview, body []byte, was string) *previewRefusal {
 	return nil
 }
 
-func uploadChange(p *preview, body []byte, was string) ([]string, *previewRefusal) {
+func loseUploaded(p *preview, view *certificateView) {
+	if view.Source == certificateUploaded {
+		p.lose(kindPart, "the uploaded certificate and its key")
+	}
+}
+
+// replaceCertificate reports what goes with a certificate that ends ACME.
+func replaceCertificate(p *preview, view *certificateView) {
+	loseUploaded(p, view)
+	if a := view.ACME; a != nil && (len(a.DNSCredentialsSet) > 0 || a.ExternalAccountBinding != nil && a.ExternalAccountBinding.HMACKeySet) {
+		p.lose(kindPart, "the ACME setting and its DNS credentials")
+	}
+}
+
+// loseSaved reports the saved ACME secrets that a new setting drops.
+func loseSaved(p *preview, req *acme.Request, saved *acme.View) {
+	if saved == nil {
+		return
+	}
+	dropped := func(name string) bool {
+		_, kept := req.DNSCredentials[name]
+		return !kept && req.DNSCredentials != nil
+	}
+	if len(saved.DNSCredentialsSet) > 0 && (req.DNSProvider != saved.DNSProvider || slices.ContainsFunc(saved.DNSCredentialsSet, dropped)) {
+		p.lose(kindPart, "saved DNS credentials")
+	}
+	if b := saved.ExternalAccountBinding; b != nil && b.HMACKeySet && (req.ExternalAccountBinding == nil || req.ExternalAccountBinding.KeyID != b.KeyID) {
+		p.lose(kindPart, "saved HMAC key")
+	}
+}
+
+func uploadChange(p *preview, body []byte, view *certificateView) ([]string, *previewRefusal) {
 	var req uploadedCertificate
 	if no := readSettings(body, &req); no != nil {
 		return nil, no
@@ -189,7 +228,8 @@ func uploadChange(p *preview, body []byte, was string) ([]string, *previewRefusa
 	case !strings.Contains(req.Certificate, "BEGIN CERTIFICATE"):
 		return nil, unprocessable("certificate holds no PEM certificate")
 	}
-	p.change("certificate", was, "uploaded")
+	p.change("certificate", view.Source, certificateUploaded)
+	replaceCertificate(p, view)
 	if req.Encrypted {
 		return []string{cardPrivateKey, cardKeyPassphrase}, nil
 	}
@@ -206,6 +246,8 @@ func acmeChange(p *preview, body []byte, view *certificateView) ([]string, *prev
 		return nil, no
 	}
 	p.change("certificate", view.Source, "ACME")
+	loseUploaded(p, view)
+	loseSaved(p, &req, view.ACME)
 	p.change("directory", "", req.Directory)
 	p.change("proof", "", req.Proof)
 	if req.DNSProvider != "" {
@@ -282,6 +324,7 @@ func (s *Server) previewCredential(ctx context.Context, u user, rep *assist.Repl
 	var secrets []string
 	if rep.Method == http.MethodDelete {
 		p.change(name, was, "removed")
+		p.lose("Credential", t.describe())
 	} else {
 		if secrets, no = credentialSecrets(t, name, rep.Body); no != nil {
 			return nil, nil, no
@@ -481,12 +524,19 @@ func (s *Server) entered() []string {
 	return nil
 }
 
+func (s *Server) loseNewer(p *preview) {
+	if j := s.Appliance.Current(); j != nil && j.Stale != nil {
+		p.lose(kindPart, "changes a newer apply made")
+	}
+}
+
 func (s *Server) managementChange(p *preview, rep *assist.Replay, req *managementRequest, busy []string) ([]string, *previewRefusal) {
 	var secrets []string
 	switch rep.Route {
 	case "POST /api/setup/take-over":
 		secrets = s.entered()
 		p.change("managed by", "", "this appliance")
+		s.loseNewer(p)
 	case "POST /api/setup/cancel":
 		p.change("run", "running", "cancelled")
 	case "PUT /api/setup/state-passphrase":
@@ -521,6 +571,7 @@ func (s *Server) managementChange(p *preview, rep *assist.Replay, req *managemen
 	default:
 		secrets = s.entered()
 		p.lose(kindPart, "management cluster VMs")
+		p.lose(kindPart, "changes since "+cmp.Or(rep.Values["name"], "the newest snapshot"))
 		if len(req.Nodes) > 0 {
 			p.change("nodes", "", strings.Join(req.Nodes, ", "))
 		}

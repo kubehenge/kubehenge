@@ -820,7 +820,7 @@ func (b *mcpBridge) amend(message []byte, m *mcpMessage) []byte {
 	switch m.Method {
 	case mcpToolsList:
 		var tools []any
-		if json.Unmarshal(result[mcpTools], &tools) != nil || tools == nil || result["nextCursor"] != nil {
+		if b.key != "" || json.Unmarshal(result[mcpTools], &tools) != nil || tools == nil || result["nextCursor"] != nil {
 			return message
 		}
 		key, value = mcpTools, slices.Concat(tools, []any{mcpConnectTool()})

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -688,7 +689,7 @@ type assistantAction struct {
 }
 
 func canLose(a *assist.Action) bool {
-	return a.Effect == assist.Loses || a.Name == "roll_out_template" || a.Name == "change_management_cluster"
+	return a.Effect == assist.Loses || slices.Contains([]string{"roll_out_template", "change_management_cluster", "change_certificate", assist.ActionCredential}, a.Name)
 }
 
 type assistantCategory struct {
