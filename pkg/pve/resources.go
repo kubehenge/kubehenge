@@ -960,6 +960,10 @@ func (a *Accounts) Network(ctx context.Context, t *Ticket, bridge string) (Netwo
 	return n, nil
 }
 
+// ErrTwinAppliance is more than one container having the appliance's MAC address, as after a
+// restore that kept it, so that the ID found may be another appliance's.
+var ErrTwinAppliance = errors.New("several containers have the appliance's MAC address")
+
 // ErrNoAppliance is no container the user sees being the appliance.
 var ErrNoAppliance = errors.New("no container visible to this user is the appliance")
 
@@ -986,6 +990,7 @@ func (a *Accounts) ApplianceID(ctx context.Context, t *Ticket, hint int, macs []
 		guests[0], guests[i] = guests[i], guests[0]
 	}
 	var unread error
+	found, first := 0, map[string]string(nil)
 	for _, g := range guests {
 		if g.Type != "lxc" || g.VMID != hint && !slices.Contains(strings.Split(g.Tags, ";"), "kubehenge") {
 			continue
@@ -996,8 +1001,14 @@ func (a *Accounts) ApplianceID(ctx context.Context, t *Ticket, hint int, macs []
 			continue
 		}
 		if entries := textEntries(config); cardHasMAC(entries, macs) {
-			return g.VMID, entries, nil
+			if found != 0 {
+				return found, first, ErrTwinAppliance
+			}
+			found, first = g.VMID, entries
 		}
+	}
+	if found != 0 {
+		return found, first, nil
 	}
 	if unread != nil {
 		return 0, nil, unread

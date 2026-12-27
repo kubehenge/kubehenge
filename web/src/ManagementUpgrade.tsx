@@ -196,7 +196,9 @@ export function AutomaticManagement({
         </button>
       )}
       <ErrorBox
-        message={error ?? (m.keyLost === true ? "Automatic upgrades are off. Their API token is gone." : m.failed)}
+        message={
+          error ?? m.failed ?? (m.keyLost === true ? "Automatic upgrades are off. Their API token is gone." : undefined)
+        }
       />
       {m.on && (m.keyLost === true || m.refused === true) && !asking && (
         <button

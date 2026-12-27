@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -59,19 +60,22 @@ func (a *Appliance) sessionFollowedPath() string {
 	return filepath.Join(a.workdir(), "followed-by-session")
 }
 
-// SessionFollowed is Followed for a release whose automatic run needed an administrator's session.
-func (a *Appliance) SessionFollowed() string {
+// SessionStarts is how often a session started the upgrade to release, whose automatic run needed
+// an administrator.
+func (a *Appliance) SessionStarts(release string) int {
 	raw, _ := os.ReadFile(a.sessionFollowedPath())
-	return strings.TrimSpace(string(raw))
+	of, count, _ := strings.Cut(string(raw), " ")
+	if of != release {
+		return 0
+	}
+	n, _ := strconv.Atoi(count)
+	return n
 }
 
-// RecordSessionFollowed records the release a session's run is being started for.
-func (a *Appliance) RecordSessionFollowed(release string) error {
-	return WriteFileAtomic(a.sessionFollowedPath(), []byte(release))
+// RecordSessionStarts records that sessions started the upgrade to release n times.
+func (a *Appliance) RecordSessionStarts(release string, n int) error {
+	return WriteFileAtomic(a.sessionFollowedPath(), []byte(release+" "+strconv.Itoa(n)))
 }
-
-// ForgetSessionFollowed undoes RecordSessionFollowed.
-func (a *Appliance) ForgetSessionFollowed() error { return removeFile(a.sessionFollowedPath()) }
 
 // LastApplied returns what the last successful apply ran, or nil before any.
 func (a *Appliance) LastApplied() *Applied {

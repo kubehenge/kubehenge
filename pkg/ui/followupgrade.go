@@ -15,18 +15,22 @@ import (
 // followUpgrade starts the management cluster's upgrade with the signed-in user's session, once per
 // release, when the appliance has been upgraded and the cluster is behind. It starts what the
 // Upgrade button starts, so every check and refusal is the same. Where automatic upgrades are on,
-// it does so only for a run that stopped for want of an administrator, with the kept passphrase.
+// it does so only for a run that stopped for want of an administrator, with the kept passphrase,
+// and waits as the automatic run does.
 func (s *Server) followUpgrade(r *http.Request, u user) {
 	a := s.Appliance
 	if a == nil || s.Upgrades == nil {
 		return
 	}
-	followed, record, forget := a.Followed, a.RecordFollowed, a.ForgetFollowed
-	stopped := s.stoppedForAdministrator()
+	starts, stopped := s.sessionStartDue()
+	record, forget := a.RecordFollowed, a.ForgetFollowed
+	due := func() bool { return a.Followed() != a.Release }
 	if stopped {
-		followed, record, forget = a.SessionFollowed, a.RecordSessionFollowed, a.ForgetSessionFollowed
+		record = func(release string) error { return a.RecordSessionStarts(release, starts+1) }
+		forget = func() error { return a.RecordSessionStarts(a.Release, starts) }
+		due = func() bool { return a.SessionStarts(a.Release) == starts }
 	}
-	if followed() == a.Release || !stopped && (s.unattendedOn() || a.PassphraseRequired()) {
+	if !stopped && (!due() || s.unattendedOn() || a.PassphraseRequired()) {
 		return
 	}
 	if mu := s.managementUpgrade(); mu == nil || !mu.Behind || a.Holding() != "" || a.Busy() {
@@ -49,25 +53,50 @@ func (s *Server) followUpgrade(r *http.Request, u user) {
 	}
 	s.followMu.Lock()
 	defer s.followMu.Unlock()
-	if followed() == a.Release {
+	if !due() {
 		return
 	}
 	if err := record(a.Release); err != nil {
 		s.Log.ErrorContext(r.Context(), "recording the management cluster's upgrade", "error", err)
 		return
 	}
-	go s.startFollowing(r, u, passphrase, forget)
+	s.finishing.Go(func() { //nolint:contextcheck // the work outlives the request on purpose
+		// A wait is not a start: the next request looks again.
+		if stopped && s.waitForManagementUpgrade() {
+			s.undoFollowing(context.WithoutCancel(r.Context()), forget)
+			return
+		}
+		s.startFollowing(r, u, passphrase, forget)
+	})
 }
 
-// stoppedForAdministrator tells whether this release's automatic run stopped because it changes
-// what only an administrator may.
-func (s *Server) stoppedForAdministrator() bool {
+func (s *Server) undoFollowing(ctx context.Context, forget func() error) {
+	s.followMu.Lock()
+	defer s.followMu.Unlock()
+	if err := forget(); err != nil {
+		s.Log.ErrorContext(ctx, "undoing the record of the management cluster's upgrade", "error", err)
+	}
+}
+
+// sessionRestarts is how often a session starts again a run the appliance's restart cut off.
+const sessionRestarts = 2
+
+// sessionStartDue tells whether this release's automatic run waits for a session, and how often one
+// started it already: it stopped because it changes what only an administrator may, or the
+// session's run was cut off.
+func (s *Server) sessionStartDue() (int, bool) {
 	a := s.Appliance
 	if a.Followed() != a.Release || !s.unattendedOn() {
-		return false
+		return 0, false
 	}
-	j := a.Current()
-	return j != nil && j.Automatic && j.State == "failed" && j.Error == appliance.ErrNeedsAdministrator.Error()
+	j, starts := a.Current(), a.SessionStarts(a.Release)
+	switch {
+	case j == nil:
+		return starts, false
+	case starts == 0:
+		return starts, j.Automatic && j.State == appliance.StateFailed && j.Error == appliance.ErrNeedsAdministrator.Error()
+	}
+	return starts, starts <= sessionRestarts && !j.Automatic && j.CutOff()
 }
 
 // startFollowing posts the saved settings to the Upgrade button's handler. A refusal because the
@@ -98,9 +127,5 @@ func (s *Server) startFollowing(r *http.Request, u user, passphrase string, forg
 	if rec.Code != http.StatusConflict || !slices.ContainsFunc(busy, func(e error) bool { return strings.Contains(answer, e.Error()) }) {
 		return
 	}
-	s.followMu.Lock()
-	defer s.followMu.Unlock()
-	if err := forget(); err != nil {
-		s.Log.ErrorContext(ctx, "undoing the record of the management cluster's upgrade", "error", err)
-	}
+	s.undoFollowing(ctx, forget)
 }

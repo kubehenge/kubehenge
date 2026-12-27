@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -233,14 +234,57 @@ func TestManagementUpgradeThatNeedsAnAdministratorStartsWithTheirSession(t *test
 	viewer := h.browser()
 	viewer.signIn("viewer@pve")
 	expect(t, viewer.do("GET", "/api/setup", ""), 200)
-	if a.SessionFollowed() != "" || !a.Current().Started.Equal(stopped.Started) {
+	if a.SessionStarts("0.2.0") != 0 || !a.Current().Started.Equal(stopped.Started) {
 		t.Fatalf("started without the rights: %+v", a.Current())
 	}
 
+	controlPlane(t, h.kube, "kubehenge-cp-1")
 	admin := h.browser()
 	admin.signIn("admin@pve")
 	expect(t, admin.do("GET", "/api/setup", ""), 200)
-	if j := followed(t, a, stopped.Started); j.State != "succeeded" || j.Automatic || j.User != "admin@pve" || a.SessionFollowed() != "0.2.0" {
+	h.server.finishing.Wait()
+	if a.SessionStarts("0.2.0") != 0 || !a.Current().Started.Equal(stopped.Started) {
+		t.Fatalf("started with a node down: %+v", a.Current())
+	}
+	if got := managementView(t, admin).Waiting; !strings.Contains(got, "kubehenge-cp-1") {
+		t.Fatalf("waiting = %q", got)
+	}
+
+	controlPlane(t, h.kube, "")
+	expect(t, admin.do("GET", "/api/setup", ""), 200)
+	if j := followed(t, a, stopped.Started); j.State != "succeeded" || j.Automatic || j.User != "admin@pve" || a.SessionStarts("0.2.0") != 1 {
 		t.Fatalf("the session's run: %+v", j)
 	}
+}
+
+// A session's run cut off by a restart starts again with the next one, twice at most.
+func TestASessionsRunCutOffByARestartStartsAgain(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	withUpgrades(t, h)
+	a := withManagementCluster(t, h)
+	upgraded(t, a)
+	if err := a.KeepUnattended(appliance.Unattended{Passphrase: statePassphrase, Token: upgraderUser + "!apply=5ec2e7", By: "admin@pve"}); err != nil {
+		t.Fatal(err)
+	}
+	controlPlane(t, h.kube, "")
+	h.clock = time.Now()
+	b := h.browser()
+	b.signIn("admin@pve")
+	for starts, again := range map[int]bool{sessionRestarts + 1: false, sessionRestarts: true} {
+		if err := a.RecordSessionStarts("0.2.0", starts); err != nil {
+			t.Fatal(err)
+		}
+		cut := []byte(`{"kind":"apply","user":"admin@pve","state":"running"}`)
+		if err := os.WriteFile(filepath.Join(a.Dir, "management", "last-apply.json"), cut, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		a.LoadLast()
+		expect(t, b.do("GET", "/api/setup", ""), 200)
+		h.server.finishing.Wait()
+		if got := a.SessionStarts("0.2.0") == starts+1; got != again {
+			t.Fatalf("after %d starts: started %t", starts, got)
+		}
+	}
+	jobEnded(t, a)
 }

@@ -254,6 +254,7 @@ type Server struct {
 	followMu     sync.Mutex
 	finishMu     sync.Mutex
 	finishing    sync.WaitGroup
+	renewFailed  atomic.Pointer[time.Time]
 	etcdSeen     provisioner.EtcdHealthSeen
 	tokens       tokenUsers
 	activeKube   atomic.Pointer[client.Client]

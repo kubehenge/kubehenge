@@ -140,7 +140,7 @@ The [changelog](changelog.md) says which classes a release changes. Apply such a
 
 The run waits while a management node does not answer, because its upgrade reboots the nodes one by one. The page names the node and checks again a minute later.
 
-A run that fails stays on the page with its error and log. It is tried again in the next day's hour, not before. **Upgrade…** runs it at once. A run that stopped because it [needs an administrator](#what-the-appliance-keeps) also starts by itself with the session of the next signed-in user with the [setup privileges](install.md#who-may-set-it-up), once per release.
+A run that fails stays on the page with its error and log. It is tried again in the next day's hour, not before. **Upgrade…** runs it at once. A run that stopped because it [needs an administrator](#what-the-appliance-keeps) also starts by itself with the session of the next signed-in user with the [setup privileges](install.md#who-may-set-it-up), once per release. It waits for the nodes and busy clusters as the automatic run does. A restart of the appliance in the middle lets the next such user start it again, at most twice.
 
 Set to **By hand**, it stays off through later applies. After an appliance upgrade the next signed-in user with the [setup privileges](install.md#who-may-set-it-up) starts the run with their own session instead, unless the state's passphrase is required. **Upgrade…** then runs it. `kubehenge appliance management-upgrades --on` or `--off` does the same.
 
@@ -149,7 +149,7 @@ Set to **By hand**, it stays off through later applies. After an appliance upgra
 Nobody is signed in when the run starts, so the apply that switches it on has the appliance keep:
 
 - **the state passphrase**, only where one is [required](install.md#requiring-a-passphrase). Otherwise the run uses the state's key the appliance keeps.
-- **an API token of a Proxmox VE user of its own**, `kubehenge-upgrader@pve`, made with your session. Without the [setup privileges](install.md#who-may-set-it-up), it stays off, the page says why, and the next apply tries again.
+- **an API token of a Proxmox VE user of its own**, `kubehenge-upgrader@pve`, made with your session. Each appliance has a token of its own there, named `apply-<container ID>`, and never replaces another's. Without the [setup privileges](install.md#who-may-set-it-up), it stays off, the page says why, and the next apply tries again.
 
 Before it makes the user, the apply reads the version of `libpve-access-control` on every Proxmox VE node with your session. Older than 9.2.1, that package lets a user with rights over a group make a token that acts as any member of it. Automatic upgrades then stay off, and the page and `kubehenge appliance upgrades` name the node and the update. Once the nodes are updated, the next apply switches them on, unless you switched them off.
 
@@ -170,7 +170,7 @@ It cannot change users, roles or ACLs. A release that does stops before applying
 
 Both are kept sealed (AES-256-GCM) in a file in the appliance's state directory that only the interface's own user and root can read. The key that opens them is kept on a volume of its own (`/var/lib/kubehenge-keys`), which Proxmox VE's backups of the container leave out (`backup=0`).
 
-An appliance restored from a backup has no key. The next sign-in of a user with the setup privileges makes the token anew. Where a passphrase is required, the page says the token is gone, and **Renew token** asks for the passphrase. It also makes a new one if the sign-in could not.
+An appliance restored from a backup has no key. The next sign-in of a user with the setup privileges makes it a new token. A failed try shows its reason on the page and is tried again at a later sign-in, at most once an hour. Where a passphrase is required, the page says the token is gone, and **Renew token** asks for the passphrase. A copy restored beside the original gets a token of its own and leaves the original's alone.
 
 #### Switching it off
 

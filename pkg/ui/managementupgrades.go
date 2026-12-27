@@ -7,6 +7,7 @@ import (
 	"maps"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -165,7 +166,10 @@ func (s *Server) managementAutomatic(ctx context.Context) *managementAutomatic {
 		v.ImageStorage = saved.ImageDatastore
 	}
 	if kept := a.UnattendedOn(); kept != nil && !a.UnattendedChoice().Off {
-		v.On, v.By, v.Since, v.User, v.KeyLost, v.Failed = true, kept.By, &kept.Since, kept.User, kept.KeyLost, ""
+		v.On, v.By, v.Since, v.User, v.KeyLost = true, kept.By, &kept.Since, kept.User, kept.KeyLost
+		if !kept.KeyLost {
+			v.Failed = ""
+		}
 		if err := a.Idle(); err != nil {
 			v.TokenBlocked = err.Error()
 		} else {
@@ -210,11 +214,12 @@ func (s *Server) upgraderTokenRefused(ctx context.Context, fresh bool) bool { //
 }
 
 // switchOnUpgrades makes the user automatic upgrades act as, with the administrator's session, and
-// keeps its token, and the passphrase where the state requires one. It does nothing before every
-// node of Proxmox VE has a libpve-access-control that keeps a group's user-modifiers from making
-// tokens that act as its members. A user kept already is given
-// the upgrader's grants alone, as one made with Administrator on / needs. One that is gone, or
-// whose key is lost, is made anew. Any other failure leaves the user and its token as they are.
+// keeps a token of this appliance's own, and the passphrase where the state requires one. It does
+// nothing before every node of Proxmox VE has a libpve-access-control that keeps a group's
+// user-modifiers from making tokens that act as its members. A user kept already is given the
+// upgrader's grants alone, as one made with Administrator on / needs. One that is gone is made anew.
+// A lost key gets a new token and leaves the grants, which this state may be too old to know. Any
+// other failure leaves the user and its tokens as they are.
 func (s *Server) switchOnUpgrades(ctx context.Context, t *pve.Ticket, passphrase string) error {
 	a := s.Appliance
 	saved := a.SavedSettings()
@@ -235,15 +240,69 @@ func (s *Server) switchOnUpgrades(ctx context.Context, t *pve.Ticket, passphrase
 		}
 		s.Log.WarnContext(ctx, "the automatic upgrades' Proxmox VE user is gone and is made anew", "error", err)
 	}
-	token, err := s.Accounts.CreateUpgrader(ctx, t, spec)
+	own := s.ownTokens(ctx, t)
+	listed, err := s.Accounts.ListTokens(ctx, t, upgraderUser)
+	there := err == nil
+	if err != nil && !pve.IsNoSuchUser(err) {
+		return fmt.Errorf("listing the tokens of %s: %w", upgraderUser, err)
+	}
+	spec.Token = own.name
+	if slices.ContainsFunc(listed, func(l pve.APIToken) bool { return l.Name == spec.Token }) {
+		spec.Token += "-2"
+	}
+	mint, narrow := s.Accounts.CreateUpgrader, true
+	if there {
+		if err = s.dropToken(ctx, t, upgraderUser, spec.Token); err != nil {
+			return err
+		}
+		if kept := a.UnattendedOn(); kept != nil && kept.KeyLost {
+			mint, narrow = s.Accounts.ReplaceUpgraderToken, kept.Narrow
+		}
+	}
+	token, err := mint(ctx, t, spec)
 	if err != nil {
 		return fmt.Errorf("making %s: %w", upgraderUser, err)
 	}
-	err = a.KeepUnattended(appliance.Unattended{Passphrase: passphrase, Token: token, By: t.Username, Since: s.now(), Narrow: true})
-	if err != nil {
+	err = a.KeepUnattended(appliance.Unattended{Passphrase: passphrase, Token: token, By: t.Username, Since: s.now(), Narrow: narrow})
+	switch {
+	case err != nil && there:
+		return errors.Join(err, s.Accounts.DeleteToken(ctx, t, upgraderUser, spec.Token))
+	case err != nil:
 		return errors.Join(err, s.Accounts.DeleteUser(ctx, t, upgraderUser))
 	}
+	for _, l := range listed {
+		if l.Name == spec.Token || !own.has(l.Name) {
+			continue
+		}
+		if err := s.Accounts.DeleteToken(ctx, t, upgraderUser, l.Name); err != nil {
+			s.Log.ErrorContext(ctx, "deleting the automatic upgrades' old token", "token", l.Name, "error", err)
+		}
+	}
 	return nil
+}
+
+// ownTokenNames are the upgrader's tokens that are this appliance's: those named after its
+// container, and the one of older releases where it sits in the container it was installed in.
+type ownTokenNames struct {
+	name    string
+	inPlace bool
+}
+
+func (o ownTokenNames) has(token string) bool {
+	return token == o.name || token == o.name+"-2" || o.inPlace && (token == upgraderTokenName || token == upgraderTokenName+"-2")
+}
+
+// ownTokens names this appliance's tokens. Where its container cannot be told from another, as
+// beside a copy with its MAC address, the name is a new one, so that no other's token is touched.
+func (s *Server) ownTokens(ctx context.Context, t *pve.Ticket) ownTokenNames {
+	if len(s.ApplianceMACs) > 0 {
+		id, _, err := s.Accounts.ApplianceID(ctx, t, s.ApplianceVMID, s.ApplianceMACs)
+		if err == nil {
+			return ownTokenNames{name: upgraderTokenName + "-" + strconv.Itoa(id), inPlace: id == s.ApplianceVMID}
+		}
+		s.Log.WarnContext(ctx, "telling the appliance's container apart", "error", err)
+	}
+	return ownTokenNames{name: upgraderTokenName + "-" + strconv.FormatInt(s.now().UnixNano(), 36)}
 }
 
 // markNarrow records that the kept user holds the upgrader's grants alone.
@@ -373,11 +432,12 @@ func (s *Server) replaceUnattendedToken(w http.ResponseWriter, r *http.Request, 
 	id, _, _ := strings.Cut(old, "=")
 	user, oldName, _ := strings.Cut(id, "!")
 	spec := upgraderOf(saved)
-	spec.Token = upgraderTokenName
+	own := s.ownTokens(r.Context(), u.ticket)
+	spec.Token = own.name
 	if oldName == spec.Token {
 		spec.Token += "-2"
 	}
-	// A token of the new name left by an earlier replacement is unused, since the kept one has the other name.
+	// A token of the new name left by an earlier replacement is unused, since the kept one has another name.
 	if err = s.dropToken(r.Context(), u.ticket, user, spec.Token); err != nil {
 		s.proxmoxChangeError(w, r, err)
 		return
@@ -396,6 +456,10 @@ func (s *Server) replaceUnattendedToken(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 	s.Log.InfoContext(r.Context(), "automatic upgrades of the management cluster have a new token", "user", u.ticket.Username, "proxmoxUser", upgraderUser)
+	if !own.has(oldName) {
+		writeJSON(w, http.StatusOK, s.managementAutomatic(r.Context()))
+		return
+	}
 	if err := s.Accounts.DeleteToken(r.Context(), u.ticket, user, oldName); err != nil {
 		s.Log.ErrorContext(r.Context(), "deleting the automatic upgrades' old token", "error", err)
 		writeError(w, http.StatusBadGateway, "automatic upgrades use the new token. The old token "+oldName+" of "+user+" is left. Delete it in Proxmox VE: "+err.Error())
@@ -416,6 +480,9 @@ func (s *Server) forgetUnattended(w http.ResponseWriter, r *http.Request, u user
 	if !s.require(w, r, u, "/", setupPrivileges...) {
 		return
 	}
+	// A renewal under way would keep a new token after this.
+	s.finishMu.Lock()
+	defer s.finishMu.Unlock()
 	if err := a.ChooseUnattended(appliance.UnattendedChoice{Off: true}); err != nil {
 		s.Log.ErrorContext(r.Context(), "switching automatic upgrades of the management cluster off", "error", err)
 		writeError(w, http.StatusInternalServerError, "automatic upgrades could not be switched off")

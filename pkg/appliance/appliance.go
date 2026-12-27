@@ -473,6 +473,13 @@ func (a *Appliance) CheckPassphrase(ctx context.Context, passphrase string) erro
 	return err
 }
 
+const errCutOff = "the appliance stopped during the run"
+
+// CutOff tells whether the service stopped under the run, which leaves it unfinished.
+func (v *JobView) CutOff() bool {
+	return v.State == StateFailed && (v.Error == errCutOff || strings.Contains(v.Error, ErrServiceStopped.Error()))
+}
+
 // LoadLast restores the last jobs' records after a restart, so their outcomes are still shown. A
 // job recorded as running was cut off by the restart.
 func (a *Appliance) LoadLast() {
@@ -488,7 +495,7 @@ func (a *Appliance) LoadLast() {
 			continue
 		}
 		if v.State == StateRunning {
-			v.State, v.Error = StateFailed, "the appliance stopped during the run"
+			v.State, v.Error = StateFailed, errCutOff
 		}
 		*slot = &Job{User: v.User, Automatic: v.Automatic, Kind: v.Kind, Started: v.Started, Finished: v.Finished, State: v.State, Error: v.Error, Stale: v.Stale, Request: v.Request, log: v.Log}
 	}

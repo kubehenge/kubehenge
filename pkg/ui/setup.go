@@ -323,7 +323,7 @@ func (s *Server) applianceID(ctx context.Context, u user) int {
 		switch {
 		case errors.Is(err, pve.ErrNoAppliance):
 			return 0
-		case err != nil:
+		case err != nil && !errors.Is(err, pve.ErrTwinAppliance):
 			s.Log.WarnContext(ctx, "finding the appliance's guest ID", "error", err)
 			return s.ApplianceVMID
 		}

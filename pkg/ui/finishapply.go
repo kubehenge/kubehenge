@@ -3,12 +3,13 @@ package ui
 import (
 	"context"
 	"net/http"
+	"time"
 )
 
 // finishApply finishes, with the signed-in user's session, what applied does after a successful
 // apply when the interface restarted before it got through: the clusters leave Proxmox VE HA, and
 // automatic upgrades are switched on. A failure is logged and tried again at a later request.
-// It also renews automatic upgrades whose key a restore lost, once.
+// It also renews automatic upgrades whose key a restore lost, a failed try once an hour.
 func (s *Server) finishApply(r *http.Request, u user) {
 	a := s.Appliance
 	if a == nil || !a.Ready() || a.Busy() || !s.applyUnfinished() && !s.upgradesKeyLost() {
@@ -44,21 +45,27 @@ func (s *Server) finishApply(r *http.Request, u user) {
 			s.finishUpgrades(ctx, u)
 		case s.upgradesKeyLost():
 			s.upgradesAfterApply(ctx, u.ticket, "")
+			if kept := a.UnattendedOn(); kept != nil && kept.KeyLost {
+				now := s.now()
+				s.renewFailed.Store(&now)
+			}
 			s.Upgrades.wake()
 		}
 	})
 }
 
+const renewRetry = time.Hour
+
 // upgradesKeyLost tells whether automatic upgrades wait for a new token that needs no passphrase
-// and has not failed to be made.
+// and has not failed to be made within renewRetry.
 func (s *Server) upgradesKeyLost() bool {
 	a := s.Appliance
 	kept := a.UnattendedOn()
 	if s.Upgrades == nil || kept == nil || !kept.KeyLost || a.PassphraseRequired() {
 		return false
 	}
-	c := a.UnattendedChoice()
-	return !c.Off && c.Failed == ""
+	failed := s.renewFailed.Load()
+	return !a.UnattendedChoice().Off && (failed == nil || s.now().Sub(*failed) >= renewRetry)
 }
 
 // applyUnfinished tells whether an apply left a step undone. It is a few file reads, cheap enough
