@@ -447,7 +447,7 @@ The nightly rotation leaves both options out. `ipv6-first` runs on dispatch only
 
 The control plane of three servers stays on k3s. Three k3s servers at the class's least of 4096 MiB fit beside a worker and the management cluster. RKE2's and kubeadm's need bigger workers too. A minor upgrade of three servers needs a fourth beside them while each is replaced, which the machine's memory does not hold.
 
-The two Proxmox VE nodes share the machine, so they test placement, clones and a node leaving, not a node's hardware failing. Proxmox VE HA restarting VMs on another node is not run. It fences a failed node through a watchdog, which a container lacks.
+The two Proxmox VE nodes share the machine, so they test placement, clones and a node leaving, not a node's hardware failing. Proxmox VE HA restarting VMs on another node is not run. It fences a failed node through a watchdog, which a container lacks. The lane checks the HA resources and rules Kubehenge writes, with the HA manager not running.
 
 ### What the machine records
 
