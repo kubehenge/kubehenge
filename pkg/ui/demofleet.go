@@ -248,6 +248,12 @@ func newDemoFleet(now time.Time, raw []byte) (*demoFleet, error) {
 	}
 	f.objects = append(f.objects, classes...)
 	f.objects = append(f.objects, f.settingsObjects()...)
+	// The key of the demo's one backup target, so that the wizard offers it.
+	f.objects = append(f.objects, &corev1.Secret{
+		Namespace: demoNamespace, Name: provisioner.TargetKeySecretName("offsite"), Type: provisioner.CredentialType,
+		Labels: map[string]string{provisioner.CredentialLabel: "backup", provisioner.BackupTargetLabel: "offsite"},
+		Data:   map[string][]byte{"accessKeyID": []byte("demo"), "secretAccessKey": []byte("demo")},
+	})
 	vmid := 101
 	for i := range f.data.Clusters {
 		if err := f.add(&f.data.Clusters[i], &vmid); err != nil {

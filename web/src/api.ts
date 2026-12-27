@@ -33,6 +33,7 @@ import type {
   ManagementBackupRequest,
   ManagementBackups,
   ManagementSettings,
+  TargetKeyChanges,
   ManagementSnapshots,
   NodeDNS,
   NotificationSent,
@@ -493,7 +494,12 @@ export interface Api {
   abandonDeletion: (cluster: ClusterRef, confirm: string) => Promise<void>;
 
   setupStatus: () => Promise<SetupStatus>;
-  setup: (settings: ManagementSettings, passphrase: string, stamp?: string) => Promise<Job>;
+  setup: (
+    settings: ManagementSettings,
+    passphrase: string,
+    stamp?: string,
+    targetKeys?: TargetKeyChanges,
+  ) => Promise<Job>;
   setupCheck: (settings: ManagementSettings) => Promise<SetupFindings>;
   siteCARoll: (siteCA: string) => Promise<SiteCARoll>;
   /** timeZoneCheck refuses a time zone name the server's time zone database does not know. */
@@ -552,7 +558,7 @@ export interface Api {
   /** askBootLog has the controller read a machine's boot log again. */
   askBootLog: (ns: string, name: string, machine: string) => Promise<BootLog>;
   ingressCA: (ns: string, name: string) => Promise<Blob>;
-  storedCredential: (purpose: string, cluster?: ClusterRef, target?: string) => Promise<StoredCredential>;
+  storedCredential: (purpose: string, cluster?: ClusterRef) => Promise<StoredCredential>;
   storeCredential: (
     purpose: string,
     change: { values: Record<string, string>; resourceVersion?: string | undefined },
@@ -753,10 +759,10 @@ export const api: Api = {
     act("POST", `${clusterPath(cluster.namespace, cluster.name)}/abandon-deletion`, { confirm }),
 
   setupStatus: () => request("GET", "/api/setup"),
-  setup: async (settings, passphrase, stamp) =>
+  setup: async (settings, passphrase, stamp, targetKeys) =>
     answerOf(
       await send("POST", "/api/setup", {
-        body: { settings, passphrase },
+        body: { settings, passphrase, targetKeys },
         headers: stamp === undefined ? {} : { "X-Kubehenge-Settings": stamp },
       }),
     ),
@@ -813,7 +819,7 @@ export const api: Api = {
   askBootLog: (ns, name, machine) =>
     request("POST", `${clusterPath(ns, name)}/machines/${encodeURIComponent(machine)}/boot-log`),
   ingressCA: (ns, name) => download("GET", `${clusterPath(ns, name)}/certificates/ca`),
-  storedCredential: (purpose, cluster, target) => request("GET", credentialPath(purpose, cluster, target)),
+  storedCredential: (purpose, cluster) => request("GET", credentialPath(purpose, cluster)),
   storeCredential: (purpose, change, cluster, target) =>
     request("PUT", credentialPath(purpose, cluster, target), change),
   removeCredential: (purpose, cluster, target) => act("DELETE", credentialPath(purpose, cluster, target)),

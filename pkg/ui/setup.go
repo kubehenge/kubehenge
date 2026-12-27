@@ -98,6 +98,8 @@ type setupView struct {
 	BusyClusters []string `json:"busyClusters,omitempty"`
 	// TargetUsers names, by backup target, what backs up to it, which keeps it from being removed.
 	TargetUsers map[string][]string `json:"targetUsers,omitempty"`
+	// TargetKeys says, by backup target, whether it has a key and where that has not arrived.
+	TargetKeys map[string]targetKeyState `json:"targetKeys,omitempty"`
 	// ActivityFollows tells that the interface reads every API server's log as it is written, so
 	// a change made now reaches Activity.
 	ActivityFollows bool `json:"activityFollows,omitempty"`
@@ -164,6 +166,7 @@ func (s *Server) applianceStatus(w http.ResponseWriter, r *http.Request, u user,
 	v.Blocked = s.applianceBlocks(v.Ready)
 	// Where the clusters cannot be read the page shows no user, and a save still refuses.
 	v.TargetUsers, _ = s.targetUsers(r.Context())
+	v.TargetKeys = s.targetKeyStates(r.Context())
 	v.Job, v.Settings, v.TimeServers = job, a.SavedSettings().Redacted(), a.HostTimeServers
 	v.SettingsStamp = a.SettingsStamp()
 	v.HostProxy = a.HostProxy
@@ -604,6 +607,7 @@ func (s *Server) setup(w http.ResponseWriter, r *http.Request, u user) {
 	var req struct {
 		Settings   appliance.Settings `json:"settings"`
 		Passphrase string             `json:"passphrase"`
+		TargetKeys setupKeys          `json:"targetKeys"`
 	}
 	if !readJSON(w, r, &req) {
 		return
@@ -623,6 +627,15 @@ func (s *Server) setup(w http.ResponseWriter, r *http.Request, u user) {
 	case inUse != "":
 		writeError(w, http.StatusConflict, inUse)
 		return
+	}
+	if len(req.TargetKeys) > 0 {
+		if !s.require(w, r, u, "/", setupPrivileges...) {
+			return
+		}
+		if problem := req.TargetKeys.check(req.Settings.BackupTargets); problem != "" {
+			writeError(w, http.StatusUnprocessableEntity, problem)
+			return
+		}
 	}
 	findings, placed, err := s.setupPreflight(r.Context(), u, &req.Settings)
 	if err != nil {
@@ -663,6 +676,7 @@ func (s *Server) setup(w http.ResponseWriter, r *http.Request, u user) {
 		return
 	}
 	s.deleteDroppedKeys(r.Context(), dropped)
+	s.storeSetupKeys(r, u, req.TargetKeys)
 	s.Log.InfoContext(r.Context(), "management cluster apply started", "user", u.ticket.Username)
 	writeJSON(w, http.StatusAccepted, a.Current())
 }

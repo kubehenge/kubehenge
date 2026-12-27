@@ -68,6 +68,7 @@ import type {
   JobStage,
   ManagementMember,
   ManagementSettings,
+  TargetKeyChanges,
   MissingRoot,
   NodeDNS,
   OIDCProvider,
@@ -1911,6 +1912,7 @@ export function ApplyDialog({
   title,
   action,
   settings: s,
+  targetKeys,
   unchanged = false,
   busy: busyNames,
   onClose,
@@ -1920,6 +1922,7 @@ export function ApplyDialog({
   title: string;
   action: string;
   settings: ManagementSettings;
+  targetKeys?: TargetKeyChanges | undefined;
   /** The clusters being changed now, which an apply may disturb. */
   busy?: string[] | undefined;
   /** Nothing differs from what is saved, so there is nothing to apply. */
@@ -1940,7 +1943,7 @@ export function ApplyDialog({
     setBusy(true);
     setError(undefined);
     try {
-      await api.setup(s, passphrase);
+      await api.setup(s, passphrase, undefined, targetKeys);
       onStarted();
     } catch (err) {
       setError(errorMessage(err));

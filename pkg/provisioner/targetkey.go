@@ -6,8 +6,11 @@ import (
 	"slices"
 
 	authorizationv1 "k8s.io/api/authorization/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/validation/field"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 )
 
@@ -16,6 +19,37 @@ const BackupTargetLabel = "kubehenge.dev/backup-target"
 
 // TargetKeySecretName is the Secret, in the interface's namespace, with a backup target's key.
 func TargetKeySecretName(target string) string { return "kubehenge-backup-target-" + target }
+
+// TargetKeyHandedAnnotation on a Cluster is the version of the target's key last put into it.
+const TargetKeyHandedAnnotation = "kubehenge.dev/target-key-handed" //nolint:gosec // an annotation's name
+
+// credentialVersion is where a read credential carries its Secret's version, which no key is named.
+const credentialVersion = "resourceVersion"
+
+func (r *Reconciler) noteTargetKey(ctx context.Context, cluster *clusterv1.Cluster, shared bool, creds map[string][]byte) error {
+	version := string(creds[credentialVersion])
+	if !shared || version == "" || cluster.Annotations[TargetKeyHandedAnnotation] == version {
+		return nil
+	}
+	marked := cluster.DeepCopy()
+	metav1.SetMetaDataAnnotation(&marked.ObjectMeta, TargetKeyHandedAnnotation, version)
+	if err := r.Client.Patch(ctx, marked, client.MergeFrom(cluster)); err != nil && !apierrors.IsNotFound(err) {
+		return fmt.Errorf("recording the target's key: %w", err)
+	}
+	return nil
+}
+
+// HandedTargetKey tells whether a cluster has a target's key put into it, for Velero or for the
+// servers' own etcd upload.
+func HandedTargetKey(c *clusterv1.Cluster, target string) bool {
+	b, _, err := optionalVariable[Backups](c, backupsVariable)
+	if err != nil || !b.SharedCredential {
+		return false
+	}
+	s, err := EtcdSnapshotsOf(c)
+	return b.Enabled && b.ExistingSecret == "" && b.Target == target ||
+		err == nil && s.Enabled && s.DistributionUpload && s.Target == target
+}
 
 // NewTargetKeys are the backup targets whose key a change of a cluster newly has put into it.
 func NewTargetKeys(old, c *clusterv1.Cluster) ([]string, error) {

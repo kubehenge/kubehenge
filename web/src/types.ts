@@ -83,9 +83,6 @@ export interface StoredCredential {
   setAt?: string;
   /** Whether the user may store, replace or remove it. */
   canChange: boolean;
-  /** Of a backup target's key: the clusters that back up to the target, and those whose snapshots fail. */
-  users?: string[];
-  failing?: string[];
   /** Set by a save whose key the store refused. */
   refused?: boolean;
 }
@@ -1504,7 +1501,18 @@ export interface StaleState {
   clusterRelease?: string;
 }
 
+/** A backup target's key: whether one is stored, and the clusters it has not reached. */
+export interface TargetKeyState {
+  set: boolean;
+  old?: string[];
+  failing?: string[];
+}
+
+/** The keys a save of the settings stores, by target, null removing one. */
+export type TargetKeyChanges = Record<string, Record<string, string> | null>;
+
 export interface SetupStatus {
+  targetKeys?: Record<string, TargetKeyState>;
   appliance: boolean;
   ready: boolean;
   allowed: boolean;

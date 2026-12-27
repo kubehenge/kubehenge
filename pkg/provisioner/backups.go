@@ -673,6 +673,7 @@ func readBackupCredential(ctx context.Context, c client.Reader, namespace, name 
 	if len(s.Data[backupAccessKeyID]) == 0 || len(s.Data[backupSecretAccessKey]) == 0 {
 		return nil, fmt.Sprintf("Secret %s holds no %s and %s", name, backupAccessKeyID, backupSecretAccessKey), nil
 	}
+	s.Data[credentialVersion] = []byte(s.ResourceVersion)
 	return s.Data, "", nil
 }
 
@@ -715,7 +716,7 @@ func (r *Reconciler) backupsWait(ctx context.Context, cluster *clusterv1.Cluster
 		r.Remotes.forget(cluster)
 		return "", err
 	}
-	return "", nil
+	return "", r.noteTargetKey(ctx, cluster, b.SharedCredential, creds)
 }
 
 // veleroCredential finds the store's keys Kubehenge puts into the cluster for Velero, or none when

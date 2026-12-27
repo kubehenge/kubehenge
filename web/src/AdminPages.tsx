@@ -54,7 +54,6 @@ export function AdminPage({
               />
             }
             busy={status.busyClusters}
-            keyTargets={status.ready ? (status.settings?.backupTargets ?? []).map((t) => t.name) : []}
           />
         </section>
       );

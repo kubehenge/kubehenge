@@ -5,7 +5,6 @@ import { blockOf, GateButton, Reason, reasonOf, Submit } from "./blocked";
 import { SameHostWarning } from "./ManagementHealth";
 import { BackupWarning, RecoverDialog, RecreateDialog, SnapshotKey } from "./ManagementRecovery";
 import { Link } from "./router";
-import { TargetKeys } from "./TargetKeys";
 import type { Blocked, EtcdSnapshot, ManagementBackups as Backups, ManagementBackupSettings } from "./types";
 import {
   dateTime,
@@ -92,15 +91,12 @@ export function ManagementBackups({
   blocked,
   targetsEditor,
   busy: busyClusters,
-  keyTargets = [],
 }: {
   blocked?: Blocked | undefined;
   /** The backup targets, which are edited where they are listed. */
   targetsEditor?: ReactNode;
   /** The clusters being changed now, which a restore would take back to the snapshot. */
   busy?: string[] | undefined;
-  /** The backup targets whose keys are set here. */
-  keyTargets?: string[];
 }): JSX.Element {
   const read = usePoll(api.managementBackups, (v) => (v?.taking === true ? pollRunning : pollIdle));
   const { data: b, error, reload } = read;
@@ -184,7 +180,6 @@ export function ManagementBackups({
       </div>
       {b.settings !== undefined && <Snapshots blocked={blocked} busy={busyClusters} />}
       {targetsEditor}
-      {keyTargets.length > 0 && <TargetKeys targets={keyTargets} />}
       {editing && (
         <SetUpDialog
           backups={b}

@@ -295,6 +295,26 @@ func TestHandedCredential(t *testing.T) {
 	}
 }
 
+func TestTheHandedKeyIsRecordedOnTheCluster(t *testing.T) {
+	t.Parallel()
+	c := backupsCluster(`{"enabled":true,"target":"store","sharedCredential":true}`)
+	r, kube := newReconciler(t, &fakeCloud{}, c, targetKeys())
+	r.CredentialNamespace = "kubehenge-system"
+	creds, _, err := r.handedCredential(context.Background(), c, true, "store")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.noteTargetKey(context.Background(), c, true, creds); err != nil {
+		t.Fatal(err)
+	}
+	if err := kube.Get(context.Background(), client.ObjectKeyFromObject(c), c); err != nil {
+		t.Fatal(err)
+	}
+	if got := c.Annotations[TargetKeyHandedAnnotation]; got == "" || got != string(creds[credentialVersion]) || !HandedTargetKey(c, "store") {
+		t.Errorf("recorded %q of %+v", got, c.Annotations)
+	}
+}
+
 // The keys are made once, kept beside the Cluster without it owning them, and Velero's chart waits
 // until its Secrets are in the cluster.
 func TestReconcileMakesBackupKeysOnceAndHoldsVeleroBack(t *testing.T) {

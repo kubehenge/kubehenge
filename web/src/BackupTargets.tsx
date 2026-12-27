@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type JSX, type KeyboardEvent } from "react";
 
 import { GateButton } from "./blocked";
-import type { BackupTarget } from "./types";
+import type { BackupTarget, TargetKeyState } from "./types";
 import { Field, filled, revealed, sentence } from "./ui";
 
 export const maxTargets = 16;
@@ -114,6 +114,95 @@ export function targetSummary(t: BackupTarget): string {
 
 const blank = (): BackupTarget => ({ name: "", bucket: "" });
 
+/** The stored keys of the targets and the changes to them that are not saved yet. */
+export interface TargetKeys {
+  state: Record<string, TargetKeyState>;
+  pending: Record<string, Record<string, string> | null>;
+  /** change takes a key typed or removed on a target, with the list as it then is. */
+  change: (name: string, values: Record<string, string> | null, targets: BackupTarget[]) => void;
+}
+
+// The key typed into the form: null removes the stored one, undefined leaves it.
+type KeyDraft = { accessKeyID: string; secretAccessKey: string } | null | undefined;
+
+const halfTyped = (k: KeyDraft): boolean =>
+  k !== undefined && k !== null && (k.accessKeyID === "") !== (k.secretAccessKey === "");
+
+function keyText(keys: TargetKeys, name: string): string {
+  if (keys.pending[name] !== undefined) {
+    return keys.pending[name] === null ? "Key removed on Apply" : "Key saved on Apply";
+  }
+  const k = keys.state[name];
+  return [
+    k?.set === true ? "Key set" : "No key",
+    ...(k?.old === undefined ? [] : [`Old key: ${k.old.join(", ")}`]),
+    ...(k?.failing === undefined ? [] : [`Snapshots failing: ${k.failing.join(", ")}`]),
+  ].join(". ");
+}
+
+function KeyInputs({
+  stored,
+  used,
+  value,
+  onChange,
+  onKeyDown,
+}: {
+  stored: boolean;
+  used: boolean;
+  value: KeyDraft;
+  onChange: (v: KeyDraft) => void;
+  onKeyDown: (e: KeyboardEvent<HTMLInputElement>) => void;
+}): JSX.Element {
+  if (stored && (value === undefined || value === null)) {
+    return (
+      <>
+        <Field label="Access key">
+          {() => (
+            <span className="state-row">
+              <span className="muted">{value === null ? "Removed" : "Set"}</span>
+              <button type="button" onClick={() => onChange({ accessKeyID: "", secretAccessKey: "" })}>
+                Replace
+              </button>
+              <button type="button" onClick={() => onChange(value === null ? undefined : null)}>
+                {value === null ? "Keep" : "Remove"}
+              </button>
+            </span>
+          )}
+        </Field>
+        {value === null && used && <p className="hint">Snapshots stop and Velero keeps the old key.</p>}
+      </>
+    );
+  }
+  const typed = value ?? { accessKeyID: "", secretAccessKey: "" };
+  return (
+    <>
+      <Field label="Access key ID">
+        {(id) => (
+          <input
+            id={id}
+            autoComplete="off"
+            onKeyDown={onKeyDown}
+            value={typed.accessKeyID}
+            onChange={(e) => onChange({ ...typed, accessKeyID: e.target.value.trim() })}
+          />
+        )}
+      </Field>
+      <Field label="Secret access key" hint="Clusters with backups on can read it">
+        {(id) => (
+          <input
+            id={id}
+            type="password"
+            autoComplete="new-password"
+            onKeyDown={onKeyDown}
+            value={typed.secretAccessKey}
+            onChange={(e) => onChange({ ...typed, secretAccessKey: e.target.value })}
+          />
+        )}
+      </Field>
+    </>
+  );
+}
+
 /**
  * BackupTargets edits the list of S3 stores clusters back up to. It starts from initial. The list
  * holds complete targets only: a new one is typed into a draft that joins the list once nothing in
@@ -124,12 +213,15 @@ export function BackupTargets({
   initial,
   showAll = false,
   usedBy,
+  keys,
   onForm,
   onChange,
 }: {
   initial: BackupTarget[];
   showAll?: boolean;
   usedBy?: Record<string, string[]> | undefined;
+  /** The targets' keys, where they can be set. */
+  keys?: TargetKeys | undefined;
   /** onForm says whether the form is open, during which the list is not ready to be saved. */
   onForm?: (open: boolean) => void;
   onChange: (v: BackupTarget[]) => void;
@@ -138,6 +230,7 @@ export function BackupTargets({
   const [draft, setDraft] = useState<BackupTarget>();
   const [editing, setEditing] = useState<string>();
   const [edited, setEdited] = useState<ReadonlySet<string>>(new Set());
+  const [key, setKey] = useState<KeyDraft>();
   const change = (next: BackupTarget[]) => {
     setTargets(next);
     onChange(next);
@@ -148,6 +241,7 @@ export function BackupTargets({
   };
   const open = (target: BackupTarget, name?: string) => {
     setEdited(new Set());
+    setKey(name === undefined ? undefined : (keys?.pending[name] as KeyDraft));
     setEditing(name);
     setDraft(target);
     onForm?.(true);
@@ -158,10 +252,15 @@ export function BackupTargets({
   };
   const others = targets.filter((t) => t.name !== editing);
   const found = draft === undefined ? {} : (fieldProblemsOf([...others, draft])[others.length] ?? {});
-  const complete = draft !== undefined && Object.keys(found).length === 0;
+  const complete = draft !== undefined && Object.keys(found).length === 0 && !halfTyped(key);
+  const missing = halfTyped(key) ? "Enter both parts of the key" : "Enter a name and a bucket";
   const add = () => {
     if (draft !== undefined && complete) {
-      change(editing === undefined ? [...targets, draft] : targets.map((t) => (t.name === editing ? draft : t)));
+      const next = editing === undefined ? [...targets, draft] : targets.map((t) => (t.name === editing ? draft : t));
+      change(next);
+      if (key === null || (key !== undefined && key.accessKeyID !== "")) {
+        keys?.change(draft.name, key, next);
+      }
       close();
     }
   };
@@ -196,6 +295,12 @@ export function BackupTargets({
                 <span>
                   {targetSummary(target)}
                   {users !== undefined && <span className="muted"> Used by {users}</span>}
+                  {keys !== undefined && (
+                    <>
+                      <br />
+                      <span className="muted">{keyText(keys, target.name)}</span>
+                    </>
+                  )}
                 </span>
                 <button type="button" onClick={() => open(target, target.name)}>
                   Edit {target.name}
@@ -283,6 +388,15 @@ export function BackupTargets({
               />
             )}
           </Field>
+          {keys !== undefined && (
+            <KeyInputs
+              stored={editing !== undefined && keys.state[editing]?.set === true}
+              used={inUse}
+              value={key}
+              onChange={setKey}
+              onKeyDown={enter}
+            />
+          )}
           <label className="check">
             <input
               type="checkbox"
@@ -296,10 +410,10 @@ export function BackupTargets({
             <button type="button" onClick={close}>
               Cancel
             </button>
-            <GateButton reason={complete ? undefined : "Enter a name and a bucket"} onClick={add}>
+            <GateButton reason={complete ? undefined : missing} onClick={add}>
               {editing === undefined ? "Add target" : "Update target"}
             </GateButton>
-            {!complete && <span className="action-reason">Enter a name and a bucket</span>}
+            {!complete && <span className="action-reason">{missing}</span>}
           </div>
         </fieldset>
       )}

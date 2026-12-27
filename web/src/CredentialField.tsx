@@ -23,8 +23,6 @@ const opened = (open: boolean | undefined): Record<string, string> | undefined =
 
 const isAddress = (v: string): boolean => /^https?:\/\/[^\s/]+/u.test(v.trim());
 
-const clustersText = (n: number): string => (n === 1 ? "1 cluster" : `${n} clusters`);
-
 /** setText tells when and by whom a credential was stored, or that none is. */
 export function setText(c: StoredCredential): string {
   if (!c.set) {
@@ -60,7 +58,6 @@ export function CredentialField({
   label,
   purpose,
   cluster,
-  target,
   keys,
   hint,
   status,
@@ -71,11 +68,10 @@ export function CredentialField({
 }: CredentialFieldProps): JSX.Element {
   return (
     <StoredCredentialField
-      key={`${purpose}/${cluster?.namespace ?? ""}/${cluster?.name ?? ""}/${target ?? ""}`}
+      key={`${purpose}/${cluster?.namespace ?? ""}/${cluster?.name ?? ""}`}
       label={label}
       purpose={purpose}
       cluster={cluster}
-      target={target}
       keys={keys}
       hint={hint}
       status={status}
@@ -91,8 +87,6 @@ interface CredentialFieldProps {
   label: string;
   purpose: string;
   cluster?: ClusterRef | undefined;
-  /** The backup target whose key this is. */
-  target?: string | undefined;
   keys: CredentialKey[];
   hint?: ReactNode;
   /** What became of the credential's last use, shown while one is set. */
@@ -155,7 +149,6 @@ function StoredCredentialField({
   label,
   purpose,
   cluster,
-  target,
   keys,
   hint,
   status,
@@ -166,8 +159,7 @@ function StoredCredentialField({
 }: CredentialFieldProps): JSX.Element {
   const namespace = cluster?.namespace;
   const name = cluster?.name;
-  const read = usePoll(async () => api.storedCredential(purpose, refOf(namespace, name), target), pollIdle);
-  const [refused, setRefused] = useState(false);
+  const read = usePoll(async () => api.storedCredential(purpose, refOf(namespace, name)), pollIdle);
   const { data: stored, error: readError, put } = read;
   // The values being typed. None while the field only shows what is stored.
   const [values, setValues] = useState<Record<string, string> | undefined>(opened(startOpen));
@@ -195,7 +187,6 @@ function StoredCredentialField({
   }, [stored, readError, onRead]);
 
   const unfinished = firstUnfinished(keys, values);
-  const used = stored?.users?.length ?? 0;
   const complete = values !== undefined && unfinished === undefined;
 
   const run = async (step: () => Promise<StoredCredential>): Promise<void> => {
@@ -204,7 +195,6 @@ function StoredCredentialField({
     try {
       const now = await step();
       put(() => now);
-      setRefused(now.refused === true);
       // What was typed does not linger in the page once the server has it.
       setValues(undefined);
       setConfirming(false);
@@ -217,8 +207,7 @@ function StoredCredentialField({
 
   const save = (): void => {
     if (values !== undefined && complete) {
-      const change = { values, resourceVersion: openedOn };
-      void run(async () => api.storeCredential(purpose, change, refOf(namespace, name), target));
+      void run(async () => api.storeCredential(purpose, { values, resourceVersion: openedOn }, refOf(namespace, name)));
     }
   };
 
@@ -230,7 +219,7 @@ function StoredCredentialField({
 
   const remove = (): void => {
     void run(async () => {
-      await api.removeCredential(purpose, refOf(namespace, name), target);
+      await api.removeCredential(purpose, refOf(namespace, name));
       return { purpose, set: false, canChange: true };
     });
   };
@@ -255,9 +244,6 @@ function StoredCredentialField({
       {stored === undefined && !filled(readError) && <Skeleton rows={1} />}
       {stored !== undefined && <p className="muted">{setText(stored)}</p>}
       {stored?.set === true && status}
-      {stored?.set === true && used > 0 && <p className="muted">Used by {clustersText(used)}</p>}
-      {filled(stored?.failing?.join()) && <p className="muted">Snapshots failing: {stored?.failing?.join(", ")}</p>}
-      {refused && <p role="status">Saved. The store refused this key</p>}
       {values !== undefined && (
         <>
           {keys.map((k) => (
@@ -299,11 +285,7 @@ function StoredCredentialField({
       )}
       {values === undefined && confirming && (
         <>
-          <p>
-            {used > 0
-              ? `${clustersText(used)} ${used === 1 ? "uses" : "use"} it. Their snapshots stop and Velero keeps the old key.`
-              : "Delete this credential? What uses it stops working."}
-          </p>
+          <p>Delete this credential? What uses it stops working.</p>
           <div className="actions">
             <button type="button" onClick={() => setConfirming(false)}>
               Keep

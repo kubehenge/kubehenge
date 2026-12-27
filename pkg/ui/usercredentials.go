@@ -37,11 +37,8 @@ type credentialView struct {
 	SetAt *time.Time `json:"setAt,omitempty"`
 	// CanChange tells whether the user may store, replace or remove it.
 	CanChange bool `json:"canChange"`
-	// Users and Failing tell, of a backup target's key, what backs up to the target and which
-	// clusters' snapshots fail. Refused says the store did not take the key just stored.
-	Users   []string `json:"users,omitempty"`
-	Failing []string `json:"failing,omitempty"`
-	Refused bool     `json:"refused,omitempty"`
+	// Refused says the store did not take the target's key just stored.
+	Refused bool `json:"refused,omitempty"`
 }
 
 // credentialTarget is where one credential lives: a cluster's, or with no cluster, the one that
@@ -199,14 +196,7 @@ func (s *Server) showCredential(w http.ResponseWriter, r *http.Request, u user, 
 		s.credentialError(w, r, err)
 		return
 	}
-	view := viewOf(t, secret)
-	if t.target != "" {
-		if view.Users, view.Failing, err = s.targetUse(r.Context(), t.target); err != nil {
-			s.kubeError(w, r, err)
-			return
-		}
-	}
-	writeJSON(w, http.StatusOK, view)
+	writeJSON(w, http.StatusOK, viewOf(t, secret))
 }
 
 // credentialValues checks that a request gives every required value of the purpose, and nothing
@@ -277,6 +267,36 @@ func (s *Server) storeCredential(w http.ResponseWriter, r *http.Request, u user,
 		return
 	}
 	if !set {
+		secret = nil
+	}
+	if secret, err = putCredential(ctx, u, t, secret, data); err != nil {
+		s.credentialError(w, r, err)
+		return
+	}
+	if t.cluster != nil {
+		if err := noteCredentialStored(ctx, u.kube, t.cluster, t.key.Name); err != nil {
+			s.Log.WarnContext(ctx, "a credential stored again is still noted as removed", "credential", t.describe(), "error", err)
+		}
+		if t.purpose.Name == "backup" {
+			if err := useOwnKey(ctx, u.kube, t.cluster); err != nil {
+				s.kubeError(w, r, err)
+				return
+			}
+		}
+	}
+	s.Log.InfoContext(r.Context(), "stored credential", "user", u.ticket.Username, "credential", t.describe())
+	s.credentialChanged(r, u, t)
+	view := viewOf(t, secret)
+	if t.target != "" {
+		view.Refused = s.Appliance.TargetRefusesKey(ctx, t.target, string(data["accessKeyID"]), string(data["secretAccessKey"]))
+	}
+	writeJSON(w, http.StatusOK, view)
+}
+
+// putCredential writes a credential's Secret, secret being nil while none is stored.
+func putCredential(ctx context.Context, u user, t *credentialTarget, secret *corev1.Secret, data map[string][]byte) (*corev1.Secret, error) {
+	set := secret != nil
+	if !set {
 		secret = newCredential(t)
 	}
 	if secret.Labels == nil {
@@ -301,33 +321,13 @@ func (s *Server) storeCredential(w http.ResponseWriter, r *http.Request, u user,
 	secret.Annotations[provisioner.CredentialSetBy] = u.ticket.Username
 	secret.Annotations[provisioner.CredentialSetAt] = time.Now().UTC().Format(time.RFC3339)
 	secret.Data = data
+	var err error
 	if set {
 		err = u.kube.Update(ctx, secret)
 	} else {
 		err = u.kube.Create(ctx, secret)
 	}
-	if err != nil {
-		s.credentialError(w, r, err)
-		return
-	}
-	if t.cluster != nil {
-		if err := noteCredentialStored(ctx, u.kube, t.cluster, t.key.Name); err != nil {
-			s.Log.WarnContext(ctx, "a credential stored again is still noted as removed", "credential", t.describe(), "error", err)
-		}
-		if t.purpose.Name == "backup" {
-			if err := useOwnKey(ctx, u.kube, t.cluster); err != nil {
-				s.kubeError(w, r, err)
-				return
-			}
-		}
-	}
-	s.Log.InfoContext(r.Context(), "stored credential", "user", u.ticket.Username, "credential", t.describe())
-	s.credentialChanged(r, u, t)
-	view := viewOf(t, secret)
-	if t.target != "" {
-		view.Refused = s.Appliance.TargetRefusesKey(ctx, t.target, string(data["accessKeyID"]), string(data["secretAccessKey"]))
-	}
-	writeJSON(w, http.StatusOK, view)
+	return secret, err //nolint:wrapcheck // kubeError answers as the API server did
 }
 
 func (s *Server) removeCredential(w http.ResponseWriter, r *http.Request, u user, t *credentialTarget) {

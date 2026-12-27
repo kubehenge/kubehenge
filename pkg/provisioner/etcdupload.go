@@ -168,7 +168,7 @@ func (r *Reconciler) reconcileEtcdUpload(ctx context.Context, cluster *clusterv1
 		r.Remotes.forget(cluster)
 		return false, fmt.Errorf("applying Secret %s/%s: %w", metav1.NamespaceSystem, EtcdUploadSecret, err)
 	}
-	return false, nil
+	return false, r.noteTargetKey(ctx, cluster, b.SharedCredential, creds)
 }
 
 // removeEtcdUpload takes the servers' Secret out of a cluster that no longer uploads, once no server

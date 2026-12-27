@@ -1,7 +1,8 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
+import { api } from "./api";
 import { minimalSettings } from "./settings-fixture";
 import { BackupTargetsSection, IdentityProvidersSection } from "./SettingsLists";
 import type { ManagementSettings, SetupStatus } from "./types";
@@ -57,6 +58,35 @@ describe("backup targets section", () => {
     expect(screen.getByRole("button", { name: "Delete offsite" })).toHaveAttribute("aria-disabled", "true");
     await user.click(screen.getByRole("button", { name: "Edit offsite" }));
     expect(screen.getByLabelText("Name")).toHaveAttribute("readonly");
+  });
+
+  it("saves a saved target's new key at once and says when the store refuses it", async () => {
+    const user = userEvent.setup({ delay: null });
+    const store = vi
+      .spyOn(api, "storeCredential")
+      .mockResolvedValue({ purpose: "backup", set: true, canChange: true, refused: true });
+    const status = statusOf({ ...minimalSettings, backupTargets: [offsite] });
+    render(
+      <BackupTargetsSection
+        status={{ ...status, targetKeys: { offsite: { set: true, old: ["default/web"] } } }}
+        onStarted={none}
+      />,
+    );
+    expect(screen.getByText("Key set. Old key: default/web")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Edit offsite" }));
+    await user.click(screen.getByRole("button", { name: "Replace" }));
+    await user.type(screen.getByLabelText("Access key ID"), "id");
+    expect(screen.getByRole("button", { name: "Update target" })).toHaveAttribute("aria-disabled", "true");
+    await user.type(screen.getByLabelText("Secret access key"), "secret");
+    await user.click(screen.getByRole("button", { name: "Update target" }));
+    expect(store).toHaveBeenCalledWith(
+      "backup",
+      { values: { accessKeyID: "id", secretAccessKey: "secret" } },
+      undefined,
+      "offsite",
+    );
+    expect(await screen.findByText("Saved. The store refused the key for offsite")).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Apply" })).not.toBeInTheDocument();
   });
 
   it("shows why Apply is off while the management cluster cannot apply", async () => {

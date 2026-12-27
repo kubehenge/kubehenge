@@ -4,11 +4,12 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"strings"
+	"slices"
 	"testing"
 
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	"github.com/kubehenge/kubehenge/pkg/appliance"
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
 )
 
@@ -33,18 +34,22 @@ func TestOnlyAnAdministratorStoresATargetsKey(t *testing.T) {
 	if !ok || secret.Labels[provisioner.BackupTargetLabel] != "offsite" || string(secret.Data["accessKeyID"]) != "AKID" {
 		t.Errorf("stored %+v", secret)
 	}
-	got := admin.do("GET", "/api/backup-targets/offsite/key", "")
-	expect(t, got, http.StatusOK)
-	if strings.Contains(got.Body.String(), "secret\"") || !strings.Contains(got.Body.String(), `"set":true`) {
-		t.Errorf("view = %s", got.Body)
-	}
 	c := cluster("default", "one")
+	c.Annotations = map[string]string{provisioner.TargetKeyHandedAnnotation: "stale"}
 	setVariable(c, "backups", []byte(`{"enabled":true,"target":"offsite","sharedCredential":true}`))
 	if err := h.kube.Create(t.Context(), c); err != nil {
 		t.Fatal(err)
 	}
-	if got := admin.do("GET", "/api/backup-targets/offsite/key", "").Body.String(); !strings.Contains(got, `"users":["one"]`) {
-		t.Errorf("view with a user = %s", got)
+	states := h.server.targetKeyStates(t.Context())
+	if got := states["offsite"]; !got.Set || !slices.Equal(got.Old, []string{"default/one"}) {
+		t.Errorf("state after the key changed = %+v", got)
+	}
+	targets := []appliance.BackupTarget{{Name: "offsite"}}
+	if problem := (setupKeys{"offsite": nil}).check(targets); problem != "" {
+		t.Errorf("removing a key: %s", problem)
+	}
+	if (setupKeys{"elsewhere": nil}).check(targets) == "" || (setupKeys{"offsite": {"accessKeyID": "AKID"}}).check(targets) == "" {
+		t.Error("a key for no target, or half a key, passed")
 	}
 	expect(t, admin.do("PUT", "/api/clusters/default/one/credentials/backup", body), http.StatusOK)
 	if err := h.kube.Get(t.Context(), client.ObjectKeyFromObject(c), c); err != nil {

@@ -177,8 +177,26 @@ func TestIntegrationClusterAPIChecksTheClasses(t *testing.T) { //nolint:parallel
 		})
 	}
 
+	checkTargetKeyRecorded(ctx, t, c)
 	checkRulesOnChanges(ctx, t, c)
 	checkFIPSRules(ctx, t, c)
+}
+
+// checkTargetKeyRecorded has the API server take the controller's note of the key a cluster was handed.
+func checkTargetKeyRecorded(ctx context.Context, t *testing.T, c client.Client) {
+	t.Helper()
+	cluster := clusterOf("kubehenge-k3s", "handed", 2, roomy)
+	withAddons(cluster, map[string]string{backupsVariable: `{"enabled":true,"target":"store","sharedCredential":true}`})
+	if err := c.Create(ctx, cluster); err != nil {
+		t.Fatal(err)
+	}
+	r := &Reconciler{Client: c}
+	if err := r.noteTargetKey(ctx, cluster, true, map[string][]byte{credentialVersion: []byte("7")}); err != nil {
+		t.Errorf("recording the key handed to a cluster: %v", err)
+	}
+	if err := deleteCluster(ctx, c, cluster); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // checkFIPSRules has the API server take FIPS mode on RKE2 alone, as pkg/templates.FIPSDistribution

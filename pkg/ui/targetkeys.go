@@ -3,6 +3,7 @@ package ui
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"slices"
@@ -43,12 +44,6 @@ func (s *Server) targetKeyTarget(w http.ResponseWriter, r *http.Request, u user)
 	}
 }
 
-func (s *Server) targetKey(w http.ResponseWriter, r *http.Request, u user) {
-	if t := s.targetKeyTarget(w, r, u); t != nil {
-		s.showCredential(w, r, u, t)
-	}
-}
-
 func (s *Server) storeTargetKey(w http.ResponseWriter, r *http.Request, u user) {
 	if t := s.targetKeyTarget(w, r, u); t != nil {
 		s.storeCredential(w, r, u, t)
@@ -61,20 +56,47 @@ func (s *Server) removeTargetKey(w http.ResponseWriter, r *http.Request, u user)
 	}
 }
 
-// targetUse names the clusters that back up to the target, and those whose snapshots fail.
-func (s *Server) targetUse(ctx context.Context, target string) (users, failing []string, err error) {
-	clusters, err := s.clustersUsing(ctx, target)
-	if err != nil {
-		return nil, nil, err
+type targetKeyState struct {
+	Set bool `json:"set"`
+	// Old are the clusters that still hold an earlier key, Failing those whose snapshots fail.
+	Old     []string `json:"old,omitempty"`
+	Failing []string `json:"failing,omitempty"`
+}
+
+// targetKeyStates tells, for each saved backup target, whether it has a key and where that has not
+// arrived.
+func (s *Server) targetKeyStates(ctx context.Context) map[string]targetKeyState {
+	kube, saved := s.currentKube(), s.Appliance.SavedSettings()
+	if kube == nil || saved == nil {
+		return nil
 	}
-	for _, c := range clusters {
-		users = append(users, c.Name)
-		if have := meta.FindStatusCondition(c.Status.Conditions, provisioner.EtcdSnapshotCondition); have != nil &&
-			have.Status == metav1.ConditionFalse && have.Reason == "Failed" {
-			failing = append(failing, c.Name)
+	states := map[string]targetKeyState{}
+	for _, t := range saved.BackupTargets {
+		secret := &corev1.Secret{}
+		err := kube.Get(ctx, client.ObjectKey{Namespace: s.Namespace, Name: provisioner.TargetKeySecretName(t.Name)}, secret)
+		if apierrors.IsNotFound(err) {
+			states[t.Name] = targetKeyState{}
+			continue
 		}
+		clusters, cerr := s.clustersUsing(ctx, t.Name)
+		if err = errors.Join(err, cerr); err != nil {
+			s.Log.WarnContext(ctx, "the state of a backup target's key is unread", "target", t.Name, "error", err)
+			continue
+		}
+		state := targetKeyState{Set: true}
+		for _, c := range clusters {
+			name := c.Namespace + "/" + c.Name
+			if provisioner.HandedTargetKey(c, t.Name) && c.Annotations[provisioner.TargetKeyHandedAnnotation] != secret.ResourceVersion {
+				state.Old = append(state.Old, name)
+			}
+			if have := meta.FindStatusCondition(c.Status.Conditions, provisioner.EtcdSnapshotCondition); have != nil &&
+				have.Status == metav1.ConditionFalse && have.Reason == "Failed" {
+				state.Failing = append(state.Failing, name)
+			}
+		}
+		states[t.Name] = state
 	}
-	return users, failing, nil
+	return states
 }
 
 func (s *Server) clustersUsing(ctx context.Context, target string) ([]*clusterv1.Cluster, error) {
@@ -97,6 +119,57 @@ func (s *Server) clustersUsing(ctx context.Context, target string) ([]*clusterv1
 		}
 	}
 	return using, nil
+}
+
+// setupKeys are the keys a save of the settings stores, by target, nil removing one.
+type setupKeys map[string]map[string]string
+
+// check says what keeps the keys from being stored with the targets saved, or is "".
+func (k setupKeys) check(targets []appliance.BackupTarget) string {
+	purpose, _ := provisioner.CredentialPurposeNamed("backup")
+	for name, values := range k {
+		if !slices.ContainsFunc(targets, func(t appliance.BackupTarget) bool { return t.Name == name }) {
+			return "no such backup target: " + name
+		}
+		if values == nil {
+			continue
+		}
+		if _, problem := credentialValues(purpose, values); problem != "" {
+			return "key for " + name + ": " + problem
+		}
+	}
+	return ""
+}
+
+// storeSetupKeys stores what a save of the settings came with. A key that cannot be stored shows as
+// missing on its target.
+func (s *Server) storeSetupKeys(r *http.Request, u user, keys setupKeys) {
+	if u.kube = s.currentKube(); u.kube == nil {
+		return
+	}
+	ctx := r.Context()
+	purpose, _ := provisioner.CredentialPurposeNamed("backup")
+	for name, values := range keys {
+		t := &credentialTarget{purpose: purpose, target: name, key: client.ObjectKey{Namespace: s.Namespace, Name: provisioner.TargetKeySecretName(name)}}
+		secret, set, err := stored(ctx, u.kube, t)
+		switch {
+		case err != nil:
+		case values == nil && set:
+			err = u.kube.Delete(ctx, secret)
+		case values != nil:
+			data, _ := credentialValues(purpose, values)
+			if !set {
+				secret = nil
+			}
+			_, err = putCredential(ctx, u, t, secret, data)
+		}
+		if err != nil {
+			s.Log.WarnContext(ctx, "the key of a backup target was not saved", "target", name, "error", err)
+			continue
+		}
+		s.Log.InfoContext(ctx, "changed credential", "user", u.ticket.Username, "credential", t.describe())
+		s.targetKeyChanged(r, u, name)
+	}
 }
 
 // targetKeyChanged has every user of a target's key take the change.

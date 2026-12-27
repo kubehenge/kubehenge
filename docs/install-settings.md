@@ -65,7 +65,7 @@ The store must take server-side encryption with keys the client sends (SSE-C). E
 
 ### Keys
 
-Each target can hold one S3 access key, under **Target keys** below the targets once the management cluster runs. Make it in the store with the right to read, write, list and delete in the bucket or prefix. These take it unless they have a key of their own:
+Each target can hold one S3 access key. Once the management cluster runs, **Add backup target** and **Edit** take it under **Administration**, **Backups**, and each target says **Key set** or **No key**. A key saved on its own takes effect at once. Make it in the store with the right to read, write, list and delete in the bucket or prefix. These take it unless they have a key of their own:
 
 - the etcd snapshots Kubehenge takes of every cluster.
 - the management cluster's etcd backups.
@@ -73,7 +73,7 @@ Each target can hold one S3 access key, under **Target keys** below the targets 
 
 A cluster that takes the target's key holds it in Secrets its admins can read, so they reach every cluster's folder. To keep a cluster to its own folder, give it a key of its own, limited to `<prefix>/<namespace>.<cluster>/` ([clusters.md](clusters.md#change-settings)).
 
-A changed key reaches every place that takes it. A removed key is replaced by no other key: snapshots stop, and clusters keep the one they have.
+A changed key reaches every place that takes it. Until it has, the target names the clusters still on the old one, and those whose snapshots fail. A removed key is replaced by no other key: snapshots stop, and clusters keep the one they have.
 
 With kubectl or GitOps, the target's key is a Secret of type `kubehenge.dev/user-credential` in the interface's namespace, named `kubehenge-backup-target-<target>`. It holds `accessKeyID` and `secretAccessKey`. Label it `kubehenge.dev/user-credential: backup` and `kubehenge.dev/backup-target: <target>`. A cluster takes it with `backups.sharedCredential: true`, which needs the right to get that Secret. In the appliance's CLI: `kubehenge appliance target-key set <target> --from-file accessKeyID=FILE --from-file secretAccessKey=FILE`.
 
