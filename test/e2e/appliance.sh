@@ -5,8 +5,9 @@
 # sign-in, with the plugins it ships and its Helm routes' limits, and log out of a cluster in it,
 # snapshot the management cluster's etcd into an S3 store on the node and restore it from the
 # appliance, look after both from the appliance's shell, switch automatic upgrades of the management
-# cluster on and off, upgrade the appliance under the running management cluster through its own
-# updater and through install.sh, each rolling back a release whose interface does not start first,
+# cluster on and off, sign in with an API token, restart the service during an apply, start it over an
+# upgrade cut off in its swap, upgrade the appliance under the running management cluster through its
+# own updater and through install.sh, each rolling back a release whose interface does not start first,
 # and then see the management cluster follow on its own, remove the management cluster from the
 # interface, restore the appliance from a backup of its container and then remove it, and check that
 # Proxmox VE is left as it was. With KUBEHENGE_E2E_DEAD_HOST set (a second node joined, three
@@ -476,6 +477,15 @@ body_is ".namespace == \"clusters\" and .namespaces == ${expected_namespaces}" "
 
 expect 200 "the release pins, as the interface's own account reads them" request "${work}/admin.jar" "${ui}/api/release-pins"
 body_is '.pins == []' "the release pins are not an empty list after the setup"
+
+step "a Proxmox VE API token signs in to the interface and sees the management cluster"
+pvesh create "/access/users/${admin}/token/e2e" --privsep 0 --output-format json > "${work}/token.json"
+body=$(jq '{id: ."full-tokenid", secret: .value}' "${work}/token.json")
+expect 200 "signing in with an API token" request "${work}/token.jar" -H 'Content-Type: application/json' -d "${body}" "${ui}/api/session/token"
+expect 200 "the setup's status for the token's session" request "${work}/token.jar" "${ui}/api/setup"
+body_is '.allowed and .ready' "the token's session does not see the management cluster ready"
+expect 200 "the clusters for the token's session" request "${work}/token.jar" "${ui}/api/clusters"
+pvesh delete "/access/users/${admin}/token/e2e"
 
 step "an HA rule offered to a cluster creator without Sys.Audit on /, by its name and nodes alone"
 expect 200 "the HA rules for a user who may place no cluster" request "${work}/user.jar" "${ui}/api/proxmox/ha-rules"
@@ -995,6 +1005,61 @@ step "the appliance keeps the state's key again, which the restarts and upgrades
 body=$(jq -n --arg p "${passphrase}" '{required: false, passphrase: $p}')
 expect 200 "keeping the key again" put "${work}/admin.jar" "${admin_csrf}" "${ui}/api/setup/state-passphrase" "${body}"
 pct exec "${ctid}" -- test -s /var/lib/kubehenge/management/state.key || fail "the appliance keeps no state key again"
+
+step "a restart of the appliance's service during an apply stops it cleanly, and the next apply goes through"
+setup_status
+applied=$(jq -c --arg p "${passphrase}" '{passphrase: $p, settings: .settings}' "${work}/body")
+expect 202 "starting an apply" post "${work}/admin.jar" "${admin_csrf}" "${ui}/api/setup" "${applied}"
+# The container's own shell restarts the service, since an apply that changes nothing ends within seconds.
+# shellcheck disable=SC2016 # expanded by the container's shell
+pct exec "${ctid}" -- sh -c 'for i in $(seq 1500); do
+    for pid in $(pidof tofu); do
+        if grep -qzx apply "/proc/${pid}/cmdline" 2> /dev/null; then exec systemctl restart kubehenge.service; fi
+    done
+    sleep 0.2
+done
+exit 1' || fail "OpenTofu did not apply within 5 minutes, or the service did not restart during it"
+until_true 120 "the interface to answer after the restart" answers
+sign_in "${work}/admin.jar" "${admin}"
+admin_csrf=${csrf}
+setup_status
+job_was apply failed true
+body_is '.job.error | contains("the appliance'\''s service stopped")' "the apply does not say that the service stopped under it"
+expect 202 "the apply after the restart" post "${work}/admin.jar" "${admin_csrf}" "${ui}/api/setup" "${applied}"
+until_true 900 "the apply after the restart to end" job_ended
+job_was apply succeeded true
+
+step "an upgrade cut off in the middle of its swap is undone before the service starts"
+binary_before=$(pct exec "${ctid}" -- sha256sum /usr/local/bin/kubehenge)
+pct push "${ctid}" "${newer}" /root/e2e-cut-off.tar.gz
+# As a power cut leaves the swap: the old files aside, the new ones in place, the upgrade still
+# pending (pkg/appliance/update.go).
+# shellcheck disable=SC2016 # expanded by the container's shell
+pct exec "${ctid}" -- sh -ec 'systemctl stop kubehenge.service
+new=$(mktemp -d -p /var/tmp)
+tar -xzf /root/e2e-cut-off.tar.gz -C "${new}" ./bin/kubehenge ./share/kubehenge
+aside=/usr/local/share/.kubehenge-rollback
+mkdir -m 700 "${aside}"
+cp -p /usr/local/bin/kubehenge "${aside}/kubehenge"
+printf "{\"from\":\"%s\",\"to\":\"%s\"}" "$1" "$2" > "${aside}/pending.json"
+mv /usr/local/share/kubehenge "${aside}/share"
+mv "${new}/share/kubehenge" /usr/local/share/kubehenge
+install -m 755 "${new}/bin/kubehenge" /usr/local/bin/kubehenge
+rm -rf "${new}" /root/e2e-cut-off.tar.gz
+# The start that undoes the swap fails once, and systemd starts the service again.
+systemctl start kubehenge.service || true' sh "${first_version}" "${newer_version}"
+until_true 120 "the interface to answer after the cut off upgrade" answers
+runs "${first_version}"
+binary_after=$(pct exec "${ctid}" -- sha256sum /usr/local/bin/kubehenge)
+[ "${binary_after}" = "${binary_before}" ] || fail "the start after the cut off upgrade did not put the old binary back"
+pct exec "${ctid}" -- test ! -e /usr/local/share/.kubehenge-rollback || fail "the undone upgrade left its files aside"
+sign_in "${work}/admin.jar" "${admin}"
+admin_csrf=${csrf}
+expect 200 "the upgrades after the cut off one" request "${work}/admin.jar" "${ui}/api/appliance/upgrades"
+# shellcheck disable=SC2016 # jq's variables, not the shell's.
+body_has "the interface does not say the cut off upgrade was rolled back" --arg old "${first_version}" --arg new "${newer_version}" \
+    '.version == $old and .status.state == "failed" and .status.rolledBack and
+     (.status.error | contains("the appliance stopped during the upgrade to \($new)"))'
 
 step "the appliance's updater: a release that does not start rolled back, then one that does"
 # The appliance trusts the S3 store's CA and reads the test's index; the restart applies both.
