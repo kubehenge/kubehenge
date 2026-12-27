@@ -63,6 +63,16 @@ pve_get() { pve "${pve_url}/api2/json/$1"; }
 json_list() { printf '%s' "$1" | jq -R 'split(",")'; }
 workload() { KUBECONFIG="${work}/nodes" kubectl --request-timeout=20s "$@"; }
 
+controller=$(controller_token)
+# members_are_both: whether /cluster/config/nodes, read with the controller's token as the controller
+# reads it, names the two nodes. It tells a node that is down from one that was removed.
+members_are_both() {
+    # shellcheck disable=SC2086 # curl_ca is empty or one option and its argument.
+    answer=$(curl -sS --fail ${curl_ca} -H "Authorization: PVEAPIToken=${controller}" "${pve_url}/api2/json/cluster/config/nodes") || return 1
+    seen=$(printf '%s' "${answer}" | jq -r '[.data[].node] | sort | join(",")')
+    [ "${seen}" = "$(printf '%s\n%s\n' "${first}" "${second}" | sort | paste -sd, -)" ]
+}
+
 # vms_on: the nodes the cluster's VMs run on, the volume owner aside, sorted and without repeats.
 vms_on() {
     pve_get "cluster/resources?type=vm" |
@@ -211,6 +221,10 @@ zone_is() {
 control_plane_mib=4096
 join_mib=$((control_plane_mib + control_plane_mib / 10))
 
+step "the Proxmox VE cluster's members, as the controller's token reads them"
+# shellcheck disable=SC2310 # its failure is the message.
+members_are_both || fail "/cluster/config/nodes names ${seen:-nothing}, not ${first} and ${second}"
+
 step "a k3s cluster kept to ${second}, cloned there from ${KUBEHENGE_E2E_SHARED_STORAGE}"
 kubectl create namespace "${ns}"
 addresses=$(json_list "${KUBEHENGE_E2E_ADDRESSES}")
@@ -317,6 +331,8 @@ pve_url=${KUBEHENGE_PROXMOX_URL}
 step "with ${second} down, the cluster let onto every node keeps to ${first} and grows there"
 sh -c "${KUBEHENGE_E2E_DOWN}"
 until_true 300 "${second} left out of the cluster's placement" online_are "${first}"
+# shellcheck disable=SC2310 # as above.
+members_are_both || fail "with ${second} down, /cluster/config/nodes names ${seen:-nothing}, not ${first} and ${second}"
 allow null
 kubectl -n "${ns}" patch cluster/nodes --type=json -p '[{"op": "replace", "path": "/spec/topology/workers/machineDeployments/0/replicas", "value": 2}]'
 until_true 2400 "every machine, the new worker too, on ${first}" all_on "${first}"

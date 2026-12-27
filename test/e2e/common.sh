@@ -169,6 +169,11 @@ webhook_retried() {
     done
 }
 
+# controller_token: the controller's own Proxmox VE API token, as the management cluster holds it.
+controller_token() {
+    kubectl -n kubehenge-system get secret kubehenge-proxmox -o jsonpath='{.data.token}' | base64 -d
+}
+
 # release_mirror_variable: the releaseMirror variable of an RKE2 or k3s Cluster's manifest, as lines
 # under its variables, when the run serves the releases as a cluster's own mirror
 # (KUBEHENGE_E2E_RELEASE_MIRROR, from test/e2e/ci/run.sh). Nothing otherwise.

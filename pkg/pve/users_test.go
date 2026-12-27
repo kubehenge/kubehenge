@@ -57,14 +57,12 @@ func (f *fakeUsersAPI) accounts(t *testing.T) *Accounts {
 		}
 		user := strings.TrimPrefix(path, "/access/users/")
 		index, isIndex := strings.CutSuffix(user, "/token")
-		root := strings.Contains(r.Header.Get("Cookie"), "root@pam")
+		if f.refused(w, r, user) {
+			return
+		}
 		switch {
-		case r.Method == http.MethodGet && isIndex && !root && (!f.users[index] || f.refuseUsers):
-			http.Error(w, "Permission check failed", http.StatusForbidden)
 		case r.Method == http.MethodGet && isIndex && f.users[index]:
 			reply(w, []any{})
-		case r.Method == http.MethodGet && f.refuseUsers && f.users[user]:
-			http.Error(w, "Permission check failed", http.StatusForbidden)
 		case (r.Method == http.MethodDelete || r.Method == http.MethodGet) && strings.HasPrefix(path, "/access/users/"):
 			user = cmp.Or(index, user)
 			if !f.users[user] {
@@ -103,6 +101,21 @@ func (f *fakeUsersAPI) accounts(t *testing.T) *Accounts {
 	srv := httptest.NewTLSServer(mux)
 	t.Cleanup(srv.Close)
 	return newAccountsFor(t, srv)
+}
+
+// refused answers the reads Proxmox VE refuses the caller: the tokens of a user that is not there,
+// but for root, and any read of a user without the right.
+func (f *fakeUsersAPI) refused(w http.ResponseWriter, r *http.Request, user string) bool {
+	if r.Method != http.MethodGet {
+		return false
+	}
+	index, isIndex := strings.CutSuffix(user, "/token")
+	root := strings.Contains(r.Header.Get("Cookie"), "root@pam")
+	if isIndex && !root && (!f.users[index] || f.refuseUsers) || f.refuseUsers && f.users[user] {
+		http.Error(w, "Permission check failed", http.StatusForbidden)
+		return true
+	}
+	return false
 }
 
 // listOrAccept answers the calls that only list or are accepted as they are: a token deleting
