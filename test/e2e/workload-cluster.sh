@@ -748,7 +748,7 @@ if [ -n "${KUBEHENGE_E2E_UNSEEN_BRIDGE:-}" ]; then
         fail "a cluster on bridge ${unseen}, which the controller's token may not see, is accepted"
     fi
     case ${refusal} in
-        *"Unsupported value: \"${unseen}\""*"\"${KUBEHENGE_E2E_BRIDGE}\""*) ;;
+        *"value.bridge: Unsupported value: "*"${unseen}"*"supported values: \"${KUBEHENGE_E2E_BRIDGE}\""*) ;;
         *) fail "the refusal of bridge ${unseen} does not name it and ${KUBEHENGE_E2E_BRIDGE}: ${refusal}" ;;
     esac
     remove_unseen_bridge
