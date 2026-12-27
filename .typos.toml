@@ -34,7 +34,7 @@ extend-ignore-re = [
   "authorization_(code|servers|response_iss_parameter_supported)",
   "oauth-authorization-server",
   "/oauth/authorize",
-  "\\[?\"authorization\"(:|\\]|,)",
+  "\\[?\"authorization\"(:|\\]|,|\\})",
   "credentialsAuthKey += \"authorization\"",
   # The same header in the pattern that redacts it.
   "\\(authorization\"\\?",
