@@ -5,9 +5,13 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/kubehenge/kubehenge/pkg/mcpbridge"
 )
 
 func TestMCPRemoveEndsTheNamedAssistant(t *testing.T) {
@@ -58,5 +62,62 @@ func TestMCPRemoveSaysWhyNoAssistantIsListed(t *testing.T) {
 	err := cmd.ExecuteContext(loggedIn(t, srv.URL, "dev@pve!ci=secret"))
 	if err == nil || !strings.Contains(err.Error(), "The grants cannot be read") {
 		t.Fatal(err)
+	}
+}
+
+func TestMCPRemoveDeletesThisComputersSignIn(t *testing.T) {
+	t.Parallel()
+	var listed []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodDelete {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		listed = append(listed, r.URL.RawQuery)
+		_, _ = io.WriteString(w, `{"grants":[{"id":"g1","name":"here","clientId":"khc_here"},
+			{"id":"g2","name":"there","clientId":"khc_there"}]}`)
+	}))
+	t.Cleanup(srv.Close)
+	ctx := loggedIn(t, srv.URL, "dev@pve!ci=secret")
+	login, err := mcpbridge.Path(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := filepath.Join(filepath.Dir(login), "assistants.json")
+	if err := os.WriteFile(store, []byte(`{"https://a x":{"clientId":"khc_here"}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	remove := func(name string) string {
+		var out bytes.Buffer
+		cmd := newMCPRemoveCommand()
+		cmd.SetOut(&out)
+		cmd.SetErr(&out)
+		cmd.SetArgs([]string{name})
+		if err := cmd.ExecuteContext(ctx); err != nil {
+			t.Fatal(err)
+		}
+		return out.String()
+	}
+	const deleted = "Its sign-in on this computer is deleted."
+	if out := remove("there"); strings.Contains(out, deleted) {
+		t.Fatal(out)
+	}
+	if _, err := os.Stat(store); err != nil {
+		t.Fatal(err)
+	}
+	if out := remove("here"); !strings.Contains(out, deleted) {
+		t.Fatal(out)
+	}
+	if _, err := os.Stat(store); !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(store, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if out := remove("here"); !strings.Contains(out, "Warning: delete "+store) {
+		t.Fatal(out)
+	}
+	if !slices.Equal(listed, []string{"keepNotice", "keepNotice", "keepNotice"}) {
+		t.Fatal(listed)
 	}
 }

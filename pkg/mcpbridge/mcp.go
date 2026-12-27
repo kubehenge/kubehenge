@@ -14,7 +14,6 @@ import (
 	"net/http"
 	"net/http/httptrace"
 	"net/url"
-	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -209,7 +208,7 @@ func newMCPBridge(ctx context.Context, l *Login, fingerprint, client string) (*m
 	h.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	b := &mcpBridge{
 		endpoint: u.String() + mcpPath, base: u.String(), client: client, fingerprint: fingerprint,
-		store: filepath.Join(filepath.Dir(loginFile), "assistants.json"), life: ctx,
+		store: connectionsFile(loginFile), life: ctx,
 		http: h, limit: MaxAnswer, inFlight: map[any]context.CancelFunc{},
 	}
 	kept, err := b.load()

@@ -191,6 +191,8 @@ type grantView struct {
 	assist.Grant
 
 	Mine bool `json:"mine"`
+	// ClientID is a sign-in's OAuth client id, by which its computer knows it.
+	ClientID string `json:"clientId,omitempty"`
 	// SignedOut is a sign-in whose tokens ended, which the same client signs in to again.
 	SignedOut bool `json:"signedOut,omitempty"`
 }
@@ -200,6 +202,9 @@ func (s *Server) shown(g *assist.Grant, u user) grantView {
 	v := grantView{Grant: *g, Mine: g.Person == person(u)}
 	v.SignedOut = signedOut(g)
 	v.Tokens = nil
+	if g.Made == assist.ByOAuth {
+		v.ClientID = g.Client
+	}
 	if s.oauth != nil && g.Made == assist.ByOAuth {
 		if name := s.oauth.ClientName(g.Client); name != "" {
 			v.Client = name
@@ -248,26 +253,28 @@ func (s *Server) listAssistants(w http.ResponseWriter, r *http.Request, u user) 
 	if s.grants != nil {
 		v.ForbidAllowed = errors.Is(s.noAllowed(ctx), errAllowedForbidden)
 		v.OldNodes = s.Accounts.OldAccessControl(ctx, u.ticket)
-		s.readAssistants(ctx, u, &v)
+		if s.readAssistants(ctx, u, &v) && !r.URL.Query().Has("keepNotice") {
+			restored, err := s.grants.SeeRestored(ctx, person(u))
+			v.Restored = restored && s.stands(ctx, err)
+		}
 	}
 	writeJSON(w, http.StatusOK, v)
 }
 
-// readAssistants adds what the grants hold, and nothing while they cannot be read.
-func (s *Server) readAssistants(ctx context.Context, u user, v *assistantsView) {
+// readAssistants adds what the grants hold, and tells false, adding nothing, while they cannot be read.
+func (s *Server) readAssistants(ctx context.Context, u user, v *assistantsView) bool {
 	grants, err := s.grants.Grants(ctx)
 	if err != nil {
-		return
+		return false
 	}
 	// The grants were just read, so these cannot fail to.
 	v.Lost, _ = s.grants.Lost(ctx)
-	restored, err := s.grants.SeeRestored(ctx, person(u))
-	v.Restored = restored && s.stands(ctx, err)
 	for i := range grants {
 		if g := s.shown(&grants[i], u); g.Mine || v.Administrator {
 			v.Grants = append(v.Grants, g)
 		}
 	}
+	return true
 }
 
 // sweepTokens deletes the user's Proxmox VE tokens of ours that no grant holds.

@@ -25,7 +25,8 @@ func newMCPRemoveCommand() *cobra.Command {
 		Use:   "remove NAME",
 		Short: "Remove an assistant",
 		Long: `Remove an assistant, as Remove on the Assistants page does: it cannot connect any more. NAME is
-its name or id there. It takes the sign-in of kubehenge login.`,
+its name or id there. It takes the sign-in of kubehenge login. Run on the assistant's own
+computer, it deletes the sign-in kept there too.`,
 		Example: `  kubehenge mcp remove "Claude Code on laptop"`,
 		Args:    argsSay(cobra.ExactArgs(1), "give the assistant's name or id"),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -38,16 +39,22 @@ its name or id there. It takes the sign-in of kubehenge login.`,
 	}
 }
 
+type listedGrant struct {
+	assist.Grant
+
+	ClientID string `json:"clientId"`
+}
+
 func removeAssistant(cmd *cobra.Command, c *interfaceClient, name string) error {
 	var list struct {
-		Grants []assist.Grant `json:"grants"`
-		Key    bool           `json:"key"`
-		Why    string         `json:"why"`
+		Grants []listedGrant `json:"grants"`
+		Key    bool          `json:"key"`
+		Why    string        `json:"why"`
 	}
-	if _, err := c.call(cmd.Context(), http.MethodGet, "/api/assistants", nil, &list); err != nil {
+	if _, err := c.call(cmd.Context(), http.MethodGet, "/api/assistants?keepNotice", nil, &list); err != nil {
 		return err
 	}
-	var found []*assist.Grant
+	var found []*listedGrant
 	all := make([]string, 0, len(list.Grants))
 	for i := range list.Grants {
 		g := &list.Grants[i]
@@ -75,5 +82,19 @@ func removeAssistant(cmd *cobra.Command, c *interfaceClient, name string) error 
 	}) {
 		said += " A kubeconfig it fetched keeps working."
 	}
-	return say(cmd, said)
+	if err := say(cmd, said); err != nil || g.ClientID == "" {
+		return err
+	}
+	return forgetSignIn(cmd, g.ClientID)
+}
+
+func forgetSignIn(cmd *cobra.Command, clientID string) error {
+	path, held, err := mcpbridge.ForgetSignIn(cmd.Context(), clientID)
+	switch {
+	case err != nil:
+		cmd.PrintErrf("Warning: delete %s yourself, its sign-in may still be there: %v\n", path, err)
+	case held:
+		return say(cmd, "Its sign-in on this computer is deleted.")
+	}
+	return nil
 }

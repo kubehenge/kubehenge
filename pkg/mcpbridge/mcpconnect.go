@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"net"
 	"net/http"
 	"net/url"
@@ -191,11 +192,11 @@ func (b *mcpBridge) update(ctx context.Context, change func(*mcpConnection) erro
 	if err := os.MkdirAll(filepath.Dir(b.store), DirMode); err != nil {
 		return fmt.Errorf("keeping the connection: %w", err)
 	}
-	lock := flock.New(b.store + ".lock")
-	if _, err := lock.TryLockContext(ctx, lockPause); err != nil {
-		return fmt.Errorf("locking the connections: %w", err)
+	unlock, err := b.lock(ctx)
+	if err != nil {
+		return err
 	}
-	defer func() { _ = lock.Unlock() }()
+	defer unlock()
 	all, err := b.loadAll()
 	if err != nil {
 		return err
@@ -205,6 +206,58 @@ func (b *mcpBridge) update(ctx context.Context, change func(*mcpConnection) erro
 		return err
 	}
 	all[b.entry()] = c
+	return b.keep(all)
+}
+
+// ForgetSignIn deletes what this computer keeps of the sign-in of the OAuth client, and tells
+// whether it held one. The string is the file it is kept in.
+func ForgetSignIn(ctx context.Context, clientID string) (string, bool, error) {
+	loginFile, err := Path(ctx)
+	if err != nil {
+		return "", false, err
+	}
+	b := &mcpBridge{store: connectionsFile(loginFile)}
+	ofClient := func(_ string, c mcpConnection) bool { return c.ClientID == clientID }
+	all, err := b.loadAll()
+	if err != nil {
+		return b.store, false, err
+	}
+	kept := len(all)
+	maps.DeleteFunc(all, ofClient)
+	if len(all) == kept {
+		return b.store, false, nil
+	}
+	unlock, err := b.lock(ctx)
+	if err != nil {
+		return b.store, true, err
+	}
+	defer unlock()
+	if all, err = b.loadAll(); err != nil {
+		return b.store, true, err
+	}
+	maps.DeleteFunc(all, ofClient)
+	if len(all) > 0 {
+		return b.store, true, b.keep(all)
+	}
+	if err = WhileHeld(func() error { return os.Remove(b.store) }); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return b.store, true, fmt.Errorf("deleting the connections: %w", err)
+	}
+	return b.store, true, nil
+}
+
+func connectionsFile(loginFile string) string {
+	return filepath.Join(filepath.Dir(loginFile), "assistants.json")
+}
+
+func (b *mcpBridge) lock(ctx context.Context) (func(), error) {
+	lock := flock.New(b.store + ".lock")
+	if _, err := lock.TryLockContext(ctx, lockPause); err != nil {
+		return nil, fmt.Errorf("locking the connections: %w", err)
+	}
+	return func() { _ = lock.Unlock() }, nil
+}
+
+func (b *mcpBridge) keep(all map[string]mcpConnection) error {
 	raw, err := json.Marshal(all)
 	if err != nil {
 		return fmt.Errorf("keeping the connection: %w", err)

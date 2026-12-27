@@ -2585,7 +2585,7 @@ function ProxyPassword({ form, set }: FieldsProps): JSX.Element {
   return (
     <Field
       label="Proxy password"
-      info="Clusters that use this proxy get this password. With outside sign-in or an audit webhook on kubeadm or Talos, anyone who can view system pods can read it."
+      info="Clusters using this proxy get it. With outside sign-in or an audit webhook on kubeadm or Talos, system pod viewers can read it."
     >
       {(id) => (
         <div className="secret-state">

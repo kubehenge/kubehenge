@@ -79,6 +79,30 @@ func tokenNames(h *harness) []string {
 	return names
 }
 
+func TestAListingThatKeepsTheNoticeLeavesItForThePerson(t *testing.T) {
+	t.Parallel()
+	h, b := assisting(t)
+	a := h.server.Appliance
+	connectKey(h, b)
+	file := filepath.Join(a.Dir, "assistants.sealed")
+	older, err := os.ReadFile(file) //nolint:gosec // a path of the test's own
+	if err != nil {
+		t.Fatal(err)
+	}
+	connectKey(h, b)
+	if err := os.WriteFile(file, older, 0o600); err != nil { //nolint:gosec // G703: a path of the test's own
+		t.Fatal(err)
+	}
+	h.restart(a)
+	b = h.browser()
+	b.signIn("admin@pve")
+	rec := b.do("GET", "/api/assistants?keepNotice", "")
+	expect(t, rec, http.StatusOK)
+	if !listed(t, b).Restored || listed(t, b).Restored {
+		t.Fatal("the notice is not the person's to see once")
+	}
+}
+
 func TestConnectingAndEndingAnAssistant(t *testing.T) {
 	t.Parallel()
 	h, b := assisting(t)
