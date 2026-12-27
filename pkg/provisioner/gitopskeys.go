@@ -476,7 +476,7 @@ func dialHostKey(ctx context.Context, address string, algorithms []string) ([]by
 		}
 	}
 	var line []byte
-	_, _, _, err = ssh.NewClientConn(conn, address, &ssh.ClientConfig{
+	session, _, _, err := ssh.NewClientConn(conn, address, &ssh.ClientConfig{
 		User:              "git",
 		HostKeyAlgorithms: algorithms,
 		HostKeyCallback: func(_ string, _ net.Addr, key ssh.PublicKey) error {
@@ -484,6 +484,9 @@ func dialHostKey(ctx context.Context, address string, algorithms []string) ([]by
 			return errHostKeyRead
 		},
 	})
+	if err == nil {
+		_ = session.Close()
+	}
 	if errors.Is(err, errHostKeyRead) {
 		return line, nil
 	}
@@ -595,12 +598,12 @@ func TrustHostKey(ctx context.Context, c client.Client, namespace, cluster strin
 		return fmt.Errorf("reading the cluster's GitOps keys: %w", err)
 	}
 	offered, held := HostKeyFingerprints(s.Data[newKnownHostsKey]), HostKeyFingerprints(s.Data[knownHostsKey])
-	names := func(shown, print string) bool { return print == shown || strings.HasSuffix(print, " "+shown) }
+	names := func(shown, key string) bool { return key == shown || strings.HasSuffix(key, " "+shown) }
 	gone := slices.ContainsFunc(shown, func(f string) bool {
-		return !slices.ContainsFunc(offered, func(print string) bool { return names(f, print) })
+		return !slices.ContainsFunc(offered, func(key string) bool { return names(f, key) })
 	})
-	unseen := slices.ContainsFunc(offered, func(print string) bool {
-		return !slices.Contains(held, print) && !slices.ContainsFunc(shown, func(f string) bool { return names(f, print) })
+	unseen := slices.ContainsFunc(offered, func(key string) bool {
+		return !slices.Contains(held, key) && !slices.ContainsFunc(shown, func(f string) bool { return names(f, key) })
 	})
 	if len(offered) == 0 || gone || unseen {
 		return ErrHostKeyOffer

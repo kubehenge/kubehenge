@@ -75,10 +75,12 @@ waiting, and the new key stays pending.`,
 
 // hostKeyAnswer is what the interface says of a cluster's repository host.
 type hostKeyAnswer struct {
-	GitOps struct {
-		HostKeys    []string `json:"hostKeys"`
-		NewHostKeys []string `json:"newHostKeys"`
-	} `json:"gitops"`
+	GitOps hostKeys `json:"gitops"`
+}
+
+type hostKeys struct {
+	HostKeys    []string `json:"hostKeys"`
+	NewHostKeys []string `json:"newHostKeys"`
 }
 
 func (o *clusterOptions) trustHostKeyCommand() *cobra.Command {
