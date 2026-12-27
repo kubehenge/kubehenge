@@ -265,6 +265,8 @@ cleanup() {
     [ -z "${health_pid}" ] || kill "${health_pid}" 2> /dev/null || true
     # shellcheck disable=SC2310 # each removal is tried, whatever happened to those before it
     remove_ha_rule || true
+    # shellcheck disable=SC2310 # as above.
+    remove_overcommit || true
     # shellcheck disable=SC2310 # best effort: a failed restore must not hide the run's own status.
     [ -z "${datacenter_before:-}" ] || datacenter_firewall "${datacenter_before}" 2> /dev/null || true
     [ "${status}" -eq 0 ] || seaweedfs_errors "${work}"
@@ -289,6 +291,15 @@ pve_post() {
     pve -X POST "$@" "${KUBEHENGE_PROXMOX_URL}/api2/json/${api_path}" > /dev/null
 }
 pve_delete() { pve -X DELETE "${KUBEHENGE_PROXMOX_URL}/api2/json/$1" > /dev/null; }
+# vm_protection <0|1>: sets the protection flag of the VM ${vmid} on ${node}, as its owner would in
+# Proxmox VE.
+vm_protection() { pve -X PUT -d "protection=$1" "${KUBEHENGE_PROXMOX_URL}/api2/json/nodes/${node}/qemu/${vmid}/config" > /dev/null; }
+# remove_overcommit: removes the stopped guest that gives the node's memory out a second time.
+remove_overcommit() {
+    [ -n "${overcommit_vmid:-}" ] || return 0
+    pve_delete "nodes/${overcommit_node}/qemu/${overcommit_vmid}?purge=1"
+    overcommit_vmid=''
+}
 # datacenter_firewall <0|1>: switches Proxmox VE's datacenter firewall, keeping in datacenter_before
 # the state before the first switch, which cleanup puts back.
 datacenter_before=
@@ -4191,6 +4202,23 @@ if [ "${replaces_machines}" = true ]; then
             -p "[{\"op\":\"replace\",\"path\":\"/spec/topology/workers/machineDeployments/0/replicas\",\"value\":$1}]"
         workers_ready "$1"
     }
+    # The cluster's placement sets schedulerHints.memoryAdjustment to 0, so a guest that is stopped
+    # holds no memory back, however much it is configured with.
+    overcommit_node=$(pve_get nodes | jq -r '[.data[] | select(.status == "online") | .node][0]')
+    node_mib=$(pve_get nodes | jq -r --arg n "${overcommit_node}" '.data[] | select(.node == $n) | .maxmem / 1048576 | floor')
+    overcommit_vmid=$(pve_get cluster/nextid | jq -r .data)
+    pve_post "nodes/${overcommit_node}/qemu" --data-urlencode "vmid=${overcommit_vmid}" --data-urlencode name=e2e-overcommit \
+        --data-urlencode "memory=$((node_mib + 1024))"
+    overcommit_listed() { pve_get "nodes/${overcommit_node}/qemu/${overcommit_vmid}/status/current" > /dev/null 2>&1; }
+    until_true 120 "guest ${overcommit_vmid}" overcommit_listed
+    second_worker_placed() {
+        # shellcheck disable=SC2310 # polled; a failed read is a no.
+        seen=$(kubectl -n "${ns}" get proxmoxmachines -l "cluster.x-k8s.io/cluster-name=${name},cluster.x-k8s.io/deployment-name" -o json |
+            jq -c '[.items[] | {name: .metadata.name, node: .status.proxmoxNode, why: [.status.conditions[]? | select(.status != "True") | .message]}]') || return 1
+        printf '%s' "${seen}" | jq -e '[.[] | select(.node)] | length == 2' > /dev/null
+    }
+    placed="a second worker's VM, with a node's memory given out more than once (memoryAdjustment is 0)"
+
     if [ -n "${creator_config:-}" ]; then
         # The interface as the appliance runs it, on the interface's own account, and the CLI acting
         # through it as the test's Proxmox VE API token: every machine action of a cluster's
@@ -4215,6 +4243,8 @@ if [ "${replaces_machines}" = true ]; then
         step "scale workers to 2 with kubehenge cluster scale"
         restart_baseline
         kh scale "${name}" --workers md-0=2 > /dev/null
+        until_true 600 "${placed}" second_worker_placed
+        remove_overcommit
         workers_ready 2
         machine=$(kubectl -n "${ns}" get machines -l cluster.x-k8s.io/deployment-name -o jsonpath='{.items[0].metadata.name}')
         worker_node=$(kubectl -n "${ns}" get machine "${machine}" -o jsonpath='{.status.nodeRef.name}')
@@ -4290,7 +4320,11 @@ if [ "${replaces_machines}" = true ]; then
         done
         vm_cpuunits set
         restart_baseline
-        workers 2
+        webhook_retried kubectl -n "${ns}" patch "cluster/${name}" --type=json \
+            -p '[{"op":"replace","path":"/spec/topology/workers/machineDeployments/0/replicas","value":2}]'
+        until_true 600 "${placed}" second_worker_placed
+        remove_overcommit
+        workers_ready 2
         step "scale workers back to 1"
         workers 1
     fi
@@ -4315,20 +4349,29 @@ if [ "${replaces_machines}" = true ]; then
         talos_last=$(talos_annotation talos-upgraded)
     fi
     old_servers=$(kubectl -n "${ns}" get machines -l cluster.x-k8s.io/control-plane -o jsonpath='{.items[*].metadata.name}')
-    # The old worker's pod may not be evicted, so only the drain timeout lets the upgrade remove it.
+    # The old nodes' pods may not be evicted, so only the drain timeout lets the upgrade remove them.
     old_worker=$(kubectl -n "${ns}" get machines -l cluster.x-k8s.io/deployment-name -o jsonpath='{.items[0].metadata.name}')
     drain_path=/spec/topology/workers/machineDeployments/0/deletion
     webhook_retried kubectl -n "${ns}" patch "cluster/${name}" --type=json \
         -p "[{\"op\":\"add\",\"path\":\"${drain_path}\",\"value\":{\"nodeDrainTimeoutSeconds\":60}}]"
     drain_bounded() {
-        seen=$(kubectl -n "${ns}" get machine "${old_worker}" -o jsonpath='{.spec.deletion.nodeDrainTimeoutSeconds}') || return 1
+        seen=$(kubectl -n "${ns}" get machine "$1" -o jsonpath='{.spec.deletion.nodeDrainTimeoutSeconds}') || return 1
         [ "${seen}" = 60 ]
     }
-    until_true 120 "${old_worker} given a drain timeout of 60 s" drain_bounded
+    until_true 120 "${old_worker} given a drain timeout of 60 s" drain_bounded "${old_worker}"
+    # The only control plane's drain is held the same way.
+    server_drain_path=/spec/topology/controlPlane/deletion
+    webhook_retried kubectl -n "${ns}" patch "cluster/${name}" --type=json \
+        -p "[{\"op\":\"add\",\"path\":\"${server_drain_path}\",\"value\":{\"nodeDrainTimeoutSeconds\":60}}]"
+    until_true 120 "${old_servers} given a drain timeout of 60 s" drain_bounded "${old_servers}"
     new_namespace wl e2e-drain
     agnhost_deployment e2e-drain held pause
-    wl -n e2e-drain create poddisruptionbudget held --selector=app=held --min-available=1
+    # One pod on each node, the control plane too, and neither may be evicted.
+    wl -n e2e-drain patch deployment held -p '{"spec":{"replicas":2,"strategy":{"rollingUpdate":{"maxSurge":0,"maxUnavailable":1}},"template":{"spec":{
+        "tolerations":[{"key":"node-role.kubernetes.io/control-plane","operator":"Exists"}],
+        "affinity":{"podAntiAffinity":{"requiredDuringSchedulingIgnoredDuringExecution":[{"labelSelector":{"matchLabels":{"app":"held"}},"topologyKey":"kubernetes.io/hostname"}]}}}}}}'
     wl -n e2e-drain rollout status deployment/held --timeout=5m
+    wl -n e2e-drain create poddisruptionbudget held --selector=app=held --min-available=2
     # The cluster has one control plane, so kubectl hears from the admission webhook what the
     # interface's plan says before the same change.
     webhook_retried kubectl -n "${ns}" patch "cluster/${name}" --type=merge -p "{\"spec\":{\"topology\":{\"version\":\"${upgrade}\"}}}" 2> "${work}/upgrade-warnings"
@@ -4393,18 +4436,32 @@ if [ "${replaces_machines}" = true ]; then
         *) ;;
     esac
     drain_held() {
-        seen=$(kubectl -n "${ns}" get machine "${old_worker}" -o json |
+        seen=$(kubectl -n "${ns}" get machine "$1" -o json |
             jq -r '.status.conditions[]? | select(.type == "Deleting") | .message') || return 1
         printf '%s' "${seen}" | grep -q 'e2e-drain/held-.*disruption budget'
     }
-    until_true 2400 "the drain of ${old_worker} held by the pod disruption budget" drain_held
+    until_true 2400 "the drain of control plane ${old_servers} held by the pod disruption budget" drain_held "${old_servers}"
+    until_true 600 "control plane ${old_servers} removed once its drain timeout passed" absent kubectl -n "${ns}" get machine "${old_servers}"
+    until_true 2400 "the drain of ${old_worker} held by the pod disruption budget" drain_held "${old_worker}"
     until_true 600 "${old_worker} removed once its drain timeout passed" absent kubectl -n "${ns}" get machine "${old_worker}"
     kubelet=${upgrade%%+*}
     until_true 3600 "every node on ${kubelet}" sh -c "KUBECONFIG=${work}/workload kubectl get nodes -o json | jq -e --arg v '${kubelet}' '(.items | length == 2) and (.items | all(.status.nodeInfo.kubeletVersion | startswith(\$v))) and (.items | all(any(.status.conditions[]; .type == \"Ready\" and .status == \"True\")))' >/dev/null"
     kubectl -n "${ns}" wait --for=condition=Available "cluster/${name}" --timeout=20m
     wl get nodes -o wide
     wl delete namespace e2e-drain --wait --timeout=5m
-    webhook_retried kubectl -n "${ns}" patch "cluster/${name}" --type=json -p "[{\"op\":\"remove\",\"path\":\"${drain_path}\"}]"
+    webhook_retried kubectl -n "${ns}" patch "cluster/${name}" --type=json \
+        -p "[{\"op\":\"remove\",\"path\":\"${drain_path}\"},{\"op\":\"remove\",\"path\":\"${server_drain_path}\"}]"
+    # The VMs the upgrade made are in the cluster's pool, as the first ones were.
+    pool_holds_machines() {
+        # shellcheck disable=SC2310 # polled; a failed read is a no.
+        machine_vms=$(kubectl -n "${ns}" get proxmoxmachines -l "cluster.x-k8s.io/cluster-name=${name}" -o json |
+            jq -c --argjson o "${owner}" '[.items[].spec.virtualMachineID, $o] | sort') || return 1
+        # shellcheck disable=SC2310 # polled; a failed read is a no.
+        pool_vms=$(pve_get "pools?poolid=${pool_uri}" | jq -c '[.data[0].members[] | select(.type == "qemu") | .vmid] | sort') || return 1
+        seen="pool ${pool_vms}, machines and volume owner ${machine_vms}"
+        [ "${pool_vms}" = "${machine_vms}" ]
+    }
+    until_true 300 "pool ${pool} holding the VMs the upgrade made, and no other but the volume owner" pool_holds_machines
     case ${class} in
         kubehenge-rke2 | kubehenge-k3s)
             roll_resumed() {
@@ -4611,6 +4668,12 @@ EOF
     infra=$(kubectl -n "${ns}" get machine "${machine}" -o jsonpath='{.spec.infrastructureRef.name}')
     vmid=$(kubectl -n "${ns}" get proxmoxmachine "${infra}" -o jsonpath='{.spec.virtualMachineID}')
     node=$(kubectl -n "${ns}" get proxmoxmachine "${infra}" -o jsonpath='{.status.proxmoxNode}')
+    # Protected by its owner in Proxmox VE, the VM still takes a volume and gives it up again, which
+    # is deleted, and is protected afterwards.
+    vm_protection 1
+    persistent_volume
+    protected_again() { [ "$(pve_get "nodes/${node}/qemu/${vmid}/config" | jq '.data.protection')" = 1 ]; }
+    until_true 120 "VM ${vmid} protected again after its volume was detached" protected_again
     printf 'stopping VM %s (%s) on %s\n' "${vmid}" "${machine}" "${node}"
     pve -X POST "${KUBEHENGE_PROXMOX_URL}/api2/json/nodes/${node}/qemu/${vmid}/status/stop" > /dev/null
     vm_stopped_held() {
@@ -4618,7 +4681,18 @@ EOF
             jq -e '.status.conditions // [] | any(.type == "RemediationHeld" and .status == "True" and .reason == "VMStopped")' > /dev/null
     }
     until_true 300 "the Cluster holds the stopped VM's replacement" vm_stopped_held
-    until_true 1200 "machine ${machine} replaced once the hold ends" absent kubectl -n "${ns}" get machine "${machine}"
+    # The protected VM is not destroyed: its machine says why, and goes once the flag is cleared.
+    says_protected() {
+        # shellcheck disable=SC2310 # polled; a failed read is a no.
+        seen=$(kubectl -n "${ns}" get proxmoxmachine "${infra}" -o json |
+            jq -c '[.status.conditions[]? | select(.type == "VirtualMachineProvisioned") | {reason, message}]') || return 1
+        printf '%s' "${seen}" | jq -e --arg c "qm set ${vmid} --protection 0" 'any(.[]; .reason == "VMProtected" and (.message | contains("protection flag") and contains($c)))' > /dev/null
+    }
+    until_true 1200 "ProxmoxMachine ${infra} saying VM ${vmid} is not deleted for its protection flag" says_protected
+    # shellcheck disable=SC2310 # its failure is the message.
+    pve_get "nodes/${node}/qemu/${vmid}/status/current" > /dev/null || fail "protected VM ${vmid} was destroyed"
+    vm_protection 0
+    until_true 600 "machine ${machine} removed once the protection flag is cleared" absent kubectl -n "${ns}" get machine "${machine}"
     workers 1
 
     step "a worker the management cluster forgot keeps its address"
