@@ -223,8 +223,8 @@ func (a *Args) variant(action string) string {
 // ReplayRoutes are the routes an assistant can ask for.
 func ReplayRoutes() []string {
 	routes := slices.Clone(accessRoutes)
-	for _, r := range replays {
-		routes = append(routes, r.method+" "+r.pattern)
+	for key := range replays {
+		routes = append(routes, replays[key].method+" "+replays[key].pattern)
 	}
 	slices.Sort(routes)
 	return slices.Compact(routes)

@@ -252,11 +252,11 @@ func applianceChanges() map[string]change {
 			steps: []string{"self_signed", "appliance_ca", "installer", "address", "acme", "order", "upload"},
 			need:  []string{argStep},
 			body: schema{
-				"name":        described(text(), "With address: the DNS name or IP address"),
-				"certificate": described(text(), "With upload: the PEM chain. A person enters the key"),
-				"encrypted":   described(boolean(), "With upload: whether the key has a passphrase"),
-				"directory":   described(text(), "With acme: letsencrypt, letsencrypt-staging or an https address"),
-				"email":       text(), "directoryCA": text(), "proof": oneOf("tls-alpn-01", "http-01", "dns-01"),
+				"name":         described(text(), "With address: the DNS name or IP address"),
+				keyCertificate: described(text(), "With upload: the PEM chain. A person enters the key"),
+				"encrypted":    described(boolean(), "With upload: whether the key has a passphrase"),
+				"directory":    described(text(), "With acme: letsencrypt, letsencrypt-staging or an https address"),
+				"email":        text(), "directoryCA": text(), "proof": oneOf("tls-alpn-01", "http-01", "dns-01"),
 				"profile": text(), "dnsProvider": text(), "resolvers": list(text()),
 				"dnsCredentials":         described(byName(text()), "Variable names with empty values. A person enters them"),
 				"externalAccountBinding": object(schema{"keyID": text()}, "keyID"),
@@ -288,6 +288,7 @@ func applianceChanges() map[string]change {
 }
 
 const (
+	keyCertificate   = "certificate"
 	argReason        = "reason"
 	argNamespace     = "namespace"
 	argCluster       = "cluster"

@@ -106,7 +106,7 @@ var reads = map[string][]view{
 	"get_cluster": {
 		{name: "cluster", path: clusterPath, spec: clusterSpec},
 		{name: "gitops_key", path: clusterPath + "/gitops/key", spec: "deployKey deployKeyFingerprint state ~problem"},
-		{name: "ingress_ca", path: clusterPath + "/certificates/ca", spec: "certificate", plainText: true},
+		{name: "ingress_ca", path: clusterPath + "/certificates/ca", spec: keyCertificate, plainText: true},
 		{name: "spec", path: clusterPath + "/spec", spec: "spec", plainText: true},
 	},
 	"check_cluster_health": {
@@ -181,7 +181,7 @@ var reads = map[string][]view{
 		},
 		{name: "notifications", path: "/api/notifications", wrap: "notifications", spec: "notifications[kind at ~title ~error]"},
 		{
-			name: "certificate", path: "/api/appliance/certificate",
+			name: keyCertificate, path: "/api/appliance/certificate",
 			spec: "source subject dnsNames ipAddresses issuer notBefore notAfter fingerprint publicURL publicNameCovered " +
 				"notServed changeable acme{directory email proof profile dnsProvider dnsCredentialsSet state ~error}",
 		},

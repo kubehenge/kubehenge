@@ -92,13 +92,14 @@ func (s *Server) previewOffered(ctx context.Context, u user, rep *assist.Replay)
 
 // previewPart previews a change of one part of the appliance. check answers as the handler does and
 // gives the part as it is.
-func (s *Server) previewPart(ctx context.Context, part string, check func(http.ResponseWriter, *http.Request) (any, bool)) (*preview, *previewRefusal) {
+func previewPart(ctx context.Context, part string, check func(http.ResponseWriter, *http.Request) (any, bool)) (*preview, *previewRefusal) {
 	var was any
-	if no := ask(ctx, nil, func(w http.ResponseWriter, r *http.Request) bool {
+	no := ask(ctx, nil, func(w http.ResponseWriter, r *http.Request) bool {
 		var ok bool
 		was, ok = check(w, r)
 		return ok
-	}); no != nil {
+	})
+	if no != nil {
 		return nil, no
 	}
 	p := &preview{}
@@ -113,7 +114,7 @@ func unprocessable(message string) *previewRefusal {
 
 func (s *Server) previewCertificate(ctx context.Context, u user, rep *assist.Replay) (*preview, []string, *previewRefusal) {
 	var view certificateView
-	p, no := s.previewPart(ctx, "interface certificate", func(w http.ResponseWriter, r *http.Request) (any, bool) {
+	p, no := previewPart(ctx, "interface certificate", func(w http.ResponseWriter, r *http.Request) (any, bool) {
 		var c *InterfaceCertificate
 		if strings.Contains(rep.Route, "/acme") {
 			c = s.acmeTarget(w, r, u)
@@ -133,7 +134,16 @@ func (s *Server) previewCertificate(ctx context.Context, u user, rep *assist.Rep
 	if no != nil {
 		return nil, nil, no
 	}
-	var secrets []string
+	secrets, no := certificateChange(p, rep, &view)
+	if no != nil {
+		return nil, nil, no
+	}
+	p, no = p.done()
+	return p, secrets, no
+}
+
+// certificateChange describes the change on the preview and names what a person enters for it.
+func certificateChange(p *preview, rep *assist.Replay, view *certificateView) ([]string, *previewRefusal) {
 	switch rep.Route {
 	case "DELETE /api/appliance/certificate":
 		p.change("certificate", view.Source, "installer")
@@ -144,48 +154,62 @@ func (s *Server) previewCertificate(ctx context.Context, u user, rep *assist.Rep
 	case "POST /api/appliance/certificate/acme/order":
 		p.change("certificate", view.Source, "new order")
 	case "PUT /api/appliance/certificate/address":
-		var req addressRequest
-		if no := readSettings(rep.Body, &req); no != nil {
-			return nil, nil, no
-		}
-		host, ok := addressHost(req.Name)
-		if !ok {
-			return nil, nil, unprocessable("name is not a DNS name or an IP address")
-		}
-		p.change("address", view.PublicURL, host)
+		return nil, addressChange(p, rep.Body, view.PublicURL)
 	case "PUT /api/appliance/certificate":
-		var req uploadedCertificate
-		if no := readSettings(rep.Body, &req); no != nil {
-			return nil, nil, no
-		}
-		switch {
-		case strings.Contains(req.Certificate, "PRIVATE KEY"):
-			return nil, nil, unprocessable(errNeedsSecret.Error())
-		case !strings.Contains(req.Certificate, "BEGIN CERTIFICATE"):
-			return nil, nil, unprocessable("certificate holds no PEM certificate")
-		}
-		p.change("certificate", view.Source, "uploaded")
-		secrets = []string{cardPrivateKey}
-		if req.Encrypted {
-			secrets = append(secrets, cardKeyPassphrase)
-		}
+		return uploadChange(p, rep.Body, view.Source)
 	case "PUT /api/appliance/certificate/acme":
-		var req acme.Request
-		if no := readSettings(rep.Body, &req); no != nil {
-			return nil, nil, no
-		}
-		if secrets, no = acmeSecrets(&req, view.ACME); no != nil {
-			return nil, nil, no
-		}
-		p.change("certificate", view.Source, "ACME")
-		p.change("directory", "", req.Directory)
-		p.change("proof", "", req.Proof)
-		if req.DNSProvider != "" {
-			p.change("DNS provider", "", req.DNSProvider)
-		}
+		return acmeChange(p, rep.Body, view)
 	}
-	p, no = p.done()
-	return p, secrets, no
+	return nil, nil
+}
+
+func addressChange(p *preview, body []byte, was string) *previewRefusal {
+	var req addressRequest
+	if no := readSettings(body, &req); no != nil {
+		return no
+	}
+	host, ok := addressHost(req.Name)
+	if !ok {
+		return unprocessable("name is not a DNS name or an IP address")
+	}
+	p.change("address", was, host)
+	return nil
+}
+
+func uploadChange(p *preview, body []byte, was string) ([]string, *previewRefusal) {
+	var req uploadedCertificate
+	if no := readSettings(body, &req); no != nil {
+		return nil, no
+	}
+	switch {
+	case strings.Contains(req.Certificate, "PRIVATE KEY"):
+		return nil, unprocessable(errNeedsSecret.Error())
+	case !strings.Contains(req.Certificate, "BEGIN CERTIFICATE"):
+		return nil, unprocessable("certificate holds no PEM certificate")
+	}
+	p.change("certificate", was, "uploaded")
+	if req.Encrypted {
+		return []string{cardPrivateKey, cardKeyPassphrase}, nil
+	}
+	return []string{cardPrivateKey}, nil
+}
+
+func acmeChange(p *preview, body []byte, view *certificateView) ([]string, *previewRefusal) {
+	var req acme.Request
+	if no := readSettings(body, &req); no != nil {
+		return nil, no
+	}
+	secrets, no := acmeSecrets(&req, view.ACME)
+	if no != nil {
+		return nil, no
+	}
+	p.change("certificate", view.Source, "ACME")
+	p.change("directory", "", req.Directory)
+	p.change("proof", "", req.Proof)
+	if req.DNSProvider != "" {
+		p.change("DNS provider", "", req.DNSProvider)
+	}
+	return secrets, nil
 }
 
 // acmeSecrets names what a person enters for an ACME setting: what is not saved already.
@@ -257,33 +281,42 @@ func (s *Server) previewCredential(ctx context.Context, u user, rep *assist.Repl
 	if rep.Method == http.MethodDelete {
 		p.change(name, was, "removed")
 	} else {
-		var req struct {
-			Keys []string `json:"keys"`
-		}
-		if no := readSettings(rep.Body, &req); no != nil {
+		if secrets, no = credentialSecrets(t, name, rep.Body); no != nil {
 			return nil, nil, no
-		}
-		known := slices.Concat(t.purpose.Keys, t.purpose.Optional)
-		keys := req.Keys
-		if len(keys) == 0 {
-			keys = t.purpose.Keys
-		}
-		if len(keys) == 0 {
-			keys = t.purpose.Optional
-		}
-		if len(keys) == 0 {
-			return nil, nil, unprocessable("name the keys of " + name)
-		}
-		for _, key := range keys {
-			if len(known) > 0 && !slices.Contains(known, key) {
-				return nil, nil, unprocessable(name + " takes " + strings.Join(known, ", "))
-			}
-			secrets = append(secrets, name+"."+key)
 		}
 		p.change(name, was, "new")
 	}
 	p, no = p.done()
 	return p, secrets, no
+}
+
+// credentialSecrets names the values a person enters for the keys a call sets.
+func credentialSecrets(t *credentialTarget, name string, body []byte) ([]string, *previewRefusal) {
+	var req struct {
+		Keys []string `json:"keys"`
+	}
+	if no := readSettings(body, &req); no != nil {
+		return nil, no
+	}
+	known := slices.Concat(t.purpose.Keys, t.purpose.Optional)
+	keys := req.Keys
+	if len(keys) == 0 {
+		keys = t.purpose.Keys
+	}
+	if len(keys) == 0 {
+		keys = t.purpose.Optional
+	}
+	if len(keys) == 0 {
+		return nil, unprocessable("name the keys of " + name)
+	}
+	var secrets []string
+	for _, key := range keys {
+		if len(known) > 0 && !slices.Contains(known, key) {
+			return nil, unprocessable(name + " takes " + strings.Join(known, ", "))
+		}
+		secrets = append(secrets, name+"."+key)
+	}
+	return secrets, nil
 }
 
 func (s *Server) previewAccept(ctx context.Context, u user, rep *assist.Replay) (*preview, *previewRefusal) {
@@ -316,7 +349,7 @@ func (s *Server) previewAccept(ctx context.Context, u user, rep *assist.Replay) 
 
 func (s *Server) previewKeepUnattended(ctx context.Context, u user, rep *assist.Replay) (*preview, []string, *previewRefusal) {
 	token := rep.Method == http.MethodPost
-	p, no := s.previewPart(ctx, "automatic management cluster upgrades", func(w http.ResponseWriter, r *http.Request) (any, bool) {
+	p, no := previewPart(ctx, "automatic management cluster upgrades", func(w http.ResponseWriter, r *http.Request) (any, bool) {
 		a := s.Appliance
 		if a == nil || s.Upgrades == nil {
 			writeError(w, http.StatusNotFound, "Automatic upgrades run only on the appliance.")
@@ -368,78 +401,96 @@ func (s *Server) previewManagement(ctx context.Context, u user, rep *assist.Repl
 		return nil, nil, unprocessable("the settings do not read")
 	}
 	var busy []string
-	p, no := s.previewPart(ctx, "management cluster", func(w http.ResponseWriter, r *http.Request) (any, bool) {
+	p, no := previewPart(ctx, "management cluster", func(w http.ResponseWriter, r *http.Request) (any, bool) {
 		if !s.mayBackUpManagement(w, r, u) {
 			return nil, false
 		}
-		a := s.Appliance
-		switch rep.Route {
-		case "POST /api/setup/take-over", "PUT /api/setup/state-passphrase":
-			return a.PassphraseRequired(), true
-		case "POST /api/setup/cancel":
-			job := a.Current()
-			if job == nil {
-				writeError(w, http.StatusConflict, appliance.ErrNothingRunning.Error())
-				return nil, false
-			}
-			return []any{job.Kind, job.Started}, true
-		case "POST /api/appliance/spec-key/rotation":
-			backups := a.EtcdBackups().Settings
-			if backups == nil {
-				writeError(w, http.StatusConflict, appliance.ErrNoEtcdBackups.Error())
-				return nil, false
-			}
-			return backups, true
-		case "POST /api/appliance/import":
-			if a.HasState() {
-				writeError(w, http.StatusConflict, appliance.ErrHasState.Error())
-				return nil, false
-			}
-			return req.Bundle, true
-		case "POST /api/setup/remove":
-			if err := a.Idle(); err != nil {
-				writeError(w, http.StatusConflict, err.Error())
-				return nil, false
-			}
-			var list clusterv1.ClusterList
-			// A management cluster that does not answer is the handler's to judge.
-			if u.kube != nil && u.kube.List(r.Context(), &list) == nil && len(list.Items) > 0 {
-				writeError(w, http.StatusConflict, fmt.Sprintf("delete the %d clusters first", len(list.Items)))
-				return nil, false
-			}
-		case "POST /api/appliance/etcd-backups/snapshots/{name}/restore":
+		if rep.Route == "POST /api/appliance/etcd-backups/snapshots/{name}/restore" {
 			busy = s.busyClusters(r.Context())
-		case "POST /api/appliance/etcd-backups/snapshots/{name}/recreate", "POST /api/appliance/etcd-backups/recover":
-			if a.SavedSettings() == nil {
-				writeError(w, http.StatusConflict, "there is no management cluster to recreate")
-				return nil, false
-			}
-		default:
-			writeError(w, http.StatusNotFound, "this change has no preview")
-			return nil, false
 		}
-		return a.SavedSettings(), true
+		return s.managementState(w, r, u, rep.Route, req.Bundle)
 	})
 	if no != nil {
 		return nil, nil, no
 	}
-	var secrets []string
-	needsPassphrase := func() {
-		if s.Appliance.PassphraseNeeded() {
-			secrets = append(secrets, cardPassphrase)
-		}
+	secrets, no := s.managementChange(p, rep, &req, busy)
+	if no != nil {
+		return nil, nil, no
 	}
+	p, no = p.done()
+	return p, secrets, no
+}
+
+// managementState is what a change of the management cluster starts from, refused as its handler does.
+func (s *Server) managementState(w http.ResponseWriter, r *http.Request, u user, route string, bundle []byte) (any, bool) {
+	a := s.Appliance
+	switch route {
+	case "POST /api/setup/take-over", "PUT /api/setup/state-passphrase":
+		return a.PassphraseRequired(), true
+	case "POST /api/setup/cancel":
+		job := a.Current()
+		if job == nil {
+			writeError(w, http.StatusConflict, appliance.ErrNothingRunning.Error())
+			return nil, false
+		}
+		return []any{job.Kind, job.Started}, true
+	case "POST /api/appliance/spec-key/rotation":
+		backups := a.EtcdBackups().Settings
+		if backups == nil {
+			writeError(w, http.StatusConflict, appliance.ErrNoEtcdBackups.Error())
+			return nil, false
+		}
+		return backups, true
+	case "POST /api/appliance/import":
+		if a.HasState() {
+			writeError(w, http.StatusConflict, appliance.ErrHasState.Error())
+			return nil, false
+		}
+		return bundle, true
+	case "POST /api/setup/remove":
+		if err := a.Idle(); err != nil {
+			writeError(w, http.StatusConflict, err.Error())
+			return nil, false
+		}
+		var list clusterv1.ClusterList
+		// A management cluster that does not answer is the handler's to judge.
+		if u.kube != nil && u.kube.List(r.Context(), &list) == nil && len(list.Items) > 0 {
+			writeError(w, http.StatusConflict, fmt.Sprintf("delete the %d clusters first", len(list.Items)))
+			return nil, false
+		}
+	case "POST /api/appliance/etcd-backups/snapshots/{name}/restore":
+	case "POST /api/appliance/etcd-backups/snapshots/{name}/recreate", "POST /api/appliance/etcd-backups/recover":
+		if a.SavedSettings() == nil {
+			writeError(w, http.StatusConflict, "there is no management cluster to recreate")
+			return nil, false
+		}
+	default:
+		writeError(w, http.StatusNotFound, "this change has no preview")
+		return nil, false
+	}
+	return a.SavedSettings(), true
+}
+
+// entered is the state passphrase, where a run needs a person to enter it.
+func (s *Server) entered() []string {
+	if s.Appliance.PassphraseNeeded() {
+		return []string{cardPassphrase}
+	}
+	return nil
+}
+
+func (s *Server) managementChange(p *preview, rep *assist.Replay, req *managementRequest, busy []string) ([]string, *previewRefusal) {
+	var secrets []string
 	switch rep.Route {
 	case "POST /api/setup/take-over":
-		needsPassphrase()
+		secrets = s.entered()
 		p.change("managed by", "", "this appliance")
 	case "POST /api/setup/cancel":
 		p.change("run", "running", "cancelled")
 	case "PUT /api/setup/state-passphrase":
 		p.change("state passphrase", onOff(s.Appliance.PassphraseRequired()), onOff(req.Required))
 		if req.Required {
-			secrets = []string{cardNewPassphrase}
-			needsPassphrase()
+			secrets = append([]string{cardNewPassphrase}, s.entered()...)
 		} else {
 			secrets = []string{cardPassphrase}
 		}
@@ -447,12 +498,12 @@ func (s *Server) previewManagement(ctx context.Context, u user, rep *assist.Repl
 		p.change("recovery key for stored specs", "", "new")
 	case "POST /api/appliance/import":
 		if len(req.Bundle) == 0 {
-			return nil, nil, unprocessable("bundle is missing")
+			return nil, unprocessable("bundle is missing")
 		}
 		secrets = []string{cardExportPassphrase}
 		p.change("state", "", "imported")
 	case "POST /api/setup/remove":
-		needsPassphrase()
+		secrets = s.entered()
 		p.lose(kindPart, "management cluster VMs")
 		if req.RemoveBackups {
 			p.lose(kindPart, "management cluster backups")
@@ -460,18 +511,17 @@ func (s *Server) previewManagement(ctx context.Context, u user, rep *assist.Repl
 			p.keep(kindPart, "management cluster backups")
 		}
 	case "POST /api/appliance/etcd-backups/snapshots/{name}/restore":
-		needsPassphrase()
+		secrets = s.entered()
 		p.lose(kindPart, "changes since "+rep.Values["name"])
 		if len(busy) > 0 {
 			p.note(warnUnhealthy, "Busy: "+strings.Join(busy, ", "))
 		}
 	default:
-		needsPassphrase()
+		secrets = s.entered()
 		p.lose(kindPart, "management cluster VMs")
 		if len(req.Nodes) > 0 {
 			p.change("nodes", "", strings.Join(req.Nodes, ", "))
 		}
 	}
-	p, no = p.done()
-	return p, secrets, no
+	return secrets, nil
 }

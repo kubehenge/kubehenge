@@ -68,8 +68,10 @@ var samples = map[string][]string{
 	"rotate_deploy_key":     {`{"namespace":"a","cluster":"b"}`},
 	"set_release_pin":       {`{"version":"v1.34.0+rke2r1","file":"aa","script":"bb"}`, `{"version":"v1.34.0+rke2r1","undo":true}`},
 	"upgrade_appliance":     {`{"version":"v1.2.3"}`},
-	"set_appliance_upgrades": {`{"policy":"patch","hour":3,"timeZone":"UTC"}`, `{"undo":true}`,
-		`{"step":"management","policy":"patch","hour":3,"timeZone":"UTC"}`, `{"step":"management_token"}`},
+	"set_appliance_upgrades": {
+		`{"policy":"patch","hour":3,"timeZone":"UTC"}`, `{"undo":true}`,
+		`{"step":"management","policy":"patch","hour":3,"timeZone":"UTC"}`, `{"step":"management_token"}`,
+	},
 	"build_template": {
 		`{"distribution":"talos","talosVersion":"v1.12.0","kubernetesVersion":"v1.34.0","node":"n","storage":"s",
 		"importStorage":"i","isoStorage":"o","cpuType":"host","nodeOS":"","ssd":true,"discard":true,"ioThread":true,"numa":false}`,
