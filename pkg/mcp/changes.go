@@ -296,6 +296,8 @@ const (
 	argBackup        = "backup"
 	argSnapshot      = "snapshot"
 	argVersion       = "version"
+	argSince         = "since"
+	argSearch        = "search"
 	argVMID          = "vmid"
 	argUndo          = "undo"
 	argStep          = "step"
@@ -350,7 +352,7 @@ func (c *change) input() schema {
 		},
 		argAnswers: byName(text()),
 	}
-	required := []string{argReason}
+	required := []string{}
 	for _, name := range c.path {
 		properties[name] = text()
 		if name == argVMID {
@@ -470,9 +472,6 @@ func replayable(action string, a *assist.Args) error {
 func (s *server) ask(a *assist.Action, c *change) call {
 	return func(ctx context.Context, g *assist.Grant, args arguments) *sdk.CallToolResult {
 		reason := strings.TrimSpace(args.text(argReason))
-		if reason == "" {
-			return failed(codeBadInput, "reason is required", nextInput)
-		}
 		of, err := c.call(a.Name, args)
 		if err != nil {
 			return failed(codeBadInput, err.Error(), nextInput)

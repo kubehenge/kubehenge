@@ -11,8 +11,8 @@ func TestTheTableNamesEveryToolOnce(t *testing.T) {
 	want := map[Category]string{ //nolint:gosec // tool names, no credentials
 		Read: "list_clusters get_cluster check_cluster_health check_upgrade get_history list_backups get_appliance " +
 			"get_capacity list_templates get_setting_options propose_cluster plan_change get_request withdraw_request change_access report_problem",
-		Logs:     "get_logs",
-		Secrets:  "get_kubeconfig get_boot_log",
+		Logs:     "get_logs get_boot_log",
+		Secrets:  "get_kubeconfig",
 		Care:     "pause_or_resume_cluster cordon_machine silence_alerts defragment_etcd test_notifications",
 		Backup:   "back_up_cluster take_etcd_snapshot snapshot_management_cluster",
 		Scale:    "add_nodes",

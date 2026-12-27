@@ -179,7 +179,7 @@ var Actions = []Action{
 		Routes:      []string{"GET /api/clusters/{namespace}/{name}/kubeconfig", "GET /api/clusters/{namespace}/{name}/talosconfig", "POST /api/setup/credential", "POST /api/appliance/export", "GET /api/clusters/{namespace}/{name}/etcd-snapshots/{snapshot}"},
 	},
 	{
-		Name: "get_boot_log", Category: Secrets, Switch: true, Effect: Reads,
+		Name: "get_boot_log", Category: Logs, Switch: true, Effect: Reads,
 		Title:       "Get boot log",
 		Description: "Gives a machine's boot log.",
 		Routes:      []string{"GET /api/clusters/{namespace}/{name}/machines/{machine}/boot-log", "POST /api/clusters/{namespace}/{name}/machines/{machine}/boot-log"},

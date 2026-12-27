@@ -26,7 +26,7 @@ get_capacity reads view
 get_cluster reads cluster namespace view
 get_history reads cluster days namespace since view
 get_kubeconfig reads cluster namespace view
-get_logs reads backup cluster container namespace pod pod_namespace restore view
+get_logs reads backup cluster container namespace pod pod_namespace restore search since view
 get_request reads id
 get_setting_options reads bridge check class distribution families gateway gateway6 node nodeOS nodes prefix prefix6 view vlan
 list_backups reads cluster namespace view

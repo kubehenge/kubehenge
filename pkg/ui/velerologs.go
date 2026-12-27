@@ -62,6 +62,11 @@ func (s *Server) showVeleroLog(w http.ResponseWriter, r *http.Request, u user, k
 		writeError(w, http.StatusConflict, "the interface reads no backups of this cluster")
 		return
 	}
+	q, err := logSearchOf(r.URL.Query())
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
 	ctx, cancel := context.WithTimeout(r.Context(), veleroTimeout)
 	defer cancel()
 	v, ok := s.openVelero(ctx, w, r, u, c, provisioner.IdentityBackups)
@@ -91,7 +96,7 @@ func (s *Server) showVeleroLog(w http.ResponseWriter, r *http.Request, u user, k
 		s.veleroError(w, r, c, err)
 		return
 	}
-	s.writeVeleroLog(ctx, w, u, c, name, of, link)
+	s.writeVeleroLog(ctx, w, u, c, name, of, link, q)
 }
 
 // veleroRunOf is the backup a backup or restore is of, and its phase.
@@ -114,7 +119,7 @@ func veleroRunOf(ctx context.Context, v dynamic.Interface, kind, name string) (s
 
 // writeVeleroLog answers with the end of the log behind Velero's link, read from the folder of the
 // cluster of in the target.
-func (s *Server) writeVeleroLog(ctx context.Context, w http.ResponseWriter, u user, c *clusterv1.Cluster, name, of, link string) {
+func (s *Server) writeVeleroLog(ctx context.Context, w http.ResponseWriter, u user, c *clusterv1.Cluster, name, of, link string, q logSearch) {
 	targets := &provisioner.ClusterTargets{Client: u.kube, ClassNamespace: s.ClassNamespace}
 	body, err := targets.VeleroDownload(ctx, c, of, link)
 	if err != nil {
@@ -127,7 +132,7 @@ func (s *Server) writeVeleroLog(ctx context.Context, w http.ResponseWriter, u us
 		return
 	}
 	defer func() { _ = body.Close() }()
-	v, err := veleroLogOf(body, veleroLogLines)
+	v, err := veleroLogOf(body, veleroLogLines, q)
 	if err != nil {
 		s.Log.InfoContext(ctx, "reading a Velero log", "cluster", c.Namespace+"/"+c.Name, "of", name, "error", err)
 		writeError(w, http.StatusBadGateway, "the log in the target could not be read")
@@ -136,11 +141,15 @@ func (s *Server) writeVeleroLog(ctx context.Context, w http.ResponseWriter, u us
 	writeJSON(w, http.StatusOK, v)
 }
 
-// veleroLogOf is the last n lines of a gzipped log.
-func veleroLogOf(r io.Reader, n int) (veleroLogView, error) {
+// veleroLogOf is the last n lines of a gzipped log, or those a search keeps.
+func veleroLogOf(r io.Reader, n int, q logSearch) (veleroLogView, error) {
 	zr, err := gzip.NewReader(r)
 	if err != nil {
 		return veleroLogView{}, fmt.Errorf("reading the log: %w", err)
+	}
+	if q.asked() {
+		found, more, err := q.lines(zr, n)
+		return veleroLogView{Lines: found, More: more}, err
 	}
 	lines := bufio.NewScanner(io.LimitReader(zr, maxVeleroLog))
 	lines.Buffer(make([]byte, 0, bufio.MaxScanTokenSize), maxVeleroLogLine)

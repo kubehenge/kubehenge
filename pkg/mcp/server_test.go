@@ -32,18 +32,16 @@ var errDown = errors.New("cannot answer")
 
 // fake is the tokens, the interface and the queue the handler is given.
 type fake struct {
-	grant    *assist.Grant
-	down     bool
-	hosts    []string
-	status   int
-	answers  map[string]string
-	calls    []string
-	bodies   []string
-	readOnly map[string]bool
-	marksErr error
-	request  Request
-	asked    []asked
-	askErr   error
+	grant   *assist.Grant
+	down    bool
+	hosts   []string
+	status  int
+	answers map[string]string
+	calls   []string
+	bodies  []string
+	request Request
+	asked   []asked
+	askErr  error
 	// replays refuses what the queue could not run.
 	replays bool
 	open    []Request
@@ -86,8 +84,6 @@ func (f *fake) Read(_ context.Context, _ *assist.Grant, method, path string, bod
 	}
 	return http.StatusOK, []byte(answer), nil
 }
-
-func (f *fake) ReadOnly(context.Context) (map[string]bool, error) { return f.readOnly, f.marksErr }
 
 func (f *fake) Ask(_ context.Context, _ *assist.Grant, action string, args *assist.Args, reason string) (Request, error) {
 	f.asked = append(f.asked, asked{action: action, reason: reason, args: *args})
@@ -419,25 +415,27 @@ func TestWorkloadTextIsOnlyInClusterOutput(t *testing.T) {
 	}
 }
 
-func TestSecretsStayWithAReadOnlyCluster(t *testing.T) {
+func TestAReadRunsOnItsSwitchAlone(t *testing.T) {
 	t.Parallel()
-	of := map[string]any{"namespace": "a", "cluster": "demo"}
-	boot := map[string]any{"namespace": "a", "cluster": "demo", "machine": "m"}
 	f := newFake()
-	f.readOnly = map[string]bool{"a/demo": true}
-	for tool, args := range map[string]map[string]any{"get_kubeconfig": of, "get_boot_log": boot} {
-		if got := callTool(t, f, tool, args); !offersAccess(got) {
-			t.Errorf("%s: %s", tool, got.text)
-		}
-	}
-	f.readOnly, f.marksErr = nil, errDown
-	if got := callTool(t, f, "get_kubeconfig", of); got.fields["code"] != "unreadable" || len(f.calls) != 0 {
-		t.Errorf("unreadable marks: %s, calls %v", got.text, f.calls)
-	}
-	f.marksErr = nil
 	f.answers = map[string]string{"GET /api/clusters/a/demo/kubeconfig": "apiVersion: v1\n"}
-	if got := callTool(t, f, "get_kubeconfig", of); got.fields["kubeconfig"] != "apiVersion: v1\n" {
+	got := callTool(t, f, "get_kubeconfig", map[string]any{"namespace": "a", "cluster": "demo"})
+	if got.fields["kubeconfig"] != "apiVersion: v1\n" {
 		t.Errorf("kubeconfig: %s", got.text)
+	}
+}
+
+func TestLogsAreSearched(t *testing.T) {
+	t.Parallel()
+	f := newFake()
+	const route = "GET /api/clusters/a/demo/pods/kube-system/dns/logs?container=dns&search=error&since=2026-01-02T15%3A04%3A05Z"
+	f.answers = map[string]string{route: `{"container":"dns","lines":["error: no route"],"more":true}`}
+	got := callTool(t, f, "get_logs", map[string]any{
+		"namespace": "a", "cluster": "demo", "pod_namespace": "kube-system", "pod": "dns", "container": "dns",
+		"search": "error", "since": "2026-01-02T15:04:05Z",
+	})
+	if more, ok := got.fields["more"].(bool); !ok || !more || !strings.Contains(got.text, "error: no route") {
+		t.Errorf("%s, calls %v", got.text, f.calls)
 	}
 }
 
