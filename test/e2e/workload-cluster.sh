@@ -887,6 +887,23 @@ if [ "${distribution}" = talos ]; then
         release=$(talos_release "${address}") || fail "the Talos API of ${address} does not answer with the talosconfig"
         [ "${release}" = "${talos_from}" ] || fail "the Talos API of ${address} reports '${release}', not ${talos_from}"
     done
+    step "every node has the hypervisor's clock as /dev/ptp0, the last of its time sources"
+    # talos_synced <address>: whether the node at the address says its clock is synced.
+    talos_synced() {
+        # shellcheck disable=SC2310 # polled; a failed read is a no.
+        seen=$(talos_api "$1" get timestatuses.v1alpha1.talos.dev -o json) || return 1
+        printf '%s' "${seen}" | jq -e '.spec.synced' > /dev/null
+    }
+    for address in $(talos_addresses); do
+        # shellcheck disable=SC2310 # a node without the device fails the step.
+        clock=$(talos_api "${address}" read /sys/class/ptp/ptp0/clock_name) || fail "${address} has no /dev/ptp0"
+        [ "${clock}" = "KVM virtual PTP" ] || fail "/dev/ptp0 on ${address} is '${clock}', not the hypervisor's clock"
+        # shellcheck disable=SC2310 # a failed read fails the step.
+        sources=$(talos_api "${address}" get timeserverstatuses.net.talos.dev -o json) || fail "${address} does not list its time sources"
+        printf '%s' "${sources}" | jq -e '.spec.timeServers[-1] == "/dev/ptp0"' > /dev/null ||
+            fail "${address} does not keep /dev/ptp0 as its last time source: ${sources}"
+        until_true 60 "${address}'s clock synced" talos_synced "${address}"
+    done
     datacenter_firewall "${datacenter_before}"
 fi
 
@@ -4298,6 +4315,20 @@ if [ "${replaces_machines}" = true ]; then
         talos_last=$(talos_annotation talos-upgraded)
     fi
     old_servers=$(kubectl -n "${ns}" get machines -l cluster.x-k8s.io/control-plane -o jsonpath='{.items[*].metadata.name}')
+    # The old worker's pod may not be evicted, so only the drain timeout lets the upgrade remove it.
+    old_worker=$(kubectl -n "${ns}" get machines -l cluster.x-k8s.io/deployment-name -o jsonpath='{.items[0].metadata.name}')
+    drain_path=/spec/topology/workers/machineDeployments/0/deletion
+    webhook_retried kubectl -n "${ns}" patch "cluster/${name}" --type=json \
+        -p "[{\"op\":\"add\",\"path\":\"${drain_path}\",\"value\":{\"nodeDrainTimeoutSeconds\":60}}]"
+    drain_bounded() {
+        seen=$(kubectl -n "${ns}" get machine "${old_worker}" -o jsonpath='{.spec.deletion.nodeDrainTimeoutSeconds}') || return 1
+        [ "${seen}" = 60 ]
+    }
+    until_true 120 "${old_worker} given a drain timeout of 60 s" drain_bounded
+    new_namespace wl e2e-drain
+    agnhost_deployment e2e-drain held pause
+    wl -n e2e-drain create poddisruptionbudget held --selector=app=held --min-available=1
+    wl -n e2e-drain rollout status deployment/held --timeout=5m
     # The cluster has one control plane, so kubectl hears from the admission webhook what the
     # interface's plan says before the same change.
     webhook_retried kubectl -n "${ns}" patch "cluster/${name}" --type=merge -p "{\"spec\":{\"topology\":{\"version\":\"${upgrade}\"}}}" 2> "${work}/upgrade-warnings"
@@ -4361,10 +4392,19 @@ if [ "${replaces_machines}" = true ]; then
         # A failed kubeadm join is not retried, so kubeadm's upgrade runs without the refused join.
         *) ;;
     esac
+    drain_held() {
+        seen=$(kubectl -n "${ns}" get machine "${old_worker}" -o json |
+            jq -r '.status.conditions[]? | select(.type == "Deleting") | .message') || return 1
+        printf '%s' "${seen}" | grep -q 'e2e-drain/held-.*disruption budget'
+    }
+    until_true 2400 "the drain of ${old_worker} held by the pod disruption budget" drain_held
+    until_true 600 "${old_worker} removed once its drain timeout passed" absent kubectl -n "${ns}" get machine "${old_worker}"
     kubelet=${upgrade%%+*}
     until_true 3600 "every node on ${kubelet}" sh -c "KUBECONFIG=${work}/workload kubectl get nodes -o json | jq -e --arg v '${kubelet}' '(.items | length == 2) and (.items | all(.status.nodeInfo.kubeletVersion | startswith(\$v))) and (.items | all(any(.status.conditions[]; .type == \"Ready\" and .status == \"True\")))' >/dev/null"
     kubectl -n "${ns}" wait --for=condition=Available "cluster/${name}" --timeout=20m
     wl get nodes -o wide
+    wl delete namespace e2e-drain --wait --timeout=5m
+    webhook_retried kubectl -n "${ns}" patch "cluster/${name}" --type=json -p "[{\"op\":\"remove\",\"path\":\"${drain_path}\"}]"
     case ${class} in
         kubehenge-rke2 | kubehenge-k3s)
             roll_resumed() {
@@ -4403,6 +4443,17 @@ fi
 # Talos is its own OS, with no shell for the guest agent to run the check in; its nodes' release is
 # checked through the Talos API above.
 if [ "${distribution}" != talos ]; then
+    step "every node's chrony uses the hypervisor's clock as a source"
+    # A configured server of a lower stratum is preferred, so the host's clock need only be usable
+    # ('?' or 'x' in the second column is not), beside whichever source chrony selected.
+    # shellcheck disable=SC2016 # the node's shell expands it.
+    clock_check='sources=$(chronyc -n sources) && printf "%s\n" "${sources}" | grep -Eq "^#[*+-] KVM " &&
+        printf "%s\n" "${sources}" | grep -q "^.[*] " || { printf "%s\n" "${sources}"; exit 1; }'
+    chrony_uses_host_clock() { seen=$(on_machines "$1" "${clock_check}"); }
+    for m in $(kubectl -n "${ns}" get machines -l "cluster.x-k8s.io/cluster-name=${name}" -o jsonpath='{.items[*].metadata.name}'); do
+        until_true 120 "chrony on ${m} synced, with the hypervisor's clock usable" chrony_uses_host_clock "${m}"
+    done
+
     step "every node runs ${node_os} with SELinux enforcing, and nothing it ran was denied"
     # After the restore and the add-ons or the upgrade, so that a denial any of them met shows here.
     case ${node_os} in
@@ -4482,6 +4533,19 @@ if [ "${replaces_machines}" = true ]; then
     until_true 300 "the report cleared, with an event saying so" vms_running
     webhook_retried kubectl -n "${ns}" annotate "machine/${worker}" cluster.x-k8s.io/skip-remediation- > /dev/null
     until_true 600 "worker ${worker} ready again" sh -c "kubectl -n ${ns} get machine ${worker} -o json | jq -e '.status.conditions // [] | any(.type == \"Ready\" and .status == \"True\")' >/dev/null"
+
+    step "a worker VM renamed in Proxmox VE gets its name back"
+    vm_name() { pve_get "nodes/${node}/qemu/${vmid}/config" | jq -r '.data.name'; }
+    own_name=$(vm_name)
+    pve -X PUT -d name=e2e-renamed "${KUBEHENGE_PROXMOX_URL}/api2/json/nodes/${node}/qemu/${vmid}/config" > /dev/null
+    renamed_back() {
+        # shellcheck disable=SC2310 # polled; a failed read is a no.
+        seen=$(vm_name) || return 1
+        [ "${seen}" = "${own_name}" ] && kubectl -n "${ns}" get events -o json | jq -e --arg n "${name}" --arg v "VM ${vmid} " \
+            'any(.items[]; .reason == "VMRenamedBack" and .involvedObject.name == $n and (.message | startswith($v)))' > /dev/null
+    }
+    until_true 90 "VM ${vmid} named ${own_name} again, with a VMRenamedBack event" renamed_back
+    kubectl -n "${ns}" get machine "${worker}" > /dev/null || fail "the rename replaced ${worker}"
 
     case ${class} in
         kubehenge-rke2 | kubehenge-k3s)
