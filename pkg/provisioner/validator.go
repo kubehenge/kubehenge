@@ -191,6 +191,19 @@ func (v *ClusterValidator) check(ctx context.Context, old, c *clusterv1.Cluster,
 	errs = append(errs, validateAutoscaling(old, c, v.Hooks.ManagementAPI)...)
 	errs = append(errs, validateHostOutageGrace(c)...)
 	errs = append(errs, validateEtcd(old, c, class, v.Hooks.now())...)
+	errs = append(errs, v.validateAddressesAndTalos(ctx, old, c)...)
+	errs = append(errs, v.validateGrants(old, c, class)...)
+	// The creation hook judges a new cluster again, but nothing judges a change.
+	if old != nil && reads.skipped {
+		warnings = append(warnings, uncheckedChange)
+	}
+	return warnings, invalid(c, errs)
+}
+
+// validateAddressesAndTalos holds a cluster to its node addresses, Talos release and BGP settings.
+func (v *ClusterValidator) validateAddressesAndTalos(ctx context.Context, old, c *clusterv1.Cluster) field.ErrorList {
+	var errs field.ErrorList
+	topology := field.NewPath("spec", "topology")
 	if err := checkNodeAddresses(old, c); err != nil {
 		errs = append(errs, field.Forbidden(topology.Child("variables").Key(networkVariable), err.Error()))
 	}
@@ -205,12 +218,7 @@ func (v *ClusterValidator) check(ctx context.Context, old, c *clusterv1.Cluster,
 			errs = append(errs, field.Forbidden(topology.Child("variables").Key(networkVariable), err.Error()))
 		}
 	}
-	errs = append(errs, v.validateGrants(old, c, class)...)
-	// The creation hook judges a new cluster again, but nothing judges a change.
-	if old != nil && reads.skipped {
-		warnings = append(warnings, uncheckedChange)
-	}
-	return warnings, invalid(c, errs)
+	return errs
 }
 
 // invalid is Invalid, not the plain denial a validator's error becomes, so that the interface shows

@@ -313,7 +313,7 @@ func (h *Hooks) refusal(ctx context.Context, cluster *clusterv1.Cluster, class *
 			if err == nil && reads.skipped {
 				return errors.New("waits for Proxmox VE to answer before it checks the cluster")
 			}
-			return err
+			return err //nolint:wrapcheck // the fields' own refusals, shown as admission words them
 		},
 		func() error { return checkStorageListed(cluster, class) },
 		func() error { return checkRanges(cluster, class) },
