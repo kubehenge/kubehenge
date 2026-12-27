@@ -424,6 +424,8 @@ case "${test}" in
     management-cluster)
         # The volumes test needs the controller's API token, so it runs while the management cluster is up.
         export KUBEHENGE_E2E_LOCAL_STORAGE=local
+        # Less than the bridge's 1500, as on a VXLAN network, which management-cluster.sh checks.
+        export TF_VAR_mtu=1450
         exec sh "${repo}/test/e2e/management-cluster.sh" "${work}/mgmt" sh -ec '
             KUBEHENGE_E2E_CONTROLLER_TOKEN=$(kubectl -n kubehenge-system get secret kubehenge-proxmox \
                 -o jsonpath="{.data.token}" | base64 -d)
