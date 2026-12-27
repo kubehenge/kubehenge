@@ -219,7 +219,11 @@ dist: web gateway-api capi-operator-chart
 
 # The command line for a person's own computer, one archive per system, added to the checksums
 # `make dist` wrote. Run after dist. Times and modes are fixed, so the same binary packs the same.
-CLIENT_PLATFORMS := linux/arm64 windows/amd64 windows/arm64 darwin/amd64 darwin/arm64
+CLIENT_PLATFORMS := linux/amd64 linux/arm64 windows/amd64 windows/arm64 darwin/amd64 darwin/arm64
+# The bundle's binaries, each as <os>_<arch>:<name appliance/mcpb/launch.sh picks>. Windows on arm64
+# runs the amd64 one.
+MCPB_BINARIES := darwin_arm64:kubehenge-Darwin-arm64 darwin_amd64:kubehenge-Darwin-x86_64 \
+	linux_arm64:kubehenge-Linux-aarch64 linux_amd64:kubehenge-Linux-x86_64 windows_amd64:kubehenge.exe
 .PHONY: client
 client: web gateway-api
 	rm -rf dist/client dist/kubehenge-cli_*
@@ -232,6 +236,17 @@ client: web gateway-api
 		else file=$$name.tar.gz; tar -cf - --owner=0 --group=0 -C $$dir LICENSE $$exe | gzip -n > dist/$$file; fi; \
 		(cd dist && sha256sum $$file >> kubehenge_$(VERSION)_SHA256SUMS); \
 	done
+# The MCP bundle of the same binaries, one for every system. An assistant asks for the address alone.
+	set -e; b=dist/client/bundle; mkdir -p $$b/server; \
+	for p in $(MCPB_BINARIES); do \
+		from=dist/client/kubehenge-cli_$(VERSION)_$${p%:*}; to=$$b/server/$${p#*:}; \
+		if [ -e $$from/kubehenge.exe ]; then cp $$from/kubehenge.exe $$to; else cp $$from/kubehenge $$to; fi; \
+	done; \
+	cp appliance/mcpb/launch.sh $$b/server/; cp LICENSE $$b/; \
+	sed 's/"0\.0\.0"/"$(VERSION)"/' appliance/mcpb/manifest.json >$$b/manifest.json; \
+	chmod 644 $$b/LICENSE $$b/manifest.json; chmod 755 $$b/server/*; TZ=UTC touch -t 198001010000 $$b/* $$b/server/*; \
+	(cd $$b && LC_ALL=C TZ=UTC zip -q -X -9 ../../kubehenge-cli_$(VERSION)_all.mcpb LICENSE manifest.json server/*)
+	cd dist && sha256sum kubehenge-cli_$(VERSION)_all.mcpb >> kubehenge_$(VERSION)_SHA256SUMS
 	rm -rf dist/client
 
 # Compiles the command line for the systems its archives add, one architecture each. The Go lint
@@ -306,10 +321,10 @@ verify-talos-pins: web gateway-api
 lint: lint-go lint-client lint-gopls lint-other
 
 .PHONY: lint-other
-lint-other: lint-web lint-tofu lint-helm lint-shell lint-actions lint-yaml lint-markdown lint-changelog lint-docker lint-typos lint-renovate
+lint-other: lint-web lint-tofu lint-helm lint-shell lint-actions lint-yaml lint-markdown lint-changelog lint-docker lint-typos lint-renovate lint-mcpb
 
 FILES = git ls-files --cached --others --exclude-standard
-SHELL_SCRIPTS := test/e2e/*.sh test/e2e/ci/*.sh test/integration/*.sh test/unit/*.sh appliance/*.sh appliance/pve-entry/*.sh scripts/*.sh website/*.sh pkg/installer/*.sh pkg/provisioner/*.sh pkg/templates/*/*.sh charts/kubehenge/files/*.sh
+SHELL_SCRIPTS := test/e2e/*.sh test/e2e/ci/*.sh test/integration/*.sh test/unit/*.sh appliance/*.sh appliance/pve-entry/*.sh appliance/mcpb/*.sh scripts/*.sh website/*.sh pkg/installer/*.sh pkg/provisioner/*.sh pkg/templates/*/*.sh charts/kubehenge/files/*.sh
 SHFMT_FLAGS := -i 4 -ci -sr
 # Installed from lock files, which check every package's hash, their dependencies' included.
 YAMLLINT := uv run --locked --project scripts/lint yamllint
@@ -452,6 +467,11 @@ scripts/lint/node_modules/.package-lock.json: scripts/lint/package-lock.json
 .PHONY: lint-renovate
 lint-renovate: scripts/lint/node_modules/.package-lock.json
 	npm --prefix scripts/lint exec --no -- renovate-config-validator --strict --no-global renovate.json
+
+# The MCP bundle's manifest, against the format's own validator.
+.PHONY: lint-mcpb
+lint-mcpb: scripts/lint/node_modules/.package-lock.json
+	npm --prefix scripts/lint exec --no -- mcpb validate appliance/mcpb/manifest.json
 
 # The fragments of docs/changes/ and the sections of docs/changelog.md (.github/CONTRIBUTING.md).
 .PHONY: lint-changelog
