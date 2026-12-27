@@ -211,53 +211,6 @@ func desiredFirewall(c *clusterv1.Cluster, pc *unstructured.Unstructured, manage
 	return want, nil
 }
 
-// openServicePorts adds the ports of a k3s cluster's Services of type LoadBalancer while k3s's own
-// servicelb answers for them on the nodes' addresses, which is while the cluster has no load
-// balancer of its own.
-func (r *VMFirewall) openServicePorts(ctx context.Context, c *clusterv1.Cluster, want *vmFirewall) error {
-	lb, _, err := optionalVariable[LoadBalancer](c, loadBalancerVariable)
-	if err != nil {
-		return err
-	}
-	if distributionOf(c) != templates.K3s || lb.Enabled || !servesPorts(c) {
-		return nil
-	}
-	ctx, cancel := context.WithTimeout(ctx, serviceReadTimeout)
-	defer cancel()
-	workload, found, err := r.Workload(ctx, c)
-	services := &corev1.ServiceList{}
-	if err == nil && found {
-		err = workload.List(ctx, services)
-	}
-	if err != nil {
-		ctrl.LoggerFrom(ctx).V(1).Info("keeping the Service ports, as the cluster's Services are unread", "cluster", c.Name, "error", err.Error())
-		want.KeepServicePorts = true
-		return nil
-	}
-	var rules []firewallRule
-	for i := range services.Items {
-		s := &services.Items[i].Spec
-		if s.Type != corev1.ServiceTypeLoadBalancer || s.LoadBalancerClass != nil {
-			continue
-		}
-		for _, p := range s.Ports {
-			if p.Protocol == corev1.ProtocolSCTP || p.Port == sshPort {
-				continue
-			}
-			proto := schemeTCP
-			if p.Protocol == corev1.ProtocolUDP {
-				proto = "udp"
-			}
-			rules = append(rules, firewallRule{Type: "in", Action: fwAccept, Proto: proto, Dport: strconv.Itoa(int(p.Port)), Comment: serviceRule})
-		}
-	}
-	slices.SortFunc(rules, func(a, b firewallRule) int {
-		return cmp.Or(cmp.Compare(a.Proto, b.Proto), cmp.Compare(a.Dport, b.Dport))
-	})
-	want.Rules = append(want.Rules, slices.Compact(rules)...)
-	return nil
-}
-
 // ipSetEntries turns addresses, networks and address ranges into IPSet entries, sorted and each
 // once.
 func ipSetEntries(sources []string) ([]string, error) {
@@ -519,6 +472,53 @@ func (r *VMFirewall) desired(ctx context.Context, c *clusterv1.Cluster) (vmFirew
 	return desiredFirewall(c, byCluster[client.ObjectKeyFromObject(c)], management, clusters.Items, byCluster)
 }
 
+// openServicePorts adds the ports of a k3s cluster's Services of type LoadBalancer while k3s's own
+// servicelb answers for them on the nodes' addresses, which is while the cluster has no load
+// balancer of its own.
+func (r *VMFirewall) openServicePorts(ctx context.Context, c *clusterv1.Cluster, want *vmFirewall) error {
+	lb, _, err := optionalVariable[LoadBalancer](c, loadBalancerVariable)
+	if err != nil {
+		return err
+	}
+	if distributionOf(c) != templates.K3s || lb.Enabled || !servesPorts(c) {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, serviceReadTimeout)
+	defer cancel()
+	workload, found, err := r.Workload(ctx, c)
+	services := &corev1.ServiceList{}
+	if err == nil && found {
+		err = workload.List(ctx, services)
+	}
+	if err != nil {
+		ctrl.LoggerFrom(ctx).V(1).Info("keeping the Service ports, as the cluster's Services are unread", "cluster", c.Name, "error", err.Error())
+		want.KeepServicePorts = true
+		return nil
+	}
+	var rules []firewallRule
+	for i := range services.Items {
+		s := &services.Items[i].Spec
+		if s.Type != corev1.ServiceTypeLoadBalancer || s.LoadBalancerClass != nil {
+			continue
+		}
+		for _, p := range s.Ports {
+			if p.Protocol == corev1.ProtocolSCTP || p.Port == sshPort {
+				continue
+			}
+			proto := schemeTCP
+			if p.Protocol == corev1.ProtocolUDP {
+				proto = "udp"
+			}
+			rules = append(rules, firewallRule{Type: "in", Action: fwAccept, Proto: proto, Dport: strconv.Itoa(int(p.Port)), Comment: serviceRule})
+		}
+	}
+	slices.SortFunc(rules, func(a, b firewallRule) int {
+		return cmp.Or(cmp.Compare(a.Proto, b.Proto), cmp.Compare(a.Dport, b.Dport))
+	})
+	want.Rules = append(want.Rules, slices.Compact(rules)...)
+	return nil
+}
+
 // exists tells whether Proxmox VE still lists a VM.
 func (r *VMFirewall) exists(ctx context.Context, vmid int64) (bool, error) {
 	var guests []pveGuest
@@ -594,15 +594,7 @@ func (r *VMFirewall) sync(ctx context.Context, g *pveGuest, want *vmFirewall) ([
 			changed = append(changed, "the IPSet "+set.name)
 		}
 	}
-	rules := want.Rules
-	if want.KeepServicePorts {
-		kept, err := r.servicePortsOn(ctx, base)
-		if err != nil {
-			return changed, fmt.Errorf("the firewall rules of VM %d: %w", g.VMID, err)
-		}
-		rules = append(slices.Clone(rules), kept...)
-	}
-	did, err := r.syncRules(ctx, base, rules)
+	did, err := r.syncWantedRules(ctx, base, want)
 	if err != nil {
 		return changed, fmt.Errorf("the firewall rules of VM %d: %w", g.VMID, err)
 	}
@@ -719,6 +711,20 @@ func (r *VMFirewall) syncIPSet(ctx context.Context, base, name string, entries [
 		changed = true
 	}
 	return changed, nil
+}
+
+// syncWantedRules syncs the wanted rules, with the VM's own Service port rules where the cluster's
+// Services are unread.
+func (r *VMFirewall) syncWantedRules(ctx context.Context, base string, want *vmFirewall) (bool, error) {
+	rules := want.Rules
+	if want.KeepServicePorts {
+		kept, err := r.servicePortsOn(ctx, base)
+		if err != nil {
+			return false, err
+		}
+		rules = append(slices.Clone(rules), kept...)
+	}
+	return r.syncRules(ctx, base, rules)
 }
 
 // servicePortsOn are the Service port rules a VM holds, in their order.

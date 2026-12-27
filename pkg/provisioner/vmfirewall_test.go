@@ -458,7 +458,7 @@ func TestVMFirewallFollowsServiceLBPorts(t *testing.T) {
 	fx.mustRun()
 
 	web := &corev1.Service{
-		ObjectMeta: metav1.ObjectMeta{Name: "web", Namespace: "default"},
+		Name: "web", Namespace: "default",
 		Spec: corev1.ServiceSpec{Type: corev1.ServiceTypeLoadBalancer, Ports: []corev1.ServicePort{
 			{Name: "a", Port: 8443, Protocol: corev1.ProtocolTCP},
 			{Name: "b", Port: 5353, Protocol: corev1.ProtocolUDP},
