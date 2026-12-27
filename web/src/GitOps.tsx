@@ -3,6 +3,7 @@ import { useState, type JSX } from "react";
 import { api } from "./api";
 import { Submit } from "./blocked";
 import { CredentialField } from "./CredentialField";
+import { told } from "./live";
 import type { Cluster } from "./types";
 import {
   Dialog,
@@ -541,6 +542,7 @@ function NewHostKeys({ cluster: c }: { cluster: Cluster }): JSX.Element | null {
       setTrusted(true);
     } catch (err) {
       setError(errorMessage(err));
+      told();
     } finally {
       setBusy(false);
     }
