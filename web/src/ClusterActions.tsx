@@ -59,6 +59,38 @@ function HeaderGate({
   );
 }
 
+function Downloads({
+  cluster: c,
+  bundling,
+  onConfig,
+  onBundle,
+  onCA,
+}: {
+  cluster: Cluster;
+  bundling: boolean;
+  onConfig: (kind: "kubeconfig" | "talosconfig") => void;
+  onBundle: () => void;
+  onCA: () => void;
+}): JSX.Element {
+  return (
+    <MenuGroup heading="Download">
+      {c.distribution === "talos" && (
+        <button type="button" data-write onClick={() => onConfig("talosconfig")}>
+          Talosconfig
+        </button>
+      )}
+      <button type="button" data-write disabled={bundling} onClick={onBundle}>
+        {bundling ? "Preparing bundle…" : "Support bundle"}
+      </button>
+      {issuesFromCA(c) && (
+        <button type="button" data-write onClick={onCA}>
+          CA certificate
+        </button>
+      )}
+    </MenuGroup>
+  );
+}
+
 /**
  * ClusterActions is the row of actions in a cluster's header: one primary action, at most two
  * neutral ones, and one menu that holds the rest, the downloads grouped.
@@ -150,21 +182,7 @@ export function ClusterActions({
             <GateButton reason={createNeeds}>Clone…</GateButton>
           ))}
         {c.allowed.kubeconfig && (
-          <MenuGroup heading="Download">
-            {c.distribution === "talos" && (
-              <button type="button" data-write onClick={() => onConfig("talosconfig")}>
-                Talosconfig
-              </button>
-            )}
-            <button type="button" data-write disabled={bundling} onClick={onBundle}>
-              {bundling ? "Preparing bundle…" : "Support bundle"}
-            </button>
-            {issuesFromCA(c) && (
-              <button type="button" data-write onClick={onCA}>
-                CA certificate
-              </button>
-            )}
-          </MenuGroup>
+          <Downloads cluster={c} bundling={bundling} onConfig={onConfig} onBundle={onBundle} onCA={onCA} />
         )}
         {headlamp !== undefined && (
           <MenuGroup heading="Open">
