@@ -123,6 +123,56 @@ func sample(t *testing.T, raw string) map[string]any {
 	return args
 }
 
+func TestANewClusterKeepsItsVersion(t *testing.T) {
+	t.Parallel()
+	const settings = `"namespace":"a","name":"b","class":"kubehenge-k3s","controlPlaneReplicas":1`
+	for name, raw := range map[string]string{
+		"as its own argument": `{` + settings + `,"version":"v1.34.0+k3s1"}`,
+		"as an answer":        `{` + settings + `,"answers":{"version":"v1.34.0+k3s1"}}`,
+		"as both":             `{` + settings + `,"version":"v1.34.0+k3s1","answers":{"version":"v1.34.0+k3s1"}}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := newFake()
+			f.answers = map[string]string{}
+			res := callTool(t, f, "create_cluster", sample(t, raw))
+			if len(f.asked) != 1 {
+				t.Fatal(res.text)
+			}
+			if body := string(f.asked[0].args.Body); !strings.Contains(body, `"version":"v1.34.0+k3s1"`) {
+				t.Error(body)
+			}
+		})
+	}
+}
+
+// A value a change takes and drops is asked for again and again.
+func TestEverySettingOfACallReachesItsRequest(t *testing.T) {
+	t.Parallel()
+	for name, c := range changes() {
+		for _, raw := range samples[name] {
+			args := sample(t, raw)
+			of, err := c.call(name, args)
+			if err != nil {
+				t.Fatalf("%s: %v", name, err)
+			}
+			body := map[string]any{}
+			if len(of.Body) > 0 {
+				if err = json.Unmarshal(of.Body, &body); err != nil {
+					t.Fatalf("%s: %v", name, err)
+				}
+			}
+			for setting := range c.body {
+				// Accepted findings name their version as the request's own.
+				taken := name == assist.ActionContinue && setting == argVersion && of.Version != ""
+				if _, given := args[setting]; given && body[setting] == nil && !taken {
+					t.Errorf("%s drops %s of %s", name, setting, raw)
+				}
+			}
+		}
+	}
+}
+
 func TestEveryActionIsReadOrAskedFor(t *testing.T) {
 	t.Parallel()
 	for i := range assist.Actions {

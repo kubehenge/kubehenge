@@ -437,10 +437,13 @@ func (c *change) call(action string, args arguments) (*assist.Args, error) {
 	}
 	body := schema{}
 	for name := range c.body {
-		// The version is the call's own argument, not one of its settings.
-		if value, given := args[name]; given && name != argVersion {
+		// The version is the call's own argument, but a new cluster's is one of its settings.
+		if value, given := args[name]; given && (name != argVersion || action == assist.ActionCreate) {
 			body[name] = value
 		}
+	}
+	if version := a.Answers[argVersion]; action == assist.ActionCreate && body[argVersion] == nil && version != "" {
+		body[argVersion] = version
 	}
 	for _, name := range c.inBody {
 		if value, given := args[name]; given && !a.Undo {
