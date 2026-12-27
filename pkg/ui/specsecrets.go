@@ -86,7 +86,11 @@ func (s *Server) createFromSpec(w http.ResponseWriter, r *http.Request, u user) 
 	}
 	// A dry run applies every check and the user's rights, so that nothing is written for a request
 	// the real one refuses.
-	dry := s.createWith(r, u, createRequestOf(spec), url.Values{"dryRun": {metav1.DryRunAll}})
+	check := createRequestOf(spec)
+	for _, sec := range restore {
+		check.brought = append(check.brought, sec.Name)
+	}
+	dry := s.createWith(r, u, check, url.Values{"dryRun": {metav1.DryRunAll}})
 	if dry.status >= http.StatusMultipleChoices {
 		dry.relay(w)
 		return
@@ -96,6 +100,12 @@ func (s *Server) createFromSpec(w http.ResponseWriter, r *http.Request, u user) 
 			dry.add("skipped", skipped)
 		}
 		dry.relay(w)
+		return
+	}
+	// A new namespace comes first, as its Secrets may be written only with the role made in it.
+	req := createRequestOf(spec)
+	fresh, ok := s.createNamespace(w, r, &req, u)
+	if !ok || fresh && !s.makeNamespace(r.Context(), w, &u, req.Namespace) {
 		return
 	}
 	// The mark has the controller give each credential its Cluster as owner, or delete it if none comes.

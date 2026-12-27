@@ -1120,6 +1120,8 @@ type createRequest struct {
 	BackupKey map[string]string `json:"backupKey,omitempty"`
 	// spec is set only by a create from an exported spec.
 	spec *clusterv1.Cluster
+	// brought names the Secrets that spec's file holds, which a dry run counts as there.
+	brought []string
 }
 
 func (s *Server) createCluster(w http.ResponseWriter, r *http.Request, u user) {
@@ -1180,6 +1182,9 @@ func (s *Server) create(w http.ResponseWriter, r *http.Request, u user, req *cre
 		return
 	}
 	if dryRun {
+		if len(req.brought) > 0 {
+			metav1.SetMetaDataAnnotation(&c.ObjectMeta, provisioner.BroughtSecretsAnnotation, strings.Join(req.brought, ","))
+		}
 		s.checkCreate(w, r, u, c)
 		return
 	}
