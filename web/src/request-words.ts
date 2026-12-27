@@ -1,4 +1,4 @@
-import { toDecide, type AssistantRequest, type RequestState, type Thing } from "./requests-api";
+import { approved, toDecide, type AssistantRequest, type RequestState, type Thing } from "./requests-api";
 import type { ClusterRef } from "./types";
 import { age, filled } from "./ui";
 
@@ -118,8 +118,44 @@ export const states: Record<RequestState, { state: "warning" | "progress" | "ok"
   unknown: { state: "warning", text: "Unknown" },
 };
 
+// The changes the cluster goes on with after the call that started them returns.
+const goingOn = new Set([
+  "add_nodes",
+  "back_up_cluster",
+  "build_template",
+  "continue_upgrade",
+  "create_cluster",
+  "defragment_etcd",
+  "delete_cluster",
+  "reboot_machine",
+  "recover_control_plane",
+  "recover_management_cluster",
+  "remove_nodes",
+  "replace_machine",
+  "restore_backup",
+  "restore_etcd",
+  "roll_out_template",
+  "snapshot_management_cluster",
+  "take_etcd_snapshot",
+  "upgrade_cluster",
+]);
+
+/** started tells whether a finished request only started what the cluster is still doing. */
+export const started = (q: AssistantRequest): boolean =>
+  q.state === "done" && (goingOn.has(q.action ?? "") || (q.preview.effect ?? "none") !== "none");
+
+/** standingOf is where a request stands, in a word. */
+export function standingOf(q: AssistantRequest): (typeof states)[RequestState] {
+  if (approved(q)) {
+    return { state: "progress", text: "Approved" };
+  }
+  return started(q) ? { state: "ok", text: "Started" } : states[q.state];
+}
+
 const fields: Record<string, string> = {
+  dnsServers: "DNS servers",
   "proxmox.token": "Proxmox VE API token",
+  vlan: "VLAN",
   dnsProvider: "DNS provider",
   keyID: "Key ID",
   tokenId: "API token ID",

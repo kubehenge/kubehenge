@@ -81,19 +81,6 @@ func TestARefusedChangeCannotBeAskedForAnHour(t *testing.T) {
 	submit(t, s, asked(&g, "add_nodes", `{}`, "default/one"))
 }
 
-func TestARefusedChangeThatMayBeAskedAgainIsTaken(t *testing.T) {
-	t.Parallel()
-	_, s, g := queued(t)
-	q := submit(t, s, asked(&g, "add_nodes", `{}`, "default/one"))
-	if _, err := s.Close(t.Context(), q.ID, Refused, "b@pve", "no"); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.AskAgain(t.Context(), q.ID); err != nil {
-		t.Fatal(err)
-	}
-	submit(t, s, asked(&g, "add_nodes", `{}`, "default/one"))
-}
-
 func TestAnAssistantHasAtMostTwentyWaiting(t *testing.T) {
 	t.Parallel()
 	_, s, g := queued(t)

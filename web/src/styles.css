@@ -3925,6 +3925,10 @@ fieldset.choices legend {
   --tone: var(--run);
 }
 
+.callout.callout-decided {
+  --tone: var(--dim);
+}
+
 .callout p {
   margin: 0;
 }

@@ -71,7 +71,6 @@ export interface AssistantRequest {
   finished?: string;
   /** Why an open request has not run. */
   held?: string;
-  askAgain?: boolean;
   /** When a delayed request runs. */
   runsAt?: string;
   by?: string;
@@ -87,8 +86,15 @@ export interface Decision {
   secrets?: Record<string, string>;
 }
 
+/** approved tells whether a person approved a request that has not run yet. */
+export const approved = (q: AssistantRequest): boolean => q.state === "waiting" && (q.by ?? "") !== "";
+
 /** toDecide tells whether a person may still approve or refuse a request. */
-export const toDecide = (q: AssistantRequest): boolean => q.state === "waiting" || q.state === "delayed";
+export const toDecide = (q: AssistantRequest): boolean =>
+  q.state === "delayed" || (q.state === "waiting" && !approved(q));
+
+/** live tells whether a request still waits or runs. */
+export const live = (q: AssistantRequest): boolean => toDecide(q) || approved(q) || q.state === "acting";
 
 const all = "/api/assistants/requests";
 const one = (id: string, rest: string): string => `${all}/${encodeURIComponent(id)}${rest}`;
@@ -103,8 +109,6 @@ export const followRequest = (id: string): Promise<AssistantRequest> => request(
 
 export const approveRequest = (id: string, decision: Decision): Promise<AssistantRequest> =>
   request("POST", one(id, "/approve"), decision);
-
-export const askAgainRequest = (id: string): Promise<AssistantRequest> => request("POST", one(id, "/ask-again"), {});
 
 export const refuseRequest = (id: string, decision: Decision): Promise<AssistantRequest> =>
   request("POST", one(id, "/refuse"), decision);

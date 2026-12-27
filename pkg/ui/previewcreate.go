@@ -5,11 +5,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"slices"
 	"strconv"
 	"strings"
 
+	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -70,7 +72,10 @@ func (s *Server) previewCreate(ctx context.Context, u user, action string, body 
 		case change.Action != action:
 			return nil, nil, &previewRefusal{Status: http.StatusConflict, Message: "this is " + change.Action + ": call that tool"}
 		}
-		p.change(change.Field, change.Old, change.New)
+		// The ranges have rows of their own below, with their values.
+		if !strings.HasSuffix(change.Field, ".cidrBlocks") {
+			p.change(change.Field, change.Old, change.New)
+		}
 		if change.Weaker {
 			p.note(warnGuardWeaker, change.Field+" is weaker")
 		}
@@ -83,10 +88,18 @@ func (s *Server) previewCreate(ctx context.Context, u user, action string, body 
 	}
 	p.change("workers", "", nodesOf(c, class, "workerMachine", workers))
 	for _, variable := range []string{
-		provisioner.TalosVersionVariable, "controlPlaneEndpoint", settingNetwork, "storage", provisioner.StorageClassesVariable,
+		provisioner.TalosVersionVariable, "controlPlaneEndpoint", settingNetwork, "storage", provisioner.StorageClassesVariable, "backups",
 	} {
 		if raw, ok := req.Variables[variable]; ok {
-			p.change(variable, "", string(raw))
+			p.values(variable, raw)
+		}
+	}
+	for _, r := range []struct {
+		name   string
+		blocks []string
+	}{{"pod range", c.Spec.ClusterNetwork.Pods.CIDRBlocks}, {"service range", c.Spec.ClusterNetwork.Services.CIDRBlocks}} {
+		if len(r.blocks) > 0 {
+			p.change(r.name, "", strings.Join(r.blocks, ", "))
 		}
 	}
 	// The one secret a create takes: the access key of its backup target, where none is stored.
@@ -97,6 +110,57 @@ func (s *Server) previewCreate(ctx context.Context, u user, action string, body 
 	}
 	p, no = p.done()
 	return p, secrets, no
+}
+
+// values adds a variable of a new cluster as rows of plain values, one per setting. The network's
+// settings go by their own names.
+func (p *preview) values(name string, raw []byte) {
+	var v any
+	if json.Unmarshal(raw, &v) != nil {
+		return
+	}
+	var add func(string, any)
+	add = func(name string, v any) {
+		m, ok := v.(map[string]any)
+		if !ok {
+			p.change(name, "", plainValue(v))
+			return
+		}
+		for _, k := range slices.Sorted(maps.Keys(m)) {
+			if name == settingNetwork {
+				add(k, m[k])
+			} else {
+				add(name+"."+k, m[k])
+			}
+		}
+	}
+	add(name, v)
+}
+
+// plainValue is a value without JSON's quotes and brackets.
+func plainValue(v any) string {
+	switch x := v.(type) {
+	case bool:
+		if x {
+			return "on"
+		}
+		return "off"
+	case float64:
+		return strconv.FormatFloat(x, 'f', -1, 64)
+	case []any:
+		parts := make([]string, len(x))
+		for i, part := range x {
+			parts[i] = plainValue(part)
+		}
+		return strings.Join(parts, ", ")
+	case map[string]any:
+		parts := []string{}
+		for _, k := range slices.Sorted(maps.Keys(x)) {
+			parts = append(parts, k+" "+plainValue(x[k]))
+		}
+		return "(" + strings.Join(parts, ", ") + ")"
+	}
+	return fmt.Sprint(v)
 }
 
 // previewSpec previews creating a cluster from an exported spec: the preview of creating it by
@@ -149,8 +213,17 @@ func (s *Server) previewSpec(ctx context.Context, u user, action string, body []
 	for _, skipped := range plan.skipped {
 		p.note(warnNotRestored, "Not restored: "+skipped)
 	}
-	if len(restored) > 0 {
-		p.change("restored Secrets", "", strings.Join(restored, ", "))
+	// A Secret that exists is left as it is, so it is kept and not restored.
+	added := slices.DeleteFunc(slices.Clone(restored), func(name string) bool {
+		key := client.ObjectKey{Namespace: plan.spec.Namespace, Name: name}
+		exists := s.currentKube().Get(ctx, key, &corev1.Secret{}) == nil
+		if exists {
+			p.keep("Secret", name)
+		}
+		return exists
+	})
+	if len(added) > 0 {
+		p.change("restored Secrets", "", strings.Join(added, ", "))
 	}
 	// The spec brings the backup target's key with it, so none is asked for.
 	if slices.Contains(restored, provisioner.CredentialName(plan.spec.Name, "backup")) {

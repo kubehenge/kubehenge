@@ -2,28 +2,30 @@ import { Fragment, useState, type JSX } from "react";
 
 import { useFleet } from "./fleet";
 import { RequestCard } from "./request-card";
-import { asker, destroys, headline, states, upgradeRisk } from "./request-words";
-import { toDecide, type AssistantRequest } from "./requests-api";
+import { asker, destroys, headline, standingOf, upgradeRisk } from "./request-words";
+import { live, toDecide, type AssistantRequest } from "./requests-api";
 import { Link, match, usePath, useQuery } from "./router";
 import { ReadSection, Status } from "./ui";
 
 // What still waits or runs stands above what has ended.
-const live = (q: AssistantRequest): boolean => toDecide(q) || q.state === "acting";
 const rank = (q: AssistantRequest): number => (live(q) ? 0 : 1);
 
 function Row({ q }: { q: AssistantRequest }): JSX.Element {
   const clusters = useFleet()?.clusters ?? [];
+  const { state, text } = standingOf(q);
+  // A risk stops being a warning once somebody has decided.
+  const risk = toDecide(q) ? "error" : "idle";
   return (
     <li>
       <Link className="request-row" to={`/approvals/${encodeURIComponent(q.id)}`}>
         <span className="request-what">{headline(q, clusters)}</span>
-        {destroys(q) && <Status state="error" text="Destructive" />}
-        {upgradeRisk(q) && <Status state="error" text="Upgrade finding" />}
+        {destroys(q) && <Status state={risk} text="Destructive" />}
+        {upgradeRisk(q) && <Status state={risk} text="Upgrade finding" />}
         <span className="request-who">
           {q.assistant}
           {asker(q)}
         </span>
-        {q.state !== "waiting" && <Status state={states[q.state].state} text={states[q.state].text} />}
+        {!(q.state === "waiting" && toDecide(q)) && <Status state={state} text={text} />}
       </Link>
     </li>
   );
