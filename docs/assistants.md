@@ -46,7 +46,7 @@ Read, Logs and Secrets are **Off** or **On**. The rest are **Off**, **Ask me** o
 | Scale, Create, Upgrade, Settings, Repair | Off | Ask me | Ask me | Allowed |
 | Destroy, Trust, Platform | Off | Ask me | Ask me | Allowed |
 
-**Actions** under a category sets single switches. **Change** in an assistant's row does this later. An administrator can tick **Forbid allowed for everyone**.
+A category's name opens it to set single switches. **Change** in an assistant's row does this later. An administrator can tick **Assistants must ask first**.
 
 ### What it can break
 

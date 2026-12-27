@@ -682,6 +682,7 @@ type assistantAction struct {
 	Name   string `json:"name"`
 	Title  string `json:"title"`
 	Switch bool   `json:"switch"`
+	Loses  bool   `json:"loses,omitempty"`
 }
 
 type assistantCategory struct {
@@ -696,7 +697,9 @@ func assistantActions(w http.ResponseWriter, _ *http.Request, _ user) {
 		categories[i].Name = c
 		for _, a := range assist.Actions {
 			if a.Category == c {
-				categories[i].Actions = append(categories[i].Actions, assistantAction{Name: a.Name, Title: a.Title, Switch: a.Switch})
+				categories[i].Actions = append(categories[i].Actions, assistantAction{
+					Name: a.Name, Title: a.Title, Switch: a.Switch, Loses: a.Effect == assist.Loses,
+				})
 			}
 		}
 	}

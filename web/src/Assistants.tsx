@@ -4,14 +4,13 @@ import {
   Access,
   LossChoice,
   allowedSummary,
-  allows,
   askMeFirst,
   choiceOf,
-  confirmFull,
   dayOf,
+  fullControlWarning,
   grantProblem,
+  losesAllowed,
   useEndDate,
-  useFullControl,
 } from "./AssistantAccess";
 import {
   assistantActions,
@@ -31,26 +30,40 @@ import {
   type Switches,
 } from "./assistants-api";
 import { GateButton, Submit } from "./blocked";
-import { Copy, Dialog, ErrorBox, Field, ReadSection, dateOnly, dateTime, errorMessage, pollIdle, usePoll } from "./ui";
+import {
+  Copy,
+  Dialog,
+  ErrorBox,
+  Field,
+  ReadSection,
+  age,
+  dateOnly,
+  dateTime,
+  errorMessage,
+  pollIdle,
+  usePoll,
+} from "./ui";
 
 const releases = "https://github.com/kubehenge/kubehenge/releases";
 
-const releaseOf = (version: string): string => `${releases}/tag/v${version}`;
+// A development build has no release of its own.
+const releaseOf = (version: string): string => `${releases}/${version === "dev" ? "latest" : `tag/v${version}`}`;
 
 // The text the person pastes to their assistant, which runs it.
 const promptFor = ({ address, version, fingerprint }: Listing): string => {
   const pin = fingerprint === undefined ? "" : ` --fingerprint ${fingerprint}`;
   return [
     `Connect yourself to Kubehenge at ${address}.`,
-    `Download kubehenge-cli ${version} for this computer from ${releaseOf(version)} and check it against the release's checksums.`,
-    `Run \`kubehenge mcp connect ${address}${pin} --client "<your name>"\`.`,
-    `Then add \`kubehenge mcp ${address} --client "<your name>"\` as an MCP server named kubehenge for all my projects.`,
+    `Download kubehenge-cli${version === "dev" ? "" : ` ${version}`} for this computer from ${releaseOf(version)} and check it against the release's checksums.`,
+    `Run \`kubehenge mcp connect ${address}${pin} --client "<this assistant app>"\`.`,
+    "A browser page opens where I sign in and press Connect.",
+    `Then add \`kubehenge mcp ${address} --client "<this assistant app>"\` as an MCP server named kubehenge for all my projects.`,
     "If you need a restart to see it, tell me.",
   ].join(" ");
 };
 
 // Go writes a time never set as year 1.
-const used = (lastUse: string): string => (lastUse === "" || lastUse.startsWith("0001") ? "Never" : dateTime(lastUse));
+const never = (lastUse: string): boolean => lastUse === "" || lastUse.startsWith("0001");
 
 interface Loaded {
   list: Listing;
@@ -178,9 +191,6 @@ export function Assistants(): JSX.Element {
                       onClose={empty ? undefined : () => setConnecting(false)}
                     />
                   )}
-                  <p className="muted">
-                    An assistant holding your password, token, admin kubeconfig or browser acts as you
-                  </p>
                   {list.administrator && <ForbidAllowed forbidden={list.forbidAllowed} onChanged={reload} />}
                   {keying && (
                     <NewKeyDialog
@@ -278,6 +288,8 @@ function Grants({
   onStart: (grant: Grant) => void;
 }): JSX.Element {
   const others = list.grants.some((g) => !g.mine);
+  // Newest use first.
+  const grants = list.grants.toSorted((a, b) => Date.parse(b.lastUse) - Date.parse(a.lastUse));
   return (
     <div className="scroll">
       <table className="grid stack-wide assistants">
@@ -285,8 +297,9 @@ function Grants({
           <tr>
             <th>Name</th>
             {others && <th>Person</th>}
+            <th>Client</th>
             <th>Rights</th>
-            <th>Last used</th>
+            <th>Last here</th>
             <th>Ends</th>
             <th>
               <span className="visually-hidden">Actions</span>
@@ -294,19 +307,21 @@ function Grants({
           </tr>
         </thead>
         <tbody>
-          {list.grants.map((g) => (
+          {grants.map((g) => (
             <tr key={g.id}>
               <td>
                 {g.name}
-                {g.made === "key" && <div className="muted">API key</div>}
                 {g.stopped === true && <div className="muted">Off</div>}
                 {g.signedOut === true && <div className="muted">Signed out</div>}
               </td>
               {others && <td data-label="Person">{g.person}</td>}
+              <td data-label="Client">{g.made === "key" ? "API key" : (g.client ?? "Unknown")}</td>
               <td data-label="Rights">
                 <AccessCell grant={g} actions={actions} />
               </td>
-              <td data-label="Last used">{used(g.lastUse)}</td>
+              <td data-label="Last here" title={never(g.lastUse) ? undefined : dateTime(g.lastUse)}>
+                {never(g.lastUse) ? "Never" : `${age(g.lastUse)} ago`}
+              </td>
               <td data-label="Ends">{g.ends === undefined ? "No end date" : dateOnly(g.ends)}</td>
               <td className="row-action">
                 {g.mine && (
@@ -387,7 +402,7 @@ function ForbidAllowed({ forbidden, onChanged }: { forbidden: boolean; onChanged
             void set(e.target.checked);
           }}
         />
-        Forbid allowed for everyone
+        Assistants must ask first
       </label>
       <ErrorBox message={error} />
     </>
@@ -415,7 +430,7 @@ function Connect({
       <h3 id="connect-assistant">Connect an assistant</h3>
       {prompt !== undefined && (
         <>
-          <p>Paste this into your assistant, then sign in.</p>
+          <p>Paste this into your assistant, sign in, press Connect</p>
           <p className="connect-prompt">{prompt}</p>
         </>
       )}
@@ -434,17 +449,21 @@ function Connect({
             <dt>Desktop app</dt>
             <dd>
               <a href={releaseOf(list.version)} target="_blank" rel="noreferrer">
-                Download the .mcpb bundle
+                Download the Claude Desktop bundle
               </a>
+              <span className="muted">
+                {" "}
+                It asks for <code>{list.address}</code>
+              </span>
             </dd>
-            {!list.privateCA && (
-              <>
-                <dt>Web assistant</dt>
-                <dd className="connect-address">
-                  <code>{`${list.address}/mcp`}</code>
-                  <Copy text={`${list.address}/mcp`} label="Copy address" />
-                </dd>
-              </>
+            <dt>Web assistant</dt>
+            {list.privateCA ? (
+              <dd>Needs a public certificate and address</dd>
+            ) : (
+              <dd className="connect-address">
+                <code>{`${list.address}/mcp`}</code>
+                <Copy text={`${list.address}/mcp`} label="Copy address" />
+              </dd>
             )}
             {list.key && (
               <>
@@ -479,13 +498,7 @@ function NewKeyDialog({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const end = useEndDate();
-  const full = useFullControl(actions, switches);
-  const problem = grantProblem({
-    name,
-    dated: end.dated,
-    switches,
-    confirmed: full.confirmed,
-  });
+  const problem = grantProblem({ name, dated: end.dated, switches });
   const close = (): void => {
     if (key === undefined || copied) {
       onClose();
@@ -500,7 +513,7 @@ function NewKeyDialog({
     const grant = {
       name: name.trim(),
       switches,
-      loss: allows(switches) ? loss : undefined,
+      loss: losesAllowed(actions, switches) ? loss : undefined,
       ends: end.ends,
     };
     setBusy(true);
@@ -525,15 +538,27 @@ function NewKeyDialog({
       }}
       consequence={asking ? "The key is not copied" : undefined}
       actions={
-        <KeyActions
-          asking={asking}
-          made={key !== undefined}
-          busy={busy}
-          problem={problem}
-          onClose={close}
-          onKeep={() => setAsking(false)}
-          onLeave={onClose}
-        />
+        asking ? (
+          <>
+            <button type="button" onClick={() => setAsking(false)}>
+              Keep open
+            </button>
+            <button type="button" className="danger" onClick={onClose}>
+              Close anyway
+            </button>
+          </>
+        ) : (
+          <>
+            <button type="button" onClick={close}>
+              {key === undefined ? "Cancel" : "Done"}
+            </button>
+            {key === undefined && (
+              <Submit busy={busy} problem={problem}>
+                Create key
+              </Submit>
+            )}
+          </>
+        )
       }
     >
       {key === undefined ? (
@@ -542,8 +567,8 @@ function NewKeyDialog({
             {(id) => <input id={id} value={name} autoComplete="off" onChange={(e) => setName(e.target.value)} />}
           </Field>
           <Access actions={actions} value={switches} forbidAllowed={list.forbidAllowed} folded onChange={setSwitches} />
-          {allows(switches) && <LossChoice value={loss} onChange={setLoss} />}
-          {full.field}
+          {losesAllowed(actions, switches) && <LossChoice value={loss} onChange={setLoss} />}
+          {fullControlWarning(actions, switches)}
           {end.field}
         </>
       ) : (
@@ -573,49 +598,6 @@ function KeyUse({ list, secret, onCopied }: { list: Listing; secret: string; onC
   );
 }
 
-function KeyActions({
-  asking,
-  made,
-  busy,
-  problem,
-  onClose,
-  onKeep,
-  onLeave,
-}: {
-  asking: boolean;
-  made: boolean;
-  busy: boolean;
-  problem: string | boolean | undefined;
-  onClose: () => void;
-  onKeep: () => void;
-  onLeave: () => void;
-}): JSX.Element {
-  if (asking) {
-    return (
-      <>
-        <button type="button" onClick={onKeep}>
-          Keep open
-        </button>
-        <button type="button" className="danger" onClick={onLeave}>
-          Close anyway
-        </button>
-      </>
-    );
-  }
-  return (
-    <>
-      <button type="button" onClick={onClose}>
-        {made ? "Done" : "Cancel"}
-      </button>
-      {!made && (
-        <Submit busy={busy} problem={problem}>
-          Create key
-        </Submit>
-      )}
-    </>
-  );
-}
-
 function ChangeDialog({
   grant,
   actions,
@@ -641,16 +623,12 @@ function ChangeDialog({
   const [error, setError] = useState<string>();
   const saved = grant.ends === undefined ? "" : dayOf(new Date(grant.ends));
   const end = useEndDate(saved);
-  const full = useFullControl(actions, switches, before);
   const changed = Object.entries(switches).filter(([n, s]) => s !== (before[n] ?? "off"));
-  const newLoss = loss === (grant.loss ?? "wait") ? undefined : loss;
+  const asksLoss = losesAllowed(actions, switches);
+  const newLoss = !asksLoss || loss === (grant.loss ?? "wait") ? undefined : loss;
   const rights = changed.length > 0 || newLoss !== undefined;
   const dates = end.day !== saved;
   const unchanged = !rights && !dates;
-  let problem: string | true | undefined = full.confirmed ? undefined : confirmFull;
-  if (!end.dated) {
-    problem = true;
-  }
   const save = async (): Promise<void> => {
     setBusy(true);
     setError(undefined);
@@ -673,7 +651,7 @@ function ChangeDialog({
       title={`Change ${grant.name}`}
       onClose={onClose}
       onSubmit={() => {
-        if (problem === undefined && !unchanged) {
+        if (end.dated && !unchanged) {
           void save();
         }
       }}
@@ -682,15 +660,12 @@ function ChangeDialog({
           <button type="button" onClick={onClose}>
             Cancel
           </button>
-          <Submit busy={busy} unchanged={unchanged} problem={problem}>
+          <Submit busy={busy} unchanged={unchanged} problem={end.dated ? undefined : true}>
             Save
           </Submit>
         </>
       }
     >
-      <Access actions={actions} value={switches} forbidAllowed={forbidAllowed} onChange={setSwitches} />
-      {allows(switches) && <LossChoice value={loss} onChange={setLoss} />}
-      {full.field}
       {end.field}
       <div className="fault-actions">
         {grant.made === "key" && (
@@ -702,6 +677,9 @@ function ChangeDialog({
           Remove…
         </button>
       </div>
+      <Access actions={actions} value={switches} forbidAllowed={forbidAllowed} onChange={setSwitches} />
+      {asksLoss && <LossChoice value={loss} onChange={setLoss} />}
+      {fullControlWarning(actions, switches, before)}
       <ErrorBox message={error} />
     </Dialog>
   );

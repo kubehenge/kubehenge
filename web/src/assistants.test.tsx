@@ -90,12 +90,10 @@ describe("the pages for assistants", () => {
     await expect(screen.findByRole("link", { name: "Approvals" })).resolves.toBeInTheDocument();
   });
 
-  it("links the assistants in the account menu", async () => {
+  it("links the assistants in the top bar", async () => {
     show("/", assistants());
-    await expect(screen.findByRole("link", { name: "Assistants", hidden: true })).resolves.toHaveAttribute(
-      "href",
-      "/assistants",
-    );
+    const bar = await screen.findByRole("navigation", { name: "Pages" });
+    expect(within(bar).getByRole("link", { name: "Assistants" })).toHaveAttribute("href", "/assistants");
   });
 
   it("links no assistants during setup", async () => {
@@ -141,8 +139,9 @@ describe("connecting an assistant", () => {
       [
         "Connect yourself to Kubehenge at https://kubehenge.example.",
         "Download kubehenge-cli 0.9.0 for this computer from https://github.com/kubehenge/kubehenge/releases/tag/v0.9.0 and check it against the release's checksums.",
-        `Run \`kubehenge mcp connect https://kubehenge.example --fingerprint ${served} --client "<your name>"\`.`,
-        'Then add `kubehenge mcp https://kubehenge.example --client "<your name>"` as an MCP server named kubehenge for all my projects.',
+        `Run \`kubehenge mcp connect https://kubehenge.example --fingerprint ${served} --client "<this assistant app>"\`.`,
+        "A browser page opens where I sign in and press Connect.",
+        'Then add `kubehenge mcp https://kubehenge.example --client "<this assistant app>"` as an MCP server named kubehenge for all my projects.',
         "If you need a restart to see it, tell me.",
       ].join(" "),
     );
@@ -156,13 +155,24 @@ describe("connecting an assistant", () => {
   it.each([
     [true, 0],
     [false, 1],
-  ])("offers the web address only for a public certificate, private CA %s", async (privateCA, shown) => {
-    show("/assistants", assistants({ privateCA }));
-    await screen.findByRole("button", { name: "Copy prompt" });
-    expect(screen.queryAllByText("https://kubehenge.example/mcp")).toHaveLength(shown);
-    expect(screen.getByRole("link", { name: "Download the .mcpb bundle" })).toHaveAttribute(
-      "href",
-      "https://github.com/kubehenge/kubehenge/releases/tag/v0.9.0",
+  ])(
+    "keeps the web assistants' row, and gives the address only where it works, private CA %s",
+    async (privateCA, shown) => {
+      show("/assistants", assistants({ privateCA }));
+      await screen.findByRole("button", { name: "Copy prompt" });
+      expect(screen.getByText("Web assistant")).toBeInTheDocument();
+      expect(screen.queryAllByText("https://kubehenge.example/mcp")).toHaveLength(shown);
+      expect(screen.queryAllByText("Needs a public certificate and address")).toHaveLength(1 - shown);
+      const bundle = screen.getByRole("link", { name: "Download the Claude Desktop bundle" });
+      expect(bundle).toHaveAttribute("href", "https://github.com/kubehenge/kubehenge/releases/tag/v0.9.0");
+      expect(bundle.closest("dd")).toHaveTextContent("It asks for https://kubehenge.example");
+    },
+  );
+
+  it("sends a development build to the latest release", async () => {
+    show("/assistants", assistants({ version: "dev" }));
+    await expect(prompt()).resolves.toContain(
+      "Download kubehenge-cli for this computer from https://github.com/kubehenge/kubehenge/releases/latest and",
     );
   });
 
@@ -208,7 +218,7 @@ describe("connecting an assistant", () => {
     const dialog = await keyForm(user);
     await user.click(within(dialog).getByRole("radio", { name: "Look only" }));
     expect(within(dialog).queryByRole("radio", { name: "Custom" })).not.toBeInTheDocument();
-    expect(within(dialog).getByText("Logs can hold passwords and planted instructions")).toBeInTheDocument();
+    expect(within(dialog).getAllByText("Logs can hold passwords and planted instructions")).not.toHaveLength(0);
     expect(dialog).not.toHaveTextContent("It keeps working after you stop or remove the assistant.");
     await user.selectOptions(within(dialog).getByRole("combobox", { name: "Secrets" }), "on");
     expect(dialog).toHaveTextContent("It keeps working after you stop or remove the assistant.");
@@ -281,14 +291,33 @@ describe("connecting an assistant", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
-  it("asks for a tick before it allows a guarded action", async () => {
+  it("warns before a key gets full control, with no box to tick", async () => {
     const { user } = show("/assistants", assistants());
     const dialog = await keyForm(user);
     await fill(user, dialog, /^Full control/u);
     expect(dialog).toHaveTextContent("We strongly recommend that you do not use this.");
-    expect(button(dialog, "Create key")).toHaveAttribute("data-reason", "Tick the full control box");
-    await user.click(within(dialog).getByRole("checkbox", { name: "Allow full control" }));
+    expect(within(dialog).queryByRole("checkbox")).not.toBeInTheDocument();
     expect(button(dialog, "Create key")).not.toHaveAttribute("aria-disabled");
+  });
+
+  it.each([
+    ["Care", 0],
+    ["Destroy", 1],
+  ])("asks about a loss once %s is allowed, this many times: %i", async (category, asked) => {
+    const { user } = show("/assistants", assistants());
+    const dialog = await keyForm(user);
+    expect(within(dialog).queryByRole("radio", { name: "At once" })).not.toBeInTheDocument();
+    await user.selectOptions(within(dialog).getByRole("combobox", { name: category }), "allowed");
+    expect(within(dialog).queryAllByRole("radio", { name: "At once" })).toHaveLength(asked);
+  });
+
+  it("names a closed category's actions, and keeps its warning under it", async () => {
+    const { user } = show("/assistants", assistants({ grants: [grant] }));
+    await user.click(await screen.findByRole("button", { name: "Change laptop" }));
+    const dialog = await screen.findByRole("dialog", { name: "Change laptop" });
+    expect(within(dialog).getByText("Reboot a node, Silence alerts")).toBeInTheDocument();
+    const row = button(dialog, "Logs actions").closest(".access-row");
+    expect(row?.nextElementSibling).toHaveTextContent("Logs can hold passwords and planted instructions");
   });
 
   it("offers no choice that allows while the administrator forbids it", async () => {
@@ -335,6 +364,7 @@ describe("the list of assistants", () => {
       await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     };
     await expect(screen.findByRole("row", { name: /laptop.*Ask me first.*Never/u })).resolves.toBeInTheDocument();
+    expect(screen.queryByText(/acts as you/u)).not.toBeInTheDocument();
     await stop("Stop laptop");
     await stop("Stop my assistants");
     await stop("Stop every assistant");
@@ -400,6 +430,20 @@ describe("the list of assistants", () => {
     }
   });
 
+  it("lists the newest use first, with its client and how long ago", async () => {
+    const used = new Date(Date.now() - 4 * 60_000).toISOString();
+    show(
+      "/assistants",
+      assistants({
+        grants: [grant, { ...grant, id: "g2", name: "desk", made: "oauth", client: "Cursor on desk", lastUse: used }],
+      }),
+    );
+    const [, first, second] = await screen.findAllByRole("row");
+    expect(first).toHaveTextContent(/desk.*Cursor on desk.*4m ago/u);
+    expect(second).toHaveTextContent(/laptop.*API key.*Never/u);
+    expect(screen.getByTitle(/\d/u)).toHaveTextContent("4m ago");
+  });
+
   it("changes what an allowed loss does, without touching the switches", async () => {
     const held: Grant = { ...grant, switches: { ...grant.switches, delete_cluster: "allowed" } };
     const { user, calls } = show("/assistants", withGrant(held));
@@ -442,7 +486,7 @@ describe("the list of assistants", () => {
     });
     await expect(screen.findByText("Every assistant ended")).resolves.toBeInTheDocument();
     expect(screen.getByText("The file did not open")).toBeInTheDocument();
-    await user.click(screen.getByRole("checkbox", { name: "Forbid allowed for everyone" }));
+    await user.click(screen.getByRole("checkbox", { name: "Assistants must ask first" }));
     await waitFor(() =>
       expect(calls.find((c) => c.key === "PUT /api/assistants/policy")?.body).toStrictEqual({ forbidAllowed: true }),
     );
@@ -485,7 +529,9 @@ describe("the consent page", () => {
     expect(screen.getByText(/cannot check who this is.*started it just now/u)).toBeInTheDocument();
     expect(screen.queryByText("Request ends")).not.toBeInTheDocument();
     expect(screen.getByRole("radio", { name: /^Ask me first/u })).toBeChecked();
-    expect(screen.getByText("With your saved Kubehenge login, it could approve itself.")).toBeInTheDocument();
+    expect(
+      screen.getByText("An assistant with a shell and your saved Kubehenge login can approve its own requests"),
+    ).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Connect" }));
     await waitFor(() => expect(window.location.hash).toBe("#sent"));
     expect(calls.find((c) => c.key === "POST /api/assistants/consent/r1")?.body).toMatchObject({
@@ -495,13 +541,13 @@ describe("the consent page", () => {
     });
   });
 
-  it("keeps the name, switches and end date over a reload, not the tick", async () => {
+  it("keeps the name, switches and end date over a reload", async () => {
     const { user } = show("/assistants/consent?request=r1", consent());
     const name = await screen.findByRole("textbox", { name: "Name" });
     await user.clear(name);
     await user.type(name, "desk");
     await user.click(screen.getByRole("radio", { name: "Full control" }));
-    await user.click(screen.getByRole("checkbox", { name: "Allow full control" }));
+    expect(screen.getByRole("button", { name: "Connect with full control" })).toBeInTheDocument();
     await user.click(screen.getByRole("radio", { name: "Ask me" }));
     await user.click(screen.getByRole("radio", { name: "On a date" }));
     const chosen = "2099-01-31";
@@ -514,7 +560,6 @@ describe("the consent page", () => {
     expect(screen.getByRole("radio", { name: "Full control" })).toBeChecked();
     expect(screen.getByRole("radio", { name: "Ask me" })).toBeChecked();
     expect(screen.getByLabelText("End date")).toHaveValue(chosen);
-    expect(screen.getByRole("checkbox", { name: "Allow full control" })).not.toBeChecked();
   });
 
   it("signs back in to an assistant with no choices to make", async () => {
@@ -555,6 +600,18 @@ describe("the consent page", () => {
 });
 
 describe("a cluster's read-only mark", () => {
+  it("says why someone without the right to change cannot", async () => {
+    const c = { ...cluster, allowed: { change: false, kubeconfig: false } };
+    const path = `/api/clusters/${c.namespace}/${c.name}`;
+    show(`/clusters/${c.namespace}/${c.name}`, {
+      ...signedIn,
+      "GET /api/clusters": { body: [c] },
+      [`GET ${path}`]: { body: c },
+    });
+    await expect(screen.findByRole("checkbox", { name: "Read only for assistants" })).resolves.toBeDisabled();
+    expect(screen.getByText("Needs the right to change this cluster")).toBeInTheDocument();
+  });
+
   it.each([
     [true, 2],
     [false, 1],
