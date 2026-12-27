@@ -302,7 +302,7 @@ It takes effect only where the administrator switched it on for the management c
 
 ##### Failover and quorum
 
-Proxmox VE's HA manager migrates VMs that share a node apart. It restarts the VM of a failed node on another one. A node running an HA resource arms Proxmox VE's watchdog and restarts itself when it loses quorum. On a Proxmox VE cluster without a reliable quorum, leave HA off.
+Proxmox VE's HA manager migrates VMs that share a node apart. It restarts the VM of a failed node on another one. A node running an HA resource arms Proxmox VE's watchdog and restarts itself when it loses quorum. On a Proxmox VE cluster without a reliable quorum, leave HA off. When Proxmox VE refuses a change to HA, the cluster's `HARulesPending` condition and the Health page give its answer until a later try gets through.
 
 Workers are not HA resources. The health check replaces a worker lost with its node.
 
