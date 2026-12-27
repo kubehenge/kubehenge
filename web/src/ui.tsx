@@ -476,7 +476,17 @@ export const revealed = (el: HTMLElement | null): void => {
 };
 
 /** Copy puts text on the clipboard. */
-export function Copy({ text, label, onCopied }: { text: string; label: string; onCopied?: () => void }): JSX.Element {
+export function Copy({
+  text,
+  label,
+  className,
+  onCopied,
+}: {
+  text: string;
+  label: string;
+  className?: string;
+  onCopied?: () => void;
+}): JSX.Element {
   const [copied, setCopied] = useState(false);
   const copy = async (): Promise<void> => {
     await navigator.clipboard.writeText(text);
@@ -486,6 +496,7 @@ export function Copy({ text, label, onCopied }: { text: string; label: string; o
   return (
     <button
       type="button"
+      className={className}
       onClick={() => {
         void copy();
       }}

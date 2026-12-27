@@ -16,6 +16,7 @@ import (
 
 	"github.com/kubehenge/kubehenge/pkg/assist"
 	"github.com/kubehenge/kubehenge/pkg/pve"
+	"github.com/kubehenge/kubehenge/pkg/release"
 )
 
 const (
@@ -197,6 +198,8 @@ type assistantsView struct {
 	OAuth         bool         `json:"oauth"`
 	Why           string       `json:"why,omitempty"`
 	Address       string       `json:"address"`
+	Version       string       `json:"version"`
+	Fingerprint   string       `json:"fingerprint,omitempty"`
 	PrivateCA     bool         `json:"privateCA"`
 	Administrator bool         `json:"administrator"`
 	ForbidAllowed bool         `json:"forbidAllowed"`
@@ -215,7 +218,7 @@ func (s *Server) listAssistants(w http.ResponseWriter, r *http.Request, u user) 
 	}
 	v := assistantsView{
 		Address: strings.TrimSuffix(s.PublicAddress(), "/"), PrivateCA: s.privateCA(), Administrator: admin,
-		Grants: []grantView{},
+		Grants: []grantView{}, Version: release.Version, Fingerprint: s.pinned(r),
 	}
 	if v.Address == "" {
 		v.Address = "https://" + r.Host
@@ -679,6 +682,7 @@ type assistantAction struct {
 	Name   string `json:"name"`
 	Title  string `json:"title"`
 	Switch bool   `json:"switch"`
+	Loses  bool   `json:"loses,omitempty"`
 }
 
 type assistantCategory struct {
@@ -693,7 +697,9 @@ func assistantActions(w http.ResponseWriter, _ *http.Request, _ user) {
 		categories[i].Name = c
 		for _, a := range assist.Actions {
 			if a.Category == c {
-				categories[i].Actions = append(categories[i].Actions, assistantAction{Name: a.Name, Title: a.Title, Switch: a.Switch})
+				categories[i].Actions = append(categories[i].Actions, assistantAction{
+					Name: a.Name, Title: a.Title, Switch: a.Switch, Loses: a.Effect == assist.Loses,
+				})
 			}
 		}
 	}

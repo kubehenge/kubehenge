@@ -1,6 +1,15 @@
 import { useEffect, useState, type JSX } from "react";
 
-import { Access, LossChoice, allows, grantProblem, useEndDate, useFullControl } from "./AssistantAccess";
+import {
+  Access,
+  LossChoice,
+  askMeFirst,
+  choiceOf,
+  fullControlWarning,
+  grantProblem,
+  losesAllowed,
+  useEndDate,
+} from "./AssistantAccess";
 import {
   answerConsent,
   assistantActions,
@@ -74,13 +83,12 @@ function ConsentForm({
   // oxlint-disable-next-line react/hook-use-state -- read once as the form opens, and never set
   const [draft] = useState(() => draftOf(id));
   const [name, setName] = useState(draft.name ?? request.client);
-  const [switches, setSwitches] = useState(draft.switches);
+  const [switches, setSwitches] = useState(() => draft.switches ?? askMeFirst(actions));
   const [loss, setLoss] = useState<Loss>(draft.loss ?? "wait");
   const [fresh, setFresh] = useState(draft.fresh === true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const end = useEndDate(draft.day);
-  const full = useFullControl(actions, switches);
   const host = hostOf(request.redirect);
   const to = request.onward === "" ? host : hostOf(request.onward);
   const here = loopback(to);
@@ -91,7 +99,6 @@ function ConsentForm({
           name,
           dated: end.dated,
           switches,
-          confirmed: full.confirmed,
         })
       : undefined;
   const given = (): ConsentAnswer =>
@@ -100,7 +107,7 @@ function ConsentForm({
           allow: true,
           name: name.trim(),
           switches,
-          loss: allows(switches) ? loss : undefined,
+          loss: losesAllowed(actions, switches) ? loss : undefined,
           ends: end.ends,
           new: fresh ? true : undefined,
         }
@@ -138,7 +145,7 @@ function ConsentForm({
           <Status state={here ? "ok" : "warning"} text={here ? "This computer" : "Another computer"} />
         </dd>
       </dl>
-      <p className="warning">Kubehenge cannot check who this is. Allow it only if you started it just now.</p>
+      <p className="warning">Kubehenge cannot check who this is. Connect it only if you started it just now.</p>
       {request.again !== undefined && (
         <label className="check">
           <input type="checkbox" checked={fresh} onChange={(e) => setFresh(e.target.checked)} />
@@ -147,19 +154,31 @@ function ConsentForm({
       )}
       {again === undefined ? (
         <>
-          <Field label="Name">
-            {(field) => <input id={field} value={name} autoComplete="off" onChange={(e) => setName(e.target.value)} />}
-          </Field>
-          <Access actions={actions} value={switches} forbidAllowed={request.forbidAllowed} onChange={setSwitches} />
-          {allows(switches) && <LossChoice value={loss} onChange={setLoss} />}
-          {full.field}
-          {end.field}
+          <Access
+            actions={actions}
+            value={switches}
+            forbidAllowed={request.forbidAllowed}
+            folded
+            onChange={setSwitches}
+          />
+          {losesAllowed(actions, switches) && <LossChoice value={loss} onChange={setLoss} />}
+          {fullControlWarning(actions, switches)}
+          <details className="detail fold">
+            <summary>Name and end date</summary>
+            <Field label="Name">
+              {(field) => (
+                <input id={field} value={name} autoComplete="off" onChange={(e) => setName(e.target.value)} />
+              )}
+            </Field>
+            {end.field}
+          </details>
+          <p className="muted">An assistant with a shell and your saved Kubehenge login can approve its own requests</p>
         </>
       ) : (
         <p>{`Signs back in to ${again}, with its switches`}</p>
       )}
       <ErrorBox message={error} />
-      <div className="actions">
+      <div className="actions actions-sticky">
         <button
           type="button"
           data-write
@@ -171,7 +190,9 @@ function ConsentForm({
           Refuse
         </button>
         <Submit busy={busy} problem={problem}>
-          Allow
+          {again === undefined && switches !== undefined && choiceOf(actions, switches) === "Full control"
+            ? "Connect with full control"
+            : "Connect"}
         </Submit>
       </div>
     </form>

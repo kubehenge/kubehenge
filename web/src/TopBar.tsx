@@ -115,6 +115,9 @@ export function TopBar({
               </Link>
             )}
             {approvals}
+            <Link to="/assistants" current={path === "/assistants" || path.startsWith("/assistants/")}>
+              Assistants
+            </Link>
           </nav>
           {canManage && <ManagementMark run={managing} />}
           <button type="button" className="go" onClick={() => onPalette()}>
@@ -164,7 +167,6 @@ export function TopBar({
           </a>
         )}
         {tokensLinked(settingUp, canManage) && <Link to="/tokens">API tokens</Link>}
-        {!settingUp && <Link to="/assistants">Assistants</Link>}
         <ThemeButton />
         <ShortcutsToggle />
         {version !== undefined && (

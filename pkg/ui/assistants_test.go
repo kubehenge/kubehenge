@@ -67,4 +67,11 @@ func TestTheActionsAreForSignedInUsers(t *testing.T) {
 	if first := got.Categories[0].Actions[0]; first != (assistantAction{Name: "list_clusters", Title: "List clusters", Switch: true}) {
 		t.Errorf("first action = %+v", first)
 	}
+	for _, c := range got.Categories {
+		for _, a := range c.Actions {
+			if want := a.Name == "delete_cluster"; want && !a.Loses || a.Name == "list_clusters" && a.Loses {
+				t.Errorf("%s loses = %v", a.Name, a.Loses)
+			}
+		}
+	}
 }

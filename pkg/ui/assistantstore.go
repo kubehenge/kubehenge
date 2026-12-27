@@ -170,6 +170,16 @@ func (s *Server) fingerprint(r *http.Request) ([]byte, bool) {
 	return sum, proxied || r.TLS == nil
 }
 
+// pinned is the served certificate's fingerprint for a client to hold, and nothing behind a proxy,
+// which shows its own certificate.
+func (s *Server) pinned(r *http.Request) string {
+	served := s.servedCertificate()
+	if _, proxied := s.fingerprint(r); proxied || served == nil {
+		return ""
+	}
+	return appliance.Fingerprint(served.pair.Leaf)
+}
+
 // oauthKey reads the key in path, made anew when there is none.
 func oauthKey(path string) ([]byte, error) {
 	key, err := os.ReadFile(filepath.Clean(path))

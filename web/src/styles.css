@@ -3642,6 +3642,11 @@ details.detail[open] > .detail-text {
   border-color: var(--error);
 }
 
+.access .hint {
+  margin-block: 4px 8px;
+  padding-inline-start: calc(1em + 8px);
+}
+
 /* A note on one choice sits under its words, not under the box or button before them. */
 .check + .hint {
   margin: -6px 0 8px calc(13px + 8px);
@@ -3804,6 +3809,10 @@ fieldset.choices legend {
 
 .warning-lines p {
   margin: 0;
+}
+
+.access .warning {
+  margin-block: 4px 8px;
 }
 
 /* What to act on before the rest of the page, such as a stalled roll or deletion: its own callout,
@@ -5060,6 +5069,10 @@ input:read-only:not([type="checkbox"], [type="radio"]) {
   margin-block-start: 6px;
 }
 
+.dialog-body > .fault-actions {
+  margin-block-end: 12px;
+}
+
 .fault-fix {
   flex: none;
   margin-inline-start: auto;
@@ -6160,39 +6173,74 @@ fieldset.plain {
   margin: 0;
 }
 
-/* The switches of a grant, one fold per category, and a connected client's setup steps. */
+/* The switches of a grant, one line per category. */
 .access {
   margin-block-end: 10px;
 }
 
 .access-row {
-  display: flex;
+  display: grid;
+  grid-template-columns: 1fr 9.5em;
   gap: 8px 16px;
   align-items: center;
-  justify-content: space-between;
 
   padding-block: 3px;
+  border-block-end: 1px solid var(--line);
 }
 
-.access-controls {
-  display: flex;
-  gap: 8px;
-  align-items: center;
+.access-name {
+  flex: 1;
+
+  padding-inline: 0;
+  border: 0;
+
+  text-align: start;
+
+  background: none;
+}
+
+.access-name::before {
+  content: "▸";
+
+  display: inline-block;
+
+  inline-size: 1em;
+  margin-inline-end: 8px;
+
+  color: var(--dim);
+}
+
+.access-name[aria-expanded="true"]::before {
+  transform: rotate(90deg);
 }
 
 .access-action {
-  padding-inline-start: 18px;
+  padding-inline-start: calc(1em + 8px);
 }
 
-.setup-steps {
-  display: grid;
-  gap: 8px;
-  padding-inline-start: 20px;
+.access-category {
+  grid-template-columns: 7rem minmax(0, 1fr) 9.5em;
 }
 
-/* A configuration file's lines stay as they are. */
-.setup-steps .command {
-  white-space: pre-wrap;
+.access-titles {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* A phone has no room for the names, and a cut one says nothing. */
+@media (width < 600px) {
+  .access-category {
+    grid-template-columns: 1fr 9.5em;
+  }
+
+  .access-titles {
+    display: none;
+  }
+}
+
+.summary + .warning {
+  margin-block-start: 12px;
 }
 
 /* A request's names, paths and an assistant's words may have no space to break at. */
@@ -6399,4 +6447,43 @@ fieldset.plain {
     grid-column: 1 / -1;
     grid-row: 1;
   }
+}
+
+.connect {
+  margin-block-start: 16px;
+}
+
+.connect-prompt {
+  user-select: all;
+
+  max-inline-size: 72ch;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+
+  font-family: var(--mono);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.connect-actions,
+.connect-address {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.connect-address code {
+  overflow-wrap: anywhere;
+}
+
+.access-choice {
+  margin-block-end: 6px;
+}
+
+.access-choice > span {
+  display: block;
+  padding-inline-start: 24px;
+  font-size: 13px;
 }
