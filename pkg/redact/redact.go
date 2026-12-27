@@ -47,6 +47,9 @@ var (
 	// A PEM block in base64, as kubeconfigs and Secrets hold them.
 	encodedPEM = regexp.MustCompile(`LS0tLS1CRUdJTi[A-Za-z0-9+/]*={0,2}`)
 	base64Run  = regexp.MustCompile(`[A-Za-z0-9+/]{16,}={0,2}`)
+	// The first line of base64 that wraps, and a line that carries it on.
+	wrapStart = regexp.MustCompile(`^(\s*)((?:.*?[^A-Za-z0-9+/])?)([A-Za-z0-9+/]{16,})\s*$`)
+	wrapNext  = regexp.MustCompile(`^(\s*)([A-Za-z0-9+/]+={0,2})\s*$`)
 	// A private key, or a kubeconfig's key, inside a larger text in base64.
 	encodedKeys = slices.Concat(inBase64("PRIVATE KEY-----"), inBase64("client-key-data: "))
 	// An image's tag, which follows a name such as external-secrets as a value would.
@@ -151,7 +154,7 @@ func Line(s string) string {
 	}
 	s = encodedPEM.ReplaceAllStringFunc(s, encodedValue)
 	s = base64Run.ReplaceAllStringFunc(s, func(run string) string {
-		if slices.ContainsFunc(encodedKeys, func(key string) bool { return strings.Contains(run, key) }) {
+		if holdsKey(run) {
 			return Mark
 		}
 		return run
@@ -261,10 +264,18 @@ type Lines struct {
 	full bool
 	// hexNext is set when the line before announced a certificate key.
 	hexNext bool
+	// width is the length of a line of the wrapped base64 that holds a key, zero outside one.
+	width int
+	// indent is what its lines start with, not yet known while anyIndent is set.
+	indent    string
+	anyIndent bool
 }
 
 // Add redacts the next line.
 func (k *Lines) Add(line string) {
+	if k.width > 0 && k.wrapped(line) {
+		return
+	}
 	if k.left > 0 && k.takes(line) {
 		return
 	}
@@ -284,7 +295,29 @@ func (k *Lines) Add(line string) {
 		}
 		k.hexNext = certificateKeyNext.MatchString(line)
 		k.Out = append(k.Out, redacted)
+		if m := wrapStart.FindStringSubmatch(line); len(m) > 0 && holdsKey(m[3]) {
+			k.width, k.indent, k.anyIndent = len(m[3]), m[1], m[2] != ""
+		}
 	}
+}
+
+// wrapped tells whether the line carries on the base64 that holds a key.
+func (k *Lines) wrapped(line string) bool {
+	m := wrapNext.FindStringSubmatch(line)
+	if len(m) == 0 || !k.anyIndent && m[1] != k.indent {
+		k.width = 0
+		return false
+	}
+	k.indent, k.anyIndent = m[1], false
+	// A shorter line, or padding, ends the block.
+	if len(m[2]) < k.width || strings.HasSuffix(m[2], "=") {
+		k.width = 0
+	}
+	return true
+}
+
+func holdsKey(run string) bool {
+	return slices.ContainsFunc(encodedKeys, func(key string) bool { return strings.Contains(run, key) })
 }
 
 // takes tells whether the line belongs to the open key.

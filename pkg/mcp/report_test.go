@@ -67,3 +67,13 @@ image registry.k8s.io/pause:3.10@sha256:0f1e, lookup <address> on <address>:53, 
 		t.Errorf("scrubbed = %q", got)
 	}
 }
+
+func TestLongReportKeepsItsStartAndLastLines(t *testing.T) {
+	t.Parallel()
+	text := "Kubehenge v0.7.0: cluster creation failed\n" + strings.Repeat("I1227 waiting for the machine\n", 1000) + "E1227 storage does not exist"
+	got := (&Problem{Kind: "bug", Text: text}).Report()
+	if len(got.URL) >= maxLink || !strings.HasPrefix(got.Text, "Kubehenge v0.7.0: cluster creation failed\n") ||
+		!strings.HasSuffix(got.Text, "\nE1227 storage does not exist") || strings.Count(got.Text, linesLeftOut) != 1 {
+		t.Errorf("%d %s", len(got.URL), got.Text)
+	}
+}

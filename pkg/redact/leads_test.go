@@ -57,3 +57,25 @@ func TestAmountsStay(t *testing.T) {
 		}
 	}
 }
+
+func TestWrappedEncodedKeyIsTakenOut(t *testing.T) {
+	t.Parallel()
+	// Put together here so that no scanner takes a test value for a real one.
+	pem := "-----BEGIN " + "RSA PRIVATE KEY-----\n" + strings.Repeat("planted", 40) + "\n-----END " + "RSA PRIVATE KEY-----\n"
+	var rows []string
+	for rest := base64.StdEncoding.EncodeToString([]byte(pem)); rest != ""; {
+		n := min(len(rest), 76)
+		rows, rest = append(rows, rest[:n]), rest[n:]
+	}
+	after := "\nmachine web-cp-1 is ready\nDone"
+	for _, block := range []struct{ head, indent string }{{"", ""}, {"  tls:\n", "    "}, {"value: ", ""}} {
+		in := block.head + block.indent + strings.Join(rows, "\n"+block.indent) + after
+		want := block.head + block.indent + Mark + after
+		if block.head == "value: " {
+			want = block.head + Mark + after
+		}
+		if got := Text(in); got != want {
+			t.Errorf("Text(%q) = %q", in, got)
+		}
+	}
+}

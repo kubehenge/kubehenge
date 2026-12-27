@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"regexp"
 	"slices"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -30,6 +31,7 @@ const (
 	// maxLink is what a link to the issue form stays under.
 	maxLink = 8000
 
+	linesLeftOut   = "[older lines left out]"
 	removedName    = "<name>"
 	removedAddress = "<address>"
 )
@@ -69,13 +71,25 @@ func (p *Problem) Report() BugReport {
 		return BugReport{URL: securityURL, SecurityURL: securityURL, Text: p.Text, Hint: privateHint}
 	}
 	text := []rune(p.Text)
-	for {
-		link := p.link(string(text))
-		if len(link) < maxLink || len(text) == 0 {
-			return BugReport{URL: link, SecurityURL: securityURL, Text: string(text), Hint: reportHint}
-		}
-		text = text[:len(text)*9/10]
+	cut := sort.Search(len(text), func(cut int) bool { return len(p.link(shortened(text, len(text)-cut))) < maxLink })
+	fitted := shortened(text, len(text)-cut)
+	return BugReport{URL: p.link(fitted), SecurityURL: securityURL, Text: fitted, Hint: reportHint}
+}
+
+// shortened keeps about so many characters of a text: its start, which says what failed, and its
+// end, where the last log lines usually hold the cause. Whole lines go from between them.
+func shortened(text []rune, keep int) string {
+	if keep >= len(text) {
+		return string(text)
 	}
+	start, end := string(text[:keep/4]), string(text[len(text)-(keep-keep/4):])
+	if i := strings.LastIndexByte(start, '\n'); i > 0 {
+		start = start[:i]
+	}
+	if _, whole, found := strings.Cut(end, "\n"); found && whole != "" {
+		end = whole
+	}
+	return start + "\n" + linesLeftOut + "\n" + end
 }
 
 func (p *Problem) link(text string) string {
