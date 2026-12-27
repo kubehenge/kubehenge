@@ -84,7 +84,7 @@ var samples = map[string][]string{
 	"delete_template":      {`{"vmid":900}`},
 	"add_appliance_backup": {`{}`},
 	"change_access": {
-		`{"right":{"name":"Destroy","state":"approval"}}`, `{"namespace":"a","cluster":"b","read_only":false}`,
+		`{"right":{"name":"Data loss","state":"approval"}}`, `{"namespace":"a","cluster":"b","read_only":false}`,
 		`{"api_token":{"create":"ci"}}`,
 	},
 	"change_management_cluster": {
