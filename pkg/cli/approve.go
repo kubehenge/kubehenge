@@ -32,8 +32,8 @@ type assistantRequest struct {
 	Title   string         `json:"title"`
 	Confirm string         `json:"confirm"`
 	Input   []assist.Input `json:"input"`
-	// Approver is who can approve, set only when the signed-in user cannot.
-	Approver string `json:"approver"`
+	// CannotApprove is why the signed-in user may not approve, empty when they may.
+	CannotApprove string `json:"cannotApprove"`
 	// Once is a new API token, answered this one time.
 	Once string `json:"once"`
 }
@@ -114,8 +114,8 @@ func (o *approveOptions) decide(cmd *cobra.Command, c *interfaceClient, path str
 		}
 		return say(cmd, "Refused")
 	}
-	if q.Approver != "" {
-		return fmt.Errorf("only %s can approve this. It still waits", q.Approver)
+	if q.CannotApprove != "" {
+		return fmt.Errorf("%s. It still waits", strings.TrimSuffix(q.CannotApprove, "."))
 	}
 	body, err := o.approval(cmd, &q)
 	if err != nil {

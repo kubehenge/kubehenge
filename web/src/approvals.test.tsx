@@ -220,7 +220,7 @@ describe("the approvals page", () => {
 
   it("shows Approve disabled with who can approve, and nothing to fill in", async () => {
     const asking = request({
-      approver: "ops@pve",
+      cannotApprove: "only ops@pve approves this",
       action: "delete_cluster",
       answers: { backup: "take_first" },
       confirm: "web",
@@ -230,7 +230,7 @@ describe("the approvals page", () => {
     const asked = await card();
     const button = named(asked, "Approve");
     expect(button).toHaveAttribute("aria-disabled", "true");
-    expect(asked).toHaveTextContent("Only ops@pve can approve");
+    expect(asked).toHaveTextContent("Only ops@pve approves this.");
     expect(within(asked).queryByLabelText("Type web")).not.toBeInTheDocument();
     expect(within(asked).queryByLabelText("gitops.password")).not.toBeInTheDocument();
     expect(within(asked).queryByRole("checkbox")).not.toBeInTheDocument();

@@ -50,8 +50,8 @@ export interface AssistantRequest {
   input?: Input[];
   /** The names of the secrets the approver enters. */
   secrets?: string[];
-  /** Who can approve, set only when the reader cannot. */
-  approver?: string;
+  /** Why the reader may not approve, set only when they may not. */
+  cannotApprove?: string;
   /** A new API token, answered this one time. */
   once?: string;
   /** What the approver types, when anything. */

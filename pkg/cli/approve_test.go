@@ -92,7 +92,7 @@ func TestApproveSendsNothingWithoutWhatTheApproverEnters(t *testing.T) {
 		"another name":  {nil, "wep\n", "was not typed"},
 		"no answer":     {nil, "", "was not typed"},
 		"no secret":     {map[string]any{"confirm": "", "secrets": []string{"gitops.password"}}, "\n", "was not entered"},
-		"no rights":     {map[string]any{"approver": "ops@pve"}, "web\n", "only ops@pve can approve"},
+		"no rights":     {map[string]any{"cannotApprove": "only ops@pve approves this"}, "web\n", "only ops@pve approves this. It still waits"},
 		"already ended": {map[string]any{"state": "refused", "by": "ops@pve"}, "web\n", "is refused, by ops@pve"},
 	} {
 		fake := deletion(c.over)

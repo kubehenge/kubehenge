@@ -2,7 +2,7 @@ import { useState, type JSX, type SyntheticEvent } from "react";
 
 import { GateButton, Reason, Submit } from "./blocked";
 import type { AssistantRequest, Decision } from "./requests-api";
-import { Field, filled } from "./ui";
+import { Field, filled, sentence } from "./ui";
 
 // The changes a backup can be taken before.
 const backedUp = new Set(["delete_cluster", "restore_backup", "restore_etcd"]);
@@ -25,7 +25,7 @@ export function RequestDecision({
   const asked = q.answers?.["backup"];
   const tickable = asked !== undefined && backedUp.has(q.action ?? "");
   const [backUp, setBackUp] = useState(asked === "take_first");
-  const allowed = !filled(q.approver);
+  const allowed = !filled(q.cannotApprove);
   const wanted = allowed && filled(q.confirm) ? q.confirm : undefined;
   const names = allowed ? (q.secrets ?? []) : [];
   const empty = names.find((n) => !filled(secrets[n]));
@@ -83,10 +83,10 @@ export function RequestDecision({
           </Submit>
         ) : (
           <>
-            <GateButton reason={`Only ${q.approver} can approve`} quiet className="primary">
+            <GateButton reason={sentence(q.cannotApprove ?? "")} quiet className="primary">
               Approve
             </GateButton>
-            <Reason block={{ why: `Only ${q.approver} can approve` }} />
+            <Reason block={{ why: sentence(q.cannotApprove ?? "") }} />
           </>
         )}
         <button type="button" disabled={busy} onClick={() => onRefuse({ confirm: "", note })}>
