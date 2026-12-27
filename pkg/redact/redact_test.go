@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestLine(t *testing.T) {
@@ -281,6 +282,7 @@ func TestSecretsInCommandsAndFilesAreTakenOut(t *testing.T) {
 }
 
 func TestAKeySplitOverWrappedOrPrefixedLines(t *testing.T) {
+	t.Parallel()
 	const body = "MIIEowIBAAKCAQEA0vx7agoebGcQSuuPiLJXZptN9nndrQmbXEps2aiAFbWhM78L"
 	begin := "-----BEGIN " + "RSA PRIVATE KEY-----"
 	prefixed := func(lines ...string) string {
@@ -314,5 +316,17 @@ func TestAKeySplitOverWrappedOrPrefixedLines(t *testing.T) {
 	after := prefixed(chunks...) + "\nt INFO web-0 done"
 	if got := Text(after); !strings.HasSuffix(got, "web-0 done") {
 		t.Errorf("the line after a wrapped key: %q", got)
+	}
+}
+
+func TestALongLineOfDashesIsReadInLinearTime(t *testing.T) {
+	t.Parallel()
+	dashes := strings.Repeat("-", 1<<20)
+	start := time.Now()
+	var k Lines
+	k.Add(dashes)
+	k.Add(dashes)
+	if took := time.Since(start); took > 20*time.Second {
+		t.Fatalf("two lines of 1 MiB took %s", took)
 	}
 }

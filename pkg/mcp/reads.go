@@ -109,9 +109,11 @@ const (
 	resultsSpec = "{~velero ~cluster namespaces[namespace ~messages] more}"
 )
 
+const toolGetCluster = "get_cluster"
+
 var reads = map[string][]view{
 	"list_clusters": {{name: keyClusters, path: "/api/clusters", wrap: keyClusters, spec: "clusters[" + summarySpec + "]"}},
-	"get_cluster": {
+	toolGetCluster: {
 		{name: "cluster", path: clusterPath, spec: clusterSpec},
 		{name: "gitops_key", path: clusterPath + "/gitops/key", spec: "deployKey deployKeyFingerprint state ~problem"},
 		{name: "ingress_ca", path: clusterPath + "/certificates/ca", spec: keyCertificate + "!", plainText: true},
@@ -871,8 +873,11 @@ func partsOf(s string, limit int) []string {
 	var part strings.Builder
 	size := 0
 	add := func(piece string) {
-		raw, _ := json.Marshal(piece)
+		raw, err := json.Marshal(piece)
 		n := len(raw) - len(`""`)
+		if err != nil {
+			n = len(piece) * worst
+		}
 		if size+n > limit && size > 0 {
 			parts, size = append(parts, part.String()), 0
 			part.Reset()
@@ -1404,7 +1409,7 @@ func whenDone(action string) string {
 	case assist.ActionDefrag:
 		watch = "get_history view events"
 	case assist.ActionAbandon, assist.ActionRollOut, "forget_machine":
-		watch = "get_cluster"
+		watch = toolGetCluster
 	case "change_certificate":
 		watch = "get_appliance view certificate"
 	// Not get_history, which needs the management cluster these change.

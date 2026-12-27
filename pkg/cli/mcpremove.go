@@ -41,19 +41,25 @@ its name or id there. It takes the sign-in of kubehenge login.`,
 func removeAssistant(cmd *cobra.Command, c *interfaceClient, name string) error {
 	var list struct {
 		Grants []assist.Grant `json:"grants"`
+		Key    bool           `json:"key"`
+		Why    string         `json:"why"`
 	}
 	if _, err := c.call(cmd.Context(), http.MethodGet, "/api/assistants", nil, &list); err != nil {
 		return err
 	}
-	var found []assist.Grant
+	var found []*assist.Grant
 	all := make([]string, 0, len(list.Grants))
-	for _, g := range list.Grants {
+	for i := range list.Grants {
+		g := &list.Grants[i]
 		all = append(all, fmt.Sprintf("%s (id %s, of %s)", g.Name, g.ID, g.Person))
 		if g.ID == name || g.Name == name {
 			found = append(found, g)
 		}
 	}
 	if len(found) != 1 {
+		if len(all) == 0 && !list.Key && list.Why != "" {
+			return fmt.Errorf("no assistant %q is listed: %s", name, list.Why)
+		}
 		if len(all) == 0 {
 			return fmt.Errorf("no assistant %q: there is none", name)
 		}
@@ -64,7 +70,7 @@ func removeAssistant(cmd *cobra.Command, c *interfaceClient, name string) error 
 		return err
 	}
 	said := "Removed " + g.Name + ". It cannot connect any more."
-	if !g.Stopped && slices.ContainsFunc(assist.Actions, func(a assist.Action) bool {
+	if slices.ContainsFunc(assist.Actions, func(a assist.Action) bool {
 		return a.Category == assist.Secrets && g.State(a.Name) == assist.On
 	}) {
 		said += " A kubeconfig it fetched keeps working."
