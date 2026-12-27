@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"maps"
 	"net/http"
 	"net/url"
@@ -85,14 +84,13 @@ func (s *Server) createFromSpec(w http.ResponseWriter, r *http.Request, u user) 
 	for i := range lost {
 		skipped = append(skipped, lost[i].String()+": "+provisioner.LeftOutEffect(spec, lost[i].name))
 	}
-	body, err := json.Marshal(createRequestOf(spec))
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
-		return
-	}
 	// A dry run applies every check and the user's rights, so that nothing is written for a request
 	// the real one refuses.
-	dry := s.createWith(r, u, body, url.Values{"dryRun": {metav1.DryRunAll}})
+	check := createRequestOf(spec)
+	for _, sec := range restore {
+		check.brought = append(check.brought, sec.Name)
+	}
+	dry := s.createWith(r, u, check, url.Values{"dryRun": {metav1.DryRunAll}})
 	if dry.status >= http.StatusMultipleChoices {
 		dry.relay(w)
 		return
@@ -102,6 +100,12 @@ func (s *Server) createFromSpec(w http.ResponseWriter, r *http.Request, u user) 
 			dry.add("skipped", skipped)
 		}
 		dry.relay(w)
+		return
+	}
+	// A new namespace comes first, as its Secrets may be written only with the role made in it.
+	req := createRequestOf(spec)
+	fresh, ok := s.createNamespace(w, r, &req, u)
+	if !ok || fresh && !s.makeNamespace(r.Context(), w, &u, req.Namespace) {
 		return
 	}
 	// The mark has the controller give each credential its Cluster as owner, or delete it if none comes.
@@ -118,7 +122,7 @@ func (s *Server) createFromSpec(w http.ResponseWriter, r *http.Request, u user) 
 		writeError(w, http.StatusInternalServerError, "no cluster was created, because its Secrets were not restored: "+err.Error())
 		return
 	}
-	got := s.createWith(r, u, body, nil)
+	got := s.createWith(r, u, createRequestOf(spec), nil)
 	switch skipped = append(skipped, refused...); {
 	case got.status != http.StatusCreated:
 		s.removeSecrets(r.Context(), made)
@@ -331,18 +335,16 @@ func readSpec(w http.ResponseWriter, raw string) (*clusterv1.Cluster, []provisio
 	return spec, secrets, true
 }
 
-// createWith runs the create handler on a request body of its own.
-func (s *Server) createWith(r *http.Request, u user, body []byte, query url.Values) *capturedResponse {
+// createWith runs the create on a request of its own.
+func (s *Server) createWith(r *http.Request, u user, create createRequest, query url.Values) *capturedResponse {
 	req := r.Clone(r.Context())
-	req.Body = io.NopCloser(bytes.NewReader(body))
-	req.Header.Set("Content-Type", "application/json")
 	if len(query) > 0 {
 		q := req.URL.Query()
 		maps.Copy(q, query)
 		req.URL.RawQuery = q.Encode()
 	}
 	got := &capturedResponse{header: http.Header{}}
-	s.createCluster(got, req, u)
+	s.create(got, req, u, &create)
 	return got
 }
 
