@@ -46,7 +46,7 @@ export function askMeFirst(actions: AssistantActions, viewOnly = false): Switche
 const meanings: Partial<Record<string, string>> = {
   "Look only": "Reads clusters and logs. Changes nothing.",
   [recommended]: "Asks before every change",
-  "Routine on its own": "Pauses, silences and backs up without asking.",
+  "Routine on its own": "Pauses, silences and backs up without asking",
   "Full control": "Changes and deletes without asking",
 };
 
