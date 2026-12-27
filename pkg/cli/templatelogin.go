@@ -148,14 +148,18 @@ type interfaceBuild struct {
 	NUMA              *bool  `json:"numa,omitempty"`
 }
 
-// interfaceStorage picks the storage as the direct build does, from the storages the user sees.
-func interfaceStorage(ctx context.Context, c *interfaceClient, storage, node string) (string, error) {
-	if storage != "" {
-		return storage, nil
+// interfaceStorages picks the storages as the direct build does, from the storages the user sees.
+func interfaceStorages(ctx context.Context, c *interfaceClient, body *interfaceBuild) error {
+	if body.Storage != "" && body.ImportStorage != "" {
+		return nil
 	}
 	var list []pve.Storage
 	if _, err := c.call(ctx, http.MethodGet, "/api/proxmox/storages", nil, &list); err != nil {
-		return "", fmt.Errorf("listing the storages to choose one for the template: %w. Name the storage with --storage", err)
+		if body.Storage != "" {
+			body.ImportStorage = "local"
+			return nil
+		}
+		return fmt.Errorf("listing the storages to choose one for the template: %w. Name them with --storage and --import-storage", err)
 	}
 	res := make([]storageResource, 0, len(list))
 	for i := range list {
@@ -169,7 +173,16 @@ func interfaceStorage(ctx context.Context, c *interfaceClient, storage, node str
 		}
 		res = append(res, r)
 	}
-	return defaultTemplateStorage(res, []string{node})
+	var err error
+	if body.ImportStorage == "" {
+		if body.ImportStorage, err = importStorageOf(res, []string{body.Node}); err != nil {
+			return err
+		}
+	}
+	if body.Storage == "" {
+		body.Storage, err = defaultTemplateStorage(res, []string{body.Node})
+	}
+	return err
 }
 
 // createViaInterface has the interface build the template, and follows the build to its end. Ending
@@ -177,7 +190,7 @@ func interfaceStorage(ctx context.Context, c *interfaceClient, storage, node str
 func createViaInterface(cmd *cobra.Command, c *interfaceClient, t *templates.Template, body *interfaceBuild) error {
 	ctx := cmd.Context()
 	var err error
-	if body.Storage, err = interfaceStorage(ctx, c, body.Storage, body.Node); err != nil {
+	if err = interfaceStorages(ctx, c, body); err != nil {
 		return err
 	}
 	var job *appliance.JobView

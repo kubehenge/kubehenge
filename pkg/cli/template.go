@@ -442,7 +442,7 @@ type builderFlags struct {
 func (b *builderFlags) add(cmd *cobra.Command) {
 	f := cmd.Flags()
 	f.StringVar(&b.builder.Node, "node", "", "Proxmox VE node to create the template on (required). Several, separated by commas, build on the first that is online and whose CPU runs the node OS")
-	f.StringVar(&b.builder.ImportStorage, "import-storage", "local", "file storage with the import content type, for the downloaded image")
+	f.StringVar(&b.builder.ImportStorage, "import-storage", "", "file storage with the import content type, for the downloaded image (default: local, else the only one)")
 	f.StringVar(&b.builder.Storage, "storage", "", "storage for the template's disk, by default the shared storage with the most room that takes disk images, or on a one-node cluster its own. A template on unshared storage can be cloned on its own node only")
 	f.StringVar(&b.builder.ISOStorage, "iso-storage", "", "storage for the cloud-init ISO while preparing an image, else the node's first ISO storage")
 	poolFlag(cmd, &b.builder.Pool, "pool the template is put in and looked for in, or empty to look in every pool")
@@ -550,6 +550,9 @@ func (b *builderFlags) connect(cmd *cobra.Command, conn *pve.Config) (*templates
 		return nil, err
 	}
 	b.builder.Storage = storage
+	if b.builder.ImportStorage, err = resolveImportStorage(cmd.Context(), c.Client, b.builder.ImportStorage, nodes); err != nil {
+		return nil, err
+	}
 	if note != "" {
 		b.builder.Log("%s", note)
 	}
