@@ -93,7 +93,7 @@ func (s *Server) snapshotKey(w http.ResponseWriter, r *http.Request, u user) {
 	}
 	key, err := s.Appliance.SnapshotKey(r.Context(), req.Passphrase)
 	if errors.Is(err, appliance.ErrNoEtcdBackups) {
-		done(false)
+		done(false, false)
 		writeError(w, http.StatusConflict, err.Error())
 		return
 	}
