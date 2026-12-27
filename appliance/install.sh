@@ -231,9 +231,14 @@ fi
 [ -n "${KUBEHENGE_SHA256}" ] || fail "this script carries no release checksum. Use --release <file> --sha256 <hex>"
 
 work=$(mktemp -d)
+# Ends with the script: exec hands the directory to the installer without running it. Not every sh
+# runs the EXIT trap on a signal, so signals exit.
+trap 'rm -rf "${work}"' EXIT
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
 free_kib=$(df -Pk "${work}" 2> /dev/null | awk 'NR == 2 { print $4 }')
 if [ -n "${free_kib}" ] && [ "${free_kib}" -lt "${work_kib}" ]; then
-    rm -rf "${work}"
     fail "${TMPDIR:-/tmp} has $((free_kib / 1024)) MiB free and the release needs $((work_kib / 1024)) MiB. Free space there, or set TMPDIR to a directory on a larger file system."
 fi
 

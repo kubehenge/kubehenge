@@ -182,3 +182,21 @@ func TestInstallScriptHelpListsTheInterfaceOptionsUnderInstall(t *testing.T) {
 		}
 	}
 }
+
+// A download that fails or is interrupted leaves no temporary directory.
+func TestInstallScriptRemovesItsDirectory(t *testing.T) {
+	t.Parallel()
+	for name, curl := range map[string]string{"failed": "exit 6", "interrupted": "kill -INT $PPID; exit 130"} {
+		r := newScriptRun(t)
+		r.asNode(t)
+		dir := filepath.Dir(r.script)
+		if err := os.WriteFile(filepath.Join(dir, "bin", "curl"), []byte("#!/bin/sh\n"+curl+"\n"), 0o700); err != nil { //nolint:gosec // a script the test runs.
+			t.Fatal(err)
+		}
+		out, err := r.run(t)
+		left, globErr := filepath.Glob(filepath.Join(dir, "tmp.*"))
+		if err == nil || globErr != nil || len(left) != 0 {
+			t.Errorf("%s: %v %v, left %v\n%s", name, err, globErr, left, out)
+		}
+	}
+}

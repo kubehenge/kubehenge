@@ -25,7 +25,9 @@ type fakeHolders struct {
 	vms map[int]*fakeVM
 	// unlisted VMs exist but are not in the pool's listing yet.
 	unlisted map[int]bool
-	next     int
+	// offline nodes do not report: their VMs are listed without a name and answer nothing.
+	offline map[string]bool
+	next    int
 	// created are the VMs created, as "<vmid>@<node>"; deleted those destroyed, with their query.
 	created, deleted []string
 	// failDeletes is how many of the first delete requests Proxmox VE refuses, as with a broken storage.
@@ -43,6 +45,7 @@ func newFakeHolders(n Names) *fakeHolders {
 	return &fakeHolders{
 		vms:      map[int]*fakeVM{4242: {node: "pve1", name: n.VolumeOwner, config: map[string]any{"unused0": "local:vm-4242-disk-0"}}},
 		unlisted: map[int]bool{},
+		offline:  map[string]bool{},
 		next:     200,
 	}
 }
@@ -71,10 +74,20 @@ func (f *fakeHolders) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		var members []map[string]any
 		for vmid, vm := range f.vms {
 			if !f.unlisted[vmid] {
-				members = append(members, map[string]any{"type": "qemu", "vmid": vmid, "name": vm.name, "node": vm.node, "tags": vm.config["tags"]})
+				member := map[string]any{"type": "qemu", "vmid": vmid, "node": vm.node}
+				if !f.offline[vm.node] {
+					member["name"] = vm.name
+				}
+				members = append(members, member)
 			}
 		}
 		reply([]any{map[string]any{"members": members}})
+	case r.URL.Path == "/api2/json/cluster/resources":
+		var guests []map[string]any
+		for vmid, vm := range f.vms {
+			guests = append(guests, map[string]any{"type": "qemu", "vmid": vmid, "node": vm.node, "tags": vm.config["tags"]})
+		}
+		reply(guests)
 	case r.URL.Path == "/api2/json/cluster/nextid":
 		reply(strconv.Itoa(f.next))
 	case len(path) == 3 && path[2] == "qemu" && r.Method == http.MethodPost:
@@ -89,6 +102,10 @@ func (f *fakeHolders) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case len(path) >= 4 && path[2] == "qemu":
 		vmid, _ := strconv.Atoi(path[3])
 		vm, ok := f.vms[vmid]
+		if f.offline[path[1]] {
+			http.Error(w, "No route to host", http.StatusBadGateway)
+			return
+		}
 		if !ok || vm.node != path[1] {
 			http.Error(w, fmt.Sprintf("Configuration file 'nodes/%s/qemu-server/%d.conf' does not exist", path[1], vmid), http.StatusInternalServerError)
 			return
@@ -295,6 +312,8 @@ func TestRenamedHolderIsFoundAndNamedAgain(t *testing.T) {
 	f := newFakeHolders(webNames)
 	f.holder(100, "pve1", 3, webNames)
 	f.vms[100].name = "my-vm"
+	f.vms[100].config["name"] = "my-vm"
+	f.vms[100].config["description"] = holderDescription(webNames) + " made for its volume snapshots."
 	p := holdersProxmox(t, f)
 
 	if err := p.EnsureVolumeHolders(context.Background(), webNames, []string{"pve1"}); err != nil {
@@ -305,5 +324,41 @@ func TestRenamedHolderIsFoundAndNamedAgain(t *testing.T) {
 	}
 	if f.vms[100].name != webNames.VolumeHolders() {
 		t.Errorf("holder 100 is named %q", f.vms[100].name)
+	}
+}
+
+// Proxmox VE sends no name for a VM on a node that does not report, so only its tags tell a holder.
+func TestAHolderOnANodeThatIsDownIsStillAHolder(t *testing.T) {
+	t.Parallel()
+	f := newFakeHolders(webNames)
+	f.holder(100, "pve1", 3, webNames)
+	f.offline["pve1"] = true
+	p := holdersProxmox(t, f)
+
+	if err := p.EnsureVolumeHolders(context.Background(), webNames, []string{"pve1"}); err == nil || len(f.created) != 0 {
+		t.Errorf("err %v, created %v, want no second holder", err, f.created)
+	}
+	if err := p.removeVolumeHolders(context.Background(), webNames); err == nil {
+		t.Error("the cluster's removal left the holder behind")
+	}
+}
+
+func TestATaggedVMThatIsNotTheClustersHolderStays(t *testing.T) {
+	t.Parallel()
+	f := newFakeHolders(webNames)
+	f.holder(100, "pve1", 1, webNames)
+	f.vms[100].name = "my-vm"
+	f.holder(101, "pve1", 1, webNames)
+	f.vms[101].name = "other-copies"
+	f.vms[101].config["name"] = "other-copies"
+	f.vms[101].config["description"] = "Holds copies of the persistent volumes of Kubernetes cluster other, made for it."
+	f.vms[100].config["name"] = "my-vm"
+	p := holdersProxmox(t, f)
+
+	if err := p.removeVolumeHolders(context.Background(), webNames); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.deleted) != 0 {
+		t.Errorf("deleted %v, want neither a hand-tagged VM nor another cluster's holder", f.deleted)
 	}
 }

@@ -51,6 +51,8 @@ func openIDRealm(t *testing.T) *Accounts {
 			replyData(t, w, map[string]any{"username": "carol@corp", "ticket": "PVE:carol@corp:1", "CSRFPreventionToken": "csrf-carol"})
 		case code == "unknown-user":
 			http.Error(w, "authentication failure", http.StatusUnauthorized)
+		case code == "gateway":
+			refuseInStatusLine(t, w, "502 Bad Gateway")
 		case code == "no-ticket":
 			replyData(t, w, map[string]any{"username": "carol@corp"})
 		default:
@@ -114,6 +116,14 @@ func TestOpenIDLoginRefusalsAreAuthenticationFailures(t *testing.T) {
 		if reason != "" && !strings.Contains(err.Error(), reason) {
 			t.Errorf("%s: %v lacks Proxmox VE's reason", code, err)
 		}
+	}
+}
+
+func TestOpenIDLoginThroughAFailingGatewayIsNoRefusal(t *testing.T) {
+	t.Parallel()
+	_, err := openIDRealm(t).OpenIDLogin(context.Background(), "gateway", "s1", "https://kubehenge.internal/oidc/callback")
+	if err == nil || errors.Is(err, ErrAuthentication) {
+		t.Errorf("a gateway's 502: %v", err)
 	}
 }
 

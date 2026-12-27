@@ -115,8 +115,8 @@ func (s *Session) Prepare(ctx context.Context) error {
 	}
 	if s.Cfg.CTID == "" {
 		s.Cfg.CTID = facts.NextID
-	} else if !s.Node.IDFree(ctx, s.Cfg.CTID) {
-		return userErr(fmt.Sprintf("--ctid %s is taken by another guest", s.Cfg.CTID), "Name a free ID, or leave --ctid out")
+	} else if reason := s.Node.IDRefusal(ctx, s.Cfg.CTID); reason != "" {
+		return userErr(fmt.Sprintf("Proxmox VE refuses --ctid %s: %s", s.Cfg.CTID, reason), "Name a free ID, or leave --ctid out")
 	}
 	return nil
 }
