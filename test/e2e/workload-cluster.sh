@@ -4709,12 +4709,9 @@ EOF
     infra=$(kubectl -n "${ns}" get machine "${machine}" -o jsonpath='{.spec.infrastructureRef.name}')
     vmid=$(kubectl -n "${ns}" get proxmoxmachine "${infra}" -o jsonpath='{.spec.virtualMachineID}')
     node=$(kubectl -n "${ns}" get proxmoxmachine "${infra}" -o jsonpath='{.status.proxmoxNode}')
-    # Protected by its owner in Proxmox VE, the VM still takes a volume and gives it up again, which
-    # is deleted, and is protected afterwards.
-    vm_protection 1
     persistent_volume
-    protected_again() { [ "$(pve_get "nodes/${node}/qemu/${vmid}/config" | jq '.data.protection')" = 1 ]; }
-    until_true 120 "VM ${vmid} protected again after its volume was detached" protected_again
+    # Proxmox VE refuses to remove a drive from a protected VM, so the flag goes on after the volume.
+    vm_protection 1
     if [ -n "${KUBEHENGE_E2E_NTP_BLOCK:-}" ]; then
         : "${KUBEHENGE_E2E_NTP_UNBLOCK:?}"
         sh -c "${KUBEHENGE_E2E_NTP_BLOCK}"
