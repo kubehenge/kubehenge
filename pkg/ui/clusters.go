@@ -1971,7 +1971,7 @@ func applyTopology(c *clusterv1.Cluster, req *changeRequest) string {
 			return "pool " + provisioner.PoolLabel(name, provisioner.TopologyPools(c)) + " is autoscaled. Switch autoscaling off to set its workers"
 		}
 		if !setWorkerReplicas(c, name, n) {
-			return "the cluster has no worker pool " + name
+			return noPool(c, name)
 		}
 	}
 	return ""

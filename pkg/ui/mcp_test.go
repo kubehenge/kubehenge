@@ -361,4 +361,8 @@ func TestTheChangeAccessToolReachesTheServer(t *testing.T) {
 	if a.cluster(t).Annotations[assist.ReadOnlyAnnotation] == "" {
 		t.Fatal(a.cluster(t).Annotations)
 	}
+	held := map[string]any{"namespace": a.key.Namespace, "cluster": a.key.Name, "action": "pause", "reason": "needed"}
+	if text, _ := toolText(t, session, "pause_or_resume_cluster", held); !strings.Contains(text, `"ask"`) {
+		t.Errorf("a change to a read-only cluster returns no ask: %s", text)
+	}
 }

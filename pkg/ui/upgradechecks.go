@@ -3,14 +3,17 @@ package ui
 import (
 	"context"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
 	"k8s.io/apimachinery/pkg/api/meta"
+	"k8s.io/utils/ptr"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
+	"github.com/kubehenge/kubehenge/pkg/templates"
 )
 
 // upgradeChecksDeadline bounds the reads of one check: the API server's metrics are a few MiB.
@@ -22,6 +25,8 @@ type upgradeChecksView struct {
 	provisioner.UpgradeFindings
 
 	Lines []string `json:"lines"`
+	// Blockers is what stops the upgrade before the cluster is looked into.
+	Blockers []string `json:"blockers,omitempty"`
 }
 
 // upgradeChecks reads the cluster as its health identity, like the Health page, for the removed
@@ -32,8 +37,51 @@ func (s *Server) upgradeChecks(w http.ResponseWriter, r *http.Request, u user) {
 	if !ok {
 		return
 	}
-	findings := s.checkUpgrade(r.Context(), u, c, r.URL.Query().Get("version"))
-	writeJSON(w, http.StatusOK, upgradeChecksView{UpgradeFindings: findings, Lines: append([]string{}, findings.Lines()...)})
+	version := r.URL.Query().Get("version")
+	findings := s.checkUpgrade(r.Context(), u, c, version)
+	writeJSON(w, http.StatusOK, upgradeChecksView{
+		UpgradeFindings: findings, Lines: append([]string{}, findings.Lines()...), Blockers: s.upgradeBlockers(r.Context(), c, version),
+	})
+}
+
+// upgradeBlockers names a version more than one minor version on, with the one to take next, and a
+// paused cluster.
+func (s *Server) upgradeBlockers(ctx context.Context, c *clusterv1.Cluster, version string) []string {
+	var blockers []string
+	running := runningVersion(c)
+	if running == "" {
+		running = c.Spec.Topology.Version
+	}
+	if provisioner.SkipsMinor(running, version) {
+		blocker := "Kubernetes goes up one minor version at a time, and " + version + " is more than one on from " + running
+		if next := s.nextMinor(ctx, c, running); next != "" {
+			blocker += ". Upgrade to " + next + " first"
+		}
+		blockers = append(blockers, blocker)
+	}
+	if ptr.Deref(c.Spec.Paused, false) {
+		blockers = append(blockers, "The cluster is paused, so nothing upgrades. Resume it first")
+	}
+	return blockers
+}
+
+// nextMinor is the newest release of the minor version after running, or "" where none is read.
+func (s *Server) nextMinor(ctx context.Context, c *clusterv1.Cluster, running string) string {
+	dist, known := distribution(c.Spec.Topology.ClassRef.Name)
+	if !known {
+		return ""
+	}
+	var v versionsView
+	if dist == string(templates.Kubeadm) {
+		nodeOS, err := provisioner.ClusterNodeOS(c)
+		if err != nil {
+			nodeOS = templates.DefaultNodeOS
+		}
+		v = s.kubeadmVersions(ctx, nodeOS)
+	} else {
+		v = s.publishedVersions(ctx, dist)
+	}
+	return provisioner.NextMinor(running, slices.Concat(v.Versions, v.Older))
 }
 
 func (s *Server) checkUpgrade(ctx context.Context, u user, c *clusterv1.Cluster, version string) provisioner.UpgradeFindings {

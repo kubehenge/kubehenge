@@ -341,7 +341,7 @@ func TestARefusedRequestSaysWhatNext(t *testing.T) {
 		{assist.ErrTooManyWaiting, "conflict", "withdraw_request"},
 		{assist.ErrRefusedBefore, "forbidden", "Do not ask again"},
 		{assist.ErrLongReason, "bad_input", "Correct"},
-		{errors.New("nothing would change"), "failed", "Read the state"},
+		{errors.New("nothing would change"), "failed", "Tell the person"},
 	} {
 		f := newFake()
 		f.askErr = c.err

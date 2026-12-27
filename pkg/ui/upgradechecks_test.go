@@ -345,3 +345,24 @@ func TestUpgradeChecksNeedToSeeTheCluster(t *testing.T) {
 	b.signIn("nobody@pve")
 	expect(t, b.do("GET", "/api/clusters/default/one/upgrade-checks?version=v1.33.1", ""), http.StatusNotFound)
 }
+
+func TestUpgradeChecksFindASkippedMinorAndAPause(t *testing.T) {
+	t.Parallel()
+	h, _ := healthHarness(t)
+	b := h.browser()
+	b.signIn("dev@pve")
+	if v := readUpgradeChecks(t, b, "v1.39.0"); len(v.Blockers) != 1 || !strings.Contains(v.Blockers[0], "one minor version at a time") {
+		t.Errorf("blockers %q", v.Blockers)
+	}
+	c := &clusterv1.Cluster{}
+	if err := h.kube.Get(t.Context(), client.ObjectKey{Namespace: "default", Name: "one"}, c); err != nil {
+		t.Fatal(err)
+	}
+	c.Spec.Paused = new(true)
+	if err := h.kube.Update(t.Context(), c); err != nil {
+		t.Fatal(err)
+	}
+	if v := readUpgradeChecks(t, b, "v1.39.0"); len(v.Blockers) != 2 {
+		t.Errorf("blockers %q", v.Blockers)
+	}
+}

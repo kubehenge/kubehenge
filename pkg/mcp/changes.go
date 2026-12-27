@@ -103,8 +103,7 @@ func pool() schema {
 }
 
 func variables() schema {
-	value := schema{"type": []string{typeString, typeInteger, typeBoolean, typeObject, typeArray, typeNull}}
-	return described(byName(value), "The class's variables by name, as get_setting_options view class gives them")
+	return described(typed(typeObject), "The class's variables, as get_setting_options view class gives them")
 }
 
 func settings(poolSchema schema) change {
@@ -323,6 +322,8 @@ const (
 	keyClusters      = "clusters"
 	keyDays          = "days"
 	toolAppliance    = "get_appliance"
+	toolHistory      = "get_history"
+	toolBackups      = "list_backups"
 	keyStorages      = "storages"
 	keyDNS           = "dns"
 	keyCode          = "code"
@@ -495,7 +496,9 @@ func (s *server) ask(a *assist.Action, c *change) call {
 			return notAsked(err)
 		}
 		out := requestFields(g, &r)
-		out["next"] = "Give the person the link, then wait with get_request"
+		if _, done := out["next"]; !done {
+			out["next"] = "Give the person the link, then wait with get_request"
+		}
 		return fitted(out, &view{})
 	}
 }
@@ -588,7 +591,7 @@ func (s *server) fetch(ctx context.Context, g *assist.Grant, method, path string
 }
 
 func notAsked(err error) *sdk.CallToolResult {
-	code, next := codeFailed, "Read the state before asking again"
+	code, next := codeFailed, nextTell
 	switch {
 	case errors.Is(err, assist.ErrTooManyWaiting):
 		code, next = codeConflict, "Wait, or take one back with withdraw_request"

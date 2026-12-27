@@ -87,6 +87,10 @@ func (s *Server) showVeleroLog(w http.ResponseWriter, r *http.Request, u user, k
 		writeError(w, http.StatusConflict, "the log comes once it has finished")
 		return
 	}
+	if s.demo != nil {
+		writeJSON(w, http.StatusOK, veleroLogView{Lines: demoVeleroLog(name)})
+		return
+	}
 	of, err := restoredFrom(ctx, v, c, backup)
 	if err != nil {
 		s.veleroError(w, r, c, err)
@@ -169,4 +173,13 @@ func veleroLogOf(r io.Reader, n int, q logSearch) (veleroLogView, error) {
 		ring = slices.Concat(ring[at:], ring[:at])
 	}
 	return veleroLogView{Lines: ring, More: seen > n}, nil
+}
+
+// demoVeleroLog stands in for the log Velero leaves in the target, which the demo has none of.
+func demoVeleroLog(name string) []string {
+	return []string{
+		`level=info msg="Setting up backup store" backup=velero/` + name,
+		`level=info msg="Processing items" backup=velero/` + name,
+		`level=info msg="Backup completed" backup=velero/` + name,
+	}
 }

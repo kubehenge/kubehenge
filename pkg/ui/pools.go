@@ -113,7 +113,7 @@ func applyPools(c *clusterv1.Cluster, pools map[string]*poolChange) string {
 		i := slices.IndexFunc(workers.MachineDeployments, func(md clusterv1.MachineDeploymentTopology) bool { return md.Name == name })
 		switch {
 		case change == nil && i < 0:
-			return "the cluster has no worker pool " + name
+			return noPool(c, name)
 		case change == nil:
 			workers.MachineDeployments = slices.Delete(workers.MachineDeployments, i, i+1)
 			continue
@@ -215,4 +215,13 @@ func poolOverrideChanged(md *clusterv1.MachineDeploymentTopology, name string, v
 		was = md.Variables.Overrides[j].Value.Raw
 	}
 	return !sameJSON(was, value)
+}
+
+// noPool refuses a pool the cluster does not have, and names those it has.
+func noPool(c *clusterv1.Cluster, name string) string {
+	var names []string
+	for _, md := range c.Spec.Topology.Workers.MachineDeployments {
+		names = append(names, md.Name)
+	}
+	return "the cluster has no worker pool " + name + ". Its pools: " + strings.Join(names, ", ")
 }

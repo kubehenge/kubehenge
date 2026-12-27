@@ -27,7 +27,10 @@ import (
 )
 
 // notSetUp is why a cluster whose health identity is not there yet shows nothing from inside.
-const notSetUp = "Read access to this cluster is not set up yet."
+const notSetUp = "Read access to this cluster is not set up yet. " + setsUpAccess
+
+// setsUpAccess says how a cluster's access comes to be, for the refusals that lack it.
+const setsUpAccess = "Kubehenge sets it up by itself once the control plane is up, and the cluster's health shows when that is."
 
 // healthWorkload reaches a cluster as one of its health identities, or says why it cannot.
 func (s *Server) healthWorkload(ctx context.Context, kube client.Client, c *clusterv1.Cluster, id provisioner.Identity) (*Workload, string, error) {
@@ -577,6 +580,17 @@ func (s *Server) servePodLogs(ctx context.Context, w http.ResponseWriter, r *htt
 	if err != nil {
 		writeError(w, http.StatusBadGateway, "the cluster did not answer: "+problem(err))
 		return
+	}
+	if container == "" {
+		var names []string
+		for _, one := range slices.Concat(pod.Spec.InitContainers, pod.Spec.Containers) {
+			names = append(names, one.Name)
+		}
+		if len(names) != 1 {
+			writeError(w, http.StatusBadRequest, "name a container: "+strings.Join(names, ", "))
+			return
+		}
+		container = names[0]
 	}
 	statuses := slices.Concat(pod.Status.InitContainerStatuses, pod.Status.ContainerStatuses)
 	i := slices.IndexFunc(statuses, func(cs corev1.ContainerStatus) bool { return cs.Name == container })

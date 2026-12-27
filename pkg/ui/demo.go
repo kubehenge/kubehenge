@@ -100,10 +100,14 @@ func demoFrom(ctx context.Context, s *Server, clock func() time.Time, raw []byte
 	running.Go(func() {
 		tick := time.NewTicker(demoEtcdLook)
 		defer tick.Stop()
+		runs := time.NewTicker(demoRunTakes)
+		defer runs.Stop()
 		for {
 			select {
 			case <-ctx.Done():
 				return
+			case <-runs.C:
+				_ = finishDemoSnapshots(ctx, s.Kube, clock())
 			case <-tick.C:
 				_ = refreshEtcdHealth(ctx, s.Kube, clock())
 			}

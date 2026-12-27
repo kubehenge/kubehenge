@@ -649,7 +649,7 @@ func (f *demoFleet) add(d *demoCluster, vmid *int) error {
 	}
 	f.addHealthChecks(d)
 	server := fmt.Sprintf("https://10.20.%d.10:6443", d.Subnet)
-	for _, id := range []provisioner.Identity{provisioner.IdentityHealth, provisioner.IdentityLogs, provisioner.IdentityAlerts, provisioner.IdentityBackups} {
+	for _, id := range []provisioner.Identity{provisioner.IdentityHealth, provisioner.IdentityLogs, provisioner.IdentityAlerts, provisioner.IdentityBackups, provisioner.IdentityNodes} {
 		f.objects = append(f.objects, f.identity(d.Name, id, server))
 	}
 	if d.Distribution == templates.Talos {
@@ -1210,15 +1210,23 @@ func (f *demoFleet) workload(d *demoCluster, machines []*clusterv1.Machine) *Wor
 		objects = append(objects, demoNodePods(d.Name, m, i)...)
 	}
 	objects = append(objects, f.settlingWarnings(d, machines)...)
-	alerts := "[]"
+	alerts, planted := "[]", map[string][]string{}
 	if d.Crashing != "" {
 		objects, alerts = f.crashing(d, machines[len(machines)-1].Name, objects)
+		planted[crashNamespace+"/"+crashingPod(d)] = []string{
+			`level=info msg="invoice worker starting"`,
+			`level=info msg="connecting to the database" host=invoices-db.billing.svc port=5432`,
+			`level=fatal msg="cannot reach the database" error="lookup invoices-db.billing.svc: no such host"`,
+		}
 	}
+	velero := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), demoVeleroKinds, f.velero(d)...)
+	f.finishingBackups(velero)
 	objects = append(objects, demoThinWebhook()...)
 	return &Workload{
 		Kube:    f.renewingLeases(kubefake.NewClientset(objects...), leased),
 		Metrics: demoDeprecatedAPIs,
-		Dynamic: dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), demoVeleroKinds, f.velero(d)...),
+		Dynamic: velero,
+		planted: planted,
 		Readyz: func(context.Context) (string, error) {
 			return "[+]ping ok\n[+]log ok\n[+]etcd ok\n[+]etcd-readiness ok\n[+]informer-sync ok\nreadyz check passed\n", nil
 		},
@@ -1314,11 +1322,15 @@ func (f *demoFleet) renewingLeases(kube *kubefake.Clientset, nodes []string) *ku
 	return kube
 }
 
+const crashNamespace = "billing"
+
+func crashingPod(d *demoCluster) string { return d.Crashing + "-" + demoSuffix(d.Crashing) }
+
 // crashing adds a pod that restarts again and again on a worker, its warning, and the alert
 // monitoring fires for it.
 func (f *demoFleet) crashing(d *demoCluster, worker string, objects []runtime.Object) ([]runtime.Object, string) {
-	const namespace, restarts = "billing", 14
-	pod := demoPod(namespace, d.Crashing+"-"+demoSuffix(d.Crashing), worker, f.now.Add(-50*time.Minute), "250m", "256Mi")
+	const namespace, restarts = crashNamespace, 14
+	pod := demoPod(namespace, crashingPod(d), worker, f.now.Add(-50*time.Minute), "250m", "256Mi")
 	pod.Status.Conditions = []corev1.PodCondition{{Type: corev1.PodReady, Status: corev1.ConditionFalse, LastTransitionTime: metav1.NewTime(f.now.Add(-48 * time.Minute))}}
 	pod.Status.ContainerStatuses = []corev1.ContainerStatus{{
 		Name: pod.Spec.Containers[0].Name, RestartCount: restarts,
@@ -1438,12 +1450,8 @@ func (f *demoFleet) velero(d *demoCluster) []runtime.Object {
 	}
 	backup := func(name string, labels map[string]string, start time.Time, items int64) *unstructured.Unstructured {
 		return obj("Backup", name, labels, map[string]any{
-			"spec": map[string]any{"storageLocation": "default"},
-			statusKey: map[string]any{
-				phaseKey: "Completed", "startTimestamp": start.Format(time.RFC3339), "completionTimestamp": start.Add(3*time.Minute + 20*time.Second).Format(time.RFC3339),
-				"expiration": start.AddDate(0, 0, 7).Format(time.RFC3339),
-				"progress":   map[string]any{"itemsBackedUp": items, "totalItems": items},
-			},
+			"spec":    map[string]any{"storageLocation": "default"},
+			statusKey: demoBackupDone(start, 3*time.Minute+20*time.Second, items),
 		})
 	}
 	// Each cluster keeps its own history: the first holds a week, the others fewer days.

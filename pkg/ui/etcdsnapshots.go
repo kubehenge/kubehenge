@@ -191,7 +191,7 @@ func (s *Server) takeEtcdSnapshot(w http.ResponseWriter, r *http.Request, u user
 		writeError(w, http.StatusConflict, msg)
 		return
 	}
-	req := provisioner.EtcdSnapshotRequest{By: u.ticket.Username, At: time.Now().UTC()}
+	req := provisioner.EtcdSnapshotRequest{By: u.ticket.Username, At: s.now().UTC()}
 	if !s.annotate(w, r, u, c, provisioner.EtcdSnapshotRequestAnnotation, req, snapshotRefusal) {
 		return
 	}

@@ -76,7 +76,7 @@ var Actions = []Action{
 	{
 		Name: "list_clusters", Category: Read, Switch: true, Effect: Reads,
 		Title:       "List clusters",
-		Description: "Lists the clusters you may see with their state.",
+		Description: "Lists the clusters you may see with their state. Needed only when you do not know a cluster's name.",
 		Routes:      []string{"GET /api/clusters"},
 	},
 	{

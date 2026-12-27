@@ -127,6 +127,28 @@ func UpgradeRule(from, to string) string {
 	return ""
 }
 
+// SkipsMinor reports whether to is more than one minor version on from from.
+func SkipsMinor(from, to string) bool {
+	was, okWas := parseKubeVersion(from)
+	now, okNow := parseKubeVersion(to)
+	return okWas && okNow && now.Minor > was.Minor+1
+}
+
+// NextMinor is the newest of versions on the minor version after current, or "".
+func NextMinor(current string, versions []string) string {
+	cur, ok := parseKubeVersion(current)
+	if !ok {
+		return ""
+	}
+	var next kubeVersion
+	for _, raw := range versions {
+		if v, ok := parseKubeVersion(raw); ok && v.Minor == cur.Minor+1 && (next.Raw == "" || next.less(v)) {
+			next = v
+		}
+	}
+	return next.Raw
+}
+
 // machineVersions are the Kubernetes versions Cluster API reports for the cluster's control plane
 // and Machines.
 func machineVersions(c *clusterv1.Cluster) ([]string, []string) {

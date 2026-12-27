@@ -205,7 +205,7 @@ func (s *Server) cordonTarget(ctx context.Context, w http.ResponseWriter, r *htt
 	case err != nil:
 		s.kubeError(w, r, err)
 	case wl == nil && ranOut.IsZero():
-		writeError(w, http.StatusConflict, "Node access to this cluster is not set up yet.")
+		writeError(w, http.StatusConflict, "Node access to this cluster is not set up yet. "+setsUpAccess)
 	case wl == nil:
 		writeError(w, http.StatusConflict, "Access to the cluster expired. Waiting for it to answer.")
 	default:

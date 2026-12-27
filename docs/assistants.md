@@ -69,7 +69,7 @@ A backup you asked for is taken before the change runs. If it fails, the change 
 
 ### Keep one cluster read-only
 
-On the cluster's page, under **Assistants**, tick **Read only for assistants**. An assistant's change to it is then refused, except a template roll-out or other Platform change, which waits for your approval. Reading still follows its switches. This needs `VM.Allocate` on the cluster's pool. Lifting the mark needs a sign-in in the web interface.
+On the cluster's page, under **Assistants**, tick **Read only for assistants**. An assistant's change to it is then not made, and the assistant may ask you to lift the mark. A template roll-out or other Platform change waits for your approval instead. Reading still follows its switches. This needs `VM.Allocate` on the cluster's pool. Lifting the mark needs a sign-in in the web interface.
 
 ### What it asks you
 

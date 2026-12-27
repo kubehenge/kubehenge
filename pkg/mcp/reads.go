@@ -35,6 +35,8 @@ type view struct {
 	spec string
 	// pick is the argument that names the one element of the list to answer with.
 	pick string
+	// prepare reshapes the whole answer before its fields are picked.
+	prepare func(map[string]any)
 	// oldestFirst lists lose their start when they do not fit.
 	oldestFirst bool
 	// plainText is an answer that is not JSON.
@@ -114,12 +116,13 @@ var reads = map[string][]view{
 		{name: "cluster", path: clusterPath + "/health", spec: healthSpec},
 		{
 			name: "fleet", path: "/api/fleet/health", wrap: keyClusters,
-			spec: "clusters[namespace name read verdict ~workload " + attentionSpec + " more silenced problems failingPods]",
+			spec:    "clusters[namespace name read verdict ~workload " + attentionSpec + " more silenced problems failingPods morePods]",
+			prepare: podsInAttention,
 		},
 	},
 	"check_upgrade": {{
 		name: "upgrade", path: clusterPath + "/upgrade-checks", need: []string{argVersion}, query: []string{argVersion},
-		spec: "removedAPIs[api removedIn requests seen] webhooks[kind name service ~why] ~unchecked basis ~lines",
+		spec: "blockers removedAPIs[api removedIn requests seen] webhooks[kind name service ~why] ~unchecked basis ~lines",
 	}},
 	"get_history": {
 		{
@@ -584,6 +587,12 @@ func chosen(views []view, args arguments) (*view, string, error) {
 
 func (s *server) read(a *assist.Action, views []view) call {
 	return func(ctx context.Context, g *assist.Grant, args arguments) *sdk.CallToolResult {
+		if a.Name == toolHistory && args.text("view") == "events" && args[argSince] == nil {
+			args[argSince] = s.since(args)
+		}
+		if a.Name == toolBackups && args.text(argNamespace) == "" && args.text("view") != "management" {
+			return s.everyBackup(ctx, g, a, views, args)
+		}
 		v, path, err := chosen(views, args)
 		if err != nil {
 			return failed(codeBadInput, err.Error(), nextInput)
@@ -603,19 +612,113 @@ func (s *server) read(a *assist.Action, views []view) call {
 		if err != nil {
 			return failed(codeBadInput, err.Error(), nextInput)
 		}
-		status, raw, err := s.Reader.Read(ctx, g, v.httpMethod(), path, body)
-		if errors.Is(err, ErrNoCluster) {
-			return failed(codeUnavailable, "The management cluster does not answer or is not set up",
-				"get_appliance and get_capacity still read what the appliance knows. "+
-					"Call get_appliance with view health, then tell the person")
-		}
-		if err != nil {
-			return failed(codeUnavailable, "The appliance cannot answer", nextRetry)
-		}
-		if status >= http.StatusMultipleChoices {
-			return interfaceError(g, status, raw)
+		raw, stopped := s.answerOf(ctx, g, v.httpMethod(), path, body)
+		if stopped != nil {
+			return stopped
 		}
 		return s.show(g, a, v, args, raw)
+	}
+}
+
+func (s *server) answerOf(ctx context.Context, g *assist.Grant, method, path string, body []byte) ([]byte, *sdk.CallToolResult) {
+	status, raw, err := s.Reader.Read(ctx, g, method, path, body)
+	switch {
+	case errors.Is(err, ErrNoCluster):
+		return nil, failed(codeUnavailable, "The management cluster does not answer or is not set up",
+			"get_appliance and get_capacity still read what the appliance knows. "+
+				"Call get_appliance with view health, then tell the person")
+	case err != nil:
+		return nil, failed(codeUnavailable, "The appliance cannot answer", nextRetry)
+	case status >= http.StatusMultipleChoices:
+		return nil, interfaceError(g, status, raw)
+	}
+	return raw, nil
+}
+
+// since is the start of the events asked for without one.
+func (s *server) since(args arguments) string {
+	days, err := strconv.Atoi(args.text(keyDays))
+	if err != nil || days < 1 {
+		days = 1
+	}
+	return s.now().AddDate(0, 0, -days).UTC().Format(time.RFC3339)
+}
+
+// everyBackup is one view of the backups for every cluster the person may see, for a call that
+// names no namespace.
+func (s *server) everyBackup(ctx context.Context, g *assist.Grant, a *assist.Action, views []view, args arguments) *sdk.CallToolResult {
+	name := args.text("view")
+	if name == "" {
+		name = views[0].name
+	}
+	i := slices.IndexFunc(views, func(v view) bool { return v.name == name })
+	if i < 0 {
+		return failed(codeBadInput, "unknown view", nextInput)
+	}
+	v := views[i]
+	if d := assist.Decide(&assist.Call{Grant: g, Action: a.Name, Now: s.now()}); d.Verdict != assist.Run {
+		return refused(d)
+	}
+	var clusters []struct {
+		Namespace string `json:"namespace"`
+		Name      string `json:"name"`
+	}
+	if stopped := s.fetch(ctx, g, http.MethodGet, "/api/clusters", nil, &clusters); stopped != nil {
+		return stopped
+	}
+	perNamespace := v.wrap == keyClusters
+	all, read := []any{}, map[string]bool{}
+	for _, c := range clusters {
+		of := arguments{argNamespace: c.Namespace, argCluster: c.Name}
+		if only := args.text(argCluster); only != "" && only != c.Name && !perNamespace || perNamespace && read[c.Namespace] {
+			continue
+		}
+		read[c.Namespace] = true
+		path, err := v.target(of)
+		if err != nil {
+			return failed(codeBadInput, err.Error(), nextInput)
+		}
+		raw, stopped := s.answerOf(ctx, g, v.httpMethod(), path, nil)
+		if stopped != nil {
+			return stopped
+		}
+		if perNamespace {
+			var removed []any
+			if decode(raw, &removed) != nil {
+				return failed(codeFailed, "The answer is unreadable", nextRetry)
+			}
+			all = append(all, removed...)
+			continue
+		}
+		one := map[string]any{}
+		if decode(raw, &one) != nil {
+			return failed(codeFailed, "The answer is unreadable", nextRetry)
+		}
+		one["namespace"], one["name"] = c.Namespace, c.Name
+		all = append(all, one)
+	}
+	raw, err := json.Marshal(all)
+	if err != nil {
+		return failed(codeFailed, "The answer is unreadable", nextRetry)
+	}
+	if !perNamespace {
+		v.wrap, v.spec = keyClusters, "clusters[namespace name "+v.spec+"]"
+	}
+	return s.show(g, a, &v, args, raw)
+}
+
+// podsInAttention puts each cluster's failing pods where its other faults are, and counts them.
+func podsInAttention(answer map[string]any) {
+	for _, c := range asType[[]any](answer[keyClusters]) {
+		cluster := asType[map[string]any](c)
+		failing := asType[[]any](cluster["failing"])
+		if len(failing) == 0 {
+			continue
+		}
+		cluster["attention"] = append(asType[[]any](cluster["attention"]), failing...)
+		pods, _ := strconv.Atoi(arguments(cluster).text("failingPods"))
+		problems, _ := strconv.Atoi(arguments(cluster).text("problems"))
+		cluster["problems"] = problems + pods
 	}
 }
 
@@ -626,7 +729,7 @@ func interfaceError(g *assist.Grant, status int, raw []byte) *sdk.CallToolResult
 	if err := json.Unmarshal(raw, &answer); err != nil || answer.Error == "" {
 		answer.Error = http.StatusText(status)
 	}
-	code, next := codeFailed, "Read the state before asking again"
+	code, next := codeFailed, nextTell
 	switch status {
 	case http.StatusBadRequest, http.StatusUnprocessableEntity:
 		code, next = codeBadInput, nextInput
@@ -635,7 +738,7 @@ func interfaceError(g *assist.Grant, status int, raw []byte) *sdk.CallToolResult
 	case http.StatusNotFound:
 		code, next = codeNotFound, "Check the names with a list tool"
 	case http.StatusConflict:
-		code, next = codeConflict, "Read the state, then call again"
+		code, next = codeConflict, "Do what the message says, then call again"
 	case http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
 		code, next = codeUnavailable, nextRetry
 	}
@@ -697,7 +800,11 @@ func (s *server) show(g *assist.Grant, a *assist.Action, v *view, args arguments
 		whole[v.wrap] = list
 	}
 	var texts collected
+	if v.prepare != nil {
+		v.prepare(whole)
+	}
 	out := texts.object(parseSpec(v.spec), whole, "")
+	placeOwnText(out, out, g)
 	if a.Name == toolAppliance {
 		out["switched_off"], out["switch_on_page"] = offActions(g), s.page()
 	}
@@ -857,7 +964,16 @@ func (c *collected) list(f *field, in []any, at string) []any {
 	for i, element := range in {
 		switch v := element.(type) {
 		case map[string]any:
-			if f.fields != nil {
+			switch {
+			case f.fields == nil:
+			case f.name == "attention":
+				var own collected
+				entry := own.object(f.fields, v, "")
+				if len(own) > 0 {
+					entry[ownText] = own
+				}
+				list = append(list, entry)
+			default:
 				list = append(list, c.object(f.fields, v, at+"["+elementName(v, i)+"]."))
 			}
 		case []any:
@@ -868,6 +984,31 @@ func (c *collected) list(f *field, in []any, at string) []any {
 		}
 	}
 	return list
+}
+
+// ownText holds an entry's workload text until it is put into the entry.
+const ownText = "own text"
+
+// placeOwnText gives each entry its own cluster_output, or with Logs off says once that it is left out.
+func placeOwnText(out map[string]any, value any, g *assist.Grant) {
+	switch v := value.(type) {
+	case []any:
+		for _, element := range v {
+			placeOwnText(out, element, g)
+		}
+	case map[string]any:
+		if lines, ok := v[ownText].(collected); ok {
+			delete(v, ownText)
+			to := v
+			if g.State("get_logs") == assist.Off {
+				to = out
+			}
+			addOutput(to, g, lines)
+		}
+		for _, element := range v {
+			placeOwnText(out, element, g)
+		}
+	}
 }
 
 func elementName(object map[string]any, i int) string {
@@ -1104,6 +1245,8 @@ func readOutput(a *assist.Action, views []view) map[string]any {
 		}
 	}
 	if ok && a.Name == toolAppliance {
+		// Its views' fields are too many to list, and a bare name says nothing.
+		maps.DeleteFunc(properties, func(_ string, v any) bool { return len(asType[map[string]any](v)) == 0 })
 		properties["switched_off"] = map[string]any{"type": typeArray, keyItems: map[string]any{"type": typeString}}
 		properties["switch_on_page"] = map[string]any{"type": typeString}
 	}
@@ -1115,6 +1258,30 @@ const getWait = 45 * time.Second
 
 func requestSchema() map[string]any {
 	return outputExtras(objectSchema(parseSpec("id action state outcome note link")))
+}
+
+// whenDone says what a done request leaves to watch: its change may be only asked for.
+func whenDone(action string) string {
+	var watch string
+	switch action {
+	case "back_up_cluster", "restore_backup", "delete_backup":
+		watch = "list_backups view backups"
+	case "take_etcd_snapshot", "restore_etcd":
+		watch = "list_backups view etcd"
+	case "snapshot_management_cluster":
+		watch = "list_backups view management"
+	case "build_template":
+		watch = "list_templates view builds"
+	case "upgrade_appliance":
+		watch = "get_appliance view upgrades"
+	case "create_cluster", "upgrade_cluster", "continue_upgrade", "add_nodes", "remove_nodes", "reboot_machine",
+		"replace_machine", "delete_cluster", "recover_control_plane", "change_settings", "change_lossy_settings",
+		"change_trusted_settings":
+		watch = "get_history view runs"
+	default:
+		return "The change is made. Nothing is left to wait for"
+	}
+	return "Requested, not finished. Nothing is left to wait for on this request. Watch the run with " + watch
 }
 
 // requestsSchema is one request, or without an id the open ones.
@@ -1175,6 +1342,9 @@ func requestFields(g *assist.Grant, r *Request) map[string]any {
 	}
 	if r.Detail != "" {
 		addOutput(out, g, []string{r.Detail})
+	}
+	if r.State == string(assist.Done) {
+		out["next"] = whenDone(r.Action)
 	}
 	return out
 }

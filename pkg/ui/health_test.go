@@ -713,6 +713,10 @@ func TestPodLogsForThoseWhoMayTakeTheKubeconfig(t *testing.T) {
 	if got := workloads.connected(); !slices.Contains(got, "logs-token") {
 		t.Errorf("logs read with %v, want the logs identity's token", got)
 	}
+	rec = dev.do("GET", "/api/clusters/default/one/pods/web/api-7d9/logs", "")
+	if expect(t, rec, http.StatusBadRequest); !strings.Contains(rec.Body.String(), "name a container: ") {
+		t.Errorf("no container named: %s", rec.Body)
+	}
 	expect(t, dev.do("GET", "/api/clusters/default/one/pods/web/api-7d9/logs?container=sidecar", ""), http.StatusNotFound)
 	expect(t, dev.do("GET", "/api/clusters/default/one/pods/web/gone/logs?container=api", ""), http.StatusNotFound)
 }
