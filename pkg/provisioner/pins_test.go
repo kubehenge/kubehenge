@@ -2,6 +2,7 @@ package provisioner
 
 import (
 	"os"
+	"path/filepath"
 	"regexp"
 	"testing"
 )
@@ -9,7 +10,7 @@ import (
 func TestTwicePinnedReleasesMatch(t *testing.T) {
 	t.Parallel()
 	pin := func(path, pattern string) string {
-		raw, err := os.ReadFile("../../" + path)
+		raw, err := os.ReadFile(filepath.Clean("../../" + path))
 		if err != nil {
 			t.Fatal(err)
 		}
