@@ -133,11 +133,6 @@ func (s *Server) previewManagementChange(ctx context.Context, u user, settings *
 		// What applying checks before it starts.
 		a := s.Appliance
 		was = a.SavedSettings()
-		// Applying takes the passphrase, which no tool takes.
-		if a.PassphraseNeeded() {
-			writeError(w, http.StatusUnprocessableEntity, errNeedsSecret.Error())
-			return false
-		}
 		if err := a.Idle(); err != nil {
 			writeError(w, http.StatusConflict, err.Error())
 			return false

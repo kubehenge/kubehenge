@@ -135,7 +135,7 @@ func (s *Server) runApproved(ctx context.Context, store *assist.Store, q *assist
 }
 
 // approverOf is who an approved change runs as, or why it has to be approved again. After a restart
-// the person's own approval goes on with the rights of the assistant's token.
+// it goes on with a session of the approver or the assistant's token, whichever has the rights.
 func (s *Server) approverOf(ctx context.Context, store *assist.Store, q *assist.Request) (user, string, error) {
 	const restarted = "the interface restarted: approve again"
 	kept, _ := s.approvers.Load(q.ID)
@@ -155,6 +155,19 @@ func (s *Server) approverOf(ctx context.Context, store *assist.Store, q *assist.
 	}
 	if !q.Resumes() {
 		return user{}, "", nil
+	}
+	for _, sess := range s.sessions.of(person(user{ticket: &pve.Ticket{Username: q.By}}), s.now()) {
+		u := user{session: sess, ticket: s.sessions.signedIn(ctx, sess)}
+		if u.ticket == nil {
+			continue
+		}
+		u, err := s.kubeUser(ctx, u)
+		if err != nil {
+			return u, "", err
+		}
+		if s.cannotApprove(ctx, u, q) == "" {
+			return u, "", nil
+		}
 	}
 	grant, err := store.Grant(ctx, q.Grant)
 	if err != nil {
